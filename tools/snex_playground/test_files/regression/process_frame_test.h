@@ -1,12 +1,12 @@
 /*
 BEGIN_TEST_DATA
-  f: main
+  f: test
   ret: int
   args: int
   input: 12
   output: 3
   error: ""
-  filename: ""
+  filename: "regression/process_frame_test"
 END_TEST_DATA
 */
 

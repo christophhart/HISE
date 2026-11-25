@@ -24,6 +24,8 @@ DECLARE_ID(Ids);
 DECLARE_ID(ScopeId);
 DECLARE_ID(CallType);
 DECLARE_ID(ObjectType);
+DECLARE_ID(BaseObjectType);
+DECLARE_ID(BaseOffset);
 DECLARE_ID(MemberType);
 DECLARE_ID(Offset);
 DECLARE_ID(ReturnType);

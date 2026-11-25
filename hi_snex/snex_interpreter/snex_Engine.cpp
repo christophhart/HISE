@@ -43,42 +43,48 @@ Engine::Engine(jit::GlobalScope& scope, const Statement::Ptr rootTree_):
   rootTree(rootTree_),
 	rootScope(new Scope(Scope::ScopeType::Root, nullptr, this, {}))
 {
-	Statement::List initialisers;
-
 	using namespace nodes;
+
+	// Namespace blocks contain root-level definitions but do not execute as a block.
+	// Register their functions and initialisers alongside direct root definitions.
+	auto collectDefinition = [&](auto&& collect, const Statement::Ptr& c) -> void
+	{
+		if (auto block = c->getTyped<StatementBlock>())
+		{
+			for (const auto& child : block->childStatements)
+				collect(collect, child);
+		}
+		else if (auto f = c->getTyped<Function>())
+			rootFunctions.add(f);
+		else if (auto tf = c->getTyped<TemplatedFunction>())
+		{
+			for (auto f : tf->childStatements)
+			{
+				if (auto df = f->getTyped<Function>())
+					rootFunctions.add(df);
+			}
+		}
+		else if (auto td = c->getTyped<TemplateDefinition>())
+		{
+			for (auto tdc : td->childStatements)
+			{
+				if (auto cs = tdc->getTyped<ClassStatement>())
+					rootClassDefinitions.add(cs);
+			}
+		}
+		else if (auto cs = c->getTyped<ClassStatement>())
+			rootClassDefinitions.add(cs);
+		else if (auto as = c->getTyped<Assignment>())
+			rootVariableDefinitions.add(as);
+		else if (auto cd = c->getTyped<ComplexTypeDefinition>())
+			rootVariableDefinitions.add(cd);
+	};
 
 	if (auto st = rootTree->getTyped<SyntaxTree>())
 	{
-		for (auto c : st->childStatements)
-		{
-			if (auto f = c->getTyped<Function>())
-				rootFunctions.add(f);
-			else if (auto tf = c->getTyped<TemplatedFunction>())
-			{
-				for (auto f : tf->childStatements)
-				{
-					if (auto df = f->getTyped<Function>())
-						rootFunctions.add(df);
-				}
-			}
-			else if (auto td = c->getTyped<TemplateDefinition>())
-			{
-				for (auto tdc : td->childStatements)
-				{
-					if (auto cs = tdc->getTyped<ClassStatement>())
-						rootClassDefinitions.add(cs);
-				}
-			}
-			else if (auto cs = c->getTyped<ClassStatement>())
-				rootClassDefinitions.add(cs);
-			else if (auto as = c->getTyped<Assignment>())
-				rootVariableDefinitions.add(as);
-			else if (auto cd = c->getTyped<ComplexTypeDefinition>())
-				rootVariableDefinitions.add(cd);
-		}
+		for (const auto& c : st->childStatements)
+			collectDefinition(collectDefinition, c);
 	}
-
-	
 
 	// PASS 1: allocate scopes
 	DefinitionBase::allocateChildStatements(rootTree.get(), rootScope.get());
@@ -110,7 +116,8 @@ Array<jit::NamespacedIdentifier> Engine::getFunctionIds() const
 	return ids;
 }
 
-jit::FunctionData Engine::resolveInterpretedFunctionCall(const jit::FunctionData& fd)
+jit::FunctionData Engine::resolveInterpretedFunctionCall(const jit::FunctionData& fd,
+	const jit::StructType* receiverType)
 {
 	// A specialized root template ID has a parent (eg. getArgs::9), but is still a root function.
 	for (const auto& f : rootFunctions)
@@ -123,7 +130,7 @@ jit::FunctionData Engine::resolveInterpretedFunctionCall(const jit::FunctionData
 	{
 		for (auto c : rootClassDefinitions)
 		{
-			if (auto f = c->getTyped<nodes::ClassStatement>()->resolveFunctionCall(fd))
+			if (auto f = c->getTyped<nodes::ClassStatement>()->resolveFunctionCall(fd, receiverType))
 				return *f;
 		}
 	}

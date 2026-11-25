@@ -1,4 +1,14 @@
-// Run with --backend:interpreter. Expected: --args:1 returns 9; --args:4 returns 3.
+/*
+BEGIN_TEST_DATA
+  f: test
+  ret: int
+  args: int
+  input: 1
+  output: 9
+  error: ""
+  filename: "regression/overloaded_alias_call"
+END_TEST_DATA
+*/
 int get(double input) { return 3; }
 int get(float input) { return 9; }
 

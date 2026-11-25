@@ -1,6 +1,14 @@
-// Run with --args:4 --backend:interpreter. Expected result: 4.
-// The JIT returns 4; the interpreter currently returns 0 because WhileLoop is not registered.
-// The full unit test run may stop at the corresponding JUCE assertion.
+/*
+BEGIN_TEST_DATA
+  f: test
+  ret: int
+  args: int
+  input: 4
+  output: 4
+  error: ""
+  filename: "regression/while_loop"
+END_TEST_DATA
+*/
 int test(int input)
 {
 	int value = 0;

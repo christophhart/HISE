@@ -18,10 +18,25 @@ struct FunctionCallBase : public Expression
 
 		int idx = 0;
 
-		if (v[AstIds::CallType].toString() == "MemberFunction")
+		auto callType = v[AstIds::CallType].toString();
+		baseOffset = callType == "BaseMemberFunction" ? (int)v[AstIds::BaseOffset] : 0;
+
+		if (callType.contains("MemberFunction"))
 		{
-			auto ot = Helpers::getType(f, v, AstIds::ObjectType);
-			
+			auto ot = Helpers::getType(f, v,
+				callType == "BaseMemberFunction" ? AstIds::BaseObjectType : AstIds::ObjectType);
+
+			// Nested template AST names can contain an outer specialisation that the type library
+			// does not register. The receiver expression carries the resolved object type.
+			if (!ot.isComplexType())
+			{
+				if (auto receiver = Helpers::getChildExpression(this, 0))
+					ot = receiver->getTypeInfo();
+			}
+
+			if (!ot.isComplexType())
+				throwRuntimeError("unresolved member receiver type");
+
 			argRef.setBit(idx++, ot.isRef());
 			hasThisPointer = true;
 
@@ -68,7 +83,7 @@ struct FunctionCallBase : public Expression
 				}
 			}
 
-			if (callType == Identifier("MemberFunction"))
+			if (callType == Identifier("MemberFunction") || callType == Identifier("BaseMemberFunction"))
 			{
 				auto objectType = inlinerData.argTypes[0];
 				jit::FunctionClass::Ptr fc = objectType->getFunctionClass();
@@ -93,8 +108,8 @@ struct FunctionCallBase : public Expression
 						}
 					}
 				}
-				
-				auto rf = s->engine->resolveInterpretedFunctionCall(fd);
+
+				auto rf = s->engine->resolveInterpretedFunctionCall(fd, dynamic_cast<StructType*>(objectType));
 
 				if (rf.isResolved() && setResolvedFunction(rf))
 					return;
@@ -163,12 +178,12 @@ protected:
 
 	VariableStorage getArgs(Scope* s, int argIndex, Expression* a)
 	{
-		if (argRef[argIndex])
-		{
-			auto lv = a->getLValue(s);
-			return lv.readAsPointer();
-		}
-		return a->getResult(s);
+		auto value = argRef[argIndex] ? a->getLValue(s).readAsPointer() : a->getResult(s);
+
+		if (argIndex == 0 && baseOffset != 0)
+			return VariableStorage(static_cast<uint8*>(value.getDataPointer()) + baseOffset);
+
+		return value;
 	}
 
 	template <typename T> static juce_wchar getArgChar()
@@ -186,6 +201,7 @@ protected:
 	OpFunctions::Inliners::Prototype inliner;
 
 	bool hasThisPointer = false;
+	int baseOffset = 0;
 
 private:
 
@@ -279,7 +295,7 @@ template <typename RT, typename A1> struct FunctionCallT1 : public FunctionCallB
 	{
 		static constexpr Types::ID T1 = Types::Helpers::getTypeFromTypeId<A1>();
 
-		auto v1 = getArgs(s, hasThisPointer, arg1.get());
+		auto v1 = getArgs(s, 0, arg1.get());
 
 		if (inliner != nullptr)
 		{

@@ -176,7 +176,8 @@ struct Engine: public snex::jit::FunctionCollectionBase
 
 	jit::GlobalScope* getGlobalScope() { return &globalScope; }
 
-	jit::FunctionData resolveInterpretedFunctionCall(const jit::FunctionData& fd);
+	jit::FunctionData resolveInterpretedFunctionCall(const jit::FunctionData& fd,
+		const jit::StructType* receiverType = nullptr);
 
 	static void setEnableIndexShortcut() { useIndex = true; }
 

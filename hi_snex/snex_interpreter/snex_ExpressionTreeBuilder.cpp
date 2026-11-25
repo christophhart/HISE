@@ -36,6 +36,7 @@ namespace interpreter {
 Statement::Factory::Factory()
 {
 	registerType<nodes::SyntaxTree>();
+	registerType<nodes::Noop>();
 	registerType<nodes::InternalProperty>();
 	registerType<nodes::Function>();
 	registerType<nodes::ReturnStatement>();

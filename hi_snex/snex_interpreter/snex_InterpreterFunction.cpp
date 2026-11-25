@@ -151,7 +151,7 @@ struct Function : public Statement,
 		jassert(scopeToUse->scopeType == Scope::ScopeType::Function);
 		jassert(scopeToUse->id == lexicalScopeId);
 
-		auto addThisPointer = scopeToUse->parent != scopeToUse->getRootScope() && !fData.returnType.isStatic();
+		auto addThisPointer = scopeToUse->parent->scopeType == Scope::ScopeType::Class && !fData.returnType.isStatic();
 
 		auto thisId = addThisPointer ? lexicalScopeId.getChildId("this") : NamespacedIdentifier();
 
@@ -177,7 +177,7 @@ struct Function : public Statement,
 		jassert(scopeToUse->id == lexicalScopeId);
 
 		auto validParameters = true;
-		auto addThisPointer = scopeToUse->parent != scopeToUse->getRootScope() && !fData.returnType.isStatic();
+		auto addThisPointer = scopeToUse->parent->scopeType == Scope::ScopeType::Class && !fData.returnType.isStatic();
 		auto thisId = addThisPointer ? lexicalScopeId.getChildId("this") : NamespacedIdentifier();
 
 		if (addThisPointer)

@@ -383,6 +383,15 @@ struct TemplatedFunction : public Statement
 	{}
 };
 
+struct TemplateDefinition : public Statement
+{
+	SNEX_INTERPRETER_NODE(TemplateDefinition, WantsNode::No);
+
+	TemplateDefinition(Factory& f, const ValueTree& v) :
+		Statement(f, v)
+	{}
+};
+
 struct ClassStatement : public Statement,
 						public DefinitionBase
 {
@@ -404,9 +413,13 @@ struct ClassStatement : public Statement,
 		return Result::ok();
 	}
 
-	FunctionData* resolveFunctionCall(const FunctionData& fd)
+	FunctionData* resolveFunctionCall(const FunctionData& fd, const StructType* receiverType)
 	{
 		if (!classType->id.isParentOf(fd.id))
+			return nullptr;
+
+		// Template instances share a lexical function ID but own different compiled bodies.
+		if (receiverType != nullptr && classType->id == receiverType->id && classType != receiverType)
 			return nullptr;
 
 		for (auto cs : childStatements[0]->childStatements)
@@ -429,8 +442,19 @@ struct ClassStatement : public Statement,
 			}
 			else if (auto subClass = cs->getTyped<ClassStatement>())
 			{
-				if (auto f = subClass->resolveFunctionCall(fd))
+				if (auto f = subClass->resolveFunctionCall(fd, receiverType))
 					return f;
+			}
+			else if (auto td = cs->getTyped<TemplateDefinition>())
+			{
+				for (auto instance : td->childStatements)
+				{
+					if (auto subClass = instance->getTyped<ClassStatement>())
+					{
+						if (auto f = subClass->resolveFunctionCall(fd, receiverType))
+							return f;
+					}
+				}
 			}
 		}
 
@@ -438,15 +462,6 @@ struct ClassStatement : public Statement,
 	}
 
 	StructType* classType;
-};
-
-struct TemplateDefinition : public Statement
-{
-	SNEX_INTERPRETER_NODE(TemplateDefinition, WantsNode::No);
-
-	TemplateDefinition(Factory& f, const ValueTree& v) :
-		Statement(f, v)
-	{}
 };
 
 struct Dot : public Expression

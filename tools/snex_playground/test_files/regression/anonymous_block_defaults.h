@@ -1,4 +1,14 @@
-// Run with --args:4 --backend:interpreter. Expected result: 13.
+/*
+BEGIN_TEST_DATA
+  f: test
+  ret: int
+  args: int
+  input: 4
+  output: 13
+  error: ""
+  filename: "regression/anonymous_block_defaults"
+END_TEST_DATA
+*/
 // The constructor must not overwrite the default value of pad.
 struct Box
 {

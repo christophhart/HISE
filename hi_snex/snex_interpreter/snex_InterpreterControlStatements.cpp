@@ -34,7 +34,15 @@ namespace snex {
 namespace interpreter {
 namespace nodes {
 
+struct Noop : public Expression
+{
+	SNEX_INTERPRETER_NODE(Noop, WantsNode::No);
 
+	Noop(Factory& f, const ValueTree& v) : Expression(f, v) {}
+
+	TypeInfo getTypeInfo() const override { return {}; }
+	VariableStorage getResult(Scope*) override { return {}; }
+};
 
 struct SyntaxTree : public Statement
 {
@@ -280,6 +288,7 @@ struct ReturnStatement : public Statement
 			
 			if(customObject != nullptr)
 			{
+				customInlinerArgs.fillElementData(TypeInfo(customObject));
 				beginFunction = OpFunctions::Inliners::getInliner(customObject, FunctionClass::SpecialSymbols::BeginIterator);
 				sizeFunction = OpFunctions::Inliners::getInliner(customObject, FunctionClass::SpecialSymbols::SizeFunction);
 			}

@@ -1,7 +1,14 @@
-// Reproducer for the interpreter assertion in FunctionCall::resolveDataPointers().
-// Use ProcessTestCase from hi_snex/unit_test/snex_jit_UnitTests.cpp (NumChannels = 2).
-// The standalone --run CLI does not register ProcessData, so it cannot run this file directly.
-// Expected: compilation succeeds and test returns 1.
+/*
+BEGIN_TEST_DATA
+  f: test
+  ret: int
+  args: ProcessData<1>
+  input: "zero.wav"
+  output: "zero.wav"
+  error: ""
+  filename: "regression/process_data_member_call"
+END_TEST_DATA
+*/
 int test(ProcessData<1>& data)
 {
 	auto fd = data.toFrameData();

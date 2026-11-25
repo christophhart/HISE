@@ -184,6 +184,8 @@ struct Statement::OpFunctions
 						auto tl = st->getTemplateInstanceParameters();
 						elementSize = tl[0].type.getRequiredByteSizeNonZero();
 						numElements = tl[1].constant;
+						polyphonyEnabled = numElements > 1 &&
+							st->getCompiler()->getGlobalScope().getPolyHandler()->isEnabled();
 					}
 				}
 			}
@@ -261,6 +263,7 @@ struct Statement::OpFunctions
 			// additional data used by some subscript / loop inliners
 			size_t elementSize = 0;
 			size_t numElements = 0;
+			bool polyphonyEnabled = false;
 		};
 
 		struct ArgContainer
@@ -355,43 +358,46 @@ struct Statement::OpFunctions
 
 		struct PolyData
 		{
-			static VariableStorage get(const Args& a) 
+			// The 64-bit PolyData header reserves 16 bytes before the element array.
+			static constexpr size_t kVoicePtrOffset = 0;
+			static constexpr size_t kLastVoiceIndexOffset = 8;
+			static constexpr size_t kDataOffset = 16;
+
+			static VariableStorage prepare(const Args& a)
 			{
-				snex::Types::PolyData<float, 1>;
-
-				auto ph = getMember<MemberOffsets::voicePtr>(a);
-				auto idx = getMember<MemberOffsets::lastVoiceIndex>(a);
-
-				if (ph == nullptr || idx == -1)
-					return getMember<MemberOffsets::data>(a);
-
-				jassertfalse;
-				return VariableStorage();
+				auto obj = static_cast<uint8*>(a.getTypedArgument<void*>(0));
+				auto specs = static_cast<snex::Types::PrepareSpecs*>(a.getTypedArgument<void*>(1));
+				*reinterpret_cast<snex::Types::PolyHandler**>(obj + kVoicePtrOffset) = specs->voiceIndex;
+				return {};
 			}
 
-		private:
-
-			enum class MemberOffsets: size_t
+			static VariableStorage begin(const Args& a)
 			{
-				voicePtr = 0x0,
-				lastVoiceIndex = voicePtr + sizeof(void*),
-				unused = lastVoiceIndex + sizeof(int),
-				data = unused + sizeof(int)
-			};
+				auto obj = static_cast<uint8*>(a.getTypedArgument<void*>(0));
+				auto data = obj + kDataOffset;
 
-			template <MemberOffsets m> static auto getMember(const Args& a)
-			{
-				auto ptr = reinterpret_cast<uint8*>(a.getTypedArgument<void*>(0)) + (size_t)m;
+				if (a.polyphonyEnabled)
+				{
+					auto ph = *reinterpret_cast<snex::Types::PolyHandler**>(obj + kVoicePtrOffset);
+					auto index = ph != nullptr ? ph->getVoiceIndex() : -1;
+					*reinterpret_cast<int*>(obj + kLastVoiceIndexOffset) = index;
+					data += (size_t)jmax(0, index) * a.elementSize;
+				}
 
-				if constexpr (m == MemberOffsets::voicePtr)
-					return reinterpret_cast<PolyHandler*>(*ptr);
-				else if constexpr (m == MemberOffsets::lastVoiceIndex)
-					return *reinterpret_cast<int*>(ptr);
-				else if constexpr (m == MemberOffsets::unused)
-					return *reinterpret_cast<int*>(ptr);
-				else if constexpr (m == MemberOffsets::data)
-					return reinterpret_cast<void*>(ptr);
+				return VariableStorage(data);
 			}
+
+			static VariableStorage size(const Args& a)
+			{
+				if (!a.polyphonyEnabled)
+					return 1;
+
+				auto obj = static_cast<uint8*>(a.getTypedArgument<void*>(0));
+				auto index = *reinterpret_cast<int*>(obj + kLastVoiceIndexOffset);
+				return index == -1 ? (int)a.numElements : 1;
+			}
+
+			static VariableStorage get(const Args& a) { return begin(a); }
 		};
 
 		template <int C> struct FrameProcessor
@@ -464,7 +470,10 @@ struct Statement::OpFunctions
 			static const std::map<String, Prototype> inlinerMap{
 				INLINER(dyn, size),
 				INLINER(dyn, referTo),
+				INLINER(PolyData, prepare),
 				INLINER(PolyData, get),
+				INLINER(PolyData, begin),
+				INLINER(PolyData, size),
 				INLINER_16CH(ProcessData, subscript),
 				INLINER_16CH(ProcessData, getNumSamples),
 				INLINER_16CH(ProcessData, toFrameData),
