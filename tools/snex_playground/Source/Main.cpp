@@ -350,7 +350,7 @@ public:
 
         if ((commandLine.startsWith("--unittest")))
         {
-            
+            snex::interpreter::Engine::setEnableIndexShortcut();
             runner.setAssertOnFailure(false);
             runner.setPassesAreLogged(false);
             runner.runTestsInCategory("snex");

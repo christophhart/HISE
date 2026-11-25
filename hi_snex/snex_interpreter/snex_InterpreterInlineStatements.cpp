@@ -9,6 +9,7 @@ struct base : public ReferenceCountedObject
     using ResultCode = Statement::ResultCode;
 
     virtual ResultCode perform(Scope* s, VariableStorage* returnValue) = 0;
+    virtual bool isSupported() const { return true; }
 
     base(Statement::Factory& f, Statement& parent_);;
 
@@ -33,7 +34,10 @@ struct base : public ReferenceCountedObject
             for (const auto& sf : functions)
             {
                 if (sf.first.isParentOf(nid))
-                    return sf.second(f, parent);
+                {
+                    auto shortcut = sf.second(f, parent);
+                    return shortcut->isSupported() ? shortcut : nullptr;
+                }
             }
 
             return nullptr;
@@ -93,12 +97,6 @@ struct executor: public base
         return t >= IndexType::lerp;
     }
 
-    static int getUpperBounds(const TypeInfo& intIndexType)
-    {
-        auto st = intIndexType.getTypedComplexType<StructType>();
-        return st->getTemplateInstanceParameters()[0].constant;
-    }
-
     static IndexType getIndexType(const TypeInfo& indexType)
     {
         auto st = indexType.getTypedComplexType<StructType>();
@@ -139,7 +137,10 @@ struct executor: public base
     void setIntegerType(const TypeInfo& it)
     {
         integerIndexType = getIndexType(it);
-        upperBounds = getUpperBounds(it);
+        auto st = it.getTypedComplexType<StructType>();
+        const auto& parameters = st->getTemplateInstanceParameters();
+        upperBounds = parameters[0].constant;
+        checkOnAssign = upperBounds > 0 && parameters.size() > 1 && parameters[1].constant != 0;
     }
 
     executor(Statement::Factory& f, Statement& p, IndexType t, const Identifier& id) :
@@ -173,7 +174,15 @@ struct executor: public base
             functionType = FunctionType::GetInterpolated;
         else
         {
-            jassertfalse;
+            supported = false;
+            return;
+        }
+
+        // The generated expression remains the fallback for methods without a native shortcut.
+        if (functionType == FunctionType::GetInterpolated)
+        {
+            supported = false;
+            return;
         }
 
         auto ti = thisExpression->getTypeInfo();
@@ -197,29 +206,68 @@ struct executor: public base
         }
         else
         {
-            integerIndexType = type;
-            upperBounds = getUpperBounds(ti);
+            setIntegerType(ti);
         }
 
         if (functionType == FunctionType::GetFrom)
         {
             auto container = arguments[0]->getTypeInfo();
 
+            TypeInfo elementType;
+
             if (auto sp = container.getTypedIfComplexType<SpanType>())
             {
                 upperBounds = sp->getNumElements();
                 elementSize = sp->getElementSize();
+                elementType = sp->getElementType();
                 isDynAccess = false;
             }
-            if (auto dyn = container.getTypedIfComplexType<DynType>())
+            else if (auto dyn = container.getTypedIfComplexType<DynType>())
             {
                 elementSize = dyn->getElementType().getRequiredByteSizeNonZero();
+                elementType = dyn->getElementType();
                 isDynAccess = true;
+            }
+            else if (auto frame = container.getTypedIfComplexType<StructType>())
+            {
+                if (frame->id.id == Identifier("FrameProcessor"))
+                {
+                    upperBounds = frame->getTemplateInstanceParameters()[0].constant;
+                    frameDataOffset = frame->getMemberOffset("frameData");
+                    elementSize = sizeof(float);
+                    elementType = TypeInfo(Types::ID::Float);
+                    isFrameProcessor = true;
+                }
+                else
+                {
+                    supported = false;
+                }
+            }
+            else
+            {
+                supported = false;
+            }
+
+            if (isInterpolator(type) && elementType.isComplexType())
+            {
+                if (auto frame = elementType.getTypedIfComplexType<SpanType>())
+                {
+                    frameSize = frame->getNumElements();
+                    const auto floatSize = floatTargetType == Types::ID::Float ? sizeof(float) : sizeof(double);
+                    supported = frame->getElementType().getType() == floatTargetType &&
+                        frameSize >= 2 && frameSize <= 4 && elementSize == frameSize * floatSize;
+                }
+                else
+                {
+                    supported = false;
+                }
             }
         }
     };
 
     virtual ~executor() {};
+
+    bool isSupported() const override { return supported; }
 
     Scope::LValue targetPointer;
     Statement::OpFunctions::Data::Functions dataFunctions;
@@ -308,6 +356,39 @@ struct executor: public base
         }
     }
 
+    template <typename I> typename I::Type applyAssignmentBounds(typename I::Type value, I& obj) const
+    {
+        using IType = typename I::Type;
+
+        if (!checkOnAssign)
+            return value;
+
+        if constexpr (std::is_floating_point<IType>())
+        {
+            if (floatIndexType == IndexType::normalised)
+            {
+                auto scaled = value * (IType)upperBounds;
+                auto checked = obj.getLogicType().getWithDynamicLimit(scaled, (IType)upperBounds);
+                return checked / (IType)upperBounds;
+            }
+        }
+
+        return obj.getLogicType().getWithDynamicLimit(value, (IType)upperBounds);
+    }
+
+    template <typename I, int N, int Alignment> VariableStorage getInterpolatedFrame(const I& obj, void* src)
+    {
+        using Frame = span<typename I::Type, N, Alignment>;
+        jassert(elementSize == sizeof(Frame));
+
+        dyn<Frame> container(reinterpret_cast<Frame*>(src), upperBounds);
+        auto result = obj.getFrom(container);
+        auto dst = argContainer.returnData.begin();
+        jassert(argContainer.returnData.size() >= sizeof(result));
+        memcpy(dst, &result, sizeof(result));
+        return VariableStorage(dst);
+    }
+
     template <typename I> VariableStorage performIndexOp(Scope* s, I& obj)
     {
         using IType = typename I::Type;
@@ -347,45 +428,51 @@ struct executor: public base
         {
         case FunctionType::Constructor:
         {
-            auto initValue = arguments[0]->getResult(s);
-            dataFunctions.second(targetPointer, initValue);
+            auto initValue = arguments[0]->getResult(s).toType<ITypeId>();
+            dataFunctions.second(targetPointer, applyAssignmentBounds(initValue, obj));
             return VariableStorage();
         }
         case FunctionType::TypeCast:
         {
+            if (checkOnAssign)
+                return VariableStorage(value);
+
+            if constexpr (IsFloatType)
+            {
+                if (floatIndexType == IndexType::normalised)
+                    value *= (IType)upperBounds;
+            }
+
             return obj.getLogicType().getWithDynamicLimit(value, (IType)upperBounds);
         }
         case FunctionType::Dec:
         {
-            value -= IType(1.0);
-            dataFunctions.second(targetPointer, value);
+            dataFunctions.second(targetPointer, applyAssignmentBounds(value - IType(1), obj));
             return VariableStorage(targetPointer.first);
         }
         case FunctionType::Inc:
         {
-            value += IType(1.0);
-            dataFunctions.second(targetPointer, value);
+            dataFunctions.second(targetPointer, applyAssignmentBounds(value + IType(1), obj));
             return VariableStorage(targetPointer.first);
         }
         case FunctionType::PostDec:
         {
-            auto rv = value;
-            value -= IType(1.0);
-            dataFunctions.second(targetPointer, value);
+            auto rv = checkOnAssign ? value :
+                obj.getLogicType().getWithDynamicLimit(value, (IType)upperBounds);
+            dataFunctions.second(targetPointer, applyAssignmentBounds(value - IType(1), obj));
             return VariableStorage(rv);
         }
         case FunctionType::PostInc:
         {
-            auto rv = value;
-            value += IType(1.0);
-            dataFunctions.second(targetPointer, value);
+            auto rv = checkOnAssign ? value :
+                obj.getLogicType().getWithDynamicLimit(value, (IType)upperBounds);
+            dataFunctions.second(targetPointer, applyAssignmentBounds(value + IType(1), obj));
             return VariableStorage(rv);
         }
         case FunctionType::Assign:
         {
             auto newValue = arguments[0]->getResult(s).toType<ITypeId>();
-            obj = newValue;
-            dataFunctions.second(targetPointer, obj.getRawValue());
+            dataFunctions.second(targetPointer, applyAssignmentBounds(newValue, obj));
             return VariableStorage();
         }
         case FunctionType::GetIndex:
@@ -395,7 +482,7 @@ struct executor: public base
 
             if constexpr (IsFloatType && !IsInterpolator)
             {
-                return obj.getIndex(limit, delta);
+                return obj.getIndex(upperBounds > 0 ? upperBounds : limit, delta);
             }
 
             jassertfalse;
@@ -404,7 +491,10 @@ struct executor: public base
         case FunctionType::GetAlpha:
         {
             if constexpr (IsFloatType && !IsInterpolator)
-                return obj.getAlpha(upperBounds);
+            {
+                auto limit = arguments[0]->getResult(s).toInt();
+                return obj.getAlpha(upperBounds > 0 ? upperBounds : limit);
+            }
 
             jassertfalse;
             return VariableStorage();
@@ -420,6 +510,10 @@ struct executor: public base
                 src = dv.data;
                 upperBounds = dv.size;
             }
+            else if (isFrameProcessor)
+            {
+                src = static_cast<uint8*>(container.getDataPointer()) + frameDataOffset;
+            }
             else
             {
                 src = container.getDataPointer();
@@ -429,37 +523,26 @@ struct executor: public base
 
             if constexpr (IsInterpolator)
             {
-                auto numPerFrame = elementSize / sizeof(IType);
-
-                if (numPerFrame == 1)
+                switch (frameSize)
                 {
-                    dyn<IType> container(reinterpret_cast<IType*>(src), upperBounds);
-                    return obj.getFrom(container);
+                case 1:
+                {
+                    if (isFrameProcessor)
+                    {
+                        dyn<float> values(reinterpret_cast<float*>(src), upperBounds);
+                        return obj.getFrom(values);
+                    }
+
+                    dyn<IType> values(reinterpret_cast<IType*>(src), upperBounds);
+                    return obj.getFrom(values);
                 }
-                else
-                {
-                    switch (numPerFrame)
-                    {
-                    case 2: 
-                    {
-                        using ST = span<IType, 2, 8>;
-                        dyn<ST> container(reinterpret_cast<ST*>(src), upperBounds);
-                        auto x = obj.getFrom(container);
-
-                        auto dst = (void*)argContainer.returnData.begin();
-                        memcpy(dst, &x, sizeof(x));
-                        return VariableStorage(dst);
-                    }
-                    case 3:
-                    case 4:
-                    default:
-                        jassertfalse;
-                    }
-
+                case 2: return getInterpolatedFrame<I, 2, 8>(obj, src);
+                case 3: return getInterpolatedFrame<I, 3, alignof(IType)>(obj, src);
+                case 4: return getInterpolatedFrame<I, 4, 16>(obj, src);
+                default:
                     jassertfalse;
+                    return VariableStorage();
                 }
-
-                
             }
             else if constexpr (IsFloatType)
                 elementIndex = obj.getIndex(upperBounds);
@@ -485,15 +568,20 @@ struct executor: public base
     }
 
     const IndexType type;
+    bool supported = true;
     FunctionType functionType = FunctionType::Unknown;
     int upperBounds = 0;
+    bool checkOnAssign = false;
 
     IndexType integerIndexType;
     IndexType floatIndexType;
     Types::ID floatTargetType = Types::ID::Dynamic;
 
-    size_t elementSize;
+    size_t elementSize = 0;
+    size_t frameDataOffset = 0;
+    int frameSize = 1;
     bool isDynAccess = false;
+    bool isFrameProcessor = false;
 
     Statement::OpFunctions::Inliners::ArgContainer argContainer;
 };

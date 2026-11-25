@@ -202,6 +202,12 @@ snex::jit::TypeInfo IndexBuilder::MetaDataExtractor::getContainerElementType(Inl
 		return at->getElementType();
 	}
 
+	if (auto st = containerType.getTypedIfComplexType<StructType>())
+	{
+		if (st->id.id == Identifier("FrameProcessor"))
+			return TypeInfo(Types::ID::Float);
+	}
+
 	jassertfalse;
 	return {};
 }
@@ -472,6 +478,16 @@ juce::Result IndexBuilder::getElementType(InlineData* b)
 			{
 				rt->f.returnType = at->getElementType().withModifiers(prevType.isConst(), prevType.isRef(), prevType.isStatic());
 				return Result::ok();
+			}
+
+			if (auto st = a->getTypeInfo().getTypedIfComplexType<StructType>())
+			{
+				if (st->id.id == Identifier("FrameProcessor"))
+				{
+					rt->f.returnType = TypeInfo(Types::ID::Float).withModifiers(
+						prevType.isConst(), prevType.isRef(), prevType.isStatic());
+					return Result::ok();
+				}
 			}
 		}
 

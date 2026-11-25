@@ -485,7 +485,7 @@ private:
 					String im = indexName;
 					im << "::getIndex()";
 					im << " with value " << String(testValue) << " and delta " << String(deltaValue);
-					test.expectEquals(actualIndex, expectedIndex, im);
+					throwOnTestFail(actualIndex, expectedIndex, im);
 				};
 
 				// Test List =======================================================
@@ -547,7 +547,7 @@ private:
 					String im = indexName;
 					im << "::getIndex()";
 					im << " with value " << String(testValue) << " and delta " << String(deltaValue);
-					test.expectEquals(actualIndex, expectedIndex, im);
+					throwOnUnequal(actualIndex, expectedIndex, testValue, im);
 				};
 
 				// Test List =======================================================
