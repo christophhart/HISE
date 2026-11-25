@@ -742,6 +742,64 @@ public:
 		testInlinedMathPerformance();
 	}
 
+	void testInterpreterInspection()
+	{
+		beginTest("Interpreter global inspection");
+
+		GlobalScope scope;
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(true);
+
+		auto obj = compiler.compileJitObject(R"(
+struct Pair { int first = 4; float second = 1.5f; };
+int counter = 7;
+Pair pair;
+int test(int amount)
+{
+	counter += amount;
+	pair.first += amount;
+	return counter + pair.first;
+}
+)");
+
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!obj)
+			return;
+
+		expectEquals(obj["test"].call<int>(3), 17);
+		expectEquals(*obj.getVariablePtr<int>("counter"), 10);
+		expectEquals(obj.getNumVariables(), 2);
+		expect(obj.dumpTable().isEmpty());
+
+		bool foundCounter = false;
+		bool foundPair = false;
+		for (int i = 0; i < obj.getNumVariables(); i++)
+		{
+			auto layout = obj.getDataLayout(i);
+			if (layout["ObjectId"] == "counter")
+			{
+				foundCounter = true;
+				expect(layout.hasType(Identifier("NativeType")));
+				expectEquals((int)layout["Value"], 10);
+			}
+			else if (layout["ObjectId"] == "pair")
+			{
+				foundPair = true;
+				auto first = layout.getChildWithProperty("ID", "first");
+				auto second = layout.getChildWithProperty("ID", "second");
+				expect(first.isValid() && second.isValid());
+				if (first.isValid() && second.isValid())
+				{
+					expectEquals((int)first["Value"], 7);
+					expectWithinAbsoluteError((float)second["Value"], 1.5f, 0.0001f);
+				}
+			}
+		}
+
+		expect(foundCounter && foundPair);
+		expect(!obj.getDataLayout(obj.getNumVariables()).isValid());
+	}
+
 	void runTestsWithOptimisation(const StringArray& ids)
 	{
 		PerformanceCounter pc("run of all tests with optimisations");
@@ -755,6 +813,7 @@ public:
 
 		pc.start();
 
+		testInterpreterInspection();
  		runTestFiles();
 
 		testStaticConst();

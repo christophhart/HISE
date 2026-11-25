@@ -42,6 +42,7 @@ Statement::Factory::Factory()
 	registerType<nodes::ReturnStatement>();
 	registerType<nodes::Immediate>();
 	registerType<nodes::BinaryOp>();
+	registerType<nodes::VectorOp>();
 	registerType<nodes::LogicalNot>();
 	registerType<nodes::Increment>();
 	registerType<nodes::Comparison>();

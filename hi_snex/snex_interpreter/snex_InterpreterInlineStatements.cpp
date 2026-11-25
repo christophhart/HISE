@@ -834,6 +834,8 @@ struct InlinedArgument : public Statement,
     {
         if (argument.typeInfo.isRef())
             target.assign(initialiser->getLValue(s));
+        else if (argument.typeInfo.isComplexType())
+            target.copyComplexValue(initialiser->getResult(s), argument.typeInfo.getRequiredByteSize());
         else
             target.write(initialiser->getResult(s));
 

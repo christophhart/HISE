@@ -138,7 +138,9 @@ struct Assignment : public Statement,
 		target(Helpers::getChildExpression(this, 1)),
 		assignmentType(OpFunctions::BinaryOp::getOpType(v, AstIds::AssignmentType)),
 		isDefinition((bool)v[AstIds::First] && target->getTyped<VariableReference>()),
-		f(OpFunctions::BinaryOp::getFunctionPtr(value->getTypeInfo(), assignmentType))
+		f(OpFunctions::BinaryOp::getFunctionPtr(value->getTypeInfo(), assignmentType)),
+		updateFunctions(this->f != nullptr ? OpFunctions::Data::getFunctionPtr(target->getTypeInfo()) :
+			OpFunctions::Data::Functions{})
 	{};
 
 	ResultCode perform(Scope* s, VariableStorage* returnValue) override
@@ -157,11 +159,11 @@ struct Assignment : public Statement,
 		}
 		else
 		{
-			auto l = target->getResult(s);
-			auto r = value->getResult(s);
-
-			auto v = f(l, r);
-			target->assign(s, v);
+			// Resolve the target before the RHS and keep its address across RHS side effects.
+			auto address = target->getLValue(s);
+			auto left = updateFunctions.first(address);
+			auto right = value->getResult(s);
+			updateFunctions.second(address, f(left, right));
 		}
 
 		return ResultCode::ok;
@@ -219,6 +221,7 @@ struct Assignment : public Statement,
 	bool isRef = false;
 
 	OpFunctions::BinaryOp::Function f;
+	const OpFunctions::Data::Functions updateFunctions;
 };
 
 struct ComplexTypeDefinition : public Statement,

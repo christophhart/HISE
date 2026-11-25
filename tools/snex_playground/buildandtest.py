@@ -182,7 +182,12 @@ def main():
         re.IGNORECASE,
     )
 
-    if test.returncode != 0 or failure:
+    # cdb can exit with code 30 after the test process finishes successfully.
+    normal_debugger_exit = (
+        use_cdb and test.returncode == 30 and "All tests completed successfully" in output and not failure
+    )
+
+    if (test.returncode != 0 and not normal_debugger_exit) or failure:
         runner = "debugger exit code" if use_cdb else "exit code"
         location = " under cdb" if use_cdb else ""
         print(f"SNEX unit tests failed{location} ({runner} {test.returncode}):")

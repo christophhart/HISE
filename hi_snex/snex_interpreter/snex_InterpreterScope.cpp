@@ -255,6 +255,11 @@ void Scope::ResolvedReference::write(const VariableStorage& v)
 		ComplexType::writeNativeMemberType(lv.first, lv.second, v);
 }
 
+void Scope::ResolvedReference::copyComplexValue(const VariableStorage& value, size_t numBytes) const
+{
+	memcpy(getDataPointer(), value.getDataPointer(), numBytes);
+}
+
 void Scope::ResolvedReference::assign(const LValue& lValue)
 {
 	getLValue() = lValue;

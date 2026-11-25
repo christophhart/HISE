@@ -574,7 +574,78 @@ struct Statement::OpFunctions
 			return nullptr;
 		}
 
+		static Function getVectorFunctionPtr(Ops opMode, Types::ID floatType, bool scalar)
+		{
+			return getVectorOpInternal<float>(opMode, scalar);
+		}
+
 	private:
+
+		template <typename FloatType> static Function getVectorOpInternal(Ops opMode, bool scalar)
+		{
+			if (scalar)
+			{
+				switch (opMode)
+				{
+				case Ops::MUL: return vOpFunction<true, FloatType, Ops::MUL>;
+				case Ops::ADD: return vOpFunction<true, FloatType, Ops::ADD>;
+				case Ops::SUB: return vOpFunction<true, FloatType, Ops::SUB>;
+				case Ops::SET: return vOpFunction<true, FloatType, Ops::SET>;
+				case Ops::DIV: return vOpFunction<true, FloatType, Ops::DIV>;
+				default:	   jassertfalse; return nullptr;
+				}
+			}
+			else
+			{
+				switch (opMode)
+				{
+				case Ops::MUL: return vOpFunction<false, FloatType, Ops::MUL>;
+				case Ops::ADD: return vOpFunction<false, FloatType, Ops::ADD>;
+				case Ops::SUB: return vOpFunction<false, FloatType, Ops::SUB>;
+				case Ops::SET: return vOpFunction<false, FloatType, Ops::SET>;
+				case Ops::DIV: return vOpFunction<false, FloatType, Ops::DIV>;
+				default:	   jassertfalse; return nullptr;
+				}
+			}
+		}
+
+		template <bool Scalar, typename FloatType, Ops OpType> static VariableStorage vOpFunction(const VariableStorage& src, const VariableStorage& value)
+		{
+			static constexpr Types::ID FID = Types::Helpers::getTypeFromTypeId<FloatType>();
+
+			auto bl = src.toBlock();
+
+			if constexpr (Scalar)
+			{
+				auto v = value.toType<FID>();
+
+				switch (OpType)
+				{
+				case Ops::MUL: FloatVectorOperations::multiply(bl.begin(), v, bl.size()); break;
+				case Ops::ADD: FloatVectorOperations::add(bl.begin(), v, bl.size()); break;
+				case Ops::SUB: FloatVectorOperations::add(bl.begin(), FloatType(-1) * v, bl.size()); break;
+				case Ops::SET: FloatVectorOperations::fill(bl.begin(), v, bl.size()); break;
+				case Ops::DIV: FloatVectorOperations::multiply(bl.begin(), FloatType(1) / v, bl.size()); break;
+				default:	   jassertfalse; return VariableStorage();
+				}
+			}
+			else
+			{
+				auto vb = value.toBlock();
+
+				switch (OpType)
+				{
+				case Ops::MUL: FloatVectorOperations::multiply(bl.begin(), vb.begin(), bl.size()); break;
+				case Ops::ADD: FloatVectorOperations::add(bl.begin(), vb.begin(), bl.size()); break;
+				case Ops::SUB: FloatVectorOperations::subtract(bl.begin(), vb.begin(), bl.size()); break;
+				case Ops::SET: FloatVectorOperations::copy(bl.begin(), vb.begin(), bl.size()); break;
+				case Ops::DIV: 
+				default:	   jassertfalse; return VariableStorage();
+				}
+			}
+
+			return src;
+		}
 
 		template <Types::ID T, Ops OpType> static VariableStorage opFunctionInt(const VariableStorage& v1, const VariableStorage& v2)
 		{

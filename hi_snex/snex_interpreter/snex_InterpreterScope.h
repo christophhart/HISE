@@ -69,6 +69,7 @@ struct Scope : public ReferenceCountedObject
 		void* getDataPointer() const;
 		VariableStorage read() const;
 		void write(const VariableStorage& v);
+		void copyComplexValue(const VariableStorage& value, size_t numBytes) const;
 
 		void assign(const LValue& lValue);
 

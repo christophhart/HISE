@@ -38,6 +38,65 @@ namespace interpreter
 
 bool Engine::useIndex = false;
 
+namespace
+{
+	template <typename T> T readLayoutValue(const uint8* data)
+	{
+		T value;
+		memcpy(&value, data, sizeof(value));
+		return value;
+	}
+
+	void fillLayoutValues(ValueTree& layout, const uint8* data)
+	{
+		if (layout.hasType(Identifier("NativeType")))
+		{
+			auto type = Types::Helpers::getTypeFromTypeName(layout["type"].toString());
+
+			if (type == Types::ID::Integer)
+				layout.setProperty("Value", readLayoutValue<int>(data), nullptr);
+			else if (type == Types::ID::Float)
+				layout.setProperty("Value", readLayoutValue<float>(data), nullptr);
+			else if (type == Types::ID::Double)
+				layout.setProperty("Value", readLayoutValue<double>(data), nullptr);
+
+			return;
+		}
+
+		for (int i = 0; i < layout.getNumChildren(); i++)
+		{
+			auto child = layout.getChild(i);
+			if (child.hasType(Identifier("TemplateParameter")) || child.hasType(Identifier("Method")))
+				layout.removeChild(i--, nullptr);
+		}
+
+		for (auto child : layout)
+		{
+			auto offset = (size_t)(int)child["offset"];
+			auto address = data + offset;
+			auto type = Types::Helpers::getTypeFromTypeName(child["type"].toString());
+
+			if (type == Types::ID::Integer)
+				child.setProperty("Value", readLayoutValue<int>(address), nullptr);
+			else if (type == Types::ID::Float)
+				child.setProperty("Value", readLayoutValue<float>(address), nullptr);
+			else if (type == Types::ID::Double)
+				child.setProperty("Value", readLayoutValue<double>(address), nullptr);
+			else if (type == Types::ID::Pointer)
+			{
+				auto nested = child.getChildWithName("DataLayout");
+				if (nested.isValid())
+					fillLayoutValues(nested, address);
+				else
+					child.setProperty("Value", "0x" + String::toHexString(
+						(uint64)readLayoutValue<void*>(address)), nullptr);
+			}
+
+			child.setProperty("address", "0x" + String::toHexString((uint64)address), nullptr);
+		}
+	}
+}
+
 Engine::Engine(jit::GlobalScope& scope, const Statement::Ptr rootTree_):
   globalScope(scope),
   rootTree(rootTree_),
@@ -160,10 +219,11 @@ VariableStorage Engine::getVariable(const Identifier& id) const
 {
 	if (auto entry = rootScope->find(id))
 	{
-		if (auto data = rootScope->resolveDataPointer(rootScope->id.getChildId(id)))
-		{
-			
-		}
+		auto type = entry->symbol.typeInfo.getType();
+		if (type == Types::ID::Integer || type == Types::ID::Float || type == Types::ID::Double)
+			return rootScope->resolveDataPointer(rootScope->id.getChildId(id)).read();
+
+		jassertfalse;
 	}
 
 	return {};
@@ -189,8 +249,27 @@ juce::String Engine::dumpTable()
 
 ValueTree Engine::getDataLayout(int dataIndex) const
 {
-	jassertfalse;
-	return ValueTree();
+	auto symbols = getAllVariables();
+	if (!isPositiveAndBelow(dataIndex, symbols.size()))
+		return {};
+
+	const auto& symbol = symbols.getReference(dataIndex);
+	auto data = static_cast<const uint8*>(getVariablePtr(symbol.id.id));
+	if (data == nullptr)
+		return {};
+
+	ValueTree layout;
+	if (symbol.typeInfo.isComplexType())
+		layout = symbol.typeInfo.getComplexType()->createDataLayout();
+	else
+	{
+		layout = ValueTree("NativeType");
+		layout.setProperty("type", symbol.typeInfo.toStringWithoutAlias(), nullptr);
+	}
+
+	layout.setProperty("ObjectId", symbol.id.id.toString(), nullptr);
+	fillLayoutValues(layout, data);
+	return layout;
 }
 
 

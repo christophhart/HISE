@@ -6,14 +6,14 @@ struct BinaryOp : public Expression
 {
 	SNEX_INTERPRETER_NODE(BinaryOp, WantsNode::No);
 
-	BinaryOp(Factory& f, const ValueTree& v) :
+	BinaryOp(Factory& f, const ValueTree& v, bool initOp=true) :
 		Expression(f, v),
 		l(Helpers::getChildExpression(this, 0)),
 		r(Helpers::getChildExpression(this, 1)),
 		opMode(OpFunctions::BinaryOp::getOpType(v)),
-		op(OpFunctions::BinaryOp::getFunctionPtr(getTypeInfo(), opMode))
+		op(initOp ? OpFunctions::BinaryOp::getFunctionPtr(getTypeInfo(), opMode) : nullptr)
 	{
-		jassert(op != nullptr);
+		jassert(!initOp || op != nullptr);
 	};
 
 	VariableStorage getResult(Scope* s) override
@@ -43,6 +43,8 @@ struct BinaryOp : public Expression
 	OpFunctions::BinaryOp::Function op = nullptr;
 };
 
+
+
 struct Comparison : public BinaryOp
 {
 	SNEX_INTERPRETER_NODE(Comparison, WantsNode::No);
@@ -52,6 +54,79 @@ struct Comparison : public BinaryOp
 	{};
 };
 
+struct VectorOp : public BinaryOp
+{
+	SNEX_INTERPRETER_NODE(VectorOp, WantsNode::No);
+
+	VectorOp(Factory& f, const ValueTree& v) :
+		BinaryOp(f, v, false),
+		scalar(v[AstIds::Scalar]),
+		targetType(Helpers::getType(f, v, AstIds::TargetType)),
+		targetNumElements(getStaticNumElements(targetType)),
+		valueNumElements(getStaticNumElements(l->getTypeInfo()))
+	{
+		op = OpFunctions::BinaryOp::getVectorFunctionPtr(opMode, Types::ID::Float, scalar);
+	};
+
+	static int getStaticNumElements(const TypeInfo& type)
+	{
+		if (auto spanType = type.getTypedIfComplexType<SpanType>())
+			return spanType->getNumElements();
+
+		return -1;
+	}
+
+	VariableStorage convertToBlock(const VariableStorage& value, int staticNumElements)
+	{
+		if (value.getType() == Types::ID::Block)
+			return value;
+
+		if (value.getType() == Types::ID::Pointer)
+		{
+			if (staticNumElements >= 0)
+				return block(static_cast<float*>(value.getDataPointer()), staticNumElements);
+
+			auto view = OpFunctions::Data::readDynView(value);
+			return block(static_cast<float*>(view.data), view.size);
+		}
+
+		throwRuntimeError("vector operand is not a block");
+		return {};
+	}
+
+	VariableStorage getResult(Scope* s) override
+	{
+		if (op != nullptr)
+		{
+			auto value = l->getResult(s);
+
+			if (!scalar)
+				value = convertToBlock(value, valueNumElements);
+
+			auto src = convertToBlock(r->getResult(s), targetNumElements);
+
+			return op(src, value);
+		}
+
+		String msg;
+		msg << "Can't resolve binary op '";
+		msg << astNode[AstIds::OpType].toString();
+		msg << "' for type " + getTypeInfo().toString();
+
+		throwRuntimeError(msg);
+	}
+
+	TypeInfo getTypeInfo() const override
+	{
+		return targetType;
+	}
+
+	const bool scalar;
+	TypeInfo targetType;
+	const int targetNumElements;
+	const int valueNumElements;
+};
+
 struct Increment : public Expression
 {
 	SNEX_INTERPRETER_NODE(Increment, WantsNode::No);
@@ -59,7 +134,8 @@ struct Increment : public Expression
 	Increment(Factory& f, const ValueTree& v) :
 	  Expression(f, v),
 	  isPre((bool)v[AstIds::IsPre]),
-	  target(Helpers::getChildExpression(this, 0))
+	  target(Helpers::getChildExpression(this, 0)),
+	  updateFunctions(OpFunctions::Data::getFunctionPtr(target->getTypeInfo()))
 	{
 		auto isDec = (bool)v[AstIds::IsDec];
 		auto opMode = isDec ? OpFunctions::BinaryOp::Ops::SUB : OpFunctions::BinaryOp::Ops::ADD;
@@ -73,9 +149,10 @@ struct Increment : public Expression
 
 	VariableStorage getResult(Scope* s) override
 	{
-		auto prevValue = target->getResult(s);
+		auto address = target->getLValue(s);
+		auto prevValue = updateFunctions.first(address);
 		auto postValue = op(prevValue, 1);
-		target->assign(s, postValue);
+		updateFunctions.second(address, postValue);
 		return isPre ? postValue : prevValue;
 	}
 
@@ -86,6 +163,7 @@ struct Increment : public Expression
 
 	const bool isPre;
 	ExprPtr target;
+	const OpFunctions::Data::Functions updateFunctions;
 	OpFunctions::BinaryOp::Function op;
 };
 

@@ -270,7 +270,7 @@ struct Function : public Statement,
 
 	static void copyComplexParameter(Scope::ResolvedReference& target, const VariableStorage& value, size_t numBytes)
 	{
-		memcpy(target.getDataPointer(), value.getDataPointer(), numBytes);
+		target.copyComplexValue(value, numBytes);
 	}
 
 	static void writeParameter(Scope::ResolvedReference& target, const VariableStorage& value, size_t)
