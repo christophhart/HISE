@@ -299,7 +299,7 @@ void JitFileTestCase::setTypeForDynamicFunction(Types::ID t, const String& origi
 
 void JitFileTestCase::initCompiler()
 {
-	if (voiceIndex != -1)
+	if (voiceIndex != -1 || hasVoiceContext)
 		memory.setPolyphonic(true);
 
 	c.reset();
@@ -336,7 +336,7 @@ juce::Result JitFileTestCase::prepareSessionCompilation()
 		if (!memory.getOptimizationPassList().contains(flag))
 			return Result::fail("Test requires an unavailable optimization: " + flag);
 
-	memory.setPolyphonic(voiceIndex != -1);
+	memory.setPolyphonic(voiceIndex != -1 || hasVoiceContext);
 	memory.setDebugMode(true);
 	return Result::ok();
 }
@@ -529,12 +529,11 @@ juce::Result JitFileTestCase::testAfterCompilation(bool dumpBeforeTest /*= false
 
 		if (function.args[0].typeInfo.getType() == Types::ID::Block)
 		{
-			function.function = compiledF.function;
 			auto b = inputs[0].toBlock();
 
 			if (b.begin() != nullptr)
 			{
-				auto r = function.call<int>(&b);
+				auto r = compiledF.call<int>(&b);
                 jassert(r == 1);
 				ignoreUnused(r);
 				actualResult = VariableStorage(b);
@@ -737,7 +736,7 @@ void JitFileTestCase::parseFunctionData()
 			if (t.size() != 2)
 				throwError(l + ": Illegal line");
 
-			auto key = Identifier(t[0].trim());
+			auto key = Identifier(t[0].trim().toLowerCase());
 			auto value = t[1].trim();
 
 			s.set(key, var(value));
@@ -888,7 +887,8 @@ void JitFileTestCase::parseFunctionData()
 
 		{
 			// Parse voiceIndex;
-			if(s.contains(voiceindex))
+			hasVoiceContext = s.contains(voiceindex);
+			if (hasVoiceContext)
 				polyVoiceIndex = (int)s[voiceindex];
 		}
 

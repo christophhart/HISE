@@ -755,9 +755,7 @@ public:
 
 		pc.start();
 
-		testIndexTypes();
-
-		
+ 		runTestFiles();
 
 		testStaticConst();
 		testFpu();
@@ -813,7 +811,7 @@ public:
 		
 		testEvents();
 
-		runTestFiles();
+		
 		testIndexTypes();
 
 		pc.stop();

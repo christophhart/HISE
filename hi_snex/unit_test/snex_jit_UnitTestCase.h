@@ -322,6 +322,7 @@ private:
 	HiseEventBuffer eventBuffer;
 	StringArray requiredCompileFlags;
 	int polyVoiceIndex = -1;
+	bool hasVoiceContext = false;
 	int expectedLoopCount = -1;
 
 };
