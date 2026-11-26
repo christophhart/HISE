@@ -273,6 +273,37 @@ ValueTree Engine::getDataLayout(int dataIndex) const
 	return layout;
 }
 
+var Engine::evaluateExpressionAtLocation(const UriLocation::WithExpression& expression) 
+{ 
+	if (auto innerTree = locationTree->getInnerTree(expression.second))
+	{
+		while (innerTree != nullptr)
+		{
+			if (auto st = dynamic_cast<Statement*>(innerTree->data->getProperty("statement").getObject()))
+			{
+				auto scope = DefinitionBase::findNextParentScope(*st);
+				auto id = expression.first;
+
+				while (scope != nullptr)
+				{
+					auto scopedId = scope->id.getChildId(id);
+
+					if (auto rr = scope->resolveDataPointer(scopedId))
+					{
+						return rr.type.readAsVar(rr.getDataPointer());
+					}
+
+					scope = scope->parent;
+				}
+			}
+
+			innerTree = innerTree->getParent();
+		}
+	}
+
+	return var(); 
+}
+
 
 
 

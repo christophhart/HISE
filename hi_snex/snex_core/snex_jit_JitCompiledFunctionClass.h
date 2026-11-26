@@ -135,6 +135,11 @@ public:
 
 	bool initMainObject(ObjectStorage<16, 16>& obj);
 
+	var evaluateExpressionAtLocation(const UriLocation::WithExpression& expression)
+	{
+		return functionClass != nullptr ? functionClass->evaluateExpressionAtLocation(expression) : var();
+	}
+
 	int getNumVariables() const { return functionClass != nullptr ? functionClass->getAllVariables().size() : 0; }
 
 	ValueTree getDataLayout(int dataIndex)

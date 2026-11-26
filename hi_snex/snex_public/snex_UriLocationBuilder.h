@@ -13,6 +13,8 @@ struct UriLocationBuilder : public juce::ReferenceCountedObject
 	hise::UriLocation createLocation(int preprocessedCharIndex) const;
 	hise::UriLocation createLocationFromLineAndCol(int line, int col) const;
 
+	void fillCloseLocationForRoot(UriLocationTree& rootTree);
+
 	juce::CodeDocument codeDoc;
 	juce::CodeDocument preprocessedDoc;
 	bool resolvePreprocessedCode = false;

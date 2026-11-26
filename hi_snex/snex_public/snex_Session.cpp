@@ -158,6 +158,16 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	return lastResult;
 }
 
+void SnexSession::evaluateOnBreakpointTODO(const UriLocation::WithExpression& expression, const std::function<void(const var&)>& rf)
+{
+	// The debugger will schedule this on its execution worker while paused.
+	if (isUsingInterpreter() && (bool)interpreterObject)
+	{
+		auto value = interpreterObject.evaluateExpressionAtLocation(expression);
+		MessageManager::callAsync([rf, value]() { rf(value); });
+	}
+}
+
 void SnexSession::reportCompilationError(const String& message, UriLocationBuilder::Ptr locations)
 {
 	hise::UriError error;

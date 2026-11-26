@@ -102,6 +102,9 @@ public:
 		backendListeners.removeAllInstancesOf(l);
 	}
 
+	/** Implement this as overriden method when subclassing from UriBreakpoint::Owner. */
+	void evaluateOnBreakpointTODO(const UriLocation::WithExpression& expression, const std::function<void(const var&)>& rf);
+
 private:
 
 	void reportCompilationError(const String& message, UriLocationBuilder::Ptr locations = nullptr);

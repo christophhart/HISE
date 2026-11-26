@@ -476,6 +476,8 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 
 	virtual ValueTree getDataLayout(int dataIndex) const { return {}; }
 
+	virtual var evaluateExpressionAtLocation(const UriLocation::WithExpression& expression) { return var(); }
+
 protected:
 
 	static NamespacedIdentifier getMainId();

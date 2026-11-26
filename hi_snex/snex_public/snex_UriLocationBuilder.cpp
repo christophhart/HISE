@@ -44,4 +44,12 @@ hise::UriLocation UriLocationBuilder::createLocationFromLineAndCol(int line, int
 	return location;
 }
 
+void UriLocationBuilder::fillCloseLocationForRoot(UriLocationTree& rootTree)
+{
+	const auto& source = resolvePreprocessedCode ? preprocessedDoc : codeDoc;
+
+	auto l = createLocation(source.getNumCharacters());
+	rootTree.closeLocation = l;
+}
+
 } // namespace snex

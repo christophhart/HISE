@@ -174,6 +174,8 @@ struct Engine: public snex::jit::FunctionCollectionBase
 	juce::String dumpTable() override;
 	ValueTree getDataLayout(int dataIndex) const override;
 
+	var evaluateExpressionAtLocation(const UriLocation::WithExpression& expression) override;
+
 	jit::GlobalScope* getGlobalScope() { return &globalScope; }
 	UriLocationTree::Ptr getLocationTree() const { return locationTree; }
 

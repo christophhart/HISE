@@ -94,6 +94,7 @@ jit::FunctionCollectionBase* ExpressionTreeBuilder::createEngine(jit::GlobalScop
 
 	auto rootTree = f.create(astTree);
 	auto locTree = createUriLocationTree(f, rootTree, nullptr);
+	locationBuilder->fillCloseLocationForRoot(*locTree);
 
 	return new interpreter::Engine(globalScope, rootTree, locTree);
 }
@@ -107,7 +108,7 @@ UriLocationTree::Ptr ExpressionTreeBuilder::createUriLocationTree(const Statemen
 		node = new UriLocationTree(parent);
 		node->fillLocation(locationBuilder->createLocation((int)ptr->astNode[AstIds::charIndex]));
 		node->category = ptr->astNode.getType();
-		node->data->setProperty("statement", var(node.get()));
+		node->data->setProperty("statement", var(ptr.get()));
 
 		auto closeIndex = (int)ptr->astNode.getProperty(AstIds::closeCharIndex, -1);
 
