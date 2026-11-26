@@ -1,3 +1,4 @@
+#include "snex_jit_JitCompiler.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -281,6 +282,70 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 	assembly = compiler->assembly;
 	return snexObject;
 #endif
+}
+
+std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::String& code)
+{
+	std::pair<JitObject, JitObject> newObjects;
+
+	compileCount++;
+	lastCode = code;
+	locationBuilder = nullptr;
+	compiler->setUriLocationBuilder(nullptr);
+	memory.setUriLocationBuilder(nullptr);
+
+	try
+	{
+		Preprocessor p(lastCode);
+		p.addDefinitionsFromScope(memory.getPreprocessorDefinitions());
+		preprocessedCode = p.process();
+	}
+	catch (ParserHelpers::Error& e)
+	{
+		compiler->lastResult = Result::fail(e.toString());
+		cr = compiler->lastResult;
+		return {};
+	}
+	catch (juce::String& e)
+	{
+		compiler->lastResult = Result::fail(e);
+		cr = compiler->lastResult;
+		return {};
+	}
+
+	locationBuilder = new UriLocationBuilder(lastCode, preprocessedCode);
+	locationBuilder->baseLocation = uriBaseLocation;
+	compiler->setUriLocationBuilder(locationBuilder);
+	memory.setUriLocationBuilder(locationBuilder);
+
+	JitObject snexObject(compiler->compileAndGetScope(preprocessedCode));
+
+	cr = compiler->getLastResult();
+
+	if (cr.failed())
+		return {};
+
+	auto ast = getAST();
+
+	interpreter::ExpressionTreeBuilder builder(locationBuilder, ast, compiler->namespaceHandler.getComplexTypeList());
+	JitObject interpreterObject(builder.createEngine(memory));
+	cr = builder.getLastError();
+	newObjects.first = interpreterObject;
+
+	if (cr.failed())
+		return {};
+
+	auto layout = compiler->namespaceHandler.createDataLayouts();
+	mir::MirCompiler mc(memory);
+	mc.setDataLayout(layout);
+	JitObject mirObject(mc.compileMirCode(ast));
+	cr = mc.getLastError();
+	newObjects.second = mirObject;
+
+	if (cr.failed())
+		return {};
+
+	return newObjects;
 }
 
 

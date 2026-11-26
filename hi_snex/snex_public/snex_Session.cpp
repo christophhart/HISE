@@ -1,3 +1,4 @@
+#include "snex_Session.h"
 namespace snex
 {
 
@@ -55,6 +56,24 @@ void SnexSession::sourceChanged()
 	scope.setUriErrorLogger(this, getBaseLocation());
 }
 
+void SnexSession::setUseInterpreter(bool shouldUseInterpreter)
+{
+	if (useInterpreter != shouldUseInterpreter)
+	{
+		useInterpreter = shouldUseInterpreter;
+
+		clearUriErrors(hise::UriError::Runtime);
+		clearUriErrors(hise::UriError::Debug);
+
+		for (auto bl : backendListeners)
+		{
+			if (bl != nullptr)
+				bl->onBackendSelection(useInterpreter);
+		}
+	}
+
+}
+
 Result SnexSession::compileFromSource()
 {
 	auto content = getUriContent(source->getUri());
@@ -80,7 +99,14 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	compiler.setUriErrorLogger(this, getBaseLocation());
 	Types::SnexObjectDatabase::registerObjects(compiler, numChannels);
 
-	auto compiledObject = compiler.compileJitObject(sourceSnapshot);
+	auto compiledObjects = compiler.compileJitAndInterpreter(sourceSnapshot);
+
+	if ((bool)compiledObjects.first)
+	{
+		interpreterObject = compiledObjects.first;
+		jitObject = compiledObjects.second;
+	}
+
 	lastResult = compiler.getCompileResult();
 
 	if (lastResult.wasOk())
@@ -109,8 +135,13 @@ Result SnexSession::compile(const String& sourceSnapshot)
 			}
 		}
 
-		object = compiledObject;
 		mainClassType = compiledClass;
+
+		for (auto bl : backendListeners)
+		{
+			if (bl != nullptr)
+				bl->postCompileCallback();
+		}
 	}
 	else
 	{

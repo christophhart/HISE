@@ -644,6 +644,7 @@ void TextEditor::addKeyPressFunction(const KeyPressFunction& kf)
 void TextEditor::setEnableBreakpoint(bool shouldBeEnabled)
 {
 	gutter.setBreakpointsEnabled(shouldBeEnabled);
+	updateViewTransform();
 }
 
 void TextEditor::setCodeTokeniser(juce::CodeTokeniser* ownedTokeniser)

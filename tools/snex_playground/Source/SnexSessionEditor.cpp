@@ -38,6 +38,7 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	jassert(session != nullptr);
 	setSourceFile({});
 	session->addListener(this, true);
+	
 
 	auto& codeEditor = editor.editor;
 	codeEditor.setPopupLookAndFeel(new PopupLookAndFeel());
@@ -58,15 +59,10 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	codeEditor.colourScheme = scheme;
 	codeEditor.setShowNavigation(false);
 
-	resultLabel.setFont(GLOBAL_MONOSPACE_FONT());
-	resultLabel.setColour(Label::backgroundColourId, Colour(0x22444444));
-	resultLabel.setColour(Label::textColourId, Colours::white);
-	
 	addAndMakeVisible(editor);
 	addAndMakeVisible(fileButton);
 	addAndMakeVisible(compileButton);
 	addAndMakeVisible(interpreterButton);
-	addAndMakeVisible(resultLabel);
 
 	fileButton.setLookAndFeel(&buttonLaf);
 	interpreterButton.setLookAndFeel(&buttonLaf);
@@ -82,6 +78,8 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 			session->setUseInterpreter(interpreterButton.getToggleState());
 	};
 
+	session->addBackendSelectionListener(this);
+
 	setWantsKeyboardFocus(true);
 	setSize(1024, 768);
 }
@@ -89,7 +87,11 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 SnexSessionEditor::~SnexSessionEditor()
 {
 	if (session != nullptr)
+	{
 		session->removeListener(this);
+		session->removeBackendSelectionListener(this);
+	}
+		
 
 	fileButton.setLookAndFeel(nullptr);
 	interpreterButton.setLookAndFeel(nullptr);
@@ -98,72 +100,31 @@ SnexSessionEditor::~SnexSessionEditor()
 
 void SnexSessionEditor::setSourceFile(const File& file)
 {
-	currentFile = file;
 	editor.editor.getTextDocument().setBaseLocation(session->getBaseLocation());
 	editor.editor.setLanguageManager(new snex::debug::SnexLanguageManager(document, session->getGlobalScope()));
 	fileButton.setTooltip(file.existsAsFile() ? file.getFileName() : "Load test file");
-	resultLabel.setText({}, dontSendNotification);
 }
 
-void SnexSessionEditor::compile(bool saveBeforeCompile)
+void SnexSessionEditor::compile()
 {
-	const auto sourceSnapshot = document.getAllContent();
-
-	if (saveBeforeCompile)
-	{
-		snex::jit::JitFileTestCase fileTest(session->getGlobalScope(), sourceSnapshot);
-		auto saved = fileTest.save();
-
-		if (!saved.existsAsFile())
-			return;
-
-		if (!onSavedToFile)
-			return;
-
-		onSavedToFile(saved);
-	}
-
-	session->setUseInterpreter(interpreterButton.getToggleState());
-
-	std::unique_ptr<snex::jit::JitFileTestCase> test;
-
-	if (currentFile.existsAsFile() || sourceSnapshot.contains("BEGIN_TEST_DATA"))
-	{
-		test = std::make_unique<snex::jit::JitFileTestCase>(session->getGlobalScope(), sourceSnapshot);
-		auto preparation = test->prepareSessionCompilation();
-
-		if (preparation.failed())
-		{
-			resultLabel.setText(preparation.getErrorMessage(), dontSendNotification);
-			return;
-		}
-	}
-
-	const auto result = session->compile(sourceSnapshot);
-
-	if (test != nullptr)
-	{
-		const auto testResult = test->testWithCompiledObject(session->getObject(), result);
-
-		resultLabel.setText(testResult.wasOk() ? "Session test OK" : testResult.getErrorMessage(),
-			dontSendNotification);
-	}
-	else
-	{
-		resultLabel.setText(result.wasOk() ? "Session compile OK" : result.getErrorMessage(),
-			dontSendNotification);
-	}
+	session->compile(document.getAllContent());
 }
 
 bool SnexSessionEditor::keyPressed(const KeyPress& key)
 {
-	if (key.getKeyCode() == KeyPress::F5Key)
+	if (key.getKeyCode() == KeyPress::F5Key && !key.getModifiers().isShiftDown())
 	{
-		compile(key.getModifiers().isShiftDown());
+		compile();
 		return true;
 	}
 
 	return false;
+}
+
+void SnexSessionEditor::onBackendSelection(bool useInterpreter)
+{
+	editor.editor.setEnableBreakpoint(useInterpreter);
+	interpreterButton.setToggleStateAndUpdateIcon(useInterpreter, true);
 }
 
 void SnexSessionEditor::onError(const UriError& error, int numOccurrences)
@@ -186,7 +147,7 @@ void SnexSessionEditor::onClear(UriErrorLogger::SourceType sourceType)
 	SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
 		[sourceType](SnexSessionEditor& sessionEditor)
 		{
-			sessionEditor.editor.editor.clearWarningsAndErrors();
+			sessionEditor.editor.editor.clearWarningsAndErrors(sourceType);
 		});
 }
 
@@ -207,8 +168,6 @@ void SnexSessionEditor::resized()
 	fileButton.setBounds(top.removeFromLeft(50));
 	interpreterButton.setBounds(top.removeFromRight(24).reduced(2));
 	compileButton.setBounds(bottom.removeFromRight(128));
-	bottom.removeFromRight(10);
-	resultLabel.setBounds(bottom);
 
 	editor.setBounds(area);
 }

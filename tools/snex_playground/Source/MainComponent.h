@@ -11,6 +11,7 @@
 #include "../JuceLibraryCode/JuceHeader.h"
 #include "SnexSessionEditor.h"
 #include "PlaygroundCodeProvider.h"
+#include "PlaygroundTestController.h"
 
 #define SHOW_VALUE_TREE_GEN 1
 
@@ -41,6 +42,7 @@ private:
 	hise::GlobalHiseLookAndFeel laf;
 	snex::SnexSession::Ptr session;
 	PlaygroundCodeProvider* sourceProvider = nullptr;
+	std::unique_ptr<PlaygroundTestController> testController;
 	std::unique_ptr<SnexSessionEditor> sessionEditor;
 	OpenGLContext context;
     

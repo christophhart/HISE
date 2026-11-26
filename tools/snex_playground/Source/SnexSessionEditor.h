@@ -3,19 +3,16 @@
 #include <functional>
 #include <memory>
 
-/** SNEX editor attached to an externally owned session. The session owns compilation state;
- *  the retained JitFileTestCase owns test fixtures and expected-output checks.
- */
+/** SNEX editor attached to an externally owned session. */
 class SnexSessionEditor : public juce::Component,
-	public hise::UriErrorLogger::Listener
+						  public hise::UriErrorLogger::Listener,
+						  public snex::SnexSession::BackendSelectionListener
 {
 public:
 	SnexSessionEditor(snex::SnexSession::Ptr session_, juce::CodeDocument& document_);
 	~SnexSessionEditor() override;
 
-	// The host provides file browsing and updates the provider when a test is saved.
 	std::function<void()> onSelectFile;
-	std::function<void(const juce::File&)> onSavedToFile;
 	const snex::SnexSession::Ptr session;
 	void setSourceFile(const juce::File& file);
 
@@ -23,12 +20,13 @@ public:
 	void paint(juce::Graphics& g) override;
 	bool keyPressed(const juce::KeyPress& key) override;
 
+	void onBackendSelection(bool useInterpreter) override;
+
 private:
-	void compile(bool saveBeforeCompile = false);
+	void compile();
 	void onError(const hise::UriError& error, int numOccurrences) override;
 	void onClear(hise::UriErrorLogger::SourceType sourceType) override;
 
-	juce::File currentFile;
 	juce::CodeDocument& document;
 	mcl::TextDocument textDocument;
 	mcl::FullEditor editor;
@@ -36,7 +34,6 @@ private:
 	hise::HiseShapeButton fileButton { "snex", nullptr, factory };
 	hise::HiseShapeButton interpreterButton { "debug", nullptr, factory };
 	juce::TextButton compileButton { "Compile" };
-	juce::Label resultLabel;
 
 	struct ButtonLaf : public juce::LookAndFeel_V3
 	{

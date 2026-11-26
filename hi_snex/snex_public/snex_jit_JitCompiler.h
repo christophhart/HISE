@@ -108,6 +108,8 @@ public:
 
 	JitObject compileJitObject(const juce::String& code);
 
+	std::pair<JitObject, JitObject> compileJitAndInterpreter(const juce::String& code);
+
 	NamespaceHandler& parseWithoutCompilation(const juce::String& code);
 
 	Result getCompileResult();

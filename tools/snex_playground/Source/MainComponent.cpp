@@ -8,6 +8,7 @@
 
 #include "MainComponent.h"
 #include "PlaygroundCodeProvider.cpp"
+#include "PlaygroundTestController.cpp"
 #include "SnexSessionEditor.cpp"
 
 using namespace juce;
@@ -48,9 +49,9 @@ MainComponent::MainComponent()
 
 	sourceProvider = source.get();
 	session = new snex::SnexSession("SnexPlayground", std::move(source));
+	testController = std::make_unique<PlaygroundTestController>(session, *sourceProvider);
 	sessionEditor = std::make_unique<SnexSessionEditor>(session, sourceProvider->getDocument());
 	sessionEditor->onSelectFile = [this]() { selectFile(); };
-	sessionEditor->onSavedToFile = [this](const File& file) { setSourceFile(file); };
 	addAndMakeVisible(*sessionEditor);
 	context.attachTo(*sessionEditor);
 	setSize(1024, 768);
@@ -60,6 +61,7 @@ void MainComponent::setSourceFile(const File& file)
 {
 	sourceProvider->setSourceFile(file);
 	session->sourceChanged();
+	testController->sourceChanged();
 	sessionEditor->setSourceFile(file);
 }
 

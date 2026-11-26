@@ -14,6 +14,15 @@ class SnexSession : public ReferenceCountedObject,
 public:
 	using Ptr = ReferenceCountedObjectPtr<SnexSession>;
 
+	struct BackendSelectionListener
+	{
+		virtual ~BackendSelectionListener() {};
+		virtual void onBackendSelection(bool useInterpreter) = 0;
+		virtual void postCompileCallback() {}
+
+		JUCE_DECLARE_WEAK_REFERENCEABLE(BackendSelectionListener);
+	};
+
 	struct CodeProvider
 	{
 		virtual ~CodeProvider() = default;
@@ -57,7 +66,7 @@ public:
 	/** Call after the source provider changes its URI or instance identity. */
 	void sourceChanged();
 
-	void setUseInterpreter(bool shouldUseInterpreter) { useInterpreter = shouldUseInterpreter; }
+	void setUseInterpreter(bool shouldUseInterpreter);
 	bool isUsingInterpreter() const { return useInterpreter; }
 
 	void handleAsyncUpdate() override {}
@@ -65,7 +74,7 @@ public:
 	std::pair<bool, String> getUriContent(const String& uri) const override;
 	hise::UriLocation getBaseLocation() const;
 
-	const JitObject& getObject() const { return object; }
+	const JitObject& getObject() const { return useInterpreter ? interpreterObject : jitObject; }
 	jit::ComplexType::Ptr getMainClassType() const { return mainClassType; }
 	const Result& getLastResult() const { return lastResult; }
 	jit::GlobalScope& getGlobalScope() { return scope; }
@@ -81,15 +90,28 @@ public:
 	bool removeDataObject(ExternalData::DataType type, int index) override;
 	void linkTo(ExternalData::DataType type, ExternalDataHolder& src, int srcIndex, int dstIndex) override;
 
+	void addBackendSelectionListener(BackendSelectionListener* l)
+	{
+		backendListeners.addIfNotAlreadyThere(l);
+	}
+
+	void removeBackendSelectionListener(BackendSelectionListener* l)
+	{
+		backendListeners.removeAllInstancesOf(l);
+	}
+
 private:
+
 	void reportCompilationError(const String& message, UriLocationBuilder::Ptr locations = nullptr);
+
+	Array<WeakReference<BackendSelectionListener>> backendListeners;
 
 	String processorId;
 	std::unique_ptr<CodeProvider> source;
 	const int numChannels;
 	bool useInterpreter = false;
 	jit::GlobalScope scope;
-	JitObject object;
+	JitObject interpreterObject, jitObject;
 	jit::ComplexType::Ptr mainClassType;
 	Result lastResult = Result::ok();
 	WeakReference<ExternalDataHolder> externalData;
