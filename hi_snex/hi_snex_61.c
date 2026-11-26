@@ -29,6 +29,16 @@
 
 #endif
 
+/* MIR vendor notes:
+   The core and target generators were updated to upstream v1.0.0 in
+   0227c862e (May 2024). MIR_API_VERSION 0.2 is not the release version.
+   mir-aarch64.c remains based on v0.1.2 and was adapted for macOS in
+   400eaf82e; that commit also disabled wrapper/thunk setup in mir.c and
+   mir-gen.c. mir-bin-driver.c is v0.1.2 but is not built by HISE.
+   Before updating MIR, reconcile these local changes, review the mir.h
+   MIR_INLINE workaround and real-time.h Windows guard, and test both
+   x64 and Apple Silicon builds. The generator is included by hi_snex_60.c.
+ */
 #if HISE_INCLUDE_SNEX
 #define MIR_NO_INTERP 1
 #define MIR_NO_IO 1

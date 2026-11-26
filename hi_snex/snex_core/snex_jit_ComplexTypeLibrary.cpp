@@ -1764,7 +1764,7 @@ void StructType::finaliseAlignment()
 					SubConstructorData sd;
 
 					sd.childType = m->typeInfo.getComplexType().get();
-					sd.offset = m->offset;
+					sd.offset = m->offset + m->padding;
 
 					subConstructors.add(std::move(sd));
 				}

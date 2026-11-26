@@ -434,6 +434,14 @@ juce::ValueTree DataManager::getDataObject(const String& type) const
 
 size_t DataManager::getNumBytesRequired(const Identifier& id)
 {
+	if (auto layout = getDataObject(id.toString()); layout.isValid())
+	{
+		auto size = (int)layout.getProperty("NumBytes", layout.getProperty("size", 0));
+
+		if (size > 0)
+			return (size_t)size;
+	}
+
 	size_t numBytes = 0;
 
 	for (const auto&m : classTypes[id])
