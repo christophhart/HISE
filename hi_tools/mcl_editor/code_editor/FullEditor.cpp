@@ -185,6 +185,34 @@ void FullEditor::setCurrentBreakline(const UriError& e)
 	{
 		auto scope = e.wasOk() ? nullptr : editor.languageManager->getScopeFromLocation(CodeDocument::Position(editor.getDocument(), e.charIndex));
 		editor.gutter.setCurrentBreakline(e, scope);
+
+		auto* owner = editor.getGutterComponent().getUriBreakpointOwner();
+
+		if (e.wasOk() || owner == nullptr)
+		{
+			editor.setTokenTooltipFunction({});
+		}
+		else
+		{
+			WeakReference<UriBreakpoint::Owner> weakOwner(owner);
+			editor.setTokenTooltipFunction([weakOwner](mcl::TooltipWithArea::Data& d)
+			{
+				d.customComponentFunction = [weakOwner](const mcl::TooltipWithArea::Data& tooltipData)
+				{
+					auto canBeCustomDisplay = tooltipData.text == "this";
+					canBeCustomDisplay |= !JavascriptTokeniser::isReservedKeyword(tooltipData.text);
+					canBeCustomDisplay &= !tooltipData.text.containsChar('(');
+
+					if (canBeCustomDisplay)
+						if (auto* currentOwner = weakOwner.get())
+							return static_cast<mcl::TooltipWithArea::ComponentWithData*>(
+								new mcl::BreakpointDebugTooltip(tooltipData, currentOwner));
+
+					return static_cast<mcl::TooltipWithArea::ComponentWithData*>(
+						new mcl::TooltipWithArea::Display(tooltipData));
+				};
+			});
+		}
 	}
 }
 

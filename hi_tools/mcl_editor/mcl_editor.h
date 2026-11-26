@@ -40,6 +40,7 @@
 #include "code_editor/CaretComponent.h"
 #include "code_editor/HighlightComponent.h"
 #include "code_editor/Gutter.h"
+#include "code_editor/BreakpointDebugTooltip.h"
 #include "code_editor/Autocomplete.h"
 #include "code_editor/TextEditor.hpp"
 #include "code_editor/FullEditor.hpp"

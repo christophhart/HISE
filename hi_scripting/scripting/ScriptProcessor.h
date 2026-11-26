@@ -647,6 +647,8 @@ public:
 
 	void onUriBreakpointEvent(const UriBreakpoint& resolvedBreakpoint, const UriError& breakpointEvent) override;
 
+	void evaluateExpressionOnBreakpoint(const UriLocation::WithExpression& expression, const BreakpointEvaluator& rf) override;
+
 #endif
 
 	void setupApi();

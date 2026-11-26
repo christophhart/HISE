@@ -19,6 +19,8 @@ using namespace juce;
 
 
 
+
+
 //==============================================================================
 class GutterComponent : public juce::Component,
 						public FoldableLineRange::Listener,
@@ -92,6 +94,8 @@ public:
 	};
 
 	bool matchesUriLocation(const UriLocation& location) const override;
+
+	UriBreakpoint::Owner* getUriBreakpointOwner() { return owner.get(); }
 
 private:
 

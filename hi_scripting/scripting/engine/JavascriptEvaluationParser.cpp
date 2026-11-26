@@ -479,8 +479,17 @@ struct HiseJavascriptEngine::SimpleExpressionData::Evaluator
 	{
 		if (evaluationType == EvaluationType::RuntimeValue)
 		{
-			data.type = Type::Error;
-			data.parseError.errorMessage = "unimplemented";
+			auto result = Result::ok();
+			data.literalValue = engine->evaluate(data.fullExpression, &result);
+			data.type = Type::Evaluated;
+			
+			if (!result.wasOk())
+			{
+				data.type = Type::Error;
+				data.parseError.errorMessage = result.getErrorMessage();
+			}
+
+			return data;
 		}
 		else
 		{
@@ -556,7 +565,7 @@ private:
 
 HiseJavascriptEngine::SimpleExpressionData HiseJavascriptEngine::SimpleExpressionData::evaluate(HiseJavascriptEngine* engine, EvaluationType evaluationType)
 {
-	if (getType() != Type::NeedsEvaluation)
+	if (getType() != Type::NeedsEvaluation && evaluationType == EvaluationType::TypeInfo)
 		return *this;
 
 	Evaluator ev(engine, *this);

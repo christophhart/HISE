@@ -1639,6 +1639,30 @@ void JavascriptProcessor::onUriBreakpointEvent(const UriBreakpoint& resolvedBrea
 
 	errorProvider.triggerAsyncUpdate();
 }
+
+void JavascriptProcessor::evaluateExpressionOnBreakpoint(const UriLocation::WithExpression& expression, const BreakpointEvaluator& rf)
+{
+	auto taskType = JavascriptThreadPool::Task::Type::ReplEvaluation;
+
+	dynamic_cast<Processor*>(this)->getMainController()->getJavascriptThreadPool().addJob(taskType, this,
+	[rf, expression](JavascriptProcessor* p)
+	{
+		HiseJavascriptEngine* engine = p->getScriptEngine();
+
+		auto rt = HiseJavascriptEngine::SimpleExpressionData::EvaluationType::RuntimeValue;
+
+		auto sd = HiseJavascriptEngine::SimpleExpressionData::parse(engine, expression);
+		auto ev = sd.evaluate(engine, rt);
+		auto v = ev.getResolvedValue(rt);
+		
+		if (ev.getParseError().wasOk())
+		{
+			MessageManager::callAsync([rf, v]() { rf(v); });
+		}
+
+		return UriError::ok();
+	});
+}
 #endif
 
 void JavascriptProcessor::setupApi()

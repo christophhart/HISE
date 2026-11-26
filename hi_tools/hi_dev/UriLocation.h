@@ -283,6 +283,13 @@ struct UriBreakpoint : public UriLocation
 		/** Override this method and implement the logic that handles the resuming of the execution. */
 		virtual void resumeExecution(NextBreakpointAction n) = 0;
 
+		using BreakpointEvaluator = std::function<void(const var&)>;
+
+		/** Override this method, trigger a evaluation and call the result function with the result. 
+			The expression contains the breakpoint location you can use to resolve the scope.
+		*/
+		virtual void evaluateExpressionOnBreakpoint(const UriLocation::WithExpression& expression, const BreakpointEvaluator& f) = 0;
+
 		// Listener methods =========================================================================
 
 		void addUriBreakpointListener(UriBreakpointListener* bp);

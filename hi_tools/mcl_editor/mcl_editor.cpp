@@ -21,6 +21,7 @@
 #include "code_editor/CaretComponent.cpp"
 #include "code_editor/HighlightComponent.cpp"
 #include "code_editor/Gutter.cpp"
+#include "code_editor/BreakpointDebugTooltip.cpp"
 #include "code_editor/Autocomplete.cpp"
 #include "code_editor/TextEditor.cpp"
 #include "code_editor/FullEditor.cpp"
