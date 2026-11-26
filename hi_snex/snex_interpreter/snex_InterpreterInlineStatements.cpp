@@ -669,7 +669,8 @@ namespace nodes {
     - InlinedParameters read the value from the scope
 */
 struct InlinedFunction: public Expression,
-                        public DefinitionBase
+                        public DefinitionBase,
+                        public StatementWithBlockExecutor
 {
     SNEX_INTERPRETER_NODE(InlinedFunction, WantsNode::No);
 
@@ -789,6 +790,8 @@ struct InlinedFunction: public Expression,
         else
             blockData.perform(statementScope.get(), rv);
     }
+
+    BlockExecutor* getBlockExecutor() override { return &blockData; }
 
     NamespacedIdentifier scopeId;
     TypeInfo returnType;

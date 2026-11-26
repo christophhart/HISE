@@ -856,13 +856,13 @@ struct Statement::OpFunctions
 #undef ALL_CASES
 #undef INTEGER_CASES
 
-
-
 struct Statement::BlockExecutor
 {
 	BlockExecutor(Factory& f, Statement& parent_) :
 		parent(parent_)
 	{
+		jassert(dynamic_cast<StatementWithBlockExecutor*>(&parent) != nullptr);
+
 		for (auto c : parent.childStatements)
 			locations.push_back(Helpers::createUriLocation(f.locationBuilder, c->astNode));
 	}
@@ -931,6 +931,24 @@ void Statement::throwRuntimeError(const String& errorMessage)
 	throw e;
 }
 
+Scope::Ptr DefinitionBase::findNextParentScope(Statement& statement)
+{
+	auto s = &statement;
+
+	while (s != nullptr)
+	{
+		if (auto db = s->getTyped<DefinitionBase>())
+		{
+			if (db->statementScope != nullptr)
+				return db->statementScope;
+		}
+
+		s = s->parent;
+	}
+
+	return nullptr;
+}
+
 Result DefinitionBase::allocateChildStatements(Statement* thisAsStatement, Scope* scopeToUse)
 {
 	if (auto def = thisAsStatement->getTyped<DefinitionBase>())
@@ -974,6 +992,25 @@ Result DefinitionBase::allocateChildStatements(Statement* thisAsStatement, Scope
 
 	return Result::ok();
 }	
+
+UriLocation interpreter::StatementWithBlockExecutor::getLocation(Statement& childStatement)
+{
+	auto s = &childStatement;
+
+	while (s != nullptr)
+	{
+		if (auto typed = s->getTyped<StatementWithBlockExecutor>())
+		{
+			auto be = typed->getBlockExecutor();
+
+			
+		}
+
+		s = s->parent;
+	}
+
+	return UriLocation();
+}
 
 } // namespace interpreter
 } // namespace snex

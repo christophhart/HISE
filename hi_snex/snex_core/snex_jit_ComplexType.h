@@ -196,6 +196,8 @@ struct ComplexType : public ReferenceCountedObject
 
 	virtual void dumpTable(juce::String& s, int& intentLevel, void* dataStart, void* complexTypeStartPointer) const = 0;
 
+	virtual var dumpAsJSON(void* dataStart, void* complexTypeStartPointer) const = 0;
+
 	virtual Result initialise(InitData d) = 0;
 
 	template <typename StorageType> Result initialiseObjectStorage(StorageType& c)

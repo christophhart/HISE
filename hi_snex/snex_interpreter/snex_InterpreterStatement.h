@@ -101,6 +101,7 @@ struct Statement : public ReferenceCountedObject
 	{
 		static_assert(std::is_base_of<interpreter::Statement, T>() ||
 			std::is_same<interpreter::DefinitionBase, T>() ||
+			std::is_same<interpreter::StatementWithBlockExecutor, T>() ||
 			std::is_same<interpreter::Statement, T>(), "not a base of interpreter::Statement");
 
 		return dynamic_cast<const T*>(this);
@@ -110,6 +111,7 @@ struct Statement : public ReferenceCountedObject
 	{ 
 		static_assert(std::is_base_of<interpreter::Statement, T>() ||
 					  std::is_same<interpreter::DefinitionBase, T>() ||
+					  std::is_same<interpreter::StatementWithBlockExecutor, T>() ||
 					  std::is_same<interpreter::Statement, T>(), "not a base of interpreter::Statement");
 
 		return dynamic_cast<T*>(this); 
@@ -183,6 +185,15 @@ struct Expression : public Statement
 	virtual void assign(Scope* s, const VariableStorage& v) {}
 };
 
+struct StatementWithBlockExecutor
+{
+	/** Walk up the parent tree, locate the next StatementWithBlockExecutor, then get the location for this node. */
+	static UriLocation getLocation(Statement& childStatement);
+
+	virtual ~StatementWithBlockExecutor() {};
+	virtual Statement::BlockExecutor* getBlockExecutor() = 0;
+};
+
 /** A interface class for statements / expressions that register data in a scope. */
 struct DefinitionBase
 {
@@ -196,6 +207,8 @@ struct DefinitionBase
 		then finalise the scope
 	*/
 	virtual Result allocateInScope(Scope* scopeToUse) = 0;
+
+	static Scope::Ptr findNextParentScope(Statement& statement);
 
 	static Result allocateChildStatements(Statement* thisAsStatement, Scope* scopeToUse);
 

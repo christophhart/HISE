@@ -382,6 +382,33 @@ TypeInfo TypeInfo::makeNonRefCountedReferenceType(ComplexType* ptr)
 	return t;
 }
 
+var TypeInfo::readAsVar(void* dataPointer) const
+{
+	if (isComplexType())
+	{
+		return getComplexType()->dumpAsJSON(dataPointer, dataPointer);
+	}
+	else
+	{
+		switch (getType())
+		{
+		case Types::ID::Integer:
+				return var(*reinterpret_cast<int*>(dataPointer));
+		case Types::ID::Double:
+			return var(*reinterpret_cast<double*>(dataPointer));
+		case Types::ID::Float:
+			return var(*reinterpret_cast<float*>(dataPointer));
+		case Types::ID::Pointer:
+			return var(reinterpret_cast<int64>(dataPointer));
+		case Types::ID::Event:
+			return reinterpret_cast<HiseEvent*>(dataPointer)->toDebugString();
+		}
+	}
+
+	jassertfalse;
+	return var();
+}
+
 snex::jit::ComplexType* TypeInfo::getRawComplexTypePtr() const
 {
 	jassert(isComplexType());

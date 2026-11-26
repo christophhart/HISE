@@ -283,6 +283,19 @@ snex::InitialiserList::Ptr SpanType::makeDefaultInitialiserList() const
 		return InitialiserList::makeSingleList(VariableStorage(getElementType().getType(), var(0.0)));
 }
 
+var SpanType::dumpAsJSON(void* dataStart, void* complexTypeStartPointer) const
+{
+	Array<var> items;
+
+	for (int i = 0; i < getNumElements(); i++)
+	{
+		auto address = ComplexType::getPointerWithOffset(complexTypeStartPointer, i * getElementSize());
+		items.add(elementType.readAsVar(address));
+	}
+
+	return var(items);
+}
+
 void SpanType::dumpTable(juce::String& s, int& intendLevel, void* dataStart, void* complexTypeStartPointer) const
 {
 	intendLevel++;
@@ -476,14 +489,33 @@ size_t DynType::getRequiredAlignment() const
 	return 16;
 }
 
-void DynType::dumpTable(juce::String& s, int& intentLevel, void* dataStart, void* complexTypeStartPointer) const
+
+
+var DynType::dumpAsJSON(void* dataStart, void* complexTypeStartPointer) const
 {
 	auto bytePtr = (uint8*)complexTypeStartPointer;
 
 	int numElements = *reinterpret_cast<int*>(bytePtr + 4);
 	uint8* actualDataPointer = *reinterpret_cast<uint8**>(bytePtr + 8);
 
+	Array<var> childItems;
+	childItems.ensureStorageAllocated(numElements);
+
+	for (int i = 0; i < numElements; i++)
+	{
+		childItems.add(elementType.readAsVar(actualDataPointer));
+		actualDataPointer += elementType.getRequiredByteSize();
+	}
 	
+	return var(childItems);
+}
+
+void DynType::dumpTable(juce::String& s, int& intentLevel, void* dataStart, void* complexTypeStartPointer) const
+{
+	auto bytePtr = (uint8*)complexTypeStartPointer;
+
+	int numElements = *reinterpret_cast<int*>(bytePtr + 4);
+	uint8* actualDataPointer = *reinterpret_cast<uint8**>(bytePtr + 8);
 
 	s << "\t{ size: " << juce::String(numElements);
 
@@ -1259,6 +1291,22 @@ bool StructType::forEach(const TypeFunction& t, ComplexType::Ptr typePtr, void* 
 	}
 
 	return false;
+}
+
+var StructType::dumpAsJSON(void* dataStart, void* complexTypeStartPointer) const 
+{ 
+	if (customDumpFunction)
+		return customDumpFunction(complexTypeStartPointer);
+
+	DynamicObject::Ptr obj = new DynamicObject();
+
+	for (auto m : memberData)
+	{
+		auto memberPtr = (uint8*)complexTypeStartPointer + getMemberOffset(m->id);
+		obj->setProperty(m->id, m->typeInfo.readAsVar(memberPtr));
+	}
+
+	return var(obj.get());
 }
 
 void StructType::dumpTable(juce::String& s, int& intendLevel, void* dataStart, void* complexTypeStartPointer) const

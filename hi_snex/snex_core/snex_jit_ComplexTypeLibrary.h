@@ -57,6 +57,8 @@ struct SpanType : public ArrayTypeBase
 	size_t getRequiredByteSize() const override;
 	size_t getRequiredAlignment() const override;
 	InitialiserList::Ptr makeDefaultInitialiserList() const override;
+
+	var dumpAsJSON(void* dataStart, void* complexTypeStartPointer) const override;
 	void dumpTable(juce::String& s, int& intendLevel, void* dataStart, void* complexTypeStartPointer) const override;
 	juce::String toStringInternal() const override;
 	Result initialise(InitData data) override;
@@ -259,6 +261,8 @@ struct DynType : public ArrayTypeBase
 
 	size_t getRequiredByteSize() const override;
 	virtual size_t getRequiredAlignment() const override;
+
+	var dumpAsJSON(void* dataStart, void* complexTypeStartPointer) const override;
 	void dumpTable(juce::String& s, int& intentLevel, void* dataStart, void* complexTypeStartPointer) const;
 	FunctionClass* getFunctionClass() override;
 	InitialiserList::Ptr makeDefaultInitialiserList() const override;
@@ -323,6 +327,9 @@ struct StructType : public ComplexType,
 	FunctionClass* getFunctionClass() override;
 	Result initialise(InitData data) override;
 	bool forEach(const TypeFunction& t, ComplexType::Ptr typePtr, void* dataPointer) override;
+
+	var dumpAsJSON(void* dataStart, void* complexTypeStartPointer) const override;;
+
 	void dumpTable(juce::String& s, int& intendLevel, void* dataStart, void* complexTypeStartPointer) const override;
 	InitialiserList::Ptr makeDefaultInitialiserList() const override;
 

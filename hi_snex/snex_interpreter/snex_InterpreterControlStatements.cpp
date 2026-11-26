@@ -44,7 +44,8 @@ struct Noop : public Expression
 	VariableStorage getResult(Scope*) override { return {}; }
 };
 
-struct SyntaxTree : public Statement
+struct SyntaxTree : public Statement,
+					public StatementWithBlockExecutor
 {
 	SNEX_INTERPRETER_NODE(SyntaxTree, WantsNode::Yes);
 
@@ -58,6 +59,8 @@ struct SyntaxTree : public Statement
 		return blockData.perform(s, returnValue);
 	};
 
+	BlockExecutor* getBlockExecutor() override { return &blockData; }
+
 	BlockExecutor blockData;
 
 	int instructionPointer = 0;
@@ -65,7 +68,8 @@ struct SyntaxTree : public Statement
 };
 
 struct StatementBlock : public Statement,
-						public DefinitionBase
+						public DefinitionBase,
+					    public StatementWithBlockExecutor
 {
 	SNEX_INTERPRETER_NODE(StatementBlock, WantsNode::Yes);
 
@@ -103,6 +107,8 @@ struct StatementBlock : public Statement,
 		return blockData.perform(statementScope.get(), returnValue);
 	};
 
+	BlockExecutor* getBlockExecutor() override { return &blockData; }
+
 	BlockExecutor blockData;
 	NamespacedIdentifier blockId;
 
@@ -110,7 +116,8 @@ struct StatementBlock : public Statement,
 	Array<jit::Symbol> additionalSymbolsToAllocate;
 };
 
-struct AnonymousBlock : public Statement
+struct AnonymousBlock : public Statement,
+						public StatementWithBlockExecutor
 {
 	SNEX_INTERPRETER_NODE(AnonymousBlock, WantsNode::No);
 
@@ -123,6 +130,8 @@ struct AnonymousBlock : public Statement
 	{
 		return blockData.perform(s, returnValue);
 	};
+
+	BlockExecutor* getBlockExecutor() override { return &blockData; }
 
 	BlockExecutor blockData;
 

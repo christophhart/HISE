@@ -73,6 +73,35 @@ struct FunctionCallBase : public Expression
 				{
 					if (p.label == thisLabel)
 					{
+						if (p.label.startsWith("Console_"))
+						{
+							jassert(locationBuilder != nullptr);
+							consoleLocation = locationBuilder->createLocation(astNode[AstIds::charIndex]);
+
+							auto copy = fd;
+
+							copy.object = this;
+
+							switch (fd.args[0].typeInfo.getType())
+							{
+							case Types::ID::Integer: 
+								copy.function = (void*)printInternal<int>;
+								break;
+							case Types::ID::Double:
+								copy.function = (void*)printInternal<double>;
+								break;
+							case Types::ID::Float:
+								copy.function = (void*)printInternal<float>;
+								break;
+							case Types::ID::Pointer:
+								copy.function = (void*)printInternal<void*>;
+								break;
+							}
+
+							setResolvedFunction(copy);
+							return;
+						}
+
 						setResolvedFunction(p.function);
 
 						if (auto fc = gs->getGlobalFunctionClass(fd.id.getParent()))
@@ -174,6 +203,45 @@ struct FunctionCallBase : public Expression
 
 protected:
 
+	template <typename T> static T printInternal(void* callNodeObj, T value)
+	{
+		FunctionCallBase* typed = static_cast<FunctionCallBase*>(callNodeObj);
+
+		if (auto s = DefinitionBase::findNextParentScope(*typed))
+		{
+			auto logger = s->engine->getGlobalScope()->getUriLogger();
+
+			UriError e;
+			e.errorType = UriError::ErrorType::Info;
+
+			if constexpr (std::is_same<T, void*>())
+			{
+				if (auto typePtr = typed->inlinerArgs.argTypePtrs[0])
+				{
+					auto json = typePtr->dumpAsJSON(value, value);
+
+					e.errorMessage << typePtr->toString() << ": ";
+
+					e.errorMessage << JSON::toString(json, true);
+				}
+				else
+				{
+					e.errorMessage = String(reinterpret_cast<uint64>(value));
+				}
+			}
+			else
+			{
+				e.errorMessage = String(value);
+			}
+
+			e.fillLocation(typed->consoleLocation);
+
+			logger->logUriError(UriError::SourceType::Debug, e, sendNotificationAsync);
+		}
+		
+		return value;
+	}
+
 	int getNumArguments() const { return fd.args.size(); }
 
 	VariableStorage getArgs(Scope* s, int argIndex, Expression* a)
@@ -204,6 +272,8 @@ protected:
 	int baseOffset = 0;
 
 private:
+
+	UriLocation consoleLocation;
 
 	Scope::LValue returnRefValue;
 	VariableStorage returnValue;

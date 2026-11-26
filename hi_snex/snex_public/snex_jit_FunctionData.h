@@ -632,6 +632,8 @@ struct TemplatedComplexType : public ComplexType,
         return {};
     }
     
+	var dumpAsJSON(void*, void*) const override { return var(); };
+
 	void dumpTable(juce::String&, int&, void*, void*) const override {}
 
 	Result initialise(InitData d) { return Result::ok(); };

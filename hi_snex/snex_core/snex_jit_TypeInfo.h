@@ -115,6 +115,8 @@ struct TypeInfo
 
 	static TypeInfo makeNonRefCountedReferenceType(ComplexType* t);
 
+	var readAsVar(void* dataStart) const;
+
 private:
 
 	ComplexType* getRawComplexTypePtr() const;
