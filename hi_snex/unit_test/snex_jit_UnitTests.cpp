@@ -576,10 +576,84 @@ public:
 		testIntegerIndex<index::unsafe<64, true>>();
 	}
 
+
+
+	void createStaticAssertChecks(const String& classId, const String& code)
+	{
+		beginTest("create static assert checks for " + classId);
+
+		auto getSourceFileDirectory = []()
+		{
+			auto exec = File::getSpecialLocation(File::SpecialLocationType::currentExecutableFile);
+			auto sn = exec.getFullPathName().upToFirstOccurrenceOf("snex_playground", true, true);
+			return File(sn).getChildFile("Source");
+		};
+
+		auto sourceDir = getSourceFileDirectory();
+		auto staticIncludes = sourceDir.getChildFile("static_includes");
+		auto includeTestFile = sourceDir.getChildFile("static_include_tests.h");
+
+		auto items = StringArray::fromLines(includeTestFile.loadFileAsString());
+		items.removeEmptyStrings();
+
+		File thisIncludeFile = staticIncludes.getChildFile(classId).withFileExtension(".h");
+
+		snex::jit::GlobalScope gs;
+		snex::jit::Compiler c(gs);
+
+		auto obj = c.compileJitObject(code);
+		expect(c.getCompileResult().wasOk(), c.getCompileResult().getErrorMessage());
+		if (!obj)
+			return;
+
+		if (auto typePtr = c.getComplexType(snex::NamespacedIdentifier(classId)))
+		{
+			snex::cppgen::StaticAssertBuilder sb(typePtr);
+
+			String output;
+			output << "#if SNEX_STATIC_CHECKS" << "\n";
+			output << "// object definition: \n";
+			output << snex::cppgen::SnexCppConverter(c.getLastCompiledCode()).createCode() << "\n";
+			output << "// assertions: \n";
+			output << sb.createCode() << "\n";
+			output << "#endif" << "\n";
+
+			thisIncludeFile.getParentDirectory().createDirectory();
+			thisIncludeFile.replaceWithText(output);
+			auto includePath = thisIncludeFile.getRelativePathFrom(sourceDir);
+
+			items.addIfNotAlreadyThere("#include " + includePath.quoted());
+		}
+		else
+		{
+			expect(false, "Missing SNEX type: " + classId);
+		}
+
+		includeTestFile.replaceWithText(items.joinIntoString("\n"));
+	}
+
 	void runTest() override
 	{
-		beginTest("funky");
+		beginTest("SNEX to C++ keyword conversion");
+		const String source = "bool enabled = true; int boolFlag = 1; int intFlag = 2; // bool\n"
+			"/* bool */ const char* label = \"bool\";";
+		const String expected = "int enabled = true; int boolFlag = 1; int intFlag = 2; // bool\n"
+			"/* bool */ const char* label = \"bool\";";
+		expectEquals(snex::cppgen::SnexCppConverter(source).createCode(), expected);
 
+		createStaticAssertChecks("Obj1", "struct Obj1 { int x = 90; span<double, 3> data; }; ");
+		createStaticAssertChecks("Obj2", "struct Obj2 { double x = 90; span<double, 3> data; }; ");
+		createStaticAssertChecks("Obj3", "struct Obj3 { span<int, 3> x = {90}; span<span<float, 3>, 3> data; }; ");
+		createStaticAssertChecks("Obj4", "struct Obj4 { int a = 1; float b = 2.0f; double c = 3.0; }; ");
+		createStaticAssertChecks("Obj5", "struct Obj5 { double a = 1.0; int b = 2; float c = 3.0f; }; ");
+		createStaticAssertChecks("Obj6",
+			"struct Obj6 { span<float, 1> small = {1.0f}; int middle = 2; span<int, 5> big = {3}; }; ");
+		createStaticAssertChecks("Obj7",
+			"struct Inner7 { float a = 1.0f; double b = 2.0; }; "
+			"struct Obj7 { int tag = 1; Inner7 inner; span<double, 2> data = {3.0}; }; ");
+		createStaticAssertChecks("Obj8", "struct Obj8 { span<span<float, 3>, 2> frames; int tail = 7; }; ");
+		createStaticAssertChecks("Obj9", "struct Obj9 { bool enabled = true; int count = 2; }; ");
+			
 		optimizations = OptimizationIds::Helpers::getDefaultIds();
 
 		try

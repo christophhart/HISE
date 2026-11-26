@@ -347,6 +347,8 @@ namespace snex
 #endif
 
 #include "snex_cpp_builder/snex_jit_CppBuilder.h"
+#include "snex_cpp_builder/snex_jit_StaticAssertBuilder.h"
+#include "snex_cpp_builder/snex_jit_SnexCppConverter.h"
 #include <set>
 #include "snex_cpp_builder/snex_jit_ValueTreeBuilder.h"
 
