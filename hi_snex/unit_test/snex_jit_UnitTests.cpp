@@ -578,7 +578,7 @@ public:
 
 
 
-	void createStaticAssertChecks(const String& classId, const String& code)
+	void createStaticAssertChecks(const String& classId, const String& code, bool useExternalTypes = false)
 	{
 		beginTest("create static assert checks for " + classId);
 
@@ -601,10 +601,18 @@ public:
 		snex::jit::GlobalScope gs;
 		snex::jit::Compiler c(gs);
 
-		auto obj = c.compileJitObject(code);
-		expect(c.getCompileResult().wasOk(), c.getCompileResult().getErrorMessage());
-		if (!obj)
-			return;
+		if (useExternalTypes)
+			Types::SnexObjectDatabase::registerObjects(c, 2);
+
+		snex::jit::JitObject obj;
+
+		if (code.isNotEmpty())
+		{
+			obj = c.compileJitObject(code);
+			expect(c.getCompileResult().wasOk(), c.getCompileResult().getErrorMessage());
+			if (!obj)
+				return;
+		}
 
 		if (auto typePtr = c.getComplexType(snex::NamespacedIdentifier(classId)))
 		{
@@ -653,6 +661,17 @@ public:
 			"struct Obj7 { int tag = 1; Inner7 inner; span<double, 2> data = {3.0}; }; ");
 		createStaticAssertChecks("Obj8", "struct Obj8 { span<span<float, 3>, 2> frames; int tail = 7; }; ");
 		createStaticAssertChecks("Obj9", "struct Obj9 { bool enabled = true; int count = 2; }; ");
+
+		createStaticAssertChecks("sfloat", {}, true);
+		createStaticAssertChecks("PrepareSpecs", {}, true);
+		createStaticAssertChecks("ExternalData", {}, true);
+
+		createStaticAssertChecks("Obj10",
+			"struct Obj10 { int tag = 1; sfloat smooth; span<float, 3> samples = {1.0f}; }; ", true);
+		createStaticAssertChecks("Obj11",
+			"struct Obj11 { int tag = 1; PrepareSpecs specs; span<double, 3> data = {1.0}; }; ", true);
+		createStaticAssertChecks("Obj12",
+			"struct Obj12 { int tag = 1; ExternalData data; span<int, 3> values = {1}; }; ", true);
 			
 		optimizations = OptimizationIds::Helpers::getDefaultIds();
 

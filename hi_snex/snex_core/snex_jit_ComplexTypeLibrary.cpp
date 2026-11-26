@@ -255,22 +255,16 @@ int SpanType::getNumElements() const
 
 size_t SpanType::getRequiredByteSize() const
 {
-	return getElementSize() * size;
+	auto byteSize = getElementSize() * size;
+	auto alignment = getRequiredAlignment();
+	auto remainder = byteSize % alignment;
+
+	return remainder == 0 ? byteSize : byteSize + alignment - remainder;
 }
 
 size_t SpanType::getRequiredAlignment() const
 {
-	auto elementSize = getElementSize();
-
-	if (elementSize == 0)
-		return 1;
-
-	if (isSimd())
-	{
-		return 16;
-	}
-
-	return elementType.getRequiredAlignment();
+	return jmax<size_t>(Types::span<int, 1>::alignment(), elementType.getRequiredAlignment());
 }
 
 snex::InitialiserList::Ptr SpanType::makeDefaultInitialiserList() const
@@ -1556,17 +1550,17 @@ size_t StructType::getRequiredAlignment() const
 	if (externalyDefinedSize != 0)
 		return 16; // magic!
 
-	if (auto f = memberData.getFirst())
-	{
-		return f->typeInfo.getRequiredAlignment();
-	}
+	size_t alignment = 1;
 
-	return 1;
+	for (auto m : memberData)
+		alignment = jmax(alignment, getRequiredAlignment(m));
+
+	return alignment;
 }
 
 size_t StructType::getRequiredAlignment(Member* m)
 {
-	return m->typeInfo.getRequiredAlignmentNonZero();
+	return jmax<size_t>(1, m->typeInfo.getRequiredAlignment());
 }
 
 bool StructType::hasDestructor()
@@ -1729,7 +1723,7 @@ void StructType::finaliseAlignment()
 		auto alignment = getRequiredAlignment(m);
 
 		if (alignment != 0)
-			m->padding = offset % alignment;
+			m->padding = (alignment - offset % alignment) % alignment;
 
 		offset += m->padding + m->typeInfo.getRequiredByteSize();
 	}
