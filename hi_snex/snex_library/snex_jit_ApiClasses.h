@@ -63,6 +63,11 @@ class ConsoleFunctions : public JitCallableObject
 		JIT_MEMBER_WRAPPER_2(float, ConsoleFunctions, print, float, int);
 	};
 
+	struct WrapperVoid
+	{
+		JIT_MEMBER_WRAPPER_2(void*, ConsoleFunctions, print, void*, int);
+	};
+
 	struct WrapperEvent
 	{
 		JIT_MEMBER_WRAPPER_1(HiseEvent, ConsoleFunctions, print, HiseEvent);
@@ -85,49 +90,24 @@ class ConsoleFunctions : public JitCallableObject
 	
 	int print(int value, int lineNumber)
 	{
-		if (gs.get() != nullptr && gs->isDebugModeEnabled())
-		{
-			DBG(value);
-
-			String s;
-			s << "Line " << lineNumber << ": " << value;
-			logAsyncIfNecessary(s);
-		}
-
-		
 		return value;
 	}
 	double print(double value, int lineNumber)
 	{
-		if (gs.get() != nullptr && gs->isDebugModeEnabled())
-		{
-			DBG(value);
-			String s;
-			s << "Line " << lineNumber << ": " << value;
-			logAsyncIfNecessary(s);
-		}
-
 		return value;
 	}
 	float print(float value, int lineNumber)
 	{
-		if (gs.get() != nullptr && gs->isDebugModeEnabled())
-		{
-			DBG(value);
-			String s;
-			s << "Line " << lineNumber << ": " << value;
-			logAsyncIfNecessary(s);
-		}
+		return value;
+	}
+
+	void* print(void* value, int lineNumber)
+	{
 		return value;
 	}
 
 	void clear()
-	{
-		if (gs.get() != nullptr && gs->isDebugModeEnabled())
-		{
-			gs->clearDebugMessages();
-		}
-	}
+	{}
 
 	static void dumpObject(void* consoleObject, int dumpedObjectIndex, void* dataPtr)
 	{

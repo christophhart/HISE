@@ -376,9 +376,9 @@ void ConsoleFunctions::registerAllObjectFunctions(GlobalScope*)
 		addFunction(f);
 	}
 	{
-		auto f = createMemberFunction(Integer, "print", { Pointer });
-		f->setFunction(WrapperInt::print);
-		setDescription("prints a pointer value as integer to the console", { "value" });
+		auto f = createMemberFunction(Pointer, "print", { Pointer });
+		f->setFunction(WrapperVoid::print);
+		setDescription("prints a pointer value to the console", { "value" });
 		addFunction(f);
 	}
 #endif

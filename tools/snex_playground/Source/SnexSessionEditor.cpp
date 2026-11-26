@@ -58,49 +58,24 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	codeEditor.colourScheme = scheme;
 	codeEditor.setShowNavigation(false);
 
-	console.setColour(CodeEditorComponent::lineNumberBackgroundId, Colour(0xFF555555));
-	console.setFont(GLOBAL_MONOSPACE_FONT());
-	console.setColour(CodeEditorComponent::backgroundColourId, Colour(0x22000000));
-	console.setColour(CodeEditorComponent::lineNumberTextId, Colours::white);
-	console.setColour(CodeEditorComponent::defaultTextColourId, Colour(0xFFBBBBBB));
-	console.setColour(CaretComponent::caretColourId, Colours::white);
-	console.setOpaque(false);
-	console.setReadOnly(true);
-	console.setLineNumbersShown(false);
-
 	resultLabel.setFont(GLOBAL_MONOSPACE_FONT());
 	resultLabel.setColour(Label::backgroundColourId, Colour(0x22444444));
 	resultLabel.setColour(Label::textColourId, Colours::white);
-	consoleHeader.setText("Console", dontSendNotification);
-	consoleHeader.setFont(GLOBAL_BOLD_FONT());
-	consoleHeader.setColour(Label::textColourId, Colours::white.withAlpha(0.8f));
-
+	
 	addAndMakeVisible(editor);
-	addAndMakeVisible(console);
-	addAndMakeVisible(consoleHeader);
 	addAndMakeVisible(fileButton);
-	addAndMakeVisible(showConsole);
 	addAndMakeVisible(compileButton);
 	addAndMakeVisible(interpreterButton);
 	addAndMakeVisible(resultLabel);
 
 	fileButton.setLookAndFeel(&buttonLaf);
-	showConsole.setLookAndFeel(&buttonLaf);
 	interpreterButton.setLookAndFeel(&buttonLaf);
 	compileButton.setLookAndFeel(&buttonLaf);
-	showConsole.setToggleModeWithColourChange(true);
 	interpreterButton.setToggleModeWithColourChange(true);
 	interpreterButton.setToggleState(session->isUsingInterpreter(), dontSendNotification);
-	console.setVisible(false);
-	consoleHeader.setVisible(false);
 	fileButton.onClick = [this]() { if (onSelectFile) onSelectFile(); };
 	compileButton.onClick = [this]() { compile(); };
-	showConsole.onClick = [this]()
-	{
-		console.setVisible(showConsole.getToggleState());
-		consoleHeader.setVisible(showConsole.getToggleState());
-		resized();
-	};
+
 	interpreterButton.onClick = [this]()
 	{
 		if (session != nullptr)
@@ -117,7 +92,6 @@ SnexSessionEditor::~SnexSessionEditor()
 		session->removeListener(this);
 
 	fileButton.setLookAndFeel(nullptr);
-	showConsole.setLookAndFeel(nullptr);
 	interpreterButton.setLookAndFeel(nullptr);
 	compileButton.setLookAndFeel(nullptr);
 }
@@ -129,7 +103,6 @@ void SnexSessionEditor::setSourceFile(const File& file)
 	editor.editor.setLanguageManager(new snex::debug::SnexLanguageManager(document, session->getGlobalScope()));
 	fileButton.setTooltip(file.existsAsFile() ? file.getFileName() : "Load test file");
 	resultLabel.setText({}, dontSendNotification);
-	consoleDocument.replaceAllContent({});
 }
 
 void SnexSessionEditor::compile(bool saveBeforeCompile)
@@ -150,7 +123,6 @@ void SnexSessionEditor::compile(bool saveBeforeCompile)
 		onSavedToFile(saved);
 	}
 
-	consoleDocument.replaceAllContent({});
 	session->setUseInterpreter(interpreterButton.getToggleState());
 
 	std::unique_ptr<snex::jit::JitFileTestCase> test;
@@ -199,22 +171,13 @@ void SnexSessionEditor::onError(const UriError& error, int numOccurrences)
 	if (numOccurrences != 1)
 		return;
 
-	if (error.sourceType == UriError::Log)
+	if (editor.editor.matchesUriLocation(error))
 	{
 		SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
-		[message = error.errorMessage](SnexSessionEditor& sessionEditor)
+		[error](SnexSessionEditor& sessionEditor)
 		{
-			sessionEditor.consoleDocument.insertText(sessionEditor.consoleDocument.getNumCharacters(), message + "\n");
+			sessionEditor.editor.editor.addUriError(error);
 		});
-	}
-	if (error.sourceType == UriError::Compilation || error.sourceType == UriError::Runtime || error.sourceType == UriError::Log)
-	{
-		SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
-			[error](SnexSessionEditor& sessionEditor)
-			{
-				if (sessionEditor.editor.editor.matchesUriLocation(error))
-					sessionEditor.editor.editor.addUriError(error);
-			});
 	}
 }
 
@@ -223,11 +186,7 @@ void SnexSessionEditor::onClear(UriErrorLogger::SourceType sourceType)
 	SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
 		[sourceType](SnexSessionEditor& sessionEditor)
 		{
-			if (sourceType & UriError::Compilation)
-				sessionEditor.editor.editor.clearWarningsAndErrors(UriError::Compilation);
-
-			if (sourceType & UriError::Runtime)
-				sessionEditor.editor.editor.clearWarningsAndErrors(UriError::Runtime);
+			sessionEditor.editor.editor.clearWarningsAndErrors();
 		});
 }
 
@@ -247,17 +206,9 @@ void SnexSessionEditor::resized()
 
 	fileButton.setBounds(top.removeFromLeft(50));
 	interpreterButton.setBounds(top.removeFromRight(24).reduced(2));
-	showConsole.setBounds(top.removeFromRight(24).reduced(2));
 	compileButton.setBounds(bottom.removeFromRight(128));
 	bottom.removeFromRight(10);
 	resultLabel.setBounds(bottom);
-
-	if (console.isVisible())
-	{
-		auto right = area.removeFromRight(480);
-		consoleHeader.setBounds(right.removeFromTop(20));
-		console.setBounds(right);
-	}
 
 	editor.setBounds(area);
 }

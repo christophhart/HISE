@@ -221,7 +221,6 @@ protected:
 					auto json = typePtr->dumpAsJSON(value, value);
 
 					e.errorMessage << typePtr->toString() << ": ";
-
 					e.errorMessage << JSON::toString(json, true);
 				}
 				else

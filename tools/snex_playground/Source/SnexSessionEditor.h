@@ -32,15 +32,11 @@ private:
 	juce::CodeDocument& document;
 	mcl::TextDocument textDocument;
 	mcl::FullEditor editor;
-	juce::CodeDocument consoleDocument;
-	juce::CodeEditorComponent console { consoleDocument, nullptr };
 	snex::jit::SnexPathFactory factory;
 	hise::HiseShapeButton fileButton { "snex", nullptr, factory };
-	hise::HiseShapeButton showConsole { "console", nullptr, factory };
 	hise::HiseShapeButton interpreterButton { "debug", nullptr, factory };
 	juce::TextButton compileButton { "Compile" };
 	juce::Label resultLabel;
-	juce::Label consoleHeader;
 
 	struct ButtonLaf : public juce::LookAndFeel_V3
 	{
