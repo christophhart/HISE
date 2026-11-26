@@ -662,6 +662,12 @@ public:
 		expectEquals(session->getObject()["test"].call<int>(4), 6);
 		expectEquals(previousObject["test"].call<int>(4), 5);
 
+		beginTest("TypeInfo reads pointer values, not storage addresses");
+		int pointerTarget = 12;
+		void* pointerValue = &pointerTarget;
+		expect(TypeInfo(Types::ID::Pointer).readAsVar(&pointerValue) ==
+			var(reinterpret_cast<int64>(pointerValue)));
+
 		createStaticAssertChecks("Obj1", "struct Obj1 { int x = 90; span<double, 3> data; }; ");
 		createStaticAssertChecks("Obj2", "struct Obj2 { double x = 90; span<double, 3> data; }; ");
 		createStaticAssertChecks("Obj3", "struct Obj3 { span<int, 3> x = {90}; span<span<float, 3>, 3> data; }; ");

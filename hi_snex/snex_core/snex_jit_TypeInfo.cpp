@@ -399,7 +399,7 @@ var TypeInfo::readAsVar(void* dataPointer) const
 		case Types::ID::Float:
 			return var(*reinterpret_cast<float*>(dataPointer));
 		case Types::ID::Pointer:
-			return var(reinterpret_cast<int64>(dataPointer));
+			return var(reinterpret_cast<int64>(*reinterpret_cast<void**>(dataPointer)));
 		case Types::ID::Event:
 			return reinterpret_cast<HiseEvent*>(dataPointer)->toDebugString();
 		}

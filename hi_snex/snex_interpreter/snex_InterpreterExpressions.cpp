@@ -73,14 +73,9 @@ struct FunctionCallBase : public Expression
 				{
 					if (p.label == thisLabel)
 					{
-						if (p.label.startsWith("Console_"))
+						if (p.label.startsWith("Console_print_") && fd.args.size() == 1)
 						{
-							jassert(locationBuilder != nullptr);
-							consoleLocation = locationBuilder->createLocation(astNode[AstIds::charIndex]);
-
 							auto copy = fd;
-
-							copy.object = this;
 
 							switch (fd.args[0].typeInfo.getType())
 							{
@@ -98,8 +93,14 @@ struct FunctionCallBase : public Expression
 								break;
 							}
 
-							setResolvedFunction(copy);
-							return;
+							if (copy.function != nullptr)
+							{
+								jassert(locationBuilder != nullptr);
+								consoleLocation = locationBuilder->createLocation(astNode[AstIds::charIndex]);
+								copy.object = this;
+								setResolvedFunction(copy);
+								return;
+							}
 						}
 
 						setResolvedFunction(p.function);
@@ -209,35 +210,36 @@ protected:
 
 		if (auto s = DefinitionBase::findNextParentScope(*typed))
 		{
-			auto logger = s->engine->getGlobalScope()->getUriLogger();
-
-			UriError e;
-			e.errorType = UriError::ErrorType::Info;
-
-			if constexpr (std::is_same<T, void*>())
+			if (auto logger = s->engine->getGlobalScope()->getUriLogger())
 			{
-				if (auto typePtr = typed->inlinerArgs.argTypePtrs[0])
-				{
-					auto json = typePtr->dumpAsJSON(value, value);
+				UriError e;
+				e.errorType = UriError::ErrorType::Info;
 
-					e.errorMessage << typePtr->toString() << ": ";
-					e.errorMessage << JSON::toString(json, true);
+				if constexpr (std::is_same<T, void*>())
+				{
+					if (auto typePtr = typed->inlinerArgs.argTypePtrs[0])
+					{
+						auto json = typePtr->dumpAsJSON(value, value);
+
+						e.errorMessage << typePtr->toString() << ": ";
+						e.errorMessage << JSON::toString(json, true);
+					}
+					else
+					{
+						e.errorMessage = String(reinterpret_cast<uint64>(value));
+					}
 				}
 				else
 				{
-					e.errorMessage = String(reinterpret_cast<uint64>(value));
+					e.errorMessage = String(value);
 				}
-			}
-			else
-			{
-				e.errorMessage = String(value);
-			}
 
-			e.fillLocation(typed->consoleLocation);
+				e.fillLocation(typed->consoleLocation);
 
-			logger->logUriError(UriError::SourceType::Debug, e, sendNotificationAsync);
+				logger->logUriError(UriError::SourceType::Debug, e, sendNotificationAsync);
+			}
 		}
-		
+
 		return value;
 	}
 
