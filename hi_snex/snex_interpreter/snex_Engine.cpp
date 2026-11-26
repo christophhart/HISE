@@ -97,10 +97,11 @@ namespace
 	}
 }
 
-Engine::Engine(jit::GlobalScope& scope, const Statement::Ptr rootTree_):
-  globalScope(scope),
+Engine::Engine(jit::GlobalScope& scope, const Statement::Ptr rootTree_, UriLocationTree::Ptr locationTree_):
   rootTree(rootTree_),
-	rootScope(new Scope(Scope::ScopeType::Root, nullptr, this, {}))
+	locationTree(locationTree_),
+	rootScope(new Scope(Scope::ScopeType::Root, nullptr, this, {})),
+	globalScope(scope)
 {
 	using namespace nodes;
 

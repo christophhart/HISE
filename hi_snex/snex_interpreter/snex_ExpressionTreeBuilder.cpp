@@ -95,31 +95,40 @@ jit::FunctionCollectionBase* ExpressionTreeBuilder::createEngine(jit::GlobalScop
 	auto rootTree = f.create(astTree);
 	auto locTree = createUriLocationTree(f, rootTree, nullptr);
 
-	
-	return new interpreter::Engine(globalScope, rootTree);
+	return new interpreter::Engine(globalScope, rootTree, locTree);
 }
 
 UriLocationTree::Ptr ExpressionTreeBuilder::createUriLocationTree(const Statement::Factory& f, Statement::Ptr ptr, UriLocationTree* parent)
 {
+	UriLocationTree::Ptr node;
+
 	if (ptr->shouldCreateNode() == Statement::WantsNode::Yes)
 	{
-		UriLocationTree::Ptr np = new UriLocationTree(parent);
+		node = new UriLocationTree(parent);
+		node->fillLocation(locationBuilder->createLocation((int)ptr->astNode[AstIds::charIndex]));
+		node->category = ptr->astNode.getType();
+		node->data->setProperty("statement", var(node.get()));
 
-		np->fillLocation(locationBuilder->createLocation((int)ptr->astNode[AstIds::charIndex]));
-		np->category = ptr->astNode.getType();
-		ptr->annotateUriLocationTree(*np);
+		auto closeIndex = (int)ptr->astNode.getProperty(AstIds::closeCharIndex, -1);
 
-		UriLocationTree::List children;
+		// A function's closing brace belongs to its body block in the AST.
+		if (closeIndex < 0 && ptr->getTyped<nodes::Function>() && !ptr->childStatements.isEmpty())
+			closeIndex = (int)ptr->childStatements[0]->astNode.getProperty(AstIds::closeCharIndex, -1);
 
-		for (auto c : ptr->childStatements)
+		if (closeIndex >= 0)
 		{
-			children.add(createUriLocationTree(f, c, np.get()));
+			// The tree range is end-exclusive, so include the closing brace.
+			node->closeLocation = locationBuilder->createLocation(closeIndex + 1);
 		}
 
-		return np;
+		ptr->annotateUriLocationTree(*node);
+		parent = node.get();
 	}
 
-	return nullptr;
+	for (auto child : ptr->childStatements)
+		createUriLocationTree(f, child, parent);
+
+	return node;
 }
 
 } // namespace interpreter

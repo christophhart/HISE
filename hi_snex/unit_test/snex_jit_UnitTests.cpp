@@ -616,7 +616,7 @@ public:
 
 		if (auto typePtr = c.getComplexType(snex::NamespacedIdentifier(classId)))
 		{
-			snex::cppgen::StaticAssertBuilder sb(typePtr);
+			snex::cppgen::StaticAssertBuilder sb(typePtr.get());
 
 			String output;
 			output << "#if SNEX_STATIC_CHECKS" << "\n";

@@ -155,7 +155,7 @@ struct Engine: public snex::jit::FunctionCollectionBase
 
 	// Forward declarations ===============================================================================
 
-	Engine(jit::GlobalScope& scope, Statement::Ptr rootTree);
+	Engine(jit::GlobalScope& scope, Statement::Ptr rootTree, UriLocationTree::Ptr locationTree);
 	~Engine();
 
 	// Function methods
@@ -175,6 +175,7 @@ struct Engine: public snex::jit::FunctionCollectionBase
 	ValueTree getDataLayout(int dataIndex) const override;
 
 	jit::GlobalScope* getGlobalScope() { return &globalScope; }
+	UriLocationTree::Ptr getLocationTree() const { return locationTree; }
 
 	jit::FunctionData resolveInterpretedFunctionCall(const jit::FunctionData& fd,
 		const jit::StructType* receiverType = nullptr);
@@ -196,6 +197,7 @@ private:
 	Statement::List rootVariableDefinitions;
 
 	Statement::Ptr rootTree;
+	UriLocationTree::Ptr locationTree;
 	Scope::Ptr rootScope;
 
 	jit::GlobalScope& globalScope;

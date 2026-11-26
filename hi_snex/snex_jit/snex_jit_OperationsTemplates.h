@@ -86,6 +86,7 @@ struct Operations::TemplateDefinition : public Statement,
 	{
 		auto cs = statements->clone(l);
 		auto s = new TemplateDefinition(l, templateClassId, handler, cs);
+		s->closeCharIndex = closeCharIndex;
 		clones.add(s);
 		return s;
 	}

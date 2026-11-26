@@ -196,6 +196,8 @@ namespace Operations
 
 		void cloneChildren(Ptr newClone) const
 		{
+			newClone->closeCharIndex = closeCharIndex;
+
 			for (auto s : *this)
 				newClone->addStatement(s->clone(newClone->location));
 		}
@@ -243,6 +245,9 @@ namespace Operations
 
 			v.setProperty("Line", location.getLine(), nullptr);
 			v.setProperty("charIndex", (int)(location.location - location.program), nullptr);
+
+			if (closeCharIndex >= 0)
+				v.setProperty("closeCharIndex", closeCharIndex, nullptr);
 
 			for (auto s : *this)
 				v.addChild(s->toValueTree(), -1, nullptr);
@@ -293,6 +298,9 @@ namespace Operations
 		virtual bool isConstExpr() const;
 
 		Location location;
+		int closeCharIndex = -1;
+
+		void setCloseLocation(int charIndex) { closeCharIndex = charIndex; }
 
 		WeakReference<BaseCompiler> currentCompiler = nullptr;
 		BaseScope* currentScope = nullptr;

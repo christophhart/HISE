@@ -49,6 +49,7 @@ DECLARE_ID(ParentType);
 
 DECLARE_ID(charIndex);
 DECLARE_ID(Line);
+DECLARE_ID(closeCharIndex);
 }
 
 #undef DECLARE_ID

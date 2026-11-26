@@ -87,6 +87,7 @@ snex::jit::BlockParser::StatementPtr CodeParser::parseStatementBlock()
 	auto closeLocation = matchAndReturnLocation(JitTokens::closeBrace);
 
 	closeLocation.calculateLineIfEnabled(compiler->namespaceHandler.shouldCalculateNumbers());
+	b->setCloseLocation((int)(closeLocation.location - closeLocation.program));
 	compiler->namespaceHandler.setNamespacePosition(scopePath, startPos, closeLocation.getXYPosition(), ca.getInfo());
 
 	return b.release();

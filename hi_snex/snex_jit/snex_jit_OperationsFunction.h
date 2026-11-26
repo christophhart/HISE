@@ -69,6 +69,7 @@ struct Operations::Function : public Statement,
 		jassert(objectPtr == nullptr);
 
 		auto c = new Function(l, { data.id, data.returnType });
+		c->closeCharIndex = closeCharIndex;
 		c->data = data;
 		c->code = code;
 		c->codeLength = codeLength;

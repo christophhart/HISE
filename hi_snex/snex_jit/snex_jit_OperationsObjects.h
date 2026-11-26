@@ -56,7 +56,9 @@ struct Operations::ClassStatement : public Statement,
 
 	Statement::Ptr clone(ParserHelpers::CodeLocation l) const override
 	{
-		return new ClassStatement(l, classType, getChildStatement(0)->clone(l), baseClasses);
+		Statement::Ptr copy = new ClassStatement(l, classType, getChildStatement(0)->clone(l), baseClasses);
+		copy->closeCharIndex = closeCharIndex;
+		return copy;
 	}
 
 	ValueTree toValueTree() const override

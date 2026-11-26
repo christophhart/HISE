@@ -56,6 +56,9 @@ BlockParser::StatementPtr BlockParser::parseStatementList()
 		list->addStatement(parseStatement());
 	}
 
+	if (currentType == JitTokens::closeBrace)
+		list->setCloseLocation((int)(location.location - location.program));
+
 	matchIf(JitTokens::closeBrace);
 
 	finaliseSyntaxTree(list);

@@ -155,8 +155,8 @@ BlockParser::StatementPtr ClassParser::parseStatement(bool mustHaveSemicolon)
 		}
 
 		auto endPos = location.getXYPosition();
+		sb->setCloseLocation((int)(location.location - location.program));
 		match(JitTokens::closeBrace);
-
 		compiler->namespaceHandler.setNamespacePosition(compiler->namespaceHandler.getCurrentNamespaceIdentifier(), startPos, endPos, ca.getInfo());
 
 
@@ -381,17 +381,26 @@ BlockParser::StatementPtr ClassParser::parseFunction(const Symbol& s)
 
 	match(JitTokens::openBrace);
 	int numOpenBraces = 1;
+	int closeCharIndex = -1;
 
 	while (currentType != JitTokens::eof && numOpenBraces > 0)
 	{
 		if (currentType == JitTokens::openBrace) numOpenBraces++;
-		if (currentType == JitTokens::closeBrace) numOpenBraces--;
+		if (currentType == JitTokens::closeBrace)
+		{
+			if (numOpenBraces == 1)
+				closeCharIndex = (int)(location.location - location.program);
+
+			numOpenBraces--;
+		}
 		skip();
 	}
 
 	location.calculateLineIfEnabled(compiler->namespaceHandler.shouldCalculateNumbers());
 	auto endPos = location.getXYPosition();
 
+	if (closeCharIndex >= 0)
+		dynamic_cast<Statement*>(func)->setCloseLocation(closeCharIndex);
 	compiler->namespaceHandler.setNamespacePosition(s.id, startPos, endPos, ca.getInfo());
 
 	func->codeLength = static_cast<int>(location.location - func->code);
@@ -463,9 +472,11 @@ BlockParser::StatementPtr ClassParser::parseSubclass(NamespaceHandler::Visibilit
 
 		skipIfConsoleCall();
 
-		compiler->namespaceHandler.setNamespacePosition(classId, startPos, location.getXYPosition(), ca.getInfo());
+		auto endPos = location.getXYPosition();
+		compiler->namespaceHandler.setNamespacePosition(classId, startPos, endPos, ca.getInfo());
 
 		StatementPtr cs = new Operations::ClassStatement(location, p, list, baseClasses);
+		cs->setCloseLocation(list->closeCharIndex);
 
 		Operations::as<Operations::ClassStatement>(cs)->createMembersAndFinalise();
 
@@ -503,7 +514,9 @@ BlockParser::StatementPtr ClassParser::parseSubclass(NamespaceHandler::Visibilit
 		tc.makeClassType = std::bind(&Operations::TemplateDefinition::createTemplate, tcs, std::placeholders::_1);
 		tc.argList = classTemplateArguments;
 
-		compiler->namespaceHandler.setNamespacePosition(classId, startPos, location.getXYPosition(), ca.getInfo());
+		auto endPos = location.getXYPosition();
+		tcs->setCloseLocation(list->closeCharIndex);
+		compiler->namespaceHandler.setNamespacePosition(classId, startPos, endPos, ca.getInfo());
 
 		compiler->namespaceHandler.addTemplateClass(tc);
 		return tcs;
