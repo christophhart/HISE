@@ -205,6 +205,15 @@ void GutterComponent::onUriBreakpointAttachTypeChange(const UriBreakpoint& bp, U
 		if (b->toUriBreakpoint().matches(bp))
 		{
 			b->currentState = newState;
+
+			auto ok = UriBreakpoint::Owner::AttachState::OK;
+
+			if (newState == ok && breakpointsEnabled && debuggerController == nullptr && getUriBreakpointOwner() != nullptr)
+			{
+				auto ed = findParentComponentOfClass<mcl::FullEditor>();
+				debuggerController = new DebuggerComponent(ed, getUriBreakpointOwner());
+			}
+
 			break;
 		}
 	}
@@ -255,6 +264,14 @@ void GutterComponent::onUriBreakpointChange(const UriBreakpoint& bp, ChangeType 
 				breakpoints.removeObject(b);
 				break;
 			}
+		}
+
+		if (breakpoints.isEmpty())
+		{
+			SafeAsyncCall::call<GutterComponent>(*this, [](GutterComponent& g)
+			{
+				g.debuggerController = nullptr;
+			});
 		}
 	}
 

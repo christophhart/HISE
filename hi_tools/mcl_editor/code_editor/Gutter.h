@@ -89,6 +89,11 @@ public:
 
 	void onUriBreakpointClear() 
 	{
+		SafeAsyncCall::call<GutterComponent>(*this, [](GutterComponent& g)
+		{
+			g.debuggerController = nullptr;
+		});
+		
 		breakpoints.clear();
 		repaint();
 	};
@@ -98,6 +103,8 @@ public:
 	UriBreakpoint::Owner* getUriBreakpointOwner() { return owner.get(); }
 
 private:
+
+	ScopedPointer<DebuggerComponent> debuggerController;
 
 	std::vector<UriLocation::WithExpression> externalCallstack;
 

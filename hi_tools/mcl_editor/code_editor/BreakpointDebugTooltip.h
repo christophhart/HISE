@@ -15,6 +15,41 @@
 namespace mcl
 {
 
+struct DebuggerComponent : public Component,
+						   public PathFactory,
+						   public ButtonListener,
+						   public UriBreakpoint::Owner::UriBreakpointListener
+{
+	static constexpr int Margin = 20;
+	static constexpr int ButtonSize = 22;
+	static constexpr int Spacer = 10;
+
+	DebuggerComponent(Component* topLevel, UriBreakpoint::Owner* owner_);
+	~DebuggerComponent();
+
+	void onUriBreakpointEvent(const UriBreakpoint& knownBreakpoint, const UriError& breakpointEvent) override;;
+	bool matchesUriLocation(const UriLocation& bp) const override;
+	void mouseDown(const MouseEvent& e) override;
+	void mouseDrag(const MouseEvent& e) override;
+
+	Path createPath(const String& url) const override;
+
+	void buttonClicked(Button* b) override;
+	void paint(Graphics& g) override;
+	void resized() override;
+
+	HiseShapeButton stopButton;
+	HiseShapeButton stepIntoButton;
+	HiseShapeButton stepOverButton;
+	HiseShapeButton stepOutButton;
+	HiseShapeButton restartButton;
+	HiseShapeButton continueButton;
+	ComponentDragger dragger;
+	WeakReference<UriBreakpoint::Owner> breakpointController;
+
+	JUCE_DECLARE_WEAK_REFERENCEABLE(DebuggerComponent);
+};
+
 struct BreakpointDebugTooltip : public TooltipWithArea::ComponentWithData,
 								public PathFactory
 {
