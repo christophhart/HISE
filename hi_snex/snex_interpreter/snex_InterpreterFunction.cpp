@@ -136,6 +136,9 @@ struct Function : public Statement,
 
 	ResultCode perform(Scope* s, VariableStorage* returnValue) override
 	{
+		if (auto* engine = s->engine)
+			engine->refreshBreakpointsAtFunctionEntry();
+
 		return body->perform(s, returnValue);
 	};
 

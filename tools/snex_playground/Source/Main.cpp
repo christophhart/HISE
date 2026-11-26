@@ -11,7 +11,7 @@
 #include "../JuceLibraryCode/JuceHeader.h"
 #include "MainComponent.h"
 
-#define SNEX_STATIC_CHECKS 1
+
 #include "static_include_tests.h"
 
 //==============================================================================

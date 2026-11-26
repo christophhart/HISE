@@ -11,6 +11,7 @@ PlaygroundTaskRunner::PlaygroundTaskRunner(snex::SnexSession::Ptr session_, Play
 {
 	jassert(session != nullptr);
 	session->addBackendSelectionListener(this);
+	session->setBreakpointExecutor(this);
 	startThread();
 }
 
@@ -23,10 +24,12 @@ PlaygroundTaskRunner::~PlaygroundTaskRunner()
 		cancelExecution = true;
 		pendingCompile.reset();
 		pendingTest.reset();
+		pendingEvaluations.clear();
 	}
-	
+
 	notify();
 	waitForThreadToExit(-1);
+	session->setBreakpointExecutor(nullptr);
 	session->removeBackendSelectionListener(this);
 }
 
@@ -40,6 +43,7 @@ void PlaygroundTaskRunner::sourceChanged(const File& file, const String& snapsho
 		pendingSourceChange = SourceJob { file, snapshot };
 		pendingCompile.reset();
 		pendingTest.reset();
+		pendingEvaluations.clear();
 	}
 
 	notify();
@@ -54,6 +58,7 @@ void PlaygroundTaskRunner::compile(const String& snapshot)
 		pauseNextTest = false;
 		pendingCompile = CompileJob { snapshot, generation };
 		pendingTest.reset();
+		pendingEvaluations.clear();
 	}
 	
 	notify();
@@ -80,6 +85,9 @@ void PlaygroundTaskRunner::onBackendSelection(bool)
 	{
 		const juce::ScopedLock lock(queueLock);
 		++selectionVersion;
+		if (paused)
+			cancelExecution = true;
+		pendingEvaluations.clear();
 		currentGeneration = generation;
 	}
 	enqueueTest(currentGeneration, snapshot);
@@ -97,7 +105,7 @@ void PlaygroundTaskRunner::resume()
 	{
 		const juce::ScopedLock lock(queueLock);
 		pauseNextTest = false;
-		resumeRequested = true;
+		resumeRequested = paused;
 	}
 
 	notify();
@@ -119,6 +127,7 @@ bool PlaygroundTaskRunner::pauseAtCheckpoint()
 {
 	for (;;)
 	{
+		std::optional<EvaluationJob> evaluation;
 		{
 			const juce::ScopedLock lock(queueLock);
 			paused = true;
@@ -127,12 +136,55 @@ bool PlaygroundTaskRunner::pauseAtCheckpoint()
 			{
 				paused = false;
 				resumeRequested = false;
+				pendingEvaluations.clear();
 				return !cancelExecution && !stopping;
+			}
+
+			if (breakpointPause && !pendingEvaluations.empty())
+			{
+				evaluation = std::move(pendingEvaluations.front());
+				pendingEvaluations.pop_front();
 			}
 		}
 
-		wait(-1);
+		if (evaluation)
+			session->evaluateOnBreakpointWorker(evaluation->expression, evaluation->callback);
+		else
+			wait(-1);
 	}
+}
+
+bool PlaygroundTaskRunner::pauseAtBreakpoint(const std::function<void()>& onPaused)
+{
+	{
+		const juce::ScopedLock lock(queueLock);
+		breakpointPause = true;
+		paused = true;
+	}
+
+	onPaused();
+	auto resumed = pauseAtCheckpoint();
+
+	{
+		const juce::ScopedLock lock(queueLock);
+		breakpointPause = false;
+	}
+
+	return resumed;
+}
+
+void PlaygroundTaskRunner::enqueueBreakpointEvaluation(const hise::UriLocation::WithExpression& expression,
+	const snex::SnexSession::BreakpointEvaluator& callback)
+{
+	{
+		const juce::ScopedLock lock(queueLock);
+		if (!paused || !breakpointPause || stopping || cancelExecution)
+			return;
+
+		pendingEvaluations.push_back({ expression, callback });
+	}
+
+	notify();
 }
 
 void PlaygroundTaskRunner::run()
@@ -219,7 +271,7 @@ void PlaygroundTaskRunner::run()
 			bool isCurrent;
 			{
 				const juce::ScopedLock lock(queueLock);
-				isCurrent = testJob->generation == generation &&
+				isCurrent = !stopping && testJob->generation == generation &&
 					testJob->selectionVersion == selectionVersion;
 			}
 

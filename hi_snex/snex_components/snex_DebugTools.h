@@ -296,6 +296,27 @@ struct SnexLanguageManager : public mcl::LanguageManager,
 	};
 
 	LanguageManager::InplaceDebugValue::List debugValues;
+	UriLocationTree::Ptr scopeTree;
+	UriLocation baseLocation;
+
+	UriLocation createUriLocation(const CodeDocument::Position& position) const override
+	{
+		UriLocation location;
+		location.fillLocation(baseLocation);
+		location.fillLocation(position);
+		return location;
+	}
+
+	UriLocationTree::Ptr getScopeFromLocation(const CodeDocument::Position& position) const override
+	{
+		if (scopeTree == nullptr)
+			return nullptr;
+
+		UriLocation location;
+		location.fillLocation(*scopeTree);
+		location.fillLocation(position);
+		return scopeTree->getInnerTree(location);
+	}
 
 	void recompiled() override
 	{

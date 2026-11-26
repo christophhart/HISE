@@ -6,7 +6,8 @@
 /** SNEX editor attached to an externally owned session. */
 class SnexSessionEditor : public juce::Component,
 						  public hise::UriErrorLogger::Listener,
-						  public snex::SnexSession::BackendSelectionListener
+						  public snex::SnexSession::BackendSelectionListener,
+						  public hise::UriBreakpoint::Owner::UriBreakpointListener
 {
 public:
 	SnexSessionEditor(snex::SnexSession::Ptr session_, juce::CodeDocument& document_);
@@ -22,11 +23,14 @@ public:
 	bool keyPressed(const juce::KeyPress& key) override;
 
 	void onBackendSelection(bool useInterpreter) override;
+	void onUriBreakpointEvent(const hise::UriBreakpoint&, const hise::UriError& event) override;
+	bool matchesUriLocation(const hise::UriLocation& location) const override;
 
 private:
 	void compile();
 	void onError(const hise::UriError& error, int numOccurrences) override;
 	void onClear(hise::UriErrorLogger::SourceType sourceType) override;
+	void onLocationTree(hise::UriLocationTree::Ptr tree) override;
 
 	juce::CodeDocument& document;
 	mcl::TextDocument textDocument;

@@ -32,6 +32,8 @@
 
 #pragma once
 
+#include <unordered_map>
+
 namespace snex {
 namespace interpreter {
 
@@ -151,6 +153,14 @@ struct Engine: public snex::jit::FunctionCollectionBase
 		String callstackId;
 	};
 
+	struct BreakpointClient
+	{
+		virtual ~BreakpointClient() = default;
+		virtual bool stopAtBreakpoint(const UriError& event) = 0;
+		virtual void refreshBreakpoints(Engine& engine) = 0;
+		JUCE_DECLARE_WEAK_REFERENCEABLE(BreakpointClient);
+	};
+
 	// Base interfaces ==================================================================================
 
 	// Forward declarations ===============================================================================
@@ -178,6 +188,15 @@ struct Engine: public snex::jit::FunctionCollectionBase
 
 	jit::GlobalScope* getGlobalScope() { return &globalScope; }
 	UriLocationTree::Ptr getLocationTree() const { return locationTree; }
+	void setBreakpointClient(BreakpointClient* client) { breakpointClient = client; }
+	void setBreakpointChecksEnabled(bool enabled) { breakpointChecksEnabled.store(enabled, std::memory_order_relaxed); }
+	bool hasBreakpointChecks() const { return breakpointChecksEnabled.load(std::memory_order_relaxed); }
+	const Statement* resolveBreakpoint(const UriBreakpoint& bp) const;
+	void setResolvedBreakpoints(const Array<UriBreakpoint>& requested);
+	void refreshBreakpointsAtFunctionEntry();
+	void beforeStatement(Statement* statement, const UriLocation& location);
+	uint64_t getBreakpointRevision() const { return breakpointRevision; }
+	void setBreakpointRevision(uint64_t revision) { breakpointRevision = revision; }
 
 	jit::FunctionData resolveInterpretedFunctionCall(const jit::FunctionData& fd,
 		const jit::StructType* receiverType = nullptr);
@@ -201,6 +220,10 @@ private:
 	Statement::Ptr rootTree;
 	UriLocationTree::Ptr locationTree;
 	Scope::Ptr rootScope;
+	WeakReference<BreakpointClient> breakpointClient;
+	std::atomic<bool> breakpointChecksEnabled { false };
+	std::unordered_map<const Statement*, UriBreakpoint> resolvedBreakpoints;
+	uint64_t breakpointRevision = 0;
 
 	jit::GlobalScope& globalScope;
 };

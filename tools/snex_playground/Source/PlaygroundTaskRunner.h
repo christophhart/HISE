@@ -2,12 +2,14 @@
 
 #include <cstdint>
 #include <optional>
+#include <deque>
 
 /** Serial playground worker. Compilation supersedes queued tests; a pause can
  *  be cancelled without waiting for the worker to process another job.
  */
 class PlaygroundTaskRunner : private juce::Thread,
-							 public snex::SnexSession::BackendSelectionListener
+	public snex::SnexSession::BackendSelectionListener,
+	public snex::SnexSession::BreakpointExecutor
 {
 public:
 	PlaygroundTaskRunner(snex::SnexSession::Ptr session_, PlaygroundCodeProvider& provider_,
@@ -20,11 +22,15 @@ public:
 	void resume();
 	bool isPaused() const;
 
-	// Called from the worker by future interpreter breakpoint checks.
+	// The worker can be paused before a test or at an interpreter breakpoint.
 	bool pauseAtCheckpoint();
 	bool shouldCancelExecution() const;
 
 	void onBackendSelection(bool useInterpreter) override;
+	bool pauseAtBreakpoint(const std::function<void()>& onPaused) override;
+	void resumeBreakpoint() override { resume(); }
+	void enqueueBreakpointEvaluation(const hise::UriLocation::WithExpression& expression,
+		const snex::SnexSession::BreakpointEvaluator& callback) override;
 
 private:
 	struct CompileJob
@@ -40,6 +46,12 @@ private:
 		juce::String source;
 	};
 
+	struct EvaluationJob
+	{
+		hise::UriLocation::WithExpression expression;
+		snex::SnexSession::BreakpointEvaluator callback;
+	};
+
 	void run() override;
 	void enqueueTest(uint64_t generation, const juce::String& snapshot);
 
@@ -50,12 +62,14 @@ private:
 	std::optional<SourceJob> pendingSourceChange;
 	std::optional<CompileJob> pendingCompile;
 	std::optional<CompileJob> pendingTest;
+	std::deque<EvaluationJob> pendingEvaluations;
 	uint64_t generation = 0;
 	uint64_t selectionVersion = 0;
 	bool stopping = false;
 	bool cancelExecution = false;
 	bool pauseNextTest = false;
 	bool paused = false;
+	bool breakpointPause = false;
 	bool resumeRequested = false;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlaygroundTaskRunner);

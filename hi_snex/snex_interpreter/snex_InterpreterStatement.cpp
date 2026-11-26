@@ -869,12 +869,17 @@ struct Statement::BlockExecutor
 
 	ResultCode perform(Scope* s, VariableStorage* returnValue)
 	{
+		auto* engine = s->engine;
+
 		for (int i = instructionPointer; i < parent.childStatements.size(); i++)
 		{
 			auto c = parent.childStatements.getUnchecked(i);
 
 			try
 			{
+				if (engine != nullptr && engine->hasBreakpointChecks())
+					engine->beforeStatement(c, locations[i]);
+
 				if (auto r = c->perform(s, returnValue))
 					return r;
 			}

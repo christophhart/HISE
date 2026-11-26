@@ -3,6 +3,7 @@
 #include <atomic>
 #include <memory>
 #include <utility>
+#include <cstdint>
 
 namespace snex
 {
@@ -10,10 +11,24 @@ namespace snex
 /** A stable source and compilation context. Scheduling and test execution live outside this class. */
 class SnexSession : public ReferenceCountedObject,
 	public hise::UriErrorLogger,
+	public hise::UriBreakpoint::Owner,
 	public ExternalDataHolder
+#if SNEX_INTERPRETER_BACKEND
+	, public interpreter::Engine::BreakpointClient
+#endif
 {
 public:
 	using Ptr = ReferenceCountedObjectPtr<SnexSession>;
+
+	struct BreakpointExecutor
+	{
+		virtual ~BreakpointExecutor() = default;
+		virtual bool pauseAtBreakpoint(const std::function<void()>& onPaused) = 0;
+		virtual void resumeBreakpoint() = 0;
+		virtual void enqueueBreakpointEvaluation(const UriLocation::WithExpression& expression,
+			const BreakpointEvaluator& callback) = 0;
+		JUCE_DECLARE_WEAK_REFERENCEABLE(BreakpointExecutor);
+	};
 
 	struct BackendSelectionListener
 	{
@@ -102,14 +117,38 @@ public:
 		backendListeners.removeAllInstancesOf(l);
 	}
 
-	/** Implement this as overriden method when subclassing from UriBreakpoint::Owner. */
-	void evaluateOnBreakpointTODO(const UriLocation::WithExpression& expression, const std::function<void(const var&)>& rf);
+	void setBreakpointExecutor(BreakpointExecutor* executor);
+	std::pair<AttachState, hise::UriBreakpoint> attachBreakpoint(const hise::UriBreakpoint& bp) override;
+	void onUriBreakpointChange(const hise::UriBreakpoint& bp, UriBreakpointListener::ChangeType changeType) override;
+	void onBreakpointClear() override;
+	UriLocation moveInstructionPointer(const hise::UriBreakpoint&) override { return {}; }
+	void stopOnBreakpoint(const hise::UriError& event) override;
+	void resumeExecution(NextBreakpointAction action) override;
+	void evaluateExpressionOnBreakpoint(const UriLocation::WithExpression& expression,
+		const BreakpointEvaluator& callback) override;
+
+	/** Called on the execution worker while it holds the session's read lock. */
+	void evaluateOnBreakpointWorker(const UriLocation::WithExpression& expression, const BreakpointEvaluator& callback);
 
 private:
 
 	void reportCompilationError(const String& message, UriLocationBuilder::Ptr locations = nullptr);
+	void refreshBreakpointAttachments();
+#if SNEX_INTERPRETER_BACKEND
+	// Caller holds breakpointLock; the execution worker owns the resolved statement map.
+	void updateBreakpointChecksUnderLock();
+	bool stopAtBreakpoint(const hise::UriError& event) override;
+	void refreshBreakpoints(interpreter::Engine& engine) override;
+#endif
 
 	Array<WeakReference<BackendSelectionListener>> backendListeners;
+	mutable juce::CriticalSection breakpointLock;
+	Array<hise::UriBreakpoint> requestedBreakpoints;
+	std::atomic<uint64_t> breakpointRevision { 1 };
+	WeakReference<BreakpointExecutor> breakpointExecutor;
+#if SNEX_INTERPRETER_BACKEND
+	ReferenceCountedObjectPtr<interpreter::Engine> currentInterpreter;
+#endif
 
 	String processorId;
 	std::unique_ptr<CodeProvider> source;

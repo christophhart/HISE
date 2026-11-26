@@ -1,4 +1,4 @@
-a/*
+/*
 BEGIN_TEST_DATA
   f: test
   ret: float

@@ -164,6 +164,104 @@ Engine::~Engine()
 {
 }
 
+const Statement* Engine::resolveBreakpoint(const UriBreakpoint& bp) const
+{
+	if (locationTree == nullptr || bp.charIndex < 0 ||
+		!locationTree->sameUriAndProcessorId(bp))
+		return nullptr;
+
+	auto node = locationTree->getInnerTree(bp);
+
+	while (node != nullptr && node->category != Identifier("Function"))
+		node = node->getParent();
+
+	if (node == nullptr || !node->containsLocation(bp))
+		return nullptr;
+
+	auto* function = dynamic_cast<Statement*>(node->data->getProperty("statement").getObject());
+
+	if (function == nullptr)
+		return nullptr;
+
+	const Statement* best = nullptr;
+	int bestDistance = std::numeric_limits<int>::max();
+
+	std::function<void(Statement*)> visit = [&](Statement* statement)
+	{
+		if (statement->getTyped<nodes::InlinedFunction>())
+			return;
+
+		if (statement->getTyped<StatementWithBlockExecutor>() != nullptr)
+		{
+			for (auto child : statement->childStatements)
+			{
+				auto location = statement->locationBuilder->createLocation((int)child->astNode[AstIds::charIndex]);
+
+				if (node->containsLocation(location) && location.charIndex >= bp.charIndex &&
+					location.charIndex - bp.charIndex < bestDistance)
+				{
+					best = child;
+					bestDistance = location.charIndex - bp.charIndex;
+				}
+			}
+		}
+
+		for (auto child : statement->childStatements)
+			visit(child);
+	};
+
+	visit(function);
+	return best;
+}
+
+void Engine::setResolvedBreakpoints(const Array<UriBreakpoint>& requested)
+{
+	resolvedBreakpoints.clear();
+
+	for (const auto& bp : requested)
+	{
+		if (bp.expression != "true" || !bp.breakOnHit)
+			continue;
+
+		if (auto* statement = resolveBreakpoint(bp))
+			resolvedBreakpoints.emplace(statement, bp);
+	}
+}
+
+void Engine::refreshBreakpointsAtFunctionEntry()
+{
+	if (!hasBreakpointChecks() || juce::AudioThreadGuard::isAudioThread())
+		return;
+
+	if (auto* client = breakpointClient.get())
+		client->refreshBreakpoints(*this);
+}
+
+void Engine::beforeStatement(Statement* statement, const UriLocation& location)
+{
+	if (resolvedBreakpoints.empty())
+		return;
+
+	auto found = resolvedBreakpoints.find(statement);
+
+	if (found == resolvedBreakpoints.end() || !found->second.enabled || !found->second.breakOnHit)
+		return;
+
+	UriError event = UriError::fail("Breakpoint hit");
+	event.fillLocation(location);
+	event.sourceType = UriError::Debug;
+	event.errorType = UriError::Breakpoint;
+
+	if (auto* client = breakpointClient.get())
+	{
+		if (!client->stopAtBreakpoint(event))
+			throw event;
+
+		// Edits made while paused become visible before the next statement.
+		refreshBreakpointsAtFunctionEntry();
+	}
+}
+
 Array<jit::NamespacedIdentifier> Engine::getFunctionIds() const
 {
 	Array<jit::NamespacedIdentifier> ids;

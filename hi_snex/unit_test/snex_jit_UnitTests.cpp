@@ -580,6 +580,7 @@ public:
 
 	void createStaticAssertChecks(const String& classId, const String& code, bool useExternalTypes = false)
 	{
+#if !SNEX_STATIC_CHECKS
 		beginTest("create static assert checks for " + classId);
 
 		auto getSourceFileDirectory = []()
@@ -638,6 +639,7 @@ public:
 		}
 
 		includeTestFile.replaceWithText(items.joinIntoString("\n"));
+#endif
 	}
 
 	void runTest() override
@@ -661,6 +663,53 @@ public:
 		expect(session->compileFromSource().wasOk());
 		expectEquals(session->getObject()["test"].call<int>(4), 6);
 		expectEquals(previousObject["test"].call<int>(4), 5);
+
+#if SNEX_INTERPRETER_BACKEND
+		beginTest("SnexSession resolves breakpoints to executable statements");
+		CodeDocument breakpointDocument;
+		const auto breakpointSource = sessionCode.getValue().toString();
+		breakpointDocument.replaceAllContent(breakpointSource);
+		hise::UriBreakpoint breakpoint;
+		breakpoint.fillLocation(session->getBaseLocation());
+		breakpoint.fillLocation(CodeDocument::Position(breakpointDocument,
+			breakpointSource.indexOf("return")));
+		auto attached = session->addUriBreakpoint(breakpoint, sendNotificationSync);
+		expect(attached.first == hise::UriBreakpoint::Owner::AttachState::OK);
+		if (attached.first == hise::UriBreakpoint::Owner::AttachState::OK)
+		{
+			expectEquals(attached.second.line, breakpoint.line);
+
+			struct ResumeImmediately : snex::SnexSession::BreakpointExecutor
+			{
+				bool pauseAtBreakpoint(const std::function<void()>& onPaused) override
+				{
+					++hits;
+					onPaused();
+					return true;
+				}
+
+				void resumeBreakpoint() override {}
+				void enqueueBreakpointEvaluation(const hise::UriLocation::WithExpression&,
+					const snex::SnexSession::BreakpointEvaluator&) override {}
+				int hits = 0;
+			} executor;
+
+			session->setBreakpointExecutor(&executor);
+			session->setUseInterpreter(true);
+			expectEquals(session->getObject()["test"].call<int>(4), 6);
+			expectEquals(executor.hits, 1);
+			session->removeUriBreakpoint(breakpoint, sendNotificationSync);
+			expectEquals(session->getObject()["test"].call<int>(4), 6);
+			expectEquals(executor.hits, 1);
+			auto reattached = session->addUriBreakpoint(breakpoint, sendNotificationSync);
+			expect(reattached.first == hise::UriBreakpoint::Owner::AttachState::OK);
+			expectEquals(session->getObject()["test"].call<int>(4), 6);
+			expectEquals(executor.hits, 2);
+			session->setBreakpointExecutor(nullptr);
+		}
+		else
+			session->removeUriBreakpoint(breakpoint, sendNotificationSync);
+#endif
 
 		beginTest("TypeInfo reads pointer values, not storage addresses");
 		int pointerTarget = 12;

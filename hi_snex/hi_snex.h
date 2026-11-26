@@ -57,12 +57,7 @@ END_JUCE_MODULE_DECLARATION
 
 // Temporary macro: enables unit test run, disable XML dump per interpreter run, force interpreter to be enabled, set to 1 when running the test suite
 #define TEST_RUN 1
-
-
-
-
-
-
+#define SNEX_STATIC_CHECKS 1
 
 /** Config: SNEX_ENABLE_SIMD
 

@@ -110,6 +110,8 @@ public:
 
 	bool isStateless();
 
+	FunctionCollectionBase* getFunctionCollection() const { return functionClass.get(); }
+
 	FunctionData operator[](const Identifier& functionId) const;
 
 	FunctionData operator[](const NamespacedIdentifier& functionId) const;

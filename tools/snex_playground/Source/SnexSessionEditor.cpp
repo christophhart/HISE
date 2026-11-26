@@ -58,6 +58,9 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	scheme.set("Deactivated", Colour(0xFF777777));
 	codeEditor.colourScheme = scheme;
 	codeEditor.setShowNavigation(false);
+	codeEditor.getGutterComponent().setOwner(session.get());
+	codeEditor.setEnableBreakpoint(session->isUsingInterpreter());
+	session->addUriBreakpointListener(this);
 
 	addAndMakeVisible(editor);
 	addAndMakeVisible(fileButton);
@@ -88,6 +91,8 @@ SnexSessionEditor::~SnexSessionEditor()
 {
 	if (session != nullptr)
 	{
+		editor.editor.getGutterComponent().setOwner(nullptr);
+		session->removeUriBreakpointListener(this);
 		session->removeListener(this);
 		session->removeBackendSelectionListener(this);
 	}
@@ -105,8 +110,19 @@ void SnexSessionEditor::setSourceFile(const File& file)
 	location.uri = file.existsAsFile() ? file.getFullPathName() : String("UnsavedTest.h");
 	editor.editor.getTextDocument().setBaseLocation(location);
 
-	if (editor.editor.getLanguageManager() == nullptr)
-		editor.editor.setLanguageManager(new snex::debug::SnexLanguageManager(document, session->getGlobalScope()));
+	if (auto* manager = dynamic_cast<snex::debug::SnexLanguageManager*>(editor.editor.getLanguageManager()))
+	{
+		manager->scopeTree = nullptr;
+		manager->baseLocation = location;
+	}
+	else
+	{
+		auto manager2 = new snex::debug::SnexLanguageManager(document, session->getGlobalScope());
+		manager2->baseLocation = location;
+		editor.editor.setLanguageManager(manager2);
+	}
+
+	editor.setCurrentBreakline(UriError::ok());
 	fileButton.setTooltip(file.existsAsFile() ? file.getFileName() : "Load test file");
 }
 
@@ -131,6 +147,35 @@ void SnexSessionEditor::onBackendSelection(bool useInterpreter)
 {
 	editor.editor.setEnableBreakpoint(useInterpreter);
 	interpreterButton.setToggleStateAndUpdateIcon(useInterpreter, true);
+}
+
+bool SnexSessionEditor::matchesUriLocation(const UriLocation& location) const
+{
+	return editor.editor.matchesUriLocation(location);
+}
+
+void SnexSessionEditor::onUriBreakpointEvent(const UriBreakpoint&, const UriError& event)
+{
+	SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
+		[event](SnexSessionEditor& sessionEditor)
+		{
+			sessionEditor.editor.setCurrentBreakline(event);
+		});
+}
+
+void SnexSessionEditor::onLocationTree(UriLocationTree::Ptr tree)
+{
+	SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
+		[tree](SnexSessionEditor& sessionEditor)
+		{
+			if (auto* manager = dynamic_cast<snex::debug::SnexLanguageManager*>(
+				sessionEditor.editor.editor.getLanguageManager()))
+			{
+				if (tree == nullptr || tree->sameUriAndProcessorId(
+					sessionEditor.editor.editor.getTextDocument().getBaseLocation()))
+					manager->scopeTree = tree;
+			}
+		});
 }
 
 void SnexSessionEditor::onError(const UriError& error, int numOccurrences)

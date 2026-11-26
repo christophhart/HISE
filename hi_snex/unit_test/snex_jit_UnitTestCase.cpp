@@ -578,8 +578,11 @@ juce::Result JitFileTestCase::testAfterCompilation(bool dumpBeforeTest /*= false
 			}
 			catch (interpreter::Engine::CallError& ce)
 			{
-				if(auto l = memory.getUriLogger())
-					l->logUriError(UriError::SourceType::Runtime, ce.e, sendNotificationAsync);
+				if (auto l = memory.getUriLogger())
+				{
+					if(ce.e.sourceType == UriError::SourceType::None)
+						l->logUriError(UriError::SourceType::Runtime, ce.e, sendNotificationAsync);
+				}
 
 				return Result::fail(ce.e.errorMessage);
 			}
