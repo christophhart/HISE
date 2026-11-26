@@ -62,6 +62,8 @@ MainComponent::MainComponent()
 	addAndMakeVisible(resumeButton);
 	context.attachTo(*sessionEditor);
 	setSize(1024, 768);
+
+	new DebuggerComponent(sessionEditor.get(), nullptr);
 }
 
 void MainComponent::setSourceFile(const File& file)
