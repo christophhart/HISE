@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <memory>
 #include <utility>
 
@@ -67,14 +68,15 @@ public:
 	void sourceChanged();
 
 	void setUseInterpreter(bool shouldUseInterpreter);
-	bool isUsingInterpreter() const { return useInterpreter; }
+	bool isUsingInterpreter() const { return useInterpreter.load(); }
 
 	void handleAsyncUpdate() override {}
 	String getUriProcessorId() const override { return processorId; }
 	std::pair<bool, String> getUriContent(const String& uri) const override;
 	hise::UriLocation getBaseLocation() const;
 
-	const JitObject& getObject() const { return useInterpreter ? interpreterObject : jitObject; }
+	const JitObject& getObject() const { return useInterpreter.load() ? interpreterObject : jitObject; }
+	juce::ReadWriteLock& getExecutionLock() { return executionLock; }
 	jit::ComplexType::Ptr getMainClassType() const { return mainClassType; }
 	const Result& getLastResult() const { return lastResult; }
 	jit::GlobalScope& getGlobalScope() { return scope; }
@@ -109,7 +111,8 @@ private:
 	String processorId;
 	std::unique_ptr<CodeProvider> source;
 	const int numChannels;
-	bool useInterpreter = false;
+	std::atomic<bool> useInterpreter { false };
+	juce::ReadWriteLock executionLock;
 	jit::GlobalScope scope;
 	JitObject interpreterObject, jitObject;
 	jit::ComplexType::Ptr mainClassType;

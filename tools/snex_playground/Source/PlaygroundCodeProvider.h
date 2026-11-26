@@ -14,10 +14,14 @@ public:
 	juce::Identifier getInstanceId() const override;
 
 	void loadFile(const juce::File& file);
-	void setSourceFile(const juce::File& file) { currentFile = file; }
-	const juce::File& getSourceFile() const { return currentFile; }
+	void setSourceFile(const juce::File& file) { selectedFile = file; }
+	juce::File getSourceFile() const { return selectedFile; }
+	void activateSourceFile(const juce::File& file, const juce::String& snapshot);
+	void setActiveSnapshot(const juce::String& snapshot) { activeContent = snapshot; }
 
 private:
 	juce::CodeDocument document;
-	juce::File currentFile;
+	juce::File selectedFile;
+	juce::File activeFile;
+	juce::String activeContent;
 };

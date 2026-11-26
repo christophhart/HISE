@@ -9,13 +9,11 @@ PlaygroundTestController::PlaygroundTestController(snex::SnexSession::Ptr sessio
 	jassert(session != nullptr);
 	jassert(&session->getCodeProvider() == &provider);
 	session->addListener(this, false);
-	session->addBackendSelectionListener(this);
 }
 
 PlaygroundTestController::~PlaygroundTestController()
 {
 	session->removeListener(this);
-	session->removeBackendSelectionListener(this);
 }
 
 void PlaygroundTestController::sourceChanged()
@@ -24,6 +22,13 @@ void PlaygroundTestController::sourceChanged()
 	requestedSnapshot.clear();
 	compiledSnapshot.clear();
 	preparationResult = Result::ok();
+	shouldPrepare = false;
+}
+
+void PlaygroundTestController::setCompileSnapshot(const String& snapshot)
+{
+	requestedSnapshot = snapshot;
+	shouldPrepare = true;
 }
 
 void PlaygroundTestController::reportTestFailure(const String& message)
@@ -43,26 +48,23 @@ void PlaygroundTestController::reportTestFailure(const String& message)
 
 void PlaygroundTestController::onClear(hise::UriErrorLogger::SourceType sourceType)
 {
-	if (!(sourceType & hise::UriError::Compilation))
+	if (!(sourceType & hise::UriError::Compilation) || !shouldPrepare)
 		return;
 
+	shouldPrepare = false;
 	test.reset();
 	compiledSnapshot.clear();
-	requestedSnapshot = provider.getDocument().getAllContent();
 	preparationResult = Result::ok();
 
-	if (provider.getSourceFile().existsAsFile() || requestedSnapshot.contains("BEGIN_TEST_DATA"))
+	if (provider.getUri() != "UnsavedTest.h" || requestedSnapshot.contains("BEGIN_TEST_DATA"))
 	{
 		test = std::make_unique<snex::jit::JitFileTestCase>(session->getGlobalScope(), requestedSnapshot);
 		preparationResult = test->prepareSessionCompilation();
 	}
 }
 
-void PlaygroundTestController::postCompileCallback()
+void PlaygroundTestController::compilationSucceeded()
 {
-	if (requestedSnapshot != provider.getDocument().getAllContent())
-		return;
-
 	if (preparationResult.failed())
 	{
 		reportTestFailure(preparationResult.getErrorMessage());
@@ -70,36 +72,14 @@ void PlaygroundTestController::postCompileCallback()
 	}
 
 	compiledSnapshot = requestedSnapshot;
-
-	if (test != nullptr)
-		runTest(session->getLastResult());
 }
 
-void PlaygroundTestController::onBackendSelection(bool)
+Result PlaygroundTestController::runSelectedTest(const String& snapshot)
 {
-	if (test == nullptr || compiledSnapshot.isEmpty() ||
-		compiledSnapshot != provider.getDocument().getAllContent() || session->getLastResult().failed())
-		return;
+	if (test == nullptr || compiledSnapshot != snapshot || session->getLastResult().failed())
+		return Result::ok();
 
-	// Recreate the fixture so its input and expected-output state does not carry across runs.
-	auto nextTest = std::make_unique<snex::jit::JitFileTestCase>(session->getGlobalScope(), compiledSnapshot);
-	auto preparation = nextTest->prepareSessionCompilation();
-
-	if (preparation.failed())
-	{
-		reportTestFailure(preparation.getErrorMessage());
-		return;
-	}
-
-	test = std::move(nextTest);
-	runTest(session->getLastResult());
-}
-
-void PlaygroundTestController::runTest(const Result& compilationResult)
-{
-	jassert(test != nullptr);
-	const auto testResult = test->testWithCompiledObject(session->getObject(), compilationResult);
-
-	if (testResult.failed())
-		reportTestFailure(testResult.getErrorMessage());
+	// Rebuild fixture inputs for each execution; compiled object state remains backend-owned.
+	test = std::make_unique<snex::jit::JitFileTestCase>(session->getGlobalScope(), snapshot);
+	return test->testWithCompiledObject(session->getObject(), session->getLastResult());
 }

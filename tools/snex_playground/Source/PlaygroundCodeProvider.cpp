@@ -4,13 +4,19 @@ using namespace juce;
 
 String PlaygroundCodeProvider::getUri() const
 {
-	return currentFile.existsAsFile() ? currentFile.getFullPathName() : String("UnsavedTest.h");
+	return activeFile.existsAsFile() ? activeFile.getFullPathName() : String("UnsavedTest.h");
+}
+
+void PlaygroundCodeProvider::activateSourceFile(const File& file, const String& snapshot)
+{
+	activeFile = file;
+	activeContent = snapshot;
 }
 
 std::pair<bool, String> PlaygroundCodeProvider::getContent(const String& requestedUri) const
 {
 	if (requestedUri == getUri())
-		return { true, document.getAllContent() };
+		return { true, activeContent };
 
 	return { false, "Unknown SNEX source: " + requestedUri };
 }
@@ -23,7 +29,7 @@ bool PlaygroundCodeProvider::saveCode(const String& text)
 
 Identifier PlaygroundCodeProvider::getInstanceId() const
 {
-	return currentFile.existsAsFile() ? Identifier(currentFile.getFileNameWithoutExtension())
+	return activeFile.existsAsFile() ? Identifier(activeFile.getFileNameWithoutExtension())
 		: Identifier("UnsavedTest");
 }
 

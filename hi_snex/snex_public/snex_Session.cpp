@@ -58,9 +58,8 @@ void SnexSession::sourceChanged()
 
 void SnexSession::setUseInterpreter(bool shouldUseInterpreter)
 {
-	if (useInterpreter != shouldUseInterpreter)
+	if (useInterpreter.exchange(shouldUseInterpreter) != shouldUseInterpreter)
 	{
-		useInterpreter = shouldUseInterpreter;
 
 		clearUriErrors(hise::UriError::Runtime);
 		clearUriErrors(hise::UriError::Debug);
@@ -68,7 +67,7 @@ void SnexSession::setUseInterpreter(bool shouldUseInterpreter)
 		for (auto bl : backendListeners)
 		{
 			if (bl != nullptr)
-				bl->onBackendSelection(useInterpreter);
+				bl->onBackendSelection(shouldUseInterpreter);
 		}
 	}
 
@@ -90,12 +89,13 @@ Result SnexSession::compileFromSource()
 
 Result SnexSession::compile(const String& sourceSnapshot)
 {
+	const juce::ScopedWriteLock writeLock(executionLock);
 	clearUriErrors(hise::UriError::SourceType::Compilation);
 	clearUriErrors(hise::UriError::SourceType::Runtime);
 	scope.clearDebugMessages();
 
 	jit::Compiler compiler(scope);
-	compiler.setUseInterpreter(useInterpreter);
+	compiler.setUseInterpreter(useInterpreter.load());
 	compiler.setUriErrorLogger(this, getBaseLocation());
 	Types::SnexObjectDatabase::registerObjects(compiler, numChannels);
 

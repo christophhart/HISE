@@ -9,6 +9,7 @@
 #include "MainComponent.h"
 #include "PlaygroundCodeProvider.cpp"
 #include "PlaygroundTestController.cpp"
+#include "PlaygroundTaskRunner.cpp"
 #include "SnexSessionEditor.cpp"
 
 using namespace juce;
@@ -50,9 +51,15 @@ MainComponent::MainComponent()
 	sourceProvider = source.get();
 	session = new snex::SnexSession("SnexPlayground", std::move(source));
 	testController = std::make_unique<PlaygroundTestController>(session, *sourceProvider);
+	taskRunner = std::make_unique<PlaygroundTaskRunner>(session, *sourceProvider, *testController);
 	sessionEditor = std::make_unique<SnexSessionEditor>(session, sourceProvider->getDocument());
 	sessionEditor->onSelectFile = [this]() { selectFile(); };
+	sessionEditor->onCompileRequested = [this](const String& snapshot) { taskRunner->compile(snapshot); };
+	pauseButton.onClick = [this]() { taskRunner->pauseBeforeNextTest(); };
+	resumeButton.onClick = [this]() { taskRunner->resume(); };
 	addAndMakeVisible(*sessionEditor);
+	addAndMakeVisible(pauseButton);
+	addAndMakeVisible(resumeButton);
 	context.attachTo(*sessionEditor);
 	setSize(1024, 768);
 }
@@ -60,8 +67,7 @@ MainComponent::MainComponent()
 void MainComponent::setSourceFile(const File& file)
 {
 	sourceProvider->setSourceFile(file);
-	session->sourceChanged();
-	testController->sourceChanged();
+	taskRunner->sourceChanged(file, sourceProvider->getDocument().getAllContent());
 	sessionEditor->setSourceFile(file);
 }
 
@@ -87,6 +93,7 @@ void MainComponent::selectFile()
 MainComponent::~MainComponent()
 {
 	context.detach();
+	taskRunner.reset();
 	setLookAndFeel(nullptr);
 }
 
@@ -97,5 +104,9 @@ void MainComponent::paint(Graphics& g)
 
 void MainComponent::resized()
 {
-	sessionEditor->setBounds(getLocalBounds());
+	auto area = getLocalBounds();
+	auto toolbar = area.removeFromTop(28);
+	resumeButton.setBounds(toolbar.removeFromRight(90).reduced(2));
+	pauseButton.setBounds(toolbar.removeFromRight(132).reduced(2));
+	sessionEditor->setBounds(area);
 }

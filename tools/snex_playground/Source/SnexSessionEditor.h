@@ -13,6 +13,7 @@ public:
 	~SnexSessionEditor() override;
 
 	std::function<void()> onSelectFile;
+	std::function<void(const juce::String& sourceSnapshot)> onCompileRequested;
 	const snex::SnexSession::Ptr session;
 	void setSourceFile(const juce::File& file);
 

@@ -100,14 +100,20 @@ SnexSessionEditor::~SnexSessionEditor()
 
 void SnexSessionEditor::setSourceFile(const File& file)
 {
-	editor.editor.getTextDocument().setBaseLocation(session->getBaseLocation());
-	editor.editor.setLanguageManager(new snex::debug::SnexLanguageManager(document, session->getGlobalScope()));
+	hise::UriLocation location;
+	location.processorId = session->getUriProcessorId();
+	location.uri = file.existsAsFile() ? file.getFullPathName() : String("UnsavedTest.h");
+	editor.editor.getTextDocument().setBaseLocation(location);
+
+	if (editor.editor.getLanguageManager() == nullptr)
+		editor.editor.setLanguageManager(new snex::debug::SnexLanguageManager(document, session->getGlobalScope()));
 	fileButton.setTooltip(file.existsAsFile() ? file.getFileName() : "Load test file");
 }
 
 void SnexSessionEditor::compile()
 {
-	session->compile(document.getAllContent());
+	if (onCompileRequested)
+		onCompileRequested(document.getAllContent());
 }
 
 bool SnexSessionEditor::keyPressed(const KeyPress& key)
@@ -132,14 +138,12 @@ void SnexSessionEditor::onError(const UriError& error, int numOccurrences)
 	if (numOccurrences != 1)
 		return;
 
-	if (editor.editor.matchesUriLocation(error))
-	{
-		SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
+	SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
 		[error](SnexSessionEditor& sessionEditor)
 		{
-			sessionEditor.editor.editor.addUriError(error);
+			if (sessionEditor.editor.editor.matchesUriLocation(error))
+				sessionEditor.editor.editor.addUriError(error);
 		});
-	}
 }
 
 void SnexSessionEditor::onClear(UriErrorLogger::SourceType sourceType)
