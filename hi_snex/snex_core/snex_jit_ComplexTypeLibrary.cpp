@@ -36,10 +36,12 @@ namespace jit {
 using namespace juce;
 USE_ASMJIT_NAMESPACE;
 
-SpanType::SpanType(const TypeInfo& t, int size_) :
+SpanType::SpanType(const TypeInfo& t, int size_, int alignment_) :
 	elementType(t),
-	size(size_)
+	size(size_),
+	alignment(alignment_)
 {
+	jassert(alignment > 0);
 	if(!t.isComplexType() || t.getComplexType()->isFinalised())
 		finaliseAlignment();
 }
@@ -264,7 +266,7 @@ size_t SpanType::getRequiredByteSize() const
 
 size_t SpanType::getRequiredAlignment() const
 {
-	return jmax<size_t>(Types::span<int, 1>::alignment(), elementType.getRequiredAlignment());
+	return jmax<size_t>((size_t)alignment, elementType.getRequiredAlignment());
 }
 
 snex::InitialiserList::Ptr SpanType::makeDefaultInitialiserList() const
@@ -325,8 +327,12 @@ juce::String SpanType::toStringInternal() const
 	juce::String s = "span<";
 
 	s << elementType.toString();
-	s << ", " << size << ">";
+	s << ", " << size;
 
+	if (alignment != Types::span<int, 1>::alignment())
+		s << ", " << alignment;
+
+	s << ">";
 	return s;
 }
 

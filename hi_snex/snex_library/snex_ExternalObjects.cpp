@@ -108,7 +108,8 @@ snex::jit::ComplexType::Ptr SampleDataJIT::createComplexType(Compiler& c, const 
 	ComplexType::Ptr spanType = new SpanType(TypeInfo(blockType, false, false), isMono ? 1 : 2);
 	spanType = c.getNamespaceHandler().registerComplexTypeOrReturnExisting(spanType);
 
-	ComplexType::Ptr loopRangeType = new SpanType(TypeInfo(Types::ID::Integer), 2);
+	ComplexType::Ptr loopRangeType = new SpanType(TypeInfo(Types::ID::Integer), 2,
+		Types::span<int, 2, 8>::alignment());
 	loopRangeType = c.getNamespaceHandler().registerComplexTypeOrReturnExisting(loopRangeType);
 
 	st->addMember("rootNote", TypeInfo(Types::ID::Double));

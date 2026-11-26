@@ -649,6 +649,19 @@ public:
 			"/* bool */ const char* label = \"bool\";";
 		expectEquals(snex::cppgen::SnexCppConverter(source).createCode(), expected);
 
+		beginTest("SnexSession recompilation");
+		Value sessionCode(String("int test(int input) { return input + 1; }"));
+		auto sessionProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+			sessionCode, "SnexSessionTest.h", Identifier("SnexSessionTest"));
+		snex::SnexSession::Ptr session = new snex::SnexSession("SnexSessionTest", std::move(sessionProvider));
+		expect(session->compileFromSource().wasOk());
+		auto previousObject = session->getObject();
+		expectEquals(previousObject["test"].call<int>(4), 5);
+		sessionCode.setValue("int test(int input) { return input + 2; }");
+		expect(session->compileFromSource().wasOk());
+		expectEquals(session->getObject()["test"].call<int>(4), 6);
+		expectEquals(previousObject["test"].call<int>(4), 5);
+
 		createStaticAssertChecks("Obj1", "struct Obj1 { int x = 90; span<double, 3> data; }; ");
 		createStaticAssertChecks("Obj2", "struct Obj2 { double x = 90; span<double, 3> data; }; ");
 		createStaticAssertChecks("Obj3", "struct Obj3 { span<int, 3> x = {90}; span<span<float, 3>, 3> data; }; ");
@@ -665,6 +678,21 @@ public:
 		createStaticAssertChecks("sfloat", {}, true);
 		createStaticAssertChecks("PrepareSpecs", {}, true);
 		createStaticAssertChecks("ExternalData", {}, true);
+		createStaticAssertChecks("MonoSample", {}, true);
+		createStaticAssertChecks("StereoSample", {}, true);
+
+		beginTest("Distinct span alignments");
+		{
+			GlobalScope alignmentScope;
+			Compiler alignmentCompiler(alignmentScope);
+			Types::SnexObjectDatabase::registerObjects(alignmentCompiler, 2);
+			auto& handler = alignmentCompiler.getNamespaceHandler();
+			auto regular = handler.registerComplexTypeOrReturnExisting(new SpanType(Types::ID::Integer, 2));
+			auto compact = handler.registerComplexTypeOrReturnExisting(new SpanType(Types::ID::Integer, 2, 8));
+			expect(regular.get() != compact.get());
+			expectEquals((int)regular->getRequiredByteSize(), 16);
+			expectEquals((int)compact->getRequiredByteSize(), 8);
+		}
 
 		createStaticAssertChecks("Obj10",
 			"struct Obj10 { int tag = 1; sfloat smooth; span<float, 3> samples = {1.0f}; }; ", true);

@@ -50,7 +50,7 @@ struct ArrayTypeBase : public ComplexType,
 struct SpanType : public ArrayTypeBase
 {
 	/** Creates a simple one-dimensional span. */
-	SpanType(const TypeInfo& dataType, int size_);
+	SpanType(const TypeInfo& dataType, int size_, int alignment_ = Types::span<int, 1>::alignment());
 	~SpanType();
 
 	void finaliseAlignment() override;
@@ -148,7 +148,7 @@ struct SpanType : public ArrayTypeBase
 			if (otherSpan->getNumElements() != getNumElements())
 				return false;
 
-			return true;
+			return otherSpan->getAlignment() == getAlignment();
 		}
 
 		return false;
@@ -167,12 +167,16 @@ struct SpanType : public ArrayTypeBase
 		l.add(TemplateParameter(elementType).withId(sId.getChildId("DataType")));
 		l.add(TemplateParameter(getNumElements()).withId(sId.getChildId("NumElements")));
 
+		if (alignment != Types::span<int, 1>::alignment())
+			l.add(TemplateParameter(alignment).withId(sId.getChildId("Alignment")));
+
 		return l;
 	}
 
 	FunctionClass* getFunctionClass() override;
 	TypeInfo getElementType() const override;
 	int getNumElements() const;
+	int getAlignment() const { return alignment; }
 	static bool isSimdType(const TypeInfo& t);
 
 	bool isSimd() const;
@@ -184,6 +188,7 @@ private:
 	TypeInfo elementType;
 	juce::String typeName;
 	int size;
+	int alignment;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpanType);
 };

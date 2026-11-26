@@ -13,3 +13,5 @@
 #include "static_includes\Obj10.h"
 #include "static_includes\Obj11.h"
 #include "static_includes\Obj12.h"
+#include "static_includes\MonoSample.h"
+#include "static_includes\StereoSample.h"
