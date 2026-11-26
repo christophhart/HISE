@@ -54,6 +54,9 @@ public:
 	Result compile(const String& sourceSnapshot);
 	Result compileFromSource();
 
+	/** Call after the source provider changes its URI or instance identity. */
+	void sourceChanged();
+
 	void setUseInterpreter(bool shouldUseInterpreter) { useInterpreter = shouldUseInterpreter; }
 	bool isUsingInterpreter() const { return useInterpreter; }
 

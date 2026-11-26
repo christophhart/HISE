@@ -7,129 +7,93 @@
 */
 
 #include "MainComponent.h"
+#include "PlaygroundCodeProvider.cpp"
+#include "SnexSessionEditor.cpp"
 
+using namespace juce;
 
-
-
-
-using namespace hise;
-using namespace scriptnode;
-using namespace snex::Types;
-using namespace snex::jit;
-using namespace snex;
-
-
-
-
-
-//==============================================================================
-MainComponent::MainComponent() :
-	data(new ui::WorkbenchData())
+namespace
 {
-	/** TODO:
-	
-	- split the entire snex compiler into parser & code generator, then test everything
-
-	- chew threw unit tests with MIR
-	- implement dyn
-	- add all library objects (polydata, osc process data, etc)
-
-	- remove all unnecessary things:
-	  - inlining (?)
-	  - indexes (?)
-	  - 
-	
-
-	*/
-
-
-	bool useValueTrees = false;
-	
-	laf.setDefaultColours(funkSlider);
-    
-	if (useValueTrees)
+void addTestFiles(PopupMenu& menu, Array<File>& files, const File& directory, const File& selected)
+{
+	for (const auto& child : directory.findChildFiles(File::findFilesAndDirectories, false))
 	{
-		data->getTestData().setUpdater(&updater);
+		if (child.isDirectory())
+		{
+			if (child.getFileName() == "CppTest")
+				continue;
 
-		auto compileThread = new snex::jit::JitNodeCompileThread(data);
-		data->setCompileHandler(compileThread);
-
-		provider = new snex::ui::ValueTreeCodeProvider(data, 2);
-		data->setCodeProvider(provider);
-
-		playground = new snex::ui::SnexPlayground(data, true);
-		playground->setReadOnly(true);
-		
-		addAndMakeVisible(parameters = new snex::ui::ParameterList(data));
-
-		addAndMakeVisible(testData = new snex::ui::TestDataComponent(data));
-
-		addAndMakeVisible(graph1 = new snex::ui::Graph());
-		addAndMakeVisible(graph2 = new snex::ui::Graph());
-		addAndMakeVisible(complexData = new snex::ui::TestComplexDataManager(data));
+			PopupMenu submenu;
+			addTestFiles(submenu, files, child, selected);
+			menu.addSubMenu(child.getFileName(), submenu);
+		}
+		else if (child.getFileExtension() == ".h")
+		{
+			files.add(child);
+			menu.addItem(files.size(), child.getFileNameWithoutExtension(), true, child == selected);
+		}
 	}
-	else
+}
+}
+
+MainComponent::MainComponent()
+{
+	setLookAndFeel(&laf);
+	auto source = std::make_unique<PlaygroundCodeProvider>();
+	auto& document = source->getDocument();
+	document.replaceAllContent("/*\nBEGIN_TEST_DATA\n  f: main\n  ret: int\n  args: int\n"
+		"  input: 12\n  output: 12\n  error: \"\"\n  filename: \"\"\nEND_TEST_DATA\n*/\n"
+		"int main(int input)\n{\n\treturn input;\n}\n");
+	document.clearUndoHistory();
+
+	sourceProvider = source.get();
+	session = new snex::SnexSession("SnexPlayground", std::move(source));
+	sessionEditor = std::make_unique<SnexSessionEditor>(session, sourceProvider->getDocument());
+	sessionEditor->onSelectFile = [this]() { selectFile(); };
+	sessionEditor->onSavedToFile = [this](const File& file) { setSourceFile(file); };
+	addAndMakeVisible(*sessionEditor);
+	context.attachTo(*sessionEditor);
+	setSize(1024, 768);
+}
+
+void MainComponent::setSourceFile(const File& file)
+{
+	sourceProvider->setSourceFile(file);
+	session->sourceChanged();
+	sessionEditor->setSourceFile(file);
+}
+
+void MainComponent::selectFile()
+{
+	PopupLookAndFeel plaf;
+	PopupMenu menu;
+	menu.setLookAndFeel(&plaf);
+	Array<File> files;
+	auto root = snex::jit::JitFileTestCase::getTestFileDirectory();
+	addTestFiles(menu, files, root, sourceProvider->getSourceFile());
+
+	const auto selection = menu.show();
+
+	if (isPositiveAndBelow(selection - 1, files.size()))
 	{
-		auto compileThread = new snex::jit::TestCompileThread(data);
-		data->setCompileHandler(compileThread);
-
-		for (auto o : OptimizationIds::Helpers::getDefaultIds())
-			data->getGlobalScope().addOptimization(o);
-
-		playground = new snex::ui::SnexPlayground(data, true);
-		provider = new snex::ui::SnexPlayground::TestCodeProvider(*playground, {});
-		data->setCodeProvider(provider, sendNotification);
-
-		
+		const auto file = files[selection - 1];
+		sourceProvider->loadFile(file);
+		setSourceFile(file);
 	}
-
-    //context.attachTo(*playground);
-    
-    
-
-
-
-	
-    
-    addAndMakeVisible(playground);
-    
-    playground->toFront(true);
-    context.attachTo(*playground);
-    
-    setSize (1024, 768);
 }
 
 MainComponent::~MainComponent()
 {
 	context.detach();
-
-	
-    
-
+	setLookAndFeel(nullptr);
 }
 
-//==============================================================================
-void MainComponent::paint (Graphics& g)
+void MainComponent::paint(Graphics& g)
 {
 	g.fillAll(Colour(0xFF333336));
 }
 
 void MainComponent::resized()
 {
-	auto b = getLocalBounds();
-
-	if (parameters != nullptr)
-		parameters->setBounds(b.removeFromTop(50));
-
-	if (graph1 != nullptr)
-	{
-		//auto gb = b.removeFromTop(400);
-		testData->setBounds(b.removeFromTop(150));
-		graph1->setBounds(b.removeFromTop(150));// .removeFromLeft(400));
-		//graph2->setBounds(b);// .removeFromLeft(400));
-		
-		
-	}
-	
-    playground->setBounds(b);
+	sessionEditor->setBounds(getLocalBounds());
 }

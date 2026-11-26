@@ -9,6 +9,8 @@
 #pragma once
 
 #include "../JuceLibraryCode/JuceHeader.h"
+#include "SnexSessionEditor.h"
+#include "PlaygroundCodeProvider.h"
 
 #define SHOW_VALUE_TREE_GEN 1
 
@@ -33,29 +35,14 @@ public:
     void resized() override;
 
 private:
-    //==============================================================================
-    // Your private member variables go here...
-
-	hise::PooledUIUpdater updater;
-
-	snex::ui::WorkbenchData::Ptr data;
-
-	ScopedPointer<snex::ui::WorkbenchData::CodeProvider> provider;
-
-    Value v;
+	void selectFile();
+	void setSourceFile(const File& file);
 
 	hise::GlobalHiseLookAndFeel laf;
-	Slider funkSlider;
-
-	ScopedPointer<snex::jit::SnexPlayground> playground;
-	ScopedPointer<snex::ui::Graph> graph1;
-	ScopedPointer<snex::ui::Graph> graph2;
-	ScopedPointer<snex::ui::TestComplexDataManager> complexData;
-	ScopedPointer<snex::ui::ParameterList> parameters;
-	ScopedPointer<snex::ui::TestDataComponent> testData;
+	snex::SnexSession::Ptr session;
+	PlaygroundCodeProvider* sourceProvider = nullptr;
+	std::unique_ptr<SnexSessionEditor> sessionEditor;
 	OpenGLContext context;
-
-    ScopedPointer<Component> webViewWrapper;
     
 
 

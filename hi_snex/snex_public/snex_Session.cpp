@@ -48,6 +48,13 @@ hise::UriLocation SnexSession::getBaseLocation() const
 	return location;
 }
 
+void SnexSession::sourceChanged()
+{
+	clearUriErrors(hise::UriError::Compilation);
+	clearUriErrors(hise::UriError::Runtime);
+	scope.setUriErrorLogger(this, getBaseLocation());
+}
+
 Result SnexSession::compileFromSource()
 {
 	auto content = getUriContent(source->getUri());
