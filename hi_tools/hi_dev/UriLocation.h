@@ -204,7 +204,7 @@ struct UriBreakpoint : public UriLocation
 	{
 		virtual ~ThreadRunner() = default;
 		virtual void pauseAtBreakpoint(Owner* e, const hise::UriError& event) = 0;
-		virtual void resumeBreakpoint(NextBreakpointAction nextAction) = 0;
+		virtual void resumeBreakpoint(Owner* e, NextBreakpointAction nextAction) = 0;
 		virtual void enqueueBreakpointEvaluation(Owner* e, const UriLocation::WithExpression& expression,
 			const BreakpointEvaluator& callback) = 0;
 
@@ -310,7 +310,7 @@ struct UriBreakpoint : public UriLocation
 
 		void resumeExecution(NextBreakpointAction n) 
 		{
-			getThreadRunner()->resumeBreakpoint(n);
+			getThreadRunner()->resumeBreakpoint(this, n);
 		}
 
 		/** Call this from the UI thread to trigger a evaluation. */
@@ -347,6 +347,43 @@ struct UriBreakpoint : public UriLocation
 			currentThreadRunner = tr;
 		}
 
+		template <typename T> T* findParentOwnerOfType()
+		{
+			if (auto t = dynamic_cast<T*>(this))
+				return t;
+
+			if (parent != nullptr)
+				return parent->findParentOwnerOfType();
+
+			return nullptr;
+		}
+
+		bool isParentOf(const Owner* other) const
+		{
+			for (auto* current = other; current != nullptr; current = current->parent.get())
+				if (current == this)
+					return true;
+
+			return false;
+		}
+
+		void setParent(Owner* o)
+		{
+			if (o != nullptr && isParentOf(o))
+			{
+				jassertfalse;
+				return;
+			}
+
+			if (parent != nullptr)
+				parent->children.removeAllInstancesOf(this);
+
+			parent = o;
+
+			if (parent != nullptr)
+				parent->children.addIfNotAlreadyThere(this);
+		}
+
 	protected:
 
 		Array<UriBreakpoint> resetAttachmentAndCreateBreakpointList();
@@ -355,6 +392,9 @@ struct UriBreakpoint : public UriLocation
 
 		ThreadRunner* currentThreadRunner = nullptr;
 		Executor* currentExecutor = nullptr;
+
+		Array<WeakReference<Owner>> children;
+		WeakReference<Owner> parent;
 
 		ReadWriteLock listenerLock;
 

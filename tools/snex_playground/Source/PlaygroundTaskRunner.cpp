@@ -225,11 +225,11 @@ void PlaygroundTaskRunner::pauseAtBreakpoint(UriBreakpoint::Owner* o, const hise
 		throw event;
 }
 
-void PlaygroundTaskRunner::resumeBreakpoint(UriBreakpoint::Owner::NextBreakpointAction a) 
-{ 
+void PlaygroundTaskRunner::resumeBreakpoint(UriBreakpoint::Owner* o, UriBreakpoint::Owner::NextBreakpointAction a)
+{
 	{
 		const juce::ScopedLock lock(queueLock);
-		if (!paused || !breakpointPause || stopping)
+		if (currentSleeper != o || !paused || !breakpointPause || stopping)
 			return;
 
 		pauseNextTest = false;

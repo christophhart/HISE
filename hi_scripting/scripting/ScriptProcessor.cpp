@@ -2702,13 +2702,23 @@ void JavascriptThreadPool::pauseAtBreakpoint(UriBreakpoint::Owner* e, const hise
 
 }
 
-void JavascriptThreadPool::enqueueBreakpointEvaluation(UriBreakpoint::Owner* e, const UriLocation::WithExpression& expression, const UriBreakpoint::BreakpointEvaluator& callback)
+void JavascriptThreadPool::enqueueBreakpointEvaluation(UriBreakpoint::Owner* owner, const UriLocation::WithExpression& expression, const UriBreakpoint::BreakpointEvaluator& callback)
 {
-	addJob(Task::Type::ReplEvaluation, dynamic_cast<JavascriptProcessor*>(e), [expression, callback](JavascriptProcessor* jp)
+	auto jp = owner->findParentOwnerOfType<JavascriptProcessor>();
+
+	WeakReference<UriBreakpoint::Owner> safeOwner(owner);
+
+	// Any owner that goes through here is either a JavascriptProcessor or a child of one
+	jassert(jp != nullptr);
+
+	addJob(Task::Type::ReplEvaluation, jp, [safeOwner, expression, callback](JavascriptProcessor* jp)
 	{
+		if (safeOwner.get() == nullptr)
+			return UriError::fail("Dangling owner");
+
 		try
 		{
-			if (auto e = jp->getExecutor())
+			if (auto e = safeOwner.get()->getExecutor())
 			{
 				auto v = e->evaluateOnBreakpoint(expression);
 				MessageManager::callAsync([callback, v]() { callback(v); });
@@ -2750,6 +2760,7 @@ JavascriptThreadPool::ScopedSleeper::ScopedSleeper(JavascriptThreadPool& p_, Uri
 	prevSleeper(p.currentSleeper)
 {
 	p.currentSleeper = o;
+	p.activeSleeper.store(o, std::memory_order_relaxed);
 
 	if (!p.allowSleep)
 	{
@@ -2858,6 +2869,7 @@ JavascriptThreadPool::ScopedSleeper::~ScopedSleeper()
 {
 	p.isSleeping = wasSleeping;
 	p.currentSleeper = prevSleeper;
+	p.activeSleeper.store(prevSleeper.get(), std::memory_order_relaxed);
 	// These are deactivated so that other events are added to the queue, time will tell if that's a good idea...
 	//p.lowPriorityQueue.clear();
 	//p.highPriorityQueue.clear();

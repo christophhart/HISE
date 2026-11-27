@@ -26,7 +26,7 @@ public:
 
 	void onBackendSelection(bool useInterpreter) override;
 	void pauseAtBreakpoint(UriBreakpoint::Owner* o, const hise::UriError& event) override;
-	void resumeBreakpoint(UriBreakpoint::Owner::NextBreakpointAction a) override;
+	void resumeBreakpoint(UriBreakpoint::Owner* o, UriBreakpoint::Owner::NextBreakpointAction a) override;
 	void enqueueBreakpointEvaluation(UriBreakpoint::Owner* owner, const hise::UriLocation::WithExpression& expression,
 		const UriBreakpoint::BreakpointEvaluator& callback) override;
 

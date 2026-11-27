@@ -686,7 +686,7 @@ public:
 					++hits;
 				}
 
-				void resumeBreakpoint(UriBreakpoint::Owner::NextBreakpointAction) override {}
+				void resumeBreakpoint(UriBreakpoint::Owner* o, UriBreakpoint::Owner::NextBreakpointAction) override {}
 				void enqueueBreakpointEvaluation(UriBreakpoint::Owner* o, const hise::UriLocation::WithExpression&,
 					const UriBreakpoint::BreakpointEvaluator&) override {}
 				int hits = 0;

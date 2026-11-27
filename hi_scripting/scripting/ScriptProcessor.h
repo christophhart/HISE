@@ -958,9 +958,10 @@ public:
 
 	void pauseAtBreakpoint(UriBreakpoint::Owner* e, const hise::UriError& event) override;
 
-	void resumeBreakpoint(UriBreakpoint::NextBreakpointAction nextAction) override
+	void resumeBreakpoint(UriBreakpoint::Owner* o, UriBreakpoint::NextBreakpointAction nextAction) override
 	{
-		resume(nextAction);
+		if (o == activeSleeper.load(std::memory_order_relaxed))
+			resume(nextAction);
 	}
 
 	void enqueueBreakpointEvaluation(UriBreakpoint::Owner* e, const UriLocation::WithExpression& expression,
@@ -1071,6 +1072,7 @@ private:
 	bool allowSleep = true;
 
 	WeakReference<UriBreakpoint::Owner> currentSleeper;
+	std::atomic<UriBreakpoint::Owner*> activeSleeper { nullptr }; // Identity only; the worker owns currentSleeper.
 
 	ScopedPointer<GlobalServer> globalServer;
 

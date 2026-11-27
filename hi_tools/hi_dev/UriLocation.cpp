@@ -693,6 +693,8 @@ var UriBreakpoint::toJSON() const
 
 UriBreakpoint::Owner::~Owner()
 {
+	setParent(nullptr);
+
 	clearBreakpoints(sendNotificationSync);
 
 	ScopedWriteLock sl(listenerLock);
