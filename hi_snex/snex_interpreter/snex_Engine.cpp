@@ -257,28 +257,16 @@ void Engine::refreshBreakpointsAtFunctionEntry()
 
 void Engine::beforeStatement(Statement* statement, const UriLocation& location)
 {
-	if (resolvedBreakpoints.empty())
-		return;
-
-	if (this->nextBreakpointAction == UriBreakpoint::Owner::NextBreakpointAction::StepInto ||
-		this->nextBreakpointAction == UriBreakpoint::Owner::NextBreakpointAction::StepOver || 
-		this->nextBreakpointAction == UriBreakpoint::Owner::NextBreakpointAction::StepOut)
-	{
-		UriError event = UriError::fail("Step");
-		event.fillLocation(location);
-		event.sourceType = UriError::Debug;
-		event.errorType = UriError::Breakpoint;
-
-		getOwner().stopOnBreakpoint(event);
-		refreshBreakpointsAtFunctionEntry();
-	}
-
 	auto found = resolvedBreakpoints.find(statement);
+	const bool breakpointHit = found != resolvedBreakpoints.end() && found->second.enabled && found->second.breakOnHit;
+	const bool stepping = nextBreakpointAction == UriBreakpoint::Owner::NextBreakpointAction::StepInto ||
+		nextBreakpointAction == UriBreakpoint::Owner::NextBreakpointAction::StepOver ||
+		nextBreakpointAction == UriBreakpoint::Owner::NextBreakpointAction::StepOut;
 
-	if (found == resolvedBreakpoints.end() || !found->second.enabled || !found->second.breakOnHit)
+	if (!breakpointHit && !stepping)
 		return;
 
-	UriError event = UriError::fail("Breakpoint hit");
+	UriError event = UriError::fail(breakpointHit ? "Breakpoint hit" : "Step");
 	event.fillLocation(location);
 	event.sourceType = UriError::Debug;
 	event.errorType = UriError::Breakpoint;

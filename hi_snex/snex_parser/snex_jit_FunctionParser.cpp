@@ -319,66 +319,39 @@ snex::jit::BlockParser::StatementPtr CodeParser::parseIfStatement()
 
 void CodeParser::finaliseSyntaxTree(SyntaxTree* tree)
 {
-	auto lastStatement = tree->getLastStatement().get();
-
-	while (auto bl = dynamic_cast<Operations::StatementBlock*>(lastStatement))
-		lastStatement = bl->getLastStatement().get();
-
-	auto isReturn = [](Operations::Statement* s)
+	// Return statements only cover the paths that actually execute them.
+	auto canFallThrough = [](auto&& visit, Operations::Statement* statement) -> bool
 	{
-		return dynamic_cast<Operations::ReturnStatement*>(s) != nullptr;
+		if (dynamic_cast<Operations::ReturnStatement*>(statement) != nullptr)
+			return false;
+
+		if (auto* block = dynamic_cast<Operations::StatementBlock*>(statement))
+		{
+			for (auto* child : *block)
+				if (!visit(visit, child))
+					return false;
+
+			return true;
+		}
+
+		if (auto* branch = dynamic_cast<Operations::IfStatement*>(statement))
+		{
+			if (!branch->hasFalseBranch())
+				return true;
+
+			return visit(visit, branch->getTrueBranch().get()) ||
+				visit(visit, branch->getFalseBranch().get());
+		}
+
+		// A loop or another statement may finish without returning.
+		return true;
 	};
 
-	if (isReturn(lastStatement))
-		return;
-
-	if (auto is = dynamic_cast<Operations::IfStatement*>(lastStatement))
-	{
-		if (!is->hasFalseBranch())
-		{
-			auto returnType = tree->getReturnType();
-
-			if(returnType.isValid())
-				is->throwError("Not all paths return a value");
-		}
-			
-
-		auto lastTrueStatement = is->getTrueBranch();
-		auto lastFalseStatement = is->getFalseBranch();
-
-		auto hasReturn = [](Operations::Statement::Ptr p)
-		{
-			return as<Operations::ReturnStatement>(p) != nullptr;
-		};
-
-
-		auto trueStatementHasReturn = lastTrueStatement->forEachRecursive(hasReturn, Operations::IterationType::NoChildInlineFunctionBlocks);
-		auto falseStatementHasReturn = lastFalseStatement != nullptr && lastFalseStatement->forEachRecursive(hasReturn, Operations::IterationType::NoChildInlineFunctionBlocks);
-
-		if (trueStatementHasReturn || falseStatementHasReturn)
-		{
-			if (!trueStatementHasReturn)
-			{
-				auto ptr = new Operations::StatementBlock(lastTrueStatement->location, tree->getPath());
-				ptr->addStatement(lastTrueStatement->clone(lastTrueStatement->location));
-				ptr->addStatement(new Operations::ReturnStatement(lastTrueStatement->location, nullptr));
-
-				lastTrueStatement->replaceInParent(ptr);
-			}
-
-			if (!falseStatementHasReturn && lastFalseStatement != nullptr)
-			{
-				auto ptr = new Operations::StatementBlock(lastFalseStatement->location, tree->getPath());
-				ptr->addStatement(lastFalseStatement->clone(lastFalseStatement->location));
-				ptr->addStatement(new Operations::ReturnStatement(lastFalseStatement->location, nullptr));
-
-				lastFalseStatement->replaceInParent(ptr);
-			}
-
+	for (auto* statement : *tree)
+		if (!canFallThrough(canFallThrough, statement))
 			return;
-		}
-	}
 
+	// The resolved return type is set later. A non-void fallthrough is rejected during type checking.
 	tree->addStatement(new Operations::ReturnStatement(location, nullptr));
 }
 

@@ -681,15 +681,19 @@ public:
 
 			struct ResumeImmediately : snex::UriBreakpoint::ThreadRunner
 			{
-				void pauseAtBreakpoint(UriBreakpoint::Owner*, const hise::UriError&) override
+				void pauseAtBreakpoint(UriBreakpoint::Owner* owner, const hise::UriError& event) override
 				{
 					++hits;
+					lastMessage = event.errorMessage;
+					if (auto* engine = owner->getExecutor())
+						engine->setNextBreakpointAction(UriBreakpoint::NextBreakpointAction::Resume);
 				}
 
-				void resumeBreakpoint(UriBreakpoint::Owner* o, UriBreakpoint::Owner::NextBreakpointAction) override {}
-				void enqueueBreakpointEvaluation(UriBreakpoint::Owner* o, const hise::UriLocation::WithExpression&,
+				void resumeBreakpoint(UriBreakpoint::Owner*, UriBreakpoint::NextBreakpointAction) override {}
+				void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const hise::UriLocation::WithExpression&,
 					const UriBreakpoint::BreakpointEvaluator&) override {}
 				int hits = 0;
+				String lastMessage;
 			} executor;
 
 			session->setThreadRunner(&executor);
@@ -714,6 +718,21 @@ public:
 				expect(engine->hasBreakpointChecks());
 				engine->setNextBreakpointAction(Action::Resume);
 				expect(engine->getNextBreakpointAction() == Action::Resume);
+
+				beginTest("SNEX steps without attached breakpoints");
+				session->removeUriBreakpoint(breakpoint, sendNotificationSync);
+				engine->setNextBreakpointAction(Action::StepInto);
+				expectEquals(session->getObject()["test"].call<int>(4), 6);
+				expectEquals(executor.hits, 3);
+				expectEquals(executor.lastMessage, String("Step"));
+				expect(engine->getNextBreakpointAction() == Action::Resume);
+
+				beginTest("SNEX step and breakpoint stop once at the same statement");
+				session->addUriBreakpoint(breakpoint, sendNotificationSync);
+				engine->setNextBreakpointAction(Action::StepInto);
+				expectEquals(session->getObject()["test"].call<int>(4), 6);
+				expectEquals(executor.hits, 4);
+				expectEquals(executor.lastMessage, String("Breakpoint hit"));
 			}
 
 			session->setThreadRunner(nullptr);
