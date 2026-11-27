@@ -291,6 +291,17 @@ void TextEditor::addUriError(const UriError& e)
 	case UriError::ErrorType::Blink:
 		gutter.sendBlinkMessage(e.line);
 		break;
+	case UriError::ErrorType::Error:
+		for (int i = 0; i < errors.size(); i++)
+		{
+			if(errors[i]->originalError.errorType != UriError::ErrorType::Error)
+			{
+				if (e.line == errors[i]->originalError.line)
+				{
+					errors.remove(i--);
+				}
+			}
+		}
 	default:
 		errors.add(new Error(document, e));
 		break;

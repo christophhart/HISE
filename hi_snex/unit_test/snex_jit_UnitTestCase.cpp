@@ -44,6 +44,7 @@ namespace MetaIds
 	static const Identifier input("input");
 	static const Identifier output("output");
 	static const Identifier error("error");
+	static const Identifier runtime_error("runtime_error");
 	static const Identifier voiceindex("voiceindex");
 	static const Identifier filename("filename");
 	static const Identifier events("events");
@@ -156,7 +157,7 @@ struct JitFileTestCase::Helpers
 		NewLine nl;
 
 		if (token.isEmpty())
-			sa = StringArray::fromTokens(s, nl.getDefault(), "[]");
+			sa = StringArray::fromTokens(s, nl.getDefault(), "\"[]");
 		else
 			sa = StringArray::fromTokens(s, token, "\"[]");
 
@@ -578,6 +579,17 @@ juce::Result JitFileTestCase::testAfterCompilation(bool dumpBeforeTest /*= false
 			}
 			catch (interpreter::Engine::CallError& ce)
 			{
+				if (expectedRuntimeError.isNotEmpty())
+				{
+					// Scope errors append a process-specific address to the stable failure message.
+					if (ce.e.errorMessage == expectedRuntimeError ||
+						ce.e.errorMessage.startsWith(expectedRuntimeError + ". address: "))
+						return Result::ok();
+
+					return Result::fail("Expected runtime error: " + expectedRuntimeError +
+						", actual: " + ce.e.errorMessage);
+				}
+
 				if (auto l = memory.getUriLogger())
 				{
 					if(ce.e.sourceType == UriError::SourceType::None)
@@ -603,6 +615,9 @@ juce::Result JitFileTestCase::testAfterCompilation(bool dumpBeforeTest /*= false
 			DBG("data dump after execution");
 			DBG(obj.dumpTable());
 		}
+
+		if (expectedRuntimeError.isNotEmpty())
+			return Result::fail("Expected runtime error: " + expectedRuntimeError + ", but execution succeeded");
 
 		if (expectedFail.isNotEmpty())
 			return expectCompileFail(expectedFail);
@@ -884,8 +899,9 @@ void JitFileTestCase::parseFunctionData()
 		}
 
 		{
-			// Parse error
+			// Parse expected compilation and interpreter runtime errors separately.
 			expectedFail = Helpers::parseQuotedString(s[error]);
+			expectedRuntimeError = Helpers::parseQuotedString(s[runtime_error]);
 		}
 
 		{

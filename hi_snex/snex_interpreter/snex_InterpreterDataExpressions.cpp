@@ -321,6 +321,9 @@ struct ComplexTypeDefinition : public Statement,
 			src = initData.getData();
 		}
 
+		if (numBytesRequired > 0 && src == nullptr)
+			throwRuntimeError("null complex value source");
+
 		for (const auto& rr : refs)
 		{
 			memcpy(rr.getDataPointer(), src, numBytesRequired);
@@ -491,6 +494,9 @@ struct Dot : public Expression
 	Scope::LValue& getLValue(Scope* s) override
 	{
 		auto base = (void*)dotParent->getResult(s);
+		if (base == nullptr)
+			throwRuntimeError("null member receiver");
+
 		auto offset = dotChild->getLValue(s).second;
 		address = { base, offset };
 		return address;
@@ -532,6 +538,9 @@ struct MemoryReference : public Expression
 	Scope::LValue& getLValue(Scope* s) override
 	{
 		auto base = (void*)dotParent->getResult(s);
+		if (base == nullptr)
+			throwRuntimeError("null member receiver");
+
 		address = { base, offset };
 		return address;
 	}

@@ -278,6 +278,9 @@ struct executor: public base
 
         targetPointer = { thisPtr.getDataPointer(), 0 };
 
+        if (targetPointer.first == nullptr)
+            parent.throwRuntimeError("null index target");
+
         if (isFloatType(type))
         {
             if (floatTargetType == Types::ID::Float)
@@ -519,10 +522,22 @@ struct executor: public base
                 src = container.getDataPointer();
             }
 
+            if (upperBounds <= 0 || src == nullptr)
+                parent.throwRuntimeError("invalid index container");
+
             int elementIndex;
 
             if constexpr (IsInterpolator)
             {
+                const auto valid = [&](int delta)
+                {
+                    return isPositiveAndBelow(obj.idx.getIndex(upperBounds, delta), upperBounds);
+                };
+
+                if (type == IndexType::hermite ?
+                    !(valid(-1) && valid(0) && valid(1) && valid(2)) : !(valid(0) && valid(1)))
+                    parent.throwRuntimeError("index out of bounds");
+
                 switch (frameSize)
                 {
                 case 1:
@@ -549,8 +564,11 @@ struct executor: public base
             else
                 elementIndex = obj.getLogicType().getWithDynamicLimit(value, (IType)upperBounds);
 
+            if (!isPositiveAndBelow(elementIndex, upperBounds))
+                parent.throwRuntimeError("index out of bounds");
+
             src = reinterpret_cast<uint8*>(src) + elementIndex * elementSize;
-            
+
             return VariableStorage(src);
         }
 

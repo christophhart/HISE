@@ -222,6 +222,9 @@ struct Statement::OpFunctions
 			{
 				jassert(args[0].getType() == Types::ID::Pointer);
 				jassert(argTypePtrs[0] != nullptr);
+				if (args[0].getDataPointer() == nullptr)
+					throwRuntimeError("null inliner receiver");
+
 				return *reinterpret_cast<T*>(args[0].getDataPointer());
 			}
 
@@ -248,8 +251,9 @@ struct Statement::OpFunctions
 			{
 				int NumBytesRequired = sizeof(obj);
 
-				jassert(preallocatedReturnData.begin() != nullptr);
-				jassert(preallocatedReturnData.size() >= NumBytesRequired);
+				if (preallocatedReturnData.begin() == nullptr || preallocatedReturnData.size() < NumBytesRequired)
+					throwRuntimeError("missing inliner return storage");
+
 				memcpy(preallocatedReturnData.begin(), &obj, NumBytesRequired);
 				return VariableStorage(preallocatedReturnData.begin());
 			}
@@ -335,6 +339,9 @@ struct Statement::OpFunctions
 					destination.referToNothing();
 				else
 				{
+					if (sourceData == nullptr)
+						a.throwRuntimeError("null dyn referTo source");
+
 					auto data = reinterpret_cast<uint8*>(sourceData) + (size_t)offset * a.elementSize;
 					destination.referToRawData(reinterpret_cast<float*>(data), size);
 				}
@@ -352,6 +359,9 @@ struct Statement::OpFunctions
 
 			static block& asBlock(const Args& a)
 			{
+				if (a.args[0].getDataPointer() == nullptr)
+					a.throwRuntimeError("null dyn receiver");
+
 				return *static_cast<block*>(a.args[0].getDataPointer());
 			}
 		};
@@ -367,6 +377,9 @@ struct Statement::OpFunctions
 			{
 				auto obj = static_cast<uint8*>(a.getTypedArgument<void*>(0));
 				auto specs = static_cast<snex::Types::PrepareSpecs*>(a.getTypedArgument<void*>(1));
+				if (obj == nullptr || specs == nullptr)
+					a.throwRuntimeError("null PolyData prepare argument");
+
 				*reinterpret_cast<snex::Types::PolyHandler**>(obj + kVoicePtrOffset) = specs->voiceIndex;
 				return {};
 			}
@@ -374,6 +387,9 @@ struct Statement::OpFunctions
 			static VariableStorage begin(const Args& a)
 			{
 				auto obj = static_cast<uint8*>(a.getTypedArgument<void*>(0));
+				if (obj == nullptr)
+					a.throwRuntimeError("null PolyData receiver");
+
 				auto data = obj + kDataOffset;
 
 				if (a.polyphonyEnabled)
@@ -393,6 +409,9 @@ struct Statement::OpFunctions
 					return 1;
 
 				auto obj = static_cast<uint8*>(a.getTypedArgument<void*>(0));
+				if (obj == nullptr)
+					a.throwRuntimeError("null PolyData receiver");
+
 				auto index = *reinterpret_cast<int*>(obj + kLastVoiceIndexOffset);
 				return index == -1 ? (int)a.numElements : 1;
 			}
@@ -615,6 +634,13 @@ struct Statement::OpFunctions
 
 			auto bl = src.toBlock();
 
+			if (bl.size() > 0 && bl.begin() == nullptr)
+			{
+				Scope::ScopeError e;
+				e.errorMessage = "null vector data";
+				throw e;
+			}
+
 			if constexpr (Scalar)
 			{
 				auto v = value.toType<FID>();
@@ -633,6 +659,13 @@ struct Statement::OpFunctions
 			{
 				auto vb = value.toBlock();
 
+				if (vb.size() < bl.size() || (bl.size() > 0 && vb.begin() == nullptr))
+				{
+					Scope::ScopeError e;
+					e.errorMessage = "vector source too small or null";
+					throw e;
+				}
+
 				switch (OpType)
 				{
 				case Ops::MUL: FloatVectorOperations::multiply(bl.begin(), vb.begin(), bl.size()); break;
@@ -649,7 +682,19 @@ struct Statement::OpFunctions
 
 		template <Types::ID T, Ops OpType> static VariableStorage opFunctionInt(const VariableStorage& v1, const VariableStorage& v2)
 		{
-			if constexpr (OpType == Ops::MOD) return VariableStorage((int)v1 %  (int)v2);
+			if constexpr (OpType == Ops::MOD)
+			{
+				const auto lhs = v1.toInt();
+				const auto rhs = v2.toInt();
+				if (rhs == 0 || (lhs == std::numeric_limits<int>::min() && rhs == -1))
+				{
+					Scope::ScopeError e;
+					e.errorMessage = "invalid integer remainder";
+					throw e;
+				}
+
+				return VariableStorage(lhs % rhs);
+			}
 			if constexpr (OpType == Ops::BA_) return VariableStorage((int)v1 &  (int)v2);
 			if constexpr (OpType == Ops::BO_) return VariableStorage((int)v1 |  (int)v2);
 
@@ -662,7 +707,22 @@ struct Statement::OpFunctions
 			if constexpr (OpType == Ops::ADD) return VariableStorage(v1.toType<T>() +  v2.toType<T>());
 			if constexpr (OpType == Ops::SUB) return VariableStorage(v1.toType<T>() -  v2.toType<T>());
 			if constexpr (OpType == Ops::MUL) return VariableStorage(v1.toType<T>() *  v2.toType<T>());
-			if constexpr (OpType == Ops::DIV) return VariableStorage(v1.toType<T>() /  v2.toType<T>());
+			if constexpr (OpType == Ops::DIV)
+			{
+				if constexpr (T == Types::ID::Integer)
+				{
+					const auto lhs = v1.toInt();
+					const auto rhs = v2.toInt();
+					if (rhs == 0 || (lhs == std::numeric_limits<int>::min() && rhs == -1))
+					{
+						Scope::ScopeError e;
+						e.errorMessage = "invalid integer division";
+						throw e;
+					}
+				}
+
+				return VariableStorage(v1.toType<T>() / v2.toType<T>());
+			}
 			if constexpr (OpType == Ops::EQ_) return VariableStorage(v1.toType<T>() == v2.toType<T>());
 			if constexpr (OpType == Ops::NEQ) return VariableStorage(v1.toType<T>() != v2.toType<T>());
 			if constexpr (OpType == Ops::GT_) return VariableStorage(v1.toType<T>() >  v2.toType<T>());
@@ -714,9 +774,24 @@ struct Statement::OpFunctions
 		{
 			// Block and Pointer values both expose the dyn view header through getDataPointer().
 			auto* header = static_cast<const uint8*>(value.getDataPointer());
+			if (header == nullptr)
+			{
+				Scope::ScopeError e;
+				e.errorMessage = "null dyn view";
+				throw e;
+			}
+
 			DynView view;
 			memcpy(&view.data, header + offsetof(block, data), sizeof(view.data));
 			memcpy(&view.size, header + offsetof(block, size_), sizeof(view.size));
+
+			if (view.size < 0 || (view.size > 0 && view.data == nullptr))
+			{
+				Scope::ScopeError e;
+				e.errorMessage = "invalid dyn view";
+				throw e;
+			}
+
 			return view;
 		}
 
@@ -757,14 +832,26 @@ struct Statement::OpFunctions
 			return rt.isRef() ? readPointerValue : nullptr;
 		}
 
+		static void checkAddress(Scope::LValue d)
+		{
+			if (d.first == nullptr)
+			{
+				Scope::ScopeError e;
+				e.errorMessage = "reading/writing nullptr";
+				throw e;
+			}
+		}
+
 		static VariableStorage readPointerValue(Scope::LValue d)
 		{
+			checkAddress(d);
 			auto ptr = reinterpret_cast<uint8*>(d.first) + d.second;
 			return VariableStorage(*reinterpret_cast<void**>(ptr));
 		}
 
 		template <typename T> static VariableStorage readStatic(Scope::LValue d)
 		{
+			checkAddress(d);
 			auto [data, offset] = d;
 			auto ptr = reinterpret_cast<uint8*>(data) + offset;
 
@@ -776,6 +863,7 @@ struct Statement::OpFunctions
 
 		template <typename T> static void writeStatic(Scope::LValue d, const VariableStorage& value)
 		{
+			checkAddress(d);
 			auto [data, offset] = d;
 			static constexpr auto TID = Types::Helpers::getTypeFromTypeId<T>();
 
@@ -966,18 +1054,12 @@ void Statement::resolveDataPointersRecursive(Scope* s)
 		cs->resolveDataPointersRecursive(s);
 }
 
-#define JASSERT_ON_FAIL 1
-
 void Statement::throwRuntimeError(const String& errorMessage)
 {
 	UriError e;
 	e.fillLocation(Helpers::createUriLocation(locationBuilder, astNode));
 	e.errorType = UriError::ErrorType::Error;
 	e.errorMessage = errorMessage;
-
-#if JASSERT_ON_FAIL
-	jassertfalse;
-#endif
 
 	throw e;
 }

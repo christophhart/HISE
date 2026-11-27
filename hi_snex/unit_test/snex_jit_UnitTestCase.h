@@ -114,7 +114,7 @@ public:
 		if (file.getFileName().startsWith("0"))
 			return false;
 
-		if (expectedFail.isNotEmpty())
+		if (expectedFail.isNotEmpty() || expectedRuntimeError.isNotEmpty())
 			return false;
 
 		for (int i = 0; i < function.args.size(); i++)
@@ -316,6 +316,7 @@ private:
 	VariableStorage expectedResult;
 	VariableStorage actualResult;
 	juce::String expectedFail;
+	juce::String expectedRuntimeError;
 	AudioSampleBuffer inputBuffer;
 	AudioSampleBuffer outputBuffer;
 	File outputBufferFile;

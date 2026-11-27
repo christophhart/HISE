@@ -1327,6 +1327,9 @@ int test(int amount)
 		pc.start();
 
 		testInterpreterInspection();
+#if SNEX_INTERPRETER_BACKEND
+		runInterpreterSafetyTests();
+#endif
  		runTestFiles();
 
 		testStaticConst();
@@ -1416,6 +1419,90 @@ int test(int amount)
 		return allFiles;
 	}
 
+#if SNEX_INTERPRETER_BACKEND
+	void runInterpreterSafetyTests()
+	{
+		auto folder = JitFileTestCase::getTestFileDirectory().getChildFile("interpreter-safe-checks");
+		for (auto file : folder.findChildFiles(File::findFiles, false, "*.h"))
+		{
+			beginTest("Interpreter safety: " + file.getFileName());
+			GlobalScope memory;
+			JitFileTestCase test(this, memory, file);
+			auto preparation = test.prepareSessionCompilation();
+			if (!preparation.wasOk())
+			{
+				expect(false, preparation.getErrorMessage());
+				continue;
+			}
+
+			auto sourceText = file.loadFileAsString();
+			Value source(sourceText);
+			auto provider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+				source, file.getFileName(), Identifier("InterpreterSafety"));
+			snex::SnexSession::Ptr session = new snex::SnexSession("InterpreterSafety", std::move(provider));
+
+			struct SafetyMoveRunner : snex::UriBreakpoint::ThreadRunner
+			{
+				void pauseAtBreakpoint(UriBreakpoint::Owner* owner, const hise::UriError&) override
+				{
+					if (hits++ == 0)
+						resolved = owner->moveInstructionPointer(target);
+
+					owner->getExecutor()->setNextBreakpointAction(UriBreakpoint::NextBreakpointAction::Resume);
+				}
+
+				void resumeBreakpoint(UriBreakpoint::Owner*, UriBreakpoint::NextBreakpointAction) override {}
+				void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const hise::UriLocation::WithExpression&,
+					const UriBreakpoint::BreakpointEvaluator&) override {}
+
+				UriBreakpoint target;
+			hise::UriLocation resolved;
+				int hits = 0;
+			} runner;
+
+			session->setThreadRunner(&runner);
+			session->setUseInterpreter(true);
+			auto compilation = session->compileFromSource();
+
+			auto getMarker = [&](const String& key)
+			{
+				return sourceText.fromFirstOccurrenceOf(key + ":", false, false)
+					.upToFirstOccurrenceOf("\n", false, false).trim().trimCharactersAtStart("\"")
+					.trimCharactersAtEnd("\"");
+			};
+
+			auto from = getMarker("move_from");
+			if (compilation.wasOk() && from.isNotEmpty())
+			{
+				CodeDocument document;
+				document.replaceAllContent(sourceText);
+				auto codeStart = sourceText.indexOf("END_TEST_DATA") + 13;
+				auto position = [&](const String& marker)
+				{
+					hise::UriBreakpoint bp;
+					bp.fillLocation(session->getBaseLocation());
+					bp.fillLocation(CodeDocument::Position(document, sourceText.indexOf(codeStart, marker)));
+					return bp;
+				};
+
+				runner.target = position(getMarker("move_to"));
+				if (sourceText.indexOf(codeStart, from) < 0 ||
+					sourceText.indexOf(codeStart, getMarker("move_to")) < 0)
+					expect(false, "Missing instruction move marker");
+				else
+					expect(session->addUriBreakpoint(position(from), sendNotificationSync).first ==
+						hise::UriBreakpoint::Owner::AttachState::OK);
+			}
+
+			auto result = test.testWithCompiledObject(session->getObject(), compilation);
+			expect(result.wasOk(), result.getErrorMessage());
+			if (from.isNotEmpty())
+				expect((bool)runner.resolved, "Instruction move was not resolved");
+			session->setThreadRunner(nullptr);
+		}
+	}
+#endif
+
 	void runTestFiles(juce::String soloTest = {}, bool isFolder = false)
 	{
 		if (soloTest.isEmpty())
@@ -1428,6 +1515,9 @@ int test(int amount)
 
 		for (auto f : getFiles(soloTest, isFolder))
 		{
+			if (f.getParentDirectory().getFileName() == "interpreter-safe-checks")
+				continue;
+
 			if (!isFolder && soloTest.isNotEmpty() && f.getFileName() != soloTest)
 				continue;
 

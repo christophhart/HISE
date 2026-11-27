@@ -173,8 +173,11 @@ struct FunctionCallBase : public Expression
 
 	Scope::LValue& getLValue(Scope* s) override
 	{
+		checkCallTarget();
 		returnValue = callInternal(s);
-		jassert(returnValue.getType() == Types::ID::Pointer);
+		if (returnValue.getType() != Types::ID::Pointer || returnValue.getDataPointer() == nullptr)
+			throwRuntimeError("null function reference result");
+
 		returnRefValue = { returnValue.getDataPointer(), 0 };
 		return returnRefValue;
 	}
@@ -191,6 +194,7 @@ struct FunctionCallBase : public Expression
 
 	VariableStorage getResult(Scope* s) final override
 	{
+		checkCallTarget();
 		if (referenceConverters.first != nullptr)
 		{
 			auto lvalue = getLValue(s);
@@ -203,6 +207,12 @@ struct FunctionCallBase : public Expression
 	}
 
 protected:
+
+	void checkCallTarget()
+	{
+		if (inliner == nullptr && resolvedFunction.function == nullptr)
+			throwRuntimeError("unresolved function call");
+	}
 
 	template <typename T> static T printInternal(void* callNodeObj, T value)
 	{
@@ -250,7 +260,12 @@ protected:
 		auto value = argRef[argIndex] ? a->getLValue(s).readAsPointer() : a->getResult(s);
 
 		if (argIndex == 0 && baseOffset != 0)
+		{
+			if (value.getDataPointer() == nullptr)
+				throwRuntimeError("null base member receiver");
+
 			return VariableStorage(static_cast<uint8*>(value.getDataPointer()) + baseOffset);
+		}
 
 		return value;
 	}

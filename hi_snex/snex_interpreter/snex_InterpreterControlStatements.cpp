@@ -369,6 +369,9 @@ struct ReturnStatement : public Statement
 			throwRuntimeError("not implemented yet");
 		}
 
+		if (numElements < 0 || (numElements > 0 && beginPtr == nullptr))
+			throwRuntimeError("invalid loop data");
+
 		if (numElements > 0)
 		{
 			auto& itLValue = iteratorRef.getLValue();

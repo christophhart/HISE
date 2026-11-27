@@ -16,12 +16,7 @@ struct Scope : public ReferenceCountedObject
 		void* first = nullptr;
 		size_t second = 0;
 
-		VariableStorage readAsPointer() const
-		{
-			jassert(first != nullptr);
-			auto ptr = reinterpret_cast<uint8*>(first) + second;
-			return VariableStorage(reinterpret_cast<void*>(ptr));
-		}
+		VariableStorage readAsPointer() const;
 	};
 
 	typedef VariableStorage(*ReadFunction)(LValue);
@@ -78,7 +73,7 @@ struct Scope : public ReferenceCountedObject
 		void throwNullptrAccess() const;
 
 		// Convert a pointer to a block type
-		static VariableStorage toBlock(const VariableStorage& pointer);
+		VariableStorage toBlock(const VariableStorage& pointer) const;
 
 		Scope::Ptr s;
 		int referenceIndex = -1;

@@ -1,6 +1,18 @@
 namespace snex {
 namespace interpreter {
 
+VariableStorage Scope::LValue::readAsPointer() const
+{
+	if (first == nullptr)
+	{
+		ScopeError e;
+		e.errorMessage = "reading/writing nullptr";
+		throw e;
+	}
+
+	return VariableStorage(reinterpret_cast<uint8*>(first) + second);
+}
+
 Scope::Scope(ScopeType st, Scope* parent_, Engine* e, const NamespacedIdentifier& id_) :
   scopeType(st),
   parent(parent_),
@@ -257,6 +269,16 @@ void Scope::ResolvedReference::write(const VariableStorage& v)
 
 void Scope::ResolvedReference::copyComplexValue(const VariableStorage& value, size_t numBytes) const
 {
+	if (numBytes == 0)
+		return;
+
+	if (value.getDataPointer() == nullptr)
+	{
+		ScopeError e;
+		e.errorMessage = "null complex value source";
+		throw e;
+	}
+
 	memcpy(getDataPointer(), value.getDataPointer(), numBytes);
 }
 
@@ -288,12 +310,17 @@ void Scope::ResolvedReference::throwNullptrAccess() const
 	{
 		auto& r = s->references[referenceIndex];
 		e.location.id = s->id.getChildId(r.id);
-		e.location.typeInfo = r.type;
-		e.address = r.address;
+		
+		e.location.typeInfo = this->type;
+		e.address = getLValueCopy();
 	}
 	else
 	{
-		e.location.id = s->id.getChildId("anonymous");
+		if (s != nullptr)
+		{
+			e.location.id = s->id.getChildId("anonymous");
+		}
+
 		e.location.typeInfo = this->type;
 		e.address = immediateLocation;
 	}
@@ -302,10 +329,22 @@ void Scope::ResolvedReference::throwNullptrAccess() const
 }
 
 // Convert a pointer to a block type
-VariableStorage Scope::ResolvedReference::toBlock(const VariableStorage& pointer)
+VariableStorage Scope::ResolvedReference::toBlock(const VariableStorage& pointer) const
 {
 	jassert(pointer.getType() == Types::ID::Pointer);
 	auto blockPtr = reinterpret_cast<block*>(pointer.getDataPointer());
+
+	if (blockPtr == nullptr)
+		throwNullptrAccess();
+
+	if (blockPtr->unused != Types::ID::Block)
+	{
+		ScopeError e;
+		e.errorMessage = "uninitialised block usage";
+		e.address = getLValueCopy();
+		throw e;
+	}
+
 	jassert(blockPtr->unused == Types::ID::Block);
 	return VariableStorage(*blockPtr);
 }
@@ -313,8 +352,14 @@ VariableStorage Scope::ResolvedReference::toBlock(const VariableStorage& pointer
 String Scope::ScopeError::toString() const
 {
 	String msg;
-	msg << errorMessage << ": `" << location.toString();
-	msg << "`. address: " << String::toHexString(reinterpret_cast<int64>(address.first)) << "+" << String(address.second);
+	msg << errorMessage;
+	
+	if (location.id.id.isValid() && location.id.id != Identifier("null"))
+		msg << ": `" << location.toString() << "`";
+
+	if (address.first != nullptr)
+		msg << ". address: " << String::toHexString(reinterpret_cast<int64>(address.first)) << "+" << String(address.second);
+
 	return msg;
 }
 

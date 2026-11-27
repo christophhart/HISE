@@ -84,7 +84,12 @@ struct VectorOp : public BinaryOp
 		if (value.getType() == Types::ID::Pointer)
 		{
 			if (staticNumElements >= 0)
+			{
+				if (staticNumElements > 0 && value.getDataPointer() == nullptr)
+					throwRuntimeError("null vector data");
+
 				return block(static_cast<float*>(value.getDataPointer()), staticNumElements);
+			}
 
 			auto view = OpFunctions::Data::readDynView(value);
 			return block(static_cast<float*>(view.data), view.size);
@@ -248,6 +253,10 @@ struct Subscript : public Expression
 				throwRuntimeError("unimplemented subscript inliner for " + parentType.toString());
 			}
 		}
+		else if (auto sp = parentType.getTypedIfComplexType<SpanType>())
+		{
+			numElementsFromSpan = sp->getNumElements();
+		}
 	};
 
 	VariableStorage getResult(Scope* s) override
@@ -265,34 +274,65 @@ struct Subscript : public Expression
 
 	Scope::LValue& getLValue(Scope* s) override
 	{
-		if (customFunction != nullptr)
+		try
 		{
-			if (!isReference)
-				return Expression::getLValue(s);
+			if (customFunction != nullptr)
+			{
+				if (!isReference)
+					return Expression::getLValue(s);
 
-			auto result = callCustomSubscript(s);
-			if (result.getType() != Types::ID::Pointer)
-				throwRuntimeError("subscript inliner did not return a reference");
+				auto result = callCustomSubscript(s);
+				if (result.getType() != Types::ID::Pointer)
+					throwRuntimeError("subscript inliner did not return a reference");
 
-			address = { result.getDataPointer(), 0 };
+				if (result.getDataPointer() == nullptr)
+					throwRuntimeError("null subscript result");
+
+				address = { result.getDataPointer(), 0 };
+				return address;
+			}
+
+			auto parentValue = parent->getResult(s);
+			void* dataPtr = nullptr;
+
+			auto idx = index->getResult(s).toInt();
+
+			int thisBounds = numElementsFromSpan;
+
+			if (isDyn)
+			{
+				auto view = OpFunctions::Data::readDynView(parentValue);
+
+				dataPtr = view.data;
+				thisBounds = view.size;
+			}
+			else
+			{
+				dataPtr = parentValue.toPtr();
+			}
+
+			if (!isPositiveAndBelow(idx, thisBounds))
+			{
+				String msg;
+				msg << "[]-operator out of bounds: [";
+				msg << String(idx);
+				msg << "]. max size: " << String(thisBounds);
+				throwRuntimeError(msg);
+			}
+			
+			if (dataPtr == nullptr)
+				throwRuntimeError("null subscript data");
+
+			address = { dataPtr, elementSize * idx };
 			return address;
 		}
-
-		auto parentValue = parent->getResult(s);
-		void* dataPtr = nullptr;
-
-		if (isDyn)
+		catch (Scope::ScopeError& e)
 		{
-			dataPtr = OpFunctions::Data::readDynView(parentValue).data;
+			String msg;
+			msg << "[]-operator: " << e.toString();
+			throwRuntimeError(msg);
 		}
-		else
-		{
-			dataPtr = parentValue.toPtr();
-		}
-
-		auto idx = index->getResult(s).toInt();
-		address = { dataPtr, elementSize * idx };
-		return address;
+		
 	}
 
 	VariableStorage callCustomSubscript(Scope* s)
@@ -316,6 +356,7 @@ struct Subscript : public Expression
 	const size_t elementSize;
 	const bool isReference;
 	const bool isDyn;
+	int numElementsFromSpan = -1;
 	ExprPtr parent;
 	ExprPtr index;
 	OpFunctions::Data::Functions f;
