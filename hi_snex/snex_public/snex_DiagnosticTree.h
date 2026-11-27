@@ -14,6 +14,9 @@ struct DiagnosticSymbol
 {
 	hise::UriLocationTree::Ptr node;
 	TypeInfo type;
+	juce::String name;
+	juce::String detail;
+	bool isFunction = false;
 };
 
 /** Resolve visible definitions for an expression ending in an optional partial name.

@@ -165,6 +165,7 @@ private:
 	{
 		const auto start = getLocation();
 		const bool isStatic = currentType == JitTokens::static_;
+		const bool isAuto = currentType == JitTokens::auto_;
 		TypeInfo type;
 		if (!tryParseType(type))
 		{
@@ -214,6 +215,15 @@ private:
 		declaration->category = "variable";
 		setTypeInfo(*declaration, type);
 		declaration->data->setProperty("isStatic", isStatic);
+		if (isAuto && matchIf(JitTokens::assign_))
+		{
+			declaration->data->setProperty("initializerStart", getOffset());
+			int end = getOffset();
+			skipToStatementBoundary(&end);
+			declaration->data->setProperty("initializerEnd", end);
+			return;
+		}
+
 		skipToStatementBoundary();
 	}
 
@@ -224,7 +234,7 @@ private:
 		matchIf(JitTokens::comma);
 	}
 
-	void skipToStatementBoundary()
+	void skipToStatementBoundary(int* initializerEnd = nullptr)
 	{
 		int parens = 0;
 		int brackets = 0;
@@ -234,12 +244,18 @@ private:
 		{
 			if (currentType == JitTokens::semicolon && parens == 0 && brackets == 0 && braces == 0)
 			{
+				if (initializerEnd != nullptr)
+					*initializerEnd = getOffset();
 				skip();
 				return;
 			}
 
 			if (currentType == JitTokens::closeBrace && braces == 0)
+			{
+				if (initializerEnd != nullptr)
+					*initializerEnd = getOffset();
 				return;
+			}
 
 			if (currentType == JitTokens::openParen) ++parens;
 			else if (currentType == JitTokens::closeParen) parens = jmax(0, parens - 1);
@@ -249,6 +265,9 @@ private:
 			else if (currentType == JitTokens::closeBrace) --braces;
 			skip();
 		}
+
+		if (initializerEnd != nullptr)
+			*initializerEnd = getOffset();
 	}
 
 	// Compiler and GlobalScope provide the existing type-registration entry point.
@@ -324,6 +343,24 @@ TypeInfo typeFromNode(const hise::UriLocationTree& node)
 	return {};
 }
 
+String signatureFromNode(const hise::UriLocationTree& node)
+{
+	String signature = typeFromNode(node).toString(false) + " " + node.id.toString() + "(";
+	bool first = true;
+	for (auto parameter : node)
+	{
+		if (parameter->category != Identifier("parameter"))
+			continue;
+
+		if (!first)
+			signature << ", ";
+		first = false;
+		signature << typeFromNode(*parameter).toString(false) << " " << parameter->id.toString();
+	}
+
+	return signature + ")";
+}
+
 void addMembers(juce::Array<DiagnosticSymbol>& symbols,
 	const hise::UriLocationTree::Ptr& scope, const String& prefix, bool staticOnly, int cursorIndex)
 {
@@ -344,7 +381,42 @@ void addMembers(juce::Array<DiagnosticSymbol>& symbols,
 		if (child->category == Identifier("variable") && child->charIndex > cursorIndex)
 			continue;
 
-		symbols.add({ child, typeFromNode(*child) });
+		const bool isFunction = child->category == Identifier("function");
+		symbols.add({ child, typeFromNode(*child), child->id.toString(),
+			isFunction ? signatureFromNode(*child) : String(), isFunction });
+	}
+}
+
+void addBuiltInMembers(Array<DiagnosticSymbol>& symbols, const TypeInfo& type, const String& prefix)
+{
+	auto* st = type.getTypedIfComplexType<StructType>();
+	if (st == nullptr)
+		return;
+
+	for (int i = 0; i < st->getNumMembers(); ++i)
+	{
+		auto id = st->getMemberName(i);
+		if (id.toString().startsWithIgnoreCase(prefix) &&
+			st->getMemberVisibility(id) == NamespaceHandler::Visibility::Public)
+			symbols.add({ nullptr, st->getMemberTypeInfo(id), id.toString(), {}, false });
+	}
+
+	FunctionClass::Ptr functions = st->getFunctionClass();
+	if (functions == nullptr)
+		return;
+
+	StringArray names;
+	for (const auto& id : functions->getFunctionIds())
+	{
+		auto name = id.getIdentifier().toString();
+		if (!name.startsWithIgnoreCase(prefix) || names.contains(name))
+			continue;
+
+		names.add(name);
+		Array<FunctionData> matches;
+		functions->addMatchingFunctions(matches, id);
+		for (const auto& f : matches)
+			symbols.add({ nullptr, f.returnType, name, f.getSignature({}, false), true });
 	}
 }
 
@@ -415,7 +487,13 @@ Array<DiagnosticSymbol> resolveDiagnosticSymbols(const hise::UriLocationTree::Pt
 		const auto receiver = expression.upToLastOccurrenceOf(".", false, false);
 		const auto prefix = expression.fromLastOccurrenceOf(".", false, false);
 		if (auto definition = findVisible(inner, Identifier(receiver), cursor.charIndex, false))
-			addMembers(symbols, findStructForType(tree, typeFromNode(*definition)), prefix, false, cursor.charIndex);
+		{
+			auto type = typeFromNode(*definition);
+			if (auto sourceStruct = findStructForType(tree, type))
+				addMembers(symbols, sourceStruct, prefix, false, cursor.charIndex);
+			else
+				addBuiltInMembers(symbols, type, prefix);
+		}
 		return symbols;
 	}
 

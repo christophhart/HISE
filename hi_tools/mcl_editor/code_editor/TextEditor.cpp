@@ -1419,6 +1419,7 @@ void TextEditor::updateAutocomplete(bool forceShow /*= false*/)
 
 	autocompleteSelection = data.autocompleteSelection;
 	auto hasDotAndNotFloat = !CharacterFunctions::isDigit(data.tokenBefore[0]) && data.tokenBefore.endsWith(".");
+	auto hasScopeOperator = data.tokenBefore.endsWith("::");
 	auto parent = TopLevelWindowWithOptionalOpenGL::findRoot(this); 
 
 	if(parent == nullptr)
@@ -1430,7 +1431,31 @@ void TextEditor::updateAutocomplete(bool forceShow /*= false*/)
 	if(tokenCollection != nullptr)
 		tokenCollection->updateIfSync();
 
-	if (forceShow || ((data.input.isNotEmpty() && tokenCollection != nullptr && tokenCollection->hasEntries(data.input, data.tokenBefore, data.lineNumber)) || hasDotAndNotFloat))
+	bool hasContextEntries = false;
+	if (currentAutoComplete == nullptr && tokenCollection != nullptr && languageManager != nullptr &&
+		languageManager->getLanguageId() == LanguageIds::SNEX && hasKeyboardFocus(true))
+	{
+		// Finish a pending SNEX scan before deciding whether a new popup has entries.
+		if (diagnosticsTimer.isTimerRunning() &&
+			(forceShow || data.input.isNotEmpty() || hasDotAndNotFloat || hasScopeOperator))
+			diagnosticsTimer.timerCallback();
+
+		if (data.input.isNotEmpty())
+		{
+			auto loc = languageManager->createUriLocation(CodeDocument::Position(getDocument(), data.charIndex));
+			for (auto token : tokenCollection->getTokens(loc, data.tokenBefore))
+			{
+				if (token->matches(data.input, data.tokenBefore, data.lineNumber))
+				{
+					hasContextEntries = true;
+					break;
+				}
+			}
+		}
+	}
+
+	if (forceShow || hasContextEntries || ((data.input.isNotEmpty() && tokenCollection != nullptr &&
+		tokenCollection->hasEntries(data.input, data.tokenBefore, data.lineNumber)) || hasDotAndNotFloat || hasScopeOperator))
 	{
 		if (!hasKeyboardFocus(true))
 		{

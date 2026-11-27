@@ -131,8 +131,72 @@ mcl::FoldableLineRange::List debug::SnexLanguageManager::createLineRange(const C
 
 
 
+namespace
+{
+struct DiagnosticCompletionToken : public mcl::TokenCollection::Token
+{
+	DiagnosticCompletionToken(const snex::jit::DiagnosticSymbol& symbol) :
+		Token(symbol.name),
+		codeToInsert(symbol.name)
+	{
+		priority = 90;
+		if (symbol.isFunction)
+		{
+			auto paren = symbol.detail.indexOfChar('(');
+			codeToInsert << (paren >= 0 ? symbol.detail.substring(paren) : String("()"));
+			kind = CompletionItemKind::Method;
+			c = debug::FourColourScheme::getColour(debug::FourColourScheme::Method);
+		}
+		else if (symbol.node != nullptr && symbol.node->category == Identifier("struct"))
+		{
+			kind = CompletionItemKind::Struct;
+			c = debug::FourColourScheme::getColour(debug::FourColourScheme::Classes);
+		}
+		else if (symbol.node != nullptr && symbol.node->category == Identifier("namespace"))
+		{
+			kind = CompletionItemKind::Namespace;
+			c = debug::FourColourScheme::getColour(debug::FourColourScheme::Classes);
+		}
+		else
+		{
+			kind = symbol.node != nullptr && symbol.node->getParent() != nullptr &&
+				symbol.node->getParent()->category == Identifier("struct") ?
+				CompletionItemKind::Field : CompletionItemKind::Variable;
+			c = kind == CompletionItemKind::Field ? Colour(0xFF70FFE4) : Colour(0xFFFFC375);
+		}
+
+		markdownDescription = "`" + (symbol.detail.isNotEmpty() ? symbol.detail :
+			symbol.type.toString() + " " + symbol.name) + "`";
+		if (symbol.node != nullptr)
+			location.fillLocation(*symbol.node);
+	}
+
+	String getCodeToInsert(const String&) const override { return codeToInsert; }
+
+	String codeToInsert;
+};
+
+struct DiagnosticTokenProvider : public mcl::TokenCollection::Provider
+{
+	explicit DiagnosticTokenProvider(debug::SnexLanguageManager& manager_) : manager(manager_) {}
+
+	void addTokens(mcl::TokenCollection::List&) override {}
+
+	void addTokensWithContext(mcl::TokenCollection::List& tokens, const UriLocation& location,
+		const String& previousExpression) override
+	{
+		for (const auto& symbol : snex::jit::resolveDiagnosticSymbols(
+			manager.diagnosticTree, location, previousExpression))
+			tokens.add(new DiagnosticCompletionToken(symbol));
+	}
+
+	debug::SnexLanguageManager& manager;
+};
+} // namespace
+
 void debug::SnexLanguageManager::addTokenProviders(mcl::TokenCollection* t)
 {
+	t->addTokenProvider(new DiagnosticTokenProvider(*this));
 	t->addTokenProvider(new debug::KeywordProvider());
 	t->addTokenProvider(new debug::TemplateProvider());
 	t->addTokenProvider(new debug::MathFunctionProvider());

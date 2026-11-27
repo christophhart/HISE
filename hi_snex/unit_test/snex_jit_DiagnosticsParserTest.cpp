@@ -57,6 +57,36 @@ public:
 			}
 		}
 
+		beginTest("Built-in complex types expose registered functions");
+		{
+			/** Setup: An uncompiled function has a typed HiseEvent parameter.
+			 *  Scenario: Resolve e.getN against its location tree.
+			 *  Expected: HiseEvent's registered method is offered without compiling.
+			 */
+			String source = "void process(HiseEvent& e) { e.getN";
+			auto tree = buildDiagnosticTree(source, base, 2);
+			auto symbols = resolveDiagnosticSymbols(tree, tree->closeLocation, "e.getN");
+			bool found = false;
+			for (const auto& symbol : symbols)
+				found |= symbol.name == "getNoteNumber" && symbol.isFunction;
+			expect(found);
+		}
+
+		beginTest("Templated built-in receivers expose registered methods");
+		{
+			/** Setup: A ProcessData<2> parameter in incomplete source.
+			 *  Scenario: Resolve data.toFrame without compiling.
+			 *  Expected: The registered toFrameData method is offered.
+			 */
+			String source = "void process(ProcessData<2>& data) { data.toFrame";
+			auto tree = buildDiagnosticTree(source, base, 2);
+			auto symbols = resolveDiagnosticSymbols(tree, tree->closeLocation, "data.toFrame");
+			bool found = false;
+			for (const auto& symbol : symbols)
+				found |= symbol.name == "toFrameData" && symbol.isFunction;
+			expect(found);
+		}
+
 		beginTest("Qualified lookup finds only static struct members");
 		{
 			/** Setup: Two structs with static and instance fields.
@@ -131,6 +161,190 @@ public:
 			expectEquals(resolveDiagnosticSymbols(tree, cursor, "other.innerV").size(), 1);
 			expectEquals(resolveDiagnosticSymbols(tree, cursor, "innerV").size(), 1);
 			expect(resolveDiagnosticSymbols(tree, cursor, "outerV").isEmpty());
+		}
+
+		beginTest("Local shadowing and declaration order");
+		{
+			/** Setup: An inner block shadows a typed local; a third local follows.
+			 *  Scenario: Resolve names at the inner use and the later outer use.
+			 *  Expected: Nearest preceding declarations win, future locals stay hidden.
+			 */
+			String source = "void f() { int value; { float value; value; } value; int future; }";
+			auto tree = buildDiagnosticTree(source, base, 2);
+			auto inner = tree->closeLocation;
+			inner.charIndex = source.indexOf("value; }") + 2;
+			auto innerValue = resolveDiagnosticSymbols(tree, inner, "value");
+			expectEquals(innerValue.size(), 1);
+			if (!innerValue.isEmpty())
+				expect(innerValue[0].type.getType() == Types::ID::Float);
+
+			auto outer = tree->closeLocation;
+			outer.charIndex = source.indexOf("} value;") + 4;
+			auto outerValue = resolveDiagnosticSymbols(tree, outer, "value");
+			expectEquals(outerValue.size(), 1);
+			if (!outerValue.isEmpty())
+				expect(outerValue[0].type.getType() == Types::ID::Integer);
+			expect(resolveDiagnosticSymbols(tree, outer, "future").isEmpty());
+		}
+
+		beginTest("Resolver rejects a tree from another source");
+		{
+			/** Setup: A completed diagnostic tree belongs to one source URI.
+			 *  Scenario: Query it from an editor showing a different file.
+			 *  Expected: No symbols from the previous source are returned.
+			 */
+			auto tree = buildDiagnosticTree("int previous;", base, 2);
+			auto cursor = tree->closeLocation;
+			cursor.uri = "other.snex";
+			expect(resolveDiagnosticSymbols(tree, cursor, "previous").isEmpty());
+		}
+
+		beginTest("Auto initializer is recorded without inferring a type");
+		{
+			/** Setup: An auto local is initialized by a built-in member call.
+			 *  Scenario: Scan the definition before AutoPass is implemented.
+			 *  Expected: The initializer span is retained, but no type is guessed.
+			 */
+			String source = "void process(ProcessData<2>& data) { auto fd = data.toFrameData(); }";
+			auto tree = buildDiagnosticTree(source, base, 2);
+			auto fd = tree->getSubTreeWithId("fd", true);
+			expect(fd != nullptr);
+			if (fd != nullptr)
+			{
+				auto start = (int)fd->data->getProperty("initializerStart");
+				auto end = (int)fd->data->getProperty("initializerEnd");
+				expectEquals(source.substring(start, end), String("data.toFrameData()"));
+				expect(!fd->data->hasProperty("typeInfo"));
+			}
+		}
+
+		beginTest("Editor extracts receiver and inserts typed completion");
+		{
+			/** Setup: A text document and language manager have a diagnostic tree only.
+			 *  Scenario: Extract the autocomplete context at e.getN.
+			 *  Expected: Contextual tokens include getNoteNumber() without F5.
+			 */
+			String source = "void process(HiseEvent& e) { e.getN";
+			CodeDocument code;
+			code.replaceAllContent(source);
+			mcl::TextDocument text(code);
+			GlobalScope scope;
+			debug::SnexLanguageManager manager(code, scope);
+			manager.diagnosticTree = buildDiagnosticTree(source, base, 2);
+			mcl::TokenCollection tokens(mcl::LanguageIds::SNEX);
+			manager.addTokenProviders(&tokens);
+
+			auto input = text.createAutocompleteData({ 0, source.length() });
+			expectEquals(input.tokenBefore, String("e."));
+			auto suggestions = tokens.getTokens(manager.diagnosticTree->closeLocation, input.tokenBefore);
+			bool found = false;
+			for (auto token : suggestions)
+				if (token->tokenContent == "getNoteNumber" && token->matches(input.input, input.tokenBefore, 0))
+				{
+					found = token->getCodeToInsert(input.input) == "getNoteNumber()";
+					break;
+				}
+			expect(found);
+		}
+
+		beginTest("Method insertion preserves arguments and selection ranges");
+		{
+			/** Setup: HiseEvent exposes a method with a named parameter.
+			 *  Scenario: Complete e.setN using the contextual token provider.
+			 *  Expected: The inserted signature retains a selectable argument.
+			 */
+			String source = "void process(HiseEvent& e) { e.setN";
+			CodeDocument code;
+			code.replaceAllContent(source);
+			GlobalScope scope;
+			debug::SnexLanguageManager manager(code, scope);
+			manager.diagnosticTree = buildDiagnosticTree(source, base, 2);
+			mcl::TokenCollection tokens(mcl::LanguageIds::SNEX);
+			manager.addTokenProviders(&tokens);
+
+			auto suggestions = tokens.getTokens(manager.diagnosticTree->closeLocation, "e.");
+			bool found = false;
+			for (auto token : suggestions)
+			{
+				if (token->tokenContent != "setNoteNumber")
+					continue;
+
+				found = true;
+				auto insertion = token->getCodeToInsert("setN");
+				expect(insertion.startsWith("setNoteNumber(") && insertion.contains("int"));
+				auto ranges = token->getSelectionRangeAfterInsert("setN");
+				expect(!ranges.isEmpty());
+				if (!ranges.isEmpty())
+					expect(insertion.substring(ranges[0].getStart(), ranges[0].getEnd()).contains("noteNumber"));
+				expect(token->c == debug::FourColourScheme::getColour(debug::FourColourScheme::Method));
+				break;
+			}
+			expect(found);
+		}
+
+		beginTest("Source-defined method arguments remain selectable");
+		{
+			/** Setup: A struct declares a static method with two parameters.
+			 *  Scenario: Complete Other::set from another struct.
+			 *  Expected: The insertion retains both tabbable argument selections.
+			 */
+			String source = "struct Other { static int setValue(int value, float scale) { return value; } }; "
+				"struct X { int method() { return Other::set";
+			CodeDocument code;
+			code.replaceAllContent(source);
+			GlobalScope scope;
+			debug::SnexLanguageManager manager(code, scope);
+			manager.diagnosticTree = buildDiagnosticTree(source, base, 2);
+			mcl::TokenCollection tokens(mcl::LanguageIds::SNEX);
+			manager.addTokenProviders(&tokens);
+			auto suggestions = tokens.getTokens(manager.diagnosticTree->closeLocation, "Other::");
+			bool found = false;
+			for (auto token : suggestions)
+			{
+				if (token->tokenContent != "setValue")
+					continue;
+
+				found = true;
+				auto insertion = token->getCodeToInsert("set");
+				expect(insertion.contains("int value") && insertion.contains("float scale"));
+				expectEquals(token->getSelectionRangeAfterInsert("set").size(), 2);
+				break;
+			}
+			expect(found);
+		}
+
+		beginTest("Editor extracts qualified static receiver");
+		{
+			/** Setup: A source-defined static field is visible through Other::.
+			 *  Scenario: Extract the popup's receiver before the partial name.
+			 *  Expected: The contextual provider offers the matching static member.
+			 */
+			String source = "struct Other { static const int value = 90; }; "
+				"struct X { int method() { return Other::va";
+			CodeDocument code;
+			code.replaceAllContent(source);
+			mcl::TextDocument text(code);
+			GlobalScope scope;
+			debug::SnexLanguageManager manager(code, scope);
+			manager.diagnosticTree = buildDiagnosticTree(source, base, 2);
+			mcl::TokenCollection tokens(mcl::LanguageIds::SNEX);
+			manager.addTokenProviders(&tokens);
+
+			auto input = text.createAutocompleteData({ 0, source.length() });
+			expectEquals(input.tokenBefore, String("Other::"));
+			auto suggestions = tokens.getTokens(manager.diagnosticTree->closeLocation, input.tokenBefore);
+			bool found = false;
+			for (auto token : suggestions)
+			{
+				if (token->tokenContent != "value" || !token->matches(input.input, input.tokenBefore, 0))
+					continue;
+
+				found = true;
+				expectEquals(token->getCodeToInsert(input.input), String("value"));
+				expect(token->c != debug::FourColourScheme::getColour(debug::FourColourScheme::Method));
+				break;
+			}
+			expect(found);
 		}
 
 		beginTest("Malformed declaration does not erase earlier definitions");

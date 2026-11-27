@@ -297,6 +297,7 @@ struct SnexLanguageManager : public mcl::LanguageManager,
 
 	LanguageManager::InplaceDebugValue::List debugValues;
 	UriLocationTree::Ptr scopeTree;
+	UriLocationTree::Ptr diagnosticTree;
 	UriLocation baseLocation;
 
 	UriLocation createUriLocation(const CodeDocument::Position& position) const override

@@ -209,6 +209,7 @@ public:
 	bool setParameterSelection(int index, bool useUndo=true);
 
 	void setDiagnosticsFunction(const std::function<void(bool)>& f);
+	void setLiveDiagnosticsEnabled(bool enabled) { shadowParseAfterDelay = enabled; }
 
 	void closeAutocomplete(bool async, const String& textToInsert, Array<Range<int>> selectRanges);
 

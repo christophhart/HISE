@@ -84,6 +84,7 @@ public:
 	const Result& getLastResult() const { return lastResult; }
 	jit::GlobalScope& getGlobalScope() { return scope; }
 	CodeProvider& getCodeProvider() const { return *source; }
+	int getNumChannels() const noexcept { return numChannels; }
 
 	void setExternalDataHolder(ExternalDataHolder* holder) { externalData = holder; }
 	int getNumDataObjects(ExternalData::DataType type) const override;
