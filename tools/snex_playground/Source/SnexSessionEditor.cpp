@@ -66,6 +66,11 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	addAndMakeVisible(fileButton);
 	addAndMakeVisible(compileButton);
 	addAndMakeVisible(interpreterButton);
+	addAndMakeVisible(callstackSelector);
+
+	callstackSelector.setLookAndFeel(&laf);
+	GlobalHiseLookAndFeel::setDefaultColours(callstackSelector);
+	callstackSelector.setColour(HiseColourScheme::ComponentOutlineColourId, Colours::transparentBlack);
 
 	fileButton.setLookAndFeel(&buttonLaf);
 	interpreterButton.setLookAndFeel(&buttonLaf);
@@ -82,6 +87,8 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	};
 
 	session->addBackendSelectionListener(this);
+
+	callstackSelector.addListener(this);
 
 	setWantsKeyboardFocus(true);
 	setSize(1024, 768);
@@ -126,6 +133,25 @@ void SnexSessionEditor::setSourceFile(const File& file)
 	fileButton.setTooltip(file.existsAsFile() ? file.getFileName() : "Load test file");
 }
 
+void SnexSessionEditor::updateCallstackSelector(const UriError& e)
+{
+	callstack.clear();
+
+	callstack = e.callstack;
+
+	callstackSelector.clear(dontSendNotification);
+
+	callstackSelector.setVisible(!e.wasOk());
+
+	for (int i = callstack.size(); i > 0; i--)
+	{
+		auto cs = callstack[i - 1];
+		callstackSelector.addItem(cs.first + ": " + cs.second.toLocationString(UriLocation::UriFormat::Compact), i);
+	}
+
+	callstackSelector.setSelectedId(callstack.size(), dontSendNotification);
+}
+
 void SnexSessionEditor::compile()
 {
 	if (onCompileRequested)
@@ -154,13 +180,24 @@ bool SnexSessionEditor::matchesUriLocation(const UriLocation& location) const
 	return editor.editor.matchesUriLocation(location);
 }
 
+void SnexSessionEditor::comboBoxChanged(ComboBox* cb)
+{
+	auto idx = cb->getSelectedId() - 1;
+	if (isPositiveAndBelow(idx, callstack.size()))
+	{
+		auto loc = callstack[idx].second;
+		editor.editor.gotoLocation(loc);
+	}
+}
+
 void SnexSessionEditor::onUriBreakpointEvent(const UriBreakpoint&, const UriError& event)
 {
 	SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
-		[event](SnexSessionEditor& sessionEditor)
-		{
-			sessionEditor.editor.setCurrentBreakline(event);
-		});
+	[event](SnexSessionEditor& sessionEditor)
+	{
+		sessionEditor.updateCallstackSelector(event);
+		sessionEditor.editor.setCurrentBreakline(event);
+	});
 }
 
 void SnexSessionEditor::onLocationTree(UriLocationTree::Ptr tree)
@@ -184,11 +221,11 @@ void SnexSessionEditor::onError(const UriError& error, int numOccurrences)
 		return;
 
 	SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
-		[error](SnexSessionEditor& sessionEditor)
-		{
-			if (sessionEditor.editor.editor.matchesUriLocation(error))
-				sessionEditor.editor.editor.addUriError(error);
-		});
+	[error](SnexSessionEditor& sessionEditor)
+	{
+		if (sessionEditor.editor.editor.matchesUriLocation(error))
+			sessionEditor.editor.editor.addUriError(error);
+	});
 }
 
 void SnexSessionEditor::onClear(UriErrorLogger::SourceType sourceType)
@@ -217,6 +254,8 @@ void SnexSessionEditor::resized()
 	fileButton.setBounds(top.removeFromLeft(50));
 	interpreterButton.setBounds(top.removeFromRight(24).reduced(2));
 	compileButton.setBounds(bottom.removeFromRight(128));
+
+	callstackSelector.setBounds(bottom.removeFromLeft(200));
 
 	editor.setBounds(area);
 }

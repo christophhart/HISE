@@ -38,6 +38,10 @@ struct DebuggerComponent : public Component,
 	void paint(Graphics& g) override;
 	void resized() override;
 
+	bool keyPressed(const KeyPress& k) override;
+
+	void setActive(bool shouldBeActive);
+
 	HiseShapeButton stopButton;
 	HiseShapeButton stepIntoButton;
 	HiseShapeButton stepOverButton;
@@ -46,6 +50,8 @@ struct DebuggerComponent : public Component,
 	HiseShapeButton continueButton;
 	ComponentDragger dragger;
 	WeakReference<UriBreakpoint::Owner> breakpointController;
+	
+	bool isActive = false;
 
 	JUCE_DECLARE_WEAK_REFERENCEABLE(DebuggerComponent);
 };

@@ -1,3 +1,4 @@
+#include "BreakpointDebugTooltip.h"
 /** ============================================================================
  *
  * MCL Text Editor JUCE module 
@@ -100,9 +101,9 @@ void DebuggerComponent::onUriBreakpointEvent(const UriBreakpoint& knownBreakpoin
 	auto isBreak = !breakpointEvent.wasOk();
 
 	SafeAsyncCall::callAsyncIfNotOnMessageThread<DebuggerComponent>(*this, [isBreak](DebuggerComponent& d)
-		{
-			d.continueButton.setToggleStateAndUpdateIcon(isBreak);
-		});
+	{
+		d.setActive(isBreak);
+	});
 }
 
 bool DebuggerComponent::matchesUriLocation(const UriLocation& bp) const
@@ -169,7 +170,7 @@ void DebuggerComponent::paint(Graphics& g)
 
 	g.setColour(Colour(0xFF222222));
 	g.fillRoundedRectangle(tb, tb.getHeight() * 0.5f);
-	g.setColour(Colour(0x33FFFFFF));
+	g.setColour(isActive ? Colour(HISE_BREAKPOINT_COLOUR) : Colour(0x33FFFFFF));
 	g.drawRoundedRectangle(tb, tb.getHeight() * 0.5f, 1.0f);
 }
 
@@ -186,6 +187,52 @@ void DebuggerComponent::resized()
 	stepOutButton.setBounds(b.removeFromLeft(b.getHeight()));
 	b.removeFromLeft(Spacer);
 	continueButton.setBounds(b.removeFromLeft(b.getHeight()));
+}
+
+bool DebuggerComponent::keyPressed(const KeyPress& k)
+{
+	if (k == KeyPress::F11Key)
+	{
+		if (k.getModifiers().isShiftDown())
+			stepOutButton.triggerClick();
+		else
+			stepIntoButton.triggerClick();
+
+		return true;
+	}
+	if (k == KeyPress::F10Key)
+	{
+		stepOverButton.triggerClick();
+		return true;
+	}
+	if (k == KeyPress::F9Key)
+	{
+		continueButton.triggerClick();
+		return true;
+	}
+	if (k == KeyPress::F5Key)
+	{
+		if (k.getModifiers().isShiftDown())
+			stopButton.triggerClick();
+		else
+			restartButton.triggerClick();
+		
+		return true;
+	}
+
+	return false;
+}
+
+void DebuggerComponent::setActive(bool shouldBeActive)
+{
+	isActive = shouldBeActive;
+	continueButton.setToggleStateAndUpdateIcon(shouldBeActive);
+
+	stepIntoButton.setEnabled(isActive);
+	stepOverButton.setEnabled(isActive);
+	stepOutButton.setEnabled(isActive);
+
+	repaint();
 }
 
 int mcl::BreakpointDebugTooltip::RowData::getMessageWidth() const

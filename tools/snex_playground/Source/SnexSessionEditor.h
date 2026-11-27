@@ -6,6 +6,7 @@
 /** SNEX editor attached to an externally owned session. */
 class SnexSessionEditor : public juce::Component,
 						  public hise::UriErrorLogger::Listener,
+						  public juce::ComboBox::Listener,
 						  public snex::SnexSession::BackendSelectionListener,
 						  public hise::UriBreakpoint::Owner::UriBreakpointListener
 {
@@ -26,7 +27,12 @@ public:
 	void onUriBreakpointEvent(const hise::UriBreakpoint&, const hise::UriError& event) override;
 	bool matchesUriLocation(const hise::UriLocation& location) const override;
 
+	void comboBoxChanged(ComboBox* cb) override;
+	
 private:
+
+	void updateCallstackSelector(const UriError& e);
+
 	void compile();
 	void onError(const hise::UriError& error, int numOccurrences) override;
 	void onClear(hise::UriErrorLogger::SourceType sourceType) override;
@@ -40,6 +46,8 @@ private:
 	hise::HiseShapeButton interpreterButton { "debug", nullptr, factory };
 	juce::TextButton compileButton { "Compile" };
 
+	GlobalHiseLookAndFeel laf;
+
 	struct ButtonLaf : public juce::LookAndFeel_V3
 	{
 		void drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour&,
@@ -49,4 +57,7 @@ private:
 
 	JUCE_DECLARE_WEAK_REFERENCEABLE(SnexSessionEditor);
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SnexSessionEditor);
+
+	std::vector<UriLocation::WithExpression> callstack;
+	ComboBox callstackSelector;
 };
