@@ -178,7 +178,7 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 	ValueTree getDataLayout(int dataIndex) const override;
 
 	var evaluateOnBreakpoint(const UriLocation::WithExpression& expression) override;
-	UriLocation moveInstructionPointer(const UriBreakpoint&) override { return {}; }
+	UriLocation moveInstructionPointer(const UriBreakpoint& newLocation) override;
 
 	jit::GlobalScope* getGlobalScope() { return &globalScope; }
 	UriLocationTree::Ptr getLocationTree() const { return locationTree; }
@@ -191,6 +191,8 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 			breakpointCheckFlags.fetch_and(~kRequestedBreakpointFlag, std::memory_order_relaxed);
 	}
 	bool hasBreakpointChecks() const { return breakpointCheckFlags.load(std::memory_order_relaxed) != 0; }
+
+	struct InstructionMove {};
 
 	struct FunctionFrame
 	{
@@ -211,7 +213,20 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 	// Attachment changes publish a snapshot; only the execution thread updates the resolved map.
 	void queueBreakpointUpdate(const Array<UriBreakpoint>& requested);
 	void refreshBreakpointsAtFunctionEntry();
-	void beforeStatement(Statement* statement, const UriLocation& location);
+	// Returns true only when execution actually paused, allowing a move to be checked after that pause.
+	bool beforeStatement(Statement* statement, const UriLocation& location);
+	bool isInstructionMovePending() const
+	{
+		return pendingMove.load(std::memory_order_acquire) != nullptr;
+	}
+	bool isInstructionMoveForCurrentFrame();
+	bool redirectInstructionPointer(Statement::BlockExecutor& block, int& index);
+	bool hasMovedBranchSelection() const
+	{
+		return forcedMoveBranch != nullptr || isInstructionMovePending();
+	}
+	bool moveEntersBranch(const Statement* branch) const;
+	void finishMovedBranch(const Statement* branch);
 
 	jit::FunctionData resolveInterpretedFunctionCall(const jit::FunctionData& fd,
 		const jit::StructType* receiverType = nullptr);
@@ -225,6 +240,15 @@ private:
 	void setResolvedBreakpoints(const Array<UriBreakpoint>& requested);
 	void onFunctionExit(const FunctionFrame& frame);
 	void attachBreakpointCallstack(UriError& event) const;
+	static bool isWithinStatement(const Statement* statement, const Statement* ancestor);
+
+	struct MoveTarget
+	{
+		const Statement* block = nullptr;
+		int index = 0;
+		UriLocation location;
+		const Statement* forcedBranch = nullptr;
+	};
 
 	static constexpr unsigned int kRequestedBreakpointFlag = 1u;
 	static constexpr unsigned int kPendingStepFlag = 2u;
@@ -241,6 +265,14 @@ private:
 	Statement::Ptr rootTree;
 	UriLocationTree::Ptr locationTree;
 	Scope::Ptr rootScope;
+	std::vector<MoveTarget> moveTargets;
+	std::atomic<const MoveTarget*> pendingMove { nullptr };
+	std::atomic<uint64_t> moveFrameId { 0 };
+	std::atomic<uint64_t> pausedFrameId { 0 };
+	std::atomic<const Statement*> pausedFunction { nullptr };
+	std::atomic<const Statement*> pausedStatement { nullptr };
+	const Statement* skipMovedCheckpoint = nullptr;
+	const Statement* forcedMoveBranch = nullptr;
 	std::atomic<unsigned int> breakpointCheckFlags { 0 };
 	FunctionFrame* currentFrame = nullptr;
 	uint64_t nextFrameId = 1;

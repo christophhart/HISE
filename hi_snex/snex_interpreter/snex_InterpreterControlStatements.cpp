@@ -178,6 +178,24 @@ struct IfStatement : public Statement
 
 	ResultCode perform(Scope* s, VariableStorage* returnValue) override
 	{
+		// A deliberate move into a branch chooses that branch for this entry only.
+		if (s->engine->hasMovedBranchSelection())
+		{
+			if (s->engine->moveEntersBranch(trueBranch.get()))
+			{
+				auto result = trueBranch->perform(s, returnValue);
+				s->engine->finishMovedBranch(trueBranch.get());
+				return result;
+			}
+
+			if (falseBranch != nullptr && s->engine->moveEntersBranch(falseBranch.get()))
+			{
+				auto result = falseBranch->perform(s, returnValue);
+				s->engine->finishMovedBranch(falseBranch.get());
+				return result;
+			}
+		}
+
 		auto conditionValue = condition->getResult(s).toInt();
 
 		if (conditionValue != 0)

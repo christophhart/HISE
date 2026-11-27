@@ -870,38 +870,78 @@ struct Statement::BlockExecutor
 		locations.push_back(parent.locationBuilder->createLocation(closeChar));
 	}
 
+	bool applyInstructionMove(Engine& engine, int& index, bool& enteringMovePath)
+	{
+		if (!engine.isInstructionMoveForCurrentFrame())
+			return false;
+
+		if (!engine.redirectInstructionPointer(*this, index))
+		{
+			if (engine.isInstructionMovePending())
+				throw Engine::InstructionMove();
+
+			return false;
+		}
+
+		enteringMovePath = engine.isInstructionMovePending();
+		return true;
+	}
+
 	ResultCode perform(Scope* s, VariableStorage* returnValue)
 	{
 		auto* engine = s->engine;
+		bool enteringMovePath = false;
 
-		for (int i = instructionPointer; i < parent.childStatements.size(); i++)
+		for (int i = instructionPointer; i <= parent.childStatements.size();)
 		{
-			auto c = parent.childStatements.getUnchecked(i);
-
 			try
 			{
-				if (engine != nullptr && engine->hasBreakpointChecks())
-					engine->beforeStatement(c.get(), locations[i]);
+				if (!enteringMovePath && engine->isInstructionMovePending() &&
+					applyInstructionMove(*engine, i, enteringMovePath))
+					continue;
 
-				if (auto r = c->perform(s, returnValue))
+				auto* child = i < parent.childStatements.size()
+					? parent.childStatements.getUnchecked(i).get() : &parent;
+
+				if (!enteringMovePath && engine->hasBreakpointChecks() &&
+					engine->beforeStatement(child, locations[(size_t)i]) &&
+					engine->isInstructionMovePending() && applyInstructionMove(*engine, i, enteringMovePath))
+					continue;
+
+				enteringMovePath = false;
+
+				if (i == parent.childStatements.size())
+					return ResultCode::ok;
+
+				if (auto r = child->perform(s, returnValue))
 					return r;
+
+				++i;
+			}
+			catch (Engine::InstructionMove&)
+			{
+				// Unwind to the active block that contains the target, without replaying a block.
+				if (engine->redirectInstructionPointer(*this, i))
+				{
+					enteringMovePath = engine->isInstructionMovePending();
+					continue;
+				}
+
+				throw;
 			}
 			catch (Engine::CallError& ne)
 			{
-				auto callstackLocation = locations[i];
+				auto callstackLocation = locations[(size_t)i];
 				ne.e.callstack.push_back({ ne.callstackId, callstackLocation });
 				throw ne.e;
 			}
 			catch (Scope::ScopeError& e)
 			{
 				auto ue = UriError::fail(e.toString());
-				ue.fillLocation(locations[i]);
+				ue.fillLocation(locations[(size_t)i]);
 				throw ue;
 			}
 		}
-
-		if (engine != nullptr && engine->hasBreakpointChecks())
-			engine->beforeStatement(&parent, locations.back());
 
 		return ResultCode::ok;
 	}

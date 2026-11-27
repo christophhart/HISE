@@ -156,6 +156,64 @@ Engine::Engine(jit::GlobalScope& scope, const Statement::Ptr rootTree_, UriLocat
 	// PASS 2: resolve data pointers
 	rootTree->resolveDataPointersRecursive(rootScope.get());
 
+	// Keep move targets stable so a paused UI thread only publishes a pointer to immutable data.
+	auto collectMoveTargets = [&](auto&& collect, Statement* statement) -> void
+	{
+		if (statement->getTyped<nodes::InlinedFunction>())
+			return;
+
+		if (auto* block = statement->getTyped<StatementWithBlockExecutor>())
+		{
+			auto* executor = block->getBlockExecutor();
+
+			for (int i = 0; i <= statement->childStatements.size(); ++i)
+			{
+				const auto& location = executor->locations[(size_t)i];
+				if (location.charIndex >= 0)
+					moveTargets.push_back({ statement, i, location });
+			}
+		}
+
+		if (auto* conditional = statement->getTyped<nodes::IfStatement>())
+		{
+			auto addUnbracedBranch = [&](const Statement* branch)
+			{
+				if (branch == nullptr || branch->getTyped<StatementWithBlockExecutor>() != nullptr)
+					return;
+
+				auto* block = statement->parent.get();
+				while (block != nullptr && block->getTyped<StatementWithBlockExecutor>() == nullptr)
+					block = block->parent.get();
+
+				if (block == nullptr)
+					return;
+
+				const Statement* directChild = statement;
+				while (directChild->parent.get() != block)
+					directChild = directChild->parent.get();
+
+				for (int i = 0; i < block->childStatements.size(); ++i)
+				{
+				if (block->childStatements.getUnchecked(i) == directChild)
+				{
+					auto location = branch->locationBuilder->createLocation((int)branch->astNode[AstIds::charIndex]);
+					if (location.charIndex >= 0)
+						moveTargets.push_back({ block, i, location, branch });
+					break;
+				}
+				}
+			};
+
+			addUnbracedBranch(conditional->trueBranch.get());
+			addUnbracedBranch(conditional->falseBranch.get());
+		}
+
+		for (auto child : statement->childStatements)
+			collect(collect, child);
+	};
+
+	collectMoveTargets(collectMoveTargets, rootTree.get());
+
 	// PASS 3: initialise root members
 	for (auto i : rootVariableDefinitions)
 		i->perform(rootScope.get(), nullptr);
@@ -215,6 +273,180 @@ const Statement* Engine::resolveBreakpoint(const UriBreakpoint& bp) const
 	return best;
 }
 
+bool Engine::isWithinStatement(const Statement* statement, const Statement* ancestor)
+{
+	for (auto* node = statement; node != nullptr; node = node->parent.get())
+		if (node == ancestor)
+			return true;
+
+	return false;
+}
+
+UriLocation Engine::moveInstructionPointer(const UriBreakpoint& newLocation)
+{
+	const auto frameId = pausedFrameId.load(std::memory_order_acquire);
+	if (frameId == 0 || locationTree == nullptr || newLocation.charIndex < 0 ||
+		!locationTree->sameUriAndProcessorId(newLocation))
+		return {};
+
+	auto* function = pausedFunction.load(std::memory_order_relaxed);
+	auto* checkpoint = pausedStatement.load(std::memory_order_relaxed);
+	auto node = locationTree->getInnerTree(newLocation);
+
+	while (node != nullptr && node->category != Identifier("Function"))
+		node = node->getParent();
+
+	if (node == nullptr || node->data->getProperty("statement").getObject() != function)
+		return {};
+
+	const MoveTarget* best = nullptr;
+	int distance = std::numeric_limits<int>::max();
+
+	for (const auto& candidate : moveTargets)
+	{
+		if (!isWithinStatement(candidate.block, function) ||
+			!candidate.location.sameUriAndProcessorId(newLocation))
+			continue;
+
+		const auto delta = candidate.location.charIndex - newLocation.charIndex;
+		if (delta >= 0 && delta < distance)
+		{
+			best = &candidate;
+			distance = delta;
+		}
+	}
+
+	if (best == nullptr)
+		return {};
+
+	// Enter loops through their setup, never directly into an uninitialised body.
+	const Statement* entry = best->forcedBranch != nullptr ? best->forcedBranch : best->block;
+	if (best->forcedBranch == nullptr && best->index < entry->childStatements.size())
+		entry = entry->childStatements.getUnchecked(best->index).get();
+
+	for (auto* parent = entry; parent != nullptr && parent != function; parent = parent->parent.get())
+	{
+		if ((parent->getTyped<nodes::WhileLoop>() || parent->getTyped<nodes::Loop>()) &&
+			!isWithinStatement(checkpoint, parent))
+		{
+			for (const auto& candidate : moveTargets)
+			{
+				if (candidate.forcedBranch == parent ||
+					(candidate.index < candidate.block->childStatements.size() &&
+					candidate.block->childStatements.getUnchecked(candidate.index) == parent))
+				{
+					best = &candidate;
+					break;
+				}
+			}
+		}
+	}
+
+	// A move out of a live scope cannot skip its compiler-inserted destructor statements.
+	for (auto* block = checkpoint; block != nullptr && block != function; block = block->parent.get())
+	{
+		if (!block->getTyped<nodes::StatementBlock>() || isWithinStatement(best->block, block))
+			continue;
+
+		const Statement* activeChild = checkpoint;
+		while (activeChild != block && activeChild->parent.get() != block)
+			activeChild = activeChild->parent.get();
+
+		for (auto child : block->childStatements)
+		{
+			if (child == activeChild)
+				break;
+
+			if (auto* definition = child->getTyped<nodes::ComplexTypeDefinition>())
+				if (!definition->isReference && definition->type.getComplexType() != nullptr &&
+					definition->type.getComplexType()->hasDestructor())
+					return {};
+		}
+	}
+
+	moveFrameId.store(frameId, std::memory_order_relaxed);
+	pendingMove.store(best, std::memory_order_release);
+
+	const Statement* resolvedStatement = best->forcedBranch != nullptr ? best->forcedBranch :
+		(best->block->childStatements.size() > best->index
+			? best->block->childStatements.getUnchecked(best->index).get() : nullptr);
+
+	if (auto* loop = resolvedStatement != nullptr ? resolvedStatement->getTyped<nodes::WhileLoop>() : nullptr)
+	{
+		if (loop->initialiser != nullptr)
+			return loop->locationBuilder->createLocation((int)loop->initialiser->astNode[AstIds::charIndex]);
+	}
+
+	return best->location;
+}
+
+bool Engine::moveEntersBranch(const Statement* branch) const
+{
+	auto* target = pendingMove.load(std::memory_order_acquire);
+	if (currentFrame == nullptr || moveFrameId.load(std::memory_order_relaxed) != currentFrame->id)
+		return false;
+
+	return (target != nullptr && isWithinStatement(target->block, branch)) ||
+		(forcedMoveBranch != nullptr && isWithinStatement(forcedMoveBranch, branch));
+}
+
+void Engine::finishMovedBranch(const Statement* branch)
+{
+	if (forcedMoveBranch == branch)
+		forcedMoveBranch = nullptr;
+}
+
+bool Engine::isInstructionMoveForCurrentFrame()
+{
+	const auto id = moveFrameId.load(std::memory_order_relaxed);
+
+	for (auto* frame = currentFrame; frame != nullptr; frame = frame->caller)
+	{
+		if (frame->id == id)
+			return frame == currentFrame;
+	}
+
+	// A late UI request must not redirect a later invocation.
+	pendingMove.store(nullptr, std::memory_order_release);
+	return false;
+}
+
+bool Engine::redirectInstructionPointer(Statement::BlockExecutor& block, int& index)
+{
+	auto* target = pendingMove.load(std::memory_order_acquire);
+	if (target == nullptr || currentFrame == nullptr ||
+		moveFrameId.load(std::memory_order_relaxed) != currentFrame->id)
+		return false;
+
+	if (target->block == &block.parent)
+	{
+		index = target->index;
+		forcedMoveBranch = target->forcedBranch;
+		skipMovedCheckpoint = index < block.parent.childStatements.size()
+			? block.parent.childStatements.getUnchecked(index).get() : &block.parent;
+		pendingMove.store(nullptr, std::memory_order_release);
+		return true;
+	}
+
+	if (!isWithinStatement(target->block, &block.parent))
+		return false;
+
+	const Statement* child = target->block;
+	while (child->parent.get() != &block.parent)
+		child = child->parent.get();
+
+	for (int i = 0; i < block.parent.childStatements.size(); ++i)
+	{
+		if (block.parent.childStatements.getUnchecked(i) == child)
+		{
+			index = i;
+			return true;
+		}
+	}
+
+	return false;
+}
+
 Engine::FunctionFrame::FunctionFrame(Engine& engine_, const Statement& function_):
 	engine(engine_),
 	caller(engine.currentFrame),
@@ -244,6 +476,13 @@ void Engine::setNextBreakpointAction(UriBreakpoint::Owner::NextBreakpointAction 
 
 void Engine::onFunctionExit(const FunctionFrame& frame)
 {
+	if (moveFrameId.load(std::memory_order_relaxed) == frame.id)
+	{
+		pendingMove.store(nullptr, std::memory_order_release);
+		skipMovedCheckpoint = nullptr;
+		forcedMoveBranch = nullptr;
+	}
+
 	using Action = UriBreakpoint::Owner::NextBreakpointAction;
 
 	if ((nextBreakpointAction == Action::StepOver || nextBreakpointAction == Action::StepOut) &&
@@ -324,10 +563,18 @@ void Engine::refreshBreakpointsAtFunctionEntry()
 	setResolvedBreakpoints(requested);
 }
 
-void Engine::beforeStatement(Statement* statement, const UriLocation& location)
+bool Engine::beforeStatement(Statement* statement, const UriLocation& location)
 {
-	if (currentFrame != nullptr)
-		currentFrame->lastLocation = &location;
+	if (currentFrame == nullptr)
+		return false;
+
+	currentFrame->lastLocation = &location;
+
+	if (skipMovedCheckpoint == statement)
+	{
+		skipMovedCheckpoint = nullptr;
+		return false;
+	}
 
 	auto found = resolvedBreakpoints.find(statement);
 	const bool breakpointHit = found != resolvedBreakpoints.end() && found->second.enabled && found->second.breakOnHit;
@@ -350,7 +597,7 @@ void Engine::beforeStatement(Statement* statement, const UriLocation& location)
 	}
 
 	if (!breakpointHit && !stepping)
-		return;
+		return false;
 
 	UriError event = UriError::fail(breakpointHit ? "Breakpoint hit" : "Step");
 	event.fillLocation(location);
@@ -358,8 +605,24 @@ void Engine::beforeStatement(Statement* statement, const UriLocation& location)
 	event.errorType = UriError::Breakpoint;
 	attachBreakpointCallstack(event);
 
-	getOwner().stopOnBreakpoint(event);
+	pausedFunction.store(&currentFrame->function, std::memory_order_relaxed);
+	pausedStatement.store(statement, std::memory_order_relaxed);
+	pausedFrameId.store(currentFrame->id, std::memory_order_release);
+
+	try
+	{
+		getOwner().stopOnBreakpoint(event);
+	}
+	catch (...)
+	{
+		pausedFrameId.store(0, std::memory_order_release);
+		pendingMove.store(nullptr, std::memory_order_release);
+		throw;
+	}
+
+	pausedFrameId.store(0, std::memory_order_release);
 	refreshBreakpointsAtFunctionEntry();
+	return true;
 }
 
 Array<jit::NamespacedIdentifier> Engine::getFunctionIds() const

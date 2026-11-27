@@ -904,6 +904,148 @@ public:
 			expectEquals(stepRunner.events[1].line, makeStepBreakpoint("return value + 3").line);
 
 		stepSession->setThreadRunner(nullptr);
+
+		beginTest("SNEX moves into and out of if branches");
+		const String moveSource =
+			"int choose(int x)\n"
+			"{\n"
+			"    int value = 0;\n"
+			"    if (x > 0)\n"
+			"    {\n"
+			"        value = 1;\n"
+			"    }\n"
+			"    else\n"
+			"    {\n"
+			"        value = 2;\n"
+			"    }\n"
+			"    return value;\n"
+			"}\n"
+			"int loopMove(int x)\n"
+			"{\n"
+			"    int total = 0;\n"
+			"    for (int i = 0; i < x; i++)\n"
+			"    {\n"
+			"        total += i;\n"
+			"    }\n"
+			"    return total;\n"
+			"}\n"
+			"int linear(int x)\n"
+			"{\n"
+			"    int value = x;\n"
+			"    value += 1;\n"
+			"    value += 2;\n"
+			"    return value + 0;\n"
+			"}\n"
+			"int naked(int x)\n"
+			"{\n"
+			"    int result = 0;\n"
+			"    if (x > 0)\n"
+			"        result = 1;\n"
+			"    else\n"
+			"        result = 2;\n"
+			"    return result;\n"
+			"}\n";
+		Value moveCode(moveSource);
+		auto moveProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+			moveCode, "SnexMoveTest.h", Identifier("SnexMoveTest"));
+		snex::SnexSession::Ptr moveSession = new snex::SnexSession("SnexMoveTest", std::move(moveProvider));
+
+		struct MoveRunner : snex::UriBreakpoint::ThreadRunner
+		{
+			void pauseAtBreakpoint(UriBreakpoint::Owner* owner, const hise::UriError&) override
+			{
+				if (hits++ == 0)
+					resolved = owner->moveInstructionPointer(target);
+
+				owner->getExecutor()->setNextBreakpointAction(UriBreakpoint::NextBreakpointAction::Resume);
+			}
+
+			void resumeBreakpoint(UriBreakpoint::Owner*, UriBreakpoint::NextBreakpointAction) override {}
+			void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const hise::UriLocation::WithExpression&,
+				const UriBreakpoint::BreakpointEvaluator&) override {}
+
+			UriBreakpoint target;
+			hise::UriLocation resolved;
+			int hits = 0;
+		} moveRunner;
+
+		CodeDocument moveDocument;
+		moveDocument.replaceAllContent(moveSource);
+		auto makeMoveBreakpoint = [&](const String& text)
+		{
+			hise::UriBreakpoint bp;
+			bp.fillLocation(moveSession->getBaseLocation());
+			bp.fillLocation(CodeDocument::Position(moveDocument, moveSource.indexOf(text)));
+			return bp;
+		};
+
+		moveSession->setThreadRunner(&moveRunner);
+		moveSession->setUseInterpreter(true);
+		expect(moveSession->compileFromSource().wasOk());
+		auto initialValue = makeMoveBreakpoint("int value = 0");
+		moveSession->addUriBreakpoint(initialValue, sendNotificationSync);
+		moveRunner.target = makeMoveBreakpoint("value = 2");
+		expectEquals(moveSession->getObject()["choose"].call<int>(1), 2);
+		expectEquals(moveRunner.hits, 1);
+		expectEquals(moveRunner.resolved.line, moveRunner.target.line);
+
+		moveSession->removeUriBreakpoint(initialValue, sendNotificationSync);
+		moveSession->addUriBreakpoint(makeMoveBreakpoint("value = 1"), sendNotificationSync);
+		moveRunner.target = makeMoveBreakpoint("return value");
+		moveRunner.hits = 0;
+		expectEquals(moveSession->getObject()["choose"].call<int>(1), 0);
+		expectEquals(moveRunner.hits, 1);
+
+		beginTest("SNEX rejects moves to another function frame");
+		moveSession->removeUriBreakpoint(makeMoveBreakpoint("value = 1"), sendNotificationSync);
+		moveSession->addUriBreakpoint(initialValue, sendNotificationSync);
+		moveRunner.target = makeMoveBreakpoint("total += i");
+		moveRunner.hits = 0;
+		expectEquals(moveSession->getObject()["choose"].call<int>(1), 1);
+		expectEquals(moveRunner.hits, 1);
+		expect(!(bool)moveRunner.resolved);
+		moveSession->removeUriBreakpoint(initialValue, sendNotificationSync);
+
+		beginTest("SNEX enters for loops through the initialiser and exits without a post operation");
+		auto initialTotal = makeMoveBreakpoint("int total = 0");
+		moveSession->addUriBreakpoint(initialTotal, sendNotificationSync);
+		moveRunner.target = makeMoveBreakpoint("total += i");
+		moveRunner.hits = 0;
+		expectEquals(moveSession->getObject()["loopMove"].call<int>(3), 3);
+		expectEquals(moveRunner.hits, 1);
+		expectEquals(moveRunner.resolved.line, makeMoveBreakpoint("for (int i").line);
+
+		moveSession->removeUriBreakpoint(initialTotal, sendNotificationSync);
+		moveSession->addUriBreakpoint(makeMoveBreakpoint("total += i"), sendNotificationSync);
+		moveRunner.target = makeMoveBreakpoint("return total");
+		moveRunner.hits = 0;
+		expectEquals(moveSession->getObject()["loopMove"].call<int>(3), 0);
+		expectEquals(moveRunner.hits, 1);
+
+		beginTest("SNEX moves forward and backward within the same block");
+		auto increment = makeMoveBreakpoint("value += 1");
+		auto linearReturn = makeMoveBreakpoint("return value + 0");
+		moveSession->addUriBreakpoint(increment, sendNotificationSync);
+		moveRunner.target = linearReturn;
+		moveRunner.hits = 0;
+		expectEquals(moveSession->getObject()["linear"].call<int>(3), 3);
+		expectEquals(moveRunner.hits, 1);
+		moveSession->removeUriBreakpoint(increment, sendNotificationSync);
+
+		moveSession->addUriBreakpoint(linearReturn, sendNotificationSync);
+		moveRunner.target = makeMoveBreakpoint("value += 2");
+		moveRunner.hits = 0;
+		expectEquals(moveSession->getObject()["linear"].call<int>(3), 8);
+		expectEquals(moveRunner.hits, 2);
+
+		beginTest("SNEX move deliberately selects an unbraced else branch");
+		moveSession->addUriBreakpoint(makeMoveBreakpoint("int result = 0"), sendNotificationSync);
+		moveRunner.target = makeMoveBreakpoint("result = 2");
+		moveRunner.hits = 0;
+		expectEquals(moveSession->getObject()["naked"].call<int>(1), 2);
+		expectEquals(moveRunner.hits, 1);
+		expectEquals(moveRunner.resolved.line, moveRunner.target.line);
+		moveSession->setThreadRunner(nullptr);
 #endif
 
 		beginTest("TypeInfo reads pointer values, not storage addresses");

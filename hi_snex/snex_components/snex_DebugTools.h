@@ -315,7 +315,16 @@ struct SnexLanguageManager : public mcl::LanguageManager,
 		UriLocation location;
 		location.fillLocation(*scopeTree);
 		location.fillLocation(position);
-		return scopeTree->getInnerTree(location);
+
+		auto inner = scopeTree->getInnerTree(location);
+
+		if (inner != nullptr)
+		{
+			if (auto functionTree = inner->getThisOrParentWithCategory({ Identifier("Function") }))
+				return functionTree.get();
+		}
+
+		return inner;
 	}
 
 	void recompiled() override
