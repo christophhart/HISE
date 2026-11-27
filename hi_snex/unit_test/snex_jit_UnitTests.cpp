@@ -739,6 +739,171 @@ public:
 		}
 		else
 			session->removeUriBreakpoint(breakpoint, sendNotificationSync);
+
+		beginTest("SNEX steps across interpreted function frames");
+		const String stepSource =
+			"int leaf(int x)\n"
+			"{\n"
+			"    int result = x + 1;\n"
+			"    return result;\n"
+			"}\n"
+			"int middle(int x)\n"
+			"{\n"
+			"    int value = leaf(x);\n"
+			"    return value + 1;\n"
+			"}\n"
+			"int top(int x)\n"
+			"{\n"
+			"    int value = middle(x);\n"
+			"    return value + 2;\n"
+			"}\n"
+			"int loopTest(int x)\n"
+			"{\n"
+			"    int result = 0;\n"
+			"    while (result < x)\n"
+			"    {\n"
+			"        result += 1;\n"
+			"        if (result == 1) continue;\n"
+			"        if (result == 3) break;\n"
+			"    }\n"
+			"    return result;\n"
+			"}\n"
+			"int nativeTest(int x)\n"
+			"{\n"
+			"    int value = Math.max(x, 1);\n"
+			"    return value + 3;\n"
+			"}\n";
+		Value stepCode(stepSource);
+		auto stepProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+			stepCode, "SnexStepTest.h", Identifier("SnexStepTest"));
+		snex::SnexSession::Ptr stepSession = new snex::SnexSession("SnexStepTest", std::move(stepProvider));
+
+		struct ScriptedStepRunner : snex::UriBreakpoint::ThreadRunner
+		{
+			using Action = UriBreakpoint::NextBreakpointAction;
+
+			void pauseAtBreakpoint(UriBreakpoint::Owner* owner, const hise::UriError& event) override
+			{
+				events.add(event);
+				const auto action = actions.isEmpty() ? Action::Resume : actions.getFirst();
+				if (!actions.isEmpty())
+					actions.remove(0);
+
+				owner->getExecutor()->setNextBreakpointAction(action);
+			}
+
+			void resumeBreakpoint(UriBreakpoint::Owner*, Action) override {}
+			void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const hise::UriLocation::WithExpression&,
+				const UriBreakpoint::BreakpointEvaluator&) override {}
+
+			Array<Action> actions;
+			Array<hise::UriError> events;
+		} stepRunner;
+
+		CodeDocument stepDocument;
+		stepDocument.replaceAllContent(stepSource);
+		auto makeStepBreakpoint = [&](const String& text)
+		{
+			hise::UriBreakpoint bp;
+			bp.fillLocation(stepSession->getBaseLocation());
+			bp.fillLocation(CodeDocument::Position(stepDocument, stepSource.indexOf(text)));
+			return bp;
+		};
+
+		stepSession->setThreadRunner(&stepRunner);
+		stepSession->setUseInterpreter(true);
+		expect(stepSession->compileFromSource().wasOk());
+		auto topBreakpoint = makeStepBreakpoint("int value = middle(x)");
+		auto leafBreakpoint = makeStepBreakpoint("int result = x + 1");
+		expect(stepSession->addUriBreakpoint(topBreakpoint, sendNotificationSync).first ==
+			hise::UriBreakpoint::Owner::AttachState::OK);
+		stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
+		stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
+		stepRunner.actions.add(ScriptedStepRunner::Action::StepOut);
+		stepRunner.actions.add(ScriptedStepRunner::Action::StepOver);
+		expectEquals(stepSession->getObject()["top"].call<int>(3), 7);
+		expectEquals(stepRunner.events.size(), 5);
+		if (stepRunner.events.size() == 5)
+		{
+			expectEquals(stepRunner.events[0].errorMessage, String("Breakpoint hit"));
+			expectEquals(stepRunner.events[1].line, makeStepBreakpoint("int value = leaf(x)").line);
+			expectEquals(stepRunner.events[2].line, leafBreakpoint.line);
+			expectEquals((int)stepRunner.events[2].callstack.size(), 3);
+			if (stepRunner.events[2].callstack.size() == 3)
+			{
+				expect(stepRunner.events[2].callstack[0].first.contains("top"));
+				expectEquals(stepRunner.events[2].callstack[0].second.line, topBreakpoint.line);
+				expect(stepRunner.events[2].callstack[1].first.contains("middle"));
+				expect(stepRunner.events[2].callstack[2].first.contains("leaf"));
+			}
+			expectEquals(stepRunner.events[3].line, makeStepBreakpoint("return value + 1").line);
+			expectEquals(stepRunner.events[4].line, makeStepBreakpoint("return value + 2").line);
+		}
+
+		beginTest("SNEX StepOver skips interpreted callees");
+		stepRunner.events.clear();
+		stepRunner.actions.add(ScriptedStepRunner::Action::StepOver);
+		expectEquals(stepSession->getObject()["top"].call<int>(3), 7);
+		expectEquals(stepRunner.events.size(), 2);
+		if (stepRunner.events.size() == 2)
+		{
+			expectEquals(stepRunner.events[1].line, makeStepBreakpoint("return value + 2").line);
+			expectEquals((int)stepRunner.events[1].callstack.size(), 1);
+		}
+
+		beginTest("SNEX explicit breakpoint interrupts StepOver");
+		stepSession->addUriBreakpoint(leafBreakpoint, sendNotificationSync);
+		stepRunner.events.clear();
+		stepRunner.actions.clear();
+		stepRunner.actions.add(ScriptedStepRunner::Action::StepOver);
+		expectEquals(stepSession->getObject()["top"].call<int>(3), 7);
+		expectEquals(stepRunner.events.size(), 2);
+		if (stepRunner.events.size() == 2)
+		{
+			expectEquals(stepRunner.events[1].line, leafBreakpoint.line);
+			expectEquals(stepRunner.events[1].errorMessage, String("Breakpoint hit"));
+		}
+
+		beginTest("SNEX explicit breakpoint interrupts StepOut");
+		stepRunner.events.clear();
+		stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
+		stepRunner.actions.add(ScriptedStepRunner::Action::StepOut);
+		expectEquals(stepSession->getObject()["top"].call<int>(3), 7);
+		expectEquals(stepRunner.events.size(), 3);
+		if (stepRunner.events.size() == 3)
+		{
+			expectEquals(stepRunner.events[2].line, leafBreakpoint.line);
+			expectEquals(stepRunner.events[2].errorMessage, String("Breakpoint hit"));
+		}
+
+		beginTest("SNEX StepInto follows loop checkpoints and StepOut exits the top frame");
+		stepRunner.events.clear();
+		stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
+		stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
+		stepRunner.actions.add(ScriptedStepRunner::Action::StepOut);
+		stepSession->addUriBreakpoint(makeStepBreakpoint("int result = 0"), sendNotificationSync);
+		expectEquals(stepSession->getObject()["loopTest"].call<int>(3), 3);
+		expectEquals(stepRunner.events.size(), 3);
+		if (stepRunner.events.size() == 3)
+		{
+			expectEquals(stepRunner.events[1].line, makeStepBreakpoint("while (result < x)").line);
+			expectEquals(stepRunner.events[2].line, makeStepBreakpoint("result += 1").line);
+		}
+		if (auto* stepEngine = dynamic_cast<snex::interpreter::Engine*>(
+			stepSession->getObject().getFunctionCollection()))
+			expect(stepEngine->getNextBreakpointAction() == ScriptedStepRunner::Action::Resume);
+
+		beginTest("SNEX StepInto treats native calls as opaque");
+		stepRunner.events.clear();
+		stepRunner.actions.clear();
+		stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
+		stepSession->addUriBreakpoint(makeStepBreakpoint("int value = Math.max"), sendNotificationSync);
+		expectEquals(stepSession->getObject()["nativeTest"].call<int>(3), 6);
+		expectEquals(stepRunner.events.size(), 2);
+		if (stepRunner.events.size() == 2)
+			expectEquals(stepRunner.events[1].line, makeStepBreakpoint("return value + 3").line);
+
+		stepSession->setThreadRunner(nullptr);
 #endif
 
 		beginTest("TypeInfo reads pointer values, not storage addresses");

@@ -191,16 +191,21 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 			breakpointCheckFlags.fetch_and(~kRequestedBreakpointFlag, std::memory_order_relaxed);
 	}
 	bool hasBreakpointChecks() const { return breakpointCheckFlags.load(std::memory_order_relaxed) != 0; }
-	// Set and read the next action on the execution worker, not on the UI thread.
-	void setNextBreakpointAction(UriBreakpoint::Owner::NextBreakpointAction action)
-	{
-		nextBreakpointAction = action;
 
-		if (action != UriBreakpoint::Owner::NextBreakpointAction::Resume)
-			breakpointCheckFlags.fetch_or(kPendingStepFlag, std::memory_order_relaxed);
-		else
-			breakpointCheckFlags.fetch_and(~kPendingStepFlag, std::memory_order_relaxed);
-	}
+	struct FunctionFrame
+	{
+		FunctionFrame(Engine& engine, const Statement& function);
+		~FunctionFrame();
+
+		Engine& engine;
+		FunctionFrame* caller;
+		const Statement& function;
+		const UriLocation* lastLocation = nullptr;
+		const uint64_t id;
+	};
+
+	// Set and read the next action on the execution worker, not on the UI thread.
+	void setNextBreakpointAction(UriBreakpoint::Owner::NextBreakpointAction action) override;
 	UriBreakpoint::Owner::NextBreakpointAction getNextBreakpointAction() const { return nextBreakpointAction; }
 	const Statement* resolveBreakpoint(const UriBreakpoint& bp) const;
 	// Attachment changes publish a snapshot; only the execution thread updates the resolved map.
@@ -218,6 +223,8 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 private:
 
 	void setResolvedBreakpoints(const Array<UriBreakpoint>& requested);
+	void onFunctionExit(const FunctionFrame& frame);
+	void attachBreakpointCallstack(UriError& event) const;
 
 	static constexpr unsigned int kRequestedBreakpointFlag = 1u;
 	static constexpr unsigned int kPendingStepFlag = 2u;
@@ -235,6 +242,10 @@ private:
 	UriLocationTree::Ptr locationTree;
 	Scope::Ptr rootScope;
 	std::atomic<unsigned int> breakpointCheckFlags { 0 };
+	FunctionFrame* currentFrame = nullptr;
+	uint64_t nextFrameId = 1;
+	uint64_t stepTargetFrameId = 0;
+	bool stepOutReady = false;
 	UriBreakpoint::Owner::NextBreakpointAction nextBreakpointAction = UriBreakpoint::Owner::NextBreakpointAction::Resume;
 	juce::CriticalSection pendingBreakpointLock;
 	Array<UriBreakpoint> pendingBreakpoints;

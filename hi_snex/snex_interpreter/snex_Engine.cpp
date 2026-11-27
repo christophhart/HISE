@@ -215,6 +215,75 @@ const Statement* Engine::resolveBreakpoint(const UriBreakpoint& bp) const
 	return best;
 }
 
+Engine::FunctionFrame::FunctionFrame(Engine& engine_, const Statement& function_):
+	engine(engine_),
+	caller(engine.currentFrame),
+	function(function_),
+	id(engine.nextFrameId++)
+{
+	engine.currentFrame = this;
+}
+
+Engine::FunctionFrame::~FunctionFrame()
+{
+	engine.onFunctionExit(*this);
+	engine.currentFrame = caller;
+}
+
+void Engine::setNextBreakpointAction(UriBreakpoint::Owner::NextBreakpointAction action)
+{
+	nextBreakpointAction = action;
+	stepTargetFrameId = currentFrame != nullptr ? currentFrame->id : 0;
+	stepOutReady = false;
+
+	if (action != UriBreakpoint::Owner::NextBreakpointAction::Resume)
+		breakpointCheckFlags.fetch_or(kPendingStepFlag, std::memory_order_relaxed);
+	else
+		breakpointCheckFlags.fetch_and(~kPendingStepFlag, std::memory_order_relaxed);
+}
+
+void Engine::onFunctionExit(const FunctionFrame& frame)
+{
+	using Action = UriBreakpoint::Owner::NextBreakpointAction;
+
+	if ((nextBreakpointAction == Action::StepOver || nextBreakpointAction == Action::StepOut) &&
+		stepTargetFrameId == frame.id)
+	{
+		if (frame.caller == nullptr)
+			setNextBreakpointAction(Action::Resume);
+		else
+		{
+			// A return without another checkpoint transfers the pending step to the caller.
+			stepTargetFrameId = frame.caller->id;
+			stepOutReady = true;
+		}
+	}
+	else if (nextBreakpointAction == Action::StepInto && frame.caller == nullptr)
+	{
+		setNextBreakpointAction(Action::Resume);
+	}
+}
+
+void Engine::attachBreakpointCallstack(UriError& event) const
+{
+	auto appendFrame = [&](auto&& append, const FunctionFrame* frame) -> void
+	{
+		if (frame == nullptr)
+			return;
+
+		append(append, frame->caller);
+
+		if (auto* function = frame->function.getTyped<nodes::Function>())
+		{
+			const UriLocation& frameLocation = frame->lastLocation != nullptr
+				? *frame->lastLocation : static_cast<const UriLocation&>(event);
+			event.callstack.push_back({ function->fData.id.toString(), frameLocation });
+		}
+	};
+
+	appendFrame(appendFrame, currentFrame);
+}
+
 void Engine::queueBreakpointUpdate(const Array<UriBreakpoint>& requested)
 {
 	const juce::ScopedLock lock(pendingBreakpointLock);
@@ -257,11 +326,28 @@ void Engine::refreshBreakpointsAtFunctionEntry()
 
 void Engine::beforeStatement(Statement* statement, const UriLocation& location)
 {
+	if (currentFrame != nullptr)
+		currentFrame->lastLocation = &location;
+
 	auto found = resolvedBreakpoints.find(statement);
 	const bool breakpointHit = found != resolvedBreakpoints.end() && found->second.enabled && found->second.breakOnHit;
-	const bool stepping = nextBreakpointAction == UriBreakpoint::Owner::NextBreakpointAction::StepInto ||
-		nextBreakpointAction == UriBreakpoint::Owner::NextBreakpointAction::StepOver ||
-		nextBreakpointAction == UriBreakpoint::Owner::NextBreakpointAction::StepOut;
+	using Action = UriBreakpoint::Owner::NextBreakpointAction;
+	bool stepping = false;
+
+	switch (nextBreakpointAction)
+	{
+	case Action::StepInto:
+		stepping = true;
+		break;
+	case Action::StepOver:
+		stepping = currentFrame != nullptr && currentFrame->id == stepTargetFrameId;
+		break;
+	case Action::StepOut:
+		stepping = stepOutReady && currentFrame != nullptr && currentFrame->id == stepTargetFrameId;
+		break;
+	default:
+		break;
+	}
 
 	if (!breakpointHit && !stepping)
 		return;
@@ -270,6 +356,7 @@ void Engine::beforeStatement(Statement* statement, const UriLocation& location)
 	event.fillLocation(location);
 	event.sourceType = UriError::Debug;
 	event.errorType = UriError::Breakpoint;
+	attachBreakpointCallstack(event);
 
 	getOwner().stopOnBreakpoint(event);
 	refreshBreakpointsAtFunctionEntry();
