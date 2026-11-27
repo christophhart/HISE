@@ -203,10 +203,11 @@ struct UriBreakpoint : public UriLocation
 	struct ThreadRunner
 	{
 		virtual ~ThreadRunner() = default;
-		virtual bool pauseAtBreakpoint(const hise::UriError& event) = 0;
+		virtual void pauseAtBreakpoint(Owner* e, const hise::UriError& event) = 0;
 		virtual void resumeBreakpoint(NextBreakpointAction nextAction) = 0;
 		virtual void enqueueBreakpointEvaluation(Owner* e, const UriLocation::WithExpression& expression,
 			const BreakpointEvaluator& callback) = 0;
+
 		JUCE_DECLARE_WEAK_REFERENCEABLE(ThreadRunner);
 	};
 
@@ -299,17 +300,14 @@ struct UriBreakpoint : public UriLocation
 		/** Override this method and return t if the breakpoint could be installed. */
 		virtual std::pair<AttachState, UriBreakpoint> attachBreakpoint(const UriBreakpoint& bp) = 0;
 
-		/** Override this method and implement moving the instruction pointer to the given location. 
-		
-			If the instruction marker needs to be moved to another location (eg. clipped to the current
-			function, return the actual location of the new pointer. 
-		*/
-		virtual UriLocation moveInstructionPointer(const UriBreakpoint& newLocation) = 0;
+		/** Forward an instruction-pointer move to the current executor, if available. */
+		UriLocation moveInstructionPointer(const UriBreakpoint& newLocation);
 
-		/** Override this method and implement the logic that handles the breakpoint suspension. */
-		virtual void stopOnBreakpoint(const UriError& e) = 0;
+		void stopOnBreakpoint(const UriError& e)
+		{
+			getThreadRunner()->pauseAtBreakpoint(this, e);
+		}
 
-		
 		void resumeExecution(NextBreakpointAction n) 
 		{
 			getThreadRunner()->resumeBreakpoint(n);
@@ -390,6 +388,12 @@ struct UriBreakpoint : public UriLocation
 		*   You can safely throw an UriError if the evaluation goes wrong.
 		*/
 		virtual var evaluateOnBreakpoint(const UriLocation::WithExpression& expression) = 0;
+
+		/** Override this and store this flag, then perform the task at the next statement execution. */
+		virtual void setNextBreakpointAction(NextBreakpointAction nextAction) = 0;
+
+		/** Move the instruction pointer within the active execution frame and return the resolved location. */
+		virtual UriLocation moveInstructionPointer(const UriBreakpoint& newLocation) = 0;
 
 		Owner& getOwner() { return owner; }
 

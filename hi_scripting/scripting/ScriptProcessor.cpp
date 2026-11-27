@@ -1564,41 +1564,6 @@ std::pair<UriBreakpoint::Owner::AttachState, UriBreakpoint> JavascriptProcessor:
 	return getScriptEngine()->attachBreakpoint(bp);
 }
 
-void JavascriptProcessor::stopOnBreakpoint(const UriError& location)
-{
-	jassert(location.errorType | UriError::ErrorType::Breakpoint);
-
-	auto mc = dynamic_cast<Processor*>(this)->getMainController();
-	auto c = mc->getKillStateHandler().getCurrentThread();
-
-	if (c == MainController::KillStateHandler::TargetThread::ScriptingThread ||
-		c == MainController::KillStateHandler::TargetThread::SampleLoadingThread ||
-		c == MainController::KillStateHandler::TargetThread::AudioThread)
-	{
-		auto n = Time::getMillisecondCounter();
-
-		MessageManager::callAsync([this]()
-			{
-				ScopedReadLock sl(getDebugLock());
-				getScriptEngine()->rebuildDebugInformation();
-				rebuild();
-			});
-
-		auto& jtp = mc->getJavascriptThreadPool();
-
-		JavascriptThreadPool::ScopedSleeper ss(jtp, this, location);
-
-		n = Time::getMillisecondCounter() - n;
-		getScriptEngine()->extendTimeout(n);
-	}
-	else
-	{
-		String message;
-		message << "Breakpoint in UI Thread";// at " << id << "(Line " << lineNumber << ")";
-		throw message;
-	}
-}
-
 void JavascriptProcessor::onUriBreakpointEvent(const UriBreakpoint& resolvedBreakpoint, const UriError& breakpointEvent)
 {
 	if (breakpointEvent.errorType == UriError::Blink)
@@ -2703,6 +2668,40 @@ void JavascriptThreadPool::resume(UriBreakpoint::Owner::NextBreakpointAction ste
 	notify();
 }
 
+void JavascriptThreadPool::pauseAtBreakpoint(UriBreakpoint::Owner* e, const hise::UriError& location)
+{
+	jassert(location.errorType | UriError::ErrorType::Breakpoint);
+
+	auto mc = getMainController();
+	auto c = mc->getKillStateHandler().getCurrentThread();
+
+	if (c == MainController::KillStateHandler::TargetThread::ScriptingThread ||
+		c == MainController::KillStateHandler::TargetThread::SampleLoadingThread ||
+		c == MainController::KillStateHandler::TargetThread::AudioThread)
+	{
+		HiseJavascriptEngine::TimeoutExtender te(dynamic_cast<HiseJavascriptEngine*>(e->getExecutor()));
+
+		if (auto jp = dynamic_cast<JavascriptProcessor*>(e))
+		{
+			MessageManager::callAsync([jp]()
+			{
+				ScopedReadLock sl(jp->getDebugLock());
+				jp->getScriptEngine()->rebuildDebugInformation();
+				jp->rebuild();
+			});
+		}
+
+		ScopedSleeper ss(*this, e, location);
+	}
+	else
+	{
+		String message;
+		message << "Breakpoint in UI Thread";// at " << id << "(Line " << lineNumber << ")";
+		throw message;
+	}
+
+}
+
 void JavascriptThreadPool::enqueueBreakpointEvaluation(UriBreakpoint::Owner* e, const UriLocation::WithExpression& expression, const UriBreakpoint::BreakpointEvaluator& callback)
 {
 	addJob(Task::Type::ReplEvaluation, dynamic_cast<JavascriptProcessor*>(e), [expression, callback](JavascriptProcessor* jp)
@@ -2744,13 +2743,13 @@ void JavascriptThreadPool::deactivateSleepUntilCompilation()
 	allowSleep = false;
 }
 
-JavascriptThreadPool::ScopedSleeper::ScopedSleeper(JavascriptThreadPool& p_, JavascriptProcessor* jp, const UriError& loc):
+JavascriptThreadPool::ScopedSleeper::ScopedSleeper(JavascriptThreadPool& p_, UriBreakpoint::Owner* o, const UriError& loc):
 	p(p_),
 	wasSleeping(p.isSleeping),
 	location(loc),
-	prevJp(p.currentSleeper)
+	prevSleeper(p.currentSleeper)
 {
-	p.currentSleeper = jp;
+	p.currentSleeper = o;
 
 	if (!p.allowSleep)
 	{
@@ -2808,16 +2807,16 @@ JavascriptThreadPool::ScopedSleeper::ScopedSleeper(JavascriptThreadPool& p_, Jav
 
 void JavascriptThreadPool::ScopedSleeper::sendMessage(bool on)
 {
-	auto jp = p.currentSleeper;
+	auto breakpointOwner = p.currentSleeper;
 
-	if (messageSent || jp == nullptr)
+	if (messageSent || breakpointOwner == nullptr)
 		return;
 
-	jassert(jp != nullptr);
+	jassert(breakpointOwner != nullptr);
 
 	if (on)
 	{
-		jp->sendUriBreakpointEvent(location);
+		breakpointOwner->sendUriBreakpointEvent(location);
 		
 		if (p.customOnBreakFunction)
 			p.customOnBreakFunction();
@@ -2825,8 +2824,11 @@ void JavascriptThreadPool::ScopedSleeper::sendMessage(bool on)
 		
 	else
 	{
-		jp->sendUriBreakpointEvent(UriError::ok());
-		jp->getScriptEngine()->stopAtNextStatement(p.stepToNext);
+		breakpointOwner->sendUriBreakpointEvent(UriError::ok());
+
+		if (auto executor = breakpointOwner->getExecutor())
+			executor->setNextBreakpointAction(p.stepToNext);
+
 		p.stepToNext = UriBreakpoint::Owner::NextBreakpointAction::Resume;
 	}
 
@@ -2855,7 +2857,7 @@ void JavascriptThreadPool::ScopedSleeper::sendMessage(bool on)
 JavascriptThreadPool::ScopedSleeper::~ScopedSleeper()
 {
 	p.isSleeping = wasSleeping;
-	p.currentSleeper = prevJp;
+	p.currentSleeper = prevSleeper;
 	// These are deactivated so that other events are added to the queue, time will tell if that's a good idea...
 	//p.lowPriorityQueue.clear();
 	//p.highPriorityQueue.clear();

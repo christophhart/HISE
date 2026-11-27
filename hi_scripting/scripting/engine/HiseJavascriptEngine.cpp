@@ -1130,12 +1130,10 @@ void HiseJavascriptEngine::setCallStackEnabled(bool shouldBeEnabled)
 	root->setCallStackEnabled(shouldBeEnabled);
 }
 
-void HiseJavascriptEngine::stopAtNextStatement(UriBreakpoint::Owner::NextBreakpointAction value)
+void HiseJavascriptEngine::setNextBreakpointAction(UriBreakpoint::Owner::NextBreakpointAction value)
 {
 	root->breakpointState.stopAtNextStatement = value;
 }
-
-
 
 void HiseJavascriptEngine::registerApiClass(ApiClass *apiClass)
 {

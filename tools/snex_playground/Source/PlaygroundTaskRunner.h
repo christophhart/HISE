@@ -25,7 +25,7 @@ public:
 	bool shouldCancelExecution() const;
 
 	void onBackendSelection(bool useInterpreter) override;
-	bool pauseAtBreakpoint(const hise::UriError& event) override;
+	void pauseAtBreakpoint(UriBreakpoint::Owner* o, const hise::UriError& event) override;
 	void resumeBreakpoint(UriBreakpoint::Owner::NextBreakpointAction a) override;
 	void enqueueBreakpointEvaluation(UriBreakpoint::Owner* owner, const hise::UriLocation::WithExpression& expression,
 		const UriBreakpoint::BreakpointEvaluator& callback) override;
@@ -33,13 +33,14 @@ public:
 private:
 	struct ScopedBreakpointSleeper
 	{
-		ScopedBreakpointSleeper(PlaygroundTaskRunner& runner, const hise::UriError& event);
+		ScopedBreakpointSleeper(PlaygroundTaskRunner& runner, UriBreakpoint::Owner* newSleeper, const hise::UriError& event);
 		~ScopedBreakpointSleeper();
 
 		void sendMessage(bool on);
 
 		PlaygroundTaskRunner& runner;
 		hise::UriError location;
+		UriBreakpoint::Owner* prevOwner;
 		bool messageSent = false;
 	};
 
@@ -83,7 +84,8 @@ private:
 	bool breakpointPause = false;
 
 	bool resumeRequested = false;
-	UriBreakpoint::Owner::NextBreakpointAction resumeAction = UriBreakpoint::Owner::NextBreakpointAction::numNextActions;
+	WeakReference<UriBreakpoint::Owner> currentSleeper;
+	UriBreakpoint::Owner::NextBreakpointAction resumeAction = UriBreakpoint::Owner::NextBreakpointAction::Resume;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlaygroundTaskRunner);
 };

@@ -681,10 +681,9 @@ public:
 
 			struct ResumeImmediately : snex::UriBreakpoint::ThreadRunner
 			{
-				bool pauseAtBreakpoint(const hise::UriError&) override
+				void pauseAtBreakpoint(UriBreakpoint::Owner*, const hise::UriError&) override
 				{
 					++hits;
-					return true;
 				}
 
 				void resumeBreakpoint(UriBreakpoint::Owner::NextBreakpointAction) override {}
@@ -710,10 +709,10 @@ public:
 			if (engine != nullptr)
 			{
 				using Action = hise::UriBreakpoint::Owner::NextBreakpointAction;
-				session->setNextBreakpointActionOnWorker(Action::StepInto);
+				engine->setNextBreakpointAction(Action::StepInto);
 				expect(engine->getNextBreakpointAction() == Action::StepInto);
 				expect(engine->hasBreakpointChecks());
-				session->setNextBreakpointActionOnWorker(Action::Resume);
+				engine->setNextBreakpointAction(Action::Resume);
 				expect(engine->getNextBreakpointAction() == Action::Resume);
 			}
 

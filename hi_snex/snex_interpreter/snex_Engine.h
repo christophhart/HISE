@@ -178,10 +178,11 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 	ValueTree getDataLayout(int dataIndex) const override;
 
 	var evaluateOnBreakpoint(const UriLocation::WithExpression& expression) override;
+	UriLocation moveInstructionPointer(const UriBreakpoint&) override { return {}; }
 
 	jit::GlobalScope* getGlobalScope() { return &globalScope; }
 	UriLocationTree::Ptr getLocationTree() const { return locationTree; }
-	void setBreakpointOwner(UriBreakpoint::Owner* owner) { breakpointOwner = owner; }
+
 	void setBreakpointChecksEnabled(bool enabled)
 	{
 		if (enabled)
@@ -233,7 +234,6 @@ private:
 	Statement::Ptr rootTree;
 	UriLocationTree::Ptr locationTree;
 	Scope::Ptr rootScope;
-	WeakReference<UriBreakpoint::Owner> breakpointOwner;
 	std::atomic<unsigned int> breakpointCheckFlags { 0 };
 	UriBreakpoint::Owner::NextBreakpointAction nextBreakpointAction = UriBreakpoint::Owner::NextBreakpointAction::Resume;
 	juce::CriticalSection pendingBreakpointLock;

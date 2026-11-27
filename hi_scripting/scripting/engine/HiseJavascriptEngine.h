@@ -301,17 +301,14 @@ public:
 
 	void setCallStackEnabled(bool shouldBeEnabled);
 
-	void stopAtNextStatement(UriBreakpoint::Owner::NextBreakpointAction value);
+	void setNextBreakpointAction(UriBreakpoint::Owner::NextBreakpointAction value) override;
 
 	void clearRuntimeBreakpoints();
 
 	void attachCallstack(UriError& e) const;
 
 	var evaluateOnBreakpoint(const UriLocation::WithExpression& expression) override;
-	
-	
-
-	UriLocation moveInstructionPointer(const UriBreakpoint& newLocation);
+	UriLocation moveInstructionPointer(const UriBreakpoint& newLocation) override;
 
 	std::pair<UriBreakpoint::Owner::AttachState, UriBreakpoint> attachBreakpoint(const UriBreakpoint& bp);
 

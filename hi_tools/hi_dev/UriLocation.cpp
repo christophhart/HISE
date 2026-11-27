@@ -699,6 +699,14 @@ UriBreakpoint::Owner::~Owner()
 	listeners.clear();
 }
 
+UriLocation UriBreakpoint::Owner::moveInstructionPointer(const UriBreakpoint& newLocation)
+{
+	if (auto* executor = getExecutor())
+		return executor->moveInstructionPointer(newLocation);
+
+	return {};
+}
+
 /** Adds a breakpoint to this owner and sends a message to its registered listeners. */
 std::pair<UriBreakpoint::Owner::AttachState, UriBreakpoint> UriBreakpoint::Owner::addUriBreakpoint(const UriBreakpoint& newBreakpoint, NotificationType n)
 {

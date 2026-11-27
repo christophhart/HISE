@@ -190,8 +190,6 @@ struct NullDebugOwner : public hise::UriBreakpoint::Owner
 	{
 		return { AttachState::Unresolved, bp };
 	}
-	hise::UriLocation moveInstructionPointer(const hise::UriBreakpoint&) override { return {}; }
-	void stopOnBreakpoint(const hise::UriError& event) override { throw event; }
 };
 
 /** The global scope that is passed to the compiler and contains the global variables

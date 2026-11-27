@@ -155,12 +155,15 @@ bool PlaygroundTaskRunner::pauseAtCheckpoint()
 	}
 }
 
-PlaygroundTaskRunner::ScopedBreakpointSleeper::ScopedBreakpointSleeper(
-	PlaygroundTaskRunner& runner_, const hise::UriError& event) : runner(runner_), location(event)
+PlaygroundTaskRunner::ScopedBreakpointSleeper::ScopedBreakpointSleeper(PlaygroundTaskRunner& runner_, UriBreakpoint::Owner* o, const hise::UriError& event):
+  runner(runner_),
+  location(event),
+  prevOwner(runner.currentSleeper)
 {
 	{
 		const juce::ScopedLock lock(runner.queueLock);
 		runner.breakpointPause = true;
+		runner.currentSleeper = o;
 		runner.paused = true;
 		runner.resumeAction = UriBreakpoint::Owner::NextBreakpointAction::Resume;
 	}
@@ -174,36 +177,52 @@ PlaygroundTaskRunner::ScopedBreakpointSleeper::~ScopedBreakpointSleeper()
 
 	const juce::ScopedLock lock(runner.queueLock);
 	runner.breakpointPause = false;
+	runner.currentSleeper = prevOwner;
 }
 
 void PlaygroundTaskRunner::ScopedBreakpointSleeper::sendMessage(bool on)
 {
-	if (messageSent)
+	auto breakpointOwner = runner.currentSleeper;
+
+	if (messageSent || breakpointOwner == nullptr)
 		return;
 
-	if (on)
-	{
-		runner.session->postBreakpointEvent(location);
-		return;
-	}
+	jassert(breakpointOwner != nullptr);
 
-	auto action = UriBreakpoint::Owner::NextBreakpointAction::Resume;
+	const auto event = on ? location : UriError::ok();
+	MessageManager::callAsync([breakpointOwner, event]()
 	{
-		const juce::ScopedLock lock(runner.queueLock);
-		if (!runner.cancelExecution && !runner.stopping)
-			action = runner.resumeAction;
-		runner.resumeAction = UriBreakpoint::Owner::NextBreakpointAction::Resume;
-	}
+		if (auto* owner = breakpointOwner.get())
+			owner->sendUriBreakpointEvent(event);
+	});
 
-	runner.session->postBreakpointEvent(hise::UriError::ok());
-	runner.session->setNextBreakpointActionOnWorker(action);
-	messageSent = true;
+	if (!on)
+	{
+		UriBreakpoint::Owner::NextBreakpointAction action;
+		{
+			const juce::ScopedLock lock(runner.queueLock);
+			action = runner.cancelExecution || runner.stopping
+				? UriBreakpoint::Owner::NextBreakpointAction::Resume : runner.resumeAction;
+			runner.resumeAction = UriBreakpoint::Owner::NextBreakpointAction::Resume;
+		}
+
+		if (auto executor = breakpointOwner->getExecutor())
+			executor->setNextBreakpointAction(action);
+
+		messageSent = true;
+	}
 }
 
-bool PlaygroundTaskRunner::pauseAtBreakpoint(const hise::UriError& event)
+void PlaygroundTaskRunner::pauseAtBreakpoint(UriBreakpoint::Owner* o, const hise::UriError& event)
 {
-	ScopedBreakpointSleeper sleeper(*this, event);
-	return pauseAtCheckpoint();
+	bool shouldResume;
+	{
+		ScopedBreakpointSleeper sleeper(*this, o, event);
+		shouldResume = pauseAtCheckpoint();
+	}
+
+	if (!shouldResume)
+		throw event;
 }
 
 void PlaygroundTaskRunner::resumeBreakpoint(UriBreakpoint::Owner::NextBreakpointAction a) 

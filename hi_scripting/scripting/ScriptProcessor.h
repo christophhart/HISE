@@ -629,19 +629,6 @@ public:
 
 	std::pair<AttachState, UriBreakpoint> attachBreakpoint(const UriBreakpoint& bp) override;
 
-	/** Override this method and implement moving the instruction pointer to the given location.
-
-		If the instruction marker needs to be moved to another location (eg. clipped to the current
-		function, return the actual location of the new pointer.
-	*/
-	UriLocation moveInstructionPointer(const UriBreakpoint& newLocation) override
-	{
-		return getScriptEngine()->moveInstructionPointer(newLocation);
-	}
-
-	/** Override this method and implement the logic that handles the breakpoint suspension. */
-	void stopOnBreakpoint(const UriError& e) override;
-
 	void onUriBreakpointEvent(const UriBreakpoint& resolvedBreakpoint, const UriError& breakpointEvent) override;
 
 #endif
@@ -969,11 +956,7 @@ public:
 
 	void resume(UriBreakpoint::NextBreakpointAction stepToNext);
 
-	bool pauseAtBreakpoint(const hise::UriError& event) override 
-	{
-		jassertfalse;
-		return false;
-	}
+	void pauseAtBreakpoint(UriBreakpoint::Owner* e, const hise::UriError& event) override;
 
 	void resumeBreakpoint(UriBreakpoint::NextBreakpointAction nextAction) override
 	{
@@ -1005,7 +988,7 @@ public:
 
 	struct ScopedSleeper
 	{
-		ScopedSleeper(JavascriptThreadPool& p_, JavascriptProcessor* jp, const UriError& loc);
+		ScopedSleeper(JavascriptThreadPool& p_, UriBreakpoint::Owner* currentSleeper, const UriError& loc);
 
 		void sendMessage(bool on);
 
@@ -1013,7 +996,7 @@ public:
 
 		const UriError location;
 		JavascriptThreadPool& p;
-		JavascriptProcessor* prevJp;
+		UriBreakpoint::Owner* prevSleeper;
 		const bool wasSleeping;
 		bool messageSent = false;
 	};
@@ -1087,7 +1070,7 @@ private:
 	UriBreakpoint::Owner::NextBreakpointAction stepToNext = UriBreakpoint::Owner::NextBreakpointAction::Resume;
 	bool allowSleep = true;
 
-	WeakReference<JavascriptProcessor> currentSleeper;
+	WeakReference<UriBreakpoint::Owner> currentSleeper;
 
 	ScopedPointer<GlobalServer> globalServer;
 

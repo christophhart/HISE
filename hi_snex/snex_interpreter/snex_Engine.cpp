@@ -269,13 +269,8 @@ void Engine::beforeStatement(Statement* statement, const UriLocation& location)
 		event.sourceType = UriError::Debug;
 		event.errorType = UriError::Breakpoint;
 
-		if (auto* owner = breakpointOwner.get())
-		{
-			owner->stopOnBreakpoint(event);
-
-			// Edits made while paused become visible before the next statement.
-			refreshBreakpointsAtFunctionEntry();
-		}
+		getOwner().stopOnBreakpoint(event);
+		refreshBreakpointsAtFunctionEntry();
 	}
 
 	auto found = resolvedBreakpoints.find(statement);
@@ -288,13 +283,8 @@ void Engine::beforeStatement(Statement* statement, const UriLocation& location)
 	event.sourceType = UriError::Debug;
 	event.errorType = UriError::Breakpoint;
 
-	if (auto* owner = breakpointOwner.get())
-	{
-		owner->stopOnBreakpoint(event);
-
-		// Edits made while paused become visible before the next statement.
-		refreshBreakpointsAtFunctionEntry();
-	}
+	getOwner().stopOnBreakpoint(event);
+	refreshBreakpointsAtFunctionEntry();
 }
 
 Array<jit::NamespacedIdentifier> Engine::getFunctionIds() const

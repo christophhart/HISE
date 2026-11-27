@@ -130,7 +130,7 @@ Result SnexSession::compile(const String& sourceSnapshot)
 		if (auto* engine = dynamic_cast<interpreter::Engine*>(interpreterObject.getFunctionCollection()))
 		{
 			setExecutor(engine);
-			engine->setBreakpointOwner(this);
+			
 			{
 				const juce::ScopedLock lock(breakpointLock);
 				if (currentInterpreter != nullptr)
@@ -193,32 +193,6 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	}
 
 	return lastResult;
-}
-
-void SnexSession::postBreakpointEvent(const hise::UriError& event)
-{
-	WeakReference<SnexSession> weakThis(this);
-	MessageManager::callAsync([weakThis, event]()
-	{
-		if (auto* session = weakThis.get())
-			session->sendUriBreakpointEvent(event);
-	});
-}
-
-void SnexSession::setNextBreakpointActionOnWorker(NextBreakpointAction action)
-{
-#if SNEX_INTERPRETER_BACKEND
-	ReferenceCountedObjectPtr<interpreter::Engine> engine;
-	{
-		const juce::ScopedLock lock(breakpointLock);
-		engine = currentInterpreter;
-	}
-
-	if (engine != nullptr)
-		engine->setNextBreakpointAction(action);
-#else
-	ignoreUnused(action);
-#endif
 }
 
 std::pair<SnexSession::AttachState, hise::UriBreakpoint> SnexSession::attachBreakpoint(const hise::UriBreakpoint& bp)
@@ -297,16 +271,6 @@ void SnexSession::refreshBreakpointAttachments()
 	});
 }
 
-void SnexSession::stopOnBreakpoint(const hise::UriError& event)
-{
-#if SNEX_INTERPRETER_BACKEND
-	if (!stopAtBreakpoint(event))
-		throw event;
-#else
-	ignoreUnused(event);
-#endif
-}
-
 #if SNEX_INTERPRETER_BACKEND
 void SnexSession::updateBreakpointChecksUnderLock()
 {
@@ -330,11 +294,6 @@ void SnexSession::updateBreakpointChecksUnderLock()
 
 	currentInterpreter->queueBreakpointUpdate(isUsingInterpreter() ? requestedBreakpoints : Array<hise::UriBreakpoint>());
 	currentInterpreter->setBreakpointChecksEnabled(hasExecutableBreakpoint);
-}
-
-bool SnexSession::stopAtBreakpoint(const hise::UriError& event)
-{
-	return getThreadRunner()->pauseAtBreakpoint(event);
 }
 
 #endif

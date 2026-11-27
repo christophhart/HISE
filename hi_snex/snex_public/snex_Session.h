@@ -105,13 +105,9 @@ public:
 		backendListeners.removeAllInstancesOf(l);
 	}
 
-	void postBreakpointEvent(const hise::UriError& event);
-	void setNextBreakpointActionOnWorker(NextBreakpointAction action);
 	std::pair<AttachState, hise::UriBreakpoint> attachBreakpoint(const hise::UriBreakpoint& bp) override;
 	void onUriBreakpointChange(const hise::UriBreakpoint& bp, UriBreakpointListener::ChangeType changeType) override;
 	void onBreakpointClear() override;
-	UriLocation moveInstructionPointer(const hise::UriBreakpoint&) override { return {}; }
-	void stopOnBreakpoint(const hise::UriError& event) override;
 	
 	struct SnexErrorLogger : public UriErrorLogger
 	{
@@ -137,15 +133,11 @@ private:
 #if SNEX_INTERPRETER_BACKEND
 	// Caller holds breakpointLock; the execution worker owns the resolved statement map.
 	void updateBreakpointChecksUnderLock();
-	bool stopAtBreakpoint(const hise::UriError& event);
 #endif
 
 	Array<WeakReference<BackendSelectionListener>> backendListeners;
 	mutable juce::CriticalSection breakpointLock;
 	Array<hise::UriBreakpoint> requestedBreakpoints;
-#if SNEX_INTERPRETER_BACKEND
-	ReferenceCountedObjectPtr<interpreter::Engine> currentInterpreter;
-#endif
 
 	String processorId;
 	std::unique_ptr<CodeProvider> source;
@@ -154,6 +146,9 @@ private:
 	juce::ReadWriteLock executionLock;
 	jit::GlobalScope scope;
 	JitObject interpreterObject, jitObject;
+#if SNEX_INTERPRETER_BACKEND
+	ReferenceCountedObjectPtr<interpreter::Engine> currentInterpreter;
+#endif
 	jit::ComplexType::Ptr mainClassType;
 	Result lastResult = Result::ok();
 	WeakReference<ExternalDataHolder> externalData;
