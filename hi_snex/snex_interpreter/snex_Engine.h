@@ -153,14 +153,6 @@ struct Engine: public snex::jit::FunctionCollectionBase
 		String callstackId;
 	};
 
-	struct BreakpointClient
-	{
-		virtual ~BreakpointClient() = default;
-		virtual bool stopAtBreakpoint(const UriError& event) = 0;
-		virtual void refreshBreakpoints(Engine& engine) = 0;
-		JUCE_DECLARE_WEAK_REFERENCEABLE(BreakpointClient);
-	};
-
 	// Base interfaces ==================================================================================
 
 	// Forward declarations ===============================================================================
@@ -188,15 +180,31 @@ struct Engine: public snex::jit::FunctionCollectionBase
 
 	jit::GlobalScope* getGlobalScope() { return &globalScope; }
 	UriLocationTree::Ptr getLocationTree() const { return locationTree; }
-	void setBreakpointClient(BreakpointClient* client) { breakpointClient = client; }
-	void setBreakpointChecksEnabled(bool enabled) { breakpointChecksEnabled.store(enabled, std::memory_order_relaxed); }
-	bool hasBreakpointChecks() const { return breakpointChecksEnabled.load(std::memory_order_relaxed); }
+	void setBreakpointOwner(UriBreakpoint::Owner* owner) { breakpointOwner = owner; }
+	void setBreakpointChecksEnabled(bool enabled)
+	{
+		if (enabled)
+			breakpointCheckFlags.fetch_or(kRequestedBreakpointFlag, std::memory_order_relaxed);
+		else
+			breakpointCheckFlags.fetch_and(~kRequestedBreakpointFlag, std::memory_order_relaxed);
+	}
+	bool hasBreakpointChecks() const { return breakpointCheckFlags.load(std::memory_order_relaxed) != 0; }
+	// Set and read the next action on the execution worker, not on the UI thread.
+	void setNextBreakpointAction(UriBreakpoint::Owner::NextBreakpointAction action)
+	{
+		nextBreakpointAction = action;
+
+		if (action != UriBreakpoint::Owner::NextBreakpointAction::Resume)
+			breakpointCheckFlags.fetch_or(kPendingStepFlag, std::memory_order_relaxed);
+		else
+			breakpointCheckFlags.fetch_and(~kPendingStepFlag, std::memory_order_relaxed);
+	}
+	UriBreakpoint::Owner::NextBreakpointAction getNextBreakpointAction() const { return nextBreakpointAction; }
 	const Statement* resolveBreakpoint(const UriBreakpoint& bp) const;
-	void setResolvedBreakpoints(const Array<UriBreakpoint>& requested);
+	// Attachment changes publish a snapshot; only the execution thread updates the resolved map.
+	void queueBreakpointUpdate(const Array<UriBreakpoint>& requested);
 	void refreshBreakpointsAtFunctionEntry();
 	void beforeStatement(Statement* statement, const UriLocation& location);
-	uint64_t getBreakpointRevision() const { return breakpointRevision; }
-	void setBreakpointRevision(uint64_t revision) { breakpointRevision = revision; }
 
 	jit::FunctionData resolveInterpretedFunctionCall(const jit::FunctionData& fd,
 		const jit::StructType* receiverType = nullptr);
@@ -207,6 +215,10 @@ struct Engine: public snex::jit::FunctionCollectionBase
 
 private:
 
+	void setResolvedBreakpoints(const Array<UriBreakpoint>& requested);
+
+	static constexpr unsigned int kRequestedBreakpointFlag = 1u;
+	static constexpr unsigned int kPendingStepFlag = 2u;
 	static bool useIndex;
 
 	friend class snex::interpreter::ExpressionTreeBuilder;
@@ -220,10 +232,13 @@ private:
 	Statement::Ptr rootTree;
 	UriLocationTree::Ptr locationTree;
 	Scope::Ptr rootScope;
-	WeakReference<BreakpointClient> breakpointClient;
-	std::atomic<bool> breakpointChecksEnabled { false };
+	WeakReference<UriBreakpoint::Owner> breakpointOwner;
+	std::atomic<unsigned int> breakpointCheckFlags { 0 };
+	UriBreakpoint::Owner::NextBreakpointAction nextBreakpointAction = UriBreakpoint::Owner::NextBreakpointAction::Resume;
+	juce::CriticalSection pendingBreakpointLock;
+	Array<UriBreakpoint> pendingBreakpoints;
+	std::atomic<bool> breakpointUpdatePending { false };
 	std::unordered_map<const Statement*, UriBreakpoint> resolvedBreakpoints;
-	uint64_t breakpointRevision = 0;
 
 	jit::GlobalScope& globalScope;
 };

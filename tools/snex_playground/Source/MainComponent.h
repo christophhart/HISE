@@ -45,8 +45,6 @@ private:
 	std::unique_ptr<PlaygroundTestController> testController;
 	std::unique_ptr<PlaygroundTaskRunner> taskRunner;
 	std::unique_ptr<SnexSessionEditor> sessionEditor;
-	TextButton pauseButton { "Pause next test" };
-	TextButton resumeButton { "Resume" };
 	OpenGLContext context;
     
 

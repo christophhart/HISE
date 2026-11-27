@@ -55,11 +55,7 @@ MainComponent::MainComponent()
 	sessionEditor = std::make_unique<SnexSessionEditor>(session, sourceProvider->getDocument());
 	sessionEditor->onSelectFile = [this]() { selectFile(); };
 	sessionEditor->onCompileRequested = [this](const String& snapshot) { taskRunner->compile(snapshot); };
-	pauseButton.onClick = [this]() { taskRunner->pauseBeforeNextTest(); };
-	resumeButton.onClick = [this]() { taskRunner->resume(); };
 	addAndMakeVisible(*sessionEditor);
-	addAndMakeVisible(pauseButton);
-	addAndMakeVisible(resumeButton);
 	context.attachTo(*sessionEditor);
 	setSize(1024, 768);
 }
@@ -105,8 +101,5 @@ void MainComponent::paint(Graphics& g)
 void MainComponent::resized()
 {
 	auto area = getLocalBounds();
-	auto toolbar = area.removeFromTop(28);
-	resumeButton.setBounds(toolbar.removeFromRight(90).reduced(2));
-	pauseButton.setBounds(toolbar.removeFromRight(132).reduced(2));
 	sessionEditor->setBounds(area);
 }

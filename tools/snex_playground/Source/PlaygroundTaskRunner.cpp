@@ -93,24 +93,6 @@ void PlaygroundTaskRunner::onBackendSelection(bool)
 	enqueueTest(currentGeneration, snapshot);
 }
 
-void PlaygroundTaskRunner::pauseBeforeNextTest()
-{
-	const juce::ScopedLock lock(queueLock);
-	pauseNextTest = true;
-	resumeRequested = false;
-}
-
-void PlaygroundTaskRunner::resume()
-{
-	{
-		const juce::ScopedLock lock(queueLock);
-		pauseNextTest = false;
-		resumeRequested = paused;
-	}
-
-	notify();
-}
-
 bool PlaygroundTaskRunner::isPaused() const
 {
 	const juce::ScopedLock lock(queueLock);
@@ -154,27 +136,74 @@ bool PlaygroundTaskRunner::pauseAtCheckpoint()
 	}
 }
 
-bool PlaygroundTaskRunner::pauseAtBreakpoint(const std::function<void()>& onPaused)
+PlaygroundTaskRunner::ScopedBreakpointSleeper::ScopedBreakpointSleeper(
+	PlaygroundTaskRunner& runner_, const hise::UriError& event) : runner(runner_), location(event)
 {
 	{
-		const juce::ScopedLock lock(queueLock);
-		breakpointPause = true;
-		paused = true;
+		const juce::ScopedLock lock(runner.queueLock);
+		runner.breakpointPause = true;
+		runner.paused = true;
+		runner.resumeAction = UriBreakpoint::Owner::NextBreakpointAction::Resume;
 	}
 
-	onPaused();
-	auto resumed = pauseAtCheckpoint();
+	sendMessage(true);
+}
 
+PlaygroundTaskRunner::ScopedBreakpointSleeper::~ScopedBreakpointSleeper()
+{
+	sendMessage(false);
+
+	const juce::ScopedLock lock(runner.queueLock);
+	runner.breakpointPause = false;
+}
+
+void PlaygroundTaskRunner::ScopedBreakpointSleeper::sendMessage(bool on)
+{
+	if (messageSent)
+		return;
+
+	if (on)
+	{
+		runner.session->postBreakpointEvent(location);
+		return;
+	}
+
+	auto action = UriBreakpoint::Owner::NextBreakpointAction::Resume;
+	{
+		const juce::ScopedLock lock(runner.queueLock);
+		if (!runner.cancelExecution && !runner.stopping)
+			action = runner.resumeAction;
+		runner.resumeAction = UriBreakpoint::Owner::NextBreakpointAction::Resume;
+	}
+
+	runner.session->postBreakpointEvent(hise::UriError::ok());
+	runner.session->setNextBreakpointActionOnWorker(action);
+	messageSent = true;
+}
+
+bool PlaygroundTaskRunner::pauseAtBreakpoint(const hise::UriError& event)
+{
+	ScopedBreakpointSleeper sleeper(*this, event);
+	return pauseAtCheckpoint();
+}
+
+void PlaygroundTaskRunner::resumeBreakpoint(UriBreakpoint::Owner::NextBreakpointAction a) 
+{ 
 	{
 		const juce::ScopedLock lock(queueLock);
-		breakpointPause = false;
+		if (!paused || !breakpointPause || stopping)
+			return;
+
+		pauseNextTest = false;
+		resumeRequested = true;
+		resumeAction = a;
 	}
 
-	return resumed;
+	notify();
 }
 
 void PlaygroundTaskRunner::enqueueBreakpointEvaluation(const hise::UriLocation::WithExpression& expression,
-	const snex::SnexSession::BreakpointEvaluator& callback)
+	const UriBreakpoint::BreakpointEvaluator& callback)
 {
 	{
 		const juce::ScopedLock lock(queueLock);

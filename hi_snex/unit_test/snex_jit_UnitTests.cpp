@@ -679,18 +679,17 @@ public:
 		{
 			expectEquals(attached.second.line, breakpoint.line);
 
-			struct ResumeImmediately : snex::SnexSession::BreakpointExecutor
+			struct ResumeImmediately : snex::UriBreakpoint::ThreadRunner
 			{
-				bool pauseAtBreakpoint(const std::function<void()>& onPaused) override
+				bool pauseAtBreakpoint(const hise::UriError&) override
 				{
 					++hits;
-					onPaused();
 					return true;
 				}
 
-				void resumeBreakpoint() override {}
+				void resumeBreakpoint(UriBreakpoint::Owner::NextBreakpointAction) override {}
 				void enqueueBreakpointEvaluation(const hise::UriLocation::WithExpression&,
-					const snex::SnexSession::BreakpointEvaluator&) override {}
+					const UriBreakpoint::BreakpointEvaluator&) override {}
 				int hits = 0;
 			} executor;
 
@@ -705,6 +704,19 @@ public:
 			expect(reattached.first == hise::UriBreakpoint::Owner::AttachState::OK);
 			expectEquals(session->getObject()["test"].call<int>(4), 6);
 			expectEquals(executor.hits, 2);
+
+			auto* engine = dynamic_cast<snex::interpreter::Engine*>(session->getObject().getFunctionCollection());
+			expect(engine != nullptr);
+			if (engine != nullptr)
+			{
+				using Action = hise::UriBreakpoint::Owner::NextBreakpointAction;
+				session->setNextBreakpointActionOnWorker(Action::StepInto);
+				expect(engine->getNextBreakpointAction() == Action::StepInto);
+				expect(engine->hasBreakpointChecks());
+				session->setNextBreakpointActionOnWorker(Action::Resume);
+				expect(engine->getNextBreakpointAction() == Action::Resume);
+			}
+
 			session->setBreakpointExecutor(nullptr);
 		}
 		else

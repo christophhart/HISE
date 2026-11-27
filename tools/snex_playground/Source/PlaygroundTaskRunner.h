@@ -9,7 +9,7 @@
  */
 class PlaygroundTaskRunner : private juce::Thread,
 	public snex::SnexSession::BackendSelectionListener,
-	public snex::SnexSession::BreakpointExecutor
+	public UriBreakpoint::ThreadRunner
 {
 public:
 	PlaygroundTaskRunner(snex::SnexSession::Ptr session_, PlaygroundCodeProvider& provider_,
@@ -18,8 +18,6 @@ public:
 
 	void compile(const juce::String& snapshot);
 	void sourceChanged(const juce::File& file, const juce::String& snapshot);
-	void pauseBeforeNextTest();
-	void resume();
 	bool isPaused() const;
 
 	// The worker can be paused before a test or at an interpreter breakpoint.
@@ -27,12 +25,24 @@ public:
 	bool shouldCancelExecution() const;
 
 	void onBackendSelection(bool useInterpreter) override;
-	bool pauseAtBreakpoint(const std::function<void()>& onPaused) override;
-	void resumeBreakpoint() override { resume(); }
+	bool pauseAtBreakpoint(const hise::UriError& event) override;
+	void resumeBreakpoint(UriBreakpoint::Owner::NextBreakpointAction a) override;
 	void enqueueBreakpointEvaluation(const hise::UriLocation::WithExpression& expression,
-		const snex::SnexSession::BreakpointEvaluator& callback) override;
+		const UriBreakpoint::BreakpointEvaluator& callback) override;
 
 private:
+	struct ScopedBreakpointSleeper
+	{
+		ScopedBreakpointSleeper(PlaygroundTaskRunner& runner, const hise::UriError& event);
+		~ScopedBreakpointSleeper();
+
+		void sendMessage(bool on);
+
+		PlaygroundTaskRunner& runner;
+		hise::UriError location;
+		bool messageSent = false;
+	};
+
 	struct CompileJob
 	{
 		juce::String source;
@@ -49,7 +59,7 @@ private:
 	struct EvaluationJob
 	{
 		hise::UriLocation::WithExpression expression;
-		snex::SnexSession::BreakpointEvaluator callback;
+		hise::UriBreakpoint::BreakpointEvaluator callback;
 	};
 
 	void run() override;
@@ -70,7 +80,9 @@ private:
 	bool pauseNextTest = false;
 	bool paused = false;
 	bool breakpointPause = false;
+
 	bool resumeRequested = false;
+	UriBreakpoint::Owner::NextBreakpointAction resumeAction = UriBreakpoint::Owner::NextBreakpointAction::numNextActions;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlaygroundTaskRunner);
 };

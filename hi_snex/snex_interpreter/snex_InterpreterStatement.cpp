@@ -865,6 +865,9 @@ struct Statement::BlockExecutor
 
 		for (auto c : parent.childStatements)
 			locations.push_back(Helpers::createUriLocation(f.locationBuilder, c->astNode));
+
+		auto closeChar = (int)parent.astNode[AstIds::closeCharIndex];
+		locations.push_back(parent.locationBuilder->createLocation(closeChar));
 	}
 
 	ResultCode perform(Scope* s, VariableStorage* returnValue)
@@ -896,6 +899,9 @@ struct Statement::BlockExecutor
 				throw ue;
 			}
 		}
+
+		if (engine != nullptr && engine->hasBreakpointChecks())
+			engine->beforeStatement(&parent, locations.back());
 
 		return ResultCode::ok;
 	}

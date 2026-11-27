@@ -179,22 +179,47 @@ struct UriError : public UriLocation
 */
 struct UriBreakpoint : public UriLocation
 {
+	enum class NextBreakpointAction
+	{
+		Resume = 0,
+		StepOver = 1,
+		StepInto,
+		StepOut,
+		numNextActions
+	};
+
+	using BreakpointEvaluator = std::function<void(const var&)>;
+
 	UriBreakpoint():
 	  hash(Random::getSystemRandom().nextInt())
 	{}
 
 	static UriBreakpoint fromJSON(const var& obj);
 
+	/** A interface class for a thread implementing an execution queue. */
+	struct ThreadRunner
+	{
+		virtual ~ThreadRunner() = default;
+		virtual bool pauseAtBreakpoint(const hise::UriError& event) = 0;
+		virtual void resumeBreakpoint(NextBreakpointAction nextAction) = 0;
+		virtual void enqueueBreakpointEvaluation(const UriLocation::WithExpression& expression,
+			const BreakpointEvaluator& callback) = 0;
+		JUCE_DECLARE_WEAK_REFERENCEABLE(ThreadRunner);
+	};
+
+	/** A owner is a object that handles the breakpoint management. Assumptions:
+	
+		- is associated to a single ThreadRunner
+		- might or might not have a Executor that runs its statements.
+
+		Controlling the breakpoints (adding / removing), steering the execution
+		(either from the internal UI or a DAP protocol adapter) is all done through this class.
+
+
+	*/
 	struct Owner : public UriLocation::Owner
 	{
-		enum class NextBreakpointAction
-		{
-			Resume = 0,
-			StepOver = 1,
-			StepInto,
-			StepOut,
-			numNextActions
-		};
+		using NextBreakpointAction = UriBreakpoint::NextBreakpointAction;
 
 		enum class AttachState
 		{
@@ -205,6 +230,7 @@ struct UriBreakpoint : public UriLocation
 		};
 
 		Owner() = default;
+
 		~Owner() override;
 
 		struct UriBreakpointListener
@@ -283,8 +309,6 @@ struct UriBreakpoint : public UriLocation
 		/** Override this method and implement the logic that handles the resuming of the execution. */
 		virtual void resumeExecution(NextBreakpointAction n) = 0;
 
-		using BreakpointEvaluator = std::function<void(const var&)>;
-
 		/** Override this method, trigger a evaluation and call the result function with the result. 
 			The expression contains the breakpoint location you can use to resolve the scope.
 		*/
@@ -296,6 +320,8 @@ struct UriBreakpoint : public UriLocation
 		void removeUriBreakpointListener(UriBreakpointListener* bp);
 
 		bool setBreakpointState(const std::pair<AttachState, UriBreakpoint>& newData, NotificationType n);
+
+		
 
 	protected:
 
@@ -315,6 +341,26 @@ struct UriBreakpoint : public UriLocation
 
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Owner);
 		JUCE_DECLARE_WEAK_REFERENCEABLE(Owner);
+	};
+
+	/** A interface class for a interpreter that performs statements. Assumptions:
+
+		- is owned by a Owner
+		- runs on a ThreadRunner
+	*/
+	struct Executor
+	{
+		Executor(Owner& owner_) :
+		  owner(owner_)
+		{}
+
+		virtual ~Executor() = default;
+
+	private:
+
+		Owner& owner;
+
+		JUCE_DECLARE_WEAK_REFERENCEABLE(Executor);
 	};
 
 	bool matches(const UriBreakpoint& other) const

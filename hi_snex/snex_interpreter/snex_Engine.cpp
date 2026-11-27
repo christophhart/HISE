@@ -214,6 +214,13 @@ const Statement* Engine::resolveBreakpoint(const UriBreakpoint& bp) const
 	return best;
 }
 
+void Engine::queueBreakpointUpdate(const Array<UriBreakpoint>& requested)
+{
+	const juce::ScopedLock lock(pendingBreakpointLock);
+	pendingBreakpoints = requested;
+	breakpointUpdatePending.store(true, std::memory_order_release);
+}
+
 void Engine::setResolvedBreakpoints(const Array<UriBreakpoint>& requested)
 {
 	resolvedBreakpoints.clear();
@@ -230,17 +237,45 @@ void Engine::setResolvedBreakpoints(const Array<UriBreakpoint>& requested)
 
 void Engine::refreshBreakpointsAtFunctionEntry()
 {
-	if (!hasBreakpointChecks() || juce::AudioThreadGuard::isAudioThread())
+	if (!hasBreakpointChecks() || !breakpointUpdatePending.load(std::memory_order_acquire) ||
+		juce::AudioThreadGuard::isAudioThread())
 		return;
 
-	if (auto* client = breakpointClient.get())
-		client->refreshBreakpoints(*this);
+	Array<UriBreakpoint> requested;
+	{
+		const juce::ScopedLock lock(pendingBreakpointLock);
+		if (!breakpointUpdatePending.load(std::memory_order_relaxed))
+			return;
+
+		requested.swapWith(pendingBreakpoints);
+		breakpointUpdatePending.store(false, std::memory_order_release);
+	}
+
+	setResolvedBreakpoints(requested);
 }
 
 void Engine::beforeStatement(Statement* statement, const UriLocation& location)
 {
 	if (resolvedBreakpoints.empty())
 		return;
+
+	if (this->nextBreakpointAction == UriBreakpoint::Owner::NextBreakpointAction::StepInto ||
+		this->nextBreakpointAction == UriBreakpoint::Owner::NextBreakpointAction::StepOver || 
+		this->nextBreakpointAction == UriBreakpoint::Owner::NextBreakpointAction::StepOut)
+	{
+		UriError event = UriError::fail("Step");
+		event.fillLocation(location);
+		event.sourceType = UriError::Debug;
+		event.errorType = UriError::Breakpoint;
+
+		if (auto* owner = breakpointOwner.get())
+		{
+			owner->stopOnBreakpoint(event);
+
+			// Edits made while paused become visible before the next statement.
+			refreshBreakpointsAtFunctionEntry();
+		}
+	}
 
 	auto found = resolvedBreakpoints.find(statement);
 
@@ -252,10 +287,9 @@ void Engine::beforeStatement(Statement* statement, const UriLocation& location)
 	event.sourceType = UriError::Debug;
 	event.errorType = UriError::Breakpoint;
 
-	if (auto* client = breakpointClient.get())
+	if (auto* owner = breakpointOwner.get())
 	{
-		if (!client->stopAtBreakpoint(event))
-			throw event;
+		owner->stopOnBreakpoint(event);
 
 		// Edits made while paused become visible before the next statement.
 		refreshBreakpointsAtFunctionEntry();
