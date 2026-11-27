@@ -28,12 +28,14 @@ std::pair<bool, String> SnexSession::ValueCodeProvider::getContent(const String&
 SnexSession::SnexSession(const String& processorId_, std::unique_ptr<CodeProvider> source_, int numChannels_):
 	processorId(processorId_),
 	source(std::move(source_)),
-	numChannels(numChannels_)
+	numChannels(numChannels_),
+	errorProvider(*this)
 {
 	jassert(source != nullptr);
 	jassert(processorId.isNotEmpty());
 	jassert(numChannels > 0);
-	scope.setUriErrorLogger(this, getBaseLocation());
+
+	scope.setUriClasses(&errorProvider, this, getBaseLocation());
 }
 
 std::pair<bool, String> SnexSession::getUriContent(const String& uri) const
@@ -60,10 +62,10 @@ void SnexSession::sourceChanged()
 #endif
 	}
 	refreshBreakpointAttachments();
-	logLocationTree(nullptr, sendNotificationAsync);
-	clearUriErrors(hise::UriError::Compilation);
-	clearUriErrors(hise::UriError::Runtime);
-	scope.setUriErrorLogger(this, getBaseLocation());
+	errorProvider.logLocationTree(nullptr, sendNotificationAsync);
+	errorProvider.clearUriErrors(hise::UriError::Compilation);
+	errorProvider.clearUriErrors(hise::UriError::Runtime);
+	scope.setUriClasses(&this->errorProvider, this, getBaseLocation());
 }
 
 void SnexSession::setUseInterpreter(bool shouldUseInterpreter)
@@ -77,8 +79,8 @@ void SnexSession::setUseInterpreter(bool shouldUseInterpreter)
 			updateBreakpointChecksUnderLock();
 #endif
 		}
-		clearUriErrors(hise::UriError::Runtime);
-		clearUriErrors(hise::UriError::Debug);
+		errorProvider.clearUriErrors(hise::UriError::Runtime);
+		errorProvider.clearUriErrors(hise::UriError::Debug);
 
 		for (auto bl : backendListeners)
 		{
@@ -97,8 +99,8 @@ Result SnexSession::compileFromSource()
 		return compile(content.second);
 
 	lastResult = Result::fail(content.second);
-	clearUriErrors(hise::UriError::SourceType::Compilation);
-	clearUriErrors(hise::UriError::SourceType::Runtime);
+	errorProvider.clearUriErrors(hise::UriError::SourceType::Compilation);
+	errorProvider.clearUriErrors(hise::UriError::SourceType::Runtime);
 	reportCompilationError(lastResult.getErrorMessage());
 	return lastResult;
 }
@@ -106,13 +108,13 @@ Result SnexSession::compileFromSource()
 Result SnexSession::compile(const String& sourceSnapshot)
 {
 	const juce::ScopedWriteLock writeLock(executionLock);
-	clearUriErrors(hise::UriError::SourceType::Compilation);
-	clearUriErrors(hise::UriError::SourceType::Runtime);
+	errorProvider.clearUriErrors(hise::UriError::SourceType::Compilation);
+	errorProvider.clearUriErrors(hise::UriError::SourceType::Runtime);
 	scope.clearDebugMessages();
 
 	jit::Compiler compiler(scope);
 	compiler.setUseInterpreter(useInterpreter.load());
-	compiler.setUriErrorLogger(this, getBaseLocation());
+	compiler.setUriErrorLogger(&errorProvider, getBaseLocation());
 	Types::SnexObjectDatabase::registerObjects(compiler, numChannels);
 
 	auto compiledObjects = compiler.compileJitAndInterpreter(sourceSnapshot);
@@ -121,9 +123,13 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	{
 		interpreterObject = compiledObjects.first;
 		jitObject = compiledObjects.second;
+
+		
+
 #if SNEX_INTERPRETER_BACKEND
 		if (auto* engine = dynamic_cast<interpreter::Engine*>(interpreterObject.getFunctionCollection()))
 		{
+			setExecutor(engine);
 			engine->setBreakpointOwner(this);
 			{
 				const juce::ScopedLock lock(breakpointLock);
@@ -132,7 +138,7 @@ Result SnexSession::compile(const String& sourceSnapshot)
 				currentInterpreter = engine;
 				updateBreakpointChecksUnderLock();
 			}
-			logLocationTree(engine->getLocationTree(), sendNotificationAsync);
+			errorProvider.logLocationTree(engine->getLocationTree(), sendNotificationAsync);
 			refreshBreakpointAttachments();
 		}
 #endif
@@ -178,7 +184,7 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	{
 		bool hasCompilerError = false;
 
-		for (const auto& entry : getErrorList(hise::UriError::Compilation))
+		for (const auto& entry : errorProvider.getErrorList(hise::UriError::Compilation))
 			if (entry.first.errorType == hise::UriError::Error)
 				hasCompilerError = true;
 
@@ -187,15 +193,6 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	}
 
 	return lastResult;
-}
-
-void SnexSession::setBreakpointExecutor(UriBreakpoint::ThreadRunner* executor)
-{
-	const juce::ScopedLock lock(breakpointLock);
-	breakpointExecutor = executor;
-#if SNEX_INTERPRETER_BACKEND
-	updateBreakpointChecksUnderLock();
-#endif
 }
 
 void SnexSession::postBreakpointEvent(const hise::UriError& event)
@@ -310,31 +307,6 @@ void SnexSession::stopOnBreakpoint(const hise::UriError& event)
 #endif
 }
 
-void SnexSession::resumeExecution(NextBreakpointAction a)
-{
-	WeakReference<UriBreakpoint::ThreadRunner> executor;
-	{
-		const juce::ScopedLock lock(breakpointLock);
-		executor = breakpointExecutor;
-	}
-
-	if (auto* active = executor.get())
-		active->resumeBreakpoint(a);
-}
-
-void SnexSession::evaluateExpressionOnBreakpoint(const UriLocation::WithExpression& expression,
-	const UriBreakpoint::BreakpointEvaluator& callback)
-{
-	WeakReference<UriBreakpoint::ThreadRunner> executor;
-	{
-		const juce::ScopedLock lock(breakpointLock);
-		executor = breakpointExecutor;
-	}
-
-	if (auto* active = executor.get())
-		active->enqueueBreakpointEvaluation(expression, callback);
-}
-
 #if SNEX_INTERPRETER_BACKEND
 void SnexSession::updateBreakpointChecksUnderLock()
 {
@@ -343,7 +315,7 @@ void SnexSession::updateBreakpointChecksUnderLock()
 
 	bool hasExecutableBreakpoint = false;
 
-	if (isUsingInterpreter() && breakpointExecutor.get() != nullptr)
+	if (isUsingInterpreter() && getThreadRunner() != nullptr)
 	{
 		for (const auto& bp : requestedBreakpoints)
 		{
@@ -362,29 +334,12 @@ void SnexSession::updateBreakpointChecksUnderLock()
 
 bool SnexSession::stopAtBreakpoint(const hise::UriError& event)
 {
-	WeakReference<UriBreakpoint::ThreadRunner> executor;
-	{
-		const juce::ScopedLock lock(breakpointLock);
-		executor = breakpointExecutor;
-	}
-
-	if (auto* active = executor.get())
-		return active->pauseAtBreakpoint(event);
-
-	return true;
+	return getThreadRunner()->pauseAtBreakpoint(event);
 }
 
 #endif
 
-void SnexSession::evaluateOnBreakpointWorker(const UriLocation::WithExpression& expression, const UriBreakpoint::BreakpointEvaluator& rf)
-{
-	// The execution driver calls this while paused, then returns the value on the message thread.
-	if (isUsingInterpreter() && (bool)interpreterObject)
-	{
-		auto value = interpreterObject.evaluateExpressionAtLocation(expression);
-		MessageManager::callAsync([rf, value]() { rf(value); });
-	}
-}
+
 
 void SnexSession::reportCompilationError(const String& message, UriLocationBuilder::Ptr locations)
 {
@@ -409,7 +364,7 @@ void SnexSession::reportCompilationError(const String& message, UriLocationBuild
 	if (locations != nullptr)
 		error.fillLocation(locations->createLocationFromLineAndCol(error.line, error.col));
 
-	logUriError(hise::UriError::SourceType::Compilation, error);
+	errorProvider.logUriError(hise::UriError::SourceType::Compilation, error);
 }
 
 int SnexSession::getNumDataObjects(ExternalData::DataType type) const

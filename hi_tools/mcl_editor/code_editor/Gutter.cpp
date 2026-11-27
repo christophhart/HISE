@@ -210,8 +210,11 @@ void GutterComponent::onUriBreakpointAttachTypeChange(const UriBreakpoint& bp, U
 
 			if (newState == ok && breakpointsEnabled && debuggerController == nullptr && getUriBreakpointOwner() != nullptr)
 			{
-				auto ed = findParentComponentOfClass<mcl::FullEditor>();
-				debuggerController = new DebuggerComponent(ed, getUriBreakpointOwner());
+				SafeAsyncCall::call<GutterComponent>(*this, [](GutterComponent& g)
+				{
+					if(auto ed = g.findParentComponentOfClass<mcl::FullEditor>())
+						g.debuggerController = new DebuggerComponent(ed, g.getUriBreakpointOwner());
+				});
 			}
 
 			break;

@@ -954,6 +954,7 @@ JavascriptProcessor::JavascriptProcessor(MainController *mc) :
 	repaintDispatcher(mc),
 	errorProvider(*this)
 {
+	setThreadRunner(&mc->getJavascriptThreadPool());
 	initialiseProjectDll(mc);
 
 	compileProfile.setHolder(this, true);
@@ -1330,6 +1331,8 @@ void JavascriptProcessor::initialiseEngine()
 
 	registerCallbacks();
 
+	setExecutor(scriptEngine);
+
 	engineInitialised = true;
 }
 
@@ -1595,14 +1598,7 @@ void JavascriptProcessor::stopOnBreakpoint(const UriError& location)
 		throw message;
 	}
 }
-void JavascriptProcessor::resumeExecution(NextBreakpointAction n)
-{
-	auto& jt = dynamic_cast<Processor*>(this)->getMainController()->getJavascriptThreadPool();
 
-	jt.resume(n);
-
-
-}
 void JavascriptProcessor::onUriBreakpointEvent(const UriBreakpoint& resolvedBreakpoint, const UriError& breakpointEvent)
 {
 	if (breakpointEvent.errorType == UriError::Blink)
@@ -1640,29 +1636,6 @@ void JavascriptProcessor::onUriBreakpointEvent(const UriBreakpoint& resolvedBrea
 	errorProvider.triggerAsyncUpdate();
 }
 
-void JavascriptProcessor::evaluateExpressionOnBreakpoint(const UriLocation::WithExpression& expression, const BreakpointEvaluator& rf)
-{
-	auto taskType = JavascriptThreadPool::Task::Type::ReplEvaluation;
-
-	dynamic_cast<Processor*>(this)->getMainController()->getJavascriptThreadPool().addJob(taskType, this,
-	[rf, expression](JavascriptProcessor* p)
-	{
-		HiseJavascriptEngine* engine = p->getScriptEngine();
-
-		auto rt = HiseJavascriptEngine::SimpleExpressionData::EvaluationType::RuntimeValue;
-
-		auto sd = HiseJavascriptEngine::SimpleExpressionData::parse(engine, expression);
-		auto ev = sd.evaluate(engine, rt);
-		auto v = ev.getResolvedValue(rt);
-		
-		if (ev.getParseError().wasOk())
-		{
-			MessageManager::callAsync([rf, v]() { rf(v); });
-		}
-
-		return UriError::ok();
-	});
-}
 #endif
 
 void JavascriptProcessor::setupApi()
@@ -2728,6 +2701,28 @@ void JavascriptThreadPool::resume(UriBreakpoint::Owner::NextBreakpointAction ste
 	shouldWakeUp = true;
 
 	notify();
+}
+
+void JavascriptThreadPool::enqueueBreakpointEvaluation(UriBreakpoint::Owner* e, const UriLocation::WithExpression& expression, const UriBreakpoint::BreakpointEvaluator& callback)
+{
+	addJob(Task::Type::ReplEvaluation, dynamic_cast<JavascriptProcessor*>(e), [expression, callback](JavascriptProcessor* jp)
+	{
+		try
+		{
+			if (auto e = jp->getExecutor())
+			{
+				auto v = e->evaluateOnBreakpoint(expression);
+				MessageManager::callAsync([callback, v]() { callback(v); });
+				return UriError::ok();
+			}
+
+			return UriError::ok();
+		}
+		catch (UriError& e)
+		{
+			return e;
+		}
+	});
 }
 
 void JavascriptThreadPool::deactivateSleepUntilCompilation()

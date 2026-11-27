@@ -98,6 +98,7 @@ namespace
 }
 
 Engine::Engine(jit::GlobalScope& scope, const Statement::Ptr rootTree_, UriLocationTree::Ptr locationTree_):
+  Executor(scope.getBreakpointOwner()),
   rootTree(rootTree_),
 	locationTree(locationTree_),
 	rootScope(new Scope(Scope::ScopeType::Root, nullptr, this, {})),
@@ -405,7 +406,7 @@ ValueTree Engine::getDataLayout(int dataIndex) const
 	return layout;
 }
 
-var Engine::evaluateExpressionAtLocation(const UriLocation::WithExpression& expression) 
+var Engine::evaluateOnBreakpoint(const UriLocation::WithExpression& expression)
 { 
 	if (auto innerTree = locationTree->getInnerTree(expression.second))
 	{

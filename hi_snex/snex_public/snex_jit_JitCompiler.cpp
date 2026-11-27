@@ -190,8 +190,7 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 	lastCode = code;
 	locationBuilder = nullptr;
 	compiler->setUriLocationBuilder(nullptr);
-	memory.setUriLocationBuilder(nullptr);
-	
+
 	try
 	{
 		Preprocessor p(lastCode);
@@ -212,7 +211,7 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 	locationBuilder = new UriLocationBuilder(lastCode, preprocessedCode);
 	locationBuilder->baseLocation = uriBaseLocation;
 	compiler->setUriLocationBuilder(locationBuilder);
-	memory.setUriLocationBuilder(locationBuilder);
+	
 
 	JitObject snexObject(compiler->compileAndGetScope(preprocessedCode));
 

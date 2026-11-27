@@ -8,12 +8,12 @@ PlaygroundTestController::PlaygroundTestController(snex::SnexSession::Ptr sessio
 {
 	jassert(session != nullptr);
 	jassert(&session->getCodeProvider() == &provider);
-	session->addListener(this, false);
+	session->errorProvider.addListener(this, false);
 }
 
 PlaygroundTestController::~PlaygroundTestController()
 {
-	session->removeListener(this);
+	session->errorProvider.removeListener(this);
 }
 
 void PlaygroundTestController::sourceChanged()
@@ -33,7 +33,7 @@ void PlaygroundTestController::setCompileSnapshot(const String& snapshot)
 
 void PlaygroundTestController::reportTestFailure(const String& message)
 {
-	for (const auto& entry : session->getErrorList(hise::UriError::Runtime))
+	for (const auto& entry : session->errorProvider.getErrorList(hise::UriError::Runtime))
 		if (entry.first.errorType == hise::UriError::Error && entry.first.errorMessage == message)
 			return;
 
@@ -43,7 +43,7 @@ void PlaygroundTestController::reportTestFailure(const String& message)
 	error.fillLocation(session->getBaseLocation());
 	error.line = 1;
 	error.col = 1;
-	session->logUriError(hise::UriError::Runtime, error);
+	session->errorProvider.logUriError(hise::UriError::Runtime, error);
 }
 
 void PlaygroundTestController::onClear(hise::UriErrorLogger::SourceType sourceType)

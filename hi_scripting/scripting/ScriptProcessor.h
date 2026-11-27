@@ -642,12 +642,7 @@ public:
 	/** Override this method and implement the logic that handles the breakpoint suspension. */
 	void stopOnBreakpoint(const UriError& e) override;
 
-	/** Override this method and implement the logic that handles the resuming of the execution. */
-	void resumeExecution(NextBreakpointAction n) override;
-
 	void onUriBreakpointEvent(const UriBreakpoint& resolvedBreakpoint, const UriError& breakpointEvent) override;
-
-	void evaluateExpressionOnBreakpoint(const UriLocation::WithExpression& expression, const BreakpointEvaluator& rf) override;
 
 #endif
 
@@ -897,6 +892,7 @@ struct JavascriptSleepListener
 };
 
 class JavascriptThreadPool : public Thread,
+							 public UriBreakpoint::ThreadRunner,
 							 public ProfiledRecordingSession,
 							 public ControlledObject
 {
@@ -971,7 +967,21 @@ public:
 
 	GlobalServer* getGlobalServer();
 
-	void resume(UriBreakpoint::Owner::NextBreakpointAction stepToNext);
+	void resume(UriBreakpoint::NextBreakpointAction stepToNext);
+
+	bool pauseAtBreakpoint(const hise::UriError& event) override 
+	{
+		jassertfalse;
+		return false;
+	}
+
+	void resumeBreakpoint(UriBreakpoint::NextBreakpointAction nextAction) override
+	{
+		resume(nextAction);
+	}
+
+	void enqueueBreakpointEvaluation(UriBreakpoint::Owner* e, const UriLocation::WithExpression& expression,
+		const UriBreakpoint::BreakpointEvaluator& callback) override;
 
 	void deactivateSleepUntilCompilation();
 

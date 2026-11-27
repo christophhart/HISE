@@ -158,9 +158,12 @@ HiseJavascriptEngine::ExternalFileData::ExternalFileData(Type t_, const File& f_
 HiseJavascriptEngine::ExternalFileData::ExternalFileData(): f(File()), r(Result::fail("uninitialised"))
 {}
 
-HiseJavascriptEngine::HiseJavascriptEngine(JavascriptProcessor *p, MainController* mc) : maximumExecutionTime(15.0), root(new RootObject()), unneededScope(new DynamicObject())
+HiseJavascriptEngine::HiseJavascriptEngine(JavascriptProcessor *p, MainController* mc):
+  UriBreakpoint::Executor(*p),
+  maximumExecutionTime(15.0), 
+  root(new RootObject()), 
+  unneededScope(new DynamicObject())
 {
-    
 	root->hiseSpecialData.setProcessor(p);
 
     preprocessor = dynamic_cast<HiseJavascriptPreprocessor*>(mc->getGlobalPreprocessor());
@@ -1968,9 +1971,14 @@ void HiseJavascriptEngine::attachCallstack(UriError& e) const
 	root->attachCallstack(e);
 }
 
+var HiseJavascriptEngine::evaluateOnBreakpoint(const UriLocation::WithExpression& expression)
+{
+	auto rt = SimpleExpressionData::EvaluationType::RuntimeValue;
 
-
-
+	auto sd = SimpleExpressionData::parse(this, expression);
+	auto ev = sd.evaluate(this, rt);
+	return ev.getResolvedValue(rt);
+}
 
 #if USE_BACKEND
 

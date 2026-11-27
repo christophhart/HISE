@@ -181,6 +181,18 @@ struct DataPool
 
 
 
+/** A no-op breakpoint owner for compiler scopes without a debugger. */
+struct NullDebugOwner : public hise::UriBreakpoint::Owner
+{
+	String getUriProcessorId() const override { return "snex-compiler"; }
+	std::pair<bool, String> getUriContent(const String&) const override { return { false, "No source provider" }; }
+	std::pair<AttachState, hise::UriBreakpoint> attachBreakpoint(const hise::UriBreakpoint& bp) override
+	{
+		return { AttachState::Unresolved, bp };
+	}
+	hise::UriLocation moveInstructionPointer(const hise::UriBreakpoint&) override { return {}; }
+	void stopOnBreakpoint(const hise::UriError& event) override { throw event; }
+};
 
 /** The global scope that is passed to the compiler and contains the global variables
 	and all registered objects.
@@ -253,16 +265,16 @@ public:
 		return nullptr;
 	}
 	
-	void setUriErrorLogger(hise::UriErrorLogger* logger, const hise::UriLocation& location)
+	void setUriLocationBuilder(UriLocationBuilder::Ptr locationBuilder)
 	{
-		uriLogger = logger;
-		uriBaseLocation = location;
+		uriLocationBuilder = locationBuilder;
 	}
 
-	void setUriLocationBuilder(UriLocationBuilder::Ptr builder)
+	void setUriClasses(UriErrorLogger* logger, UriBreakpoint::Owner* breakpointHandler, const UriLocation& baseLocation)
 	{
-		if (uriLogger != nullptr)
-			uriLocationBuilder = builder;
+		uriLogger = logger;
+		uriBreakpointHandler = breakpointHandler;
+		uriBaseLocation = baseLocation;
 	}
 
 	void addDebugHandler(DebugHandler* handler)
@@ -399,6 +411,11 @@ public:
 
 	hise::UriErrorLogger* getUriLogger() { return uriLogger; }
 
+	hise::UriBreakpoint::Owner& getBreakpointOwner()
+	{
+		return uriBreakpointHandler != nullptr ? *uriBreakpointHandler : nullDebugOwner;
+	}
+
 private:
 
 	void handleAsyncUpdate();
@@ -433,6 +450,8 @@ private:
 
 	Array<WeakReference<DebugHandler>> debugHandlers;
 	hise::UriErrorLogger* uriLogger = nullptr; // The session owns this scope and outlives its notifications.
+	NullDebugOwner nullDebugOwner;
+	hise::UriBreakpoint::Owner* uriBreakpointHandler = nullptr;
 	hise::UriLocation uriBaseLocation;
 	UriLocationBuilder::Ptr uriLocationBuilder;
 

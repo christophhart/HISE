@@ -688,12 +688,12 @@ public:
 				}
 
 				void resumeBreakpoint(UriBreakpoint::Owner::NextBreakpointAction) override {}
-				void enqueueBreakpointEvaluation(const hise::UriLocation::WithExpression&,
+				void enqueueBreakpointEvaluation(UriBreakpoint::Owner* o, const hise::UriLocation::WithExpression&,
 					const UriBreakpoint::BreakpointEvaluator&) override {}
 				int hits = 0;
 			} executor;
 
-			session->setBreakpointExecutor(&executor);
+			session->setThreadRunner(&executor);
 			session->setUseInterpreter(true);
 			expectEquals(session->getObject()["test"].call<int>(4), 6);
 			expectEquals(executor.hits, 1);
@@ -717,7 +717,7 @@ public:
 				expect(engine->getNextBreakpointAction() == Action::Resume);
 			}
 
-			session->setBreakpointExecutor(nullptr);
+			session->setThreadRunner(nullptr);
 		}
 		else
 			session->removeUriBreakpoint(breakpoint, sendNotificationSync);

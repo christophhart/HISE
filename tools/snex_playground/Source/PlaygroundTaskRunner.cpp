@@ -11,7 +11,7 @@ PlaygroundTaskRunner::PlaygroundTaskRunner(snex::SnexSession::Ptr session_, Play
 {
 	jassert(session != nullptr);
 	session->addBackendSelectionListener(this);
-	session->setBreakpointExecutor(this);
+	session->setThreadRunner(this);
 	startThread();
 }
 
@@ -29,7 +29,7 @@ PlaygroundTaskRunner::~PlaygroundTaskRunner()
 
 	notify();
 	waitForThreadToExit(-1);
-	session->setBreakpointExecutor(nullptr);
+	session->setThreadRunner(nullptr);
 	session->removeBackendSelectionListener(this);
 }
 
@@ -130,7 +130,26 @@ bool PlaygroundTaskRunner::pauseAtCheckpoint()
 		}
 
 		if (evaluation)
-			session->evaluateOnBreakpointWorker(evaluation->expression, evaluation->callback);
+		{
+			if (auto e = evaluation->owner->getExecutor())
+			{
+				try
+				{
+					auto v = e->evaluateOnBreakpoint(evaluation->expression);
+					auto rf = evaluation->callback;
+
+					MessageManager::callAsync([rf, v]()
+					{
+						rf(v);
+					});
+				}
+				catch (UriError& e)
+				{
+					jassertfalse;
+				}
+			}
+		}
+			
 		else
 			wait(-1);
 	}
@@ -202,7 +221,7 @@ void PlaygroundTaskRunner::resumeBreakpoint(UriBreakpoint::Owner::NextBreakpoint
 	notify();
 }
 
-void PlaygroundTaskRunner::enqueueBreakpointEvaluation(const hise::UriLocation::WithExpression& expression,
+void PlaygroundTaskRunner::enqueueBreakpointEvaluation(UriBreakpoint::Owner* owner, const hise::UriLocation::WithExpression& expression,
 	const UriBreakpoint::BreakpointEvaluator& callback)
 {
 	{
@@ -210,7 +229,7 @@ void PlaygroundTaskRunner::enqueueBreakpointEvaluation(const hise::UriLocation::
 		if (!paused || !breakpointPause || stopping || cancelExecution)
 			return;
 
-		pendingEvaluations.push_back({ expression, callback });
+		pendingEvaluations.push_back({ owner, expression, callback });
 	}
 
 	notify();

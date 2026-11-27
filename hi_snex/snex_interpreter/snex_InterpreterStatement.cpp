@@ -881,7 +881,7 @@ struct Statement::BlockExecutor
 			try
 			{
 				if (engine != nullptr && engine->hasBreakpointChecks())
-					engine->beforeStatement(c, locations[i]);
+					engine->beforeStatement(c.get(), locations[i]);
 
 				if (auto r = c->perform(s, returnValue))
 					return r;

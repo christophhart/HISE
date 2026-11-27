@@ -128,7 +128,8 @@ public:
  *
  *
  */
-class HiseJavascriptEngine: public ApiProviderBase
+class HiseJavascriptEngine: public ApiProviderBase,
+							public UriBreakpoint::Executor
 {
 public:
     
@@ -306,6 +307,7 @@ public:
 
 	void attachCallstack(UriError& e) const;
 
+	var evaluateOnBreakpoint(const UriLocation::WithExpression& expression) override;
 	
 	
 

@@ -10,7 +10,6 @@ namespace snex
 
 /** A stable source and compilation context. Scheduling and test execution live outside this class. */
 class SnexSession : public ReferenceCountedObject,
-					public hise::UriErrorLogger,
 					public hise::UriBreakpoint::Owner,
 					public ExternalDataHolder
 {
@@ -74,7 +73,7 @@ public:
 	void setUseInterpreter(bool shouldUseInterpreter);
 	bool isUsingInterpreter() const { return useInterpreter.load(); }
 
-	void handleAsyncUpdate() override {}
+	
 	String getUriProcessorId() const override { return processorId; }
 	std::pair<bool, String> getUriContent(const String& uri) const override;
 	hise::UriLocation getBaseLocation() const;
@@ -106,7 +105,6 @@ public:
 		backendListeners.removeAllInstancesOf(l);
 	}
 
-	void setBreakpointExecutor(UriBreakpoint::ThreadRunner* executor);
 	void postBreakpointEvent(const hise::UriError& event);
 	void setNextBreakpointActionOnWorker(NextBreakpointAction action);
 	std::pair<AttachState, hise::UriBreakpoint> attachBreakpoint(const hise::UriBreakpoint& bp) override;
@@ -114,12 +112,23 @@ public:
 	void onBreakpointClear() override;
 	UriLocation moveInstructionPointer(const hise::UriBreakpoint&) override { return {}; }
 	void stopOnBreakpoint(const hise::UriError& event) override;
-	void resumeExecution(NextBreakpointAction action) override;
-	void evaluateExpressionOnBreakpoint(const UriLocation::WithExpression& expression,
-		const UriBreakpoint::BreakpointEvaluator& callback) override;
+	
+	struct SnexErrorLogger : public UriErrorLogger
+	{
+		SnexErrorLogger(SnexSession& parent_) :
+			parent(parent_)
+		{};
 
-	/** Called on the execution worker while it holds the session's read lock. */
-	void evaluateOnBreakpointWorker(const UriLocation::WithExpression& expression, const UriBreakpoint::BreakpointEvaluator& callback);
+		String getUriProcessorId() const override { return parent.getUriProcessorId(); }
+		std::pair<bool, String> getUriContent(const String& uri) const override
+		{
+			return parent.getUriContent(uri);
+		}
+
+		void handleAsyncUpdate() override {}
+
+		SnexSession& parent;
+	} errorProvider;
 
 private:
 
@@ -134,7 +143,6 @@ private:
 	Array<WeakReference<BackendSelectionListener>> backendListeners;
 	mutable juce::CriticalSection breakpointLock;
 	Array<hise::UriBreakpoint> requestedBreakpoints;
-	WeakReference<UriBreakpoint::ThreadRunner> breakpointExecutor;
 #if SNEX_INTERPRETER_BACKEND
 	ReferenceCountedObjectPtr<interpreter::Engine> currentInterpreter;
 #endif

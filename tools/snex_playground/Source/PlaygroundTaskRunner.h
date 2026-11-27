@@ -27,7 +27,7 @@ public:
 	void onBackendSelection(bool useInterpreter) override;
 	bool pauseAtBreakpoint(const hise::UriError& event) override;
 	void resumeBreakpoint(UriBreakpoint::Owner::NextBreakpointAction a) override;
-	void enqueueBreakpointEvaluation(const hise::UriLocation::WithExpression& expression,
+	void enqueueBreakpointEvaluation(UriBreakpoint::Owner* owner, const hise::UriLocation::WithExpression& expression,
 		const UriBreakpoint::BreakpointEvaluator& callback) override;
 
 private:
@@ -58,6 +58,7 @@ private:
 
 	struct EvaluationJob
 	{
+		hise::UriBreakpoint::Owner* owner;
 		hise::UriLocation::WithExpression expression;
 		hise::UriBreakpoint::BreakpointEvaluator callback;
 	};

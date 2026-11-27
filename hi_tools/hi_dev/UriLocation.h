@@ -196,13 +196,16 @@ struct UriBreakpoint : public UriLocation
 
 	static UriBreakpoint fromJSON(const var& obj);
 
+	struct Owner;
+	struct Executor;
+
 	/** A interface class for a thread implementing an execution queue. */
 	struct ThreadRunner
 	{
 		virtual ~ThreadRunner() = default;
 		virtual bool pauseAtBreakpoint(const hise::UriError& event) = 0;
 		virtual void resumeBreakpoint(NextBreakpointAction nextAction) = 0;
-		virtual void enqueueBreakpointEvaluation(const UriLocation::WithExpression& expression,
+		virtual void enqueueBreakpointEvaluation(Owner* e, const UriLocation::WithExpression& expression,
 			const BreakpointEvaluator& callback) = 0;
 		JUCE_DECLARE_WEAK_REFERENCEABLE(ThreadRunner);
 	};
@@ -306,13 +309,17 @@ struct UriBreakpoint : public UriLocation
 		/** Override this method and implement the logic that handles the breakpoint suspension. */
 		virtual void stopOnBreakpoint(const UriError& e) = 0;
 
-		/** Override this method and implement the logic that handles the resuming of the execution. */
-		virtual void resumeExecution(NextBreakpointAction n) = 0;
+		
+		void resumeExecution(NextBreakpointAction n) 
+		{
+			getThreadRunner()->resumeBreakpoint(n);
+		}
 
-		/** Override this method, trigger a evaluation and call the result function with the result. 
-			The expression contains the breakpoint location you can use to resolve the scope.
-		*/
-		virtual void evaluateExpressionOnBreakpoint(const UriLocation::WithExpression& expression, const BreakpointEvaluator& f) = 0;
+		/** Call this from the UI thread to trigger a evaluation. */
+		void triggerEvaluation(const UriLocation::WithExpression& expression, const BreakpointEvaluator& rf)
+		{
+			getThreadRunner()->enqueueBreakpointEvaluation(this, expression, rf);
+		}
 
 		// Listener methods =========================================================================
 
@@ -321,13 +328,35 @@ struct UriBreakpoint : public UriLocation
 
 		bool setBreakpointState(const std::pair<AttachState, UriBreakpoint>& newData, NotificationType n);
 
-		
+		ThreadRunner* getThreadRunner() 
+		{ 
+			jassert(currentThreadRunner != nullptr);
+			return currentThreadRunner; 
+		}
+
+		Executor* getExecutor() 
+		{
+			return currentExecutor;
+		}
+
+		void setExecutor(Executor* e)
+		{
+			currentExecutor = e;
+		}
+
+		void setThreadRunner(ThreadRunner* tr)
+		{
+			currentThreadRunner = tr;
+		}
 
 	protected:
 
 		Array<UriBreakpoint> resetAttachmentAndCreateBreakpointList();
 
 	private:
+
+		ThreadRunner* currentThreadRunner = nullptr;
+		Executor* currentExecutor = nullptr;
 
 		ReadWriteLock listenerLock;
 
@@ -355,6 +384,14 @@ struct UriBreakpoint : public UriLocation
 		{}
 
 		virtual ~Executor() = default;
+
+		/** Override this method and evaluate the given expression. The thread runner will take care of scheduling
+		*   it in a thread safe manner and call a BreakpointEvaluator on the UI thread with the returned value.
+		*   You can safely throw an UriError if the evaluation goes wrong.
+		*/
+		virtual var evaluateOnBreakpoint(const UriLocation::WithExpression& expression) = 0;
+
+		Owner& getOwner() { return owner; }
 
 	private:
 

@@ -37,7 +37,7 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 {
 	jassert(session != nullptr);
 	setSourceFile({});
-	session->addListener(this, true);
+	session->errorProvider.addListener(this, true);
 	
 
 	auto& codeEditor = editor.editor;
@@ -93,7 +93,7 @@ SnexSessionEditor::~SnexSessionEditor()
 	{
 		editor.editor.getGutterComponent().setOwner(nullptr);
 		session->removeUriBreakpointListener(this);
-		session->removeListener(this);
+		session->errorProvider.removeListener(this);
 		session->removeBackendSelectionListener(this);
 	}
 		

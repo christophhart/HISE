@@ -263,13 +263,13 @@ void SnexPlayground::compileWithSession()
 	if (prototypeSession == nullptr || prototypeSession->getBaseLocation().uri != uri)
 	{
 		if (prototypeSession != nullptr)
-			prototypeSession->removeListener(this);
+			prototypeSession->errorProvider.removeListener(this);
 
 		auto instanceId = currentTestFile.existsAsFile()
 			? Identifier(currentTestFile.getFileNameWithoutExtension()) : Identifier("UnsavedTest");
 		auto source = std::make_unique<SessionDocumentProvider>(doc, uri, instanceId);
 		prototypeSession = new snex::SnexSession("SnexPlayground", std::move(source));
-		prototypeSession->addListener(this, true);
+		prototypeSession->errorProvider.addListener(this, true);
 	}
 
 	prototypeSession->setUseInterpreter(bugButton.getToggleState());
@@ -286,7 +286,7 @@ void SnexPlayground::compileWithSession()
 
 		if (preparation.failed())
 		{
-			prototypeSession->clearUriErrors(hise::UriError::Compilation);
+			prototypeSession->errorProvider.clearUriErrors(hise::UriError::Compilation);
 			resultLabel.setText(preparation.getErrorMessage(), dontSendNotification);
 			return;
 		}
@@ -309,7 +309,7 @@ void SnexPlayground::compileWithSession()
 SnexPlayground::~SnexPlayground()
 {
 	if (prototypeSession != nullptr)
-		prototypeSession->removeListener(this);
+		prototypeSession->errorProvider.removeListener(this);
 
 	getWorkbench()->removeListener(this);
 }

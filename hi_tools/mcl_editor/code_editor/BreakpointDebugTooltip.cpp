@@ -491,16 +491,16 @@ void BreakpointDebugTooltip::Content::triggerEvaluation()
 		message = {};
 		message.path = "pending";
 
-		owner->evaluateExpressionOnBreakpoint({ data.text, currentBreakpointLocation }, [safeThis](const var& v)
-			{
-				jassert(MessageManager::getInstanceWithoutCreating()->isThisTheMessageThread());
+		owner->triggerEvaluation({ data.text, currentBreakpointLocation }, [safeThis](const var& v)
+		{
+			jassert(MessageManager::getInstanceWithoutCreating()->isThisTheMessageThread());
 
-				if (auto* content = safeThis.getComponent())
-				{
-					content->evaluatedValue = v;
-					content->onEvaluation();
-				}
-			});
+			if (auto* content = safeThis.getComponent())
+			{
+				content->evaluatedValue = v;
+				content->onEvaluation();
+			}
+		});
 	}
 }
 
