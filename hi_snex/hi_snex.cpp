@@ -72,6 +72,7 @@ using String = juce::String;
 
 #include "snex_parser/snex_jit_SymbolParser.cpp"
 #include "snex_parser/snex_jit_TypeParser.cpp"
+#include "snex_parser/snex_jit_DiagnosticsParser.cpp"
 #include "snex_parser/snex_jit_BlockParser.cpp"
 #include "snex_parser/snex_jit_ClassParser.cpp"
 
@@ -151,6 +152,9 @@ using String = juce::String;
 #include "unit_test/snex_jit_UnitTestCase.cpp"
 #include "unit_test/snex_jit_IndexTest.cpp"
 #include "unit_test/snex_jit_UnitTests.cpp"
+#if HI_RUN_UNIT_TESTS
+#include "unit_test/snex_jit_DiagnosticsParserTest.cpp"
+#endif
 #include "api/SnexApi.cpp"
 
 
