@@ -894,6 +894,7 @@ void InbuiltTypeLibraryBuilder::createProcessData(const TypeInfo& eventType)
 		pType->addMember("numEvents", TypeInfo(Types::ID::Integer), "the number of events in this block");
 		pType->addMember("numChannels", TypeInfo(Types::ID::Integer), "the number of channels to process");
 		pType->addMember("shouldReset", TypeInfo(Types::ID::Integer), "flag that checks if the processing should be reseted");
+		pType->setVisibility("data", NamespaceHandler::Visibility::Private);
 
 		auto numChannels = c.tp[0].constant;
 

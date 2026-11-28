@@ -730,6 +730,22 @@ void SimpleDocumentTokenProvider::addTokens(TokenCollection::List& tokens)
 	addTokensStatic(tokens, lambdaDoc);
 }
 
+namespace
+{
+struct DocumentWordToken : public TokenCollection::Token
+{
+	explicit DocumentWordToken(const String& word) : Token(word) {}
+
+	bool matches(const String& input, const String& previousToken, int lineNumber) const override
+	{
+		if (previousToken.endsWith(".") || previousToken.endsWith("::"))
+			return false;
+
+		return Token::matches(input, previousToken, lineNumber);
+	}
+};
+}
+
 void SimpleDocumentTokenProvider::addTokensStatic(TokenCollection::List& tokens, const CodeDocument& lambdaDoc)
 {
 	CodeDocument::Iterator it(lambdaDoc);
@@ -753,7 +769,7 @@ void SimpleDocumentTokenProvider::addTokensStatic(TokenCollection::List& tokens,
 			{
 				existingTokens.add(currentString);
 
-				auto nt = new TokenCollection::Token(currentString);
+				auto nt = new DocumentWordToken(currentString);
 				nt->priority = -100;
 				nt->c = Colours::grey;
 				nt->markdownDescription << "local token, first occurrence at `Line " + String(it.getLine()+1) + "`";

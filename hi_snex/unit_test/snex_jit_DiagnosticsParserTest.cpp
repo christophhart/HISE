@@ -180,6 +180,119 @@ public:
 			expect(found);
 		}
 
+		beginTest("Index templates complete after their namespace qualifier");
+		{
+			/** Setup: Register the index template autocomplete tokens.
+			 *  Scenario: Complete cl after typing index::.
+			 *  Expected: Clamped matches and inserts without repeating index::.
+			 */
+			debug::TemplateProvider provider;
+			mcl::TokenCollection::List tokens;
+			provider.addTokens(tokens);
+			bool found = false;
+			for (auto token : tokens)
+			{
+				if (!token->tokenContent.startsWith("index::clamped"))
+					continue;
+
+				found = true;
+				expect(token->matches("cl", "index::", 0));
+				expect(token->getCodeToInsert("index::cl").startsWith("clamped<"));
+				expect(token->matches("ind", "", 0));
+				break;
+			}
+			expect(found);
+		}
+
+		beginTest("Private members remain in the tree but not in completions");
+		{
+			/** Setup: A struct declares both public and private fields.
+			 *  Scenario: Query an Obj instance and inspect the definition tree.
+			 *  Expected: The private field is indexed but not suggested.
+			 */
+			String source = "struct Obj { public: int something = 90; private: double hidden = 1.0; "
+				"int secret() { return 1; } }; void f(Obj obj) { obj.";
+			auto tree = buildDiagnosticTree(source, base, 2);
+			auto hidden = tree->getSubTreeWithId("hidden", true);
+			expect(hidden != nullptr);
+			if (hidden != nullptr)
+				expectEquals((int)hidden->data->getProperty("visibility"),
+				(int)NamespaceHandler::Visibility::Private);
+			bool foundPublic = false;
+			bool foundPrivate = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "obj."))
+			{
+				foundPublic |= symbol.name == "something";
+				foundPrivate |= symbol.name == "hidden" || symbol.name == "secret";
+			}
+			expect(foundPublic && !foundPrivate);
+		}
+
+		beginTest("Existing external private fields remain hidden");
+		{
+			/** Setup: DataReadLock and ExternalData have private implementation fields.
+			 *  Scenario: Request all members of typed parameters.
+			 *  Expected: Public members remain, private fields are omitted.
+			 */
+			auto tree = buildDiagnosticTree("void f(DataReadLock lock, ExternalData data) { lock.", base, 2);
+			bool isLocked = false;
+			bool internalLock = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "lock."))
+			{
+				isLocked |= symbol.name == "isLocked";
+				internalLock |= symbol.name == "holdsLock" || symbol.name == "complexDataPtr";
+			}
+			expect(isLocked && !internalLock);
+			expect(resolveDiagnosticSymbols(tree, tree->closeLocation, "data.isXYZAudioData").isEmpty());
+		}
+
+		beginTest("ProcessData raw pointer is private in the type registry");
+		{
+			/** Setup: ProcessData<2> has public metadata and an internal data pointer.
+			 *  Scenario: Resolve members on a typed parameter.
+			 *  Expected: numSamples is visible; data is private in the registry and hidden.
+			 */
+			auto tree = buildDiagnosticTree("void f(ProcessData<2>& pd) { pd.", base, 2);
+			auto pd = tree->getSubTreeWithId("pd", true);
+			expect(pd != nullptr);
+			if (pd != nullptr)
+			{
+				auto type = dynamic_cast<StructType*>(pd->data->getProperty("typeInfo").getObject());
+				expect(type != nullptr);
+				if (type != nullptr)
+					expect(type->getMemberVisibility("data") == NamespaceHandler::Visibility::Private);
+			}
+
+			bool samples = false;
+			bool rawData = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "pd."))
+			{
+				samples |= symbol.name == "numSamples";
+				rawData |= symbol.name == "data";
+			}
+			expect(samples && !rawData);
+		}
+
+		beginTest("Class members are private until a public section");
+		{
+			/** Setup: A class has a default-private field and a public field.
+			 *  Scenario: Complete a typed instance from another function.
+			 *  Expected: Both fields are indexed; only the public one is offered.
+			 */
+			String source = "class Obj { int hidden; public: int shown; }; "
+				"void f(Obj obj) { obj.";
+			auto tree = buildDiagnosticTree(source, base, 2);
+			expect(tree->getSubTreeWithId("hidden", true) != nullptr);
+			bool shown = false;
+			bool hidden = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "obj."))
+			{
+				shown |= symbol.name == "shown";
+				hidden |= symbol.name == "hidden";
+			}
+			expect(shown && !hidden);
+		}
+
 		beginTest("Qualified lookup finds only static struct members");
 		{
 			/** Setup: Two structs with static and instance fields.
@@ -308,6 +421,53 @@ public:
 				auto end = (int)fd->data->getProperty("initializerEnd");
 				expectEquals(source.substring(start, end), String("data.toFrameData()"));
 				expect(!fd->data->hasProperty("typeInfo"));
+			}
+		}
+
+		beginTest("Document words cannot replace member completions");
+		{
+			/** Setup: An earlier line contains a standalone max token.
+			 *  Scenario: Request completion after Math. or an object receiver.
+			 *  Expected: A plain document word cannot displace a typed method.
+			 */
+			CodeDocument code;
+			code.replaceAllContent("Math.max(1, 2); obj.hidden; index::clamped<2>;");
+			mcl::TokenCollection::List tokens;
+			mcl::SimpleDocumentTokenProvider::addTokensStatic(tokens, code);
+			for (auto token : tokens)
+			{
+				if (token->tokenContent == "max")
+					expect(!token->matches("max", "Math.", 0));
+				if (token->tokenContent == "hidden")
+					expect(!token->matches("hidden", "obj.", 0));
+				if (token->tokenContent == "clamped")
+					expect(!token->matches("cl", "index::", 0));
+			}
+		}
+
+		beginTest("Math min, max, and map retain parameter selections");
+		{
+			/** Setup: The same Math token provider supplies all three functions.
+			 *  Scenario: Inspect inserted text and selection ranges for each name.
+			 *  Expected: Min and max behave like map, with selectable arguments.
+			 */
+			debug::MathFunctionProvider provider;
+			mcl::TokenCollection::List tokens;
+			provider.addTokens(tokens);
+			for (auto name : { "min", "max", "map" })
+			{
+				bool found = false;
+				for (auto token : tokens)
+				{
+					if (!token->matches(name, "Math.", 0) || !token->getCodeToInsert(name).startsWith(String(name) + "("))
+						continue;
+
+					found = true;
+					auto selection = token->getSelectionRangeAfterInsert(String("Math.") + name);
+					expect(!selection.isEmpty(), name);
+					break;
+				}
+				expect(found, name);
 			}
 		}
 

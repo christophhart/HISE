@@ -220,10 +220,19 @@ struct TemplateProvider : public SnexTokenProvider
 
 		bool matches(const String& input, const String& previousToken, int lineNumber) const override
 		{
-			if (previousToken.isNotEmpty())
+			if (previousToken.isEmpty())
+				return matchesInput(input, tokenContent);
+
+			if (previousToken != tokenContent.upToLastOccurrenceOf("::", true, false))
 				return false;
 
-			return matchesInput(input, tokenContent);
+			return matchesInput(input, tokenContent.fromLastOccurrenceOf("::", false, false));
+		}
+
+		String getCodeToInsert(const String& input) const override
+		{
+			return input.startsWith(tokenContent.upToLastOccurrenceOf("::", true, false)) ?
+				tokenContent.fromLastOccurrenceOf("::", false, false) : tokenContent;
 		}
 
 		int pStart, pEnd;
@@ -406,6 +415,7 @@ struct SnexLanguageManager : public mcl::LanguageManager,
 
 	void setupEditor(mcl::TextEditor* e) override
 	{
+		e->setIncludeDotInAutocomplete(true);
 		e->tokenCollection = new mcl::TokenCollection(getLanguageId());
 		addTokenProviders(e->tokenCollection.get());
 	}

@@ -31,12 +31,14 @@ public:
 			{
 				if (currentType == JitTokens::template_)
 					skipTemplateHeader();
-				else if (currentType == JitTokens::struct_)
+				else if (currentType == JitTokens::struct_ || currentType == JitTokens::class_)
 					parseNamedScope("struct");
 				else if (currentType == JitTokens::namespace_)
 					parseNamedScope("namespace");
 				else if (currentType == JitTokens::openBrace || currentType == JitTokens::closeBrace)
 					parseScope();
+				else if (parseVisibility())
+					continue;
 				else
 					parseDefinition();
 			}
@@ -53,6 +55,8 @@ public:
 			currentScope->closeLocation = end;
 			if (currentScope->category == Identifier("struct") || currentScope->category == Identifier("namespace"))
 				namespaceScopes.removeLast();
+			if (currentScope->category == Identifier("struct"))
+				visibilityStack.removeLast();
 			currentScope = currentScope->getParent();
 		}
 
@@ -85,6 +89,7 @@ private:
 	void parseNamedScope(const Identifier& category)
 	{
 		const auto start = getLocation();
+		const bool isClass = currentType == JitTokens::class_;
 		skip();
 		if (currentType != JitTokens::identifier)
 			return;
@@ -103,11 +108,18 @@ private:
 		}
 
 		skip();
+		const bool nestedInStruct = currentScope->category == Identifier("struct") && !visibilityStack.isEmpty();
+		const auto visibility = nestedInStruct ? visibilityStack.getLast() : NamespaceHandler::Visibility::Public;
 		currentScope = new hise::UriLocationTree(currentScope);
 		currentScope->fillLocation(start);
 		currentScope->setTokenLocation(nameLocation);
+		if (nestedInStruct)
+			currentScope->data->setProperty("visibility", (int)visibility);
 		currentScope->category = category;
 		currentScope->id = name;
+		if (category == Identifier("struct"))
+			visibilityStack.add(isClass ? NamespaceHandler::Visibility::Private :
+				NamespaceHandler::Visibility::Public);
 		namespaceScopes.add(new NamespaceHandler::ScopedNamespaceSetter(*handler, name));
 	}
 
@@ -129,9 +141,32 @@ private:
 				currentScope->closeLocation = getLocation();
 				if (currentScope->category == Identifier("struct") || currentScope->category == Identifier("namespace"))
 					namespaceScopes.removeLast();
+				if (currentScope->category == Identifier("struct"))
+					visibilityStack.removeLast();
 				currentScope = currentScope->getParent();
 			}
 		}
+	}
+
+	bool parseVisibility()
+	{
+		if (currentScope->category != Identifier("struct") || visibilityStack.isEmpty())
+			return false;
+
+		NamespaceHandler::Visibility visibility;
+		if (currentType == JitTokens::public_)
+			visibility = NamespaceHandler::Visibility::Public;
+		else if (currentType == JitTokens::protected_)
+			visibility = NamespaceHandler::Visibility::Protected;
+		else if (currentType == JitTokens::private_)
+			visibility = NamespaceHandler::Visibility::Private;
+		else
+			return false;
+
+		skip();
+		matchIf(JitTokens::colon);
+		visibilityStack.getReference(visibilityStack.size() - 1) = visibility;
+		return true;
 	}
 
 	bool tryParseType(TypeInfo& result)
@@ -218,6 +253,8 @@ private:
 			functionScope->category = "function";
 			setTypeInfo(*functionScope, type);
 			functionScope->data->setProperty("isStatic", isStatic);
+			if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
+				functionScope->data->setProperty("visibility", (int)visibilityStack.getLast());
 
 			while (!isEOF() && currentType != JitTokens::closeParen)
 				parseParameter(functionScope);
@@ -243,6 +280,8 @@ private:
 		declaration->category = "variable";
 		setTypeInfo(*declaration, type);
 		declaration->data->setProperty("isStatic", isStatic);
+		if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
+			declaration->data->setProperty("visibility", (int)visibilityStack.getLast());
 		if (isAuto && matchIf(JitTokens::assign_))
 		{
 			declaration->data->setProperty("initializerStart", getOffset());
@@ -303,6 +342,7 @@ private:
 	Compiler compiler;
 	NamespaceHandler::Ptr handler;
 	OwnedArray<NamespaceHandler::ScopedNamespaceSetter> namespaceScopes;
+	Array<NamespaceHandler::Visibility> visibilityStack;
 	// TokenIterator points into the ref-counted String buffer retained here.
 	String source;
 	UriLocationBuilder locations;
@@ -322,7 +362,9 @@ hise::UriLocationTree::Ptr findDirectChild(const hise::UriLocationTree::Ptr& sco
 		return nullptr;
 
 	for (auto child : *scope)
-		if (child->id == id && (!namedScopeOnly || isNamedScope(*child)))
+		if (child->id == id && (!namedScopeOnly || isNamedScope(*child)) &&
+			(!child->data->hasProperty("visibility") || (int)child->data->getProperty("visibility") ==
+				(int)NamespaceHandler::Visibility::Public))
 			return child;
 
 	return nullptr;
@@ -401,6 +443,10 @@ void addMembers(juce::Array<DiagnosticSymbol>& symbols,
 			continue;
 
 		if (child->category == Identifier("scope"))
+			continue;
+
+		if (child->data->hasProperty("visibility") &&
+			(int)child->data->getProperty("visibility") != (int)NamespaceHandler::Visibility::Public)
 			continue;
 
 		if (staticOnly && !isNamedScope(*child) && !(bool)child->data->getProperty("isStatic"))
