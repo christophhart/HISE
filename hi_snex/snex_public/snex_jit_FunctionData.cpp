@@ -35,6 +35,7 @@
 #define NMD_ASSEMBLY_IMPLEMENTATION 
 #define NMD_ASSEMBLY_PRIVATE
 #include "../snex_core/nmd_assembly.h"
+#include "snex_jit_FunctionData.h"
 
 #endif
 
@@ -939,7 +940,88 @@ ExternalTypeParser::ExternalTypeParser(String::CharPointerType location, String:
 	}
 }
 
+FreeFunctionAnnotator::FreeFunctionAnnotator() :
+	instanceId("instance")
+{
 
+}
+
+void FreeFunctionAnnotator::processCode(Compiler& c, String& code)
+{
+	cppgen::Base b(cppgen::Base::OutputType::AddTabs);
+
+	auto instanceDef = instanceTypeString + " " + instanceId.toString();
+
+	if (!code.contains(instanceDef))
+	{
+		b.addEmptyLine();
+		b.addComment("Main object instance for free function calls", cppgen::Base::CommentType::FillTo80Light);
+		b.addWithSemicolon(instanceDef);
+		b.addEmptyLine();
+		b.addComment("Free functions", cppgen::Base::CommentType::FillTo80Light);
+	}
+
+	for (const auto& function : freeFunctions)
+	{
+		cppgen::Function f(b, function);
+		{
+			cppgen::StatementBlock sb(b);
+			String body;
+
+			if (function.returnType.getType() != Types::ID::Void)
+				body << "return ";
+
+			body << instanceId.toString() << ".";
+			body << function.id.id.toString() << "(";
+
+			for (auto& a : function.args)
+				body << a.id.id.toString() << ", ";
+
+			body = body.upToLastOccurrenceOf(", ", false, false);
+			body << ")";
+
+			b.addWithSemicolon(body);
+		}
+
+		b.addEmptyLine();
+	}
+
+	for (const auto& tf : templatedFunctions)
+	{
+		for (auto& tc : tf.templateConstants)
+		{
+			auto copy = tf.function;
+			copy.id.id = copy.id.id + String(tc);
+
+			cppgen::Function f(b, copy);
+			{
+				cppgen::StatementBlock sb(b);
+				String body;
+
+				if (copy.returnType.getType() != Types::ID::Void)
+					body << "return ";
+
+				body << instanceId.toString() << ".";
+				body << tf.function.id.id.toString();
+
+				if (tf.includeTemplateParameter)
+					body << "<" << String(tc) << ">";
+
+				body << "(";
+
+				for (auto& a : copy.args)
+					body << a.id.id.toString() << ", ";
+
+				body = body.upToLastOccurrenceOf(", ", false, false);
+				body << ")";
+
+				b.addWithSemicolon(body);
+			}
+		}
+	}
+
+	code << b.toString();
+}
 
 } // end namespace jit
 } // end namespace snex

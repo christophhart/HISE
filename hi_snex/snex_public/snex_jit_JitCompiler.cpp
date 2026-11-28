@@ -47,6 +47,7 @@ int Compiler::compileCount = 0;
 		 delete compiler;
 
 	 handler = new NamespaceHandler();
+	 snexLibraryChannelCount = -1;
 	 compiler = new ClassCompiler(&memory, *handler);
 	 memory.registerFunctionsToNamespaceHandler(getNamespaceHandler());
  }
@@ -193,9 +194,17 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 
 	try
 	{
-		Preprocessor p(lastCode);
+	    auto copy = lastCode;
+		memory.transformCode(*this, copy);
+
+		Preprocessor p(copy);
 		p.addDefinitionsFromScope(memory.getPreprocessorDefinitions());
 		preprocessedCode = p.process();
+	}
+	catch (UriError& e)
+	{
+		cr = compiler->lastResult = Result::fail(e.toConsoleMessage());
+		return {};
 	}
 	catch (ParserHelpers::Error& e)
 	{
@@ -208,11 +217,12 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 	}
 	
 	
+	
+
 	locationBuilder = new UriLocationBuilder(lastCode, preprocessedCode);
 	locationBuilder->baseLocation = uriBaseLocation;
 	compiler->setUriLocationBuilder(locationBuilder);
 	
-
 	JitObject snexObject(compiler->compileAndGetScope(preprocessedCode));
 
 	cr = compiler->getLastResult();
@@ -295,7 +305,10 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 
 	try
 	{
-		Preprocessor p(lastCode);
+	    auto copy = lastCode;
+		memory.transformCode(*this, copy);
+
+		Preprocessor p(copy);
 		p.addDefinitionsFromScope(memory.getPreprocessorDefinitions());
 		preprocessedCode = p.process();
 	}
@@ -303,6 +316,11 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 	{
 		compiler->lastResult = Result::fail(e.toString());
 		cr = compiler->lastResult;
+		return {};
+	}
+	catch (UriError& e)
+	{
+		cr = compiler->lastResult = Result::fail(e.toConsoleMessage());
 		return {};
 	}
 	catch (juce::String& e)

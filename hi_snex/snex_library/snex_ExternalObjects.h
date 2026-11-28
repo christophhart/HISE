@@ -62,7 +62,6 @@ protected:
 	const int numChannels;
 };
 
-
 struct ScriptnodeCallbacks
 {
 	enum ID
@@ -79,6 +78,10 @@ struct ScriptnodeCallbacks
 		numTotalFunctions
 	};
 
+	static CodeTransformer* createParameterTransformer(const String& instanceTypeId, int numVoices, int numParameters);
+
+	static CodeTransformer* createCodeTransformer(const String& instanceTypeId, int numVoices, int numChannels);
+
 	static ID getCallbackId(const NamespacedIdentifier& p);
 
 	static Array<NamespacedIdentifier> getIds(const NamespacedIdentifier& p);
@@ -92,7 +95,6 @@ struct ScriptnodeCallbacks
 struct SnexObjectDatabase
 {
 	static void registerObjects(Compiler& c, int numChannels);
-	
 };
 
 

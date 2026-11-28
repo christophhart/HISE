@@ -149,6 +149,10 @@ public:
 
 private:
 
+	friend class SnexObjectDatabase;
+
+	int snexLibraryChannelCount = -1;
+
 	Result cr;
 
 	String assembly;

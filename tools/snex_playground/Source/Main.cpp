@@ -358,8 +358,29 @@ public:
             runner.setPassesAreLogged(false);
             runner.runTestsInCategory("snex");
             
+            int failures = 0;
+            for (int i = 0; i < runner.getNumResults(); ++i)
+            {
+                if (auto* result = runner.getResult(i))
+                {
+                    failures += result->failures;
+
+                    if (result->failures != 0)
+                    {
+                        for (const auto& message : result->messages)
+                        {
+                            auto summary = message.upToFirstOccurrenceOf("\n", false, false).trim();
+                            log("SNEX FAIL: " + result->unitTestName + " / "
+                                + result->subcategoryName + ": " + summary);
+                        }
+                    }
+                }
+            }
+
             String resultMessage;
-            resultMessage << "Number of tests that passed: " << String(runner.getNumResults());
+            resultMessage << "Number of test results: " << runner.getNumResults();
+            if (failures != 0)
+                resultMessage << " FAILED!! " << failures << " assertions failed";
 
             throwErrorAndQuit(resultMessage);
             return;

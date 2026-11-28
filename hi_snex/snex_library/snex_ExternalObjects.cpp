@@ -1,3 +1,4 @@
+#include "snex_ExternalObjects.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -39,6 +40,9 @@ USE_ASMJIT_NAMESPACE;
 
 void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels)
 {
+	if (c.snexLibraryChannelCount != -1)
+		return;
+
 	NamespaceHandler::InternalSymbolSetter iss(c.getNamespaceHandler());
 
 	InbuiltTypeLibraryBuilder iBuilder(c, numChannels);
@@ -74,6 +78,8 @@ void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels)
 #if SNEX_MIR_BACKEND
 	mir::MirCompiler::setLibraryFunctions(c.getFunctionMap());
 #endif
+
+	c.snexLibraryChannelCount = numChannels;
 }
 
 
@@ -395,6 +401,86 @@ ComplexType::Ptr ExternalFunctionJIT::createComplexType(Compiler& c, const Ident
 	return obj->finaliseAndReturn();
 }
 
+
+
+CodeTransformer* ScriptnodeCallbacks::createParameterTransformer(const String& instanceTypeId, int numVoices, int numParameters)
+{
+	struct ParameterTransformer : public FreeFunctionAnnotator
+	{
+		ParameterTransformer(const String& instanceTypeId, int numVoices_, int numParameters)
+		{
+			instanceTypeString = instanceTypeId + "<" + String(numVoices_) + ">";
+
+			std::vector<int> templateConstants;
+
+			for (int i = 0; i < numParameters; i++)
+				templateConstants.push_back(i);
+
+			void(*setParameterPrototype)(double) = nullptr;
+
+			TemplateExpandData td;
+			td.function = FunctionData::create("setParameter", setParameterPrototype);
+			td.includeTemplateParameter = true;
+			td.templateConstants = templateConstants;
+
+			templatedFunctions.add(td);
+		}
+	};
+
+	return new ParameterTransformer(instanceTypeId, numVoices, numParameters);
+}
+
+CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instanceTypeId, int numVoices, int numChannels)
+{
+	struct CallbackTransformer : public FreeFunctionAnnotator
+	{
+		CallbackTransformer(const String& instanceTypeId, int numVoices_, int numChannels_):
+		  numChannels(numChannels_)
+		{
+			instanceTypeString = instanceTypeId + "<" + String(numVoices_) + ">";
+		}
+
+		void processCode(Compiler& c, String& code)
+		{
+			SnexObjectDatabase::registerObjects(c, numChannels);
+
+			freeFunctions.clearQuick();
+			templatedFunctions.clearQuick();
+
+			for (int i = 0; i < (int)ID::numTotalFunctions; i++)
+			{
+				auto id = (ID)i;
+				auto fData = getPrototype(&c, id, numChannels);
+				auto sigStart = fData.getSignature().upToFirstOccurrenceOf("(", true, true);
+
+				if (!code.contains(sigStart))
+					continue;
+
+				if (id == ProcessFrameFunction || id == ProcessFunction)
+				{
+					for (int channel = 1; channel <= numChannels; channel++)
+					{
+						TemplateExpandData td;
+						td.function = getPrototype(&c, id, channel);
+						td.includeTemplateParameter = false;
+						td.templateConstants = { channel };
+						templatedFunctions.add(td);
+					}
+				}
+				else
+				{
+					freeFunctions.add(fData);
+				}
+			}
+
+			FreeFunctionAnnotator::processCode(c, code);
+		}
+
+		const int numChannels;
+	};
+
+	return new CallbackTransformer(instanceTypeId, numVoices, numChannels);
+}
 
 ScriptnodeCallbacks::ID ScriptnodeCallbacks::getCallbackId(const NamespacedIdentifier& p)
 {

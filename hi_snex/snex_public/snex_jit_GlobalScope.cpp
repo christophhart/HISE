@@ -1,3 +1,4 @@
+#include "snex_jit_GlobalScope.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -181,6 +182,17 @@ void GlobalScope::registerFunctionsToNamespaceHandler(NamespaceHandler& handler)
 	{
 		handler.addSymbol(rc->getClassName(), TypeInfo(Types::ID::Pointer, true), NamespaceHandler::StaticFunctionClass, di);
 	}
+}
+
+void GlobalScope::registerCodeTransformer(CodeTransformer* ownedTransformer)
+{
+	transformers.add(ownedTransformer);
+}
+
+void GlobalScope::transformCode(Compiler& c, String& p)
+{
+	for (auto t : transformers)
+		t->processCode(c, p);
 }
 
 bool GlobalScope::hasFunction(const NamespacedIdentifier& symbol) const

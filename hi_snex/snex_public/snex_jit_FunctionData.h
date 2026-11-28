@@ -452,6 +452,49 @@ private:
 };
 
 
+class Compiler;
+
+/** A interface class that can be added to a global scope and will be used to transform the code
+	before it's compiled. The String processing will take place just before the preprocessor. You can
+	safely throw a UriError on an error and it will be captured and reported as error message. */
+struct CodeTransformer
+{
+	CodeTransformer() = default;
+
+	virtual ~CodeTransformer() = default;
+	virtual void processCode(Compiler& c, juce::String& s) = 0;
+
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CodeTransformer);
+};
+
+/** A code transformer that creates free function wrappers to a set of FunctionData slots. 
+ *  
+ *  You can combine multiple of those and only the first one will create the instance definition
+ *  so you don't end up with multiple symbols (granted that both type string and ID match).
+ * 
+ *  For a readymade set of scriptnode callbacks, check the ScriptnodeCallbacks::createCodeTransformer
+ *  function which creates free function wrapper for every callback that the given code defines. */
+struct FreeFunctionAnnotator : public CodeTransformer
+{
+	FreeFunctionAnnotator();
+
+	String instanceTypeString; // This must be the exact type string that the SNEX compiler uses
+	Identifier instanceId;     // This must be a valid C++ identifier that is used in the root scope definition, defaults to "instance".
+
+	Array<FunctionData> freeFunctions;
+
+	struct TemplateExpandData
+	{
+		FunctionData function;
+		std::vector<int> templateConstants;
+		bool includeTemplateParameter = true;
+	};
+
+	Array<TemplateExpandData> templatedFunctions;
+
+	void processCode(Compiler& c, String& code);
+};
+
 struct FunctionCollectionBase : public ReferenceCountedObject
 {
 	using Ptr = ReferenceCountedObjectPtr<FunctionCollectionBase>;

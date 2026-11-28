@@ -232,6 +232,10 @@ public:
 
 	void registerFunctionsToNamespaceHandler(NamespaceHandler& handler);
 
+	void registerCodeTransformer(CodeTransformer* f);
+
+	void transformCode(Compiler& c, String& p);
+
 	bool hasFunction(const NamespacedIdentifier& id) const override;
 
 	void addMatchingFunctions(Array<FunctionData>& matches, const NamespacedIdentifier& symbol) const override;
@@ -415,6 +419,8 @@ public:
 	}
 
 private:
+
+	OwnedArray<CodeTransformer> transformers;
 
 	void handleAsyncUpdate();
 	void publishUriLog(const String& message);

@@ -1095,6 +1095,8 @@ public:
 			
 		optimizations = OptimizationIds::Helpers::getDefaultIds();
 
+		testCodeTransformers();
+
 		try
 		{
 			runTestsWithOptimisation(OptimizationIds::Helpers::getDefaultIds());
@@ -1102,8 +1104,8 @@ public:
 		catch (Result& r)
 		{
 			DBG(r.getErrorMessage());
-			std::cout << r.getErrorMessage();
-			expect(false, "Aborting tests");
+			std::cout << r.getErrorMessage() << std::endl;
+			expect(false, r.getErrorMessage());
 			return;
 		}
 	}
@@ -1127,7 +1129,190 @@ public:
 
 	}
 
-	
+	void testCodeTransformers()
+	{
+		beginTest("test code transformers");
+
+		struct TestTransformer: public CodeTransformer
+		{
+			void processCode(Compiler&, String& code) override
+			{
+				code << "works";
+			}
+		};
+
+		struct ThrowTransformer : public CodeTransformer
+		{
+			void processCode(Compiler&, String& code) override
+			{
+				UriError e;
+				e.errorMessage = "works";
+				e.processorId = "test";
+				e.uri = "test";
+
+				throw e;
+			}
+		};
+
+		{
+			GlobalScope s;
+			s.registerCodeTransformer(new TestTransformer());
+			Compiler c(s);
+
+			String transformed;
+			s.transformCode(c, transformed);
+			expectEquals(transformed, String("works"), "basic transformer works");
+			c.compileJitObject("");
+			expectEquals(c.getLastCompiledCode(), String(), "editable source stays unchanged");
+		}
+		
+		{
+			GlobalScope s;
+			s.registerCodeTransformer(new ThrowTransformer());
+			Compiler c(s);
+
+			c.compileJitObject("");
+			expect(c.getCompileResult().getErrorMessage().contains("works"), "error throw transformer works");
+		}
+
+		{
+			auto n = new FreeFunctionAnnotator();
+			n->instanceTypeString = "PrepareSpecs";
+			
+			struct FunctionTests
+			{
+				static void test1(int value) {};
+				static int test2(void* value, double value2) { return 0; };
+			};
+
+			n->freeFunctions.add(FunctionData::create(Identifier("test1"), FunctionTests::test1));
+			n->freeFunctions.add(FunctionData::create(Identifier("test2"), FunctionTests::test2));
+
+			GlobalScope s;
+			s.registerCodeTransformer(n);
+			Compiler c(s);
+			String code;
+			s.transformCode(c, code);
+
+			expect(code.contains("PrepareSpecs instance"));
+			expect(code.contains("instance.test1("));
+			expect(code.contains("return instance.test2("));
+		}
+		{
+			String originalCode = R"(
+			template <int NV> struct MyNode {
+				void reset() {};
+				template <int NC> void process(ProcessData<NC>& data) {};
+				template <int NC> void processFrame(span<float, NC>& frame) {};
+				void setExternalData(const ExternalData& ed, int index) {};
+			};
+			)";
+
+			auto code = originalCode;
+
+			GlobalScope s;
+			Compiler c(s);
+			s.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("MyNode", 128, 2));
+			s.transformCode(c, code);
+
+			expect(code.contains("MyNode<128> instance;"));
+			expect(code.contains("void process1(ProcessData<1>& data)"));
+			expect(code.contains("void process2(ProcessData<2>& data)"));
+			expect(code.contains("instance.process(data)"));
+			expect(code.contains("void processFrame1(span<float, 1>& frame)"));
+			expect(code.contains("void processFrame2(span<float, 2>& frame)"));
+			expect(code.contains("instance.processFrame(frame)"));
+			expect(code.contains("instance.setExternalData("));
+
+			auto obj = c.compileJitObject(originalCode);
+
+			expectCompileOK(&c);
+
+			Compiler nextCompiler(s);
+
+			String nextCode = "template <int NV> struct MyNode { void reset() {}; };";
+			s.transformCode(nextCompiler, nextCode);
+			expect(nextCode.contains("MyNode<128> instance;"), "instance type remains stable");
+			expectEquals(nextCode.indexOf("MyNode<128> instance;"),
+				nextCode.lastIndexOf("MyNode<128> instance;"), "instance type is not appended twice");
+			expect(nextCode.contains("instance.reset()"), "callbacks are rebuilt for the next compiler");
+			expect(!nextCode.contains("instance.process<1>(data)"), "removed callbacks are not retained");
+		}
+
+		{
+			int(*testFunction)(int) = nullptr;
+
+			auto n = new FreeFunctionAnnotator();
+			n->instanceTypeString = "MyObj";
+			n->freeFunctions.add(FunctionData::create("test", testFunction));
+
+			GlobalScope s;
+			s.registerCodeTransformer(n);
+			Compiler c(s);
+			
+			auto obj = c.compileJitObject("struct MyObj { int test(int value) { return myValue * value; } int myValue = 90; };");
+
+			auto result = obj["test"].call<int>(2);
+
+			expectEquals(result, 180, "annotation works");
+		}
+
+		{
+			int(*testFunction)(int) = nullptr;
+
+			auto n1 = new FreeFunctionAnnotator();
+			n1->instanceTypeString = "MyObj";
+			n1->freeFunctions.add(FunctionData::create("test", testFunction));
+
+			auto n2 = new FreeFunctionAnnotator();
+			n2->instanceTypeString = "MyObj";
+			n2->freeFunctions.add(FunctionData::create("test2", testFunction));
+
+			GlobalScope s;
+			s.registerCodeTransformer(n1);
+			s.registerCodeTransformer(n2);
+			Compiler c(s);
+
+			auto obj = c.compileJitObject("struct MyObj { int test(int value) { return myValue * value; } int test2(int v) { return 10 + myValue; } int myValue = 90; };");
+
+			expectCompileOK(&c);
+
+			auto result = obj["test"].call<int>(2);
+			auto result2 = obj["test2"].call<int>(0);
+
+			expectEquals(result, 180, "annotation works");
+			expectEquals(result2, 100, "second annotation works and reuses the same instance");
+		}
+		
+		{
+			String code;
+			String nl = "\n";
+			code << "template <int NV> struct MyObj" << nl << "{" << nl;
+			code << "    template <int P> void setParameter(double d) { value = d * 2.0 + (double)P; };" << nl;
+			code << "    double getValue() { return value; };" << nl;
+			code << "    double value = 0.0;" << nl;
+			code << "};" << nl;
+
+			GlobalScope s;
+
+			auto n = dynamic_cast<FreeFunctionAnnotator*>(ScriptnodeCallbacks::createParameterTransformer("MyObj", 128, 4));
+
+			// add a getter for the test;
+			n->freeFunctions.add(FunctionData::createWithoutParameters<double>("getValue"));
+
+			s.registerCodeTransformer(n);
+
+			Compiler c(s);
+			auto obj = c.compileJitObject(code);
+
+			expectCompileOK(&c);
+
+			obj["setParameter2"].callVoid(6.0);
+			auto v = obj["getValue"].call<double>();
+
+			expectWithinAbsoluteError(v, 14.0, 0.001);
+		}
+	}
 
 	void testValueTreeCodeBuilder()
 	{
@@ -1533,7 +1718,18 @@ int test(int amount)
 
 			{
 				JitFileTestCase t(this, memory, f);
-				auto r = t.test(printDebugInfoForSingleTest && soloTest.isNotEmpty());
+				auto r = Result::ok();
+
+				try
+				{
+					r = t.test(printDebugInfoForSingleTest && soloTest.isNotEmpty());
+				}
+				catch (Result& error)
+				{
+					auto path = f.getRelativePathFrom(JitFileTestCase::getTestFileDirectory())
+						.replaceCharacter('\\', '/');
+					throw Result::fail(path + ": " + error.getErrorMessage());
+				}
 
 				expect(r.wasOk(), r.getErrorMessage());
 

@@ -86,6 +86,12 @@ def report_test_failure(output):
                 print(line.rstrip())
         return
 
+    named_failures = [line.strip() for line in lines if "SNEX FAIL:" in line]
+    if named_failures:
+        for line in named_failures:
+            print(line)
+        return
+
     failure = re.compile(r"Expected:|Actual:|FAILED|!!! Test|jassert|Assertion|test.*failed", re.IGNORECASE)
     indices = [i for i, line in enumerate(lines) if failure.search(line)]
     if indices:
