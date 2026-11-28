@@ -4,6 +4,7 @@
 #include <memory>
 #include <utility>
 #include <cstdint>
+#include <functional>
 
 namespace snex
 {
@@ -65,6 +66,15 @@ public:
 	SnexSession(const String& processorId_, std::unique_ptr<CodeProvider> source_, int numChannels_ = 2);
 
 	Result compile(const String& sourceSnapshot);
+
+	/** Rebuild node-specific transforms for a captured channel capacity before compiling.
+	 *  Configure is called under the session's compilation lock; it must not access
+	 *  audio-thread state or a shared source provider. Queued callers must capture
+	 *  transform inputs by value. Failed compilations restore the previous
+	 *  transformers and capacity; existing executables remain valid.
+	 */
+	Result compile(const String& sourceSnapshot, int maximumChannels,
+		const std::function<void(jit::GlobalScope&)>& configureTransforms);
 	Result compileFromSource();
 
 	/** Call after the source provider changes its URI or instance identity. */
@@ -84,7 +94,7 @@ public:
 	const Result& getLastResult() const { return lastResult; }
 	jit::GlobalScope& getGlobalScope() { return scope; }
 	CodeProvider& getCodeProvider() const { return *source; }
-	int getNumChannels() const noexcept { return numChannels; }
+	int getNumChannels() const noexcept { return numChannels.load(std::memory_order_acquire); }
 
 	void setExternalDataHolder(ExternalDataHolder* holder) { externalData = holder; }
 	int getNumDataObjects(ExternalData::DataType type) const override;
@@ -142,7 +152,7 @@ private:
 
 	String processorId;
 	std::unique_ptr<CodeProvider> source;
-	const int numChannels;
+	std::atomic<int> numChannels;
 	std::atomic<bool> useInterpreter { false };
 	juce::ReadWriteLock executionLock;
 	jit::GlobalScope scope;

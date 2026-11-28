@@ -107,15 +107,35 @@ Result SnexSession::compileFromSource()
 
 Result SnexSession::compile(const String& sourceSnapshot)
 {
+	return compile(sourceSnapshot, getNumChannels(), {});
+}
+
+Result SnexSession::compile(const String& sourceSnapshot, int maximumChannels,
+	const std::function<void(jit::GlobalScope&)>& configureTransforms)
+{
 	const juce::ScopedWriteLock writeLock(executionLock);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Compilation);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Runtime);
 	scope.clearDebugMessages();
 
+	if (maximumChannels < 1 || (maximumChannels != getNumChannels() && !configureTransforms))
+	{
+		lastResult = Result::fail("A channel-capacity change requires new code transformers");
+		reportCompilationError(lastResult.getErrorMessage());
+		return lastResult;
+	}
+
+	OwnedArray<jit::CodeTransformer> previousTransformers;
+	if (configureTransforms)
+	{
+		scope.swapCodeTransformers(previousTransformers);
+		configureTransforms(scope);
+	}
+
 	jit::Compiler compiler(scope);
 	compiler.setUseInterpreter(useInterpreter.load());
 	compiler.setUriErrorLogger(&errorProvider, getBaseLocation());
-	Types::SnexObjectDatabase::registerObjects(compiler, numChannels);
+	Types::SnexObjectDatabase::registerObjects(compiler, maximumChannels);
 
 	auto compiledObjects = compiler.compileJitAndInterpreter(sourceSnapshot);
 
@@ -148,6 +168,7 @@ Result SnexSession::compile(const String& sourceSnapshot)
 
 	if (lastResult.wasOk())
 	{
+		numChannels.store(maximumChannels, std::memory_order_release);
 		jit::ComplexType::Ptr compiledClass;
 		auto instanceId = source->getInstanceId();
 
@@ -182,6 +203,9 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	}
 	else
 	{
+		if (configureTransforms)
+			scope.swapCodeTransformers(previousTransformers);
+
 		bool hasCompilerError = false;
 
 		for (const auto& entry : errorProvider.getErrorList(hise::UriError::Compilation))

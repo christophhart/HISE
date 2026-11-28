@@ -1566,6 +1566,99 @@ public:
 #endif
 	}
 
+	void testSessionChannelSwitch()
+	{
+#if SNEX_MIR_BACKEND && SNEX_INTERPRETER_BACKEND
+		beginTest("SnexSession switches backend and channel wrappers without recompiling");
+		Value source(String(R"(
+	template <int NV> struct SessionNode
+	{
+		int value = 0;
+		template <int C> void processFrame(span<float, C>& data)
+		{
+			value += C;
+			data[0] = (float)value;
+		}
+	};
+)"));
+		auto provider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+			source, "SessionNode.h", Identifier("SessionNode"));
+		snex::SnexSession::Ptr session = new snex::SnexSession("SessionNode", std::move(provider), 2);
+		session->getGlobalScope().registerCodeTransformer(
+			ScriptnodeCallbacks::createCodeTransformer("SessionNode", 1, 2));
+		expect(session->compileFromSource().wasOk(), session->getLastResult().getErrorMessage());
+		if (session->getLastResult().failed())
+			return;
+
+		auto compileCount = Compiler::compileCount;
+		span<float, 1> mono = { 0.0f };
+		span<float, 2> stereo = { 0.0f, 0.0f };
+		auto first = ScriptnodeCallbacks::resolveChannelCallback(session->getObject(),
+			ScriptnodeCallbacks::ProcessFrameFunction, 1, 2);
+		expect(first.isResolved());
+		if (!first.isResolved())
+			return;
+		first.callVoid(&mono);
+
+		session->setUseInterpreter(true);
+		auto second = ScriptnodeCallbacks::resolveChannelCallback(session->getObject(),
+			ScriptnodeCallbacks::ProcessFrameFunction, 2, 2);
+		expect(second.isResolved());
+		if (!second.isResolved())
+			return;
+		second.callVoid(&stereo);
+		expectWithinAbsoluteError(mono[0], 1.0f, 0.0001f);
+		expectWithinAbsoluteError(stereo[0], 3.0f, 0.0001f);
+
+		session->setUseInterpreter(false);
+		auto third = ScriptnodeCallbacks::resolveChannelCallback(session->getObject(),
+			ScriptnodeCallbacks::ProcessFrameFunction, 2, 2);
+		expect(third.isResolved());
+		if (third.isResolved())
+		{
+			third.callVoid(&stereo);
+			expectWithinAbsoluteError(stereo[0], 5.0f, 0.0001f);
+		}
+		expectEquals(Compiler::compileCount, compileCount);
+
+		beginTest("SnexSession grows channel capacity with an immutable compile request");
+		auto rejected = session->compile(source.toString(), 3, {});
+		expect(rejected.failed());
+		expectEquals(session->getNumChannels(), 2);
+		expectEquals(Compiler::compileCount, compileCount);
+		expect(third.isResolved());
+
+		auto result = session->compile(source.toString(), 3, [](GlobalScope& scope)
+		{
+			scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("SessionNode", 1, 3));
+		});
+		expect(result.wasOk(), result.getErrorMessage());
+		expectEquals(session->getNumChannels(), 3);
+		expectEquals(Compiler::compileCount, compileCount + 1);
+		auto frame3 = ScriptnodeCallbacks::resolveChannelCallback(session->getObject(),
+			ScriptnodeCallbacks::ProcessFrameFunction, 3, session->getNumChannels());
+		expect(frame3.isResolved());
+		if (frame3.isResolved())
+		{
+			span<float, 3> three = { 0.0f };
+			frame3.callVoid(&three);
+			expectWithinAbsoluteError(three[0], 3.0f, 0.0001f);
+		}
+
+		beginTest("Failed capacity growth restores the previous session transformers");
+		auto failed = session->compile("int broken = ;", 4, [](GlobalScope& scope)
+		{
+			scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("SessionNode", 1, 4));
+		});
+		expect(failed.failed());
+		expectEquals(session->getNumChannels(), 3);
+		expect(session->compileFromSource().wasOk(), session->getLastResult().getErrorMessage());
+		expectEquals(session->getNumChannels(), 3);
+		expect(ScriptnodeCallbacks::resolveChannelCallback(session->getObject(),
+			ScriptnodeCallbacks::ProcessFrameFunction, 3, session->getNumChannels()).isResolved());
+#endif
+	}
+
 	void testSharedRootStorage()
 	{
 #if SNEX_MIR_BACKEND && SNEX_INTERPRETER_BACKEND
@@ -1732,6 +1825,7 @@ int test(int amount)
 		pc.start();
 
 		testGeneratedChannelWrappers();
+		testSessionChannelSwitch();
 		testSharedRootStorage();
 		testInterpreterInspection();
 #if SNEX_INTERPRETER_BACKEND

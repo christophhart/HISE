@@ -145,8 +145,14 @@ ValueTree expression consumers, not session-backed code providers.
   backend switching and callback publication still need integration.
   `jit::CodeTransformer`,
   `jit::FreeFunctionAnnotator`, and `Types::ScriptnodeCallbacks` factories now
-  supply the building blocks for the node migration; node-specific registration
-  and live wrapper rebinding are still pending.
+  supply the building blocks for the node migration. `SnexSession::compile()`
+  also accepts an immutable channel-capacity request and a per-session transform
+  configuration; it swaps transformers under the compilation lock, restores
+  the previous set on a failed compile, and publishes capacity only on success.
+  Queued requests must capture transform inputs by value. Session tests verify
+  backend/channel rebinding without compilation, a requested capacity increase,
+  and restoration after failed growth. Node-specific registration and live wrapper rebinding are still
+  pending.
 - `SnexPlayground` is also constructed by HISE editors in
   `hi_scripting/scripting/scriptnode/ui/PropertyEditor.cpp` and
   `hi_scripting/scripting/components/ScriptingPanelTypes.cpp`. The former
@@ -522,14 +528,15 @@ Do not include the HiseScript-created callable feature in this migration.
    session. Replace file providers with `ExternalScriptFile` document providers.
    Leave direct `JitExpression` code/property handling untouched. Distinguish
    the maximum channel capacity compiled into `process1` through `processN`
-   from the node's current channel count. `SnexSession::numChannels` is
-   currently constructor-constant; change its contract to track compiled
-   capacity per published generation, while the node tracks the current count.
-   A move within capacity selects new callbacks without compiling; a move
-   above capacity requests a new compile with a higher maximum. Recreate or
-   reconfigure the channel-bound transformer for that request. Snapshot the
-   capacity, and recheck it before publication so stale work cannot replace
-   newer bindings. Treat network polyphony as stable.
+   from the node's current channel count. `SnexSession::getNumChannels()` now
+   reports compiled capacity per successful generation; the node must track
+   the current count separately. A move within capacity selects new callbacks
+   without compiling; a move above capacity requests a new compile with a
+   higher maximum and a fresh channel-bound transformer. The compile overload
+   rejects growth without reconfiguration and publishes capacity only on
+   success. Snapshot capacity for queued requests and recheck it before
+   publication so stale work cannot replace newer bindings. Treat network
+   polyphony as stable.
 5. Register `CodeTransformer`s in each node session's `GlobalScope`, not in
    the shared file provider: `Types::ScriptnodeCallbacks::createCodeTransformer`
    for the applicable common callbacks, `createParameterTransformer` for the

@@ -189,6 +189,11 @@ void GlobalScope::registerCodeTransformer(CodeTransformer* ownedTransformer)
 	transformers.add(ownedTransformer);
 }
 
+void GlobalScope::swapCodeTransformers(OwnedArray<CodeTransformer>& other)
+{
+	transformers.swapWith(other);
+}
+
 void GlobalScope::transformCode(Compiler& c, String& p)
 {
 	for (auto t : transformers)

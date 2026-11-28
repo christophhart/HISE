@@ -234,6 +234,9 @@ public:
 
 	void registerCodeTransformer(CodeTransformer* f);
 
+	/** Move per-compilation transformers in or out while no compiler uses this scope. */
+	void swapCodeTransformers(OwnedArray<CodeTransformer>& other);
+
 	void transformCode(Compiler& c, String& p);
 
 	bool hasFunction(const NamespacedIdentifier& id) const override;
