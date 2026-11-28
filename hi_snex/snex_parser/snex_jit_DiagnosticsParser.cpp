@@ -29,7 +29,9 @@ public:
 		{
 			try
 			{
-				if (currentType == JitTokens::struct_)
+				if (currentType == JitTokens::template_)
+					skipTemplateHeader();
+				else if (currentType == JitTokens::struct_)
 					parseNamedScope("struct");
 				else if (currentType == JitTokens::namespace_)
 					parseNamedScope("namespace");
@@ -62,6 +64,23 @@ private:
 	int getOffset() const { return (int)(location.location - location.program); }
 
 	hise::UriLocation getLocation() const { return locations.createLocation(getOffset()); }
+
+	void skipTemplateHeader()
+	{
+		skip();
+		if (!matchIf(JitTokens::lessThan))
+			return;
+
+		int depth = 1;
+		while (depth > 0 && !isEOF())
+		{
+			if (currentType == JitTokens::lessThan)
+				++depth;
+			else if (currentType == JitTokens::greaterThan)
+				--depth;
+			skip();
+		}
+	}
 
 	void parseNamedScope(const Identifier& category)
 	{
@@ -118,12 +137,21 @@ private:
 	bool tryParseType(TypeInfo& result)
 	{
 		result = {};
-		TypeParser parser(*this, *handler, {});
-		if (!parser.matchIfType())
-			return false;
+		try
+		{
+			TypeParser parser(*this, *handler, {});
+			if (parser.matchIfType())
+			{
+				result = parser.currentTypeInfo;
+				return true;
+			}
+		}
+		catch (const ParserHelpers::Error&)
+		{
+			// Unknown template parameters must not hide later declarations.
+		}
 
-		result = parser.currentTypeInfo;
-		return true;
+		return false;
 	}
 
 	static void setTypeInfo(hise::UriLocationTree& node, const TypeInfo& type)

@@ -37,6 +37,20 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 {
 	jassert(session != nullptr);
 	setSourceFile({});
+	editor.editor.setLiveDiagnosticsEnabled(true);
+	editor.editor.setDiagnosticsFunction([this](bool afterDelay)
+	{
+		if (!afterDelay)
+			return;
+
+		if (auto* manager = dynamic_cast<snex::debug::SnexLanguageManager*>(
+			editor.editor.getLanguageManager()))
+		{
+			auto base = editor.editor.getTextDocument().getBaseLocation();
+			manager->diagnosticTree = snex::jit::buildDiagnosticTree(document.getAllContent(),
+				base, session->getNumChannels());
+		}
+	});
 	session->errorProvider.addListener(this, true);
 	
 
@@ -96,6 +110,7 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 
 SnexSessionEditor::~SnexSessionEditor()
 {
+	editor.editor.setDiagnosticsFunction({});
 	if (session != nullptr)
 	{
 		editor.editor.getGutterComponent().setOwner(nullptr);
@@ -120,6 +135,7 @@ void SnexSessionEditor::setSourceFile(const File& file)
 	if (auto* manager = dynamic_cast<snex::debug::SnexLanguageManager*>(editor.editor.getLanguageManager()))
 	{
 		manager->scopeTree = nullptr;
+		manager->diagnosticTree = nullptr;
 		manager->baseLocation = location;
 	}
 	else
@@ -128,6 +144,12 @@ void SnexSessionEditor::setSourceFile(const File& file)
 		manager2->baseLocation = location;
 		editor.editor.setLanguageManager(manager2);
 	}
+
+	// Loading a file does not go through the editor's keystroke debounce.
+	if (auto* manager = dynamic_cast<snex::debug::SnexLanguageManager*>(
+		editor.editor.getLanguageManager()))
+		manager->diagnosticTree = snex::jit::buildDiagnosticTree(document.getAllContent(),
+			location, session->getNumChannels());
 
 	editor.setCurrentBreakline(UriError::ok());
 	fileButton.setTooltip(file.existsAsFile() ? file.getFileName() : "Load test file");

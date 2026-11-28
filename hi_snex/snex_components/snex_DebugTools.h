@@ -232,6 +232,27 @@ struct TemplateProvider : public SnexTokenProvider
 	void addTokens(TokenCollection::List& tokens);
 };
 
+struct ExternalTypeProvider : public SnexTokenProvider
+{
+	struct ExternalTypeToken : public TokenCollection::Token
+	{
+		explicit ExternalTypeToken(const String& name) : Token(name)
+		{
+			priority = 120;
+			kind = CompletionItemKind::Struct;
+			c = FourColourScheme::getColour(FourColourScheme::Classes);
+			markdownDescription = "SNEX type `" + name + "`";
+		}
+
+		bool matches(const String& input, const String& previousToken, int) const override
+		{
+			return previousToken.isEmpty() && matchesInput(input, tokenContent);
+		}
+	};
+
+	void addTokens(TokenCollection::List& tokens) override;
+};
+
 struct PreprocessorMacroProvider : public SnexTokenProvider
 {
 	PreprocessorMacroProvider(CodeDocument& d) :

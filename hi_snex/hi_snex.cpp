@@ -152,6 +152,9 @@ using String = juce::String;
 #include "unit_test/snex_jit_UnitTestCase.cpp"
 #include "unit_test/snex_jit_IndexTest.cpp"
 #include "unit_test/snex_jit_UnitTests.cpp"
+#if SNEX_STANDALONE_PLAYGROUND && !defined(HI_RUN_UNIT_TESTS)
+#define HI_RUN_UNIT_TESTS 1
+#endif
 #if HI_RUN_UNIT_TESTS
 #include "unit_test/snex_jit_DiagnosticsParserTest.cpp"
 #endif

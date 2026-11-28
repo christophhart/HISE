@@ -72,6 +72,99 @@ public:
 			expect(found);
 		}
 
+		beginTest("External data, read lock, and modulation types are registered");
+		{
+			/** Setup: Each external type is declared without compiling its use.
+			 *  Scenario: Query a field or method in incomplete source.
+			 *  Expected: The registered type supplies the member completion.
+			 */
+			struct Case { const char* source; const char* expression; const char* expected; };
+			const Case cases[] = {
+				{ "void process() { ExternalData data; data.num", "data.num", "numSamples" },
+				{ "void process() { DataReadLock lock; lock.isL", "lock.isL", "isLocked" },
+				{ "void process() { ModValue mod; mod.getMod", "mod.getMod", "getModValue" }
+			};
+
+			for (const auto& c : cases)
+			{
+				auto tree = buildDiagnosticTree(c.source, base, 2);
+				bool found = false;
+				for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, c.expression))
+					found |= symbol.name == c.expected;
+				expect(found, c.expected);
+			}
+		}
+
+		beginTest("Template headers do not hide class method locals");
+		{
+			/** Setup: A templated struct contains a method with a built-in local.
+			 *  Scenario: Resolve the local's member without instantiating the template.
+			 *  Expected: The struct and method scopes and the local remain visible.
+			 */
+			String source = "template <int NV> struct Something { void dudel() { "
+				"PrepareSpecs ps; ps.sam";
+			auto tree = buildDiagnosticTree(source, base, 2);
+			auto st = tree->getSubTreeWithId("Something", true);
+			expect(st != nullptr);
+			if (st != nullptr)
+				expect(st->category == Identifier("struct"));
+			expect(tree->getSubTreeWithId("ps", true) != nullptr);
+			bool found = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "ps.sam"))
+				found |= symbol.name == "sampleRate";
+			expect(found);
+		}
+
+		beginTest("Template function headers do not hide local declarations");
+		{
+			/** Setup: A template method omits a return type while being edited.
+			 *  Scenario: Resolve a built-in local in its incomplete body.
+			 *  Expected: The local is visible without template substitution.
+			 */
+			String source = "template <typename T> someMethod() { sfloat data; data.set";
+			auto tree = buildDiagnosticTree(source, base, 2);
+			expect(tree->getSubTreeWithId("data", true) != nullptr);
+			bool found = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "data.set"))
+				found |= symbol.name == "set";
+			expect(found);
+		}
+
+		beginTest("Unknown template types do not erase later locals");
+		{
+			/** Setup: A method uses an unresolved template type in its signature.
+			 *  Scenario: Scan an incomplete method body with a known local.
+			 *  Expected: The known local still resolves without template substitution.
+			 */
+			String source = "template <typename T> struct Holder { T process(T value) { "
+				"sfloat data; data.set";
+			auto tree = buildDiagnosticTree(source, base, 2);
+			expect(tree->getSubTreeWithId("data", true) != nullptr);
+			bool found = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "data.set"))
+				found |= symbol.name == "set";
+			expect(found);
+		}
+
+		beginTest("Standalone type provider includes registered external types");
+		{
+			/** Setup: Register SNEX's non-template built-in types for the editor.
+			 *  Scenario: Request global autocomplete tokens.
+			 *  Expected: ExternalData, DataReadLock, and ModValue are offered.
+			 */
+			debug::ExternalTypeProvider provider;
+			mcl::TokenCollection::List tokens;
+			provider.addTokens(tokens);
+			for (auto name : { "ExternalData", "DataReadLock", "ModValue" })
+			{
+				bool found = false;
+				for (auto token : tokens)
+					found |= token->tokenContent == name && token->matches(name, "", 0) &&
+						!token->matches(name, "other.", 0);
+				expect(found, name);
+			}
+		}
+
 		beginTest("Templated built-in receivers expose registered methods");
 		{
 			/** Setup: A ProcessData<2> parameter in incomplete source.
@@ -251,7 +344,7 @@ public:
 		{
 			/** Setup: HiseEvent exposes a method with a named parameter.
 			 *  Scenario: Complete e.setN using the contextual token provider.
-			 *  Expected: The inserted signature retains a selectable argument.
+			 *  Expected: The inserted signature retains a selectable generated Param argument.
 			 */
 			String source = "void process(HiseEvent& e) { e.setN";
 			CodeDocument code;
@@ -275,7 +368,7 @@ public:
 				auto ranges = token->getSelectionRangeAfterInsert("setN");
 				expect(!ranges.isEmpty());
 				if (!ranges.isEmpty())
-					expect(insertion.substring(ranges[0].getStart(), ranges[0].getEnd()).contains("noteNumber"));
+					expect(insertion.substring(ranges[0].getStart(), ranges[0].getEnd()).contains("Param"));
 				expect(token->c == debug::FourColourScheme::getColour(debug::FourColourScheme::Method));
 				break;
 			}

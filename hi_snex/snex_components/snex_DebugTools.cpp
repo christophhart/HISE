@@ -95,6 +95,30 @@ void debug::PreprocessorMacroProvider::addTokens(mcl::TokenCollection::List& tok
 	}
 }
 
+void debug::ExternalTypeProvider::addTokens(mcl::TokenCollection::List& tokens)
+{
+	GlobalScope scope;
+	Compiler compiler(scope);
+	Types::SnexObjectDatabase::registerObjects(compiler, 2);
+
+	StringArray names;
+	for (auto type : compiler.getNamespaceHandler().getComplexTypeList())
+	{
+		if (auto* st = dynamic_cast<StructType*>(type))
+		{
+			if (!st->getTemplateInstanceParameters().isEmpty() || !st->id.isValid())
+				continue;
+
+			auto name = st->id.toString();
+			if (!names.contains(name))
+			{
+				names.add(name);
+				tokens.add(new ExternalTypeToken(name));
+			}
+		}
+	}
+}
+
 void debug::TemplateProvider::addTokens(mcl::TokenCollection::List& tokens)
 {
 	GlobalScope s;
@@ -199,6 +223,7 @@ void debug::SnexLanguageManager::addTokenProviders(mcl::TokenCollection* t)
 	t->addTokenProvider(new DiagnosticTokenProvider(*this));
 	t->addTokenProvider(new debug::KeywordProvider());
 	t->addTokenProvider(new debug::TemplateProvider());
+	t->addTokenProvider(new debug::ExternalTypeProvider());
 	t->addTokenProvider(new debug::MathFunctionProvider());
 	t->addTokenProvider(new debug::PreprocessorMacroProvider(doc));
 }
