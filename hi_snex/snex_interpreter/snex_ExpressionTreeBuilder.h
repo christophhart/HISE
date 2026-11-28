@@ -41,7 +41,8 @@ struct ExpressionTreeBuilder
 
 	Result getLastError() const { return r; }
 
-	jit::FunctionCollectionBase* createEngine(jit::GlobalScope& globalScope);
+	jit::FunctionCollectionBase* createEngine(jit::GlobalScope& globalScope,
+		jit::FunctionCollectionBase* borrowedRoot = nullptr);
 
 private:
 

@@ -87,7 +87,7 @@ struct Scope : public ReferenceCountedObject
 
 	ResolvedReference resolveDataPointer(const NamespacedIdentifier& id);
 
-	Result finalise();
+	Result finalise(jit::FunctionCollectionBase* borrowedRoot = nullptr);
 
 	void clear();
 	void* getDataPointer() const { return dataStart; }
@@ -132,6 +132,7 @@ struct Scope : public ReferenceCountedObject
 
 	std::map<Identifier, Entry> entries;
 	uint8* dataStart = nullptr;
+	bool finalised = false;
 	size_t totalSize = 0;
 	size_t maxAlignment = 1;
 

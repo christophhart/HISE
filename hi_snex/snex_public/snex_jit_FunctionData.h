@@ -511,6 +511,16 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 
 	virtual void* getVariablePtr(const Identifier& id) const = 0;
 
+	struct RootStorage
+	{
+		void* address = nullptr;
+		size_t size = 0;
+		String type;
+	};
+
+	// Only collections with separately addressable root symbols support borrowing.
+	virtual RootStorage getRootStorage(const Identifier&) const { return {}; }
+
 	virtual juce::String dumpTable() = 0;
 
 	virtual Array<NamespacedIdentifier> getFunctionIds() const = 0;

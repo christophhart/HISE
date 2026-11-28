@@ -25,7 +25,7 @@ Scope::Scope(ScopeType st, Scope* parent_, Engine* e, const NamespacedIdentifier
 
 Result Scope::addSymbol(const jit::Symbol& symbol)
 {
-	if (dataStart != nullptr)
+	if (finalised)
 		return Result::fail("Scope storage is already finalised");
 
 	if (symbol.id.getParent() != id)
@@ -119,23 +119,46 @@ Scope::ResolvedReference Scope::resolveDataPointer(const NamespacedIdentifier& s
 	return rr;
 }
 
-Result Scope::finalise()
+Result Scope::finalise(jit::FunctionCollectionBase* borrowedRoot)
 {
-	if (dataStart != nullptr)
+	if (finalised)
 		return Result::fail("Scope storage is already finalised");
 
-	if (totalSize > std::numeric_limits<size_t>::max() - maxAlignment)
-		return Result::fail("Scope storage size overflow");
+	if (borrowedRoot != nullptr && scopeType != ScopeType::Root)
+		return Result::fail("Only the interpreter root scope can borrow storage");
 
-	scopeData.calloc(totalSize + maxAlignment);
-	auto address = reinterpret_cast<std::uintptr_t>(scopeData.get());
-	auto remainder = address % maxAlignment;
-	dataStart = scopeData.get() + (remainder == 0 ? 0 : maxAlignment - remainder);
+	if (borrowedRoot == nullptr)
+	{
+		if (totalSize > std::numeric_limits<size_t>::max() - maxAlignment)
+			return Result::fail("Scope storage size overflow");
+
+		scopeData.calloc(totalSize + maxAlignment);
+		auto address = reinterpret_cast<std::uintptr_t>(scopeData.get());
+		auto remainder = address % maxAlignment;
+		dataStart = scopeData.get() + (remainder == 0 ? 0 : maxAlignment - remainder);
+	}
 
 	for (const auto& e : entries)
 	{
 		Reference nr;
-		nr.address = { dataStart, e.second.offset };
+		if (borrowedRoot != nullptr)
+		{
+			auto storage = borrowedRoot->getRootStorage(e.first);
+			auto& type = e.second.symbol.typeInfo;
+			auto alignment = (size_t)type.getRequiredAlignmentNonZero();
+			auto typeName = type.isComplexType() ? type.getComplexType()->getActualTypeString()
+				: Types::Helpers::getTypeName(type.getType());
+			if (storage.address == nullptr || storage.size < e.second.size ||
+				storage.type != typeName ||
+				reinterpret_cast<std::uintptr_t>(storage.address) % alignment != 0)
+				return Result::fail("Incompatible MIR root storage for " + e.first.toString());
+
+			nr.address = { storage.address, 0 };
+		}
+		else
+		{
+			nr.address = { dataStart, e.second.offset };
+		}
 		nr.isExternal = false;
 		nr.type = e.second.symbol.typeInfo;
 		nr.id = e.first;
@@ -143,6 +166,7 @@ Result Scope::finalise()
 		references.push_back(nr);
 	}
 
+	finalised = true;
 	return Result::ok();
 }
 

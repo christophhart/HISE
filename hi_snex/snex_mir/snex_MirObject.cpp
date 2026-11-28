@@ -103,6 +103,25 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 		return dataItems[id.toString()];
 	}
 
+	RootStorage getRootStorage(const Identifier& id) const override
+	{
+		auto name = id.toString();
+		if (!dataItems.contains(name) || !dataSizes.contains(name))
+			return {};
+
+		for (auto data : globalData)
+		{
+			if (data["ObjectId"].toString() == name)
+			{
+				auto type = data.hasType(Identifier("NativeType"))
+					? data["type"].toString() : data["ID"].toString();
+				return { dataItems[name], dataSizes[name], type };
+			}
+		}
+
+		return {};
+	}
+
 	size_t getMainObjectSize() const override
 	{
 		jassertfalse;
@@ -162,6 +181,7 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 	Array<MIR_module*> modules;
 
 	HashMap<String, void*> dataItems;
+	HashMap<String, size_t> dataSizes;
 
 	std::map<String, FunctionData> functionMap;
 
@@ -413,6 +433,23 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
                         if(s.isNotEmpty() && !s.startsWithChar('.'))
                         {
                             getFunctionClass()->dataItems.set(s, f->addr);
+							size_t size = f->u.data->nel * _MIR_type_size(ctx, f->u.data->el_type);
+							// MIR appends unnamed items to the same contiguous data section.
+							for (auto next = DLIST_NEXT(MIR_item_t, f); next != NULL;
+								next = DLIST_NEXT(MIR_item_t, next))
+							{
+								if (next->item_type == MIR_data_item && next->u.data->name == NULL)
+									size += next->u.data->nel * _MIR_type_size(ctx, next->u.data->el_type);
+								else if (next->item_type == MIR_bss_item && next->u.bss->name == NULL)
+									size += next->u.bss->len;
+								else if (next->item_type == MIR_ref_data_item && next->u.ref_data->name == NULL)
+									size += _MIR_type_size(ctx, MIR_T_P);
+								else if (next->item_type == MIR_lref_data_item && next->u.lref_data->name == NULL)
+									size += _MIR_type_size(ctx, MIR_T_P);
+								else
+									break;
+							}
+							getFunctionClass()->dataSizes.set(s, size);
 
 							NamespacedIdentifier id(s);
 							TypeInfo t(Types::ID::Integer, false, false);

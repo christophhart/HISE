@@ -158,7 +158,8 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 
 	// Forward declarations ===============================================================================
 
-	Engine(jit::GlobalScope& scope, Statement::Ptr rootTree, UriLocationTree::Ptr locationTree);
+	Engine(jit::GlobalScope& scope, Statement::Ptr rootTree, UriLocationTree::Ptr locationTree,
+		jit::FunctionCollectionBase* borrowedRoot = nullptr);
 	~Engine();
 
 	// Function methods
@@ -265,6 +266,7 @@ private:
 	Statement::Ptr rootTree;
 	UriLocationTree::Ptr locationTree;
 	Scope::Ptr rootScope;
+	jit::FunctionCollectionBase::Ptr borrowedRoot;
 	std::vector<MoveTarget> moveTargets;
 	std::atomic<const MoveTarget*> pendingMove { nullptr };
 	std::atomic<uint64_t> moveFrameId { 0 };

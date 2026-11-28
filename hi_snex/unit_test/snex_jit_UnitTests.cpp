@@ -1440,6 +1440,100 @@ public:
 		testInlinedMathPerformance();
 	}
 
+	void testSharedRootStorage()
+	{
+#if SNEX_MIR_BACKEND && SNEX_INTERPRETER_BACKEND
+		beginTest("MIR and interpreter share scalar and processor root state");
+
+		GlobalScope scope;
+		Compiler compiler(scope);
+		auto objects = compiler.compileJitAndInterpreter(R"(
+struct Processor
+{
+	int value = 5;
+	int advance(int amount) { value += amount; return value; }
+};
+Processor instance;
+int counter = 7;
+int advance(int amount)
+{
+	counter += amount;
+	return instance.advance(amount) + counter;
+}
+int read() { return instance.value + counter; }
+)");
+
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!objects.first || !objects.second)
+			return;
+
+		auto& interpreter = objects.first;
+		auto& mir = objects.second;
+		expect(interpreter.getVariablePtr<int>("counter") == mir.getVariablePtr<int>("counter"));
+		expect(interpreter.getVariablePtr<int>("instance") == mir.getVariablePtr<int>("instance"));
+		expectEquals(mir["advance"].call<int>(2), 16);
+		expectEquals(interpreter["read"].call<int>(), 16);
+		expectEquals(interpreter["advance"].call<int>(3), 22);
+		expectEquals(mir["read"].call<int>(), 22);
+
+		// An interpreter-only engine has no borrowable MIR symbols.
+		interpreter::ExpressionTreeBuilder rejectedBuilder(compiler.getUriLocationBuilder(),
+			compiler.getAST(), compiler.getNamespaceHandler().getComplexTypeList());
+		auto rejected = jit::JitObject(rejectedBuilder.createEngine(scope, interpreter.getFunctionCollection()));
+		expect(!rejected);
+		expect(rejectedBuilder.getLastError().failed());
+
+		// A surviving interpreter must retain the old MIR module after recompilation.
+		mir = {};
+		compiler.reset();
+		auto next = compiler.compileJitAndInterpreter("int different = 99; int read() { return different; }");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		expect(next.first && next.second);
+		expectEquals(interpreter["advance"].call<int>(1), 24);
+		expectEquals(*interpreter.getVariablePtr<int>("counter"), 13);
+
+		beginTest("MIR and interpreter share zero-initialised root state");
+		compiler.reset();
+		auto zero = compiler.compileJitAndInterpreter(R"(
+int plain = 0;
+int advance(int amount) { plain += amount; return plain; }
+)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!zero.first || !zero.second)
+			return;
+		expect(zero.first.getVariablePtr<int>("plain") == zero.second.getVariablePtr<int>("plain"));
+		expectEquals(zero.second["advance"].call<int>(4), 4);
+		expectEquals(zero.first["advance"].call<int>(3), 7);
+		expectEquals(zero.second["advance"].call<int>(2), 9);
+
+		beginTest("MIR and interpreter share double and compound root state");
+		compiler.reset();
+		auto compound = compiler.compileJitAndInterpreter(R"(
+struct Pair { double first = 4.5; int second = 3; };
+double uptime = 1.5;
+Pair pair;
+double advance(double amount)
+{
+	uptime += amount;
+	pair.first += amount;
+	pair.second += 1;
+	return uptime + pair.first + (double)pair.second;
+}
+double read() { return uptime + pair.first + (double)pair.second; }
+)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!compound.first || !compound.second)
+			return;
+
+		expect(compound.first.getVariablePtr<double>("uptime") == compound.second.getVariablePtr<double>("uptime"));
+		expect(compound.first.getVariablePtr<void>("pair") == compound.second.getVariablePtr<void>("pair"));
+		expectWithinAbsoluteError(compound.second["advance"].call<double>(2.0), 14.0, 0.0001);
+		expectWithinAbsoluteError(compound.first["read"].call<double>(), 14.0, 0.0001);
+		expectWithinAbsoluteError(compound.first["advance"].call<double>(1.0), 17.0, 0.0001);
+		expectWithinAbsoluteError(compound.second["read"].call<double>(), 17.0, 0.0001);
+#endif
+	}
+
 	void testInterpreterInspection()
 	{
 		beginTest("Interpreter global inspection");
@@ -1511,6 +1605,7 @@ int test(int amount)
 
 		pc.start();
 
+		testSharedRootStorage();
 		testInterpreterInspection();
 #if SNEX_INTERPRETER_BACKEND
 		runInterpreterSafetyTests();

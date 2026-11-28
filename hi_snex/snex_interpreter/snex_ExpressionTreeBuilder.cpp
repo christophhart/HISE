@@ -81,7 +81,8 @@ ExpressionTreeBuilder::ExpressionTreeBuilder(UriLocationBuilder::Ptr locations, 
   locationBuilder(locations)
 {}
 
-jit::FunctionCollectionBase* ExpressionTreeBuilder::createEngine(jit::GlobalScope & globalScope)
+jit::FunctionCollectionBase* ExpressionTreeBuilder::createEngine(jit::GlobalScope & globalScope,
+	jit::FunctionCollectionBase* borrowedRoot)
 {
 	Statement::Factory f;
 	
@@ -96,7 +97,15 @@ jit::FunctionCollectionBase* ExpressionTreeBuilder::createEngine(jit::GlobalScop
 	auto locTree = createUriLocationTree(f, rootTree, nullptr);
 	locationBuilder->fillCloseLocationForRoot(*locTree);
 
-	return new interpreter::Engine(globalScope, rootTree, locTree);
+	try
+	{
+		return new interpreter::Engine(globalScope, rootTree, locTree, borrowedRoot);
+	}
+	catch (const String& error)
+	{
+		r = Result::fail(error);
+		return nullptr;
+	}
 }
 
 UriLocationTree::Ptr ExpressionTreeBuilder::createUriLocationTree(const Statement::Factory& f, Statement::Ptr ptr, UriLocationTree* parent)

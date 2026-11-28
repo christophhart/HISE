@@ -344,25 +344,21 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 
 	auto ast = getAST();
 
-	interpreter::ExpressionTreeBuilder builder(locationBuilder, ast, compiler->namespaceHandler.getComplexTypeList());
-	JitObject interpreterObject(builder.createEngine(memory));
-	cr = builder.getLastError();
-	newObjects.first = interpreterObject;
-
-	if (cr.failed())
-		return {};
-
 	auto layout = compiler->namespaceHandler.createDataLayouts();
 	mir::MirCompiler mc(memory);
 	mc.setDataLayout(layout);
 	JitObject mirObject(mc.compileMirCode(ast));
 	cr = mc.getLastError();
-	newObjects.second = mirObject;
-
-	if (cr.failed())
+	if (cr.failed() || !mirObject)
 		return {};
 
-	return newObjects;
+	interpreter::ExpressionTreeBuilder builder(locationBuilder, ast, compiler->namespaceHandler.getComplexTypeList());
+	JitObject interpreterObject(builder.createEngine(memory, mirObject.getFunctionCollection()));
+	cr = builder.getLastError();
+	if (cr.failed() || !interpreterObject)
+		return {};
+
+	return { interpreterObject, mirObject };
 }
 
 

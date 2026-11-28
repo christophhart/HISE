@@ -97,11 +97,13 @@ namespace
 	}
 }
 
-Engine::Engine(jit::GlobalScope& scope, const Statement::Ptr rootTree_, UriLocationTree::Ptr locationTree_):
+Engine::Engine(jit::GlobalScope& scope, const Statement::Ptr rootTree_, UriLocationTree::Ptr locationTree_,
+	jit::FunctionCollectionBase* sharedRoot):
   Executor(scope.getBreakpointOwner()),
   rootTree(rootTree_),
 	locationTree(locationTree_),
 	rootScope(new Scope(Scope::ScopeType::Root, nullptr, this, {})),
+	borrowedRoot(sharedRoot),
 	globalScope(scope)
 {
 	using namespace nodes;
@@ -150,8 +152,9 @@ Engine::Engine(jit::GlobalScope& scope, const Statement::Ptr rootTree_, UriLocat
 	// PASS 1: allocate scopes
 	DefinitionBase::allocateChildStatements(rootTree.get(), rootScope.get());
 
-	auto rootResult = rootScope->finalise();
-	jassert(rootResult.wasOk());
+	auto rootResult = rootScope->finalise(borrowedRoot.get());
+	if (rootResult.failed())
+		throw rootResult.getErrorMessage();
 
 	// PASS 2: resolve data pointers
 	rootTree->resolveDataPointersRecursive(rootScope.get());
@@ -214,9 +217,10 @@ Engine::Engine(jit::GlobalScope& scope, const Statement::Ptr rootTree_, UriLocat
 
 	collectMoveTargets(collectMoveTargets, rootTree.get());
 
-	// PASS 3: initialise root members
-	for (auto i : rootVariableDefinitions)
-		i->perform(rootScope.get(), nullptr);
+	// MIR has already initialised borrowed root symbols; do not construct them twice.
+	if (borrowedRoot == nullptr)
+		for (auto i : rootVariableDefinitions)
+			i->perform(rootScope.get(), nullptr);
 }
 
 Engine::~Engine()
