@@ -1440,6 +1440,132 @@ public:
 		testInlinedMathPerformance();
 	}
 
+	void testGeneratedChannelWrappers()
+	{
+#if SNEX_MIR_BACKEND && SNEX_INTERPRETER_BACKEND
+		for (bool useTemplates : { false, true })
+		{
+			beginTest(useTemplates ? "Generated template channel wrappers" : "Generated overload channel wrappers");
+
+			String code = "template <int NV> struct MyNode { int value = 0; ";
+			if (useTemplates)
+			{
+				code << "template <int C> void process(ProcessData<C>& data) { value += C; } ";
+				code << "template <int C> void processFrame(span<float, C>& frame) "
+					"{ value += C; frame[0] = (float)value; } ";
+			}
+			else
+			{
+				code << "void process(ProcessData<1>& data) { value += 1; } ";
+				code << "void process(ProcessData<2>& data) { value += 2; } ";
+				code << "void processFrame(span<float, 1>& frame) "
+					"{ value += 1; frame[0] = (float)value; } ";
+				code << "void processFrame(span<float, 2>& frame) "
+					"{ value += 2; frame[0] = (float)value; } ";
+			}
+			code << "template <int P> void setParameter(double v) { value += (int)v + P; } };";
+
+			GlobalScope scope;
+			scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("MyNode", 1, 2));
+			scope.registerCodeTransformer(ScriptnodeCallbacks::createParameterTransformer("MyNode", 1, 2));
+			Compiler compiler(scope);
+			auto objects = compiler.compileJitAndInterpreter(code);
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (!objects.first || !objects.second)
+				continue;
+
+			auto& interpreted = objects.first;
+			auto& compiled = objects.second;
+			auto process1 = ScriptnodeCallbacks::resolveChannelCallback(compiled,
+				ScriptnodeCallbacks::ProcessFunction, 1, 2);
+			auto process2 = ScriptnodeCallbacks::resolveChannelCallback(interpreted,
+				ScriptnodeCallbacks::ProcessFunction, 2, 2);
+			auto frame1 = ScriptnodeCallbacks::resolveChannelCallback(compiled,
+				ScriptnodeCallbacks::ProcessFrameFunction, 1, 2);
+			auto frame2 = ScriptnodeCallbacks::resolveChannelCallback(interpreted,
+				ScriptnodeCallbacks::ProcessFrameFunction, 2, 2);
+			expect(process1.isResolved() && process2.isResolved());
+			expect(frame1.isResolved() && frame2.isResolved());
+			expect(!ScriptnodeCallbacks::resolveChannelCallback(compiled,
+				ScriptnodeCallbacks::ProcessFunction, 3, 2).isResolved());
+			expect(!ScriptnodeCallbacks::resolveChannelCallback(compiled,
+				ScriptnodeCallbacks::ProcessFunction, 0, 2).isResolved());
+			expect(compiled.getVariablePtr<int>("instance") == interpreted.getVariablePtr<int>("instance"));
+
+			span<float, 1> mono = { 0.0f };
+			span<float, 2> stereo = { 0.0f, 0.0f };
+			compiled["setParameter1"].callVoid(6.0);
+			frame1.callVoid(&mono);
+			frame2.callVoid(&stereo);
+			expectWithinAbsoluteError(mono[0], 8.0f, 0.0001f);
+			expectWithinAbsoluteError(stereo[0], 10.0f, 0.0001f);
+			expectEquals(*compiled.getVariablePtr<int>("instance"), 10);
+		}
+
+		beginTest("Oscillator callback selection excludes generic channel wrappers");
+		{
+			GlobalScope scope;
+			scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("OscNode", 1, 2,
+				{ ScriptnodeCallbacks::PrepareFunction, ScriptnodeCallbacks::SetExternalDataFunction }));
+			auto oscillatorWrapper = new FreeFunctionAnnotator();
+			oscillatorWrapper->instanceTypeString = "OscNode<1>";
+			FunctionData process;
+			process.id = NamespacedIdentifier("process");
+			process.returnType = TypeInfo(Types::ID::Void);
+			process.addArgs("data", TypeInfo(new StructType(NamespacedIdentifier("OscProcessData")), false, true));
+			oscillatorWrapper->freeFunctions.add(process);
+			scope.registerCodeTransformer(oscillatorWrapper);
+			Compiler compiler(scope);
+			auto objects = compiler.compileJitAndInterpreter(R"(
+	template <int NV> struct OscNode
+	{
+		int calls = 0;
+		void prepare(PrepareSpecs ps) { calls += 1; }
+		void process(OscProcessData& data) { calls += 2; }
+	};
+)");
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (objects.first && objects.second)
+			{
+				expect(objects.first["prepare"].isResolved());
+				expect(objects.second["prepare"].isResolved());
+				expect(!objects.first["process1"].isResolved());
+				expect(!objects.second["process2"].isResolved());
+				OscProcessData data;
+				objects.second["process"].callVoid(&data);
+				objects.first["process"].callVoid(&data);
+				expectEquals(*objects.second.getVariablePtr<int>("instance"), 4);
+			}
+		}
+
+		beginTest("Timer-specific wrapper uses the same processor instance");
+		{
+			GlobalScope scope;
+			scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("TimerNode", 1, 1,
+				{ ScriptnodeCallbacks::PrepareFunction }));
+			auto timerWrapper = new FreeFunctionAnnotator();
+			timerWrapper->instanceTypeString = "TimerNode<1>";
+			timerWrapper->freeFunctions.add(FunctionData::createWithoutParameters<double>("getTimerValue"));
+			scope.registerCodeTransformer(timerWrapper);
+			Compiler compiler(scope);
+			auto objects = compiler.compileJitAndInterpreter(R"(
+	template <int NV> struct TimerNode
+	{
+		int calls = 0;
+		void prepare(PrepareSpecs ps) {}
+		double getTimerValue() { calls += 1; return (double)calls; }
+	};
+)");
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (objects.first && objects.second)
+			{
+				expectWithinAbsoluteError(objects.second["getTimerValue"].call<double>(), 1.0, 0.0001);
+				expectWithinAbsoluteError(objects.first["getTimerValue"].call<double>(), 2.0, 0.0001);
+			}
+		}
+#endif
+	}
+
 	void testSharedRootStorage()
 	{
 #if SNEX_MIR_BACKEND && SNEX_INTERPRETER_BACKEND
@@ -1605,6 +1731,7 @@ int test(int amount)
 
 		pc.start();
 
+		testGeneratedChannelWrappers();
 		testSharedRootStorage();
 		testInterpreterInspection();
 #if SNEX_INTERPRETER_BACKEND

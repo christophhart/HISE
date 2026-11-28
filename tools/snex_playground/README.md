@@ -36,6 +36,10 @@ tools\snex_playground\buildandtest.bat
 
 The batch file is a thin launcher for the Python script.
 
+## Standalone editor worker prototype
+
+The standalone editor snapshots the source on the message thread and submits compilation to a dedicated worker. Compilation replaces queued tests and wakes a worker paused before test execution. The selected JIT or interpreter object is tested on the same worker. Use "Pause next test" to park that worker before the next test, and "Resume" to continue; submitting another compile also wakes it. In interpreter mode, click the gutter to attach a breakpoint; a hit pauses the worker before the statement. Hover over a simple variable to inspect its value, or press "Resume" to continue. Conditional and blink-only breakpoints, stepping, and instruction-pointer moves are not implemented yet. Executing native calls cannot be interrupted until the next interpreter statement checkpoint. These controls do not affect the command-line test runner or HISE callbacks.
+
 ## Focused SNEX regression snippets
 
 Store small standalone SNEX snippets in `tools/snex_playground/test_files/regression/`. These files provide focused cases for SNEX behavior and can be run directly with the playground executable. The `--file:` path is resolved relative to that regression directory, so use the snippet's filename rather than an absolute path.

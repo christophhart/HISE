@@ -354,6 +354,8 @@ transformers to a copy of the editable source before the existing
 maxChannels)` constructs the common callback prototypes and channel-specific
 wrappers. `createParameterTransformer(classId, voices, numParameters)` adds
 `setParameter0` through `setParameterN` for the captured parameter layout.
+`createCodeTransformer()` accepts an optional callback-ID allowlist so nodes
+such as the oscillator can suppress incompatible generic process wrappers.
 Multiple annotators must agree on the exact root instance type and identifier
 and run in a defined order; the common callback scanner must inspect only the
 user source, not wrappers appended by earlier transforms. Its current
@@ -382,16 +384,24 @@ or `instance.processFrame(frame)` without an explicit template argument:
 SNEX resolves both an overload-only class and a `template <int C>` method.
 Two isolated playground regressions verify both styles on JIT and interpreter:
 `regression/channel_overload_deduction.h` and
-`regression/channel_template_deduction.h`. The annotator's
+`regression/channel_template_deduction.h`. Embedded SNEX tests now compile and
+call the actual generated channel and parameter wrappers on both backends,
+check shared processor state, and verify that an oscillator callback allowlist
+omits generic channel wrappers. Additional tests compose that allowlist with
+an `OscProcessData` wrapper and exercise a timer-specific `getTimerValue`
+wrapper on both backends. These do not yet exercise live `SnexSource` callback
+rebinding. The annotator's
 `TemplateExpandData::includeTemplateParameter` is false for these callbacks;
 it stays true for `instance.setParameter<P>(value)` because `double value`
 cannot determine P. Verify the generated wrappers, not just hand-written
 regressions, with node-specific compile tests.
 
 When a node changes from C to another count within the compiled capacity,
-select the corresponding free wrappers and update `PrepareSpecs`/prepare state
-without recompilation. Cache `FunctionData` for the active channel count and
-backend outside the audio callback; do not perform string lookups per block or
+select the corresponding free wrappers with
+`Types::ScriptnodeCallbacks::resolveChannelCallback()` and update
+`PrepareSpecs`/prepare state without recompilation. The resolver rejects counts
+outside the compiled capacity and returns the selected backend's `FunctionData`.
+Cache it outside the audio callback; do not perform string lookups per block or
 sample. Rebinding callbacks must respect the network's safe execution boundary
 and must not interrupt a paused interpreter invocation. Only a source/class
 change, a parameter-layout change requiring new wrappers, or a requested count
@@ -524,8 +534,9 @@ Do not include the HiseScript-created callable feature in this migration.
    the shared file provider: `Types::ScriptnodeCallbacks::createCodeTransformer`
    for the applicable common callbacks, `createParameterTransformer` for the
    current parameter count, and a small `FreeFunctionAnnotator` for node-specific
-   callbacks. Replace `SnexSource::preprocess()` and `addDummy*` boilerplate
-   only after equivalent wrappers exist. Transform a copy of the editable
+   callbacks. The generic factory can now filter callbacks per node; create
+   the oscillator's `OscProcessData` and timer-specific wrappers before
+   replacing `SnexSource::preprocess()` and `addDummy*` boilerplate. Transform a copy of the editable
    source before `jit::Preprocessor`; keep its URI/content unchanged and
    distinguish diagnostics in the generated suffix from user-source locations.
    Do not use the legacy workbench compile-result hierarchy.

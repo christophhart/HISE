@@ -430,12 +430,15 @@ CodeTransformer* ScriptnodeCallbacks::createParameterTransformer(const String& i
 	return new ParameterTransformer(instanceTypeId, numVoices, numParameters);
 }
 
-CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instanceTypeId, int numVoices, int numChannels)
+CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instanceTypeId, int numVoices, int numChannels,
+	const Array<ID>& allowedCallbacks)
 {
 	struct CallbackTransformer : public FreeFunctionAnnotator
 	{
-		CallbackTransformer(const String& instanceTypeId, int numVoices_, int numChannels_):
-		  numChannels(numChannels_)
+		CallbackTransformer(const String& instanceTypeId, int numVoices_, int numChannels_,
+			const Array<ID>& allowedCallbacks_):
+		  numChannels(numChannels_),
+		  allowedCallbacks(allowedCallbacks_)
 		{
 			instanceTypeString = instanceTypeId + "<" + String(numVoices_) + ">";
 		}
@@ -450,6 +453,9 @@ CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instan
 			for (int i = 0; i < (int)ID::numTotalFunctions; i++)
 			{
 				auto id = (ID)i;
+				if (!allowedCallbacks.isEmpty() && !allowedCallbacks.contains(id))
+					continue;
+
 				auto fData = getPrototype(&c, id, numChannels);
 				auto sigStart = fData.getSignature().upToFirstOccurrenceOf("(", true, true);
 
@@ -477,9 +483,25 @@ CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instan
 		}
 
 		const int numChannels;
+		const Array<ID> allowedCallbacks;
 	};
 
-	return new CallbackTransformer(instanceTypeId, numVoices, numChannels);
+	return new CallbackTransformer(instanceTypeId, numVoices, numChannels, allowedCallbacks);
+}
+
+FunctionData ScriptnodeCallbacks::resolveChannelCallback(const JitObject& object, ID callback,
+	int currentChannels, int compiledCapacity)
+{
+	if (currentChannels < 1 || currentChannels > compiledCapacity || !object)
+		return {};
+
+	if (callback == ProcessFunction)
+		return object[Identifier("process" + String(currentChannels))];
+
+	if (callback == ProcessFrameFunction)
+		return object[Identifier("processFrame" + String(currentChannels))];
+
+	return {};
 }
 
 ScriptnodeCallbacks::ID ScriptnodeCallbacks::getCallbackId(const NamespacedIdentifier& p)
