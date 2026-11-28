@@ -35,6 +35,8 @@ public:
 					parseNamedScope("struct");
 				else if (currentType == JitTokens::namespace_)
 					parseNamedScope("namespace");
+				else if (currentType == JitTokens::using_)
+					parseUsingAlias();
 				else if (currentType == JitTokens::openBrace || currentType == JitTokens::closeBrace)
 					parseScope();
 				else if (parseVisibility())
@@ -78,12 +80,57 @@ private:
 		int depth = 1;
 		while (depth > 0 && !isEOF())
 		{
+			if (depth == 1 && currentType == JitTokens::int_)
+			{
+				skip();
+				if (currentType == JitTokens::identifier)
+				{
+					auto id = handler->getCurrentNamespaceIdentifier().getChildId(parseIdentifier());
+					if (handler->getSymbolType(id) == NamespaceHandler::Unknown)
+					{
+						// Editor-only fallback; do not instantiate the enclosing template.
+						handler->addSymbol(id, TypeInfo(Types::ID::Integer), NamespaceHandler::Constant, {});
+						handler->addConstant(id, VariableStorage(Types::ID::Integer, 1));
+					}
+					continue;
+				}
+			}
 			if (currentType == JitTokens::lessThan)
 				++depth;
 			else if (currentType == JitTokens::greaterThan)
 				--depth;
 			skip();
 		}
+	}
+
+	void parseUsingAlias()
+	{
+		const auto start = getLocation();
+		skip();
+		if (currentType != JitTokens::identifier)
+			return;
+
+		const auto nameLocation = getLocation();
+		const auto id = parseIdentifier();
+		if (!matchIf(JitTokens::assign_))
+			return;
+
+		TypeInfo type;
+		if (!tryParseType(type))
+			return;
+
+		auto alias = new hise::UriLocationTree(currentScope);
+		alias->fillLocation(start);
+		alias->setTokenLocation(nameLocation);
+		alias->category = "alias";
+		alias->id = id;
+		setTypeInfo(*alias, type);
+		if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
+			alias->data->setProperty("visibility", (int)visibilityStack.getLast());
+
+		auto fullId = handler->getCurrentNamespaceIdentifier().getChildId(id);
+		handler->addSymbol(fullId, type, NamespaceHandler::UsingAlias, {});
+		matchIf(JitTokens::semicolon);
 	}
 
 	void parseNamedScope(const Identifier& category)
@@ -96,6 +143,41 @@ private:
 
 		const auto nameLocation = getLocation();
 		const auto name = parseIdentifier();
+		StringArray publicBases;
+		if (category == Identifier("struct") && matchIf(JitTokens::colon))
+		{
+			const auto defaultVisibility = isClass ? NamespaceHandler::Visibility::Private :
+				NamespaceHandler::Visibility::Public;
+			while (!isEOF() && currentType != JitTokens::openBrace)
+			{
+				auto visibility = defaultVisibility;
+				if (currentType == JitTokens::public_)
+				{
+					visibility = NamespaceHandler::Visibility::Public;
+					skip();
+				}
+				else if (currentType == JitTokens::private_ || currentType == JitTokens::protected_)
+				{
+					visibility = NamespaceHandler::Visibility::Private;
+					skip();
+				}
+
+				if (currentType == JitTokens::identifier)
+				{
+					String base = parseIdentifier().toString();
+					while (matchIf(JitTokens::double_colon) && currentType == JitTokens::identifier)
+						base << "::" << parseIdentifier().toString();
+					if (visibility == NamespaceHandler::Visibility::Public)
+						publicBases.add(base);
+				}
+				else
+					skip();
+
+				while (!isEOF() && currentType != JitTokens::openBrace && currentType != JitTokens::comma)
+					skip();
+				matchIf(JitTokens::comma);
+			}
+		}
 		if (currentType != JitTokens::openBrace)
 			return;
 
@@ -117,6 +199,8 @@ private:
 			currentScope->data->setProperty("visibility", (int)visibility);
 		currentScope->category = category;
 		currentScope->id = name;
+		if (!publicBases.isEmpty())
+			currentScope->data->setProperty("publicBases", publicBases.joinIntoString("|"));
 		if (category == Identifier("struct"))
 			visibilityStack.add(isClass ? NamespaceHandler::Visibility::Private :
 				NamespaceHandler::Visibility::Public);
@@ -413,6 +497,45 @@ TypeInfo typeFromNode(const hise::UriLocationTree& node)
 	return {};
 }
 
+hise::UriLocationTree::Ptr findBaseScope(const hise::UriLocationTree::Ptr& scope, const String& name)
+{
+	StringArray parts;
+	parts.addTokens(name, ":", "");
+	parts.removeEmptyStrings();
+	if (parts.isEmpty())
+		return nullptr;
+
+	if (parts.size() == 1)
+	{
+		const hise::UriLocationTree::Ptr parent(scope->getParent().get());
+		return findVisible(parent, Identifier(parts[0]), scope->charIndex, true);
+	}
+
+	const hise::UriLocationTree::Ptr root(const_cast<hise::UriLocationTree*>(scope->getRoot()));
+	auto base = findDirectChild(root, Identifier(parts[0]), true);
+	for (int i = 1; base != nullptr && i < parts.size(); ++i)
+		base = findDirectChild(base, Identifier(parts[i]), true);
+	return base;
+}
+
+hise::UriLocationTree::Ptr findPublicMember(const hise::UriLocationTree::Ptr& scope,
+	const Identifier& name, Array<const hise::UriLocationTree*>& visited)
+{
+	if (scope == nullptr || visited.contains(scope.get()) || visited.size() >= 32)
+		return nullptr;
+	visited.add(scope.get());
+	for (auto child : *scope)
+		if (child->id == name)
+			return findDirectChild(scope, name, false);
+
+	StringArray bases;
+	bases.addTokens(scope->data->getProperty("publicBases").toString(), "|", "");
+	for (const auto& base : bases)
+		if (auto member = findPublicMember(findBaseScope(scope, base), name, visited))
+			return member;
+	return nullptr;
+}
+
 String signatureFromNode(const hise::UriLocationTree& node)
 {
 	String signature = typeFromNode(node).toString(false) + " " + node.id.toString() + "(";
@@ -431,11 +554,15 @@ String signatureFromNode(const hise::UriLocationTree& node)
 	return signature + ")";
 }
 
-void addMembers(juce::Array<DiagnosticSymbol>& symbols,
-	const hise::UriLocationTree::Ptr& scope, const String& prefix, bool staticOnly, int cursorIndex)
+void addMembersFromScope(juce::Array<DiagnosticSymbol>& symbols,
+	const hise::UriLocationTree::Ptr& scope, const String& prefix, bool staticOnly, int cursorIndex,
+	Array<const hise::UriLocationTree*>& visited, StringArray& declaredNames)
 {
-	if (scope == nullptr)
+	if (scope == nullptr || visited.contains(scope.get()) || visited.size() >= 32)
 		return;
+	visited.add(scope.get());
+	const auto namesFromDerived = declaredNames;
+	StringArray namesInThisScope;
 
 	for (auto child : *scope)
 	{
@@ -444,6 +571,10 @@ void addMembers(juce::Array<DiagnosticSymbol>& symbols,
 
 		if (child->category == Identifier("scope"))
 			continue;
+
+		if (visited.size() > 1 && namesFromDerived.contains(child->id.toString()))
+			continue;
+		declaredNames.addIfNotAlreadyThere(child->id.toString());
 
 		if (child->data->hasProperty("visibility") &&
 			(int)child->data->getProperty("visibility") != (int)NamespaceHandler::Visibility::Public)
@@ -456,9 +587,31 @@ void addMembers(juce::Array<DiagnosticSymbol>& symbols,
 			continue;
 
 		const bool isFunction = child->category == Identifier("function");
-		symbols.add({ child, typeFromNode(*child), child->id.toString(),
-			isFunction ? signatureFromNode(*child) : String(), isFunction });
+		bool alreadyPresent = false;
+		for (const auto& symbol : symbols)
+			alreadyPresent |= symbol.name == child->id.toString();
+		if (visited.size() == 1 || namesInThisScope.contains(child->id.toString()) || !alreadyPresent)
+			symbols.add({ child, typeFromNode(*child), child->id.toString(),
+				isFunction ? signatureFromNode(*child) : String(), isFunction });
+		namesInThisScope.addIfNotAlreadyThere(child->id.toString());
 	}
+
+	if (scope->category == Identifier("struct"))
+	{
+		StringArray bases;
+		bases.addTokens(scope->data->getProperty("publicBases").toString(), "|", "");
+		for (const auto& base : bases)
+			addMembersFromScope(symbols, findBaseScope(scope, base), prefix, staticOnly, cursorIndex,
+				visited, declaredNames);
+	}
+}
+
+void addMembers(juce::Array<DiagnosticSymbol>& symbols,
+	const hise::UriLocationTree::Ptr& scope, const String& prefix, bool staticOnly, int cursorIndex)
+{
+	Array<const hise::UriLocationTree*> visited;
+	StringArray declaredNames;
+	addMembersFromScope(symbols, scope, prefix, staticOnly, cursorIndex, visited, declaredNames);
 }
 
 void addBuiltInMembers(Array<DiagnosticSymbol>& symbols, const TypeInfo& type, const String& prefix)
@@ -511,13 +664,264 @@ hise::UriLocationTree::Ptr findStructForType(const hise::UriLocationTree::Ptr& r
 	return scope != nullptr && scope->category == Identifier("struct") ? scope : nullptr;
 }
 
+// Resolve only expressions whose type follows directly from recorded definitions.
+// In particular, call arguments are counted, never evaluated or type-converted.
+class AutoExpression
+{
+public:
+	AutoExpression(const hise::UriLocationTree::Ptr& root_, const hise::UriLocationTree::Ptr& declaration_,
+		const String& text_) : root(root_), declaration(declaration_), text(text_) {}
+
+	TypeInfo resolve()
+	{
+		const auto id = readIdentifier();
+		if (id.isEmpty())
+			return {};
+
+		const hise::UriLocationTree::Ptr scope(declaration->getParent().get());
+		const auto definition = findVisible(scope, Identifier(id), declaration->charIndex, false);
+		TypeInfo type;
+		if (peek() == '(')
+		{
+			const int arguments = readArguments('(', ')');
+			type = arguments >= 0 ? callSource(definition, arguments) : TypeInfo();
+		}
+		else if (definition != nullptr &&
+			(definition->category == Identifier("variable") || definition->category == Identifier("parameter")))
+			type = typeFromNode(*definition);
+
+		while (type.isValid())
+		{
+			if (consume('.'))
+			{
+				const auto member = readIdentifier();
+				if (member.isEmpty())
+					return {};
+
+				if (peek() == '(')
+				{
+					const int arguments = readArguments('(', ')');
+					type = arguments >= 0 ? callMember(type, member, arguments) : TypeInfo();
+				}
+				else
+					type = fieldType(type, member);
+			}
+			else if (peek() == '[')
+			{
+				if (readArguments('[', ']') != 1)
+					return {};
+
+				if (auto* array = type.getTypedIfComplexType<ArrayTypeBase>())
+					type = array->getElementType();
+				else if (auto* st = type.getTypedIfComplexType<StructType>())
+				{
+					Array<FunctionData> matches;
+					if (auto fc = st->getFunctionClass())
+						fc->addMatchingFunctions(matches, st->id.getChildId(
+							FunctionClass::getSpecialSymbol(st->id, FunctionClass::Subscript)));
+					type = matches.size() == 1 ? matches[0].returnType : TypeInfo();
+				}
+				else
+					return {};
+			}
+			else
+				break;
+		}
+
+		return peek() == 0 ? type : TypeInfo();
+	}
+
+private:
+	juce_wchar peek()
+	{
+		while (position < text.length() && CharacterFunctions::isWhitespace(text[position]))
+			++position;
+		return position < text.length() ? text[position] : 0;
+	}
+
+	bool consume(juce_wchar c)
+	{
+		if (peek() != c)
+			return false;
+		++position;
+		return true;
+	}
+
+	String readIdentifier()
+	{
+		if (!CharacterFunctions::isLetter(peek()) && peek() != '_')
+			return {};
+		const int start = position++;
+		while (position < text.length() &&
+			(CharacterFunctions::isLetterOrDigit(text[position]) || text[position] == '_'))
+			++position;
+		return text.substring(start, position);
+	}
+
+	int readArguments(juce_wchar opening, juce_wchar closing)
+	{
+		if (!consume(opening))
+			return -1;
+		int count = 0;
+		int start = position;
+		String stack;
+		juce_wchar quote = 0;
+		for (; position < text.length(); ++position)
+		{
+			const auto c = text[position];
+			if (quote != 0)
+			{
+				if (c == '\\')
+					++position;
+				else if (c == quote)
+					quote = 0;
+				continue;
+			}
+			if (c == '"' || c == '\'')
+			{
+				quote = c;
+				continue;
+			}
+			if (c == '(' || c == '[')
+				stack += String::charToString(c);
+			else if (!stack.isEmpty() && (c == ')' || c == ']'))
+			{
+				if (stack.getLastCharacter() != (juce_wchar)(c == ')' ? '(' : '['))
+					return -1;
+				stack = stack.dropLastCharacters(1);
+			}
+			else if (stack.isEmpty() && c == closing)
+			{
+				if (text.substring(start, position).trim().isNotEmpty())
+					++count;
+				else if (count != 0 || opening == '[')
+					return -1;
+				++position;
+				return count;
+			}
+			else if (stack.isEmpty() && c == ',')
+			{
+				if (text.substring(start, position).trim().isEmpty())
+					return -1;
+				++count;
+				start = position + 1;
+			}
+		}
+		return -1;
+	}
+
+	TypeInfo callSource(const hise::UriLocationTree::Ptr& node, int arguments) const
+	{
+		if (node == nullptr || node->category != Identifier("function"))
+			return {};
+
+		TypeInfo result;
+		if (auto scope = node->getParent())
+		{
+			for (auto sibling : *scope.get())
+			{
+				if (sibling->id != node->id || sibling->category != Identifier("function"))
+					continue;
+				if (sibling->data->hasProperty("visibility") &&
+					(int)sibling->data->getProperty("visibility") != (int)NamespaceHandler::Visibility::Public)
+					continue;
+
+				int parameters = 0;
+				for (auto child : *sibling)
+					parameters += child->category == Identifier("parameter") ? 1 : 0;
+				if (parameters != arguments)
+					continue;
+				if (result.isValid())
+					return {}; // Matching overloads require argument-type inference.
+				result = typeFromNode(*sibling);
+			}
+		}
+		return result;
+	}
+
+	TypeInfo fieldType(const TypeInfo& receiver, const String& name) const
+	{
+		if (auto scope = findStructForType(root, receiver))
+		{
+			Array<const hise::UriLocationTree*> visited;
+			if (auto child = findPublicMember(scope, Identifier(name), visited))
+				return child->category == Identifier("variable") ? typeFromNode(*child) : TypeInfo();
+			return {};
+		}
+		if (auto* st = receiver.getTypedIfComplexType<StructType>())
+			if (st->getMemberVisibility(Identifier(name)) == NamespaceHandler::Visibility::Public)
+				return st->getMemberTypeInfo(Identifier(name));
+		return {};
+	}
+
+	TypeInfo callMember(const TypeInfo& receiver, const String& name, int arguments) const
+	{
+		if (auto scope = findStructForType(root, receiver))
+		{
+			Array<const hise::UriLocationTree*> visited;
+			return callSource(findPublicMember(scope, Identifier(name), visited), arguments);
+		}
+
+		if (auto* st = receiver.getTypedIfComplexType<StructType>())
+		{
+			Array<FunctionData> matches;
+			if (auto fc = st->getFunctionClass())
+				fc->addMatchingFunctions(matches, st->id.getChildId(Identifier(name)));
+			TypeInfo result;
+			for (const auto& match : matches)
+			{
+				if (match.args.size() != arguments)
+					continue;
+				if (result.isValid())
+					return {}; // Argument count cannot distinguish these overloads.
+				result = match.returnType;
+			}
+			return result;
+		}
+		return {};
+	}
+
+	hise::UriLocationTree::Ptr root, declaration;
+	String text;
+	int position = 0;
+};
+
+void resolveAutoTypes(const hise::UriLocationTree::Ptr& tree, const String& source)
+{
+	tree->forEach([&](const hise::UriLocationTree& node)
+	{
+		if (!node.data->hasProperty("initializerStart") || !node.data->hasProperty("initializerEnd"))
+			return false;
+
+		const int start = (int)node.data->getProperty("initializerStart");
+		const int end = (int)node.data->getProperty("initializerEnd");
+		if (start < 0 || end <= start || end > source.length())
+			return false;
+
+		auto declaration = hise::UriLocationTree::Ptr(const_cast<hise::UriLocationTree*>(&node));
+		auto type = AutoExpression(tree, declaration, source.substring(start, end)).resolve();
+		if (type.isValid())
+		{
+			if (type.isComplexType())
+				node.data->setProperty("typeInfo", var(type.getComplexType().get()));
+			else
+				node.data->setProperty("typeInfo", Types::Helpers::getTypeName(type.getType()));
+			node.data->setProperty("isConst", type.isConst());
+			node.data->setProperty("isRef", type.isRef());
+		}
+		return false;
+	});
+}
+
 } // namespace
 
 hise::UriLocationTree::Ptr buildDiagnosticTree(const String& source,
 	const hise::UriLocation& baseLocation, int numChannels)
 {
 	DiagnosticsParser parser(source, baseLocation, numChannels);
-	return parser.parseDefinitions();
+	auto tree = parser.parseDefinitions();
+	resolveAutoTypes(tree, source);
+	return tree;
 }
 
 Array<DiagnosticSymbol> resolveDiagnosticSymbols(const hise::UriLocationTree::Ptr& tree,

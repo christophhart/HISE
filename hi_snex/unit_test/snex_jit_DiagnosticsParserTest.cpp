@@ -405,23 +405,188 @@ public:
 			expect(resolveDiagnosticSymbols(tree, cursor, "previous").isEmpty());
 		}
 
-		beginTest("Auto initializer is recorded without inferring a type");
+		beginTest("Using aliases preserve external and source-defined member types");
 		{
-			/** Setup: An auto local is initialized by a built-in member call.
-			 *  Scenario: Scan the definition before AutoPass is implemented.
-			 *  Expected: The initializer span is retained, but no type is guessed.
+			/** Setup: A using alias names PrepareSpecs and a source-defined struct.
+			 *  Scenario: Complete a typed alias variable and an auto copy.
+			 *  Expected: Both aliases resolve to the original complex types.
 			 */
-			String source = "void process(ProcessData<2>& data) { auto fd = data.toFrameData(); }";
+			auto tree = buildDiagnosticTree("using MyType = PrepareSpecs; MyType mt; "
+				"struct Obj { int value; }; using Local = Obj; "
+				"void f(Local obj) { auto copy = obj; copy.", base, 2);
+			bool sampleRate = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "mt.sa"))
+				sampleRate |= symbol.name == "sampleRate";
+			expect(sampleRate);
+			bool value = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "copy.va"))
+				value |= symbol.name == "value";
+			expect(value);
+			expect(tree->getSubTreeWithId("MyType", true) != nullptr);
+		}
+
+		beginTest("Templated integer parameters resolve as one in editor types");
+		{
+			/** Setup: A method and a struct use integer template parameters.
+			 *  Scenario: Infer FrameProcessor from ProcessData<NC> in each body.
+			 *  Expected: Both receivers have FrameProcessor<1> members.
+			 */
+			auto methodTree = buildDiagnosticTree("template <int NC> void process(ProcessData<NC>& pd) "
+				"{ auto fd = pd.toFrameData(); fd.", base, 2);
+			bool next = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(methodTree, methodTree->closeLocation, "fd.ne"))
+				next |= symbol.name == "next";
+			expect(next);
+			auto classTree = buildDiagnosticTree("template <int NC> struct Holder { ProcessData<NC> pd; "
+				"void f() { auto fd = pd.toFrameData(); fd.", base, 2);
+			next = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(classTree, classTree->closeLocation, "fd.ne"))
+				next |= symbol.name == "next";
+			expect(next);
+		}
+
+		beginTest("Public inherited members resolve on derived receivers");
+		{
+			/** Setup: Public source structs form a three-level inheritance chain.
+			 *  Scenario: Complete Derived and Leaf receivers and infer an inherited field.
+			 *  Expected: Public ancestor fields and derived fields remain available.
+			 */
+			auto tree = buildDiagnosticTree("struct Base { private: int hidden; public: int x; }; "
+				"class Derived : public Base { public: int value; }; "
+				"struct Leaf : Derived { int leaf; }; "
+				"void f(Derived dd, Leaf ll) { auto result = dd.x; ll.", base, 2);
+			bool value = false, inherited = false, hidden = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "dd."))
+			{
+				value |= symbol.name == "value";
+				inherited |= symbol.name == "x";
+				hidden |= symbol.name == "hidden";
+			}
+			expect(value && inherited && !hidden);
+			bool leaf = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "ll."))
+				leaf |= symbol.name == "leaf";
+			expect(leaf);
+			bool x = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "ll.x"))
+				x |= symbol.name == "x";
+			expect(x);
+			auto result = tree->getSubTreeWithId("result", true);
+			expect(result != nullptr);
+			if (result != nullptr)
+				expectEquals(result->data->getProperty("typeInfo").toString(), String("int"));
+		}
+
+		beginTest("Private derived names hide public base members");
+		{
+			/** Setup: A derived class redeclares a public base field privately.
+			 *  Scenario: Query that field on a derived instance.
+			 *  Expected: The hidden base field is not exposed by autocomplete.
+			 */
+			auto tree = buildDiagnosticTree("struct Base { int x; }; "
+				"struct Derived : Base { private: int x; public: int value; }; "
+				"void f(Derived dd) { dd.", base, 2);
+			bool value = false, x = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "dd."))
+			{
+				value |= symbol.name == "value";
+				x |= symbol.name == "x";
+			}
+			expect(value && !x);
+		}
+
+		beginTest("AutoPass resolves member calls and subsequent auto locals");
+		{
+			/** Setup: A ProcessData parameter has a typed toFrameData() method.
+			 *  Scenario: Two autos use the previous inferred type; a call result has a field.
+			 *  Expected: FrameProcessor members are available and the field is integer.
+			 */
+			String source = "void process(ProcessData<2>& data) { "
+				"auto fd = data.toFrameData(); auto second = fd; "
+				"auto index = data.toFrameData().frameIndex; second.";
 			auto tree = buildDiagnosticTree(source, base, 2);
 			auto fd = tree->getSubTreeWithId("fd", true);
-			expect(fd != nullptr);
-			if (fd != nullptr)
+			auto second = tree->getSubTreeWithId("second", true);
+			auto index = tree->getSubTreeWithId("index", true);
+			expect(fd != nullptr && second != nullptr && index != nullptr);
+			if (fd != nullptr && second != nullptr && index != nullptr)
 			{
 				auto start = (int)fd->data->getProperty("initializerStart");
 				auto end = (int)fd->data->getProperty("initializerEnd");
 				expectEquals(source.substring(start, end), String("data.toFrameData()"));
-				expect(!fd->data->hasProperty("typeInfo"));
+				expect(fd->data->hasProperty("typeInfo"));
+				expect(second->data->hasProperty("typeInfo"));
+				expectEquals(index->data->getProperty("typeInfo").toString(), String("int"));
 			}
+			bool next = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "second."))
+				next |= symbol.name == "next" && symbol.isFunction;
+			expect(next);
+		}
+
+		beginTest("AutoPass resolves nested fields, calls, and double subscripts");
+		{
+			/** Setup: A source struct returns another source struct with a field.
+			 *  Scenario: Infer a method-call field, two nested subscripts, then an auto copy.
+			 *  Expected: Scalar and struct types propagate through each expression.
+			 */
+			String source = "struct Obj { int value; Obj get() { return Obj(); } }; "
+				"void f(Obj obj, span<span<Obj, 2>, 3>& grid) { "
+				"auto n = obj.get().value; auto element = grid[0][1]; "
+				"auto copy = element; copy.";
+			auto tree = buildDiagnosticTree(source, base, 2);
+			auto n = tree->getSubTreeWithId("n", true);
+			auto element = tree->getSubTreeWithId("element", true);
+			auto copy = tree->getSubTreeWithId("copy", true);
+			expect(n != nullptr && element != nullptr && copy != nullptr);
+			if (n != nullptr && element != nullptr && copy != nullptr)
+			{
+				expectEquals(n->data->getProperty("typeInfo").toString(), String("int"));
+				expect(element->data->hasProperty("typeInfo"));
+				expect(copy->data->hasProperty("typeInfo"));
+			}
+			bool value = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "copy."))
+				value |= symbol.name == "value";
+			expect(value);
+		}
+
+		beginTest("AutoPass follows an overloaded subscript return type");
+		{
+			/** Setup: ProcessData supplies operator[] returning a channel block.
+			 *  Scenario: Index the process data and then index its channel block.
+			 *  Expected: The nested expression has a float element type.
+			 */
+			auto tree = buildDiagnosticTree("void f(ProcessData<2>& pd) { auto sample = pd[0][1]; }", base, 2);
+			auto sample = tree->getSubTreeWithId("sample", true);
+			expect(sample != nullptr);
+			if (sample != nullptr)
+				expectEquals(sample->data->getProperty("typeInfo").toString(), String("float"));
+		}
+
+		beginTest("AutoPass leaves unsupported and ambiguous expressions unknown");
+		{
+			/** Setup: A method name is overloaded and an initializer is a binary expression.
+			 *  Scenario: Infer both, then a later valid identifier initializer.
+			 *  Expected: Neither unsupported type is guessed; later types still resolve.
+			 */
+			String source = "struct Obj { Obj get(int x) { return Obj(); } "
+				"Obj get(float x) { return Obj(); } int value; }; "
+				"void f(Obj obj) { auto unknown = obj.get(1); "
+				"auto arithmetic = obj.value + 1; auto known = obj; known.";
+			auto tree = buildDiagnosticTree(source, base, 2);
+			auto unknown = tree->getSubTreeWithId("unknown", true);
+			auto arithmetic = tree->getSubTreeWithId("arithmetic", true);
+			expect(unknown != nullptr && arithmetic != nullptr);
+			if (unknown != nullptr && arithmetic != nullptr)
+			{
+				expect(!unknown->data->hasProperty("typeInfo"));
+				expect(!arithmetic->data->hasProperty("typeInfo"));
+			}
+			bool value = false;
+			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "known."))
+				value |= symbol.name == "value";
+			expect(value);
 		}
 
 		beginTest("Document words cannot replace member completions");
