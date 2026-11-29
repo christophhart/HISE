@@ -65,6 +65,7 @@ struct MirCompiler
 	static void* resolve(const char* name);
 
 	static bool isExternalFunction(const String& sig);
+	static void* getExternalObject(const String& sig);
     
     String getAssembly() const { return assembly; }
     

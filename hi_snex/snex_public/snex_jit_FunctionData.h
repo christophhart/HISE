@@ -96,6 +96,7 @@ struct StaticFunctionPointer
 {
 	String signature;
 	String label;
+	void* object = nullptr;
 	void* function;
 };
 
@@ -244,6 +245,14 @@ struct FunctionData
 	bool isConstructor() const { return id.getIdentifier() == id.getParent().getIdentifier(); }
 
 	int getSpecialFunctionType() const;
+
+	void replaceBlockWithDynType(ComplexType::Ptr blockTypePtr)
+	{
+		returnType.replaceBlockWithDynType(blockTypePtr);
+
+		for (auto& a : args)
+			a.typeInfo.replaceBlockWithDynType(blockTypePtr);
+	}
 
     template <typename T> bool setInterpretedArgs(int index, T value)
     {

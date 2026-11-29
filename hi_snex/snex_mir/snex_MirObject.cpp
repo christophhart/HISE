@@ -390,6 +390,15 @@ bool MirCompiler::isExternalFunction(const String& sig)
 	return false;
 }
 
+void* MirCompiler::getExternalObject(const String& sig)
+{
+	for (const auto& f : currentFunctions)
+		if (f.signature == sig)
+			return f.object;
+
+	return nullptr;
+}
+
 snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& code)
 {
     if (SyntaxTreeExtractor::isBase64Tree(code))

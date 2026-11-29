@@ -353,7 +353,7 @@ struct UriBreakpoint : public UriLocation
 				return t;
 
 			if (parent != nullptr)
-				return parent->findParentOwnerOfType();
+				return parent->findParentOwnerOfType<T>();
 
 			return nullptr;
 		}

@@ -116,7 +116,8 @@ struct InstructionParsers
 			{
 				auto f = TypeConverters::String2FunctionData(std::get<1>(c));
 				auto isConsole = f.id.getParent().toString() == "Console";
-				state.functionManager.addPrototype(&state, {}, f, isConsole);
+				auto hasObject = MirCompiler::getExternalObject(std::get<1>(c)) != nullptr;
+				state.functionManager.addPrototype(&state, {}, f, isConsole || hasObject);
 				state.emitSingleInstruction("import " + TypeConverters::FunctionData2MirTextLabel(std::get<0>(c), f));
 			}
 		}
@@ -1278,7 +1279,19 @@ struct InstructionParsers
 			if (fid.startsWith("Console_"))
 			{
 				l.operands.add("Console");
-				
+			}
+			else if (!callType.contains("MemberFunction"))
+			{
+				auto object = MirCompiler::getExternalObject(fullSig);
+
+				if (object == nullptr)
+					object = MirCompiler::getExternalObject(sig.getSignature({}, false));
+
+				if (object != nullptr)
+				{
+					MirCodeGenerator cc(state_);
+					l.operands.add(cc.newReg<void*>(String(reinterpret_cast<int64>(object))));
+				}
 			}
 
 			for (int i = 0; i < sig.args.size(); i++)

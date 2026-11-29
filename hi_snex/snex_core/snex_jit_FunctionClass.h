@@ -176,6 +176,7 @@ public:
 				auto l = f->toLabel();
 
 				item.label = l;
+				item.object = f->object;
 				item.function = f->function;
 
 				m.add(item);

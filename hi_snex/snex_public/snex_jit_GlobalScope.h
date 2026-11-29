@@ -421,6 +421,8 @@ public:
 		return uriBreakpointHandler != nullptr ? *uriBreakpointHandler : nullDebugOwner;
 	}
 
+	ComplexType::Ptr getBlockType() { return blockType; }
+
 private:
 
 	OwnedArray<CodeTransformer> transformers;
