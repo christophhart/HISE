@@ -51,8 +51,8 @@
 #include "snex_basics/snex_ArrayTypes.cpp"
 #include "snex_basics/snex_Math.cpp"
 
-
 #include "snex_basics/snex_DynamicType.cpp"
+#include "snex_basics/snex_Callable.cpp"
 #include "snex_basics/snex_TypeHelpers.cpp"
 
 #include "snex_basics/snex_ExternalData.cpp"

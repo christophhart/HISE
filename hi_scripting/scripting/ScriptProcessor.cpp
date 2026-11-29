@@ -2869,7 +2869,7 @@ JavascriptThreadPool::ScopedSleeper::~ScopedSleeper()
 {
 	p.isSleeping = wasSleeping;
 	p.currentSleeper = prevSleeper;
-	p.activeSleeper.store(prevSleeper.get(), std::memory_order_relaxed);
+	p.activeSleeper.store(prevSleeper, std::memory_order_relaxed);
 	// These are deactivated so that other events are added to the queue, time will tell if that's a good idea...
 	//p.lowPriorityQueue.clear();
 	//p.highPriorityQueue.clear();

@@ -324,6 +324,52 @@ void SnexSession::updateBreakpointChecksUnderLock()
 
 
 
+std::map<Identifier, Callable> SnexSession::getCallables()
+{
+	std::map<Identifier, Callable> map;
+
+	for (auto f : interpreterObject.getFunctionIds())
+	{
+		if (f.isInGlobalNamespace())
+		{
+			auto fi = interpreterObject[f];
+			auto ji = jitObject[f];
+
+			jassert(fi.isResolved() && ji.isResolved());
+
+			Callable cb;
+
+			std::vector<Types::ID> argTypes;
+
+			for (auto a : fi.args)
+			{
+				auto t = a.typeInfo.getType();
+				argTypes.push_back(t);
+				cb.addArgs(t);
+			}
+			
+			cb.returnType = fi.returnType.getType();
+
+			SnexSession::Ptr copy(this);
+
+			cb.callback = [copy, argTypes, fi, ji](const var::NativeFunctionArgs& a)
+			{
+				VariableStorage args[3];
+
+				for (int i = 0; i < a.numArguments; i++)
+					args[i] = VariableStorage(argTypes[i], a.arguments[i]);
+
+				auto& fToUse = copy->isUsingInterpreter() ? fi : ji;
+				return fToUse.callDynamic(args, a.numArguments).toVar();
+			};
+
+			map[fi.id.id] = cb;
+		}
+	}
+
+	return map;
+}
+
 void SnexSession::reportCompilationError(const String& message, UriLocationBuilder::Ptr locations)
 {
 	hise::UriError error;

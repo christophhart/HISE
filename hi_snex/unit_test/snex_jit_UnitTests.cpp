@@ -1440,6 +1440,56 @@ public:
 		testInlinedMathPerformance();
 	}
 
+	void testMirExternalFunctionObjects()
+	{
+#if SNEX_MIR_BACKEND
+		beginTest("MIR passes each external function its own object pointer");
+
+		struct Host : JitCallableObject
+		{
+			Host() : JitCallableObject(NamespacedIdentifier("Host")) {}
+
+			static int callWithObject(void* object, int value)
+			{
+				return *static_cast<int*>(object) + value;
+			}
+
+			static int callWithoutObject(int value) { return value * 2; }
+
+			void registerAllObjectFunctions(GlobalScope*) override
+			{
+				for (auto name : { Identifier("first"), Identifier("second") })
+				{
+					auto f = createMemberFunction(Types::ID::Integer, name, { Types::ID::Integer });
+					f->object = name == Identifier("first") ? (void*)&first : (void*)&second;
+					f->function = (void*)callWithObject;
+					addFunction(f);
+				}
+
+				auto f = createMemberFunction(Types::ID::Integer, "plain", { Types::ID::Integer });
+				f->object = nullptr;
+				f->function = (void*)callWithoutObject;
+				addFunction(f);
+			}
+
+			int first = 11;
+			int second = 23;
+		};
+
+		GlobalScope scope;
+		auto host = new Host();
+		scope.registerObjectFunction(host);
+		host->registerToMemoryPool(&scope);
+		Compiler compiler(scope);
+		mir::MirCompiler::setLibraryFunctions(compiler.getFunctionMap());
+		auto object = compiler.compileJitObject("int test(int x) { return Host.first(x) + "
+			"Host.second(x) + Host.plain(x); }");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (object)
+			expectEquals(object["test"].call<int>(3), 46);
+#endif
+	}
+
 	void testGeneratedChannelWrappers()
 	{
 #if SNEX_MIR_BACKEND && SNEX_INTERPRETER_BACKEND
@@ -1824,6 +1874,7 @@ int test(int amount)
 
 		pc.start();
 
+		testMirExternalFunctionObjects();
 		testGeneratedChannelWrappers();
 		testSessionChannelSwitch();
 		testSharedRootStorage();

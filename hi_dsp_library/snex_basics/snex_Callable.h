@@ -1,0 +1,224 @@
+/*  ===========================================================================
+*
+*   This file is part of HISE.
+*   Copyright 2016 Christoph Hart
+*
+*   HISE is free software: you can redistribute it and/or modify
+*   it under the terms of the GNU General Public License as published by
+*   the Free Software Foundation, either version 3 of the License, or
+*   (at your option) any later version.
+*
+*   HISE is distributed in the hope that it will be useful,
+*   but WITHOUT ANY WARRANTY; without even the implied warranty of
+*   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+*   GNU General Public License for more details.
+*
+*   You should have received a copy of the GNU General Public License
+*   along with HISE.  If not, see <http://www.gnu.org/licenses/>.
+*
+*   Commercial licenses for using HISE in an closed source project are
+*   available on request. Please visit the project's website to get more
+*   information about commercial licencing:
+*
+*   http://www.hartinstruments.net/hise/
+*
+*   HISE is based on the JUCE library,
+*   which also must be licenced for commercial applications:
+*
+*   http://www.juce.com
+*
+*   ===========================================================================
+*/
+
+#pragma once
+
+namespace snex {
+using namespace Types;
+
+/** A generic wrapper around a callable object.
+
+This is used as interface class when jumping between HiseScript and SNEX.
+*/
+struct Callable
+{
+	static constexpr int NumMaxArguments = 3;
+
+	template <typename RT, typename... Ts> static RT callStatic(void* obj, Ts... args)
+	{
+		auto typed = static_cast<Callable*>(obj);
+		writeArguments(*typed, std::index_sequence_for<Ts...>{}, args...);
+		auto v = typed->callback(var::NativeFunctionArgs(typed->thisObj, typed->args.data(), typed->numArgs));
+
+		if constexpr (!std::is_same<void, RT>())
+		{
+			return (RT)v;
+		}
+		else
+		{
+			return;
+		}
+	}
+
+	template <typename RT, typename... Ts> RT call(Ts... args) const
+	{
+		return callStatic<RT, Ts...>(this, args...);
+	}
+
+	var call(const var::NativeFunctionArgs& args) const;
+
+	bool addArgs(Types::ID t);
+	const Types::ID* getArgumentTypes() const;
+	int getNumArguments() const;
+
+	var::NativeFunction callback;
+	var thisObj;
+
+	Types::ID returnType;
+
+private:
+
+	int numArgs = 0;
+	std::array<Types::ID, NumMaxArguments> argumentTypes;
+	std::array<var, NumMaxArguments> args;
+
+	template <size_t... Indices, typename... Ts>
+	static void writeArguments(Callable& data, std::index_sequence<Indices...>, Ts... args)
+	{
+		(data.setArgument(Indices, VariableStorage(args)), ...);
+	}
+
+	void setArgument(int index, VariableStorage value);
+};
+
+/** The base class for callable objects - either a wrapped snex::JitObject or a FrontendSnexObject. */
+struct SnexCallableObjectBase : public ReferenceCountedObject
+{
+	struct Holder;
+
+	/** This is passed to any static SnexCallableObjectBase::Ptr T::create() function. */
+	struct CreateData
+	{
+		Holder* owner = nullptr;
+		File rootDirectory;
+		String uri;
+
+		CreateData withUri(const String& uri) const;
+	};
+
+	using Ptr = ReferenceCountedObjectPtr<SnexCallableObjectBase>;
+	using List = ReferenceCountedArray<SnexCallableObjectBase>;
+	using CreateFunction = std::function<Ptr(const CreateData&)>;
+	using MatchFunction = std::function<bool(const Identifier&)>;
+
+	/** This class creates SnexCallableObjectBase objects that can be used in a dynamic scripting context (eg. Hisescript).
+	*
+	*	There are two implementations: the backend factory will create SNEX based objects and the frontend factory instantiates
+	*	C++ code classes that are generated on export.
+	*/
+	struct Factory : public ReferenceCountedObject
+	{
+		virtual ~Factory() = default;
+
+		virtual void registerTypes() = 0;
+
+		template <typename T> void registerType()
+		{
+			items.push_back(T::create);
+		}
+
+		SnexCallableObjectBase::Ptr create(const CreateData& cd);
+
+	protected:
+
+		List createdObjects;
+
+	private:
+
+		std::vector<CreateFunction> items;
+
+	};
+
+	/** This is the main holder (usually the JavascriptProcessor) that manages the object creation. */
+	struct Holder
+	{
+		virtual ~Holder() = default;
+
+		/** This will create a factory based on the build context. */
+		std::unique_ptr<Factory> getSnexCallableObjectFactory();
+	};
+
+	var call(const Identifier& id, const var::NativeFunctionArgs& a) const;
+
+	/** Call this to add a runtime callable function that can be invoked from this object.
+
+		This can be used to call back into scripting functions from SNEX / C++!.
+
+		Restrictions: native types only (for now), up to 3 arguments.
+	*/
+	void addRuntimeCallable(const Identifier& id, const Callable& f);
+
+protected:
+
+	/** @internal */
+	virtual void registerCallbacks() = 0;
+
+	/** @internal */
+	virtual void finalise() {};
+
+	std::map<Identifier, Callable> functionMap;
+	std::map<Identifier, Callable> runtimeCallables;
+};
+
+/** The base class for C++ classes that were autogenerated from SNEX files. */
+struct HardcodedSnexObject : public SnexCallableObjectBase
+{
+protected:
+
+	template <typename RT, typename... Ts> void registerCallback(const Identifier& id, const var::NativeFunction& f)
+	{
+		Callable cb;
+		cb.returnType = Types::Helpers::getTypeFromTypeId<RT>();
+		cb.callback = f;
+		addVariadicArgs<Ts...>(cb);
+		functionMap[id] = cb;
+	}
+
+	struct RuntimeDispatch
+	{
+		RuntimeDispatch(HardcodedSnexObject& parent_) :
+			parent(parent_)
+		{};
+
+		template <typename RT, typename... Ts> RT call(const Identifier& id, Ts... args)
+		{
+			if (parent.runtimeCallables.find(id) != parent.runtimeCallables.end())
+			{
+				auto& cb = parent.runtimeCallables.at(id);
+
+				if constexpr (std::is_same<void, RT>())
+				{
+					Callable::callStatic<RT, Ts...>(&cb, args...);
+				}
+				else
+				{
+					return Callable::callStatic<RT, Ts...>(&cb, args...);
+				}
+			}
+		}
+
+		HardcodedSnexObject& parent;
+	};
+
+protected:
+
+	hmath Math;
+
+private:
+
+	template <typename... Ts> static void addVariadicArgs(Callable& f)
+	{
+		(f.addArgs(Types::Helpers::getTypeFromTypeId<Ts>()), ...);
+	}
+};
+
+} // namespace snex

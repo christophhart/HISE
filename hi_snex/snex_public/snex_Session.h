@@ -137,6 +137,8 @@ public:
 		SnexSession& parent;
 	} errorProvider;
 
+	std::map<Identifier, Callable> getCallables();
+
 private:
 
 	void reportCompilationError(const String& message, UriLocationBuilder::Ptr locations = nullptr);

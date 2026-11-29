@@ -203,4 +203,33 @@ using polyName = className<NUM_POLYPHONIC_VOICES>;
 #define SNEX_NODE(className) hmath Math; SN_GET_SELF_AS_OBJECT(className); SN_NODE_ID(#className); SN_FORWARD_PARAMETER_TO_MEMBER(className); SN_EMPTY_INITIALISE;
 
 
+// SNEX CALLABLE MACROS - used for runtime dispatch & C++ generated code wrappers
+
+#define SN_ARG(index) a.arguments[index]
+#define SN_CALLABLE_THIS_1(name) #name, [this](const var::NativeFunctionArgs& a) { return this->name(SN_ARG(0)); }
+#define SN_CALLABLE_THIS_2(name) #name, [this](const var::NativeFunctionArgs& a) { return this->name(SN_ARG(0), SN_ARG(1)); }
+#define SN_CALLABLE_THIS_3(name) #name, [this](const var::NativeFunctionArgs& a) { return this->name(SN_ARG(0), SN_ARG(1), SN_ARG(2)); }
+
+#define SN_CALLABLE_VOID_1(name) #name, [this](const var::NativeFunctionArgs& a) { this->name(SN_ARG(0)); return var(); }
+#define SN_CALLABLE_VOID_2(name) #name, [this](const var::NativeFunctionArgs& a) { this->name(SN_ARG(0), SN_ARG(1)); return var();}
+#define SN_CALLABLE_VOID_3(name) #name, [this](const var::NativeFunctionArgs& a) { this->name(SN_ARG(0), SN_ARG(1), SN_ARG(2)); return var(); }
+
+#define SN_CREATE_CALLABLE(ClassName, pathUri) SN_NODE_ID(pathUri) \
+static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd) { return (Identifier(cd.uri) == getStaticId()) ? new ClassName(cd) : nullptr; } \
+ClassName(const CreateData& cd) {} \
+
+#define SN_HISESCRIPT_BEGIN struct _hs: public RuntimeDispatch { _hs(HardcodedSnexObject& parent) : RuntimeDispatch(parent) {};
+#define SN_HISESCRIPT_END } HiseScript { *this };
+
+#define SN_RUNTIME_DISPATCH_0(RT, name)							RT name() { return call<RT>(#name); };
+#define SN_RUNTIME_DISPATCH_1(RT, name, T1, P1)					RT name(T1 P1) { return call<RT, T1>(#name, P1); };
+#define SN_RUNTIME_DISPATCH_2(RT, name, T1, P1, T2, P2)			RT name(T1 P1, T2 P2) { return call<RT, T1, T2>(#name, P1, P2); };
+#define SN_RUNTIME_DISPATCH_3(RT, name, T1, P1, T2, P2, T3, P3)	RT name(T1 P1, T2 P2, T3 P3) { return call<RT, T1, T2, T3>(#name, P1, P2, P3); };
+
+#define SN_RUNTIME_DISPATCH_VOID_0(name)							void name() { call<void>(#name); };
+#define SN_RUNTIME_DISPATCH_VOID_1(name, T1, P1)					void name(T1 P1) { call<void, T1>(#name, P1); };
+#define SN_RUNTIME_DISPATCH_VOID_2(name, T1, P1, T2, P2)			void name(T1 P1, T2 P2) { call<void, T1, T2>(#name, P1, P2); };
+#define SN_RUNTIME_DISPATCH_VOID_3(name, T1, P1, T2, P2, T3, P3)	void name(T1 P1, T2 P2, T3 P3) { call<void, T1, T2, T3>(#name, P1, P2, P3); };
+
+
 }
