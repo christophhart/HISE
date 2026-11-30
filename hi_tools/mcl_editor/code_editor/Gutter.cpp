@@ -1,3 +1,4 @@
+#include "Gutter.h"
 /** ============================================================================
  *
  * MCL Text Editor JUCE module 
@@ -120,6 +121,9 @@ void GutterComponent::mouseMove(const MouseEvent& event)
 void GutterComponent::setBreakpointsEnabled(bool shouldBeEnabled)
 {
 	breakpointsEnabled = shouldBeEnabled;
+
+	clearDebugComponentIfIdle();
+
 	repaint();
 }
 
@@ -193,6 +197,7 @@ void GutterComponent::setCurrentBreakline(const UriError& breakPosition, UriLoca
 	{
 		currentBreakpointScope = nullptr;
 		currentBreakLine = {};
+		clearDebugComponentIfIdle();
 	}
 
 	repaint();
@@ -269,13 +274,7 @@ void GutterComponent::onUriBreakpointChange(const UriBreakpoint& bp, ChangeType 
 			}
 		}
 
-		if (breakpoints.isEmpty())
-		{
-			SafeAsyncCall::call<GutterComponent>(*this, [](GutterComponent& g)
-			{
-				g.debuggerController = nullptr;
-			});
-		}
+		clearDebugComponentIfIdle();
 	}
 
 	SafeAsyncCall::repaint(this);
@@ -284,6 +283,41 @@ void GutterComponent::onUriBreakpointChange(const UriBreakpoint& bp, ChangeType 
 bool GutterComponent::matchesUriLocation(const UriLocation& location) const
 {
 	return document.matchesLocation(location);
+}
+
+void GutterComponent::clearDebugComponentIfIdle()
+{
+	if (debuggerController == nullptr)
+		return;
+
+	Component::SafePointer<GutterComponent> safeThis(this);
+
+	Timer::callAfterDelay(500, [safeThis]()
+	{
+		if (safeThis == nullptr)
+			return;
+
+		auto& g = *safeThis;
+
+		auto clear = false;
+
+		if (!g.breakpointsEnabled)
+			clear = true;
+
+		if (g.breakpoints.isEmpty())
+			clear = true;
+
+		if (!g.currentBreakPosition.wasOk())
+			clear = false;
+
+		if (clear)
+		{
+			Desktop::getInstance().getAnimator().fadeOut(g.debuggerController, 400);
+			g.debuggerController = nullptr;
+		}
+	});
+
+	
 }
 
 GutterComponent::Breakpoint::Breakpoint(GutterComponent& parent_, const UriBreakpoint& bp_, CodeDocument& doc): 
@@ -790,7 +824,7 @@ void mcl::GutterComponent::paint(Graphics& g)
 
 	auto pos = getMouseXYRelative();
 
-	if (hoveredData.rowNumber != -1 && !drawnBreakpoints.contains(hoveredData.rowNumber) && hitTest(pos.x, pos.y))
+	if (breakpointsEnabled && hoveredData.rowNumber != -1 && !drawnBreakpoints.contains(hoveredData.rowNumber) && hitTest(pos.x, pos.y))
 	{
 		auto b = getRowBounds(hoveredData).withHeight(document.getRowHeight() * scaleFactor);
 		b = b.withWidth(b.getHeight()).reduced(JUCE_LIVE_CONSTANT_OFF(7.0f) * scaleFactor);
@@ -1142,9 +1176,8 @@ void mcl::GutterComponent::mouseDown(const MouseEvent& e)
 			}
 			
 		}
-		else if (owner != nullptr)
+		else if (owner != nullptr && breakpointsEnabled)
 		{
-			
 			auto found = false;
 
 			for (int i = 0; i < breakpoints.size(); i++)

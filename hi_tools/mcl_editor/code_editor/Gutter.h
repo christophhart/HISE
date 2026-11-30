@@ -104,6 +104,8 @@ public:
 
 private:
 
+	void clearDebugComponentIfIdle();
+
 	ScopedPointer<DebuggerComponent> debuggerController;
 
 	std::vector<UriLocation::WithExpression> externalCallstack;
