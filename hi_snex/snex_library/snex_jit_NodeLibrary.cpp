@@ -36,26 +36,74 @@ namespace Types {
 using namespace juce;
 using namespace scriptnode;
 
+struct LibraryNodeBase
+{
+	template <typename MonoType, typename PolyType, int FixNumChannels=-1> static void registerPolyNodeTemplate(Compiler* compiler, const String& fullFactoryPath, int channels)
+	{
+		static constexpr int NumPolyVoices = PolyType::NumVoices;
 
+		static constexpr bool MIM = MonoType::isPolyphonic() == false;
+		static constexpr bool PIP = PolyType::isPolyphonic() == true;
 
+		static_assert(std::is_same<MonoType, PolyType>() || (MIM && PIP), "MonoType & PolyType must be monophonic / polyphonic");
+		static_assert(std::is_same<MonoType, PolyType>() || (NumPolyVoices == NUM_POLYPHONIC_VOICES), "NumVoices must be NUM_POLYPHONIC_VOICES");
 
+		auto factoryPath = NamespacedIdentifier::fromString(fullFactoryPath);
 
-template <class Node> struct LibraryNode
+		TemplateObject nodeTemplate({ factoryPath, {} });
+		nodeTemplate.argList.add(TemplateParameter(factoryPath.getChildId("NV"), 0, false));
+		nodeTemplate.makeClassType = [compiler, channels, factoryPath](const TemplateObject::ConstructData& d)
+		{
+			ComplexType::Ptr p;
+			if (!d.expectTemplateParameterAmount(1) || !d.expectIsNumber(0))
+				return p;
+
+			TemplateParameter::List parameters(d.tp);
+			parameters.getReference(0).argumentId = factoryPath.getChildId("NV");
+
+			if (d.tp[0].constant == 1)
+			{
+				LibraryNode<MonoType, FixNumChannels> node(*compiler, channels, factoryPath.getParent().id, parameters);
+				return node.createTemplateType();
+			}
+
+			if (d.tp[0].constant == NUM_POLYPHONIC_VOICES)
+			{
+				LibraryNode<PolyType, FixNumChannels> node(*compiler, channels, factoryPath.getParent().id, parameters);
+				return node.createTemplateType();
+			}
+
+			String error;
+
+			error << "Unsupported " << factoryPath.toString() << " voice count: ";
+			error << String(d.tp[0].constant);
+			error << "Use `1` or NUM_POLYPHONIC_VOICES (" << String(NUM_POLYPHONIC_VOICES) << ")";
+
+			*d.r = Result::fail(error);
+			return p;
+		};
+
+		compiler->addTemplateClass(nodeTemplate);
+
+		// Both native implementations must exist before the MIR external function map is captured.
+		auto monoGain = compiler->getComplexType(factoryPath, { TemplateParameter(1) }, true);
+		auto polyGain = compiler->getComplexType(factoryPath, { TemplateParameter(NUM_POLYPHONIC_VOICES) }, true);
+		jassert(monoGain != nullptr && polyGain != nullptr);
+	}
+};
+
+#define SN_REGISTER_POLY_LIBRARY_NODE(templateClass) LibraryNodeBase::registerPolyNodeTemplate<templateClass<1>, templateClass<NUM_POLYPHONIC_VOICES>>(&c, #templateClass, numChannels);
+#define SN_REGISTER_MONO_LIBRARY_NODE(monoClass) LibraryNode<monoClass>(c, numChannels, NamespacedIdentifier::fromString(#monoClass).getParent().id);
+
+#define SN_REGISTER_POLY_FIXCHAN_NODE(templateClass, NC) LibraryNodeBase::registerPolyNodeTemplate<templateClass<1>, templateClass<NUM_POLYPHONIC_VOICES>, NC>(&c, #templateClass, numChannels);
+#define SN_REGISTER_MONO_FIXCHAN_NODE(monoClass, NC) LibraryNode<monoClass, NC>(c, numChannels, NamespacedIdentifier::fromString(#monoClass).getParent().id);
+
+template <class Node, int FixNumChannels=-1> struct LibraryNode: public LibraryNodeBase
 {
 	using T = Node;
 
-	struct Wrapper
+	struct internal_static_wrappers
 	{
-		static void prepare(void* obj, PrepareSpecs specs)
-		{
-			static_cast<T*>(obj)->prepare(specs);
-		}
-
-		static void reset(void* obj)
-		{
-			static_cast<T*>(obj)->reset();
-		};
-
 		template <int NumChannels> static void process(void* obj, ProcessData<NumChannels>& data)
 		{
 			static_cast<T*>(obj)->process(data);
@@ -65,84 +113,43 @@ template <class Node> struct LibraryNode
 		{
 			static_cast<T*>(obj)->processFrame(data);
 		}
-
-		static void handleHiseEvent(void* obj, HiseEvent& e)
-		{
-			static_cast<T*>(obj)->handleHiseEvent(e);
-		}
-
-		static void construct(void* target)
-		{
-			volatile T* dst = new (target)T();
-			jassert(dst != nullptr);
-			ignoreUnused(dst);
-		}
-
-		static void destruct(void* target)
-		{
-			auto typed = reinterpret_cast<T*>(target);
-			typed->~T();
-		}
-
-		static int handleModulation(void* obj, double* v)
-		{
-			auto t = static_cast<T*>(obj);
-			return t->handleModulation(*v);
-		}
-
-		static void setExternalData(void* obj, ExternalData* d, int index)
-		{
-			auto t = static_cast<T*>(obj);
-			t->setExternalData(*d, index);
-		}
 	};
 
-	LibraryNode(Compiler& c_, int numChannels_, const Identifier& factoryId_) :
+	LibraryNode(Compiler& c_, int numChannels_, const Identifier& factoryId_,
+		const TemplateParameter::List& typeParameters_ = {}) :
 		c(c_),
 		numChannels(numChannels_),
-		factoryId(NamespacedIdentifier(factoryId_))
+		factoryId(NamespacedIdentifier(factoryId_)),
+		typeParameters(typeParameters_)
 	{
 		createStructType();
-		addParameterCallback();
+		addParameterCallbacks();
 		addConstructorAndDestructor();
-		
-	};
+	}
 
 	~LibraryNode()
 	{
+		if (typeParameters.isEmpty())
+		{
+			setSizeFromObject();
+			c.registerExternalComplexType(st);
+		}
+	}
+
+	ComplexType::Ptr createTemplateType()
+	{
+		jassert(!typeParameters.isEmpty());
 		setSizeFromObject();
-		c.registerExternalComplexType(st);
+		st->setCompiler(c);
+		st->finaliseExternalDefinition();
+		return st;
 	}
 
-	void injectInliner(ScriptnodeCallbacks::ID callback, Inliner::InlineType type, const Inliner::Func& func)
-	{
-		if (c.allowInlining())
-		{
-			auto f = ScriptnodeCallbacks::getPrototype(&c, callback, numChannels);
-			st->injectInliner(f.id.getIdentifier(), type, func);
-		}
-	}
-
-	void injectInlinerForSetParameter(int index, Inliner::InlineType type, const Inliner::Func& func)
-	{
-		if (c.allowInlining())
-		{
-			TemplateParameter::List l;
-			l.add(TemplateParameter(index));
-			auto numInjected = st->injectInliner("setParameter", type, func, l);
-
-			jassertEqual(numInjected, 1);
-		}
-	}
+private:
 
 	void setSizeFromObject()
 	{
-		if (!hasCustomMembers)
-		{
-			T object;
-			st->setSizeFromObject(object);
-		}
-		
+		st->setSizeFromObject(*object);
 		st->finaliseAlignment();
 
 		auto actualSize = sizeof(T);
@@ -151,156 +158,120 @@ template <class Node> struct LibraryNode
 		jassertEqual(expectedSize, actualSize);
 	}
 
-	void addSetExternalFunction()
+	void addMethod(ScriptnodeCallbacks::ID cb, void* functionPtr)
 	{
-		auto f = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::SetExternalDataFunction, numChannels);
+		auto f = ScriptnodeCallbacks::getPrototype(&c, cb, numChannels);
 		f.id = st->id.getChildId(f.id.getIdentifier());
 		st->addJitCompiledMemberFunction(f);
-		st->injectMemberFunctionPointer(f, (void*)Wrapper::setExternalData);
+		st->injectMemberFunctionPointer(f, functionPtr);
 	}
-
-	void addModulationFunction(const Inliner::Func& highLevelInliner = {})
-	{
-		auto f = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::HandleModulation, numChannels);
-
-		f.id = st->id.getChildId(f.id.getIdentifier());
-
-		st->addJitCompiledMemberFunction(f);
-
-		if (highLevelInliner)
-			st->injectInliner(f.id.getIdentifier(), Inliner::HighLevel, highLevelInliner);
-
-		st->injectMemberFunctionPointer(f, (void*)Wrapper::handleModulation);
-	}
-	
-	void addMember(const Identifier& id, const TypeInfo& type, const VariableStorage& defaultValue)
-	{
-		st->addMember(id, type);
-		st->setDefaultValue(id, InitialiserList::makeSingleList(defaultValue));
-
-		hasCustomMembers = true;
-	}
-
-	void addPolyDataMember(const Identifier& id, const TypeInfo& elementType)
-	{
-		NamespacedIdentifier pd("PolyData");
-
-		TemplateInstance tId(pd, {});
-
-		auto isPolyphonic = c.getGlobalScope().getPolyHandler()->isEnabled();
-
-		int numVoices = isPolyphonic ? NUM_POLYPHONIC_VOICES : 1;
-
-		TemplateParameter::List p;
-		p.add(TemplateParameter(elementType));
-		p.add(TemplateParameter(numVoices));
-
-		auto r = Result::ok();
-
-		auto pst = c.getNamespaceHandler().createTemplateInstantiation(tId, p, r);
-
-		st->addMember(id, TypeInfo(pst));
-
-		hasCustomMembers = true;
-	}
-
-private:
-
-	bool hasCustomMembers = false;
 
 	void createStructType()
 	{
 		auto id = factoryId.getChildId(T::getStaticId());
-		st = new StructType(id);
+		st = new StructType(id, typeParameters);
+
+		using namespace scriptnode::prototypes;
 
 		st->setInternalProperty(WrapIds::IsNode, 1);
 		st->setInternalProperty(WrapIds::GetSelfAsObject, true);
 		st->setInternalProperty(WrapIds::NumChannels, numChannels);
 		st->setInternalProperty(WrapIds::IsObjectWrapper, 0);
 
-		auto prepaFunction = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::PrepareFunction, numChannels).withParent(id);
-		auto eventFunction = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::HandleEventFunction, numChannels).withParent(id);
-		auto resetFunction = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::ResetFunction, numChannels).withParent(id);
+		addMethod(ScriptnodeCallbacks::PrepareFunction, (void*)static_wrappers<T>::prepare);
+		addMethod(ScriptnodeCallbacks::HandleEventFunction, (void*)static_wrappers<T>::handleHiseEvent);
+		addMethod(ScriptnodeCallbacks::ResetFunction, (void*)static_wrappers<T>::reset);
 
-		st->addJitCompiledMemberFunction(prepaFunction);
-		st->addJitCompiledMemberFunction(eventFunction);
-		st->addJitCompiledMemberFunction(resetFunction);
+		if constexpr (check::setExternalData<Node>::value)
+			addMethod(ScriptnodeCallbacks::SetExternalDataFunction, (void*)static_wrappers<T>::setExternalData);
 
-		auto addProcessCallbacks = [&](int i)
+		if constexpr (check::handleModulation<Node>::value)
+			addMethod(ScriptnodeCallbacks::HandleModulation, (void*)static_wrappers<T>::handleModulation);
+
+		
+
+		if constexpr (FixNumChannels == -1)
 		{
-			auto pi = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::ProcessFunction, i).withParent(id);
-			auto fi = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::ProcessFrameFunction, i).withParent(id);
+			auto addProcessCallbacks = [&](int i)
+				{
+					auto pi = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::ProcessFunction, i).withParent(id);
+					auto fi = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::ProcessFrameFunction, i).withParent(id);
+
+					st->addJitCompiledMemberFunction(pi);
+					st->addJitCompiledMemberFunction(fi);
+
+#define CASE(idx) case idx: pi.function = (void*)internal_static_wrappers::process<idx>; \
+							fi.function = (void*)internal_static_wrappers::processFrame<idx>; \
+							break;
+
+					switch (i)
+					{
+						CASE(1);
+						CASE(2);
+						CASE(3);
+						CASE(4);
+						CASE(5);
+						CASE(6);
+						CASE(7);
+						CASE(8);
+						CASE(9);
+						CASE(10);
+						CASE(11);
+						CASE(12);
+						CASE(13);
+						CASE(14);
+					}
+#undef CASE
+
+					st->injectMemberFunctionPointer(pi, pi.function);
+					st->injectMemberFunctionPointer(fi, fi.function);
+				};
+
+			for (int i = 1; i <= numChannels; i++)
+				addProcessCallbacks(i);
+		}
+		else
+		{
+			auto pi = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::ProcessFunction, FixNumChannels).withParent(id);
+			auto fi = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::ProcessFrameFunction, FixNumChannels).withParent(id);
 
 			st->addJitCompiledMemberFunction(pi);
 			st->addJitCompiledMemberFunction(fi);
 
-			if (i == 1)
-			{
-				pi.function = (void*)Wrapper::template process<1>;
-				fi.function = (void*)Wrapper::template processFrame<1>;
-			}
-
-			if (i == 2)
-			{
-				pi.function = (void*)Wrapper::template process<2>;
-				fi.function = (void*)Wrapper::template processFrame<2>;
-			}
-
-			st->injectMemberFunctionPointer(pi, pi.function);
-			st->injectMemberFunctionPointer(fi, fi.function);
-		};
-
-		addProcessCallbacks(2);
-		addProcessCallbacks(1);
-
-		st->injectMemberFunctionPointer(prepaFunction, (void*)Wrapper::prepare);
-		st->injectMemberFunctionPointer(eventFunction, (void*)Wrapper::handleHiseEvent);
-		st->injectMemberFunctionPointer(resetFunction, (void*)Wrapper::reset);
-	}
-
-	void addParameterCallback()
-	{
-		T object;
-		scriptnode::ParameterDataList list;
-		object.createParameters(list);
-
-		{
-			TemplateObject to({ st->id.getChildId("setParameter"), st->getTemplateInstanceParameters() });
-			to.argList.add(TemplateParameter(to.id.id.getChildId("P"), 0, false));
-			to.functionArgs = []() {  return TypeInfo::List({ TypeInfo(Types::ID::Double) }); };
-			to.makeFunction = [](const TemplateObject::ConstructData& cd) {};
-
-			c.getNamespaceHandler().addTemplateFunction(to);
+			st->injectMemberFunctionPointer(pi, internal_static_wrappers::process<FixNumChannels>);
+			st->injectMemberFunctionPointer(fi, internal_static_wrappers::processFrame<FixNumChannels>);
 		}
 
-		for (int i = 0; i < list.size(); i++)
+		
+	}
+
+	void addParameterCallbacks()
+	{
+		scriptnode::ParameterDataList list;
+		object->createParameters(list);
+
+		for (auto& p : list)
 		{
-			auto p = list.getReference(i);
-
 			FunctionData f;
-
-			f.id = st->id.getChildId("setParameter");
-			f.templateParameters.add(TemplateParameter(i));
+			f.id = st->id.getChildId("set" + Types::Helpers::getValidCppVariableName(p.info.getId()));
 			f.returnType = TypeInfo(Types::ID::Void);
 			f.addArgs("value", TypeInfo(Types::ID::Double));
-
 			st->addJitCompiledMemberFunction(f);
-			f.function = (void*)p.callback.getFunction();
-			st->injectMemberFunctionPointer(f, f.function);
+			st->injectMemberFunctionPointer(f, (void*)p.callback.getFunction());
 		}
 	}
 
 	void addConstructorAndDestructor()
 	{
+		using namespace scriptnode::prototypes;
 
 		{
 			FunctionData constructor;
 			constructor.id = st->id.getChildId(FunctionClass::getSpecialSymbol(st->id, jit::FunctionClass::Constructor));
-
 			constructor.returnType = TypeInfo(Types::ID::Void);
 
 			st->addJitCompiledMemberFunction(constructor);
-			st->injectMemberFunctionPointer(constructor, (void*)Wrapper::construct);
+			st->injectMemberFunctionPointer(constructor, (void*)static_wrappers<T>::create);
 		}
 
 		{
@@ -309,120 +280,70 @@ private:
 			destructor.returnType = TypeInfo(Types::ID::Void);
 
 			st->addJitCompiledMemberFunction(destructor);
-			st->injectMemberFunctionPointer(destructor, (void*)Wrapper::destruct);
+			st->injectMemberFunctionPointer(destructor, (void*)static_wrappers<T>::destruct);
 		}
-		
-
 	}
 
+	// Some polyphonic nodes (eg. fx::haas) are too large for the registration thread's stack.
+	std::unique_ptr<T> object = std::make_unique<T>();
 	StructType* st;
 
 	Compiler& c;
 	int numChannels;
 	NamespacedIdentifier factoryId;
+	TemplateParameter::List typeParameters;
 };
 
 juce::Result MathNodeLibrary::registerTypes()
 {
-	LibraryNode<math::add<1>> ma(c, numChannels, getFactoryId());
-	ma.addPolyDataMember("value", Types::ID::Float);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::mul);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::add);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::fill1);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::sin);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::pi);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::rect);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::sig2mod);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::mod2sig);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::mod_inv);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::inv);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::abs);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::clear);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::sub);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::div);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::tanh);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::fmod);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::clip);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::square);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::intensity);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::sqrt);
+	SN_REGISTER_POLY_LIBRARY_NODE(math::pow);
 	
-
-	ma.injectInliner(ScriptnodeCallbacks::ProcessFrameFunction, Inliner::HighLevel, [](InlineData* b)
-	{
-		cppgen::Base c;
-
-		c << "for(auto& s: data)";
-		c << "    s += this->value.get();";
-
-		return SyntaxTreeInlineParser(b, { "data" }, c).flush();
-	});
-
-	ma.injectInlinerForSetParameter(0, Inliner::HighLevel, [](InlineData* b)
-	{
-		cppgen::Base c;
-
-		c << "for(auto& v: this->value)";
-		c << "    v = (float)newValue;";
-
-		return SyntaxTreeInlineParser(b, { "newValue" }, c).flush();
-	});
-
-	LibraryNode<math::mul<1>>(c, numChannels, getFactoryId());
-	LibraryNode<math::clear<1>>(c, numChannels, getFactoryId());
+	SN_REGISTER_MONO_LIBRARY_NODE(math::map);
+	SN_REGISTER_MONO_LIBRARY_NODE(math::table);
+	SN_REGISTER_MONO_LIBRARY_NODE(math::pack);
 
 	return Result::ok();
 }
 
-}
-
 juce::Result CoreNodeLibrary::registerTypes()
 {
-#if 0
-	LibraryNode<core::empty> e(c, numChannels, getFactoryId());
-
-	
-
-	e.injectInliner(ScriptnodeCallbacks::ProcessFrameFunction, Inliner::HighLevel, [](InlineData* b)
-	{
-		cppgen::Base c;
-		return SyntaxTreeInlineParser(b, { "data" }, c).flush();
-	});
-
-	e.injectInliner(ScriptnodeCallbacks::ProcessFunction, Inliner::HighLevel, [](InlineData* b)
-	{
-		cppgen::Base c;
-		return SyntaxTreeInlineParser(b, { "data" }, c).flush();
-	});
-
-	e.injectInliner(ScriptnodeCallbacks::ResetFunction, Inliner::HighLevel, [](InlineData* b)
-	{
-		cppgen::Base c;
-		return SyntaxTreeInlineParser(b, { }, c).flush();
-	});
-
-	e.injectInliner(ScriptnodeCallbacks::HandleEventFunction, Inliner::HighLevel, [](InlineData* b)
-	{
-		cppgen::Base c;
-		return SyntaxTreeInlineParser(b, { "e" }, c).flush();
-	});
-
-	LibraryNode<core::table> tb(c, numChannels, getFactoryId());
-	tb.addSetExternalFunction();
-
-	p.addMember("max", Types::ID::Double, 0.0);
-
-	p.addModulationFunction([](InlineData* b)
-	{
-		cppgen::Base c;
-
-		c << "value = max;";
-		c << "return true;";
-
-		return SyntaxTreeInlineParser(b, { "value" }, c).flush();
-	});
-
-	p.injectInliner(ScriptnodeCallbacks::ProcessFrameFunction, Inliner::HighLevel, [](InlineData* b)
-	{
-		cppgen::Base c;
-
-		c << "this->max = 0.0;";
-		c << "for (const auto& s : data)";
-		c << "    this->max = Math.max(this->max, Math.abs((double)s));";
-
-		return SyntaxTreeInlineParser(b, { "data" }, c).flush();
-	});
-
-#endif
+	SN_REGISTER_POLY_LIBRARY_NODE(core::gain);
+	SN_REGISTER_POLY_LIBRARY_NODE(core::oscillator);
+	SN_REGISTER_MONO_LIBRARY_NODE(core::peak);
 
 	return Result::ok();
 }
 
 juce::Result FxNodeLibrary::registerTypes()
 {
-	
+	SN_REGISTER_POLY_FIXCHAN_NODE(fx::haas, 2);
+	SN_REGISTER_MONO_LIBRARY_NODE(fx::reverb);
+	SN_REGISTER_POLY_LIBRARY_NODE(fx::phase_delay);
+	SN_REGISTER_POLY_LIBRARY_NODE(fx::bitcrush);
+	SN_REGISTER_POLY_LIBRARY_NODE(fx::sampleandhold);
 
 	return Result::ok();
 }
 
-}
+} // namespace Types
+} // namespace snex

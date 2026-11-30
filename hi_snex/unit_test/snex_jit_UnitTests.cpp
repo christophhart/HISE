@@ -522,8 +522,9 @@ public:
 class HiseJITUnitTest : public UnitTest
 {
 public:
+	enum class Group { Integration, TestFiles, Parser, Language };
 
-	HiseJITUnitTest() : UnitTest("HiseJIT UnitTest", "snex") {}
+	HiseJITUnitTest(Group group_, const String& name) : UnitTest(name, "snex"), group(group_) {}
 
 	
 
@@ -644,6 +645,14 @@ public:
 
 	void runTest() override
 	{
+		if (group != Group::Integration)
+		{
+			runTestsWithOptimisation(OptimizationIds::Helpers::getDefaultIds());
+			return;
+		}
+
+		testFailedRootNodeCompilation();
+
 		beginTest("SNEX to C++ keyword conversion");
 		const String source = "bool enabled = true; int boolFlag = 1; int intFlag = 2; // bool\n"
 			"/* bool */ const char* label = \"bool\";";
@@ -1443,8 +1452,10 @@ public:
 	void testMirExternalFunctionObjects()
 	{
 #if SNEX_MIR_BACKEND
-		beginTest("MIR passes each external function its own object pointer");
-
+		/** Setup: Register bound and unbound native functions on one external Host.
+		 *  Scenario: Call each function separately and together on both backends.
+		 *  Expected: Bound functions receive their own pointers; the unbound function receives only its argument.
+		 */
 		struct Host : JitCallableObject
 		{
 			Host() : JitCallableObject(NamespacedIdentifier("Host")) {}
@@ -1480,13 +1491,85 @@ public:
 		auto host = new Host();
 		scope.registerObjectFunction(host);
 		host->registerToMemoryPool(&scope);
+		for (bool useInterpreter : { false, true })
+		{
+#if !SNEX_INTERPRETER_BACKEND
+			if (useInterpreter)
+				continue;
+#endif
+			beginTest(useInterpreter ? "Interpreter passes external function object pointers"
+				: "MIR passes external function object pointers");
+
+			Compiler compiler(scope);
+			compiler.setUseInterpreter(useInterpreter);
+			mir::MirCompiler::setLibraryFunctions(compiler.getFunctionMap());
+
+			for (auto call : { String("Host.first(x)"), String("Host.second(x)"), String("Host.plain(x)") })
+			{
+				auto single = compiler.compileJitObject("int test(int x) { return " + call + "; }");
+				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+
+				if (single)
+				{
+					auto expected = call.contains("first") ? 14 : call.contains("second") ? 26 : 6;
+					expectEquals(single["test"].call<int>(3), expected, call);
+				}
+			}
+
+			auto object = compiler.compileJitObject("int test(int x) { return Host.first(x) + "
+				"Host.second(x) + Host.plain(x); }");
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (object)
+				expectEquals(object["test"].call<int>(3), 46);
+		}
+#endif
+	}
+
+	void testMirRuntimeCallback()
+	{
+#if SNEX_MIR_BACKEND
+		/** Setup: Register a void API callback backed by an object pointer.
+		 *  Scenario: Call it from a scalar SNEX function without an SNEX receiver object.
+		 *  Expected: MIR imports the callback and passes its registered object pointer.
+		 */
+		beginTest("MIR calls runtime API callback without an ObjectType");
+
+		struct Host : JitCallableObject
+		{
+			Host() : JitCallableObject(NamespacedIdentifier("HiseScript")) {}
+
+			static void dudel(void* object, double value)
+			{
+				static_cast<Host*>(object)->lastValue = value;
+			}
+
+			void registerAllObjectFunctions(GlobalScope*) override
+			{
+				auto f = createMemberFunction(Types::ID::Void, "dudel", { Types::ID::Double });
+				f->returnType = TypeInfo(Types::ID::Void, false, false, true);
+				f->function = (void*)dudel;
+				addFunction(f);
+			}
+
+			double lastValue = 0.0;
+		};
+
+		GlobalScope scope;
+		auto host = new Host();
+		scope.registerObjectFunction(host);
 		Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
 		mir::MirCompiler::setLibraryFunctions(compiler.getFunctionMap());
-		auto object = compiler.compileJitObject("int test(int x) { return Host.first(x) + "
-			"Host.second(x) + Host.plain(x); }");
+
+		auto object = compiler.compileJitObject("float getNextSample(double value) { "
+			"HiseScript.dudel(value); return 1.0f; }");
 		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+
 		if (object)
-			expectEquals(object["test"].call<int>(3), 46);
+		{
+			expectEquals(object["getNextSample"].call<float>(5.0), 1.0f);
+			expectEquals(host->lastValue, 5.0);
+		}
 #endif
 	}
 
@@ -1874,20 +1957,45 @@ int test(int amount)
 
 		pc.start();
 
-		testMirExternalFunctionObjects();
-		testGeneratedChannelWrappers();
-		testSessionChannelSwitch();
-		testSharedRootStorage();
-		testInterpreterInspection();
+		if (group == Group::TestFiles)
+		{
 #if SNEX_INTERPRETER_BACKEND
-		runInterpreterSafetyTests();
+			runInterpreterSafetyTests();
 #endif
- 		runTestFiles();
+			runTestFiles();
+			pc.stop();
+			return;
+		}
+
+		if (group == Group::Parser)
+		{
+			testParser();
+			pc.stop();
+			return;
+		}
+
+		if (group == Group::Integration)
+		{
+			testMirExternalFunctionObjects();
+			testMirRuntimeCallback();
+			testGeneratedChannelWrappers();
+			testSessionChannelSwitch();
+			testSharedRootStorage();
+			testInterpreterInspection();
+			testExternalStructDefinition();
+			testExternalTypeDatabase<float>();
+			testExternalTypeDatabase<double>();
+			testProcessData();
+			testExternalFunctionCalls();
+			testEvents();
+			testIndexTypes();
+			pc.stop();
+			return;
+		}
 
 		testStaticConst();
 		testFpu();
 
-		testParser();
 		testSimpleIntOperations();
 
 		testOperations<float>();
@@ -1918,10 +2026,6 @@ int test(int amount)
 		testBigFunctionBuffer();
 		testLogicalOperations();
 		
-		testExternalStructDefinition();
-		testExternalTypeDatabase<float>();
-		testExternalTypeDatabase<double>();
-
 		testScopes();
 		
 		testBlocks();
@@ -1930,16 +2034,8 @@ int test(int amount)
 		testSpan<double>();
 		testStructs();
 		testUsingAliases();
-		testProcessData();
 
 		testMacOSRelocation();
-
-		testExternalFunctionCalls();
-		
-		testEvents();
-
-		
-		testIndexTypes();
 
 		pc.stop();
 	}
@@ -3876,6 +3972,29 @@ private:
 		}
 	}
 
+	void testFailedRootNodeCompilation()
+	{
+		/** Setup: Register native core nodes and compile a root-scope peak object.
+		 *  Scenario: Compile valid code, then code with an unresolved symbol and another root peak object.
+		 *  Expected: Both compile results are reported without destroying an unconstructed peak object.
+		 */
+		beginTest("Failed compilation with a native root node");
+
+		GlobalScope memory;
+		Compiler compiler(memory);
+		Types::SnexObjectDatabase::registerObjects(compiler, 2);
+
+		{
+			auto valid = compiler.compileJitObject("core::peak peak; int test(int input) { return input; }");
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		}
+
+		{
+			auto invalid = compiler.compileJitObject("core::peak peak; int test(int input) { return missingValue; }");
+			expect(compiler.getCompileResult().failed(), "Unresolved symbol should fail compilation");
+		}
+	}
+
 	void testParser()
 	{
 		beginTest("Testing Parser");
@@ -4783,11 +4902,15 @@ private:
 
 #endif
 
+	Group group;
 	StringArray optimizations;
 };
 
 
-static HiseJITUnitTest njut;
+static HiseJITUnitTest integrationTests(HiseJITUnitTest::Group::Integration, "SNEX integration");
+static HiseJITUnitTest testFiles(HiseJITUnitTest::Group::TestFiles, "SNEX test_files");
+static HiseJITUnitTest parserTests(HiseJITUnitTest::Group::Parser, "SNEX parser");
+static HiseJITUnitTest languageTests(HiseJITUnitTest::Group::Language, "SNEX language");
 
 
 #undef CREATE_TEST

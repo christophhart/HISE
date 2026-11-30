@@ -649,7 +649,12 @@ void Operations::Loop::process(BaseCompiler* compiler, BaseScope* scope)
 				customBegin = fc->getSpecialFunction(FunctionClass::BeginIterator);
 				customSizeFunction = fc->getSpecialFunction(FunctionClass::SizeFunction);
 
+#if SNEX_ASMJIT_BACKEND
 				if (!customBegin.isResolved() || !customSizeFunction.isResolved())
+#else
+				// MIR and the interpreter provide built-in iterator implementations outside FunctionData.
+				if (!customBegin.id.isValid() || !customSizeFunction.id.isValid())
+#endif
 					throwError(st->toString() + " does not have iterator methods");
 
 

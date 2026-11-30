@@ -60,16 +60,14 @@ void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels)
 	DataLibraryBuilder dlBuilder(c, numChannels);
 	dlBuilder.registerTypes();
 
-#if 0
-	FxNodeLibrary fBuilder(c, numChannels);
-	fBuilder.registerTypes();
-
 	CoreNodeLibrary cnBuilder(c, numChannels);
 	cnBuilder.registerTypes();
 
+	FxNodeLibrary fBuilder(c, numChannels);
+	fBuilder.registerTypes();
+
 	MathNodeLibrary mBuilder(c, numChannels);
 	mBuilder.registerTypes();
-#endif
 
 	IndexLibrary iBuilder2(c, numChannels);
 	iBuilder2.registerTypes();

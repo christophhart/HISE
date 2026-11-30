@@ -36,8 +36,6 @@ namespace snex {
 namespace Types {
 using namespace juce;
 
-
-
 struct CoreNodeLibrary : public LibraryBuilderBase
 {
 	CoreNodeLibrary(Compiler& c_, int numChannels_) :
