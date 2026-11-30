@@ -91,9 +91,36 @@ void SnexSession::setUseInterpreter(bool shouldUseInterpreter)
 
 }
 
+UriError SnexSession::convertToUriError(const Result& r)
+{
+	auto error = r.getErrorMessage();
+
+	if (error.startsWith("Line "))
+	{
+		error = error.fromFirstOccurrenceOf("Line ", false, false);
+		UriError e;
+		e.fillLocation(getBaseLocation());
+		e.errorType = UriError::Error;
+		e.line = error.getIntValue();
+		error = error.fromFirstOccurrenceOf("(", false, false);
+		e.col = error.getIntValue();
+		e.errorMessage = error.fromFirstOccurrenceOf(":", false, false);
+		return e;
+	}
+	else
+	{
+		auto e = UriError::fail(error);
+		e.fillLocation(getBaseLocation());
+		return e;
+	}
+}
+
 Result SnexSession::compileFromSource()
 {
 	auto content = getUriContent(source->getUri());
+
+	if (!content.first)
+		return Result::fail("Can't resolve " + source->getUri());
 
 	if (content.first)
 		return compile(content.second);
@@ -303,7 +330,7 @@ void SnexSession::updateBreakpointChecksUnderLock()
 
 	bool hasExecutableBreakpoint = false;
 
-	if (isUsingInterpreter() && getThreadRunner() != nullptr)
+	if (isUsingInterpreter() && getThreadRunner(false) != nullptr)
 	{
 		for (const auto& bp : requestedBreakpoints)
 		{

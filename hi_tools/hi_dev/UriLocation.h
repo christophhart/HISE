@@ -107,6 +107,12 @@ struct UriLocation
 	void fillLocation(const CodeDocument::Position& pos);
 	void fillLocation(const var& uriObj);
 
+	bool hasSubProcessorId() const;
+	String getBaseProcessorId() const;
+	String getSubProcessorId() const;
+
+	UriLocation withSubId(const String& subId) const;
+
 	int line = -1;
 	int col = -1;
 	int charIndex = -1;
@@ -326,9 +332,9 @@ struct UriBreakpoint : public UriLocation
 
 		bool setBreakpointState(const std::pair<AttachState, UriBreakpoint>& newData, NotificationType n);
 
-		ThreadRunner* getThreadRunner() 
+		ThreadRunner* getThreadRunner(bool assertIfNull=true) 
 		{ 
-			jassert(currentThreadRunner != nullptr);
+			jassert(!assertIfNull || currentThreadRunner != nullptr);
 			return currentThreadRunner; 
 		}
 

@@ -91,6 +91,19 @@ void UriLocation::fillLocation(const var& uriObj)
 	processorId = uriObj["processorId"].toString();
 }
 
+bool UriLocation::hasSubProcessorId() const { return processorId.containsChar('/'); }
+
+String UriLocation::getBaseProcessorId() const { return processorId.upToFirstOccurrenceOf("/", false, false); }
+
+String UriLocation::getSubProcessorId() const { return hasSubProcessorId() ? processorId.fromFirstOccurrenceOf("/", false, false) : ""; }
+
+UriLocation UriLocation::withSubId(const String& subId) const
+{
+	auto copy = *this;
+	copy.processorId << "/" << subId;
+	return copy;
+}
+
 bool UriLocation::fillLineAndCol(const juce::CodeDocument& doc)
 {
 	if (!hasResolvedLineAndColNumbers() && charIndex != -1)

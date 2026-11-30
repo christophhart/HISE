@@ -83,6 +83,7 @@ public:
 	void setUseInterpreter(bool shouldUseInterpreter);
 	bool isUsingInterpreter() const { return useInterpreter.load(); }
 
+	UriError convertToUriError(const Result& r);
 	
 	String getUriProcessorId() const override { return processorId; }
 	std::pair<bool, String> getUriContent(const String& uri) const override;
