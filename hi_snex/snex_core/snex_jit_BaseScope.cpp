@@ -276,8 +276,10 @@ juce::Result RootClassData::initData(BaseScope* scope, const Symbol& s, Initiali
 {
 	if (scope == scope->getRootClassScope())
 	{
-		for (auto& ts : symbolTable)
+		for (int i = 0; i < symbolTable.size(); ++i)
 		{
+			auto& ts = symbolTable.getReference(i);
+
 			if (ts.s == s)
 			{
 				if (auto typePtr = ts.s.typeInfo.getTypedIfComplexType<ComplexType>())
@@ -288,7 +290,12 @@ juce::Result RootClassData::initData(BaseScope* scope, const Symbol& s, Initiali
 						d.dataPointer = ts.data;
 						d.initValues = initValues;
 
-						return typePtr->initialise(d);
+						auto result = typePtr->initialise(d);
+
+						if (result.wasOk() && typePtr->hasDestructor())
+							constructedEntries.addIfNotAlreadyThere(i);
+
+						return result;
 					}
 					else
 					{
@@ -326,36 +333,37 @@ juce::Result RootClassData::initData(BaseScope* scope, const Symbol& s, Initiali
 
 juce::Result RootClassData::callRootDestructors()
 {
-	
+	auto result = Result::ok();
 
-	auto r = Result::ok();
-
-	for (const auto& ts : symbolTable)
+	while (!constructedEntries.isEmpty())
 	{
+		auto index = constructedEntries.getLast();
+		constructedEntries.removeLast();
+		const auto& ts = symbolTable.getReference(index);
+
 		if (auto typePtr = ts.s.typeInfo.getTypedIfComplexType<ComplexType>())
 		{
-			if (typePtr->hasDestructor())
-			{
-				ComplexType::InitData d;
-				d.t = ComplexType::InitData::Type::Desctructor;
-				d.dataPointer = ts.data;
-				r = typePtr->callDestructor(d);
+			ComplexType::InitData d;
+			d.t = ComplexType::InitData::Type::Desctructor;
+			d.dataPointer = ts.data;
+			auto r = typePtr->callDestructor(d);
 
-				if (!r.wasOk())
-					return r;
-			}
+			if (result.wasOk() && r.failed())
+				result = r;
 		}
 	}
 
-	return r;
+	return result;
 }
 
 juce::Result RootClassData::callRootConstructors()
 {
 	auto r = Result::ok();
 
-	for (const auto& ts : symbolTable)
+	for (int i = 0; i < symbolTable.size(); ++i)
 	{
+		const auto& ts = symbolTable.getReference(i);
+
 		if (auto typePtr = ts.s.typeInfo.getTypedIfComplexType<ComplexType>())
 		{
 			if (ts.initValues != nullptr)
@@ -437,6 +445,9 @@ juce::Result RootClassData::callRootConstructors()
 
 				if (!r.wasOk())
 					break;
+
+				if (typePtr->hasDestructor())
+					constructedEntries.addIfNotAlreadyThere(i);
 			}
 		}
 	}

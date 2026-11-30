@@ -1,4 +1,3 @@
-#include "snex_jit_GlobalScope.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.

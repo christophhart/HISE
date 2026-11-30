@@ -1161,6 +1161,9 @@ snex::jit::FunctionClass* StructType::getFunctionClass()
 {
 	auto mf = new FunctionClass(id);
 
+	if (!templateParameters.isEmpty())
+		mf->setExternalObjectType(NamespacedIdentifier::fromString(toString()));
+
 	for (auto b : baseClasses)
 	{
 		jassert(b->baseClass != nullptr);

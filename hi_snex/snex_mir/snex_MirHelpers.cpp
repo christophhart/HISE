@@ -87,23 +87,7 @@ snex::mir::FunctionData snex::mir::TypeConverters::String2FunctionData(String s)
 
 String snex::mir::TypeConverters::NamespacedIdentifier2MangledMirVar(const NamespacedIdentifier& id)
 {
-	auto n = id.toString().removeCharacters("& ");
-
-	n = n.replaceCharacters("<>,", "___");
-	
-
-	if (n.containsChar('='))
-		n = n.replace("=", "_assign");
-	if (n.containsChar('~'))
-		n = n.replace("~", "_dest");
-	if (n.contains("++"))
-		n = n.replace("++", "_inc_");
-	if (n.contains("--"))
-		n = n.replace("--", "_dec_");
-	if (n.contains("[]"))
-		n = n.replace("[]", "_subscript");
-
-	return n.replace("::", "_");
+	return jit::FunctionData::toMirIdentifier(id);
 }
 
 snex::jit::Symbol snex::mir::TypeConverters::String2Symbol(const String& symbolCode)
@@ -129,40 +113,7 @@ MIR_var snex::mir::TypeConverters::SymbolToMirVar(const jit::Symbol& s)
 
 String snex::mir::TypeConverters::FunctionData2MirTextLabel(const NamespacedIdentifier& objectType, const FunctionData& f)
 {
-	String label;
-
-	if (objectType.isValid() && objectType.toString().containsAnyOf("<>"))
-	{
-		label << NamespacedIdentifier2MangledMirVar(objectType);
-
-		auto fid = NamespacedIdentifier::fromString(f.id.toString());
-
-		for (int i = 0; i < fid.namespaces.size(); i++)
-		{
-			if (label.contains(fid.namespaces[i].toString()))
-				fid.namespaces.remove(i--);
-		}
-		
-        label << "_";
-
-		label << NamespacedIdentifier2MangledMirVar(fid);
-	}
-	else
-	{
-		label << NamespacedIdentifier2MangledMirVar(NamespacedIdentifier::fromString(f.id.toString()));
-	}
-	
-	
-	
-	label << "_";
-	label << Types::Helpers::getCppTypeName(f.returnType.getType())[0];
-
-	for (const auto& a : f.args)
-		label << Types::Helpers::getCppTypeName(a.typeInfo.getType())[0];
-
-	
-	
-	return label;
+	return f.toMirLabel(objectType);
 }
 
 

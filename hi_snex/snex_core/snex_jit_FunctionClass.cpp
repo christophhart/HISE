@@ -1,3 +1,4 @@
+#include "snex_jit_FunctionClass.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -246,6 +247,31 @@ void FunctionClass::addInliner(const Identifier& id, const Inliner::Func& func, 
 		}
 			
 	}
+}
+
+FunctionClass::Map FunctionClass::getMap()
+{
+	Map m;
+
+	for (auto r : registeredClasses)
+		m.addArray(r->getMap());
+
+	for (auto f : functions)
+	{
+		if (f->function != nullptr)
+		{
+			StaticFunctionPointer item;
+			item.signature = f->getSignature({}, false);
+
+			item.label = externalObjectType.isValid() ? f->toMirLabel(externalObjectType) : f->toLabel();
+			item.object = f->object;
+			item.function = f->function;
+
+			m.add(item);
+		}
+	}
+
+	return m;
 }
 
 juce::Identifier FunctionClass::getSpecialSymbol(const NamespacedIdentifier& classId, SpecialSymbols s)

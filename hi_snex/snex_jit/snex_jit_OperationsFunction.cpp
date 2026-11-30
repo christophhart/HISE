@@ -1591,5 +1591,55 @@ String FunctionData::toLabel() const
 	return l;
 }
 
+String FunctionData::toMirIdentifier(const NamespacedIdentifier& id)
+{
+	auto n = id.toString().removeCharacters("& ");
+	n = n.replaceCharacters("<>,", "___");
+
+	if (n.containsChar('='))
+		n = n.replace("=", "_assign");
+	if (n.containsChar('~'))
+		n = n.replace("~", "_dest");
+	if (n.contains("++"))
+		n = n.replace("++", "_inc_");
+	if (n.contains("--"))
+		n = n.replace("--", "_dec_");
+	if (n.contains("[]"))
+		n = n.replace("[]", "_subscript");
+
+	return n.replace("::", "_");
+}
+
+String FunctionData::toMirLabel(const NamespacedIdentifier& objectType) const
+{
+	String label;
+
+	if (objectType.isValid() && objectType.toString().containsAnyOf("<>"))
+	{
+		label << toMirIdentifier(objectType);
+
+		auto fid = NamespacedIdentifier::fromString(id.toString());
+
+		for (int i = 0; i < fid.namespaces.size(); i++)
+		{
+			if (label.contains(fid.namespaces[i].toString()))
+				fid.namespaces.remove(i--);
+		}
+
+		label << "_" << toMirIdentifier(fid);
+	}
+	else
+	{
+		label << toMirIdentifier(NamespacedIdentifier::fromString(id.toString()));
+	}
+
+	label << "_" << Types::Helpers::getCppTypeName(returnType.getType())[0];
+
+	for (const auto& a : args)
+		label << Types::Helpers::getCppTypeName(a.typeInfo.getType())[0];
+
+	return label;
+}
+
 }
 }

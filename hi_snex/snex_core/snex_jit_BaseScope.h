@@ -326,6 +326,7 @@ private:
 	const TableEntry* end() const { return symbolTable.end(); }
 
 	Array<TableEntry> symbolTable;
+	Array<int> constructedEntries;
 	
 	int numUsed = 0;
 	int allocatedSize = 0;

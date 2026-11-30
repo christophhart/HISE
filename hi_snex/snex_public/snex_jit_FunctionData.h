@@ -178,6 +178,8 @@ struct FunctionData
 	void setDefaultParameter(const Identifier& s, const VariableStorage& immediateValue);
 
 	String toLabel() const;
+	static String toMirIdentifier(const NamespacedIdentifier& id);
+	String toMirLabel(const NamespacedIdentifier& objectType = {}) const;
 
 	juce::String getCodeToInsert() const;
 

@@ -159,36 +159,13 @@ public:
 	Inliner::Ptr getInliner(const NamespacedIdentifier& id) const;
 	void addInliner(const Identifier& id, const Inliner::Func& func, Inliner::InlineType type=Inliner::Assembly);
 
-	virtual Map getMap()
-	{
-		Map m;
-
-		for (auto r : registeredClasses)
-			m.addArray(r->getMap());
-
-		for (auto f : functions)
-		{
-			if (f->function != nullptr)
-			{
-				StaticFunctionPointer item;
-				item.signature = f->getSignature({}, false);
-
-				auto l = f->toLabel();
-
-				item.label = l;
-				item.object = f->object;
-				item.function = f->function;
-
-				m.add(item);
-			}
-		}
-
-		return m;
-	}
+	virtual Map getMap();
+	void setExternalObjectType(const NamespacedIdentifier& type) { externalObjectType = type; }
 
 protected:
 
 	ReferenceCountedArray<FunctionClass> registeredClasses;
+	NamespacedIdentifier externalObjectType;
 	NamespacedIdentifier classSymbol;
 	OwnedArray<FunctionData> functions;
 
