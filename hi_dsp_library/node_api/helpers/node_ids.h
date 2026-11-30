@@ -284,6 +284,8 @@ struct CustomNodeProperties
 {
 	struct Data
 	{
+		// Protect the shared sets and the mutable arrays / objects stored in their vars.
+		CriticalSection lock;
 		bool initialised = false;
 		NamedValueSet properties;
 		NamedValueSet unscaledParameterIds;
@@ -303,13 +305,15 @@ struct CustomNodeProperties
 			list.add(s);
 
 		CustomNodeProperties d;
+		const ScopedLock sl(d.data->lock);
 		d.data->modOutputs.set(id, var(list));
 	}
 
 	static StringArray getModOutputs(const Identifier& id)
 	{
 		CustomNodeProperties d;
-		
+		const ScopedLock sl(d.data->lock);
+
 		const auto& l = d.data->modOutputs[id];
 
 		StringArray sa;
@@ -326,12 +330,14 @@ struct CustomNodeProperties
 	static void setInitialised(bool allInitialised)
 	{
 		CustomNodeProperties d;
+		const ScopedLock sl(d.data->lock);
 		d.data->initialised = allInitialised;
 	}
 
 	static bool isInitialised()
 	{
 		CustomNodeProperties d;
+		const ScopedLock sl(d.data->lock);
 		return d.data->initialised;
 	}
 
@@ -339,6 +345,7 @@ struct CustomNodeProperties
 	{
 #if !HISE_NO_GUI_TOOLS
 		CustomNodeProperties d;
+		const ScopedLock sl(d.data->lock);
 
 		auto l = d.data->properties[PropertyIds::ModeNamespaces];
 
@@ -355,6 +362,7 @@ struct CustomNodeProperties
 	static String getModeNamespace(const Identifier& nodeId)
 	{
 		CustomNodeProperties d;
+		const ScopedLock sl(d.data->lock);
 		return d.data->properties[PropertyIds::ModeNamespaces].getProperty(nodeId, "");
 	}
 
@@ -367,6 +375,7 @@ struct CustomNodeProperties
 	{
 #if !HISE_NO_GUI_TOOLS
 		CustomNodeProperties d;
+		const ScopedLock sl(d.data->lock);
 
 		for(auto& l: d.data->properties)
 		{
@@ -382,6 +391,7 @@ struct CustomNodeProperties
 	{
 #if !HISE_NO_GUI_TOOLS
 		CustomNodeProperties d;
+		const ScopedLock sl(d.data->lock);
 		auto l = d.data->properties[propId];
 
 		if (l.isVoid())
@@ -411,6 +421,7 @@ struct CustomNodeProperties
 	static StringArray getAllNodesWithProperty(const Identifier& propId)
 	{
 		CustomNodeProperties d;
+		const ScopedLock sl(d.data->lock);
 		StringArray sa;
 
 		if (auto ar = d.data->properties[propId].getArray())
@@ -425,6 +436,7 @@ struct CustomNodeProperties
 	static bool nodeHasProperty(const juce::String& nodeName, const Identifier& propId)
 	{
 		CustomNodeProperties d;
+		const ScopedLock sl(d.data->lock);
 
 		if (auto ar = d.data->properties[propId].getArray())
 			return ar->contains(var(nodeName));
@@ -435,6 +447,7 @@ struct CustomNodeProperties
 	static void writeAllProperties(String nodeId, DynamicObject::Ptr obj)
 	{
 		CustomNodeProperties d;
+		const ScopedLock sl(d.data->lock);
 
 		for(const auto& nv: d.data->properties)
 		{
@@ -452,9 +465,6 @@ struct CustomNodeProperties
 	static void writeAllProperties(ValueTree& nodeTree, DynamicObject::Ptr obj)
 	{
 		auto propId = getIdFromValueTree(nodeTree);
-
-		CustomNodeProperties d;
-
 		auto sw = nodeTree.getChildWithName(PropertyIds::SwitchTargets);
 
 		if(sw.isValid())
@@ -485,6 +495,7 @@ struct CustomNodeProperties
 	static void addUnscaledParameter(const Identifier& id, const String& parameterName)
 	{
 		CustomNodeProperties d;
+		const ScopedLock sl(d.data->lock);
 
 		var ar = d.data->unscaledParameterIds[id];
 
@@ -511,6 +522,7 @@ struct CustomNodeProperties
 		auto nId = getIdFromValueTree(nodeTree);
 
 		CustomNodeProperties n;
+		const ScopedLock sl(n.data->lock);
 		auto ar = n.data->unscaledParameterIds[nId];
 		return ar.indexOf(pId) != -1;
 	}
@@ -535,7 +547,8 @@ struct CustomNodeProperties
 			auto id = Identifier(getIdFromValueTree(nodeTree));
 
 			CustomNodeProperties d;
-			
+			const ScopedLock sl(d.data->lock);
+
 			auto l = d.data->unscaledParameterIds[id];
 
 			if (l.isArray())
