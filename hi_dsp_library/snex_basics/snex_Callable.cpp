@@ -81,6 +81,13 @@ SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withUri(c
 	return copy;
 }
 
+SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withInstanceId(const String& instanceId) const
+{
+	auto copy = *this;
+	copy.instanceId = instanceId;
+	return copy;
+}
+
 SnexCallableObjectBase::Ptr SnexCallableObjectBase::Factory::create(const CreateData& cd)
 {
 	auto id = Identifier(cd.uri);
@@ -100,13 +107,18 @@ SnexCallableObjectBase::Ptr SnexCallableObjectBase::Factory::create(const Create
 
 var SnexCallableObjectBase::call(const Identifier& id, const var::NativeFunctionArgs& a) const
 {
-	if (functionMap.find(id) != functionMap.end())
-		return functionMap.at(id).call(a);
+	for (const auto& p : functionMap)
+	{
+		if (p.first == id)
+			return p.second.call(a);
+	}
+	
+	return var();
 }
 
 void SnexCallableObjectBase::addRuntimeCallable(const Identifier& id, const Callable& f)
 {
-	runtimeCallables[id] = f;
+	runtimeCallables.push_back({ id, f });
 }
 
 } // namespace snex

@@ -364,6 +364,11 @@ std::map<Identifier, Callable> SnexSession::getCallables()
 
 			jassert(fi.isResolved() && ji.isResolved());
 
+			if (fi.args.size() > Callable::NumMaxArguments)
+			{
+				continue;
+			}
+
 			Callable cb;
 
 			std::vector<Types::ID> argTypes;
@@ -377,17 +382,26 @@ std::map<Identifier, Callable> SnexSession::getCallables()
 			
 			cb.returnType = fi.returnType.getType();
 
-			SnexSession::Ptr copy(this);
+			auto fToUse = isUsingInterpreter() ? fi : ji;
 
-			cb.callback = [copy, argTypes, fi, ji](const var::NativeFunctionArgs& a)
+			SnexSession::Ptr safeCopy(this);
+
+			cb.callback = [argTypes, fToUse, safeCopy](const var::NativeFunctionArgs& a)
 			{
-				VariableStorage args[3];
+				try
+				{
+					VariableStorage args[Callable::NumMaxArguments];
 
-				for (int i = 0; i < a.numArguments; i++)
-					args[i] = VariableStorage(argTypes[i], a.arguments[i]);
+					for (int i = 0; i < a.numArguments; i++)
+						args[i] = VariableStorage(argTypes[i], a.arguments[i]);
 
-				auto& fToUse = copy->isUsingInterpreter() ? fi : ji;
-				return fToUse.callDynamic(args, a.numArguments).toVar();
+					return fToUse.callDynamic(args, a.numArguments).toVar();
+				}
+				catch (snex::interpreter::Engine::CallError& e)
+				{
+					safeCopy->errorProvider.logUriError(UriErrorLogger::SourceType::Runtime, e.e);
+					return var();
+				}
 			};
 
 			map[fi.id.id] = cb;
