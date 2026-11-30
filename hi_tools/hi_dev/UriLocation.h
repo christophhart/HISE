@@ -504,6 +504,8 @@ struct UriLocationTree : public UriLocation,
 
 	UriLocationTree(WeakPtr parent_);
 
+	~UriLocationTree() override;
+
 	void setParent(WeakPtr newParent);
 
 	void cleanup(const std::function<bool(const UriLocationTree& item)>& f);

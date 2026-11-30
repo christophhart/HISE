@@ -1014,6 +1014,13 @@ UriLocationTree::UriLocationTree(WeakPtr parent_) :
 	}
 }
 
+UriLocationTree::~UriLocationTree()
+{
+	data = nullptr;
+	parent = nullptr;
+	children.clear();
+}
+
 void UriLocationTree::setParent(WeakPtr newParent)
 {
 	if (parent != nullptr)

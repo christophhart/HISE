@@ -716,7 +716,10 @@ public:
 				else if (auto* st = type.getTypedIfComplexType<StructType>())
 				{
 					Array<FunctionData> matches;
-					if (auto fc = st->getFunctionClass())
+
+					FunctionClass::Ptr fc = st->getFunctionClass();
+
+					if(fc != nullptr)
 						fc->addMatchingFunctions(matches, st->id.getChildId(
 							FunctionClass::getSpecialSymbol(st->id, FunctionClass::Subscript)));
 					type = matches.size() == 1 ? matches[0].returnType : TypeInfo();
@@ -865,7 +868,7 @@ private:
 		if (auto* st = receiver.getTypedIfComplexType<StructType>())
 		{
 			Array<FunctionData> matches;
-			if (auto fc = st->getFunctionClass())
+			if (FunctionClass::Ptr fc = st->getFunctionClass())
 				fc->addMatchingFunctions(matches, st->id.getChildId(Identifier(name)));
 			TypeInfo result;
 			for (const auto& match : matches)

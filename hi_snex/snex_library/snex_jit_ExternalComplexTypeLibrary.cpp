@@ -940,53 +940,6 @@ void InbuiltTypeLibraryBuilder::createProcessData(const TypeInfo& eventType)
 			subscript.addArgs("obj", TypeInfo(Types::ID::Pointer, true, true));
 			subscript.addArgs("index", TypeInfo(Types::ID::Integer));
 
-			subscript.inliner = Inliner::createAsmInliner(subscript.id, [pType](InlineData* b)
-			{
-#if SNEX_ASMJIT_BACKEND
-				auto d = b->toAsmInlineData();
-				auto& cc = d->gen.cc;
-
-				auto dynObj = cc.newStack(16, 32);
-				cc.mov(dynObj.cloneResized(4), 128);
-
-				auto dataObject = d->args[0];
-				dataObject->loadMemoryIntoRegister(cc);
-
-				auto tmp = cc.newGpq();
-
-				auto indexReg = d->args[1];
-				cc.mov(tmp, x86::ptr(PTR_REG_R(dataObject)));
-
-				if (indexReg->isMemoryLocation())
-				{
-					int value = indexReg->getImmediateIntValue();
-
-					auto numChannels = pType->getTemplateInstanceParameters()[0].constant;
-
-					if (value >= numChannels)
-						return Result::fail("channel index out of bounds");
-
-					cc.mov(tmp, x86::ptr(tmp, value * sizeof(float*), 8));
-				}
-				else
-				{
-					cc.mov(tmp, x86::ptr(tmp, INT_REG_R(indexReg), 3, 8));
-				}
-
-				cc.mov(dynObj.cloneAdjustedAndResized(8, 8), tmp);
-
-				auto sizeOffset = (int64_t)pType->getMemberOffset("numSamples");
-
-				auto size = x86::ptr(PTR_REG_R(dataObject)).cloneAdjustedAndResized(sizeOffset, sizeof(int));
-				auto tmp2 = cc.newGpd();
-
-				cc.mov(tmp2, size);
-				cc.mov(dynObj.cloneAdjustedAndResized(4, 4), tmp2);
-
-				d->target->setCustomMemoryLocation(dynObj, false);
-#endif
-				return Result::ok();
-			});
 
 			pType->addJitCompiledMemberFunction(subscript);
 		}
@@ -1009,44 +962,6 @@ void InbuiltTypeLibraryBuilder::createProcessData(const TypeInfo& eventType)
 			sizeFunction.id = pId.getChildId(FunctionClass::getSpecialSymbol({}, jit::FunctionClass::SizeFunction));
 			sizeFunction.returnType = TypeInfo(Types::ID::Integer);
 
-			beginF.inliner = Inliner::createAsmInliner(beginF.id, [](InlineData* b)
-			{
-#if SNEX_ASMJIT_BACKEND
-
-				auto d = b->toAsmInlineData();
-				auto& cc = d->gen.cc;
-
-				d->object->loadMemoryIntoRegister(cc);
-				d->target->createRegister(cc);
-
-				cc.mov(PTR_REG_W(d->target), x86::qword_ptr(PTR_REG_R(d->object)));
-#endif
-				return Result::ok();
-			});
-
-			sizeFunction.inliner = Inliner::createAsmInliner(sizeFunction.id, [pType](InlineData* b)
-			{
-#if SNEX_ASMJIT_BACKEND
-				auto d = b->toAsmInlineData();
-				auto& cc = d->gen.cc;
-				jassert(d->object->isActive());
-				d->target->createRegister(cc);
-
-				if (!d->templateParameters.isEmpty())
-				{
-					cc.mov(INT_REG_W(d->target), d->templateParameters[0].constant);
-				}
-				else
-				{
-					auto sizeOffset = (int64_t)pType->getMemberOffset("numChannels");
-					auto size = x86::ptr(PTR_REG_R(d->object)).cloneAdjustedAndResized(sizeOffset, sizeof(int));
-					cc.mov(INT_REG_W(d->target), size);
-
-				}
-
-#endif
-				return Result::ok();
-			});
 
 			pType->addJitCompiledMemberFunction(beginF);
 			pType->addJitCompiledMemberFunction(sizeFunction);
@@ -1058,36 +973,6 @@ void InbuiltTypeLibraryBuilder::createProcessData(const TypeInfo& eventType)
 			tcd.returnType = blockType;
 			tcd.addArgs("channelPtr", channelType);
 
-
-			tcd.inliner = Inliner::createAsmInliner(tcd.id, [pType](InlineData* b)
-			{
-#if SNEX_ASMJIT_BACKEND
-				auto d = b->toAsmInlineData();
-				auto& cc = d->gen.cc;
-
-				d->object->loadMemoryIntoRegister(cc);
-				d->args[0]->loadMemoryIntoRegister(cc);
-
-				auto dynObj = cc.newStack(16, 0);
-
-				cc.mov(dynObj.cloneResized(4), 128);
-
-				auto data = cc.newGpq();
-				cc.mov(data, x86::qword_ptr(PTR_REG_R(d->args[0])));
-
-				cc.mov(dynObj.cloneAdjustedAndResized(8, 8), data);
-				auto sizeOffset = (int64_t)pType->getMemberOffset("numSamples");
-				auto size = x86::ptr(PTR_REG_R(d->object)).cloneAdjustedAndResized(sizeOffset, sizeof(int));
-
-				auto tmp = cc.newGpd();
-
-				cc.mov(tmp, size);
-				cc.mov(dynObj.cloneAdjustedAndResized(4, 4), tmp);
-
-				d->target->setCustomMemoryLocation(dynObj, false);
-#endif
-				return Result::ok();
-			});
 
 			pType->addJitCompiledMemberFunction(tcd);
 		}
@@ -1101,38 +986,6 @@ void InbuiltTypeLibraryBuilder::createProcessData(const TypeInfo& eventType)
 			ted.returnType = TypeInfo(c.handler->registerComplexTypeOrReturnExisting(eventBufferType));
 
 
-			ted.inliner = Inliner::createAsmInliner(ted.id, [pType](InlineData* b)
-			{
-#if SNEX_ASMJIT_BACKEND
-				auto d = b->toAsmInlineData();
-				auto& cc = d->gen.cc;
-
-				d->object->loadMemoryIntoRegister(cc);
-
-				auto dynObj = cc.newStack(16, 0);
-
-				cc.mov(dynObj.cloneResized(4), 128);
-				auto data = cc.newGpq();
-				cc.mov(dynObj.cloneAdjustedAndResized(8, 8), data);
-
-				auto eventOffset = (int64_t)pType->getMemberOffset("events");
-				auto eventDataPtr = x86::ptr(PTR_REG_R(d->object)).cloneAdjustedAndResized(eventOffset, sizeof(int));
-
-				cc.mov(data, eventDataPtr);
-				cc.mov(dynObj.cloneAdjustedAndResized(8, 8), data);
-
-				auto sizeOffset = (int64_t)pType->getMemberOffset("numEvents");
-				auto size = x86::ptr(PTR_REG_R(d->object)).cloneAdjustedAndResized(sizeOffset, sizeof(int));
-
-				auto tmp = cc.newGpd();
-
-				cc.mov(tmp, size);
-				cc.mov(dynObj.cloneAdjustedAndResized(4, 4), tmp);
-
-				d->target->setCustomMemoryLocation(dynObj, false);
-#endif
-				return Result::ok();
-			});
 
 			pType->addJitCompiledMemberFunction(ted);
 		}
@@ -1148,55 +1001,6 @@ void InbuiltTypeLibraryBuilder::createProcessData(const TypeInfo& eventType)
 
 			tfd.returnType = TypeInfo(frameProcessor);
 
-
-			tfd.inliner = Inliner::createAsmInliner(tfd.id, [pType, frameProcessor, numChannels](InlineData* b)
-			{
-#if SNEX_ASMJIT_BACKEND
-				auto d = b->toAsmInlineData();
-				auto& cc = d->gen.cc;
-
-				auto size = frameProcessor->getRequiredByteSize();
-
-				auto frameStackData = cc.newStack((uint32_t)size, 0);
-
-				/*
-				span<float*, NumChannels>& channels; // 8 byte
-				int frameLimit = 0;					 // 4 byte
-				int frameIndex = 0;				     // 4 byte
-				FrameType frameData;				 // sizeof(FrameData)
-				*/
-
-				cc.mov(frameStackData.cloneResized(8), PTR_REG_R(d->object));
-
-				auto channelsPtrReg = cc.newGpq();
-				cc.mov(channelsPtrReg, x86::qword_ptr(PTR_REG_R(d->object)));
-
-				auto sizeOffset = (int64_t)pType->getMemberOffset("numSamples");
-				auto frameSize = x86::ptr(PTR_REG_R(d->object)).cloneAdjustedAndResized(sizeOffset, sizeof(int));
-
-				auto sizeReg = cc.newGpd();
-
-				cc.mov(sizeReg, frameSize);
-				cc.mov(frameStackData.cloneAdjustedAndResized(8, 4), sizeReg);
-				cc.mov(frameStackData.cloneAdjustedAndResized(12, 4), 0);
-
-				auto cReg = cc.newGpq();
-				auto fReg = cc.newXmmSs();
-
-				auto frameStart = frameStackData.cloneAdjustedAndResized(16, 4);
-
-				for (int i = 0; i < numChannels; i++)
-				{
-					cc.mov(cReg, x86::ptr(channelsPtrReg).cloneAdjustedAndResized(i * 8, 4));
-					cc.movss(fReg, x86::ptr(cReg));
-					cc.movss(frameStart.cloneAdjusted(i * 4), fReg);
-				}
-
-				d->target->setCustomMemoryLocation(frameStackData, false);
-
-#endif
-				return Result::ok();
-			});
 
 			pType->addJitCompiledMemberFunction(tfd);
 		}
@@ -1296,25 +1100,6 @@ void InbuiltTypeLibraryBuilder::createFrameProcessor()
 			beginF.returnType = TypeInfo(Types::ID::Float, false, true);
 
 
-			beginF.inliner = Inliner::createAsmInliner(beginF.id, [fType](InlineData* b)
-			{
-#if SNEX_ASMJIT_BACKEND
-				auto d = b->toAsmInlineData();
-				auto& cc = d->gen.cc;
-				auto frameDataOffset = fType->getMemberOffset("frameData");
-
-				X86Mem framePtr;
-
-				if (d->object->isActive())
-					framePtr = x86::ptr(PTR_REG_R(d->object)).cloneAdjustedAndResized(frameDataOffset, 8);
-				else
-					framePtr = d->object->getAsMemoryLocation().cloneAdjustedAndResized(frameDataOffset, 8);
-
-				cc.lea(PTR_REG_W(d->target), framePtr);
-#endif
-				return Result::ok();
-			});
-
 
 			fType->addJitCompiledMemberFunction(beginF);
 
@@ -1337,106 +1122,6 @@ void InbuiltTypeLibraryBuilder::createFrameProcessor()
 
 			nextF.returnType = TypeInfo(Types::ID::Integer);
 
-#if SNEX_ASMJIT_BACKEND
-			nextF.inliner = Inliner::createAsmInliner(nextF.id, [fType, numChannels](InlineData* b)
-			{
-				auto d = b->toAsmInlineData();
-				auto& cc = d->gen.cc;
-
-				d->target->createRegister(cc);
-
-				auto returnValue = INT_REG_W(d->target);
-
-				X86Mem frameStack;
-
-				if (d->object->isActive())
-					frameStack = x86::ptr(PTR_REG_W(d->object));
-				else
-					frameStack = d->object->getAsMemoryLocation();
-
-				auto channelPtrs = frameStack.cloneResized(8);
-				auto frameLimit = frameStack.cloneAdjustedAndResized(8, 4);
-				auto frameIndex = frameStack.cloneAdjustedAndResized(12, 4);
-				auto frameData = frameStack.cloneAdjustedAndResized(16, 4);
-
-
-				auto exit = cc.newLabel();
-				auto writeLastFrame = cc.newLabel();
-
-				cc.mov(returnValue, frameIndex);
-
-				// if (fp->frameIndex == 0)
-				cc.cmp(returnValue, 0);
-				cc.jne(writeLastFrame);
-
-				//++fp->frameIndex;
-				cc.inc(frameIndex);
-
-				//return fp->frameLimit;
-				cc.mov(returnValue, frameLimit);
-				cc.jmp(exit);
-
-				cc.setInlineComment("Write the last frame");
-				cc.bind(writeLastFrame);
-
-
-				auto channelData = cc.newGpq();
-				cc.mov(channelData, channelPtrs);
-				cc.mov(channelData, x86::qword_ptr(channelData));
-				auto tmp = cc.newXmmSs();
-				auto cReg = cc.newGpq();
-
-				for (int i = 0; i < numChannels; i++)
-				{
-					//channels[i][frameIndex - 1] = frameData[i];
-					auto cPtr = x86::ptr(channelData).cloneAdjusted(i * 8);
-					cc.mov(cReg, cPtr);
-
-					auto src = frameData.cloneAdjusted(i * 4);
-					auto dst = x86::ptr(cReg, returnValue, 2, -4, 4);
-
-					cc.movss(tmp, src);
-					cc.movss(dst, tmp);
-				}
-
-
-				// if(fp->frameIndex < fp->frameLimit)
-				cc.cmp(returnValue, frameLimit);
-				auto finished = cc.newLabel();
-				cc.jnb(finished);
-				cc.setInlineComment("Load the next frame");
-
-				for (int i = 0; i < numChannels; i++)
-				{
-					//frameData[i] = channels[i][frameIndex];
-
-					auto cPtr = x86::ptr(channelData).cloneAdjusted(i * 8);
-					cc.mov(cReg, cPtr);
-
-					auto src = x86::ptr(cReg, returnValue, 2, 0, 4);
-					auto dst = frameData.cloneAdjusted(i * 4);
-
-					cc.movss(tmp, src);
-					cc.movss(dst, tmp);
-				}
-
-				//	++fp->frameIndex;
-				cc.inc(frameIndex);
-
-				//	return 1;
-				cc.mov(returnValue, 1);
-				cc.jmp(exit);
-				cc.bind(finished);
-
-				// return 0;
-				cc.mov(returnValue, 0);
-				cc.bind(exit);
-
-
-				return Result::ok();
-			});
-#endif
-
 			fType->addJitCompiledMemberFunction(nextF);
 
 			{
@@ -1446,33 +1131,6 @@ void InbuiltTypeLibraryBuilder::createFrameProcessor()
 				subscript.addArgs("obj", TypeInfo(Types::ID::Pointer, true)); // break ref-count cycle...
 				subscript.addArgs("index", TypeInfo(Types::ID::Integer));
 
-#if SNEX_ASMJIT_BACKEND
-				subscript.inliner = Inliner::createAsmInliner(subscript.id, [](InlineData* b)
-				{
-					auto d = b->toAsmInlineData();
-
-					X86Mem frameStack;
-
-					if (d->args[0]->isActive())
-						frameStack = x86::ptr(PTR_REG_W(d->args[0]));
-					else
-						frameStack = d->args[0]->getAsMemoryLocation();
-
-					auto frameData = frameStack.cloneAdjustedAndResized(16, 4);
-
-					if (d->args[1]->isMemoryLocation())
-					{
-						auto offset = INT_IMM(d->args[1]);
-						d->target->setCustomMemoryLocation(frameData.cloneAdjusted(offset * 4), d->args[0]->isGlobalMemory());
-					}
-					else
-					{
-						return Result::fail("Can't use non-constant index for frame []-operator");
-					}
-
-					return Result::ok();
-				});
-#endif
 
 				fType->addJitCompiledMemberFunction(subscript);
 			}
