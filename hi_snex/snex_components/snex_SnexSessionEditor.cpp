@@ -163,8 +163,10 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 
 	interpreterButton.onClick = [this]()
 	{
-		if (session != nullptr)
-			session->setUseInterpreter(interpreterButton.getToggleState());
+		if (auto th = session->getThreadRunner())
+			th->toggleBackend(session.get(), interpreterButton.getToggleState() ? "interpreter" : "jit");
+		else
+			jassertfalse;
 	};
 
 	session->addBackendSelectionListener(this);
@@ -263,15 +265,18 @@ bool SnexSessionEditor::keyPressed(const KeyPress& key)
 
 void SnexSessionEditor::onBackendSelection(bool useInterpreter)
 {
-	if (!useInterpreter)
-	{
-		session->clearBreakpoints(sendNotificationAsync);
-		session->resumeExecution(UriBreakpoint::NextBreakpointAction::Resume);
+	SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
+		[useInterpreter](SnexSessionEditor& e)
+		{
+			if (!useInterpreter)
+			{
+				e.session->clearBreakpoints(sendNotificationAsync);
+				e.session->resumeExecution(UriBreakpoint::NextBreakpointAction::Resume);
+			}
 
-	}
-
-	editor.editor.setEnableBreakpoint(useInterpreter);
-	interpreterButton.setToggleStateAndUpdateIcon(useInterpreter, true);
+			e.editor.editor.setEnableBreakpoint(useInterpreter);
+			e.interpreterButton.setToggleStateAndUpdateIcon(useInterpreter, true);
+		});
 }
 
 bool SnexSessionEditor::matchesUriLocation(const UriLocation& location) const

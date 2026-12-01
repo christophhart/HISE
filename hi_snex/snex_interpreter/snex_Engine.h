@@ -109,7 +109,6 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 
 	// Set and read the next action on the execution worker, not on the UI thread.
 	void setNextBreakpointAction(UriBreakpoint::Owner::NextBreakpointAction action) override;
-	UriBreakpoint::Owner::NextBreakpointAction getNextBreakpointAction() const { return nextBreakpointAction; }
 	const Statement* resolveBreakpoint(const UriBreakpoint& bp) const;
 	// Attachment changes publish a snapshot; only the execution thread updates the resolved map.
 	void queueBreakpointUpdate(const Array<UriBreakpoint>& requested);
@@ -180,7 +179,6 @@ private:
 	uint64_t nextFrameId = 1;
 	uint64_t stepTargetFrameId = 0;
 	bool stepOutReady = false;
-	UriBreakpoint::Owner::NextBreakpointAction nextBreakpointAction = UriBreakpoint::Owner::NextBreakpointAction::Resume;
 	juce::CriticalSection pendingBreakpointLock;
 	Array<UriBreakpoint> pendingBreakpoints;
 	std::atomic<bool> breakpointUpdatePending { false };

@@ -129,6 +129,7 @@ GlobalScope::GlobalScope() :
 
 void GlobalScope::registerObjectFunction(FunctionClass* objectClass)
 {
+	currentMap.clear();
 	objectClassesWithJitCallableFunctions.add(objectClass);
 
 	if (auto jco = dynamic_cast<JitCallableObject*>(objectClass))
@@ -145,13 +146,17 @@ void GlobalScope::deregisterObject(const NamespacedIdentifier& id)
 	{
 		if (objectClassesWithJitCallableFunctions[i]->getClassName() == id)
 		{
-			functions.remove(i--);
+			if (auto jco = dynamic_cast<JitCallableObject*>(objectClassesWithJitCallableFunctions[i].get()))
+				jco->detachFromMemoryPool();
+
+			objectClassesWithJitCallableFunctions.remove(i--);
 			somethingDone = true;
 		}
 	}
 
 	if (somethingDone)
 	{
+		currentMap.clear();
 		for (auto l : deleteListeners)
 		{
 			if (l.get() != nullptr)

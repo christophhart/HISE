@@ -978,6 +978,8 @@ public:
 	void enqueueBreakpointEvaluation(UriBreakpoint::Owner* e, const UriLocation::WithExpression& expression,
 		const UriBreakpoint::BreakpointEvaluator& callback) override;
 
+	void toggleBackend(UriBreakpoint::Owner* e, const String& backend) override;
+
 	void deactivateSleepUntilCompilation();
 
 	struct ScopedCustomOnBreakFunction

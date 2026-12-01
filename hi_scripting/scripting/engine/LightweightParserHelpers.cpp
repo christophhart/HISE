@@ -463,8 +463,28 @@ struct LightweightFunctionInfoToken : public TokenWithDot
         auto ct = ApiHelpers::getApiTree().getChildWithName(fi.className);
         jassert(ct.isValid());
         auto mt = ct.getChildWithProperty("name", fi.methodName.toString());
-        jassert(mt.isValid());
-        return mt;
+
+		if (mt.isValid())
+			return mt;
+		else
+		{
+			ValueTree mt("method");
+			mt.setProperty("parent", fi.className.toString(), nullptr);
+			mt.setProperty("name", fi.methodName.toString(), nullptr);
+			mt.setProperty("returnType", fi.returnType.second, nullptr);
+
+			String args = "(";
+
+			for (auto a : fi.arguments)
+			{
+				args << VarTypeChecker::getTypeName(a.type) << " " << a.id << ", ";
+			}
+
+			args = args.upToLastOccurrenceOf(", ", false, false);
+			args << ")";
+			mt.setProperty("arguments", args, nullptr);
+			return mt;
+		}
     }
 
     LightweightFunctionInfoToken(const ValueTree& mt, const String prevToken) :
@@ -481,7 +501,16 @@ struct LightweightFunctionInfoToken : public TokenWithDot
 			rt = mt["returnType"].toString();
 
 		markdownDescription << "> `" << VarTypeChecker::prettify(rt) << " ";
-		markdownDescription << mt.getParent().getType() << "." << mt["name"].toString();
+
+		if (mt.getParent().isValid())
+		{
+			markdownDescription << mt.getParent().getType() << "." << mt["name"].toString();
+		}
+		else
+		{
+			markdownDescription << mt["parent"].toString() << "." << mt["name"].toString();
+		}
+
 		markdownDescription << VarTypeChecker::prettify(mt["arguments"].toString()) << "`";
 		markdownDescription << "  \n" << mt["description"].toString();
     };

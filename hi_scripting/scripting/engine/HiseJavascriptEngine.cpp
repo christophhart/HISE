@@ -1132,6 +1132,7 @@ void HiseJavascriptEngine::setCallStackEnabled(bool shouldBeEnabled)
 
 void HiseJavascriptEngine::setNextBreakpointAction(UriBreakpoint::Owner::NextBreakpointAction value)
 {
+	Executor::setNextBreakpointAction(value);
 	root->breakpointState.stopAtNextStatement = value;
 }
 

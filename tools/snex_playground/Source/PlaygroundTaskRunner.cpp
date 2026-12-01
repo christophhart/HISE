@@ -10,7 +10,6 @@ PlaygroundTaskRunner::PlaygroundTaskRunner(snex::SnexSession::Ptr session_, Play
 	tests(tests_)
 {
 	jassert(session != nullptr);
-	session->addBackendSelectionListener(this);
 	session->setThreadRunner(this);
 	startThread();
 }
@@ -23,6 +22,7 @@ PlaygroundTaskRunner::~PlaygroundTaskRunner()
 		stopping = true;
 		cancelExecution = true;
 		pendingCompile.reset();
+		pendingBackend.reset();
 		pendingTest.reset();
 		pendingEvaluations.clear();
 	}
@@ -30,7 +30,6 @@ PlaygroundTaskRunner::~PlaygroundTaskRunner()
 	notify();
 	waitForThreadToExit(-1);
 	session->setThreadRunner(nullptr);
-	session->removeBackendSelectionListener(this);
 }
 
 void PlaygroundTaskRunner::sourceChanged(const File& file, const String& snapshot)
@@ -41,6 +40,11 @@ void PlaygroundTaskRunner::sourceChanged(const File& file, const String& snapsho
 		cancelExecution = true;
 		pauseNextTest = false;
 		pendingSourceChange = SourceJob { file, snapshot };
+		if (pendingBackend)
+		{
+			pendingBackend->source = snapshot;
+			pendingBackend->generation = generation;
+		}
 		pendingCompile.reset();
 		pendingTest.reset();
 		pendingEvaluations.clear();
@@ -77,20 +81,31 @@ void PlaygroundTaskRunner::enqueueTest(uint64_t jobGeneration, const String& sna
 	notify();
 }
 
-void PlaygroundTaskRunner::onBackendSelection(bool)
+void PlaygroundTaskRunner::toggleBackend(UriBreakpoint::Owner* owner, const String& backend)
 {
-	// Backend selection is made on the message thread; only the test runs on the worker.
+	if (owner != session.get() || (backend != "interpreter" && backend != "jit"))
+	{
+		jassertfalse;
+		return;
+	}
+
+	resumeBreakpoint(owner, UriBreakpoint::Owner::NextBreakpointAction::Resume);
 	const auto snapshot = provider.getDocument().getAllContent();
-	uint64_t currentGeneration;
+
 	{
 		const juce::ScopedLock lock(queueLock);
+		if (stopping)
+			return;
+
 		++selectionVersion;
-		if (paused)
-			cancelExecution = true;
+		cancelExecution = true;
+		pauseNextTest = false;
+		pendingTest.reset();
 		pendingEvaluations.clear();
-		currentGeneration = generation;
+		pendingBackend = BackendJob { backend == "interpreter", snapshot, generation };
 	}
-	enqueueTest(currentGeneration, snapshot);
+
+	notify();
 }
 
 bool PlaygroundTaskRunner::isPaused() const
@@ -259,6 +274,7 @@ void PlaygroundTaskRunner::run()
 	for (;;)
 	{
 		std::optional<SourceJob> file;
+		std::optional<BackendJob> backendJob;
 		std::optional<CompileJob> compileJob;
 		std::optional<CompileJob> testJob;
 		bool pauseTest = false;
@@ -273,6 +289,12 @@ void PlaygroundTaskRunner::run()
 			{
 				file = std::move(pendingSourceChange);
 				pendingSourceChange.reset();
+			}
+			else if (pendingBackend)
+			{
+				backendJob = std::move(pendingBackend);
+				pendingBackend.reset();
+				cancelExecution = false;
 			}
 			else if (pendingCompile)
 			{
@@ -295,6 +317,12 @@ void PlaygroundTaskRunner::run()
 			provider.activateSourceFile(file->file, file->source);
 			tests.sourceChanged();
 			session->sourceChanged();
+			continue;
+		}
+		else if (backendJob)
+		{
+			session->setUseInterpreter(backendJob->useInterpreter);
+			enqueueTest(backendJob->generation, backendJob->source);
 			continue;
 		}
 		else if (compileJob)
@@ -329,11 +357,7 @@ void PlaygroundTaskRunner::run()
 			if (shouldCancelExecution())
 				continue;
 
-			juce::Result result = juce::Result::ok();
-			{
-				const juce::ScopedReadLock readLock(session->getExecutionLock());
-				result = tests.runSelectedTest(testJob->source);
-			}
+			juce::Result result = tests.runSelectedTest(testJob->source);
 
 			bool isCurrent;
 			{

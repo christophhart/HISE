@@ -722,6 +722,21 @@ UriLocation UriBreakpoint::Owner::moveInstructionPointer(const UriBreakpoint& ne
 	return {};
 }
 
+void UriBreakpoint::Owner::stopOnBreakpoint(const UriError& e)
+{
+	auto copy = e;
+
+	if (!e.wasOk())
+	{
+		lastBreakpointLocation.fillLocation(e);
+
+		for (auto ex : externalCallStack)
+			copy.callstack.push_back(ex);
+	}
+
+	getThreadRunner()->pauseAtBreakpoint(this, copy);
+}
+
 /** Adds a breakpoint to this owner and sends a message to its registered listeners. */
 std::pair<UriBreakpoint::Owner::AttachState, UriBreakpoint> UriBreakpoint::Owner::addUriBreakpoint(const UriBreakpoint& newBreakpoint, NotificationType n)
 {
@@ -1383,6 +1398,54 @@ bool UriBreakpoint::Owner::UriBreakpointListener::matchesUriBreakpointEvent(cons
 	}
 
 	return false;
+}
+
+UriBreakpoint::ScopedChildBreakpointHandler::ScopedChildBreakpointHandler(Owner* source_, Owner* target_) :
+	source(source_),
+	target(target_)
+{
+	if (target != nullptr && source == nullptr)
+		source = target->getParent();
+
+	if (source != nullptr && target != nullptr && source->getExecutor() != nullptr && target->getExecutor() != nullptr)
+	{
+		jassert(source->isParentOf(target) || target->isParentOf(source));
+
+		auto currentAction = source->getExecutor()->getCurrentBreakpointAction();
+
+		entryAction = currentAction;
+
+		if (currentAction == NextBreakpointAction::StepInto)
+		{
+			UriLocation::WithExpression exp = { "external", source->lastBreakpointLocation };
+
+			for (auto e : source->externalCallStack)
+			{
+				externalCallstack.push_back(e);
+				target->externalCallStack.push_back(e);
+			}
+
+			externalCallstack.push_back(exp);
+			target->externalCallStack.push_back(exp);
+
+			target->getExecutor()->setNextBreakpointAction(NextBreakpointAction::StepInto);
+		}
+		else
+			target->getExecutor()->setNextBreakpointAction(NextBreakpointAction::Resume);
+	}
+}
+
+UriBreakpoint::ScopedChildBreakpointHandler::~ScopedChildBreakpointHandler()
+{
+	if (source != nullptr && target != nullptr && source->getExecutor() != nullptr)
+	{
+		for (auto e : externalCallstack)
+		{
+			target->externalCallStack.pop_back();
+		}
+
+		source->getExecutor()->setNextBreakpointAction(entryAction);
+	}
 }
 
 }

@@ -50,6 +50,7 @@ struct JitCallableObject : public FunctionClass
 
 	/** Call this method to automatically register every function to the given memory pool. */
 	void registerToMemoryPool(GlobalScope* m);
+	void detachFromMemoryPool() { globalScope = nullptr; }
 
 	Identifier objectId;
 

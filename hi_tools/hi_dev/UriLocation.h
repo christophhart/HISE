@@ -214,6 +214,9 @@ struct UriBreakpoint : public UriLocation
 		virtual void enqueueBreakpointEvaluation(Owner* e, const UriLocation::WithExpression& expression,
 			const BreakpointEvaluator& callback) = 0;
 
+		/** Override this method and toggle the backend. */
+		virtual void toggleBackend(Owner* e, const String& backend) = 0;
+
 		JUCE_DECLARE_WEAK_REFERENCEABLE(ThreadRunner);
 	};
 
@@ -309,10 +312,7 @@ struct UriBreakpoint : public UriLocation
 		/** Forward an instruction-pointer move to the current executor, if available. */
 		UriLocation moveInstructionPointer(const UriBreakpoint& newLocation);
 
-		void stopOnBreakpoint(const UriError& e)
-		{
-			getThreadRunner()->pauseAtBreakpoint(this, e);
-		}
+		void stopOnBreakpoint(const UriError& e);
 
 		void resumeExecution(NextBreakpointAction n) 
 		{
@@ -353,6 +353,8 @@ struct UriBreakpoint : public UriLocation
 			currentThreadRunner = tr;
 		}
 
+		Owner* getParent() const { return parent.get(); }
+
 		template <typename T> T* findParentOwnerOfType()
 		{
 			if (auto t = dynamic_cast<T*>(this))
@@ -390,6 +392,19 @@ struct UriBreakpoint : public UriLocation
 				parent->children.addIfNotAlreadyThere(this);
 		}
 
+		void pushLastLocationToExternalCallstack()
+		{
+			externalCallStack.push_back({ "external", lastBreakpointLocation });
+		}
+
+		void popupExternalStack()
+		{
+			externalCallStack.pop_back();
+		}
+
+		UriLocation lastBreakpointLocation;
+		std::vector<UriLocation::WithExpression> externalCallStack;
+
 	protected:
 
 		Array<UriBreakpoint> resetAttachmentAndCreateBreakpointList();
@@ -407,6 +422,9 @@ struct UriBreakpoint : public UriLocation
 		void sendBreakpointUpdate(const std::pair<AttachState, UriBreakpoint>& bp, UriBreakpointListener::ChangeType ct, NotificationType n);
 
 		UriError currentBreakpointEvent;
+		
+		
+
 		Array<std::pair<UriBreakpoint, int>> touchedBreakpoints;
 
 		Array<std::pair<AttachState, UriBreakpoint>> currentBreakpoints;
@@ -436,18 +454,40 @@ struct UriBreakpoint : public UriLocation
 		virtual var evaluateOnBreakpoint(const UriLocation::WithExpression& expression) = 0;
 
 		/** Override this and store this flag, then perform the task at the next statement execution. */
-		virtual void setNextBreakpointAction(NextBreakpointAction nextAction) = 0;
+		virtual void setNextBreakpointAction(NextBreakpointAction nextAction)
+		{
+			currentAction = nextAction;
+		}
 
 		/** Move the instruction pointer within the active execution frame and return the resolved location. */
 		virtual UriLocation moveInstructionPointer(const UriBreakpoint& newLocation) = 0;
 
 		Owner& getOwner() { return owner; }
 
+		NextBreakpointAction getCurrentBreakpointAction() const { return currentAction; }
+
 	private:
+
+		NextBreakpointAction currentAction = NextBreakpointAction::Resume;
 
 		Owner& owner;
 
 		JUCE_DECLARE_WEAK_REFERENCEABLE(Executor);
+	};
+
+	/** Propagates the next breakpoint action from a source to a target.
+		
+		Use this when crossing language boundaries and keep one debugging workflow.
+	*/
+	struct ScopedChildBreakpointHandler
+	{
+		ScopedChildBreakpointHandler(Owner* source, Owner* target);
+		~ScopedChildBreakpointHandler();
+
+		std::vector<UriLocation::WithExpression> externalCallstack;
+		NextBreakpointAction entryAction = NextBreakpointAction::Resume;
+		Owner* source = nullptr;
+		Owner* target = nullptr;
 	};
 
 	bool matches(const UriBreakpoint& other) const

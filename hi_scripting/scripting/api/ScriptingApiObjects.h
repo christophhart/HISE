@@ -557,7 +557,8 @@ namespace ScriptingObjects
 	{
 		ScriptSnexObject(ProcessorWithScriptingContent* p, const String& filename, const String& instanceId);
 
-		Identifier getObjectName() const override { RETURN_STATIC_IDENTIFIER("SnexObject"); }
+		static Identifier getClassName() { RETURN_STATIC_IDENTIFIER("SnexObject"); }
+		Identifier getObjectName() const override { return getClassName(); }
 
 		// ==================================================================================== Start of API Methods
 
@@ -569,26 +570,26 @@ namespace ScriptingObjects
 
 		// ==================================================================================== End of API Methods
 
+		struct Diagnostics;
+
 	private:
 
 		String instanceId;
 
 		struct RuntimeCallback
 		{
-			RuntimeCallback(ScriptSnexObject& parent, const var& f, Callable& cb):
-			  callback(parent.getScriptProcessor(), &parent, f, cb.getNumArguments())
+			RuntimeCallback(ScriptSnexObject& parent_, const var& f, Callable& cb):
+			  callback(parent_.getScriptProcessor(), &parent_, f, cb.getNumArguments()),
+			  parent(parent_)
 			{
 				cb.callback = *this;
 			}
 
-			var operator()(const var::NativeFunctionArgs& args)
-			{
-				var rv;
-				callback.callSync(args, &rv);
-				return rv;
-			}
+			var operator()(const var::NativeFunctionArgs& args);
 
+			ScriptSnexObject& parent;
 			WeakCallbackHolder callback;
+
 		};
 
 		OwnedArray<RuntimeCallback> runtimeCallbacks;

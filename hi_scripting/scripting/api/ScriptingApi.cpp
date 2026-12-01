@@ -3493,6 +3493,9 @@ var ScriptingApi::Engine::createMacroHandler()
 
 var ScriptingApi::Engine::createSnexObject(String fileName, String instanceId)
 {
+	if (!getScriptProcessor()->objectsCanBeCreated())
+		reportScriptError("SNEX objects can only be created onInit");
+	
 	return new ScriptingObjects::ScriptSnexObject(getScriptProcessor(), fileName, instanceId);
 }
 

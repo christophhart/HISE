@@ -72,6 +72,7 @@ Identifier VarTypeChecker::getTypeName(TypedObject to)
 	case TypedObject::SliderPackData: return VarTypeIdentifiers::SliderPackData;
 	case TypedObject::SliderPackProcessor: return VarTypeIdentifiers::SliderPackProcessor;
 	case TypedObject::SlotFX: return VarTypeIdentifiers::SlotFX;
+	case TypedObject::SnexObject: return VarTypeIdentifiers::SnexObject;
 	case TypedObject::Table: return VarTypeIdentifiers::Table;
 	case TypedObject::TableProcessor: return VarTypeIdentifiers::TableProcessor;
 	case TypedObject::ThreadSafeStorage: return VarTypeIdentifiers::ThreadSafeStorage;
@@ -118,6 +119,7 @@ VarTypeChecker::WrappedType VarTypeChecker::getTypeFromString(const juce::Identi
 	if (name == VarTypeIdentifiers::bool_)			return WrappedType(VarTypes::Integer);
 	if (name == VarTypeIdentifiers::Integer)			return WrappedType(VarTypes::Integer);
 	if (name == VarTypeIdentifiers::Double)				return WrappedType(VarTypes::Double);
+	if (name == VarTypeIdentifiers::Float)				return WrappedType(VarTypes::Double);
 	if (name == VarTypeIdentifiers::Number)				return WrappedType(VarTypes::Number);
 	if (name == VarTypeIdentifiers::String)				return WrappedType(VarTypes::String);
 	if (name == VarTypeIdentifiers::String_)			return WrappedType(VarTypes::String);
@@ -203,6 +205,7 @@ VarTypeChecker::WrappedType VarTypeChecker::getTypeFromString(const juce::Identi
 	if(name == VarTypeIdentifiers::SliderPackData)			 return WrappedType(TypedObject::SliderPackData);
 	if(name == VarTypeIdentifiers::SliderPackProcessor)		 return WrappedType(TypedObject::SliderPackProcessor);
 	if(name == VarTypeIdentifiers::SlotFX)					 return WrappedType(TypedObject::SlotFX);
+	if(name == VarTypeIdentifiers::SnexObject)				 return WrappedType(TypedObject::SnexObject);
 	if(name == VarTypeIdentifiers::Table)					 return WrappedType(TypedObject::Table);
 	if(name == VarTypeIdentifiers::TableProcessor)			 return WrappedType(TypedObject::TableProcessor);
 	if(name == VarTypeIdentifiers::ThreadSafeStorage)		 return WrappedType(TypedObject::ThreadSafeStorage);

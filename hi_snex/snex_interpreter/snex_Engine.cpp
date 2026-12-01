@@ -468,7 +468,8 @@ Engine::FunctionFrame::~FunctionFrame()
 
 void Engine::setNextBreakpointAction(UriBreakpoint::Owner::NextBreakpointAction action)
 {
-	nextBreakpointAction = action;
+	Executor::setNextBreakpointAction(action);
+
 	stepTargetFrameId = currentFrame != nullptr ? currentFrame->id : 0;
 	stepOutReady = false;
 
@@ -489,7 +490,7 @@ void Engine::onFunctionExit(const FunctionFrame& frame)
 
 	using Action = UriBreakpoint::Owner::NextBreakpointAction;
 
-	if ((nextBreakpointAction == Action::StepOver || nextBreakpointAction == Action::StepOut) &&
+	if ((getCurrentBreakpointAction() == Action::StepOver || getCurrentBreakpointAction() == Action::StepOut) &&
 		stepTargetFrameId == frame.id)
 	{
 		if (frame.caller == nullptr)
@@ -501,7 +502,7 @@ void Engine::onFunctionExit(const FunctionFrame& frame)
 			stepOutReady = true;
 		}
 	}
-	else if (nextBreakpointAction == Action::StepInto && frame.caller == nullptr)
+	else if (getCurrentBreakpointAction() == Action::StepInto && frame.caller == nullptr)
 	{
 		setNextBreakpointAction(Action::Resume);
 	}
@@ -585,7 +586,7 @@ bool Engine::beforeStatement(Statement* statement, const UriLocation& location)
 	using Action = UriBreakpoint::Owner::NextBreakpointAction;
 	bool stepping = false;
 
-	switch (nextBreakpointAction)
+	switch (getCurrentBreakpointAction())
 	{
 	case Action::StepInto:
 		stepping = true;

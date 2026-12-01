@@ -8072,6 +8072,18 @@ void ScriptingObjects::ScriptBackgroundTask::TaskViewer::paint(Graphics& g)
 	}
 }
 
+var ScriptingObjects::ScriptSnexObject::RuntimeCallback::operator()(const var::NativeFunctionArgs& args)
+{
+	auto source = dynamic_cast<UriBreakpoint::Owner*>(parent.obj.get());
+	auto target = dynamic_cast<UriBreakpoint::Owner*>(parent.getScriptProcessor());
+
+	UriBreakpoint::ScopedChildBreakpointHandler scbh(source, target);
+
+	var rv;
+	callback.callSync(args, &rv);
+	return rv;
+}
+
 struct ScriptingObjects::ScriptSnexObject::Wrapper
 {
 	API_VOID_METHOD_WRAPPER_2(ScriptSnexObject, bindCallback);
@@ -8096,12 +8108,18 @@ ScriptingObjects::ScriptSnexObject::ScriptSnexObject(ProcessorWithScriptingConte
 	instanceId = snex::Types::Helpers::getValidCppVariableName(instanceId_);
 	setObject(f->create(cd.withUri(filename).withInstanceId(instanceId)));
 
+	if (obj != nullptr)
+		obj->clearRuntimeCallables();
+
 	ADD_API_METHOD_2(bindCallback);
 	ADD_API_METHOD_0(finalise);
 }
 
 void ScriptingObjects::ScriptSnexObject::bindCallback(String id, var callback)
 {
+	if (!getScriptProcessor()->objectsCanBeCreated())
+		reportScriptError("Callback can only be bound during onInit");
+
 	if (obj != nullptr)
 	{
 		if (auto cb = dynamic_cast<WeakCallbackHolder::CallableObject*>(callback.getObject()))
@@ -8116,11 +8134,14 @@ void ScriptingObjects::ScriptSnexObject::bindCallback(String id, var callback)
 
 void ScriptingObjects::ScriptSnexObject::finalise()
 {
+	if (!getScriptProcessor()->objectsCanBeCreated())
+		reportScriptError("SNEX compilation is only available onInit");
+
 	if (obj != nullptr)
 	{
 		try
 		{
-			obj->finalise();
+			obj->finaliseRuntimeCallables();
 		}
 		catch (UriError& e)
 		{

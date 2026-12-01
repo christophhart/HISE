@@ -1630,6 +1630,11 @@ void JavascriptProcessor::onUriBreakpointEvent(const UriBreakpoint& resolvedBrea
 				errorProvider.currentBreakpoint.second++;
 			else
 				errorProvider.currentBreakpoint = { breakpointEvent, 1 };
+
+			SafeAsyncCall::call<JavascriptProcessor>(*this, [breakpointEvent](JavascriptProcessor& jp)
+			{
+				PopupIncludeEditor::gotoUriLocation(&jp, nullptr, breakpointEvent);
+			});
 		}
 	}
 
@@ -2767,6 +2772,38 @@ void JavascriptThreadPool::enqueueBreakpointEvaluation(UriBreakpoint::Owner* own
 			return e;
 		}
 	});
+}
+
+void JavascriptThreadPool::toggleBackend(UriBreakpoint::Owner* owner, const String& backend)
+{
+	if (owner == nullptr || (backend != "interpreter" && backend != "jit"))
+	{
+		jassertfalse;
+		return;
+	}
+
+	auto jp = owner->findParentOwnerOfType<JavascriptProcessor>();
+	auto s = dynamic_cast<SnexSession*>(owner);
+
+	if (jp == nullptr || s == nullptr)
+	{
+		jassertfalse;
+		return;
+	}
+
+	owner->resumeExecution(UriBreakpoint::Owner::NextBreakpointAction::Resume);
+
+	WeakReference<SnexSession> safeOwner(s);
+	const bool useInterpreter = backend == "interpreter";
+
+	getMainController()->getKillStateHandler().killVoicesAndCall(dynamic_cast<Processor*>(jp),
+		[safeOwner, useInterpreter](Processor*)
+		{
+			if (auto* session = safeOwner.get())
+				session->setUseInterpreter(useInterpreter);
+
+			return SafeFunctionCall::OK;
+		}, MainController::KillStateHandler::TargetThread::ScriptingThread);
 }
 
 void JavascriptThreadPool::deactivateSleepUntilCompilation()

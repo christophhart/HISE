@@ -158,9 +158,8 @@ Set this to 1 if you want to embed the libraries created with this module into y
 #include "snex_basics/snex_Math.h"
 #include "snex_basics/snex_IndexLogic.h"
 #include "snex_basics/snex_DynamicType.h"
-#include "snex_basics/snex_Callable.h"
-
 #include "snex_basics/snex_ExternalData.h"
+#include "snex_basics/snex_Callable.h"
 
 
 

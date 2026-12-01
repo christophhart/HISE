@@ -38,6 +38,50 @@ SnexSession::SnexSession(const String& processorId_, std::unique_ptr<CodeProvide
 	scope.setUriClasses(&errorProvider, this, getBaseLocation());
 }
 
+void SnexSession::registerCallbacks()
+{
+	// The factory creates the session before HiseScript registers runtime functions.
+}
+
+void SnexSession::refreshCallables()
+{
+	functionMap.clear();
+
+	for (const auto& item : getCallables())
+		functionMap.push_back({ item.first, item.second });
+
+	bumpCompileCounter();
+}
+
+void SnexSession::clearRuntimeCallables()
+{
+	functionMap.clear();
+	bumpCompileCounter();
+
+	{
+		const juce::ScopedLock lock(breakpointLock);
+#if SNEX_INTERPRETER_BACKEND
+		if (currentInterpreter != nullptr)
+			currentInterpreter->setBreakpointChecksEnabled(false);
+		currentInterpreter = nullptr;
+#endif
+		setExecutor(nullptr);
+	}
+
+	interpreterObject = {};
+	jitObject = {};
+	mainClassType = nullptr;
+	lastResult = Result::ok();
+	scope.deregisterObject(NamespacedIdentifier("HiseScript"));
+	SnexCallableObjectBase::clearRuntimeCallables();
+	scope.clearDebugMessages();
+	errorProvider.logLocationTree(nullptr, sendNotificationAsync);
+	errorProvider.clearUriErrors(hise::UriError::SourceType::Compilation);
+	errorProvider.clearUriErrors(hise::UriError::SourceType::Runtime);
+	errorProvider.clearUriErrors(hise::UriError::SourceType::Debug);
+	refreshBreakpointAttachments();
+}
+
 std::pair<bool, String> SnexSession::getUriContent(const String& uri) const
 {
 	return source->getContent(uri);
@@ -70,25 +114,27 @@ void SnexSession::sourceChanged()
 
 void SnexSession::setUseInterpreter(bool shouldUseInterpreter)
 {
-	if (useInterpreter.exchange(shouldUseInterpreter) != shouldUseInterpreter)
+	if (isUsingInterpreter() == shouldUseInterpreter)
+		return;
+
+	useInterpreter = shouldUseInterpreter;
+
 	{
-
-		{
-			const juce::ScopedLock lock(breakpointLock);
+		const juce::ScopedLock lock(breakpointLock);
 #if SNEX_INTERPRETER_BACKEND
-			updateBreakpointChecksUnderLock();
+		updateBreakpointChecksUnderLock();
 #endif
-		}
-		errorProvider.clearUriErrors(hise::UriError::Runtime);
-		errorProvider.clearUriErrors(hise::UriError::Debug);
-
-		for (auto bl : backendListeners)
-		{
-			if (bl != nullptr)
-				bl->onBackendSelection(shouldUseInterpreter);
-		}
 	}
+	errorProvider.clearUriErrors(hise::UriError::Runtime);
+	errorProvider.clearUriErrors(hise::UriError::Debug);
+	if (interpreterObject && jitObject)
+		refreshCallables();
 
+	for (auto bl : backendListeners)
+	{
+		if (bl != nullptr)
+			bl->onBackendSelection(shouldUseInterpreter);
+	}
 }
 
 UriError SnexSession::convertToUriError(const Result& r)
@@ -140,7 +186,6 @@ Result SnexSession::compile(const String& sourceSnapshot)
 Result SnexSession::compile(const String& sourceSnapshot, int maximumChannels,
 	const std::function<void(jit::GlobalScope&)>& configureTransforms)
 {
-	const juce::ScopedWriteLock writeLock(executionLock);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Compilation);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Runtime);
 	scope.clearDebugMessages();
@@ -160,7 +205,7 @@ Result SnexSession::compile(const String& sourceSnapshot, int maximumChannels,
 	}
 
 	jit::Compiler compiler(scope);
-	compiler.setUseInterpreter(useInterpreter.load());
+	compiler.setUseInterpreter(isUsingInterpreter());
 	compiler.setUriErrorLogger(&errorProvider, getBaseLocation());
 
 	try
@@ -179,8 +224,9 @@ Result SnexSession::compile(const String& sourceSnapshot, int maximumChannels,
 	
 
 	auto compiledObjects = compiler.compileJitAndInterpreter(sourceSnapshot);
+	lastResult = compiler.getCompileResult();
 
-	if ((bool)compiledObjects.first)
+	if (lastResult.wasOk() && compiledObjects.first && compiledObjects.second)
 	{
 		interpreterObject = compiledObjects.first;
 		jitObject = compiledObjects.second;
@@ -205,11 +251,9 @@ Result SnexSession::compile(const String& sourceSnapshot, int maximumChannels,
 #endif
 	}
 
-	lastResult = compiler.getCompileResult();
-
 	if (lastResult.wasOk())
 	{
-		numChannels.store(maximumChannels, std::memory_order_release);
+		numChannels = maximumChannels;
 		jit::ComplexType::Ptr compiledClass;
 		auto instanceId = source->getInstanceId();
 
@@ -235,6 +279,7 @@ Result SnexSession::compile(const String& sourceSnapshot, int maximumChannels,
 		}
 
 		mainClassType = compiledClass;
+		refreshCallables();
 
 		for (auto bl : backendListeners)
 		{
@@ -398,9 +443,9 @@ std::map<Identifier, Callable> SnexSession::getCallables()
 
 			auto fToUse = isUsingInterpreter() ? fi : ji;
 
-			SnexSession::Ptr safeCopy(this);
+			WeakReference<SnexSession> weakSession(this);
 
-			cb.callback = [argTypes, fToUse, safeCopy](const var::NativeFunctionArgs& a)
+			cb.callback = [argTypes, fToUse, weakSession](const var::NativeFunctionArgs& a)
 			{
 				try
 				{
@@ -413,7 +458,8 @@ std::map<Identifier, Callable> SnexSession::getCallables()
 				}
 				catch (snex::interpreter::Engine::CallError& e)
 				{
-					safeCopy->errorProvider.logUriError(UriErrorLogger::SourceType::Runtime, e.e);
+					if (auto* session = weakSession.get())
+						session->errorProvider.logUriError(UriErrorLogger::SourceType::Runtime, e.e);
 					return var();
 				}
 			};
@@ -449,68 +495,6 @@ void SnexSession::reportCompilationError(const String& message, UriLocationBuild
 		error.fillLocation(locations->createLocationFromLineAndCol(error.line, error.col));
 
 	errorProvider.logUriError(hise::UriError::SourceType::Compilation, error);
-}
-
-int SnexSession::getNumDataObjects(ExternalData::DataType type) const
-{
-	if (auto holder = externalData.get())
-		return holder->getNumDataObjects(type);
-
-	return 0;
-}
-
-Table* SnexSession::getTable(int index)
-{
-	if (auto holder = externalData.get())
-		return holder->getTable(index);
-
-	return nullptr;
-}
-
-SliderPackData* SnexSession::getSliderPack(int index)
-{
-	if (auto holder = externalData.get())
-		return holder->getSliderPack(index);
-
-	return nullptr;
-}
-
-MultiChannelAudioBuffer* SnexSession::getAudioFile(int index)
-{
-	if (auto holder = externalData.get())
-		return holder->getAudioFile(index);
-
-	return nullptr;
-}
-
-FilterDataObject* SnexSession::getFilterData(int index)
-{
-	if (auto holder = externalData.get())
-		return holder->getFilterData(index);
-
-	return nullptr;
-}
-
-SimpleRingBuffer* SnexSession::getDisplayBuffer(int index)
-{
-	if (auto holder = externalData.get())
-		return holder->getDisplayBuffer(index);
-
-	return nullptr;
-}
-
-bool SnexSession::removeDataObject(ExternalData::DataType type, int index)
-{
-	if (auto holder = externalData.get())
-		return holder->removeDataObject(type, index);
-
-	return false;
-}
-
-void SnexSession::linkTo(ExternalData::DataType type, ExternalDataHolder& src, int srcIndex, int dstIndex)
-{
-	if (auto holder = externalData.get())
-		holder->linkTo(type, src, srcIndex, dstIndex);
 }
 
 } // namespace snex

@@ -976,7 +976,62 @@ struct ScriptingApi::Synth::Diagnostics : public LightweightDiagnostics
     }
 };
 
+struct ScriptingObjects::ScriptSnexObject::Diagnostics : public LightweightDiagnostics
+{
+    Diagnostics(ProcessorWithScriptingContent* pwsc, const ValueTree& v, const String& argId) :
+        LightweightDiagnostics(pwsc, v, argId)
+    {
+        auto root = pwsc->getMainController_()->getActiveFileHandler()->getSubDirectory(FileHandlerBase::SubDirectories::Scripts);
+        auto f = root.getChildFile(argId);
+        auto jp = dynamic_cast<JavascriptProcessor*>(pwsc);
 
+        UriLocation bl;
+        bl.processorId = jp->getUriProcessorId();
+        bl.uri = f.getFullPathName();
+
+
+        if (auto tree = snex::buildDiagnosticTree(f.loadFileAsString(), bl, 2))
+        {
+            for (auto c : *tree)
+            {
+                if (Callable::isValidCallableTree(*c))
+                {
+                    FunctionInfo fi(c->id);
+                    fi.className = getClassName();
+                    fi.callscope = WeakCallbackHolder::CallableObject::CallScope::Safe;
+
+                    auto rtype = c->data->getProperty("typeInfo").toString();
+                    fi.returnType = { rtype, rtype };
+
+                    for (auto p : *c)
+                    {
+                        if (p->category == Identifier("parameter"))
+                        {
+                            FunctionInfo::Args args(p->id);
+                            args.optional = false;
+
+                            auto type = p->data->getProperty("typeInfo").toString();
+                            args.type = VarTypeChecker::getTypeFromString(type);
+                            fi.arguments.push_back(args);
+                        }
+                    }
+
+                    addFunction(fi);
+                }
+            }
+        }
+    };
+
+    DiagnosticResult checkFunction(const Identifier& methodName, int numArgs) const override
+    {
+        auto result = LightweightDiagnostics::checkFunction(methodName, numArgs);
+
+        if (result.getSeverity() == DiagnosticResult::Severity::OK)
+            return checkArgCount(methodName, numArgs);
+
+        return result;
+    }
+};
 
 struct ScriptingObjects::ScriptingEffect::Diagnostics : public BaseObjects::ModuleDiagnostic<EffectProcessor>
 {
@@ -1434,6 +1489,7 @@ LightweightDiagnostics::Factory::Factory()
     registerType<ScriptingApi::Content::ScriptDynamicContainer>();
     registerType<ScriptingApi::Content::ScriptPanel>();
     registerType<ScriptingObjects::ScriptBroadcaster>();
+    registerType<ScriptingObjects::ScriptSnexObject>();
 
     registerType<ScriptingApi::Synth>();
 

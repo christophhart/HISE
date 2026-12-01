@@ -87,77 +87,65 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 		ExternalScriptFile::Ptr file;
 	};
 
-	struct BackendSnexObject : public SnexCallableObjectBase,
-							   public SnexSession::BackendSelectionListener
+	struct BackendSnexObject : public ControlledObject,
+							   public SnexSession
 	{
-		static SnexCallableObjectBase::Ptr create(const CreateData& cd)
+		static UriLocation getLocation(const CreateData& cd)
 		{
-			return new BackendSnexObject(cd);
-		}
-
-		BackendSnexObject(const CreateData& cd)
-		{
-			auto p = dynamic_cast<Processor*>(cd.owner);
 			auto jp = dynamic_cast<JavascriptProcessor*>(cd.owner);
+			jassert(jp != nullptr);
 
 			UriLocation bl;
 			bl.processorId << jp->getUriProcessorId();
 			bl.uri = cd.rootDirectory.getChildFile(cd.uri).getFullPathName();
-			bl = bl.withSubId(cd.instanceId);
+			return bl.withSubId(cd.instanceId);
+		}
 
-			session = jp->getSnexSession(bl);
+		static SnexCallableObjectBase::Ptr create(const CreateData& cd)
+		{
+			auto jp = dynamic_cast<JavascriptProcessor*>(cd.owner);
+			auto bl = getLocation(cd);
 
-			if (session == nullptr)
+			if (auto existing = jp->getSnexSession(bl))
 			{
-				auto cp = std::unique_ptr<SnexSession::CodeProvider>(new BackendCodeProvider(p->getMainController(), bl));
-				session = new snex::SnexSession(bl.processorId, std::move(cp));
-				jp->addSnexSession(session);
+				if (auto backend = dynamic_cast<BackendSnexObject*>(existing.get()))
+				{
+					// Shadow parsing may have cleared this watcher before onInit.
+					auto& provider = static_cast<BackendCodeProvider&>(backend->getCodeProvider());
+					jp->addFileWatcher(provider.file->getFile());
+					return backend;
+				}
+
+				auto error = UriError::fail("SNEX session identity is already used by a different session type");
+				error.fillLocation(bl);
+				throw error;
 			}
 
-			jassert(session->getBaseLocation().sameUriAndProcessorId(bl));
-
-			session->addBackendSelectionListener(this);
-
-			auto cp = dynamic_cast<BackendCodeProvider*>(&session->getCodeProvider());
-
-			jp->addFileWatcher(cp->file->getFile());
-
+			return new BackendSnexObject(cd);
 		}
 
-		~BackendSnexObject()
+		BackendSnexObject(const CreateData& cd) :
+			ControlledObject(dynamic_cast<Processor*>(cd.owner)->getMainController()),
+			SnexSession(getLocation(cd).processorId,
+				std::unique_ptr<CodeProvider>(new BackendCodeProvider(getMainController(), getLocation(cd))))
 		{
-			if(session != nullptr)
-				session->removeBackendSelectionListener(this);
+			auto jp = dynamic_cast<JavascriptProcessor*>(cd.owner);
+			setExternalDataHolder(jp);
+			jp->addSnexSession(this);
+
+			auto& provider = static_cast<BackendCodeProvider&>(getCodeProvider());
+			jp->addFileWatcher(provider.file->getFile());
 		}
 
-		void registerCallbacks() override
+		void clearRuntimeCallables() override
 		{
-
+			SnexSession::clearRuntimeCallables();
+			runtimeCallablesFinalised = false;
 		}
 
-		void onBackendSelection(bool useInterpreter) override
+		void finaliseRuntimeCallables() override
 		{
-			rebuildCallbacks();
-		}
-
-		void postCompileCallback() override
-		{
-			rebuildCallbacks();
-		}
-
-		void rebuildCallbacks()
-		{
-			functionMap.clear();
-
-			for (const auto& item : session->getCallables())
-				functionMap.push_back({item.first, item.second });
-
-			bumpCompileCounter();
-		}
-
-		void finalise() override
-		{
-			if (finalised)
+			if (runtimeCallablesFinalised)
 				return;
 
 			if (!runtimeCallables.empty())
@@ -167,25 +155,38 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 				for (auto& item : runtimeCallables)
 					js->registerCallable(item.first, item.second);
 
-				js->addToGlobalScope(session->getGlobalScope());
+				js->addToGlobalScope(getGlobalScope());
 			}
 
-			auto ok = session->compileFromSource();
+			auto ok = compileFromSource();
 
 			if (!ok.wasOk())
-				throw session->convertToUriError(ok);
+			{
+				getGlobalScope().deregisterObject(NamespacedIdentifier("HiseScript"));
+				throw convertToUriError(ok);
+			}
 
-			rebuildCallbacks();
-
-			finalised = true;
+			runtimeCallablesFinalised = true;
 		}
+
+		void onUriBreakpointEvent(const UriBreakpoint& knownBreakpoint, const UriError& breakpointEvent)
+		{
+			SnexSession::onUriBreakpointEvent(knownBreakpoint, breakpointEvent);
+
+			auto mc = getMainController();
+
+			SafeAsyncCall::call<BackendSnexObject>(*this, [breakpointEvent, mc](BackendSnexObject& bso)
+			{
+				PopupIncludeEditor::gotoUriLocation(&bso, mc->getLastActiveEditor(), breakpointEvent);
+			});
+		};
 
 		String createCppCode() const
 		{
 			using namespace snex::cppgen;
 
-			auto classId = session->getCodeProvider().getInstanceId().toString();
-			auto filePathUri = session->getCodeProvider().getUri();
+			auto classId = getCodeProvider().getInstanceId().toString();
+			auto filePathUri = getCodeProvider().getUri();
 
 			Base b(Base::OutputType::AddTabs);
 
@@ -210,7 +211,7 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 				b.addEmptyLine();
 				b.addComment("Begin of copied SNEX code" + classId, Base::CommentType::FillTo80Light);
 
-				b << session->getCodeProvider().getContent(filePathUri).second;
+				b << getCodeProvider().getContent(filePathUri).second;
 
 				b.addEmptyLine();
 				b.addComment("End of copied SNEX code" + classId, Base::CommentType::FillTo80Light);
@@ -291,8 +292,6 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 			return b.toString();
 
 		}
-
-		snex::SnexSession::Ptr session;
 
 	private:
 
@@ -400,7 +399,9 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 			OwnedArray<Item> items;
 		};
 
-		bool finalised = false;
+		bool runtimeCallablesFinalised = false;
+
+		JUCE_DECLARE_WEAK_REFERENCEABLE(BackendSnexObject);
 	};
 
 	void registerTypes() override
@@ -464,17 +465,17 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 		{
 			if (auto bo = dynamic_cast<BackendSnexObject*>(o))
 			{
-				auto uri = bo->session->getCodeProvider().getUri();
+				auto uri = bo->getCodeProvider().getUri();
 
 				if (createdUris.contains(uri))
 					continue;
 
-				bo->finalise();
+				bo->finaliseRuntimeCallables();
 
 				CppCodeCollection::Item f;
 
 				f.filePathUri = uri;
-				f.classId = bo->session->getCodeProvider().getInstanceId().toString();
+				f.classId = bo->getCodeProvider().getInstanceId().toString();
 				f.content = bo->createCppCode();
 
 				code.generatedFiles.push_back(f);

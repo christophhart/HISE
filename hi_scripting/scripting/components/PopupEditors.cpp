@@ -479,6 +479,17 @@ void PopupIncludeEditor::onUriBreakpointEvent(const UriBreakpoint& knownEvent, c
 {
 	bottomBar->setError(breakpoint);
 
+	std::vector<UriLocation::WithExpression> callstackMatches;
+
+	for (const auto& cs : breakpoint.callstack)
+	{
+		if (editor->editor.matchesUriLocation(cs.second))
+			callstackMatches.push_back(cs);
+	}
+
+	if (!callstackMatches.empty())
+		editor->editor.getGutterComponent().setExternalCallstackMatches(callstackMatches);
+
 	if (editor->editor.matchesUriLocation(breakpoint) || breakpoint.wasOk())
 	{
 		SafeAsyncCall::call<PopupIncludeEditor>(*this, [breakpoint](PopupIncludeEditor& pe)
@@ -490,31 +501,7 @@ void PopupIncludeEditor::onUriBreakpointEvent(const UriBreakpoint& knownEvent, c
 			}
 
 			pe.editor->setCurrentBreakline(breakpoint);
-
-			if (!breakpoint.wasOk())
-				PopupIncludeEditor::gotoUriLocation(pe.jp, pe.editor.get(), breakpoint);
 		});
-	}
-	else
-	{
-		std::vector<UriLocation::WithExpression> callstackMatches;
-
-		for (const auto& cs : breakpoint.callstack)
-		{
-			if (editor->editor.matchesUriLocation(cs.second))
-				callstackMatches.push_back(cs);
-		}
-
-		if (!callstackMatches.empty())
-			editor->editor.getGutterComponent().setExternalCallstackMatches(callstackMatches);
-
-		if (!breakpoint.wasOk() && breakpoint.errorMessage.startsWith("Step"))
-		{
-			SafeAsyncCall::call<PopupIncludeEditor>(*this, [breakpoint](PopupIncludeEditor& pe)
-			{
-				PopupIncludeEditor::gotoUriLocation(pe.jp, pe.editor.get(), breakpoint);
-			});
-		}
 	}
 }
 

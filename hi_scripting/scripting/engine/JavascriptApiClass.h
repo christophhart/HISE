@@ -69,6 +69,7 @@ namespace VarTypeIdentifiers
     static const Identifier bool_("bool");
     static const Identifier Integer("int");
     static const Identifier Double("double");
+    static const Identifier Float("float");
     static const Identifier Number("number");
     static const Identifier String("string");
     static const Identifier String_("String");
@@ -155,6 +156,7 @@ namespace VarTypeIdentifiers
     DECLARE_ID(SliderPackData);
     DECLARE_ID(SliderPackProcessor);
     DECLARE_ID(SlotFX);
+    DECLARE_ID(SnexObject);
     DECLARE_ID(Table);
     DECLARE_ID(TableProcessor);
     DECLARE_ID(ThreadSafeStorage);
@@ -266,6 +268,7 @@ struct VarTypeChecker
         SliderPackData,
         SliderPackProcessor,
         SlotFX,
+        SnexObject,
         Table,
         TableProcessor,
         ThreadSafeStorage,

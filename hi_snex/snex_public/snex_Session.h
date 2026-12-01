@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <memory>
 #include <utility>
 #include <cstdint>
@@ -10,9 +9,8 @@ namespace snex
 {
 
 /** A stable source and compilation context. Scheduling and test execution live outside this class. */
-class SnexSession : public ReferenceCountedObject,
-					public hise::UriBreakpoint::Owner,
-					public ExternalDataHolder
+class SnexSession : public SnexCallableObjectBase,
+					public hise::UriBreakpoint::Owner
 {
 public:
 	using Ptr = ReferenceCountedObjectPtr<SnexSession>;
@@ -68,20 +66,20 @@ public:
 	Result compile(const String& sourceSnapshot);
 
 	/** Rebuild node-specific transforms for a captured channel capacity before compiling.
-	 *  Configure is called under the session's compilation lock; it must not access
-	 *  audio-thread state or a shared source provider. Queued callers must capture
-	 *  transform inputs by value. Failed compilations restore the previous
-	 *  transformers and capacity; existing executables remain valid.
+	 *  The caller must serialize compilation with execution and backend selection.
+	 *  Queued callers must capture transform inputs by value. Failed compilations
+	 *  restore the previous transformers and capacity; existing executables remain valid.
 	 */
 	Result compile(const String& sourceSnapshot, int maximumChannels,
 		const std::function<void(jit::GlobalScope&)>& configureTransforms);
 	Result compileFromSource();
+	void clearRuntimeCallables() override;
 
 	/** Call after the source provider changes its URI or instance identity. */
 	void sourceChanged();
 
 	void setUseInterpreter(bool shouldUseInterpreter);
-	bool isUsingInterpreter() const { return useInterpreter.load(); }
+	bool isUsingInterpreter() const { return useInterpreter; }
 
 	UriError convertToUriError(const Result& r);
 	
@@ -89,23 +87,12 @@ public:
 	std::pair<bool, String> getUriContent(const String& uri) const override;
 	hise::UriLocation getBaseLocation() const;
 
-	const JitObject& getObject() const { return useInterpreter.load() ? interpreterObject : jitObject; }
-	juce::ReadWriteLock& getExecutionLock() { return executionLock; }
+	const JitObject& getObject() const { return isUsingInterpreter() ? interpreterObject : jitObject; }
 	jit::ComplexType::Ptr getMainClassType() const { return mainClassType; }
 	const Result& getLastResult() const { return lastResult; }
 	jit::GlobalScope& getGlobalScope() { return scope; }
 	CodeProvider& getCodeProvider() const { return *source; }
-	int getNumChannels() const noexcept { return numChannels.load(std::memory_order_acquire); }
-
-	void setExternalDataHolder(ExternalDataHolder* holder) { externalData = holder; }
-	int getNumDataObjects(ExternalData::DataType type) const override;
-	Table* getTable(int index) override;
-	SliderPackData* getSliderPack(int index) override;
-	MultiChannelAudioBuffer* getAudioFile(int index) override;
-	FilterDataObject* getFilterData(int index) override;
-	SimpleRingBuffer* getDisplayBuffer(int index) override;
-	bool removeDataObject(ExternalData::DataType type, int index) override;
-	void linkTo(ExternalData::DataType type, ExternalDataHolder& src, int srcIndex, int dstIndex) override;
+	int getNumChannels() const noexcept { return numChannels; }
 
 	void addBackendSelectionListener(BackendSelectionListener* l)
 	{
@@ -140,8 +127,12 @@ public:
 
 	std::map<Identifier, Callable> getCallables();
 
+protected:
+	void registerCallbacks() override;
+
 private:
 
+	void refreshCallables();
 	void reportCompilationError(const String& message, UriLocationBuilder::Ptr locations = nullptr);
 	void refreshBreakpointAttachments();
 #if SNEX_INTERPRETER_BACKEND
@@ -155,9 +146,8 @@ private:
 
 	String processorId;
 	std::unique_ptr<CodeProvider> source;
-	std::atomic<int> numChannels;
-	std::atomic<bool> useInterpreter { false };
-	juce::ReadWriteLock executionLock;
+	int numChannels;
+	bool useInterpreter = false;
 	jit::GlobalScope scope;
 	JitObject interpreterObject, jitObject;
 #if SNEX_INTERPRETER_BACKEND
@@ -165,7 +155,6 @@ private:
 #endif
 	jit::ComplexType::Ptr mainClassType;
 	Result lastResult = Result::ok();
-	WeakReference<ExternalDataHolder> externalData;
 
 	JUCE_DECLARE_WEAK_REFERENCEABLE(SnexSession);
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SnexSession);

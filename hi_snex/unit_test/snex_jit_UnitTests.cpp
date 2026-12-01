@@ -663,6 +663,136 @@ public:
 			"/* bool */ const char* label = \"bool\";";
 		expectEquals(snex::cppgen::SnexCppConverter(source).createCode(), expected);
 
+		beginTest("Callable wrapper usage count");
+		struct TestCallableObject : public snex::SnexCallableObjectBase
+		{
+			void registerCallbacks() override {}
+		};
+
+		snex::SnexCallableObjectBase::Ptr firstCallable = new TestCallableObject();
+		snex::SnexCallableObjectBase::Ptr secondCallable = new TestCallableObject();
+		expectEquals(firstCallable->getUsedCounter(), 0);
+		{
+			snex::SnexCallableObjectBase::CallWrapper firstWrapper;
+			snex::SnexCallableObjectBase::CallWrapper secondWrapper;
+			firstWrapper.setObject(firstCallable);
+			secondWrapper.setObject(firstCallable);
+			expectEquals(firstCallable->getUsedCounter(), 2);
+			firstWrapper.setObject(firstCallable);
+			expectEquals(firstCallable->getUsedCounter(), 2);
+			firstWrapper.setObject(secondCallable);
+			expectEquals(firstCallable->getUsedCounter(), 1);
+			expectEquals(secondCallable->getUsedCounter(), 1);
+			secondWrapper.setObject(nullptr);
+			expectEquals(firstCallable->getUsedCounter(), 0);
+		}
+		expectEquals(secondCallable->getUsedCounter(), 0);
+
+		beginTest("Hardcoded callable reset preserves native callbacks");
+		struct TestHardcodedCallable : public snex::HardcodedSnexObject
+		{
+			void registerCallbacks() override
+			{
+				registerCallback<int, int>("native", [](const var::NativeFunctionArgs& args)
+				{
+					return args.arguments[0];
+				});
+			}
+
+			int getNumRuntimeBindings() const { return (int)runtimeCallables.size(); }
+		};
+		ReferenceCountedObjectPtr<TestHardcodedCallable> hardcoded = new TestHardcodedCallable();
+		hardcoded->registerCallbacks();
+		snex::Callable runtimeCallable;
+		runtimeCallable.returnType = snex::Types::ID::Integer;
+		hardcoded->addRuntimeCallable("script", runtimeCallable);
+		expectEquals(hardcoded->getNumRuntimeBindings(), 1);
+		hardcoded->clearRuntimeCallables();
+		expectEquals(hardcoded->getNumRuntimeBindings(), 0);
+		snex::SnexCallableObjectBase::CallWrapper hardcodedWrapper;
+		hardcodedWrapper.setObject(hardcoded.get());
+		expect(hardcodedWrapper.getFunctionIds().contains("native"));
+		hardcodedWrapper.setObject(nullptr);
+
+		beginTest("Callable external-data holder delegation");
+		struct TestExternalDataHolder : public snex::ExternalDataHolder
+		{
+			int getNumDataObjects(snex::ExternalData::DataType type) const override
+			{
+				return type == snex::ExternalData::DataType::Table ? 2 : 0;
+			}
+			Table* getTable(int) override { return nullptr; }
+			SliderPackData* getSliderPack(int) override { return nullptr; }
+			MultiChannelAudioBuffer* getAudioFile(int) override { return nullptr; }
+			FilterDataObject* getFilterData(int) override { return nullptr; }
+			SimpleRingBuffer* getDisplayBuffer(int) override { return nullptr; }
+			bool removeDataObject(snex::ExternalData::DataType, int) override { return true; }
+		};
+		{
+			TestExternalDataHolder sourceHolder;
+			firstCallable->setExternalDataHolder(&sourceHolder);
+			expectEquals(firstCallable->getNumDataObjects(snex::ExternalData::DataType::Table), 2);
+			expect(firstCallable->removeDataObject(snex::ExternalData::DataType::Table, 0));
+		}
+		expectEquals(firstCallable->getNumDataObjects(snex::ExternalData::DataType::Table), 0);
+		expect(!firstCallable->removeDataObject(snex::ExternalData::DataType::Table, 0));
+
+		beginTest("SnexSession callable refresh and reset");
+		Value callableCode(String("int first(int input) { return input + 1; }"));
+		auto callableProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+			callableCode, "CallableTest.h", Identifier("CallableTest"));
+		snex::SnexSession::Ptr callableSession = new snex::SnexSession("CallableTest", std::move(callableProvider));
+		{
+			TestExternalDataHolder sourceHolder;
+			callableSession->setExternalDataHolder(&sourceHolder);
+			expectEquals(callableSession->getNumDataObjects(snex::ExternalData::DataType::Table), 2);
+		}
+		expectEquals(callableSession->getNumDataObjects(snex::ExternalData::DataType::Table), 0);
+		snex::SnexCallableObjectBase::CallWrapper callableWrapper;
+		callableWrapper.setObject(callableSession.get());
+		expect(callableWrapper.getFunctionIds().isEmpty());
+		expect(callableSession->compileFromSource().wasOk());
+		int callableIndex = -1;
+		int callableArgs = 0;
+		expect(callableWrapper.getIndexAndNumArgsForSnexFunction("first", callableIndex, callableArgs));
+		expectEquals(callableIndex, 0);
+		expectEquals(callableArgs, 1);
+		expect(!callableWrapper.checkIfStale(callableIndex));
+		callableSession->getGlobalScope().registerObjectFunction(new snex::jit::JitTestObject("HiseScript"));
+		auto* runtimeRegistration = callableSession->getGlobalScope().getGlobalFunctionClass(
+			snex::NamespacedIdentifier("HiseScript"));
+		expect(runtimeRegistration != nullptr);
+		callableSession->setUseInterpreter(true);
+		expect(callableWrapper.checkIfStale(callableIndex));
+		callableIndex = -1;
+		expect(callableWrapper.getIndexAndNumArgsForSnexFunction("first", callableIndex, callableArgs));
+		expect(!callableWrapper.checkIfStale(callableIndex));
+		callableCode.setValue("int first(int input) { return input + 2; }\n"
+			"int second(int input) { return input + 3; }");
+		expect(callableSession->compileFromSource().wasOk());
+		expect(callableSession->getGlobalScope().getGlobalFunctionClass(
+			snex::NamespacedIdentifier("HiseScript")) == runtimeRegistration);
+		expect(callableWrapper.checkIfStale(callableIndex));
+		int secondIndex = -1;
+		expect(callableWrapper.getIndexAndNumArgsForSnexFunction("second", secondIndex, callableArgs));
+		expectEquals(secondIndex, 1);
+		expect(!callableWrapper.checkIfStale(secondIndex));
+		callableCode.setValue("int first( { broken");
+		expect(callableSession->compileFromSource().failed());
+		expect(!callableWrapper.checkIfStale(secondIndex));
+		expectEquals(callableSession->getObject()["second"].call<int>(4), 7);
+		callableSession->clearRuntimeCallables();
+		expect(callableWrapper.checkIfStale(secondIndex));
+		expect(callableSession->getGlobalScope().getGlobalFunctionClass(snex::NamespacedIdentifier("HiseScript")) == nullptr);
+		expect(callableWrapper.getFunctionIds().isEmpty());
+		callableCode.setValue("int replacement(int input) { return input + 5; }");
+		expect(callableSession->compileFromSource().wasOk());
+		expectEquals(callableSession->getObject()["replacement"].call<int>(4), 9);
+		callableWrapper.setObject(nullptr);
+		WeakReference<snex::SnexSession> weakCallableSession(callableSession.get());
+		callableSession = nullptr;
+		expect(weakCallableSession.get() == nullptr);
+
 		beginTest("SnexSession recompilation");
 		Value sessionCode(String("int test(int input) { return input + 1; }"));
 		auto sessionProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
@@ -704,6 +834,12 @@ public:
 				void resumeBreakpoint(UriBreakpoint::Owner*, UriBreakpoint::NextBreakpointAction) override {}
 				void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const hise::UriLocation::WithExpression&,
 					const UriBreakpoint::BreakpointEvaluator&) override {}
+
+				void toggleBackend(UriBreakpoint::Owner* o, const String& backend) override
+				{
+					dynamic_cast<SnexSession*>(o)->setUseInterpreter(backend == "interpreter");
+				}
+
 				int hits = 0;
 				String lastMessage;
 			} executor;
@@ -726,10 +862,10 @@ public:
 			{
 				using Action = hise::UriBreakpoint::Owner::NextBreakpointAction;
 				engine->setNextBreakpointAction(Action::StepInto);
-				expect(engine->getNextBreakpointAction() == Action::StepInto);
+				expect(engine->getCurrentBreakpointAction() == Action::StepInto);
 				expect(engine->hasBreakpointChecks());
 				engine->setNextBreakpointAction(Action::Resume);
-				expect(engine->getNextBreakpointAction() == Action::Resume);
+				expect(engine->getCurrentBreakpointAction() == Action::Resume);
 
 				beginTest("SNEX steps without attached breakpoints");
 				session->removeUriBreakpoint(breakpoint, sendNotificationSync);
@@ -737,7 +873,7 @@ public:
 				expectEquals(session->getObject()["test"].call<int>(4), 6);
 				expectEquals(executor.hits, 3);
 				expectEquals(executor.lastMessage, String("Step"));
-				expect(engine->getNextBreakpointAction() == Action::Resume);
+				expect(engine->getCurrentBreakpointAction() == Action::Resume);
 
 				beginTest("SNEX step and breakpoint stop once at the same statement");
 				session->addUriBreakpoint(breakpoint, sendNotificationSync);
@@ -807,6 +943,11 @@ public:
 			void resumeBreakpoint(UriBreakpoint::Owner*, Action) override {}
 			void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const hise::UriLocation::WithExpression&,
 				const UriBreakpoint::BreakpointEvaluator&) override {}
+
+			void toggleBackend(UriBreakpoint::Owner* o, const String& backend) override
+			{
+				dynamic_cast<SnexSession*>(o)->setUseInterpreter(backend == "interpreter");
+			}
 
 			Array<Action> actions;
 			Array<hise::UriError> events;
@@ -903,7 +1044,7 @@ public:
 		}
 		if (auto* stepEngine = dynamic_cast<snex::interpreter::Engine*>(
 			stepSession->getObject().getFunctionCollection()))
-			expect(stepEngine->getNextBreakpointAction() == ScriptedStepRunner::Action::Resume);
+			expect(stepEngine->getCurrentBreakpointAction() == ScriptedStepRunner::Action::Resume);
 
 		beginTest("SNEX StepInto treats native calls as opaque");
 		stepRunner.events.clear();
@@ -975,6 +1116,11 @@ public:
 			void resumeBreakpoint(UriBreakpoint::Owner*, UriBreakpoint::NextBreakpointAction) override {}
 			void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const hise::UriLocation::WithExpression&,
 				const UriBreakpoint::BreakpointEvaluator&) override {}
+
+			void toggleBackend(UriBreakpoint::Owner* o, const String& backend) override
+			{
+				dynamic_cast<SnexSession*>(o)->setUseInterpreter(backend == "interpreter");
+			}
 
 			UriBreakpoint target;
 			hise::UriLocation resolved;
@@ -2102,6 +2248,11 @@ int test(int amount)
 				void resumeBreakpoint(UriBreakpoint::Owner*, UriBreakpoint::NextBreakpointAction) override {}
 				void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const hise::UriLocation::WithExpression&,
 					const UriBreakpoint::BreakpointEvaluator&) override {}
+
+				void toggleBackend(UriBreakpoint::Owner* o, const String& backend) override
+				{
+					dynamic_cast<SnexSession*>(o)->setUseInterpreter(backend == "interpreter");
+				}
 
 				UriBreakpoint target;
 			hise::UriLocation resolved;

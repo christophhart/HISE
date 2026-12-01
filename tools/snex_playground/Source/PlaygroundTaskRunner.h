@@ -8,7 +8,6 @@
  *  be cancelled without waiting for the worker to process another job.
  */
 class PlaygroundTaskRunner : private juce::Thread,
-	public snex::SnexSession::BackendSelectionListener,
 	public UriBreakpoint::ThreadRunner
 {
 public:
@@ -24,11 +23,12 @@ public:
 	bool pauseAtCheckpoint();
 	bool shouldCancelExecution() const;
 
-	void onBackendSelection(bool useInterpreter) override;
 	void pauseAtBreakpoint(UriBreakpoint::Owner* o, const hise::UriError& event) override;
 	void resumeBreakpoint(UriBreakpoint::Owner* o, UriBreakpoint::Owner::NextBreakpointAction a) override;
 	void enqueueBreakpointEvaluation(UriBreakpoint::Owner* owner, const hise::UriLocation::WithExpression& expression,
 		const UriBreakpoint::BreakpointEvaluator& callback) override;
+
+	void toggleBackend(UriBreakpoint::Owner* o, const String& backend) override;
 
 private:
 	struct ScopedBreakpointSleeper
@@ -57,6 +57,13 @@ private:
 		juce::String source;
 	};
 
+	struct BackendJob
+	{
+		bool useInterpreter = false;
+		juce::String source;
+		uint64_t generation = 0;
+	};
+
 	struct EvaluationJob
 	{
 		hise::UriBreakpoint::Owner* owner;
@@ -72,6 +79,7 @@ private:
 	PlaygroundTestController& tests;
 	mutable juce::CriticalSection queueLock;
 	std::optional<SourceJob> pendingSourceChange;
+	std::optional<BackendJob> pendingBackend;
 	std::optional<CompileJob> pendingCompile;
 	std::optional<CompileJob> pendingTest;
 	std::deque<EvaluationJob> pendingEvaluations;
