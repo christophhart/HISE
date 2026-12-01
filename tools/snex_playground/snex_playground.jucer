@@ -7,6 +7,18 @@
               jucerFormatVersion="1">
   <MAINGROUP id="V5l5vh" name="snex_playground">
     <GROUP id="{AC16B56A-5346-1AB4-D4BD-30CF29DD2DFA}" name="Source">
+      <FILE id="nLy6eD" name="PlaygroundCodeProvider.cpp" compile="0" resource="0"
+            file="Source/PlaygroundCodeProvider.cpp"/>
+      <FILE id="KUsJpt" name="PlaygroundCodeProvider.h" compile="0" resource="0"
+            file="Source/PlaygroundCodeProvider.h"/>
+      <FILE id="Ym6oSM" name="PlaygroundTaskRunner.cpp" compile="0" resource="0"
+            file="Source/PlaygroundTaskRunner.cpp"/>
+      <FILE id="dzFNLq" name="PlaygroundTaskRunner.h" compile="0" resource="0"
+            file="Source/PlaygroundTaskRunner.h"/>
+      <FILE id="MqaTJA" name="PlaygroundTestController.cpp" compile="0" resource="0"
+            file="Source/PlaygroundTestController.cpp"/>
+      <FILE id="CirtaA" name="PlaygroundTestController.h" compile="0" resource="0"
+            file="Source/PlaygroundTestController.h"/>
       <FILE id="u67bzi" name="MainComponent.h" compile="0" resource="0" file="Source/MainComponent.h"/>
       <FILE id="bXDqfa" name="MainComponent.cpp" compile="1" resource="0"
             file="Source/MainComponent.cpp"/>

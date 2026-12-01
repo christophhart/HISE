@@ -10,6 +10,8 @@ struct UriLocationBuilder : public juce::ReferenceCountedObject
 
 	UriLocationBuilder(const juce::String& code, const juce::String& preprocessedCode);
 
+	String getContent() const { return resolvePreprocessedCode ? preprocessedDoc.getAllContent() : codeDoc.getAllContent(); }
+
 	hise::UriLocation createLocation(int preprocessedCharIndex) const;
 	hise::UriLocation createLocationFromLineAndCol(int line, int col) const;
 

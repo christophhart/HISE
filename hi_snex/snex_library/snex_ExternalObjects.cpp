@@ -38,7 +38,7 @@ using namespace juce;
 USE_ASMJIT_NAMESPACE;
 
 
-void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels)
+void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels, const LibraryBuilderBase::List& libraries)
 {
 	if (c.snexLibraryChannelCount != -1)
 		return;
@@ -48,36 +48,124 @@ void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels)
 	InbuiltTypeLibraryBuilder iBuilder(c, numChannels);
 	iBuilder.registerTypes();
 
-	//ContainerLibraryBuilder cBuilder(c, numChannels);
-	//cBuilder.registerTypes();
+	IndexLibrary indexBuilder(c, numChannels);
+	indexBuilder.registerTypes();
 
-	//ParameterLibraryBuilder pBuilder(c, numChannels);
-	//pBuilder.registerTypes();
-
-	//WrapLibraryBuilder wBuilder(c, numChannels);
-	//wBuilder.registerTypes();
-
-	DataLibraryBuilder dlBuilder(c, numChannels);
-	dlBuilder.registerTypes();
-
-	CoreNodeLibrary cnBuilder(c, numChannels);
-	cnBuilder.registerTypes();
-
-	FxNodeLibrary fBuilder(c, numChannels);
-	fBuilder.registerTypes();
-
-	MathNodeLibrary mBuilder(c, numChannels);
-	mBuilder.registerTypes();
-
-	IndexLibrary iBuilder2(c, numChannels);
-	iBuilder2.registerTypes();
-
+	for (auto l : libraries)
+		l->registerTypes();
 
 #if SNEX_MIR_BACKEND
 	mir::MirCompiler::setLibraryFunctions(c.getFunctionMap());
 #endif
 
 	c.snexLibraryChannelCount = numChannels;
+}
+
+LibraryBuilderBase::List SnexObjectDatabase::parseIncludes(Compiler& c, int numChannels, const String& code, bool throwOnError)
+{
+	LibraryBuilderBase::List all;
+	LibraryBuilderBase::List included;
+
+	all.add(new MathNodeLibrary(c, numChannels));
+	all.add(new CoreNodeLibrary(c, numChannels));
+	all.add(new FxNodeLibrary(c, numChannels));
+	all.add(new DataLibraryBuilder(c, numChannels));
+	all.add(new ContainerLibraryBuilder(c, numChannels));
+	all.add(new WrapLibraryBuilder(c, numChannels));
+
+	Array<Identifier> idList;
+
+	for (auto lib : all)
+		idList.add(lib->getFactoryId());
+
+	auto realList = getAvailableLibraryList();
+
+#if JUCE_DEBUG
+
+	jassert(idList.size() == realList.size());
+
+	for (auto r : realList)
+	{
+		jassert(idList.contains(r));
+	}
+
+	for (auto r : idList)
+	{
+		jassert(realList.contains(r));
+	}
+
+#endif
+
+	Array<std::pair<int, Identifier>> list;
+
+	try
+	{
+		Preprocessor pp(code);
+		pp.setIncludableLibraryNamespaces(idList);
+		pp.addDefinitionsFromScope(c.getGlobalScope().getPreprocessorDefinitions());
+		pp.process();
+		list = pp.getIncludedLibraries();
+	}
+	catch (ParserHelpers::Error& e)
+	{
+		if (throwOnError)
+		{
+			auto u = UriError::fail(e.errorMessage);
+
+			u.fillLocation(c.getGlobalScope().getLocation());
+			e.location.calculatePosition(true, true);
+			u.line = e.location.getLine();
+			u.col = e.location.getColNumber();
+			u.charIndex = e.location.location - e.location.program;
+			throw u;
+		}
+		
+		return {};
+	}
+
+	for (auto id : list)
+	{
+		bool found = false;
+
+		for (auto lib : all)
+		{
+			if (lib->getFactoryId() == id.second)
+			{
+				included.addIfNotAlreadyThere(lib);
+				found = true;
+				break;
+			}
+		}
+
+		if (!found)
+		{
+			if (throwOnError)
+			{
+				auto e = UriError::fail("Can't resolve #include " + id.second.toString().quoted('`'));
+				e.fillLocation(c.getGlobalScope().getLocation());
+				e.line = id.first;
+				throw e;
+			}
+
+			return {};
+		}
+	}
+
+	return included;
+}
+
+Array<Identifier> SnexObjectDatabase::getAvailableLibraryList()
+{
+	Array<Identifier> idList;
+
+	idList.add(Identifier("math")); //MathNodeLibrary(c, numChannels));
+	idList.add(Identifier("core")); //CoreNodeLibrary(c, numChannels));
+	idList.add(Identifier("fx")); //FxNodeLibrary(c, numChannels));
+	idList.add(Identifier("data")); //DataLibraryBuilder(c, numChannels));
+	idList.add(Identifier("container")); //ContainerLibraryBuilder(c, numChannels));
+	idList.add(Identifier("wrap")); //WrapLibraryBuilder(c, numChannels));
+
+	return idList;
 }
 
 
@@ -502,7 +590,7 @@ CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instan
 				}
 			}
 
-			auto libraries = SnexObjectDatabase::parseIncludes(c, numChannels, code);
+			auto libraries = SnexObjectDatabase::parseIncludes(c, numChannels, code, false);
 			SnexObjectDatabase::registerObjects(c, numChannels, libraries);
 
 			freeFunctions.clearQuick();

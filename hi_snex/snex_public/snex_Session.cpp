@@ -162,7 +162,21 @@ Result SnexSession::compile(const String& sourceSnapshot, int maximumChannels,
 	jit::Compiler compiler(scope);
 	compiler.setUseInterpreter(useInterpreter.load());
 	compiler.setUriErrorLogger(&errorProvider, getBaseLocation());
-	Types::SnexObjectDatabase::registerObjects(compiler, maximumChannels);
+
+	try
+	{
+		auto libraries = SnexObjectDatabase::parseIncludes(compiler, maximumChannels, sourceSnapshot, true);
+		Types::SnexObjectDatabase::registerObjects(compiler, maximumChannels, libraries);
+	}
+	catch (UriError& e)
+	{
+		e.processorId = getBaseLocation().processorId;
+		e.uri = getBaseLocation().uri;
+		lastResult = Result::fail(e.errorMessage);
+		errorProvider.logUriError(hise::UriError::SourceType::Compilation, e);
+		return lastResult;
+	}
+	
 
 	auto compiledObjects = compiler.compileJitAndInterpreter(sourceSnapshot);
 

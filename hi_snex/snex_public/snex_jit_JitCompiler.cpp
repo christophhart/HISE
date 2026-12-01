@@ -198,27 +198,30 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 		memory.transformCode(*this, copy);
 
 		Preprocessor p(copy);
+		p.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
 		p.addDefinitionsFromScope(memory.getPreprocessorDefinitions());
 		preprocessedCode = p.process();
 	}
 	catch (UriError& e)
 	{
-		cr = compiler->lastResult = Result::fail(e.toConsoleMessage());
+		String message;
+		message << "Line " << e.line << "(" << e.col << "): " << e.errorMessage;
+		cr = compiler->lastResult = Result::fail(message);
 		return {};
 	}
 	catch (ParserHelpers::Error& e)
 	{
 		compiler->lastResult = Result::fail(e.toString());
+		cr = compiler->lastResult;
+		return {};
 	}
 	catch (juce::String& e)
 	{
 		compiler->lastResult = Result::fail(e);
+		cr = compiler->lastResult;
 		return {};
 	}
 	
-	
-	
-
 	locationBuilder = new UriLocationBuilder(lastCode, preprocessedCode);
 	locationBuilder->baseLocation = uriBaseLocation;
 	compiler->setUriLocationBuilder(locationBuilder);
@@ -320,7 +323,9 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 	}
 	catch (UriError& e)
 	{
-		cr = compiler->lastResult = Result::fail(e.toConsoleMessage());
+		String message;
+		message << "Line " << e.line << "(" << e.col << "): " << e.errorMessage;
+		cr = compiler->lastResult = Result::fail(message);
 		return {};
 	}
 	catch (juce::String& e)

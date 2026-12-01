@@ -51,7 +51,7 @@ struct JitCompiledNode : public ReferenceCountedObject,
 	static void defaultInitialiser(Compiler& c, int numChannels)
 	{
 		c.reset();
-		SnexObjectDatabase::registerObjects(c, numChannels);
+		SnexObjectDatabase::registerObjects(c, numChannels, {});
 	}
 
 	JitCompiledNode(Compiler& c, const String& code, const String& classId, int numChannels_, const CompilerInitFunction& cf = defaultInitialiser);

@@ -93,13 +93,22 @@ struct Preprocessor
 
 	Array<AutocompleteData> getAutocompleteData() const;
 
+	Array<std::pair<int, Identifier>> getIncludedLibraries() const { return includeLibraries; }
+
 	void addDefinitionsFromScope(const ExternalPreprocessorDefinition::List& a);
 
 	Result getResult() const { return r; }
 
 	void setCurrentFileName(String newFileName) { currentFileName = newFileName; }
 
+	void setIncludableLibraryNamespaces(const Array<Identifier>& ids) { availableLibraryNamespaces = ids; }
+
 private:
+
+	
+
+	Array<Identifier> availableLibraryNamespaces;
+	Array<std::pair<int, Identifier>> includeLibraries;
 
 	String currentFileName;
 
@@ -204,9 +213,13 @@ private:
 
 	TextBlockList parseTextBlocks();
 
+	void parseInclude(TextBlock& b);
+
 	void parseDefinition(TextBlock& b);
 
 	bool parseCondition(TextBlock& b);
+
+	void validateLibraryNamespaceInCode(TextBlock& b);
 
 	bool hasDefinitions() const { return !entries.isEmpty(); }
 

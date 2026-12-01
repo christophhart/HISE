@@ -114,12 +114,16 @@ def report_test_failure(output):
 
 def main():
     options = sys.argv[1:]
-    if len(options) > 1 or (options and options[0] not in ("--build-only", "--no-cdb")):
-        print("Usage: buildandtest.py [--build-only | --no-cdb]", file=sys.stderr)
-        return 2
+    build_only = "--build-only" in options
+    use_cdb = "--no-cdb" not in options
+    selections = [option for option in options if option.startswith("--test:") or option == "--parser"]
+    invalid = [option for option in options if option not in ("--build-only", "--no-cdb")
+               and option not in selections]
 
-    build_only = options == ["--build-only"]
-    use_cdb = options != ["--no-cdb"]
+    if invalid or len(selections) > 1 or (build_only and (not use_cdb or selections)):
+        print("Usage: buildandtest.py [--build-only | --no-cdb] "
+              "[--test:test_files|parser|parser_core|diagnostics|integration|language | --parser]", file=sys.stderr)
+        return 2
 
     if not SOLUTION.is_file():
         print(f"Solution not found: {SOLUTION}", file=sys.stderr)
@@ -159,7 +163,7 @@ def main():
         return 0
 
     print("Running test suite...", flush=True)
-    command = [str(EXE), "--unittest"]
+    command = [str(EXE), "--unittest", *selections]
     if use_cdb:
         command = [cdb, "-c", 'sxe -c ".exr -1; .ecxr; kb 40; q" av; g', *command]
 
@@ -183,14 +187,16 @@ def main():
 
     output = test.stdout + "\n" + test.stderr
     failure = re.search(
-        r"Access violation|ExceptionCode:\s*c0000005|Expected:|Actual:|FAILED!!|!!! Test",
+        r"Access violation|ExceptionCode:\s*c0000005|JUCE Assertion failure|Leaked objects detected|"
+        r"Expected:|Actual:|FAILED!!|!!! Test",
         output,
         re.IGNORECASE,
     )
 
     # cdb can exit with code 30 after the test process finishes successfully.
     normal_debugger_exit = (
-        use_cdb and test.returncode == 30 and "All tests completed successfully" in output and not failure
+        use_cdb and test.returncode in (30, 0x8007001E)
+        and "All tests completed successfully" in output and not failure
     )
 
     if (test.returncode != 0 and not normal_debugger_exit) or failure:

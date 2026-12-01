@@ -37,14 +37,15 @@ namespace Types {
 using namespace juce;
 
 
-struct LibraryBuilderBase
+struct LibraryBuilderBase: public ReferenceCountedObject
 {
+	using Ptr = ReferenceCountedObjectPtr<LibraryBuilderBase>;
+	using List = ReferenceCountedArray<LibraryBuilderBase>;
+
 	LibraryBuilderBase(Compiler& c_, int numChannels_):
 		c(c_),
 		numChannels(numChannels_)
-	{
-
-	}
+	{}
 
 	/** Override this and return a namespace. */
 	virtual Identifier getFactoryId() const = 0;
@@ -100,7 +101,11 @@ struct ScriptnodeCallbacks
 
 struct SnexObjectDatabase
 {
-	static void registerObjects(Compiler& c, int numChannels);
+	static void registerObjects(Compiler& c, int numChannels, const LibraryBuilderBase::List& libraries);
+
+	static LibraryBuilderBase::List parseIncludes(Compiler& c, int numChannels, const String& code, bool throwOnError);
+
+	static Array<Identifier> getAvailableLibraryList();
 };
 
 

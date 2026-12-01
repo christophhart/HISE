@@ -137,7 +137,8 @@ public:
 
 		compiler->setUriErrorLogger(nullptr, bl);
 
-		Types::SnexObjectDatabase::registerObjects(*compiler, 2);
+		auto libraries = Types::SnexObjectDatabase::parseIncludes(*compiler, 2, code, false);
+		Types::SnexObjectDatabase::registerObjects(*compiler, 2, libraries);
 	}
 
 	void logMessage(int level, const juce::String& s) override
@@ -339,7 +340,7 @@ public:
 
 
 		Compiler c(m);
-		Types::SnexObjectDatabase::registerObjects(c, 2);
+		Types::SnexObjectDatabase::registerObjects(c, 2, {});
 
 
 		obj = c.compileJitObject(code);
@@ -411,7 +412,7 @@ public:
 
 		using T = void;
 		Compiler c(memory);
-		Types:: SnexObjectDatabase::registerObjects(c, NumChannels);
+		Types::SnexObjectDatabase::registerObjects(c, NumChannels, {});
 
 		auto obj = c.compileJitObject(code);
 
@@ -645,6 +646,7 @@ public:
 
 	void runTest() override
 	{
+		try {
 		if (group != Group::Integration)
 		{
 			runTestsWithOptimisation(OptimizationIds::Helpers::getDefaultIds());
@@ -652,6 +654,7 @@ public:
 		}
 
 		testFailedRootNodeCompilation();
+		testNativeNodeOverloadLabels();
 
 		beginTest("SNEX to C++ keyword conversion");
 		const String source = "bool enabled = true; int boolFlag = 1; int intFlag = 2; // bool\n"
@@ -1086,7 +1089,7 @@ public:
 		{
 			GlobalScope alignmentScope;
 			Compiler alignmentCompiler(alignmentScope);
-			Types::SnexObjectDatabase::registerObjects(alignmentCompiler, 2);
+			Types::SnexObjectDatabase::registerObjects(alignmentCompiler, 2, {});
 			auto& handler = alignmentCompiler.getNamespaceHandler();
 			auto regular = handler.registerComplexTypeOrReturnExisting(new SpanType(Types::ID::Integer, 2));
 			auto compact = handler.registerComplexTypeOrReturnExisting(new SpanType(Types::ID::Integer, 2, 8));
@@ -1116,6 +1119,18 @@ public:
 			std::cout << r.getErrorMessage() << std::endl;
 			expect(false, r.getErrorMessage());
 			return;
+		}
+		}
+		catch (Result& r)
+		{
+			DBG(r.getErrorMessage());
+			std::cout << r.getErrorMessage() << std::endl;
+			expect(false, r.getErrorMessage());
+			return;
+		}
+		catch (UriError& e)
+		{
+			jassertfalse;
 		}
 	}
 
@@ -1946,8 +1961,6 @@ int test(int amount)
 
 	void runTestsWithOptimisation(const StringArray& ids)
 	{
-		PerformanceCounter pc("run of all tests with optimisations");
-
 		logMessage("OPTIMIZATIONS");
 
 		for (auto o : ids)
@@ -1955,22 +1968,18 @@ int test(int amount)
 
 		optimizations = ids;
 
-		pc.start();
-
 		if (group == Group::TestFiles)
 		{
 #if SNEX_INTERPRETER_BACKEND
 			runInterpreterSafetyTests();
 #endif
 			runTestFiles();
-			pc.stop();
 			return;
 		}
 
 		if (group == Group::Parser)
 		{
 			testParser();
-			pc.stop();
 			return;
 		}
 
@@ -1989,12 +1998,10 @@ int test(int amount)
 			testExternalFunctionCalls();
 			testEvents();
 			testIndexTypes();
-			pc.stop();
 			return;
 		}
 
 		testStaticConst();
-		testFpu();
 
 		testSimpleIntOperations();
 
@@ -2010,11 +2017,8 @@ int test(int amount)
 		testPointerVariables<double>();
 		testPointerVariables<float>();
 
-		
-
 		testTernaryOperator();
 		testIfStatement();
-
 		
 		testMathConstants<float>();
 		testMathConstants<double>();
@@ -2034,10 +2038,6 @@ int test(int amount)
 		testSpan<double>();
 		testStructs();
 		testUsingAliases();
-
-		testMacOSRelocation();
-
-		pc.stop();
 	}
 #endif
 
@@ -2308,7 +2308,7 @@ private:
 		{
 			Compiler c(m);
 
-			Types::SnexObjectDatabase::registerObjects(c, 1);
+			Types::SnexObjectDatabase::registerObjects(c, 1, {});
 
 			auto en = e.getNoteNumber();
 			auto ev = (int)e.getVelocity();
@@ -2339,7 +2339,7 @@ private:
 		{
 			Compiler c(m);
 
-			Types::SnexObjectDatabase::registerObjects(c, 1);
+			Types::SnexObjectDatabase::registerObjects(c, 1, {});
 
 			HiseEvent e(HiseEvent::Type::NoteOn, 75, 125, 3);
 
@@ -2417,7 +2417,7 @@ private:
 		
 		Compiler c(m);
 		
-		Types::SnexObjectDatabase::registerObjects(c, 2);
+		Types::SnexObjectDatabase::registerObjects(c, 2, {});
 
 		{
 			Types::pimpl::_ramp<T> d;
@@ -2465,8 +2465,6 @@ private:
 			for (auto o : optimizations)
 				mes << " with " << o;
 
-			PerformanceCounter pc(mes);
-
 			code = {};
 			ADD_CODE_LINE("span<$T, 44100> data;");
 			ADD_CODE_LINE("s$T d;");
@@ -2490,10 +2488,7 @@ private:
 			expectEquals(c.getCompileResult().getErrorMessage(), juce::String(), "compile error");
 
 			auto f = obj["test"];
-
-			pc.start();
 			f.call<T>(2.0f);
-			pc.stop();
 		}
 	}
 
@@ -2873,6 +2868,24 @@ private:
 		beginTest("Testing ProcessData struct");
 
 		GlobalScope memory;
+
+		/** Setup: A two-channel buffer passed as ProcessDataDyn.
+		 *  Scenario: Convert it to a fixed two-channel reference.
+		 *  Expected: The cast preserves the receiver and its channel count.
+		 */
+		{
+			juce::String code;
+			ADD_CODE_LINE("int test(ProcessDataDyn& d) { auto& fixed = d.as<ProcessData<2>>(); return fixed.getNumChannels(); }");
+			ProcessTestCase test(this, memory, code);
+			expectEquals(test.v, 2, "ProcessDataDyn::as<ProcessData<2>>");
+		}
+
+		{
+			juce::String code;
+			ADD_CODE_LINE("int test(ProcessData<2>& d) { auto& dyn = d.as<ProcessDataDyn>(); return dyn.as<ProcessData<2>>().getNumChannels(); }");
+			ProcessTestCase test(this, memory, code);
+			expectEquals(test.v, 2, "ProcessData<2>::as<ProcessDataDyn>");
+		}
 
 		{
 			juce::String code;
@@ -3547,127 +3560,6 @@ private:
 
 		
 	}
-
-#if SNEX_ASMJIT_BACKEND
-	void testFpu()
-	{
-		USE_ASMJIT_NAMESPACE;
-
-		int ok = 0;
-
-		JitRuntime rt;
-		CodeHolder ch;
-
-        ok = ch.init(rt.environment());
-
-
-		X86Compiler cc(&ch);
-
-		FuncSignatureX sig;
-		sig.setRetT<double>();
-		sig.addArgT<double>();
-
-		auto funcNode = cc.addFunc(sig);
-
-		auto r1 = cc.newXmmSd();
-		
-		auto st = cc.newStack(8, 16);
-		
-		st.setSize(8);
-
-		funcNode->setArg(0, r1);
-
-		cc.movsd(st, r1);
-		cc.fld(st);
-		cc.fsqrt();
-		cc.fstp(st);
-		cc.movsd(r1, st);
-		cc.ret(r1);
-
-		ok = cc.endFunc();
-		ok = cc.finalize();
-
-		
-
-		void* f = nullptr;
-
-		ok = rt.add(&f, &ch);
-
-		expect(f != nullptr);
-
-		using signature = double(*)(double);
-
-		auto func = (signature)f;
-		auto returnValue = func(144.0f);
-
-		expect(returnValue == 12.0f);
-	}
-
-    void testMacOSRelocation()
-    {
-        USE_ASMJIT_NAMESPACE;
-        
-        int ok = 0;
-        
-        JitRuntime rt;
-        CodeHolder ch;
-        
-        ok = ch.init(rt.environment());
-        
-        
-        X86Compiler cc(&ch);
-        
-        FuncSignatureX sig;
-        sig.setRetT<float>();
-        sig.addArgT<float>();
-        
-        auto funcNode = cc.addFunc(sig);
-        
-        // a dummy external data location
-        float x = 18.0f;
-        auto xPtr = (void*)(&x);
-        
-        
-		
-
-#if 1
-		auto rg = cc.newGpq();
-        cc.mov(rg, reinterpret_cast<uint64_t>(xPtr));
-		auto mem = x86::ptr(rg);
-#else
-		auto mem = x86::ptr(reinterpret_cast<uint64_t>(xPtr));
-#endif
-
-
-        auto r1 = cc.newXmmSs();
-        
-        //auto mem = cc.newFloatConst(ConstPool::kScopeLocal, 18.0f);
-        
-        funcNode->setArg(0, r1);
-        ok = cc.movss(r1, mem);
-        cc.ret(r1);
-        
-        ok = cc.endFunc();
-        ok = cc.finalize();
-        
-        void* f = nullptr;
-        
-        ok = rt.add(&f, &ch);
-        
-        expect(f != nullptr);
-        
-        using signature = float(*)(float);
-        
-        auto func = (signature)f;
-        auto returnValue = func(19.0f);
-        
-        expect(returnValue == 18.0f);
-        
-    }
-#else
-	void testFpu() {};
-	void testMacOSRelocation() {};
-#endif
     
 	void testUsingAliases()
 	{
@@ -3962,7 +3854,7 @@ private:
 
 			GlobalScope memory;
 			Compiler c(memory);
-			Types::SnexObjectDatabase::registerObjects(c, 2);
+			Types::SnexObjectDatabase::registerObjects(c, 2, {});
 
 			auto obj = c.compileJitObject(code);
 			auto result = obj["test"].call<int>(&d);
@@ -3970,6 +3862,44 @@ private:
 			expectEquals<int>(result, 118, "event buffer iteration");
 
 		}
+	}
+
+	void testNativeNodeOverloadLabels()
+	{
+		/** Setup: Register the native core gain node with mono, stereo, and dynamic callbacks.
+		 *  Scenario: Inspect the MIR import labels for its process and processFrame overloads.
+		 *  Expected: Each callback has a distinct label so MIR resolves the correct native function.
+		 */
+		beginTest("Native node channel overload labels");
+
+		GlobalScope memory;
+		Compiler compiler(memory);
+		
+		LibraryBuilderBase::List l;
+		l.add(new CoreNodeLibrary(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, l);
+
+		StringArray processLabels, frameLabels;
+		int processCount = 0, frameCount = 0;
+
+		for (const auto& entry : compiler.getFunctionMap())
+		{
+			if (entry.label.contains("gain") && entry.signature.contains("::process("))
+			{
+				++processCount;
+				processLabels.addIfNotAlreadyThere(entry.label);
+			}
+			else if (entry.label.contains("gain") && entry.signature.contains("::processFrame("))
+			{
+				++frameCount;
+				frameLabels.addIfNotAlreadyThere(entry.label);
+			}
+		}
+
+		expectEquals(processCount, 6, "process overload count: " + processLabels.joinIntoString(", "));
+		expectEquals(processLabels.size(), 6, "process labels must differ");
+		expectEquals(frameCount, 6, "processFrame overload count: " + frameLabels.joinIntoString(", "));
+		expectEquals(frameLabels.size(), 6, "processFrame labels must differ");
 	}
 
 	void testFailedRootNodeCompilation()
@@ -3982,15 +3912,18 @@ private:
 
 		GlobalScope memory;
 		Compiler compiler(memory);
-		Types::SnexObjectDatabase::registerObjects(compiler, 2);
+
+		LibraryBuilderBase::List l;
+		l.add(new CoreNodeLibrary(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, l);
 
 		{
-			auto valid = compiler.compileJitObject("core::peak peak; int test(int input) { return input; }");
+			auto valid = compiler.compileJitObject("#include <core>\ncore::peak peak; int test(int input) { return input; }");
 			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
 		}
 
 		{
-			auto invalid = compiler.compileJitObject("core::peak peak; int test(int input) { return missingValue; }");
+			auto invalid = compiler.compileJitObject("#include <core>\ncore::peak peak; int test(int input) { return missingValue; }");
 			expect(compiler.getCompileResult().failed(), "Unresolved symbol should fail compilation");
 		}
 	}

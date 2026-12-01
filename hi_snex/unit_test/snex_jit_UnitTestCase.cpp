@@ -175,6 +175,11 @@ JitFileTestCase::JitFileTestCase(UnitTest* t_, GlobalScope& memory_, const File&
 	c(memory),
 	polyHandler(true)
 {
+	UriLocation bl;
+	bl.processorId = "test-file";
+	bl.uri = file.getFullPathName();
+	memory.setUriClasses(nullptr, nullptr, bl);
+
 	parseFunctionData();
 }
 
@@ -314,9 +319,10 @@ void JitFileTestCase::initCompiler()
 	memory.setDebugMode(true);
 
 	if (!nodeId.isValid())
-    {
-        Types::SnexObjectDatabase::registerObjects(c, 2);
-    }
+	{
+		auto libraries = Types::SnexObjectDatabase::parseIncludes(c, 2, this->file.loadFileAsString(), false);
+		Types::SnexObjectDatabase::registerObjects(c, 2, libraries);
+	}
 }
 
 juce::Result JitFileTestCase::prepareSessionCompilation()
@@ -827,7 +833,8 @@ void JitFileTestCase::parseFunctionData()
 
 						Identifier id("data");
 
-						Types::SnexObjectDatabase::registerObjects(c, numChannels);
+						auto libraries = Types::SnexObjectDatabase::parseIncludes(c, numChannels, this->file.loadFileAsString(), false);
+						Types::SnexObjectDatabase::registerObjects(c, numChannels, libraries);
 						TemplateParameter::List tp;
 						tp.add(TemplateParameter(numChannels, TemplateParameter::Single));
 

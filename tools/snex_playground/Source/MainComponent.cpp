@@ -51,7 +51,7 @@ MainComponent::MainComponent()
 	session = new snex::SnexSession("SnexPlayground", std::move(source));
 	testController = std::make_unique<PlaygroundTestController>(session, *sourceProvider);
 	taskRunner = std::make_unique<PlaygroundTaskRunner>(session, *sourceProvider, *testController);
-	sessionEditor = std::make_unique<SnexSessionEditor>(session, sourceProvider->getDocument());
+	sessionEditor = std::make_unique<snex::ui::SnexSessionEditor>(session, sourceProvider->getDocument(), File());
 	sessionEditor->onSelectFile = [this]() { selectFile(); };
 	sessionEditor->onCompileRequested = [this](const String& snapshot) { taskRunner->compile(snapshot); };
 	addAndMakeVisible(*sessionEditor);

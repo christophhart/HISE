@@ -702,7 +702,7 @@ private:
 			s.addOptimization(o);
 
 		Compiler compiler(s);
-		SnexObjectDatabase::registerObjects(compiler, 2);
+		SnexObjectDatabase::registerObjects(compiler, 2, {});
 		auto obj = compiler.compileJitObject(code);
 
 		test.expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());

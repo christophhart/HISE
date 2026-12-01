@@ -26,6 +26,22 @@ To run the tests without CDB so debug assertions can be reported by the test run
 python tools/snex_playground/buildandtest.py --no-cdb
 ```
 
+Select a smaller SNEX test group without running the entire suite:
+
+```text
+python tools/snex_playground/buildandtest.py --test:test_files
+python tools/snex_playground/buildandtest.py --test:parser
+python tools/snex_playground/buildandtest.py --test:integration
+python tools/snex_playground/buildandtest.py --test:language
+```
+
+Pass `--no-cdb` alongside a group if desired. The playground executable also accepts
+`--unittest --test:test_files`, `--unittest --test:parser` (or `--unittest --parser`),
+`--unittest --test:integration`, and `--unittest --test:language`. Without a selector,
+`--unittest` runs every SNEX test. The parser group includes the diagnostic parser tests;
+`--test:parser_core` and `--test:diagnostics` select those two tests separately.
+`test_files` includes the file-based and interpreter safety tests.
+
 Use the default CDB mode when investigating hard crashes; without a debugger, a crash will not include a stack trace. An assertion followed by invalid execution can still crash without CDB.
 
 Alternatively, on Windows, run:

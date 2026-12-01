@@ -917,7 +917,7 @@ public:
 			auto p = getParent();
 			Compiler::Ptr cc = new Compiler(p->getGlobalScope());
 
-			SnexObjectDatabase::registerObjects(*cc, p->numChannels);
+			SnexObjectDatabase::registerObjects(*cc, p->numChannels, {});
 			cc->setDebugHandler(p);
 			return cc;
 		}

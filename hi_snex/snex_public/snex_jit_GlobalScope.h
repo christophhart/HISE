@@ -282,6 +282,11 @@ public:
 		uriBaseLocation = baseLocation;
 	}
 
+	UriLocation getLocation() const override
+	{
+		return uriBaseLocation;
+	}
+
 	void addDebugHandler(DebugHandler* handler)
 	{
 		debugHandlers.addIfNotAlreadyThere(handler);

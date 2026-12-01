@@ -8,17 +8,20 @@ namespace
 class DiagnosticsParser : private ParserHelpers::TokenIterator
 {
 public:
-	DiagnosticsParser(const String& sourceToParse, const hise::UriLocation& baseLocation, int numChannels) :
-		TokenIterator(sourceToParse),
+	DiagnosticsParser(UriLocationBuilder::Ptr uriLocationBuilder_, const String& code_, int numChannels) :
+		TokenIterator(code_),
 		compiler(scope),
+		uriLocationBuilder(uriLocationBuilder_),
 		handler(compiler.getNamespaceHandlerReference()),
-		source(sourceToParse),
+		source(code_),
 		locations(source, source),
 		scopeRoot(new hise::UriLocationTree(nullptr))
 	{
-		Types::SnexObjectDatabase::registerObjects(compiler, numChannels);
-		locations.baseLocation = baseLocation;
-		scopeRoot->fillLocation(locations.createLocation(0));
+		auto libraries = SnexObjectDatabase::parseIncludes(compiler, numChannels, source, false);
+		Types::SnexObjectDatabase::registerObjects(compiler, numChannels, libraries);
+		
+		locations.baseLocation = uriLocationBuilder->baseLocation;
+		scopeRoot->fillLocation(uriLocationBuilder->createLocation(0));
 		scopeRoot->category = "scope";
 		currentScope = scopeRoot.get();
 	}
@@ -51,7 +54,7 @@ public:
 			}
 		}
 
-		const auto end = locations.createLocation(source.length());
+		const auto end = uriLocationBuilder->createLocation(source.length());
 		while (currentScope != nullptr && currentScope != scopeRoot.get())
 		{
 			currentScope->closeLocation = end;
@@ -69,7 +72,9 @@ public:
 private:
 	int getOffset() const { return (int)(location.location - location.program); }
 
-	hise::UriLocation getLocation() const { return locations.createLocation(getOffset()); }
+	UriLocationBuilder::Ptr uriLocationBuilder;
+
+	hise::UriLocation getLocation() const { return uriLocationBuilder->createLocation(getOffset()); }
 
 	void skipTemplateHeader()
 	{
@@ -921,9 +926,31 @@ void resolveAutoTypes(const hise::UriLocationTree::Ptr& tree, const String& sour
 hise::UriLocationTree::Ptr buildDiagnosticTree(const String& source,
 	const hise::UriLocation& baseLocation, int numChannels)
 {
-	DiagnosticsParser parser(source, baseLocation, numChannels);
+	String code;
+
+	try
+	{
+		jit::Preprocessor pp(source);
+		pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
+		code = pp.process();
+	}
+	catch (ParserHelpers::Error& e)
+	{
+
+	}
+	catch (UriError& e)
+	{
+		// ignore
+	}
+	
+	UriLocationBuilder::Ptr uriBuilder = new UriLocationBuilder(source, code);
+	uriBuilder->baseLocation = baseLocation;
+
+	auto content = uriBuilder->getContent();
+
+	DiagnosticsParser parser(uriBuilder, content, numChannels);
 	auto tree = parser.parseDefinitions();
-	resolveAutoTypes(tree, source);
+	resolveAutoTypes(tree, code);
 	return tree;
 }
 

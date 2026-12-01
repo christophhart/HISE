@@ -50,7 +50,7 @@ struct Preprocessor::TextBlock
 		{
 			auto delta = (int)(e.location.location - e.location.program);
 
-			e.location.location = originalLocation + delta;
+			e.location.location = originalLocation + (isPreprocessorDirective() ? String(blockType).length() : 0) + delta;
 			e.location.program = program;
 		}
 	}
@@ -287,25 +287,30 @@ String Preprocessor::process()
 	
 
 	Array<bool> conditions;
-	
+	Array<bool> branchTaken;
+
 	for (int i = 0; i < blocks.size(); i++)
 	{
 		auto& b = *blocks[i];
 
-		if (!conditions.isEmpty() && !conditions.getLast())
+		if (conditions.contains(false))
 		{
 			if (!isConditionToken(b))
 			{
 				// doesn't matter, always false...
 				if (b.is(PreprocessorTokens::if_))
+				{
 					conditions.add(false);
+					branchTaken.add(false);
+				}
 
 				bool deactivate = true;
 
 				if (b.is(PreprocessorTokens::endif_))
 				{
 ;					conditions.removeLast();
-					deactivate = !conditions.isEmpty() && !conditions.getLast();
+					branchTaken.removeLast();
+					deactivate = conditions.contains(false);
 				}
 				
 				if (deactivate)
@@ -323,34 +328,41 @@ String Preprocessor::process()
 			while (!done)
 				done = evaluate(b);
 
-			if (b.is(PreprocessorTokens::define_))
+			if (b.is(PreprocessorTokens::include_))
+				parseInclude(b);
+			else if (b.is(PreprocessorTokens::define_))
 				parseDefinition(b);
-			if (b.is(PreprocessorTokens::if_))
+			else if (b.is(PreprocessorTokens::if_))
 			{
 				auto value = parseCondition(b);
 				conditions.add(value);
+				branchTaken.add(value);
 			}
-			if (b.is(PreprocessorTokens::elif_))
+			else if (b.is(PreprocessorTokens::elif_))
 			{
 				if (conditions.isEmpty())
 					b.throwError("Can't use #elif without #if");
 
-				auto value = parseCondition(b);
-				conditions.removeLast();
-				conditions.add(value);
+				auto value = !branchTaken.getLast() && parseCondition(b);
+				conditions.set(conditions.size() - 1, value);
+				branchTaken.set(branchTaken.size() - 1, branchTaken.getLast() || value);
 			}
-			if (b.is(PreprocessorTokens::endif_))
+			else if (b.is(PreprocessorTokens::endif_))
 			{
 				conditions.removeLast();
+				branchTaken.removeLast();
 			}
-			if (b.is(PreprocessorTokens::else_))
+			else if (b.is(PreprocessorTokens::else_))
 			{
 				if (conditions.isEmpty())
 					b.throwError("Can't use #else without #if");
 
-				auto value = !conditions.getLast();
-				conditions.removeLast();
-				conditions.add(value);
+				conditions.set(conditions.size() - 1, !branchTaken.getLast());
+				branchTaken.set(branchTaken.size() - 1, true);
+			}
+			else if(!b.isPreprocessorDirective() && !availableLibraryNamespaces.isEmpty())
+			{
+				validateLibraryNamespaceInCode(b);
 			}
 		}
 		catch (ParserHelpers::Error& e)
@@ -372,6 +384,24 @@ String Preprocessor::process()
 	}
 
 	return toString(blocks);
+}
+
+void Preprocessor::parseInclude(TextBlock& b)
+{
+	auto p = b.createParser();
+
+	auto lineNumber = b.getLineRange().getStart()+1;
+
+	p.match(JitTokens::lessThan);
+	auto idLocation = p.location;
+	auto id = p.parseIdentifier();
+	p.match(JitTokens::greaterThan);
+	p.match(JitTokens::eof);
+
+	if (!availableLibraryNamespaces.isEmpty() && !availableLibraryNamespaces.contains(id))
+		idLocation.throwError("Can't resolve #include " + id.toString().quoted('`'));
+
+	includeLibraries.add({ lineNumber, id });
 }
 
 void Preprocessor::parseDefinition(TextBlock& b)
@@ -487,6 +517,58 @@ bool Preprocessor::parseCondition(TextBlock& b)
 	auto result = e.evaluate(cond, &r);
 
 	return (bool)result;
+}
+
+void Preprocessor::validateLibraryNamespaceInCode(TextBlock& b)
+{
+	auto p = b.createParser();
+
+	while (!p.isEOF())
+	{
+		if (p.matchesWithoutSkip(JitTokens::identifier))
+		{
+			auto errorLoc = p.location;
+			auto possibleLibraryNamespace = p.parseIdentifier();
+
+			if (p.matchIf(JitTokens::double_colon))
+			{
+				if (availableLibraryNamespaces.contains(possibleLibraryNamespace))
+				{
+					auto found = false;
+
+					for (auto l : getIncludedLibraries())
+					{
+						if (l.second == possibleLibraryNamespace)
+						{
+							found = true;
+							break;
+						}
+					}
+
+					if (!found)
+					{
+						errorLoc.throwError("Requires `#include <" + possibleLibraryNamespace + ">`");
+
+#if 0
+						ParserHelpers::Error e(errorLoc);
+						b.processError(e);
+
+						auto u = UriError::fail();
+						
+						auto pos = e.location.getXYPosition();
+						u.line = pos.getX();
+						u.col = pos.getY();
+						u.charIndex = e.location.location - e.location.program;
+						throw u;
+#endif
+
+					}
+				}
+			}
+		}
+
+		p.skip();
+	}
 }
 
 bool Preprocessor::isConditionToken(const TextBlock& b)

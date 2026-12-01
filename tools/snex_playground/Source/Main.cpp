@@ -73,6 +73,10 @@ public:
 
             bool isBenchmark = false;
 
+            UriLocation baseLocation;
+            baseLocation.processorId = "cli --run";
+            
+
             for (auto t : tokens)
             {
                 if (t.startsWith("file:"))
@@ -80,6 +84,8 @@ public:
                     auto regFolder = getTestFileDirectory().getChildFile("regression");
                     auto fn = t.fromFirstOccurrenceOf("file:", false, false).trim();
                     auto f = regFolder.getChildFile(fn);
+
+                    baseLocation.uri = fn;
 
                     if (!f.existsAsFile())
                     {
@@ -130,6 +136,8 @@ public:
                 if (t.startsWith("code:"))
                 {
                     codeToCompile = t.fromFirstOccurrenceOf("code:", false, false).trim().unquoted();
+
+                    baseLocation.uri = codeToCompile;
                 }
                 if (t.startsWith("args:"))
                 {
@@ -200,13 +208,11 @@ public:
                     return;
                 }
             }
-                
 
             snex::jit::Compiler c(gs);
-
-            UriLocation baseLocation;
-            baseLocation.processorId = "cli-test";
+            
             c.setUriErrorLogger(nullptr, baseLocation);
+            gs.setUriClasses(nullptr, nullptr, baseLocation);
 
             c.setUseInterpreter(useInterpreter);
 
@@ -228,12 +234,13 @@ public:
                 }
             }
 
-            SnexObjectDatabase::registerObjects(c, numChannelsToUse);
-
-            bool syntaxTreeLogged = false;
+            auto syntaxTreeLogged = false;
 
             try
             {
+                auto libraries = SnexObjectDatabase::parseIncludes(c, numChannelsToUse, codeToCompile, false);
+                SnexObjectDatabase::registerObjects(c, numChannelsToUse, libraries);
+
                 if (verbose)
                 {
                     log(codeToCompile);
@@ -246,6 +253,10 @@ public:
                     
                     log(c.dumpSyntaxTree());
                     log(c.dumpNamespaceTree());
+
+                    for (auto t : c.getNamespaceHandler().getTemplateClassTypes())
+                        log("Template: " + t.id.toString());
+
                     syntaxTreeLogged = true;
                 }
 
@@ -356,8 +367,53 @@ public:
             snex::interpreter::Engine::setEnableIndexShortcut();
             runner.setAssertOnFailure(false);
             runner.setPassesAreLogged(false);
-            runner.runTestsInCategory("snex");
-            
+
+            auto testId = commandLine.fromFirstOccurrenceOf("--test:", false, false)
+                .upToFirstOccurrenceOf(" ", false, false).trim();
+
+            if (!commandLine.contains("--test:") && commandLine.contains("--parser"))
+                testId = "parser";
+
+            if (testId.isEmpty())
+            {
+                if (commandLine.contains("--test:"))
+                {
+                    setApplicationReturnValue(2);
+                    throwErrorAndQuit("Missing test group. Use test_files, parser, parser_core, diagnostics, integration, or language.");
+                    return;
+                }
+
+                runner.runTestsInCategory("snex");
+            }
+            else
+            {
+                String testName;
+
+                if (testId == "test_files") testName = "SNEX test_files";
+                else if (testId == "parser" || testId == "parser_core") testName = "SNEX parser";
+                else if (testId == "diagnostics") testName = "SNEX diagnostic definition scan";
+                else if (testId == "integration") testName = "SNEX integration";
+                else if (testId == "language") testName = "SNEX language";
+
+                Array<UnitTest*> selected;
+                for (auto* test : UnitTest::getTestsInCategory("snex"))
+                {
+                    if (test->getName() == testName ||
+                        (testId == "parser" && test->getName() == "SNEX diagnostic definition scan"))
+                        selected.add(test);
+                }
+
+                if (testName.isEmpty() || selected.isEmpty())
+                {
+                    setApplicationReturnValue(2);
+                    throwErrorAndQuit("Unknown test group: " + testId +
+                        ". Use test_files, parser, parser_core, diagnostics, integration, or language.");
+                    return;
+                }
+
+                runner.runTests(selected);
+            }
+
             int failures = 0;
             for (int i = 0; i < runner.getNumResults(); ++i)
             {
