@@ -1635,8 +1635,20 @@ String FunctionData::toMirLabel(const NamespacedIdentifier& objectType) const
 
 	label << "_" << Types::Helpers::getCppTypeName(returnType.getType())[0];
 
-	for (const auto& a : args)
+	for (int i = 0; i < args.size(); ++i)
+	{
+		const auto& a = args.getReference(i);
 		label << Types::Helpers::getCppTypeName(a.typeInfo.getType())[0];
+
+		String complexType;
+		if (a.typeInfo.isComplexType())
+			complexType = a.typeInfo.getComplexType()->getActualTypeString();
+		else if (isPositiveAndBelow(i, mirComplexArgumentTypes.size()))
+			complexType = mirComplexArgumentTypes[i];
+
+		if (objectType.isValid() && complexType.isNotEmpty())
+			label << "_" << toMirIdentifier(NamespacedIdentifier::fromString(complexType));
+	}
 
 	return label;
 }

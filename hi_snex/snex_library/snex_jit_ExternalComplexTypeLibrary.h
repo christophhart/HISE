@@ -274,7 +274,7 @@ private:
 
 	void createExternalDataTemplates();
 
-	void createProcessData(const TypeInfo& eventType);
+	void createProcessData();
 
 	void createFrameProcessor();
 

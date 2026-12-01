@@ -347,6 +347,9 @@ struct FunctionData
 	/** The argument list. */
 	Array<Argument> args;
 
+	// Preserve complex argument names when MIR parses signatures without a type registry.
+	StringArray mirComplexArgumentTypes;
+
 	/** A pretty formatted function name for debugging purposes. */
 	juce::String functionName;
 

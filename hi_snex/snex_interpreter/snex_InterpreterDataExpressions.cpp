@@ -526,6 +526,17 @@ struct MemoryReference : public Expression
 		type(Helpers::getType(f, v, AstIds::MemberType)),
 		df(OpFunctions::Data::getFunctionPtr(type))
 	{
+		if (offset == 0)
+		{
+			auto source = dotParent->getTypeInfo().getTypedIfComplexType<StructType>();
+			auto target = type.getTypedIfComplexType<StructType>();
+
+			if (source != nullptr && target != nullptr &&
+				(source->id == NamespacedIdentifier("ProcessDataDyn") ||
+				 source->id == NamespacedIdentifier("ProcessData")) &&
+				target->id == NamespacedIdentifier("ProcessData"))
+				requiredChannels = target->getTemplateInstanceParameters()[0].constant;
+		}
 	}
 
 	TypeInfo getTypeInfo() const override { return type; }
@@ -541,6 +552,9 @@ struct MemoryReference : public Expression
 		if (base == nullptr)
 			throwRuntimeError("null member receiver");
 
+		if (requiredChannels > 0 && static_cast<Types::ProcessDataDyn*>(base)->getNumChannels() < requiredChannels)
+			throwRuntimeError("ProcessData has fewer than " + String(requiredChannels) + " channels");
+
 		address = { base, offset };
 		return address;
 	}
@@ -555,6 +569,7 @@ struct MemoryReference : public Expression
 	const size_t offset;
 	TypeInfo type;
 	OpFunctions::Data::Functions df;
+	int requiredChannels = 0;
 };
 
 struct ThisPointer : public Expression

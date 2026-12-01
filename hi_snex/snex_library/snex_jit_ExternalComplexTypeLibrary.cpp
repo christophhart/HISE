@@ -487,83 +487,6 @@ snex::jit::ComplexType::Ptr EventWrapper::createComplexType(Compiler& c, const I
 
 	FunctionClass::Ptr fc = obj->getFunctionClass();
 
-#if SNEX_ASMJIT_BACKEND
-	ADD_INLINER(getChannel,
-	{
-		SETUP_INLINER(int);
-		d->target->createRegister(cc);
-		auto n = base.cloneAdjustedAndResized(0x01, 1);
-		cc.movsx(INT_REG_W(d->target), n);
-		return Result::ok();
-	});
-
-	ADD_INLINER(isEmpty,
-	{
-		SETUP_INLINER(int);
-		d->target->createRegister(cc);
-
-		auto n1 = base.cloneAdjustedAndResized(0, 8);
-		auto n2 = base.cloneAdjustedAndResized(1, 8);
-		cc.or_(INT_REG_W(d->target), n1);
-		cc.or_(INT_REG_W(d->target), n2);
-		return Result::ok();
-	});
-
-	ADD_INLINER(getNoteNumber,
-	{
-		SETUP_INLINER(int);
-		d->target->createRegister(cc);
-		auto n = base.cloneAdjustedAndResized(0x02, 1);
-		cc.movsx(INT_REG_W(d->target), n);
-		return Result::ok();
-	});
-
-	ADD_INLINER(getVelocity,
-	{
-		SETUP_INLINER(int);
-		d->target->createRegister(cc);
-		auto n = base.cloneAdjustedAndResized(0x03, 1);
-		cc.movsx(INT_REG_W(d->target), n);
-		return Result::ok();
-	});
-
-	ADD_INLINER(setChannel,
-	{
-		SETUP_INLINER(int);
-		auto n = base.cloneAdjustedAndResized(0x01, 1);
-
-		auto v = d->args[0];
-		if (IS_MEM(v)) cc.mov(n, (int64_t)INT_IMM(v));
-		else cc.mov(n, INT_REG_R(v));
-
-		return Result::ok();
-	});
-
-	ADD_INLINER(setNoteNumber,
-	{
-		SETUP_INLINER(int);
-		auto n = base.cloneAdjustedAndResized(0x02, 1);
-
-		auto v = d->args[0];
-		if (IS_MEM(v)) cc.mov(n, (int64_t)INT_IMM(v));
-		else cc.mov(n, INT_REG_R(v));
-
-		return Result::ok();
-	});
-
-	ADD_INLINER(setVelocity,
-	{
-		SETUP_INLINER(int);
-		auto n = base.cloneAdjustedAndResized(0x03, 1);
-
-		auto v = d->args[0];
-		if (IS_MEM(v)) cc.mov(n, (int64_t)INT_IMM(v));
-		else cc.mov(n, INT_REG_R(v));
-
-		return Result::ok();
-	});
-#endif
-
 	return obj->finaliseAndReturn();
 }
 
@@ -785,10 +708,6 @@ struct ExternalDataTemplateBuilder: public TemplateClassBuilder
 			FunctionData cf;
 			cf.id = st->id.getChildId(st->getConstructorId());
 			cf.addArgs("obj", TypeInfo(Types::ID::Dynamic, false, true));
-			
-
-			
-
 			cf.returnType = Types::ID::Void;
 
 			cf.inliner = Inliner::createAsmInliner({}, [](InlineData* b)
@@ -858,15 +777,220 @@ void InbuiltTypeLibraryBuilder::createExternalDataTemplates()
 	});
 }
 
-void InbuiltTypeLibraryBuilder::createProcessData(const TypeInfo& eventType)
+static int getDynamicProcessDataNumChannels(ProcessDataDyn* data)
 {
+	return data->getNumChannels();
+}
+
+static void createProcessDataMembers(NamespaceHandler* handler, StructType* pType, int numChannels, bool hasFixChannels)
+{
+	auto blockType = TypeInfo(handler->getAliasType(NamespacedIdentifier("block")));
+
+	auto pId = pType->id;
+
+	pType->addMember("data", TypeInfo(Types::ID::Pointer, true), "the pointer to the channel values");
+	pType->addMember("events", TypeInfo(Types::ID::Pointer, true), "a list containing all events for the current block");
+	pType->addMember("numSamples", TypeInfo(Types::ID::Integer), "the number of samples to process");
+	pType->addMember("numEvents", TypeInfo(Types::ID::Integer), "the number of events in this block");
+	pType->addMember("numChannels", TypeInfo(Types::ID::Integer), "the number of channels to process");
+	pType->addMember("shouldReset", TypeInfo(Types::ID::Integer), "flag that checks if the processing should be reseted");
+	pType->setVisibility("data", NamespaceHandler::Visibility::Private);
+
+	pType->setDefaultValue("data", InitialiserList::makeSingleList(0));
+	pType->setDefaultValue("events", InitialiserList::makeSingleList(0));
+	pType->setDefaultValue("numSamples", InitialiserList::makeSingleList(0));
+	pType->setDefaultValue("numEvents", InitialiserList::makeSingleList(0));
+	pType->setDefaultValue("numChannels", InitialiserList::makeSingleList(numChannels));
+	pType->setDefaultValue("shouldReset", InitialiserList::makeSingleList(0));
+
+	pType->setCustomDumpFunction([](void* obj)
+	{
+		String s;
+
+		auto d = static_cast<ProcessDataDyn*>(obj);
+
+		auto nc = d->getNumChannels();
+
+		s << "| ProcessData<" << nc << ">\t{ ";
+		s << "numSamples: " << d->getNumSamples() << " }\n";
+
+		for (int i = 0; i < nc; i++)
+		{
+			s << "|   Channel " << nc << "\t{ }\n";
+
+			auto chPtr = d->getRawChannelPointers()[i];
+
+			for (int j = 0; j < d->getNumSamples(); j++)
+			{
+				String t;
+				t << "d[" << i << "][" << j << "]";
+
+				Types::Helpers::dumpNativeData(s, 2, t, chPtr, chPtr + i, sizeof(float), Types::ID::Float);
+			}
+		}
+
+		return s;
+	});
+
+	{
+		FunctionData subscript;
+		subscript.id = pId.getChildId(FunctionClass::getSpecialSymbol(pId, jit::FunctionClass::Subscript));
+		subscript.returnType = blockType;
+		subscript.addArgs("obj", TypeInfo(Types::ID::Pointer, true, true));
+		subscript.addArgs("index", TypeInfo(Types::ID::Integer));
+
+		pType->addJitCompiledMemberFunction(subscript);
+	}
+
+	auto channelPtrType = new StructType(NamespacedIdentifier("ChannelPtr"));
+	channelPtrType->addMember("ptr", TypeInfo(Types::ID::Pointer, true, false));
+	channelPtrType->finaliseAlignment();
+
+	ComplexType::Ptr owned = channelPtrType;
+
+
+	TypeInfo channelType(handler->registerComplexTypeOrReturnExisting(channelPtrType));
+
+	{
+		FunctionData beginF, sizeFunction;
+		beginF.id = pId.getChildId(FunctionClass::getSpecialSymbol({}, jit::FunctionClass::BeginIterator));
+		beginF.returnType = channelType;
+		sizeFunction.id = pId.getChildId(FunctionClass::getSpecialSymbol({}, jit::FunctionClass::SizeFunction));
+		sizeFunction.returnType = TypeInfo(Types::ID::Integer);
+
+		pType->addJitCompiledMemberFunction(beginF);
+		pType->addJitCompiledMemberFunction(sizeFunction);
+	}
+
+	{
+		FunctionData tcd;
+		tcd.id = pId.getChildId("toChannelData");
+		tcd.returnType = blockType;
+		tcd.addArgs("channelPtr", channelType);
+
+		pType->addJitCompiledMemberFunction(tcd);
+	}
+
+	{
+		FunctionData ted;
+		ted.id = pId.getChildId("toEventData");
+
+		auto eventType = handler->getComplexType(NamespacedIdentifier("HiseEvent"));
+		auto eventBufferType = new DynType(TypeInfo(eventType));
+		ted.returnType = TypeInfo(handler->registerComplexTypeOrReturnExisting(eventBufferType));
+		pType->addJitCompiledMemberFunction(ted);
+	}
+
+	if(hasFixChannels)
+	{
+		FunctionData tfd;
+		tfd.id = pId.getChildId("toFrameData");
+
+		TemplateParameter::List fixChannelList;
+		fixChannelList.add(TemplateParameter(TemplateParameter(numChannels)));
+
+		auto result = Result::ok();
+
+		auto frameProcessor = handler->createTemplateInstantiation({ NamespacedIdentifier("FrameProcessor"), {} }, fixChannelList, result);
+		jassert(result.wasOk());
+
+		tfd.returnType = TypeInfo(frameProcessor);
+
+		pType->addJitCompiledMemberFunction(tfd);
+	}
+
+	{
+		FunctionData numChannelF;
+		numChannelF.id = pType->id.getChildId("getNumChannels");
+		numChannelF.returnType = TypeInfo(Types::ID::Integer);
+
+		if (hasFixChannels)
+		{
+			numChannelF.inliner = Inliner::createHighLevelInliner(numChannelF.id, [numChannels](InlineData* b)
+			{
+				auto d = b->toSyntaxTreeData();
+
+				d->target = new Operations::Immediate(d->location, numChannels);
+
+				return Result::ok();
+			});
+		}
+
+		pType->addJitCompiledMemberFunction(numChannelF);
+
+		if (!hasFixChannels)
+			pType->injectMemberFunctionPointer(numChannelF, (void*)getDynamicProcessDataNumChannels);
+	}
+
+	{
+		FunctionData numSamplesF;
+		numSamplesF.id = pType->id.getChildId("getNumSamples");
+		numSamplesF.returnType = TypeInfo(Types::ID::Integer);
+
+
+		numSamplesF.inliner = Inliner::createAsmInliner(numSamplesF.id, [](InlineData* b)
+		{
+			jassertfalse;
+			return Result::ok();
+		});
+
+		pType->addJitCompiledMemberFunction(numSamplesF);
+	}
+
+	auto asId = pType->getTemplateInstanceId();
+	asId.id = asId.id.getChildId("as");
+	TemplateObject asTemplate(asId);
+	asTemplate.argList.add(TemplateParameter(asId.id.getChildId("T"), TypeInfo()));
+	asTemplate.functionArgs = []() { return TypeInfo::List(); };
+	asTemplate.makeFunction = [pType](const TemplateObject::ConstructData& d)
+	{
+		if (!d.expectTemplateParameterAmount(1) || !d.expectIsComplexType(0))
+			return;
+
+		auto target = d.tp[0].type.getTypedIfComplexType<StructType>();
+		if (target == nullptr || (target->id != NamespacedIdentifier("ProcessData") &&
+			target->id != NamespacedIdentifier("ProcessDataDyn")))
+		{
+			*d.r = Result::fail("as<T> requires ProcessData<N> or ProcessDataDyn");
+			return;
+		}
+
+		FunctionData as;
+		as.id = d.id.id;
+		as.templateParameters = d.tp;
+		as.templateParameters.getReference(0).type.setRefCounted(false);
+		as.returnType = TypeInfo::makeNonRefCountedReferenceType(target);
+		WeakReference<StructType> safeTarget(target);
+		as.inliner = Inliner::createHighLevelInliner(as.id, [safeTarget](InlineData* b)
+		{
+			auto data = b->toSyntaxTreeData();
+			data->target = new Operations::MemoryReference(data->location, data->object, TypeInfo(safeTarget.get(), false, true), 0);
+			return Result::ok();
+		});
+		pType->addJitCompiledMemberFunction(as);
+	};
+	handler->addTemplateFunction(asTemplate);
+
+	pType->finaliseExternalDefinition();
+}
+
+void InbuiltTypeLibraryBuilder::createProcessData()
+{
+	{
+		NamespacedIdentifier dynPid("ProcessDataDyn");
+		auto st = new StructType(dynPid);
+		ComplexType::Ptr ptr = st;
+		createProcessDataMembers(&c.getNamespaceHandler(), st, 0, false);
+		c.registerExternalComplexType(ptr);
+	}
+
 	NamespacedIdentifier pId("ProcessData");
 
 	TemplateObject ptc({ pId, {} });
 	ptc.argList.add(TemplateParameter(pId.getChildId("NumChannels"), 0, false));
 	ptc.description = "An object containing the data for the multichannel processing";
 
-	ptc.makeClassType = [eventType](const TemplateObject::ConstructData& c)
+	ptc.makeClassType = [](const TemplateObject::ConstructData& c)
 	{
 		ComplexType::Ptr p;
 
@@ -875,8 +999,6 @@ void InbuiltTypeLibraryBuilder::createProcessData(const TypeInfo& eventType)
 
 		if (!c.expectNotIntegerValue(0, 0))
 			return p;
-
-		auto blockType = TypeInfo(c.handler->getAliasType(NamespacedIdentifier("block")));
 
 		NamespacedIdentifier pId("ProcessData");
 
@@ -887,160 +1009,9 @@ void InbuiltTypeLibraryBuilder::createProcessData(const TypeInfo& eventType)
 		jassert(l.getReference(0).argumentId.isValid());
 
 		auto pType = new StructType(pId, l);
-
-		pType->addMember("data", TypeInfo(Types::ID::Pointer, true), "the pointer to the channel values");
-		pType->addMember("events", TypeInfo(Types::ID::Pointer, true), "a list containing all events for the current block");
-		pType->addMember("numSamples", TypeInfo(Types::ID::Integer), "the number of samples to process");
-		pType->addMember("numEvents", TypeInfo(Types::ID::Integer), "the number of events in this block");
-		pType->addMember("numChannels", TypeInfo(Types::ID::Integer), "the number of channels to process");
-		pType->addMember("shouldReset", TypeInfo(Types::ID::Integer), "flag that checks if the processing should be reseted");
-		pType->setVisibility("data", NamespaceHandler::Visibility::Private);
-
 		auto numChannels = c.tp[0].constant;
 
-		pType->setDefaultValue("data", InitialiserList::makeSingleList(0));
-		pType->setDefaultValue("events", InitialiserList::makeSingleList(0));
-		pType->setDefaultValue("numSamples", InitialiserList::makeSingleList(0));
-		pType->setDefaultValue("numEvents", InitialiserList::makeSingleList(0));
-		pType->setDefaultValue("numChannels", InitialiserList::makeSingleList(numChannels));
-		pType->setDefaultValue("shouldReset", InitialiserList::makeSingleList(0));
-
-		pType->setCustomDumpFunction([numChannels](void* obj)
-		{
-			String s;
-
-			auto d = static_cast<ProcessDataDyn*>(obj);
-
-			s << "| ProcessData<" << numChannels << ">\t{ ";
-			s << "numSamples: " << d->getNumSamples() << " }\n";
-
-
-			for (int i = 0; i < numChannels; i++)
-			{
-				s << "|   Channel " << numChannels << "\t{ }\n";
-
-				auto chPtr = d->getRawChannelPointers()[i];
-
-				for (int j = 0; j < d->getNumSamples(); j++)
-				{
-					String t;
-					t << "d[" << i << "][" << j << "]";
-
-					Types::Helpers::dumpNativeData(s, 2, t, chPtr, chPtr + i, sizeof(float), Types::ID::Float);
-				}
-			}
-
-			return s;
-		});
-
-		{
-			FunctionData subscript;
-			subscript.id = pId.getChildId(FunctionClass::getSpecialSymbol(pId, jit::FunctionClass::Subscript));
-			subscript.returnType = blockType;
-			subscript.addArgs("obj", TypeInfo(Types::ID::Pointer, true, true));
-			subscript.addArgs("index", TypeInfo(Types::ID::Integer));
-
-
-			pType->addJitCompiledMemberFunction(subscript);
-		}
-
-		auto channelPtrType = new StructType(NamespacedIdentifier("ChannelPtr"));
-		channelPtrType->addMember("ptr", TypeInfo(Types::ID::Pointer, true, false));
-		channelPtrType->finaliseAlignment();
-
-		ComplexType::Ptr owned = channelPtrType;
-
-
-		TypeInfo channelType(c.handler->registerComplexTypeOrReturnExisting(channelPtrType));
-
-
-
-		{
-			FunctionData beginF, sizeFunction;
-			beginF.id = pId.getChildId(FunctionClass::getSpecialSymbol({}, jit::FunctionClass::BeginIterator));
-			beginF.returnType = channelType;
-			sizeFunction.id = pId.getChildId(FunctionClass::getSpecialSymbol({}, jit::FunctionClass::SizeFunction));
-			sizeFunction.returnType = TypeInfo(Types::ID::Integer);
-
-
-			pType->addJitCompiledMemberFunction(beginF);
-			pType->addJitCompiledMemberFunction(sizeFunction);
-		}
-
-		{
-			FunctionData tcd;
-			tcd.id = pId.getChildId("toChannelData");
-			tcd.returnType = blockType;
-			tcd.addArgs("channelPtr", channelType);
-
-
-			pType->addJitCompiledMemberFunction(tcd);
-		}
-
-		{
-			FunctionData ted;
-			ted.id = pId.getChildId("toEventData");
-
-			auto eventType = c.handler->getComplexType(NamespacedIdentifier("HiseEvent"));
-			auto eventBufferType = new DynType(TypeInfo(eventType));
-			ted.returnType = TypeInfo(c.handler->registerComplexTypeOrReturnExisting(eventBufferType));
-
-
-
-			pType->addJitCompiledMemberFunction(ted);
-		}
-
-
-		{
-			FunctionData tfd;
-			tfd.id = pId.getChildId("toFrameData");
-
-			int numChannels = c.tp[0].constant;
-
-			auto frameProcessor = c.handler->createTemplateInstantiation({ NamespacedIdentifier("FrameProcessor"), {} }, c.tp, *c.r);
-
-			tfd.returnType = TypeInfo(frameProcessor);
-
-
-			pType->addJitCompiledMemberFunction(tfd);
-		}
-
-		{
-			FunctionData numChannelF;
-			numChannelF.id = pType->id.getChildId("getNumChannels");
-			numChannelF.returnType = TypeInfo(Types::ID::Integer);
-
-			int numChannels = c.tp[0].constant;
-
-			numChannelF.inliner = Inliner::createHighLevelInliner(numChannelF.id, [numChannels](InlineData* b)
-			{
-				auto d = b->toSyntaxTreeData();
-
-				d->target = new Operations::Immediate(d->location, numChannels);
-
-				return Result::ok();
-			});
-
-			pType->addJitCompiledMemberFunction(numChannelF);
-		}
-
-		{
-			FunctionData numSamplesF;
-			numSamplesF.id = pType->id.getChildId("getNumSamples");
-			numSamplesF.returnType = TypeInfo(Types::ID::Integer);
-
-
-			numSamplesF.inliner = Inliner::createAsmInliner(numSamplesF.id, [](InlineData* b)
-			{
-				jassertfalse;
-				return Result::ok();
-			});
-
-			pType->addJitCompiledMemberFunction(numSamplesF);
-		}
-
-
-		pType->finaliseExternalDefinition();
+		createProcessDataMembers(c.handler, pType, numChannels, true);
 
 		p = pType;
 
@@ -1314,7 +1285,7 @@ juce::Result InbuiltTypeLibraryBuilder::registerTypes()
 
 	c.registerExternalComplexType(eventBufferType);
 	createFrameProcessor();
-	createProcessData(TypeInfo(eventBufferType));
+	createProcessData();
 
 	createExternalDataTemplates();
 

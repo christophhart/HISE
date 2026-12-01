@@ -38,7 +38,17 @@ using namespace scriptnode;
 
 struct LibraryNodeBase
 {
-	template <typename MonoType, typename PolyType, int FixNumChannels=-1> static void registerPolyNodeTemplate(Compiler* compiler, const String& fullFactoryPath, int channels)
+	// This config flag defines which channel data types will be constructed
+	enum class ChannelConfig
+	{
+		Mono       = 0x01, // ProcessData<1>
+		Stereo     = 0x02, // ProcessData<2>
+		StereoMono = 0x03, // ProcessData<1> && ProcessData<2>
+		Dynamic    = 0x04, // only ProcessDataDyn 
+		All        = 0x07  // ProcessData<1> && ProcessData<2> && ProcessDataDyn
+	};
+
+	template <typename MonoType, typename PolyType, ChannelConfig CC=ChannelConfig::StereoMono> static void registerPolyNodeTemplate(Compiler* compiler, const String& fullFactoryPath, int channels)
 	{
 		static constexpr int NumPolyVoices = PolyType::NumVoices;
 
@@ -63,13 +73,13 @@ struct LibraryNodeBase
 
 			if (d.tp[0].constant == 1)
 			{
-				LibraryNode<MonoType, FixNumChannels> node(*compiler, channels, factoryPath.getParent().id, parameters);
+				LibraryNode<MonoType, CC> node(*compiler, channels, factoryPath.getParent().id, parameters);
 				return node.createTemplateType();
 			}
 
 			if (d.tp[0].constant == NUM_POLYPHONIC_VOICES)
 			{
-				LibraryNode<PolyType, FixNumChannels> node(*compiler, channels, factoryPath.getParent().id, parameters);
+				LibraryNode<PolyType, CC> node(*compiler, channels, factoryPath.getParent().id, parameters);
 				return node.createTemplateType();
 			}
 
@@ -95,21 +105,24 @@ struct LibraryNodeBase
 #define SN_REGISTER_POLY_LIBRARY_NODE(templateClass) LibraryNodeBase::registerPolyNodeTemplate<templateClass<1>, templateClass<NUM_POLYPHONIC_VOICES>>(&c, #templateClass, numChannels);
 #define SN_REGISTER_MONO_LIBRARY_NODE(monoClass) LibraryNode<monoClass>(c, numChannels, NamespacedIdentifier::fromString(#monoClass).getParent().id);
 
-#define SN_REGISTER_POLY_FIXCHAN_NODE(templateClass, NC) LibraryNodeBase::registerPolyNodeTemplate<templateClass<1>, templateClass<NUM_POLYPHONIC_VOICES>, NC>(&c, #templateClass, numChannels);
-#define SN_REGISTER_MONO_FIXCHAN_NODE(monoClass, NC) LibraryNode<monoClass, NC>(c, numChannels, NamespacedIdentifier::fromString(#monoClass).getParent().id);
+#define SN_REGISTER_POLY_NODE_CHANNEL(templateClass, NC) LibraryNodeBase::registerPolyNodeTemplate<templateClass<1>, templateClass<NUM_POLYPHONIC_VOICES>, NC>(&c, #templateClass, numChannels);
+#define SN_REGISTER_MONO_NODE_CHANNEL(monoClass, NC) LibraryNode<monoClass, NC>(c, numChannels, NamespacedIdentifier::fromString(#monoClass).getParent().id);
 
-template <class Node, int FixNumChannels=-1> struct LibraryNode: public LibraryNodeBase
+
+
+
+template <class Node, LibraryNodeBase::ChannelConfig CC=LibraryNodeBase::ChannelConfig::StereoMono> struct LibraryNode: public LibraryNodeBase
 {
 	using T = Node;
 
 	struct internal_static_wrappers
 	{
-		template <int NumChannels> static void process(void* obj, ProcessData<NumChannels>& data)
+		template <typename PD> static void process(void* obj, PD& data)
 		{
 			static_cast<T*>(obj)->process(data);
 		}
 
-		template <int NumChannels> static void processFrame(void* obj, span<float, NumChannels>& data)
+		template <typename FD> static void processFrame(void* obj, FD& data)
 		{
 			static_cast<T*>(obj)->processFrame(data);
 		}
@@ -158,9 +171,11 @@ private:
 		jassertEqual(expectedSize, actualSize);
 	}
 
-	void addMethod(ScriptnodeCallbacks::ID cb, void* functionPtr)
+	void addMethod(ScriptnodeCallbacks::ID cb, void* functionPtr, int numChannelsToUse=-1, bool useDefaultChannels=true)
 	{
-		auto f = ScriptnodeCallbacks::getPrototype(&c, cb, numChannels);
+		auto nc = useDefaultChannels ? numChannels : numChannelsToUse;
+
+		auto f = ScriptnodeCallbacks::getPrototype(&c, cb, nc);
 		f.id = st->id.getChildId(f.id.getIdentifier());
 		st->addJitCompiledMemberFunction(f);
 		st->injectMemberFunctionPointer(f, functionPtr);
@@ -188,61 +203,21 @@ private:
 		if constexpr (check::handleModulation<Node>::value)
 			addMethod(ScriptnodeCallbacks::HandleModulation, (void*)static_wrappers<T>::handleModulation);
 
-		
-
-		if constexpr (FixNumChannels == -1)
+		if constexpr ((int)CC & (int)ChannelConfig::Mono)
 		{
-			auto addProcessCallbacks = [&](int i)
-				{
-					auto pi = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::ProcessFunction, i).withParent(id);
-					auto fi = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::ProcessFrameFunction, i).withParent(id);
-
-					st->addJitCompiledMemberFunction(pi);
-					st->addJitCompiledMemberFunction(fi);
-
-#define CASE(idx) case idx: pi.function = (void*)internal_static_wrappers::process<idx>; \
-							fi.function = (void*)internal_static_wrappers::processFrame<idx>; \
-							break;
-
-					switch (i)
-					{
-						CASE(1);
-						CASE(2);
-						CASE(3);
-						CASE(4);
-						CASE(5);
-						CASE(6);
-						CASE(7);
-						CASE(8);
-						CASE(9);
-						CASE(10);
-						CASE(11);
-						CASE(12);
-						CASE(13);
-						CASE(14);
-					}
-#undef CASE
-
-					st->injectMemberFunctionPointer(pi, pi.function);
-					st->injectMemberFunctionPointer(fi, fi.function);
-				};
-
-			for (int i = 1; i <= numChannels; i++)
-				addProcessCallbacks(i);
+			addMethod(ScriptnodeCallbacks::ProcessFunction, (void*)internal_static_wrappers::process<ProcessData<1>>, 1, false);
+			addMethod(ScriptnodeCallbacks::ProcessFrameFunction, (void*)internal_static_wrappers::processFrame<span<float, 1>>, 1, false);
 		}
-		else
+		if constexpr ((int)CC & (int)ChannelConfig::Stereo)
 		{
-			auto pi = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::ProcessFunction, FixNumChannels).withParent(id);
-			auto fi = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::ProcessFrameFunction, FixNumChannels).withParent(id);
-
-			st->addJitCompiledMemberFunction(pi);
-			st->addJitCompiledMemberFunction(fi);
-
-			st->injectMemberFunctionPointer(pi, internal_static_wrappers::process<FixNumChannels>);
-			st->injectMemberFunctionPointer(fi, internal_static_wrappers::processFrame<FixNumChannels>);
+			addMethod(ScriptnodeCallbacks::ProcessFunction, (void*)internal_static_wrappers::process<ProcessData<2>>, 2, false);
+			addMethod(ScriptnodeCallbacks::ProcessFrameFunction, (void*)internal_static_wrappers::processFrame<span<float, 2>>, 2, false);
 		}
-
-		
+		if constexpr ((int)CC & (int)ChannelConfig::Dynamic)
+		{
+			addMethod(ScriptnodeCallbacks::ProcessFunction, (void*)internal_static_wrappers::process<ProcessDataDyn>, -1, false);
+			addMethod(ScriptnodeCallbacks::ProcessFrameFunction, (void*)internal_static_wrappers::processFrame<dyn<float>>, -1, false);
+		}
 	}
 
 	void addParameterCallbacks()
@@ -327,8 +302,8 @@ juce::Result MathNodeLibrary::registerTypes()
 
 juce::Result CoreNodeLibrary::registerTypes()
 {
-	SN_REGISTER_POLY_LIBRARY_NODE(core::gain);
-	SN_REGISTER_POLY_LIBRARY_NODE(core::oscillator);
+	SN_REGISTER_POLY_NODE_CHANNEL(core::gain, LibraryNodeBase::ChannelConfig::All);
+	SN_REGISTER_POLY_NODE_CHANNEL(core::oscillator, LibraryNodeBase::ChannelConfig::Mono);
 	SN_REGISTER_MONO_LIBRARY_NODE(core::peak);
 
 	return Result::ok();
@@ -336,7 +311,7 @@ juce::Result CoreNodeLibrary::registerTypes()
 
 juce::Result FxNodeLibrary::registerTypes()
 {
-	SN_REGISTER_POLY_FIXCHAN_NODE(fx::haas, 2);
+	SN_REGISTER_POLY_NODE_CHANNEL(fx::haas, LibraryNodeBase::ChannelConfig::Stereo);
 	SN_REGISTER_MONO_LIBRARY_NODE(fx::reverb);
 	SN_REGISTER_POLY_LIBRARY_NODE(fx::phase_delay);
 	SN_REGISTER_POLY_LIBRARY_NODE(fx::bitcrush);

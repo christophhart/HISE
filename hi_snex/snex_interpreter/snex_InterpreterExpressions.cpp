@@ -104,15 +104,7 @@ struct FunctionCallBase : public Expression
 						}
 
 						setResolvedFunction(p.function);
-
-						if (auto fc = gs->getGlobalFunctionClass(fd.id.getParent()))
-						{
-							resolvedFunction.object = fc;
-						}
-
-						if (p.object != nullptr)
-							resolvedFunction.object = p.object;
-						
+						resolvedFunction.object = p.object;
 						return;
 					}
 				}

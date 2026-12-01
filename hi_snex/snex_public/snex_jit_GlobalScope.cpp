@@ -684,6 +684,8 @@ FunctionData TypeParserBase::parseFunctionData()
 
 		jit::Symbol arg;
 		arg.typeInfo = a.getTypeInfo();
+		f.mirComplexArgumentTypes.add(arg.typeInfo.getType() == Types::ID::Pointer &&
+			a.getComplexTypeId() != NamespacedIdentifier("void*") ? a.getComplexTypeId().toString() : String());
 		arg.id = f.id.getChildId(a.parseNamespacedIdentifier().getIdentifier());
 
 		rest = a.getTrailingString().fromFirstOccurrenceOf(",", false, false);

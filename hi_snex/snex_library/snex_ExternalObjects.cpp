@@ -436,14 +436,74 @@ CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instan
 		CallbackTransformer(const String& instanceTypeId, int numVoices_, int numChannels_,
 			const Array<ID>& allowedCallbacks_):
 		  numChannels(numChannels_),
-		  allowedCallbacks(allowedCallbacks_)
+		  allowedCallbacks(allowedCallbacks_),
+		  instanceId(instanceTypeId)
 		{
 			instanceTypeString = instanceTypeId + "<" + String(numVoices_) + ">";
 		}
 
+		static LibraryNodeBase::ChannelConfig getChannelConfig(UriLocationTree::Ptr pf)
+		{
+			if (auto firstParameter = pf->getChild(0))
+			{
+				auto ptr = dynamic_cast<ComplexType*>(firstParameter->data->getProperty("typeInfo").getObject());
+
+				if (auto sp = dynamic_cast<SpanType*>(ptr))
+				{
+					auto numElements = sp->getNumElements();
+
+					if (numElements == 1)
+						return LibraryNodeBase::ChannelConfig::Mono;
+					if (numElements == 2)
+						return LibraryNodeBase::ChannelConfig::Stereo;
+					
+					return LibraryNodeBase::ChannelConfig::Dynamic;
+				}
+
+				if (auto dyn = dynamic_cast<DynType*>(ptr))
+					return LibraryNodeBase::ChannelConfig::Dynamic;
+				
+				if (auto st = dynamic_cast<StructType*>(ptr))
+				{
+					if (st->id.id == Identifier("ProcessDataDyn"))
+						return LibraryNodeBase::ChannelConfig::Dynamic;
+
+					auto nc = st->getTemplateInstanceParameters()[0].constant;
+
+					if (nc == 1)
+						return LibraryNodeBase::ChannelConfig::Mono;
+					if (nc == 2)
+						return LibraryNodeBase::ChannelConfig::Stereo;
+
+					return LibraryNodeBase::ChannelConfig::Dynamic;
+				}
+			}
+
+			return LibraryNodeBase::ChannelConfig::Dynamic;
+		}
+
 		void processCode(Compiler& c, String& code)
 		{
-			SnexObjectDatabase::registerObjects(c, numChannels);
+			int processChannelConfig = 0;
+			int frameChannelConfig = 0;
+			
+			if (auto tree = jit::buildDiagnosticTree(code, c.getGlobalScope().getLocation(), numChannels))
+			{
+				if (auto classTree = tree->getSubTreeWithId(instanceId, true))
+				{
+					for (auto c : *classTree)
+					{
+						if (c->id == Identifier("process"))
+							processChannelConfig |= (int)getChannelConfig(c);
+
+						if (c->id == Identifier("processFrame"))
+							frameChannelConfig |= (int)getChannelConfig(c);
+					}
+				}
+			}
+
+			auto libraries = SnexObjectDatabase::parseIncludes(c, numChannels, code);
+			SnexObjectDatabase::registerObjects(c, numChannels, libraries);
 
 			freeFunctions.clearQuick();
 			templatedFunctions.clearQuick();
@@ -480,6 +540,7 @@ CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instan
 			FreeFunctionAnnotator::processCode(c, code);
 		}
 
+		String instanceId;
 		const int numChannels;
 		const Array<ID> allowedCallbacks;
 	};
@@ -578,14 +639,21 @@ snex::jit::FunctionData ScriptnodeCallbacks::getPrototype(Compiler* c, ID id, in
 		f.id = NamespacedIdentifier("process");
 		f.returnType = TypeInfo(Types::ID::Void);
 
-		NamespacedIdentifier pId("ProcessData");
+		if (numChannels == -1)
+		{
+			NamespacedIdentifier pId("ProcessDataDyn");
 
-		TemplateParameter ct(numChannels);
-
-		ct.argumentId = pId.getChildId("NumChannels");
-
-		if(c != nullptr)
-			f.addArgs("data", TypeInfo(c->getComplexType(pId, ct), false, true));
+			if (c != nullptr)
+				f.addArgs("data", TypeInfo(c->getComplexType(pId), false, true));
+		}
+		else
+		{
+			NamespacedIdentifier pId("ProcessData");
+			TemplateParameter ct(numChannels);
+			ct.argumentId = pId.getChildId("NumChannels");
+			if (c != nullptr)
+				f.addArgs("data", TypeInfo(c->getComplexType(pId, ct), false, true));
+		}
 
 		break;
 	}
@@ -598,10 +666,21 @@ snex::jit::FunctionData ScriptnodeCallbacks::getPrototype(Compiler* c, ID id, in
 		f.id = NamespacedIdentifier("processFrame");
 		f.returnType = TypeInfo(Types::ID::Void);
 
-		ComplexType::Ptr t = new SpanType(TypeInfo(Types::ID::Float), numChannels);
 
-		if(c != nullptr)
-			f.addArgs("frame", TypeInfo(c->registerExternalComplexType(t), false, true));
+		if (numChannels == -1)
+		{
+			NamespacedIdentifier pId("block");
+
+			if (c != nullptr)
+				f.addArgs("data", TypeInfo(c->getComplexType(pId), false, true));
+		}
+		else
+		{
+			ComplexType::Ptr t = new SpanType(TypeInfo(Types::ID::Float), numChannels);
+
+			if (c != nullptr)
+				f.addArgs("frame", TypeInfo(c->registerExternalComplexType(t), false, true));
+		}
 
 		break;
 	}
