@@ -279,31 +279,63 @@ void TextEditor::addUriError(const UriError& e)
 {
 	jassert(matchesUriLocation(e));
 
-	if (e.sourceType == UriError::SourceType::Debug &&
-		e.errorType == UriError::ErrorType::Info)
+	auto copy = e;
+
+	auto rs = copy.getResolveState();
+
+	jassert(rs & UriLocation::ResolveState::PathResolved);
+
+	
+
+	if (rs != UriLocation::ResolveState::FullyResolved)
 	{
-		inplaceDebugValueManager.push(e);
+		if (rs == UriLocation::ResolveState::PathResolved)
+		{
+			if (copy.line != -1)
+			{
+				CodeDocument::Position pos(getDocument(), copy.line-1, 0);
+				copy.fillLocation(pos);
+			}
+		}
+		else if ((int)rs & (int)UriLocation::ResolveState::RawCharIndex)
+		{
+			CodeDocument::Position pos(getDocument(), copy.charIndex);
+			copy.fillLocation(pos);
+		}
+		else if ((int)rs & (int)UriLocation::ResolveState::LineResolved)
+		{
+			CodeDocument::Position pos(getDocument(), copy.line-1, copy.col-1);
+			copy.fillLocation(pos);
+		}
+
+		jassert(copy.getResolveState() == UriLocation::ResolveState::FullyResolved);
+	}
+
+	if (copy.sourceType == UriError::SourceType::Debug &&
+		copy.errorType == UriError::ErrorType::Info)
+	{
+		inplaceDebugValueManager.push(copy);
 		return;
 	}
 
-	switch (e.errorType)
+	switch (copy.errorType)
 	{
 	case UriError::ErrorType::Blink:
-		gutter.sendBlinkMessage(e.line);
+		gutter.sendBlinkMessage(copy.line);
 		break;
 	case UriError::ErrorType::Error:
 		for (int i = 0; i < errors.size(); i++)
 		{
 			if(errors[i]->originalError.errorType != UriError::ErrorType::Error)
 			{
-				if (e.line == errors[i]->originalError.line)
+				if (copy.line == errors[i]->originalError.line)
 				{
 					errors.remove(i--);
 				}
 			}
 		}
 	default:
-		errors.add(new Error(document, e));
+		errors.add(new Error(document, copy));
 		break;
 	}
 
