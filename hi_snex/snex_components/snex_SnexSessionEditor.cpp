@@ -67,6 +67,8 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	textDocument(document),
 	editor(textDocument)
 {
+	editor.editor.setLineHighlightMode(mcl::TextEditor::LineHighlightMode::Errors);
+
 	jassert(session != nullptr);
 	setSourceFile(f);
 	editor.editor.setLiveDiagnosticsEnabled(true);
