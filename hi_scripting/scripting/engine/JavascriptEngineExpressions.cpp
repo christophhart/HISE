@@ -557,6 +557,7 @@ struct HiseJavascriptEngine::RootObject::FunctionCall : public Expression
 	mutable bool initialised = false;
 	mutable bool isConstObjectApiFunction = false;
 	mutable bool parentIsConstReference = false;
+	mutable snex::SnexCallableObjectBase::CallWrapper* parentCallWrapper = nullptr;
 	mutable Identifier constFunctionId;
 	mutable ConstScriptingObject* constObject = nullptr;
 	mutable int numArgs = -1;

@@ -111,6 +111,8 @@
 #include "backend/BackendEditor.cpp"
 #include "backend/BackendRootWindow.cpp"
 
+#include "backend/BackendSnexObjectFactory.cpp"
+
 #include "backend/ProjectTemplate.cpp"
 #include "backend/ProjectDllTemplate.cpp"
 #include "backend/StandaloneProjectTemplate.cpp"

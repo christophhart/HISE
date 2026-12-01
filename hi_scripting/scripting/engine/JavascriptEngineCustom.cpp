@@ -679,6 +679,19 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
         
 		Identifier getObjectName() const override { RETURN_STATIC_IDENTIFIER("InlineFunction"); }
 
+		ScopedPointer<FunctionCall> callableFunctionCall;
+
+		snex::Callable createCallable() override
+		{
+			snex::Callable cb;
+			cb.returnType = returnType.getSnexTypeId();
+			
+			for (const auto& a : parameterNames)
+				cb.addArgs(a.type.getSnexTypeId());
+
+			return cb;
+		}
+
 		String getDebugValue() const override { return lastReturnValue->toString(); }
 
 		/** This will be shown as name of the object. */

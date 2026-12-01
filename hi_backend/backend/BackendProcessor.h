@@ -30,8 +30,7 @@
 *   ===========================================================================
 */
 
-#ifndef BACKEND_PROCESSOR_H_INCLUDED
-#define BACKEND_PROCESSOR_H_INCLUDED
+#pragma once
 
 namespace hise { using namespace juce;
 
@@ -757,5 +756,4 @@ struct ScopedAnalyser
 
 } // namespace hise
 
-#endif
 

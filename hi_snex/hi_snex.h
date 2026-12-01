@@ -385,6 +385,7 @@ namespace snex {
 #include "unit_test/snex_jit_UnitTestCase.h"
 #include "snex_components/snex_JitPlayground.h"
 #include "snex_components/snex_DebugTools.h"
+#include "snex_components/snex_SnexSessionEditor.h"
 #endif
 
 #if HISE_INCLUDE_SNEX

@@ -8072,6 +8072,65 @@ void ScriptingObjects::ScriptBackgroundTask::TaskViewer::paint(Graphics& g)
 	}
 }
 
+struct ScriptingObjects::ScriptSnexObject::Wrapper
+{
+	API_VOID_METHOD_WRAPPER_2(ScriptSnexObject, bindCallback);
+	API_VOID_METHOD_WRAPPER_0(ScriptSnexObject, finalise);
+};
+
+ScriptingObjects::ScriptSnexObject::ScriptSnexObject(ProcessorWithScriptingContent* p, const String& filename, const String& instanceId_) :
+	ConstScriptingObject(p, 0)
+{
+	auto jp = dynamic_cast<JavascriptProcessor*>(p);
+	auto f = jp->getSnexFactoryReference();
+
+	setWantsCurrentLocation(true);
+
+	SnexCallableObjectBase::CreateData cd;
+	cd.owner = jp;
+
+#if USE_BACKEND
+	cd.rootDirectory = p->getMainController_()->getActiveFileHandler()->getSubDirectory(FileHandlerBase::SubDirectories::Scripts);
+#endif
+
+	instanceId = snex::Types::Helpers::getValidCppVariableName(instanceId_);
+	setObject(f->create(cd.withUri(filename).withInstanceId(instanceId)));
+
+	ADD_API_METHOD_2(bindCallback);
+	ADD_API_METHOD_0(finalise);
+}
+
+void ScriptingObjects::ScriptSnexObject::bindCallback(String id, var callback)
+{
+	if (obj != nullptr)
+	{
+		if (auto cb = dynamic_cast<WeakCallbackHolder::CallableObject*>(callback.getObject()))
+		{
+			auto callable = cb->createCallable();
+			runtimeCallbacks.add(new RuntimeCallback(*this, callback, callable));
+			obj->addRuntimeCallable(id, callable);
+		}
+	}
+}
+
+
+void ScriptingObjects::ScriptSnexObject::finalise()
+{
+	if (obj != nullptr)
+	{
+		try
+		{
+			obj->finalise();
+		}
+		catch (UriError& e)
+		{
+			auto l = getCurrentLocationInFunctionCall();
+			e.callstack.push_back({ "finalise " + String(instanceId), l });
+			throw e;
+		}
+	}
+}
+
 struct ScriptingObjects::ScriptBackgroundTask::Wrapper
 {
 	API_VOID_METHOD_WRAPPER_1(ScriptBackgroundTask, sendAbortSignal);
@@ -11346,3 +11405,5 @@ int ScriptingObjects::ScriptingComplexGroupManager::getLayerIndexInternal(const 
 }
 
 } // namespace hise
+
+

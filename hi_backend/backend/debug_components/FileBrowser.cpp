@@ -1599,6 +1599,9 @@ File FileBrowser::getActiveEditorFile()
 		{
 			if (auto cep = dynamic_cast<CodeEditorPanel*>(tc->getCurrentFloatingPanel()))
 			{
+				if (auto se = cep->getContent<snex::ui::SnexSessionEditor>())
+					return se->getSourceFile();
+
 				if (auto pe = cep->getContent<PopupIncludeEditor>())
 				{
 					if (pe->getFile() != File())

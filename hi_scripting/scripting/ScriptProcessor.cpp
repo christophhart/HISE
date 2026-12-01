@@ -909,6 +909,40 @@ WeakCallbackHolder::CallableObject::StrictnessLevel JavascriptProcessor::getStri
 	if (s == "Unsafe") return SL::Unsafe;
 	return SL::Unset;
 }
+
+void JavascriptProcessor::addSnexSession(SnexSession::Ptr session)
+{
+	auto p = dynamic_cast<Processor*>(this);
+	session->setThreadRunner(&p->getMainController()->getJavascriptThreadPool());
+	session->setParent(this);
+	snexSessions.add(session);
+}
+
+SnexSession::Ptr JavascriptProcessor::getFirstSnexSession(const File& f)
+{
+	for (auto s : snexSessions)
+	{
+		if (s->getBaseLocation().matchesFile(f))
+			return s;
+	}
+
+	return nullptr;
+}
+
+SnexSession::Ptr JavascriptProcessor::getSnexSession(const UriLocation& baseLocation)
+{
+	jassert(baseLocation.processorId.isNotEmpty());
+	jassert(baseLocation.uri.isNotEmpty());
+
+	for (auto s : snexSessions)
+	{
+		if (s->getBaseLocation().sameUriAndProcessorId(baseLocation))
+			return s;
+	}
+
+	return nullptr;
+}
+
 #endif
 
 void JavascriptProcessor::clearPreprocessorFunctions()
@@ -952,7 +986,8 @@ JavascriptProcessor::JavascriptProcessor(MainController *mc) :
 	lastResult(UriError::ok()),
 	callStackEnabled(mc->isCallStackEnabled()),
 	repaintDispatcher(mc),
-	errorProvider(*this)
+	errorProvider(*this),
+	snexFactory(getSnexCallableObjectFactory())
 {
 	setThreadRunner(&mc->getJavascriptThreadPool());
 	initialiseProjectDll(mc);
@@ -2895,6 +2930,9 @@ void JavascriptThreadPool::addJob(Task::Type t, JavascriptProcessor* p, const Ta
 	WARN_IF_AUDIO_THREAD(true, IllegalAudioThreadOps::StringCreation);
 
 	auto currentThread = getMainController()->getKillStateHandler().getCurrentThread();
+
+	if (t == Task::Type::Compilation)
+		deactivateSleepUntilCompilation();
 
 	//if (t != Task::Type::Compilation && t != Task::Type::ReplEvaluation && isSleeping)
 	//	return;

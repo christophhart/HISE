@@ -430,6 +430,12 @@ var HiseJavascriptEngine::RootObject::FunctionCall::getResult(const Scope& s) co
 
 	try
 	{
+		if (parentCallWrapper != nullptr && parentCallWrapper->checkIfStale(functionIndex))
+		{
+			functionIndex = -1;
+			initialised = false;
+		}
+
 		if (!initialised)
 		{
 			initialised = true;
@@ -458,6 +464,16 @@ var HiseJavascriptEngine::RootObject::FunctionCall::getResult(const Scope& s) co
 #if ENABLE_SCRIPTING_BREAKPOINTS
 						constFunctionId = dot->child;
 #endif
+						if (functionIndex == -1)
+						{
+							if (auto cw = dynamic_cast<snex::SnexCallableObjectBase::CallWrapper*>(constObject))
+							{
+								auto ok = cw->getIndexAndNumArgsForSnexFunction(dot->child, functionIndex, numArgs);
+
+								if (ok)
+									parentCallWrapper = cw;
+							}
+						}
 
 						CHECK_CONDITION_WITH_LOCATION(functionIndex != -1, "function not found");
 						CHECK_CONDITION_WITH_LOCATION(numArgs == numExpectedArgs, "argument amount mismatch: " + String(arguments.size()) + ", Expected: " + String(numArgs));
@@ -483,6 +499,11 @@ var HiseJavascriptEngine::RootObject::FunctionCall::getResult(const Scope& s) co
 			if(constObject->wantsCurrentLocation())
 				constObject->setCurrentLocation(object->location.externalFile, object->location.getCharIndex());
 #endif
+
+			if (parentCallWrapper != nullptr)
+			{
+				return parentCallWrapper->call(functionIndex, var::NativeFunctionArgs(var(), parameters, numArgs));
+			}
 
 			return callWithCallstack(s, constObject, constFunctionId, functionIndex, parameters, numArgs);
 		}

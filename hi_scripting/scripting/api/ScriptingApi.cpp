@@ -1263,6 +1263,7 @@ struct ScriptingApi::Engine::Wrapper
 	API_METHOD_WRAPPER_1(Engine, createModulationMatrix);
 	API_METHOD_WRAPPER_0(Engine, createMacroHandler);
 	API_METHOD_WRAPPER_0(Engine, getWavetableList);
+	API_METHOD_WRAPPER_2(Engine, createSnexObject);
 	API_VOID_METHOD_WRAPPER_3(Engine, showYesNoWindow);
 	API_VOID_METHOD_WRAPPER_1(Engine, addModuleStateToUserPreset);
 	API_VOID_METHOD_WRAPPER_0(Engine, rebuildCachedPools);
@@ -1357,6 +1358,7 @@ parentMidiProcessor(dynamic_cast<ScriptBaseMidiProcessor*>(p))
 	ADD_API_METHOD_0(createMacroHandler);
 	ADD_API_METHOD_0(createBXLicenser);
 	ADD_API_METHOD_0(createNKSManager);
+	ADD_API_METHOD_2(createSnexObject);
   ADD_API_METHOD_1(loadNextUserPreset);
 	ADD_API_METHOD_1(loadPreviousUserPreset);
 	ADD_API_METHOD_1(isUserPresetReadOnly);
@@ -3487,6 +3489,11 @@ juce::var ScriptingApi::Engine::createModulationMatrix(String containerId)
 var ScriptingApi::Engine::createMacroHandler()
 {
 	return new ScriptingObjects::ScriptedMacroHandler(getScriptProcessor());
+}
+
+var ScriptingApi::Engine::createSnexObject(String fileName, String instanceId)
+{
+	return new ScriptingObjects::ScriptSnexObject(getScriptProcessor(), fileName, instanceId);
 }
 
 void ScriptingApi::Engine::dumpAsJSON(var object, String fileName)

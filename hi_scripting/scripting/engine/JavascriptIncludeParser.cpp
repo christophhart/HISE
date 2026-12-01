@@ -525,7 +525,7 @@ private:
 
 	static bool isIncludeMethod(const Identifier& id)
 	{
-		static const Array<Identifier> includeMethods("setStyleSheet", "setShader");
+		static const Array<Identifier> includeMethods("setStyleSheet", "setShader", "createSnexObject");
 		return includeMethods.contains(id);
 	}
 

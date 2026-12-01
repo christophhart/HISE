@@ -321,6 +321,8 @@ struct WeakCallbackHolder : private ScriptingObject
 
 		std::vector<UriLocation::WithExpression> callSites;
 
+		virtual snex::Callable createCallable() { throw UriError::fail("unimplemented callable conversion"); }
+
 	protected:
 
 		UriError lastResult;

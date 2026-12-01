@@ -358,7 +358,8 @@ class JavascriptProcessor :	public FileChangeListener,
 							public ProcessorWithDynamicExternalData,
 							public ApiProviderBase::Holder,
 							public WeakCallbackHolder::CallableObjectManager,
-							public scriptnode::DspNetwork::Holder
+							public scriptnode::DspNetwork::Holder,
+							public snex::SnexCallableObjectBase::Holder
 {
 public:
 
@@ -757,7 +758,13 @@ public:
 #endif
 
 	
-	
+	SnexCallableObjectBase::Factory* getSnexFactoryReference() { return snexFactory.get(); }
+
+	void addSnexSession(SnexSession::Ptr session);
+
+	SnexSession::Ptr getFirstSnexSession(const File& f);
+
+	SnexSession::Ptr getSnexSession(const UriLocation& baseLocation);
 
 protected:
 
@@ -806,6 +813,10 @@ protected:
 	
 
 private:
+
+	ReferenceCountedArray<SnexSession> snexSessions;
+
+	std::unique_ptr<SnexCallableObjectBase::Factory> snexFactory;
 
 	Array<PreprocessorFunction> preprocessorFunctions;
 	friend class ProjectImporter;

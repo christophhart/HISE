@@ -9,7 +9,6 @@
 #pragma once
 
 #include "../JuceLibraryCode/JuceHeader.h"
-#include "SnexSessionEditor.h"
 #include "PlaygroundCodeProvider.h"
 #include "PlaygroundTestController.h"
 #include "PlaygroundTaskRunner.h"
@@ -44,7 +43,7 @@ private:
 	PlaygroundCodeProvider* sourceProvider = nullptr;
 	std::unique_ptr<PlaygroundTestController> testController;
 	std::unique_ptr<PlaygroundTaskRunner> taskRunner;
-	std::unique_ptr<SnexSessionEditor> sessionEditor;
+	std::unique_ptr<snex::ui::SnexSessionEditor> sessionEditor;
 	OpenGLContext context;
     
 

@@ -552,7 +552,51 @@ namespace ScriptingObjects
 		var args[2];
 	};
 
-	
+	struct ScriptSnexObject: public ConstScriptingObject,
+							 public snex::SnexCallableObjectBase::CallWrapper
+	{
+		ScriptSnexObject(ProcessorWithScriptingContent* p, const String& filename, const String& instanceId);
+
+		Identifier getObjectName() const override { RETURN_STATIC_IDENTIFIER("SnexObject"); }
+
+		// ==================================================================================== Start of API Methods
+
+		/** Call this to add HiseScript callable objects to be invoked by the SNEX / C++ code. */
+		void bindCallback(String id, var callback);
+
+		/** Call this after you added all runtime functions. */
+		void finalise();
+
+		// ==================================================================================== End of API Methods
+
+	private:
+
+		String instanceId;
+
+		struct RuntimeCallback
+		{
+			RuntimeCallback(ScriptSnexObject& parent, const var& f, Callable& cb):
+			  callback(parent.getScriptProcessor(), &parent, f, cb.getNumArguments())
+			{
+				cb.callback = *this;
+			}
+
+			var operator()(const var::NativeFunctionArgs& args)
+			{
+				var rv;
+				callback.callSync(args, &rv);
+				return rv;
+			}
+
+			WeakCallbackHolder callback;
+		};
+
+		OwnedArray<RuntimeCallback> runtimeCallbacks;
+
+		struct Wrapper;
+
+		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ScriptSnexObject);
+	};
 
 	struct ScriptBackgroundTask : public ConstScriptingObject,
 								  public Thread

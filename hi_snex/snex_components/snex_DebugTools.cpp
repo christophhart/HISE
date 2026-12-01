@@ -99,7 +99,7 @@ void debug::ExternalTypeProvider::addTokens(mcl::TokenCollection::List& tokens)
 {
 	GlobalScope scope;
 	Compiler compiler(scope);
-	Types::SnexObjectDatabase::registerObjects(compiler, 2);
+	Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
 
 	StringArray names;
 	for (auto type : compiler.getNamespaceHandler().getComplexTypeList())
@@ -123,7 +123,7 @@ void debug::TemplateProvider::addTokens(mcl::TokenCollection::List& tokens)
 {
 	GlobalScope s;
 	Compiler c(s);
-	Types::SnexObjectDatabase::registerObjects(c, 2);
+	Types::SnexObjectDatabase::registerObjects(c, 2, {});
 
 	ApiDatabase::Instance db;
 

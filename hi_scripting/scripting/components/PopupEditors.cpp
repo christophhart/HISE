@@ -735,6 +735,15 @@ bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c
 					
 					if (auto cep = dynamic_cast<CodeEditorPanel*>(tc->getCurrentFloatingPanel()))
 					{
+						if (auto se = cep->getContent<snex::SnexSessionEditor>())
+						{
+							if (se->getEditor().editor.gotoLocation(l))
+							{
+								codeTabs->setCurrentTabIndex(i);
+								return true;
+							}
+						}
+
 						if (auto pe = cep->getContent<PopupIncludeEditor>())
 						{
 							if (pe->editor->editor.gotoLocation(l))
@@ -753,7 +762,7 @@ bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c
 				auto ed = ib.getContent<CodeEditorPanel>(newEditor);
 				ib.finalizeAndReturnRoot();
 
-				if (auto p = ProcessorHelpers::getFirstProcessorWithName(root->getMainController()->getMainSynthChain(), l.processorId))
+				if (auto p = ProcessorHelpers::getFirstProcessorWithName(root->getMainController()->getMainSynthChain(), l.getBaseProcessorId()))
 				{
 					ed->setCurrentProcessor(p);
 
@@ -766,6 +775,12 @@ bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c
 					if (index != -1)
 					{
 						ed->setContentWithUndo(p, index);
+
+						if (auto se = ed->getContent<snex::SnexSessionEditor>())
+						{
+							if (se->getEditor().editor.gotoLocation(l))
+								return true;
+						}
 
 						if (auto pe = ed->getContent<PopupIncludeEditor>())
 						{

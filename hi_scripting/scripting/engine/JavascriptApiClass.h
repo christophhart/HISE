@@ -310,6 +310,22 @@ struct VarTypeChecker
             return value < (uint16)TypedObject::AudioFile;
         }
 
+        snex::Types::ID getSnexTypeId() const
+        {
+            if (isPrimitive())
+            {
+                switch (asPrimitiveType())
+                {
+                case VarTypes::Integer:   return snex::Types::ID::Integer;
+                case VarTypes::Double:    return snex::Types::ID::Double;
+                case VarTypes::Undefined: return snex::Types::ID::Void;
+                case VarTypes::Buffer:    return snex::Types::ID::Block;
+                }
+            }
+
+            return Types::ID::Dynamic;
+        }
+
         TypedObject asComplexType() const
         {
             jassert(!isPrimitive());

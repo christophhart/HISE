@@ -648,6 +648,9 @@ public:
 		/** Creates a macro handler that lets you programmatically change the macro connections. */
 		var createMacroHandler();
 
+		/** Creates a SNEX object from the given filename. */
+		var createSnexObject(String fileName, String instanceId);
+
 		/** Exports an object as JSON. */
 		void dumpAsJSON(var object, String fileName);
 

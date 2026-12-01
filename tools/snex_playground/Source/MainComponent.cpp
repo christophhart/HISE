@@ -10,7 +10,6 @@
 #include "PlaygroundCodeProvider.cpp"
 #include "PlaygroundTestController.cpp"
 #include "PlaygroundTaskRunner.cpp"
-#include "SnexSessionEditor.cpp"
 
 using namespace juce;
 

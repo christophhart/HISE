@@ -167,6 +167,7 @@ using String = juce::String;
 #include "snex_components/snex_WorkbenchData.cpp"
 #include "snex_components/snex_ExtraComponents.cpp"
 #include "snex_components/snex_JitPlayground.cpp"
+#include "snex_components/snex_SnexSessionEditor.cpp"
 
 #endif
 

@@ -23,7 +23,7 @@ std::pair<bool, String> PlaygroundCodeProvider::getContent(const String& request
 
 bool PlaygroundCodeProvider::saveCode(const String& text)
 {
-	document.replaceAllContent(text);
+	
 	return true;
 }
 

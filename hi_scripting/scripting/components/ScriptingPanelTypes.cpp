@@ -53,6 +53,8 @@ Component* CodeEditorPanel::createContentComponent(int index)
 {
 	if (auto pe = getContent<PopupIncludeEditor>())
 		scaleFactor = pe->getEditor()->editor.transform.getScaleFactor();
+	else if (auto se = getContent<snex::ui::SnexSessionEditor>())
+		scaleFactor = se->getEditor().editor.transform.getScaleFactor();
 
 	auto p = dynamic_cast<JavascriptProcessor*>(getProcessor());
 
@@ -100,13 +102,61 @@ Component* CodeEditorPanel::createContentComponent(int index)
 
 		if (ef != nullptr)
 		{
-			
-
 			auto f = ef->getFile();
 			scriptPath = f.getFullPathName();
 
 			if (f.getFileExtension() == ".h")
 			{
+				auto jp = dynamic_cast<JavascriptProcessor*>(getProcessor());
+
+				if (auto s = jp->getFirstSnexSession(f))
+				{
+					auto se = new snex::ui::SnexSessionEditor(s, ef->getFileDocument(), f);
+					auto jtp = &getMainController()->getJavascriptThreadPool();
+
+					se->getEditor().loadSettings(PopupIncludeEditor::getPropertyFile());
+
+					auto& textEditor = se->getEditor().editor;
+					textEditor.getTextDocument().setExternalViewUndoManager(
+						getMainController()->getLocationUndoManager());
+					auto* mc = getMainController();
+					mc->getFontSizeChangeBroadcaster().addListener(textEditor,
+						[mc](mcl::TextEditor& e, float)
+						{
+							auto factor = mc->getGlobalCodeFontSize() / e.getFont().getHeight();
+							e.setScaleFactor(factor);
+						});
+					textEditor.onFocusChange = [mc, se, jp](bool isFocused, Component::FocusChangeType)
+					{
+						if (isFocused)
+						{
+							jp->checkOnFocusGain();
+							mc->setLastActiveEditor(&se->getEditor(),
+								CommonEditorFunctions::getCaretPos(&se->getEditor()));
+						}
+					};
+					if (scaleFactor != -1.0f)
+						textEditor.setScaleFactor(scaleFactor);
+
+					se->onCompileRequested = [ef, jp, s, jtp](const String& code)
+					{
+						jtp->addJob(JavascriptThreadPool::Task::Compilation, jp, [s, code](JavascriptProcessor* jp)
+						{
+							auto ok = s->compile(code);
+
+							if (!ok.wasOk())
+								return UriError::fail("compilation failed");
+							else
+								return UriError::ok();
+						});
+					};
+
+					se->addMouseListener(this, true);
+					mc->setLastActiveEditor(&se->getEditor(), CodeDocument::Position());
+					textEditor.grabKeyboardFocusAsync();
+					return se;
+				}
+
 				snex::ui::WorkbenchData* wb = new snex::ui::WorkbenchData();
 				wb->setUseFileAsContentSource(dynamic_cast<JavascriptProcessor*>(getProcessor())->getUriProcessorId(), f);
 				return new snex::SnexPlayground(wb);
@@ -298,7 +348,11 @@ void CodeEditorPanel::gotoLocation(Processor* p, const UriLocation& loc)
 			return;
 	}
 
-	if (auto c = getContent<PopupIncludeEditor>())
+	if (auto se = getContent<snex::ui::SnexSessionEditor>())
+	{
+		se->getEditor().editor.gotoLocation(loc);
+	}
+	else if (auto c = getContent<PopupIncludeEditor>())
 	{
 		PopupIncludeEditor::EditorType* editor = c->getEditor();
 
