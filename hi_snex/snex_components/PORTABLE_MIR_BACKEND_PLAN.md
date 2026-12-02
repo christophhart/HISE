@@ -31,10 +31,12 @@ external-data API changes, or callable-session garbage collection.
   function pointer. Templated struct labels use
   `FunctionData::toMirLabel(externalObjectType)`; other labels can use
   `FunctionData::toLabel()`. Do not assume one label format covers both.
-- `hi_snex/snex_library/snex_jit_NodeLibrary.cpp`: experimental
-  `NodeLibraryFunctionMap` and `function_labels` are prototypes in a SNEX
-  translation unit. `LibraryNode<T>` still injects native pointers into
-  `StructType`, constructs a `T` eagerly, and extracts parameter callbacks.
+- `hi_dsp_library/node_api/helpers/NativeNodeFunctionMap.h`: the lightweight
+  node-owned native map now covers registered core, math, and fx nodes. The
+  experimental `NodeLibraryFunctionMap` and `function_labels` were removed
+  from `hi_snex/snex_library/snex_jit_NodeLibrary.cpp`. `LibraryNode<T>` still
+  injects native pointers into `StructType`, constructs a `T` eagerly, and
+  extracts parameter callbacks.
 - `hi_snex/snex_library/snex_ExternalObjects.cpp`: library registration
   currently snapshots `Compiler::getFunctionMap()` into the MIR resolver.
   Moving node/type registration to a lazy phase must also update the point at
@@ -110,7 +112,7 @@ across each source above before claiming complete fixed-native parity.
    than every entry in the source function map, determine runtime needs.
    `PolyHandler_getVoiceIndexStatic_ip` and `PolyHandler_getSizeStatic_ip` are
    non-templated static functions handled separately by today's resolver.
-2. Harden `NodeLibraryFunctionMap` to produce the exact native `(label,
+2. Extend `NativeNodeFunctionMap` to produce the exact native `(label,
    pointer)` pairs. Include node constructors, destructors, optional callbacks,
    process and process-frame variants allowed by `ChannelConfig`, and each
    `setXXX` parameter setter. The callback pointer must match the wrapper
@@ -355,12 +357,16 @@ mean its associated parity or runtime milestone has passed.
 
 ### Stage 1: native function-map parity
 
-- [x] Add an initial label-and-pointer parity test against `Compiler::getFunctionMap()` for core gain and peak. It is still red because the prototype registry is incomplete.
+- [x] Add a label-and-pointer parity test against `Compiler::getFunctionMap()` for every registered core, math, and fx native node. The node-owned subset is green.
 - [x] Give non-templated native nodes distinct MIR labels for complex-argument overloads; verify peak's process and processFrame labels.
+- [x] Separate a complex MIR argument label from the following argument code; verify `math_table_setExternalData_vp_ExternalData_i` against the lightweight map.
+- [x] Re-enable `math::table`, `math::pack`, and `fx::reverb` in compiler registration and verify their label-and-pointer parity in the playground.
+- [x] Add an independent, lightweight node-owned map in `hi_dsp_library/node_api/helpers/NativeNodeFunctionMap.h` and `.cpp` and share the process wrappers with compiler registration. Verify all registered node callback labels, parameter names, allowed channels, constructors, destructors, and pointers in the playground.
+- [x] Keep the map API in the lightweight header and move node registrations into the DSP library implementation; retain an inline implementation include for `HI_EXPORT_DSP_LIBRARY`, whose unity source is skipped. Playground validation covers only the normal build path; the maintainer must validate the export configuration.
 - [x] Inventory registration sources and classify fixed native, inbuilt, session-bound, Console, and special resolver entries across the registered libraries (source-level inventory above; per-label parity remains open).
-- [ ] Move the native registry out of `snex_jit_NodeLibrary.cpp` without a SNEX compiler dependency.
-- [ ] Register every allowed node specialization, callback, channel variant, constructor, destructor, and normalized parameter setter with matching pointers and labels.
-- [ ] Expand parity tests to all fixed native registrations, duplicate labels, unsupported variants, and parameter normalization; make them pass.
+- [x] Retire the experimental `NodeLibraryFunctionMap`, its `function_labels`, and prototype-only debug checks in `snex_jit_NodeLibrary.cpp`; keep compiler-side type registration in `hi_snex`.
+- [ ] Extend the lightweight map beyond node-owned entries to any other fixed native imports required by portable MIR; keep compiler-only metadata and per-instance bindings out of it.
+- [ ] Expand parity tests beyond the green core/math/fx node subset to other fixed native imports, duplicate labels, and unsupported variants.
 - [ ] Run the full playground suite and review the registry boundary before switching callers.
 
 ### Stage 2: shared lazy registration
@@ -406,12 +412,13 @@ mean its associated parity or runtime milestone has passed.
 
 - [x] Preserve both C++ `DataReadLock` constructors' existing lock behavior. Rename the flag to `waitForLock`, flip the SNEX JIT wrapper to match, and test both C++ overloads and the JIT wrapper under write-lock contention. Existing SNEX behavior changes: false now tries, true waits.
 - [x] Add `--backend:JIT` and `--backend:interpreter` to the playground unit-test CLI and build script. These override defaults, not explicit backend selections.
-- [ ] Get stage 1 parity green and rerun the full suite with both default-backend overrides.
+- [x] Get core/math/fx node-owned parity green and run the full playground suite with both default-backend overrides.
+- [ ] Get parity green for all fixed native imports before stage 1 review.
 
 ## Delivery milestones and verification loop
 
-Work directly against the existing unstaged `NodeLibraryFunctionMap` changes;
-do not overwrite unrelated work. Within a playground-verifiable milestone,
+Keep unrelated unstaged work intact. The experimental `NodeLibraryFunctionMap`
+was retired once the node-owned parity test passed. Within a playground-verifiable milestone,
 write a focused failing test, implement the smallest change that makes it
 pass, run the relevant playground test groups, then run the full SNEX
 playground suite. Only request maintainer review at the milestone gate, unless

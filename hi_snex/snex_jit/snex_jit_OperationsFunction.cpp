@@ -1647,7 +1647,11 @@ String FunctionData::toMirLabel(const NamespacedIdentifier& objectType) const
 			complexType = mirComplexArgumentTypes[i];
 
 		if (objectType.isValid() && complexType.isNotEmpty())
+		{
 			label << "_" << toMirIdentifier(NamespacedIdentifier::fromString(complexType));
+			if (i + 1 < args.size())
+				label << "_";
+		}
 	}
 
 	return label;

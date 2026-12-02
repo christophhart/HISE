@@ -248,8 +248,10 @@ namespace prototypes
 #endif
 		};
 
-		template <typename ProcessDataType> static void process(void* obj, ProcessDataType* data) { static_cast<T*>(obj)->process(*data); }
-		template <typename FrameDataType> static void processFrame(void* obj, FrameDataType* data) { static_cast<T*>(obj)->processFrame(*data); };
+		template <typename PD> static void process(void* obj, PD* data) { static_cast<T*>(obj)->process(*data); }
+		template <typename PD> static void process_ref(void* obj, PD& data) { static_cast<T*>(obj)->process(data); }
+		template <typename FD> static void processFrame(void* obj, FD* data) { static_cast<T*>(obj)->processFrame(*data); }
+		template <typename FD> static void processFrame_ref(void* obj, FD& data) { static_cast<T*>(obj)->processFrame(data); }
 		static void reset(void* obj) { static_cast<T*>(obj)->reset(); }
 		static void handleHiseEvent(void* obj, HiseEvent* e) { static_cast<T*>(obj)->handleHiseEvent(*e); };
 		static void initialise(void* obj, ObjectWithValueTree* n) { static_cast<T*>(obj)->initialise(n); };

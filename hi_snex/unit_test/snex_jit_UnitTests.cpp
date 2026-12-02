@@ -4069,8 +4069,8 @@ private:
 
 	void testNativeNodeFunctionMapParity()
 	{
-		/** Setup: Register the core node library in the compiler and create the native map.
-		 *  Scenario: Compare core gain and peak labels and pointer identity in both maps.
+		/** Setup: Register core, math, and fx nodes with the compiler and lightweight native map.
+		 *  Scenario: Compare every registered node label and pointer identity in both maps.
 		 *  Expected: Every node-owned entry appears exactly once with the same pointer.
 		 */
 		beginTest("Native node function-map parity");
@@ -4079,15 +4079,22 @@ private:
 		Compiler compiler(memory);
 		LibraryBuilderBase::List libraries;
 		libraries.add(new CoreNodeLibrary(compiler, 2));
+		libraries.add(new MathNodeLibrary(compiler, 2));
+		libraries.add(new FxNodeLibrary(compiler, 2));
 		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
 
-		Types::NodeLibraryFunctionMap nativeMap;
+		scriptnode::NativeNodeFunctionMap nativeMap;
+		nativeMap.registerStandardNodes();
+
 		std::map<String, void*> expected;
 
 		for (const auto& entry : compiler.getFunctionMap())
 		{
 			if (!entry.label.startsWith("core_gain_") &&
-				!entry.label.startsWith("core_peak_"))
+				!entry.label.startsWith("core_oscillator_") &&
+				!entry.label.startsWith("core_peak_") &&
+				!entry.label.startsWith("math_") &&
+				!entry.label.startsWith("fx_"))
 				continue;
 
 			auto inserted = expected.emplace(entry.label, entry.function);
@@ -4095,12 +4102,15 @@ private:
 				"Conflicting compiler pointer: " + entry.label);
 		}
 
-		expect(expected.size() > 0, "No core node functions found in compiler map");
+		expect(expected.size() > 0, "No native node functions found in compiler map");
+		expect(expected.find("math_table_setExternalData_vp_ExternalData_i") != expected.end(),
+			"Complex argument labels must separate the following integer argument");
+		expect(expected.find("math_table_setExternalData_vp_ExternalDatai") == expected.end(),
+			"The ambiguous complex argument label must not remain");
 
 		for (const auto& entry : expected)
 		{
-			auto id = Identifier(entry.first);
-			auto found = nativeMap.getEntries().find(id);
+			auto found = nativeMap.getEntries().find(entry.first);
 			expect(found != nativeMap.getEntries().end(), "Missing native label: " + entry.first);
 			if (found != nativeMap.getEntries().end())
 				expect(found->second == entry.second, "Wrong native pointer: " + entry.first);
@@ -4108,8 +4118,8 @@ private:
 
 		for (const auto& entry : nativeMap.getEntries())
 		{
-			auto found = expected.find(entry.first.toString());
-			expect(found != expected.end(), "Unexpected native label: " + entry.first.toString());
+			auto found = expected.find(entry.first);
+			expect(found != expected.end(), "Unexpected native label: " + entry.first);
 		}
 	}
 

@@ -38,6 +38,7 @@
 #if HI_EXPORT_DSP_LIBRARY
 #else
 #include "hi_dsp_library.h"
+#include "node_api/helpers/NativeNodeFunctionMap.cpp"
 
 #include "dywapitchtrack/dywapitchtrack.h"
 #include "dywapitchtrack/dywapitchtrack.c"
