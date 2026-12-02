@@ -1,0 +1,123 @@
+namespace scriptnode
+{
+
+#if HI_EXPORT_DSP_LIBRARY
+inline
+#endif
+void NativeBuiltinFunctionMap::registerStandardFunctions()
+{
+	const auto add = [this](const juce::String& label, void* pointer)
+	{
+		auto result = entries.emplace(label, pointer);
+		jassert(result.second || result.first->second == pointer);
+	};
+
+	add("DataReadLock_DataReadLock_vpi", (void*)NativeDataReadLock::Wrappers::constructor);
+	add("DataReadLock__destDataReadLock_v", (void*)NativeDataReadLock::Wrappers::destructor);
+	add("DataReadLock_isLocked_i", (void*)NativeDataReadLock::Wrappers::isLocked);
+
+	add("ModValue_getChangedValue_id", (void*)snex::NativeModValueWrappers::getChangedValue);
+	add("ModValue_getModValue_d", (void*)snex::NativeModValueWrappers::getModValue);
+	add("ModValue_setModValue_vd", (void*)snex::NativeModValueWrappers::setModValue);
+	add("ModValue_setModValueIfChanged_vd", (void*)snex::NativeModValueWrappers::setModValueIfChanged);
+
+	add("HiseEvent_clear_v", (void*)NativeHiseEventWrappers::clear);
+	add("HiseEvent_getChannel_i", (void*)NativeHiseEventWrappers::getChannel);
+	add("HiseEvent_getEventId_i", (void*)NativeHiseEventWrappers::getEventId);
+	add("HiseEvent_getFrequency_d", (void*)NativeHiseEventWrappers::getFrequency);
+	add("HiseEvent_getNoteNumber_i", (void*)NativeHiseEventWrappers::getNoteNumber);
+	add("HiseEvent_getTimeStamp_i", (void*)NativeHiseEventWrappers::getTimeStamp);
+	add("HiseEvent_getVelocity_i", (void*)NativeHiseEventWrappers::getVelocity);
+	add("HiseEvent_isEmpty_i", (void*)NativeHiseEventWrappers::isEmpty);
+	add("HiseEvent_isNoteOn_i", (void*)NativeHiseEventWrappers::isNoteOn);
+	add("HiseEvent_setChannel_vi", (void*)NativeHiseEventWrappers::setChannel);
+	add("HiseEvent_setNoteNumber_vi", (void*)NativeHiseEventWrappers::setNoteNumber);
+	add("HiseEvent_setVelocity_vi", (void*)NativeHiseEventWrappers::setVelocity);
+
+#define REGISTER_RAMP(name, type, code) \
+	add(name "_advance_" code, (void*)snex::NativeRampWrappers<type>::advance); \
+	add(name "_get_" code, (void*)snex::NativeRampWrappers<type>::get); \
+	add(name "_isActive_i", (void*)snex::NativeRampWrappers<type>::isActive); \
+	add(name "_prepare_vdd", (void*)snex::NativeRampWrappers<type>::prepare); \
+	add(name "_reset_v", (void*)snex::NativeRampWrappers<type>::reset); \
+	add(name "_set_v" code, (void*)snex::NativeRampWrappers<type>::set);
+
+	REGISTER_RAMP("sfloat", float, "f")
+	REGISTER_RAMP("sdouble", double, "d")
+#undef REGISTER_RAMP
+
+	add("ExternalData_getMonoSample_ipp", (void*)snex::ExternalData::getXYZData<1>);
+	add("ExternalData_getStereoSample_ipp", (void*)snex::ExternalData::getXYZData<2>);
+	add("ExternalData_referBlockTo_vpi", (void*)snex::NativeExternalDataWrappers::referTo);
+	add("ExternalData_setDisplayedValue_vd", (void*)snex::NativeExternalDataWrappers::setDisplayValueStatic);
+
+	add("MonoSample_clear_v", (void*)snex::NativeSampleDataWrappers::clear<1>);
+	add("MonoSample_fromHiseEvent_vp", (void*)snex::NativeSampleDataWrappers::fromHiseEventStatic<1>);
+	add("StereoSample_clear_v", (void*)snex::NativeSampleDataWrappers::clear<2>);
+	add("StereoSample_fromHiseEvent_vp", (void*)snex::NativeSampleDataWrappers::fromHiseEventStatic<2>);
+
+	add("ProcessDataDyn_getNumChannels_i", (void*)snex::Types::NativeProcessDataWrappers::getDynamicNumChannels);
+
+	add("ExternalFunction_init_vpi", (void*)snex::NativeExternalFunctionWrappers::init);
+	add("ExternalFunction_ping_vd", (void*)snex::NativeExternalFunctionWrappers::ping<double>);
+	add("ExternalFunction_ping_vf", (void*)snex::NativeExternalFunctionWrappers::ping<float>);
+	add("ExternalFunction_ping_vi", (void*)snex::NativeExternalFunctionWrappers::ping<int>);
+	add("ExternalFunction_ping_vp", (void*)snex::NativeExternalFunctionWrappers::pingVoid);
+
+#define MATH_1(T, C, N) add("Math_" #N "_" C C, (void*)static_cast<T(*)(T)>(snex::hmath::N));
+#define MATH_2(T, C, N) add("Math_" #N "_" C C C, (void*)static_cast<T(*)(T, T)>(snex::hmath::N));
+#define MATH_3(T, C, N) add("Math_" #N "_" C C C C, (void*)static_cast<T(*)(T, T, T)>(snex::hmath::N));
+#define MATH_PRED(T, C, N) add("Math_" #N "_i" C, (void*)static_cast<int(*)(T)>(snex::hmath::N));
+
+	add("Math_peak_fp", (void*)snex::hmath::peakStatic);
+
+	MATH_1(int, "i", abs)
+	MATH_2(int, "i", min)
+	MATH_2(int, "i", max)
+	MATH_2(int, "i", fmod)
+	MATH_2(int, "i", wrap)
+	MATH_3(int, "i", range)
+
+#define MATH_REAL(T, C) \
+	MATH_1(T, C, sin) MATH_1(T, C, asin) MATH_1(T, C, cos) MATH_1(T, C, acos) \
+	MATH_1(T, C, sinh) MATH_1(T, C, cosh) MATH_1(T, C, tan) MATH_1(T, C, tanh) \
+	MATH_1(T, C, atan) MATH_1(T, C, atanh) MATH_1(T, C, log) MATH_1(T, C, log10) \
+	MATH_1(T, C, exp) MATH_1(T, C, sqr) MATH_1(T, C, sqrt) MATH_1(T, C, ceil) \
+	MATH_1(T, C, floor) MATH_1(T, C, round) MATH_1(T, C, sanitize) \
+	MATH_1(T, C, fastsin) MATH_1(T, C, fastsinh) MATH_1(T, C, fastcos) \
+	MATH_1(T, C, fastcosh) MATH_1(T, C, fasttanh) MATH_1(T, C, fasttan) \
+	MATH_1(T, C, fastexp) MATH_1(T, C, db2gain) MATH_1(T, C, gain2db) \
+	MATH_1(T, C, sign) MATH_1(T, C, abs) MATH_1(T, C, sig2mod) \
+	MATH_1(T, C, mod2sig) \
+	MATH_PRED(T, C, isinf) MATH_PRED(T, C, isnan) \
+	MATH_2(T, C, pow) MATH_2(T, C, fmod) MATH_2(T, C, min) \
+	MATH_2(T, C, max) MATH_2(T, C, wrap) \
+	MATH_3(T, C, map) MATH_3(T, C, norm) MATH_3(T, C, range) \
+	MATH_3(T, C, smoothstep)
+
+	MATH_REAL(double, "d")
+	MATH_REAL(float, "f")
+	add("Math_randomDouble_d", (void*)snex::hmath::randomDouble);
+	add("Math_random_f", (void*)snex::hmath::random);
+
+	using ScalarFunc = void*(*)(void*, float);
+	using VectorFunc = void*(*)(void*, void*);
+#define MATH_SCALAR(N) add("Math_" #N "_ppf", (void*)(ScalarFunc)snex::hmath::N);
+#define MATH_VECTOR(N) add("Math_" #N "_ppp", (void*)(VectorFunc)snex::hmath::N);
+	MATH_SCALAR(vmuls)
+	MATH_SCALAR(vadds)
+	MATH_SCALAR(vmovs)
+	MATH_VECTOR(vmul)
+	MATH_VECTOR(vadd)
+	MATH_VECTOR(vsub)
+	MATH_VECTOR(vmov)
+#undef MATH_VECTOR
+#undef MATH_SCALAR
+#undef MATH_REAL
+#undef MATH_PRED
+#undef MATH_3
+#undef MATH_2
+#undef MATH_1
+}
+
+} // namespace scriptnode

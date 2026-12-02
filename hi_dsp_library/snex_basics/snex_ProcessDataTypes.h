@@ -408,7 +408,13 @@ struct ProcessDataDyn: public InternalData
 	}
 };
 
-
+struct NativeProcessDataWrappers
+{
+	static int getDynamicNumChannels(ProcessDataDyn* data)
+	{
+		return data->getNumChannels();
+	}
+};
 
 /** @internal This helper class takes a process data type and allows chunk-wise processing.
 

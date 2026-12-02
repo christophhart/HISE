@@ -82,7 +82,7 @@ label, so conflicting labels cannot be treated as valid overloads.
 |--------|---------------------------------|--------------------|
 | GlobalScope math | `registerFunctionsToNamespaceHandler()` adds `MathFunctions`; `MathFunctions` provides fixed `hmath` pointers for scalar overloads and `Math.peak`, alongside inliners and constants. `GlobalScope::getMap()` includes its registered classes. | Fixed native candidates, but only imported calls need resolver entries. Constants and inliner-only functions need no native entry. |
 | GlobalScope object classes | The scope starts with `ConsoleFunctions` and adds `JitCallableObject` instances via `registerObjectFunction()`. Their `FunctionData.object` points at the registered instance; HiseScript/Host functions can be registered this way. | Session-owned bindings. Do not copy their object pointers into the shared map. Console is removed on the portable export path by `NoDebugCalls`. |
-| Inbuilt function class | `InbuiltTypeLibraryBuilder::registerBuiltInFunctions()` calls `Compiler::initInbuildFunctions()` and adds range inliners. The compiler's inbuilt function class is a separate map source, not part of `GlobalScope::getMap()`. | Classify pointer-bearing helpers separately from inliner-only functions. Do not omit this map when checking imports. |
+| Inbuilt function class | `InbuiltTypeLibraryBuilder::registerBuiltInFunctions()` calls `Compiler::initInbuildFunctions()` and adds range inliners. The compiler's inbuilt function class is a separate map source, not part of `GlobalScope::getMap()`; its current constructor contributes no pointer-bearing entries. | Keep checking this source as registrations change. Inliner-only functions need no native entry. |
 | Always-registered complex types | `InbuiltTypeLibraryBuilder` registers ramps, oscillator process data, prepare specs, events, sample data, external data/locks/functions, `ModValue`, `ProcessData` variants, external-data templates, and `PolyData`. `IndexLibrary` also registers its types. Examples of native entries include `DataReadLock` constructor/destructor/isLocked, `ProcessDataDyn::getNumChannels`, event/external-data helpers, and any pointer-bearing instantiated templates. | Fixed native candidates outside the node-owned subset. Template instantiation and channel capacity affect the actual map; inliner-only definitions are not native entries. |
 | Included `math`, `core`, `fx` node libraries | `parseIncludes()` selects libraries; `LibraryNode<T>` registers wrappers, optional methods, allowed channel callbacks, constructors/destructors, and discovered parameter setters. `math::map` and `core::peak` are non-templated; other registered nodes use `<1>` and `<NUM_POLYPHONIC_VOICES>`. `core::gain` allows mono, stereo, and dynamic data; `core::oscillator` only mono; `fx::haas` only stereo; others default to mono and stereo. | Node-owned fixed entries targeted by the first parity comparison. Use the actual injected wrappers, not the node's member functions. |
 | Included `data`, `container`, `wrap` libraries | `data` registers base types; `container` registers chain/split builders; `wrap` registers forwarding, fixed-channel, block, frame, modulation, event, node, and core MIDI builders. Many definitions are inliners or created on template instantiation; `wrap` also injects native noop callback pointers. | Inspect the pointer-bearing instantiated complex types separately; do not assume every template definition yields an entry or that all entries belong to `LibraryNode<T>`. |
@@ -97,8 +97,12 @@ instantiated or session-bound objects are registered. For portable exports,
 compare emitted imports with this map and reject unrelocated object literals;
 a fixed function pointer does not make an embedded object address portable.
 
-The initial parity test covers `core::gain` and `core::peak` only. Extend it
-across each source above before claiming complete fixed-native parity.
+The node-owned parity test covers every registered core, math, and fx node.
+The separate builtin map covers all pointer-bearing entries from default
+registration except Console: Math, `DataReadLock`, `ModValue`, `HiseEvent`,
+ramps, sample/external data, `ProcessDataDyn`, and `ExternalFunction`.
+Program-instantiated types and selected data/container/wrap libraries still
+need separate import and parity checks before claiming full fixed-native parity.
 
 ## 1. Prove native function-map parity
 
@@ -365,7 +369,8 @@ mean its associated parity or runtime milestone has passed.
 - [x] Keep the map API in the lightweight header and move node registrations into the DSP library implementation; retain an inline implementation include for `HI_EXPORT_DSP_LIBRARY`, whose unity source is skipped. Playground validation covers only the normal build path; the maintainer must validate the export configuration.
 - [x] Inventory registration sources and classify fixed native, inbuilt, session-bound, Console, and special resolver entries across the registered libraries (source-level inventory above; per-label parity remains open).
 - [x] Retire the experimental `NodeLibraryFunctionMap`, its `function_labels`, and prototype-only debug checks in `snex_jit_NodeLibrary.cpp`; keep compiler-side type registration in `hi_snex`.
-- [ ] Extend the lightweight map beyond node-owned entries to any other fixed native imports required by portable MIR; keep compiler-only metadata and per-instance bindings out of it.
+- [x] Add a separate native builtin map next to the node map; move fixed wrappers for locks, modulation, events, ramps, samples, external data/functions, and dynamic process data to `hi_dsp_library`. Register and parity-check every default pointer-bearing import outside Console, including Math. Keep compiler type metadata in `hi_snex`.
+- [ ] Extend parity to fixed native imports introduced by instantiated templates and selected data/container/wrap libraries; keep compiler-only metadata and per-instance bindings out of the shared map.
 - [ ] Expand parity tests beyond the green core/math/fx node subset to other fixed native imports, duplicate labels, and unsupported variants.
 - [ ] Run the full playground suite and review the registry boundary before switching callers.
 

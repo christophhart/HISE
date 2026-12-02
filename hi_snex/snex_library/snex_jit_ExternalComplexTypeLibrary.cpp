@@ -777,11 +777,6 @@ void InbuiltTypeLibraryBuilder::createExternalDataTemplates()
 	});
 }
 
-static int getDynamicProcessDataNumChannels(ProcessDataDyn* data)
-{
-	return data->getNumChannels();
-}
-
 static void createProcessDataMembers(NamespaceHandler* handler, StructType* pType, int numChannels, bool hasFixChannels)
 {
 	auto blockType = TypeInfo(handler->getAliasType(NamespacedIdentifier("block")));
@@ -919,7 +914,7 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 		pType->addJitCompiledMemberFunction(numChannelF);
 
 		if (!hasFixChannels)
-			pType->injectMemberFunctionPointer(numChannelF, (void*)getDynamicProcessDataNumChannels);
+			pType->injectMemberFunctionPointer(numChannelF, (void*)NativeProcessDataWrappers::getDynamicNumChannels);
 	}
 
 	{

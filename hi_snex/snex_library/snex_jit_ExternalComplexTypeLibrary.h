@@ -45,15 +45,7 @@ template <typename T> struct RampWrapper
 
 	RampWrapper() {};
 
-	struct Wrapper
-	{
-		JIT_MEMBER_WRAPPER_0(void, Type, reset);
-		JIT_MEMBER_WRAPPER_1(void, Type, set, T);
-		JIT_MEMBER_WRAPPER_0(T, Type, advance);
-		JIT_MEMBER_WRAPPER_0(T, Type, get);
-		JIT_MEMBER_WRAPPER_2(void, Type, prepare, double, double);
-		JIT_MEMBER_WRAPPER_0(int, Type, isActive);
-	};
+	using Wrapper = snex::NativeRampWrappers<T>;
 
 
 	static ComplexType::Ptr createComplexType(Compiler& c, const Identifier& id);
@@ -65,24 +57,7 @@ template struct RampWrapper<double>;
 
 struct EventWrapper
 {
-	struct Wrapper
-	{
-		JIT_MEMBER_WRAPPER_0(int, HiseEvent, getNoteNumber);
-		JIT_MEMBER_WRAPPER_0(int, HiseEvent, getVelocity);
-		JIT_MEMBER_WRAPPER_0(int, HiseEvent, getChannel);
-		JIT_MEMBER_WRAPPER_1(void, HiseEvent, setVelocity, int);
-		JIT_MEMBER_WRAPPER_1(void, HiseEvent, setChannel, int);
-		JIT_MEMBER_WRAPPER_1(void, HiseEvent, setNoteNumber, int);
-		JIT_MEMBER_WRAPPER_0(int, HiseEvent, getTimeStamp);
-		JIT_MEMBER_WRAPPER_0(int, HiseEvent, isNoteOn);
-		JIT_MEMBER_WRAPPER_0(double, HiseEvent, getFrequency);
-		JIT_MEMBER_WRAPPER_0(int, HiseEvent, isEmpty);
-		JIT_MEMBER_WRAPPER_0(void, HiseEvent, clear);
-		JIT_MEMBER_WRAPPER_0(int, HiseEvent, getEventId);
-
-
-#define JIT_MEMBER_WRAPPER_0(R, C, N)					  static R N(void* o) { return static_cast<C*>(o)->N(); };
-	};
+	using Wrapper = scriptnode::NativeHiseEventWrappers;
 
 	static ComplexType::Ptr createComplexType(Compiler& c, const Identifier& id);
 };
@@ -92,148 +67,34 @@ struct PrepareSpecsJIT : public PrepareSpecs
 	static ComplexType::Ptr createComplexType(Compiler& c, const Identifier& id);
 };
 
-struct DataReadLockJIT
+struct DataReadLockJIT : public scriptnode::NativeDataReadLock
 {
-	struct Wrappers
-	{
-		static void constructor(void* obj, void* externalData, int waitForLock)
-		{
-			if (auto thisPtr = static_cast<DataReadLockJIT*>(obj))
-			{
-				auto ed = static_cast<ExternalData*>(externalData);
-				auto cd = ed->obj;
-
-				thisPtr->complexDataPtr = cd;
-
-				if (cd != nullptr)
-				{
-					if (waitForLock)
-						thisPtr->holdsLock = (int)cd->getDataLock().enterReadLock();
-					else
-						thisPtr->holdsLock = (int)cd->getDataLock().enterTryReadLock();
-				}
-			}
-		}
-
-		static void destructor(void* obj)
-		{
-			if (auto thisPtr = static_cast<DataReadLockJIT*>(obj))
-			{
-				if (auto cd = static_cast<ComplexDataUIBase*>(thisPtr->complexDataPtr))
-				{
-					bool holdsLock = thisPtr->holdsLock > 0;
-					cd->getDataLock().exitReadLock(holdsLock);
-				}
-			}
-		}
-        
-        static int isLocked(void* obj)
-        {
-            if (auto thisPtr = static_cast<DataReadLockJIT*>(obj))
-            {
-                return thisPtr->holdsLock;
-            }
-            
-            return false;
-        }
-	};
-
 	static ComplexType::Ptr createComplexType(Compiler& c, const Identifier& id);
-
-	void* complexDataPtr = nullptr;
-	int holdsLock = 0;
 };
+
+static_assert(sizeof(DataReadLockJIT) == sizeof(scriptnode::NativeDataReadLock),
+	"The SNEX DataReadLock storage must match its native callbacks");
 
 struct SampleDataJIT : public MonoSample
 {
 	static ComplexType::Ptr createComplexType(Compiler& c, const Identifier& id);
-
-	template <int C> static void clear(void* obj)
-	{
-		auto typed = static_cast<SampleData<C>*>(obj);
-		typed->clear();
-	}
-
-	template <int C> static void fromHiseEventStatic(void* obj, HiseEvent* e)
-	{
-		auto typed = static_cast<SampleData<C>*>(obj);
-		typed->fromHiseEvent(*e);
-	}
 };
 
 struct ExternalDataJIT : public ExternalData
 {
-	static void referTo(void* obj, block& b, int index)
-	{
-		static_cast<ExternalData*>(obj)->referBlockTo(b, index);
-	}
-
-	static void setDisplayValueStatic(void* obj, double value)
-	{
-		static_cast<ExternalData*>(obj)->setDisplayedValue(value);
-	}
-
 	static ComplexType::Ptr createComplexType(Compiler& c, const Identifier& id);
 };
 
 struct ExternalFunctionJIT: public ExternalFunction
 {
-    struct Wrapper
-    {
-	    static void init(void* obj, void* map, int index)
-	    {
-            if(auto t = static_cast<ExternalFunction*>(obj))
-            {
-                if(auto m = static_cast<ExternalFunctionMap*>(map))
-					t->init(*m, index);
-            }
-	    }
-
-		static void pingVoid(void* r, void* value)
-	    {
-			// This needs to convert it to an VariableStorage explicitely
-		    auto t = static_cast<ExternalFunction*>(r);
-			t->ping(VariableStorage(value));
-	    }
-
-        template <typename T> static void ping(void* r, T value)
-	    {
-			auto t = static_cast<ExternalFunction*>(r);
-	    	t->ping(value);
-	    }
-    };
+	using Wrapper = snex::NativeExternalFunctionWrappers;
 
     static ComplexType::Ptr createComplexType(Compiler& c, const Identifier& id);
 };
 
 struct ModValueJit : public ModValue
 {
-	struct Wrapper
-	{
-		static int getChangedValue(void* obj, double* d)
-		{
-			auto typed = static_cast<ModValue*>(obj);
-			return (int)typed->getChangedValue(*d);
-		}
-
-		static double getModValue(void *obj)
-		{ 
-			auto typed = static_cast<ModValue*>(obj);
-			return (double)typed->modValue; 
-		}
-
-		static void setModValue(void* obj, double newValue)
-		{
-			auto typed = static_cast<ModValue*>(obj);
-			typed->setModValue(newValue);
-		}
-		
-		static void setModValueIfChanged(void* obj, double newValue)
-		{
-			auto typed = static_cast<ModValue*>(obj);
-			typed->setModValueIfChanged(newValue);
-		}
-	};
+	using Wrapper = snex::NativeModValueWrappers;
 
 	static ComplexType::Ptr createComplexType(Compiler& c, const Identifier& id);
 };

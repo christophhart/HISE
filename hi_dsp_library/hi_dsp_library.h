@@ -246,11 +246,14 @@ Set this to 1 if you want to embed the libraries created with this module into y
 #include "dsp_nodes/FXNodes_impl.h"
 
 #include "node_api/helpers/NativeNodeFunctionMap.h"
+#include "node_api/helpers/NativeBuiltinWrappers.h"
+#include "node_api/helpers/NativeBuiltinFunctionMap.h"
 
 // Include these files in the header because the external functions won't get linked when in another object file...
 #if HI_EXPORT_DSP_LIBRARY
 // Exported DSP libraries include implementations here instead of compiling hi_dsp_library_01.cpp.
 #include "node_api/helpers/NativeNodeFunctionMap.cpp"
+#include "node_api/helpers/NativeBuiltinFunctionMap.cpp"
 #include "dsp_library/DspBaseModule.cpp"
 
 #include "dsp_library/HiseLibraryHeader.h"

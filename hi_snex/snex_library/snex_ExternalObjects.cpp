@@ -282,9 +282,9 @@ snex::jit::ComplexType::Ptr SampleDataJIT::createComplexType(Compiler& c, const 
 		st->addJitCompiledMemberFunction(fhe);
 
 		if (isMono)
-			st->injectMemberFunctionPointer(fhe, (void*)fromHiseEventStatic<1>);
+			st->injectMemberFunctionPointer(fhe, (void*)NativeSampleDataWrappers::fromHiseEventStatic<1>);
 		else
-			st->injectMemberFunctionPointer(fhe, (void*)fromHiseEventStatic<2>);
+			st->injectMemberFunctionPointer(fhe, (void*)NativeSampleDataWrappers::fromHiseEventStatic<2>);
 	}
 
 	{
@@ -295,9 +295,9 @@ snex::jit::ComplexType::Ptr SampleDataJIT::createComplexType(Compiler& c, const 
 		st->addJitCompiledMemberFunction(cf);
 
 		if (isMono)
-			st->injectMemberFunctionPointer(cf, (void*)clear<1>);
+			st->injectMemberFunctionPointer(cf, (void*)NativeSampleDataWrappers::clear<1>);
 		else
-			st->injectMemberFunctionPointer(cf, (void*)clear<2>);
+			st->injectMemberFunctionPointer(cf, (void*)NativeSampleDataWrappers::clear<2>);
 	}
 	
 
@@ -390,7 +390,7 @@ snex::jit::ComplexType::Ptr ExternalDataJIT::createComplexType(Compiler& c, cons
 	rf.returnType = TypeInfo(Types::ID::Void);
 	
 	st->addJitCompiledMemberFunction(rf);
-	st->injectMemberFunctionPointer(rf, (void*)referTo);
+	st->injectMemberFunctionPointer(rf, (void*)NativeExternalDataWrappers::referTo);
 
 	FunctionData df;
 	df.id = st->id.getChildId("setDisplayedValue");
@@ -400,7 +400,7 @@ snex::jit::ComplexType::Ptr ExternalDataJIT::createComplexType(Compiler& c, cons
 	
 
 	st->addJitCompiledMemberFunction(df);
-	st->injectMemberFunctionPointer(df, (void*)setDisplayValueStatic);
+	st->injectMemberFunctionPointer(df, (void*)NativeExternalDataWrappers::setDisplayValueStatic);
 	
 	FunctionData xyz;
 	xyz.id = st->id.getChildId("isXYZ");

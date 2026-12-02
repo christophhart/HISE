@@ -39,6 +39,7 @@
 #else
 #include "hi_dsp_library.h"
 #include "node_api/helpers/NativeNodeFunctionMap.cpp"
+#include "node_api/helpers/NativeBuiltinFunctionMap.cpp"
 
 #include "dywapitchtrack/dywapitchtrack.h"
 #include "dywapitchtrack/dywapitchtrack.c"

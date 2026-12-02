@@ -379,6 +379,24 @@ private:
 
 using ExternalFunction = ExternalFunctionMap::Reference;
 
+struct NativeExternalFunctionWrappers
+{
+	static void init(void* obj, void* map, int index)
+	{
+		if (auto t = static_cast<ExternalFunction*>(obj))
+			if (auto m = static_cast<ExternalFunctionMap*>(map))
+				t->init(*m, index);
+	}
 
+	static void pingVoid(void* obj, void* value)
+	{
+		static_cast<ExternalFunction*>(obj)->ping(VariableStorage(value));
+	}
+
+	template <typename T> static void ping(void* obj, T value)
+	{
+		static_cast<ExternalFunction*>(obj)->ping(value);
+	}
+};
 
 }

@@ -656,6 +656,7 @@ public:
 		testFailedRootNodeCompilation();
 		testNativeNodeOverloadLabels();
 		testNativeNodeFunctionMapParity();
+		testNativeBuiltinFunctionMapParity();
 		testDataReadLockTryReadParity();
 
 		beginTest("SNEX to C++ keyword conversion");
@@ -785,6 +786,10 @@ public:
 		expectEquals(callableSession->getObject()["second"].call<int>(4), 7);
 		callableSession->clearRuntimeCallables();
 		expect(callableWrapper.checkIfStale(secondIndex));
+		// The owner, not SnexSession, deregisters the function classes it added to the scope.
+		expect(callableSession->getGlobalScope().getGlobalFunctionClass(snex::NamespacedIdentifier("HiseScript"))
+			== runtimeRegistration);
+		callableSession->getGlobalScope().deregisterObject(snex::NamespacedIdentifier("HiseScript"));
 		expect(callableSession->getGlobalScope().getGlobalFunctionClass(snex::NamespacedIdentifier("HiseScript")) == nullptr);
 		expect(callableWrapper.getFunctionIds().isEmpty());
 		callableCode.setValue("int replacement(int input) { return input + 5; }");
@@ -4121,6 +4126,59 @@ private:
 			auto found = expected.find(entry.first);
 			expect(found != expected.end(), "Unexpected native label: " + entry.first);
 		}
+	}
+
+	void testNativeBuiltinFunctionMapParity()
+	{
+		/** Setup: Register the always-available compiler types and the fixed native builtin map.
+		 *  Scenario: Compare fixed Math and always-registered complex-type labels and pointers.
+		 *  Expected: The map contains exactly the same callbacks as the compiler.
+		 */
+		beginTest("Native builtin function-map parity");
+
+		GlobalScope memory;
+		Compiler compiler(memory);
+		LibraryBuilderBase::List libraries;
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+
+		scriptnode::NativeBuiltinFunctionMap nativeMap;
+		nativeMap.registerStandardFunctions();
+
+		std::map<String, void*> expected;
+
+		for (const auto& entry : compiler.getFunctionMap())
+		{
+			if (!entry.label.startsWith("DataReadLock_") && !entry.label.startsWith("ModValue_") &&
+				!entry.label.startsWith("HiseEvent_") && !entry.label.startsWith("sfloat_") &&
+				!entry.label.startsWith("sdouble_") && !entry.label.startsWith("ExternalData_") &&
+				!entry.label.startsWith("MonoSample_") && !entry.label.startsWith("StereoSample_") &&
+				!entry.label.startsWith("ProcessDataDyn_") && !entry.label.startsWith("ExternalFunction_") &&
+				!entry.label.startsWith("Math_"))
+				continue;
+
+			auto inserted = expected.emplace(entry.label, entry.function);
+			expect(inserted.second || inserted.first->second == entry.function,
+				"Conflicting compiler pointer: " + entry.label);
+		}
+
+		expect(expected.size() > 100, "Missing fixed Math or complex-type functions in compiler map");
+
+		StringArray unclassified;
+		for (const auto& entry : compiler.getFunctionMap())
+			if (expected.find(entry.label) == expected.end() && !entry.label.startsWith("Console_"))
+				unclassified.addIfNotAlreadyThere(entry.label);
+		expect(unclassified.isEmpty(), "Unclassified builtin labels: " + unclassified.joinIntoString(", "));
+
+		for (const auto& entry : expected)
+		{
+			auto found = nativeMap.getEntries().find(entry.first);
+			expect(found != nativeMap.getEntries().end(), "Missing builtin label: " + entry.first);
+			if (found != nativeMap.getEntries().end())
+				expect(found->second == entry.second, "Wrong builtin pointer: " + entry.first);
+		}
+
+		for (const auto& entry : nativeMap.getEntries())
+			expect(expected.find(entry.first) != expected.end(), "Unexpected builtin label: " + entry.first);
 	}
 
 	void testDataReadLockTryReadParity()

@@ -389,6 +389,49 @@ struct ModValue
 	float modValue = 0.0f;
 };
 
+/** Fixed native callbacks for the SNEX ModValue type. */
+struct NativeModValueWrappers
+{
+	static int getChangedValue(void* obj, double* d)
+	{
+		auto typed = static_cast<ModValue*>(obj);
+		return (int)typed->getChangedValue(*d);
+	}
+
+	static double getModValue(void* obj)
+	{
+		auto typed = static_cast<ModValue*>(obj);
+		return (double)typed->modValue;
+	}
+
+	static void setModValue(void* obj, double newValue)
+	{
+		auto typed = static_cast<ModValue*>(obj);
+		typed->setModValue(newValue);
+	}
+
+	static void setModValueIfChanged(void* obj, double newValue)
+	{
+		auto typed = static_cast<ModValue*>(obj);
+		typed->setModValueIfChanged(newValue);
+	}
+};
+
+template <typename T> struct NativeRampWrappers
+{
+	using Type = pimpl::_ramp<T>;
+
+	static void reset(void* obj) { static_cast<Type*>(obj)->reset(); }
+	static void set(void* obj, T value) { static_cast<Type*>(obj)->set(value); }
+	static T advance(void* obj) { return static_cast<Type*>(obj)->advance(); }
+	static T get(void* obj) { return static_cast<Type*>(obj)->get(); }
+	static void prepare(void* obj, double sampleRate, double time)
+	{
+		static_cast<Type*>(obj)->prepare(sampleRate, time);
+	}
+	static int isActive(void* obj) { return static_cast<Type*>(obj)->isActive(); }
+};
+
 struct VoiceResetter
 {
 	virtual ~VoiceResetter() {};

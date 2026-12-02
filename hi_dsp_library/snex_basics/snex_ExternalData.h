@@ -351,7 +351,18 @@ template <int NumChannels> struct SampleData
 using StereoSample = SampleData<2>;
 using MonoSample = SampleData<1>;
 
+struct NativeSampleDataWrappers
+{
+	template <int C> static void clear(void* obj)
+	{
+		static_cast<SampleData<C>*>(obj)->clear();
+	}
 
+	template <int C> static void fromHiseEventStatic(void* obj, hise::HiseEvent* e)
+	{
+		static_cast<SampleData<C>*>(obj)->fromHiseEvent(*e);
+	}
+};
 
 /** HISE has a few complex inbuilt data structures that are connected to various UI elements (Tables, SliderPacks) etc.
     @ingroup snex_data_structures
@@ -584,6 +595,19 @@ struct ExternalData
     /** the samplerate (if the data is an audio file). */
 	double sampleRate = 0.0;
 	
+};
+
+struct NativeExternalDataWrappers
+{
+	static void referTo(void* obj, block& b, int index)
+	{
+		static_cast<ExternalData*>(obj)->referBlockTo(b, index);
+	}
+
+	static void setDisplayValueStatic(void* obj, double value)
+	{
+		static_cast<ExternalData*>(obj)->setDisplayedValue(value);
+	}
 };
 
 /** @internal A interface class that handles the communication between a SNEX node and externally defined complex data types of HISE.
@@ -884,6 +908,55 @@ struct DataReadLock
 
 	SimpleReadWriteLock* lockToUse;
 	bool holdsLock = false;
+};
+
+/** Native SNEX lock storage and callbacks. Compiler type metadata stays in hi_snex. */
+struct NativeDataReadLock
+{
+	struct Wrappers
+	{
+		static void constructor(void* obj, void* externalData, int waitForLock)
+		{
+			if (auto thisPtr = static_cast<NativeDataReadLock*>(obj))
+			{
+				auto ed = static_cast<snex::ExternalData*>(externalData);
+				auto cd = ed->obj;
+
+				thisPtr->complexDataPtr = cd;
+
+				if (cd != nullptr)
+				{
+					if (waitForLock)
+						thisPtr->holdsLock = (int)cd->getDataLock().enterReadLock();
+					else
+						thisPtr->holdsLock = (int)cd->getDataLock().enterTryReadLock();
+				}
+			}
+		}
+
+		static void destructor(void* obj)
+		{
+			if (auto thisPtr = static_cast<NativeDataReadLock*>(obj))
+			{
+				if (auto cd = static_cast<hise::ComplexDataUIBase*>(thisPtr->complexDataPtr))
+				{
+					bool holdsLock = thisPtr->holdsLock > 0;
+					cd->getDataLock().exitReadLock(holdsLock);
+				}
+			}
+		}
+
+		static int isLocked(void* obj)
+		{
+			if (auto thisPtr = static_cast<NativeDataReadLock*>(obj))
+				return thisPtr->holdsLock;
+
+			return false;
+		}
+	};
+
+	void* complexDataPtr = nullptr;
+	int holdsLock = 0;
 };
 
 struct DataTryReadLock : hise::SimpleReadWriteLock::ScopedTryReadLock
