@@ -992,6 +992,20 @@ var HiseJavascriptEngine::RootObject::FunctionCall::invokeFunction(const Scope& 
 			if (o->hasMethod(dot->child)) // allow an overridden DynamicObject::invokeMethod to accept a method call.
 				return o->invokeMethod(dot->child, args);
 
+	if (auto co = dynamic_cast<WeakCallbackHolder::CallableObject*>(function.getObject()))
+	{
+		var rv;
+		auto ok = co->call(s.root->hiseSpecialData.processor->getScriptEngine(), args, &rv);
+
+		if (!ok.wasOk())
+		{
+			ok.callstack.push_back({ "native SNEX call", location.createUriLocation() });
+			throw ok;
+		}
+
+		return rv;
+	}
+
 	auto& locToUse = object != nullptr ? object->location : location;
 
 	locToUse.throwError(*s.root, "This expression is not a function!"); return var();

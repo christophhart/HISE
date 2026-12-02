@@ -1142,6 +1142,20 @@ void HiseJavascriptEngine::registerApiClass(ApiClass *apiClass)
 	root->hiseSpecialData.apiIds.add(apiClass->getObjectName());
 }
 
+ApiClass* HiseJavascriptEngine::getRegisteredApiClass(const Identifier& id) const
+{
+	if (root->hiseSpecialData.apiIds.contains(id))
+	{
+		for (auto ac : root->hiseSpecialData.apiClasses)
+		{
+			if (ac->getObjectName() == id)
+				return ac;
+		}
+	}
+
+	return nullptr;
+}
+
 ApiClass::Constant ApiClass::Constant::null;
 
 #if JUCE_MSVC

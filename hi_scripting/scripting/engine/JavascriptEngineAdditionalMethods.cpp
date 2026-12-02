@@ -389,7 +389,7 @@ var HiseJavascriptEngine::RootObject::FunctionCall::getResult(const Scope& s) co
 
 				return rv.first;
 			}
-			if (auto ifo = dynamic_cast<InlineFunction::Object*>(f.getObject()))
+			else if (auto ifo = dynamic_cast<InlineFunction::Object*>(f.getObject()))
 			{
 				Array<var> args;
 
@@ -405,7 +405,7 @@ var HiseJavascriptEngine::RootObject::FunctionCall::getResult(const Scope& s) co
 
 				return rv.first;
 			}
-			if (auto nf = dynamic_cast<InbuiltFunction*>(f.getObject()))
+			else if (auto nf = dynamic_cast<InbuiltFunction*>(f.getObject()))
 			{
 				Array<var> args;
 
@@ -419,6 +419,10 @@ var HiseJavascriptEngine::RootObject::FunctionCall::getResult(const Scope& s) co
 				logDiagnostics(s, nf->runTests(s.getShadowParser(), nf->getObjectName(), args));
 				
 				return nf->getReturnType(nf->getObjectName(), { var("") });
+			}
+			else if (auto co = dynamic_cast<WeakCallbackHolder::CallableObject*>(f.getObject()))
+			{
+				return co->getReturnType();
 			}
 			else
 			{

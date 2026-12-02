@@ -74,6 +74,7 @@ namespace VarTypeIdentifiers
     static const Identifier String("string");
     static const Identifier String_("String");
     static const Identifier var_("var");
+    static const Identifier void_("void");
     DECLARE_ID(Colour);
     DECLARE_ID(Array);
     DECLARE_ID(Buffer);
@@ -295,6 +296,21 @@ struct VarTypeChecker
             value((uint16)o)
         {};
 
+        explicit WrappedType(snex::Types::ID id)
+        {
+            switch (id)
+            {
+            case Types::ID::Integer: value = VarTypes::Integer; break;
+            case Types::ID::Double:  value = VarTypes::Double; break;
+            case Types::ID::Float:   value = VarTypes::Double; break;
+            case Types::ID::Block:   value = VarTypes::Buffer; break;
+            case Types::ID::Void:    value = VarTypes::Undefined; break;
+            default:
+                jassertfalse;
+                value = 0;
+            }
+        }
+
         explicit operator bool() const { return value != 0; }
 
         bool isRealType() const
@@ -321,6 +337,7 @@ struct VarTypeChecker
                 {
                 case VarTypes::Integer:   return snex::Types::ID::Integer;
                 case VarTypes::Double:    return snex::Types::ID::Double;
+                case VarTypes::Number:    return snex::Types::ID::Double;
                 case VarTypes::Undefined: return snex::Types::ID::Void;
                 case VarTypes::Buffer:    return snex::Types::ID::Block;
                 }
@@ -1189,6 +1206,18 @@ public:
 		return s;
 	}
 
+    snex::Callable::Signature getCallableSignature(const Identifier& id) const
+    {
+        if (bindableMethods.find(id) != bindableMethods.end())
+            return bindableMethods.at(id);
+
+        return {};
+    }
+
+    void addCallableSignature(const Identifier& id, const Callable::Signature& sig)
+    {
+        bindableMethods[id] = sig;
+    }
 
 	bool isAutocompleteable() const override { return true; }
 
@@ -1325,6 +1354,8 @@ private:
 		var value;
 	};
 
+    std::map<Identifier, snex::Callable::Signature> bindableMethods;
+
 	Constant constants[8];
 	const int numConstants;
 
@@ -1334,7 +1365,8 @@ private:
 
 	Array<Identifier> inlineableFunctions;
 
-	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ApiClass)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ApiClass)
+    JUCE_DECLARE_WEAK_REFERENCEABLE(ApiClass);
 
 	// ================================================================================================================
 };

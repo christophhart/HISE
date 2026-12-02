@@ -72,7 +72,7 @@ void SnexSession::clearRuntimeCallables()
 	jitObject = {};
 	mainClassType = nullptr;
 	lastResult = Result::ok();
-	scope.deregisterObject(NamespacedIdentifier("HiseScript"));
+	
 	SnexCallableObjectBase::clearRuntimeCallables();
 	scope.clearDebugMessages();
 	errorProvider.logLocationTree(nullptr, sendNotificationAsync);

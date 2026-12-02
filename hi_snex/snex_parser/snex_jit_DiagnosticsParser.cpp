@@ -129,7 +129,7 @@ private:
 		alias->setTokenLocation(nameLocation);
 		alias->category = "alias";
 		alias->id = id;
-		setTypeInfo(*alias, type);
+		setTypeInfo(*alias, type, false);
 		if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
 			alias->data->setProperty("visibility", (int)visibilityStack.getLast());
 
@@ -278,7 +278,7 @@ private:
 		return false;
 	}
 
-	static void setTypeInfo(hise::UriLocationTree& node, const TypeInfo& type)
+	static void setTypeInfo(hise::UriLocationTree& node, const TypeInfo& type, bool allowVoidAsType)
 	{
 		if (type.isComplexType())
 		{
@@ -287,6 +287,12 @@ private:
 		}
 		else if (type.isValid())
 			node.data->setProperty("typeInfo", Types::Helpers::getTypeName(type.getType()));
+
+		if (allowVoidAsType && type.getType() == Types::ID::Void)
+		{
+			node.data->setProperty("typeInfo", "void");
+		}
+
 
 		node.data->setProperty("isConst", type.isConst());
 		node.data->setProperty("isRef", type.isRef());
@@ -309,7 +315,7 @@ private:
 		parameter->setTokenLocation(tokenLocation);
 		parameter->category = "parameter";
 		parameter->id = id;
-		setTypeInfo(*parameter, type);
+		setTypeInfo(*parameter, type, false);
 		matchIf(JitTokens::comma);
 	}
 
@@ -340,7 +346,7 @@ private:
 			functionScope->setTokenLocation(tokenLocation);
 			functionScope->id = id;
 			functionScope->category = "function";
-			setTypeInfo(*functionScope, type);
+			setTypeInfo(*functionScope, type, true);
 			functionScope->data->setProperty("isStatic", isStatic);
 			if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
 				functionScope->data->setProperty("visibility", (int)visibilityStack.getLast());
@@ -367,7 +373,7 @@ private:
 		declaration->setTokenLocation(tokenLocation);
 		declaration->id = id;
 		declaration->category = "variable";
-		setTypeInfo(*declaration, type);
+		setTypeInfo(*declaration, type, false);
 		declaration->data->setProperty("isStatic", isStatic);
 		if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
 			declaration->data->setProperty("visibility", (int)visibilityStack.getLast());

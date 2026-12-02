@@ -3853,6 +3853,7 @@ void TextEditor::InplaceDebugValueManager::push(const UriError& e)
 	{
 		if (m->originalLocation.matches(e))
 		{
+			m->value = e.errorMessage;
 			m->numEvents++;
 			return;
 		}

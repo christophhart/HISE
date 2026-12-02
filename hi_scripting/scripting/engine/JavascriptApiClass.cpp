@@ -137,6 +137,7 @@ VarTypeChecker::WrappedType VarTypeChecker::getTypeFromString(const juce::Identi
     if (name == VarTypeIdentifiers::DataContent)        return WrappedType(VarTypes::DataContent);
 	if (name == VarTypeIdentifiers::NotUndefined)		return WrappedType(VarTypes::NotUndefined);
 	if (name == VarTypeIdentifiers::var_)				return WrappedType(VarTypes::NotUndefined);
+	if (name == VarTypeIdentifiers::void_)				return WrappedType(VarTypes::Undefined);
 
 	if(name == VarTypeIdentifiers::AudioFile)				 return WrappedType(TypedObject::AudioFile);
 	if(name == VarTypeIdentifiers::AudioSampleProcessor)	 return WrappedType(TypedObject::AudioSampleProcessor);
