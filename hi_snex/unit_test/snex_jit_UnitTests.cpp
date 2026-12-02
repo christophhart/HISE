@@ -656,6 +656,7 @@ public:
 		testFailedRootNodeCompilation();
 		testNativeNodeOverloadLabels();
 		testNativeNodeFunctionMapParity();
+		testDataReadLockTryReadParity();
 
 		beginTest("SNEX to C++ keyword conversion");
 		const String source = "bool enabled = true; int boolFlag = 1; int intFlag = 2; // bool\n"
@@ -4109,6 +4110,77 @@ private:
 		{
 			auto found = expected.find(entry.first.toString());
 			expect(found != expected.end(), "Unexpected native label: " + entry.first.toString());
+		}
+	}
+
+	void testDataReadLockTryReadParity()
+	{
+		/** Setup: Hold the external data's write lock on the test thread.
+		 *  Scenario: Construct both C++ DataReadLock overloads and the JIT wrapper on another thread.
+		 *  Expected: waitForLock=false tries; waitForLock=true waits and acquires the lock.
+		 */
+		beginTest("DataReadLock waitForLock parity");
+
+		struct TestData : hise::ComplexDataUIBase
+		{
+			bool fromBase64String(const String&) override { return true; }
+			String toBase64String() const override { return {}; }
+		};
+
+		hise::ComplexDataUIBase::Ptr data = new TestData();
+		snex::ExternalData externalData;
+		externalData.obj = data.get();
+		scriptnode::data::base base;
+		base.externalData = externalData;
+
+		for (int variant = 0; variant < 3; ++variant)
+		{
+			for (bool waitForLock : { false, true })
+			{
+				WaitableEvent started, finished;
+				bool acquired = false;
+				bool finishedWhileHeld = false;
+
+				{
+					hise::SimpleReadWriteLock::ScopedWriteLock writer(data->getDataLock());
+					std::thread reader([&]()
+					{
+						started.signal();
+						if (variant == 0)
+						{
+							scriptnode::DataReadLock lock(externalData, waitForLock);
+							acquired = lock.isLocked();
+						}
+						else if (variant == 1)
+						{
+							scriptnode::DataReadLock lock(&base, waitForLock);
+							acquired = lock.isLocked();
+						}
+						else
+						{
+							Types::DataReadLockJIT lock;
+							Types::DataReadLockJIT::Wrappers::constructor(&lock, &externalData, (int)waitForLock);
+							acquired = Types::DataReadLockJIT::Wrappers::isLocked(&lock) != 0;
+							Types::DataReadLockJIT::Wrappers::destructor(&lock);
+						}
+						finished.signal();
+					});
+
+					if (started.wait(1000))
+						finishedWhileHeld = finished.wait(200);
+					else
+						expect(false, "Reader thread did not start");
+
+					// Unlock before joining even when a blocking read is expected.
+					writer.unlock();
+					reader.join();
+				}
+
+				auto name = String(variant == 0 ? "ExternalData" : variant == 1 ? "data::base" : "JIT wrapper") +
+					(waitForLock ? " wait" : " try");
+				expectEquals((int)finishedWhileHeld, (int)!waitForLock, name + " completion");
+				expectEquals((int)acquired, (int)waitForLock, name + " lock result");
+			}
 		}
 	}
 

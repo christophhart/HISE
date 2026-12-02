@@ -96,7 +96,7 @@ struct DataReadLockJIT
 {
 	struct Wrappers
 	{
-		static void constructor(void* obj, void* externalData, int tryRead)
+		static void constructor(void* obj, void* externalData, int waitForLock)
 		{
 			if (auto thisPtr = static_cast<DataReadLockJIT*>(obj))
 			{
@@ -107,10 +107,10 @@ struct DataReadLockJIT
 
 				if (cd != nullptr)
 				{
-					if(tryRead)
-						thisPtr->holdsLock = (int)cd->getDataLock().enterTryReadLock();
-					else
+					if (waitForLock)
 						thisPtr->holdsLock = (int)cd->getDataLock().enterReadLock();
+					else
+						thisPtr->holdsLock = (int)cd->getDataLock().enterTryReadLock();
 				}
 			}
 		}

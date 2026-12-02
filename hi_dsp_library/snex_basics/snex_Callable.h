@@ -266,7 +266,7 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		
 
-		var call(int index, var::NativeFunctionArgs& args)
+		var call(int index, const var::NativeFunctionArgs& args)
 		{
 			// if this hits, you need to invalidate the index and rebuild it
 			jassert(lastCompileCounter[index] == obj->compileCounter);

@@ -824,12 +824,12 @@ template <typename T> struct updater
     */
 struct DataReadLock
 {
-	DataReadLock(data::base* d, bool tryRead=false) :
+	DataReadLock(data::base* d, bool waitForLock=false) :
 		lockToUse(d->externalData.obj != nullptr ? &d->externalData.obj->getDataLock() : nullptr)
 	{
 		if (lockToUse != nullptr)
 		{
-			if (tryRead)
+			if (waitForLock)
 				holdsLock = lockToUse->enterReadLock();
 			else
 				holdsLock = lockToUse->enterTryReadLock();
@@ -847,24 +847,26 @@ struct DataReadLock
 	}
 
     /** Create a data lock from the external data object. */
-	DataReadLock(snex::ExternalData& d, bool tryRead=false) :
+	DataReadLock(snex::ExternalData& d, bool waitForLock=false) :
 		lockToUse(d.obj != nullptr ? &d.obj->getDataLock() : nullptr)
 	{
 		if (lockToUse != nullptr)
 		{
-			if (tryRead)
+			if (waitForLock)
 				holdsLock = lockToUse->enterReadLock();
 			else
 				holdsLock = lockToUse->enterTryReadLock();
 		}
 	}
 
-    /** Returns true if the lock could be acquired (if `tryRead` is false, then this will always return true).
+    /** Returns true if the lock was acquired. With waitForLock=false, a busy lock returns false immediately.
+     *  With waitForLock=true, the read waits for a busy lock before acquiring it.
+     *  Neither mode acquires a lock if there is no external data.
      
         You can use this for a scoped based approach to data synchronisation:
      
             
-            if(auto lock = DataReadLock(ed, true))
+            if(auto lock = DataReadLock(ed, false))
             {
                 doSomethingWhileLocked();
             }

@@ -66,6 +66,38 @@ thread. Follow the existing host's voice-suspension and compile-thread rules
 when replacing any executable or audio-visible state. Never perform lazy
 registration or symbol lookup in a processing callback.
 
+## Stage 1 source inventory and registry boundary
+
+`Compiler::getFunctionMap()` appends three sources in order: `GlobalScope::getMap()`,
+`Compiler::getInbuiltFunctionClass()->getMap()`, and `getFunctionClass()->getMap()`
+for every registered complex type. `FunctionClass::getMap()` includes only
+functions with a non-null native pointer; an inliner without a pointer does
+not itself contribute an entry. Labels, signatures, object pointers, and
+native pointers all matter. The MIR resolver returns the first matching
+label, so conflicting labels cannot be treated as valid overloads.
+
+| Source | Registration and classification | Portable treatment |
+|--------|---------------------------------|--------------------|
+| GlobalScope math | `registerFunctionsToNamespaceHandler()` adds `MathFunctions`; `MathFunctions` provides fixed `hmath` pointers for scalar overloads and `Math.peak`, alongside inliners and constants. `GlobalScope::getMap()` includes its registered classes. | Fixed native candidates, but only imported calls need resolver entries. Constants and inliner-only functions need no native entry. |
+| GlobalScope object classes | The scope starts with `ConsoleFunctions` and adds `JitCallableObject` instances via `registerObjectFunction()`. Their `FunctionData.object` points at the registered instance; HiseScript/Host functions can be registered this way. | Session-owned bindings. Do not copy their object pointers into the shared map. Console is removed on the portable export path by `NoDebugCalls`. |
+| Inbuilt function class | `InbuiltTypeLibraryBuilder::registerBuiltInFunctions()` calls `Compiler::initInbuildFunctions()` and adds range inliners. The compiler's inbuilt function class is a separate map source, not part of `GlobalScope::getMap()`. | Classify pointer-bearing helpers separately from inliner-only functions. Do not omit this map when checking imports. |
+| Always-registered complex types | `InbuiltTypeLibraryBuilder` registers ramps, oscillator process data, prepare specs, events, sample data, external data/locks/functions, `ModValue`, `ProcessData` variants, external-data templates, and `PolyData`. `IndexLibrary` also registers its types. Examples of native entries include `DataReadLock` constructor/destructor/isLocked, `ProcessDataDyn::getNumChannels`, event/external-data helpers, and any pointer-bearing instantiated templates. | Fixed native candidates outside the node-owned subset. Template instantiation and channel capacity affect the actual map; inliner-only definitions are not native entries. |
+| Included `math`, `core`, `fx` node libraries | `parseIncludes()` selects libraries; `LibraryNode<T>` registers wrappers, optional methods, allowed channel callbacks, constructors/destructors, and discovered parameter setters. `math::map` and `core::peak` are non-templated; other registered nodes use `<1>` and `<NUM_POLYPHONIC_VOICES>`. `core::gain` allows mono, stereo, and dynamic data; `core::oscillator` only mono; `fx::haas` only stereo; others default to mono and stereo. | Node-owned fixed entries targeted by the first parity comparison. Use the actual injected wrappers, not the node's member functions. |
+| Included `data`, `container`, `wrap` libraries | `data` registers base types; `container` registers chain/split builders; `wrap` registers forwarding, fixed-channel, block, frame, modulation, event, node, and core MIDI builders. Many definitions are inliners or created on template instantiation; `wrap` also injects native noop callback pointers. | Inspect the pointer-bearing instantiated complex types separately; do not assume every template definition yields an entry or that all entries belong to `LibraryNode<T>`. |
+| Resolver-only names | `MirCompiler::resolve()` special-cases `Console`, `PolyHandler_getVoiceIndexStatic_ip`, and `PolyHandler_getSizeStatic_ip` before looking in the function map. MIR currently emits `import Console` unconditionally. | Account for actual imports independently of `Compiler::getFunctionMap()`. Console and PolyHandler are not node-registry entries. |
+
+This is an inventory of registration sources and ownership, not a claim that
+every function in those libraries is imported or that a single static map
+exists for all programs. `registerObjects()` registers inbuilt and index
+libraries before the selected includes, then snapshots the completed map for
+MIR. `Compiler::getFunctionMap()` changes when other templates are
+instantiated or session-bound objects are registered. For portable exports,
+compare emitted imports with this map and reject unrelocated object literals;
+a fixed function pointer does not make an embedded object address portable.
+
+The initial parity test covers `core::gain` and `core::peak` only. Extend it
+across each source above before claiming complete fixed-native parity.
+
 ## 1. Prove native function-map parity
 
 1. Inventory all entries of `Compiler::getFunctionMap()` for representative
@@ -325,7 +357,7 @@ mean its associated parity or runtime milestone has passed.
 
 - [x] Add an initial label-and-pointer parity test against `Compiler::getFunctionMap()` for core gain and peak. It is still red because the prototype registry is incomplete.
 - [x] Give non-templated native nodes distinct MIR labels for complex-argument overloads; verify peak's process and processFrame labels.
-- [ ] Inventory and classify fixed native, inbuilt, session-bound, Console, and special resolver entries across the registered libraries.
+- [x] Inventory registration sources and classify fixed native, inbuilt, session-bound, Console, and special resolver entries across the registered libraries (source-level inventory above; per-label parity remains open).
 - [ ] Move the native registry out of `snex_jit_NodeLibrary.cpp` without a SNEX compiler dependency.
 - [ ] Register every allowed node specialization, callback, channel variant, constructor, destructor, and normalized parameter setter with matching pointers and labels.
 - [ ] Expand parity tests to all fixed native registrations, duplicate labels, unsupported variants, and parameter normalization; make them pass.
@@ -366,8 +398,13 @@ mean its associated parity or runtime milestone has passed.
 - [ ] Verify the supported portable suite and request maintainer backend, frontend, plugin, and project DLL builds.
 - [ ] Review end-to-end export and the generated-C++ fallback policy.
 
+### Deferred SNEX diagnostics (not a portable MIR prerequisite)
+
+- [ ] In a future shadow-parse diagnostic pass, warn about `ExternalData.referBlockTo()` calls without an established `DataReadLock` guard or write-locked callback context. A lock declaration alone is insufficient: account for `if (auto lock = DataReadLock(...))`, guard lifetime, and the callback's write-lock contract. Treat this as a conservative diagnostic, not proof of runtime lock ownership. Do not add per-thread tracking to `SimpleReadWriteLock` or a realtime interpreter ownership check for this task.
+
 ### Playground verification support
 
+- [x] Preserve both C++ `DataReadLock` constructors' existing lock behavior. Rename the flag to `waitForLock`, flip the SNEX JIT wrapper to match, and test both C++ overloads and the JIT wrapper under write-lock contention. Existing SNEX behavior changes: false now tries, true waits.
 - [x] Add `--backend:JIT` and `--backend:interpreter` to the playground unit-test CLI and build script. These override defaults, not explicit backend selections.
 - [ ] Get stage 1 parity green and rerun the full suite with both default-backend overrides.
 

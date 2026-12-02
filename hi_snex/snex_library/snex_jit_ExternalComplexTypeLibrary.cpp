@@ -526,8 +526,8 @@ snex::jit::ComplexType::Ptr DataReadLockJIT::createComplexType(Compiler& c, cons
 	FunctionData cf;
 	cf.id = st->id.getChildId(FunctionClass::getSpecialSymbol(st->id, FunctionClass::Constructor));
 	cf.addArgs("data", TypeInfo(ed, false, true));
-	cf.addArgs("tryRead", Types::ID::Integer);
-	cf.setDefaultParameter("tryRead", VariableStorage(0));
+	cf.addArgs("waitForLock", Types::ID::Integer);
+	cf.setDefaultParameter("waitForLock", VariableStorage(0));
 	cf.returnType = Types::ID::Void;
 	cf.function = (void*)Wrappers::constructor;
 	st->addExternalMemberFunction(cf);

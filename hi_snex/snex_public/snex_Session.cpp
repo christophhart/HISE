@@ -454,7 +454,15 @@ std::map<Identifier, Callable> SnexSession::getCallables()
 					for (int i = 0; i < a.numArguments; i++)
 						args[i] = VariableStorage(argTypes[i], a.arguments[i]);
 
-					return fToUse.callDynamic(args, a.numArguments).toVar();
+					if (fToUse.returnType == Types::ID::Void)
+					{
+						fToUse.callVoidDynamic(args, a.numArguments);
+						return var();
+					}
+					else
+					{
+						return fToUse.callDynamic(args, a.numArguments).toVar();
+					}
 				}
 				catch (snex::interpreter::Engine::CallError& e)
 				{
