@@ -323,6 +323,8 @@ struct WeakCallbackHolder : private ScriptingObject
 
 		virtual snex::Callable createCallable() { throw UriError::fail("unimplemented callable conversion"); }
 
+		virtual var getReturnType() const { jassertfalse; return var(); }
+
 	protected:
 
 		UriError lastResult;

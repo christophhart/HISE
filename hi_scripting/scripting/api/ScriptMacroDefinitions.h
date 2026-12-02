@@ -35,6 +35,8 @@
 #define PTR_API_METHOD_4_WITH_DIAGNOSTIC(method) PTR_API_METHOD_4(method); c->addDiagnostic(#method, check<Checks::method>);
 #define PTR_API_METHOD_5_WITH_DIAGNOSTIC(method) PTR_API_METHOD_5(method); c->addDiagnostic(#method, check<Checks::method>);
 
+#define ADD_CALLABLE_SIGNATURE(name, sigString) addCallableSignature(#name, Callable::parseSignature(sigString));
+
 // MACROS FOR DIAGNOSTICS ======================================================================
 
 #if USE_BACKEND

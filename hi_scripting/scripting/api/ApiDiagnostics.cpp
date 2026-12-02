@@ -470,8 +470,6 @@ struct ScriptComponentDiagnosticBase : public LightweightDiagnostics
             auto propId = cd.resolvedArguments["propertyName"];
             auto props = sc->getAllProperties();
 
-            
-
             if (cd.category == Category::RuntimeIdCheck)
             {
                 // allow id and type queries
@@ -989,19 +987,22 @@ struct ScriptingObjects::ScriptSnexObject::Diagnostics : public LightweightDiagn
         bl.processorId = jp->getUriProcessorId();
         bl.uri = f.getFullPathName();
 
-
         if (auto tree = snex::buildDiagnosticTree(f.loadFileAsString(), bl, 2))
         {
             for (auto c : *tree)
             {
                 if (Callable::isValidCallableTree(*c))
                 {
+                    Callable::Signature sig;
+
                     FunctionInfo fi(c->id);
                     fi.className = getClassName();
                     fi.callscope = WeakCallbackHolder::CallableObject::CallScope::Safe;
 
                     auto rtype = c->data->getProperty("typeInfo").toString();
                     fi.returnType = { rtype, rtype };
+
+                    sig.returnType = Types::Helpers::getTypeFromTypeName(rtype);
 
                     for (auto p : *c)
                     {
@@ -1012,14 +1013,28 @@ struct ScriptingObjects::ScriptSnexObject::Diagnostics : public LightweightDiagn
 
                             auto type = p->data->getProperty("typeInfo").toString();
                             args.type = VarTypeChecker::getTypeFromString(type);
+                            sig = sig.withArgument(args.type.getSnexTypeId());
                             fi.arguments.push_back(args);
                         }
                     }
 
+                    callableSignatures[c->id] = sig;
                     addFunction(fi);
                 }
             }
         }
+
+        addDiagnostic("createCallback", [](DiagnosticBase* b, const Identifier& id, const Array<var>& args)
+        {
+            auto lb = dynamic_cast<Diagnostics*>(b);
+            return lb->checkCreateCallback(args);
+        });
+
+        addDiagnostic("bindCallback", [](DiagnosticBase* b, const Identifier& id, const Array<var>& args)
+        {
+            auto lb = dynamic_cast<Diagnostics*>(b);
+            return lb->checkBindCallback(args);
+        });
     };
 
     DiagnosticResult checkFunction(const Identifier& methodName, int numArgs) const override
@@ -1031,6 +1046,154 @@ struct ScriptingObjects::ScriptSnexObject::Diagnostics : public LightweightDiagn
 
         return result;
     }
+
+    DiagnosticResult checkFinalised(bool shouldBeFinalised)
+    {
+        auto isFinalised = wasMethodTouched("finalise");
+
+        if (isFinalised != shouldBeFinalised)
+        {
+            String errorMessage;
+            errorMessage << "must call this method " << (shouldBeFinalised ? " after " : " before ");
+            errorMessage << "calling finalise()";
+            return DiagnosticResult::fail(errorMessage);
+        }
+
+        return DiagnosticResult::ok();
+    }
+
+    DiagnosticResult checkCreateCallback(const Array<var>& args)
+    {
+        if (args.size() != 2)
+            return DiagnosticResult::fail("createCallback() expects 2 arguments");
+
+        auto f = checkFinalised(true);
+        
+        if (f.shouldReport())
+            return f;
+
+        auto snexFunctionId = Identifier(args[0].toString());
+        auto numExpectedArgs = (int)args[1];
+
+        if (callableSignatures.find(snexFunctionId) != callableSignatures.end())
+        {
+            const auto& cb = callableSignatures.at(snexFunctionId);
+
+            if (cb.getNumArgs() == numExpectedArgs)
+                return DiagnosticResult::ok();
+
+            return DiagnosticResult::fail("argument amount mismatch")
+                .withErrorCode(DiagnosticResult::ErrorCode::ArgMismatch)
+                .withExpectation(String(cb.getNumArgs()), String(numExpectedArgs))
+                .withSuggestion(cb.getFunctionSignature(snexFunctionId))
+                .withClassification(DiagnosticResult::Classification::ApiValidation);
+        }
+
+        StringArray suggestions;
+
+        for (const auto& c : callableSignatures)
+            suggestions.add(c.second.getFunctionSignature(c.first));
+
+        return DiagnosticResult::fail("Can't resolve callback ID ")
+            .withErrorCode(DiagnosticResult::ErrorCode::MissingFunctionOrProperty)
+            .withWrongToken(snexFunctionId.toString())
+            .withFuzzySuggestion(suggestions)
+            .withClassification(DiagnosticResult::Classification::ApiValidation);
+    }
+
+    DiagnosticResult checkBindCallback(const Array<var>& args)
+    {
+        if (args.size() != 2)
+            return DiagnosticResult::fail("bindCallback() expects 2 arguments");
+
+        // void bindCallback(String id, var callback);
+
+        auto id = args[0].toString();
+        auto real = Types::Helpers::getValidCppVariableName(id);
+
+        if (id != real)
+            return DiagnosticResult::fail("invalid callback ID, use a proper C++ identifier")
+            .withErrorCode(DiagnosticResult::ErrorCode::SyntaxError)
+            .withSuggestion(real);
+
+        auto f = checkFinalised(false);
+
+        if (f.shouldReport())
+            return f;
+
+        if (auto co = dynamic_cast<WeakCallbackHolder::CallableObject*>(args[1].getObject()))
+        {
+            if (!co->isRealtimeSafe())
+                return DiagnosticResult::fail("Callable objects bound to SNEX must be realtime safe")
+                .withErrorCode(DiagnosticResult::ErrorCode::CallScopeMismatch)
+                .withSuggestion("Use inline function");
+
+            if (co->getNumArguments() > Callable::NumMaxArguments)
+            {
+                return DiagnosticResult::fail("Too many arguments in callback")
+                    .withErrorCode(DiagnosticResult::ErrorCode::CallbackArgMismatch)
+                    .withExpectation(String(Callable::NumMaxArguments), String(co->getNumArguments()));
+            }
+
+            return DiagnosticResult::ok();
+        }
+
+        return DiagnosticResult::fail("not a callable object");
+    }
+
+    var getReturnType(const Identifier& functionName, const Array<var>& args) const override
+    {
+        if (functionName == Identifier("createCallback"))
+        {
+            if (args.isEmpty())
+                return var();
+
+            auto id = Identifier(args[0].toString());
+
+            if (callableSignatures.find(id) != callableSignatures.end())
+            {
+                return var(new DummyCallable(id, callableSignatures.at(id)));
+            }
+        }
+
+        return LightweightDiagnostics::getReturnType(functionName, args);
+    }
+
+    std::map<Identifier, Callable::Signature> callableSignatures;
+
+    struct DummyCallable: public WeakCallbackHolder::CallableObject,
+                                 public ReferenceCountedObject
+    {
+        DummyCallable(const Identifier& id_, const snex::Callable::Signature& sig_) :
+            id(id_),
+            sig(sig_)
+        {}
+
+        UriError call(HiseJavascriptEngine* engine, const var::NativeFunctionArgs& args, var* returnValue) override
+        {
+            return UriError::fail("not a real callable");
+        }
+
+        int getNumArguments() const override { return sig.getNumArgs(); }
+        bool isRealtimeSafe() const override { return true; }
+        Identifier getCallId() const override { return id; }
+
+        var getReturnType() const override 
+        {
+            if (sig.returnType == Types::ID::Void)
+                return var();
+
+            return VariableStorage(sig.returnType, var(1.0)).toVar();
+        }
+
+    private:
+
+        Identifier id;
+        snex::Callable::Signature sig;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DummyCallable);
+        JUCE_DECLARE_WEAK_REFERENCEABLE(DummyCallable);
+    };
 };
 
 struct ScriptingObjects::ScriptingEffect::Diagnostics : public BaseObjects::ModuleDiagnostic<EffectProcessor>

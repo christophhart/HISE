@@ -140,6 +140,12 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 		void clearRuntimeCallables() override
 		{
 			SnexSession::clearRuntimeCallables();
+
+			for(auto s: hiseRuntimeClasses)
+				getGlobalScope().deregisterObject(s);
+
+			hiseRuntimeClasses.clear();
+
 			runtimeCallablesFinalised = false;
 		}
 
@@ -148,21 +154,55 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 			if (runtimeCallablesFinalised)
 				return;
 
+			ReferenceCountedArray<HiseScriptFunctionClass> newClasses;
+
 			if (!runtimeCallables.empty())
 			{
-				auto js = new HiseScriptFunctionClass();
-
 				for (auto& item : runtimeCallables)
-					js->registerCallable(item.first, item.second);
+				{
+					auto id = NamespacedIdentifier::fromString(item.first.toString().replace(".", "::"));
 
-				js->addToGlobalScope(getGlobalScope());
+					// all callables must be funneled through the `Class.method` syntax
+					jassert(!id.isExplicit());
+
+					auto found = false;
+
+					for (auto c : newClasses)
+					{
+						if (c->getClassName() == id.getParent())
+						{
+							c->registerCallable(id.id, item.second);
+							found = true;
+							break;
+						}
+					}
+
+					if (!found)
+					{
+						auto newClass = new HiseScriptFunctionClass(id.getParent());
+						newClass->registerCallable(id.id, item.second);
+						newClasses.add(newClass);
+					}
+				}
 			}
+
+			for (auto c : newClasses)
+			{
+				hiseRuntimeClasses.add(c->getClassName());
+				c->addToGlobalScope(getGlobalScope());
+			}
+
+			newClasses.clear();
 
 			auto ok = compileFromSource();
 
 			if (!ok.wasOk())
 			{
-				getGlobalScope().deregisterObject(NamespacedIdentifier("HiseScript"));
+				for(auto c: hiseRuntimeClasses)
+					getGlobalScope().deregisterObject(c);
+
+				hiseRuntimeClasses.clear();
+
 				throw convertToUriError(ok);
 			}
 
@@ -297,8 +337,8 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 
 		struct HiseScriptFunctionClass : public jit::JitCallableObject
 		{
-			HiseScriptFunctionClass() :
-				JitCallableObject(NamespacedIdentifier("HiseScript"))
+			HiseScriptFunctionClass(const NamespacedIdentifier& className) :
+				JitCallableObject(className)
 			{};
 
 			void registerCallable(const Identifier& id, const Callable& f)
@@ -400,6 +440,7 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 		};
 
 		bool runtimeCallablesFinalised = false;
+		Array<NamespacedIdentifier> hiseRuntimeClasses;
 
 		JUCE_DECLARE_WEAK_REFERENCEABLE(BackendSnexObject);
 	};

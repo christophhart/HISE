@@ -565,14 +565,31 @@ namespace ScriptingObjects
 		/** Call this to add HiseScript callable objects to be invoked by the SNEX / C++ code. */
 		void bindCallback(String id, var callback);
 
+		/** Exposes an existing HiseScript API method (eg. `Engine.getUptime()`) as directly callable SNEX function. */
+		void bindApiMethod(String classDotMethod);
+
+		/** Exposes a method on an existing HiseScript API object as a directly callable SNEX function. */
+		void bindObjectMethod(var object, String objectDotMethod);
+
 		/** Call this after you added all runtime functions. */
 		void finalise();
+
+		/** Creates a callable object from a given function that can be passed to other methods. */
+		var createCallback(String snexFunctionId, int numExpectedArgs);
 
 		// ==================================================================================== End of API Methods
 
 		struct Diagnostics;
 
 	private:
+
+		bool finalisedCalled = false;
+
+		void bindApiClassInternal(ApiClass* ac, const Identifier& methodName, const String& label);
+
+		struct CallbackWrapper;
+
+		Array<var> createdCallbacks;
 
 		String instanceId;
 
@@ -597,6 +614,7 @@ namespace ScriptingObjects
 		struct Wrapper;
 
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ScriptSnexObject);
+		JUCE_DECLARE_WEAK_REFERENCEABLE(ScriptSnexObject);
 	};
 
 	struct ScriptBackgroundTask : public ConstScriptingObject,

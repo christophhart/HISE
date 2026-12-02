@@ -43,6 +43,32 @@ struct Callable
 {
 	static constexpr int NumMaxArguments = 3;
 
+	struct Signature
+	{
+		Signature()
+		{
+			for (auto& a : args)
+				a = Types::ID::Dynamic;
+		}
+
+		operator bool() const
+		{
+			return returnType != Types::ID::Dynamic;
+		}
+
+		Signature withReturnType(Types::ID t) const;
+		Signature withArgument(Types::ID t) const;
+		int getNumArgs() const;
+
+		String getFunctionSignature(const Identifier& methodName) const;
+
+		Types::ID returnType = Types::ID::Dynamic;
+		std::array<Types::ID, NumMaxArguments> args;
+	};
+
+	/** parses a std::function<T> like syntax `int(double,int)` to a callable signature. */
+	static Signature parseSignature(const String& s);
+
 	template <typename RT, typename... Ts> static RT callStatic(void* obj, Ts... args)
 	{
 		auto typed = static_cast<Callable*>(obj);
@@ -63,6 +89,9 @@ struct Callable
 	{
 		return callStatic<RT, Ts...>(this, args...);
 	}
+
+	void fillSignature(const Signature& s);
+	Signature toSignature() const;
 
 	var call(const var::NativeFunctionArgs& args) const;
 
@@ -263,8 +292,6 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 			return false;
 		}
-
-		
 
 		var call(int index, const var::NativeFunctionArgs& args)
 		{

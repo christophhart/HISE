@@ -1457,6 +1457,9 @@ parentMidiProcessor(dynamic_cast<ScriptBaseMidiProcessor*>(p))
 	ADD_API_METHOD_3(playBuffer);
 	ADD_API_METHOD_1(compressJSON);
 	ADD_API_METHOD_1(uncompressJSON);
+
+	ADD_CALLABLE_SIGNATURE(getUptime, "double()");
+	ADD_CALLABLE_SIGNATURE(setHostBpm, "void(double)");
 }
 
 
@@ -8202,23 +8205,23 @@ ScriptingApi::TransportHandler::Callback::Callback(TransportHandler* p, const St
 
 	if (synchronous)
 	{
-		auto fObj = dynamic_cast<HiseJavascriptEngine::RootObject::InlineFunction::Object*>(f.getObject());
-
-		if (fObj == nullptr)
-			throw String("Must use inline functions for synchronous callback");
-
-		if (fObj->parameterNames.size() != numArgs)
+		if (auto cobj = dynamic_cast<WeakCallbackHolder::CallableObject*>(f.getObject()))
 		{
-			throw String("Parameter amount mismatch for callback. Expected " + String(numArgs));
-		}
+			if (!cobj->isRealtimeSafe())
+				throw String("Must use realtime safe callables (eg. inline functions or SNEX callables) for synchronous callback");
+
+			if (cobj->getNumArguments() != numArgs)
+				throw String("Parameter amount mismatch for callback. Expected " + String(numArgs));
 
 #if USE_BACKEND
-		if (auto co = dynamic_cast<WeakCallbackHolder::CallableObject*>(f.getObject()))
-		{
-			if (HiseJavascriptEngine::RootObject::RealtimeSafetyInfo::check(co, p, "TransportHandler." + name))
+			if (HiseJavascriptEngine::RootObject::RealtimeSafetyInfo::check(cobj, p, "TransportHandler." + name))
 				throw String("Callback contains unsafe API calls for audio-thread execution");
-		}
 #endif
+		}
+		else
+		{
+			throw String("Must use realtime safe callables (eg. inline functions or SNEX callables) for synchronous callback");
+		}
 	}
 
 	setHandler(th->getMainController()->getGlobalUIUpdater());

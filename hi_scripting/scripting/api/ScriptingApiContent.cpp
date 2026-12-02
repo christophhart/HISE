@@ -2192,6 +2192,9 @@ maximum(1.0f)
 	ADD_API_METHOD_2(connectToModulatedParameter);
     ADD_TYPED_API_METHOD_2(setModifiers, VarTypeChecker::String, VarTypeChecker::IndexOrArray);
 
+	ADD_CALLABLE_SIGNATURE(getValue, "double()");
+	ADD_CALLABLE_SIGNATURE(setValue, "void(double)");
+
 	//addConstant("Decibel", HiSlider::Mode::Decibel);
 	//addConstant("Discrete", HiSlider::Mode::Discrete);
 	//addConstant("Frequency", HiSlider::Mode::Frequency);
@@ -2772,6 +2775,9 @@ ScriptComponent(base, name)
 	setDefaultValue(ScriptButton::Properties::mouseCursor, "ParentCursor");
 
 	initInternalPropertyFromValueTreeOrDefault(filmstripImage);
+
+	ADD_CALLABLE_SIGNATURE(getValue, "int()");
+	ADD_CALLABLE_SIGNATURE(setValue, "void(int)");
 
 	ADD_API_METHOD_2(setPopupData);
 }

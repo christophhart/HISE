@@ -84,6 +84,23 @@ struct LightweightDiagnostics : public DiagnosticBase,
 
     struct CustomCheckData
     {
+        var getArgumentById(const Identifier& id) const
+        {
+            return resolvedArguments[id];
+        }
+
+        var getArgumentByIndex(int index) const
+        {
+            if (isPositiveAndBelow(index, resolvedArguments.size()))
+            {
+                auto id = resolvedArguments.getName(index);
+                return resolvedArguments[id];
+            }
+
+            jassertfalse;
+            return var();
+        }
+
         Category category;
         Identifier methodName;
         Identifier parameterId;

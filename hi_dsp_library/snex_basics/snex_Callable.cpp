@@ -36,6 +36,67 @@ namespace snex {
 
 using namespace Types;
 
+Callable::Signature Callable::Signature::withReturnType(Types::ID t) const
+{
+	auto copy = *this;
+	copy.returnType = t;
+	return copy;
+}
+
+Callable::Signature Callable::Signature::withArgument(Types::ID t) const
+{
+	auto copy = *this;
+
+	if (isPositiveAndBelow(getNumArgs(), NumMaxArguments))
+		copy.args[getNumArgs()] = t;
+
+	return copy;
+}
+
+int Callable::Signature::getNumArgs() const
+{
+	for (int i = 0; i < args.size(); i++)
+	{
+		if (args[i] == Types::ID::Dynamic)
+			return i;
+	}
+
+	return NumMaxArguments;
+}
+
+Callable::Signature Callable::parseSignature(const String& s)
+{
+	auto rt = s.upToFirstOccurrenceOf("(", false, false);
+	Signature sig;
+	sig = sig.withReturnType(Types::Helpers::getTypeFromTypeName(rt.trim()));
+
+	if (!sig)
+	{
+		// can't resolve return type
+		jassertfalse;
+	}
+
+	auto argString = s.fromFirstOccurrenceOf("(", false, false).upToFirstOccurrenceOf(")", false, false).trim();
+	auto args = StringArray::fromTokens(argString, ",", "");
+
+	for (auto a : args)
+	{
+		auto at = Types::Helpers::getTypeFromTypeName(a.trim());
+		jassert(at != Types::ID::Dynamic);
+		sig = sig.withArgument(at);
+	}
+
+	return sig;
+}
+
+void Callable::fillSignature(const Signature& s)
+{
+	returnType = s.returnType;
+
+	for (int i = 0; i < s.getNumArgs(); i++)
+		addArgs(s.args[i]);
+}
+
 var Callable::call(const var::NativeFunctionArgs& args) const
 {
 	return callback(args);
@@ -111,6 +172,34 @@ bool Callable::isValidCallableTree(const UriLocationTree& tree)
 	}
 
 	return false;
+}
+
+Callable::Signature Callable::toSignature() const
+{
+	Signature s;
+	s.returnType = returnType;
+
+	for (int i = 0; i < getNumArguments(); i++)
+	{
+		s = s.withArgument(argumentTypes[i]);
+	}
+
+	return s;
+}
+
+String Callable::Signature::getFunctionSignature(const Identifier& idToUse) const
+{
+	String s;
+	s << Types::Helpers::getTypeName(returnType);
+	s << " " << idToUse.toString();
+	s << "(";
+
+	for (int i = 0; i < getNumArgs(); i++)
+		s << Types::Helpers::getTypeName(args[i]) << ", ";
+
+	s = s.upToLastOccurrenceOf(", ", false, false);
+	s << ")";
+	return s;
 }
 
 void Callable::setArgument(int index, VariableStorage value)

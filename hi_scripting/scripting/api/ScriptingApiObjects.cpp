@@ -8088,6 +8088,9 @@ struct ScriptingObjects::ScriptSnexObject::Wrapper
 {
 	API_VOID_METHOD_WRAPPER_2(ScriptSnexObject, bindCallback);
 	API_VOID_METHOD_WRAPPER_0(ScriptSnexObject, finalise);
+	API_METHOD_WRAPPER_2(ScriptSnexObject, createCallback);
+	API_VOID_METHOD_WRAPPER_1(ScriptSnexObject, bindApiMethod);
+	API_VOID_METHOD_WRAPPER_2(ScriptSnexObject, bindObjectMethod);
 };
 
 ScriptingObjects::ScriptSnexObject::ScriptSnexObject(ProcessorWithScriptingContent* p, const String& filename, const String& instanceId_) :
@@ -8112,7 +8115,11 @@ ScriptingObjects::ScriptSnexObject::ScriptSnexObject(ProcessorWithScriptingConte
 		obj->clearRuntimeCallables();
 
 	ADD_API_METHOD_2(bindCallback);
+	ADD_API_METHOD_1(bindApiMethod);
+	ADD_API_METHOD_2(bindObjectMethod);
+
 	ADD_API_METHOD_0(finalise);
+	ADD_API_METHOD_2(createCallback);
 }
 
 void ScriptingObjects::ScriptSnexObject::bindCallback(String id, var callback)
@@ -8120,28 +8127,107 @@ void ScriptingObjects::ScriptSnexObject::bindCallback(String id, var callback)
 	if (!getScriptProcessor()->objectsCanBeCreated())
 		reportScriptError("Callback can only be bound during onInit");
 
+	if (finalisedCalled)
+		reportScriptError("You cannot bind callbacks after finalizing");
+
 	if (obj != nullptr)
 	{
 		if (auto cb = dynamic_cast<WeakCallbackHolder::CallableObject*>(callback.getObject()))
 		{
 			auto callable = cb->createCallable();
 			runtimeCallbacks.add(new RuntimeCallback(*this, callback, callable));
-			obj->addRuntimeCallable(id, callable);
+			obj->addRuntimeCallable("HiseScript." + id, callable);
 		}
 	}
 }
 
+void ScriptingObjects::ScriptSnexObject::bindApiMethod(String classDotMethod)
+{
+	auto className = classDotMethod.upToFirstOccurrenceOf(".", false, false);
+	auto methodName = classDotMethod.fromFirstOccurrenceOf(".", false, false);
+	auto jp = dynamic_cast<JavascriptProcessor*>(getScriptProcessor());
+	auto ac = jp->getScriptEngine()->getRegisteredApiClass(Identifier(className));
+
+	bindApiClassInternal(ac, methodName, classDotMethod);
+}
+
+void ScriptingObjects::ScriptSnexObject::bindObjectMethod(var object, String objectDotMethod)
+{
+	auto className = objectDotMethod.upToFirstOccurrenceOf(".", false, false);
+	auto methodName = objectDotMethod.fromFirstOccurrenceOf(".", false, false);
+	auto jp = dynamic_cast<JavascriptProcessor*>(getScriptProcessor());
+	auto ac = dynamic_cast<ConstScriptingObject*>(object.getObject());
+
+	bindApiClassInternal(ac, methodName, objectDotMethod);
+}
+
+void ScriptingObjects::ScriptSnexObject::bindApiClassInternal(ApiClass* ac, const Identifier& methodName, const String& label)
+{
+	if (!getScriptProcessor()->objectsCanBeCreated())
+		reportScriptError("binding API class methods can only be done during onInit");
+
+	if (finalisedCalled)
+		reportScriptError("You cannot bind API class methods after finalizing");
+
+	if (ac == nullptr)
+		reportScriptError("Can't resolve class from object or `Class.method` string");
+
+	if (ac != nullptr)
+	{
+		int index = -1;
+		int numArgs = -1;
+
+		if (ac->getIndexAndNumArgsForFunction(methodName, index, numArgs))
+		{
+			
+
+			if (auto pt = ac->getCallableSignature(methodName))
+			{
+				Callable cb;
+				cb.fillSignature(pt);
+
+				if (cb.getNumArguments() != numArgs)
+					reportScriptError("Argument amount mismatch. Expected: " + String(numArgs) + ", actual: " + String(cb.getNumArguments()));
+
+				WeakReference<ApiClass> safeClass(ac);
+
+				cb.callback = [safeClass, index, numArgs](const var::NativeFunctionArgs& a)
+				{
+					if (safeClass != nullptr && a.numArguments == numArgs)
+					{
+						return safeClass->callFunction(index, const_cast<var*>(a.arguments), numArgs);
+					}
+					else
+					{
+						jassertfalse;
+						return var();
+					}
+				};
+
+				obj->addRuntimeCallable(Identifier(label), cb);
+			}
+			else
+			{
+				reportScriptError("This function does not provide a callable signature");
+			}
+		}
+	}
+}
 
 void ScriptingObjects::ScriptSnexObject::finalise()
 {
 	if (!getScriptProcessor()->objectsCanBeCreated())
 		reportScriptError("SNEX compilation is only available onInit");
 
+	if (finalisedCalled)
+		reportScriptError("finalised already called()");
+
 	if (obj != nullptr)
 	{
 		try
 		{
 			obj->finaliseRuntimeCallables();
+			finalisedCalled = true;
 		}
 		catch (UriError& e)
 		{
@@ -8151,6 +8237,95 @@ void ScriptingObjects::ScriptSnexObject::finalise()
 		}
 	}
 }
+
+struct ScriptingObjects::ScriptSnexObject::CallbackWrapper : public WeakCallbackHolder::CallableObject,
+															 public ReferenceCountedObject
+{
+	CallbackWrapper(ScriptSnexObject& parent_, const Identifier& id_, int index_, int numArgs_):
+	  parent(&parent_),
+	  id(id_),
+	  index(index_),
+	  numArgs(numArgs_)
+	{}
+
+	UriError call(HiseJavascriptEngine* engine, const var::NativeFunctionArgs& args, var* returnValue) override
+	{
+		if (parent == nullptr)
+			return UriError::fail("Dangling SNEX object");
+
+		if (args.numArguments != numArgs)
+			return UriError::fail("Argument count mismatch: Actual: " + String(args.numArguments) + ", expected: " + String(numArgs));
+
+		if (parent->checkIfStale(index))
+		{
+			int newNumArgs = 0;
+			index = -1;
+			auto ok = parent->getIndexAndNumArgsForSnexFunction(id, index, newNumArgs);
+
+			if (!ok)
+				return UriError::fail("Can't find SNEX function " + id);
+
+			if (numArgs != newNumArgs)
+				return UriError::fail("Argument count mismatch for " + id);
+		}
+
+		auto rv = parent->call(index, args);
+
+		if (returnValue != nullptr)
+			*returnValue = rv;
+
+		return UriError::ok();
+	}
+
+	int getNumArguments() const override { return numArgs; }
+	bool isRealtimeSafe() const override { return true; }
+
+	virtual Identifier getCallId() const override { return id; }
+
+private:
+
+	WeakReference<ScriptSnexObject> parent;
+	const Identifier id;
+	int index;
+	const int numArgs;
+
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CallbackWrapper);
+	JUCE_DECLARE_WEAK_REFERENCEABLE(CallbackWrapper);
+};
+
+var ScriptingObjects::ScriptSnexObject::createCallback(String snexFunctionId, int numExpectedArgs)
+{
+	if (!finalisedCalled)
+		reportScriptError("You must call finalise() before trying to obtain SNEX functions as callback");
+
+	Identifier fid(snexFunctionId);
+
+	auto availableMethods = this->getFunctionIds();
+
+	if (availableMethods.contains(snexFunctionId))
+	{
+		int index = -1;
+		int numArgs = 0;
+		
+		if (this->getIndexAndNumArgsForSnexFunction(fid, index, numArgs))
+		{
+			if (numArgs != numExpectedArgs)
+			{
+				reportScriptError("SNEX function argument mismatch. Actual: " + String(numArgs) + ", expected: " + String(numExpectedArgs));
+			}
+
+			ReferenceCountedObjectPtr<CallbackWrapper> nc = new CallbackWrapper(*this, fid, index, numArgs);
+			createdCallbacks.add(var(nc.get()));
+			return var(nc.get());
+		}
+	}
+	
+	reportScriptError("Can't find SNEX function " + instanceId + "." + snexFunctionId + "()");
+
+	return var();
+}
+
+
 
 struct ScriptingObjects::ScriptBackgroundTask::Wrapper
 {
