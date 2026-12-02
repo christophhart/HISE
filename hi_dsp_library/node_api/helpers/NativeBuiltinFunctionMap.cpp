@@ -1,9 +1,6 @@
 namespace scriptnode
 {
 
-#if HI_EXPORT_DSP_LIBRARY
-inline
-#endif
 void NativeBuiltinFunctionMap::registerStandardFunctions()
 {
 	const auto add = [this](const juce::String& label, void* pointer)

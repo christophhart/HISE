@@ -369,7 +369,7 @@ mean its associated parity or runtime milestone has passed.
 - [x] Separate a complex MIR argument label from the following argument code; verify `math_table_setExternalData_vp_ExternalData_i` against the lightweight map.
 - [x] Re-enable `math::table`, `math::pack`, and `fx::reverb` in compiler registration and verify their label-and-pointer parity in the playground.
 - [x] Add an independent, lightweight node-owned map in `hi_dsp_library/node_api/helpers/NativeNodeFunctionMap.h` and `.cpp` and share the process wrappers with compiler registration. Verify all registered node callback labels, parameter names, allowed channels, constructors, destructors, and pointers in the playground.
-- [x] Keep the map API in the lightweight header and move node registrations into the DSP library implementation; retain an inline implementation include for `HI_EXPORT_DSP_LIBRARY`, whose unity source is skipped. Playground validation covers only the normal build path; the maintainer must validate the export configuration.
+- [x] Keep the map API in the lightweight header and compile node registrations once from the DSP library's unity implementation. `HI_EXPORT_DSP_LIBRARY` is deprecated and requires no registry-specific header implementation.
 - [x] Inventory registration sources and classify fixed native, inbuilt, session-bound, Console, and special resolver entries across the registered libraries (source-level inventory above; per-label parity remains open).
 - [x] Retire the experimental `NodeLibraryFunctionMap`, its `function_labels`, and prototype-only debug checks in `snex_jit_NodeLibrary.cpp`; keep compiler-side type registration in `hi_snex`.
 - [x] Add a separate native builtin map next to the node map; move fixed wrappers for locks, modulation, events, ramps, samples, external data/functions, and dynamic process data to `hi_dsp_library`. Register and parity-check every default pointer-bearing import outside Console, including Math. Keep compiler type metadata in `hi_snex`.
@@ -379,10 +379,10 @@ mean its associated parity or runtime milestone has passed.
 
 ### Stage 2: shared lazy registration
 
-- [ ] Add idempotent factories keyed by node identity and voice specialization.
-- [ ] Cache parameter IDs and static callback pointers after one temporary construction per specialization; retain size and alignment checks.
-- [ ] Make `LibraryNode<T>` use the shared registry and test repeated compilations, signatures, setters, and channel callbacks.
-- [ ] Run the full playground suite and review caching lifetime before retiring the old path.
+- [x] Add idempotent factories keyed by node identity and voice specialization, including distinct IDs for mono-only node aliases instantiated with different voice counts. Requests initialize per-specialization immutable metadata lazily; concurrent registration on one map is synchronized.
+- [x] Cache parameter names and static callback pointers after one temporary heap construction per specialization. Store `sizeof(T)` and `alignof(T)` without a compiler-owned node; preserve `StructType` size and alignment finalization and test representative parameter stability.
+- [x] Make `LibraryNode<T>` consume the same cached registry for callbacks, setters, and constructors/destructors; remove its eager object. Verify repeated independent compilations, pointer/label parity, size, parameter signatures, and channel callbacks. Compiler type registration remains at its existing point, so the MIR map snapshot timing is unchanged.
+- [x] Run focused integration and full playground suites with default, JIT, and interpreter backends; review cached metadata lifetime and retire the redundant compiler-side pointer path. The maintainer still needs to validate HISE targets.
 
 ### Stage 3: callback-free binary MIR replay
 

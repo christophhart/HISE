@@ -655,6 +655,7 @@ public:
 
 		testFailedRootNodeCompilation();
 		testNativeNodeOverloadLabels();
+		testLazyNativeNodeRegistration();
 		testNativeNodeFunctionMapParity();
 		testNativeBuiltinFunctionMapParity();
 		testSelectedLibraryNativeImports();
@@ -4126,6 +4127,99 @@ private:
 		{
 			auto found = expected.find(entry.first);
 			expect(found != expected.end(), "Unexpected native label: " + entry.first);
+		}
+	}
+
+	void testLazyNativeNodeRegistration()
+	{
+		/** Setup: Request node factories before and after two independent compiler registrations.
+		 *  Scenario: Repeat node registration, including a mono-only type used with both voice IDs.
+		 *  Expected: Metadata is stable per specialization and registration is idempotent.
+		 */
+		beginTest("Lazy native node registration");
+
+		scriptnode::NativeNodeFunctionMap nativeMap;
+		expect(nativeMap.getEntries().empty(), "The native map must start empty");
+		expect(!nativeMap.registerNode("core::missing"), "Unknown nodes must not be registered");
+		expect(nativeMap.getEntries().empty(), "Unknown nodes must not change the map");
+
+		const auto* gain = scriptnode::NativeNodeFunctionMap::getNodeInfo("core::gain<1>");
+		const auto* peak = scriptnode::NativeNodeFunctionMap::getNodeInfo("core::peak");
+		const auto* monoMath = scriptnode::NativeNodeFunctionMap::getNodeInfo("math::abs<1>");
+		const auto* polyMath = scriptnode::NativeNodeFunctionMap::getNodeInfo(
+			"math::abs<" + String(NUM_POLYPHONIC_VOICES) + ">");
+		expect(gain != nullptr && peak != nullptr && monoMath != nullptr && polyMath != nullptr);
+		expect(monoMath != polyMath, "Distinct voice IDs need distinct native labels even when T is an alias");
+		if (gain != nullptr)
+		{
+			expectEquals((int)gain->size, (int)sizeof(scriptnode::core::gain<1>));
+			expectEquals((int)gain->alignment, (int)alignof(scriptnode::core::gain<1>));
+		}
+
+		const auto checkStableParameters = [this](auto* nodeType, const String& id)
+		{
+			using Node = std::remove_pointer_t<decltype(nodeType)>;
+			auto first = std::make_unique<Node>();
+			auto second = std::make_unique<Node>();
+			scriptnode::ParameterDataList a, b;
+			first->createParameters(a);
+			second->createParameters(b);
+			const auto* info = scriptnode::NativeNodeFunctionMap::getNodeInfo(id);
+			expect(info != nullptr, "Missing node metadata: " + id);
+			expectEquals(a.size(), b.size(), "Unstable parameter count: " + id);
+			if (info == nullptr || a.size() != b.size())
+				return;
+			expectEquals(a.size(), (int)info->parameters.size(), "Cached parameter count: " + id);
+			for (int i = 0; i < a.size() && i < (int)info->parameters.size(); ++i)
+			{
+				expectEquals(a[i].info.getId(), b[i].info.getId());
+				expect(a[i].callback.getFunction() == b[i].callback.getFunction());
+				expectEquals(snex::Types::Helpers::getValidCppVariableName(a[i].info.getId()),
+					info->parameters[(size_t)i].name);
+				expect((void*)a[i].callback.getFunction() == info->parameters[(size_t)i].function);
+			}
+		};
+
+		checkStableParameters((scriptnode::core::gain<1>*)nullptr, "core::gain<1>");
+		checkStableParameters((scriptnode::core::oscillator<1>*)nullptr, "core::oscillator<1>");
+		checkStableParameters((scriptnode::fx::reverb*)nullptr, "fx::reverb");
+
+		expect(nativeMap.registerNode("core::gain<1>"));
+		const auto initialSize = nativeMap.getEntries().size();
+		expect(gain != nullptr && initialSize == gain->functions.size());
+		expect(nativeMap.registerNode("core::gain<1>"));
+		expectEquals((int)nativeMap.getEntries().size(), (int)initialSize);
+
+		scriptnode::NativeNodeFunctionMap concurrentMap;
+		bool firstRegistered = false, secondRegistered = false;
+		std::thread first([&] { firstRegistered = concurrentMap.registerNode("core::peak"); });
+		std::thread second([&] { secondRegistered = concurrentMap.registerNode("core::peak"); });
+		first.join();
+		second.join();
+		expect(firstRegistered && secondRegistered, "Concurrent registration should be idempotent");
+		expect(peak != nullptr && concurrentMap.getEntries().size() == peak->functions.size());
+
+		for (int i = 0; i < 2; ++i)
+		{
+			GlobalScope memory;
+			Compiler compiler(memory);
+			LibraryBuilderBase::List libraries;
+			libraries.add(new CoreNodeLibrary(compiler, 2));
+			libraries.add(new MathNodeLibrary(compiler, 2));
+			libraries.add(new FxNodeLibrary(compiler, 2));
+			Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+			auto object = compiler.compileJitObject("#include <core>\n#include <fx>\n"
+				"core::gain<1> gain; fx::reverb reverb; "
+				"int test(int input) { gain.reset(); reverb.reset(); return input; }");
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (compiler.getCompileResult().wasOk())
+				expectEquals(object["test"].call<int>(7), 7);
+
+			expect(scriptnode::NativeNodeFunctionMap::getNodeInfo("core::gain<1>") == gain);
+			expect(scriptnode::NativeNodeFunctionMap::getNodeInfo("core::peak") == peak);
+			expect(scriptnode::NativeNodeFunctionMap::getNodeInfo("math::abs<1>") == monoMath);
+			expect(scriptnode::NativeNodeFunctionMap::getNodeInfo(
+				"math::abs<" + String(NUM_POLYPHONIC_VOICES) + ">") == polyMath);
 		}
 	}
 

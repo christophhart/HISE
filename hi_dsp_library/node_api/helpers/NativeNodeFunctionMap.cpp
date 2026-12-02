@@ -4,19 +4,22 @@ namespace scriptnode
 {
 
 template <typename T, int Channels>
-void NativeNodeFunctionMap::registerNode(const juce::String& factory, int voiceCount)
+NativeNodeInfo createNativeNodeInfo(const juce::String& factory, int voiceCount)
 {
 	using namespace juce;
 	using namespace prototypes;
 
-	String root = factory + "_" + T::getStaticId().toString();
+	NativeNodeInfo info;
+	info.labelRoot = factory + "_" + T::getStaticId().toString();
 	if (voiceCount != 0)
-		root << "_" << voiceCount << "_";
+		info.labelRoot << "_" << voiceCount << "_";
+	info.size = sizeof(T);
+	info.alignment = alignof(T);
 
-	const auto add = [this, &root](const String& name, void* pointer)
+	const auto add = [&info](const String& name, void* pointer)
 	{
-		const auto label = root + "_" + name;
-		auto result = entries.emplace(label, pointer);
+		const auto label = info.labelRoot + "_" + name;
+		auto result = info.functions.emplace(label, pointer);
 		jassert(result.second || result.first->second == pointer);
 	};
 
@@ -30,25 +33,25 @@ void NativeNodeFunctionMap::registerNode(const juce::String& factory, int voiceC
 	if constexpr (prototypes::check::handleModulation<T>::value)
 		add("handleModulation_id", (void*)static_wrappers<T>::handleModulation);
 
-	if constexpr (Channels & Mono)
+	if constexpr (Channels & NativeNodeFunctionMap::Mono)
 	{
 		add("process_vp_ProcessData_1_", (void*)static_wrappers<T>::template process_ref<ProcessData<1>>);
 		add("processFrame_vp_span_float_1_", (void*)static_wrappers<T>::template processFrame_ref<span<float, 1>>);
 	}
 
-	if constexpr (Channels & Stereo)
+	if constexpr (Channels & NativeNodeFunctionMap::Stereo)
 	{
 		add("process_vp_ProcessData_2_", (void*)static_wrappers<T>::template process_ref<ProcessData<2>>);
 		add("processFrame_vp_span_float_2_", (void*)static_wrappers<T>::template processFrame_ref<span<float, 2>>);
 	}
 
-	if constexpr (Channels & Dynamic)
+	if constexpr (Channels & NativeNodeFunctionMap::Dynamic)
 	{
 		add("process_vp_ProcessDataDyn", (void*)static_wrappers<T>::template process_ref<ProcessDataDyn>);
 		add("processFrame_vp_dyn_float_", (void*)static_wrappers<T>::template processFrame_ref<dyn<float>>);
 	}
 
-	// ParameterDataList contains references into the temporary T. Retain only IDs and static pointers.
+	// Do not retain ParameterDataList entries: they may reference the temporary node.
 	auto node = std::make_unique<T>();
 	ParameterDataList parameters;
 	node->createParameters(parameters);
@@ -56,65 +59,130 @@ void NativeNodeFunctionMap::registerNode(const juce::String& factory, int voiceC
 	for (auto& parameter : parameters)
 	{
 		auto name = Types::Helpers::getValidCppVariableName(parameter.info.getId());
-		name = name.removeCharacters("& "); // Match MIR identifier sanitization after the compiler builds the setter ID.
-		add("set" + name + "_vd", (void*)parameter.callback.getFunction());
+		auto pointer = (void*)parameter.callback.getFunction();
+		info.parameters.push_back({ name, pointer });
+		add("set" + name.removeCharacters("& ") + "_vd", pointer);
 	}
 
 	add(T::getStaticId().toString() + "_v", (void*)static_wrappers<T>::create);
 	add("_dest" + T::getStaticId().toString() + "_v", (void*)static_wrappers<T>::destruct);
+	return info;
 }
 
-#if HI_EXPORT_DSP_LIBRARY
-inline
-#endif
-void NativeNodeFunctionMap::registerStandardNodes()
+template <typename T, int Channels>
+const NativeNodeInfo& getCachedNativeNodeInfo(const juce::String& factory, int voiceCount)
 {
-	constexpr int StereoMono = Mono | Stereo;
-	constexpr int All = Mono | Stereo | Dynamic;
+	if (voiceCount == 0)
+	{
+		static const NativeNodeInfo mono = createNativeNodeInfo<T, Channels>(factory, 0);
+		return mono;
+	}
 
+	if (voiceCount == 1)
+	{
+		static const NativeNodeInfo oneVoice = createNativeNodeInfo<T, Channels>(factory, 1);
+		return oneVoice;
+	}
+
+	static const NativeNodeInfo poly = createNativeNodeInfo<T, Channels>(factory, NUM_POLYPHONIC_VOICES);
+	return poly;
+}
+
+using NativeNodeFactory = const NativeNodeInfo&(*)();
+constexpr int StereoMono = NativeNodeFunctionMap::Mono | NativeNodeFunctionMap::Stereo;
+constexpr int All = StereoMono | NativeNodeFunctionMap::Dynamic;
+
+const std::map<juce::String, NativeNodeFactory>& getNativeNodeFactories()
+{
+	using namespace juce;
+	using namespace snex::Types;
+	using namespace scriptnode;
+
+	static const std::map<String, NativeNodeFactory> factories = []
+	{
+		std::map<String, NativeNodeFactory> result;
 #define REGISTER_NATIVE_POLY(factory, node, channels) \
-	registerNode<factory::node<1>, channels>(#factory, 1); \
-	registerNode<factory::node<NUM_POLYPHONIC_VOICES>, channels>(#factory, NUM_POLYPHONIC_VOICES);
+		result.emplace(#factory "::" #node "<1>", []() -> const NativeNodeInfo& \
+		{ return getCachedNativeNodeInfo<factory::node<1>, channels>(#factory, 1); }); \
+		result.emplace(String(#factory "::" #node "<") + String(NUM_POLYPHONIC_VOICES) + ">", \
+			[]() -> const NativeNodeInfo& \
+			{ return getCachedNativeNodeInfo<factory::node<NUM_POLYPHONIC_VOICES>, channels>( \
+				#factory, NUM_POLYPHONIC_VOICES); });
 
-	// MONO means no voice template, not a restriction to one audio channel.
-#define REGISTER_NATIVE_MONO(factory, node, channels) registerNode<factory::node, channels>(#factory);
+		// MONO denotes a node without a voice template, not an audio channel restriction.
+#define REGISTER_NATIVE_MONO(factory, node, channels) \
+		result.emplace(#factory "::" #node, []() -> const NativeNodeInfo& \
+		{ return getCachedNativeNodeInfo<factory::node, channels>(#factory, 0); });
 
-	REGISTER_NATIVE_POLY(core, gain, All)
-	REGISTER_NATIVE_POLY(core, oscillator, Mono)
-	REGISTER_NATIVE_MONO(core, peak, StereoMono)
+		REGISTER_NATIVE_POLY(core, gain, All)
+		REGISTER_NATIVE_POLY(core, oscillator, NativeNodeFunctionMap::Mono)
+		REGISTER_NATIVE_MONO(core, peak, StereoMono)
 
-	REGISTER_NATIVE_POLY(math, mul, StereoMono)
-	REGISTER_NATIVE_POLY(math, add, StereoMono)
-	REGISTER_NATIVE_POLY(math, fill1, StereoMono)
-	REGISTER_NATIVE_POLY(math, sin, StereoMono)
-	REGISTER_NATIVE_POLY(math, pi, StereoMono)
-	REGISTER_NATIVE_POLY(math, rect, StereoMono)
-	REGISTER_NATIVE_POLY(math, sig2mod, StereoMono)
-	REGISTER_NATIVE_POLY(math, mod2sig, StereoMono)
-	REGISTER_NATIVE_POLY(math, mod_inv, StereoMono)
-	REGISTER_NATIVE_POLY(math, inv, StereoMono)
-	REGISTER_NATIVE_POLY(math, abs, StereoMono)
-	REGISTER_NATIVE_POLY(math, clear, StereoMono)
-	REGISTER_NATIVE_POLY(math, sub, StereoMono)
-	REGISTER_NATIVE_POLY(math, div, StereoMono)
-	REGISTER_NATIVE_POLY(math, tanh, StereoMono)
-	REGISTER_NATIVE_POLY(math, fmod, StereoMono)
-	REGISTER_NATIVE_POLY(math, clip, StereoMono)
-	REGISTER_NATIVE_POLY(math, square, StereoMono)
-	REGISTER_NATIVE_POLY(math, intensity, StereoMono)
-	REGISTER_NATIVE_POLY(math, sqrt, StereoMono)
-	REGISTER_NATIVE_POLY(math, pow, StereoMono)
-	REGISTER_NATIVE_MONO(math, map, StereoMono)
-	REGISTER_NATIVE_MONO(math, table, StereoMono)
-	REGISTER_NATIVE_MONO(math, pack, StereoMono)
+		REGISTER_NATIVE_POLY(math, mul, StereoMono)
+		REGISTER_NATIVE_POLY(math, add, StereoMono)
+		REGISTER_NATIVE_POLY(math, fill1, StereoMono)
+		REGISTER_NATIVE_POLY(math, sin, StereoMono)
+		REGISTER_NATIVE_POLY(math, pi, StereoMono)
+		REGISTER_NATIVE_POLY(math, rect, StereoMono)
+		REGISTER_NATIVE_POLY(math, sig2mod, StereoMono)
+		REGISTER_NATIVE_POLY(math, mod2sig, StereoMono)
+		REGISTER_NATIVE_POLY(math, mod_inv, StereoMono)
+		REGISTER_NATIVE_POLY(math, inv, StereoMono)
+		REGISTER_NATIVE_POLY(math, abs, StereoMono)
+		REGISTER_NATIVE_POLY(math, clear, StereoMono)
+		REGISTER_NATIVE_POLY(math, sub, StereoMono)
+		REGISTER_NATIVE_POLY(math, div, StereoMono)
+		REGISTER_NATIVE_POLY(math, tanh, StereoMono)
+		REGISTER_NATIVE_POLY(math, fmod, StereoMono)
+		REGISTER_NATIVE_POLY(math, clip, StereoMono)
+		REGISTER_NATIVE_POLY(math, square, StereoMono)
+		REGISTER_NATIVE_POLY(math, intensity, StereoMono)
+		REGISTER_NATIVE_POLY(math, sqrt, StereoMono)
+		REGISTER_NATIVE_POLY(math, pow, StereoMono)
+		REGISTER_NATIVE_MONO(math, map, StereoMono)
+		REGISTER_NATIVE_MONO(math, table, StereoMono)
+		REGISTER_NATIVE_MONO(math, pack, StereoMono)
 
-	REGISTER_NATIVE_POLY(fx, haas, Stereo)
-	REGISTER_NATIVE_MONO(fx, reverb, StereoMono)
-	REGISTER_NATIVE_POLY(fx, phase_delay, StereoMono)
-	REGISTER_NATIVE_POLY(fx, bitcrush, StereoMono)
-	REGISTER_NATIVE_POLY(fx, sampleandhold, StereoMono)
+		REGISTER_NATIVE_POLY(fx, haas, NativeNodeFunctionMap::Stereo)
+		REGISTER_NATIVE_MONO(fx, reverb, StereoMono)
+		REGISTER_NATIVE_POLY(fx, phase_delay, StereoMono)
+		REGISTER_NATIVE_POLY(fx, bitcrush, StereoMono)
+		REGISTER_NATIVE_POLY(fx, sampleandhold, StereoMono)
 #undef REGISTER_NATIVE_MONO
 #undef REGISTER_NATIVE_POLY
+		return result;
+	}();
+
+	return factories;
+}
+
+const NativeNodeInfo* NativeNodeFunctionMap::getNodeInfo(const juce::String& nodeId)
+{
+	const auto& factories = getNativeNodeFactories();
+	auto it = factories.find(nodeId);
+	return it != factories.end() ? &it->second() : nullptr;
+}
+
+bool NativeNodeFunctionMap::registerNode(const juce::String& nodeId)
+{
+	if (const auto* info = getNodeInfo(nodeId))
+	{
+		const std::lock_guard<std::mutex> lock(registrationMutex);
+		for (const auto& entry : info->functions)
+		{
+			auto result = entries.emplace(entry);
+			jassert(result.second || result.first->second == entry.second);
+		}
+		return true;
+	}
+
+	return false;
+}
+
+void NativeNodeFunctionMap::registerStandardNodes()
+{
+	for (const auto& factory : getNativeNodeFactories())
+		registerNode(factory.first);
 }
 
 } // namespace scriptnode

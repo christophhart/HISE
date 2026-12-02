@@ -121,6 +121,12 @@ template <class Node, LibraryNodeBase::ChannelConfig CC=LibraryNodeBase::Channel
 		factoryId(NamespacedIdentifier(factoryId_)),
 		typeParameters(typeParameters_)
 	{
+		auto nodeId = factoryId.toString() + "::" + T::getStaticId().toString();
+		if (!typeParameters.isEmpty())
+			nodeId << "<" << typeParameters[0].constant << ">";
+		nodeInfo = scriptnode::NativeNodeFunctionMap::getNodeInfo(nodeId);
+		jassert(nodeInfo != nullptr);
+
 		createStructType();
 		addParameterCallbacks();
 		addConstructorAndDestructor();
@@ -148,17 +154,20 @@ private:
 
 	void setSizeFromObject()
 	{
-		st->setSizeFromObject(*object);
+		st->setSizeFromObjectSize(nodeInfo->size);
 		st->finaliseAlignment();
 
-		auto actualSize = sizeof(T);
+		auto actualSize = nodeInfo->size;
 		auto expectedSize = st->getRequiredByteSize();
 
 		jassertEqual(expectedSize, actualSize);
 	}
 
-	void addMethod(ScriptnodeCallbacks::ID cb, void* functionPtr, int numChannelsToUse=-1, bool useDefaultChannels=true)
+	void addMethod(ScriptnodeCallbacks::ID cb, const char* nativeSuffix,
+		int numChannelsToUse=-1, bool useDefaultChannels=true)
 	{
+		auto functionPtr = nodeInfo->findFunction(nativeSuffix);
+		jassert(functionPtr != nullptr);
 		auto nc = useDefaultChannels ? numChannels : numChannelsToUse;
 
 		auto f = ScriptnodeCallbacks::getPrototype(&c, cb, nc);
@@ -173,8 +182,6 @@ private:
 		auto id = factoryId.getChildId(T::getStaticId());
 		st = new StructType(id, typeParameters);
 
-		using namespace scriptnode::prototypes;
-
 		st->setInternalProperty(WrapIds::IsNode, 1);
 		// Non-templated nodes also need complex argument suffixes for MIR overloads.
 		st->setInternalProperty("UseMirLabels", true);
@@ -182,60 +189,57 @@ private:
 		st->setInternalProperty(WrapIds::NumChannels, numChannels);
 		st->setInternalProperty(WrapIds::IsObjectWrapper, 0);
 
-		addMethod(ScriptnodeCallbacks::PrepareFunction, (void*)static_wrappers<T>::prepare);
-		addMethod(ScriptnodeCallbacks::HandleEventFunction, (void*)static_wrappers<T>::handleHiseEvent);
-		addMethod(ScriptnodeCallbacks::ResetFunction, (void*)static_wrappers<T>::reset);
+		addMethod(ScriptnodeCallbacks::PrepareFunction, "prepare_vp_PrepareSpecs");
+		addMethod(ScriptnodeCallbacks::HandleEventFunction, "handleHiseEvent_vp_HiseEvent");
+		addMethod(ScriptnodeCallbacks::ResetFunction, "reset_v");
 
-		if constexpr (check::setExternalData<Node>::value)
-			addMethod(ScriptnodeCallbacks::SetExternalDataFunction, (void*)static_wrappers<T>::setExternalData);
+		if constexpr (scriptnode::prototypes::check::setExternalData<Node>::value)
+			addMethod(ScriptnodeCallbacks::SetExternalDataFunction, "setExternalData_vp_ExternalData_i");
 
-		if constexpr (check::handleModulation<Node>::value)
-			addMethod(ScriptnodeCallbacks::HandleModulation, (void*)static_wrappers<T>::handleModulation);
+		if constexpr (scriptnode::prototypes::check::handleModulation<Node>::value)
+			addMethod(ScriptnodeCallbacks::HandleModulation, "handleModulation_id");
 
 		if constexpr ((int)CC & (int)ChannelConfig::Mono)
 		{
-			addMethod(ScriptnodeCallbacks::ProcessFunction, (void*)static_wrappers<T>::process_ref<ProcessData<1>>, 1, false);
-			addMethod(ScriptnodeCallbacks::ProcessFrameFunction, (void*)static_wrappers<T>::processFrame_ref<span<float, 1>>, 1, false);
+			addMethod(ScriptnodeCallbacks::ProcessFunction, "process_vp_ProcessData_1_", 1, false);
+			addMethod(ScriptnodeCallbacks::ProcessFrameFunction, "processFrame_vp_span_float_1_", 1, false);
 		}
 		if constexpr ((int)CC & (int)ChannelConfig::Stereo)
 		{
-			addMethod(ScriptnodeCallbacks::ProcessFunction, (void*)static_wrappers<T>::process_ref<ProcessData<2>>, 2, false);
-			addMethod(ScriptnodeCallbacks::ProcessFrameFunction, (void*)static_wrappers<T>::processFrame_ref<span<float, 2>>, 2, false);
+			addMethod(ScriptnodeCallbacks::ProcessFunction, "process_vp_ProcessData_2_", 2, false);
+			addMethod(ScriptnodeCallbacks::ProcessFrameFunction, "processFrame_vp_span_float_2_", 2, false);
 		}
 		if constexpr ((int)CC & (int)ChannelConfig::Dynamic)
 		{
-			addMethod(ScriptnodeCallbacks::ProcessFunction, (void*)static_wrappers<T>::process_ref<ProcessDataDyn>, -1, false);
-			addMethod(ScriptnodeCallbacks::ProcessFrameFunction, (void*)static_wrappers<T>::processFrame_ref<dyn<float>>, -1, false);
+			addMethod(ScriptnodeCallbacks::ProcessFunction, "process_vp_ProcessDataDyn", -1, false);
+			addMethod(ScriptnodeCallbacks::ProcessFrameFunction, "processFrame_vp_dyn_float_", -1, false);
 		}
 	}
 
 	void addParameterCallbacks()
 	{
-		scriptnode::ParameterDataList list;
-		object->createParameters(list);
-
-		for (auto& p : list)
+		for (const auto& parameter : nodeInfo->parameters)
 		{
 			FunctionData f;
-			f.id = st->id.getChildId("set" + Types::Helpers::getValidCppVariableName(p.info.getId()));
+			f.id = st->id.getChildId("set" + parameter.name);
 			f.returnType = TypeInfo(Types::ID::Void);
 			f.addArgs("value", TypeInfo(Types::ID::Double));
 			st->addJitCompiledMemberFunction(f);
-			st->injectMemberFunctionPointer(f, (void*)p.callback.getFunction());
+			st->injectMemberFunctionPointer(f, parameter.function);
 		}
 	}
 
 	void addConstructorAndDestructor()
 	{
-		using namespace scriptnode::prototypes;
-
 		{
 			FunctionData constructor;
 			constructor.id = st->id.getChildId(FunctionClass::getSpecialSymbol(st->id, jit::FunctionClass::Constructor));
 			constructor.returnType = TypeInfo(Types::ID::Void);
 
 			st->addJitCompiledMemberFunction(constructor);
-			st->injectMemberFunctionPointer(constructor, (void*)static_wrappers<T>::create);
+			auto function = nodeInfo->findFunction(T::getStaticId().toString() + "_v");
+			jassert(function != nullptr);
+			st->injectMemberFunctionPointer(constructor, function);
 		}
 
 		{
@@ -244,12 +248,13 @@ private:
 			destructor.returnType = TypeInfo(Types::ID::Void);
 
 			st->addJitCompiledMemberFunction(destructor);
-			st->injectMemberFunctionPointer(destructor, (void*)static_wrappers<T>::destruct);
+			auto function = nodeInfo->findFunction("_dest" + T::getStaticId().toString() + "_v");
+			jassert(function != nullptr);
+			st->injectMemberFunctionPointer(destructor, function);
 		}
 	}
 
-	// Some polyphonic nodes (eg. fx::haas) are too large for the registration thread's stack.
-	std::unique_ptr<T> object = std::make_unique<T>();
+	const scriptnode::NativeNodeInfo* nodeInfo = nullptr;
 	StructType* st;
 
 	Compiler& c;

@@ -546,9 +546,14 @@ struct StructType : public ComplexType,
 	
 		You can use it to create an opaque data structure from an existing C++ class. 	
 	*/
-	template <typename T> void setSizeFromObject(const T& obj)
+	template <typename T> void setSizeFromObject(const T&)
 	{
-		externalyDefinedSize = sizeof(T);
+		setSizeFromObjectSize(sizeof(T));
+	}
+
+	void setSizeFromObjectSize(size_t size)
+	{
+		externalyDefinedSize = size;
 
 		// Setup a constructor before this;
 		jassert(hasConstructor());
