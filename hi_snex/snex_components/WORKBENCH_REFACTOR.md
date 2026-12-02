@@ -2,10 +2,12 @@
 
 ## Goal and scope
 
-Replace `snex::ui::WorkbenchData` with a small compile/debug session. Prove the new
-session and interpreter debugger in the standalone SNEX playground before migrating
-live HISE nodes and editor integrations. Keep the replacement independent of the
-thread scheduler and of audio test fixtures.
+Replace `snex::ui::WorkbenchData` with a small compile/debug session across
+all live HISE nodes, editor integrations, and the standalone playground. Complete
+the live session routing before requesting a maintainer build or review.
+Retain the old workbench implementation; source cleanup is not part of this
+milestone. Keep the session independent of the thread
+scheduler and audio test fixtures.
 
 The execution use cases are:
 
@@ -155,12 +157,11 @@ ValueTree expression consumers, not session-backed code providers.
   pending.
 - `SnexPlayground` is also constructed by HISE editors in
   `hi_scripting/scripting/scriptnode/ui/PropertyEditor.cpp` and
-  `hi_scripting/scripting/components/ScriptingPanelTypes.cpp`. The former
-  `PropertyIds::Code` path is removed, while the latter moves to sessions.
-  Keep the legacy component until its other consumers are migrated.
-  `SnexSessionEditor` currently lives under `tools/snex_playground/Source/`;
-  before HISE can use it, move its reusable editor UI into an appropriate
-  module and supply HISE-specific source providers and execution context.
+  `hi_scripting/scripting/components/ScriptingPanelTypes.cpp`. Remove the
+  deprecated `PropertyIds::Code` path, route the other editor to sessions, and
+  retain the old `SnexPlayground` code. Move reusable `SnexSessionEditor` UI from
+  `tools/snex_playground/Source/` into a module and supply the HISE source
+  providers and execution context.
 - Interpreter crash-prevention checks report runtime errors for identifiable
   null accesses, invalid dyn views and subscripts, integer division/remainder
   traps, invalid vector/index/loop inputs, null receivers, and invalid function
@@ -345,9 +346,9 @@ can use it before any live HISE editor migration.
    the editor parser and compiler scaffolding out of exported plugins. Do not
    change session compilation or debugger publication to supply autocomplete.
 
-Add scoped `.cpp` unit tests for each pass and editor integration without
-putting test registration in headers. The authorized playground test workflow
-is the build/test path for these stages; no full HISE build is required.
+Put scoped unit tests in `.cpp` files, not headers. Run the authorized
+playground workflow as part of final verification, not as a checkpoint between
+migration changes.
 
 ## Node source transforms and callback selection
 
@@ -466,10 +467,9 @@ generated code. The interpreter-only path still owns an aligned root buffer.
 1. Implemented: create `SnexSession` and standalone code-provider implementations. Preserve
    typed function entry points, the `JitObject`, and the metadata needed for
    callers. Keep the scheduler and test fixtures out of the session.
-2. Implemented for the standalone playground: remove `WorkbenchData` from its
-   compile, test, and editor path. The shared `SnexPlayground` component is still used by HISE, so
-   preserve its legacy path until live HISE migration; build a standalone
-   session-backed editor without a workbench instance.
+2. Implemented for the standalone playground: route its compile, test, and
+   editor path through `SnexSession`. Route the remaining HISE users of the
+   shared `SnexPlayground` component to session-backed UI; retain its code.
    Keep `JitFileTestCase` and explicitly handle unsupported session fixtures.
 3. Implemented for the standalone playground: add a small scheduler modeled on
    `JavascriptThreadPool` with ordered compilation and test work, paused
@@ -488,8 +488,8 @@ generated code. The interpreter-only path still owns an aligned root buffer.
    method completions from its symbols without depending on successful
    compilation. Keep keywords, templates, Math functions, and preprocessor
    macros as separate providers. Profile the parser on live nodes.
-6. Pending shared-pool and live DspNetwork integration: migrate live
-   `SnexSource` and HISE editors to sessions. Keep the JavascriptThreadPool
+6. Complete shared-pool and live DspNetwork integration: migrate all live
+   `SnexSource` nodes and HISE editors to sessions. Keep the JavascriptThreadPool
    task API JavascriptProcessor-based: use the node's owning JavascriptProcessor
    for `Task::Compilation` and the session as its child breakpoint owner.
    Follow HiseScript's compilation entry sequence, including
@@ -500,10 +500,24 @@ generated code. The interpreter-only path still owns an aligned root buffer.
    alone guarantees safety. HiseScript-created callables and their C++ frontend
    adapter are deferred to a separate feature.
 
-## Ordered atomic DspNetwork migration
+## Complete live DspNetwork session cutover
 
-The following is one atomic operation; intermediate steps need not compile.
-Do not include the HiseScript-created callable feature in this migration.
+Implement the live migration in the working tree before the next maintainer
+build, test, or code review. Intermediate states may not compile. Do not pause
+for per-node, per-editor, or flag-on compilation checks. The next real
+milestone is a usable `SnexSession` path for every live SNEX node and editor,
+with no active workbench dependency. Keep the old workbench source in place;
+its removal is a separate decision after the completed path is reviewed.
+HiseScript-created callables remain a separate feature.
+
+Existing session groundwork includes cached-file providers, per-node sessions,
+queued compilation, generated callback wrappers, parameter and external-data
+replay, and a session-backed editor. Finish the live bindings for `snex_node`,
+shaper, oscillator, and timer; replace the oscillator preview; and route every
+live editor and debugger consumer through the new system. Keep existing
+workbench files available but unused by the migrated path. Do not treat a
+working `HISE_SNEX_SESSION_NETWORK_EXPERIMENT` or
+`HISE_SNEX_SESSION_NETWORK_CUTOVER` build as a deliverable.
 
 1. Finish the shared MIR/interpreter root-storage work first. Generate the
    processor as a root `instance`, with free wrappers as the only functions
@@ -516,8 +530,8 @@ Do not include the HiseScript-created callable feature in this migration.
    JavascriptProcessor-based; set the session's `ThreadRunner` to the existing
    pool. Give sessions unique composite processor IDs and canonical full-path
    source URIs.
-3. Replace the DspNetwork compile handler's private thread with
-   `Task::Compilation` jobs carrying immutable source, polyphony, parameter
+3. Route live DspNetwork compilation through `Task::Compilation` jobs instead
+   of the workbench compile handler's private thread. Carry immutable source, polyphony, parameter
    layout, and maximum-channel-capacity snapshots. Use the parent processor
    as the task owner. Wake the active breakpoint with
    `deactivateSleepUntilCompilation()` before queuing, then use the pool's
@@ -542,8 +556,8 @@ Do not include the HiseScript-created callable feature in this migration.
    for the applicable common callbacks, `createParameterTransformer` for the
    current parameter count, and a small `FreeFunctionAnnotator` for node-specific
    callbacks. The generic factory can now filter callbacks per node; create
-   the oscillator's `OscProcessData` and timer-specific wrappers before
-   replacing `SnexSource::preprocess()` and `addDummy*` boilerplate. Transform a copy of the editable
+   the oscillator's `OscProcessData` and timer-specific wrappers, and bypass
+   `SnexSource::preprocess()` and `addDummy*` on the session path. Transform a copy of the editable
    source before `jit::Preprocessor`; keep its URI/content unchanged and
    distinguish diagnostics in the generated suffix from user-source locations.
    Do not use the legacy workbench compile-result hierarchy.
@@ -552,15 +566,15 @@ Do not include the HiseScript-created callable feature in this migration.
    the node. Bind free `setExternalData` for the selected backend before replaying
    existing external data. Migrate callback, parameter, complex-data, warning,
    and error publication for node, oscillator, shaper, and timer consumers under
-   the safe execution boundary. Remove `SnexSource::object` and its implicit
-   class-pointer injection only when no handlers need them; do not overwrite an
-   interpreter free function's internal dispatch object.
+   the safe execution boundary. Do not bind the session path through
+   `SnexSource::object` or inject a legacy class pointer into interpreter free
+   functions. The old storage and handler code can remain unused.
 7. Promote the reusable `SnexSessionEditor` from the standalone tool into a
    module. Bind the HISE `.h` editor to its `ExternalScriptFile` document and
    selected session, preserving separate editor-diagnostic and compiled-debug
    trees. Migrate `ScriptingPanelTypes.cpp`, the backend index/selection UI,
-   and scriptnode floating tiles; delete the deprecated `PropertyIds::Code`
-   editor path in `PropertyEditor.cpp` rather than migrating it.
+   and scriptnode floating tiles. Route new editing away from the deprecated
+   `PropertyIds::Code` path in `PropertyEditor.cpp` without deleting it.
 8. Route composite SNEX processor IDs through their parent script processor
    to the selected node session for navigation, errors, DAP/REST breakpoints,
    evaluation, and stepping. `CodeEditorPanel` shows one registered file per
@@ -568,15 +582,14 @@ Do not include the HiseScript-created callable feature in this migration.
    session. Explicitly attach shared-source breakpoints to matching children
    if that behavior is wanted. Do not treat the composite ID as a Processor ID.
 9. Separate the oscillator waveform preview from `SnexSource::Tester`; retain
-   `JitFileTestCase` and the standalone playground fixture workflow. Remove
-   the deprecated `DspNetwork::createTest()` and `ScriptNetworkTest` APIs and
-   update their metadata, without porting them to sessions.
-10. Remove `WorkbenchData`, `WorkbenchManager`, `SnexPlayground`, their
-    compile/test/editor panels and disabled workbench sources after all live
-    consumers are migrated. Remove obsolete floating-tile entries and unity
-    includes; retain runtime/export code required by existing SNEX nodes.
-11. Verify the completed operation: use the scoped playground workflow, then
-    have the maintainer build HISE and test state continuity across backend
+   `JitFileTestCase` and the standalone playground fixture workflow. Leave
+   the separate `DspNetwork::createTest()` and `ScriptNetworkTest` APIs untouched.
+10. Migrate every remaining live SNEX consumer away from `WorkbenchData`,
+    `WorkbenchManager`, and `SnexPlayground`. Keep their implementation,
+    registrations, unity includes, and unrelated offline tools in place.
+11. After every live SNEX consumer uses the session path, run the scoped playground workflow
+    and hand off once for a maintainer HISE build and live test. Verify state
+    continuity across backend
     toggles, `process1`/`process2` and `processFrame1`/`processFrame2` selection,
     channel changes within/above compiled capacity, shared-file node isolation,
     breakpoint wake/recompile, source navigation, external data, and
@@ -590,45 +603,15 @@ normal DSP execution must not acquire per-sample lookup or allocation costs.
 The playground scheduler should share the pause/wake semantics without copying
 the entire JavaScript thread-pool implementation.
 
-## Keep and remove
+## Keep existing code
 
-Keep `JitFileTestCase`, the synchronous CI test-file runner, and its SNEX test
-files and WAV fixtures. The playground may invoke that runner, but the session
-must not own its audio fixtures. `core.expr` remains on its direct `JitExpression`
-compilation path.
-
-Remove after migrating their remaining consumers:
-
-- The disabled `hi_backend/snex_workbench/DspNetworkWorkbench.h/.cpp` files,
-  including `DspNetworkCodeProvider`, and their unity includes in
-  `hi_backend/hi_backend.h` and `hi_backend/hi_backend.cpp`. Both files are
-  entirely guarded by `#if 0`; do not confuse this with the active
-  `DspNetwork::CodeManager` providers.
-- `WorkbenchData`, its compile handlers, listener/result hierarchy, test-fixture
-  state, and legacy debug presentation.
-- The old `SnexSource::Tester` / `SnexTestBase` workbench test path only after
-  separating its active waveform-preview use: `NewSnexOscillatorDisplay` calls
-  `SnexOscillator::OscTester` to render its display buffer. Preserve that
-  isolated-object preview through a small dedicated renderer, not the old
-  workbench audio-test hierarchy. The shaper waveform uses its display buffer
-  independently.
-- The old test-fixture UI in `snex_ExtraComponents.h/.cpp`: `TestGraph`,
-  `TestDataComponent`, `TestComplexDataManager`, `ParameterList`, and supporting
-  controls with no remaining users. Remove their floating-tile registrations
-  and menu entries after accounting for saved/custom layouts.
-- The disabled `useValueTrees` branch in
-  `tools/snex_playground/Source/MainComponent.cpp` that creates those panels.
-- The deprecated ValueTree-backed `PropertyIds::Code` editor path in
-  `hi_scripting/scripting/scriptnode/ui/PropertyEditor.cpp`; do not convert it
-  to an `ExternalScriptFile` provider.
-- Breakpoint-code injection and legacy editor log parsing, replaced by URI
-  breakpoints and errors.
-- Assembly from the shared compile result. MIR may expose assembly through an
-  optional backend-specific view.
-- The backend-only HiseScript `DspNetwork::createTest()` API and
-  `ScriptNetworkTest` in `hi_scripting/scripting/scriptnode/api/`. They provide
-  offline network audio tests, not SNEX compilation. Removing them changes the
-  API for any external HiseScript callers; update related API metadata.
+Keep the old workbench implementation and supporting tools in the repository.
+The deliverable is that live SNEX nodes, previews, and editors run through
+`SnexSession`, not that the old files are deleted. In particular, keep
+`JitFileTestCase`, the CI test-file runner, its fixtures, and the separate
+HiseScript `DspNetwork::createTest()` / `ScriptNetworkTest` APIs. `core.expr`
+remains on its direct `JitExpression` path. Decide on removal of unused
+workbench code only after the completed session path has been reviewed.
 
 The maintainer builds and runs HISE and its tests. Do not build or run them from
 this repository.

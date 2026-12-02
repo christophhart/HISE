@@ -657,6 +657,7 @@ public:
 		testNativeNodeOverloadLabels();
 		testNativeNodeFunctionMapParity();
 		testNativeBuiltinFunctionMapParity();
+		testSelectedLibraryNativeImports();
 		testDataReadLockTryReadParity();
 
 		beginTest("SNEX to C++ keyword conversion");
@@ -4179,6 +4180,47 @@ private:
 
 		for (const auto& entry : nativeMap.getEntries())
 			expect(expected.find(entry.first) != expected.end(), "Unexpected builtin label: " + entry.first);
+	}
+
+	void testSelectedLibraryNativeImports()
+	{
+		/** Setup: Register a core node and the data, container, and wrap libraries.
+		 *  Scenario: Instantiate a wrapper and call a callback on its inner node.
+		 *  Expected: No unexpected native function-map imports are introduced.
+		 */
+		beginTest("Selected library native imports");
+
+		GlobalScope memory;
+		Compiler compiler(memory);
+		LibraryBuilderBase::List libraries;
+		libraries.add(new CoreNodeLibrary(compiler, 2));
+		libraries.add(new DataLibraryBuilder(compiler, 2));
+		libraries.add(new ContainerLibraryBuilder(compiler, 2));
+		libraries.add(new WrapLibraryBuilder(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+
+		compiler.compileJitObject("#include <core>\n#include <data>\n#include <container>\n#include <wrap>\n"
+			"core::midi<core::gain<1>> m; wrap::fix_block<64, core::gain<1>> b; "
+			"int test(int input) { m.reset(); b.reset(); return input; }");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+
+		scriptnode::NativeNodeFunctionMap nodeMap;
+		nodeMap.registerStandardNodes();
+		scriptnode::NativeBuiltinFunctionMap builtinMap;
+		builtinMap.registerStandardFunctions();
+
+		for (const auto& entry : builtinMap.getEntries())
+			expect(nodeMap.getEntries().find(entry.first) == nodeMap.getEntries().end(),
+				"Duplicate native label across registries: " + entry.first);
+
+		StringArray extra;
+		for (const auto& entry : compiler.getFunctionMap())
+			if (nodeMap.getEntries().find(entry.label) == nodeMap.getEntries().end() &&
+				builtinMap.getEntries().find(entry.label) == builtinMap.getEntries().end() &&
+				!entry.label.startsWith("Console_"))
+				extra.addIfNotAlreadyThere(entry.label);
+
+		expect(extra.isEmpty(), "Additional selected-library labels: " + extra.joinIntoString(", "));
 	}
 
 	void testDataReadLockTryReadParity()

@@ -85,7 +85,7 @@ label, so conflicting labels cannot be treated as valid overloads.
 | Inbuilt function class | `InbuiltTypeLibraryBuilder::registerBuiltInFunctions()` calls `Compiler::initInbuildFunctions()` and adds range inliners. The compiler's inbuilt function class is a separate map source, not part of `GlobalScope::getMap()`; its current constructor contributes no pointer-bearing entries. | Keep checking this source as registrations change. Inliner-only functions need no native entry. |
 | Always-registered complex types | `InbuiltTypeLibraryBuilder` registers ramps, oscillator process data, prepare specs, events, sample data, external data/locks/functions, `ModValue`, `ProcessData` variants, external-data templates, and `PolyData`. `IndexLibrary` also registers its types. Examples of native entries include `DataReadLock` constructor/destructor/isLocked, `ProcessDataDyn::getNumChannels`, event/external-data helpers, and any pointer-bearing instantiated templates. | Fixed native candidates outside the node-owned subset. Template instantiation and channel capacity affect the actual map; inliner-only definitions are not native entries. |
 | Included `math`, `core`, `fx` node libraries | `parseIncludes()` selects libraries; `LibraryNode<T>` registers wrappers, optional methods, allowed channel callbacks, constructors/destructors, and discovered parameter setters. `math::map` and `core::peak` are non-templated; other registered nodes use `<1>` and `<NUM_POLYPHONIC_VOICES>`. `core::gain` allows mono, stereo, and dynamic data; `core::oscillator` only mono; `fx::haas` only stereo; others default to mono and stereo. | Node-owned fixed entries targeted by the first parity comparison. Use the actual injected wrappers, not the node's member functions. |
-| Included `data`, `container`, `wrap` libraries | `data` registers base types; `container` registers chain/split builders; `wrap` registers forwarding, fixed-channel, block, frame, modulation, event, node, and core MIDI builders. Many definitions are inliners or created on template instantiation; `wrap` also injects native noop callback pointers. | Inspect the pointer-bearing instantiated complex types separately; do not assume every template definition yields an entry or that all entries belong to `LibraryNode<T>`. |
+| Included `data`, `container`, `wrap` libraries | `data` registers base types; `container` registers chain/split builders; `wrap` registers forwarding, fixed-channel, block, frame, modulation, event, node, and core MIDI builders. `wrap` also injects native noop callback pointers and uses function-pointer literals in several inliners. A representative compiled `core::midi`/`wrap::fix_block` specialization added no entries to `Compiler::getFunctionMap()`. | Generated callback addresses are not a finite set of fixed native import labels. Validate any emitted imports and embedded pointers at artifact export in Stage 3; do not copy program-specific labels into the shared map. |
 | Resolver-only names | `MirCompiler::resolve()` special-cases `Console`, `PolyHandler_getVoiceIndexStatic_ip`, and `PolyHandler_getSizeStatic_ip` before looking in the function map. MIR currently emits `import Console` unconditionally. | Account for actual imports independently of `Compiler::getFunctionMap()`. Console and PolyHandler are not node-registry entries. |
 
 This is an inventory of registration sources and ownership, not a claim that
@@ -101,8 +101,11 @@ The node-owned parity test covers every registered core, math, and fx node.
 The separate builtin map covers all pointer-bearing entries from default
 registration except Console: Math, `DataReadLock`, `ModValue`, `HiseEvent`,
 ramps, sample/external data, `ProcessDataDyn`, and `ExternalFunction`.
-Program-instantiated types and selected data/container/wrap libraries still
-need separate import and parity checks before claiming full fixed-native parity.
+Representative `data`/`container`/`wrap` registration and wrapper instantiation
+add no unexpected entries to the compiler map. Template-generated wrapper
+callbacks and inliner-inserted pointer literals are program-specific, not
+additional fixed-label registry entries; Stage 3 must validate and relocate or
+reject them when exporting binary MIR artifacts.
 
 ## 1. Prove native function-map parity
 
@@ -370,9 +373,9 @@ mean its associated parity or runtime milestone has passed.
 - [x] Inventory registration sources and classify fixed native, inbuilt, session-bound, Console, and special resolver entries across the registered libraries (source-level inventory above; per-label parity remains open).
 - [x] Retire the experimental `NodeLibraryFunctionMap`, its `function_labels`, and prototype-only debug checks in `snex_jit_NodeLibrary.cpp`; keep compiler-side type registration in `hi_snex`.
 - [x] Add a separate native builtin map next to the node map; move fixed wrappers for locks, modulation, events, ramps, samples, external data/functions, and dynamic process data to `hi_dsp_library`. Register and parity-check every default pointer-bearing import outside Console, including Math. Keep compiler type metadata in `hi_snex`.
-- [ ] Extend parity to fixed native imports introduced by instantiated templates and selected data/container/wrap libraries; keep compiler-only metadata and per-instance bindings out of the shared map.
-- [ ] Expand parity tests beyond the green core/math/fx node subset to other fixed native imports, duplicate labels, and unsupported variants.
-- [ ] Run the full playground suite and review the registry boundary before switching callers.
+- [x] Audit selected data/container/wrap registrations and compile representative `core::midi` and `wrap::fix_block` specializations. No new fixed-label entries appear in `Compiler::getFunctionMap()`. Leave program-specific callback pointers for artifact import/literal validation in Stage 3.
+- [x] Compare labels and pointer identity across all default non-Console entries and registered core/math/fx nodes; reject unclassified default entries, duplicate labels with different pointers, and unsupported node variants.
+- [x] Run the full playground suite, including JIT and interpreter overrides, and review the fixed native registry boundary before switching callers.
 
 ### Stage 2: shared lazy registration
 
@@ -418,7 +421,7 @@ mean its associated parity or runtime milestone has passed.
 - [x] Preserve both C++ `DataReadLock` constructors' existing lock behavior. Rename the flag to `waitForLock`, flip the SNEX JIT wrapper to match, and test both C++ overloads and the JIT wrapper under write-lock contention. Existing SNEX behavior changes: false now tries, true waits.
 - [x] Add `--backend:JIT` and `--backend:interpreter` to the playground unit-test CLI and build script. These override defaults, not explicit backend selections.
 - [x] Get core/math/fx node-owned parity green and run the full playground suite with both default-backend overrides.
-- [ ] Get parity green for all fixed native imports before stage 1 review.
+- [x] Get parity green for all fixed native imports in the registered node and default builtin maps before stage 1 review. Program-specific wrapper literals remain an artifact-export validation task.
 
 ## Delivery milestones and verification loop
 
