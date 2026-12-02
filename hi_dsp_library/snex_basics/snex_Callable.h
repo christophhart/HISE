@@ -127,6 +127,8 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 {
 	struct Holder;
 
+	using RuntimeCallableList = std::vector<std::pair<String, Callable>>;
+
 	/** This is passed to any static SnexCallableObjectBase::Ptr T::create() function. */
 	struct CreateData
 	{
@@ -192,7 +194,7 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		Restrictions: native types only (for now), up to 3 arguments.
 	*/
-	void addRuntimeCallable(const Identifier& id, const Callable& f);
+	bool addRuntimeCallable(const Identifier& id, const Callable& f);
 
 	/** Complete runtime binding setup; backend sessions compile SNEX at this point. */
 	virtual void finaliseRuntimeCallables() {};

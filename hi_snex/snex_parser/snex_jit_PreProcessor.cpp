@@ -360,9 +360,13 @@ String Preprocessor::process()
 				conditions.set(conditions.size() - 1, !branchTaken.getLast());
 				branchTaken.set(branchTaken.size() - 1, true);
 			}
-			else if(!b.isPreprocessorDirective() && !availableLibraryNamespaces.isEmpty())
+			else if(!b.isPreprocessorDirective())
 			{
-				validateLibraryNamespaceInCode(b);
+				if(!availableLibraryNamespaces.isEmpty())
+					validateLibraryNamespaceInCode(b);
+
+				if (!availableRuntimeMethods.empty())
+					findRuntimeMethodCalls(b);
 			}
 		}
 		catch (ParserHelpers::Error& e)
@@ -546,22 +550,50 @@ void Preprocessor::validateLibraryNamespaceInCode(TextBlock& b)
 					}
 
 					if (!found)
-					{
 						errorLoc.throwError("Requires `#include <" + possibleLibraryNamespace + ">`");
+				}
+			}
+		}
 
-#if 0
-						ParserHelpers::Error e(errorLoc);
-						b.processError(e);
+		p.skip();
+	}
+}
 
-						auto u = UriError::fail();
-						
-						auto pos = e.location.getXYPosition();
-						u.line = pos.getX();
-						u.col = pos.getY();
-						u.charIndex = e.location.location - e.location.program;
-						throw u;
-#endif
+void Preprocessor::findRuntimeMethodCalls(TextBlock& b)
+{
+	auto p = b.createParser();
 
+	while (!p.isEOF())
+	{
+		if (p.matchesWithoutSkip(JitTokens::identifier))
+		{
+			NamespacedIdentifier parent(p.parseIdentifier());
+
+			if (p.matchIf(JitTokens::dot))
+			{
+				if (p.matchesWithoutSkip(JitTokens::identifier))
+				{
+					auto methodName = parent.getChildId(p.parseIdentifier());
+
+					auto idx = availableRuntimeIds.indexOf(methodName);
+
+					if (isPositiveAndBelow(idx, availableRuntimeMethods.size()))
+					{
+						auto used = availableRuntimeMethods[idx];
+
+						auto found = false;
+
+						for (auto f : usedRuntimeMethods)
+						{
+							if (f.first == used.first)
+							{
+								found = true;
+								break;
+							}
+						}
+
+						if(!found)
+							usedRuntimeMethods.push_back(used);
 					}
 				}
 			}
@@ -861,6 +893,19 @@ void Preprocessor::addDefinitionsFromScope(const ExternalPreprocessorDefinition:
 
 	for (auto e : entries)
 		e->externalDef = true;
+}
+
+void Preprocessor::setAvailableRuntimeMethods(const SnexCallableObjectBase::RuntimeCallableList& list)
+{
+	availableRuntimeMethods = list;
+
+	for (const auto& a : availableRuntimeMethods)
+		availableRuntimeIds.add(NamespacedIdentifier::fromString(a.first));
+}
+
+SnexCallableObjectBase::RuntimeCallableList Preprocessor::getUsedRuntimeMethods() const
+{
+	return usedRuntimeMethods;
 }
 
 juce::SparseSet<int> Preprocessor::getDeactivatedLines()

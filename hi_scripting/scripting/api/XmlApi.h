@@ -6,7 +6,7 @@
 namespace XmlApi
 {
     extern const char*  apivaluetree_dat;
-    const int           apivaluetree_datSize = 1242094;
+    const int           apivaluetree_datSize = 1242390;
 }
 
 #endif

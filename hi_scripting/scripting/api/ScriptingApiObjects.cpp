@@ -8091,6 +8091,7 @@ struct ScriptingObjects::ScriptSnexObject::Wrapper
 	API_METHOD_WRAPPER_2(ScriptSnexObject, createCallback);
 	API_VOID_METHOD_WRAPPER_1(ScriptSnexObject, bindApiMethod);
 	API_VOID_METHOD_WRAPPER_2(ScriptSnexObject, bindObjectMethod);
+	API_VOID_METHOD_WRAPPER_1(ScriptSnexObject, autolinkApiMethods);
 };
 
 ScriptingObjects::ScriptSnexObject::ScriptSnexObject(ProcessorWithScriptingContent* p, const String& filename, const String& instanceId_) :
@@ -8106,6 +8107,11 @@ ScriptingObjects::ScriptSnexObject::ScriptSnexObject(ProcessorWithScriptingConte
 
 #if USE_BACKEND
 	cd.rootDirectory = p->getMainController_()->getActiveFileHandler()->getSubDirectory(FileHandlerBase::SubDirectories::Scripts);
+
+	baseLocation.processorId = jp->getUriProcessorId();
+	baseLocation = baseLocation.withSubId(instanceId);
+	baseLocation.uri = cd.rootDirectory.getChildFile(filename).getFullPathName();
+
 #endif
 
 	instanceId = snex::Types::Helpers::getValidCppVariableName(instanceId_);
@@ -8114,12 +8120,13 @@ ScriptingObjects::ScriptSnexObject::ScriptSnexObject(ProcessorWithScriptingConte
 	if (obj != nullptr)
 		obj->clearRuntimeCallables();
 
-	ADD_API_METHOD_2(bindCallback);
-	ADD_API_METHOD_1(bindApiMethod);
-	ADD_API_METHOD_2(bindObjectMethod);
+	ADD_TYPED_API_METHOD_2(bindCallback, VarTypeChecker::String, VarTypeChecker::Function);
+	ADD_TYPED_API_METHOD_1(bindApiMethod, VarTypeChecker::String);
+	ADD_TYPED_API_METHOD_2(bindObjectMethod, VarTypeChecker::ScriptObject, VarTypeChecker::String);
 
 	ADD_API_METHOD_0(finalise);
-	ADD_API_METHOD_2(createCallback);
+	ADD_TYPED_API_METHOD_2(createCallback, VarTypeChecker::String, VarTypeChecker::Integer);
+	ADD_TYPED_API_METHOD_1(autolinkApiMethods, VarTypeChecker::JSON);
 }
 
 void ScriptingObjects::ScriptSnexObject::bindCallback(String id, var callback)
@@ -8151,6 +8158,77 @@ void ScriptingObjects::ScriptSnexObject::bindApiMethod(String classDotMethod)
 	bindApiClassInternal(ac, methodName, classDotMethod);
 }
 
+void ScriptingObjects::ScriptSnexObject::autolinkApiMethods(var optionalObjectList)
+{
+#if USE_BACKEND
+	if (!getScriptProcessor()->objectsCanBeCreated())
+		reportScriptError("binding API class methods can only be done during onInit");
+
+	if (finalisedCalled)
+		reportScriptError("You cannot bind API class methods after finalizing");
+
+	SnexCallableObjectBase::RuntimeCallableList fullList;
+
+	if(auto obj = optionalObjectList.getDynamicObject())
+	{
+		for (const auto& nv : obj->getProperties())
+		{
+			if (auto ac = dynamic_cast<ApiClass*>(nv.value.getObject()))
+			{
+				auto thisList = ac->collectCallableSignatures(nv.name);
+				fullList.insert(fullList.end(), thisList.begin(), thisList.end());
+			}
+			else
+			{
+				reportScriptError("not a API class");
+			}
+		}
+	}
+
+	auto jp = dynamic_cast<JavascriptProcessor*>(getScriptProcessor());
+
+	for (auto id : jp->getScriptEngine()->getRegisteredApiClasses())
+	{
+		if (auto ac = jp->getScriptEngine()->getRegisteredApiClass(id))
+		{
+			auto thisList = ac->collectCallableSignatures({});
+			fullList.insert(fullList.end(), thisList.begin(), thisList.end());
+		}
+	}
+
+	auto session = dynamic_cast<SnexSession*>(obj.get());
+
+	auto code = session->getUriContent(baseLocation.uri);
+
+	if (code.first)
+	{
+		jit::Preprocessor pp(code.second);
+		pp.setAvailableRuntimeMethods(fullList);
+		code.second = pp.process();
+		
+		auto usedList = pp.getUsedRuntimeMethods();
+
+		for (auto l : usedList)
+		{
+			auto id = l.first.replace("::", ".");
+
+			if (obj->addRuntimeCallable(id, l.second))
+			{
+				debugToConsole(dynamic_cast<Processor*>(getScriptProcessor()), "Autolink " + l.first);
+			}
+			else
+			{
+				debugToConsole(dynamic_cast<Processor*>(getScriptProcessor()), "Already linked: " + l.first);
+			}
+		}
+	}
+#else
+
+	// ignore this here, the SNEX object should know about which functions to link by now...
+
+#endif
+}
+
 void ScriptingObjects::ScriptSnexObject::bindObjectMethod(var object, String objectDotMethod)
 {
 	auto className = objectDotMethod.upToFirstOccurrenceOf(".", false, false);
@@ -8179,31 +8257,10 @@ void ScriptingObjects::ScriptSnexObject::bindApiClassInternal(ApiClass* ac, cons
 
 		if (ac->getIndexAndNumArgsForFunction(methodName, index, numArgs))
 		{
-			
+			auto cb = ac->getCallableSignature(methodName);
 
-			if (auto pt = ac->getCallableSignature(methodName))
+			if(cb.callback)
 			{
-				Callable cb;
-				cb.fillSignature(pt);
-
-				if (cb.getNumArguments() != numArgs)
-					reportScriptError("Argument amount mismatch. Expected: " + String(numArgs) + ", actual: " + String(cb.getNumArguments()));
-
-				WeakReference<ApiClass> safeClass(ac);
-
-				cb.callback = [safeClass, index, numArgs](const var::NativeFunctionArgs& a)
-				{
-					if (safeClass != nullptr && a.numArguments == numArgs)
-					{
-						return safeClass->callFunction(index, const_cast<var*>(a.arguments), numArgs);
-					}
-					else
-					{
-						jassertfalse;
-						return var();
-					}
-				};
-
 				obj->addRuntimeCallable(Identifier(label), cb);
 			}
 			else

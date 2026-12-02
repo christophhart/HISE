@@ -1193,8 +1193,6 @@ public:
 
 	int getNumChildElements() const override { return numConstants; }
 	
-
-    
 	DebugInformationBase* getChildElement(int index) override
 	{
 		auto name = getConstantName(index);
@@ -1206,13 +1204,9 @@ public:
 		return s;
 	}
 
-    snex::Callable::Signature getCallableSignature(const Identifier& id) const
-    {
-        if (bindableMethods.find(id) != bindableMethods.end())
-            return bindableMethods.at(id);
+    snex::Callable getCallableSignature(const Identifier& id) const;
 
-        return {};
-    }
+    SnexCallableObjectBase::RuntimeCallableList collectCallableSignatures(const Identifier& instanceId) const;
 
     void addCallableSignature(const Identifier& id, const Callable::Signature& sig)
     {

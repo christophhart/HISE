@@ -322,6 +322,7 @@ public:
 	
 	void registerApiClass(ApiClass *apiClass);
 
+	Array<Identifier> getRegisteredApiClasses() const;
 	ApiClass* getRegisteredApiClass(const Identifier& id) const;
 
     void setIsInitialising(bool shouldBeInitialising)

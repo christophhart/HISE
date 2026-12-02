@@ -256,9 +256,16 @@ var SnexCallableObjectBase::call(const Identifier& id, const var::NativeFunction
 	return var();
 }
 
-void SnexCallableObjectBase::addRuntimeCallable(const Identifier& id, const Callable& f)
+bool SnexCallableObjectBase::addRuntimeCallable(const Identifier& id, const Callable& f)
 {
+	for (const auto& f : runtimeCallables)
+	{
+		if (f.first == id)
+			return false;
+	}
+
 	runtimeCallables.push_back({ id, f });
+	return true;
 }
 
 void SnexCallableObjectBase::clearRuntimeCallables()

@@ -101,11 +101,18 @@ struct Preprocessor
 
 	void setCurrentFileName(String newFileName) { currentFileName = newFileName; }
 
+	void setAvailableRuntimeMethods(const SnexCallableObjectBase::RuntimeCallableList& list);
+
+	SnexCallableObjectBase::RuntimeCallableList getUsedRuntimeMethods() const;
+
 	void setIncludableLibraryNamespaces(const Array<Identifier>& ids) { availableLibraryNamespaces = ids; }
 
 private:
 
-	
+	SnexCallableObjectBase::RuntimeCallableList availableRuntimeMethods;
+	Array<NamespacedIdentifier> availableRuntimeIds;
+
+	SnexCallableObjectBase::RuntimeCallableList usedRuntimeMethods;
 
 	Array<Identifier> availableLibraryNamespaces;
 	Array<std::pair<int, Identifier>> includeLibraries;
@@ -220,6 +227,8 @@ private:
 	bool parseCondition(TextBlock& b);
 
 	void validateLibraryNamespaceInCode(TextBlock& b);
+
+	void findRuntimeMethodCalls(TextBlock& b);
 
 	bool hasDefinitions() const { return !entries.isEmpty(); }
 

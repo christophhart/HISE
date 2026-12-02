@@ -595,6 +595,58 @@ void ApiClass::getAllConstants(Array<Identifier> &ids) const
 	}
 }
 
+snex::Callable ApiClass::getCallableSignature(const Identifier& id) const
+{
+	if (bindableMethods.find(id) != bindableMethods.end())
+	{
+		auto sig = bindableMethods.at(id);
+		Callable cb;
+		cb.fillSignature(sig);
+
+		int index = -1;
+		int numArgs = 0;
+		
+		auto ok = getIndexAndNumArgsForFunction(id, index, numArgs);
+		jassert(ok);
+
+		jassert(cb.getNumArguments() == numArgs);
+
+		WeakReference<ApiClass> safeClass(const_cast<ApiClass*>(this));
+
+		cb.callback = [safeClass, index, numArgs](const var::NativeFunctionArgs& a)
+		{
+			if (safeClass != nullptr && a.numArguments == numArgs)
+			{
+				return safeClass->callFunction(index, const_cast<var*>(a.arguments), numArgs);
+			}
+			else
+			{
+				jassertfalse;
+				return var();
+			}
+		};
+
+		return cb;
+	}
+
+	return {};
+}
+
+SnexCallableObjectBase::RuntimeCallableList ApiClass::collectCallableSignatures(const Identifier& instanceId) const
+{
+	SnexCallableObjectBase::RuntimeCallableList list;
+
+	auto idToUse = instanceId.isValid() ? instanceId : getObjectName();
+
+	for (const auto& b : bindableMethods)
+	{
+		String id = idToUse + "::" + b.first.toString();
+		list.push_back({ id, getCallableSignature(b.first) });
+	}
+
+	return list;
+}
+
 ApiClass::Constant::Constant(const Identifier &id_, var value_) :
 id(id_),
 value(value_)

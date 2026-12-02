@@ -1142,6 +1142,13 @@ void HiseJavascriptEngine::registerApiClass(ApiClass *apiClass)
 	root->hiseSpecialData.apiIds.add(apiClass->getObjectName());
 }
 
+Array<Identifier> HiseJavascriptEngine::getRegisteredApiClasses() const
+{
+	Array<Identifier> ids;
+	ids.addArray(root->hiseSpecialData.apiIds);
+	return ids;
+}
+
 ApiClass* HiseJavascriptEngine::getRegisteredApiClass(const Identifier& id) const
 {
 	if (root->hiseSpecialData.apiIds.contains(id))

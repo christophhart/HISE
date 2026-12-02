@@ -568,6 +568,9 @@ namespace ScriptingObjects
 		/** Exposes an existing HiseScript API method (eg. `Engine.getUptime()`) as directly callable SNEX function. */
 		void bindApiMethod(String classDotMethod);
 
+		/** Analyses the SNEX code and automatically binds all used API methods. */
+		void autolinkApiMethods(var optionalObjectList);
+
 		/** Exposes a method on an existing HiseScript API object as a directly callable SNEX function. */
 		void bindObjectMethod(var object, String objectDotMethod);
 
@@ -583,6 +586,7 @@ namespace ScriptingObjects
 
 	private:
 
+		UriLocation baseLocation;
 		bool finalisedCalled = false;
 
 		void bindApiClassInternal(ApiClass* ac, const Identifier& methodName, const String& label);
