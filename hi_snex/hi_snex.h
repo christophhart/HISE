@@ -97,7 +97,10 @@ Set to 0 to disable SNEX compilation (default on iOS).
 #define SNEX_STANDALONE_PLAYGROUND 0
 #endif
 
+/** Config: HISE_MINIMAL_SNEX_RUNTIME
 
+ Enables the lightweight JIT runtime that executes precompiled MIR code.
+*/
 #ifndef HISE_MINIMAL_SNEX_RUNTIME
 #define HISE_MINIMAL_SNEX_RUNTIME 0
 #endif

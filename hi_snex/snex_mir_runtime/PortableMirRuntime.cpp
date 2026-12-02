@@ -30,7 +30,7 @@ int readMirByte(MIR_context_t)
 	return currentReader->bytes[currentReader->offset++];
 }
 
-void binaryError(MIR_error_type_t, const char* format, ...)
+void MIR_NO_RETURN binaryError(MIR_error_type_t, const char* format, ...)
 {
 	char text[1024] = {};
 	va_list args;

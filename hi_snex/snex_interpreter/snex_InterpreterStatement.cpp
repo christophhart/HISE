@@ -131,8 +131,8 @@ struct Statement::Helpers
 	
 };
 
-#define INLINER(Class, method) { #Class ## "::" ## #method, Class::method }
-#define INLINER_NC(Class, C, method) { #Class##"<"## #C ##">::" ## #method, Class<C>::method }
+#define INLINER(Class, method) { #Class "::" #method, Class::method }
+#define INLINER_NC(Class, C, method) { #Class "<" #C ">::" #method, Class<C>::method }
 #define INLINER_16CH(Class, method) INLINER_NC(Class, 1, method), INLINER_NC(Class, 2, method), \
 									INLINER_NC(Class, 3, method), INLINER_NC(Class, 4, method)
 

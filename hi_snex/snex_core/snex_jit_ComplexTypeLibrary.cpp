@@ -266,7 +266,7 @@ size_t SpanType::getRequiredByteSize() const
 
 size_t SpanType::getRequiredAlignment() const
 {
-	return jmax<size_t>((size_t)alignment, elementType.getRequiredAlignment());
+	return jmax((size_t)alignment, elementType.getRequiredAlignment());
 }
 
 snex::InitialiserList::Ptr SpanType::makeDefaultInitialiserList() const
@@ -1617,7 +1617,7 @@ size_t StructType::getRequiredAlignment() const
 
 size_t StructType::getRequiredAlignment(Member* m)
 {
-	return jmax<size_t>(1, m->typeInfo.getRequiredAlignment());
+	return jmax(size_t(1), m->typeInfo.getRequiredAlignment());
 }
 
 bool StructType::hasDestructor()

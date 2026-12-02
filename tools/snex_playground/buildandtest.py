@@ -4,11 +4,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(r"D:\Development\HISE modules")
+ROOT = Path(__file__).resolve().parents[2]
 PLAYGROUND_DIR = ROOT / "tools" / "snex_playground"
 SOLUTION = PLAYGROUND_DIR / "Builds" / "VisualStudio2026" / "snex_playground.sln"
 EXE = PLAYGROUND_DIR / "Builds" / "VisualStudio2026" / "x64" / "Debug" / "App" / "snex_playground.exe"
 VSWHERE = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe")
+XCODE_PROJECT = PLAYGROUND_DIR / "Builds" / "MacOSX" / "snex_playground.xcodeproj"
+MAC_BUILD_DIR = XCODE_PROJECT.parent / "build" / "Debug"
+MAC_EXE = MAC_BUILD_DIR / "snex_playground.app" / "Contents" / "MacOS" / "snex_playground"
 
 
 def find_msbuild():
@@ -107,8 +110,8 @@ def report_test_failure(output):
             print(lines[i])
         return
 
-    print("cdb did not produce a recognized test failure or crash report.")
-    print("Last debugger output:")
+    print("No recognized test failure or crash report found.")
+    print("Last test runner output:")
     print("\n".join(lines[-40:]))
 
 
@@ -129,11 +132,16 @@ def main():
               "[--backend:JIT|interpreter]", file=sys.stderr)
         return 2
 
-    if not SOLUTION.is_file():
-        print(f"Solution not found: {SOLUTION}", file=sys.stderr)
+    if sys.platform not in ("win32", "darwin"):
+        print("Supported platforms are Windows and macOS.", file=sys.stderr)
         return 2
-    if not EXE.is_file():
-        print(f"Playground executable not found: {EXE}", file=sys.stderr)
+
+    is_macos = sys.platform == "darwin"
+    use_cdb = use_cdb and not is_macos
+    executable = MAC_EXE if is_macos else EXE
+    project = XCODE_PROJECT if is_macos else SOLUTION
+    if not project.exists():
+        print(f"Build project not found: {project}", file=sys.stderr)
         return 2
 
     if use_cdb and not build_only:
@@ -142,15 +150,29 @@ def main():
             print("cdb was not found on PATH", file=sys.stderr)
             return 2
 
-    try:
-        msbuild = find_msbuild()
-    except RuntimeError as exc:
-        print(str(exc), file=sys.stderr)
-        return 2
+    if is_macos:
+        xcodebuild = shutil.which("xcodebuild")
+        if not xcodebuild:
+            print("xcodebuild was not found. Select an Xcode installation with xcode-select.", file=sys.stderr)
+            return 2
+        build_command = [
+            xcodebuild, "-project", str(project), "-target", "snex_playground - App",
+            "-configuration", "Debug", "-quiet", f"CONFIGURATION_BUILD_DIR={MAC_BUILD_DIR}", "build",
+        ]
+    else:
+        try:
+            msbuild = find_msbuild()
+        except RuntimeError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        build_command = [
+            str(msbuild), str(project), "/m", "/nologo", "/v:q",
+            "/p:Configuration=Debug", "/p:Platform=x64",
+        ]
 
-    print("Compiling Debug/x64...", flush=True)
+    print("Compiling Debug (Xcode)..." if is_macos else "Compiling Debug/x64...", flush=True)
     build = subprocess.run(
-        [str(msbuild), str(SOLUTION), "/m", "/nologo", "/v:q", "/p:Configuration=Debug", "/p:Platform=x64"],
+        build_command,
         cwd=str(PLAYGROUND_DIR),
         capture_output=True,
         text=True,
@@ -162,19 +184,23 @@ def main():
         report_build_failure(build.stdout + "\n" + build.stderr)
         return build.returncode
 
+    if not executable.is_file():
+        print(f"Playground executable not found after build: {executable}", file=sys.stderr)
+        return 2
+
     print("Compiled OK", flush=True)
     if build_only:
         return 0
 
     print("Running test suite...", flush=True)
-    command = [str(EXE), "--unittest", *selections, *backends]
+    command = [str(executable), "--unittest", *selections, *backends]
     if use_cdb:
         command = [cdb, "-c", 'sxe -c ".exr -1; .ecxr; kb 40; q" av; g', *command]
 
     try:
         test = subprocess.run(
             command,
-            cwd=str(EXE.parent),
+            cwd=str(executable.parent),
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -191,7 +217,8 @@ def main():
 
     output = test.stdout + "\n" + test.stderr
     failure = re.search(
-        r"Access violation|ExceptionCode:\s*c0000005|JUCE Assertion failure|Leaked objects detected|"
+        r"EXC_BAD_ACCESS|EXC_CRASH|Segmentation fault|Access violation|ExceptionCode:\s*c0000005|"
+        r"JUCE Assertion failure|Leaked objects detected|"
         r"Expected:|Actual:|FAILED!!|!!! Test",
         output,
         re.IGNORECASE,

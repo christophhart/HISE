@@ -243,7 +243,7 @@ BlockParser::StatementPtr ClassParser::parseVariableDefinition()
 
 		if (matchIf(JitTokens::assign_))
 		{
-			auto target = new Operations::VariableReference(location, s);
+			ExprPtr target = new Operations::VariableReference(location, s);
 
 			ExprPtr expr;
 

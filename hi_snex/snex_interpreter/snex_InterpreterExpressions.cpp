@@ -388,12 +388,12 @@ template <typename RT, typename A1> struct FunctionCallT1 : public FunctionCallB
 
 		if constexpr (std::is_same<void, RT>())
 		{
-			resolvedFunction.callVoid<A1>(v1.toType<T1>());
+			resolvedFunction.callVoid<A1>(v1.template toType<T1>());
 			return VariableStorage();
 		}
 		else
 		{
-			return VariableStorage(resolvedFunction.call<RT, A1>(v1.toType<T1>()));
+			return VariableStorage(resolvedFunction.call<RT, A1>(v1.template toType<T1>()));
 		}
 	}
 

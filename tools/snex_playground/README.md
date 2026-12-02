@@ -14,6 +14,18 @@ From the repository root, run:
 python tools/snex_playground/buildandtest.py
 ```
 
+On macOS, use `python3` if `python` is not available. The script locates the
+checkout from its own path, so it also works when launched from another directory.
+It supports Windows and macOS; the corresponding Projucer-generated build project
+must already exist. A prebuilt executable is not required.
+
+On macOS, it builds `Builds/MacOSX/snex_playground.xcodeproj` with `xcodebuild`
+using the `snex_playground - App` target and Debug configuration. Xcode must be
+installed and selected with `xcode-select`. Tests run directly from the executable
+inside `Builds/MacOSX/build/Debug/snex_playground.app`. CDB is Windows-only;
+`--no-cdb` is accepted on macOS but has no additional effect. Direct runs report
+process failures and captured output, not debugger stack traces.
+
 To compile without running the unit tests (for example, before running a focused snippet), use:
 
 ```text
@@ -49,7 +61,7 @@ The playground executable also accepts
 `--test:parser_core` and `--test:diagnostics` select those two tests separately.
 `test_files` includes the file-based and interpreter safety tests.
 
-Use the default CDB mode when investigating hard crashes; without a debugger, a crash will not include a stack trace. An assertion followed by invalid execution can still crash without CDB.
+On Windows, use the default CDB mode when investigating hard crashes; without a debugger, a crash will not include a stack trace. On macOS, use Xcode or LLDB separately if a stack trace is needed. An assertion followed by invalid execution can still crash without a debugger.
 
 Alternatively, on Windows, run:
 
@@ -128,10 +140,10 @@ For nested inlining failures, inspect the syntax tree with `--verbose`, then tra
 
 ## What the script does
 
-1. Checks that the Visual Studio solution and playground executable paths exist.
-2. Locates `cdb.exe` on `PATH` unless `--no-cdb` or `--build-only` is selected, and locates MSBuild using Visual Studio's `vswhere.exe`.
-3. Builds `tools/snex_playground/Builds/VisualStudio2026/snex_playground.sln` in `Debug|x64` mode.
-4. Runs `snex_playground.exe --unittest` under CDB by default, or directly with `--no-cdb`, with the working directory set to the executable directory.
+1. Checks that the platform's build project exists.
+2. On Windows, locates `cdb.exe` on `PATH` unless `--no-cdb` or `--build-only` is selected, and locates MSBuild using Visual Studio's `vswhere.exe`. On macOS, locates `xcodebuild` on `PATH`.
+3. Builds `tools/snex_playground/Builds/VisualStudio2026/snex_playground.sln` in `Debug|x64` mode on Windows, or the macOS Xcode project in Debug mode. Checks that the executable exists after building.
+4. Runs the executable with `--unittest`, under CDB by default on Windows or directly on macOS (and on Windows with `--no-cdb`), with the working directory set to the executable directory.
 5. Captures build and debugger output so successful compiler output and successful test details do not flood the agent session.
 6. Prints concise progress states: `Compiling Debug/x64...`, `Compiled OK`, and `Running test suite...`.
 7. On build failure, prints compiler error diagnostics. On a test assertion or failure, prints the nearby test report. On an access violation, prints the most recently started test, exception details, and stack frames.
@@ -166,10 +178,13 @@ If a failure exposes an unimplemented interpreter statement type (for example, `
 
 ## Machine-specific paths
 
-The script currently targets `D:\Development\HISE modules` and the VisualStudio2026 playground build. It expects Visual Studio Locator at:
+The checkout root is derived from the script's location. Windows uses the
+VisualStudio2026 playground build and expects Visual Studio Locator at:
 
 ```text
 C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe
 ```
 
-CDB must be available on `PATH`. Update these constants in `buildandtest.py` if the local checkout or tool installation changes.
+On Windows, CDB must be available on `PATH` unless `--no-cdb` or `--build-only`
+is selected. On macOS, `xcodebuild` must be available on `PATH`. Update the build
+project or tool constants in `buildandtest.py` if those installation paths change.

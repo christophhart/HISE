@@ -33,6 +33,7 @@
 #pragma once
 
 namespace snex {
+namespace Types { struct SnexObjectDatabase; }
 namespace jit {
 using namespace juce;
 
@@ -154,7 +155,7 @@ public:
 
 private:
 
-	friend class SnexObjectDatabase;
+	friend struct snex::Types::SnexObjectDatabase;
 
 	int snexLibraryChannelCount = -1;
 

@@ -35,6 +35,9 @@
 namespace snex {
 namespace interpreter {
 
+struct DefinitionBase;
+struct StatementWithBlockExecutor;
+
 struct Statement : public ReferenceCountedObject
 {
 	enum class WantsNode { No, Yes };
@@ -75,7 +78,7 @@ struct Statement : public ReferenceCountedObject
 	  astNode(astNode_),
 	  locationBuilder(f.locationBuilder)
 	{
-		for (auto& c : astNode_)
+		for (const auto& c : astNode_)
 		{
 			if (auto n = f.create(c))
 			{

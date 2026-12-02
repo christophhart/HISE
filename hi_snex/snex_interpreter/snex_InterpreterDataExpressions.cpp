@@ -262,7 +262,7 @@ struct ComplexTypeDefinition : public Statement,
 					DynamicInitialiser di;
 					di.address = address;
 					di.writeFunction = write;
-					auto exprIndex = reinterpret_cast<int>(v.getDataPointer());
+					auto exprIndex = static_cast<int>(reinterpret_cast<intptr_t>(v.getDataPointer()));
 					di.value = Helpers::getChildExpression(this, exprIndex);
 					dynamicInitialisers.push_back(di);
 				}

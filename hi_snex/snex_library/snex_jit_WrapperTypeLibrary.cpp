@@ -267,7 +267,8 @@ snex::jit::FunctionData WrapBuilder::createGetObjectFunction(StructType* st)
 
 		if (id.resolve())
 		{
-			auto pType = id.getRefType();
+			// An opaque wrapper returns itself; avoid an owning self-reference during construction.
+			auto pType = id.st == st ? TypeInfo::makeNonRefCountedReferenceType(st) : id.getRefType();
 			auto offset = id.offset;
 
 			getObjectFunction.returnType = pType;
@@ -294,7 +295,8 @@ snex::jit::FunctionData WrapBuilder::createGetWrappedObjectFunction(StructType* 
 
 	if (id.resolve())
 	{
-		auto pType = id.getRefType();
+		// Fully opaque wrappers resolve to themselves here as well.
+		auto pType = id.st == st ? TypeInfo::makeNonRefCountedReferenceType(st) : id.getRefType();
 		auto offset = id.offset;
 
 		getObjectFunction.returnType = pType;

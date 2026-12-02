@@ -47,58 +47,8 @@ struct LibraryNodeBase
 		All        = 0x07  // ProcessData<1> && ProcessData<2> && ProcessDataDyn
 	};
 
-	template <typename MonoType, typename PolyType, ChannelConfig CC=ChannelConfig::StereoMono> static void registerPolyNodeTemplate(Compiler* compiler, const String& fullFactoryPath, int channels)
-	{
-		static constexpr int NumPolyVoices = PolyType::NumVoices;
-
-		static constexpr bool MIM = MonoType::isPolyphonic() == false;
-		static constexpr bool PIP = PolyType::isPolyphonic() == true;
-
-		static_assert(std::is_same<MonoType, PolyType>() || (MIM && PIP), "MonoType & PolyType must be monophonic / polyphonic");
-		static_assert(std::is_same<MonoType, PolyType>() || (NumPolyVoices == NUM_POLYPHONIC_VOICES), "NumVoices must be NUM_POLYPHONIC_VOICES");
-
-		auto factoryPath = NamespacedIdentifier::fromString(fullFactoryPath);
-
-		TemplateObject nodeTemplate({ factoryPath, {} });
-		nodeTemplate.argList.add(TemplateParameter(factoryPath.getChildId("NV"), 0, false));
-		nodeTemplate.makeClassType = [compiler, channels, factoryPath](const TemplateObject::ConstructData& d)
-		{
-			ComplexType::Ptr p;
-			if (!d.expectTemplateParameterAmount(1) || !d.expectIsNumber(0))
-				return p;
-
-			TemplateParameter::List parameters(d.tp);
-			parameters.getReference(0).argumentId = factoryPath.getChildId("NV");
-
-			if (d.tp[0].constant == 1)
-			{
-				LibraryNode<MonoType, CC> node(*compiler, channels, factoryPath.getParent().id, parameters);
-				return node.createTemplateType();
-			}
-
-			if (d.tp[0].constant == NUM_POLYPHONIC_VOICES)
-			{
-				LibraryNode<PolyType, CC> node(*compiler, channels, factoryPath.getParent().id, parameters);
-				return node.createTemplateType();
-			}
-
-			String error;
-
-			error << "Unsupported " << factoryPath.toString() << " voice count: ";
-			error << String(d.tp[0].constant);
-			error << "Use `1` or NUM_POLYPHONIC_VOICES (" << String(NUM_POLYPHONIC_VOICES) << ")";
-
-			*d.r = Result::fail(error);
-			return p;
-		};
-
-		compiler->addTemplateClass(nodeTemplate);
-
-		// Both native implementations must exist before the MIR external function map is captured.
-		auto monoGain = compiler->getComplexType(factoryPath, { TemplateParameter(1) }, true);
-		auto polyGain = compiler->getComplexType(factoryPath, { TemplateParameter(NUM_POLYPHONIC_VOICES) }, true);
-		jassert(monoGain != nullptr && polyGain != nullptr);
-	}
+	template <typename MonoType, typename PolyType, ChannelConfig CC=ChannelConfig::StereoMono>
+	static void registerPolyNodeTemplate(Compiler* compiler, const String& fullFactoryPath, int channels);
 };
 
 #define SN_REGISTER_POLY_LIBRARY_NODE(templateClass) LibraryNodeBase::registerPolyNodeTemplate<templateClass<1>, templateClass<NUM_POLYPHONIC_VOICES>>(&c, #templateClass, numChannels);
@@ -262,6 +212,62 @@ private:
 	NamespacedIdentifier factoryId;
 	TemplateParameter::List typeParameters;
 };
+
+template <typename MonoType, typename PolyType, LibraryNodeBase::ChannelConfig CC>
+void LibraryNodeBase::registerPolyNodeTemplate(Compiler* compiler, const String& fullFactoryPath, int channels)
+{
+	static constexpr int NumPolyVoices = PolyType::NumVoices;
+
+	static constexpr bool MIM = MonoType::isPolyphonic() == false;
+	static constexpr bool PIP = PolyType::isPolyphonic() == true;
+
+	static_assert(std::is_same<MonoType, PolyType>() || (MIM && PIP),
+		"MonoType & PolyType must be monophonic / polyphonic");
+	static_assert(std::is_same<MonoType, PolyType>() || (NumPolyVoices == NUM_POLYPHONIC_VOICES),
+		"NumVoices must be NUM_POLYPHONIC_VOICES");
+
+	auto factoryPath = NamespacedIdentifier::fromString(fullFactoryPath);
+
+	TemplateObject nodeTemplate({ factoryPath, {} });
+	nodeTemplate.argList.add(TemplateParameter(factoryPath.getChildId("NV"), 0, false));
+	nodeTemplate.makeClassType = [compiler, channels, factoryPath](const TemplateObject::ConstructData& d)
+	{
+		ComplexType::Ptr p;
+		if (!d.expectTemplateParameterAmount(1) || !d.expectIsNumber(0))
+			return p;
+
+		TemplateParameter::List parameters(d.tp);
+		parameters.getReference(0).argumentId = factoryPath.getChildId("NV");
+
+		if (d.tp[0].constant == 1)
+		{
+			LibraryNode<MonoType, CC> node(*compiler, channels, factoryPath.getParent().id, parameters);
+			return node.createTemplateType();
+		}
+
+		if (d.tp[0].constant == NUM_POLYPHONIC_VOICES)
+		{
+			LibraryNode<PolyType, CC> node(*compiler, channels, factoryPath.getParent().id, parameters);
+			return node.createTemplateType();
+		}
+
+		String error;
+
+		error << "Unsupported " << factoryPath.toString() << " voice count: ";
+		error << String(d.tp[0].constant);
+		error << "Use `1` or NUM_POLYPHONIC_VOICES (" << String(NUM_POLYPHONIC_VOICES) << ")";
+
+		*d.r = Result::fail(error);
+		return p;
+	};
+
+	compiler->addTemplateClass(nodeTemplate);
+
+	// Both native implementations must exist before the MIR external function map is captured.
+	auto monoGain = compiler->getComplexType(factoryPath, { TemplateParameter(1) }, true);
+	auto polyGain = compiler->getComplexType(factoryPath, { TemplateParameter(NUM_POLYPHONIC_VOICES) }, true);
+	jassert(monoGain != nullptr && polyGain != nullptr);
+}
 
 juce::Result MathNodeLibrary::registerTypes()
 {

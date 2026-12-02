@@ -38,13 +38,13 @@ public:
 		if (read.failed()) return;
 		expect(restored == raw);
 		expectEquals(decoded.sourceHash, m.sourceHash);
-		expectEquals(decoded.numChannels, (uint32_t)2);
+		expectEquals<juce::int64>(decoded.numChannels, 2);
 		expectEquals(decoded.optimizations.joinIntoString(","), m.optimizations.joinIntoString(","));
 		expectEquals(decoded.includedLibraries.joinIntoString(","), m.includedLibraries.joinIntoString(","));
 		expectEquals(decoded.callables[0].id, m.callables[0].id);
 		expectEquals(decoded.callables[0].signature, m.callables[0].signature);
 		expectEquals(decoded.nodes[0].id, m.nodes[0].id);
-		expectEquals(decoded.nodes[0].size, m.nodes[0].size);
+		expectEquals<juce::int64>(decoded.nodes[0].size, m.nodes[0].size);
 		expectEquals(decoded.nativeImports[0], m.nativeImports[0]);
 		expectEquals(decoded.functions[0].signature, m.functions[0].signature);
 		expect(decoded.rootDataLayout == m.rootDataLayout);
