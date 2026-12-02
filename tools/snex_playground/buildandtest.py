@@ -117,12 +117,16 @@ def main():
     build_only = "--build-only" in options
     use_cdb = "--no-cdb" not in options
     selections = [option for option in options if option.startswith("--test:") or option == "--parser"]
+    backends = [option for option in options if option.startswith("--backend:")]
     invalid = [option for option in options if option not in ("--build-only", "--no-cdb")
-               and option not in selections]
+               and option not in selections and option not in backends]
 
-    if invalid or len(selections) > 1 or (build_only and (not use_cdb or selections)):
+    if (invalid or len(selections) > 1 or len(backends) > 1
+            or (backends and backends[0] not in ("--backend:JIT", "--backend:interpreter"))
+            or (build_only and (not use_cdb or selections or backends))):
         print("Usage: buildandtest.py [--build-only | --no-cdb] "
-              "[--test:test_files|parser|parser_core|diagnostics|integration|language | --parser]", file=sys.stderr)
+              "[--test:test_files|parser|parser_core|diagnostics|integration|language | --parser] "
+              "[--backend:JIT|interpreter]", file=sys.stderr)
         return 2
 
     if not SOLUTION.is_file():
@@ -163,7 +167,7 @@ def main():
         return 0
 
     print("Running test suite...", flush=True)
-    command = [str(EXE), "--unittest", *selections]
+    command = [str(EXE), "--unittest", *selections, *backends]
     if use_cdb:
         command = [cdb, "-c", 'sxe -c ".exr -1; .ecxr; kb 40; q" av; g', *command]
 

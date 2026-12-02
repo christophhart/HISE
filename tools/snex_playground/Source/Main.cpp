@@ -364,6 +364,21 @@ public:
 
         if ((commandLine.startsWith("--unittest")))
         {
+            auto backend = commandLine.fromFirstOccurrenceOf("--backend:", false, false)
+                .upToFirstOccurrenceOf(" ", false, false).trim();
+
+            if (commandLine.contains("--backend:"))
+            {
+                if (backend != "JIT" && backend != "interpreter")
+                {
+                    setApplicationReturnValue(2);
+                    throwErrorAndQuit("Unknown backend: " + backend + ". Use JIT or interpreter.");
+                    return;
+                }
+
+                snex::jit::Compiler::testBackendOverride = { true, backend == "interpreter" };
+            }
+
             snex::interpreter::Engine::setEnableIndexShortcut();
             runner.setAssertOnFailure(false);
             runner.setPassesAreLogged(false);

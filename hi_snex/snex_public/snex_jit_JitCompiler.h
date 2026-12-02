@@ -101,6 +101,11 @@ public:
 	~Compiler();
 	Compiler(GlobalScope& memoryPool);
 
+#if SNEX_STANDALONE_PLAYGROUND
+	// Overrides the default for playground tests; explicit setUseInterpreter() calls still win.
+	inline static std::pair<bool, bool> testBackendOverride { false, false };
+#endif
+
 	void setDebugHandler(DebugHandler* newHandler, bool useLineNumbersInErrorMessage=true);
 	void setUriErrorLogger(hise::UriErrorLogger* logger, const hise::UriLocation& baseLocation);
 	void setUseInterpreter(bool shouldUseInterpreter) { useInterpreter = shouldUseInterpreter; }

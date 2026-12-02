@@ -607,7 +607,7 @@ struct map: public mothernode
     };
     
     SNEX_NODE(map);
-    bool isPolyphonic() const { return false; }
+    static constexpr bool isPolyphonic() { return false; }
     
     SN_DESCRIPTION("A math operator that maps a signal from one range to another");
     SN_EMPTY_HANDLE_EVENT;

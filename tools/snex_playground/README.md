@@ -35,7 +35,14 @@ python tools/snex_playground/buildandtest.py --test:integration
 python tools/snex_playground/buildandtest.py --test:language
 ```
 
-Pass `--no-cdb` alongside a group if desired. The playground executable also accepts
+Pass `--no-cdb` alongside a group if desired. Use `--backend:JIT` or
+`--backend:interpreter` to override the default backend for newly created
+compilers, for example `python tools/snex_playground/buildandtest.py
+--no-cdb --test:integration --backend:JIT`. Tests that explicitly select a
+backend or compare both backends retain that behavior; this is not an
+exclusive-backend filter.
+
+The playground executable also accepts
 `--unittest --test:test_files`, `--unittest --test:parser` (or `--unittest --parser`),
 `--unittest --test:integration`, and `--unittest --test:language`. Without a selector,
 `--unittest` runs every SNEX test. The parser group includes the diagnostic parser tests;

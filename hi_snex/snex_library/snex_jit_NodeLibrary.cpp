@@ -30,11 +30,146 @@
 *   ===========================================================================
 */
 
+namespace scriptnode
+{
+	namespace prototypes
+	{
+		template <typename T> struct function_labels
+		{
+			template <typename PD> static Identifier process(const Identifier& factoryId)
+			{
+				String s;
+				s << factoryId << "_" << T::getStaticId();
+				
+				if constexpr (prototypes::check::isPolyphonic<T>::value)
+				{
+					if (T::isPolyphonic())
+						s << "_" << String(NUM_POLYPHONIC_VOICES) << "_";
+					else
+						s << "_1_";
+				}
+
+				s << "_process_vp";
+
+				if constexpr (PD::hasCompileTimeSize())
+					s << "_ProcessData_" << String(PD::NumChannels);
+					
+				else
+					s << "_ProcessDataDyn";
+
+				return Identifier(s);
+			}
+
+			static Identifier reset(const Identifier& factoryId)
+			{
+				String s;
+				s << factoryId << "_" << T::getStaticId() << "_reset_v";
+				return Identifier(s);
+			}
+
+			static Identifier prepare(const Identifier& factoryId)
+			{
+				String s;
+				s << factoryId << "_" << T::getStaticId() << "_prepare_vp";
+				return Identifier(s);
+			}
+
+			static Identifier handleHiseEvent(const Identifier& factoryId)
+			{
+				String s;
+				s << factoryId << "_" << T::getStaticId() << "_handleHiseEvent_vp";
+				return Identifier(s);
+			}
+		};
+	}
+}
+
+
+
 
 namespace snex {
 namespace Types {
 using namespace juce;
 using namespace scriptnode;
+
+#define REGISTER_FUNCTION_POINTER(factory, node, function) functionMap[function_labels<factory::node>::function(#factory)] = (void*)static_wrappers<factory::node>::function;
+
+#define REGISTER_SN_CALLBACKS(factory, node) REGISTER_FUNCTION_POINTER(factory, node, reset) \
+											 REGISTER_FUNCTION_POINTER(factory, node, prepare) \
+											 REGISTER_FUNCTION_POINTER(factory, node, handleHiseEvent) \
+								
+
+struct NodeLibraryFunctionMap
+{
+	const std::map<Identifier, void*>& getEntries() const { return functionMap; }
+
+	NodeLibraryFunctionMap()
+	{
+		using namespace scriptnode::prototypes;
+
+		
+		//REGISTER_SN_CALLBACKS(core, gain<1>);
+		//REGISTER_SN_CALLBACKS(core, oscillator<1>);
+		//REGISTER_SN_CALLBACKS(core, gain<NUM_POLYPHONIC_VOICES>);
+		//REGISTER_SN_CALLBACKS(core, oscillator<NUM_POLYPHONIC_VOICES>);
+		//REGISTER_SN_CALLBACKS(core, peak);
+		
+		REGISTER_FUNCTION_POINTER(core, oscillator<NUM_POLYPHONIC_VOICES>, process<ProcessData<2>>);
+		
+		registerParameters<core::oscillator<1>>("core");
+
+	}
+
+	template <typename T, typename PD=ProcessDataDyn> std::pair<Identifier, void*> getFunctionPointer(const Identifier& factoryId, ScriptnodeCallbacks::ID callbackId) const
+	{
+		using namespace scriptnode::prototypes;
+
+		switch (callbackId)
+		{
+		case ScriptnodeCallbacks::ID::ResetFunction:
+			return getIf(function_labels<T>::reset(factoryId));
+		case ScriptnodeCallbacks::ID::HandleEventFunction:
+			return getIf(function_labels<T>::handleHiseEvent(factoryId));
+		case ScriptnodeCallbacks::ID::PrepareFunction:
+			return getIf(function_labels<T>::prepare(factoryId));
+		case ScriptnodeCallbacks::ID::ProcessFunction:
+			return getIf(function_labels<T>::process<PD>(factoryId));
+		}
+
+		return { Identifier(), nullptr };
+	}
+
+	template <typename T> void registerParameters(const Identifier& factoryId)
+	{
+		auto obj = std::make_unique<T>();
+
+		ParameterDataList list;
+		obj->createParameters(list);
+
+		String root;
+		root << factoryId << "_" << T::getStaticId();
+
+		for (auto p : list)
+		{
+			String pf;
+			pf << root << "_" << "set" << p.info.getId() << "vpd";
+			functionMap[pf] = (void*)p.callback.getFunction();
+		}
+	}
+
+private:
+
+	std::pair<Identifier, void*> getIf(const Identifier& id) const
+	{
+		if (functionMap.find(id) != functionMap.end())
+			return { id, functionMap.at(id) };
+
+		return { id, nullptr };
+	}
+
+	std::map<Identifier, void*> functionMap;
+
+};
 
 struct LibraryNodeBase
 {
@@ -179,6 +314,18 @@ private:
 		f.id = st->id.getChildId(f.id.getIdentifier());
 		st->addJitCompiledMemberFunction(f);
 		st->injectMemberFunctionPointer(f, functionPtr);
+
+		NodeLibraryFunctionMap map;
+
+		auto item = map.getFunctionPointer<T>(factoryId.id, cb);
+		
+		if (item.second != nullptr)
+		{
+			jassert(f.toMirLabel() == item.first.toString());
+			jassert(item.second == functionPtr);
+		}
+
+		int x = 5;
 	}
 
 	void createStructType()
@@ -189,6 +336,8 @@ private:
 		using namespace scriptnode::prototypes;
 
 		st->setInternalProperty(WrapIds::IsNode, 1);
+		// Non-templated nodes also need complex argument suffixes for MIR overloads.
+		st->setInternalProperty("UseMirLabels", true);
 		st->setInternalProperty(WrapIds::GetSelfAsObject, true);
 		st->setInternalProperty(WrapIds::NumChannels, numChannels);
 		st->setInternalProperty(WrapIds::IsObjectWrapper, 0);
@@ -294,8 +443,8 @@ juce::Result MathNodeLibrary::registerTypes()
 	SN_REGISTER_POLY_LIBRARY_NODE(math::pow);
 	
 	SN_REGISTER_MONO_LIBRARY_NODE(math::map);
-	SN_REGISTER_MONO_LIBRARY_NODE(math::table);
-	SN_REGISTER_MONO_LIBRARY_NODE(math::pack);
+	//SN_REGISTER_MONO_LIBRARY_NODE(math::table);
+	//SN_REGISTER_MONO_LIBRARY_NODE(math::pack);
 
 	return Result::ok();
 }
@@ -312,7 +461,7 @@ juce::Result CoreNodeLibrary::registerTypes()
 juce::Result FxNodeLibrary::registerTypes()
 {
 	SN_REGISTER_POLY_NODE_CHANNEL(fx::haas, LibraryNodeBase::ChannelConfig::Stereo);
-	SN_REGISTER_MONO_LIBRARY_NODE(fx::reverb);
+	//SN_REGISTER_MONO_LIBRARY_NODE(fx::reverb);
 	SN_REGISTER_POLY_LIBRARY_NODE(fx::phase_delay);
 	SN_REGISTER_POLY_LIBRARY_NODE(fx::bitcrush);
 	SN_REGISTER_POLY_LIBRARY_NODE(fx::sampleandhold);

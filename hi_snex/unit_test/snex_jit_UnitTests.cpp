@@ -655,6 +655,7 @@ public:
 
 		testFailedRootNodeCompilation();
 		testNativeNodeOverloadLabels();
+		testNativeNodeFunctionMapParity();
 
 		beginTest("SNEX to C++ keyword conversion");
 		const String source = "bool enabled = true; int boolFlag = 1; int intFlag = 2; // bool\n"
@@ -4051,6 +4052,64 @@ private:
 		expectEquals(processLabels.size(), 6, "process labels must differ");
 		expectEquals(frameCount, 6, "processFrame overload count: " + frameLabels.joinIntoString(", "));
 		expectEquals(frameLabels.size(), 6, "processFrame labels must differ");
+
+		StringArray peakProcessLabels, peakFrameLabels;
+		for (const auto& entry : compiler.getFunctionMap())
+		{
+			if (entry.label.startsWith("core_peak_process_vp_"))
+				peakProcessLabels.addIfNotAlreadyThere(entry.label);
+			else if (entry.label.startsWith("core_peak_processFrame_vp_"))
+				peakFrameLabels.addIfNotAlreadyThere(entry.label);
+		}
+
+		expectEquals(peakProcessLabels.size(), 2, "peak process overloads need separate MIR labels");
+		expectEquals(peakFrameLabels.size(), 2, "peak frame overloads need separate MIR labels");
+	}
+
+	void testNativeNodeFunctionMapParity()
+	{
+		/** Setup: Register the core node library in the compiler and create the native map.
+		 *  Scenario: Compare core gain and peak labels and pointer identity in both maps.
+		 *  Expected: Every node-owned entry appears exactly once with the same pointer.
+		 */
+		beginTest("Native node function-map parity");
+
+		GlobalScope memory;
+		Compiler compiler(memory);
+		LibraryBuilderBase::List libraries;
+		libraries.add(new CoreNodeLibrary(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+
+		Types::NodeLibraryFunctionMap nativeMap;
+		std::map<String, void*> expected;
+
+		for (const auto& entry : compiler.getFunctionMap())
+		{
+			if (!entry.label.startsWith("core_gain_") &&
+				!entry.label.startsWith("core_peak_"))
+				continue;
+
+			auto inserted = expected.emplace(entry.label, entry.function);
+			expect(inserted.second || inserted.first->second == entry.function,
+				"Conflicting compiler pointer: " + entry.label);
+		}
+
+		expect(expected.size() > 0, "No core node functions found in compiler map");
+
+		for (const auto& entry : expected)
+		{
+			auto id = Identifier(entry.first);
+			auto found = nativeMap.getEntries().find(id);
+			expect(found != nativeMap.getEntries().end(), "Missing native label: " + entry.first);
+			if (found != nativeMap.getEntries().end())
+				expect(found->second == entry.second, "Wrong native pointer: " + entry.first);
+		}
+
+		for (const auto& entry : nativeMap.getEntries())
+		{
+			auto found = expected.find(entry.first.toString());
+			expect(found != expected.end(), "Unexpected native label: " + entry.first.toString());
+		}
 	}
 
 	void testFailedRootNodeCompilation()

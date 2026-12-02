@@ -80,6 +80,10 @@ Compiler::Compiler(GlobalScope& memoryPool):
 	memory(memoryPool),
 	cr(Result::ok())
 {
+#if SNEX_STANDALONE_PLAYGROUND
+	if (testBackendOverride.first)
+		useInterpreter = testBackendOverride.second;
+#endif
 	reset();
 }
 

@@ -162,7 +162,7 @@ public:
 			handler = nullptr;
 	}
 
-	bool isPolyphonic() const { return false; }
+	static constexpr bool isPolyphonic() { return false; }
 
 	bool handleModulation(double& value)
 	{
