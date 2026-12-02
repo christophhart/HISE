@@ -83,6 +83,8 @@ struct ScriptBroadcaster :  public ConstScriptingObject,
 		Colour c;
 		int priority = 0;
 		Array<Identifier> tags;
+		var argumentDescriptions;
+		Callable::Signature signature;
 		bool visible;
 	};
 
@@ -112,6 +114,8 @@ struct ScriptBroadcaster :  public ConstScriptingObject,
 	void timerCallback() override;
 
 	Identifier getCallId() const override { return metadata.id; }
+
+	Callable createCallable() override;
 
 	// =============================================================================== API Methods
 

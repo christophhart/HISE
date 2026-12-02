@@ -1,3 +1,4 @@
+#include "ScriptBroadcaster.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -3219,6 +3220,8 @@ struct ScriptBroadcaster::Wrapper
 	API_METHOD_WRAPPER_0(ScriptBroadcaster, isBypassed);
 };
 
+
+
 ScriptBroadcaster::ScriptBroadcaster(ProcessorWithScriptingContent* p, const var& md):
 	ConstScriptingObject(p, 0),
 	lastResult(UriError::ok())
@@ -3281,7 +3284,7 @@ ScriptBroadcaster::ScriptBroadcaster(ProcessorWithScriptingContent* p, const var
                 for(const auto& v: *args.getArray())
                 {
                     defaultValues.add(var());
-                    argumentIds.add(Identifier(v.toString()));
+                    argumentIds.add(Identifier(v.toString().upToFirstOccurrenceOf(":", false, false).trim()));
                 }
             }
 		}
@@ -4774,6 +4777,41 @@ void ScriptBroadcaster::timerCallback()
 	stopTimer();
 }
 
+Callable ScriptBroadcaster::createCallable() 
+{ 
+	if (realtimeSafe && getMetadata().signature &&
+		getMetadata().signature.getNumArgs() == defaultValues.size())
+	{
+		Callable cb;
+		cb.fillSignature(getMetadata().signature);
+
+		WeakReference<ScriptBroadcaster> safeThis(this);
+
+		cb.callback = [safeThis](const var::NativeFunctionArgs& args)
+		{
+			if (safeThis != nullptr)
+			{
+				if (args.numArguments != safeThis->lastValues.size())
+					return var();
+
+				for (int i = 0; i < args.numArguments; i++)
+					safeThis->lastValues.set(i, args.arguments[i]);
+
+				safeThis->handleDebugStuff();
+				safeThis->broadcasterProfile.openTrack(0);
+				safeThis->lastResult = safeThis->sendInternal(safeThis->lastValues);
+				safeThis->logIfError(safeThis->lastResult);
+			}
+				
+			return var();
+		};
+
+		return cb;
+	}
+
+	return {}; 
+}
+
 void ScriptBroadcaster::setRealtimeMode(bool enableRealTimeMode)
 {
 	realtimeSafe = enableRealTimeMode;
@@ -4834,6 +4872,44 @@ ScriptBroadcaster::Metadata::Metadata(const var& obj, bool mustBeValid) :
 	{
 		for (auto& t : *tags_.getArray())
 			tags.add(Identifier(t.toString()));
+	}
+
+	argumentDescriptions = obj["args"];
+
+	if (auto args = argumentDescriptions.getArray())
+	{
+		if (args->size() <= Callable::NumMaxArguments)
+		{
+			Callable::Signature parsed;
+			parsed.returnType = Types::ID::Void;
+			bool valid = true;
+
+			for (const auto& a : *args)
+			{
+				if (!a.isString())
+				{
+					valid = false;
+					break;
+				}
+
+				auto description = a.toString();
+				auto name = description.upToFirstOccurrenceOf(":", false, false).trim();
+				auto typeName = description.fromFirstOccurrenceOf(":", false, false).trim().toLowerCase();
+				auto type = Types::Helpers::getTypeFromTypeName(typeName);
+
+				if (!description.containsChar(':') || name.isEmpty() ||
+					(type != Types::ID::Integer && type != Types::ID::Float && type != Types::ID::Double))
+				{
+					valid = false;
+					break;
+				}
+
+				parsed = parsed.withArgument(type);
+			}
+
+			if (valid)
+				signature = parsed;
+		}
 	}
 
 	auto idString = obj["id"].toString();
@@ -5131,6 +5207,10 @@ juce::var ScriptBroadcaster::Metadata::toJSON() const
 {
 	DynamicObject::Ptr obj = new DynamicObject();
 	obj->setProperty("id", id.toString());
+
+	if (argumentDescriptions.isArray())
+		obj->setProperty("args", argumentDescriptions);
+
 	obj->setProperty("comment", var(comment));
 	obj->setProperty("colour", (int64)c.getARGB());
 

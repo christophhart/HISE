@@ -8142,6 +8142,13 @@ void ScriptingObjects::ScriptSnexObject::bindCallback(String id, var callback)
 		if (auto cb = dynamic_cast<WeakCallbackHolder::CallableObject*>(callback.getObject()))
 		{
 			auto callable = cb->createCallable();
+
+			if (!callable.callback)
+			{
+				reportScriptError("Callback must be realtime safe and have a supported scalar signature");
+				return;
+			}
+
 			runtimeCallbacks.add(new RuntimeCallback(*this, callback, callable));
 			obj->addRuntimeCallable("HiseScript." + id, callable);
 		}
