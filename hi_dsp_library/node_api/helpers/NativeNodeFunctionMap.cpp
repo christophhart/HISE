@@ -163,6 +163,14 @@ const NativeNodeInfo* NativeNodeFunctionMap::getNodeInfo(const juce::String& nod
 	return it != factories.end() ? &it->second() : nullptr;
 }
 
+juce::StringArray NativeNodeFunctionMap::getRegisteredNodeIds()
+{
+	juce::StringArray ids;
+	for (const auto& factory : getNativeNodeFactories())
+		ids.add(factory.first);
+	return ids;
+}
+
 bool NativeNodeFunctionMap::registerNode(const juce::String& nodeId)
 {
 	if (const auto* info = getNodeInfo(nodeId))

@@ -54,8 +54,6 @@ struct InstructionParsers
 		{
 			state.emitSingleInstruction("module", "main");
 
-			state.emitSingleInstruction("import Console");
-
 			using SigListType = Array<std::tuple<NamespacedIdentifier, String>>;
 
 			SigListType staticSignatures, memberSignatures;
@@ -112,12 +110,18 @@ struct InstructionParsers
 				state.functionManager.addPrototype(&state, std::get<0>(c), f, true);
 				state.emitSingleInstruction("import " + TypeConverters::FunctionData2MirTextLabel(std::get<0>(c), f));
 			}
+			bool consoleImported = false;
 			for (const auto& c : staticSignatures)
 			{
 				auto f = TypeConverters::String2FunctionData(std::get<1>(c));
 				auto isConsole = f.id.getParent().toString() == "Console";
 				auto hasObject = MirCompiler::getExternalObject(std::get<1>(c)) != nullptr;
 				state.functionManager.addPrototype(&state, {}, f, isConsole || hasObject);
+				if (isConsole && !consoleImported)
+				{
+					state.emitSingleInstruction("import Console");
+					consoleImported = true;
+				}
 				state.emitSingleInstruction("import " + TypeConverters::FunctionData2MirTextLabel(std::get<0>(c), f));
 			}
 		}

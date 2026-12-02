@@ -37,6 +37,220 @@ public:
         std::cout << message << "\n";
     }
 
+#if HISE_MINIMAL_SNEX_RUNTIME
+    File resolveCliFile(const String& name, bool isInput) const
+    {
+        File file = File::isAbsolutePath(name) ? File(name)
+            : File::getCurrentWorkingDirectory().getChildFile(name);
+        if (file.existsAsFile() || !isInput || File::isAbsolutePath(name))
+            return file;
+
+        auto exec = File::getSpecialLocation(File::currentExecutableFile);
+        auto root = File(exec.getFullPathName().upToFirstOccurrenceOf("snex_playground", true, true));
+        return root.getChildFile("test_files/regression").getChildFile(name);
+    }
+
+    void compileBinary(const String& commandLine)
+    {
+#if SNEX_MIR_BACKEND
+        auto tokens = StringArray::fromTokens(commandLine, "--", "");
+        String inputName, outputName;
+        StringArray optimizations;
+        int channels = 2;
+        for (auto t : tokens)
+        {
+            if (t.startsWith("input:")) inputName = t.fromFirstOccurrenceOf("input:", false, false).trim();
+            if (t.startsWith("output:")) outputName = t.fromFirstOccurrenceOf("output:", false, false).trim();
+            if (t.startsWith("channels:")) channels = t.fromFirstOccurrenceOf("channels:", false, false).getIntValue();
+            if (t.startsWith("O:"))
+                optimizations = StringArray::fromTokens(t.fromFirstOccurrenceOf("O:", false, false), ",", "");
+        }
+        if (inputName.isEmpty() || outputName.isEmpty() || channels < 1)
+        {
+            setApplicationReturnValue(2);
+            throwErrorAndQuit("Use --compile --input:file.snex --output:file.snob [--channels:2] [--O:Pass]");
+            return;
+        }
+
+        auto input = resolveCliFile(inputName, true);
+        if (!input.existsAsFile())
+        {
+            setApplicationReturnValue(2);
+            throwErrorAndQuit("Input does not exist: " + input.getFullPathName());
+            return;
+        }
+
+        snex::jit::GlobalScope scope;
+        scope.clearOptimizations();
+        optimizations.trim();
+        optimizations.removeEmptyStrings();
+        for (const auto& optimization : optimizations)
+        {
+            if (!snex::jit::OptimizationIds::Helpers::getAllIds().contains(optimization))
+            {
+                setApplicationReturnValue(2);
+                throwErrorAndQuit("Invalid optimization: " + optimization);
+                return;
+            }
+            scope.addOptimization(optimization);
+        }
+
+        snex::jit::Compiler compiler(scope);
+        compiler.setUseInterpreter(false);
+        auto source = input.loadFileAsString();
+        auto libraries = snex::Types::SnexObjectDatabase::parseIncludes(compiler, channels, source, false);
+        snex::Types::SnexObjectDatabase::registerObjects(compiler, channels, libraries);
+        StringArray libraryIds;
+        for (auto* library : libraries)
+            libraryIds.add(library->getFactoryId().toString());
+        auto object = compiler.compileJitObject(source);
+        if (compiler.getCompileResult().failed())
+        {
+            setApplicationReturnValue(1);
+            throwErrorAndQuit(compiler.getCompileResult().getErrorMessage());
+            return;
+        }
+
+        MemoryBlock artifact;
+        auto result = snex::mir_runtime::PortableMirExporter::write(object, source,
+            scope.getOptimizationPassList(), libraryIds, channels, compiler.getFunctionMap(), artifact);
+        if (result.failed())
+        {
+            setApplicationReturnValue(1);
+            throwErrorAndQuit(result.getErrorMessage());
+            return;
+        }
+
+        auto output = resolveCliFile(outputName, false);
+        if (!output.replaceWithData(artifact.getData(), artifact.getSize()))
+        {
+            setApplicationReturnValue(1);
+            throwErrorAndQuit("Cannot write artifact: " + output.getFullPathName());
+            return;
+        }
+        log("Wrote " + output.getFullPathName());
+        quit();
+#else
+        setApplicationReturnValue(2);
+        throwErrorAndQuit("Portable export requires the SNEX MIR compiler backend");
+#endif
+    }
+
+    void runBinary(const String& commandLine, const String& fileName)
+    {
+        auto file = resolveCliFile(fileName, true);
+        MemoryBlock artifact;
+        if (!file.existsAsFile() || !file.loadFileAsData(artifact))
+        {
+            setApplicationReturnValue(2);
+            throwErrorAndQuit("Cannot read artifact: " + file.getFullPathName());
+            return;
+        }
+
+        snex::mir_runtime::PortableMirArtifact::Metadata header;
+        MemoryBlock binary;
+        auto result = snex::mir_runtime::PortableMirArtifact::read(artifact, header, binary);
+        if (result.failed())
+        {
+            setApplicationReturnValue(1);
+            throwErrorAndQuit(result.getErrorMessage());
+            return;
+        }
+
+        int channels = (int)header.numChannels;
+        for (auto t : StringArray::fromTokens(commandLine, "--", ""))
+        {
+            if (t.startsWith("channels:"))
+                channels = t.fromFirstOccurrenceOf("channels:", false, false).getIntValue();
+            if (t.startsWith("source:"))
+            {
+                auto source = resolveCliFile(t.fromFirstOccurrenceOf("source:", false, false).trim(), true);
+                if (!source.existsAsFile() || snex::mir_runtime::PortableMirArtifact::hashSource(
+                    source.loadFileAsString()) != header.sourceHash)
+                {
+                    setApplicationReturnValue(1);
+                    throwErrorAndQuit("SNOB source hash mismatch: " + source.getFullPathName());
+                    return;
+                }
+            }
+        }
+
+        snex::mir_runtime::PortableMirRuntime runtime;
+        result = runtime.load(artifact, channels);
+        if (result.failed())
+        {
+            setApplicationReturnValue(1);
+            throwErrorAndQuit(result.getErrorMessage());
+            return;
+        }
+
+        String name;
+        for (const auto& function : header.functions)
+            if (function.id == "test" || (function.id == "main" && name.isEmpty()))
+                name = function.id;
+        if (name.isEmpty())
+        {
+            setApplicationReturnValue(1);
+            throwErrorAndQuit("Can't find test() or main() in SNOB artifact");
+            return;
+        }
+
+        String signature;
+        for (const auto& function : header.functions)
+            if (function.id == name) signature = function.signature;
+        auto callable = snex::Callable::parseSignature(signature);
+        if (!callable || runtime.findFunction(name) == nullptr)
+        {
+            setApplicationReturnValue(1);
+            throwErrorAndQuit("Unsupported SNOB entry signature: " + signature);
+            return;
+        }
+
+        snex::jit::FunctionData function;
+        function.id = snex::NamespacedIdentifier(name);
+        function.returnType = snex::jit::TypeInfo(callable.returnType);
+        function.function = runtime.findFunction(name);
+        for (int i = 0; i < callable.getNumArgs(); ++i)
+            function.addArgs("arg" + String(i), snex::jit::TypeInfo(callable.args[i]));
+
+        Array<snex::VariableStorage> args;
+        auto tokens = StringArray::fromTokens(commandLine, "--", "");
+        for (auto t : tokens)
+            if (t.startsWith("args:"))
+                for (auto a : StringArray::fromTokens(t.fromFirstOccurrenceOf("args:", false, false), ",", ""))
+                {
+                    auto value = a.trim();
+                    auto type = snex::Types::Helpers::getTypeFromStringValue(value);
+                    args.add(snex::VariableStorage(type, var(value)));
+                }
+        if (args.size() != callable.getNumArgs())
+        {
+            setApplicationReturnValue(2);
+            throwErrorAndQuit("SNOB argument count does not match " + signature);
+            return;
+        }
+        for (int i = 0; i < args.size(); ++i)
+            if (args[i].getType() != callable.args[i])
+            {
+                setApplicationReturnValue(2);
+                throwErrorAndQuit("SNOB argument type does not match " + signature);
+                return;
+            }
+
+        if (callable.returnType == snex::Types::ID::Void)
+        {
+            function.callVoidDynamic(args.getRawDataPointer(), args.size());
+            log("test() executed OK");
+        }
+        else
+        {
+            auto value = function.callDynamic(args.getRawDataPointer(), args.size());
+            log("Result: " + snex::Types::Helpers::getCppValueString(value));
+        }
+        quit();
+    }
+#endif
+
     //==============================================================================
     void initialise (const String& commandLine) override
     {
@@ -47,6 +261,26 @@ public:
             return File(sn).getChildFile("test_files");
         };
 
+#if HISE_MINIMAL_SNEX_RUNTIME
+        if (commandLine.startsWith("--compile"))
+        {
+            compileBinary(commandLine);
+            return;
+        }
+        if (commandLine.startsWith("--run"))
+        {
+            for (auto t : StringArray::fromTokens(commandLine, "--", ""))
+                if (t.startsWith("file:"))
+                {
+                    auto name = t.fromFirstOccurrenceOf("file:", false, false).trim();
+                    if (name.endsWithIgnoreCase(".snob"))
+                    {
+                        runBinary(commandLine, name);
+                        return;
+                    }
+                }
+        }
+#endif
         if (commandLine.startsWith("--run") || commandLine.startsWith("--benchmark"))
         {
             // Example: --run --file:process_data_member_call.h --process:one.wav --args:4 --O:Inlining --backend:interpreter

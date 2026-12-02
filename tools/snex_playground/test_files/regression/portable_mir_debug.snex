@@ -1,0 +1,8 @@
+int counter = 0;
+
+int test(int input)
+{
+	int value = Console.print(input + ++counter);
+	Console.stop(++counter);
+	return value + counter;
+}

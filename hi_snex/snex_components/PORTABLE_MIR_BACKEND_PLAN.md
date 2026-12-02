@@ -34,9 +34,9 @@ external-data API changes, or callable-session garbage collection.
 - `hi_dsp_library/node_api/helpers/NativeNodeFunctionMap.h`: the lightweight
   node-owned native map now covers registered core, math, and fx nodes. The
   experimental `NodeLibraryFunctionMap` and `function_labels` were removed
-  from `hi_snex/snex_library/snex_jit_NodeLibrary.cpp`. `LibraryNode<T>` still
-  injects native pointers into `StructType`, constructs a `T` eagerly, and
-  extracts parameter callbacks.
+  from `hi_snex/snex_library/snex_jit_NodeLibrary.cpp`. `LibraryNode<T>` now
+  consumes cached native callbacks and parameter metadata from the shared lazy
+  registry without constructing a node on every compilation.
 - `hi_snex/snex_library/snex_ExternalObjects.cpp`: library registration
   currently snapshots `Compiler::getFunctionMap()` into the MIR resolver.
   Moving node/type registration to a lazy phase must also update the point at
@@ -386,8 +386,31 @@ mean its associated parity or runtime milestone has passed.
 
 ### Stage 3: callback-free binary MIR replay
 
-- [ ] Export validated, compressed binary MIR artifacts without live addresses.
-- [ ] Load and link artifacts without the SNEX compiler or text scanner using an instance-safe resolver.
+The first .snob implementation is in `hi_snex/snex_mir_runtime/`. Its versioned
+little-endian header contains a SHA-256 source hash, ordered optimization and
+included-library IDs, callback requirements, native node specializations with
+size/alignment, imported labels, function names/signatures, root-data layout,
+channel capacity, MIR/ABI versions, and a checksum over metadata plus the zstd
+payload. The artifact codec bounds metadata, compressed bytes, and decoded MIR
+before allocating or invoking MIR. It uses no compiler types in its runtime
+header. Callback requirements are representable but cannot yet be produced
+from the backend autolink list or linked in Stage 3.
+
+The exporter currently accepts callback-free `math`, `core`, and `fx` programs,
+rejects Console without opt-in `NoDebugCalls`, bound object imports, pointer
+values in MIR data, and non-32-bit integer literals that might embed process
+addresses. Programs including `data`, `container`, or `wrap` are conservatively rejected
+pending relocation/audit. This is a safe subset, not complete pointer-literal
+relocation. The playground supports per-file `--compile` and `.snob` `--run`;
+no suite exporter or platform-specific artifact selection is planned. The
+runtime has not yet been validated in an `HISE_INCLUDE_SNEX=0` build or on
+Apple Silicon; cross-platform execution must be tested by the maintainer.
+
+- [x] Add bounded, versioned .snob metadata and zstd codec with corruption tests and a source hash.
+- [x] Add callback-free binary MIR write/read/link parity for scalar and native-node test cases.
+- [x] Add per-file playground `--compile --input --output` and `--run --file:*.snob --args`, with optional source-hash and channel checks.
+- [ ] Export validated, compressed binary MIR artifacts without live addresses for the complete supported callback-free subset; audit program-specific literals and layout contracts.
+- [ ] Load and link artifacts without the SNEX compiler or text scanner using an instance-safe resolver; validate the minimal-only build.
 - [ ] Add opt-in `NoDebugCalls`, conditional Console imports, and portability checks for object literals and imports.
 - [ ] Test binary parity, execution, channel capacity, symbols, and corrupt artifacts in the supported callback-free suite.
 - [ ] Run the full playground suite and review the artifact format and runtime module boundaries.

@@ -45,6 +45,9 @@ struct NativeNodeFunctionMap
 	/** Get immutable native metadata, constructing parameters once per specialization. */
 	static const NativeNodeInfo* getNodeInfo(const juce::String& nodeId);
 
+	/** Enumerate canonical IDs without constructing node parameters. */
+	static juce::StringArray getRegisteredNodeIds();
+
 	/** Register only the requested node. Returns false if the ID is unknown. */
 	bool registerNode(const juce::String& nodeId);
 

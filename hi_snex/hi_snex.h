@@ -98,6 +98,10 @@ Set to 0 to disable SNEX compilation (default on iOS).
 #endif
 
 
+#ifndef HISE_MINIMAL_SNEX_RUNTIME
+#define HISE_MINIMAL_SNEX_RUNTIME 0
+#endif
+
 #ifndef SNEX_MIR_BACKEND
 #define SNEX_MIR_BACKEND 1
 #endif
@@ -198,6 +202,7 @@ namespace snex
             DECLARE_ID(LoopOptimisation);
             DECLARE_ID(AsmOptimisation)
             DECLARE_ID(NoSafeChecks);
+            DECLARE_ID(NoDebugCalls);
 
 #if HISE_INCLUDE_SNEX
 			struct Helpers
@@ -214,7 +219,8 @@ namespace snex
 
 				static StringArray getAllIds()
 				{
-					return { BinaryOpOptimisation, ConstantFolding, DeadCodeElimination, Inlining, LoopOptimisation, AsmOptimisation, NoSafeChecks };
+					return { BinaryOpOptimisation, ConstantFolding, DeadCodeElimination, Inlining,
+						LoopOptimisation, AsmOptimisation, NoSafeChecks, NoDebugCalls };
 				}
 			};
 #endif
@@ -329,6 +335,9 @@ namespace snex
 #include "snex_public/snex_UriLocationBuilder.h"
 #include "snex_public/snex_jit_GlobalScope.h"
 #include "snex_mir/snex_MirObject.h"
+#if HISE_MINIMAL_SNEX_RUNTIME && SNEX_MIR_BACKEND
+#include "snex_mir_runtime/PortableMirExporter.h"
+#endif
 #include "snex_core/snex_jit_JitCallableObject.h"
 #include "snex_core/snex_jit_JitCompiledFunctionClass.h"
 #include "snex_public/snex_jit_JitCompiler.h"
@@ -386,6 +395,11 @@ namespace snex {
 #include "snex_components/snex_JitPlayground.h"
 #include "snex_components/snex_DebugTools.h"
 #include "snex_components/snex_SnexSessionEditor.h"
+#endif
+
+#if HISE_MINIMAL_SNEX_RUNTIME
+#include "snex_mir_runtime/PortableMirArtifact.h"
+#include "snex_mir_runtime/PortableMirRuntime.h"
 #endif
 
 #if HISE_INCLUDE_SNEX

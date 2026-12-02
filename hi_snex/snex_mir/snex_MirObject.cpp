@@ -338,6 +338,42 @@ snex::mir::MirFunctionCollection* MirCompiler::getFunctionClass()
 
 
 
+#if HISE_MINIMAL_SNEX_RUNTIME
+namespace
+{
+thread_local MemoryOutputStream* binaryWriter = nullptr;
+
+int writeMirByte(MIR_context_t, uint8_t byte)
+{
+	return binaryWriter != nullptr && binaryWriter->writeByte((char)byte) ? byte : EOF;
+}
+}
+
+Result MirCompiler::writeBinary(const jit::FunctionCollectionBase* collection, MemoryBlock& binary)
+{
+	const auto* mirCollection = dynamic_cast<const MirFunctionCollection*>(collection);
+	if (mirCollection == nullptr || mirCollection->modules.isEmpty())
+		return Result::fail("No MIR module to export");
+
+	MemoryOutputStream output;
+	binaryWriter = &output;
+	try
+	{
+		MIR_write_with_func(mirCollection->ctx, writeMirByte);
+	}
+	catch (const String& error)
+	{
+		binaryWriter = nullptr;
+		return Result::fail(error);
+	}
+	binaryWriter = nullptr;
+	if (output.getDataSize() == 0)
+		return Result::fail("MIR binary writer produced no data");
+	binary = output.getMemoryBlock();
+	return Result::ok();
+}
+#endif
+
 void MirCompiler::setLibraryFunctions(const Array<StaticFunctionPointer>& functionMap)
 {
     currentFunctions.clearQuick();

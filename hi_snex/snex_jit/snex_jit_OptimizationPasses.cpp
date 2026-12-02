@@ -38,6 +38,39 @@ using namespace juce;
 USE_ASMJIT_NAMESPACE;
 using namespace Operations;
 
+bool NoDebugCallsPass::processStatementInternal(BaseCompiler*, BaseScope*, StatementPtr statement)
+{
+	if (auto call = as<FunctionCall>(statement))
+	{
+		if (call->function.id.getParent().toString() != "Console")
+			return false;
+
+		if (call->function.returnType.getType() != Types::ID::Void
+			&& call->function.id.getIdentifier() == Identifier("print")
+			&& call->getNumArguments() == 1)
+		{
+			call->replaceInParent(call->getArgument(0)->clone(call->location));
+			return true;
+		}
+
+		if (call->function.returnType.getType() == Types::ID::Void)
+		{
+			if (call->getNumArguments() == 0)
+			{
+				replaceWithNoop(statement);
+				return true;
+			}
+			if (call->getNumArguments() == 1)
+			{
+				// Evaluate the argument even when the debug call itself is discarded.
+				call->replaceInParent(call->getArgument(0)->clone(call->location));
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void OptimizationPass::replaceWithNoop(StatementPtr s)
 {
 	replaceExpression(s, new Noop(s->location));

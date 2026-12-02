@@ -512,6 +512,14 @@ private:
 
 #endif
 
+/** Remove debug calls for callback-free MIR export without discarding argument side effects. */
+class NoDebugCallsPass : public OptimizationPass
+{
+public:
+	OPTIMIZATION_FACTORY(OptimizationIds::NoDebugCalls, NoDebugCallsPass);
+	bool processStatementInternal(BaseCompiler* compiler, BaseScope* scope, StatementPtr statement) override;
+};
+
 struct OptimizationFactory
 {
 	using CreateFunction = std::function<BaseCompiler::OptimizationPassBase*(void)>;
@@ -525,6 +533,7 @@ struct OptimizationFactory
 		registerOptimization<ConstExprEvaluator>();
 		registerOptimization<LoopOptimiser>();
 		registerOptimization<LoopVectoriser>();
+		registerOptimization<NoDebugCallsPass>();
 	}
 
 	struct Entry

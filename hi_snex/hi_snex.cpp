@@ -171,6 +171,14 @@ using String = juce::String;
 
 #endif
 
+#if HISE_MINIMAL_SNEX_RUNTIME
+#include "snex_mir_runtime/PortableMirArtifact.cpp"
+#include "snex_mir_runtime/PortableMirRuntime.cpp"
+#if HI_RUN_UNIT_TESTS
+#include "snex_mir_runtime/PortableMirArtifactTests.cpp"
+#endif
+#endif
+
 
 
 

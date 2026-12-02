@@ -62,6 +62,11 @@ struct MirCompiler
 
 	static void setLibraryFunctions(const Array<StaticFunctionPointer>& functionMap);
 
+#if HISE_MINIMAL_SNEX_RUNTIME
+	/** Serialize the already compiled MIR module before releasing its owning JitObject. */
+	static Result writeBinary(const jit::FunctionCollectionBase* collection, MemoryBlock& binary);
+#endif
+
 	static void* resolve(const char* name);
 
 	static bool isExternalFunction(const String& sig);

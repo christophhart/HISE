@@ -83,6 +83,33 @@ tools\snex_playground\Builds\VisualStudio2026\x64\Debug\App\snex_playground.exe 
 
 Use the normal `buildandtest.py` workflow to build the playground and run the SNEX unit tests. Focused snippets can also be run individually with `--run` to inspect a specific regression without waiting for the full suite.
 
+## Portable MIR artifacts (.snob)
+
+The playground can export one callback-free SNEX source file as a versioned,
+zstd-compressed MIR binary, then load it in a separate process without
+recompiling the source. These commands also allow a binary written on x64 to
+be copied to an Apple Silicon machine for a direct compatibility check:
+
+```text
+snex_playground --compile --input:for_loop.h --output:for_loop.snob
+snex_playground --run --file:for_loop.snob --args:4
+```
+
+Paths are relative to the working directory. Inputs not found there are also
+searched in `test_files/regression/`. `--compile` uses the MIR backend even
+though ordinary `--run` defaults to the interpreter. It accepts `--O:Pass,Pass`
+and `--channels:2`. `.snob` `--run` does not invoke the SNEX compiler; it uses
+the stored channel capacity unless overridden with `--channels:`, and accepts
+`--source:file.snex` to reject a stale artifact by its source hash. The
+`--args:` values must have the argument types expected by `test()` or `main()`.
+Errors return a nonzero process status.
+
+For debug calls, request `--O:NoDebugCalls`. The pass preserves argument side
+effects; exporting a program with remaining Console calls is rejected. This
+initial implementation conservatively rejects `data`, `container`, and `wrap`
+libraries, runtime callables, and detectable unrelocated pointer literals. A successful
+x64 run alone does not establish cross-platform compatibility.
+
 ## Interpreter code map
 
 Interpreter implementation lives in `hi_snex/snex_interpreter/`:
