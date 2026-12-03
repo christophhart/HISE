@@ -54,6 +54,7 @@ struct MirBuilder
 	MIR_module* getModule() const;
 
 	String getMirText() const;
+	StringArray getPortabilityViolations() const;
 
     void setDataLayout(const Array<ValueTree>& data);
     

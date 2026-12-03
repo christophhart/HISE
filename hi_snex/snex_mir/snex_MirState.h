@@ -454,6 +454,11 @@ struct State
 	ValueTree currentTree;
 	
 	Array<TextLine> lines;
+	StringArray portabilityViolations;
+
+	/** The only conversion from typed native immediates to MIR operand text. */
+	String immediateOperand(const VariableStorage& value);
+	void recordPortabilityViolation(const String& reason);
 
 	String operator[](const Identifier& id) const;
 
@@ -554,7 +559,7 @@ private:
 		sa.add(op1);
 
 		if constexpr (std::is_same<T1, juce::String>()) sa.add(op2);
-		else										    sa.add(Types::Helpers::getCppValueString(VariableStorage(op2)));
+		else sa.add(state.immediateOperand(VariableStorage(op2)));
 
 		return sa;
 	}
@@ -565,10 +570,10 @@ private:
 		sa.add(op1);
 
 		if constexpr (std::is_same<T1, juce::String>()) sa.add(op2);
-		else										    sa.add(Types::Helpers::getCppValueString(VariableStorage(op2)));
+		else sa.add(state.immediateOperand(VariableStorage(op2)));
 
 		if constexpr (std::is_same<T2, juce::String>()) sa.add(op3);
-		else										    sa.add(Types::Helpers::getCppValueString(VariableStorage(op3)));
+		else sa.add(state.immediateOperand(VariableStorage(op3)));
 
 		return sa;
 	}

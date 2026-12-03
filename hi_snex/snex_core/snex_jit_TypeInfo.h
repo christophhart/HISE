@@ -115,6 +115,11 @@ struct TypeInfo
 
 	static TypeInfo makeNonRefCountedReferenceType(ComplexType* t);
 
+#if HISE_MINIMAL_SNEX_RUNTIME
+	/** Audit typed initialization bytes before MIR lowers them to untyped storage words. */
+	Result validatePortableInitialiser(const MemoryBlock& data) const;
+#endif
+
 	var readAsVar(void* dataStart) const;
 
 private:

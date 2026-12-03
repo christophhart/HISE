@@ -382,6 +382,81 @@ TypeInfo TypeInfo::makeNonRefCountedReferenceType(ComplexType* ptr)
 	return t;
 }
 
+#if HISE_MINIMAL_SNEX_RUNTIME
+Result TypeInfo::validatePortableInitialiser(const MemoryBlock& data) const
+{
+	const auto* bytes = static_cast<const uint8*>(data.getData());
+	std::vector<uint8> audited(data.getSize(), 0);
+	std::function<Result(const TypeInfo&, size_t)> visit;
+	visit = [&](const TypeInfo& t, size_t offset) -> Result
+	{
+		auto size = t.isRef() ? sizeof(void*) : t.getRequiredByteSize();
+		if (offset > data.getSize() || size > data.getSize() - offset)
+			return Result::fail("Initializer layout exceeds its storage at byte " + String((int64)offset));
+
+		auto pointer = [&](size_t at) -> Result
+		{
+			if (at > data.getSize() || sizeof(void*) > data.getSize() - at)
+				return Result::fail("Initializer pointer exceeds its storage");
+			for (size_t i = 0; i < sizeof(void*); ++i)
+			{
+				audited[at + i] = 1;
+				if (bytes[at + i] != 0)
+					return Result::fail("Non-null initializer pointer at byte " + String((int64)at)
+						+ " (" + t.toString() + ")");
+			}
+			return Result::ok();
+		};
+
+		if (t.isRef())
+			return pointer(offset);
+		if (auto span = t.getTypedIfComplexType<SpanType>())
+		{
+			for (int i = 0; i < span->getNumElements(); ++i)
+				if (auto r = visit(span->getElementType(), offset + i * span->getElementSize()); r.failed())
+					return r;
+		}
+		else if (t.getTypedIfComplexType<DynType>() != nullptr)
+		{
+			// dyn's first eight bytes contain integer flags and size; data is a pointer at byte eight.
+			if (size != 16)
+				return Result::fail("Unknown dyn initializer layout");
+			for (size_t i = 0; i < 8; ++i)
+				audited[offset + i] = 1;
+			return pointer(offset + 8);
+		}
+		else if (auto st = t.getTypedIfComplexType<StructType>())
+		{
+			for (int i = 0; i < st->getNumMembers(); ++i)
+			{
+				auto name = st->getMemberName(i);
+				if (auto r = visit(st->getMemberTypeInfo(name), offset + st->getMemberOffset(i)); r.failed())
+					return r;
+			}
+		}
+		else if (!t.isComplexType())
+		{
+			if (t.getType() == Types::ID::Pointer)
+				return pointer(offset);
+			if (t.getType() == Types::ID::Integer || t.getType() == Types::ID::Float
+				|| t.getType() == Types::ID::Double || t.getType() == Types::ID::Event)
+				for (size_t i = 0; i < size; ++i)
+					audited[offset + i] = 1;
+		}
+		return Result::ok();
+	};
+
+	if (auto r = visit(*this, 0); r.failed())
+		return r;
+	// Padding is zeroed before initialization. Nonzero opaque / uncovered bytes lack provenance.
+	for (size_t i = 0; i < data.getSize(); ++i)
+		if (!audited[i] && bytes[i] != 0)
+			return Result::fail("Unclassified nonzero initializer byte " + String((int64)i)
+				+ " (" + toString() + ")");
+	return Result::ok();
+}
+#endif
+
 var TypeInfo::readAsVar(void* dataPointer) const
 {
 	if (isComplexType())

@@ -16,6 +16,11 @@ juce::Result PortableMirExporter::write(const jit::JitObject& object, const juce
 	if (collection == nullptr || numChannels < 1)
 		return Result::fail("Portable export requires a compiled MIR object and channel capacity");
 
+	if (!collection->portabilityAudited)
+		return Result::fail("Portable MIR violation: module was compiled without typed provenance");
+	if (!collection->portabilityViolations.isEmpty())
+		return Result::fail("Portable MIR violation: " + collection->portabilityViolations.joinIntoString("; "));
+
 	// Generated wrappers in these libraries may contain process-specific pointer literals.
 	for (const auto& library : includedLibraries)
 		if (library == "data" || library == "container" || library == "wrap")

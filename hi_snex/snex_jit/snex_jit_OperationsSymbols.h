@@ -146,6 +146,11 @@ struct Operations::Immediate : public Expression
 		auto t = Expression::toValueTree();
 		t.setProperty("Type", getTypeInfo().toString(), nullptr);
 		t.setProperty("Value", var(Types::Helpers::getCppValueString(v)), nullptr);
+#if HISE_MINIMAL_SNEX_RUNTIME
+		t.setProperty("PortableImmediateAudited", true, nullptr);
+		if (v.getType() == Types::ID::Pointer)
+			t.setProperty("PortablePointerValue", reinterpret_cast<int64>(v.getDataPointer()), nullptr);
+#endif
 		return t;
 	}
 

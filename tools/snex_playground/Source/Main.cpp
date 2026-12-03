@@ -50,19 +50,18 @@ public:
         return root.getChildFile("test_files/regression").getChildFile(name);
     }
 
-    void compileBinary(const String& commandLine)
+    void compileBinary(const StringArray& tokens)
     {
 #if SNEX_MIR_BACKEND
-        auto tokens = StringArray::fromTokens(commandLine, "--", "");
         String inputName, outputName;
         StringArray optimizations;
         int channels = 2;
         for (auto t : tokens)
         {
-            if (t.startsWith("input:")) inputName = t.fromFirstOccurrenceOf("input:", false, false).trim();
-            if (t.startsWith("output:")) outputName = t.fromFirstOccurrenceOf("output:", false, false).trim();
-            if (t.startsWith("channels:")) channels = t.fromFirstOccurrenceOf("channels:", false, false).getIntValue();
-            if (t.startsWith("O:"))
+            if (t.startsWith("--input:")) inputName = t.fromFirstOccurrenceOf("input:", false, false).trim();
+            if (t.startsWith("--output:")) outputName = t.fromFirstOccurrenceOf("output:", false, false).trim();
+            if (t.startsWith("--channels:")) channels = t.fromFirstOccurrenceOf("channels:", false, false).getIntValue();
+            if (t.startsWith("--O:"))
                 optimizations = StringArray::fromTokens(t.fromFirstOccurrenceOf("O:", false, false), ",", "");
         }
         if (inputName.isEmpty() || outputName.isEmpty() || channels < 1)
@@ -136,7 +135,7 @@ public:
 #endif
     }
 
-    void runBinary(const String& commandLine, const String& fileName)
+    void runBinary(const StringArray& tokens, const String& fileName)
     {
         auto file = resolveCliFile(fileName, true);
         MemoryBlock artifact;
@@ -158,11 +157,11 @@ public:
         }
 
         int channels = (int)header.numChannels;
-        for (auto t : StringArray::fromTokens(commandLine, "--", ""))
+        for (auto t : tokens)
         {
-            if (t.startsWith("channels:"))
+            if (t.startsWith("--channels:"))
                 channels = t.fromFirstOccurrenceOf("channels:", false, false).getIntValue();
-            if (t.startsWith("source:"))
+            if (t.startsWith("--source:"))
             {
                 auto source = resolveCliFile(t.fromFirstOccurrenceOf("source:", false, false).trim(), true);
                 if (!source.existsAsFile() || snex::mir_runtime::PortableMirArtifact::hashSource(
@@ -185,9 +184,13 @@ public:
         }
 
         String name;
-        for (const auto& function : header.functions)
-            if (function.id == "test" || (function.id == "main" && name.isEmpty()))
-                name = function.id;
+        for (const auto& token : tokens)
+            if (token.startsWith("--entry:"))
+                name = token.fromFirstOccurrenceOf("entry:", false, false).trim();
+        if (name.isEmpty())
+            for (const auto& function : header.functions)
+                if (function.id == "test" || (function.id == "main" && name.isEmpty()))
+                    name = function.id;
         if (name.isEmpty())
         {
             setApplicationReturnValue(1);
@@ -214,12 +217,13 @@ public:
             function.addArgs("arg" + String(i), snex::jit::TypeInfo(callable.args[i]));
 
         Array<snex::VariableStorage> args;
-        auto tokens = StringArray::fromTokens(commandLine, "--", "");
         for (auto t : tokens)
-            if (t.startsWith("args:"))
+            if (t.startsWith("--args:"))
                 for (auto a : StringArray::fromTokens(t.fromFirstOccurrenceOf("args:", false, false), ",", ""))
                 {
                     auto value = a.trim();
+                    if (value.isEmpty())
+                        continue;
                     auto type = snex::Types::Helpers::getTypeFromStringValue(value);
                     args.add(snex::VariableStorage(type, var(value)));
                 }
@@ -262,20 +266,22 @@ public:
         };
 
 #if HISE_MINIMAL_SNEX_RUNTIME
-        if (commandLine.startsWith("--compile"))
+        // Preserve argument boundaries, quoted paths, hyphens, and negative numeric values.
+        const auto portableTokens = getCommandLineParameterArray();
+        if (portableTokens[0] == "--compile")
         {
-            compileBinary(commandLine);
+            compileBinary(portableTokens);
             return;
         }
-        if (commandLine.startsWith("--run"))
+        if (portableTokens[0] == "--run")
         {
-            for (auto t : StringArray::fromTokens(commandLine, "--", ""))
-                if (t.startsWith("file:"))
+            for (auto t : portableTokens)
+                if (t.startsWith("--file:"))
                 {
                     auto name = t.fromFirstOccurrenceOf("file:", false, false).trim();
                     if (name.endsWithIgnoreCase(".snob"))
                     {
-                        runBinary(commandLine, name);
+                        runBinary(portableTokens, name);
                         return;
                     }
                 }

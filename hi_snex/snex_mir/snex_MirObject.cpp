@@ -77,6 +77,9 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 
 	~MirFunctionCollection();
 
+	bool portabilityAudited = false;
+	StringArray portabilityViolations;
+
 	FunctionData getFunction(const NamespacedIdentifier& functionId) override;
 
 	virtual VariableStorage getVariable(const Identifier& id) const override
@@ -312,6 +315,8 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
 	if (currentFunctionClass == nullptr)
 		currentFunctionClass = new MirFunctionCollection();
 
+	const bool previousModulesAudited = getFunctionClass()->modules.isEmpty()
+		|| getFunctionClass()->portabilityAudited;
 	MirBuilder b(getFunctionClass()->ctx, ast);
 
     b.setDataLayout(dataLayout);
@@ -324,6 +329,8 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
 		auto ok = compileMirCode(code);
         
         getFunctionClass()->globalData = b.getGlobalData();
+		getFunctionClass()->portabilityAudited = previousModulesAudited;
+		getFunctionClass()->portabilityViolations.addArray(b.getPortabilityViolations());
         
         return ok;
 	}
@@ -446,6 +453,8 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 	if (currentFunctionClass == nullptr)
 		currentFunctionClass = new MirFunctionCollection();
 
+	// Raw MIR text has no typed provenance. Only the AST entry point can certify its lowering.
+	getFunctionClass()->portabilityAudited = false;
 	assembly = code;
 
 	r = Result::ok();

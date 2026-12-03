@@ -153,20 +153,29 @@ TextLine::~TextLine()
 	jassert(flushed);
 }
 
-void TextLine::addImmOperand(const VariableStorage& value)
+void State::recordPortabilityViolation(const String& reason)
+{
+#if HISE_MINIMAL_SNEX_RUNTIME
+	portabilityViolations.addIfNotAlreadyThere(currentTree.getType().toString() + ": " + reason);
+#else
+	ignoreUnused(reason);
+#endif
+}
+
+String State::immediateOperand(const VariableStorage& value)
 {
 	if (value.getType() == Types::ID::Pointer)
 	{
-		auto x = String(reinterpret_cast<int64>(value.getDataPointer()));
-
-		operands.add(x);
+		if (value.getDataPointer() != nullptr)
+			recordPortabilityViolation("Non-null immediate process pointer");
+		return String(reinterpret_cast<int64>(value.getDataPointer()));
 	}
-	else
-	{
-		operands.add(Types::Helpers::getCppValueString(value));
-	}
+	return Types::Helpers::getCppValueString(value);
+}
 
-	
+void TextLine::addImmOperand(const VariableStorage& value)
+{
+	operands.add(state->immediateOperand(value));
 }
 
 void TextLine::addSelfAsValueOperand()

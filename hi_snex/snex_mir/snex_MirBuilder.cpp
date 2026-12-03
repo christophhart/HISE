@@ -130,6 +130,11 @@ ValueTree MirBuilder::getGlobalData()
     return currentState->dataManager.getGlobalData();
 }
 
+StringArray MirBuilder::getPortabilityViolations() const
+{
+	return currentState->portabilityViolations;
+}
+
 String MirBuilder::getMirText() const
 {
 	auto text = currentState->toString(true);

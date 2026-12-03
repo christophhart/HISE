@@ -1,3 +1,5 @@
+#include "../snex_core/snex_jit_ComplexTypeLibrary.h"
+
 namespace snex::mir_runtime
 {
 
@@ -202,6 +204,173 @@ public:
 	}
 };
 
+class PortableMirProvenanceTests : public juce::UnitTest
+{
+public:
+	PortableMirProvenanceTests() : UnitTest("Portable MIR pointer provenance", "snex") {}
+
+	void runTest() override
+	{
+		/** Setup: Emit native immediates through each typed MIR operand entry point.
+		 *  Scenario: Use null, a small non-null pointer, and a real process pointer.
+		 *  Expected: Only non-null pointers are violations, independent of their numeric size.
+		 */
+		beginTest("Typed immediate emission records pointer provenance");
+		mir::State state;
+		state.currentTree = juce::ValueTree("ProvenanceTest");
+		mir::TextLine line(&state, "mov");
+		line.addImmOperand(VariableStorage(static_cast<void*>(nullptr)));
+		line.flush();
+		expect(state.portabilityViolations.isEmpty());
+		mir::TextLine pointerLine(&state, "mov");
+		pointerLine.addImmOperand(VariableStorage(reinterpret_cast<void*>(uintptr_t(0x1234))));
+		pointerLine.flush();
+		expect(!state.portabilityViolations.isEmpty());
+
+		state.portabilityViolations.clear();
+		int hostValue = 9;
+		mir::MirCodeGenerator generator(&state);
+		generator.mov(juce::String("destination"), static_cast<void*>(&hostValue));
+		expect(!state.portabilityViolations.isEmpty(), "Generic instruction operands must not bypass auditing");
+
+		state.portabilityViolations.clear();
+		state.currentTree = juce::ValueTree("Immediate");
+		state.currentTree.setProperty("Value", "4660", nullptr);
+		state.currentTree.setProperty("PortableImmediateAudited", true, nullptr);
+		state.currentTree.setProperty("PortablePointerValue", (juce::int64)0x1234, nullptr);
+		mir::InstructionParsers::Immediate(&state);
+		expect(!state.portabilityViolations.isEmpty(), "AST serialization must preserve pointer identity");
+		state.portabilityViolations.clear();
+		state.currentTree.removeProperty("PortableImmediateAudited", nullptr);
+		state.currentTree.removeProperty("PortablePointerValue", nullptr);
+		mir::InstructionParsers::Immediate(&state);
+		expect(!state.portabilityViolations.isEmpty(), "Untyped AST immediates must not be certified");
+
+		/** Setup: Audit typed packed data, nested pointer fields, dyn storage, and opaque storage.
+		 *  Scenario: Insert small non-null pointers or nonzero bytes with no type information.
+		 *  Expected: Numeric data and null pointers pass; addresses and unknown bytes fail.
+		 */
+		beginTest("Typed initializer audit distinguishes packed values from addresses");
+		jit::ComplexType::Ptr span = new jit::SpanType(jit::TypeInfo(Types::ID::Integer), 2);
+		const int packed[] = { 1, 3, 0, 0 };
+		juce::MemoryBlock bytes(packed, sizeof(packed));
+		expect(jit::TypeInfo(span).validatePortableInitialiser(bytes).wasOk());
+
+		auto st = new jit::StructType(NamespacedIdentifier("PointerFields"));
+		jit::ComplexType::Ptr owner = st;
+		st->addMember("value", jit::TypeInfo(Types::ID::Double));
+		st->addMember("address", jit::TypeInfo(Types::ID::Pointer));
+		st->finaliseAlignment();
+		bytes.setSize(st->getRequiredByteSize(), true);
+		bytes.fillWith(0);
+		double value = 16.0;
+		memcpy(bytes.getData(), &value, sizeof(value));
+		expect(jit::TypeInfo(owner).validatePortableInitialiser(bytes).wasOk());
+		const auto pointerOffset = st->getMemberOffset(juce::Identifier("address"));
+		static_cast<juce::uint8*>(bytes.getData())[pointerOffset] = 1;
+		expect(jit::TypeInfo(owner).validatePortableInitialiser(bytes).failed());
+
+		jit::ComplexType::Ptr nested = new jit::SpanType(jit::TypeInfo(owner), 2);
+		bytes.setSize(nested->getRequiredByteSize(), true);
+		bytes.fillWith(0);
+		expect(jit::TypeInfo(nested).validatePortableInitialiser(bytes).wasOk());
+		static_cast<juce::uint8*>(bytes.getData())[st->getRequiredByteSize() + pointerOffset] = 1;
+		expect(jit::TypeInfo(nested).validatePortableInitialiser(bytes).failed());
+
+		jit::ComplexType::Ptr dyn = new jit::DynType(jit::TypeInfo(Types::ID::Integer));
+		bytes.setSize(16, true);
+		bytes.fillWith(0);
+		expect(jit::TypeInfo(dyn).validatePortableInitialiser(bytes).wasOk());
+		static_cast<juce::uint8*>(bytes.getData())[8] = 1;
+		expect(jit::TypeInfo(dyn).validatePortableInitialiser(bytes).failed());
+		// Bytes beyond a known type are padding / opaque storage, not implicitly numeric data.
+		bytes.fillWith(0);
+		expect(jit::TypeInfo(Types::ID::Integer).validatePortableInitialiser(bytes).wasOk());
+		static_cast<juce::uint8*>(bytes.getData())[8] = 1;
+		expect(jit::TypeInfo(Types::ID::Integer).validatePortableInitialiser(bytes).failed());
+
+		mir::State untypedState;
+		untypedState.currentTree = juce::ValueTree("ComplexTypeDefinition");
+		untypedState.currentTree.setProperty("Type", "span<int, 2>", nullptr);
+		untypedState.currentTree.setProperty("Ids", "untyped,", nullptr);
+		untypedState.currentTree.setProperty("InitValuesB64", bytes.toBase64Encoding(), nullptr);
+		mir::InstructionParsers::ComplexTypeDefinition(&untypedState);
+		expect(!untypedState.portabilityViolations.isEmpty(), "Untyped initializer blobs must not be certified");
+
+		/** Setup: Initialize global packed integers, a struct double, and a local float span.
+		 *  Scenario: Export and replay the compiled program in a separate MIR context.
+		 *  Expected: Wide storage chunks survive without numeric-range false positives.
+		 */
+		beginTest("Packed data and stack literals survive portable replay");
+		jit::GlobalScope numericScope;
+		jit::Compiler numericCompiler(numericScope);
+		numericCompiler.setUseInterpreter(false);
+		const juce::String numericSource = "span<int, 2> pair = {1, 3}; "
+			"struct S { double d = 16.0; int b = 9; }; S s; "
+			"int test(int x) { span<float, 2> local = {2.0f, 3.0f}; "
+			"return pair[1] + (int)s.d + s.b + (int)local[0] + x; }";
+		auto libraries = Types::SnexObjectDatabase::parseIncludes(numericCompiler, 2, numericSource, false);
+		Types::SnexObjectDatabase::registerObjects(numericCompiler, 2, libraries);
+		auto numericObject = numericCompiler.compileJitObject(numericSource);
+		expect(numericCompiler.getCompileResult().wasOk(), numericCompiler.getCompileResult().getErrorMessage());
+		if (numericCompiler.getCompileResult().failed()) return;
+		juce::MemoryBlock packedArtifact;
+		auto packedResult = PortableMirExporter::write(numericObject, numericSource, {}, {}, 2,
+			numericCompiler.getFunctionMap(), packedArtifact);
+		expect(packedResult.wasOk(), packedResult.getErrorMessage());
+		if (packedResult.failed()) return;
+		PortableMirRuntime packedRuntime;
+		packedResult = packedRuntime.load(packedArtifact, 2);
+		expect(packedResult.wasOk(), packedResult.getErrorMessage());
+		if (packedResult.failed()) return;
+		auto packedFunction = reinterpret_cast<int(*)(int)>(packedRuntime.findFunction("test"));
+		expect(packedFunction != nullptr);
+		if (packedFunction != nullptr)
+			expectEquals(packedFunction(12), 42);
+
+		/** Setup: Compile raw MIR text and a source program with a bound native Host callback.
+		 *  Scenario: Attempt portable export of each, without executing embedded addresses.
+		 *  Expected: Both exports fail with provenance violations rather than range heuristics.
+		 */
+		beginTest("Export rejects raw MIR and bound object immediates");
+		jit::GlobalScope scope;
+		mir::MirCompiler rawCompiler(scope);
+		jit::JitObject raw(rawCompiler.compileMirCode(juce::String(
+			"raw: module\ntest_ii: func i64, i64:x\nret x\nendfunc\nexport test_ii\nendmodule\n")));
+		expect(rawCompiler.getLastError().wasOk(), rawCompiler.getLastError().getErrorMessage());
+		juce::MemoryBlock artifact;
+		auto result = PortableMirExporter::write(raw, {}, {}, {}, 2, {}, artifact);
+		expect(result.failed() && result.getErrorMessage().contains("without typed provenance"));
+
+		struct Host : jit::JitCallableObject
+		{
+			Host() : JitCallableObject(NamespacedIdentifier("Host")) {}
+			static int call(void* object, int x) { return *static_cast<int*>(object) + x; }
+			void registerAllObjectFunctions(jit::GlobalScope*) override
+			{
+				auto f = createMemberFunction(Types::ID::Integer, "call", { Types::ID::Integer });
+				f->object = &value;
+				f->function = (void*)call;
+				addFunction(f);
+			}
+			int value = 5;
+		};
+		auto host = new Host();
+		scope.registerObjectFunction(host);
+		host->registerToMemoryPool(&scope);
+		jit::Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
+		mir::MirCompiler::setLibraryFunctions(compiler.getFunctionMap());
+		const juce::String source = "int test(int x) { return Host.call(x); }";
+		auto object = compiler.compileJitObject(source);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		result = PortableMirExporter::write(object, source, {}, {}, 2, compiler.getFunctionMap(), artifact);
+		expect(result.failed() && result.getErrorMessage().contains("Non-null immediate process pointer"),
+			result.getErrorMessage());
+	}
+};
+
 static PortableMirRuntimeTests portableMirRuntimeTests;
+static PortableMirProvenanceTests portableMirProvenanceTests;
 
 } // namespace snex::mir_runtime

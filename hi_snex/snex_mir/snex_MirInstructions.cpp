@@ -343,6 +343,16 @@ struct InstructionParsers
 
 		auto v = state[InstructionPropertyIds::Value];
 		auto id = Types::Helpers::getTypeFromStringValue(v);
+#if HISE_MINIMAL_SNEX_RUNTIME
+		if (!(bool)state.currentTree["PortableImmediateAudited"])
+			state.recordPortabilityViolation("Immediate is missing typed provenance");
+		if (state.currentTree.hasProperty("PortablePointerValue"))
+		{
+			auto pointer = reinterpret_cast<void*>((intptr_t)(int64)state.currentTree["PortablePointerValue"]);
+			v = state.immediateOperand(VariableStorage(pointer));
+			id = Types::ID::Pointer;
+		}
+#endif
 		auto type = TypeConverters::TypeInfo2MirType(TypeInfo(id, false, false));
 		rm.registerCurrentTextOperand(v, type, RegisterType::Value);
 
@@ -758,6 +768,20 @@ struct InstructionParsers
 
 		auto& rm = state.registerManager;
         
+#if HISE_MINIMAL_SNEX_RUNTIME
+		// These paths copy raw initializer bytes. Dynamic stack initialization instead
+		// consumes typed expressions below, whose pointer emissions are audited individually.
+		if (state.currentTree.hasProperty("InitValuesB64")
+			&& (!state.isParsingFunction() || state.currentTree.getNumChildren() == 0))
+		{
+			if (!(bool)state.currentTree["PortableInitAudited"])
+				state.recordPortabilityViolation("Initializer is missing typed provenance");
+			auto violation = state.currentTree["PortableInitViolation"].toString();
+			if (violation.isNotEmpty())
+				state.recordPortabilityViolation(state[InstructionPropertyIds::Ids] + " " + violation);
+		}
+#endif
+
         // don't process child statements when not in a function
         // (because there is no global constructor functionality yet)
         if(state.isParsingFunction())
@@ -864,7 +888,7 @@ struct InstructionParsers
                                 }
                                 else
                                 {
-                                    value = Types::Helpers::getCppValueString(f);
+                                    value = state.immediateOperand(f);
                                 }
 
                                 if (type == Types::ID::Integer)
@@ -1293,8 +1317,10 @@ struct InstructionParsers
 
 				if (object != nullptr)
 				{
-					MirCodeGenerator cc(state_);
-					l.operands.add(cc.newReg<void*>(String(reinterpret_cast<int64>(object))));
+					TextLine pointer(&state, "mov");
+					pointer.addSelfOperand<void*>();
+					pointer.addImmOperand(VariableStorage(object));
+					l.operands.add(pointer.flush());
 				}
 			}
 

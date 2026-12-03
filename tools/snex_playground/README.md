@@ -165,6 +165,24 @@ on macOS after pulling the Windows artifacts. Verify on Windows again after
 pulling the Mac artifacts to test both directions. A successful scalar subset
 is not evidence that unsupported pointer literals or native imports are portable.
 
+Portable CLI regression tests (using the already-built playground) can be run with:
+
+```text
+python3 tools/snex_playground/test_portable_cli.py
+```
+
+These cover paths with spaces and hyphens, temporary output names, negative
+arguments, zero arguments, and explicit entry-point selection.
+
+Portable export audits pointer provenance during SNEX-to-MIR lowering rather
+than guessing from the size of integer literals or packed initialization words.
+Non-null pointer immediates, non-null initializer pointer fields, unknown nonzero
+initializer storage, and unaudited raw MIR produce `Portable MIR violation`
+errors. Numeric storage chunks are allowed regardless of their bit patterns.
+See [portable-data-analysis.md](portable-data-analysis.md) for the audited emission
+paths, regression coverage, and trust boundary. This is not a sandbox for
+untrusted artifacts; only load binaries from trusted producers.
+
 ## Interpreter code map
 
 Interpreter implementation lives in `hi_snex/snex_interpreter/`:

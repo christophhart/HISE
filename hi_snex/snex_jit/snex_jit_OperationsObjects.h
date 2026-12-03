@@ -255,7 +255,14 @@ struct Operations::ComplexTypeDefinition : public Expression,
 			d.dataPointer = mb.getData();
 			d.initValues = initValues;
 
-			type.getComplexType()->initialise(d);
+			auto initResult = type.getComplexType()->initialise(d);
+#if HISE_MINIMAL_SNEX_RUNTIME
+			auto audit = initResult.failed() ? initResult : type.validatePortableInitialiser(mb);
+			t.setProperty("PortableInitAudited", true, nullptr);
+			t.setProperty("PortableInitViolation", audit.getErrorMessage(), nullptr);
+#else
+			ignoreUnused(initResult);
+#endif
 
 			auto x = mb.toBase64Encoding();
 
