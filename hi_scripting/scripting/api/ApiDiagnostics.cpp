@@ -1012,7 +1012,9 @@ struct ScriptingObjects::ScriptSnexObject::Diagnostics : public LightweightDiagn
                             args.optional = false;
 
                             auto type = p->data->getProperty("typeInfo").toString();
-                            args.type = VarTypeChecker::getTypeFromString(type);
+                            args.type = type == "dyn<float>" ?
+                                VarTypeChecker::WrappedType(VarTypeChecker::VarTypes::Buffer) :
+                                VarTypeChecker::getTypeFromString(type);
                             sig = sig.withArgument(args.type.getSnexTypeId());
                             fi.arguments.push_back(args);
                         }

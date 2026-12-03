@@ -423,8 +423,16 @@ std::map<Identifier, Callable> SnexSession::getCallables()
 
 			jassert(fi.isResolved() && ji.isResolved());
 
-			if (fi.args.size() > Callable::NumMaxArguments)
+			auto isFloatBlock = [](const jit::TypeInfo& type)
 			{
+				return type == Types::ID::Block ||
+					(type.isComplexType() && type.getComplexType()->getActualTypeString() == "dyn<float>");
+			};
+
+			if (fi.args.size() > Callable::NumMaxArguments ||
+				fi.returnType.isComplexType() || isFloatBlock(fi.returnType))
+			{
+				// Complex returns need an ownership contract before becoming a HiseScript var.
 				continue;
 			}
 
@@ -434,7 +442,7 @@ std::map<Identifier, Callable> SnexSession::getCallables()
 
 			for (auto a : fi.args)
 			{
-				auto t = a.typeInfo.getType();
+				auto t = isFloatBlock(a.typeInfo) ? Types::ID::Block : a.typeInfo.getType();
 				argTypes.push_back(t);
 				cb.addArgs(t);
 			}
@@ -450,9 +458,23 @@ std::map<Identifier, Callable> SnexSession::getCallables()
 				try
 				{
 					VariableStorage args[Callable::NumMaxArguments];
+					block blockViews[Callable::NumMaxArguments];
 
 					for (int i = 0; i < a.numArguments; i++)
-						args[i] = VariableStorage(argTypes[i], a.arguments[i]);
+					{
+						if (argTypes[i] == Types::ID::Block)
+						{
+							if (auto buffer = a.arguments[i].getBuffer())
+							{
+								blockViews[i] = block(buffer->begin(), buffer->size);
+								args[i].set(&blockViews[i], sizeof(block));
+							}
+							else
+								throw UriError::fail("SNEX callback expects a Buffer at argument " + String(i + 1));
+						}
+						else
+							args[i] = VariableStorage(argTypes[i], a.arguments[i]);
+					}
 
 					if (fToUse.returnType == Types::ID::Void)
 					{

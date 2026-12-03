@@ -8157,6 +8157,47 @@ void ScriptingObjects::ScriptSnexObject::bindCallback(String id, var callback)
 
 void ScriptingObjects::ScriptSnexObject::bindApiMethod(String classDotMethod)
 {
+	if (classDotMethod == "Buffer.createPooled")
+	{
+		if (!getScriptProcessor()->objectsCanBeCreated() || finalisedCalled)
+		{
+			reportScriptError("Buffer.createPooled can only be bound during onInit before finalise()");
+			return;
+		}
+
+		auto jp = dynamic_cast<JavascriptProcessor*>(getScriptProcessor());
+		auto root = jp->getScriptEngine()->getRootObject();
+		auto factory = dynamic_cast<VariantBuffer::Factory*>(root->getProperty("Buffer").getObject());
+
+		if (factory == nullptr || obj == nullptr)
+		{
+			reportScriptError("Can't resolve Buffer factory for SNEX binding");
+			return;
+		}
+
+		snex::Callable cb;
+		cb.returnType = snex::Types::ID::Block;
+		cb.addArgs(snex::Types::ID::Integer);
+		cb.thisObj = var(factory);
+		WeakReference<ScriptSnexObject> safeThis(this);
+		cb.callback = [safeThis](const var::NativeFunctionArgs& args)
+		{
+			if (safeThis == nullptr)
+				return var();
+
+			if (safeThis->getScriptProcessor()->getMainController_()->isInsideAudioRendering())
+			{
+				jassertfalse; // Pooled allocations belong in prepare, not in audio rendering.
+				return var();
+			}
+
+			return VariantBuffer::Factory::createPooled(args);
+		};
+
+		obj->addRuntimeCallable(Identifier(classDotMethod), cb);
+		return;
+	}
+
 	auto className = classDotMethod.upToFirstOccurrenceOf(".", false, false);
 	auto methodName = classDotMethod.fromFirstOccurrenceOf(".", false, false);
 	auto jp = dynamic_cast<JavascriptProcessor*>(getScriptProcessor());

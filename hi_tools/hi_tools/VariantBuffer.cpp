@@ -112,6 +112,13 @@ void VariantBuffer::referToOtherBuffer(VariantBuffer *b, int offset /*= 0*/, int
 	referToData(b->buffer.getWritePointer(0, offset), size);
 }
 
+void VariantBuffer::invalidateReference()
+{
+	// Keep the channel pointer table allocated in the AudioBuffer's inline storage.
+	static float emptySample = 0.0f;
+	referToData(&emptySample, 0);
+}
+
 void VariantBuffer::referToData(float *data, int numSamples)
 {
 	if (data != nullptr)
@@ -810,12 +817,14 @@ stackSize(stackSize_)
 	}
 
 	setMethod("create", create);
+	setMethod("createPooled", createPooled);
 	setMethod("referTo", referTo);
 }
 
 VariantBuffer::Factory::~Factory()
 {
 	sectionBufferStack.clear();
+	pooledBuffers.clear();
 }
 
 var VariantBuffer::Factory::create(const var::NativeFunctionArgs &args)
@@ -830,6 +839,22 @@ var VariantBuffer::Factory::create(const var::NativeFunctionArgs &args)
 		VariantBuffer *b = new VariantBuffer(0);
 		return var(b);
 	}
+}
+
+var VariantBuffer::Factory::createPooled(const var::NativeFunctionArgs &args)
+{
+	auto factory = dynamic_cast<Factory*>(args.thisObject.getObject());
+
+	CHECK_CONDITION(factory != nullptr, "Invalid Buffer factory");
+	CHECK_CONDITION(args.numArguments == 1 && args.arguments[0].isInt(),
+		"Buffer.createPooled expects one integer size");
+
+	auto numSamples = (int)args.arguments[0];
+	CHECK_CONDITION(numSamples > 0, "Buffer.createPooled requires a positive size");
+
+	auto buffer = new VariantBuffer(numSamples);
+	factory->pooledBuffers.add(buffer);
+	return var(buffer);
 }
 
 var VariantBuffer::Factory::referTo(const var::NativeFunctionArgs &args)

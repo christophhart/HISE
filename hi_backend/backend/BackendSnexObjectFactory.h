@@ -273,14 +273,15 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 					StringArray args;
 
 					if (!isVoid)
-						args.add(Types::Helpers::getCppTypeName(cb.second.returnType));
+						args.add(cb.second.returnType == Types::ID::Block ?
+							"snex::block" : Types::Helpers::getCppTypeName(cb.second.returnType));
 
 					args.add(cb.first.toString());
 
 					for (int i = 0; i < numArgs; i++)
 					{
 						auto t = cb.second.getArgumentTypes()[i];
-						auto tid = Types::Helpers::getCppTypeName(t);
+						auto tid = t == Types::ID::Block ? "snex::block" : Types::Helpers::getCppTypeName(t);
 						auto pn = Types::Helpers::getTypeCharAsString(t) + String(i + 1);
 
 						args.add(tid);
@@ -307,21 +308,49 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 						String def;
 						def << "registerCallback<";
 
-						def << Types::Helpers::getCppTypeName(f.second.returnType);
+						def << (f.second.returnType == Types::ID::Block ?
+							"snex::block" : Types::Helpers::getCppTypeName(f.second.returnType));
 
 						for (int i = 0; i < numArgs; i++)
-							def << ", " << Types::Helpers::getCppTypeName(f.second.getArgumentTypes()[i]);
+							def << ", " << (f.second.getArgumentTypes()[i] == Types::ID::Block ?
+								"snex::block" : Types::Helpers::getCppTypeName(f.second.getArgumentTypes()[i]));
 
-						def << ">(SN_CALLABLE_";
+						bool hasBlockArgument = false;
 
-						if (isVoid)
-							def << "VOID_";
+						for (int i = 0; i < numArgs; i++)
+							hasBlockArgument |= f.second.getArgumentTypes()[i] == Types::ID::Block;
+
+						if (hasBlockArgument)
+						{
+							StringArray arguments;
+
+							for (int i = 0; i < numArgs; i++)
+							{
+								String a = "a.arguments[" + String(i) + "]";
+
+								if (f.second.getArgumentTypes()[i] == Types::ID::Block)
+									a = "snex::Callable::bufferToBlock(" + a + ")";
+
+								arguments.add(a);
+							}
+
+							def << ">(\"" << f.first.toString() <<
+								"\", [this](const var::NativeFunctionArgs& a) { ";
+
+							if (isVoid)
+								def << "this->" << f.first.toString() << "(" << arguments.joinIntoString(", ") <<
+									"); return var(); });";
+							else
+								def << "return this->" << f.first.toString() << "(" <<
+									arguments.joinIntoString(", ") << "); });";
+						}
 						else
-							def << "THIS_";
-
-						def << String(numArgs);
-
-						def << "(" << f.first.toString() << "));";
+						{
+							def << ">(SN_CALLABLE_";
+							def << (isVoid ? "VOID_" : "THIS_");
+							def << String(numArgs);
+							def << "(" << f.first.toString() << "));";
+						}
 
 						b << def;
 					}
@@ -361,6 +390,9 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 					break;
 				case Types::ID::Float:
 					i->addVariadic<float>(f.getArgumentTypes(), f.getNumArguments());
+					break;
+				case Types::ID::Block:
+					i->addVariadic<void*>(f.getArgumentTypes(), f.getNumArguments());
 					break;
 				case Types::ID::Void:
 					i->addVariadic<void>(f.getArgumentTypes(), f.getNumArguments());

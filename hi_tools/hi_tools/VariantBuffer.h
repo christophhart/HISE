@@ -97,6 +97,7 @@ public:
 
 	void referToOtherBuffer(VariantBuffer *b, int offset = 0, int numSamples = -1);
 	void referToData(float *data, int numSamples);
+	void invalidateReference();
 
 	void addSum(const VariantBuffer &a, const VariantBuffer &b);
 	void addMul(const VariantBuffer &a, const VariantBuffer &b);
@@ -176,6 +177,7 @@ public:
 		~Factory();
 
 		static var create(const var::NativeFunctionArgs &args);
+		static var createPooled(const var::NativeFunctionArgs &args);
 		static var referTo(const var::NativeFunctionArgs &args);
 
 	private:
@@ -185,6 +187,7 @@ public:
 		const int stackSize;
 
 		ReferenceCountedArray<VariantBuffer> sectionBufferStack;
+		ReferenceCountedArray<VariantBuffer> pooledBuffers;
 	};
 
 	typedef ReferenceCountedObjectPtr<VariantBuffer> Ptr;

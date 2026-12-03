@@ -127,17 +127,17 @@ bool Callable::isValidCallableTree(const UriLocationTree& tree)
 {
 	if (tree.category == Identifier("function"))
 	{
-		auto validType = [](const DynamicObject::Ptr data)
+		auto validType = [](const DynamicObject::Ptr data, bool isReturnType)
 		{
 			auto type = data->getProperty("typeInfo").toString();
-			auto t = Types::Helpers::getTypeFromTypeName(type);
+			auto t = type == "dyn<float>" ? Types::ID::Block : Types::Helpers::getTypeFromTypeName(type);
 
 			if (t == Types::ID::Dynamic || t == Types::ID::Pointer)
 				return false;
 
-			// SOON: Add support for these types through a 
-			// VariantBuffer and ScriptMessageHolder
-			if (t == Types::ID::Block || t == Types::ID::Event)
+			// Block arguments borrow a VariantBuffer for the duration of the call.
+			// Returning a block requires an independent ownership contract.
+			if (t == Types::ID::Event || (isReturnType && t == Types::ID::Block))
 				return false;
 
 			auto isConst = (bool)data->getProperty("isConst");
@@ -149,7 +149,7 @@ bool Callable::isValidCallableTree(const UriLocationTree& tree)
 			return true;
 		};
 
-		if (!validType(tree.data))
+		if (!validType(tree.data, true))
 			return false;
 		
 		auto numParameters = 0;
@@ -163,7 +163,7 @@ bool Callable::isValidCallableTree(const UriLocationTree& tree)
 				if (numParameters > NumMaxArguments)
 					return false;
 
-				if (!validType(p->data))
+				if (!validType(p->data, false))
 					return false;
 			}
 		}
@@ -207,11 +207,32 @@ void Callable::setArgument(int index, VariableStorage value)
 	if (argumentTypes[index] == Types::ID::Block)
 	{
 		auto b = args[index].getBuffer();
-		auto ptr = reinterpret_cast<VariableStorage*>(value.getDataPointer());
-		jassertfalse; // TODO: fix this!
+		auto source = static_cast<block*>(value.getDataPointer());
+
+		if (source != nullptr && source->size() > 0)
+			b->referToData(source->begin(), source->size());
+		else
+			b->invalidateReference();
 	}
 	else
 		args[index] = value.toVar();
+}
+
+bool Callable::setBlockReturn(const var& value)
+{
+	if (auto buffer = value.getBuffer())
+	{
+		if (buffer->size > 0)
+			returnBlock.referToRawData(buffer->begin(), buffer->size);
+		else
+			returnBlock.referToNothing();
+
+		return true;
+	}
+
+	returnBlock.referToNothing();
+	jassertfalse;
+	return false;
 }
 
 SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withUri(const String& uri) const

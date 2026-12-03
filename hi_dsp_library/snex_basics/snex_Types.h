@@ -161,6 +161,8 @@ struct CallbackTypes
 
 namespace Types
 {
+template <class T> struct dyn;
+
 enum ID
 {
 	Void =			0b00000000,
@@ -183,6 +185,8 @@ template <typename T> constexpr ID getTypeFromTypeId()
 		return ID::Integer;
 	if (std::is_same<T, hise::HiseEvent>())
 		return ID::Event;
+	if (std::is_same<T, dyn<float>>())
+		return ID::Block;
 	if (std::is_same<T, void*>())
 		return ID::Pointer;
 	

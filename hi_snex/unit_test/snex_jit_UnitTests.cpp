@@ -719,6 +719,78 @@ public:
 		expect(hardcodedWrapper.getFunctionIds().contains("native"));
 		hardcodedWrapper.setObject(nullptr);
 
+		/** Setup: A callable receives a stack-backed block and returns a factory-backed buffer.
+		 *  Scenario: Dispatch both block arguments and block returns through the native ABI.
+		 *  Expected: Samples are shared without copying, and borrowed wrappers expire after dispatch.
+		 */
+		beginTest("Callable block argument and return conversion");
+		expectEquals((int)Types::getTypeFromTypeId<block>(), (int)Types::ID::Block);
+		float samples[] = { 1.0f, 2.0f, 3.0f };
+		block input(samples, 3);
+		VariantBuffer::Ptr retainedWrapper;
+		Callable consumeBlock;
+		consumeBlock.returnType = Types::ID::Void;
+		consumeBlock.addArgs(Types::ID::Block);
+		consumeBlock.callback = [this, &retainedWrapper](const var::NativeFunctionArgs& args)
+		{
+			auto buffer = args.arguments[0].getBuffer();
+			expect(buffer != nullptr);
+			if (buffer != nullptr)
+			{
+				retainedWrapper = buffer;
+				expectEquals(buffer->size, 3);
+				buffer->setSample(1, 7.0f);
+			}
+			return var();
+		};
+		consumeBlock.call<void, block>(input);
+		expectEquals(samples[1], 7.0f);
+		expectEquals(retainedWrapper->size, 0);
+
+		var factory(new VariantBuffer::Factory(2));
+		Callable makeBlock;
+		makeBlock.returnType = Types::ID::Block;
+		makeBlock.addArgs(Types::ID::Integer);
+		makeBlock.thisObj = factory;
+		makeBlock.callback = [](const var::NativeFunctionArgs& args)
+		{
+			return VariantBuffer::Factory::createPooled(args);
+		};
+		auto view = makeBlock.call<block, int>(3);
+		expectEquals(view.size(), 3);
+		view[0] = 4.0f;
+		auto descriptor = static_cast<block*>(makeBlock.call<void*, int>(3));
+		expect(descriptor != nullptr);
+		if (descriptor != nullptr)
+			expectEquals(descriptor->size(), 3);
+		expectEquals(view[0], 4.0f);
+
+		/** Setup: A compiled SNEX function accepts a dyn<float> parameter.
+		 *  Scenario: Invoke its HiseScript callable with a VariantBuffer.
+		 *  Expected: The function modifies the caller's samples without copying.
+		 */
+		beginTest("SnexSession buffer callback argument");
+		Value blockCode(String("void modify(dyn<float> data) { data[1] = 9.0f; }"));
+		auto blockProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+			blockCode, "BlockCallableTest.h", Identifier("BlockCallableTest"));
+		snex::SnexSession::Ptr blockSession = new snex::SnexSession("BlockCallableTest", std::move(blockProvider));
+		if (blockSession->compileFromSource().wasOk())
+		{
+			auto callbacks = blockSession->getCallables();
+			auto it = callbacks.find(Identifier("modify"));
+			expect(it != callbacks.end());
+
+			if (it != callbacks.end())
+			{
+				var inputBuffer(new VariantBuffer(3));
+				var arguments[] = { inputBuffer };
+				it->second.call(var::NativeFunctionArgs(var(), arguments, 1));
+				expectEquals((float)inputBuffer.getBuffer()->getSample(1), 9.0f);
+			}
+		}
+		else
+			expect(false);
+
 		beginTest("Callable external-data holder delegation");
 		struct TestExternalDataHolder : public snex::ExternalDataHolder
 		{

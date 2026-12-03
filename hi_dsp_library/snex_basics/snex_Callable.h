@@ -69,13 +69,46 @@ struct Callable
 	/** parses a std::function<T> like syntax `int(double,int)` to a callable signature. */
 	static Signature parseSignature(const String& s);
 
+	static block bufferToBlock(const var& value)
+	{
+		if (auto buffer = value.getBuffer())
+			return block(buffer->begin(), buffer->size);
+
+		jassertfalse;
+		return {};
+	}
+
 	template <typename RT, typename... Ts> static RT callStatic(void* obj, Ts... args)
 	{
 		auto typed = static_cast<Callable*>(obj);
 		writeArguments(*typed, std::index_sequence_for<Ts...>{}, args...);
+		struct ClearBorrowedBlocks
+		{
+			Callable& callable;
+
+			~ClearBorrowedBlocks()
+			{
+				for (int i = 0; i < callable.numArgs; i++)
+					if (callable.argumentTypes[i] == Types::ID::Block)
+						callable.args[i].getBuffer()->invalidateReference();
+			}
+		} clearBorrowedBlocks { *typed };
+
 		auto v = typed->callback(var::NativeFunctionArgs(typed->thisObj, typed->args.data(), typed->numArgs));
 
-		if constexpr (!std::is_same<void, RT>())
+		if constexpr (std::is_same_v<RT, block>)
+		{
+			return typed->setBlockReturn(v) ? typed->returnBlock : block();
+		}
+		else if constexpr (std::is_same_v<RT, void*>)
+		{
+			if (typed->returnType == Types::ID::Block)
+				return typed->setBlockReturn(v) ? &typed->returnBlock : nullptr;
+
+			jassertfalse;
+			return nullptr;
+		}
+		else if constexpr (!std::is_same_v<RT, void>)
 		{
 			return (RT)v;
 		}
@@ -87,7 +120,7 @@ struct Callable
 
 	template <typename RT, typename... Ts> RT call(Ts... args) const
 	{
-		return callStatic<RT, Ts...>(this, args...);
+		return callStatic<RT, Ts...>(const_cast<Callable*>(this), args...);
 	}
 
 	void fillSignature(const Signature& s);
@@ -119,6 +152,9 @@ private:
 	}
 
 	void setArgument(int index, VariableStorage value);
+	bool setBlockReturn(const var& value);
+
+	block returnBlock;
 };
 
 /** The base class for callable objects - either a wrapped snex::JitObject or a FrontendSnexObject. */
