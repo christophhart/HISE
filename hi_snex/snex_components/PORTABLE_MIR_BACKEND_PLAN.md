@@ -401,14 +401,27 @@ rejects Console without opt-in `NoDebugCalls`, bound object imports, pointer
 values in MIR data, and non-32-bit integer literals that might embed process
 addresses. Programs including `data`, `container`, or `wrap` are conservatively rejected
 pending relocation/audit. This is a safe subset, not complete pointer-literal
-relocation. The playground supports per-file `--compile` and `.snob` `--run`;
-no suite exporter or platform-specific artifact selection is planned. The
-runtime has not yet been validated in an `HISE_INCLUDE_SNEX=0` build or on
-Apple Silicon; cross-platform execution must be tested by the maintainer.
+relocation. The playground supports per-file `--compile` and `.snob` `--run`.
+The Python playground script can now export sibling `_win.snob` or `_mac.snob`
+artifacts for supported scalar `.h` fixtures and verify both when present
+against each fixture's metadata. The platform suffix only identifies the
+producer for test reporting; the runtime does not reject a different CPU. Windows-produced
+`for_loop` and `portable_mir_debug` artifacts ran successfully on Apple Silicon,
+including the `NoDebugCalls` case. Native import and broader fixture portability
+still need cross-platform validation. On Windows, the batch exporter now
+produces 191 artifacts and conservatively rejects 118 more eligible fixtures;
+all 191 produced artifacts replay against their metadata on Windows. The
+remaining 87 fixtures have unsupported metadata or argument/result types.
+The batch run exposed null function-class entries, trailing MIR labels, late
+constant data, and interrupted MIR reads; these now have guarded map lookup,
+binary read/write fixes, and regression tests. Re-export artifacts with the
+updated binary writer before testing them on macOS. The runtime has not yet
+been validated in an `HISE_INCLUDE_SNEX=0` build.
 
 - [x] Add bounded, versioned .snob metadata and zstd codec with corruption tests and a source hash.
 - [x] Add callback-free binary MIR write/read/link parity for scalar and native-node test cases.
 - [x] Add per-file playground `--compile --input --output` and `--run --file:*.snob --args`, with optional source-hash and channel checks.
+- [x] Add script-driven platform-suffixed `.snob` export and metadata-based scalar verification of both producer platforms, skipping unsupported fixture types and reporting coverage.
 - [ ] Export validated, compressed binary MIR artifacts without live addresses for the complete supported callback-free subset; audit program-specific literals and layout contracts.
 - [ ] Load and link artifacts without the SNEX compiler or text scanner using an instance-safe resolver; validate the minimal-only build.
 - [ ] Add opt-in `NoDebugCalls`, conditional Console imports, and portability checks for object literals and imports.

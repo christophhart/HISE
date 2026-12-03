@@ -114,6 +114,7 @@ and `--channels:2`. `.snob` `--run` does not invoke the SNEX compiler; it uses
 the stored channel capacity unless overridden with `--channels:`, and accepts
 `--source:file.snex` to reject a stale artifact by its source hash. The
 `--args:` values must have the argument types expected by `test()` or `main()`.
+Use `--entry:main` or `--entry:test` to select an exported function explicitly.
 Errors return a nonzero process status.
 
 For debug calls, request `--O:NoDebugCalls`. The pass preserves argument side
@@ -121,6 +122,48 @@ effects; exporting a program with remaining Console calls is rejected. This
 initial implementation conservatively rejects `data`, `container`, and `wrap`
 libraries, runtime callables, and detectable unrelocated pointer literals. A successful
 x64 run alone does not establish cross-platform compatibility.
+
+### Batch portability check
+
+Use the existing playground executable to generate sibling `.snob` files for
+supported `.h` fixtures: `test.h` exports to `test_win.snob` on Windows or
+`test_mac.snob` on macOS. Commit the artifacts separately. On Windows,
+`--portable-export` first builds the Debug/x64 playground using MSBuild:
+
+```text
+python tools/snex_playground/buildandtest.py --portable-export
+python tools/snex_playground/buildandtest.py --portable-verify
+```
+
+On macOS, build the playground with Xcode first and run:
+
+```text
+python3 tools/snex_playground/buildandtest.py --portable-export
+python3 tools/snex_playground/buildandtest.py --portable-verify
+```
+
+The script finds a playground executable in `Builds/MacOSX` or accepts
+`--exe:/absolute/path/to/snex_playground` if Xcode uses a custom build
+location. Both modes also accept `--portable-file:regression/for_loop.h` for a
+single fixture, relative to `test_files/`. With `--exe:`, the script uses the
+specified already-built executable and does not invoke MSBuild. Neither mode
+runs the JUCE unit-test suite.
+
+The script reads each fixture's `BEGIN_TEST_DATA` metadata. It accepts scalar
+`int`, `float`, and `double` input and output with a `main` or `test` entry,
+using `--entry` to call the metadata's named function. It skips expected
+compile failures, extra metadata such as `loop_count` or `compile_flags`,
+non-scalar inputs and outputs, missing artifacts during verification, and
+sources the current exporter rejects. Verification checks both `_win.snob` and
+`_mac.snob` when present, reports results by producing platform, and skips
+missing suffixes. Each skip and failure is counted; verification exits nonzero
+for mismatched results or if no artifacts were checked. Float and double
+results use small numeric tolerances. Export writes artifacts only after
+successful compilation and leaves existing artifacts untouched when
+compilation is rejected. Export and verify on Windows, then export and verify
+on macOS after pulling the Windows artifacts. Verify on Windows again after
+pulling the Mac artifacts to test both directions. A successful scalar subset
+is not evidence that unsupported pointer literals or native imports are portable.
 
 ## Interpreter code map
 
@@ -178,7 +221,7 @@ If a failure exposes an unimplemented interpreter statement type (for example, `
 
 ## Machine-specific paths
 
-The checkout root is derived from the script's location. Windows uses the
+The script locates the checkout from its own path. Windows uses the
 VisualStudio2026 playground build and expects Visual Studio Locator at:
 
 ```text

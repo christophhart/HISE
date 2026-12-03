@@ -862,6 +862,12 @@ static void remove_all_modules (MIR_context_t ctx) {
 }
 
 void MIR_finish (MIR_context_t ctx) {
+  if (curr_func != NULL)
+    MIR_get_error_func (ctx) (MIR_finish_error, "finish when function %s is not finished",
+                              curr_func->name);
+  if (curr_module != NULL)
+    MIR_get_error_func (ctx) (MIR_finish_error, "finish when module %s is not finished",
+                              curr_module->name);
   interp_finish (ctx);
   remove_all_modules (ctx);
   HTAB_DESTROY (MIR_item_t, module_item_tab);
@@ -888,12 +894,6 @@ void MIR_finish (MIR_context_t ctx) {
   VARR_DESTROY (size_t, insn_nops);
   code_finish (ctx);
   hard_reg_name_finish (ctx);
-  if (curr_func != NULL)
-    MIR_get_error_func (ctx) (MIR_finish_error, "finish when function %s is not finished",
-                              curr_func->name);
-  if (curr_module != NULL)
-    MIR_get_error_func (ctx) (MIR_finish_error, "finish when module %s is not finished",
-                              curr_module->name);
   free (ctx->string_ctx);
   free (ctx->alias_ctx);
   free (ctx);
@@ -5078,9 +5078,13 @@ static size_t write_module (MIR_context_t ctx, writer_func_t writer, MIR_module_
   size_t len = write_name (ctx, writer, "module");
 
   len += write_name (ctx, writer, module->name);
+  /* MIR_gen may append constant data after functions that reference it. */
   for (MIR_item_t item = DLIST_HEAD (MIR_item_t, module->items); item != NULL;
        item = DLIST_NEXT (MIR_item_t, item))
-    len += write_item (ctx, writer, item);
+    if (item->item_type != MIR_func_item) len += write_item (ctx, writer, item);
+  for (MIR_item_t item = DLIST_HEAD (MIR_item_t, module->items); item != NULL;
+       item = DLIST_NEXT (MIR_item_t, item))
+    if (item->item_type == MIR_func_item) len += write_item (ctx, writer, item);
   len += write_name (ctx, writer, "endmodule");
   return len;
 }
@@ -5586,9 +5590,12 @@ void MIR_read_with_func (MIR_context_t ctx, int (*const reader) (MIR_context_t))
                                    VARR_ADDR (MIR_var_t, proto_vars));
         VARR_TRUNC (MIR_label_t, func_labels, 0);
       } else if (strcmp (name, "endfunc") == 0) {
-        if (VARR_LENGTH (uint64_t, insn_label_string_nums) != 0)
-          MIR_get_error_func (ctx) (MIR_binary_io_error, "endfunc should have no labels");
         if (func == NULL) MIR_get_error_func (ctx) (MIR_binary_io_error, "endfunc without func");
+        /* The writer emits trailing MIR_LABEL instructions before endfunc. */
+        for (size_t j = 0; j < VARR_LENGTH (uint64_t, insn_label_string_nums); j++) {
+          lab = to_lab (ctx, VARR_GET (uint64_t, insn_label_string_nums, j));
+          MIR_append_insn (ctx, func, lab);
+        }
         MIR_finish_func (ctx);
         func = NULL;
       } else if (strcmp (name, "export") == 0) {

@@ -50,6 +50,15 @@ public:
 		juce::MemoryBlock rawMir, wrongImport;
 		result = PortableMirArtifact::read(artifact, header, rawMir);
 		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed()) return;
+		juce::MemoryBlock truncatedMir(rawMir);
+		truncatedMir.setSize(truncatedMir.getSize() - 1);
+		juce::MemoryBlock truncatedArtifact;
+		result = PortableMirArtifact::write(header, truncatedMir, truncatedArtifact);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.wasOk())
+			expect(secondRuntime.load(truncatedArtifact, 2).failed(),
+				"A truncated binary MIR payload must fail without crashing");
 		header.nativeImports.add("Missing_native_label_v");
 		result = PortableMirArtifact::write(header, rawMir, wrongImport);
 		expect(result.wasOk(), result.getErrorMessage());
@@ -67,6 +76,62 @@ public:
 		expect(result.failed(), "A different channel capacity must be rejected");
 		expect(runtime.findFunction("test") == (void*)function,
 			"A failed load must leave the previous linked code alive");
+
+		/** Setup: Compile a scalar function with a final branch label.
+		 *  Scenario: Replay its binary MIR and call the exported function.
+		 *  Expected: Trailing labels are reconstructed before endfunc.
+		 */
+		beginTest("Trailing MIR labels survive binary replay");
+		jit::GlobalScope branchScope;
+		jit::Compiler branchCompiler(branchScope);
+		branchCompiler.setUseInterpreter(false);
+		const juce::String branchSource = "float value = 2.0f; float test(int x) { "
+			"if (x == 0) return value; else return value; }";
+		auto branchLibraries = Types::SnexObjectDatabase::parseIncludes(branchCompiler, 2, branchSource, false);
+		Types::SnexObjectDatabase::registerObjects(branchCompiler, 2, branchLibraries);
+		auto branchObject = branchCompiler.compileJitObject(branchSource);
+		expect(branchCompiler.getCompileResult().wasOk(), branchCompiler.getCompileResult().getErrorMessage());
+		if (branchCompiler.getCompileResult().failed()) return;
+		juce::MemoryBlock branchArtifact;
+		result = PortableMirExporter::write(branchObject, branchSource, branchScope.getOptimizationPassList(),
+			{}, 2, branchCompiler.getFunctionMap(), branchArtifact);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed()) return;
+		result = runtime.load(branchArtifact, 2);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed()) return;
+		auto branchFunction = reinterpret_cast<float(*)(int)>(runtime.findFunction("test"));
+		expect(branchFunction != nullptr);
+		if (branchFunction != nullptr)
+			expectEquals(branchFunction(0), 2.0f);
+
+		/** Setup: Compile a float function with a constant added during MIR generation.
+		 *  Scenario: Serialize its IR and replay it in a fresh context.
+		 *  Expected: Data referenced by a function is defined before binary MIR reads the function.
+		 */
+		beginTest("Generated MIR constant data survives binary replay");
+		jit::GlobalScope mathScope;
+		jit::Compiler mathCompiler(mathScope);
+		mathCompiler.setUseInterpreter(false);
+		const juce::String mathSource = "float test(float input) { float z = input - 1.0f; "
+			"return Math.abs(input) + Math.abs(z); }";
+		auto mathLibraries = Types::SnexObjectDatabase::parseIncludes(mathCompiler, 2, mathSource, false);
+		Types::SnexObjectDatabase::registerObjects(mathCompiler, 2, mathLibraries);
+		auto mathObject = mathCompiler.compileJitObject(mathSource);
+		expect(mathCompiler.getCompileResult().wasOk(), mathCompiler.getCompileResult().getErrorMessage());
+		if (mathCompiler.getCompileResult().failed()) return;
+		juce::MemoryBlock mathArtifact;
+		result = PortableMirExporter::write(mathObject, mathSource, mathScope.getOptimizationPassList(),
+			{}, 2, mathCompiler.getFunctionMap(), mathArtifact);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed()) return;
+		result = runtime.load(mathArtifact, 2);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed()) return;
+		auto mathFunction = reinterpret_cast<float(*)(float)>(runtime.findFunction("test"));
+		expect(mathFunction != nullptr);
+		if (mathFunction != nullptr)
+			expectEquals(mathFunction(-2.0f), 5.0f);
 
 		beginTest("Native node import and specialization");
 		jit::GlobalScope nodeScope;

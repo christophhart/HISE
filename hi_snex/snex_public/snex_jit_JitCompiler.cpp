@@ -67,9 +67,8 @@ int Compiler::compileCount = 0;
 	 for (auto t : handler->getComplexTypeList())
 	 {
 		 FunctionClass::Ptr fc = t->getFunctionClass();
-		 auto fm = fc->getMap();
-
-		 m.addArray(fm);
+		 if (fc != nullptr)
+			 m.addArray(fc->getMap());
 	 }
 
 	 return m;
