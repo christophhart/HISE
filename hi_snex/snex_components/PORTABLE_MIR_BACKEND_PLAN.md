@@ -414,7 +414,10 @@ all 191 produced artifacts replay against their metadata on Windows. The
 remaining 87 fixtures have unsupported metadata or argument/result types.
 The batch run exposed null function-class entries, trailing MIR labels, late
 constant data, and interrupted MIR reads; these now have guarded map lookup,
-binary read/write fixes, and regression tests. Re-export artifacts with the
+binary read/write fixes, and regression tests. Export and replay additionally
+reject indirect MIR calls and computed jumps before module loading or JIT
+compilation. This DSP policy is defense in depth, not a memory sandbox; the
+MIR reader runs first and permitted memory operands remain unrestricted. Re-export artifacts with the
 updated binary writer before testing them on macOS. The runtime has not yet
 been validated in an `HISE_INCLUDE_SNEX=0` build.
 

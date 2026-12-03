@@ -1,7 +1,19 @@
 #include "../snex_core/snex_jit_ComplexTypeLibrary.h"
+#include "PortableMirValidation.h"
+#include <cstdio>
 
 namespace snex::mir_runtime
 {
+
+namespace
+{
+thread_local juce::MemoryOutputStream* policyTestWriter = nullptr;
+
+int writePolicyTestByte(MIR_context_t, uint8_t byte)
+{
+	return policyTestWriter != nullptr && policyTestWriter->writeByte((char)byte) ? byte : EOF;
+}
+}
 
 class PortableMirRuntimeTests : public juce::UnitTest
 {
@@ -78,6 +90,48 @@ public:
 		expect(result.failed(), "A different channel capacity must be rejected");
 		expect(runtime.findFunction("test") == (void*)function,
 			"A failed load must leave the previous linked code alive");
+
+		/** Setup: Construct binary MIR with a call through its input register.
+		 *  Scenario: Wrap it in a valid SNOB envelope and attempt to load it.
+		 *  Expected: The DSP policy rejects the function pointer before linking or code generation.
+		 */
+		beginTest("DSP policy rejects arbitrary function pointer calls");
+		auto forgedContext = MIR_init();
+		MIR_new_module(forgedContext, "forged");
+		auto prototype = MIR_new_proto(forgedContext, "callback", 0, nullptr, 0);
+		MIR_type_t returnType = MIR_T_I64;
+		auto forgedFunction = MIR_new_func(forgedContext, "test_ii", 1, &returnType, 1, MIR_T_I64, "x");
+		auto inputRegister = MIR_new_reg_op(forgedContext,
+			MIR_reg(forgedContext, "x", forgedFunction->u.func));
+		MIR_op_t callOperands[] = { MIR_new_ref_op(forgedContext, prototype), inputRegister };
+		MIR_append_insn(forgedContext, forgedFunction,
+			MIR_new_insn_arr(forgedContext, MIR_CALL, 2, callOperands));
+		MIR_append_insn(forgedContext, forgedFunction,
+			MIR_new_ret_insn(forgedContext, 1, inputRegister));
+		MIR_finish_func(forgedContext);
+		MIR_new_export(forgedContext, "test_ii");
+		MIR_finish_module(forgedContext);
+		auto policyResult = detail::validatePortableDspPolicy(forgedContext);
+		expect(policyResult.failed() && policyResult.getErrorMessage().contains("indirect calls"),
+			policyResult.getErrorMessage());
+
+		juce::MemoryOutputStream forgedBinary;
+		policyTestWriter = &forgedBinary;
+		MIR_write_with_func(forgedContext, writePolicyTestByte);
+		policyTestWriter = nullptr;
+		MIR_finish(forgedContext);
+		PortableMirArtifact::Metadata forgedMetadata;
+		juce::MemoryBlock unusedBinary, forgedArtifact;
+		result = PortableMirArtifact::read(artifact, forgedMetadata, unusedBinary);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed()) return;
+		result = PortableMirArtifact::write(forgedMetadata, forgedBinary.getMemoryBlock(), forgedArtifact);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed()) return;
+		PortableMirRuntime rejectedRuntime;
+		result = rejectedRuntime.load(forgedArtifact, 2);
+		expect(result.failed() && result.getErrorMessage().contains("indirect calls"),
+			result.getErrorMessage());
 
 		/** Setup: Compile a scalar function with a final branch label.
 		 *  Scenario: Replay its binary MIR and call the exported function.

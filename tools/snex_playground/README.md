@@ -180,8 +180,13 @@ Non-null pointer immediates, non-null initializer pointer fields, unknown nonzer
 initializer storage, and unaudited raw MIR produce `Portable MIR violation`
 errors. Numeric storage chunks are allowed regardless of their bit patterns.
 See [portable-data-analysis.md](portable-data-analysis.md) for the audited emission
-paths, regression coverage, and trust boundary. This is not a sandbox for
-untrusted artifacts; only load binaries from trusted producers.
+paths, regression coverage, and trust boundary. Before module loading or JIT
+compilation, both export and replay apply a DSP policy that rejects calls through
+function pointers and computed jumps. Direct calls still require a declared
+function or import; the existing native import checks apply. This is defense
+in depth, not a memory sandbox: MIR can still address arbitrary memory, and
+binary parsing happens before the policy check. Only load binaries from trusted
+producers.
 
 ## Interpreter code map
 

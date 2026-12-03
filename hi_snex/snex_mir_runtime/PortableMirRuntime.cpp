@@ -141,6 +141,8 @@ Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity
 
 		if (auto r = detail::validatePortableMir(next->ctx); r.failed())
 			return r;
+		if (auto r = detail::validatePortableDspPolicy(next->ctx); r.failed())
+			return r;
 
 		StringArray actualImports;
 		for (auto module = DLIST_HEAD(MIR_module_t, *MIR_get_module_list(next->ctx)); module != nullptr;

@@ -28,6 +28,8 @@ juce::Result PortableMirExporter::write(const jit::JitObject& object, const juce
 
 	if (auto r = detail::validatePortableMir(collection->ctx); r.failed())
 		return r;
+	if (auto r = detail::validatePortableDspPolicy(collection->ctx); r.failed())
+		return r;
 
 	PortableMirArtifact::Metadata metadata;
 	metadata.sourceHash = PortableMirArtifact::hashSource(source);
