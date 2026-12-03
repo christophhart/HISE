@@ -16,8 +16,11 @@ maps and lazy node metadata already exist. Supported scalar fixtures previously
 verified 307 Windows-produced and 307 macOS-produced artifacts in both
 directions; this is a functional baseline, not complete fixture coverage or a
 security guarantee. `HISE_INCLUDE_SNEX=0` with `HISE_MINIMAL_SNEX_RUNTIME=1`
-has not yet been validated as a standalone link target. Per-instance HiseScript
-callable binding is still a later stage.
+has now been validated as the standalone `tools/snex_minimal_runner` target on
+macOS and Windows (M0). M1 shared-lowerer implementation and macOS verification
+are complete; maintainer review and Windows M1 verification are pending. See
+[the M1 review record](../../tools/snex_minimal_runner/M1_REVIEW.md). Per-instance
+HiseScript callable binding is still a later stage.
 
 Replace externally supplied binary MIR with a versioned portable AST artifact.
 The full SNEX compiler converts its resolved AST and complex-type layouts to a

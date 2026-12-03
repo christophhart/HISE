@@ -371,14 +371,18 @@ def build_minimal_runner():
 
 def main():
     options = sys.argv[1:]
-    if any(option in options for option in ("--build-minimal-runner", "--test-minimal-runner")):
+    if any(option in options for option in ("--build-minimal-runner", "--test-minimal-runner", "--lowering-parity")):
         if options == ["--build-minimal-runner"]:
             return build_minimal_runner()
         if options == ["--test-minimal-runner"]:
             return subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "snex_minimal_runner" / "test_runner.py")], cwd=ROOT,
             ).returncode
-        print("Usage: buildandtest.py --build-minimal-runner|--test-minimal-runner", file=sys.stderr)
+        if options == ["--lowering-parity"]:
+            return subprocess.run(
+                [sys.executable, str(ROOT / "tools" / "snex_minimal_runner" / "test_lowering.py")], cwd=ROOT,
+            ).returncode
+        print("Usage: buildandtest.py --build-minimal-runner|--test-minimal-runner|--lowering-parity", file=sys.stderr)
         return 2
     portable_modes = [option for option in options if option in ("--portable-export", "--portable-verify")]
     portable_files = [option[len("--portable-file:"):] for option in options

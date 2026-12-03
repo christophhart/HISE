@@ -53,13 +53,15 @@ public:
     void compileBinary(const StringArray& tokens)
     {
 #if SNEX_MIR_BACKEND
-        String inputName, outputName;
+        String inputName, outputName, loweringOutput;
         StringArray optimizations;
         int channels = 2;
         for (auto t : tokens)
         {
             if (t.startsWith("--input:")) inputName = t.fromFirstOccurrenceOf("input:", false, false).trim();
             if (t.startsWith("--output:")) outputName = t.fromFirstOccurrenceOf("output:", false, false).trim();
+            if (t.startsWith("--lowering-output:"))
+                loweringOutput = t.fromFirstOccurrenceOf("lowering-output:", false, false).trim();
             if (t.startsWith("--channels:")) channels = t.fromFirstOccurrenceOf("channels:", false, false).getIntValue();
             if (t.startsWith("--O:"))
                 optimizations = StringArray::fromTokens(t.fromFirstOccurrenceOf("O:", false, false), ",", "");
@@ -126,6 +128,18 @@ public:
             setApplicationReturnValue(1);
             throwErrorAndQuit("Cannot write artifact: " + output.getFullPathName());
             return;
+        }
+        if (loweringOutput.isNotEmpty())
+        {
+            MemoryBlock snapshot;
+            result = snex::mir::MirCompiler::writeLoweringSnapshot(object.getFunctionCollection(), snapshot);
+            if (result.failed() || !resolveCliFile(loweringOutput, false).replaceWithData(
+                snapshot.getData(), snapshot.getSize()))
+            {
+                setApplicationReturnValue(1);
+                throwErrorAndQuit(result.failed() ? result.getErrorMessage() : "Cannot write M1 snapshot");
+                return;
+            }
         }
         log("Wrote " + output.getFullPathName());
         quit();

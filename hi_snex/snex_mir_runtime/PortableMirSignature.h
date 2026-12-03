@@ -1,7 +1,7 @@
 #pragma once
 
-#if !HISE_INCLUDE_SNEX && !defined(MIR_NO_SCAN)
-#define MIR_NO_SCAN 1
+#if !defined(MIR_NO_SCAN)
+#define MIR_NO_SCAN 0
 #endif
 #include "../snex_mir/src/mir.h"
 

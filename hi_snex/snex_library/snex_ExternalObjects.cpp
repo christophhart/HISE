@@ -54,9 +54,6 @@ void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels, const Lib
 	for (auto l : libraries)
 		l->registerTypes();
 
-#if SNEX_MIR_BACKEND
-	mir::MirCompiler::setLibraryFunctions(c.getFunctionMap());
-#endif
 
 	c.snexLibraryChannelCount = numChannels;
 }

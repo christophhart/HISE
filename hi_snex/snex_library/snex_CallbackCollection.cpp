@@ -199,9 +199,6 @@ JitExpression::JitExpression(const juce::String& s, DebugHandler* handler, bool 
 	snex::jit::Compiler c(memory);
 	c.setDebugHandler(handler, false);
 	
-#if SNEX_MIR_BACKEND
-	mir::MirCompiler::setLibraryFunctions(c.getFunctionMap());
-#endif
 
 	obj = c.compileJitObject(code);
 

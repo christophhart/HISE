@@ -277,9 +277,6 @@ struct LiveCodePopup::Data : public juce::DeletedAtShutdown
 			lastCode = code;
 			snex::jit::Compiler c(memory);
 
-#if SNEX_MIR_BACKEND
-			mir::MirCompiler::setLibraryFunctions(c.getFunctionMap());
-#endif
 			obj = c.compileJitObject(lastCode);
 
 			for (auto& s : memory.getPreprocessorDefinitions())

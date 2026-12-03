@@ -61,6 +61,7 @@ def without_native_nodes(artifact):
 
 
 class MinimalRunnerTests(unittest.TestCase):
+    lowering = False
     @classmethod
     def setUpClass(cls):
         cls.exporter = portable_executable(None)
@@ -78,7 +79,7 @@ class MinimalRunnerTests(unittest.TestCase):
         target = self.root / "artifact with spaces.snob"
         result = subprocess.run(
             [str(self.exporter), "--compile", f"--input:{self.source}",
-             f"--output:{target}", "--O:NoDebugCalls"],
+             f"--output:{target}", f"--lowering-output:{target.with_suffix('.m1')}", "--O:NoDebugCalls"],
             cwd=self.root, capture_output=True, text=True, timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -86,8 +87,9 @@ class MinimalRunnerTests(unittest.TestCase):
         return target
 
     def replay(self, target, *options, status=0, message=None):
+        lowering = [f"--lowering-input:{target.with_suffix('.m1')}"] if self.lowering else []
         result = subprocess.run(
-            [str(RUNNER), "--run", f"--file:{target}", *options],
+            [str(RUNNER), "--run", f"--file:{target}", *options, *lowering],
             cwd=self.root, capture_output=True, text=True, timeout=120,
         )
         output = result.stdout + result.stderr
@@ -152,6 +154,11 @@ class MinimalRunnerTests(unittest.TestCase):
         self.replay(target, "--unknown:value", status=2, message="Unknown option")
         self.replay(target, "--entry:test", "--entry:main", status=2, message="repeated option")
         self.replay(self.root / "missing.snob", status=2, message="Cannot read artifact")
+
+
+class SharedLoweringRunnerTests(MinimalRunnerTests):
+    """Run the same behavioral and rejection checks through shared Pass 2 + scanner."""
+    lowering = True
 
 
 if __name__ == "__main__":

@@ -38,11 +38,13 @@ namespace snex {
 namespace mir {
 using namespace juce;
 
-MirBuilder::MirBuilder(MIR_context* ctx_, const ValueTree& v_) :
-	root(v_)
+MirBuilder::MirBuilder(const LoweringInput& input) :
+	root(input.ast)
 {
 	currentState = new State();
-	currentState->ctx = ctx_;
+	currentState->input = input;
+	currentState->functionManager.input = &currentState->input;
+	currentState->dataManager.setDataLayout(input.dataLayouts);
 
 	REGISTER_TYPE(SyntaxTree);
 	REGISTER_TYPE(Function);
@@ -112,17 +114,14 @@ MirBuilder::~MirBuilder()
 
 juce::Result MirBuilder::parse()
 {
-	return parseInternal(root);
-}
-
-MIR_module* MirBuilder::getModule() const
-{
-	return currentState->currentModule;
-}
-
-void MirBuilder::setDataLayout(const Array<ValueTree>& dataTrees)
-{
-    currentState->dataManager.setDataLayout(dataTrees);
+	try
+	{
+		return parseInternal(root);
+	}
+	catch (const String& error)
+	{
+		return Result::fail(error);
+	}
 }
 
 ValueTree MirBuilder::getGlobalData()

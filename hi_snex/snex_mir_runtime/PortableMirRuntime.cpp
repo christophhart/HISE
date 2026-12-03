@@ -1,4 +1,5 @@
 #include "PortableMirRuntime.h"
+#include "../snex_mir/snex_MirBuilder.h"
 #include "PortableMirSignature.h"
 #include "PortableMirValidation.h"
 #include "../snex_mir/src/mir-gen.h"
@@ -21,7 +22,6 @@ struct BinaryReader
 };
 
 thread_local BinaryReader* currentReader = nullptr;
-thread_local const std::map<String, void*>* currentImports = nullptr;
 
 int readMirByte(MIR_context_t)
 {
@@ -40,17 +40,6 @@ void MIR_NO_RETURN binaryError(MIR_error_type_t, const char* format, ...)
 	throw String(text);
 }
 
-void* resolveImport(const char* label)
-{
-	if (currentImports != nullptr)
-	{
-		auto it = currentImports->find(String(label));
-		if (it != currentImports->end())
-			return it->second;
-	}
-
-	throw String("Unresolved MIR import: ") + label;
-}
 
 } // namespace
 
@@ -87,6 +76,36 @@ Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity
 	if (auto r = PortableMirArtifact::read(artifact, metadata, binary); r.failed())
 		return r;
 
+	return loadInternal(std::move(metadata), binary, channelCapacity, nullptr);
+}
+
+#if SNEX_MIR_LOWERING_TESTS
+Result PortableMirRuntime::loadLoweringInputForTesting(const mir::LoweringInput& input,
+	const PortableMirArtifact::Metadata& metadata, int channelCapacity, String& mirText, const String& expectedMir)
+{
+	mir::MirBuilder builder(input);
+	if (auto result = builder.parse(); result.failed()) return result;
+	if (!builder.getPortabilityViolations().isEmpty())
+		return Result::fail("M1 lowering input has portability violations: "
+			+ builder.getPortabilityViolations().joinIntoString("; "));
+	mirText = builder.getMirText();
+	if (expectedMir.isNotEmpty() && mirText != expectedMir)
+	{
+		int offset = 0;
+		while (offset < jmin(mirText.length(), expectedMir.length()) && mirText[offset] == expectedMir[offset])
+			++offset;
+		return Result::fail("M1 shared lowerer MIR text mismatch at " + String(offset)
+			+ ": expected " + expectedMir.substring(offset, offset + 120)
+			+ ", actual " + mirText.substring(offset, offset + 120));
+	}
+	return loadInternal(metadata, {}, channelCapacity, &mirText);
+}
+
+#endif
+
+Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, const MemoryBlock& binary,
+	int channelCapacity, const String* mirText)
+{
 	if (channelCapacity <= 0 || metadata.numChannels != (uint32_t)channelCapacity)
 		return Result::fail("SNOB channel capacity mismatch");
 	if (metadata.abiVersion != 1 || metadata.mirBinaryVersion != 1
@@ -126,18 +145,23 @@ Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity
 		next->imports.emplace("PolyHandler_getVoiceIndexStatic_ip", (void*)Types::PolyHandler::getVoiceIndexStatic);
 		next->imports.emplace("PolyHandler_getSizeStatic_ip", (void*)Types::PolyHandler::getSizeStatic);
 
-		BinaryReader reader { static_cast<const uint8_t*>(binary.getData()), binary.getSize(), 0 };
-		currentReader = &reader;
-		try
+		if (mirText != nullptr)
+			MIR_scan_string(next->ctx, mirText->toRawUTF8());
+		else
 		{
-			MIR_read_with_func(next->ctx, readMirByte);
-		}
-		catch (...)
-		{
+			BinaryReader reader { static_cast<const uint8_t*>(binary.getData()), binary.getSize(), 0 };
+			currentReader = &reader;
+			try
+			{
+				MIR_read_with_func(next->ctx, readMirByte);
+			}
+			catch (...)
+			{
+				currentReader = nullptr;
+				throw;
+			}
 			currentReader = nullptr;
-			throw;
 		}
-		currentReader = nullptr;
 
 		if (auto r = detail::validatePortableMir(next->ctx); r.failed())
 			return r;
@@ -174,17 +198,8 @@ Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity
 		MIR_gen_init(next->ctx);
 		next->generatorStarted = true;
 		MIR_gen_set_optimize_level(next->ctx, 3);
-		currentImports = &next->imports;
-		try
-		{
-			MIR_link(next->ctx, MIR_set_gen_interface, resolveImport);
-		}
-		catch (...)
-		{
-			currentImports = nullptr;
-			throw;
-		}
-		currentImports = nullptr;
+		mir::ScopedMirImportResolver resolver(next->imports);
+		MIR_link(next->ctx, MIR_set_gen_interface, mir::ScopedMirImportResolver::resolve);
 
 		for (auto module = DLIST_HEAD(MIR_module_t, *MIR_get_module_list(next->ctx)); module != nullptr;
 			module = DLIST_NEXT(MIR_module_t, module))
@@ -213,7 +228,6 @@ Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity
 	catch (const String& error)
 	{
 		currentReader = nullptr;
-		currentImports = nullptr;
 		return Result::fail(error);
 	}
 

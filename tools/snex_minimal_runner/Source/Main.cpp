@@ -97,7 +97,7 @@ bool parseArgument(String text, Type expected, snex::VariableStorage& value)
 
 int run(const StringArray& tokens)
 {
-	String fileName, entry, arguments, sourceName, channelText;
+	String fileName, entry, arguments, sourceName, channelText, loweringName;
 	StringArray seen;
 	if (tokens.isEmpty() || tokens[0] != "--run")
 		return fail(2, "Use --run --file:file.snob [--entry:test] [--args:4] [--channels:2] [--source:file]");
@@ -114,6 +114,7 @@ int run(const StringArray& tokens)
 		else if (key == "--args") arguments = value;
 		else if (key == "--source") sourceName = value;
 		else if (key == "--channels") channelText = value;
+		else if (key == "--lowering-input") loweringName = value;
 		else return fail(2, "Unknown option: " + key);
 		if (value.isEmpty() && key != "--args")
 			return fail(2, "Missing value: " + key);
@@ -204,7 +205,30 @@ int run(const StringArray& tokens)
 	}
 
 	PortableMirRuntime runtime;
-	if (auto result = runtime.load(artifact, channels); result.failed())
+	if (loweringName.isNotEmpty())
+	{
+		// Explicit trusted M1 test fixture. Never interpreted as a .snob v2 artifact.
+		auto snapshotFile = File::getCurrentWorkingDirectory().getChildFile(loweringName);
+		if (!snapshotFile.existsAsFile() || snapshotFile.getSize() > 32 * 1024 * 1024)
+			return fail(2, "Cannot read bounded M1 test snapshot");
+		MemoryBlock bytes;
+		if (!snapshotFile.loadFileAsData(bytes)) return fail(2, "Cannot read M1 test snapshot");
+		try
+		{
+			auto snapshot = ValueTree::readFromData(bytes.getData(), bytes.getSize());
+			auto input = snex::mir::LoweringInput::fromTestSnapshot(snapshot);
+			String actualMir;
+			auto expectedMir = snapshot["ExpectedMir"].toString();
+			if (expectedMir.isEmpty()) return fail(1, "M1 snapshot has no MIR comparison baseline");
+			if (auto result = runtime.loadLoweringInputForTesting(input, header, channels, actualMir, expectedMir);
+				result.failed()) return fail(1, result.getErrorMessage());
+		}
+		catch (const String& error)
+		{
+			return fail(1, error);
+		}
+	}
+	else if (auto result = runtime.load(artifact, channels); result.failed())
 		return fail(1, result.getErrorMessage());
 	auto address = runtime.findFunction(entry);
 	if (address == nullptr)

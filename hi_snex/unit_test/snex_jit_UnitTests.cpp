@@ -1744,7 +1744,6 @@ public:
 
 			Compiler compiler(scope);
 			compiler.setUseInterpreter(useInterpreter);
-			mir::MirCompiler::setLibraryFunctions(compiler.getFunctionMap());
 
 			for (auto call : { String("Host.first(x)"), String("Host.second(x)"), String("Host.plain(x)") })
 			{
@@ -1801,7 +1800,6 @@ public:
 		scope.registerObjectFunction(host);
 		Compiler compiler(scope);
 		compiler.setUseInterpreter(false);
-		mir::MirCompiler::setLibraryFunctions(compiler.getFunctionMap());
 
 		auto object = compiler.compileJitObject("float getNextSample(double value) { "
 			"HiseScript.dudel(value); return 1.0f; }");
@@ -1852,7 +1850,6 @@ public:
 		blockScope.registerObjectFunction(blockHost);
 		Compiler blockCompiler(blockScope);
 		blockCompiler.setUseInterpreter(false);
-		mir::MirCompiler::setLibraryFunctions(blockCompiler.getFunctionMap());
 		auto blockObject = blockCompiler.compileJitObject(
 			"int test(int x) { dyn<float> b = BlockHost.createBlock(x); return b.size(); }");
 		expect(blockCompiler.getCompileResult().wasOk(), blockCompiler.getCompileResult().getErrorMessage());

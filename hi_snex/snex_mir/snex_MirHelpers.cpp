@@ -1,25 +1,4 @@
 
-MIR_type_t snex::mir::SimpleTypeParser::getMirType(bool getPointerIfRef/*=true*/) const
-{
-	if (isRef && getPointerIfRef)
-		return MIR_T_P;
-	else
-	{
-		if (t == Types::ID::Integer)
-			return MIR_T_I64;
-		if (t == Types::ID::Float)
-			return MIR_T_F;
-		if (t == Types::ID::Double)
-			return MIR_T_D;
-		if (t == Types::ID::Pointer)
-			return MIR_T_P;
-
-		return MIR_T_I8;
-	}
-}
-
-
-
 bool snex::mir::TypeConverters::forEachChild(const ValueTree& v, const std::function<bool(const ValueTree&)>& f)
 {
 	if (f(v))
@@ -53,7 +32,7 @@ snex::Types::ID snex::mir::TypeConverters::MirType2TypeId(MIR_type_t t)
 	return Types::ID::Void;
 }
 
-MIR_type_t snex::mir::TypeConverters::TypeInfo2MirType(const TypeInfo& t)
+MIR_type_t snex::mir::TypeConverters::Type2MirType(const LoweringType& t)
 {
 	auto m = t.getType();
 
@@ -70,48 +49,21 @@ MIR_type_t snex::mir::TypeConverters::TypeInfo2MirType(const TypeInfo& t)
 	return MIR_T_I8;
 }
 
-snex::jit::TypeInfo snex::mir::TypeConverters::String2TypeInfo(String t)
-{
-	return SimpleTypeParser(t).getTypeInfo();
-}
-
-MIR_type_t snex::mir::TypeConverters::String2MirType(String symbol)
-{
-	return SimpleTypeParser(symbol).getMirType();
-}
-
-snex::mir::FunctionData snex::mir::TypeConverters::String2FunctionData(String s)
-{
-	return SimpleTypeParser(s).parseFunctionData();
-}
-
 String snex::mir::TypeConverters::NamespacedIdentifier2MangledMirVar(const NamespacedIdentifier& id)
 {
-	return jit::FunctionData::toMirIdentifier(id);
+	return mangleMirIdentifier(id);
 }
 
-snex::jit::Symbol snex::mir::TypeConverters::String2Symbol(const String& symbolCode)
-{
-	jit::Symbol s;
-
-	SimpleTypeParser p(symbolCode);
-
-	s.typeInfo = p.getTypeInfo();
-	s.id = p.parseNamespacedIdentifier();
-
-	return s;
-}
-
-MIR_var snex::mir::TypeConverters::SymbolToMirVar(const jit::Symbol& s)
+MIR_var snex::mir::TypeConverters::SymbolToMirVar(const LoweringSymbol& s)
 {
 	MIR_var t;
 	t.name = s.id.getIdentifier().toString().getCharPointer().getAddress();
 	t.size = 0;
-	t.type = TypeInfo2MirType(s.typeInfo);
+	t.type = Type2MirType(s.typeInfo);
 	return t;
 }
 
-String snex::mir::TypeConverters::FunctionData2MirTextLabel(const NamespacedIdentifier& objectType, const FunctionData& f)
+String snex::mir::TypeConverters::Function2MirTextLabel(const NamespacedIdentifier& objectType, const LoweringFunction& f)
 {
 	return f.toMirLabel(objectType);
 }
@@ -132,11 +84,11 @@ String snex::mir::TypeConverters::MirType2MirTextType(const MIR_type_t& t)
 	throw String("Unknown type");
 }
 
-String snex::mir::TypeConverters::Symbol2MirTextSymbol(const jit::Symbol& s)
+String snex::mir::TypeConverters::Symbol2MirTextSymbol(const LoweringSymbol& s)
 {
 	String t;
 
-	auto tn = TypeInfo2MirTextType(s.typeInfo);
+	auto tn = Type2MirTextType(s.typeInfo);
 
 	if (s.typeInfo.isRef() && tn != "p")
 		tn = "i64";
@@ -145,7 +97,7 @@ String snex::mir::TypeConverters::Symbol2MirTextSymbol(const jit::Symbol& s)
 	return t;
 }
 
-String snex::mir::TypeConverters::TypeInfo2MirTextType(const TypeInfo& t, bool refToPtr)
+String snex::mir::TypeConverters::Type2MirTextType(const LoweringType& t, bool refToPtr)
 {
 	if (refToPtr && t.isRef())
 		return "i64";
@@ -165,46 +117,46 @@ String snex::mir::TypeConverters::TypeInfo2MirTextType(const TypeInfo& t, bool r
 
 String snex::mir::TypeConverters::MirTypeAndToken2InstructionText(MIR_type_t type, const String& token)
 {
-	static StringPairArray intOps, fltOps, dblOps;
+	StringPairArray intOps, fltOps, dblOps;
 
-	intOps.set(JitTokens::assign_, "MOV");
-	intOps.set(JitTokens::plus, "ADD");
-	intOps.set(JitTokens::minus, "SUB");
-	intOps.set(JitTokens::times, "MUL");
-	intOps.set(JitTokens::divide, "DIV");
-	intOps.set(JitTokens::modulo, "MOD");
-	intOps.set(JitTokens::greaterThan, "GTS");
-	intOps.set(JitTokens::greaterThanOrEqual, "GES");
-	intOps.set(JitTokens::lessThan, "LTS");
-	intOps.set(JitTokens::lessThanOrEqual, "LES");
-	intOps.set(JitTokens::equals, "EQ");
-	intOps.set(JitTokens::notEquals, "NE");
-    intOps.set(JitTokens::logicalAnd, "AND");
-    intOps.set(JitTokens::logicalOr, "OR");
+	intOps.set("=", "MOV");
+	intOps.set("+", "ADD");
+	intOps.set("-", "SUB");
+	intOps.set("*", "MUL");
+	intOps.set("/", "DIV");
+	intOps.set("%", "MOD");
+	intOps.set(">", "GTS");
+	intOps.set(">=", "GES");
+	intOps.set("<", "LTS");
+	intOps.set("<=", "LES");
+	intOps.set("==", "EQ");
+	intOps.set("!=", "NE");
+    intOps.set("&&", "AND");
+    intOps.set("||", "OR");
 
-	fltOps.set(JitTokens::assign_, "FMOV");
-	fltOps.set(JitTokens::plus, "FADD");
-	fltOps.set(JitTokens::minus, "FSUB");
-	fltOps.set(JitTokens::times, "FMUL");
-	fltOps.set(JitTokens::divide, "FDIV");
-	fltOps.set(JitTokens::greaterThan, "FGT");
-	fltOps.set(JitTokens::greaterThanOrEqual, "FGE");
-	fltOps.set(JitTokens::lessThan, "FLT");
-	fltOps.set(JitTokens::lessThanOrEqual, "FLE");
-	fltOps.set(JitTokens::equals, "FEQ");
-	fltOps.set(JitTokens::notEquals, "FNE");
+	fltOps.set("=", "FMOV");
+	fltOps.set("+", "FADD");
+	fltOps.set("-", "FSUB");
+	fltOps.set("*", "FMUL");
+	fltOps.set("/", "FDIV");
+	fltOps.set(">", "FGT");
+	fltOps.set(">=", "FGE");
+	fltOps.set("<", "FLT");
+	fltOps.set("<=", "FLE");
+	fltOps.set("==", "FEQ");
+	fltOps.set("!=", "FNE");
 
-	dblOps.set(JitTokens::assign_, "DMOV");
-	dblOps.set(JitTokens::plus, "DADD");
-	dblOps.set(JitTokens::minus, "DSUB");
-	dblOps.set(JitTokens::times, "DMUL");
-	dblOps.set(JitTokens::divide, "DDIV");
-	dblOps.set(JitTokens::greaterThan, "DGT");
-	dblOps.set(JitTokens::greaterThanOrEqual, "DGE");
-	dblOps.set(JitTokens::lessThan, "DLT");
-	dblOps.set(JitTokens::lessThanOrEqual, "DLE");
-	dblOps.set(JitTokens::equals, "DEQ");
-	dblOps.set(JitTokens::notEquals, "DNE");
+	dblOps.set("=", "DMOV");
+	dblOps.set("+", "DADD");
+	dblOps.set("-", "DSUB");
+	dblOps.set("*", "DMUL");
+	dblOps.set("/", "DDIV");
+	dblOps.set(">", "DGT");
+	dblOps.set(">=", "DGE");
+	dblOps.set("<", "DLT");
+	dblOps.set("<=", "DLE");
+	dblOps.set("==", "DEQ");
+	dblOps.set("!=", "DNE");
 
 	if (type == MIR_T_I64 ||
         type == MIR_T_P)	return intOps.getValue(token, "").toLowerCase();
@@ -225,12 +177,12 @@ String snex::mir::TypeConverters::StringOperand2ReturnBlock(const String& op, in
 	return "rblk:" + String(returnBlockSize) + "(" + op + ")";
 }
 
-String snex::mir::TypeConverters::TypeAndReturnBlockToReturnType(const TypeInfo& rt, int returnBlockSize/*=-1*/)
+String snex::mir::TypeConverters::TypeAndReturnBlockToReturnType(const LoweringType& rt, int returnBlockSize/*=-1*/)
 {
 	if (returnBlockSize != -1)
 		return StringOperand2ReturnBlock("return_block", returnBlockSize);
 	else if (rt.isValid())
-		return TypeInfo2MirTextType(rt, true);
+		return Type2MirTextType(rt, true);
 	else
 		return {};
 }

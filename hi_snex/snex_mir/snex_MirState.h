@@ -295,9 +295,10 @@ private:
 
 struct FunctionManager
 {
-	void addPrototype(State* state, const NamespacedIdentifier& objectType, const FunctionData& f, bool addObjectPointer, int returnBlockSize=-1);
+	const LoweringInput* input = nullptr;
+	void addPrototype(State* state, const NamespacedIdentifier& objectType, const LoweringFunction& f, bool addObjectPointer, int returnBlockSize=-1);
 
-	bool hasPrototype(const NamespacedIdentifier& objectType, const FunctionData& sig) const;
+	bool hasPrototype(const NamespacedIdentifier& objectType, const LoweringFunction& sig) const;
 
 	String getPrototype(const NamespacedIdentifier& objectType, const String& fullSignature) const;
 
@@ -309,8 +310,8 @@ struct FunctionManager
 				return f.mangledId;
 		}
 
-		auto sig = TypeConverters::String2FunctionData(fullSignature);
-		return TypeConverters::FunctionData2MirTextLabel(objectType, sig);
+		auto sig = input->function(fullSignature);
+		return TypeConverters::Function2MirTextLabel(objectType, sig);
 	}
 
 	String registerComplexTypeOverload(State* state, const NamespacedIdentifier& objectType, const String& fullSignature, bool addObjectPtr);
@@ -337,7 +338,8 @@ private:
     
 	struct ComplexTypeOverload
 	{
-		ComplexTypeOverload(const NamespacedIdentifier& objectType_, const String& fullSignature_);;
+		ComplexTypeOverload(const NamespacedIdentifier& objectType_, const String& fullSignature_,
+			LoweringFunction function);
 
 		NamespacedIdentifier objectType;
 		String fullSignature;
@@ -347,7 +349,7 @@ private:
 
 	Array<ComplexTypeOverload> specialOverloads;
 
-	Array<std::tuple<NamespacedIdentifier, FunctionData>> prototypes;
+	Array<std::tuple<NamespacedIdentifier, LoweringFunction>> prototypes;
 };
 
 struct DataManager
@@ -449,8 +451,7 @@ struct State
 	DataManager dataManager;
 	InstructionManager instructionManager;
 
-	MIR_context_t ctx;
-	MIR_module_t currentModule = nullptr;
+	LoweringInput input;
 	ValueTree currentTree;
 	
 	Array<TextLine> lines;
@@ -521,13 +522,13 @@ struct MirCodeGenerator
 	{
 		TextLine s1(&state, "call");
 
-		auto fd = TypeConverters::String2FunctionData(functionId);
+		auto fd = state.input.function(functionId);
 
 		auto prototype = state.functionManager.getPrototype(objectType, functionId);
 
 		s1.addRawOperand(prototype);
 
-		s1.addRawOperand(TypeConverters::FunctionData2MirTextLabel(objectType, fd));
+		s1.addRawOperand(TypeConverters::Function2MirTextLabel(objectType, fd));
 
 		s1.addSelfOperand<ReturnType>();
 

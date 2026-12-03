@@ -109,7 +109,7 @@ void LoopManager::emitInlinedReturn(State* s)
         if(l.registerType == RegisterType::Pointer)
             at = MIR_T_I64;
         
-		store.instruction = TypeConverters::MirTypeAndToken2InstructionText(at, JitTokens::assign_);
+		store.instruction = TypeConverters::MirTypeAndToken2InstructionText(at, "=");
 		store.operands.add(l.returnReg);
 		store.operands.add(returnValue);
 		store.flush();
@@ -130,9 +130,9 @@ String TextLine::addAnonymousReg(MIR_type_t type, RegisterType rt, bool register
 	if(registerAsCurrentOp)
 		rm.registerCurrentTextOperand(id, type, rt);
 
-	auto t = TypeInfo(TypeConverters::MirType2TypeId(type), true);
+	auto t = LoweringType(TypeConverters::MirType2TypeId(type), true);
 
-	auto tn = TypeConverters::TypeInfo2MirTextType(t);
+	auto tn = TypeConverters::Type2MirTextType(t);
 
 	if (rt == RegisterType::Pointer || type == MIR_T_P)
 		tn = "i64";
@@ -275,11 +275,11 @@ String TextLine::flush()
 	return operands[0];
 }
 
-FunctionManager::ComplexTypeOverload::ComplexTypeOverload(const NamespacedIdentifier& objectType_, const String& fullSignature_) :
+FunctionManager::ComplexTypeOverload::ComplexTypeOverload(const NamespacedIdentifier& objectType_,
+	const String& fullSignature_, LoweringFunction f) :
 	fullSignature(fullSignature_),
 	objectType(objectType_)
 {
-	auto f = TypeConverters::String2FunctionData(fullSignature);
 
 	auto hash = fullSignature.fromFirstOccurrenceOf("(", false, false).upToLastOccurrenceOf(")", false, false);
 	hash = hash.removeCharacters("<>&, ");
@@ -288,12 +288,12 @@ FunctionManager::ComplexTypeOverload::ComplexTypeOverload(const NamespacedIdenti
 
 	f.id.id = Identifier(newid);
 
-	mangledId = TypeConverters::FunctionData2MirTextLabel(objectType, f);
+	mangledId = TypeConverters::Function2MirTextLabel(objectType, f);
 }
 
 
 
-void FunctionManager::addPrototype(State* state, const NamespacedIdentifier& objectType, const FunctionData& f, bool addObjectPointer, int returnBlockSize)
+void FunctionManager::addPrototype(State* state, const NamespacedIdentifier& objectType, const LoweringFunction& f, bool addObjectPointer, int returnBlockSize)
 {
 	if (hasPrototype(objectType, f))
 	{
@@ -325,13 +325,13 @@ void FunctionManager::addPrototype(State* state, const NamespacedIdentifier& obj
 	prototypes.add({objectType, f});
 }
 
-bool FunctionManager::hasPrototype(const NamespacedIdentifier& objectType, const FunctionData& sig) const
+bool FunctionManager::hasPrototype(const NamespacedIdentifier& objectType, const LoweringFunction& sig) const
 {
-	auto thisLabel = TypeConverters::FunctionData2MirTextLabel(objectType, sig);
+	auto thisLabel = TypeConverters::Function2MirTextLabel(objectType, sig);
 
 	for (const auto& p : prototypes)
 	{
-		auto pLabel = TypeConverters::FunctionData2MirTextLabel(std::get<0>(p), std::get<1>(p));
+		auto pLabel = TypeConverters::Function2MirTextLabel(std::get<0>(p), std::get<1>(p));
 
 		if (pLabel == thisLabel)
 			return true;
@@ -351,15 +351,15 @@ String FunctionManager::getPrototype(const NamespacedIdentifier& objectType, con
 		}
 	}
 
-	auto sig = TypeConverters::String2FunctionData(fullSignature);
+	auto sig = input->function(fullSignature);
 
-	auto thisLabel = TypeConverters::FunctionData2MirTextLabel(objectType, sig);
+	auto thisLabel = TypeConverters::Function2MirTextLabel(objectType, sig);
 
 	int l = 0;
 
 	for (const auto& p : prototypes)
 	{
-		auto pLabel = TypeConverters::FunctionData2MirTextLabel(std::get<0>(p), std::get<1>(p));
+		auto pLabel = TypeConverters::Function2MirTextLabel(std::get<0>(p), std::get<1>(p));
 
 		if (pLabel == thisLabel)
 		{
@@ -374,11 +374,11 @@ String FunctionManager::getPrototype(const NamespacedIdentifier& objectType, con
 
 String FunctionManager::registerComplexTypeOverload(State* state, const NamespacedIdentifier& objectType, const String& fullSignature, bool addObjectPtr)
 {
-	ComplexTypeOverload t(objectType, fullSignature);
+	ComplexTypeOverload t(objectType, fullSignature, input->function(fullSignature));
 
 	t.prototype = "proto" + String(prototypes.size());
 
-	auto f = TypeConverters::String2FunctionData(fullSignature);
+	auto f = input->function(fullSignature);
 
 	f.id = NamespacedIdentifier(t.mangledId);
 
@@ -402,7 +402,7 @@ void DataManager::setDataLayout(const Array<ValueTree>& dataList_)
 			{
 				auto id = m["ID"].toString();
 				auto type = Types::Helpers::getTypeFromTypeName(m["type"].toString());
-				auto mir_type = TypeConverters::TypeInfo2MirType(TypeInfo(type));
+				auto mir_type = TypeConverters::Type2MirType(LoweringType(type));
                 size_t offset = (size_t)(int)m["offset"];
 
 				members.add(MemberInfo(id, mir_type, offset));

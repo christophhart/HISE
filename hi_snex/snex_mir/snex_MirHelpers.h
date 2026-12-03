@@ -78,37 +78,24 @@ namespace InstructionPropertyIds
 	DEFINE_ID(Value);
 }
 
-struct SimpleTypeParser : public snex::jit::TypeParserBase
-{
-	SimpleTypeParser(const String& s, bool includeTemplate_ = true) :
-	  TypeParserBase(s, includeTemplate_, {})
-	{}
-
-	MIR_type_t getMirType(bool getPointerIfRef = true) const;
-};
-
 struct TypeConverters
 {
 	static bool forEachChild(const ValueTree& v, const std::function<bool(const ValueTree&)>& f);
 
 	static NamespacedIdentifier String2NamespacedIdentifier(const String& symbol);
 	static Types::ID MirType2TypeId(MIR_type_t t);
-	static MIR_type_t TypeInfo2MirType(const TypeInfo& t);
-	static TypeInfo String2TypeInfo(String t);
-	static MIR_type_t String2MirType(String symbol);
-	static FunctionData String2FunctionData(String s);
+	static MIR_type_t Type2MirType(const LoweringType& t);
 	static String NamespacedIdentifier2MangledMirVar(const NamespacedIdentifier& id);
-	static jit::Symbol String2Symbol(const String& symbolCode);
-	static MIR_var SymbolToMirVar(const jit::Symbol& s);
-	static String FunctionData2MirTextLabel(const NamespacedIdentifier& objectType, const FunctionData& f);
+	static MIR_var SymbolToMirVar(const LoweringSymbol& s);
+	static String Function2MirTextLabel(const NamespacedIdentifier& objectType, const LoweringFunction& f);
 	static String MirType2MirTextType(const MIR_type_t& t);
-	static String Symbol2MirTextSymbol(const jit::Symbol& s);
-	static String TypeInfo2MirTextType(const TypeInfo& t, bool refToPtr=false);
+	static String Symbol2MirTextSymbol(const LoweringSymbol& s);
+	static String Type2MirTextType(const LoweringType& t, bool refToPtr=false);
 	static String MirTypeAndToken2InstructionText(MIR_type_t type, const String& token);
 	static String TemplateString2MangledLabel(const String& templateArgs);
 
 	static String StringOperand2ReturnBlock(const String& op, int returnBlockSize);
-	static String TypeAndReturnBlockToReturnType(const TypeInfo& rt, int returnBlockSize=-1);
+	static String TypeAndReturnBlockToReturnType(const LoweringType& rt, int returnBlockSize=-1);
 
 	static String VectorOp2Signature(const ValueTree& v);
 

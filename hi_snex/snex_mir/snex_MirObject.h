@@ -60,17 +60,17 @@ struct MirCompiler
 
 	~MirCompiler();
 
-	static void setLibraryFunctions(const Array<StaticFunctionPointer>& functionMap);
+	void setLibraryFunctions(const Array<StaticFunctionPointer>& functionMap);
 
 #if HISE_MINIMAL_SNEX_RUNTIME
 	/** Serialize the already compiled MIR module before releasing its owning JitObject. */
 	static Result writeBinary(const jit::FunctionCollectionBase* collection, MemoryBlock& binary);
+#if SNEX_MIR_LOWERING_TESTS
+	/** Trusted M1 parity fixture, separate from the unchanged .snob format. */
+	static Result writeLoweringSnapshot(const jit::FunctionCollectionBase* collection, MemoryBlock& snapshot);
+#endif
 #endif
 
-	static void* resolve(const char* name);
-
-	static bool isExternalFunction(const String& sig);
-	static void* getExternalObject(const String& sig);
     
     String getAssembly() const { return assembly; }
     
@@ -85,8 +85,8 @@ struct MirCompiler
     Array<ValueTree> dataLayout;
     String assembly;
     
-	static Array<StaticFunctionPointer> currentFunctions;
-	static void* currentConsole;
+	Array<StaticFunctionPointer> currentFunctions;
+	void* currentConsole = nullptr;
 
 	Result r;
 

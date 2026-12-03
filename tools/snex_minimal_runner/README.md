@@ -1,4 +1,4 @@
-# Minimal SNEX binary runner - M0 review gate
+# Minimal SNEX runner
 
 This standalone JUCE console application replays trusted v1 binary-MIR `.snob`
 artifacts. It does not compile SNEX source and does not implement the future v2
@@ -8,8 +8,10 @@ The project was copied from `tools/snex_playground/snex_playground.jucer` with
 only `Source/Main.cpp` retained as application code. It retains the existing
 module dependencies for the host builtin and native-node maps. Project-level
 `HISE_INCLUDE_SNEX=0` and `HISE_MINIMAL_SNEX_RUNTIME=1` apply to every translation
-unit, including the two MIR C units. The MIR text scanner remains disabled.
-No compiler, interpreter, or lowerer changes were needed for this milestone.
+unit, including the two MIR C units. M0 used binary replay with the scanner
+disabled. M1 now shares the descriptor-to-MIR lowerer with the full compiler and
+enables the scanner. No full compiler or interpreter is linked into this runner.
+See [M1_REVIEW.md](M1_REVIEW.md) for the architecture, results, and Windows gate.
 
 ## Build and verification
 
@@ -18,12 +20,16 @@ Run from the repository root in the isolated checkout:
 ```text
 python3 tools/snex_playground/buildandtest.py --build-minimal-runner
 python3 tools/snex_playground/buildandtest.py --test-minimal-runner
+python3 tools/snex_playground/buildandtest.py --lowering-parity
 python3 tools/snex_playground/buildandtest.py --portable-verify --exe:tools/snex_minimal_runner/Builds/MacOSX/build/Debug/snex_minimal_runner
 ```
 
 The build command generates only this runner's projects using the bundled
 Projucer. Smoke tests require an existing full playground executable and use it
-only to export temporary v1 artifacts. Temporary files stay under this directory.
+only to export temporary v1 artifacts and trusted M1 descriptor sidecars. The
+parity command requires the newly rebuilt playground and compares exact MIR
+text plus execution results in both targets. Temporary files stay here; parity
+outputs are retained under ignored `m1_parity/`.
 Full diagnostics are retained in `build.log`.
 
 Example CLI invocation:
@@ -40,7 +46,7 @@ working directory. Optional `--channels:` checks the exported channel capacity;
 `--source:` checks the original source hash. Return codes: 0 success, 1 artifact
 or runtime failure, 2 invalid CLI input or unreadable file.
 
-## Observed macOS baseline
+## Observed M0 macOS baseline
 
 Apple Silicon Debug build and separate-process replay succeeded:
 
@@ -67,7 +73,7 @@ Apple Silicon Debug build and separate-process replay succeeded:
 Logs from this run: `build-summary.log`, `build.log`, `export.log`, `verify.log`,
 and `smoke.log`. Generated projects, binaries, and logs are ignored.
 
-## Windows verification
+## M0 Windows verification
 
 The Windows Debug/x64 minimal-only runner built successfully. All eight smoke
 tests passed. Separate-process verification replayed 307 Windows-produced and
@@ -82,4 +88,6 @@ python tools/snex_playground/buildandtest.py --portable-verify --exe:tools/snex_
 
 Build the full playground first if needed for smoke-test export. The Windows
 minimal executable has now replayed artifacts from both producers; this does
-not validate the future AST format. M1 and artifact v2 have not been started.
+not validate the future AST format. M1 macOS results and the pending Windows M1
+verification recipe are in [M1_REVIEW.md](M1_REVIEW.md). Artifact v2 has not been
+started.

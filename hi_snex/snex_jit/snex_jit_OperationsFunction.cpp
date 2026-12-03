@@ -1593,68 +1593,27 @@ String FunctionData::toLabel() const
 
 String FunctionData::toMirIdentifier(const NamespacedIdentifier& id)
 {
-	auto n = id.toString().removeCharacters("& ");
-	n = n.replaceCharacters("<>,", "___");
-
-	if (n.containsChar('='))
-		n = n.replace("=", "_assign");
-	if (n.containsChar('~'))
-		n = n.replace("~", "_dest");
-	if (n.contains("++"))
-		n = n.replace("++", "_inc_");
-	if (n.contains("--"))
-		n = n.replace("--", "_dec_");
-	if (n.contains("[]"))
-		n = n.replace("[]", "_subscript");
-
-	return n.replace("::", "_");
+	return mir::mangleMirIdentifier(id);
 }
 
 String FunctionData::toMirLabel(const NamespacedIdentifier& objectType) const
 {
-	String label;
-
-	if (objectType.isValid() && objectType.toString().containsAnyOf("<>"))
-	{
-		label << toMirIdentifier(objectType);
-
-		auto fid = NamespacedIdentifier::fromString(id.toString());
-
-		for (int i = 0; i < fid.namespaces.size(); i++)
-		{
-			if (label.contains(fid.namespaces[i].toString()))
-				fid.namespaces.remove(i--);
-		}
-
-		label << "_" << toMirIdentifier(fid);
-	}
-	else
-	{
-		label << toMirIdentifier(NamespacedIdentifier::fromString(id.toString()));
-	}
-
-	label << "_" << Types::Helpers::getCppTypeName(returnType.getType())[0];
-
+	// Use the same label formatter as descriptor-based lowering and native imports.
+	mir::LoweringFunction descriptor;
+	descriptor.id = id;
+	descriptor.returnType = mir::LoweringType(returnType.getType());
 	for (int i = 0; i < args.size(); ++i)
 	{
-		const auto& a = args.getReference(i);
-		label << Types::Helpers::getCppTypeName(a.typeInfo.getType())[0];
-
+		const auto& argument = args.getReference(i);
+		descriptor.args.add({ argument.id, mir::LoweringType(argument.typeInfo.getType()) });
 		String complexType;
-		if (a.typeInfo.isComplexType())
-			complexType = a.typeInfo.getComplexType()->getActualTypeString();
+		if (argument.typeInfo.isComplexType())
+			complexType = argument.typeInfo.getComplexType()->getActualTypeString();
 		else if (isPositiveAndBelow(i, mirComplexArgumentTypes.size()))
 			complexType = mirComplexArgumentTypes[i];
-
-		if (objectType.isValid() && complexType.isNotEmpty())
-		{
-			label << "_" << toMirIdentifier(NamespacedIdentifier::fromString(complexType));
-			if (i + 1 < args.size())
-				label << "_";
-		}
+		descriptor.complexArgumentTypes.add(complexType);
 	}
-
-	return label;
+	return descriptor.toMirLabel(objectType);
 }
 
 }

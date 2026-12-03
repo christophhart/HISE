@@ -105,6 +105,14 @@ Set to 0 to disable SNEX compilation (default on iOS).
 #define HISE_MINIMAL_SNEX_RUNTIME 0
 #endif
 
+/** Config: SNEX_MIR_LOWERING_TESTS
+
+ Enables trusted M1 descriptor snapshots and parity-test loading, not portable artifacts.
+*/
+#ifndef SNEX_MIR_LOWERING_TESTS
+#define SNEX_MIR_LOWERING_TESTS (HI_RUN_UNIT_TESTS || SNEX_STANDALONE_PLAYGROUND)
+#endif
+
 #ifndef SNEX_MIR_BACKEND
 #define SNEX_MIR_BACKEND 1
 #endif
@@ -233,10 +241,11 @@ namespace snex
     }
 }
 
+#if HISE_INCLUDE_SNEX || HISE_MINIMAL_SNEX_RUNTIME
+#include "snex_mir/snex_MirDescriptors.h"
+#endif
+
 #if HISE_INCLUDE_SNEX
-
-
-
 
 #define SNEX_ASMJIT_BACKEND !SNEX_MIR_BACKEND
 

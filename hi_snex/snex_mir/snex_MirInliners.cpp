@@ -27,7 +27,7 @@ struct InlineCodeGenerator: public MirCodeGenerator
 	{
 		TextOperand ret;
 		ret.text = s;
-		ret.type = SimpleTypeParser(function["ReturnType"].toString()).getMirType(false);
+		ret.type = state.input.type(function["ReturnType"].toString()).getMirType(false);
 		ret.registerType = rt;
 		return ret;
 	}
@@ -76,7 +76,7 @@ struct InlineCodeGenerator: public MirCodeGenerator
 			if (m.getType() == Identifier("Member") &&
 				m["ID"].toString() == memberId)
 			{
-				auto mir_t = SimpleTypeParser(m["type"]).getMirType();
+				auto mir_t = state.input.type(m["type"]).getMirType();
 
 				if (rt == RegisterType::Value)
 				{
@@ -122,9 +122,9 @@ struct InlinerFunctions
 
 		auto firstArg = fullSig.fromFirstOccurrenceOf("(", false, false);
 
-		SimpleTypeParser p(firstArg);
+		auto p = state->input.type(firstArg);
 
-		auto sourceType = p.getComplexTypeId().toString();
+		auto sourceType = p.complexId.toString();
 		
 		auto isDyn = sourceType.startsWith("dyn");
 

@@ -32,10 +32,6 @@
 
 #pragma once
 
-struct MIR_context;
-struct MIR_module;
-struct MIR_func;
-
 namespace snex {
 namespace mir {
 using namespace juce;
@@ -45,19 +41,15 @@ struct State;
 
 struct MirBuilder
 {
-	MirBuilder(MIR_context* ctx_, const ValueTree& v_);
+	explicit MirBuilder(const LoweringInput& input);
 
 	~MirBuilder();
 
 	Result parse();
 
-	MIR_module* getModule() const;
-
 	String getMirText() const;
 	StringArray getPortabilityViolations() const;
 
-    void setDataLayout(const Array<ValueTree>& data);
-    
     ValueTree getGlobalData();
     
 private:

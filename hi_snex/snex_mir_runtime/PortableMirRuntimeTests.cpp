@@ -1,6 +1,8 @@
 #include "../snex_core/snex_jit_ComplexTypeLibrary.h"
 #include "PortableMirValidation.h"
 #include <cstdio>
+#include <thread>
+#include <atomic>
 
 namespace snex::mir_runtime
 {
@@ -59,6 +61,77 @@ public:
 		expect(secondFunction != nullptr);
 		if (secondFunction != nullptr)
 			expectEquals(secondFunction(9), 19);
+
+		/** Setup: Snapshot the full compiler's resolved lowering descriptors, without compiler objects.
+		 *  Scenario: Lower and JIT in independent runtime contexts and repeatedly replace one instance.
+		 *  Expected: Exact MIR text, identical results, and failed loads preserve the previous code.
+		 */
+		beginTest("Shared lowering text and independent runtime ownership");
+		juce::MemoryBlock loweringSnapshot;
+		result = mir::MirCompiler::writeLoweringSnapshot(compiled.getFunctionCollection(), loweringSnapshot);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed()) return;
+		auto snapshot = juce::ValueTree::readFromData(loweringSnapshot.getData(), loweringSnapshot.getSize());
+		auto loweringInput = mir::LoweringInput::fromTestSnapshot(snapshot);
+		auto expectedMir = snapshot["ExpectedMir"].toString();
+		PortableMirRuntime lowered, independent;
+		juce::String actualMir;
+		for (int iteration = 0; iteration < 3; ++iteration)
+		{
+			result = lowered.loadLoweringInputForTesting(loweringInput, *runtime.getMetadata(), 2,
+				actualMir, expectedMir);
+			expect(result.wasOk(), result.getErrorMessage());
+			if (result.failed()) return;
+			expectEquals(actualMir, expectedMir);
+			auto loweredFunction = reinterpret_cast<int(*)(int)>(lowered.findFunction("test"));
+			expect(loweredFunction != nullptr);
+			if (loweredFunction == nullptr) return;
+			expectEquals(loweredFunction(12), 25);
+			result = independent.loadLoweringInputForTesting(loweringInput, *runtime.getMetadata(), 2,
+				actualMir, expectedMir);
+			expect(result.wasOk(), result.getErrorMessage());
+			expect(lowered.loadLoweringInputForTesting(loweringInput, *runtime.getMetadata(), 1,
+				actualMir, expectedMir).failed());
+			expect(lowered.findFunction("test") == reinterpret_cast<void*>(loweredFunction));
+			expectEquals(loweredFunction(9), 19);
+			expect(lowered.loadLoweringInputForTesting(loweringInput, *runtime.getMetadata(), 2,
+				actualMir, expectedMir + "mismatch").failed());
+			expectEquals(loweredFunction(9), 19);
+			expectEquals(secondFunction(9), 19);
+		}
+
+		/** Setup: Two instance-owned import tables provide different addresses for one label.
+		 *  Scenario: Nest resolver scopes, throw from resolution, and resolve on parallel threads.
+		 *  Expected: Inner scopes restore the outer table and threads never share active tables.
+		 */
+		beginTest("Nested and concurrent instance import resolution");
+		int firstAddress = 1, secondAddress = 2;
+		std::map<juce::String, void*> firstImports { { "test", &firstAddress } };
+		std::map<juce::String, void*> secondImports { { "test", &secondAddress } };
+		{
+			mir::ScopedMirImportResolver outer(firstImports);
+			try
+			{
+				mir::ScopedMirImportResolver inner(secondImports);
+				expect(mir::ScopedMirImportResolver::resolve("test") == &secondAddress);
+				mir::ScopedMirImportResolver::resolve("missing");
+				expect(false, "Missing import must throw");
+			}
+			catch (const juce::String&) {}
+			expect(mir::ScopedMirImportResolver::resolve("test") == &firstAddress);
+		}
+		std::atomic<int> resolverFailures { 0 };
+		auto resolveRepeatedly = [&](const std::map<juce::String, void*>& imports, void* expected)
+		{
+			mir::ScopedMirImportResolver resolver(imports);
+			for (int i = 0; i < 1000; ++i)
+				if (mir::ScopedMirImportResolver::resolve("test") != expected) ++resolverFailures;
+		};
+		std::thread firstThread([&] { resolveRepeatedly(firstImports, &firstAddress); });
+		std::thread secondThread([&] { resolveRepeatedly(secondImports, &secondAddress); });
+		firstThread.join();
+		secondThread.join();
+		expectEquals(resolverFailures.load(), 0);
 
 		PortableMirArtifact::Metadata header;
 		juce::MemoryBlock rawMir, wrongImport;
@@ -344,6 +417,11 @@ public:
 		expect(jit::TypeInfo(Types::ID::Integer).validatePortableInitialiser(bytes).failed());
 
 		mir::State untypedState;
+		mir::LoweringTypeUse spanUse;
+		spanUse.type = mir::LoweringType(Types::ID::Pointer);
+		spanUse.complexId = NamespacedIdentifier::fromString("span<int, 2>");
+		spanUse.baseComplexId = NamespacedIdentifier("span");
+		untypedState.input.types.emplace("span<int, 2>", spanUse);
 		untypedState.currentTree = juce::ValueTree("ComplexTypeDefinition");
 		untypedState.currentTree.setProperty("Type", "span<int, 2>", nullptr);
 		untypedState.currentTree.setProperty("Ids", "untyped,", nullptr);
@@ -414,13 +492,35 @@ public:
 		host->registerToMemoryPool(&scope);
 		jit::Compiler compiler(scope);
 		compiler.setUseInterpreter(false);
-		mir::MirCompiler::setLibraryFunctions(compiler.getFunctionMap());
 		const juce::String source = "int test(int x) { return Host.call(x); }";
 		auto object = compiler.compileJitObject(source);
 		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
 		result = PortableMirExporter::write(object, source, {}, {}, 2, compiler.getFunctionMap(), artifact);
 		expect(result.failed() && result.getErrorMessage().contains("Non-null immediate process pointer"),
 			result.getErrorMessage());
+
+		/** Setup: Two full compilers register the same bound signature with different host objects.
+		 *  Scenario: Compile in alternating order and keep all returned code alive.
+		 *  Expected: Each compiler resolves its own object instead of a last-writer global map.
+		 */
+		beginTest("Full compiler native bindings are per-instance");
+		jit::GlobalScope otherScope;
+		auto otherHost = new Host();
+		otherHost->value = 17;
+		otherScope.registerObjectFunction(otherHost);
+		otherHost->registerToMemoryPool(&otherScope);
+		jit::Compiler otherCompiler(otherScope);
+		otherCompiler.setUseInterpreter(false);
+		auto otherObject = otherCompiler.compileJitObject(source);
+		expect(otherCompiler.getCompileResult().wasOk(), otherCompiler.getCompileResult().getErrorMessage());
+		auto recompiled = compiler.compileJitObject(source);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (object && otherObject && recompiled)
+		{
+			expectEquals(object["test"].call<int>(3), 8);
+			expectEquals(otherObject["test"].call<int>(3), 20);
+			expectEquals(recompiled["test"].call<int>(3), 8);
+		}
 	}
 };
 

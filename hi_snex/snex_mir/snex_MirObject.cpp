@@ -79,6 +79,10 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 
 	bool portabilityAudited = false;
 	StringArray portabilityViolations;
+#if SNEX_MIR_LOWERING_TESTS
+	LoweringInput loweringInput;
+	String loweringText;
+#endif
 
 	FunctionData getFunction(const NamespacedIdentifier& functionId) override;
 
@@ -254,7 +258,7 @@ void MirFunctionCollection::fillRecursive(ValueTree& d, const String& dataId, si
 	{
 		auto o = (size_t)(int)m["offset"];
 
-		auto type = SimpleTypeParser(m["type"].toString()).getTypeInfo().getType();
+		auto type = jit::TypeParserBase(m["type"].toString()).getTypeInfo().getType();
 
 
 
@@ -299,9 +303,6 @@ ValueTree MirFunctionCollection::fillLayoutWithData(const String& dataId, const 
 
 
 
-void* MirCompiler::currentConsole = nullptr;
-Array<StaticFunctionPointer> MirCompiler::currentFunctions;
-
 MirCompiler::MirCompiler(jit::GlobalScope& m):
 	r(Result::fail("nothing compiled")),
 	memory(m)
@@ -317,9 +318,8 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
 
 	const bool previousModulesAudited = getFunctionClass()->modules.isEmpty()
 		|| getFunctionClass()->portabilityAudited;
-	MirBuilder b(getFunctionClass()->ctx, ast);
-
-    b.setDataLayout(dataLayout);
+	auto input = createCompilerLoweringInput(ast, dataLayout, currentFunctions);
+	MirBuilder b(input);
     
 	r = b.parse();
 
@@ -331,6 +331,10 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
         getFunctionClass()->globalData = b.getGlobalData();
 		getFunctionClass()->portabilityAudited = previousModulesAudited;
 		getFunctionClass()->portabilityViolations.addArray(b.getPortabilityViolations());
+#if SNEX_MIR_LOWERING_TESTS
+		getFunctionClass()->loweringInput = std::move(input);
+		getFunctionClass()->loweringText = code;
+#endif
         
         return ok;
 	}
@@ -355,6 +359,29 @@ int writeMirByte(MIR_context_t, uint8_t byte)
 	return binaryWriter != nullptr && binaryWriter->writeByte((char)byte) ? byte : EOF;
 }
 }
+
+#if SNEX_MIR_LOWERING_TESTS
+Result MirCompiler::writeLoweringSnapshot(const jit::FunctionCollectionBase* collection, MemoryBlock& snapshot)
+{
+	const auto* mirCollection = dynamic_cast<const MirFunctionCollection*>(collection);
+	if (mirCollection == nullptr || mirCollection->modules.size() != 1 || !mirCollection->portabilityAudited)
+		return Result::fail("M1 snapshots require one audited AST module");
+	try
+	{
+		auto tree = mirCollection->loweringInput.createTestSnapshot();
+		tree.setProperty("ExpectedMir", mirCollection->loweringText, nullptr);
+		MemoryOutputStream stream;
+		tree.writeToStream(stream);
+		snapshot = stream.getMemoryBlock();
+		return Result::ok();
+	}
+	catch (const String& error)
+	{
+		return Result::fail(error);
+	}
+}
+
+#endif
 
 Result MirCompiler::writeBinary(const jit::FunctionCollectionBase* collection, MemoryBlock& binary)
 {
@@ -386,60 +413,6 @@ void MirCompiler::setLibraryFunctions(const Array<StaticFunctionPointer>& functi
     currentFunctions.clearQuick();
     
 	currentFunctions.addArray(functionMap);
-}
-
-void* MirCompiler::resolve(const char* name)
-{
-	
-
-	String label(name);
-
-	if (label == "Console")
-		return (void*)MirCompiler::currentConsole;
-
-	if (label == "PolyHandler_getVoiceIndexStatic_ip")
-		return (void*)PolyHandler::getVoiceIndexStatic;
-	if(label == "PolyHandler_getSizeStatic_ip")
-		return (void*)PolyHandler::getSizeStatic;
-
-	for (const auto& f : currentFunctions)
-	{
-		if (f.label == label)
-			return f.function;
-	}
-
-    for(const auto& f: currentFunctions)
-    {
-        DBG(f.label);
-        ignoreUnused(f);
-    }
-    
-	
-
-	jassertfalse;
-	return nullptr;
-}
-
-
-
-bool MirCompiler::isExternalFunction(const String& sig)
-{
-	for (const auto& f : currentFunctions)
-	{
-		if (f.signature == sig)
-			return true;
-	}
-
-	return false;
-}
-
-void* MirCompiler::getExternalObject(const String& sig)
-{
-	for (const auto& f : currentFunctions)
-		if (f.signature == sig)
-			return f.object;
-
-	return nullptr;
 }
 
 snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& code)
@@ -474,7 +447,13 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 			MIR_gen_init(ctx);
 			MIR_gen_set_optimize_level(ctx, 3);
             //MIR_gen_set_debug_file(ctx, 1, dbgfile);
-			MIR_link(ctx, MIR_set_gen_interface, &MirCompiler::resolve);
+			std::map<String, void*> imports;
+			imports.emplace("Console", currentConsole);
+			imports.emplace("PolyHandler_getVoiceIndexStatic_ip", (void*)PolyHandler::getVoiceIndexStatic);
+			imports.emplace("PolyHandler_getSizeStatic_ip", (void*)PolyHandler::getSizeStatic);
+			for (const auto& function : currentFunctions) imports.emplace(function.label, function.function);
+			ScopedMirImportResolver resolver(imports);
+			MIR_link(ctx, MIR_set_gen_interface, ScopedMirImportResolver::resolve);
             
             for(auto& m: getFunctionClass()->modules)
             {

@@ -42,9 +42,7 @@
 #if HISE_INCLUDE_SNEX || HISE_MINIMAL_SNEX_RUNTIME
 #define MIR_NO_INTERP 1
 #define MIR_NO_IO 0
-#if !HISE_INCLUDE_SNEX
-#define MIR_NO_SCAN 1
-#endif
+#define MIR_NO_SCAN 0
 #include "snex_mir/src/mir.c"
 #endif
 

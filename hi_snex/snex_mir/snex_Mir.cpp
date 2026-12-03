@@ -5,6 +5,7 @@
 #include "src/mir.h"
 #include "src/mir-gen.h"
 
+#include "snex_MirDescriptors.cpp"
 #include "snex_MirHelpers.h"
 #include "snex_MirState.h"
 #include "snex_MirBuilder.h"
@@ -16,7 +17,10 @@
 
 #include "snex_MirBuilder.cpp"
 
+#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND
+#include "snex_MirCompilerAdapter.cpp"
 #include "snex_MirObject.cpp"
+#endif
 
 #undef REGISTER_TYPE
 #undef REGISTER_INLINER

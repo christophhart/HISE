@@ -6,7 +6,7 @@ This directory contains the focused build-and-test loop for SNEX interpreter wor
 
 For work on the SNEX interpreter and this playground test suite, this workflow explicitly overrides the global repository rule that says not to compile or run tests. Agents working on these tests should use `buildandtest.py` to compile the SNEX playground and run its unit tests. This exception is limited to the SNEX playground workflow; it does not authorize building or testing other HISE targets.
 
-## Minimal binary-replay runner (M0)
+## Minimal runner (M0 and M1)
 
 The scoped build exception also permits the separate `tools/snex_minimal_runner`
 CLI, built only through this workflow. It does not permit other HISE targets.
@@ -16,6 +16,7 @@ or modify the existing playground project configuration.
 ```text
 python3 tools/snex_playground/buildandtest.py --build-minimal-runner
 python3 tools/snex_playground/buildandtest.py --test-minimal-runner
+python3 tools/snex_playground/buildandtest.py --lowering-parity
 python3 tools/snex_playground/buildandtest.py --portable-verify --exe:tools/snex_minimal_runner/Builds/MacOSX/build/Debug/snex_minimal_runner
 ```
 
@@ -31,9 +32,17 @@ binary MIR replay, not the later portable AST validation policy.
 
 On Windows, use the same build command and pass the generated console executable
 under `Builds/VisualStudio2026/x64/Debug/ConsoleApp/` to `--portable-verify --exe:`.
-Cross-platform verification remains pending until it actually runs. See
-`tools/snex_minimal_runner/README.md` for the recorded M0 macOS results and smoke
-test coverage.
+M0 passed on macOS and Windows. M1 Windows verification remains pending.
+`--lowering-parity` compiles the supported scalar fixtures in the full playground,
+exports unchanged v1 artifacts plus trusted `.m1` descriptor sidecars, and checks
+binary replay in both executables plus exact MIR text and results from the
+shared lowerer in the minimal target. It requires both executables to be rebuilt.
+Generated sidecars stay under `tools/snex_minimal_runner/m1_parity/`.
+The sidecars and the runner's `--lowering-input:` option are test-only, enabled
+by `SNEX_MIR_LOWERING_TESTS`; they are not validated portable artifacts or a v2
+format. Existing v1 verification is unchanged. See
+`tools/snex_minimal_runner/M1_REVIEW.md` for the dependency inventory, observed
+counts, trust boundary, and complete Windows review recipe.
 
 ## Running the workflow
 

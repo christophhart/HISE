@@ -264,6 +264,7 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 		mir::MirCompiler mc(memory);
 
 		mc.setDataLayout(layout);
+		mc.setLibraryFunctions(getFunctionMap());
 
 		JitObject mirObject(mc.compileMirCode(getAST()));
 
@@ -355,6 +356,7 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 	auto layout = compiler->namespaceHandler.createDataLayouts();
 	mir::MirCompiler mc(memory);
 	mc.setDataLayout(layout);
+	mc.setLibraryFunctions(getFunctionMap());
 	JitObject mirObject(mc.compileMirCode(ast));
 	cr = mc.getLastError();
 	if (cr.failed() || !mirObject)
