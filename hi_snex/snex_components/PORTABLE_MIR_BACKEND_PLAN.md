@@ -1,5 +1,19 @@
 # Portable MIR backend implementation plan
 
+## Status: paused for portable AST migration
+
+The binary-MIR design and unfinished stages below are historical baseline
+material while [PORTABLE_MIR_AST_MIGRATION_PLAN.md](PORTABLE_MIR_AST_MIGRATION_PLAN.md)
+is in progress. Do not advance Stage 3a, Stage 4, or Stage 5 until that
+migration succeeds and these stages receive a proper architectural review.
+Afterward, reassess expression artifacts, per-instance HiseScript callable
+binding, project/plugin export, artifact compatibility, and the minimal
+runtime's new scanner/lowering dependencies. Update this roadmap, its
+acceptance criteria, and tests for the final AST format before resuming work;
+do not assume the binary loader, scanner exclusion, or old artifact semantics
+still apply. Keep the existing binary-MIR implementation as the functional
+baseline during the migration.
+
 ## Goal
 
 Export SNEX as compressed binary MIR IR plus a small metadata header. A
