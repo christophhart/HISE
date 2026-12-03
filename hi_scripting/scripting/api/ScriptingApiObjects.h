@@ -586,6 +586,8 @@ namespace ScriptingObjects
 
 	private:
 
+		std::pair<String, Callable> createBufferCallable();
+
 		UriLocation baseLocation;
 		bool finalisedCalled = false;
 

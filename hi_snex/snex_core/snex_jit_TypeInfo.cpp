@@ -270,10 +270,7 @@ bool TypeInfo::isRef() const noexcept
 bool TypeInfo::isStatic() const noexcept
 {
 	if (static_)
-	{
-		jassert(!isComplexType());
 		jassert(!isRef());
-	}
 
 	return static_;
 }

@@ -1812,6 +1812,52 @@ public:
 			expectEquals(object["getNextSample"].call<float>(5.0), 1.0f);
 			expectEquals(host->lastValue, 5.0);
 		}
+
+		/** Setup: Register a static native function returning a pointer to a block descriptor.
+		 *  Scenario: MIR calls it and reads the returned dyn<float> size.
+		 *  Expected: The imported pointer result is copied into the SNEX value, not used as an MIR RBLK result.
+		 */
+		beginTest("MIR imports a native block return as a descriptor pointer");
+
+		struct BlockHost : JitCallableObject
+		{
+			BlockHost() : JitCallableObject(NamespacedIdentifier("BlockHost"))
+			{
+				view.referToRawData(samples, 4);
+			}
+
+			static void* createBlock(void* object, int size)
+			{
+				auto host = static_cast<BlockHost*>(object);
+				host->view.referToRawData(host->samples, size);
+				return &host->view;
+			}
+
+			void registerAllObjectFunctions(GlobalScope* gs) override
+			{
+				auto f = createMemberFunction(Types::ID::Block, "createBlock", { Types::ID::Integer });
+				f->returnType = TypeInfo(Types::ID::Block, false, false, true);
+				f->object = this;
+				f->function = (void*)createBlock;
+				f->replaceBlockWithDynType(gs->getBlockType());
+				addFunction(f);
+			}
+
+			float samples[4] = {};
+			block view;
+		};
+
+		GlobalScope blockScope;
+		auto blockHost = new BlockHost();
+		blockScope.registerObjectFunction(blockHost);
+		Compiler blockCompiler(blockScope);
+		blockCompiler.setUseInterpreter(false);
+		mir::MirCompiler::setLibraryFunctions(blockCompiler.getFunctionMap());
+		auto blockObject = blockCompiler.compileJitObject(
+			"int test(int x) { dyn<float> b = BlockHost.createBlock(x); return b.size(); }");
+		expect(blockCompiler.getCompileResult().wasOk(), blockCompiler.getCompileResult().getErrorMessage());
+		if (blockObject)
+			expectEquals(blockObject["test"].call<int>(3), 3);
 #endif
 	}
 

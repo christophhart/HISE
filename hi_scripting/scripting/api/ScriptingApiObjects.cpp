@@ -8165,36 +8165,7 @@ void ScriptingObjects::ScriptSnexObject::bindApiMethod(String classDotMethod)
 			return;
 		}
 
-		auto jp = dynamic_cast<JavascriptProcessor*>(getScriptProcessor());
-		auto root = jp->getScriptEngine()->getRootObject();
-		auto factory = dynamic_cast<VariantBuffer::Factory*>(root->getProperty("Buffer").getObject());
-
-		if (factory == nullptr || obj == nullptr)
-		{
-			reportScriptError("Can't resolve Buffer factory for SNEX binding");
-			return;
-		}
-
-		snex::Callable cb;
-		cb.returnType = snex::Types::ID::Block;
-		cb.addArgs(snex::Types::ID::Integer);
-		cb.thisObj = var(factory);
-		WeakReference<ScriptSnexObject> safeThis(this);
-		cb.callback = [safeThis](const var::NativeFunctionArgs& args)
-		{
-			if (safeThis == nullptr)
-				return var();
-
-			if (safeThis->getScriptProcessor()->getMainController_()->isInsideAudioRendering())
-			{
-				jassertfalse; // Pooled allocations belong in prepare, not in audio rendering.
-				return var();
-			}
-
-			return VariantBuffer::Factory::createPooled(args);
-		};
-
-		obj->addRuntimeCallable(Identifier(classDotMethod), cb);
+		obj->addRuntimeCallable(Identifier(classDotMethod), createBufferCallable().second);
 		return;
 	}
 
@@ -8244,6 +8215,8 @@ void ScriptingObjects::ScriptSnexObject::autolinkApiMethods(var optionalObjectLi
 		}
 	}
 
+	fullList.push_back(createBufferCallable());
+
 	auto session = dynamic_cast<SnexSession*>(obj.get());
 
 	auto code = session->getUriContent(baseLocation.uri);
@@ -8285,6 +8258,40 @@ void ScriptingObjects::ScriptSnexObject::bindObjectMethod(var object, String obj
 	auto ac = dynamic_cast<ConstScriptingObject*>(object.getObject());
 
 	bindApiClassInternal(ac, methodName, objectDotMethod);
+}
+
+std::pair<String, Callable> ScriptingObjects::ScriptSnexObject::createBufferCallable()
+{
+	auto jp = dynamic_cast<JavascriptProcessor*>(getScriptProcessor());
+	auto root = jp->getScriptEngine()->getRootObject();
+	auto factory = dynamic_cast<VariantBuffer::Factory*>(root->getProperty("Buffer").getObject());
+
+	if (factory == nullptr || obj == nullptr)
+	{
+		reportScriptError("Can't resolve Buffer factory for SNEX binding");
+		return {};
+	}
+
+	snex::Callable cb;
+	cb.returnType = snex::Types::ID::Block;
+	cb.addArgs(snex::Types::ID::Integer);
+	cb.thisObj = var(factory);
+	WeakReference<ScriptSnexObject> safeThis(this);
+	cb.callback = [safeThis](const var::NativeFunctionArgs& args)
+	{
+		if (safeThis == nullptr)
+			return var();
+
+		if (safeThis->getScriptProcessor()->getMainController_()->isInsideAudioRendering())
+		{
+			jassertfalse; // Pooled allocations belong in prepare, not in audio rendering.
+			return var();
+		}
+
+		return VariantBuffer::Factory::createPooled(args);
+	};
+
+	return { "Buffer::createPooled", cb };
 }
 
 void ScriptingObjects::ScriptSnexObject::bindApiClassInternal(ApiClass* ac, const Identifier& methodName, const String& label)

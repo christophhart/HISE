@@ -59,6 +59,9 @@ bool TypeParser::matchIfType()
 
 	if (matchIfTypeInternal())
 	{
+		if (isStatic && currentTypeInfo.isComplexType())
+			location.throwError("Can't define static complex types");
+
 		auto isRef = matchIf(JitTokens::bitwiseAnd);
 		currentTypeInfo = currentTypeInfo.withModifiers(isConst, isRef, isStatic);
 

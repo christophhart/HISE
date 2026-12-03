@@ -98,12 +98,16 @@ struct Callable
 
 		if constexpr (std::is_same_v<RT, block>)
 		{
-			return typed->setBlockReturn(v) ? typed->returnBlock : block();
+			typed->setBlockReturn(v);
+			return typed->returnBlock;
 		}
 		else if constexpr (std::is_same_v<RT, void*>)
 		{
 			if (typed->returnType == Types::ID::Block)
-				return typed->setBlockReturn(v) ? &typed->returnBlock : nullptr;
+			{
+				typed->setBlockReturn(v);
+				return &typed->returnBlock;
+			}
 
 			jassertfalse;
 			return nullptr;

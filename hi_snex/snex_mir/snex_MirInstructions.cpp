@@ -1246,6 +1246,9 @@ struct InstructionParsers
 			l.operands.add(protoType);
 			l.operands.add(fid);
 
+			String externalReturnPointer;
+			String externalReturnBlock;
+
 			if (sig.returnType.isValid())
 			{
 				auto returnBlockSize = (int)state.currentTree.getProperty(InstructionPropertyIds::ReturnBlockSize, -1);
@@ -1270,7 +1273,17 @@ struct InstructionParsers
 					movLine.addRawOperand(returnBlock);
 					movLine.flush();
 
-					l.operands.add(TypeConverters::StringOperand2ReturnBlock(thisOp, returnBlockSize));
+					// Imported native functions return a pointer to the descriptor. MIR block
+					// results are only valid for local functions, not for imported calls.
+					if (MirCompiler::isExternalFunction(fullSig) ||
+						MirCompiler::isExternalFunction(sig.getSignature({}, false)))
+					{
+						externalReturnBlock = returnBlock;
+						externalReturnPointer = l.addAnonymousReg(MIR_T_P, RegisterType::Value, false);
+						l.operands.add(externalReturnPointer);
+					}
+					else
+						l.operands.add(TypeConverters::StringOperand2ReturnBlock(thisOp, returnBlockSize));
 				}
 			}
 
@@ -1417,6 +1430,10 @@ struct InstructionParsers
 			}
 
 			l.flush();
+
+			if (externalReturnPointer.isNotEmpty())
+				rm.emitMultiLineCopy(externalReturnBlock, externalReturnPointer,
+					(int)state.currentTree.getProperty(InstructionPropertyIds::ReturnBlockSize));
 		}
 		else
 		{
