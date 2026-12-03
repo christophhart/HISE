@@ -67,9 +67,12 @@ Apple Silicon Debug build and separate-process replay succeeded:
 Logs from this run: `build-summary.log`, `build.log`, `export.log`, `verify.log`,
 and `smoke.log`. Generated projects, binaries, and logs are ignored.
 
-## Windows handoff
+## Windows verification
 
-Windows execution is pending. From the same checkout on Windows:
+The Windows Debug/x64 minimal-only runner built successfully. All eight smoke
+tests passed. Separate-process verification replayed 307 Windows-produced and
+307 macOS-produced v1 artifacts with zero failures and 91 documented skips.
+From the same checkout on Windows, repeat with:
 
 ```text
 python tools/snex_playground/buildandtest.py --build-minimal-runner
@@ -77,7 +80,6 @@ python tools/snex_playground/buildandtest.py --test-minimal-runner
 python tools/snex_playground/buildandtest.py --portable-verify --exe:tools/snex_minimal_runner/Builds/VisualStudio2026/x64/Debug/ConsoleApp/snex_minimal_runner.exe
 ```
 
-Build the full playground first if needed for smoke-test export. Report actual
-producer-specific counts; do not treat successful macOS consumption of Windows
-artifacts as verification of the Windows minimal executable. M1 and artifact v2
-have not been started.
+Build the full playground first if needed for smoke-test export. The Windows
+minimal executable has now replayed artifacts from both producers; this does
+not validate the future AST format. M1 and artifact v2 have not been started.
