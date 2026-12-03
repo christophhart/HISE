@@ -40,11 +40,6 @@ void MIR_NO_RETURN binaryError(MIR_error_type_t, const char* format, ...)
 	throw String(text);
 }
 
-void ignoreFinishError(MIR_error_type_t, const char*, ...)
-{
-	// MIR_read can stop inside a function; teardown must still release its partial module.
-}
-
 void* resolveImport(const char* label)
 {
 	if (currentImports != nullptr)
@@ -70,8 +65,9 @@ struct PortableMirRuntime::State
 	{
 		if (generatorStarted)
 			MIR_gen_finish(ctx);
-		MIR_set_error_func(ctx, ignoreFinishError);
-		MIR_finish(ctx);
+		// A failed MIR_read can leave an open function or module. Discard it without
+		// violating MIR's non-returning error callback contract during destruction.
+		_MIR_finish_incomplete(ctx);
 	}
 
 	MIR_context_t ctx = nullptr;

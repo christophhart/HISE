@@ -861,6 +861,14 @@ static void remove_all_modules (MIR_context_t ctx) {
   remove_module (ctx, &environment_module, FALSE);
 }
 
+/* HISE extension: an interrupted read has no valid function/module to finish or validate.
+   The partial items remain in all_modules and are released by normal context teardown. */
+void _MIR_finish_incomplete (MIR_context_t ctx) {
+  curr_func = NULL;
+  curr_module = NULL;
+  MIR_finish (ctx);
+}
+
 void MIR_finish (MIR_context_t ctx) {
   if (curr_func != NULL)
     MIR_get_error_func (ctx) (MIR_finish_error, "finish when function %s is not finished",

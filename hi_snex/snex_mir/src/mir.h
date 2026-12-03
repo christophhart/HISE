@@ -483,6 +483,8 @@ static inline MIR_context_t MIR_init (void) {
 }
 
 extern void MIR_finish (MIR_context_t ctx);
+/* HISE extension: discard a context after an interrupted read, including incomplete modules. */
+extern void _MIR_finish_incomplete (MIR_context_t ctx);
 
 extern MIR_module_t MIR_new_module (MIR_context_t ctx, const char *name);
 extern DLIST (MIR_module_t) * MIR_get_module_list (MIR_context_t ctx);
