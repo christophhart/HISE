@@ -145,3 +145,6 @@ hi_scripting/scripting/api/bx
 opencode.json
 tools/snex_playground/snex_playground_unittest.log
 tools/snex_playground/cdb_unittest.log
+tools/snex_minimal_runner/Builds/
+tools/snex_minimal_runner/JuceLibraryCode/
+tools/snex_minimal_runner/build-summary.log

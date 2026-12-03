@@ -325,8 +325,61 @@ def run_portable(mode, executable, selected_file):
     return 1 if failures or not tested else 0
 
 
+def build_minimal_runner():
+    directory = ROOT / "tools" / "snex_minimal_runner"
+    name = "snex_minimal_runner"
+    if sys.platform == "darwin":
+        projucer = ROOT / "JUCE" / "projucer" / "Projucer.app" / "Contents" / "MacOS" / "Projucer"
+    elif sys.platform == "win32":
+        projucer = ROOT / "JUCE" / "projucer" / "Projucer.exe"
+    else:
+        print("Supported platforms are Windows and macOS.", file=sys.stderr)
+        return 2
+    if not projucer.is_file():
+        print(f"Projucer not found: {projucer}", file=sys.stderr)
+        return 2
+    generated = subprocess.run(
+        [str(projucer), "--resave", str(directory / (name + ".jucer"))],
+        cwd=ROOT, capture_output=True, text=True, errors="replace",
+    )
+    if generated.returncode:
+        report_build_failure(generated.stdout + "\n" + generated.stderr)
+        return generated.returncode
+    if sys.platform == "darwin":
+        build_dir = directory / "Builds" / "MacOSX" / "build" / "Debug"
+        command = ["xcodebuild", "-project", str(directory / "Builds" / "MacOSX" / (name + ".xcodeproj")),
+                   "-target", name + " - ConsoleApp", "-configuration", "Debug", "-quiet",
+                   f"CONFIGURATION_BUILD_DIR={build_dir}", "build"]
+        executable = build_dir / name
+    else:
+        command = [str(find_msbuild()), str(directory / "Builds" / "VisualStudio2026" / (name + ".sln")),
+                   "/m", "/nologo", "/v:q", "/p:Configuration=Debug", "/p:Platform=x64"]
+        executable = directory / "Builds" / "VisualStudio2026" / "x64" / "Debug" / "ConsoleApp" / (name + ".exe")
+    print("Compiling minimal SNEX runner...", flush=True)
+    build = subprocess.run(command, cwd=directory, capture_output=True, text=True, errors="replace")
+    # Keep complete diagnostics inside the isolated checkout.
+    (directory / "build.log").write_text(build.stdout + "\n" + build.stderr, encoding="utf-8")
+    if build.returncode:
+        report_build_failure(build.stdout + "\n" + build.stderr)
+        return build.returncode
+    if not executable.is_file():
+        print(f"Minimal executable not found: {executable}", file=sys.stderr)
+        return 2
+    print(f"Compiled OK: {executable}")
+    return 0
+
+
 def main():
     options = sys.argv[1:]
+    if any(option in options for option in ("--build-minimal-runner", "--test-minimal-runner")):
+        if options == ["--build-minimal-runner"]:
+            return build_minimal_runner()
+        if options == ["--test-minimal-runner"]:
+            return subprocess.run(
+                [sys.executable, str(ROOT / "tools" / "snex_minimal_runner" / "test_runner.py")], cwd=ROOT,
+            ).returncode
+        print("Usage: buildandtest.py --build-minimal-runner|--test-minimal-runner", file=sys.stderr)
+        return 2
     portable_modes = [option for option in options if option in ("--portable-export", "--portable-verify")]
     portable_files = [option[len("--portable-file:"):] for option in options
                       if option.startswith("--portable-file:")]

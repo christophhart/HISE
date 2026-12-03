@@ -6,6 +6,35 @@ This directory contains the focused build-and-test loop for SNEX interpreter wor
 
 For work on the SNEX interpreter and this playground test suite, this workflow explicitly overrides the global repository rule that says not to compile or run tests. Agents working on these tests should use `buildandtest.py` to compile the SNEX playground and run its unit tests. This exception is limited to the SNEX playground workflow; it does not authorize building or testing other HISE targets.
 
+## Minimal binary-replay runner (M0)
+
+The scoped build exception also permits the separate `tools/snex_minimal_runner`
+CLI, built only through this workflow. It does not permit other HISE targets.
+The current checkout is the isolated workspace for this milestone. Do not commit
+or modify the existing playground project configuration.
+
+```text
+python3 tools/snex_playground/buildandtest.py --build-minimal-runner
+python3 tools/snex_playground/buildandtest.py --test-minimal-runner
+python3 tools/snex_playground/buildandtest.py --portable-verify --exe:tools/snex_minimal_runner/Builds/MacOSX/build/Debug/snex_minimal_runner
+```
+
+The build command resaves the runner's own `.jucer` with the bundled Projucer,
+then builds its Debug console target. Generated files and the complete
+`tools/snex_minimal_runner/build.log` stay inside the checkout. Project-level
+`HISE_INCLUDE_SNEX=0` and `HISE_MINIMAL_SNEX_RUNTIME=1` apply to C and C++ units.
+The runner accepts `--run --file:path.snob --entry:main --args:4`, plus optional
+`--channels:` and `--source:` checks. Exit status is 0 for success, 1 for an
+artifact/load/signature failure, and 2 for invalid CLI arguments or unreadable
+input. Relative paths resolve from the working directory. This is v1 trusted
+binary MIR replay, not the later portable AST validation policy.
+
+On Windows, use the same build command and pass the generated console executable
+under `Builds/VisualStudio2026/x64/Debug/ConsoleApp/` to `--portable-verify --exe:`.
+Cross-platform verification remains pending until it actually runs. See
+`tools/snex_minimal_runner/README.md` for the recorded M0 macOS results and smoke
+test coverage.
+
 ## Running the workflow
 
 From the repository root, run:
