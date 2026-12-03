@@ -701,6 +701,8 @@ public:
 
 	HiseJavascriptEngine *getScriptEngine();
 
+	SnexCallableObjectBase::RuntimeCallableList getRuntimeCallableList(const var& additionalObjects);
+
 	void logRuntimeError(const UriError& r);
 
 	void mergeCallbacksToScript(String &x, const String& sepString=String()) const;
@@ -814,9 +816,13 @@ protected:
 
 private:
 
+	void initialiseCompileTimeCallables();
+
 	ReferenceCountedArray<SnexSession> snexSessions;
 
 	std::unique_ptr<SnexCallableObjectBase::Factory> snexFactory;
+
+	SnexCallableObjectBase::RuntimeCallableList compileTimeCallables;
 
 	Array<PreprocessorFunction> preprocessorFunctions;
 	friend class ProjectImporter;

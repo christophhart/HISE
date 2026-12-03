@@ -640,8 +640,11 @@ SnexCallableObjectBase::RuntimeCallableList ApiClass::collectCallableSignatures(
 
 	for (const auto& b : bindableMethods)
 	{
-		String id = idToUse + "::" + b.first.toString();
-		list.push_back({ id, getCallableSignature(b.first) });
+		SnexCallableObjectBase::RuntimeCallable rb;
+		rb.classId = idToUse;
+		rb.methodName = b.first;
+		rb.callback = getCallableSignature(b.first);
+		list.push_back(rb);
 	}
 
 	return list;

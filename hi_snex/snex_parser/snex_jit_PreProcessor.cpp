@@ -567,33 +567,22 @@ void Preprocessor::findRuntimeMethodCalls(TextBlock& b)
 	{
 		if (p.matchesWithoutSkip(JitTokens::identifier))
 		{
-			NamespacedIdentifier parent(p.parseIdentifier());
+			SnexCallableObjectBase::RuntimeCallable lookFor;
+			lookFor.classId = p.parseIdentifier();
 
 			if (p.matchIf(JitTokens::dot))
 			{
 				if (p.matchesWithoutSkip(JitTokens::identifier))
 				{
-					auto methodName = parent.getChildId(p.parseIdentifier());
+					lookFor.methodName = p.parseIdentifier();
 
-					auto idx = availableRuntimeIds.indexOf(methodName);
-
-					if (isPositiveAndBelow(idx, availableRuntimeMethods.size()))
+					for (auto& f : availableRuntimeMethods)
 					{
-						auto used = availableRuntimeMethods[idx];
-
-						auto found = false;
-
-						for (auto f : usedRuntimeMethods)
+						if (lookFor == f)
 						{
-							if (f.first == used.first)
-							{
-								found = true;
-								break;
-							}
+							usedRuntimeMethods.push_back(f);
+							break;
 						}
-
-						if(!found)
-							usedRuntimeMethods.push_back(used);
 					}
 				}
 			}
@@ -898,9 +887,6 @@ void Preprocessor::addDefinitionsFromScope(const ExternalPreprocessorDefinition:
 void Preprocessor::setAvailableRuntimeMethods(const SnexCallableObjectBase::RuntimeCallableList& list)
 {
 	availableRuntimeMethods = list;
-
-	for (const auto& a : availableRuntimeMethods)
-		availableRuntimeIds.add(NamespacedIdentifier::fromString(a.first));
 }
 
 SnexCallableObjectBase::RuntimeCallableList Preprocessor::getUsedRuntimeMethods() const

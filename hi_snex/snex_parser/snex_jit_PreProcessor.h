@@ -110,8 +110,6 @@ struct Preprocessor
 private:
 
 	SnexCallableObjectBase::RuntimeCallableList availableRuntimeMethods;
-	Array<NamespacedIdentifier> availableRuntimeIds;
-
 	SnexCallableObjectBase::RuntimeCallableList usedRuntimeMethods;
 
 	Array<Identifier> availableLibraryNamespaces;

@@ -218,8 +218,8 @@ using polyName = className<NUM_POLYPHONIC_VOICES>;
 static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd) { return (Identifier(cd.uri) == getStaticId()) ? new ClassName(cd) : nullptr; } \
 ClassName(const CreateData& cd) {} \
 
-#define SN_HISESCRIPT_BEGIN struct _hs: public RuntimeDispatch { _hs(HardcodedSnexObject& parent) : RuntimeDispatch(parent) {};
-#define SN_HISESCRIPT_END } HiseScript { *this };
+#define SN_BEGIN_RUNTIME_CLASS(classIdInternal) struct classIdInternal: public RuntimeDispatch { classIdInternal(HardcodedSnexObject& parent) : RuntimeDispatch(parent) {};
+#define SN_END_RUNTIME_CLASS(classId) } classId { *this };
 
 #define SN_RUNTIME_DISPATCH_0(RT, name)							RT name() { return call<RT>(#name); };
 #define SN_RUNTIME_DISPATCH_1(RT, name, T1, P1)					RT name(T1 P1) { return call<RT, T1>(#name, P1); };

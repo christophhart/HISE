@@ -591,7 +591,7 @@ namespace ScriptingObjects
 		UriLocation baseLocation;
 		bool finalisedCalled = false;
 
-		void bindApiClassInternal(ApiClass* ac, const Identifier& methodName, const String& label);
+		void bindApiClassInternal(SnexCallableObjectBase::RuntimeCallable&& f);
 
 		struct CallbackWrapper;
 

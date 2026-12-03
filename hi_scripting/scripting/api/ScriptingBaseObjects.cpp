@@ -980,6 +980,21 @@ void ConstScriptingObject::gotoLocationWithDatabaseLookup()
 	}
 }
 
+void ConstScriptingObject::addRuntimeCallablesFromObjectList(SnexCallableObjectBase::RuntimeCallableList& list, const var& constObjectsInJSON)
+{
+	if (auto obj = constObjectsInJSON.getDynamicObject())
+	{
+		for (const auto& nv : obj->getProperties())
+		{
+			if (auto cso = dynamic_cast<ConstScriptingObject*>(nv.value.getObject()))
+			{
+				auto c = cso->collectCallableSignatures(nv.name);
+				list.insert(list.end(), c.begin(), c.end());
+			}
+		}
+	}
+}
+
 DynamicScriptingObject::DynamicScriptingObject(ProcessorWithScriptingContent* p):
 	ScriptingObject(p)
 {

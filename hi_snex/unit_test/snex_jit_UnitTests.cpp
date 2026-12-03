@@ -708,9 +708,9 @@ public:
 		};
 		ReferenceCountedObjectPtr<TestHardcodedCallable> hardcoded = new TestHardcodedCallable();
 		hardcoded->registerCallbacks();
-		snex::Callable runtimeCallable;
-		runtimeCallable.returnType = snex::Types::ID::Integer;
-		hardcoded->addRuntimeCallable("script", runtimeCallable);
+		SnexCallableObjectBase::RuntimeCallable rb;
+		rb.callback.returnType = snex::Types::ID::Integer;
+		hardcoded->addRuntimeCallable(rb);
 		expectEquals(hardcoded->getNumRuntimeBindings(), 1);
 		hardcoded->clearRuntimeCallables();
 		expectEquals(hardcoded->getNumRuntimeBindings(), 0);

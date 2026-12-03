@@ -8141,40 +8141,43 @@ void ScriptingObjects::ScriptSnexObject::bindCallback(String id, var callback)
 	{
 		if (auto cb = dynamic_cast<WeakCallbackHolder::CallableObject*>(callback.getObject()))
 		{
-			auto callable = cb->createCallable();
+			SnexCallableObjectBase::RuntimeCallable rb;
 
-			if (!callable.callback)
+			rb.classId = Identifier("HiseScript");
+			rb.methodName = Identifier(id);
+			rb.realtimeSafe = cb->isRealtimeSafe();
+			rb.callback = cb->createCallable();
+
+			if (!rb)
 			{
 				reportScriptError("Callback must be realtime safe and have a supported scalar signature");
 				return;
 			}
 
-			runtimeCallbacks.add(new RuntimeCallback(*this, callback, callable));
-			obj->addRuntimeCallable("HiseScript." + id, callable);
+			runtimeCallbacks.add(new RuntimeCallback(*this, callback, rb.callback));
+			obj->addRuntimeCallable(rb);
 		}
 	}
 }
 
 void ScriptingObjects::ScriptSnexObject::bindApiMethod(String classDotMethod)
 {
-	if (classDotMethod == "Buffer.createPooled")
+	SnexCallableObjectBase::RuntimeCallable lookFor;
+	lookFor.classId = classDotMethod.upToFirstOccurrenceOf(".", false, false);
+	lookFor.methodName = classDotMethod.fromFirstOccurrenceOf(".", false, false);
+
+	auto jp = dynamic_cast<JavascriptProcessor*>(getScriptProcessor());
+
+	for (auto& cb : jp->getRuntimeCallableList(var()))
 	{
-		if (!getScriptProcessor()->objectsCanBeCreated() || finalisedCalled)
+		if (cb == lookFor)
 		{
-			reportScriptError("Buffer.createPooled can only be bound during onInit before finalise()");
+			bindApiClassInternal(std::move(cb));
 			return;
 		}
-
-		obj->addRuntimeCallable(Identifier(classDotMethod), createBufferCallable().second);
-		return;
 	}
-
-	auto className = classDotMethod.upToFirstOccurrenceOf(".", false, false);
-	auto methodName = classDotMethod.fromFirstOccurrenceOf(".", false, false);
-	auto jp = dynamic_cast<JavascriptProcessor*>(getScriptProcessor());
-	auto ac = jp->getScriptEngine()->getRegisteredApiClass(Identifier(className));
-
-	bindApiClassInternal(ac, methodName, classDotMethod);
+	
+	reportScriptError("Can't resolve" + lookFor.getFunctionSignature());
 }
 
 void ScriptingObjects::ScriptSnexObject::autolinkApiMethods(var optionalObjectList)
@@ -8186,39 +8189,11 @@ void ScriptingObjects::ScriptSnexObject::autolinkApiMethods(var optionalObjectLi
 	if (finalisedCalled)
 		reportScriptError("You cannot bind API class methods after finalizing");
 
-	SnexCallableObjectBase::RuntimeCallableList fullList;
-
-	if(auto obj = optionalObjectList.getDynamicObject())
-	{
-		for (const auto& nv : obj->getProperties())
-		{
-			if (auto ac = dynamic_cast<ApiClass*>(nv.value.getObject()))
-			{
-				auto thisList = ac->collectCallableSignatures(nv.name);
-				fullList.insert(fullList.end(), thisList.begin(), thisList.end());
-			}
-			else
-			{
-				reportScriptError("not a API class");
-			}
-		}
-	}
-
 	auto jp = dynamic_cast<JavascriptProcessor*>(getScriptProcessor());
 
-	for (auto id : jp->getScriptEngine()->getRegisteredApiClasses())
-	{
-		if (auto ac = jp->getScriptEngine()->getRegisteredApiClass(id))
-		{
-			auto thisList = ac->collectCallableSignatures({});
-			fullList.insert(fullList.end(), thisList.begin(), thisList.end());
-		}
-	}
-
-	fullList.push_back(createBufferCallable());
+	auto fullList = jp->getRuntimeCallableList(optionalObjectList);
 
 	auto session = dynamic_cast<SnexSession*>(obj.get());
-
 	auto code = session->getUriContent(baseLocation.uri);
 
 	if (code.first)
@@ -8231,70 +8206,49 @@ void ScriptingObjects::ScriptSnexObject::autolinkApiMethods(var optionalObjectLi
 
 		for (auto l : usedList)
 		{
-			auto id = l.first.replace("::", ".");
-
-			if (obj->addRuntimeCallable(id, l.second))
+			if (obj->addRuntimeCallable(std::move(l)))
 			{
-				debugToConsole(dynamic_cast<Processor*>(getScriptProcessor()), "Autolink " + l.first);
+				debugToConsole(dynamic_cast<Processor*>(getScriptProcessor()), "Autolink " + l.getFunctionSignature());
 			}
 			else
 			{
-				debugToConsole(dynamic_cast<Processor*>(getScriptProcessor()), "Already linked: " + l.first);
+				debugToConsole(dynamic_cast<Processor*>(getScriptProcessor()), "Already linked: " + l.getFunctionSignature());
 			}
 		}
 	}
 #else
-
 	// ignore this here, the SNEX object should know about which functions to link by now...
-
 #endif
 }
 
 void ScriptingObjects::ScriptSnexObject::bindObjectMethod(var object, String objectDotMethod)
 {
-	auto className = objectDotMethod.upToFirstOccurrenceOf(".", false, false);
-	auto methodName = objectDotMethod.fromFirstOccurrenceOf(".", false, false);
+	SnexCallableObjectBase::RuntimeCallable lookFor;
+
+	lookFor.classId = objectDotMethod.upToFirstOccurrenceOf(".", false, false);
+	lookFor.methodName = objectDotMethod.fromFirstOccurrenceOf(".", false, false);
 	auto jp = dynamic_cast<JavascriptProcessor*>(getScriptProcessor());
-	auto ac = dynamic_cast<ConstScriptingObject*>(object.getObject());
-
-	bindApiClassInternal(ac, methodName, objectDotMethod);
-}
-
-std::pair<String, Callable> ScriptingObjects::ScriptSnexObject::createBufferCallable()
-{
-	auto jp = dynamic_cast<JavascriptProcessor*>(getScriptProcessor());
-	auto root = jp->getScriptEngine()->getRootObject();
-	auto factory = dynamic_cast<VariantBuffer::Factory*>(root->getProperty("Buffer").getObject());
-
-	if (factory == nullptr || obj == nullptr)
+	
+	if (auto ac = dynamic_cast<ConstScriptingObject*>(object.getObject()))
 	{
-		reportScriptError("Can't resolve Buffer factory for SNEX binding");
-		return {};
-	}
-
-	snex::Callable cb;
-	cb.returnType = snex::Types::ID::Block;
-	cb.addArgs(snex::Types::ID::Integer);
-	cb.thisObj = var(factory);
-	WeakReference<ScriptSnexObject> safeThis(this);
-	cb.callback = [safeThis](const var::NativeFunctionArgs& args)
-	{
-		if (safeThis == nullptr)
-			return var();
-
-		if (safeThis->getScriptProcessor()->getMainController_()->isInsideAudioRendering())
+		for (auto& cb : ac->collectCallableSignatures(lookFor.classId))
 		{
-			jassertfalse; // Pooled allocations belong in prepare, not in audio rendering.
-			return var();
+			if (lookFor == cb)
+			{
+				bindApiClassInternal(std::move(cb));
+				return;
+			}
 		}
 
-		return VariantBuffer::Factory::createPooled(args);
-	};
-
-	return { "Buffer::createPooled", cb };
+		reportScriptError("Can't resolve " + lookFor.getFunctionSignature());
+	}
+	else
+	{
+		reportScriptError("object argument is not a scripting object");
+	}
 }
 
-void ScriptingObjects::ScriptSnexObject::bindApiClassInternal(ApiClass* ac, const Identifier& methodName, const String& label)
+void ScriptingObjects::ScriptSnexObject::bindApiClassInternal(SnexCallableObjectBase::RuntimeCallable&& f)
 {
 	if (!getScriptProcessor()->objectsCanBeCreated())
 		reportScriptError("binding API class methods can only be done during onInit");
@@ -8302,28 +8256,7 @@ void ScriptingObjects::ScriptSnexObject::bindApiClassInternal(ApiClass* ac, cons
 	if (finalisedCalled)
 		reportScriptError("You cannot bind API class methods after finalizing");
 
-	if (ac == nullptr)
-		reportScriptError("Can't resolve class from object or `Class.method` string");
-
-	if (ac != nullptr)
-	{
-		int index = -1;
-		int numArgs = -1;
-
-		if (ac->getIndexAndNumArgsForFunction(methodName, index, numArgs))
-		{
-			auto cb = ac->getCallableSignature(methodName);
-
-			if(cb.callback)
-			{
-				obj->addRuntimeCallable(Identifier(label), cb);
-			}
-			else
-			{
-				reportScriptError("This function does not provide a callable signature");
-			}
-		}
-	}
+	obj->addRuntimeCallable(f);
 }
 
 void ScriptingObjects::ScriptSnexObject::finalise()

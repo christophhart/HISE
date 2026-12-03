@@ -1190,6 +1190,8 @@ struct ScriptingObjects::ScriptSnexObject::Diagnostics : public LightweightDiagn
 
     private:
 
+        SnexCallableObjectBase::RuntimeCallableList runtimeMethods;
+
         Identifier id;
         snex::Callable::Signature sig;
 

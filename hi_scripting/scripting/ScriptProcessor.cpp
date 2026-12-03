@@ -878,6 +878,16 @@ DebugSession* JavascriptProcessor::getDebugSession()
 HiseJavascriptEngine* JavascriptProcessor::getScriptEngine()
 { return scriptEngine; }
 
+SnexCallableObjectBase::RuntimeCallableList JavascriptProcessor::getRuntimeCallableList(const var& additionalObjects)
+{
+	SnexCallableObjectBase::RuntimeCallableList list;
+	
+	list.insert(list.end(), compileTimeCallables.begin(), compileTimeCallables.end());
+	ConstScriptingObject::addRuntimeCallablesFromObjectList(list, additionalObjects);
+
+	return list;
+}
+
 void JavascriptProcessor::logRuntimeError(const UriError & r)
 {
 	auto p = dynamic_cast<Processor*>(this);
@@ -1348,6 +1358,36 @@ UriError JavascriptProcessor::compileInternal()
 	return {};
 }
 
+void JavascriptProcessor::initialiseCompileTimeCallables()
+{
+	compileTimeCallables.clear();
+
+	for (auto id : getScriptEngine()->getRegisteredApiClasses())
+	{
+		auto l = getScriptEngine()->getRegisteredApiClass(id)->collectCallableSignatures(Identifier());
+		compileTimeCallables.insert(compileTimeCallables.end(), l.begin(), l.end());
+	}
+
+	{
+		SnexCallableObjectBase::RuntimeCallable bf;
+		bf.realtimeSafe = false;
+		bf.classId = Identifier("Buffer");
+		bf.methodName = "createPooled";
+		bf.callback.returnType = snex::Types::ID::Block;
+		bf.callback.addArgs(snex::Types::ID::Integer);
+
+		auto root = getScriptEngine()->getRootObject();
+		auto factory = dynamic_cast<VariantBuffer::Factory*>(root->getProperty("Buffer").getObject());
+		bf.callback.thisObj = var(factory);
+		bf.callback.callback = [](const var::NativeFunctionArgs& args)
+		{
+			return VariantBuffer::Factory::createPooled(args);
+		};
+
+		compileTimeCallables.push_back(std::move(bf));
+	}
+}
+
 void JavascriptProcessor::initialiseEngine()
 {
 	if (engineInitialised)
@@ -1367,6 +1407,8 @@ void JavascriptProcessor::initialiseEngine()
 	registerCallbacks();
 
 	setExecutor(scriptEngine);
+
+	initialiseCompileTimeCallables();
 
 	engineInitialised = true;
 }

@@ -66,6 +66,13 @@ struct Callable
 		std::array<Types::ID, NumMaxArguments> args;
 	};
 
+	Callable()
+	{
+		for (auto& a : args)
+			a = Types::ID::Dynamic;
+	}
+	
+
 	/** parses a std::function<T> like syntax `int(double,int)` to a callable signature. */
 	static Signature parseSignature(const String& s);
 
@@ -139,7 +146,7 @@ struct Callable
 	var::NativeFunction callback;
 	var thisObj;
 
-	Types::ID returnType;
+	Types::ID returnType = Types::ID::Dynamic;
 
 	static bool isValidCallableTree(const UriLocationTree& tree);
 
@@ -167,7 +174,30 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 {
 	struct Holder;
 
-	using RuntimeCallableList = std::vector<std::pair<String, Callable>>;
+	struct RuntimeCallable
+	{
+		bool operator==(const RuntimeCallable& other) const
+		{
+			return classId == other.classId &&
+				   methodName == other.methodName;
+		}
+
+		operator bool() const { return (bool)callback.callback; }
+
+		String getFunctionSignature() const
+		{
+			String s;
+			s << classId.toString() << "." << methodName.toString();
+			return callback.toSignature().getFunctionSignature(s);
+		}
+
+		bool realtimeSafe = true;
+		Identifier classId;
+		Identifier methodName;
+		Callable callback;
+	};
+
+	using RuntimeCallableList = std::vector<RuntimeCallable>;
 
 	/** This is passed to any static SnexCallableObjectBase::Ptr T::create() function. */
 	struct CreateData
@@ -234,7 +264,7 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		Restrictions: native types only (for now), up to 3 arguments.
 	*/
-	bool addRuntimeCallable(const Identifier& id, const Callable& f);
+	bool addRuntimeCallable(const RuntimeCallable& f);
 
 	/** Complete runtime binding setup; backend sessions compile SNEX at this point. */
 	virtual void finaliseRuntimeCallables() {};
@@ -360,7 +390,7 @@ protected:
 	virtual void registerCallbacks() = 0;
 
 	std::vector<std::pair<Identifier, Callable>> functionMap;
-	std::vector<std::pair<Identifier, Callable>> runtimeCallables;
+	RuntimeCallableList runtimeCallables;
 
 	uint64 compileCounter = 1;
 
@@ -393,9 +423,9 @@ protected:
 		{
 			for (auto& f : parent.runtimeCallables)
 			{
-				if (f.first == id)
+				if (f.methodName == id)
 				{
-					auto& cb = f.second;
+					auto& cb = f.callback;
 
 					if constexpr (std::is_same<void, RT>())
 						Callable::callStatic<RT, Ts...>(&cb, args...);

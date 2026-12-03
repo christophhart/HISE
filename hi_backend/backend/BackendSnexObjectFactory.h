@@ -158,12 +158,9 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 
 			if (!runtimeCallables.empty())
 			{
-				for (auto& item : runtimeCallables)
+				for (const auto& item : runtimeCallables)
 				{
-					auto id = NamespacedIdentifier::fromString(item.first.toString().replace(".", "::"));
-
-					// all callables must be funneled through the `Class.method` syntax
-					jassert(!id.isExplicit());
+					auto id = NamespacedIdentifier(item.classId).getChildId(item.methodName);
 
 					auto found = false;
 
@@ -171,7 +168,7 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 					{
 						if (c->getClassName() == id.getParent())
 						{
-							c->registerCallable(id.id, item.second);
+							c->registerCallable(item.methodName, item.callback);
 							found = true;
 							break;
 						}
@@ -180,7 +177,7 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 					if (!found)
 					{
 						auto newClass = new HiseScriptFunctionClass(id.getParent());
-						newClass->registerCallable(id.id, item.second);
+						newClass->registerCallable(item.methodName, item.callback);
 						newClasses.add(newClass);
 					}
 				}
@@ -256,12 +253,16 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 				b.addEmptyLine();
 				b.addComment("End of copied SNEX code" + classId, Base::CommentType::FillTo80Light);
 
-				b << "SN_HISESCRIPT_BEGIN";
+				
 
 				for (auto cb : runtimeCallables)
 				{
-					int numArgs = cb.second.getNumArguments();
-					auto isVoid = cb.second.returnType == Types::ID::Void;
+					String x;
+					x << "SN_BEGIN_RUNTIME_CLASS(_" << cb.classId.toString() << ");";
+					b << x;
+
+					int numArgs = cb.callback.getNumArguments();
+					auto isVoid = cb.callback.returnType == Types::ID::Void;
 
 					String defName = "SN_RUNTIME_DISPATCH_";
 
@@ -273,14 +274,14 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 					StringArray args;
 
 					if (!isVoid)
-						args.add(cb.second.returnType == Types::ID::Block ?
-							"snex::block" : Types::Helpers::getCppTypeName(cb.second.returnType));
+						args.add(cb.callback.returnType == Types::ID::Block ?
+							"snex::block" : Types::Helpers::getCppTypeName(cb.callback.returnType));
 
-					args.add(cb.first.toString());
+					args.add(cb.methodName.toString());
 
 					for (int i = 0; i < numArgs; i++)
 					{
-						auto t = cb.second.getArgumentTypes()[i];
+						auto t = cb.callback.getArgumentTypes()[i];
 						auto tid = t == Types::ID::Block ? "snex::block" : Types::Helpers::getCppTypeName(t);
 						auto pn = Types::Helpers::getTypeCharAsString(t) + String(i + 1);
 
@@ -289,11 +290,13 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 					}
 
 					Macro(b, defName, args, true);
+
+					x = "";
+					x << "SN_END_RUNTIME_CLASS(" << cb.classId << ")";
+					b << x;
+					b.addEmptyLine();
 				}
 
-				b << "SN_HISESCRIPT_END";
-
-				b.addEmptyLine();
 				b << "void registerCallbacks() override";
 
 				StatementBlock sb(b);

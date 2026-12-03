@@ -148,7 +148,7 @@ public:
 
 	void gotoLocationWithDatabaseLookup();
 
-	
+	static void addRuntimeCallablesFromObjectList(SnexCallableObjectBase::RuntimeCallableList& list, const var& constObjectsInJSON);
 
 private:
 

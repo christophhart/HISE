@@ -277,15 +277,18 @@ var SnexCallableObjectBase::call(const Identifier& id, const var::NativeFunction
 	return var();
 }
 
-bool SnexCallableObjectBase::addRuntimeCallable(const Identifier& id, const Callable& f)
+bool SnexCallableObjectBase::addRuntimeCallable(const RuntimeCallable& newCallable)
 {
-	for (const auto& f : runtimeCallables)
+	for (auto& f : runtimeCallables)
 	{
-		if (f.first == id)
+		if (f == newCallable)
+		{
+			f = newCallable;
 			return false;
+		}
 	}
 
-	runtimeCallables.push_back({ id, f });
+	runtimeCallables.push_back(newCallable);
 	return true;
 }
 
