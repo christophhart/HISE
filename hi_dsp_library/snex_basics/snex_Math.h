@@ -145,11 +145,11 @@ return b1; \
     constexpr static double FORTYTWO = 42.0; // just for unit test purposes, the other ones choke because of
     // String conversion imprecisions...
     
-    /** Calculates the sign of a number. */
-	static constexpr double sign(double value) { return (double)(value >= 0.0) * 2.0 - 1.0; };
+    /** Returns -1 or +1 for nonzero numbers, preserving signed zero and NaN. */
+	static constexpr double sign(double value) { return value > 0.0 ? 1.0 : value < 0.0 ? -1.0 : value; };
         
-    /** Calculates the absolute value of a number. */
-	static constexpr double abs(double value) { return value * sign(value); };
+    /** Floating absolute value, including positive zero for either input zero. */
+	static forcedinline double abs(double value) { return std::fabs(value); };
         
     /** Rounds the value to the next multiple of 1. */
 	static forcedinline double round(double value) { return roundf((float)value); };
@@ -166,8 +166,8 @@ return b1; \
     /** Generates a double precision random number. */
 	static forcedinline double randomDouble() { return Random::getSystemRandom().nextDouble(); };
 
-	static constexpr float sign(float value) { return value > 0.0f ? 1.0f : -1.0f; };
-	static constexpr float abs(float value) { return value * sign(value); };
+	static constexpr float sign(float value) { return value > 0.0f ? 1.0f : value < 0.0f ? -1.0f : value; };
+	static forcedinline float abs(float value) { return std::fabs(value); };
 	static forcedinline float round(float value) { return roundf((float)value); };
 	static forcedinline float range(float value, float lower, float upper) { return jlimit<float>(lower, upper, value); };
 	static constexpr float min(float value1, float value2) { return jmin<float>(value1, value2); };

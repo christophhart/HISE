@@ -335,6 +335,22 @@ MathFunctions::MathFunctions(bool addInlinedFunctions, ComplexType::Ptr blockTyp
 
 	for (auto& f : functions)
 	{
+		if (f->id.getIdentifier() == Identifier("wrap"))
+		{
+			f->inliner = Inliner::createHighLevelInliner(f->id, [](InlineData* b)
+			{
+				cppgen::Base c;
+#if SNEX_WRAP_ALL_NEGATIVE_INDEXES
+				// Signed remainder lets the negative branch avoid an opaque Math.abs call.
+				// Integer fmod expands to %, while floating fmod retains its native implementation.
+				c << "auto w = Math.fmod(value, limit);";
+				c << "return value >= 0 ? w : Math.fmod(limit + w, limit);";
+#else
+				c << "return Math.fmod(value + limit, limit);";
+#endif
+				return SyntaxTreeInlineParser(b, { "value", "limit" }, c).flush();
+			});
+		}
 		if (f->id.getIdentifier() == Identifier("fmod") && f->returnType == Types::ID::Integer)
 		{
 			f->inliner = Inliner::createHighLevelInliner(f->id, [](InlineData* b)
@@ -770,48 +786,52 @@ juce::Result MathFunctions::Inliners::sign(InlineData* d_)
 
 	ARGS(0)->loadMemoryIntoRegister(cc);
 
-	auto pb = cc.newLabel();
-	auto nb = cc.newLabel();
-
 	IF_(float)
 	{
 		auto input = FP_REG_R(ARGS(0));
-		auto t = FP_REG_W(d->target);
-        
-        auto cv = Data128::fromF32(-1.0f, 1.0f);
-        
-        auto mem = cc.newConst(ConstPoolScope::kGlobal, cv.getData(), cv.size());
-		auto i = cc.newGpq();
-		auto r2 = cc.newGpq();
+		auto target = FP_REG_W(d->target);
 		auto zero = cc.newXmmSs();
+		auto negative = cc.newLabel();
+		auto finished = cc.newLabel();
+		const float one = 1.0f, minusOne = -1.0f;
+		auto positiveValue = cc.newConst(ConstPoolScope::kGlobal, &one, sizeof(one));
+		auto negativeValue = cc.newConst(ConstPoolScope::kGlobal, &minusOne, sizeof(minusOne));
 
+		cc.movss(target, input);
 		cc.xorps(zero, zero);
-		cc.xor_(i, i);
 		cc.ucomiss(input, zero);
-		cc.seta(i.r8());
-		cc.lea(r2, mem);
-		cc.movss(t, x86::ptr(r2, i, 2, 0, 4));
+		// Preserve the original value for unordered comparisons and either signed zero.
+		cc.jp(finished);
+		cc.je(finished);
+		cc.jb(negative);
+		cc.movss(target, positiveValue);
+		cc.jmp(finished);
+		cc.bind(negative);
+		cc.movss(target, negativeValue);
+		cc.bind(finished);
 	}
 	IF_(double)
 	{
 		auto input = FP_REG_R(ARGS(0));
-		auto t = FP_REG_W(d->target);
-        
-        auto cv = Data128::fromF64(-1.0, 1.0);
-        
-        jassert(cv.size() == 16);
-        
-		auto mem = cc.newConst(ConstPoolScope::kGlobal, cv.getData(), cv.size());
-		auto i = cc.newGpq();
-		auto r2 = cc.newGpq();
+		auto target = FP_REG_W(d->target);
 		auto zero = cc.newXmmSd();
+		auto negative = cc.newLabel();
+		auto finished = cc.newLabel();
+		const double one = 1.0, minusOne = -1.0;
+		auto positiveValue = cc.newConst(ConstPoolScope::kGlobal, &one, sizeof(one));
+		auto negativeValue = cc.newConst(ConstPoolScope::kGlobal, &minusOne, sizeof(minusOne));
 
+		cc.movsd(target, input);
 		cc.xorps(zero, zero);
-		cc.xor_(i, i);
 		cc.ucomisd(input, zero);
-		cc.seta(i.r8());
-		cc.lea(r2, mem);
-		cc.movsd(t, x86::ptr(r2, i, 3, 0, 8));
+		cc.jp(finished);
+		cc.je(finished);
+		cc.jb(negative);
+		cc.movsd(target, positiveValue);
+		cc.jmp(finished);
+		cc.bind(negative);
+		cc.movsd(target, negativeValue);
+		cc.bind(finished);
 	}
 
 	return Result::ok();

@@ -132,6 +132,9 @@ struct IndexBuilder : public TemplateClassBuilder
 
 		bool checkBoundsOnAssign() const;
 
+		/** The requested flag, including dynamic-bound types where the effective check is disabled. */
+		bool checkOnAssignRequested() const { return getIndexTypeParameter(1).constant != 0; }
+
 		String getWithCast(const String& v, Types::ID t = Types::ID::Void) const;
 
 		String getTypedLiteral(int v, Types::ID t = Types::ID::Void) const
