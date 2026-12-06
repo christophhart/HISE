@@ -1,3 +1,4 @@
+#include "snex_jit_SnexCppConverter.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -30,11 +31,12 @@
 *   ===========================================================================
 */
 
-namespace snex
-{
-namespace cppgen
-{
-SnexCppConverter::SnexCppConverter(const juce::String& source_) :
+namespace snex {
+namespace cppgen {
+
+
+SnexCppConverter::SnexCppConverter(const UriLocation& baseLocation_, const juce::String& source_) :
+	baseLocation(baseLocation_),
 	source(source_)
 {}
 
@@ -60,5 +62,82 @@ juce::String SnexCppConverter::createCode() const
 	result << juce::String(cursor, tokens.p);
 	return result;
 }
+
+std::pair<bool, String> SnexCppConverter::getUriContent(const String& uri) const
+{
+	if (uri == baseLocation.uri)
+		return { true, source };
+	else
+		return { false, String() };
+}
+
+void SnexCppConverter::setRuntimeCallables(const SnexCallableObjectBase::RuntimeCallableList& list)
+{
+	runtimeCallables = list;
+}
+
+std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob()
+{
+	Diagnostics::Source s;
+	s.code = source;
+	s.baseLocation = baseLocation;
+	s.numChannels = 2;
+
+	
+
+	GlobalScope gs;
+	gs.setUriClasses(this, nullptr, baseLocation);
+	
+	if (!runtimeCallables.empty())
+	{
+		Preprocessor pp(s.code);
+		pp.setAvailableRuntimeMethods(runtimeCallables);
+		pp.process();
+		runtimeCallables = pp.getUsedRuntimeMethods();
+	}
+
+	gs.addRuntimeCallables(runtimeCallables);
+
+	Compiler c(gs);
+
+	StringArray libraryList;
+
+	try {
+		auto libraries = SnexObjectDatabase::parseIncludes(c, s.numChannels, s.code, true);
+
+		for (auto lib : libraries)
+			libraryList.add(lib->getFactoryId().toString());
+
+		SnexObjectDatabase::registerObjects(c, s.numChannels, libraries);
+	}
+	catch (UriError& e)
+	{
+		e.sourceType = UriError::SourceType::Include;
+		return { e, MemoryBlock() };
+	}
+
+	auto optimizations = gs.getOptimizationPassList();
+
+	
+
+	c.setUseInterpreter(false);
+	auto obj = c.compileJitObject(s.code);
+
+	if (!c.getCompileResult().wasOk())
+	{
+		auto il = getErrorList(SourceType::Include);
+		auto cl = getErrorList(SourceType::Compilation);
+	}
+
+	MemoryBlock output;
+
+	auto ok = snex::mir_runtime::PortableMirExporter::write(c, obj, c.getLastCompiledCode(), optimizations, libraryList, s.numChannels, output);
+
+	if (ok.wasOk())
+		return { UriError::ok(), output };
+	else
+		return { UriError::fromResult(ok, this), MemoryBlock() };
+}
+
 }
 }

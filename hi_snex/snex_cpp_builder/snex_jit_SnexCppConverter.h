@@ -37,15 +37,28 @@ namespace snex
 namespace cppgen
 {
 /** Converts SNEX source into C++ source without changing identifiers or comments. */
-class SnexCppConverter
+class SnexCppConverter: public UriErrorLogger
 {
 public:
-	explicit SnexCppConverter(const juce::String& source);
+	SnexCppConverter(const UriLocation& baseLocation, const juce::String& source);
 
-	juce::String createCode() const;
+	String createCode() const;
+
+	std::pair<UriError, MemoryBlock> createSnob();
+
+	String getUriProcessorId() const override { return baseLocation.processorId; }
+	std::pair<bool, String> getUriContent(const String& uri) const override;
+
+	void handleAsyncUpdate() override {};
+
+	void setRuntimeCallables(const SnexCallableObjectBase::RuntimeCallableList& list);
 
 private:
-	juce::String source;
+
+	SnexCallableObjectBase::RuntimeCallableList runtimeCallables;
+
+	UriLocation baseLocation;
+	String source;
 };
 }
 }

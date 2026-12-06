@@ -209,7 +209,7 @@ String SnexSessionExporter::createCppCode(SnexSession::Ptr session) const
 		b.addEmptyLine();
 		b.addComment("Begin of copied SNEX code" + classId, Base::CommentType::FillTo80Light);
 
-		cppgen::SnexCppConverter converter(source.code);
+		cppgen::SnexCppConverter converter(session->getBaseLocation(), source.code);
 
 		b << converter.createCode();
 

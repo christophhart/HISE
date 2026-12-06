@@ -778,7 +778,7 @@ public:
 			"/* bool */ const char* label = \"bool\";";
 		const String expected = "int enabled = true; int boolFlag = 1; int intFlag = 2; // bool\n"
 			"/* bool */ const char* label = \"bool\";";
-		expectEquals(snex::cppgen::SnexCppConverter(source).createCode(), expected);
+		expectEquals(snex::cppgen::SnexCppConverter({}, source).createCode(), expected);
 
 		beginTest("Callable wrapper usage count");
 		struct TestCallableObject : public snex::SnexCallableObjectBase
