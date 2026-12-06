@@ -30,14 +30,15 @@
 *   ===========================================================================
 */
 
+#if !HISE_NO_GUI_TOOLS
+
 #include "../hi_dsp_library/hi_dsp_library.h"
 #include "hi_tools.h"
 
-#include "hi_dev/UriLocation.cpp"
 
-#if !HISE_NO_GUI_TOOLS
+
+
 #include "hi_dev/CodeEditorApiBase.cpp"
-#endif
 
 #if HISE_INCLUDE_PROFILING_TOOLKIT
 #include "hi_dev/DebugProfileTools.cpp"
@@ -48,8 +49,6 @@
 #include "hi_dev/DebugSessionManager.cpp"
 #include "hi_dev/DebugSession.cpp"
 #endif
-
-#if !HISE_NO_GUI_TOOLS
 
 #include "hi_dev/TextDiff.cpp"
 
@@ -70,4 +69,5 @@
 #if HISE_INCLUDE_RLOTTIE
 #include "hi_dev/RLottieDevComponent.cpp"
 #endif
+
 #endif

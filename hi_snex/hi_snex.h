@@ -133,6 +133,7 @@ Set to 1 if you want the memory address to be included in the data dump string.
 #endif
 
 #include "../hi_lac/hi_lac.h"
+#include "../hi_zstd/hi_zstd.h"
 #include "../hi_dsp_library/hi_dsp_library.h"
 
 
