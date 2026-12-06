@@ -11,8 +11,9 @@ binding, project/plugin export, artifact compatibility, and the minimal
 runtime's new scanner/lowering dependencies. Update this roadmap, its
 acceptance criteria, and tests for the final AST format before resuming work;
 do not assume the binary loader, scanner exclusion, or old artifact semantics
-still apply. Keep the existing binary-MIR implementation as the functional
-baseline during the migration.
+still apply. Production now uses shared LoweringInput in SNOB v2/LINP schema 6;
+the binary-MIR artifact implementation has been removed. The migration plan
+contains current macOS results and the remaining Windows/cross-OS gate.
 
 ## Goal
 
