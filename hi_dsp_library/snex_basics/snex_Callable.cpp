@@ -365,6 +365,28 @@ void SnexCallableObjectBase::linkTo(ExternalData::DataType type, ExternalDataHol
 		holder->linkTo(type, src, srcIndex, dstIndex);
 }
 
+bool SnexCallableObjectBase::forEachFunction(const std::function<bool(const std::pair<Identifier, Callable>&)>& f) const
+{
+	for (const auto& fm : functionMap)
+	{
+		if (f(fm))
+			return true;
+	}
+
+	return false;
+}
+
+bool SnexCallableObjectBase::forEachRuntimeCallable(const std::function<bool(const RuntimeCallable&)>& f) const
+{
+	for (const auto& r : runtimeCallables)
+	{
+		if (f(r))
+			return true;
+	}
+
+	return false;
+}
+
 } // namespace snex
 
 

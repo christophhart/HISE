@@ -644,8 +644,120 @@ public:
 #endif
 	}
 
+	void testCppExporter()
+	{
+		beginTest("testing C++ exporter");
+
+		using List = ReferenceCountedArray<SnexSession>;
+
+		auto code = [](const String& s, const SnexCallableObjectBase::RuntimeCallableList& callables) -> List
+		{
+			List l;
+			Value v;
+			v.setValue(s);
+			std::unique_ptr<SnexSession::CodeProvider> ptr;
+			ptr.reset(new SnexSession::ValueCodeProvider(v, "test.h", "myInstance"));
+			l.add(new SnexSession("Test", std::move(ptr)));
+
+			for (auto cb : callables)
+				l.getFirst()->addRuntimeCallable(cb);
+
+			l.getFirst()->finaliseRuntimeCallables();
+
+			return l;
+		};
+
+		auto makeCallable = [](const String& classDotMethod, const String& signature) -> SnexCallableObjectBase::RuntimeCallable
+		{
+			SnexCallableObjectBase::RuntimeCallable rb;
+			auto sig = Callable::parseSignature(signature);
+			rb.classId = classDotMethod.upToFirstOccurrenceOf(".", false, false);
+			rb.methodName = classDotMethod.fromFirstOccurrenceOf(".", false, false);
+			rb.callback.fillSignature(sig);
+
+			rb.callback.callback = [](const var::NativeFunctionArgs& a) -> var
+			{
+				return var(0);
+			};
+
+			return rb;
+		};
+
+		snex::cppgen::SnexSessionExporter exporter;
+
+		//auto coll = exporter.createCppCode(code("int main() { return 12; }", {}));
+		//DBG(coll.dump());
+
+		auto sn = code("int test(int input){ Runtime.callTest2(1.0, 5, 4.0f); return Runtime.callTest(input) + OtherClass.callTest3(1.0); }", 
+			           { makeCallable("Runtime.callTest", "int(int)") ,
+						 makeCallable("OtherClass.callTest3", "int(double)"),
+					     makeCallable("Runtime.callTest2", "void(double, int, float)") });
+
+		DBG(exporter.createCppCode(sn).dump());
+
+		struct myInstance : public snex::HardcodedSnexObject
+		{
+			SN_CREATE_CALLABLE(myInstance, "test.h");
+
+			// Begin of copied SNEX codemyInstance ---------------------------------------------------------
+
+			int test(int input) { Runtime.callTest2(1.0, 5, 4.0f); return Runtime.callTest(input) + OtherClass.callTest3(1.0); }
+
+			// End of copied SNEX codemyInstance -----------------------------------------------------------
+
+			SN_BEGIN_RUNTIME_CLASS(_OtherClass);
+			SN_RUNTIME_DISPATCH_1(0, int, callTest3, double, d1);
+			SN_END_RUNTIME_CLASS(OtherClass);
+
+			SN_BEGIN_RUNTIME_CLASS(_Runtime);
+			SN_RUNTIME_DISPATCH_VOID_3(0, callTest2, double, d1, int, i2, float, f3);
+			SN_RUNTIME_DISPATCH_1(1, int, callTest, int, i1);
+			SN_END_RUNTIME_CLASS(Runtime);
+
+			// virtual registration overrides --------------------------------------------------------------
+
+			void registerCallbacks() override
+			{
+				registerCallback<int, int>(SN_CALLABLE_THIS_1(test));
+			}
+
+			void finaliseRuntimeCallables() override
+			{
+				OtherClass.buildIndexes({ "callTest3" });
+				Runtime.buildIndexes({ "callTest2", "callTest" });
+			}
+		};
+
+
+		struct FrontendFactory : public SnexCallableObjectBase::Factory
+		{
+			void registerTypes() override
+			{
+				registerType<myInstance>();
+			}
+		};
+
+		auto fn = std::make_unique<FrontendFactory>();
+		fn->registerTypes();
+
+		SnexCallableObjectBase::CreateData cd;
+		cd.instanceId = "myInstance";
+		cd.uri = "test.h";
+		cd.owner = nullptr;
+		auto obj = fn->create(cd);
+
+		obj->addRuntimeCallable(makeCallable("Runtime.callTest", "int(int)"));
+		obj->finaliseRuntimeCallables();
+
+		var args(12);
+		auto v = (int)obj->call("test", var::NativeFunctionArgs(var(), &args, 1));
+		int x = 90;
+	}
+
 	void runTest() override
 	{
+		testCppExporter();
+
 		try {
 		if (group != Group::Integration)
 		{

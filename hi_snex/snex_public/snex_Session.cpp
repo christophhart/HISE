@@ -80,6 +80,70 @@ void SnexSession::clearRuntimeCallables()
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Runtime);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Debug);
 	refreshBreakpointAttachments();
+
+	for (auto s : hiseRuntimeClasses)
+		getGlobalScope().deregisterObject(s);
+
+	hiseRuntimeClasses.clear();
+
+	runtimeCallablesFinalised = false;
+}
+
+void SnexSession::finaliseRuntimeCallables()
+{
+	if (runtimeCallablesFinalised)
+		return;
+
+	ReferenceCountedArray<HiseScriptFunctionClass> newClasses;
+
+	if (!runtimeCallables.empty())
+	{
+		for (const auto& item : runtimeCallables)
+		{
+			auto id = NamespacedIdentifier(item.classId).getChildId(item.methodName);
+
+			auto found = false;
+
+			for (auto c : newClasses)
+			{
+				if (c->getClassName() == id.getParent())
+				{
+					c->registerCallable(item.methodName, item.callback);
+					found = true;
+					break;
+				}
+			}
+
+			if (!found)
+			{
+				auto newClass = new HiseScriptFunctionClass(id.getParent());
+				newClass->registerCallable(item.methodName, item.callback);
+				newClasses.add(newClass);
+			}
+		}
+	}
+
+	for (auto c : newClasses)
+	{
+		hiseRuntimeClasses.add(c->getClassName());
+		c->addToGlobalScope(getGlobalScope());
+	}
+
+	newClasses.clear();
+
+	auto ok = compileFromSource();
+
+	if (!ok.wasOk())
+	{
+		for (auto c : hiseRuntimeClasses)
+			getGlobalScope().deregisterObject(c);
+
+		hiseRuntimeClasses.clear();
+
+		throw convertToUriError(ok);
+	}
+
+	runtimeCallablesFinalised = true;
 }
 
 std::pair<bool, String> SnexSession::getUriContent(const String& uri) const

@@ -169,6 +169,8 @@ using String = juce::String;
 #include "snex_components/snex_JitPlayground.cpp"
 #include "snex_components/snex_SnexSessionEditor.cpp"
 
+#include "snex_cpp_builder/snex_jit_SnexSessionExporter.cpp"
+
 #endif
 
 #if HISE_MINIMAL_SNEX_RUNTIME

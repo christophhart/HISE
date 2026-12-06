@@ -113,6 +113,8 @@ struct NamespacedIdentifier
 {
 	explicit NamespacedIdentifier(const Identifier& id)
 	{
+		// if you hit this the normal path resolving won't work!
+		jassert(!id.toString().contains("::"));
 		add(id);
 	}
 

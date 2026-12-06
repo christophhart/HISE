@@ -294,9 +294,9 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		CallWrapper(CallWrapper&&) = delete;
 		CallWrapper& operator=(CallWrapper&&) = delete;
 
-		void setObject(SnexCallableObjectBase::Ptr b)
+		void setObject(SnexCallableObjectBase* b)
 		{
-			if (obj.get() == b.get())
+			if (obj.get() == b)
 				return;
 
 			if (obj != nullptr)
@@ -384,6 +384,9 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		mutable Array<uint64> lastCompileCounter;
 	};
 
+	bool forEachFunction(const std::function<bool(const std::pair<Identifier, Callable>&)>& f) const;
+	bool forEachRuntimeCallable(const std::function<bool(const RuntimeCallable&)>& f) const;
+
 protected:
 
 	/** @internal */
@@ -419,24 +422,51 @@ protected:
 			parent(parent_)
 		{};
 
-		template <typename RT, typename... Ts> RT call(const Identifier& id, Ts... args)
+		template <int Index, typename RT, typename... Ts> RT call(Ts... args)
 		{
-			for (auto& f : parent.runtimeCallables)
-			{
-				if (f.methodName == id)
-				{
-					auto& cb = f.callback;
+			jassert(isPositiveAndBelow(Index, runtimeIndexes.size()));
+			auto idx = runtimeIndexes[Index];
 
-					if constexpr (std::is_same<void, RT>())
-						Callable::callStatic<RT, Ts...>(&cb, args...);
-					else
-						return Callable::callStatic<RT, Ts...>(&cb, args...);
-				}
+			if (isPositiveAndBelow(idx, parent.runtimeCallables.size()))
+			{
+				auto& f = parent.runtimeCallables[idx];
+				auto& cb = f.callback;
+
+				if constexpr (std::is_same<void, RT>())
+					Callable::callStatic<RT, Ts...>(&cb, args...);
+				else
+					return Callable::callStatic<RT, Ts...>(&cb, args...);
 			}
 
 			return RT();
 		}
 
+		void buildIndexes(const Array<Identifier>& idList)
+		{
+			for (auto id : idList)
+			{
+				int idx = 0;
+
+				auto found = false;
+
+				for (auto rb : parent.runtimeCallables)
+				{
+					if (rb.methodName == id)
+					{
+						runtimeIndexes.push_back(idx);
+						found = true;
+						break;
+					}
+
+					idx++;
+				}
+
+				if (!found)
+					runtimeIndexes.push_back(-1);
+			}
+		}
+
+		std::vector<int> runtimeIndexes;
 		HardcodedSnexObject& parent;
 	};
 

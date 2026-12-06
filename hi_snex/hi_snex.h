@@ -403,6 +403,8 @@ namespace snex {
 #include "snex_components/snex_WorkbenchData.h"
 #include "snex_components/snex_ExtraComponents.h"
 
+#include "snex_cpp_builder/snex_jit_SnexSessionExporter.h"
+
 #include "unit_test/snex_jit_UnitTestCase.h"
 #include "snex_components/snex_JitPlayground.h"
 #include "snex_components/snex_DebugTools.h"

@@ -123,8 +123,6 @@ private:
 				c << "return data[i];";
 			}
 
-			test.logMessage("Testing loop range " + indexName + getLoopRangeCode(normalisedStart, normalisedEnd));
-
 			c.replaceWildcard("T", Types::Helpers::getTypeNameFromTypeId<Type>());
 
 			auto obj = compile(c.toString());
@@ -189,8 +187,6 @@ private:
 				c << "i.setLoopRange(0, 0);";
 				c << "return data[i];";
 			}
-
-			test.logMessage("Testing interpolator " + indexName);
 
 			c.replaceWildcard("T", Types::Helpers::getTypeNameFromTypeId<Type>());
 
@@ -372,10 +368,6 @@ private:
 					m << "(dyn) with value " << String(testValue);
 
 					test.expectEquals(actualValue, expectedValue, m);
-				}
-				else
-				{
-					test.logMessage("skip [] access for unsafe index");
 				}
 			};
 
@@ -640,8 +632,6 @@ private:
 	{
 		if constexpr (Limit != 0)
 		{
-			test.logMessage("Testing assignment and type cast ");
-
 			// Test Code ===================================================
 
 			cppgen::Base c(cppgen::Base::OutputType::AddTabs);
