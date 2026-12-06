@@ -107,7 +107,7 @@
 #include "hi_markdown/MarkdownDatabaseCrawler.cpp"
 #include "hi_markdown/MarkdownParser.cpp"
 
-
+#include "hi_dev/UriLocation.cpp"
 
 #include "mcl_editor/mcl_editor.cpp"
 #endif

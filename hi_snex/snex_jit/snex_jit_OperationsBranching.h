@@ -284,6 +284,13 @@ public:
 
 	TypeInfo getTypeInfo() const override {	return type; }
 
+	ValueTree toValueTree() const override
+	{
+		auto result = Expression::toValueTree();
+		result.setProperty("Type", type.toString(false), nullptr);
+		return result;
+	}
+
 	void process(BaseCompiler* compiler, BaseScope* scope) override;
 
 private:

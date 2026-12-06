@@ -1,18 +1,14 @@
 import math
 import re
 import shutil
-from collections import Counter
 import subprocess
 import sys
-import time
-import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PLAYGROUND_DIR = ROOT / "tools" / "snex_playground"
 SOLUTION = PLAYGROUND_DIR / "Builds" / "VisualStudio2026" / "snex_playground.sln"
 EXE = PLAYGROUND_DIR / "Builds" / "VisualStudio2026" / "x64" / "Debug" / "App" / "snex_playground.exe"
-TEST_FILES = PLAYGROUND_DIR / "test_files"
 VSWHERE = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe")
 XCODE_PROJECT = PLAYGROUND_DIR / "Builds" / "MacOSX" / "snex_playground.xcodeproj"
 MAC_BUILD_DIR = XCODE_PROJECT.parent / "build" / "Debug"
@@ -195,136 +191,6 @@ def portable_executable(override):
     return matches[0] if matches else None
 
 
-def run_portable(mode, executable, selected_file):
-    if executable is None or not executable.is_file():
-        print("Playground executable not found. Pass --exe:/path/to/snex_playground.", file=sys.stderr)
-        return 2
-
-    if selected_file:
-        path = (TEST_FILES / selected_file).resolve()
-        try:
-            path.relative_to(TEST_FILES.resolve())
-        except ValueError:
-            print("--portable-file must be inside test_files", file=sys.stderr)
-            return 2
-        if path.suffix != ".h" or not path.is_file():
-            print(f"Test file not found: {path}", file=sys.stderr)
-            return 2
-        files = [path]
-    else:
-        files = sorted(TEST_FILES.rglob("*.h"))
-
-    if mode == "export" and sys.platform not in ("win32", "darwin"):
-        print("Portable export supports Windows and macOS only", file=sys.stderr)
-        return 2
-    origins = ("win", "mac") if mode == "verify" else ("win" if sys.platform == "win32" else "mac",)
-    counts = Counter()
-    skip_reasons = Counter()
-    failures = []
-    for path in files:
-        relative = path.relative_to(PLAYGROUND_DIR).as_posix()
-        spec, reason = parse_portable_fixture(path)
-        if reason:
-            skip_reasons[reason] += 1
-            continue
-
-        for origin in origins:
-            target = path.with_name(path.stem + "_" + origin + ".snob")
-            relative_target = target.relative_to(PLAYGROUND_DIR).as_posix()
-            if mode == "verify" and not target.is_file():
-                skip_reasons["no " + origin + " artifact"] += 1
-                continue
-
-            if mode == "export":
-                # Never replace an existing artifact with a failed compilation.
-                temporary = target.with_name(target.name + ".tmp-" + uuid.uuid4().hex)
-                command = [str(executable), "--compile", f"--input:{relative}",
-                           f"--output:{temporary.relative_to(PLAYGROUND_DIR).as_posix()}", "--O:NoDebugCalls"]
-            else:
-                command = [str(executable), "--run", f"--file:{relative_target}",
-                           f"--entry:{spec['function']}", f"--args:{spec['args']}"]
-            try:
-                process = subprocess.run(command, cwd=PLAYGROUND_DIR, capture_output=True,
-                                         text=True, encoding="utf-8", errors="replace", timeout=120)
-            except subprocess.TimeoutExpired:
-                if mode == "export":
-                    temporary.unlink(missing_ok=True)
-                failures.append(f"{relative_target}: timed out")
-                continue
-
-            output = (process.stdout + "\n" + process.stderr).strip()
-            if mode == "export" and process.returncode != 0:
-                temporary.unlink(missing_ok=True)
-            if re.search(r"Leaked objects detected|JUCE Assertion failure|Access violation", output, re.I):
-                if mode == "export":
-                    temporary.unlink(missing_ok=True)
-                failures.append(f"{relative_target}: assertion or leak: {output[-300:]}")
-                continue
-            if process.returncode != 0:
-                message = output.splitlines()[-1] if output else f"exit {process.returncode}"
-                if mode == "export" and process.returncode == 1:
-                    skip_reasons["compiler/exporter rejected source"] += 1
-                    print(f"SKIP {relative}: {message}")
-                else:
-                    failures.append(f"{relative_target}: {message}")
-                continue
-
-            if mode == "export":
-                if not temporary.is_file():
-                    failures.append(f"{relative_target}: exporter did not create an artifact")
-                    continue
-                for attempt in range(5):
-                    try:
-                        temporary.replace(target)
-                        break
-                    except PermissionError:
-                        if attempt == 4:
-                            failures.append(f"{relative_target}: could not replace artifact")
-                        else:
-                            time.sleep(0.2 * (attempt + 1))
-                    except OSError as exc:
-                        failures.append(f"{relative_target}: {exc}")
-                        break
-                if temporary.exists():
-                    temporary.unlink(missing_ok=True)
-                    continue
-                counts[origin + " exported"] += 1
-                print(f"EXPORTED {relative_target}")
-                continue
-
-            match = re.search(r"^Result:\s*(\S+)\s*$", output, re.MULTILINE)
-            if match is None:
-                failures.append(f"{relative_target}: missing scalar result: {output[-300:]}")
-                continue
-            actual = match.group(1).rstrip("fF")
-            try:
-                if spec["ret"] == "int":
-                    passed = INTEGER.fullmatch(actual) is not None and int(actual) == int(spec["expected"])
-                else:
-                    actual_value = float(actual)
-                    expected_value = float(spec["expected"])
-                    tolerance = 1e-4 if spec["ret"] == "float" else 1e-8
-                    passed = math.isfinite(actual_value) and math.isclose(
-                        actual_value, expected_value, rel_tol=tolerance, abs_tol=tolerance)
-            except ValueError:
-                passed = False
-            if passed:
-                counts[origin + " passed"] += 1
-                print(f"PASS {origin} {relative}: {actual}")
-            else:
-                failures.append(f"{relative_target}: expected {spec['expected']}, got {actual}")
-
-    for reason, count in sorted(skip_reasons.items()):
-        print(f"SKIP {count}: {reason}")
-    for failure in failures:
-        print(f"FAIL {failure}")
-    for origin in origins:
-        print(f"{origin}: {counts[origin + ' exported']} exported, {counts[origin + ' passed']} passed")
-    print(f"Portable {mode}: {sum(skip_reasons.values())} skipped, {len(failures)} failed")
-    tested = sum(counts[origin + " exported"] + counts[origin + " passed"] for origin in origins)
-    return 1 if failures or not tested else 0
-
-
 def build_minimal_runner():
     directory = ROOT / "tools" / "snex_minimal_runner"
     name = "snex_minimal_runner"
@@ -371,52 +237,34 @@ def build_minimal_runner():
 
 def main():
     options = sys.argv[1:]
-    if any(option in options for option in ("--build-minimal-runner", "--test-minimal-runner", "--lowering-parity")):
+    if any(option in options for option in ("--build-minimal-runner", "--test-minimal-runner",
+                                           "--test-portable-v2", "--portable-v2-coverage")):
         if options == ["--build-minimal-runner"]:
             return build_minimal_runner()
         if options == ["--test-minimal-runner"]:
             return subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "snex_minimal_runner" / "test_runner.py")], cwd=ROOT,
             ).returncode
-        if options == ["--lowering-parity"]:
+        if options == ["--portable-v2-coverage"]:
             return subprocess.run(
-                [sys.executable, str(ROOT / "tools" / "snex_minimal_runner" / "test_lowering.py")], cwd=ROOT,
+                [sys.executable, str(ROOT / "tools" / "snex_minimal_runner" / "test_v2_coverage.py")], cwd=ROOT,
             ).returncode
-        print("Usage: buildandtest.py --build-minimal-runner|--test-minimal-runner|--lowering-parity", file=sys.stderr)
+        if options == ["--test-portable-v2"]:
+            return subprocess.run(
+                [sys.executable, str(ROOT / "tools" / "snex_minimal_runner" / "test_v2.py")], cwd=ROOT,
+            ).returncode
+        print("Usage: buildandtest.py --build-minimal-runner|--test-minimal-runner|"
+              "--test-portable-v2|--portable-v2-coverage", file=sys.stderr)
         return 2
-    portable_modes = [option for option in options if option in ("--portable-export", "--portable-verify")]
-    portable_files = [option[len("--portable-file:"):] for option in options
-                      if option.startswith("--portable-file:")]
-    portable_exes = [option[len("--exe:"):] for option in options if option.startswith("--exe:")]
-    if portable_modes:
-        if (len(portable_modes) != 1 or len(portable_files) > 1 or len(portable_exes) > 1
-                or any(option not in portable_modes and not option.startswith(("--portable-file:", "--exe:"))
-                       for option in options)):
-            print("Usage: buildandtest.py --portable-export|--portable-verify "
-                  "[--portable-file:relative/test.h] [--exe:/path/to/snex_playground]", file=sys.stderr)
+    if len(options) == 1 and options[0].startswith("--portable-verify-origin:"):
+        origin = options[0].split(":", 1)[1]
+        if origin not in ("mac", "win"):
+            print("Origin must be mac or win", file=sys.stderr)
             return 2
-        mode = "export" if portable_modes[0] == "--portable-export" else "verify"
-        if mode == "export" and sys.platform == "win32" and not portable_exes:
-            if not SOLUTION.is_file():
-                print(f"Solution not found: {SOLUTION}", file=sys.stderr)
-                return 2
-            try:
-                msbuild = find_msbuild()
-            except RuntimeError as exc:
-                print(str(exc), file=sys.stderr)
-                return 2
-            print("Compiling Debug/x64...", flush=True)
-            build = subprocess.run(
-                [str(msbuild), str(SOLUTION), "/m", "/nologo", "/v:q",
-                 "/p:Configuration=Debug", "/p:Platform=x64"],
-                cwd=PLAYGROUND_DIR, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            )
-            if build.returncode != 0:
-                report_build_failure(build.stdout + "\n" + build.stderr)
-                return build.returncode
-            print("Compiled OK", flush=True)
-        return run_portable(mode, portable_executable(portable_exes[0] if portable_exes else None),
-                            portable_files[0] if portable_files else None)
+        return subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "snex_minimal_runner" / "test_v2_coverage.py"),
+             "--verify-origin", origin], cwd=ROOT,
+        ).returncode
     build_only = "--build-only" in options
     use_cdb = "--no-cdb" not in options
     selections = [option for option in options if option.startswith("--test:") or option == "--parser"]
@@ -491,6 +339,19 @@ def main():
     print("Compiled OK", flush=True)
     if build_only:
         return 0
+
+    # The C++ parity tests consume sampled templates, but MIR output is not tracked.
+    # Always regenerate from this executable so a clean checkout and a stale local
+    # sampling directory receive the same independent verification.
+    print("Generating index MIR verification fixtures...", flush=True)
+    sampling = subprocess.run(
+        [sys.executable, str(PLAYGROUND_DIR / "sample_index_mir.py"), "--exe", str(executable)],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    if sampling.returncode != 0:
+        print(sampling.stdout + "\n" + sampling.stderr)
+        return sampling.returncode
+    print("Index MIR fixtures regenerated successfully.", flush=True)
 
     print("Running test suite...", flush=True)
     command = [str(executable), "--unittest", *selections, *backends]

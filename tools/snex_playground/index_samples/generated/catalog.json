@@ -1,0 +1,2345 @@
+{
+  "prototype_only": true,
+  "check_on_assign": false,
+  "optimizations": [
+    "Inlining"
+  ],
+  "entries": {
+    "wrapped_integer_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "integer",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_integer_span_static_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "83f45d12744b30288effd2c543e5cc796f500f083f55e4f5a0ca6f0934a825f9",
+      "template_sha256": "f5c7ee591791857d552cf06844550695e5d83b2989034dd99fa1846466f75595"
+    },
+    "wrapped_integer_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "integer",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_integer_span_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "e387d3b727479faae29794d4332c0c110d8863be9385d75fb4ee0747d9f191ec",
+      "template_sha256": "a200416e12d8cd7ec908b30e1d6f00eec095877583d8bb0bf1bbe881d613453a"
+    },
+    "wrapped_integer_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "integer",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_integer_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "2eba74230e2c3df4f0085ab22f35b000ff29480f20f0f1b608673c570fabba62",
+      "template_sha256": "fe159d7a9d60f195eb5d2ce5a71c4069606e957cbcbaffd7356225ad41a016c1"
+    },
+    "wrapped_unscaled_float_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "unscaled_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_unscaled_float_span_static_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "7e8599257144d93ee4ea09fb9c1e6ac0683de6feb37469dee20e98976fd83560",
+      "template_sha256": "0137059af82e523afefadd7c9b75b1ef70b954f29558ae9eff2457c30adbef95"
+    },
+    "wrapped_unscaled_float_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "unscaled_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_unscaled_float_span_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "67a7aa31fc6ee100351aa1703e915f708ebe3f376926cb3ba94bf7416e6c8c36",
+      "template_sha256": "e909dc9bb12df737ad436b0398a76739c2af23f6d1b432cb9c116f0009b06263"
+    },
+    "wrapped_unscaled_float_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "unscaled_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_unscaled_float_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "cb911c148f1d5a7324f6562a96affed48ac8a8975a18c4ad335c295fd0db8391",
+      "template_sha256": "da5b26d3ce115e9608f3da1df0ffcdda7c0c6f71c50afc49e9f9791887f0db45"
+    },
+    "wrapped_lerp_unscaled_float_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_lerp_unscaled_float_span_static_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "7a4582222ca0890ea35c9da8bc78b1ce7e75bebcca3706e6fbe00f9c7adf0250",
+      "template_sha256": "0eedec56843e26fe67af3344cf867abbd61175f6d41d409d9c8a802273985751"
+    },
+    "wrapped_lerp_unscaled_float_frame_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "wrapped_lerp_unscaled_float_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "12769442fa3351c6ac051e52d72379516caeb43c5516f92c05dd821422280af0",
+      "template_sha256": "0f98eafa4cbc45fe8ab2590905b2c1a8835102d8c93ad1451dca4117e427f9de"
+    },
+    "wrapped_lerp_unscaled_float_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_lerp_unscaled_float_span_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "6a9d8b2d30bde45b3efc6f7acc8a9c1302180be68d11d9edd3796605dafc00b4",
+      "template_sha256": "3f67afe857d4098ef91a64b012f67c8aeaaf4e5bd9dac868908987fa63139e38"
+    },
+    "wrapped_lerp_unscaled_float_frame_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "wrapped_lerp_unscaled_float_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "3fe2e84ab993e5403996bedeac2ed58ac261d0cfd38fd1517be49822a2e763ad",
+      "template_sha256": "ae318e13c9b9de97866ab4d21fc3b7ede9199b48bf6c72482e8e23b2d6bc564e"
+    },
+    "wrapped_lerp_unscaled_float_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_lerp_unscaled_float_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {},
+      "source_sha256": "5576cfd392727a8f48adc0bb606df55ac4257548ef10bdfd0d2c9912840f338f",
+      "template_sha256": "c1786210b22229467cfc69f508bbd38281e1b8cd9cff71a082a9f19071c9ecde"
+    },
+    "wrapped_lerp_unscaled_float_frame_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "wrapped_lerp_unscaled_float_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "a7483c06c8b0061c68fcc074958d87c352a2c35a6245fe7f7a0d0ea4d3802b1b",
+      "template_sha256": "2f946970946595e37c311ce041c14adea13ea3318704e47372292b9ff2a820f6"
+    },
+    "wrapped_hermite_unscaled_float_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_hermite_unscaled_float_span_static_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "baf0caa865dca054b855842a1a99d3520d20381cf7dfaa629bd5e708c352d508",
+      "template_sha256": "a500aa806a7c5a153bcb0d69570fcb91848f678c5f902c1b09a52288b8b08dbc"
+    },
+    "wrapped_hermite_unscaled_float_frame_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "wrapped_hermite_unscaled_float_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "1a9ad93d622c476904cc52349995412edb67315f3e8539a976fca23275997b9d",
+      "template_sha256": "8eba9af86d6bae9e5e3205984cd7b8cbc1ad6e2524d3e82dfc4c942f501a111e"
+    },
+    "wrapped_hermite_unscaled_float_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_hermite_unscaled_float_span_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "459272e85b6482394e3b5fc7c33c2049d65aa5979e27dc8652b55e54aa8202d9",
+      "template_sha256": "f564fb6530d9bbbe64847c7a15a849a602b6a253356ec46b6e1d02153e754e6f"
+    },
+    "wrapped_hermite_unscaled_float_frame_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "wrapped_hermite_unscaled_float_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "34d12a715c1d2aebedb2506f37b9a849bf75b1a1ae2fb6e08d62f2d5a707d203",
+      "template_sha256": "6b5d3eca0f05c6f6af0077091d3e01b8a4b51bf8b94c45cda6acf772e00a46c8"
+    },
+    "wrapped_hermite_unscaled_float_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_hermite_unscaled_float_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {},
+      "source_sha256": "f1942676eca69c5756578471787d06227751a47ad80deb62598ecb7f3144a142",
+      "template_sha256": "29952bdfa9f52b089839eb37016a5a004fc3d7ed5276462fd59db996302b9db5"
+    },
+    "wrapped_hermite_unscaled_float_frame_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "wrapped_hermite_unscaled_float_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "72b50af7a6da1217f5c6bd3fddac5935d9aa29164c20ada82d08e32c7ecfebff",
+      "template_sha256": "cf126d5f9a9f7c5345d38a18255627e9787f696e2648d2057ebf5d0c6113935e"
+    },
+    "wrapped_normalised_float_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "normalised_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_normalised_float_span_static_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "6f9f1a1c97768cac66535156b4e55a9de96404f398679c473e7a0a25f65ce74d",
+      "template_sha256": "f923135fe9bf2783b69be7cad5999bbefc8bb1484c90dc140f6538f1e5ae3105"
+    },
+    "wrapped_normalised_float_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "normalised_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_normalised_float_span_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "d1c84e53abcf7d926a35f028d60ee3d83b353bbd92ebcb100f1eae46546d8671",
+      "template_sha256": "b786de0e782eb3bf7f04ec16a2165528d11ec60ab7bae887d946314efcc7a5b7"
+    },
+    "wrapped_normalised_float_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "normalised_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_normalised_float_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "623708b3275c9735184da577a86790321979adecdb214c2d020b0bab80b0d5b5",
+      "template_sha256": "ecb08a0da8f5608bac6e45f3ffd9fadff38af4e6650ea934fd462a5c5620507f"
+    },
+    "wrapped_lerp_normalised_float_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_lerp_normalised_float_span_static_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "d664f28cb85d16d1bfe94d15d9efff84329f4c75addff5d6ea1fc3a55e7040fc",
+      "template_sha256": "1bd6f34ffda3c9663e7cad84b790ad123af75e7d098e7f1c750dd40de42450b1"
+    },
+    "wrapped_lerp_normalised_float_frame_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "wrapped_lerp_normalised_float_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "03cc1a1fae0a4d982c818e18102eb5f1ce08e477a3c727249ce6f4fbd4f816d3",
+      "template_sha256": "8cbb83b2aa69c0b69efc5ee9879d18f7db4745f95f33dfa1097c992e3e5585aa"
+    },
+    "wrapped_lerp_normalised_float_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_lerp_normalised_float_span_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "a9ec4b7bc9f190ae7b173a840977b0e81158dd8d06198ed4cceff60b25365654",
+      "template_sha256": "5cdd3f424100a01b49bcf455e039943b230c1aa1972612664a62144a1f6bcc1d"
+    },
+    "wrapped_lerp_normalised_float_frame_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "wrapped_lerp_normalised_float_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "7c40df24f185933c8d17df5573f7b6316181c1bd3d8c165aebdd570e41dc5092",
+      "template_sha256": "4ea2387b84f3c5fa93076ea9c910b757e71f2fd446058f7b6aea91e43a113fe1"
+    },
+    "wrapped_lerp_normalised_float_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_lerp_normalised_float_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {},
+      "source_sha256": "2005fc711e9c0931c8c279eccf080ce07bcc910d10e174f7603811327149d269",
+      "template_sha256": "fe02b0f3ea51305cb75bca42785d9bc6d215449570c3b9bcbe653865c283e032"
+    },
+    "wrapped_lerp_normalised_float_frame_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "wrapped_lerp_normalised_float_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "e86cecefb3d8b575f58f86a5e1815d183df43db53bd5e6c80a21c7e2560a15c4",
+      "template_sha256": "b1023f61ff18e353fdf35403bf2dd43fb6a2129280ebb6d281a31feb144724d1"
+    },
+    "wrapped_hermite_normalised_float_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_hermite_normalised_float_span_static_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "450dee3bf5aca634cbc8d3cc1caa7c2c2d641c96a6c528a7791073fff351fa16",
+      "template_sha256": "246d53105c735347bf2af319376a3b21dc834bec0cf78167174756c1325207f0"
+    },
+    "wrapped_hermite_normalised_float_frame_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "wrapped_hermite_normalised_float_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "28f8536c66bc8e25fa76ac3d8075083e0886c837428c18057a0a752044a3d2ae",
+      "template_sha256": "bb74fe3aa9db4fbea25d8e7410cea3a3ef55c2d343ab1c8c0a6ae1e3ece5edd8"
+    },
+    "wrapped_hermite_normalised_float_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_hermite_normalised_float_span_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "72f64456be2070ead8b596c02d074a842c88104f4d1e2ad842ea07b046d852b3",
+      "template_sha256": "28a72b4683b2fe482712ee7726b2a55f471b1ba8e73f5523276d1b5f27d2ead1"
+    },
+    "wrapped_hermite_normalised_float_frame_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "wrapped_hermite_normalised_float_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "8a9dbf26de9965a50fc2d5b41b94d18ec8cc9bdb9dab6d94859efb24c594ec66",
+      "template_sha256": "10bc5b6fc74a533f73c61ef351105130763507875a7115e7b33aca5511b7ed2b"
+    },
+    "wrapped_hermite_normalised_float_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "wrapped_hermite_normalised_float_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {},
+      "source_sha256": "1a547908d1a9d5cad17a9f2272ceaf3b8f51a791ebfd4daad2a6df3b95e06d63",
+      "template_sha256": "14e9381aeed1eb6c84754399310daf8a18ed03d33955c31a99a48f57c28ebebf"
+    },
+    "wrapped_hermite_normalised_float_frame_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "wrapped_hermite_normalised_float_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "b1e648695dc7fb1fa419a0329150f88bff4e4cb0476509dd74832f02b177f321",
+      "template_sha256": "8b7739bf21cff1ac4cfc556b03e9d374e30a9bc07596fafb8b5c62417fa2ba93"
+    },
+    "wrapped_unscaled_double_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "unscaled_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_unscaled_double_span_static_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 112,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "4998de137ff6cc3110fc05de2c6d40f387464c24474f1a3a0503b803b2364c5e",
+      "template_sha256": "b88239a41dc11520b5c1c7a6f4374379d947f1fd6031882a729c47a38b5e557a"
+    },
+    "wrapped_unscaled_double_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "unscaled_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_unscaled_double_span_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 112,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "fa6f60a4a2263f1f99969eb5f77aa55f5f5e4d5a3458fb262e03edeb43592b35",
+      "template_sha256": "dd561c2b947becadc83c7b9b42bcecd35bd86baa5df4541c3a454401104a90f7"
+    },
+    "wrapped_unscaled_double_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "unscaled_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_unscaled_double_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 112
+      },
+      "source_sha256": "a50cd400684450e1f28f387d4484c7600f96855d5d16b0a147af761f4c00f320",
+      "template_sha256": "5507582002c9efe225b862201beac597a605741524bec3ff0c3a5248395b6bd2"
+    },
+    "wrapped_lerp_unscaled_double_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_lerp_unscaled_double_span_static_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "2dbd23774af5f1c33f4bf025f156dc958d3c6f3517dc8e3d44caed4f6e608415",
+      "template_sha256": "0ccd7623683541d2a1daac34d06daa4b50a01f39a836d9eb4beed02ed3a441ab"
+    },
+    "wrapped_lerp_unscaled_double_frame_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "wrapped_lerp_unscaled_double_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "c05668fddced1f771e2159c2636f9666f8c4196bfffbe8cc0ac4939274d076c1",
+      "template_sha256": "d8438ea8a2913e679ec373b8ac1197315c79638bc0f61695052af97da62903a5"
+    },
+    "wrapped_lerp_unscaled_double_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_lerp_unscaled_double_span_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "b0246ce8fc9794c1c4c56255e5b67e2385634fdb630b71e853c8d0c75dd3ee4f",
+      "template_sha256": "6074bd5fe835536cc0e8b8090be88e5e7237579a43e098c144494cb196767bcd"
+    },
+    "wrapped_lerp_unscaled_double_frame_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "wrapped_lerp_unscaled_double_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "a5ad9fcc900ee32366aa471c3ef6e9df123738b1335a0af98317295bedc7a05e",
+      "template_sha256": "05500654dc873113b89f857c39171a9ff0a1094052b205e1c779fd450950145c"
+    },
+    "wrapped_lerp_unscaled_double_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_lerp_unscaled_double_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {},
+      "source_sha256": "20bdd0fbfb32988ef620a65813a972092af6d62784d78ca041f34f4f96ada14e",
+      "template_sha256": "9bda57826ee366ac5719d57228f95082a995d4b5eae8c1a99ab1fa8a6c1857b9"
+    },
+    "wrapped_lerp_unscaled_double_frame_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "wrapped_lerp_unscaled_double_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112
+      },
+      "source_sha256": "82efe3532c828f0b9d362a883ac7172a5d55c9df89fba2c13d69dc9ab966c7a0",
+      "template_sha256": "b41930e4c73b5cd9564e16441a4d4cede0f16682075c323cd750843f51dca440"
+    },
+    "wrapped_hermite_unscaled_double_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_hermite_unscaled_double_span_static_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "2cbb5febb2f360db52c122e0b70d303b4bc1fdd88bd559b2ed04f27c0a0f6dec",
+      "template_sha256": "9a6fe98b4bde3a23f703caf30ead666cf3de13727e12545d7e2a4dd9f5101e63"
+    },
+    "wrapped_hermite_unscaled_double_frame_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "wrapped_hermite_unscaled_double_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "f964662a5d8b02d384924ce47e5064a774a247a9d32b25bf194254e2f5b6c29e",
+      "template_sha256": "8a78bd56fc5349a72ee202e26b9e22f9523092f536f8bb1588179dc024c28c9d"
+    },
+    "wrapped_hermite_unscaled_double_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_hermite_unscaled_double_span_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "f35cf2cd0ddd7e872b59561fd5f1d5901bf9c092e4415bcd0a9fb56c3cae28b7",
+      "template_sha256": "5503bcecb69cdd16ba70ed7394e902e85881e9066da643d0a50a14afd8c4fe18"
+    },
+    "wrapped_hermite_unscaled_double_frame_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "wrapped_hermite_unscaled_double_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "f0fa2327d04719074e7caa53114a293557ed22cc78942f7a506977e9456d2ab1",
+      "template_sha256": "2251a133e1942369adc918c95cc5dbf5094d0643345141536e39d19b8173c490"
+    },
+    "wrapped_hermite_unscaled_double_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_hermite_unscaled_double_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {},
+      "source_sha256": "c1b0bac357b7a324559ad297d4fe34e96818cab5ec8b616bea52e6b5a9c50748",
+      "template_sha256": "390f92b3090f24bfe6856928691758ed08a4825a4260a8ab813e49e54165a4db"
+    },
+    "wrapped_hermite_unscaled_double_frame_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "wrapped_hermite_unscaled_double_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112
+      },
+      "source_sha256": "1f99c94b0376badafbf89b4d456cf7f74763a6d4243f5426b4876bd5a7992f67",
+      "template_sha256": "51e7cfccd6cba6a6fa237b788c7069cd65872938092e03b77c414420c95932d2"
+    },
+    "wrapped_normalised_double_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "normalised_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_normalised_double_span_static_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 112,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "6d421932efe6633873319263a65fcfff30ff99174de32f25a7fd597163a0e588",
+      "template_sha256": "986491ae5573dfd15f5f740e2003010c3bcad6f787b8f3dcbdef6bb90f982a30"
+    },
+    "wrapped_normalised_double_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "normalised_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_normalised_double_span_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 112,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "489c7d8c722953be98e8064d30b6ca1f5f096f8cd2120fd413761105324a5775",
+      "template_sha256": "e2dd40d499d83e3091be7b5c543c6bef13bbb662dafcd91dda3926388646e935"
+    },
+    "wrapped_normalised_double_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "normalised_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_normalised_double_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 112
+      },
+      "source_sha256": "1b985697995faa434679d9979ccbf67caf5ee7f855f341eb00203b848d4abfbd",
+      "template_sha256": "371fd026cae3d5a1d9400febeb15835289b6bae57cc9853e8e2dbda0574c77ec"
+    },
+    "wrapped_lerp_normalised_double_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_lerp_normalised_double_span_static_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "886d158af9d8e1254ea5d6e64224161282e9679be229a7b3a3823f68a1277969",
+      "template_sha256": "2bb06f06d40f4af7194cd27fc1c91d7da61df28d896dfff9f3ef6fefb9140dad"
+    },
+    "wrapped_lerp_normalised_double_frame_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "wrapped_lerp_normalised_double_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "1777a9f28cf511a76881aa0b2b42f2d0bbefb13fb33c3e41121dd3e8af46569e",
+      "template_sha256": "ad518dcbd7c0a3c15c5f278ebf4839b99c1e1db0d49487ab746ac017debd07c1"
+    },
+    "wrapped_lerp_normalised_double_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_lerp_normalised_double_span_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "f768a48d843adf55bd9198a118e5a778d490fe32a31612cc9bf3ff6e97afaeec",
+      "template_sha256": "415b10969823b9f018b546ee1d99c37206d9a832a22966f469c412337e53eede"
+    },
+    "wrapped_lerp_normalised_double_frame_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "wrapped_lerp_normalised_double_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "90572c393aa54f8bbf001dca10e90da88978a28a3a1f8e91ba9a6d900dbe0476",
+      "template_sha256": "ddec56c6a0ed85cffa889f791b8cdd8749fcfdf640b1da973bc64dda86ca4706"
+    },
+    "wrapped_lerp_normalised_double_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_lerp_normalised_double_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {},
+      "source_sha256": "21131921b3c700a1b47943a59996612514663809a5fc2691479c87ddd9f7e61b",
+      "template_sha256": "2e2811c08684d986f83d5b87041fd39ffe640cacb2015e660d95bd4db5b037eb"
+    },
+    "wrapped_lerp_normalised_double_frame_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "wrapped_lerp_normalised_double_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112
+      },
+      "source_sha256": "17ecff88af3f77b9f046c5c263884aa8a2db29f963517954111b6eb7d458d955",
+      "template_sha256": "c2f2f878fd695472379ade54f5728431733794450f0cae2736dadb06b7bae66d"
+    },
+    "wrapped_hermite_normalised_double_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_hermite_normalised_double_span_static_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "1f46c40106a62361b5ff9300801c45591b2a8c8bc0f9451ac749f45dd46e691f",
+      "template_sha256": "c3084cd8e9c99797deb9a63cfc05e2d78d340e76d3030ecf11b283a955b15f03"
+    },
+    "wrapped_hermite_normalised_double_frame_span_static_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "wrapped_hermite_normalised_double_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "231380c223cddf1fd1a4c97bf853eea16c9082ce0424dbf3cf450922c5aae9d3",
+      "template_sha256": "41a0a8abe936d987e09da9d30ceda5949152ff72d750a88a816185c88434d55b"
+    },
+    "wrapped_hermite_normalised_double_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_hermite_normalised_double_span_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "2bece1c86f639bde65c43bfe033bee2ce23402a372455f8dc41588eb60f66f39",
+      "template_sha256": "8e8ebc055aadb11a59b0d88456631840dceede664262527621e728d8e046f27b"
+    },
+    "wrapped_hermite_normalised_double_frame_span_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "wrapped_hermite_normalised_double_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "35f0a23a0d09e38f37ef558f8ad74474cbfe042957f9a5590e6a5af732e32c17",
+      "template_sha256": "6176a48e6525b3fd4c0fcd2f61b5c6b6ede84adff6eac3ca0cf3e50ec1091906"
+    },
+    "wrapped_hermite_normalised_double_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "wrapped_hermite_normalised_double_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {},
+      "source_sha256": "f768fb838f5eace8195cfbf7284b318e8e7041b05fca89d6a2c54e8dbe7037b7",
+      "template_sha256": "412b35f6f0182ca8162b95ef80ca8cc8b70dd7f31a4a24ae651db2da3d7cc245"
+    },
+    "wrapped_hermite_normalised_double_frame_dyn_dynamic_false": {
+      "policy": "wrapped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "wrapped_hermite_normalised_double_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112
+      },
+      "source_sha256": "7faeea858b5035107222aed9c3688c949e883175295e829f5348c7417d01d694",
+      "template_sha256": "18006abb85e46888ec0726f4553359aa593b0c1c55b018dd6d854e1edb5f1e39"
+    },
+    "clamped_integer_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "integer",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_integer_span_static_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "9cc4e001ad5feaff08e5eadf5c89c31e451c3648ea5577c87dd6357f5c44d403",
+      "template_sha256": "3bf389c39271c7dc2291b5c7e853ca26bc19ed4d288708c2b29137be6db0da4b"
+    },
+    "clamped_integer_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "integer",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_integer_span_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "c602c8efcfdc9d9fd74dc14d47cb42585a00593c4a61246344d015660ce3ed15",
+      "template_sha256": "bf31e0fd0aad4861a49eb1c00980788c8bf270d9cf690d85256b6140ee1ef324"
+    },
+    "clamped_integer_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "integer",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_integer_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "cdd30d41009477bc9156d3946a4b5ea292186883b231647849197577eda3e621",
+      "template_sha256": "8693ea9d3e81f8aa153711e5dfcb830392f784f540d122eb196eddbea68eaa5c"
+    },
+    "clamped_unscaled_float_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "unscaled_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_unscaled_float_span_static_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "07a2522e956dbe3a0de1eb6d151a8f5bcfbc9f84cf9aa1c40246f053e9a4ee3f",
+      "template_sha256": "c838d37d60bc32ff59fd48b98c6d5390036e2142c1ccda783d57aa74f8f17dfc"
+    },
+    "clamped_unscaled_float_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "unscaled_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_unscaled_float_span_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "74527cbec43a3b017cd3471cb96730508708eb8d9cd5b0d1b004fc8df6868434",
+      "template_sha256": "1a2c0f456435ee2c0b753a5d08d43e05dbef1ddc5965900f9b46fe5f2aa8db7e"
+    },
+    "clamped_unscaled_float_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "unscaled_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_unscaled_float_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "0160a60c696f19389376334539a1f5bd0060fe7d102f812b92af98102e2a716f",
+      "template_sha256": "8d7012477c9cd6a3f797516642407dceac7f952b509253d4bbde7f6e5769cd07"
+    },
+    "clamped_lerp_unscaled_float_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_lerp_unscaled_float_span_static_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "eb9595fbea06436dc9bcaa2b2b2c64d398f5df7b399d34df06668bdea0d2034d",
+      "template_sha256": "f704b8b46012e0eba4e1f701ff21c5eb5a2e5989935df89111b67480610824b3"
+    },
+    "clamped_lerp_unscaled_float_frame_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "clamped_lerp_unscaled_float_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "361858cfeab9fc7bb6f526b7b7d178326c954c3f1679abfa6acba65bf07aa43f",
+      "template_sha256": "6af35a7a5fca8e795164d7fdd6ec6151a1a811d050f853a0519d55968034c3fb"
+    },
+    "clamped_lerp_unscaled_float_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_lerp_unscaled_float_span_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "1a9e55bdd0da0beae2e785826edf6441ffe9ac084309f97124fda973d98d7fca",
+      "template_sha256": "b6d8d347e8a70b744c1e293b5c98eb9788b180f82bf75123cae71ed0e6da56ef"
+    },
+    "clamped_lerp_unscaled_float_frame_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "clamped_lerp_unscaled_float_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "a469bbafc73982a3e5829a5da734d40520cdecb55715513f18d6c7498475decf",
+      "template_sha256": "e8663b4f99b8dbcd5be80b9aa3f821dd0fd758a9236fd4b4acaf2eca7cfc4432"
+    },
+    "clamped_lerp_unscaled_float_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_lerp_unscaled_float_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {},
+      "source_sha256": "5b6a99bdd7aaaa05c7b18fc366835e5d24d752654fa22fc2daf4e7b75c13809a",
+      "template_sha256": "43f940f21fddf110d9f9c89414f8b2f8bc0b7f5d1e06a277df6629cbf296b523"
+    },
+    "clamped_lerp_unscaled_float_frame_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "clamped_lerp_unscaled_float_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "d8c69601039aaa147476656f6714dfd41b95aa9e7cbc589f8f626c68672c2cd5",
+      "template_sha256": "b908866537d93df36496ae69e4f9faf5145851ad85207be29090647ddfa8021b"
+    },
+    "clamped_hermite_unscaled_float_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_hermite_unscaled_float_span_static_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "35c0edf1d44b196d538a98236968041a32ae5288718c14f2d9278e68d7ee7f35",
+      "template_sha256": "bb3792503a59856423d57291f70083cf727268b719326f88ec808f46dc8c8378"
+    },
+    "clamped_hermite_unscaled_float_frame_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "clamped_hermite_unscaled_float_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "f301defe9eb401f71bd552e9d23399b06d723fd528cd74c494546e3d481df6a3",
+      "template_sha256": "d4fb8ae30f9a76eaae935a28e319448e7388b98d22b48439996ab53fd20418b8"
+    },
+    "clamped_hermite_unscaled_float_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_hermite_unscaled_float_span_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "1a202e13cd874ab37b5eef149c98bb843194f34009d4820bde525b870806b9b5",
+      "template_sha256": "433ea67521d49dbc72ca80f1c71b0f086721bcbfcf3b06b159c6fb5d4a98a5b3"
+    },
+    "clamped_hermite_unscaled_float_frame_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "clamped_hermite_unscaled_float_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "26d38824957828f3236bb7f56d5bd32b470f83229e30ff44b67b9ac71a872726",
+      "template_sha256": "1723f44b26cebef87c58a00d8ceb2376de3bd286f014a5cc6ee945fef4d0b902"
+    },
+    "clamped_hermite_unscaled_float_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_hermite_unscaled_float_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {},
+      "source_sha256": "ffbddb10c416029a9f94bc5085a0acc418e198435e2720af9dcfc4cbfde4727e",
+      "template_sha256": "d874023963558d7f2c345139586375669641c212f9886e5acee19abec2277362"
+    },
+    "clamped_hermite_unscaled_float_frame_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "clamped_hermite_unscaled_float_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "57a224b62c85b19ac2fd6660011ffe40941b39210db5090f4e9863e70e7dfd96",
+      "template_sha256": "8034d439f32410b46a86080f1b0a05026e40598b5b0cfbd935971f60b4d9b014"
+    },
+    "clamped_normalised_float_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "normalised_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_normalised_float_span_static_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "5bbf3fa7fbfc2a4befe4a90c8ccb1067aac1d4d9098d60c963b888aa4cd37f8b",
+      "template_sha256": "f1041d415e234efa9e9a7895a9b51c7a7337586bd5dbaf40334db26e21a8d3ea"
+    },
+    "clamped_normalised_float_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "normalised_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_normalised_float_span_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "6bed8a152a083b60090312f4d27611362e680ac354191cb2f82fa63ad257a6da",
+      "template_sha256": "240eccf86c83c4bf0fc95443bc10031e1a91210fe6e26110d9482b417d99f707"
+    },
+    "clamped_normalised_float_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "normalised_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_normalised_float_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "d34446c1aee10de4779bc429e5d14ddc0b244e99945e39524b3329a86ddb8d01",
+      "template_sha256": "b2d852fcdacf5272901e95393e1d8a2f9d38a1bffee05aca41d656f59e6243e9"
+    },
+    "clamped_lerp_normalised_float_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_lerp_normalised_float_span_static_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "10ecc7d8d13735f2150ac15a7d9321b8bcd610b309e1bf49979568598b18dcb5",
+      "template_sha256": "a6a6c7656ee3f045fcceecd1c3a0d03733fc56eb69272458afc8aebd6c89486c"
+    },
+    "clamped_lerp_normalised_float_frame_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "clamped_lerp_normalised_float_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "397377fd243629d60d47d1fac8fcde9fa61b5bbc00d759a7f334b9c1a0467e9b",
+      "template_sha256": "020b192ac170bbe22edf07f93ed8df26c9f08d48848c569c1c273e6f9d25722c"
+    },
+    "clamped_lerp_normalised_float_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_lerp_normalised_float_span_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "6328006712e374d38ba5e566d92ced0342756ead009a7cecb67b773fce33d3ff",
+      "template_sha256": "462786f16af23340fce74df08041ee14ab7cc99b9ba33af8376ccb98c2d1c8c4"
+    },
+    "clamped_lerp_normalised_float_frame_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "clamped_lerp_normalised_float_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "cb8b61473948c4316461596f14778c3a22fb51466ec7d86965a75c9a3c0e8da7",
+      "template_sha256": "866a87760bcb5ee0daacd2668c58a0dec0193d287cdbe0c5262b0254eacb7cac"
+    },
+    "clamped_lerp_normalised_float_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_lerp_normalised_float_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {},
+      "source_sha256": "a86ae28e412f47eb9fb6b79017cb5d237392b011188f58f3da151de26fc666f7",
+      "template_sha256": "f850f7f46ac7c6f9f97404c9636cc37d0e0c095df15059baabd8b7f9aadd14b3"
+    },
+    "clamped_lerp_normalised_float_frame_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "clamped_lerp_normalised_float_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "4e0b1ebfc5046683e2abdbb3f0cf4435c0e2278a26a6970f794b71681462a12d",
+      "template_sha256": "b5d117b223ef217d7a83c7fbf18fb2aaf4de84c939763d22c1f7c9edf79856be"
+    },
+    "clamped_hermite_normalised_float_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_hermite_normalised_float_span_static_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "7020949e59b7785c1746be2eebdebbe5eb1a866adf03b46ad410f6f3348f823d",
+      "template_sha256": "d4a67078bb48ac36fa8f405dede96bd408129ab75431aac71c8b08968291d457"
+    },
+    "clamped_hermite_normalised_float_frame_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_float",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "clamped_hermite_normalised_float_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "4fe5e94990d8ead44cee5bfed2acb0454162d16298f2e968ab0d1537f86d30e2",
+      "template_sha256": "0ee993c2727affa889a25c11544dc1f5862073a0dcb3851c5db82356f8a86722"
+    },
+    "clamped_hermite_normalised_float_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_hermite_normalised_float_span_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "339d4df5b8e556b32067558df876ebfa7cea2ab4b45ce792bb8f40aaf84a9e69",
+      "template_sha256": "70f03a126797a3b49b7f805d778e46c363802ca9e857ef61390000dc079529bf"
+    },
+    "clamped_hermite_normalised_float_frame_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_float",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "clamped_hermite_normalised_float_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "410a056ee86c5dbee41afd519c860a0d13fac33df8b432b734c1f9168d60cd1e",
+      "template_sha256": "caa149401eaa4b7403d20527d10282125d5898368b9657a4916acb4eb829bbea"
+    },
+    "clamped_hermite_normalised_float_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "float",
+      "template": "clamped_hermite_normalised_float_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_fpp",
+      "parameters": {},
+      "source_sha256": "56d18c467db097ce99941996742412519b7597a7399acdca6bd2975d9d882f4f",
+      "template_sha256": "b212d7e259b0f0b9f0dff65ff74beffc58b1fff4dee3414b9dbe2d058a3a8612"
+    },
+    "clamped_hermite_normalised_float_frame_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_float",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "float",
+      "template": "clamped_hermite_normalised_float_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 52,
+        "ELEMENT_SIZE": 64
+      },
+      "source_sha256": "e7fb5b533c3e27b4722dd0d23615b4a2f50e28e7b43c40ed34463d136d3e2093",
+      "template_sha256": "ebbe8c3a69ad4cea662debb061b9764f1aed819648d176036dc62d6dfc6c9c87"
+    },
+    "clamped_unscaled_double_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "unscaled_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_unscaled_double_span_static_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 112,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "ff59d105578fbbac4df0c3b3b43bd9e35e728848bd6896a9da1e17ba5de6b71d",
+      "template_sha256": "6a406271d9caa2016cce331d696e50ffd25da95819d0065000c35e5ffe382727"
+    },
+    "clamped_unscaled_double_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "unscaled_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_unscaled_double_span_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 112,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "6173caa5652720a4c7c1002697bba70ef18c574fdfceb2a34f14fcf834d41d91",
+      "template_sha256": "a3191f4d1347d2a9f676f1ef352c59de0809db97291ae592029384e96f4b293e"
+    },
+    "clamped_unscaled_double_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "unscaled_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_unscaled_double_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 112
+      },
+      "source_sha256": "22666c67725f8a4183cd1f9be059936a7fb0f17bab6c2ce5ade0517dd1163716",
+      "template_sha256": "2a2aeb83ed3817c373fff4d68fca4f0500dfe9d332da2a9019b98ef63faba8bf"
+    },
+    "clamped_lerp_unscaled_double_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_lerp_unscaled_double_span_static_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "c8587105b3f18b787766dae023a3e4d0832ebf96721067ceb6a037a2b1792de1",
+      "template_sha256": "938d962bfc2d90fe87da17a6b75af9520396ea8016cdeaa14e2bf8d834c0976f"
+    },
+    "clamped_lerp_unscaled_double_frame_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "clamped_lerp_unscaled_double_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "ee568f54ccf6fc62a3351cb10286c28dbc3e3234f1a6ac574d1f084308a9f54a",
+      "template_sha256": "f4f491273f131c5bd05f21a39d261da487b40d9a1a7c429e57f9332750263e30"
+    },
+    "clamped_lerp_unscaled_double_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_lerp_unscaled_double_span_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "6e029f4b168302a1c1658de2261871fd5810c2b390eebb56001869dc243ca999",
+      "template_sha256": "975f4d80f35eb08bdeae4316907627f35b2548b96f8846aae809f245d70ac9c0"
+    },
+    "clamped_lerp_unscaled_double_frame_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "clamped_lerp_unscaled_double_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "9470b913a6e7c49744ca677f9227a2d52e8764d92bc57dc6284e8eae2652108f",
+      "template_sha256": "0236b1d83c6568c312beee028f4db56ed8113ab264bba0a87afc9199e2b18018"
+    },
+    "clamped_lerp_unscaled_double_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_lerp_unscaled_double_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {},
+      "source_sha256": "a2c5821266c9a44dd4fc8e0a999a9438e736ed6d8b80a6da6b48d700d7b754c4",
+      "template_sha256": "ccee0ade0e691fcaabd18c65aada558e8523fd558a3033fa119f0d15bd445f99"
+    },
+    "clamped_lerp_unscaled_double_frame_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_unscaled_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "clamped_lerp_unscaled_double_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112
+      },
+      "source_sha256": "cc684d3492489b5dc53bfd9705000c5f229565838449c0bbf86cc366113a1b89",
+      "template_sha256": "36a5979dbf9682963f8759731777f0976bb6ec1cd9b9302e0e85670589c9462c"
+    },
+    "clamped_hermite_unscaled_double_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_hermite_unscaled_double_span_static_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "1b36239941845fba7861be17fca6577971af8614dd6d8536f531f733c3f472b4",
+      "template_sha256": "a99767d903a4260e146ba5616c4df53609ea7ccebf90acf5d60a2a6ba4c10ea2"
+    },
+    "clamped_hermite_unscaled_double_frame_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "clamped_hermite_unscaled_double_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "df4d3ed4a35e9579f22a39234092aa99cd54182606b97cea9ec192a3565294c2",
+      "template_sha256": "208ecd7b81ce1974a2fc3137a223740e09d8a727dff279884f1761c2390bd8b2"
+    },
+    "clamped_hermite_unscaled_double_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_hermite_unscaled_double_span_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "61de97260fbd40e9178af22b35ae4a2dfe8775a9790bf27f9ad519eb15045792",
+      "template_sha256": "9847aa183f39e54fa98db6b6d43ebbd3305a70f19fefcac54b6ed5a331072e67"
+    },
+    "clamped_hermite_unscaled_double_frame_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "clamped_hermite_unscaled_double_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "1f100e60d732aa3d3dfc9e113c16df47bd868ce5f9552f5186b9e1a7b305bcda",
+      "template_sha256": "b15d6c216b3e82c7f7a1bbe820a242079935ae4a1d3430543d06f7e40ebed319"
+    },
+    "clamped_hermite_unscaled_double_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_hermite_unscaled_double_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {},
+      "source_sha256": "32e6ee6395a3d6f366ee167cfa17507eb9419a3dc81c8428c3b332030b45747b",
+      "template_sha256": "3dadd3d611aeec1ed7fda957aff6018e8314337838c0af5dc5d3edfdfff746b6"
+    },
+    "clamped_hermite_unscaled_double_frame_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_unscaled_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "clamped_hermite_unscaled_double_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112
+      },
+      "source_sha256": "ab430fe72eb2ef3bb7e153534fd4801dd3ec1e22664fed63c0110a46d03a7bb0",
+      "template_sha256": "4711a22a3f1c0a3e229c6e55e7303e1719b0c682b9455736cc1d06f8282e6187"
+    },
+    "clamped_normalised_double_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "normalised_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_normalised_double_span_static_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 112,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "d69abf4206ebc5a572c9d4e738b870fd1dd16ec18faf8f87c74be50364ee0021",
+      "template_sha256": "d3a76fa50c058067112796c9ce7e0261582b89b9e36af728a1fc3b594e75b91c"
+    },
+    "clamped_normalised_double_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "normalised_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_normalised_double_span_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 112,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "4255cff4413170d8f91e35d49b0d425ae5aa25860ebbd57d8794e2bdcb0958f2",
+      "template_sha256": "69466850aa91d4ede76d6ff56a3e4e140f9d06c315f7f0553930200122ca6ea9"
+    },
+    "clamped_normalised_double_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "normalised_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_normalised_double_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_ppp",
+      "parameters": {
+        "ELEMENT_SIZE": 112
+      },
+      "source_sha256": "deaffe0ffa9c837104de4f10459ad770959fad629a8cba53f23dd43fb8054846",
+      "template_sha256": "95c288e06a8113f5da1e0881e4ec2fe11fb6d782441d12ddd2a54a4128cc9a0f"
+    },
+    "clamped_lerp_normalised_double_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_lerp_normalised_double_span_static_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "52ecbf844dd7403440a571cc3399b222e103027a65889394914487b39f82184d",
+      "template_sha256": "497e2e1145ba880e741f869e307ecdcd5e3955ee3aff941ed398086386ef9536"
+    },
+    "clamped_lerp_normalised_double_frame_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "clamped_lerp_normalised_double_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "dbd10096533b4b9f274566b729a8322056a782054aa4cf57d3fcd634bfffc6bb",
+      "template_sha256": "63770358e2e00223738d06f8925931650c5f86427592a0002571a5ec53f9ad87"
+    },
+    "clamped_lerp_normalised_double_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_lerp_normalised_double_span_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "892efb7e390ab2e9b93c7889f6f96cf59d4b2e74b3d35418f92a919ac07d865e",
+      "template_sha256": "4844f9a1e5f80796fdff3590c0497bf9fc3e7e36c16c6b1c37ab68fc94848a39"
+    },
+    "clamped_lerp_normalised_double_frame_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "clamped_lerp_normalised_double_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "9557867ea36ff1826a152ec1de89a5985ed0c73b680bcc261aa20f0a169661be",
+      "template_sha256": "eda39ad0579ace6a14202ba8c39a852934e610095c357fc0fddb55252a157794"
+    },
+    "clamped_lerp_normalised_double_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_lerp_normalised_double_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {},
+      "source_sha256": "7a2f5657c31368d1c9c06b026fc0c97c451096377dfe7fad8fbb0b93c933c280",
+      "template_sha256": "b09d81bde56d5906615c8c9d017f580bc529a92bd4f42b31af257c5192d4f187"
+    },
+    "clamped_lerp_normalised_double_frame_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "lerp_normalised_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "clamped_lerp_normalised_double_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112
+      },
+      "source_sha256": "13862125d48160cdb4e02590fb6ae35cbe916f5a6a09f137fb5f62daef9e2dea",
+      "template_sha256": "b4f50457779cd915446b48ba00d6bc897db2d56e316f6fb1eb9d2d7e5153836a"
+    },
+    "clamped_hermite_normalised_double_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_hermite_normalised_double_span_static_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "9d920bc249185daf5f695f4a2c84f2f3666fc3ca5da73333427fdf632ed97e1b",
+      "template_sha256": "40f92746f8d66949529474ebdfedfbe023521c046c678e4535cf438ab15310ac"
+    },
+    "clamped_hermite_normalised_double_frame_span_static_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_double",
+      "object": "span",
+      "bounds": "static",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "clamped_hermite_normalised_double_frame_span_static_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "INDEX_LIMIT": 151
+      },
+      "source_sha256": "443ad7de175ab73c3a6a3a81bc4b1d22967d8e3d4c7cd9d5638e53769897631d",
+      "template_sha256": "c68c9f38614b2645ff6e04dd6ff26250aa4ecc50c23f6d0ebae08856bef435c3"
+    },
+    "clamped_hermite_normalised_double_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_hermite_normalised_double_span_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "af7c43757c790b02f6dc983e9ebbabef23925988d485670b5a3394448f015908",
+      "template_sha256": "180a2ce125952f9ba8be599d8e6ce6078e598dae2fe42d6414d7ecd6b5f969c7"
+    },
+    "clamped_hermite_normalised_double_frame_span_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_double",
+      "object": "span",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "clamped_hermite_normalised_double_frame_span_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112,
+        "OBJECT_LIMIT": 197
+      },
+      "source_sha256": "13b431fba8c0be890e788217ef16b6e5ae7106bf0abb76b8509dbcdb0ff8070a",
+      "template_sha256": "d4675a75daa0c87d97f2e2aab7f15265c0953dc5fa60f884c3fe6f24a3ebab41"
+    },
+    "clamped_hermite_normalised_double_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "scalar",
+      "aggregate_interpolation": false,
+      "element_scalar": "double",
+      "template": "clamped_hermite_normalised_double_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_dpp",
+      "parameters": {},
+      "source_sha256": "eda21e61cec015bb3f7968ceee625afa8b41034bbd4836586174ec51ae98f1e4",
+      "template_sha256": "5b3f3dfd89dec2196d662ba44380aee8b704dfad03f5416ad244b0472462fa34"
+    },
+    "clamped_hermite_normalised_double_frame_dyn_dynamic_false": {
+      "policy": "clamped",
+      "operation": "getFrom",
+      "shape": "hermite_normalised_double",
+      "object": "dyn",
+      "bounds": "dynamic",
+      "check_on_assign": false,
+      "element_kind": "frame",
+      "aggregate_interpolation": true,
+      "element_scalar": "double",
+      "template": "clamped_hermite_normalised_double_frame_dyn_dynamic_false.mir.in",
+      "helper_label": "sample_vppp",
+      "parameters": {
+        "FRAME_BYTES": 104,
+        "ELEMENT_SIZE": 112
+      },
+      "source_sha256": "312a6b142e8af2fdf05477a1d868bad1b6199444f89ea0f35313760a84cee81f",
+      "template_sha256": "4f75a339ea660175d9c6a186566957fb38db98d28ffd8a230d9de6376b3103a1"
+    }
+  }
+}

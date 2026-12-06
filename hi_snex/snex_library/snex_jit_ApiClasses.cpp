@@ -335,6 +335,28 @@ MathFunctions::MathFunctions(bool addInlinedFunctions, ComplexType::Ptr blockTyp
 
 	for (auto& f : functions)
 	{
+		const auto id = f->id.getIdentifier();
+		if (id == Identifier("min") || id == Identifier("max"))
+		{
+			const bool minimum = id == Identifier("min");
+			f->inliner = Inliner::createHighLevelInliner(f->id, [minimum](InlineData* b)
+			{
+				cppgen::Base c;
+				// Match jmin/jmax exactly: unordered or equal comparisons select a.
+				c << (minimum ? "return b < a ? b : a;" : "return a < b ? b : a;");
+				return SyntaxTreeInlineParser(b, { "a", "b" }, c).flush();
+			});
+		}
+		if (id == Identifier("range"))
+		{
+			f->inliner = Inliner::createHighLevelInliner(f->id, [](InlineData* b)
+			{
+				cppgen::Base c;
+				// Match jlimit rather than composing min/max, which differs for NaN.
+				c << "return value < lower ? lower : (upper < value ? upper : value);";
+				return SyntaxTreeInlineParser(b, { "value", "lower", "upper" }, c).flush();
+			});
+		}
 		if (f->id.getIdentifier() == Identifier("wrap"))
 		{
 			f->inliner = Inliner::createHighLevelInliner(f->id, [](InlineData* b)

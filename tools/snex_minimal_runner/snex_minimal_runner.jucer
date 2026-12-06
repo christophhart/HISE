@@ -4,7 +4,7 @@
               displaySplashScreen="0" reportAppUsage="0" splashScreenColour="Dark"
               version="1.0.0" bundleIdentifier="com.hise.snex_minimal_runner" includeBinaryInAppConfig="1"
               companyCopyright="" headerPath="D:\Development\HISE modules"
-              jucerFormatVersion="1" defines="HISE_INCLUDE_SNEX=0 HISE_MINIMAL_SNEX_RUNTIME=1 HISE_INCLUDE_RT_NEURAL=0 SNEX_MIR_LOWERING_TESTS=1">
+              jucerFormatVersion="1" defines="HISE_INCLUDE_SNEX=0 HISE_MINIMAL_SNEX_RUNTIME=1 HISE_INCLUDE_RT_NEURAL=0">
   <MAINGROUP id="V5l5vh" name="snex_minimal_runner">
     <GROUP id="{AC16B56A-5346-1AB4-D4BD-30CF29DD2DFA}" name="Source">
       <FILE id="bZ3Z3T" name="Main.cpp" compile="1" resource="0" file="Source/Main.cpp"/>
@@ -145,7 +145,10 @@
     <OSX/>
     <LINUX/>
   </LIVE_SETTINGS>
-  <JUCEOPTIONS JUCE_LOAD_CURL_SYMBOLS_LAZILY="1" HI_EXPORT_DSP_LIBRARY="0" HISE_INCLUDE_RLOTTIE="0"
+  <JUCEOPTIONS JUCE_LOAD_CURL_SYMBOLS_LAZILY="0" HI_EXPORT_DSP_LIBRARY="0" HISE_INCLUDE_RLOTTIE="0"
                SNEX_STANDALONE_PLAYGROUND="0" HISE_INCLUDE_SNEX="0" HISE_INCLUDE_RT_NEURAL="0"
-               HISE_MINIMAL_SNEX_RUNTIME="1"/>
+               HISE_MINIMAL_SNEX_RUNTIME="1" HISE_NO_GUI_TOOLS="1" HISE_INCLUDE_SCRIPTNODE_DATABASE="0"
+               JUCE_WASAPI="0" JUCE_DIRECTSOUND="0" JUCE_ALSA="0" JUCE_USE_ANDROID_OBOE="0"
+               JUCE_USE_FLAC="1" JUCE_USE_OGGVORBIS="0" JUCE_USE_CURL="0" JUCE_USE_DIRECTWRITE="0"
+               JUCE_WEB_BROWSER="0"/>
 </JUCERPROJECT>

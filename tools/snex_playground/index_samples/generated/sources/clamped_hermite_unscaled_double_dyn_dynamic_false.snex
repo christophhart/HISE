@@ -1,0 +1,9 @@
+using Element = double;
+using BaseIndex = index::clamped<0, false>;
+using FloatIndex = index::unscaled<double, BaseIndex>;
+using Index = index::hermite<FloatIndex>;
+
+Element sample(dyn<Element>& buffer, Index& index)
+{
+	return buffer[index];
+}

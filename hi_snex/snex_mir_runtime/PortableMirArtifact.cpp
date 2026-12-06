@@ -1,298 +1,345 @@
-#include "PortableMirArtifact.h"
-#include "../../JUCE/modules/juce_cryptography/juce_cryptography.h"
-#include "../../hi_zstd/zstd/zstd.h"
+/*  ===========================================================================
+*
+*   This file is part of HISE.
+*   Copyright 2026 Christoph Hart
+*
+*   HISE is free software: you can redistribute it and/or modify
+*   it under the terms of the GNU General Public License as published by
+*   the Free Software Foundation, either version 3 of the License, or
+*   (at your option) any later version.
+*
+*   HISE is distributed in the hope that it will be useful,
+*   but WITHOUT ANY WARRANTY; without even the implied warranty of
+*   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+*   GNU General Public License for more details.
+*
+*   You should have received a copy of the GNU General Public License
+*   along with HISE.  If not, see <http://www.gnu.org/licenses/>.
+*
+*   Commercial licences for using HISE in a closed source project are
+*   available on request. Please visit the project's website to get more
+*   information about commercial licensing:
+*
+*   http://www.hartinstruments.net/hise/
+*
+*   HISE is based on the JUCE library,
+*   which also must be licensed for commercial applications:
+*
+*   http://www.juce.com
+*
+*   ===========================================================================
+*/
 
-namespace snex::mir_runtime
+namespace snex
 {
-namespace
+namespace mir_runtime
 {
 using namespace juce;
+using namespace hise;
 
-constexpr uint8_t magic[] = { 'S', 'N', 'O', 'B' };
-constexpr uint16_t formatVersion = 1;
-constexpr size_t prefixSize = 4 + 2 + 2 + 4 + 4 + 4 + 32;
-constexpr size_t maxStringBytes = 4096;
-constexpr size_t maxListEntries = 4096;
-
-struct Reader
+struct PortableMirArtifact::Helpers
 {
-	Reader(const void* bytes, size_t numBytes) : data(static_cast<const uint8_t*>(bytes)), size(numBytes) {}
-
-	bool read(void* destination, size_t numBytes)
+	struct Reader
 	{
-		if (numBytes > size - offset)
+		Reader(const void* bytes, size_t numBytes) : data(static_cast<const uint8_t*>(bytes)), size(numBytes) {}
+
+		bool read(void* destination, size_t numBytes)
+		{
+			if (numBytes > size - offset)
+				return false;
+			if (numBytes != 0)
+				std::memcpy(destination, data + offset, numBytes);
+			offset += numBytes;
+			return true;
+		}
+
+		bool readU16(uint16_t& value)
+		{
+			uint8_t b[2];
+			if (!read(b, sizeof(b)))
+				return false;
+			value = uint16_t(b[0]) | (uint16_t(b[1]) << 8);
+			return true;
+		}
+
+		bool readU32(uint32_t& value)
+		{
+			uint8_t b[4];
+			if (!read(b, sizeof(b)))
+				return false;
+			value = uint32_t(b[0]) | (uint32_t(b[1]) << 8) | (uint32_t(b[2]) << 16) | (uint32_t(b[3]) << 24);
+			return true;
+		}
+
+		bool readString(String& value)
+		{
+			uint16_t length = 0;
+			if (!readU16(length) || length > maxStringBytes || length > size - offset)
+				return false;
+			const auto* bytes = data + offset;
+			for (size_t i = 0; i < length; ++i)
+				if (bytes[i] < 32 || bytes[i] > 126)
+					return false;
+			value = String::fromUTF8(reinterpret_cast<const char*>(bytes), (int)length);
+			offset += length;
+			return true;
+		}
+
+		const uint8_t* data;
+		size_t size;
+		size_t offset = 0;
+	};
+
+	static bool writeString(MemoryOutputStream& out, const String& value)
+	{
+		const auto length = value.getNumBytesAsUTF8();
+		if (length > maxStringBytes)
 			return false;
-		if (numBytes != 0)
-			std::memcpy(destination, data + offset, numBytes);
-		offset += numBytes;
-		return true;
-	}
-
-	bool readU16(uint16_t& value)
-	{
-		uint8_t b[2];
-		if (!read(b, sizeof(b))) return false;
-		value = uint16_t(b[0]) | (uint16_t(b[1]) << 8);
-		return true;
-	}
-
-	bool readU32(uint32_t& value)
-	{
-		uint8_t b[4];
-		if (!read(b, sizeof(b))) return false;
-		value = uint32_t(b[0]) | (uint32_t(b[1]) << 8)
-			| (uint32_t(b[2]) << 16) | (uint32_t(b[3]) << 24);
-		return true;
-	}
-
-	bool readString(String& value)
-	{
-		uint16_t length = 0;
-		if (!readU16(length) || length > maxStringBytes || length > size - offset)
-			return false;
-		const auto* bytes = data + offset;
+		const auto* bytes = reinterpret_cast<const uint8_t*>(value.toRawUTF8());
 		for (size_t i = 0; i < length; ++i)
 			if (bytes[i] < 32 || bytes[i] > 126)
 				return false;
-		value = String::fromUTF8(reinterpret_cast<const char*>(bytes), (int)length);
-		offset += length;
+		out.writeShort((short)length);
+		out.write(bytes, length);
 		return true;
 	}
 
-	const uint8_t* data;
-	size_t size;
-	size_t offset = 0;
+	static bool writeList(MemoryOutputStream& out, const StringArray& list)
+	{
+		if ((size_t)list.size() > maxListEntries)
+			return false;
+		out.writeShort((short)list.size());
+		for (const auto& entry : list)
+			if (!writeString(out, entry))
+				return false;
+		return true;
+	}
+
+	static bool readList(Reader& reader, StringArray& list)
+	{
+		uint16_t count = 0;
+		if (!reader.readU16(count) || count > maxListEntries)
+			return false;
+
+		for (uint16_t i = 0; i < count; ++i)
+		{
+			String value;
+			if (!reader.readString(value))
+				return false;
+			list.add(value);
+		}
+
+		return true;
+	}
+
+	static bool validHash(const String& hash)
+	{
+		if (hash.length() != 64)
+			return false;
+		for (auto c : hash)
+			if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+				return false;
+		return true;
+	}
+
+	static Result encodeMetadata(const PortableMirArtifact::Metadata& m, MemoryBlock& encoded)
+	{
+		if (!validHash(m.sourceHash) || m.numChannels == 0 || m.pointerSize == 0)
+			return Result::fail("Invalid source hash, channel capacity, or pointer size");
+		if (m.nodes.size() > maxListEntries || m.functions.size() > maxListEntries)
+			return Result::fail("Artifact metadata exceeds its size limit");
+
+		MemoryOutputStream out;
+
+		out.writeInt((int)m.numChannels);
+		out.writeInt((int)m.abiVersion);
+		out.writeInt((int)m.mirBinaryVersion);
+		out.writeInt((int)m.pointerSize);
+		if (!writeString(out, m.sourceHash) || !writeList(out, m.optimizations) || !writeList(out, m.includedLibraries))
+			return Result::fail("Invalid optimization or library metadata");
+
+		out.writeShort((short)m.nodes.size());
+
+		for (const auto& n : m.nodes)
+		{
+			if (!writeString(out, n.id))
+				return Result::fail("Invalid native factory metadata");
+		}
+
+		if (!writeList(out, m.nativeImports))
+			return Result::fail("Invalid native import metadata");
+
+		out.writeShort((short)m.functions.size());
+		for (const auto& f : m.functions)
+			if (!writeString(out, f.id) || !writeString(out, f.signature) || !writeString(out, f.mirName))
+				return Result::fail("Invalid exported function metadata");
+
+		if (out.getDataSize() > PortableMirArtifact::maxMetadataBytes)
+			return Result::fail("Artifact metadata exceeds its size limit");
+		encoded = out.getMemoryBlock();
+		return Result::ok();
+	}
+
+	static bool decodeMetadata(const void* data, size_t size, PortableMirArtifact::Metadata& m)
+	{
+		Reader r(data, size);
+		if (!r.readU32(m.numChannels) || !r.readU32(m.abiVersion) || !r.readU32(m.mirBinaryVersion) ||
+		    !r.readU32(m.pointerSize) || !r.readString(m.sourceHash) || !validHash(m.sourceHash) ||
+		    !readList(r, m.optimizations) || !readList(r, m.includedLibraries))
+			return false;
+
+		uint16_t count = 0;
+		if (!r.readU16(count) || count > maxListEntries)
+			return false;
+
+		for (uint16_t i = 0; i < count; ++i)
+		{
+			PortableMirArtifact::NodeRequirement n;
+			if (!r.readString(n.id))
+				return false;
+			m.nodes.push_back(std::move(n));
+		}
+
+		if (!readList(r, m.nativeImports) || !r.readU16(count) || count > maxListEntries)
+			return false;
+
+		for (uint16_t i = 0; i < count; ++i)
+		{
+			PortableMirArtifact::ExportedFunction f;
+			if (!r.readString(f.id) || !r.readString(f.signature) || !r.readString(f.mirName))
+				return false;
+			m.functions.push_back(std::move(f));
+		}
+
+		return r.offset == size && m.numChannels != 0 && m.pointerSize != 0;
+	}
+
+	// File header, in little-endian order: magic[4], version/reserved uint16s,
+	// metadata/compressed/uncompressed uint32 lengths, then a 32-byte SHA-256 digest.
+	// The digest covers metadata plus compressed bytes; both are checked before the
+	// program description is decoded. The payload's LINP version is independent.
+	static constexpr uint8_t magic[] = {'S', 'N', 'O', 'B'};
+	static constexpr size_t prefixSize = 4 + 2 + 2 + 4 + 4 + 4 + 32;
+	static constexpr size_t maxStringBytes = 4096;
+	static constexpr size_t maxListEntries = 4096;
 };
 
-bool writeString(MemoryOutputStream& out, const String& value)
+Result PortableMirArtifact::readStream(InputStream& stream, MemoryBlock& artifact)
 {
-	const auto length = value.getNumBytesAsUTF8();
-	if (length > maxStringBytes)
-		return false;
-	const auto* bytes = reinterpret_cast<const uint8_t*>(value.toRawUTF8());
-	for (size_t i = 0; i < length; ++i)
-		if (bytes[i] < 32 || bytes[i] > 126)
-			return false;
-	out.writeShort((short)length);
-	out.write(bytes, length);
-	return true;
-}
+	const auto length = stream.getTotalLength();
+	const auto position = stream.getPosition();
+	if (length < 0 || position < 0 || position > length)
+		return Result::fail("SNOB input must have a finite, valid length");
+	const auto remaining = length - position;
+	const auto maximum = (int64)(Helpers::prefixSize + maxMetadataBytes + maxCompressedBytes);
+	if (remaining > maximum)
+		return Result::fail("SNOB file exceeds its finite size limit");
+	MemoryBlock snapshot((size_t)remaining, false);
+	size_t offset = 0;
 
-bool writeList(MemoryOutputStream& out, const StringArray& list)
-{
-	if ((size_t)list.size() > maxListEntries)
-		return false;
-	out.writeShort((short)list.size());
-	for (const auto& entry : list)
-		if (!writeString(out, entry))
-			return false;
-	return true;
-}
-
-bool readList(Reader& reader, StringArray& list)
-{
-	uint16_t count = 0;
-	if (!reader.readU16(count) || count > maxListEntries)
-		return false;
-	for (uint16_t i = 0; i < count; ++i)
+	while (offset < snapshot.getSize())
 	{
-		String value;
-		if (!reader.readString(value))
-			return false;
-		list.add(value);
-	}
-	return true;
-}
-
-bool validHash(const String& hash)
-{
-	if (hash.length() != 64)
-		return false;
-	for (auto c : hash)
-		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
-			return false;
-	return true;
-}
-
-Result encodeMetadata(const PortableMirArtifact::Metadata& m, MemoryBlock& encoded)
-{
-	if (!validHash(m.sourceHash) || m.numChannels == 0 || m.pointerSize == 0)
-		return Result::fail("Invalid source hash, channel capacity, or pointer size");
-	if (m.callables.size() > maxListEntries || m.nodes.size() > maxListEntries
-		|| m.functions.size() > maxListEntries || m.rootDataLayout.getSize() > PortableMirArtifact::maxMetadataBytes)
-		return Result::fail("Artifact metadata exceeds its size limit");
-
-	MemoryOutputStream out;
-	out.writeInt((int)m.numChannels);
-	out.writeInt((int)m.abiVersion);
-	out.writeInt((int)m.mirBinaryVersion);
-	out.writeInt((int)m.pointerSize);
-	if (!writeString(out, m.sourceHash)
-		|| !writeList(out, m.optimizations)
-		|| !writeList(out, m.includedLibraries))
-		return Result::fail("Invalid optimization or library metadata");
-
-	out.writeShort((short)m.callables.size());
-	for (const auto& c : m.callables)
-		if (!writeString(out, c.id) || !writeString(out, c.signature))
-			return Result::fail("Invalid runtime callable metadata");
-
-	out.writeShort((short)m.nodes.size());
-	for (const auto& n : m.nodes)
-	{
-		if (!writeString(out, n.id) || n.size == 0 || n.alignment == 0)
-			return Result::fail("Invalid native node metadata");
-		out.writeInt((int)n.size);
-		out.writeInt((int)n.alignment);
+		auto count = stream.read((uint8*)snapshot.getData() + offset, (int)(snapshot.getSize() - offset));
+		if (count <= 0)
+			break;
+		offset += (size_t)count;
 	}
 
-	if (!writeList(out, m.nativeImports))
-		return Result::fail("Invalid native import metadata");
-
-	out.writeShort((short)m.functions.size());
-	for (const auto& f : m.functions)
-		if (!writeString(out, f.id) || !writeString(out, f.signature) || !writeString(out, f.mirName))
-			return Result::fail("Invalid exported function metadata");
-
-	out.writeInt((int)m.rootDataLayout.getSize());
-	out.write(m.rootDataLayout.getData(), m.rootDataLayout.getSize());
-	if (out.getDataSize() > PortableMirArtifact::maxMetadataBytes)
-		return Result::fail("Artifact metadata exceeds its size limit");
-	encoded = out.getMemoryBlock();
+	uint8 extra = 0;
+	if (stream.read(&extra, 1) > 0)
+		return Result::fail("SNOB file grew or exceeded its bounded snapshot length");
+	snapshot.setSize(offset);
+	artifact = std::move(snapshot);
 	return Result::ok();
 }
 
-bool decodeMetadata(const void* data, size_t size, PortableMirArtifact::Metadata& m)
+String PortableMirArtifact::hashSource(const String& source)
 {
-	Reader r(data, size);
-	if (!r.readU32(m.numChannels) || !r.readU32(m.abiVersion)
-		|| !r.readU32(m.mirBinaryVersion) || !r.readU32(m.pointerSize)
-		|| !r.readString(m.sourceHash) || !validHash(m.sourceHash)
-		|| !readList(r, m.optimizations) || !readList(r, m.includedLibraries))
-		return false;
-
-	uint16_t count = 0;
-	if (!r.readU16(count) || count > maxListEntries) return false;
-	for (uint16_t i = 0; i < count; ++i)
-	{
-		PortableMirArtifact::CallableRequirement c;
-		if (!r.readString(c.id) || !r.readString(c.signature)) return false;
-		m.callables.push_back(std::move(c));
-	}
-
-	if (!r.readU16(count) || count > maxListEntries) return false;
-	for (uint16_t i = 0; i < count; ++i)
-	{
-		PortableMirArtifact::NodeRequirement n;
-		if (!r.readString(n.id) || !r.readU32(n.size) || !r.readU32(n.alignment)
-			|| n.size == 0 || n.alignment == 0) return false;
-		m.nodes.push_back(std::move(n));
-	}
-
-	if (!readList(r, m.nativeImports) || !r.readU16(count) || count > maxListEntries)
-		return false;
-	for (uint16_t i = 0; i < count; ++i)
-	{
-		PortableMirArtifact::ExportedFunction f;
-		if (!r.readString(f.id) || !r.readString(f.signature) || !r.readString(f.mirName)) return false;
-		m.functions.push_back(std::move(f));
-	}
-
-	uint32_t layoutSize = 0;
-	if (!r.readU32(layoutSize) || layoutSize > size - r.offset)
-		return false;
-	m.rootDataLayout.append(r.data + r.offset, layoutSize);
-	r.offset += layoutSize;
-	return r.offset == size && m.numChannels != 0 && m.pointerSize != 0;
-}
-} // namespace
-
-juce::String PortableMirArtifact::hashSource(const juce::String& source)
-{
-	return juce::SHA256(source.toRawUTF8(), source.getNumBytesAsUTF8()).toHexString();
+	return SHA256(source.toRawUTF8(), source.getNumBytesAsUTF8()).toHexString();
 }
 
-juce::Result PortableMirArtifact::write(const Metadata& metadata, const juce::MemoryBlock& mir,
-	juce::MemoryBlock& output)
+Result PortableMirArtifact::write(const Metadata& metadata, const MemoryBlock& payload, MemoryBlock& output)
 {
-	using namespace juce;
-	if (mir.getSize() == 0 || mir.getSize() > maxMirBytes)
-		return Result::fail("Invalid MIR binary length");
+	if (payload.getSize() == 0 || payload.getSize() > PortableAst::maxBytes)
+		return Result::fail("Portable AST payload size limit");
 
 	MemoryBlock encoded;
-	if (auto result = encodeMetadata(metadata, encoded); result.failed())
+	if (auto result = Helpers::encodeMetadata(metadata, encoded); result.failed())
 		return result;
 
-	const auto capacity = ZSTD_compressBound(mir.getSize());
+	const auto capacity = ZSTD_compressBound(payload.getSize());
 	MemoryBlock compressed(capacity, false);
-	const auto bytesWritten = ZSTD_compress(compressed.getData(), capacity, mir.getData(), mir.getSize(), 3);
+	const auto bytesWritten = ZSTD_compress(compressed.getData(), capacity, payload.getData(), payload.getSize(), 3);
 	if (ZSTD_isError(bytesWritten) || bytesWritten > maxCompressedBytes)
-		return Result::fail("Cannot compress MIR binary");
+		return Result::fail("Cannot compress SNOB lowering payload");
 	compressed.setSize(bytesWritten);
 
 	MemoryOutputStream out;
-	out.write(magic, sizeof(magic));
-	out.writeShort((short)formatVersion);
+
+	out.write(Helpers::magic, sizeof(Helpers::magic));
+	out.writeShort(2);
 	out.writeShort(0);
 	out.writeInt((int)encoded.getSize());
 	out.writeInt((int)compressed.getSize());
-	out.writeInt((int)mir.getSize());
+	out.writeInt((int)payload.getSize());
 
 	MemoryOutputStream checkedBytes;
+
 	checkedBytes.write(encoded.getData(), encoded.getSize());
 	checkedBytes.write(compressed.getData(), compressed.getSize());
 	const auto hash = SHA256(checkedBytes.getData(), checkedBytes.getDataSize()).getRawData();
+
 	out.write(hash.getData(), hash.getSize());
 	out.write(checkedBytes.getData(), checkedBytes.getDataSize());
 	output = out.getMemoryBlock();
 	return Result::ok();
 }
 
-juce::Result PortableMirArtifact::read(const juce::MemoryBlock& input, Metadata& metadata,
-	juce::MemoryBlock& mir)
+Result PortableMirArtifact::read(const MemoryBlock& input, Metadata& metadata, MemoryBlock& payload)
 {
-	using namespace juce;
-	if (input.getSize() < prefixSize)
+	if (input.getSize() < Helpers::prefixSize)
 		return Result::fail("Truncated SNOB header");
 
-	Reader reader(input.getData(), input.getSize());
+	Helpers::Reader reader(input.getData(), input.getSize());
 	uint8_t foundMagic[4], storedHash[32];
 	uint16_t version = 0, reserved = 0;
-	uint32_t metadataSize = 0, compressedSize = 0, mirSize = 0;
-	if (!reader.read(foundMagic, sizeof(foundMagic)) || std::memcmp(foundMagic, magic, sizeof(magic)) != 0
-		|| !reader.readU16(version) || !reader.readU16(reserved)
-		|| !reader.readU32(metadataSize) || !reader.readU32(compressedSize) || !reader.readU32(mirSize)
-		|| !reader.read(storedHash, sizeof(storedHash)))
+	uint32_t metadataSize = 0, compressedSize = 0, payloadSize = 0;
+	if (!reader.read(foundMagic, sizeof(foundMagic)) ||
+	    std::memcmp(foundMagic, Helpers::magic, sizeof(Helpers::magic)) != 0 || !reader.readU16(version) ||
+	    !reader.readU16(reserved) || !reader.readU32(metadataSize) || !reader.readU32(compressedSize) ||
+	    !reader.readU32(payloadSize) || !reader.read(storedHash, sizeof(storedHash)))
 		return Result::fail("Invalid SNOB header");
-	if (version != formatVersion || reserved != 0)
+	if (version != 2 || reserved != 0)
 		return Result::fail("Unsupported SNOB version or header flags");
-	if (metadataSize > maxMetadataBytes || compressedSize == 0 || compressedSize > maxCompressedBytes
-		|| mirSize == 0 || mirSize > maxMirBytes
-		|| (size_t)metadataSize + compressedSize != input.getSize() - prefixSize)
+	if (metadataSize > maxMetadataBytes || compressedSize == 0 || compressedSize > maxCompressedBytes ||
+	    payloadSize == 0 || payloadSize > PortableAst::maxBytes ||
+	    (size_t)metadataSize + compressedSize != input.getSize() - Helpers::prefixSize)
 		return Result::fail("Invalid SNOB payload lengths");
 
-	const auto* bytes = static_cast<const uint8_t*>(input.getData()) + prefixSize;
+	const auto* bytes = static_cast<const uint8_t*>(input.getData()) + Helpers::prefixSize;
 	const auto actualHash = SHA256(bytes, (size_t)metadataSize + compressedSize).getRawData();
 	if (std::memcmp(storedHash, actualHash.getData(), sizeof(storedHash)) != 0)
 		return Result::fail("SNOB checksum mismatch");
 
 	Metadata decoded;
-	if (!decodeMetadata(bytes, metadataSize, decoded))
+	if (!Helpers::decodeMetadata(bytes, metadataSize, decoded))
 		return Result::fail("Invalid SNOB metadata");
 
 	const auto* compressed = bytes + metadataSize;
 	const auto frameSize = ZSTD_getFrameContentSize(compressed, compressedSize);
-	if (frameSize != mirSize)
+	if (frameSize != payloadSize)
 		return Result::fail("SNOB zstd frame size mismatch");
 
-	MemoryBlock decodedMir(mirSize, false);
-	const auto decompressed = ZSTD_decompress(decodedMir.getData(), mirSize, compressed, compressedSize);
-	if (ZSTD_isError(decompressed) || decompressed != mirSize)
-		return Result::fail("Cannot decompress SNOB MIR binary");
+	MemoryBlock decodedPayload(payloadSize, false);
+	const auto decompressed = ZSTD_decompress(decodedPayload.getData(), payloadSize, compressed, compressedSize);
+	if (ZSTD_isError(decompressed) || decompressed != payloadSize)
+		return Result::fail("Cannot decompress SNOB lowering payload");
 
+	decoded.formatVersion = version;
 	metadata = std::move(decoded);
-	mir = std::move(decodedMir);
+	payload = std::move(decodedPayload);
 	return Result::ok();
 }
 
-} // namespace snex::mir_runtime
+} // namespace mir_runtime
+} // namespace snex

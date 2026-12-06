@@ -1,93 +1,151 @@
-# Minimal SNEX runner
+# Minimal SNEX portable runner
 
-This standalone JUCE console application replays trusted v1 binary-MIR `.snob`
-artifacts. It does not compile SNEX source and does not implement the future v2
-portable AST contract. Do not load artifacts from untrusted producers.
+This standalone target uses HISE_INCLUDE_SNEX=0 and
+HISE_MINIMAL_SNEX_RUNTIME=1. Build only through the scoped playground workflow.
+Do not change the playground project or build other HISE targets.
 
-The project was copied from `tools/snex_playground/snex_playground.jucer` with
-only `Source/Main.cpp` retained as application code. It retains the existing
-module dependencies for the host builtin and native-node maps. Project-level
-`HISE_INCLUDE_SNEX=0` and `HISE_MINIMAL_SNEX_RUNTIME=1` apply to every translation
-unit, including the two MIR C units. M0 used binary replay with the scanner
-disabled. M1 now shares the descriptor-to-MIR lowerer with the full compiler and
-enables the scanner. No full compiler or interpreter is linked into this runner.
-See [M1_REVIEW.md](M1_REVIEW.md) for the architecture, results, and Windows gate.
+## Milestone status: M2 complete
 
-## Build and verification
+macOS and Windows native verification and both cross-OS consumption directions
+have passed. Each corpus run reports 307 positive executions, four expected index
+rejections, 87 individually listed exclusions and zero failures, using the full
+and minimal consumers. The maintainer confirmed the Windows results; the local
+Windows-to-macOS report also records the passing result.
 
-Run from the repository root in the isolated checkout:
+The commands below remain the regression/verification procedure. Runtime Callable
+binding and later integration work require a separate roadmap review before M3.
 
-```text
-python3 tools/snex_playground/buildandtest.py --build-minimal-runner
-python3 tools/snex_playground/buildandtest.py --test-minimal-runner
-python3 tools/snex_playground/buildandtest.py --lowering-parity
-python3 tools/snex_playground/buildandtest.py --portable-verify --exe:tools/snex_minimal_runner/Builds/MacOSX/build/Debug/snex_minimal_runner
-```
+## Production path
 
-The build command generates only this runner's projects using the bundled
-Projucer. Smoke tests require an existing full playground executable and use it
-only to export temporary v1 artifacts and trusted M1 descriptor sidecars. The
-parity command requires the newly rebuilt playground and compares exact MIR
-text plus execution results in both targets. Temporary files stay here; parity
-outputs are retained under ignored `m1_parity/`.
-Full diagnostics are retained in `build.log`.
+The full compiler exports SNOB v2 containing LINP schema 6: ordinary resolved
+LoweringInput, not binary MIR or a restricted portable AST. Both full and minimal
+consumers decode the same input and use the ordinary MIR lowerer. The compiler,
+parser, interpreter and compiler-side type system are absent from this target.
 
-Example CLI invocation:
+Native functions use the existing host maps. Registered native roots are
+placement-constructed in aligned JIT-owned BSS and reverse-destroyed. Failed loads
+preserve the live instance. Load/JIT/destruction must remain off the audio thread;
+reload and execution require host coordination.
 
-```text
-tools/snex_minimal_runner/Builds/MacOSX/build/Debug/snex_minimal_runner --run --file:tools/snex_playground/test_files/regression/for_loop_mac.snob --entry:test --args:4
-```
+The scope is parity with existing guards, NOT a malicious-artifact sandbox.
+Explicit known-allocation starting offsets are checked, not complete native access
+extent or dynamic-index safety. The known unchecked dyn/dyn_access2.h fixture is
+recorded in portable_corpus.json and each report: input 6 passes, but input 32 is
+unsafe and is not executed. No general memory/lifetime proof is claimed.
 
-Use the entry name recorded in each fixture's metadata. `--entry:` defaults to
-`test`, then `main`. Arguments are comma-separated typed scalar literals: `4`,
-`1.5f`, and `1.5` denote int, float, and double. At most three scalar arguments
-are supported. Scalar and void returns are supported. Paths resolve from the
-working directory. Optional `--channels:` checks the exported channel capacity;
-`--source:` checks the original source hash. Return codes: 0 success, 1 artifact
-or runtime failure, 2 invalid CLI input or unreadable file.
+--validate --file:program.snob decodes, lowers and scans without loading modules,
+linking, generating machine code or executing payload code. Malformed code/receiver tests
+use validation-only mode; CLI framing errors also test early --run failure. --run executes trusted artifacts. Old artifacts must be
+regenerated; PAST, LAST and binary-MIR artifact formats/readers are removed.
 
-## Observed M0 macOS baseline
+## Windows verification
 
-Apple Silicon Debug build and separate-process replay succeeded:
+Run from the repository root with Python 3 and Visual Studio 2026 available.
+The full build-and-test command regenerates ignored index MIR baselines/templates
+before the C++ tests; no generated MIR files need to be copied from macOS. The
+Python sampler tests independently regenerate their inputs in a temporary directory.
 
-- Export through the unchanged full playground: 307 macOS artifacts, 89 skips,
-  zero failures. All 307 regenerated artifacts were byte-identical to their
-  pre-export copies.
-- Minimal replay: 307 Windows-produced plus 307 macOS-produced artifacts passed,
-  zero failures. The verifier reported 91 skips, including two missing artifacts
-  per producer and existing unsupported fixture metadata/signatures.
-- No fixture eligibility or skip rules were changed. No coverage regression or
-  new portable-only rejection was introduced.
-- Eight smoke tests passed: paths/negative arguments/source freshness; zero args
-  and explicit entry; mixed three-scalar dispatch and argument errors; void
-  entry; channels; corruption/truncation; native-node replay and missing native
-  import rejection; CLI errors.
-- The missing-import test removes native-node requirements from an exported
-  `core::peak` artifact and recomputes framing/checksum, leaving MIR imports
-  intact. It fails specifically with `Missing SNOB native import`.
-- Generated Xcode and Visual Studio settings contain both project-level flags.
-  Symbol inspection of the macOS binary found no `Compiler`, `TypeInfo`,
-  `FunctionData`, or `GlobalScope` methods, and no `MIR_scan_string` symbol.
-- No interpreter execution-time methods or DSP hot paths changed.
-
-Logs from this run: `build-summary.log`, `build.log`, `export.log`, `verify.log`,
-and `smoke.log`. Generated projects, binaries, and logs are ignored.
-
-## M0 Windows verification
-
-The Windows Debug/x64 minimal-only runner built successfully. All eight smoke
-tests passed. Separate-process verification replayed 307 Windows-produced and
-307 macOS-produced v1 artifacts with zero failures and 91 documented skips.
-From the same checkout on Windows, repeat with:
 
 ```text
+python tools/snex_playground/buildandtest.py --no-cdb
 python tools/snex_playground/buildandtest.py --build-minimal-runner
 python tools/snex_playground/buildandtest.py --test-minimal-runner
-python tools/snex_playground/buildandtest.py --portable-verify --exe:tools/snex_minimal_runner/Builds/VisualStudio2026/x64/Debug/ConsoleApp/snex_minimal_runner.exe
+python tools/snex_playground/buildandtest.py --test-portable-v2
+python tools/snex_playground/buildandtest.py --portable-v2-coverage
+python tools/snex_playground/test_index_samples.py
+python tools/snex_playground/test_index_catalog_diagnostics.py
+python tools/snex_playground/test_portable_cli.py
 ```
 
-Build the full playground first if needed for smoke-test export. The Windows
-minimal executable has now replayed artifacts from both producers; this does
-not validate the future AST format. M1 macOS results and the pending Windows M1
-verification recipe are in [M1_REVIEW.md](M1_REVIEW.md). Artifact v2 has not been
-started.
+Expected: full unit suite passes, 8 smoke tests, 20 production portable tests,
+9 sampler tests, 14 catalog-diagnostic tests, 5 portable CLI tests, and 307 positive corpus fixtures pass in
+BOTH full and minimal consumers. Four unsafe index policies reject explicitly.
+Frame-3/frame-4 interpolation passes. Of the original 307 sources, 303 execute
+and four reject; unsupported unsafe policies are not admitted for parity.
+The other 87 fixtures have individually listed expected-error or scalar CLI metadata
+exclusions. Unexpected export/load/execution failures NEVER become skips.
+
+The corpus command writes Windows artifacts and coverage.json under:
+
+```text
+tools/snex_minimal_runner/v2_artifacts/win/
+```
+
+The executable is:
+
+```text
+tools/snex_minimal_runner/Builds/VisualStudio2026/x64/Debug/ConsoleApp/snex_minimal_runner.exe
+```
+
+## Cross-OS checks
+
+Current macOS-produced schema-6 artifacts are under:
+
+```text
+tools/snex_minimal_runner/v2_artifacts/mac/
+```
+
+Copy that complete directory to the same relative path on Windows, preserving
+subdirectories. Then consume it without re-exporting:
+
+```text
+python tools/snex_playground/buildandtest.py --portable-verify-origin:mac
+```
+
+Expected: 307 positives pass in both Windows consumers, with four explicit producer
+index rejections checked against the ledger/report and no artifacts for those paths.
+Results go to v2_artifacts/mac/verified-on-win.json. Missing positive artifacts or
+missing producer rejection evidence fail explicitly. Regenerate old artifact sets.
+
+Return the complete Windows-produced v2_artifacts/win directory to macOS. Run:
+
+```text
+python3 tools/snex_playground/buildandtest.py --portable-verify-origin:win
+```
+
+That writes v2_artifacts/win/verified-on-mac.json. Both cross-OS directions and
+Windows native verification have now passed, closing M2's cross-platform gate.
+Retain the complete producer and consume-only reports when repeating these checks;
+M0/M1 results are not substitutes for schema-6 verification.
+
+## Verified M2 results
+
+Full scoped playground suite, minimal build, 8 smoke tests, 20 production tests,
+9 sampler tests, 14 catalog-diagnostic tests and 5 portable CLI tests pass on macOS.
+The maintainer confirmed Windows native verification and macOS-to-Windows consumption.
+Windows-to-macOS consumption also passes. Production corpus: 307 positives,
+four explicit index rejections, 307/307 original accounted for (303 positives plus
+four rejections), 87 individually listed metadata/negative-test exclusions.
+
+The 126-entry catalog includes 48 generic frame interpolation helpers. They share
+coordinate calculations across lanes and reuse existing scalar interpolation
+methods, with distinct logical lane count/padded stride. All sample/probe checks
+pass, plus 4,519,776 bitwise lane comparisons against native C++, ordinary getFrom
+and production portable execution. Compressed payload is 106,674 bytes (104.2 KiB).
+Old schema-5 artifacts must be regenerated.
+
+The index boundary is fail-closed in export and load: no expanded getFrom body
+may bypass opaque IndexAccess requests. Rejections are recorded separately from
+passes in portable_corpus.json and coverage.json:
+
+- dyn/dyn_wrap_3.h, index/index13.h, index/index8.h, span/span_double_index.h:
+  unsafe index policy has no trusted helper.
+
+The corpus command succeeds only when all positives and explicit rejection
+reasons match the ledger. A newly admitted expected negative is also an error.
+
+Additional C++ production tests compare repeated execution, initialization,
+references, methods, constructors/destructors, large snapshots and independent
+state against ordinary MIR after destroying the producer compiler. They also
+cover repeated export/reload. Existing lifecycle tests cover failed-load
+preservation, reverse destruction and nested/concurrent import resolvers.
+
+The full design and wire format are documented in:
+
+```text
+hi_snex/snex_mir_runtime/PORTABLE_AST_V2.md
+hi_snex/snex_components/PORTABLE_MIR_AST_MIGRATION_PLAN.md
+```
+
+M2_REIMPLEMENTATION_AUDIT.md records the completed cleanup. No commits or builds
+outside the scoped workflow were made. Use python3 instead of python on macOS.

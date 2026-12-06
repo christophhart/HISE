@@ -1,0 +1,23 @@
+using Element = span<double, 13>;
+using BaseIndex = index::clamped<151, false>;
+using FloatIndex = index::unscaled<double, BaseIndex>;
+using Index = index::hermite<FloatIndex>;
+
+void sample(Element& output, span<Element, 197>& buffer, Index& index)
+{
+	auto i0 = index.idx.getIndex(buffer.size(), -1);
+	auto i1 = index.idx.getIndex(buffer.size(), 0);
+	auto i2 = index.idx.getIndex(buffer.size(), 1);
+	auto i3 = index.idx.getIndex(buffer.size(), 2);
+	auto alpha = index.idx.getAlpha(buffer.size());
+	int channel = 0;
+	for(auto& value: output)
+	{
+		auto x0 = (double)buffer[i0][channel];
+		auto x1 = (double)buffer[i1][channel];
+		auto x2 = (double)buffer[i2][channel];
+		auto x3 = (double)buffer[i3][channel];
+		++channel;
+		value = index.getInterpolated(x0, x1, x2, x3, alpha);
+	}
+}

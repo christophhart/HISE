@@ -6,43 +6,144 @@ This directory contains the focused build-and-test loop for SNEX interpreter wor
 
 For work on the SNEX interpreter and this playground test suite, this workflow explicitly overrides the global repository rule that says not to compile or run tests. Agents working on these tests should use `buildandtest.py` to compile the SNEX playground and run its unit tests. This exception is limited to the SNEX playground workflow; it does not authorize building or testing other HISE targets.
 
-## Minimal runner (M0 and M1)
+## C++ style and documentation guidelines
 
-The scoped build exception also permits the separate `tools/snex_minimal_runner`
-CLI, built only through this workflow. It does not permit other HISE targets.
-The current checkout is the isolated workspace for this milestone. Do not commit
-or modify the existing playground project configuration.
+These conventions apply to SNEX work performed through this workflow, including
+shared MIR code and the minimal runtime. AI sessions must follow them alongside
+the repository-wide instructions.
+
+### Code structure and naming
+
+- Use `get` prefixes for getters and `is` prefixes for predicates.
+- Add `using namespace juce;` and `using namespace hise;` inside the owning namespace
+  and omit redundant `juce::` / `hise::` qualifiers. Do not add global namespace imports
+  to feature headers.
+- Name APIs after their current purpose, not abandoned implementation stages. Do not
+  add version suffixes such as `writeV2` when there is only one supported public API;
+  actual file-format versions still belong in format checks and encoding code.
+- Add the HISE GPL/commercial licence header to new C++ source and header files, using
+  the current year and corrected licence wording. Generators must emit it too.
+- Use explicit nested namespace blocks, not `namespace snex::mir_runtime`.
+- Put methods before data members in classes and structs.
+- Use named `XXXHelpers` structs with static methods instead of anonymous
+  namespaces. For class-specific implementation helpers, forward-declare a private
+  inner helper struct in the header and define it in the implementation file.
+- New feature headers and unity-included implementation `.cpp` files must contain
+  no `#include` statements. Module headers and unity aggregation files own the entire
+  include hierarchy and its ordering, including generated catalog data. Do not make
+  individual headers self-contained by adding dependency includes.
+- Put standard-library dependencies such as `<memory>`, `<map>` and `<vector>` in
+  the owning module header, not individual implementation files. Standalone executable
+  entry points are translation-unit roots and own their required includes.
+- Prefer JUCE `ThreadLocalValue` over C++ `thread_local`. Document allocation and
+  lifetime constraints where relevant, and keep allocation off the audio thread.
+- Add `JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR` to heap-owned classes.
+
+### Formatting
+
+- Use tabs, Allman braces and a maximum line length of 120 characters.
+- Separate bracketed control-flow scopes from surrounding statements with empty
+  lines, and separate local declarations from subsequent method calls.
+- Put unbraced statements on their own indented lines, never after `if`, `else`
+  or a loop header on the same line.
+- Keep all added text ASCII-only, including comments and documentation. Use straight
+  quotes and ordinary hyphens, not smart quotes or em-dashes.
+
+### Header documentation
+
+- Document every explicitly declared method in new headers, including constructors,
+  destructors, operators and private methods. Use JUCE-style `/** ... */` comments.
+- Start with a direct sentence describing what the method does for its caller.
+  Add practical details only where useful: inputs and outputs, ownership, pointer
+  lifetime, side effects, failure behavior and threading requirements.
+- Make it clear whether outputs change on failure and when returned pointers become
+  invalid. Distinguish checking a saved program from loading or executing it.
+- Explain unfamiliar concepts before using their names. Avoid unexplained feature
+  jargon, implementation-pipeline summaries and comments that merely repeat a name.
+- Describe an export API in terms of what it saves, what can be recreated elsewhere
+  and what cannot be exported. Do not list its internal conversion stages as a
+  substitute for explaining its purpose and limitations.
+- Use existing JUCE documentation as a reference for language and depth, for example
+  `AudioBuffer` pointer accessors and `MemoryBlock` methods. Small getters need only
+  a short description; complex lifetime or failure contracts deserve more detail.
+
+### Durable implementation rationale
+
+- Put durable API concepts in the relevant header comments rather than relying on
+  temporary migration plans, audit reports or conversation history.
+- Put important implementation rationale beside the relevant `.cpp` code. Explain
+  why a non-obvious choice or restriction exists, not what an obvious loop or
+  assignment does. For implementation in other languages, keep that rationale
+  beside the actual implementation.
+- Document the real limits of checks. Do not describe format validation or limited
+  address checks as a complete memory-safety guarantee or sandbox.
+- Keep source comments useful after temporary reports are deleted. Avoid milestone
+  narratives, historical test counts and other transient progress details there.
+
+## Minimal runner and portable AST v2
+
+The scoped build exception also permits `tools/snex_minimal_runner`, built only
+through this workflow. It does not permit other HISE targets. This checkout is
+the agreed isolated workspace. Do not commit or change the playground project.
 
 ```text
 python3 tools/snex_playground/buildandtest.py --build-minimal-runner
 python3 tools/snex_playground/buildandtest.py --test-minimal-runner
-python3 tools/snex_playground/buildandtest.py --lowering-parity
-python3 tools/snex_playground/buildandtest.py --portable-verify --exe:tools/snex_minimal_runner/Builds/MacOSX/build/Debug/snex_minimal_runner
+python3 tools/snex_playground/buildandtest.py --test-portable-v2
+python3 tools/snex_playground/buildandtest.py --portable-v2-coverage
 ```
 
-The build command resaves the runner's own `.jucer` with the bundled Projucer,
-then builds its Debug console target. Generated files and the complete
-`tools/snex_minimal_runner/build.log` stay inside the checkout. Project-level
-`HISE_INCLUDE_SNEX=0` and `HISE_MINIMAL_SNEX_RUNTIME=1` apply to C and C++ units.
-The runner accepts `--run --file:path.snob --entry:main --args:4`, plus optional
-`--channels:` and `--source:` checks. Exit status is 0 for success, 1 for an
-artifact/load/signature failure, and 2 for invalid CLI arguments or unreadable
-input. Relative paths resolve from the working directory. This is v1 trusted
-binary MIR replay, not the later portable AST validation policy.
+Build the full playground first (`--build-only`). The minimal build command
+resaves only its own project with the bundled Projucer, then builds Debug.
+Generated output and `tools/snex_minimal_runner/build.log` stay in this checkout.
+Project-level `HISE_INCLUDE_SNEX=0` and `HISE_MINIMAL_SNEX_RUNTIME=1` apply to C
+and C++ units. The minimal target contains the shared lowerer and MIR scanner,
+not the full compiler or interpreter.
 
-On Windows, use the same build command and pass the generated console executable
-under `Builds/VisualStudio2026/x64/Debug/ConsoleApp/` to `--portable-verify --exe:`.
-M0 passed on macOS and Windows. M1 Windows verification remains pending.
-`--lowering-parity` compiles the supported scalar fixtures in the full playground,
-exports unchanged v1 artifacts plus trusted `.m1` descriptor sidecars, and checks
-binary replay in both executables plus exact MIR text and results from the
-shared lowerer in the minimal target. It requires both executables to be rebuilt.
-Generated sidecars stay under `tools/snex_minimal_runner/m1_parity/`.
-The sidecars and the runner's `--lowering-input:` option are test-only, enabled
-by `SNEX_MIR_LOWERING_TESTS`; they are not validated portable artifacts or a v2
-format. Existing v1 verification is unchanged. See
-`tools/snex_minimal_runner/M1_REVIEW.md` for the dependency inventory, observed
-counts, trust boundary, and complete Windows review recipe.
+Both executables load `.snob` v2 by default. The minimal CLI also accepts
+`--validate --file:program.snob`, which decodes, lowers and scans without loading
+modules, linking, generating machine code or executing payload code. Malformed
+code/receiver tests use that route; CLI framing errors also test early --run failure. All artifacts stay under `tools/snex_minimal_runner/`.
+
+Production export/load now use shared LoweringInput (LINP schema 6) and ordinary
+MIR lowering. The restricted converter, binary-MIR artifact APIs/flags and staging
+transports have been removed. Scope is functional parity with existing guards,
+not a malicious-artifact sandbox or new full memory/lifetime proofs.
+
+M2 is complete: macOS and Windows native verification and both cross-OS consumption
+directions pass. The macOS scoped suite, minimal build, 8 smoke tests and 20
+production portable tests pass; the maintainer confirmed the Windows suite.
+Each native and cross-OS corpus run passes 307 positives in both consumers.
+Four unsafe-policy fixtures explicitly reject at the fail-closed opaque index
+boundary. Frame interpolation is supported. Of the original 307 sources, 303
+execute and four reject; unsupported policies are not admitted for parity. Other fixtures
+have individually reported negative-test/scalar metadata dispositions. Unexpected
+export/load failures are never skips.
+Both cross-OS directions report 307 positives, four expected rejections and zero
+failures. Exact repeat-verification commands and report paths are in
+`tools/snex_minimal_runner/README.md`. M3's Runtime Callable scope and later
+integrations still need a separate architectural roadmap review.
+The minimal Windows executable is under
+`Builds/VisualStudio2026/x64/Debug/ConsoleApp/snex_minimal_runner.exe`.
+
+## Index MIR sampling experiment
+
+The full playground can dump its ordinary shared-lowerer MIR without going
+through portable artifact export:
+
+```text
+snex_playground --dump-mir --input:source.snex --output:sample.mir
+python3 tools/snex_playground/sample_index_mir.py
+```
+
+The generator samples 126 wrapped/clamped configurations with check-on-assignment
+false: the original 78 plus 48 generic frame interpolators across span/static,
+span/dynamic and dyn/dynamic. Frame helpers share coordinate calculations across
+lanes and call the existing scalar interpolation method. It retains ordinary
+getFrom reference outputs and produces verified numeric templates plus a catalog. Numeric
+markers are checked against independent and combined compilation probes, not
+blindly replaced. See `index_samples/README.md` for commands and limitations.
+The generated trusted catalog is integrated into production portable lowering.
 
 ## Running the workflow
 
@@ -133,12 +234,11 @@ tools\snex_playground\Builds\VisualStudio2026\x64\Debug\App\snex_playground.exe 
 
 Use the normal `buildandtest.py` workflow to build the playground and run the SNEX unit tests. Focused snippets can also be run individually with `--run` to inspect a specific regression without waiting for the full suite.
 
-## Portable MIR artifacts (.snob)
+## Portable AST artifacts (.snob v2)
 
-The playground can export one callback-free SNEX source file as a versioned,
-zstd-compressed MIR binary, then load it in a separate process without
-recompiling the source. These commands also allow a binary written on x64 to
-be copied to an Apple Silicon machine for a direct compatibility check:
+The opt-in playground exporter writes a bounded, zstd-compressed canonical AST
+and execution metadata. The loader independently validates it before invoking
+the shared AST-to-MIR lowerer. Ordinary SNEX/C++ output is unchanged. For example:
 
 ```text
 snex_playground --compile --input:for_loop.h --output:for_loop.snob
@@ -156,52 +256,26 @@ Use `--entry:main` or `--entry:test` to select an exported function explicitly.
 Errors return a nonzero process status.
 
 For debug calls, request `--O:NoDebugCalls`. The pass preserves argument side
-effects; exporting a program with remaining Console calls is rejected. This
-initial implementation conservatively rejects `data`, `container`, and `wrap`
-libraries, runtime callables, and detectable unrelocated pointer literals. A successful
-x64 run alone does not establish cross-platform compatibility.
+effects; exporting a program with remaining Console calls is rejected. See
+`hi_snex/snex_mir_runtime/PORTABLE_AST_V2.md` for format and guard limitations.
 
-### Batch portability check
-
-Use the existing playground executable to generate sibling `.snob` files for
-supported `.h` fixtures: `test.h` exports to `test_win.snob` on Windows or
-`test_mac.snob` on macOS. Commit the artifacts separately. On Windows,
-`--portable-export` first builds the Debug/x64 playground using MSBuild:
+### Production corpus and cross-OS verification
 
 ```text
-python tools/snex_playground/buildandtest.py --portable-export
-python tools/snex_playground/buildandtest.py --portable-verify
+python3 tools/snex_playground/buildandtest.py --portable-v2-coverage
+python3 tools/snex_playground/buildandtest.py --portable-verify-origin:mac
+python3 tools/snex_playground/buildandtest.py --portable-verify-origin:win
 ```
 
-On macOS, build the playground with Xcode first and run:
-
-```text
-python3 tools/snex_playground/buildandtest.py --portable-export
-python3 tools/snex_playground/buildandtest.py --portable-verify
-```
-
-The script finds a playground executable in `Builds/MacOSX` or accepts
-`--exe:/absolute/path/to/snex_playground` if Xcode uses a custom build
-location. Both modes also accept `--portable-file:regression/for_loop.h` for a
-single fixture, relative to `test_files/`. With `--exe:`, the script uses the
-specified already-built executable and does not invoke MSBuild. Neither mode
-runs the JUCE unit-test suite.
-
-The script reads each fixture's `BEGIN_TEST_DATA` metadata. It accepts scalar
-`int`, `float`, and `double` input and output with a `main` or `test` entry,
-using `--entry` to call the metadata's named function. It skips expected
-compile failures, extra metadata such as `loop_count` or `compile_flags`,
-non-scalar inputs and outputs, missing artifacts during verification, and
-sources the current exporter rejects. Verification checks both `_win.snob` and
-`_mac.snob` when present, reports results by producing platform, and skips
-missing suffixes. Each skip and failure is counted; verification exits nonzero
-for mismatched results or if no artifacts were checked. Float and double
-results use small numeric tolerances. Export writes artifacts only after
-successful compilation and leaves existing artifacts untouched when
-compilation is rejected. Export and verify on Windows, then export and verify
-on macOS after pulling the Windows artifacts. Verify on Windows again after
-pulling the Mac artifacts to test both directions. A successful scalar subset
-is not evidence that unsupported pointer literals or native imports are portable.
+The first command exports all scalar-metadata fixtures to
+`tools/snex_minimal_runner/v2_artifacts/<producer>/` and validates/executes each
+in both full and minimal consumers. The other commands consume copied producer
+directories without re-exporting. Four expected index rejections are listed with
+exact reasons in portable_corpus.json and checked against producer reports. Missing
+positive artifacts and unexpected compiler/export/load/result failures are errors,
+never policy skips. Every metadata/negative-test exclusion
+is listed by pathname in the report. On Windows use `python` instead of `python3`.
+See the minimal runner README for the complete Windows checklist.
 
 Portable CLI regression tests (using the already-built playground) can be run with:
 
@@ -212,19 +286,10 @@ python3 tools/snex_playground/test_portable_cli.py
 These cover paths with spaces and hyphens, temporary output names, negative
 arguments, zero arguments, and explicit entry-point selection.
 
-Portable export audits pointer provenance during SNEX-to-MIR lowering rather
-than guessing from the size of integer literals or packed initialization words.
-Non-null pointer immediates, non-null initializer pointer fields, unknown nonzero
-initializer storage, and unaudited raw MIR produce `Portable MIR violation`
-errors. Numeric storage chunks are allowed regardless of their bit patterns.
-See [portable-data-analysis.md](portable-data-analysis.md) for the audited emission
-paths, regression coverage, and trust boundary. Before module loading or JIT
-compilation, both export and replay apply a DSP policy that rejects calls through
-function pointers and computed jumps. Direct calls still require a declared
-function or import; the existing native import checks apply. This is defense
-in depth, not a memory sandbox: MIR can still address arbitrary memory, and
-binary parsing happens before the policy check. Only load binaries from trusted
-producers.
+Existing typed pointer emission audits, registered imports and the MIR transfer
+policy remain live. Explicit known-allocation starting offsets are checked, not
+complete access width, dynamic-index range or lifetime. No per-access DSP checks
+or duplicate host signature layer were added. Only use trusted artifacts.
 
 ## Interpreter code map
 
@@ -247,7 +312,7 @@ For nested inlining failures, inspect the syntax tree with `--verbose`, then tra
 1. Checks that the platform's build project exists.
 2. On Windows, locates `cdb.exe` on `PATH` unless `--no-cdb` or `--build-only` is selected, and locates MSBuild using Visual Studio's `vswhere.exe`. On macOS, locates `xcodebuild` on `PATH`.
 3. Builds `tools/snex_playground/Builds/VisualStudio2026/snex_playground.sln` in `Debug|x64` mode on Windows, or the macOS Xcode project in Debug mode. Checks that the executable exists after building.
-4. Runs the executable with `--unittest`, under CDB by default on Windows or directly on macOS (and on Windows with `--no-cdb`), with the working directory set to the executable directory.
+4. Regenerates the ignored index MIR baselines and templates using the newly built executable, then runs it with `--unittest`, under CDB by default on Windows or directly on macOS (and on Windows with `--no-cdb`), with the working directory set to the executable directory.
 5. Captures build and debugger output so successful compiler output and successful test details do not flood the agent session.
 6. Prints concise progress states: `Compiling Debug/x64...`, `Compiled OK`, and `Running test suite...`.
 7. On build failure, prints compiler error diagnostics. On a test assertion or failure, prints the nearby test report. On an access violation, prints the most recently started test, exception details, and stack frames.

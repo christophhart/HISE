@@ -920,6 +920,14 @@ struct InitialiserList::ExpressionChild : public InitialiserList::ChildBase
 			return true;
 		}
 
+		// Snapshotting may already have replaced this expression with a constant.
+		// Such constants do not need an attached scope to be read again.
+		if (expression->isConstExpr())
+		{
+			v = expression->getConstExprValue();
+			return true;
+		}
+
 		if (expression->currentScope != nullptr &&
 			expression->currentCompiler != nullptr &&
 			expression->currentScope->getParent() != nullptr)

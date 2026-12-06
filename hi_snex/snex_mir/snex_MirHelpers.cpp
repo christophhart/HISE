@@ -51,7 +51,7 @@ MIR_type_t snex::mir::TypeConverters::Type2MirType(const LoweringType& t)
 
 String snex::mir::TypeConverters::NamespacedIdentifier2MangledMirVar(const NamespacedIdentifier& id)
 {
-	return mangleMirIdentifier(id);
+	return MirDescriptorHelpers::getMangledMirIdentifier(id);
 }
 
 MIR_var snex::mir::TypeConverters::SymbolToMirVar(const LoweringSymbol& s)

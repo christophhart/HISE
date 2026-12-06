@@ -47,6 +47,21 @@ class PortableCliTests(unittest.TestCase):
             self.assertNotIn("Leaked objects detected", output)
             return output
 
+    def test_dump_index_helper_without_portable_export(self):
+        samples = Path(__file__).resolve().parent / "index_samples"
+        with tempfile.TemporaryDirectory(prefix="dump with-spaces-", dir=samples) as directory:
+            output_file = Path(directory) / "helper with spaces.mir"
+            result = subprocess.run(
+                [str(self.executable), "--dump-mir", f"--input:{samples / 'sources' / 'span_static.snex'}",
+                 f"--output:{output_file}"], capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("JUCE Assertion failure", result.stdout + result.stderr)
+            text = output_file.read_text(encoding="ascii")
+            self.assertIn("sample_ppp:", text)
+            self.assertIn("endmodule", text)
+            self.assertIn("Math_wrap_iii", text)
+            self.assertNotIn("PAST", text)
+
     def test_paths_and_negative_integer(self):
         output = self.compile_and_run("int test(int x) { return x; }", "-12")
         self.assertRegex(output, r"(?m)^Result:\s*-12\s*$")

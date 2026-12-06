@@ -245,6 +245,10 @@ Set this to 1 if you want to embed the libraries created with this module into y
 
 #include "dsp_nodes/FXNodes_impl.h"
 
+#include <map>
+#include <memory>
+#include <mutex>
+#include <vector>
 #include "node_api/helpers/NativeNodeFunctionMap.h"
 #include "node_api/helpers/NativeBuiltinWrappers.h"
 #include "node_api/helpers/NativeBuiltinFunctionMap.h"

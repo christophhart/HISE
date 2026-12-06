@@ -1,210 +1,101 @@
-# Portable SNEX AST-to-MIR migration plan
+# Portable SNEX shared-lowerer migration
 
-## Status and objective
+## Current status: M2 complete
 
-This migration takes priority over the unfinished stages of
-[PORTABLE_MIR_BACKEND_PLAN.md](PORTABLE_MIR_BACKEND_PLAN.md). Do not implement
-Stage 3a, Stage 4, or Stage 5 from that roadmap during this migration. Keep the
-current binary-MIR implementation as the working baseline until the replacement
-passes its scoped tests. After the migration, review and revise those stages
-before resuming them; their artifact, linking, and export assumptions may no
-longer hold.
+Production export and loading now use compiler-independent LoweringInput and the
+ordinary MIR lowerer. The restricted portable converter and reconstruction policy
+have been removed. There is one executable artifact path: SNOB v2 containing LINP
+schema 6, not binary MIR or a second portable language.
 
-The current `.snob` format contains bounded, compressed binary MIR. The backend
-exports it and the minimal runtime reads, links, and JITs it. The fixed native
-maps and lazy node metadata already exist. Supported scalar fixtures previously
-verified 307 Windows-produced and 307 macOS-produced artifacts in both
-directions; this is a functional baseline, not complete fixture coverage or a
-security guarantee. `HISE_INCLUDE_SNEX=0` with `HISE_MINIMAL_SNEX_RUNTIME=1`
-has now been validated as the standalone `tools/snex_minimal_runner` target on
-macOS and Windows (M0). M1 shared-lowerer implementation and macOS verification
-are complete; maintainer review and Windows M1 verification are pending. See
-[the M1 review record](../../tools/snex_minimal_runner/M1_REVIEW.md). Per-instance
-HiseScript callable binding is still a later stage.
+macOS and Windows native verification pass, including the scoped playground suite,
+minimal runtime and production corpus. The macOS checklist also passes 8 CLI smoke
+checks, 20 production portable tests, 9 sampler tests, 14 catalog-diagnostic tests
+and 5 portable CLI tests. The maintainer confirmed the Windows suite passes.
+Both native corpus runs execute 307 positives in the full and minimal consumers.
+Four additional fixtures reject explicitly for unsupported unsafe index policies.
+Frame-3/frame-4 interpolation now passes. Of the original 307 M0/M1 sources,
+303 execute and four reject. Full execution parity is not claimed; no unexpected
+exporter/load failures are converted to skips. The other 87 fixtures have individually reported negative-test
+or unsupported scalar CLI metadata dispositions.
 
-Replace externally supplied binary MIR with a versioned portable AST artifact.
-The full SNEX compiler converts its resolved AST and complex-type layouts to a
-small, compiler-independent representation (Pass 1). A shared, independently
-validated lowerer (Pass 2) turns that representation into MIR text and JIT
-code in either build. Keep the full compiler, interpreter, `TypeInfo`,
-`FunctionData`, `ComplexType`, and SNEX source parser out of the minimal target.
-Keep ordinary `BackendSnexObject`, SNEX-to-C++ generation, and the HiseScript
-`bindCallback()`/`finalise()` API unchanged. Portable-only restrictions apply
-only to `.snob` export and loading, not to ordinary SNEX or C++ output.
+Both cross-OS consumption gates pass without re-exporting: macOS-produced artifacts
+on Windows and Windows-produced artifacts on macOS. Each direction reports 307
+positives, four expected index rejections, 87 listed exclusions and zero failures.
+The Windows-to-macOS report is verified-on-mac.json; the maintainer confirmed the
+same result on Windows. M2 is complete. See ../../tools/snex_minimal_runner/README.md
+for repeatable commands and report paths.
 
-This is a restricted portable execution contract and defense in depth, not a
-promise that native MIR, host callbacks, or untrusted expansions are sandboxed.
-No new per-access bounds check is to be inserted into the DSP hot path. Existing
-`index::` policies retain their existing runtime costs. Reject portable code
-whose memory-access safety cannot be established under the chosen contract.
+## Agreed scope
 
-## Isolated macOS workflow and stop policy
+The maintainer explicitly froze security at the existing guard level. Do not
+restart full allocation/extent/lifetime/type/effect proofs or a sandbox redesign
+as M2 prerequisites. Preserve bounded closed decoding, constrained MIR generation,
+fixed host function maps, managed native lifecycle and explicit known-allocation
+starting-offset checks. There are no new per-access DSP checks or duplicated
+native function signature/ABI registries.
 
-Work in a separate worktree based on the agreed repository state. Keep generated
-Projucer/Xcode output, test artifacts, and temporary files inside that
-worktree. Do not copy over or reset edits in the maintainer's main checkout.
-Inspect submodule availability and project-level preprocessor flags before
-building; the MIR C translation units do not include `hi_snex.h`. Do not run
-HISE IDE, frontend, exported-plugin, or project-DLL builds. Extend the scoped
-`tools/snex_playground/buildandtest.py` workflow and its README for any new
-portable CLI target so that all agent-led builds remain inside the documented
-playground exception. Use the existing macOS playground build and the new
-minimal CLI as separate executables.
+This is NOT a malicious-artifact sandbox. Ordinary shared MIR memory accesses and
+unchecked SNEX indexing remain the source author's responsibility. Checksums are
+integrity checks, not authentication. Use trusted artifacts and host coordination
+for load/JIT/destruction, never on the audio thread or concurrently with execution.
 
-Proceed through compile errors, missing dependencies, failing fixtures, and
-ordinary lowerer refactors without interrupting the maintainer. Record
-coverage changes and the reason for every portable-only rejection. Stop and
-ask only when (1) a result requires another operating system to verify, or
-(2) a necessary solution changes architecture outside this MirBuilder/portable
-artifact migration, such as the native object ABI, HiseScript callback
-contract, audio-thread ownership, or a full process/memory sandbox. Do not
-silently relax validation or modify unrelated code to make a test green.
+The previously reviewed dyn/dyn_access2.h rejection belonged to the superseded
+static-proof scope. Its fixture input 6 passes functional parity, but input 32
+can exceed the allocation. That known unchecked source is explicitly recorded in
+portable_corpus.json and every corpus report; it is not certified safe and its
+invalid-input case is not executed. No path-specific admission hack was added.
 
-## Target boundary
+SNEX root/class initializers are not an outside-memory entry point. The separate
+constantStorage/StorageId subsystem, typed-storage preparation/validation detour
+and speculative general data relocation work are removed. Existing InitValues,
+InitValuesB64 and resolved initializer expression tables remain the representation.
+A concrete source parity failure is required before adding more relocation work.
 
-```text
-Full SNEX: source -> existing resolved SNEX AST
-                  -> Pass 1: canonical portable AST + user layouts
-                  -> portable export check -> .snob v2
-                  -> Pass 2 (shared) -> MIR text -> MIR JIT
+## Implemented architecture
 
-Minimal CLI: .snob v2 -> bounded decode -> authoritative portable validation
-                      -> host native layouts/import resolution
-                      -> Pass 2 (shared) -> MIR text -> MIR JIT
-```
+- Full compiler resolves ordinary AST and descriptors; no compiler/type-parser
+  objects enter the minimal runtime.
+- The catalog contains the original 78 entries plus 48 frame interpolation helpers.
+  Coordinates/alpha are shared across lanes; existing scalar getInterpolated methods
+  provide the arithmetic. Physical frame stride and logical lane count are distinct.
+  All 126 entries are sampled; 4,519,776 additional native/reference/portable bitwise
+  lane comparisons pass. Schema 6 carries the frame lane count.
+- Every index getFrom expansion must become a supported opaque IndexAccess
+  request. Unsupported policies/configurations reject atomically. Runtime
+  inspection also rejects residual expanded index getFrom bodies before lowering.
+  Invalid published requests reject; no ordinary-AST or supplied-MIR fallback exists.
+- Registered native root snapshots become symbolic factory bindings and aligned
+  JIT-owned BSS. Host wrappers placement-construct and reverse-destroy instances.
+- Bounded LINP transports AST, types, functions, layouts, existing initializer
+  tables, symbolic external classifications, native bindings and helper requests.
+  Function-pointer diagnostics and unused layout defaults are not transported.
+- Runtime reconstructs shared input, applies the explicit starting-offset and
+  initializer framing guards, lowers, checks MIR structural/transfer policy and
+  registered imports, and compares derived function/factory/import metadata.
+- --validate performs lowering/scanning but no module loading, linking, code
+  generation or payload execution. Failed loads preserve the previous instance.
+- Native function pointers resolve through the existing host maps. No compiler
+  address replay, general ownership framework or shared_ptr<void> factory exists.
 
-Pass 1 consumes the existing resolved `ValueTree` AST and the result of
-`NamespaceHandler::createDataLayouts()`. It converts type and function data
-into a versioned set of primitive types, explicit call signatures, member
-identities, index policies, and compiler-independent layout descriptors. It
-must not serialize live function/object addresses. Split user-defined layouts
-from native/library layouts. The artifact identifies required native types;
-the host supplies their actual layouts, sizes, alignment, and functions at
-load time. Extend the lightweight host registries where their current
-size/alignment/parameter/function metadata is insufficient; do not smuggle
-compiler-owned `ComplexType` objects into the runtime.
+## Completed cleanup
 
-Pass 2 consumes only the canonical representation and host-supplied tables.
-Refactor `MirBuilder`, `MirState`, `MirInstructions`, `MirInliners`,
-`MirHelpers`, and the necessary `MirCompiler` plumbing, instead of copying a
-second lowering implementation. The current AST path produces MIR text and
-calls `MIR_scan_string()`; enable the scanner consistently for the minimal MIR
-C units when this path is ready. Remove runtime dependencies on
-`SimpleTypeParser`, `TypeInfo`, `FunctionData`, `GlobalScope`, and
-`MirFunctionCollection` through explicit portable descriptors and instance-
-safe MIR ownership. Do not add process-wide mutable resolver state.
+Removed the restricted AST compiler/validator and their vocabulary/codec; PAST
+and LAST transports; portableV2 mode, synthetic internal-function/address-taken
+lists, prototype-only scalar spills and PortableAddress parser; unused binary-MIR
+writer; typed storage graph validation and its extra compiler layout metadata;
+reserved callable/root-layout/native-layout metadata; duplicate old batch runner,
+prototype policy ledgers and obsolete admission tests/documentation.
 
-The portable validator runs at `.snob` export for immediate diagnostics and
-again after bounded decode in the minimal runtime before generating MIR text.
-Only the runtime check is authoritative for externally supplied artifacts.
-Validate the exact representation consumed by Pass 2: allowed nodes and
-properties, tree depth/size, canonical IDs and literal encodings, function
-signatures and direct call targets, layout sizes/alignment/member bounds,
-reference origins and lifetimes, and native ABI matches. Never trust a
-producer-supplied native offset or a string that becomes unescaped MIR text.
-Reject unknown constructs, fabricated process pointers, unchecked pointer
-arithmetic, integer-to-pointer conversion, and unvalidated direct memory
-operands. Validate inliner and native import effects, not only `Subscript` and
-`Dot`. Keep existing restrictions on unaudited `data`, `container`, `wrap`,
-bound objects, and unsupported signatures until specifically reviewed.
+Retained the embedded catalog and sampling sources/metadata. Sampled MIR reference
+modules/templates are regenerated locally during verification rather than committed.
+Temporary optimization experiments and their benchmark test were removed; production
+parity tests remain. ASM inliners are outside this work and must not be revisited.
+No playground project changes or non-scoped builds were made.
 
-For portable subscripts, permit statically proven accesses or suitable
-`index::` policies. Reject unchecked dynamic `int` and `index::unsafe` paths;
-check a fixed wrapper's bound against its actual container. For a dynamic
-`dyn`, a `wrapped<0>`-style policy uses the live size; handle empty buffers
-explicitly. A member access is valid only when its base is a verified live
-object and its member fits the trusted actual allocation. Treat references to
-host-supplied audio, external-data buffers, and native object fields as
-runtime-owned descriptors with explicit size/lifetime contracts; validating
-the byte layout of a pointer-bearing struct alone does not validate the
-allocation it references. If a necessary access cannot be proved under this
-contract without a new hot-path check, reject it or report an architectural
-stop rather than pretending it is isolated.
+## Later work after M2
 
-## Execution milestones
-
-### M0. Minimal-only binary-replay baseline
-
-- Create a separate JUCE CLI under `tools/snex_playground/` with its own
-  `.jucer` and generated macOS project. Do not change the existing playground
-  configuration. Set project-level `HISE_INCLUDE_SNEX=0` and
-  `HISE_MINIMAL_SNEX_RUNTIME=1` for all module and MIR C translation units.
-- Implement the same scalar `.snob` `--run --file: --entry: --args:` contract as
-  the playground, with deterministic output and failure codes. Link only the
-  runtime, required host maps, and their actual dependencies. Fix minimal-only
-  compile/link issues without adding the full SNEX compiler.
-- Add a build command for this CLI to the existing scoped Python workflow.
-  Export v1 artifacts with the unchanged full playground and run verification
-  with `--portable-verify --exe:<minimal-cli>`. Include corruption, missing
-  import, channel, and native-node smoke tests. Establish and record actual
-  fixture counts and macOS results before modifying the artifact format.
-
-### M1. Shared Pass 2 without behavior changes
-
-- Inventory every compiler-only type and parser reference in the current MIR
-  lowerer; define small descriptors at the Pass 1/Pass 2 boundary. Use
-  minimal-only compilation errors as an inventory tool, not as evidence of
-  semantic correctness. Preserve MIR text and results from the full build as
-  a comparison baseline.
-- Split the lowerer once and make the full compiler use it first. Compare
-  MIR text or normalized instruction output and run the complete playground
-  suite. Then enable `MIR_NO_SCAN=0` for both MIR C units in the minimal build,
-  reuse that same lowerer there, and rerun full/minimal tests.
-- Keep source-to-C++ and ordinary SNEX compilation behavior unchanged. Make
-  import resolution and compiled code/data ownership suitable for independent
-  instances; never perform linking or generation on the audio thread.
-
-### M2. Portable schema, validation, and artifact v2
-
-- Version the `.snob` payload for the canonical AST, user layouts, required
-  host-native identities, ABI and channel contracts, ordered compiler settings,
-  and source hash. Reuse bounded framing, zstd, and integrity checks where
-  appropriate. A checksum or source hash is not publisher authentication.
-- Generate v2 only from the opt-in SNEX-to-`.snob` exporter. Check the same
-  portable policy at export and in the minimal CLI before MIR text generation.
-  Preserve v1 solely as a clearly separated migration/test baseline; do not
-  silently execute a v1 binary MIR artifact under the v2 safety policy or
-  downgrade to v1 when validation fails.
-- Test deliberately forged nodes, type labels, native layouts, member offsets,
-  index wrappers/lengths, pointer origins, function signatures/imports, raw
-  MIR-text injection attempts, empty dynamic buffers, oversized trees, and
-  truncated artifacts. Include successful host-native layout resolution and
-  direct internal-function calls. No test should need to execute malicious
-  generated code to establish rejection.
-
-### M3. Parity and cross-platform handoff
-
-- Regenerate artifacts in the worktree and run the existing scalar fixture
-  metadata verification through the separate CLI, comparing full-SNEX results
-  and minimal results. Unsupported metadata, expected compile failures, and
-  non-scalar CLI signatures remain explicit skips. Track changes from the M0
-  supported baseline separately from deliberate portable-policy rejections;
-  never hide a regression by broadening the skip list.
-- Run macOS complete playground tests, portable negative tests, and repeated
-  export/load/reinitialization and concurrent native registration checks.
-  Measure stripped CLI size, compressed artifact sizes, peak temporary
-  memory, and off-audio-thread load/JIT times against the M0 baseline. These
-  are measurements, not fixed size or speed promises.
-- Prepare the same scoped runner for Windows. The only expected OS handoff is
-  running the Windows minimal CLI and producing/verifying Windows v2 artifacts
-  against macOS output, then reporting producer-specific pass/fail/skip counts.
-  Do not claim bidirectional v2 verification until that handoff completes.
-
-## Completion and roadmap review gate
-
-Completion requires the standalone minimal-only target, shared Pass 2, strict
-v2 validation, supported macOS functional parity, explicit changes in fixture
-coverage, negative/rejection tests, and a Windows verification recipe. Mark
-cross-OS validation pending until it actually runs. A green scalar suite does
-not establish a sandbox, prove native callback safety, or validate HISE
-backend/frontend/plugin targets; those remain maintainer-owned follow-ups.
-
-After the migration succeeds, review the paused MIR roadmap before starting
-another phase. In particular revise Stage 3a expression artifacts; Stage 4
-per-instance HiseScript callable metadata, ownership, signatures, and binding
-through the shared lowerer; Stage 5 project files, plugin embedding, freshness,
-and v1/v2 compatibility; the minimal runtime's text-scanner and module
-boundaries; and host-native type layout coverage. Update milestone acceptance
-and test fixtures to describe AST v2 rather than binary MIR replay. Do not
-resume those stages automatically or treat their old checklist entries as
-passing under the new architecture.
+The Windows native and both cross-OS gates are closed. Runtime Callable binding
+and unfinished stages of PORTABLE_MIR_BACKEND_PLAN.md still need a separate
+architectural review before implementation. M2 completion does not mark callback,
+expression-node or project/plugin export integration complete. Preserve ordinary
+SNEX/interpreter/C++ output, native ABI and HiseScript bindCallback()/finalise().

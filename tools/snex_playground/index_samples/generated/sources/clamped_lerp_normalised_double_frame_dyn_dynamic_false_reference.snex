@@ -1,0 +1,11 @@
+using Element = span<double, 13>;
+using BaseIndex = index::clamped<0, false>;
+using FloatIndex = index::normalised<double, BaseIndex>;
+using Index = index::lerp<FloatIndex>;
+
+void sample(Element& output, dyn<Element>& buffer, Index& index)
+{
+	int channel = 0;
+	for(auto& value: buffer[index])
+		output[channel++] = value;
+}

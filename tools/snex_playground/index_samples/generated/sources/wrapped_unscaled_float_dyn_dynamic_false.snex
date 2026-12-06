@@ -1,0 +1,9 @@
+using Element = span<float, 13>;
+using BaseIndex = index::wrapped<0, false>;
+using FloatIndex = index::unscaled<float, BaseIndex>;
+using Index = FloatIndex;
+
+Element& sample(dyn<Element>& buffer, Index& index)
+{
+	return buffer[index];
+}

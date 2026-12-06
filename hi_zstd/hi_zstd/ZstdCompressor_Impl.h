@@ -153,7 +153,9 @@ MemoryBlock zstd::ZCompressor<ProviderType>::expandRaw(const MemoryBlock& compre
 	auto dictionary = d_dictionary != nullptr ? d_dictionary->getRawDictionaryForDecompression() : nullptr;
 	DictionaryHelpers::decompressWithOptionalDictionary(compressedData, compressedData.getSize(), uncompressedData, d_context, dictionary);
 
-	return uncompressedData;
+	// ensureSize retains the previous logical size for a smaller subsequent frame.
+	// Keep the reusable buffer, but never expose its stale trailing bytes.
+	return MemoryBlock(uncompressedData.getData(), numBytesUncompressed);
 }
 
 template <class ProviderType/*=NoDictionaryProvider<void>*/>

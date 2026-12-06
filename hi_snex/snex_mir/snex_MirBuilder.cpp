@@ -37,6 +37,8 @@
 namespace snex {
 namespace mir {
 using namespace juce;
+using namespace hise;
+
 
 MirBuilder::MirBuilder(const LoweringInput& input) :
 	root(input.ast)
@@ -46,41 +48,8 @@ MirBuilder::MirBuilder(const LoweringInput& input) :
 	currentState->functionManager.input = &currentState->input;
 	currentState->dataManager.setDataLayout(input.dataLayouts);
 
-	REGISTER_TYPE(SyntaxTree);
-	REGISTER_TYPE(Function);
-	REGISTER_TYPE(ReturnStatement);
-	REGISTER_TYPE(BinaryOp);
-	REGISTER_TYPE(VariableReference);
-	REGISTER_TYPE(Immediate);
-	REGISTER_TYPE(Cast);
-	REGISTER_TYPE(Assignment);
-	REGISTER_TYPE(Comparison);
-	REGISTER_TYPE(TernaryOp);
-	REGISTER_TYPE(IfStatement);
-	REGISTER_TYPE(LogicalNot);
-	REGISTER_TYPE(WhileLoop);
-	REGISTER_TYPE(Increment);
-	REGISTER_TYPE(StatementBlock);
-	REGISTER_TYPE(ComplexTypeDefinition);
-	REGISTER_TYPE(Subscript);
-	REGISTER_TYPE(InternalProperty);
-	REGISTER_TYPE(ControlFlowStatement);
-    REGISTER_TYPE(Loop);
-	REGISTER_TYPE(FunctionCall);
-	REGISTER_TYPE(ClassStatement);
-	REGISTER_TYPE(Dot);
-	REGISTER_TYPE(ThisPointer);
-	REGISTER_TYPE(PointerAccess);
-	REGISTER_TYPE(TemplatedFunction);
-	REGISTER_TYPE(TemplateDefinition);
-	REGISTER_TYPE(Noop);
-	REGISTER_TYPE(AnonymousBlock);
-	REGISTER_TYPE(InlinedFunction);
-	REGISTER_TYPE(InlinedArgument);
-	REGISTER_TYPE(InlinedParameter);
-	REGISTER_TYPE(MemoryReference);
-	REGISTER_TYPE(InlinedReturnValue);
-	REGISTER_TYPE(VectorOp);
+	SNEX_MIR_NODE_NAMES(REGISTER_TYPE)
+
     
 
     REGISTER_INLINER(dyn_referTo_ppii);
@@ -112,7 +81,7 @@ MirBuilder::~MirBuilder()
 	delete currentState;
 }
 
-juce::Result MirBuilder::parse()
+Result MirBuilder::parse()
 {
 	try
 	{
@@ -140,7 +109,7 @@ String MirBuilder::getMirText() const
     return text;
 }
 
-juce::Result MirBuilder::parseInternal(const ValueTree& v)
+Result MirBuilder::parseInternal(const ValueTree& v)
 {
 	return currentState->processTreeElement(v);
 }

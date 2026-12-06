@@ -1,8 +1,10 @@
 # M1 shared MIR lowerer - review gate
 
-Status: macOS implementation and verification complete; maintainer review and
-Windows M1 verification pending. M0 already passed on both platforms. No M2
-artifact schema or portable safety policy is claimed by this milestone.
+Historical record: the maintainer confirmed the complete Windows M1 gate after
+review; M0 and M1 passed on both platforms. The commands and temporary snapshot
+APIs below describe that committed stage. M2 replaces the snapshot route and
+removes its macro/CLI/API; see README.md for the current Windows gate. No M2 safety
+claim should be inferred from these historical M1 results.
 
 ## Boundary and dependency inventory
 

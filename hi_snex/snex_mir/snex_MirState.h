@@ -34,8 +34,10 @@
 
 namespace snex {
 namespace mir {
-
 using namespace juce;
+using namespace hise;
+
+
 
 
 
@@ -310,7 +312,7 @@ struct FunctionManager
 				return f.mangledId;
 		}
 
-		auto sig = input->function(fullSignature);
+		auto sig = input->getFunction(fullSignature);
 		return TypeConverters::Function2MirTextLabel(objectType, sig);
 	}
 
@@ -417,7 +419,7 @@ private:
     std::map<String, String> globalObjects; // ID => type
     
 	int numCurrentlyParsedClasses = 0;
-	std::map<juce::Identifier, Array<MemberInfo>> classTypes;
+	std::map<Identifier, Array<MemberInfo>> classTypes;
 	Array<ValueTree> dataList;
 };
 
@@ -434,7 +436,7 @@ struct InstructionManager
 
 private:
 
-	std::map<juce::Identifier, ValueTreeFuncton> instructions;
+	std::map<Identifier, ValueTreeFuncton> instructions;
 };
 
 struct State
@@ -522,7 +524,7 @@ struct MirCodeGenerator
 	{
 		TextLine s1(&state, "call");
 
-		auto fd = state.input.function(functionId);
+		auto fd = state.input.getFunction(functionId);
 
 		auto prototype = state.functionManager.getPrototype(objectType, functionId);
 
@@ -559,7 +561,7 @@ private:
 		StringArray sa;
 		sa.add(op1);
 
-		if constexpr (std::is_same<T1, juce::String>()) sa.add(op2);
+		if constexpr (std::is_same<T1, String>()) sa.add(op2);
 		else sa.add(state.immediateOperand(VariableStorage(op2)));
 
 		return sa;
@@ -570,10 +572,10 @@ private:
 		StringArray sa;
 		sa.add(op1);
 
-		if constexpr (std::is_same<T1, juce::String>()) sa.add(op2);
+		if constexpr (std::is_same<T1, String>()) sa.add(op2);
 		else sa.add(state.immediateOperand(VariableStorage(op2)));
 
-		if constexpr (std::is_same<T2, juce::String>()) sa.add(op3);
+		if constexpr (std::is_same<T2, String>()) sa.add(op3);
 		else sa.add(state.immediateOperand(VariableStorage(op3)));
 
 		return sa;

@@ -1,0 +1,9 @@
+using Element = float;
+using BaseIndex = index::clamped<151, false>;
+using FloatIndex = index::normalised<float, BaseIndex>;
+using Index = index::hermite<FloatIndex>;
+
+Element sample(span<Element, 197>& buffer, Index& index)
+{
+	return buffer[index];
+}

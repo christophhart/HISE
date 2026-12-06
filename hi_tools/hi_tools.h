@@ -62,6 +62,7 @@ END_JUCE_MODULE_DECLARATION
 	This will reduce the build times and compilation size for headless projects.
 */
 #ifndef HISE_NO_GUI_TOOLS
+#error "this must be defined in the projucer for the hi_tools_03.cpp to be picked up correctly"
 #define HISE_NO_GUI_TOOLS 0
 #endif
 
@@ -252,6 +253,8 @@ will break compatibility with older projects / presets because the tempo indexes
 #endif
 #endif
 
+#include "hi_dev/UriLocation.h"
+
 #if !HISE_NO_GUI_TOOLS
 
 #include "gin_images/gin_imageeffects.h"
@@ -272,7 +275,7 @@ will break compatibility with older projects / presets because the tempo indexes
 
 
 #include "hi_dev/JavascriptTokeniser.h"
-#include "hi_dev/UriLocation.h"
+
 #include "hi_dev/CodeEditorApiBase.h"
 
 #include "hi_dev/TextDiff.h"
