@@ -94,40 +94,10 @@ void SnexSession::finaliseRuntimeCallables()
 	if (runtimeCallablesFinalised)
 		return;
 
-	ReferenceCountedArray<HiseScriptFunctionClass> newClasses;
-
-	if (!runtimeCallables.empty())
-	{
-		for (const auto& item : runtimeCallables)
-		{
-			auto id = NamespacedIdentifier(item.classId).getChildId(item.methodName);
-
-			auto found = false;
-
-			for (auto c : newClasses)
-			{
-				if (c->getClassName() == id.getParent())
-				{
-					c->registerCallable(item.methodName, item.callback);
-					found = true;
-					break;
-				}
-			}
-
-			if (!found)
-			{
-				auto newClass = new HiseScriptFunctionClass(id.getParent());
-				newClass->registerCallable(item.methodName, item.callback);
-				newClasses.add(newClass);
-			}
-		}
-	}
+	auto newClasses = scope.addRuntimeCallables(runtimeCallables);
 
 	for (auto c : newClasses)
-	{
 		hiseRuntimeClasses.add(c->getClassName());
-		c->addToGlobalScope(getGlobalScope());
-	}
 
 	newClasses.clear();
 
@@ -139,7 +109,6 @@ void SnexSession::finaliseRuntimeCallables()
 			getGlobalScope().deregisterObject(c);
 
 		hiseRuntimeClasses.clear();
-
 		throw convertToUriError(ok);
 	}
 

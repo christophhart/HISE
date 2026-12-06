@@ -1,3 +1,4 @@
+#include "snex_jit_GlobalScope.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -98,6 +99,113 @@ juce::CodeEditorComponent::ColourScheme DebugHandler::Tokeniser::getDefaultColou
 
 	return scheme;
 }
+
+struct GlobalScope::RuntimeCallableFunctionClass: public jit::JitCallableObject
+{
+	RuntimeCallableFunctionClass(const NamespacedIdentifier& className) :
+		JitCallableObject(className)
+	{};
+
+	void registerCallable(const Identifier& id, const Callable& f)
+	{
+		jassert(!finalised);
+
+		auto i = new Item();
+		i->callback = f;
+		i->fData.id = getClassName().getChildId(id);
+		i->fData.object = reinterpret_cast<uint8*>(i) + offsetof(Item, callback);
+		i->fData.returnType = TypeInfo(f.returnType, false, false, true);
+
+		switch (f.returnType)
+		{
+		case Types::ID::Integer:
+			i->addVariadic<int>(f.getArgumentTypes(), f.getNumArguments());
+			break;
+		case Types::ID::Double:
+			i->addVariadic<double>(f.getArgumentTypes(), f.getNumArguments());
+			break;
+		case Types::ID::Float:
+			i->addVariadic<float>(f.getArgumentTypes(), f.getNumArguments());
+			break;
+		case Types::ID::Block:
+			i->addVariadic<void*>(f.getArgumentTypes(), f.getNumArguments());
+			break;
+		case Types::ID::Void:
+			i->addVariadic<void>(f.getArgumentTypes(), f.getNumArguments());
+			break;
+		}
+
+		items.add(i);
+	}
+
+	void registerAllObjectFunctions(GlobalScope* gs) override
+	{
+		for (const auto& i : items)
+		{
+			addFunction(new FunctionData(i->fData));
+		}
+	}
+
+	void addToGlobalScope(GlobalScope& gs)
+	{
+		if (auto blockType = gs.getBlockType())
+		{
+			for (auto i : items)
+				i->fData.replaceBlockWithDynType(blockType);
+		}
+
+		gs.registerObjectFunction(this);
+		finalised = true;
+	}
+
+private:
+
+	struct Item
+	{
+		template <typename RT, typename... Ts> void addVariadic(const Types::ID* args, int numArgs)
+		{
+			if constexpr (sizeof...(Ts) > Callable::NumMaxArguments)
+				return;
+			else
+			{
+				if (numArgs == 0)
+				{
+					fData.function = (void*)Callable::callStatic<RT, Ts...>;
+					return;
+				}
+
+				auto firstType = args[0];
+				jit::Symbol a;
+				a.id = NamespacedIdentifier("a" + String(numArgs));
+				a.typeInfo = TypeInfo(firstType);
+				a.resolved = true;
+				fData.args.add(a);
+
+				switch (firstType)
+				{
+				case Types::ID::Integer:
+					addVariadic<RT, Ts..., int>(args + 1, numArgs - 1);
+					break;
+				case Types::ID::Double:
+					addVariadic<RT, Ts..., double>(args + 1, numArgs - 1);
+					break;
+				case Types::ID::Float:
+					addVariadic<RT, Ts..., float>(args + 1, numArgs - 1);
+					break;
+				case Types::ID::Block:
+					addVariadic<RT, Ts..., void*>(args + 1, numArgs - 1);
+					break;
+				}
+			}
+		}
+
+		Callable callback;
+		FunctionData fData;
+	};
+
+	bool finalised = false;
+	OwnedArray<Item> items;
+};
 
 GlobalScope::GlobalScope() :
 	FunctionClass({}),
@@ -237,6 +345,47 @@ void GlobalScope::addObjectDeleteListener(ObjectDeleteListener* l)
 void GlobalScope::removeObjectDeleteListener(ObjectDeleteListener* l)
 {
 	deleteListeners.removeAllInstancesOf(l);
+}
+
+ReferenceCountedArray<FunctionClass> GlobalScope::addRuntimeCallables(const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables)
+{
+	ReferenceCountedArray<FunctionClass> newClasses;
+
+	if (!runtimeCallables.empty())
+	{
+		for (const auto& item : runtimeCallables)
+		{
+			auto id = NamespacedIdentifier(item.classId).getChildId(item.methodName);
+
+			auto found = false;
+
+			for (auto c : newClasses)
+			{
+				if (c->getClassName() == id.getParent())
+				{
+					auto typed = dynamic_cast<RuntimeCallableFunctionClass*>(c);
+					typed->registerCallable(item.methodName, item.callback);
+					found = true;
+					break;
+				}
+			}
+
+			if (!found)
+			{
+				auto newClass = new RuntimeCallableFunctionClass(id.getParent());
+				newClass->registerCallable(item.methodName, item.callback);
+				newClasses.add(newClass);
+			}
+		}
+
+		for (auto c : newClasses)
+		{
+			auto typed = dynamic_cast<RuntimeCallableFunctionClass*>(c);
+			typed->addToGlobalScope(*this);
+		}
+	}
+
+	return newClasses;
 }
 
 snex::jit::FunctionClass::Map GlobalScope::getMap()

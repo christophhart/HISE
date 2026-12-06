@@ -246,6 +246,8 @@ public:
 	void addObjectDeleteListener(ObjectDeleteListener* l);
 	void removeObjectDeleteListener(ObjectDeleteListener* l);
 
+	ReferenceCountedArray<FunctionClass> addRuntimeCallables(const SnexCallableObjectBase::RuntimeCallableList& l);
+
 	Map getMap() override;
 
 	static GlobalScope* getFromChildScope(BaseScope* scope)
@@ -429,6 +431,8 @@ public:
 	ComplexType::Ptr getBlockType() { return blockType; }
 
 private:
+
+	struct RuntimeCallableFunctionClass;
 
 	OwnedArray<CodeTransformer> transformers;
 
