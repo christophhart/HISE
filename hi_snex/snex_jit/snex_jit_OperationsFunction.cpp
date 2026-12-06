@@ -1593,7 +1593,7 @@ String FunctionData::toLabel() const
 
 String FunctionData::toMirIdentifier(const NamespacedIdentifier& id)
 {
-	return mir::mangleMirIdentifier(id);
+	return mir::MirDescriptorHelpers::getMangledMirIdentifier(id);
 }
 
 String FunctionData::toMirLabel(const NamespacedIdentifier& objectType) const

@@ -1,44 +1,12 @@
 namespace snex {
 namespace mir {
 using namespace juce;
+using namespace hise;
+
 
 namespace InstructionIds
 {
-	DEFINE_ID(SyntaxTree);
-	DEFINE_ID(Function);
-	DEFINE_ID(ReturnStatement);
-	DEFINE_ID(BinaryOp);
-	DEFINE_ID(VariableReference);
-	DEFINE_ID(Immediate);
-	DEFINE_ID(Cast);
-	DEFINE_ID(Assignment);
-	DEFINE_ID(Comparison);
-	DEFINE_ID(TernaryOp);
-	DEFINE_ID(IfStatement);
-	DEFINE_ID(LogicalNot);
-	DEFINE_ID(WhileLoop);
-	DEFINE_ID(Increment);
-	DEFINE_ID(StatementBlock);
-	DEFINE_ID(ComplexTypeDefinition);
-	DEFINE_ID(Subscript);
-	DEFINE_ID(InternalProperty);
-	DEFINE_ID(ControlFlowStatement);
-	DEFINE_ID(Loop);
-	DEFINE_ID(FunctionCall);
-	DEFINE_ID(ClassStatement);
-	DEFINE_ID(Dot);
-	DEFINE_ID(ThisPointer);
-	DEFINE_ID(PointerAccess);
-	DEFINE_ID(TemplatedFunction);
-	DEFINE_ID(TemplateDefinition);
-	DEFINE_ID(Noop);
-	DEFINE_ID(AnonymousBlock);
-	DEFINE_ID(InlinedFunction);
-	DEFINE_ID(InlinedParameter);
-	DEFINE_ID(InlinedReturnValue);
-	DEFINE_ID(InlinedArgument);
-	DEFINE_ID(MemoryReference);
-	DEFINE_ID(VectorOp);
+	SNEX_MIR_NODE_NAMES(DEFINE_ID)
 }
 
 
@@ -57,9 +25,20 @@ struct InstructionParsers
 			using SigListType = Array<std::tuple<NamespacedIdentifier, String>>;
 
 			SigListType staticSignatures, memberSignatures;
+			StringArray importedLabels;
 
 			staticSignatures.add({ NamespacedIdentifier(), "int PolyHandler::getVoiceIndexStatic(void* voiceIndex)" });
 			staticSignatures.add({ NamespacedIdentifier(), "int PolyHandler::getSizeStatic(void* voiceIndex)" });
+			for (const auto& object : state.input.nativeObjects)
+			{
+				const auto* info = scriptnode::NativeNodeFunctionMap::getNodeInfo(object.second);
+				jassert(info != nullptr);
+				TextLine storage(&state, "bss");
+				storage.label = MirDescriptorHelpers::getNativeStorageLabel(object.first);
+				storage.addRawOperand(String((int64)(info->size + info->alignment - 1)));
+				storage.flush();
+				state.emitSingleInstruction("import " + object.first);
+			}
 
 			TypeConverters::forEachChild(state.currentTree, [&](const ValueTree& v)
 			{
@@ -67,7 +46,7 @@ struct InstructionParsers
 				{
 					auto sig = TypeConverters::VectorOp2Signature(v);
 
-					auto sd = state.input.function(sig);
+					auto sd = state.input.getFunction(sig);
 					auto sig2 = TypeConverters::Function2MirTextLabel({}, sd);
 
 					ignoreUnused(sig2); // Host import resolution happens during instance-owned linking.
@@ -81,7 +60,7 @@ struct InstructionParsers
 					if (!state.input.isExternalFunction(sig))
 					{
 						// Check if there is a type agnostic external function with a void* argument
-						auto sd = state.input.function(sig);
+						auto sd = state.input.getFunction(sig);
 						auto sig2 = sd.plainSignature;
 
 						if(state.input.isExternalFunction(sig2))
@@ -106,14 +85,16 @@ struct InstructionParsers
 
 			for (const auto& c : memberSignatures)
 			{
-				auto f = state.input.function(std::get<1>(c));
+				auto f = state.input.getFunction(std::get<1>(c));
 				state.functionManager.addPrototype(&state, std::get<0>(c), f, true);
-				state.emitSingleInstruction("import " + TypeConverters::Function2MirTextLabel(std::get<0>(c), f));
+				auto label = TypeConverters::Function2MirTextLabel(std::get<0>(c), f);
+				state.emitSingleInstruction("import " + label);
+				importedLabels.addIfNotAlreadyThere(label);
 			}
 			bool consoleImported = false;
 			for (const auto& c : staticSignatures)
 			{
-				auto f = state.input.function(std::get<1>(c));
+				auto f = state.input.getFunction(std::get<1>(c));
 				auto isConsole = f.id.getParent().toString() == "Console";
 				auto hasObject = state.input.getExternalObject(std::get<1>(c)) != nullptr;
 				state.functionManager.addPrototype(&state, {}, f, isConsole || hasObject);
@@ -122,7 +103,34 @@ struct InstructionParsers
 					state.emitSingleInstruction("import Console");
 					consoleImported = true;
 				}
-				state.emitSingleInstruction("import " + TypeConverters::Function2MirTextLabel(std::get<0>(c), f));
+				auto label = TypeConverters::Function2MirTextLabel(std::get<0>(c), f);
+				state.emitSingleInstruction("import " + label);
+				importedLabels.addIfNotAlreadyThere(label);
+			}
+			// Catalog code is trusted compiled-in data. Only bounded numeric specialization occurs here.
+			IndexHelperCatalog indexCatalog;
+			for (int i = 0; i < state.input.indexHelpers.size(); ++i)
+			{
+				IndexHelperCode helper;
+				auto result = indexCatalog.instantiate(state.input.indexHelpers[i], (unsigned int)i, helper);
+				if (result.failed()) return result;
+				for (const auto& label : helper.imports)
+					if (!importedLabels.contains(label))
+					{
+						state.emitSingleInstruction("import " + label);
+						importedLabels.add(label);
+					}
+				const auto& request = state.input.indexHelpers[i];
+				if (request.frameElements > 0)
+					state.emitSingleInstruction("proto p:output, p:buffer, p:index", helper.label + "_call");
+				else
+				{
+					auto type = request.isInterpolating()
+						? (request.indexScalar == Types::ID::Float ? "f" : "d") : "i64";
+					state.emitSingleInstruction(String("proto ") + type + ", p:buffer, p:index", helper.label + "_call");
+				}
+				// MIR's scanner requires the callee to be declared before its inline call.
+				state.emitSingleInstruction(helper.fragment);
 			}
 		}
 
@@ -140,7 +148,7 @@ struct InstructionParsers
 
 		auto fullSig = state[InstructionPropertyIds::Signature];
 
-		auto f = state.input.function(fullSig);
+		auto f = state.input.getFunction(fullSig);
 
 		auto classType = state.dataManager.getCurrentClassType();
 
@@ -178,7 +186,7 @@ struct InstructionParsers
 
 		// We need to strip the template arguments from the local parameter variable names
 		// so that the VariableReference child elements can be resolved correctly
-		auto argParent = state.input.type(state[InstructionPropertyIds::Signature]).symbolId;
+		auto argParent = state.input.getType(state[InstructionPropertyIds::Signature]).symbolId;
 
         for (auto& a : f.args)
 		{
@@ -233,7 +241,7 @@ struct InstructionParsers
 		{
 			auto &rm = state.registerManager;
 
-			auto p = state.input.type(state[InstructionPropertyIds::Type]);
+			auto p = state.input.getType(state[InstructionPropertyIds::Type]);
 
 			state.processAllChildren();
 
@@ -291,12 +299,18 @@ struct InstructionParsers
 	static Result VariableReference(State* state_)
 	{
 		auto& state = *state_;
-		auto s = state.input.symbol(state[InstructionPropertyIds::Symbol]);
+		auto s = state.input.getSymbol(state[InstructionPropertyIds::Symbol]);
 
 		auto type = TypeConverters::SymbolToMirVar(s).type;
 		auto& rm = state.registerManager;
 
 		auto mvn = TypeConverters::NamespacedIdentifier2MangledMirVar(s.id);
+		if (state.input.nativeObjects.find(mvn) != state.input.nativeObjects.end())
+		{
+			// The import resolves to aligned storage inside the JIT module, not a serialized pointer.
+			rm.registerCurrentTextOperand(mvn, MIR_T_P, RegisterType::Value);
+			return Result::ok();
+		}
 
 		if (state.isParsingFunction())
 		{
@@ -364,8 +378,8 @@ struct InstructionParsers
 		auto& state = *state_;
 		state.processChildTree(0);
 
-		auto source = state.input.type(state[InstructionPropertyIds::Source]).getMirType();
-		auto target = state.input.type(state[InstructionPropertyIds::Target]).getMirType();
+		auto source = state.input.getType(state[InstructionPropertyIds::Source]).getMirType();
+		auto target = state.input.getType(state[InstructionPropertyIds::Target]).getMirType();
 
 		String x;
 
@@ -542,8 +556,13 @@ struct InstructionParsers
 		// emit the true branch
 		state.processChildTree(1);
 
-		auto registerType = rm.getRegisterTypeForChild(1);
-		auto type = rm.getTypeForChild(1);
+		// A memory-backed scalar rvalue is not a reference result. In particular,
+		// choosing between dyn.size() and an immediate must load both as values.
+		const auto resultType = state.input.getType(state[InstructionPropertyIds::Type]).type;
+		if (!resultType.isValid()) return Result::fail("Missing resolved ternary result type");
+		auto registerType = resultType.isRef() || resultType.getType() == Types::ID::Pointer
+			? RegisterType::Pointer : RegisterType::Value;
+		auto type = TypeConverters::Type2MirType(resultType);
 
 		TextLine tl(&state);
 		tl.addAnonymousReg(type, registerType);
@@ -737,7 +756,7 @@ struct InstructionParsers
 
 				if (c.getType() == InstructionIds::VariableReference)
 				{
-					auto vSymbol = state.input.symbol(c[InstructionPropertyIds::Symbol].toString());
+					auto vSymbol = state.input.getSymbol(c[InstructionPropertyIds::Symbol].toString());
 
 					if (vSymbol.id.getParent() == scopeId)
 					{
@@ -787,7 +806,7 @@ struct InstructionParsers
         if(state.isParsingFunction())
             state.processAllChildren();
 
-		auto p = state.input.type(state[InstructionPropertyIds::Type]);
+		auto p = state.input.getType(state[InstructionPropertyIds::Type]);
 
 		MirCodeGenerator cc(&state);
 
@@ -803,7 +822,11 @@ struct InstructionParsers
 
 			rm.registerCurrentTextOperand(vn, t, RegisterType::Pointer);
 
-			l.localDef << "i64:" << vn;
+			if (!state.functionManager.hasLocalVar(vn))
+			{
+				l.localDef << "i64:" << vn;
+				state.functionManager.addLocalVarDefinition(vn);
+			}
 			l.instruction = "mov";
 			l.addSelfAsPointerOperand();
 			l.addChildAsPointerOperand(0);
@@ -922,18 +945,67 @@ struct InstructionParsers
 		return Result::ok();
 	}
 
+	static Result IndexAccess(State* state_)
+	{
+		auto& state = *state_;
+		const auto idValue = state.currentTree[InstructionPropertyIds::RequestId];
+		const auto rawId = (int64)idValue;
+		const auto first = state.currentTree.getProperty(InstructionPropertyIds::First, 0);
+		const auto rawFirst = (int64)first;
+		if ((!idValue.isInt() && !idValue.isInt64()) || (!first.isInt() && !first.isInt64())
+			|| rawFirst < 0 || rawFirst > 1 || rawId < 0 || rawId >= state.input.indexHelpers.size()
+			|| state.currentTree.getNumChildren() != 2)
+			return Result::fail("Invalid sampled index request reference");
+		const auto id = (int)rawId;
+		const auto& request = state.input.indexHelpers[id];
+		const auto label = request.getMirLabel((unsigned int)id);
+		if ((int)first == 1)
+		{
+			state.processChildTree(1);
+			state.processChildTree(0);
+		}
+		else state.processAllChildren();
+		auto type = state.input.getType(state[InstructionPropertyIds::ReturnType]).type;
+		const bool frame = request.frameElements > 0;
+		if (!type.isValid() || type.isRef() == request.isInterpolating()
+			|| (request.isInterpolating() && type.getType() != (frame ? Types::ID::Pointer : request.elementScalar)))
+			return Result::fail("Sampled index result disagrees with its operation type");
+		TextLine call(&state, "inline");
+		call.addRawOperand(label + "_call");
+		call.addRawOperand(label);
+		if (frame)
+		{
+			// Aggregate expressions normally leave a pointer to their temporary result.
+			// The frame helper writes into that storage, avoiding a scalar return register
+			// or changes to the caller's existing aggregate-value convention.
+			auto output = state.registerManager.getAnonymousId(false);
+			state.registerManager.allocateStack(output, request.elementSize, true);
+			call.addRawOperand(output);
+		}
+		else
+		{
+			auto result = call.addAnonymousReg(TypeConverters::Type2MirType(type),
+				request.isInterpolating() ? RegisterType::Value : RegisterType::Pointer);
+			call.addRawOperand(result);
+		}
+		call.addChildAsPointerOperand(0);
+		call.addChildAsPointerOperand(1);
+		call.flush();
+		return Result::ok();
+	}
+
 	static Result Subscript(State* state_)
 	{
 		auto& state = *state_;
 		auto& rm = state.registerManager;
 
-		auto type = state.input.type(state[InstructionPropertyIds::ParentType], false).complexId.toString();
+		auto type = state.input.getType(state[InstructionPropertyIds::ParentType], false).complexId.toString();
 
 		
 		state.processChildTree(0);
 		state.processChildTree(1);
 
-		auto t = state.input.symbol(state[InstructionPropertyIds::ElementType]);
+		auto t = state.input.getSymbol(state[InstructionPropertyIds::ElementType]);
 
 		auto mir_t = TypeConverters::Type2MirType(t.typeInfo);
 		auto tn = TypeConverters::Type2MirTextType(t.typeInfo);
@@ -973,7 +1045,7 @@ struct InstructionParsers
 		}
 		else
 		{
-			auto classType = state.input.type(state[InstructionPropertyIds::ParentType], true).complexId.toString();
+			auto classType = state.input.getType(state[InstructionPropertyIds::ParentType], true).complexId.toString();
 
 			auto t = state.inlinerManager.emitInliner(type + "_subscript", classType, "operator[]", { state.registerManager.getOperandForChild(0, RegisterType::Pointer), 
 																									  state.registerManager.getOperandForChild(0, RegisterType::Pointer),
@@ -1052,7 +1124,7 @@ struct InstructionParsers
 		state.loopManager.pushLoopLabels(startLabel, endLabel, continueLabel);
 		
 		// create iterator variable with pointer type
-		auto iteratorSymbol = state.input.symbol(state[InstructionPropertyIds::Iterator]);
+		auto iteratorSymbol = state.input.getSymbol(state[InstructionPropertyIds::Iterator]);
 
 		if (loopType == "CustomObject")
 		{
@@ -1064,7 +1136,7 @@ struct InstructionParsers
 				{
 					if (c.getType() == InstructionPropertyIds::Method && c[InstructionPropertyIds::ID] == "begin")
 					{
-						auto p = state.input.type(c[InstructionPropertyIds::ReturnType]);
+						auto p = state.input.getType(c[InstructionPropertyIds::ReturnType]);
 
 						iteratorSymbol.typeInfo = p.type;
 						break;
@@ -1119,8 +1191,8 @@ struct InstructionParsers
 
 			auto className = state[InstructionPropertyIds::ObjectType];
 
-			auto objectType = state.input.type(className, true).complexId.toString();
-			auto label = TypeConverters::TemplateString2MangledLabel(state.input.type(className, false).complexId.toString());
+			auto objectType = state.input.getType(className, true).complexId.toString();
+			auto label = TypeConverters::TemplateString2MangledLabel(state.input.getType(className, false).complexId.toString());
 
 			auto b = state.inlinerManager.emitInliner(label + "_begin_p", objectType, "begin", {objPtr});
 			auto e = state.inlinerManager.emitInliner(label + "_size_i", objectType, "size", {objPtr});
@@ -1223,7 +1295,7 @@ struct InstructionParsers
 
 		auto objectType = NamespacedIdentifier::fromString(state.currentTree.getProperty(objectProperty, "").toString());
 		
-		auto sig =  state.input.function(fullSig);
+		auto sig =  state.input.getFunction(fullSig);
 		auto fid = state.functionManager.getIdForComplexTypeOverload(objectType, fullSig);
 
 		if (state.functionManager.hasPrototype(objectType, sig))
@@ -1421,7 +1493,7 @@ struct InstructionParsers
 		}
 		else
 		{
-			auto p = state.input.type(state[InstructionPropertyIds::ObjectType]);
+			auto p = state.input.getType(state[InstructionPropertyIds::ObjectType]);
 			auto type = p.complexId.toString();
 
             if(type == "dyn<float>")
@@ -1429,8 +1501,9 @@ struct InstructionParsers
             
 			auto dataObject = state.dataManager.getDataObject(type);
 
-            jassert(dataObject.isValid());
-            
+			if (!dataObject.isValid())
+				return Result::fail("Missing MIR data layout: " + type);
+
 			auto funcData = sig.layout.createCopy();
 
 			// This should only happen with unresolved functions
@@ -1444,7 +1517,7 @@ struct InstructionParsers
 
 			for (int i = 0; i < jmin(numArgsAvailable, numArgsDefined); i++)
 			{
-				auto p = state.input.type(funcData.getChild(i)[InstructionPropertyIds::Type].toString());
+				auto p = state.input.getType(funcData.getChild(i)[InstructionPropertyIds::Type].toString());
 				auto t = p.type;
 				auto isRef = t.isRef() || t.getType() == Types::ID::Pointer;
 				auto registerType = isRef ? RegisterType::Pointer : RegisterType::Value;
@@ -1494,7 +1567,7 @@ struct InstructionParsers
 		{
 			
 
-			auto symbol = state.input.symbol(m);
+			auto symbol = state.input.getSymbol(m);
 
 			auto v1 = TypeConverters::NamespacedIdentifier2MangledMirVar(symbol.id);
 			auto v2 = TypeConverters::Type2MirType(symbol.typeInfo);
@@ -1539,9 +1612,9 @@ struct InstructionParsers
         
 		state.processChildTree(0);
 
-		auto memberSymbol = state.input.symbol(state.getCurrentChild(1)[InstructionPropertyIds::Symbol].toString());
+		auto memberSymbol = state.input.getSymbol(state.getCurrentChild(1)[InstructionPropertyIds::Symbol].toString());
 
-		auto classId = state.input.type(state[InstructionPropertyIds::ObjectType]).complexId.toString();
+		auto classId = state.input.getType(state[InstructionPropertyIds::ObjectType]).complexId.toString();
 		auto memberId = memberSymbol.id.getIdentifier().toString();
 		auto memberType = TypeConverters::Symbol2MirTextSymbol(memberSymbol);
 
@@ -1630,7 +1703,7 @@ struct InstructionParsers
 
 		String il;
 
-		auto returnType = state.input.type(state[InstructionPropertyIds::ReturnType]).type;
+		auto returnType = state.input.getType(state[InstructionPropertyIds::ReturnType]).type;
 
 		
 
@@ -1725,12 +1798,10 @@ struct InstructionParsers
 		MirCodeGenerator cc(state_);
 
 		auto& state = *state_;
-		state.dump();
-
 		state.processAllChildren();
 
 		auto fullSig = TypeConverters::VectorOp2Signature(state.currentTree);
-		auto sig = state.input.function(fullSig);
+		auto sig = state.input.getFunction(fullSig);
 		auto fid = state.functionManager.getIdForComplexTypeOverload({}, fullSig);
 
 		

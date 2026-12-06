@@ -1,0 +1,19 @@
+using Element = span<float, 13>;
+using BaseIndex = index::wrapped<0, false>;
+using FloatIndex = index::normalised<float, BaseIndex>;
+using Index = index::lerp<FloatIndex>;
+
+void sample(Element& output, dyn<Element>& buffer, Index& index)
+{
+	auto i0 = index.idx.getIndex(buffer.size(), 0);
+	auto i1 = index.idx.getIndex(buffer.size(), 1);
+	auto alpha = index.idx.getAlpha(buffer.size());
+	int channel = 0;
+	for(auto& value: output)
+	{
+		auto x0 = (float)buffer[i0][channel];
+		auto x1 = (float)buffer[i1][channel];
+		++channel;
+		value = index.getInterpolated(x0, x1, alpha);
+	}
+}

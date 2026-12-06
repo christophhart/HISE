@@ -5,7 +5,32 @@
 #include "src/mir.h"
 #include "src/mir-gen.h"
 
+namespace snex
+{
+namespace mir
+{
+using namespace juce;
+using namespace hise;
+
+struct IndexCatalogData
+{
+	struct IndexCatalogEntry
+	{
+		const char* key;
+		const char* imports;
+		unsigned int offset;
+		unsigned int compressedSize;
+		unsigned int rawSize;
+	};
+
+	// Generated data belongs to this unity aggregator, not an implementation fragment.
+#include "snex_MirIndexCatalog.cpp"
+};
+} // namespace mir
+} // namespace snex
+
 #include "snex_MirDescriptors.cpp"
+#include "snex_MirIndexHelpers.cpp"
 #include "snex_MirHelpers.h"
 #include "snex_MirState.h"
 #include "snex_MirBuilder.h"

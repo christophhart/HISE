@@ -320,7 +320,13 @@ public:
             auto v = t->createDataLayout();
             
             if(v.isValid())
+			{
+				// Resolved AST types use the cached actual identity. Preserve display aliases
+				// too: nested aliases may change after a container type was instantiated.
+				if (v["ID"].toString() != t->getActualTypeString())
+					v.setProperty("CanonicalID", t->getActualTypeString(), nullptr);
                 layouts.add(v);
+			}
         }
         
         return layouts;

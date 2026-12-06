@@ -34,48 +34,14 @@
 
 namespace snex {
 namespace mir {
-
 using namespace juce;
+using namespace hise;
+
+
 
 namespace InstructionPropertyIds
 {
-	DEFINE_ID(AssignmentType);
-	DEFINE_ID(BaseOffset);
-	DEFINE_ID(BaseObjectType);
-	DEFINE_ID(CallType);
-	DEFINE_ID(command);
-	DEFINE_ID(ElementSize);
-	DEFINE_ID(ElementType);
-	DEFINE_ID(First);
-	DEFINE_ID(Ids);
-	DEFINE_ID(ID);
-	DEFINE_ID(InitValues);
-	DEFINE_ID(InitValuesB64);
-	DEFINE_ID(IsDec);
-	DEFINE_ID(IsPre);
-	DEFINE_ID(Iterator);
-	DEFINE_ID(LoopType);
-	DEFINE_ID(MemberInfo);
-	DEFINE_ID(Method);
-	DEFINE_ID(NumElements);
-	DEFINE_ID(NumBytes);
-	DEFINE_ID(ObjectType);
-	DEFINE_ID(Offset);
-	DEFINE_ID(Operand);
-	DEFINE_ID(OpType);
-	DEFINE_ID(ParentType);
-	DEFINE_ID(ParameterName);
-	DEFINE_ID(ReturnBlockSize);
-	DEFINE_ID(ReturnType);
-	DEFINE_ID(Scalar);
-	DEFINE_ID(ScopeId);
-	DEFINE_ID(Signature);
-	DEFINE_ID(Source);
-	DEFINE_ID(Symbol);
-	DEFINE_ID(Target);
-	DEFINE_ID(TargetType);
-	DEFINE_ID(Type);
-	DEFINE_ID(Value);
+	SNEX_MIR_PROPERTY_NAMES(DEFINE_ID)
 }
 
 struct TypeConverters

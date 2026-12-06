@@ -1,3 +1,35 @@
+/*  ===========================================================================
+*
+*   This file is part of HISE.
+*   Copyright 2026 Christoph Hart
+*
+*   HISE is free software: you can redistribute it and/or modify
+*   it under the terms of the GNU General Public License as published by
+*   the Free Software Foundation, either version 3 of the License, or
+*   (at your option) any later version.
+*
+*   HISE is distributed in the hope that it will be useful,
+*   but WITHOUT ANY WARRANTY; without even the implied warranty of
+*   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+*   GNU General Public License for more details.
+*
+*   You should have received a copy of the GNU General Public License
+*   along with HISE.  If not, see <http://www.gnu.org/licenses/>.
+*
+*   Commercial licences for using HISE in a closed source project are
+*   available on request. Please visit the project's website to get more
+*   information about commercial licensing:
+*
+*   http://www.hartinstruments.net/hise/
+*
+*   HISE is based on the JUCE library,
+*   which also must be licensed for commercial applications:
+*
+*   http://www.juce.com
+*
+*   ===========================================================================
+*/
+
 #include "../JuceLibraryCode/JuceHeader.h"
 #include <cerrno>
 #include <cmath>
@@ -5,11 +37,13 @@
 #include <iostream>
 #include <limits>
 
+using namespace juce;
+using namespace hise;
+
 #if HISE_INCLUDE_SNEX || !HISE_MINIMAL_SNEX_RUNTIME
 #error This target must contain only the minimal SNEX runtime.
 #endif
 
-using namespace juce;
 
 namespace
 {
@@ -97,9 +131,9 @@ bool parseArgument(String text, Type expected, snex::VariableStorage& value)
 
 int run(const StringArray& tokens)
 {
-	String fileName, entry, arguments, sourceName, channelText, loweringName;
+	String fileName, entry, arguments, sourceName, channelText;
 	StringArray seen;
-	if (tokens.isEmpty() || tokens[0] != "--run")
+	if (tokens.isEmpty() || (tokens[0] != "--run" && tokens[0] != "--validate"))
 		return fail(2, "Use --run --file:file.snob [--entry:test] [--args:4] [--channels:2] [--source:file]");
 
 	for (int i = 1; i < tokens.size(); ++i)
@@ -114,7 +148,6 @@ int run(const StringArray& tokens)
 		else if (key == "--args") arguments = value;
 		else if (key == "--source") sourceName = value;
 		else if (key == "--channels") channelText = value;
-		else if (key == "--lowering-input") loweringName = value;
 		else return fail(2, "Unknown option: " + key);
 		if (value.isEmpty() && key != "--args")
 			return fail(2, "Missing value: " + key);
@@ -128,8 +161,11 @@ int run(const StringArray& tokens)
 	if (file.getSize() > (int64)(52 + Artifact::maxMetadataBytes + Artifact::maxCompressedBytes))
 		return fail(1, "SNOB file exceeds its size limit");
 	MemoryBlock artifact;
-	if (!file.existsAsFile() || !file.loadFileAsData(artifact))
+	FileInputStream stream(file);
+	if (!file.existsAsFile() || !stream.openedOk())
 		return fail(2, "Cannot read artifact: " + file.getFullPathName());
+	if (auto result = Artifact::readStream(stream, artifact); result.failed())
+		return fail(1, result.getErrorMessage());
 
 	using namespace snex::mir_runtime;
 	PortableMirArtifact::Metadata header;
@@ -150,6 +186,14 @@ int run(const StringArray& tokens)
 		auto source = File::getCurrentWorkingDirectory().getChildFile(sourceName);
 		if (!source.existsAsFile() || PortableMirArtifact::hashSource(source.loadFileAsString()) != header.sourceHash)
 			return fail(1, "SNOB source hash mismatch: " + source.getFullPathName());
+	}
+
+	if (tokens[0] == "--validate")
+	{
+		auto result = snex::mir_runtime::PortableMirRuntime::validate(artifact, channels);
+		if (result.failed()) return fail(1, result.getErrorMessage());
+		std::cout << "Validated SNOB v2\n";
+		return 0;
 	}
 
 	if (entry.isEmpty())
@@ -205,31 +249,8 @@ int run(const StringArray& tokens)
 	}
 
 	PortableMirRuntime runtime;
-	if (loweringName.isNotEmpty())
-	{
-		// Explicit trusted M1 test fixture. Never interpreted as a .snob v2 artifact.
-		auto snapshotFile = File::getCurrentWorkingDirectory().getChildFile(loweringName);
-		if (!snapshotFile.existsAsFile() || snapshotFile.getSize() > 32 * 1024 * 1024)
-			return fail(2, "Cannot read bounded M1 test snapshot");
-		MemoryBlock bytes;
-		if (!snapshotFile.loadFileAsData(bytes)) return fail(2, "Cannot read M1 test snapshot");
-		try
-		{
-			auto snapshot = ValueTree::readFromData(bytes.getData(), bytes.getSize());
-			auto input = snex::mir::LoweringInput::fromTestSnapshot(snapshot);
-			String actualMir;
-			auto expectedMir = snapshot["ExpectedMir"].toString();
-			if (expectedMir.isEmpty()) return fail(1, "M1 snapshot has no MIR comparison baseline");
-			if (auto result = runtime.loadLoweringInputForTesting(input, header, channels, actualMir, expectedMir);
-				result.failed()) return fail(1, result.getErrorMessage());
-		}
-		catch (const String& error)
-		{
-			return fail(1, error);
-		}
-	}
-	else if (auto result = runtime.load(artifact, channels); result.failed())
-		return fail(1, result.getErrorMessage());
+	auto result = runtime.load(artifact, channels);
+	if (result.failed()) return fail(1, result.getErrorMessage());
 	auto address = runtime.findFunction(entry);
 	if (address == nullptr)
 		return fail(1, "Cannot resolve SNOB entry: " + entry);

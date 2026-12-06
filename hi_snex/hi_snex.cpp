@@ -149,6 +149,10 @@ using String = juce::String;
 #include "snex_core/snex_jit_FunctionScope.h"
 #include "snex_core/snex_jit_BaseCompiler.h"
 
+#if SNEX_MIR_BACKEND
+#include "snex_mir/snex_MirIndexExtraction.cpp"
+#endif
+
 #include "unit_test/snex_jit_UnitTestCase.cpp"
 #include "unit_test/snex_jit_IndexTest.cpp"
 #include "unit_test/snex_jit_UnitTests.cpp"
@@ -172,7 +176,15 @@ using String = juce::String;
 #endif
 
 #if HISE_MINIMAL_SNEX_RUNTIME
+#include "../JUCE/modules/juce_cryptography/juce_cryptography.h"
+#include "../hi_zstd/zstd/zstd.h"
+#include "snex_mir/src/mir-gen.h"
+#include "snex_mir/snex_MirBuilder.h"
+#include "snex_mir_runtime/PortableMirSignature.h"
+#include "snex_mir_runtime/PortableMirValidation.h"
 #include "snex_mir_runtime/PortableMirArtifact.cpp"
+#include "snex_mir_runtime/PortableAstCodec.cpp"
+#include "snex_mir_runtime/PortableLowering.cpp"
 #include "snex_mir_runtime/PortableMirRuntime.cpp"
 #if HI_RUN_UNIT_TESTS
 #include "snex_mir_runtime/PortableMirArtifactTests.cpp"

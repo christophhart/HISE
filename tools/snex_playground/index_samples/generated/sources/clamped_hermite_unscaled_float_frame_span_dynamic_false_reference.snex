@@ -1,0 +1,11 @@
+using Element = span<float, 13>;
+using BaseIndex = index::clamped<0, false>;
+using FloatIndex = index::unscaled<float, BaseIndex>;
+using Index = index::hermite<FloatIndex>;
+
+void sample(Element& output, span<Element, 197>& buffer, Index& index)
+{
+	int channel = 0;
+	for(auto& value: buffer[index])
+		output[channel++] = value;
+}

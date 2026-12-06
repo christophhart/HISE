@@ -34,6 +34,8 @@
 namespace snex {
 namespace mir {
 using namespace juce;
+using namespace hise;
+
 
 
 LoopManager::~LoopManager()
@@ -351,7 +353,7 @@ String FunctionManager::getPrototype(const NamespacedIdentifier& objectType, con
 		}
 	}
 
-	auto sig = input->function(fullSignature);
+	auto sig = input->getFunction(fullSignature);
 
 	auto thisLabel = TypeConverters::Function2MirTextLabel(objectType, sig);
 
@@ -374,11 +376,11 @@ String FunctionManager::getPrototype(const NamespacedIdentifier& objectType, con
 
 String FunctionManager::registerComplexTypeOverload(State* state, const NamespacedIdentifier& objectType, const String& fullSignature, bool addObjectPtr)
 {
-	ComplexTypeOverload t(objectType, fullSignature, input->function(fullSignature));
+	ComplexTypeOverload t(objectType, fullSignature, input->getFunction(fullSignature));
 
 	t.prototype = "proto" + String(prototypes.size());
 
-	auto f = input->function(fullSignature);
+	auto f = input->getFunction(fullSignature);
 
 	f.id = NamespacedIdentifier(t.mangledId);
 
@@ -409,6 +411,8 @@ void DataManager::setDataLayout(const Array<ValueTree>& dataList_)
 			}
 		}
 
+		if (l.hasProperty("CanonicalID"))
+			classTypes.emplace(Identifier(l["CanonicalID"].toString()), members);
 		classTypes.emplace(Identifier(l["ID"].toString()), std::move(members));
 	}
 }
@@ -428,11 +432,11 @@ void DataManager::endClass()
 	numCurrentlyParsedClasses--;
 }
 
-juce::ValueTree DataManager::getDataObject(const String& type) const
+ValueTree DataManager::getDataObject(const String& type) const
 {
 	for (const auto& s : dataList)
 	{
-		if (s["ID"].toString() == type)
+		if (s["ID"].toString() == type || (s.hasProperty("CanonicalID") && s["CanonicalID"].toString() == type))
 		{
 			return s;
 		}
@@ -459,7 +463,7 @@ size_t DataManager::getNumBytesRequired(const Identifier& id)
 	return numBytes;
 }
 
-const juce::Array<snex::mir::MemberInfo>& DataManager::getClassType(const Identifier& id)
+const Array<snex::mir::MemberInfo>& DataManager::getClassType(const Identifier& id)
 {
 	return classTypes[id];
 }
@@ -506,14 +510,21 @@ int RegisterManager::allocateStack(const String& targetName, int numBytes, bool 
 	if (registerAsCurrentStatementReg)
 		registerCurrentTextOperand(targetName, MIR_T_I64, RegisterType::Pointer);
 
-	l.localDef << "i64:" << targetName;
+	// MIR locals are function-scoped, including repeated high-level inline calls.
+	// Each alloca still executes, but its pointer register must only be declared once.
+	if (!state->functionManager.hasLocalVar(targetName))
+	{
+		l.localDef << "i64:" << targetName;
+		state->functionManager.addLocalVarDefinition(targetName);
+	}
 
 	static constexpr int Alignment = 16;
 
-	auto numBytesToAllocate = numBytes;
+	// Empty SNEX objects still need a distinct address for constructors/destructors.
+	auto numBytesToAllocate = jmax(1, numBytes);
 
 	if(numBytesToAllocate % Alignment != 0)
-		numBytesToAllocate = numBytes + (Alignment - numBytes % Alignment);
+		numBytesToAllocate += Alignment - numBytesToAllocate % Alignment;
 
 	l.instruction = "alloca";
 	l.operands.add(targetName);
@@ -694,7 +705,7 @@ String State::toString(bool addTabs)
 	return s;
 }
 
-juce::ValueTree State::getCurrentChild(int index)
+ValueTree State::getCurrentChild(int index)
 {
 	if (index == -1)
 		return currentTree;
@@ -717,7 +728,7 @@ void State::processAllChildren()
 		processChildTree(i);
 }
 
-juce::Result State::processTreeElement(const ValueTree& v)
+Result State::processTreeElement(const ValueTree& v)
 {
 	try
 	{
@@ -730,7 +741,7 @@ juce::Result State::processTreeElement(const ValueTree& v)
 	}
 }
 
-juce::Result InstructionManager::perform(State* state, const ValueTree& v)
+Result InstructionManager::perform(State* state, const ValueTree& v)
 {
 	if (auto f = instructions[v.getType()])
 	{

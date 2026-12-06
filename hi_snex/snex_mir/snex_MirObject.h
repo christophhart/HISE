@@ -40,6 +40,8 @@ struct MIR_module;
 namespace snex {
 namespace mir {
 using namespace juce;
+using namespace hise;
+
 
 using jit::FunctionData;
 using jit::StaticFunctionPointer;
@@ -62,14 +64,8 @@ struct MirCompiler
 
 	void setLibraryFunctions(const Array<StaticFunctionPointer>& functionMap);
 
-#if HISE_MINIMAL_SNEX_RUNTIME
-	/** Serialize the already compiled MIR module before releasing its owning JitObject. */
-	static Result writeBinary(const jit::FunctionCollectionBase* collection, MemoryBlock& binary);
-#if SNEX_MIR_LOWERING_TESTS
-	/** Trusted M1 parity fixture, separate from the unchanged .snob format. */
-	static Result writeLoweringSnapshot(const jit::FunctionCollectionBase* collection, MemoryBlock& snapshot);
-#endif
-#endif
+	static LoweringInput createLoweringInput(const ValueTree& ast, const Array<ValueTree>& layouts,
+		const Array<StaticFunctionPointer>& functions);
 
     
     String getAssembly() const { return assembly; }

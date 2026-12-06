@@ -99,18 +99,10 @@ Set to 0 to disable SNEX compilation (default on iOS).
 
 /** Config: HISE_MINIMAL_SNEX_RUNTIME
 
- Enables the lightweight JIT runtime that executes precompiled MIR code.
+ Enables the lightweight JIT runtime that generates native code from saved SNEX program descriptions.
 */
 #ifndef HISE_MINIMAL_SNEX_RUNTIME
 #define HISE_MINIMAL_SNEX_RUNTIME 0
-#endif
-
-/** Config: SNEX_MIR_LOWERING_TESTS
-
- Enables trusted M1 descriptor snapshots and parity-test loading, not portable artifacts.
-*/
-#ifndef SNEX_MIR_LOWERING_TESTS
-#define SNEX_MIR_LOWERING_TESTS (HI_RUN_UNIT_TESTS || SNEX_STANDALONE_PLAYGROUND)
 #endif
 
 #ifndef SNEX_MIR_BACKEND
@@ -242,6 +234,25 @@ namespace snex
 }
 
 #if HISE_INCLUDE_SNEX || HISE_MINIMAL_SNEX_RUNTIME
+#include <algorithm>
+#include <cmath>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <iterator>
+#include <limits>
+#include <map>
+#include <memory>
+#include <type_traits>
+#include <vector>
+#if HI_RUN_UNIT_TESTS || SNEX_STANDALONE_PLAYGROUND
+#include <atomic>
+#include <thread>
+#endif
+#include "snex_mir/src/mir.h"
+#include "snex_mir/snex_MirVocabulary.h"
+#include "snex_mir/snex_MirIndexHelpers.h"
 #include "snex_mir/snex_MirDescriptors.h"
 #endif
 
@@ -411,6 +422,7 @@ namespace snex {
 
 #if HISE_MINIMAL_SNEX_RUNTIME
 #include "snex_mir_runtime/PortableMirArtifact.h"
+#include "snex_mir_runtime/PortableAst.h"
 #include "snex_mir_runtime/PortableMirRuntime.h"
 #endif
 

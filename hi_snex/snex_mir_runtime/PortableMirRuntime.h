@@ -1,39 +1,118 @@
+/*  ===========================================================================
+*
+*   This file is part of HISE.
+*   Copyright 2026 Christoph Hart
+*
+*   HISE is free software: you can redistribute it and/or modify
+*   it under the terms of the GNU General Public License as published by
+*   the Free Software Foundation, either version 3 of the License, or
+*   (at your option) any later version.
+*
+*   HISE is distributed in the hope that it will be useful,
+*   but WITHOUT ANY WARRANTY; without even the implied warranty of
+*   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+*   GNU General Public License for more details.
+*
+*   You should have received a copy of the GNU General Public License
+*   along with HISE.  If not, see <http://www.gnu.org/licenses/>.
+*
+*   Commercial licences for using HISE in a closed source project are
+*   available on request. Please visit the project's website to get more
+*   information about commercial licensing:
+*
+*   http://www.hartinstruments.net/hise/
+*
+*   HISE is based on the JUCE library,
+*   which also must be licensed for commercial applications:
+*
+*   http://www.juce.com
+*
+*   ===========================================================================
+*/
+
 #pragma once
 
-#include "PortableMirArtifact.h"
-#include <memory>
-
-namespace snex::mir_runtime
+namespace snex
 {
+namespace mir_runtime
+{
+using namespace juce;
+using namespace hise;
 
-/** An instance-owned binary MIR linker. Call load off the audio thread. */
+/** Loads saved SNEX programs and makes their functions available as native code.
+
+    Each instance owns its program's global variables and native nodes. Loading the
+    same file into two instances gives them independent state.
+
+    Loading and destruction may allocate memory or call native constructors/destructors
+    and must not run on the audio thread. The caller must ensure that no program function
+    is running while its instance is replaced or destroyed; this class does not lock
+    running functions against those operations.
+
+    File and instruction checks are not a memory sandbox. Only load programs from
+    sources you trust.
+*/
 class PortableMirRuntime
 {
 public:
+	/** Creates an empty instance. No functions are available until load() succeeds. */
 	PortableMirRuntime();
+	/** Destroys the program's native objects and releases its generated code and data.
+	    All function and metadata pointers obtained from this instance become invalid.
+	*/
 	~PortableMirRuntime();
 
-	/** The capacity must match the one used while exporting. */
-	juce::Result load(const juce::MemoryBlock& artifact, int channelCapacity);
+	/** Loads a .snob file from memory and generates its native functions.
 
-#if SNEX_MIR_LOWERING_TESTS
-	/** Trusted M1 test input only. This is not an external portable-artifact loader. */
-	juce::Result loadLoweringInputForTesting(const mir::LoweringInput& input,
-		const PortableMirArtifact::Metadata& metadata, int channelCapacity, juce::String& mirText,
-		const juce::String& expectedMir = {});
-#endif
+	    channelCapacity must match the channel configuration used when the program was
+	    exported. The file's format, supported operations and native dependencies are
+	    checked before the new program replaces this instance's current program.
 
-	/** Returned code remains valid until the next load or destruction. */
-	void* findFunction(const juce::String& name) const;
+	    On success, global state is freshly initialized and pointers into the previous
+	    program become invalid. On failure, the previous program remains usable.
+	    Do not call this while any function from this instance is running.
+	*/
+	Result load(const MemoryBlock& artifact, int channelCapacity);
+
+	/** Checks a saved program without creating executable functions or running it.
+
+	    Reads the file, converts its program description to intermediate code and checks
+	    the operations and native dependencies used by that code. channelCapacity must
+	    match the exported configuration, just as it must for load().
+
+	    This does not create runtime node instances or replace a loaded program. It can
+	    allocate memory and is not suitable for the audio thread. A successful check is
+	    not a guarantee that every possible memory access by the program is safe.
+	*/
+	static Result validate(const MemoryBlock& artifact, int channelCapacity);
+
+	/** Returns the address of a function with the given exported name, such as "test".
+
+	    Returns nullptr if no program is loaded, the name is absent, or multiple overloads
+	    have that name. The caller must use the correct function-pointer type when calling it.
+	    The address remains valid until the next successful load() or this instance's destruction.
+	*/
+	void* findFunction(const String& name) const;
+	/** Returns information about the currently loaded program, or nullptr if none is loaded.
+
+	    The returned object belongs to this instance. Its pointer remains valid until the
+	    next successful load() or destruction; a failed load does not invalidate it.
+	*/
 	const PortableMirArtifact::Metadata* getMetadata() const;
 
 private:
-	juce::Result loadInternal(PortableMirArtifact::Metadata metadata, const juce::MemoryBlock& binary,
-		int channelCapacity, const juce::String* mirText);
+	struct Helpers;
+
+	/** Builds a new runtime instance and publishes it only when its functions and nodes are ready.
+	    mirText must come from the checked program conversion, not directly from an external file.
+	*/
+	Result loadInternal(PortableMirArtifact::Metadata metadata, int channelCapacity, const String& mirText,
+	                    const std::map<String, String>* nativeObjects = nullptr);
 	struct State;
 	std::unique_ptr<State> state;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PortableMirRuntime)
 };
 
-} // namespace snex::mir_runtime
+} // namespace mir_runtime
+} // namespace snex

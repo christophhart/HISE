@@ -1,6 +1,8 @@
 namespace snex {
 namespace mir {
 using namespace juce;
+using namespace hise;
+
 
 struct InlineCodeGenerator: public MirCodeGenerator
 {
@@ -27,7 +29,7 @@ struct InlineCodeGenerator: public MirCodeGenerator
 	{
 		TextOperand ret;
 		ret.text = s;
-		ret.type = state.input.type(function["ReturnType"].toString()).getMirType(false);
+		ret.type = state.input.getType(function["ReturnType"].toString()).getMirType(false);
 		ret.registerType = rt;
 		return ret;
 	}
@@ -76,7 +78,7 @@ struct InlineCodeGenerator: public MirCodeGenerator
 			if (m.getType() == Identifier("Member") &&
 				m["ID"].toString() == memberId)
 			{
-				auto mir_t = state.input.type(m["type"]).getMirType();
+				auto mir_t = state.input.getType(m["type"]).getMirType();
 
 				if (rt == RegisterType::Value)
 				{
@@ -99,7 +101,8 @@ struct InlineCodeGenerator: public MirCodeGenerator
 			}
 		}
 
-		throw String("member " + memberId + " not found");
+		throw String("member " + memberId + " not found: " + function["Signature"].toString()
+			+ " layout=" + data["ID"].toString());
 	}
 
 	ValueTree data;
@@ -122,7 +125,7 @@ struct InlinerFunctions
 
 		auto firstArg = fullSig.fromFirstOccurrenceOf("(", false, false);
 
-		auto p = state->input.type(firstArg);
+		auto p = state->input.getType(firstArg);
 
 		auto sourceType = p.complexId.toString();
 		

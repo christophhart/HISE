@@ -1,99 +1,83 @@
-#include "PortableMirExporter.h"
-#include "PortableMirSignature.h"
-#include "PortableMirValidation.h"
-#include <algorithm>
+/*  ===========================================================================
+*
+*   This file is part of HISE.
+*   Copyright 2026 Christoph Hart
+*
+*   HISE is free software: you can redistribute it and/or modify
+*   it under the terms of the GNU General Public License as published by
+*   the Free Software Foundation, either version 3 of the License, or
+*   (at your option) any later version.
+*
+*   HISE is distributed in the hope that it will be useful,
+*   but WITHOUT ANY WARRANTY; without even the implied warranty of
+*   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+*   GNU General Public License for more details.
+*
+*   You should have received a copy of the GNU General Public License
+*   along with HISE.  If not, see <http://www.gnu.org/licenses/>.
+*
+*   Commercial licences for using HISE in a closed source project are
+*   available on request. Please visit the project's website to get more
+*   information about commercial licensing:
+*
+*   http://www.hartinstruments.net/hise/
+*
+*   HISE is based on the JUCE library,
+*   which also must be licensed for commercial applications:
+*
+*   http://www.juce.com
+*
+*   ===========================================================================
+*/
 
-namespace snex::mir_runtime
+namespace snex
 {
+namespace mir_runtime
+{
+using namespace juce;
+using namespace hise;
 
-juce::Result PortableMirExporter::write(const jit::JitObject& object, const juce::String& source,
-	const juce::StringArray& optimizations, const juce::StringArray& includedLibraries,
-	int numChannels, const juce::Array<jit::StaticFunctionPointer>& compilerFunctions,
-	juce::MemoryBlock& artifact)
+Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject& object, const String& source,
+                                  const StringArray& optimizations, const StringArray& includedLibraries,
+                                  int numChannels, MemoryBlock& artifact)
 {
-	using namespace juce;
 	const auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection());
-	if (collection == nullptr || numChannels < 1)
-		return Result::fail("Portable export requires a compiled MIR object and channel capacity");
-
-	if (!collection->portabilityAudited)
-		return Result::fail("Portable MIR violation: module was compiled without typed provenance");
-	if (!collection->portabilityViolations.isEmpty())
-		return Result::fail("Portable MIR violation: " + collection->portabilityViolations.joinIntoString("; "));
-
-	// Generated wrappers in these libraries may contain process-specific pointer literals.
-	for (const auto& library : includedLibraries)
-		if (library == "data" || library == "container" || library == "wrap")
-			return Result::fail("Portable MIR has not audited #include <" + library + "> for pointer literals");
-
-	if (auto r = detail::validatePortableMir(collection->ctx); r.failed())
-		return r;
-	if (auto r = detail::validatePortableDspPolicy(collection->ctx); r.failed())
-		return r;
-
-	PortableMirArtifact::Metadata metadata;
-	metadata.sourceHash = PortableMirArtifact::hashSource(source);
-	metadata.optimizations = optimizations;
-	metadata.includedLibraries = includedLibraries;
-	metadata.numChannels = (uint32_t)numChannels;
-
-	const auto nodeIds = scriptnode::NativeNodeFunctionMap::getRegisteredNodeIds();
-	const auto modules = MIR_get_module_list(collection->ctx);
-	for (auto module = DLIST_HEAD(MIR_module_t, *modules); module != nullptr;
-		module = DLIST_NEXT(MIR_module_t, module))
+	if (collection == nullptr || !collection->portabilityAudited)
+		return Result::fail("Portable AST export: module lacks audited compiler provenance");
+	try
 	{
-		for (auto item = DLIST_HEAD(MIR_item_t, module->items); item != nullptr;
-			item = DLIST_NEXT(MIR_item_t, item))
-		{
-			if (item->item_type == MIR_import_item)
-			{
-				const String label(MIR_item_name(collection->ctx, item));
-				metadata.nativeImports.add(label);
-				if (label == "Console" || label.startsWith("Console_"))
-					return Result::fail("Portable MIR requires removal of Console calls");
-				for (const auto& function : compilerFunctions)
-					if (function.label == label && function.object != nullptr)
-						return Result::fail("Portable MIR cannot serialize a bound object: " + label);
+		auto input = mir::MirCompiler::createLoweringInput(
+		    compiler.getAST(), compiler.getNamespaceHandler().createDataLayouts(), compiler.getFunctionMap());
+		mir::LoweringInput extracted;
+		if (auto result = mir::extractCompilerIndexHelpers(compiler, input, extracted); result.failed())
+			return result;
+		mir::LoweringInput normalized;
+		if (auto result = PortableAst::prepareLoweringInput(extracted, normalized); result.failed())
+			return result;
+		PortableMirArtifact::Metadata metadata;
+		String text;
 
-				for (const auto& nodeId : nodeIds)
-				{
-					String root = nodeId.replace("::", "_").replace("<", "_").replace(">", "_");
-					if (label.startsWith(root + "_"))
-					{
-						const auto* info = scriptnode::NativeNodeFunctionMap::getNodeInfo(nodeId);
-						if (info != nullptr && info->functions.find(label) != info->functions.end())
-						{
-							const auto found = std::find_if(metadata.nodes.begin(), metadata.nodes.end(),
-								[&](const auto& node) { return node.id == nodeId; });
-							if (found == metadata.nodes.end())
-								metadata.nodes.push_back({ nodeId, (uint32_t)info->size, (uint32_t)info->alignment });
-							break;
-						}
-					}
-				}
-			}
-			else if (item->item_type == MIR_func_item)
-			{
-				auto name = String(item->u.func->name).upToLastOccurrenceOf("_", false, false);
-				const auto signature = detail::getMirSignature(item->u.func);
-				if (name.isEmpty() || signature.isEmpty())
-					return Result::fail("Unsupported portable MIR function signature: " + name);
-				metadata.functions.push_back({ name, signature, String(item->u.func->name) });
-			}
-		}
+		// Describe the code this portable conversion actually emits, including generated
+		// index helpers. Reusing the original compiled object's function/import lists would
+		// miss those changes. The loader independently derives the same lists before linking.
+		if (auto result = PortableAst::lower(normalized, metadata, text); result.failed())
+			return result;
+		metadata.formatVersion = 2;
+		metadata.mirBinaryVersion = 0;
+		metadata.sourceHash = PortableMirArtifact::hashSource(source);
+		metadata.optimizations = optimizations;
+		metadata.includedLibraries = includedLibraries;
+		metadata.numChannels = (uint32)numChannels;
+		MemoryBlock payload;
+		if (auto result = PortableAst::encodeLoweringInput(normalized, payload); result.failed())
+			return result;
+		return PortableMirArtifact::write(metadata, payload, artifact);
 	}
-
-	if (metadata.functions.empty())
-		return Result::fail("Portable MIR contains no callable functions");
-
-	MemoryOutputStream layout;
-	collection->globalData.writeToStream(layout);
-	metadata.rootDataLayout = layout.getMemoryBlock();
-
-	MemoryBlock binary;
-	if (auto r = mir::MirCompiler::writeBinary(collection, binary); r.failed())
-		return r;
-	return PortableMirArtifact::write(metadata, binary, artifact);
+	catch (const String& error)
+	{
+		return Result::fail(error);
+	}
 }
 
-} // namespace snex::mir_runtime
+} // namespace mir_runtime
+} // namespace snex

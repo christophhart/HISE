@@ -35,6 +35,8 @@
 namespace snex {
 namespace mir {
 using namespace juce;
+using namespace hise;
+
 
 struct InstructionCollection;
 struct State;
