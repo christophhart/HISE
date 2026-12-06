@@ -123,9 +123,11 @@ not a restriction on the shared representation's internal function signatures.
 The scoped full/minimal builds, production tests and complete scalar corpus are
 run through tools/snex_playground/buildandtest.py. The corpus reports every
 fixture by path, fails exporter/load/execution regressions and retains the original
-307-source accounting list. Current macOS results: 307 executed positives (303
-original), four explicit unsafe-policy rejections (all original), and 87 individually
-listed negative-test/metadata exclusions. Frame-3/frame-4 interpolation now passes.
+307-source accounting list. M2 is complete: native macOS/Windows verification and
+both cross-OS consumption directions pass. Each corpus run reports 307 executed
+positives (303 original), four explicit unsafe-policy rejections (all original),
+87 individually listed negative-test/metadata exclusions and zero failures.
+Frame-3/frame-4 interpolation passes.
 All 307 original sources are accounted for; unchecked/unsupported policies have not
 been silently admitted. See tools/snex_playground/index_samples/README.md for the 126-entry catalog and
 4,519,776 additional bitwise frame-lane comparisons.
