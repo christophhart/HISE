@@ -1,21 +1,26 @@
 # Portable MIR backend implementation plan
 
-## Status: paused for portable AST migration
+## Status: M2 complete; later stages await architectural review
+
+[PORTABLE_MIR_AST_MIGRATION_PLAN.md](PORTABLE_MIR_AST_MIGRATION_PLAN.md) is complete:
+macOS and Windows native verification and both cross-OS consumption directions
+pass. Each cross-OS corpus run reports 307 positives, four expected index
+rejections, 87 listed exclusions and zero failures.
 
 The binary-MIR design and unfinished stages below are historical baseline
-material while [PORTABLE_MIR_AST_MIGRATION_PLAN.md](PORTABLE_MIR_AST_MIGRATION_PLAN.md)
-is in progress. Do not advance Stage 3a, Stage 4, or Stage 5 until that
-migration succeeds and these stages receive a proper architectural review.
-Afterward, reassess expression artifacts, per-instance HiseScript callable
-binding, project/plugin export, artifact compatibility, and the minimal
-runtime's new scanner/lowering dependencies. Update this roadmap, its
-acceptance criteria, and tests for the final AST format before resuming work;
-do not assume the binary loader, scanner exclusion, or old artifact semantics
-still apply. Production now uses shared LoweringInput in SNOB v2/LINP schema 6;
-the binary-MIR artifact implementation has been removed. The migration plan
-contains current macOS results and the remaining Windows/cross-OS gate.
+material, not the current artifact contract. Do not advance Stage 3a, Stage 4 or
+Stage 5 until they receive a proper architectural review. Reassess expression
+artifacts, per-instance HiseScript callable binding, project/plugin export,
+artifact compatibility and scanner/lowering dependencies. Update this roadmap,
+its acceptance criteria and tests before resuming work; the old binary-loader
+semantics and scanner exclusion do not apply. Production uses shared LoweringInput
+in SNOB v2/LINP schema 6; binary-MIR artifact loading has been removed.
 
-## Goal
+The next roadmap review should define M3's Runtime Callable binding scope and
+place expression reuse and later project/plugin export work. Those integrations
+are not completed by M2's verification result.
+
+## Goal (historical binary-MIR design)
 
 Export SNEX as compressed binary MIR IR plus a small metadata header. A
 frontend `PortableMirSnexObject` loads the artifact, binds the native functions

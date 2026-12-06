@@ -67,6 +67,18 @@ The full playground can independently dump ordinary MIR:
 snex_playground --dump-mir --O:Inlining --input:source.snex --output:sample.mir
 ```
 
+## Cleaning generated files
+
+Generated `.snex` sampling/reference harnesses under `generated/sources/` can be
+recreated by sample_index_mir.py. The normal build-and-test command regenerates
+them before running C++ parity tests, and the standalone Python integrity suite
+creates its own temporary copy. Direct C++ test runs require fixtures to exist.
+
+These `.snex` files are currently tracked, unlike raw MIR and templates. Deleting
+them locally shows Git deletions until regeneration; do not commit those deletions
+as incidental cleanup. Removing them from version control would be a separate
+tracking/ignore change, not a requirement for using or verifying the runtime.
+
 ## Matrix: 126 entries
 
 Every entry requires CheckOnAssign=false. Policies are wrapped/clamped. Object
@@ -199,5 +211,7 @@ logical widths sharing a stride in one module, and small dyn frame aliases.
 Full scoped suite, minimal build, 20 production portable tests, 9 sampler tests
 and 5 CLI tests pass. Corpus: 307 positive executions, four explicit unsafe-policy
 rejections, 87 separately reported metadata/negative-test exclusions. The original
-307 sources are accounted for as 303 positives plus four rejections. Windows and
-cross-OS verification remain pending.
+307 sources are accounted for as 303 positives plus four rejections. Windows native
+verification and both cross-OS consumption directions now pass, completing M2.
+Each cross-OS run reports the same 307 positives, four expected rejections and zero
+failures. Unsupported index policies remain intentional rejections.

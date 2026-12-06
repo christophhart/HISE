@@ -4,6 +4,17 @@ This standalone target uses HISE_INCLUDE_SNEX=0 and
 HISE_MINIMAL_SNEX_RUNTIME=1. Build only through the scoped playground workflow.
 Do not change the playground project or build other HISE targets.
 
+## Milestone status: M2 complete
+
+macOS and Windows native verification and both cross-OS consumption directions
+have passed. Each corpus run reports 307 positive executions, four expected index
+rejections, 87 individually listed exclusions and zero failures, using the full
+and minimal consumers. The maintainer confirmed the Windows results; the local
+Windows-to-macOS report also records the passing result.
+
+The commands below remain the regression/verification procedure. Runtime Callable
+binding and later integration work require a separate roadmap review before M3.
+
 ## Production path
 
 The full compiler exports SNOB v2 containing LINP schema 6: ordinary resolved
@@ -92,15 +103,17 @@ Return the complete Windows-produced v2_artifacts/win directory to macOS. Run:
 python3 tools/snex_playground/buildandtest.py --portable-verify-origin:win
 ```
 
-That writes v2_artifacts/win/verified-on-mac.json. M2's cross-platform gate remains
-open until Windows native tests and BOTH cross-OS consumption directions pass.
-M0/M1 previously passed on macOS and Windows; those results do not replace this
-schema-6 verification.
+That writes v2_artifacts/win/verified-on-mac.json. Both cross-OS directions and
+Windows native verification have now passed, closing M2's cross-platform gate.
+Retain the complete producer and consume-only reports when repeating these checks;
+M0/M1 results are not substitutes for schema-6 verification.
 
-## Current macOS results
+## Verified M2 results
 
 Full scoped playground suite, minimal build, 8 smoke tests, 20 production tests,
-9 sampler tests and 5 portable CLI tests pass. Production corpus: 307 positives,
+9 sampler tests, 14 catalog-diagnostic tests and 5 portable CLI tests pass on macOS.
+The maintainer confirmed Windows native verification and macOS-to-Windows consumption.
+Windows-to-macOS consumption also passes. Production corpus: 307 positives,
 four explicit index rejections, 307/307 original accounted for (303 positives plus
 four rejections), 87 individually listed metadata/negative-test exclusions.
 

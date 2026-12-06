@@ -1,6 +1,6 @@
 # M2 implementation and cleanup audit
 
-## Current result
+## Current result: M2 complete
 
 Production export/load now use shared LoweringInput and ordinary MIR lowering.
 macOS executes 307 scalar positives in both consumers. Four fixtures reject
@@ -10,8 +10,11 @@ execute and four reject; all are accounted for, not all claimed as execution pas
 Unexpected compiler/export/load/execution failures are not converted to skips. The 87 other fixtures are individually listed by pathname
 with negative-test or scalar CLI metadata reasons in coverage.json.
 
-Windows native and cross-OS verification remain pending. Follow README.md; do
-not confuse passing macOS tests with completion of the Windows gate.
+Windows native verification and both cross-OS consumption directions pass.
+The Windows-to-macOS report records 307 positives, four expected index rejections,
+87 exclusions and zero failures; the maintainer confirmed the same result for
+macOS-to-Windows consumption. Together with both native suites, this completes M2.
+The original scope and unsupported-policy boundary remain unchanged.
 
 The maintainer explicitly froze security at existing guards. This is not a
 malicious-artifact sandbox or a complete allocation/lifetime/bounds proof.
@@ -135,11 +138,18 @@ tests pass with the JUCE implementation.
 - Production portable regressions: 20/20, including frame interpolation, unsafe index export rejection,
   runtime expanded-body bypass rejection, native frame DSP and reference output.
 - Sampler/catalog integrity: 9/9.
+- Catalog diagnostics: 14/14, including fixed-dictionary reuse for changed samples.
 - Portable CLI: 5/5.
 - Production corpus: 307 positive executions, four explicit index rejections;
   original 303 positives + four rejections = 307 accounted for; 87 separate exclusions.
-- Windows and macOS/Windows cross-consumption: maintainer verification pending.
+- Windows native suite: maintainer-confirmed pass.
+- Windows-produced artifacts consumed on macOS: 307 positives, four expected
+  rejections, 87 exclusions and zero failures.
+- macOS-produced artifacts consumed on Windows: maintainer-confirmed same result.
+- Dictionary packaging reuses the exact embedded 8 KiB dictionary, with no training
+  or platform-dependent candidate selection. Strict catalog reproduction remains checked.
 
 Commands, paths and expected results are in README.md. Current design and scope
 are in hi_snex/snex_mir_runtime/PORTABLE_AST_V2.md and the migration plan. Later
-Runtime Callable/roadmap stages remain deferred until the cross-platform gate.
+Runtime Callable/roadmap stages still require architectural review before M3;
+M2's completed cross-platform gate does not complete those integrations.

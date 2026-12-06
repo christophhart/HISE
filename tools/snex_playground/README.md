@@ -110,15 +110,19 @@ MIR lowering. The restricted converter, binary-MIR artifact APIs/flags and stagi
 transports have been removed. Scope is functional parity with existing guards,
 not a malicious-artifact sandbox or new full memory/lifetime proofs.
 
-Current macOS verification: full scoped suite, minimal build, 8 smoke tests,
-20 production portable tests and 307 positive corpus fixtures pass in both consumers.
+M2 is complete: macOS and Windows native verification and both cross-OS consumption
+directions pass. The macOS scoped suite, minimal build, 8 smoke tests and 20
+production portable tests pass; the maintainer confirmed the Windows suite.
+Each native and cross-OS corpus run passes 307 positives in both consumers.
 Four unsafe-policy fixtures explicitly reject at the fail-closed opaque index
 boundary. Frame interpolation is supported. Of the original 307 sources, 303
 execute and four reject; unsupported policies are not admitted for parity. Other fixtures
 have individually reported negative-test/scalar metadata dispositions. Unexpected
 export/load failures are never skips.
-Windows and cross-OS verification remain pending. Exact commands and artifact
-paths are in `tools/snex_minimal_runner/README.md`.
+Both cross-OS directions report 307 positives, four expected rejections and zero
+failures. Exact repeat-verification commands and report paths are in
+`tools/snex_minimal_runner/README.md`. M3's Runtime Callable scope and later
+integrations still need a separate architectural roadmap review.
 The minimal Windows executable is under
 `Builds/VisualStudio2026/x64/Debug/ConsoleApp/snex_minimal_runner.exe`.
 

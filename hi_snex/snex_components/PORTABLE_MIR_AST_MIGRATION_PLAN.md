@@ -1,24 +1,29 @@
 # Portable SNEX shared-lowerer migration
 
-## Current status
+## Current status: M2 complete
 
 Production export and loading now use compiler-independent LoweringInput and the
 ordinary MIR lowerer. The restricted portable converter and reconstruction policy
 have been removed. There is one executable artifact path: SNOB v2 containing LINP
 schema 6, not binary MIR or a second portable language.
 
-macOS verification passes the complete scoped playground suite, the minimal build,
-8 CLI smoke tests, 20 production portable tests, 9 sampler tests, 5 portable CLI
-tests, and 307 positive scalar corpus fixtures in both full and minimal consumers.
+macOS and Windows native verification pass, including the scoped playground suite,
+minimal runtime and production corpus. The macOS checklist also passes 8 CLI smoke
+checks, 20 production portable tests, 9 sampler tests, 14 catalog-diagnostic tests
+and 5 portable CLI tests. The maintainer confirmed the Windows suite passes.
+Both native corpus runs execute 307 positives in the full and minimal consumers.
 Four additional fixtures reject explicitly for unsupported unsafe index policies.
 Frame-3/frame-4 interpolation now passes. Of the original 307 M0/M1 sources,
 303 execute and four reject. Full execution parity is not claimed; no unexpected
 exporter/load failures are converted to skips. The other 87 fixtures have individually reported negative-test
 or unsupported scalar CLI metadata dispositions.
 
-Windows and both cross-OS consumption directions remain the maintainer gate.
-See ../../tools/snex_minimal_runner/README.md for exact commands and artifact paths.
-Do not declare M2 cross-platform complete until those checks pass.
+Both cross-OS consumption gates pass without re-exporting: macOS-produced artifacts
+on Windows and Windows-produced artifacts on macOS. Each direction reports 307
+positives, four expected index rejections, 87 listed exclusions and zero failures.
+The Windows-to-macOS report is verified-on-mac.json; the maintainer confirmed the
+same result on Windows. M2 is complete. See ../../tools/snex_minimal_runner/README.md
+for repeatable commands and report paths.
 
 ## Agreed scope
 
@@ -87,13 +92,10 @@ Temporary optimization experiments and their benchmark test were removed; produc
 parity tests remain. ASM inliners are outside this work and must not be revisited.
 No playground project changes or non-scoped builds were made.
 
-## Remaining gate and later work
+## Later work after M2
 
-Run Windows full/minimal tests and Windows consumption of the macOS corpus, then
-verify Windows-produced artifacts on macOS. Any failures must be reported by
-source, not silently skipped. The implementation is ready for that verification.
-
-Runtime Callable binding and unfinished stages of PORTABLE_MIR_BACKEND_PLAN.md
-remain deferred. Preserve ordinary SNEX/interpreter/C++ output, native ABI and
-HiseScript bindCallback()/finalise(). Revisit the later roadmap only after M2's
-cross-platform gate is closed.
+The Windows native and both cross-OS gates are closed. Runtime Callable binding
+and unfinished stages of PORTABLE_MIR_BACKEND_PLAN.md still need a separate
+architectural review before implementation. M2 completion does not mark callback,
+expression-node or project/plugin export integration complete. Preserve ordinary
+SNEX/interpreter/C++ output, native ABI and HiseScript bindCallback()/finalise().
