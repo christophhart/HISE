@@ -1,4 +1,4 @@
-"""M0 CLI smoke tests. Uses the unchanged full playground only for v1 export."""
+"""Portable AST CLI smoke tests."""
 
 import hashlib
 import struct
@@ -20,10 +20,10 @@ else:
 
 
 def without_native_nodes(artifact):
-    """Remove trusted host-node requirements, retaining actual MIR imports.
+    """Remove trusted host-node requirements, retaining actual native imports.
 
-    This is a valid v1 envelope with a recomputed checksum, so rejection must
-    come from missing native imports rather than framing or integrity checks.
+    This is a valid AST envelope with a recomputed checksum, so rejection must
+    come from derived metadata comparison rather than framing or integrity checks.
     """
     metadata_size = struct.unpack_from("<I", artifact, 8)[0]
     metadata = artifact[52:52 + metadata_size]
@@ -44,15 +44,11 @@ def without_native_nodes(artifact):
     for _ in range(2):  # Optimizations and libraries.
         for _ in range(read_count()):
             skip_string()
-    for _ in range(read_count()):  # Callables.
-        skip_string()
-        skip_string()
     start = offset
     count = read_count()
     assert count > 0, "Native smoke artifact must contain a node requirement"
     for _ in range(count):
         skip_string()
-        offset += 8
     metadata = metadata[:start] + b"\0\0" + metadata[offset:]
     payload = metadata + artifact[52 + metadata_size:]
     prefix = bytearray(artifact[:20])
@@ -61,7 +57,6 @@ def without_native_nodes(artifact):
 
 
 class MinimalRunnerTests(unittest.TestCase):
-    lowering = False
     @classmethod
     def setUpClass(cls):
         cls.exporter = portable_executable(None)
@@ -79,7 +74,7 @@ class MinimalRunnerTests(unittest.TestCase):
         target = self.root / "artifact with spaces.snob"
         result = subprocess.run(
             [str(self.exporter), "--compile", f"--input:{self.source}",
-             f"--output:{target}", f"--lowering-output:{target.with_suffix('.m1')}", "--O:NoDebugCalls"],
+             f"--output:{target}", "--O:NoDebugCalls"],
             cwd=self.root, capture_output=True, text=True, timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -87,9 +82,8 @@ class MinimalRunnerTests(unittest.TestCase):
         return target
 
     def replay(self, target, *options, status=0, message=None):
-        lowering = [f"--lowering-input:{target.with_suffix('.m1')}"] if self.lowering else []
         result = subprocess.run(
-            [str(RUNNER), "--run", f"--file:{target}", *options, *lowering],
+            [str(RUNNER), "--run", f"--file:{target}", *options],
             cwd=self.root, capture_output=True, text=True, timeout=120,
         )
         output = result.stdout + result.stderr
@@ -147,18 +141,14 @@ class MinimalRunnerTests(unittest.TestCase):
         )
         self.replay(target, "--args:-1.5f", message="Result: -1.5")
         target.write_bytes(without_native_nodes(target.read_bytes()))
-        self.replay(target, "--args:-1.5f", status=1, message="Missing SNOB native import")
+        message = "metadata does not match shared lowering input"
+        self.replay(target, "--args:-1.5f", status=1, message=message)
 
     def test_cli_errors(self):
         target = self.export("int test() { return 7; }")
         self.replay(target, "--unknown:value", status=2, message="Unknown option")
         self.replay(target, "--entry:test", "--entry:main", status=2, message="repeated option")
         self.replay(self.root / "missing.snob", status=2, message="Cannot read artifact")
-
-
-class SharedLoweringRunnerTests(MinimalRunnerTests):
-    """Run the same behavioral and rejection checks through shared Pass 2 + scanner."""
-    lowering = True
 
 
 if __name__ == "__main__":
