@@ -108,7 +108,7 @@ Generated output includes:
 - *.mir.in: 126 verified numeric templates.
 - catalog.json: keys, labels, parameter defaults and source/template hashes.
 - sampling_report.json: explicit failures/counts.
-- compression_report.json: compressed sizes, dictionary candidates and fragment hashes.
+- compression_report.json: compressed sizes, embedded dictionary hash and fragment hashes.
 
 Each frame _reference.snex uses the actual buffer[index] getFrom operation, not
 the coalesced output harness. Its original MIR is retained, including ordinary
@@ -156,9 +156,16 @@ changing the index inliners.
 
 ## Compressed embedding
 
-The offline packer uses bundled Zstd and trains a dictionary on the complete
-trusted fragment set. It compares no dictionary and 1/2/4/8/16/32 KiB candidates,
-chooses the smallest combined size, then independently decompresses every frame.
+The offline packer uses bundled Zstd and the exact dictionary already embedded in
+snex_MirIndexCatalog.cpp (currently 8 KiB). It never trains or selects a dictionary.
+The runtime decoder and packaging CLI obtain the same bytes from IndexHelperCatalog,
+so there is no separate copy to synchronize. Every packaged frame is independently
+decompressed and compared with its original text.
+
+Changing the samples reuses this fixed dictionary; a small compression penalty is
+acceptable. Regeneration writes the same dictionary bytes into the new C++ catalog.
+The report records dictionary_source=embedded and its SHA-256 hash. Rebuild the
+playground after pulling changes so the CLI contains the committed dictionary.
 Prototype/function/branch labels are namespaced offline with .snex_index_ID;
 only bounded numeric markers are replaced at runtime. Branch labels are
 module-scoped, so those names must also be qualified.

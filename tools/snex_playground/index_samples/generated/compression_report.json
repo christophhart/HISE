@@ -1,36 +1,8 @@
 {
-  "candidates": [
-    {
-      "dictionary_bytes": 0,
-      "total_bytes": 150468
-    },
-    {
-      "dictionary_bytes": 1024,
-      "total_bytes": 126103
-    },
-    {
-      "dictionary_bytes": 2048,
-      "total_bytes": 116923
-    },
-    {
-      "dictionary_bytes": 4096,
-      "total_bytes": 108620
-    },
-    {
-      "dictionary_bytes": 8192,
-      "total_bytes": 106674
-    },
-    {
-      "dictionary_bytes": 16384,
-      "total_bytes": 109385
-    },
-    {
-      "dictionary_bytes": 32768,
-      "total_bytes": 112256
-    }
-  ],
+  "dictionary_source": "embedded",
   "total_bytes": 106674,
   "uncompressed_bytes": 1109818,
+  "dictionary_sha256": "3a16f767a4b79cbe3a25afddcaaa8c7fce266572ffe467c63f432edce8f4b3ae",
   "dictionary_bytes": 8192,
   "compressed_frame_bytes": 98482,
   "entries": 126,

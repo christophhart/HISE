@@ -194,6 +194,15 @@ public:
 	IndexHelperCatalog();
 	/** Releases the cache and decoder. Previously returned IndexHelperCode objects remain usable. */
 	~IndexHelperCatalog();
+
+	/** Returns an owned copy of the dictionary embedded in this application's catalog.
+
+	    Offline packaging reuses these exact bytes when compressing regenerated helpers;
+	    changing the helper sources does not retrain or replace the dictionary. This
+	    allocates memory and must not be called from audio processing code.
+	*/
+	static MemoryBlock getDictionaryData();
+
 	/** Creates code for the requested array access or interpolation function.
 
 	    id must be unique for each different helper in the enclosing program and less than

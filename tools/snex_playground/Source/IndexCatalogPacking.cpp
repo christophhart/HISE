@@ -48,6 +48,8 @@ Result pack(const File& input, const File& output)
 		if (values == nullptr || values->isEmpty() || values->size() > 4096)
 			return Result::fail("Invalid index snippet corpus size");
 		Array<MemoryBlock> samples;
+		int64 uncompressedBytes = 0;
+
 		for (const auto& value : *values)
 		{
 			if (!value.isString())
@@ -56,84 +58,61 @@ Result pack(const File& input, const File& output)
 			if (text.isEmpty() || text.getNumBytesAsUTF8() > 32768)
 				return Result::fail("Index snippet size limit");
 			samples.add(MemoryBlock(text.toRawUTF8(), text.getNumBytesAsUTF8()));
+			uncompressedBytes += text.getNumBytesAsUTF8();
 		}
-		auto training = zstd::DictionaryHelpers::getTrainingData(samples);
-		if (training.sampleSizes.size() != samples.size())
-			return Result::fail("Incomplete dictionary training corpus");
+
 		using Context = zstd::PointerTypes::CompressionContext;
 		std::unique_ptr<Context, void (*)(Context*)> context(zstd::DictionaryHelpers::createCompressorContext(),
 															 zstd::DictionaryHelpers::freeCompressorContext);
 		if (context == nullptr)
 			return Result::fail("Cannot create index compression context");
-		MemoryBlock bestDictionary;
-		Array<MemoryBlock> bestFrames;
-		int64 bestSize = std::numeric_limits<int64>::max();
-		Array<var> candidates;
-		for (int capacity : {0, 1024, 2048, 4096, 8192, 16384, 32768})
+
+		// Reuse the catalog's frozen dictionary rather than retraining on this machine.
+		// New helper text may compress less well, but cannot select a different dictionary.
+		auto dictionaryBytes = snex::mir::IndexHelperCatalog::getDictionaryData();
+		zstd::ZRawDictionaryPtr compressedDictionary = new zstd::ZDictionary<MemoryBlock>(dictionaryBytes, true, 19);
+		Array<MemoryBlock> packedFrames;
+		int64 totalBytes = (int64)dictionaryBytes.getSize();
+
+		for (const auto& sample : samples)
 		{
-			MemoryBlock dictionary((size_t)capacity);
-			if (capacity != 0)
-			{
-				auto size = zstd::DictionaryHelpers::train(dictionary.getData(), dictionary.getSize(), training);
-				zstd::DictionaryHelpers::checkResult(size);
-				dictionary.setSize(size);
-			}
-			zstd::ZRawDictionaryPtr compressedDictionary;
-			if (capacity != 0)
-				compressedDictionary = new zstd::ZDictionary<MemoryBlock>(dictionary, true, 19);
-			Array<MemoryBlock> frames;
-			int64 size = (int64)dictionary.getSize();
-			for (const auto& sample : samples)
-			{
-				MemoryBlock frame;
-				auto written = zstd::DictionaryHelpers::compressWithOptionalDictionary(
-					context.get(), frame, sample,
-					compressedDictionary != nullptr ? compressedDictionary->getRawDictionaryForCompression() : nullptr,
-					19);
-				frame.setSize(written);
-				size += (int64)frame.getSize();
-				frames.add(std::move(frame));
-			}
-			auto candidate = new DynamicObject();
-			candidate->setProperty("dictionary_bytes", (int)dictionary.getSize());
-			candidate->setProperty("total_bytes", size);
-			candidates.add(var(candidate));
-			if (size < bestSize)
-			{
-				bestSize = size;
-				bestDictionary = std::move(dictionary);
-				bestFrames.swapWith(frames);
-			}
+			MemoryBlock frame;
+			auto written = zstd::DictionaryHelpers::compressWithOptionalDictionary(
+			    context.get(), frame, sample, compressedDictionary->getRawDictionaryForCompression(), 19);
+
+			frame.setSize(written);
+			totalBytes += (int64)frame.getSize();
+			packedFrames.add(std::move(frame));
 		}
-		// Independently decompress every selected frame using the chosen dictionary.
+
+		// Independently decompress every frame using the same embedded dictionary.
 		using DContext = zstd::PointerTypes::DecompressionContext;
 		std::unique_ptr<DContext, void (*)(DContext*)> decoder(zstd::DictionaryHelpers::createDecompressorContext(),
 															   zstd::DictionaryHelpers::freeDecompressorContext);
 		if (decoder == nullptr)
 			return Result::fail("Cannot create index decompression context");
-		zstd::ZRawDictionaryPtr dictionary;
-		if (bestDictionary.getSize() != 0)
-			dictionary = new zstd::ZDictionary<MemoryBlock>(bestDictionary, false);
+		zstd::ZRawDictionaryPtr dictionary = new zstd::ZDictionary<MemoryBlock>(dictionaryBytes, false);
 		Array<var> frames;
+
 		for (int i = 0; i < samples.size(); ++i)
 		{
 			MemoryBlock roundTrip;
-			if (zstd::DictionaryHelpers::getDecompressedSize(bestFrames[i]) != samples[i].getSize())
+			if (zstd::DictionaryHelpers::getDecompressedSize(packedFrames[i]) != samples[i].getSize())
 				return Result::fail("Index frame size mismatch");
 			zstd::DictionaryHelpers::decompressWithOptionalDictionary(
-				bestFrames[i], bestFrames[i].getSize(), roundTrip, decoder.get(),
-				dictionary != nullptr ? dictionary->getRawDictionaryForDecompression() : nullptr);
+				packedFrames[i], packedFrames[i].getSize(), roundTrip, decoder.get(),
+				dictionary->getRawDictionaryForDecompression());
 			if (roundTrip != samples[i])
 				return Result::fail("Index frame content mismatch");
-			frames.add(String::toHexString(bestFrames[i].getData(), (int)bestFrames[i].getSize(), 0));
+			frames.add(String::toHexString(packedFrames[i].getData(), (int)packedFrames[i].getSize(), 0));
 		}
 		auto result = new DynamicObject();
 		result->setProperty("dictionary",
-							String::toHexString(bestDictionary.getData(), (int)bestDictionary.getSize(), 0));
+		                    String::toHexString(dictionaryBytes.getData(), (int)dictionaryBytes.getSize(), 0));
 		result->setProperty("frames", var(frames));
-		result->setProperty("candidates", var(candidates));
-		result->setProperty("total_bytes", bestSize);
-		result->setProperty("uncompressed_bytes", (int64)training.flatData.getSize());
+		result->setProperty("dictionary_source", "embedded");
+		result->setProperty("total_bytes", totalBytes);
+		result->setProperty("uncompressed_bytes", uncompressedBytes);
 		return output.replaceWithText(JSON::toString(var(result), true))
 				   ? Result::ok()
 				   : Result::fail("Cannot write packed index catalog");

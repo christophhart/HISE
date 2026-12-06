@@ -159,7 +159,10 @@ class IndexSamplingTests(unittest.TestCase):
             report = json.loads((self.directory / "compression_report.json").read_text())
             self.assertEqual(report["entries"], 126)
             self.assertEqual(report["total_bytes"], report["dictionary_bytes"] + report["compressed_frame_bytes"])
-            self.assertEqual(report["total_bytes"], min(row["total_bytes"] for row in report["candidates"]))
+            self.assertEqual(report["dictionary_source"], "embedded")
+            dictionary = parse_catalog(self.expected_text)["dictionary"]
+            self.assertEqual(report["dictionary_bytes"], len(dictionary))
+            self.assertEqual(report["dictionary_sha256"], hashlib.sha256(dictionary).hexdigest())
             self.assertLess(report["total_bytes"], report["uncompressed_bytes"] // 4)
             for record in records:
                 self.assertEqual(report["fragment_sha256"][record["key"]],

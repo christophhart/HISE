@@ -45,9 +45,7 @@ struct IndexHelpers
 
 		MemoryBlock createDictionaryData() override
 		{
-			static_assert(IndexCatalogData::indexDictionarySize <= sizeof(IndexCatalogData::indexDictionary),
-			              "Invalid embedded dictionary size");
-			return MemoryBlock(IndexCatalogData::indexDictionary, IndexCatalogData::indexDictionarySize);
+			return IndexHelperCatalog::getDictionaryData();
 		}
 	};
 
@@ -98,6 +96,13 @@ struct IndexHelperCatalog::State
 
 IndexHelperCatalog::IndexHelperCatalog() = default;
 IndexHelperCatalog::~IndexHelperCatalog() = default;
+
+MemoryBlock IndexHelperCatalog::getDictionaryData()
+{
+	static_assert(IndexCatalogData::indexDictionarySize <= sizeof(IndexCatalogData::indexDictionary),
+	              "Invalid embedded dictionary size");
+	return MemoryBlock(IndexCatalogData::indexDictionary, IndexCatalogData::indexDictionarySize);
+}
 
 bool IndexHelperRequest::isInterpolating() const
 {

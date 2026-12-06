@@ -2,6 +2,7 @@
 
 import copy
 import json
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -138,6 +139,29 @@ class CatalogDiagnosticTests(unittest.TestCase):
             for path in ("embedded-catalog.cpp", "candidate-catalog.cpp", "catalog.json", "raw/sample.mir",
                          "embedded/decoded.json", "candidate/decoded.json", "failure.txt"):
                 self.assertTrue((saved / path).is_file(), path)
+
+    def test_packaging_reuses_embedded_dictionary_for_changed_samples(self):
+        root = Path(__file__).resolve().parents[2]
+        embedded = parse_catalog((root / "hi_snex/snex_mir/snex_MirIndexCatalog.cpp").read_text(encoding="ascii"))
+        executable = portable_executable(None)
+        self.assertTrue(executable is not None and executable.is_file(), "Build the full playground first")
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            for i, samples in enumerate((["ret\n"], ["changed sample\n", "another changed helper\n"])):
+                source, output = directory / "input.json", directory / "packed.json"
+                source.write_text(json.dumps({"fragments": samples}), encoding="ascii")
+                result = subprocess.run([str(executable.resolve()), "--pack-index-catalog", f"--input:{source}",
+                                         f"--output:{output}"], capture_output=True, text=True, timeout=120)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                packed = json.loads(output.read_text(encoding="ascii"))
+                self.assertEqual(packed["dictionary_source"], "embedded")
+                self.assertEqual(bytes.fromhex(packed["dictionary"]), embedded["dictionary"])
+                self.assertEqual(len(packed["frames"]), len(samples))
+                catalog = {"dictionary": embedded["dictionary"], "entries": [
+                    {"key": "helper_" + str(n), "frame": bytes.fromhex(frame), "raw_size": len(text)}
+                    for n, (frame, text) in enumerate(zip(packed["frames"], samples))]}
+                decoded = decode_catalog(catalog, executable, directory / str(i))
+                self.assertEqual(list(decoded.values()), samples)
 
     def test_bundled_decoder_round_trip_and_size_rejection(self):
         root = Path(__file__).resolve().parents[2]
