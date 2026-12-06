@@ -159,7 +159,7 @@ namespace
 {
 struct DiagnosticCompletionToken : public mcl::TokenCollection::Token
 {
-	DiagnosticCompletionToken(const snex::jit::DiagnosticSymbol& symbol) :
+	DiagnosticCompletionToken(const snex::jit::Diagnostics::Symbol& symbol) :
 		Token(symbol.name),
 		codeToInsert(symbol.name)
 	{
@@ -209,7 +209,7 @@ struct DiagnosticTokenProvider : public mcl::TokenCollection::Provider
 	void addTokensWithContext(mcl::TokenCollection::List& tokens, const UriLocation& location,
 		const String& previousExpression) override
 	{
-		for (const auto& symbol : snex::jit::resolveDiagnosticSymbols(
+		for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(
 			manager.diagnosticTree, location, previousExpression))
 			tokens.add(new DiagnosticCompletionToken(symbol));
 	}

@@ -129,6 +129,8 @@ public:
 
 	std::map<Identifier, Callable> getCallables();
 
+	void checkRealtimeSafety(Diagnostics::Report::Ptr report);
+
 protected:
 	void registerCallbacks() override;
 

@@ -1,32 +1,448 @@
+#include "snex_jit_DiagnosticsParser.h"
 namespace snex {
 namespace jit {
 
-namespace
-{
-
-/** Definition-only scan, modeled on HiseJavascriptEngine::RootObject::IncludeParser. */
-class DiagnosticsParser : private ParserHelpers::TokenIterator
+/** A simple token iterator extension that is more lenient and recovers at the next statement boundary. */
+class SkippableParser : public ParserHelpers::TokenIterator
 {
 public:
-	DiagnosticsParser(UriLocationBuilder::Ptr uriLocationBuilder_, const String& code_, int numChannels) :
-		TokenIterator(code_),
-		compiler(scope),
-		uriLocationBuilder(uriLocationBuilder_),
-		handler(compiler.getNamespaceHandlerReference()),
-		source(code_),
-		locations(source, source),
-		scopeRoot(new hise::UriLocationTree(nullptr))
+
+	SkippableParser(const String& code):
+	  ParserHelpers::TokenIterator(code)
+	{}
+
+	int getOffset() const { return (int)(location.location - location.program); }
+
+	String skipToParameterBoundary()
 	{
-		auto libraries = SnexObjectDatabase::parseIncludes(compiler, numChannels, source, false);
-		Types::SnexObjectDatabase::registerObjects(compiler, numChannels, libraries);
+		auto start = location.location;
+		while (!isEOF() && currentType != JitTokens::comma && currentType != JitTokens::closeParen)
+			skip();
+		matchIf(JitTokens::comma);
+
+		return String(start, location.location);
+	}
+
+	String skipToCloseChar(TokenType openToken, TokenType closeToken)
+	{
+		auto start = location.location;
+
+		int numOpenTokens = 1;
+
+		while (!isEOF())
+		{
+			if (matchIf(openToken))
+				numOpenTokens++;
+
+			if (matchIf(closeToken))
+				numOpenTokens--;
+
+			if (numOpenTokens == 0)
+				break;
+
+			skip();
+		}
+
+		return String(start, location.location);
+	}
+
+	void skipToStatementBoundary(int* initializerEnd = nullptr)
+	{
+		int parens = 0;
+		int brackets = 0;
+		int braces = 0;
+
+		while (!isEOF())
+		{
+			if (currentType == JitTokens::semicolon && parens == 0 && brackets == 0 && braces == 0)
+			{
+				if (initializerEnd != nullptr)
+					*initializerEnd = getOffset();
+				skip();
+				return;
+			}
+
+			if (currentType == JitTokens::closeBrace && braces == 0)
+			{
+				if (initializerEnd != nullptr)
+					*initializerEnd = getOffset();
+				return;
+			}
+
+			if (currentType == JitTokens::openParen) ++parens;
+			else if (currentType == JitTokens::closeParen) parens = jmax(0, parens - 1);
+			else if (currentType == JitTokens::openBracket) ++brackets;
+			else if (currentType == JitTokens::closeBracket) brackets = jmax(0, brackets - 1);
+			else if (currentType == JitTokens::openBrace) ++braces;
+			else if (currentType == JitTokens::closeBrace) --braces;
+			skip();
+		}
+
+		if (initializerEnd != nullptr)
+			*initializerEnd = getOffset();
+	}
+};
+
+
+
+NamespacedIdentifier Diagnostics::Symbol::toId() const
+{
+	String s;
+	s << this->name;
+
+	if (s.isNotEmpty() && this->detail.isNotEmpty())
+		s << "::";
+
+	s << detail;
+
+	return NamespacedIdentifier::fromString(s);
+}
+
+NamespacedIdentifier Diagnostics::Symbol::toClassMethodId() const
+{
+	jassert(isFunction);
+	jassert(!detail.isEmpty());
+	
+	return NamespacedIdentifier::fromString(type.toString()).getChildId(detail);
+}
+
+String jit::Diagnostics::Symbol::toDebugString() const
+{
+	String msg;
+
+	if (name.isNotEmpty())
+		msg << "id:" << name;
+
+	if (type.getType() != Types::ID::Dynamic)
+	{
+		if (!msg.isEmpty())
+			msg << '|';
+		msg << "type:" << type.toString();
+	}
 		
-		locations.baseLocation = uriLocationBuilder->baseLocation;
-		scopeRoot->fillLocation(uriLocationBuilder->createLocation(0));
+
+	if (isFunction)
+	{
+		if (!msg.isEmpty())
+			msg << '|';
+		msg << "func:" << detail;
+	}
+	
+	return msg;
+}
+
+struct Diagnostics::Helpers
+{
+	/** checks if the given node is either a struct or a namespace. */
+	static bool isNamedScope(const hise::UriLocationTree& node)
+	{
+		return node.category == Identifier("struct") || node.category == Identifier("namespace");
+	}
+
+	/** finds the immediate (visible) child scope with the given id. */
+	static UriLocationTree::Ptr findDirectChild(UriLocationTree::Ptr scope, const Identifier& id, bool namedScopeOnly)
+	{
+		if (scope == nullptr)
+			return nullptr;
+
+		for (auto child : *scope)
+			if (child->id == id && (!namedScopeOnly || Helpers::isNamedScope(*child)) &&
+				(!child->data->hasProperty("visibility") || (int)child->data->getProperty("visibility") ==
+					(int)NamespaceHandler::Visibility::Public))
+				return child;
+
+		return nullptr;
+	}
+
+	static UriLocationTree::Ptr findVisible(UriLocationTree::Ptr inner, const Identifier& id, int cursorIndex, bool namedScopeOnly)
+	{
+		bool passedStruct = false;
+		for (auto scope = inner; scope != nullptr; scope = scope->getParent())
+		{
+			if (scope->category == Identifier("struct"))
+			{
+				if (passedStruct)
+					continue;
+				passedStruct = true;
+			}
+
+			if (auto child = findDirectChild(scope, id, namedScopeOnly))
+			{
+				if (child->category == Identifier("variable") && child->charIndex > cursorIndex)
+					continue;
+				return child;
+			}
+		}
+
+		return nullptr;
+	}
+
+	static void setTypeInfo(const UriLocationTree& node, const TypeInfo& type, bool allowVoidAsType)
+	{
+		if (type.isComplexType())
+		{
+			auto complexType = type.getComplexType();
+			node.data->setProperty("typeInfo", var(complexType.get()));
+		}
+		else if (type.isValid())
+			node.data->setProperty("typeInfo", Types::Helpers::getTypeName(type.getType()));
+
+		if (allowVoidAsType && type.getType() == Types::ID::Void)
+		{
+			node.data->setProperty("typeInfo", "void");
+		}
+
+
+		node.data->setProperty("isConst", type.isConst());
+		node.data->setProperty("isRef", type.isRef());
+	}
+
+	/** Returns the type info from the given node. */
+	static TypeInfo getTypeInfoFromLocationTree(const UriLocationTree& node)
+	{
+		const auto value = node.data->getProperty("typeInfo");
+		const bool isConst = (bool)node.data->getProperty("isConst");
+		const bool isRef = (bool)node.data->getProperty("isRef");
+
+		if (auto* complex = dynamic_cast<ComplexType*>(value.getObject()))
+			return TypeInfo(ComplexType::Ptr(complex), isConst, isRef);
+
+		if (value.isString())
+		{
+			auto id = Types::Helpers::getTypeFromTypeName(value.toString());
+			if (id != Types::ID::Dynamic)
+				return TypeInfo(id, isConst, isRef);
+		}
+
+		return {};
+	}
+
+	/** looks for the base scope with the given ID. */
+	static UriLocationTree::Ptr findBaseScope(UriLocationTree::Ptr scope, const String& name)
+	{
+		StringArray parts;
+		parts.addTokens(name, ":", "");
+		parts.removeEmptyStrings();
+		if (parts.isEmpty())
+			return nullptr;
+
+		if (parts.size() == 1)
+		{
+			const hise::UriLocationTree::Ptr parent(scope->getParent().get());
+			return findVisible(parent, Identifier(parts[0]), scope->charIndex, true);
+		}
+
+		const hise::UriLocationTree::Ptr root(const_cast<hise::UriLocationTree*>(scope->getRoot()));
+		auto base = findDirectChild(root, Identifier(parts[0]), true);
+		for (int i = 1; base != nullptr && i < parts.size(); ++i)
+			base = findDirectChild(base, Identifier(parts[i]), true);
+		return base;
+	}
+
+	static UriLocationTree::Ptr findPublicMember(UriLocationTree::Ptr scope, const Identifier& name, UriLocationTree::List& visited)
+	{
+		if (scope == nullptr || visited.contains(scope.get()) || visited.size() >= 32)
+			return nullptr;
+		visited.add(scope.get());
+		for (auto child : *scope)
+			if (child->id == name)
+				return findDirectChild(scope, name, false);
+
+		StringArray bases;
+		bases.addTokens(scope->data->getProperty("publicBases").toString(), "|", "");
+		for (const auto& base : bases)
+			if (auto member = findPublicMember(findBaseScope(scope, base), name, visited))
+				return member;
+		return nullptr;
+	}
+
+	static String getSignatureFromNode(const UriLocationTree& node)
+	{
+		String signature = getTypeInfoFromLocationTree(node).toString(false) + " " + node.id.toString() + "(";
+		bool first = true;
+		for (auto parameter : node)
+		{
+			if (parameter->category != Identifier("parameter"))
+				continue;
+
+			if (!first)
+				signature << ", ";
+			first = false;
+			signature << getTypeInfoFromLocationTree(*parameter).toString(false) << " " << parameter->id.toString();
+		}
+
+		return signature + ")";
+	}
+
+	static void addMembersFromScope(juce::Array<Symbol>& symbols, UriLocationTree::Ptr scope, const String& prefix, bool staticOnly, int cursorIndex,
+		UriLocationTree::List& visited, StringArray& declaredNames)
+	{
+		if (scope == nullptr || visited.contains(scope.get()) || visited.size() >= 32)
+			return;
+		visited.add(scope.get());
+		const auto namesFromDerived = declaredNames;
+		StringArray namesInThisScope;
+
+		for (auto child : *scope)
+		{
+			if (!child->id.isValid() || !child->id.toString().startsWithIgnoreCase(prefix))
+				continue;
+
+			if (child->category == Identifier("scope"))
+				continue;
+
+			if (visited.size() > 1 && namesFromDerived.contains(child->id.toString()))
+				continue;
+			declaredNames.addIfNotAlreadyThere(child->id.toString());
+
+			if (child->data->hasProperty("visibility") &&
+				(int)child->data->getProperty("visibility") != (int)NamespaceHandler::Visibility::Public)
+				continue;
+
+			if (staticOnly && !isNamedScope(*child) && !(bool)child->data->getProperty("isStatic"))
+				continue;
+
+			if (child->category == Identifier("variable") && child->charIndex > cursorIndex)
+				continue;
+
+			const bool isFunction = child->category == Identifier("function");
+			bool alreadyPresent = false;
+			for (const auto& symbol : symbols)
+				alreadyPresent |= symbol.name == child->id.toString();
+			if (visited.size() == 1 || namesInThisScope.contains(child->id.toString()) || !alreadyPresent)
+				symbols.add({ child, getTypeInfoFromLocationTree(*child), child->id.toString(),
+					isFunction ? getSignatureFromNode(*child) : String(), isFunction });
+			namesInThisScope.addIfNotAlreadyThere(child->id.toString());
+		}
+
+		if (scope->category == Identifier("struct"))
+		{
+			StringArray bases;
+			bases.addTokens(scope->data->getProperty("publicBases").toString(), "|", "");
+			for (const auto& base : bases)
+				addMembersFromScope(symbols, findBaseScope(scope, base), prefix, staticOnly, cursorIndex,
+					visited, declaredNames);
+		}
+	}
+
+	static void addMembers(juce::Array<Symbol>& symbols, UriLocationTree::Ptr scope, const String& prefix, bool staticOnly, int cursorIndex)
+	{
+		UriLocationTree::List visited;
+		StringArray declaredNames;
+		addMembersFromScope(symbols, scope, prefix, staticOnly, cursorIndex, visited, declaredNames);
+	}
+
+	static void addBuiltInMembers(Array<Symbol>& symbols, const TypeInfo& type, const String& prefix)
+	{
+		auto* st = type.getTypedIfComplexType<StructType>();
+		if (st == nullptr)
+			return;
+
+		for (int i = 0; i < st->getNumMembers(); ++i)
+		{
+			auto id = st->getMemberName(i);
+			if (id.toString().startsWithIgnoreCase(prefix) &&
+				st->getMemberVisibility(id) == NamespaceHandler::Visibility::Public)
+				symbols.add({ nullptr, st->getMemberTypeInfo(id), id.toString(), {}, false });
+		}
+
+		FunctionClass::Ptr functions = st->getFunctionClass();
+		if (functions == nullptr)
+			return;
+
+		StringArray names;
+		for (const auto& id : functions->getFunctionIds())
+		{
+			auto name = id.getIdentifier().toString();
+			if (!name.startsWithIgnoreCase(prefix) || names.contains(name))
+				continue;
+
+			names.add(name);
+			Array<FunctionData> matches;
+			functions->addMatchingFunctions(matches, id);
+			for (const auto& f : matches)
+				symbols.add({ nullptr, f.returnType, name, f.getSignature({}, false), true });
+		}
+	}
+
+	static UriLocationTree* findScopeForCheck(UriLocationTree::Ptr inner, Checks::Scope s)
+	{
+		switch (s)
+		{
+		case Checks::Scope::Root:     return const_cast<UriLocationTree*>(inner->getRoot());
+		case Checks::Scope::Class:    return inner->getThisOrParentWithCategory({ Identifier("struct"), Identifier("class") }).get();
+		case Checks::Scope::Function: return inner->getThisOrParentWithCategory({ Identifier("function") }).get();
+		case Checks::Scope::Inner:    return inner.get();
+		default:                      jassertfalse; return nullptr;
+		}
+	}
+
+	static UriLocationTree::Ptr findStructForType(UriLocationTree::Ptr root, const TypeInfo& type)
+	{
+		auto* st = type.getTypedIfComplexType<StructType>();
+		if (st == nullptr)
+			return nullptr;
+
+		StringArray parts;
+		parts.addTokens(st->id.toString(), ":", "");
+		parts.removeEmptyStrings();
+
+		auto scope = root;
+		for (auto part : parts)
+			scope = findDirectChild(scope, Identifier(part), true);
+
+		return scope != nullptr && scope->category == Identifier("struct") ? scope : nullptr;
+	}
+
+	static TypeInfo getTypeInfoFromReport(Report::Ptr r, const String& expression)
+	{
+		bool isConst = false;
+		bool isRef = false;
+
+		String expr = expression.trim();
+		if (expr.startsWith("const "))
+		{
+			expr = expr.fromFirstOccurrenceOf("const", false, false).trim();
+			isConst = true;
+		}
+
+		if (expr.endsWithChar('&'))
+		{
+			isRef = true;
+			expr = expr.upToLastOccurrenceOf("&", false, false).trim();
+		}
+
+		for (auto t : r->typeList)
+		{
+			if (t->toString() == expr)
+				return TypeInfo(t, isConst, isRef);
+		}
+
+		return TypeInfo();
+	}
+};
+
+
+/** Definition-only scan, modeled on HiseJavascriptEngine::RootObject::IncludeParser. */
+class Diagnostics::Parser : private SkippableParser
+{
+public:
+
+	Parser(Compiler& compiler_, const String& originalCode_, const String& preprocessedCode_) :
+		SkippableParser(preprocessedCode_),
+		compiler(compiler_),
+		handler(compiler.getNamespaceHandlerReference()),
+		locations(originalCode_, preprocessedCode_),
+		scopeRoot(new hise::UriLocationTree(nullptr)),
+		endCharIndex(preprocessedCode_.length())
+	{
+		locations.baseLocation = compiler.getGlobalScope().getLocation();
+		scopeRoot->fillLocation(locations.createLocation(0));
 		scopeRoot->category = "scope";
 		currentScope = scopeRoot.get();
 	}
 
-	hise::UriLocationTree::Ptr parseDefinitions()
+	UriLocationTree::Ptr parseDefinitions()
 	{
 		while (!isEOF())
 		{
@@ -47,14 +463,19 @@ public:
 				else
 					parseDefinition();
 			}
-			catch (const ParserHelpers::Error&)
+			catch (const ParserHelpers::Error& e)
 			{
+				auto u = UriError::fail(e.errorMessage);
+				u.fillLocation(locations.createLocation(e.location.location - e.location.program));
+				parserErrors.add(u);
+
 				// Retain definitions preceding a malformed declaration.
 				skipToStatementBoundary();
 			}
 		}
 
-		const auto end = uriLocationBuilder->createLocation(source.length());
+		auto end = locations.createLocation(endCharIndex);
+
 		while (currentScope != nullptr && currentScope != scopeRoot.get())
 		{
 			currentScope->closeLocation = end;
@@ -69,12 +490,35 @@ public:
 		return scopeRoot;
 	}
 
+	Array<UriError> getErrors() const { return parserErrors; }
+
 private:
-	int getOffset() const { return (int)(location.location - location.program); }
 
-	UriLocationBuilder::Ptr uriLocationBuilder;
+	Array<UriError> parserErrors;
 
-	hise::UriLocation getLocation() const { return uriLocationBuilder->createLocation(getOffset()); }
+	const int endCharIndex;
+
+	hise::UriLocation getLocation() const { return locations.createLocation(getOffset()); }
+
+	bool tryParseType(TypeInfo& result)
+	{
+		result = {};
+		try
+		{
+			TypeParser parser(*this, *handler, {});
+			if (parser.matchIfType())
+			{
+				result = parser.currentTypeInfo;
+				return true;
+			}
+		}
+		catch (const ParserHelpers::Error&)
+		{
+			// Unknown template parameters must not hide later declarations.
+		}
+
+		return false;
+	}
 
 	void skipTemplateHeader()
 	{
@@ -129,7 +573,7 @@ private:
 		alias->setTokenLocation(nameLocation);
 		alias->category = "alias";
 		alias->id = id;
-		setTypeInfo(*alias, type, false);
+		Helpers::setTypeInfo(*alias, type, false);
 		if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
 			alias->data->setProperty("visibility", (int)visibilityStack.getLast());
 
@@ -258,45 +702,7 @@ private:
 		return true;
 	}
 
-	bool tryParseType(TypeInfo& result)
-	{
-		result = {};
-		try
-		{
-			TypeParser parser(*this, *handler, {});
-			if (parser.matchIfType())
-			{
-				result = parser.currentTypeInfo;
-				return true;
-			}
-		}
-		catch (const ParserHelpers::Error&)
-		{
-			// Unknown template parameters must not hide later declarations.
-		}
 
-		return false;
-	}
-
-	static void setTypeInfo(hise::UriLocationTree& node, const TypeInfo& type, bool allowVoidAsType)
-	{
-		if (type.isComplexType())
-		{
-			auto complexType = type.getComplexType();
-			node.data->setProperty("typeInfo", var(complexType.get()));
-		}
-		else if (type.isValid())
-			node.data->setProperty("typeInfo", Types::Helpers::getTypeName(type.getType()));
-
-		if (allowVoidAsType && type.getType() == Types::ID::Void)
-		{
-			node.data->setProperty("typeInfo", "void");
-		}
-
-
-		node.data->setProperty("isConst", type.isConst());
-		node.data->setProperty("isRef", type.isRef());
-	}
 
 	void parseParameter(hise::UriLocationTree::Ptr functionScope)
 	{
@@ -315,7 +721,7 @@ private:
 		parameter->setTokenLocation(tokenLocation);
 		parameter->category = "parameter";
 		parameter->id = id;
-		setTypeInfo(*parameter, type, false);
+		Helpers::setTypeInfo(*parameter, type, false);
 		matchIf(JitTokens::comma);
 	}
 
@@ -346,7 +752,7 @@ private:
 			functionScope->setTokenLocation(tokenLocation);
 			functionScope->id = id;
 			functionScope->category = "function";
-			setTypeInfo(*functionScope, type, true);
+			Helpers::setTypeInfo(*functionScope, type, true);
 			functionScope->data->setProperty("isStatic", isStatic);
 			if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
 				functionScope->data->setProperty("visibility", (int)visibilityStack.getLast());
@@ -373,7 +779,7 @@ private:
 		declaration->setTokenLocation(tokenLocation);
 		declaration->id = id;
 		declaration->category = "variable";
-		setTypeInfo(*declaration, type, false);
+		Helpers::setTypeInfo(*declaration, type, false);
 		declaration->data->setProperty("isStatic", isStatic);
 		if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
 			declaration->data->setProperty("visibility", (int)visibilityStack.getLast());
@@ -389,308 +795,43 @@ private:
 		skipToStatementBoundary();
 	}
 
-	void skipToParameterBoundary()
-	{
-		while (!isEOF() && currentType != JitTokens::comma && currentType != JitTokens::closeParen)
-			skip();
-		matchIf(JitTokens::comma);
-	}
-
-	void skipToStatementBoundary(int* initializerEnd = nullptr)
-	{
-		int parens = 0;
-		int brackets = 0;
-		int braces = 0;
-
-		while (!isEOF())
-		{
-			if (currentType == JitTokens::semicolon && parens == 0 && brackets == 0 && braces == 0)
-			{
-				if (initializerEnd != nullptr)
-					*initializerEnd = getOffset();
-				skip();
-				return;
-			}
-
-			if (currentType == JitTokens::closeBrace && braces == 0)
-			{
-				if (initializerEnd != nullptr)
-					*initializerEnd = getOffset();
-				return;
-			}
-
-			if (currentType == JitTokens::openParen) ++parens;
-			else if (currentType == JitTokens::closeParen) parens = jmax(0, parens - 1);
-			else if (currentType == JitTokens::openBracket) ++brackets;
-			else if (currentType == JitTokens::closeBracket) brackets = jmax(0, brackets - 1);
-			else if (currentType == JitTokens::openBrace) ++braces;
-			else if (currentType == JitTokens::closeBrace) --braces;
-			skip();
-		}
-
-		if (initializerEnd != nullptr)
-			*initializerEnd = getOffset();
-	}
-
 	// Compiler and GlobalScope provide the existing type-registration entry point.
-	GlobalScope scope;
-	Compiler compiler;
+	Compiler& compiler;
 	NamespaceHandler::Ptr handler;
 	OwnedArray<NamespaceHandler::ScopedNamespaceSetter> namespaceScopes;
 	Array<NamespaceHandler::Visibility> visibilityStack;
-	// TokenIterator points into the ref-counted String buffer retained here.
-	String source;
 	UriLocationBuilder locations;
-	hise::UriLocationTree::Ptr scopeRoot;
-	hise::UriLocationTree::WeakPtr currentScope;
+	UriLocationTree::Ptr scopeRoot;
+	UriLocationTree::WeakPtr currentScope;
 };
-
-bool isNamedScope(const hise::UriLocationTree& node)
-{
-	return node.category == Identifier("struct") || node.category == Identifier("namespace");
-}
-
-hise::UriLocationTree::Ptr findDirectChild(const hise::UriLocationTree::Ptr& scope,
-	const Identifier& id, bool namedScopeOnly)
-{
-	if (scope == nullptr)
-		return nullptr;
-
-	for (auto child : *scope)
-		if (child->id == id && (!namedScopeOnly || isNamedScope(*child)) &&
-			(!child->data->hasProperty("visibility") || (int)child->data->getProperty("visibility") ==
-				(int)NamespaceHandler::Visibility::Public))
-			return child;
-
-	return nullptr;
-}
-
-hise::UriLocationTree::Ptr findVisible(const hise::UriLocationTree::Ptr& inner,
-	const Identifier& id, int cursorIndex, bool namedScopeOnly)
-{
-	bool passedStruct = false;
-	for (auto scope = inner; scope != nullptr; scope = scope->getParent())
-	{
-		if (scope->category == Identifier("struct"))
-		{
-			if (passedStruct)
-				continue;
-			passedStruct = true;
-		}
-
-		if (auto child = findDirectChild(scope, id, namedScopeOnly))
-		{
-			if (child->category == Identifier("variable") && child->charIndex > cursorIndex)
-				continue;
-			return child;
-		}
-	}
-
-	return nullptr;
-}
-
-TypeInfo typeFromNode(const hise::UriLocationTree& node)
-{
-	const auto value = node.data->getProperty("typeInfo");
-	const bool isConst = (bool)node.data->getProperty("isConst");
-	const bool isRef = (bool)node.data->getProperty("isRef");
-
-	if (auto* complex = dynamic_cast<ComplexType*>(value.getObject()))
-		return TypeInfo(ComplexType::Ptr(complex), isConst, isRef);
-
-	if (value.isString())
-	{
-		auto id = Types::Helpers::getTypeFromTypeName(value.toString());
-		if (id != Types::ID::Dynamic)
-			return TypeInfo(id, isConst, isRef);
-	}
-
-	return {};
-}
-
-hise::UriLocationTree::Ptr findBaseScope(const hise::UriLocationTree::Ptr& scope, const String& name)
-{
-	StringArray parts;
-	parts.addTokens(name, ":", "");
-	parts.removeEmptyStrings();
-	if (parts.isEmpty())
-		return nullptr;
-
-	if (parts.size() == 1)
-	{
-		const hise::UriLocationTree::Ptr parent(scope->getParent().get());
-		return findVisible(parent, Identifier(parts[0]), scope->charIndex, true);
-	}
-
-	const hise::UriLocationTree::Ptr root(const_cast<hise::UriLocationTree*>(scope->getRoot()));
-	auto base = findDirectChild(root, Identifier(parts[0]), true);
-	for (int i = 1; base != nullptr && i < parts.size(); ++i)
-		base = findDirectChild(base, Identifier(parts[i]), true);
-	return base;
-}
-
-hise::UriLocationTree::Ptr findPublicMember(const hise::UriLocationTree::Ptr& scope,
-	const Identifier& name, Array<const hise::UriLocationTree*>& visited)
-{
-	if (scope == nullptr || visited.contains(scope.get()) || visited.size() >= 32)
-		return nullptr;
-	visited.add(scope.get());
-	for (auto child : *scope)
-		if (child->id == name)
-			return findDirectChild(scope, name, false);
-
-	StringArray bases;
-	bases.addTokens(scope->data->getProperty("publicBases").toString(), "|", "");
-	for (const auto& base : bases)
-		if (auto member = findPublicMember(findBaseScope(scope, base), name, visited))
-			return member;
-	return nullptr;
-}
-
-String signatureFromNode(const hise::UriLocationTree& node)
-{
-	String signature = typeFromNode(node).toString(false) + " " + node.id.toString() + "(";
-	bool first = true;
-	for (auto parameter : node)
-	{
-		if (parameter->category != Identifier("parameter"))
-			continue;
-
-		if (!first)
-			signature << ", ";
-		first = false;
-		signature << typeFromNode(*parameter).toString(false) << " " << parameter->id.toString();
-	}
-
-	return signature + ")";
-}
-
-void addMembersFromScope(juce::Array<DiagnosticSymbol>& symbols,
-	const hise::UriLocationTree::Ptr& scope, const String& prefix, bool staticOnly, int cursorIndex,
-	Array<const hise::UriLocationTree*>& visited, StringArray& declaredNames)
-{
-	if (scope == nullptr || visited.contains(scope.get()) || visited.size() >= 32)
-		return;
-	visited.add(scope.get());
-	const auto namesFromDerived = declaredNames;
-	StringArray namesInThisScope;
-
-	for (auto child : *scope)
-	{
-		if (!child->id.isValid() || !child->id.toString().startsWithIgnoreCase(prefix))
-			continue;
-
-		if (child->category == Identifier("scope"))
-			continue;
-
-		if (visited.size() > 1 && namesFromDerived.contains(child->id.toString()))
-			continue;
-		declaredNames.addIfNotAlreadyThere(child->id.toString());
-
-		if (child->data->hasProperty("visibility") &&
-			(int)child->data->getProperty("visibility") != (int)NamespaceHandler::Visibility::Public)
-			continue;
-
-		if (staticOnly && !isNamedScope(*child) && !(bool)child->data->getProperty("isStatic"))
-			continue;
-
-		if (child->category == Identifier("variable") && child->charIndex > cursorIndex)
-			continue;
-
-		const bool isFunction = child->category == Identifier("function");
-		bool alreadyPresent = false;
-		for (const auto& symbol : symbols)
-			alreadyPresent |= symbol.name == child->id.toString();
-		if (visited.size() == 1 || namesInThisScope.contains(child->id.toString()) || !alreadyPresent)
-			symbols.add({ child, typeFromNode(*child), child->id.toString(),
-				isFunction ? signatureFromNode(*child) : String(), isFunction });
-		namesInThisScope.addIfNotAlreadyThere(child->id.toString());
-	}
-
-	if (scope->category == Identifier("struct"))
-	{
-		StringArray bases;
-		bases.addTokens(scope->data->getProperty("publicBases").toString(), "|", "");
-		for (const auto& base : bases)
-			addMembersFromScope(symbols, findBaseScope(scope, base), prefix, staticOnly, cursorIndex,
-				visited, declaredNames);
-	}
-}
-
-void addMembers(juce::Array<DiagnosticSymbol>& symbols,
-	const hise::UriLocationTree::Ptr& scope, const String& prefix, bool staticOnly, int cursorIndex)
-{
-	Array<const hise::UriLocationTree*> visited;
-	StringArray declaredNames;
-	addMembersFromScope(symbols, scope, prefix, staticOnly, cursorIndex, visited, declaredNames);
-}
-
-void addBuiltInMembers(Array<DiagnosticSymbol>& symbols, const TypeInfo& type, const String& prefix)
-{
-	auto* st = type.getTypedIfComplexType<StructType>();
-	if (st == nullptr)
-		return;
-
-	for (int i = 0; i < st->getNumMembers(); ++i)
-	{
-		auto id = st->getMemberName(i);
-		if (id.toString().startsWithIgnoreCase(prefix) &&
-			st->getMemberVisibility(id) == NamespaceHandler::Visibility::Public)
-			symbols.add({ nullptr, st->getMemberTypeInfo(id), id.toString(), {}, false });
-	}
-
-	FunctionClass::Ptr functions = st->getFunctionClass();
-	if (functions == nullptr)
-		return;
-
-	StringArray names;
-	for (const auto& id : functions->getFunctionIds())
-	{
-		auto name = id.getIdentifier().toString();
-		if (!name.startsWithIgnoreCase(prefix) || names.contains(name))
-			continue;
-
-		names.add(name);
-		Array<FunctionData> matches;
-		functions->addMatchingFunctions(matches, id);
-		for (const auto& f : matches)
-			symbols.add({ nullptr, f.returnType, name, f.getSignature({}, false), true });
-	}
-}
-
-hise::UriLocationTree::Ptr findStructForType(const hise::UriLocationTree::Ptr& root, const TypeInfo& type)
-{
-	auto* st = type.getTypedIfComplexType<StructType>();
-	if (st == nullptr)
-		return nullptr;
-
-	StringArray parts;
-	parts.addTokens(st->id.toString(), ":", "");
-	parts.removeEmptyStrings();
-
-	auto scope = root;
-	for (auto part : parts)
-		scope = findDirectChild(scope, Identifier(part), true);
-
-	return scope != nullptr && scope->category == Identifier("struct") ? scope : nullptr;
-}
 
 // Resolve only expressions whose type follows directly from recorded definitions.
 // In particular, call arguments are counted, never evaluated or type-converted.
-class AutoExpression
+class Diagnostics::AutoExpression
 {
 public:
-	AutoExpression(const hise::UriLocationTree::Ptr& root_, const hise::UriLocationTree::Ptr& declaration_,
+	AutoExpression(UriLocationTree::Ptr root_, UriLocationTree::Ptr declaration_,
 		const String& text_) : root(root_), declaration(declaration_), text(text_) {}
 
 	TypeInfo resolve()
 	{
-		const auto id = readIdentifier();
-		if (id.isEmpty())
+		if (text.isEmpty())
 			return {};
 
-		const hise::UriLocationTree::Ptr scope(declaration->getParent().get());
-		const auto definition = findVisible(scope, Identifier(id), declaration->charIndex, false);
+		const auto id = readIdentifier();
+		if (id.isEmpty())
+		{
+			if (text.containsOnly("-0123456789.fe"))
+			{
+				auto literalId = Types::Helpers::getTypeFromStringValue(text);
+				return TypeInfo(literalId);
+			}
+
+			return {};
+		}
+
+		UriLocationTree::Ptr scope(declaration->getParent().get());
+		const auto definition = Helpers::findVisible(scope, Identifier(id), declaration->charIndex, false);
 		TypeInfo type;
 		if (peek() == '(')
 		{
@@ -699,7 +840,7 @@ public:
 		}
 		else if (definition != nullptr &&
 			(definition->category == Identifier("variable") || definition->category == Identifier("parameter")))
-			type = typeFromNode(*definition);
+			type = Helpers::getTypeInfoFromLocationTree(*definition);
 
 		while (type.isValid())
 		{
@@ -746,6 +887,7 @@ public:
 	}
 
 private:
+
 	juce_wchar peek()
 	{
 		while (position < text.length() && CharacterFunctions::isWhitespace(text[position]))
@@ -847,7 +989,7 @@ private:
 					continue;
 				if (result.isValid())
 					return {}; // Matching overloads require argument-type inference.
-				result = typeFromNode(*sibling);
+				result = Helpers::getTypeInfoFromLocationTree(*sibling);
 			}
 		}
 		return result;
@@ -855,11 +997,11 @@ private:
 
 	TypeInfo fieldType(const TypeInfo& receiver, const String& name) const
 	{
-		if (auto scope = findStructForType(root, receiver))
+		if (auto scope = Helpers::findStructForType(root, receiver))
 		{
-			Array<const hise::UriLocationTree*> visited;
-			if (auto child = findPublicMember(scope, Identifier(name), visited))
-				return child->category == Identifier("variable") ? typeFromNode(*child) : TypeInfo();
+			UriLocationTree::List visited;
+			if (auto child = Helpers::findPublicMember(scope, Identifier(name), visited))
+				return child->category == Identifier("variable") ? Helpers::getTypeInfoFromLocationTree(*child) : TypeInfo();
 			return {};
 		}
 		if (auto* st = receiver.getTypedIfComplexType<StructType>())
@@ -870,10 +1012,10 @@ private:
 
 	TypeInfo callMember(const TypeInfo& receiver, const String& name, int arguments) const
 	{
-		if (auto scope = findStructForType(root, receiver))
+		if (auto scope = Helpers::findStructForType(root, receiver))
 		{
-			Array<const hise::UriLocationTree*> visited;
-			return callSource(findPublicMember(scope, Identifier(name), visited), arguments);
+			UriLocationTree::List visited;
+			return callSource(Helpers::findPublicMember(scope, Identifier(name), visited), arguments);
 		}
 
 		if (auto* st = receiver.getTypedIfComplexType<StructType>())
@@ -900,7 +1042,147 @@ private:
 	int position = 0;
 };
 
-void resolveAutoTypes(const hise::UriLocationTree::Ptr& tree, const String& source)
+
+
+
+
+
+class Diagnostics::FunctionCallParser : public SkippableParser
+{
+public:
+
+	FunctionCallParser(Report::Ptr report_, UriLocationTree::Ptr functionRoot_, const String& functionBody):
+	  SkippableParser(functionBody),
+	  functionRoot(functionRoot_),
+	  report(report_)
+	{}
+
+	Report::Ptr report;
+	UriLocationTree::Ptr functionRoot;
+
+	void parseSuffix(String& obj)
+	{
+		if(matchIf(JitTokens::dot))
+		{
+			obj << '.' << parseIdentifier();
+			return parseSuffix(obj);
+		}
+		if (matchIf(JitTokens::openBracket))
+		{
+			auto expr = skipToCloseChar(JitTokens::openBracket, JitTokens::closeBracket);
+			obj << "[0]";
+			return parseSuffix(obj);
+		}
+		if (matchIf(JitTokens::lessThan))
+		{
+			auto templateExpression = skipToCloseChar(JitTokens::lessThan, JitTokens::greaterThan);
+			obj << '<' << templateExpression << '>';
+			return parseSuffix(obj);
+		}
+	}
+
+	CallItem::List parseFunctionCalls()
+	{
+		CallItem::List functionCalls;
+
+		// skip the signature
+		while (!isEOF() && !matchIf(JitTokens::openBrace))
+			skip();
+
+		while (!isEOF())
+		{
+			if (matchesWithoutSkip(JitTokens::identifier))
+			{
+				UriLocation l;
+				l.fillLocation(*functionRoot);
+
+				l.charIndex = location.location - location.program;
+				l.charIndex += functionRoot->charIndex;
+				l.line = -1;
+				l.col = -1;
+
+				String objectExpression = parseIdentifier().toString();
+
+				parseSuffix(objectExpression);
+				
+				if (matchIf(JitTokens::openParen))
+				{
+					CallItem::Ptr fc(new CallItem());
+
+					fc->callScope = functionRoot->getInnerTree(l);
+					fc->callSite = l;
+
+					auto functionId = objectExpression.fromLastOccurrenceOf(".", false, false);
+					auto parentExpression = objectExpression.containsChar('.') ? objectExpression.upToLastOccurrenceOf(".", false, false) : "";
+
+					auto constructorType = Helpers::getTypeInfoFromReport(report, functionId);
+
+					if (parentExpression.isEmpty() && constructorType.isComplexType())
+					{
+						fc->object.type = constructorType;
+						fc->object.isFunction = true;
+						fc->object.detail = functionId;
+						fc->object.node = Helpers::findVisible(fc->callScope, functionId, -1, true);
+					}
+					else
+					{
+						fc->object = toDiagnosticSymbol(fc->callScope, parentExpression, functionId);
+					}
+
+					while (!matchIf(JitTokens::closeParen))
+					{
+						auto parameterExpression = skipToParameterBoundary();
+						fc->args.push_back(toDiagnosticSymbol(fc->callScope, parameterExpression, {}));
+					}
+
+					functionCalls.add(fc);
+				}
+			}
+
+			skip();
+		}
+
+		return functionCalls;
+	}
+
+private:
+
+	/** Tries to parse a expression to a Diagnostics::Symbol. */
+	static Symbol toDiagnosticSymbol(UriLocationTree::Ptr innerTree, const String& expression, const String& functionId)
+	{
+		UriLocationTree::Ptr root(const_cast<UriLocationTree*>(innerTree->getRoot()));
+
+		Symbol symbol;
+		symbol.name = expression;
+		symbol.type = AutoExpression(root, innerTree, expression).resolve();
+		symbol.isFunction = !functionId.isEmpty();
+		symbol.detail = functionId;
+
+		if (expression.isNotEmpty() && !expression.containsAnyOf("[.<"))
+		{
+			auto objId = Identifier(expression);
+
+			innerTree->forEachParent([&](const UriLocationTree& p)
+			{
+				if (auto found = p.getSubTreeWithId(objId, true))
+				{
+					symbol.node = found;
+
+					if (symbol.type.getType() == Types::ID::Dynamic)
+						symbol.type = Helpers::getTypeInfoFromLocationTree(*found);
+
+					return true;
+				}
+
+				return false;
+			});
+		}
+
+		return symbol;
+	};
+};
+
+void Diagnostics::resolveAutoTypes(const UriLocationTree::Ptr& tree, const String& source)
 {
 	tree->forEach([&](const hise::UriLocationTree& node)
 	{
@@ -914,56 +1196,53 @@ void resolveAutoTypes(const hise::UriLocationTree::Ptr& tree, const String& sour
 
 		auto declaration = hise::UriLocationTree::Ptr(const_cast<hise::UriLocationTree*>(&node));
 		auto type = AutoExpression(tree, declaration, source.substring(start, end)).resolve();
+
 		if (type.isValid())
 		{
-			if (type.isComplexType())
-				node.data->setProperty("typeInfo", var(type.getComplexType().get()));
-			else
-				node.data->setProperty("typeInfo", Types::Helpers::getTypeName(type.getType()));
-			node.data->setProperty("isConst", type.isConst());
-			node.data->setProperty("isRef", type.isRef());
+			Helpers::setTypeInfo(node, type, false);
 		}
 		return false;
 	});
 }
 
-} // namespace
 
-hise::UriLocationTree::Ptr buildDiagnosticTree(const String& source,
-	const hise::UriLocation& baseLocation, int numChannels)
+UriLocationTree::Ptr Diagnostics::buildDiagnosticTree(const Source& s)
 {
-	String code;
-
-	try
-	{
-		jit::Preprocessor pp(source);
-		pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
-		code = pp.process();
-	}
-	catch (ParserHelpers::Error& e)
-	{
-
-	}
-	catch (UriError& e)
-	{
-		// ignore
-	}
-	
-	UriLocationBuilder::Ptr uriBuilder = new UriLocationBuilder(source, code);
-	uriBuilder->baseLocation = baseLocation;
-
-	auto content = uriBuilder->getContent();
-
-	DiagnosticsParser parser(uriBuilder, content, numChannels);
-	auto tree = parser.parseDefinitions();
-	resolveAutoTypes(tree, code);
-	return tree;
+	auto r = createReport(s);
+	return r->rootScope;
 }
 
-Array<DiagnosticSymbol> resolveDiagnosticSymbols(const hise::UriLocationTree::Ptr& tree,
-	const hise::UriLocation& cursor, const String& expression)
+Diagnostics::Report::Ptr Diagnostics::createReport(const Source& s)
 {
-	Array<DiagnosticSymbol> symbols;
+	Report::Ptr r = new Report();
+	r->source = s;
+
+	GlobalScope scope;
+	scope.setUriClasses(nullptr, nullptr, s.baseLocation);
+	Compiler compiler(scope);
+
+	auto libraries = SnexObjectDatabase::parseIncludes(compiler, s.numChannels, s.code, false);
+	Types::SnexObjectDatabase::registerObjects(compiler, s.numChannels, libraries);
+
+	Preprocessor pp(s.code);
+	pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
+	auto code = pp.process();
+
+	Parser parser(compiler, s.code, code);
+	auto tree = parser.parseDefinitions();
+	resolveAutoTypes(tree, s.code);
+
+	r->rootScope = tree;
+	r->typeList = compiler.getNamespaceHandler().getComplexTypeList();
+	r->errors = parser.getErrors();
+	r->status = Report::Status::RootTreeParsed;
+
+	return r;
+}
+
+Array<Diagnostics::Symbol> Diagnostics::resolveDiagnosticSymbols(const UriLocationTree::Ptr& tree, const UriLocation& cursor, const String& expression)
+{
+	Array<Diagnostics::Symbol> symbols;
 	if (tree == nullptr || !tree->sameUriAndProcessorId(cursor))
 		return symbols;
 
@@ -985,14 +1264,14 @@ Array<DiagnosticSymbol> resolveDiagnosticSymbols(const hise::UriLocationTree::Pt
 			return symbols;
 
 		auto scope = qualifier.startsWith("::") ?
-			findDirectChild(tree, Identifier(parts[0]), true) :
-			findVisible(inner, Identifier(parts[0]), cursor.charIndex, true);
+			Helpers::findDirectChild(tree, Identifier(parts[0]), true) :
+			Helpers::findVisible(inner, Identifier(parts[0]), cursor.charIndex, true);
 
 		for (int i = 1; scope != nullptr && i < parts.size(); ++i)
-			scope = findDirectChild(scope, Identifier(parts[i]), true);
+			scope = Helpers::findDirectChild(scope, Identifier(parts[i]), true);
 
 		if (scope != nullptr)
-			addMembers(symbols, scope, prefix, scope->category == Identifier("struct"), cursor.charIndex);
+			Helpers::addMembers(symbols, scope, prefix, scope->category == Identifier("struct"), cursor.charIndex);
 		return symbols;
 	}
 
@@ -1000,13 +1279,13 @@ Array<DiagnosticSymbol> resolveDiagnosticSymbols(const hise::UriLocationTree::Pt
 	{
 		const auto receiver = expression.upToLastOccurrenceOf(".", false, false);
 		const auto prefix = expression.fromLastOccurrenceOf(".", false, false);
-		if (auto definition = findVisible(inner, Identifier(receiver), cursor.charIndex, false))
+		if (auto definition = Helpers::findVisible(inner, Identifier(receiver), cursor.charIndex, false))
 		{
-			auto type = typeFromNode(*definition);
-			if (auto sourceStruct = findStructForType(tree, type))
-				addMembers(symbols, sourceStruct, prefix, false, cursor.charIndex);
+			auto type = Helpers::getTypeInfoFromLocationTree(*definition);
+			if (auto sourceStruct = Helpers::findStructForType(tree, type))
+				Helpers::addMembers(symbols, sourceStruct, prefix, false, cursor.charIndex);
 			else
-				addBuiltInMembers(symbols, type, prefix);
+				Helpers::addBuiltInMembers(symbols, type, prefix);
 		}
 		return symbols;
 	}
@@ -1024,8 +1303,8 @@ Array<DiagnosticSymbol> resolveDiagnosticSymbols(const hise::UriLocationTree::Pt
 			passedStruct = true;
 		}
 
-		Array<DiagnosticSymbol> candidates;
-		addMembers(candidates, scope, expression, false, cursor.charIndex);
+		Array<Diagnostics::Symbol> candidates;
+		Helpers::addMembers(candidates, scope, expression, false, cursor.charIndex);
 		for (const auto& candidate : candidates)
 		{
 			auto name = candidate.node->id.toString();
@@ -1039,6 +1318,316 @@ Array<DiagnosticSymbol> resolveDiagnosticSymbols(const hise::UriLocationTree::Pt
 
 	return symbols;
 }
+
+void Diagnostics::performDiagnostics(Report::Ptr r, const Checks::List& checks)
+{
+	Array<CheckFunction> checkFunctions;
+
+	for (auto& c : checks)
+		checkFunctions.add(c->createCheck());
+
+	performDiagnostics(r, checkFunctions);
+}
+
+void Diagnostics::performDiagnostics(Report::Ptr r, Checks::Ptr singleCheck)
+{
+	Array<CheckFunction> checkFunctions;
+	checkFunctions.add(singleCheck->createCheck());
+	performDiagnostics(r, checkFunctions);
+}
+
+void Diagnostics::performDiagnostics(Report::Ptr r, const Array<CheckFunction>& checks)
+{
+	Array<UriError> errors;
+
+	r->rootScope->forEachChildWithCategory(Identifier("function"), [&](const UriLocationTree& item)
+	{
+		auto startPos = jlimit(0, r->source.code.length(), item.charIndex);
+		auto endPos = jlimit(0, r->source.code.length(), item.closeLocation.charIndex);
+		auto start = r->source.code.begin() + startPos;
+		auto end = r->source.code.begin() + endPos;
+
+		
+		String functionDef(start, end);
+		UriLocationTree::Ptr ptr(const_cast<UriLocationTree*>(&item));
+		FunctionCallParser p(r, ptr, functionDef);
+
+		try
+		{
+			auto functionCalls = p.parseFunctionCalls();
+
+			for (auto ci : functionCalls)
+			{
+				UriLocationTree::Ptr callTree;
+
+				if (auto c = ci->callScope->getSubTree(ci->callSite, true))
+					callTree = c;
+
+				for (auto c : checks)
+				{
+					auto ok = c(ci, callTree);
+
+					if (ok.failed())
+					{
+						ok.fillLocation(ci->callSite);
+						errors.add(ok);
+					}
+				}
+			}
+		}
+		catch (ParserHelpers::Error& e)
+		{
+			jassertfalse;
+		}
+		
+
+		return false;
+	});
+
+	r->errors.addArray(errors);
+}
+
+void Diagnostics::checkRealtimeSafety(Report::Ptr report, const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables)
+{
+	performDiagnostics(report, new Checks::RealtimeChecker(runtimeCallables));
+}
+
+void Diagnostics::annotateFunctionCalls(Report::Ptr r)
+{
+	if (r->status == Report::Status::FunctionCallsAnnotated)
+		return;
+
+	r->rootScope->forEachChildWithCategory(Identifier("function"), [&](const UriLocationTree& item)
+	{
+		auto startPos = jlimit(0, r->source.code.length(), item.charIndex);
+		auto endPos = jlimit(0, r->source.code.length(), item.closeLocation.charIndex);
+		auto start = r->source.code.begin() + startPos;
+		auto end = r->source.code.begin() + endPos;
+
+
+		String functionDef(start, end);
+		UriLocationTree::Ptr ptr(const_cast<UriLocationTree*>(&item));
+		FunctionCallParser p(r, ptr, functionDef);
+
+		try
+		{
+			auto functionCalls = p.parseFunctionCalls();
+
+			for (auto ci : functionCalls)
+			{
+				UriLocationTree::Ptr newTree(new UriLocationTree(ci->callScope.get()));
+
+				newTree->category = Identifier("call");
+				newTree->id = ci->object.toClassMethodId().toString();
+				newTree->data->setProperty("objectId", ci->object.name);
+				newTree->fillLocation(ci->callSite);
+
+				Helpers::setTypeInfo(*newTree, ci->object.type, true);
+
+				for (const auto& p : ci->args)
+				{
+					UriLocationTree::Ptr a(new UriLocationTree(newTree.get()));
+					a->fillLocation(ci->callSite);
+					a->category = "argument";
+					a->id = p.toId().toString();
+					Helpers::setTypeInfo(*a, p.type, false);
+				}
+			}
+		}
+		catch (ParserHelpers::Error& e)
+		{
+			jassertfalse;
+		}
+
+
+		return false;
+	});
+
+	r->status = Report::Status::FunctionCallsAnnotated;
+}
+
+
+
+Diagnostics::CheckFunction Diagnostics::Checks::Base::createCheck()
+{
+	Checks::Ptr ptr(this);
+
+	auto refCount = getReferenceCount();
+
+	// if this hits you need to store a ref counted ptr outside this method or it will be destroyed
+	// when moving around this lambda!
+	jassert(refCount > 1);
+
+	return [ptr](CallItem::Ptr p, UriLocationTree::Ptr callTree)
+	{
+		return ptr->check(p, callTree);
+	};
+}
+
+Diagnostics::Checks::MethodTouchedCheck::MethodTouchedCheck(const String& fid, const StringArray& requiredMethods_, Scope scopeToCheck) :
+	Base(),
+	functionToCheck(NamespacedIdentifier::fromString(fid)),
+	scope(scopeToCheck)
+{
+	for (auto r : requiredMethods_)
+		requiredMethods.add(NamespacedIdentifier::fromString(r));
+}
+
+UriError Diagnostics::Checks::MethodTouchedCheck::check(CallItem::Ptr p, UriLocationTree::Ptr callTree)
+{
+	auto nid = p->object.toClassMethodId();
+
+	if (nid == functionToCheck)
+	{
+		auto treeToUse = Helpers::findScopeForCheck(p->callScope, scope);
+
+		auto objectId = p->object.name;
+
+		Array<NamespacedIdentifier> callList;
+
+		auto methodsToFind = requiredMethods;
+
+		// if we're looking on function or block scope we want to cancel the search at the function call
+		auto stopIfFound = scope >= Checks::Scope::Function;
+
+
+		treeToUse->forEach([&](const UriLocationTree& item) -> bool
+		{
+			if (stopIfFound && &item == callTree)
+				return true;
+
+			if (item.category == Identifier("call"))
+			{
+				auto callObject = item.data->getProperty("objectId").toString();
+
+				if (objectId == callObject)
+				{
+					auto id = NamespacedIdentifier::fromString(item.id.toString());
+					methodsToFind.removeAllInstancesOf(id);
+				}
+			}
+			
+			return methodsToFind.isEmpty();
+		});
+
+		if (!methodsToFind.isEmpty())
+		{
+			String msg;
+			msg << nid.toString() << " - missing function call(s) for ";
+			msg << p->object.name + ": ";
+
+			for (auto m : methodsToFind)
+				msg << m.toString() << " ";
+
+			return UriError::warn(msg.trim());
+		}
+	}
+
+	return UriError::ok();
+}
+
+UriError Diagnostics::Checks::UsedByOtherFunctionCall::check(const CallItem::Ptr p, UriLocationTree::Ptr callTree)
+{
+	auto nid = p->object.toClassMethodId();
+
+	auto treeToUse = Helpers::findScopeForCheck(p->callScope, scope);
+	auto& list = calledSymbols[treeToUse];
+
+	if (nid == requiredFunctionCall)
+	{
+		if (isPositiveAndBelow(argumentIndex, p->args.size()))
+		{
+			list.push_back(p->args[argumentIndex]);
+			return UriError::ok();
+		}
+	}
+
+	if (nid == functionToLookFor)
+	{
+		for (auto& cs : list)
+		{
+			auto ok = p->object.node == cs.node;
+			ok &= p->object.name == cs.name;
+
+			if (ok)
+				return UriError::ok();
+		}
+
+		String msg;
+		msg << nid.toString() << " - missing function call(s) for ";
+		msg << p->object.name + ": ";
+		msg << requiredFunctionCall.toString();
+
+		return UriError::warn(msg.trim());
+
+		jassertfalse;
+	}
+
+	return UriError();
+}
+
+Diagnostics::Checks::RealtimeChecker::RealtimeChecker(const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables_)
+{
+	for (const auto& r : runtimeCallables_)
+	{
+		if (!r.realtimeSafe)
+			unsafeCallables.push_back(r);
+	}
+}
+
+UriError Diagnostics::Checks::RealtimeChecker::check(CallItem::Ptr p, UriLocationTree::Ptr callTree)
+{
+	auto functionScope = p->callScope->getThisOrParentWithCategory({ "function" });
+
+	auto fid = NamespacedIdentifier(functionScope->id);
+
+	if (!functionScope->data->hasProperty("isRealtimeSafe"))
+	{
+		auto cbId = ScriptnodeCallbacks::getCallbackId(fid);
+
+		switch (cbId)
+		{
+		case ScriptnodeCallbacks::ID::ProcessFunction:
+		case ScriptnodeCallbacks::ID::ProcessFrameFunction:
+		case ScriptnodeCallbacks::ID::ResetFunction:
+		case ScriptnodeCallbacks::ID::HandleModulation:
+		case ScriptnodeCallbacks::ID::HandleEventFunction:
+			functionScope->data->setProperty("isRealtimeSafe", true);
+			break;
+		default:
+			functionScope->data->setProperty("isRealtimeSafe", false);
+		}
+	}
+
+	// if the function is already non-safe we don't need to check their inner calls
+	if ((bool)functionScope->data->getProperty("isRealtimeSafe") == false)
+		return UriError::ok();
+
+	// fast path - if no unsafe callable is registered we're good
+	if (unsafeCallables.empty())
+	{
+		functionScope->data->setProperty("isRealtimeSafe", true);
+		return UriError::ok();
+	}
+	
+	// TODO: check other function calls if they are unsafe.
+
+	for (const auto& r : unsafeCallables)
+	{
+		if (r.classId.toString() == p->object.name &&
+			r.methodName.toString() == p->object.detail)
+		{
+			functionScope->data->setProperty("isRealtimeSafe", false);
+			auto e = UriError::warn("unsafe call " + r.getFunctionSignature());
+			e.callstack.push_back({ functionScope->id.toString(), *functionScope });
+			return e;
+		}
+	}
+
+	functionScope->data->setProperty("isRealtimeSafe", true);
+	return UriError::ok();
+}
+
 
 } // namespace jit
 } // namespace snex

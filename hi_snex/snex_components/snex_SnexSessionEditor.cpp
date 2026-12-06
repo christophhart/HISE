@@ -81,8 +81,24 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 			editor.editor.getLanguageManager()))
 		{
 			auto base = editor.editor.getTextDocument().getBaseLocation();
-			manager->diagnosticTree = snex::jit::buildDiagnosticTree(document.getAllContent(),
-				base, session->getNumChannels());
+
+			auto report = Diagnostics::createReport({ document.getAllContent(),
+				base, session->getNumChannels() });
+
+			manager->diagnosticTree = report->rootScope;
+
+			session->checkRealtimeSafety(report);
+
+			Diagnostics::Checks::Ptr mt(new Diagnostics::Checks::MethodTouchedCheck("core::peak::processFrame", { "core::peak::prepare" }, Diagnostics::Checks::Scope::Root));
+
+			Diagnostics::performDiagnostics(report, { mt });
+
+			session->errorProvider.clearUriErrors(UriError::SourceType::Diagnostics);
+
+			for (auto e : report->errors)
+			{
+				session->errorProvider.logUriError(UriError::SourceType::Diagnostics, e);
+			}
 		}
 	});
 
@@ -218,8 +234,8 @@ void SnexSessionEditor::setSourceFile(const File& file)
 	// Loading a file does not go through the editor's keystroke debounce.
 	if (auto* manager = dynamic_cast<snex::debug::SnexLanguageManager*>(
 		editor.editor.getLanguageManager()))
-		manager->diagnosticTree = snex::jit::buildDiagnosticTree(document.getAllContent(),
-			location, session->getNumChannels());
+		manager->diagnosticTree = snex::Diagnostics::buildDiagnosticTree({ document.getAllContent(),
+			location, session->getNumChannels() });
 
 	editor.setCurrentBreakline(UriError::ok());
 	fileButton.setTooltip(file.existsAsFile() ? file.getFileName() : "Load test file");

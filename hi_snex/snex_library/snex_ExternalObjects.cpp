@@ -572,7 +572,7 @@ CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instan
 			int processChannelConfig = 0;
 			int frameChannelConfig = 0;
 			
-			if (auto tree = jit::buildDiagnosticTree(code, c.getGlobalScope().getLocation(), numChannels))
+			if (auto tree = Diagnostics::buildDiagnosticTree({ code, c.getGlobalScope().getLocation(), numChannels }))
 			{
 				if (auto classTree = tree->getSubTreeWithId(instanceId, true))
 				{

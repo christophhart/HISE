@@ -336,6 +336,22 @@ UriError UriError::fail(const String& error)
 	return e;
 }
 
+UriError UriError::info(const String& message)
+{
+	UriError e;
+	e.errorMessage = message;
+	e.errorType = ErrorType::Info;
+	return e;
+}
+
+UriError UriError::warn(const String& message)
+{
+	UriError e;
+	e.errorMessage = message;
+	e.errorType = ErrorType::Warning;
+	return e;
+}
+
 UriError UriError::fromResult(const Result& r, Owner* o)
 {
 	jassert(!r.getErrorMessage().startsWith("Line"));
@@ -465,6 +481,13 @@ UriError UriError::withBaseCallstack(const UriLocation::WithExpression& rootStac
 		c.second.processorId = copy.processorId;
 	}
 
+	return copy;
+}
+
+UriError UriError::withErrorType(ErrorType e) const
+{
+	auto copy = *this;
+	copy.errorType = e;
 	return copy;
 }
 

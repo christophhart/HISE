@@ -237,6 +237,7 @@ Result SnexSession::compileFromSource()
 
 	lastResult = Result::fail(content.second);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Compilation);
+	errorProvider.clearUriErrors(hise::UriError::SourceType::Diagnostics);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Runtime);
 	reportCompilationError(lastResult.getErrorMessage());
 	return lastResult;
@@ -251,6 +252,7 @@ Result SnexSession::compile(const String& sourceSnapshot, int maximumChannels,
 	const std::function<void(jit::GlobalScope&)>& configureTransforms)
 {
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Compilation);
+	errorProvider.clearUriErrors(hise::UriError::SourceType::Diagnostics);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Runtime);
 	scope.clearDebugMessages();
 
@@ -563,6 +565,12 @@ std::map<Identifier, Callable> SnexSession::getCallables()
 	}
 
 	return map;
+}
+
+void SnexSession::checkRealtimeSafety(Diagnostics::Report::Ptr report)
+{
+	if (report != nullptr && !runtimeCallables.empty())
+		Diagnostics::checkRealtimeSafety(report, runtimeCallables);
 }
 
 void SnexSession::reportCompilationError(const String& message, UriLocationBuilder::Ptr locations)

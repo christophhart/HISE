@@ -158,6 +158,8 @@ struct UriError : public UriLocation
 
 	static UriError ok();
 	static UriError fail(const String& error);
+	static UriError info(const String& message);
+	static UriError warn(const String& message);
 	static UriError fromResult(const Result& r, Owner* owner);
 
 	bool wasOk() const;
@@ -169,6 +171,7 @@ struct UriError : public UriLocation
 
 	UriError withProcessorId(Owner* owner) const;
 	UriError withBaseCallstack(const UriLocation::WithExpression& rootStack) const;
+	UriError withErrorType(ErrorType e) const;
 	void forInvertedCallstack(const std::function<void(int, const UriLocation::WithExpression&)> & f);
 
 	ErrorType errorType = ErrorType::OK;

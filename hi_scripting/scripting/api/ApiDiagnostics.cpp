@@ -987,9 +987,11 @@ struct ScriptingObjects::ScriptSnexObject::Diagnostics : public LightweightDiagn
         bl.processorId = jp->getUriProcessorId();
         bl.uri = f.getFullPathName();
 
-        if (auto tree = snex::buildDiagnosticTree(f.loadFileAsString(), bl, 2))
+        report = snex::Diagnostics::createReport({ f.loadFileAsString(), bl, 2 });
+
+        if (report != nullptr)
         {
-            for (auto c : *tree)
+            for (auto c : *report->rootScope)
             {
                 if (Callable::isValidCallableTree(*c))
                 {
@@ -1026,6 +1028,12 @@ struct ScriptingObjects::ScriptSnexObject::Diagnostics : public LightweightDiagn
             }
         }
 
+        addDiagnostic("finalise", [](DiagnosticBase* b, const Identifier& id, const Array<var>& args)
+        {
+            auto lb = dynamic_cast<Diagnostics*>(b);
+            return lb->finalise();
+        });
+
         addDiagnostic("createCallback", [](DiagnosticBase* b, const Identifier& id, const Array<var>& args)
         {
             auto lb = dynamic_cast<Diagnostics*>(b);
@@ -1047,6 +1055,28 @@ struct ScriptingObjects::ScriptSnexObject::Diagnostics : public LightweightDiagn
             return checkArgCount(methodName, numArgs);
 
         return result;
+    }
+
+    DiagnosticResult finalise()
+    {
+        auto jp = dynamic_cast<JavascriptProcessor*>(p);
+        snex::Diagnostics::checkRealtimeSafety(this->report, jp->getRuntimeCallableList(var()));
+
+        
+
+        if (auto s = jp->getSnexSession(report->source.baseLocation))
+        {
+            s->errorProvider.clearUriErrors(UriError::SourceType::Diagnostics);
+
+            for (auto e : report->errors)
+            {
+                s->errorProvider.logUriError(UriError::SourceType::Diagnostics, e);
+            }
+        }
+
+        
+
+        return DiagnosticResult::ok();
     }
 
     DiagnosticResult checkFinalised(bool shouldBeFinalised)
@@ -1162,6 +1192,7 @@ struct ScriptingObjects::ScriptSnexObject::Diagnostics : public LightweightDiagn
     }
 
     std::map<Identifier, Callable::Signature> callableSignatures;
+    snex::Diagnostics::Report::Ptr report;
 
     struct DummyCallable: public WeakCallbackHolder::CallableObject,
                                  public ReferenceCountedObject
@@ -1189,6 +1220,8 @@ struct ScriptingObjects::ScriptSnexObject::Diagnostics : public LightweightDiagn
         }
 
     private:
+
+        
 
         SnexCallableObjectBase::RuntimeCallableList runtimeMethods;
 

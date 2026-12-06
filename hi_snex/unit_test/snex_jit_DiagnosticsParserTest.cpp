@@ -6,8 +6,283 @@ class DiagnosticsParserTest : public UnitTest
 public:
 	DiagnosticsParserTest() : UnitTest("SNEX diagnostic definition scan", "snex") {}
 
+	void testDiagnosticChecks()
+	{
+		// ======================================================================= SETUP LAMBDAS
+
+		auto printObject = [](Diagnostics::CallItem::Ptr ci, UriLocationTree::Ptr) -> UriError
+		{
+			return UriError::info(ci->object.toDebugString()).withErrorType(UriError::Info);
+		};
+
+		auto printArgs0 = [](Diagnostics::CallItem::Ptr ci, UriLocationTree::Ptr) -> UriError
+		{
+			if (isPositiveAndBelow(0, ci->args.size()))
+				return UriError::info(ci->args[0].toDebugString()).withErrorType(UriError::Info);
+
+			return UriError::fail("function doesn't have a argument 0");
+		};
+
+		auto printArgs1 = [](Diagnostics::CallItem::Ptr ci, UriLocationTree::Ptr) -> UriError
+		{
+			if (isPositiveAndBelow(1, ci->args.size()))
+				return UriError::info(ci->args[1].toDebugString());
+
+			return UriError::fail("function doesn't have a argument 1");
+		};
+
+		auto make = [&](const String& source, const Array<Diagnostics::CheckFunction>& checks, bool compile=true)
+		{
+			Diagnostics::Source s;
+			s.code = source;
+			s.baseLocation.processorId = "test";
+			s.baseLocation.uri = "embedded.h";
+			s.numChannels = 2;
+
+			if(compile)
+			{
+				GlobalScope m;
+				m.setUriClasses(nullptr, nullptr, s.baseLocation);
+				Compiler c(m);
+				auto libs = SnexObjectDatabase::parseIncludes(c, 2, s.code, false);
+				SnexObjectDatabase::registerObjects(c, 2, libs);
+				auto obj = c.compileJitObject(s.code);
+				expectEquals(c.getCompileResult().getErrorMessage(), String(), "Compilation failed");
+			}
+
+			auto rep = Diagnostics::createReport(s);
+			Diagnostics::annotateFunctionCalls(rep);
+			Diagnostics::performDiagnostics(rep, checks);
+			return rep->errors;
+		};
+
+		auto getSafetyReport = [](const String& source, const SnexCallableObjectBase::RuntimeCallableList& list)
+		{
+			Diagnostics::Source s;
+			s.code = source;
+			s.baseLocation.processorId = "test";
+			s.baseLocation.uri = "embedded.h";
+			s.numChannels = 2;
+
+			auto rep = Diagnostics::createReport(s);
+			Diagnostics::annotateFunctionCalls(rep);
+			Diagnostics::checkRealtimeSafety(rep, list);
+			return rep->errors;
+		};
+
+		auto expectOK = [this](const Array<UriError>& list, const String& error)
+		{
+			expect(list.isEmpty(), "not empty");
+			expectEquals(list.getFirst().errorMessage, String(), error);
+		};
+
+		auto expect1 = [this](const Array<UriError>& list, const String& expectedMessage, const String& error)
+		{
+			expectEquals(list.size(), 1, "not a single diagnostic");
+			expect(list[0].errorType == UriError::Info, "not a Info item");
+			expectEquals(list[0].errorMessage, expectedMessage, error);
+		};
+
+		auto expect1Fail = [this](const Array<UriError>& list, const String& expectedMessage, const String& error)
+		{
+			expectEquals(list.size(), 1, "not a single diagnostic");
+			expect(list[0].errorType == UriError::Error, "not a Error item");
+			expectEquals(list[0].errorMessage, expectedMessage, error);
+		};
+
+		auto expect1Warning = [this](const Array<UriError>& list, const String& expectedMessage, const String& error)
+		{
+			expectEquals(list.size(), 1, "not a single diagnostic");
+			expect(list[0].errorType == UriError::Warning, "not a Warning item");
+			expectEquals(list[0].errorMessage, expectedMessage, error);
+		};
+
+		auto expect2 = [this](const Array<UriError>& list, const String& e1, const String& e2, const String& error)
+		{
+			expectEquals(list.size(), 2, "not two diagnostics");
+			expect(list[0].errorType == UriError::Info, "first error not a Info item");
+			expect(list[1].errorType == UriError::Info, "second error not a Info item");
+			expectEquals(list[0].errorMessage, e1, error);
+			expectEquals(list[1].errorMessage, e2, error);
+		};
+
+		// ================================================================================= TEST CODE
+
+		using DP = Diagnostics::Checks::Ptr;
+
+
+
+
+
+		beginTest("testing function call diagnostic check system");
+
+		{
+			auto list = make("PrepareSpecs ps; int main(){ return ps.test(); }", { printObject }, false);
+			expect1(list, "id:ps|type:PrepareSpecs|func:test", "single object");
+		}
+
+		{
+			auto list = make("span<PrepareSpecs, 3> data; int main() { return data[0].test(); }", { printObject }, false);
+			expect1(list, "id:data[0]|type:PrepareSpecs|func:test", "object in span");
+		}
+
+		{
+			auto list = make("#include <core>\ncore::peak obj; void main() { span<float, 2> data = { 1.0f }; obj.processFrame(data); }",
+				{ printObject, printArgs0 });
+
+			expect2(list, "id:obj|type:core::peak|func:processFrame",
+				"id:data|type:span<float, 2>",
+				"core::peak::processFrame resolution");
+		}
+
+		{
+			auto list = make("ProcessData<2> pd; void main() { pd.process(125); }", { printObject, printArgs0 }, false);
+			expect2(list, "id:pd|type:ProcessData<2>|func:process",
+				"id:125|type:int",
+				"templated data && immediate args");
+		}
+
+		{
+			auto list = make("int x = 90; float testFunction(int value) { return 0.0f; } int main(){ return (int)testFunction(x); }", { printObject, printArgs0 });
+
+			expect2(list, "func:testFunction",
+				"id:x|type:int",
+				"auto expression & free function");
+		}
+
+		{
+			auto s = Diagnostics::Checks::Scope::Inner;
+			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset", "sfloat::unknown" }, s));
+			auto list = make("sfloat data; int main(){ data.reset(); data.get(); return 0; }", { mt->createCheck() });
+			expect1Warning(list, "sfloat::get - missing function call(s) for data: sfloat::unknown", "noice");
+		}
+
+		{
+			auto s = Diagnostics::Checks::Scope::Root;
+			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
+			auto list = make("sfloat data; void a(){ data.reset(); data.get(); }", { mt->createCheck() });
+			expectOK(list, "method touched across two functions");
+		}
+
+		{
+			auto s = Diagnostics::Checks::Scope::Function;
+			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
+			auto list = make("sfloat data; void a(){ data.get(); data.reset(); }", { mt->createCheck() });
+			expect1Warning(list, "sfloat::get - missing function call(s) for data: sfloat::reset", "inverse order fires warning&");
+		}
+
+		{
+			auto s = Diagnostics::Checks::Scope::Root;
+			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
+			auto list = make("sfloat data; void a(){ data.reset(); } void b(){ data.get(); }", { mt->createCheck() });
+			expectOK(list, "method touched across two functions");
+		}
+
+		{
+			auto s = Diagnostics::Checks::Scope::Root;
+			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::reset", { "sfloat::get" }, s));
+			auto list = make("sfloat data; void a(){ data.reset(); } void b(){ data.get(); }", { mt->createCheck() });
+			expectOK(list, "method touched across two functions inverted");
+		}
+
+		{
+			auto s = Diagnostics::Checks::Scope::Root;
+			DP mt(new Diagnostics::Checks::MethodTouchedCheck("core::peak::processFrame", { "core::peak::prepare" }, s));
+			auto list = make("#include <core>\n"
+					          "core::peak obj; span<float, 2> d = { 1.0f }; PrepareSpecs ps;"
+							  "void b(){ obj.prepare(ps); }"
+				              "void a(){ obj.processFrame(d); } ",
+							  { mt->createCheck() });
+			
+			expectOK(list, "method touched across two functions");
+		}
+
+		{
+			auto s = Diagnostics::Checks::Scope::Root;
+			DP mt(new Diagnostics::Checks::MethodTouchedCheck("core::peak::processFrame", { "core::peak::prepare" }, s));
+			auto list = make("#include <core>\n"
+							 "core::peak obj; span<float, 2> d = { 1.0f }; PrepareSpecs ps;"
+							 "void a(){ obj.processFrame(d); }"
+							 "void b(){ obj.prepare(ps); } ",
+							 { mt->createCheck() });
+
+			expectOK(list, "prepare detected in another function call");
+		}
+
+		{
+			auto s = Diagnostics::Checks::Scope::Function;
+			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
+			auto list = make("sfloat data; void a(){ data.reset(); } void b(){ data.get(); }", { mt->createCheck() });
+			expect1Warning(list, "sfloat::get - missing function call(s) for data: sfloat::reset", "function scope works");
+		}
+
+		
+		{
+			auto s = Diagnostics::Checks::Scope::Inner;
+			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
+			auto list = make("sfloat data; sfloat data2; void test(){ data.reset(); data2.get(); }", { mt->createCheck() });
+			expect1Warning(list, "sfloat::get - missing function call(s) for data2: sfloat::reset", "check for individual objects");
+		}
+
+		{
+			auto s = Diagnostics::Checks::Scope::Inner;
+			DP mt(new Diagnostics::Checks::UsedByOtherFunctionCall("ExternalData::referBlockTo", "DataReadLock::DataReadLock", 0, s));
+			auto list = make("ExternalData ed; block bl; void test() { auto sl = DataReadLock(ed); ed.referBlockTo(bl, 0); }", { mt->createCheck() });
+			expectOK(list, "DataReadLock constructor touched");
+		}
+
+		{
+			auto s = Diagnostics::Checks::Scope::Inner;
+			DP mt(new Diagnostics::Checks::UsedByOtherFunctionCall("ExternalData::referBlockTo", "DataReadLock::DataReadLock", 0, s));
+			auto list = make("ExternalData ed; block bl; void test() { ed.referBlockTo(bl, 0); auto sl = DataReadLock(ed); }", { mt->createCheck() });
+			expect1Warning(list, "ExternalData::referBlockTo - missing function call(s) for ed: DataReadLock::DataReadLock", "reversed order fires");
+		}
+
+		{
+			auto s = Diagnostics::Checks::Scope::Inner;
+			DP mt(new Diagnostics::Checks::UsedByOtherFunctionCall("ExternalData::referBlockTo", "DataReadLock::DataReadLock", 0, s));
+			auto list = make("ExternalData ed; block bl; void test() { { auto sl = DataReadLock(ed); } ed.referBlockTo(bl, 0); }", { mt->createCheck() });
+			expect1Warning(list, "ExternalData::referBlockTo - missing function call(s) for ed: DataReadLock::DataReadLock", "inner scope still fires");
+		}
+
+		{
+
+			SnexCallableObjectBase::RuntimeCallableList runtimeList;
+
+			SnexCallableObjectBase::RuntimeCallable rb;
+			rb.classId = "Unsafe";
+			rb.methodName = "call";
+			rb.realtimeSafe = false;
+
+			runtimeList.push_back(rb);
+
+			SnexCallableObjectBase::RuntimeCallable rb2;
+			rb2.classId = "Safe";
+			rb2.methodName = "call";
+			rb2.realtimeSafe = true;
+
+			runtimeList.push_back(rb2);
+
+			auto list = getSafetyReport("int x = 90; void reset() { Unsafe.call(); } void handleHiseEvent() { Safe.call(); }", runtimeList);
+
+			expectEquals(list.size(), 1, "must contain a warning");
+			expectEquals(list.getFirst().errorMessage, String("unsafe call any Unsafe.call()"));
+
+			auto cs = list.getFirst().callstack;
+			if (!cs.empty())
+			{
+				expectEquals(cs[0].first, String("reset"), "unsafe call name");
+				expectEquals(cs[0].second.charIndex, 12, "begining of `void reset()`");
+			}
+
+		}
+
+	}
+
 	void runTest() override
 	{
+		testDiagnosticChecks();
+
 		hise::UriLocation base;
 		base.processorId = "diagnostics-test";
 		base.uri = "test.snex";
@@ -18,7 +293,7 @@ public:
 			 *  Scenario: The next statement ends at an incomplete member expression.
 			 *  Expected: Both definitions retain their types without compiling.
 			 */
-			auto tree = buildDiagnosticTree("void process(HiseEvent& e) { int value = 1; e.", base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ "void process(HiseEvent& e) { int value = 1; e.", base, 2 });
 			auto function = tree->getSubTreeWithId("process", true);
 			expect(function != nullptr);
 			if (function != nullptr)
@@ -44,7 +319,7 @@ public:
 			 *  Scenario: Inspect its node after buildDiagnosticTree returns.
 			 *  Expected: The tree's typeInfo property owns the complex type.
 			 */
-			auto tree = buildDiagnosticTree("void process(ProcessData<2>& data) {}", base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ "void process(ProcessData<2>& data) {}", base, 2 });
 			auto parameter = tree->getSubTreeWithId("data", true);
 			expect(parameter != nullptr);
 			if (parameter != nullptr)
@@ -64,8 +339,8 @@ public:
 			 *  Expected: HiseEvent's registered method is offered without compiling.
 			 */
 			String source = "void process(HiseEvent& e) { e.getN";
-			auto tree = buildDiagnosticTree(source, base, 2);
-			auto symbols = resolveDiagnosticSymbols(tree, tree->closeLocation, "e.getN");
+			auto tree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
+			auto symbols = Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "e.getN");
 			bool found = false;
 			for (const auto& symbol : symbols)
 				found |= symbol.name == "getNoteNumber" && symbol.isFunction;
@@ -87,9 +362,9 @@ public:
 
 			for (const auto& c : cases)
 			{
-				auto tree = buildDiagnosticTree(c.source, base, 2);
+				auto tree = Diagnostics::buildDiagnosticTree({c.source, base, 2});
 				bool found = false;
-				for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, c.expression))
+				for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, c.expression))
 					found |= symbol.name == c.expected;
 				expect(found, c.expected);
 			}
@@ -103,14 +378,14 @@ public:
 			 */
 			String source = "template <int NV> struct Something { void dudel() { "
 				"PrepareSpecs ps; ps.sam";
-			auto tree = buildDiagnosticTree(source, base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
 			auto st = tree->getSubTreeWithId("Something", true);
 			expect(st != nullptr);
 			if (st != nullptr)
 				expect(st->category == Identifier("struct"));
 			expect(tree->getSubTreeWithId("ps", true) != nullptr);
 			bool found = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "ps.sam"))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "ps.sam"))
 				found |= symbol.name == "sampleRate";
 			expect(found);
 		}
@@ -122,10 +397,10 @@ public:
 			 *  Expected: The local is visible without template substitution.
 			 */
 			String source = "template <typename T> someMethod() { sfloat data; data.set";
-			auto tree = buildDiagnosticTree(source, base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
 			expect(tree->getSubTreeWithId("data", true) != nullptr);
 			bool found = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "data.set"))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "data.set"))
 				found |= symbol.name == "set";
 			expect(found);
 		}
@@ -138,10 +413,10 @@ public:
 			 */
 			String source = "template <typename T> struct Holder { T process(T value) { "
 				"sfloat data; data.set";
-			auto tree = buildDiagnosticTree(source, base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
 			expect(tree->getSubTreeWithId("data", true) != nullptr);
 			bool found = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "data.set"))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "data.set"))
 				found |= symbol.name == "set";
 			expect(found);
 		}
@@ -172,8 +447,8 @@ public:
 			 *  Expected: The registered toFrameData method is offered.
 			 */
 			String source = "void process(ProcessData<2>& data) { data.toFrame";
-			auto tree = buildDiagnosticTree(source, base, 2);
-			auto symbols = resolveDiagnosticSymbols(tree, tree->closeLocation, "data.toFrame");
+			auto tree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
+			auto symbols = Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "data.toFrame");
 			bool found = false;
 			for (const auto& symbol : symbols)
 				found |= symbol.name == "toFrameData" && symbol.isFunction;
@@ -212,7 +487,7 @@ public:
 			 */
 			String source = "struct Obj { public: int something = 90; private: double hidden = 1.0; "
 				"int secret() { return 1; } }; void f(Obj obj) { obj.";
-			auto tree = buildDiagnosticTree(source, base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
 			auto hidden = tree->getSubTreeWithId("hidden", true);
 			expect(hidden != nullptr);
 			if (hidden != nullptr)
@@ -220,7 +495,7 @@ public:
 				(int)NamespaceHandler::Visibility::Private);
 			bool foundPublic = false;
 			bool foundPrivate = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "obj."))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "obj."))
 			{
 				foundPublic |= symbol.name == "something";
 				foundPrivate |= symbol.name == "hidden" || symbol.name == "secret";
@@ -234,16 +509,16 @@ public:
 			 *  Scenario: Request all members of typed parameters.
 			 *  Expected: Public members remain, private fields are omitted.
 			 */
-			auto tree = buildDiagnosticTree("void f(DataReadLock lock, ExternalData data) { lock.", base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ "void f(DataReadLock lock, ExternalData data) { lock.", base, 2 });
 			bool isLocked = false;
 			bool internalLock = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "lock."))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "lock."))
 			{
 				isLocked |= symbol.name == "isLocked";
 				internalLock |= symbol.name == "holdsLock" || symbol.name == "complexDataPtr";
 			}
 			expect(isLocked && !internalLock);
-			expect(resolveDiagnosticSymbols(tree, tree->closeLocation, "data.isXYZAudioData").isEmpty());
+			expect(Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "data.isXYZAudioData").isEmpty());
 		}
 
 		beginTest("ProcessData raw pointer is private in the type registry");
@@ -252,7 +527,7 @@ public:
 			 *  Scenario: Resolve members on a typed parameter.
 			 *  Expected: numSamples is visible; data is private in the registry and hidden.
 			 */
-			auto tree = buildDiagnosticTree("void f(ProcessData<2>& pd) { pd.", base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ "void f(ProcessData<2>& pd) { pd.", base, 2 });
 			auto pd = tree->getSubTreeWithId("pd", true);
 			expect(pd != nullptr);
 			if (pd != nullptr)
@@ -265,7 +540,7 @@ public:
 
 			bool samples = false;
 			bool rawData = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "pd."))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "pd."))
 			{
 				samples |= symbol.name == "numSamples";
 				rawData |= symbol.name == "data";
@@ -281,11 +556,11 @@ public:
 			 */
 			String source = "class Obj { int hidden; public: int shown; }; "
 				"void f(Obj obj) { obj.";
-			auto tree = buildDiagnosticTree(source, base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({source, base, 2});
 			expect(tree->getSubTreeWithId("hidden", true) != nullptr);
 			bool shown = false;
 			bool hidden = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "obj."))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "obj."))
 			{
 				shown |= symbol.name == "shown";
 				hidden |= symbol.name == "hidden";
@@ -302,17 +577,17 @@ public:
 			String source = "struct Other { static const int value = 90; int variable; "
 				"static int getValue() { return value; } }; "
 				"struct X { int method() { return Other::va";
-			auto tree = buildDiagnosticTree(source, base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({source, base, 2});
 			auto cursor = tree->closeLocation;
-			auto values = resolveDiagnosticSymbols(tree, cursor, "Other::va");
+			auto values = Diagnostics::resolveDiagnosticSymbols(tree, cursor, "Other::va");
 			expectEquals(values.size(), 1);
 			if (!values.isEmpty())
 			{
 				expectEquals(values[0].node->id.toString(), String("value"));
 				expect(values[0].type.getType() == Types::ID::Integer);
 			}
-			expect(resolveDiagnosticSymbols(tree, cursor, "Other::var").isEmpty());
-			expectEquals(resolveDiagnosticSymbols(tree, cursor, "Other::get").size(), 1);
+			expect(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "Other::var").isEmpty());
+			expectEquals(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "Other::get").size(), 1);
 		}
 
 		beginTest("Nested namespace qualification and explicit root");
@@ -324,13 +599,13 @@ public:
 			String source = "namespace N { int setting = 1; "
 				"struct Other { static const int value = 90; int instance; }; "
 				"struct X { int method() { return Other::va";
-			auto tree = buildDiagnosticTree(source, base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({source, base, 2});
 			auto cursor = tree->closeLocation;
-			expectEquals(resolveDiagnosticSymbols(tree, cursor, "Other::va").size(), 1);
-			expectEquals(resolveDiagnosticSymbols(tree, cursor, "N::Other::va").size(), 1);
-			expectEquals(resolveDiagnosticSymbols(tree, cursor, "::N::Other::va").size(), 1);
-			expect(resolveDiagnosticSymbols(tree, cursor, "::Other::va").isEmpty());
-			expectEquals(resolveDiagnosticSymbols(tree, cursor, "N::set").size(), 1);
+			expectEquals(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "Other::va").size(), 1);
+			expectEquals(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "N::Other::va").size(), 1);
+			expectEquals(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "::N::Other::va").size(), 1);
+			expect(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "::Other::va").isEmpty());
+			expectEquals(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "N::set").size(), 1);
 		}
 
 		beginTest("Relative and root-qualified types with the same name");
@@ -342,10 +617,10 @@ public:
 			String source = "struct Other { static const int rootValue = 1; }; "
 				"namespace N { struct Other { static const int nestedValue = 2; }; "
 				"struct X { int method() { return Other::";
-			auto tree = buildDiagnosticTree(source, base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({source, base, 2});
 			auto cursor = tree->closeLocation;
-			auto relative = resolveDiagnosticSymbols(tree, cursor, "Other::");
-			auto absolute = resolveDiagnosticSymbols(tree, cursor, "::Other::");
+			auto relative = Diagnostics::resolveDiagnosticSymbols(tree, cursor, "Other::");
+			auto absolute = Diagnostics::resolveDiagnosticSymbols(tree, cursor, "::Other::");
 			expectEquals(relative.size(), 1);
 			expectEquals(absolute.size(), 1);
 			if (!relative.isEmpty())
@@ -362,11 +637,11 @@ public:
 			 */
 			String source = "struct Outer { int outerValue; "
 				"struct Inner { int innerValue; int method(Inner other) { other.innerValue; innerV";
-			auto tree = buildDiagnosticTree(source, base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
 			auto cursor = tree->closeLocation;
-			expectEquals(resolveDiagnosticSymbols(tree, cursor, "other.innerV").size(), 1);
-			expectEquals(resolveDiagnosticSymbols(tree, cursor, "innerV").size(), 1);
-			expect(resolveDiagnosticSymbols(tree, cursor, "outerV").isEmpty());
+			expectEquals(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "other.innerV").size(), 1);
+			expectEquals(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "innerV").size(), 1);
+			expect(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "outerV").isEmpty());
 		}
 
 		beginTest("Local shadowing and declaration order");
@@ -376,21 +651,21 @@ public:
 			 *  Expected: Nearest preceding declarations win, future locals stay hidden.
 			 */
 			String source = "void f() { int value; { float value; value; } value; int future; }";
-			auto tree = buildDiagnosticTree(source, base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
 			auto inner = tree->closeLocation;
 			inner.charIndex = source.indexOf("value; }") + 2;
-			auto innerValue = resolveDiagnosticSymbols(tree, inner, "value");
+			auto innerValue = Diagnostics::resolveDiagnosticSymbols(tree, inner, "value");
 			expectEquals(innerValue.size(), 1);
 			if (!innerValue.isEmpty())
 				expect(innerValue[0].type.getType() == Types::ID::Float);
 
 			auto outer = tree->closeLocation;
 			outer.charIndex = source.indexOf("} value;") + 4;
-			auto outerValue = resolveDiagnosticSymbols(tree, outer, "value");
+			auto outerValue = Diagnostics::resolveDiagnosticSymbols(tree, outer, "value");
 			expectEquals(outerValue.size(), 1);
 			if (!outerValue.isEmpty())
 				expect(outerValue[0].type.getType() == Types::ID::Integer);
-			expect(resolveDiagnosticSymbols(tree, outer, "future").isEmpty());
+			expect(Diagnostics::resolveDiagnosticSymbols(tree, outer, "future").isEmpty());
 		}
 
 		beginTest("Resolver rejects a tree from another source");
@@ -399,10 +674,10 @@ public:
 			 *  Scenario: Query it from an editor showing a different file.
 			 *  Expected: No symbols from the previous source are returned.
 			 */
-			auto tree = buildDiagnosticTree("int previous;", base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ "int previous;", base, 2 });
 			auto cursor = tree->closeLocation;
 			cursor.uri = "other.snex";
-			expect(resolveDiagnosticSymbols(tree, cursor, "previous").isEmpty());
+			expect(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "previous").isEmpty());
 		}
 
 		beginTest("Using aliases preserve external and source-defined member types");
@@ -411,15 +686,15 @@ public:
 			 *  Scenario: Complete a typed alias variable and an auto copy.
 			 *  Expected: Both aliases resolve to the original complex types.
 			 */
-			auto tree = buildDiagnosticTree("using MyType = PrepareSpecs; MyType mt; "
+			auto tree = Diagnostics::buildDiagnosticTree({ "using MyType = PrepareSpecs; MyType mt; "
 				"struct Obj { int value; }; using Local = Obj; "
-				"void f(Local obj) { auto copy = obj; copy.", base, 2);
+				"void f(Local obj) { auto copy = obj; copy.", base, 2 });
 			bool sampleRate = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "mt.sa"))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "mt.sa"))
 				sampleRate |= symbol.name == "sampleRate";
 			expect(sampleRate);
 			bool value = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "copy.va"))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "copy.va"))
 				value |= symbol.name == "value";
 			expect(value);
 			expect(tree->getSubTreeWithId("MyType", true) != nullptr);
@@ -431,16 +706,16 @@ public:
 			 *  Scenario: Infer FrameProcessor from ProcessData<NC> in each body.
 			 *  Expected: Both receivers have FrameProcessor<1> members.
 			 */
-			auto methodTree = buildDiagnosticTree("template <int NC> void process(ProcessData<NC>& pd) "
-				"{ auto fd = pd.toFrameData(); fd.", base, 2);
+			auto methodTree = Diagnostics::buildDiagnosticTree({ "template <int NC> void process(ProcessData<NC>& pd) "
+				"{ auto fd = pd.toFrameData(); fd.", base, 2 });
 			bool next = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(methodTree, methodTree->closeLocation, "fd.ne"))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(methodTree, methodTree->closeLocation, "fd.ne"))
 				next |= symbol.name == "next";
 			expect(next);
-			auto classTree = buildDiagnosticTree("template <int NC> struct Holder { ProcessData<NC> pd; "
-				"void f() { auto fd = pd.toFrameData(); fd.", base, 2);
+			auto classTree = Diagnostics::buildDiagnosticTree({ "template <int NC> struct Holder { ProcessData<NC> pd; "
+				"void f() { auto fd = pd.toFrameData(); fd.", base, 2 });
 			next = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(classTree, classTree->closeLocation, "fd.ne"))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(classTree, classTree->closeLocation, "fd.ne"))
 				next |= symbol.name == "next";
 			expect(next);
 		}
@@ -451,12 +726,12 @@ public:
 			 *  Scenario: Complete Derived and Leaf receivers and infer an inherited field.
 			 *  Expected: Public ancestor fields and derived fields remain available.
 			 */
-			auto tree = buildDiagnosticTree("struct Base { private: int hidden; public: int x; }; "
+			auto tree = Diagnostics::buildDiagnosticTree({ "struct Base { private: int hidden; public: int x; }; "
 				"class Derived : public Base { public: int value; }; "
 				"struct Leaf : Derived { int leaf; }; "
-				"void f(Derived dd, Leaf ll) { auto result = dd.x; ll.", base, 2);
+				"void f(Derived dd, Leaf ll) { auto result = dd.x; ll.", base, 2 });
 			bool value = false, inherited = false, hidden = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "dd."))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "dd."))
 			{
 				value |= symbol.name == "value";
 				inherited |= symbol.name == "x";
@@ -464,11 +739,11 @@ public:
 			}
 			expect(value && inherited && !hidden);
 			bool leaf = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "ll."))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "ll."))
 				leaf |= symbol.name == "leaf";
 			expect(leaf);
 			bool x = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "ll.x"))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "ll.x"))
 				x |= symbol.name == "x";
 			expect(x);
 			auto result = tree->getSubTreeWithId("result", true);
@@ -483,11 +758,11 @@ public:
 			 *  Scenario: Query that field on a derived instance.
 			 *  Expected: The hidden base field is not exposed by autocomplete.
 			 */
-			auto tree = buildDiagnosticTree("struct Base { int x; }; "
+			auto tree = Diagnostics::buildDiagnosticTree({ "struct Base { int x; }; "
 				"struct Derived : Base { private: int x; public: int value; }; "
-				"void f(Derived dd) { dd.", base, 2);
+				"void f(Derived dd) { dd.", base, 2 });
 			bool value = false, x = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "dd."))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "dd."))
 			{
 				value |= symbol.name == "value";
 				x |= symbol.name == "x";
@@ -504,7 +779,7 @@ public:
 			String source = "void process(ProcessData<2>& data) { "
 				"auto fd = data.toFrameData(); auto second = fd; "
 				"auto index = data.toFrameData().frameIndex; second.";
-			auto tree = buildDiagnosticTree(source, base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
 			auto fd = tree->getSubTreeWithId("fd", true);
 			auto second = tree->getSubTreeWithId("second", true);
 			auto index = tree->getSubTreeWithId("index", true);
@@ -519,7 +794,7 @@ public:
 				expectEquals(index->data->getProperty("typeInfo").toString(), String("int"));
 			}
 			bool next = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "second."))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "second."))
 				next |= symbol.name == "next" && symbol.isFunction;
 			expect(next);
 		}
@@ -534,7 +809,7 @@ public:
 				"void f(Obj obj, span<span<Obj, 2>, 3>& grid) { "
 				"auto n = obj.get().value; auto element = grid[0][1]; "
 				"auto copy = element; copy.";
-			auto tree = buildDiagnosticTree(source, base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
 			auto n = tree->getSubTreeWithId("n", true);
 			auto element = tree->getSubTreeWithId("element", true);
 			auto copy = tree->getSubTreeWithId("copy", true);
@@ -546,7 +821,7 @@ public:
 				expect(copy->data->hasProperty("typeInfo"));
 			}
 			bool value = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "copy."))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "copy."))
 				value |= symbol.name == "value";
 			expect(value);
 		}
@@ -557,7 +832,7 @@ public:
 			 *  Scenario: Index the process data and then index its channel block.
 			 *  Expected: The nested expression has a float element type.
 			 */
-			auto tree = buildDiagnosticTree("void f(ProcessData<2>& pd) { auto sample = pd[0][1]; }", base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ "void f(ProcessData<2>& pd) { auto sample = pd[0][1]; }", base, 2 });
 			auto sample = tree->getSubTreeWithId("sample", true);
 			expect(sample != nullptr);
 			if (sample != nullptr)
@@ -574,7 +849,7 @@ public:
 				"Obj get(float x) { return Obj(); } int value; }; "
 				"void f(Obj obj) { auto unknown = obj.get(1); "
 				"auto arithmetic = obj.value + 1; auto known = obj; known.";
-			auto tree = buildDiagnosticTree(source, base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
 			auto unknown = tree->getSubTreeWithId("unknown", true);
 			auto arithmetic = tree->getSubTreeWithId("arithmetic", true);
 			expect(unknown != nullptr && arithmetic != nullptr);
@@ -584,7 +859,7 @@ public:
 				expect(!arithmetic->data->hasProperty("typeInfo"));
 			}
 			bool value = false;
-			for (const auto& symbol : resolveDiagnosticSymbols(tree, tree->closeLocation, "known."))
+			for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "known."))
 				value |= symbol.name == "value";
 			expect(value);
 		}
@@ -648,7 +923,7 @@ public:
 			mcl::TextDocument text(code);
 			GlobalScope scope;
 			debug::SnexLanguageManager manager(code, scope);
-			manager.diagnosticTree = buildDiagnosticTree(source, base, 2);
+			manager.diagnosticTree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
 			mcl::TokenCollection tokens(mcl::LanguageIds::SNEX);
 			manager.addTokenProviders(&tokens);
 
@@ -676,7 +951,7 @@ public:
 			code.replaceAllContent(source);
 			GlobalScope scope;
 			debug::SnexLanguageManager manager(code, scope);
-			manager.diagnosticTree = buildDiagnosticTree(source, base, 2);
+			manager.diagnosticTree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
 			mcl::TokenCollection tokens(mcl::LanguageIds::SNEX);
 			manager.addTokenProviders(&tokens);
 
@@ -712,7 +987,7 @@ public:
 			code.replaceAllContent(source);
 			GlobalScope scope;
 			debug::SnexLanguageManager manager(code, scope);
-			manager.diagnosticTree = buildDiagnosticTree(source, base, 2);
+			manager.diagnosticTree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
 			mcl::TokenCollection tokens(mcl::LanguageIds::SNEX);
 			manager.addTokenProviders(&tokens);
 			auto suggestions = tokens.getTokens(manager.diagnosticTree->closeLocation, "Other::");
@@ -744,7 +1019,7 @@ public:
 			mcl::TextDocument text(code);
 			GlobalScope scope;
 			debug::SnexLanguageManager manager(code, scope);
-			manager.diagnosticTree = buildDiagnosticTree(source, base, 2);
+			manager.diagnosticTree = Diagnostics::buildDiagnosticTree({ source, base, 2 });
 			mcl::TokenCollection tokens(mcl::LanguageIds::SNEX);
 			manager.addTokenProviders(&tokens);
 
@@ -771,7 +1046,7 @@ public:
 			 *  Scenario: Run the definition scan on an unsaved editor snapshot.
 			 *  Expected: The valid declaration remains available.
 			 */
-			auto tree = buildDiagnosticTree("void process() { int value = 1; ProcessData<", base, 2);
+			auto tree = Diagnostics::buildDiagnosticTree({ "void process() { int value = 1; ProcessData<", base, 2 });
 			expect(tree->getSubTreeWithId("value", true) != nullptr);
 		}
 	}
