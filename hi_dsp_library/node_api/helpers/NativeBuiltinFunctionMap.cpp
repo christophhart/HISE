@@ -1,11 +1,46 @@
+/*  ===========================================================================
+*
+*   This file is part of HISE.
+*   Copyright 2026 Christoph Hart
+*
+*   HISE is free software: you can redistribute it and/or modify
+*   it under the terms of the GNU General Public License as published by
+*   the Free Software Foundation, either version 3 of the License, or
+*   (at your option) any later version.
+*
+*   HISE is distributed in the hope that it will be useful,
+*   but WITHOUT ANY WARRANTY; without even the implied warranty of
+*   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+*   GNU General Public License for more details.
+*
+*   You should have received a copy of the GNU General Public License
+*   along with HISE.  If not, see <http://www.gnu.org/licenses/>.
+*
+*   Commercial licences for using HISE in a closed source project are
+*   available on request. Please visit the project's website to get more
+*   information about commercial licensing:
+*
+*   http://www.hartinstruments.net/hise/
+*
+*   HISE is based on the JUCE library,
+*   which also must be licensed for commercial applications:
+*
+*   http://www.juce.com
+*
+*   ===========================================================================
+*/
+
 namespace scriptnode
 {
+using namespace juce;
+using namespace hise;
 
 void NativeBuiltinFunctionMap::registerStandardFunctions()
 {
-	const auto add = [this](const juce::String& label, void* pointer)
+	const auto add = [this](const String& label, void* pointer)
 	{
 		auto result = entries.emplace(label, pointer);
+
 		jassert(result.second || result.first->second == pointer);
 	};
 
@@ -31,12 +66,12 @@ void NativeBuiltinFunctionMap::registerStandardFunctions()
 	add("HiseEvent_setNoteNumber_vi", (void*)NativeHiseEventWrappers::setNoteNumber);
 	add("HiseEvent_setVelocity_vi", (void*)NativeHiseEventWrappers::setVelocity);
 
-#define REGISTER_RAMP(name, type, code) \
-	add(name "_advance_" code, (void*)snex::NativeRampWrappers<type>::advance); \
-	add(name "_get_" code, (void*)snex::NativeRampWrappers<type>::get); \
-	add(name "_isActive_i", (void*)snex::NativeRampWrappers<type>::isActive); \
-	add(name "_prepare_vdd", (void*)snex::NativeRampWrappers<type>::prepare); \
-	add(name "_reset_v", (void*)snex::NativeRampWrappers<type>::reset); \
+#define REGISTER_RAMP(name, type, code)                                                                                \
+	add(name "_advance_" code, (void*)snex::NativeRampWrappers<type>::advance);                                        \
+	add(name "_get_" code, (void*)snex::NativeRampWrappers<type>::get);                                                \
+	add(name "_isActive_i", (void*)snex::NativeRampWrappers<type>::isActive);                                          \
+	add(name "_prepare_vdd", (void*)snex::NativeRampWrappers<type>::prepare);                                          \
+	add(name "_reset_v", (void*)snex::NativeRampWrappers<type>::reset);                                                \
 	add(name "_set_v" code, (void*)snex::NativeRampWrappers<type>::set);
 
 	REGISTER_RAMP("sfloat", float, "f")
@@ -61,10 +96,10 @@ void NativeBuiltinFunctionMap::registerStandardFunctions()
 	add("ExternalFunction_ping_vi", (void*)snex::NativeExternalFunctionWrappers::ping<int>);
 	add("ExternalFunction_ping_vp", (void*)snex::NativeExternalFunctionWrappers::pingVoid);
 
-#define MATH_1(T, C, N) add("Math_" #N "_" C C, (void*)static_cast<T(*)(T)>(snex::hmath::N));
-#define MATH_2(T, C, N) add("Math_" #N "_" C C C, (void*)static_cast<T(*)(T, T)>(snex::hmath::N));
-#define MATH_3(T, C, N) add("Math_" #N "_" C C C C, (void*)static_cast<T(*)(T, T, T)>(snex::hmath::N));
-#define MATH_PRED(T, C, N) add("Math_" #N "_i" C, (void*)static_cast<int(*)(T)>(snex::hmath::N));
+#define MATH_1(T, C, N) add("Math_" #N "_" C C, (void*)static_cast<T (*)(T)>(snex::hmath::N));
+#define MATH_2(T, C, N) add("Math_" #N "_" C C C, (void*)static_cast<T (*)(T, T)>(snex::hmath::N));
+#define MATH_3(T, C, N) add("Math_" #N "_" C C C C, (void*)static_cast<T (*)(T, T, T)>(snex::hmath::N));
+#define MATH_PRED(T, C, N) add("Math_" #N "_i" C, (void*)static_cast<int (*)(T)>(snex::hmath::N));
 
 	add("Math_peak_fp", (void*)snex::hmath::peakStatic);
 
@@ -75,30 +110,27 @@ void NativeBuiltinFunctionMap::registerStandardFunctions()
 	MATH_2(int, "i", wrap)
 	MATH_3(int, "i", range)
 
-#define MATH_REAL(T, C) \
-	MATH_1(T, C, sin) MATH_1(T, C, asin) MATH_1(T, C, cos) MATH_1(T, C, acos) \
-	MATH_1(T, C, sinh) MATH_1(T, C, cosh) MATH_1(T, C, tan) MATH_1(T, C, tanh) \
-	MATH_1(T, C, atan) MATH_1(T, C, atanh) MATH_1(T, C, log) MATH_1(T, C, log10) \
-	MATH_1(T, C, exp) MATH_1(T, C, sqr) MATH_1(T, C, sqrt) MATH_1(T, C, ceil) \
-	MATH_1(T, C, floor) MATH_1(T, C, round) MATH_1(T, C, sanitize) \
-	MATH_1(T, C, fastsin) MATH_1(T, C, fastsinh) MATH_1(T, C, fastcos) \
-	MATH_1(T, C, fastcosh) MATH_1(T, C, fasttanh) MATH_1(T, C, fasttan) \
-	MATH_1(T, C, fastexp) MATH_1(T, C, db2gain) MATH_1(T, C, gain2db) \
-	MATH_1(T, C, sign) MATH_1(T, C, abs) MATH_1(T, C, sig2mod) \
-	MATH_1(T, C, mod2sig) \
-	MATH_PRED(T, C, isinf) MATH_PRED(T, C, isnan) \
-	MATH_2(T, C, pow) MATH_2(T, C, fmod) MATH_2(T, C, min) \
-	MATH_2(T, C, max) MATH_2(T, C, wrap) \
-	MATH_3(T, C, map) MATH_3(T, C, norm) MATH_3(T, C, range) \
-	MATH_3(T, C, smoothstep)
+#define MATH_REAL(T, C)                                                                                                \
+	MATH_1(T, C, sin)                                                                                                  \
+	MATH_1(T, C, asin)                                                                                                 \
+	MATH_1(T, C, cos) MATH_1(T, C, acos) MATH_1(T, C, sinh) MATH_1(T, C, cosh) MATH_1(T, C, tan) MATH_1(T, C, tanh)    \
+	    MATH_1(T, C, atan) MATH_1(T, C, atanh) MATH_1(T, C, log) MATH_1(T, C, log10) MATH_1(T, C, exp)                 \
+	        MATH_1(T, C, sqr) MATH_1(T, C, sqrt) MATH_1(T, C, ceil) MATH_1(T, C, floor) MATH_1(T, C, round)            \
+	            MATH_1(T, C, sanitize) MATH_1(T, C, fastsin) MATH_1(T, C, fastsinh) MATH_1(T, C, fastcos)              \
+	                MATH_1(T, C, fastcosh) MATH_1(T, C, fasttanh) MATH_1(T, C, fasttan) MATH_1(T, C, fastexp)          \
+	                    MATH_1(T, C, db2gain) MATH_1(T, C, gain2db) MATH_1(T, C, sign) MATH_1(T, C, abs)               \
+	                        MATH_1(T, C, sig2mod) MATH_1(T, C, mod2sig) MATH_PRED(T, C, isinf) MATH_PRED(T, C, isnan)  \
+	                            MATH_2(T, C, pow) MATH_2(T, C, fmod) MATH_2(T, C, min) MATH_2(T, C, max)               \
+	                                MATH_2(T, C, wrap) MATH_3(T, C, map) MATH_3(T, C, norm) MATH_3(T, C, range)        \
+	                                    MATH_3(T, C, smoothstep)
 
 	MATH_REAL(double, "d")
 	MATH_REAL(float, "f")
 	add("Math_randomDouble_d", (void*)snex::hmath::randomDouble);
 	add("Math_random_f", (void*)snex::hmath::random);
 
-	using ScalarFunc = void*(*)(void*, float);
-	using VectorFunc = void*(*)(void*, void*);
+	using ScalarFunc = void* (*)(void*, float);
+	using VectorFunc = void* (*)(void*, void*);
 #define MATH_SCALAR(N) add("Math_" #N "_ppf", (void*)(ScalarFunc)snex::hmath::N);
 #define MATH_VECTOR(N) add("Math_" #N "_ppp", (void*)(VectorFunc)snex::hmath::N);
 	MATH_SCALAR(vmuls)
