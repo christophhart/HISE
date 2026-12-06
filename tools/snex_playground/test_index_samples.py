@@ -1,7 +1,9 @@
 """Tests for the development-time MIR sampler's constrained parameterization."""
 
+from contextlib import contextmanager
 import hashlib
 import json
+import platform
 import tempfile
 from pathlib import Path
 import unittest
@@ -9,6 +11,7 @@ import unittest
 from sample_index_mir import (canonical, discover_parameter, substitute, matrix, source_for,
                               emit_runtime_catalog, runtime_catalog_records, reference_source_for,
                               generate, portable_executable)
+from index_catalog_diagnostics import parse_catalog, decode_catalog, compare_catalogs, preserve_failure
 
 
 class IndexSamplingTests(unittest.TestCase):
@@ -20,12 +23,37 @@ class IndexSamplingTests(unittest.TestCase):
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.directory = Path(cls.temporary.name)
         cls.executable = portable_executable(None)
-        if cls.executable is None or not cls.executable.is_file():
-            raise RuntimeError("Build the full playground through buildandtest.py first")
-        report = generate(cls.executable.resolve(), cls.directory)
-        if (report["sampled"] != 126 or report["verified_templates"] != 126
-                or report["sampling_failures"] or report["parameterization_failures"]):
-            raise RuntimeError("Index MIR regeneration failed: " + json.dumps(report))
+        root = Path(__file__).resolve().parent
+        try:
+            if cls.executable is None or not cls.executable.is_file():
+                raise RuntimeError("Build the full playground through buildandtest.py first")
+            cls.expected_text = (root.parents[1] / "hi_snex/snex_mir/snex_MirIndexCatalog.cpp").read_text(
+                encoding="ascii")
+            cls.expected_metadata = json.loads((root / "index_samples/generated/catalog.json").read_text(
+                encoding="ascii"))
+            (cls.directory / "embedded-catalog.cpp").write_text(cls.expected_text, encoding="ascii")
+            (cls.directory / "embedded-catalog.json").write_text(json.dumps(cls.expected_metadata, indent=2),
+                                                               encoding="ascii")
+            (cls.directory / "environment.json").write_text(json.dumps({
+                "platform": platform.platform(), "python": platform.python_version(),
+                "executable": str(cls.executable.resolve())}, indent=2), encoding="ascii")
+            report = generate(cls.executable.resolve(), cls.directory)
+            if (report["sampled"] != 126 or report["verified_templates"] != 126
+                    or report["sampling_failures"] or report["parameterization_failures"]):
+                raise RuntimeError("Index MIR regeneration failed: " + json.dumps(report))
+        except Exception as error:
+            saved = preserve_failure(cls.directory, str(error))
+            raise RuntimeError(f"{error}\nFailure artifacts: {saved}") from error
+
+    @contextmanager
+    def keep_failure_artifacts(self):
+        try:
+            yield
+        except Exception as error:
+            saved = getattr(self, "saved_failure", None)
+            if saved is None:
+                saved = self.saved_failure = preserve_failure(self.directory, str(error))
+            raise AssertionError(f"{error}\nFailure artifacts: {saved}") from error
 
     def test_full_portable_getfrom_matrix(self):
         cases = matrix()
@@ -61,16 +89,17 @@ class IndexSamplingTests(unittest.TestCase):
 
     def test_generated_catalog_integrity_and_inline_expansion(self):
         directory = self.directory
-        catalog = json.loads((directory / "catalog.json").read_text(encoding="ascii"))
-        report = json.loads((directory / "sampling_report.json").read_text(encoding="ascii"))
-        self.assertEqual(catalog["optimizations"], ["Inlining"])
-        self.assertEqual(report["sampled"], 126)
-        self.assertEqual(report["verified_templates"], 126)
-        self.assertEqual(report["sampling_failures"], {})
-        self.assertEqual(report["parameterization_failures"], {})
-        self.assertEqual(set(catalog["entries"]), {case.key for case in matrix()})
+        with self.keep_failure_artifacts():
+            catalog = json.loads((directory / "catalog.json").read_text(encoding="ascii"))
+            report = json.loads((directory / "sampling_report.json").read_text(encoding="ascii"))
+            self.assertEqual(catalog["optimizations"], ["Inlining"])
+            self.assertEqual(report["sampled"], 126)
+            self.assertEqual(report["verified_templates"], 126)
+            self.assertEqual(report["sampling_failures"], {})
+            self.assertEqual(report["parameterization_failures"], {})
+            self.assertEqual(set(catalog["entries"]), {case.key for case in matrix()})
         for case in matrix():
-            with self.subTest(case=case.key):
+            with self.subTest(case=case.key), self.keep_failure_artifacts():
                 entry = catalog["entries"][case.key]
                 source = (directory / "sources" / (case.key + ".snex")).read_bytes()
                 template = (directory / entry["template"]).read_bytes()
@@ -90,29 +119,51 @@ class IndexSamplingTests(unittest.TestCase):
                     self.assertNotIn("return_block", text)
 
     def test_embedded_catalog_is_reproducible_and_namespaced(self):
-        root = Path(__file__).resolve().parent
-        with tempfile.TemporaryDirectory() as temporary:
-            output = Path(temporary) / "catalog.cpp"
+        with self.keep_failure_artifacts():
+            output = self.directory / "candidate-catalog.cpp"
             emit_runtime_catalog(self.directory, output, self.executable)
             actual = output.read_text(encoding="ascii")
-        expected = root.parents[1] / "hi_snex" / "snex_mir" / "snex_MirIndexCatalog.cpp"
-        self.assertEqual(actual, expected.read_text(encoding="ascii"))
-        self.assertEqual(actual.count('    {"'), 126)
-        self.assertNotIn('R"SNEX_INDEX(', actual)
-        self.assertNotIn('local i64:', actual)
-        records = runtime_catalog_records(self.directory)
-        fragments = "\n".join(record["fragment"] for record in records)
-        self.assertNotRegex(fragments, r"\b(?:proto|L)[0-9]+\b")
-        for suffix in ("ppp", "fpp", "dpp", "vppp"):
-            self.assertIn(".snex_index_%HELPER_ID%_" + suffix, fragments)
-        report = json.loads((self.directory / "compression_report.json").read_text())
-        self.assertEqual(report["entries"], 126)
-        self.assertEqual(report["total_bytes"], report["dictionary_bytes"] + report["compressed_frame_bytes"])
-        self.assertEqual(report["total_bytes"], min(row["total_bytes"] for row in report["candidates"]))
-        self.assertLess(report["total_bytes"], report["uncompressed_bytes"] // 4)
-        for record in records:
-            self.assertEqual(report["fragment_sha256"][record["key"]],
-                             hashlib.sha256(record["fragment"].encode("ascii")).hexdigest())
+            if actual != self.expected_text:
+                diagnosis = {"stage": "parse", "detail": "Reading embedded/candidate arrays"}
+                try:
+                    expected_catalog, actual_catalog = parse_catalog(self.expected_text), parse_catalog(actual)
+                    metadata = json.loads((self.directory / "catalog.json").read_text(encoding="ascii"))
+                    diagnosis = compare_catalogs(self.expected_text, actual, self.expected_metadata, metadata,
+                                                 expected_catalog, actual_catalog, None, None)
+                    if diagnosis["stage"] == "decode-required":
+                        diagnosis = {"stage": "decode", "detail": "Decoding with bundled Zstd"}
+                        expected_mir = decode_catalog(expected_catalog, self.executable, self.directory / "embedded")
+                        actual_mir = decode_catalog(actual_catalog, self.executable, self.directory / "candidate")
+                        diagnosis = compare_catalogs(self.expected_text, actual, self.expected_metadata, metadata,
+                                                     expected_catalog, actual_catalog, expected_mir, actual_mir)
+                except Exception as error:
+                    diagnosis["error"] = str(error)
+                (self.directory / "diagnosis.json").write_text(json.dumps(diagnosis, indent=2), encoding="ascii")
+                message = f"Index catalog mismatch [{diagnosis['stage']}]"
+                if "helper" in diagnosis:
+                    message += ": " + diagnosis["helper"]
+                message += "\n" + diagnosis["detail"]
+                if "error" in diagnosis:
+                    message += "\n" + diagnosis["error"]
+                if "diff" in diagnosis:
+                    message += "\n" + diagnosis["diff"]
+                self.fail(message)
+            self.assertEqual(actual.count('    {"'), 126)
+            self.assertNotIn('R"SNEX_INDEX(', actual)
+            self.assertNotIn('local i64:', actual)
+            records = runtime_catalog_records(self.directory)
+            fragments = "\n".join(record["fragment"] for record in records)
+            self.assertNotRegex(fragments, r"\b(?:proto|L)[0-9]+\b")
+            for suffix in ("ppp", "fpp", "dpp", "vppp"):
+                self.assertIn(".snex_index_%HELPER_ID%_" + suffix, fragments)
+            report = json.loads((self.directory / "compression_report.json").read_text())
+            self.assertEqual(report["entries"], 126)
+            self.assertEqual(report["total_bytes"], report["dictionary_bytes"] + report["compressed_frame_bytes"])
+            self.assertEqual(report["total_bytes"], min(row["total_bytes"] for row in report["candidates"]))
+            self.assertLess(report["total_bytes"], report["uncompressed_bytes"] // 4)
+            for record in records:
+                self.assertEqual(report["fragment_sha256"][record["key"]],
+                                 hashlib.sha256(record["fragment"].encode("ascii")).hexdigest())
 
     def test_numeric_operand_not_register_or_comment(self):
         base = canonical("local i64:reg64\nmul reg64, reg64, 64 # element 13\n")

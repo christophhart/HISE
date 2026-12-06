@@ -345,24 +345,28 @@ public:
         // Preserve argument boundaries, quoted paths, hyphens, and negative numeric values.
         const auto portableTokens = getCommandLineParameterArray();
 #if SNEX_MIR_BACKEND
-        if (portableTokens[0] == "--pack-index-catalog")
+        if (portableTokens[0] == "--pack-index-catalog" || portableTokens[0] == "--unpack-index-catalog")
         {
+            const bool unpack = portableTokens[0] == "--unpack-index-catalog";
             String input, output;
             for (int i = 1; i < portableTokens.size(); ++i)
             {
                 auto token = portableTokens[i];
                 if (token.startsWith("--input:")) input = token.substring(8);
                 else if (token.startsWith("--output:")) output = token.substring(9);
-                else { throwErrorAndQuit("Unknown catalog packing option"); return; }
+                else { throwErrorAndQuit("Unknown catalog tool option"); return; }
             }
             if (input.isEmpty() || output.isEmpty())
             {
-                throwErrorAndQuit("Use --pack-index-catalog --input:file.json --output:file.json");
+                throwErrorAndQuit("Use --pack-index-catalog or --unpack-index-catalog "
+                                  "with --input:file.json --output:file.json");
                 return;
             }
-            auto result = indexCatalogPacking::pack(resolveCliFile(input, true), resolveCliFile(output, false));
+            auto result = unpack
+                ? indexCatalogPacking::unpack(resolveCliFile(input, true), resolveCliFile(output, false))
+                : indexCatalogPacking::pack(resolveCliFile(input, true), resolveCliFile(output, false));
             if (result.failed()) { throwErrorAndQuit(result.getErrorMessage()); return; }
-            log("Packed trusted index catalog");
+            log(unpack ? "Decoded trusted index catalog" : "Packed trusted index catalog");
             setApplicationReturnValue(0);
             quit();
             return;

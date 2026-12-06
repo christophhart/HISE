@@ -143,4 +143,92 @@ Result pack(const File& input, const File& output)
 		return Result::fail(error);
 	}
 }
+/** Decodes saved catalog frames for offline diagnostics using the application's Zstd.
+    Input supplies a hex dictionary and hex frames with their expected decoded sizes.
+    No MIR is compiled or executed, and the production loader is not involved.
+*/
+Result unpack(const File& input, const File& output)
+{
+	try
+	{
+		if (input.getSize() > 4 * 1024 * 1024)
+			return Result::fail("Index unpacking input limit");
+
+		auto document = JSON::parse(input);
+		auto values = document["frames"].getArray();
+		auto dictionaryText = document["dictionary"].toString();
+
+		const auto isHex = [](const String& text)
+		{
+			return text.length() % 2 == 0 && text.containsOnly("0123456789abcdefABCDEF");
+		};
+
+		if (values == nullptr || values->isEmpty() || values->size() > 4096 ||
+		    dictionaryText.length() > 65536 || !isHex(dictionaryText))
+			return Result::fail("Invalid index unpacking request");
+
+		MemoryBlock dictionaryBytes;
+
+		dictionaryBytes.loadFromHexString(dictionaryText);
+
+		zstd::ZRawDictionaryPtr dictionary;
+
+		if (dictionaryBytes.getSize() != 0)
+			dictionary = new zstd::ZDictionary<MemoryBlock>(dictionaryBytes, false);
+
+		using Context = zstd::PointerTypes::DecompressionContext;
+		std::unique_ptr<Context, void (*)(Context*)> context(zstd::DictionaryHelpers::createDecompressorContext(),
+		                                                  zstd::DictionaryHelpers::freeDecompressorContext);
+
+		if (context == nullptr)
+			return Result::fail("Cannot create index decompression context");
+
+		Array<var> fragments;
+		int64 totalBytes = 0;
+
+		for (const auto& value : *values)
+		{
+			auto text = value["data"].toString();
+			auto expected = (int)value["raw_size"];
+
+			if (text.isEmpty() || !isHex(text) || expected <= 0 || expected > 32768 ||
+			    (totalBytes += expected) > 4 * 1024 * 1024)
+				return Result::fail("Invalid index frame description");
+
+			MemoryBlock frame, raw;
+
+			frame.loadFromHexString(text);
+
+			if (zstd::DictionaryHelpers::getDecompressedSize(frame) != (size_t)expected)
+				return Result::fail("Index frame size mismatch");
+
+			auto written = zstd::DictionaryHelpers::decompressWithOptionalDictionary(
+			    frame, frame.getSize(), raw, context.get(),
+			    dictionary != nullptr ? dictionary->getRawDictionaryForDecompression() : nullptr);
+
+			if (written != (size_t)expected)
+				return Result::fail("Decoded index frame size mismatch");
+
+			for (size_t i = 0; i < raw.getSize(); ++i)
+			{
+				auto byte = static_cast<const unsigned char*>(raw.getData())[i];
+
+				if (byte > 126 || (byte < 32 && byte != '\n' && byte != '\r' && byte != '\t'))
+					return Result::fail("Index frame is not ASCII MIR text");
+			}
+
+			fragments.add(String::fromUTF8(static_cast<const char*>(raw.getData()), (int)raw.getSize()));
+		}
+
+		auto result = new DynamicObject();
+
+		result->setProperty("fragments", var(fragments));
+		return output.replaceWithText(JSON::toString(var(result), true))
+		           ? Result::ok() : Result::fail("Cannot write decoded index catalog");
+	}
+	catch (const String& error)
+	{
+		return Result::fail(error);
+	}
+}
 } // namespace indexCatalogPacking

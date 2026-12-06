@@ -42,11 +42,12 @@ python tools/snex_playground/buildandtest.py --test-minimal-runner
 python tools/snex_playground/buildandtest.py --test-portable-v2
 python tools/snex_playground/buildandtest.py --portable-v2-coverage
 python tools/snex_playground/test_index_samples.py
+python tools/snex_playground/test_index_catalog_diagnostics.py
 python tools/snex_playground/test_portable_cli.py
 ```
 
 Expected: full unit suite passes, 8 smoke tests, 20 production portable tests,
-9 sampler tests, 5 portable CLI tests, and 307 positive corpus fixtures pass in
+9 sampler tests, 13 catalog-diagnostic tests, 5 portable CLI tests, and 307 positive corpus fixtures pass in
 BOTH full and minimal consumers. Four unsafe index policies reject explicitly.
 Frame-3/frame-4 interpolation passes. Of the original 307 sources, 303 execute
 and four reject; unsupported unsafe policies are not admitted for parity.

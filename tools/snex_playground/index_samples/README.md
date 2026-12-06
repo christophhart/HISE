@@ -29,6 +29,38 @@ integrity suite generates a separate fresh matrix in a temporary directory, then
 compares the packed result with the committed C++ catalog. Neither verification
 path rewrites the committed runtime catalog; use --emit-catalog explicitly for that.
 
+## Diagnosing a platform mismatch
+
+After rebuilding the playground, rerun only the catalog reproduction check with:
+
+```text
+python tools/snex_playground/test_index_samples.py IndexSamplingTests.test_embedded_catalog_is_reproducible_and_namespaced
+```
+
+A failure preserves its fresh inputs in a unique run directory under the ignored
+`tools/snex_minimal_runner/m2_work/index-catalog-failure/`. The assertion prints the
+exact path and a short diagnosis instead of dumping the embedded byte array.
+Saved files include raw MIR, templates, sampling sources, catalog JSON, compression
+report, embedded/candidate C++ catalogs and platform/executable information.
+
+Comparison proceeds through configuration/import metadata, decoded helper MIR,
+dictionary bytes, compressed frames, then C++ formatting. `diagnosis.json` identifies
+the first differing stage and helper when applicable. If metadata matches, readable
+embedded/candidate fragments and decoder requests are saved in their own subdirectories.
+The offline `--unpack-index-catalog` command uses bundled Zstd; it does not compile
+or execute MIR and is not part of portable artifact loading.
+
+The exact C++ text check remains mandatory even when decoded MIR matches. Compression
+or formatting differences are reported separately, not silently accepted. Failed
+sampling and integrity checks also preserve available inputs before temporary cleanup.
+Previous failures are retained when the test is rerun; successful runs clean up normally.
+
+Focused diagnostic regression tests (including the bundled decoder) can be run with:
+
+```text
+python tools/snex_playground/test_index_catalog_diagnostics.py
+```
+
 The full playground can independently dump ordinary MIR:
 
 ```text
