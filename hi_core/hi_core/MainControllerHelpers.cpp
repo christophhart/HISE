@@ -995,21 +995,19 @@ bool MidiControllerAutomationHandler::handleControllerMessage(const HiseEvent& e
 			}
 			else
 			{
-				if (a.lastValue != snappedValue)
-				{
-					auto& uph = a.processor->getMainController()->getUserPresetHandler();
+				auto& uph = a.processor->getMainController()->getUserPresetHandler();
 
-					if (uph.isUsingCustomDataModel())
+				if (uph.isUsingCustomDataModel())
+				{
+					if (auto ad = uph.getCustomAutomationData(a.attribute))
 					{
-						if (auto ad = uph.getCustomAutomationData(a.attribute))
+						if (ad->lastValue != snappedValue)
 							ad->call(snappedValue, dispatch::DispatchType::sendNotificationSync);
 					}
-					else
-					{
-						a.processor->setAttribute(a.attribute, snappedValue, sendNotificationSync);
-					}
-
-					a.lastValue = snappedValue;
+				}
+				else if (a.processor->getAttribute(a.attribute) != snappedValue)
+				{
+					a.processor->setAttribute(a.attribute, snappedValue, sendNotificationSync);
 				}
 			}
 

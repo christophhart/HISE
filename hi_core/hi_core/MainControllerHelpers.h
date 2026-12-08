@@ -578,7 +578,6 @@ public:
 		int attribute;
 		NormalisableRange<double> parameterRange;
 		NormalisableRange<double> fullRange;
-		float lastValue = -1.0f;
 		int macroIndex;
 		Key k;
 		bool inverted = false;
