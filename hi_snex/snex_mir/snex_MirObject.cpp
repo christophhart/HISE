@@ -371,8 +371,6 @@ MirCompiler::MirCompiler(jit::GlobalScope& m):
 	r(Result::fail("nothing compiled")),
 	memory(m)
 {
-	currentConsole = m.getGlobalFunctionClass(NamespacedIdentifier("Console"));
-	
 }
 
 LoweringInput MirCompiler::createLoweringInput(const ValueTree& ast, const Array<ValueTree>& layouts,
@@ -456,7 +454,6 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 			MIR_gen_set_optimize_level(ctx, 3);
             //MIR_gen_set_debug_file(ctx, 1, dbgfile);
 			std::map<String, void*> imports;
-			imports.emplace("Console", currentConsole);
 			imports.emplace("PolyHandler_getVoiceIndexStatic_ip", (void*)PolyHandler::getVoiceIndexStatic);
 			imports.emplace("PolyHandler_getSizeStatic_ip", (void*)PolyHandler::getSizeStatic);
 			for (const auto& function : currentFunctions) imports.emplace(function.label, function.function);

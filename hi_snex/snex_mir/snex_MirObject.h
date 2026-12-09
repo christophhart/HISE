@@ -82,7 +82,6 @@ struct MirCompiler
     String assembly;
     
 	Array<StaticFunctionPointer> currentFunctions;
-	void* currentConsole = nullptr;
 
 	Result r;
 

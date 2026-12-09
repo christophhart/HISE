@@ -42,30 +42,13 @@ bool NoDebugCallsPass::processStatementInternal(BaseCompiler*, BaseScope*, State
 {
 	if (auto call = as<FunctionCall>(statement))
 	{
-		if (call->function.id.getParent().toString() != "Console")
-			return false;
-
-		if (call->function.returnType.getType() != Types::ID::Void
-			&& call->function.id.getIdentifier() == Identifier("print")
-			&& call->getNumArguments() == 1)
+		// Only resolved runtime callables carry this flag. Do not remove a same-named
+		// user function during the pre-symbol optimization pass.
+		if (call->function.isDebugCall)
 		{
-			call->replaceInParent(call->getArgument(0)->clone(call->location));
+			jassert(call->function.returnType.getType() == Types::ID::Void);
+			replaceWithNoop(statement);
 			return true;
-		}
-
-		if (call->function.returnType.getType() == Types::ID::Void)
-		{
-			if (call->getNumArguments() == 0)
-			{
-				replaceWithNoop(statement);
-				return true;
-			}
-			if (call->getNumArguments() == 1)
-			{
-				// Evaluate the argument even when the debug call itself is discarded.
-				call->replaceInParent(call->getArgument(0)->clone(call->location));
-				return true;
-			}
 		}
 	}
 	return false;

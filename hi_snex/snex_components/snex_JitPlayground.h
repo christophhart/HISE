@@ -773,7 +773,6 @@ private:
 
 	juce::Label resultLabel;
 
-	DebugHandler::Tokeniser consoleTokeniser;
 	CodeDocument consoleContent;
 	CodeEditorComponent console;
 	ScriptWatchTable watchTable;

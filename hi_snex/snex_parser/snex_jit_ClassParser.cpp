@@ -94,12 +94,6 @@ BlockParser::StatementPtr ClassParser::parseStatement(bool mustHaveSemicolon)
 	if (auto noop = parseVisibilityStatement())
 		return noop;
 
-	while (skipIfConsoleCall())
-	{
-		if (currentType == JitTokens::closeBrace)
-			return new Operations::Noop(location);
-	}
-
 	if (matchIf(JitTokens::__internal_property))
 	{
 		match(JitTokens::openParen);
@@ -374,8 +368,6 @@ BlockParser::StatementPtr ClassParser::parseFunction(const Symbol& s)
 
 	func->code = location.location;
 
-	skipIfConsoleCall();
-
 	location.calculateLineIfEnabled(compiler->namespaceHandler.shouldCalculateNumbers());
 	auto startPos = location.getXYPosition();
 
@@ -423,8 +415,6 @@ BlockParser::StatementPtr ClassParser::parseSubclass(NamespaceHandler::Visibilit
 
 	auto classId = sp.currentNamespacedIdentifier;
 
-	skipIfConsoleCall();
-
 	Array<TemplateInstance> baseClasses;
 
 	if (matchIf(JitTokens::colon))
@@ -447,8 +437,6 @@ BlockParser::StatementPtr ClassParser::parseSubclass(NamespaceHandler::Visibilit
 		}
 	}
 
-	skipIfConsoleCall();
-
 	if (templateArguments.isEmpty())
 	{
 		auto p = new StructType(classId, templateArguments);
@@ -469,8 +457,6 @@ BlockParser::StatementPtr ClassParser::parseSubclass(NamespaceHandler::Visibilit
 		auto list = parseStatementList();
 
 		list->currentCompiler = compiler;
-
-		skipIfConsoleCall();
 
 		auto endPos = location.getXYPosition();
 		compiler->namespaceHandler.setNamespacePosition(classId, startPos, endPos, ca.getInfo());

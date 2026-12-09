@@ -222,6 +222,7 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		String getFunctionSignature() const;
 
 		bool realtimeSafe = true;
+		bool isDebugCall = false;
 		Identifier classId;
 		Identifier methodName;
 		Callable callback;

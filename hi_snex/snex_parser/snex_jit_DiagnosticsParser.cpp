@@ -1570,7 +1570,7 @@ Diagnostics::Checks::RealtimeChecker::RealtimeChecker(const SnexCallableObjectBa
 {
 	for (const auto& r : runtimeCallables_)
 	{
-		if (!r.realtimeSafe)
+		if (!r.isDebugCall && !r.realtimeSafe)
 			unsafeCallables.push_back(r);
 	}
 }

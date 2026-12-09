@@ -99,7 +99,15 @@ void SnexSession::finaliseRuntimeCallables()
 	if (runtimeCallablesFinalised)
 		return;
 
-	auto newClasses = scope.addRuntimeCallables(runtimeCallables);
+	ReferenceCountedArray<jit::FunctionClass> newClasses;
+	try
+	{
+		newClasses = scope.addRuntimeCallables(runtimeCallables);
+	}
+	catch (const String& error)
+	{
+		throw convertToUriError(Result::fail(error));
+	}
 
 	for (auto c : newClasses)
 		hiseRuntimeClasses.add(c->getClassName());

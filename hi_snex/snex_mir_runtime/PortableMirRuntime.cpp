@@ -160,6 +160,72 @@ Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity
 	String text;
 	if (auto result = Helpers::decodeAndLower(artifact, channelCapacity, metadata, input, text); result.failed())
 		return result;
+
+	if (!enableDebugCalls)
+	{
+		StringArray debugSignatures;
+		for (const auto& requirement : metadata.callbacks)
+		{
+			const SnexCallableObjectBase::RuntimeCallable* match = nullptr;
+			for (const auto& callable : runtimeCallables)
+				if (callable.classId.toString() + "::" + callable.methodName.toString() == requirement.id)
+				{
+					if (match != nullptr ||
+					    callable.callback.toSignature().getFunctionSignature(callable.methodName) != requirement.signature)
+						return Result::fail("Ambiguous or mismatched SNOB callback: " + requirement.id);
+					match = &callable;
+				}
+			if (match == nullptr)
+				return Result::fail("Missing SNOB callback: " + requirement.id);
+			if (match->isDebugCall)
+			{
+				if (match->callback.returnType != Types::ID::Void ||
+				    input.getFunction(requirement.signatureKey).returnType.getType() != Types::ID::Void)
+					return Result::fail("Debug SNOB callback must return void: " + requirement.id);
+				debugSignatures.addIfNotAlreadyThere(requirement.signatureKey);
+			}
+		}
+
+		if (!debugSignatures.isEmpty())
+		{
+			input.ast = input.ast.createCopy();
+			std::function<void(ValueTree)> stripCalls = [&](ValueTree node)
+			{
+				for (int i = node.getNumChildren(); --i >= 0;)
+				{
+					auto child = node.getChild(i);
+					if (child.hasType("FunctionCall") &&
+					    debugSignatures.contains(child["Signature"].toString()))
+					{
+						node.removeChild(i, nullptr);
+						node.addChild(ValueTree("Noop"), i, nullptr);
+					}
+					else
+						stripCalls(child);
+				}
+			};
+			stripCalls(input.ast);
+			for (auto it = input.runtimeCallbacks.begin(); it != input.runtimeCallbacks.end();)
+				if (debugSignatures.contains(it->first))
+					it = input.runtimeCallbacks.erase(it);
+				else
+					++it;
+
+			PortableMirArtifact::Metadata stripped;
+			if (auto result = PortableAst::lower(input, stripped, text); result.failed())
+				return result;
+			stripped.formatVersion = metadata.formatVersion;
+			stripped.numChannels = metadata.numChannels;
+			stripped.abiVersion = metadata.abiVersion;
+			stripped.mirBinaryVersion = metadata.mirBinaryVersion;
+			stripped.pointerSize = metadata.pointerSize;
+			stripped.sourceHash = metadata.sourceHash;
+			stripped.optimizations = metadata.optimizations;
+			stripped.includedLibraries = metadata.includedLibraries;
+			metadata = std::move(stripped);
+		}
+	}
+
 	return loadInternal(std::move(metadata), channelCapacity, text, &input.nativeObjects, &runtimeCallables);
 }
 
@@ -262,8 +328,6 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 					String label(MIR_item_name(next->ctx, item));
 
 					actualImports.add(label);
-					if (label == "Console")
-						return Result::fail("SNOB requires Console; export with NoDebugCalls");
 					if (next->imports.find(label) == next->imports.end() &&
 					    (nativeObjects == nullptr || nativeObjects->find(label) == nativeObjects->end()))
 						return Result::fail("Missing SNOB native import: " + label);

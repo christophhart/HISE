@@ -337,6 +337,9 @@ struct FunctionData
 	/** The return type. */
 	TypeInfo returnType;
 
+	/** Whether this resolved runtime callable is removed by NoDebugCalls. */
+	bool isDebugCall = false;
+
 	/** whether the function has any side effects. */
 	bool const_ = false;
 

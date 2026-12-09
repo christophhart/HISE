@@ -44,7 +44,7 @@ SnexPlayground::SnexPlayground(ui::WorkbenchData* data, bool isTestMode) :
 	mclDoc(doc),
 	editor(mclDoc),
 	assembly(assemblyDoc, &assemblyTokeniser),
-	console(consoleContent, &consoleTokeniser),
+	console(consoleContent, nullptr),
 	snexIcon(factory.createPath("snex")),
 	showInfo("optimise", this, factory),
 	showAssembly("asm", this, factory),

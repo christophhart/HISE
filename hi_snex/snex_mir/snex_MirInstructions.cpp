@@ -96,19 +96,12 @@ struct InstructionParsers
 				state.emitSingleInstruction("import " + entry.second.receiverLabel);
 				importedLabels.addIfNotAlreadyThere(entry.second.receiverLabel);
 			}
-			bool consoleImported = false;
 			for (const auto& c : staticSignatures)
 			{
 				auto f = state.input.getFunction(std::get<1>(c));
-				auto isConsole = f.id.getParent().toString() == "Console";
 				auto hasObject = state.input.getExternalObject(std::get<1>(c)) != nullptr ||
 				                 state.input.runtimeCallbacks.find(std::get<1>(c)) != state.input.runtimeCallbacks.end();
-				state.functionManager.addPrototype(&state, {}, f, isConsole || hasObject);
-				if (isConsole && !consoleImported)
-				{
-					state.emitSingleInstruction("import Console");
-					consoleImported = true;
-				}
+				state.functionManager.addPrototype(&state, {}, f, hasObject);
 				auto label = TypeConverters::Function2MirTextLabel(std::get<0>(c), f);
 				state.emitSingleInstruction("import " + label);
 				importedLabels.addIfNotAlreadyThere(label);
@@ -1385,11 +1378,7 @@ struct InstructionParsers
 				argOffset = 1;
 			}
 
-			if (fid.startsWith("Console_"))
-			{
-				l.operands.add("Console");
-			}
-			else if (!callType.contains("MemberFunction"))
+			if (!callType.contains("MemberFunction"))
 			{
 				auto object = state.input.getExternalObject(fullSig);
 

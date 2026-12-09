@@ -72,6 +72,12 @@ public:
 	    program become invalid. On failure, the previous program remains usable.
 	    Do not call this while any function from this instance is running.
 	*/
+	/** Controls whether debug runtime callables execute when the next artifact is loaded.
+	    Disabling them removes their calls and argument evaluation before MIR generation.
+	    The callable descriptors are still required to identify debug calls.
+	*/
+	void setEnableDebugCalls(bool shouldEnable) { enableDebugCalls = shouldEnable; }
+
 	Result load(const MemoryBlock& artifact, int channelCapacity);
 
 	/** Links the saved program with this instance's live runtime callables.
@@ -129,6 +135,7 @@ private:
 	                    const SnexCallableObjectBase::RuntimeCallableList* runtimeCallables = nullptr);
 	struct State;
 	std::unique_ptr<State> state;
+	bool enableDebugCalls = true;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PortableMirRuntime)
 };

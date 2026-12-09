@@ -360,40 +360,6 @@ public:
 		if (secondFunction != nullptr)
 			expectEquals(secondFunction(9), 19);
 
-		beginTest("NoDebugCalls retains expression results and side effects");
-		jit::GlobalScope debugScope;
-
-		debugScope.clearOptimizations();
-		debugScope.addOptimization(jit::OptimizationIds::NoDebugCalls);
-		jit::Compiler debugCompiler(debugScope);
-
-		debugCompiler.setUseInterpreter(false);
-		const String debugSource = "int counter = 0; int test(int input) { "
-		                           "int value = Console.print(input + ++counter); "
-		                           "Console.stop(++counter); return value + counter; }";
-		auto debugLibraries = Types::SnexObjectDatabase::parseIncludes(debugCompiler, 2, debugSource, false);
-
-		Types::SnexObjectDatabase::registerObjects(debugCompiler, 2, debugLibraries);
-		auto debugObject = debugCompiler.compileJitObject(debugSource);
-
-		expect(debugCompiler.getCompileResult().wasOk(), debugCompiler.getCompileResult().getErrorMessage());
-		if (debugCompiler.getCompileResult().failed())
-			return;
-		MemoryBlock debugArtifact;
-		result = PortableMirExporter::write(debugCompiler, debugObject, debugSource,
-		                                    debugScope.getOptimizationPassList(), {}, 2, debugArtifact);
-		expect(result.wasOk(), result.getErrorMessage());
-		if (result.failed())
-			return;
-		result = runtime.load(debugArtifact, 2);
-		expect(result.wasOk(), result.getErrorMessage());
-		if (result.failed())
-			return;
-		auto debugFunction = reinterpret_cast<int (*)(int)>(runtime.findFunction("test"));
-
-		expect(debugFunction != nullptr);
-		if (debugFunction != nullptr)
-			expectEquals(debugFunction(12), 15);
 	}
 };
 

@@ -49,13 +49,27 @@ Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject&
 	{
 		auto input = mir::MirCompiler::createLoweringInput(
 		    compiler.getAST(), compiler.getNamespaceHandler().createDataLayouts(), compiler.getFunctionMap());
+		std::set<String> referencedCalls;
+		std::function<void(const ValueTree&)> collectCalls = [&](const ValueTree& node)
+		{
+			if (node.hasType("FunctionCall"))
+			{
+				const auto key = node["Signature"].toString();
+				referencedCalls.insert(key);
+				referencedCalls.insert(input.getFunction(key).plainSignature);
+			}
+			for (auto child : node)
+				collectCalls(child);
+		};
+		collectCalls(input.ast);
 		for (const auto& callback : runtimeCallables)
 		{
 			String id = callback.classId.toString() + "::" + callback.methodName.toString();
 			int matches = 0;
 			for (const auto& function : compiler.getFunctionMap())
 			{
-				if (function.object == nullptr || !function.signature.contains(id))
+				if (function.object == nullptr || !function.signature.contains(id) ||
+				    referencedCalls.count(function.signature) == 0)
 					continue;
 				const auto descriptor = input.getFunction(function.signature);
 				if (descriptor.id.toString() != id)

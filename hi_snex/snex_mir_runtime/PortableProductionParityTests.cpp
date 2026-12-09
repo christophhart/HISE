@@ -264,6 +264,101 @@ public:
 			}
 		}
 
+		/** Setup: A void debug runtime callable with an argument-side effect.
+		 *  Scenario: Compile with and without NoDebugCalls and load with both runtime settings.
+		 *  Expected: Either gate removes the call and its argument evaluation.
+		 */
+		beginTest("Debug runtime callable gates");
+		{
+			const String source = "int counter = 0; int test(int x) { Debug.inspect(++counter, x, ++counter); return counter; }";
+			SnexCallableObjectBase::RuntimeCallable debug;
+			debug.classId = "Debug";
+			debug.methodName = "inspect";
+			debug.isDebugCall = true;
+			debug.realtimeSafe = false;
+			debug.callback.fillSignature(Callable::Signature().withReturnType(Types::ID::Void)
+			                                               .withArgument(Types::ID::Integer)
+			                                               .withArgument(Types::ID::Integer)
+			                                               .withArgument(Types::ID::Integer));
+			int numDebugCalls = 0;
+			debug.callback.callback = [&numDebugCalls](const var::NativeFunctionArgs&) -> var
+			{
+				++numDebugCalls;
+				return {};
+			};
+			SnexCallableObjectBase::RuntimeCallableList callables{debug};
+			{
+				auto invalid = debug;
+				invalid.callback.fillSignature(Callable::Signature().withReturnType(Types::ID::Integer)
+				                                             .withArgument(Types::ID::Integer));
+				jit::GlobalScope scope;
+				bool rejected = false;
+				try
+				{
+					scope.addRuntimeCallables({invalid});
+				}
+				catch (const String&)
+				{
+					rejected = true;
+				}
+				expect(rejected, "non-void debug callable must be rejected");
+			}
+			auto exportArtifact = [&](bool stripAtCompileTime)
+			{
+				MemoryBlock artifact;
+				jit::GlobalScope scope;
+				if (stripAtCompileTime)
+					scope.addOptimization(jit::OptimizationIds::NoDebugCalls);
+				auto classes = scope.addRuntimeCallables(callables);
+				jit::Compiler compiler(scope);
+				compiler.setUseInterpreter(false);
+				auto object = compiler.compileJitObject(source);
+				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+				if (compiler.getCompileResult().wasOk())
+				{
+					auto result = PortableMirExporter::write(compiler, object, source,
+					                                         scope.getOptimizationPassList(), {}, 2, artifact, callables);
+					expect(result.wasOk(), result.getErrorMessage());
+				}
+				return artifact;
+			};
+
+			auto artifact = exportArtifact(false);
+			if (artifact.getSize() != 0)
+			{
+				PortableMirRuntime enabled, disabled;
+				disabled.setEnableDebugCalls(false);
+				expect(disabled.load(artifact, 2).failed(), "debug callback list is required");
+				auto mismatched = callables;
+				mismatched[0].callback = Callable();
+				mismatched[0].callback.fillSignature(Callable::Signature().withReturnType(Types::ID::Void)
+				                                                      .withArgument(Types::ID::Float));
+				expect(disabled.load(artifact, 2, mismatched).failed(), "debug signature must match");
+				auto result = enabled.load(artifact, 2, callables);
+				expect(result.wasOk(), result.getErrorMessage());
+				result = disabled.load(artifact, 2, callables);
+				expect(result.wasOk(), result.getErrorMessage());
+				if (auto f = reinterpret_cast<int (*)(int)>(enabled.findFunction("test")))
+					expectEquals(f(2), 2);
+				else expect(false, "enabled function missing");
+				if (auto f = reinterpret_cast<int (*)(int)>(disabled.findFunction("test")))
+					expectEquals(f(2), 0);
+				else expect(false, "disabled function missing");
+				expectEquals(numDebugCalls, 1);
+			}
+
+			auto strippedArtifact = exportArtifact(true);
+			if (strippedArtifact.getSize() != 0)
+			{
+				PortableMirRuntime runtime;
+				auto result = runtime.load(strippedArtifact, 2);
+				expect(result.wasOk(), result.getErrorMessage());
+				if (auto f = reinterpret_cast<int (*)(int)>(runtime.findFunction("test")))
+					expectEquals(f(2), 0);
+				else expect(false, "compiler-stripped function missing");
+			}
+		}
+
 		/** Setup: Separate and combined root overloads using the same complex types.
 		 *  Scenario: Compile them in different orders and rename source parameter variables.
 		 *  Expected: MIR labels depend on types alone and typed lookup finds every overload.

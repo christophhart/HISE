@@ -512,7 +512,7 @@ private:
 
 #endif
 
-/** Remove debug calls for callback-free MIR export without discarding argument side effects. */
+/** Remove resolved debug runtime calls and their argument evaluation. */
 class NoDebugCallsPass : public OptimizationPass
 {
 public:
