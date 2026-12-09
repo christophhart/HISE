@@ -137,7 +137,7 @@ struct Statement : public ReferenceCountedObject
 		return false;
 	};
 
-	void throwRuntimeError(const String& errorMessage);
+	VariableStorage throwRuntimeError(const String& errorMessage);
 
 	ValueTree astNode;
 

@@ -118,7 +118,7 @@ struct VectorOp : public BinaryOp
 		msg << astNode[AstIds::OpType].toString();
 		msg << "' for type " + getTypeInfo().toString();
 
-		throwRuntimeError(msg);
+		return throwRuntimeError(msg);
 	}
 
 	TypeInfo getTypeInfo() const override

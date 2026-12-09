@@ -1054,14 +1054,17 @@ void Statement::resolveDataPointersRecursive(Scope* s)
 		cs->resolveDataPointersRecursive(s);
 }
 
-void Statement::throwRuntimeError(const String& errorMessage)
+VariableStorage Statement::throwRuntimeError(const String& errorMessage)
 {
 	UriError e;
 	e.fillLocation(Helpers::createUriLocation(locationBuilder, astNode));
 	e.errorType = UriError::ErrorType::Error;
 	e.errorMessage = errorMessage;
 
-	throw e;
+	if(!e.wasOk())
+		throw e;
+
+	return VariableStorage();
 }
 
 Scope::Ptr DefinitionBase::findNextParentScope(Statement& statement)

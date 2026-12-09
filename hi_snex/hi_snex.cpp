@@ -194,6 +194,8 @@ using String = juce::String;
 #include "snex_mir_runtime/PortableAstCodec.cpp"
 #include "snex_mir_runtime/PortableLowering.cpp"
 #include "snex_mir_runtime/PortableMirRuntime.cpp"
+#include "snex_mir_runtime/PortableMirSnexObject.cpp"
+
 #if HI_RUN_UNIT_TESTS
 #include "snex_mir_runtime/PortableMirArtifactTests.cpp"
 #endif

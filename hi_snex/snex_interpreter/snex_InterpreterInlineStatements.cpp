@@ -565,7 +565,7 @@ struct executor: public base
                 elementIndex = obj.getLogicType().getWithDynamicLimit(value, (IType)upperBounds);
 
             if (!isPositiveAndBelow(elementIndex, upperBounds))
-                parent.throwRuntimeError("index out of bounds");
+                return parent.throwRuntimeError("index out of bounds");
 
             src = reinterpret_cast<uint8*>(src) + elementIndex * elementSize;
 

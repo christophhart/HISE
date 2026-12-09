@@ -122,10 +122,14 @@ SnexSessionExporter::CppCodeCollection SnexSessionExporter::createCppCode(Refere
 			for (auto f : code.generatedFiles)
 			{
 				String def;
-				def << "registerType<snex2cpp::" << f.classId << ">()";
+				def << "registerType<snex2cpp::" << f.classId << ">();";
 				b << def;
 			}
 		}
+
+		b.addEmptyLine();
+		b << "Identifier getFactoryId() const override { return \"cpp\"; }";
+		b.addEmptyLine();
 	}
 
 	b << "GET_FRONTEND_FACTORY;";
@@ -345,6 +349,11 @@ String SnexSessionExporter::createCppCode(SnexSession::Ptr session) const
 		b << "void finaliseRuntimeCallables() override";
 		{
 			StatementBlock sb(b);
+
+			b << "initialiseScriptnodeFunctions(*this);";
+			
+			if (!usedRuntimeClasses.empty())
+				b.addEmptyLine();
 
 			for (const auto& [classId, callables]: usedRuntimeClasses)
 			{

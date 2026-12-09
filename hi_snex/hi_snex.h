@@ -419,6 +419,8 @@ namespace snex {
 
 #include "snex_cpp_builder/snex_jit_SnexSessionExporter.h"
 
+#include "snex_public/snex_SnexMetaFactory.h"
+
 #include "unit_test/snex_jit_UnitTestCase.h"
 
 #if !HISE_NO_GUI_TOOLS
@@ -432,6 +434,7 @@ namespace snex {
 #include "snex_mir_runtime/PortableMirArtifact.h"
 #include "snex_mir_runtime/PortableAst.h"
 #include "snex_mir_runtime/PortableMirRuntime.h"
+#include "snex_mir_runtime/PortableMirSnexObject.h"
 #endif
 
 #if HISE_INCLUDE_SNEX

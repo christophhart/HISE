@@ -78,12 +78,24 @@ void SnexCppConverter::setRuntimeCallables(const SnexCallableObjectBase::Runtime
 
 std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob()
 {
+#if HISE_MINIMAL_SNEX_RUNTIME
 	Diagnostics::Source s;
 	s.code = source;
 	s.baseLocation = baseLocation;
 	s.numChannels = 2;
 
-	
+	struct SimpleLogger : public UriErrorLogger::Listener
+	{
+		void onError(const UriError& e, int numOccurrences) override
+		{
+			errors.add(e);
+		}
+		void onClear(SourceType s) override {};
+
+		Array<UriError> errors;
+	} logger;
+
+	addListener(&logger, false);
 
 	GlobalScope gs;
 	gs.setUriClasses(this, nullptr, baseLocation);
@@ -99,6 +111,8 @@ std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob()
 	gs.addRuntimeCallables(runtimeCallables);
 
 	Compiler c(gs);
+
+	c.setUriErrorLogger(this, baseLocation);
 
 	StringArray libraryList;
 
@@ -123,20 +137,24 @@ std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob()
 	c.setUseInterpreter(false);
 	auto obj = c.compileJitObject(s.code);
 
+	
+
 	if (!c.getCompileResult().wasOk())
 	{
-		auto il = getErrorList(SourceType::Include);
-		auto cl = getErrorList(SourceType::Compilation);
+		return { logger.errors.getFirst(), MemoryBlock() };
 	}
 
 	MemoryBlock output;
 
-	auto ok = snex::mir_runtime::PortableMirExporter::write(c, obj, c.getLastCompiledCode(), optimizations, libraryList, s.numChannels, output);
+	auto ok = snex::mir_runtime::PortableMirExporter::write(c, obj, c.getLastCompiledCode(), optimizations, libraryList, s.numChannels, output, runtimeCallables);
 
 	if (ok.wasOk())
 		return { UriError::ok(), output };
 	else
 		return { UriError::fromResult(ok, this), MemoryBlock() };
+#else
+	return { UriError::fail("The portable MIR runtime is not available"), MemoryBlock() };
+#endif
 }
 
 }
