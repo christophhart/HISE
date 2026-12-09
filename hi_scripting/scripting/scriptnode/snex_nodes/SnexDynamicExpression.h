@@ -71,7 +71,8 @@ struct dynamic_expression
 		public TextEditor::Listener,
 		public UriErrorLogger::Listener,
 		public SettableTooltipClient,
-		public ButtonListener
+		public ButtonListener,
+		public Value::Listener
 	{
 		editor(dynamic_expression* e, PooledUIUpdater* u, bool isMathNode);
 		~editor();
@@ -83,16 +84,23 @@ struct dynamic_expression
 		void paint(Graphics& g) override;
 		void timerCallback() override;
 
+		void valueChanged(Value& value) override;
+
 		String createMessageList() const;
 
 		void onClear(UriError::SourceType s) override;
 		void onError(const UriError& e, int occurrences) override;
 
-		int getSourceTypeMask() const override { return (int)UriError::SourceType::Runtime; }
+		int getSourceTypeMask() const override { return (int)UriError::SourceType::Runtime | 
+														(int)UriError::SourceType::Scriptnode; 
+		}
 
 		static Component* createExtraComponent(void* obj, PooledUIUpdater* updater);
 
 	private:
+
+		UriError currentWarning;
+		UriError currentError;
 
 		struct Factory : public PathFactory
 		{
@@ -114,6 +122,7 @@ struct dynamic_expression
 		ModulationSourceBaseComponent d;
 
 		HiseShapeButton debugButton;
+		HiseShapeButton freezeButton;
 		scriptnode::complex_ui_laf laf;
 
 		int codeHeight = 24;
@@ -131,6 +140,7 @@ struct dynamic_expression
 	void initialise(ObjectWithValueTree* n);
 
 	void updateCode(Identifier id, var newValue);
+	void compileSnob(Identifier id, var newValue);
 
 	template <typename T> void opSingle(T& data, float value)
 	{
@@ -154,8 +164,7 @@ struct dynamic_expression
 
 			for (auto& ch : data)
 			{
-				for (auto& s : data.toChannelData(ch))
-					s = expr->getFloatValueWithInputUnchecked(s, value);
+				expr->process(data.toChannelData(ch), value);
 			}
 
 			lastValue = value;
@@ -170,6 +179,17 @@ struct dynamic_expression
 
 private:
 
+	void setError(const String& errorMessage)
+	{
+		if (errorMessage.isEmpty())
+			currentError = {};
+		else
+		{
+			currentError = UriError::fail(errorMessage);
+			currentError.fillLocation(baseLocation);
+		}
+	}
+
 	void logMessage(const String& message);
 
 	float lastValue = 1.0f;
@@ -177,15 +197,17 @@ private:
 
 	int updateCounter = 0;
 
-	Result warning;
+	UriError currentError;
 
-	Result r;
 	UriErrorLogger* errorLoggerToUse = nullptr;
 	UriLocation baseLocation;
 	SimpleReadWriteLock lock;
+	String lastCode;
 	NodePropertyT<bool> debugEnabled;
+	NodePropertyT<bool> compileToSnob;
+	NodePropertyT<String> snobBase64;
 	NodePropertyT<String> code;
-	snex::JitExpression::Ptr expr;
+	snex::ExpressionBase::Ptr expr;
 	WeakReference<NodeBase> node;
 
 	JUCE_DECLARE_WEAK_REFERENCEABLE(dynamic_expression);

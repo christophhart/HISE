@@ -890,8 +890,117 @@ public:
 		auto collection = exporter.createCppCode(list);
 	}
 
+	void testJitExpression()
+	{
+#if HISE_INCLUDE_SNEX && HISE_MINIMAL_SNEX_RUNTIME
+		beginTest("testing JIT expression classes");
+
+		using JE = snex::JitExpression;
+		using SE = snex::mir_runtime::PortableMirExpression;
+
+		struct SimpleLogger : public UriErrorLogger
+		{
+			SimpleLogger(UnitTest& t):
+			  test(t)
+			{}
+
+			void handleAsyncUpdate() override {};
+			String getUriProcessorId() const override { return "unittest"; }
+			std::pair<bool, String> getUriContent(const String& uri) const override { return { false, String() }; }
+
+			void logUriError(SourceType s, const UriError& e, NotificationType n) override
+			{
+				if (e.errorType == UriError::Error)
+				{
+					String msg;
+					msg << e.uri << ": " << e.errorMessage;
+					test.expectEquals(msg, String(), e.uri + " - fail");
+				}
+			}
+
+			UnitTest& test;
+
+		} simpleLogger(*this);
+
+		auto testExpression = [&](const String& subUri, const String& expression, double inputValue, float parameter, double expectedValue, Types::ID valueType)
+		{
+			UriLocation bl;
+			bl.processorId = "unittest";
+			bl.uri = "expr-test";
+
+			JE e(expression, bl.withSubId("simple-multiply"), &simpleLogger, valueType == Types::ID::Float);
+			expect(e.getFloatType() == valueType, subUri + " - JitExpression float type mismatch");
+
+			auto [ok, snob] = SE::exportSnob(expression, valueType);
+
+			expectEquals(ok.getErrorMessage(), String(), subUri + " - SNOB export works");
+
+			SE s(snob, bl, &simpleLogger);
+
+			if (valueType == Types::ID::Float)
+			{
+				auto jv = (double)e.getFloatValueWithInput((float)inputValue, parameter);
+				expectEquals<double>(jv, expectedValue, subUri + " - calculation");
+
+				auto sv = (double)s.getFloatValueWithInput((float)inputValue, parameter);
+				expectEquals<double>(sv, expectedValue, subUri + " - calculation");
+				
+				heap<float> jdata, sdata;
+
+				jdata.setSize(128);
+				sdata.setSize(128);
+				block jblock, sblock;
+				jblock.referTo(jdata);
+				sblock.referTo(sdata);
+
+				FloatVectorOperations::fill(sblock.begin(), inputValue, sblock.size());
+				FloatVectorOperations::fill(jblock.begin(), inputValue, jblock.size());
+
+				e.process(jblock, parameter);
+				s.process(sblock, parameter);
+
+				expectEquals<double>(jblock[0], expectedValue, subUri + " - calculation");
+				expectEquals<double>(sblock[0], expectedValue, subUri + " - calculation");
+
+				expectEquals<double>(jblock[127], expectedValue, subUri + " - calculation");
+				expectEquals<double>(sblock[127], expectedValue, subUri + " - calculation");
+			}
+			else
+			{
+				auto jv = e.getValue(inputValue);
+				expectEquals<double>(jv, expectedValue, subUri + " - calculation");
+
+				auto sv = s.getValue(inputValue);
+				expectEquals<double>(sv, expectedValue, subUri + " - calculation");
+			}
+		};
+
+		testExpression("simple-calc", "input * 2.0", 1.0, 0.0f, 2.0, Types::ID::Double);
+		testExpression("abs-call", "Math.abs(-4.0 * input)", 1.0, 0.0f, 4.0, Types::ID::Double);
+		testExpression("ternary", "input > 0.5 ? 3.0 : -1.0", 1.0, 0.0f, 3.0, Types::ID::Double);
+		
+		testExpression("simple-calc-float", "input + value", 1.0, 2.0f, 3.0, Types::ID::Float);
+		testExpression("abs-call-float", "Math.abs(input * value)", -2.0, 2.0f, 4.0, Types::ID::Float);
+		testExpression("ternary-float", "input > value ? 3.0f : -1.0f", 2.0, 4.0f, -1.0, Types::ID::Float);
+
+		auto complexCalc = [](double input) -> double
+		{
+			hmath Math;
+			return input * Math.sin(input) > 0.5 ? (Math.abs(input) * 2.0 - 30.0 + Math.max(5.0, input)) : 12.0;
+		};
+
+		String complexCode = "input * Math.sin(input) > 0.5 ? (Math.abs(input) * 2.0 - 30.0 + Math.max(5.0, input)) : 12.0";
+
+		testExpression("complex-expression/115", complexCode, 115.0, 0.0f, complexCalc(115.0), Types::ID::Double);
+		testExpression("complex-expression/23", complexCode, 23, 0.0f, complexCalc(23), Types::ID::Double);
+		testExpression("complex-expression/-2223", complexCode, -2223.0, 0.0f, complexCalc(-2223.0), Types::ID::Double);
+#endif
+	}
+
 	void runTest() override
 	{
+		testJitExpression();
+
 		testCppExporter();
 
 		try {

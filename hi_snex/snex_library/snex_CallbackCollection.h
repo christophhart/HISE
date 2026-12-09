@@ -142,35 +142,23 @@ struct CallbackCollection
 	- input > 0.5 ? 12.0 : (double)8;
 	- etc...
 */
-struct JitExpression : public ReferenceCountedObject
+struct JitExpression : public ExpressionBase
 {
-	/** This object is reference counted, so it's recommended
-		to create it using this Ptr alias.
-	*/
-	using Ptr = ReferenceCountedObjectPtr<JitExpression>;
-
 	JitExpression(const String& s, const UriLocation& baseLocation, UriErrorLogger* logger=nullptr, bool hasFloatValueInput=false);
 
-	/** Evaluates the expression and returns the value. 
-	
-		If the expression is invalid, it returns the input value.
-	*/
-	double getValue(double input) const;
-
 	/** Evaluates the expression. Make sure it's valid before calling it!. */
-	double getValueUnchecked(double input) const;
-
-	/** Evaluates the expression with a value input. */
-	float getFloatValueWithInput(float input, float value);
+	double getValueUnchecked(double input) const final override;
 
 	/** Evaluates the expression with a value input. Make sure it's valid before calling it!. */
-	float getFloatValueWithInputUnchecked(float input, float value);
+	float getFloatValueWithInputUnchecked(float input, float value) const final override;
+
+	void processUnchecked(dyn<float>& data, float value) const override;
 
 	/** Returns the last error message or an empty string if everything was fine. */
 	String getErrorMessage() const;
 
 	/** Checks if the expression is valid. */
-	bool isValid() const;
+	bool isValid() const final override;
 
 	/** Converts a expression into a valid C++ expression.
 	
@@ -179,6 +167,8 @@ struct JitExpression : public ReferenceCountedObject
 	*/
 	static String convertToValidCpp(String input);
 
+	Types::ID getFloatType() const final override;
+
 private:
 
 	const bool hasFloatValue = 0;
@@ -186,7 +176,7 @@ private:
 	jit::GlobalScope memory;
 	jit::JitObject obj;    
 	jit::FunctionData f;
-	UriLocation baseLocation;
+	jit::FunctionData pf;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(JitExpression);
 };

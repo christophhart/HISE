@@ -140,5 +140,28 @@ private:
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PortableMirRuntime)
 };
 
+struct PortableMirExpression : public snex::ExpressionBase
+{
+	PortableMirExpression(const MemoryBlock& snobData, const UriLocation& baseLocation, UriErrorLogger* logger);
+
+	double getValueUnchecked(double input) const final override;
+
+	float getFloatValueWithInputUnchecked(float input, float value) const final override;
+
+	void processUnchecked(dyn<float>& data, float value) const final override;
+
+	bool isValid() const final override;
+	Types::ID getFloatType() const final override { return valueType; }
+
+	static std::pair<Result, MemoryBlock> exportSnob(const String& expression, Types::ID valueType);
+
+private:
+
+	PortableMirRuntime rt;
+	Types::ID valueType = Types::ID::Void;
+	void* functionPtr = nullptr;
+	void* processFunctionPtr = nullptr;
+};
+
 } // namespace mir_runtime
 } // namespace snex

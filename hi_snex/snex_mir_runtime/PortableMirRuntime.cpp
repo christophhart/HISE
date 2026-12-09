@@ -484,5 +484,107 @@ const PortableMirArtifact::Metadata* PortableMirRuntime::getMetadata() const
 	return state != nullptr ? &state->metadata : nullptr;
 }
 
+
+
+PortableMirExpression::PortableMirExpression(const MemoryBlock& snobData, const UriLocation& baseLocation, UriErrorLogger* logger) :
+	ExpressionBase(baseLocation)
+{
+	auto ok = rt.validate(snobData, 1);
+
+	if (!ok.wasOk() && logger != nullptr)
+	{
+		auto e = UriError::fromResult(ok, nullptr);
+		e.fillLocation(baseLocation);
+		logger->logUriError(UriError::SourceType::Compilation, e);
+		return;
+	}
+
+	ok = rt.load(snobData, 1);
+
+	if (!ok.wasOk() && logger != nullptr)
+	{
+		auto e = UriError::fromResult(ok, nullptr);
+		e.fillLocation(baseLocation);
+		logger->logUriError(UriError::SourceType::Compilation, e);
+		return;
+	}
+
+	functionPtr = rt.findFunction("get");
+
+	if (auto mt = rt.getMetadata())
+	{
+		if (!mt->functions.empty())
+		{
+			auto fd = rt.getMetadata()->functions.front();
+			auto sig = Callable::parseSignature(fd.abiSignature);
+			valueType = sig.returnType;
+
+			if (valueType == Types::ID::Float)
+			{
+				processFunctionPtr = rt.findFunction("process");
+
+				if (processFunctionPtr == nullptr)
+				{
+					functionPtr = nullptr;
+					valueType = Types::ID::Void;
+				}
+			}
+		}
+	}
+}
+
+double PortableMirExpression::getValueUnchecked(double input) const
+{
+	auto typed = static_cast<double(*)(double)>(functionPtr);
+	return typed(input);
+}
+
+float PortableMirExpression::getFloatValueWithInputUnchecked(float input, float value) const
+{
+	auto typed = static_cast<float(*)(float, float)>(functionPtr);
+	return typed(input, value);
+}
+
+void PortableMirExpression::processUnchecked(dyn<float>& data, float value) const
+{
+	auto typed = static_cast<void(*)(void*, float)>(processFunctionPtr);
+	typed(&data, value);
+}
+
+bool PortableMirExpression::isValid() const { return functionPtr != nullptr; }
+
+std::pair<Result, MemoryBlock> PortableMirExpression::exportSnob(const String& expression, Types::ID valueType)
+{
+#if HISE_INCLUDE_SNEX
+	juce::String code = wrapInFunctionCall(expression, valueType);
+
+	GlobalScope memory;
+
+	for (auto s : snex::jit::OptimizationIds::Helpers::getAllIds())
+		memory.addOptimization(s);
+
+	snex::jit::Compiler c(memory);
+	c.setUseInterpreter(false);
+	auto object = c.compileJitObject(code);
+
+	auto r = c.getCompileResult();
+
+	if (!r.wasOk())
+		return { r, MemoryBlock() };
+
+	const StringArray optimizations;
+	const StringArray includedLibraries;
+	int numChannels = 1;
+	MemoryBlock artifact;
+	const SnexCallableObjectBase::RuntimeCallableList runtimeCallables;
+
+	auto ok = PortableMirExporter::write(c, object, code, optimizations, includedLibraries, numChannels, artifact, runtimeCallables);
+
+	return { ok, artifact };
+#else
+	return { Result::fail("Can't export SNOB without SNEX compiler", MemoryBlock() };
+#endif
+}
+
 } // namespace mir_runtime
 } // namespace snex

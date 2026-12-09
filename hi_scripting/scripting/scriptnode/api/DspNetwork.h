@@ -622,6 +622,8 @@ public:
 
 	static Image createScreenshot(Component* root, float scaleFactor);
 
+	static bool gotoUriLocation(UriLocation::Owner* owner, Component* c, const UriLocation& l);
+
     void zoomToSelection(Component* c);
 
 	void fillSnexObjects(StringArray& indexList);

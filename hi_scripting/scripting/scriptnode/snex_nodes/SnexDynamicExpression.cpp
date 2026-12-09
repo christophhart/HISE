@@ -167,19 +167,36 @@ dynamic_expression::editor::editor(dynamic_expression* e, PooledUIUpdater* u, bo
 	mathNode(isMathNode),
 	d(u),
 	eg(u, e),
-	debugButton("debug", this, f)
+	debugButton("debug", this, f),
+	freezeButton("freeze", this, f)
 {
 	e->errorLoggerToUse->addListener(this, true);
+
+	
 
 	addAndMakeVisible(d);
 	addAndMakeVisible(te);
 	addAndMakeVisible(eg);
 	addAndMakeVisible(debugButton);
+	addAndMakeVisible(freezeButton);
+
+	
 
 	debugButton.setClickingTogglesState(true);
 	debugButton.setLookAndFeel(&laf);
 	debugButton.setToggleModeWithColourChange(true);
 	debugButton.getToggleStateValue().referTo(getObject()->debugEnabled.asJuceValue());
+	debugButton.setTooltip("Enable debug mode: Print the calculated values to the log window");
+	debugButton.setToggleStateAndUpdateIcon(debugButton.getToggleStateValue().getValue(), true);
+
+	freezeButton.setClickingTogglesState(true);
+	freezeButton.setLookAndFeel(&laf);
+	freezeButton.setToggleModeWithColourChange(true);
+	freezeButton.getToggleStateValue().referTo(getObject()->compileToSnob.asJuceValue());
+	freezeButton.setTooltip("Compiles the expression to a portable JIT blob");
+	freezeButton.setToggleStateAndUpdateIcon(freezeButton.getToggleStateValue().getValue(), true);
+
+	freezeButton.getToggleStateValue().addListener(this);
 
 	te.setColour(TextEditor::ColourIds::textColourId, Colours::white.withAlpha(0.8f));
 	te.setColour(TextEditor::ColourIds::highlightedTextColourId, Colours::black);
@@ -209,10 +226,14 @@ dynamic_expression::editor::editor(dynamic_expression* e, PooledUIUpdater* u, bo
 	logger.setColour(TextEditor::ColourIds::focusedOutlineColourId, Colours::transparentBlack);
 
 	setSize(300, 180 - (mathNode ? 28 : 0));
+
+	if (e->currentError.failed())
+		onError(e->currentError, 1);
 }
 
 dynamic_expression::editor::~editor()
 {
+	freezeButton.getToggleStateValue().removeListener(this);
 	getObject()->errorLoggerToUse->removeListener(this);
 }
 
@@ -278,8 +299,9 @@ void dynamic_expression::editor::resized()
 	auto teb = b.removeFromTop(codeHeight + JUCE_LIVE_CONSTANT_OFF(8));
 	teb.removeFromLeft(70);
 
-	debugButton.setBounds(teb.removeFromRight(28).removeFromTop(28).reduced(6));
-
+	freezeButton.setBounds(teb.removeFromRight(28).removeFromTop(28).reduced(3));
+	debugButton.setBounds(teb.removeFromRight(28).removeFromTop(28).reduced(3));
+	
 	if (!mathNode)
 	{
 		auto bottom = b.removeFromBottom(28);
@@ -305,15 +327,45 @@ void dynamic_expression::editor::onClear(UriError::SourceType s)
 	for (auto& c : messages)
 		c = UriError::ok();
 
+	currentError = {};
+	currentWarning = {};
+
 	circularIndex = 0;
 }
 
 void dynamic_expression::editor::onError(const UriError& e, int occurrences)
 {
+	// skip compiler noise
+	if (e.sourceType == UriError::SourceType::Compilation &&
+		e.errorType == UriError::ErrorType::Info)
+		return;
+
 	if (getObject()->baseLocation.sameUriAndProcessorId(e))
 	{
-		messages[circularIndex] = e;
-		++circularIndex;
+		if (e.errorType == UriError::Reset)
+		{
+			onClear(e.sourceType);
+			return;
+		}
+
+		if (e.errorType == UriError::Warning)
+		{
+			currentWarning = e;
+			return;
+		}
+
+		if (e.errorType == UriError::Error)
+		{
+			currentError = e;
+			return;
+		}
+
+		if (e.errorType == UriError::Info &&
+			e.sourceType == UriError::SourceType::Runtime)
+		{
+			messages[circularIndex] = e;
+			++circularIndex;
+		}
 	}
 }
 
@@ -372,8 +424,8 @@ void dynamic_expression::editor::paint(Graphics& g)
     ta.removeFromLeft(margin);
     auto c3 = ta.removeFromLeft(circleWidth).withSizeKeepingCentre(circleWidth, circleWidth);
     
-    auto isWarning = !getObject()->warning.wasOk();
-    auto isError = !getObject()->r.wasOk();
+	auto isWarning = currentWarning.failed();
+	auto isError = currentError.failed();
     
     g.setColour(resultColours[0].withAlpha(isError ? 0.7f : noAlpha));
     g.drawEllipse(c1, 1.0f);
@@ -397,7 +449,7 @@ void dynamic_expression::editor::timerCallback()
 	if (getObject() == nullptr)
 		return;
 
-	showError = !getObject()->r.wasOk();
+	showError = currentError.failed() || currentWarning.failed();
 
 	auto showLogger = debugButton.getToggleState() || showError;
 
@@ -421,16 +473,19 @@ void dynamic_expression::editor::timerCallback()
 	}
 }
 
+void dynamic_expression::editor::valueChanged(Value& value)
+{
+	auto frozen = (bool)value.getValue();
+	te.setEnabled(!frozen);
+}
+
 String dynamic_expression::editor::createMessageList() const
 {
-	if (auto e = getObject())
-	{
-		if(!e->r.wasOk())
-			return e->r.getErrorMessage();
+	if (currentError.failed())
+		return currentError.errorMessage;
 
-		if (!e->warning.wasOk())
-			return e->warning.getErrorMessage();
-	}
+	if (currentWarning.failed())
+		return currentWarning.errorMessage;
 
 	IndexType ri((int)circularIndex);
 
@@ -449,61 +504,149 @@ String dynamic_expression::editor::createMessageList() const
 	return s;
 }
 
-juce::Path dynamic_expression::editor::Factory::createPath(const String& id) const
+juce::Path dynamic_expression::editor::Factory::createPath(const String& url) const
 {
 	Path p;
-	p.loadPathFromData(SnexIcons::bugIcon, sizeof(SnexIcons::bugIcon));
+
+	LOAD_EPATH_IF_URL("freeze", HnodeIcons::freezeIcon);
+	LOAD_PATH_IF_URL("debug", SnexIcons::bugIcon);
+
 	return p;
 }
 
 dynamic_expression::dynamic_expression() :
 	code(PropertyIds::Code, "input"),
 	debugEnabled(PropertyIds::Debug, false),
-	r(Result::ok()),
-	warning(Result::ok())
+	compileToSnob(PropertyIds::Frozen, false),
+	snobBase64(PropertyIds::EmbeddedData, "")
 {}
 
 void dynamic_expression::initialise(ObjectWithValueTree* n)
 {
 	node = dynamic_cast<NodeBase*>(n);
 
-	node->getRootNetwork()->checkAllowCompilationFlag(node, true);
-
 	auto jp = dynamic_cast<JavascriptProcessor*>(node->getScriptProcessor());
 
 	errorLoggerToUse = &jp->errorProvider;
 
-	baseLocation.processorId = jp->getUriProcessorId();
-	baseLocation.uri = node->getRootNetwork()->getId() << "/" << node->getId() << "/Code";
+	baseLocation = node->getLocation();
 	isMathNode = node->getPath().getParent().getIdentifier() == Identifier("math");
 
 	code.initialise(n);
-	code.setAdditionalCallback(BIND_MEMBER_FUNCTION_2(dynamic_expression::updateCode), true);
-
+	snobBase64.initialise(n);
+	compileToSnob.initialise(n);
 	debugEnabled.initialise(n);
+
+	code.setAdditionalCallback(BIND_MEMBER_FUNCTION_2(dynamic_expression::updateCode), true);
+	compileToSnob.setAdditionalCallback(BIND_MEMBER_FUNCTION_2(dynamic_expression::compileSnob), true);
 }
-
-
 
 void dynamic_expression::updateCode(Identifier id, var newValue)
 {
-	warning = Result::ok();
+	auto thisCode = newValue.toString();
 
+	if (thisCode == lastCode || compileToSnob.getValue())
+		return;
+
+#if HISE_INCLUDE_SNEX
 	node->getRootNetwork()->checkAllowCompilationFlag(node, true);
 
-	snex::JitExpression::Ptr newCode = new snex::JitExpression(newValue.toString(), baseLocation, errorLoggerToUse, isMathNode);
+	if (errorLoggerToUse != nullptr)
+	{
+		errorLoggerToUse->logUriError(UriError::SourceType::Scriptnode, UriError::reset(baseLocation));
+		errorLoggerToUse->logUriError(UriError::SourceType::Runtime, UriError::reset(baseLocation));
+	}
 
-	if (newCode->isValid())
+	ReferenceCountedObjectPtr<JitExpression> jitExpression = new snex::JitExpression(thisCode, baseLocation, errorLoggerToUse, isMathNode);
+
+	if (jitExpression->isValid())
 	{
 		SimpleReadWriteLock::ScopedWriteLock sl(lock);
+
+		snex::ExpressionBase::Ptr newCode = jitExpression.get();
 		std::swap(newCode, expr);
-		r = Result::ok();
+		setError("");
+		lastCode = thisCode;
 	}
 	else
 	{
-		r = Result::fail(newCode->getErrorMessage());
-		warning = Result::ok();
+		setError(jitExpression->getErrorMessage());
+		lastCode = "";
 	}
+#else
+	setError("Expression compilation requires SNEX compiler");
+#endif
+}
+
+void dynamic_expression::compileSnob(Identifier id, var newValue)
+{
+	if (errorLoggerToUse != nullptr)
+	{
+		errorLoggerToUse->logUriError(UriError::SourceType::Scriptnode,
+			UriError::reset(baseLocation));
+	}
+
+	if (!(bool)newValue)
+	{
+		snobBase64.storeValue("", node->getUndoManager());
+		updateCode(PropertyIds::Code, var(code.getValue()));
+		return;
+	}
+
+#if USE_BACKEND
+	auto minimalRuntimeEnabled = node->getScriptProcessor()->getMainController_()->getExtraDefinitionsValue("HISE_MINIMAL_SNEX_RUNTIME", 0);
+
+	if (!minimalRuntimeEnabled)
+	{
+		setError("You need to add HISE_MINIMAL_SNEX_RUNTIME=1 to the extra definitions");
+		errorLoggerToUse->logUriError(UriError::SourceType::Scriptnode, currentError);
+		return;
+	}
+
+#if HISE_MINIMAL_SNEX_RUNTIME
+	
+	using SE = mir_runtime::PortableMirExpression;
+
+	auto [ok, snob] = SE::exportSnob(code.getValue(), isMathNode ? Types::ID::Float : Types::ID::Double);
+	
+	if (!ok.wasOk())
+	{
+		setError(ok.getErrorMessage());
+		return;
+	}
+
+	snobBase64.storeValue(snob.toBase64Encoding(), node->getUndoManager());
+#else
+	setError("Compile HISE with HISE_MINIMAL_SNEX_RUNTIME=1");
+#endif
+
+#endif
+
+#if HISE_MINIMAL_SNEX_RUNTIME
+	auto b64 = snobBase64.getValue();
+
+	if (b64.isNotEmpty())
+	{
+		MemoryBlock mb;
+
+		if (mb.fromBase64Encoding(b64))
+		{
+			snex::ExpressionBase::Ptr newExpression = new SE(mb, baseLocation, errorLoggerToUse);
+
+			if (newExpression->isValid())
+			{
+				SimpleReadWriteLock::ScopedWriteLock sl(lock);
+				std::swap(newExpression, expr);
+				setError("");
+				lastCode = {};
+			}
+		}
+		else
+		{
+			setError("Can't load Base64 data");
+		}
+	}
+#endif
 }
 
 double dynamic_expression::op(double input)

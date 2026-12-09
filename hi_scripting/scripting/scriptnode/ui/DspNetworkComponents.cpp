@@ -1,3 +1,4 @@
+#include "DspNetworkComponents.h"
 /*  ===========================================================================
  *
  *   This file is part of HISE.
@@ -1562,6 +1563,20 @@ bool DspNetworkGraph::setCurrentlyDraggedComponent(NodeComponent* n)
 
 		n->setBounds(b);
 		return true;
+	}
+
+	return false;
+}
+
+bool DspNetwork::gotoUriLocation(UriLocation::Owner* owner, Component* c, const UriLocation& l)
+{
+	auto subUris = l.splitSubIds();
+
+
+
+	if (subUris[1] == "scriptnode")
+	{
+		jassertfalse;
 	}
 
 	return false;

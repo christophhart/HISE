@@ -97,6 +97,16 @@ String UriLocation::getBaseProcessorId() const { return processorId.upToFirstOcc
 
 String UriLocation::getSubProcessorId() const { return hasSubProcessorId() ? processorId.fromFirstOccurrenceOf("/", false, false) : ""; }
 
+StringArray UriLocation::splitSubIds() const
+{
+	if (processorId.containsChar('/'))
+	{
+		return StringArray::fromTokens(processorId, "/", "");
+	}
+
+	return {};
+}
+
 UriLocation UriLocation::withSubId(const String& subId) const
 {
 	auto copy = *this;
@@ -352,6 +362,15 @@ UriError UriError::warn(const String& message)
 	return e;
 }
 
+UriError UriError::reset(UriLocation& baseLocation)
+{
+	UriError e;
+	e.errorMessage = "reset";
+	e.errorType = ErrorType::Reset;
+	e.fillLocation(baseLocation);
+	return e;
+}
+
 UriError UriError::fromResult(const Result& r, Owner* o)
 {
 	jassert(!r.getErrorMessage().startsWith("Line"));
@@ -544,6 +563,30 @@ void UriErrorLogger::logUriError(SourceType s, const UriError& e, NotificationTy
 
 	std::pair<UriError, int> messageError;
 
+	if (e.errorType == UriError::ErrorType::Reset)
+	{
+		std::vector<std::pair<UriError, int>> newList;
+		newList.reserve(data[s].size());
+
+		{
+			ScopedReadLock sl(lock);
+
+			for (int i = 0; i < data[s].size(); i++)
+			{
+				if (!data[s][i].first.sameUriAndProcessorId(e))
+					newList.push_back(data[s][i]);
+			}
+		}
+
+		{
+			ScopedWriteLock sl(lock);
+			newList.swap(data[s]);
+		}
+
+		messageError = { e, 1 };
+		messageError.first.sourceType = s;
+	}
+	else
 	{
 		ScopedWriteLock sl(lock);
 

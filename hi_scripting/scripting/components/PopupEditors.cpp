@@ -648,6 +648,9 @@ void PopupIncludeEditor::onBreakpointTooltip(mcl::TooltipWithArea::Data& d)
 
 bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c, const UriLocation& l)
 {
+	if (scriptnode::DspNetwork::gotoUriLocation(owner, c, l))
+		return true;
+
 	auto resolveState = l.getResolveState();
 
 	if (!(resolveState & UriLocation::ResolveState::PathResolved))

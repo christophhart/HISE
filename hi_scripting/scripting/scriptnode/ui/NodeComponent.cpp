@@ -1057,8 +1057,16 @@ int NodeComponent::PopupHelpers::isWrappable(NodeBase* n)
 	if (isChain)
 		return 1;
 
-	if (isSnex || isOptionalSnex || isExpression)
+	if (isSnex || isOptionalSnex)
 		return 2;
+
+	if (isExpression)
+	{
+		if ((bool)n->getNodeProperty(PropertyIds::Frozen))
+			return 0;
+		else
+			return 2;
+	}
 
 	return 0;
 }

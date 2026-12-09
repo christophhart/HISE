@@ -1017,6 +1017,19 @@ void NodeBase::setSignalPeaks(float* p, int numChannels, bool postSignal)
 float NodeBase::getSignalPeak(int channel, bool post) const
 { return signalPeaks[(int)post][channel]; }
 
+UriLocation NodeBase::getLocation() const
+{
+	auto network = getRootNetwork();
+	auto jp = dynamic_cast<JavascriptProcessor*>(network->getScriptProcessor());
+
+	UriLocation l;
+	l.processorId = jp->getUriProcessorId();
+	l.uri = "scriptnode";
+	l = l.withSubId(network->getId());
+	l = l.withSubId(getId());
+	return l;
+}
+
 void NodeBase::updateBypassState(Identifier, var newValue)
 {
 	auto shouldBeBypassed = (bool)newValue;

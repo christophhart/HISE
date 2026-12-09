@@ -557,6 +557,8 @@ public:
 		bool prevValue;
 	};
 
+	UriLocation getLocation() const override;
+
 protected:
 
 	ValueTree v_data;

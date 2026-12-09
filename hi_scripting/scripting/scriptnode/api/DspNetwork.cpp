@@ -2427,11 +2427,20 @@ void ScriptnodeExceptionHandler::addError(NodeBase* n, Error e, const String& er
 
 	items.add({ n, e });
 
+	auto ue = UriError::fail(errorMessage.isEmpty() ? getErrorMessage(e) : errorMessage);
+	ue.fillLocation(n->getLocation());
+
+	auto jp = dynamic_cast<JavascriptProcessor*>(n->getScriptProcessor());
+	jp->errorProvider.logUriError(UriError::SourceType::Scriptnode, ue);
+
 	errorBroadcaster.sendMessage(sendNotificationAsync, n, e);
 }
 
 void ScriptnodeExceptionHandler::removeError(NodeBase* n, Error::ErrorCode errorToRemove)
 {
+	auto jp = dynamic_cast<JavascriptProcessor*>(n->getScriptProcessor());
+	jp->errorProvider.logUriError(UriError::SourceType::Scriptnode, UriError::reset(n->getLocation()));
+
 	customErrorMessage = {};
 
 	bool didSomething = false;

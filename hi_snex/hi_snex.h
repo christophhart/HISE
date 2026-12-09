@@ -251,6 +251,7 @@ namespace snex
 #include <atomic>
 #include <thread>
 #endif
+#include "snex_public/snex_ExpressionBase.h"
 #include "snex_mir/src/mir.h"
 #include "snex_mir/snex_MirVocabulary.h"
 #include "snex_mir/snex_MirIndexHelpers.h"

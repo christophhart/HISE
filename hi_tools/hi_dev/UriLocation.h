@@ -111,6 +111,8 @@ struct UriLocation
 	String getBaseProcessorId() const;
 	String getSubProcessorId() const;
 
+	StringArray splitSubIds() const;
+
 	UriLocation withSubId(const String& subId) const;
 
 	int line = -1;
@@ -137,7 +139,8 @@ struct UriError : public UriLocation
 		Hint       = 0x10,
 		Breakpoint = 0x20,
 		Blink      = 0x40,
-		BreakBlink = Breakpoint | Blink
+		BreakBlink = Breakpoint | Blink,
+		Reset      = 0x80 // used for a "uri-scoped" onClear message
 	};
 
 	enum SourceType
@@ -149,7 +152,8 @@ struct UriError : public UriLocation
 		Debug         = 0x08, // breakpoints / blink messages
 		Log           = 0x08, // inplace debug values from Console.print, must be Error::Info
 		Include		  = 0x10, // include parsing
-		All           = 0x1F
+		Scriptnode    = 0x20, // compilation / initialisation of scriptnode nodes
+		All           = 0x3F
 	};
 
 	static Colour getColour(ErrorType t);
@@ -160,7 +164,9 @@ struct UriError : public UriLocation
 	static UriError fail(const String& error);
 	static UriError info(const String& message);
 	static UriError warn(const String& message);
+	static UriError reset(UriLocation& baseLocation);
 	static UriError fromResult(const Result& r, Owner* owner);
+
 
 	bool wasOk() const;
 	bool failed() const;

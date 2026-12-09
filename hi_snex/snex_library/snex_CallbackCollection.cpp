@@ -1,3 +1,4 @@
+#include "snex_CallbackCollection.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -183,18 +184,13 @@ juce::StringArray ParameterHelpers::getParameterNames(JitObject& obj)
 }
 
 JitExpression::JitExpression(const juce::String& s, const UriLocation& baseLocation_, hise::UriErrorLogger* logger, bool hasFloatValueInput) :
+	ExpressionBase(baseLocation_),
 	memory(),
-	baseLocation(baseLocation_),
 	hasFloatValue(hasFloatValueInput)
 {
-	juce::String code;
+	juce::String code = wrapInFunctionCall(s, getFloatType());
 	
-	if(hasFloatValueInput)
-		code << "float get(float input, float value){ return " << s << ";}";
-	else
-		code << "double get(double input){ return " << s << ";}";
-
-	for(auto s: snex::jit::OptimizationIds::Helpers::getDefaultIds())
+	for(auto s: snex::jit::OptimizationIds::Helpers::getAllIds())
 		memory.addOptimization(s);
 
 	snex::jit::Compiler c(memory);
@@ -208,6 +204,9 @@ JitExpression::JitExpression(const juce::String& s, const UriLocation& baseLocat
 	{
 		f = obj["get"];
 
+		if(hasFloatValue)
+			pf = obj["process"];
+
 		if (logger != nullptr)
 			memory.setUriClasses(logger, nullptr, baseLocation_);
 	}
@@ -215,40 +214,29 @@ JitExpression::JitExpression(const juce::String& s, const UriLocation& baseLocat
 		errorMessage = c.getCompileResult().getErrorMessage();
 }
 
-double JitExpression::getValue(double input) const
-{
-	jassert(!hasFloatValue);
 
-	if (f)
-		return getValueUnchecked(input);
-	else
-		return input;
-}
 
 double JitExpression::getValueUnchecked(double input) const
 {
-	jassert(!hasFloatValue);
+	jassert(getFloatType() == Types::ID::Double);
 
 	return f.callUnchecked<double>(input);
 }
 
-float JitExpression::getFloatValueWithInput(float input, float value)
+
+float JitExpression::getFloatValueWithInputUnchecked(float input, float value) const
 {
-	jassert(hasFloatValue);
-
-	if (f)
-		return getFloatValueWithInputUnchecked(input, value);
-
-	return nanf("");
-}
-
-float JitExpression::getFloatValueWithInputUnchecked(float input, float value)
-{
-	jassert(hasFloatValue);
+	jassert(getFloatType() == Types::ID::Float);
 
 	auto v = f.callUnchecked<float>(input, value);
 	FloatSanitizers::sanitizeFloatNumber(v);
 	return v;
+}
+
+void JitExpression::processUnchecked(dyn<float>& data, float value) const
+{
+	pf.callVoidUnchecked<void*, float>(&data, value);
+	FloatSanitizers::sanitizeArray(data.begin(), data.size());
 }
 
 juce::String JitExpression::getErrorMessage() const
@@ -264,6 +252,11 @@ bool JitExpression::isValid() const
 juce::String JitExpression::convertToValidCpp(juce::String input)
 {
 	return input.replace("Math.", "hmath::");
+}
+
+Types::ID JitExpression::getFloatType() const 
+{ 
+	return hasFloatValue ? Types::ID::Float : Types::ID::Double; 
 }
 
 
