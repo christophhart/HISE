@@ -37,7 +37,7 @@ using namespace hise;
 void SnexMetaFactory::registerCompilerBackends()
 {
 #if HISE_MINIMAL_SNEX_RUNTIME
-	//registerInternal(new mir_runtime::PortableMirSnexObject::Factory());
+	registerInternal(new mir_runtime::PortableMirSnexObject::Factory());
 #endif
 
 #if HISE_INCLUDE_SNEX

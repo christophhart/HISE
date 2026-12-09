@@ -146,7 +146,8 @@ struct PortableMirArtifact::Helpers
 	{
 		if (!validHash(m.sourceHash) || m.numChannels == 0 || m.pointerSize == 0)
 			return Result::fail("Invalid source hash, channel capacity, or pointer size");
-		if (m.nodes.size() > maxListEntries || m.functions.size() > maxListEntries)
+		if (m.nodes.size() > maxListEntries || m.functions.size() > maxListEntries ||
+		    m.callbacks.size() > maxListEntries)
 			return Result::fail("Artifact metadata exceeds its size limit");
 
 		MemoryOutputStream out;
@@ -171,8 +172,16 @@ struct PortableMirArtifact::Helpers
 
 		out.writeShort((short)m.functions.size());
 		for (const auto& f : m.functions)
-			if (!writeString(out, f.id) || !writeString(out, f.signature) || !writeString(out, f.mirName))
+			if (!writeString(out, f.id) || !writeString(out, f.mirSignature) ||
+			    !writeString(out, f.abiSignature) || !writeString(out, f.mirName))
 				return Result::fail("Invalid exported function metadata");
+
+		out.writeShort((short)m.callbacks.size());
+		for (const auto& callback : m.callbacks)
+			if (!writeString(out, callback.signatureKey) || !writeString(out, callback.id) ||
+			    !writeString(out, callback.signature) || !writeString(out, callback.receiverLabel) ||
+			    !writeString(out, callback.functionLabel))
+				return Result::fail("Invalid callback metadata");
 
 		if (out.getDataSize() > PortableMirArtifact::maxMetadataBytes)
 			return Result::fail("Artifact metadata exceeds its size limit");
@@ -206,9 +215,22 @@ struct PortableMirArtifact::Helpers
 		for (uint16_t i = 0; i < count; ++i)
 		{
 			PortableMirArtifact::ExportedFunction f;
-			if (!r.readString(f.id) || !r.readString(f.signature) || !r.readString(f.mirName))
+			if (!r.readString(f.id) || !r.readString(f.mirSignature) ||
+			    !r.readString(f.abiSignature) || !r.readString(f.mirName))
 				return false;
 			m.functions.push_back(std::move(f));
+		}
+
+		if (!r.readU16(count) || count > maxListEntries)
+			return false;
+		for (uint16_t i = 0; i < count; ++i)
+		{
+			PortableMirArtifact::CallbackRequirement callback;
+			if (!r.readString(callback.signatureKey) || !r.readString(callback.id) ||
+			    !r.readString(callback.signature) || !r.readString(callback.receiverLabel) ||
+			    !r.readString(callback.functionLabel))
+				return false;
+			m.callbacks.push_back(std::move(callback));
 		}
 
 		return r.offset == size && m.numChannels != 0 && m.pointerSize != 0;
@@ -277,7 +299,7 @@ Result PortableMirArtifact::write(const Metadata& metadata, const MemoryBlock& p
 	MemoryOutputStream out;
 
 	out.write(Helpers::magic, sizeof(Helpers::magic));
-	out.writeShort(2);
+	out.writeShort(4);
 	out.writeShort(0);
 	out.writeInt((int)encoded.getSize());
 	out.writeInt((int)compressed.getSize());
@@ -309,7 +331,7 @@ Result PortableMirArtifact::read(const MemoryBlock& input, Metadata& metadata, M
 	    !reader.readU16(reserved) || !reader.readU32(metadataSize) || !reader.readU32(compressedSize) ||
 	    !reader.readU32(payloadSize) || !reader.read(storedHash, sizeof(storedHash)))
 		return Result::fail("Invalid SNOB header");
-	if (version != 2 || reserved != 0)
+	if (version != 4 || reserved != 0)
 		return Result::fail("Unsupported SNOB version or header flags");
 	if (metadataSize > maxMetadataBytes || compressedSize == 0 || compressedSize > maxCompressedBytes ||
 	    payloadSize == 0 || payloadSize > PortableAst::maxBytes ||

@@ -1,3 +1,4 @@
+#include "PortableMirRuntime.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -57,7 +58,7 @@ struct PortableMirRuntime::Helpers
 		if (auto r = PortableMirArtifact::read(artifact, metadata, payload); r.failed())
 			return r;
 
-		if (metadata.formatVersion != 2)
+		if (metadata.formatVersion != 4)
 			return Result::fail("Unsupported SNOB format; only portable AST artifacts are accepted");
 		if (auto result = PortableAst::decodeLoweringInput(payload, input); result.failed())
 			return result;
@@ -69,15 +70,24 @@ struct PortableMirRuntime::Helpers
 		if (auto result = PortableAst::lower(input, derived, text); result.failed())
 			return result;
 		if (metadata.nativeImports != derived.nativeImports || metadata.functions.size() != derived.functions.size() ||
-		    metadata.nodes.size() != derived.nodes.size())
+		    metadata.nodes.size() != derived.nodes.size() || metadata.callbacks.size() != derived.callbacks.size())
 			return Result::fail("SNOB metadata does not match shared lowering input");
 
 		for (size_t i = 0; i < metadata.functions.size(); ++i)
 		{
 			const auto& a = metadata.functions[i];
 			const auto& b = derived.functions[i];
-			if (a.id != b.id || a.signature != b.signature || a.mirName != b.mirName)
+			if (a.id != b.id || a.mirSignature != b.mirSignature || a.abiSignature != b.abiSignature || a.mirName != b.mirName)
 				return Result::fail("SNOB function metadata mismatch");
+		}
+
+		for (size_t i = 0; i < metadata.callbacks.size(); ++i)
+		{
+			const auto& a = metadata.callbacks[i];
+			const auto& b = derived.callbacks[i];
+			if (a.signatureKey != b.signatureKey || a.id != b.id || a.signature != b.signature ||
+			    a.receiverLabel != b.receiverLabel || a.functionLabel != b.functionLabel)
+				return Result::fail("SNOB callback metadata mismatch");
 		}
 
 		for (size_t i = 0; i < metadata.nodes.size(); ++i)
@@ -112,6 +122,7 @@ struct PortableMirRuntime::State
 	PortableMirArtifact::Metadata metadata;
 	std::map<String, void*> imports;
 	std::map<String, void*> functions;
+	std::vector<std::unique_ptr<Callable>> callbackReceivers;
 
 	struct NativeObject
 	{
@@ -138,16 +149,38 @@ Result PortableMirRuntime::validate(const MemoryBlock& artifact, int channelCapa
 
 Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity)
 {
+	return load(artifact, channelCapacity, {});
+}
+
+Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity,
+                                const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables)
+{
 	PortableMirArtifact::Metadata metadata;
 	mir::LoweringInput input;
 	String text;
 	if (auto result = Helpers::decodeAndLower(artifact, channelCapacity, metadata, input, text); result.failed())
 		return result;
-	return loadInternal(std::move(metadata), channelCapacity, text, &input.nativeObjects);
+	return loadInternal(std::move(metadata), channelCapacity, text, &input.nativeObjects, &runtimeCallables);
+}
+
+std::pair<Result, PortableMirArtifact::Metadata> PortableMirRuntime::parseMetadata(const MemoryBlock& artifact, int channelCapacity)
+{
+	PortableMirArtifact::Metadata metadata;
+	mir::LoweringInput input;
+	String text;
+	
+	auto result = Helpers::decodeAndLower(artifact, channelCapacity, metadata, input, text); 
+	
+	if (result.failed())
+		return { result, {} };
+
+
+	return { result, std::move(metadata) };
 }
 
 Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, int channelCapacity,
-                                        const String& mirText, const std::map<String, String>* nativeObjects)
+                                        const String& mirText, const std::map<String, String>* nativeObjects,
+                                        const SnexCallableObjectBase::RuntimeCallableList* runtimeCallables)
 {
 	if (channelCapacity <= 0 || metadata.numChannels != (uint32_t)channelCapacity)
 		return Result::fail("SNOB channel capacity mismatch");
@@ -184,6 +217,30 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 
 		next->imports.emplace("PolyHandler_getVoiceIndexStatic_ip", (void*)Types::PolyHandler::getVoiceIndexStatic);
 		next->imports.emplace("PolyHandler_getSizeStatic_ip", (void*)Types::PolyHandler::getSizeStatic);
+
+		for (const auto& requirement : next->metadata.callbacks)
+		{
+			const SnexCallableObjectBase::RuntimeCallable* match = nullptr;
+			if (runtimeCallables != nullptr)
+				for (const auto& callable : *runtimeCallables)
+					if (callable.classId.toString() + "::" + callable.methodName.toString() == requirement.id)
+					{
+						if (match != nullptr ||
+						    callable.callback.toSignature().getFunctionSignature(callable.methodName) != requirement.signature)
+							return Result::fail("Ambiguous or mismatched SNOB callback: " + requirement.id);
+						match = &callable;
+					}
+			if (match == nullptr || !match->callback.callback)
+				return Result::fail("Missing SNOB callback: " + requirement.id);
+			auto thunk = match->callback.getNativeFunctionPointer();
+			if (thunk == nullptr)
+				return Result::fail("Unsupported SNOB callback signature: " + requirement.id);
+			next->callbackReceivers.push_back(std::make_unique<Callable>(match->callback));
+			if (!next->imports.emplace(requirement.receiverLabel, next->callbackReceivers.back().get()).second)
+				return Result::fail("Conflicting SNOB callback receiver: " + requirement.id);
+			if (!next->imports.emplace(requirement.functionLabel, thunk).second)
+				return Result::fail("Conflicting SNOB callback function: " + requirement.id);
+		}
 
 		MIR_scan_string(next->ctx, mirText.toRawUTF8());
 
@@ -279,8 +336,8 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 					                          {
 						                          return f.mirName == item->u.func->name;
 					                          });
-					if (found == next->metadata.functions.end() || found->id != name ||
-					    found->signature != PortableMirSignatureHelpers::getMirSignature(item->u.func))
+					if (found == next->metadata.functions.end() ||
+					    found->mirSignature != PortableMirSignatureHelpers::getMirSignature(item->u.func))
 						return Result::fail("SNOB function signature mismatch: " + name);
 				}
 
@@ -329,6 +386,30 @@ void* PortableMirRuntime::findFunction(const String& name) const
 			if (it != state->functions.end())
 				return it->second;
 		}
+	}
+
+	return nullptr;
+}
+
+void* PortableMirRuntime::findFunction(const String& name, const String& abiSignature) const
+{
+	if (state == nullptr || abiSignature.isEmpty())
+		return nullptr;
+
+	const PortableMirArtifact::ExportedFunction* match = nullptr;
+	for (const auto& function : state->metadata.functions)
+		if (function.id == name && function.abiSignature == abiSignature)
+		{
+			if (match != nullptr)
+				return nullptr;
+			match = &function;
+		}
+
+	if (match != nullptr)
+	{
+		auto it = state->functions.find(match->mirName);
+		if (it != state->functions.end())
+			return it->second;
 	}
 
 	return nullptr;

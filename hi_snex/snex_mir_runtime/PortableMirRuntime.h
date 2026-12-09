@@ -74,6 +74,17 @@ public:
 	*/
 	Result load(const MemoryBlock& artifact, int channelCapacity);
 
+	/** Links the saved program with this instance's live runtime callables.
+	    Required class and method names and signatures must match exactly. Extra callables
+	    are ignored. Receivers are copied into instance-owned storage before linking, so
+	    the caller may release its list after this method returns. A failed load preserves
+	    the previous instance and its bindings. Do not replace code while it is executing.
+	*/
+	Result load(const MemoryBlock& artifact, int channelCapacity,
+	            const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables);
+
+	std::pair<Result, PortableMirArtifact::Metadata> parseMetadata(const MemoryBlock& artifact, int channelCapacity);
+
 	/** Checks a saved program without creating executable functions or running it.
 
 	    Reads the file, converts its program description to intermediate code and checks
@@ -89,10 +100,17 @@ public:
 	/** Returns the address of a function with the given exported name, such as "test".
 
 	    Returns nullptr if no program is loaded, the name is absent, or multiple overloads
-	    have that name. The caller must use the correct function-pointer type when calling it.
+	    have that name. Check the matching metadata function's abiSignature before casting
+	    this address. An empty abiSignature means no safe native call shape is published.
 	    The address remains valid until the next successful load() or this instance's destruction.
 	*/
 	void* findFunction(const String& name) const;
+	/** Returns an overload only if its source name and native invocation ABI both match.
+	    Returns nullptr for missing or ambiguous matches. The pointer has the same lifetime
+	    as one returned by findFunction(name).
+	*/
+	void* findFunction(const String& name, const String& abiSignature) const;
+
 	/** Returns information about the currently loaded program, or nullptr if none is loaded.
 
 	    The returned object belongs to this instance. Its pointer remains valid until the
@@ -107,7 +125,8 @@ private:
 	    mirText must come from the checked program conversion, not directly from an external file.
 	*/
 	Result loadInternal(PortableMirArtifact::Metadata metadata, int channelCapacity, const String& mirText,
-	                    const std::map<String, String>* nativeObjects = nullptr);
+	                    const std::map<String, String>* nativeObjects = nullptr,
+	                    const SnexCallableObjectBase::RuntimeCallableList* runtimeCallables = nullptr);
 	struct State;
 	std::unique_ptr<State> state;
 

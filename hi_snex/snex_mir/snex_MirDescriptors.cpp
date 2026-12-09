@@ -57,6 +57,84 @@ MIR_type_t LoweringTypeUse::getMirType(bool pointerIfReference) const
 	}
 }
 
+String LoweringFunction::toStableRootMirLabel() const
+{
+	auto ordinary = toMirLabel({});
+	String identity;
+	static const char digits[] = "0123456789abcdef";
+
+	for (int i = 0; i < args.size(); ++i)
+	{
+		const auto& type = args[i].typeInfo;
+		if (type.getType() != Types::ID::Pointer && type.getType() != Types::ID::Block && !type.isRef())
+			continue;
+
+		String name = type.getType() == Types::ID::Pointer ? complexArgumentTypes[i]
+		                                                  : Types::Helpers::getCppTypeName(type.getType());
+		if (name.isEmpty())
+			name = "pointer";
+		name << (type.isRef() ? "&" : "*");
+		identity << "_arg" << i << "_";
+		for (auto* p = name.toRawUTF8(); *p != 0; ++p)
+		{
+			const auto value = (uint8)*p;
+			identity << digits[value >> 4] << digits[value & 15];
+		}
+	}
+
+	if (identity.isEmpty())
+		return ordinary;
+	return ordinary.upToLastOccurrenceOf("_", false, false) + identity + "_" +
+	       ordinary.fromLastOccurrenceOf("_", false, false);
+}
+
+String LoweringFunction::toComplexOverloadMirLabel(const NamespacedIdentifier& objectType,
+	const String& fullSignature) const
+{
+	auto hash = fullSignature.fromFirstOccurrenceOf("(", false, false).upToLastOccurrenceOf(")", false, false);
+	hash = hash.removeCharacters("<>&, ");
+	auto renamed = *this;
+	renamed.id.id = Identifier(id.getIdentifier().toString() + "_" + hash);
+	return renamed.toMirLabel(objectType);
+}
+
+String LoweringFunction::toMirLabel(const NamespacedIdentifier& objectType) const
+{
+	if (nativeLabel.isNotEmpty())
+		return nativeLabel;
+	String label;
+
+	if (objectType.isValid() && objectType.toString().containsAnyOf("<>"))
+	{
+		label = MirDescriptorHelpers::getMangledMirIdentifier(objectType);
+		auto fid = NamespacedIdentifier::fromString(id.toString());
+		for (int i = 0; i < fid.namespaces.size(); ++i)
+			if (label.contains(fid.namespaces[i].toString()))
+				fid.namespaces.remove(i--);
+		label << "_" << MirDescriptorHelpers::getMangledMirIdentifier(fid);
+	}
+	else
+		label = MirDescriptorHelpers::getMangledMirIdentifier(NamespacedIdentifier::fromString(id.toString()));
+
+	label << "_" << Types::Helpers::getCppTypeName(returnType.getType())[0];
+
+	for (int i = 0; i < args.size(); ++i)
+	{
+		label << Types::Helpers::getCppTypeName(args[i].typeInfo.getType())[0];
+
+		if (objectType.isValid() && complexArgumentTypes[i].isNotEmpty())
+		{
+			label << "_"
+				<< MirDescriptorHelpers::getMangledMirIdentifier(
+					NamespacedIdentifier::fromString(complexArgumentTypes[i]));
+			if (i + 1 < args.size())
+				label << "_";
+		}
+	}
+
+	return label;
+}
+
 LoweringTypeUse LoweringInput::getType(const String& key, bool includeTemplate) const
 {
 	auto it = types.find(key);
@@ -74,6 +152,37 @@ LoweringFunction LoweringInput::getFunction(const String& key) const
 	if (it == functions.end())
 		throw String("Missing lowering function descriptor: ") + key;
 	return it->second;
+}
+
+std::map<String, LoweringFunction> LoweringInput::getRootFunctions() const
+{
+	std::map<String, LoweringFunction> result;
+	std::function<void(const ValueTree&)> visit = [&](const ValueTree& node)
+	{
+		if (node.hasType("Class"))
+			return;
+		if (node.hasType("Function"))
+		{
+			auto function = getFunction(node["Signature"].toString());
+			const auto label = function.nativeLabel.isEmpty() ? function.toStableRootMirLabel()
+			                                                : function.toMirLabel({});
+			result.emplace(label, std::move(function));
+		}
+		for (auto child : node)
+			visit(child);
+	};
+	visit(ast);
+	return result;
+}
+
+String LoweringInput::getFunctionLabel(const NamespacedIdentifier& objectType, const LoweringFunction& function) const
+{
+	if (!objectType.isValid() && function.nativeLabel.isEmpty())
+		for (const auto& entry : getRootFunctions())
+			if (entry.second.plainSignature == function.plainSignature &&
+			    entry.second.complexArgumentTypes == function.complexArgumentTypes)
+				return entry.first;
+	return function.toMirLabel(objectType);
 }
 
 LoweringSymbol LoweringInput::getSymbol(const String& key) const

@@ -188,6 +188,7 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 	HashMap<String, size_t> dataSizes;
 
 	std::map<String, FunctionData> functionMap;
+	std::map<String, LoweringFunction> rootFunctions;
 
 	ValueTree globalData;
 
@@ -219,12 +220,6 @@ void MirFunctionCollection::initialiseScriptnodeFunctions(SnexCallableObjectBase
 		if (numArgs == 1 && id == "handleHiseEvent") return CB::handleHiseEvent;
 		if (numArgs == 1 && id == "handleModulation") return CB::handleModulation;
 		if (numArgs == 1 && id == "prepare") return CB::prepare;
-		if (numArgs == 1 && id == "process") return CB::process1;
-		if (numArgs == 1 && id == "processFrame") return CB::processFrame1;
-		if (numArgs == 1 && id == "processFrame_dynfloatsd") return CB::processFrameDyn;
-		if (numArgs == 1 && id == "processFrame_spanfloat2sd") return CB::processFrame2;
-		if (numArgs == 1 && id == "process_ProcessData2pd") return CB::process2;
-		if (numArgs == 1 && id == "process_ProcessDataDynpd") return CB::processDyn;
 		if (numArgs == 0 && id == "reset") return CB::reset;
 
 		return CB::unknown;
@@ -233,6 +228,35 @@ void MirFunctionCollection::initialiseScriptnodeFunctions(SnexCallableObjectBase
 	for (auto f : functionMap)
 	{
 		auto c = mirlabel2fc(f.first, f.second.args.size());
+		for (const auto& entry : rootFunctions)
+			if (entry.first.upToLastOccurrenceOf("_", false, false) == f.first)
+			{
+				const auto method = entry.second.id.getIdentifier().toString();
+				const auto& descriptor = entry.second;
+				const auto type = descriptor.complexArgumentTypes.isEmpty()
+				                      ? String() : descriptor.complexArgumentTypes[0].removeCharacters(" ");
+				if (method == "prepare" && type == "PrepareSpecs") c = CB::prepare;
+				else if (method == "handleHiseEvent" && type == "HiseEvent") c = CB::handleHiseEvent;
+				else if (method == "handleModulation" && descriptor.args.size() == 1 &&
+				         descriptor.args[0].typeInfo.getType() == Types::ID::Double &&
+				         descriptor.args[0].typeInfo.isRef()) c = CB::handleModulation;
+				else if (method == "setExternalData" && type == "ExternalData" &&
+				         descriptor.args.size() == 2 &&
+				         descriptor.args[1].typeInfo.getType() == Types::ID::Integer) c = CB::setExternalData;
+				else if (method == "process" && descriptor.args.size() == 1)
+				{
+					if (type == "ProcessData<1>") c = CB::process1;
+					else if (type == "ProcessData<2>") c = CB::process2;
+					else if (type == "ProcessDataDyn") c = CB::processDyn;
+				}
+				else if (method == "processFrame" && descriptor.args.size() == 1)
+				{
+					if (type == "span<float,1>") c = CB::processFrame1;
+					else if (type == "span<float,2>") c = CB::processFrame2;
+					else if (type == "dyn<float>") c = CB::processFrameDyn;
+				}
+				break;
+			}
 
 		if (c != CB::unknown)
 			fc.functions[(int)c] = { f.second.object, f.second.function };
@@ -243,12 +267,25 @@ snex::jit::FunctionData MirFunctionCollection::getFunction(const NamespacedIdent
 {
 	auto functionName = TypeConverters::NamespacedIdentifier2MangledMirVar(functionId);
 
-	if (!allFunctions.contains(NamespacedIdentifier(functionName)))
-	{
-		return {};
-	}
+	if (auto it = functionMap.find(functionName); it != functionMap.end())
+		return it->second;
 
-	return functionMap[functionName];
+	const LoweringFunction* match = nullptr;
+	String label;
+	for (const auto& entry : rootFunctions)
+		if (TypeConverters::NamespacedIdentifier2MangledMirVar(entry.second.id) == functionName)
+		{
+			if (match != nullptr)
+				return {}; // An overloaded source name needs a typed lookup.
+			match = &entry.second;
+			label = entry.first.upToLastOccurrenceOf("_", false, false);
+		}
+
+	if (match != nullptr)
+		if (auto it = functionMap.find(label); it != functionMap.end())
+			return it->second;
+
+	return {};
 }
 
 void MirFunctionCollection::fillRecursive(ValueTree& d, const String& dataId, size_t offset) const
@@ -361,6 +398,8 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
         auto code = b.getMirText();
 		auto ok = compileMirCode(code);
         
+		for (const auto& entry : input.getRootFunctions())
+			getFunctionClass()->rootFunctions.emplace(entry);
         getFunctionClass()->globalData = b.getGlobalData();
 		getFunctionClass()->portabilityAudited = previousModulesAudited;
         

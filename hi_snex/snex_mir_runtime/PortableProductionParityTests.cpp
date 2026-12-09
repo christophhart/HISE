@@ -131,6 +131,196 @@ public:
 				expectEquals(function(inputs[0]), expected[0]);
 		}
 
+		/** Setup: One callback-bearing program and two independent live callback receivers.
+		 *  Scenario: Export a symbolic binding, reject missing bindings, then link each instance.
+		 *  Expected: The same artifact calls the correct receiver without exporting its address.
+		 */
+		beginTest("Instance-owned callback bindings");
+		{
+			const String source = "int test(int x) { return Host.calc(x); }";
+			MemoryBlock artifact;
+			SnexCallableObjectBase::RuntimeCallable callback;
+			callback.classId = "Host";
+			callback.methodName = "calc";
+			callback.callback.fillSignature(Callable::Signature().withReturnType(Types::ID::Integer)
+			                                             .withArgument(Types::ID::Integer));
+			callback.callback.callback = [](const var::NativeFunctionArgs& args) -> var
+			{
+				return (int)args.arguments[0] + 10;
+			};
+			SnexCallableObjectBase::RuntimeCallableList callables{callback};
+			{
+				jit::GlobalScope scope;
+				auto classes = scope.addRuntimeCallables(callables);
+				jit::Compiler compiler(scope);
+				compiler.setUseInterpreter(false);
+				auto object = compiler.compileJitObject(source);
+				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+				if (compiler.getCompileResult().wasOk())
+				{
+					auto result = PortableMirExporter::write(compiler, object, source,
+					                                         scope.getOptimizationPassList(), {}, 2, artifact, callables);
+					expect(result.wasOk(), result.getErrorMessage());
+				}
+			}
+			if (artifact.getSize() != 0)
+			{
+				PortableMirRuntime first, second;
+				expect(first.load(artifact, 2).failed());
+				auto mismatched = callables;
+				mismatched[0].callback = Callable();
+				mismatched[0].callback.fillSignature(Callable::Signature().withReturnType(Types::ID::Float)
+				                                                     .withArgument(Types::ID::Integer));
+				expect(first.load(artifact, 2, mismatched).failed());
+				auto duplicates = callables;
+				duplicates.push_back(callables[0]);
+				expect(first.load(artifact, 2, duplicates).failed());
+				auto result = first.load(artifact, 2, callables);
+				expect(result.wasOk(), result.getErrorMessage());
+				auto secondCallables = callables;
+				secondCallables[0].callback.callback = [](const var::NativeFunctionArgs& args) -> var
+				{
+					return (int)args.arguments[0] + 20;
+				};
+				result = second.load(artifact, 2, secondCallables);
+				expect(result.wasOk(), result.getErrorMessage());
+				callables.clear();
+				secondCallables.clear();
+				if (result.wasOk())
+				{
+					auto f1 = reinterpret_cast<int (*)(int)>(first.findFunction("test"));
+					auto f2 = reinterpret_cast<int (*)(int)>(second.findFunction("test"));
+					expect(f1 != nullptr && f2 != nullptr);
+					if (f1 != nullptr && f2 != nullptr)
+					{
+						expectEquals(f1(3), 13);
+						expectEquals(f2(3), 23);
+					}
+				}
+			}
+		}
+
+		/** Setup: Resolved node entry points with reference and instantiated complex arguments.
+		 *  Scenario: Export, reload and inspect their MIR and native invocation signatures.
+		 *  Expected: Typed pointer ABIs remain distinct from the internal MIR register signature.
+		 */
+		beginTest("Typed native entry point signatures");
+		{
+			const String source = "void prepare(PrepareSpecs ps) {} "
+			                      "int handleModulation(double& e) { return 1; } "
+			                      "void process(ProcessData<1>& pd) {} "
+			                      "void process(ProcessData<2>& pd) {} "
+			                      "void process(ProcessDataDyn& pd) {}";
+			jit::GlobalScope scope;
+			jit::Compiler compiler(scope);
+			compiler.setUseInterpreter(false);
+			auto libraries = Types::SnexObjectDatabase::parseIncludes(compiler, 2, source, true);
+			Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+			auto object = compiler.compileJitObject(source);
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (compiler.getCompileResult().wasOk())
+			{
+				MemoryBlock artifact;
+				auto result = PortableMirExporter::write(compiler, object, source,
+				                                         scope.getOptimizationPassList(), {}, 2, artifact);
+				expect(result.wasOk(), result.getErrorMessage());
+				if (result.wasOk())
+				{
+					PortableMirRuntime runtime;
+					result = runtime.load(artifact, 2);
+					expect(result.wasOk(), result.getErrorMessage());
+					if (result.wasOk())
+					{
+						int matched = 0;
+						StringArray processAbis;
+						for (const auto& function : runtime.getMetadata()->functions)
+						{
+							if (function.id == "prepare")
+							{
+								++matched;
+								expectEquals(function.abiSignature, String("void(PrepareSpecs*)"));
+								expectEquals(function.mirSignature, String("void(p)"));
+							}
+							if (function.mirName.startsWith("process_"))
+							{
+								expectEquals(function.id, String("process"));
+								++matched;
+								processAbis.add(function.abiSignature);
+								expectEquals(function.mirSignature, String("void(p)"));
+							}
+							if (function.id == "handleModulation")
+							{
+								++matched;
+								expectEquals(function.abiSignature, String("int(double*)"));
+								expectEquals(function.mirSignature, String("i64(i64)"));
+							}
+						}
+						expectEquals(matched, 5);
+						expect(processAbis.contains("void(ProcessData<1>*)"));
+						expect(processAbis.contains("void(ProcessData<2>*)"));
+						expect(processAbis.contains("void(ProcessDataDyn*)"));
+					}
+				}
+			}
+		}
+
+		/** Setup: Separate and combined root overloads using the same complex types.
+		 *  Scenario: Compile them in different orders and rename source parameter variables.
+		 *  Expected: MIR labels depend on types alone and typed lookup finds every overload.
+		 */
+		beginTest("Root complex overload labels are independent of declaration order");
+		{
+			auto compileLabels = [&](const String& source)
+			{
+				std::map<String, String> labels;
+				jit::GlobalScope scope;
+				jit::Compiler compiler(scope);
+				compiler.setUseInterpreter(false);
+			auto libraries = Types::SnexObjectDatabase::parseIncludes(compiler, 2, source, true);
+				Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+				auto object = compiler.compileJitObject(source);
+				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+				if (compiler.getCompileResult().failed())
+					return labels;
+
+				MemoryBlock artifact;
+				auto result = PortableMirExporter::write(compiler, object, source,
+				                                         scope.getOptimizationPassList(), {}, 2, artifact);
+				expect(result.wasOk(), result.getErrorMessage());
+				if (result.failed())
+					return labels;
+
+				PortableMirRuntime runtime;
+				result = runtime.load(artifact, 2);
+				expect(result.wasOk(), result.getErrorMessage());
+				if (result.wasOk())
+					for (const auto& function : runtime.getMetadata()->functions)
+						if (function.id == "process")
+						{
+							labels.emplace(function.abiSignature, function.mirName);
+							expect(runtime.findFunction("process", function.abiSignature) != nullptr);
+						}
+
+				return labels;
+			};
+
+			const auto mono = compileLabels("void process(ProcessData<1>& pd) {}");
+			const auto stereo = compileLabels("void process(ProcessData<2>& data) {}");
+			const auto dynamic = compileLabels("void process(ProcessDataDyn& pd) {}");
+			const auto combined = compileLabels("void process(ProcessDataDyn& data) {} "
+			                                   "void process(ProcessData<2>& pd) {} "
+			                                   "void process(ProcessData<1>& mono) {}");
+			expectEquals((int)combined.size(), 3);
+			for (const auto& single : {mono, stereo, dynamic})
+				for (const auto& entry : single)
+				{
+					auto found = combined.find(entry.first);
+					expect(found != combined.end());
+					if (found != combined.end())
+						expectEquals(found->second, entry.second);
+				}
+		}
+
 		/** Setup: A real compiler snapshot containing a root object and memory references.
 		 *  Scenario: Forge an explicit offset beyond the root allocation, without executing it.
 		 *  Expected: The starting-address guard rejects it; no access-width proof is claimed.

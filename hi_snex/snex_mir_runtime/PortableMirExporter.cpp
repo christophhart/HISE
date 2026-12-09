@@ -39,7 +39,8 @@ using namespace hise;
 
 Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject& object, const String& source,
                                   const StringArray& optimizations, const StringArray& includedLibraries,
-                                  int numChannels, MemoryBlock& artifact)
+                                  int numChannels, MemoryBlock& artifact,
+                                  const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables)
 {
 	const auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection());
 	if (collection == nullptr || !collection->portabilityAudited)
@@ -48,6 +49,28 @@ Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject&
 	{
 		auto input = mir::MirCompiler::createLoweringInput(
 		    compiler.getAST(), compiler.getNamespaceHandler().createDataLayouts(), compiler.getFunctionMap());
+		for (const auto& callback : runtimeCallables)
+		{
+			String id = callback.classId.toString() + "::" + callback.methodName.toString();
+			int matches = 0;
+			for (const auto& function : compiler.getFunctionMap())
+			{
+				if (function.object == nullptr || !function.signature.contains(id))
+					continue;
+				const auto descriptor = input.getFunction(function.signature);
+				if (descriptor.id.toString() != id)
+					return Result::fail("Callback descriptor mismatch: " + descriptor.id.toString() + " vs " + id);
+				mir::RuntimeCallbackRequirement requirement;
+				requirement.signatureKey = function.signature;
+				requirement.id = id;
+				requirement.signature = callback.callback.toSignature().getFunctionSignature(callback.methodName);
+				requirement.receiverLabel = "snex_callback_receiver_" + String((int)input.runtimeCallbacks.size());
+				input.runtimeCallbacks.emplace(function.signature, requirement);
+				++matches;
+			}
+			if (matches > 1)
+				return Result::fail("Ambiguous portable callback: " + id);
+		}
 		mir::LoweringInput extracted;
 		if (auto result = mir::extractCompilerIndexHelpers(compiler, input, extracted); result.failed())
 			return result;
@@ -62,7 +85,7 @@ Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject&
 		// miss those changes. The loader independently derives the same lists before linking.
 		if (auto result = PortableAst::lower(normalized, metadata, text); result.failed())
 			return result;
-		metadata.formatVersion = 2;
+		metadata.formatVersion = 4;
 		metadata.mirBinaryVersion = 0;
 		metadata.sourceHash = PortableMirArtifact::hashSource(source);
 		metadata.optimizations = optimizations;

@@ -678,13 +678,23 @@ struct UriErrorLogger: public UriLocation::Owner,
 
 	std::vector<std::pair<UriError, int>> getErrorList(SourceType s) const;
 
+	void setEnableNotifications(bool shouldBeEnabled)
+	{
+		enableNotifications = shouldBeEnabled;
+	}
+
 protected:
+
 
 	Array<WeakReference<Listener>> listeners;
 
 	UriLocationTree::Ptr lastTree;
 
 private:
+
+	bool shouldSend(NotificationType n) const;
+
+	bool enableNotifications = true;
 
 	ReadWriteLock lock;
 	std::map<SourceType, std::vector<std::pair<UriError, int>>> data;

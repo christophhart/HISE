@@ -57,7 +57,7 @@ public:
 		m.includedLibraries = {"math", "core"};
 		m.nodes.push_back({"core::gain<1>"});
 		m.nativeImports.add("core_gain_1__reset_v");
-		m.functions.push_back({"test", "int(int)", "test_ii"});
+		m.functions.push_back({"test", "i64(i64)", "int(int)", "test_ii"});
 		m.numChannels = 2;
 
 		MemoryBlock raw("AST codec bytes", 15), encoded;
@@ -81,7 +81,8 @@ public:
 		expectEquals(decoded.includedLibraries.joinIntoString(","), m.includedLibraries.joinIntoString(","));
 		expectEquals(decoded.nodes[0].id, m.nodes[0].id);
 		expectEquals(decoded.nativeImports[0], m.nativeImports[0]);
-		expectEquals(decoded.functions[0].signature, m.functions[0].signature);
+		expectEquals(decoded.functions[0].mirSignature, m.functions[0].mirSignature);
+		expectEquals(decoded.functions[0].abiSignature, m.functions[0].abiSignature);
 
 		/** Setup: A finite stream and streams reporting stale, unknown, or oversized lengths.
 		 *  Scenario: Snapshot the artifact without trusting a prior filesystem size check.

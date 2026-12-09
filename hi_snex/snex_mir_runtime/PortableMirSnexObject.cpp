@@ -197,15 +197,15 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 				return FC::CallbackSlot::prepare;
 			if (f.id == "process" && f.abiSignature == "void(ProcessData<1>*)")
 				return FC::CallbackSlot::process1;
-			if (f.id == "process_ProcessData2pd" && f.abiSignature == "void(ProcessData<2>*)")
+			if (f.id == "process" && f.abiSignature == "void(ProcessData<2>*)")
 				return FC::CallbackSlot::process2;
-			if (f.id == "process_ProcessDataDynpd" && f.abiSignature == "void(ProcessDataDyn*)")
+			if (f.id == "process" && f.abiSignature == "void(ProcessDataDyn*)")
 				return FC::CallbackSlot::processDyn;
 			if (f.id == "processFrame" && f.abiSignature == "void(span<float, 1>*)")
 				return FC::CallbackSlot::processFrame1;
-			if (f.id == "processFrame_spanfloat2sd" && f.abiSignature == "void(span<float, 2>*)")
+			if (f.id == "processFrame" && f.abiSignature == "void(span<float, 2>*)")
 				return FC::CallbackSlot::processFrame2;
-			if (f.id == "processFrame_dynfloatsd" && f.abiSignature == "void(dyn<float>*)")
+			if (f.id == "processFrame" && f.abiSignature == "void(dyn<float>*)")
 				return FC::CallbackSlot::processFrameDyn;
 			if (f.id == "handleHiseEvent" && f.abiSignature == "void(HiseEvent*)")
 				return FC::CallbackSlot::handleHiseEvent;
@@ -223,7 +223,7 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 
 		if (nc != FC::CallbackSlot::unknown)
 		{
-			newCollection.functions[(int)nc] = { nullptr, instance.findFunction(m.id) };
+			newCollection.functions[(int)nc] = { nullptr, instance.findFunction(m.id, m.abiSignature) };
 		}
 
 		if (m.abiSignature.isEmpty() || m.abiSignature.containsChar('*'))

@@ -283,14 +283,7 @@ FunctionManager::ComplexTypeOverload::ComplexTypeOverload(const NamespacedIdenti
 	objectType(objectType_)
 {
 
-	auto hash = fullSignature.fromFirstOccurrenceOf("(", false, false).upToLastOccurrenceOf(")", false, false);
-	hash = hash.removeCharacters("<>&, ");
-
-	auto newid = f.id.id.toString() + "_" + hash;
-
-	f.id.id = Identifier(newid);
-
-	mangledId = TypeConverters::Function2MirTextLabel(objectType, f);
+	mangledId = f.toComplexOverloadMirLabel(objectType, fullSignature);
 }
 
 
@@ -329,11 +322,11 @@ void FunctionManager::addPrototype(State* state, const NamespacedIdentifier& obj
 
 bool FunctionManager::hasPrototype(const NamespacedIdentifier& objectType, const LoweringFunction& sig) const
 {
-	auto thisLabel = TypeConverters::Function2MirTextLabel(objectType, sig);
+	auto thisLabel = input->getFunctionLabel(objectType, sig);
 
 	for (const auto& p : prototypes)
 	{
-		auto pLabel = TypeConverters::Function2MirTextLabel(std::get<0>(p), std::get<1>(p));
+		auto pLabel = input->getFunctionLabel(std::get<0>(p), std::get<1>(p));
 
 		if (pLabel == thisLabel)
 			return true;
@@ -355,13 +348,13 @@ String FunctionManager::getPrototype(const NamespacedIdentifier& objectType, con
 
 	auto sig = input->getFunction(fullSignature);
 
-	auto thisLabel = TypeConverters::Function2MirTextLabel(objectType, sig);
+	auto thisLabel = input->getFunctionLabel(objectType, sig);
 
 	int l = 0;
 
 	for (const auto& p : prototypes)
 	{
-		auto pLabel = TypeConverters::Function2MirTextLabel(std::get<0>(p), std::get<1>(p));
+		auto pLabel = input->getFunctionLabel(std::get<0>(p), std::get<1>(p));
 
 		if (pLabel == thisLabel)
 		{

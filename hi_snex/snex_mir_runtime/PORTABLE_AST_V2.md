@@ -1,4 +1,4 @@
-# SNOB v2: production shared-lowerer input
+# SNOB v4: production shared-lowerer input
 
 ## Scope
 
@@ -21,7 +21,7 @@ The 52-byte little-endian header is:
 | Offset | Field |
 | ------ | ----- |
 | 0 | ASCII SNOB (4 bytes) |
-| 4 | Format version uint16: 2 |
+| 4 | Format version uint16: 4 |
 | 6 | Reserved uint16: 0 |
 | 8 | Metadata byte count uint32 |
 | 12 | Compressed payload byte count uint32 |
@@ -32,7 +32,10 @@ Metadata uses bounded uint16-length ASCII strings and uint16-count lists. Its
 fields are channel capacity, native ABI version (1), reserved MIR binary version
 (0), pointer size (8), source hash, optimization names, included library names,
 required native factory IDs, actual MIR import labels and emitted functions.
-Each function records its lookup ID, MIR signature and exact MIR name. Factory
+Each function records its lookup ID, internal MIR register signature, native
+invocation ABI (empty when unavailable), and exact MIR name. The ABI preserves
+instantiated complex types and pointer-style arguments, eg. void(ProcessData<2>*).
+Factory
 requirements contain IDs only: size/alignment/lifecycle/functions come from the
 host registry, not duplicated producer ABI claims. There are no reserved callable
 or separate root-layout tables.
@@ -42,9 +45,9 @@ sizes, checksum, complete decompression and metadata bounds before shared-input
 decoding. SHA-256 does not authenticate the publisher. There is no released-format
 compatibility requirement; regenerate old artifacts rather than adding readers.
 
-## LINP schema 6
+## LINP schema 7
 
-The decompressed payload starts with ASCII LINP and little-endian uint16 schema 6.
+The decompressed payload starts with ASCII LINP and little-endian uint16 schema 7.
 The following sections appear in order:
 
 1. Resolved ordinary lowering AST.

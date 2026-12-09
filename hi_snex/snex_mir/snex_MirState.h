@@ -313,7 +313,7 @@ struct FunctionManager
 		}
 
 		auto sig = input->getFunction(fullSignature);
-		return TypeConverters::Function2MirTextLabel(objectType, sig);
+		return input->getFunctionLabel(objectType, sig);
 	}
 
 	String registerComplexTypeOverload(State* state, const NamespacedIdentifier& objectType, const String& fullSignature, bool addObjectPtr);

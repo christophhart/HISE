@@ -56,14 +56,18 @@ struct PortableMirArtifact
 		String id;
 	};
 
-	/** Identifies a generated function and describes its return and argument types.
-	    id is the name used by PortableMirRuntime::findFunction(); mirName is the full
-	    intermediate-code name, including the suffix that distinguishes argument types.
+	/** Describes a generated function and, where available, its native invocation ABI.
+	    id is the source-level name used by PortableMirRuntime::findFunction(); overloaded
+	    root functions require lookup by id and abiSignature. mirSignature records MIR register
+	    types for internal validation. abiSignature describes the actual native call shape,
+	    including typed pointers; it is empty for generated helpers and unsupported ABIs.
+	    mirName identifies the full generated function, including its overload suffix.
 	*/
 	struct ExportedFunction
 	{
 		String id;
-		String signature;
+		String mirSignature;
+		String abiSignature;
 		String mirName;
 	};
 
@@ -78,6 +82,15 @@ struct PortableMirArtifact
 	    the loader to reject incompatible native calling conventions or pointer widths.
 	    mirBinaryVersion is reserved and must be zero; .snob files do not contain binary MIR.
 	*/
+	struct CallbackRequirement
+	{
+		String signatureKey;
+		String id;
+		String signature;
+		String receiverLabel;
+		String functionLabel;
+	};
+
 	struct Metadata
 	{
 		String sourceHash;
@@ -86,8 +99,9 @@ struct PortableMirArtifact
 		std::vector<NodeRequirement> nodes;
 		StringArray nativeImports;
 		std::vector<ExportedFunction> functions;
-		/** File-format version read from the file header. Currently only version 2 is supported. */
-		uint16_t formatVersion = 2;
+		std::vector<CallbackRequirement> callbacks;
+		/** File-format version read from the file header. Currently only version 4 is supported. */
+		uint16_t formatVersion = 4;
 		uint32_t numChannels = 0;
 		uint32_t abiVersion = 1;
 		uint32_t mirBinaryVersion = 0;

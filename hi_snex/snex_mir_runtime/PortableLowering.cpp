@@ -221,7 +221,52 @@ Result PortableAst::lower(const mir::LoweringInput& input, PortableMirArtifact::
 			return result;
 		if (auto result = PortableMirValidationHelpers::validatePortableDspPolicy(context.ctx); result.failed())
 			return result;
+		std::map<String, std::pair<String, String>> entrySignatures;
+		std::function<void(const ValueTree&, NamespacedIdentifier)> collect =
+		    [&](const ValueTree& node, NamespacedIdentifier classType)
+		{
+			if (node.hasType("Class"))
+			{
+				auto nested = NamespacedIdentifier::fromString(node["Type"].toString());
+				classType = classType.isValid() ? classType.getChildId(nested.getIdentifier()) : nested;
+			}
+
+			if (node.hasType("Function"))
+			{
+				const auto function = input.getFunction(node["Signature"].toString());
+				const bool receiver = classType.isValid() && !function.returnType.isStatic();
+				const int returnBlockSize = (int)node.getProperty("ReturnBlockSize", -1);
+				auto abi = PortableMirSignatureHelpers::getAbiSignature(function, receiver, returnBlockSize);
+				String registers = function.returnType.isValid()
+				                       ? PortableMirSignatureHelpers::getLoweringRegisterType(function.returnType)
+				                       : String("void");
+				registers << "(";
+				if (receiver)
+					registers << "i64";
+				for (int i = 0; i < function.args.size(); ++i)
+				{
+					if (i != 0 || receiver)
+						registers << ",";
+					registers << PortableMirSignatureHelpers::getLoweringRegisterType(function.args[i].typeInfo);
+				}
+				registers << ")";
+				auto label = input.getFunctionLabel(classType, function);
+				if (entrySignatures.find(label) != entrySignatures.end())
+					label = function.toComplexOverloadMirLabel(classType, node["Signature"].toString());
+				if (!entrySignatures.emplace(label, std::make_pair(registers, abi)).second)
+					entrySignatures[label].second.clear();
+			}
+
+			for (auto child : node)
+				collect(child, classType);
+		};
+		collect(input.ast, {});
+		const auto rootFunctions = input.getRootFunctions();
 		metadata.functions.clear();
+		metadata.callbacks.clear();
+		for (const auto& entry : input.runtimeCallbacks)
+			metadata.callbacks.push_back({entry.first, entry.second.id, entry.second.signature,
+			                              entry.second.receiverLabel, input.getFunction(entry.first).toMirLabel({})});
 		metadata.nativeImports.clear();
 		metadata.nodes.clear();
 		StringArray factories;
@@ -238,12 +283,27 @@ Result PortableAst::lower(const mir::LoweringInput& input, PortableMirArtifact::
 			{
 				const String name(MIR_item_name(context.ctx, item));
 				if (item->item_type == MIR_func_item)
-					metadata.functions.push_back({name.upToLastOccurrenceOf("_", false, false),
-					                              PortableMirSignatureHelpers::getMirSignature(item->u.func), name});
+				{
+					auto mirSignature = PortableMirSignatureHelpers::getMirSignature(item->u.func);
+					String abiSignature;
+					if (auto found = entrySignatures.find(name); found != entrySignatures.end())
+					{
+						// Special constructor/return conventions cannot be inferred as a call ABI.
+						if (found->second.first == mirSignature)
+							abiSignature = found->second.second;
+					}
+					auto root = rootFunctions.find(name);
+					auto id = root != rootFunctions.end() ? root->second.id.getIdentifier().toString()
+					                                   : name.upToLastOccurrenceOf("_", false, false);
+					metadata.functions.push_back({id, mirSignature, abiSignature, name});
+				}
 				else if (item->item_type == MIR_import_item)
 				{
 					metadata.nativeImports.add(name);
-					if (input.nativeObjects.find(name) != input.nativeObjects.end() ||
+					bool callbackImport = false;
+					for (const auto& binding : metadata.callbacks)
+						callbackImport |= binding.receiverLabel == name || binding.functionLabel == name;
+					if (callbackImport || input.nativeObjects.find(name) != input.nativeObjects.end() ||
 					    builtins.getEntries().find(name) != builtins.getEntries().end() ||
 					    name == "PolyHandler_getVoiceIndexStatic_ip" || name == "PolyHandler_getSizeStatic_ip")
 						continue;

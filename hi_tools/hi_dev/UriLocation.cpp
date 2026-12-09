@@ -527,7 +527,7 @@ void UriErrorLogger::clearUriErrors(SourceType s, NotificationType n)
 				l->onClear(s);
 		}
 
-		if (n != sendNotification && MessageManager::getInstanceWithoutCreating() != nullptr)
+		if (shouldSend(n))
 		{
 			if (n == sendNotificationSync)
 				handleAsyncUpdate();
@@ -585,7 +585,7 @@ void UriErrorLogger::logUriError(SourceType s, const UriError& e, NotificationTy
 				l->onError(messageError.first, messageError.second);
 		}
 
-		if (n != dontSendNotification && MessageManager::getInstanceWithoutCreating() != nullptr)
+		if (shouldSend(n))
 		{
 			if (n == sendNotificationSync)
 				handleAsyncUpdate();
@@ -607,7 +607,7 @@ void UriErrorLogger::logLocationTree(UriLocationTree::Ptr p, NotificationType n)
 				l->onLocationTree(lastTree);
 		}
 
-		if (n != dontSendNotification)
+		if (shouldSend(n))
 		{
 			if (n == sendNotificationSync)
 				handleAsyncUpdate();
@@ -698,6 +698,13 @@ std::vector<std::pair<UriError, int>> UriErrorLogger::getErrorList(UriError::Sou
 	}
 	
 	return returnList;
+}
+
+bool UriErrorLogger::shouldSend(NotificationType n) const
+{
+	return n != dontSendNotification &&
+		   enableNotifications &&
+		   MessageManager::getInstanceWithoutCreating() != nullptr;
 }
 
 UriBreakpoint UriBreakpoint::fromJSON(const var& obj)

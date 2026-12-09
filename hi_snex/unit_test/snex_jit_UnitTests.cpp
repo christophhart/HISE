@@ -646,28 +646,20 @@ public:
 
 	void testCppExporter()
 	{
-		beginTest("testing C++ exporter");
+		beginTest("testing SNEX meta factory");
 
-		using List = ReferenceCountedArray<SnexSession>;
+		using RuntimeCallable = SnexCallableObjectBase::RuntimeCallable;
+		using CallableList = SnexCallableObjectBase::RuntimeCallableList;
+		using BackendCollection = std::map<Identifier, SnexCallableObjectBase::Ptr>;
 
-		auto code = [](const String& s, const SnexCallableObjectBase::RuntimeCallableList& callables) -> List
+		struct SimpleLogger : public UriErrorLogger
 		{
-			List l;
-			Value v;
-			v.setValue(s);
-			std::unique_ptr<SnexSession::CodeProvider> ptr;
-			ptr.reset(new SnexSession::ValueCodeProvider(v, "test.h", "myInstance"));
-			l.add(new SnexSession("Test", std::move(ptr)));
+			void handleAsyncUpdate() override {};
+			String getUriProcessorId() const override { return "unittest"; }
+			std::pair<bool, String> getUriContent(const String& uri) const override { return { false, String() }; }
+		} simpleLogger;
 
-			for (auto cb : callables)
-				l.getFirst()->addRuntimeCallable(cb);
-
-			l.getFirst()->finaliseRuntimeCallables();
-
-			return l;
-		};
-
-		auto makeCallable = [](const String& classDotMethod, const String& signature) -> SnexCallableObjectBase::RuntimeCallable
+		auto makeCallable = [](const String& classDotMethod, const String& signature) -> RuntimeCallable
 		{
 			SnexCallableObjectBase::RuntimeCallable rb;
 			auto sig = Callable::parseSignature(signature);
@@ -676,82 +668,171 @@ public:
 			rb.callback.fillSignature(sig);
 
 			rb.callback.callback = [](const var::NativeFunctionArgs& a) -> var
-			{
-				return var(0);
-			};
+				{
+					return var(0);
+				};
 
 			return rb;
 		};
-
-		snex::cppgen::SnexSessionExporter exporter;
-
-		//auto coll = exporter.createCppCode(code("int main() { return 12; }", {}));
-		//DBG(coll.dump());
-
-		auto sn = code("int test(int input){ Runtime.callTest2(1.0, 5, 4.0f); return Runtime.callTest(input) + OtherClass.callTest3(1.0); }", 
-			           { makeCallable("Runtime.callTest", "int(int)") ,
-						 makeCallable("OtherClass.callTest3", "int(double)"),
-					     makeCallable("Runtime.callTest2", "void(double, int, float)") });
-
-		DBG(exporter.createCppCode(sn).dump());
-
-		struct myInstance : public snex::HardcodedSnexObject
+		
+		auto compileBackends = [this](SnexMetaFactory& f, const String& instance, const String& code, const CallableList& list = {})
 		{
-			SN_CREATE_CALLABLE(myInstance, "test.h");
+			UriLocation bl;
+			bl.processorId = "unittest";
+			bl.uri = "test.h";
 
-			// Begin of copied SNEX codemyInstance ---------------------------------------------------------
+			UriLocation::WithExpression url = { instance, bl };
 
-			int test(int input) { Runtime.callTest2(1.0, 5, 4.0f); return Runtime.callTest(input) + OtherClass.callTest3(1.0); }
+			SnexCallableObjectBase::CreateData cd;
+			cd.uri = bl.uri;
+			cd.instanceId = url.first;
 
-			// End of copied SNEX codemyInstance -----------------------------------------------------------
+			f.setRuntimeCallables(list);
+			auto ok = f.addSourceToCompile(url, code, 2);
 
-			SN_BEGIN_RUNTIME_CLASS(_OtherClass);
-			SN_RUNTIME_DISPATCH_1(0, int, callTest3, double, d1);
-			SN_END_RUNTIME_CLASS(OtherClass);
 
-			SN_BEGIN_RUNTIME_CLASS(_Runtime);
-			SN_RUNTIME_DISPATCH_VOID_3(0, callTest2, double, d1, int, i2, float, f3);
-			SN_RUNTIME_DISPATCH_1(1, int, callTest, int, i1);
-			SN_END_RUNTIME_CLASS(Runtime);
+			expectEquals<String>(ok.getErrorMessage(), String(), "source compilation");
+			return f.createForAllBackends(cd, true);
+		};
 
-			// virtual registration overrides --------------------------------------------------------------
+		auto expectBackendParity = [&](const BackendCollection& collection, int numExpected=3)
+		{
+			expectEquals<int>(collection.size(), numExpected, "number of backends match");
 
-			void registerCallbacks() override
+			simpleLogger.clearUriErrors(UriError::SourceType::Diagnostics);
+
+			SnexMetaFactory::Diagnostics::checkParity(collection, &simpleLogger);
+
+			for (auto e : simpleLogger.getErrorList(UriError::SourceType::Diagnostics))
 			{
-				registerCallback<int, int>(SN_CALLABLE_THIS_1(test));
-			}
-
-			void finaliseRuntimeCallables() override
-			{
-				OtherClass.buildIndexes({ "callTest3" });
-				Runtime.buildIndexes({ "callTest2", "callTest" });
+				expectEquals(e.first.errorMessage, String(), "parity check");
 			}
 		};
 
-
-		struct FrontendFactory : public SnexCallableObjectBase::Factory
+		auto expectSameResult = [this](const BackendCollection& collection, const Identifier & functionId, const var& expected, const Array<var>&args)
 		{
-			void registerTypes() override
+			Array<var> results;
+			var::NativeFunctionArgs a(var(), args.getRawDataPointer(), args.size());
+
+			for (const auto& backend : collection)
+				results.add(backend.second->call(functionId, a));
+
+			for (int i = 0; i < results.size(); i++)
 			{
-				registerType<myInstance>();
+				expectEquals(results[i].toString(), expected.toString(), "backend mismatch at function " + functionId.toString());
 			}
 		};
 
-		auto fn = std::make_unique<FrontendFactory>();
-		fn->registerTypes();
+		SnexMetaFactory smf;
+		smf.registerCompilerBackends();
 
-		SnexCallableObjectBase::CreateData cd;
-		cd.instanceId = "myInstance";
-		cd.uri = "test.h";
-		cd.owner = nullptr;
-		auto obj = fn->create(cd);
+		BackendCollection simple_test = compileBackends(smf, "simple_test", 
+			"int main() { return 12; }");
 
-		obj->addRuntimeCallable(makeCallable("Runtime.callTest", "int(int)"));
-		obj->finaliseRuntimeCallables();
+		expectBackendParity(simple_test);
+		expectSameResult(simple_test, "main", 12, {});
 
-		var args(12);
-		auto v = (int)obj->call("test", var::NativeFunctionArgs(var(), &args, 1));
-		int x = 90;
+		BackendCollection simple_test2 = compileBackends(smf, "simple_test2", 
+			"int some(int input) { return input + 5; } int main(int input) { return some(input*2); }");
+
+		expectBackendParity(simple_test2);
+ 		expectSameResult(simple_test2, "main", 13, { var(4) });
+
+		{
+			String code;
+			String nl = "\n";
+
+			code << "float sr = 0.0f;" << nl;
+			code << "void reset() {};" << nl;
+			code << "void prepare(PrepareSpecs ps) { sr = (float)ps.sampleRate; };" << nl;
+			code << "void process(ProcessData<1>& pd) {};" << nl;
+			code << "void process(ProcessData<2>& pd) {};" << nl;
+			code << "void process(ProcessDataDyn& pd) {};" << nl;
+			code << "void processFrame(span<float, 1>& sd) { sd[0] = sr; };" << nl;
+			code << "void processFrame(span<float, 2>& sd) { sd[0] = sr; };" << nl;
+			code << "void processFrame(dyn<float>& sd) { sd[0] = sr; };" << nl;
+			code << "void handleHiseEvent(HiseEvent& e) {};" << nl;
+			code << "int handleModulation(double& e) { return 1; };" << nl;
+			code << "void setExternalData(const ExternalData& ed, int index) {}" << nl;
+
+			BackendCollection fullCallbacks = compileBackends(smf, "full_callbacks", code);
+
+			expectBackendParity(fullCallbacks);
+
+			std::map<Identifier, scriptnode::SnexCallableObjectNode> nodes;
+
+			for (const auto& cb : fullCallbacks)
+			{
+				nodes[cb.first].setObject(cb.second);
+			}
+
+			PrepareSpecs ps;
+			ps.sampleRate = 44100.0;
+
+			for (auto& n : nodes)
+			{
+				span<float, 2> data = { 1.0f };
+				n.second.prepare(ps);
+				n.second.processFrame(data);
+				expectEquals<int>((int)data[0], 44100, n.first + " processFrame");
+			}
+		}
+
+		{
+			String code;
+			String nl = "\n";
+
+			code << "float sr = 0.0f;" << nl;
+			code << "void reset() {};" << nl;
+			code << "void prepare(PrepareSpecs ps) { sr = (float)ps.sampleRate; };" << nl;
+			code << "void process(ProcessDataDyn& pd) {};" << nl;
+			code << "void processFrame(dyn<float>& sd) { sd[0] = sr; };" << nl;
+			code << "void handleHiseEvent(HiseEvent& e) {};" << nl;
+			code << "int handleModulation(double& e) { return 1; };" << nl;
+			code << "void setExternalData(const ExternalData& ed, int index) {}" << nl;
+
+			BackendCollection onlyDyn = compileBackends(smf, "onlyDyn", code);
+
+			SnexCallableObjectNode n;
+
+			expectEquals<int>(onlyDyn.size(), 3, "all backends compiled");
+
+			for (auto b : onlyDyn)
+			{
+				n.setObject(b.second);
+				expectEquals(4, n.getChannelConfigMask(), b.first.toString() + " channel mask not dyn");
+			}
+
+			expectBackendParity(onlyDyn);
+		}
+
+		{
+			String code;
+			String nl = "\n";
+
+			code << "float sr = 0.0f;" << nl;
+			code << "void reset() {};" << nl;
+			code << "void process(ProcessData<1>& pd) {};" << nl;
+			code << "void process(ProcessData<2>& pd) {};" << nl;
+			code << "void process(ProcessDataDyn& pd) {};" << nl;
+			code << "void processFrame(span<float, 1>& sd) { sd[0] = sr; };" << nl;
+			code << "void processFrame(span<float, 2>& sd) { sd[0] = sr; };" << nl;
+			code << "void processFrame(dyn<float>& sd) { sd[0] = sr; };" << nl;
+			code << "void handleHiseEvent(HiseEvent& e) {};" << nl;
+			code << "int handleModulation(double& e) { return 1; };" << nl;
+			code << "void setExternalData(const ExternalData& ed, int index) {}" << nl;
+
+			BackendCollection missingPrepare = compileBackends(smf, "missingPrepare", code);
+
+			expectBackendParity(missingPrepare);
+		}
+
+		auto compiledSources = smf.getCompiledSources();
+		auto interpreter = smf.getTypedBackend<SnexSession::Factory>("interpreter");
+		auto list = interpreter->getCompiledSessions(compiledSources);
+
+		cppgen::SnexSessionExporter exporter;
+		auto collection = exporter.createCppCode(list);
 	}
 
 	void runTest() override

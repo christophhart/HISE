@@ -91,12 +91,18 @@ struct InstructionParsers
 				state.emitSingleInstruction("import " + label);
 				importedLabels.addIfNotAlreadyThere(label);
 			}
+			for (const auto& entry : state.input.runtimeCallbacks)
+			{
+				state.emitSingleInstruction("import " + entry.second.receiverLabel);
+				importedLabels.addIfNotAlreadyThere(entry.second.receiverLabel);
+			}
 			bool consoleImported = false;
 			for (const auto& c : staticSignatures)
 			{
 				auto f = state.input.getFunction(std::get<1>(c));
 				auto isConsole = f.id.getParent().toString() == "Console";
-				auto hasObject = state.input.getExternalObject(std::get<1>(c)) != nullptr;
+				auto hasObject = state.input.getExternalObject(std::get<1>(c)) != nullptr ||
+				                 state.input.runtimeCallbacks.find(std::get<1>(c)) != state.input.runtimeCallbacks.end();
 				state.functionManager.addPrototype(&state, {}, f, isConsole || hasObject);
 				if (isConsole && !consoleImported)
 				{
@@ -167,7 +173,7 @@ struct InstructionParsers
 		else
 		{
 			state.functionManager.addPrototype(&state, classType, f, addObjectPtr, returnBlockSize);
-			line.label = TypeConverters::Function2MirTextLabel(classType, f);
+			line.label = state.input.getFunctionLabel(classType, f);
 		}
 		
 		
@@ -1390,7 +1396,14 @@ struct InstructionParsers
 				if (object == nullptr)
 					object = state.input.getExternalObject(sig.plainSignature);
 
-				if (object != nullptr)
+				auto binding = state.input.runtimeCallbacks.find(fullSig);
+
+				if (binding == state.input.runtimeCallbacks.end())
+					binding = state.input.runtimeCallbacks.find(sig.plainSignature);
+
+				if (binding != state.input.runtimeCallbacks.end())
+					l.operands.add(binding->second.receiverLabel);
+				else if (object != nullptr)
 				{
 					TextLine pointer(&state, "mov");
 					pointer.addSelfOperand<void*>();

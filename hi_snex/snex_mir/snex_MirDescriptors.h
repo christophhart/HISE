@@ -113,6 +113,12 @@ struct LoweringFunction
 	*/
 	String toMirLabel(const NamespacedIdentifier& objectType) const;
 
+	/** Returns a root label based on resolved argument types, not overload declaration order. */
+	String toStableRootMirLabel() const;
+
+	/** Returns the label used when another overload already owns the ordinary MIR label. */
+	String toComplexOverloadMirLabel(const NamespacedIdentifier& objectType, const String& fullSignature) const;
+
 	NamespacedIdentifier id;
 	LoweringType returnType;
 	Array<LoweringSymbol> args;
@@ -166,6 +172,14 @@ struct LoweringInitialiser
     Table keys are the resolved strings used in the tree. They must already exist;
     looking up a missing key does not ask the compiler to create or resolve anything.
 */
+struct RuntimeCallbackRequirement
+{
+	String signatureKey;
+	String id;
+	String signature;
+	String receiverLabel;
+};
+
 struct LoweringInput
 {
 	/** Returns the type description associated with a tree's type or symbol key.
@@ -177,6 +191,10 @@ struct LoweringInput
 	    Throws a String if the signature is absent; the source parser is never called.
 	*/
 	LoweringFunction getFunction(const String& key) const;
+	/** Returns the root definition's stable label, or the ordinary import/class label. */
+	String getFunctionLabel(const NamespacedIdentifier& objectType, const LoweringFunction& function) const;
+	/** Returns resolved root declarations keyed by their generated MIR labels. */
+	std::map<String, LoweringFunction> getRootFunctions() const;
 	/** Returns the variable name and basic type stored under a symbol key.
 	    Uses the type table and throws a String if the key is absent.
 	*/
@@ -200,6 +218,7 @@ struct LoweringInput
 	std::map<String, LoweringFunction> functions;
 	std::map<String, Array<LoweringInitialiser>> initialisers;
 	std::map<String, void*> externalObjects;
+	std::map<String, RuntimeCallbackRequirement> runtimeCallbacks;
 };
 
 struct MirDescriptorHelpers
@@ -228,42 +247,6 @@ struct MirDescriptorHelpers
 	}
 };
 
-inline String LoweringFunction::toMirLabel(const NamespacedIdentifier& objectType) const
-{
-	if (nativeLabel.isNotEmpty())
-		return nativeLabel;
-	String label;
-
-	if (objectType.isValid() && objectType.toString().containsAnyOf("<>"))
-	{
-		label = MirDescriptorHelpers::getMangledMirIdentifier(objectType);
-		auto fid = NamespacedIdentifier::fromString(id.toString());
-		for (int i = 0; i < fid.namespaces.size(); ++i)
-			if (label.contains(fid.namespaces[i].toString()))
-				fid.namespaces.remove(i--);
-		label << "_" << MirDescriptorHelpers::getMangledMirIdentifier(fid);
-	}
-	else
-		label = MirDescriptorHelpers::getMangledMirIdentifier(NamespacedIdentifier::fromString(id.toString()));
-
-	label << "_" << Types::Helpers::getCppTypeName(returnType.getType())[0];
-
-	for (int i = 0; i < args.size(); ++i)
-	{
-		label << Types::Helpers::getCppTypeName(args[i].typeInfo.getType())[0];
-
-		if (objectType.isValid() && complexArgumentTypes[i].isNotEmpty())
-		{
-			label << "_"
-			      << MirDescriptorHelpers::getMangledMirIdentifier(
-			             NamespacedIdentifier::fromString(complexArgumentTypes[i]));
-			if (i + 1 < args.size())
-				label << "_";
-		}
-	}
-
-	return label;
-}
 
 /** Makes one program's native-function addresses available while MIR links that program.
 

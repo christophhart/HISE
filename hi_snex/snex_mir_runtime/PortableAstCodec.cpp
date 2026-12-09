@@ -453,14 +453,25 @@ struct PortableAst::InputWire : Wire
 		{
 			if (entry.second != nullptr)
 			{
-				require(!referenced.contains(entry.first), "session-owned object needs an authorized symbolic binding");
-				continue;
+				require(!referenced.contains(entry.first) || input.runtimeCallbacks.count(entry.first) != 0,
+				        "session-owned object needs an authorized symbolic binding");
 			}
 
 			external.add(entry.first);
 		}
-		// These are symbolic external-function classifications, not native function addresses.
+		// External classifications carry no addresses; callback receivers are separate imports.
 		writeStrings(external);
+		writeCount(input.runtimeCallbacks.size());
+
+		for (const auto& entry : input.runtimeCallbacks)
+		{
+			require(referenced.contains(entry.first) && input.externalObjects.count(entry.first) != 0,
+			        "callback has no referenced external function");
+			writeString(entry.first);
+			writeString(entry.second.id);
+			writeString(entry.second.signature);
+			writeString(entry.second.receiverLabel);
+		}
 		writeCount(input.nativeObjects.size());
 
 		for (const auto& entry : input.nativeObjects)
@@ -600,6 +611,21 @@ struct PortableAst::InputWire : Wire
 			auto key = readString();
 
 			orderedKey(key, previous, i);
+			mir::RuntimeCallbackRequirement binding;
+			binding.signatureKey = key;
+			binding.id = readString();
+			binding.signature = readString();
+			binding.receiverLabel = readString();
+			require(result.externalObjects.count(key) != 0 && binding.id.isNotEmpty() &&
+			            binding.signature.isNotEmpty() && binding.receiverLabel.isNotEmpty(), "invalid callback requirement");
+			result.runtimeCallbacks.emplace(key, std::move(binding));
+		}
+
+		for (int i = 0, count = readCount(); i < count; ++i)
+		{
+			auto key = readString();
+
+			orderedKey(key, previous, i);
 			auto factory = readString();
 
 			result.nativeObjects.emplace(key, factory);
@@ -650,7 +676,7 @@ Result PortableAst::encodeLoweringInput(const mir::LoweringInput& input, MemoryB
 		InputWire wire;
 
 		wire.writeInteger(0x504e494c, 4); // LINP, production shared lowering input.
-		wire.writeInteger(6, 2);
+		wire.writeInteger(7, 2);
 		wire.writeInput(input);
 		bytes = wire.output.getMemoryBlock();
 		return Result::ok();
@@ -669,7 +695,7 @@ Result PortableAst::decodeLoweringInput(const MemoryBlock& bytes, mir::LoweringI
 		wire.data = (const uint8*)bytes.getData();
 		wire.length = bytes.getSize();
 		wire.require(bytes.getSize() <= maxBytes, "payload limit");
-		wire.require(wire.readInteger(4) == 0x504e494c && wire.readInteger(2) == 6, "input schema version/magic");
+		wire.require(wire.readInteger(4) == 0x504e494c && wire.readInteger(2) == 7, "input schema version/magic");
 		auto decoded = wire.readInput();
 
 		wire.require(wire.offset == wire.length, "trailing bytes");
