@@ -336,7 +336,9 @@ public:
     
 	Namespace::WeakPtr getNamespaceForLineNumber(int lineNumber) const;
 
+#if !HISE_NO_GUI_TOOLS
 	mcl::TokenCollection::List getTokenList();
+#endif
 
 	String getDescriptionForItem(const NamespacedIdentifier& n) const;
 

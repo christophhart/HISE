@@ -145,6 +145,38 @@ namespace prototypes
             enum { value = sizeof(test<T>(0)) == sizeof(char) };
         };
 
+		template <typename T, typename PD = void> class processWithArgs
+		{
+			typedef char one;
+			struct two { char x[2]; };
+
+			template <typename C>
+			static one test(decltype(
+				static_cast<void (C::*)(PD&)>(&C::process)
+				));
+
+			template <typename C>
+			static two test(...);
+
+		public:
+			enum { value = sizeof(test<T>(0)) == sizeof(one) };
+		};
+
+		template <typename T> class processWithArgs<T, void>
+		{
+			typedef char one;
+			struct two { char x[2]; };
+
+			template <typename C>
+			static one test(decltype(&C::process));
+
+			template <typename C>
+			static two test(...);
+
+		public:
+			enum { value = sizeof(test<T>(0)) == sizeof(one) };
+		};
+
         template <typename T> class processFrame
         {
             typedef char one; struct two { char x[2]; };
@@ -153,6 +185,38 @@ namespace prototypes
         public:
             enum { value = sizeof(test<T>(0)) == sizeof(char) };
         };
+
+		template <typename T, typename Span = void> class processFrameWithArgs
+		{
+			typedef char one;
+			struct two { char x[2]; };
+
+			template <typename C>
+			static one test(decltype(
+				static_cast<void (C::*)(Span&)>(&C::processFrame)
+				));
+
+			template <typename C>
+			static two test(...);
+
+		public:
+			enum { value = sizeof(test<T>(0)) == sizeof(one) };
+		};
+
+		template <typename T> class processFrameWithArgs<T, void>
+		{
+			typedef char one;
+			struct two { char x[2]; };
+
+			template <typename C>
+			static one test(decltype(&C::processFrame));
+
+			template <typename C>
+			static two test(...);
+
+		public:
+			enum { value = sizeof(test<T>(0)) == sizeof(one) };
+		};
     
 		template <typename T> class reset
 		{
@@ -194,6 +258,15 @@ namespace prototypes
 		{
 			typedef char one; struct two { char x[2]; };
 			template <typename C> static one test(decltype(&C::isNormalisedModulation));
+			template <typename C> static two test(...);
+		public:
+			enum { value = sizeof(test<T>(0)) == sizeof(char) };
+		};
+
+		template <typename T> class handleHiseEvent
+		{
+			typedef char one; struct two { char x[2]; };
+			template <typename C> static one test(decltype(&C::handleHiseEvent));
 			template <typename C> static two test(...);
 		public:
 			enum { value = sizeof(test<T>(0)) == sizeof(char) };

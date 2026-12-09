@@ -191,6 +191,17 @@ bool JitObject::initMainObject(ObjectStorage<16, 16>& obj)
 	return false;
 }
 
+void JitObject::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) const
+{
+	SnexCallableObjectBase::FunctionCollection newFunctions;
+
+	getFunctionCollection()->initialiseScriptnodeFunctions(newFunctions);
+	newFunctions.initialise();
+
+	if ((bool)newFunctions)
+		std::swap(fc, newFunctions);
+}
+
 snex::jit::FunctionData JitCompiledClassBase::getFunction(const Identifier& id)
 {
 	auto typePtr = dynamic_cast<StructType*>(classType.get());

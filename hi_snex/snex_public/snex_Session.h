@@ -61,6 +61,56 @@ public:
 		Identifier instanceId;
 	};
 
+	struct Factory : public snex::Types::CompilerFactory
+	{
+		Factory(bool interpreter) :
+			useInterpreter(interpreter)
+		{};
+
+		Result addSourceToCompile(const UriLocation::WithExpression& bl, const String& source, int numChannels) override;
+
+		std::pair<bool, String> createCppCode(const UriLocation::WithExpression& url) const override;
+
+		void registerTypes();
+
+		Identifier getFactoryId() const override { Identifier id(useInterpreter ? "interpreter" : "jit"); return id; }
+
+		ReferenceCountedArray<SnexSession> getCompiledSessions(const std::vector<UriLocation::WithExpression>& urls) const
+		{
+			ReferenceCountedArray<SnexSession> list;
+
+			for (auto l : createdObjects)
+			{
+				if (auto sn = dynamic_cast<SnexSession*>(l))
+				{
+					UriLocation::WithExpression thisUrl({ sn->getCodeProvider().getInstanceId().toString(), sn->getBaseLocation() });
+
+					if (std::find(urls.begin(), urls.end(), thisUrl) != urls.end())
+					{
+						list.add(sn);
+					}
+				}
+			}
+
+			return list;
+		}
+
+	private:
+
+		const bool useInterpreter = false;
+
+		struct SessionItem : public ReferenceCountedObject
+		{
+			SnexSession::Ptr create(const SnexCallableObjectBase::CreateData& cd);
+
+			UriLocation::WithExpression baseLocation;
+			Value v;
+			int numChannels;
+		};
+
+		ReferenceCountedArray<SessionItem> sessionItems;
+	};
+
 	SnexSession(const String& processorId_, std::unique_ptr<CodeProvider> source_, int numChannels_ = 2);
 
 	Result compile(const String& sourceSnapshot);
@@ -135,6 +185,8 @@ protected:
 	void registerCallbacks() override;
 
 private:
+
+	void setScriptnodeFunction(ScriptnodeCallbacks::ID cb, const FunctionData& f, const TypeInfo& firstArgFromInterpreter);
 
 	bool runtimeCallablesFinalised = false;
 	Array<NamespacedIdentifier> hiseRuntimeClasses;

@@ -79,6 +79,8 @@
 
 #include "hi_tools/runtime_target.cpp"
 
+#include "hi_dev/UriLocation.cpp"
+
 #if !HISE_NO_GUI_TOOLS
 
 
@@ -107,7 +109,7 @@
 #include "hi_markdown/MarkdownDatabaseCrawler.cpp"
 #include "hi_markdown/MarkdownParser.cpp"
 
-#include "hi_dev/UriLocation.cpp"
+
 
 #include "mcl_editor/mcl_editor.cpp"
 #endif

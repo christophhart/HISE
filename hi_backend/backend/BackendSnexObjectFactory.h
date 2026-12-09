@@ -152,6 +152,8 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 		JUCE_DECLARE_WEAK_REFERENCEABLE(BackendSnexObject);
 	};
 
+	Identifier getFactoryId() const override { RETURN_STATIC_IDENTIFIER("snex"); }
+
 	void registerTypes() override
 	{
 		registerType<BackendSnexObject>();

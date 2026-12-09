@@ -655,6 +655,9 @@ ScriptnodeCallbacks::ID ScriptnodeCallbacks::getCallbackId(const NamespacedIdent
 	if (p.getIdentifier() == Identifier("handleModulation"))
 		return ScriptnodeCallbacks::ID::HandleModulation;
 
+	if (p.getIdentifier() == Identifier("setExternalData"))
+		return ScriptnodeCallbacks::ID::SetExternalDataFunction;
+
 	if(p.getIdentifier() == Identifier("getPlotValue"))
 		return ScriptnodeCallbacks::ID::GetPlotValue;
 

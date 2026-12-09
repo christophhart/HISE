@@ -675,7 +675,66 @@ jit::FunctionData Engine::getFunction(const jit::NamespacedIdentifier& functionI
 	return {};
 }
 
+void Engine::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc)
+{
+	using SID = ScriptnodeCallbacks::ID;
+	using FC = SnexCallableObjectBase::FunctionCollection::CallbackSlot;
 
+	auto sid2fc = [](SID id, const String& firstArgs) -> FC
+	{
+		if (id == SID::ProcessFunction)
+		{
+			if (firstArgs == "ProcessDataDyn&")
+				return FC::processDyn;
+			if (firstArgs == "ProcessData<2>&")
+				return FC::process2;
+			if (firstArgs == "ProcessData<1>&")
+				return FC::process1;
+		}
+
+		if (id == SID::ProcessFrameFunction)
+		{
+			if (firstArgs == "dyn<float>&" || firstArgs == "block&")
+				return FC::processFrameDyn;
+			if (firstArgs == "span<float, 2>&")
+				return FC::processFrame2;
+			if (firstArgs == "span<float, 1>&")
+				return FC::processFrame1;
+		}
+
+		switch (id)
+		{
+		case SID::PrepareFunction:			return FC::prepare;
+		case SID::ResetFunction:			return FC::reset;
+		case SID::HandleEventFunction:		return FC::handleHiseEvent;
+		case SID::HandleModulation:			return FC::handleModulation;
+		case SID::SetExternalDataFunction:  return FC::setExternalData;
+		}
+
+		return FC::unknown;
+	};
+
+	std::vector<FunctionData> d;
+	std::vector<FunctionData> o;
+
+	for (auto rf: rootFunctions)
+	{
+		auto f = rf->getTyped<nodes::Function>()->fData;
+		auto firstArgs = f.args[0].typeInfo.toString();
+
+		auto cb = ScriptnodeCallbacks::getCallbackId(f.id);
+
+		auto c = sid2fc(cb, firstArgs);
+
+		if (c != FC::unknown)
+		{
+			jassert(f.object != nullptr);
+			jassert(f.function != nullptr);
+			fc.functions[(int)c] = { f.object, f.function };
+		}
+	}
+
+}
 
 Array<jit::Symbol> Engine::getAllVariables() const
 {

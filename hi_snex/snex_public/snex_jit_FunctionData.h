@@ -517,6 +517,8 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 
 	virtual FunctionData getFunction(const NamespacedIdentifier& functionId) = 0;
 
+	virtual void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) = 0;
+	
 	virtual VariableStorage getVariable(const Identifier& id) const = 0;
 
 	void* getMainObjectPtr();

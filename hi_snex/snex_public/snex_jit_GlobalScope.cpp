@@ -170,7 +170,7 @@ private:
 			{
 				if (numArgs == 0)
 				{
-					fData.function = (void*)Callable::callStatic<RT, Ts...>;
+					fData.function = callback.getNativeFunctionPointer();
 					return;
 				}
 

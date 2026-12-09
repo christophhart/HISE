@@ -137,6 +137,20 @@ struct Callable
 	void fillSignature(const Signature& s);
 	Signature toSignature() const;
 
+	/** Returns the native thunk for this signature, or nullptr for unsupported argument types. */
+	void* getNativeFunctionPointer() const
+	{
+		switch (returnType)
+		{
+		case Types::ID::Void:    return getNativeFunctionPointerFor<void>(argumentTypes.data(), numArgs);
+		case Types::ID::Integer: return getNativeFunctionPointerFor<int>(argumentTypes.data(), numArgs);
+		case Types::ID::Float:   return getNativeFunctionPointerFor<float>(argumentTypes.data(), numArgs);
+		case Types::ID::Double:  return getNativeFunctionPointerFor<double>(argumentTypes.data(), numArgs);
+		case Types::ID::Block:   return getNativeFunctionPointerFor<void*>(argumentTypes.data(), numArgs);
+		default:                 return nullptr;
+		}
+	}
+
 	var call(const var::NativeFunctionArgs& args) const;
 
 	bool addArgs(Types::ID t);
@@ -151,6 +165,27 @@ struct Callable
 	static bool isValidCallableTree(const UriLocationTree& tree);
 
 private:
+
+	template <typename RT, typename... Args>
+	static void* getNativeFunctionPointerFor(const Types::ID* types, int remaining)
+	{
+		if (remaining == 0)
+			return (void*)Callable::callStatic<RT, Args...>;
+
+		if constexpr (sizeof...(Args) < NumMaxArguments)
+		{
+			switch (types[0])
+			{
+			case Types::ID::Integer: return getNativeFunctionPointerFor<RT, Args..., int>(types + 1, remaining - 1);
+			case Types::ID::Float:   return getNativeFunctionPointerFor<RT, Args..., float>(types + 1, remaining - 1);
+			case Types::ID::Double:  return getNativeFunctionPointerFor<RT, Args..., double>(types + 1, remaining - 1);
+			case Types::ID::Block:   return getNativeFunctionPointerFor<RT, Args..., void*>(types + 1, remaining - 1);
+			default:                 break;
+			}
+		}
+
+		return nullptr;
+	}
 
 	int numArgs = 0;
 	std::array<Types::ID, NumMaxArguments> argumentTypes;
@@ -184,12 +219,7 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		operator bool() const { return (bool)callback.callback; }
 
-		String getFunctionSignature() const
-		{
-			String s;
-			s << classId.toString() << "." << methodName.toString();
-			return callback.toSignature().getFunctionSignature(s);
-		}
+		String getFunctionSignature() const;
 
 		bool realtimeSafe = true;
 		Identifier classId;
@@ -198,6 +228,56 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 	};
 
 	using RuntimeCallableList = std::vector<RuntimeCallable>;
+
+	struct FunctionCollection
+	{
+		enum class CallbackSlot
+		{
+			unknown = 0,
+			prepare,
+			reset,
+			handleHiseEvent,
+			process1,
+			process2,
+			processDyn,
+			processFrame1,
+			processFrame2,
+			processFrameDyn,
+			setExternalData,
+			handleModulation,
+			numCallbacks
+		};
+
+		FunctionCollection();
+
+		operator bool() const
+		{
+			if (initialised)
+				return ok;
+
+			auto defaultCallbacks = functions[(int)CallbackSlot::prepare].second != nullptr &&
+				functions[(int)CallbackSlot::reset].second != nullptr &&
+				functions[(int)CallbackSlot::handleHiseEvent].second != nullptr;
+
+			return defaultCallbacks && getChannelConfig() > 0;
+		}
+
+		static String getCallbackSignatureList(const std::vector<CallbackSlot>& cb);
+
+		int getChannelConfig() const;
+
+		void initialise();
+
+		Result getReport() const;
+
+		std::array<std::pair<void*, void*>, (int)CallbackSlot::numCallbacks> functions;
+
+	private:
+
+		bool initialised = false;
+		bool ok = false;
+		int channelConfig = 0;
+	};
 
 	/** This is passed to any static SnexCallableObjectBase::Ptr T::create() function. */
 	struct CreateData
@@ -225,8 +305,6 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 	{
 		virtual ~Factory() = default;
 
-		virtual void registerTypes() = 0;
-
 		template <typename T> void registerType()
 		{
 			items.push_back(T::create);
@@ -234,14 +312,15 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		SnexCallableObjectBase::Ptr create(const CreateData& cd);
 
+		void rebuild();
+		virtual Identifier getFactoryId() const = 0;
+
 	protected:
 
+		virtual void registerTypes() = 0;
+
 		List createdObjects;
-
-	private:
-
 		std::vector<CreateFunction> items;
-
 	};
 
 	/** This is the main holder (usually the JavascriptProcessor) that manages the object creation. */
@@ -252,6 +331,10 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		/** This will create a factory based on the build context. */
 		std::unique_ptr<Factory> getSnexCallableObjectFactory();
 	};
+
+	SnexCallableObjectBase() :
+	  lastCompileResult(Result::fail("uninitialised"))
+	{}
 
 	var call(const Identifier& id, const var::NativeFunctionArgs& a) const;
 
@@ -279,11 +362,7 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 	bool removeDataObject(ExternalData::DataType type, int index) override;
 	void linkTo(ExternalData::DataType type, ExternalDataHolder& src, int srcIndex, int dstIndex) override;
 
-	void bumpCompileCounter()
-	{
-		compileCounter++;
-	};
-
+	void bumpCompileCounter();;
 	int getUsedCounter() const noexcept { return usedCounter; }
 
 	struct CallWrapper
@@ -294,100 +373,34 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		CallWrapper(CallWrapper&&) = delete;
 		CallWrapper& operator=(CallWrapper&&) = delete;
 
-		void setObject(SnexCallableObjectBase* b)
-		{
-			if (obj.get() == b)
-				return;
+		virtual ~CallWrapper();
 
-			if (obj != nullptr)
-				--obj->usedCounter;
+		void setObject(SnexCallableObjectBase::Ptr b);
+		Array<Identifier> getFunctionIds() const;
 
-			obj = b;
-			lastCompileCounter.clear();
+		bool checkIfStale(FunctionCollection::CallbackSlot cb);
+		bool checkIfStale(int index) const;
 
-			if (obj != nullptr)
-			{
-				++obj->usedCounter;
-
-				for (int i = 0; i < obj->functionMap.size(); i++)
-					lastCompileCounter.add(0);
-			}
-		}
-
-		Array<Identifier> getFunctionIds() const
-		{
-			Array<Identifier> args;
-
-			for (const auto& p : obj->functionMap)
-				args.add(p.first);
-
-			return args;
-		}
-
-		bool checkIfStale(int index) const
-		{
-			if (lastCompileCounter.size() != obj->functionMap.size())
-				return true;
-
-			if (isPositiveAndBelow(index, lastCompileCounter.size()))
-			{
-				return obj->compileCounter != lastCompileCounter[index];
-			}
-
-			return true;
-		}
-
-		bool getIndexAndNumArgsForSnexFunction(const Identifier& id, int& index, int& numArgs) const
-		{
-			jassert(index == -1);
-			int idx = 0;
-
-			for (auto f : obj->functionMap)
-			{
-				if (f.first == id)
-				{
-					index = idx;
-					numArgs = f.second.getNumArguments();
-					if (lastCompileCounter.size() != obj->functionMap.size())
-					{
-						lastCompileCounter.clear();
-						for (int i = 0; i < obj->functionMap.size(); i++)
-							lastCompileCounter.add(0);
-					}
-
-					lastCompileCounter.set(index, obj->compileCounter);
-					return true;
-				}
-
-				idx++;
-			}
-
-			return false;
-		}
-
-		var call(int index, const var::NativeFunctionArgs& args)
-		{
-			// if this hits, you need to invalidate the index and rebuild it
-			jassert(lastCompileCounter[index] == obj->compileCounter);
-
-			UriBreakpoint::ScopedChildBreakpointHandler scbh(nullptr, dynamic_cast<UriBreakpoint::Owner*>(obj.get()));
-			return obj->functionMap[index].second.call(args);
-		}
-
-		virtual ~CallWrapper()
-		{
-			if (obj != nullptr)
-				--obj->usedCounter;
-		}
+		int getChannelConfigMask() const;
+		std::pair<void*, void*> getScriptnodeCallback(FunctionCollection::CallbackSlot cb) const;
+		bool getIndexAndNumArgsForSnexFunction(const Identifier& id, int& index, int& numArgs) const;
+		var call(int index, const var::NativeFunctionArgs& args);
 
 		Ptr obj;
 		mutable Array<uint64> lastCompileCounter;
+		mutable std::array<uint64, (int)FunctionCollection::CallbackSlot::numCallbacks> scriptnodeCompileCounter;
 	};
 
 	bool forEachFunction(const std::function<bool(const std::pair<Identifier, Callable>&)>& f) const;
 	bool forEachRuntimeCallable(const std::function<bool(const RuntimeCallable&)>& f) const;
+	bool forEachScriptnodeFunction(const std::function<bool(const std::pair<FunctionCollection::CallbackSlot, void*>)>& f) const;
+
+	void setBackend(const Identifier& id);
+	Identifier getBackend() const { return backend; }
 
 protected:
+
+	FunctionCollection scriptnodeFunctions;
 
 	/** @internal */
 	virtual void registerCallbacks() = 0;
@@ -396,10 +409,35 @@ protected:
 	RuntimeCallableList runtimeCallables;
 
 	uint64 compileCounter = 1;
+	Result lastCompileResult;
 
 private:
+
+	Identifier backend;
+
 	WeakReference<ExternalDataHolder> externalDataSource;
 	int usedCounter = 0;
+};
+
+/** The base classes for factories that will compile source code. */
+struct CompilerFactory : public SnexCallableObjectBase::Factory
+{
+	/** Override this method and add factory items that will create a SnexCallableObjectBase::Ptr when the url matches.
+
+		You can do some preflight checks, but the compilation will not take place here, but only after the runtime callables
+		have been added and finaliseRuntimeCallables() is called.
+	*/
+	virtual Result addSourceToCompile(const UriLocation::WithExpression& url, const String& source, int numChannels) = 0;
+
+	/** Override this method and create C++ code for the given url { instance, baseLocation }. */
+	virtual std::pair<bool, String> createCppCode(const UriLocation::WithExpression& url) const = 0;
+
+	void setRuntimeCallables(const SnexCallableObjectBase::RuntimeCallableList& list)
+	{
+		callables = list;
+	}
+
+	SnexCallableObjectBase::RuntimeCallableList callables;
 };
 
 /** The base class for C++ classes that were autogenerated from SNEX files. */
@@ -418,9 +456,7 @@ protected:
 
 	struct RuntimeDispatch
 	{
-		RuntimeDispatch(HardcodedSnexObject& parent_) :
-			parent(parent_)
-		{};
+		RuntimeDispatch(HardcodedSnexObject& parent_);;
 
 		template <int Index, typename RT, typename... Ts> RT call(Ts... args)
 		{
@@ -441,30 +477,7 @@ protected:
 			return RT();
 		}
 
-		void buildIndexes(const Array<Identifier>& idList)
-		{
-			for (auto id : idList)
-			{
-				int idx = 0;
-
-				auto found = false;
-
-				for (auto rb : parent.runtimeCallables)
-				{
-					if (rb.methodName == id)
-					{
-						runtimeIndexes.push_back(idx);
-						found = true;
-						break;
-					}
-
-					idx++;
-				}
-
-				if (!found)
-					runtimeIndexes.push_back(-1);
-			}
-		}
+		void buildIndexes(const Array<Identifier>& idList);
 
 		std::vector<int> runtimeIndexes;
 		HardcodedSnexObject& parent;
@@ -473,6 +486,55 @@ protected:
 protected:
 
 	hmath Math;
+
+	template <typename T> void initialiseScriptnodeFunctions(T& st)
+	{
+		using namespace scriptnode;
+
+		auto& fc = this->scriptnodeFunctions;
+		fc = {};
+
+		void* obj = &st;
+
+		using CB = FunctionCollection::CallbackSlot;
+
+		if constexpr (prototypes::check::prepare<T>::value)
+			fc.functions[(int)CB::prepare] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::prepare };
+
+		if constexpr (prototypes::check::reset<T>::value)
+			fc.functions[(int)CB::reset] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::reset };
+
+		if constexpr (prototypes::check::handleHiseEvent<T>::value)
+			fc.functions[(int)CB::handleHiseEvent] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::handleHiseEvent };
+
+		if constexpr (prototypes::check::handleModulation<T>::value)
+			fc.functions[(int)CB::handleModulation] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::handleModulation };
+
+		if constexpr (prototypes::check::setExternalData<T>::value)
+			fc.functions[(int)CB::setExternalData] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::setExternalData };
+
+		if constexpr (prototypes::check::processFrameWithArgs<T, span<float, 1>>::value)
+			fc.functions[(int)CB::processFrame1] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::processFrame<span<float, 1>> };
+
+		if constexpr (prototypes::check::processFrameWithArgs<T, span<float, 2>>::value)
+			fc.functions[(int)CB::processFrame2] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::processFrame<span<float, 2>> };
+
+		if constexpr (prototypes::check::processFrameWithArgs<T, dyn<float>>::value)
+			fc.functions[(int)CB::processFrameDyn] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::processFrame<dyn<float>> };
+
+		if constexpr (prototypes::check::processWithArgs<T, ProcessData<1>>::value)
+			fc.functions[(int)CB::process1] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::process<ProcessData<1>> };
+
+		if constexpr (prototypes::check::processWithArgs<T, ProcessData<2>>::value)
+			fc.functions[(int)CB::process2] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::process<ProcessData<2>> };
+
+		if constexpr (prototypes::check::processWithArgs<T, ProcessDataDyn>::value)
+			fc.functions[(int)CB::processDyn] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::process<ProcessDataDyn> };
+
+		fc.initialise();
+
+		lastCompileResult = fc.getReport();
+	}
 
 private:
 
@@ -483,3 +545,4 @@ private:
 };
 
 } // namespace snex
+

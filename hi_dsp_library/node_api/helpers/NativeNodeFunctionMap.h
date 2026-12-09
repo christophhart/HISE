@@ -144,4 +144,223 @@ private:
 	std::map<String, void*> entries;
 };
 
+
+struct SnexCallableObjectNode : public mothernode,
+								public snex::Types::SnexCallableObjectBase::CallWrapper
+{
+	using CallbackSlot = snex::Types::SnexCallableObjectBase::FunctionCollection::CallbackSlot;
+
+	struct prototypes
+	{
+		typedef void(*prepare)(PrepareSpecs*);
+		typedef void(*reset)();
+		typedef void(*handleHiseEvent)(HiseEvent*);
+		typedef void(*process1)(ProcessData<1>*);
+		typedef void(*process2)(ProcessData<2>*);
+		typedef void(*processDyn)(ProcessDataDyn*);
+		typedef void(*processFrame1)(span<float, 1>*);
+		typedef void(*processFrame2)(span<float, 2>*);
+		typedef void(*processFrameDyn)(dyn<float>*);
+		typedef void(*setExternalData)(ExternalData*, int);
+		typedef int(*handleModulation)(double*);
+
+		typedef void(*prepare_obj)(void*, PrepareSpecs*);
+		typedef void(*reset_obj)(void*);
+		typedef void(*handleHiseEvent_obj)(void*, HiseEvent*);
+		typedef void(*process1_obj)(void*, ProcessData<1>*);
+		typedef void(*process2_obj)(void*, ProcessData<2>*);
+		typedef void(*processDyn_obj)(void*, ProcessDataDyn*);
+		typedef void(*processFrame1_obj)(void*, span<float, 1>*);
+		typedef void(*processFrame2_obj)(void*, span<float, 2>*);
+		typedef void(*processFrameDyn_obj)(void*, dyn<float>*);
+		typedef void(*setExternalData_obj)(void*, ExternalData*, int);
+		typedef int(*handleModulation_obj)(void*, double*);
+
+		template <typename T> static constexpr CallbackSlot getFromProcessData()
+		{
+			if constexpr (std::is_same<T, ProcessData<1>>())
+				return CallbackSlot::process1;
+			else if constexpr (std::is_same<T, ProcessData<2>>())
+				return CallbackSlot::process2;
+			else if constexpr (std::is_same<T, ProcessDataDyn>())
+				return CallbackSlot::processDyn;
+			if constexpr (std::is_same<T, span<float, 1>>())
+				return CallbackSlot::processFrame1;
+			else if constexpr (std::is_same<T, span<float, 2>>())
+				return CallbackSlot::processFrame2;
+			else if constexpr (std::is_same<T, dyn<float>>())
+				return CallbackSlot::processFrameDyn;
+			else
+				return CallbackSlot::unknown;
+		}
+
+		template <CallbackSlot CB, typename A> static void call1(void* function, A& args)
+		{
+			if constexpr (CB == CallbackSlot::prepare)			((prepare)function)(&args);
+			if constexpr (CB == CallbackSlot::handleHiseEvent)	((handleHiseEvent)function)(&args);
+			if constexpr (CB == CallbackSlot::process1)			((process1)function)(&args);
+			if constexpr (CB == CallbackSlot::process2)			((process2)function)(&args);
+			if constexpr (CB == CallbackSlot::processDyn)		((processDyn)function)(&args);
+			if constexpr (CB == CallbackSlot::processFrame1)	((processFrame1)function)(&args);
+			if constexpr (CB == CallbackSlot::processFrame2)	((processFrame2)function)(&args);
+			if constexpr (CB == CallbackSlot::processFrameDyn)	((processFrameDyn)function)(&args);
+		}
+
+		template <CallbackSlot CB, typename A> static void call1_obj(void* obj, void* function, A& args)
+		{
+			if constexpr (CB == CallbackSlot::prepare)			((prepare_obj)function)(obj, &args);
+			if constexpr (CB == CallbackSlot::handleHiseEvent)	((handleHiseEvent_obj)function)(obj, &args);
+			if constexpr (CB == CallbackSlot::process1)			((process1_obj)function)(obj, &args);
+			if constexpr (CB == CallbackSlot::process2)			((process2_obj)function)(obj, &args);
+			if constexpr (CB == CallbackSlot::processDyn)		((processDyn_obj)function)(obj, &args);
+			if constexpr (CB == CallbackSlot::processFrame1)	((processFrame1_obj)function)(obj, &args);
+			if constexpr (CB == CallbackSlot::processFrame2)	((processFrame2_obj)function)(obj, &args);
+			if constexpr (CB == CallbackSlot::processFrameDyn)	((processFrameDyn_obj)function)(obj, &args);
+		}
+	};
+
+	std::vector<CallbackSlot> getDefinedCallbacks() const
+	{
+		std::vector<CallbackSlot> definedCallbacks;
+
+		for (int i = 0; i < (int)CallbackSlot::numCallbacks; i++)
+		{
+			auto cb = (CallbackSlot)i;
+
+			if (getScriptnodeCallback(cb).second != nullptr)
+				definedCallbacks.push_back(cb);
+		}
+
+		return definedCallbacks;
+	}
+
+	void prepare(PrepareSpecs ps)
+	{
+		auto f = getScriptnodeCallback(CallbackSlot::prepare);
+
+		if (auto func = f.second)
+		{
+			if(auto obj = f.first)
+				prototypes::call1_obj<CallbackSlot::prepare, PrepareSpecs>(obj, func, ps);
+			else
+				prototypes::call1<CallbackSlot::prepare, PrepareSpecs>(func, ps);
+		}
+
+		channelConfigMask = this->getChannelConfigMask();
+	
+		
+#if 0
+			
+		scriptnode::Error e;
+		e.actual = channelConfigMask;
+		e.expected = ps.numChannels;
+		e.error = Error::ChannelMismatch;
+		throw e;
+#endif
+
+		
+
+		reset();
+	}
+
+	int channelConfigMask = 0;
+	
+	void handleHiseEvent(HiseEvent& e)
+	{
+		auto f = getScriptnodeCallback(CallbackSlot::handleHiseEvent);
+
+		if (auto func = f.second)
+		{
+			if (auto obj = f.first)
+				prototypes::call1_obj<CallbackSlot::handleHiseEvent, HiseEvent>(obj, func, e);
+			else
+				prototypes::call1<CallbackSlot::handleHiseEvent, HiseEvent>(func, e);
+		}
+	}
+
+	void reset()
+	{
+		auto f = getScriptnodeCallback(CallbackSlot::reset);
+
+		if (auto func = f.second)
+		{
+			if (auto obj = f.first)
+				((prototypes::reset_obj)func)(obj);
+			else
+				((prototypes::reset)func)();
+		}
+	}
+
+	template <typename PD> void process(PD& data)
+	{
+		static constexpr CallbackSlot CB = prototypes::getFromProcessData<PD>();
+
+		if constexpr (CB == CallbackSlot::processDyn)
+		{
+			const auto nc = data.getNumChannels();
+
+			if ((channelConfigMask & nc) != 0)
+			{
+				if (nc == 1)
+				{
+					this->process<ProcessData<1>>(data.template as<ProcessData<1>>());
+					return;
+				}
+
+				if (nc == 2)
+				{
+					this->process<ProcessData<2>>(data.template as<ProcessData<2>>());
+					return;
+				}
+			}
+		}
+
+		auto f = getScriptnodeCallback(CB);
+
+		if (auto func = f.second)
+		{
+			if (auto obj = f.first)
+				prototypes::call1_obj<CB, PD>(obj, func, data);
+			else
+				prototypes::call1<CB, PD>(func, data);
+		}
+	}
+
+	template <typename FD> void processFrame(FD& data)
+	{
+		static constexpr CallbackSlot CB = prototypes::getFromProcessData<FD>();
+
+		if constexpr (CB == CallbackSlot::processFrameDyn)
+		{
+			const auto nc = data.size();
+
+			if ((channelConfigMask & nc) != 0)
+			{
+				if (nc == 1)
+				{
+					this->processFrame<span<float, 1>>(span<float, 1>::as(data.begin()));
+					return;
+				}
+
+				if (nc == 2)
+				{
+					this->processFrame<span<float, 2>>(span<float, 2>::as(data.begin()));
+					return;
+				}
+			}
+		}
+
+		auto f = getScriptnodeCallback(CB);
+
+		if (auto func = f.second)
+		{
+			if (auto obj = f.first)
+				prototypes::call1_obj<CB, FD>(obj, func, data);
+			else
+				prototypes::call1<CB, FD>(func, data);
+		}
+	}
+
+};
+
 } // namespace scriptnode

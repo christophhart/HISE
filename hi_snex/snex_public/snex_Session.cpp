@@ -50,6 +50,11 @@ void SnexSession::refreshCallables()
 	for (const auto& item : getCallables())
 		functionMap.push_back({ item.first, item.second });
 
+	if (isUsingInterpreter())
+		interpreterObject.initialiseScriptnodeFunctions(this->scriptnodeFunctions);
+	else
+		jitObject.initialiseScriptnodeFunctions(this->scriptnodeFunctions);
+
 	bumpCompileCounter();
 }
 
@@ -456,6 +461,14 @@ std::map<Identifier, Callable> SnexSession::getCallables()
 			auto fi = interpreterObject[f];
 			auto ji = jitObject[f];
 
+			auto fToUse = isUsingInterpreter() ? fi : ji;
+
+			auto scriptnodeCallback = ScriptnodeCallbacks::getCallbackId(fi.id);
+
+			if(scriptnodeCallback != ScriptnodeCallbacks::OptionalOffset &&
+			   scriptnodeCallback != ScriptnodeCallbacks::ResetFunction)
+				continue;
+
 			jassert(fi.isResolved() && ji.isResolved());
 
 			auto isFloatBlock = [](const jit::TypeInfo& type)
@@ -475,16 +488,24 @@ std::map<Identifier, Callable> SnexSession::getCallables()
 
 			std::vector<Types::ID> argTypes;
 
+			bool hasComplexArgs = false;
+
 			for (auto a : fi.args)
 			{
 				auto t = isFloatBlock(a.typeInfo) ? Types::ID::Block : a.typeInfo.getType();
+
+				hasComplexArgs |= t == Types::ID::Pointer;
+
 				argTypes.push_back(t);
 				cb.addArgs(t);
 			}
+
+			
+
+			if (hasComplexArgs)
+				continue;
 			
 			cb.returnType = fi.returnType.getType();
-
-			auto fToUse = isUsingInterpreter() ? fi : ji;
 
 			WeakReference<SnexSession> weakSession(this);
 
@@ -566,6 +587,79 @@ void SnexSession::reportCompilationError(const String& message, UriLocationBuild
 		error.fillLocation(locations->createLocationFromLineAndCol(error.line, error.col));
 
 	errorProvider.logUriError(hise::UriError::SourceType::Compilation, error);
+}
+
+Result SnexSession::Factory::addSourceToCompile(const UriLocation::WithExpression& bl, const String& source, int numChannels)
+{
+	auto ni = new SessionItem();
+	ni->v.setValue(source);
+	ni->baseLocation = bl;
+	ni->numChannels = numChannels;
+	sessionItems.add(ni);
+
+	rebuild();
+
+	return Result::ok();
+}
+
+std::pair<bool, String> SnexSession::Factory::createCppCode(const UriLocation::WithExpression& url) const
+{
+	// use the interpreter one...
+	if (!useInterpreter)
+		return { false, String() };
+
+	for (auto obj : createdObjects)
+	{
+		if (auto s = dynamic_cast<SnexSession*>(obj))
+		{
+			auto locationMatch = s->getBaseLocation() == url.second;
+			auto idMatch = s->getCodeProvider().getInstanceId().toString() == url.first;
+
+			if (locationMatch && idMatch)
+			{
+				cppgen::SnexSessionExporter exporter;
+				return { true, exporter.createCppCode(s) };
+			}
+		}
+	}
+
+	return { false, String() };
+}
+
+void SnexSession::Factory::registerTypes()
+{
+	this->items.clear();
+
+	for (auto si : sessionItems)
+	{
+		auto interpreter = useInterpreter;
+
+		this->items.push_back([si, interpreter](const SnexCallableObjectBase::CreateData& cd)
+		{
+			SnexCallableObjectBase::Ptr p;
+
+			if (auto session = si->create(cd))
+			{
+				session->setUseInterpreter(interpreter);
+				p = session.get();
+			}
+				
+			return p;
+		});
+	}
+}
+
+SnexSession::Ptr SnexSession::Factory::SessionItem::create(const SnexCallableObjectBase::CreateData& cd)
+{
+	if (cd.uri == baseLocation.second.uri &&
+		cd.instanceId == baseLocation.first)
+	{
+		std::unique_ptr<SnexSession::CodeProvider> cp;
+		cp.reset(new SnexSession::ValueCodeProvider(v, baseLocation.second.uri, baseLocation.first));
+		return new SnexSession(baseLocation.second.processorId, std::move(cp), numChannels);
+	}
+
+	return nullptr;
 }
 
 } // namespace snex

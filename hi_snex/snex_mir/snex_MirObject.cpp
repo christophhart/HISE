@@ -79,6 +79,8 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 
 	bool portabilityAudited = false;
 
+	void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) override;
+
 	FunctionData getFunction(const NamespacedIdentifier& functionId) override;
 
 	virtual VariableStorage getVariable(const Identifier& id) const override
@@ -205,6 +207,36 @@ MirFunctionCollection::~MirFunctionCollection()
 	
 
 	MIR_finish(ctx);
+}
+
+void MirFunctionCollection::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc)
+{
+	using CB = SnexCallableObjectBase::FunctionCollection::CallbackSlot;
+
+	auto mirlabel2fc = [](const String& id, int numArgs)
+	{
+		if (numArgs == 2 && id == "setExternalData") return CB::setExternalData;
+		if (numArgs == 1 && id == "handleHiseEvent") return CB::handleHiseEvent;
+		if (numArgs == 1 && id == "handleModulation") return CB::handleModulation;
+		if (numArgs == 1 && id == "prepare") return CB::prepare;
+		if (numArgs == 1 && id == "process") return CB::process1;
+		if (numArgs == 1 && id == "processFrame") return CB::processFrame1;
+		if (numArgs == 1 && id == "processFrame_dynfloatsd") return CB::processFrameDyn;
+		if (numArgs == 1 && id == "processFrame_spanfloat2sd") return CB::processFrame2;
+		if (numArgs == 1 && id == "process_ProcessData2pd") return CB::process2;
+		if (numArgs == 1 && id == "process_ProcessDataDynpd") return CB::processDyn;
+		if (numArgs == 0 && id == "reset") return CB::reset;
+
+		return CB::unknown;
+	};
+
+	for (auto f : functionMap)
+	{
+		auto c = mirlabel2fc(f.first, f.second.args.size());
+
+		if (c != CB::unknown)
+			fc.functions[(int)c] = { f.second.object, f.second.function };
+	}
 }
 
 snex::jit::FunctionData MirFunctionCollection::getFunction(const NamespacedIdentifier& functionId)

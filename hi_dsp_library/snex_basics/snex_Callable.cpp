@@ -72,18 +72,28 @@ Callable::Signature Callable::parseSignature(const String& s)
 
 	if (!sig)
 	{
-		// can't resolve return type
-		jassertfalse;
+		return {};
 	}
 
 	auto argString = s.fromFirstOccurrenceOf("(", false, false).upToFirstOccurrenceOf(")", false, false).trim();
 	auto args = StringArray::fromTokens(argString, ",", "");
 
+	auto idx = 0;
+
 	for (auto a : args)
 	{
+		if (idx >= NumMaxArguments)
+			return {};
+
 		auto at = Types::Helpers::getTypeFromTypeName(a.trim());
-		jassert(at != Types::ID::Dynamic);
+
+
+		if (at == Types::ID::Dynamic)
+			return {};
+
 		sig = sig.withArgument(at);
+
+		idx++;
 	}
 
 	return sig;
@@ -258,12 +268,22 @@ SnexCallableObjectBase::Ptr SnexCallableObjectBase::Factory::create(const Create
 		if (auto n = item(cd))
 		{
 			if (createdObjects.addIfNotAlreadyThere(n.get()))
+			{
+				n->setBackend(getFactoryId());
 				n->registerCallbacks();
+			}
+				
 			return n;
 		}
 	}
 
 	return nullptr;
+}
+
+void SnexCallableObjectBase::Factory::rebuild()
+{
+	items.clear();
+	registerTypes();
 }
 
 var SnexCallableObjectBase::call(const Identifier& id, const var::NativeFunctionArgs& a) const
@@ -365,6 +385,11 @@ void SnexCallableObjectBase::linkTo(ExternalData::DataType type, ExternalDataHol
 		holder->linkTo(type, src, srcIndex, dstIndex);
 }
 
+void SnexCallableObjectBase::bumpCompileCounter()
+{
+	compileCounter++;
+}
+
 bool SnexCallableObjectBase::forEachFunction(const std::function<bool(const std::pair<Identifier, Callable>&)>& f) const
 {
 	for (const auto& fm : functionMap)
@@ -386,6 +411,260 @@ bool SnexCallableObjectBase::forEachRuntimeCallable(const std::function<bool(con
 
 	return false;
 }
+
+bool SnexCallableObjectBase::forEachScriptnodeFunction(const std::function<bool(const std::pair<FunctionCollection::CallbackSlot, void*>)>& f) const
+{
+	for (int i = 1; i < (int)FunctionCollection::CallbackSlot::numCallbacks; i++)
+	{
+		auto func = this->scriptnodeFunctions.functions[i].second;
+
+		if (f({ (FunctionCollection::CallbackSlot)i, func }))
+			return true;
+	}
+
+	return false;
+}
+
+void SnexCallableObjectBase::setBackend(const Identifier& id)
+{
+	if (backend.isNull())
+		backend = id;
+}
+
+SnexCallableObjectBase::CallWrapper::~CallWrapper()
+{
+	if (obj != nullptr)
+		--obj->usedCounter;
+}
+
+void SnexCallableObjectBase::CallWrapper::setObject(SnexCallableObjectBase::Ptr b)
+{
+	if (obj == b)
+		return;
+
+	if (obj != nullptr)
+		--obj->usedCounter;
+
+	obj = b;
+	lastCompileCounter.clear();
+
+	if (obj != nullptr)
+	{
+		++obj->usedCounter;
+
+		for (int i = 0; i < obj->functionMap.size(); i++)
+			lastCompileCounter.add(0);
+	}
+}
+
+Array<Identifier> SnexCallableObjectBase::CallWrapper::getFunctionIds() const
+{
+	Array<Identifier> args;
+
+	for (const auto& p : obj->functionMap)
+		args.add(p.first);
+
+	return args;
+}
+
+bool SnexCallableObjectBase::CallWrapper::checkIfStale(FunctionCollection::CallbackSlot cb)
+{
+	auto v = scriptnodeCompileCounter[(int)cb];
+
+	if (v == -1)
+		return false;
+
+	return obj->compileCounter != v;
+}
+
+bool SnexCallableObjectBase::CallWrapper::checkIfStale(int index) const
+{
+	if (lastCompileCounter.size() != obj->functionMap.size())
+		return true;
+
+	if (isPositiveAndBelow(index, lastCompileCounter.size()))
+	{
+		return obj->compileCounter != lastCompileCounter[index];
+	}
+
+	return true;
+}
+
+int SnexCallableObjectBase::CallWrapper::getChannelConfigMask() const
+{
+	return obj->scriptnodeFunctions.getChannelConfig();
+}
+
+std::pair<void*, void*> SnexCallableObjectBase::CallWrapper::getScriptnodeCallback(FunctionCollection::CallbackSlot cb) const
+{
+	return obj->scriptnodeFunctions.functions[(int)cb];
+}
+
+bool SnexCallableObjectBase::CallWrapper::getIndexAndNumArgsForSnexFunction(const Identifier& id, int& index, int& numArgs) const
+{
+	jassert(index == -1);
+	int idx = 0;
+
+	for (auto f : obj->functionMap)
+	{
+		if (f.first == id)
+		{
+			index = idx;
+			numArgs = f.second.getNumArguments();
+			if (lastCompileCounter.size() != obj->functionMap.size())
+			{
+				lastCompileCounter.clear();
+				for (int i = 0; i < obj->functionMap.size(); i++)
+					lastCompileCounter.add(0);
+			}
+
+			lastCompileCounter.set(index, obj->compileCounter);
+			return true;
+		}
+
+		idx++;
+	}
+
+	return false;
+}
+
+var SnexCallableObjectBase::CallWrapper::call(int index, const var::NativeFunctionArgs& args)
+{
+	// if this hits, you need to invalidate the index and rebuild it
+	jassert(lastCompileCounter[index] == obj->compileCounter);
+
+	UriBreakpoint::ScopedChildBreakpointHandler scbh(nullptr, dynamic_cast<UriBreakpoint::Owner*>(obj.get()));
+	return obj->functionMap[index].second.call(args);
+}
+
+SnexCallableObjectBase::FunctionCollection::FunctionCollection()
+{
+	memset(functions.data(), 0, sizeof(std::pair<void*, void*>) * (int)CallbackSlot::numCallbacks);
+}
+
+String SnexCallableObjectBase::FunctionCollection::getCallbackSignatureList(const std::vector<CallbackSlot>& list)
+{
+	auto cb2string = [](CallbackSlot c) -> String
+	{
+		switch (c)
+		{
+			case CallbackSlot::prepare: return "void prepare(PrepareSpecs*)";
+			case CallbackSlot::reset: return "void reset()";
+			case CallbackSlot::handleHiseEvent: return "void handleHiseEvent(HiseEvent*)";
+			case CallbackSlot::process1: return "void process(ProcessData<1>&)";
+			case CallbackSlot::process2: return "void process(ProcessData<2>&)";
+			case CallbackSlot::processDyn: return "void process(ProcessDataDyn&)";
+			case CallbackSlot::processFrame1: return "void processFrame(span<float, 1>&)";
+			case CallbackSlot::processFrame2: return "void processFrame(span<float, 2>&)";
+			case CallbackSlot::processFrameDyn: return "void processFrame(dyn<float>&)";
+			case CallbackSlot::setExternalData: return "void setExternalData(ExternalData*,int)";
+			case CallbackSlot::handleModulation: return "int handleModulation(double*)";
+		}
+
+		return String();
+	};
+
+	StringArray sa;
+
+	for (auto cb : list)
+		sa.add(cb2string(cb));
+
+	return sa.joinIntoString(";");
+}
+
+int SnexCallableObjectBase::FunctionCollection::getChannelConfig() const
+{
+	auto monoDefined = functions[(int)CallbackSlot::process1].second != nullptr &&
+		functions[(int)CallbackSlot::processFrame1].second != nullptr;
+	auto stereoDefined = functions[(int)CallbackSlot::process2].second != nullptr &&
+		functions[(int)CallbackSlot::processFrame2].second != nullptr;
+	auto dynDefined = functions[(int)CallbackSlot::processDyn].second != nullptr &&
+		functions[(int)CallbackSlot::processFrameDyn].second != nullptr;
+
+	int mask = 0;
+
+	if (monoDefined)
+		mask |= 1;
+
+	if (stereoDefined)
+		mask |= 2;
+
+	if (dynDefined)
+		mask |= 4;
+
+	return mask;
+}
+
+void SnexCallableObjectBase::FunctionCollection::initialise()
+{
+	if (initialised)
+		return;
+
+	channelConfig = getChannelConfig();
+	ok = (bool)(*this);
+	initialised = true;
+}
+
+Result SnexCallableObjectBase::FunctionCollection::getReport() const
+{
+	if (ok)
+		return Result::ok();
+
+	if (channelConfig == 0)
+		return Result::fail("no process / processFrame callback channel config found");
+
+	String msg;
+
+	msg << "missing scriptnode callbacks: ";
+
+#define CHECK_F(x) if(functions[(int)CallbackSlot::x].second == nullptr) { msg << String(#x) << " "; };
+
+	CHECK_F(handleHiseEvent);
+	CHECK_F(reset);
+	CHECK_F(prepare);
+
+#undef CHECK_F
+
+	return Result::fail(msg);
+}
+
+String SnexCallableObjectBase::RuntimeCallable::getFunctionSignature() const
+{
+	String s;
+	s << classId.toString() << "." << methodName.toString();
+	return callback.toSignature().getFunctionSignature(s);
+}
+
+HardcodedSnexObject::RuntimeDispatch::RuntimeDispatch(HardcodedSnexObject& parent_) :
+	parent(parent_)
+{}
+
+void HardcodedSnexObject::RuntimeDispatch::buildIndexes(const Array<Identifier>& idList)
+{
+	for (auto id : idList)
+	{
+		int idx = 0;
+
+		auto found = false;
+
+		for (auto rb : parent.runtimeCallables)
+		{
+			if (rb.methodName == id)
+			{
+				runtimeIndexes.push_back(idx);
+				found = true;
+				break;
+			}
+
+			idx++;
+		}
+
+		if (!found)
+			runtimeIndexes.push_back(-1);
+	}
+}
+
+
 
 } // namespace snex
 

@@ -54,6 +54,8 @@ public:
 
 	FunctionData getFunction(const NamespacedIdentifier& functionId) override;
 
+	void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) override { jassertfalse; }
+
 	VariableStorage getVariable(const Identifier& id) const override;
 
 	Array<Symbol> getAllVariables() const override;
@@ -151,6 +153,8 @@ public:
 
 		return {};
 	}
+
+	void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) const;
 
 private:
 
