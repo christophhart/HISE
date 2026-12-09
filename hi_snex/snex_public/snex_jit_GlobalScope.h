@@ -284,7 +284,7 @@ public:
 		uriBaseLocation = baseLocation;
 	}
 
-	UriLocation getLocation() const override
+	UriLocation getLocation() const
 	{
 		return uriBaseLocation;
 	}

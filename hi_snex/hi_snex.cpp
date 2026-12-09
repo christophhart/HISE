@@ -165,13 +165,19 @@ using String = juce::String;
 #include "api/SnexApi.cpp"
 
 
-
+#if !HISE_NO_GUI_TOOLS
 #include "snex_components/snex_DebugTools.cpp"
+#endif
+
 #include "snex_public/snex_Session.cpp"
+#include "snex_public/snex_SnexMetaFactory.cpp"
+
+#if !HISE_NO_GUI_TOOLS
 #include "snex_components/snex_WorkbenchData.cpp"
 #include "snex_components/snex_ExtraComponents.cpp"
 #include "snex_components/snex_JitPlayground.cpp"
 #include "snex_components/snex_SnexSessionEditor.cpp"
+#endif
 
 #include "snex_cpp_builder/snex_jit_SnexSessionExporter.cpp"
 

@@ -409,18 +409,23 @@ namespace snex {
 #include "snex_public/snex_jit_JitCompiledNode.h"
 #include "snex_library/snex_jit_NativeDspFunctions.h"
 
-
 #include "snex_parser/snex_jit_DiagnosticsParser.h"
 #include "snex_public/snex_Session.h"
+
+#if !HISE_NO_GUI_TOOLS
 #include "snex_components/snex_WorkbenchData.h"
 #include "snex_components/snex_ExtraComponents.h"
+#endif
 
 #include "snex_cpp_builder/snex_jit_SnexSessionExporter.h"
 
 #include "unit_test/snex_jit_UnitTestCase.h"
+
+#if !HISE_NO_GUI_TOOLS
 #include "snex_components/snex_JitPlayground.h"
 #include "snex_components/snex_DebugTools.h"
 #include "snex_components/snex_SnexSessionEditor.h"
+#endif
 #endif
 
 #if HISE_MINIMAL_SNEX_RUNTIME

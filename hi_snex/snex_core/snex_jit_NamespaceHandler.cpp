@@ -569,56 +569,7 @@ snex::jit::NamespaceHandler::Namespace::WeakPtr NamespaceHandler::getNamespaceFo
 	return nullptr;
 }
 
-mcl::TokenCollection::List NamespaceHandler::getTokenList()
-{
-	using namespace mcl;
 
-	TokenCollection::List l;
-
-	for (auto n : existingNamespace)
-	{
-		Range<int> tokenScope = n->lines;
-
-		Alias a;
-		a.id = n->id;
-		a.symbolType = SymbolType::NamespacePlaceholder;
-		
-		l.add(new SymbolToken(this, n, a));
-
-		for (auto a : n->aliases)
-		{
-			if (a.symbolType == Function)
-				continue;
-
-			TokenCollection::TokenPtr p = new SymbolToken(this, n, a);
-
-			bool found = false;
-
-			if(!found)
-				l.add(p);
-		}
-	}
-
-	for (int i = 0; i < l.size(); i++)
-	{
-		if (l[i]->tokenContent.isEmpty())
-		{
-			l.remove(i--);
-			continue;
-		}
-
-		for (int j = i+1; j < l.size(); j++)
-		{
-			if (*l[j] == *l[i])
-			{
-				auto s = l[j]->tokenContent;
-				l.remove(j--);
-			}
-		}
-	}
-
-	return l;
-}
 
 
 String NamespaceHandler::getDescriptionForItem(const NamespacedIdentifier& n) const
@@ -1270,6 +1221,22 @@ snex::jit::NamespaceHandler::Namespace::Ptr NamespaceHandler::get(const Namespac
 	return nullptr;
 }
 
+void NamespaceHandler::ScopedNamespaceSetter::clearCurrentNamespace()
+{
+	if (auto c = handler.currentNamespace.get())
+	{
+		for (int i = 0; i < c->aliases.size(); i++)
+		{
+			auto t = c->aliases[i].symbolType;
+
+			if (t == SymbolType::Variable)
+				c->aliases.remove(i--);
+		}
+
+	}
+}
+
+#if !HISE_NO_GUI_TOOLS
 struct NamespaceHandler::SymbolToken::Parser: public ParserHelpers::TokenIterator
 {
 	Parser(NamespaceHandler& nh, Namespace::WeakPtr c, const String& t):
@@ -1411,6 +1378,59 @@ struct NamespaceHandler::SymbolToken::Parser: public ParserHelpers::TokenIterato
 	Namespace::WeakPtr current;
 };
 
+
+mcl::TokenCollection::List NamespaceHandler::getTokenList()
+{
+	using namespace mcl;
+
+	TokenCollection::List l;
+
+	for (auto n : existingNamespace)
+	{
+		Range<int> tokenScope = n->lines;
+
+		Alias a;
+		a.id = n->id;
+		a.symbolType = SymbolType::NamespacePlaceholder;
+
+		l.add(new SymbolToken(this, n, a));
+
+		for (auto a : n->aliases)
+		{
+			if (a.symbolType == Function)
+				continue;
+
+			TokenCollection::TokenPtr p = new SymbolToken(this, n, a);
+
+			bool found = false;
+
+			if (!found)
+				l.add(p);
+		}
+	}
+
+	for (int i = 0; i < l.size(); i++)
+	{
+		if (l[i]->tokenContent.isEmpty())
+		{
+			l.remove(i--);
+			continue;
+		}
+
+		for (int j = i + 1; j < l.size(); j++)
+		{
+			if (*l[j] == *l[i])
+			{
+				auto s = l[j]->tokenContent;
+				l.remove(j--);
+			}
+		}
+	}
+
+	return l;
+}
+
+
 bool NamespaceHandler::SymbolToken::matches(const String& input, const String& previousToken, int lineNumber) const
 {
 	if (n == nullptr)
@@ -1451,20 +1471,8 @@ bool NamespaceHandler::SymbolToken::matches(const String& input, const String& p
 	return false;
 }
 
-void NamespaceHandler::ScopedNamespaceSetter::clearCurrentNamespace()
-{
-	if (auto c = handler.currentNamespace.get())
-	{
-		for (int i = 0; i < c->aliases.size(); i++)
-		{
-			auto t = c->aliases[i].symbolType;
 
-			if (t == SymbolType::Variable)
-				c->aliases.remove(i--);
-		}
-		
-	}
-}
+#endif
 
 }
 }

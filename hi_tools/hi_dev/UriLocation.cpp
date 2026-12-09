@@ -527,11 +527,11 @@ void UriErrorLogger::clearUriErrors(SourceType s, NotificationType n)
 				l->onClear(s);
 		}
 
-		if (n != sendNotification)
+		if (n != sendNotification && MessageManager::getInstanceWithoutCreating() != nullptr)
 		{
 			if (n == sendNotificationSync)
 				handleAsyncUpdate();
-			else
+			else if (n == sendNotificationAsync)
 				triggerAsyncUpdate();
 		}
 	}
@@ -585,7 +585,7 @@ void UriErrorLogger::logUriError(SourceType s, const UriError& e, NotificationTy
 				l->onError(messageError.first, messageError.second);
 		}
 
-		if (n != dontSendNotification)
+		if (n != dontSendNotification && MessageManager::getInstanceWithoutCreating() != nullptr)
 		{
 			if (n == sendNotificationSync)
 				handleAsyncUpdate();

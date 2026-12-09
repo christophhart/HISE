@@ -503,28 +503,6 @@ void FunctionClass::getAllConstants(Array<Identifier>& ids) const
 		ids.add(c.id);
 }
 
-hise::DebugInformationBase* FunctionClass::createDebugInformationForChild(const Identifier& id)
-{
-	for (auto& c : constants)
-	{
-		if (c.id == id)
-		{
-			auto s = new SettableDebugInfo();
-			s->codeToInsert << getInstanceName().toString() << "." << id.toString();
-			s->dataType = "Constant";
-			s->type = Types::Helpers::getTypeName(c.value.getType());
-			s->typeValue = ApiHelpers::DebugObjectTypes::Constants;
-			s->value = Types::Helpers::getCppValueString(c.value);
-			s->name = s->codeToInsert;
-			s->category = "Constant";
-
-			return s;
-		}
-	}
-
-	return nullptr;
-}
-
 snex::VariableStorage FunctionClass::getConstantValue(const NamespacedIdentifier& s) const
 {
 	auto parent = s.getParent();

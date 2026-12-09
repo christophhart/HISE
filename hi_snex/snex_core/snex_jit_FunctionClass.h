@@ -45,8 +45,7 @@ struct InlineData;
 
 
 /** A function class is a collection of functions. */
-class FunctionClass : public DebugableObjectBase,
-	public ReferenceCountedObject
+class FunctionClass : public ReferenceCountedObject
 {
 public:
 
@@ -127,14 +126,11 @@ public:
 	static ValueTree createApiTree(FunctionClass* r);
 	ValueTree getApiValueTree() const;
 	FunctionData& createSpecialFunction(SpecialSymbols s);
-	juce::String getCategory() const override { return "API call"; };
-	Identifier getObjectName() const override { return classSymbol.toString(); }
-	juce::String getDebugValue() const override { return classSymbol.toString(); };
-	juce::String getDebugDataType() const override { return "Class"; };
+	
+	Identifier getObjectName() const { return classSymbol.toString(); }
 	void getAllFunctionNames(Array<NamespacedIdentifier>& functions) const;;
 	void setDescription(const juce::String& s, const StringArray& names);
 	virtual void getAllConstants(Array<Identifier>& ids) const;;
-	DebugInformationBase* createDebugInformationForChild(const Identifier& id) override;
 	const var getConstantValue(int index) const;;
 	VariableStorage getConstantValue(const NamespacedIdentifier& s) const;
 

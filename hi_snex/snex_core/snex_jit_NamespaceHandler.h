@@ -177,6 +177,7 @@ private:
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Namespace);
 	};
 
+#if !HISE_NO_GUI_TOOLS
 	struct SymbolToken : public mcl::TokenCollection::Token
 	{
 		SymbolToken(NamespaceHandler::Ptr r, Namespace* n_, Alias a_):
@@ -200,6 +201,7 @@ private:
 
 		struct Parser;
 	};
+#endif
 
 public:
 
