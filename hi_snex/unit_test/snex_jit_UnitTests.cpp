@@ -827,6 +827,52 @@ public:
 			expectBackendParity(missingPrepare);
 		}
 
+		{
+			String code = "int main(int a, int b, int c) { return a + b + c; }";
+			BackendCollection allArgumentSlots = compileBackends(smf, "allArgumentSlots", code);
+			expectBackendParity(allArgumentSlots);
+
+			var args[3];
+			args[0] = 1;
+			args[1] = 2;
+			args[2] = 3;
+
+			auto jv = (int)allArgumentSlots["jit"]->call("main", var::NativeFunctionArgs(var(), args, 3));
+			expectEquals(jv, 6, "jit not using all 3 function parameters");
+			auto sv = (int)allArgumentSlots["snob"]->call("main", var::NativeFunctionArgs(var(), args, 3));
+			expectEquals(sv, 6, "snob not using all 3 function parameters");
+			auto iv = (int)allArgumentSlots["interpreter"]->call("main", var::NativeFunctionArgs(var(), args, 3));
+			expectEquals(iv, 6, "interpreter not using all 3 function parameters");
+		}
+
+		{
+			String code = "double main(int a, float b, double c) { return a + b + c; }";
+			BackendCollection mixedArgumentSlots = compileBackends(smf, "mixedArgumentSlots", code);
+			expectBackendParity(mixedArgumentSlots);
+
+			var args[3] = { 1, 2.0, 3.0 };
+			for (auto backend : mixedArgumentSlots)
+			{
+				auto value = (double)backend.second->call("main", var::NativeFunctionArgs(var(), args, 3));
+				expectWithinAbsoluteError(value, 6.0, 0.0001, backend.first.toString() + " mixed argument slots");
+			}
+		}
+
+		{
+			String code = "int sum = 0; void set(int a, int b, int c) { sum = a + b + c; } "
+			              "int main() { return sum; }";
+			BackendCollection voidArgumentSlots = compileBackends(smf, "voidArgumentSlots", code);
+			expectBackendParity(voidArgumentSlots);
+
+			var args[3] = { 1, 2, 3 };
+			for (auto backend : voidArgumentSlots)
+			{
+				backend.second->call("set", var::NativeFunctionArgs(var(), args, 3));
+				auto value = (int)backend.second->call("main", var::NativeFunctionArgs(var(), nullptr, 0));
+				expectEquals(value, 6, backend.first.toString() + " void argument slots");
+			}
+		}
+
 		auto compiledSources = smf.getCompiledSources();
 		auto interpreter = smf.getTypedBackend<SnexSession::Factory>("interpreter");
 		auto list = interpreter->getCompiledSessions(compiledSources);

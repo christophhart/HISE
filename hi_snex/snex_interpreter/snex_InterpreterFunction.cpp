@@ -25,6 +25,15 @@ private:
 
 	template <typename RV, typename... Ts> static RV call(void* obj, Ts... args);
 
+	template <typename RV, typename T1, typename T2> static void addThreeArgumentSignatures(
+		std::map<String, void*>& functionMap, const String& secondArgumentSignature)
+	{
+		functionMap[secondArgumentSignature + "i"] = (void*)call<RV, T1, T2, int>;
+		functionMap[secondArgumentSignature + "f"] = (void*)call<RV, T1, T2, float>;
+		functionMap[secondArgumentSignature + "d"] = (void*)call<RV, T1, T2, double>;
+		functionMap[secondArgumentSignature + "p"] = (void*)call<RV, T1, T2, void*>;
+	}
+
 	template <typename RV, typename T> static void addTwoArgumentSignatures(
 		std::map<String, void*>& functionMap, const String& firstArgumentSignature)
 	{
@@ -32,6 +41,11 @@ private:
 		functionMap[firstArgumentSignature + "f"] = (void*)call<RV, T, float>;
 		functionMap[firstArgumentSignature + "d"] = (void*)call<RV, T, double>;
 		functionMap[firstArgumentSignature + "p"] = (void*)call<RV, T, void*>;
+
+		addThreeArgumentSignatures<RV, T, int>(functionMap, firstArgumentSignature + "i");
+		addThreeArgumentSignatures<RV, T, float>(functionMap, firstArgumentSignature + "f");
+		addThreeArgumentSignatures<RV, T, double>(functionMap, firstArgumentSignature + "d");
+		addThreeArgumentSignatures<RV, T, void*>(functionMap, firstArgumentSignature + "p");
 	}
 
 	template <typename RV> static void addReturnSignatures(
