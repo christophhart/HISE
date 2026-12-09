@@ -39,7 +39,7 @@ using namespace hise;
 using namespace snex;
 
 
-struct dynamic_expression : public snex::DebugHandler
+struct dynamic_expression
 {
 	using ControlNodeType = control::cable_expr<dynamic_expression, parameter::dynamic_base_holder>;
 	using MathNodeType = math::OpNodeBase<dynamic_expression>;
@@ -69,10 +69,12 @@ struct dynamic_expression : public snex::DebugHandler
 
 	struct editor : public ScriptnodeExtraComponent<dynamic_expression>,
 		public TextEditor::Listener,
+		public UriErrorLogger::Listener,
 		public SettableTooltipClient,
 		public ButtonListener
 	{
 		editor(dynamic_expression* e, PooledUIUpdater* u, bool isMathNode);
+		~editor();
 
 		void textEditorReturnKeyPressed(TextEditor&) override;
 		void buttonClicked(Button* b) override;;
@@ -80,6 +82,13 @@ struct dynamic_expression : public snex::DebugHandler
 		void resized() override;
 		void paint(Graphics& g) override;
 		void timerCallback() override;
+
+		String createMessageList() const;
+
+		void onClear(UriError::SourceType s) override;
+		void onError(const UriError& e, int occurrences) override;
+
+		int getSourceTypeMask() const override { return (int)UriError::SourceType::Runtime; }
 
 		static Component* createExtraComponent(void* obj, PooledUIUpdater* updater);
 
@@ -96,6 +105,9 @@ struct dynamic_expression : public snex::DebugHandler
 
 		juce::TextEditor te;
 		juce::TextEditor logger;
+
+		span<UriError, NumMessages> messages;
+		IndexType circularIndex = 0;
 
 		bool showError = false;
 		CodeDocument doc;
@@ -117,10 +129,6 @@ struct dynamic_expression : public snex::DebugHandler
 	bool isMathNode = false;
 
 	void initialise(ObjectWithValueTree* n);
-
-	void logMessage(int level, const juce::String& s) override;
-
-	String createMessageList() const;
 
 	void updateCode(Identifier id, var newValue);
 
@@ -162,6 +170,8 @@ struct dynamic_expression : public snex::DebugHandler
 
 private:
 
+	void logMessage(const String& message);
+
 	float lastValue = 1.0f;
 	float lastInput = 0.0f;
 
@@ -169,10 +179,9 @@ private:
 
 	Result warning;
 
-	span<String, NumMessages> messages;
-	IndexType messageIndex;
-
 	Result r;
+	UriErrorLogger* errorLoggerToUse = nullptr;
+	UriLocation baseLocation;
 	SimpleReadWriteLock lock;
 	NodePropertyT<bool> debugEnabled;
 	NodePropertyT<String> code;

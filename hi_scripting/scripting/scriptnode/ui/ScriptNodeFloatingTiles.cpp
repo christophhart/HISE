@@ -738,7 +738,6 @@ SnexPopupEditor::SnexPopupEditor(const String& name, SnexSource* src, bool isPop
 	for (auto& o : snex::OptimizationIds::Helpers::getAllIds())
 		s.addOptimization(o);
 
-	s.addDebugHandler(this);
 
 	d.getCodeDocument().addListener(this);
 
@@ -881,7 +880,6 @@ void SnexPopupEditor::recompile()
 	auto code = d.getCodeDocument().getAllContent();
 
 	snex::jit::Compiler compiler(s);
-	compiler.setDebugHandler(this);
 
 	source->initCompiler(compiler);
 

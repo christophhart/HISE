@@ -136,11 +136,6 @@ public:
 		virtual void reset() {};
 	};
 
-	void setDebugHandler(DebugHandler* l)
-	{
-		debugHandler = l;
-	}
-
 	void setUriErrorLogger(hise::UriErrorLogger* logger, const hise::UriLocation& location)
 	{
 		uriLogger = logger;
@@ -149,17 +144,14 @@ public:
 
 	void setUriLocationBuilder(UriLocationBuilder::Ptr builder) { locationBuilder = builder; }
 
-	bool hasLogger() const { return debugHandler != nullptr || uriLogger != nullptr; }
+	bool hasLogger() const { return uriLogger != nullptr; }
 
 	void logMessage(MessageType level, const juce::String& s, int preprocessedCharIndex = -1)
 	{
 		if (level > verbosity)
 			return;
 
-		if (debugHandler != nullptr)
-			debugHandler->logMessage(level, s);
-
-		if (uriLogger != nullptr && (level == Error || level == Warning))
+		if (uriLogger != nullptr)
 		{
 			int line = 1;
 			int col = 1;
@@ -188,7 +180,8 @@ public:
 				error.col = col;
 			}
 
-			error.errorType = level == Error ? hise::UriError::Error : hise::UriError::Warning;
+			error.errorType = level == Error ? hise::UriError::Error :
+			                  level == Warning ? hise::UriError::Warning : hise::UriError::Info;
 			error.errorMessage = s.startsWith("Line") && s.contains(":")
 				? s.fromFirstOccurrenceOf(":", false, false).trim() : s;
 			uriLogger->logUriError(hise::UriError::Compilation, error);
@@ -316,7 +309,6 @@ private:
 
 	Pass currentPass;
 
-	WeakReference<DebugHandler> debugHandler;
 	hise::UriErrorLogger* uriLogger = nullptr; // Bound for the lifetime of this compiler only.
 	hise::UriLocation baseLocation;
 	UriLocationBuilder::Ptr locationBuilder;

@@ -94,7 +94,6 @@ using namespace Types;
 using namespace jit;
 
 class WorkbenchData : public ReferenceCountedObject,
-	public DebugHandler,
 	public ApiProviderBase::Holder
 {
 public:
@@ -108,18 +107,7 @@ public:
 	/** Formats the log event to print nicely on a console. */
 	String convertToLogMessage(int level, const String& s);
 
-	void blink(int line) override
-	{
-		pendingBlinks.insert(line);
-
-		MessageManager::callAsync(BIND_MEMBER_FUNCTION_0(WorkbenchData::handleBlinks));
-	}
-
-	void handleBlinks();
-
-	void setEnabled(bool ) override {};
-
-	void logMessage(int level, const juce::String& s) override
+	void logMessage(int level, const juce::String& s)
 	{
 		if (!getGlobalScope().isDebugModeEnabled() && level > 1)
 			return;
@@ -918,7 +906,6 @@ public:
 			Compiler::Ptr cc = new Compiler(p->getGlobalScope());
 
 			SnexObjectDatabase::registerObjects(*cc, p->numChannels, {});
-			cc->setDebugHandler(p);
 			return cc;
 		}
 
@@ -1070,8 +1057,6 @@ public:
 		memory(),
 		currentTestData(*this)
 	{
-		memory.addDebugHandler(this);
-
 		for (auto o : OptimizationIds::Helpers::getDefaultIds())
 			memory.addOptimization(o);
 	};
@@ -1137,7 +1122,6 @@ public:
 			rebuild();
 		}
 
-		getGlobalScope().sendRecompileMessage();
 
 		for (auto l : listeners)
 		{
@@ -1272,7 +1256,6 @@ private:
 
 	bool cppPreview = false;
 
-	hise::UnorderedStack<int> pendingBlinks;
 
 	GlobalScope memory;
 	int numChannels = 2;

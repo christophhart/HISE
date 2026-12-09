@@ -557,6 +557,8 @@ void UriErrorLogger::logUriError(SourceType s, const UriError& e, NotificationTy
 
 				if (ex.first.matches(e))
 				{
+					ex.first = e;
+					ex.first.sourceType = s;
 					ex.second++;
 					messageError = ex;
 					break;

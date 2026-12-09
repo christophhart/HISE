@@ -438,14 +438,7 @@ namespace snex {
 #endif
 
 #if HISE_INCLUDE_SNEX
-using SnexDebugHandler = snex::jit::DebugHandler;
 using SnexExpressionPtr = snex::JitExpression::Ptr;
 #else
-struct SnexDebugHandler
-{
-    virtual ~SnexDebugHandler() {}
-    virtual void logMessage(int level, const juce::String& s) {};
-};
-
 using SnexExpressionPtr = void*;
 #endif

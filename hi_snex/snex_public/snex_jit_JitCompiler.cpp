@@ -392,13 +392,6 @@ snex::jit::NamespaceHandler& Compiler::parseWithoutCompilation(const juce::Strin
 	return compiler->namespaceHandler;
 }
 
-void Compiler::setDebugHandler(DebugHandler* newHandler, bool useLineNumbersInErrorMessage)
-{
-	compiler->setDebugHandler(newHandler);
-	compiler->parentScope->getGlobalScope()->addDebugHandler(newHandler);
-	compiler->setUseCodeInErrorMessage(!useLineNumbersInErrorMessage);
-}
-
 void Compiler::setUriErrorLogger(hise::UriErrorLogger* logger, const hise::UriLocation& baseLocation)
 {
 	uriBaseLocation = baseLocation;

@@ -77,11 +77,35 @@ class SafeAsyncCall
 		Func f_;
 	};
 
+	template <typename T> struct SafeComponentAsyncCaller
+	{
+		using Func = std::function<void(T&)>;
+
+		void operator()()
+		{
+			if (obj_.getComponent() != nullptr)
+				f_(*obj_.getComponent());
+		}
+
+		SafeComponentAsyncCaller(T* o, const Func& f2_) :
+			obj_(o),
+			f_(f2_)
+		{};
+
+	private:
+
+		Component::SafePointer<T> obj_;
+		Func f_;
+	};
+
 public:
 
 	template <typename T> static void call(T& object, std::function<void(T&)> f)
 	{
-		MessageManager::callAsync(SafeAsyncCaller<T>(&object, f));
+		if constexpr (std::is_base_of<juce::Component, T>())
+			MessageManager::callAsync(SafeComponentAsyncCaller<T>(&object, f));
+		else
+			MessageManager::callAsync(SafeAsyncCaller<T>(&object, f));
 	}
 
 	template <typename T> static void callAsyncIfNotOnMessageThread(T& object, std::function<void(T&)> f)
@@ -89,7 +113,13 @@ public:
 		if (MessageManager::getInstance()->isThisTheMessageThread())
 			f(object);
 		else
-			MessageManager::callAsync(SafeAsyncCaller<T>(&object, f));
+		{
+			if constexpr (std::is_base_of<juce::Component, T>())
+				MessageManager::callAsync(SafeComponentAsyncCaller<T>(&object, f));
+			else
+				MessageManager::callAsync(SafeAsyncCaller<T>(&object, f));
+		}
+			
 	}
 
 	template <typename T> static void callWithDelay(T& object, std::function<void(T&)> f, int milliseconds)

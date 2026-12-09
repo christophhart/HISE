@@ -342,15 +342,6 @@ snex::jit::FunctionClass::Map GlobalScope::getMap()
 	return currentMap;
 }
 
-void GlobalScope::sendBlinkMessage(int lineNumber)
-{
-	for (auto dh : debugHandlers)
-	{
-		if (dh != nullptr)
-			dh->blink(lineNumber);
-	}
-}
-
 void GlobalScope::publishUriLog(const String& message)
 {
 	if (uriLogger == nullptr)
@@ -407,12 +398,6 @@ void GlobalScope::logMessage(const String& message)
 {
 	if (MessageManager::getInstance()->isThisTheMessageThread())
 	{
-		for (auto dh : debugHandlers)
-		{
-			if (dh != nullptr)
-				dh->logMessage(BaseCompiler::AsmJitMessage, message);
-		}
-
 		publishUriLog(message);
 	}
 	else
@@ -453,12 +438,6 @@ bool GlobalScope::checkRuntimeErrorAfterExecution()
 		auto m = currentRuntimeError.toString();
 
 		runtimeError = Result::fail(m);
-
-		for (auto& dh : debugHandlers)
-		{
-			if(dh.get() != nullptr)
-				dh->logMessage(BaseCompiler::Error, m);
-		}
 
 		if (uriLogger != nullptr)
 		{
@@ -649,12 +628,6 @@ void GlobalScope::clearDebugMessages()
 {
 	if (MessageManager::getInstance()->isThisTheMessageThread())
 	{
-		for (auto dh : debugHandlers)
-		{
-			if (dh != nullptr)
-				dh->clearLogger();
-		}
-
 		if (uriLogger != nullptr)
 			uriLogger->clearUriErrors(hise::UriError::Log);
 	}
@@ -683,12 +656,6 @@ void GlobalScope::handleAsyncUpdate()
 
 	if (clearNext)
 	{
-		for (auto dh : debugHandlers)
-		{
-			if (dh != nullptr)
-				dh->clearLogger();
-		}
-
 		if (uriLogger != nullptr)
 			uriLogger->clearUriErrors(hise::UriError::Log);
 
@@ -704,15 +671,7 @@ void GlobalScope::handleAsyncUpdate()
 	}
 
 	for (const auto& t : thisTime)
-	{
-		for (auto dh : debugHandlers)
-		{
-			if (dh != nullptr)
-				dh->logMessage(BaseCompiler::AsmJitMessage, t);
-		}
-
 		publishUriLog(t);
-	}
 }
 
 TypeParserBase::TypeParserBase(const String& s, bool includeTemp, const ReferenceCountedArray<ComplexType>& list):

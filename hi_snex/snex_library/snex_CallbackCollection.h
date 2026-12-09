@@ -149,7 +149,7 @@ struct JitExpression : public ReferenceCountedObject
 	*/
 	using Ptr = ReferenceCountedObjectPtr<JitExpression>;
 
-	JitExpression(const String& s, DebugHandler* consoleHandler=nullptr, bool hasFloatValueInput=false);
+	JitExpression(const String& s, const UriLocation& baseLocation, UriErrorLogger* logger=nullptr, bool hasFloatValueInput=false);
 
 	/** Evaluates the expression and returns the value. 
 	
@@ -186,6 +186,7 @@ private:
 	jit::GlobalScope memory;
 	jit::JitObject obj;    
 	jit::FunctionData f;
+	UriLocation baseLocation;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(JitExpression);
 };

@@ -123,42 +123,6 @@ struct ExternalPreprocessorDefinition
 	UriLocation location;
 };
 
-/** A interface class for anything that needs to print out the logs from the
-	compiler.
-
-	If you want to enable debug output at runtime, you need to pass it to
-	GlobalScope::addDebugHandler.
-
-	If you want to show the compiler output, pass it to Compiler::setDebugHandler
-*/
-struct DebugHandler
-{
-	virtual ~DebugHandler() {};
-
-	/** Overwrite this function and print the message somewhere.
-
-		Be aware that this is called synchronously, so it might cause clicks.
-	*/
-	virtual void logMessage(int level, const juce::String& s) = 0;
-
-	/** Override this function and implement some kind of (asynchronous) blinking
-	    on the UI.
-	*/
-	virtual void blink(int line) {};
-
-	virtual void recompiled() {};
-
-	virtual void clearLogger() {};
-
-	/** Override this and change the behaviour for the handler depending on its supposed enablement. */
-	virtual void setEnabled(bool shouldBeEnabled)
-	{
-		ignoreUnused(shouldBeEnabled);
-	};
-
-	JUCE_DECLARE_WEAK_REFERENCEABLE(DebugHandler);
-};
-
 class BaseCompiler;
 
 struct DataPool
@@ -283,18 +247,6 @@ public:
 		return uriBaseLocation;
 	}
 
-	void addDebugHandler(DebugHandler* handler)
-	{
-		debugHandlers.addIfNotAlreadyThere(handler);
-	}
-
-	void removeDebugHandler(DebugHandler* handler)
-	{
-		debugHandlers.removeAllInstancesOf(handler);
-	}
-
-	void sendBlinkMessage(int lineNumber);
-
 	void logMessage(const String& message);
 
 	/** Add an optimization pass ID that will be added to each compiler that uses this scope. 
@@ -331,15 +283,6 @@ public:
 
 	*/
 	uint64_t getRuntimeErrorFlag() { return reinterpret_cast<uint64_t>(&currentRuntimeError.errorType); }
-
-	void sendRecompileMessage()
-	{
-		for (auto dh : debugHandlers)
-		{
-			if (dh != nullptr)
-				dh->recompiled();
-		}
-	}
 
 	bool isRuntimeErrorCheckEnabled() const noexcept { return !optimizationPasses.contains(OptimizationIds::NoSafeChecks); }
 
@@ -399,11 +342,6 @@ public:
 		{
 			debugMode = shouldBeDebugMode;
 
-			for (auto d : debugHandlers)
-			{
-				if (d.get() != nullptr)
-					d->setEnabled(shouldBeDebugMode);
-			}
 		}
 	}
 
@@ -460,7 +398,6 @@ private:
 
 	StringArray optimizationPasses;
 
-	Array<WeakReference<DebugHandler>> debugHandlers;
 	hise::UriErrorLogger* uriLogger = nullptr; // The session owns this scope and outlives its notifications.
 	NullDebugOwner nullDebugOwner;
 	hise::UriBreakpoint::Owner* uriBreakpointHandler = nullptr;

@@ -182,8 +182,9 @@ juce::StringArray ParameterHelpers::getParameterNames(JitObject& obj)
 	return sa;
 }
 
-JitExpression::JitExpression(const juce::String& s, DebugHandler* handler, bool hasFloatValueInput) :
+JitExpression::JitExpression(const juce::String& s, const UriLocation& baseLocation_, hise::UriErrorLogger* logger, bool hasFloatValueInput) :
 	memory(),
+	baseLocation(baseLocation_),
 	hasFloatValue(hasFloatValueInput)
 {
 	juce::String code;
@@ -197,19 +198,18 @@ JitExpression::JitExpression(const juce::String& s, DebugHandler* handler, bool 
 		memory.addOptimization(s);
 
 	snex::jit::Compiler c(memory);
-	c.setDebugHandler(handler, false);
-	
+	if (logger != nullptr)
+		c.setUriErrorLogger(logger, baseLocation);
 
+	c.setUseInterpreter(false);
 	obj = c.compileJitObject(code);
 
 	if (c.getCompileResult().wasOk())
 	{
 		f = obj["get"];
 
-		// Add this after the compilation, we don't want to spam the logger
-		// with compilation messages
-		if (handler != nullptr)
-			memory.addDebugHandler(handler);
+		if (logger != nullptr)
+			memory.setUriClasses(logger, nullptr, baseLocation_);
 	}
 	else
 		errorMessage = c.getCompileResult().getErrorMessage();

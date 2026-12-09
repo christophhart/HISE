@@ -107,7 +107,6 @@ public:
 	inline static std::pair<bool, bool> testBackendOverride { false, false };
 #endif
 
-	void setDebugHandler(DebugHandler* newHandler, bool useLineNumbersInErrorMessage=true);
 	void setUriErrorLogger(hise::UriErrorLogger* logger, const hise::UriLocation& baseLocation);
 	void setUseInterpreter(bool shouldUseInterpreter) { useInterpreter = shouldUseInterpreter; }
 	UriLocationBuilder::Ptr getUriLocationBuilder() const { return locationBuilder; }

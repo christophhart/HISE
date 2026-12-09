@@ -636,13 +636,6 @@ void SnexPlayground::recalculateInternal()
 
 void SnexPlayground::logMessage(ui::WorkbenchData::Ptr p, int level, const juce::String& s)
 {
-	if (level == BaseCompiler::MessageType::Blink)
-	{
-		editor.sendBlinkMessage(s.getIntValue());
-		return;
-	}
-	
-
 	UriError::ErrorType t = UriError::ErrorType::OK;
 
 	switch (level)

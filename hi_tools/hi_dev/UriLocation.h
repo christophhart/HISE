@@ -143,7 +143,7 @@ struct UriError : public UriLocation
 	enum SourceType
 	{
 		None          = 0x00,
-		Compilation   = 0x01, // a non-recoverable error occuring during compilation
+		Compilation   = 0x01, // compiler messages, warnings, and errors
 		Runtime       = 0x02, // a non-recoverable error occuring during callback execution
 		Diagnostics   = 0x04, // recoverable errors / warnings from shadow parsing
 		Debug         = 0x08, // breakpoints / blink messages

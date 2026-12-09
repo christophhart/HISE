@@ -119,7 +119,7 @@ private:
 	GlobalScope optimizingScope;
 };
     
-template <typename T, typename ReturnType=T> class HiseJITTestCase: public jit::DebugHandler
+template <typename T, typename ReturnType=T> class HiseJITTestCase
 {
 public:
 
@@ -139,11 +139,6 @@ public:
 
 		auto libraries = Types::SnexObjectDatabase::parseIncludes(*compiler, 2, code, false);
 		Types::SnexObjectDatabase::registerObjects(*compiler, 2, libraries);
-	}
-
-	void logMessage(int level, const juce::String& s) override
-	{
-		DBG(s);
 	}
 
 	~HiseJITTestCase()
@@ -658,6 +653,20 @@ public:
 			String getUriProcessorId() const override { return "unittest"; }
 			std::pair<bool, String> getUriContent(const String& uri) const override { return { false, String() }; }
 		} simpleLogger;
+
+		beginTest("JitExpression compiler progress uses URI diagnostics");
+		{
+			UriLocation ul;
+			ul.processorId = simpleLogger.getUriProcessorId();
+			ul.uri = "test";
+
+			JitExpression expression("input + 1.0", ul, & simpleLogger);
+			expect(expression.isValid(), "expression compiles");
+			bool foundProgress = false;
+			for (const auto& entry : simpleLogger.getErrorList(UriError::Compilation))
+				foundProgress |= entry.first.errorType == UriError::Info;
+			expect(foundProgress, "compiler progress is a Compilation/Info event");
+		}
 
 		auto makeCallable = [](const String& classDotMethod, const String& signature) -> RuntimeCallable
 		{

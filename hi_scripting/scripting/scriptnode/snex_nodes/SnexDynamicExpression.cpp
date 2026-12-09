@@ -1,3 +1,4 @@
+#include "SnexDynamicExpression.h"
 /*  ===========================================================================
  *
  *   This file is part of HISE.
@@ -168,6 +169,8 @@ dynamic_expression::editor::editor(dynamic_expression* e, PooledUIUpdater* u, bo
 	eg(u, e),
 	debugButton("debug", this, f)
 {
+	e->errorLoggerToUse->addListener(this, true);
+
 	addAndMakeVisible(d);
 	addAndMakeVisible(te);
 	addAndMakeVisible(eg);
@@ -206,6 +209,11 @@ dynamic_expression::editor::editor(dynamic_expression* e, PooledUIUpdater* u, bo
 	logger.setColour(TextEditor::ColourIds::focusedOutlineColourId, Colours::transparentBlack);
 
 	setSize(300, 180 - (mathNode ? 28 : 0));
+}
+
+dynamic_expression::editor::~editor()
+{
+	getObject()->errorLoggerToUse->removeListener(this);
 }
 
 void dynamic_expression::editor::textEditorReturnKeyPressed(TextEditor&)
@@ -270,8 +278,6 @@ void dynamic_expression::editor::resized()
 	auto teb = b.removeFromTop(codeHeight + JUCE_LIVE_CONSTANT_OFF(8));
 	teb.removeFromLeft(70);
 
-
-
 	debugButton.setBounds(teb.removeFromRight(28).removeFromTop(28).reduced(6));
 
 	if (!mathNode)
@@ -292,6 +298,23 @@ void dynamic_expression::editor::resized()
 	egBounds.removeFromRight(getYAxisLabelWidth());
 
 	eg.setBounds(egBounds);
+}
+
+void dynamic_expression::editor::onClear(UriError::SourceType s)
+{
+	for (auto& c : messages)
+		c = UriError::ok();
+
+	circularIndex = 0;
+}
+
+void dynamic_expression::editor::onError(const UriError& e, int occurrences)
+{
+	if (getObject()->baseLocation.sameUriAndProcessorId(e))
+	{
+		messages[circularIndex] = e;
+		++circularIndex;
+	}
 }
 
 juce::Component* dynamic_expression::editor::createExtraComponent(void* obj, PooledUIUpdater* updater)
@@ -380,7 +403,7 @@ void dynamic_expression::editor::timerCallback()
 
 	logger.setVisible(showLogger);
 
-	logger.setText(getObject()->createMessageList(), dontSendNotification);
+	logger.setText(createMessageList(), dontSendNotification);
 
 	eg.setVisible(!showLogger);
 
@@ -398,6 +421,34 @@ void dynamic_expression::editor::timerCallback()
 	}
 }
 
+String dynamic_expression::editor::createMessageList() const
+{
+	if (auto e = getObject())
+	{
+		if(!e->r.wasOk())
+			return e->r.getErrorMessage();
+
+		if (!e->warning.wasOk())
+			return e->warning.getErrorMessage();
+	}
+
+	IndexType ri((int)circularIndex);
+
+	String s;
+
+	for (int i = 0; i < NumMessages; i++)
+	{
+		auto x = messages[ri];
+
+		if (!x.wasOk())
+			s << x.errorMessage << "\n";
+
+		++ri;
+	}
+
+	return s;
+}
+
 juce::Path dynamic_expression::editor::Factory::createPath(const String& id) const
 {
 	Path p;
@@ -410,9 +461,7 @@ dynamic_expression::dynamic_expression() :
 	debugEnabled(PropertyIds::Debug, false),
 	r(Result::ok()),
 	warning(Result::ok())
-{
-
-}
+{}
 
 void dynamic_expression::initialise(ObjectWithValueTree* n)
 {
@@ -420,6 +469,12 @@ void dynamic_expression::initialise(ObjectWithValueTree* n)
 
 	node->getRootNetwork()->checkAllowCompilationFlag(node, true);
 
+	auto jp = dynamic_cast<JavascriptProcessor*>(node->getScriptProcessor());
+
+	errorLoggerToUse = &jp->errorProvider;
+
+	baseLocation.processorId = jp->getUriProcessorId();
+	baseLocation.uri = node->getRootNetwork()->getId() << "/" << node->getId() << "/Code";
 	isMathNode = node->getPath().getParent().getIdentifier() == Identifier("math");
 
 	code.initialise(n);
@@ -428,60 +483,15 @@ void dynamic_expression::initialise(ObjectWithValueTree* n)
 	debugEnabled.initialise(n);
 }
 
-void dynamic_expression::logMessage(int level, const juce::String& s)
-{
-	if (level > 1)
-		return;
 
-	if (level == 1)
-	{
-		warning = Result::fail(s);
-	}
-
-	messages[messageIndex] = s;
-	messageIndex++;
-}
-
-String dynamic_expression::createMessageList() const
-{
-	IndexType ri((int)messageIndex);
-
-	String s;
-
-	if (!r.wasOk())
-		s << r.getErrorMessage() << "\n";
-
-	if (!warning.wasOk())
-		s << warning.getErrorMessage() << "\n";
-
-	if (s.isEmpty())
-	{
-		for (int i = 0; i < NumMessages; i++)
-		{
-			auto x = messages[ri];
-
-			if (!x.isEmpty())
-				s << x << "\n";
-
-			++ri;
-		}
-	}
-
-	return s;
-}
 
 void dynamic_expression::updateCode(Identifier id, var newValue)
 {
-	for (auto& m : messages)
-		m = {};
-
-	messageIndex = 0;
-
 	warning = Result::ok();
 
 	node->getRootNetwork()->checkAllowCompilationFlag(node, true);
 
-	snex::JitExpression::Ptr newCode = new snex::JitExpression(newValue.toString(), this, isMathNode);
+	snex::JitExpression::Ptr newCode = new snex::JitExpression(newValue.toString(), baseLocation, errorLoggerToUse, isMathNode);
 
 	if (newCode->isValid())
 	{
@@ -508,13 +518,20 @@ double dynamic_expression::op(double input)
 		{
 			String s;
 			s << String(input) << " -> " << String(output);
-			logMessage(0, s);
+			logMessage(s);
 		}
 
 		return output;
 	}
     
     return 0.0;
+}
+
+void dynamic_expression::logMessage(const String& message)
+{
+	auto e = UriError::info(message);
+	e.fillLocation(baseLocation);
+	errorLoggerToUse->logUriError(UriError::SourceType::Runtime, e);
 }
 
 void dynamic_expression::updateUIValue()
@@ -524,11 +541,9 @@ void dynamic_expression::updateUIValue()
 		updateCounter = 0;
 
 		String s;
-
 		auto output = expr->getFloatValueWithInputUnchecked(lastInput, lastValue);
-
 		s << String(lastInput) << " -> " << String(output);
-		logMessage(0, s);
+		logMessage(s);
 	}
 }
 

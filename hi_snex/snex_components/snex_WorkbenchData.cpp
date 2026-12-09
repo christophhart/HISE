@@ -157,20 +157,6 @@ String ui::WorkbenchData::convertToLogMessage(int level, const String& s)
 	return m;
 }
 
-void ui::WorkbenchData::handleBlinks()
-{
-	for (auto p : pendingBlinks)
-	{
-		for (auto l : listeners)
-		{
-			if (l.get() != nullptr)
-				l->logMessage(this, BaseCompiler::MessageType::Blink, String(p));
-		}
-	}
-
-	pendingBlinks.clearQuick();
-}
-
 void ui::WorkbenchData::callAsyncWithSafeCheck(const std::function<void(WorkbenchData* d)>& f, bool callSyncIfMessageThread)
 {
 	if (callSyncIfMessageThread && MessageManager::getInstanceWithoutCreating()->isThisTheMessageThread())
