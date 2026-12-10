@@ -192,7 +192,7 @@ int run(const StringArray& tokens)
 	{
 		auto result = snex::mir_runtime::PortableMirRuntime::validate(artifact, channels);
 		if (result.failed()) return fail(1, result.getErrorMessage());
-		std::cout << "Validated SNOB v2\n";
+		std::cout << "Validated SNOB v4\n";
 		return 0;
 	}
 
@@ -204,7 +204,7 @@ int run(const StringArray& tokens)
 	String signature;
 	for (const auto& function : header.functions)
 		if (function.id == entry)
-			signature = function.signature;
+			signature = function.abiSignature;
 	if (signature.isEmpty())
 		return fail(1, "Cannot find SNOB entry: " + entry);
 

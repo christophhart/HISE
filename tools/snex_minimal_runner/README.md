@@ -17,7 +17,7 @@ binding and later integration work require a separate roadmap review before M3.
 
 ## Production path
 
-The full compiler exports SNOB v2 containing LINP schema 6: ordinary resolved
+The full compiler exports SNOB v4 containing LINP schema 7: ordinary resolved
 LoweringInput, not binary MIR or a restricted portable AST. Both full and minimal
 consumers decode the same input and use the ordinary MIR lowerer. The compiler,
 parser, interpreter and compiler-side type system are absent from this target.

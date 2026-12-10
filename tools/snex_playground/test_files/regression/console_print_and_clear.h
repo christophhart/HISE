@@ -5,14 +5,14 @@ BEGIN_TEST_DATA
   args: int
   input: 12
   output: 12
-  error: ""
+  error: "Line 19(1): Console can't be resolved"
   filename: "regression/console_print_and_clear"
 END_TEST_DATA
 */
 
-/** Setup: Compile Console calls without a URI logger.
- *  Scenario: Invoke both a zero-argument Console function and Console.print.
- *  Expected: The interpreter does not read a missing argument or require a logger.
+/** Setup: The built-in SNEX Console class has been removed.
+ *  Scenario: Attempt to call the former Console API.
+ *  Expected: The source is rejected as unresolved.
  */
 int main(int input)
 {

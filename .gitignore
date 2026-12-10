@@ -164,3 +164,5 @@ tools/snex_minimal_runner/v2_artifacts/
 tools/snex_minimal_runner/v2 tests-*/
 tools/snex_minimal_runner/pre-export-hashes.json
 tools/snex_minimal_runner/smoke with-spaces-*/
+tools/snex_compiler/Builds/
+tools/snex_compiler/JuceLibraryCode/

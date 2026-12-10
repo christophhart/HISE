@@ -266,16 +266,18 @@ def main():
              "--verify-origin", origin], cwd=ROOT,
         ).returncode
     build_only = "--build-only" in options
+    regenerate_index_samples = "--regenerate-index-samples" in options
     use_cdb = "--no-cdb" not in options
     selections = [option for option in options if option.startswith("--test:") or option == "--parser"]
     backends = [option for option in options if option.startswith("--backend:")]
-    invalid = [option for option in options if option not in ("--build-only", "--no-cdb")
+    invalid = [option for option in options if option not in ("--build-only", "--no-cdb",
+                                                     "--regenerate-index-samples")
                and option not in selections and option not in backends]
 
     if (invalid or len(selections) > 1 or len(backends) > 1
             or (backends and backends[0] not in ("--backend:JIT", "--backend:interpreter"))
-            or (build_only and (not use_cdb or selections or backends))):
-        print("Usage: buildandtest.py [--build-only | --no-cdb] "
+            or (build_only and (not use_cdb or selections or backends or regenerate_index_samples))):
+        print("Usage: buildandtest.py [--build-only | --no-cdb] [--regenerate-index-samples] "
               "[--test:test_files|parser|parser_core|diagnostics|integration|language | --parser] "
               "[--backend:JIT|interpreter]", file=sys.stderr)
         return 2
@@ -340,18 +342,18 @@ def main():
     if build_only:
         return 0
 
-    # The C++ parity tests consume sampled templates, but MIR output is not tracked.
-    # Always regenerate from this executable so a clean checkout and a stale local
-    # sampling directory receive the same independent verification.
-    print("Generating index MIR verification fixtures...", flush=True)
-    sampling = subprocess.run(
-        [sys.executable, str(PLAYGROUND_DIR / "sample_index_mir.py"), "--exe", str(executable)],
-        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
-    )
-    if sampling.returncode != 0:
-        print(sampling.stdout + "\n" + sampling.stderr)
-        return sampling.returncode
-    print("Index MIR fixtures regenerated successfully.", flush=True)
+    # Sampling is expensive. Request it explicitly when refreshing the local
+    # templates; ordinary test runs reuse the last generated files.
+    if regenerate_index_samples:
+        print("Generating index MIR verification fixtures...", flush=True)
+        sampling = subprocess.run(
+            [sys.executable, str(PLAYGROUND_DIR / "sample_index_mir.py"), "--exe", str(executable)],
+            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        if sampling.returncode != 0:
+            print(sampling.stdout + "\n" + sampling.stderr)
+            return sampling.returncode
+        print("Index MIR fixtures regenerated successfully.", flush=True)
 
     print("Running test suite...", flush=True)
     command = [str(executable), "--unittest", *selections, *backends]

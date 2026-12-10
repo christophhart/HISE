@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from sample_index_mir import (canonical, discover_parameter, substitute, matrix, source_for,
+from sample_index_mir import (canonical, normalise_sample_label, discover_parameter, substitute, matrix, source_for,
                               emit_runtime_catalog, runtime_catalog_records, reference_source_for,
                               generate, portable_executable)
 from index_catalog_diagnostics import parse_catalog, decode_catalog, compare_catalogs, preserve_failure
@@ -110,7 +110,8 @@ class IndexSamplingTests(unittest.TestCase):
                 for name in ("wrap_", "fmod_iii", "min_", "max_", "range_"):
                     self.assertNotIn("import Math_" + name, text)
                 raw = (directory / "raw" / (case.key + ".mir")).read_text(encoding="ascii")
-                self.assertEqual(substitute(text, entry["parameters"]), canonical(raw))
+                self.assertEqual(substitute(text, entry["parameters"]),
+                                 canonical(normalise_sample_label(raw, case.return_label)))
                 if case.aggregate:
                     reference = directory / "sources" / (case.key + "_reference.snex")
                     self.assertEqual(reference.read_text(encoding="ascii"), reference_source_for(case))

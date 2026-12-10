@@ -139,6 +139,27 @@ def canonical(text):
                      if line.split("#", 1)[0].strip()) + "\n"
 
 
+def normalise_sample_label(text, expected):
+    """Keep sampled helper names stable when root MIR labels encode argument types."""
+    labels = re.findall(r"^([A-Za-z_][A-Za-z_0-9]*):\s+func\b", text, re.MULTILINE)
+    suffix = expected.removeprefix("sample_")
+    if len(labels) != 1 or not (labels[0] == expected or
+                                (labels[0].startswith("sample_arg0_") and labels[0].endswith("_" + suffix))):
+        raise ValueError(f"Expected complete module with helper {expected}")
+    text = re.sub(r"\b" + re.escape(labels[0]) + r"\b", expected, text)
+    # MIR aligns every instruction after its longest label. Restore the original
+    # helper's column so type-encoded argument sizes cannot affect numeric probes.
+    column = len(expected) + 2
+    lines = []
+    for line in text.splitlines():
+        match = re.match(r"^([A-Za-z_][A-Za-z_0-9]*:)?[ \t]+(?=\S)", line)
+        if match:
+            label = match.group(1) or ""
+            line = label + " " * max(1, column - len(label)) + line[match.end():]
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
 def discover_parameter(base, probe):
     """Only admit a single uniform numeric change, never changed code structure."""
     if INTEGER.sub("@NUMBER@", base) != INTEGER.sub("@NUMBER@", probe):
@@ -255,11 +276,11 @@ def generate(executable, destination, selected=None, raw_only=False):
             if result.returncode or "JUCE Assertion failure" in result.stdout + result.stderr:
                 raise RuntimeError((result.stdout + result.stderr).strip())
             text = output.read_text(encoding="ascii")
-            if "endmodule" not in text or case.return_label + ":" not in text:
+            if "endmodule" not in text:
                 raise ValueError(f"Expected complete module with helper {case.return_label}")
             if any("import Math_" + name in text for name in ("wrap_", "fmod_iii", "min_", "max_", "range_")):
                 raise ValueError("Scalar index math did not expand through the high-level inliners")
-            return canonical(text)
+            return canonical(normalise_sample_label(text, case.return_label))
 
         # First collect the entire matrix, independently of parameterization success.
         for case in cases:

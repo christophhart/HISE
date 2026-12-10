@@ -178,11 +178,11 @@ public:
             snex::mir_runtime::PortableMirArtifact::Metadata header;
             MemoryBlock payload;
             result = snex::mir_runtime::PortableMirArtifact::read(artifact, header, payload);
-            if (result.failed() || header.formatVersion != 2 || !resolveCliFile(astOutput, false).replaceWithData(
+            if (result.failed() || header.formatVersion != 4 || !resolveCliFile(astOutput, false).replaceWithData(
                 payload.getData(), payload.getSize()))
             {
                 setApplicationReturnValue(1);
-                throwErrorAndQuit("Cannot write v2 AST diagnostic payload");
+                throwErrorAndQuit("Cannot write portable AST diagnostic payload");
                 return;
             }
         }
@@ -276,7 +276,7 @@ public:
 
         String signature;
         for (const auto& function : header.functions)
-            if (function.id == name) signature = function.signature;
+            if (function.id == name) signature = function.abiSignature;
         auto callable = snex::Callable::parseSignature(signature);
         if (!callable || runtime.findFunction(name) == nullptr)
         {
@@ -758,7 +758,8 @@ public:
                 for (auto* test : UnitTest::getTestsInCategory("snex"))
                 {
                     if (test->getName() == testName ||
-                        (testId == "parser" && test->getName() == "SNEX diagnostic definition scan"))
+                        (testId == "parser" && test->getName() == "SNEX diagnostic definition scan") ||
+                        (testId == "integration" && test->getName() == "Production portable SNEX parity"))
                         selected.add(test);
                 }
 

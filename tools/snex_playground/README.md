@@ -171,6 +171,18 @@ To compile without running the unit tests (for example, before running a focused
 python tools/snex_playground/buildandtest.py --build-only
 ```
 
+Index MIR samples are reused by default. To regenerate the ignored baselines and
+verified templates before running tests, use `--regenerate-index-samples` (also
+accepted with `--no-cdb` or a test-group selector):
+
+```text
+python tools/snex_playground/buildandtest.py --regenerate-index-samples
+```
+
+Run this once in a clean checkout before catalog-dependent tests, or when the
+index emitter or sample generator changes. It cannot be combined with `--build-only`.
+Without this flag, missing or stale local samples are not refreshed automatically.
+
 To run the tests without CDB so debug assertions can be reported by the test runner instead of breaking in the debugger, use:
 
 ```text
@@ -185,6 +197,9 @@ python tools/snex_playground/buildandtest.py --test:parser
 python tools/snex_playground/buildandtest.py --test:integration
 python tools/snex_playground/buildandtest.py --test:language
 ```
+
+The `integration` group also runs `Production portable SNEX parity`, including
+instance-owned callback binding checks.
 
 Pass `--no-cdb` alongside a group if desired. Use `--backend:JIT` or
 `--backend:interpreter` to override the default backend for newly created
@@ -255,8 +270,9 @@ the stored channel capacity unless overridden with `--channels:`, and accepts
 Use `--entry:main` or `--entry:test` to select an exported function explicitly.
 Errors return a nonzero process status.
 
-For debug calls, request `--O:NoDebugCalls`. The pass preserves argument side
-effects; exporting a program with remaining Console calls is rejected. See
+For registered debug runtime callables, request `--O:NoDebugCalls` to remove
+both calls and their argument evaluation before export. The portable loader can
+also disable these calls when loading with the matching callable list. See
 `hi_snex/snex_mir_runtime/PORTABLE_AST_V2.md` for format and guard limitations.
 
 ### Production corpus and cross-OS verification
@@ -312,7 +328,7 @@ For nested inlining failures, inspect the syntax tree with `--verbose`, then tra
 1. Checks that the platform's build project exists.
 2. On Windows, locates `cdb.exe` on `PATH` unless `--no-cdb` or `--build-only` is selected, and locates MSBuild using Visual Studio's `vswhere.exe`. On macOS, locates `xcodebuild` on `PATH`.
 3. Builds `tools/snex_playground/Builds/VisualStudio2026/snex_playground.sln` in `Debug|x64` mode on Windows, or the macOS Xcode project in Debug mode. Checks that the executable exists after building.
-4. Regenerates the ignored index MIR baselines and templates using the newly built executable, then runs it with `--unittest`, under CDB by default on Windows or directly on macOS (and on Windows with `--no-cdb`), with the working directory set to the executable directory.
+4. Regenerates the ignored index MIR baselines and templates only with `--regenerate-index-samples`, then runs `--unittest` under CDB by default on Windows or directly on macOS (and on Windows with `--no-cdb`), with the working directory set to the executable directory.
 5. Captures build and debugger output so successful compiler output and successful test details do not flood the agent session.
 6. Prints concise progress states: `Compiling Debug/x64...`, `Compiled OK`, and `Running test suite...`.
 7. On build failure, prints compiler error diagnostics. On a test assertion or failure, prints the nearby test report. On an access violation, prints the most recently started test, exception details, and stack frames.

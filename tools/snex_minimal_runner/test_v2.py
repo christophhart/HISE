@@ -85,7 +85,8 @@ def read_metadata(data):
     result["hash"] = reader.text()
     for key in ("settings", "libraries", "nodes", "imports"):
         result[key] = [reader.text() for _ in range(reader.integer(2))]
-    result["functions"] = [(reader.text(), reader.text(), reader.text()) for _ in range(reader.integer(2))]
+    result["functions"] = [tuple(reader.text() for _ in range(4)) for _ in range(reader.integer(2))]
+    result["callbacks"] = [tuple(reader.text() for _ in range(5)) for _ in range(reader.integer(2))]
     assert reader.offset == len(data)
     return result
 
@@ -96,7 +97,9 @@ def write_metadata(metadata):
     for key in ("settings", "libraries", "nodes", "imports"):
         result += struct.pack("<H", len(metadata[key])) + b"".join(map(text, metadata[key]))
     result += struct.pack("<H", len(metadata["functions"]))
-    return result + b"".join(text(a) + text(b) + text(c) for a, b, c in metadata["functions"])
+    result += b"".join(b"".join(map(text, function)) for function in metadata["functions"])
+    result += struct.pack("<H", len(metadata["callbacks"]))
+    return result + b"".join(b"".join(map(text, callback)) for callback in metadata["callbacks"])
 
 
 def frame(payload, metadata):
@@ -107,7 +110,7 @@ def frame(payload, metadata):
         compressed += ((len(block) << 3) | (i == len(blocks) - 1)).to_bytes(3, "little") + block
     encoded = write_metadata(metadata)
     checked = encoded + compressed
-    return (b"SNOB" + struct.pack("<HHIII", 2, 0, len(encoded), len(compressed), len(payload))
+    return (b"SNOB" + struct.pack("<HHIII", 4, 0, len(encoded), len(compressed), len(payload))
             + hashlib.sha256(checked).digest() + checked)
 
 
@@ -143,7 +146,7 @@ class PortableV2Tests(unittest.TestCase):
         size = struct.unpack_from("<I", data, 8)[0]
         metadata = read_metadata(data[52:52 + size])
         raw = payload.read_bytes()
-        self.assertEqual(raw[:6], b"LINP\x06\x00")
+        self.assertEqual(raw[:6], b"LINP\x07\x00")
         reader = WireReader(raw)
         reader.take(6)
         tree = read_tree(reader)
@@ -227,7 +230,7 @@ class PortableV2Tests(unittest.TestCase):
         tree["children"].append(body)
         for scope in ("index::unsafe::getFrom", "index::wrapped::getFrom", "index::lerp::getFrom"):
             body["props"]["ScopeId"] = scope
-            self.reject(b"LINP\x06\x00" + write_tree(tree) + tail, metadata, "opaque IndexAccess")
+            self.reject(b"LINP\x07\x00" + write_tree(tree) + tail, metadata, "opaque IndexAccess")
 
     def test_nested_arrays_and_dynamic_views(self):
         self.run_source("span<int,4> a = {1,2,3,4}; dyn<int> d; "
@@ -235,7 +238,7 @@ class PortableV2Tests(unittest.TestCase):
 
     def test_old_payloads_are_rejected(self):
         _, metadata, _, _, _ = self.export("int test(int x) { return x; }")
-        for payload in (b"PAST\x02\x00", b"LAST\x02\x00", b"LINP\x04\x00", b"LINP\x05\x00", b"test: module\nendmodule\n"):
+        for payload in (b"PAST\x02\x00", b"LAST\x02\x00", b"LINP\x04\x00", b"LINP\x05\x00", b"LINP\x06\x00", b"test: module\nendmodule\n"):
             self.reject(payload, metadata, "schema")
 
     def test_truncation_and_trailing_bytes(self):
@@ -249,25 +252,25 @@ class PortableV2Tests(unittest.TestCase):
         for kind in ("Program", "ArbitraryMachineCode", "PortableAddress"):
             changed = copy.deepcopy(tree)
             changed["kind"] = kind
-            self.reject(b"LINP\x06\x00" + write_tree(changed) + tail, metadata, "unknown node")
+            self.reject(b"LINP\x07\x00" + write_tree(changed) + tail, metadata, "unknown node")
         tree["props"]["UncheckedPointer"] = 123
-        self.reject(b"LINP\x06\x00" + write_tree(tree) + tail, metadata, "unknown property")
+        self.reject(b"LINP\x07\x00" + write_tree(tree) + tail, metadata, "unknown property")
 
     def test_descriptor_budgets_and_missing_keys(self):
         _, metadata, _, tree, tail = self.export("int test(int x) { return x; }")
-        self.reject(b"LINP\x06\x00" + write_tree(tree) + b"\xff\xff\xff\xff" + tail[4:], metadata, "count")
+        self.reject(b"LINP\x07\x00" + write_tree(tree) + b"\xff\xff\xff\xff" + tail[4:], metadata, "count")
         find(tree, "VariableReference")["props"]["Symbol"] = "int missing"
-        self.reject(b"LINP\x06\x00" + write_tree(tree) + tail, metadata)
+        self.reject(b"LINP\x07\x00" + write_tree(tree) + tail, metadata)
 
     def test_fixed_operands_are_required_before_lowering(self):
         _, metadata, _, tree, tail = self.export("int test(int x) { return x; }")
         find(tree, "Function")["children"] = []
-        self.reject(b"LINP\x06\x00" + write_tree(tree) + tail, metadata, "node shape")
+        self.reject(b"LINP\x07\x00" + write_tree(tree) + tail, metadata, "node shape")
 
     def test_initializer_allocation_prefix_is_bounded(self):
         _, metadata, _, tree, tail = self.export("span<int,4> a = {1}; int test(int x) { return a[0]; }")
         find(tree, "ComplexTypeDefinition")["props"]["InitValuesB64"] = "2147483647.A"
-        self.reject(b"LINP\x06\x00" + write_tree(tree) + tail, metadata, "initializer encoding")
+        self.reject(b"LINP\x07\x00" + write_tree(tree) + tail, metadata, "initializer encoding")
 
     def test_start_address_guard_is_not_an_extent_proof(self):
         _, metadata, _, tree, tail = self.export(
@@ -283,11 +286,11 @@ class PortableV2Tests(unittest.TestCase):
                           "children": []}],
         }
         artifact = self.root / "range-only.snob"
-        artifact.write_bytes(frame(b"LINP\x06\x00" + write_tree(tree) + tail, metadata))
+        artifact.write_bytes(frame(b"LINP\x07\x00" + write_tree(tree) + tail, metadata))
         self.invoke(RUNNER, "--validate", f"--file:{artifact}")
         for offset in (-1, 16):
             call["children"][0]["props"]["Offset"] = offset
-            self.reject(b"LINP\x06\x00" + write_tree(tree) + tail, metadata, "outside JIT allocation")
+            self.reject(b"LINP\x07\x00" + write_tree(tree) + tail, metadata, "outside JIT allocation")
 
     def test_metadata_must_match_lowering(self):
         _, metadata, raw, _, _ = self.export("int test(int x) { return x; }")
@@ -295,6 +298,10 @@ class PortableV2Tests(unittest.TestCase):
             changed = copy.deepcopy(metadata)
             changed[key] = [] if changed[key] else ["unknown::factory"]
             self.reject(raw, changed, "metadata")
+        changed = copy.deepcopy(metadata)
+        function = changed["functions"][0]
+        changed["functions"][0] = (function[0], function[1], "int(double*)", function[3])
+        self.reject(raw, changed, "function metadata mismatch")
         for key, value in (("abi", 99), ("pointer", 4), ("mir", 1), ("channels", 0)):
             changed = copy.deepcopy(metadata)
             changed[key] = value
