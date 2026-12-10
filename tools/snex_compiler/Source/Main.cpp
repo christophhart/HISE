@@ -32,8 +32,10 @@
 
 #include "../JuceLibraryCode/JuceHeader.h"
 
+#include "snex_TestSignalGenerator.h"
 #include "snex_CommandLineHelpers.h"
 #include "snex_CommandLineRunner.h"
+#include "snex_TestSignalGenerator.cpp"
 #include "snex_CommandLineHelpers.cpp"
 #include "snex_CommandLineRunner.cpp"
 

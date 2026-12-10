@@ -88,6 +88,8 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::Backend] = ArgMode::Optional;
 		d.options[Options::Optimizations] = ArgMode::Optional;
 		d.options[Options::Profile] = ArgMode::Optional;
+		d.options[Options::BlockSize] = ArgMode::Optional;
+		d.options[Options::Oversampling] = ArgMode::Optional;
 	}
 
 	d.options[Options::Agent] = ArgMode::Optional;
@@ -109,12 +111,10 @@ CommandLineRunner::OptionData::OptionData(Options o_, const String & a, const St
 	description(d)
 {}
 
-CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o)
+CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 {
 	switch (o)
 	{
-	case Options::Arguments:
-		return { o, "--args:{arg1,arg2,arg3}", "The literal arguments for the function call. If omitted, then zero values are used. Must match the requested `--function` signature" };
 	case Options::Backend:
 		return { o, "--backend:{cpp|snob|jit|debug}", "The selected backend for the operation. Options are: `cpp|snob|jit|debug`." };
 	case Options::Function:
@@ -122,15 +122,26 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o)
 	case Options::InputFile:
 		return { o, "--input:{filePath}", "The absolute or relative file path to the input file" };
 	case Options::OutputFile:
-		return { o, "--output:{filePath}", "The absolute or relative file path to the input file. If optional and ommitted, then it will be derived from the input file (`sibling.ext`)." };
+		return (a == Action::Process) ? 
+		OptionData(o, "--output:{wildcard|default}", "Writes the processed signal to a WAV file. No file is written unless this option is supplied.\n"
+			"    Use `--output:default` to enable output with the filename template `renders/{input}-{backend}-{sampleRate}Hz-{channels}ch-{blockSize}-{oversampling}x.wav`, or supply a custom template using the same placeholders.") :
+		OptionData(o, "--output:{filePath}", "The absolute or relative file path to the input file. If optional and ommitted, then it will be derived from the input file (`sibling.ext`).");
 	case Options::HisePath:
 		return { o, "--hisePath:{filePath}", "The directory path to the HISE source code" };
+	case Options::Arguments:
+		return { o, "--args:{a1,a2,a3}", "the arguments for the function call (up to 3, must be numeric values)." };
 	case Options::ChannelCount:
 		return { o, "--channels:{C}", "The maximum amount of channels that the compiler is registering" };
 	case Options::Optimizations:
-		return { o, "--optimizations:O1|O2|O3|{Optimization1,Optimization2}", "A comma-separated list of optimizations to perform. Use O1|O2|O3 for a preselection or the full list:\n\t" + OptimizationIds::Helpers::getAllIds().joinIntoString(",")};
+		return { o, "--optimizations:{O1|O2|O3}", "An optimization preset.\n    O0=no optimizations\n    O1=moderate optimizations\n    O2/O3=full optimization including stripping of debug calls" };
+	case Options::BlockSize:
+		return { o, "--block-size:{1|16|512|fruity-loops}", "Sets the processing buffer size.\n    Use `1` for frame-based processing or 'fruity-loops` for a randomized buffer size within a [16, 400] range" };
 	case Options::RuntimeJavascript:
 		return { o, "--js:{filePath}", "The absolute or relative file path to the Javascript metadata file. If optional and ommitted, then it will be derived from the input file (`sibling.js`)." };
+	case Options::Oversampling:
+		return { o, "--oversample:{1|2|4|8|16}", "adds an oversampling stage before processing the signal. The output is then downsampled again for comparability" };
+	case Options::Profile:
+		return { o, "--profile", "Enables profiling of the function call / process callback including average & max runtime durations" };
 	case Options::Agent:
 		return { o, "--agent", "Enables JSON formatting of the output. Use this in agentic coding workflows." };
 	}
@@ -280,10 +291,7 @@ int CommandLineRunner::printHelp()
 	for (int i = 0; i < (int)Action::numActions; i++)
 		allModes.push_back(getHelp((Action)i));
 
-	std::map<Options, OptionData> allOptions;
-
-	for (int i = 0; i < (int)Options::numOptions; i++)
-		allOptions[(Options)i] = getHelp((Options)i);
+	
 
 	auto argMode2String = [](ArgMode am)
 	{
@@ -301,6 +309,11 @@ int CommandLineRunner::printHelp()
 		{
 			if (m.modeName.isEmpty())
 				continue;
+
+			std::map<Options, OptionData> allOptions;
+
+			for (int i = 0; i < (int)Options::numOptions; i++)
+				allOptions[(Options)i] = getHelp((Options)i, m.action);
 
 			DynamicObject::Ptr mode = new DynamicObject();
 			mode->setProperty("mode", m.modeName);
@@ -340,18 +353,51 @@ int CommandLineRunner::printHelp()
 				continue;
 
 			msg << nl;
-			msg << m.modeName << ": \t" << m.modeDescription << nl;
+			msg << "Command: snex_compiler " << m.modeName << " ";
+			
+			for (auto o : m.options)
+			{
+				if (o.second == ArgMode::Required)
+				{
+					auto args = getHelp(o.first).args.removeCharacters("{}");
+
+					msg << getHelp(o.first).name << ":" << args << " ";
+				}
+			}
+			
+			msg << nl << m.modeDescription << nl << nl;
+
+			std::map<Options, OptionData> allOptions;
+
+			for (int i = 0; i < (int)Options::numOptions; i++)
+				allOptions[(Options)i] = getHelp((Options)i, m.action);
 
 			if (!m.options.empty())
 			{
+				auto printOption = [&](Options o, ArgMode am)
+				{
+					auto op = allOptions[o];
+
+					if (o == Options::Agent)
+						return;
+
+					String optionTitle;
+					optionTitle << op.name << op.args << " [" << argMode2String(am) << "]";
+
+					msg << optionTitle << "\n";
+					msg << "    " << op.description << nl;
+				};
+
 				for (auto o : m.options)
 				{
-					auto op = allOptions[o.first];
+					if (o.second == ArgMode::Required)
+						printOption(o.first, o.second);
+				}
 
-					if (o.first == Options::Agent)
-						continue;
-
-					msg << "  " << op.name << op.args << " [" << argMode2String(o.second) << "] - " << op.description << nl;
+				for (auto o : m.options)
+				{
+					if (o.second == ArgMode::Optional)
+						printOption(o.first, o.second);
 				}
 			}
 		}
@@ -472,8 +518,20 @@ int CommandLineRunner::performProcess()
 	
 	if (auto cb = jsEngine->createAudioCallbackSimulator())
 	{
-		scriptnode::SnexCallableObjectNode node;
-		node.setObject(compiler->selectedBackend);
+		cb->setEnableProfiling(hasOption(Options::Profile));
+
+		scriptnode::wrap::oversample<-1, scriptnode::SnexCallableObjectNode> node;
+
+		auto osFactor = jlimit(1, 16, getOption(Options::Oversampling, "1").getIntValue());
+
+		if (!isPowerOfTwo(osFactor))
+		{
+			logError("--oversample factor must be power of two");
+			return 1;
+		}
+
+		node.setOversamplingFactor(std::log2(osFactor));
+		node.getWrappedObject().setObject(compiler->selectedBackend);
 
 		if (compiler->selectedBackend->getBackend() == Identifier("interpreter"))
 		{
@@ -484,14 +542,45 @@ int CommandLineRunner::performProcess()
 			}
 		}
 
-		auto ps = cb->getPrepareSpecs(512);
+		auto bl = getOption(Options::BlockSize, "512");
+		auto blockSize = bl == "fruity-loops" ? -1 : bl.getIntValue();
+
+		if (blockSize == 1 && osFactor != 1)
+		{
+			logError("frame-processing is not available with oversampling");
+			return 1;
+		}
+
+		if (blockSize == 0)
+		{
+			logError("--block-size must not be zero");
+			return 1;
+		}
+
+		if (blockSize > 1 && (blockSize % HISE_EVENT_RASTER != 0))
+		{
+			logError("block-size must be a multiple of HISE_EVENT_RASTER (" + String(HISE_EVENT_RASTER) + ")");
+			return 1;
+		}
+
+		
+
+		auto ps = cb->getPrepareSpecs(blockSize);
+
+		
 
 		auto numChannels = ps.numChannels;
-		auto channelMask = node.getChannelConfigMask();
+		auto channelMask = node.getWrappedObject().getChannelConfigMask();
 		
 		auto hasMono = (channelMask & 1) != 0;
 		auto hasStereo = (channelMask & 2) != 0;
 		auto hasDynamic = (channelMask & 4) != 0;
+
+		if (blockSize == 1 && numChannels > 2)
+		{
+			logError("frame processing is just available for mono & stereo input");
+			return 1;
+		}
 
 		auto channelOk = false;
 
@@ -530,12 +619,68 @@ int CommandLineRunner::performProcess()
 			return 1;
 		}
 		
-		cb->forEachBlock(512, [&](ProcessDataDyn& d)
+		if (blockSize != 1)
 		{
-			node.process(d);
-		});
+			cb->forEachBlock(blockSize, [&](ProcessDataDyn& d)
+			{
+				node.process(d);
+			});
+		}
+		else
+		{
+			if (numChannels == 1)
+			{
+				cb->forEachBlock(blockSize, [&](ProcessDataDyn& d)
+				{
+					auto fd = d.template as<ProcessData<1>>().toFrameData();
 
-		node.setObject(nullptr);
+					while (fd.next())
+					{
+						auto& frame = fd.toSpan();
+
+						if (hasStereo)
+							node.getWrappedObject().processFrame(frame);
+						else
+						{
+							dyn<float> dynamicFrame(frame.begin(), frame.size());
+							node.getWrappedObject().processFrame(dynamicFrame);
+						}
+					}
+				});
+
+
+			}
+			else if (numChannels == 2)
+			{
+				cb->forEachBlock(blockSize, [&](ProcessDataDyn& d)
+				{
+					auto fd = d.template as<ProcessData<2>>().toFrameData();
+
+					while (fd.next())
+					{
+						auto& frame = fd.toSpan();
+
+						if (hasMono)
+							node.getWrappedObject().processFrame(frame);
+						else
+						{
+							dyn<float> dynamicFrame(frame.begin(), frame.size());
+							node.getWrappedObject().processFrame(dynamicFrame);
+						}
+					}
+				});
+			}
+		}
+
+		
+
+		if (hasOption(Options::OutputFile))
+		{
+			auto targetFile = getProcessOutputFile(ps, getOption(Options::OutputFile, "default"));
+			cb->writeOutputSignal(targetFile, hasOption(Options::Agent), osFactor);
+		}
+
+		node.getWrappedObject().setObject(nullptr);
 	}
 
 	compiler = nullptr;
@@ -576,6 +721,22 @@ int CommandLineRunner::validateInternal(const File& f)
 	}
 
 	return 0;
+}
+
+File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wildcard) const
+{
+	auto f = wildcard;
+
+	if(wildcard == "default")
+		f = "renders/{input}-{backend}-{sampleRate}Hz-{channels}ch-{blockSize}-{oversampling}x.wav";
+
+	f = f.replace("{input}", getFileFromOption(Options::InputFile).getFileNameWithoutExtension());
+	f = f.replace("{backend}", getOption(Options::Backend, "jit"));
+	f = f.replace("{sampleRate}", String(ps.sampleRate));
+	f = f.replace("{channels}", String(ps.numChannels));
+	f = f.replace("{blockSize}", String(ps.blockSize));
+	f = f.replace("{oversampling}", getOption(Options::Oversampling, "1"));
+	return getFile(f);
 }
 
 int CommandLineRunner::perform()
@@ -645,14 +806,11 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 		selectedMode = getHelp(Action::Help);
 		return 0;
 	}
-	
 
 	std::vector<ModeData> allModes;
 
 	for (int i = 0; i < (int)Action::numActions; i++)
 		allModes.push_back(getHelp((Action)i));
-
-	
 
 	auto mode = cliArgs[0];
 
@@ -668,7 +826,7 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 	std::vector<OptionData> allOptions;
 
 	for (int i = 0; i < (int)Options::numOptions; i++)
-		allOptions.push_back(getHelp((Options)i));
+		allOptions.push_back(getHelp((Options)i, selectedMode.action));
 
 	for (int i = 1; i < cliArgs.size(); i++)
 	{

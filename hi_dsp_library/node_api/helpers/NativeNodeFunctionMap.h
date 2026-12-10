@@ -148,6 +148,8 @@ private:
 struct SnexCallableObjectNode : public mothernode,
 								public snex::Types::SnexCallableObjectBase::CallWrapper
 {
+	SN_GET_SELF_AS_OBJECT(SnexCallableObjectNode);
+
 	using CallbackSlot = snex::Types::SnexCallableObjectBase::FunctionCollection::CallbackSlot;
 
 	struct prototypes

@@ -68,6 +68,8 @@ struct CommandLineRunner : public UriErrorLogger,
 		Arguments,
 		Profile,
 		Agent,
+		Oversampling,
+		BlockSize,
 		RuntimeJavascript,
 		ChannelCount,
 		numOptions
@@ -102,7 +104,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		String description;
 	};
 
-	static OptionData getHelp(Options o);
+	static OptionData getHelp(Options o, Action a=Action::Unknown);
 
 	CommandLineRunner();
 	~CommandLineRunner();
@@ -131,6 +133,7 @@ private:
 	int validate();
 	int validateInternal(const File& f);
 	
+	File getProcessOutputFile(PrepareSpecs ps, const String& wildcard) const;
 
 	std::unique_ptr<CommandLineSession> createCompiler();
 	std::unique_ptr<StockJavascriptRuntimeCallable> createJavascriptEngine();

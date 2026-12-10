@@ -69,6 +69,9 @@ AudioCallbackSimulator::AudioCallbackSimulator(UriErrorLogger& logger_, const Ur
 
 PrepareSpecs AudioCallbackSimulator::getPrepareSpecs(int maxBlockSize) const
 {
+	if (maxBlockSize == -1)
+		maxBlockSize = 400;
+
 	PrepareSpecs ps;
 	ps.sampleRate = sampleRate;
 	ps.numChannels = testSignal.getNumChannels();
@@ -85,8 +88,17 @@ void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function
 
 	// fruity loops style!
 	if (requestedSize == -1)
-		requestedSize = Random::getSystemRandom().nextInt({ 19, 529 });
-
+	{
+		requestedSize = Random::getSystemRandom().nextInt({ 19, 400 });
+		requestedSize -= requestedSize % HISE_EVENT_RASTER;
+		blockSize = requestedSize;
+	}
+	else if (requestedSize == 1)
+	{
+		blockSize = 1;
+		requestedSize = 512;
+	}
+	
 	auto numLeft = testSignal.getNumSamples() - processPosition;
 
 	while (numLeft > 0)
@@ -114,6 +126,66 @@ void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function
 		msg << "Avg: " + String(avg * 100.0, 2) << "%, ";
 		msg << "Peak: " + String(max * 100.0, 2) << "%";
 		logMessage(msg);
+	}
+}
+
+void AudioCallbackSimulator::writeOutputSignal(const File& outputFile, bool jsonOutput, double oversampleFactor)
+{
+	if (!outputFile.getParentDirectory().isDirectory())
+		 outputFile.getParentDirectory().createDirectory();
+
+	auto realFile = outputFile.getNonexistentSibling();
+
+	hlac::CompressionHelpers::dump(testSignal, realFile.getFullPathName(), sampleRate, 24);
+
+	DynamicObject::Ptr obj = new DynamicObject();
+
+	obj->setProperty("outputFile", realFile.getFullPathName());
+	obj->setProperty("numSamples", testSignal.getNumSamples());
+	obj->setProperty("sampleRate", sampleRate);
+	
+	obj->setProperty("processingRate", sampleRate * oversampleFactor);
+	obj->setProperty("blockSize", roundToInt(blockSize * oversampleFactor));
+
+	Array<var> channelData;
+
+	auto gain2db = [](float db)->String
+	{
+		return String(Decibels::gainToDecibels(db), 2) + " dB";
+	};
+
+	auto range2var = [](Range<float> r)
+	{
+		Array<var> ra;
+		ra.add(r.getStart());
+		ra.add(r.getEnd());
+		return ra;
+	};
+	
+	auto ns = testSignal.getNumSamples();
+
+	for (int i = 0; i < testSignal.getNumChannels(); i++)
+	{
+		DynamicObject::Ptr ch = new DynamicObject();
+		ch->setProperty("channelIndex", i);
+		ch->setProperty("magnitude", gain2db(testSignal.getMagnitude(i, 0, ns)));
+		ch->setProperty("rms", gain2db(testSignal.getRMSLevel(i, 0, ns)));
+		ch->setProperty("peak-range", range2var(testSignal.findMinMax(i, 0, ns)));
+		channelData.add(var(ch.get()));
+	}
+
+	obj->setProperty("channels", var(channelData));
+
+	if (jsonOutput)
+	{
+		auto info = UriError::info(getMessagePrefix() + ": output signal");
+
+		info.metadata = var(obj.get());
+		logger.logUriError(UriError::SourceType::Diagnostics, info);
+	}
+	else
+	{
+		logMessage("processed signal properties: \n"  + JSON::toString(var(obj.get())));
 	}
 }
 
@@ -168,6 +240,7 @@ StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation
 
 	currentState = UriError::SourceType::Compilation;
 
+	engine.registerNativeObject("Signal", TestSignalGenerator::create());
 	auto r = engine.execute(code.second);
 
 	if (r.failed())
@@ -368,7 +441,14 @@ void StockJavascriptRuntimeCallable::parseTestData()
 
 		for (auto& ch : *channelArray)
 		{
-			auto thisNumSamples = ch.size();
+			auto* buffer = ch.getBuffer();
+			if (buffer == nullptr && ch.getArray() == nullptr)
+			{
+				logError("TestSignal.data channels must be arrays or VariantBuffers");
+				return;
+			}
+
+			auto thisNumSamples = buffer != nullptr ? buffer->size : ch.size();
 
 			if (numSamples != -1)
 			{
@@ -390,7 +470,9 @@ void StockJavascriptRuntimeCallable::parseTestData()
 		{
 			for (int i = 0; i < numSamples; i++)
 			{
-				testSignal.setSample(c, i, (float)(*channelArray)[c][i]);
+				const auto& channel = (*channelArray)[c];
+				auto* buffer = channel.getBuffer();
+				testSignal.setSample(c, i, buffer != nullptr ? (*buffer)[i] : (float)channel[i]);
 			}
 		}
 

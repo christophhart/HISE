@@ -77,6 +77,13 @@ struct AudioCallbackSimulator : public ProcessorBase,
 	PrepareSpecs getPrepareSpecs(int maxBlockSize) const; 
 	void forEachBlock(int requestedSize, const std::function<void(ProcessDataDyn&)>& audioCallback);;
 
+	void writeOutputSignal(const File& outputFile, bool jsonOutput, double overSampleFactor);
+
+	void setEnableProfiling(bool shouldBeEnabled)
+	{
+		enableProfiling = shouldBeEnabled;
+	}
+
 private:
 
 	ProcessDataDyn getNextBlock(int requestedBlockSize);
@@ -93,6 +100,8 @@ private:
 	};
 
 	PolyHandler polyHandler;
+	int blockSize = 0;
+
 
 	float* channelPtrs[NUM_MAX_CHANNELS];
 	int processPosition = 0;
