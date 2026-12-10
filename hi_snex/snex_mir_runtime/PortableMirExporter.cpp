@@ -73,7 +73,7 @@ Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject&
 					continue;
 				const auto descriptor = input.getFunction(function.signature);
 				if (descriptor.id.toString() != id)
-					return Result::fail("Callback descriptor mismatch: " + descriptor.id.toString() + " vs " + id);
+					continue;
 				mir::RuntimeCallbackRequirement requirement;
 				requirement.signatureKey = function.signature;
 				requirement.id = id;

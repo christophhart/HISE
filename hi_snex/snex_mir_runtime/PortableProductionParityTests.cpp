@@ -200,6 +200,45 @@ public:
 			}
 		}
 
+		/** Setup: Two runtime callbacks whose names share a prefix.
+		 *  Scenario: Export a program that calls both callbacks and load the artifact.
+		 *  Expected: Each referenced call binds to its exact descriptor.
+		 */
+		beginTest("Callback names with shared prefixes");
+		{
+			const String source = "int test(int x) { Console.expect(x); Console.expectEquals(x); return x; }";
+			SnexCallableObjectBase::RuntimeCallableList callables;
+			for (const auto& name : { "expect", "expectEquals" })
+			{
+				SnexCallableObjectBase::RuntimeCallable callback;
+				callback.classId = "Console";
+				callback.methodName = name;
+				callback.callback.fillSignature(Callable::Signature().withReturnType(Types::ID::Void)
+				                                               .withArgument(Types::ID::Integer));
+				callback.callback.callback = [](const var::NativeFunctionArgs&) -> var { return {}; };
+				callables.push_back(callback);
+			}
+			jit::GlobalScope scope;
+			auto classes = scope.addRuntimeCallables(callables);
+			jit::Compiler compiler(scope);
+			compiler.setUseInterpreter(false);
+			auto object = compiler.compileJitObject(source);
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (compiler.getCompileResult().wasOk())
+			{
+				MemoryBlock artifact;
+				auto result = PortableMirExporter::write(compiler, object, source,
+				                                         scope.getOptimizationPassList(), {}, 2, artifact, callables);
+				expect(result.wasOk(), result.getErrorMessage());
+				if (result.wasOk())
+				{
+					PortableMirRuntime runtime;
+					result = runtime.load(artifact, 2, callables);
+					expect(result.wasOk(), result.getErrorMessage());
+				}
+			}
+		}
+
 		/** Setup: Resolved node entry points with reference and instantiated complex arguments.
 		 *  Scenario: Export, reload and inspect their MIR and native invocation signatures.
 		 *  Expected: Typed pointer ABIs remain distinct from the internal MIR register signature.

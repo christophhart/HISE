@@ -166,7 +166,7 @@ then exposes these as runtime callables to the run / process function.
 struct StockJavascriptRuntimeCallable : public ProcessorBase,
 										public MetadataProviderBase
 {
-	static constexpr int ApiVersion = 1;
+	static constexpr int ApiVersion = 2;
 
 	StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_);
 	~StockJavascriptRuntimeCallable() {

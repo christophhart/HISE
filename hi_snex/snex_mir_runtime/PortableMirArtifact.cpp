@@ -1,3 +1,4 @@
+#include "PortableMirArtifact.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -361,6 +362,59 @@ Result PortableMirArtifact::read(const MemoryBlock& input, Metadata& metadata, M
 	metadata = std::move(decoded);
 	payload = std::move(decodedPayload);
 	return Result::ok();
+}
+
+var PortableMirArtifact::Metadata::toJSON() const
+{
+	auto auto2var = [](const auto& x) -> var
+		{
+			Array<var> list;
+			for (const auto& item : x) list.add(item.toJSON());
+			return var(list);
+		};
+
+	auto sa2var = [](const StringArray& sa) -> var
+		{
+			Array<var> items;
+			for (const auto& s : sa) items.add(s);
+			return var(items);
+		};
+
+	DynamicObject::Ptr obj = new DynamicObject();
+
+	obj->setProperty("hash", sourceHash);
+	obj->setProperty("numChannels", numChannels);
+	obj->setProperty("abiVersion", abiVersion);
+	obj->setProperty("formatVersion", formatVersion);
+	obj->setProperty("optimizations", sa2var(optimizations));
+	obj->setProperty("includedLibraries", sa2var(includedLibraries));
+
+	obj->setProperty("callbacks", auto2var(callbacks));
+
+	StringArray nodeList;
+	for (const auto& n : nodes) nodeList.add(n.id);
+
+	obj->setProperty("nodes", sa2var(nodeList));
+
+	obj->setProperty("functions", auto2var(functions));
+
+	return var(obj.get());
+}
+
+var PortableMirArtifact::CallbackRequirement::toJSON() const
+{
+	DynamicObject::Ptr obj = new DynamicObject();
+	obj->setProperty("id", id);
+	obj->setProperty("signature", signature);
+	return var(obj);
+}
+
+var PortableMirArtifact::ExportedFunction::toJSON() const
+{
+	DynamicObject::Ptr obj = new DynamicObject();
+	obj->setProperty("id", id);
+	obj->setProperty("signature", abiSignature);
+	return var(obj);
 }
 
 } // namespace mir_runtime

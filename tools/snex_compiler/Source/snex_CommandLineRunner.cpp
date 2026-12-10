@@ -56,12 +56,15 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.modeName = "validate";
 		d.modeDescription = "Validates a .snob file against the current scheme";
 		d.options[Options::InputFile] = ArgMode::Required;
+		d.options[Options::ChannelCount] = ArgMode::Optional;
+		d.options[Options::Optimizations] = ArgMode::Optional;
 		break;
 	case Action::Compile:
 		d.modeName = "compile";
 		d.modeDescription = "Compiles a .snex file to a .snob file";
 		d.options[Options::InputFile] = ArgMode::Required;
 		d.options[Options::OutputFile] = ArgMode::Optional;
+		d.options[Options::ChannelCount] = ArgMode::Optional;
 		d.options[Options::Optimizations] = ArgMode::Optional;
 		break;
 	case Action::Run:
@@ -73,6 +76,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::Arguments] = ArgMode::Optional;
 		d.options[Options::Backend] = ArgMode::Optional;
 		d.options[Options::Optimizations] = ArgMode::Optional;
+		d.options[Options::ChannelCount] = ArgMode::Optional;
 		d.options[Options::Profile] = ArgMode::Optional;
 		break;
 	case Action::Process:
@@ -121,8 +125,9 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o)
 		return { o, "--output:{filePath}", "The absolute or relative file path to the input file. If optional and ommitted, then it will be derived from the input file (`sibling.ext`)." };
 	case Options::HisePath:
 		return { o, "--hisePath:{filePath}", "The directory path to the HISE source code" };
+	case Options::ChannelCount:
+		return { o, "--channels:{C}", "The maximum amount of channels that the compiler is registering" };
 	case Options::Optimizations:
-		//snex::jit::OptimizationIds::Helpers::getAllIds().joinIntoString(",").quoted("`")
 		return { o, "--optimizations:O1|O2|O3|{Optimization1,Optimization2}", "A comma-separated list of optimizations to perform. Use O1|O2|O3 for a preselection or the full list:\n\t" + OptimizationIds::Helpers::getAllIds().joinIntoString(",")};
 	case Options::RuntimeJavascript:
 		return { o, "--js:{filePath}", "The absolute or relative file path to the Javascript metadata file. If optional and ommitted, then it will be derived from the input file (`sibling.js`)." };
@@ -247,7 +252,7 @@ void CommandLineRunner::logUriError(SourceType s, const UriError& e, Notificatio
 	}
 }
 
-void CommandLineRunner::printVersion()
+int CommandLineRunner::printVersion()
 {
 	auto version = ProjectInfo::versionString;
 
@@ -261,9 +266,11 @@ void CommandLineRunner::printVersion()
 		std::cout << version;
 		DBG(version);
 	}
+
+	return 0;
 }
 
-void CommandLineRunner::printHelp()
+int CommandLineRunner::printHelp()
 {
 	String id = "snex-compiler";
 	String description = "A command line utility for compiling & testing SNEX code";
@@ -352,55 +359,105 @@ void CommandLineRunner::printHelp()
 		std::cout << msg;
 		DBG(msg);
 	}
+
+	return 0;
 }
 
-void CommandLineRunner::compile()
+int CommandLineRunner::compile()
 {
 	auto inputFile = getFileFromOption(Options::InputFile);
 	auto outputFile = getFileWithFallbackFromInputFile(Options::OutputFile, ".snob");
 
 	logMessage("Compiling " + inputFile.getFullPathName());
-	
-
 	options[Options::Backend] = "snob";
 
 	auto c = createCompiler();
 
-	ExportedMetadataProvider p(2);
+	ExportedMetadataProvider p(getChannelCount());
 
 	if (p.r.failed())
+	{
 		logError(p.r.getErrorMessage());
-
+		return 1;
+	}
+	
 	logMessage("Loaded " + String(p.getCallables().size()) + " internal runtime callables");
 
-	c->compile(p);
+	if (!c->compile(p))
+	{
+		logError("compilation failed");
+		return 1;
+	}
 
 	if (auto snobObject = dynamic_cast<mir_runtime::PortableMirSnexObject*>(c->selectedBackend.get()))
 	{
 		auto data = snobObject->getSnobData();
 		outputFile.replaceWithData(data.getData(), data.getSize());
 		logMessage("Output file: " + outputFile.getFullPathName() + " - wrote " + String(data.getSize()) + " bytes");
+		return validateInternal(outputFile);
 	}
+
+	return errorCode;
+	
 }
 
-void CommandLineRunner::performRun()
+int CommandLineRunner::performRun()
 {
 	if (auto jsEngine = createJavascriptEngine())
 	{
-		auto value = (double)jsEngine->call("Engine", "dudel", var::NativeFunctionArgs(var(), nullptr, 0));
+		auto functionId = getOption(Options::Function, "");
 
-		if (auto cb = jsEngine->createAudioCallbackSimulator())
+		if (functionId.isEmpty())
 		{
-			cb->forEachBlock(512, [](ProcessDataDyn& d)
-			{
-				DBG(d[0][0]);
-				DBG(d.getNumSamples());
-			});
+			logError("function ID is empty");
+			return 1;
 		}
+		
+		auto compiler = createCompiler();
+		
+		if (!compiler->compile(*jsEngine))
+		{
+			logError("compilation failed");
+			return 1;
+		}
+
+		SnexCallableObjectBase::CallWrapper wrapper;
+		wrapper.setObject(compiler->selectedBackend);
+
+		int index = -1;
+		int numArgs = 0;
+
+		if (wrapper.getIndexAndNumArgsForSnexFunction(functionId, index, numArgs))
+		{
+			auto argsString = getOption(Options::Arguments, "").trim();
+			auto args = StringArray::fromTokens(argsString, ",");
+
+			if (args.size() != numArgs)
+			{
+				logError("--args argument amount mismatch. Expected " + String(numArgs));
+				return 1;
+			}
+			
+			Array<var> argValues;
+
+			for (auto a : args)
+			{
+				argValues.add(a.getDoubleValue());
+			}
+
+			auto returnValue = wrapper.call(index, var::NativeFunctionArgs(var(), argValues.getRawDataPointer(), numArgs));
+			logMessage("Output: " + returnValue.toString());
+			jsEngine = nullptr;
+
+			return errorCode;
+		}
+
+		logError("Can't find function " + functionId.quoted('`'));
+		return 1;
 	}
 }
 
-void CommandLineRunner::performProcess()
+int CommandLineRunner::performProcess()
 {
 	auto compiler = createCompiler();
 	auto jsEngine = createJavascriptEngine();
@@ -408,7 +465,10 @@ void CommandLineRunner::performProcess()
 	auto ok = compiler->compile(*jsEngine);
 
 	if (!ok)
-		return;
+	{
+		logError("compilation failed");
+		return 1;
+	}
 	
 	if (auto cb = jsEngine->createAudioCallbackSimulator())
 	{
@@ -429,8 +489,6 @@ void CommandLineRunner::performProcess()
 		auto numChannels = ps.numChannels;
 		auto channelMask = node.getChannelConfigMask();
 		
-		
-
 		auto hasMono = (channelMask & 1) != 0;
 		auto hasStereo = (channelMask & 2) != 0;
 		auto hasDynamic = (channelMask & 4) != 0;
@@ -459,7 +517,7 @@ void CommandLineRunner::performProcess()
 			defined = defined.upToLastOccurrenceOf(", ", false, false);
 
 			cb->logError("processing callback channels don't match test signal. Available: " + defined);
-			return;
+			return 1;
 		}
 		
 		try
@@ -469,9 +527,9 @@ void CommandLineRunner::performProcess()
 		catch (scriptnode::Error e)
 		{
 			logError("scriptnode error");
+			return 1;
 		}
 		
-
 		cb->forEachBlock(512, [&](ProcessDataDyn& d)
 		{
 			node.process(d);
@@ -482,35 +540,76 @@ void CommandLineRunner::performProcess()
 
 	compiler = nullptr;
 	jsEngine = nullptr;
+
+	return errorCode;
 }
 
-void CommandLineRunner::perform()
+int CommandLineRunner::validate()
+{
+	auto inputFile = getFileFromOption(Options::InputFile);
+
+	return validateInternal(inputFile);
+}
+
+int CommandLineRunner::validateInternal(const File& f)
+{
+	MemoryBlock mb;
+
+	if (f.loadFileAsData(mb))
+	{
+		mir_runtime::PortableMirRuntime runtime;
+
+		auto [ok, metadata] = runtime.parseMetadata(mb, getChannelCount());
+
+		if (!ok.wasOk())
+		{
+			logError(ok.getErrorMessage());
+			return 1;
+		}
+
+		auto obj = metadata.toJSON();
+
+		if (hasOption(Options::Agent))
+			output = obj.getDynamicObject();
+		else
+			logMessage(JSON::toString(obj, false));
+	}
+
+	return 0;
+}
+
+int CommandLineRunner::perform()
 {
 	try
 	{
 		switch (selectedMode.action)
 		{
 		case Action::Help:
-			printHelp();
+			return printHelp();
 			break;
 		case Action::Version:
-			printVersion();
+			return printVersion();
 			break;
 		case Action::Compile:
-			compile();
+			return compile();
 			break;
 		case Action::Run:
-			performRun();
+			return performRun();
 			break;
 		case Action::Process:
-			performProcess();
+			return performProcess();
+		case Action::Validate:
+			return validate();
 		}
-
 	}
 	catch (UriError& e)
 	{
 		logError(e.errorMessage);
+		return 1;
 	}
+
+	logError("unimplemented mode");
+	return 1;
 }
 
 std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
@@ -650,6 +749,11 @@ File CommandLineRunner::getFileWithFallbackFromInputFile(Options o, const String
 	}
 
 	return realFile;	
+}
+
+int CommandLineRunner::getChannelCount() const
+{
+	return jlimit(1, NUM_MAX_CHANNELS, getOption(Options::ChannelCount, "2").getIntValue());
 }
 
 String CommandLineRunner::getOption(Options o, const String& defaultValue) const

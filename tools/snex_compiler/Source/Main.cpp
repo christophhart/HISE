@@ -79,9 +79,9 @@ int main(int argc, char* argv[])
 		return shutdownMessageLoop(error);
 	}
 
-	actions->perform();
+	auto returnCode = actions->perform();
 	actions = nullptr;
-	return shutdownMessageLoop(0);
+	return shutdownMessageLoop(returnCode);
 }
 
 

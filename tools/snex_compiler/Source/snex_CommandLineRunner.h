@@ -69,6 +69,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		Profile,
 		Agent,
 		RuntimeJavascript,
+		ChannelCount,
 		numOptions
 	};
 
@@ -114,7 +115,7 @@ struct CommandLineRunner : public UriErrorLogger,
 
 	int parse(const StringArray& cliArgs);
 
-	void perform();
+	int perform();
 
 private:
 
@@ -122,19 +123,22 @@ private:
 	void logError(const String& error);
 	void logUriError(SourceType s, const UriError& e, NotificationType n = sendNotificationAsync) override;
 
-	void printVersion();
-	void printHelp();
-	void compile();
-	void performRun();
-	void performProcess();
-
+	int printVersion();
+	int printHelp();
+	int compile();
+	int performRun();
+	int performProcess();
+	int validate();
+	int validateInternal(const File& f);
 	
+
 	std::unique_ptr<CommandLineSession> createCompiler();
 	std::unique_ptr<StockJavascriptRuntimeCallable> createJavascriptEngine();
 	bool hasOption(Options o) const;
 	File getFileFromOption(Options o) const;
 
 	File getFileWithFallbackFromInputFile(Options o, const String& fileExtension) const;
+	int getChannelCount() const;
 
 	String getOption(Options o, const String& defaultValue = String()) const;
 

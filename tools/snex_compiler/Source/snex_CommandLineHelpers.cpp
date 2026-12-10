@@ -184,7 +184,8 @@ StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation
 
 #define DUMP_EXPORT 0
 
-// enable this to rebuild the internal functions.
+// enable this to rebuild the internal functions. Make sure to bump the ApiVersion 
+// BEFORE exporting!
 #if DUMP_EXPORT
 	MemoryOutputStream mos;
 	SnexCallableObjectBase::RuntimeCallable::writeList(internals, mos, ApiVersion);
@@ -484,7 +485,7 @@ var StockJavascriptRuntimeCallable::call(const Identifier& className, const Iden
 }
 
 
-static const char exportedCallables[] = "98.RFP.....BF..E41Yo4VY.3xYkQWUvQWZsUF.5P1a0IFakgRJ.LnfADvPu41buwVY.3BbxklazAfN18VZjgBYuUmXrUVJ.LnfADvPu41buwVY.3BY00Fb.nicukFYnjB.CNI";
+static const char exportedCallables[] = "187.RFf.....BF..E41Yo4VY.3xYkQWUvQWZsUF.5P1a0IFakgRJ.LnfADvPu41buwVY.3BbxklazAfN18VZjgBYuUmXrUVJ.LnfADvPu41buwVY.3RY3AWYiQWQwUWXrMG.5X2aoQFJj8VchwVYr.BYuUmXrUFKfjlazkB.CJX.ALzatM2arUF.tTFdvU1XzAfN18VZjgRZtQGKfjlazkB.CJX.ALzatM2arUF.tPVcsAG.5X2aoQFJo.vfSB";
 
 cli::ExportedMetadataProvider::ExportedMetadataProvider(int numChannels_) :
 	numChannels(numChannels_),

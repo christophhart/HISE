@@ -69,6 +69,8 @@ struct PortableMirArtifact
 		String mirSignature;
 		String abiSignature;
 		String mirName;
+
+		var toJSON() const;
 	};
 
 	/** Information stored alongside the program description.
@@ -89,6 +91,8 @@ struct PortableMirArtifact
 		String signature;
 		String receiverLabel;
 		String functionLabel;
+
+		var toJSON() const;
 	};
 
 	struct Metadata
@@ -96,8 +100,8 @@ struct PortableMirArtifact
 		String sourceHash;
 		StringArray optimizations;
 		StringArray includedLibraries;
-		std::vector<NodeRequirement> nodes;
 		StringArray nativeImports;
+		std::vector<NodeRequirement> nodes;
 		std::vector<ExportedFunction> functions;
 		std::vector<CallbackRequirement> callbacks;
 		/** File-format version read from the file header. Currently only version 4 is supported. */
@@ -106,6 +110,8 @@ struct PortableMirArtifact
 		uint32_t abiVersion = 1;
 		uint32_t mirBinaryVersion = 0;
 		uint32_t pointerSize = sizeof(void*);
+
+		var toJSON() const;
 	};
 
 	/** Packages an encoded program description and its metadata as a complete .snob file.
