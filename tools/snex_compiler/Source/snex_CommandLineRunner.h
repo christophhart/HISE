@@ -1,0 +1,156 @@
+/*  ===========================================================================
+*
+*   This file is part of HISE.
+*   Copyright 2016 Christoph Hart
+*
+*   HISE is free software: you can redistribute it and/or modify
+*   it under the terms of the GNU General Public License as published by
+*   the Free Software Foundation, either version 3 of the License, or
+*   (at your option any later version.
+*
+*   HISE is distributed in the hope that it will be useful,
+*   but WITHOUT ANY WARRANTY; without even the implied warranty of
+*   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+*   GNU General Public License for more details.
+*
+*   You should have received a copy of the GNU General Public License
+*   along with HISE.  If not, see <http://www.gnu.org/licenses/>.
+*
+*   Commercial licences for using HISE in an closed source project are
+*   available on request. Please visit the project's website to get more
+*   information about commercial licencing:
+*
+*   http://www.hartinstruments.net/hise/
+*
+*   HISE is based on the JUCE library,
+*   which also must be licenced for commercial applications:
+*
+*   http://www.juce.com
+*
+*   ===========================================================================
+*/
+
+#pragma once
+
+namespace snex {
+namespace cli {
+using namespace juce;
+using namespace hise;
+
+struct CommandLineRunner : public UriErrorLogger,
+						   public SnexCallableObjectBase::Holder
+{
+	enum class Action
+	{
+		Unknown,
+		Help,
+		Version,
+		Validate,
+		Compile,
+		Run,
+		Process,
+		Debug,
+		Lsp,
+		numActions
+	};
+
+	enum class Options
+	{
+		Optimizations,
+		InputFile,
+		OutputFile,
+		OutputDirectory,
+		ProcessData,
+		HisePath,
+		CppFormat,
+		Backend,
+		Function,
+		Arguments,
+		Profile,
+		Agent,
+		RuntimeJavascript,
+		numOptions
+	};
+
+	enum class ArgMode
+	{
+		Required,
+		Optional,
+		Resolved,
+		NotNeeded
+	};
+
+	struct ModeData
+	{
+		Action action = Action::Unknown;
+		String modeName;
+		String modeDescription;
+		std::map<Options, ArgMode> options;
+	};
+
+	static ModeData getHelp(Action a);
+
+	struct OptionData
+	{
+		OptionData();;
+		OptionData(Options o_, const String& a, const String& d);
+
+		Options o;
+		String name;
+		String args;
+		String description;
+	};
+
+	static OptionData getHelp(Options o);
+
+	CommandLineRunner();
+	~CommandLineRunner();
+
+	String getUriProcessorId() const override;
+	std::pair<bool, String> getUriContent(const String& uri) const override;
+	void handleAsyncUpdate() override {};
+
+	static File getFile(const String& path);
+
+	int parse(const StringArray& cliArgs);
+
+	void perform();
+
+private:
+
+	void logMessage(const String& message);
+	void logError(const String& error);
+	void logUriError(SourceType s, const UriError& e, NotificationType n = sendNotificationAsync) override;
+
+	void printVersion();
+	void printHelp();
+	void compile();
+	void performRun();
+	void performProcess();
+
+	
+	std::unique_ptr<CommandLineSession> createCompiler();
+	std::unique_ptr<StockJavascriptRuntimeCallable> createJavascriptEngine();
+	bool hasOption(Options o) const;
+	File getFileFromOption(Options o) const;
+
+	File getFileWithFallbackFromInputFile(Options o, const String& fileExtension) const;
+
+	String getOption(Options o, const String& defaultValue = String()) const;
+
+	std::map<int, String> getTestNamesFromEnum() const;;
+
+	StringArray getOptimizations() const;
+
+	int errorCode = 0;
+	DynamicObject::Ptr output;
+	std::vector<UriError> messages;
+
+	ModeData selectedMode;
+	std::map<Options, String> options;
+
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CommandLineRunner);
+};
+
+} // namespace cli
+} // namespace snex
