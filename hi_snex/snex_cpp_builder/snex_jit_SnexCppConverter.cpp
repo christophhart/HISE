@@ -88,6 +88,9 @@ std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob()
 	{
 		void onError(const UriError& e, int numOccurrences) override
 		{
+			if (e.errorType == UriError::Info)
+				return;
+
 			errors.add(e);
 		}
 		void onClear(SourceType s) override {};
@@ -141,7 +144,12 @@ std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob()
 
 	if (!c.getCompileResult().wasOk())
 	{
-		return { logger.errors.getFirst(), MemoryBlock() };
+		auto e = logger.errors.getFirst();
+
+		if (e.wasOk())
+			e = UriError::fromResult(c.getCompileResult(), this);
+
+		return {e , MemoryBlock() };
 	}
 
 	MemoryBlock output;

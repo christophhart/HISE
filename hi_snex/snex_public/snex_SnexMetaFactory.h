@@ -35,11 +35,13 @@
 namespace snex
 {
 
-struct SnexMetaFactory : public Types::CompilerFactory
+struct SnexMetaFactory : public Types::CompilerFactory,
+						 public UriErrorLogger::Listener
 {
 	using BackendCollection = std::map<Identifier, SnexCallableObjectBase::Ptr>;
 
 	SnexMetaFactory() = default;
+	~SnexMetaFactory();
 
 	void registerCompilerBackends();
 
@@ -96,11 +98,34 @@ struct SnexMetaFactory : public Types::CompilerFactory
 		UriLocation::WithExpression url;
 		String code;
 		int numChannels;
+		std::vector<UriError> errors;
 	};
 
 	std::vector<UriLocation::WithExpression> getCompiledSources() const;
 
+	void onError(const UriError& e, int numOccurrences) override
+	{
+		backendErrors[currentBackend].push_back(e);
+	}
+
+	void onClear(UriError::SourceType s) override
+	{
+	};
+
+	int getSourceTypeMask() const { return UriError::SourceType::Compilation; }
+
+	std::vector<UriError> getErrorForBackend(const Identifier& id) const
+	{
+		if (backendErrors.find(id) != backendErrors.end())
+			return backendErrors.at(id);
+
+		return {};
+	}
+
 private:
+
+	Identifier currentBackend;
+	std::map<Identifier, std::vector<UriError>> backendErrors;
 
 	std::vector<CompileData> compiledSources;
 

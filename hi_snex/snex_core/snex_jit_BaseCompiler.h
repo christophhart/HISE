@@ -60,12 +60,7 @@ public:
 		Error,
 		Warning,
 		PassMessage,
-		ProcessMessage,
 		VerboseProcessMessage,
-		AsmJitMessage,
-		ValueDump,
-		ValueName,
-		Blink,
 		numMessageTypes
 	};
 
@@ -148,7 +143,7 @@ public:
 
 	void logMessage(MessageType level, const juce::String& s, int preprocessedCharIndex = -1)
 	{
-		if (level > verbosity)
+		if (level > maxVerbosity)
 			return;
 
 		if (uriLogger != nullptr)
@@ -190,7 +185,7 @@ public:
 
 	void setMessageLevel(MessageType maxVerbosity)
 	{
-		verbosity = maxVerbosity;
+		maxVerbosity = maxVerbosity;
 	}
 
 	static bool isOptimizationPass(Pass p)
@@ -305,7 +300,7 @@ private:
 	OwnedArray<OptimizationPassBase> passes;
 	Array<Identifier> optimisationIds;
 
-	MessageType verbosity = numMessageTypes;
+	MessageType maxVerbosity = MessageType::Warning;
 
 	Pass currentPass;
 

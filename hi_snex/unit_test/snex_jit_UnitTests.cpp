@@ -662,10 +662,6 @@ public:
 
 			JitExpression expression("input + 1.0", ul, & simpleLogger);
 			expect(expression.isValid(), "expression compiles");
-			bool foundProgress = false;
-			for (const auto& entry : simpleLogger.getErrorList(UriError::Compilation))
-				foundProgress |= entry.first.errorType == UriError::Info;
-			expect(foundProgress, "compiler progress is a Compilation/Info event");
 		}
 
 		auto makeCallable = [](const String& classDotMethod, const String& signature) -> RuntimeCallable

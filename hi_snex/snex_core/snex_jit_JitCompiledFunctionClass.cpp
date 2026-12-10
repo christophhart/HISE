@@ -191,7 +191,7 @@ bool JitObject::initMainObject(ObjectStorage<16, 16>& obj)
 	return false;
 }
 
-void JitObject::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) const
+Result JitObject::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) const
 {
 	SnexCallableObjectBase::FunctionCollection newFunctions;
 
@@ -199,7 +199,12 @@ void JitObject::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCo
 	newFunctions.initialise();
 
 	if ((bool)newFunctions)
+	{
 		std::swap(fc, newFunctions);
+		return Result::ok();
+	}
+		
+	return newFunctions.isEmpty() ? Result::ok() : newFunctions.getReport();
 }
 
 snex::jit::FunctionData JitCompiledClassBase::getFunction(const Identifier& id)

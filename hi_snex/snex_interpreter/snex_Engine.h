@@ -137,7 +137,16 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 
 	static bool useIndexShortcut() { return useIndex; }
 
+	void setCurrentDebugLocation(const UriLocation& location)
+	{
+		debugLocation = location;
+	}
+
+	UriError dumpAtDebugLocation();
+
 private:
+
+	UriLocation debugLocation;
 
 	void setResolvedBreakpoints(const Array<UriBreakpoint>& requested);
 	void onFunctionExit(const FunctionFrame& frame);
@@ -187,6 +196,8 @@ private:
 	std::unordered_map<const Statement*, UriBreakpoint> resolvedBreakpoints;
 
 	jit::GlobalScope& globalScope;
+
+	JUCE_DECLARE_WEAK_REFERENCEABLE(Engine);
 };
 
 } // namespace interpreter

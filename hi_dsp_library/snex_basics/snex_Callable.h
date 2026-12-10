@@ -273,6 +273,16 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		std::array<std::pair<void*, void*>, (int)CallbackSlot::numCallbacks> functions;
 
+		bool isEmpty() const
+		{
+			auto empty = true;
+
+			for (auto f : functions)
+				empty &= f.second == nullptr;
+
+			return empty;
+		}
+
 	private:
 
 		bool initialised = false;
@@ -398,6 +408,8 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 	void setBackend(const Identifier& id);
 	Identifier getBackend() const { return backend; }
+
+	Result getLastCompileResult() const { return lastCompileResult; }
 
 protected:
 

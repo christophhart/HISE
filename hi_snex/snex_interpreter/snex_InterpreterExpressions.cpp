@@ -75,6 +75,7 @@ struct FunctionCallBase : public Expression
 					{
 						setResolvedFunction(p.function);
 						resolvedFunction.object = p.object;
+						resolvedFunction.isDebugCall = p.isDebugCall;
 						return;
 					}
 				}
@@ -140,7 +141,7 @@ struct FunctionCallBase : public Expression
 
 	Scope::LValue& getLValue(Scope* s) override
 	{
-		checkCallTarget();
+		checkCallTarget(s);
 		returnValue = callInternal(s);
 		if (returnValue.getType() != Types::ID::Pointer || returnValue.getDataPointer() == nullptr)
 			throwRuntimeError("null function reference result");
@@ -161,7 +162,7 @@ struct FunctionCallBase : public Expression
 
 	VariableStorage getResult(Scope* s) final override
 	{
-		checkCallTarget();
+		checkCallTarget(s);
 		if (referenceConverters.first != nullptr)
 		{
 			auto lvalue = getLValue(s);
@@ -175,10 +176,16 @@ struct FunctionCallBase : public Expression
 
 protected:
 
-	void checkCallTarget()
+	void checkCallTarget(Scope* s)
 	{
 		if (inliner == nullptr && resolvedFunction.function == nullptr)
 			throwRuntimeError("unresolved function call");
+
+		if (resolvedFunction.isDebugCall)
+		{
+			auto location = Helpers::createUriLocation(locationBuilder, astNode);
+			s->engine->setCurrentDebugLocation(location);
+		}
 	}
 
 	int getNumArguments() const { return fd.args.size(); }

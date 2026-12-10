@@ -98,6 +98,7 @@ struct StaticFunctionPointer
 	String label;
 	void* object = nullptr;
 	void* function;
+	bool isDebugCall = false;
 };
 
 

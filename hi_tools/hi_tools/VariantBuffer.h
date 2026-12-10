@@ -155,7 +155,8 @@ public:
 	{
 		String msg;
 		msg << "buffer[" << String(size) << "]";
-		os.writeString(msg);
+
+		os.writeText(msg, false, false, NewLine::getDefault());
 	}
 
 	static ObjectWithJSONConverter* createFromStream(InputStream& input)

@@ -268,7 +268,7 @@ void PortableMirSnexObject::Factory::registerTypes()
 	}
 }
 
-inline Result PortableMirSnexObject::Factory::addSourceToCompile(const UriLocation::WithExpression& baseLocation, const String& source, int numChannels)
+Result PortableMirSnexObject::Factory::addSourceToCompile(const UriLocation::WithExpression& baseLocation, const String& source, int numChannels)
 {
 #if HISE_INCLUDE_SNEX
 	auto hash = PortableMirArtifact::hashSource(source);

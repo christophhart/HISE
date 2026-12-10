@@ -473,14 +473,10 @@ snex::jit::ComplexType::Ptr EventWrapper::createComplexType(Compiler& c, const I
 	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, getEventId);
 	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, clear);
 
-	obj->setCustomDumpFunction([](void* ptr)
+	obj->setCustomDumpFunction([](void* ptr) -> var
 	{
 		auto e = static_cast<HiseEvent*>(ptr);
-
-		String s;
-
-		s << "| HiseEvent { " << e->toDebugString() + " }\n";
-		return s;
+		return e->toDebugString();
 	});
 
 	
@@ -798,33 +794,36 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 	pType->setDefaultValue("numChannels", InitialiserList::makeSingleList(numChannels));
 	pType->setDefaultValue("shouldReset", InitialiserList::makeSingleList(0));
 
-	pType->setCustomDumpFunction([](void* obj)
+	pType->setCustomDumpFunction([](void* obj) -> var
 	{
+		DynamicObject::Ptr data = new DynamicObject();
+
 		String s;
 
 		auto d = static_cast<ProcessDataDyn*>(obj);
 
-		auto nc = d->getNumChannels();
+		data->setProperty("numSamples", d->getNumSamples());
+		data->setProperty("numChannels", d->getNumChannels());
 
-		s << "| ProcessData<" << nc << ">\t{ ";
-		s << "numSamples: " << d->getNumSamples() << " }\n";
+		Array<var> eventList;
+		for (auto ev : d->toEventData())
+			eventList.add(ev.toDebugString());
 
-		for (int i = 0; i < nc; i++)
+		data->setProperty("events", eventList);
+
+		Array<var> buffers;
+
+		for (int i = 0; i < d->getNumChannels(); i++)
 		{
-			s << "|   Channel " << nc << "\t{ }\n";
-
+			auto b = new VariantBuffer(d->getNumSamples());
 			auto chPtr = d->getRawChannelPointers()[i];
-
-			for (int j = 0; j < d->getNumSamples(); j++)
-			{
-				String t;
-				t << "d[" << i << "][" << j << "]";
-
-				Types::Helpers::dumpNativeData(s, 2, t, chPtr, chPtr + i, sizeof(float), Types::ID::Float);
-			}
+			b->buffer.copyFrom(0, 0, chPtr, d->getNumSamples());
+			buffers.add(b);
 		}
 
-		return s;
+		data->setProperty("channels", buffers);
+
+		return var(data.get());
 	});
 
 	{

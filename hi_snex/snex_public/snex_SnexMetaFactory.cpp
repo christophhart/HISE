@@ -34,6 +34,15 @@ namespace snex {
 using namespace juce;
 using namespace hise;
 
+SnexMetaFactory::~SnexMetaFactory()
+{
+	for (auto b : backends)
+	{
+		if (auto l = dynamic_cast<UriErrorLogger*>(b))
+			l->removeListener(this);
+	}
+}
+
 void SnexMetaFactory::registerCompilerBackends()
 {
 #if HISE_MINIMAL_SNEX_RUNTIME
@@ -64,15 +73,20 @@ Result SnexMetaFactory::addSourceToCompile(const UriLocation::WithExpression& ur
 	if (!found)
 		compiledSources.push_back({ url, source, numChannels });
 
-	for (auto b : backends)
+	for (int i = backends.size() - 1; i >= 0; i--)
 	{
+		auto b = backends[i].get();
+
 		if (auto cb = dynamic_cast<CompilerFactory*>(b))
 		{
+			backendErrors[b->getFactoryId()].clear();
+
 			cb->setRuntimeCallables(callables);
 			auto ok = cb->addSourceToCompile(url, source, numChannels);
 
 			if (!ok.wasOk())
 			{
+				backendErrors[b->getFactoryId()].push_back(UriError::fromResult(ok, nullptr));
 				String msg;
 				msg << "error at " << b->getFactoryId() << ": " << ok.getErrorMessage();
 				return Result::fail(msg);
@@ -127,7 +141,32 @@ std::map<Identifier, SnexCallableObjectBase::Ptr> SnexMetaFactory::createForAllB
 	if (finalise)
 	{
 		for (auto p : list)
-			p->finaliseRuntimeCallables();
+		{
+			currentBackend = p->getBackend();
+			backendErrors[currentBackend].clear();
+
+			if (auto l = dynamic_cast<SnexSession*>(p))
+				l->errorProvider.addListener(this, false);
+
+			try
+			{
+				p->finaliseRuntimeCallables();
+
+				auto ok = p->getLastCompileResult();
+
+				if (!ok.wasOk())
+					backendErrors[currentBackend].push_back(UriError::fromResult(ok, nullptr));
+			}
+			catch (UriError& e)
+			{
+				backendErrors[currentBackend].push_back(e);
+			}
+			
+
+			if (auto l = dynamic_cast<SnexSession*>(p))
+				l->errorProvider.removeListener(this);
+		}
+			
 	}
 
 	for (auto p : list)

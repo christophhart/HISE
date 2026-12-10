@@ -51,9 +51,14 @@ void SnexSession::refreshCallables()
 		functionMap.push_back({ item.first, item.second });
 
 	if (isUsingInterpreter())
-		interpreterObject.initialiseScriptnodeFunctions(this->scriptnodeFunctions);
+		lastCompileResult = interpreterObject.initialiseScriptnodeFunctions(this->scriptnodeFunctions);
 	else
-		jitObject.initialiseScriptnodeFunctions(this->scriptnodeFunctions);
+		lastCompileResult = jitObject.initialiseScriptnodeFunctions(this->scriptnodeFunctions);
+
+	if (!lastCompileResult.wasOk())
+	{
+		errorProvider.logUriError(UriErrorLogger::SourceType::Compilation, UriError::fromResult(lastCompileResult, this));
+	}
 
 	bumpCompileCounter();
 }

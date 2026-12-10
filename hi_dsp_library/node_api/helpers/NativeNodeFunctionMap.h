@@ -299,7 +299,7 @@ struct SnexCallableObjectNode : public mothernode,
 		{
 			const auto nc = data.getNumChannels();
 
-			if ((channelConfigMask & nc) != 0)
+			if (nc < 3 && (channelConfigMask & nc) != 0)
 			{
 				if (nc == 1)
 				{
@@ -334,7 +334,7 @@ struct SnexCallableObjectNode : public mothernode,
 		{
 			const auto nc = data.size();
 
-			if ((channelConfigMask & nc) != 0)
+			if (nc < 3 && (channelConfigMask & nc) != 0)
 			{
 				if (nc == 1)
 				{

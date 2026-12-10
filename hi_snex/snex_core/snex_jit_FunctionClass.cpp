@@ -266,6 +266,7 @@ FunctionClass::Map FunctionClass::getMap()
 			item.label = externalObjectType.isValid() ? f->toMirLabel(externalObjectType) : f->toLabel();
 			item.object = f->object;
 			item.function = f->function;
+			item.isDebugCall = f->isDebugCall;
 
 			m.add(item);
 		}

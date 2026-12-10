@@ -154,7 +154,7 @@ public:
 		return {};
 	}
 
-	void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) const;
+	Result initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) const;
 
 private:
 

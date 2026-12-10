@@ -535,6 +535,46 @@ void Engine::queueBreakpointUpdate(const Array<UriBreakpoint>& requested)
 	breakpointUpdatePending.store(true, std::memory_order_release);
 }
 
+UriError Engine::dumpAtDebugLocation()
+{
+	auto info = UriError::info("data dump");
+	info.fillLocation(debugLocation);
+	info.metadata;
+
+	DynamicObject::Ptr obj = new DynamicObject();
+
+	if (auto innerTree = locationTree->getInnerTree(debugLocation))
+	{
+		if (auto st = dynamic_cast<Statement*>(innerTree->data->getProperty("statement").getObject()))
+		{
+			auto scope = DefinitionBase::findNextParentScope(*st);
+
+			while (scope != nullptr)
+			{
+				for (auto s : scope->getSymbols())
+				{
+					if (auto rr = scope->resolveDataPointer(s.id))
+					{
+						obj->setProperty(s.id.getIdentifier(), rr.type.readAsVar(rr.getDataPointer()));
+					}
+				}
+
+				for (auto ref : scope->references)
+				{
+					obj->setProperty(ref.id, ref.type.readAsVar(ref.address.readAsPointer().getDataPointer()));
+				}
+
+				scope = scope->parent;
+			}
+		}
+
+		innerTree = innerTree->getParent();
+	}
+
+	info.metadata = var(obj.get());
+	return info;
+}
+
 void Engine::setResolvedBreakpoints(const Array<UriBreakpoint>& requested)
 {
 	resolvedBreakpoints.clear();

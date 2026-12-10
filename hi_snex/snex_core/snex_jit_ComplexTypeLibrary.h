@@ -561,7 +561,7 @@ struct StructType : public ComplexType,
 		memberData.clear();
 	}
 
-	void setCustomDumpFunction(const std::function<String(void*)>& f)
+	void setCustomDumpFunction(const std::function<var(void*)>& f)
 	{
 		customDumpFunction = f;
 	}
@@ -602,7 +602,7 @@ struct StructType : public ComplexType,
 private:
 
 	NamedValueSet internalProperties;
-	std::function<String(void*)> customDumpFunction;
+	std::function<var(void*)> customDumpFunction;
 	size_t externalyDefinedSize = 0;
 	TemplateParameter::List templateParameters;
 	Array<FunctionData> memberFunctions;

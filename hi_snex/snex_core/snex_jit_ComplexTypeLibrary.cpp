@@ -1321,7 +1321,7 @@ void StructType::dumpTable(juce::String& s, int& intendLevel, void* dataStart, v
 		for (int i = 0; i < intendLevel; i++)
 			s << " ";
 
-		s << customDumpFunction(complexTypeStartPointer);
+		s << customDumpFunction(complexTypeStartPointer).toString();
 		return;
 	}
 

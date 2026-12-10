@@ -143,10 +143,6 @@ String ui::WorkbenchData::convertToLogMessage(int level, const String& s)
 	case jit::BaseCompiler::Error:  m << "ERROR: "; break;
 	case jit::BaseCompiler::Warning:  m << "WARNING: "; break;
 	case jit::BaseCompiler::PassMessage: return {};// m << "PASS: "; break;
-	case jit::BaseCompiler::ProcessMessage: return {};// m << "- "; break;
-	case jit::BaseCompiler::VerboseProcessMessage: m << "-- "; break;
-	case jit::BaseCompiler::AsmJitMessage: m << "OUTPUT "; break;
-	case jit::BaseCompiler::Blink:	m << "BLINK at line ";
 	default: break;
 	}
 
