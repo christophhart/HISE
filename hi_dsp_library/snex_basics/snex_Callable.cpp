@@ -503,6 +503,19 @@ std::pair<void*, void*> SnexCallableObjectBase::CallWrapper::getScriptnodeCallba
 	return obj->scriptnodeFunctions.functions[(int)cb];
 }
 
+std::pair<void*, void*> SnexCallableObjectBase::CallWrapper::getScriptnodeParameterCallback(int parameterIndex) const
+{
+	const auto& parameters = obj->scriptnodeFunctions.parameterFunctions;
+	
+	for (auto& p : parameters)
+	{
+		if (std::get<0>(p) == parameterIndex)
+			return { std::get<1>(p), std::get<2>(p) };
+	}
+
+	return { nullptr, nullptr };
+}
+
 bool SnexCallableObjectBase::CallWrapper::getIndexAndNumArgsForSnexFunction(const Identifier& id, int& index, int& numArgs) const
 {
 	jassert(index == -1);

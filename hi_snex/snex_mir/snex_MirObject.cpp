@@ -227,6 +227,14 @@ void MirFunctionCollection::initialiseScriptnodeFunctions(SnexCallableObjectBase
 
 	for (auto f : functionMap)
 	{
+		auto pIndex = ScriptnodeCallbacks::getParameterCallbackIndex(f.first);
+
+		if (pIndex != -1)
+		{
+			fc.parameterFunctions.push_back({ pIndex, f.second.object, f.second.function });
+			continue;
+		}
+
 		auto c = mirlabel2fc(f.first, f.second.args.size());
 		for (const auto& entry : rootFunctions)
 			if (entry.first.upToLastOccurrenceOf("_", false, false) == f.first)

@@ -69,9 +69,87 @@ protected:
 struct AudioCallbackSimulator : public ProcessorBase,
 								public ReferenceCountedObject
 {
+	struct ParameterEvent
+	{
+		int16 parameterIndex = -1;
+		int timestamp = 0;
+		double value = 0;
+	};
+
+	struct Event
+	{
+		Event() :
+		  parameter(ParameterEvent()),
+		  hiseEvent(HiseEvent())
+		{}
+
+		explicit Event(ParameterEvent p) :
+		  parameter(p),
+		  hiseEvent(HiseEvent())
+		{};
+
+		explicit Event(HiseEvent e) :
+		  parameter(ParameterEvent()),
+		  hiseEvent(e)
+		{}
+
+		static Array<Event> fromJSON(const var& list)
+		{
+			Array<Event> eventList;
+
+			if (list.isArray())
+			{
+				for (const auto obj : *list.getArray())
+				{
+					auto isParameter = obj["type"].toString() == "parameter";
+
+					if (isParameter)
+					{
+						ParameterEvent p;
+						p.parameterIndex = (int)obj["index"];
+						p.timestamp = (int)obj["timestamp"];
+						p.value = (double)obj["value"];
+
+						eventList.add(Event(p));
+					}
+					else
+					{
+						// soon...
+						jassertfalse;
+					}
+				}
+			}
+
+			struct Sorter
+			{
+				static int compareElements(const Event& e1, const Event& e2)
+				{
+					auto ts = e1.getTimestamp();
+					auto ts2 = e2.getTimestamp();
+
+					if (ts < ts2)
+						return -1;
+					else if (ts > ts2)
+						return 1;
+					else
+						return 0;
+				}
+			} sorter;
+			 
+			eventList.sort(sorter);
+			return eventList;
+		}
+
+		ParameterEvent parameter;
+		HiseEvent hiseEvent;
+
+		bool isParameterEvent() const { return this->parameter.parameterIndex != -1;}
+		int getTimestamp() const { return isParameterEvent() ? this->parameter.timestamp : this->hiseEvent.getTimeStamp(); }
+	};
+
 	using Ptr = ReferenceCountedObjectPtr<AudioCallbackSimulator>;
 	
-	AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_, const AudioSampleBuffer& testSignal_, const var& eventData_, double sampleRate_);
+	AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_, const AudioSampleBuffer& testSignal_, const var& eventData_, double sampleRate_, bool polyphonic);
 	String getMessagePrefix() const override { return "audio-process"; }
 
 	PrepareSpecs getPrepareSpecs(int maxBlockSize) const; 
@@ -84,7 +162,44 @@ struct AudioCallbackSimulator : public ProcessorBase,
 		enableProfiling = shouldBeEnabled;
 	}
 
+	void setEvents(const Array<Event>& eventList)
+	{
+		events = eventList;
+	}
+
+	void setEventFunction(const std::function<void(Event)>& f)
+	{
+		eventFunction = f;
+	}
+
+	
+
 private:
+
+	std::function<void(const Event&)> eventFunction;
+	Array<Event> events;
+
+	Range<int> getEventsInTimestampRange(Range<int> timestampRange) const
+	{
+		auto min = events.size() + 1;
+		int max = -1;
+
+		for (int i = 0; i < events.size(); i++)
+		{
+			auto ts = events[i].getTimestamp();
+
+			if (timestampRange.contains(ts))
+			{
+				min = jmin(i, min);
+				max = jmax(i, max);
+			}
+		}
+
+		if (max >= min)
+			return { min, max + 1 };
+		else
+			return {};
+	}
 
 	ProcessDataDyn getNextBlock(int requestedBlockSize);
 	void bumpChannelPointers(int processedBlockSize);
@@ -193,6 +308,11 @@ struct StockJavascriptRuntimeCallable : public ProcessorBase,
 
 	var call(const Identifier& className, const Identifier& methodName, const var::NativeFunctionArgs& a);
 
+	void setIsPolyphonic(bool shouldBePolyphonic)
+	{
+		polyphonic = shouldBePolyphonic;
+	}
+
 	int getNumChannels() const override
 	{ 
 		auto nc = testSignal.getNumChannels(); 
@@ -239,6 +359,10 @@ struct StockJavascriptRuntimeCallable : public ProcessorBase,
 	}
 
 private:
+
+	Array<AudioCallbackSimulator::Event> eventList;
+
+	bool polyphonic = false;
 
 	static String getTestValue(double numericValue)
 	{

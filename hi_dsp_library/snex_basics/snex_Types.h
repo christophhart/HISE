@@ -760,10 +760,8 @@ struct PolyHandler
 
 	static int getVoiceIndexStatic(PolyHandler* ph)
 	{
-		if (ph == nullptr)
+		if (ph == nullptr || !ph->enabled)
 			return 0;
-
-		jassert(ph->enabled != 0);
 
 		auto voiceIndex = ph->getVoiceIndex();
 

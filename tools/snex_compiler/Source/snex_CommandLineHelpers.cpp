@@ -60,12 +60,12 @@ void ProcessorBase::logError(const String& m)
 	logger.logUriError(currentState, e, dontSendNotification);
 }
 
-AudioCallbackSimulator::AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_, const AudioSampleBuffer& testSignal_, const var& eventData_, double sampleRate_) :
+AudioCallbackSimulator::AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_, const AudioSampleBuffer& testSignal_, const var& eventData_, double sampleRate_, bool polyphonic) :
 	ProcessorBase(logger_, fileUri_),
 	sampleRate(sampleRate_),
 	testSignal(testSignal_),
 	eventData(eventData_),
-	polyHandler(false)
+	polyHandler(polyphonic)
 {}
 
 PrepareSpecs AudioCallbackSimulator::getPrepareSpecs(int maxBlockSize) const
@@ -104,14 +104,45 @@ void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function
 
 	while (numLeft > 0)
 	{
-		auto pd = getNextBlock(requestedSize);
+		auto eventRange = getEventsInTimestampRange({ processPosition, processPosition + requestedSize });
 
+		auto processChunk = [&](int num)
 		{
-			ScopedProfiler ss(enableProfiling, pd.getNumSamples(), sampleRate, profileRuns);
-			audioCallback(pd);
-		}
+			auto pd = getNextBlock(num);
 
-		bumpChannelPointers(pd.getNumSamples());
+			{
+				ScopedProfiler ss(enableProfiling, pd.getNumSamples(), sampleRate, profileRuns);
+				audioCallback(pd);
+			}
+
+			bumpChannelPointers(pd.getNumSamples());
+		};
+
+		if (eventRange.isEmpty())
+		{
+			processChunk(requestedSize);
+		}
+		else
+		{
+			auto lastPos = processPosition;
+
+			for (int i = eventRange.getStart(); i < eventRange.getEnd(); i++)
+			{
+				auto ts = events[i].getTimestamp();
+				auto thisTime = ts - lastPos;
+
+				if (thisTime > 0)
+					processChunk(thisTime);
+
+				eventFunction(events[i]);
+				lastPos = ts;
+			}
+
+			auto after = requestedSize - lastPos;
+
+			if (after > 0)
+				processChunk(after);
+		}
 
 		numLeft = testSignal.getNumSamples() - processPosition;
 	}
@@ -274,7 +305,8 @@ AudioCallbackSimulator::Ptr StockJavascriptRuntimeCallable::createAudioCallbackS
 {
 	if (testSignal.getNumSamples() > 0)
 	{
-		currentSimulator = new AudioCallbackSimulator(logger, fileUri, testSignal, var(), sampleRate);
+		currentSimulator = new AudioCallbackSimulator(logger, fileUri, testSignal, var(), sampleRate, polyphonic);
+		currentSimulator->setEvents(eventList);
 		return currentSimulator;
 	}
 
@@ -404,6 +436,8 @@ void StockJavascriptRuntimeCallable::parseTestData()
 
 		logMessage("found " + String(testNames.size()) + " test definitions");
 	}
+
+	eventList = AudioCallbackSimulator::Event::fromJSON(rv["Events"]);
 
 	if (auto ts = rv["TestSignal"].getDynamicObject())
 	{

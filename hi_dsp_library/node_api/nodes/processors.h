@@ -724,7 +724,7 @@ struct oversample_base
 
 		originalSpecs = ps;
 
-		if (ps.voiceIndex != nullptr && ps.voiceIndex->isEnabled())
+		if (oversamplingFactor > 1 && ps.voiceIndex != nullptr && ps.voiceIndex->isEnabled())
 		{
 			scriptnode::Error::throwError(Error::IllegalPolyphony);
 			return;

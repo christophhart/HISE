@@ -221,6 +221,14 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 	{
 		auto nc = metadata2cb(m);
 
+		auto parameterIndex = ScriptnodeCallbacks::getParameterCallbackIndex(m.id);
+
+		if (parameterIndex != -1)
+		{
+			newCollection.parameterFunctions.push_back({ parameterIndex, nullptr, instance.findFunction(m.id, m.abiSignature) });
+			continue;
+		}
+
 		if (nc != FC::CallbackSlot::unknown)
 		{
 			newCollection.functions[(int)nc] = { nullptr, instance.findFunction(m.id, m.abiSignature) };

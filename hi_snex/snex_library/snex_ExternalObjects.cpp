@@ -663,6 +663,14 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createCodeTransformer(const String& in
 	return new CallbackTransformer(instanceTypeId, numVoices, numChannels, allowedCallbacks);
 }
 
+int ScriptnodeCallbacks::getParameterCallbackIndex(const String& fname)
+{
+	if (fname.startsWith("setParameter"))
+		return fname.getTrailingIntValue();
+
+	return -1;
+}
+
 ScriptnodeCallbacks::ID ScriptnodeCallbacks::getCallbackId(const NamespacedIdentifier& p)
 {
 	// This must be handled extra because the enum is behind the numFunctions value

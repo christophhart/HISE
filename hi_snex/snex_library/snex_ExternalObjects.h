@@ -85,6 +85,8 @@ struct ScriptnodeCallbacks
 	static CodeTransformer::Ptr createCodeTransformer(const String& instanceTypeId, int numVoices, int numChannels,
 		const Array<ID>& allowedCallbacks = {});
 
+	static int getParameterCallbackIndex(const String& p);
+
 	static ID getCallbackId(const NamespacedIdentifier& p);
 
 	static Array<NamespacedIdentifier> getIds(const NamespacedIdentifier& p);

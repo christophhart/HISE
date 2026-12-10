@@ -818,6 +818,48 @@ public:
 			}
 		}
 
+		/** Setup: Representative fixed, dynamic and type-template callbacks on all factory backends.
+		 *  Scenario: Compile each node via JIT, interpreter and SNOB.
+		 *  Expected: Portable export and load preserve the same channel mask as live compilation.
+		 */
+		struct BackendChannelCase
+		{
+			const char* name;
+			const char* process;
+			const char* frame;
+			int mask;
+		};
+		const BackendChannelCase backendCases[] = {
+			{ "mono", "void process(ProcessData<1>& d) {}", "void processFrame(span<float, 1>& d) {}", 1 },
+			{ "dynamic", "void process(ProcessDataDyn& d) {}", "void processFrame(dyn<float>& d) {}", 4 },
+			{ "type template", "template <typename T> void process(T& d) {}",
+			  "template <typename T> void processFrame(T& d) {}", 7 }
+		};
+		int backendCaseIndex = 0;
+		for (const auto& test : backendCases)
+		{
+			beginTest(String("Meta factory channel configuration: ") + test.name);
+			SnexMetaFactory transformed({});
+			transformed.registerCompilerBackends();
+			CodeTransformer::List transforms;
+			transforms.add(ScriptnodeCallbacks::createCodeTransformer("ChannelNode", 1, 2));
+			transformed.setCodeTransformers(transforms);
+
+			String source = "template <int NV> struct ChannelNode { "
+				"void reset() {} void prepare(PrepareSpecs ps) {} void handleHiseEvent(HiseEvent& e) {} ";
+			source << test.process << " " << test.frame << " };";
+			auto wrapped = compileBackends(transformed, "channel_" + String(backendCaseIndex++), source);
+			expectNoBackendError(transformed);
+			expectEquals<int>(wrapped.size(), 3);
+			for (const auto& backend : wrapped)
+			{
+				SnexCallableObjectBase::CallWrapper wrapper;
+				wrapper.setObject(backend.second);
+				expectEquals(wrapper.getChannelConfigMask(), test.mask,
+				             backend.first.toString() + " channel callbacks");
+			}
+		}
+
 		{
 			String code;
 			String nl = "\n";

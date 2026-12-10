@@ -178,6 +178,9 @@ struct SnexCallableObjectNode : public mothernode,
 		typedef void(*setExternalData_obj)(void*, ExternalData*, int);
 		typedef int(*handleModulation_obj)(void*, double*);
 
+		typedef void(*setParameter)(double);
+		typedef void(*setParameter_obj)(void*, double);
+
 		template <typename T> static constexpr CallbackSlot getFromProcessData()
 		{
 			if constexpr (std::is_same<T, ProcessData<1>>())
@@ -360,6 +363,19 @@ struct SnexCallableObjectNode : public mothernode,
 				prototypes::call1_obj<CB, FD>(obj, func, data);
 			else
 				prototypes::call1<CB, FD>(func, data);
+		}
+	}
+
+	template <int P> void setParameter(double v)
+	{
+		auto f = getScriptnodeParameterCallback(P);
+
+		if (auto func = f.second)
+		{
+			if (auto obj = f.first)
+				((prototypes::setParameter_obj)func)(obj, v);
+			else
+				((prototypes::setParameter)func)(v);
 		}
 	}
 

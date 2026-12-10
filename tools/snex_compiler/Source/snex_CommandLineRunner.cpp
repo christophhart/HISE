@@ -585,8 +585,6 @@ int CommandLineRunner::performProcess()
 			return 1;
 		}
 
-		
-
 		auto ps = cb->getPrepareSpecs(blockSize);
 
 		
@@ -643,6 +641,38 @@ int CommandLineRunner::performProcess()
 		
 		if (blockSize != 1)
 		{
+			cb->setEventFunction([&](AudioCallbackSimulator::Event e)
+			{
+				if (e.isParameterEvent())
+				{
+					switch (e.parameter.parameterIndex)
+					{
+						case  0: node.getWrappedObject().setParameter< 0>(e.parameter.value); break;
+						case  1: node.getWrappedObject().setParameter< 1>(e.parameter.value); break;
+						case  2: node.getWrappedObject().setParameter< 2>(e.parameter.value); break;
+						case  3: node.getWrappedObject().setParameter< 3>(e.parameter.value); break;
+						case  4: node.getWrappedObject().setParameter< 4>(e.parameter.value); break;
+						case  5: node.getWrappedObject().setParameter< 5>(e.parameter.value); break;
+						case  6: node.getWrappedObject().setParameter< 6>(e.parameter.value); break;
+						case  7: node.getWrappedObject().setParameter< 7>(e.parameter.value); break;
+						case  8: node.getWrappedObject().setParameter< 8>(e.parameter.value); break;
+						case  9: node.getWrappedObject().setParameter< 9>(e.parameter.value); break;
+						case 10: node.getWrappedObject().setParameter<10>(e.parameter.value); break;
+						case 11: node.getWrappedObject().setParameter<11>(e.parameter.value); break;
+						case 12: node.getWrappedObject().setParameter<12>(e.parameter.value); break;
+						case 13: node.getWrappedObject().setParameter<13>(e.parameter.value); break;
+						case 14: node.getWrappedObject().setParameter<14>(e.parameter.value); break;
+						case 15: node.getWrappedObject().setParameter<15>(e.parameter.value); break;
+						default: jassertfalse;
+					}
+				}
+				else
+				{
+					node.handleHiseEvent(e.hiseEvent);
+				}
+				
+			});
+
 			cb->forEachBlock(blockSize, [&](ProcessDataDyn& d)
 			{
 				node.process(d);
@@ -832,6 +862,10 @@ std::unique_ptr<StockJavascriptRuntimeCallable> CommandLineRunner::createJavascr
 	uri.uri = f.getFullPathName();
 	auto engine = std::make_unique<StockJavascriptRuntimeCallable>(uri, *this);
 	engine->setTestNamesFromEnum(getTestNamesFromEnum());
+
+	auto isPoly = getOption(Options::Transform, "").startsWith("poly");
+	engine->setIsPolyphonic(isPoly);
+
 	return engine;
 }
 

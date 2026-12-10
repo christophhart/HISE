@@ -283,6 +283,7 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		Result getReport() const;
 
 		std::array<std::pair<void*, void*>, (int)CallbackSlot::numCallbacks> functions;
+		std::vector<std::tuple<int, void*, void*>> parameterFunctions;
 
 		bool isEmpty() const
 		{
@@ -405,6 +406,7 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		int getChannelConfigMask() const;
 		std::pair<void*, void*> getScriptnodeCallback(FunctionCollection::CallbackSlot cb) const;
+		std::pair<void*, void*> getScriptnodeParameterCallback(int parameterIndex) const;
 		bool getIndexAndNumArgsForSnexFunction(const Identifier& id, int& index, int& numArgs) const;
 		var call(int index, const var::NativeFunctionArgs& args);
 

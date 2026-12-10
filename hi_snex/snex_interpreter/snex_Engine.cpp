@@ -762,15 +762,24 @@ void Engine::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionColle
 		auto f = rf->getTyped<nodes::Function>()->fData;
 		auto firstArgs = f.args[0].typeInfo.toString();
 
-		auto cb = ScriptnodeCallbacks::getCallbackId(f.id);
+		auto pIndex = ScriptnodeCallbacks::getParameterCallbackIndex(f.id.id.toString());
 
-		auto c = sid2fc(cb, firstArgs);
-
-		if (c != FC::unknown)
+		if (pIndex != -1)
 		{
-			jassert(f.object != nullptr);
-			jassert(f.function != nullptr);
-			fc.functions[(int)c] = { f.object, f.function };
+			fc.parameterFunctions.push_back({ pIndex, f.object, f.function });
+		}
+		else
+		{
+			auto cb = ScriptnodeCallbacks::getCallbackId(f.id);
+
+			auto c = sid2fc(cb, firstArgs);
+
+			if (c != FC::unknown)
+			{
+				jassert(f.object != nullptr);
+				jassert(f.function != nullptr);
+				fc.functions[(int)c] = { f.object, f.function };
+			}
 		}
 	}
 
