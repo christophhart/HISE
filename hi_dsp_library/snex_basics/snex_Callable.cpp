@@ -201,7 +201,10 @@ String Callable::Signature::getFunctionSignature(const Identifier& idToUse) cons
 {
 	String s;
 	s << Types::Helpers::getTypeName(returnType);
-	s << " " << idToUse.toString();
+
+	if(idToUse.isValid())
+		s << " " << idToUse.toString();
+
 	s << "(";
 
 	for (int i = 0; i < getNumArgs(); i++)
@@ -633,6 +636,122 @@ String SnexCallableObjectBase::RuntimeCallable::getFunctionSignature() const
 	String s;
 	s << classId.toString() << "." << methodName.toString();
 	return callback.toSignature().getFunctionSignature(s);
+}
+
+bool SnexCallableObjectBase::RuntimeCallable::writeToOutputStream(OutputStream& os) const
+{
+	if (!os.writeByte(BeginMarker)) return false;
+	if (!os.writeBool(realtimeSafe)) return false;
+	if (!os.writeBool(isDebugCall)) return false;
+	if (!os.writeString(classId.toString())) return false;
+	if (!os.writeByte('.')) return false;
+	if (!os.writeString(methodName.toString())) return false;
+	if (!os.writeByte(':')) return false;
+	if (!os.writeString(callback.toSignature().getFunctionSignature(Identifier()))) return false;
+	if (!os.writeByte(EndMarker)) return false;
+
+	return true;
+}
+
+SnexCallableObjectBase::RuntimeCallable SnexCallableObjectBase::RuntimeCallable::readFromStream(InputStream& is, bool readByteMarker)
+{
+	RuntimeCallable rb;
+
+	if (readByteMarker && is.readByte() != BeginMarker)
+		return {};
+
+	rb.realtimeSafe = is.readBool();
+	rb.isDebugCall = is.readBool();
+	rb.classId = is.readString();
+
+	if (is.readByte() != '.')
+		return {};
+
+	rb.methodName = is.readString();
+
+	if (is.readByte() != ':')
+		return {};
+
+	auto sig = Callable::parseSignature(is.readString());
+
+	if (!sig)
+		return {};
+
+	rb.callback.fillSignature(sig);
+
+	if (is.readByte() != EndMarker)
+		return {};
+
+	rb.callback.callback = [](const var::NativeFunctionArgs& a) -> var
+		{
+			// This callback is just a stub and should never be executed...
+			jassertfalse;
+			return var();
+		};
+
+	return rb;
+}
+
+void SnexCallableObjectBase::RuntimeCallable::writeList(const std::vector<RuntimeCallable>& list, OutputStream& os, int apiVersion)
+{
+	os.writeByte(HeaderByte);
+	os.writeByte(FormatVersion);
+	os.writeInt(apiVersion);
+
+	for (const auto& rb : list)
+		rb.writeToOutputStream(os);
+
+	os.writeByte(LastByte);
+}
+
+std::vector<SnexCallableObjectBase::RuntimeCallable> SnexCallableObjectBase::RuntimeCallable::createList(InputStream& is, int expectedApiVersion, Result* r)
+{
+	std::vector<RuntimeCallable> list;
+
+	auto withError = [&](const String& errorMessage)
+		{
+			if (r != nullptr)
+				*r = Result::fail(errorMessage);
+
+			return std::vector<RuntimeCallable>();
+		};
+
+	if (is.readByte() != HeaderByte)
+		return withError("Header byte mismatch");
+
+	auto version = is.readByte();
+
+	if (version != FormatVersion)
+		return withError("Format version mismatch. Rebuild list");
+
+	auto apiVersion = is.readInt();
+
+	if (apiVersion != expectedApiVersion)
+		return withError("API version mismatch. expected: " + String(expectedApiVersion) + ". actual: " + String(apiVersion));
+
+	while (!is.isExhausted())
+	{
+		auto nextMarker = is.readByte();
+
+		if (nextMarker == LastByte)
+		{
+			if (is.isExhausted())
+				break;
+			else
+				return withError("last byte marker before EOF");
+		}
+		else if (nextMarker = BeginMarker)
+		{
+			auto rb = readFromStream(is, false);
+
+			if (rb.classId.isValid())
+				list.push_back(rb);
+		}
+		else
+			return withError("error reading callable at position " + String(is.getPosition()));
+	}
+
+	return list;
 }
 
 HardcodedSnexObject::RuntimeDispatch::RuntimeDispatch(HardcodedSnexObject& parent_) :

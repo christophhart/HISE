@@ -46,12 +46,12 @@ SnexMetaFactory::~SnexMetaFactory()
 void SnexMetaFactory::registerCompilerBackends()
 {
 #if HISE_MINIMAL_SNEX_RUNTIME
-	registerInternal(new mir_runtime::PortableMirSnexObject::Factory());
+	registerInternal(new mir_runtime::PortableMirSnexObject::Factory(optimizations));
 #endif
 
 #if HISE_INCLUDE_SNEX
-	registerInternal(new SnexSession::Factory(false));
-	registerInternal(new SnexSession::Factory(true));
+	registerInternal(new SnexSession::Factory(false, optimizations));
+	registerInternal(new SnexSession::Factory(true, optimizations));
 #endif
 }
 
@@ -76,6 +76,9 @@ Result SnexMetaFactory::addSourceToCompile(const UriLocation::WithExpression& ur
 	for (int i = backends.size() - 1; i >= 0; i--)
 	{
 		auto b = backends[i].get();
+
+		if (!isActive(b))
+			continue;
 
 		if (auto cb = dynamic_cast<CompilerFactory*>(b))
 		{

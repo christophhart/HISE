@@ -270,7 +270,6 @@ void PortableMirSnexObject::Factory::registerTypes()
 
 Result PortableMirSnexObject::Factory::addSourceToCompile(const UriLocation::WithExpression& baseLocation, const String& source, int numChannels)
 {
-#if HISE_INCLUDE_SNEX
 	auto hash = PortableMirArtifact::hashSource(source);
 
 	ReferenceCountedObjectPtr<Item> itemToModify;
@@ -290,36 +289,56 @@ Result PortableMirSnexObject::Factory::addSourceToCompile(const UriLocation::Wit
 		}
 	}
 
+	auto addSnobData = [&](const MemoryBlock& mb)
+	{
+		PortableMirRuntime runtime;
+
+		auto [ok, metadata] = runtime.parseMetadata(mb, numChannels);
+
+		if (!ok.wasOk())
+			return ok;
+
+		if (itemToModify == nullptr)
+		{
+			itemToModify = new Item();
+			snobItems.add(itemToModify);
+		}
+
+		itemToModify->baseLocation = baseLocation;
+		itemToModify->mb = mb;
+		itemToModify->numChannels = numChannels;
+		itemToModify->metadata = metadata;
+
+		rebuild();
+
+		return Result::ok();
+	};
+
+	if (source.startsWith("SNOB") && baseLocation.second.uri.endsWith(".snob"))
+	{
+		MemoryBlock mb;
+		
+		File snobFile(baseLocation.second.uri);
+		if (snobFile.loadFileAsData(mb))
+			return addSnobData(mb);
+		else
+			return Result::fail("Can't load snob data at " + baseLocation.second.uri);
+	}
+
+#if HISE_INCLUDE_SNEX
+	
+
 	snex::cppgen::SnexCppConverter scc(baseLocation.second, source);
 
 	scc.setRuntimeCallables(callables);
 
-	auto snob = scc.createSnob();
+	auto snob = scc.createSnob(optimizations);
 
 	if (!snob.first.wasOk())
 		return Result::fail(snob.first.errorMessage);
 
-	PortableMirRuntime runtime;
-
-	auto [ok, metadata] = runtime.parseMetadata(snob.second, numChannels);
-
-	if (!ok.wasOk())
-		return ok;
-
-	if (itemToModify == nullptr)
-	{
-		itemToModify = new Item();
-		snobItems.add(itemToModify);
-	}
-
-	itemToModify->baseLocation = baseLocation;
-	itemToModify->mb = snob.second;
-	itemToModify->numChannels = numChannels;
-	itemToModify->metadata = metadata;
-
-	rebuild();
-
-	return Result::ok();
+	return addSnobData(snob.second);
+	
 #else
 	return Result::fail("Compiling SNOB files requires the full SNEX compiler");
 #endif

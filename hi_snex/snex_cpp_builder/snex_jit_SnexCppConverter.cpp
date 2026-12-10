@@ -76,7 +76,7 @@ void SnexCppConverter::setRuntimeCallables(const SnexCallableObjectBase::Runtime
 	runtimeCallables = list;
 }
 
-std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob()
+std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob(const StringArray& optimizations)
 {
 #if HISE_MINIMAL_SNEX_RUNTIME
 	Diagnostics::Source s;
@@ -101,6 +101,10 @@ std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob()
 	addListener(&logger, false);
 
 	GlobalScope gs;
+
+	for (auto o : optimizations)
+		gs.addOptimization(o);
+
 	gs.setUriClasses(this, nullptr, baseLocation);
 	
 	if (!runtimeCallables.empty())
@@ -133,14 +137,8 @@ std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob()
 		return { e, MemoryBlock() };
 	}
 
-	auto optimizations = gs.getOptimizationPassList();
-
-	
-
 	c.setUseInterpreter(false);
 	auto obj = c.compileJitObject(s.code);
-
-	
 
 	if (!c.getCompileResult().wasOk())
 	{

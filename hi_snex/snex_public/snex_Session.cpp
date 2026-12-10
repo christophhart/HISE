@@ -36,6 +36,9 @@ SnexSession::SnexSession(const String& processorId_, std::unique_ptr<CodeProvide
 	jassert(numChannels > 0);
 
 	scope.setUriClasses(&errorProvider, this, getBaseLocation());
+
+	for (auto o : OptimizationIds::Helpers::getAllIds())
+		scope.addOptimization(o);
 }
 
 void SnexSession::registerCallbacks()
@@ -170,6 +173,19 @@ void SnexSession::setUseInterpreter(bool shouldUseInterpreter)
 
 	useInterpreter = shouldUseInterpreter;
 
+	scope.clearOptimizations();
+
+	if (!forcedOptimizations.isEmpty())
+	{
+		for (auto o : forcedOptimizations)
+			scope.addOptimization(o);
+	}
+	else if (!useInterpreter)
+	{
+		for (auto o : OptimizationIds::Helpers::getAllIds())
+			scope.addOptimization(o);
+	}
+
 	{
 		const juce::ScopedLock lock(breakpointLock);
 #if SNEX_INTERPRETER_BACKEND
@@ -260,6 +276,7 @@ Result SnexSession::compile(const String& sourceSnapshot, int maximumChannels,
 	jit::Compiler compiler(scope);
 	compiler.setUseInterpreter(isUsingInterpreter());
 	compiler.setUriErrorLogger(&errorProvider, getBaseLocation());
+	
 
 	try
 	{
@@ -576,6 +593,31 @@ void SnexSession::checkRealtimeSafety(Diagnostics::Report::Ptr report)
 		Diagnostics::checkRealtimeSafety(report, runtimeCallables);
 }
 
+Result SnexSession::setOverrideOptimizations(const StringArray& optimizationList)
+{
+	auto all = OptimizationIds::Helpers::getAllIds();
+
+	forcedOptimizations.clear();
+
+	for (auto o : optimizationList)
+	{
+		if (all.contains(o))
+			forcedOptimizations.add(o);
+		else
+		{
+			forcedOptimizations.clear();
+			return Result::fail("Unknown optimization " + o.quoted());
+		}
+	}
+
+	scope.clearOptimizations();
+
+	for (auto o : forcedOptimizations)
+		scope.addOptimization(o);
+
+	return Result::ok();
+}
+
 void SnexSession::reportCompilationError(const String& message, UriLocationBuilder::Ptr locations)
 {
 	hise::UriError error;
@@ -646,13 +688,15 @@ void SnexSession::Factory::registerTypes()
 	for (auto si : sessionItems)
 	{
 		auto interpreter = useInterpreter;
+		auto opt = optimizations;
 
-		this->items.push_back([si, interpreter](const SnexCallableObjectBase::CreateData& cd)
+		this->items.push_back([si, interpreter, opt](const SnexCallableObjectBase::CreateData& cd)
 		{
 			SnexCallableObjectBase::Ptr p;
 
 			if (auto session = si->create(cd))
 			{
+				session->setOverrideOptimizations(opt);
 				session->setUseInterpreter(interpreter);
 				p = session.get();
 			}

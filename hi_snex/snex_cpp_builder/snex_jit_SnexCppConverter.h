@@ -44,7 +44,7 @@ public:
 
 	String createCode() const;
 
-	std::pair<UriError, MemoryBlock> createSnob();
+	std::pair<UriError, MemoryBlock> createSnob(const StringArray& optimizations);
 
 	String getUriProcessorId() const override { return baseLocation.processorId; }
 	std::pair<bool, String> getUriContent(const String& uri) const override;

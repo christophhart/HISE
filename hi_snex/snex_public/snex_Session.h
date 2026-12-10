@@ -63,8 +63,9 @@ public:
 
 	struct Factory : public snex::Types::CompilerFactory
 	{
-		Factory(bool interpreter) :
-			useInterpreter(interpreter)
+		Factory(bool interpreter, const StringArray& optimizations) :
+		  CompilerFactory(optimizations),
+		  useInterpreter(interpreter)
 		{};
 
 		Result addSourceToCompile(const UriLocation::WithExpression& bl, const String& source, int numChannels) override;
@@ -181,10 +182,14 @@ public:
 
 	void checkRealtimeSafety(Diagnostics::Report::Ptr report);
 
+	Result setOverrideOptimizations(const StringArray& optimizationList);
+
 protected:
 	void registerCallbacks() override;
 
 private:
+
+	StringArray forcedOptimizations;
 
 	void setScriptnodeFunction(ScriptnodeCallbacks::ID cb, const FunctionData& f, const TypeInfo& firstArgFromInterpreter);
 

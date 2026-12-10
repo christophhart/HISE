@@ -47,7 +47,9 @@ struct PortableMirSnexObject : public SnexCallableObjectBase
 
 	struct Factory : public CompilerFactory
 	{
-		Factory() = default;
+		Factory(const StringArray& o) :
+		  CompilerFactory(o)
+		{};
 
 		void registerTypes() override;
 
@@ -73,6 +75,8 @@ struct PortableMirSnexObject : public SnexCallableObjectBase
 
 		ReferenceCountedArray<Item> snobItems;
 	};
+
+	MemoryBlock getSnobData() const { return snobData; }
 
 private:
 

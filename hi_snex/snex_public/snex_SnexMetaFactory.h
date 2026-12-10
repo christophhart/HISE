@@ -40,7 +40,10 @@ struct SnexMetaFactory : public Types::CompilerFactory,
 {
 	using BackendCollection = std::map<Identifier, SnexCallableObjectBase::Ptr>;
 
-	SnexMetaFactory() = default;
+	SnexMetaFactory(const StringArray& optimizations_) :
+	  CompilerFactory(optimizations_)
+	{};
+
 	~SnexMetaFactory();
 
 	void registerCompilerBackends();
@@ -98,7 +101,7 @@ struct SnexMetaFactory : public Types::CompilerFactory,
 		UriLocation::WithExpression url;
 		String code;
 		int numChannels;
-		std::vector<UriError> errors;
+		
 	};
 
 	std::vector<UriLocation::WithExpression> getCompiledSources() const;

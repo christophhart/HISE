@@ -751,7 +751,7 @@ public:
 			}
 		};
 
-		SnexMetaFactory smf;
+		SnexMetaFactory smf({});
 		smf.registerCompilerBackends();
 
 		BackendCollection simple_test = compileBackends(smf, "simple_test", 
