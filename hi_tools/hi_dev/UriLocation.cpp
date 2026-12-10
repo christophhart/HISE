@@ -283,6 +283,11 @@ UriLocation::ResolveState UriLocation::getResolveState() const
 	return (ResolveState)x;
 }
 
+bool UriLocation::hasPosition() const
+{
+	return charIndex != -1 || col != -1 || line != -1;
+}
+
 void UriLocation::fillLocation(const UriLocation& other)
 {
 	line = other.line;
@@ -407,6 +412,18 @@ UriError UriError::withProcessorId(Owner* owner) const
 		s.second.processorId = copy.processorId;
 
 	return copy;
+}
+
+String UriError::toMessageWithLocation() const
+{
+	if (hasPosition())
+	{
+		String msg;
+		msg << toLocationString(UriFormat::LineAndCol) << ": " << errorMessage;
+		return msg;
+	}
+
+	return errorMessage;
 }
 
 String UriError::toConsoleMessage() const

@@ -43,6 +43,11 @@ struct PortableMirSnexObject : public SnexCallableObjectBase
 
 	void finaliseRuntimeCallables() override;
 
+	void setEnableDebugCalls(bool shouldBeEnabled)
+	{
+		instance.setEnableDebugCalls(shouldBeEnabled);
+	}
+
 	void registerCallbacks() override;
 
 	struct Factory : public CompilerFactory

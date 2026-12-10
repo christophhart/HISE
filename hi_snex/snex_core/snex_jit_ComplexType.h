@@ -141,7 +141,8 @@ template <int BitLength> struct ConstDataBase
 using Data128 = ConstDataBase<128>;
 using Data64 = ConstDataBase<64>;
 
-struct ComplexType : public ReferenceCountedObject
+struct ComplexType : public ReferenceCountedObject,
+					 public ObjectWithJSONConverter
 {
 	static int numInstances;
 
@@ -216,7 +217,24 @@ struct ComplexType : public ReferenceCountedObject
 	virtual InitialiserList::Ptr makeDefaultInitialiserList() const = 0;
 
 	
+	JUCE_MAKE_STREAMABLE_OBJECT(8);
 
+	void writeToStream(OutputStream& os) override
+	{
+		JUCE_WRITE_STREAMABLE_OBJECT_MARKERS(os);
+		os.writeText(toString(), false, false, NewLine::getDefault());
+	}
+
+	void writeAsJSON(OutputStream& os, int, bool, int) override
+	{
+		os.writeText(toString(), false, false, NewLine::getDefault());
+	}
+
+	static ObjectWithJSONConverter* createFromStream(InputStream& input)
+	{
+		jassertfalse;
+		return nullptr;
+	}
 	
 	FunctionData getDestructor();
 

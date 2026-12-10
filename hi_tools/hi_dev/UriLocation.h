@@ -98,6 +98,8 @@ struct UriLocation
 	String toLocationString(UriFormat f) const;
 	ResolveState getResolveState() const;
 
+	bool hasPosition() const;
+
 	bool matchesFile(const File& f) const;
 	virtual bool matches(const UriLocation& other) const;
 
@@ -171,6 +173,7 @@ struct UriError : public UriLocation
 	bool wasOk() const;
 	bool failed() const;
 
+	String toMessageWithLocation() const;
 	String toConsoleMessage() const;
 	String toFullCallStack() const;
 	var toJSON() const override;

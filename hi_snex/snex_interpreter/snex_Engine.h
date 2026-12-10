@@ -144,6 +144,8 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 
 	UriError dumpAtDebugLocation();
 
+	UriLocation getDebugLocation() const { return debugLocation; }
+
 private:
 
 	UriLocation debugLocation;

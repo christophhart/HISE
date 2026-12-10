@@ -153,6 +153,9 @@ std::map<Identifier, SnexCallableObjectBase::Ptr> SnexMetaFactory::createForAllB
 
 			try
 			{
+				if (auto m = dynamic_cast<mir_runtime::PortableMirSnexObject*>(p))
+					m->setEnableDebugCalls(!optimizations.contains(OptimizationIds::NoDebugCalls));
+
 				p->finaliseRuntimeCallables();
 
 				auto ok = p->getLastCompileResult();

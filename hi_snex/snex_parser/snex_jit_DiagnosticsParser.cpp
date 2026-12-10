@@ -456,6 +456,8 @@ public:
 					parseNamedScope("namespace");
 				else if (currentType == JitTokens::using_)
 					parseUsingAlias();
+				else if (currentType == JitTokens::enum_)
+					parseEnum();
 				else if (currentType == JitTokens::openBrace || currentType == JitTokens::closeBrace)
 					parseScope();
 				else if (parseVisibility())
@@ -549,6 +551,80 @@ private:
 			else if (currentType == JitTokens::greaterThan)
 				--depth;
 			skip();
+		}
+	}
+
+	void parseEnum()
+	{
+		match(JitTokens::enum_);
+
+		const auto start = getLocation();
+
+		Identifier enumId;
+
+		if (currentType == JitTokens::identifier)
+			enumId = parseIdentifier();
+		else
+		{
+			skipToStatementBoundary();
+			return;
+		}
+
+		if (matchIf(JitTokens::openBrace))
+		{
+			currentScope = new hise::UriLocationTree(currentScope);
+			currentScope->fillLocation(start);
+			currentScope->category = "enum";
+			currentScope->id = enumId;
+
+			int value = 0;
+
+			while (currentType != JitTokens::closeBrace && !isEOF())
+			{
+				Identifier valueId;
+
+				if (currentType == JitTokens::identifier)
+				{
+					valueId = parseIdentifier();
+				}
+				else
+				{
+					currentScope->closeLocation = getLocation();
+					currentScope = currentScope->getParent();
+					skipToStatementBoundary();
+					return;
+				}
+
+				if (matchIf(JitTokens::assign_))
+				{
+					if(matchIf(JitTokens::literal))
+						value = (int)currentValue;
+				}
+
+				auto enumValue = new hise::UriLocationTree(currentScope);
+
+				Helpers::setTypeInfo(*enumValue, TypeInfo(Types::ID::Integer, true, false, true), false);
+				enumValue->id = valueId;
+				enumValue->fillLocation(getLocation());
+				enumValue->category = "constant";
+				enumValue->data->setProperty("value", value);
+
+				if (!matchIf(JitTokens::comma))
+					break;
+
+				value++;
+			}
+
+			matchIf(JitTokens::closeBrace);
+
+			currentScope->closeLocation = getLocation();
+			currentScope = currentScope->getParent();
+
+			matchIf(JitTokens::semicolon);
+		}
+		else
+		{
+			skipToStatementBoundary();
 		}
 	}
 
