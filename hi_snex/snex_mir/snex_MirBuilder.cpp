@@ -61,6 +61,14 @@ MirBuilder::MirBuilder(const LoweringInput& input) :
 	REGISTER_INLINER(ProcessData_subscript);
 	REGISTER_INLINER(ProcessData_toFrameData_p);
 
+	// The dynamic view has the same layout and channel operations as fixed process data.
+	for (auto suffix : { "toEventData_p", "toChannelData_pp", "begin_p", "size_i" })
+	{
+		auto name = String(suffix);
+		currentState->inlinerManager.registerInliner("ProcessDataDyn_" + name,
+			currentState->inlinerManager.getInliner("ProcessData_" + name));
+	}
+
 	REGISTER_INLINER(FrameProcessor_next_i);
 	REGISTER_INLINER(FrameProcessor_begin_p);
 	REGISTER_INLINER(FrameProcessor_size_i);

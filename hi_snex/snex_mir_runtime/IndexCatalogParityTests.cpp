@@ -98,6 +98,7 @@ private:
 	void prepareExtraction(const String& key)
 	{
 		extractedMir.clear();
+		extractedFunctionLabel.clear();
 		jit::GlobalScope scope;
 
 		scope.clearOptimizations();
@@ -120,6 +121,9 @@ private:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
+		for (const auto& entry : prepared.getRootFunctions())
+			if (entry.second.id == NamespacedIdentifier("sample"))
+				extractedFunctionLabel = entry.first.upToLastOccurrenceOf("_", false, false);
 		expectEquals(prepared.indexHelpers.size(), 1);
 		if (prepared.indexHelpers.size() != 1)
 			return;
@@ -293,7 +297,7 @@ private:
 			extractedObject = extractedCompiler->compileMirCode(extractedMir);
 			expect(extractedCompiler->getLastError().wasOk(), extractedCompiler->getLastError().getErrorMessage());
 			if (extractedCompiler->getLastError().wasOk())
-				extractedFunction = extractedObject["sample"].function;
+				extractedFunction = extractedObject[extractedFunctionLabel].function;
 			expect(extractedFunction != nullptr);
 			if (extractedFunction != nullptr)
 				++extractedCases;
@@ -384,7 +388,7 @@ private:
 			return Types::ID::Void;
 	}
 
-	String extractedMir;
+	String extractedMir, extractedFunctionLabel;
 	File directory;
 	Array<StaticFunctionPointer> imports;
 	int instantiations = 0, comparisons = 0, extractedCases = 0, extractedComparisons = 0;

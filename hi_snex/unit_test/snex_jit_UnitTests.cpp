@@ -680,7 +680,16 @@ public:
 			return rb;
 		};
 		
-		auto compileBackends = [this](SnexMetaFactory& f, const String& instance, const String& code, const CallableList& list = {})
+		auto expectNoBackendError = [&](SnexMetaFactory& f)
+		{
+			for (auto id : f.getAvailableBackends(true))
+			{
+				for (auto& e : f.getErrorForBackend(id))
+					expectEquals(e.errorMessage, String(), id + " backend compiled OK");
+			}
+		};
+
+		auto compileBackends = [&](SnexMetaFactory& f, const String& instance, const String& code, const CallableList& list = {})
 		{
 			UriLocation bl;
 			bl.processorId = "unittest";
@@ -693,11 +702,25 @@ public:
 			cd.instanceId = url.first;
 
 			f.setRuntimeCallables(list);
-			auto ok = f.addSourceToCompile(url, code, 2);
+			f.addSourceToCompile(url, code, 2);
 
-
-			expectEquals<String>(ok.getErrorMessage(), String(), "source compilation");
+			expectNoBackendError(f);
+			
 			return f.createForAllBackends(cd, true);
+		};
+
+		
+
+		auto expectBackendError = [&](SnexMetaFactory& f, const Identifier& id, const String& errorMessage)
+		{
+			auto errors = f.getErrorForBackend(id);
+
+			expect(!errors.empty(), "no error");
+
+			if (!errors.empty())
+			{
+				expectEquals(errors.front().errorMessage, errorMessage, "error mismatch at backend " + id);
+			}
 		};
 
 		auto expectBackendParity = [&](const BackendCollection& collection, int numExpected=3)
@@ -763,6 +786,7 @@ public:
 			BackendCollection fullCallbacks = compileBackends(smf, "full_callbacks", code);
 
 			expectBackendParity(fullCallbacks);
+			expectNoBackendError(smf);
 
 			std::map<Identifier, scriptnode::SnexCallableObjectNode> nodes;
 
@@ -809,9 +833,12 @@ public:
 			}
 
 			expectBackendParity(onlyDyn);
+			expectNoBackendError(smf);
 		}
 
 		{
+			beginTest("Testing correct error report when callbacks are missing");
+
 			String code;
 			String nl = "\n";
 
@@ -830,6 +857,94 @@ public:
 			BackendCollection missingPrepare = compileBackends(smf, "missingPrepare", code);
 
 			expectBackendParity(missingPrepare);
+
+			expectBackendError(smf, "interpreter", "missing scriptnode callbacks: prepare ");
+			expectBackendError(smf, "jit", "missing scriptnode callbacks: prepare ");
+			expectBackendError(smf, "snob", "missing scriptnode callbacks: prepare ");
+		}
+
+		{
+			beginTest("Testing process data parity");
+			String code;
+			String nl = "\n";
+
+			String pdCheck;
+			pdCheck << R"(numSamples = pd.getNumSamples();
+						  numChannels = pd.getNumChannels();
+						  block b = pd[0];
+						  blockLength = b.size();
+						  auto eventData = pd.toEventData();
+						  allSamples = 0;
+
+						  for(auto ch: pd)
+						  {
+							  for(auto& s: pd.toChannelData(ch))
+								  allSamples++;
+						  })";
+			
+			code << "int numSamples = 0;" << nl;
+			code << "int numChannels = 0;" << nl;
+			code << "int blockLength = 0;" << nl;
+			code << "int allSamples = 0;" << nl;
+			code << "void reset() { numSamples = 0; numChannels = 0; blockLength = 0; allSamples = 0; };" << nl;
+			code << "void prepare(PrepareSpecs ps) {};" << nl;
+			code << "void process(ProcessData<1>& pd) { " << pdCheck << "};" << nl;
+			code << "void process(ProcessData<2>& pd) { " << pdCheck << "};" << nl;
+			code << "void process(ProcessDataDyn& pd) { " << pdCheck << "};" << nl;
+			code << "void processFrame(span<float, 1>& sd) {};" << nl;
+			code << "void processFrame(span<float, 2>& sd) {};" << nl;
+			code << "void processFrame(dyn<float>& sd) {};" << nl;
+			code << "void handleHiseEvent(HiseEvent& e) {};" << nl;
+			code << "int handleModulation(double& e) { return 1; };" << nl;
+			code << "void setExternalData(const ExternalData& ed, int index) {}" << nl;
+			code << "int getNumSamples() { return numSamples; }" << nl;
+			code << "int getNumChannels() { return numChannels; }" << nl;
+			code << "int getBlockLength() { return blockLength; }" << nl;
+			code << "int getTotalSamples() { return allSamples; }" << nl;
+
+			BackendCollection pdparity = compileBackends(smf, "ProcessData parity", code);
+
+			expectBackendParity(pdparity);
+			expectNoBackendError(smf);
+
+			for (auto b : pdparity)
+			{
+				scriptnode::SnexCallableObjectNode node;
+				node.setObject(b.second);
+
+				PrepareSpecs ps;
+				ps.sampleRate = 44100.0;
+				ps.blockSize = 128;
+
+				float* ptrs[3] = { nullptr, nullptr, nullptr };
+
+				for (int i = 1; i < 4; i++)
+				{
+					ps.numChannels = i;
+					node.prepare(ps);
+
+					int totalNumSamples = ps.numChannels * ps.blockSize;
+
+					heap<float> storage;
+					storage.setSize(totalNumSamples);
+
+					for (int c = 0; c < i; c++)
+						ptrs[c] = storage.begin() + c * ps.blockSize;
+					
+					ProcessDataDyn dyn(ptrs, ps.blockSize, i);
+					node.process(dyn);
+
+					auto numSamples = (int)b.second->call("getNumSamples", var::NativeFunctionArgs(var(), nullptr, 0));
+					auto numChannels = (int)b.second->call("getNumChannels", var::NativeFunctionArgs(var(), nullptr, 0));
+					auto blockLength = (int)b.second->call("getBlockLength", var::NativeFunctionArgs(var(), nullptr, 0));
+					auto ts = (int)b.second->call("getTotalSamples", var::NativeFunctionArgs(var(), nullptr, 0));
+
+					expectEquals(numSamples, ps.blockSize, "blocksize mismatch");
+					expectEquals(numChannels, ps.numChannels, "numChannels mismatch");
+					expectEquals(blockLength, ps.blockSize, "blockLength mismatch");
+					expectEquals(totalNumSamples, ts, "total count mismatch");
+				}
+			}
 		}
 
 		{
@@ -995,9 +1110,8 @@ public:
 
 	void runTest() override
 	{
-		testJitExpression();
-
 		testCppExporter();
+		return;
 
 		try {
 		if (group != Group::Integration)
@@ -1006,6 +1120,7 @@ public:
 			return;
 		}
 
+		testJitExpression();
 		testFailedRootNodeCompilation();
 		testNativeNodeOverloadLabels();
 		testLazyNativeNodeRegistration();

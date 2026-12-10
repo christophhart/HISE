@@ -1046,7 +1046,9 @@ struct InstructionParsers
 		{
 			auto classType = state.input.getType(state[InstructionPropertyIds::ParentType], true).complexId.toString();
 
-			auto t = state.inlinerManager.emitInliner(type + "_subscript", classType, "operator[]", { state.registerManager.getOperandForChild(0, RegisterType::Pointer), 
+			// Both process-data types share the same channel block layout.
+			auto inlinerType = type == "ProcessDataDyn" ? "ProcessData" : type;
+			auto t = state.inlinerManager.emitInliner(inlinerType + "_subscript", classType, "operator[]", { state.registerManager.getOperandForChild(0, RegisterType::Pointer), 
 																									  state.registerManager.getOperandForChild(0, RegisterType::Pointer),
 																									  state.registerManager.getOperandForChild(1, RegisterType::Value) });
 

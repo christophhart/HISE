@@ -922,9 +922,12 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 		numSamplesF.returnType = TypeInfo(Types::ID::Integer);
 
 
-		numSamplesF.inliner = Inliner::createAsmInliner(numSamplesF.id, [](InlineData* b)
+		WeakReference<StructType> safeType(pType);
+		numSamplesF.inliner = Inliner::createHighLevelInliner(numSamplesF.id, [safeType](InlineData* b)
 		{
-			jassertfalse;
+			auto d = b->toSyntaxTreeData();
+			d->target = new Operations::MemoryReference(d->location, d->object,
+				TypeInfo(Types::ID::Integer), (int)safeType->getMemberOffset("numSamples"));
 			return Result::ok();
 		});
 

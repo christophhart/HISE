@@ -419,6 +419,35 @@ struct Statement::OpFunctions
 			static VariableStorage get(const Args& a) { return begin(a); }
 		};
 
+		struct ProcessDataDyn
+		{
+			static VariableStorage getNumSamples(const Args& a) { return get(a).getNumSamples(); }
+			static VariableStorage getNumChannels(const Args& a) { return get(a).getNumChannels(); }
+			static VariableStorage subscript(const Args& a)
+			{
+				auto& data = get(a);
+				return data[a.getIndexArg(1, data.getNumChannels())];
+			}
+			static VariableStorage toChannelData(const Args& a)
+			{
+				auto ptr = a.getTypedArgument<void*>(1);
+				return get(a).toChannelData(ChannelPtr::fromRawPointer(ptr));
+			}
+			static VariableStorage toEventData(const Args& a)
+			{
+				auto d = get(a).toEventData();
+				return block(reinterpret_cast<float*>(d.begin()), d.size());
+			}
+			static VariableStorage begin(const Args& a) { return get(a).begin(); }
+			static VariableStorage size(const Args& a) { return get(a).getNumChannels(); }
+
+		private:
+			static Types::ProcessDataDyn& get(const Args& a)
+			{
+				return a.getTypedObject<Types::ProcessDataDyn>();
+			}
+		};
+
 		template <int C> struct FrameProcessor
 		{
 			static VariableStorage next(const Args& a) { return get(a).next(); }
@@ -494,6 +523,13 @@ struct Statement::OpFunctions
 				INLINER(PolyData, begin),
 				INLINER(PolyData, size),
 				INLINER_16CH(ProcessData, subscript),
+				INLINER(ProcessDataDyn, subscript),
+				INLINER(ProcessDataDyn, getNumSamples),
+				INLINER(ProcessDataDyn, getNumChannels),
+				INLINER(ProcessDataDyn, begin),
+				INLINER(ProcessDataDyn, size),
+				INLINER(ProcessDataDyn, toChannelData),
+				INLINER(ProcessDataDyn, toEventData),
 				INLINER_16CH(ProcessData, getNumSamples),
 				INLINER_16CH(ProcessData, toFrameData),
 				INLINER_16CH(ProcessData, getNumChannels),
