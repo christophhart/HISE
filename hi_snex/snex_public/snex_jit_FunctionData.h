@@ -475,8 +475,11 @@ class Compiler;
 /** A interface class that can be added to a global scope and will be used to transform the code
 	before it's compiled. The String processing will take place just before the preprocessor. You can
 	safely throw a UriError on an error and it will be captured and reported as error message. */
-struct CodeTransformer
+struct CodeTransformer: public ReferenceCountedObject
 {
+	using Ptr = ReferenceCountedObjectPtr<CodeTransformer>;
+	using List = ReferenceCountedArray<CodeTransformer>;
+
 	CodeTransformer() = default;
 
 	virtual ~CodeTransformer() = default;

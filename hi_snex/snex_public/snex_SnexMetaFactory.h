@@ -47,6 +47,7 @@ struct SnexMetaFactory : public Types::CompilerFactory,
 	~SnexMetaFactory();
 
 	void registerCompilerBackends();
+	void setCodeTransformers(const jit::CodeTransformer::List& list);
 
 	template <typename FactoryType> void registerFrontendBackend()
 	{
@@ -131,6 +132,7 @@ private:
 	std::map<Identifier, std::vector<UriError>> backendErrors;
 
 	std::vector<CompileData> compiledSources;
+	jit::CodeTransformer::List transformers;
 
 	template <typename F> void registerInternal(F* f)
 	{

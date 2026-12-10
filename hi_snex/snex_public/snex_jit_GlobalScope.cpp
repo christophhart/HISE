@@ -237,14 +237,9 @@ void GlobalScope::registerFunctionsToNamespaceHandler(NamespaceHandler& handler)
 	}
 }
 
-void GlobalScope::registerCodeTransformer(CodeTransformer* ownedTransformer)
+void GlobalScope::registerCodeTransformer(CodeTransformer::Ptr ownedTransformer)
 {
 	transformers.add(ownedTransformer);
-}
-
-void GlobalScope::swapCodeTransformers(OwnedArray<CodeTransformer>& other)
-{
-	transformers.swapWith(other);
 }
 
 void GlobalScope::transformCode(Compiler& c, String& p)

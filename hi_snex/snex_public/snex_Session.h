@@ -69,6 +69,7 @@ public:
 		{};
 
 		Result addSourceToCompile(const UriLocation::WithExpression& bl, const String& source, int numChannels) override;
+		void setCodeTransformers(const jit::CodeTransformer::List& list) { transformers = list; }
 
 		std::pair<bool, String> createCppCode(const UriLocation::WithExpression& url) const override;
 
@@ -99,10 +100,12 @@ public:
 	private:
 
 		const bool useInterpreter = false;
+		jit::CodeTransformer::List transformers;
 
 		struct SessionItem : public ReferenceCountedObject
 		{
-			SnexSession::Ptr create(const SnexCallableObjectBase::CreateData& cd);
+			SnexSession::Ptr create(const SnexCallableObjectBase::CreateData& cd,
+			                        const jit::CodeTransformer::List& transformers);
 
 			UriLocation::WithExpression baseLocation;
 			Value v;
@@ -116,13 +119,6 @@ public:
 
 	Result compile(const String& sourceSnapshot);
 
-	/** Rebuild node-specific transforms for a captured channel capacity before compiling.
-	 *  The caller must serialize compilation with execution and backend selection.
-	 *  Queued callers must capture transform inputs by value. Failed compilations
-	 *  restore the previous transformers and capacity; existing executables remain valid.
-	 */
-	Result compile(const String& sourceSnapshot, int maximumChannels,
-		const std::function<void(jit::GlobalScope&)>& configureTransforms);
 	Result compileFromSource();
 	void clearRuntimeCallables() override;
 

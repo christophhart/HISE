@@ -44,7 +44,8 @@ public:
 
 	String createCode() const;
 
-	std::pair<UriError, MemoryBlock> createSnob(const StringArray& optimizations);
+	std::pair<UriError, MemoryBlock> createSnob(const StringArray& optimizations, int numChannels = 2);
+	void setCodeTransformers(const jit::CodeTransformer::List& list) { transformers = list; }
 
 	String getUriProcessorId() const override { return baseLocation.processorId; }
 	std::pair<bool, String> getUriContent(const String& uri) const override;
@@ -56,6 +57,7 @@ public:
 private:
 
 	SnexCallableObjectBase::RuntimeCallableList runtimeCallables;
+	jit::CodeTransformer::List transformers;
 
 	UriLocation baseLocation;
 	String source;

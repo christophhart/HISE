@@ -79,15 +79,11 @@ struct ScriptnodeCallbacks
 		numTotalFunctions
 	};
 
-	static CodeTransformer* createParameterTransformer(const String& instanceTypeId, int numVoices, int numParameters);
+	static CodeTransformer::Ptr createParameterTransformer(const String& instanceTypeId, int numVoices, int numParameters);
 
 	/** Select only callbacks supported by a node; an empty list selects all callbacks. */
-	static CodeTransformer* createCodeTransformer(const String& instanceTypeId, int numVoices, int numChannels,
+	static CodeTransformer::Ptr createCodeTransformer(const String& instanceTypeId, int numVoices, int numChannels,
 		const Array<ID>& allowedCallbacks = {});
-
-	/** Resolve a channel wrapper at setup time; never call this on the audio hot path. */
-	static FunctionData resolveChannelCallback(const JitObject& object, ID callback, int currentChannels,
-		int compiledCapacity);
 
 	static ID getCallbackId(const NamespacedIdentifier& p);
 

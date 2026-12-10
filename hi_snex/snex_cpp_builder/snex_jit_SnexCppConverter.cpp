@@ -76,13 +76,13 @@ void SnexCppConverter::setRuntimeCallables(const SnexCallableObjectBase::Runtime
 	runtimeCallables = list;
 }
 
-std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob(const StringArray& optimizations)
+std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob(const StringArray& optimizations, int numChannels)
 {
 #if HISE_MINIMAL_SNEX_RUNTIME
 	Diagnostics::Source s;
 	s.code = source;
 	s.baseLocation = baseLocation;
-	s.numChannels = 2;
+	s.numChannels = numChannels;
 
 	struct SimpleLogger : public UriErrorLogger::Listener
 	{
@@ -101,6 +101,9 @@ std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob(const Stri
 	addListener(&logger, false);
 
 	GlobalScope gs;
+
+	for (auto transformer : transformers)
+		gs.registerCodeTransformer(transformer);
 
 	for (auto o : optimizations)
 		gs.addOptimization(o);

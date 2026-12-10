@@ -758,7 +758,7 @@ template <class T> struct dyn
 	void referToRawData(T* newData, int newSize, int offset = 0)
 	{
 		unused = Types::ID::Block;
-		jassert(newSize != 0);
+		jassert(newData == nullptr || newSize != 0);
 
 		data = newData + offset;
 		size_ = newSize;

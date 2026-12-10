@@ -331,8 +331,9 @@ Result PortableMirSnexObject::Factory::addSourceToCompile(const UriLocation::Wit
 	snex::cppgen::SnexCppConverter scc(baseLocation.second, source);
 
 	scc.setRuntimeCallables(callables);
+	scc.setCodeTransformers(transformers);
 
-	auto snob = scc.createSnob(optimizations);
+	auto snob = scc.createSnob(optimizations, numChannels);
 
 	if (!snob.first.wasOk())
 		return Result::fail(snob.first.errorMessage);

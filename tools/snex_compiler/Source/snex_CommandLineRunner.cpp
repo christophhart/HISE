@@ -41,7 +41,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 {
 	ModeData d;
 	d.action = a;
-
+	
 	switch (a)
 	{
 	case Action::Help:
@@ -64,6 +64,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.modeDescription = "Compiles a .snex file to a .snob file";
 		d.options[Options::InputFile] = ArgMode::Required;
 		d.options[Options::OutputFile] = ArgMode::Optional;
+		d.options[Options::Transform] = ArgMode::Optional;
 		d.options[Options::ChannelCount] = ArgMode::Optional;
 		d.options[Options::Optimizations] = ArgMode::Optional;
 		break;
@@ -75,6 +76,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
 		d.options[Options::Arguments] = ArgMode::Optional;
 		d.options[Options::Backend] = ArgMode::Optional;
+		
 		d.options[Options::Optimizations] = ArgMode::Optional;
 		d.options[Options::ChannelCount] = ArgMode::Optional;
 		d.options[Options::Profile] = ArgMode::Optional;
@@ -86,13 +88,16 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
 		d.options[Options::OutputFile] = ArgMode::Optional;
 		d.options[Options::Backend] = ArgMode::Optional;
+		d.options[Options::Transform] = ArgMode::Optional;
 		d.options[Options::Optimizations] = ArgMode::Optional;
 		d.options[Options::Profile] = ArgMode::Optional;
 		d.options[Options::BlockSize] = ArgMode::Optional;
 		d.options[Options::Oversampling] = ArgMode::Optional;
+		break;
 	}
 
 	d.options[Options::Agent] = ArgMode::Optional;
+	d.options[Options::WorkingDirectory] = ArgMode::Optional;
 
 	return d;
 }
@@ -140,8 +145,12 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 		return { o, "--js:{filePath}", "The absolute or relative file path to the Javascript metadata file. If optional and ommitted, then it will be derived from the input file (`sibling.js`)." };
 	case Options::Oversampling:
 		return { o, "--oversample:{1|2|4|8|16}", "adds an oversampling stage before processing the signal. The output is then downsampled again for comparability" };
+	case Options::Transform:
+		return { o, "--wrap:{mono|poly|paramsN}", "wraps the code into a template instantiation with the given voice amount & adds parameter callbacks." };
 	case Options::Profile:
 		return { o, "--profile", "Enables profiling of the function call / process callback including average & max runtime durations" };
+	case Options::WorkingDirectory:
+		return { o, "--cwd:{path}", "Changes the working directory. Absolute paths are consumed as is, relative paths are constructed from the current CWD." };
 	case Options::Agent:
 		return { o, "--agent", "Enables JSON formatting of the output. Use this in agentic coding workflows." };
 	}
@@ -212,12 +221,23 @@ std::pair<bool, String> CommandLineRunner::getUriContent(const String& uri) cons
 	return { false, String() };
 }
 
-File CommandLineRunner::getFile(const String& path)
+File CommandLineRunner::getFile(const String& path) const
 {
 	if (File::isAbsolutePath(path))
 		return File(path);
 
 	auto f = File::getCurrentWorkingDirectory();
+
+	auto wd = getOption(Options::WorkingDirectory, "");
+
+	if (wd.isNotEmpty())
+	{
+		if (File::isAbsolutePath(wd))
+			f = File(wd);
+		else
+			f = f.getChildFile(wd);
+	}
+	
 	return f.getChildFile(path);
 }
 
@@ -418,6 +438,8 @@ int CommandLineRunner::compile()
 	options[Options::Backend] = "snob";
 
 	auto c = createCompiler();
+
+
 
 	ExportedMetadataProvider p(getChannelCount());
 
@@ -741,6 +763,17 @@ File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wild
 
 int CommandLineRunner::perform()
 {
+	if (hasOption(Options::WorkingDirectory))
+	{
+		auto cwd = getFile("");
+
+		if (!cwd.isDirectory())
+		{
+			logError("working directory " + cwd.getFullPathName() + " is not a directory");
+			return 1;
+		}
+	}
+
 	try
 	{
 		switch (selectedMode.action)
@@ -784,8 +817,11 @@ std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 	if (f.getFileExtension() == ".snob")
 		options[Options::Backend] = "snob";
 
-	return std::make_unique<CommandLineSession>(*this, uri, getOption(Options::Backend), getOptimizations());
+	auto c = std::make_unique<CommandLineSession>(*this, uri, getOption(Options::Backend), getOptimizations());
+	c->sm.setCodeTransformers(createTransformers());
+	return c;
 }
+
 
 std::unique_ptr<StockJavascriptRuntimeCallable> CommandLineRunner::createJavascriptEngine()
 {
@@ -934,24 +970,50 @@ std::map<int, String> CommandLineRunner::getTestNamesFromEnum() const
 	source.numChannels = 2;
 	source.code = getUriContent(f.getFullPathName()).second;
 
-	auto t = snex::Diagnostics::buildDiagnosticTree(source);
-
 	std::map<int, String> testNamesFromEnum;
 
-	if (auto unitTestEnum = t->getSubTreeWithId("unit_tests", true))
+	if (auto t = snex::Diagnostics::buildDiagnosticTree(source))
 	{
-		if (unitTestEnum->category == Identifier("enum"))
+		if (auto unitTestEnum = t->getSubTreeWithId("unit_tests", true))
 		{
-			for (auto v : *unitTestEnum)
+			if (unitTestEnum->category == Identifier("enum"))
 			{
-				auto enumId = v->id.toString();
-				auto enumValue = (int)v->data->getProperty("value");
-				testNamesFromEnum[enumValue] = "unit_tests::" + enumId;
+				for (auto v : *unitTestEnum)
+				{
+					auto enumId = v->id.toString();
+					auto enumValue = (int)v->data->getProperty("value");
+					testNamesFromEnum[enumValue] = "unit_tests::" + enumId;
+				}
 			}
 		}
 	}
 
 	return testNamesFromEnum;
+}
+
+CodeTransformer::List CommandLineRunner::createTransformers() const
+{
+	CodeTransformer::List transformers;
+
+	auto t = getOption(Options::Transform, "");
+
+	if (t.isNotEmpty())
+	{
+		auto instanceId = this->getFileFromOption(Options::InputFile).getFileNameWithoutExtension();
+		
+
+		bool polyWrap = t.upToFirstOccurrenceOf("|", false, false).trim() == "poly";
+		int numParameters = t.fromFirstOccurrenceOf("|params", false, false).getTrailingIntValue();
+
+		auto numVoices = polyWrap ? NUM_POLYPHONIC_VOICES : 1;
+
+		transformers.add(ScriptnodeCallbacks::createCodeTransformer(instanceId, numVoices, getChannelCount()));
+
+		if(numParameters > 0)
+			transformers.add(ScriptnodeCallbacks::createParameterTransformer(instanceId, numVoices, numParameters));
+	}
+
+	return transformers;
 }
 
 StringArray CommandLineRunner::getOptimizations() const

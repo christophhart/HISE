@@ -2,10 +2,14 @@
 
 <JUCERPROJECT id="SnMin1" name="snex_compiler" projectType="consoleapp" cppLanguageStandard="17"
               displaySplashScreen="0" reportAppUsage="0" splashScreenColour="Dark"
-              version="1.0.0" bundleIdentifier="com.hise.snex_compiler" includeBinaryInAppConfig="1"
+              version="4.9.7" bundleIdentifier="com.hise.snex_compiler" includeBinaryInAppConfig="1"
               companyCopyright="" jucerFormatVersion="1">
   <MAINGROUP id="V5l5vh" name="snex_compiler">
     <GROUP id="{AC16B56A-5346-1AB4-D4BD-30CF29DD2DFA}" name="Source">
+      <FILE id="SnSigC" name="snex_TestSignalGenerator.cpp" compile="0" resource="0"
+            file="Source/snex_TestSignalGenerator.cpp"/>
+      <FILE id="SnSigH" name="snex_TestSignalGenerator.h" compile="0" resource="0"
+            file="Source/snex_TestSignalGenerator.h"/>
       <FILE id="bZ3Z3T" name="Main.cpp" compile="1" resource="0" file="Source/Main.cpp"/>
       <FILE id="Sv9y7r" name="snex_CommandLineHelpers.cpp" compile="0" resource="0"
             file="Source/snex_CommandLineHelpers.cpp"/>

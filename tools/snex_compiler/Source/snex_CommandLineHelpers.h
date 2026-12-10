@@ -300,71 +300,9 @@ private:
 
 struct CommandLineSession : public ProcessorBase
 {
-	CommandLineSession(UriErrorLogger& logger_, UriLocation& fileUri_, const String& backend, const StringArray& optimizations):
-	  ProcessorBase(logger_, fileUri_),
-	  holder(dynamic_cast<SnexCallableObjectBase::Holder*>(&logger)),
-	  forcedBackend(Identifier("jit")),
-	  sm(optimizations)
-	{
-		jassert(holder != nullptr);
-		sm.registerFrontendBackend(*holder);
-		sm.registerCompilerBackends();
+	CommandLineSession(UriErrorLogger& logger_, UriLocation& fileUri_, const String& backend, const StringArray& optimizations);
 
-		currentState = UriError::Include;
-
-		if (backend.isNotEmpty())
-		{
-			auto bToUse = backend == "debug" ? "interpreter" : backend;
-
-			auto ok = sm.setForceBackend(Identifier(bToUse));
-
-			if (ok)
-				forcedBackend = Identifier(bToUse);
-
-			if (!ok)
-			{
-				logError("Can't resolve backend " + bToUse);
-				return;
-			}
-		}
-	}
-
-	bool compile(MetadataProviderBase& metadata)
-	{
-		auto code = logger.getUriContent(fileUri.uri);
-
-		if (!code.first)
-		{
-			logError("Can't load file " + fileUri.uri);
-			return false;
-		}
-
-		SnexCallableObjectBase::CreateData cd;
-		cd.owner = holder;
-		cd.rootDirectory = File::getCurrentWorkingDirectory();
-		cd.instanceId = "cli";
-		cd.uri = fileUri.uri;
-		
-		currentState = UriError::SourceType::Compilation;
-		
-		sm.rebuild();
-
-		auto callables = metadata.getCallables();
-
-		sm.setRuntimeCallables(callables);
-		auto ok = sm.addSourceToCompile({ "cli", fileUri }, code.second, metadata.getNumChannels());
-
-		auto collection = sm.createForAllBackends(cd, true);
-		selectedBackend = collection[forcedBackend];
-
-		for (auto e : sm.getErrorForBackend(forcedBackend))
-		{
-			e.errorMessage = getMessagePrefix() + ": " + e.errorMessage;
-			logger.logUriError(UriError::SourceType::Compilation, e);
-		}
-
-		return selectedBackend != nullptr;
-	}
+	bool compile(MetadataProviderBase& metadata);
 
 	String getMessagePrefix() const override { return "compiler"; }
 

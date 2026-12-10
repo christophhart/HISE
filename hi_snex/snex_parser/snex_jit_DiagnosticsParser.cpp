@@ -448,12 +448,15 @@ public:
 		{
 			try
 			{
+				TemplateParameter::List tp;
+
 				if (currentType == JitTokens::template_)
-					skipTemplateHeader();
-				else if (currentType == JitTokens::struct_ || currentType == JitTokens::class_)
-					parseNamedScope("struct");
+					tp = skipTemplateHeader();
+
+				if (currentType == JitTokens::struct_ || currentType == JitTokens::class_)
+					parseNamedScope("struct", tp);
 				else if (currentType == JitTokens::namespace_)
-					parseNamedScope("namespace");
+					parseNamedScope("namespace", {});
 				else if (currentType == JitTokens::using_)
 					parseUsingAlias();
 				else if (currentType == JitTokens::enum_)
@@ -463,7 +466,7 @@ public:
 				else if (parseVisibility())
 					continue;
 				else
-					parseDefinition();
+					parseDefinition(tp);
 			}
 			catch (const ParserHelpers::Error& e)
 			{
@@ -522,28 +525,42 @@ private:
 		return false;
 	}
 
-	void skipTemplateHeader()
+	
+	TemplateParameter::List skipTemplateHeader()
 	{
+		TemplateParameter::List tp;
+
 		skip();
 		if (!matchIf(JitTokens::lessThan))
-			return;
+			return tp;
 
 		int depth = 1;
 		while (depth > 0 && !isEOF())
 		{
-			if (depth == 1 && currentType == JitTokens::int_)
+			if (depth == 1)
 			{
-				skip();
-				if (currentType == JitTokens::identifier)
+				if (currentType == JitTokens::int_ || currentType == JitTokens::typename_)
 				{
-					auto id = handler->getCurrentNamespaceIdentifier().getChildId(parseIdentifier());
-					if (handler->getSymbolType(id) == NamespaceHandler::Unknown)
+					auto isInt = currentType == JitTokens::int_;
+
+					skip();
+					if (currentType == JitTokens::identifier)
 					{
-						// Editor-only fallback; do not instantiate the enclosing template.
-						handler->addSymbol(id, TypeInfo(Types::ID::Integer), NamespaceHandler::Constant, {});
-						handler->addConstant(id, VariableStorage(Types::ID::Integer, 1));
+						auto id = handler->getCurrentNamespaceIdentifier().getChildId(parseIdentifier());
+						if (handler->getSymbolType(id) == NamespaceHandler::Unknown)
+						{
+							// Editor-only fallback; do not instantiate the enclosing template.
+							handler->addSymbol(id, TypeInfo(Types::ID::Integer), NamespaceHandler::Constant, {});
+							handler->addConstant(id, VariableStorage(Types::ID::Integer, 1));
+						}
+
+						if (isInt)
+							tp.add(TemplateParameter(id, 0, false));
+						else
+							tp.add(TemplateParameter(id, TypeInfo()));
+
+						continue;
 					}
-					continue;
 				}
 			}
 			if (currentType == JitTokens::lessThan)
@@ -552,6 +569,8 @@ private:
 				--depth;
 			skip();
 		}
+
+		return tp;
 	}
 
 	void parseEnum()
@@ -658,7 +677,7 @@ private:
 		matchIf(JitTokens::semicolon);
 	}
 
-	void parseNamedScope(const Identifier& category)
+	void parseNamedScope(const Identifier& category, const TemplateParameter::List& tp)
 	{
 		const auto start = getLocation();
 		const bool isClass = currentType == JitTokens::class_;
@@ -718,6 +737,10 @@ private:
 		const bool nestedInStruct = currentScope->category == Identifier("struct") && !visibilityStack.isEmpty();
 		const auto visibility = nestedInStruct ? visibilityStack.getLast() : NamespaceHandler::Visibility::Public;
 		currentScope = new hise::UriLocationTree(currentScope);
+
+		for (auto t : tp)
+			createTemplateNode(currentScope, t);
+
 		currentScope->fillLocation(start);
 		currentScope->setTokenLocation(nameLocation);
 		if (nestedInStruct)
@@ -729,7 +752,17 @@ private:
 		if (category == Identifier("struct"))
 			visibilityStack.add(isClass ? NamespaceHandler::Visibility::Private :
 				NamespaceHandler::Visibility::Public);
+
 		namespaceScopes.add(new NamespaceHandler::ScopedNamespaceSetter(*handler, name));
+	}
+
+	UriLocationTree::Ptr createTemplateNode(UriLocationTree* p, const TemplateParameter& t)
+	{
+		auto templateNode = new hise::UriLocationTree(p);
+		templateNode->category = "template-parameter";
+		templateNode->id = t.argumentId.id;
+		templateNode->data->setProperty("isIntegerParameter", t.t == TemplateParameter::IntegerTemplateArgument);
+		return templateNode;
 	}
 
 	void parseScope()
@@ -801,7 +834,7 @@ private:
 		matchIf(JitTokens::comma);
 	}
 
-	void parseDefinition()
+	void parseDefinition(const TemplateParameter::List& tp)
 	{
 		const auto start = getLocation();
 		const bool isStatic = currentType == JitTokens::static_;
@@ -828,6 +861,10 @@ private:
 			functionScope->setTokenLocation(tokenLocation);
 			functionScope->id = id;
 			functionScope->category = "function";
+
+			for (auto t : tp)
+				createTemplateNode(functionScope, t);
+
 			Helpers::setTypeInfo(*functionScope, type, true);
 			functionScope->data->setProperty("isStatic", isStatic);
 			if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
@@ -1300,20 +1337,35 @@ Diagnostics::Report::Ptr Diagnostics::createReport(const Source& s)
 	auto libraries = SnexObjectDatabase::parseIncludes(compiler, s.numChannels, s.code, false);
 	Types::SnexObjectDatabase::registerObjects(compiler, s.numChannels, libraries);
 
-	Preprocessor pp(s.code);
-	pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
-	auto code = pp.process();
+	try
+	{
+		Preprocessor pp(s.code);
+		pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
+		auto code = pp.process();
 
-	Parser parser(compiler, s.code, code);
-	auto tree = parser.parseDefinitions();
-	resolveAutoTypes(tree, s.code);
+		Parser parser(compiler, s.code, code);
+		auto tree = parser.parseDefinitions();
+		resolveAutoTypes(tree, s.code);
 
-	r->rootScope = tree;
-	r->typeList = compiler.getNamespaceHandler().getComplexTypeList();
-	r->errors = parser.getErrors();
-	r->status = Report::Status::RootTreeParsed;
+		r->rootScope = tree;
+		r->typeList = compiler.getNamespaceHandler().getComplexTypeList();
+		r->errors = parser.getErrors();
+		r->status = Report::Status::RootTreeParsed;
 
-	return r;
+		return r;
+	}
+	catch (ParserHelpers::Error& e)
+	{
+		auto ue = UriError::fail(e.errorMessage);
+		ue.fillLocation(s.baseLocation);
+		ue.line = e.location.calculateLineNumber();
+		ue.charIndex = e.location.location - e.location.program;
+		ue.col = e.location.calculateColNumber();
+		r->errors.add(ue);
+		r->status = Report::Status::Unprocessed;
+		return r;
+	}
+	
 }
 
 Array<Diagnostics::Symbol> Diagnostics::resolveDiagnosticSymbols(const UriLocationTree::Ptr& tree, const UriLocation& cursor, const String& expression)

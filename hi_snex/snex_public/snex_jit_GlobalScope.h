@@ -190,10 +190,8 @@ public:
 
 	void registerFunctionsToNamespaceHandler(NamespaceHandler& handler);
 
-	void registerCodeTransformer(CodeTransformer* f);
-
-	/** Move per-compilation transformers in or out while no compiler uses this scope. */
-	void swapCodeTransformers(OwnedArray<CodeTransformer>& other);
+	void clearCodeTransformers() { transformers.clear(); }
+	void registerCodeTransformer(CodeTransformer::Ptr f);
 
 	void transformCode(Compiler& c, String& p);
 
@@ -366,7 +364,7 @@ private:
 
 	struct RuntimeCallableFunctionClass;
 
-	OwnedArray<CodeTransformer> transformers;
+	CodeTransformer::List transformers;
 
 	void handleAsyncUpdate();
 	void publishUriLog(const String& message);

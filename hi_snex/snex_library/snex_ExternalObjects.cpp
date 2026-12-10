@@ -486,7 +486,7 @@ ComplexType::Ptr ExternalFunctionJIT::createComplexType(Compiler& c, const Ident
 
 
 
-CodeTransformer* ScriptnodeCallbacks::createParameterTransformer(const String& instanceTypeId, int numVoices, int numParameters)
+CodeTransformer::Ptr ScriptnodeCallbacks::createParameterTransformer(const String& instanceTypeId, int numVoices, int numParameters)
 {
 	struct ParameterTransformer : public FreeFunctionAnnotator
 	{
@@ -513,7 +513,7 @@ CodeTransformer* ScriptnodeCallbacks::createParameterTransformer(const String& i
 	return new ParameterTransformer(instanceTypeId, numVoices, numParameters);
 }
 
-CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instanceTypeId, int numVoices, int numChannels,
+CodeTransformer::Ptr ScriptnodeCallbacks::createCodeTransformer(const String& instanceTypeId, int numVoices, int numChannels,
 	const Array<ID>& allowedCallbacks)
 {
 	struct CallbackTransformer : public FreeFunctionAnnotator
@@ -531,6 +531,16 @@ CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instan
 		{
 			if (auto firstParameter = pf->getChild(0))
 			{
+				if (firstParameter->category == Identifier("template-parameter"))
+				{
+					auto isInt = (bool)firstParameter->data->getProperty("isIntegerParameter");
+
+					if (isInt)
+						return LibraryNodeBase::ChannelConfig::StereoMono;
+					else
+						return LibraryNodeBase::ChannelConfig::All;
+				}
+
 				auto ptr = dynamic_cast<ComplexType*>(firstParameter->data->getProperty("typeInfo").getObject());
 
 				if (auto sp = dynamic_cast<SpanType*>(ptr))
@@ -553,14 +563,17 @@ CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instan
 					if (st->id.id == Identifier("ProcessDataDyn"))
 						return LibraryNodeBase::ChannelConfig::Dynamic;
 
-					auto nc = st->getTemplateInstanceParameters()[0].constant;
+					if (st->id.id == Identifier("ProcessData"))
+					{
+						auto nc = st->getTemplateInstanceParameters()[0].constant;
 
-					if (nc == 1)
-						return LibraryNodeBase::ChannelConfig::Mono;
-					if (nc == 2)
-						return LibraryNodeBase::ChannelConfig::Stereo;
+						if (nc == 1)
+							return LibraryNodeBase::ChannelConfig::Mono;
+						if (nc == 2)
+							return LibraryNodeBase::ChannelConfig::Stereo;
 
-					return LibraryNodeBase::ChannelConfig::Dynamic;
+						return LibraryNodeBase::ChannelConfig::Dynamic;
+					}
 				}
 			}
 
@@ -607,13 +620,30 @@ CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instan
 
 				if (id == ProcessFrameFunction || id == ProcessFunction)
 				{
-					for (int channel = 1; channel <= numChannels; channel++)
+					auto mask = id == ProcessFrameFunction ? frameChannelConfig : processChannelConfig;
+
+					if (mask & (int)LibraryNodeBase::ChannelConfig::Mono)
 					{
 						TemplateExpandData td;
-						td.function = getPrototype(&c, id, channel);
+						td.function = getPrototype(&c, id, 1);
 						td.includeTemplateParameter = false;
-						td.templateConstants = { channel };
+						td.templateConstants = { 1 };
 						templatedFunctions.add(td);
+					}
+
+					if (mask & (int)LibraryNodeBase::ChannelConfig::Stereo)
+					{
+						TemplateExpandData td;
+						td.function = getPrototype(&c, id, 2);
+						td.includeTemplateParameter = false;
+						td.templateConstants = { 2 };
+						templatedFunctions.add(td);
+					}
+
+					if (mask & (int)LibraryNodeBase::ChannelConfig::Dynamic)
+					{
+						fData = getPrototype(&c, id, -1);
+						freeFunctions.add(fData);
 					}
 				}
 				else
@@ -631,21 +661,6 @@ CodeTransformer* ScriptnodeCallbacks::createCodeTransformer(const String& instan
 	};
 
 	return new CallbackTransformer(instanceTypeId, numVoices, numChannels, allowedCallbacks);
-}
-
-FunctionData ScriptnodeCallbacks::resolveChannelCallback(const JitObject& object, ID callback,
-	int currentChannels, int compiledCapacity)
-{
-	if (currentChannels < 1 || currentChannels > compiledCapacity || !object)
-		return {};
-
-	if (callback == ProcessFunction)
-		return object[Identifier("process" + String(currentChannels))];
-
-	if (callback == ProcessFrameFunction)
-		return object[Identifier("processFrame" + String(currentChannels))];
-
-	return {};
 }
 
 ScriptnodeCallbacks::ID ScriptnodeCallbacks::getCallbackId(const NamespacedIdentifier& p)

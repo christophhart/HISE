@@ -59,6 +59,7 @@ struct PortableMirSnexObject : public SnexCallableObjectBase
 		void registerTypes() override;
 
 		Result addSourceToCompile(const UriLocation::WithExpression& baseLocation, const String& source, int numChannels);
+		void setCodeTransformers(const jit::CodeTransformer::List& list) { transformers = list; }
 
 		std::pair<bool, String> createCppCode(const UriLocation::WithExpression& url) const override;
 
@@ -79,6 +80,7 @@ struct PortableMirSnexObject : public SnexCallableObjectBase
 		};
 
 		ReferenceCountedArray<Item> snobItems;
+		jit::CodeTransformer::List transformers;
 	};
 
 	MemoryBlock getSnobData() const { return snobData; }

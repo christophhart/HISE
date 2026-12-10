@@ -476,7 +476,11 @@ struct Statement::OpFunctions
 			static VariableStorage toEventData(const Args& a)
 			{
 				auto d = get(a).toEventData();
-				return block(reinterpret_cast<float*>(d.begin()), d.size());
+
+				if(d.begin() != nullptr)
+					return block(reinterpret_cast<float*>(d.begin()), d.size());
+
+				return block();
 			}
 
 			static VariableStorage begin(const Args& a) { return get(a).begin(); }

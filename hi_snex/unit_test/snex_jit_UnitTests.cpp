@@ -766,6 +766,58 @@ public:
 		expectBackendParity(simple_test2);
  		expectSameResult(simple_test2, "main", 13, { var(4) });
 
+		/** Setup: Shared callback and parameter transformers on all meta-factory backends.
+		 *  Scenario: Compile one template node for JIT, interpreter and SNOB.
+		 *  Expected: Every backend exposes the wrapped channel and parameter functions.
+		 */
+		beginTest("Meta factory shares code transformers across backends");
+		{
+			SnexMetaFactory transformed({});
+			transformed.registerCompilerBackends();
+			CodeTransformer::List transforms;
+			transforms.add(ScriptnodeCallbacks::createCodeTransformer("WrappedNode", 1, 2));
+			transforms.add(ScriptnodeCallbacks::createParameterTransformer("WrappedNode", 1, 3));
+			transformed.setCodeTransformers(transforms);
+
+			const String code = R"(
+				template <int NV> struct WrappedNode
+				{
+					void reset() {}
+					void prepare(PrepareSpecs ps) {}
+					void handleHiseEvent(HiseEvent& e) {}
+					template <int C> void process(ProcessData<C>& d) {}
+					template <int C> void processFrame(span<float, C>& d) {}
+					template <int P> void setParameter(double value) {}
+				};
+			)";
+			{
+				GlobalScope probeScope;
+				for (auto transformer : transforms)
+					probeScope.registerCodeTransformer(transformer);
+				Compiler probeCompiler(probeScope);
+				String transformedCode = code;
+				probeScope.transformCode(probeCompiler, transformedCode);
+				expect(transformedCode.indexOf("void process(") != transformedCode.lastIndexOf("void process("),
+				       "overloaded process wrappers generated");
+				expect(transformedCode.indexOf("void processFrame(") != transformedCode.lastIndexOf("void processFrame("),
+				       "overloaded processFrame wrappers generated");
+			}
+			auto wrapped = compileBackends(transformed, "wrapped_node", code);
+			expectNoBackendError(transformed);
+			expectEquals<int>(wrapped.size(), 3);
+			for (const auto& backend : wrapped)
+			{
+				SnexCallableObjectBase::CallWrapper wrapper;
+				wrapper.setObject(backend.second);
+				int index = -1;
+				int numArgs = 0;
+				expect(wrapper.getIndexAndNumArgsForSnexFunction("setParameter2", index, numArgs),
+				       backend.first.toString() + " parameter callback");
+				expectEquals(wrapper.getChannelConfigMask(), 3,
+				             backend.first.toString() + " channel callbacks");
+			}
+		}
+
 		{
 			String code;
 			String nl = "\n";
@@ -1111,7 +1163,6 @@ public:
 	void runTest() override
 	{
 		testCppExporter();
-		return;
 
 		try {
 		if (group != Group::Integration)
@@ -1935,11 +1986,11 @@ public:
 			s.transformCode(c, code);
 
 			expect(code.contains("MyNode<128> instance;"));
-			expect(code.contains("void process1(ProcessData<1>& data)"));
-			expect(code.contains("void process2(ProcessData<2>& data)"));
+			expect(code.contains("void process(ProcessData<1>& data)"));
+			expect(code.contains("void process(ProcessData<2>& data)"));
 			expect(code.contains("instance.process(data)"));
-			expect(code.contains("void processFrame1(span<float, 1>& frame)"));
-			expect(code.contains("void processFrame2(span<float, 2>& frame)"));
+			expect(code.contains("void processFrame(span<float, 1>& frame)"));
+			expect(code.contains("void processFrame(span<float, 2>& frame)"));
 			expect(code.contains("instance.processFrame(frame)"));
 			expect(code.contains("instance.setExternalData("));
 
@@ -2014,8 +2065,8 @@ public:
 
 			GlobalScope s;
 
-			auto n = dynamic_cast<FreeFunctionAnnotator*>(ScriptnodeCallbacks::createParameterTransformer("MyObj", 128, 4));
-
+			auto pn = ScriptnodeCallbacks::createParameterTransformer("MyObj", 128, 4);
+			auto n = dynamic_cast<FreeFunctionAnnotator*>(pn.get());
 			// add a getter for the test;
 			n->freeFunctions.add(FunctionData::createWithoutParameters<double>("getValue"));
 
@@ -2333,7 +2384,8 @@ public:
 		{
 			beginTest(useTemplates ? "Generated template channel wrappers" : "Generated overload channel wrappers");
 
-			String code = "template <int NV> struct MyNode { int value = 0; ";
+			String code = "template <int NV> struct MyNode { int value = 0; "
+				"void reset() {} void prepare(PrepareSpecs ps) {} void handleHiseEvent(HiseEvent& e) {} ";
 			if (useTemplates)
 			{
 				code << "template <int C> void process(ProcessData<C>& data) { value += C; } ";
@@ -2362,30 +2414,176 @@ public:
 
 			auto& interpreted = objects.first;
 			auto& compiled = objects.second;
-			auto process1 = ScriptnodeCallbacks::resolveChannelCallback(compiled,
-				ScriptnodeCallbacks::ProcessFunction, 1, 2);
-			auto process2 = ScriptnodeCallbacks::resolveChannelCallback(interpreted,
-				ScriptnodeCallbacks::ProcessFunction, 2, 2);
-			auto frame1 = ScriptnodeCallbacks::resolveChannelCallback(compiled,
-				ScriptnodeCallbacks::ProcessFrameFunction, 1, 2);
-			auto frame2 = ScriptnodeCallbacks::resolveChannelCallback(interpreted,
-				ScriptnodeCallbacks::ProcessFrameFunction, 2, 2);
-			expect(process1.isResolved() && process2.isResolved());
-			expect(frame1.isResolved() && frame2.isResolved());
-			expect(!ScriptnodeCallbacks::resolveChannelCallback(compiled,
-				ScriptnodeCallbacks::ProcessFunction, 3, 2).isResolved());
-			expect(!ScriptnodeCallbacks::resolveChannelCallback(compiled,
-				ScriptnodeCallbacks::ProcessFunction, 0, 2).isResolved());
+			using FC = SnexCallableObjectBase::FunctionCollection;
+			using Prototypes = scriptnode::SnexCallableObjectNode::prototypes;
+			FC compiledCallbacks, interpretedCallbacks;
+			auto jitResult = compiled.initialiseScriptnodeFunctions(compiledCallbacks);
+			auto interpreterResult = interpreted.initialiseScriptnodeFunctions(interpretedCallbacks);
+			expect(jitResult.wasOk(), jitResult.getErrorMessage());
+			expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
+			expectEquals(compiledCallbacks.getChannelConfig(), 3);
+			expectEquals(interpretedCallbacks.getChannelConfig(), 3);
 			expect(compiled.getVariablePtr<int>("instance") == interpreted.getVariablePtr<int>("instance"));
+
+			auto frame1 = compiledCallbacks.functions[(int)FC::CallbackSlot::processFrame1];
+			auto frame2 = interpretedCallbacks.functions[(int)FC::CallbackSlot::processFrame2];
+			if (frame1.second == nullptr || frame2.second == nullptr)
+				continue;
 
 			span<float, 1> mono = { 0.0f };
 			span<float, 2> stereo = { 0.0f, 0.0f };
 			compiled["setParameter1"].callVoid(6.0);
-			frame1.callVoid(&mono);
-			frame2.callVoid(&stereo);
+			if (frame1.first != nullptr)
+				((Prototypes::processFrame1_obj)frame1.second)(frame1.first, &mono);
+			else
+				((Prototypes::processFrame1)frame1.second)(&mono);
+			if (frame2.first != nullptr)
+				((Prototypes::processFrame2_obj)frame2.second)(frame2.first, &stereo);
+			else
+				((Prototypes::processFrame2)frame2.second)(&stereo);
 			expectWithinAbsoluteError(mono[0], 8.0f, 0.0001f);
 			expectWithinAbsoluteError(stereo[0], 10.0f, 0.0001f);
 			expectEquals(*compiled.getVariablePtr<int>("instance"), 10);
+		}
+
+		/** Setup: Fixed, dynamic and templated process and frame methods in every channel-mask combination.
+		 *  Scenario: Transform each source and compile it for MIR and interpreter backends.
+		 *  Expected: Only channel configurations supported by both callbacks are exposed.
+		 */
+		struct ChannelCase
+		{
+			const char* name;
+			const char* process;
+			const char* frame;
+			int mask;
+		};
+
+		const ChannelCase cases[] = {
+			{ "fixed mono", "void process(ProcessData<1>& d) {}", "void processFrame(span<float, 1>& d) {}", 1 },
+			{ "fixed stereo", "void process(ProcessData<2>& d) {}", "void processFrame(span<float, 2>& d) {}", 2 },
+			{ "fixed dynamic", "void process(ProcessDataDyn& d) {}", "void processFrame(dyn<float>& d) {}", 4 },
+			{ "fixed mono and stereo",
+			  "void process(ProcessData<1>& d) {} void process(ProcessData<2>& d) {}",
+			  "void processFrame(span<float, 1>& d) {} void processFrame(span<float, 2>& d) {}", 3 },
+			{ "fixed mono and dynamic",
+			  "void process(ProcessData<1>& d) {} void process(ProcessDataDyn& d) {}",
+			  "void processFrame(span<float, 1>& d) {} void processFrame(dyn<float>& d) {}", 5 },
+			{ "fixed all",
+			  "void process(ProcessData<1>& d) {} void process(ProcessData<2>& d) {} "
+			  "void process(ProcessDataDyn& d) {}",
+			  "void processFrame(span<float, 1>& d) {} void processFrame(span<float, 2>& d) {} "
+			  "void processFrame(dyn<float>& d) {}", 7 },
+			{ "integer template", "template <int C> void process(ProcessData<C>& d) {}",
+			  "template <int C> void processFrame(span<float, C>& d) {}", 3 },
+			{ "type template", "template <typename T> void process(T& d) {}",
+			  "template <typename T> void processFrame(T& d) {}", 7 },
+			{ "type process and integer frame", "template <typename T> void process(T& d) {}",
+			  "template <int C> void processFrame(span<float, C>& d) {}", 3 },
+			{ "fixed mono process and stereo frame", "void process(ProcessData<1>& d) {}",
+			  "void processFrame(span<float, 2>& d) {}", 0 }
+		};
+
+		for (const auto& test : cases)
+		{
+			beginTest(String("Channel wrappers: ") + test.name);
+			String source = "template <int NV> struct ChannelNode { "
+				"void reset() {} void prepare(PrepareSpecs ps) {} void handleHiseEvent(HiseEvent& e) {} ";
+			source << test.process << " " << test.frame << " };";
+
+			GlobalScope scope;
+			scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("ChannelNode", 1, 2));
+			Compiler compiler(scope);
+			auto objects = compiler.compileJitAndInterpreter(source);
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (!objects.first || !objects.second)
+				continue;
+
+			using FC = SnexCallableObjectBase::FunctionCollection;
+			FC jitCallbacks, interpreterCallbacks;
+			auto jitResult = objects.second.initialiseScriptnodeFunctions(jitCallbacks);
+			auto interpreterResult = objects.first.initialiseScriptnodeFunctions(interpreterCallbacks);
+			if (test.mask != 0)
+			{
+				expect(jitResult.wasOk(), jitResult.getErrorMessage());
+				expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
+			}
+			else
+			{
+				expect(jitResult.failed());
+				expect(interpreterResult.failed());
+			}
+			expectEquals(jitCallbacks.getChannelConfig(), test.mask, "MIR channel mask");
+			expectEquals(interpreterCallbacks.getChannelConfig(), test.mask, "interpreter channel mask");
+		}
+
+		/** Setup: Each process signature paired with every processFrame signature.
+		 *  Scenario: Compile the full fixed/dynamic/template channel-mask cross product.
+		 *  Expected: JIT and interpreter expose exactly the intersection of the two masks.
+		 */
+		struct ChannelFamily
+		{
+			const char* name;
+			const char* process;
+			const char* frame;
+			int mask;
+		};
+
+		const ChannelFamily families[] = {
+			{ "none", "", "", 0 },
+			{ "mono", "void process(ProcessData<1>& d) {}", "void processFrame(span<float, 1>& d) {}", 1 },
+			{ "stereo", "void process(ProcessData<2>& d) {}", "void processFrame(span<float, 2>& d) {}", 2 },
+			{ "dynamic", "void process(ProcessDataDyn& d) {}", "void processFrame(dyn<float>& d) {}", 4 },
+			{ "mono+stereo", "void process(ProcessData<1>& d) {} void process(ProcessData<2>& d) {}",
+			  "void processFrame(span<float, 1>& d) {} void processFrame(span<float, 2>& d) {}", 3 },
+			{ "mono+dynamic", "void process(ProcessData<1>& d) {} void process(ProcessDataDyn& d) {}",
+			  "void processFrame(span<float, 1>& d) {} void processFrame(dyn<float>& d) {}", 5 },
+			{ "stereo+dynamic", "void process(ProcessData<2>& d) {} void process(ProcessDataDyn& d) {}",
+			  "void processFrame(span<float, 2>& d) {} void processFrame(dyn<float>& d) {}", 6 },
+			{ "all", "void process(ProcessData<1>& d) {} void process(ProcessData<2>& d) {} "
+			  "void process(ProcessDataDyn& d) {}",
+			  "void processFrame(span<float, 1>& d) {} void processFrame(span<float, 2>& d) {} "
+			  "void processFrame(dyn<float>& d) {}", 7 },
+			{ "integer template", "template <int C> void process(ProcessData<C>& d) {}",
+			  "template <int C> void processFrame(span<float, C>& d) {}", 3 },
+			{ "type template", "template <typename T> void process(T& d) {}",
+			  "template <typename T> void processFrame(T& d) {}", 7 }
+		};
+
+		for (const auto& processFamily : families)
+		{
+			for (const auto& frameFamily : families)
+			{
+				beginTest(String("Channel mask matrix: ") + processFamily.name + " / " + frameFamily.name);
+				String source = "template <int NV> struct MatrixNode { "
+					"void reset() {} void prepare(PrepareSpecs ps) {} void handleHiseEvent(HiseEvent& e) {} ";
+				source << processFamily.process << " " << frameFamily.frame << " };";
+
+				GlobalScope scope;
+				scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("MatrixNode", 1, 2));
+				Compiler compiler(scope);
+				auto objects = compiler.compileJitAndInterpreter(source);
+				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+				if (!objects.first || !objects.second)
+					continue;
+
+				using FC = SnexCallableObjectBase::FunctionCollection;
+				FC jitCallbacks, interpreterCallbacks;
+				auto jitResult = objects.second.initialiseScriptnodeFunctions(jitCallbacks);
+				auto interpreterResult = objects.first.initialiseScriptnodeFunctions(interpreterCallbacks);
+				const int expectedMask = processFamily.mask & frameFamily.mask;
+				if (expectedMask != 0)
+				{
+					expect(jitResult.wasOk(), jitResult.getErrorMessage());
+					expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
+				}
+				else if (processFamily.mask != 0 || frameFamily.mask != 0)
+				{
+					expect(jitResult.failed(), "MIR rejects unmatched callbacks");
+					expect(interpreterResult.failed(), "interpreter rejects unmatched callbacks");
+				}
+				expectEquals(jitCallbacks.getChannelConfig(), expectedMask, "MIR channel mask");
+				expectEquals(interpreterCallbacks.getChannelConfig(), expectedMask, "interpreter channel mask");
+			}
 		}
 
 		beginTest("Oscillator callback selection excludes generic channel wrappers");
@@ -2415,8 +2613,6 @@ public:
 			{
 				expect(objects.first["prepare"].isResolved());
 				expect(objects.second["prepare"].isResolved());
-				expect(!objects.first["process1"].isResolved());
-				expect(!objects.second["process2"].isResolved());
 				OscProcessData data;
 				objects.second["process"].callVoid(&data);
 				objects.first["process"].callVoid(&data);
@@ -2460,6 +2656,10 @@ public:
 	template <int NV> struct SessionNode
 	{
 		int value = 0;
+		void reset() {}
+		void prepare(PrepareSpecs ps) {}
+		void handleHiseEvent(HiseEvent& e) {}
+		template <int C> void process(ProcessData<C>& data) {}
 		template <int C> void processFrame(span<float, C>& data)
 		{
 			value += C;
@@ -2477,71 +2677,34 @@ public:
 			return;
 
 		auto compileCount = Compiler::compileCount;
+		scriptnode::SnexCallableObjectNode node;
+		node.setObject(session);
+		PrepareSpecs ps;
+		ps.sampleRate = 44100.0;
+		ps.blockSize = 64;
+		ps.numChannels = 2;
+		node.prepare(ps);
+		expectEquals(node.getChannelConfigMask(), 3);
+
 		span<float, 1> mono = { 0.0f };
 		span<float, 2> stereo = { 0.0f, 0.0f };
-		auto first = ScriptnodeCallbacks::resolveChannelCallback(session->getObject(),
-			ScriptnodeCallbacks::ProcessFrameFunction, 1, 2);
-		expect(first.isResolved());
-		if (!first.isResolved())
-			return;
-		first.callVoid(&mono);
+		node.processFrame(mono);
 
 		session->setUseInterpreter(true);
-		auto second = ScriptnodeCallbacks::resolveChannelCallback(session->getObject(),
-			ScriptnodeCallbacks::ProcessFrameFunction, 2, 2);
-		expect(second.isResolved());
-		if (!second.isResolved())
-			return;
-		second.callVoid(&stereo);
+		node.processFrame(stereo);
 		expectWithinAbsoluteError(mono[0], 1.0f, 0.0001f);
 		expectWithinAbsoluteError(stereo[0], 3.0f, 0.0001f);
 
 		session->setUseInterpreter(false);
-		auto third = ScriptnodeCallbacks::resolveChannelCallback(session->getObject(),
-			ScriptnodeCallbacks::ProcessFrameFunction, 2, 2);
-		expect(third.isResolved());
-		if (third.isResolved())
-		{
-			third.callVoid(&stereo);
-			expectWithinAbsoluteError(stereo[0], 5.0f, 0.0001f);
-		}
+		node.processFrame(stereo);
+		expectWithinAbsoluteError(stereo[0], 5.0f, 0.0001f);
 		expectEquals(Compiler::compileCount, compileCount);
 
-		beginTest("SnexSession grows channel capacity with an immutable compile request");
-		auto rejected = session->compile(source.toString(), 3, {});
-		expect(rejected.failed());
-		expectEquals(session->getNumChannels(), 2);
-		expectEquals(Compiler::compileCount, compileCount);
-		expect(third.isResolved());
-
-		auto result = session->compile(source.toString(), 3, [](GlobalScope& scope)
-		{
-			scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("SessionNode", 1, 3));
-		});
-		expect(result.wasOk(), result.getErrorMessage());
-		expectEquals(session->getNumChannels(), 3);
-		expectEquals(Compiler::compileCount, compileCount + 1);
-		auto frame3 = ScriptnodeCallbacks::resolveChannelCallback(session->getObject(),
-			ScriptnodeCallbacks::ProcessFrameFunction, 3, session->getNumChannels());
-		expect(frame3.isResolved());
-		if (frame3.isResolved())
-		{
-			span<float, 3> three = { 0.0f };
-			frame3.callVoid(&three);
-			expectWithinAbsoluteError(three[0], 3.0f, 0.0001f);
-		}
-
-		beginTest("Failed capacity growth restores the previous session transformers");
-		auto failed = session->compile("int broken = ;", 4, [](GlobalScope& scope)
-		{
-			scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("SessionNode", 1, 4));
-		});
-		expect(failed.failed());
-		expectEquals(session->getNumChannels(), 3);
+		beginTest("SnexSession retains transformers across recompilation");
 		expect(session->compileFromSource().wasOk(), session->getLastResult().getErrorMessage());
-		expectEquals(session->getNumChannels(), 3);
-		expect(ScriptnodeCallbacks::resolveChannelCallback(session->getObject(),
-			ScriptnodeCallbacks::ProcessFrameFunction, 3, session->getNumChannels()).isResolved());
+		expectEquals(session->getNumChannels(), 2);
+		node.prepare(ps);
+		expectEquals(node.getChannelConfigMask(), 3);
 #endif
 	}
 

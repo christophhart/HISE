@@ -248,40 +248,19 @@ Result SnexSession::compileFromSource()
 
 Result SnexSession::compile(const String& sourceSnapshot)
 {
-	return compile(sourceSnapshot, getNumChannels(), {});
-}
-
-Result SnexSession::compile(const String& sourceSnapshot, int maximumChannels,
-	const std::function<void(jit::GlobalScope&)>& configureTransforms)
-{
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Compilation);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Diagnostics);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Runtime);
 	scope.clearDebugMessages();
 
-	if (maximumChannels < 1 || (maximumChannels != getNumChannels() && !configureTransforms))
-	{
-		lastResult = Result::fail("A channel-capacity change requires new code transformers");
-		reportCompilationError(lastResult.getErrorMessage());
-		return lastResult;
-	}
-
-	OwnedArray<jit::CodeTransformer> previousTransformers;
-	if (configureTransforms)
-	{
-		scope.swapCodeTransformers(previousTransformers);
-		configureTransforms(scope);
-	}
-
 	jit::Compiler compiler(scope);
 	compiler.setUseInterpreter(isUsingInterpreter());
 	compiler.setUriErrorLogger(&errorProvider, getBaseLocation());
 	
-
 	try
 	{
-		auto libraries = SnexObjectDatabase::parseIncludes(compiler, maximumChannels, sourceSnapshot, true);
-		Types::SnexObjectDatabase::registerObjects(compiler, maximumChannels, libraries);
+		auto libraries = SnexObjectDatabase::parseIncludes(compiler, numChannels, sourceSnapshot, true);
+		Types::SnexObjectDatabase::registerObjects(compiler, numChannels, libraries);
 	}
 	catch (UriError& e)
 	{
@@ -323,7 +302,6 @@ Result SnexSession::compile(const String& sourceSnapshot, int maximumChannels,
 
 	if (lastResult.wasOk())
 	{
-		numChannels = maximumChannels;
 		jit::ComplexType::Ptr compiledClass;
 		auto instanceId = source->getInstanceId();
 
@@ -359,9 +337,6 @@ Result SnexSession::compile(const String& sourceSnapshot, int maximumChannels,
 	}
 	else
 	{
-		if (configureTransforms)
-			scope.swapCodeTransformers(previousTransformers);
-
 		bool hasCompilerError = false;
 
 		for (const auto& entry : errorProvider.getErrorList(hise::UriError::Compilation))
@@ -690,11 +665,12 @@ void SnexSession::Factory::registerTypes()
 		auto interpreter = useInterpreter;
 		auto opt = optimizations;
 
-		this->items.push_back([si, interpreter, opt](const SnexCallableObjectBase::CreateData& cd)
+		auto transforms = transformers;
+		this->items.push_back([si, interpreter, opt, transforms](const SnexCallableObjectBase::CreateData& cd)
 		{
 			SnexCallableObjectBase::Ptr p;
 
-			if (auto session = si->create(cd))
+			if (auto session = si->create(cd, transforms))
 			{
 				session->setOverrideOptimizations(opt);
 				session->setUseInterpreter(interpreter);
@@ -706,14 +682,18 @@ void SnexSession::Factory::registerTypes()
 	}
 }
 
-SnexSession::Ptr SnexSession::Factory::SessionItem::create(const SnexCallableObjectBase::CreateData& cd)
+SnexSession::Ptr SnexSession::Factory::SessionItem::create(const SnexCallableObjectBase::CreateData& cd,
+	const jit::CodeTransformer::List& transformers)
 {
 	if (cd.uri == baseLocation.second.uri &&
 		cd.instanceId == baseLocation.first)
 	{
 		std::unique_ptr<SnexSession::CodeProvider> cp;
 		cp.reset(new SnexSession::ValueCodeProvider(v, baseLocation.second.uri, baseLocation.first));
-		return new SnexSession(baseLocation.second.processorId, std::move(cp), numChannels);
+		auto session = SnexSession::Ptr(new SnexSession(baseLocation.second.processorId, std::move(cp), numChannels));
+		for (auto transformer : transformers)
+			session->getGlobalScope().registerCodeTransformer(transformer);
+		return session;
 	}
 
 	return nullptr;

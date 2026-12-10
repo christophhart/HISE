@@ -70,6 +70,8 @@ struct CommandLineRunner : public UriErrorLogger,
 		Agent,
 		Oversampling,
 		BlockSize,
+		Transform,
+		WorkingDirectory,
 		RuntimeJavascript,
 		ChannelCount,
 		numOptions
@@ -113,7 +115,7 @@ struct CommandLineRunner : public UriErrorLogger,
 	std::pair<bool, String> getUriContent(const String& uri) const override;
 	void handleAsyncUpdate() override {};
 
-	static File getFile(const String& path);
+	File getFile(const String& path) const;
 
 	int parse(const StringArray& cliArgs);
 
@@ -146,6 +148,8 @@ private:
 	String getOption(Options o, const String& defaultValue = String()) const;
 
 	std::map<int, String> getTestNamesFromEnum() const;;
+
+	CodeTransformer::List createTransformers() const;
 
 	StringArray getOptimizations() const;
 

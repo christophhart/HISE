@@ -991,7 +991,9 @@ void FreeFunctionAnnotator::processCode(Compiler& c, String& code)
 		for (auto& tc : tf.templateConstants)
 		{
 			auto copy = tf.function;
-			copy.id.id = copy.id.id + String(tc);
+			// Only parameter setters need a numbered name; channel callbacks overload by argument type.
+			if (tf.includeTemplateParameter)
+				copy.id.id = copy.id.id + String(tc);
 
 			cppgen::Function f(b, copy);
 			{

@@ -53,6 +53,22 @@ void SnexMetaFactory::registerCompilerBackends()
 	registerInternal(new SnexSession::Factory(false, optimizations));
 	registerInternal(new SnexSession::Factory(true, optimizations));
 #endif
+
+	setCodeTransformers(transformers);
+}
+
+void SnexMetaFactory::setCodeTransformers(const jit::CodeTransformer::List& list)
+{
+	if (&list != &transformers)
+		transformers = list;
+
+	for (auto backend : backends)
+	{
+		if (auto sessionFactory = dynamic_cast<SnexSession::Factory*>(backend))
+			sessionFactory->setCodeTransformers(transformers);
+		if (auto snobFactory = dynamic_cast<mir_runtime::PortableMirSnexObject::Factory*>(backend))
+			snobFactory->setCodeTransformers(transformers);
+	}
 }
 
 Result SnexMetaFactory::addSourceToCompile(const UriLocation::WithExpression& url, const String& source, int numChannels)
