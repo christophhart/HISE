@@ -37,10 +37,10 @@ namespace mir_runtime
 using namespace juce;
 using namespace hise;
 
-class PortableProductionParityTests : public UnitTest
+class PortableProductionParityTests : public jit::FilterableUnitTest
 {
 public:
-	PortableProductionParityTests() : UnitTest("Production portable SNEX parity", "snex") {}
+	PortableProductionParityTests() : FilterableUnitTest("portable_production_parity", "snex_portable") {}
 
 	void runTest() override
 	{
@@ -66,7 +66,8 @@ public:
 
 		for (const auto& source : sources)
 		{
-			beginTest(source);
+			if (!shouldRunTest(source))
+				continue;
 			MemoryBlock artifact;
 			Array<int> expected;
 			const int inputs[] = {1, 3, 5, 2};
@@ -135,7 +136,7 @@ public:
 		 *  Scenario: Export a symbolic binding, reject missing bindings, then link each instance.
 		 *  Expected: The same artifact calls the correct receiver without exporting its address.
 		 */
-		beginTest("Instance-owned callback bindings");
+		if (shouldRunTest("Instance-owned callback bindings"))
 		{
 			const String source = "int test(int x) { return Host.calc(x); }";
 			MemoryBlock artifact;
@@ -204,7 +205,7 @@ public:
 		 *  Scenario: Export a program that calls both callbacks and load the artifact.
 		 *  Expected: Each referenced call binds to its exact descriptor.
 		 */
-		beginTest("Callback names with shared prefixes");
+		if (shouldRunTest("Callback names with shared prefixes"))
 		{
 			const String source = "int test(int x) { Console.expect(x); Console.expectEquals(x); return x; }";
 			SnexCallableObjectBase::RuntimeCallableList callables;
@@ -243,7 +244,7 @@ public:
 		 *  Scenario: Export, reload and inspect their MIR and native invocation signatures.
 		 *  Expected: Typed pointer ABIs remain distinct from the internal MIR register signature.
 		 */
-		beginTest("Typed native entry point signatures");
+		if (shouldRunTest("Typed native entry point signatures"))
 		{
 			const String source = "void prepare(PrepareSpecs ps) {} "
 			                      "int handleModulation(double& e) { return 1; } "
@@ -307,7 +308,7 @@ public:
 		 *  Scenario: Compile with and without NoDebugCalls and load with both runtime settings.
 		 *  Expected: Either gate removes the call and its argument evaluation.
 		 */
-		beginTest("Debug runtime callable gates");
+		if (shouldRunTest("Debug runtime callable gates"))
 		{
 			const String source = "int counter = 0; int test(int x) { Debug.inspect(++counter, x, ++counter); return counter; }";
 			SnexCallableObjectBase::RuntimeCallable debug;
@@ -402,7 +403,7 @@ public:
 		 *  Scenario: Compile them in different orders and rename source parameter variables.
 		 *  Expected: MIR labels depend on types alone and typed lookup finds every overload.
 		 */
-		beginTest("Root complex overload labels are independent of declaration order");
+		if (shouldRunTest("Root complex overload labels are independent of declaration order"))
 		{
 			auto compileLabels = [&](const String& source)
 			{
@@ -459,7 +460,8 @@ public:
 		 *  Scenario: Forge an explicit offset beyond the root allocation, without executing it.
 		 *  Expected: The starting-address guard rejects it; no access-width proof is claimed.
 		 */
-		beginTest("Explicit address starts are checked without executing malformed input");
+		if (shouldRunTest("Explicit address starts are checked without executing malformed input"))
+		{
 		mir::LoweringInput input;
 		input.ast = ValueTree("SyntaxTree");
 		ValueTree declaration("ComplexTypeDefinition"), address("MemoryReference"), variable("VariableReference");
@@ -481,9 +483,8 @@ public:
 		auto result = PortableAst::lower(input, metadata, text);
 
 		expect(result.failed() && result.getErrorMessage().contains("outside JIT allocation"));
+		}
 	}
 };
-
-static PortableProductionParityTests portableProductionParityTests;
 } // namespace mir_runtime
 } // namespace snex

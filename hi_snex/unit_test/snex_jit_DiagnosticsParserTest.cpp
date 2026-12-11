@@ -1,10 +1,10 @@
 namespace snex {
 namespace jit {
 
-class DiagnosticsParserTest : public UnitTest
+class DiagnosticsParserTest : public FilterableUnitTest
 {
 public:
-	DiagnosticsParserTest() : UnitTest("SNEX diagnostic definition scan", "snex") {}
+	DiagnosticsParserTest() : FilterableUnitTest("snex_diagnostics", "snex_integration") {}
 
 	void testDiagnosticChecks()
 	{
@@ -110,173 +110,169 @@ public:
 
 		using DP = Diagnostics::Checks::Ptr;
 
-
-
-
-
-		beginTest("testing function call diagnostic check system");
-
+		if (shouldRunTest("testing diagnostics"))
 		{
-			auto list = make("PrepareSpecs ps; int main(){ return ps.test(); }", { printObject }, false);
-			expect1(list, "id:ps|type:PrepareSpecs|func:test", "single object");
-		}
-
-		{
-			auto list = make("span<PrepareSpecs, 3> data; int main() { return data[0].test(); }", { printObject }, false);
-			expect1(list, "id:data[0]|type:PrepareSpecs|func:test", "object in span");
-		}
-
-		{
-			auto list = make("#include <core>\ncore::peak obj; void main() { span<float, 2> data = { 1.0f }; obj.processFrame(data); }",
-				{ printObject, printArgs0 });
-
-			expect2(list, "id:obj|type:core::peak|func:processFrame",
-				"id:data|type:span<float, 2>",
-				"core::peak::processFrame resolution");
-		}
-
-		{
-			auto list = make("ProcessData<2> pd; void main() { pd.process(125); }", { printObject, printArgs0 }, false);
-			expect2(list, "id:pd|type:ProcessData<2>|func:process",
-				"id:125|type:int",
-				"templated data && immediate args");
-		}
-
-		{
-			auto list = make("int x = 90; float testFunction(int value) { return 0.0f; } int main(){ return (int)testFunction(x); }", { printObject, printArgs0 });
-
-			expect2(list, "func:testFunction",
-				"id:x|type:int",
-				"auto expression & free function");
-		}
-
-		{
-			auto s = Diagnostics::Checks::Scope::Inner;
-			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset", "sfloat::unknown" }, s));
-			auto list = make("sfloat data; int main(){ data.reset(); data.get(); return 0; }", { mt->createCheck() });
-			expect1Warning(list, "sfloat::get - missing function call(s) for data: sfloat::unknown", "noice");
-		}
-
-		{
-			auto s = Diagnostics::Checks::Scope::Root;
-			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
-			auto list = make("sfloat data; void a(){ data.reset(); data.get(); }", { mt->createCheck() });
-			expectOK(list, "method touched across two functions");
-		}
-
-		{
-			auto s = Diagnostics::Checks::Scope::Function;
-			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
-			auto list = make("sfloat data; void a(){ data.get(); data.reset(); }", { mt->createCheck() });
-			expect1Warning(list, "sfloat::get - missing function call(s) for data: sfloat::reset", "inverse order fires warning&");
-		}
-
-		{
-			auto s = Diagnostics::Checks::Scope::Root;
-			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
-			auto list = make("sfloat data; void a(){ data.reset(); } void b(){ data.get(); }", { mt->createCheck() });
-			expectOK(list, "method touched across two functions");
-		}
-
-		{
-			auto s = Diagnostics::Checks::Scope::Root;
-			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::reset", { "sfloat::get" }, s));
-			auto list = make("sfloat data; void a(){ data.reset(); } void b(){ data.get(); }", { mt->createCheck() });
-			expectOK(list, "method touched across two functions inverted");
-		}
-
-		{
-			auto s = Diagnostics::Checks::Scope::Root;
-			DP mt(new Diagnostics::Checks::MethodTouchedCheck("core::peak::processFrame", { "core::peak::prepare" }, s));
-			auto list = make("#include <core>\n"
-					          "core::peak obj; span<float, 2> d = { 1.0f }; PrepareSpecs ps;"
-							  "void b(){ obj.prepare(ps); }"
-				              "void a(){ obj.processFrame(d); } ",
-							  { mt->createCheck() });
-			
-			expectOK(list, "method touched across two functions");
-		}
-
-		{
-			auto s = Diagnostics::Checks::Scope::Root;
-			DP mt(new Diagnostics::Checks::MethodTouchedCheck("core::peak::processFrame", { "core::peak::prepare" }, s));
-			auto list = make("#include <core>\n"
-							 "core::peak obj; span<float, 2> d = { 1.0f }; PrepareSpecs ps;"
-							 "void a(){ obj.processFrame(d); }"
-							 "void b(){ obj.prepare(ps); } ",
-							 { mt->createCheck() });
-
-			expectOK(list, "prepare detected in another function call");
-		}
-
-		{
-			auto s = Diagnostics::Checks::Scope::Function;
-			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
-			auto list = make("sfloat data; void a(){ data.reset(); } void b(){ data.get(); }", { mt->createCheck() });
-			expect1Warning(list, "sfloat::get - missing function call(s) for data: sfloat::reset", "function scope works");
-		}
-
-		
-		{
-			auto s = Diagnostics::Checks::Scope::Inner;
-			DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
-			auto list = make("sfloat data; sfloat data2; void test(){ data.reset(); data2.get(); }", { mt->createCheck() });
-			expect1Warning(list, "sfloat::get - missing function call(s) for data2: sfloat::reset", "check for individual objects");
-		}
-
-		{
-			auto s = Diagnostics::Checks::Scope::Inner;
-			DP mt(new Diagnostics::Checks::UsedByOtherFunctionCall("ExternalData::referBlockTo", "DataReadLock::DataReadLock", 0, s));
-			auto list = make("ExternalData ed; block bl; void test() { auto sl = DataReadLock(ed); ed.referBlockTo(bl, 0); }", { mt->createCheck() });
-			expectOK(list, "DataReadLock constructor touched");
-		}
-
-		{
-			auto s = Diagnostics::Checks::Scope::Inner;
-			DP mt(new Diagnostics::Checks::UsedByOtherFunctionCall("ExternalData::referBlockTo", "DataReadLock::DataReadLock", 0, s));
-			auto list = make("ExternalData ed; block bl; void test() { ed.referBlockTo(bl, 0); auto sl = DataReadLock(ed); }", { mt->createCheck() });
-			expect1Warning(list, "ExternalData::referBlockTo - missing function call(s) for ed: DataReadLock::DataReadLock", "reversed order fires");
-		}
-
-		{
-			auto s = Diagnostics::Checks::Scope::Inner;
-			DP mt(new Diagnostics::Checks::UsedByOtherFunctionCall("ExternalData::referBlockTo", "DataReadLock::DataReadLock", 0, s));
-			auto list = make("ExternalData ed; block bl; void test() { { auto sl = DataReadLock(ed); } ed.referBlockTo(bl, 0); }", { mt->createCheck() });
-			expect1Warning(list, "ExternalData::referBlockTo - missing function call(s) for ed: DataReadLock::DataReadLock", "inner scope still fires");
-		}
-
-		{
-
-			SnexCallableObjectBase::RuntimeCallableList runtimeList;
-
-			SnexCallableObjectBase::RuntimeCallable rb;
-			rb.classId = "Unsafe";
-			rb.methodName = "call";
-			rb.realtimeSafe = false;
-
-			runtimeList.push_back(rb);
-
-			SnexCallableObjectBase::RuntimeCallable rb2;
-			rb2.classId = "Safe";
-			rb2.methodName = "call";
-			rb2.realtimeSafe = true;
-
-			runtimeList.push_back(rb2);
-
-			auto list = getSafetyReport("int x = 90; void reset() { Unsafe.call(); } void handleHiseEvent() { Safe.call(); }", runtimeList);
-
-			expectEquals(list.size(), 1, "must contain a warning");
-			expectEquals(list.getFirst().errorMessage, String("unsafe call any Unsafe.call()"));
-
-			auto cs = list.getFirst().callstack;
-			if (!cs.empty())
 			{
-				expectEquals(cs[0].first, String("reset"), "unsafe call name");
-				expectEquals(cs[0].second.charIndex, 12, "begining of `void reset()`");
+				auto list = make("PrepareSpecs ps; int main(){ return ps.test(); }", { printObject }, false);
+				expect1(list, "id:ps|type:PrepareSpecs|func:test", "single object");
 			}
 
-		}
+			{
+				auto list = make("span<PrepareSpecs, 3> data; int main() { return data[0].test(); }", { printObject }, false);
+				expect1(list, "id:data[0]|type:PrepareSpecs|func:test", "object in span");
+			}
 
+			{
+				auto list = make("#include <core>\ncore::peak obj; void main() { span<float, 2> data = { 1.0f }; obj.processFrame(data); }",
+					{ printObject, printArgs0 });
+
+				expect2(list, "id:obj|type:core::peak|func:processFrame",
+					"id:data|type:span<float, 2>",
+					"core::peak::processFrame resolution");
+			}
+
+			{
+				auto list = make("ProcessData<2> pd; void main() { pd.process(125); }", { printObject, printArgs0 }, false);
+				expect2(list, "id:pd|type:ProcessData<2>|func:process",
+					"id:125|type:int",
+					"templated data && immediate args");
+			}
+
+			{
+				auto list = make("int x = 90; float testFunction(int value) { return 0.0f; } int main(){ return (int)testFunction(x); }", { printObject, printArgs0 });
+
+				expect2(list, "func:testFunction",
+					"id:x|type:int",
+					"auto expression & free function");
+			}
+
+			{
+				auto s = Diagnostics::Checks::Scope::Inner;
+				DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset", "sfloat::unknown" }, s));
+				auto list = make("sfloat data; int main(){ data.reset(); data.get(); return 0; }", { mt->createCheck() });
+				expect1Warning(list, "sfloat::get - missing function call(s) for data: sfloat::unknown", "noice");
+			}
+
+			{
+				auto s = Diagnostics::Checks::Scope::Root;
+				DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
+				auto list = make("sfloat data; void a(){ data.reset(); data.get(); }", { mt->createCheck() });
+				expectOK(list, "method touched across two functions");
+			}
+
+			{
+				auto s = Diagnostics::Checks::Scope::Function;
+				DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
+				auto list = make("sfloat data; void a(){ data.get(); data.reset(); }", { mt->createCheck() });
+				expect1Warning(list, "sfloat::get - missing function call(s) for data: sfloat::reset", "inverse order fires warning&");
+			}
+
+			{
+				auto s = Diagnostics::Checks::Scope::Root;
+				DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
+				auto list = make("sfloat data; void a(){ data.reset(); } void b(){ data.get(); }", { mt->createCheck() });
+				expectOK(list, "method touched across two functions");
+			}
+
+			{
+				auto s = Diagnostics::Checks::Scope::Root;
+				DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::reset", { "sfloat::get" }, s));
+				auto list = make("sfloat data; void a(){ data.reset(); } void b(){ data.get(); }", { mt->createCheck() });
+				expectOK(list, "method touched across two functions inverted");
+			}
+
+			{
+				auto s = Diagnostics::Checks::Scope::Root;
+				DP mt(new Diagnostics::Checks::MethodTouchedCheck("core::peak::processFrame", { "core::peak::prepare" }, s));
+				auto list = make("#include <core>\n"
+					"core::peak obj; span<float, 2> d = { 1.0f }; PrepareSpecs ps;"
+					"void b(){ obj.prepare(ps); }"
+					"void a(){ obj.processFrame(d); } ",
+					{ mt->createCheck() });
+
+				expectOK(list, "method touched across two functions");
+			}
+
+			{
+				auto s = Diagnostics::Checks::Scope::Root;
+				DP mt(new Diagnostics::Checks::MethodTouchedCheck("core::peak::processFrame", { "core::peak::prepare" }, s));
+				auto list = make("#include <core>\n"
+					"core::peak obj; span<float, 2> d = { 1.0f }; PrepareSpecs ps;"
+					"void a(){ obj.processFrame(d); }"
+					"void b(){ obj.prepare(ps); } ",
+					{ mt->createCheck() });
+
+				expectOK(list, "prepare detected in another function call");
+			}
+
+			{
+				auto s = Diagnostics::Checks::Scope::Function;
+				DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
+				auto list = make("sfloat data; void a(){ data.reset(); } void b(){ data.get(); }", { mt->createCheck() });
+				expect1Warning(list, "sfloat::get - missing function call(s) for data: sfloat::reset", "function scope works");
+			}
+
+
+			{
+				auto s = Diagnostics::Checks::Scope::Inner;
+				DP mt(new Diagnostics::Checks::MethodTouchedCheck("sfloat::get", { "sfloat::reset" }, s));
+				auto list = make("sfloat data; sfloat data2; void test(){ data.reset(); data2.get(); }", { mt->createCheck() });
+				expect1Warning(list, "sfloat::get - missing function call(s) for data2: sfloat::reset", "check for individual objects");
+			}
+
+			{
+				auto s = Diagnostics::Checks::Scope::Inner;
+				DP mt(new Diagnostics::Checks::UsedByOtherFunctionCall("ExternalData::referBlockTo", "DataReadLock::DataReadLock", 0, s));
+				auto list = make("ExternalData ed; block bl; void test() { auto sl = DataReadLock(ed); ed.referBlockTo(bl, 0); }", { mt->createCheck() });
+				expectOK(list, "DataReadLock constructor touched");
+			}
+
+			{
+				auto s = Diagnostics::Checks::Scope::Inner;
+				DP mt(new Diagnostics::Checks::UsedByOtherFunctionCall("ExternalData::referBlockTo", "DataReadLock::DataReadLock", 0, s));
+				auto list = make("ExternalData ed; block bl; void test() { ed.referBlockTo(bl, 0); auto sl = DataReadLock(ed); }", { mt->createCheck() });
+				expect1Warning(list, "ExternalData::referBlockTo - missing function call(s) for ed: DataReadLock::DataReadLock", "reversed order fires");
+			}
+
+			{
+				auto s = Diagnostics::Checks::Scope::Inner;
+				DP mt(new Diagnostics::Checks::UsedByOtherFunctionCall("ExternalData::referBlockTo", "DataReadLock::DataReadLock", 0, s));
+				auto list = make("ExternalData ed; block bl; void test() { { auto sl = DataReadLock(ed); } ed.referBlockTo(bl, 0); }", { mt->createCheck() });
+				expect1Warning(list, "ExternalData::referBlockTo - missing function call(s) for ed: DataReadLock::DataReadLock", "inner scope still fires");
+			}
+
+			{
+
+				SnexCallableObjectBase::RuntimeCallableList runtimeList;
+
+				SnexCallableObjectBase::RuntimeCallable rb;
+				rb.classId = "Unsafe";
+				rb.methodName = "call";
+				rb.realtimeSafe = false;
+
+				runtimeList.push_back(rb);
+
+				SnexCallableObjectBase::RuntimeCallable rb2;
+				rb2.classId = "Safe";
+				rb2.methodName = "call";
+				rb2.realtimeSafe = true;
+
+				runtimeList.push_back(rb2);
+
+				auto list = getSafetyReport("int x = 90; void reset() { Unsafe.call(); } void handleHiseEvent() { Safe.call(); }", runtimeList);
+
+				expectEquals(list.size(), 1, "must contain a warning");
+				expectEquals(list.getFirst().errorMessage, String("unsafe call any Unsafe.call()"));
+
+				auto cs = list.getFirst().callstack;
+				if (!cs.empty())
+				{
+					expectEquals(cs[0].first, String("reset"), "unsafe call name");
+					expectEquals(cs[0].second.charIndex, 12, "begining of `void reset()`");
+				}
+
+			}
+		}
 	}
 
 	void runTest() override
@@ -287,7 +283,7 @@ public:
 		base.processorId = "diagnostics-test";
 		base.uri = "test.snex";
 
-		beginTest("Typed parameters and locals survive incomplete source");
+		if(shouldRunTest("Typed parameters and locals survive incomplete source"))
 		{
 			/** Setup: A function with a typed parameter and a typed local.
 			 *  Scenario: The next statement ends at an incomplete member expression.
@@ -313,7 +309,7 @@ public:
 			expectEquals(tree->uri, base.uri);
 		}
 
-		beginTest("Tree owns templated complex types after the parser goes away");
+		if(shouldRunTest("Tree owns templated complex types after the parser goes away"))
 		{
 			/** Setup: Parse a declaration of a built-in templated complex type.
 			 *  Scenario: Inspect its node after buildDiagnosticTree returns.
@@ -332,7 +328,7 @@ public:
 			}
 		}
 
-		beginTest("Built-in complex types expose registered functions");
+		if(shouldRunTest("Built-in complex types expose registered functions"))
 		{
 			/** Setup: An uncompiled function has a typed HiseEvent parameter.
 			 *  Scenario: Resolve e.getN against its location tree.
@@ -347,7 +343,7 @@ public:
 			expect(found);
 		}
 
-		beginTest("External data, read lock, and modulation types are registered");
+		if(shouldRunTest("External data, read lock, and modulation types are registered"))
 		{
 			/** Setup: Each external type is declared without compiling its use.
 			 *  Scenario: Query a field or method in incomplete source.
@@ -370,7 +366,7 @@ public:
 			}
 		}
 
-		beginTest("Template headers do not hide class method locals");
+		if(shouldRunTest("Template headers do not hide class method locals"))
 		{
 			/** Setup: A templated struct contains a method with a built-in local.
 			 *  Scenario: Resolve the local's member without instantiating the template.
@@ -390,7 +386,7 @@ public:
 			expect(found);
 		}
 
-		beginTest("Template function headers do not hide local declarations");
+		if(shouldRunTest("Template function headers do not hide local declarations"))
 		{
 			/** Setup: A template method omits a return type while being edited.
 			 *  Scenario: Resolve a built-in local in its incomplete body.
@@ -405,7 +401,7 @@ public:
 			expect(found);
 		}
 
-		beginTest("Unknown template types do not erase later locals");
+		if (shouldRunTest("Unknown template types do not erase later locals"))
 		{
 			/** Setup: A method uses an unresolved template type in its signature.
 			 *  Scenario: Scan an incomplete method body with a known local.
@@ -421,7 +417,7 @@ public:
 			expect(found);
 		}
 
-		beginTest("Standalone type provider includes registered external types");
+		if (shouldRunTest("Standalone type provider includes registered external types"))
 		{
 			/** Setup: Register SNEX's non-template built-in types for the editor.
 			 *  Scenario: Request global autocomplete tokens.
@@ -440,7 +436,7 @@ public:
 			}
 		}
 
-		beginTest("Templated built-in receivers expose registered methods");
+		if (shouldRunTest("Templated built-in receivers expose registered methods"))
 		{
 			/** Setup: A ProcessData<2> parameter in incomplete source.
 			 *  Scenario: Resolve data.toFrame without compiling.
@@ -455,7 +451,7 @@ public:
 			expect(found);
 		}
 
-		beginTest("Index templates complete after their namespace qualifier");
+		if (shouldRunTest("Index templates complete after their namespace qualifier"))
 		{
 			/** Setup: Register the index template autocomplete tokens.
 			 *  Scenario: Complete cl after typing index::.
@@ -479,7 +475,7 @@ public:
 			expect(found);
 		}
 
-		beginTest("Private members remain in the tree but not in completions");
+		if (shouldRunTest("Private members remain in the tree but not in completions"))
 		{
 			/** Setup: A struct declares both public and private fields.
 			 *  Scenario: Query an Obj instance and inspect the definition tree.
@@ -503,7 +499,7 @@ public:
 			expect(foundPublic && !foundPrivate);
 		}
 
-		beginTest("Existing external private fields remain hidden");
+		if (shouldRunTest("Existing external private fields remain hidden"))
 		{
 			/** Setup: DataReadLock and ExternalData have private implementation fields.
 			 *  Scenario: Request all members of typed parameters.
@@ -521,7 +517,7 @@ public:
 			expect(Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "data.isXYZAudioData").isEmpty());
 		}
 
-		beginTest("ProcessData raw pointer is private in the type registry");
+		if (shouldRunTest("ProcessData raw pointer is private in the type registry"))
 		{
 			/** Setup: ProcessData<2> has public metadata and an internal data pointer.
 			 *  Scenario: Resolve members on a typed parameter.
@@ -548,7 +544,7 @@ public:
 			expect(samples && !rawData);
 		}
 
-		beginTest("Class members are private until a public section");
+		if (shouldRunTest("Class members are private until a public section"))
 		{
 			/** Setup: A class has a default-private field and a public field.
 			 *  Scenario: Complete a typed instance from another function.
@@ -568,7 +564,7 @@ public:
 			expect(shown && !hidden);
 		}
 
-		beginTest("Qualified lookup finds only static struct members");
+		if (shouldRunTest("Qualified lookup finds only static struct members"))
 		{
 			/** Setup: Two structs with static and instance fields.
 			 *  Scenario: Complete Other::va from within X::method.
@@ -590,7 +586,7 @@ public:
 			expectEquals(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "Other::get").size(), 1);
 		}
 
-		beginTest("Nested namespace qualification and explicit root");
+		if (shouldRunTest("Nested namespace qualification and explicit root"))
 		{
 			/** Setup: A namespace with a struct and an ordinary namespace variable.
 			 *  Scenario: Resolve relative and root-qualified expressions from a method.
@@ -608,7 +604,7 @@ public:
 			expectEquals(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "N::set").size(), 1);
 		}
 
-		beginTest("Relative and root-qualified types with the same name");
+		if (shouldRunTest("Relative and root-qualified types with the same name"))
 		{
 			/** Setup: A root struct and a namespaced struct share an identifier.
 			 *  Scenario: Complete Other:: and ::Other:: within the namespace.
@@ -629,7 +625,7 @@ public:
 				expectEquals(absolute[0].node->id.toString(), String("rootValue"));
 		}
 
-		beginTest("Instance lookup and nearest enclosing struct");
+		if (shouldRunTest("Instance lookup and nearest enclosing struct"))
 		{
 			/** Setup: A nested struct method with an outer field and a typed argument.
 			 *  Scenario: Resolve an instance field and unqualified names.
@@ -644,7 +640,7 @@ public:
 			expect(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "outerV").isEmpty());
 		}
 
-		beginTest("Local shadowing and declaration order");
+		if (shouldRunTest("Local shadowing and declaration order"))
 		{
 			/** Setup: An inner block shadows a typed local; a third local follows.
 			 *  Scenario: Resolve names at the inner use and the later outer use.
@@ -668,7 +664,7 @@ public:
 			expect(Diagnostics::resolveDiagnosticSymbols(tree, outer, "future").isEmpty());
 		}
 
-		beginTest("Resolver rejects a tree from another source");
+		if (shouldRunTest("Resolver rejects a tree from another source"))
 		{
 			/** Setup: A completed diagnostic tree belongs to one source URI.
 			 *  Scenario: Query it from an editor showing a different file.
@@ -680,7 +676,7 @@ public:
 			expect(Diagnostics::resolveDiagnosticSymbols(tree, cursor, "previous").isEmpty());
 		}
 
-		beginTest("Using aliases preserve external and source-defined member types");
+		if (shouldRunTest("Using aliases preserve external and source-defined member types"))
 		{
 			/** Setup: A using alias names PrepareSpecs and a source-defined struct.
 			 *  Scenario: Complete a typed alias variable and an auto copy.
@@ -700,7 +696,7 @@ public:
 			expect(tree->getSubTreeWithId("MyType", true) != nullptr);
 		}
 
-		beginTest("Templated integer parameters resolve as one in editor types");
+		if (shouldRunTest("Templated integer parameters resolve as one in editor types"))
 		{
 			/** Setup: A method and a struct use integer template parameters.
 			 *  Scenario: Infer FrameProcessor from ProcessData<NC> in each body.
@@ -720,7 +716,7 @@ public:
 			expect(next);
 		}
 
-		beginTest("Public inherited members resolve on derived receivers");
+		if (shouldRunTest("Public inherited members resolve on derived receivers"))
 		{
 			/** Setup: Public source structs form a three-level inheritance chain.
 			 *  Scenario: Complete Derived and Leaf receivers and infer an inherited field.
@@ -752,7 +748,7 @@ public:
 				expectEquals(result->data->getProperty("typeInfo").toString(), String("int"));
 		}
 
-		beginTest("Private derived names hide public base members");
+		if (shouldRunTest("Private derived names hide public base members"))
 		{
 			/** Setup: A derived class redeclares a public base field privately.
 			 *  Scenario: Query that field on a derived instance.
@@ -770,7 +766,7 @@ public:
 			expect(value && !x);
 		}
 
-		beginTest("AutoPass resolves member calls and subsequent auto locals");
+		if (shouldRunTest("AutoPass resolves member calls and subsequent auto locals"))
 		{
 			/** Setup: A ProcessData parameter has a typed toFrameData() method.
 			 *  Scenario: Two autos use the previous inferred type; a call result has a field.
@@ -799,7 +795,7 @@ public:
 			expect(next);
 		}
 
-		beginTest("AutoPass resolves nested fields, calls, and double subscripts");
+		if (shouldRunTest("AutoPass resolves nested fields, calls, and double subscripts"))
 		{
 			/** Setup: A source struct returns another source struct with a field.
 			 *  Scenario: Infer a method-call field, two nested subscripts, then an auto copy.
@@ -826,7 +822,7 @@ public:
 			expect(value);
 		}
 
-		beginTest("AutoPass follows an overloaded subscript return type");
+		if (shouldRunTest("AutoPass follows an overloaded subscript return type"))
 		{
 			/** Setup: ProcessData supplies operator[] returning a channel block.
 			 *  Scenario: Index the process data and then index its channel block.
@@ -839,7 +835,7 @@ public:
 				expectEquals(sample->data->getProperty("typeInfo").toString(), String("float"));
 		}
 
-		beginTest("AutoPass leaves unsupported and ambiguous expressions unknown");
+		if (shouldRunTest("AutoPass leaves unsupported and ambiguous expressions unknown"))
 		{
 			/** Setup: A method name is overloaded and an initializer is a binary expression.
 			 *  Scenario: Infer both, then a later valid identifier initializer.
@@ -864,7 +860,7 @@ public:
 			expect(value);
 		}
 
-		beginTest("Document words cannot replace member completions");
+		if (shouldRunTest("Document words cannot replace member completions"))
 		{
 			/** Setup: An earlier line contains a standalone max token.
 			 *  Scenario: Request completion after Math. or an object receiver.
@@ -885,7 +881,7 @@ public:
 			}
 		}
 
-		beginTest("Math min, max, and map retain parameter selections");
+		if (shouldRunTest("Math min, max, and map retain parameter selections"))
 		{
 			/** Setup: The same Math token provider supplies all three functions.
 			 *  Scenario: Inspect inserted text and selection ranges for each name.
@@ -911,7 +907,7 @@ public:
 			}
 		}
 
-		beginTest("Editor extracts receiver and inserts typed completion");
+		if (shouldRunTest("Editor extracts receiver and inserts typed completion"))
 		{
 			/** Setup: A text document and language manager have a diagnostic tree only.
 			 *  Scenario: Extract the autocomplete context at e.getN.
@@ -940,7 +936,7 @@ public:
 			expect(found);
 		}
 
-		beginTest("Method insertion preserves arguments and selection ranges");
+		if (shouldRunTest("Method insertion preserves arguments and selection ranges"))
 		{
 			/** Setup: HiseEvent exposes a method with a named parameter.
 			 *  Scenario: Complete e.setN using the contextual token provider.
@@ -975,7 +971,7 @@ public:
 			expect(found);
 		}
 
-		beginTest("Source-defined method arguments remain selectable");
+		if (shouldRunTest("Source-defined method arguments remain selectable"))
 		{
 			/** Setup: A struct declares a static method with two parameters.
 			 *  Scenario: Complete Other::set from another struct.
@@ -1006,7 +1002,7 @@ public:
 			expect(found);
 		}
 
-		beginTest("Editor extracts qualified static receiver");
+		if (shouldRunTest("Editor extracts qualified static receiver"))
 		{
 			/** Setup: A source-defined static field is visible through Other::.
 			 *  Scenario: Extract the popup's receiver before the partial name.
@@ -1040,7 +1036,7 @@ public:
 			expect(found);
 		}
 
-		beginTest("Malformed declaration does not erase earlier definitions");
+		if (shouldRunTest("Malformed declaration does not erase earlier definitions"))
 		{
 			/** Setup: A valid typed local precedes an incomplete template type.
 			 *  Scenario: Run the definition scan on an unsaved editor snapshot.
@@ -1052,7 +1048,7 @@ public:
 	}
 };
 
-static DiagnosticsParserTest diagnosticsParserTest;
+
 
 } // namespace jit
 } // namespace snex

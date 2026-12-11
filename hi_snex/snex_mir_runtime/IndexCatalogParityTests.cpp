@@ -38,10 +38,10 @@ using namespace juce;
 using namespace hise;
 
 /** Offline execution checks only. This is not an artifact/catalog admission path. */
-class IndexCatalogParityTests : public UnitTest
+class IndexCatalogParityTests : public jit::FilterableUnitTest
 {
 public:
-	IndexCatalogParityTests() : UnitTest("Sampled index catalog execution parity", "snex") {}
+	IndexCatalogParityTests() : FilterableUnitTest("index_catalog_parity", "snex_index") {}
 
 	void runTest() override
 	{
@@ -49,7 +49,8 @@ public:
 		 *  Scenario: Instantiate every template at baseline, combined-probe and tiny bounds.
 		 *  Expected: Exact addresses or bitwise scalar results match the native index classes.
 		 */
-		beginTest("All 78 catalog configurations execute against native references");
+		if (!hasTestFilter())
+			shouldRunTest("All 78 catalog configurations execute against native references");
 		instantiations = comparisons = extractedCases = extractedComparisons = 0;
 		auto executable = File::getSpecialLocation(File::currentExecutableFile);
 		auto root = File(executable.getFullPathName().upToFirstOccurrenceOf("snex_playground", true, true));
@@ -57,15 +58,16 @@ public:
 		auto catalog = JSON::parse(directory.getChildFile("catalog.json"));
 		auto entries = catalog.getProperty("entries", {}).getDynamicObject();
 
-		expect(entries != nullptr, "Generate the full index catalog first");
 		if (entries == nullptr)
+		{
+			if (!hasTestFilter())
+				expect(false, "Generate the full index catalog first");
 			return;
-		expectEquals(entries->getProperties().size(), 126);
-		jit::GlobalScope scope;
-		jit::Compiler compiler(scope);
-
-		Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
-		imports = compiler.getFunctionMap();
+		}
+		if (!hasTestFilter())
+			expectEquals(entries->getProperties().size(), 126);
+		std::unique_ptr<jit::GlobalScope> scope;
+		std::unique_ptr<jit::Compiler> compiler;
 		int executed = 0;
 
 		for (const auto& property : entries->getProperties())
@@ -73,23 +75,34 @@ public:
 			const auto& entry = property.value;
 			if ((bool)entry["aggregate_interpolation"])
 				continue;
-			beginTest(property.name.toString());
+			if (!shouldRunTest(property.name.toString()))
+				continue;
+			if (!scope)
+			{
+				scope = std::make_unique<jit::GlobalScope>();
+				compiler = std::make_unique<jit::Compiler>(*scope);
+				Types::SnexObjectDatabase::registerObjects(*compiler, 2, {});
+				imports = compiler->getFunctionMap();
+			}
 			auto text = directory.getChildFile(entry["template"].toString()).loadFileAsString();
 			// Source/template hashes are checked independently by test_index_samples.py.
 			expect(text.isNotEmpty(), "Sampled template must exist");
 			prepareExtraction(property.name.toString());
 			if (entry["policy"].toString() == "wrapped")
-				runPolicy<true>(entry, text, scope);
+				runPolicy<true>(entry, text, *scope);
 			else
-				runPolicy<false>(entry, text, scope);
+				runPolicy<false>(entry, text, *scope);
 			++executed;
 		}
 
-		expectEquals(executed, 78);
-		expectEquals(instantiations, 672);
-		expectEquals(comparisons, 1401408);
-		expectEquals(extractedCases, 78);
-		expectEquals(extractedComparisons, 162828);
+		if (!hasTestFilter())
+		{
+			expectEquals(executed, 78);
+			expectEquals(instantiations, 672);
+			expectEquals(comparisons, 1401408);
+			expectEquals(extractedCases, 78);
+			expectEquals(extractedComparisons, 162828);
+		}
 		logMessage("Executed " + String(executed) + " configurations, " + String(instantiations) +
 		           " instantiations and " + String(comparisons) + " comparisons");
 	}
@@ -394,6 +407,5 @@ private:
 	int instantiations = 0, comparisons = 0, extractedCases = 0, extractedComparisons = 0;
 };
 
-static IndexCatalogParityTests indexCatalogParityTests;
 } // namespace mir_runtime
 } // namespace snex

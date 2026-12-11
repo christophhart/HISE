@@ -37,10 +37,10 @@ namespace mir_runtime
 using namespace juce;
 using namespace hise;
 
-class IndexHelperPolicyTests : public UnitTest
+class IndexHelperPolicyTests : public jit::FilterableUnitTest
 {
 public:
-	IndexHelperPolicyTests() : UnitTest("Sampled index request policy", "snex") {}
+	IndexHelperPolicyTests() : FilterableUnitTest("index_helper_policy", "snex_index") {}
 
 	void runTest() override
 	{
@@ -48,7 +48,6 @@ public:
 		 *  Scenario: Change policy, size, layout, interpolation and bound fields individually.
 		 *  Expected: Inconsistent requests/uses reject; failed instantiation preserves output.
 		 */
-		beginTest("Request checks do not trust nominal type names or clamp bad bounds");
 		using Request = mir::IndexHelperRequest;
 		Request request;
 		request.elementSize = 4;
@@ -58,6 +57,8 @@ public:
 		use.indexLimit = 151;
 		use.indexStorageSize = 4;
 		use.spanCapacity = 197;
+		if (shouldRunTest("Request checks do not trust nominal type names or clamp bad bounds"))
+		{
 		expect(mir::validateIndexHelperUse(request, use).wasOk());
 		// Enclosing capacity does not affect static-bound helper identity, but every use must fit.
 		auto smaller = use;
@@ -162,12 +163,22 @@ public:
 		mir::IndexHelperCode sentinel;
 
 		expect(mir::instantiateIndexHelper(request, 4096, sentinel).failed());
+		}
 
 		/** Setup: Three/four-lane double frames share a 32-byte stride but not a logical result shape.
 		 *  Scenario: Forge counts/strides/scalars and compare valid specialization identities.
 		 *  Expected: Exact frame facts match; invalid requests reject and lane counts do not deduplicate.
 		 */
-		beginTest("Frame lane count is independent of padded stride");
+		if (shouldRunTest("Frame lane count is independent of padded stride"))
+		{
+		request = Request();
+		use = mir::IndexHelperUse();
+		request.indexLimit = use.indexLimit = 0;
+		request.object = use.object = Request::Object::Dyn;
+		request.shape = use.shape = Request::Shape::LerpUnscaled;
+		request.indexScalar = use.indexScalar = Types::ID::Double;
+		request.elementScalar = use.elementScalar = Types::ID::Double;
+		use.indexStorageSize = 8;
 		request.frameElements = use.frameElements = 3;
 		request.elementSize = use.elementSize = 32;
 		use.elementScalar = Types::ID::Double;
@@ -197,6 +208,7 @@ public:
 			expect(mir::instantiateIndexHelper(bad, 0, output).failed());
 			expectEquals(output.label, String("preserved"));
 		}
+		}
 
 		testCompilerExtraction();
 		testRequestTransport();
@@ -206,7 +218,8 @@ public:
 		 *  Scenario: Put their namespaced prototypes/functions in one module and inline-call one.
 		 *  Expected: No symbol collisions, trusted native resolution and the expected address.
 		 */
-		beginTest("Multiple helper fragments share one optimized module");
+		if (shouldRunTest("Multiple helper fragments share one optimized module"))
+		{
 		request = Request();
 		request.elementSize = 4;
 		request.object = Request::Object::Dyn;
@@ -251,6 +264,7 @@ public:
 		expect(function(&view, &index) == data + 2);
 		index = -29;
 		expect(function(&view, &index) == data);
+		}
 	}
 
 private:
@@ -260,7 +274,8 @@ private:
 		 *  Scenario: Decode large, small and repeated snippets with multiple specializations.
 		 *  Expected: Exact independent output; no stale bytes from the reusable Zstd buffer.
 		 */
-		beginTest("Lazy dictionary decoder handles large-to-small frames and repeated requests");
+		if (!shouldRunTest("Lazy dictionary decoder handles large-to-small frames and repeated requests"))
+			return;
 		using Request = mir::IndexHelperRequest;
 		Request large;
 		large.object = Request::Object::Dyn;
@@ -295,7 +310,8 @@ private:
 		 *  Scenario: Round-trip requests, then corrupt enums, scalar flags, sizes and booleans.
 		 *  Expected: Bounded framing rejects corruption atomically; it grants no execution authority.
 		 */
-		beginTest("Request transport is closed and transactional");
+		if (!shouldRunTest("Request transport is closed and transactional"))
+			return;
 		mir::LoweringInput input;
 		input.ast = ValueTree("SyntaxTree");
 		mir::IndexHelperRequest request;
@@ -337,7 +353,8 @@ private:
 		 *  Scenario: Extract covered operations without executing the unchecked examples.
 		 *  Expected: Requests deduplicate; unsupported uses fail without publishing partial output.
 		 */
-		beginTest("Compiler index extraction fails closed and publishes atomically");
+		if (!shouldRunTest("Compiler index extraction fails closed and publishes atomically"))
+			return;
 		const String sources[] = {
 		    "int sample(span<int,197>& a, span<int,239>& b, index::wrapped<151,false>& i) { return a[i] + b[i]; }",
 		    "int sample(span<int,197>& a, index::wrapped<198,false>& i) { return a[i]; }",
@@ -399,6 +416,5 @@ private:
 	}
 };
 
-static IndexHelperPolicyTests indexHelperPolicyTests;
 } // namespace mir_runtime
 } // namespace snex

@@ -12,7 +12,7 @@ HISE (Hart Instruments Sampling Engine) is a cross-platform C++17 audio framewor
 
 HISE uses **Projucer** (JUCE's project tool) to generate IDE projects from `.jucer` files. There is no CMake build at the project level.
 
-**IMPORTANT: Never attempt to build HISE yourself. The maintainer (Christoph) always builds. Do not use Git unless explicitely instructed to do so. The only exception to this rule is the custom test workflow defined in tools/snex_playground/README.md - when working on this you can use the supplied script to compile and run the scoped test suite.**
+**IMPORTANT: Never build HISE yourself. The maintainer (Christoph) builds the `snex_compiler` binary and all HISE targets. Do not use Git unless explicitly instructed to do so. Two scoped test exceptions are permitted: (1) when working on `tools/snex_playground`, use the script described in `tools/snex_playground/README.md` to compile and run its test suite; (2) when working on `tools/snex_compiler/examples`, invoke the prebuilt `snex_compiler` on PATH to compile, process, and test SNEX examples as described in `tools/snex_compiler/examples/Readme.md`. Do not rebuild `snex_compiler` yourself.**
 
 ### Build Configurations
 
@@ -23,7 +23,7 @@ HISE uses **Projucer** (JUCE's project tool) to generate IDE projects from `.juc
 | CI | CI builds + unit tests | `HI_RUN_UNIT_TESTS=1`, `HISE_CI=1` |
 | Minimal Build | Debug without optional modules | No Faust/Loris/rLottie/RTNeural |
 
-Builds are done manually by the maintainer using Projucer-generated IDE projects (Visual Studio / Xcode). Unit tests are run by the maintainer in the debugger after each feature iteration. Never attempt to build or run tests yourself.
+Builds are done manually by the maintainer using Projucer-generated IDE projects (Visual Studio / Xcode). HISE unit tests are run by the maintainer in the debugger after each feature iteration. Do not build HISE or run its unit tests yourself. The only agent-run test workflows are the scoped `snex_playground` script and the prebuilt `snex_compiler` example commands described above.
 
 ## Build Configurations (Backend vs Frontend vs DLL)
 

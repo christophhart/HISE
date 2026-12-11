@@ -37,10 +37,10 @@ namespace mir_runtime
 using namespace juce;
 using namespace hise;
 
-class PortableMirRuntimeTests : public UnitTest
+class PortableMirRuntimeTests : public jit::FilterableUnitTest
 {
 public:
-	PortableMirRuntimeTests() : UnitTest("Portable AST execution", "snex") {}
+	PortableMirRuntimeTests() : FilterableUnitTest("portable_ast_execution", "snex_portable") {}
 
 	void runTest() override
 	{
@@ -48,7 +48,8 @@ public:
 		 *  Scenario: Export to SNOB, deserialize and link into an independent MIR context.
 		 *  Expected: Replayed code produces the same result and rejects incompatible capacity.
 		 */
-		beginTest("AST export, load, and execution");
+		auto makeArtifact = [&](MemoryBlock& artifact)
+		{
 		jit::GlobalScope scope;
 		jit::Compiler compiler(scope);
 
@@ -61,17 +62,21 @@ public:
 
 		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
 		if (compiler.getCompileResult().failed())
-			return;
+			return false;
 
-		MemoryBlock artifact;
 		auto result =
 		    PortableMirExporter::write(compiler, compiled, source, scope.getOptimizationPassList(), {}, 2, artifact);
 		expect(result.wasOk(), result.getErrorMessage());
-		if (result.failed())
-			return;
+		return result.wasOk();
+		};
 
+		if (shouldRunTest("AST export, load, and execution"))
+		{
+		MemoryBlock artifact;
+		if (!makeArtifact(artifact))
+			return;
 		PortableMirRuntime runtime;
-		result = runtime.load(artifact, 2);
+		auto result = runtime.load(artifact, 2);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
@@ -89,12 +94,14 @@ public:
 		expect(secondFunction != nullptr);
 		if (secondFunction != nullptr)
 			expectEquals(secondFunction(9), 19);
+		}
 
 		/** Setup: Export scalar state plus a JIT-owned native peak object.
 		 *  Scenario: Load in two runtimes, replace one repeatedly, and attempt a corrupt reload.
 		 *  Expected: Globals/native lifetimes are independent and failed reloads preserve live code.
 		 */
-		beginTest("Portable native ownership and reinitialization");
+		if (shouldRunTest("Portable native ownership and reinitialization"))
+		{
 		jit::GlobalScope ownedScope;
 		jit::Compiler ownedCompiler(ownedScope);
 
@@ -110,7 +117,7 @@ public:
 		if (ownedCompiler.getCompileResult().failed())
 			return;
 		MemoryBlock ownedArtifact;
-		result = PortableMirExporter::write(ownedCompiler, ownedObject, ownedSource, {}, {"core"}, 2, ownedArtifact);
+		auto result = PortableMirExporter::write(ownedCompiler, ownedObject, ownedSource, {}, {"core"}, 2, ownedArtifact);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
@@ -149,12 +156,14 @@ public:
 			expectEquals(firstOwnedFunction(1), 6);
 			expectEquals(secondOwnedFunction(1), 8 + iteration);
 		}
+		}
 
 		/** Setup: Two instance-owned import tables provide different addresses for one label.
 		 *  Scenario: Nest resolver scopes, throw from resolution, and resolve on parallel threads.
 		 *  Expected: Inner scopes restore the outer table and threads never share active tables.
 		 */
-		beginTest("Nested and concurrent instance import resolution");
+		if (shouldRunTest("Nested and concurrent instance import resolution"))
+		{
 		int firstAddress = 1, secondAddress = 2;
 		std::map<String, void*> firstImports{{"test", &firstAddress}};
 		std::map<String, void*> secondImports{{"test", &secondAddress}};
@@ -195,6 +204,23 @@ public:
 		secondThread.join();
 		expectEquals(resolverFailures.load(), 0);
 
+		MemoryBlock artifact;
+		if (!makeArtifact(artifact))
+			return;
+		PortableMirRuntime runtime, secondRuntime;
+		auto result = runtime.load(artifact, 2);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed())
+			return;
+		result = secondRuntime.load(artifact, 2);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed())
+			return;
+		auto function = reinterpret_cast<int (*)(int)>(runtime.findFunction("test"));
+		auto secondFunction = reinterpret_cast<int (*)(int)>(secondRuntime.findFunction("test"));
+		expect(function != nullptr && secondFunction != nullptr);
+		if (function == nullptr || secondFunction == nullptr)
+			return;
 		PortableMirArtifact::Metadata header;
 		MemoryBlock payload, damagedArtifact;
 		result = PortableMirArtifact::read(artifact, header, payload);
@@ -215,12 +241,14 @@ public:
 		expectEquals(secondFunction(9), 19);
 		expect(runtime.load(artifact, 1).failed());
 		expect(runtime.findFunction("test") == reinterpret_cast<void*>(function));
+		}
 
 		/** Setup: Construct binary MIR with a call through its input register.
 		 *  Scenario: Apply the generated-MIR defense-in-depth policy without linking or execution.
 		 *  Expected: The DSP policy rejects the function pointer before linking or code generation.
 		 */
-		beginTest("DSP policy rejects arbitrary function pointer calls");
+		if (shouldRunTest("DSP policy rejects arbitrary function pointer calls"))
+		{
 		auto forgedContext = MIR_init();
 
 		MIR_new_module(forgedContext, "forged");
@@ -241,12 +269,14 @@ public:
 		       policyResult.getErrorMessage());
 
 		MIR_finish(forgedContext);
+		}
 
 		/** Setup: Compile a scalar function with a final branch label.
 		 *  Scenario: Replay its AST and call the exported function.
 		 *  Expected: Trailing labels are reconstructed before endfunc.
 		 */
-		beginTest("Branch labels survive portable loading");
+		if (shouldRunTest("Branch labels survive portable loading"))
+		{
 		jit::GlobalScope branchScope;
 		jit::Compiler branchCompiler(branchScope);
 
@@ -262,7 +292,8 @@ public:
 		if (branchCompiler.getCompileResult().failed())
 			return;
 		MemoryBlock branchArtifact;
-		result = PortableMirExporter::write(branchCompiler, branchObject, branchSource,
+		PortableMirRuntime runtime;
+		auto result = PortableMirExporter::write(branchCompiler, branchObject, branchSource,
 		                                    branchScope.getOptimizationPassList(), {}, 2, branchArtifact);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
@@ -276,12 +307,14 @@ public:
 		expect(branchFunction != nullptr);
 		if (branchFunction != nullptr)
 			expectEquals(branchFunction(0), 2.0f);
+		}
 
 		/** Setup: Compile a float function with a constant added during MIR generation.
 		 *  Scenario: Save its compiled program description and load it in a fresh context.
 		 *  Expected: Data referenced by a function is defined when regenerating MIR from the AST.
 		 */
-		beginTest("Generated MIR constant data survives portable loading");
+		if (shouldRunTest("Generated MIR constant data survives portable loading"))
+		{
 		jit::GlobalScope mathScope;
 		jit::Compiler mathCompiler(mathScope);
 
@@ -297,7 +330,8 @@ public:
 		if (mathCompiler.getCompileResult().failed())
 			return;
 		MemoryBlock mathArtifact;
-		result = PortableMirExporter::write(mathCompiler, mathObject, mathSource, mathScope.getOptimizationPassList(),
+		PortableMirRuntime runtime;
+		auto result = PortableMirExporter::write(mathCompiler, mathObject, mathSource, mathScope.getOptimizationPassList(),
 		                                    {}, 2, mathArtifact);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
@@ -311,8 +345,10 @@ public:
 		expect(mathFunction != nullptr);
 		if (mathFunction != nullptr)
 			expectEquals(mathFunction(-2.0f), 5.0f);
+		}
 
-		beginTest("Native node import and specialization");
+		if (shouldRunTest("Native node import and specialization"))
+		{
 		jit::GlobalScope nodeScope;
 		jit::Compiler nodeCompiler(nodeScope);
 
@@ -328,7 +364,8 @@ public:
 		if (nodeCompiler.getCompileResult().failed())
 			return;
 		MemoryBlock nodeArtifact;
-		result = PortableMirExporter::write(nodeCompiler, nodeObject, nodeSource, nodeScope.getOptimizationPassList(),
+		PortableMirRuntime runtime;
+		auto result = PortableMirExporter::write(nodeCompiler, nodeObject, nodeSource, nodeScope.getOptimizationPassList(),
 		                                    {"core"}, 2, nodeArtifact);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
@@ -357,16 +394,50 @@ public:
 		expect(nodeFunction != nullptr);
 		if (nodeFunction != nullptr)
 			expectEquals(nodeFunction(5.0f), 5.0f);
-		if (secondFunction != nullptr)
-			expectEquals(secondFunction(9), 19);
-
+		MemoryBlock baseline;
+		if (makeArtifact(baseline))
+		{
+			PortableMirRuntime secondRuntime;
+			auto loaded = secondRuntime.load(baseline, 2);
+			expect(loaded.wasOk(), loaded.getErrorMessage());
+			if (loaded.wasOk())
+			{
+				if (auto secondFunction = reinterpret_cast<int (*)(int)>(secondRuntime.findFunction("test")))
+					expectEquals(secondFunction(9), 19);
+				else
+					expect(false, "Baseline function missing");
+			}
+		}
+		}
 	}
 };
 
-class PortableMirProvenanceTests : public UnitTest
+class PortableMirProvenanceTests : public jit::FilterableUnitTest
 {
 public:
-	PortableMirProvenanceTests() : UnitTest("Portable MIR pointer provenance", "snex") {}
+	PortableMirProvenanceTests() : FilterableUnitTest("portable_mir_provenance", "snex_portable") {}
+
+	struct Host : jit::JitCallableObject
+	{
+		Host() : JitCallableObject(NamespacedIdentifier("Host")) {}
+
+		static int call(void* object, int x)
+		{
+			return *static_cast<int*>(object) + x;
+		}
+
+		void registerAllObjectFunctions(jit::GlobalScope*) override
+		{
+			auto f = createMemberFunction(Types::ID::Integer, "call", {Types::ID::Integer});
+			f->object = &value;
+			f->function = (void*)call;
+			addFunction(f);
+		}
+
+		int value = 5;
+
+		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Host)
+	};
 
 	void runTest() override
 	{
@@ -374,7 +445,8 @@ public:
 		 *  Scenario: Use null, a small non-null pointer, and a real process pointer.
 		 *  Expected: Only non-null pointers are violations, independent of their numeric size.
 		 */
-		beginTest("Typed immediate emission records pointer provenance");
+		if (shouldRunTest("Typed immediate emission records pointer provenance"))
+		{
 		mir::State state;
 		state.currentTree = ValueTree("ProvenanceTest");
 		mir::TextLine line(&state, "mov");
@@ -407,12 +479,14 @@ public:
 		state.currentTree.removeProperty("PortablePointerValue", nullptr);
 		mir::InstructionParsers::Immediate(&state);
 		expect(!state.portabilityViolations.isEmpty(), "Untyped AST immediates must not be certified");
+		}
 
 		/** Setup: Audit typed packed data, nested pointer fields, dyn storage, and opaque storage.
 		 *  Scenario: Insert small non-null pointers or nonzero bytes with no type information.
 		 *  Expected: Numeric data and null pointers pass; addresses and unknown bytes fail.
 		 */
-		beginTest("Typed initializer audit distinguishes packed values from addresses");
+		if (shouldRunTest("Typed initializer audit distinguishes packed values from addresses"))
+		{
 		jit::ComplexType::Ptr span = new jit::SpanType(jit::TypeInfo(Types::ID::Integer), 2);
 		const int packed[] = {1, 3, 0, 0};
 		MemoryBlock bytes(packed, sizeof(packed));
@@ -469,12 +543,14 @@ public:
 		untypedState.currentTree.setProperty("InitValuesB64", bytes.toBase64Encoding(), nullptr);
 		mir::InstructionParsers::ComplexTypeDefinition(&untypedState);
 		expect(!untypedState.portabilityViolations.isEmpty(), "Untyped initializer blobs must not be certified");
+		}
 
 		/** Setup: Initialize global packed integers, a struct double, and a local float span.
 		 *  Scenario: Export and load the compiled program in a separate MIR context.
 		 *  Expected: Wide storage chunks survive without numeric-range false positives.
 		 */
-		beginTest("Packed data and stack literals survive portable loading");
+		if (shouldRunTest("Packed data and stack literals survive portable loading"))
+		{
 		jit::GlobalScope numericScope;
 		jit::Compiler numericCompiler(numericScope);
 
@@ -507,12 +583,14 @@ public:
 		expect(packedFunction != nullptr);
 		if (packedFunction != nullptr)
 			expectEquals(packedFunction(12), 42);
+		}
 
 		/** Setup: Compile raw MIR text and a source program with a bound native Host callback.
 		 *  Scenario: Attempt portable export of each, without executing embedded addresses.
 		 *  Expected: Both exports fail with provenance violations rather than range heuristics.
 		 */
-		beginTest("Export rejects raw MIR and bound object immediates");
+		if (shouldRunTest("Export rejects raw MIR and bound object immediates"))
+		{
 		jit::GlobalScope scope;
 		mir::MirCompiler rawCompiler(scope);
 		jit::JitObject raw(rawCompiler.compileMirCode(
@@ -523,28 +601,6 @@ public:
 		auto result = PortableMirExporter::write(auditCompiler, raw, {}, {}, {}, 2, artifact);
 
 		expect(result.failed() && result.getErrorMessage().contains("compiler provenance"));
-
-		struct Host : jit::JitCallableObject
-		{
-			Host() : JitCallableObject(NamespacedIdentifier("Host")) {}
-
-			static int call(void* object, int x)
-			{
-				return *static_cast<int*>(object) + x;
-			}
-
-			void registerAllObjectFunctions(jit::GlobalScope*) override
-			{
-				auto f = createMemberFunction(Types::ID::Integer, "call", {Types::ID::Integer});
-				f->object = &value;
-				f->function = (void*)call;
-				addFunction(f);
-			}
-
-			int value = 5;
-
-			JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Host)
-		};
 
 		auto host = new Host();
 
@@ -559,12 +615,25 @@ public:
 		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
 		result = PortableMirExporter::write(compiler, object, source, {}, {}, 2, artifact);
 		expect(result.failed(), result.getErrorMessage());
+		}
 
 		/** Setup: Two full compilers register the same bound signature with different host objects.
 		 *  Scenario: Compile in alternating order and keep all returned code alive.
 		 *  Expected: Each compiler resolves its own object instead of a last-writer global map.
 		 */
-		beginTest("Full compiler native bindings are per-instance");
+		if (shouldRunTest("Full compiler native bindings are per-instance"))
+		{
+		jit::GlobalScope scope;
+		auto host = new Host();
+		scope.registerObjectFunction(host);
+		host->registerToMemoryPool(&scope);
+		jit::Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
+		const String source = "int test(int x) { return Host.call(x); }";
+		auto object = compiler.compileJitObject(source);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (compiler.getCompileResult().failed())
+			return;
 		jit::GlobalScope otherScope;
 		auto otherHost = new Host();
 		otherHost->value = 17;
@@ -586,11 +655,9 @@ public:
 			expectEquals(otherObject["test"].call<int>(3), 20);
 			expectEquals(recompiled["test"].call<int>(3), 8);
 		}
+		}
 	}
 };
-
-static PortableMirRuntimeTests portableMirRuntimeTests;
-static PortableMirProvenanceTests portableMirProvenanceTests;
 
 } // namespace mir_runtime
 } // namespace snex

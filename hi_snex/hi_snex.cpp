@@ -2,6 +2,10 @@
 #define ASMJIT_STATIC 1
 #define ASMJIT_EMBED 1
 
+#if SNEX_STANDALONE_PLAYGROUND && !defined(HI_RUN_UNIT_TESTS)
+#define HI_RUN_UNIT_TESTS 1
+#endif
+
 #include "hi_snex.h"
 
 #if JUCE_MAC
@@ -153,13 +157,10 @@ using String = juce::String;
 #include "snex_mir/snex_MirIndexExtraction.cpp"
 #endif
 
+#if HI_RUN_UNIT_TESTS
 #include "unit_test/snex_jit_UnitTestCase.cpp"
 #include "unit_test/snex_jit_IndexTest.cpp"
 #include "unit_test/snex_jit_UnitTests.cpp"
-#if SNEX_STANDALONE_PLAYGROUND && !defined(HI_RUN_UNIT_TESTS)
-#define HI_RUN_UNIT_TESTS 1
-#endif
-#if HI_RUN_UNIT_TESTS
 #include "unit_test/snex_jit_DiagnosticsParserTest.cpp"
 #endif
 #include "api/SnexApi.cpp"
@@ -198,14 +199,36 @@ using String = juce::String;
 
 #if HI_RUN_UNIT_TESTS
 #include "snex_mir_runtime/PortableMirArtifactTests.cpp"
+
+namespace snex {
+SnexUnitTestRunner::SnexUnitTestRunner(const StringArray& optimizations)
+{
+	setAssertOnFailure(false);
+	setPassesAreLogged(false);
+
+	allTests.add(new CppExporterTest());
+	allTests.add(new DiagnosticsParserTest());
+	allTests.add(new mir_runtime::PortableMirArtifactTests());
+	allTests.add(new IndexUnitTests());
+	allTests.add(new SnexFileUnitTests());
+	allTests.add(new SnexBasicTests());
+	allTests.add(new SnexComplexTests());
+
+#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND
+	registerPortableTests(allTests);
+#endif
+
+	for (auto t: allTests)
+	{
+		if (auto ft = dynamic_cast<jit::FilterableUnitTest*>(t))
+		{
+			ft->setOptimizations(optimizations);
+		}
+	}
+}
+}
+
 #endif
 #endif
-
-
-
-
-
-
-
 
 

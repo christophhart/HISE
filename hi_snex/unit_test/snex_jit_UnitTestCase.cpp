@@ -306,7 +306,7 @@ void JitFileTestCase::setTypeForDynamicFunction(Types::ID t, const String& origi
 void JitFileTestCase::initCompiler()
 {
 	if (voiceIndex != -1 || hasVoiceContext)
-		memory.setPolyphonic(true);
+		memory.setPolyphonic(true, true);
 
 	c.reset();
 
@@ -343,7 +343,7 @@ juce::Result JitFileTestCase::prepareSessionCompilation()
 		if (!memory.getOptimizationPassList().contains(flag))
 			return Result::fail("Test requires an unavailable optimization: " + flag);
 
-	memory.setPolyphonic(voiceIndex != -1 || hasVoiceContext);
+	memory.setPolyphonic(voiceIndex != -1 || hasVoiceContext, true);
 	memory.setDebugMode(true);
 	return Result::ok();
 }

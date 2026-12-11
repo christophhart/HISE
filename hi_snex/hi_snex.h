@@ -443,3 +443,20 @@ using SnexExpressionPtr = snex::JitExpression::Ptr;
 #else
 using SnexExpressionPtr = void*;
 #endif
+
+#if HI_RUN_UNIT_TESTS
+#include "unit_test/snex_jit_FilterableUnitTest.h"
+namespace snex {
+#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND && HISE_MINIMAL_SNEX_RUNTIME
+void registerPortableTests(OwnedArray<UnitTest>& tests);
+#endif
+struct SnexUnitTestRunner : public UnitTestRunner
+{
+	SnexUnitTestRunner(const StringArray& optimizations);
+
+	int run(const String& testName, const String& category, const String& solo);
+
+	OwnedArray<UnitTest> allTests;
+};
+}
+#endif

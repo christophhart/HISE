@@ -4,7 +4,7 @@
               displaySplashScreen="0" reportAppUsage="0" splashScreenColour="Dark"
               version="1.0.0" bundleIdentifier="com.hise.snex_playground" includeBinaryInAppConfig="1"
               companyCopyright="" headerPath="D:\Development\HISE modules"
-              jucerFormatVersion="1">
+              jucerFormatVersion="1" defines="HI_RUN_UNIT_TESTS=1">
   <MAINGROUP id="V5l5vh" name="snex_playground">
     <GROUP id="{AC16B56A-5346-1AB4-D4BD-30CF29DD2DFA}" name="Source">
       <FILE id="nLy6eD" name="PlaygroundCodeProvider.cpp" compile="0" resource="0"

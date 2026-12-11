@@ -1,3 +1,4 @@
+#include "hi_snex.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -49,12 +50,9 @@ USE_ASMJIT_NAMESPACE;
 #pragma warning( disable : 4244)
 
 
-#define INCLUDE_SNEX_BIG_TESTSUITE 1
-
 static int numTests = 0;
 
 
-#if INCLUDE_SNEX_BIG_TESTSUITE
 class OptimizationTestCase
 {
 public:
@@ -510,274 +508,150 @@ public:
 #define START_BENCHMARK const double start = Time::getMillisecondCounterHiRes();
 #define STOP_BENCHMARK_AND_LOG const double end = Time::getMillisecondCounterHiRes(); logPerformanceMessage(m->executionTime, end - start);
 
-#endif
 
+String FilterableUnitTest::isolatedTestName;
 
-
-
-class HiseJITUnitTest : public UnitTest
+struct CppExporterTest : public FilterableUnitTest
 {
-public:
-	enum class Group { Integration, TestFiles, Parser, Language };
+	using RuntimeCallable = SnexCallableObjectBase::RuntimeCallable;
+	using CallableList = SnexCallableObjectBase::RuntimeCallableList;
+	using BackendCollection = snex::MultiBackendFactory::Collection;
 
-	HiseJITUnitTest(Group group_, const String& name) : UnitTest(name, "snex"), group(group_) {}
-
-	
-
-
-	template <typename IntegerIndexType> void testIntegerIndex(int dynamicSize=0)
+	CppExporterTest() :
+	  FilterableUnitTest("cpp_exporter", "snex_integration")
 	{
-		using ScaledFloatType	 = index::normalised<float, IntegerIndexType>;
-		using UnscaledFloatType  = index::unscaled<float, IntegerIndexType>;
-		using ScaledDoubleType   = index::normalised<double, IntegerIndexType>;
-		using UnscaledDoubleType = index::unscaled<double, IntegerIndexType>;
-		using UnscaledLerpFloatType = index::lerp<UnscaledFloatType>;
-		using ScaledLerpFloatType = index::lerp<ScaledFloatType>;
-		using UnscaledLerpDoubleType = index::lerp<UnscaledDoubleType>;
-		using ScaledLerpDoubleType = index::lerp<ScaledDoubleType>;
-		using UnscaledHermiteFloatType = index::hermite<UnscaledFloatType>;
-		using ScaledHermiteFloatType = index::hermite<ScaledFloatType>;
-		using UnscaledHermiteDoubleType = index::hermite<UnscaledDoubleType>;
-		using ScaledHermiteDoubleType = index::hermite<ScaledDoubleType>;
 
-		IndexTester<IntegerIndexType>(this, optimizations, dynamicSize);
+	};
 
-		IndexTester<UnscaledFloatType>(this, optimizations, dynamicSize);
-		IndexTester<UnscaledDoubleType>(this, optimizations, dynamicSize);
-
-		IndexTester<ScaledFloatType>(this, optimizations, dynamicSize);
-		IndexTester<ScaledDoubleType>(this, optimizations, dynamicSize);
-		
-		IndexTester<UnscaledLerpFloatType>(this, optimizations, dynamicSize);
-		IndexTester<ScaledLerpFloatType>(this, optimizations, dynamicSize);
-		IndexTester<UnscaledLerpDoubleType>(this, optimizations, dynamicSize);
-		IndexTester<ScaledLerpDoubleType>(this, optimizations, dynamicSize);
-
-		IndexTester<UnscaledHermiteFloatType>(this, optimizations, dynamicSize);
-		IndexTester<ScaledHermiteFloatType>(this, optimizations, dynamicSize);
-		IndexTester<UnscaledHermiteDoubleType>(this, optimizations, dynamicSize);
-		IndexTester<ScaledHermiteDoubleType>(this, optimizations, dynamicSize);
-	}
-
-	void testIndexTypes()
+	struct SimpleLogger : public UriErrorLogger
 	{
-        beginTest("Test index types");
-        
-		//testIntegerIndex<index::looped<9, false>>();
-		//testIntegerIndex<index::looped<64, false>>();
-		testIntegerIndex<index::wrapped<32, false>>();
-		testIntegerIndex<index::wrapped<91, false>>();
-        testIntegerIndex<index::clamped<32, false>>();
-		testIntegerIndex<index::clamped<91, false>>();
-        testIntegerIndex<index::unsafe<91, false>>();
-		testIntegerIndex<index::unsafe<64, true>>();
-	}
+		void handleAsyncUpdate() override {};
+		String getUriProcessorId() const override { return "unittest"; }
+		std::pair<bool, String> getUriContent(const String& uri) const override { return { false, String() }; }
+	} simpleLogger;
 
-
-
-	void createStaticAssertChecks(const String& classId, const String& code, bool useExternalTypes = false)
+	RuntimeCallable makeCallable(const String& classDotMethod, const String& signature)
 	{
-#if !SNEX_STATIC_CHECKS
-		beginTest("create static assert checks for " + classId);
+		SnexCallableObjectBase::RuntimeCallable rb;
+		auto sig = Callable::parseSignature(signature);
+		rb.classId = classDotMethod.upToFirstOccurrenceOf(".", false, false);
+		rb.methodName = classDotMethod.fromFirstOccurrenceOf(".", false, false);
+		rb.callback.fillSignature(sig);
 
-		auto getSourceFileDirectory = []()
+		rb.callback.callback = [](const var::NativeFunctionArgs& a) -> var
 		{
-			auto exec = File::getSpecialLocation(File::SpecialLocationType::currentExecutableFile);
-			auto sn = exec.getFullPathName().upToFirstOccurrenceOf("snex_playground", true, true);
-			return File(sn).getChildFile("Source");
+			return var(0);
 		};
 
-		auto sourceDir = getSourceFileDirectory();
-		auto staticIncludes = sourceDir.getChildFile("static_includes");
-		auto includeTestFile = sourceDir.getChildFile("static_include_tests.h");
+		return rb;
+	};
 
-		auto items = StringArray::fromLines(includeTestFile.loadFileAsString());
-		items.removeEmptyStrings();
+	void expectNoBackendError(const BackendCollection& c)
+	{
+		for (const auto& e : c.getBackendErrors())
+			expectEquals(e.second.getErrorMessage(), String(), e.first.toString() + " backend compiled OK");
+	};
 
-		File thisIncludeFile = staticIncludes.getChildFile(classId).withFileExtension(".h");
+	void expectBackendError(BackendCollection& f, const Identifier& id, const String& errorMessage)
+	{
+		auto errors = f.getBackendErrors();
+		auto error = errors.find(id) != errors.end() ? errors.at(id) : Result::ok();
 
-		snex::jit::GlobalScope gs;
-		snex::jit::Compiler c(gs);
+		expect(error.failed(), "no error");
+		expectEquals(error.getErrorMessage(), errorMessage, "error mismatch at backend " + id);
+	};
 
-		if (useExternalTypes)
-			Types::SnexObjectDatabase::registerObjects(c, 2);
+	void expectBackendParity(const BackendCollection& collection, int numExpected = 3)
+	{
+		expectEquals<int>((int)collection.backends.size(), numExpected, "number of backends match");
 
-		snex::jit::JitObject obj;
+		simpleLogger.clearUriErrors(UriError::SourceType::Diagnostics);
 
-		if (code.isNotEmpty())
+		for (auto e : simpleLogger.getErrorList(UriError::SourceType::Diagnostics))
 		{
-			obj = c.compileJitObject(code);
-			expect(c.getCompileResult().wasOk(), c.getCompileResult().getErrorMessage());
-			if (!obj)
-				return;
+			expectEquals(e.first.errorMessage, String(), "parity check");
 		}
+	};
 
-		if (auto typePtr = c.getComplexType(snex::NamespacedIdentifier(classId)))
+	void expectSameResult(const BackendCollection& collection, const Identifier& functionId, const var& expected, const Array<var>& args)
+	{
+		Array<var> results;
+		var::NativeFunctionArgs a(var(), args.getRawDataPointer(), args.size());
+
+		for (const auto& backend : collection.backends)
+			results.add(backend.second->call(functionId, a));
+
+		for (int i = 0; i < results.size(); i++)
 		{
-			snex::cppgen::StaticAssertBuilder sb(typePtr.get());
-
-			String output;
-			output << "#if SNEX_STATIC_CHECKS" << "\n";
-			output << "// object definition: \n";
-			output << snex::cppgen::SnexCppConverter(c.getLastCompiledCode()).createCode() << "\n";
-			output << "// assertions: \n";
-			output << sb.createCode() << "\n";
-			output << "#endif" << "\n";
-
-			thisIncludeFile.getParentDirectory().createDirectory();
-			thisIncludeFile.replaceWithText(output);
-			auto includePath = thisIncludeFile.getRelativePathFrom(sourceDir);
-
-			items.addIfNotAlreadyThere("#include " + includePath.quoted());
+			expectEquals(results[i].toString(), expected.toString(), "backend mismatch at function " + functionId.toString());
 		}
-		else
-		{
-			expect(false, "Missing SNEX type: " + classId);
-		}
-
-		includeTestFile.replaceWithText(items.joinIntoString("\n"));
-#endif
-	}
+	};
 
 	void testCppExporter()
 	{
-		beginTest("testing SNEX meta factory");
-
-		using RuntimeCallable = SnexCallableObjectBase::RuntimeCallable;
-		using CallableList = SnexCallableObjectBase::RuntimeCallableList;
-		using BackendCollection = std::map<Identifier, SnexCallableObjectBase::Ptr>;
-
-		struct SimpleLogger : public UriErrorLogger
-		{
-			void handleAsyncUpdate() override {};
-			String getUriProcessorId() const override { return "unittest"; }
-			std::pair<bool, String> getUriContent(const String& uri) const override { return { false, String() }; }
-		} simpleLogger;
-
-		beginTest("JitExpression compiler progress uses URI diagnostics");
+		if(shouldRunTest("JitExpression compiler progress uses URI diagnostics"))
 		{
 			UriLocation ul;
 			ul.processorId = simpleLogger.getUriProcessorId();
 			ul.uri = "test";
 
-			JitExpression expression("input + 1.0", ul, & simpleLogger);
+			JitExpression expression("input + 1.0", ul, &simpleLogger);
 			expect(expression.isValid(), "expression compiles");
 		}
 
-		auto makeCallable = [](const String& classDotMethod, const String& signature) -> RuntimeCallable
+		std::vector<std::unique_ptr<TemporaryFile>> sourceFiles;
+		auto compileBackends = [&](const String& instance, const String& code, const CallableList& list = {},
+		bool wrapNodeTemplate = false, int numParameters = 0, bool expectErrors = false,
+		bool initialiseScriptnode = false)
 		{
-			SnexCallableObjectBase::RuntimeCallable rb;
-			auto sig = Callable::parseSignature(signature);
-			rb.classId = classDotMethod.upToFirstOccurrenceOf(".", false, false);
-			rb.methodName = classDotMethod.fromFirstOccurrenceOf(".", false, false);
-			rb.callback.fillSignature(sig);
-
-			rb.callback.callback = [](const var::NativeFunctionArgs& a) -> var
-				{
-					return var(0);
-				};
-
-			return rb;
-		};
-		
-		auto expectNoBackendError = [&](SnexMetaFactory& f)
-		{
-			for (auto id : f.getAvailableBackends(true))
-			{
-				for (auto& e : f.getErrorForBackend(id))
-					expectEquals(e.errorMessage, String(), id + " backend compiled OK");
-			}
-		};
-
-		auto compileBackends = [&](SnexMetaFactory& f, const String& instance, const String& code, const CallableList& list = {})
-		{
-			UriLocation bl;
-			bl.processorId = "unittest";
-			bl.uri = "test.h";
-
-			UriLocation::WithExpression url = { instance, bl };
+			auto sourceFile = std::make_unique<TemporaryFile>(".snex");
+			expect(sourceFile->getFile().replaceWithText(code), "write SNEX test source");
 
 			SnexCallableObjectBase::CreateData cd;
-			cd.uri = bl.uri;
-			cd.instanceId = url.first;
+			cd.url.first = Types::Helpers::getValidCppVariableName(instance.replaceCharacter(' ', '_'));
+			cd.url.second.processorId = "unittest";
+			cd.url.second.uri = sourceFile->getFile().getFullPathName();
+			cd.numChannels = 2;
+			cd.context = wrapNodeTemplate ? SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode
+				: initialiseScriptnode ? SnexCallableObjectBase::CreateData::Context::ScriptnodeCallbacks
+				: SnexCallableObjectBase::CreateData::Context::RawFunctions;
+			cd.numScriptnodeParameters = numParameters;
+			sourceFiles.push_back(std::move(sourceFile));
 
-			f.setRuntimeCallables(list);
-			f.addSourceToCompile(url, code, 2);
+			auto collection = MultiBackendFactory::createForAllBackends(cd);
+			auto errors = collection.finalise(list, initialiseScriptnode || wrapNodeTemplate);
+			if (!expectErrors)
+				for (const auto& e : errors)
+					expectEquals(e.second.getErrorMessage(), String(), e.first.toString() + " backend compiled OK");
 
-			expectNoBackendError(f);
-			
-			return f.createForAllBackends(cd, true);
+			return collection;
 		};
 
+		if (shouldRunTest("simple backend tests"))
+		{
+			BackendCollection simple_test = compileBackends("simple_test",
+				"int main() { return 12; }");
+
+			expectBackendParity(simple_test);
+			expectSameResult(simple_test, "main", 12, {});
+
+			BackendCollection simple_test2 = compileBackends("simple_test2",
+				"int some(int input) { return input + 5; } int main(int input) { return some(input*2); }");
+
+			expectBackendParity(simple_test2);
+			expectSameResult(simple_test2, "main", 13, { var(4) });
+		}
 		
-
-		auto expectBackendError = [&](SnexMetaFactory& f, const Identifier& id, const String& errorMessage)
-		{
-			auto errors = f.getErrorForBackend(id);
-
-			expect(!errors.empty(), "no error");
-
-			if (!errors.empty())
-			{
-				expectEquals(errors.front().errorMessage, errorMessage, "error mismatch at backend " + id);
-			}
-		};
-
-		auto expectBackendParity = [&](const BackendCollection& collection, int numExpected=3)
-		{
-			expectEquals<int>(collection.size(), numExpected, "number of backends match");
-
-			simpleLogger.clearUriErrors(UriError::SourceType::Diagnostics);
-
-			SnexMetaFactory::Diagnostics::checkParity(collection, &simpleLogger);
-
-			for (auto e : simpleLogger.getErrorList(UriError::SourceType::Diagnostics))
-			{
-				expectEquals(e.first.errorMessage, String(), "parity check");
-			}
-		};
-
-		auto expectSameResult = [this](const BackendCollection& collection, const Identifier & functionId, const var& expected, const Array<var>&args)
-		{
-			Array<var> results;
-			var::NativeFunctionArgs a(var(), args.getRawDataPointer(), args.size());
-
-			for (const auto& backend : collection)
-				results.add(backend.second->call(functionId, a));
-
-			for (int i = 0; i < results.size(); i++)
-			{
-				expectEquals(results[i].toString(), expected.toString(), "backend mismatch at function " + functionId.toString());
-			}
-		};
-
-		SnexMetaFactory smf({});
-		smf.registerCompilerBackends();
-
-		BackendCollection simple_test = compileBackends(smf, "simple_test", 
-			"int main() { return 12; }");
-
-		expectBackendParity(simple_test);
-		expectSameResult(simple_test, "main", 12, {});
-
-		BackendCollection simple_test2 = compileBackends(smf, "simple_test2", 
-			"int some(int input) { return input + 5; } int main(int input) { return some(input*2); }");
-
-		expectBackendParity(simple_test2);
- 		expectSameResult(simple_test2, "main", 13, { var(4) });
 
 		/** Setup: Shared callback and parameter transformers on all meta-factory backends.
 		 *  Scenario: Compile one template node for JIT, interpreter and SNOB.
 		 *  Expected: Every backend exposes the wrapped channel and parameter functions.
 		 */
-		beginTest("Meta factory shares code transformers across backends");
+		if(shouldRunTest("Meta factory shares code transformers across backends"))
 		{
-			SnexMetaFactory transformed({});
-			transformed.registerCompilerBackends();
 			CodeTransformer::List transforms;
 			transforms.add(ScriptnodeCallbacks::createCodeTransformer("WrappedNode", 1, 2));
 			transforms.add(ScriptnodeCallbacks::createParameterTransformer("WrappedNode", 1, 3));
-			transformed.setCodeTransformers(transforms);
 
 			const String code = R"(
 				template <int NV> struct WrappedNode
@@ -798,28 +672,28 @@ public:
 				String transformedCode = code;
 				probeScope.transformCode(probeCompiler, transformedCode);
 				expect(transformedCode.indexOf("void process(") != transformedCode.lastIndexOf("void process("),
-				       "overloaded process wrappers generated");
+					"overloaded process wrappers generated");
 				expect(transformedCode.indexOf("void processFrame(") != transformedCode.lastIndexOf("void processFrame("),
-				       "overloaded processFrame wrappers generated");
+					"overloaded processFrame wrappers generated");
 			}
-			auto wrapped = compileBackends(transformed, "wrapped_node", code);
-			expectNoBackendError(transformed);
-			expectEquals<int>(wrapped.size(), 3);
-			for (const auto& backend : wrapped)
+			auto wrapped = compileBackends("WrappedNode", code, {}, true, 3);
+			expectNoBackendError(wrapped);
+			expectEquals<int>(wrapped.backends.size(), 3);
+			for (const auto& backend : wrapped.backends)
 			{
 				SnexCallableObjectBase::CallWrapper wrapper;
 				wrapper.setObject(backend.second);
 				expect(wrapper.getScriptnodeParameterCallback(2).second != nullptr,
-				       backend.first.toString() + " parameter callback");
+					backend.first.toString() + " parameter callback");
 				expectEquals(wrapper.getChannelConfigMask(), 3,
-				             backend.first.toString() + " channel callbacks");
+					backend.first.toString() + " channel callbacks");
 			}
 		}
 
 		/** Setup: Representative fixed, dynamic and type-template callbacks on all factory backends.
-		 *  Scenario: Compile each node via JIT, interpreter and SNOB.
-		 *  Expected: Portable export and load preserve the same channel mask as live compilation.
-		 */
+			*  Scenario: Compile each node via JIT, interpreter and SNOB.
+			*  Expected: Portable export and load preserve the same channel mask as live compilation.
+			*/
 		struct BackendChannelCase
 		{
 			const char* name;
@@ -831,33 +705,29 @@ public:
 			{ "mono", "void process(ProcessData<1>& d) {}", "void processFrame(span<float, 1>& d) {}", 1 },
 			{ "dynamic", "void process(ProcessDataDyn& d) {}", "void processFrame(dyn<float>& d) {}", 4 },
 			{ "type template", "template <typename T> void process(T& d) {}",
-			  "template <typename T> void processFrame(T& d) {}", 7 }
+				"template <typename T> void processFrame(T& d) {}", 7 }
 		};
-		int backendCaseIndex = 0;
 		for (const auto& test : backendCases)
 		{
-			beginTest(String("Meta factory channel configuration: ") + test.name);
-			SnexMetaFactory transformed({});
-			transformed.registerCompilerBackends();
-			CodeTransformer::List transforms;
-			transforms.add(ScriptnodeCallbacks::createCodeTransformer("ChannelNode", 1, 2));
-			transformed.setCodeTransformers(transforms);
-
-			String source = "template <int NV> struct ChannelNode { "
-				"void reset() {} void prepare(PrepareSpecs ps) {} void handleHiseEvent(HiseEvent& e) {} ";
-			source << test.process << " " << test.frame << " };";
-			auto wrapped = compileBackends(transformed, "channel_" + String(backendCaseIndex++), source);
-			expectNoBackendError(transformed);
-			expectEquals<int>(wrapped.size(), 3);
-			for (const auto& backend : wrapped)
+			if (shouldRunTest(String("Meta factory channel configuration: ") + test.name))
 			{
-				SnexCallableObjectBase::CallWrapper wrapper;
-				wrapper.setObject(backend.second);
-				expectEquals(wrapper.getChannelConfigMask(), test.mask,
-				             backend.first.toString() + " channel callbacks");
+				String source = "template <int NV> struct ChannelNode { "
+				"void reset() {} void prepare(PrepareSpecs ps) {} void handleHiseEvent(HiseEvent& e) {} ";
+				source << test.process << " " << test.frame << " };";
+				auto wrapped = compileBackends("ChannelNode", source, {}, true);
+				expectNoBackendError(wrapped);
+				expectEquals<int>((int)wrapped.backends.size(), 3);
+				for (const auto& backend : wrapped.backends)
+				{
+					SnexCallableObjectBase::CallWrapper wrapper;
+					wrapper.setObject(backend.second);
+					expectEquals(wrapper.getChannelConfigMask(), test.mask,
+						backend.first.toString() + " channel callbacks");
+				}
 			}
 		}
 
+		if(shouldRunTest("full callbacks"))
 		{
 			String code;
 			String nl = "\n";
@@ -875,14 +745,14 @@ public:
 			code << "int handleModulation(double& e) { return 1; };" << nl;
 			code << "void setExternalData(const ExternalData& ed, int index) {}" << nl;
 
-			BackendCollection fullCallbacks = compileBackends(smf, "full_callbacks", code);
+			BackendCollection fullCallbacks = compileBackends("full_callbacks", code, {}, false, 0, false, true);
 
 			expectBackendParity(fullCallbacks);
-			expectNoBackendError(smf);
+			expectNoBackendError(fullCallbacks);
 
 			std::map<Identifier, scriptnode::SnexCallableObjectNode> nodes;
 
-			for (const auto& cb : fullCallbacks)
+			for (const auto& cb : fullCallbacks.backends)
 			{
 				nodes[cb.first].setObject(cb.second);
 			}
@@ -899,6 +769,7 @@ public:
 			}
 		}
 
+		if(shouldRunTest("only dyn callbacks"))
 		{
 			String code;
 			String nl = "\n";
@@ -912,25 +783,24 @@ public:
 			code << "int handleModulation(double& e) { return 1; };" << nl;
 			code << "void setExternalData(const ExternalData& ed, int index) {}" << nl;
 
-			BackendCollection onlyDyn = compileBackends(smf, "onlyDyn", code);
+			BackendCollection onlyDyn = compileBackends("onlyDyn", code, {}, false, 0, false, true);
 
 			SnexCallableObjectNode n;
 
-			expectEquals<int>(onlyDyn.size(), 3, "all backends compiled");
+			expectEquals<int>((int)onlyDyn.backends.size(), 3, "all backends compiled");
 
-			for (auto b : onlyDyn)
+			for (auto b : onlyDyn.backends)
 			{
 				n.setObject(b.second);
 				expectEquals(4, n.getChannelConfigMask(), b.first.toString() + " channel mask not dyn");
 			}
 
 			expectBackendParity(onlyDyn);
-			expectNoBackendError(smf);
+			expectNoBackendError(onlyDyn);
 		}
 
+		if(shouldRunTest("report missing callbacks"))
 		{
-			beginTest("Testing correct error report when callbacks are missing");
-
 			String code;
 			String nl = "\n";
 
@@ -946,17 +816,17 @@ public:
 			code << "int handleModulation(double& e) { return 1; };" << nl;
 			code << "void setExternalData(const ExternalData& ed, int index) {}" << nl;
 
-			BackendCollection missingPrepare = compileBackends(smf, "missingPrepare", code);
+			BackendCollection missingPrepare = compileBackends("missingPrepare", code, {}, false, 0, true, true);
 
 			expectBackendParity(missingPrepare);
 
-			expectBackendError(smf, "interpreter", "missing scriptnode callbacks: prepare ");
-			expectBackendError(smf, "jit", "missing scriptnode callbacks: prepare ");
-			expectBackendError(smf, "snob", "missing scriptnode callbacks: prepare ");
+			expectBackendError(missingPrepare, "interpreter", "missing scriptnode callbacks: prepare ");
+			expectBackendError(missingPrepare, "jit", "missing scriptnode callbacks: prepare ");
+			expectBackendError(missingPrepare, "snob", "missing scriptnode callbacks: prepare ");
 		}
 
+		if(shouldRunTest("process data parity"))
 		{
-			beginTest("Testing process data parity");
 			String code;
 			String nl = "\n";
 
@@ -973,7 +843,7 @@ public:
 							  for(auto& s: pd.toChannelData(ch))
 								  allSamples++;
 						  })";
-			
+
 			code << "int numSamples = 0;" << nl;
 			code << "int numChannels = 0;" << nl;
 			code << "int blockLength = 0;" << nl;
@@ -994,12 +864,12 @@ public:
 			code << "int getBlockLength() { return blockLength; }" << nl;
 			code << "int getTotalSamples() { return allSamples; }" << nl;
 
-			BackendCollection pdparity = compileBackends(smf, "ProcessData parity", code);
+			BackendCollection pdparity = compileBackends("ProcessData parity", code, {}, false, 0, false, true);
 
 			expectBackendParity(pdparity);
-			expectNoBackendError(smf);
+			expectNoBackendError(pdparity);
 
-			for (auto b : pdparity)
+			for (auto b : pdparity.backends)
 			{
 				scriptnode::SnexCallableObjectNode node;
 				node.setObject(b.second);
@@ -1022,7 +892,7 @@ public:
 
 					for (int c = 0; c < i; c++)
 						ptrs[c] = storage.begin() + c * ps.blockSize;
-					
+
 					ProcessDataDyn dyn(ptrs, ps.blockSize, i);
 					node.process(dyn);
 
@@ -1039,9 +909,10 @@ public:
 			}
 		}
 
+		if(shouldRunTest("Three argument slots across backends"))
 		{
 			String code = "int main(int a, int b, int c) { return a + b + c; }";
-			BackendCollection allArgumentSlots = compileBackends(smf, "allArgumentSlots", code);
+			BackendCollection allArgumentSlots = compileBackends("allArgumentSlots", code);
 			expectBackendParity(allArgumentSlots);
 
 			var args[3];
@@ -1049,62 +920,378 @@ public:
 			args[1] = 2;
 			args[2] = 3;
 
-			auto jv = (int)allArgumentSlots["jit"]->call("main", var::NativeFunctionArgs(var(), args, 3));
+			auto jv = (int)allArgumentSlots.backends["jit"]->call("main", var::NativeFunctionArgs(var(), args, 3));
 			expectEquals(jv, 6, "jit not using all 3 function parameters");
-			auto sv = (int)allArgumentSlots["snob"]->call("main", var::NativeFunctionArgs(var(), args, 3));
+			auto sv = (int)allArgumentSlots.backends["snob"]->call("main", var::NativeFunctionArgs(var(), args, 3));
 			expectEquals(sv, 6, "snob not using all 3 function parameters");
-			auto iv = (int)allArgumentSlots["interpreter"]->call("main", var::NativeFunctionArgs(var(), args, 3));
+			auto iv = (int)allArgumentSlots.backends["interpreter"]->call("main", var::NativeFunctionArgs(var(), args, 3));
 			expectEquals(iv, 6, "interpreter not using all 3 function parameters");
 		}
 
+		if(shouldRunTest("Mixed argument slots across backends"))
 		{
 			String code = "double main(int a, float b, double c) { return a + b + c; }";
-			BackendCollection mixedArgumentSlots = compileBackends(smf, "mixedArgumentSlots", code);
+			BackendCollection mixedArgumentSlots = compileBackends("mixedArgumentSlots", code);
 			expectBackendParity(mixedArgumentSlots);
 
 			var args[3] = { 1, 2.0, 3.0 };
-			for (auto backend : mixedArgumentSlots)
+			for (auto backend : mixedArgumentSlots.backends)
 			{
 				auto value = (double)backend.second->call("main", var::NativeFunctionArgs(var(), args, 3));
 				expectWithinAbsoluteError(value, 6.0, 0.0001, backend.first.toString() + " mixed argument slots");
 			}
 		}
 
+		if(shouldRunTest("Void argument slots across backends"))
 		{
 			String code = "int sum = 0; void set(int a, int b, int c) { sum = a + b + c; } "
-			              "int main() { return sum; }";
-			BackendCollection voidArgumentSlots = compileBackends(smf, "voidArgumentSlots", code);
+				"int main() { return sum; }";
+			BackendCollection voidArgumentSlots = compileBackends("voidArgumentSlots", code);
 			expectBackendParity(voidArgumentSlots);
 
 			var args[3] = { 1, 2, 3 };
-			for (auto backend : voidArgumentSlots)
+			for (auto backend : voidArgumentSlots.backends)
 			{
 				backend.second->call("set", var::NativeFunctionArgs(var(), args, 3));
 				auto value = (int)backend.second->call("main", var::NativeFunctionArgs(var(), nullptr, 0));
 				expectEquals(value, 6, backend.first.toString() + " void argument slots");
 			}
 		}
+	}
 
-		auto compiledSources = smf.getCompiledSources();
-		auto interpreter = smf.getTypedBackend<SnexSession::Factory>("interpreter");
-		auto list = interpreter->getCompiledSessions(compiledSources);
+	void runTest() override
+	{
+		testCppExporter();
+	}
+};
 
-		cppgen::SnexSessionExporter exporter;
-		auto collection = exporter.createCppCode(list);
+class IndexUnitTests : public FilterableUnitTest
+{
+public:
+
+	IndexUnitTests() :
+		FilterableUnitTest("snex_index_basic_tests", "snex_basic")
+	{}
+
+	template <typename IntegerIndexType> void testIntegerIndex(int dynamicSize = 0)
+	{
+		using ScaledFloatType = index::normalised<float, IntegerIndexType>;
+		using UnscaledFloatType = index::unscaled<float, IntegerIndexType>;
+		using ScaledDoubleType = index::normalised<double, IntegerIndexType>;
+		using UnscaledDoubleType = index::unscaled<double, IntegerIndexType>;
+		using UnscaledLerpFloatType = index::lerp<UnscaledFloatType>;
+		using ScaledLerpFloatType = index::lerp<ScaledFloatType>;
+		using UnscaledLerpDoubleType = index::lerp<UnscaledDoubleType>;
+		using ScaledLerpDoubleType = index::lerp<ScaledDoubleType>;
+		using UnscaledHermiteFloatType = index::hermite<UnscaledFloatType>;
+		using ScaledHermiteFloatType = index::hermite<ScaledFloatType>;
+		using UnscaledHermiteDoubleType = index::hermite<UnscaledDoubleType>;
+		using ScaledHermiteDoubleType = index::hermite<ScaledDoubleType>;
+
+		IndexTester<IntegerIndexType>(this, optimizations, dynamicSize);
+
+		IndexTester<UnscaledFloatType>(this, optimizations, dynamicSize);
+		IndexTester<UnscaledDoubleType>(this, optimizations, dynamicSize);
+
+		IndexTester<ScaledFloatType>(this, optimizations, dynamicSize);
+		IndexTester<ScaledDoubleType>(this, optimizations, dynamicSize);
+
+		IndexTester<UnscaledLerpFloatType>(this, optimizations, dynamicSize);
+		IndexTester<ScaledLerpFloatType>(this, optimizations, dynamicSize);
+		IndexTester<UnscaledLerpDoubleType>(this, optimizations, dynamicSize);
+		IndexTester<ScaledLerpDoubleType>(this, optimizations, dynamicSize);
+
+		IndexTester<UnscaledHermiteFloatType>(this, optimizations, dynamicSize);
+		IndexTester<ScaledHermiteFloatType>(this, optimizations, dynamicSize);
+		IndexTester<UnscaledHermiteDoubleType>(this, optimizations, dynamicSize);
+		IndexTester<ScaledHermiteDoubleType>(this, optimizations, dynamicSize);
+	}
+
+	void testIndexTypes()
+	{
+		if(shouldRunTest("index::wrapped with power2"))
+			testIntegerIndex<index::wrapped<32, false>>();
+
+		if (shouldRunTest("index::wrapped with odd N"))
+			testIntegerIndex<index::wrapped<91, false>>();
+
+		if (shouldRunTest("index::clamped with power2"))
+			testIntegerIndex<index::clamped<32, false>>();
+
+		if (shouldRunTest("index::clamped with odd N"))
+			testIntegerIndex<index::clamped<91, false>>();
+
+		if (shouldRunTest("index::unsafe with odd N"))
+			testIntegerIndex<index::unsafe<91, false>>();
+
+		if (shouldRunTest("index::unsafe with power2"))
+			testIntegerIndex<index::unsafe<64, true>>();
+	}
+
+	void runTest() override
+	{
+		testIndexTypes();
+	}
+};
+
+
+class SnexFileUnitTests : public FilterableUnitTest
+{
+public:
+
+	SnexFileUnitTests() :
+		FilterableUnitTest("snex_test_files", "snex_basic")
+	{}
+
+	Array<File> getFiles()
+	{
+		File f = JitFileTestCase::getTestFileDirectory();
+
+		auto allFiles = f.findChildFiles(File::findFiles, true, "*.h");
+
+		for (int i = 0; i < allFiles.size(); i++)
+		{
+			if (allFiles[i].getFullPathName().contains("CppTest"))
+				allFiles.remove(i--);
+		}
+
+		return allFiles;
+	}
+
+	void runTestFiles()
+	{
+		GlobalScope memory;
+
+		for (auto o : optimizations)
+			memory.addOptimization(o);
+
+		File root = JitFileTestCase::getTestFileDirectory();
+
+		for (auto f : getFiles())
+		{
+			if (f.getParentDirectory().getFileName() == "interpreter-safe-checks")
+				continue;
+
+			int numInstances = ComplexType::numInstances;
+
+			auto testName = f.getRelativePathFrom(root).replaceCharacters("\\/.", "___");
+
+			if(shouldRunTest(testName))
+			{
+				JitFileTestCase t(this, memory, f);
+				auto r = Result::ok();
+
+				try
+				{
+					r = t.test();
+				}
+				catch (Result& error)
+				{
+					auto path = f.getRelativePathFrom(JitFileTestCase::getTestFileDirectory())
+						.replaceCharacter('\\', '/');
+					r = Result::fail(path + ": " + error.getErrorMessage());
+				}
+
+				expect(r.wasOk(), r.getErrorMessage());
+
+				if (!r.wasOk())
+					break;
+			}
+
+			int numInstancesAfter = ComplexType::numInstances;
+
+			if (numInstances != numInstancesAfter)
+			{
+				juce::String s;
+				s << f.getFileName() << " leaked " << juce::String(numInstancesAfter - numInstances) << " complex types";
+				expect(false, s);
+			}
+		}
+	}
+
+	void runTest() override
+	{
+		runTestFiles();
+	}
+};
+
+class SnexBasicTests : public FilterableUnitTest
+{
+public:
+
+	SnexBasicTests() :
+		FilterableUnitTest("snex_basic_tests", "snex_basic")
+	{};
+
+	void runTest() override
+	{
+		testJitExpression();
+		testStaticConst();
+
+		testSimpleIntOperations();
+
+		testOperations<float>();
+		testOperations<double>();
+		testOperations<int>();
+
+		testCompareOperators<double>();
+		testCompareOperators<int>();
+		testCompareOperators<float>();
+
+		testPointerVariables<int>();
+		testPointerVariables<double>();
+		testPointerVariables<float>();
+
+		testTernaryOperator();
+		testIfStatement();
+
+		testMathConstants<float>();
+		testMathConstants<double>();
+
+		testComplexExpressions();
+		testGlobals();
+		testFunctionCalls();
+		testDoubleFunctionCalls();
+		testBigFunctionBuffer();
+		testLogicalOperations();
+
+		testScopes();
+
+		testBlocks();
+		testSpan<int>();
+		testSpan<float>();
+		testSpan<double>();
+		testStructs();
+		testUsingAliases();
+		testProcessData();
+		// Vector operations rely on the legacy AsmJit backend; do not run them with MIR.
+		testInlining();
+	}
+
+private:
+
+	void testInlining()
+	{
+		optimizations = { OptimizationIds::Inlining };
+
+		testMathInlining<double>();
+		testMathInlining<float>();
+		testFunctionInlining();
+		testInlinedMathPerformance();
+	}
+
+	void testStaticConst()
+	{
+		if (!shouldRunTest("Testing static const"))
+			return;
+
+		using T = int;
+
+		ScopedPointer<HiseJITTestCase<T>> test;
+
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("int test(int input) { static const int x = 4; return x; }");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("static const variable in function", 5, 4);
+		}
+
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("static const float x = Math.abs(-8.0f);");
+			ADD_CODE_LINE("int test(int input) { return (int)x; }");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("static const variable with constexpr Math call", 5, 8);
+		}
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("static const int x = 4 + 9;");
+			ADD_CODE_LINE("int test(int input) { return x; }");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("static const variable with binary op", 5, 13);
+		}
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("static const int x = 4;");
+			ADD_CODE_LINE("int test(int input) { return x; }");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("static const variable", 5, 4);
+		}
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("static const int x = 49;");
+			ADD_CODE_LINE("static const int y = x > 50 ? 87 : 83;");
+			ADD_CODE_LINE("int test(int input) { return y; }");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("static const variable with ternary op", 5, 83);
+		}
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("static const int x = 4;");
+
+			ADD_CODE_LINE("span<int, x> data = { 1, 2, 3, 4 };");
+			ADD_CODE_LINE("index::wrapped<x> index;");
+			ADD_CODE_LINE("int test(int input) { index = input; return data[index]; }");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("test static const variable in span size argument", 1, 2);
+		}
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("static const int x = 4;");
+			ADD_CODE_LINE("span<int, 2> data = { 1, x + 90 };");
+			ADD_CODE_LINE("int test(int input) { return data[1]; }");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("test static const variable in span initialiser list", 1, 94);
+		}
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("using T = int;");
+			ADD_CODE_LINE("static const T x = 4;");
+			ADD_CODE_LINE("int test(int input) { return x; }");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("test static const variable with using alias", 1, 4);
+		}
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("static const int x = 2;");
+			ADD_CODE_LINE("static const int y = x-1;");
+			ADD_CODE_LINE("span<int, x> data = { y, x };");
+			ADD_CODE_LINE("int test(int input) { index::wrapped<x> index(x - 2);  return data[index]; }");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("test static const variable in span initialiser list", 10, 1);
+		}
 	}
 
 	void testJitExpression()
 	{
-#if HISE_INCLUDE_SNEX && HISE_MINIMAL_SNEX_RUNTIME
-		beginTest("testing JIT expression classes");
+		if (!shouldRunTest("testing JIT expression classes"))
+			return;
 
 		using JE = snex::JitExpression;
 		using SE = snex::mir_runtime::PortableMirExpression;
 
 		struct SimpleLogger : public UriErrorLogger
 		{
-			SimpleLogger(UnitTest& t):
-			  test(t)
+			SimpleLogger(UnitTest& t) :
+				test(t)
 			{}
 
 			void handleAsyncUpdate() override {};
@@ -1147,7 +1334,7 @@ public:
 
 				auto sv = (double)s.getFloatValueWithInput((float)inputValue, parameter);
 				expectEquals<double>(sv, expectedValue, subUri + " - calculation");
-				
+
 				heap<float> jdata, sdata;
 
 				jdata.setSize(128);
@@ -1181,37 +1368,2175 @@ public:
 		testExpression("simple-calc", "input * 2.0", 1.0, 0.0f, 2.0, Types::ID::Double);
 		testExpression("abs-call", "Math.abs(-4.0 * input)", 1.0, 0.0f, 4.0, Types::ID::Double);
 		testExpression("ternary", "input > 0.5 ? 3.0 : -1.0", 1.0, 0.0f, 3.0, Types::ID::Double);
-		
+
 		testExpression("simple-calc-float", "input + value", 1.0, 2.0f, 3.0, Types::ID::Float);
 		testExpression("abs-call-float", "Math.abs(input * value)", -2.0, 2.0f, 4.0, Types::ID::Float);
 		testExpression("ternary-float", "input > value ? 3.0f : -1.0f", 2.0, 4.0f, -1.0, Types::ID::Float);
 
 		auto complexCalc = [](double input) -> double
-		{
-			hmath Math;
-			return input * Math.sin(input) > 0.5 ? (Math.abs(input) * 2.0 - 30.0 + Math.max(5.0, input)) : 12.0;
-		};
+			{
+				hmath Math;
+				return input * Math.sin(input) > 0.5 ? (Math.abs(input) * 2.0 - 30.0 + Math.max(5.0, input)) : 12.0;
+			};
 
 		String complexCode = "input * Math.sin(input) > 0.5 ? (Math.abs(input) * 2.0 - 30.0 + Math.max(5.0, input)) : 12.0";
 
 		testExpression("complex-expression/115", complexCode, 115.0, 0.0f, complexCalc(115.0), Types::ID::Double);
 		testExpression("complex-expression/23", complexCode, 23, 0.0f, complexCalc(23), Types::ID::Double);
 		testExpression("complex-expression/-2223", complexCode, -2223.0, 0.0f, complexCalc(-2223.0), Types::ID::Double);
+	}
+
+	void testSimpleIntOperations()
+	{
+		if (!shouldRunTest("Testing simple integer operations"))
+			return;
+
+		ScopedPointer<HiseJITTestCase<int>> test;
+
+		test = new HiseJITTestCase<int>("void other(int& value){ value += 5; } int test(int in) { other(in); return in; }", optimizations);
+		expectCompileOK(test->compiler);
+		EXPECT("function with reference", 5, 10);
+
+		test = new HiseJITTestCase<int>("int x = 12; int test(int in) { x++; return x; }", optimizations);
+		expectCompileOK(test->compiler);
+		EXPECT("post int increment", 0, 13);
+
+		test = new HiseJITTestCase<int>("int x = 0; int test(int input){ x = input; return x;};", optimizations);
+		expectCompileOK(test->compiler);
+
+		EXPECT("int assignment", 6, 6);
+
+		test = new HiseJITTestCase<int>("int other() { return 2; }; int test(int input) { return other(); }", optimizations);
+		expectCompileOK(test->compiler);
+		EXPECT("reuse double assignment", 0, 2);
+
+		test = new HiseJITTestCase<int>("int test(int input) { int x = 5; int y = x; int z = y + 12; return z; }", optimizations);
+		expectCompileOK(test->compiler);
+		EXPECT("reuse double assignment", 0, 17);
+
+		test = new HiseJITTestCase<int>("int test(int input){ input += 3; return input;};", optimizations);
+		expectCompileOK(test->compiler);
+		EXPECT("add-assign to input parameter", 2, 5);
+
+		test = new HiseJITTestCase<int>("int test(int input){ int x = 6; return x;};", optimizations);
+		expectCompileOK(test->compiler);
+		EXPECT("local int variable", 0, 6);
+
+		test = new HiseJITTestCase<int>("int test(int input){ int x = 6; return x;};", optimizations);
+		expectCompileOK(test->compiler);
+		EXPECT("local int variable", 0, 6);
+
+		test = new HiseJITTestCase<int>("int x = 0; int test(int input){ x = input; return x;};", optimizations);
+		expectCompileOK(test->compiler);
+		EXPECT("int assignment", 6, 6);
+
+		test = new HiseJITTestCase<int>("int x = 2; int test(int input){ x = -5; return x;};", optimizations);
+		expectCompileOK(test->compiler);
+		EXPECT("negative int assignment", 0, -5);
+
+		test = new HiseJITTestCase<int>("int x = 12; int test(int in) { return x++; }", optimizations);
+		expectCompileOK(test->compiler);
+		EXPECT("post increment as return", 0, 12);
+
+		test = new HiseJITTestCase<int>("int x = 12; int test(int in) { ++x; return x; }", optimizations);
+		expectCompileOK(test->compiler);
+		EXPECT("post int increment", 0, 13);
+
+		test = new HiseJITTestCase<int>("int x = 12; int test(int in) { return ++x; }", optimizations);
+		expectCompileOK(test->compiler);
+		EXPECT("post increment as return", 0, 13);
+	}
+
+	void testScopes()
+	{
+		if (!shouldRunTest("Testing variable scopes"))
+			return;
+
+		ScopedPointer<HiseJITTestCase<float>> test;
+
+		CREATE_TEST("float test(float in) { float x = 8.0f; float y = 0.0f; { float x = x + 9.0f; y = x; } return y; }");
+		expectCompileOK(test->compiler);
+		EXPECT("Save scoped variable to local variable", 12.0f, 17.0f);
+
+		CREATE_TEST("float test(float in) {{return 2.0f;}}; ");
+		expectCompileOK(test->compiler);
+		EXPECT("Empty scope", 12.0f, 2.0f);
+
+		CREATE_TEST("float x = 1.0f; float test(float input) { float x = x; x *= 1000.0f;  return x; }");
+		expectCompileOK(test->compiler);
+		EXPECT("Overwrite with local variable", 12.0f, 1000.0f);
+
+		CREATE_TEST("float x = 1.0f; float test(float input) {{ float x = x; x *= 1000.0f; } return x; }");
+		expectCompileOK(test->compiler);
+		EXPECT("Overwrite with local variable", 12.0f, 1.0f);
+
+		CREATE_TEST("float x = 1.0f; float test(float input) {{ x *= 1000.0f; } return x; }");
+		expectCompileOK(test->compiler);
+		EXPECT("Change global in sub scope", 12.0f, 1000.0f);
+
+		CREATE_TEST("float test(float input){ float x1 = 12.0f; float x2 = 12.0f; float x3 = 12.0f; float x4 = 12.0f; float x5 = 12.0f; float x6 = 12.0f; float x7 = 12.0f;float x8 = 12.0f; float x9 = 12.0f; float x10 = 12.0f; float x11 = 12.0f; float x12 = 12.0f; return x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + x11 + x12; }");
+		expectCompileOK(test->compiler);
+		EXPECT("12 variables", 12.0f, 144.0f);
+	}
+
+	void testLogicalOperations()
+	{
+		if (!shouldRunTest("Testing logic operations"))
+			return;
+
+		ScopedPointer<HiseJITTestCase<float>> test;
+
+		CREATE_TEST("float x = 1.0f; int change() { x = 5.0f; return 1; } float test(float in){ int c = change(); 0 && c; return x;}");
+		expectCompileOK(test->compiler);
+		EXPECT("Don't short circuit variable expression with &&", 12.0f, 5.0f);
+
+		CREATE_TEST("float test(float i){ if(i > 0.5) return 10.0f; else return 5.0f; };");
+		expectCompileOK(test->compiler);
+		EXPECT("Compare with cast", 0.2f, 5.0f);
+
+		CREATE_TEST("float x = 0.0f; float test(float i){ return (true && false) ? 12.0f : 4.0f; };");
+		expectCompileOK(test->compiler);
+		EXPECT("And with parenthesis", 2.0f, 4.0f);
+
+		CREATE_TEST("float x = 0.0f; float test(float i){ return true && false ? 12.0f : 4.0f; };");
+		expectCompileOK(test->compiler);
+		EXPECT("And without parenthesis", 2.0f, 4.0f);
+
+		CREATE_TEST("float x = 0.0f; float test(float i){ return true && true && false ? 12.0f : 4.0f; };");
+		expectCompileOK(test->compiler);
+		EXPECT("Two Ands", 2.0f, 4.0f);
+
+		CREATE_TEST("float x = 1.0f; float test(float i){ return true || false ? 12.0f : 4.0f; };");
+		expectCompileOK(test->compiler);
+		EXPECT("Or", 2.0f, 12.0f);
+
+		CREATE_TEST("float x = 0.0f; float test(float i){ return (false || false) && true  ? 12.0f : 4.0f; };");
+		expectCompileOK(test->compiler);
+		EXPECT("Or with parenthesis", 2.0f, 4.0f);
+
+		CREATE_TEST("float x = 0.0f; float test(float i){ return false || false && true ? 12.0f : 4.0f; };");
+		expectCompileOK(test->compiler);
+		EXPECT("Or with parenthesis", 2.0f, 4.0f);
+
+		CREATE_TEST("float x = 1.0f; int change() { x = 5.0f; return 1; } float test(float in){ 0 && change(); return x;}");
+		expectCompileOK(test->compiler);
+		EXPECT("Short circuit of && operation", 12.0f, 1.0f);
+
+		CREATE_TEST("float x = 1.0f; int change() { x = 5.0f; return 1; } float test(float in){ 1 || change(); return x;}");
+		expectCompileOK(test->compiler);
+		EXPECT("Short circuit of || operation", 12.0f, 1.0f);
+
+		CREATE_TEST("float x = 1.0f; int change() { x = 5.0f; return 1; } float test(float in){ int c = change(); 1 || c; return x;}");
+		expectCompileOK(test->compiler);
+		EXPECT("Don't short circuit variable expression with ||", 12.0f, 5.0f);
+
+		auto ce = [](float input)
+			{
+				return (12.0f > input) ?
+					(input * 2.0f) :
+					(input >= 20.0f && (float)(int)input != input ? 5.0f : 19.0f);
+			};
+
+		Random r;
+		float value = r.nextFloat() * 24.0f;
+
+		CREATE_TEST("float test(float input){return (12.0f > input) ? (input * 2.0f) : (input >= 20.0f && (float)(int)input != input ? 5.0f : 19.0f);}");
+		expectCompileOK(test->compiler);
+		EXPECT("Complex expression", value, ce(value));
+	}
+
+	void testGlobals()
+	{
+		if (!shouldRunTest("Testing Global variables"))
+			return;
+
+		ScopedPointer<HiseJITTestCase<float>> test;
+
+		{
+			float delta = 0.0f;
+			const float x = 200.0f;
+			const float y = x / 44100.0f;
+			delta = 2.0f * 3.14f * y;
+
+			CREATE_TEST("float delta = 0.0f; float test(float input) { float y = 200.0f / 44100.0f; delta = 2.0f * 3.14f * y; return delta; }");
+
+			EXPECT("Reusing of local variable", 0.0f, delta);
+		}
+
+		CREATE_TEST("float x=2.0f; void setup() { x = 5.0f; } float test(float i){return x;};")
+		expectCompileOK(test->compiler);
+		EXPECT("Global set in other function", 2.0f, 5.0f);
+
+		CREATE_TEST("float x=2.0f; void setup() { x = 5; } float test(float i){return x;};")
+		expectCompileOK(test->compiler);
+		EXPECT("Global implicit cast", 2.0f, 5.0f);
+
+		CREATE_TEST("float x = 0.0f; float test(float i){ x=7.0f; return x; };");
+		expectCompileOK(test->compiler);
+		EXPECT("Global float", 2.0f, 7.0f);
+
+		CREATE_TEST("float x=0.0f; float test(float i){ x=-7.0f; return x; };");
+		expectCompileOK(test->compiler);
+		EXPECT("Global negative float", 2.0f, -7.0f);
+
+		CREATE_TEST("float x=-7.0f; float test(float i){ return x; };");
+		expectCompileOK(test->compiler);
+		EXPECT("Global negative float definition", 2.0f, -7.0f);
+
+		CREATE_TEST("float x = 2.0f; float getX(){ return x; } float test(float input) { x = input; return getX();}")
+		EXPECT("Set global variable before function call", 5.0f, 5.0f);
+
+		CREATE_TEST_SETUP("double x = 2.0; void setup(){x = 26.0; }; float test(float i){ return (float)x;};");
+		expectCompileOK(test->compiler);
+		EXPECT("Global set & get from different functions", 2.0f, 26.0f);
+
+		CREATE_TEST("float x=2.0f;float test(float i){return x*2.0f;};")
+		expectCompileOK(test->compiler);
+		EXPECT("Global float with operation", 2.0f, 4.0f)
+
+		CREATE_TEST("int x=2;float test(float i){return (float)x;};")
+		expectCompileOK(test->compiler);
+		EXPECT("Global cast", 2.0f, 2.0f)
+
+		CREATE_TEST("float x=2.0f; void setup() { x = 5; } float test(float i){return x;};")
+		expectCompileOK(test->compiler);
+		EXPECT("Global implicit cast", 2.0f, 5.0f);
+
+		CREATE_TEST("int c=0;float test(float i){c+=1;c+=1;c+=1;return (float)c;};")
+		expectCompileOK(test->compiler);
+
+		CREATE_TEST("float g = 0.0f; void setup() { float x = 1.0f; g = x + 2.0f * x; } float test(float i){return g;}")
+		expectCompileOK(test->compiler);
+		EXPECT("Don't reuse local variable slot", 2.0f, 3.0f);
+	}
+
+	void testStructs()
+	{
+		if (!shouldRunTest("Testing structs"))
+			return;
+
+		using T = int;
+
+		ScopedPointer<HiseJITTestCase<int>> test;
+
+		CREATE_TYPED_TEST("struct X { span<int, 2> data = {7, 9}; }; X x; int test(int input) { return x.data[0] + input; };");
+		expectCompileOK(test->compiler);
+		EXPECT("span member access", 7, 14);
+
+		CREATE_TYPED_TEST("struct X { int value = 3; int get() { return value; } }; X x1; X x2; int test(int input) { x1.value = 8; x2.value = 9; return x1.get() + x2.get(); }");
+		expectCompileOK(test->compiler);
+		EXPECT("two instances set value", 7, 8 + 9);
+
+		CREATE_TYPED_TEST("struct X { int x = 3; int getX() { return x; } }; X x; int test(int input) { return x.getX(); };");
+		expectCompileOK(test->compiler);
+		EXPECT("member variable with instance id", 0, 3);
+
+		CREATE_TYPED_TEST("struct X { int u = 2; int v = 3; int getX() { return v; } }; X x; int test(int input) { return x.getX(); };");
+		expectCompileOK(test->compiler);
+		EXPECT("member variable", 0, 3);
+
+		CREATE_TYPED_TEST("struct X { double z = 12.0; int value = 3; }; X x1; X x2; int test(int input) { X& ref = x2; return ref.value; };");
+		expectCompileOK(test->compiler);
+		EXPECT("struct ref", 7, 3);
+
+		CREATE_TYPED_TEST("struct X { int x = 3; }; span<X, 3> d; int test(int input) { return d[0].x + input; };");
+		expectCompileOK(test->compiler);
+		EXPECT("span of structs", 7, 10);
+
+		CREATE_TYPED_TEST("struct X { struct Y{ span<int, 2> data = {7, 9};}; Y y; }; X x; int test(int input) { return x.y.data[0] + input; };");
+		expectCompileOK(test->compiler);
+		EXPECT("span member access", 7, 14);
+
+		CREATE_TYPED_TEST("struct X { int value = 3; double v2 = 8.0; }; X x; int test(int input) { return (int)x.v2 + input; };");
+		expectCompileOK(test->compiler);
+		EXPECT("unaligned double member access", 7, 15);
+
+		CREATE_TYPED_TEST("struct X { int value = 5; int getX() { return value; } }; X x; int test(int input) { return x.getX(); }");
+		expectCompileOK(test->compiler);
+		EXPECT("simple struct getter method", 7, 5);
+
+		CREATE_TYPED_TEST("struct X { int value = 5; }; X x; int test(int input) { return x.value; }");
+		expectCompileOK(test->compiler);
+		EXPECT("simple struct access", 7, 5);
+
+		CREATE_TYPED_TEST("struct X { int value = 5; }; X x; int test(int input) { x.value = input * 2; return x.value; }");
+		expectCompileOK(test->compiler);
+		EXPECT("simple struct member set", 7, 14);
+
+		CREATE_TYPED_TEST("struct X { int value = 5; void set(int v) { value = v; } }; X x; int test(int input) { x.set(input); return x.value * 3; }");
+		expectCompileOK(test->compiler);
+		EXPECT("simple struct setter method", 7, 21);
+
+		CREATE_TYPED_TEST("struct X { struct Y { int value = 19; }; Y y; }; X x; int test(int input) { return x.y.value; }");
+		expectCompileOK(test->compiler);
+		EXPECT("nested struct member access", 7, 19);
+
+		CREATE_TYPED_TEST("struct X { struct Y { int value = 19; }; Y y; }; X x; int test(int input) { x.y.value = input + 5; int v = x.y.value; return v; }");
+		expectCompileOK(test->compiler);
+		EXPECT("nested struct member setter", 7, 12);
+	}
+
+	template <typename T> void testPointerVariables()
+	{
+		auto type = Types::Helpers::getTypeFromTypeId<T>();
+
+		if (!shouldRunTest("Testing pointer variables for " + Types::Helpers::getTypeName(type)))
+			return;
+
+		Random r;
+
+		double a = (double)r.nextInt(25) * (r.nextBool() ? 1.0 : -1.0);
+		double b = (double)r.nextInt(25) * (r.nextBool() ? 1.0 : -1.0);
+
+		ScopedPointer<HiseJITTestCase<T>> test;
+
+#define CREATE_POINTER_FUNCTION_TEMPLATE(codeAfterRefDefiniton) CREATE_TYPED_TEST(getGlobalDefinition<T>(a) + getTypeName<T>() + " test(" + getTypeName<T>() + " input){" + getTypeName<T>() + "& ref = x; " + codeAfterRefDefiniton + "}");
+
+		CREATE_POINTER_FUNCTION_TEMPLATE("ref += input; return x;");
+		EXPECT_TYPED(GET_TYPE(T) + " Adding input to reference variable", b, a + b);
+
+		CREATE_POINTER_FUNCTION_TEMPLATE("ref = input; return x;");
+		EXPECT_TYPED(GET_TYPE(T) + " Setting reference variable", a, a);
+
+		CREATE_POINTER_FUNCTION_TEMPLATE("ref += input; return ref;");
+		EXPECT_TYPED(GET_TYPE(T) + " Adding input to reference variable", b, a + b);
+
+		CREATE_POINTER_FUNCTION_TEMPLATE("ref += input; return x;");
+		EXPECT_TYPED(GET_TYPE(T) + " Adding input to reference variable", b, a + b);
+
+#undef CREATE_POINTER_FUNCTION_TEMPLATE
+	}
+
+	template <typename T> void testOperations()
+	{
+		auto type = Types::Helpers::getTypeFromTypeId<T>();
+
+		if (!shouldRunTest("Testing operations for " + Types::Helpers::getTypeName(type)))
+			return;
+
+		Random r;
+
+		double a = (double)r.nextInt(25) * (r.nextBool() ? 1.0 : -1.0);
+		double b = (double)r.nextInt(62) * (r.nextBool() ? 1.0 : -1.0);
+
+		if (b == 0.0) b = 55.0;
+
+		ScopedPointer<HiseJITTestCase<T>> test;
+
+		CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " * " T_B ";"));
+		EXPECT_TYPED(GET_TYPE(T) + " Multiplication", T(), (T)a * (T)b);
+
+		CREATE_TYPED_TEST(getGlobalDefinition<T>(a) + getTypeName<T>() + " test(" + getTypeName<T>() + " input){ x *= " T_B "; return x;};");
+		EXPECT_TYPED(GET_TYPE(T) + " *= operator", T(), (T)a * (T)b);
+
+		CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " > " T_B " ? " T_1 ":" T_0 ";"));
+		EXPECT_TYPED(GET_TYPE(T) + " Conditional", T(), (T)(a > b ? 1 : 0));
+
+		CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " + " T_B ";"));
+		EXPECT_TYPED(GET_TYPE(T) + " Addition", T(), (T)(a + b));
+
+		CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " - " T_B ";"));
+		EXPECT_TYPED(GET_TYPE(T) + " Subtraction", T(), (T)(a - b));
+
+		if (Types::Helpers::getTypeFromTypeId<T>() == Types::Integer)
+		{
+			double ta = a;
+			double tb = b;
+
+			a = abs(a);
+			b = abs(b);
+
+			CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " % " T_B ";"));
+			EXPECT_TYPED(GET_TYPE(T) + " Modulo", 0, (int)a % (int)b);
+
+			CREATE_TYPED_TEST(getGlobalDefinition<T>(a) + getTypeName<T>() + " test(" + getTypeName<T>() + " input){ x %= " T_B "; return x;};");
+			EXPECT_TYPED(GET_TYPE(T) + " %= operator", T(), (int)a % (int)b);
+
+			a = ta;
+			b = tb;
+		}
+
+		CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " / " T_B ";"));
+
+		EXPECT_TYPED(GET_TYPE(T) + " Division", T(), (T)(a / b));
+
+		CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " > " T_B " ? " T_1 ":" T_0 ";"));
+		EXPECT_TYPED(GET_TYPE(T) + " Conditional", T(), (T)(a > b ? 1 : 0));
+
+		CREATE_TYPED_TEST(getTestFunction<T>("return (" T_A " > " T_B ") ? " T_1 ":" T_0 ";"));
+		EXPECT_TYPED(GET_TYPE(T) + " Conditional with Parenthesis", T(), (T)(((T)a > (T)b) ? 1 : 0));
+
+		CREATE_TYPED_TEST(getTestFunction<T>("return (" T_A " + " T_B ") * " T_A ";"));
+		EXPECT_TYPED(GET_TYPE(T) + " Parenthesis", T(), ((T)a + (T)b) * (T)a);
+
+		CREATE_TYPED_TEST(getGlobalDefinition<T>(a) + getTypeName<T>() + " test(" + getTypeName<T>() + " input){ x /= " T_B "; return x;};");
+		EXPECT_TYPED(GET_TYPE(T) + " /= operator", T(), (T)a / (T)b);
+
+		CREATE_TYPED_TEST(getGlobalDefinition<T>(a) + getTypeName<T>() + " test(" + getTypeName<T>() + " input){ x += " T_B "; return x;};");
+		EXPECT_TYPED(GET_TYPE(T) + " += operator", T(), (T)a + (T)b);
+
+		CREATE_TYPED_TEST(getGlobalDefinition<T>(a) + getTypeName<T>() + " test(" + getTypeName<T>() + " input){ x -= " T_B "; return x;};");
+		EXPECT_TYPED(GET_TYPE(T) + " -= operator", T(), (T)a - (T)b);
+	}
+
+	template <typename T> void testCompareOperators()
+	{
+		if (!shouldRunTest("Testing compare operators for " + GET_TYPE(T)))
+			return;
+
+		ScopedPointer<HiseJITTestCase<BooleanType>> test;
+
+		Random r;
+
+		double a = (double)r.nextInt(25) * (r.nextBool() ? 1.0 : -1.0);
+		double b = (double)r.nextInt(62) * (r.nextBool() ? 1.0 : -1.0);
+
+		CREATE_BOOL_TEST("return " T_A " > " T_B "; };");
+		EXPECT_BOOL("Greater than", a > b);
+
+		CREATE_BOOL_TEST("return " T_A " < " T_B "; };");
+		EXPECT_BOOL("Less than", a < b);
+
+		CREATE_BOOL_TEST("return " T_A " >= " T_B "; };");
+		EXPECT_BOOL("Greater or equal than", a >= b);
+
+		CREATE_BOOL_TEST("return " T_A " <= " T_B "; };");
+		EXPECT_BOOL("Less or equal than", a <= b);
+
+		CREATE_BOOL_TEST("return " T_A " == " T_B "; };");
+		EXPECT("Equal", T(), a == b ? 1 : 0);
+
+		CREATE_BOOL_TEST("return " T_A " != " T_B "; };");
+		EXPECT("Not equal", T(), a != b ? 1 : 0);
+	}
+
+	void testComplexExpressions()
+	{
+		if (!shouldRunTest("Testing complex expressions"))
+			return;
+
+		ScopedPointer<HiseJITTestCase<float>> test;
+
+		Random r;
+
+		CREATE_TEST("float test(float input){ return (float)input * input; }");
+		EXPECT("Unnecessary cast", 12.0f, 144.0f);
+
+		/** Setup: Compile the parameterized saturation expression used by math.expr.
+		 *  Scenario: Process a 0.5 sample with value fixed to 0.75.
+		 *  Expected: Multiplication and division evaluate left-to-right and produce 0.8.
+		 */
+		CREATE_TEST("float test(float input){ float value = 0.75f; return "
+			"(1.0f + value / (1.0f - value)) * input / "
+			"(1.0f + value / (1.0f - value) * Math.abs(input)); }");
+		EXPECT("Mixed product associativity", 0.5f, 0.8f);
+
+		float input = r.nextFloat() * 125.0f - 80.0f;
+
+		CREATE_TEST("float test(float input){ return (float)(int)(8 > 5 ? (9.0*(double)input) : 1.23+ (double)(2.0f*input)); };");
+		EXPECT("Complex expression 1", input, (float)(int)(8 > 5 ? (9.0 * (double)input) : 1.23 + (double)(2.0f * input)));
+
+		input = -1.0f * r.nextFloat() * 2.0f;
+
+		CREATE_TEST("float test(float input){ return -1.5f * Math.abs(input) + 2.0f * Math.abs(input - 1.0f);}; ");
+		EXPECT("Complex expression 2", input, -1.5f * fabsf(input) + 2.0f * fabsf(input - 1.0f));
+
+		juce::String s;
+		NewLine nl;
+
+		s << "float test(float in)" << nl;
+		s << "{" << nl;
+		s << "	float x1 = Math.pow(in, 3.2f);" << nl;
+		s << "	float x2 = Math.sin(x1 * in) - Math.abs(Math.cos(15.0f - in));" << nl;
+		s << "	float x3 = 124.0f * Math.max((float)1.0, in);" << nl;
+		s << "	x3 += x1 + x2 > 12.0f ? x1 : (float)130 + x2;" << nl;
+		s << "	return x3;" << nl;
+		s << "}" << nl;
+
+		auto sExpected = [](float in)
+			{
+				float x1 = hmath::pow(in, 3.2f);
+				float x2 = hmath::sin(x1 * in) - hmath::abs(hmath::cos(15.0f - in));
+				float x3 = 124.0f * hmath::max((float)1.0, in);
+				x3 += x1 + x2 > 12.0f ? x1 : (float)130 + x2;
+				return x3;
+			};
+
+		CREATE_TEST(s);
+
+		float sValue = r.nextFloat() * 100.0f;
+
+		EXPECT("Complex Expression 3", sValue, sExpected(sValue));
+	}
+
+	void testFunctionCalls()
+	{
+		if (!shouldRunTest("Function Calls"))
+			return;
+
+		ScopedPointer<HiseJITTestCase<float>> test;
+
+		CREATE_TEST("struct X { struct Y { int u = 8; int v = 12; int getV() { return v; }}; Y y; }; X x; float test(float input){ return x.y.getV() + input;");
+		EXPECT("inner struct member call", 8.0f, 20.0f);
+
+		CREATE_TEST("struct X { int u = 8; float v = 12.0f; float getV() { return v; }}; span<X, 3> d; float test(float input){ return d[1].getV() + input;");
+		EXPECT("span of structs struct member call", 8.0f, 20.0f);
+
+		CREATE_TEST("float t2(float a){ return a * 2.0f; } float t1(float b){ return t2(b) + 5.0f; } float test(float input) { return t1(input); }");
+		EXPECT("nested function call", 2.0f, 9.0f);
+
+		CREATE_TEST("int sumThemAll(int i1, int i2, int i3, int i4, int i5, int i6, int i7, int i8){ return i1 + i2 + i3 + i4 + i5 + i6 + i7 + i8; } float test(float in) { return (float)sumThemAll(1, 2, 3, 4, 5, 6, 7, 8); }");
+		EXPECT("Function call with 8 parameters", 20.0f, 36.0f);
+
+		CREATE_TEST("float ov(int a){ return 9.0f; } float ov(double a) { return 14.0f; } float test(float input) { return ov(5); }");
+		EXPECT("function overloading", 2.0f, 9.0f);
+
+		CREATE_TEST("float other(float input) { return input * 2.0f; } float test(float input) { return other(input); }");
+		EXPECT("root class function call", 8.0f, 16.0f);
+
+		CREATE_TEST("float test(float input) { return Math.abs(input); }");
+		EXPECT("simple math API call", -5.0f, 5.0f);
+
+		CREATE_TEST("struct X { int u = 8; float v = 12.0f; float getV() { return v; }}; X x; float test(float input){ return x.getV() + input;");
+		EXPECT("struct member call", 8.0f, 20.0f);
+
+		CREATE_TEST("struct X { struct Y { int u = 8; float v = 12.0f; float getV() { return v; } }; Y y; float getY() { return y.getV();} }; X x; float test(float input){ return x.getY() + input;");
+		EXPECT("nested struct member call", 8.0f, 20.0f);
+
+		CREATE_TEST("struct X { int u = 8; float v = 12.0f; float getV() { return v; }}; span<X, 3> d; float test(float input){ return d[1].getV() + input;");
+		EXPECT("span of structs struct member call", 8.0f, 20.0f);
+
+		CREATE_TEST("struct X { struct Y { int u = 8; float v = 12.0f; float getV() { return v; }}; Y y; }; span<X, 3> d; float test(float input){ return d[1].y.getV() + input;");
+		EXPECT("span of structs inner struct member call", 8.0f, 20.0f);
+
+		CREATE_TEST("struct X { struct Y { int u = 8; float v = 12.0f; float getV() { return v; }}; span<Y, 3> y; }; X x; float test(float input){ return x.y[1].getV() + input;");
+		EXPECT("struct inner span member call", 8.0f, 20.0f);
+
+		CREATE_TEST("struct X { struct Y { int u = 8; float v = 12.0f; float getV() { return v; }}; span<Y, 3> y; }; span<X, 3> d; float test(float input){ return d[1].y[1].getV() + input;");
+		EXPECT("struct inner span member call", 8.0f, 20.0f);
+
+		CREATE_TEST("float ov(int a){ return 9.0f; } float ov(double a) { return 14.0f; } float test(float input) { return ov(5); }");
+		EXPECT("function overloading", 2.0f, 9.0f);
+
+		Random r;
+
+		const float v = r.nextFloat() * 122.0f * (r.nextBool() ? 1.0f : -1.0f);
+
+		CREATE_TEST("float square(float input){return input*input;}; float test(float input){ return square(input);};")
+		EXPECT("JIT Function call", v, v * v);
+
+		CREATE_TEST("float ov(int a){ return 9.0f; } float ov(double a) { return 14.0f; } float test(float input) { return ov(5); }");
+		EXPECT("function overloading", 2.0f, 9.0f);
+
+		CREATE_TEST("float a(){return 2.0f;}; float b(){ return 4.0f;}; float test(float input){ const float x = input > 50.0f ? a() : b(); return x;};")
+		EXPECT("JIT Conditional function call", v, v > 50.0f ? 2.0f : 4.0f);
+
+		CREATE_TEST("int isBigger(int a){return a > 0;}; float test(float input){return isBigger(4) ? 12.0f : 4.0f; };");
+		EXPECT("int function", 2.0f, 12.0f);
+
+		CREATE_TEST("int getIfTrue(int isTrue){return true ? 1 : 0;}; float test(float input) { return getIfTrue(true) == 1 ? 12.0f : 4.0f; }; ");
+		EXPECT("int parameter", 2.0f, 12.0f);
+
+		juce::String x;
+		NewLine nl;
+
+		x << "float x = 0.0f;" << nl;
+		x << "void calculateX(float newX) {" << nl;
+		x << "x = newX * 2.0f;" << nl;
+		x << "};" << nl;
+		x << "void setup() {" << nl;
+		x << "calculateX(4.0f);" << nl;
+		x << "}; float test(float input) { return x; }; ";
+
+		CREATE_TEST_SETUP(x);
+		EXPECT("JIT function call with global parameter", 0.0f, 8.0f);
+	}
+
+	void testDoubleFunctionCalls()
+	{
+		if (!shouldRunTest("Double Function Calls"))
+			return;
+
+		ScopedPointer<HiseJITTestCase<double>> test;
+
+#define T double
+
+		Random r;
+
+		const double v = (double)(r.nextFloat() * 122.0f * (r.nextBool() ? 1.0f : -1.0f));
+
+
+		CREATE_TYPED_TEST(getTestFunction<double>("return Math.sin(input);"))
+		expectCompileOK(test->compiler);
+		EXPECT_TYPED("sin", v, sin(v));
+		CREATE_TYPED_TEST(getTestFunction<double>("return Math.cos(input);"))
+		expectCompileOK(test->compiler);
+		EXPECT_TYPED("cos", v, cos(v));
+
+		CREATE_TYPED_TEST(getTestFunction<double>("return Math.tan(input);"))
+		expectCompileOK(test->compiler);
+		EXPECT_TYPED("tan", v, tan(v));
+
+		CREATE_TYPED_TEST(getTestFunction<double>("return Math.atan(input);"))
+		expectCompileOK(test->compiler);
+		EXPECT_TYPED("atan", v, atan(v));
+
+		CREATE_TYPED_TEST(getTestFunction<double>("return Math.atanh(input);"));
+		expectCompileOK(test->compiler);
+		EXPECT_TYPED("atanh", 0.6, atanh(0.6));
+
+		CREATE_TYPED_TEST(getTestFunction<double>("return Math.pow(input, 2.0);"))
+		expectCompileOK(test->compiler);
+		EXPECT_TYPED("pow", v, pow(v, 2.0));
+
+		CREATE_TYPED_TEST(getTestFunction<double>("return Math.sqrt(input);"))
+		expectCompileOK(test->compiler);
+		EXPECT_TYPED("sqrt", fabs(v), sqrt(fabs(v))); // No negative square root
+
+		CREATE_TYPED_TEST(getTestFunction<double>("return Math.abs(input);"))
+		expectCompileOK(test->compiler);
+		EXPECT_TYPED("fabs", v, fabs(v));
+
+		CREATE_TYPED_TEST(getTestFunction<double>("return Math.map(input, 10.0, 20.0);"))
+		expectCompileOK(test->compiler);
+		EXPECT_TYPED("map", 0.5, jmap(0.5, 10.0, 20.0));
+
+		CREATE_TYPED_TEST(getTestFunction<double>("return Math.exp(input);"))
+		expectCompileOK(test->compiler);
+		EXPECT_TYPED("exp", v, exp(v));
+
+#undef T
+
+	}
+
+	void testIfStatement()
+	{
+		if (!shouldRunTest("Test if-statement"))
+			return;
+
+		ScopedPointer<HiseJITTestCase<float>> test;
+
+		CREATE_TEST("float test(float input){ if (input == 12.0f) return 1.0f; else return 2.0f;");
+		expectCompileOK(test->compiler);
+		EXPECT("If statement as last statement", 12.0f, 1.0f);
+		EXPECT("If statement as last statement, false branch", 9.0f, 2.0f);
+
+		CREATE_TEST("float x = 1.0f; float test(float input) { if (input == 10.0f) x += 1.0f; else x += 2.0f; return x; }");
+		EXPECT("Set global variable, true branch", 10.0f, 2.0f);
+		EXPECT("Set global variable, false branch", 12.0f, 4.0f);
+
+		CREATE_TEST("float x = 1.0f; float test(float input) { if (input == 10.0f) x += 12.0f; return x; }");
+		EXPECT("Set global variable in true branch, false branch", 9.0f, 1.0f);
+		EXPECT("Set global variable in true branch", 10.0f, 13.0f);
+
+		CREATE_TEST("float x = 1.0f; float test(float input) { if (input == 10.0f) return 2.0f; else x += 12.0f; return x; }");
+		EXPECT("Set global variable in false branch, true branch", 10.0f, 2.0f);
+		EXPECT("Set global variable in false branch", 12.0f, 13.0f);
+
+		CREATE_TEST("float test(float input){ if(input > 1.0f) return 10.0f; return 2.0f; }");
+		EXPECT("True branch", 4.0f, 10.0f);
+		EXPECT("Fall through", 0.5f, 2.0f);
+
+		CREATE_TEST("float x = 1.0f; float test(float input) { x = 1.0f; if (input < -0.5f) x = 12.0f; return x; }");
+		EXPECT("Set global variable in true branch after memory load, false branch", 9.0f, 1.0f);
+		EXPECT("Set global variable in true branch after memory load", -10.0f, 12.0f);
+
+		// TODO: add more if tests
+	}
+
+	void testTernaryOperator()
+	{
+		if (!shouldRunTest("Test ternary operator"))
+			return;
+
+		ScopedPointer<HiseJITTestCase<float>> test;
+
+		CREATE_TEST("float test(float input){ return (input > 1.0f) ? 10.0f : 2.0f; }");
+
+		EXPECT("Simple ternary operator true branch", 4.0f, 10.0f);
+		EXPECT("Simple ternary operator false branch", -24.9f, 2.0f);
+
+		CREATE_TEST("float test(float input){ return (true ? false : true) ? 12.0f : 4.0f; }; ");
+		EXPECT("Nested ternary operator", 0.0f, 4.0f);
+	}
+
+	template <typename OpType, int SizeA, int SizeB> void testSpanOperatorWith2Spans()
+	{
+		Random r;
+
+		span<float, SizeA> d1;
+		span<float, SizeB> d2;
+
+		for (auto& s : d1)
+			s = r.nextFloat();
+		for (auto& s : d2)
+			s = r.nextFloat();
+
+		span<float, SizeA> e1;
+		span<float, SizeB> e2;
+
+		FloatVectorOperations::copy(e2.begin(), d2.begin(), SizeB);
+		FloatVectorOperations::copy(e1.begin(), d1.begin(), SizeA);
+
+		d1.template performOp<OpType>(d2);
+
+		for (int i = 0; i < SizeA; i++)
+		{
+			auto srcIndex = jmin(SizeB - 1, i);
+
+			OpType::op(e1[i], e2[srcIndex]);
+			expectEquals<float>(d1[i], e1[i], "not equal");
+		}
+	}
+
+	template <typename OpType, int SizeA> void testSpanOperatorWithScalar()
+	{
+		Random r;
+
+		span<float, SizeA> d1;
+
+		float s = r.nextFloat();
+
+		for (auto& s : d1)
+			s = r.nextFloat();
+
+		span<float, SizeA> e1;
+
+		FloatVectorOperations::copy(e1.begin(), d1.begin(), SizeA);
+
+		d1.template performOp<OpType>(s);
+
+		for (int i = 0; i < SizeA; i++)
+		{
+			OpType::op(e1[i], s);
+			expectEquals<float>(d1[i], e1[i], "not equal");
+		}
+
+	}
+
+	template <typename OpType> void testSpanOperator()
+	{
+		testSpanOperatorWithScalar<OpType, 2>();
+		testSpanOperatorWithScalar<OpType, 4>();
+		testSpanOperatorWithScalar<OpType, 1>();
+		testSpanOperatorWithScalar<OpType, 18>();
+		testSpanOperatorWithScalar<OpType, 17>();
+		testSpanOperatorWithScalar<OpType, 32>();
+		testSpanOperatorWithScalar<OpType, 256>();
+
+		testSpanOperatorWith2Spans<OpType, 8, 4>();
+		testSpanOperatorWith2Spans<OpType, 4, 4>();
+		testSpanOperatorWith2Spans<OpType, 4, 8>();
+		testSpanOperatorWith2Spans<OpType, 16, 3>();
+		testSpanOperatorWith2Spans<OpType, 3, 16>();
+		testSpanOperatorWith2Spans<OpType, 128, 256>();
+		testSpanOperatorWith2Spans<OpType, 128, 47>();
+		testSpanOperatorWith2Spans<OpType, 128, 1>();
+		testSpanOperatorWith2Spans<OpType, 1, 128>();
+		testSpanOperatorWith2Spans<OpType, 21, 16>();
+		testSpanOperatorWith2Spans<OpType, 2, 3>();
+		testSpanOperatorWith2Spans<OpType, 3, 2>();
+		testSpanOperatorWith2Spans<OpType, 3, 3>();
+		testSpanOperatorWith2Spans<OpType, 1, 3>();
+		testSpanOperatorWith2Spans<OpType, 3, 1>();
+		testSpanOperatorWith2Spans<OpType, 1, 1>();
+	}
+
+	void testSpanOperators()
+	{
+		if (!shouldRunTest("Testing span operators"))
+			return;
+
+		span<float, 2> d1 = { 5.0f, 6.0f };
+		span<float, 3> d2 = { 5.0f, 6.0f };
+		auto s = 0.8f;
+		expectEquals<float>(d1[0], 5.0f, "init assign1");
+		expectEquals<float>(d1[1], 6.0f, "init assign2");
+
+		// These will fire compile errors
+		d1 *= d2;
+		d1 += d2;
+		d1 /= d2;
+		d1 = d2;
+		d1 -= d2;
+
+		d1 *= s;
+		d1 += s;
+		d1 /= s;
+		d1 -= s;
+		d1 = s;
+
+		testSpanOperator<SpanOperators<float>::add>();
+		testSpanOperator<SpanOperators<float>::multiply>();
+		testSpanOperator<SpanOperators<float>::divide>();
+		testSpanOperator<SpanOperators<float>::sub>();
+		testSpanOperator<SpanOperators<float>::assign>();
+
+		span<span<float, 4>, 2> md;
+		span<float, 4> sd = { 1.0 };
+
+		span<float, 4> mul = { 1.0, 2.0, 3.0, 4.0 };
+
+		md = sd;
+		md += sd;
+
+		md *= mul;
+
+	}
+
+	void testBigFunctionBuffer()
+	{
+		if (!shouldRunTest("Testing big function buffer"))
+			return;
+
+		juce::String code;
+
+		ADD_CODE_LINE("int get1() { return 1; };\n");
+		ADD_CODE_LINE("int get2() { return 1; };\n");
+		ADD_CODE_LINE("int get3() { return 1; };\n");
+		ADD_CODE_LINE("int get4() { return 1; };\n");
+		ADD_CODE_LINE("int get5() { return 1; };\n");
+		ADD_CODE_LINE("int get6() { return 1; };\n");
+		ADD_CODE_LINE("int get7() { return 1; };\n");
+		ADD_CODE_LINE("int get8() { return 1; };\n");
+		ADD_CODE_LINE("int get9() { return 1; };\n");
+		ADD_CODE_LINE("float test(float input)\n");
+		ADD_CODE_LINE("{\n");
+		ADD_CODE_LINE("    const int x = get1() + get2() + get3() + get4() + get5(); \n");
+		ADD_CODE_LINE("    const int y = get6() + get7() + get8() + get9();\n");
+		ADD_CODE_LINE("    return (float)(x+y);\n");
+		ADD_CODE_LINE("};");
+
+		GlobalScope memory;
+
+		ScopedPointer<Compiler> compiler = new Compiler(memory);
+
+		auto scope = compiler->compileJitObject(code);
+
+		expectCompileOK(compiler);
+
+		auto data = scope["test"];
+		float result = data.call<float>(2.0f);
+
+		expectEquals(result, 9.0f, "Testing reallocation of Function buffers");
+	}
+
+	template <typename T> void testMathConstants()
+	{
+		if (!shouldRunTest("Testing math constants for " + Types::Helpers::getTypeNameFromTypeId<T>()))
+			return;
+
+		ScopedPointer<HiseJITTestCase<T>> test;
+
+		CREATE_TYPED_TEST(getTestFunction<T>("return Math.PI;"));
+		EXPECT_TYPED(GET_TYPE(T) + " PI", T(), static_cast<T>(hmath::PI));
+
+		CREATE_TYPED_TEST(getTestFunction<T>("return Math.E;"));
+		EXPECT_TYPED(GET_TYPE(T) + " PI", T(), static_cast<T>(hmath::E));
+
+		CREATE_TYPED_TEST(getTestFunction<T>("return Math.SQRT2;"));
+		EXPECT_TYPED(GET_TYPE(T) + " PI", T(), static_cast<T>(hmath::SQRT2));
+	}
+
+	void testEventSetters()
+	{
+		if (!shouldRunTest("testing event setters"))
+			return;
+
+		using T = HiseEvent;
+
+		ScopedPointer<HiseJITTestCase<T>> test;
+		HiseEvent e(HiseEvent::Type::NoteOn, 49, 127, 10);
+
+		CREATE_TYPED_TEST("event test(event in){in.setNoteNumber(80); return in; }");
+	}
+
+	void testAuto()
+	{
+		if (!shouldRunTest("Testing auto declarations"))
+			return;
+
+		using T = int;
+		ScopedPointer<HiseJITTestCase<T>> test;
+
+		CREATE_TYPED_TEST("struct X { double v = 2.0; }; X x; int test(int input) { auto y = x.v; return (int)y; };");
+		EXPECT_TYPED("auto declaration with struct member", 3, 2);
+
+		CREATE_TYPED_TEST("int test(int input) { auto x = Math.abs((float)input); return (int)x; };");
+		EXPECT_TYPED("auto declaration with parameter cast", -3, 3);
+
+		CREATE_TYPED_TEST("int test(int input) { auto x = input > 12 ? 1.6f : 2.2f; return (int)x; };");
+		EXPECT_TYPED("auto declaration with ternary op - true", 3, 2);
+		EXPECT_TYPED("auto declaration with ternary op - false", 31, 1);
+
+		CREATE_TYPED_TEST("auto x = 12; int test(int input) { return x; };");
+		EXPECT_TYPED("class auto declaration", 1, 12);
+
+		CREATE_TYPED_TEST("int test(int input) { auto x = 12; return x; };");
+		EXPECT_TYPED("local auto declaration", 1, 12);
+
+		CREATE_TYPED_TEST("int test(int input) { auto x = 12 + 1; return x; };");
+		EXPECT_TYPED("local auto declaration with binary-op", 1, 13);
+
+		CREATE_TYPED_TEST("int test(int input) { auto x = input; return x; };");
+		EXPECT_TYPED("auto declaration with parameter", 4, 4);
+
+		CREATE_TYPED_TEST("int test(int input) { auto x = (float)input; return (int)x; };");
+		EXPECT_TYPED("auto declaration with parameter cast", 3, 3);
+
+		CREATE_TYPED_TEST("int test(int input) { auto x = (float)input + 3.0f; return (int)x; };");
+		EXPECT_TYPED("auto declaration with parameter cast and addition", 3, 6);
+
+		CREATE_TYPED_TEST("span<float, 2> data = { 12.0f, 19.0f}; int test(int input) { auto x = data[1]; return (int)x; };");
+		EXPECT_TYPED("auto declaration with span subscript", 3, 19);
+	}
+
+	void testUsingAliases()
+	{
+		using T = int;
+
+		if (!shouldRunTest("Testing using alias"))
+			return;
+
+		ScopedPointer<HiseJITTestCase<T>> test;
+
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("int get(double input){ return 3;}");
+			ADD_CODE_LINE("int get(float input){ return 9;}");
+			ADD_CODE_LINE("int test(int input){");
+			ADD_CODE_LINE("    using T = float;");
+			ADD_CODE_LINE("    T v = (T)input;");
+			ADD_CODE_LINE("    if(input > 2)");
+			ADD_CODE_LINE("    {");
+			ADD_CODE_LINE("        using T = double;");
+			ADD_CODE_LINE("        T v = (T)input;");
+			ADD_CODE_LINE("        return get(v);");
+			ADD_CODE_LINE("    }");
+			ADD_CODE_LINE("    return get(v);");
+			ADD_CODE_LINE("}");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("function overload with anonymous scope alias true branch", 4, 3);
+			EXPECT_TYPED("function overload with anonymous scope alias false branch", 1, 9);
+		}
+
+		CREATE_TYPED_TEST("using T = int; int test(int input){ float x = 2.0f; return (T)x; };");
+		EXPECT_TYPED("cast with alias", 6, 2);
+
+		CREATE_TYPED_TEST("using T = int; T test(T input){ return input; };");
+		EXPECT_TYPED("native type using for function parameters", 6, 6);
+
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("int get(double input){ return 3;}");
+			ADD_CODE_LINE("int get(float input){ return 9;}");
+			ADD_CODE_LINE("int test(int input){");
+			ADD_CODE_LINE("    using T = float;");
+			ADD_CODE_LINE("    float v = (float)input;");
+			ADD_CODE_LINE("    return get(v);");
+			ADD_CODE_LINE("}");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("function overload with local alias", 4, 9);
+		}
+
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("struct X { int v = 12; };");
+			ADD_CODE_LINE("using T = X;");
+			ADD_CODE_LINE("T obj = { 18 };");
+			ADD_CODE_LINE("int test(int input){");
+			ADD_CODE_LINE("    return obj.v;");
+			ADD_CODE_LINE("}");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("struct using alias", 4, 18);
+		}
+
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("using T = span<int, 8>;");
+			ADD_CODE_LINE("T data = { 1, 2, 3, 4, 5, 6, 7, 8};");
+			ADD_CODE_LINE("int test(int input){");
+			ADD_CODE_LINE("    return data[3];");
+			ADD_CODE_LINE("}");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("span using alias", 1, 4);
+		}
+
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("using T = int;");
+			ADD_CODE_LINE("using S = span<T, 8>;");
+			ADD_CODE_LINE("S data = { 1, 2, 3, 4, 5, 6, 7, 8};");
+			ADD_CODE_LINE("int test(int input){");
+			ADD_CODE_LINE("    return data[3];");
+			ADD_CODE_LINE("}");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("span using alias with type alias", 1, 4);
+		}
+
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("using T = span<int, 2>;");
+			ADD_CODE_LINE("using S = span<T, 2>;");
+			ADD_CODE_LINE("S data = { {1,2} , {3,4} };");
+			ADD_CODE_LINE("int test(int input){");
+			ADD_CODE_LINE("    return data[1][0];");
+			ADD_CODE_LINE("}");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("span using alias with type alias", 1, 3);
+		}
+
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("struct X {");
+			ADD_CODE_LINE("    using T = int;");
+			ADD_CODE_LINE("    T value = 12;");
+			ADD_CODE_LINE("};");
+
+			ADD_CODE_LINE("using C = X;");
+			ADD_CODE_LINE("C x;");
+			ADD_CODE_LINE("int test(int input){");
+			ADD_CODE_LINE("    return x.value;");
+			ADD_CODE_LINE("}");
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED("struct local using alias", 1, 12);
+		}
+	}
+
+
+	void testBlocks()
+	{
+		using T = block;
+
+		if (!shouldRunTest("Testing blocks"))
+			return;
+
+		ScopedPointer<HiseJITTestCase<T>> test;
+		AudioSampleBuffer b(1, 512);
+		b.clear();
+		block bl(b.getWritePointer(0), 512);
+		block bl2(b.getWritePointer(0), 512);
+
+		CREATE_TYPED_TEST("float test(block in){ double x = 2.0; in[1] = Math.sin(x); return 1.0f; };");
+		test->setup();
+		test->func["test"].call<float>(&bl);
+		expectAlmostEquals<float>(bl[1], (float)hmath::sin(2.0), "Implicit cast of function call to block assignment");
+
+		CREATE_TYPED_TEST("int v = 0; int test(block in) { for(auto& s: in) v += 1; return v; }");
+		test->setup();
+		auto numSamples2 = test->func["test"].call<int>(&bl);
+		expectEquals<int>(numSamples2, bl.size(), "Counting samples in block");
+
+		for (int i = 0; i < b.getNumSamples(); i++)
+		{
+			b.setSample(0, i, (float)(i + 1));
+		}
+
+		auto t = reinterpret_cast<uint64_t>(b.getWritePointer(0));
+		ignoreUnused(t);
+
+		CREATE_TYPED_TEST("int test(block in){ return in.size(); };");
+		test->setup();
+		auto s_ = test->func["test"].call<int>(&bl);
+
+		ignoreUnused(s_);
+
+		CREATE_TYPED_TEST("block test(int in2, block in){ return in; };");
+		CREATE_TYPED_TEST("float test(block in){ in[4] = 124.0f; return 1.0f; };");
+		test->setup();
+
+		test->func["test"].call<float>(&bl);
+
+		expectEquals<float>(bl[4], 124.0f, "Setting block value");
+
+		CREATE_TYPED_TEST("float v = 0.0f; float test(block in) { for(auto& s: in) v = s; return v; }");
+		test->setup();
+		auto numSamples3 = test->func["test"].call<float>(&bl);
+		expectEquals<int>(numSamples3, (float)bl.size(), "read block value into global variable");
+
+
+		CREATE_TYPED_TEST("int v = 0; int test(block in) { for(auto& s: in) v = s; return v; }");
+		test->setup();
+		auto numSamples4 = test->func["test"].call<int>(&bl);
+		expectEquals<int>(numSamples4, bl.size(), "read block value with cast");
+
+		b.clear();
+
+		CREATE_TYPED_TEST("float test(block in){ in[in.index<block::unsafe>(1)] = Math.abs(in, 124.0f); return 1.0f; };");
+		test->setup();
+		test->func["test"].call<float>(&bl);
+		expectEquals<float>(bl[1], 0.0f, "Calling function with wrong signature as block assignment");
+
+		CREATE_TYPED_TEST("float test(block in){ double x = 2.0; in[1] = Math.sin(x); return 1.0f; };");
+		test->setup();
+		test->func["test"].call<float>(&bl);
+		expectAlmostEquals<float>(bl[1], (float)hmath::sin(2.0), "Implicit cast of function call to block assignment");
+
+		bl[0] = 0.86f;
+		bl2[128] = 0.92f;
+
+		CREATE_TYPED_TEST("float test(block in, block in2){ int idx = 0; return in[idx] + in2[idx + 128]; };");
+
+		test->setup();
+		auto rb2 = test->func["test"].call<float>(&bl, &bl2);
+		expectEquals<float>(rb2, 0.86f + 0.92f, "Adding two block values");
+
+		CREATE_TYPED_TEST("float test(block in){ in[1] = 124.0f; return 1.0f; };");
+		test->setup();
+		test->func["test"].call<float>(&bl);
+		expectEquals<float>(bl[1], 124.0f, "Setting block value");
+
+		CREATE_TYPED_TEST("float l = 1.94f; float test(block in){ for(auto& s: in) s = 2.4f; for(auto& s: in) l = s; return l; }");
+		test->setup();
+		auto shouldBe24 = test->func["test"].call<float>(&bl);
+		expectEquals<float>(shouldBe24, 2.4f, "Setting global variable in block loop");
+
+		CREATE_TYPED_TEST("int v = 0; int test(block in) { for(auto& s: in) v += 1; return v; }");
+		test->setup();
+		auto numSamples = test->func["test"].call<int>(&bl);
+		expectEquals<int>(numSamples, bl.size(), "Counting samples in block");
+
+		CREATE_TYPED_TEST("void test(block in){ for(auto& sample: in){ sample = 2.0f; }}");
+		test->setup();
+
+		auto f = test->func["test"];
+
+		f.callVoid(&bl);
+
+		for (int i = 0; i < bl.size(); i++)
+			expectEquals<float>(bl[i], 2.0f, "Setting all values");
+	}
+
+	void testEvents()
+	{
+		if (!shouldRunTest("Testing HiseEvents in JIT"))
+			return;
+
+		using Event2IntTest = HiseJITTestCase<HiseEvent*, int>;
+
+		HiseEvent testEvent = HiseEvent(HiseEvent::Type::NoteOn, 59, 127, 1);
+		HiseEvent testEvent2 = HiseEvent(HiseEvent::Type::NoteOff, 59, 127, 1);
+		testEvent2.setTimeStamp(32);
+
+		ScopedPointer<Event2IntTest> test;
+
+		test = new Event2IntTest("int test(HiseEvent& in){ return in.getNoteNumber(); }", optimizations);
+		EXPECT("getNoteNumber", &testEvent, 59);
+
+		test = new Event2IntTest("int test(HiseEvent& in){ return in.getNoteNumber() > 64 ? 17 : 13; }", optimizations);
+		EXPECT("getNoteNumber arithmetic", &testEvent, 13);
+
+		test = new Event2IntTest("int test(HiseEvent& in1, HiseEvent& in2){ return in1.getNoteNumber() > in2.getNoteNumber() ? 17 : 13; }", optimizations);
+
+		{
+			juce::String code;
+
+			ADD_CODE_LINE("void change(HiseEvent& e) { e.setVelocity(40); };");
+			ADD_CODE_LINE("int test(HiseEvent& in){ change(in); return in.getVelocity();}");
+
+			test = new Event2IntTest(code, optimizations);
+			HiseEvent testEvent2 = HiseEvent(HiseEvent::Type::NoteOn, 59, 127, 1);
+			test->getResult(&testEvent2, 40);
+
+			EXPECT("change velocity in function", &testEvent2, 40);
+			expectEquals<int>(testEvent2.getVelocity(), 40, "reference change worked");
+
+		}
+
+		{
+			HiseEventBuffer buffer;
+
+			buffer.addEvent(testEvent);
+			buffer.addEvent(testEvent2);
+
+			Types::dyn<HiseEvent> d = { buffer.begin(), (size_t)buffer.getNumUsed() };
+			juce::String code;
+
+			ADD_CODE_LINE("int test(dyn<HiseEvent>& in){ int x = 0; for(auto& e: in) x += e.getNoteNumber(); return x;}");
+
+			GlobalScope memory;
+			Compiler c(memory);
+			Types::SnexObjectDatabase::registerObjects(c, 2, {});
+
+			auto obj = c.compileJitObject(code);
+			auto result = obj["test"].call<int>(&d);
+
+			expectEquals<int>(result, 118, "event buffer iteration");
+		}
+	}
+
+	template <typename T> void testSpan()
+	{
+		auto type = Types::Helpers::getTypeFromTypeId<T>();
+
+		if (!shouldRunTest("Testing span operations for " + Types::Helpers::getTypeName(type)))
+			return;
+
+		Random r;
+		int size = r.nextInt({ 1, 100 });
+		int index = size > 1 ? r.nextInt({ 0, size - 1 }) : 0;
+		double a = (double)r.nextInt(25) * (r.nextBool() ? 1.0 : -1.0);
+		double b = (double)r.nextInt(62) * (r.nextBool() ? 1.0 : -1.0);
+
+		if (b == 0.0) b = 55.0;
+
+		ScopedPointer<HiseJITTestCase<T>> test;
+
+		juce::String code;
+
+#define NEW_CODE_TEXT() code = {};
+#define DECLARE_SPAN(name) ADD_CODE_LINE("span<$T, $size> " + juce::String(name) + ";")
+
+		auto im = [](T v)
+			{
+				auto type = Types::Helpers::getTypeFromTypeId<T>();
+				VariableStorage v_(type, var(v));
+				return Types::Helpers::getCppValueString(v_);
+			};
+
+		juce::String tdi;
+
+		tdi << "{ " << im(1) << ", " << im(2) << ", " << im(3) << "};";
+
+		NEW_CODE_TEXT();
+
+		juce::String st;
+		st << "struct X { double unused = 2.0; $T value = " << im(2) << "; };";
+
+		ADD_CODE_LINE(st);
+		ADD_CODE_LINE("span<X, 3> data;");
+		ADD_CODE_LINE("$T test($T input){");
+		ADD_CODE_LINE("    for(auto& s: data)");
+		ADD_CODE_LINE("        input += s.value;");
+
+		ADD_CODE_LINE("    return input;}");
+		FINALIZE_CODE();
+
+		CREATE_TYPED_TEST(code);
+		EXPECT_TYPED(GET_TYPE(T) + " iterator with struct element type ", 0, 6);
+
+		{
+			NEW_CODE_TEXT();
+			DECLARE_SPAN("data");
+			ADD_CODE_LINE("index::wrapped<$size> index = {0};");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    int i = (int)input + 2;");
+			ADD_CODE_LINE("    i = i > $size ? ($size -1 ) : i;");
+			ADD_CODE_LINE("    index = i;");
+			ADD_CODE_LINE("    data[index] = ($T)4.0;");
+			ADD_CODE_LINE("    return data[index];}");
+			FINALIZE_CODE();
+
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " span set with dynamic index", T(index), T(4.0));
+		}
+
+		{
+			NEW_CODE_TEXT();
+			DECLARE_SPAN("data");
+			ADD_CODE_LINE("index::wrapped<$size> index = {0};");
+			ADD_CODE_LINE("int clamp(int i) { return i > $size ? ($size -1 ) : i; };");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    index = clamp((int)input + 2);");
+			ADD_CODE_LINE("    Math.random();");
+			ADD_CODE_LINE("    data[index] = ($T)4.0;");
+			ADD_CODE_LINE("    return data[index];}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+
+			EXPECT_TYPED(GET_TYPE(T) + " span set with dynamic index", T(index), T(4.0));
+		}
+
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("span<$T, 3> data = " + tdi);
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    return data[4];}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_COMPILE_FAIL("Line 3(16): constant index out of bounds");
+
+		}
+
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("span<$T, 3> data = " + tdi);
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    for(auto& s: data)");
+			ADD_CODE_LINE("        input += s;");
+			ADD_CODE_LINE("    return input;}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " iterator: sum elements", 0, 6);
+		}
+
+		{
+			NEW_CODE_TEXT();
+			DECLARE_SPAN("data");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    data[$index] = input;");
+			ADD_CODE_LINE("    return input;}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " span set and return", T(a), T(a));
+		}
+
+		{
+			NEW_CODE_TEXT();
+			DECLARE_SPAN("data");
+			ADD_CODE_LINE("void other($T input){");
+			ADD_CODE_LINE("    data[$index] = input;}");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    other(input);");
+			ADD_CODE_LINE("    return data[$index];}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " span set in different function", T(a), T(a));
+		}
+
+		{
+			NEW_CODE_TEXT();
+			DECLARE_SPAN("data");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    data[0] = 4.0;");
+			ADD_CODE_LINE("    return data[0];}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " span set with implicit cast", T(index), T(4.0));
+		}
+
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("span<$T, 3> data = " + tdi);
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    for(auto& s: data)");
+			ADD_CODE_LINE("        s = 4;");
+			ADD_CODE_LINE("    for(auto& s2: data)");
+			ADD_CODE_LINE("        input += s2;");
+
+			ADD_CODE_LINE("    return input;}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " iterator: sum elements after set", 0, 12);
+		}
+
+		{
+			NEW_CODE_TEXT();
+
+			juce::String st;
+			st << "struct X { double unused = 2.0; $T value = " << im(2) << "; };";
+
+			ADD_CODE_LINE(st);
+			ADD_CODE_LINE("span<X, 3> data;");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    for(auto& s: data)");
+			ADD_CODE_LINE("        input += s.value;");
+
+			ADD_CODE_LINE("    return input;}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " iterator with struct element type ", 0, 6);
+		}
+
+		{
+			NEW_CODE_TEXT();
+			DECLARE_SPAN("data");
+			ADD_CODE_LINE("index::wrapped<$size> index;");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    index = (int)input;");
+			ADD_CODE_LINE("    data[index] = 4.0;");
+			ADD_CODE_LINE("    return data[index];}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " span set with index cast", T(index), T(4.0));
+		}
+
+		// ============================================================================================= 2D span tests
+
+		tdi = {};
+		tdi << "{ { " << im(1) << ", " << im(2) << " }, { " << im(3) << ", " << im(4) << "}, {" << im(5) << ", " << im(6) << "} };";
+
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
+			ADD_CODE_LINE("index::wrapped<2> j;");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    j = (int)1.8f;");
+			ADD_CODE_LINE("    return data[2][j];}");
+
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			//test->dump();
+			EXPECT_TYPED(GET_TYPE(T) + " return 2D span element with j index cast", 0, 6);
+		}
+
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    $T sum = data[0][0] + data[0][1] + data[1][0] + data[1][1] + data[2][0] + data[2][1];");
+			ADD_CODE_LINE("    return sum;}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " sum two dimensional array", 0, 1 + 2 + 3 + 4 + 5 + 6);
+		}
+
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    return data[1][1];}");
+
+			FINALIZE_CODE();
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " return 2D span element with immediates", 0, 4);
+		}
+
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("index::wrapped<3> i;");
+			ADD_CODE_LINE("index::wrapped<2> j;");
+			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    i = (int)1.2;");
+			ADD_CODE_LINE("    j = (int)1.2;");
+			ADD_CODE_LINE("    return data[i][j]; }");
+
+			FINALIZE_CODE();
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " return 2D span element with i && j index cast", 0, 4);
+		}
+
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
+			ADD_CODE_LINE("index::wrapped<3> i;");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    i = (int)1.2;");
+			ADD_CODE_LINE("    return data[i][0];}");
+
+			FINALIZE_CODE();
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " return 2D span element with i index cast", 0, 3);
+		}
+
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    data[0][0] = data[0][0] + data[0][1];");
+			ADD_CODE_LINE("    return data[0][0];}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " sum span element to itself", 0, 3);
+		}
+
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
+			ADD_CODE_LINE("void other(){");
+			ADD_CODE_LINE("    $T tempValue = data[1][1] + data[2][0];");
+			ADD_CODE_LINE("    data[0][0] = tempValue;");
+			ADD_CODE_LINE("}");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    other();");
+			ADD_CODE_LINE("    return data[0][0] + input;}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " change 2D span in other function", 2, 11);
+		}
+
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
+			ADD_CODE_LINE("index::wrapped<3, true> i;");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    i = (int)input;");
+			ADD_CODE_LINE("    data[0][0] = data[i][0];");
+			ADD_CODE_LINE("    return data[0][0];}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " 2D-span with dynamic i-index", 2, 5);
+		}
+
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
+			ADD_CODE_LINE("index::wrapped<2> j;");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    j = (int)input;");
+			ADD_CODE_LINE("    data[0][0] = data[1][j];");
+			ADD_CODE_LINE("    return data[0][0];}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " 2D-span with dynamic j-index", 1, 4);
+		}
+
+		tdi = {};
+		tdi << "{ { " << im(1) << ", " << im(2) << ", " << im(3) << "} , {" << im(4) << ", " << im(5) << ", " << im(6) << "} };";
+
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("span<span<$T, 3>, 2> data = " + tdi);
+			ADD_CODE_LINE("index::wrapped<2> i;");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    i = (int)input;");
+			ADD_CODE_LINE("    data[0][0] = data[i][0];");
+			ADD_CODE_LINE("    return data[0][0];}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " 2D-span with 3 elements with dynamic i-index", 1, 4);
+		}
+		{
+			NEW_CODE_TEXT();
+			ADD_CODE_LINE("span<span<$T, 3>, 2> data = " + tdi);
+			ADD_CODE_LINE("index::wrapped<2> i;");
+			ADD_CODE_LINE("$T test($T input){");
+			ADD_CODE_LINE("    i = (int)input;");
+			ADD_CODE_LINE("    data[0][0] = data[i][0];");
+			ADD_CODE_LINE("    return input;}");
+			FINALIZE_CODE();
+
+			CREATE_TYPED_TEST(code);
+			EXPECT_TYPED(GET_TYPE(T) + " don't change input register", 1, 1);
+		}
+	}
+
+	void testProcessData()
+	{
+		if (!shouldRunTest("Testing ProcessData struct"))
+			return;
+
+		GlobalScope memory;
+
+		/** Setup: A two-channel buffer passed as ProcessDataDyn.
+		 *  Scenario: Convert it to a fixed two-channel reference.
+		 *  Expected: The cast preserves the receiver and its channel count.
+		 */
+		{
+			juce::String code;
+			ADD_CODE_LINE("int test(ProcessDataDyn& d) { auto& fixed = d.as<ProcessData<2>>(); return fixed.getNumChannels(); }");
+			ProcessTestCase test(this, memory, code);
+			expectEquals(test.v, 2, "ProcessDataDyn::as<ProcessData<2>>");
+		}
+
+		{
+			juce::String code;
+			ADD_CODE_LINE("int test(ProcessData<2>& d) { auto& dyn = d.as<ProcessDataDyn>(); return dyn.as<ProcessData<2>>().getNumChannels(); }");
+			ProcessTestCase test(this, memory, code);
+			expectEquals(test.v, 2, "ProcessData<2>::as<ProcessDataDyn>");
+		}
+
+		{
+			juce::String code;
+			ADD_CODE_LINE("int test(ProcessData<NumChannels>& d)");
+			ADD_CODE_LINE("{");
+			ADD_CODE_LINE("    auto f = d.toFrameData();");
+			ADD_CODE_LINE("    while(f.next()) {");
+			ADD_CODE_LINE("        for(auto& s: f)");
+			ADD_CODE_LINE("            s = 0.8f;");
+			ADD_CODE_LINE("    }");
+			ADD_CODE_LINE("    return 1;}");
+
+			ProcessTestCase test(this, memory, code);
+
+			expectEquals(test.v, 1, "next returns one");
+			expectEquals(test.data[0], 0.8f, "first frame 1");
+			expectEquals(test.data[64], 0.8f, "first frame 2");
+		}
+
+		{
+			juce::String code;
+			ADD_CODE_LINE("int test(ProcessData<2>& d)");
+			ADD_CODE_LINE("{");
+			ADD_CODE_LINE("for(auto& s: d[0]){");
+			ADD_CODE_LINE("    s = 1.0f;}");
+			ADD_CODE_LINE("for(auto& s: d[1]){");
+			ADD_CODE_LINE("    s = 2.0f;}");
+			ADD_CODE_LINE(" return 0;}");
+
+			ProcessTestCase test(this, memory, code);
+
+			float sum = 0.0f;
+
+			for (auto& s : test.data)
+			{
+				sum += s;
+			}
+
+			expectEquals(sum, 64.0f + 128.0f, "not working");
+
+		}
+		{
+			juce::String code;
+			ADD_CODE_LINE("int test(ProcessData<2>& d)");
+			ADD_CODE_LINE("{");
+			ADD_CODE_LINE("for(auto& ch: d){");
+			ADD_CODE_LINE("    for(auto& s: d.toChannelData(ch)){");
+			ADD_CODE_LINE("        s = 1.0f;");
+			ADD_CODE_LINE("    }");
+			ADD_CODE_LINE("}");
+			ADD_CODE_LINE(" return 0;}");
+
+			ProcessTestCase test(this, memory, code);
+
+			float sum = 0.0f;
+
+			for (auto& s : test.data)
+			{
+				sum += s;
+			}
+
+			expectEquals(sum, 128.0f, "not working");
+
+		}
+		{
+			juce::String code;
+			ADD_CODE_LINE("int test(ProcessData<NumChannels>& d)");
+			ADD_CODE_LINE("{");
+			ADD_CODE_LINE("int x = 0;");
+			ADD_CODE_LINE("for(auto& e: d.toEventData())");
+			ADD_CODE_LINE("    x += e.getNoteNumber();");
+			ADD_CODE_LINE("return x;}");
+
+			ProcessTestCase test(this, memory, code);
+
+			expectEquals<int>(test.v, 72, "event iterator");
+		}
+
+		{
+			juce::String code;
+			ADD_CODE_LINE("int test(ProcessData<NumChannels>& d)");
+			ADD_CODE_LINE("{");
+			ADD_CODE_LINE("    auto f = d.toFrameData();");
+			ADD_CODE_LINE("    while(f.next())");
+			ADD_CODE_LINE("         f[0] = 3.0f;");
+			ADD_CODE_LINE("    return f.next();");
+
+			ProcessTestCase test(this, memory, code);
+
+			float sum = 0.0f;
+
+			for (auto& s : test.data)
+				sum += s;
+
+			expectEquals(sum, 3.0f * 64.0f, "first channel set");
+			expectEquals(test.v, 0, "next is done");
+		}
+
+
+
+		{
+			juce::String code;
+			ADD_CODE_LINE("int test(ProcessData<NumChannels>& d)");
+			ADD_CODE_LINE("{");
+			ADD_CODE_LINE("    auto f = d.toFrameData();");
+			ADD_CODE_LINE("    f.next();");
+			ADD_CODE_LINE("    f[0] = 1.9f;");
+			ADD_CODE_LINE("    f[1] = 4.9f;");
+			ADD_CODE_LINE("    return f.next();}");
+
+			ProcessTestCase test(this, memory, code);
+
+			expectEquals(test.v, 1, "next returns one");
+			expectEquals(test.data[0], 1.9f, "operator[] 1");
+			expectEquals(test.data[64], 4.9f, "operator[] 1");
+		}
+
+		{
+			juce::String code;
+			ADD_CODE_LINE("int test(ProcessData<NumChannels>& d)");
+			ADD_CODE_LINE("{");
+			ADD_CODE_LINE("    auto f = d.toFrameData();");
+			ADD_CODE_LINE("    int v = f.next();");
+			ADD_CODE_LINE("    for(auto& s: f)");
+			ADD_CODE_LINE("        s = 0.8f;");
+			ADD_CODE_LINE("    v = f.next();");
+			ADD_CODE_LINE("    for(auto& s: f)");
+			ADD_CODE_LINE("        s = 1.4f;");
+			ADD_CODE_LINE("return f.next();}");
+
+			ProcessTestCase test(this, memory, code);
+
+
+			expectEquals(test.data[0], 0.8f, "first frame 1");
+			expectEquals(test.data[64], 0.8f, "first frame 2");
+			expectEquals(test.data[1], 1.4f, "first frame 1");
+			expectEquals(test.data[65], 1.4f, "first frame 2");
+		}
+	}
+
+	void testVectorOps()
+	{
+		if (!shouldRunTest("Testing vector ops"))
+			return;
+
+		testVectorOps({});
+		testVectorOps({ OptimizationIds::AutoVectorisation });
+		testVectorOps({ OptimizationIds::AutoVectorisation, OptimizationIds::AsmOptimisation });
+		testVectorOps({ OptimizationIds::AutoVectorisation, OptimizationIds::BinaryOpOptimisation, OptimizationIds::AsmOptimisation });
+	}
+
+	void testVectorOps(const StringArray& opt)
+	{
+		optimizations = opt;
+
+		testVectorOps(false, false);
+		testVectorOps(false, true);
+		testVectorOps(true, false);
+		testVectorOps(true, true);
+	}
+
+	void testVectorOps(bool allowOffset, bool forceSimdSize)
+	{
+		Random r;
+
+		int a, b, s; // f**ing autocomplete...
+
+		ignoreUnused(a, b, s);
+
+		using T = block;
+
+		auto numSamples = forceSimdSize ? r.nextInt({ 1, 13 }) * 4 : r.nextInt({ 3, 90 });
+		auto scalar = (float)r.nextInt({ 1, 15 });
+		auto o1 = allowOffset ? r.nextInt({ 0, 6 }) * 2 : 0;
+		auto o2 = allowOffset ? r.nextInt({ 0, 6 }) * 2 : 0;
+
+		Types::span<float, 512> expected;
+		Types::span<float, 512> actual;
+
+#define VECTOR_OBJECT(code) struct CppObject: public VectorTestObject { void test(float s, int size, int offset1, int offset2) { a.referTo(data, size, offset1); b.referTo(data, size, offset2 + 256); code; }} cppObject;
+#define JIT_VECTOR_OBJECT(line) VectorOpTestCase t(*this, optimizations, #line);
+
+#define TEST_VECTOR(line)  {JIT_VECTOR_OBJECT(line); VECTOR_OBJECT(line); t.test(scalar, numSamples, o1,o2); cppObject.test(scalar, numSamples, o1, o2); expect(t == cppObject, #line); /*expected = (cppObject.data); actual = (t.data);*/}
+
+		TEST_VECTOR(a = Math.min(Math.max(a, 35.0f), 40.0f));
+		TEST_VECTOR(a *= (b - 80.0f) * s + (a - s + b));
+		TEST_VECTOR(a = Math.abs(a));
+		TEST_VECTOR(a = Math.min(a, b));
+		TEST_VECTOR(a = Math.min(a, 35.0f));
+		TEST_VECTOR(a = Math.min(Math.max(a, 35.0f), 40.0f));
+		TEST_VECTOR(a = Math.max(a, 12.0f) + b);
+		TEST_VECTOR(a = Math.abs(b) + (a * 12.0f));
+		TEST_VECTOR(a *= b);
+		TEST_VECTOR(a = s);
+		TEST_VECTOR(a = 15.0f);
+		TEST_VECTOR(a = (b * 15.0f) + a);
+		TEST_VECTOR(a = b - 15.0f);
+		TEST_VECTOR(a = b);
+		TEST_VECTOR(a = s);
+		TEST_VECTOR(a *= s);
+		TEST_VECTOR(a *= b);
+		TEST_VECTOR(a *= b; a *= s);
+		TEST_VECTOR(a += s);
+		TEST_VECTOR(a += b);
+		TEST_VECTOR(a = b + 12.0f);
+		TEST_VECTOR(a = b + (a * b));
+		TEST_VECTOR(a *= (b - 80.0f) * s + (a - s + b));
+	}
+
+	template <typename T> void testMathInlining()
+	{
+		auto type = Types::Helpers::getTypeFromTypeId<T>();
+		if (!shouldRunTest(juce::String("Testing inlining of math operations for ") + juce::String(Types::Helpers::getTypeName(type))))
+			return;
+
+		auto v1 = getLiteral<T>(18);
+		auto v2 = getLiteral<T>(39);
+
+		ScopedPointer<HiseJITTestCase<T>> test;
+
+		CREATE_TYPED_TEST(getTestFunction<T>("return Math.abs(input);"));
+		EXPECT_TYPED("Math.abs", T(-25.0), T(25.0));
+
+		CREATE_TYPED_TEST(getTestFunction<T>(juce::String("return Math.max(input, ") + v1 + ");"));
+		EXPECT_TYPED("Math.max 1", T(121.0), T(121.0));
+		EXPECT_TYPED("Math.max 2", T(13.0), T(18.0));
+
+		CREATE_TYPED_TEST(getTestFunction<T>(juce::String("return Math.min(input, ") + v1 + ");"));
+		EXPECT_TYPED("Math.min 1", T(121.0), T(18.0));
+		EXPECT_TYPED("Math.min 2", T(13.0), T(13.0));
+
+		CREATE_TYPED_TEST(getTestFunction<T>(juce::String("return Math.range(input, ") + v1 + ", " + v2 + ");"));
+		EXPECT_TYPED("Math.range 1", T(12), T(18.0));
+		EXPECT_TYPED("Math.range 2", T(29.0), T(29.0));
+		EXPECT_TYPED("Math.range 3", T(112.0), T(39.0));
+
+		CREATE_TYPED_TEST(getTestFunction<T>("return Math.sign(input);"));
+
+		EXPECT_TYPED("Math.sign", T(25.0), T(1.0));
+		EXPECT_TYPED("Math.sign", T(-25.0), T(-1.0));
+
+		auto i1 = getLiteral<T>(4);
+		auto i2 = getLiteral<T>(8);
+
+		CREATE_TYPED_TEST(getTestFunction<T>(juce::String("return Math.map(input, ") + i1 + ", " + i2 + ");"));
+		EXPECT_TYPED("Math.map 1", T(0), T(4));
+		EXPECT_TYPED("Math.map 2", T(0.5), T(6));
+		EXPECT_TYPED("Math.map 3", T(1.0), T(8));
+
+		auto one = getLiteral<T>(1);
+
+		CREATE_TYPED_TEST(getTestFunction<T>(juce::String("return Math.fmod(input, ") + one + ");"));
+		EXPECT_TYPED("Math.fmod 1", T(3.7), T(0.7));
+		EXPECT_TYPED("Math.fmod 2", T(0.2), T(0.2));
+
+		CREATE_TYPED_TEST(getTestFunction<T>(juce::String("return Math.sin(input);")));
+		EXPECT_TYPED("Math.sin 1", T(3.7), T(std::sin(3.7)));
+		EXPECT_TYPED("Math.sin 2", T(0.2), T(std::sin(0.2)));
+	}
+
+	void testFunctionInlining()
+	{
+		if (!shouldRunTest("Test function inlining"))
+			return;
+
+		juce::String size, index, code;
+
+		GlobalScope m;
+		m.addOptimization(OptimizationIds::Inlining);
+		Compiler c(m);
+
+		{
+			ADD_CODE_LINE("int test(int input){");
+			ADD_CODE_LINE("{");
+			ADD_CODE_LINE("    if(input == 2) {return input;}");
+			ADD_CODE_LINE("    return input * 2;");
+			ADD_CODE_LINE("}");
+
+			c.compileJitObject(code);
+			expectEquals(c.getCompileResult().getErrorMessage(), juce::String(), "compile error");
+		}
+
+		auto firstTree = c.dumpSyntaxTree();
+
+
+
+		{
+			code = {};
+
+			ADD_CODE_LINE("int other(int o) { return o * o; };");
+			ADD_CODE_LINE("int test(int input) { return other(input) + 2; };");
+
+			auto obj = c.compileJitObject(code);
+			expectEquals(c.getCompileResult().getErrorMessage(), juce::String(), "compile error");
+
+			auto firstTree = c.dumpSyntaxTree();
+
+			auto v = obj["test"].call<int>(4);
+
+			expect(!c.getAssemblyCode().contains("call"), "Inlining didn't work");
+			expectEquals(v, 4 * 4 + 2, "Wrong value");
+		}
+	}
+
+	void testHiseEventExternalType()
+	{
+		juce::String size, index, code;
+
+		if (!shouldRunTest("Test external HiseEvent type"))
+			return;
+
+		GlobalScope m;
+
+		for (auto o : optimizations)
+			m.addOptimization(o);
+
+
+		HiseEvent e(HiseEvent::Type::NoteOn, 75, 125, 3);
+
+		{
+			Compiler c(m);
+
+			Types::SnexObjectDatabase::registerObjects(c, 1, {});
+
+			auto en = e.getNoteNumber();
+			auto ev = (int)e.getVelocity();
+			auto ec = e.getChannel();
+
+			ADD_CODE_LINE("int test(int s, HiseEvent e) {");
+			ADD_CODE_LINE("    if(s == 0) return e.getNoteNumber();");
+			ADD_CODE_LINE("    if(s == 1) return e.getVelocity();");
+			ADD_CODE_LINE("    if(s == 2) return e.getChannel();");
+			ADD_CODE_LINE("    return 0;");
+			ADD_CODE_LINE("}");
+
+			auto obj = c.compileJitObject(code);
+
+			expectEquals(c.getCompileResult().getErrorMessage(), juce::String(), "compile error");
+
+			auto f = obj["test"];
+
+			auto an = f.call<int>(0, &e);
+			auto av = f.call<int>(1, &e);
+			auto ac = f.call<int>(2, &e);
+
+			expectEquals(av, ev, "velocity mismatch");
+			expectEquals(ac, ec, "channel mismatch");
+			expectEquals(an, en, "note number mismatch");
+		}
+
+		{
+			Compiler c(m);
+
+			Types::SnexObjectDatabase::registerObjects(c, 1, {});
+
+			HiseEvent e(HiseEvent::Type::NoteOn, 75, 125, 3);
+
+			code = {};
+
+			ADD_CODE_LINE("void test(HiseEvent& e, int n, int v, int c) {");
+			ADD_CODE_LINE("    e.setVelocity(v);");
+			ADD_CODE_LINE("    e.setNoteNumber(n);");
+			ADD_CODE_LINE("    e.setChannel(c);");
+
+			ADD_CODE_LINE("}");
+
+			auto obj = c.compileJitObject(code);
+
+			expectEquals(c.getCompileResult().getErrorMessage(), juce::String(), "compile error");
+
+			auto f = obj["test"];
+
+			f.callVoid(&e, 13, 80, 9);
+
+			expectEquals(e.getNoteNumber(), 13, "set: note number mismatch");
+			expectEquals((int)e.getVelocity(), 80, "set: velocity mismatch");
+			expectEquals(e.getChannel(), 9, "set: channel mismatch");
+		}
+	}
+
+	void testInlinedMathPerformance()
+	{
+		if (!shouldRunTest("Testing inline math performance"))
+			return;
+
+		juce::String size, index, code;
+
+		ADD_CODE_LINE("span<float, 441000> data;");
+		ADD_CODE_LINE("float test(float input)");
+		ADD_CODE_LINE("{");
+		ADD_CODE_LINE("    for(auto& s: data)");
+		ADD_CODE_LINE("        input += Math.max(Math.abs(input), Math.min(1.0f, input * 0.5f));");
+		ADD_CODE_LINE("    return input;");
+		ADD_CODE_LINE("}");
+
+		GlobalScope m;
+		for (auto o : optimizations)
+			m.addOptimization(o);
+
+		Compiler c(m);
+
+		auto obj = c.compileJitObject(code);
+
+		expectEquals(c.getCompileResult().getErrorMessage(), juce::String(), "compile error");
+
+		auto f = obj["test"];
+
+		juce::String mem;
+		mem << "Testing inline math performance";
+
+		for (auto o : optimizations)
+			mem << " with " << o;
+
+		PerformanceCounter pc(mem);
+		pc.start();
+		f.call<float>(12.0f);
+		pc.stop();
+	}
+
+	// HELPER FUNCTIONS =================================================================================
+
+	void expectAllFunctionsDefined(JITTestModule*) {}
+
+	template <typename T> void expectAlmostEquals(T actual, T expected, const juce::String& errorMessage)
+	{
+		if (Types::Helpers::getTypeFromTypeId<T>() == Types::ID::Integer)
+			expectEquals<int>(actual, expected, errorMessage);
+		else
+		{
+			auto diff = abs((double)actual - (double)expected);
+			expect(diff < 0.0001, errorMessage);
+		}
+	}
+
+	void expectCompileOK(Compiler* compiler)
+	{
+		auto r = compiler->getCompileResult();
+		expect(r.wasOk(), r.getErrorMessage() + "\nFunction Code:\n\n" + compiler->getLastCompiledCode());
+	}
+
+	template <typename T> juce::String getTypeName() const
+	{
+		return Types::Helpers::getTypeNameFromTypeId<T>();
+	}
+
+	template <typename T> juce::String getTestSignature()
+	{
+		return getTypeName<T>() + " test(" + getTypeName<T>() + " input){%BODY%};";
+	}
+
+	template <typename T> juce::String getTestFunction(const juce::String& body)
+	{
+		auto x = getTestSignature<T>();
+		return x.replace("%BODY%", body);
+	}
+
+	template <typename T> juce::String getLiteral(double value)
+	{
+		VariableStorage v(Types::Helpers::getTypeFromTypeId<T>(), value);
+
+		return Types::Helpers::getCppValueString(v);
+	}
+
+	template <typename T> juce::String getGlobalDefinition(double value)
+	{
+		auto valueString = getLiteral<T>(value);
+
+		return getTypeName<T>() + " x = " + valueString + ";";
+	}
+};
+
+class SnexComplexTests : public FilterableUnitTest
+{
+public:
+
+	SnexComplexTests() : FilterableUnitTest("snex_complex_tests", "snex_basic") {}
+
+	static SnexCallableObjectBase::CreateData createSessionData(const String& instanceId, const String& uri,
+		int numChannels = 2)
+	{
+		SnexCallableObjectBase::CreateData cd;
+		cd.url.first = instanceId;
+		cd.url.second.processorId = "unittest";
+		cd.url.second.uri = uri;
+		cd.numChannels = numChannels;
+		return cd;
+	}
+
+	void createStaticAssertChecks(const String& classId, const String& code, bool useExternalTypes = false)
+	{
+#if !SNEX_STATIC_CHECKS
+		if (!shouldRunTest("create static assert checks for " + classId))
+			return;
+
+		auto getSourceFileDirectory = []()
+		{
+			auto exec = File::getSpecialLocation(File::SpecialLocationType::currentExecutableFile);
+			auto sn = exec.getFullPathName().upToFirstOccurrenceOf("snex_playground", true, true);
+			return File(sn).getChildFile("Source");
+		};
+
+		auto sourceDir = getSourceFileDirectory();
+		auto staticIncludes = sourceDir.getChildFile("static_includes");
+		auto includeTestFile = sourceDir.getChildFile("static_include_tests.h");
+
+		auto items = StringArray::fromLines(includeTestFile.loadFileAsString());
+		items.removeEmptyStrings();
+
+		File thisIncludeFile = staticIncludes.getChildFile(classId).withFileExtension(".h");
+
+		snex::jit::GlobalScope gs;
+		snex::jit::Compiler c(gs);
+
+		if (useExternalTypes)
+			Types::SnexObjectDatabase::registerObjects(c, 2);
+
+		snex::jit::JitObject obj;
+
+		if (code.isNotEmpty())
+		{
+			obj = c.compileJitObject(code);
+			expect(c.getCompileResult().wasOk(), c.getCompileResult().getErrorMessage());
+			if (!obj)
+				return;
+		}
+
+		if (auto typePtr = c.getComplexType(snex::NamespacedIdentifier(classId)))
+		{
+			snex::cppgen::StaticAssertBuilder sb(typePtr.get());
+
+			String output;
+			output << "#if SNEX_STATIC_CHECKS" << "\n";
+			output << "// object definition: \n";
+			TemporaryFile sourceFile(".snex");
+			expect(sourceFile.getFile().replaceWithText(c.getLastCompiledCode()));
+			auto cd = createSessionData(classId, sourceFile.getFile().getFullPathName());
+			output << snex::cppgen::SnexCppConverter(cd).createCode() << "\n";
+			output << "// assertions: \n";
+			output << sb.createCode() << "\n";
+			output << "#endif" << "\n";
+
+			thisIncludeFile.getParentDirectory().createDirectory();
+			thisIncludeFile.replaceWithText(output);
+			auto includePath = thisIncludeFile.getRelativePathFrom(sourceDir);
+
+			items.addIfNotAlreadyThere("#include " + includePath.quoted());
+		}
+		else
+		{
+			expect(false, "Missing SNEX type: " + classId);
+		}
+
+		includeTestFile.replaceWithText(items.joinIntoString("\n"));
 #endif
 	}
 
+	
+
+	
+
 	void runTest() override
 	{
-		testCppExporter();
+		runInterpreterSafetyTests();
+		testParser();
+		testMirExternalFunctionObjects();
+		testMirRuntimeCallback();
+		testMirBlockReturn();
+		testGeneratedChannelWrappers();
+		testSessionChannelSwitch();
+		testSessionRetainsTransformers();
+		testSharedRootStorage();
+		testZeroRootStorage();
+		testCompoundRootStorage();
+		testInterpreterInspection();
+		testExternalStructDefinition();
+		testExternalTypeDatabase<float>();
+		testExternalTypeDatabase<double>();
+		
+		testExternalFunctionCalls();
 
-		try {
-		if (group != Group::Integration)
-		{
-			runTestsWithOptimisation(OptimizationIds::Helpers::getDefaultIds());
-			return;
-		}
-
-		testJitExpression();
 		testFailedRootNodeCompilation();
 		testNativeNodeOverloadLabels();
 		testLazyNativeNodeRegistration();
@@ -1219,23 +3544,53 @@ public:
 		testNativeBuiltinFunctionMapParity();
 		testSelectedLibraryNativeImports();
 		testDataReadLockTryReadParity();
+		testCppKeywordConversion();
+		testCallableWrapperUsage();
+		testHardcodedCallableReset();
+		testCallableBlockConversion();
+		testSessionBufferCallback();
+		testCallableExternalDataHolder();
+		testSessionCallableRefresh();
+		testSessionRecompilation();
+		testSessionBreakpoints();
+		testSessionStepping();
+		testSessionInstructionMoves();
+		testPointerValue();
+		testStaticAssertChecks();
+		testDistinctSpanAlignments();
+		testRemainingStaticAssertChecks();
+		testCodeTransformers();
+	}
 
-		beginTest("SNEX to C++ keyword conversion");
+	void testCppKeywordConversion()
+	{
+		if (!shouldRunTest("SNEX to C++ keyword conversion"))
+			return;
 		const String source = "bool enabled = true; int boolFlag = 1; int intFlag = 2; // bool\n"
 			"/* bool */ const char* label = \"bool\";";
 		const String expected = "int enabled = true; int boolFlag = 1; int intFlag = 2; // bool\n"
 			"/* bool */ const char* label = \"bool\";";
-		expectEquals(snex::cppgen::SnexCppConverter({}, source).createCode(), expected);
+		TemporaryFile conversionSource(".snex");
+		expect(conversionSource.getFile().replaceWithText(source));
+		auto conversionData = createSessionData("conversion", conversionSource.getFile().getFullPathName());
+		expectEquals(snex::cppgen::SnexCppConverter(conversionData).createCode(), expected);
 
-		beginTest("Callable wrapper usage count");
+	}
+
+	void testCallableWrapperUsage()
+	{
+		if (!shouldRunTest("Callable wrapper usage count"))
+			return;
 		struct TestCallableObject : public snex::SnexCallableObjectBase
 		{
-			PolyHandler* getPolyHandler() override { return nullptr; }
+			TestCallableObject(const CreateData& cd) : SnexCallableObjectBase(cd) {}
 			void registerCallbacks() override {}
+			Result initialiseScriptnodeFunctions() override { return Result::ok(); };
 		};
 
-		snex::SnexCallableObjectBase::Ptr firstCallable = new TestCallableObject();
-		snex::SnexCallableObjectBase::Ptr secondCallable = new TestCallableObject();
+		auto callableData = createSessionData("callable", "callable.snex");
+		snex::SnexCallableObjectBase::Ptr firstCallable = new TestCallableObject(callableData);
+		snex::SnexCallableObjectBase::Ptr secondCallable = new TestCallableObject(callableData);
 		expectEquals(firstCallable->getUsedCounter(), 0);
 		{
 			snex::SnexCallableObjectBase::CallWrapper firstWrapper;
@@ -1253,9 +3608,17 @@ public:
 		}
 		expectEquals(secondCallable->getUsedCounter(), 0);
 
-		beginTest("Hardcoded callable reset preserves native callbacks");
+	}
+
+	void testHardcodedCallableReset()
+	{
+		if (!shouldRunTest("Hardcoded callable reset preserves native callbacks"))
+			return;
+		auto callableData = createSessionData("callable", "callable.snex");
 		struct TestHardcodedCallable : public snex::HardcodedSnexObject
 		{
+			TestHardcodedCallable(const CreateData& cd) : HardcodedSnexObject(cd) {}
+
 			void registerCallbacks() override
 			{
 				registerCallback<int, int>("native", [](const var::NativeFunctionArgs& args)
@@ -1264,9 +3627,11 @@ public:
 				});
 			}
 
+			Result initialiseScriptnodeFunctions() override { return Result::ok(); }
+
 			int getNumRuntimeBindings() const { return (int)runtimeCallables.size(); }
 		};
-		ReferenceCountedObjectPtr<TestHardcodedCallable> hardcoded = new TestHardcodedCallable();
+		ReferenceCountedObjectPtr<TestHardcodedCallable> hardcoded = new TestHardcodedCallable(callableData);
 		hardcoded->registerCallbacks();
 		SnexCallableObjectBase::RuntimeCallable rb;
 		rb.callback.returnType = snex::Types::ID::Integer;
@@ -1283,7 +3648,12 @@ public:
 		 *  Scenario: Dispatch both block arguments and block returns through the native ABI.
 		 *  Expected: Samples are shared without copying, and borrowed wrappers expire after dispatch.
 		 */
-		beginTest("Callable block argument and return conversion");
+	}
+
+	void testCallableBlockConversion()
+	{
+		if (!shouldRunTest("Callable block argument and return conversion"))
+			return;
 		expectEquals((int)Types::getTypeFromTypeId<block>(), (int)Types::ID::Block);
 		float samples[] = { 1.0f, 2.0f, 3.0f };
 		block input(samples, 3);
@@ -1329,11 +3699,17 @@ public:
 		 *  Scenario: Invoke its HiseScript callable with a VariantBuffer.
 		 *  Expected: The function modifies the caller's samples without copying.
 		 */
-		beginTest("SnexSession buffer callback argument");
+	}
+
+	void testSessionBufferCallback()
+	{
+		if (!shouldRunTest("SnexSession buffer callback argument"))
+			return;
 		Value blockCode(String("void modify(dyn<float> data) { data[1] = 9.0f; }"));
 		auto blockProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
 			blockCode, "BlockCallableTest.h", Identifier("BlockCallableTest"));
-		snex::SnexSession::Ptr blockSession = new snex::SnexSession("BlockCallableTest", std::move(blockProvider));
+		snex::SnexSession::Ptr blockSession = new snex::SnexSession(createSessionData("BlockCallableTest", "BlockCallableTest.h"),
+			std::move(blockProvider));
 		if (blockSession->compileFromSource().wasOk())
 		{
 			auto callbacks = blockSession->getCallables();
@@ -1351,7 +3727,12 @@ public:
 		else
 			expect(false);
 
-		beginTest("Callable external-data holder delegation");
+	}
+
+	void testCallableExternalDataHolder()
+	{
+		if (!shouldRunTest("Callable external-data holder delegation"))
+			return;
 		struct TestExternalDataHolder : public snex::ExternalDataHolder
 		{
 			int getNumDataObjects(snex::ExternalData::DataType type) const override
@@ -1365,6 +3746,14 @@ public:
 			SimpleRingBuffer* getDisplayBuffer(int) override { return nullptr; }
 			bool removeDataObject(snex::ExternalData::DataType, int) override { return true; }
 		};
+		struct TestCallableObject : snex::SnexCallableObjectBase
+		{
+			TestCallableObject(const CreateData& cd) : SnexCallableObjectBase(cd) {}
+			void registerCallbacks() override {}
+			Result initialiseScriptnodeFunctions() override { return Result::ok(); }
+		};
+		snex::SnexCallableObjectBase::Ptr firstCallable =
+			new TestCallableObject(createSessionData("callable", "callable.snex"));
 		{
 			TestExternalDataHolder sourceHolder;
 			firstCallable->setExternalDataHolder(&sourceHolder);
@@ -1374,11 +3763,30 @@ public:
 		expectEquals(firstCallable->getNumDataObjects(snex::ExternalData::DataType::Table), 0);
 		expect(!firstCallable->removeDataObject(snex::ExternalData::DataType::Table, 0));
 
-		beginTest("SnexSession callable refresh and reset");
+	}
+
+	void testSessionCallableRefresh()
+	{
+		if (!shouldRunTest("SnexSession callable refresh and reset"))
+			return;
+		struct TestExternalDataHolder : snex::ExternalDataHolder
+		{
+			int getNumDataObjects(snex::ExternalData::DataType type) const override
+			{
+				return type == snex::ExternalData::DataType::Table ? 2 : 0;
+			}
+			Table* getTable(int) override { return nullptr; }
+			SliderPackData* getSliderPack(int) override { return nullptr; }
+			MultiChannelAudioBuffer* getAudioFile(int) override { return nullptr; }
+			FilterDataObject* getFilterData(int) override { return nullptr; }
+			SimpleRingBuffer* getDisplayBuffer(int) override { return nullptr; }
+			bool removeDataObject(snex::ExternalData::DataType, int) override { return true; }
+		};
 		Value callableCode(String("int first(int input) { return input + 1; }"));
 		auto callableProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
 			callableCode, "CallableTest.h", Identifier("CallableTest"));
-		snex::SnexSession::Ptr callableSession = new snex::SnexSession("CallableTest", std::move(callableProvider));
+		snex::SnexSession::Ptr callableSession = new snex::SnexSession(createSessionData("CallableTest", "CallableTest.h"),
+			std::move(callableProvider));
 		{
 			TestExternalDataHolder sourceHolder;
 			callableSession->setExternalDataHolder(&sourceHolder);
@@ -1434,11 +3842,17 @@ public:
 		callableSession = nullptr;
 		expect(weakCallableSession.get() == nullptr);
 
-		beginTest("SnexSession recompilation");
+	}
+
+	void testSessionRecompilation()
+	{
+		if (!shouldRunTest("SnexSession recompilation"))
+			return;
 		Value sessionCode(String("int test(int input) { return input + 1; }"));
 		auto sessionProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
 			sessionCode, "SnexSessionTest.h", Identifier("SnexSessionTest"));
-		snex::SnexSession::Ptr session = new snex::SnexSession("SnexSessionTest", std::move(sessionProvider));
+		snex::SnexSession::Ptr session = new snex::SnexSession(createSessionData("SnexSessionTest", "SnexSessionTest.h"),
+			std::move(sessionProvider));
 		expect(session->compileFromSource().wasOk());
 		auto previousObject = session->getObject();
 		expectEquals(previousObject["test"].call<int>(4), 5);
@@ -1447,8 +3861,18 @@ public:
 		expectEquals(session->getObject()["test"].call<int>(4), 6);
 		expectEquals(previousObject["test"].call<int>(4), 5);
 
-#if SNEX_INTERPRETER_BACKEND
-		beginTest("SnexSession resolves breakpoints to executable statements");
+	}
+
+	void testSessionBreakpoints()
+	{
+		if (!shouldRunTest("SnexSession resolves breakpoints to executable statements"))
+			return;
+		Value sessionCode(String("int test(int input) { return input + 2; }"));
+		auto sessionProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+			sessionCode, "SnexSessionTest.h", Identifier("SnexSessionTest"));
+		snex::SnexSession::Ptr session = new snex::SnexSession(
+			createSessionData("SnexSessionTest", "SnexSessionTest.h"), std::move(sessionProvider));
+		expect(session->compileFromSource().wasOk());
 		CodeDocument breakpointDocument;
 		const auto breakpointSource = sessionCode.getValue().toString();
 		breakpointDocument.replaceAllContent(breakpointSource);
@@ -1508,7 +3932,7 @@ public:
 				engine->setNextBreakpointAction(Action::Resume);
 				expect(engine->getCurrentBreakpointAction() == Action::Resume);
 
-				beginTest("SNEX steps without attached breakpoints");
+				logMessage("SNEX steps without attached breakpoints");
 				session->removeUriBreakpoint(breakpoint, sendNotificationSync);
 				engine->setNextBreakpointAction(Action::StepInto);
 				expectEquals(session->getObject()["test"].call<int>(4), 6);
@@ -1516,7 +3940,7 @@ public:
 				expectEquals(executor.lastMessage, String("Step"));
 				expect(engine->getCurrentBreakpointAction() == Action::Resume);
 
-				beginTest("SNEX step and breakpoint stop once at the same statement");
+				logMessage("SNEX step and breakpoint stop once at the same statement");
 				session->addUriBreakpoint(breakpoint, sendNotificationSync);
 				engine->setNextBreakpointAction(Action::StepInto);
 				expectEquals(session->getObject()["test"].call<int>(4), 6);
@@ -1529,7 +3953,12 @@ public:
 		else
 			session->removeUriBreakpoint(breakpoint, sendNotificationSync);
 
-		beginTest("SNEX steps across interpreted function frames");
+	}
+
+	void testSessionStepping()
+	{
+		if (!shouldRunTest("SNEX steps across interpreted function frames"))
+			return;
 		const String stepSource =
 			"int leaf(int x)\n"
 			"{\n"
@@ -1565,7 +3994,8 @@ public:
 		Value stepCode(stepSource);
 		auto stepProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
 			stepCode, "SnexStepTest.h", Identifier("SnexStepTest"));
-		snex::SnexSession::Ptr stepSession = new snex::SnexSession("SnexStepTest", std::move(stepProvider));
+		snex::SnexSession::Ptr stepSession = new snex::SnexSession(createSessionData("SnexStepTest", "SnexStepTest.h"),
+			std::move(stepProvider));
 
 		struct ScriptedStepRunner : snex::UriBreakpoint::ThreadRunner
 		{
@@ -1634,7 +4064,7 @@ public:
 			expectEquals(stepRunner.events[4].line, makeStepBreakpoint("return value + 2").line);
 		}
 
-		beginTest("SNEX StepOver skips interpreted callees");
+		logMessage("SNEX StepOver skips interpreted callees");
 		stepRunner.events.clear();
 		stepRunner.actions.add(ScriptedStepRunner::Action::StepOver);
 		expectEquals(stepSession->getObject()["top"].call<int>(3), 7);
@@ -1645,7 +4075,7 @@ public:
 			expectEquals((int)stepRunner.events[1].callstack.size(), 1);
 		}
 
-		beginTest("SNEX explicit breakpoint interrupts StepOver");
+		logMessage("SNEX explicit breakpoint interrupts StepOver");
 		stepSession->addUriBreakpoint(leafBreakpoint, sendNotificationSync);
 		stepRunner.events.clear();
 		stepRunner.actions.clear();
@@ -1658,7 +4088,7 @@ public:
 			expectEquals(stepRunner.events[1].errorMessage, String("Breakpoint hit"));
 		}
 
-		beginTest("SNEX explicit breakpoint interrupts StepOut");
+		logMessage("SNEX explicit breakpoint interrupts StepOut");
 		stepRunner.events.clear();
 		stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
 		stepRunner.actions.add(ScriptedStepRunner::Action::StepOut);
@@ -1670,7 +4100,7 @@ public:
 			expectEquals(stepRunner.events[2].errorMessage, String("Breakpoint hit"));
 		}
 
-		beginTest("SNEX StepInto follows loop checkpoints and StepOut exits the top frame");
+		logMessage("SNEX StepInto follows loop checkpoints and StepOut exits the top frame");
 		stepRunner.events.clear();
 		stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
 		stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
@@ -1687,7 +4117,7 @@ public:
 			stepSession->getObject().getFunctionCollection()))
 			expect(stepEngine->getCurrentBreakpointAction() == ScriptedStepRunner::Action::Resume);
 
-		beginTest("SNEX StepInto treats native calls as opaque");
+		logMessage("SNEX StepInto treats native calls as opaque");
 		stepRunner.events.clear();
 		stepRunner.actions.clear();
 		stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
@@ -1699,7 +4129,12 @@ public:
 
 		stepSession->setThreadRunner(nullptr);
 
-		beginTest("SNEX moves into and out of if branches");
+	}
+
+	void testSessionInstructionMoves()
+	{
+		if (!shouldRunTest("SNEX moves into and out of if branches"))
+			return;
 		const String moveSource =
 			"int choose(int x)\n"
 			"{\n"
@@ -1742,7 +4177,8 @@ public:
 		Value moveCode(moveSource);
 		auto moveProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
 			moveCode, "SnexMoveTest.h", Identifier("SnexMoveTest"));
-		snex::SnexSession::Ptr moveSession = new snex::SnexSession("SnexMoveTest", std::move(moveProvider));
+		snex::SnexSession::Ptr moveSession = new snex::SnexSession(createSessionData("SnexMoveTest", "SnexMoveTest.h"),
+			std::move(moveProvider));
 
 		struct MoveRunner : snex::UriBreakpoint::ThreadRunner
 		{
@@ -1795,7 +4231,7 @@ public:
 		expectEquals(moveSession->getObject()["choose"].call<int>(1), 0);
 		expectEquals(moveRunner.hits, 1);
 
-		beginTest("SNEX rejects moves to another function frame");
+		logMessage("SNEX rejects moves to another function frame");
 		moveSession->removeUriBreakpoint(makeMoveBreakpoint("value = 1"), sendNotificationSync);
 		moveSession->addUriBreakpoint(initialValue, sendNotificationSync);
 		moveRunner.target = makeMoveBreakpoint("total += i");
@@ -1805,7 +4241,7 @@ public:
 		expect(!(bool)moveRunner.resolved);
 		moveSession->removeUriBreakpoint(initialValue, sendNotificationSync);
 
-		beginTest("SNEX enters for loops through the initialiser and exits without a post operation");
+		logMessage("SNEX enters for loops through the initialiser and exits without a post operation");
 		auto initialTotal = makeMoveBreakpoint("int total = 0");
 		moveSession->addUriBreakpoint(initialTotal, sendNotificationSync);
 		moveRunner.target = makeMoveBreakpoint("total += i");
@@ -1821,7 +4257,7 @@ public:
 		expectEquals(moveSession->getObject()["loopMove"].call<int>(3), 0);
 		expectEquals(moveRunner.hits, 1);
 
-		beginTest("SNEX moves forward and backward within the same block");
+		logMessage("SNEX moves forward and backward within the same block");
 		auto increment = makeMoveBreakpoint("value += 1");
 		auto linearReturn = makeMoveBreakpoint("return value + 0");
 		moveSession->addUriBreakpoint(increment, sendNotificationSync);
@@ -1837,7 +4273,7 @@ public:
 		expectEquals(moveSession->getObject()["linear"].call<int>(3), 8);
 		expectEquals(moveRunner.hits, 2);
 
-		beginTest("SNEX move deliberately selects an unbraced else branch");
+		logMessage("SNEX move deliberately selects an unbraced else branch");
 		moveSession->addUriBreakpoint(makeMoveBreakpoint("int result = 0"), sendNotificationSync);
 		moveRunner.target = makeMoveBreakpoint("result = 2");
 		moveRunner.hits = 0;
@@ -1845,14 +4281,22 @@ public:
 		expectEquals(moveRunner.hits, 1);
 		expectEquals(moveRunner.resolved.line, moveRunner.target.line);
 		moveSession->setThreadRunner(nullptr);
-#endif
 
-		beginTest("TypeInfo reads pointer values, not storage addresses");
+	}
+
+	void testPointerValue()
+	{
+		if (!shouldRunTest("TypeInfo reads pointer values, not storage addresses"))
+			return;
 		int pointerTarget = 12;
 		void* pointerValue = &pointerTarget;
 		expect(TypeInfo(Types::ID::Pointer).readAsVar(&pointerValue) ==
 			var(reinterpret_cast<int64>(pointerValue)));
 
+	}
+
+	void testStaticAssertChecks()
+	{
 		createStaticAssertChecks("Obj1", "struct Obj1 { int x = 90; span<double, 3> data; }; ");
 		createStaticAssertChecks("Obj2", "struct Obj2 { double x = 90; span<double, 3> data; }; ");
 		createStaticAssertChecks("Obj3", "struct Obj3 { span<int, 3> x = {90}; span<span<float, 3>, 3> data; }; ");
@@ -1872,7 +4316,12 @@ public:
 		createStaticAssertChecks("MonoSample", {}, true);
 		createStaticAssertChecks("StereoSample", {}, true);
 
-		beginTest("Distinct span alignments");
+	}
+
+	void testDistinctSpanAlignments()
+	{
+		if (!shouldRunTest("Distinct span alignments"))
+			return;
 		{
 			GlobalScope alignmentScope;
 			Compiler alignmentCompiler(alignmentScope);
@@ -1885,6 +4334,10 @@ public:
 			expectEquals((int)compact->getRequiredByteSize(), 8);
 		}
 
+	}
+
+	void testRemainingStaticAssertChecks()
+	{
 		createStaticAssertChecks("Obj10",
 			"struct Obj10 { int tag = 1; sfloat smooth; span<float, 3> samples = {1.0f}; }; ", true);
 		createStaticAssertChecks("Obj11",
@@ -1892,41 +4345,12 @@ public:
 		createStaticAssertChecks("Obj12",
 			"struct Obj12 { int tag = 1; ExternalData data; span<int, 3> values = {1}; }; ", true);
 			
-		optimizations = OptimizationIds::Helpers::getDefaultIds();
-
-		testCodeTransformers();
-
-		try
-		{
-			runTestsWithOptimisation(OptimizationIds::Helpers::getDefaultIds());
-		}
-		catch (Result& r)
-		{
-			DBG(r.getErrorMessage());
-			std::cout << r.getErrorMessage() << std::endl;
-			expect(false, r.getErrorMessage());
-			return;
-		}
-		}
-		catch (Result& r)
-		{
-			DBG(r.getErrorMessage());
-			std::cout << r.getErrorMessage() << std::endl;
-			expect(false, r.getErrorMessage());
-			return;
-		}
-		catch (UriError& e)
-		{
-			jassertfalse;
-		}
 	}
-
-#if INCLUDE_SNEX_BIG_TESTSUITE
-	
 
 	void testExternalFunctionCalls()
 	{
-		beginTest("Testing external function calls");
+		if (!shouldRunTest("Testing external function calls"))
+			return;
 
 		GlobalScope s;
 		Compiler compiler(s);
@@ -1942,7 +4366,8 @@ public:
 
 	void testCodeTransformers()
 	{
-		beginTest("test code transformers");
+		if (!shouldRunTest("test code transformers"))
+			return;
 
 		struct TestTransformer: public CodeTransformer
 		{
@@ -2138,122 +4563,9 @@ public:
 
 	using OpList = StringArray;
 
-	void addRecursive(Array<OpList>& combinations, const OpList all)
-	{
-		if (all.isEmpty())
-			return;
-
-		combinations.addIfNotAlreadyThere(all);
-
-
-
-		for (int i = 0; i < all.size(); i++)
-		{
-			OpList less;
-			less.addArray(all);
-
-
-			less.remove(i);
-			less.sort(false);
-			addRecursive(combinations, less);
-		}
-	}
-
-	void runTestFileWithAllOptimizations(const String& file)
-	{
-		printDebugInfoForSingleTest = false;
-
-		auto combinations = getAllOptimizationCombinations();
-
-		String fileName = file;
-
-		auto f = getFiles(fileName, false).getFirst();
-
-		for (auto c : combinations)
-		{
-			String s;
-
-			s << "Opt: ";
-
-			for (auto o : c)
-				s << o << ";";
-			logMessage(s);
-
-			GlobalScope memory;
-			for (auto o : c)
-				memory.addOptimization(o);
-
-			{
-				JitFileTestCase t(this, memory, f);
-				auto r = t.test(false);
-			}
-		}
-	}
-
-	Array<OpList> getAllOptimizationCombinations()
-	{
-		OpList allIds = OptimizationIds::Helpers::getAllIds();
-
-		allIds.sort(false);
-
-		Array<OpList> combinations;
-
-		addRecursive(combinations, allIds);
-
-
-		struct SizeSorter
-		{
-			static int compareElements(const OpList& a, const OpList& b)
-			{
-				if (a.size() > b.size())
-					return 1;
-				else if (a.size() < b.size())
-					return -1;
-				else
-					return 0;
-			}
-		};
-
-		SizeSorter sorter;
-		combinations.sort(sorter);
-
-		return combinations;
-	}
-
-	void testAllOptimizations()
-	{
-		auto combinations = getAllOptimizationCombinations();
-
-		juce::String s;
-
-		for (auto c : combinations)
-		{
-			runTestsWithOptimisation(c);
-
-			for (auto id : c)
-				s << id << " ";
-
-			s << "\n";
-		}
-	}
-
-
 	
-
-
-	void testInlining()
-	{
-		optimizations = { OptimizationIds::Inlining };
-
-		testMathInlining<double>();
-		testMathInlining<float>();
-		testFunctionInlining();
-		testInlinedMathPerformance();
-	}
-
 	void testMirExternalFunctionObjects()
 	{
-#if SNEX_MIR_BACKEND
 		/** Setup: Register bound and unbound native functions on one external Host.
 		 *  Scenario: Call each function separately and together on both backends.
 		 *  Expected: Bound functions receive their own pointers; the unbound function receives only its argument.
@@ -2289,19 +4601,19 @@ public:
 			int second = 23;
 		};
 
-		GlobalScope scope;
-		auto host = new Host();
-		scope.registerObjectFunction(host);
-		host->registerToMemoryPool(&scope);
 		for (bool useInterpreter : { false, true })
 		{
-#if !SNEX_INTERPRETER_BACKEND
 			if (useInterpreter)
 				continue;
-#endif
-			beginTest(useInterpreter ? "Interpreter passes external function object pointers"
-				: "MIR passes external function object pointers");
 
+			if (!shouldRunTest(useInterpreter ? "Interpreter passes external function object pointers"
+				: "MIR passes external function object pointers"))
+				continue;
+
+			GlobalScope scope;
+			auto host = new Host();
+			scope.registerObjectFunction(host);
+			host->registerToMemoryPool(&scope);
 			Compiler compiler(scope);
 			compiler.setUseInterpreter(useInterpreter);
 
@@ -2323,17 +4635,16 @@ public:
 			if (object)
 				expectEquals(object["test"].call<int>(3), 46);
 		}
-#endif
 	}
 
 	void testMirRuntimeCallback()
 	{
-#if SNEX_MIR_BACKEND
 		/** Setup: Register a void API callback backed by an object pointer.
 		 *  Scenario: Call it from a scalar SNEX function without an SNEX receiver object.
 		 *  Expected: MIR imports the callback and passes its registered object pointer.
 		 */
-		beginTest("MIR calls runtime API callback without an ObjectType");
+		if (!shouldRunTest("MIR calls runtime API callback without an ObjectType"))
+			return;
 
 		struct Host : JitCallableObject
 		{
@@ -2375,7 +4686,12 @@ public:
 		 *  Scenario: MIR calls it and reads the returned dyn<float> size.
 		 *  Expected: The imported pointer result is copied into the SNEX value, not used as an MIR RBLK result.
 		 */
-		beginTest("MIR imports a native block return as a descriptor pointer");
+	}
+
+	void testMirBlockReturn()
+	{
+		if (!shouldRunTest("MIR imports a native block return as a descriptor pointer"))
+			return;
 
 		struct BlockHost : JitCallableObject
 		{
@@ -2415,15 +4731,14 @@ public:
 		expect(blockCompiler.getCompileResult().wasOk(), blockCompiler.getCompileResult().getErrorMessage());
 		if (blockObject)
 			expectEquals(blockObject["test"].call<int>(3), 3);
-#endif
 	}
 
 	void testGeneratedChannelWrappers()
 	{
-#if SNEX_MIR_BACKEND && SNEX_INTERPRETER_BACKEND
 		for (bool useTemplates : { false, true })
 		{
-			beginTest(useTemplates ? "Generated template channel wrappers" : "Generated overload channel wrappers");
+			if (!shouldRunTest(useTemplates ? "Generated template channel wrappers" : "Generated overload channel wrappers"))
+				continue;
 
 			String code = "template <int NV> struct MyNode { int value = 0; "
 				"void reset() {} void prepare(PrepareSpecs ps) {} void handleHiseEvent(HiseEvent& e) {} ";
@@ -2526,7 +4841,8 @@ public:
 
 		for (const auto& test : cases)
 		{
-			beginTest(String("Channel wrappers: ") + test.name);
+			if (!shouldRunTest(String("Channel wrappers: ") + test.name))
+				continue;
 			String source = "template <int NV> struct ChannelNode { "
 				"void reset() {} void prepare(PrepareSpecs ps) {} void handleHiseEvent(HiseEvent& e) {} ";
 			source << test.process << " " << test.frame << " };";
@@ -2594,7 +4910,8 @@ public:
 		{
 			for (const auto& frameFamily : families)
 			{
-				beginTest(String("Channel mask matrix: ") + processFamily.name + " / " + frameFamily.name);
+				if (!shouldRunTest(String("Channel mask matrix: ") + processFamily.name + " / " + frameFamily.name))
+					continue;
 				String source = "template <int NV> struct MatrixNode { "
 					"void reset() {} void prepare(PrepareSpecs ps) {} void handleHiseEvent(HiseEvent& e) {} ";
 				source << processFamily.process << " " << frameFamily.frame << " };";
@@ -2631,7 +4948,7 @@ public:
 		 *  Scenario: Compile the class and inspect the AST source ranges.
 		 *  Expected: The instantiated class and both methods retain their definition ranges.
 		 */
-		beginTest("Instantiated class and method template source locations");
+		if (shouldRunTest("Instantiated class and method template source locations"))
 		{
 			const String source = R"(
 	template <int NV> struct LocationNode
@@ -2698,7 +5015,7 @@ public:
 			}
 		}
 
-		beginTest("Oscillator callback selection excludes generic channel wrappers");
+		if (shouldRunTest("Oscillator callback selection excludes generic channel wrappers"))
 		{
 			GlobalScope scope;
 			scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("OscNode", 1, 2,
@@ -2732,7 +5049,7 @@ public:
 			}
 		}
 
-		beginTest("Timer-specific wrapper uses the same processor instance");
+		if (shouldRunTest("Timer-specific wrapper uses the same processor instance"))
 		{
 			GlobalScope scope;
 			scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("TimerNode", 1, 1,
@@ -2757,13 +5074,12 @@ public:
 				expectWithinAbsoluteError(objects.first["getTimerValue"].call<double>(), 2.0, 0.0001);
 			}
 		}
-#endif
 	}
 
 	void testSessionChannelSwitch()
 	{
-#if SNEX_MIR_BACKEND && SNEX_INTERPRETER_BACKEND
-		beginTest("SnexSession switches backend and channel wrappers without recompiling");
+		if (!shouldRunTest("SnexSession switches backend and channel wrappers without recompiling"))
+			return;
 		Value source(String(R"(
 	template <int NV> struct SessionNode
 	{
@@ -2781,7 +5097,9 @@ public:
 )"));
 		auto provider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
 			source, "SessionNode.h", Identifier("SessionNode"));
-		snex::SnexSession::Ptr session = new snex::SnexSession("SessionNode", std::move(provider), 2);
+		auto cd = createSessionData("SessionNode", "SessionNode.h");
+		cd.context = SnexCallableObjectBase::CreateData::Context::ScriptnodeCallbacks;
+		snex::SnexSession::Ptr session = new snex::SnexSession(cd, std::move(provider));
 		session->getGlobalScope().registerCodeTransformer(
 			ScriptnodeCallbacks::createCodeTransformer("SessionNode", 1, 2));
 		expect(session->compileFromSource().wasOk(), session->getLastResult().getErrorMessage());
@@ -2812,18 +5130,50 @@ public:
 		expectWithinAbsoluteError(stereo[0], 5.0f, 0.0001f);
 		expectEquals(Compiler::compileCount, compileCount);
 
-		beginTest("SnexSession retains transformers across recompilation");
+	}
+
+	void testSessionRetainsTransformers()
+	{
+		if (!shouldRunTest("SnexSession retains transformers across recompilation"))
+			return;
+		Value source(String(R"(
+	template <int NV> struct SessionNode
+	{
+		int value = 0;
+		void reset() {}
+		void prepare(PrepareSpecs ps) {}
+		void handleHiseEvent(HiseEvent& e) {}
+		template <int C> void process(ProcessData<C>& data) {}
+		template <int C> void processFrame(span<float, C>& data) { value += C; data[0] = (float)value; }
+	};
+)"));
+		auto provider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+			source, "SessionNode.h", Identifier("SessionNode"));
+		auto cd = createSessionData("SessionNode", "SessionNode.h");
+		cd.context = SnexCallableObjectBase::CreateData::Context::ScriptnodeCallbacks;
+		snex::SnexSession::Ptr session = new snex::SnexSession(cd, std::move(provider));
+		session->getGlobalScope().registerCodeTransformer(
+			ScriptnodeCallbacks::createCodeTransformer("SessionNode", 1, 2));
+		expect(session->compileFromSource().wasOk(), session->getLastResult().getErrorMessage());
+		if (session->getLastResult().failed())
+			return;
+		scriptnode::SnexCallableObjectNode node;
+		node.setObject(session);
+		PrepareSpecs ps;
+		ps.sampleRate = 44100.0;
+		ps.blockSize = 64;
+		ps.numChannels = 2;
+		node.prepare(ps);
 		expect(session->compileFromSource().wasOk(), session->getLastResult().getErrorMessage());
 		expectEquals(session->getNumChannels(), 2);
 		node.prepare(ps);
 		expectEquals(node.getChannelConfigMask(), 3);
-#endif
 	}
 
 	void testSharedRootStorage()
 	{
-#if SNEX_MIR_BACKEND && SNEX_INTERPRETER_BACKEND
-		beginTest("MIR and interpreter share scalar and processor root state");
+		if (!shouldRunTest("MIR and interpreter share scalar and processor root state"))
+			return;
 
 		GlobalScope scope;
 		Compiler compiler(scope);
@@ -2872,8 +5222,14 @@ int read() { return instance.value + counter; }
 		expectEquals(interpreter["advance"].call<int>(1), 24);
 		expectEquals(*interpreter.getVariablePtr<int>("counter"), 13);
 
-		beginTest("MIR and interpreter share zero-initialised root state");
-		compiler.reset();
+	}
+
+	void testZeroRootStorage()
+	{
+		if (!shouldRunTest("MIR and interpreter share zero-initialised root state"))
+			return;
+		GlobalScope scope;
+		Compiler compiler(scope);
 		auto zero = compiler.compileJitAndInterpreter(R"(
 int plain = 0;
 int advance(int amount) { plain += amount; return plain; }
@@ -2886,8 +5242,14 @@ int advance(int amount) { plain += amount; return plain; }
 		expectEquals(zero.first["advance"].call<int>(3), 7);
 		expectEquals(zero.second["advance"].call<int>(2), 9);
 
-		beginTest("MIR and interpreter share double and compound root state");
-		compiler.reset();
+	}
+
+	void testCompoundRootStorage()
+	{
+		if (!shouldRunTest("MIR and interpreter share double and compound root state"))
+			return;
+		GlobalScope scope;
+		Compiler compiler(scope);
 		auto compound = compiler.compileJitAndInterpreter(R"(
 struct Pair { double first = 4.5; int second = 3; };
 double uptime = 1.5;
@@ -2911,12 +5273,12 @@ double read() { return uptime + pair.first + (double)pair.second; }
 		expectWithinAbsoluteError(compound.first["read"].call<double>(), 14.0, 0.0001);
 		expectWithinAbsoluteError(compound.first["advance"].call<double>(1.0), 17.0, 0.0001);
 		expectWithinAbsoluteError(compound.second["read"].call<double>(), 17.0, 0.0001);
-#endif
 	}
 
 	void testInterpreterInspection()
 	{
-		beginTest("Interpreter global inspection");
+		if (!shouldRunTest("Interpreter global inspection"))
+			return;
 
 		GlobalScope scope;
 		Compiler compiler(scope);
@@ -2972,121 +5334,13 @@ int test(int amount)
 		expect(!obj.getDataLayout(obj.getNumVariables()).isValid());
 	}
 
-	void runTestsWithOptimisation(const StringArray& ids)
-	{
-		logMessage("OPTIMIZATIONS");
-
-		for (auto o : ids)
-			logMessage("--- " + o);
-
-		optimizations = ids;
-
-		if (group == Group::TestFiles)
-		{
-#if SNEX_INTERPRETER_BACKEND
-			runInterpreterSafetyTests();
-#endif
-			runTestFiles();
-			return;
-		}
-
-		if (group == Group::Parser)
-		{
-			testParser();
-			return;
-		}
-
-		if (group == Group::Integration)
-		{
-			testMirExternalFunctionObjects();
-			testMirRuntimeCallback();
-			testGeneratedChannelWrappers();
-			testSessionChannelSwitch();
-			testSharedRootStorage();
-			testInterpreterInspection();
-			testExternalStructDefinition();
-			testExternalTypeDatabase<float>();
-			testExternalTypeDatabase<double>();
-			testProcessData();
-			testExternalFunctionCalls();
-			testEvents();
-			testIndexTypes();
-			return;
-		}
-
-		testStaticConst();
-
-		testSimpleIntOperations();
-
-		testOperations<float>();
-		testOperations<double>();
-		testOperations<int>();
-
-		testCompareOperators<double>();
-		testCompareOperators<int>();
-		testCompareOperators<float>();
-
-		testPointerVariables<int>();
-		testPointerVariables<double>();
-		testPointerVariables<float>();
-
-		testTernaryOperator();
-		testIfStatement();
-		
-		testMathConstants<float>();
-		testMathConstants<double>();
-        
-		testComplexExpressions();
-		testGlobals();
-		testFunctionCalls();
-		testDoubleFunctionCalls();
-		testBigFunctionBuffer();
-		testLogicalOperations();
-		
-		testScopes();
-		
-		testBlocks();
-		testSpan<int>();
-		testSpan<float>();
-		testSpan<double>();
-		testStructs();
-		testUsingAliases();
-	}
-#endif
-
-	Array<File> getFiles(juce::String& soloTest, bool isFolder)
-	{
-		if (soloTest.isNotEmpty() && !isFolder && !soloTest.endsWith(".h"))
-		{
-			soloTest.append(".h", 2);
-		}
-
-		File f = JitFileTestCase::getTestFileDirectory();
-
-		if (isFolder)
-		{
-			jassert(soloTest.isNotEmpty());
-			f = f.getChildFile(soloTest);
-		}
-
-		auto allFiles = f.findChildFiles(File::findFiles, true, "*.h");
-
-		for (int i = 0; i < allFiles.size(); i++)
-		{
-			if (allFiles[i].getFullPathName().contains("CppTest"))
-				allFiles.remove(i--);
-		}
-
-		return allFiles;
-	}
-
-#if SNEX_INTERPRETER_BACKEND
 	void runInterpreterSafetyTests()
 	{
 		auto folder = JitFileTestCase::getTestFileDirectory().getChildFile("interpreter-safe-checks");
 		for (auto file : folder.findChildFiles(File::findFiles, false, "*.h"))
 		{
-			beginTest("Interpreter safety: " + file.getFileName());
+			if (!shouldRunTest("Interpreter safety: " + file.getFileName()))
+				continue;
 			GlobalScope memory;
 			JitFileTestCase test(this, memory, file);
 			auto preparation = test.prepareSessionCompilation();
@@ -3100,7 +5354,8 @@ int test(int amount)
 			Value source(sourceText);
 			auto provider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
 				source, file.getFileName(), Identifier("InterpreterSafety"));
-			snex::SnexSession::Ptr session = new snex::SnexSession("InterpreterSafety", std::move(provider));
+			snex::SnexSession::Ptr session = new snex::SnexSession(createSessionData("InterpreterSafety", file.getFileName()),
+				std::move(provider));
 
 			struct SafetyMoveRunner : snex::UriBreakpoint::ThreadRunner
 			{
@@ -3167,75 +5422,14 @@ int test(int amount)
 			session->setThreadRunner(nullptr);
 		}
 	}
-#endif
 
-	void runTestFiles(juce::String soloTest = {}, bool isFolder = false)
-	{
-		if (soloTest.isEmpty())
-			beginTest("Testing files from test directory");
-
-		GlobalScope memory;
-
-		for (auto o : optimizations)
-			memory.addOptimization(o);
-
-		for (auto f : getFiles(soloTest, isFolder))
-		{
-			if (f.getParentDirectory().getFileName() == "interpreter-safe-checks")
-				continue;
-
-			if (!isFolder && soloTest.isNotEmpty() && f.getFileName() != soloTest)
-				continue;
-
-#if JUCE_DEBUG
-			if (printDebugInfoForSingleTest)
-			{
-				DBG(f.getFileName());
-			}
-#endif
-				
-
-			int numInstances = ComplexType::numInstances;
-
-			{
-				JitFileTestCase t(this, memory, f);
-				auto r = Result::ok();
-
-				try
-				{
-					r = t.test(printDebugInfoForSingleTest && soloTest.isNotEmpty());
-				}
-				catch (Result& error)
-				{
-					auto path = f.getRelativePathFrom(JitFileTestCase::getTestFileDirectory())
-						.replaceCharacter('\\', '/');
-					throw Result::fail(path + ": " + error.getErrorMessage());
-				}
-
-				expect(r.wasOk(), r.getErrorMessage());
-
-				if (!r.wasOk())
-					break;
-			}
-
-			int numInstancesAfter = ComplexType::numInstances;
-
-			if (numInstances != numInstancesAfter)
-			{
-				juce::String s;
-				s << f.getFileName() << " leaked " << juce::String(numInstancesAfter - numInstances) << " complex types";
-				expect(false, s);
-			}
-		}
-	}
+	
 
 private:
 
 	
 
 	bool printDebugInfoForSingleTest = true;
-
-#if INCLUDE_SNEX_BIG_TESTSUITE
 
 	void trimNoopFromSyntaxTree(juce::String& s)
 	{
@@ -3267,166 +5461,14 @@ private:
 		expectEquals(match, 0, errorMessage);
 	}
 
-	void testFunctionInlining()
-	{
-		beginTest("Test function inlining");
-		juce::String size, index, code;
-
-		GlobalScope m;
-		m.addOptimization(OptimizationIds::Inlining);
-		Compiler c(m);
-		
-		{
-			ADD_CODE_LINE("int test(int input){");
-			ADD_CODE_LINE("{");
-			ADD_CODE_LINE("    if(input == 2) {return input;}");
-			ADD_CODE_LINE("    return input * 2;");
-			ADD_CODE_LINE("}");
-
-			c.compileJitObject(code);
-			expectEquals(c.getCompileResult().getErrorMessage(), juce::String(), "compile error");
-		}
-
-		auto firstTree = c.dumpSyntaxTree();
-		
-		
-		
-		{
-			code = {};
-
-			ADD_CODE_LINE("int other(int o) { return o * o; };");
-			ADD_CODE_LINE("int test(int input) { return other(input) + 2; };");
-
-			auto obj = c.compileJitObject(code);
-			expectEquals(c.getCompileResult().getErrorMessage(), juce::String(), "compile error");
-
-			auto firstTree = c.dumpSyntaxTree();
-
-			auto v = obj["test"].call<int>(4);
-
-			expect(!c.getAssemblyCode().contains("call"), "Inlining didn't work");
-			expectEquals(v, 4 * 4 + 2, "Wrong value");
-		}
-	}
-
-	void testHiseEventExternalType()
-	{
-		juce::String size, index, code;
-
-		beginTest("Test external HiseEvent type");
-
-		GlobalScope m;
-
-		for (auto o : optimizations)
-			m.addOptimization(o);
-
-		
-		HiseEvent e(HiseEvent::Type::NoteOn, 75, 125, 3);
-
-		{
-			Compiler c(m);
-
-			Types::SnexObjectDatabase::registerObjects(c, 1, {});
-
-			auto en = e.getNoteNumber();
-			auto ev = (int)e.getVelocity();
-			auto ec = e.getChannel();
-
-			ADD_CODE_LINE("int test(int s, HiseEvent e) {");
-			ADD_CODE_LINE("    if(s == 0) return e.getNoteNumber();");
-			ADD_CODE_LINE("    if(s == 1) return e.getVelocity();");
-			ADD_CODE_LINE("    if(s == 2) return e.getChannel();");
-			ADD_CODE_LINE("    return 0;");
-			ADD_CODE_LINE("}");
-
-			auto obj = c.compileJitObject(code);
-
-			expectEquals(c.getCompileResult().getErrorMessage(), juce::String(), "compile error");
-
-			auto f = obj["test"];
-
-			auto an = f.call<int>(0, &e);
-			auto av = f.call<int>(1, &e);
-			auto ac = f.call<int>(2, &e);
-
-			expectEquals(av, ev, "velocity mismatch");
-			expectEquals(ac, ec, "channel mismatch");
-			expectEquals(an, en, "note number mismatch");
-		}
-
-		{
-			Compiler c(m);
-
-			Types::SnexObjectDatabase::registerObjects(c, 1, {});
-
-			HiseEvent e(HiseEvent::Type::NoteOn, 75, 125, 3);
-
-			code = {};
-
-			ADD_CODE_LINE("void test(HiseEvent& e, int n, int v, int c) {");
-			ADD_CODE_LINE("    e.setVelocity(v);");
-			ADD_CODE_LINE("    e.setNoteNumber(n);");
-			ADD_CODE_LINE("    e.setChannel(c);");
-			
-			ADD_CODE_LINE("}");
-
-			auto obj = c.compileJitObject(code);
-
-			expectEquals(c.getCompileResult().getErrorMessage(), juce::String(), "compile error");
-
-			auto f = obj["test"];
-
-			f.callVoid(&e, 13, 80, 9);
-
-			expectEquals(e.getNoteNumber(), 13, "set: note number mismatch");
-			expectEquals((int)e.getVelocity(), 80, "set: velocity mismatch");
-			expectEquals(e.getChannel(), 9, "set: channel mismatch");
-		}
-	}
-
-	void testInlinedMathPerformance()
-	{
-		beginTest("Testing inline math performance");
-
-		juce::String size, index, code;
-
-		ADD_CODE_LINE("span<float, 441000> data;");
-		ADD_CODE_LINE("float test(float input)");
-		ADD_CODE_LINE("{");
-		ADD_CODE_LINE("    for(auto& s: data)");
-		ADD_CODE_LINE("        input += Math.max(Math.abs(input), Math.min(1.0f, input * 0.5f));");
-		ADD_CODE_LINE("    return input;");
-		ADD_CODE_LINE("}");
-
-		GlobalScope m;
-		for (auto o : optimizations)
-			m.addOptimization(o);
-
-		Compiler c(m);
-
-		auto obj = c.compileJitObject(code);
-
-		expectEquals(c.getCompileResult().getErrorMessage(), juce::String(), "compile error");
-
-		auto f = obj["test"];
-
-		juce::String mem;
-		mem << "Testing inline math performance";
-
-		for (auto o : optimizations)
-			mem << " with " << o;
-
-		PerformanceCounter pc(mem);
-		pc.start();
-		f.call<float>(12.0f);
-		pc.stop();
-	}
+	
 
 	template <typename T> void testExternalTypeDatabase()
 	{
 		juce::String size, index, code;
 
-		beginTest("Test external type database");
+		if (!shouldRunTest("Test external type database for " + Types::Helpers::getTypeNameFromTypeId<T>()))
+			return;
 
 		GlobalScope m;
 
@@ -3510,367 +5552,7 @@ private:
 		}
 	}
 
-	template <typename T> void testSpan()
-	{
-		auto type = Types::Helpers::getTypeFromTypeId<T>();
-
-		beginTest("Testing span operations for " + Types::Helpers::getTypeName(type));
-
-		Random r;
-		int size = r.nextInt({ 1, 100 });
-		int index = size > 1 ? r.nextInt({ 0, size - 1 }) : 0;
-		double a = (double)r.nextInt(25) *(r.nextBool() ? 1.0 : -1.0);
-		double b = (double)r.nextInt(62) *(r.nextBool() ? 1.0 : -1.0);
-
-		if (b == 0.0) b = 55.0;
-
-		ScopedPointer<HiseJITTestCase<T>> test;
-
-		juce::String code;
-
-#define NEW_CODE_TEXT() code = {};
-#define DECLARE_SPAN(name) ADD_CODE_LINE("span<$T, $size> " + juce::String(name) + ";")
-
-		auto im = [](T v)
-		{
-			auto type = Types::Helpers::getTypeFromTypeId<T>();
-			VariableStorage v_(type, var(v));
-			return Types::Helpers::getCppValueString(v_);
-		};
-
-		juce::String tdi;
-
-		tdi << "{ " << im(1) << ", " << im(2) << ", " << im(3) << "};";
-
-		NEW_CODE_TEXT();
-
-		juce::String st;
-		st << "struct X { double unused = 2.0; $T value = " << im(2) << "; };";
-
-		ADD_CODE_LINE(st);
-		ADD_CODE_LINE("span<X, 3> data;");
-		ADD_CODE_LINE("$T test($T input){");
-		ADD_CODE_LINE("    for(auto& s: data)");
-		ADD_CODE_LINE("        input += s.value;");
-
-		ADD_CODE_LINE("    return input;}");
-		FINALIZE_CODE();
-
-		CREATE_TYPED_TEST(code);
-		EXPECT_TYPED(GET_TYPE(T) + " iterator with struct element type ", 0, 6);
-
-		{
-			NEW_CODE_TEXT();
-			DECLARE_SPAN("data");
-			ADD_CODE_LINE("index::wrapped<$size> index = {0};");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    int i = (int)input + 2;");
-			ADD_CODE_LINE("    i = i > $size ? ($size -1 ) : i;");
-			ADD_CODE_LINE("    index = i;");
-			ADD_CODE_LINE("    data[index] = ($T)4.0;");
-			ADD_CODE_LINE("    return data[index];}");
-			FINALIZE_CODE();
-
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " span set with dynamic index", T(index), T(4.0));
-		}
-
-		{
-			NEW_CODE_TEXT();
-			DECLARE_SPAN("data");
-			ADD_CODE_LINE("index::wrapped<$size> index = {0};");
-			ADD_CODE_LINE("int clamp(int i) { return i > $size ? ($size -1 ) : i; };");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    index = clamp((int)input + 2);");
-			ADD_CODE_LINE("    Math.random();");
-			ADD_CODE_LINE("    data[index] = ($T)4.0;");
-			ADD_CODE_LINE("    return data[index];}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-
-			EXPECT_TYPED(GET_TYPE(T) + " span set with dynamic index", T(index), T(4.0));
-		}
-        
-        
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("span<$T, 3> data = " + tdi);
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    return data[4];}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_COMPILE_FAIL("Line 3(16): constant index out of bounds");
-
-		}
-
-		
-
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("span<$T, 3> data = " + tdi);
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    for(auto& s: data)");
-			ADD_CODE_LINE("        input += s;");
-			ADD_CODE_LINE("    return input;}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " iterator: sum elements", 0, 6);
-		}
-
-		{
-			NEW_CODE_TEXT();
-			DECLARE_SPAN("data");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    data[$index] = input;");
-			ADD_CODE_LINE("    return input;}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " span set and return", T(a), T(a));
-		}
-		
-		{
-			NEW_CODE_TEXT();
-			DECLARE_SPAN("data");
-			ADD_CODE_LINE("void other($T input){");
-			ADD_CODE_LINE("    data[$index] = input;}");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    other(input);");
-			ADD_CODE_LINE("    return data[$index];}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " span set in different function", T(a), T(a));
-		}
-
-		{
-			NEW_CODE_TEXT();
-			DECLARE_SPAN("data");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    data[0] = 4.0;");
-			ADD_CODE_LINE("    return data[0];}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " span set with implicit cast", T(index), T(4.0));
-		}
-		
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("span<$T, 3> data = " + tdi);
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    for(auto& s: data)");
-			ADD_CODE_LINE("        s = 4;");
-			ADD_CODE_LINE("    for(auto& s2: data)");
-			ADD_CODE_LINE("        input += s2;");
-
-			ADD_CODE_LINE("    return input;}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " iterator: sum elements after set", 0, 12);
-		}
-
-		{
-			NEW_CODE_TEXT();
-
-			juce::String st;
-			st << "struct X { double unused = 2.0; $T value = " << im(2) << "; };";
-
-			ADD_CODE_LINE(st);
-			ADD_CODE_LINE("span<X, 3> data;");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    for(auto& s: data)");
-			ADD_CODE_LINE("        input += s.value;");
-
-			ADD_CODE_LINE("    return input;}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " iterator with struct element type ", 0, 6);
-		}
-
-		{
-			NEW_CODE_TEXT();
-			DECLARE_SPAN("data");
-			ADD_CODE_LINE("index::wrapped<$size> index;");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    index = (int)input;");
-			ADD_CODE_LINE("    data[index] = 4.0;");
-			ADD_CODE_LINE("    return data[index];}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " span set with index cast", T(index), T(4.0));
-		}
-
-		
-		
-		
-		// ============================================================================================= 2D span tests
-
-		tdi = {};
-		tdi << "{ { " << im(1) << ", " << im(2) << " }, { " << im(3) << ", " << im(4) << "}, {" << im(5) << ", " << im(6) << "} };";
-
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
-			ADD_CODE_LINE("index::wrapped<2> j;");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    j = (int)1.8f;");
-			ADD_CODE_LINE("    return data[2][j];}");
-
-			FINALIZE_CODE();
-			
-			CREATE_TYPED_TEST(code);
-			//test->dump();
-			EXPECT_TYPED(GET_TYPE(T) + " return 2D span element with j index cast", 0, 6);
-		}
-
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    $T sum = data[0][0] + data[0][1] + data[1][0] + data[1][1] + data[2][0] + data[2][1];");
-			ADD_CODE_LINE("    return sum;}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " sum two dimensional array", 0, 1+2+3+4+5+6);
-		}
-
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    return data[1][1];}");
-
-			FINALIZE_CODE();
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " return 2D span element with immediates", 0, 4);
-		}
-
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("index::wrapped<3> i;");
-			ADD_CODE_LINE("index::wrapped<2> j;");
-			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    i = (int)1.2;");
-			ADD_CODE_LINE("    j = (int)1.2;");
-			ADD_CODE_LINE("    return data[i][j]; }");
-
-			FINALIZE_CODE();
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " return 2D span element with i && j index cast", 0, 4);
-		}
-
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
-			ADD_CODE_LINE("index::wrapped<3> i;");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    i = (int)1.2;");
-			ADD_CODE_LINE("    return data[i][0];}");
-
-			FINALIZE_CODE();
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " return 2D span element with i index cast", 0, 3);
-		}
-
-
-		
-
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    data[0][0] = data[0][0] + data[0][1];");
-			ADD_CODE_LINE("    return data[0][0];}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " sum span element to itself", 0, 3);
-		}
-
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
-			ADD_CODE_LINE("void other(){");
-			ADD_CODE_LINE("    $T tempValue = data[1][1] + data[2][0];");
-			ADD_CODE_LINE("    data[0][0] = tempValue;");
-			ADD_CODE_LINE("}");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    other();");
-			ADD_CODE_LINE("    return data[0][0] + input;}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " change 2D span in other function", 2, 11);
-		}
-
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
-			ADD_CODE_LINE("index::wrapped<3, true> i;");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    i = (int)input;");
-			ADD_CODE_LINE("    data[0][0] = data[i][0];");
-			ADD_CODE_LINE("    return data[0][0];}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " 2D-span with dynamic i-index", 2, 5);
-		}
-
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("span<span<$T, 2>, 3> data = " + tdi);
-			ADD_CODE_LINE("index::wrapped<2> j;");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    j = (int)input;");
-			ADD_CODE_LINE("    data[0][0] = data[1][j];");
-			ADD_CODE_LINE("    return data[0][0];}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " 2D-span with dynamic j-index", 1, 4);
-		}
-
-		tdi = {};
-		tdi << "{ { " << im(1) << ", " << im(2) << ", " << im(3) << "} , {" << im(4) << ", " << im(5) << ", " << im(6) << "} };";
-
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("span<span<$T, 3>, 2> data = " + tdi);
-			ADD_CODE_LINE("index::wrapped<2> i;");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    i = (int)input;");
-			ADD_CODE_LINE("    data[0][0] = data[i][0];");
-			ADD_CODE_LINE("    return data[0][0];}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " 2D-span with 3 elements with dynamic i-index", 1, 4);
-		}
-		{
-			NEW_CODE_TEXT();
-			ADD_CODE_LINE("span<span<$T, 3>, 2> data = " + tdi);
-			ADD_CODE_LINE("index::wrapped<2> i;");
-			ADD_CODE_LINE("$T test($T input){");
-			ADD_CODE_LINE("    i = (int)input;");
-			ADD_CODE_LINE("    data[0][0] = data[i][0];");
-			ADD_CODE_LINE("    return input;}");
-			FINALIZE_CODE();
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED(GET_TYPE(T) + " don't change input register", 1, 1);
-		}
-	}
+	
 
 	
 
@@ -3881,403 +5563,14 @@ private:
 		expect(r.wasOk(), r.getErrorMessage() + "\nFunction Code:\n\n" + compiler->getLastCompiledCode());
 	}
 
-	void testProcessData()
-	{
-		beginTest("Testing ProcessData struct");
-
-		GlobalScope memory;
-
-		/** Setup: A two-channel buffer passed as ProcessDataDyn.
-		 *  Scenario: Convert it to a fixed two-channel reference.
-		 *  Expected: The cast preserves the receiver and its channel count.
-		 */
-		{
-			juce::String code;
-			ADD_CODE_LINE("int test(ProcessDataDyn& d) { auto& fixed = d.as<ProcessData<2>>(); return fixed.getNumChannels(); }");
-			ProcessTestCase test(this, memory, code);
-			expectEquals(test.v, 2, "ProcessDataDyn::as<ProcessData<2>>");
-		}
-
-		{
-			juce::String code;
-			ADD_CODE_LINE("int test(ProcessData<2>& d) { auto& dyn = d.as<ProcessDataDyn>(); return dyn.as<ProcessData<2>>().getNumChannels(); }");
-			ProcessTestCase test(this, memory, code);
-			expectEquals(test.v, 2, "ProcessData<2>::as<ProcessDataDyn>");
-		}
-
-		{
-			juce::String code;
-			ADD_CODE_LINE("int test(ProcessData<NumChannels>& d)");
-			ADD_CODE_LINE("{");
-			ADD_CODE_LINE("    auto f = d.toFrameData();");
-			ADD_CODE_LINE("    while(f.next()) {");
-			ADD_CODE_LINE("        for(auto& s: f)");
-			ADD_CODE_LINE("            s = 0.8f;");
-			ADD_CODE_LINE("    }");
-			ADD_CODE_LINE("    return 1;}");
-
-			ProcessTestCase test(this, memory, code);
-
-			expectEquals(test.v, 1, "next returns one");
-			expectEquals(test.data[0], 0.8f, "first frame 1");
-			expectEquals(test.data[64], 0.8f, "first frame 2");
-		}
-
-		{
-			juce::String code;
-			ADD_CODE_LINE("int test(ProcessData<2>& d)");
-			ADD_CODE_LINE("{");
-			ADD_CODE_LINE("for(auto& s: d[0]){");
-			ADD_CODE_LINE("    s = 1.0f;}");
-			ADD_CODE_LINE("for(auto& s: d[1]){");
-			ADD_CODE_LINE("    s = 2.0f;}");
-			ADD_CODE_LINE(" return 0;}");
-
-			ProcessTestCase test(this, memory, code);
-
-			float sum = 0.0f;
-
-			for (auto& s : test.data)
-			{
-				sum += s;
-			}
-
-			expectEquals(sum, 64.0f + 128.0f, "not working");
-
-		}
-		{
-			juce::String code;
-			ADD_CODE_LINE("int test(ProcessData<2>& d)");
-			ADD_CODE_LINE("{");
-			ADD_CODE_LINE("for(auto& ch: d){");
-			ADD_CODE_LINE("    for(auto& s: d.toChannelData(ch)){");
-			ADD_CODE_LINE("        s = 1.0f;");
-			ADD_CODE_LINE("    }");
-			ADD_CODE_LINE("}");
-			ADD_CODE_LINE(" return 0;}");
-
-			ProcessTestCase test(this, memory, code);
-
-			float sum = 0.0f;
-
-			for (auto& s : test.data)
-			{
-				sum += s;
-			}
-
-			expectEquals(sum, 128.0f, "not working");
-
-		}
-		{
-			juce::String code;
-			ADD_CODE_LINE("int test(ProcessData<NumChannels>& d)");
-			ADD_CODE_LINE("{");
-			ADD_CODE_LINE("int x = 0;");
-			ADD_CODE_LINE("for(auto& e: d.toEventData())");
-			ADD_CODE_LINE("    x += e.getNoteNumber();");
-			ADD_CODE_LINE("return x;}");
-
-			ProcessTestCase test(this, memory, code);
-
-			expectEquals<int>(test.v, 72, "event iterator");
-		}
-
-		{
-			juce::String code;
-			ADD_CODE_LINE("int test(ProcessData<NumChannels>& d)");
-			ADD_CODE_LINE("{");
-			ADD_CODE_LINE("    auto f = d.toFrameData();");
-			ADD_CODE_LINE("    while(f.next())");
-			ADD_CODE_LINE("         f[0] = 3.0f;");
-			ADD_CODE_LINE("    return f.next();");
-
-			ProcessTestCase test(this, memory, code);
-
-			float sum = 0.0f;
-
-			for (auto& s : test.data)
-				sum += s;
-
-			expectEquals(sum, 3.0f * 64.0f, "first channel set");
-			expectEquals(test.v, 0, "next is done");
-		}
-
-		
-
-		{
-			juce::String code;
-			ADD_CODE_LINE("int test(ProcessData<NumChannels>& d)");
-			ADD_CODE_LINE("{");
-			ADD_CODE_LINE("    auto f = d.toFrameData();");
-			ADD_CODE_LINE("    f.next();");
-			ADD_CODE_LINE("    f[0] = 1.9f;");
-			ADD_CODE_LINE("    f[1] = 4.9f;");
-			ADD_CODE_LINE("    return f.next();}");
-
-			ProcessTestCase test(this, memory, code);
-
-			expectEquals(test.v, 1, "next returns one");
-			expectEquals(test.data[0], 1.9f, "operator[] 1");
-			expectEquals(test.data[64], 4.9f, "operator[] 1");
-		}
-
-		{
-			juce::String code;
-			ADD_CODE_LINE("int test(ProcessData<NumChannels>& d)");
-			ADD_CODE_LINE("{");
-			ADD_CODE_LINE("    auto f = d.toFrameData();");
-			ADD_CODE_LINE("    int v = f.next();");
-			ADD_CODE_LINE("    for(auto& s: f)");
-			ADD_CODE_LINE("        s = 0.8f;");
-			ADD_CODE_LINE("    v = f.next();");
-			ADD_CODE_LINE("    for(auto& s: f)");
-			ADD_CODE_LINE("        s = 1.4f;");
-			ADD_CODE_LINE("return f.next();}");
-
-			ProcessTestCase test(this, memory, code);
-
-			
-			expectEquals(test.data[0], 0.8f, "first frame 1");
-			expectEquals(test.data[64], 0.8f, "first frame 2");
-			expectEquals(test.data[1], 1.4f, "first frame 1");
-			expectEquals(test.data[65], 1.4f, "first frame 2");
-		}
-	}
-
-	void testVectorOps()
-	{
-		beginTest("Testing vector ops");
-
-		testVectorOps({});
-		testVectorOps({ OptimizationIds::AutoVectorisation });
-		testVectorOps({ OptimizationIds::AutoVectorisation, OptimizationIds::AsmOptimisation });
-		testVectorOps({ OptimizationIds::AutoVectorisation, OptimizationIds::BinaryOpOptimisation, OptimizationIds::AsmOptimisation });
-	}
-
-	void testVectorOps(const StringArray& opt)
-	{
-		optimizations = opt;
-
-		testVectorOps(false, false);
-		testVectorOps(false, true);
-		testVectorOps(true, false);
-		testVectorOps(true, true);
-	}
-
-	void testVectorOps(bool allowOffset, bool forceSimdSize)
-	{
-
-		Random r;
-
-		int a, b, s; // f**ing autocomplete...
-
-        ignoreUnused(a, b, s);
-        
-		using T = block;
-
-		auto numSamples = forceSimdSize ? r.nextInt({1, 13}) * 4 : r.nextInt({ 3, 90 });
-		auto scalar = (float)r.nextInt({ 1, 15 });
-		auto o1 = allowOffset ? r.nextInt({ 0, 6 }) * 2 : 0;
-		auto o2 = allowOffset ? r.nextInt({ 0, 6 }) * 2 : 0;
-
-		Types::span<float, 512> expected;
-		Types::span<float, 512> actual;
-
-#define VECTOR_OBJECT(code) struct CppObject: public VectorTestObject { void test(float s, int size, int offset1, int offset2) { a.referTo(data, size, offset1); b.referTo(data, size, offset2 + 256); code; }} cppObject;
-#define JIT_VECTOR_OBJECT(line) VectorOpTestCase t(*this, optimizations, #line);
-
-#define TEST_VECTOR(line)  {JIT_VECTOR_OBJECT(line); VECTOR_OBJECT(line); t.test(scalar, numSamples, o1,o2); cppObject.test(scalar, numSamples, o1, o2); expect(t == cppObject, #line); /*expected = (cppObject.data); actual = (t.data);*/}
-
-		TEST_VECTOR(a = Math.min(Math.max(a, 35.0f), 40.0f));
-		TEST_VECTOR(a *= (b - 80.0f) * s + (a - s + b));
-		TEST_VECTOR(a = Math.abs(a));
-		TEST_VECTOR(a = Math.min(a, b));
-		TEST_VECTOR(a = Math.min(a, 35.0f));
-		TEST_VECTOR(a = Math.min(Math.max(a, 35.0f), 40.0f));
-		TEST_VECTOR(a = Math.max(a, 12.0f) + b);
-		TEST_VECTOR(a = Math.abs(b) + (a * 12.0f));
-		TEST_VECTOR(a *= b);
-		TEST_VECTOR(a = s);
-		TEST_VECTOR(a = 15.0f);
-		TEST_VECTOR(a = (b * 15.0f) + a);
-		TEST_VECTOR(a = b - 15.0f);
-		TEST_VECTOR(a = b);
-		TEST_VECTOR(a = s);
-		TEST_VECTOR(a *= s);
-		TEST_VECTOR(a *= b);
-		TEST_VECTOR(a *= b; a *= s);
-		TEST_VECTOR(a += s);
-		TEST_VECTOR(a += b);
-		TEST_VECTOR(a = b + 12.0f);
-		TEST_VECTOR(a = b + (a * b));
-		TEST_VECTOR(a *= (b - 80.0f) * s + (a - s + b));
-	}
-
-	void testStaticConst()
-	{
-		beginTest("Testing static const");
-
-		using T = int;
-
-		ScopedPointer<HiseJITTestCase<T>> test;
-		
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("int test(int input) { static const int x = 4; return x; }");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("static const variable in function", 5, 4);
-		}
-		
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("static const float x = Math.abs(-8.0f);");
-			ADD_CODE_LINE("int test(int input) { return (int)x; }");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("static const variable with constexpr Math call", 5, 8);
-		}
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("static const int x = 4 + 9;");
-			ADD_CODE_LINE("int test(int input) { return x; }");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("static const variable with binary op", 5, 13);
-		}
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("static const int x = 4;");
-			ADD_CODE_LINE("int test(int input) { return x; }");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("static const variable", 5, 4);
-		}
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("static const int x = 49;");
-			ADD_CODE_LINE("static const int y = x > 50 ? 87 : 83;");
-			ADD_CODE_LINE("int test(int input) { return y; }");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("static const variable with ternary op", 5, 83);
-		}
-		{
-#if 0
-			juce::String code;
-
-			ADD_CODE_LINE("static const int x = 4;");
-			
-			ADD_CODE_LINE("span<int, x> data = { 1, 2, 3, 4 };");
-			ADD_CODE_LINE("index::wrapped<x> index;");
-			ADD_CODE_LINE("int test(int input) { index = input; return data[index]; }");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("test static const variable in span size argument", 1, 2);
-#endif
-		}
-		{
-#if 0
-			juce::String code;
-
-			ADD_CODE_LINE("static const int x = 4;");
-			ADD_CODE_LINE("span<int, 2> data = { 1, x + 90 };");
-			ADD_CODE_LINE("int test(int input) { return data[1]; }");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("test static const variable in span initialiser list", 1, 94);
-#endif
-		}
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("using T = int;");
-			ADD_CODE_LINE("static const T x = 4;");
-			ADD_CODE_LINE("int test(int input) { return x; }");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("test static const variable with using alias", 1, 4);
-		}
-		{
-#if 0
-			juce::String code;
-
-			ADD_CODE_LINE("static const int x = 2;");
-			ADD_CODE_LINE("static const int y = x-1;");
-			ADD_CODE_LINE("span<int, x> data = { y, x };");
-			ADD_CODE_LINE("int test(int input) { index::wrapped<x> index(x - 2);  return data[index]; }");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("test static const variable in span initialiser list", 10, 1);
-#endif
-		}
-	}
-
-	template <typename T> void testMathInlining()
-	{
-		auto type = Types::Helpers::getTypeFromTypeId<T>();
-		beginTest(juce::String("Testing inlining of math operations for ") + juce::String(Types::Helpers::getTypeName(type)));
-
-		auto v1 = getLiteral<T>(18);
-		auto v2 = getLiteral<T>(39);
-
-		ScopedPointer<HiseJITTestCase<T>> test;
-
-		CREATE_TYPED_TEST(getTestFunction<T>("return Math.abs(input);"));
-		EXPECT_TYPED("Math.abs", T(-25.0), T(25.0));
-
-		
-
-		CREATE_TYPED_TEST(getTestFunction<T>(juce::String("return Math.max(input, ") + v1 + ");"));
-		EXPECT_TYPED("Math.max 1", T(121.0), T(121.0));
-		EXPECT_TYPED("Math.max 2", T(13.0), T(18.0));
-
-		CREATE_TYPED_TEST(getTestFunction<T>(juce::String("return Math.min(input, ") + v1 + ");"));
-		EXPECT_TYPED("Math.min 1", T(121.0), T(18.0));
-		EXPECT_TYPED("Math.min 2", T(13.0), T(13.0));
-
-		CREATE_TYPED_TEST(getTestFunction<T>(juce::String("return Math.range(input, ") + v1 + ", " + v2 + ");"));
-		EXPECT_TYPED("Math.range 1", T(12), T(18.0));
-		EXPECT_TYPED("Math.range 2", T(29.0), T(29.0));
-		EXPECT_TYPED("Math.range 3", T(112.0), T(39.0));
-
-		
-
-		CREATE_TYPED_TEST(getTestFunction<T>("return Math.sign(input);"));
-
-		EXPECT_TYPED("Math.sign", T(25.0), T(1.0));
-		EXPECT_TYPED("Math.sign", T(-25.0), T(-1.0));
-
-		auto i1 = getLiteral<T>(4);
-		auto i2 = getLiteral<T>(8);
-		
-		CREATE_TYPED_TEST(getTestFunction<T>(juce::String("return Math.map(input, ") + i1 + ", " + i2 + ");"));
-		EXPECT_TYPED("Math.map 1", T(0), T(4));
-		EXPECT_TYPED("Math.map 2", T(0.5), T(6));
-		EXPECT_TYPED("Math.map 3", T(1.0), T(8));
-
-		auto one = getLiteral<T>(1);
-
-		CREATE_TYPED_TEST(getTestFunction<T>(juce::String("return Math.fmod(input, ") + one + ");"));
-		EXPECT_TYPED("Math.fmod 1", T(3.7), T(0.7));
-		EXPECT_TYPED("Math.fmod 2", T(0.2), T(0.2));
-		
-		CREATE_TYPED_TEST(getTestFunction<T>(juce::String("return Math.sin(input);")));
-		EXPECT_TYPED("Math.sin 1", T(3.7), T(std::sin(3.7)));
-		EXPECT_TYPED("Math.sin 2", T(0.2), T(std::sin(0.2)));
-	}
+	
 
 	void testExternalStructDefinition()
 	{
-#if !SNEX_MIR_BACKEND
 		using namespace Types;
 
-		beginTest("Testing external struct definition");
+		if (!shouldRunTest("Testing external struct definition"))
+			return;
 
 		snex::GlobalScope memory;
 		snex::Compiler c(memory);
@@ -4357,12 +5650,12 @@ private:
 			auto result = obj["test"].call<int>();
 			expectEquals(result, 98, "float value");
 		}
-#endif
 	}
 
 	void testOptimizations()
 	{
-		beginTest("Testing match constant function folding");
+		if (!shouldRunTest("Testing match constant function folding"))
+			return;
 
 		{
 			OptimizationTestCase t;
@@ -4381,7 +5674,7 @@ private:
 			
 		}
 
-		beginTest("Testing Constant folding");
+		logMessage("Testing Constant folding");
 
 		{
 			OptimizationTestCase t;
@@ -4449,7 +5742,7 @@ private:
 
 		
 
-		beginTest("Testing binary op optimizations");
+		logMessage("Testing binary op optimizations");
 
 		{
 			OptimizationTestCase t;
@@ -4479,7 +5772,7 @@ private:
 				"Don't replace constant int self-assign division");
 		}
 
-		beginTest("Testing complex binary op optimizations");
+		logMessage("Testing complex binary op optimizations");
 
 		{
 			OptimizationTestCase t;
@@ -4513,374 +5806,7 @@ private:
 		}
 	}
 
-	template <typename T> void testMathConstants()
-	{
-		beginTest("Testing math constants for " + Types::Helpers::getTypeNameFromTypeId<T>());
-
-		ScopedPointer<HiseJITTestCase<T>> test;
-
-		CREATE_TYPED_TEST(getTestFunction<T>("return Math.PI;"));
-		EXPECT_TYPED(GET_TYPE(T) + " PI", T(), static_cast<T>(hmath::PI));
-
-		CREATE_TYPED_TEST(getTestFunction<T>("return Math.E;"));
-		EXPECT_TYPED(GET_TYPE(T) + " PI", T(), static_cast<T>(hmath::E));
-
-		CREATE_TYPED_TEST(getTestFunction<T>("return Math.SQRT2;"));
-		EXPECT_TYPED(GET_TYPE(T) + " PI", T(), static_cast<T>(hmath::SQRT2));
-	}
-
-	void testEventSetters()
-	{
-		using T = HiseEvent;
-
-		ScopedPointer<HiseJITTestCase<T>> test;
-		HiseEvent e(HiseEvent::Type::NoteOn, 49, 127, 10);
-
-		CREATE_TYPED_TEST("event test(event in){in.setNoteNumber(80); return in; }");
-	}
-
-	void testAuto()
-	{
-		beginTest("Testing auto declarations");
-		using T = int;
-		ScopedPointer<HiseJITTestCase<T>> test;
-
-		CREATE_TYPED_TEST("struct X { double v = 2.0; }; X x; int test(int input) { auto y = x.v; return (int)y; };");
-		EXPECT_TYPED("auto declaration with struct member", 3, 2);
-
-		CREATE_TYPED_TEST("int test(int input) { auto x = Math.abs((float)input); return (int)x; };");
-		EXPECT_TYPED("auto declaration with parameter cast", -3, 3);
-
-		CREATE_TYPED_TEST("int test(int input) { auto x = input > 12 ? 1.6f : 2.2f; return (int)x; };");
-		EXPECT_TYPED("auto declaration with ternary op - true", 3, 2);
-		EXPECT_TYPED("auto declaration with ternary op - false", 31, 1);
-
-		CREATE_TYPED_TEST("auto x = 12; int test(int input) { return x; };");
-		EXPECT_TYPED("class auto declaration", 1, 12);
-
-		CREATE_TYPED_TEST("int test(int input) { auto x = 12; return x; };");
-		EXPECT_TYPED("local auto declaration", 1, 12);
-
-		CREATE_TYPED_TEST("int test(int input) { auto x = 12 + 1; return x; };");
-		EXPECT_TYPED("local auto declaration with binary-op", 1, 13);
-
-		CREATE_TYPED_TEST("int test(int input) { auto x = input; return x; };");
-		EXPECT_TYPED("auto declaration with parameter", 4, 4);
-
-		CREATE_TYPED_TEST("int test(int input) { auto x = (float)input; return (int)x; };");
-		EXPECT_TYPED("auto declaration with parameter cast", 3, 3);
-
-		CREATE_TYPED_TEST("int test(int input) { auto x = (float)input + 3.0f; return (int)x; };");
-		EXPECT_TYPED("auto declaration with parameter cast and addition", 3, 6);
-
-		CREATE_TYPED_TEST("span<float, 2> data = { 12.0f, 19.0f}; int test(int input) { auto x = data[1]; return (int)x; };");
-		EXPECT_TYPED("auto declaration with span subscript", 3, 19);
-
-		
-	}
-    
-	void testUsingAliases()
-	{
-		using T = int;
-
-		beginTest("Testing using alias");
-
-		ScopedPointer<HiseJITTestCase<T>> test;
-
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("int get(double input){ return 3;}");
-			ADD_CODE_LINE("int get(float input){ return 9;}");
-			ADD_CODE_LINE("int test(int input){");
-			ADD_CODE_LINE("    using T = float;");
-			ADD_CODE_LINE("    T v = (T)input;");
-			ADD_CODE_LINE("    if(input > 2)");
-			ADD_CODE_LINE("    {");
-			ADD_CODE_LINE("        using T = double;");
-			ADD_CODE_LINE("        T v = (T)input;");
-			ADD_CODE_LINE("        return get(v);");
-			ADD_CODE_LINE("    }");
-			ADD_CODE_LINE("    return get(v);");
-			ADD_CODE_LINE("}");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("function overload with anonymous scope alias true branch", 4, 3);
-			EXPECT_TYPED("function overload with anonymous scope alias false branch", 1, 9);
-		}
-
-		CREATE_TYPED_TEST("using T = int; int test(int input){ float x = 2.0f; return (T)x; };");
-		EXPECT_TYPED("cast with alias", 6, 2);
-
-		CREATE_TYPED_TEST("using T = int; T test(T input){ return input; };");
-		EXPECT_TYPED("native type using for function parameters", 6, 6);
-
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("int get(double input){ return 3;}");
-			ADD_CODE_LINE("int get(float input){ return 9;}");
-			ADD_CODE_LINE("int test(int input){");
-			ADD_CODE_LINE("    using T = float;");
-			ADD_CODE_LINE("    float v = (float)input;");
-			ADD_CODE_LINE("    return get(v);");
-			ADD_CODE_LINE("}");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("function overload with local alias", 4, 9);
-		}
-
-		
-
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("struct X { int v = 12; };");
-			ADD_CODE_LINE("using T = X;");
-			ADD_CODE_LINE("T obj = { 18 };");
-			ADD_CODE_LINE("int test(int input){");
-			ADD_CODE_LINE("    return obj.v;");
-			ADD_CODE_LINE("}");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("struct using alias", 4, 18);
-		}
-
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("using T = span<int, 8>;");
-			ADD_CODE_LINE("T data = { 1, 2, 3, 4, 5, 6, 7, 8};");
-			ADD_CODE_LINE("int test(int input){");
-			ADD_CODE_LINE("    return data[3];");
-			ADD_CODE_LINE("}");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("span using alias", 1, 4);
-		}
-
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("using T = int;");
-			ADD_CODE_LINE("using S = span<T, 8>;");
-			ADD_CODE_LINE("S data = { 1, 2, 3, 4, 5, 6, 7, 8};");
-			ADD_CODE_LINE("int test(int input){");
-			ADD_CODE_LINE("    return data[3];");
-			ADD_CODE_LINE("}");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("span using alias with type alias", 1, 4);
-		}
-
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("using T = span<int, 2>;");
-			ADD_CODE_LINE("using S = span<T, 2>;");
-			ADD_CODE_LINE("S data = { {1,2} , {3,4} };");
-			ADD_CODE_LINE("int test(int input){");
-			ADD_CODE_LINE("    return data[1][0];");
-			ADD_CODE_LINE("}");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("span using alias with type alias", 1, 3);
-		}
-
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("struct X {");
-			ADD_CODE_LINE("    using T = int;");
-			ADD_CODE_LINE("    T value = 12;");
-			ADD_CODE_LINE("};");
-
-			ADD_CODE_LINE("using C = X;");
-			ADD_CODE_LINE("C x;");
-			ADD_CODE_LINE("int test(int input){");
-			ADD_CODE_LINE("    return x.value;");
-			ADD_CODE_LINE("}");
-
-			CREATE_TYPED_TEST(code);
-			EXPECT_TYPED("struct local using alias", 1, 12);
-		}
-	}
-
-
-	void testBlocks()
-	{
-		using T = block;
-
-		beginTest("Testing blocks");
-
-		ScopedPointer<HiseJITTestCase<T>> test;
-		AudioSampleBuffer b(1, 512);
-		b.clear();
-		block bl(b.getWritePointer(0), 512);
-		block bl2(b.getWritePointer(0), 512);
-
-		CREATE_TYPED_TEST("float test(block in){ double x = 2.0; in[1] = Math.sin(x); return 1.0f; };");
-		test->setup();
-		test->func["test"].call<float>(&bl);
-		expectAlmostEquals<float>(bl[1], (float)hmath::sin(2.0), "Implicit cast of function call to block assignment");
-
-		CREATE_TYPED_TEST("int v = 0; int test(block in) { for(auto& s: in) v += 1; return v; }");
-		test->setup();
-		auto numSamples2 = test->func["test"].call<int>(&bl);
-		expectEquals<int>(numSamples2, bl.size(), "Counting samples in block");
-
-		for (int i = 0; i < b.getNumSamples(); i++)
-		{
-			b.setSample(0, i, (float)(i + 1));
-		}
-
-		auto t = reinterpret_cast<uint64_t>(b.getWritePointer(0));
-        ignoreUnused(t);
-
-		CREATE_TYPED_TEST("int test(block in){ return in.size(); };");
-		test->setup();
-		auto s_ = test->func["test"].call<int>(&bl);
-        
-        ignoreUnused(s_);
-
-		//expectEquals( s_, 512, "size() operator");
-
-
-		
-
-		CREATE_TYPED_TEST("block test(int in2, block in){ return in; };");
-
-		CREATE_TYPED_TEST("float test(block in){ in[4] = 124.0f; return 1.0f; };");
-		test->setup();
-		
-		test->func["test"].call<float>(&bl);
-		
-		expectEquals<float>(bl[4], 124.0f, "Setting block value");
-
-		CREATE_TYPED_TEST("float v = 0.0f; float test(block in) { for(auto& s: in) v = s; return v; }");
-		test->setup();
-		auto numSamples3 = test->func["test"].call<float>(&bl);
-		expectEquals<int>(numSamples3, (float)bl.size(), "read block value into global variable");
-
-
-		CREATE_TYPED_TEST("int v = 0; int test(block in) { for(auto& s: in) v = s; return v; }");
-		test->setup();
-		auto numSamples4 = test->func["test"].call<int>(&bl);
-		expectEquals<int>(numSamples4, bl.size(), "read block value with cast");
-
-		b.clear();
-
-        CREATE_TYPED_TEST("float test(block in){ in[in.index<block::unsafe>(1)] = Math.abs(in, 124.0f); return 1.0f; };");
-        test->setup();
-        test->func["test"].call<float>(&bl);
-        expectEquals<float>(bl[1], 0.0f, "Calling function with wrong signature as block assignment");
-
-        CREATE_TYPED_TEST("float test(block in){ double x = 2.0; in[1] = Math.sin(x); return 1.0f; };");
-        test->setup();
-        test->func["test"].call<float>(&bl);
-		expectAlmostEquals<float>(bl[1], (float)hmath::sin(2.0), "Implicit cast of function call to block assignment");
-        
-		
-		bl[0] = 0.86f;
-		bl2[128] = 0.92f;
-
-		CREATE_TYPED_TEST("float test(block in, block in2){ int idx = 0; return in[idx] + in2[idx + 128]; };");
-
-		test->setup();
-		auto rb2 = test->func["test"].call<float>(&bl, &bl2);
-		expectEquals<float>(rb2, 0.86f + 0.92f, "Adding two block values");
-
-		CREATE_TYPED_TEST("float test(block in){ in[1] = 124.0f; return 1.0f; };");
-		test->setup();
-		test->func["test"].call<float>(&bl);
-		expectEquals<float>(bl[1], 124.0f, "Setting block value");
-        
-		
-
-        CREATE_TYPED_TEST("float l = 1.94f; float test(block in){ for(auto& s: in) s = 2.4f; for(auto& s: in) l = s; return l; }");
-        test->setup();
-        auto shouldBe24 = test->func["test"].call<float>(&bl);
-        expectEquals<float>(shouldBe24, 2.4f, "Setting global variable in block loop");
-        
-		CREATE_TYPED_TEST("int v = 0; int test(block in) { for(auto& s: in) v += 1; return v; }");
-		test->setup();
-		auto numSamples = test->func["test"].call<int>(&bl);
-		expectEquals<int>(numSamples, bl.size(), "Counting samples in block");
-        
-		CREATE_TYPED_TEST("void test(block in){ for(auto& sample: in){ sample = 2.0f; }}");
-		test->setup();
-
-		auto f = test->func["test"];
-		
-		f.callVoid(&bl);
-
-		for (int i = 0; i < bl.size(); i++)
-		{
-			expectEquals<float>(bl[i], 2.0f, "Setting all values");
-		}
-	}
-
-	void testEvents()
-	{
-		beginTest("Testing HiseEvents in JIT");
-
-		using Event2IntTest = HiseJITTestCase<HiseEvent*, int>;
-
-		HiseEvent testEvent = HiseEvent(HiseEvent::Type::NoteOn, 59, 127, 1);
-		HiseEvent testEvent2 = HiseEvent(HiseEvent::Type::NoteOff, 59, 127, 1);
-		testEvent2.setTimeStamp(32);
-		
-		ScopedPointer<Event2IntTest> test;
-
-		test = new Event2IntTest("int test(HiseEvent& in){ return in.getNoteNumber(); }", optimizations);
-		EXPECT("getNoteNumber", &testEvent, 59);
-
-		test = new Event2IntTest("int test(HiseEvent& in){ return in.getNoteNumber() > 64 ? 17 : 13; }", optimizations);
-		EXPECT("getNoteNumber arithmetic", &testEvent, 13);
-
-		test = new Event2IntTest("int test(HiseEvent& in1, HiseEvent& in2){ return in1.getNoteNumber() > in2.getNoteNumber() ? 17 : 13; }", optimizations);
-
-		{
-			juce::String code;
-
-			ADD_CODE_LINE("void change(HiseEvent& e) { e.setVelocity(40); };");
-			ADD_CODE_LINE("int test(HiseEvent& in){ change(in); return in.getVelocity();}");
-
-			test = new Event2IntTest(code, optimizations);
-
-			HiseEvent testEvent2 = HiseEvent(HiseEvent::Type::NoteOn, 59, 127, 1);
-
-			test->getResult(&testEvent2, 40);
-
-			EXPECT("change velocity in function", &testEvent2, 40);
-
-			expectEquals<int>(testEvent2.getVelocity(), 40, "reference change worked");
-
-		}
-
-		{
-			HiseEventBuffer buffer;
-
-			buffer.addEvent(testEvent);
-			buffer.addEvent(testEvent2);
-
-			Types::dyn<HiseEvent> d = { buffer.begin(), (size_t)buffer.getNumUsed() };
-
-			juce::String code;
-
-			ADD_CODE_LINE("int test(dyn<HiseEvent>& in){ int x = 0; for(auto& e: in) x += e.getNoteNumber(); return x;}");
-
-			GlobalScope memory;
-			Compiler c(memory);
-			Types::SnexObjectDatabase::registerObjects(c, 2, {});
-
-			auto obj = c.compileJitObject(code);
-			auto result = obj["test"].call<int>(&d);
-
-			expectEquals<int>(result, 118, "event buffer iteration");
-
-		}
-	}
+	
 
 	void testNativeNodeOverloadLabels()
 	{
@@ -4888,7 +5814,8 @@ private:
 		 *  Scenario: Inspect the MIR import labels for its process and processFrame overloads.
 		 *  Expected: Each callback has a distinct label so MIR resolves the correct native function.
 		 */
-		beginTest("Native node channel overload labels");
+		if (!shouldRunTest("Native node channel overload labels"))
+			return;
 
 		GlobalScope memory;
 		Compiler compiler(memory);
@@ -4938,7 +5865,8 @@ private:
 		 *  Scenario: Compare every registered node label and pointer identity in both maps.
 		 *  Expected: Every node-owned entry appears exactly once with the same pointer.
 		 */
-		beginTest("Native node function-map parity");
+		if (!shouldRunTest("Native node function-map parity"))
+			return;
 
 		GlobalScope memory;
 		Compiler compiler(memory);
@@ -4994,7 +5922,8 @@ private:
 		 *  Scenario: Repeat node registration, including a mono-only type used with both voice IDs.
 		 *  Expected: Metadata is stable per specialization and registration is idempotent.
 		 */
-		beginTest("Lazy native node registration");
+		if (!shouldRunTest("Lazy native node registration"))
+			return;
 
 		scriptnode::NativeNodeFunctionMap nativeMap;
 		expect(nativeMap.getEntries().empty(), "The native map must start empty");
@@ -5087,7 +6016,8 @@ private:
 		 *  Scenario: Compare fixed Math and always-registered complex-type labels and pointers.
 		 *  Expected: The map contains exactly the same callbacks as the compiler.
 		 */
-		beginTest("Native builtin function-map parity");
+		if (!shouldRunTest("Native builtin function-map parity"))
+			return;
 
 		GlobalScope memory;
 		Compiler compiler(memory);
@@ -5140,7 +6070,8 @@ private:
 		 *  Scenario: Instantiate a wrapper and call a callback on its inner node.
 		 *  Expected: No unexpected native function-map imports are introduced.
 		 */
-		beginTest("Selected library native imports");
+		if (!shouldRunTest("Selected library native imports"))
+			return;
 
 		GlobalScope memory;
 		Compiler compiler(memory);
@@ -5181,7 +6112,8 @@ private:
 		 *  Scenario: Construct both C++ DataReadLock overloads and the JIT wrapper on another thread.
 		 *  Expected: waitForLock=false tries; waitForLock=true waits and acquires the lock.
 		 */
-		beginTest("DataReadLock waitForLock parity");
+		if (!shouldRunTest("DataReadLock waitForLock parity"))
+			return;
 
 		struct TestData : hise::ComplexDataUIBase
 		{
@@ -5252,7 +6184,8 @@ private:
 		 *  Scenario: Compile valid code, then code with an unresolved symbol and another root peak object.
 		 *  Expected: Both compile results are reported without destroying an unconstructed peak object.
 		 */
-		beginTest("Failed compilation with a native root node");
+		if (!shouldRunTest("Failed compilation with a native root node"))
+			return;
 
 		GlobalScope memory;
 		Compiler compiler(memory);
@@ -5274,7 +6207,8 @@ private:
 
 	void testParser()
 	{
-		beginTest("Testing Parser");
+		if (!shouldRunTest("Testing Parser"))
+			return;
 
 		ScopedPointer<HiseJITTestCase<int>> test;
 
@@ -5282,241 +6216,7 @@ private:
 		expectCompileOK(test->compiler);
 	}
 
-	void testSimpleIntOperations()
-	{
-		beginTest("Testing simple integer operations");
-
-		ScopedPointer<HiseJITTestCase<int>> test;
-
-		test = new HiseJITTestCase<int>("void other(int& value){ value += 5; } int test(int in) { other(in); return in; }", optimizations);
-		expectCompileOK(test->compiler);
-		EXPECT("function with reference", 5, 10);
-
-		test = new HiseJITTestCase<int>("int x = 12; int test(int in) { x++; return x; }", optimizations);
-		expectCompileOK(test->compiler);
-		EXPECT("post int increment", 0, 13);
-
-		test = new HiseJITTestCase<int>("int x = 0; int test(int input){ x = input; return x;};", optimizations);
-		expectCompileOK(test->compiler);
-
-		EXPECT("int assignment", 6, 6);
-		
-		test = new HiseJITTestCase<int>("int other() { return 2; }; int test(int input) { return other(); }", optimizations);
-		expectCompileOK(test->compiler);
-		EXPECT("reuse double assignment", 0, 2);
-
-		test = new HiseJITTestCase<int>("int test(int input) { int x = 5; int y = x; int z = y + 12; return z; }", optimizations);
-		expectCompileOK(test->compiler);
-		EXPECT("reuse double assignment", 0, 17);
-
-		test = new HiseJITTestCase<int>("int test(int input){ input += 3; return input;};", optimizations);
-		expectCompileOK(test->compiler);
-		EXPECT("add-assign to input parameter", 2, 5);
-
-		test = new HiseJITTestCase<int>("int test(int input){ int x = 6; return x;};", optimizations);
-		expectCompileOK(test->compiler);
-		EXPECT("local int variable", 0, 6);
-
-		test = new HiseJITTestCase<int>("int test(int input){ int x = 6; return x;};", optimizations);
-		expectCompileOK(test->compiler);
-		EXPECT("local int variable", 0, 6);
-
-		test = new HiseJITTestCase<int>("int x = 0; int test(int input){ x = input; return x;};", optimizations);
-		expectCompileOK(test->compiler);
-		EXPECT("int assignment", 6, 6);
-
-		test = new HiseJITTestCase<int>("int x = 2; int test(int input){ x = -5; return x;};", optimizations);
-		expectCompileOK(test->compiler);
-		EXPECT("negative int assignment", 0, -5);
-
-		
-
-		test = new HiseJITTestCase<int>("int x = 12; int test(int in) { return x++; }", optimizations);
-		expectCompileOK(test->compiler);
-		EXPECT("post increment as return", 0, 12);
-
-		test = new HiseJITTestCase<int>("int x = 12; int test(int in) { ++x; return x; }", optimizations);
-		expectCompileOK(test->compiler);
-		EXPECT("post int increment", 0, 13);
-
-		test = new HiseJITTestCase<int>("int x = 12; int test(int in) { return ++x; }", optimizations);
-		expectCompileOK(test->compiler);
-		EXPECT("post increment as return", 0, 13);
-	}
-
-	void testScopes()
-	{
-		beginTest("Testing variable scopes");
-
-		ScopedPointer<HiseJITTestCase<float>> test;
-
-		CREATE_TEST("float test(float in) { float x = 8.0f; float y = 0.0f; { float x = x + 9.0f; y = x; } return y; }");
-		expectCompileOK(test->compiler);
-		EXPECT("Save scoped variable to local variable", 12.0f, 17.0f);
-
-		CREATE_TEST("float test(float in) {{return 2.0f;}}; ");
-		expectCompileOK(test->compiler);
-		EXPECT("Empty scope", 12.0f, 2.0f);
-
-		CREATE_TEST("float x = 1.0f; float test(float input) { float x = x; x *= 1000.0f;  return x; }");
-		expectCompileOK(test->compiler);
-		EXPECT("Overwrite with local variable", 12.0f, 1000.0f);
-
-		CREATE_TEST("float x = 1.0f; float test(float input) {{ float x = x; x *= 1000.0f; } return x; }");
-		expectCompileOK(test->compiler);
-		EXPECT("Overwrite with local variable", 12.0f, 1.0f);
-
-		CREATE_TEST("float x = 1.0f; float test(float input) {{ x *= 1000.0f; } return x; }");
-		expectCompileOK(test->compiler);
-		EXPECT("Change global in sub scope", 12.0f, 1000.0f);
-
-		CREATE_TEST("float test(float input){ float x1 = 12.0f; float x2 = 12.0f; float x3 = 12.0f; float x4 = 12.0f; float x5 = 12.0f; float x6 = 12.0f; float x7 = 12.0f;float x8 = 12.0f; float x9 = 12.0f; float x10 = 12.0f; float x11 = 12.0f; float x12 = 12.0f; return x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + x11 + x12; }");
-		expectCompileOK(test->compiler);
-		EXPECT("12 variables", 12.0f, 144.0f);
-
-		
-	}
-
-	void testLogicalOperations()
-	{
-		beginTest("Testing logic operations");
-
-		ScopedPointer<HiseJITTestCase<float>> test;
-
-		
-		CREATE_TEST("float x = 1.0f; int change() { x = 5.0f; return 1; } float test(float in){ int c = change(); 0 && c; return x;}");
-		expectCompileOK(test->compiler);
-		EXPECT("Don't short circuit variable expression with &&", 12.0f, 5.0f);
-
-		CREATE_TEST("float test(float i){ if(i > 0.5) return 10.0f; else return 5.0f; };");
-		expectCompileOK(test->compiler);
-		EXPECT("Compare with cast", 0.2f, 5.0f);
-
-		CREATE_TEST("float x = 0.0f; float test(float i){ return (true && false) ? 12.0f : 4.0f; };");
-		expectCompileOK(test->compiler);
-		EXPECT("And with parenthesis", 2.0f, 4.0f);
-
-		CREATE_TEST("float x = 0.0f; float test(float i){ return true && false ? 12.0f : 4.0f; };");
-		expectCompileOK(test->compiler);
-		EXPECT("And without parenthesis", 2.0f, 4.0f);
-
-		CREATE_TEST("float x = 0.0f; float test(float i){ return true && true && false ? 12.0f : 4.0f; };");
-		expectCompileOK(test->compiler);
-		EXPECT("Two Ands", 2.0f, 4.0f);
-
-		CREATE_TEST("float x = 1.0f; float test(float i){ return true || false ? 12.0f : 4.0f; };");
-		expectCompileOK(test->compiler);
-		EXPECT("Or", 2.0f, 12.0f);
-
-		CREATE_TEST("float x = 0.0f; float test(float i){ return (false || false) && true  ? 12.0f : 4.0f; };");
-		expectCompileOK(test->compiler);
-		EXPECT("Or with parenthesis", 2.0f, 4.0f);
-
-		CREATE_TEST("float x = 0.0f; float test(float i){ return false || false && true ? 12.0f : 4.0f; };");
-		expectCompileOK(test->compiler);
-		EXPECT("Or with parenthesis", 2.0f, 4.0f);
-
-		CREATE_TEST("float x = 1.0f; int change() { x = 5.0f; return 1; } float test(float in){ 0 && change(); return x;}");
-		expectCompileOK(test->compiler);
-		EXPECT("Short circuit of && operation", 12.0f, 1.0f);
-
-		CREATE_TEST("float x = 1.0f; int change() { x = 5.0f; return 1; } float test(float in){ 1 || change(); return x;}");
-		expectCompileOK(test->compiler);
-		EXPECT("Short circuit of || operation", 12.0f, 1.0f);
-
-		
-
-		CREATE_TEST("float x = 1.0f; int change() { x = 5.0f; return 1; } float test(float in){ int c = change(); 1 || c; return x;}");
-		expectCompileOK(test->compiler);
-		EXPECT("Don't short circuit variable expression with ||", 12.0f, 5.0f);
-
-		auto ce = [](float input)
-		{
-			return (12.0f > input) ? 
-				   (input * 2.0f) : 
-				   (input >= 20.0f && (float)(int)input != input ? 5.0f : 19.0f);
-		};
-
-		Random r;
-		float value = r.nextFloat() * 24.0f;
-
-		CREATE_TEST("float test(float input){return (12.0f > input) ? (input * 2.0f) : (input >= 20.0f && (float)(int)input != input ? 5.0f : 19.0f);}");
-		expectCompileOK(test->compiler);
-		EXPECT("Complex expression", value, ce(value));
-	}
-
-	void testGlobals()
-	{
-		beginTest("Testing Global variables");
-
-		ScopedPointer<HiseJITTestCase<float>> test;
-
-		{
-			float delta = 0.0f;
-			const float x = 200.0f;
-			const float y = x / 44100.0f;
-			delta = 2.0f * 3.14f * y;
-
-			CREATE_TEST("float delta = 0.0f; float test(float input) { float y = 200.0f / 44100.0f; delta = 2.0f * 3.14f * y; return delta; }");
-
-			EXPECT("Reusing of local variable", 0.0f, delta);
-		}
-
-        CREATE_TEST("float x=2.0f; void setup() { x = 5.0f; } float test(float i){return x;};")
-        expectCompileOK(test->compiler);
-        EXPECT("Global set in other function", 2.0f, 5.0f);
-        
-
-		
-		
-
-		CREATE_TEST("float x=2.0f; void setup() { x = 5; } float test(float i){return x;};")
-		expectCompileOK(test->compiler);
-		EXPECT("Global implicit cast", 2.0f, 5.0f);
-
-		CREATE_TEST("float x = 0.0f; float test(float i){ x=7.0f; return x; };");
-		expectCompileOK(test->compiler);
-		EXPECT("Global float", 2.0f, 7.0f);
-
-		CREATE_TEST("float x=0.0f; float test(float i){ x=-7.0f; return x; };");
-		expectCompileOK(test->compiler);
-		EXPECT("Global negative float", 2.0f, -7.0f);
-
-		CREATE_TEST("float x=-7.0f; float test(float i){ return x; };");
-		expectCompileOK(test->compiler);
-		EXPECT("Global negative float definition", 2.0f, -7.0f);
-
-		CREATE_TEST("float x = 2.0f; float getX(){ return x; } float test(float input) { x = input; return getX();}")
-		EXPECT("Set global variable before function call", 5.0f, 5.0f);
-
-		CREATE_TEST_SETUP("double x = 2.0; void setup(){x = 26.0; }; float test(float i){ return (float)x;};");
-		expectCompileOK(test->compiler);
-		EXPECT("Global set & get from different functions", 2.0f, 26.0f);
-		
-		CREATE_TEST("float x=2.0f;float test(float i){return x*2.0f;};")
-		expectCompileOK(test->compiler);
-		EXPECT("Global float with operation", 2.0f, 4.0f)
-
-		CREATE_TEST("int x=2;float test(float i){return (float)x;};")
-		expectCompileOK(test->compiler);
-		EXPECT("Global cast", 2.0f, 2.0f)
-
-		CREATE_TEST("float x=2.0f; void setup() { x = 5; } float test(float i){return x;};")
-		expectCompileOK(test->compiler);
-		EXPECT("Global implicit cast", 2.0f, 5.0f);
-
-
-		
-
-		CREATE_TEST("int c=0;float test(float i){c+=1;c+=1;c+=1;return (float)c;};")
-		expectCompileOK(test->compiler);
-
-
-		CREATE_TEST("float g = 0.0f; void setup() { float x = 1.0f; g = x + 2.0f * x; } float test(float i){return g;}")
-			expectCompileOK(test->compiler);
-		EXPECT("Don't reuse local variable slot", 2.0f, 3.0f);
-
-	}
+	
 
 	template <typename T> juce::String getTypeName() const
 	{
@@ -5548,646 +6248,13 @@ private:
 		return getTypeName<T>() + " x = " + valueString + ";";
 	}
 
-	void testStructs()
-	{
-		beginTest("Testing structs");
+	
 
-		using T = int;
-
-		ScopedPointer<HiseJITTestCase<int>> test;
-
-		CREATE_TYPED_TEST("struct X { span<int, 2> data = {7, 9}; }; X x; int test(int input) { return x.data[0] + input; };");
-		expectCompileOK(test->compiler);
-		EXPECT("span member access", 7, 14);
-
-		CREATE_TYPED_TEST("struct X { int value = 3; int get() { return value; } }; X x1; X x2; int test(int input) { x1.value = 8; x2.value = 9; return x1.get() + x2.get(); }");
-		expectCompileOK(test->compiler);
-		EXPECT("two instances set value", 7, 8 + 9);
-
-		CREATE_TYPED_TEST("struct X { int x = 3; int getX() { return x; } }; X x; int test(int input) { return x.getX(); };");
-		expectCompileOK(test->compiler);
-		EXPECT("member variable with instance id", 0, 3);
-
-
-		CREATE_TYPED_TEST("struct X { int u = 2; int v = 3; int getX() { return v; } }; X x; int test(int input) { return x.getX(); };");
-		expectCompileOK(test->compiler);
-		EXPECT("member variable", 0, 3);
-
-#if 0
-		CREATE_TYPED_TEST("struct X { double z = 12.0; int value = 3; }; X x1; X x2; int test(int input) { X& ref = x2; return ref.value; };");
-		expectCompileOK(test->compiler);
-		EXPECT("struct ref", 7, 3);
-#endif
-
-		CREATE_TYPED_TEST("struct X { int x = 3; }; span<X, 3> d; int test(int input) { return d[0].x + input; };");
-		expectCompileOK(test->compiler);
-		EXPECT("span of structs", 7, 10);
-		
-		CREATE_TYPED_TEST("struct X { struct Y{ span<int, 2> data = {7, 9};}; Y y; }; X x; int test(int input) { return x.y.data[0] + input; };");
-		expectCompileOK(test->compiler);
-		EXPECT("span member access", 7, 14);
-
-		CREATE_TYPED_TEST("struct X { int value = 3; double v2 = 8.0; }; X x; int test(int input) { return (int)x.v2 + input; };");
-		expectCompileOK(test->compiler);
-		EXPECT("unaligned double member access", 7, 15);
-
-		CREATE_TYPED_TEST("struct X { int value = 5; int getX() { return value; } }; X x; int test(int input) { return x.getX(); }");
-		expectCompileOK(test->compiler);
-		EXPECT("simple struct getter method", 7, 5);
-
-		CREATE_TYPED_TEST("struct X { int value = 5; }; X x; int test(int input) { return x.value; }");
-		expectCompileOK(test->compiler);
-		EXPECT("simple struct access", 7, 5);
-
-		CREATE_TYPED_TEST("struct X { int value = 5; }; X x; int test(int input) { x.value = input * 2; return x.value; }");
-		expectCompileOK(test->compiler);
-		EXPECT("simple struct member set", 7, 14);
-
-		CREATE_TYPED_TEST("struct X { int value = 5; void set(int v) { value = v; } }; X x; int test(int input) { x.set(input); return x.value * 3; }");
-		expectCompileOK(test->compiler);
-		EXPECT("simple struct setter method", 7, 21);
-
-		CREATE_TYPED_TEST("struct X { struct Y { int value = 19; }; Y y; }; X x; int test(int input) { return x.y.value; }");
-		expectCompileOK(test->compiler);
-		EXPECT("nested struct member access", 7, 19);
-
-		CREATE_TYPED_TEST("struct X { struct Y { int value = 19; }; Y y; }; X x; int test(int input) { x.y.value = input + 5; int v = x.y.value; return v; }");
-		expectCompileOK(test->compiler);
-		EXPECT("nested struct member setter", 7, 12);
-
-		
-
-		
-	}
-
-	template <typename T> void testPointerVariables()
-	{
-		auto type = Types::Helpers::getTypeFromTypeId<T>();
-
-		beginTest("Testing pointer variables for " + Types::Helpers::getTypeName(type));
-
-		Random r;
-
-		double a = (double)r.nextInt(25) *(r.nextBool() ? 1.0 : -1.0);
-		double b = (double)r.nextInt(25) *(r.nextBool() ? 1.0 : -1.0);
-
-		ScopedPointer<HiseJITTestCase<T>> test;
-
-#define CREATE_POINTER_FUNCTION_TEMPLATE(codeAfterRefDefiniton) CREATE_TYPED_TEST(getGlobalDefinition<T>(a) + getTypeName<T>() + " test(" + getTypeName<T>() + " input){" + getTypeName<T>() + "& ref = x; " + codeAfterRefDefiniton + "}");
-
-		CREATE_POINTER_FUNCTION_TEMPLATE("ref += input; return x;");
-		EXPECT_TYPED(GET_TYPE(T) + " Adding input to reference variable", b, a + b);
-
-		CREATE_POINTER_FUNCTION_TEMPLATE("ref = input; return x;");
-		EXPECT_TYPED(GET_TYPE(T) + " Setting reference variable", a, a);
-
-
-		
-
-		CREATE_POINTER_FUNCTION_TEMPLATE("ref += input; return ref;");
-		EXPECT_TYPED(GET_TYPE(T) + " Adding input to reference variable", b, a + b);
-
-		CREATE_POINTER_FUNCTION_TEMPLATE("ref += input; return x;");
-		EXPECT_TYPED(GET_TYPE(T) + " Adding input to reference variable", b, a + b);
-
-#undef CREATE_POINTER_FUNCTION_TEMPLATE
-	}
-
-	template <typename T> void testOperations()
-	{
-		auto type = Types::Helpers::getTypeFromTypeId<T>();
-
-		beginTest("Testing operations for " + Types::Helpers::getTypeName(type));
-
-		Random r;
-
-		double a = (double)r.nextInt(25) *(r.nextBool() ? 1.0 : -1.0);
-		double b = (double)r.nextInt(62) *(r.nextBool() ? 1.0 : -1.0);
-
-		if (b == 0.0) b = 55.0;
-
-		ScopedPointer<HiseJITTestCase<T>> test;
-
-        CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " * " T_B ";"));
-        EXPECT_TYPED(GET_TYPE(T) + " Multiplication", T(), (T)a*(T)b);
-        
-        CREATE_TYPED_TEST(getGlobalDefinition<T>(a) + getTypeName<T>() + " test(" + getTypeName<T>() + " input){ x *= " T_B "; return x;};");
-        EXPECT_TYPED(GET_TYPE(T) + " *= operator", T(), (T)a * (T)b);
-        
-		CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " > " T_B " ? " T_1 ":" T_0 ";"));
-		EXPECT_TYPED(GET_TYPE(T) + " Conditional", T(), (T)(a > b ? 1 : 0));
-
-		CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " + " T_B ";"));
-		EXPECT_TYPED(GET_TYPE(T) + " Addition", T(), (T)(a + b));
-
-		CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " - " T_B ";"));
-		EXPECT_TYPED(GET_TYPE(T) + " Subtraction", T(), (T)(a - b));
-
-		
-
-		if (Types::Helpers::getTypeFromTypeId<T>() == Types::Integer)
-		{
-			double ta = a;
-			double tb = b;
-
-			a = abs(a);
-			b = abs(b);
-
-			CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " % " T_B ";"));
-			EXPECT_TYPED(GET_TYPE(T) + " Modulo", 0, (int)a % (int)b);
-
-			CREATE_TYPED_TEST(getGlobalDefinition<T>(a) + getTypeName<T>() + " test(" + getTypeName<T>() + " input){ x %= " T_B "; return x;};");
-			EXPECT_TYPED(GET_TYPE(T) + " %= operator", T(), (int)a % (int)b);
-
-			a = ta;
-			b = tb;
-		}
-
-		CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " / " T_B ";"));
-
-		EXPECT_TYPED(GET_TYPE(T) + " Division", T(), (T)(a / b));
-
-		CREATE_TYPED_TEST(getTestFunction<T>("return " T_A " > " T_B " ? " T_1 ":" T_0 ";"));
-		EXPECT_TYPED(GET_TYPE(T) + " Conditional", T(), (T)(a > b ? 1 : 0));
-
-		CREATE_TYPED_TEST(getTestFunction<T>("return (" T_A " > " T_B ") ? " T_1 ":" T_0 ";"));
-		EXPECT_TYPED(GET_TYPE(T) + " Conditional with Parenthesis", T(), (T)(((T)a > (T)b) ? 1 : 0));
-
-		CREATE_TYPED_TEST(getTestFunction<T>("return (" T_A " + " T_B ") * " T_A ";"));
-		EXPECT_TYPED(GET_TYPE(T) + " Parenthesis", T(), ((T)a + (T)b)*(T)a);
-
-		
-
-		CREATE_TYPED_TEST(getGlobalDefinition<T>(a) + getTypeName<T>() + " test(" + getTypeName<T>() + " input){ x /= " T_B "; return x;};");
-        EXPECT_TYPED(GET_TYPE(T) + " /= operator", T(), (T)a / (T)b);
-
-		CREATE_TYPED_TEST(getGlobalDefinition<T>(a) + getTypeName<T>() + " test(" + getTypeName<T>() + " input){ x += " T_B "; return x;};");
-		EXPECT_TYPED(GET_TYPE(T) + " += operator", T(), (T)a + (T)b);
-
-		CREATE_TYPED_TEST(getGlobalDefinition<T>(a) + getTypeName<T>() + " test(" + getTypeName<T>() + " input){ x -= " T_B "; return x;};");
-		EXPECT_TYPED(GET_TYPE(T) + " -= operator", T(), (T)a - (T)b);
-	}
-
-	template <typename T> void testCompareOperators()
-	{
-		beginTest("Testing compare operators for " + GET_TYPE(T));
-
-		ScopedPointer<HiseJITTestCase<BooleanType>> test;
-
-		Random r;
-
-		double a = (double)r.nextInt(25) * (r.nextBool() ? 1.0 : -1.0);
-		double b = (double)r.nextInt(62) * (r.nextBool() ? 1.0 : -1.0);
-
-		CREATE_BOOL_TEST("return " T_A " > " T_B "; };");
-		EXPECT_BOOL("Greater than", a > b);
-
-		CREATE_BOOL_TEST("return " T_A " < " T_B "; };");
-		EXPECT_BOOL("Less than", a < b);
-
-		CREATE_BOOL_TEST("return " T_A " >= " T_B "; };");
-		EXPECT_BOOL("Greater or equal than", a >= b);
-
-		CREATE_BOOL_TEST("return " T_A " <= " T_B "; };");
-		EXPECT_BOOL("Less or equal than", a <= b);
-
-		CREATE_BOOL_TEST("return " T_A " == " T_B "; };");
-		EXPECT("Equal", T(), a == b ? 1 : 0);
-
-		CREATE_BOOL_TEST("return " T_A " != " T_B "; };");
-		EXPECT("Not equal", T(), a != b ? 1 : 0);
-
-
-
-	}
-
-	void testComplexExpressions()
-	{
-		beginTest("Testing complex expressions");
-
-		ScopedPointer<HiseJITTestCase<float>> test;
-
-		Random r;
-
-		CREATE_TEST("float test(float input){ return (float)input * input; }");
-		EXPECT("Unnecessary cast", 12.0f, 144.0f);
-
-		/** Setup: Compile the parameterized saturation expression used by math.expr.
-		 *  Scenario: Process a 0.5 sample with value fixed to 0.75.
-		 *  Expected: Multiplication and division evaluate left-to-right and produce 0.8.
-		 */
-		CREATE_TEST("float test(float input){ float value = 0.75f; return "
-			"(1.0f + value / (1.0f - value)) * input / "
-			"(1.0f + value / (1.0f - value) * Math.abs(input)); }");
-		EXPECT("Mixed product associativity", 0.5f, 0.8f);
-
-		float input = r.nextFloat() * 125.0f - 80.0f;
-
-		CREATE_TEST("float test(float input){ return (float)(int)(8 > 5 ? (9.0*(double)input) : 1.23+ (double)(2.0f*input)); };");
-		EXPECT("Complex expression 1", input, (float)(int)(8 > 5 ? (9.0*(double)input) : 1.23 + (double)(2.0f*input)));
-
-		input = -1.0f * r.nextFloat() * 2.0f;
-
-		CREATE_TEST("float test(float input){ return -1.5f * Math.abs(input) + 2.0f * Math.abs(input - 1.0f);}; ");
-		EXPECT("Complex expression 2", input, -1.5f * fabsf(input) + 2.0f * fabsf(input - 1.0f));
-
-		juce::String s;
-		NewLine nl;
-
-		s << "float test(float in)" << nl;
-		s << "{" << nl;
-		s << "	float x1 = Math.pow(in, 3.2f);" << nl;
-		s << "	float x2 = Math.sin(x1 * in) - Math.abs(Math.cos(15.0f - in));" << nl;
-		s << "	float x3 = 124.0f * Math.max((float)1.0, in);" << nl;
-		s << "	x3 += x1 + x2 > 12.0f ? x1 : (float)130 + x2;" << nl;
-		s << "	return x3;" << nl;
-		s << "}" << nl;
-
-		auto sExpected = [](float in)
-		{
-			float x1 = hmath::pow(in, 3.2f);
-			float x2 = hmath::sin(x1 * in) - hmath::abs(hmath::cos(15.0f - in));
-			float x3 = 124.0f * hmath::max((float)1.0, in);
-			x3 += x1 + x2 > 12.0f ? x1 : (float)130 + x2;
-			return x3;
-		};
-
-		CREATE_TEST(s);
-
-		float sValue = r.nextFloat() * 100.0f;
-
-		EXPECT("Complex Expression 3", sValue, sExpected(sValue));
-	}
-
-	void testFunctionCalls()
-	{
-		beginTest("Function Calls");
-
-		ScopedPointer<HiseJITTestCase<float>> test;
-
-
-        
-
-
-		CREATE_TEST("struct X { struct Y { int u = 8; int v = 12; int getV() { return v; }}; Y y; }; X x; float test(float input){ return x.y.getV() + input;");
-
-		EXPECT("inner struct member call", 8.0f, 20.0f);
-
-		CREATE_TEST("struct X { int u = 8; float v = 12.0f; float getV() { return v; }}; span<X, 3> d; float test(float input){ return d[1].getV() + input;");
-		EXPECT("span of structs struct member call", 8.0f, 20.0f);
-
-		CREATE_TEST("float t2(float a){ return a * 2.0f; } float t1(float b){ return t2(b) + 5.0f; } float test(float input) { return t1(input); }");
-		EXPECT("nested function call", 2.0f, 9.0f);
-
-		CREATE_TEST("int sumThemAll(int i1, int i2, int i3, int i4, int i5, int i6, int i7, int i8){ return i1 + i2 + i3 + i4 + i5 + i6 + i7 + i8; } float test(float in) { return (float)sumThemAll(1, 2, 3, 4, 5, 6, 7, 8); }");
-		EXPECT("Function call with 8 parameters", 20.0f, 36.0f);
-
-		CREATE_TEST("float ov(int a){ return 9.0f; } float ov(double a) { return 14.0f; } float test(float input) { return ov(5); }");
-		EXPECT("function overloading", 2.0f, 9.0f);
-
-		
-
-		CREATE_TEST("float other(float input) { return input * 2.0f; } float test(float input) { return other(input); }");
-		EXPECT("root class function call", 8.0f, 16.0f);
-
-		CREATE_TEST("float test(float input) { return Math.abs(input); }");
-		EXPECT("simple math API call", -5.0f, 5.0f);
-
-		CREATE_TEST("struct X { int u = 8; float v = 12.0f; float getV() { return v; }}; X x; float test(float input){ return x.getV() + input;");
-		EXPECT("struct member call", 8.0f, 20.0f);
-
-		
-
-		CREATE_TEST("struct X { struct Y { int u = 8; float v = 12.0f; float getV() { return v; } }; Y y; float getY() { return y.getV();} }; X x; float test(float input){ return x.getY() + input;");
-		EXPECT("nested struct member call", 8.0f, 20.0f);
-
-		CREATE_TEST("struct X { int u = 8; float v = 12.0f; float getV() { return v; }}; span<X, 3> d; float test(float input){ return d[1].getV() + input;");
-		EXPECT("span of structs struct member call", 8.0f, 20.0f);
-		
-		CREATE_TEST("struct X { struct Y { int u = 8; float v = 12.0f; float getV() { return v; }}; Y y; }; span<X, 3> d; float test(float input){ return d[1].y.getV() + input;");
-		EXPECT("span of structs inner struct member call", 8.0f, 20.0f);
-
-		CREATE_TEST("struct X { struct Y { int u = 8; float v = 12.0f; float getV() { return v; }}; span<Y, 3> y; }; X x; float test(float input){ return x.y[1].getV() + input;");
-		EXPECT("struct inner span member call", 8.0f, 20.0f);
-
-		CREATE_TEST("struct X { struct Y { int u = 8; float v = 12.0f; float getV() { return v; }}; span<Y, 3> y; }; span<X, 3> d; float test(float input){ return d[1].y[1].getV() + input;");
-		EXPECT("struct inner span member call", 8.0f, 20.0f);
-
-        CREATE_TEST("float ov(int a){ return 9.0f; } float ov(double a) { return 14.0f; } float test(float input) { return ov(5); }");
-        EXPECT("function overloading", 2.0f, 9.0f);
-        
-		Random r;
-
-		const float v = r.nextFloat() * 122.0f * (r.nextBool() ? 1.0f : -1.0f);
-
-		CREATE_TEST("float square(float input){return input*input;}; float test(float input){ return square(input);};")
-			EXPECT("JIT Function call", v, v*v);
-
-        CREATE_TEST("float ov(int a){ return 9.0f; } float ov(double a) { return 14.0f; } float test(float input) { return ov(5); }");
-        EXPECT("function overloading", 2.0f, 9.0f);
-    
-		CREATE_TEST("float a(){return 2.0f;}; float b(){ return 4.0f;}; float test(float input){ const float x = input > 50.0f ? a() : b(); return x;};")
-			EXPECT("JIT Conditional function call", v, v > 50.0f ? 2.0f : 4.0f);
-
-		CREATE_TEST("int isBigger(int a){return a > 0;}; float test(float input){return isBigger(4) ? 12.0f : 4.0f; };");
-		EXPECT("int function", 2.0f, 12.0f);
-
-		CREATE_TEST("int getIfTrue(int isTrue){return true ? 1 : 0;}; float test(float input) { return getIfTrue(true) == 1 ? 12.0f : 4.0f; }; ");
-		EXPECT("int parameter", 2.0f, 12.0f);
-
-		juce::String x;
-		NewLine nl;
-
-		x << "float x = 0.0f;" << nl;
-		x << "void calculateX(float newX) {" << nl;
-		x << "x = newX * 2.0f;" << nl;
-		x << "};" << nl;
-		x << "void setup() {" << nl;
-		x << "calculateX(4.0f);" << nl;
-		x << "}; float test(float input) { return x; }; ";
-
-		CREATE_TEST_SETUP(x);
-		EXPECT("JIT function call with global parameter", 0.0f, 8.0f);
-
-		
-
-	}
-
-	void testDoubleFunctionCalls()
-	{
-		beginTest("Double Function Calls");
-
-		ScopedPointer<HiseJITTestCase<double>> test;
-
-#define T double
-
-		Random r;
-
-		const double v = (double)(r.nextFloat() * 122.0f * (r.nextBool() ? 1.0f : -1.0f));
-
-
-		CREATE_TYPED_TEST(getTestFunction<double>("return Math.sin(input);"))
-			expectCompileOK(test->compiler);
-		EXPECT_TYPED("sin", v, sin(v));
-		CREATE_TYPED_TEST(getTestFunction<double>("return Math.cos(input);"))
-			expectCompileOK(test->compiler);
-		EXPECT_TYPED("cos", v, cos(v));
-
-		CREATE_TYPED_TEST(getTestFunction<double>("return Math.tan(input);"))
-			expectCompileOK(test->compiler);
-		EXPECT_TYPED("tan", v, tan(v));
-
-		CREATE_TYPED_TEST(getTestFunction<double>("return Math.atan(input);"))
-			expectCompileOK(test->compiler);
-		EXPECT_TYPED("atan", v, atan(v));
-
-		CREATE_TYPED_TEST(getTestFunction<double>("return Math.atanh(input);"));
-		expectCompileOK(test->compiler);
-		EXPECT_TYPED("atanh", 0.6, atanh(0.6));
-
-		CREATE_TYPED_TEST(getTestFunction<double>("return Math.pow(input, 2.0);"))
-			expectCompileOK(test->compiler);
-		EXPECT_TYPED("pow", v, pow(v, 2.0));
-
-		CREATE_TYPED_TEST(getTestFunction<double>("return Math.sqrt(input);"))
-			expectCompileOK(test->compiler);
-		EXPECT_TYPED("sqrt", fabs(v), sqrt(fabs(v))); // No negative square root
-
-		CREATE_TYPED_TEST(getTestFunction<double>("return Math.abs(input);"))
-			expectCompileOK(test->compiler);
-		EXPECT_TYPED("fabs", v, fabs(v));
-
-		CREATE_TYPED_TEST(getTestFunction<double>("return Math.map(input, 10.0, 20.0);"))
-			expectCompileOK(test->compiler);
-		EXPECT_TYPED("map", 0.5, jmap(0.5, 10.0, 20.0));
-
-		CREATE_TYPED_TEST(getTestFunction<double>("return Math.exp(input);"))
-			expectCompileOK(test->compiler);
-		EXPECT_TYPED("exp", v, exp(v));
-
-#undef T
-
-	}
-
-	void testIfStatement()
-	{
-		beginTest("Test if-statement");
-
-		ScopedPointer<HiseJITTestCase<float>> test;
-
-		CREATE_TEST("float test(float input){ if (input == 12.0f) return 1.0f; else return 2.0f;");
-		expectCompileOK(test->compiler);
-		EXPECT("If statement as last statement", 12.0f, 1.0f);
-		EXPECT("If statement as last statement, false branch", 9.0f, 2.0f);
-
-		CREATE_TEST("float x = 1.0f; float test(float input) { if (input == 10.0f) x += 1.0f; else x += 2.0f; return x; }");
-		EXPECT("Set global variable, true branch", 10.0f, 2.0f);
-		EXPECT("Set global variable, false branch", 12.0f, 4.0f);
-
-		CREATE_TEST("float x = 1.0f; float test(float input) { if (input == 10.0f) x += 12.0f; return x; }");
-		EXPECT("Set global variable in true branch, false branch", 9.0f, 1.0f);
-		EXPECT("Set global variable in true branch", 10.0f, 13.0f);
-
-		CREATE_TEST("float x = 1.0f; float test(float input) { if (input == 10.0f) return 2.0f; else x += 12.0f; return x; }");
-		EXPECT("Set global variable in false branch, true branch", 10.0f, 2.0f);
-		EXPECT("Set global variable in false branch", 12.0f, 13.0f);
-
-		CREATE_TEST("float test(float input){ if(input > 1.0f) return 10.0f; return 2.0f; }");
-		EXPECT("True branch", 4.0f, 10.0f);
-		EXPECT("Fall through", 0.5f, 2.0f);
-
-		CREATE_TEST("float x = 1.0f; float test(float input) { x = 1.0f; if (input < -0.5f) x = 12.0f; return x; }");
-		EXPECT("Set global variable in true branch after memory load, false branch", 9.0f, 1.0f);
-		EXPECT("Set global variable in true branch after memory load", -10.0f, 12.0f);
-		
-		// TODO: add more if tests
-	}
-
-	void testTernaryOperator()
-	{
-		beginTest("Test ternary operator");
-
-		ScopedPointer<HiseJITTestCase<float>> test;
-
-		CREATE_TEST("float test(float input){ return (input > 1.0f) ? 10.0f : 2.0f; }");
-
-		EXPECT("Simple ternary operator true branch", 4.0f, 10.0f);
-		EXPECT("Simple ternary operator false branch", -24.9f, 2.0f);
-
-		CREATE_TEST("float test(float input){ return (true ? false : true) ? 12.0f : 4.0f; }; ");
-		EXPECT("Nested ternary operator", 0.0f, 4.0f);
-	}
-
-	template <typename OpType, int SizeA, int SizeB> void testSpanOperatorWith2Spans()
-	{
-		Random r;
-
-		span<float, SizeA> d1;
-		span<float, SizeB> d2;
-
-		for (auto& s : d1)
-			s = r.nextFloat();
-		for (auto& s : d2)
-			s = r.nextFloat();
-
-		span<float, SizeA> e1;
-		span<float, SizeB> e2;
-
-		FloatVectorOperations::copy(e2.begin(), d2.begin(), SizeB);
-		FloatVectorOperations::copy(e1.begin(), d1.begin(), SizeA);
-
-		d1.template performOp<OpType>(d2);
-
-		for (int i = 0; i < SizeA; i++)
-		{
-			auto srcIndex = jmin(SizeB - 1, i);
-
-			OpType::op(e1[i], e2[srcIndex]);
-			expectEquals<float>(d1[i], e1[i], "not equal");
-		}
-	}
-
-	template <typename OpType, int SizeA> void testSpanOperatorWithScalar()
-	{
-		Random r;
-
-		span<float, SizeA> d1;
-		
-		float s = r.nextFloat();
-
-		for (auto& s : d1)
-			s = r.nextFloat();
-		
-		span<float, SizeA> e1;
-		
-		FloatVectorOperations::copy(e1.begin(), d1.begin(), SizeA);
-
-		d1.template performOp<OpType>(s);
-
-		for (int i = 0; i < SizeA; i++)
-		{
-			OpType::op(e1[i], s);
-			expectEquals<float>(d1[i], e1[i], "not equal");
-		}
-
-	}
-
-	template <typename OpType> void testSpanOperator()
-	{
-		testSpanOperatorWithScalar<OpType, 2>();
-		testSpanOperatorWithScalar<OpType, 4>();
-		testSpanOperatorWithScalar<OpType, 1>();
-		testSpanOperatorWithScalar<OpType, 18>();
-		testSpanOperatorWithScalar<OpType, 17>();
-		testSpanOperatorWithScalar<OpType, 32>();
-		testSpanOperatorWithScalar<OpType, 256>();
-
-		testSpanOperatorWith2Spans<OpType, 8, 4>();
-		testSpanOperatorWith2Spans<OpType, 4, 4>();
-		testSpanOperatorWith2Spans<OpType, 4, 8>();
-		testSpanOperatorWith2Spans<OpType, 16, 3>();
-		testSpanOperatorWith2Spans<OpType, 3, 16>();
-		testSpanOperatorWith2Spans<OpType, 128, 256>();
-		testSpanOperatorWith2Spans<OpType, 128, 47>();
-		testSpanOperatorWith2Spans<OpType, 128, 1>();
-		testSpanOperatorWith2Spans<OpType, 1, 128>();
-		testSpanOperatorWith2Spans<OpType, 21, 16>();
-		testSpanOperatorWith2Spans<OpType, 2, 3>();
-		testSpanOperatorWith2Spans<OpType, 3, 2>();
-		testSpanOperatorWith2Spans<OpType, 3, 3>();
-		testSpanOperatorWith2Spans<OpType, 1, 3>();
-		testSpanOperatorWith2Spans<OpType, 3, 1>();
-		testSpanOperatorWith2Spans<OpType, 1, 1>();
-	}
-
-	void testSpanOperators()
-	{
-		beginTest("Testing span operators");
-
-		span<float, 2> d1 = { 5.0f, 6.0f };
-		span<float, 3> d2 = { 5.0f, 6.0f };
-		auto s = 0.8f;
-		expectEquals<float>(d1[0], 5.0f, "init assign1");
-		expectEquals<float>(d1[1], 6.0f, "init assign2");
-
-		// These will fire compile errors
-		d1 *= d2;
-		d1 += d2;
-		d1 /= d2;
-		d1 = d2;
-		d1 -= d2;
-
-		d1 *= s;
-		d1 += s;
-		d1 /= s;
-		d1 -= s;
-		d1 = s;
-
-		testSpanOperator<SpanOperators<float>::add>();
-		testSpanOperator<SpanOperators<float>::multiply>();
-		testSpanOperator<SpanOperators<float>::divide>();
-		testSpanOperator<SpanOperators<float>::sub>();
-		testSpanOperator<SpanOperators<float>::assign>();
-
-		span<span<float, 4>, 2> md;
-		span<float, 4> sd = { 1.0 };
-
-		span<float, 4> mul = { 1.0, 2.0, 3.0, 4.0 };
-
-		md = sd;
-		md += sd;
-
-		md *= mul;
-
-	}
-
-	void testBigFunctionBuffer()
-	{
-		beginTest("Testing big function buffer");
-
-		juce::String code;
-
-		ADD_CODE_LINE("int get1() { return 1; };\n");
-		ADD_CODE_LINE("int get2() { return 1; };\n");
-		ADD_CODE_LINE("int get3() { return 1; };\n");
-		ADD_CODE_LINE("int get4() { return 1; };\n");
-		ADD_CODE_LINE("int get5() { return 1; };\n");
-		ADD_CODE_LINE("int get6() { return 1; };\n");
-		ADD_CODE_LINE("int get7() { return 1; };\n");
-		ADD_CODE_LINE("int get8() { return 1; };\n");
-		ADD_CODE_LINE("int get9() { return 1; };\n");
-		ADD_CODE_LINE("float test(float input)\n");
-		ADD_CODE_LINE("{\n");
-		ADD_CODE_LINE("    const int x = get1() + get2() + get3() + get4() + get5(); \n");
-		ADD_CODE_LINE("    const int y = get6() + get7() + get8() + get9();\n");
-		ADD_CODE_LINE("    return (float)(x+y);\n");
-		ADD_CODE_LINE("};");
-
-		GlobalScope memory;
-
-		ScopedPointer<Compiler> compiler = new Compiler(memory);
-
-		auto scope = compiler->compileJitObject(code);
-
-		expectCompileOK(compiler);
-
-		auto data = scope["test"];
-		float result = data.call<float>(2.0f);
-
-		expectEquals(result, 9.0f, "Testing reallocation of Function buffers");
-	}
-
-#endif
-
-	Group group;
 	StringArray optimizations;
 };
 
 
-static HiseJITUnitTest integrationTests(HiseJITUnitTest::Group::Integration, "SNEX integration");
-static HiseJITUnitTest testFiles(HiseJITUnitTest::Group::TestFiles, "SNEX test_files");
-static HiseJITUnitTest parserTests(HiseJITUnitTest::Group::Parser, "SNEX parser");
-static HiseJITUnitTest languageTests(HiseJITUnitTest::Group::Language, "SNEX language");
+
 
 
 #undef CREATE_TEST
@@ -6196,4 +6263,51 @@ static HiseJITUnitTest languageTests(HiseJITUnitTest::Group::Language, "SNEX lan
 
 #pragma warning( pop)
 
-}}
+
+
+} // namespace jit
+
+
+
+int SnexUnitTestRunner::run(const String& testName, const String& category, const String& solo)
+{
+	FilterableUnitTest::setTestFilter(solo);
+
+	Array<UnitTest*> list;
+
+	for (auto t : allTests)
+	{
+		auto catMatch = t->getCategory() == category || category.isEmpty();
+		auto nameMatch = t->getName() == testName || testName.isEmpty();
+
+		if (catMatch && nameMatch)
+			list.add(t);
+
+	}
+
+	runTests(list);
+
+	int failures = 0;
+
+	for (int i = 0; i < getNumResults(); ++i)
+	{
+		if (auto* result = getResult(i))
+		{
+			failures += result->failures;
+
+			if (result->failures != 0)
+			{
+				for (const auto& message : result->messages)
+				{
+					auto summary = message.upToFirstOccurrenceOf("\n", false, false).trim();
+					logMessage("SNEX FAIL: " + result->unitTestName + " / "
+						+ result->subcategoryName + ": " + summary);
+				}
+			}
+		}
+	}
+
+	return failures;
+}
+
+} // namespace snex

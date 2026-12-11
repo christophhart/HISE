@@ -268,18 +268,14 @@ def main():
     build_only = "--build-only" in options
     regenerate_index_samples = "--regenerate-index-samples" in options
     use_cdb = "--no-cdb" not in options
-    selections = [option for option in options if option.startswith("--test:") or option == "--parser"]
-    backends = [option for option in options if option.startswith("--backend:")]
-    invalid = [option for option in options if option not in ("--build-only", "--no-cdb",
-                                                     "--regenerate-index-samples")
-               and option not in selections and option not in backends]
+    script_options = {"--build-only", "--no-cdb", "--regenerate-index-samples"}
+    test_options = [option for option in options if option not in script_options]
 
-    if (invalid or len(selections) > 1 or len(backends) > 1
-            or (backends and backends[0] not in ("--backend:JIT", "--backend:interpreter"))
-            or (build_only and (not use_cdb or selections or backends or regenerate_index_samples))):
+    if ((build_only and (not use_cdb or test_options or regenerate_index_samples))
+            or any(not option.startswith("--") for option in test_options)):
         print("Usage: buildandtest.py [--build-only | --no-cdb] [--regenerate-index-samples] "
-              "[--test:test_files|parser|parser_core|diagnostics|integration|language | --parser] "
-              "[--backend:JIT|interpreter]", file=sys.stderr)
+              "[playground --unittest options, e.g. --test:cpp_exporter --solo:testing-xxx]",
+              file=sys.stderr)
         return 2
 
     if sys.platform not in ("win32", "darwin"):
@@ -356,7 +352,7 @@ def main():
         print("Index MIR fixtures regenerated successfully.", flush=True)
 
     print("Running test suite...", flush=True)
-    command = [str(executable), "--unittest", *selections, *backends]
+    command = [str(executable), "--unittest", *test_options]
     if use_cdb:
         command = [cdb, "-c", 'sxe -c ".exr -1; .ecxr; kb 40; q" av; g', *command]
 
@@ -400,7 +396,14 @@ def main():
         report_test_failure(output)
         return test.returncode or 1
 
-    print("Debug build succeeded. SNEX unit tests passed.")
+    count = re.search(r"Number of test results:\s*(\d+)", output)
+    if count is None or int(count.group(1)) == 0:
+        print("SNEX unit tests produced no test results.")
+        report_test_failure(output)
+        return 1
+
+    num_cases = int(count.group(1))
+    print(f"Debug build succeeded. {num_cases} SNEX test case{'s' if num_cases != 1 else ''} passed.")
     return 0
 
 

@@ -708,10 +708,41 @@ public:
 
         if ((commandLine.startsWith("--unittest")))
         {
-            auto backend = commandLine.fromFirstOccurrenceOf("--backend:", false, false)
-                .upToFirstOccurrenceOf(" ", false, false).trim();
+            auto tokens = StringArray::fromTokens(commandLine, " \t\r\n", "\"'");
 
-            if (commandLine.contains("--backend:"))
+            std::map<String, String> args;
+
+            for (auto t : tokens)
+            {
+                auto key = t.upToFirstOccurrenceOf(":", false, false).trim().trimCharactersAtStart("-").toLowerCase();
+                auto value = t.fromFirstOccurrenceOf(":", false, false).trim();
+
+                if (key.isNotEmpty() && value.isNotEmpty())
+                    args[key] = value;
+            }
+             
+            auto backend = args["backend"];
+
+            auto oarg = args["o"];
+            StringArray optimizations;
+
+            if (oarg == "O1")
+            {
+                optimizations = OptimizationIds::Helpers::getDefaultIds();
+            }
+            else if (oarg == "O2" || oarg == "O3")
+            {
+                optimizations = OptimizationIds::Helpers::getAllIds();
+            }
+            else
+            {
+                optimizations = StringArray::fromTokens(oarg, ",", "");
+            }
+
+            optimizations.removeDuplicates(false);
+            optimizations.removeEmptyStrings();
+
+            if (backend.isNotEmpty())
             {
                 if (backend != "JIT" && backend != "interpreter")
                 {
@@ -723,6 +754,39 @@ public:
                 snex::jit::Compiler::testBackendOverride = { true, backend == "interpreter" };
             }
 
+            auto test = args["test"];
+            auto category = args["category"];
+            auto solo = args["solo"];
+            
+            log("Optimizations: " + optimizations.joinIntoString(";"));
+
+            snex::SnexUnitTestRunner snexRunner(optimizations);
+            
+
+            auto failures = snexRunner.run(test, category, solo);
+
+            if (snexRunner.getNumResults() == 0)
+            {
+                setApplicationReturnValue(2);
+                throwErrorAndQuit("FAILED!! No tests have been run. Check the filter args");
+                return;
+            }
+            
+            String resultMessage;
+            resultMessage << "Number of test results: " << snexRunner.getNumResults();
+
+            if (failures != 0)
+            {
+                resultMessage << " FAILED!! " << failures << " assertions failed";
+                setApplicationReturnValue(2);
+            }
+            
+            throwErrorAndQuit(resultMessage);
+            return;
+
+
+
+#if 0 // REENABLE AFTER REDESIGN
             snex::interpreter::Engine::setEnableIndexShortcut();
             runner.setAssertOnFailure(false);
             runner.setPassesAreLogged(false);
@@ -800,6 +864,7 @@ public:
 
             throwErrorAndQuit(resultMessage);
             return;
+#endif
         }
 
 		

@@ -37,10 +37,10 @@ namespace mir_runtime
 using namespace juce;
 using namespace hise;
 
-class PortableLoweringTransportTests : public UnitTest
+class PortableLoweringTransportTests : public jit::FilterableUnitTest
 {
 public:
-	PortableLoweringTransportTests() : UnitTest("Shared lowering AST transport", "snex") {}
+	PortableLoweringTransportTests() : FilterableUnitTest("portable_lowering_transport", "snex_portable") {}
 
 	void runTest() override
 	{
@@ -48,7 +48,8 @@ public:
 		 *  Scenario: Round-trip the resolved AST and all descriptor tables through production LINP.
 		 *  Expected: The existing lowerer emits identical MIR, without a portable feature conversion.
 		 */
-		beginTest("Resolved AST round-trip preserves shared lowering");
+		if (shouldRunTest("Resolved AST round-trip preserves shared lowering"))
+		{
 		const StringArray sources{"span<int, 3> values = {1, 2, 3}; int test(int x) { int sum = 0; "
 		                          "for(auto& value: values) sum += value; return sum + x; }",
 		                          "int helper(int& value) { value += 2; return value; } "
@@ -101,12 +102,14 @@ public:
 			if (result.wasOk())
 				expectEquals(descriptorRoundTrip.getMirText(), original.getMirText());
 		}
+		}
 
 		/** Setup: A bounded shared-tree transport and sentinel output values.
 		 *  Scenario: Supply unknown names, process-pointer properties and malformed framing.
 		 *  Expected: Transport rejects them without interning unknown names or mutating output on failure.
 		 */
-		beginTest("Closed transport vocabulary and failure preservation");
+		if (shouldRunTest("Closed transport vocabulary and failure preservation"))
+		{
 		mir::LoweringInput wireInput, decoded;
 		ValueTree root("SyntaxTree");
 		wireInput.ast = root;
@@ -150,8 +153,11 @@ public:
 		expect(!decoded.ast.getChild(0).hasProperty("FuncPointer"));
 		expect(!mir::MirVocabularyHelpers::isNodeName("Call"));
 		expect(mir::MirVocabularyHelpers::isNodeName("Loop"));
+		}
 
-		beginTest("Descriptor transport failures never replace the caller's input");
+		if (shouldRunTest("Descriptor transport failures never replace the caller's input"))
+		{
+		MemoryBlock bytes;
 		mir::LoweringInput empty, preserved;
 		empty.ast = ValueTree("SyntaxTree");
 		preserved.ast = ValueTree("Noop");
@@ -183,10 +189,9 @@ public:
 		empty.initialisers["raw"].add(pointer);
 		expect(PortableAst::encodeLoweringInput(empty, bytes).failed());
 		expect(bytes == goodBytes);
+		}
 	}
 };
-
-static PortableLoweringTransportTests portableLoweringTransportTests;
 
 } // namespace mir_runtime
 } // namespace snex

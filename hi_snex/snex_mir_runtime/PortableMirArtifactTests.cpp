@@ -37,10 +37,10 @@ namespace mir_runtime
 using namespace juce;
 using namespace hise;
 
-class PortableMirArtifactTests : public UnitTest
+class PortableMirArtifactTests : public jit::FilterableUnitTest
 {
 public:
-	PortableMirArtifactTests() : UnitTest("Portable MIR artifact codec", "snex") {}
+	PortableMirArtifactTests() : FilterableUnitTest("portable_mir_artifact", "snex_portable") {}
 
 	void runTest() override
 	{
@@ -48,21 +48,28 @@ public:
 		 *  Scenario: Round trip and mutate the encoded artifact.
 		 *  Expected: Exact metadata and payload survive; corrupt, oversized, and truncated files fail.
 		 */
-		beginTest("SNOB header and zstd round trip");
+		PortableMirArtifact::Metadata m;
+		MemoryBlock raw, encoded;
+		auto makeFixture = [&]()
+		{
+			m = {};
+			encoded.reset();
+			m.sourceHash = PortableMirArtifact::hashSource("int test(int x) { return x; }");
+			m.optimizations = {"ConstantFolding", "NoDebugCalls"};
+			m.includedLibraries = {"math", "core"};
+			m.nodes.push_back({"core::gain<1>"});
+			m.nativeImports.add("core_gain_1__reset_v");
+			m.functions.push_back({"test", "i64(i64)", "int(int)", "test_ii"});
+			m.numChannels = 2;
+			raw = MemoryBlock("AST codec bytes", 15);
+			return PortableMirArtifact::write(m, raw, encoded);
+		};
+
+		if (shouldRunTest("SNOB header and zstd round trip"))
+		{
 		expectEquals(PortableMirArtifact::hashSource("abc"),
 		             String("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
-		PortableMirArtifact::Metadata m;
-		m.sourceHash = PortableMirArtifact::hashSource("int test(int x) { return x; }");
-		m.optimizations = {"ConstantFolding", "NoDebugCalls"};
-		m.includedLibraries = {"math", "core"};
-		m.nodes.push_back({"core::gain<1>"});
-		m.nativeImports.add("core_gain_1__reset_v");
-		m.functions.push_back({"test", "i64(i64)", "int(int)", "test_ii"});
-		m.numChannels = 2;
-
-		MemoryBlock raw("AST codec bytes", 15), encoded;
-		const auto result = PortableMirArtifact::write(m, raw, encoded);
-
+		auto result = makeFixture();
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
@@ -83,12 +90,18 @@ public:
 		expectEquals(decoded.nativeImports[0], m.nativeImports[0]);
 		expectEquals(decoded.functions[0].mirSignature, m.functions[0].mirSignature);
 		expectEquals(decoded.functions[0].abiSignature, m.functions[0].abiSignature);
+		}
 
 		/** Setup: A finite stream and streams reporting stale, unknown, or oversized lengths.
 		 *  Scenario: Snapshot the artifact without trusting a prior filesystem size check.
 		 *  Expected: Bounded reads succeed; growing/oversized inputs fail without replacing output.
 		 */
-		beginTest("Bounded artifact input snapshots");
+		if (shouldRunTest("Bounded artifact input snapshots"))
+		{
+		auto result = makeFixture();
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed())
+			return;
 		MemoryInputStream input(encoded, false);
 		MemoryBlock snapshot;
 
@@ -121,8 +134,20 @@ public:
 
 		expect(PortableMirArtifact::readStream(unknown, snapshot).failed());
 		expect(snapshot == encoded);
+		}
 
-		beginTest("SNOB bounds and integrity checks");
+		if (shouldRunTest("SNOB bounds and integrity checks"))
+		{
+		auto result = makeFixture();
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed())
+			return;
+		PortableMirArtifact::Metadata decoded;
+		MemoryBlock restored;
+		result = PortableMirArtifact::read(encoded, decoded, restored);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed())
+			return;
 		MemoryBlock oldFormat(encoded);
 
 		static_cast<uint8*>(oldFormat.getData())[4] = 1;
@@ -148,10 +173,9 @@ public:
 		damaged = encoded;
 		static_cast<uint8*>(damaged.getData())[4] = 3; // unsupported artifact version
 		expect(PortableMirArtifact::read(damaged, decoded, restored).failed());
+		}
 	}
 };
-
-static PortableMirArtifactTests portableMirArtifactTests;
 
 } // namespace mir_runtime
 } // namespace snex

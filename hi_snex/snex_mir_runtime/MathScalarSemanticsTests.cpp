@@ -37,10 +37,10 @@ namespace mir_runtime
 using namespace juce;
 using namespace hise;
 
-class MathScalarSemanticsTests : public UnitTest
+class MathScalarSemanticsTests : public jit::FilterableUnitTest
 {
 public:
-	MathScalarSemanticsTests() : UnitTest("Scalar Math sign and abs semantics", "snex") {}
+	MathScalarSemanticsTests() : FilterableUnitTest("scalar_math_semantics", "snex_portable") {}
 
 	void runTest() override
 	{
@@ -84,8 +84,9 @@ private:
 		for (bool interpreter : {false, true})
 			for (bool inlining : {false, true})
 			{
-				beginTest(name + (interpreter ? " interpreter" : " JIT") +
-				          (inlining ? " high-level min/max/range" : " native min/max/range fallback"));
+				if (!shouldRunTest(name + (interpreter ? " interpreter" : " JIT") +
+				          (inlining ? " high-level min/max/range" : " native min/max/range fallback")))
+					continue;
 				jit::GlobalScope scope;
 
 				scope.clearOptimizations();
@@ -144,8 +145,9 @@ private:
 		for (bool interpreter : {false, true})
 			for (bool inlining : {false, true})
 			{
-				beginTest(name + (interpreter ? " interpreter" : " JIT") +
-				          (inlining ? " high-level wrap" : " native wrap fallback"));
+				if (!shouldRunTest(name + (interpreter ? " interpreter" : " JIT") +
+				          (inlining ? " high-level wrap" : " native wrap fallback")))
+					continue;
 				jit::GlobalScope scope;
 
 				scope.clearOptimizations();
@@ -186,7 +188,7 @@ private:
 		 *  Scenario: Evaluate signs, zeros, infinities, NaNs, subnormals and finite extremes.
 		 *  Expected: sign follows Math.sign and abs follows std::fabs, including sign bits.
 		 */
-		beginTest(name + " native sign/abs edge cases");
+		const bool runNative = shouldRunTest(name + " native sign/abs edge cases");
 		const T infinity = std::numeric_limits<T>::infinity();
 		const T nan = std::numeric_limits<T>::quiet_NaN();
 		const T inputs[] = {T(0),
@@ -204,6 +206,7 @@ private:
 		                    std::numeric_limits<T>::max(),
 		                    std::numeric_limits<T>::lowest()};
 
+		if (runNative)
 		for (T input : inputs)
 		{
 			T expectedSign = input > T(0) ? T(1) : input < T(0) ? T(-1) : input;
@@ -214,7 +217,8 @@ private:
 
 		for (bool interpreter : {false, true})
 		{
-			beginTest(name + (interpreter ? " interpreter" : " JIT") + " sign/abs edge cases");
+			if (!shouldRunTest(name + (interpreter ? " interpreter" : " JIT") + " sign/abs edge cases"))
+				continue;
 			jit::GlobalScope scope;
 			jit::Compiler compiler(scope);
 
@@ -240,6 +244,5 @@ private:
 	}
 };
 
-static MathScalarSemanticsTests mathScalarSemanticsTests;
 } // namespace mir_runtime
 } // namespace snex

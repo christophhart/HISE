@@ -189,31 +189,24 @@ To run the tests without CDB so debug assertions can be reported by the test run
 python tools/snex_playground/buildandtest.py --no-cdb
 ```
 
-Select a smaller SNEX test group without running the entire suite:
+The script passes test options directly to the playground executable. Select a
+registered test class, category, or matching subtest:
 
 ```text
-python tools/snex_playground/buildandtest.py --test:test_files
-python tools/snex_playground/buildandtest.py --test:parser
-python tools/snex_playground/buildandtest.py --test:integration
-python tools/snex_playground/buildandtest.py --test:language
+python tools/snex_playground/buildandtest.py --test:cpp_exporter
+python tools/snex_playground/buildandtest.py --test:snex_diagnostics
+python tools/snex_playground/buildandtest.py --test:snex_complex_tests --solo:callable-wrapper-usage-count
+python tools/snex_playground/buildandtest.py --category:snex_portable
+python tools/snex_playground/buildandtest.py --test:index_catalog_parity --solo:wrapped-integer-span-static-false
 ```
 
-The `integration` group also runs `Production portable SNEX parity`, including
-instance-owned callback binding checks.
-
-Pass `--no-cdb` alongside a group if desired. Use `--backend:JIT` or
-`--backend:interpreter` to override the default backend for newly created
-compilers, for example `python tools/snex_playground/buildandtest.py
---no-cdb --test:integration --backend:JIT`. Tests that explicitly select a
-backend or compare both backends retain that behavior; this is not an
-exclusive-backend filter.
-
-The playground executable also accepts
-`--unittest --test:test_files`, `--unittest --test:parser` (or `--unittest --parser`),
-`--unittest --test:integration`, and `--unittest --test:language`. Without a selector,
-`--unittest` runs every SNEX test. The parser group includes the diagnostic parser tests;
-`--test:parser_core` and `--test:diagnostics` select those two tests separately.
-`test_files` includes the file-based and interpreter safety tests.
+Pass `--no-cdb` alongside these options if desired. `--backend:JIT` and
+`--backend:interpreter` override the default backend for newly created compilers;
+tests that explicitly compare backends retain their own selection. The new
+runner registers the migrated SNEX tests, including the file-based, complex,
+and portable-runtime classes. A filtered complex-test run can isolate individual
+cases; the unfiltered complex class still exposes the existing channel-mask
+failure in the SnexSession tests.
 
 On Windows, use the default CDB mode when investigating hard crashes; without a debugger, a crash will not include a stack trace. On macOS, use Xcode or LLDB separately if a stack trace is needed. An assertion followed by invalid execution can still crash without a debugger.
 

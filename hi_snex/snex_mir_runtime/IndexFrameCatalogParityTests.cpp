@@ -37,10 +37,10 @@ namespace mir_runtime
 using namespace juce;
 using namespace hise;
 
-class IndexFrameCatalogParityTests : public UnitTest
+class IndexFrameCatalogParityTests : public jit::FilterableUnitTest
 {
 public:
-	IndexFrameCatalogParityTests() : UnitTest("Sampled frame interpolation parity", "snex") {}
+	IndexFrameCatalogParityTests() : FilterableUnitTest("index_frame_catalog_parity", "snex_index") {}
 
 	void runTest() override
 	{
@@ -49,15 +49,20 @@ public:
 		 *  Expected: Every logical lane matches native C++ bitwise, with intact output guards and no fallback.
 		 */
 		instantiations = comparisons = 0;
+		if (!hasTestFilter())
+			shouldRunTest("Frame catalog contains 48 configurations");
 		auto executable = File::getSpecialLocation(File::currentExecutableFile);
 		auto root = File(executable.getFullPathName().upToFirstOccurrenceOf("snex_playground", true, true));
 		directory = root.getChildFile("index_samples/generated");
 		auto catalog = JSON::parse(directory.getChildFile("catalog.json"));
 		auto* entries = catalog.getProperty("entries", {}).getDynamicObject();
 
-		expect(entries != nullptr);
 		if (entries == nullptr)
+		{
+			if (!hasTestFilter())
+				expect(false, "Generate the full index catalog first");
 			return;
+		}
 		int cases = 0;
 
 		for (const auto& property : entries->getProperties())
@@ -65,7 +70,8 @@ public:
 			const auto& entry = property.value;
 			if (!(bool)entry["aggregate_interpolation"])
 				continue;
-			beginTest(property.name.toString());
+			if (!shouldRunTest(property.name.toString()))
+				continue;
 			jit::GlobalScope scope;
 
 			scope.addOptimization(jit::OptimizationIds::Inlining);
@@ -118,9 +124,12 @@ public:
 			++cases;
 		}
 
-		expectEquals(cases, 48);
-		expectEquals(instantiations, 336);
-		expectEquals(comparisons, 4519776);
+		if (!hasTestFilter())
+		{
+			expectEquals(cases, 48);
+			expectEquals(instantiations, 336);
+			expectEquals(comparisons, 4519776);
+		}
 		logMessage("Frame helpers: " + String(instantiations) + " instantiations, " + String(comparisons) +
 		           " bitwise lane comparisons");
 	}
@@ -282,6 +291,5 @@ private:
 	int instantiations = 0, comparisons = 0;
 };
 
-static IndexFrameCatalogParityTests indexFrameCatalogParityTests;
 } // namespace mir_runtime
 } // namespace snex
