@@ -255,6 +255,7 @@ SnexPlayground::SnexPlayground(ui::WorkbenchData* data, bool isTestMode) :
 
 void SnexPlayground::compileWithSession()
 {
+#if HI_RUN_UNIT_TESTS
 	if (!testMode)
 		return;
 
@@ -308,6 +309,7 @@ void SnexPlayground::compileWithSession()
 	{
 		resultLabel.setText(result.wasOk() ? "Session compile OK" : result.getErrorMessage(), dontSendNotification);
 	}
+#endif
 }
 
 SnexPlayground::~SnexPlayground()
@@ -695,6 +697,8 @@ static void addToSubMenu(File currentFile, Array<File>& addedFiles, PopupMenu& m
 
 void SnexPlayground::mouseDown(const MouseEvent& event)
 {
+	ignoreUnused(event);
+#if HI_RUN_UNIT_TESTS
 	if (testMode && event.getMouseDownX() < 50)
 	{
 		hise::PopupLookAndFeel claf;
@@ -777,6 +781,7 @@ void SnexPlayground::mouseDown(const MouseEvent& event)
 			getWorkbench()->setCodeProvider(testProvider, sendNotification);
 		}
 	}
+#endif
 }
 
 bool SnexPlayground::keyPressed(const KeyPress& k)
@@ -898,11 +903,14 @@ String SnexPlayground::TestCodeProvider::loadCode() const
 
 bool SnexPlayground::TestCodeProvider::saveCode(const String& s)
 {
+	ignoreUnused(s);
+#if HI_RUN_UNIT_TESTS
 	if (parent.saveTest)
 	{
 		JitFileTestCase newTest(parent.getGlobalScope(), s);
 		f = newTest.save();
 	}
+#endif
 
 	return true;
 }
@@ -1217,6 +1225,7 @@ CodeEditorComponent::ColourScheme AssemblyTokeniser::getDefaultColourScheme()
 			ed.tokenCollection->signalRebuild();
 	}
 
+#if HI_RUN_UNIT_TESTS
 	snex::ui::WorkbenchData::CompileResult TestCompileThread::compile(const String& s)
 	{
 		lastTest = new JitFileTestCase(getParent()->getGlobalScope(), s);
@@ -1269,6 +1278,7 @@ CodeEditorComponent::ColourScheme AssemblyTokeniser::getDefaultColourScheme()
 #endif
 		}
 	}
+#endif
 }
 }
 

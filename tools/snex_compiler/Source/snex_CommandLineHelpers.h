@@ -101,21 +101,21 @@ struct AudioCallbackSimulator : public ProcessorBase,
 			{
 				for (const auto obj : *list.getArray())
 				{
-					auto isParameter = obj["type"].toString() == "parameter";
+					auto isParameter = obj["Type"].toString() == "Parameter";
 
 					if (isParameter)
 					{
 						ParameterEvent p;
-						p.parameterIndex = (int)obj["index"];
-						p.timestamp = (int)obj["timestamp"];
-						p.value = (double)obj["value"];
+						p.parameterIndex = (int)obj["Index"];
+						p.timestamp = (int)obj["Timestamp"];
+						p.value = (double)obj["Value"];
 
 						eventList.add(Event(p));
 					}
 					else
 					{
-						// soon...
-						jassertfalse;
+						auto he = HiseEvent::createFromJSON(obj);
+						eventList.add(Event(he));
 					}
 				}
 			}

@@ -275,6 +275,7 @@ void ui::WorkbenchManager::handleAsyncUpdate()
 
 void ui::ValueTreeCodeProvider::timerCallback()
 {
+#if HI_RUN_UNIT_TESTS
 	auto f = snex::JitFileTestCase::getTestFileDirectory().getChildFile("node.xml");
 
 	if (auto xml = XmlDocument::parse(f))
@@ -288,6 +289,7 @@ void ui::ValueTreeCodeProvider::timerCallback()
 			getParent()->triggerRecompile();
 		}
 	}
+#endif
 }
 
 juce::Identifier ui::ValueTreeCodeProvider::getInstanceId() const
@@ -343,8 +345,10 @@ juce::var ui::WorkbenchData::TestData::toJSON() const
 
 	Array<var> eventList;
 
+#if HI_RUN_UNIT_TESTS
 	for (auto e : hiseEvents)
 		eventList.add(JitFileTestCase::getJSONData(e));
+#endif
 
 	Array<var> parameterList;
 
@@ -406,7 +410,9 @@ bool ui::WorkbenchData::TestData::fromJSON(const var& jsonData, NotificationType
 			testInputFile = File(o.getWithDefault(TestDataIds::InputFile, ""));
 			testOutputFile = File(o.getWithDefault(TestDataIds::OutputFile, ""));
 
+#if HI_RUN_UNIT_TESTS
 			auto e = o.getWithDefault(TestDataIds::HiseEvents, var());
+#endif
 			auto p = o.getWithDefault(TestDataIds::ParameterEvents, var());
 
 			ExternalData::forEachType([&](ExternalData::DataType t)
@@ -441,11 +447,13 @@ bool ui::WorkbenchData::TestData::fromJSON(const var& jsonData, NotificationType
 				}
 			});
 
+#if HI_RUN_UNIT_TESTS
 			if (auto eList = e.getArray())
 			{
 				for (auto ev : *eList)
 					hiseEvents.addEvent(JitFileTestCase::parseHiseEvent(ev));
 			}
+#endif
 
 			if (auto pList = p.getArray())
 			{

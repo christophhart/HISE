@@ -62,21 +62,32 @@ struct JitFileTestCase::Helpers
 		return getTestFileDirectory().getChildFile("wave_files").getChildFile(filename);
 	}
 
-	static Result testAssemblyLoopCount(const String& assemblyCode, int expectedLoopCount)
+	static Result testAssemblyLoopCount(const String& assemblyCode, const ValueTree& ast, int expectedLoopCount)
 	{
 		if (expectedLoopCount == -1)
 			return Result::ok();
 
 		int numFound = 0;
 
+#if SNEX_MIR_BACKEND
+		// MIR text uses labels and branches, so count loops in the optimized AST instead.
+		std::function<void(const ValueTree&)> countLoops = [&](const ValueTree& node)
+		{
+			if (node.hasType("Loop"))
+				++numFound;
+
+			for (auto child : node)
+				countLoops(child);
+		};
+		countLoops(ast);
+#else
 		for (int i = 0; i < assemblyCode.length(); i++)
 		{
 			static const String l("loop {");
 			if (assemblyCode.substring(i, i + l.length()) == l)
-			{
-				numFound++;
-			}
+				++numFound;
 		}
+#endif
 
 		if (numFound != expectedLoopCount)
 		{
@@ -442,7 +453,7 @@ juce::Result JitFileTestCase::compileWithoutTesting(bool dumpBeforeTest /*= fals
 			if (r.failed())
 				return r;
 
-			auto r = Helpers::testAssemblyLoopCount(assembly, expectedLoopCount);
+			auto r = Helpers::testAssemblyLoopCount(assembly, c.getAST(), expectedLoopCount);
 			if (r.failed() && !memory.getOptimizationPassList().contains(OptimizationIds::AutoVectorisation))
 			{
 				if (t != nullptr)
@@ -497,7 +508,7 @@ juce::Result JitFileTestCase::testAfterCompilation(bool dumpBeforeTest /*= false
 
 		cpuUsage = delta / calculatedSeconds;
 
-		auto r = Helpers::testAssemblyLoopCount(assembly, expectedLoopCount);
+		auto r = Helpers::testAssemblyLoopCount(assembly, c.getAST(), expectedLoopCount);
 		if (r.failed() && !memory.getOptimizationPassList().contains(OptimizationIds::AutoVectorisation))
 			return r;
 

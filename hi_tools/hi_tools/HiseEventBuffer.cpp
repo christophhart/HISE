@@ -1,3 +1,4 @@
+#include "HiseEventBuffer.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -255,6 +256,40 @@ HiseEvent HiseEvent::createTimerEvent(uint8 timerIndex, int offset)
 	e.setArtificial();
 	e.setTimeStamp(offset);
 
+	return e;
+}
+
+HiseEvent HiseEvent::createFromJSON(const var& jsonObject)
+{
+	HiseEvent e;
+
+	auto t = jsonObject["Type"].toString();
+
+	for (int i = (int)HiseEvent::Type::NoteOn; i <= (int)HiseEvent::Type::AllNotesOff; i++)
+	{
+		if (getTypeString((Type)i) == t)
+		{
+			e.setType((Type)i);
+			break;
+		}
+	}
+
+	auto v2mv = [&](const Identifier& id, uint8 defaultValue) -> uint8
+	{
+		if (!jsonObject.hasProperty(id))
+			return defaultValue;
+
+		auto intValue = (int)jsonObject[id];
+		return jlimit<uint8>(0, 128, (uint8)intValue);
+	};
+
+	e.setChannel(v2mv("Channel", 1));
+	e.setNoteNumber(v2mv("Number", 64));
+	e.setVelocity(v2mv("Value", 127));
+	e.setTimeStamp((int)jsonObject["Timestamp"]);
+	e.setEventId((int)jsonObject["EventId"]);
+	e.ignoreEvent((bool)jsonObject["Ignored"]);
+	
 	return e;
 }
 

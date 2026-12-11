@@ -307,6 +307,7 @@ protected:
 };
 
 
+#if HI_RUN_UNIT_TESTS
 class TestCompileThread : public BackgroundCompileThread
 {
 public:
@@ -367,7 +368,7 @@ private:
 
 	ScopedPointer<JitFileTestCase> lastTest;
 };
-
+#endif
 
 class JitNodeCompileThread : public BackgroundCompileThread
 {

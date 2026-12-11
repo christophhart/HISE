@@ -8104,6 +8104,8 @@ ScriptingObjects::ScriptSnexObject::ScriptSnexObject(ProcessorWithScriptingConte
 
 	SnexCallableObjectBase::CreateData cd;
 	cd.owner = jp;
+	instanceId = snex::Types::Helpers::getValidCppVariableName(instanceId_);
+	baseLocation.uri = filename;
 
 #if USE_BACKEND
 	cd.rootDirectory = p->getMainController_()->getActiveFileHandler()->getSubDirectory(FileHandlerBase::SubDirectories::Scripts);
@@ -8111,11 +8113,10 @@ ScriptingObjects::ScriptSnexObject::ScriptSnexObject(ProcessorWithScriptingConte
 	baseLocation.processorId = jp->getUriProcessorId();
 	baseLocation = baseLocation.withSubId(instanceId);
 	baseLocation.uri = cd.rootDirectory.getChildFile(filename).getFullPathName();
-
 #endif
 
-	instanceId = snex::Types::Helpers::getValidCppVariableName(instanceId_);
-	setObject(f->create(cd.withUri(filename).withInstanceId(instanceId)));
+	cd.url = { instanceId, baseLocation };
+	setObject(f->create(cd));
 
 	if (obj != nullptr)
 		obj->clearRuntimeCallables();

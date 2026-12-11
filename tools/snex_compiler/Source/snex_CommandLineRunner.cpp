@@ -70,6 +70,8 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::WrapNodeClass] = ArgMode::Optional;
 		d.options[Options::ChannelCount] = ArgMode::Optional;
 		d.options[Options::Optimizations] = ArgMode::Optional;
+		d.options[Options::DumpMir] = ArgMode::Optional;
+		d.options[Options::DumpAst] = ArgMode::Optional;
 		break;
 	case Action::Run:
 		d.modeName = "run";
@@ -153,6 +155,10 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 		return { o, "--poly", "Enables polyphonic processing." };
 	case Options::WrapNodeClass:
 		return { o, "--wrap-node", "Wraps a voice-templated node class definition into callable root functions." };
+	case Options::DumpMir:
+		return { o, "--dump-mir", "Prints the MIR text regenerated from the compiled .snob artifact." };
+	case Options::DumpAst:
+		return { o, "--dump-ast", "Prints the lowered AST stored in the compiled .snob artifact as XML." };
 	case Options::Profile:
 		return { o, "--profile", "Enables profiling of the function call / process callback including average & max runtime durations" };
 	case Options::WorkingDirectory:
@@ -480,9 +486,67 @@ int CommandLineRunner::compile()
 	if (auto snobObject = dynamic_cast<mir_runtime::PortableMirSnexObject*>(c->selectedBackend.get()))
 	{
 		auto data = snobObject->getSnobData();
-		outputFile.replaceWithData(data.getData(), data.getSize());
+		if (!outputFile.replaceWithData(data.getData(), data.getSize()))
+		{
+			logError("Cannot write output file: " + outputFile.getFullPathName());
+			return 1;
+		}
+
 		logMessage("Output file: " + outputFile.getFullPathName() + " - wrote " + String(data.getSize()) + " bytes");
-		return validateInternal(outputFile);
+
+		String astText, mirText;
+		if (hasOption(Options::DumpMir) || hasOption(Options::DumpAst))
+		{
+			mir_runtime::PortableMirArtifact::Metadata artifactMetadata;
+			MemoryBlock payload;
+			if (auto result = mir_runtime::PortableMirArtifact::read(data, artifactMetadata, payload); result.failed())
+			{
+				logError(result.getErrorMessage());
+				return 1;
+			}
+
+			mir::LoweringInput input;
+			if (auto result = mir_runtime::PortableAst::decodeLoweringInput(payload, input); result.failed())
+			{
+				logError(result.getErrorMessage());
+				return 1;
+			}
+
+			if (hasOption(Options::DumpAst))
+				astText = input.ast.toXmlString();
+
+			if (hasOption(Options::DumpMir))
+			{
+				mir_runtime::PortableMirArtifact::Metadata derivedMetadata;
+				if (auto result = mir_runtime::PortableAst::lower(input, derivedMetadata, mirText); result.failed())
+				{
+					logError(result.getErrorMessage());
+					return 1;
+				}
+			}
+
+		}
+
+		auto validationResult = validateInternal(outputFile);
+		if (validationResult != 0)
+			return validationResult;
+
+		if (hasOption(Options::Agent))
+		{
+			if (hasOption(Options::DumpAst))
+				output->setProperty("ast", astText);
+			if (hasOption(Options::DumpMir))
+				output->setProperty("mir", mirText);
+		}
+		else
+		{
+			if (hasOption(Options::DumpAst))
+				logMessage("AST:\n" + astText);
+			if (hasOption(Options::DumpMir))
+				logMessage("MIR:\n" + mirText);
+		}
+
+		return validationResult;
 	}
 
 	return errorCode;

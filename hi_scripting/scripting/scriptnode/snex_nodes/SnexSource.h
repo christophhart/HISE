@@ -706,7 +706,7 @@ public:
 			}
 
 			if(parentNode != nullptr)
-				wb->getGlobalScope().setPolyphonic(parentNode->getRootNetwork()->isPolyphonic());
+				wb->getGlobalScope().setPolyphonic(parentNode->getRootNetwork()->isPolyphonic(), true);
 
 			wb->addListener(this);
 			wb->triggerRecompile();

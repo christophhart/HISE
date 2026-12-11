@@ -406,7 +406,7 @@ var PortableMirArtifact::CallbackRequirement::toJSON() const
 	DynamicObject::Ptr obj = new DynamicObject();
 	obj->setProperty("id", id);
 	obj->setProperty("signature", signature);
-	return var(obj);
+	return var(obj.get());
 }
 
 var PortableMirArtifact::ExportedFunction::toJSON() const
@@ -414,7 +414,7 @@ var PortableMirArtifact::ExportedFunction::toJSON() const
 	DynamicObject::Ptr obj = new DynamicObject();
 	obj->setProperty("id", id);
 	obj->setProperty("signature", abiSignature);
-	return var(obj);
+	return var(obj.get());
 }
 
 } // namespace mir_runtime

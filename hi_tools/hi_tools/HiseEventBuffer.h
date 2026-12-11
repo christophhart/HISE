@@ -250,6 +250,9 @@ public:
 	*/
 	static HiseEvent createTimerEvent(uint8 timerIndex, int offset);
 
+	/** Creates a HiseEvent from a JSON object. */
+	static HiseEvent createFromJSON(const var& jsonObject);
+
 	/** This is a less strict comparison that does not take the event ID and the timestamp into account. */
 	bool matchesMidiData(const HiseEvent& other) const;
 

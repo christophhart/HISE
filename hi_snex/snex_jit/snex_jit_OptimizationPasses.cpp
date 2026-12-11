@@ -1256,16 +1256,6 @@ bool LoopOptimiser::unroll(BaseCompiler* c, BaseScope* s, Operations::Loop* l)
 
 			jassert(iteratorSymbol.resolved);
 
-			cb->forEachRecursive([this, c, s](Ptr f)
-			{
-				if (auto sl = as<Operations::Loop>(f))
-				{
-					unroll(c, s, sl);
-				}
-
-				return false;
-			}, Operations::IterationType::NoChildInlineFunctionBlocks);
-
 			lp->addStatement(cb);
 
 			if (l->evaluateIteratorStore())
@@ -1279,8 +1269,9 @@ bool LoopOptimiser::unroll(BaseCompiler* c, BaseScope* s, Operations::Loop* l)
 			}
 		}
 
-        SyntaxTreeInlineData::processUpToCurrentPass(l, lp);
-        
+		// Reprocess copied blocks so nested loops acquire their compiler state before unrolling.
+		SyntaxTreeInlineData::processUpToCurrentPass(l, lp);
+
 		replaceExpression(l, lp);
         
 		l->parent = nullptr;

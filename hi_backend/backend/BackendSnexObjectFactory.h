@@ -97,8 +97,8 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 
 			UriLocation bl;
 			bl.processorId << jp->getUriProcessorId();
-			bl.uri = cd.rootDirectory.getChildFile(cd.uri).getFullPathName();
-			return bl.withSubId(cd.instanceId);
+			bl.uri = cd.rootDirectory.getChildFile(cd.getUri()).getFullPathName();
+			return bl.withSubId(cd.getInstanceId());
 		}
 
 		static SnexCallableObjectBase::Ptr create(const CreateData& cd)
@@ -126,8 +126,7 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 
 		BackendSnexObject(const CreateData& cd) :
 			ControlledObject(dynamic_cast<Processor*>(cd.owner)->getMainController()),
-			SnexSession(getLocation(cd).processorId,
-				std::unique_ptr<CodeProvider>(new BackendCodeProvider(getMainController(), getLocation(cd))))
+			SnexSession(cd, std::unique_ptr<CodeProvider>(new BackendCodeProvider(getMainController(), getLocation(cd))))
 		{
 			auto jp = dynamic_cast<JavascriptProcessor*>(cd.owner);
 			setExternalDataHolder(jp);

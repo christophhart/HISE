@@ -929,6 +929,7 @@ TestDataComponent::Item::Item(WorkbenchData::TestData& d, int i, bool isParamete
 	}
 	else
 	{
+#if HI_RUN_UNIT_TESTS
 		auto e = d.getTestHiseEvent(index);
 		obj = JitFileTestCase::getJSONData(e);
 
@@ -969,6 +970,7 @@ TestDataComponent::Item::Item(WorkbenchData::TestData& d, int i, bool isParamete
 		channelEditor.onChange = BIND_MEMBER_FUNCTION_0(Item::rebuild);
 		valueEditor.onReturnKey = BIND_MEMBER_FUNCTION_0(Item::rebuild);
 		timestampEditor.onReturnKey = BIND_MEMBER_FUNCTION_0(Item::rebuild);
+#endif
 	}
 
 	for (i = 0; i < getNumChildComponents(); i++)
@@ -1021,6 +1023,11 @@ void TestDataComponent::Item::paint(Graphics& g)
 
 void TestDataComponent::Item::rebuild()
 {
+#if !HI_RUN_UNIT_TESTS
+	if (!isParameter)
+		return;
+#endif
+
 	DynamicObject::Ptr obj = new DynamicObject();
 
 	auto getIntValue = [](TextEditor& t, bool roundToRaster=false)
@@ -1058,11 +1065,13 @@ void TestDataComponent::Item::rebuild()
 	{
 		data.addTestEvent(WorkbenchData::TestData::ParameterEvent(va));
 	}
+#if HI_RUN_UNIT_TESTS
 	else
 	{
 		auto e = JitFileTestCase::parseHiseEvent(va);
 		data.addTestEvent(e);
 	}
+#endif
 }
 
 
