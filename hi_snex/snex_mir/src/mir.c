@@ -6339,7 +6339,7 @@ void MIR_scan_string (MIR_context_t ctx, const char *str) {
   MIR_label_t label;
   int64_t i, n;
   int module_p, end_module_p, proto_p, func_p, end_func_p, dots_p, export_p, import_p, forward_p;
-  int bss_p, ref_p, lref_p, expr_p, string_p, global_p, local_p, push_op_p, read_p, disp_p;
+  int bss_p, repeat_p, ref_p, lref_p, expr_p, string_p, global_p, local_p, push_op_p, read_p, disp_p;
   insn_name_t in, el;
 
   VARR_TRUNC (char, error_msg_buf, 0);
@@ -6370,7 +6370,7 @@ void MIR_scan_string (MIR_context_t ctx, const char *str) {
         scan_token (ctx, &t, get_string_char, unget_string_char); /* label_names without insn */
     }
     module_p = end_module_p = proto_p = func_p = end_func_p = FALSE;
-    export_p = import_p = forward_p = bss_p = ref_p = lref_p = expr_p = string_p = FALSE;
+    export_p = import_p = forward_p = bss_p = repeat_p = ref_p = lref_p = expr_p = string_p = FALSE;
     global_p = local_p = FALSE;
     if (strcmp (name, "module") == 0) {
       module_p = TRUE;
@@ -6408,6 +6408,10 @@ void MIR_scan_string (MIR_context_t ctx, const char *str) {
       bss_p = TRUE;
       if (VARR_LENGTH (label_name_t, label_names) > 1)
         scan_error (ctx, "at most one label should be used for bss");
+    } else if (strcmp (name, "repeat") == 0) {
+      repeat_p = TRUE;
+      if (VARR_LENGTH (label_name_t, label_names) > 1)
+        scan_error (ctx, "at most one label should be used for repeat");
     } else if (strcmp (name, "ref") == 0) {
       ref_p = TRUE;
       if (VARR_LENGTH (label_name_t, label_names) > 1)
@@ -6653,6 +6657,31 @@ void MIR_scan_string (MIR_context_t ctx, const char *str) {
         = (VARR_LENGTH (label_name_t, label_names) == 0 ? NULL
                                                         : VARR_GET (label_name_t, label_names, 0));
       MIR_new_bss (ctx, name, op_addr[0].u.i);
+    } else if (repeat_p) {
+      /* SNEX uniform data: width, count, byte pattern. The explicit width
+         excludes any trailing NUL appended by the MIR string scanner. */
+      size_t width, count, size;
+      uint8_t *bytes;
+      if (VARR_LENGTH (MIR_op_t, scan_insn_ops) != 3)
+        scan_error (ctx, "repeat requires a byte width, count and byte pattern");
+      op_addr = VARR_ADDR (MIR_op_t, scan_insn_ops);
+      if (op_addr[0].mode != MIR_OP_INT || op_addr[0].u.i <= 0
+          || op_addr[1].mode != MIR_OP_INT || op_addr[1].u.i <= 0
+          || op_addr[2].mode != MIR_OP_STR)
+        scan_error (ctx, "wrong repeat operands");
+      width = (size_t) op_addr[0].u.i;
+      count = (size_t) op_addr[1].u.i;
+      if (width > op_addr[2].u.str.len || count > SIZE_MAX / width)
+        scan_error (ctx, "invalid repeat size or pattern");
+      size = width * count;
+      if ((bytes = malloc (size)) == NULL)
+        scan_error (ctx, "cannot allocate repeated data");
+      for (size_t i = 0; i < count; ++i)
+        memcpy (bytes + i * width, op_addr[2].u.str.s, width);
+      name = (VARR_LENGTH (label_name_t, label_names) == 0 ? NULL
+                                                             : VARR_GET (label_name_t, label_names, 0));
+      MIR_new_data (ctx, name, MIR_T_U8, size, bytes);
+      free (bytes);
     } else if (ref_p) {
       if (VARR_LENGTH (MIR_op_t, scan_insn_ops) != 2)
         scan_error (ctx, "ref should have two operands");

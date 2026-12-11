@@ -1,3 +1,5 @@
+#include <cstring>
+
 namespace snex {
 namespace mir {
 using namespace juce;
@@ -851,6 +853,51 @@ struct InstructionParsers
                     
                     MemoryBlock mb;
                     mb.fromBase64Encoding(state[InstructionPropertyIds::InitValuesB64]);
+
+                    // MIR's ordinary data syntax emits one item per 8 bytes. A large
+                    // uniform span can instead be materialized as one data item by the
+                    // scanner, including nonzero and nested element patterns.
+                    auto layout = state.dataManager.getDataObject(state[InstructionPropertyIds::Type]);
+                    const int count = (int)layout.getProperty(InstructionPropertyIds::NumElements, 0);
+                    const int logicalSize = (int)layout.getProperty("size", 0);
+                    const int elementSize = count > 0 && logicalSize % count == 0 ? logicalSize / count : 0;
+                    const auto* bytes = static_cast<const uint8*>(mb.getData());
+                    constexpr int kCompactSpanThreshold = 100;
+                    bool uniform = count >= kCompactSpanThreshold && elementSize > 0
+                        && (size_t)logicalSize <= mb.getSize();
+
+                    for (int i = 1; uniform && i < count; ++i)
+                        uniform = std::memcmp(bytes, bytes + (size_t)i * elementSize, (size_t)elementSize) == 0;
+
+                    if (uniform)
+                    {
+                        static const char hex[] = "0123456789abcdef";
+                        String pattern("\"");
+                        for (int i = 0; i < elementSize; ++i)
+                        {
+                            const auto byte = bytes[i];
+                            pattern << "\\x" << hex[byte >> 4] << hex[byte & 15];
+                        }
+                        pattern << '"';
+
+                        TextLine l(&state);
+                        l.label = s.id.toString();
+                        l.instruction = "repeat";
+                        l.addRawOperand(String(elementSize));
+                        l.addRawOperand(String(count));
+                        l.addRawOperand(pattern);
+                        l.flush();
+
+                        // Initializer buffers can have up to seven padding bytes.
+                        for (size_t i = (size_t)logicalSize; i < mb.getSize(); ++i)
+                        {
+                            TextLine padding(&state);
+                            padding.instruction = "i8";
+                            padding.addRawOperand(String((int)bytes[i]));
+                            padding.flush();
+                        }
+                        continue;
+                    }
 
                     int numQuadWords = (int)mb.getSize() / (int)sizeof(int64);
 

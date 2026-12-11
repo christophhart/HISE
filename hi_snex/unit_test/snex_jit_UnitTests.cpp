@@ -41,6 +41,8 @@
 
 #pragma once
 
+#include "../snex_mir/snex_MirBuilder.h"
+
 namespace snex {
 namespace jit {
 using namespace juce;
@@ -3364,7 +3366,7 @@ private:
 
 		juce::String size, index, code;
 
-		ADD_CODE_LINE("span<float, 4096> data;");
+		ADD_CODE_LINE("span<float, 441000> data;");
 		ADD_CODE_LINE("float test(float input)");
 		ADD_CODE_LINE("{");
 		ADD_CODE_LINE("    for(auto& s: data)");
@@ -3562,6 +3564,7 @@ public:
 		testLazyNativeNodeRegistration();
 		testNativeNodeFunctionMapParity();
 		testNativeBuiltinFunctionMapParity();
+		testUniformSpanMirData();
 		testSelectedLibraryNativeImports();
 		testDataReadLockTryReadParity();
 		testCppKeywordConversion();
@@ -6104,6 +6107,45 @@ private:
 					expect(entry.second == canonical->second, "Wrong builtin alias pointer: " + entry.first);
 			}
 		}
+	}
+
+	void testUniformSpanMirData()
+	{
+		/** Setup: Compile small, sub-threshold, large and nested uniformly initialized spans.
+		 *  Scenario: Lower their shared AST to MIR text.
+		 *  Expected: Only the large spans use the compact repeat directive.
+		 */
+		if (!shouldRunTest("Uniform span MIR data"))
+			return;
+
+		GlobalScope memory;
+		Compiler compiler(memory);
+		auto object = compiler.compileJitObject(
+			"span<float, 4> small = { 1.0f }; "
+			"span<int, 96> mid = { 7 }; "
+			"span<float, 200> large = { 1.0f }; "
+			"struct Inner { float value = 1.5f; }; "
+			"struct Outer { Inner inner; int number = 7; }; "
+			"span<Outer, 104> nested = { {{1.5f}, 7} }; "
+			"int main(int input) { return input; }");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (compiler.getCompileResult().failed())
+			return;
+
+		auto input = mir::MirCompiler::createLoweringInput(compiler.getAST(),
+			compiler.getNamespaceHandler().createDataLayouts(), compiler.getFunctionMap());
+		mir::MirBuilder builder(input);
+		auto result = builder.parse();
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed())
+			return;
+
+		auto text = builder.getMirText();
+		expect(text.contains("repeat 4, 200"), "Large uniform span was expanded into MIR data lines");
+		expect(text.contains("repeat 8, 104"), "Nested uniform span was expanded into MIR data lines");
+		expect(!text.contains("repeat 4, 96") && !text.contains("repeat 4, 4"),
+			"Small spans should retain the ordinary data path");
+		expect(text.length() < 10000, "Uniform span MIR text is unexpectedly large");
 	}
 
 	void testSelectedLibraryNativeImports()
