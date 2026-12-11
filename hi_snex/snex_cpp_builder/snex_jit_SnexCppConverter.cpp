@@ -35,9 +35,9 @@ namespace snex {
 namespace cppgen {
 
 
-SnexCppConverter::SnexCppConverter(const UriLocation& baseLocation_, const juce::String& source_) :
-	baseLocation(baseLocation_),
-	source(source_)
+SnexCppConverter::SnexCppConverter(const SnexCallableObjectBase::CreateData& cd_):
+  cd(cd_),
+  source(cd.getCodeFromFileUri())
 {}
 
 juce::String SnexCppConverter::createCode() const
@@ -65,7 +65,7 @@ juce::String SnexCppConverter::createCode() const
 
 std::pair<bool, String> SnexCppConverter::getUriContent(const String& uri) const
 {
-	if (uri == baseLocation.uri)
+	if (uri == cd.getUri())
 		return { true, source };
 	else
 		return { false, String() };
@@ -76,13 +76,13 @@ void SnexCppConverter::setRuntimeCallables(const SnexCallableObjectBase::Runtime
 	runtimeCallables = list;
 }
 
-std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob(const StringArray& optimizations, int numChannels)
+std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 {
 #if HISE_MINIMAL_SNEX_RUNTIME
 	Diagnostics::Source s;
 	s.code = source;
-	s.baseLocation = baseLocation;
-	s.numChannels = numChannels;
+	s.baseLocation = getBaseLocation();
+	s.numChannels = cd.numChannels;
 
 	struct SimpleLogger : public UriErrorLogger::Listener
 	{
@@ -102,13 +102,15 @@ std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob(const Stri
 
 	GlobalScope gs;
 
+	auto transformers = ScriptnodeCallbacks::createCodeTransformers(cd);
+
 	for (auto transformer : transformers)
 		gs.registerCodeTransformer(transformer);
 
-	for (auto o : optimizations)
+	for (auto o : cd.optimizations)
 		gs.addOptimization(o);
 
-	gs.setUriClasses(this, nullptr, baseLocation);
+	gs.setUriClasses(this, nullptr, getBaseLocation());
 	
 	if (!runtimeCallables.empty())
 	{
@@ -122,17 +124,17 @@ std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob(const Stri
 
 	Compiler c(gs);
 
-	c.setUriErrorLogger(this, baseLocation);
+	c.setUriErrorLogger(this, getBaseLocation());
 
 	StringArray libraryList;
 
 	try {
-		auto libraries = SnexObjectDatabase::parseIncludes(c, s.numChannels, s.code, true);
+		auto libraries = SnexObjectDatabase::parseIncludes(c, cd.numChannels, s.code, true);
 
 		for (auto lib : libraries)
 			libraryList.add(lib->getFactoryId().toString());
 
-		SnexObjectDatabase::registerObjects(c, s.numChannels, libraries);
+		SnexObjectDatabase::registerObjects(c, cd.numChannels, libraries);
 	}
 	catch (UriError& e)
 	{
@@ -155,7 +157,7 @@ std::pair<UriError, MemoryBlock> cppgen::SnexCppConverter::createSnob(const Stri
 
 	MemoryBlock output;
 
-	auto ok = snex::mir_runtime::PortableMirExporter::write(c, obj, c.getLastCompiledCode(), optimizations, libraryList, s.numChannels, output, runtimeCallables);
+	auto ok = snex::mir_runtime::PortableMirExporter::write(c, obj, c.getLastCompiledCode(), cd.optimizations, libraryList, s.numChannels, output, runtimeCallables);
 
 	if (ok.wasOk())
 		return { UriError::ok(), output };

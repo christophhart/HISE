@@ -61,61 +61,8 @@ public:
 		Identifier instanceId;
 	};
 
-	struct Factory : public snex::Types::CompilerFactory
-	{
-		Factory(bool interpreter, const StringArray& optimizations) :
-		  CompilerFactory(optimizations),
-		  useInterpreter(interpreter)
-		{};
-
-		Result addSourceToCompile(const UriLocation::WithExpression& bl, const String& source, int numChannels) override;
-		void setCodeTransformers(const jit::CodeTransformer::List& list) { transformers = list; }
-
-		std::pair<bool, String> createCppCode(const UriLocation::WithExpression& url) const override;
-
-		void registerTypes();
-
-		Identifier getFactoryId() const override { Identifier id(useInterpreter ? "interpreter" : "jit"); return id; }
-
-		ReferenceCountedArray<SnexSession> getCompiledSessions(const std::vector<UriLocation::WithExpression>& urls) const
-		{
-			ReferenceCountedArray<SnexSession> list;
-
-			for (auto l : createdObjects)
-			{
-				if (auto sn = dynamic_cast<SnexSession*>(l))
-				{
-					UriLocation::WithExpression thisUrl({ sn->getCodeProvider().getInstanceId().toString(), sn->getBaseLocation() });
-
-					if (std::find(urls.begin(), urls.end(), thisUrl) != urls.end())
-					{
-						list.add(sn);
-					}
-				}
-			}
-
-			return list;
-		}
-
-	private:
-
-		const bool useInterpreter = false;
-		jit::CodeTransformer::List transformers;
-
-		struct SessionItem : public ReferenceCountedObject
-		{
-			SnexSession::Ptr create(const SnexCallableObjectBase::CreateData& cd,
-			                        const jit::CodeTransformer::List& transformers);
-
-			UriLocation::WithExpression baseLocation;
-			Value v;
-			int numChannels;
-		};
-
-		ReferenceCountedArray<SessionItem> sessionItems;
-	};
-
-	SnexSession(const String& processorId_, std::unique_ptr<CodeProvider> source_, int numChannels_ = 2);
+	
+	SnexSession(const CreateData& cd, std::unique_ptr<CodeProvider> source_);
 
 	Result compile(const String& sourceSnapshot);
 
@@ -123,6 +70,8 @@ public:
 	void clearRuntimeCallables() override;
 
 	void finaliseRuntimeCallables() override;
+
+	Result initialiseScriptnodeFunctions() override;
 
 	/** Call after the source provider changes its URI or instance identity. */
 	void sourceChanged();
@@ -132,16 +81,16 @@ public:
 
 	UriError convertToUriError(const Result& r);
 	
-	String getUriProcessorId() const override { return processorId; }
+	String getUriProcessorId() const override { return cd.getProcessorId(); }
 	std::pair<bool, String> getUriContent(const String& uri) const override;
 	hise::UriLocation getBaseLocation() const;
 
 	const JitObject& getObject() const { return isUsingInterpreter() ? interpreterObject : jitObject; }
 	jit::ComplexType::Ptr getMainClassType() const { return mainClassType; }
-	const Result& getLastResult() const { return lastResult; }
+	const Result& getLastResult() const { return lastCompileResult; }
 	jit::GlobalScope& getGlobalScope() { return scope; }
 	CodeProvider& getCodeProvider() const { return *source; }
-	int getNumChannels() const noexcept { return numChannels; }
+	int getNumChannels() const noexcept { return cd.numChannels; }
 
 	void addBackendSelectionListener(BackendSelectionListener* l)
 	{
@@ -178,18 +127,12 @@ public:
 
 	void checkRealtimeSafety(Diagnostics::Report::Ptr report);
 
-	Result setOverrideOptimizations(const StringArray& optimizationList);
-
-	PolyHandler* getPolyHandler() override { return getGlobalScope().getPolyHandler(); }
+	CreateData getCreateData() const { return cd; }
 
 protected:
 	void registerCallbacks() override;
 
 private:
-
-	StringArray forcedOptimizations;
-
-	void setScriptnodeFunction(ScriptnodeCallbacks::ID cb, const FunctionData& f, const TypeInfo& firstArgFromInterpreter);
 
 	bool runtimeCallablesFinalised = false;
 	Array<NamespacedIdentifier> hiseRuntimeClasses;
@@ -206,17 +149,14 @@ private:
 	mutable juce::CriticalSection breakpointLock;
 	Array<hise::UriBreakpoint> requestedBreakpoints;
 
-	String processorId;
 	std::unique_ptr<CodeProvider> source;
-	int numChannels;
-	bool useInterpreter = false;
+	bool useInterpreter;
 	jit::GlobalScope scope;
 	JitObject interpreterObject, jitObject;
 #if SNEX_INTERPRETER_BACKEND
 	ReferenceCountedObjectPtr<interpreter::Engine> currentInterpreter;
 #endif
 	jit::ComplexType::Ptr mainClassType;
-	Result lastResult = Result::ok();
 
 	JUCE_DECLARE_WEAK_REFERENCEABLE(SnexSession);
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SnexSession);

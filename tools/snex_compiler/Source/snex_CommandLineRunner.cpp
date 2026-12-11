@@ -58,13 +58,16 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::InputFile] = ArgMode::Required;
 		d.options[Options::ChannelCount] = ArgMode::Optional;
 		d.options[Options::Optimizations] = ArgMode::Optional;
+		d.options[Options::WrapNodeClass] = ArgMode::Optional;
+		d.options[Options::Polyphonic] = ArgMode::Optional;
 		break;
 	case Action::Compile:
 		d.modeName = "compile";
 		d.modeDescription = "Compiles a .snex file to a .snob file";
 		d.options[Options::InputFile] = ArgMode::Required;
 		d.options[Options::OutputFile] = ArgMode::Optional;
-		d.options[Options::Transform] = ArgMode::Optional;
+		d.options[Options::Polyphonic] = ArgMode::Optional;
+		d.options[Options::WrapNodeClass] = ArgMode::Optional;
 		d.options[Options::ChannelCount] = ArgMode::Optional;
 		d.options[Options::Optimizations] = ArgMode::Optional;
 		break;
@@ -88,7 +91,8 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
 		d.options[Options::OutputFile] = ArgMode::Optional;
 		d.options[Options::Backend] = ArgMode::Optional;
-		d.options[Options::Transform] = ArgMode::Optional;
+		d.options[Options::WrapNodeClass] = ArgMode::Optional;
+		d.options[Options::Polyphonic] = ArgMode::Optional;
 		d.options[Options::Optimizations] = ArgMode::Optional;
 		d.options[Options::Profile] = ArgMode::Optional;
 		d.options[Options::BlockSize] = ArgMode::Optional;
@@ -145,8 +149,10 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 		return { o, "--js:{filePath}", "The absolute or relative file path to the Javascript metadata file. If optional and ommitted, then it will be derived from the input file (`sibling.js`)." };
 	case Options::Oversampling:
 		return { o, "--oversample:{1|2|4|8|16}", "adds an oversampling stage before processing the signal. The output is then downsampled again for comparability" };
-	case Options::Transform:
-		return { o, "--wrap:{mono|poly|paramsN}", "wraps the code into a template instantiation with the given voice amount & adds parameter callbacks." };
+	case Options::Polyphonic:
+		return { o, "--poly", "Enables polyphonic processing." };
+	case Options::WrapNodeClass:
+		return { o, "--wrap-node", "Wraps a voice-templated node class definition into callable root functions." };
 	case Options::Profile:
 		return { o, "--profile", "Enables profiling of the function call / process callback including average & max runtime durations" };
 	case Options::WorkingDirectory:
@@ -158,7 +164,8 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 	return { o, "--unimpl:{args}", "soon..." };
 }
 
-CommandLineRunner::CommandLineRunner()
+CommandLineRunner::CommandLineRunner():
+  polyHandler(false)
 {
 	setEnableNotifications(false);
 
@@ -432,6 +439,13 @@ int CommandLineRunner::printHelp()
 int CommandLineRunner::compile()
 {
 	auto inputFile = getFileFromOption(Options::InputFile);
+
+	if (!inputFile.existsAsFile())
+	{
+		logError(inputFile.getFullPathName() + " does not exist");
+		return 1;
+	}
+
 	auto outputFile = getFileWithFallbackFromInputFile(Options::OutputFile, ".snob");
 
 	logMessage("Compiling " + inputFile.getFullPathName());
@@ -439,19 +453,25 @@ int CommandLineRunner::compile()
 
 	auto c = createCompiler();
 
-
-
-	ExportedMetadataProvider p(getChannelCount());
-
-	if (p.r.failed())
+	if (c == nullptr)
 	{
-		logError(p.r.getErrorMessage());
+		logError("Compiler creation failed");
+		return 1;
+	}
+
+	auto metadata = createMetadataProvider();
+
+	auto mr = metadata->getLastCompileResult();
+
+	if (mr.failed())
+	{
+		logError(mr.getErrorMessage());
 		return 1;
 	}
 	
-	logMessage("Loaded " + String(p.getCallables().size()) + " internal runtime callables");
+	logMessage("Loaded " + String(metadata->getCallables().size()) + " internal runtime callables");
 
-	if (!c->compile(p))
+	if (!c->compile(*metadata))
 	{
 		logError("compilation failed");
 		return 1;
@@ -471,66 +491,94 @@ int CommandLineRunner::compile()
 
 int CommandLineRunner::performRun()
 {
-	if (auto jsEngine = createJavascriptEngine())
+	auto functionId = getOption(Options::Function, "");
+
+	if (functionId.isEmpty())
 	{
-		auto functionId = getOption(Options::Function, "");
-
-		if (functionId.isEmpty())
-		{
-			logError("function ID is empty");
-			return 1;
-		}
-		
-		auto compiler = createCompiler();
-		
-		if (!compiler->compile(*jsEngine))
-		{
-			logError("compilation failed");
-			return 1;
-		}
-
-		SnexCallableObjectBase::CallWrapper wrapper;
-		wrapper.setObject(compiler->selectedBackend);
-
-		int index = -1;
-		int numArgs = 0;
-
-		if (wrapper.getIndexAndNumArgsForSnexFunction(functionId, index, numArgs))
-		{
-			auto argsString = getOption(Options::Arguments, "").trim();
-			auto args = StringArray::fromTokens(argsString, ",");
-
-			if (args.size() != numArgs)
-			{
-				logError("--args argument amount mismatch. Expected " + String(numArgs));
-				return 1;
-			}
-			
-			Array<var> argValues;
-
-			for (auto a : args)
-			{
-				argValues.add(a.getDoubleValue());
-			}
-
-			auto returnValue = wrapper.call(index, var::NativeFunctionArgs(var(), argValues.getRawDataPointer(), numArgs));
-			logMessage("Output: " + returnValue.toString());
-			jsEngine = nullptr;
-
-			return errorCode;
-		}
-
-		logError("Can't find function " + functionId.quoted('`'));
+		logError("function ID is empty");
 		return 1;
 	}
+		
+	auto compiler = createCompiler();
+		
+	if (compiler == nullptr)
+	{
+		logError("Compiler creation failed");
+		return 1;
+	}
+
+	auto metadata = createMetadataProvider();
+
+	if (!compiler->compile(*metadata))
+	{
+		logError(compiler->selectedBackend->getLastCompileResult().getErrorMessage());
+		logError("compilation failed");
+		return 1;
+	}
+
+	SnexCallableObjectBase::CallWrapper wrapper;
+	wrapper.setObject(compiler->selectedBackend);
+
+	int index = -1;
+	int numArgs = 0;
+
+	if (wrapper.getIndexAndNumArgsForSnexFunction(functionId, index, numArgs))
+	{
+		auto argsString = getOption(Options::Arguments, "").trim();
+		auto args = StringArray::fromTokens(argsString, ",");
+
+		if (args.size() != numArgs)
+		{
+			logError("--args argument amount mismatch. Expected " + String(numArgs));
+			return 1;
+		}
+			
+		Array<var> argValues;
+
+		for (auto a : args)
+		{
+			argValues.add(a.getDoubleValue());
+		}
+
+		auto returnValue = wrapper.call(index, var::NativeFunctionArgs(var(), argValues.getRawDataPointer(), numArgs));
+		logMessage("Output: " + returnValue.toString());
+		metadata = nullptr;
+
+		return errorCode;
+	}
+	else
+	{
+		logError("Can't find function " + functionId.quoted('`'));
+		validateInternal(getFileFromOption(Options::InputFile));
+		return 1;
+	}
+
+	
 }
 
 int CommandLineRunner::performProcess()
 {
-	auto compiler = createCompiler();
-	auto jsEngine = createJavascriptEngine();
+	polyHandler.setEnabled(hasOption(Options::Polyphonic));
 
-	auto ok = compiler->compile(*jsEngine);
+	auto compiler = createCompiler();
+
+	if (compiler == nullptr)
+	{
+		logError("Compiler creation failed");
+		return 1;
+	}
+
+	auto metadata = createMetadataProvider();
+
+	auto jsEngine = dynamic_cast<StockJavascriptRuntimeCallable*>(metadata.get());
+
+	if (jsEngine == nullptr)
+	{
+		logError("Process mode requires a Javascript metadata file");
+		return 1;
+	}
+
+	auto ok = compiler->compile(*metadata);
 
 	if (!ok)
 	{
@@ -538,9 +586,19 @@ int CommandLineRunner::performProcess()
 		return 1;
 	}
 	
+	auto scriptnodeCallbacks = compiler->selectedBackend->initialiseScriptnodeFunctions();
+
+	if (!scriptnodeCallbacks.wasOk())
+	{
+		logError(scriptnodeCallbacks.getErrorMessage());
+	}
+
 	if (auto cb = jsEngine->createAudioCallbackSimulator())
 	{
+		
+		
 		cb->setEnableProfiling(hasOption(Options::Profile));
+		cb->setPolyHandler(&polyHandler);
 
 		scriptnode::wrap::oversample<-1, scriptnode::SnexCallableObjectNode> node;
 
@@ -555,9 +613,9 @@ int CommandLineRunner::performProcess()
 		node.setOversamplingFactor(std::log2(osFactor));
 		node.getWrappedObject().setObject(compiler->selectedBackend);
 
-		if (compiler->selectedBackend->getBackend() == Identifier("interpreter"))
+		if (isDebugBackend())
 		{
-			if (auto o = dynamic_cast<UriBreakpoint::Owner*>(compiler->selectedBackend.get()))
+			if (auto o = dynamic_cast<SnexSession*>(compiler->selectedBackend.get()))
 			{
 				auto exec = dynamic_cast<snex::interpreter::Engine*>(o->getExecutor());
 				jsEngine->setInterpreter(exec);
@@ -791,6 +849,24 @@ File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wild
 	return getFile(f);
 }
 
+std::vector<scriptnode::parameter::pod> CommandLineRunner::getParameterList() const
+{
+	std::vector<scriptnode::parameter::pod> parameterInfo;
+
+	auto parameterDefinitions = getFileFromOption(Options::InputFile).withFileExtension(".xml");
+
+	if (auto xml = XmlDocument::parse(parameterDefinitions))
+	{
+		auto pTree = ValueTree::fromXml(*xml);
+		for (auto p : pTree)
+		{
+			parameterInfo.push_back(scriptnode::parameter::pod(p));
+		}
+	}
+
+	return parameterInfo;
+}
+
 int CommandLineRunner::perform()
 {
 	if (hasOption(Options::WorkingDirectory))
@@ -838,35 +914,55 @@ int CommandLineRunner::perform()
 
 std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 {
-	auto f = getFileFromOption(Options::InputFile);
+	auto inputFile = getFileFromOption(Options::InputFile);
 
-	UriLocation uri;
-	uri.processorId = getUriProcessorId();
-	uri.uri = f.getFullPathName();
+	SnexCallableObjectBase::CreateData cd;
+	cd.url.first = inputFile.getFileNameWithoutExtension();
+	cd.url.second.processorId = getUriProcessorId();
+	cd.url.second.uri = inputFile.getFullPathName();
+	
+	cd.numScriptnodeParameters = getParameterList().size();
+	cd.numChannels = getChannelCount();
+	cd.optimizations = getOptimizations();
+	cd.rootDirectory = getFile("");
+	cd.polyHandler = &polyHandler;
+	cd.wrapNodeTemplate = hasOption(Options::WrapNodeClass);
+	cd.owner = this;
+	
+	MultiBackendFactory f;
+	f.setBackend(getBackend());
 
-	if (f.getFileExtension() == ".snob")
-		options[Options::Backend] = "snob";
+	if (auto ptr = f.create(cd))
+	{
+		return std::make_unique<CommandLineSession>(*this, cd.url.second, ptr);
+	}
 
-	auto c = std::make_unique<CommandLineSession>(*this, uri, getOption(Options::Backend), getOptimizations());
-	c->sm.setCodeTransformers(createTransformers());
-	return c;
+	return nullptr;
 }
 
-
-std::unique_ptr<StockJavascriptRuntimeCallable> CommandLineRunner::createJavascriptEngine()
+std::unique_ptr<MetadataProviderBase> CommandLineRunner::createMetadataProvider()
 {
+	std::unique_ptr<MetadataProviderBase> metadata;
+
 	auto f = getFileWithFallbackFromInputFile(Options::RuntimeJavascript, "js");
 
-	UriLocation uri;
-	uri.processorId = getUriProcessorId();
-	uri.uri = f.getFullPathName();
-	auto engine = std::make_unique<StockJavascriptRuntimeCallable>(uri, *this);
-	engine->setTestNamesFromEnum(getTestNamesFromEnum());
+	if (f.existsAsFile())
+	{
+		UriLocation uri;
+		uri.processorId = getUriProcessorId();
+		uri.uri = f.getFullPathName();
+		auto engine = new StockJavascriptRuntimeCallable(uri, *this);
+		engine->setTestNamesFromEnum(getTestNamesFromEnum());
+		engine->setIsPolyphonic(hasOption(Options::Polyphonic));
 
-	auto isPoly = getOption(Options::Transform, "").startsWith("poly");
-	engine->setIsPolyphonic(isPoly);
+		metadata.reset(engine);
+	}
+	else
+	{
+		metadata.reset(new ExportedMetadataProvider(getChannelCount()));
+	}
 
-	return engine;
+	return metadata;
 }
 
 int CommandLineRunner::parse(const StringArray& cliArgs)
@@ -984,6 +1080,22 @@ int CommandLineRunner::getChannelCount() const
 	return jlimit(1, NUM_MAX_CHANNELS, getOption(Options::ChannelCount, "2").getIntValue());
 }
 
+Identifier CommandLineRunner::getBackend() const
+{
+	auto b = getOption(Options::Backend, "jit");
+	
+	if (getFileFromOption(Options::InputFile).getFileExtension() == ".snob")
+		b = "snob";
+
+	return Identifier(b);
+}
+
+bool CommandLineRunner::isDebugBackend() const
+{
+	return getBackend() == Identifier("debug") ||
+		   getBackend() == Identifier("interpreter");
+}
+
 String CommandLineRunner::getOption(Options o, const String& defaultValue) const
 {
 	if (options.find(o) != options.end())
@@ -1025,34 +1137,11 @@ std::map<int, String> CommandLineRunner::getTestNamesFromEnum() const
 	return testNamesFromEnum;
 }
 
-CodeTransformer::List CommandLineRunner::createTransformers() const
-{
-	CodeTransformer::List transformers;
-
-	auto t = getOption(Options::Transform, "");
-
-	if (t.isNotEmpty())
-	{
-		auto instanceId = this->getFileFromOption(Options::InputFile).getFileNameWithoutExtension();
-		
-
-		bool polyWrap = t.upToFirstOccurrenceOf("|", false, false).trim() == "poly";
-		int numParameters = t.fromFirstOccurrenceOf("|params", false, false).getTrailingIntValue();
-
-		auto numVoices = polyWrap ? NUM_POLYPHONIC_VOICES : 1;
-
-		transformers.add(ScriptnodeCallbacks::createCodeTransformer(instanceId, numVoices, getChannelCount()));
-
-		if(numParameters > 0)
-			transformers.add(ScriptnodeCallbacks::createParameterTransformer(instanceId, numVoices, numParameters));
-	}
-
-	return transformers;
-}
-
 StringArray CommandLineRunner::getOptimizations() const
 {
 	auto s = getOption(Options::Optimizations, "");
+
+	StringArray sa;
 
 	if (s.isEmpty())
 		return {};
@@ -1061,14 +1150,22 @@ StringArray CommandLineRunner::getOptimizations() const
 		return {};
 
 	if (s.trim() == "O1")
-		return OptimizationIds::Helpers::getDefaultIds();
+		sa = OptimizationIds::Helpers::getDefaultIds();
+	else if (s.trim() == "O2" || s.trim() == "O3")
+		sa = OptimizationIds::Helpers::getAllIds();
+	else
+	{
+		sa = StringArray::fromTokens(s.unquoted(), ",", "");
+		sa.removeDuplicates(false);
+		sa.removeEmptyStrings();
+	}
 
-	if (s.trim() == "O2" || s.trim() == "O3")
-		return OptimizationIds::Helpers::getAllIds();
+	if (isDebugBackend() && sa.contains(OptimizationIds::NoDebugCalls))
+	{
+		const_cast<CommandLineRunner*>(this)->logMessage("reenabled debug calls for debug build configuration");
+		sa.removeString(OptimizationIds::NoDebugCalls);
+	}
 
-	auto sa = StringArray::fromTokens(s.unquoted(), ",", "");
-	sa.removeDuplicates(false);
-	sa.removeEmptyStrings();
 	return sa;
 }
 

@@ -248,24 +248,36 @@ bool Callable::setBlockReturn(const var& value)
 	return false;
 }
 
+String SnexCallableObjectBase::CreateData::getCodeFromFileUri() const
+{
+	jassert(File::isAbsolutePath(getUri()));
+
+	auto sourceFile = File(getUri());
+
+	if (sourceFile.getFileExtension() == ".snob")
+		sourceFile = sourceFile.withFileExtension(".snex");
+
+	jassert(sourceFile.existsAsFile());
+
+	return sourceFile.loadFileAsString();
+}
+
 SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withUri(const String& uri) const
 {
 	auto copy = *this;
-	copy.uri = uri;
+	copy.url.second.uri = uri;
 	return copy;
 }
 
 SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withInstanceId(const String& instanceId) const
 {
 	auto copy = *this;
-	copy.instanceId = instanceId;
+	copy.url.first = instanceId;
 	return copy;
 }
 
 SnexCallableObjectBase::Ptr SnexCallableObjectBase::Factory::create(const CreateData& cd)
 {
-	auto id = Identifier(cd.uri);
-
 	for (const auto& item : items)
 	{
 		if (auto n = item(cd))
@@ -642,6 +654,16 @@ Result SnexCallableObjectBase::FunctionCollection::getReport() const
 #undef CHECK_F
 
 	return Result::fail(msg);
+}
+
+bool SnexCallableObjectBase::FunctionCollection::isEmpty() const
+{
+	auto empty = true;
+
+	for (auto f : functions)
+		empty &= f.second == nullptr;
+
+	return empty;
 }
 
 String SnexCallableObjectBase::RuntimeCallable::getFunctionSignature() const

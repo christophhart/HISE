@@ -663,6 +663,27 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createCodeTransformer(const String& in
 	return new CallbackTransformer(instanceTypeId, numVoices, numChannels, allowedCallbacks);
 }
 
+CodeTransformer::List ScriptnodeCallbacks::createCodeTransformers(const SnexCallableObjectBase::CreateData& cd)
+{
+	CodeTransformer::List transformers;
+
+	if (cd.wrapNodeTemplate)
+	{
+		auto instanceId = cd.getInstanceId();
+		auto numChannels = cd.numChannels;
+
+		auto isPoly = cd.polyHandler != nullptr && cd.polyHandler->isEnabled();
+		auto numVoices = isPoly ? NUM_POLYPHONIC_VOICES : 1;
+
+		transformers.add(ScriptnodeCallbacks::createCodeTransformer(instanceId, numVoices, numChannels));
+
+		if (cd.numScriptnodeParameters > 0)
+			transformers.add(ScriptnodeCallbacks::createParameterTransformer(instanceId, numVoices, cd.numScriptnodeParameters));
+	}
+
+	return transformers;
+}
+
 int ScriptnodeCallbacks::getParameterCallbackIndex(const String& fname)
 {
 	if (fname.startsWith("setParameter"))

@@ -48,7 +48,11 @@ MainComponent::MainComponent()
 	document.clearUndoHistory();
 
 	sourceProvider = source.get();
-	session = new snex::SnexSession("SnexPlayground", std::move(source));
+	snex::SnexCallableObjectBase::CreateData cd;
+	cd.url.first = source->getInstanceId().toString();
+	cd.url.second.processorId = "SnexPlayground";
+	cd.url.second.uri = source->getUri();
+	session = new snex::SnexSession(cd, std::move(source));
 	testController = std::make_unique<PlaygroundTestController>(session, *sourceProvider);
 	taskRunner = std::make_unique<PlaygroundTaskRunner>(session, *sourceProvider, *testController);
 	sessionEditor = std::make_unique<snex::ui::SnexSessionEditor>(session, sourceProvider->getDocument(), File());

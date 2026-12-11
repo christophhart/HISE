@@ -296,16 +296,24 @@ public:
 
 	static ExternalPreprocessorDefinition::List getDefaultDefinitions();
 
-	Types::PolyHandler* getPolyHandler()
+	PolyHandler* getPolyHandler()
 	{
-		return &polyHandler;
+		return externalPolyHandler != nullptr ? externalPolyHandler : &internalPolyHandler;
 	}
 
-	void setPolyphonic(bool shouldBePolyphonic)
+	void setPolyHandler(PolyHandler* ph)
 	{
-		if (shouldBePolyphonic != polyHandler.isEnabled())
+		externalPolyHandler = ph;
+
+		if (externalPolyHandler != nullptr)
+			setPolyphonic(externalPolyHandler->isEnabled(), true);
+	}
+
+	void setPolyphonic(bool shouldBePolyphonic, bool force)
+	{
+		if (shouldBePolyphonic != getPolyHandler()->isEnabled() || force)
 		{
-			polyHandler.setEnabled(shouldBePolyphonic);
+			getPolyHandler()->setEnabled(shouldBePolyphonic);
 
 			for (auto& epd : preprocessorDefinitions)
 			{
@@ -383,7 +391,8 @@ private:
 
 	Array<Identifier> noInliners;
 
-	Types::PolyHandler polyHandler;
+	PolyHandler internalPolyHandler;
+	PolyHandler* externalPolyHandler = nullptr;
 	
 	ExternalPreprocessorDefinition::List preprocessorDefinitions;
 

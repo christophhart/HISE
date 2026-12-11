@@ -190,8 +190,10 @@ void ValueTreeBuilder::setHeaderForFormat()
 	{
 	case Format::TestCaseFile:
 	{
+#if HI_RUN_UNIT_TESTS
 		JitFileTestCase::HeaderBuilder hb(v);
 		setHeader(hb);
+#endif
 		break;
 	}
 	case Format::JitCompiledInstance:

@@ -1,3 +1,4 @@
+#include "snex_SnexMetaFactory.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -34,381 +35,196 @@ namespace snex {
 using namespace juce;
 using namespace hise;
 
-SnexMetaFactory::~SnexMetaFactory()
+struct MultiBackendFactory::SessionCreator
 {
-	for (auto b : backends)
+	template <bool UseInterpreter> static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd)
 	{
-		if (auto l = dynamic_cast<UriErrorLogger*>(b))
-			l->removeListener(this);
-	}
-}
-
-void SnexMetaFactory::registerCompilerBackends()
-{
-#if HISE_MINIMAL_SNEX_RUNTIME
-	registerInternal(new mir_runtime::PortableMirSnexObject::Factory(optimizations));
-#endif
-
 #if HISE_INCLUDE_SNEX
-	registerInternal(new SnexSession::Factory(false, optimizations));
-	registerInternal(new SnexSession::Factory(true, optimizations));
+		std::unique_ptr<SnexSession::CodeProvider> cp;
+		cp.reset(new SnexSession::FileCodeProvider(File(cd.getUri())));
+		auto session = new SnexSession(cd, std::move(cp));
+		session->setUseInterpreter(UseInterpreter);
+
+		return session;
+#else
+		return nullptr;
 #endif
-
-	setCodeTransformers(transformers);
-}
-
-void SnexMetaFactory::setCodeTransformers(const jit::CodeTransformer::List& list)
-{
-	if (&list != &transformers)
-		transformers = list;
-
-	for (auto backend : backends)
-	{
-		if (auto sessionFactory = dynamic_cast<SnexSession::Factory*>(backend))
-			sessionFactory->setCodeTransformers(transformers);
-		if (auto snobFactory = dynamic_cast<mir_runtime::PortableMirSnexObject::Factory*>(backend))
-			snobFactory->setCodeTransformers(transformers);
 	}
-}
+};
 
-Result SnexMetaFactory::addSourceToCompile(const UriLocation::WithExpression& url, const String& source, int numChannels)
+struct MultiBackendFactory::InterpreterCreator
 {
-	bool found = false;
-
-	for (auto& existing : compiledSources)
+	static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd)
 	{
-		if (existing.url == url)
+		return SessionCreator::create<true>(cd);
+	}
+};
+
+struct MultiBackendFactory::JitCreator
+{
+	static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd)
+	{
+		return SessionCreator::create<false>(cd);
+	}
+};
+
+struct MultiBackendFactory::ErrorReporter
+{
+	struct ErrorObject : public SnexCallableObjectBase
+	{
+		ErrorObject(const CreateData& cd) :
+		  SnexCallableObjectBase(cd)
 		{
-			existing.code = source;
-			existing.numChannels = numChannels;
-			found = true;
-			break;
+			lastCompileResult = Result::fail("No backend available");
+		};
+
+		Result initialiseScriptnodeFunctions() override { return lastCompileResult; }
+		void registerCallbacks() override {}
+
+		void setError(const Result& e)
+		{
+			lastCompileResult = e;
 		}
-	}
+	};
 
-	if (!found)
-		compiledSources.push_back({ url, source, numChannels });
-
-	for (int i = backends.size() - 1; i >= 0; i--)
+	static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd)
 	{
-		auto b = backends[i].get();
+		return new ErrorObject(cd);
+	}
+};
 
-		if (!isActive(b))
-			continue;
+struct MultiBackendFactory::PortableMirCreator
+{
+	static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd)
+	{
+#if HISE_MINIMAL_SNEX_RUNTIME
+		File f(cd.getUri());
 
-		if (auto cb = dynamic_cast<CompilerFactory*>(b))
+		MemoryBlock mb;
+
+		if (f.getFileExtension() == ".snob")
 		{
-			backendErrors[b->getFactoryId()].clear();
-
-			cb->setRuntimeCallables(callables);
-			auto ok = cb->addSourceToCompile(url, source, numChannels);
+			f.loadFileAsData(mb);
+		}
+		else if (f.getFileExtension() == ".snex" || f.getFileExtension() == ".h")
+		{
+			auto code = f.loadFileAsString();
+			snex::cppgen::SnexCppConverter exporter(cd);
+			auto [ok, data] = exporter.createSnob();
 
 			if (!ok.wasOk())
-			{
-				backendErrors[b->getFactoryId()].push_back(UriError::fromResult(ok, nullptr));
-				String msg;
-				msg << "error at " << b->getFactoryId() << ": " << ok.getErrorMessage();
-				return Result::fail(msg);
-			}
-		}
-	}
+				return new mir_runtime::PortableMirSnexObject(cd, Result::fail(ok.toMessageWithLocation()));
 
-	return Result::ok();
-}
-
-std::pair<bool, String> SnexMetaFactory::createCppCode(const UriLocation::WithExpression& url) const
-{
-	using namespace snex::cppgen;
-
-	String s;
-
-	for (auto f : backends)
-	{
-		if (auto cb = dynamic_cast<CompilerFactory*>(f))
-		{
-			auto [ok, code] = cb->createCppCode(url);
-
-			if (ok)
-				s << code;
-		}
-	}
-
-	return { true, s };
-}
-
-std::map<Identifier, SnexCallableObjectBase::Ptr> SnexMetaFactory::createForAllBackends(const SnexCallableObjectBase::CreateData& cd, bool finalise)
-{
-	std::map<Identifier, SnexCallableObjectBase::Ptr> returnList;
-
-	SnexCallableObjectBase::List list;
-
-	for (auto b : backends)
-	{
-		if (isActive(b))
-		{
-			if (auto p = b->create(cd))
-				list.add(p);
-		}
-	}
-
-	for (auto p : list)
-	{
-		for (const auto& cb : callables)
-			p->addRuntimeCallable(cb);
-	}
-
-	if (finalise)
-	{
-		for (auto p : list)
-		{
-			currentBackend = p->getBackend();
-			backendErrors[currentBackend].clear();
-
-			if (auto l = dynamic_cast<SnexSession*>(p))
-				l->errorProvider.addListener(this, false);
-
-			try
-			{
-				if (auto m = dynamic_cast<mir_runtime::PortableMirSnexObject*>(p))
-					m->setEnableDebugCalls(!optimizations.contains(OptimizationIds::NoDebugCalls));
-
-				p->finaliseRuntimeCallables();
-
-				auto ok = p->getLastCompileResult();
-
-				if (!ok.wasOk())
-					backendErrors[currentBackend].push_back(UriError::fromResult(ok, nullptr));
-			}
-			catch (UriError& e)
-			{
-				backendErrors[currentBackend].push_back(e);
-			}
-			
-
-			if (auto l = dynamic_cast<SnexSession*>(p))
-				l->errorProvider.removeListener(this);
-		}
-			
-	}
-
-	for (auto p : list)
-	{
-		returnList[p->getBackend()] = p;
-	}
-
-	return returnList;
-}
-
-bool SnexMetaFactory::setForceBackend(const Identifier& id)
-{
-	if (id.isNull() && !forcedBackend.isNull())
-	{
-		forcedBackend = id;
-		rebuild();
-		return true;
-	}
-
-	for (auto b : backends)
-	{
-		if (b->getFactoryId() == id)
-		{
-			forcedBackend = id;
-			rebuild();
-			return true;
-		}
-	}
-	
-	return false;
-}
-
-Array<Identifier> SnexMetaFactory::getAvailableBackends(bool filterToForced) const
-{
-	Array<Identifier> ids;
-
-	for (auto b : backends)
-	{
-		if (!filterToForced || isActive(b))
-			ids.add(b->getFactoryId());
-	}
-
-	return ids;
-}
-
-void SnexMetaFactory::registerTypes()
-{
-	this->items.clear();
-
-	for (auto b : backends)
-	{
-		if (isActive(b))
-		{
-			b->rebuild();
-
-			this->items.push_back([b](const SnexCallableObjectBase::CreateData& cd)
-			{
-				return b->create(cd);
-			});
-		}
-	}
-
-	for (auto b : backends)
-		b->rebuild();
-}
-
-std::vector<UriLocation::WithExpression> SnexMetaFactory::getCompiledSources() const 
-{ 
-	std::vector<UriLocation::WithExpression> list;
-
-	for (const auto& cd : compiledSources)
-		list.push_back(cd.url);
-
-	return list;
-}
-
-bool SnexMetaFactory::isActive(Factory* f) const 
-{ 
-	return forcedBackend.isNull() || f->getFactoryId() == forcedBackend; 
-}
-
-bool snex::SnexMetaFactory::Diagnostics::checkParity(const BackendCollection& collection, UriErrorLogger* logger)
-{
-#if 0
-	using CallSlot = SnexCallableObjectBase::FunctionCollection::CallbackSlot;
-
-	std::map<Identifier, String> functions;
-	std::map<Identifier, String> runtimeCallables;
-	std::map<Identifier, std::vector<CallSlot>> callSlots;
-
-	for (const auto& backend : collection)
-	{
-		StringArray signatures;
-
-		backend.second->forEachFunction([&](const std::pair<Identifier, Callable>& f)
-		{
-			signatures.add(f.second.toSignature().getFunctionSignature(f.first));
-			return false;
-		});
-
-		StringArray runtimes;
-
-		backend.second->forEachRuntimeCallable([&](const SnexCallableObjectBase::RuntimeCallable& f)
-		{
-			runtimes.add(f.getFunctionSignature());
-			return false;
-		});
-
-		std::vector<CallSlot> slots;
-
-		backend.second->forEachScriptnodeFunction([&](const std::pair<CallSlot, void*>& f)
-		{
-			if (f.second != nullptr)
-				slots.push_back(f.first);
-
-			return false;
-		});
-
-		signatures.sort(false);
-		runtimes.sort(false);
-
-		functions[backend.first] = signatures.joinIntoString(";");
-		callSlots[backend.first] = slots;
-		runtimeCallables[backend.first] = runtimes.joinIntoString(";");
-	}
-
-	String lastReport = "init";
-	auto ok = true;
-
-	for (const auto& r : functions)
-	{
-		if (lastReport != "init")
-		{
-			if (lastReport != r.second)
-			{
-				if (logger != nullptr)
-				{
-					int idx = 0;
-
-					for (auto& error : functions)
-					{
-						auto e = UriError::fail(error.first + " function map: " + error.second);
-						e.uri = error.first.toString() + "_function_map";
-						e.charIndex = idx++;
-						logger->logUriError(UriErrorLogger::SourceType::Diagnostics, e);
-					}
-				}
-
-				ok = false;
-				break;
-			}
+			mb = std::move(data);
 		}
 
-		lastReport = r.second;
-	}
-
-	lastReport = "init";
-
-	for (const auto& r : runtimeCallables)
-	{
-		if (lastReport != "init")
+		if (mb.getSize() > 0)
 		{
-			if (lastReport != r.second)
-			{
-				if (logger != nullptr)
-				{
-					int idx = 0;
-
-					for (auto& error : runtimeCallables)
-					{
-						auto e = UriError::fail(error.first + " runtime callables: " + error.second);
-						e.uri = error.first.toString() + "_runtime_callables";
-						e.charIndex = idx++;
-						logger->logUriError(UriErrorLogger::SourceType::Diagnostics, e);
-					}
-				}
-
-				ok = false;
-				break;
-			}
+			auto p = new mir_runtime::PortableMirSnexObject(cd, mb);
+			return p;
 		}
 
-		lastReport = r.second;
-	}
-
-	lastReport = "init";
-
-	for (const auto& sc : callSlots)
-	{
-		auto s = SnexCallableObjectBase::FunctionCollection::getCallbackSignatureList(sc.second);
-
-		if (lastReport != "init")
-		{
-			if (s != lastReport)
-			{
-				if (logger != nullptr)
-				{
-					int idx = 0;
-
-					for (auto& error : callSlots)
-					{
-						auto es = SnexCallableObjectBase::FunctionCollection::getCallbackSignatureList(error.second);
-						auto e = UriError::fail(error.first + " scriptnode callbacks: " + es);
-						e.uri = error.first.toString() + "_scriptnode_callbacks";
-						e.charIndex = idx++;
-						logger->logUriError(UriErrorLogger::SourceType::Diagnostics, e);
-					}
-				}
-
-				ok = false;
-				break;
-			}
-		}
-
-		lastReport = s;
-	}
-
-	return ok;
 #endif
-	return true;
+		return nullptr;
+	}
+};
+
+void MultiBackendFactory::registerTypes()
+{
+#if HISE_INCLUDE_SNEX
+	if (getFactoryId() == Identifier("jit"))
+		registerType<JitCreator>();
+
+	if (getFactoryId() == Identifier("debug") || getFactoryId() == Identifier("interpreter"))
+		registerType<InterpreterCreator>();
+#endif
+
+#if HISE_MINIMAL_SNEX_RUNTIME
+	if (getFactoryId() == Identifier("snob"))
+		registerType<PortableMirCreator>();
+#endif
+
+	registerType<ErrorReporter>();
+}
+
+MultiBackendFactory::Collection MultiBackendFactory::createForAllBackends(const SnexCallableObjectBase::CreateData& cd, SnexCallableObjectBase::Factory* frontendFactory)
+{
+	Collection c;
+
+	std::vector<Identifier> ids;
+
+#if HISE_INCLUDE_SNEX
+	ids.push_back(Identifier("interpreter"));
+	ids.push_back(Identifier("jit"));
+#endif
+
+#if HISE_MINIMAL_SNEX_RUNTIME
+	ids.push_back(Identifier("snob"));
+#endif
+
+	MultiBackendFactory bf;
+
+	for (auto id : ids)
+	{
+		bf.setBackend(id);
+		c.backends[id] = bf.create(cd);
+	}
+
+	if (frontendFactory != nullptr)
+	{
+		if (auto ptr = frontendFactory->create(cd))
+			c.backends[frontendFactory->getFactoryId()] = ptr;
+		else
+			c.backends[frontendFactory->getFactoryId()] = new ErrorReporter::ErrorObject(cd);
+	}
+
+	return c;
+}
+
+std::map<Identifier, Result> MultiBackendFactory::Collection::finalise(const SnexCallableObjectBase::RuntimeCallableList& callables, bool initialiseScriptnode)
+{
+	for (auto& b : backends)
+	{
+		for (const auto& rb : callables)
+			b.second->addRuntimeCallable(rb);
+
+		b.second->finaliseRuntimeCallables();
+	}
+
+	auto errors = getBackendErrors();
+
+	if (!errors.empty())
+	{
+		finalisationErrors = errors;
+		return errors;
+	}
+
+	if (initialiseScriptnode)
+	{
+		for (auto& b : backends)
+		{
+			auto ok = b.second->initialiseScriptnodeFunctions();
+
+			if (!ok.wasOk())
+				errors.insert_or_assign(b.first, ok);
+		}
+	}
+
+	finalisationErrors = errors;
+	return errors;
+}
+
+std::map<Identifier, Result> MultiBackendFactory::Collection::getBackendErrors() const
+{
+	std::map<Identifier, Result> errors = finalisationErrors;
+
+	for (auto b : backends)
+	{
+		if (!b.second->getLastCompileResult().wasOk())
+			errors.insert_or_assign(b.first, b.second->getLastCompileResult());
+	}
+
+	return errors;
 }
 
 } // namespace snex

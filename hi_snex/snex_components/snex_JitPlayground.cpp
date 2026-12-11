@@ -268,7 +268,11 @@ void SnexPlayground::compileWithSession()
 		auto instanceId = currentTestFile.existsAsFile()
 			? Identifier(currentTestFile.getFileNameWithoutExtension()) : Identifier("UnsavedTest");
 		auto source = std::make_unique<SessionDocumentProvider>(doc, uri, instanceId);
-		prototypeSession = new snex::SnexSession("SnexPlayground", std::move(source));
+		snex::SnexCallableObjectBase::CreateData cd;
+		cd.url.first = instanceId.toString();
+		cd.url.second.processorId = "SnexPlayground";
+		cd.url.second.uri = uri;
+		prototypeSession = new snex::SnexSession(cd, std::move(source));
 		prototypeSession->errorProvider.addListener(this, true);
 	}
 

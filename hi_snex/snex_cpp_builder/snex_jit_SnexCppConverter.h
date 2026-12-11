@@ -40,14 +40,14 @@ namespace cppgen
 class SnexCppConverter: public UriErrorLogger
 {
 public:
-	SnexCppConverter(const UriLocation& baseLocation, const juce::String& source);
+	SnexCppConverter(const SnexCallableObjectBase::CreateData& cd_);
 
 	String createCode() const;
 
-	std::pair<UriError, MemoryBlock> createSnob(const StringArray& optimizations, int numChannels = 2);
-	void setCodeTransformers(const jit::CodeTransformer::List& list) { transformers = list; }
+	std::pair<UriError, MemoryBlock> createSnob();
+	
 
-	String getUriProcessorId() const override { return baseLocation.processorId; }
+	String getUriProcessorId() const override { return cd.getProcessorId(); }
 	std::pair<bool, String> getUriContent(const String& uri) const override;
 
 	void handleAsyncUpdate() override {};
@@ -56,11 +56,12 @@ public:
 
 private:
 
-	SnexCallableObjectBase::RuntimeCallableList runtimeCallables;
-	jit::CodeTransformer::List transformers;
+	UriLocation getBaseLocation() const { return cd.url.second; }
 
-	UriLocation baseLocation;
+	const SnexCallableObjectBase::CreateData cd;
 	String source;
+
+	SnexCallableObjectBase::RuntimeCallableList runtimeCallables;
 };
 }
 }

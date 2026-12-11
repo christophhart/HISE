@@ -70,7 +70,8 @@ struct CommandLineRunner : public UriErrorLogger,
 		Agent,
 		Oversampling,
 		BlockSize,
-		Transform,
+		Polyphonic,
+		WrapNodeClass,
 		WorkingDirectory,
 		RuntimeJavascript,
 		ChannelCount,
@@ -137,19 +138,22 @@ private:
 	
 	File getProcessOutputFile(PrepareSpecs ps, const String& wildcard) const;
 
+	std::vector<scriptnode::parameter::pod> getParameterList() const;
+
 	std::unique_ptr<CommandLineSession> createCompiler();
-	std::unique_ptr<StockJavascriptRuntimeCallable> createJavascriptEngine();
+	std::unique_ptr<MetadataProviderBase> createMetadataProvider();
 	bool hasOption(Options o) const;
 	File getFileFromOption(Options o) const;
 
 	File getFileWithFallbackFromInputFile(Options o, const String& fileExtension) const;
 	int getChannelCount() const;
 
+	Identifier getBackend() const;
+	bool isDebugBackend() const;
+
 	String getOption(Options o, const String& defaultValue = String()) const;
 
 	std::map<int, String> getTestNamesFromEnum() const;;
-
-	CodeTransformer::List createTransformers() const;
 
 	StringArray getOptimizations() const;
 
@@ -159,6 +163,7 @@ private:
 
 	ModeData selectedMode;
 	std::map<Options, String> options;
+	PolyHandler polyHandler;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CommandLineRunner);
 };

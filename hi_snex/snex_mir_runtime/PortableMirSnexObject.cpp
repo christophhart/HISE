@@ -1,3 +1,4 @@
+#include "PortableMirSnexObject.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -158,39 +159,67 @@ public:
 	}
 };
 
-PortableMirSnexObject::PortableMirSnexObject(const MemoryBlock& mb, const Identifier& instanceId, int numChannels_) :
-	numChannels(numChannels_),
-	snobData(mb),
-	r(snex::mir_runtime::PortableMirRuntime::validate(snobData, numChannels)),
-	polyHandler(false)
-{}
+PortableMirSnexObject::PortableMirSnexObject(const CreateData& cd_, const MemoryBlock& mb) :
+	SnexCallableObjectBase(cd_),
+	snobData(mb)
+{
+	if(mb.getSize() > 0)
+		lastCompileResult = PortableMirRuntime::validate(snobData, numChannels);
+}
+
+PortableMirSnexObject::PortableMirSnexObject(const CreateData& cd_, const Result& compileError):
+	SnexCallableObjectBase(cd_)
+{
+	lastCompileResult = compileError;
+	instance.setEnableDebugCalls(!cd.optimizations.contains(OptimizationIds::NoDebugCalls));
+}
 
 void PortableMirSnexObject::finaliseRuntimeCallables()
 {
-	if (!r.wasOk())
-	{
-		lastCompileResult = r;
+	if (!lastCompileResult.wasOk())
 		return;
-	}
 
-	r = instance.load(snobData, numChannels, runtimeCallables);
-
-	if (!r.wasOk())
-	{
-		lastCompileResult = r;
-		return;
-	}
+	lastCompileResult = instance.load(snobData, numChannels, runtimeCallables);
+	bumpCompileCounter();
 
 	auto mt = instance.getMetadata();
 	jassert(mt != nullptr);
 
-	using FC = SnexCallableObjectBase::FunctionCollection;
+	functionMap.clear();
 
-	FC newCollection;
+	for (auto m : mt->functions)
+	{
+		auto parameterIndex = ScriptnodeCallbacks::getParameterCallbackIndex(m.id);
 
-	using EF = mir_runtime::PortableMirArtifact::ExportedFunction;
+		if (m.abiSignature.isEmpty() || m.abiSignature.containsChar('*'))
+			continue;
 
-	auto metadata2cb = [](const EF& f) -> FC::CallbackSlot
+		if (auto sig = Callable::parseSignature(m.abiSignature))
+		{
+			Callable cb;
+			cb.fillSignature(sig);
+			auto ptr = instance.findFunction(m.id);
+			jassert(ptr != nullptr);
+			PortableMirFunctionCall::fillCallable(cb, ptr);
+			functionMap.push_back({ m.id, cb });
+		}
+	}
+}
+
+Result PortableMirSnexObject::initialiseScriptnodeFunctions()
+{
+	if (lastCompileResult.wasOk())
+	{
+		auto mt = instance.getMetadata();
+		jassert(mt != nullptr);
+
+		using FC = SnexCallableObjectBase::FunctionCollection;
+
+		FC newCollection;
+
+		using EF = mir_runtime::PortableMirArtifact::ExportedFunction;
+
+		auto metadata2cb = [](const EF& f) -> FC::CallbackSlot
 		{
 			if (f.id == "reset" && f.abiSignature == "void()")
 				return FC::CallbackSlot::reset;
@@ -218,47 +247,32 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 			return FC::CallbackSlot::unknown;
 		};
 
-	for (auto m : mt->functions)
-	{
-		auto nc = metadata2cb(m);
-
-		auto parameterIndex = ScriptnodeCallbacks::getParameterCallbackIndex(m.id);
-
-		if (parameterIndex != -1)
+		for (auto m : mt->functions)
 		{
-			newCollection.parameterFunctions.push_back({ parameterIndex, nullptr, instance.findFunction(m.id, m.abiSignature) });
-			continue;
+			auto parameterIndex = ScriptnodeCallbacks::getParameterCallbackIndex(m.id);
+
+			if (parameterIndex != -1)
+			{
+				newCollection.parameterFunctions.push_back({ parameterIndex, nullptr, instance.findFunction(m.id, m.abiSignature) });
+				continue;
+			}
+
+			auto nc = metadata2cb(m);
+
+			if (nc != FC::CallbackSlot::unknown)
+				newCollection.functions[(int)nc] = { nullptr, instance.findFunction(m.id, m.abiSignature) };
 		}
 
-		if (nc != FC::CallbackSlot::unknown)
-		{
-			newCollection.functions[(int)nc] = { nullptr, instance.findFunction(m.id, m.abiSignature) };
-		}
+		newCollection.initialise();
+		auto result = newCollection.getReport();
 
-		if (m.abiSignature.isEmpty() || m.abiSignature.containsChar('*'))
-			continue;
+		if (result.wasOk())
+			std::swap(this->scriptnodeFunctions, newCollection);
 
-		if (auto sig = Callable::parseSignature(m.abiSignature))
-		{
-			Callable cb;
-			cb.fillSignature(sig);
-			auto ptr = instance.findFunction(m.id);
-			jassert(ptr != nullptr);
-			PortableMirFunctionCall::fillCallable(cb, ptr);
-			functionMap.push_back({ m.id, cb });
-		}
+		return result;
 	}
-
-	newCollection.initialise();
-
-	lastCompileResult = newCollection.getReport();
-
-	if (lastCompileResult.wasOk())
-	{
-		std::swap(this->scriptnodeFunctions, newCollection);
-		bumpCompileCounter();
-	}
-
+	
+	return lastCompileResult;
 }
 
 void PortableMirSnexObject::registerCallbacks()
@@ -266,149 +280,6 @@ void PortableMirSnexObject::registerCallbacks()
 
 }
 
-void PortableMirSnexObject::Factory::registerTypes()
-{
-	for (auto sn : snobItems)
-	{
-		this->items.push_back([sn](const SnexCallableObjectBase::CreateData& cd)
-		{
-			return sn->create(cd);
-		});
-	}
-}
-
-Result PortableMirSnexObject::Factory::addSourceToCompile(const UriLocation::WithExpression& baseLocation, const String& source, int numChannels)
-{
-	auto hash = PortableMirArtifact::hashSource(source);
-
-	ReferenceCountedObjectPtr<Item> itemToModify;
-
-	for (auto sn : snobItems)
-	{
-		if (sn->baseLocation == baseLocation)
-		{
-			if (numChannels != sn->numChannels)
-				return Result::fail("Snob loader: numChannels mismatch");
-
-			if (sn->metadata.sourceHash == hash)
-				return Result::ok();
-
-			itemToModify = sn;
-			break;
-		}
-	}
-
-	auto addSnobData = [&](const MemoryBlock& mb)
-	{
-		PortableMirRuntime runtime;
-
-		auto [ok, metadata] = runtime.parseMetadata(mb, numChannels);
-
-		if (!ok.wasOk())
-			return ok;
-
-		if (itemToModify == nullptr)
-		{
-			itemToModify = new Item();
-			snobItems.add(itemToModify);
-		}
-
-		itemToModify->baseLocation = baseLocation;
-		itemToModify->mb = mb;
-		itemToModify->numChannels = numChannels;
-		itemToModify->metadata = metadata;
-
-		rebuild();
-
-		return Result::ok();
-	};
-
-	if (source.startsWith("SNOB") && baseLocation.second.uri.endsWith(".snob"))
-	{
-		MemoryBlock mb;
-		
-		File snobFile(baseLocation.second.uri);
-		if (snobFile.loadFileAsData(mb))
-			return addSnobData(mb);
-		else
-			return Result::fail("Can't load snob data at " + baseLocation.second.uri);
-	}
-
-#if HISE_INCLUDE_SNEX
-	
-
-	snex::cppgen::SnexCppConverter scc(baseLocation.second, source);
-
-	scc.setRuntimeCallables(callables);
-	scc.setCodeTransformers(transformers);
-
-	auto snob = scc.createSnob(optimizations, numChannels);
-
-	if (!snob.first.wasOk())
-		return Result::fail(snob.first.errorMessage);
-
-	return addSnobData(snob.second);
-	
-#else
-	return Result::fail("Compiling SNOB files requires the full SNEX compiler");
-#endif
-}
-
-std::pair<bool, String> PortableMirSnexObject::Factory::createCppCode(const UriLocation::WithExpression& url) const
-{
-#if HISE_INCLUDE_SNEX
-	using namespace snex::cppgen;
-
-	for (auto i : snobItems)
-	{
-		if (url == i->baseLocation)
-		{
-			Base b(Base::OutputType::AddTabs);
-
-			String def;
-
-			def << "static String b64 = ";
-			def << i->mb.toBase64Encoding().quoted();
-			b << def;
-
-			return { true, b.toString() };
-		}
-	}
-#endif
-
-	return { false, String() };
-}
-
-Result PortableMirSnexObject::Factory::registerSnob(const UriLocation::WithExpression& baseLocation, const MemoryBlock& mb, int numChannels)
-{
-	PortableMirRuntime runtime;
-
-	auto [ok, metadata] = runtime.parseMetadata(mb, numChannels);
-
-	if (ok.failed())
-		return ok;
-
-	ReferenceCountedObjectPtr<Item> newItem(new Item());
-
-	newItem->baseLocation = baseLocation;
-	newItem->metadata = metadata;
-	newItem->mb = mb;
-	newItem->numChannels = numChannels;
-
-	snobItems.add(newItem);
-
-	return Result::ok();
-}
-
-SnexCallableObjectBase::Ptr PortableMirSnexObject::Factory::Item::create(const SnexCallableObjectBase::CreateData& cd) const
-{
-	SnexCallableObjectBase::Ptr p;
-
-	if (cd.uri == baseLocation.second.uri && cd.instanceId == baseLocation.first)
-		p = new PortableMirSnexObject(mb, cd.instanceId, numChannels);
-
-	return p;
-}
 
 } // namespace mir_runtime
 } // namespace snex

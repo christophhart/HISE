@@ -1,4 +1,3 @@
-#include "snex_jit_GlobalScope.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -154,7 +153,7 @@ GlobalScope::GlobalScope() :
 	FunctionClass({}),
 	BaseScope({}, nullptr),
 	runtimeError(Result::ok()),
-	polyHandler(false)
+	internalPolyHandler(false)
 {
 	blockType = new DynType(TypeInfo(Types::ID::Float));
 	blockType->setAlias(NamespacedIdentifier("block"));

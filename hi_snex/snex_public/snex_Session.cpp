@@ -25,20 +25,35 @@ std::pair<bool, String> SnexSession::ValueCodeProvider::getContent(const String&
 	return { false, "Unknown SNEX source: " + requestedUri };
 }
 
-SnexSession::SnexSession(const String& processorId_, std::unique_ptr<CodeProvider> source_, int numChannels_):
-	processorId(processorId_),
+SnexSession::SnexSession(const CreateData& cd, std::unique_ptr<CodeProvider> source_):
+	SnexCallableObjectBase(cd),
 	source(std::move(source_)),
-	numChannels(numChannels_),
-	errorProvider(*this)
+	errorProvider(*this),
+	useInterpreter(false)
 {
+	getGlobalScope().getPolyHandler()->setEnabled(true);
+
 	jassert(source != nullptr);
-	jassert(processorId.isNotEmpty());
-	jassert(numChannels > 0);
+	jassert(cd.getProcessorId().isNotEmpty());
+	jassert(cd.numChannels > 0);
 
 	scope.setUriClasses(&errorProvider, this, getBaseLocation());
 
-	for (auto o : OptimizationIds::Helpers::getAllIds())
-		scope.addOptimization(o);
+	auto transformers = ScriptnodeCallbacks::createCodeTransformers(cd);
+
+	for (auto transformer : transformers)
+		scope.registerCodeTransformer(transformer);
+
+	if (cd.optimizations.isEmpty())
+	{
+		for (auto o : OptimizationIds::Helpers::getAllIds())
+			scope.addOptimization(o);
+	}
+	else
+	{
+		for (auto o : cd.optimizations)
+			scope.addOptimization(o);
+	}
 }
 
 void SnexSession::registerCallbacks()
@@ -52,16 +67,6 @@ void SnexSession::refreshCallables()
 
 	for (const auto& item : getCallables())
 		functionMap.push_back({ item.first, item.second });
-
-	if (isUsingInterpreter())
-		lastCompileResult = interpreterObject.initialiseScriptnodeFunctions(this->scriptnodeFunctions);
-	else
-		lastCompileResult = jitObject.initialiseScriptnodeFunctions(this->scriptnodeFunctions);
-
-	if (!lastCompileResult.wasOk())
-	{
-		errorProvider.logUriError(UriErrorLogger::SourceType::Compilation, UriError::fromResult(lastCompileResult, this));
-	}
 
 	bumpCompileCounter();
 }
@@ -84,7 +89,7 @@ void SnexSession::clearRuntimeCallables()
 	interpreterObject = {};
 	jitObject = {};
 	mainClassType = nullptr;
-	lastResult = Result::ok();
+	lastCompileResult = Result::ok();
 	
 	SnexCallableObjectBase::clearRuntimeCallables();
 	scope.clearDebugMessages();
@@ -136,6 +141,14 @@ void SnexSession::finaliseRuntimeCallables()
 	runtimeCallablesFinalised = true;
 }
 
+Result SnexSession::initialiseScriptnodeFunctions()
+{
+	if (isUsingInterpreter())
+		return interpreterObject.initialiseScriptnodeFunctions(this->scriptnodeFunctions);
+	else
+		return jitObject.initialiseScriptnodeFunctions(this->scriptnodeFunctions);
+}
+
 std::pair<bool, String> SnexSession::getUriContent(const String& uri) const
 {
 	return source->getContent(uri);
@@ -143,10 +156,7 @@ std::pair<bool, String> SnexSession::getUriContent(const String& uri) const
 
 hise::UriLocation SnexSession::getBaseLocation() const
 {
-	hise::UriLocation location;
-	location.processorId = processorId;
-	location.uri = source->getUri();
-	return location;
+	return cd.url.second;
 }
 
 void SnexSession::sourceChanged()
@@ -175,9 +185,9 @@ void SnexSession::setUseInterpreter(bool shouldUseInterpreter)
 
 	scope.clearOptimizations();
 
-	if (!forcedOptimizations.isEmpty())
+	if (!cd.optimizations.isEmpty())
 	{
-		for (auto o : forcedOptimizations)
+		for (auto o : cd.optimizations)
 			scope.addOptimization(o);
 	}
 	else if (!useInterpreter)
@@ -238,12 +248,12 @@ Result SnexSession::compileFromSource()
 	if (content.first)
 		return compile(content.second);
 
-	lastResult = Result::fail(content.second);
+	lastCompileResult = Result::fail(content.second);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Compilation);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Diagnostics);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Runtime);
-	reportCompilationError(lastResult.getErrorMessage());
-	return lastResult;
+	reportCompilationError(lastCompileResult.getErrorMessage());
+	return lastCompileResult;
 }
 
 Result SnexSession::compile(const String& sourceSnapshot)
@@ -259,23 +269,23 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	
 	try
 	{
-		auto libraries = SnexObjectDatabase::parseIncludes(compiler, numChannels, sourceSnapshot, true);
-		Types::SnexObjectDatabase::registerObjects(compiler, numChannels, libraries);
+		auto libraries = SnexObjectDatabase::parseIncludes(compiler, cd.numChannels, sourceSnapshot, true);
+		Types::SnexObjectDatabase::registerObjects(compiler, cd.numChannels, libraries);
 	}
 	catch (UriError& e)
 	{
 		e.processorId = getBaseLocation().processorId;
 		e.uri = getBaseLocation().uri;
-		lastResult = Result::fail(e.errorMessage);
+		lastCompileResult = Result::fail(e.errorMessage);
 		errorProvider.logUriError(hise::UriError::SourceType::Compilation, e);
-		return lastResult;
+		return lastCompileResult;
 	}
 	
 
 	auto compiledObjects = compiler.compileJitAndInterpreter(sourceSnapshot);
-	lastResult = compiler.getCompileResult();
+	lastCompileResult = compiler.getCompileResult();
 
-	if (lastResult.wasOk() && compiledObjects.first && compiledObjects.second)
+	if (lastCompileResult.wasOk() && compiledObjects.first && compiledObjects.second)
 	{
 		interpreterObject = compiledObjects.first;
 		jitObject = compiledObjects.second;
@@ -300,7 +310,7 @@ Result SnexSession::compile(const String& sourceSnapshot)
 #endif
 	}
 
-	if (lastResult.wasOk())
+	if (lastCompileResult.wasOk())
 	{
 		jit::ComplexType::Ptr compiledClass;
 		auto instanceId = source->getInstanceId();
@@ -321,7 +331,10 @@ Result SnexSession::compile(const String& sourceSnapshot)
 					if (ph->isEnabled())
 						voiceAmount = NUM_POLYPHONIC_VOICES;
 
-				compiledClass = compiler.getComplexType(classId, { jit::TemplateParameter(voiceAmount) }, true);
+				// Only use instances created while compiling the source. Instantiating a new class here
+				// would run template passes after the compiler's temporary scopes have been released.
+				compiledClass = compiler.getNamespaceHandler().getExistingTemplateInstantiation(
+					classId, { jit::TemplateParameter(voiceAmount) });
 				break;
 			}
 		}
@@ -344,10 +357,10 @@ Result SnexSession::compile(const String& sourceSnapshot)
 				hasCompilerError = true;
 
 		if (!hasCompilerError)
-			reportCompilationError(lastResult.getErrorMessage(), compiler.getUriLocationBuilder());
+			reportCompilationError(lastCompileResult.getErrorMessage(), compiler.getUriLocationBuilder());
 	}
 
-	return lastResult;
+	return lastCompileResult;
 }
 
 std::pair<SnexSession::AttachState, hise::UriBreakpoint> SnexSession::attachBreakpoint(const hise::UriBreakpoint& bp)
@@ -568,30 +581,7 @@ void SnexSession::checkRealtimeSafety(Diagnostics::Report::Ptr report)
 		Diagnostics::checkRealtimeSafety(report, runtimeCallables);
 }
 
-Result SnexSession::setOverrideOptimizations(const StringArray& optimizationList)
-{
-	auto all = OptimizationIds::Helpers::getAllIds();
 
-	forcedOptimizations.clear();
-
-	for (auto o : optimizationList)
-	{
-		if (all.contains(o))
-			forcedOptimizations.add(o);
-		else
-		{
-			forcedOptimizations.clear();
-			return Result::fail("Unknown optimization " + o.quoted());
-		}
-	}
-
-	scope.clearOptimizations();
-
-	for (auto o : forcedOptimizations)
-		scope.addOptimization(o);
-
-	return Result::ok();
-}
 
 void SnexSession::reportCompilationError(const String& message, UriLocationBuilder::Ptr locations)
 {
@@ -617,86 +607,6 @@ void SnexSession::reportCompilationError(const String& message, UriLocationBuild
 		error.fillLocation(locations->createLocationFromLineAndCol(error.line, error.col));
 
 	errorProvider.logUriError(hise::UriError::SourceType::Compilation, error);
-}
-
-Result SnexSession::Factory::addSourceToCompile(const UriLocation::WithExpression& bl, const String& source, int numChannels)
-{
-	auto ni = new SessionItem();
-	ni->v.setValue(source);
-	ni->baseLocation = bl;
-	ni->numChannels = numChannels;
-	sessionItems.add(ni);
-
-	rebuild();
-
-	return Result::ok();
-}
-
-std::pair<bool, String> SnexSession::Factory::createCppCode(const UriLocation::WithExpression& url) const
-{
-	// use the interpreter one...
-	if (!useInterpreter)
-		return { false, String() };
-
-	for (auto obj : createdObjects)
-	{
-		if (auto s = dynamic_cast<SnexSession*>(obj))
-		{
-			auto locationMatch = s->getBaseLocation() == url.second;
-			auto idMatch = s->getCodeProvider().getInstanceId().toString() == url.first;
-
-			if (locationMatch && idMatch)
-			{
-				cppgen::SnexSessionExporter exporter;
-				return { true, exporter.createCppCode(s) };
-			}
-		}
-	}
-
-	return { false, String() };
-}
-
-void SnexSession::Factory::registerTypes()
-{
-	this->items.clear();
-
-	for (auto si : sessionItems)
-	{
-		auto interpreter = useInterpreter;
-		auto opt = optimizations;
-
-		auto transforms = transformers;
-		this->items.push_back([si, interpreter, opt, transforms](const SnexCallableObjectBase::CreateData& cd)
-		{
-			SnexCallableObjectBase::Ptr p;
-
-			if (auto session = si->create(cd, transforms))
-			{
-				session->setOverrideOptimizations(opt);
-				session->setUseInterpreter(interpreter);
-				p = session.get();
-			}
-				
-			return p;
-		});
-	}
-}
-
-SnexSession::Ptr SnexSession::Factory::SessionItem::create(const SnexCallableObjectBase::CreateData& cd,
-	const jit::CodeTransformer::List& transformers)
-{
-	if (cd.uri == baseLocation.second.uri &&
-		cd.instanceId == baseLocation.first)
-	{
-		std::unique_ptr<SnexSession::CodeProvider> cp;
-		cp.reset(new SnexSession::ValueCodeProvider(v, baseLocation.second.uri, baseLocation.first));
-		auto session = SnexSession::Ptr(new SnexSession(baseLocation.second.processorId, std::move(cp), numChannels));
-		for (auto transformer : transformers)
-			session->getGlobalScope().registerCodeTransformer(transformer);
-		return session;
-	}
-
-	return nullptr;
 }
 
 } // namespace snex

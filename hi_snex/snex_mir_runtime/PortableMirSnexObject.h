@@ -39,60 +39,22 @@ using namespace hise;
 
 struct PortableMirSnexObject : public SnexCallableObjectBase
 {
-	PortableMirSnexObject(const MemoryBlock& mb, const Identifier& instanceId, int numChannels_);
+	PortableMirSnexObject(const CreateData& cd, const MemoryBlock& mb);
+
+	PortableMirSnexObject(const CreateData& cd, const Result& compileError);
 
 	void finaliseRuntimeCallables() override;
 
-	void setEnableDebugCalls(bool shouldBeEnabled)
-	{
-		instance.setEnableDebugCalls(shouldBeEnabled);
-	}
+	Result initialiseScriptnodeFunctions() override;
 
 	void registerCallbacks() override;
 
-	struct Factory : public CompilerFactory
-	{
-		Factory(const StringArray& o) :
-		  CompilerFactory(o)
-		{};
-
-		void registerTypes() override;
-
-		Result addSourceToCompile(const UriLocation::WithExpression& baseLocation, const String& source, int numChannels);
-		void setCodeTransformers(const jit::CodeTransformer::List& list) { transformers = list; }
-
-		std::pair<bool, String> createCppCode(const UriLocation::WithExpression& url) const override;
-
-		Result registerSnob(const UriLocation::WithExpression& baseLocation, const MemoryBlock& mb, int numChannels);
-
-		Identifier getFactoryId() const override { RETURN_STATIC_IDENTIFIER("snob"); }
-
-	private:
-
-		struct Item : public ReferenceCountedObject
-		{
-			SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd) const;
-
-			UriLocation::WithExpression baseLocation;
-			mir_runtime::PortableMirArtifact::Metadata metadata;
-			MemoryBlock mb;
-			int numChannels;
-		};
-
-		ReferenceCountedArray<Item> snobItems;
-		jit::CodeTransformer::List transformers;
-	};
-
 	MemoryBlock getSnobData() const { return snobData; }
-
-	PolyHandler* getPolyHandler() override { return &polyHandler; }
 
 private:
 
-	PolyHandler polyHandler;
 	int numChannels = 2;
 	MemoryBlock snobData;
-	Result r;
 	snex::mir_runtime::PortableMirRuntime instance;
 };
 

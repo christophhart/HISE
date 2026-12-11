@@ -149,7 +149,7 @@ struct AudioCallbackSimulator : public ProcessorBase,
 
 	using Ptr = ReferenceCountedObjectPtr<AudioCallbackSimulator>;
 	
-	AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_, const AudioSampleBuffer& testSignal_, const var& eventData_, double sampleRate_, bool polyphonic);
+	AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_, const AudioSampleBuffer& testSignal_, const var& eventData_, double sampleRate_);
 	String getMessagePrefix() const override { return "audio-process"; }
 
 	PrepareSpecs getPrepareSpecs(int maxBlockSize) const; 
@@ -172,7 +172,10 @@ struct AudioCallbackSimulator : public ProcessorBase,
 		eventFunction = f;
 	}
 
-	
+	void setPolyHandler(PolyHandler* p)
+	{
+		polyHandler = p;
+	}
 
 private:
 
@@ -214,7 +217,7 @@ private:
 		std::vector<double>& runs;
 	};
 
-	PolyHandler polyHandler;
+	PolyHandler* polyHandler = nullptr;
 	int blockSize = 0;
 
 
@@ -235,6 +238,8 @@ struct MetadataProviderBase
 
 	virtual int getNumChannels() const = 0;
 	virtual SnexCallableObjectBase::RuntimeCallableList getCallables() const = 0;
+
+	virtual Result getLastCompileResult() const = 0;
 };
 
 struct ExportedMetadataProvider: public MetadataProviderBase
@@ -242,6 +247,8 @@ struct ExportedMetadataProvider: public MetadataProviderBase
 	ExportedMetadataProvider(int numChannels_);
 
 	int getNumChannels() const { return numChannels; }
+
+	Result getLastCompileResult() const override { return r; }
 
 	SnexCallableObjectBase::RuntimeCallableList getCallables() const override { return callables;  }
 
@@ -358,8 +365,11 @@ struct StockJavascriptRuntimeCallable : public ProcessorBase,
 		}
 	}
 
+	Result getLastCompileResult() const override { return lastResult; }
+
 private:
 
+	Result lastResult;
 	Array<AudioCallbackSimulator::Event> eventList;
 
 	bool polyphonic = false;
@@ -422,18 +432,28 @@ private:
 	SnexCallableObjectBase::RuntimeCallableList callables;
 };
 
-struct CommandLineSession : public ProcessorBase
+struct CommandLineSession : public ProcessorBase,
+							public UriErrorLogger::Listener
 {
-	CommandLineSession(UriErrorLogger& logger_, UriLocation& fileUri_, const String& backend, const StringArray& optimizations);
+	CommandLineSession(UriErrorLogger& logger_, const UriLocation& fileUri, SnexCallableObjectBase::Ptr backend);
+	~CommandLineSession();
 
 	bool compile(MetadataProviderBase& metadata);
+
+	void onError(const UriError& e, int numOccurrences) override
+	{
+		auto copy = e;
+		copy.processorId = logger.getUriProcessorId();
+		auto s = e.sourceType;
+		copy.sourceType = UriError::SourceType::None;
+		logger.logUriError(s, copy);
+	}
+
+	void onClear(UriError::SourceType s) override {};
 
 	String getMessagePrefix() const override { return "compiler"; }
 
 	SnexCallableObjectBase::Holder* holder;
-	Identifier forcedBackend;
-	snex::SnexMetaFactory sm;
-	
 	SnexCallableObjectBase::Ptr selectedBackend;
 };
 

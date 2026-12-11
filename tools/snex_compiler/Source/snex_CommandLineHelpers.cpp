@@ -60,12 +60,11 @@ void ProcessorBase::logError(const String& m)
 	logger.logUriError(currentState, e, dontSendNotification);
 }
 
-AudioCallbackSimulator::AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_, const AudioSampleBuffer& testSignal_, const var& eventData_, double sampleRate_, bool polyphonic) :
+AudioCallbackSimulator::AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_, const AudioSampleBuffer& testSignal_, const var& eventData_, double sampleRate_) :
 	ProcessorBase(logger_, fileUri_),
 	sampleRate(sampleRate_),
 	testSignal(testSignal_),
-	eventData(eventData_),
-	polyHandler(polyphonic)
+	eventData(eventData_)
 {}
 
 PrepareSpecs AudioCallbackSimulator::getPrepareSpecs(int maxBlockSize) const
@@ -77,13 +76,15 @@ PrepareSpecs AudioCallbackSimulator::getPrepareSpecs(int maxBlockSize) const
 	ps.sampleRate = sampleRate;
 	ps.numChannels = testSignal.getNumChannels();
 	ps.blockSize = maxBlockSize;
-	ps.voiceIndex = const_cast<PolyHandler*>(&polyHandler);
+	ps.voiceIndex = const_cast<PolyHandler*>(polyHandler);
 
 	return ps;
 }
 
 void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function<void(ProcessDataDyn&)>& audioCallback)
 {
+	
+
 	if (testSignal.getNumSamples() == 0)
 		logError("no test signal");
 
@@ -112,6 +113,7 @@ void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function
 
 			{
 				ScopedProfiler ss(enableProfiling, pd.getNumSamples(), sampleRate, profileRuns);
+				PolyHandler::ScopedVoiceSetter svs(*polyHandler, 0);
 				audioCallback(pd);
 			}
 
@@ -134,7 +136,20 @@ void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function
 				if (thisTime > 0)
 					processChunk(thisTime);
 
-				eventFunction(events[i]);
+
+				if(events[i].isParameterEvent())
+				{
+					PolyHandler::ScopedAllVoiceSetter svs(*polyHandler);
+					eventFunction(events[i]);
+				}
+				else
+				{
+					PolyHandler::ScopedVoiceSetter svs(*polyHandler, 0);
+					eventFunction(events[i]);
+				}
+				
+
+				
 				lastPos = ts;
 			}
 
@@ -258,7 +273,8 @@ AudioCallbackSimulator::ScopedProfiler::~ScopedProfiler()
 }
 
 StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_) :
-	ProcessorBase(logger_, fileUri_)
+	ProcessorBase(logger_, fileUri_),
+	lastResult(Result::ok())
 {
 	currentState = UriError::SourceType::Include;
 
@@ -266,18 +282,19 @@ StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation
 
 	if (!code.first)
 	{
-		logError("Can't load file " + fileUri.uri);
+		lastResult = Result::fail("Can't load file " + fileUri.uri);
+		logError(lastResult.getErrorMessage());
 		return;
 	}
 
 	currentState = UriError::SourceType::Compilation;
 
 	engine.registerNativeObject("Signal", TestSignalGenerator::create());
-	auto r = engine.execute(code.second);
+	lastResult = engine.execute(code.second);
 
-	if (r.failed())
+	if (lastResult.failed())
 	{
-		logError(r.getErrorMessage());
+		logError(lastResult.getErrorMessage());
 		return;
 	}
 
@@ -305,7 +322,7 @@ AudioCallbackSimulator::Ptr StockJavascriptRuntimeCallable::createAudioCallbackS
 {
 	if (testSignal.getNumSamples() > 0)
 	{
-		currentSimulator = new AudioCallbackSimulator(logger, fileUri, testSignal, var(), sampleRate, polyphonic);
+		currentSimulator = new AudioCallbackSimulator(logger, fileUri, testSignal, var(), sampleRate);
 		currentSimulator->setEvents(eventList);
 		return currentSimulator;
 	}
@@ -614,74 +631,37 @@ ExportedMetadataProvider::ExportedMetadataProvider(int numChannels_) :
 	callables = std::move(SnexCallableObjectBase::RuntimeCallable::createList(mis, StockJavascriptRuntimeCallable::ApiVersion, &r));
 }
 
-CommandLineSession::CommandLineSession(UriErrorLogger& logger_, UriLocation& fileUri_, const String& backend, const StringArray& optimizations) :
-	ProcessorBase(logger_, fileUri_),
+CommandLineSession::CommandLineSession(UriErrorLogger& logger_, const UriLocation& fileUri, SnexCallableObjectBase::Ptr backend):
+	ProcessorBase(logger_, fileUri),
 	holder(dynamic_cast<SnexCallableObjectBase::Holder*>(&logger)),
-	forcedBackend(Identifier("jit")),
-	sm(optimizations)
+	selectedBackend(backend)
 {
-	jassert(holder != nullptr);
-	sm.registerFrontendBackend(*holder);
-	sm.registerCompilerBackends();
+	if (auto sn = dynamic_cast<SnexSession*>(selectedBackend.get()))
+		sn->errorProvider.addListener(this, true);
+}
 
-	currentState = UriError::Include;
-
-	if (backend.isNotEmpty())
-	{
-		auto bToUse = backend == "debug" ? "interpreter" : backend;
-
-		auto ok = sm.setForceBackend(Identifier(bToUse));
-
-		if (ok)
-			forcedBackend = Identifier(bToUse);
-
-		if (!ok)
-		{
-			logError("Can't resolve backend " + bToUse);
-			return;
-		}
-	}
+CommandLineSession::~CommandLineSession()
+{
+	if (auto sn = dynamic_cast<SnexSession*>(selectedBackend.get()))
+		sn->errorProvider.removeListener(this);
 }
 
 bool CommandLineSession::compile(MetadataProviderBase& metadata)
 {
-	auto code = logger.getUriContent(fileUri.uri);
+	for (auto rb : metadata.getCallables())
+		selectedBackend->addRuntimeCallable(rb);
 
-	if (!code.first)
+	try
 	{
-		logError("Can't load file " + fileUri.uri);
+		selectedBackend->finaliseRuntimeCallables();
+		return selectedBackend->getLastCompileResult().wasOk();
+
+	}
+	catch (UriError& e)
+	{
+		onError(e, 1);
 		return false;
 	}
-
-	SnexCallableObjectBase::CreateData cd;
-	cd.owner = holder;
-	cd.rootDirectory = File::getCurrentWorkingDirectory();
-
-	if (auto runner = dynamic_cast<CommandLineRunner*>(&logger))
-		cd.rootDirectory = runner->getFile("");
-
-	cd.instanceId = "cli";
-	cd.uri = fileUri.uri;
-
-	currentState = UriError::SourceType::Compilation;
-
-	sm.rebuild();
-
-	auto callables = metadata.getCallables();
-
-	sm.setRuntimeCallables(callables);
-	auto ok = sm.addSourceToCompile({ "cli", fileUri }, code.second, metadata.getNumChannels());
-
-	auto collection = sm.createForAllBackends(cd, true);
-	selectedBackend = collection[forcedBackend];
-
-	for (auto e : sm.getErrorForBackend(forcedBackend))
-	{
-		e.errorMessage = getMessagePrefix() + ": " + e.errorMessage;
-		logger.logUriError(UriError::SourceType::Compilation, e);
-	}
-
-	return selectedBackend != nullptr;
 }
 
 } // namespace cli
