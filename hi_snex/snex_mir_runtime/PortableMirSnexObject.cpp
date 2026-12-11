@@ -161,7 +161,8 @@ public:
 PortableMirSnexObject::PortableMirSnexObject(const MemoryBlock& mb, const Identifier& instanceId, int numChannels_) :
 	numChannels(numChannels_),
 	snobData(mb),
-	r(snex::mir_runtime::PortableMirRuntime::validate(snobData, numChannels))
+	r(snex::mir_runtime::PortableMirRuntime::validate(snobData, numChannels)),
+	polyHandler(false)
 {}
 
 void PortableMirSnexObject::finaliseRuntimeCallables()

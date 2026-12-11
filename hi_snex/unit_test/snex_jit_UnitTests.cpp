@@ -809,9 +809,7 @@ public:
 			{
 				SnexCallableObjectBase::CallWrapper wrapper;
 				wrapper.setObject(backend.second);
-				int index = -1;
-				int numArgs = 0;
-				expect(wrapper.getIndexAndNumArgsForSnexFunction("setParameter2", index, numArgs),
+				expect(wrapper.getScriptnodeParameterCallback(2).second != nullptr,
 				       backend.first.toString() + " parameter callback");
 				expectEquals(wrapper.getChannelConfigMask(), 3,
 				             backend.first.toString() + " channel callbacks");
@@ -1232,6 +1230,7 @@ public:
 		beginTest("Callable wrapper usage count");
 		struct TestCallableObject : public snex::SnexCallableObjectBase
 		{
+			PolyHandler* getPolyHandler() override { return nullptr; }
 			void registerCallbacks() override {}
 		};
 
@@ -2625,6 +2624,77 @@ public:
 				}
 				expectEquals(jitCallbacks.getChannelConfig(), expectedMask, "MIR channel mask");
 				expectEquals(interpreterCallbacks.getChannelConfig(), expectedMask, "interpreter channel mask");
+			}
+		}
+
+		/** Setup: A class template with a regular method and an instantiated method template.
+		 *  Scenario: Compile the class and inspect the AST source ranges.
+		 *  Expected: The instantiated class and both methods retain their definition ranges.
+		 */
+		beginTest("Instantiated class and method template source locations");
+		{
+			const String source = R"(
+	template <int NV> struct LocationNode
+	{
+		int value = 2;
+		int regular() { return value; }
+		template <int C> int templated() { return value + C; }
+	};
+	LocationNode<1> node;
+	int test() { return node.regular() + node.templated<2>(); }
+)";
+			GlobalScope scope;
+			Compiler compiler(scope);
+			auto object = compiler.compileJitObject(source);
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (object)
+			{
+				expectEquals(object["test"].call<int>(), 6);
+				auto ast = compiler.getAST();
+				bool classFound = false, regularFound = false, templateFound = false;
+				const auto classStart = source.indexOf("struct LocationNode");
+				const auto classEnd = source.indexOf("};") + 2;
+				const auto regularStart = source.indexOf("int regular()");
+				const auto regularEnd = source.indexOf("return value;") + String("return value;").length();
+				const auto templateStart = source.indexOf("template <int C> int templated()");
+				const auto templateEnd = source.indexOf("return value + C;") + String("return value + C;").length();
+
+				std::function<void(const ValueTree&)> check = [&](const ValueTree& v)
+				{
+					const auto type = v.getType().toString();
+					const auto signature = v[interpreter::AstIds::Signature].toString();
+					int start = -1, end = -1;
+					if (type == "ClassStatement" && v[interpreter::AstIds::Type].toString().contains("LocationNode<1>"))
+					{
+						classFound = true;
+						start = classStart;
+						end = classEnd;
+					}
+					else if (type == "Function" && signature.contains("regular("))
+					{
+						regularFound = true;
+						start = regularStart;
+						end = regularEnd;
+					}
+					else if (type == "Function" && signature.contains("templated"))
+					{
+						templateFound = true;
+						start = templateStart;
+						end = templateEnd;
+					}
+					if (start >= 0)
+					{
+						const int open = (int)v[interpreter::AstIds::charIndex];
+						expect(open >= start && open <= end, type + " starts inside its definition");
+						const int close = (int)v.getProperty(interpreter::AstIds::closeCharIndex, -1);
+						if (close >= 0)
+							expect(close >= open && close <= classEnd, type + " has an ordered range");
+					}
+					for (const auto& child : v)
+						check(child);
+				};
+				check(ast);
+				expect(classFound && regularFound && templateFound, "class and both methods were instantiated");
 			}
 		}
 

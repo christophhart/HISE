@@ -180,6 +180,8 @@ public:
 
 	Result setOverrideOptimizations(const StringArray& optimizationList);
 
+	PolyHandler* getPolyHandler() override { return getGlobalScope().getPolyHandler(); }
+
 protected:
 	void registerCallbacks() override;
 

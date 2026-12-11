@@ -85,8 +85,11 @@ struct PortableMirSnexObject : public SnexCallableObjectBase
 
 	MemoryBlock getSnobData() const { return snobData; }
 
+	PolyHandler* getPolyHandler() override { return &polyHandler; }
+
 private:
 
+	PolyHandler polyHandler;
 	int numChannels = 2;
 	MemoryBlock snobData;
 	Result r;

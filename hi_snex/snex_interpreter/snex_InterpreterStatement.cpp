@@ -184,8 +184,11 @@ struct Statement::OpFunctions
 						auto tl = st->getTemplateInstanceParameters();
 						elementSize = tl[0].type.getRequiredByteSizeNonZero();
 						numElements = tl[1].constant;
+
+						auto ph = st->getCompiler()->getGlobalScope().getPolyHandler();
+
 						polyphonyEnabled = numElements > 1 &&
-							st->getCompiler()->getGlobalScope().getPolyHandler()->isEnabled();
+							ph->isEnabled();
 					}
 				}
 			}

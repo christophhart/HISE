@@ -198,8 +198,13 @@ namespace Operations
 		{
 			newClone->closeCharIndex = closeCharIndex;
 
+			// Clones at their original location retain each child's source range.
+			// Clones moved to a call site (eg. by the inliner) rebase the whole subtree.
+			const bool preserveLocations = newClone->location.location == location.location &&
+				newClone->location.program == location.program;
+
 			for (auto s : *this)
-				newClone->addStatement(s->clone(newClone->location));
+				newClone->addStatement(s->clone(preserveLocations ? s->location : newClone->location));
 		}
 
 		

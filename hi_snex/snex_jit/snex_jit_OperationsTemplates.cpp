@@ -70,11 +70,13 @@ snex::jit::ComplexType::Ptr Operations::TemplateDefinition::createTemplate(const
 
 	p = handler.registerComplexTypeOrReturnExisting(p);
 
-	Ptr cb = new SyntaxTree(location, as<ScopeStatementBase>(statements)->getPath());
+	// Instantiation retains the template body's source locations, unlike inlining.
+	Ptr cb = new SyntaxTree(statements->location, as<ScopeStatementBase>(statements)->getPath());
 
 	statements->cloneChildren(cb);
 
-	auto c = new ClassStatement(location, p, cb, {});
+	auto c = new ClassStatement(statements->location, p, cb, {});
+	c->setCloseLocation(statements->closeCharIndex);
 
 	addStatement(c);
 

@@ -385,6 +385,8 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 	bool removeDataObject(ExternalData::DataType type, int index) override;
 	void linkTo(ExternalData::DataType type, ExternalDataHolder& src, int srcIndex, int dstIndex) override;
 
+	virtual PolyHandler* getPolyHandler() = 0;
+
 	void bumpCompileCounter();;
 	int getUsedCounter() const noexcept { return usedCounter; }
 
@@ -513,6 +515,8 @@ protected:
 		std::vector<int> runtimeIndexes;
 		HardcodedSnexObject& parent;
 	};
+
+	PolyHandler* getPolyHandler() override { return nullptr; }
 
 protected:
 
