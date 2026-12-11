@@ -204,6 +204,9 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 			functionMap.push_back({ m.id, cb });
 		}
 	}
+
+	if (cd.context >= CreateData::Context::ScriptnodeCallbacks)
+		lastCompileResult = initialiseScriptnodeFunctions();
 }
 
 Result PortableMirSnexObject::initialiseScriptnodeFunctions()

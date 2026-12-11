@@ -64,16 +64,28 @@ void SnexSession::registerCallbacks()
 void SnexSession::refreshCallables()
 {
 	functionMap.clear();
+	scriptnodeFunctions.clear();
 
 	for (const auto& item : getCallables())
 		functionMap.push_back({ item.first, item.second });
 
 	bumpCompileCounter();
+
+	if (cd.context != CreateData::Context::RawFunctions)
+	{
+		lastCompileResult = initialiseScriptnodeFunctions();
+
+		if (lastCompileResult.failed())
+			functionMap.clear();
+	}
 }
 
 void SnexSession::clearRuntimeCallables()
 {
 	functionMap.clear();
+
+	this->scriptnodeFunctions.clear();
+
 	bumpCompileCounter();
 
 	{
@@ -143,6 +155,9 @@ void SnexSession::finaliseRuntimeCallables()
 
 Result SnexSession::initialiseScriptnodeFunctions()
 {
+	if (!lastCompileResult.wasOk())
+		return lastCompileResult;
+
 	if (isUsingInterpreter())
 		return interpreterObject.initialiseScriptnodeFunctions(this->scriptnodeFunctions);
 	else

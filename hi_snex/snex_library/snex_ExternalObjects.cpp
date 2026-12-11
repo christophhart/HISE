@@ -667,7 +667,7 @@ CodeTransformer::List ScriptnodeCallbacks::createCodeTransformers(const SnexCall
 {
 	CodeTransformer::List transformers;
 
-	if (cd.wrapNodeTemplate)
+	if (cd.context == SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode)
 	{
 		auto instanceId = cd.getInstanceId();
 		auto numChannels = cd.numChannels;

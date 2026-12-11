@@ -1220,7 +1220,8 @@ bool LoopOptimiser::unroll(BaseCompiler* c, BaseScope* s, Operations::Loop* l)
 
 			iteratorSymbol.typeInfo = iteratorSymbol.typeInfo.withModifiers(iteratorSymbol.isConst(), true);
 
-			if (l->evaluateIteratorLoad())
+			// A reference iterator must be bound even when its first use overwrites the element.
+			if (l->evaluateIteratorLoad() || l->iterator.isReference())
 			{
 				auto imm = new Operations::Immediate(l->location, VariableStorage(i));
 				auto sus = new Operations::Subscript(l->location, target, imm);

@@ -188,7 +188,15 @@ std::map<Identifier, Result> MultiBackendFactory::Collection::finalise(const Sne
 		for (const auto& rb : callables)
 			b.second->addRuntimeCallable(rb);
 
-		b.second->finaliseRuntimeCallables();
+		try
+		{
+			b.second->finaliseRuntimeCallables();
+		}
+		catch (UriError& e)
+		{
+			// should be logged as lastCompileResult
+			ignoreUnused(e);
+		}
 	}
 
 	auto errors = getBackendErrors();

@@ -926,7 +926,15 @@ std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 	cd.optimizations = getOptimizations();
 	cd.rootDirectory = getFile("");
 	cd.polyHandler = &polyHandler;
-	cd.wrapNodeTemplate = hasOption(Options::WrapNodeClass);
+
+	cd.context = SnexCallableObjectBase::CreateData::Context::RawFunctions;
+
+	if (selectedMode.action == Action::Process)
+		cd.context = SnexCallableObjectBase::CreateData::Context::ScriptnodeCallbacks;
+
+	if (hasOption(Options::WrapNodeClass))
+		cd.context = SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
+
 	cd.owner = this;
 	
 	MultiBackendFactory f;

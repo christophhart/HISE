@@ -633,6 +633,19 @@ void SnexCallableObjectBase::FunctionCollection::initialise()
 	initialised = true;
 }
 
+void SnexCallableObjectBase::FunctionCollection::clear()
+{
+	for (auto& f : functions)
+		f = { nullptr, nullptr };
+
+
+	parameterFunctions.clear();
+
+	ok = false;
+	channelConfig = 0;
+	initialised = false;
+}
+
 Result SnexCallableObjectBase::FunctionCollection::getReport() const
 {
 	if (ok)

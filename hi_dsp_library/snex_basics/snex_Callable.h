@@ -280,6 +280,8 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		void initialise();
 
+		void clear();
+
 		Result getReport() const;
 
 		std::array<std::pair<void*, void*>, (int)CallbackSlot::numCallbacks> functions;
@@ -297,6 +299,13 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 	/** This is passed to any static SnexCallableObjectBase::Ptr T::create() function. */
 	struct CreateData
 	{
+		enum class Context
+		{
+			RawFunctions,
+			ScriptnodeCallbacks,
+			WrappedTemplateNode
+		};
+
 		Holder* owner = nullptr;
 		File rootDirectory;
 		UriLocation::WithExpression url;
@@ -311,7 +320,7 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		int numChannels = 2;
 		int numScriptnodeParameters = 0;
-		bool wrapNodeTemplate = false;
+		Context context = Context::RawFunctions;
 
 		StringArray optimizations;
 		PolyHandler* polyHandler = nullptr;
