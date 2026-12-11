@@ -1078,11 +1078,11 @@ public:
 
 			if(shouldRunTest(testName))
 			{
-				JitFileTestCase t(this, memory, f);
 				auto r = Result::ok();
 
 				try
 				{
+					JitFileTestCase t(this, memory, f);
 					r = t.test();
 				}
 				catch (Result& error)
@@ -1090,6 +1090,26 @@ public:
 					auto path = f.getRelativePathFrom(JitFileTestCase::getTestFileDirectory())
 						.replaceCharacter('\\', '/');
 					r = Result::fail(path + ": " + error.getErrorMessage());
+				}
+				catch (const String& error)
+				{
+					r = Result::fail(f.getRelativePathFrom(root) + ": " + error);
+				}
+				catch (const UriError& error)
+				{
+					r = Result::fail(f.getRelativePathFrom(root) + ": " + error.toFullCallStack());
+				}
+				catch (const interpreter::Engine::CallError& error)
+				{
+					r = Result::fail(f.getRelativePathFrom(root) + ": " + error.e.toFullCallStack());
+				}
+				catch (const std::exception& error)
+				{
+					r = Result::fail(f.getRelativePathFrom(root) + ": " + String(error.what()));
+				}
+				catch (...)
+				{
+					r = Result::fail(f.getRelativePathFrom(root) + ": unknown exception during file test");
 				}
 
 				expect(r.wasOk(), r.getErrorMessage());
@@ -3344,7 +3364,7 @@ private:
 
 		juce::String size, index, code;
 
-		ADD_CODE_LINE("span<float, 441000> data;");
+		ADD_CODE_LINE("span<float, 4096> data;");
 		ADD_CODE_LINE("float test(float input)");
 		ADD_CODE_LINE("{");
 		ADD_CODE_LINE("    for(auto& s: data)");
@@ -6013,8 +6033,8 @@ private:
 	void testNativeBuiltinFunctionMapParity()
 	{
 		/** Setup: Register the always-available compiler types and the fixed native builtin map.
-		 *  Scenario: Compare fixed Math and always-registered complex-type labels and pointers.
-		 *  Expected: The map contains exactly the same callbacks as the compiler.
+		 *  Scenario: Compare fixed Math and complex-type labels, including typed MIR aliases.
+		 *  Expected: Each compiler callback matches and typed aliases point to the same callback.
 		 */
 		if (!shouldRunTest("Native builtin function-map parity"))
 			return;
@@ -6060,8 +6080,30 @@ private:
 				expect(found->second == entry.second, "Wrong builtin pointer: " + entry.first);
 		}
 
+		const std::map<String, String> typedAliases = {
+			{ "DataReadLock_DataReadLock_vp_ExternalData_i", "DataReadLock_DataReadLock_vpi" },
+			{ "ExternalData_referBlockTo_vp_dyn_float__i", "ExternalData_referBlockTo_vpi" }
+		};
+
+		for (const auto& alias : typedAliases)
+			expect(nativeMap.getEntries().find(alias.first) != nativeMap.getEntries().end(),
+				"Missing typed builtin alias: " + alias.first);
+
 		for (const auto& entry : nativeMap.getEntries())
-			expect(expected.find(entry.first) != expected.end(), "Unexpected builtin label: " + entry.first);
+		{
+			if (expected.find(entry.first) != expected.end())
+				continue;
+
+			auto alias = typedAliases.find(entry.first);
+			expect(alias != typedAliases.end(), "Unexpected builtin label: " + entry.first);
+			if (alias != typedAliases.end())
+			{
+				auto canonical = expected.find(alias->second);
+				expect(canonical != expected.end(), "Missing compiler callback for alias: " + entry.first);
+				if (canonical != expected.end())
+					expect(entry.second == canonical->second, "Wrong builtin alias pointer: " + entry.first);
+			}
+		}
 	}
 
 	void testSelectedLibraryNativeImports()

@@ -476,21 +476,18 @@ String RegisterManager::getAnonymousId(bool isFloat) const
 
 void RegisterManager::emitMultiLineCopy(const String& targetPointerReg, const String& sourcePointerReg, int numBytesToCopy)
 {
-	auto use64 = numBytesToCopy % 8 == 0;
-
-    jassert(use64); ignoreUnused(use64);
-
-	for (int i = 0; i < numBytesToCopy; i += 8)
+	for (int i = 0; i < numBytesToCopy;)
 	{
+		const int remaining = numBytesToCopy - i;
+		const int width = remaining >= 8 ? 8 : remaining >= 4 ? 4 : remaining >= 2 ? 2 : 1;
+		const char* type = width == 8 ? "i64:" : width == 4 ? "i32:" : width == 2 ? "i16:" : "i8:";
+
 		TextLine l(state);
 		l.instruction = "mov";
-
-		auto dst = "i64:" + String(i) + "(" + targetPointerReg + ")";
-		auto src = "i64:" + String(i) + "(" + sourcePointerReg + ")";
-
-		l.operands.add(dst);
-		l.operands.add(src);
+		l.operands.add(String(type) + String(i) + "(" + targetPointerReg + ")");
+		l.operands.add(String(type) + String(i) + "(" + sourcePointerReg + ")");
 		l.flush();
+		i += width;
 	}
 }
 

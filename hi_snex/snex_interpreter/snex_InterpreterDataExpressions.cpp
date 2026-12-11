@@ -203,7 +203,14 @@ struct Assignment : public Statement,
 					auto ref = otherScope->resolveDataPointer(v->symbol.id);
 					
 					if (!(bool)ref)
-						return Result::fail("must be allocated already");
+					{
+						// An inlined initializer may be nested below its declared function scope.
+						if (s->getParentScopeWithId(otherScope->id) == otherScope)
+							return otherScope->addSymbol(v->symbol);
+
+						return Result::fail("must be allocated already: " + v->symbol.id.toString()
+							+ " in " + s->id.toString());
+					}
 
 					return Result::ok();
 				}

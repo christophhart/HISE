@@ -189,6 +189,11 @@ To run the tests without CDB so debug assertions can be reported by the test run
 python tools/snex_playground/buildandtest.py --no-cdb
 ```
 
+On Windows, run a maintainer-built Release executable without rebuilding it using
+`--test-release`. For example, `python tools/snex_playground/buildandtest.py
+--test-release --no-cdb --O:O2` runs the full O2 suite. Rebuild the Release
+executable separately after C++ changes; this flag does not compile it.
+
 The script passes test options directly to the playground executable. Select a
 registered test class, category, or matching subtest:
 
@@ -205,8 +210,7 @@ Pass `--no-cdb` alongside these options if desired. `--backend:JIT` and
 tests that explicitly compare backends retain their own selection. The new
 runner registers the migrated SNEX tests, including the file-based, complex,
 and portable-runtime classes. A filtered complex-test run can isolate individual
-cases; the unfiltered complex class still exposes the existing channel-mask
-failure in the SnexSession tests.
+cases without running the other complex tests.
 
 On Windows, use the default CDB mode when investigating hard crashes; without a debugger, a crash will not include a stack trace. On macOS, use Xcode or LLDB separately if a stack trace is needed. An assertion followed by invalid execution can still crash without a debugger.
 

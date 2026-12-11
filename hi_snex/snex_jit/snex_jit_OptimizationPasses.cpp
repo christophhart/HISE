@@ -1179,6 +1179,10 @@ bool LoopOptimiser::unroll(BaseCompiler* c, BaseScope* s, Operations::Loop* l)
 
 	l->tryToResolveType(c);
 
+	// Unrolling duplicates the target expression for every element; a call may not be safe to repeat.
+	if (as<Operations::FunctionCall>(l->getTarget()) != nullptr)
+		return false;
+
 	if (l->iterator.typeInfo.getTypedIfComplexType<DynType>() != nullptr)
 		return false;
 
@@ -1258,7 +1262,8 @@ bool LoopOptimiser::unroll(BaseCompiler* c, BaseScope* s, Operations::Loop* l)
 
 			lp->addStatement(cb);
 
-			if (l->evaluateIteratorStore())
+			// A bound reference already writes to the original element.
+			if (!l->iterator.isReference() && l->evaluateIteratorStore())
 			{
 				auto iv = new Operations::VariableReference(l->location, iteratorSymbol);
 				auto imm = new Operations::Immediate(l->location, VariableStorage(i));

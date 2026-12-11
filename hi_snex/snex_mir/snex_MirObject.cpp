@@ -462,6 +462,9 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 			MIR_gen_set_optimize_level(ctx, 3);
             //MIR_gen_set_debug_file(ctx, 1, dbgfile);
 			std::map<String, void*> imports;
+			scriptnode::NativeBuiltinFunctionMap builtins;
+			builtins.registerStandardFunctions();
+			imports.insert(builtins.getEntries().begin(), builtins.getEntries().end());
 			imports.emplace("PolyHandler_getVoiceIndexStatic_ip", (void*)PolyHandler::getVoiceIndexStatic);
 			imports.emplace("PolyHandler_getSizeStatic_ip", (void*)PolyHandler::getSizeStatic);
 			for (const auto& function : currentFunctions) imports.emplace(function.label, function.function);

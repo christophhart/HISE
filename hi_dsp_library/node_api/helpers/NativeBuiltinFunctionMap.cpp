@@ -45,6 +45,7 @@ void NativeBuiltinFunctionMap::registerStandardFunctions()
 	};
 
 	add("DataReadLock_DataReadLock_vpi", (void*)NativeDataReadLock::Wrappers::constructor);
+	add("DataReadLock_DataReadLock_vp_ExternalData_i", (void*)NativeDataReadLock::Wrappers::constructor);
 	add("DataReadLock__destDataReadLock_v", (void*)NativeDataReadLock::Wrappers::destructor);
 	add("DataReadLock_isLocked_i", (void*)NativeDataReadLock::Wrappers::isLocked);
 
@@ -81,6 +82,7 @@ void NativeBuiltinFunctionMap::registerStandardFunctions()
 	add("ExternalData_getMonoSample_ipp", (void*)snex::ExternalData::getXYZData<1>);
 	add("ExternalData_getStereoSample_ipp", (void*)snex::ExternalData::getXYZData<2>);
 	add("ExternalData_referBlockTo_vpi", (void*)snex::NativeExternalDataWrappers::referTo);
+	add("ExternalData_referBlockTo_vp_dyn_float__i", (void*)snex::NativeExternalDataWrappers::referTo);
 	add("ExternalData_setDisplayedValue_vd", (void*)snex::NativeExternalDataWrappers::setDisplayValueStatic);
 
 	add("MonoSample_clear_v", (void*)snex::NativeSampleDataWrappers::clear<1>);

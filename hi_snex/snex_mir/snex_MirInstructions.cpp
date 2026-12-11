@@ -1746,8 +1746,20 @@ struct InstructionParsers
 
 		state.processChildTree(0);
 
-		auto t = state.registerManager.getTextOperandForValueTree(state.getCurrentChild(0));
-        
+		auto& rm = state.registerManager;
+		auto t = rm.getTextOperandForValueTree(state.getCurrentChild(0));
+
+		if (auto numBytes = (int)state.currentTree.getProperty("NumBytesToCopy", 0); numBytes > 0)
+		{
+			// By-value complex arguments need their own storage, just like ordinary calls.
+			auto stackPtr = rm.getAnonymousId(false);
+			rm.allocateStack(stackPtr, numBytes, false);
+			rm.emitMultiLineCopy(stackPtr, rm.loadIntoRegister(0, RegisterType::Pointer), numBytes);
+			t.text = stackPtr;
+			t.registerType = RegisterType::Pointer;
+			t.type = MIR_T_I64;
+		}
+
 		state.loopManager.addInlinedArgument(n, t);
 
 		return Result::ok();
@@ -1770,8 +1782,8 @@ struct InstructionParsers
 	{
 		auto& state = *state_;
 
-        if(state.currentTree.getNumChildren() > 0)
-            state.processChildTree(0);
+		// Return nodes can carry destructor calls after the return expression.
+		state.processAllChildren();
 
 		state.loopManager.emitInlinedReturn(state_);
 

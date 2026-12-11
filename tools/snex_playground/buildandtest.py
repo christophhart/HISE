@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PLAYGROUND_DIR = ROOT / "tools" / "snex_playground"
 SOLUTION = PLAYGROUND_DIR / "Builds" / "VisualStudio2026" / "snex_playground.sln"
 EXE = PLAYGROUND_DIR / "Builds" / "VisualStudio2026" / "x64" / "Debug" / "App" / "snex_playground.exe"
+RELEASE_EXE = PLAYGROUND_DIR / "Builds" / "VisualStudio2026" / "x64" / "Release" / "App" / "snex_playground.exe"
 VSWHERE = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe")
 XCODE_PROJECT = PLAYGROUND_DIR / "Builds" / "MacOSX" / "snex_playground.xcodeproj"
 MAC_BUILD_DIR = XCODE_PROJECT.parent / "build" / "Debug"
@@ -266,14 +267,16 @@ def main():
              "--verify-origin", origin], cwd=ROOT,
         ).returncode
     build_only = "--build-only" in options
+    release_only = "--test-release" in options
     regenerate_index_samples = "--regenerate-index-samples" in options
     use_cdb = "--no-cdb" not in options
-    script_options = {"--build-only", "--no-cdb", "--regenerate-index-samples"}
+    script_options = {"--build-only", "--no-cdb", "--test-release", "--regenerate-index-samples"}
     test_options = [option for option in options if option not in script_options]
 
-    if ((build_only and (not use_cdb or test_options or regenerate_index_samples))
+    if ((build_only and (not use_cdb or test_options or regenerate_index_samples or release_only))
+            or (release_only and regenerate_index_samples)
             or any(not option.startswith("--") for option in test_options)):
-        print("Usage: buildandtest.py [--build-only | --no-cdb] [--regenerate-index-samples] "
+        print("Usage: buildandtest.py [--build-only | --no-cdb | --test-release] [--regenerate-index-samples] "
               "[playground --unittest options, e.g. --test:cpp_exporter --solo:testing-xxx]",
               file=sys.stderr)
         return 2
@@ -283,8 +286,11 @@ def main():
         return 2
 
     is_macos = sys.platform == "darwin"
+    if is_macos and release_only:
+        print("--test-release currently requires the prebuilt Windows Release executable", file=sys.stderr)
+        return 2
     use_cdb = use_cdb and not is_macos
-    executable = MAC_EXE if is_macos else EXE
+    executable = MAC_EXE if is_macos else RELEASE_EXE if release_only else EXE
     project = XCODE_PROJECT if is_macos else SOLUTION
     if not project.exists():
         print(f"Build project not found: {project}", file=sys.stderr)
@@ -296,7 +302,9 @@ def main():
             print("cdb was not found on PATH", file=sys.stderr)
             return 2
 
-    if is_macos:
+    if release_only:
+        build_command = None
+    elif is_macos:
         xcodebuild = shutil.which("xcodebuild")
         if not xcodebuild:
             print("xcodebuild was not found. Select an Xcode installation with xcode-select.", file=sys.stderr)
@@ -316,25 +324,28 @@ def main():
             "/p:Configuration=Debug", "/p:Platform=x64",
         ]
 
-    print("Compiling Debug (Xcode)..." if is_macos else "Compiling Debug/x64...", flush=True)
-    build = subprocess.run(
-        build_command,
-        cwd=str(PLAYGROUND_DIR),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    if build.returncode != 0:
-        print("Debug build failed:")
-        report_build_failure(build.stdout + "\n" + build.stderr)
-        return build.returncode
+    if build_command is not None:
+        print("Compiling Debug (Xcode)..." if is_macos else "Compiling Debug/x64...", flush=True)
+        build = subprocess.run(
+            build_command,
+            cwd=str(PLAYGROUND_DIR),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if build.returncode != 0:
+            print("Debug build failed:")
+            report_build_failure(build.stdout + "\n" + build.stderr)
+            return build.returncode
+    else:
+        print("Using prebuilt Release/x64...", flush=True)
 
     if not executable.is_file():
         print(f"Playground executable not found after build: {executable}", file=sys.stderr)
         return 2
 
-    print("Compiled OK", flush=True)
+    print("Release executable found" if release_only else "Compiled OK", flush=True)
     if build_only:
         return 0
 
@@ -403,7 +414,8 @@ def main():
         return 1
 
     num_cases = int(count.group(1))
-    print(f"Debug build succeeded. {num_cases} SNEX test case{'s' if num_cases != 1 else ''} passed.")
+    mode = "Release test run" if release_only else "Debug build"
+    print(f"{mode} succeeded. {num_cases} SNEX test case{'s' if num_cases != 1 else ''} passed.")
     return 0
 
 

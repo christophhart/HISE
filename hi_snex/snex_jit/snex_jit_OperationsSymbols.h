@@ -71,6 +71,10 @@ struct Operations::InlinedArgument : public Expression,
 		auto v = Expression::toValueTree();
 		v.setProperty("Arg", argIndex, nullptr);
 		v.setProperty("ParameterName", s.toString(), nullptr);
+
+		if (s.typeInfo.isComplexType() && !s.isReference())
+			v.setProperty("NumBytesToCopy", s.typeInfo.getRequiredByteSizeNonZero(), nullptr);
+
 		//v.addChild(getSubExpr(0)->toValueTree(), -1, nullptr);
 
 		return v;
