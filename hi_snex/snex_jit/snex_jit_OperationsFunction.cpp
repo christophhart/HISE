@@ -914,6 +914,52 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 
 			if (f.matchesArgumentTypes(parameterTypes) && f.matchesTemplateArguments(function.templateParameters))
 			{
+				if (f.constexpr_ && getNumArguments() != 0 &&
+					(getObjectExpression() == nullptr || !getObjectExpression()->hasSideEffect()))
+				{
+					bool constantArguments = true;
+
+					for (int i = 0; i < getNumArguments(); i++)
+						constantArguments &= getArgument(i)->isConstExpr();
+
+					if (constantArguments)
+					{
+						if (auto classCompiler = dynamic_cast<ClassCompiler*>(compiler))
+						{
+							if (classCompiler->syntaxTree != nullptr)
+							{
+								ClassParser parser(compiler, location, 0);
+								parser.currentScope = scope;
+								BlockParser::ScopedScopeStatementSetter svs(&parser,
+									dynamic_cast<ScopeStatementBase*>(classCompiler->syntaxTree.get()));
+								auto folded = parser.evaluateConstexprCall(this, 0, false);
+
+								if (folded->isConstExpr())
+								{
+									replaceInParent(new Immediate(location, folded->getConstExprValue()));
+									return;
+								}
+							}
+						}
+					}
+				}
+
+				if (f.constexpr_ && getNumArguments() == 0 &&
+					(getObjectExpression() == nullptr || !getObjectExpression()->hasSideEffect()))
+				{
+					Statement::Ptr copy = clone(location);
+					auto expression = as<Expression>(copy.get());
+					expression->currentCompiler = compiler;
+					expression->currentScope = scope;
+					auto folded = Operations::evalConstExpr(expression);
+
+					if (folded->isConstExpr())
+					{
+						replaceInParent(new Immediate(location, folded->getConstExprValue()));
+						return;
+					}
+				}
+
 				inlineAndSetType(compiler, f);
 				return;
 			}

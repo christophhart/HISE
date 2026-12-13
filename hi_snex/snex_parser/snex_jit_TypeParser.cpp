@@ -55,7 +55,10 @@ void TypeParser::matchType()
 bool TypeParser::matchIfType()
 {
 	auto isStatic = matchIf(JitTokens::static_);
+	wasConstexpr = false;
 	auto isConst = matchIf(JitTokens::const_);
+	wasConstexpr = !isConst && matchIf(JitTokens::constexpr_);
+	isConst |= wasConstexpr;
 
 	if (matchIfTypeInternal())
 	{

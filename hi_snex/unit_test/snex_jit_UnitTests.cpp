@@ -645,6 +645,69 @@ struct CppExporterTest : public FilterableUnitTest
 		}
 		
 
+		/** Setup: Root constexpr functions are visible to JIT, interpreter and SNOB callers.
+		 *  Scenario: Fold a constant call while calling the same functions through the host API.
+		 *  Expected: Constant results and runtime arguments agree across all backends.
+		 */
+		if (shouldRunTest("constexpr-root-callable-parity"))
+		{
+			auto compiled = compileBackends("constexpr_root_callable", R"(
+				static constexpr int getSize(int input) { return Math.max(12, input); }
+				static constexpr int Size = getSize(19);
+				static constexpr bool isPolyphonic() { return true; }
+				static constexpr int getFixedSize() { return Size; }
+				int main(int input) { return getFixedSize() + getSize(input); }
+			)");
+
+			expectNoBackendError(compiled);
+			expectBackendParity(compiled);
+			expectSameResult(compiled, "getSize", 19, { var(19) });
+			expectSameResult(compiled, "getSize", 12, { var(3) });
+			expectSameResult(compiled, "getFixedSize", 19, {});
+			expectSameResult(compiled, "isPolyphonic", 1, {});
+			expectSameResult(compiled, "main", 38, { var(19) });
+		}
+
+		/** Setup: A required constant calls a constexpr function with a runtime-only argument.
+		 *  Scenario: Compile across all backends with a random value as the argument.
+		 *  Expected: Compilation reports the constexpr call as nonconstant at the call site.
+		 */
+		if (shouldRunTest("constexpr-nonconstant-argument-error"))
+		{
+			auto invalid = compileBackends("constexpr_invalid", R"(
+				static constexpr int getSize(int input) { return Math.max(12, input); }
+				constexpr int Size = getSize((int)Math.random());
+				int main(int input) { return Size; }
+			)", {}, false, 0, true);
+
+			for (const auto& error : invalid.getBackendErrors())
+			{
+				expect(error.second.failed(), error.first.toString() + " rejects nonconstant argument");
+				expect(error.second.getErrorMessage().contains("getSize cannot be evaluated at compile time"),
+					error.first.toString() + " identifies the failing constexpr call");
+			}
+		}
+
+		/** Setup: A required constexpr return depends on a runtime random value.
+		 *  Scenario: Call the function with a constant argument from a constant initializer.
+		 *  Expected: Compilation names the function whose body cannot be folded.
+		 */
+		if (shouldRunTest("constexpr-nonconstant-body-error"))
+		{
+			auto invalid = compileBackends("constexpr_body_invalid", R"(
+				static constexpr int getSize(int input) { return input + (int)Math.random(); }
+				constexpr int Size = getSize(19);
+				int main(int input) { return Size; }
+			)", {}, false, 0, true);
+
+			for (const auto& error : invalid.getBackendErrors())
+			{
+				expect(error.second.failed(), error.first.toString() + " rejects nonconstant body");
+				expect(error.second.getErrorMessage().contains("getSize cannot be evaluated at compile time"),
+					error.first.toString() + " identifies the failing constexpr body");
+			}
+		}
+
 		/** Setup: Shared callback and parameter transformers on all meta-factory backends.
 		 *  Scenario: Compile one template node for JIT, interpreter and SNOB.
 		 *  Expected: Every backend exposes the wrapped channel and parameter functions.

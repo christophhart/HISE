@@ -343,6 +343,7 @@ struct FunctionData
 
 	/** whether the function has any side effects. */
 	bool const_ = false;
+	bool constexpr_ = false;
 
 	Array<TemplateParameter> templateParameters;
 

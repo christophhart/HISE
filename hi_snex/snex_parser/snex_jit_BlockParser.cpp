@@ -2,7 +2,7 @@ namespace snex {
 namespace jit {
 using namespace juce;
 
-
+static Operations::Statement* getAvailableSyntaxRoot(BaseCompiler* compiler, Operations::Statement* fallback);
 
 TypeInfo BlockParser::getDotParentType(ExprPtr e, bool allowFunctionCallObjectExpression)
 {
@@ -113,7 +113,11 @@ snex::VariableStorage BlockParser::parseConstExpression(bool isTemplateArgument)
 		expr->currentCompiler = compiler;
 		expr->currentScope = currentScope;
 
-		expr = Operations::evalConstExpr(expr);
+		if (auto call = dynamic_cast<Operations::FunctionCall*>(expr.get()))
+			expr = evaluateConstexprCall(call);
+
+		if (!expr->isConstExpr())
+			expr = Operations::evalConstExpr(expr);
 
 		if (!expr->isConstExpr())
 			location.throwError("Can't assign static constant to a dynamic expression");
@@ -123,6 +127,212 @@ snex::VariableStorage BlockParser::parseConstExpression(bool isTemplateArgument)
 }
 
 
+BlockParser::ExprPtr BlockParser::evaluateConstexprCall(Operations::FunctionCall* call, int depth,
+	bool requiredConstant)
+{
+	using namespace Operations;
+
+	if (depth >= 16)
+		call->location.throwError("Recursive constexpr evaluation exceeds 16 calls");
+
+	auto source = getCurrentScopeStatement();
+
+	if (source == nullptr)
+		return call;
+
+	SyntaxTreeWalker functions(getAvailableSyntaxRoot(compiler, dynamic_cast<Operations::Statement*>(source)));
+
+	while (auto function = functions.getNextStatementOfType<Function>())
+	{
+			if (!function->data.constexpr_ || function->data.id.getIdentifier() != call->function.id.getIdentifier() ||
+			function->data.id.getParent() != call->function.id.getParent() ||
+			function->data.args.size() != call->getNumArguments())
+			continue;
+
+		Array<VariableStorage> arguments;
+
+		for (int i = 0; i < call->getNumArguments(); i++)
+		{
+			Statement::Ptr argumentCopy = call->getArgument(i)->clone(call->location);
+			ExprPtr arg = dynamic_cast<Expression*>(argumentCopy.get());
+
+			if (auto nested = dynamic_cast<FunctionCall*>(arg.get()))
+				arg = evaluateConstexprCall(nested, depth + 1, requiredConstant);
+
+			if (!arg->isConstExpr())
+			{
+				arg->currentCompiler = compiler;
+				arg->currentScope = currentScope;
+				arg = Operations::evalConstExpr(arg);
+			}
+
+			if (!arg->isConstExpr())
+			{
+				if (requiredConstant)
+					call->location.throwError(function->data.id.getIdentifier().toString() +
+						" cannot be evaluated at compile time: argument " + String(i + 1) + " is not constant");
+
+				return call;
+			}
+
+			arguments.add(arg->getConstExprValue());
+		}
+
+		bool exactArguments = true;
+
+		for (int i = 0; i < arguments.size(); i++)
+			exactArguments &= function->data.args[i].typeInfo.getType() == arguments[i].getType();
+
+		if (!exactArguments)
+		{
+			bool hasExactOverload = false;
+			SyntaxTreeWalker overloads(getAvailableSyntaxRoot(compiler, dynamic_cast<Operations::Statement*>(source)));
+
+			while (auto candidate = overloads.getNextStatementOfType<Function>())
+			{
+				if (!candidate->data.constexpr_ || candidate->data.id != function->data.id ||
+					candidate->data.args.size() != arguments.size())
+					continue;
+
+				bool matches = true;
+
+				for (int i = 0; i < arguments.size(); i++)
+					matches &= candidate->data.args[i].typeInfo.getType() == arguments[i].getType();
+
+				hasExactOverload |= matches;
+			}
+
+			if (hasExactOverload)
+				continue;
+
+			bool convertible = true;
+
+			for (int i = 0; i < arguments.size(); i++)
+			{
+				auto target = function->data.args[i].typeInfo.getType();
+				auto sourceType = arguments[i].getType();
+				auto isScalar = [](Types::ID t)
+				{
+					return t == Types::ID::Integer || t == Types::ID::Float || t == Types::ID::Double;
+				};
+
+				if (!isScalar(target) || !isScalar(sourceType))
+				{
+					convertible = false;
+					break;
+				}
+
+				arguments.set(i, VariableStorage(target, arguments[i].toDouble()));
+			}
+
+			if (!convertible)
+				continue;
+		}
+
+		Statement::Ptr body = function->statements;
+		ScopedPointer<FunctionScope> functionScope;
+
+		if (body == nullptr)
+		{
+			// Global constants are parsed before the normal function-body pass. Parse just this
+			// declaration on demand without replacing its source or compiling another program.
+			functionScope = new FunctionScope(currentScope, function->data.id, false);
+			functionScope->data = function->data;
+			functionScope->parameters.addArray(function->parameters);
+
+			FunctionParser parser(compiler, *function);
+			parser.currentScope = functionScope;
+			NamespaceHandler::ScopedNamespaceSetter sns(compiler->namespaceHandler, function->data.id);
+			body = parser.parseStatementList();
+		}
+
+		if (body->getNumChildStatements() != 1)
+		{
+			if (requiredConstant)
+				call->location.throwError(function->data.id.getIdentifier().toString() +
+					" cannot be evaluated at compile time: body is not a single return expression");
+
+			return call;
+		}
+
+		if (auto ret = dynamic_cast<ReturnStatement*>(body->getChildStatement(0).get()))
+		{
+			if (ret->getNumChildStatements() != 1)
+				return call;
+
+			Statement::Ptr expression = ret->getSubExpr(0)->clone(call->location);
+			SyntaxTreeWalker variables(expression.get());
+
+			while (auto variable = variables.getNextStatementOfType<VariableReference>())
+			{
+				for (int i = 0; i < arguments.size(); i++)
+				{
+					if (variable->getSymbol().id.getIdentifier() != function->data.args[i].id.getIdentifier())
+						continue;
+
+					Statement::Ptr value = new Immediate(variable->location, arguments[i]);
+
+					if (variable == expression.get())
+						expression = value;
+					else
+						variable->replaceInParent(value);
+
+					break;
+				}
+			}
+
+			if (auto cls = Operations::findParentStatementOfType<ClassStatement>(function))
+			{
+				SyntaxTreeWalker constants(expression.get());
+
+				while (auto variable = constants.getNextStatementOfType<VariableReference>())
+				{
+					for (const auto& parameter : cls->getStructType()->getTemplateInstanceParameters())
+					{
+						if (!parameter.constantDefined ||
+							variable->getSymbol().id.getIdentifier() != parameter.argumentId.getIdentifier())
+							continue;
+
+						Statement::Ptr constant = new Immediate(variable->location, parameter.constant);
+
+						if (variable == expression.get())
+							expression = constant;
+						else
+							variable->replaceInParent(constant);
+
+						break;
+					}
+				}
+			}
+
+			auto value = dynamic_cast<Expression*>(expression.get());
+
+			if (value == nullptr)
+				return call;
+
+			value->currentCompiler = compiler;
+			value->currentScope = functionScope != nullptr ? functionScope.get() : currentScope;
+			auto folded = Operations::evalConstExpr(value);
+
+			if (auto math = dynamic_cast<FunctionCall*>(folded.get()))
+			{
+				if (auto constant = ConstExprEvaluator::evalConstMathFunction(math))
+					folded = constant;
+			}
+
+			if (folded->isConstExpr())
+				return new Immediate(call->location, folded->getConstExprValue());
+		}
+
+		if (requiredConstant)
+			call->location.throwError(function->data.id.getIdentifier().toString() +
+					" cannot be evaluated at compile time: return value is not constant");
+
+		return call;
+	}
+
+	return call;
+}
 
 juce::Array<snex::jit::TemplateParameter> BlockParser::parseTemplateParameters(bool parseTemplateDefinition)
 {
@@ -925,7 +1135,23 @@ BlockParser::ExprPtr BlockParser::parseDotOperator(ExprPtr p)
 {
 	while (matchIf(JitTokens::dot))
 	{
-		
+		if (auto symbol = dynamic_cast<Operations::VariableReference*>(p.get()))
+		{
+			symbol->tryToResolveType(compiler);
+
+			if (auto st = symbol->getTypeInfo().getTypedIfComplexType<StructType>())
+			{
+				auto constantId = st->id.getChildId(Identifier(currentValue.toString()));
+				auto value = compiler->namespaceHandler.getConstantValue(constantId);
+
+				if (!value.isVoid())
+				{
+					match(JitTokens::identifier);
+					p = new Operations::Immediate(location, value);
+					continue;
+				}
+			}
+		}
 
 		auto e = parseReference(false);
 		auto dp = new Operations::DotOperator(location, p, e);
@@ -1295,6 +1521,49 @@ BlockParser::ExprPtr BlockParser::parseReference(bool mustBeResolvedAtCompileTim
 	}
 
 	auto varLocation = location;
+
+	if (currentType == JitTokens::identifier)
+	{
+		auto classId = NamespacedIdentifier(Identifier(currentValue.toString()));
+		auto next = ParserHelpers::TokenIterator(*this);
+		next.skip();
+
+		StructType* staticType = nullptr;
+
+		if (next.currentType == JitTokens::lessThan && compiler->namespaceHandler.isTemplateClassId(classId))
+		{
+			match(JitTokens::identifier);
+			auto arguments = parseTemplateParameters(false);
+			Result r = Result::ok();
+			auto type = compiler->namespaceHandler.createTemplateInstantiation({ classId, {} }, arguments, r);
+			location.test(r);
+			staticType = dynamic_cast<StructType*>(type.get());
+
+			if (staticType == nullptr)
+				location.throwError("Expected a class template before ::");
+		}
+		else if (next.currentType == JitTokens::double_colon &&
+			compiler->namespaceHandler.getSymbolType(classId) == NamespaceHandler::UsingAlias)
+		{
+			staticType = compiler->namespaceHandler.getAliasType(classId).getTypedIfComplexType<StructType>();
+
+			if (staticType != nullptr)
+				match(JitTokens::identifier);
+		}
+
+		if (staticType != nullptr)
+		{
+			match(JitTokens::double_colon);
+			auto memberId = staticType->id.getChildId(parseIdentifier());
+			auto value = compiler->namespaceHandler.getConstantValue(memberId);
+
+			if (!value.isVoid())
+				return new Operations::Immediate(varLocation, value);
+
+			currentSymbol = Symbol(memberId, compiler->namespaceHandler.getVariableType(memberId));
+			return new Operations::VariableReference(varLocation, getCurrentSymbol());
+		}
+	}
 
 	if (mustBeResolvedAtCompileTime)
 		parseExistingSymbol();

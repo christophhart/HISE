@@ -135,6 +135,42 @@ bool ConstExprEvaluator::processStatementInternal(BaseCompiler* compiler, BaseSc
 
 		if (auto fc = as<FunctionCall>(statement))
 		{
+			if (compiler->getCurrentPass() == BaseCompiler::PostSymbolOptimization &&
+				fc->getNumArguments() == 0 &&
+				(fc->getObjectExpression() == nullptr || !fc->getObjectExpression()->hasSideEffect()) &&
+				(fc->callType == FunctionCall::RootFunction || fc->callType == FunctionCall::MemberFunction ||
+				 fc->callType == FunctionCall::StaticFunction))
+			{
+				if (auto classCompiler = dynamic_cast<ClassCompiler*>(compiler))
+				{
+					if (classCompiler->syntaxTree == nullptr)
+						return false;
+
+					SyntaxTreeWalker w(classCompiler->syntaxTree.get());
+
+					while (auto function = w.getNextStatementOfType<Function>())
+					{
+						if (function->data.id != fc->function.id || !function->data.constexpr_ ||
+							function->statements == nullptr || function->statements->getNumChildStatements() != 1)
+							continue;
+
+						if (auto ret = as<ReturnStatement>(function->statements->getChildStatement(0).get()))
+						{
+							if (auto value = ret->getSubExpr(0))
+							{
+								if (value->isConstExpr())
+								{
+									replaceExpression(statement, new Immediate(fc->location, value->getConstExprValue()));
+									return true;
+								}
+							}
+						}
+
+						break;
+					}
+				}
+			}
+
 			if (auto constResult = evalConstMathFunction(fc))
 			{
 				statement->logOptimisationMessage("Remove const Math function call");
@@ -740,6 +776,15 @@ bool DeadcodeEliminator::processStatementInternal(BaseCompiler* compiler, BaseSc
 				return false;
 
 			if (v->isClassVariable(s))
+				return false;
+
+			// Inlined member writes can appear as plain variable assignments before
+			// their object expression is resolved. Native methods may read these fields.
+			auto parentType = compiler->namespaceHandler.getSymbolType(v->id.id.getParent());
+
+			if (parentType == NamespaceHandler::Struct ||
+				parentType == NamespaceHandler::TemplatedClass ||
+				parentType == NamespaceHandler::TemplateType)
 				return false;
 
 			if (v->objectPtr != nullptr)

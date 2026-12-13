@@ -736,22 +736,45 @@ snex::jit::ComplexType::Ptr NamespaceHandler::createTemplateInstantiation(const 
 
 void NamespaceHandler::createTemplateFunction(const TemplateInstance& id, const Array<TemplateParameter>& tp, juce::Result& r)
 {
+	bool found = false;
+
 	for (const auto& f : templateFunctionIds)
 	{
-		if (f.id == id && 
+		if (f.id == id &&
 			TemplateParameter::ListOps::isValidTemplateAmount(f.argList, tp.size()))
 		{
+			bool matchingTemplateTypes = true;
+
+			for (int i = 0; i < tp.size() && i < f.argList.size(); ++i)
+			{
+				if (f.argList[i].t == TemplateParameter::TypeTemplateArgument)
+					matchingTemplateTypes &= tp[i].t == TemplateParameter::Type ||
+						tp[i].t == TemplateParameter::TypeTemplateArgument;
+				else if (f.argList[i].t == TemplateParameter::IntegerTemplateArgument)
+					matchingTemplateTypes &= tp[i].t == TemplateParameter::ConstantInteger ||
+						tp[i].t == TemplateParameter::IntegerTemplateArgument;
+			}
+
+			if (!matchingTemplateTypes)
+				continue;
+
+			// Overloads with the same template arguments can have different function arguments.
+			// Instantiate each candidate so regular function overload resolution can select the call.
 			TemplateObject::ConstructData d(id);
 			d.r = &r;
 			d.handler = this;
 			d.tp = tp;
 
 			f.makeFunction(d);
-			return;
+			if (r.failed())
+				return;
+
+			found = true;
 		}
 	}
 
-	r = Result::fail("Can't instantiate function template " + id.toString());
+	if (!found)
+		r = Result::fail("Can't instantiate function template " + id.toString());
 	return;// {};
 }
 
@@ -1038,7 +1061,15 @@ void NamespaceHandler::addTemplateFunction(const TemplateObject& f)
 		p->aliases.addIfNotAlreadyThere(a);
 	}
 
-	templateFunctionIds.addIfNotAlreadyThere(f);
+	// TemplateObject equality compares only the ID and template arity. Function templates
+	// can also overload on their runtime argument types, so compare those separately.
+	for (const auto& existing : templateFunctionIds)
+	{
+		if (existing == f && existing.functionArgs() == f.functionArgs())
+			return;
+	}
+
+	templateFunctionIds.add(f);
 }
 
 TemplateObject NamespaceHandler::getTemplateObject(const TemplateInstance& id, int numArgs) const

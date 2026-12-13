@@ -46,6 +46,7 @@ public:
 	TypeParser(TokenIterator& other_, NamespaceHandler& handler, const TemplateParameter::List& tp);;
 	void matchType();
 	bool matchIfType();
+	bool wasConstexpr = false;
 
 private:
 

@@ -213,7 +213,7 @@ BlockParser::StatementPtr ClassParser::parseVariableDefinition()
 	}
 	else
 	{
-		if (s.typeInfo.isStatic())
+		if (s.typeInfo.isStatic() || currentTypeIsConstexpr)
 		{
 			if (!s.typeInfo.isConst())
 				location.throwError("Can't define non-const static variables");
@@ -280,6 +280,7 @@ BlockParser::StatementPtr ClassParser::parseFunction(const Symbol& s)
 
 	fData.id = func->data.id;
 	fData.returnType = currentTypeInfo;
+	fData.constexpr_ = currentTypeIsConstexpr;
 	fData.object = nullptr;
 	CommentAttacher ca(*this);
 	ca.withComment(fData);

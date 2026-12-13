@@ -36,7 +36,16 @@ namespace jit {
 using namespace juce;
 USE_ASMJIT_NAMESPACE;
 
+static Operations::Statement* getAvailableSyntaxRoot(BaseCompiler* compiler, Operations::Statement* fallback)
+{
+	if (auto classCompiler = dynamic_cast<ClassCompiler*>(compiler))
+	{
+		if (classCompiler->syntaxTree != nullptr)
+			return classCompiler->syntaxTree.get();
+	}
 
+	return fallback;
+}
 
 snex::jit::Operations::FunctionCompiler& Operations::getFunctionCompiler(BaseCompiler* c)
 {
@@ -147,7 +156,82 @@ snex::jit::Operations::Expression::Ptr Operations::evalConstExpr(Expression::Ptr
 	BaseCompiler::ScopedPassSwitcher sp4(compiler, BaseCompiler::PostSymbolOptimization);
 	compiler->optimize(expr.get(), scope, false);
 
-	return dynamic_cast<Operations::Expression*>(tr->getChildStatement(0).get());
+	auto result = dynamic_cast<Operations::Expression*>(tr->getChildStatement(0).get());
+
+	// Only fold explicitly constexpr functions with a single return expression. Other statements
+	// could have side effects and must not be executed while parsing a constant initializer.
+	if (auto call = as<FunctionCall>(result))
+	{
+		if (call->getNumArguments() == 0 &&
+			(call->getObjectExpression() == nullptr || !call->getObjectExpression()->hasSideEffect()))
+		{
+			if (auto classCompiler = dynamic_cast<ClassCompiler*>(compiler.get()))
+			{
+				if (classCompiler->syntaxTree == nullptr)
+					return result;
+
+				SyntaxTreeWalker w(classCompiler->syntaxTree.get());
+
+				while (auto function = w.getNextStatementOfType<Function>())
+				{
+					if (function->data.id != call->function.id || !function->data.constexpr_ || function->statements == nullptr ||
+						function->statements->getNumChildStatements() != 1)
+						continue;
+
+					if (auto ret = as<ReturnStatement>(function->statements->getChildStatement(0).get()))
+					{
+						if (auto value = ret->getSubExpr(0))
+						{
+							Statement::Ptr copyStatement = value->clone(call->location);
+
+							if (auto st = dynamic_cast<StructType*>(function->functionScope->getClassType().get()))
+							{
+								SyntaxTreeWalker constants(copyStatement.get());
+
+								while (auto variable = constants.getNextStatementOfType<VariableReference>())
+								{
+									for (const auto& parameter : st->getTemplateInstanceParameters())
+									{
+										if (parameter.constantDefined &&
+											variable->getSymbol().id.getIdentifier() == parameter.argumentId.getIdentifier())
+										{
+											Statement::Ptr constant = new Immediate(variable->location, parameter.constant);
+
+											if (variable == copyStatement.get())
+												copyStatement = constant;
+											else
+												variable->replaceInParent(constant);
+
+											break;
+										}
+									}
+								}
+							}
+
+							auto copy = dynamic_cast<Expression*>(copyStatement.get());
+							copy->currentCompiler = compiler;
+							copy->currentScope = function->functionScope;
+							static ThreadLocalValue<int> constexprDepth;
+							auto& depth = constexprDepth.get();
+
+							if (depth >= 16)
+								call->throwError("Recursive constexpr evaluation exceeds 16 calls");
+
+							ScopedValueSetter<int> guard(depth, depth + 1);
+							auto folded = evalConstExpr(copy);
+
+							if (folded->isConstExpr())
+								return new Immediate(call->location, folded->getConstExprValue());
+						}
+					}
+
+					break;
+				}
+			}
+		}
+	}
+
+	return result;
 }
 
 void Operations::Expression::attachAsmComment(const juce::String& message)

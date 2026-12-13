@@ -193,6 +193,8 @@ public:
 			throwTokenMismatch("Type");
 	}
 
+	bool currentTypeIsConstexpr = false;
+
 	bool matchIfType(const TemplateParameter::List& previouslyParsedArguments)
 	{
 		TypeParser t(*this, compiler->namespaceHandler, previouslyParsedArguments);
@@ -200,6 +202,7 @@ public:
 		if (t.matchIfType())
 		{
 			currentTypeInfo = t.currentTypeInfo;
+			currentTypeIsConstexpr = t.wasConstexpr;
 			return true;
 		}
 
@@ -207,6 +210,12 @@ public:
 	}
 
 	VariableStorage parseConstExpression(bool isTemplateArgument);
+
+	/** Folds a simple constexpr call against declarations already parsed in this scope.
+	 *  Returns the original call when evaluation is optional and cannot produce a constant.
+	 */
+	Operations::Expression::Ptr evaluateConstexprCall(Operations::FunctionCall* call, int depth = 0,
+		bool requiredConstant = true);
 
 	ComplexType::Ptr getCurrentComplexType() const { return currentTypeInfo.getTypedIfComplexType<ComplexType>(); }
 

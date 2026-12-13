@@ -904,6 +904,10 @@ private:
 			declaration->data->setProperty("initializerEnd", end);
 			return;
 		}
+		else if (type.isConst() && isStatic && matchIf(JitTokens::assign_))
+		{
+			declaration->data->setProperty("Value", currentValue);
+		}
 
 		skipToStatementBoundary();
 	}

@@ -98,9 +98,10 @@ BlockParser::StatementPtr CodeParser::parseStatement(bool mustHaveSemicolon)
 	while (currentType == JitTokens::semicolon)
 		match(JitTokens::semicolon);
 
-	if (matchIf(JitTokens::static_))
+	if (currentType == JitTokens::constexpr_ || matchIf(JitTokens::static_))
 	{
-		match(JitTokens::const_);
+		if (!matchIf(JitTokens::const_))
+			match(JitTokens::constexpr_);
 
 		if (!matchIfType({}))
 			location.throwError("Expected type");
