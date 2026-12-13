@@ -18,8 +18,12 @@ public:
 		optimizations = o;
 	}
 
+	static bool isSoloTest() { return isolatedTestName.isNotEmpty(); }
+
 	bool shouldRunTest(const juce::String& testName)
 	{
+		currentTestName = testName;
+
 		if (isolatedTestName.isEmpty())
 		{
 			beginTest(testName);
@@ -38,12 +42,21 @@ public:
 		return false;
 	}
 
+	UriLocation createBaseLocation() const
+	{
+		UriLocation bl;
+		bl.processorId = UnitTest::getName();
+		bl.uri = currentTestName.toLowerCase().replaceCharacters(" _", "--");
+		return bl;
+	}
+
 protected:
 
 	StringArray optimizations;
 
 private:
 	static juce::String isolatedTestName;
+	String currentTestName;
 };
 }
 }

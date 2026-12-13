@@ -84,7 +84,7 @@ void ModulationSourceNode::rebuildCallback()
 	if (p == nullptr)
 		return;
 
-	auto mp = ConnectionBase::createParameterFromConnectionTree(this, getModulationTargetTree(), isUsingNormalisedRange());
+	auto mp = ConnectionBase::createParameterFromConnectionTree(this, getModulationTargetTree(), isNormalisedModulation());
 
 	try
 	{
@@ -164,7 +164,7 @@ void ModulationSourceBaseComponent::drawDragArea(Graphics& g, Rectangle<float> b
 
 	getSourceNodeFromParent();
 
-	if (sourceNode != nullptr && !sourceNode->isUsingNormalisedRange())
+	if (sourceNode != nullptr && !sourceNode->isNormalisedModulation())
 		g.fillPath(unscaledPath);
 
 	if (text.isEmpty())

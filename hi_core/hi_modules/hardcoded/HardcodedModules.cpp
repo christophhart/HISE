@@ -698,9 +698,7 @@ void HardcodedTimeVariantModulator::setInternalAttribute(int index, float newVal
 bool HardcodedTimeVariantModulator::checkHardcodedChannelCount()
 {
     if (opaqueNode != nullptr)
-    {
-        return opaqueNode->numChannels == 1;
-    }
+		return opaqueNode->isSupportingChannelCount(1);
     
     return false;
 }
@@ -799,7 +797,7 @@ float HardcodedEnvelopeModulator::getAttribute(int index) const
 bool HardcodedEnvelopeModulator::checkHardcodedChannelCount()
 {
 	if (opaqueNode != nullptr)
-		return opaqueNode->numChannels == 1;
+		return opaqueNode->isSupportingChannelCount(1);
 	    
 	return false;
 }

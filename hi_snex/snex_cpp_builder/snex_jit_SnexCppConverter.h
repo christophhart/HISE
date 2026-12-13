@@ -40,7 +40,7 @@ namespace cppgen
 class SnexCppConverter: public UriErrorLogger
 {
 public:
-	SnexCppConverter(const SnexCallableObjectBase::CreateData& cd_);
+	SnexCppConverter(const SnexCallableObjectBase::CreateData& cd_, std::unique_ptr<SnexSession::CodeProvider>&& cp);
 
 	String createCode() const;
 
@@ -59,6 +59,7 @@ private:
 	UriLocation getBaseLocation() const { return cd.url.second; }
 
 	const SnexCallableObjectBase::CreateData cd;
+	std::unique_ptr<SnexSession::CodeProvider> cp;
 	String source;
 
 	SnexCallableObjectBase::RuntimeCallableList runtimeCallables;

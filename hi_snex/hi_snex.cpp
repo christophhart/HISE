@@ -161,6 +161,19 @@ using String = juce::String;
 #include "unit_test/snex_jit_UnitTestCase.cpp"
 #include "unit_test/snex_jit_IndexTest.cpp"
 #include "unit_test/snex_jit_UnitTests.cpp"
+
+#include "unit_test/snex_jit_CppExporterTest.h"
+#include "unit_test/snex_jit_CppExporterTest.cpp"
+
+#include "unit_test/snex_jit_SnexNodeTest.h"
+#include "unit_test/snex_jit_SnexNodeTest.cpp"
+
+#include "unit_test/snex_jit_SnexBasicTests.h"
+#include "unit_test/snex_jit_SnexBasicTests.cpp"
+
+#include "unit_test/snex_jit_SnexComplexTests.h"
+#include "unit_test/snex_jit_SnexComplexTests.cpp"
+
 #include "unit_test/snex_jit_DiagnosticsParserTest.cpp"
 #endif
 #include "api/SnexApi.cpp"
@@ -213,6 +226,7 @@ SnexUnitTestRunner::SnexUnitTestRunner(const StringArray& optimizations)
 	allTests.add(new SnexFileUnitTests());
 	allTests.add(new SnexBasicTests());
 	allTests.add(new SnexComplexTests());
+	allTests.add(new SnexNodeTests());
 
 #if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND
 	registerPortableTests(allTests);

@@ -169,7 +169,7 @@ struct Compiler
 
 #define HNODE_JIT_KEYWORDS(X) \
     X(float_,      "float")      X(int_, "int")     X(double_,  "double")   X(bool_, "bool") \
-    X(return_, "return")		X(true_,  "true")   X(false_,    "false")	X(const_, "const") \
+    X(return_, "return")		X(true_,  "true")   X(false_,    "false")	X(const_, "const") X(constexpr_, "constexpr") \
 	X(void_, "void")			X(public_, "public")	X(private_, "private") \
 	X(class_, "class")			X(for_, "for")      X(enum_, "enum") \
 	X(if_, "if")				X(else_, "else")	X(protected_, "protected") \
@@ -377,7 +377,7 @@ namespace snex
 
 #include "snex_cpp_builder/snex_jit_CppBuilder.h"
 #include "snex_cpp_builder/snex_jit_StaticAssertBuilder.h"
-#include "snex_cpp_builder/snex_jit_SnexCppConverter.h"
+
 #include <set>
 #include "snex_cpp_builder/snex_jit_ValueTreeBuilder.h"
 
@@ -412,6 +412,7 @@ namespace snex {
 
 #include "snex_parser/snex_jit_DiagnosticsParser.h"
 #include "snex_public/snex_Session.h"
+#include "snex_cpp_builder/snex_jit_SnexCppConverter.h"
 
 #if !HISE_NO_GUI_TOOLS
 #include "snex_components/snex_WorkbenchData.h"

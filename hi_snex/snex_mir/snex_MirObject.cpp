@@ -192,6 +192,8 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 
 	ValueTree globalData;
 
+	scriptnode::StaticNodeProperties nodePropertiesFromAst;
+
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MirFunctionCollection);
 };
 
@@ -212,6 +214,8 @@ MirFunctionCollection::~MirFunctionCollection()
 
 void MirFunctionCollection::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc)
 {
+	fc.nodeProperties = nodePropertiesFromAst;
+
 	using CB = SnexCallableObjectBase::FunctionCollection::CallbackSlot;
 
 	auto mirlabel2fc = [](const String& id, int numArgs)
@@ -387,11 +391,61 @@ LoweringInput MirCompiler::createLoweringInput(const ValueTree& ast, const Array
 	return CompilerLoweringAdapter::createInput(ast, layouts, functions);
 }
 
+scriptnode::StaticNodeProperties MirCompiler::parseNodeProperties(const ValueTree& ast)
+{
+	scriptnode::StaticNodeProperties np;
+
+	std::map<Identifier, int> internalProperties;
+
+	for (auto c : ast)
+	{
+		if (c.getType() == Identifier("Function"))
+		{
+			auto sig = c["Signature"].toString();
+
+			if (sig.startsWith("static const int"))
+			{
+				auto id = sig.fromFirstOccurrenceOf("static const int", false, false)
+				             .upToFirstOccurrenceOf("(", false, false).trim();
+
+				int value = (int)c.getChild(0).getChildWithName("ReturnStatement").getChild(0)["Value"];
+
+				if(id == "isModNode") np.isModNode = value;
+				if(id == "isPolyphonic") np.isPolyphonic = value;
+				if(id == "hasTail") np.hasTail = value;
+				if(id == "isSuspendedOnSilence") np.isSuspendedOnSilence = value;
+				if(id == "getFixChannelAmount") np.getFixChannelAmount = value;
+				if(id == "isProcessingHiseEvent") np.isProcessingHiseEvent = value;
+				if(id == "isNormalisedModulation") np.isNormalisedModulation = value;
+			}
+		}
+
+		if (c.getType() == Identifier("InternalProperty"))
+		{
+			internalProperties[c["ID"].toString()] = (int)c["Value"];
+		}
+	}
+
+	ExternalData::forEachType([&](ExternalData::DataType dt)
+	{
+		auto id = ExternalData::getNumIdentifier(dt);
+
+		if (internalProperties.find(id) != internalProperties.end())
+			np.externalDataSlots[(int)dt] = internalProperties[id];
+	});
+
+	return np;
+}
+
 snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& ast)
 {
 	if (currentFunctionClass == nullptr)
-		currentFunctionClass = new MirFunctionCollection();
-
+	{
+		auto n = new MirFunctionCollection();
+		n->nodePropertiesFromAst = parseNodeProperties(ast);
+		currentFunctionClass = n;
+	}
+	
 	const bool previousModulesAudited = getFunctionClass()->modules.isEmpty()
 		|| getFunctionClass()->portabilityAudited;
 	auto input = CompilerLoweringAdapter::createInput(ast, dataLayout, currentFunctions);

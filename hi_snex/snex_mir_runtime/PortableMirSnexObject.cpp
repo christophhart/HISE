@@ -266,6 +266,7 @@ Result PortableMirSnexObject::initialiseScriptnodeFunctions()
 				newCollection.functions[(int)nc] = { nullptr, instance.findFunction(m.id, m.abiSignature) };
 		}
 
+		newCollection.nodeProperties = mt->nodeProperties;
 		newCollection.initialise();
 		auto result = newCollection.getReport();
 

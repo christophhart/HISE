@@ -442,7 +442,7 @@ void LocalCableHelpers::create(DspNetwork* network, const ValueTree& connectionD
 			{
 				if(auto modNode = dynamic_cast<ModulationSourceNode*>(network->getNodeForValueTree(sourceNode)))
 				{
-					return modNode->isUsingNormalisedRange();
+					return modNode->isNormalisedModulation();
 				}
 			}
 

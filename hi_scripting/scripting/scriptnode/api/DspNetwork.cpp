@@ -2761,7 +2761,7 @@ void HostHelpers::setNumDataObjectsFromValueTree(OpaqueNode& on, const ValueTree
 	snex::ExternalData::forEachType([&](snex::ExternalData::DataType dt)
 	{
 		auto numMaxDataObjects = getNumMaxDataObjects(v, dt);
-		on.numDataObjects[(int)dt] = numMaxDataObjects;
+		on.properties.externalDataSlots[(int)dt] = numMaxDataObjects;
 	});
 }
 

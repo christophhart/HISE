@@ -538,7 +538,7 @@ public:
 
 	ParameterDataList createInternalParameterList() override;
 
-	bool isUsingNormalisedRange() const override;
+	bool isNormalisedModulation() const override;
 
 	parameter::dynamic_base_holder* getParameterHolder() override;
 
@@ -645,9 +645,9 @@ struct InterpretedCableNode : public ModulationSourceNode,
 
 	}
 
-	bool isUsingNormalisedRange() const override
+	bool isNormalisedModulation() const override
 	{
-		return this->obj.getWrappedObject().isNormalised;
+		return this->obj.getWrappedObject().properties.isNormalisedModulation;
 	}
 
 	void prepare(PrepareSpecs ps) final override;

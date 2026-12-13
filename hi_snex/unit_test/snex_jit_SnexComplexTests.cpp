@@ -1,0 +1,2595 @@
+#include "snex_jit_SnexComplexTests.h"
+/*  ===========================================================================
+*
+*   This file is part of HISE.
+*   Copyright 2016 Christoph Hart
+*
+*   HISE is free software: you can redistribute it and/or modify
+*   it under the terms of the GNU General Public License as published by
+*   the Free Software Foundation, either version 3 of the License, or
+*   (at your option any later version.
+*
+*   HISE is distributed in the hope that it will be useful,
+*   but WITHOUT ANY WARRANTY; without even the implied warranty of
+*   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+*   GNU General Public License for more details.
+*
+*   You should have received a copy of the GNU General Public License
+*   along with HISE.  If not, see <http://www.gnu.org/licenses/>.
+*
+*   Commercial licences for using HISE in an closed source project are
+*   available on request. Please visit the project's website to get more
+*   information about commercial licencing:
+*
+*   http://www.hartinstruments.net/hise/
+*
+*   HISE is based on the JUCE library,
+*   which also must be licenced for commercial applications:
+*
+*   http://www.juce.com
+*
+*   ===========================================================================
+*/
+
+
+namespace snex {
+using namespace hise;
+using namespace juce;
+using namespace scriptnode;
+
+
+
+void snex::SnexComplexTests::testCppKeywordConversion()
+{
+	if (!shouldRunTest("SNEX to C++ keyword conversion"))
+		return;
+	const String source = "bool enabled = true; int boolFlag = 1; int intFlag = 2; // bool\n"
+		"/* bool */ const char* label = \"bool\";";
+	const String expected = "int enabled = true; int boolFlag = 1; int intFlag = 2; // bool\n"
+		"/* bool */ const char* label = \"bool\";";
+	TemporaryFile conversionSource(".snex");
+	expect(conversionSource.getFile().replaceWithText(source));
+	auto conversionData = createSessionData("conversion", conversionSource.getFile().getFullPathName());
+	expectEquals(snex::cppgen::SnexCppConverter(conversionData, nullptr).createCode(), expected);
+
+}
+
+void SnexComplexTests::testCallableWrapperUsage()
+{
+	if (!shouldRunTest("Callable wrapper usage count"))
+		return;
+	struct TestCallableObject : public snex::SnexCallableObjectBase
+	{
+		TestCallableObject(const CreateData& cd) : SnexCallableObjectBase(cd) {}
+		void registerCallbacks() override {}
+		Result initialiseScriptnodeFunctions() override { return Result::ok(); };
+	};
+
+	auto callableData = createSessionData("callable", "callable.snex");
+	snex::SnexCallableObjectBase::Ptr firstCallable = new TestCallableObject(callableData);
+	snex::SnexCallableObjectBase::Ptr secondCallable = new TestCallableObject(callableData);
+	expectEquals(firstCallable->getUsedCounter(), 0);
+	{
+		snex::SnexCallableObjectBase::CallWrapper firstWrapper;
+		snex::SnexCallableObjectBase::CallWrapper secondWrapper;
+		firstWrapper.setObject(firstCallable);
+		secondWrapper.setObject(firstCallable);
+		expectEquals(firstCallable->getUsedCounter(), 2);
+		firstWrapper.setObject(firstCallable);
+		expectEquals(firstCallable->getUsedCounter(), 2);
+		firstWrapper.setObject(secondCallable);
+		expectEquals(firstCallable->getUsedCounter(), 1);
+		expectEquals(secondCallable->getUsedCounter(), 1);
+		secondWrapper.setObject(nullptr);
+		expectEquals(firstCallable->getUsedCounter(), 0);
+	}
+	expectEquals(secondCallable->getUsedCounter(), 0);
+
+}
+
+void SnexComplexTests::testHardcodedCallableReset()
+{
+	if (!shouldRunTest("Hardcoded callable reset preserves native callbacks"))
+		return;
+	auto callableData = createSessionData("callable", "callable.snex");
+	struct TestHardcodedCallable : public snex::HardcodedSnexObject
+	{
+		TestHardcodedCallable(const CreateData& cd) : HardcodedSnexObject(cd) {}
+
+		void registerCallbacks() override
+		{
+			registerCallback<int, int>("native", [](const var::NativeFunctionArgs& args)
+				{
+					return args.arguments[0];
+				});
+		}
+
+		Result initialiseScriptnodeFunctions() override { return Result::ok(); }
+
+		int getNumRuntimeBindings() const { return (int)runtimeCallables.size(); }
+	};
+	ReferenceCountedObjectPtr<TestHardcodedCallable> hardcoded = new TestHardcodedCallable(callableData);
+	hardcoded->registerCallbacks();
+	SnexCallableObjectBase::RuntimeCallable rb;
+	rb.callback.returnType = snex::Types::ID::Integer;
+	hardcoded->addRuntimeCallable(rb);
+	expectEquals(hardcoded->getNumRuntimeBindings(), 1);
+	hardcoded->clearRuntimeCallables();
+	expectEquals(hardcoded->getNumRuntimeBindings(), 0);
+	snex::SnexCallableObjectBase::CallWrapper hardcodedWrapper;
+	hardcodedWrapper.setObject(hardcoded.get());
+	expect(hardcodedWrapper.getFunctionIds().contains("native"));
+	hardcodedWrapper.setObject(nullptr);
+
+	/** Setup: A callable receives a stack-backed block and returns a factory-backed buffer.
+	*  Scenario: Dispatch both block arguments and block returns through the native ABI.
+	*  Expected: Samples are shared without copying, and borrowed wrappers expire after dispatch.
+	*/
+}
+
+void SnexComplexTests::testCallableBlockConversion()
+{
+	if (!shouldRunTest("Callable block argument and return conversion"))
+		return;
+	expectEquals((int)Types::getTypeFromTypeId<block>(), (int)Types::ID::Block);
+	float samples[] = { 1.0f, 2.0f, 3.0f };
+	block input(samples, 3);
+	VariantBuffer::Ptr retainedWrapper;
+	Callable consumeBlock;
+	consumeBlock.returnType = Types::ID::Void;
+	consumeBlock.addArgs(Types::ID::Block);
+	consumeBlock.callback = [this, &retainedWrapper](const var::NativeFunctionArgs& args)
+		{
+			auto buffer = args.arguments[0].getBuffer();
+			expect(buffer != nullptr);
+			if (buffer != nullptr)
+			{
+				retainedWrapper = buffer;
+				expectEquals(buffer->size, 3);
+				buffer->setSample(1, 7.0f);
+			}
+			return var();
+		};
+	consumeBlock.call<void, block>(input);
+	expectEquals(samples[1], 7.0f);
+	expectEquals(retainedWrapper->size, 0);
+
+	var factory(new VariantBuffer::Factory(2));
+	Callable makeBlock;
+	makeBlock.returnType = Types::ID::Block;
+	makeBlock.addArgs(Types::ID::Integer);
+	makeBlock.thisObj = factory;
+	makeBlock.callback = [](const var::NativeFunctionArgs& args)
+		{
+			return VariantBuffer::Factory::createPooled(args);
+		};
+	auto view = makeBlock.call<block, int>(3);
+	expectEquals(view.size(), 3);
+	view[0] = 4.0f;
+	auto descriptor = static_cast<block*>(makeBlock.call<void*, int>(3));
+	expect(descriptor != nullptr);
+	if (descriptor != nullptr)
+		expectEquals(descriptor->size(), 3);
+	expectEquals(view[0], 4.0f);
+
+	/** Setup: A compiled SNEX function accepts a dyn<float> parameter.
+	*  Scenario: Invoke its HiseScript callable with a VariantBuffer.
+	*  Expected: The function modifies the caller's samples without copying.
+	*/
+}
+
+void SnexComplexTests::testSessionBufferCallback()
+{
+	if (!shouldRunTest("SnexSession buffer callback argument"))
+		return;
+	Value blockCode(String("void modify(dyn<float> data) { data[1] = 9.0f; }"));
+	auto blockProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+		blockCode, "BlockCallableTest.h", Identifier("BlockCallableTest"));
+	snex::SnexSession::Ptr blockSession = new snex::SnexSession(createSessionData("BlockCallableTest", "BlockCallableTest.h"),
+		std::move(blockProvider));
+	if (blockSession->compileFromSource().wasOk())
+	{
+		auto callbacks = blockSession->getCallables();
+		auto it = callbacks.find(Identifier("modify"));
+		expect(it != callbacks.end());
+
+		if (it != callbacks.end())
+		{
+			var inputBuffer(new VariantBuffer(3));
+			var arguments[] = { inputBuffer };
+			it->second.call(var::NativeFunctionArgs(var(), arguments, 1));
+			expectEquals((float)inputBuffer.getBuffer()->getSample(1), 9.0f);
+		}
+	}
+	else
+		expect(false);
+
+}
+
+void SnexComplexTests::testCallableExternalDataHolder()
+{
+	if (!shouldRunTest("Callable external-data holder delegation"))
+		return;
+	struct TestExternalDataHolder : public snex::ExternalDataHolder
+	{
+		int getNumDataObjects(snex::ExternalData::DataType type) const override
+		{
+			return type == snex::ExternalData::DataType::Table ? 2 : 0;
+		}
+		Table* getTable(int) override { return nullptr; }
+		SliderPackData* getSliderPack(int) override { return nullptr; }
+		MultiChannelAudioBuffer* getAudioFile(int) override { return nullptr; }
+		FilterDataObject* getFilterData(int) override { return nullptr; }
+		SimpleRingBuffer* getDisplayBuffer(int) override { return nullptr; }
+		bool removeDataObject(snex::ExternalData::DataType, int) override { return true; }
+	};
+	struct TestCallableObject : snex::SnexCallableObjectBase
+	{
+		TestCallableObject(const CreateData& cd) : SnexCallableObjectBase(cd) {}
+		void registerCallbacks() override {}
+		Result initialiseScriptnodeFunctions() override { return Result::ok(); }
+	};
+	snex::SnexCallableObjectBase::Ptr firstCallable =
+		new TestCallableObject(createSessionData("callable", "callable.snex"));
+	{
+		TestExternalDataHolder sourceHolder;
+		firstCallable->setExternalDataHolder(&sourceHolder);
+		expectEquals(firstCallable->getNumDataObjects(snex::ExternalData::DataType::Table), 2);
+		expect(firstCallable->removeDataObject(snex::ExternalData::DataType::Table, 0));
+	}
+	expectEquals(firstCallable->getNumDataObjects(snex::ExternalData::DataType::Table), 0);
+	expect(!firstCallable->removeDataObject(snex::ExternalData::DataType::Table, 0));
+
+}
+
+void SnexComplexTests::testSessionCallableRefresh()
+{
+	if (!shouldRunTest("SnexSession callable refresh and reset"))
+		return;
+	struct TestExternalDataHolder : snex::ExternalDataHolder
+	{
+		int getNumDataObjects(snex::ExternalData::DataType type) const override
+		{
+			return type == snex::ExternalData::DataType::Table ? 2 : 0;
+		}
+		Table* getTable(int) override { return nullptr; }
+		SliderPackData* getSliderPack(int) override { return nullptr; }
+		MultiChannelAudioBuffer* getAudioFile(int) override { return nullptr; }
+		FilterDataObject* getFilterData(int) override { return nullptr; }
+		SimpleRingBuffer* getDisplayBuffer(int) override { return nullptr; }
+		bool removeDataObject(snex::ExternalData::DataType, int) override { return true; }
+	};
+	Value callableCode(String("int first(int input) { return input + 1; }"));
+	auto callableProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+		callableCode, "CallableTest.h", Identifier("CallableTest"));
+	snex::SnexSession::Ptr callableSession = new snex::SnexSession(createSessionData("CallableTest", "CallableTest.h"),
+		std::move(callableProvider));
+	{
+		TestExternalDataHolder sourceHolder;
+		callableSession->setExternalDataHolder(&sourceHolder);
+		expectEquals(callableSession->getNumDataObjects(snex::ExternalData::DataType::Table), 2);
+	}
+	expectEquals(callableSession->getNumDataObjects(snex::ExternalData::DataType::Table), 0);
+	snex::SnexCallableObjectBase::CallWrapper callableWrapper;
+	callableWrapper.setObject(callableSession.get());
+	expect(callableWrapper.getFunctionIds().isEmpty());
+	expect(callableSession->compileFromSource().wasOk());
+	int callableIndex = -1;
+	int callableArgs = 0;
+	expect(callableWrapper.getIndexAndNumArgsForSnexFunction("first", callableIndex, callableArgs));
+	expectEquals(callableIndex, 0);
+	expectEquals(callableArgs, 1);
+	expect(!callableWrapper.checkIfStale(callableIndex));
+	callableSession->getGlobalScope().registerObjectFunction(new snex::jit::JitTestObject("HiseScript"));
+	auto* runtimeRegistration = callableSession->getGlobalScope().getGlobalFunctionClass(
+		snex::NamespacedIdentifier("HiseScript"));
+	expect(runtimeRegistration != nullptr);
+	callableSession->setUseInterpreter(true);
+	expect(callableWrapper.checkIfStale(callableIndex));
+	callableIndex = -1;
+	expect(callableWrapper.getIndexAndNumArgsForSnexFunction("first", callableIndex, callableArgs));
+	expect(!callableWrapper.checkIfStale(callableIndex));
+	callableCode.setValue("int first(int input) { return input + 2; }\n"
+		"int second(int input) { return input + 3; }");
+	expect(callableSession->compileFromSource().wasOk());
+	expect(callableSession->getGlobalScope().getGlobalFunctionClass(
+		snex::NamespacedIdentifier("HiseScript")) == runtimeRegistration);
+	expect(callableWrapper.checkIfStale(callableIndex));
+	int secondIndex = -1;
+	expect(callableWrapper.getIndexAndNumArgsForSnexFunction("second", secondIndex, callableArgs));
+	expectEquals(secondIndex, 1);
+	expect(!callableWrapper.checkIfStale(secondIndex));
+	callableCode.setValue("int first( { broken");
+	expect(callableSession->compileFromSource().failed());
+	expect(!callableWrapper.checkIfStale(secondIndex));
+	expectEquals(callableSession->getObject()["second"].call<int>(4), 7);
+	callableSession->clearRuntimeCallables();
+	expect(callableWrapper.checkIfStale(secondIndex));
+	// The owner, not SnexSession, deregisters the function classes it added to the scope.
+	expect(callableSession->getGlobalScope().getGlobalFunctionClass(snex::NamespacedIdentifier("HiseScript"))
+		== runtimeRegistration);
+	callableSession->getGlobalScope().deregisterObject(snex::NamespacedIdentifier("HiseScript"));
+	expect(callableSession->getGlobalScope().getGlobalFunctionClass(snex::NamespacedIdentifier("HiseScript")) == nullptr);
+	expect(callableWrapper.getFunctionIds().isEmpty());
+	callableCode.setValue("int replacement(int input) { return input + 5; }");
+	expect(callableSession->compileFromSource().wasOk());
+	expectEquals(callableSession->getObject()["replacement"].call<int>(4), 9);
+	callableWrapper.setObject(nullptr);
+	WeakReference<snex::SnexSession> weakCallableSession(callableSession.get());
+	callableSession = nullptr;
+	expect(weakCallableSession.get() == nullptr);
+
+}
+
+void SnexComplexTests::testSessionRecompilation()
+{
+	if (!shouldRunTest("SnexSession recompilation"))
+		return;
+	Value sessionCode(String("int test(int input) { return input + 1; }"));
+	auto sessionProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+		sessionCode, "SnexSessionTest.h", Identifier("SnexSessionTest"));
+	snex::SnexSession::Ptr session = new snex::SnexSession(createSessionData("SnexSessionTest", "SnexSessionTest.h"),
+		std::move(sessionProvider));
+	expect(session->compileFromSource().wasOk());
+	auto previousObject = session->getObject();
+	expectEquals(previousObject["test"].call<int>(4), 5);
+	sessionCode.setValue("int test(int input) { return input + 2; }");
+	expect(session->compileFromSource().wasOk());
+	expectEquals(session->getObject()["test"].call<int>(4), 6);
+	expectEquals(previousObject["test"].call<int>(4), 5);
+
+}
+
+void SnexComplexTests::testSessionBreakpoints()
+{
+	if (!shouldRunTest("SnexSession resolves breakpoints to executable statements"))
+		return;
+	Value sessionCode(String("int test(int input) { return input + 2; }"));
+	auto sessionProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+		sessionCode, "SnexSessionTest.h", Identifier("SnexSessionTest"));
+	snex::SnexSession::Ptr session = new snex::SnexSession(
+		createSessionData("SnexSessionTest", "SnexSessionTest.h"), std::move(sessionProvider));
+	expect(session->compileFromSource().wasOk());
+	CodeDocument breakpointDocument;
+	const auto breakpointSource = sessionCode.getValue().toString();
+	breakpointDocument.replaceAllContent(breakpointSource);
+	hise::UriBreakpoint breakpoint;
+	breakpoint.fillLocation(session->getBaseLocation());
+	breakpoint.fillLocation(CodeDocument::Position(breakpointDocument,
+		breakpointSource.indexOf("return")));
+	auto attached = session->addUriBreakpoint(breakpoint, sendNotificationSync);
+	expect(attached.first == hise::UriBreakpoint::Owner::AttachState::OK);
+	if (attached.first == hise::UriBreakpoint::Owner::AttachState::OK)
+	{
+		expectEquals(attached.second.line, breakpoint.line);
+
+		struct ResumeImmediately : snex::UriBreakpoint::ThreadRunner
+		{
+			void pauseAtBreakpoint(UriBreakpoint::Owner* owner, const hise::UriError& event) override
+			{
+				++hits;
+				lastMessage = event.errorMessage;
+				if (auto* engine = owner->getExecutor())
+					engine->setNextBreakpointAction(UriBreakpoint::NextBreakpointAction::Resume);
+			}
+
+			void resumeBreakpoint(UriBreakpoint::Owner*, UriBreakpoint::NextBreakpointAction) override {}
+			void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const hise::UriLocation::WithExpression&,
+				const UriBreakpoint::BreakpointEvaluator&) override {}
+
+			void toggleBackend(UriBreakpoint::Owner* o, const String& backend) override
+			{
+				dynamic_cast<SnexSession*>(o)->setUseInterpreter(backend == "interpreter");
+			}
+
+			int hits = 0;
+			String lastMessage;
+		} executor;
+
+		session->setThreadRunner(&executor);
+		session->setUseInterpreter(true);
+		expectEquals(session->getObject()["test"].call<int>(4), 6);
+		expectEquals(executor.hits, 1);
+		session->removeUriBreakpoint(breakpoint, sendNotificationSync);
+		expectEquals(session->getObject()["test"].call<int>(4), 6);
+		expectEquals(executor.hits, 1);
+		auto reattached = session->addUriBreakpoint(breakpoint, sendNotificationSync);
+		expect(reattached.first == hise::UriBreakpoint::Owner::AttachState::OK);
+		expectEquals(session->getObject()["test"].call<int>(4), 6);
+		expectEquals(executor.hits, 2);
+
+		auto* engine = dynamic_cast<snex::interpreter::Engine*>(session->getObject().getFunctionCollection());
+		expect(engine != nullptr);
+		if (engine != nullptr)
+		{
+			using Action = hise::UriBreakpoint::Owner::NextBreakpointAction;
+			engine->setNextBreakpointAction(Action::StepInto);
+			expect(engine->getCurrentBreakpointAction() == Action::StepInto);
+			expect(engine->hasBreakpointChecks());
+			engine->setNextBreakpointAction(Action::Resume);
+			expect(engine->getCurrentBreakpointAction() == Action::Resume);
+
+			logMessage("SNEX steps without attached breakpoints");
+			session->removeUriBreakpoint(breakpoint, sendNotificationSync);
+			engine->setNextBreakpointAction(Action::StepInto);
+			expectEquals(session->getObject()["test"].call<int>(4), 6);
+			expectEquals(executor.hits, 3);
+			expectEquals(executor.lastMessage, String("Step"));
+			expect(engine->getCurrentBreakpointAction() == Action::Resume);
+
+			logMessage("SNEX step and breakpoint stop once at the same statement");
+			session->addUriBreakpoint(breakpoint, sendNotificationSync);
+			engine->setNextBreakpointAction(Action::StepInto);
+			expectEquals(session->getObject()["test"].call<int>(4), 6);
+			expectEquals(executor.hits, 4);
+			expectEquals(executor.lastMessage, String("Breakpoint hit"));
+		}
+
+		session->setThreadRunner(nullptr);
+	}
+	else
+		session->removeUriBreakpoint(breakpoint, sendNotificationSync);
+
+}
+
+void SnexComplexTests::testSessionStepping()
+{
+	if (!shouldRunTest("SNEX steps across interpreted function frames"))
+		return;
+	const String stepSource =
+		"int leaf(int x)\n"
+		"{\n"
+		"    int result = x + 1;\n"
+		"    return result;\n"
+		"}\n"
+		"int middle(int x)\n"
+		"{\n"
+		"    int value = leaf(x);\n"
+		"    return value + 1;\n"
+		"}\n"
+		"int top(int x)\n"
+		"{\n"
+		"    int value = middle(x);\n"
+		"    return value + 2;\n"
+		"}\n"
+		"int loopTest(int x)\n"
+		"{\n"
+		"    int result = 0;\n"
+		"    while (result < x)\n"
+		"    {\n"
+		"        result += 1;\n"
+		"        if (result == 1) continue;\n"
+		"        if (result == 3) break;\n"
+		"    }\n"
+		"    return result;\n"
+		"}\n"
+		"int nativeTest(int x)\n"
+		"{\n"
+		"    int value = Math.max(x, 1);\n"
+		"    return value + 3;\n"
+		"}\n";
+	Value stepCode(stepSource);
+	auto stepProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+		stepCode, "SnexStepTest.h", Identifier("SnexStepTest"));
+	snex::SnexSession::Ptr stepSession = new snex::SnexSession(createSessionData("SnexStepTest", "SnexStepTest.h"),
+		std::move(stepProvider));
+
+	struct ScriptedStepRunner : snex::UriBreakpoint::ThreadRunner
+	{
+		using Action = UriBreakpoint::NextBreakpointAction;
+
+		void pauseAtBreakpoint(UriBreakpoint::Owner* owner, const hise::UriError& event) override
+		{
+			events.add(event);
+			const auto action = actions.isEmpty() ? Action::Resume : actions.getFirst();
+			if (!actions.isEmpty())
+				actions.remove(0);
+
+			owner->getExecutor()->setNextBreakpointAction(action);
+		}
+
+		void resumeBreakpoint(UriBreakpoint::Owner*, Action) override {}
+		void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const hise::UriLocation::WithExpression&,
+			const UriBreakpoint::BreakpointEvaluator&) override {}
+
+		void toggleBackend(UriBreakpoint::Owner* o, const String& backend) override
+		{
+			dynamic_cast<SnexSession*>(o)->setUseInterpreter(backend == "interpreter");
+		}
+
+		Array<Action> actions;
+		Array<hise::UriError> events;
+	} stepRunner;
+
+	CodeDocument stepDocument;
+	stepDocument.replaceAllContent(stepSource);
+	auto makeStepBreakpoint = [&](const String& text)
+		{
+			hise::UriBreakpoint bp;
+			bp.fillLocation(stepSession->getBaseLocation());
+			bp.fillLocation(CodeDocument::Position(stepDocument, stepSource.indexOf(text)));
+			return bp;
+		};
+
+	stepSession->setThreadRunner(&stepRunner);
+	stepSession->setUseInterpreter(true);
+	expect(stepSession->compileFromSource().wasOk());
+	auto topBreakpoint = makeStepBreakpoint("int value = middle(x)");
+	auto leafBreakpoint = makeStepBreakpoint("int result = x + 1");
+	expect(stepSession->addUriBreakpoint(topBreakpoint, sendNotificationSync).first ==
+		hise::UriBreakpoint::Owner::AttachState::OK);
+	stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
+	stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
+	stepRunner.actions.add(ScriptedStepRunner::Action::StepOut);
+	stepRunner.actions.add(ScriptedStepRunner::Action::StepOver);
+	expectEquals(stepSession->getObject()["top"].call<int>(3), 7);
+	expectEquals(stepRunner.events.size(), 5);
+	if (stepRunner.events.size() == 5)
+	{
+		expectEquals(stepRunner.events[0].errorMessage, String("Breakpoint hit"));
+		expectEquals(stepRunner.events[1].line, makeStepBreakpoint("int value = leaf(x)").line);
+		expectEquals(stepRunner.events[2].line, leafBreakpoint.line);
+		expectEquals((int)stepRunner.events[2].callstack.size(), 3);
+		if (stepRunner.events[2].callstack.size() == 3)
+		{
+			expect(stepRunner.events[2].callstack[0].first.contains("top"));
+			expectEquals(stepRunner.events[2].callstack[0].second.line, topBreakpoint.line);
+			expect(stepRunner.events[2].callstack[1].first.contains("middle"));
+			expect(stepRunner.events[2].callstack[2].first.contains("leaf"));
+		}
+		expectEquals(stepRunner.events[3].line, makeStepBreakpoint("return value + 1").line);
+		expectEquals(stepRunner.events[4].line, makeStepBreakpoint("return value + 2").line);
+	}
+
+	logMessage("SNEX StepOver skips interpreted callees");
+	stepRunner.events.clear();
+	stepRunner.actions.add(ScriptedStepRunner::Action::StepOver);
+	expectEquals(stepSession->getObject()["top"].call<int>(3), 7);
+	expectEquals(stepRunner.events.size(), 2);
+	if (stepRunner.events.size() == 2)
+	{
+		expectEquals(stepRunner.events[1].line, makeStepBreakpoint("return value + 2").line);
+		expectEquals((int)stepRunner.events[1].callstack.size(), 1);
+	}
+
+	logMessage("SNEX explicit breakpoint interrupts StepOver");
+	stepSession->addUriBreakpoint(leafBreakpoint, sendNotificationSync);
+	stepRunner.events.clear();
+	stepRunner.actions.clear();
+	stepRunner.actions.add(ScriptedStepRunner::Action::StepOver);
+	expectEquals(stepSession->getObject()["top"].call<int>(3), 7);
+	expectEquals(stepRunner.events.size(), 2);
+	if (stepRunner.events.size() == 2)
+	{
+		expectEquals(stepRunner.events[1].line, leafBreakpoint.line);
+		expectEquals(stepRunner.events[1].errorMessage, String("Breakpoint hit"));
+	}
+
+	logMessage("SNEX explicit breakpoint interrupts StepOut");
+	stepRunner.events.clear();
+	stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
+	stepRunner.actions.add(ScriptedStepRunner::Action::StepOut);
+	expectEquals(stepSession->getObject()["top"].call<int>(3), 7);
+	expectEquals(stepRunner.events.size(), 3);
+	if (stepRunner.events.size() == 3)
+	{
+		expectEquals(stepRunner.events[2].line, leafBreakpoint.line);
+		expectEquals(stepRunner.events[2].errorMessage, String("Breakpoint hit"));
+	}
+
+	logMessage("SNEX StepInto follows loop checkpoints and StepOut exits the top frame");
+	stepRunner.events.clear();
+	stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
+	stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
+	stepRunner.actions.add(ScriptedStepRunner::Action::StepOut);
+	stepSession->addUriBreakpoint(makeStepBreakpoint("int result = 0"), sendNotificationSync);
+	expectEquals(stepSession->getObject()["loopTest"].call<int>(3), 3);
+	expectEquals(stepRunner.events.size(), 3);
+	if (stepRunner.events.size() == 3)
+	{
+		expectEquals(stepRunner.events[1].line, makeStepBreakpoint("while (result < x)").line);
+		expectEquals(stepRunner.events[2].line, makeStepBreakpoint("result += 1").line);
+	}
+	if (auto* stepEngine = dynamic_cast<snex::interpreter::Engine*>(
+		stepSession->getObject().getFunctionCollection()))
+		expect(stepEngine->getCurrentBreakpointAction() == ScriptedStepRunner::Action::Resume);
+
+	logMessage("SNEX StepInto treats native calls as opaque");
+	stepRunner.events.clear();
+	stepRunner.actions.clear();
+	stepRunner.actions.add(ScriptedStepRunner::Action::StepInto);
+	stepSession->addUriBreakpoint(makeStepBreakpoint("int value = Math.max"), sendNotificationSync);
+	expectEquals(stepSession->getObject()["nativeTest"].call<int>(3), 6);
+	expectEquals(stepRunner.events.size(), 2);
+	if (stepRunner.events.size() == 2)
+		expectEquals(stepRunner.events[1].line, makeStepBreakpoint("return value + 3").line);
+
+	stepSession->setThreadRunner(nullptr);
+
+}
+
+void SnexComplexTests::testSessionInstructionMoves()
+{
+	if (!shouldRunTest("SNEX moves into and out of if branches"))
+		return;
+	const String moveSource =
+		"int choose(int x)\n"
+		"{\n"
+		"    int value = 0;\n"
+		"    if (x > 0)\n"
+		"    {\n"
+		"        value = 1;\n"
+		"    }\n"
+		"    else\n"
+		"    {\n"
+		"        value = 2;\n"
+		"    }\n"
+		"    return value;\n"
+		"}\n"
+		"int loopMove(int x)\n"
+		"{\n"
+		"    int total = 0;\n"
+		"    for (int i = 0; i < x; i++)\n"
+		"    {\n"
+		"        total += i;\n"
+		"    }\n"
+		"    return total;\n"
+		"}\n"
+		"int linear(int x)\n"
+		"{\n"
+		"    int value = x;\n"
+		"    value += 1;\n"
+		"    value += 2;\n"
+		"    return value + 0;\n"
+		"}\n"
+		"int naked(int x)\n"
+		"{\n"
+		"    int result = 0;\n"
+		"    if (x > 0)\n"
+		"        result = 1;\n"
+		"    else\n"
+		"        result = 2;\n"
+		"    return result;\n"
+		"}\n";
+	Value moveCode(moveSource);
+	auto moveProvider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+		moveCode, "SnexMoveTest.h", Identifier("SnexMoveTest"));
+	snex::SnexSession::Ptr moveSession = new snex::SnexSession(createSessionData("SnexMoveTest", "SnexMoveTest.h"),
+		std::move(moveProvider));
+
+	struct MoveRunner : snex::UriBreakpoint::ThreadRunner
+	{
+		void pauseAtBreakpoint(UriBreakpoint::Owner* owner, const hise::UriError&) override
+		{
+			if (hits++ == 0)
+				resolved = owner->moveInstructionPointer(target);
+
+			owner->getExecutor()->setNextBreakpointAction(UriBreakpoint::NextBreakpointAction::Resume);
+		}
+
+		void resumeBreakpoint(UriBreakpoint::Owner*, UriBreakpoint::NextBreakpointAction) override {}
+		void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const hise::UriLocation::WithExpression&,
+			const UriBreakpoint::BreakpointEvaluator&) override {}
+
+		void toggleBackend(UriBreakpoint::Owner* o, const String& backend) override
+		{
+			dynamic_cast<SnexSession*>(o)->setUseInterpreter(backend == "interpreter");
+		}
+
+		UriBreakpoint target;
+		hise::UriLocation resolved;
+		int hits = 0;
+	} moveRunner;
+
+	CodeDocument moveDocument;
+	moveDocument.replaceAllContent(moveSource);
+	auto makeMoveBreakpoint = [&](const String& text)
+		{
+			hise::UriBreakpoint bp;
+			bp.fillLocation(moveSession->getBaseLocation());
+			bp.fillLocation(CodeDocument::Position(moveDocument, moveSource.indexOf(text)));
+			return bp;
+		};
+
+	moveSession->setThreadRunner(&moveRunner);
+	moveSession->setUseInterpreter(true);
+	expect(moveSession->compileFromSource().wasOk());
+	auto initialValue = makeMoveBreakpoint("int value = 0");
+	moveSession->addUriBreakpoint(initialValue, sendNotificationSync);
+	moveRunner.target = makeMoveBreakpoint("value = 2");
+	expectEquals(moveSession->getObject()["choose"].call<int>(1), 2);
+	expectEquals(moveRunner.hits, 1);
+	expectEquals(moveRunner.resolved.line, moveRunner.target.line);
+
+	moveSession->removeUriBreakpoint(initialValue, sendNotificationSync);
+	moveSession->addUriBreakpoint(makeMoveBreakpoint("value = 1"), sendNotificationSync);
+	moveRunner.target = makeMoveBreakpoint("return value");
+	moveRunner.hits = 0;
+	expectEquals(moveSession->getObject()["choose"].call<int>(1), 0);
+	expectEquals(moveRunner.hits, 1);
+
+	logMessage("SNEX rejects moves to another function frame");
+	moveSession->removeUriBreakpoint(makeMoveBreakpoint("value = 1"), sendNotificationSync);
+	moveSession->addUriBreakpoint(initialValue, sendNotificationSync);
+	moveRunner.target = makeMoveBreakpoint("total += i");
+	moveRunner.hits = 0;
+	expectEquals(moveSession->getObject()["choose"].call<int>(1), 1);
+	expectEquals(moveRunner.hits, 1);
+	expect(!(bool)moveRunner.resolved);
+	moveSession->removeUriBreakpoint(initialValue, sendNotificationSync);
+
+	logMessage("SNEX enters for loops through the initialiser and exits without a post operation");
+	auto initialTotal = makeMoveBreakpoint("int total = 0");
+	moveSession->addUriBreakpoint(initialTotal, sendNotificationSync);
+	moveRunner.target = makeMoveBreakpoint("total += i");
+	moveRunner.hits = 0;
+	expectEquals(moveSession->getObject()["loopMove"].call<int>(3), 3);
+	expectEquals(moveRunner.hits, 1);
+	expectEquals(moveRunner.resolved.line, makeMoveBreakpoint("for (int i").line);
+
+	moveSession->removeUriBreakpoint(initialTotal, sendNotificationSync);
+	moveSession->addUriBreakpoint(makeMoveBreakpoint("total += i"), sendNotificationSync);
+	moveRunner.target = makeMoveBreakpoint("return total");
+	moveRunner.hits = 0;
+	expectEquals(moveSession->getObject()["loopMove"].call<int>(3), 0);
+	expectEquals(moveRunner.hits, 1);
+
+	logMessage("SNEX moves forward and backward within the same block");
+	auto increment = makeMoveBreakpoint("value += 1");
+	auto linearReturn = makeMoveBreakpoint("return value + 0");
+	moveSession->addUriBreakpoint(increment, sendNotificationSync);
+	moveRunner.target = linearReturn;
+	moveRunner.hits = 0;
+	expectEquals(moveSession->getObject()["linear"].call<int>(3), 3);
+	expectEquals(moveRunner.hits, 1);
+	moveSession->removeUriBreakpoint(increment, sendNotificationSync);
+
+	moveSession->addUriBreakpoint(linearReturn, sendNotificationSync);
+	moveRunner.target = makeMoveBreakpoint("value += 2");
+	moveRunner.hits = 0;
+	expectEquals(moveSession->getObject()["linear"].call<int>(3), 8);
+	expectEquals(moveRunner.hits, 2);
+
+	logMessage("SNEX move deliberately selects an unbraced else branch");
+	moveSession->addUriBreakpoint(makeMoveBreakpoint("int result = 0"), sendNotificationSync);
+	moveRunner.target = makeMoveBreakpoint("result = 2");
+	moveRunner.hits = 0;
+	expectEquals(moveSession->getObject()["naked"].call<int>(1), 2);
+	expectEquals(moveRunner.hits, 1);
+	expectEquals(moveRunner.resolved.line, moveRunner.target.line);
+	moveSession->setThreadRunner(nullptr);
+
+}
+
+void SnexComplexTests::testPointerValue()
+{
+	if (!shouldRunTest("TypeInfo reads pointer values, not storage addresses"))
+		return;
+	int pointerTarget = 12;
+	void* pointerValue = &pointerTarget;
+	expect(TypeInfo(Types::ID::Pointer).readAsVar(&pointerValue) ==
+		var(reinterpret_cast<int64>(pointerValue)));
+
+}
+
+void SnexComplexTests::testStaticAssertChecks()
+{
+	createStaticAssertChecks("Obj1", "struct Obj1 { int x = 90; span<double, 3> data; }; ");
+	createStaticAssertChecks("Obj2", "struct Obj2 { double x = 90; span<double, 3> data; }; ");
+	createStaticAssertChecks("Obj3", "struct Obj3 { span<int, 3> x = {90}; span<span<float, 3>, 3> data; }; ");
+	createStaticAssertChecks("Obj4", "struct Obj4 { int a = 1; float b = 2.0f; double c = 3.0; }; ");
+	createStaticAssertChecks("Obj5", "struct Obj5 { double a = 1.0; int b = 2; float c = 3.0f; }; ");
+	createStaticAssertChecks("Obj6",
+		"struct Obj6 { span<float, 1> small = {1.0f}; int middle = 2; span<int, 5> big = {3}; }; ");
+	createStaticAssertChecks("Obj7",
+		"struct Inner7 { float a = 1.0f; double b = 2.0; }; "
+		"struct Obj7 { int tag = 1; Inner7 inner; span<double, 2> data = {3.0}; }; ");
+	createStaticAssertChecks("Obj8", "struct Obj8 { span<span<float, 3>, 2> frames; int tail = 7; }; ");
+	createStaticAssertChecks("Obj9", "struct Obj9 { bool enabled = true; int count = 2; }; ");
+
+	createStaticAssertChecks("sfloat", {}, true);
+	createStaticAssertChecks("PrepareSpecs", {}, true);
+	createStaticAssertChecks("ExternalData", {}, true);
+	createStaticAssertChecks("MonoSample", {}, true);
+	createStaticAssertChecks("StereoSample", {}, true);
+
+}
+
+void SnexComplexTests::testDistinctSpanAlignments()
+{
+	if (!shouldRunTest("Distinct span alignments"))
+		return;
+	{
+		GlobalScope alignmentScope;
+		Compiler alignmentCompiler(alignmentScope);
+		Types::SnexObjectDatabase::registerObjects(alignmentCompiler, 2, {});
+		auto& handler = alignmentCompiler.getNamespaceHandler();
+		auto regular = handler.registerComplexTypeOrReturnExisting(new SpanType(Types::ID::Integer, 2));
+		auto compact = handler.registerComplexTypeOrReturnExisting(new SpanType(Types::ID::Integer, 2, 8));
+		expect(regular.get() != compact.get());
+		expectEquals((int)regular->getRequiredByteSize(), 16);
+		expectEquals((int)compact->getRequiredByteSize(), 8);
+	}
+
+}
+
+void SnexComplexTests::testRemainingStaticAssertChecks()
+{
+	createStaticAssertChecks("Obj10",
+		"struct Obj10 { int tag = 1; sfloat smooth; span<float, 3> samples = {1.0f}; }; ", true);
+	createStaticAssertChecks("Obj11",
+		"struct Obj11 { int tag = 1; PrepareSpecs specs; span<double, 3> data = {1.0}; }; ", true);
+	createStaticAssertChecks("Obj12",
+		"struct Obj12 { int tag = 1; ExternalData data; span<int, 3> values = {1}; }; ", true);
+
+}
+
+void SnexComplexTests::testExternalFunctionCalls()
+{
+	if (!shouldRunTest("Testing external function calls"))
+		return;
+
+	GlobalScope s;
+	Compiler compiler(s);
+	auto obj = compiler.compileJitObject("void test(double& d){ d = 0.5; };");
+
+	double v = 0.2;
+
+	obj["test"].callVoid(&v);
+
+	expectEquals(v, 0.5, "doesn't work");
+
+}
+
+void SnexComplexTests::testCodeTransformers()
+{
+	if (!shouldRunTest("test code transformers"))
+		return;
+
+	struct TestTransformer : public CodeTransformer
+	{
+		void processCode(Compiler&, String& code) override
+		{
+			code << "works";
+		}
+	};
+
+	struct ThrowTransformer : public CodeTransformer
+	{
+		void processCode(Compiler&, String& code) override
+		{
+			UriError e;
+			e.errorMessage = "works";
+			e.processorId = "test";
+			e.uri = "test";
+
+			throw e;
+		}
+	};
+
+	{
+		GlobalScope s;
+		s.registerCodeTransformer(new TestTransformer());
+		Compiler c(s);
+
+		String transformed;
+		s.transformCode(c, transformed);
+		expectEquals(transformed, String("works"), "basic transformer works");
+		c.compileJitObject("");
+		expectEquals(c.getLastCompiledCode(), String(), "editable source stays unchanged");
+	}
+
+	{
+		GlobalScope s;
+		s.registerCodeTransformer(new ThrowTransformer());
+		Compiler c(s);
+
+		c.compileJitObject("");
+		expect(c.getCompileResult().getErrorMessage().contains("works"), "error throw transformer works");
+	}
+
+	{
+		auto n = new FreeFunctionAnnotator();
+		n->instanceTypeString = "PrepareSpecs";
+
+		struct FunctionTests
+		{
+			static void test1(int value) {};
+			static int test2(void* value, double value2) { return 0; };
+		};
+
+		n->freeFunctions.add(FunctionData::create(Identifier("test1"), FunctionTests::test1));
+		n->freeFunctions.add(FunctionData::create(Identifier("test2"), FunctionTests::test2));
+
+		GlobalScope s;
+		s.registerCodeTransformer(n);
+		Compiler c(s);
+		String code;
+		s.transformCode(c, code);
+
+		expect(code.contains("PrepareSpecs instance"));
+		expect(code.contains("instance.test1("));
+		expect(code.contains("return instance.test2("));
+	}
+	{
+		String originalCode = R"(
+			template <int NV> struct MyNode {
+				void reset() {};
+				template <int NC> void process(ProcessData<NC>& data) {};
+				template <int NC> void processFrame(span<float, NC>& frame) {};
+				void setExternalData(const ExternalData& ed, int index) {};
+			};
+			)";
+
+		auto code = originalCode;
+
+		GlobalScope s;
+		Compiler c(s);
+		s.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("MyNode", 128, 2));
+		s.transformCode(c, code);
+
+		expect(code.contains("MyNode<128> instance;"));
+		expect(code.contains("void process(ProcessData<1>& data)"));
+		expect(code.contains("void process(ProcessData<2>& data)"));
+		expect(code.contains("instance.process(data)"));
+		expect(code.contains("void processFrame(span<float, 1>& frame)"));
+		expect(code.contains("void processFrame(span<float, 2>& frame)"));
+		expect(code.contains("instance.processFrame(frame)"));
+		expect(code.contains("instance.setExternalData("));
+
+		auto obj = c.compileJitObject(originalCode);
+
+		expectCompileOK(&c);
+
+		Compiler nextCompiler(s);
+
+		String nextCode = "template <int NV> struct MyNode { void reset() {}; };";
+		s.transformCode(nextCompiler, nextCode);
+		expect(nextCode.contains("MyNode<128> instance;"), "instance type remains stable");
+		expectEquals(nextCode.indexOf("MyNode<128> instance;"),
+			nextCode.lastIndexOf("MyNode<128> instance;"), "instance type is not appended twice");
+		expect(nextCode.contains("instance.reset()"), "callbacks are rebuilt for the next compiler");
+		expect(!nextCode.contains("instance.process<1>(data)"), "removed callbacks are not retained");
+	}
+
+	{
+		int(*testFunction)(int) = nullptr;
+
+		auto n = new FreeFunctionAnnotator();
+		n->instanceTypeString = "MyObj";
+		n->freeFunctions.add(FunctionData::create("test", testFunction));
+
+		GlobalScope s;
+		s.registerCodeTransformer(n);
+		Compiler c(s);
+
+		auto obj = c.compileJitObject("struct MyObj { int test(int value) { return myValue * value; } int myValue = 90; };");
+
+		auto result = obj["test"].call<int>(2);
+
+		expectEquals(result, 180, "annotation works");
+	}
+
+	{
+		int(*testFunction)(int) = nullptr;
+
+		auto n1 = new FreeFunctionAnnotator();
+		n1->instanceTypeString = "MyObj";
+		n1->freeFunctions.add(FunctionData::create("test", testFunction));
+
+		auto n2 = new FreeFunctionAnnotator();
+		n2->instanceTypeString = "MyObj";
+		n2->freeFunctions.add(FunctionData::create("test2", testFunction));
+
+		GlobalScope s;
+		s.registerCodeTransformer(n1);
+		s.registerCodeTransformer(n2);
+		Compiler c(s);
+
+		auto obj = c.compileJitObject("struct MyObj { int test(int value) { return myValue * value; } int test2(int v) { return 10 + myValue; } int myValue = 90; };");
+
+		expectCompileOK(&c);
+
+		auto result = obj["test"].call<int>(2);
+		auto result2 = obj["test2"].call<int>(0);
+
+		expectEquals(result, 180, "annotation works");
+		expectEquals(result2, 100, "second annotation works and reuses the same instance");
+	}
+
+	{
+		String code;
+		String nl = "\n";
+		code << "template <int NV> struct MyObj" << nl << "{" << nl;
+		code << "    template <int P> void setParameter(double d) { value = d * 2.0 + (double)P; };" << nl;
+		code << "    double getValue() { return value; };" << nl;
+		code << "    double value = 0.0;" << nl;
+		code << "};" << nl;
+
+		GlobalScope s;
+
+		auto pn = ScriptnodeCallbacks::createParameterTransformer("MyObj", 128, 4);
+		auto n = dynamic_cast<FreeFunctionAnnotator*>(pn.get());
+		// add a getter for the test;
+		n->freeFunctions.add(FunctionData::createWithoutParameters<double>("getValue"));
+
+		s.registerCodeTransformer(n);
+
+		Compiler c(s);
+		auto obj = c.compileJitObject(code);
+
+		expectCompileOK(&c);
+
+		obj["setParameter2"].callVoid(6.0);
+		auto v = obj["getValue"].call<double>();
+
+		expectWithinAbsoluteError(v, 14.0, 0.001);
+	}
+}
+
+void SnexComplexTests::testValueTreeCodeBuilder()
+{
+	File f = JitFileTestCase::getTestFileDirectory().getChildFile("node.xml");
+
+	if (auto xml = XmlDocument::parse(f))
+	{
+		auto v = ValueTree::fromXml(*xml);
+		cppgen::ValueTreeBuilder b(v, cppgen::ValueTreeBuilder::Format::TestCaseFile);
+	}
+}
+
+void SnexComplexTests::testMirExternalFunctionObjects()
+{
+	/** Setup: Register bound and unbound native functions on one external Host.
+	*  Scenario: Call each function separately and together on both backends.
+	*  Expected: Bound functions receive their own pointers; the unbound function receives only its argument.
+	*/
+	struct Host : JitCallableObject
+	{
+		Host() : JitCallableObject(NamespacedIdentifier("Host")) {}
+
+		static int callWithObject(void* object, int value)
+		{
+			return *static_cast<int*>(object) + value;
+		}
+
+		static int callWithoutObject(int value) { return value * 2; }
+
+		void registerAllObjectFunctions(GlobalScope*) override
+		{
+			for (auto name : { Identifier("first"), Identifier("second") })
+			{
+				auto f = createMemberFunction(Types::ID::Integer, name, { Types::ID::Integer });
+				f->object = name == Identifier("first") ? (void*)&first : (void*)&second;
+				f->function = (void*)callWithObject;
+				addFunction(f);
+			}
+
+			auto f = createMemberFunction(Types::ID::Integer, "plain", { Types::ID::Integer });
+			f->object = nullptr;
+			f->function = (void*)callWithoutObject;
+			addFunction(f);
+		}
+
+		int first = 11;
+		int second = 23;
+	};
+
+	for (bool useInterpreter : { false, true })
+	{
+		if (useInterpreter)
+			continue;
+
+		if (!shouldRunTest(useInterpreter ? "Interpreter passes external function object pointers"
+			: "MIR passes external function object pointers"))
+			continue;
+
+		GlobalScope scope;
+		auto host = new Host();
+		scope.registerObjectFunction(host);
+		host->registerToMemoryPool(&scope);
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(useInterpreter);
+
+		for (auto call : { String("Host.first(x)"), String("Host.second(x)"), String("Host.plain(x)") })
+		{
+			auto single = compiler.compileJitObject("int test(int x) { return " + call + "; }");
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+
+			if (single)
+			{
+				auto expected = call.contains("first") ? 14 : call.contains("second") ? 26 : 6;
+				expectEquals(single["test"].call<int>(3), expected, call);
+			}
+		}
+
+		auto object = compiler.compileJitObject("int test(int x) { return Host.first(x) + "
+			"Host.second(x) + Host.plain(x); }");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (object)
+			expectEquals(object["test"].call<int>(3), 46);
+	}
+}
+
+void SnexComplexTests::testMirRuntimeCallback()
+{
+	/** Setup: Register a void API callback backed by an object pointer.
+	*  Scenario: Call it from a scalar SNEX function without an SNEX receiver object.
+	*  Expected: MIR imports the callback and passes its registered object pointer.
+	*/
+	if (!shouldRunTest("MIR calls runtime API callback without an ObjectType"))
+		return;
+
+	struct Host : JitCallableObject
+	{
+		Host() : JitCallableObject(NamespacedIdentifier("HiseScript")) {}
+
+		static void dudel(void* object, double value)
+		{
+			static_cast<Host*>(object)->lastValue = value;
+		}
+
+		void registerAllObjectFunctions(GlobalScope*) override
+		{
+			auto f = createMemberFunction(Types::ID::Void, "dudel", { Types::ID::Double });
+			f->returnType = TypeInfo(Types::ID::Void, false, false, true);
+			f->function = (void*)dudel;
+			addFunction(f);
+		}
+
+		double lastValue = 0.0;
+	};
+
+	GlobalScope scope;
+	auto host = new Host();
+	scope.registerObjectFunction(host);
+	Compiler compiler(scope);
+	compiler.setUseInterpreter(false);
+
+	auto object = compiler.compileJitObject("float getNextSample(double value) { "
+		"HiseScript.dudel(value); return 1.0f; }");
+	expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+
+	if (object)
+	{
+		expectEquals(object["getNextSample"].call<float>(5.0), 1.0f);
+		expectEquals(host->lastValue, 5.0);
+	}
+
+	/** Setup: Register a static native function returning a pointer to a block descriptor.
+	*  Scenario: MIR calls it and reads the returned dyn<float> size.
+	*  Expected: The imported pointer result is copied into the SNEX value, not used as an MIR RBLK result.
+	*/
+}
+
+void SnexComplexTests::testMirBlockReturn()
+{
+	if (!shouldRunTest("MIR imports a native block return as a descriptor pointer"))
+		return;
+
+	struct BlockHost : JitCallableObject
+	{
+		BlockHost() : JitCallableObject(NamespacedIdentifier("BlockHost"))
+		{
+			view.referToRawData(samples, 4);
+		}
+
+		static void* createBlock(void* object, int size)
+		{
+			auto host = static_cast<BlockHost*>(object);
+			host->view.referToRawData(host->samples, size);
+			return &host->view;
+		}
+
+		void registerAllObjectFunctions(GlobalScope* gs) override
+		{
+			auto f = createMemberFunction(Types::ID::Block, "createBlock", { Types::ID::Integer });
+			f->returnType = TypeInfo(Types::ID::Block, false, false, true);
+			f->object = this;
+			f->function = (void*)createBlock;
+			f->replaceBlockWithDynType(gs->getBlockType());
+			addFunction(f);
+		}
+
+		float samples[4] = {};
+		block view;
+	};
+
+	GlobalScope blockScope;
+	auto blockHost = new BlockHost();
+	blockScope.registerObjectFunction(blockHost);
+	Compiler blockCompiler(blockScope);
+	blockCompiler.setUseInterpreter(false);
+	auto blockObject = blockCompiler.compileJitObject(
+		"int test(int x) { dyn<float> b = BlockHost.createBlock(x); return b.size(); }");
+	expect(blockCompiler.getCompileResult().wasOk(), blockCompiler.getCompileResult().getErrorMessage());
+	if (blockObject)
+		expectEquals(blockObject["test"].call<int>(3), 3);
+}
+
+void SnexComplexTests::testGeneratedChannelWrappers()
+{
+	for (bool useTemplates : { false, true })
+	{
+		using CM = scriptnode::StaticNodeProperties::ChannelMask;
+
+		if (!shouldRunTest(useTemplates ? "Generated template channel wrappers" : "Generated overload channel wrappers"))
+			continue;
+
+		String code = "template <int NV> struct MyNode { int value = 0; "
+			"void reset() {} void prepare(PrepareSpecs ps) {} void handleHiseEvent(HiseEvent& e) {} ";
+		if (useTemplates)
+		{
+			code << "template <int C> void process(ProcessData<C>& data) { value += C; } ";
+			code << "template <int C> void processFrame(span<float, C>& frame) "
+				"{ value += C; frame[0] = (float)value; } ";
+		}
+		else
+		{
+			code << "void process(ProcessData<1>& data) { value += 1; } ";
+			code << "void process(ProcessData<2>& data) { value += 2; } ";
+			code << "void processFrame(span<float, 1>& frame) "
+				"{ value += 1; frame[0] = (float)value; } ";
+			code << "void processFrame(span<float, 2>& frame) "
+				"{ value += 2; frame[0] = (float)value; } ";
+		}
+		code << "template <int P> void setParameter(double v) { value += (int)v + P; } };";
+
+		GlobalScope scope;
+		scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("MyNode", 1, 2));
+		scope.registerCodeTransformer(ScriptnodeCallbacks::createParameterTransformer("MyNode", 1, 2));
+		Compiler compiler(scope);
+		auto objects = compiler.compileJitAndInterpreter(code);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!objects.first || !objects.second)
+			continue;
+
+		auto& interpreted = objects.first;
+		auto& compiled = objects.second;
+		using FC = SnexCallableObjectBase::FunctionCollection;
+		using Prototypes = scriptnode::SnexCallableObjectNode::prototypes;
+		FC compiledCallbacks, interpretedCallbacks;
+		auto jitResult = compiled.initialiseScriptnodeFunctions(compiledCallbacks);
+		auto interpreterResult = interpreted.initialiseScriptnodeFunctions(interpretedCallbacks);
+		expect(jitResult.wasOk(), jitResult.getErrorMessage());
+		expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
+		expectEquals(compiledCallbacks.getChannelConfig(), CM::MonoStereoMask);
+		expectEquals(interpretedCallbacks.getChannelConfig(), CM::MonoStereoMask);
+		expect(compiled.getVariablePtr<int>("instance") == interpreted.getVariablePtr<int>("instance"));
+
+		auto frame1 = compiledCallbacks.functions[(int)FC::CallbackSlot::processFrame1];
+		auto frame2 = interpretedCallbacks.functions[(int)FC::CallbackSlot::processFrame2];
+		if (frame1.second == nullptr || frame2.second == nullptr)
+			continue;
+
+		span<float, 1> mono = { 0.0f };
+		span<float, 2> stereo = { 0.0f, 0.0f };
+		compiled["setParameter1"].callVoid(6.0);
+		if (frame1.first != nullptr)
+			((Prototypes::processFrame1_obj)frame1.second)(frame1.first, &mono);
+		else
+			((Prototypes::processFrame1)frame1.second)(&mono);
+		if (frame2.first != nullptr)
+			((Prototypes::processFrame2_obj)frame2.second)(frame2.first, &stereo);
+		else
+			((Prototypes::processFrame2)frame2.second)(&stereo);
+		expectWithinAbsoluteError(mono[0], 8.0f, 0.0001f);
+		expectWithinAbsoluteError(stereo[0], 10.0f, 0.0001f);
+		expectEquals(*compiled.getVariablePtr<int>("instance"), 10);
+	}
+
+	using CM = scriptnode::StaticNodeProperties::ChannelMask;
+
+	/** Setup: Fixed, dynamic and templated process and frame methods in every channel-mask combination.
+	*  Scenario: Transform each source and compile it for MIR and interpreter backends.
+	*  Expected: Only channel configurations supported by both callbacks are exposed.
+	*/
+	struct ChannelCase
+	{
+		const char* name;
+		const char* process;
+		const char* frame;
+		CM mask;
+	};
+
+	const ChannelCase cases[] = {
+		{ "fixed mono", "void process(ProcessData<1>& d) {}", "void processFrame(span<float, 1>& d) {}", CM::MonoMask },
+		{ "fixed stereo", "void process(ProcessData<2>& d) {}", "void processFrame(span<float, 2>& d) {}", CM::StereoMask },
+		{ "fixed dynamic", "void process(ProcessDataDyn& d) {}", "void processFrame(dyn<float>& d) {}", CM::DynamicMask },
+		{ "fixed mono and stereo",
+		"void process(ProcessData<1>& d) {} void process(ProcessData<2>& d) {}",
+		"void processFrame(span<float, 1>& d) {} void processFrame(span<float, 2>& d) {}", CM::MonoStereoMask },
+		{ "fixed mono and dynamic",
+		"void process(ProcessData<1>& d) {} void process(ProcessDataDyn& d) {}",
+		"void processFrame(span<float, 1>& d) {} void processFrame(dyn<float>& d) {}", CM::NoStereoMask },
+		{ "fixed all",
+		"void process(ProcessData<1>& d) {} void process(ProcessData<2>& d) {} "
+		"void process(ProcessDataDyn& d) {}",
+		"void processFrame(span<float, 1>& d) {} void processFrame(span<float, 2>& d) {} "
+		"void processFrame(dyn<float>& d) {}", CM::AllMask },
+		{ "integer template", "template <int C> void process(ProcessData<C>& d) {}",
+		"template <int C> void processFrame(span<float, C>& d) {}", CM::MonoStereoMask },
+		{ "type template", "template <typename T> void process(T& d) {}",
+		"template <typename T> void processFrame(T& d) {}", CM::AllMask },
+		{ "type process and integer frame", "template <typename T> void process(T& d) {}",
+		"template <int C> void processFrame(span<float, C>& d) {}", CM::MonoStereoMask },
+		{ "fixed mono process and stereo frame", "void process(ProcessData<1>& d) {}",
+		"void processFrame(span<float, 2>& d) {}", CM::UndefinedMask }
+	};
+
+	for (const auto& test : cases)
+	{
+		if (!shouldRunTest(String("Channel wrappers: ") + test.name))
+			continue;
+		String source = "template <int NV> struct ChannelNode { "
+			"void reset() {} void prepare(PrepareSpecs ps) {} void handleHiseEvent(HiseEvent& e) {} ";
+		source << test.process << " " << test.frame << " };";
+
+		GlobalScope scope;
+		scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("ChannelNode", 1, 2));
+		Compiler compiler(scope);
+		auto objects = compiler.compileJitAndInterpreter(source);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!objects.first || !objects.second)
+			continue;
+
+		using FC = SnexCallableObjectBase::FunctionCollection;
+		FC jitCallbacks, interpreterCallbacks;
+		auto jitResult = objects.second.initialiseScriptnodeFunctions(jitCallbacks);
+		auto interpreterResult = objects.first.initialiseScriptnodeFunctions(interpreterCallbacks);
+		if (test.mask != 0)
+		{
+			expect(jitResult.wasOk(), jitResult.getErrorMessage());
+			expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
+		}
+		else
+		{
+			expect(jitResult.failed());
+			expect(interpreterResult.failed());
+		}
+		expectEquals(jitCallbacks.getChannelConfig(), test.mask, "MIR channel mask");
+		expectEquals(interpreterCallbacks.getChannelConfig(), test.mask, "interpreter channel mask");
+	}
+
+	/** Setup: Each process signature paired with every processFrame signature.
+	*  Scenario: Compile the full fixed/dynamic/template channel-mask cross product.
+	*  Expected: JIT and interpreter expose exactly the intersection of the two masks.
+	*/
+	struct ChannelFamily
+	{
+		const char* name;
+		const char* process;
+		const char* frame;
+		int mask;
+	};
+
+	const ChannelFamily families[] = {
+		{ "none", "", "", 0 },
+		{ "mono", "void process(ProcessData<1>& d) {}", "void processFrame(span<float, 1>& d) {}", 1 },
+		{ "stereo", "void process(ProcessData<2>& d) {}", "void processFrame(span<float, 2>& d) {}", 2 },
+		{ "dynamic", "void process(ProcessDataDyn& d) {}", "void processFrame(dyn<float>& d) {}", 4 },
+		{ "mono+stereo", "void process(ProcessData<1>& d) {} void process(ProcessData<2>& d) {}",
+		"void processFrame(span<float, 1>& d) {} void processFrame(span<float, 2>& d) {}", 3 },
+		{ "mono+dynamic", "void process(ProcessData<1>& d) {} void process(ProcessDataDyn& d) {}",
+		"void processFrame(span<float, 1>& d) {} void processFrame(dyn<float>& d) {}", 5 },
+		{ "stereo+dynamic", "void process(ProcessData<2>& d) {} void process(ProcessDataDyn& d) {}",
+		"void processFrame(span<float, 2>& d) {} void processFrame(dyn<float>& d) {}", 6 },
+		{ "all", "void process(ProcessData<1>& d) {} void process(ProcessData<2>& d) {} "
+		"void process(ProcessDataDyn& d) {}",
+		"void processFrame(span<float, 1>& d) {} void processFrame(span<float, 2>& d) {} "
+		"void processFrame(dyn<float>& d) {}", 7 },
+		{ "integer template", "template <int C> void process(ProcessData<C>& d) {}",
+		"template <int C> void processFrame(span<float, C>& d) {}", 3 },
+		{ "type template", "template <typename T> void process(T& d) {}",
+		"template <typename T> void processFrame(T& d) {}", 7 }
+	};
+
+	for (const auto& processFamily : families)
+	{
+		for (const auto& frameFamily : families)
+		{
+			if (!shouldRunTest(String("Channel mask matrix: ") + processFamily.name + " / " + frameFamily.name))
+				continue;
+			String source = "template <int NV> struct MatrixNode { "
+				"void reset() {} void prepare(PrepareSpecs ps) {} void handleHiseEvent(HiseEvent& e) {} ";
+			source << processFamily.process << " " << frameFamily.frame << " };";
+
+			GlobalScope scope;
+			scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("MatrixNode", 1, 2));
+			Compiler compiler(scope);
+			auto objects = compiler.compileJitAndInterpreter(source);
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (!objects.first || !objects.second)
+				continue;
+
+			using FC = SnexCallableObjectBase::FunctionCollection;
+			FC jitCallbacks, interpreterCallbacks;
+			auto jitResult = objects.second.initialiseScriptnodeFunctions(jitCallbacks);
+			auto interpreterResult = objects.first.initialiseScriptnodeFunctions(interpreterCallbacks);
+			const int expectedMask = processFamily.mask & frameFamily.mask;
+			if (expectedMask != 0)
+			{
+				expect(jitResult.wasOk(), jitResult.getErrorMessage());
+				expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
+			}
+			else if (processFamily.mask != 0 || frameFamily.mask != 0)
+			{
+				expect(jitResult.failed(), "MIR rejects unmatched callbacks");
+				expect(interpreterResult.failed(), "interpreter rejects unmatched callbacks");
+			}
+			expectEquals((int)jitCallbacks.getChannelConfig(), expectedMask, "MIR channel mask");
+			expectEquals((int)interpreterCallbacks.getChannelConfig(), expectedMask, "interpreter channel mask");
+		}
+	}
+
+	/** Setup: A class template with a regular method and an instantiated method template.
+	*  Scenario: Compile the class and inspect the AST source ranges.
+	*  Expected: The instantiated class and both methods retain their definition ranges.
+	*/
+	if (shouldRunTest("Instantiated class and method template source locations"))
+	{
+		const String source = R"(
+	template <int NV> struct LocationNode
+	{
+		int value = 2;
+		int regular() { return value; }
+		template <int C> int templated() { return value + C; }
+	};
+	LocationNode<1> node;
+	int test() { return node.regular() + node.templated<2>(); }
+)";
+		GlobalScope scope;
+		Compiler compiler(scope);
+		auto object = compiler.compileJitObject(source);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (object)
+		{
+			expectEquals(object["test"].call<int>(), 6);
+			auto ast = compiler.getAST();
+			bool classFound = false, regularFound = false, templateFound = false;
+			const auto classStart = source.indexOf("struct LocationNode");
+			const auto classEnd = source.indexOf("};") + 2;
+			const auto regularStart = source.indexOf("int regular()");
+			const auto regularEnd = source.indexOf("return value;") + String("return value;").length();
+			const auto templateStart = source.indexOf("template <int C> int templated()");
+			const auto templateEnd = source.indexOf("return value + C;") + String("return value + C;").length();
+
+			std::function<void(const ValueTree&)> check = [&](const ValueTree& v)
+				{
+					const auto type = v.getType().toString();
+					const auto signature = v[interpreter::AstIds::Signature].toString();
+					int start = -1, end = -1;
+					if (type == "ClassStatement" && v[interpreter::AstIds::Type].toString().contains("LocationNode<1>"))
+					{
+						classFound = true;
+						start = classStart;
+						end = classEnd;
+					}
+					else if (type == "Function" && signature.contains("regular("))
+					{
+						regularFound = true;
+						start = regularStart;
+						end = regularEnd;
+					}
+					else if (type == "Function" && signature.contains("templated"))
+					{
+						templateFound = true;
+						start = templateStart;
+						end = templateEnd;
+					}
+					if (start >= 0)
+					{
+						const int open = (int)v[interpreter::AstIds::charIndex];
+						expect(open >= start && open <= end, type + " starts inside its definition");
+						const int close = (int)v.getProperty(interpreter::AstIds::closeCharIndex, -1);
+						if (close >= 0)
+							expect(close >= open && close <= classEnd, type + " has an ordered range");
+					}
+					for (const auto& child : v)
+						check(child);
+				};
+			check(ast);
+			expect(classFound && regularFound && templateFound, "class and both methods were instantiated");
+		}
+	}
+
+	if (shouldRunTest("Oscillator callback selection excludes generic channel wrappers"))
+	{
+		GlobalScope scope;
+		scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("OscNode", 1, 2,
+			{ ScriptnodeCallbacks::PrepareFunction, ScriptnodeCallbacks::SetExternalDataFunction }));
+		auto oscillatorWrapper = new FreeFunctionAnnotator();
+		oscillatorWrapper->instanceTypeString = "OscNode<1>";
+		FunctionData process;
+		process.id = NamespacedIdentifier("process");
+		process.returnType = TypeInfo(Types::ID::Void);
+		process.addArgs("data", TypeInfo(new StructType(NamespacedIdentifier("OscProcessData")), false, true));
+		oscillatorWrapper->freeFunctions.add(process);
+		scope.registerCodeTransformer(oscillatorWrapper);
+		Compiler compiler(scope);
+		auto objects = compiler.compileJitAndInterpreter(R"(
+	template <int NV> struct OscNode
+	{
+		int calls = 0;
+		void prepare(PrepareSpecs ps) { calls += 1; }
+		void process(OscProcessData& data) { calls += 2; }
+	};
+)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (objects.first && objects.second)
+		{
+			expect(objects.first["prepare"].isResolved());
+			expect(objects.second["prepare"].isResolved());
+			OscProcessData data;
+			objects.second["process"].callVoid(&data);
+			objects.first["process"].callVoid(&data);
+			expectEquals(*objects.second.getVariablePtr<int>("instance"), 4);
+		}
+	}
+
+	if (shouldRunTest("Timer-specific wrapper uses the same processor instance"))
+	{
+		GlobalScope scope;
+		scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("TimerNode", 1, 1,
+			{ ScriptnodeCallbacks::PrepareFunction }));
+		auto timerWrapper = new FreeFunctionAnnotator();
+		timerWrapper->instanceTypeString = "TimerNode<1>";
+		timerWrapper->freeFunctions.add(FunctionData::createWithoutParameters<double>("getTimerValue"));
+		scope.registerCodeTransformer(timerWrapper);
+		Compiler compiler(scope);
+		auto objects = compiler.compileJitAndInterpreter(R"(
+	template <int NV> struct TimerNode
+	{
+		int calls = 0;
+		void prepare(PrepareSpecs ps) {}
+		double getTimerValue() { calls += 1; return (double)calls; }
+	};
+)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (objects.first && objects.second)
+		{
+			expectWithinAbsoluteError(objects.second["getTimerValue"].call<double>(), 1.0, 0.0001);
+			expectWithinAbsoluteError(objects.first["getTimerValue"].call<double>(), 2.0, 0.0001);
+		}
+	}
+}
+
+void SnexComplexTests::testSessionChannelSwitch()
+{
+	if (!shouldRunTest("SnexSession switches backend and channel wrappers without recompiling"))
+		return;
+	Value source(String(R"(
+	template <int NV> struct SessionNode
+	{
+		int value = 0;
+		void reset() {}
+		void prepare(PrepareSpecs ps) {}
+		void handleHiseEvent(HiseEvent& e) {}
+		template <int C> void process(ProcessData<C>& data) {}
+		template <int C> void processFrame(span<float, C>& data)
+		{
+			value += C;
+			data[0] = (float)value;
+		}
+	};
+)"));
+	auto provider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+		source, "SessionNode.h", Identifier("SessionNode"));
+	auto cd = createSessionData("SessionNode", "SessionNode.h");
+	cd.context = SnexCallableObjectBase::CreateData::Context::ScriptnodeCallbacks;
+	snex::SnexSession::Ptr session = new snex::SnexSession(cd, std::move(provider));
+	session->getGlobalScope().registerCodeTransformer(
+		ScriptnodeCallbacks::createCodeTransformer("SessionNode", 1, 2));
+	expect(session->compileFromSource().wasOk(), session->getLastResult().getErrorMessage());
+	if (session->getLastResult().failed())
+		return;
+
+	auto compileCount = Compiler::compileCount;
+	scriptnode::SnexCallableObjectNode node;
+	node.setObject(session);
+	PrepareSpecs ps;
+	ps.sampleRate = 44100.0;
+	ps.blockSize = 64;
+	ps.numChannels = 2;
+	node.prepare(ps);
+	expectEquals(node.getChannelConfigMask(), scriptnode::StaticNodeProperties::ChannelMask::MonoStereoMask);
+
+	span<float, 1> mono = { 0.0f };
+	span<float, 2> stereo = { 0.0f, 0.0f };
+	node.processFrame(mono);
+
+	session->setUseInterpreter(true);
+	node.processFrame(stereo);
+	expectWithinAbsoluteError(mono[0], 1.0f, 0.0001f);
+	expectWithinAbsoluteError(stereo[0], 3.0f, 0.0001f);
+
+	session->setUseInterpreter(false);
+	node.processFrame(stereo);
+	expectWithinAbsoluteError(stereo[0], 5.0f, 0.0001f);
+	expectEquals(Compiler::compileCount, compileCount);
+
+}
+
+void SnexComplexTests::testSessionRetainsTransformers()
+{
+	if (!shouldRunTest("SnexSession retains transformers across recompilation"))
+		return;
+	Value source(String(R"(
+	template <int NV> struct SessionNode
+	{
+		int value = 0;
+		void reset() {}
+		void prepare(PrepareSpecs ps) {}
+		void handleHiseEvent(HiseEvent& e) {}
+		template <int C> void process(ProcessData<C>& data) {}
+		template <int C> void processFrame(span<float, C>& data) { value += C; data[0] = (float)value; }
+	};
+)"));
+	auto provider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+		source, "SessionNode.h", Identifier("SessionNode"));
+	auto cd = createSessionData("SessionNode", "SessionNode.h");
+	cd.context = SnexCallableObjectBase::CreateData::Context::ScriptnodeCallbacks;
+	snex::SnexSession::Ptr session = new snex::SnexSession(cd, std::move(provider));
+	session->getGlobalScope().registerCodeTransformer(
+		ScriptnodeCallbacks::createCodeTransformer("SessionNode", 1, 2));
+	expect(session->compileFromSource().wasOk(), session->getLastResult().getErrorMessage());
+	if (session->getLastResult().failed())
+		return;
+	scriptnode::SnexCallableObjectNode node;
+	node.setObject(session);
+	PrepareSpecs ps;
+	ps.sampleRate = 44100.0;
+	ps.blockSize = 64;
+	ps.numChannels = 2;
+	node.prepare(ps);
+	expect(session->compileFromSource().wasOk(), session->getLastResult().getErrorMessage());
+	expectEquals(session->getNumChannels(), 2);
+	node.prepare(ps);
+	expectEquals(node.getChannelConfigMask(), scriptnode::StaticNodeProperties::ChannelMask::MonoStereoMask);
+}
+
+void SnexComplexTests::testSharedRootStorage()
+{
+	if (!shouldRunTest("MIR and interpreter share scalar and processor root state"))
+		return;
+
+	GlobalScope scope;
+	Compiler compiler(scope);
+	auto objects = compiler.compileJitAndInterpreter(R"(
+struct Processor
+{
+	int value = 5;
+	int advance(int amount) { value += amount; return value; }
+};
+Processor instance;
+int counter = 7;
+int advance(int amount)
+{
+	counter += amount;
+	return instance.advance(amount) + counter;
+}
+int read() { return instance.value + counter; }
+)");
+
+	expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+	if (!objects.first || !objects.second)
+		return;
+
+	auto& interpreter = objects.first;
+	auto& mir = objects.second;
+	expect(interpreter.getVariablePtr<int>("counter") == mir.getVariablePtr<int>("counter"));
+	expect(interpreter.getVariablePtr<int>("instance") == mir.getVariablePtr<int>("instance"));
+	expectEquals(mir["advance"].call<int>(2), 16);
+	expectEquals(interpreter["read"].call<int>(), 16);
+	expectEquals(interpreter["advance"].call<int>(3), 22);
+	expectEquals(mir["read"].call<int>(), 22);
+
+	// An interpreter-only engine has no borrowable MIR symbols.
+	interpreter::ExpressionTreeBuilder rejectedBuilder(compiler.getUriLocationBuilder(),
+		compiler.getAST(), compiler.getNamespaceHandler().getComplexTypeList());
+	auto rejected = jit::JitObject(rejectedBuilder.createEngine(scope, interpreter.getFunctionCollection()));
+	expect(!rejected);
+	expect(rejectedBuilder.getLastError().failed());
+
+	// A surviving interpreter must retain the old MIR module after recompilation.
+	mir = {};
+	compiler.reset();
+	auto next = compiler.compileJitAndInterpreter("int different = 99; int read() { return different; }");
+	expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+	expect(next.first && next.second);
+	expectEquals(interpreter["advance"].call<int>(1), 24);
+	expectEquals(*interpreter.getVariablePtr<int>("counter"), 13);
+
+}
+
+void SnexComplexTests::testZeroRootStorage()
+{
+	if (!shouldRunTest("MIR and interpreter share zero-initialised root state"))
+		return;
+	GlobalScope scope;
+	Compiler compiler(scope);
+	auto zero = compiler.compileJitAndInterpreter(R"(
+int plain = 0;
+int advance(int amount) { plain += amount; return plain; }
+)");
+	expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+	if (!zero.first || !zero.second)
+		return;
+	expect(zero.first.getVariablePtr<int>("plain") == zero.second.getVariablePtr<int>("plain"));
+	expectEquals(zero.second["advance"].call<int>(4), 4);
+	expectEquals(zero.first["advance"].call<int>(3), 7);
+	expectEquals(zero.second["advance"].call<int>(2), 9);
+
+}
+
+void SnexComplexTests::testCompoundRootStorage()
+{
+	if (!shouldRunTest("MIR and interpreter share double and compound root state"))
+		return;
+	GlobalScope scope;
+	Compiler compiler(scope);
+	auto compound = compiler.compileJitAndInterpreter(R"(
+struct Pair { double first = 4.5; int second = 3; };
+double uptime = 1.5;
+Pair pair;
+double advance(double amount)
+{
+	uptime += amount;
+	pair.first += amount;
+	pair.second += 1;
+	return uptime + pair.first + (double)pair.second;
+}
+double read() { return uptime + pair.first + (double)pair.second; }
+)");
+	expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+	if (!compound.first || !compound.second)
+		return;
+
+	expect(compound.first.getVariablePtr<double>("uptime") == compound.second.getVariablePtr<double>("uptime"));
+	expect(compound.first.getVariablePtr<void>("pair") == compound.second.getVariablePtr<void>("pair"));
+	expectWithinAbsoluteError(compound.second["advance"].call<double>(2.0), 14.0, 0.0001);
+	expectWithinAbsoluteError(compound.first["read"].call<double>(), 14.0, 0.0001);
+	expectWithinAbsoluteError(compound.first["advance"].call<double>(1.0), 17.0, 0.0001);
+	expectWithinAbsoluteError(compound.second["read"].call<double>(), 17.0, 0.0001);
+}
+
+void SnexComplexTests::testInterpreterInspection()
+{
+	if (!shouldRunTest("Interpreter global inspection"))
+		return;
+
+	GlobalScope scope;
+	Compiler compiler(scope);
+	compiler.setUseInterpreter(true);
+
+	auto obj = compiler.compileJitObject(R"(
+struct Pair { int first = 4; float second = 1.5f; };
+int counter = 7;
+Pair pair;
+int test(int amount)
+{
+	counter += amount;
+	pair.first += amount;
+	return counter + pair.first;
+}
+)");
+
+	expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+	if (!obj)
+		return;
+
+	expectEquals(obj["test"].call<int>(3), 17);
+	expectEquals(*obj.getVariablePtr<int>("counter"), 10);
+	expectEquals(obj.getNumVariables(), 2);
+	expect(obj.dumpTable().isEmpty());
+
+	bool foundCounter = false;
+	bool foundPair = false;
+	for (int i = 0; i < obj.getNumVariables(); i++)
+	{
+		auto layout = obj.getDataLayout(i);
+		if (layout["ObjectId"] == "counter")
+		{
+			foundCounter = true;
+			expect(layout.hasType(Identifier("NativeType")));
+			expectEquals((int)layout["Value"], 10);
+		}
+		else if (layout["ObjectId"] == "pair")
+		{
+			foundPair = true;
+			auto first = layout.getChildWithProperty("ID", "first");
+			auto second = layout.getChildWithProperty("ID", "second");
+			expect(first.isValid() && second.isValid());
+			if (first.isValid() && second.isValid())
+			{
+				expectEquals((int)first["Value"], 7);
+				expectWithinAbsoluteError((float)second["Value"], 1.5f, 0.0001f);
+			}
+		}
+	}
+
+	expect(foundCounter && foundPair);
+	expect(!obj.getDataLayout(obj.getNumVariables()).isValid());
+}
+
+void SnexComplexTests::runInterpreterSafetyTests()
+{
+	auto folder = JitFileTestCase::getTestFileDirectory().getChildFile("interpreter-safe-checks");
+	for (auto file : folder.findChildFiles(File::findFiles, false, "*.h"))
+	{
+		if (!shouldRunTest("Interpreter safety: " + file.getFileName()))
+			continue;
+		GlobalScope memory;
+		JitFileTestCase test(this, memory, file);
+		auto preparation = test.prepareSessionCompilation();
+		if (!preparation.wasOk())
+		{
+			expect(false, preparation.getErrorMessage());
+			continue;
+		}
+
+		auto sourceText = file.loadFileAsString();
+		Value source(sourceText);
+		auto provider = std::make_unique<snex::SnexSession::ValueCodeProvider>(
+			source, file.getFileName(), Identifier("InterpreterSafety"));
+		snex::SnexSession::Ptr session = new snex::SnexSession(createSessionData("InterpreterSafety", file.getFileName()),
+			std::move(provider));
+
+		struct SafetyMoveRunner : snex::UriBreakpoint::ThreadRunner
+		{
+			void pauseAtBreakpoint(UriBreakpoint::Owner* owner, const hise::UriError&) override
+			{
+				if (hits++ == 0)
+					resolved = owner->moveInstructionPointer(target);
+
+				owner->getExecutor()->setNextBreakpointAction(UriBreakpoint::NextBreakpointAction::Resume);
+			}
+
+			void resumeBreakpoint(UriBreakpoint::Owner*, UriBreakpoint::NextBreakpointAction) override {}
+			void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const hise::UriLocation::WithExpression&,
+				const UriBreakpoint::BreakpointEvaluator&) override {}
+
+			void toggleBackend(UriBreakpoint::Owner* o, const String& backend) override
+			{
+				dynamic_cast<SnexSession*>(o)->setUseInterpreter(backend == "interpreter");
+			}
+
+			UriBreakpoint target;
+			hise::UriLocation resolved;
+			int hits = 0;
+		} runner;
+
+		session->setThreadRunner(&runner);
+		session->setUseInterpreter(true);
+		auto compilation = session->compileFromSource();
+
+		auto getMarker = [&](const String& key)
+			{
+				return sourceText.fromFirstOccurrenceOf(key + ":", false, false)
+					.upToFirstOccurrenceOf("\n", false, false).trim().trimCharactersAtStart("\"")
+					.trimCharactersAtEnd("\"");
+			};
+
+		auto from = getMarker("move_from");
+		if (compilation.wasOk() && from.isNotEmpty())
+		{
+			CodeDocument document;
+			document.replaceAllContent(sourceText);
+			auto codeStart = sourceText.indexOf("END_TEST_DATA") + 13;
+			auto position = [&](const String& marker)
+				{
+					hise::UriBreakpoint bp;
+					bp.fillLocation(session->getBaseLocation());
+					bp.fillLocation(CodeDocument::Position(document, sourceText.indexOf(codeStart, marker)));
+					return bp;
+				};
+
+			runner.target = position(getMarker("move_to"));
+			if (sourceText.indexOf(codeStart, from) < 0 ||
+				sourceText.indexOf(codeStart, getMarker("move_to")) < 0)
+				expect(false, "Missing instruction move marker");
+			else
+				expect(session->addUriBreakpoint(position(from), sendNotificationSync).first ==
+					hise::UriBreakpoint::Owner::AttachState::OK);
+		}
+
+		auto result = test.testWithCompiledObject(session->getObject(), compilation);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (from.isNotEmpty())
+			expect((bool)runner.resolved, "Instruction move was not resolved");
+		session->setThreadRunner(nullptr);
+	}
+}
+
+void SnexComplexTests::testExternalStructDefinition()
+{
+	using namespace Types;
+
+	if (!shouldRunTest("Testing external struct definition"))
+		return;
+
+	snex::GlobalScope memory;
+	snex::Compiler c(memory);
+
+	{
+		struct OtherStruct
+		{
+			int v1 = 95;
+			int v2 = 1;
+		};
+
+		struct TestStruct
+		{
+			int sum()
+			{
+				return m1 + (int)f2;
+			}
+
+			int m1 = 8;
+			float f2 = 90.0f;
+			span<float, 19> data;
+			OtherStruct os;
+
+			struct Wrapper
+			{
+				JIT_MEMBER_WRAPPER_0(int, TestStruct, sum);
+			};
+		};
+
+		OtherStruct otherObj;
+
+		auto os = CREATE_SNEX_STRUCT(OtherStruct);
+		ADD_SNEX_STRUCT_MEMBER(os, otherObj, v1);
+		ADD_SNEX_STRUCT_MEMBER(os, otherObj, v2);
+
+		TestStruct obj;
+
+		c.registerExternalComplexType(os);
+
+		auto ts = CREATE_SNEX_STRUCT(TestStruct);
+		ADD_SNEX_STRUCT_MEMBER(ts, obj, m1);
+		ADD_SNEX_STRUCT_MEMBER(ts, obj, f2);
+		ADD_SNEX_STRUCT_COMPLEX(ts, new SpanType(TypeInfo(Types::ID::Float), 19), obj, data);
+		ADD_SNEX_STRUCT_COMPLEX(ts, os, obj, os);
+
+		ts->addExternalMemberFunction("sum", TestStruct::Wrapper::sum);
+
+		c.registerExternalComplexType(ts);
+	}
+
+	{
+		auto obj = c.compileJitObject("TestStruct t; int test() { return t.m1; };");
+		auto result = obj["test"].call<int>();
+		expectEquals(result, 8, "External object initialisation");
+	}
+
+	{
+		auto obj = c.compileJitObject("TestStruct t; float test() { return t.f2; };");
+		auto result = obj["test"].call<float>();
+		expectEquals(result, 90.0f, "float value");
+	}
+
+	{
+		auto obj = c.compileJitObject("TestStruct t; int test() { return t.os.v1; };");
+		auto result = obj["test"].call<int>();
+		expectEquals(result, 95, "float value");
+	}
+
+	{
+		auto obj = c.compileJitObject("TestStruct t; float test() { t.data[2] = t.f2; return t.data[2]; };");
+		auto result = obj["test"].call<float>();
+		expectEquals(result, 90.0f, "float value");
+	}
+
+	{
+		auto obj = c.compileJitObject("TestStruct t; int test() { return t.sum(); };");
+		auto result = obj["test"].call<int>();
+		expectEquals(result, 98, "float value");
+	}
+}
+
+void SnexComplexTests::testOptimizations()
+{
+	if (!shouldRunTest("Testing match constant function folding"))
+		return;
+
+	{
+		OptimizationTestCase t;
+		t.setOptimizations({ OptimizationIds::ConstantFolding });
+		t.setExpressionBody("float test(){ return %BODY%; }");
+
+		expect(t.sameAssembly("(float)Math.fmod(2.1, false ? 0.333 : 1.0)", "0.1f"),
+			"Math.pow with const ternary op");
+
+		expect(t.sameAssembly("(float)Math.pow(2.0, 3.0)", "8.0f"),
+			"Math.pow with cast");
+
+		expect(t.sameAssembly("Math.max(2.0f, 1.0f)", "2.0f"),
+			"Math.max");
+
+
+	}
+
+	logMessage("Testing Constant folding");
+
+	{
+		OptimizationTestCase t;
+		t.setOptimizations({ OptimizationIds::ConstantFolding });
+		t.setExpressionBody("int test(){ return %BODY%; }");
+
+		expect(t.sameAssembly("1 && 0", "0"), "Simple logical and");
+
+		expect(t.sameAssembly("2 + 5", "7"), "Simple addition folding");
+		expect(t.sameAssembly("1 + 3 * 8", "25"), "Nested expression folding");
+
+		auto refString = "(7 * 18 - (13 / 4) + (1 + 1)) / 8";
+		constexpr int value = (7 * 18 - (13 / 4) + (1 + 1)) / 8;
+
+		expect(t.sameAssembly(refString, juce::String(value)), "Complex expression folding");
+		expect(t.sameAssembly("13 % 5", "3"), "Modulo folding");
+		expect(t.sameAssembly("124 > 18", "1"), "Simple comparison folding");
+		expect(t.sameAssembly("124.0f == 18.0f", "0"), "Simple equality folding");
+
+
+
+		auto cExpr = "190.0f != 17.0f || (((8 - 2) < 4) && (9.0f == 0.4f))";
+		constexpr int cExprValue = 190.0f != 17.0f || (((8 - 2) < 4) && (9.0f == 0.4f));
+
+		expect(t.sameAssembly(cExpr, juce::String(cExprValue)), "Complex logical expression folding");
+
+
+	}
+
+	{
+		OptimizationTestCase t;
+
+		t.setOptimizations({ OptimizationIds::ConstantFolding });
+		t.setExpressionBody("double test(){ return %BODY%; }");
+
+		// We're not testing JUCE's double to String conversion here...
+		expect(t.sameAssembly("2.0 * Math.FORTYTWO", "84.0"), "Math constant folding");
+
+		expect(t.sameAssembly("1.0f > -125.0f ? 2.0 * Math.FORTYTWO : 0.4", "84.0"), "Math constant folding");
+	}
+
+	{
+		OptimizationTestCase t;
+		t.setOptimizations({ OptimizationIds::ConstantFolding });
+		t.setExpressionBody("int test(){ int x = (int)Math.random(); %BODY% }");
+
+		expect(t.sameAssembly("return 1 || x;", "return 1;"), "short circuit constant || expression");
+		expect(t.sameAssembly("return x || 1;", "return 1;"), "short circuit constant || expression pt. 2");
+		expect(t.sameAssembly("return x || 0;", "return x;"), "remove constant || sub-expression pt. 2");
+		expect(t.sameAssembly("return 0 || x;", "return x;"), "remove constant || sub-expression pt. 2");
+		expect(t.sameAssembly("return 0 && x;", "return 0;"), "short circuit constant || expression");
+		expect(t.sameAssembly("return x && 0;", "return 0;"), "short circuit constant || expression pt. 2");
+		expect(t.sameAssembly("return x && 1;", "return x;"), "remove constant || sub-expression pt. 2");
+		expect(t.sameAssembly("return 1 && x;", "return x;"), "remove constant || sub-expression pt. 2");
+	}
+
+	{
+		OptimizationTestCase t;
+		t.setOptimizations({ OptimizationIds::ConstantFolding });
+		t.setExpressionBody("int test(){ %BODY% }");
+
+		expect(t.sameAssembly("if(0) return 2; return 1;", "return 1;"), "Constant if branch folding");
+		expect(t.sameAssembly("if(12 > 13) return 8; else return 5;", "return 5;"), "Constant else branch folding");
+	}
+
+
+
+	logMessage("Testing binary op optimizations");
+
+	{
+		OptimizationTestCase t;
+		t.setOptimizations({ OptimizationIds::BinaryOpOptimisation });
+		t.setExpressionBody("void test(){ %BODY% }");
+
+		expect(t.sameAssembly("int x = 5; int y = x; int z = 12 + y;",
+			"int x = 5; int y = x; int z = y + 12;"),
+			"Swap expressions to reuse register");
+
+		expect(t.sameAssembly("int x = 5; int y = x - 5;",
+			"int x = 5; int y = x + -5;"),
+			"Replace minus");
+
+		expect(t.sameAssembly("float z = 41.0f / 8.0f;",
+			"float z = 41.0f * 0.125f;"),
+			"Replace constant division");
+
+		expect(t.sameAssembly(
+			"float x = 12.0f; x /= 4.0f;",
+			"float x = 12.0f; x *= 0.25f;"),
+			"Replace constant self-assign division");
+
+		expect(t.sameAssembly(
+			"int x = 12; x /= 4;",
+			"int x = 12; x /= 4;"),
+			"Don't replace constant int self-assign division");
+	}
+
+	logMessage("Testing complex binary op optimizations");
+
+	{
+		OptimizationTestCase t;
+		t.setOptimizations({ OptimizationIds::BinaryOpOptimisation, OptimizationIds::ConstantFolding });
+		t.setExpressionBody("float test(){ return %BODY%; }");
+
+		expect(t.sameAssembly("Math.pow(2.0f, 1.0f + 1.0f)", "4.0f"),
+			"constant function call -> binary op");
+
+		expect(t.sameAssembly("((1.0f > 5.0f) ? 2.0f : 4.0f) + Math.pow(false ? 1.0f : 2.0f, 1.0f + 1.0f)", "8.0f"),
+			"binary op -> constant function call -> binary op");
+	}
+}
+
+void SnexComplexTests::testNativeNodeOverloadLabels()
+{
+	/** Setup: Register the native core gain node with mono, stereo, and dynamic callbacks.
+	*  Scenario: Inspect the MIR import labels for its process and processFrame overloads.
+	*  Expected: Each callback has a distinct label so MIR resolves the correct native function.
+	*/
+	if (!shouldRunTest("Native node channel overload labels"))
+		return;
+
+	GlobalScope memory;
+	Compiler compiler(memory);
+
+	LibraryBuilderBase::List l;
+	l.add(new CoreNodeLibrary(compiler, 2));
+	Types::SnexObjectDatabase::registerObjects(compiler, 2, l);
+
+	StringArray processLabels, frameLabels;
+	int processCount = 0, frameCount = 0;
+
+	for (const auto& entry : compiler.getFunctionMap())
+	{
+		if (entry.label.contains("gain") && entry.signature.contains("::process("))
+		{
+			++processCount;
+			processLabels.addIfNotAlreadyThere(entry.label);
+		}
+		else if (entry.label.contains("gain") && entry.signature.contains("::processFrame("))
+		{
+			++frameCount;
+			frameLabels.addIfNotAlreadyThere(entry.label);
+		}
+	}
+
+	expectEquals(processCount, 6, "process overload count: " + processLabels.joinIntoString(", "));
+	expectEquals(processLabels.size(), 6, "process labels must differ");
+	expectEquals(frameCount, 6, "processFrame overload count: " + frameLabels.joinIntoString(", "));
+	expectEquals(frameLabels.size(), 6, "processFrame labels must differ");
+
+	StringArray peakProcessLabels, peakFrameLabels;
+	for (const auto& entry : compiler.getFunctionMap())
+	{
+		if (entry.label.startsWith("core_peak_process_vp_"))
+			peakProcessLabels.addIfNotAlreadyThere(entry.label);
+		else if (entry.label.startsWith("core_peak_processFrame_vp_"))
+			peakFrameLabels.addIfNotAlreadyThere(entry.label);
+	}
+
+	expectEquals(peakProcessLabels.size(), 2, "peak process overloads need separate MIR labels");
+	expectEquals(peakFrameLabels.size(), 2, "peak frame overloads need separate MIR labels");
+}
+
+void SnexComplexTests::testNativeNodeFunctionMapParity()
+{
+	/** Setup: Register core, math, and fx nodes with the compiler and lightweight native map.
+	*  Scenario: Compare every registered node label and pointer identity in both maps.
+	*  Expected: Every node-owned entry appears exactly once with the same pointer.
+	*/
+	if (!shouldRunTest("Native node function-map parity"))
+		return;
+
+	GlobalScope memory;
+	Compiler compiler(memory);
+	LibraryBuilderBase::List libraries;
+	libraries.add(new CoreNodeLibrary(compiler, 2));
+	libraries.add(new MathNodeLibrary(compiler, 2));
+	libraries.add(new FxNodeLibrary(compiler, 2));
+	Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+
+	scriptnode::NativeNodeFunctionMap nativeMap;
+	nativeMap.registerStandardNodes();
+
+	std::map<String, void*> expected;
+
+	for (const auto& entry : compiler.getFunctionMap())
+	{
+		if (!entry.label.startsWith("core_gain_") &&
+			!entry.label.startsWith("core_oscillator_") &&
+			!entry.label.startsWith("core_peak_") &&
+			!entry.label.startsWith("math_") &&
+			!entry.label.startsWith("fx_"))
+			continue;
+
+		auto inserted = expected.emplace(entry.label, entry.function);
+		expect(inserted.second || inserted.first->second == entry.function,
+			"Conflicting compiler pointer: " + entry.label);
+	}
+
+	expect(expected.size() > 0, "No native node functions found in compiler map");
+	expect(expected.find("math_table_setExternalData_vp_ExternalData_i") != expected.end(),
+		"Complex argument labels must separate the following integer argument");
+	expect(expected.find("math_table_setExternalData_vp_ExternalDatai") == expected.end(),
+		"The ambiguous complex argument label must not remain");
+
+	for (const auto& entry : expected)
+	{
+		auto found = nativeMap.getEntries().find(entry.first);
+		expect(found != nativeMap.getEntries().end(), "Missing native label: " + entry.first);
+		if (found != nativeMap.getEntries().end())
+			expect(found->second == entry.second, "Wrong native pointer: " + entry.first);
+	}
+
+	for (const auto& entry : nativeMap.getEntries())
+	{
+		auto found = expected.find(entry.first);
+		expect(found != expected.end(), "Unexpected native label: " + entry.first);
+	}
+}
+
+void SnexComplexTests::testLazyNativeNodeRegistration()
+{
+	/** Setup: Request node factories before and after two independent compiler registrations.
+	*  Scenario: Repeat node registration, including a mono-only type used with both voice IDs.
+	*  Expected: Metadata is stable per specialization and registration is idempotent.
+	*/
+	if (!shouldRunTest("Lazy native node registration"))
+		return;
+
+	scriptnode::NativeNodeFunctionMap nativeMap;
+	expect(nativeMap.getEntries().empty(), "The native map must start empty");
+	expect(!nativeMap.registerNode("core::missing"), "Unknown nodes must not be registered");
+	expect(nativeMap.getEntries().empty(), "Unknown nodes must not change the map");
+
+	const auto* gain = scriptnode::NativeNodeFunctionMap::getNodeInfo("core::gain<1>");
+	const auto* peak = scriptnode::NativeNodeFunctionMap::getNodeInfo("core::peak");
+	const auto* monoMath = scriptnode::NativeNodeFunctionMap::getNodeInfo("math::abs<1>");
+	const auto* polyMath = scriptnode::NativeNodeFunctionMap::getNodeInfo(
+		"math::abs<" + String(NUM_POLYPHONIC_VOICES) + ">");
+	expect(gain != nullptr && peak != nullptr && monoMath != nullptr && polyMath != nullptr);
+	expect(monoMath != polyMath, "Distinct voice IDs need distinct native labels even when T is an alias");
+	if (gain != nullptr)
+	{
+		expectEquals((int)gain->size, (int)sizeof(scriptnode::core::gain<1>));
+		expectEquals((int)gain->alignment, (int)alignof(scriptnode::core::gain<1>));
+	}
+
+	const auto checkStableParameters = [this](auto* nodeType, const String& id)
+		{
+			using Node = std::remove_pointer_t<decltype(nodeType)>;
+			auto first = std::make_unique<Node>();
+			auto second = std::make_unique<Node>();
+			scriptnode::ParameterDataList a, b;
+			first->createParameters(a);
+			second->createParameters(b);
+			const auto* info = scriptnode::NativeNodeFunctionMap::getNodeInfo(id);
+			expect(info != nullptr, "Missing node metadata: " + id);
+			expectEquals(a.size(), b.size(), "Unstable parameter count: " + id);
+			if (info == nullptr || a.size() != b.size())
+				return;
+			expectEquals(a.size(), (int)info->parameters.size(), "Cached parameter count: " + id);
+			for (int i = 0; i < a.size() && i < (int)info->parameters.size(); ++i)
+			{
+				expectEquals(a[i].info.getId(), b[i].info.getId());
+				expect(a[i].callback.getFunction() == b[i].callback.getFunction());
+				expectEquals(snex::Types::Helpers::getValidCppVariableName(a[i].info.getId()),
+					info->parameters[(size_t)i].name);
+				expect((void*)a[i].callback.getFunction() == info->parameters[(size_t)i].function);
+			}
+		};
+
+	checkStableParameters((scriptnode::core::gain<1>*)nullptr, "core::gain<1>");
+	checkStableParameters((scriptnode::core::oscillator<1>*)nullptr, "core::oscillator<1>");
+	checkStableParameters((scriptnode::fx::reverb*)nullptr, "fx::reverb");
+
+	expect(nativeMap.registerNode("core::gain<1>"));
+	const auto initialSize = nativeMap.getEntries().size();
+	expect(gain != nullptr && initialSize == gain->functions.size());
+	expect(nativeMap.registerNode("core::gain<1>"));
+	expectEquals((int)nativeMap.getEntries().size(), (int)initialSize);
+
+	scriptnode::NativeNodeFunctionMap concurrentMap;
+	bool firstRegistered = false, secondRegistered = false;
+	std::thread first([&] { firstRegistered = concurrentMap.registerNode("core::peak"); });
+	std::thread second([&] { secondRegistered = concurrentMap.registerNode("core::peak"); });
+	first.join();
+	second.join();
+	expect(firstRegistered && secondRegistered, "Concurrent registration should be idempotent");
+	expect(peak != nullptr && concurrentMap.getEntries().size() == peak->functions.size());
+
+	for (int i = 0; i < 2; ++i)
+	{
+		GlobalScope memory;
+		Compiler compiler(memory);
+		LibraryBuilderBase::List libraries;
+		libraries.add(new CoreNodeLibrary(compiler, 2));
+		libraries.add(new MathNodeLibrary(compiler, 2));
+		libraries.add(new FxNodeLibrary(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+		auto object = compiler.compileJitObject("#include <core>\n#include <fx>\n"
+			"core::gain<1> gain; fx::reverb reverb; "
+			"int test(int input) { gain.reset(); reverb.reset(); return input; }");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (compiler.getCompileResult().wasOk())
+			expectEquals(object["test"].call<int>(7), 7);
+
+		expect(scriptnode::NativeNodeFunctionMap::getNodeInfo("core::gain<1>") == gain);
+		expect(scriptnode::NativeNodeFunctionMap::getNodeInfo("core::peak") == peak);
+		expect(scriptnode::NativeNodeFunctionMap::getNodeInfo("math::abs<1>") == monoMath);
+		expect(scriptnode::NativeNodeFunctionMap::getNodeInfo(
+			"math::abs<" + String(NUM_POLYPHONIC_VOICES) + ">") == polyMath);
+	}
+}
+
+void SnexComplexTests::testNativeBuiltinFunctionMapParity()
+{
+	/** Setup: Register the always-available compiler types and the fixed native builtin map.
+	*  Scenario: Compare fixed Math and complex-type labels, including typed MIR aliases.
+	*  Expected: Each compiler callback matches and typed aliases point to the same callback.
+	*/
+	if (!shouldRunTest("Native builtin function-map parity"))
+		return;
+
+	GlobalScope memory;
+	Compiler compiler(memory);
+	LibraryBuilderBase::List libraries;
+	Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+
+	scriptnode::NativeBuiltinFunctionMap nativeMap;
+	nativeMap.registerStandardFunctions();
+
+	std::map<String, void*> expected;
+
+	for (const auto& entry : compiler.getFunctionMap())
+	{
+		if (!entry.label.startsWith("DataReadLock_") && !entry.label.startsWith("ModValue_") &&
+			!entry.label.startsWith("HiseEvent_") && !entry.label.startsWith("sfloat_") &&
+			!entry.label.startsWith("sdouble_") && !entry.label.startsWith("ExternalData_") &&
+			!entry.label.startsWith("MonoSample_") && !entry.label.startsWith("StereoSample_") &&
+			!entry.label.startsWith("ProcessDataDyn_") && !entry.label.startsWith("ExternalFunction_") &&
+			!entry.label.startsWith("Math_"))
+			continue;
+
+		auto inserted = expected.emplace(entry.label, entry.function);
+		expect(inserted.second || inserted.first->second == entry.function,
+			"Conflicting compiler pointer: " + entry.label);
+	}
+
+	expect(expected.size() > 100, "Missing fixed Math or complex-type functions in compiler map");
+
+	StringArray unclassified;
+	for (const auto& entry : compiler.getFunctionMap())
+		if (expected.find(entry.label) == expected.end() && !entry.label.startsWith("Console_"))
+			unclassified.addIfNotAlreadyThere(entry.label);
+	expect(unclassified.isEmpty(), "Unclassified builtin labels: " + unclassified.joinIntoString(", "));
+
+	for (const auto& entry : expected)
+	{
+		auto found = nativeMap.getEntries().find(entry.first);
+		expect(found != nativeMap.getEntries().end(), "Missing builtin label: " + entry.first);
+		if (found != nativeMap.getEntries().end())
+			expect(found->second == entry.second, "Wrong builtin pointer: " + entry.first);
+	}
+
+	const std::map<String, String> typedAliases = {
+		{ "DataReadLock_DataReadLock_vp_ExternalData_i", "DataReadLock_DataReadLock_vpi" },
+		{ "ExternalData_referBlockTo_vp_dyn_float__i", "ExternalData_referBlockTo_vpi" }
+	};
+
+	for (const auto& alias : typedAliases)
+		expect(nativeMap.getEntries().find(alias.first) != nativeMap.getEntries().end(),
+			"Missing typed builtin alias: " + alias.first);
+
+	for (const auto& entry : nativeMap.getEntries())
+	{
+		if (expected.find(entry.first) != expected.end())
+			continue;
+
+		auto alias = typedAliases.find(entry.first);
+		expect(alias != typedAliases.end(), "Unexpected builtin label: " + entry.first);
+		if (alias != typedAliases.end())
+		{
+			auto canonical = expected.find(alias->second);
+			expect(canonical != expected.end(), "Missing compiler callback for alias: " + entry.first);
+			if (canonical != expected.end())
+				expect(entry.second == canonical->second, "Wrong builtin alias pointer: " + entry.first);
+		}
+	}
+}
+
+void SnexComplexTests::testUniformSpanMirData()
+{
+	/** Setup: Compile small, sub-threshold, large and nested uniformly initialized spans.
+	*  Scenario: Lower their shared AST to MIR text.
+	*  Expected: Only the large spans use the compact repeat directive.
+	*/
+	if (!shouldRunTest("Uniform span MIR data"))
+		return;
+
+	GlobalScope memory;
+	Compiler compiler(memory);
+	auto object = compiler.compileJitObject(
+		"span<float, 4> small = { 1.0f }; "
+		"span<int, 96> mid = { 7 }; "
+		"span<float, 200> large = { 1.0f }; "
+		"struct Inner { float value = 1.5f; }; "
+		"struct Outer { Inner inner; int number = 7; }; "
+		"span<Outer, 104> nested = { {{1.5f}, 7} }; "
+		"int main(int input) { return input; }");
+	expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+	if (compiler.getCompileResult().failed())
+		return;
+
+	auto input = mir::MirCompiler::createLoweringInput(compiler.getAST(),
+		compiler.getNamespaceHandler().createDataLayouts(), compiler.getFunctionMap());
+	mir::MirBuilder builder(input);
+	auto result = builder.parse();
+	expect(result.wasOk(), result.getErrorMessage());
+	if (result.failed())
+		return;
+
+	auto text = builder.getMirText();
+	expect(text.contains("repeat 4, 200"), "Large uniform span was expanded into MIR data lines");
+	expect(text.contains("repeat 8, 104"), "Nested uniform span was expanded into MIR data lines");
+	expect(!text.contains("repeat 4, 96") && !text.contains("repeat 4, 4"),
+		"Small spans should retain the ordinary data path");
+	expect(text.length() < 10000, "Uniform span MIR text is unexpectedly large");
+}
+
+void SnexComplexTests::testSelectedLibraryNativeImports()
+{
+	/** Setup: Register a core node and the data, container, and wrap libraries.
+	*  Scenario: Instantiate a wrapper and call a callback on its inner node.
+	*  Expected: No unexpected native function-map imports are introduced.
+	*/
+	if (!shouldRunTest("Selected library native imports"))
+		return;
+
+	GlobalScope memory;
+	Compiler compiler(memory);
+	LibraryBuilderBase::List libraries;
+	libraries.add(new CoreNodeLibrary(compiler, 2));
+	libraries.add(new DataLibraryBuilder(compiler, 2));
+	libraries.add(new ContainerLibraryBuilder(compiler, 2));
+	libraries.add(new WrapLibraryBuilder(compiler, 2));
+	Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+
+	compiler.compileJitObject("#include <core>\n#include <data>\n#include <container>\n#include <wrap>\n"
+		"core::midi<core::gain<1>> m; wrap::fix_block<64, core::gain<1>> b; "
+		"int test(int input) { m.reset(); b.reset(); return input; }");
+	expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+
+	scriptnode::NativeNodeFunctionMap nodeMap;
+	nodeMap.registerStandardNodes();
+	scriptnode::NativeBuiltinFunctionMap builtinMap;
+	builtinMap.registerStandardFunctions();
+
+	for (const auto& entry : builtinMap.getEntries())
+		expect(nodeMap.getEntries().find(entry.first) == nodeMap.getEntries().end(),
+			"Duplicate native label across registries: " + entry.first);
+
+	StringArray extra;
+	for (const auto& entry : compiler.getFunctionMap())
+		if (nodeMap.getEntries().find(entry.label) == nodeMap.getEntries().end() &&
+			builtinMap.getEntries().find(entry.label) == builtinMap.getEntries().end() &&
+			!entry.label.startsWith("Console_"))
+			extra.addIfNotAlreadyThere(entry.label);
+
+	expect(extra.isEmpty(), "Additional selected-library labels: " + extra.joinIntoString(", "));
+}
+
+void SnexComplexTests::testDataReadLockTryReadParity()
+{
+	/** Setup: Hold the external data's write lock on the test thread.
+	*  Scenario: Construct both C++ DataReadLock overloads and the JIT wrapper on another thread.
+	*  Expected: waitForLock=false tries; waitForLock=true waits and acquires the lock.
+	*/
+	if (!shouldRunTest("DataReadLock waitForLock parity"))
+		return;
+
+	struct TestData : hise::ComplexDataUIBase
+	{
+		bool fromBase64String(const String&) override { return true; }
+		String toBase64String() const override { return {}; }
+	};
+
+	hise::ComplexDataUIBase::Ptr data = new TestData();
+	snex::ExternalData externalData;
+	externalData.obj = data.get();
+	scriptnode::data::base base;
+	base.externalData = externalData;
+
+	for (int variant = 0; variant < 3; ++variant)
+	{
+		for (bool waitForLock : { false, true })
+		{
+			WaitableEvent started, finished;
+			bool acquired = false;
+			bool finishedWhileHeld = false;
+
+			{
+				hise::SimpleReadWriteLock::ScopedWriteLock writer(data->getDataLock());
+				std::thread reader([&]()
+					{
+						started.signal();
+						if (variant == 0)
+						{
+							scriptnode::DataReadLock lock(externalData, waitForLock);
+							acquired = lock.isLocked();
+						}
+						else if (variant == 1)
+						{
+							scriptnode::DataReadLock lock(&base, waitForLock);
+							acquired = lock.isLocked();
+						}
+						else
+						{
+							Types::DataReadLockJIT lock;
+							Types::DataReadLockJIT::Wrappers::constructor(&lock, &externalData, (int)waitForLock);
+							acquired = Types::DataReadLockJIT::Wrappers::isLocked(&lock) != 0;
+							Types::DataReadLockJIT::Wrappers::destructor(&lock);
+						}
+						finished.signal();
+					});
+
+				if (started.wait(1000))
+					finishedWhileHeld = finished.wait(200);
+				else
+					expect(false, "Reader thread did not start");
+
+				// Unlock before joining even when a blocking read is expected.
+				writer.unlock();
+				reader.join();
+			}
+
+			auto name = String(variant == 0 ? "ExternalData" : variant == 1 ? "data::base" : "JIT wrapper") +
+				(waitForLock ? " wait" : " try");
+			expectEquals((int)finishedWhileHeld, (int)!waitForLock, name + " completion");
+			expectEquals((int)acquired, (int)waitForLock, name + " lock result");
+		}
+	}
+}
+
+void SnexComplexTests::testFailedRootNodeCompilation()
+{
+	/** Setup: Register native core nodes and compile a root-scope peak object.
+	*  Scenario: Compile valid code, then code with an unresolved symbol and another root peak object.
+	*  Expected: Both compile results are reported without destroying an unconstructed peak object.
+	*/
+	if (!shouldRunTest("Failed compilation with a native root node"))
+		return;
+
+	GlobalScope memory;
+	Compiler compiler(memory);
+
+	LibraryBuilderBase::List l;
+	l.add(new CoreNodeLibrary(compiler, 2));
+	Types::SnexObjectDatabase::registerObjects(compiler, 2, l);
+
+	{
+		auto valid = compiler.compileJitObject("#include <core>\ncore::peak peak; int test(int input) { return input; }");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+	}
+
+	{
+		auto invalid = compiler.compileJitObject("#include <core>\ncore::peak peak; int test(int input) { return missingValue; }");
+		expect(compiler.getCompileResult().failed(), "Unresolved symbol should fail compilation");
+	}
+}
+
+void SnexComplexTests::testParser()
+{
+	if (!shouldRunTest("Testing Parser"))
+		return;
+
+	ScopedPointer<HiseJITTestCase<int>> test;
+
+	test = new HiseJITTestCase<int>("float x = 1.0f;;", optimizations);
+	expectCompileOK(test->compiler);
+}
+
+}

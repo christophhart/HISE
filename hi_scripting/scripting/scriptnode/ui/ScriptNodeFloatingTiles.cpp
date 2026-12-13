@@ -116,8 +116,8 @@ struct Selector : public Component,
 			v.setProperty(PropertyIds::ID, wrappedFilename, nullptr);
 			v.setProperty(PropertyIds::AllowCompilation, true, nullptr);
 
-			if(on.numChannels != -1)
-				v.setProperty(PropertyIds::CompileChannelAmount, on.numChannels, nullptr);
+			if(on.properties.getFixChannelAmount != -1)
+				v.setProperty(PropertyIds::CompileChannelAmount, on.properties.getFixChannelAmount, nullptr);
 
 			v.setProperty(PropertyIds::SuspendOnSilence, on.isSuspendedOnSilence(), nullptr);
 			v.setProperty(PropertyIds::HasTail, on.hasTail(), nullptr);

@@ -47,6 +47,10 @@ using namespace hise;
 */
 struct PortableMirArtifact
 {
+	// Bump this when the SNOB header or metadata layout changes. Native calling
+	// convention changes require a separate abiVersion bump.
+	static constexpr uint16_t FormatVersion = 5;
+
 	/** Identifies a native C++ node type required by the program, eg. "core::gain<1>".
 	    The loading application supplies its size, alignment and constructors from its
 	    own registry; those C++ layout details are not copied from the producing process.
@@ -104,12 +108,13 @@ struct PortableMirArtifact
 		std::vector<NodeRequirement> nodes;
 		std::vector<ExportedFunction> functions;
 		std::vector<CallbackRequirement> callbacks;
-		/** File-format version read from the file header. Currently only version 4 is supported. */
-		uint16_t formatVersion = 4;
+		/** File-format version read from the file header. */
+		uint16_t formatVersion = FormatVersion;
 		uint32_t numChannels = 0;
 		uint32_t abiVersion = 1;
 		uint32_t mirBinaryVersion = 0;
 		uint32_t pointerSize = sizeof(void*);
+		scriptnode::StaticNodeProperties nodeProperties;
 
 		var toJSON() const;
 	};

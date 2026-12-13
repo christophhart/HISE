@@ -35,6 +35,30 @@ namespace snex {
 namespace jit {
 using namespace juce;
 
+void FunctionCollectionBase::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc)
+{
+	auto getConstexprIntValue = [this](const Identifier& id, int defaultValue) -> int
+	{
+		auto fData = getFunction(NamespacedIdentifier(id));
+
+		if (fData.isResolved() && fData.returnType.getType() == Types::ID::Integer &&
+			fData.args.size() == 0)
+		{
+			return fData.call<int>();
+		}
+
+		return defaultValue;
+	};
+
+	fc.nodeProperties.isModNode = getConstexprIntValue("isModNode", false);
+	fc.nodeProperties.isPolyphonic = getConstexprIntValue("isPolyphonic", false);
+	fc.nodeProperties.hasTail = getConstexprIntValue("hasTail", true);
+	fc.nodeProperties.isSuspendedOnSilence = getConstexprIntValue("isSuspendedOnSilence", false);
+	fc.nodeProperties.getFixChannelAmount = getConstexprIntValue("getFixChannelAmount", -1);
+	fc.nodeProperties.isProcessingHiseEvent = getConstexprIntValue("isProcessingHiseEvent", false);
+	fc.nodeProperties.isNormalisedModulation = getConstexprIntValue("isNormalisedModulation", false);
+}
+
 void* FunctionCollectionBase::getMainObjectPtr()
 {
 	return getVariablePtr(getMainId().getIdentifier());

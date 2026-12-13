@@ -82,6 +82,7 @@ public:
 		if (read.failed())
 			return;
 		expect(restored == raw);
+		expectEquals((int)decoded.formatVersion, (int)PortableMirArtifact::FormatVersion);
 		expectEquals(decoded.sourceHash, m.sourceHash);
 		expectEquals<int64>(decoded.numChannels, 2);
 		expectEquals(decoded.optimizations.joinIntoString(","), m.optimizations.joinIntoString(","));
@@ -150,8 +151,12 @@ public:
 			return;
 		MemoryBlock oldFormat(encoded);
 
-		static_cast<uint8*>(oldFormat.getData())[4] = 1;
+		static_cast<uint8*>(oldFormat.getData())[4] = 4; // previous metadata layout
 		expect(PortableMirArtifact::read(oldFormat, decoded, restored).failed());
+		auto unsupported = m;
+		unsupported.formatVersion = 4;
+		MemoryBlock rejected;
+		expect(PortableMirArtifact::write(unsupported, raw, rejected).failed());
 		MemoryBlock truncated(encoded.getData(), encoded.getSize() - 1);
 
 		expect(PortableMirArtifact::read(truncated, decoded, restored).failed());

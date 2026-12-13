@@ -141,9 +141,18 @@ public:
 
 	Base& addWithSemicolon(const String& line)
 	{
-		String l;
-		l << line << ";";
-		lines.add(l);
+		if (line.isEmpty())
+			return *this;
+
+		if (line.endsWithChar(';'))
+			lines.add(line);
+		else
+		{
+			String l;
+			l << line << ";";
+			lines.add(l);
+		}
+
 		return *this;
 	}
 

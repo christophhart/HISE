@@ -1,3 +1,4 @@
+#include "NodeProperty.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -188,5 +189,102 @@ void ComboBoxWithModeProperty::initModes(const StringArray& modes, ObjectWithVal
 	initialised = true;
 }
 #endif
+
+StaticNodeProperties::StaticNodeProperties()
+{
+	memset(externalDataSlots.data(), 0, sizeof(int) * 5);
+}
+
+bool StaticNodeProperties::isSupportingChannelCount(int numRequestedChannels) const
+{
+	if (!ok)
+		return false;
+
+	auto cm = channelMaskFromDefinedCallbacks;
+
+	if (!StaticNodeProperties::isChannelMatch(numRequestedChannels, cm))
+		return false;
+
+	auto fc = getFixChannelAmount;
+
+	if (fc == -1)
+		return true;
+	else
+		return numRequestedChannels == fc;
+}
+
+void StaticNodeProperties::write(OutputStream& os) const
+{
+	os.writeByte(BeginMarker);
+	os.writeCompressedInt(Version);
+	os.writeBool(isModNode);
+	os.writeBool(isPolyphonic);
+	os.writeBool(hasTail);
+	os.writeBool(isSuspendedOnSilence);
+	os.writeInt(getFixChannelAmount);
+	os.writeBool(isProcessingHiseEvent);
+	os.writeBool(isNormalisedModulation);
+
+	for (auto s : externalDataSlots)
+		os.writeCompressedInt(s);
+
+	os.writeByte(EndMarker);
+}
+
+bool StaticNodeProperties::read(InputStream& is)
+{
+	StaticNodeProperties np;
+
+	if (is.readByte() == BeginMarker)
+	{
+		auto version = is.readCompressedInt();
+
+		if (version != Version)
+		{
+			// add backwards compatible loading here...
+			jassertfalse;
+		}
+
+		np.isModNode = is.readBool();
+		np.isPolyphonic = is.readBool();
+		np.hasTail = is.readBool();
+		np.isSuspendedOnSilence = is.readBool();
+		np.getFixChannelAmount = is.readInt();
+		np.isProcessingHiseEvent = is.readBool();
+		np.isNormalisedModulation = is.readBool();
+
+		for (auto& s : np.externalDataSlots)
+			s = is.readCompressedInt();
+	}
+
+	if (is.readByte() == EndMarker)
+	{
+		std::swap(*this, np);
+		return true;
+	}
+
+	return false;
+}
+
+var scriptnode::StaticNodeProperties::toJSON() const
+{
+	DynamicObject::Ptr obj = new DynamicObject();
+
+	obj->setProperty("isModNode", isModNode);
+	obj->setProperty("isPolyphonic", isPolyphonic);
+	obj->setProperty("hasTail", hasTail);
+	obj->setProperty("isSuspendedOnSilence", isSuspendedOnSilence);
+	obj->setProperty("getFixChannelAmount", getFixChannelAmount);
+	obj->setProperty("isProcessingHiseEvent", isProcessingHiseEvent);
+	obj->setProperty("isNormalisedModulation", isNormalisedModulation);
+
+	ExternalData::forEachType([&](ExternalData::DataType dt)
+	{
+		auto id = ExternalData::getNumIdentifier(dt);
+		obj->setProperty(id, externalDataSlots[(int)dt]);
+	});
+
+	return var(obj.get());
+}
 
 }

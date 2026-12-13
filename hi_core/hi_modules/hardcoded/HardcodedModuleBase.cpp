@@ -102,7 +102,7 @@ public:
 		{
 			String e; 
 			e << "Channel mismatch";
-			e << "Expected: " << String(getEffect()->opaqueNode->numChannels) << ", Actual: " << String(getEffect()->numChannelsToRender);
+			e << "Expected: " << String(getEffect()->opaqueNode->properties.getFixChannelAmount) << ", Actual: " << String(getEffect()->numChannelsToRender);
 			return e;
 		}
 		auto bp = dynamic_cast<BackendProcessor*>(dynamic_cast<ControlledObject*>(getEffect())->getMainController());
@@ -218,8 +218,7 @@ public:
 
 		if (auto on = getEffect()->opaqueNode.get())
 		{
-			numObjectsFunction = [on](ExternalData::DataType dt) { return on->numDataObjects[(int)dt]; };
-
+			numObjectsFunction = [on](ExternalData::DataType dt) { return on->getNumDataSlots(dt); };
 		}
 		else if (getEffect()->hasLoadedButUncompiledEffect())
 		{
@@ -636,7 +635,7 @@ bool HardcodedSwappableEffect::setEffect(const String& factoryId, bool /*unused*
 		// Create all complex data types we need...
 		ExternalData::forEachType([&](ExternalData::DataType dt)
 		{
-			auto numObjects = newNode->numDataObjects[(int)dt];
+			auto numObjects = newNode->getNumDataSlots(dt);
 			somethingChanged |= (getNumDataObjects(dt) != numObjects);
 
 			for (int i = 0; i < numObjects; i++)
@@ -901,7 +900,7 @@ void HardcodedSwappableEffect::restoreHardcodedData(const ValueTree& v)
 	else if(opaqueNode != nullptr)
 	{
 		auto on = opaqueNode.get();
-		numDataObjectFunction = [on](ExternalData::DataType dt) { return on->numDataObjects[(int)dt]; };
+		numDataObjectFunction = [on](ExternalData::DataType dt) { return on->getNumDataSlots(dt); };
 	}
 
 	if(numDataObjectFunction)
@@ -1016,7 +1015,7 @@ ValueTree HardcodedSwappableEffect::writeHardcodedData(ValueTree& v) const
 		}
 
 		auto on = opaqueNode.get();
-		numObjectsFunction = [on](ExternalData::DataType dt) { return on->numDataObjects[(int)dt]; };
+		numObjectsFunction = [on](ExternalData::DataType dt) { return on->getNumDataSlots(dt); };
 	}
 	else if (hasLoadedButUncompiledEffect())
 	{
@@ -1087,9 +1086,7 @@ bool HardcodedSwappableEffect::checkHardcodedChannelCount()
 	}
 
 	if (opaqueNode != nullptr)
-	{
-		return opaqueNode->numChannels == numChannelsToRender;
-	}
+		return opaqueNode->isSupportingChannelCount(numChannelsToRender);
     
     return false;
 }

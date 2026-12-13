@@ -67,6 +67,7 @@ struct MirCompiler
 	static LoweringInput createLoweringInput(const ValueTree& ast, const Array<ValueTree>& layouts,
 		const Array<StaticFunctionPointer>& functions);
 
+	static scriptnode::StaticNodeProperties parseNodeProperties(const ValueTree& ast);
     
     String getAssembly() const { return assembly; }
     

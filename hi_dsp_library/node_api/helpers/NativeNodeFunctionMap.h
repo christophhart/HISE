@@ -151,6 +151,7 @@ struct SnexCallableObjectNode : public mothernode,
 	SN_GET_SELF_AS_OBJECT(SnexCallableObjectNode);
 
 	using CallbackSlot = snex::Types::SnexCallableObjectBase::FunctionCollection::CallbackSlot;
+	using ParameterCall = snex::Types::SnexCallableObjectBase::FunctionCollection::ParameterCall;
 
 	struct prototypes
 	{
@@ -251,25 +252,9 @@ struct SnexCallableObjectNode : public mothernode,
 				prototypes::call1<CallbackSlot::prepare, PrepareSpecs>(func, ps);
 		}
 
-		channelConfigMask = this->getChannelConfigMask();
-	
-		
-#if 0
-			
-		scriptnode::Error e;
-		e.actual = channelConfigMask;
-		e.expected = ps.numChannels;
-		e.error = Error::ChannelMismatch;
-		throw e;
-#endif
-
-		
-
 		reset();
 	}
 
-	int channelConfigMask = 0;
-	
 	void handleHiseEvent(HiseEvent& e)
 	{
 		auto f = getScriptnodeCallback(CallbackSlot::handleHiseEvent);
@@ -281,6 +266,21 @@ struct SnexCallableObjectNode : public mothernode,
 			else
 				prototypes::call1<CallbackSlot::handleHiseEvent, HiseEvent>(func, e);
 		}
+	}
+
+	bool handleModulation(double& mv)
+	{
+		auto f = getScriptnodeCallback(CallbackSlot::handleModulation);
+
+		if (auto func = f.second)
+		{
+			if (auto obj = f.first)
+				return ((prototypes::handleModulation_obj)func)(obj, &mv);
+			else
+				return ((prototypes::handleModulation)func)(&mv);
+		}
+
+		return false;
 	}
 
 	void reset()
@@ -304,7 +304,7 @@ struct SnexCallableObjectNode : public mothernode,
 		{
 			const auto nc = data.getNumChannels();
 
-			if (nc < 3 && (channelConfigMask & nc) != 0)
+			if (nc < 3 && (getChannelConfigMask() & nc) != 0)
 			{
 				if (nc == 1)
 				{
@@ -331,6 +331,19 @@ struct SnexCallableObjectNode : public mothernode,
 		}
 	}
 
+	void setExternalData(const ExternalData& ed, int index)
+	{
+		auto f = getScriptnodeCallback(CallbackSlot::setExternalData);
+
+		if (auto func = f.second)
+		{
+			if (auto obj = f.first)
+				((prototypes::setExternalData_obj)func)(obj, const_cast<ExternalData*>(&ed), index);
+			else
+				((prototypes::setExternalData)func)(const_cast<ExternalData*>(&ed), index);
+		}
+	}
+
 	template <typename FD> void processFrame(FD& data)
 	{
 		static constexpr CallbackSlot CB = prototypes::getFromProcessData<FD>();
@@ -339,7 +352,7 @@ struct SnexCallableObjectNode : public mothernode,
 		{
 			const auto nc = data.size();
 
-			if (nc < 3 && (channelConfigMask & nc) != 0)
+			if (nc < 3 && (getChannelConfigMask() & nc) != 0)
 			{
 				if (nc == 1)
 				{
@@ -368,17 +381,18 @@ struct SnexCallableObjectNode : public mothernode,
 
 	template <int P> void setParameter(double v)
 	{
-		auto f = getScriptnodeParameterCallback(P);
-
-		if (auto func = f.second)
+		if (auto f = getScriptnodeParameterCallback(P))
 		{
-			if (auto obj = f.first)
-				((prototypes::setParameter_obj)func)(obj, v);
+			if (f->obj != nullptr)
+				ParameterCall::callWrapped(const_cast<ParameterCall*>(f), v);
 			else
-				((prototypes::setParameter)func)(v);
+				ParameterCall::callRawPtr(f->f, v);
+		}
+		else
+		{
+			ParameterCall::unresolved(obj.get(), v);
 		}
 	}
-
 };
 
 } // namespace scriptnode

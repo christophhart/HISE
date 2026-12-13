@@ -270,6 +270,44 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 	struct FunctionCollection
 	{
+		using ChannelMask = scriptnode::StaticNodeProperties::ChannelMask;
+
+		struct ParameterCall
+		{
+			ParameterCall(int parameterIndex_, void* obj_, void* f_) :
+				parameterIndex(parameterIndex_),
+				obj(obj_),
+				f(f_)
+			{}
+
+			static void callWrapped(void* callWrapperPtr, double v)
+			{
+				auto typed = static_cast<ParameterCall*>(callWrapperPtr);
+
+				// use callRawPtr for parameters without an object pointer!
+				jassert(typed->obj != nullptr);
+
+				auto typedFunction = static_cast<void(*)(void*, double)>(typed->f);
+				typedFunction(typed->obj, v);
+			}
+
+			static void callRawPtr(void* functionPtr, double value)
+			{
+				auto typed = static_cast<void(*)(double)>(functionPtr);
+				typed(value);
+			}
+
+			static void unresolved(void* obj, double value)
+			{
+				auto snObj = static_cast<SnexCallableObjectBase*>(obj);
+				jassertfalse;
+			}
+
+			int parameterIndex = 0;
+			void* obj;
+			void* f;
+		};
+
 		enum class CallbackSlot
 		{
 			unknown = 0,
@@ -291,19 +329,33 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		operator bool() const
 		{
-			if (initialised)
-				return ok;
+			if (nodeProperties.initialised)
+				return nodeProperties.ok;
 
 			auto defaultCallbacks = functions[(int)CallbackSlot::prepare].second != nullptr &&
-				functions[(int)CallbackSlot::reset].second != nullptr &&
-				functions[(int)CallbackSlot::handleHiseEvent].second != nullptr;
+				functions[(int)CallbackSlot::reset].second != nullptr;
 
-			return defaultCallbacks && getChannelConfig() > 0;
+			if (!defaultCallbacks)
+				return false;
+
+			if (nodeProperties.channelMaskFromDefinedCallbacks == ChannelMask::UndefinedMask)
+				return false;
+
+			if (nodeProperties.getFixChannelAmount != -1)
+			{
+				auto fc = nodeProperties.getFixChannelAmount;
+				auto cm = nodeProperties.channelMaskFromDefinedCallbacks;
+
+				if (!scriptnode::StaticNodeProperties::isChannelMatch(fc, cm))
+					return false;
+			}
+
+			return true;
 		}
 
 		static String getCallbackSignatureList(const std::vector<CallbackSlot>& cb);
 
-		int getChannelConfig() const;
+		ChannelMask getChannelConfig() const;
 
 		void initialise();
 
@@ -312,15 +364,14 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		Result getReport() const;
 
 		std::array<std::pair<void*, void*>, (int)CallbackSlot::numCallbacks> functions;
-		std::vector<std::tuple<int, void*, void*>> parameterFunctions;
+		std::vector<ParameterCall> parameterFunctions;
+		scriptnode::StaticNodeProperties nodeProperties;
 
 		bool isEmpty() const;
 
 	private:
 
-		bool initialised = false;
-		bool ok = false;
-		int channelConfig = 0;
+		
 	};
 
 	/** This is passed to any static SnexCallableObjectBase::Ptr T::create() function. */
@@ -333,27 +384,36 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 			WrappedTemplateNode
 		};
 
-		Holder* owner = nullptr;
-		File rootDirectory;
-		UriLocation::WithExpression url;
+		
 
 		String getProcessorId() const { return url.second.processorId; }
 		String getUri() const { return url.second.uri; }
 		String getInstanceId() const { return url.first; }
-
 		String getCodeFromFileUri() const;
 
 		bool isPolyphonic() const { return polyHandler != nullptr && polyHandler->isEnabled(); }
 
-		int numChannels = 2;
-		int numScriptnodeParameters = 0;
-		Context context = Context::RawFunctions;
-
-		StringArray optimizations;
-		PolyHandler* polyHandler = nullptr;
-
 		CreateData withUri(const String& uri) const;
 		CreateData withInstanceId(const String& instanceId) const;
+		CreateData withContext(Context c) const;
+		CreateData withPolyHandler(PolyHandler* p) const;
+		CreateData withParameters(std::vector<scriptnode::parameter::pod>& parameters) const;
+		CreateData withParameter(const scriptnode::parameter::pod& parameter) const;
+		CreateData withParameters(const StringArray& parameterIds) const;
+		CreateData withParameters(int numAnonymousParameters) const;
+
+		CreateData withNumChannels(int numChannels) const;
+		CreateData withOptimizations(const StringArray& optimizations) const;
+
+		Holder* owner = nullptr;
+		File rootDirectory;
+		UriLocation::WithExpression url;
+
+		int numChannels = 2;
+		std::vector<scriptnode::parameter::pod> parameters;
+		Context context = Context::RawFunctions;
+		StringArray optimizations;
+		PolyHandler* polyHandler = nullptr;
 	};
 
 	using Ptr = ReferenceCountedObjectPtr<SnexCallableObjectBase>;
@@ -421,6 +481,8 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 	/** Override this and initialise the scriptnode functions. */
 	virtual Result initialiseScriptnodeFunctions() = 0;
 
+	virtual void initialise(scriptnode::ObjectWithValueTree*) {};
+
 	void setExternalDataHolder(ExternalDataHolder* holder);
 	int getNumDataObjects(ExternalData::DataType type) const override;
 	Table* getTable(int index) override;
@@ -450,11 +512,23 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		bool checkIfStale(FunctionCollection::CallbackSlot cb);
 		bool checkIfStale(int index) const;
 
-		int getChannelConfigMask() const;
+		FunctionCollection::ChannelMask getChannelConfigMask() const;
 		std::pair<void*, void*> getScriptnodeCallback(FunctionCollection::CallbackSlot cb) const;
-		std::pair<void*, void*> getScriptnodeParameterCallback(int parameterIndex) const;
+		const FunctionCollection::ParameterCall* getScriptnodeParameterCallback(int parameterIndex) const;
 		bool getIndexAndNumArgsForSnexFunction(const Identifier& id, int& index, int& numArgs) const;
 		var call(int index, const var::NativeFunctionArgs& args);
+
+		void createParameters(scriptnode::ParameterDataList& data);
+
+		void initialise(scriptnode::ObjectWithValueTree* d) 
+		{
+			if (obj != nullptr)
+				obj->initialise(d);
+		};
+
+		const FunctionCollection* getScriptnodeFunctions() const { return obj != nullptr ? &obj->scriptnodeFunctions : nullptr; }
+
+		bool isPolyphonic() const { return obj != nullptr && obj->cd.isPolyphonic(); }
 
 		Ptr obj;
 		mutable Array<uint64> lastCompileCounter;

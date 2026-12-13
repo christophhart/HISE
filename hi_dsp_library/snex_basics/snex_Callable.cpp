@@ -276,6 +276,88 @@ SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withInsta
 	return copy;
 }
 
+SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withContext(Context c) const
+{
+	auto copy = *this;
+	copy.context = c;
+	return copy;
+}
+
+SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withPolyHandler(PolyHandler* p) const
+{
+	auto copy = *this;
+	copy.polyHandler = p;
+	return copy;
+}
+
+SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withParameters(std::vector<scriptnode::parameter::pod>& parameters) const
+{
+	auto copy = *this;
+	copy.parameters.clear();
+	copy.parameters = parameters;
+	return copy;
+}
+
+SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withParameter(const scriptnode::parameter::pod& parameter) const
+{
+	auto copy = *this;
+	auto pCopy = parameter;
+	pCopy.index = copy.parameters.size();
+	pCopy.ok = true;
+	copy.parameters.push_back(std::move(pCopy));
+	return copy;
+}
+
+SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withParameters(const StringArray& parameterIds) const
+{
+	auto copy = *this;
+	copy.parameters.clear();
+
+	for (const auto& id : parameterIds)
+	{
+		scriptnode::parameter::pod data;
+		data.setId(id);
+		data.index = copy.parameters.size();
+		data.ok = true;
+		data.setRange({ 0.0, 1.0 });
+		copy.parameters.push_back(std::move(data));
+	}
+	
+	return copy;
+}
+
+SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withParameters(int numAnonymousParameters) const
+{
+	auto copy = *this;
+	copy.parameters.clear();
+
+	for (int i = 0; i < numAnonymousParameters; i++)
+	{
+		scriptnode::parameter::pod data;
+		data.setId(String("param") + String(i));
+		data.setRange({ 0.0, 1.0 });
+		data.index = copy.parameters.size();
+		data.ok = true;
+		copy.parameters.push_back(std::move(data));
+	}
+
+	return copy;
+}
+
+SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withNumChannels(int numChannels) const
+{
+	auto copy = *this;
+	copy.numChannels = numChannels;
+	return copy;
+}
+
+SnexCallableObjectBase::CreateData SnexCallableObjectBase::CreateData::withOptimizations(const StringArray& optimizations) const
+{
+	auto copy = *this;
+	copy.optimizations = optimizations;
+	return copy;
+}
+
 SnexCallableObjectBase::Ptr SnexCallableObjectBase::Factory::create(const CreateData& cd)
 {
 	for (const auto& item : items)
@@ -505,7 +587,7 @@ bool SnexCallableObjectBase::CallWrapper::checkIfStale(int index) const
 	return true;
 }
 
-int SnexCallableObjectBase::CallWrapper::getChannelConfigMask() const
+SnexCallableObjectBase::FunctionCollection::ChannelMask SnexCallableObjectBase::CallWrapper::getChannelConfigMask() const
 {
 	return obj->scriptnodeFunctions.getChannelConfig();
 }
@@ -515,17 +597,17 @@ std::pair<void*, void*> SnexCallableObjectBase::CallWrapper::getScriptnodeCallba
 	return obj->scriptnodeFunctions.functions[(int)cb];
 }
 
-std::pair<void*, void*> SnexCallableObjectBase::CallWrapper::getScriptnodeParameterCallback(int parameterIndex) const
+const SnexCallableObjectBase::FunctionCollection::ParameterCall* SnexCallableObjectBase::CallWrapper::getScriptnodeParameterCallback(int parameterIndex) const
 {
 	const auto& parameters = obj->scriptnodeFunctions.parameterFunctions;
 	
-	for (auto& p : parameters)
+	for (const auto& p : parameters)
 	{
-		if (std::get<0>(p) == parameterIndex)
-			return { std::get<1>(p), std::get<2>(p) };
+		if (p.parameterIndex == parameterIndex)
+			return &p;
 	}
 
-	return { nullptr, nullptr };
+	return nullptr;
 }
 
 bool SnexCallableObjectBase::CallWrapper::getIndexAndNumArgsForSnexFunction(const Identifier& id, int& index, int& numArgs) const
@@ -565,6 +647,38 @@ var SnexCallableObjectBase::CallWrapper::call(int index, const var::NativeFuncti
 	return obj->functionMap[index].second.call(args);
 }
 
+
+
+void SnexCallableObjectBase::CallWrapper::createParameters(scriptnode::ParameterDataList& data)
+{
+	if (obj == nullptr)
+		return;
+
+	using PC = FunctionCollection::ParameterCall;
+
+	int numParameters = obj->cd.parameters.size();
+
+	for (int i = 0; i < numParameters; i++)
+	{
+		scriptnode::parameter::data d;
+		d.info = obj->cd.parameters[i];
+
+		if (auto ptr = getScriptnodeParameterCallback(i))
+		{
+			if (ptr->obj != nullptr)
+				d.callback.referTo(const_cast<PC*>(ptr), PC::callWrapped);
+			else
+				d.callback.referTo(ptr->f, PC::callRawPtr);
+		}
+		else
+		{
+			d.callback.referTo(obj.get(), PC::unresolved);
+		}
+
+		data.add(std::move(d));
+	}
+}
+
 SnexCallableObjectBase::FunctionCollection::FunctionCollection()
 {
 	memset(functions.data(), 0, sizeof(std::pair<void*, void*>) * (int)CallbackSlot::numCallbacks);
@@ -600,8 +714,16 @@ String SnexCallableObjectBase::FunctionCollection::getCallbackSignatureList(cons
 	return sa.joinIntoString(";");
 }
 
-int SnexCallableObjectBase::FunctionCollection::getChannelConfig() const
+SnexCallableObjectBase::FunctionCollection::ChannelMask SnexCallableObjectBase::FunctionCollection::getChannelConfig() const
 {
+	return nodeProperties.channelMaskFromDefinedCallbacks;
+}
+
+void SnexCallableObjectBase::FunctionCollection::initialise()
+{
+	if (nodeProperties.initialised)
+		return;
+
 	auto monoDefined = functions[(int)CallbackSlot::process1].second != nullptr &&
 		functions[(int)CallbackSlot::processFrame1].second != nullptr;
 	auto stereoDefined = functions[(int)CallbackSlot::process2].second != nullptr &&
@@ -612,25 +734,17 @@ int SnexCallableObjectBase::FunctionCollection::getChannelConfig() const
 	int mask = 0;
 
 	if (monoDefined)
-		mask |= 1;
+		mask |= ChannelMask::MonoMask;
 
 	if (stereoDefined)
-		mask |= 2;
+		mask |= ChannelMask::StereoMask;
 
 	if (dynDefined)
-		mask |= 4;
+		mask |= ChannelMask::DynamicMask;
 
-	return mask;
-}
-
-void SnexCallableObjectBase::FunctionCollection::initialise()
-{
-	if (initialised)
-		return;
-
-	channelConfig = getChannelConfig();
-	ok = (bool)(*this);
-	initialised = true;
+	nodeProperties.channelMaskFromDefinedCallbacks = (ChannelMask)mask;
+	nodeProperties.ok = (bool)*this;
+	nodeProperties.initialised = true;
 }
 
 void SnexCallableObjectBase::FunctionCollection::clear()
@@ -638,21 +752,24 @@ void SnexCallableObjectBase::FunctionCollection::clear()
 	for (auto& f : functions)
 		f = { nullptr, nullptr };
 
-
 	parameterFunctions.clear();
 
-	ok = false;
-	channelConfig = 0;
-	initialised = false;
+	nodeProperties.clearRuntimeProperties();
 }
 
 Result SnexCallableObjectBase::FunctionCollection::getReport() const
 {
-	if (ok)
+	if (nodeProperties.ok)
 		return Result::ok();
 
-	if (channelConfig == 0)
+	if (nodeProperties.channelMaskFromDefinedCallbacks == ChannelMask::UndefinedMask)
 		return Result::fail("no process / processFrame callback channel config found");
+
+	auto fc = nodeProperties.getFixChannelAmount;
+	auto cm = nodeProperties.channelMaskFromDefinedCallbacks;
+
+	if (fc != -1 && !scriptnode::StaticNodeProperties::isChannelMatch(fc, cm))
+		return Result::fail("process callbacks doesn't match getFixChannelAmount() value");
 
 	String msg;
 
@@ -660,7 +777,6 @@ Result SnexCallableObjectBase::FunctionCollection::getReport() const
 
 #define CHECK_F(x) if(functions[(int)CallbackSlot::x].second == nullptr) { msg << String(#x) << " "; };
 
-	CHECK_F(handleHiseEvent);
 	CHECK_F(reset);
 	CHECK_F(prepare);
 

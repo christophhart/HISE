@@ -108,7 +108,7 @@ public:
 
 	var addModulationConnection(var source, Parameter* targetParameter) override;
 
-	virtual bool isUsingNormalisedRange() const = 0;
+	virtual bool isNormalisedModulation() const = 0;
 	virtual parameter::dynamic_base_holder* getParameterHolder() { return nullptr; }
 
 	void rebuildCallback() override;

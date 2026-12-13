@@ -158,9 +158,9 @@ scriptnode::ParameterDataList InterpretedModNode::createInternalParameterList()
 	return createInternalParameterListFromWrapper();
 }
 
-bool InterpretedModNode::isUsingNormalisedRange() const
+bool InterpretedModNode::isNormalisedModulation() const
 {
-	return this->obj.getWrappedObject().isNormalised;
+	return this->obj.getWrappedObject().properties.isNormalisedModulation;
 }
 
 scriptnode::parameter::dynamic_base_holder* InterpretedModNode::getParameterHolder()
@@ -279,23 +279,6 @@ OpaqueNodeDataHolder::OpaqueNodeDataHolder(OpaqueNode& n, NodeBase* pn) :
 		fu->addForcedUpdateListener(this);
 	}
 
-#if 0
-	auto numTables = opaqueNode.numDataObjects[(int)ExternalData::DataType::Table];
-
-	for (int i = 0; i < numTables; i++)
-		data.add(new data::dynamic::table(*this, i));
-
-	auto numSliderPacks = opaqueNode.numDataObjects[(int)ExternalData::DataType::SliderPack];
-
-	for (int i = 0; i < numSliderPacks; i++)
-		data.add(new data::dynamic::sliderpack(*this, i));
-
-	auto numAudioFiles = opaqueNode.numDataObjects[(int)ExternalData::DataType::AudioFile];
-
-	for (int i = 0; i < numAudioFiles; i++)
-		data.add(new data::dynamic::audiofile(*this, i));
-#endif
-
 	int index = 0;
 
 	for (auto d : data)
@@ -334,7 +317,7 @@ scriptnode::data::pimpl::dynamic_base* OpaqueNodeDataHolder::create(ExternalData
 
 void OpaqueNodeDataHolder::createDataType(ExternalData::DataType dt)
 {
-	auto numObjects = opaqueNode.numDataObjects[(int)dt];
+	auto numObjects = opaqueNode.getNumDataSlots(dt);
 
 	for (int i = 0; i < numObjects; i++)
 		data.add(create(dt, i));
@@ -342,7 +325,7 @@ void OpaqueNodeDataHolder::createDataType(ExternalData::DataType dt)
 
 int OpaqueNodeDataHolder::getNumDataObjects(ExternalData::DataType t) const
 {
-	return opaqueNode.numDataObjects[(int)t];
+	return opaqueNode.getNumDataSlots(t);
 }
 
 hise::Table* OpaqueNodeDataHolder::getTable(int index)

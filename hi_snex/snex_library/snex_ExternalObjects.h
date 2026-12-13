@@ -85,6 +85,8 @@ struct ScriptnodeCallbacks
 	static CodeTransformer::Ptr createCodeTransformer(const String& instanceTypeId, int numVoices, int numChannels,
 		const Array<ID>& allowedCallbacks = {});
 
+	static CodeTransformer::Ptr createStaticPropertyTransformer(const SnexCallableObjectBase::CreateData& cd);
+
 	static CodeTransformer::List createCodeTransformers(const SnexCallableObjectBase::CreateData& cd);
 
 	static int getParameterCallbackIndex(const String& p);

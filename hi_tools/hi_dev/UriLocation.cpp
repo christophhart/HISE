@@ -109,9 +109,14 @@ StringArray UriLocation::splitSubIds() const
 
 UriLocation UriLocation::withSubId(const String& subId) const
 {
-	auto copy = *this;
-	copy.processorId << "/" << subId;
-	return copy;
+	if (subId.isNotEmpty())
+	{
+		auto copy = *this;
+		copy.processorId << "/" << subId;
+		return copy;
+	}
+	else
+		return *this;
 }
 
 bool UriLocation::fillLineAndCol(const juce::CodeDocument& doc)

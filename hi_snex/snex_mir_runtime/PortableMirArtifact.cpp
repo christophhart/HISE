@@ -153,6 +153,7 @@ struct PortableMirArtifact::Helpers
 
 		MemoryOutputStream out;
 
+		m.nodeProperties.write(out);
 		out.writeInt((int)m.numChannels);
 		out.writeInt((int)m.abiVersion);
 		out.writeInt((int)m.mirBinaryVersion);
@@ -190,8 +191,16 @@ struct PortableMirArtifact::Helpers
 		return Result::ok();
 	}
 
-	static bool decodeMetadata(const void* data, size_t size, PortableMirArtifact::Metadata& m)
+	static bool decodeMetadata(const void* data_, size_t size_, PortableMirArtifact::Metadata& m)
 	{
+		MemoryInputStream mis(data_, size_, false);
+		
+		if (!m.nodeProperties.read(mis))
+			return false;
+
+		auto data = (uint8*)mis.getData() + mis.getPosition();
+		auto size = mis.getNumBytesRemaining();
+
 		Reader r(data, size);
 		if (!r.readU32(m.numChannels) || !r.readU32(m.abiVersion) || !r.readU32(m.mirBinaryVersion) ||
 		    !r.readU32(m.pointerSize) || !r.readString(m.sourceHash) || !validHash(m.sourceHash) ||
@@ -283,6 +292,9 @@ String PortableMirArtifact::hashSource(const String& source)
 
 Result PortableMirArtifact::write(const Metadata& metadata, const MemoryBlock& payload, MemoryBlock& output)
 {
+	if (metadata.formatVersion != FormatVersion)
+		return Result::fail("Unsupported SNOB version");
+
 	if (payload.getSize() == 0 || payload.getSize() > PortableAst::maxBytes)
 		return Result::fail("Portable AST payload size limit");
 
@@ -300,7 +312,7 @@ Result PortableMirArtifact::write(const Metadata& metadata, const MemoryBlock& p
 	MemoryOutputStream out;
 
 	out.write(Helpers::magic, sizeof(Helpers::magic));
-	out.writeShort(4);
+	out.writeShort((short)FormatVersion);
 	out.writeShort(0);
 	out.writeInt((int)encoded.getSize());
 	out.writeInt((int)compressed.getSize());
@@ -332,7 +344,7 @@ Result PortableMirArtifact::read(const MemoryBlock& input, Metadata& metadata, M
 	    !reader.readU16(reserved) || !reader.readU32(metadataSize) || !reader.readU32(compressedSize) ||
 	    !reader.readU32(payloadSize) || !reader.read(storedHash, sizeof(storedHash)))
 		return Result::fail("Invalid SNOB header");
-	if (version != 4 || reserved != 0)
+	if (version != FormatVersion || reserved != 0)
 		return Result::fail("Unsupported SNOB version or header flags");
 	if (metadataSize > maxMetadataBytes || compressedSize == 0 || compressedSize > maxCompressedBytes ||
 	    payloadSize == 0 || payloadSize > PortableAst::maxBytes ||
@@ -395,8 +407,8 @@ var PortableMirArtifact::Metadata::toJSON() const
 	for (const auto& n : nodes) nodeList.add(n.id);
 
 	obj->setProperty("nodes", sa2var(nodeList));
-
 	obj->setProperty("functions", auto2var(functions));
+	obj->setProperty("nodeProperties", nodeProperties.toJSON());
 
 	return var(obj.get());
 }

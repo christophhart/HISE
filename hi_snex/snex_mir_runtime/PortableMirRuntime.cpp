@@ -58,7 +58,7 @@ struct PortableMirRuntime::Helpers
 		if (auto r = PortableMirArtifact::read(artifact, metadata, payload); r.failed())
 			return r;
 
-		if (metadata.formatVersion != 4)
+		if (metadata.formatVersion != PortableMirArtifact::FormatVersion)
 			return Result::fail("Unsupported SNOB format; only portable AST artifacts are accepted");
 		if (auto result = PortableAst::decodeLoweringInput(payload, input); result.failed())
 			return result;

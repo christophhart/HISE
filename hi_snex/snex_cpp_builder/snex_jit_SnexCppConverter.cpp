@@ -35,9 +35,10 @@ namespace snex {
 namespace cppgen {
 
 
-SnexCppConverter::SnexCppConverter(const SnexCallableObjectBase::CreateData& cd_):
+SnexCppConverter::SnexCppConverter(const SnexCallableObjectBase::CreateData& cd_, std::unique_ptr<SnexSession::CodeProvider>&& cp_):
   cd(cd_),
-  source(cd.getCodeFromFileUri())
+  cp(std::move(cp_)),
+  source(cp != nullptr ? cp->getContent(cd.getUri()).second : cd.getCodeFromFileUri())
 {}
 
 juce::String SnexCppConverter::createCode() const

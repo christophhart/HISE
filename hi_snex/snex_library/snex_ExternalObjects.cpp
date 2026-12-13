@@ -1,4 +1,3 @@
-#include "snex_ExternalObjects.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -663,6 +662,113 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createCodeTransformer(const String& in
 	return new CallbackTransformer(instanceTypeId, numVoices, numChannels, allowedCallbacks);
 }
 
+CodeTransformer::Ptr ScriptnodeCallbacks::createStaticPropertyTransformer(const SnexCallableObjectBase::CreateData& cd)
+{
+	struct StaticNodePropertyTransformer : public CodeTransformer
+	{
+		StaticNodePropertyTransformer(const SnexCallableObjectBase::CreateData& cd_):
+		  cd(cd_)
+		{}
+
+		void processCode(Compiler& c, String& code) override
+		{
+			using namespace cppgen;
+
+			cppgen::Base builder(Base::OutputType::AddTabs);
+
+			builder.addComment("Static node properties", Base::CommentType::FillTo80Light);
+
+			std::vector<Identifier> constexprClassMethods;
+			std::map<Identifier, int> internalProperties;
+
+			if (auto tree = Diagnostics::buildDiagnosticTree({ code, c.getGlobalScope().getLocation(), cd.numChannels }))
+			{
+				if (auto classTree = tree->getSubTreeWithId(cd.getInstanceId(), true))
+				{
+					for (auto c : *classTree)
+					{
+						auto isConstExpr = [](UriLocationTree& t)
+						{
+							return t.data->getProperty("isConst") &&
+							 	   t.data->getProperty("isStatic") &&
+								   (t.data->getProperty("typeInfo").toString() == "int");
+						};
+
+						if (c->category == Identifier("function") && isConstExpr(*c))
+						{
+							constexprClassMethods.push_back(c->id);
+						}
+
+						if (c->category == Identifier("variable") && isConstExpr(*c))
+						{
+							internalProperties[c->id] = (int)c->data->getProperty("Value");
+						}
+					}
+				}
+			}
+
+			auto numVoices = cd.isPolyphonic() ? NUM_POLYPHONIC_VOICES : 1;
+
+			String classId;
+			classId << cd.getInstanceId() + "<" + String(numVoices) << ">";
+
+			{
+				builder << "static constexpr bool isPolyphonic()";
+				cppgen::StatementBlock sb(builder);
+				String body;
+				body << "return " << (cd.isPolyphonic() ? "true" : "false") << ";";
+				builder << body;
+			}
+
+			auto emitConstExprFunction = [&](const Identifier& id)
+			{
+				String f;
+				f << "static constexpr ";
+				
+				if (id == Identifier("getFixChannelAmount"))
+					f << "int ";
+				else
+					f << "bool ";
+				
+				f << id << "()";
+				builder << f;
+				cppgen::StatementBlock sb(builder);
+				String body;
+				body << "return instance." << id << "();";
+				builder << body;
+			};
+
+			for (const auto& id : constexprClassMethods)
+			{
+				if(id == Identifier("isModNode")) emitConstExprFunction(id);
+				if(id == Identifier("hasTail")) emitConstExprFunction(id);
+				if(id == Identifier("isSuspendedOnSilence")) emitConstExprFunction(id);
+				if(id == Identifier("getFixChannelAmount")) emitConstExprFunction(id);
+				if(id == Identifier("isProcessingHiseEvent")) emitConstExprFunction(id);
+				if(id == Identifier("isNormalisedModulation")) emitConstExprFunction(id);
+			}
+
+			ExternalData::forEachType([&](ExternalData::DataType dt)
+			{
+				auto id = ExternalData::getNumIdentifier(dt);
+
+				if (internalProperties.find(id) != internalProperties.end())
+				{
+					String def;
+					def << "static constexpr int " << id << " = " << classId << "::" << id << ";";
+					builder << def;
+				}
+			});
+
+			code << builder.toString();
+		}
+
+		const SnexCallableObjectBase::CreateData cd;
+	};
+
+	return new StaticNodePropertyTransformer(cd);
+}
+
 CodeTransformer::List ScriptnodeCallbacks::createCodeTransformers(const SnexCallableObjectBase::CreateData& cd)
 {
 	CodeTransformer::List transformers;
@@ -672,13 +778,15 @@ CodeTransformer::List ScriptnodeCallbacks::createCodeTransformers(const SnexCall
 		auto instanceId = cd.getInstanceId();
 		auto numChannels = cd.numChannels;
 
-		auto isPoly = cd.polyHandler != nullptr && cd.polyHandler->isEnabled();
-		auto numVoices = isPoly ? NUM_POLYPHONIC_VOICES : 1;
+		auto numVoices = cd.isPolyphonic() ? NUM_POLYPHONIC_VOICES : 1;
 
 		transformers.add(ScriptnodeCallbacks::createCodeTransformer(instanceId, numVoices, numChannels));
 
-		if (cd.numScriptnodeParameters > 0)
-			transformers.add(ScriptnodeCallbacks::createParameterTransformer(instanceId, numVoices, cd.numScriptnodeParameters));
+		if (!cd.parameters.empty())
+			transformers.add(ScriptnodeCallbacks::createParameterTransformer(instanceId, numVoices, cd.parameters.size()));
+
+		transformers.add(createStaticPropertyTransformer(cd));
+
 	}
 
 	return transformers;

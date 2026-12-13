@@ -129,7 +129,7 @@ struct GlobalCableNode : public ModulationSourceNode,
 
 	void prepare(PrepareSpecs ps) override;
 
-	bool isUsingNormalisedRange() const override { return true; }
+	bool isNormalisedModulation() const override { return true; }
 
 	String getTargetId() const override;
 

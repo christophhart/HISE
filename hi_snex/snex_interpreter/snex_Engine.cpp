@@ -717,8 +717,28 @@ jit::FunctionData Engine::getFunction(const jit::NamespacedIdentifier& functionI
 
 void Engine::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc)
 {
+	FunctionCollectionBase::initialiseScriptnodeFunctions(fc);
+
 	using SID = ScriptnodeCallbacks::ID;
 	using FC = SnexCallableObjectBase::FunctionCollection::CallbackSlot;
+
+	std::map<Identifier, int> internalProperties;
+
+	for (auto c : *locationTree)
+	{
+		if (c->category == Identifier("InternalProperty"))
+		{
+			internalProperties[c->id] = (int)c->data->getProperty("Value");
+		}
+	}
+
+	ExternalData::forEachType([&](ExternalData::DataType dt)
+	{
+		auto id = ExternalData::getNumIdentifier(dt);
+		
+		if (internalProperties.find(id) != internalProperties.end())
+			fc.nodeProperties.externalDataSlots[(int)dt] = internalProperties[id];
+	});
 
 	auto sid2fc = [](SID id, const String& firstArgs) -> FC
 	{

@@ -47,6 +47,24 @@ public:
 		File file;
 	};
 
+	struct RawStringProvider : public CodeProvider
+	{
+		RawStringProvider(const String& code_, const String& uri_, const Identifier& instanceId_) :
+			code(code_),
+			uri(uri_),
+			instanceId(instanceId_)
+		{};
+
+		String getUri() const override { return uri; }
+		std::pair<bool, String> getContent(const String&) const override { return { true, code }; }
+		bool saveCode(const String& newCode) override { code = newCode; return true; }
+		Identifier getInstanceId() const override { return instanceId; }
+
+		String uri;
+		String code;
+		Identifier instanceId;
+	};
+
 	struct ValueCodeProvider : public CodeProvider
 	{
 		ValueCodeProvider(Value& source, const String& uri_, const Identifier& instanceId_);

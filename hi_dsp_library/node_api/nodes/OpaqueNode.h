@@ -42,7 +42,7 @@ using namespace Types;
 
 
 
-
+struct SnexCallableObjectNode;
 
 /** mother of all nodes. */
 struct mothernode
@@ -122,6 +122,10 @@ struct OpaqueNode
 			return {};
 	}
 
+	void create(SnexCallableObjectNode* node);
+
+	
+
 	template <typename T> void create()
 	{
 		callDestructor();
@@ -138,7 +142,7 @@ struct OpaqueNode
 		eventFunc = prototypes::static_wrappers<T>::handleHiseEvent;
 
 		auto t = prototypes::static_wrappers<T>::create(getObjectPtr());
-		isPoly = t->isPolyphonic();
+		properties.isPolyphonic = t->isPolyphonic();
 
 #if !HISE_NO_GUI_TOOLS
 		description = getDescription(*t);
@@ -153,28 +157,31 @@ struct OpaqueNode
 			externalDataFunc = prototypes::noop::setExternalData;
 
 		if constexpr (prototypes::check::isProcessingHiseEvent<T>::value)
-			shouldProcessHiseEvent = t->isProcessingHiseEvent();
+			properties.isProcessingHiseEvent = t->isProcessingHiseEvent();
 
-        if constexpr (prototypes::check::connectToRuntimeTarget<T>::value)
-            connectRuntimeFunc = prototypes::static_wrappers<T>::connectToRuntimeTarget;
+		if constexpr (prototypes::check::connectToRuntimeTarget<T>::value)
+			connectRuntimeFunc = prototypes::static_wrappers<T>::connectToRuntimeTarget;
+		else
+			connectRuntimeFunc = nullptr;
         
 		if constexpr (prototypes::check::hasTail<T>::value)
-			hasTail_ = t->hasTail();
+			properties.hasTail = t->hasTail();
 
 		if constexpr (prototypes::check::isSuspendedOnSilence<T>::value)
-			canBeSuspended_ = t->isSuspendedOnSilence();
+			properties.isSuspendedOnSilence = t->isSuspendedOnSilence();
 
 		if constexpr (prototypes::check::getFixChannelAmount<typename T::ObjectType>::value)
-			numChannels = T::ObjectType::getFixChannelAmount();
+			properties.getFixChannelAmount = T::ObjectType::getFixChannelAmount();
 		else
-			numChannels = -1;
+			properties.getFixChannelAmount = -1;
 
 		if constexpr (prototypes::check::handleModulation<T>::value)
 		{
+			properties.isModNode = true;
 			modFunc = prototypes::static_wrappers<T>::handleModulation;
 
 			if constexpr (prototypes::check::isNormalisedModulation<typename T::WrappedObjectType>::value)
-				isNormalised = T::WrappedObjectType::isNormalisedModulation();
+				properties.isNormalisedModulation = T::WrappedObjectType::isNormalisedModulation();
 		}
 		else
 			modFunc = prototypes::noop::handleModulation;
@@ -204,9 +211,7 @@ struct OpaqueNode
 				auto indexIsPosition = p.info.index == listIndex;
 
 				if (!indexIsPosition && mp.getParameterMode(p.info.index) != modulation::ParameterMode::Disabled)
-				{
 					reorderModMap.push_back({ p.info.getId(), (int16)p.info.index});
-				}
 
 				listIndex++;
 			}
@@ -237,30 +242,17 @@ struct OpaqueNode
 		return *static_cast<T*>(this->getObjectPtr());
 	}
 
-	void initialise(ObjectWithValueTree* n)
-	{
-		if (initFunc)
-			initFunc(this->getObjectPtr(), n);
-	}
+	bool isPolyphonic() const { return properties.isPolyphonic; };
 
-	bool isPolyphonic() const { return isPoly; };
-
+	void initialise(ObjectWithValueTree* n);
 	void prepare(PrepareSpecs ps);
-
 	void process(ProcessDataDyn& data);
-
 	void processFrame(MonoFrame& d);
-
 	void processFrame(StereoFrame& d);
-
 	void reset();
-
 	void handleHiseEvent(HiseEvent& e);
-
 	void setExternalData(const ExternalData& b, int index);
-
     void connectToRuntimeTarget(bool add, const runtime_target::connection& c);
-    
 	void createParameters(ParameterDataList& l);
 
 	template <int P> static void setParameterStatic(void* obj, double v)
@@ -270,53 +262,31 @@ struct OpaqueNode
 	}
 
 	void initExternalData(ExternalDataHolder* externalDataHolder);
-
 	void callDestructor();
-
 	bool handleModulation(double& d);
-
-	void* getObjectPtr() const
-    {
-        auto obj = this->object.getObjectPtr();
-        jassert(obj != nullptr);
-        return obj;
-    }
+	void* getObjectPtr() const;
 
 	mothernode* getObjectAsMotherNode() { return mnPtr; }
 
-	bool hasComplexData() const
-	{
-		int numData = 0;
+	bool hasComplexData() const;
 
-		for (int i = 0; i < (int)ExternalData::DataType::numDataTypes; i++)
-			numData += numDataObjects[i];
+	int getNumDataSlots(ExternalData::DataType dt) const;
+	bool isSupportingChannelCount(int requestedNumChannels) const;
+	bool isProcessingHiseEvent() const { return properties.isProcessingHiseEvent; }
 
-		return numData > 0;
-	}
-
-	bool isProcessingHiseEvent() const { return shouldProcessHiseEvent; }
-
-	void setCanBePolyphonic()
-	{
-		isPolyPossible = true;
-	}
-
-	bool canBePolyphonic() const
-	{
-		return isPolyPossible;
-	}
+	void setCanBePolyphonic();
+	bool canBePolyphonic() const;
 
 	void fillParameterList(ParameterDataList& d);
-
 	String getDescription() const { return description; }
-
-	bool hasTail() const { return hasTail_; }
-
-	bool isSuspendedOnSilence() const { return canBeSuspended_; }
+	bool hasTail() const { return properties.hasTail; }
+	bool isSuspendedOnSilence() const { return properties.isSuspendedOnSilence; }
 
 	using ModulationProperties = modulation::ParameterProperties;
 
 	const ModulationProperties& getModulationProperties() const;
+
+	StaticNodeProperties properties;
 
 private:
 
@@ -329,12 +299,9 @@ private:
 	void allocateObjectSize(int numBytes);
 
 	hise::ObjectStorage<SmallObjectSize, 16> object;
+	void* resolvedObjectPtr = nullptr;
 
-	bool isPoly = false;
 	bool isPolyPossible = false;
-
-	bool hasTail_ = true;
-	bool canBeSuspended_ = false;
 
 	prototypes::handleHiseEvent eventFunc = nullptr;
 	prototypes::destruct destructFunc = nullptr;
@@ -351,9 +318,6 @@ private:
 	Array<parameter::data> parameters;
 
 public:
-
-	bool shouldProcessHiseEvent = false;
-	bool isNormalised = false;
 
 	parameter::data* getParameter(int index)
 	{
@@ -384,9 +348,7 @@ public:
 		OpaqueNode& on;
 	};
 
-	int numChannels = -1;
 	int numParameters = 0;
-	int numDataObjects[(int)ExternalData::DataType::numDataTypes];
 };
 
 
@@ -493,7 +455,7 @@ namespace dll
 	{
 		// This is just used to check whether the dll is deprecated and needs to be recompiled...
 		// (It will be bumped whenever a breaking change into the DLL API is introduced)...
-		static constexpr int DllUpdateCounter = 10;
+		static constexpr int DllUpdateCounter = 11;
 
 		using Ptr = ReferenceCountedObjectPtr<ProjectDll>;
 

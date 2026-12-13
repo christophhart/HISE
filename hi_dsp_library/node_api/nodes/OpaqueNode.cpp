@@ -44,6 +44,78 @@ OpaqueNode::~OpaqueNode()
 	callDestructor();
 }
 
+void OpaqueNode::create(SnexCallableObjectNode* node)
+{
+	callDestructor();
+
+	if (auto fc = node->getScriptnodeFunctions())
+	{
+		properties = fc->nodeProperties;
+	}
+
+	resolvedObjectPtr = node;
+
+	destructFunc = nullptr;
+	connectRuntimeFunc = nullptr;
+
+	prepareFunc = prototypes::static_wrappers<SnexCallableObjectNode>::prepare;
+	resetFunc = prototypes::static_wrappers<SnexCallableObjectNode>::reset;
+	eventFunc = prototypes::static_wrappers<SnexCallableObjectNode>::handleHiseEvent;
+	processFunc = prototypes::static_wrappers<SnexCallableObjectNode>::template process<ProcessDataDyn>;
+	monoFrame = prototypes::static_wrappers<SnexCallableObjectNode>::template processFrame<MonoFrame>;
+	stereoFrame = prototypes::static_wrappers<SnexCallableObjectNode>::template processFrame<StereoFrame>;
+	modFunc = prototypes::static_wrappers<SnexCallableObjectNode>::handleModulation;
+	externalDataFunc = prototypes::static_wrappers<SnexCallableObjectNode>::setExternalData;
+	initFunc = prototypes::static_wrappers<SnexCallableObjectNode>::initialise;
+	
+	mnPtr = node;
+
+	using CallbackId = SnexCallableObjectBase::FunctionCollection::CallbackSlot;
+
+	ParameterDataList pList;
+
+	node->createParameters(pList);
+
+	struct ReorderEntry
+	{
+		String id;
+		int16 oldIndex;
+	};
+
+	std::vector<ReorderEntry> reorderModMap;
+
+	if (mp.getNumUsed(INT_MAX) != 0)
+	{
+		int listIndex = 0;
+
+		for (auto& p : pList)
+		{
+			auto indexIsPosition = p.info.index == listIndex;
+
+			if (!indexIsPosition && mp.getParameterMode(p.info.index) != modulation::ParameterMode::Disabled)
+			{
+				reorderModMap.push_back({ p.info.getId(), (int16)p.info.index });
+			}
+
+			listIndex++;
+		}
+	}
+
+	fillParameterList(pList);
+
+	for (const auto& ro : reorderModMap)
+	{
+		for (auto& p : pList)
+		{
+			if (p.info.getId() == ro.id)
+			{
+				auto newIndex = p.info.index;
+				mp.swapParameterIndexes(ro.oldIndex, newIndex);
+			}
+		}
+	}
+}
+
 const OpaqueNode::ModulationProperties& OpaqueNode::getModulationProperties() const
 {
 	return mp;
@@ -52,6 +124,13 @@ const OpaqueNode::ModulationProperties& OpaqueNode::getModulationProperties() co
 void OpaqueNode::allocateObjectSize(int numBytes)
 {
 	object.setSize(numBytes);
+	resolvedObjectPtr = this->object.getObjectPtr();
+}
+
+void OpaqueNode::initialise(ObjectWithValueTree* n)
+{
+	if (initFunc)
+		initFunc(this->getObjectPtr(), n);
 }
 
 void OpaqueNode::prepare(PrepareSpecs ps)
@@ -133,12 +212,17 @@ void OpaqueNode::callDestructor()
 	if (destructFunc != nullptr && getObjectPtr() != nullptr)
 	{
 		destructFunc(getObjectPtr());
-
 		object.free();
-		parameters.clear();
-		mp.reset();
 		destructFunc = nullptr;
 	}
+
+	properties = {};
+	numParameters = 0;
+	parameters.clear();
+	mp.reset();
+	mnPtr = nullptr;
+	description = {};
+	resolvedObjectPtr = nullptr;
 }
 
 bool OpaqueNode::handleModulation(double& d)
@@ -146,7 +230,34 @@ bool OpaqueNode::handleModulation(double& d)
 	return modFunc(getObjectPtr(), &d) > 0;
 }
 
+void* OpaqueNode::getObjectPtr() const
+{
+	jassert(resolvedObjectPtr != nullptr);
+	return resolvedObjectPtr;
+}
 
+bool OpaqueNode::hasComplexData() const
+{
+	int numData = 0;
+
+	for (int i = 0; i < (int)ExternalData::DataType::numDataTypes; i++)
+		numData += getNumDataSlots((ExternalData::DataType)i);
+
+	return numData > 0;
+}
+
+int OpaqueNode::getNumDataSlots(ExternalData::DataType dt) const
+{
+	return properties.externalDataSlots[(int)dt];
+}
+
+bool OpaqueNode::isSupportingChannelCount(int numRequestedChannels) const
+{
+	return properties.isSupportingChannelCount(numRequestedChannels);
+}
+
+void OpaqueNode::setCanBePolyphonic() { isPolyPossible = true; }
+bool OpaqueNode::canBePolyphonic() const { return isPolyPossible; }
 
 void OpaqueNode::fillParameterList(ParameterDataList& pList)
 {
@@ -212,7 +323,7 @@ bool StaticLibraryHostFactory::initOpaqueNode(scriptnode::OpaqueNode* n, int ind
 	if (items[index].pf)
 		n->setCanBePolyphonic();
 
-	memcpy(n->numDataObjects, items[index].numDataObjects, sizeof(int) * (int)ExternalData::DataType::numDataTypes);
+	memcpy(n->properties.externalDataSlots.data(), items[index].numDataObjects, sizeof(int) * (int)ExternalData::DataType::numDataTypes);
 	return true;
 }
 
@@ -427,7 +538,7 @@ bool ProjectDll::initOpaqueNode(OpaqueNode* n, int index, bool polyphonicIfPossi
 		DLL_FUNCTION(InitOpaqueNode)(n, index, polyphonicIfPossible);
 
 		for(int i = 0; i < (int)ExternalData::DataType::numDataTypes; i++)
-			n->numDataObjects[i] = DLL_FUNCTION(GetNumDataObjects)(index, i);
+			n->properties.externalDataSlots[i] = DLL_FUNCTION(GetNumDataObjects)(index, i);
 
 		return true;
 	}

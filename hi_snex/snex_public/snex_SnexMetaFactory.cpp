@@ -109,7 +109,7 @@ struct MultiBackendFactory::PortableMirCreator
 		else if (f.getFileExtension() == ".snex" || f.getFileExtension() == ".h")
 		{
 			auto code = f.loadFileAsString();
-			snex::cppgen::SnexCppConverter exporter(cd);
+			snex::cppgen::SnexCppConverter exporter(cd, nullptr);
 			auto [ok, data] = exporter.createSnob();
 
 			if (!ok.wasOk())

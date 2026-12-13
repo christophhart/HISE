@@ -265,6 +265,65 @@ struct ComboBoxWithModeProperty : public ComboBox,
 };
 #endif
 
+/** Properties of a node that are derived by constexpr methods. */
+struct StaticNodeProperties
+{
+	static constexpr char BeginMarker = 57;
+	static constexpr char EndMarker = 29;
+	static constexpr char Version = 1;
 
+	enum ChannelMask
+	{
+		UndefinedMask = 0,
+		MonoMask = 1,
+		StereoMask = 2,
+		MonoStereoMask = 1 | 2,
+		DynamicMask = 4,
+		NoStereoMask = 4 | 1,
+		NoMonoMask = 4 | 2,
+		AllMask = 1 | 2 | 4
+	};
+
+	static constexpr bool isChannelMatch(int numChannels, ChannelMask m)
+	{
+		if (m == ChannelMask::UndefinedMask)
+			return true;
+
+		if ((m & ChannelMask::DynamicMask) != 0)
+			return true;
+
+		return numChannels < 3 && ((m & numChannels) != 0);
+	}
+
+	StaticNodeProperties();
+
+	bool isSupportingChannelCount(int numRequestedChannels) const;
+	void write(OutputStream& os) const;
+	bool read(InputStream& is);
+	var toJSON() const;
+
+	void clearRuntimeProperties()
+	{
+		channelMaskFromDefinedCallbacks = ChannelMask::UndefinedMask;
+		ok = false;
+		initialised = false;
+	}
+
+	// static data members populated from context
+	bool isModNode = false;
+	bool isPolyphonic = false;
+	bool hasTail = true;
+	bool isSuspendedOnSilence = false;
+	int  getFixChannelAmount = -1;
+	bool isProcessingHiseEvent = false;
+	bool isNormalisedModulation = false;
+
+	std::array<int, 5> externalDataSlots;
+
+	// initialise data members, populated at runtime
+	ChannelMask channelMaskFromDefinedCallbacks = ChannelMask::UndefinedMask;
+	bool ok = true; // default is on for compatibility with DLL
+	bool initialised = false;
+};
 
 }

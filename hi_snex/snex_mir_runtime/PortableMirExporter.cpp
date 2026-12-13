@@ -94,17 +94,22 @@ Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject&
 		PortableMirArtifact::Metadata metadata;
 		String text;
 
+		SnexCallableObjectBase::FunctionCollection fc;
+
+		object.getFunctionCollection()->initialiseScriptnodeFunctions(fc);
+
+
 		// Describe the code this portable conversion actually emits, including generated
 		// index helpers. Reusing the original compiled object's function/import lists would
 		// miss those changes. The loader independently derives the same lists before linking.
 		if (auto result = PortableAst::lower(normalized, metadata, text); result.failed())
 			return result;
-		metadata.formatVersion = 4;
 		metadata.mirBinaryVersion = 0;
 		metadata.sourceHash = PortableMirArtifact::hashSource(source);
 		metadata.optimizations = optimizations;
 		metadata.includedLibraries = includedLibraries;
 		metadata.numChannels = (uint32)numChannels;
+		metadata.nodeProperties = fc.nodeProperties;
 		MemoryBlock payload;
 		if (auto result = PortableAst::encodeLoweringInput(normalized, payload); result.failed())
 			return result;
