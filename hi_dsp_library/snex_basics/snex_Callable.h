@@ -56,6 +56,24 @@ struct Callable
 			return returnType != Types::ID::Dynamic;
 		}
 
+		bool operator==(const Signature& other) const
+		{
+			if (!(bool)this || !(bool)other)
+				return true;
+
+			if (getNumArgs() != other.getNumArgs())
+				return false;
+
+			if (returnType != other.returnType)
+				return false;
+
+			for (int i = 0; i < getNumArgs(); i++)
+				if (args[i] != other.args[i])
+					return false;
+
+			return true;
+		}
+
 		Signature withReturnType(Types::ID t) const;
 		Signature withArgument(Types::ID t) const;
 		int getNumArgs() const;
@@ -214,7 +232,8 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		bool operator==(const RuntimeCallable& other) const
 		{
 			return classId == other.classId &&
-				   methodName == other.methodName;
+				   methodName == other.methodName &&
+				   callback.toSignature() == other.callback.toSignature();
 		}
 
 		operator bool() const { return (bool)callback.callback; }
@@ -233,10 +252,18 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		static constexpr char EndMarker = 0x83;
 		static constexpr char LastByte = 0x93;
 
+		RuntimeCallable withSignature(const String& sig) const
+		{
+			auto copy = *this;
+			copy.callback.fillSignature(Callable::parseSignature(sig));
+			return copy;
+		}
+
 		bool writeToOutputStream(OutputStream& os) const;
 		static RuntimeCallable readFromStream(InputStream& is, bool readByteMarker);
 		static void writeList(const std::vector<RuntimeCallable>& list, OutputStream& os, int apiVersion);
 		static std::vector<RuntimeCallable> createList(InputStream& is, int expectedApiVersion, Result* r);
+		static RuntimeCallable createClassDotMethod(const String& signature, const var::NativeFunction& callback);
 	};
 
 	using RuntimeCallableList = std::vector<RuntimeCallable>;

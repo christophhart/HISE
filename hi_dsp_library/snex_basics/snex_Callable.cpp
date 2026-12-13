@@ -802,6 +802,26 @@ std::vector<SnexCallableObjectBase::RuntimeCallable> SnexCallableObjectBase::Run
 	return list;
 }
 
+SnexCallableObjectBase::RuntimeCallable SnexCallableObjectBase::RuntimeCallable::createClassDotMethod(const String& signature, const var::NativeFunction& callback)
+{
+	RuntimeCallable rb;
+
+	auto id = signature.fromFirstOccurrenceOf(" ", false, false).upToFirstOccurrenceOf("(", false, false).trim();
+
+	jassert(id.containsChar('.'));
+
+	rb.classId = id.upToFirstOccurrenceOf(".", false, false);
+	rb.methodName = id.fromFirstOccurrenceOf(".", false, false);
+	rb.isDebugCall = rb.classId == Identifier("Console");
+
+	auto sig = signature.replace(id, "");
+
+	rb.callback.fillSignature(Callable::parseSignature(sig));
+	rb.callback.callback = callback;
+	
+	return rb;
+}
+
 HardcodedSnexObject::RuntimeDispatch::RuntimeDispatch(HardcodedSnexObject& parent_) :
 	parent(parent_)
 {}
