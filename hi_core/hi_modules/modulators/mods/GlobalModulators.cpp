@@ -579,14 +579,15 @@ void GlobalTimeVariantModulator::calculateBlock(int startSample, int numSamples)
                 int i = 0;
                 
                 const int startIndex = startSample;
+                const int numToInvert = numSamples;
                 
                 while (--numSamples >= 0)
                 {
                     internalBuffer.setSample(0, startSample++, table->getInterpolatedValue(data[i++], dontSendNotification));
                 }
                 
-				if(numSamples > 0)
-					invertBuffer(startSample, numSamples);
+				if(numToInvert > 0)
+					invertBuffer(startIndex, numToInvert);
                 
                 
 				table->setNormalisedIndexSync(thisInputValue);

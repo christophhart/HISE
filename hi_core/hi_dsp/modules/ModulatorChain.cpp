@@ -666,7 +666,8 @@ ModulatorChain::ModChainWithBuffer::ModChainWithBuffer(ConstructionData data) :
 		data.m,
 		data.parent)),
 	type(data.t),
-	currentMonophonicRampValue(c->getInitialValueInternal())
+	currentMonophonicRampValue(c->getInitialValueInternal()),
+	lastMonophonicValue(c->getInitialValueInternal())
 {
 	FloatVectorOperations::fill(currentConstantVoiceValues, c->getInitialValueInternal(), NUM_POLYPHONIC_VOICES);
 	FloatVectorOperations::fill(currentRampValues, c->getInitialValueInternal(), NUM_POLYPHONIC_VOICES);
@@ -713,6 +714,7 @@ void ModulatorChain::ModChainWithBuffer::resetVoice(int voiceIndex)
 		c->reset(voiceIndex);
 		currentRampValues[voiceIndex] = 0.0f;
 		currentMonophonicRampValue = c->getInitialValueInternal();
+		lastMonophonicValue = c->getInitialValueInternal();
 	}
 }
 
@@ -733,7 +735,7 @@ void ModulatorChain::ModChainWithBuffer::startVoice(int voiceIndex)
 
 	if (options.includeMonophonicValues && c->hasMonophonicTimeModulationMods())
 	{
-		Modulation::applyModulationValue(c->getMode(), firstDynamicValue, currentMonophonicRampValue);
+		Modulation::applyModulationValue(c->getMode(), firstDynamicValue, lastMonophonicValue);
 	}
 
 	auto m = c->getMode();
@@ -921,7 +923,8 @@ void ModulatorChain::ModChainWithBuffer::calculateMonophonicModulationValues(int
 			currentMonoValue = modBuffer.monoValues[startSample_cr];
 		}
 
-		
+		if (numSamples_cr > 0)
+			lastMonophonicValue = modBuffer.monoValues[startSample_cr + numSamples_cr - 1];
 
 		monoExpandChecker = false;
 	}
