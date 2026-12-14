@@ -222,6 +222,7 @@ Set this to 1 if you want to embed the libraries created with this module into y
 
 #include "node_api/nodes/OpaqueNode.h"
 #include "node_api/nodes/processors.h"
+#include "node_api/nodes/FFTWrapper.h"
 
 #include "dsp_nodes/CoreNodes.h"
 
