@@ -59,7 +59,7 @@ void SnexNodeTests::testParameterCreation()
 	expectEquals(data.size(), 2, "two callbacks");
 	expectEquals(data[0].info.getId(), String("Gain"), "first parameter is gain");
 
-	void* unresolved = ParameterCall::unresolved;
+	auto* unresolved = reinterpret_cast<void*>(&ParameterCall::unresolved);
 
 	expect(data[0].callback.getFunction() != unresolved, "first callback resolved");
 	expect(data[1].callback.getFunction() != unresolved, "second callback resolved");

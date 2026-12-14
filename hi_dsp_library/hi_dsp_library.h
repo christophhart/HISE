@@ -176,7 +176,6 @@ Set this to 1 if you want to embed the libraries created with this module into y
 
 #include "node_api/helpers/ParameterData.h"
 
-#include "snex_basics/snex_Callable.h"
 
 #include "dsp_basics/chunkware_simple_dynamics/chunkware_simple_dynamics.h"
 #include "dsp_basics/AllpassDelay.h"
@@ -208,6 +207,7 @@ Set this to 1 if you want to embed the libraries created with this module into y
 
 
 #include "node_api/nodes/prototypes.h"
+#include "snex_basics/snex_Callable.h"
 #include "node_api/nodes/duplicate.h"
 
 #include "node_api/nodes/Base.h"

@@ -535,19 +535,19 @@ PortableMirExpression::PortableMirExpression(const MemoryBlock& snobData, const 
 
 double PortableMirExpression::getValueUnchecked(double input) const
 {
-	auto typed = static_cast<double(*)(double)>(functionPtr);
+	auto typed = reinterpret_cast<double(*)(double)>(functionPtr);
 	return typed(input);
 }
 
 float PortableMirExpression::getFloatValueWithInputUnchecked(float input, float value) const
 {
-	auto typed = static_cast<float(*)(float, float)>(functionPtr);
+	auto typed = reinterpret_cast<float(*)(float, float)>(functionPtr);
 	return typed(input, value);
 }
 
 void PortableMirExpression::processUnchecked(dyn<float>& data, float value) const
 {
-	auto typed = static_cast<void(*)(void*, float)>(processFunctionPtr);
+	auto typed = reinterpret_cast<void(*)(void*, float)>(processFunctionPtr);
 	typed(&data, value);
 }
 

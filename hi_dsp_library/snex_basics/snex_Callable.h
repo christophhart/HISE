@@ -287,13 +287,13 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 				// use callRawPtr for parameters without an object pointer!
 				jassert(typed->obj != nullptr);
 
-				auto typedFunction = static_cast<void(*)(void*, double)>(typed->f);
+				auto typedFunction = reinterpret_cast<void(*)(void*, double)>(typed->f);
 				typedFunction(typed->obj, v);
 			}
 
 			static void callRawPtr(void* functionPtr, double value)
 			{
-				auto typed = static_cast<void(*)(double)>(functionPtr);
+				auto typed = reinterpret_cast<void(*)(double)>(functionPtr);
 				typed(value);
 			}
 
@@ -643,22 +643,22 @@ protected:
 			fc.functions[(int)CB::setExternalData] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::setExternalData };
 
 		if constexpr (prototypes::check::processFrameWithArgs<T, span<float, 1>>::value)
-			fc.functions[(int)CB::processFrame1] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::processFrame<span<float, 1>> };
+			fc.functions[(int)CB::processFrame1] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::template processFrame<span<float, 1>> };
 
 		if constexpr (prototypes::check::processFrameWithArgs<T, span<float, 2>>::value)
-			fc.functions[(int)CB::processFrame2] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::processFrame<span<float, 2>> };
+			fc.functions[(int)CB::processFrame2] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::template processFrame<span<float, 2>> };
 
 		if constexpr (prototypes::check::processFrameWithArgs<T, dyn<float>>::value)
-			fc.functions[(int)CB::processFrameDyn] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::processFrame<dyn<float>> };
+			fc.functions[(int)CB::processFrameDyn] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::template processFrame<dyn<float>> };
 
 		if constexpr (prototypes::check::processWithArgs<T, ProcessData<1>>::value)
-			fc.functions[(int)CB::process1] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::process<ProcessData<1>> };
+			fc.functions[(int)CB::process1] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::template process<ProcessData<1>> };
 
 		if constexpr (prototypes::check::processWithArgs<T, ProcessData<2>>::value)
-			fc.functions[(int)CB::process2] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::process<ProcessData<2>> };
+			fc.functions[(int)CB::process2] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::template process<ProcessData<2>> };
 
 		if constexpr (prototypes::check::processWithArgs<T, ProcessDataDyn>::value)
-			fc.functions[(int)CB::processDyn] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::process<ProcessDataDyn> };
+			fc.functions[(int)CB::processDyn] = { obj, (void*)scriptnode::prototypes::static_wrappers<T>::template process<ProcessDataDyn> };
 
 		fc.initialise();
 
