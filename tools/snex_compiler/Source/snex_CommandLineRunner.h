@@ -43,6 +43,7 @@ struct CommandLineRunner : public UriErrorLogger,
 	enum class Action
 	{
 		Unknown,
+		Create,
 		Help,
 		Version,
 		Validate,
@@ -74,6 +75,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		WrapNodeClass,
 		DumpMir,
 		DumpAst,
+		Parameters,
 		WorkingDirectory,
 		RuntimeJavascript,
 		ChannelCount,
@@ -138,9 +140,13 @@ private:
 	int validate();
 	int validateInternal(const File& f);
 	
+	int create();
+
+	SnexCallableObjectBase::CreateData makeCreateData(const File& f);
+
 	File getProcessOutputFile(PrepareSpecs ps, const String& wildcard) const;
 
-	std::vector<scriptnode::parameter::pod> getParameterList() const;
+	std::vector<scriptnode::parameter::pod> getParameterList(const File& snexFile) const;
 
 	std::unique_ptr<CommandLineSession> createCompiler();
 	std::unique_ptr<MetadataProviderBase> createMetadataProvider();

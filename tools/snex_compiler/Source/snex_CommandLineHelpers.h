@@ -93,52 +93,9 @@ struct AudioCallbackSimulator : public ProcessorBase,
 		  hiseEvent(e)
 		{}
 
-		static Array<Event> fromJSON(const var& list)
-		{
-			Array<Event> eventList;
+		static var createMetadata();
 
-			if (list.isArray())
-			{
-				for (const auto obj : *list.getArray())
-				{
-					auto isParameter = obj["Type"].toString() == "Parameter";
-
-					if (isParameter)
-					{
-						ParameterEvent p;
-						p.parameterIndex = (int)obj["Index"];
-						p.timestamp = (int)obj["Timestamp"];
-						p.value = (double)obj["Value"];
-
-						eventList.add(Event(p));
-					}
-					else
-					{
-						auto he = HiseEvent::createFromJSON(obj);
-						eventList.add(Event(he));
-					}
-				}
-			}
-
-			struct Sorter
-			{
-				static int compareElements(const Event& e1, const Event& e2)
-				{
-					auto ts = e1.getTimestamp();
-					auto ts2 = e2.getTimestamp();
-
-					if (ts < ts2)
-						return -1;
-					else if (ts > ts2)
-						return 1;
-					else
-						return 0;
-				}
-			} sorter;
-			 
-			eventList.sort(sorter);
-			return eventList;
-		}
+		static Array<Event> fromJSON(const var& list);
 
 		ParameterEvent parameter;
 		HiseEvent hiseEvent;
@@ -369,6 +326,8 @@ struct StockJavascriptRuntimeCallable : public ProcessorBase,
 
 private:
 
+	Array<var> metadataScheme;
+
 	Result lastResult;
 	Array<AudioCallbackSimulator::Event> eventList;
 
@@ -455,6 +414,228 @@ struct CommandLineSession : public ProcessorBase,
 
 	SnexCallableObjectBase::Holder* holder;
 	SnexCallableObjectBase::Ptr selectedBackend;
+};
+
+
+struct CommandLineCodeBuilder: public ProcessorBase
+{
+	using CallbackId = SnexCallableObjectBase::FunctionCollection::CallbackSlot;
+
+	CommandLineCodeBuilder(UriErrorLogger& logger, const UriLocation::WithExpression& url_) :
+		ProcessorBase(logger, url_.second),
+		url(url_),
+		builder(cppgen::Base::OutputType::AddTabs)
+	{
+		jassert(Types::Helpers::getValidCppVariableName(url.first) == url.first);
+	}
+
+	String getMessagePrefix() const
+	{
+		return "codegen";
+	}
+
+	void addParameter(const String& id, const String& code)
+	{
+		jassert(!flushed);
+		scriptnode::parameter::pod data;
+		data.setId(id);
+		data.index = parameters.size();
+		data.ok = true;
+		parameters.push_back({ data, code });
+	}
+
+	void addInitCode(const String& initCode)
+	{
+		jassert(!flushed);
+		initCodeLines.add(initCode);
+	}
+
+	void setBody(CallbackId id, const String& code)
+	{
+		jassert(!flushed);
+		functionBodies[id] = code;
+	}
+
+	void setDisableBody(CallbackId id)
+	{
+		jassert(!flushed);
+		functionBodies[id] = "omit";
+	}
+
+	void setWrapNodeTemplate(bool shouldWrap)
+	{
+		wrapNodeTemplate = shouldWrap;
+	}
+
+	SnexCallableObjectBase::CreateData makeCreateData()
+	{
+		SnexCallableObjectBase::CreateData cd;
+		cd.context = wrapNodeTemplate ?
+			SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode :
+			SnexCallableObjectBase::CreateData::Context::ScriptnodeCallbacks;
+
+		cd.url = url;
+
+		for (auto p : parameters)
+			cd.parameters.push_back(p.first);
+
+		return cd;
+	}
+
+	std::unique_ptr<SnexSession::CodeProvider> makeCodeProvider()
+	{
+		flush();
+		auto code = builder.toString();
+
+		std::unique_ptr<SnexSession::CodeProvider> cp;
+		cp.reset(new SnexSession::RawStringProvider(code, url.second.uri, url.first));
+		return std::move(cp);
+	}
+
+private:
+
+	std::map<CallbackId, String> comments;
+	bool wrapNodeTemplate = false;
+
+	void addCode(CallbackId id, const String& code)
+	{
+		auto lineSplit = code.replace("; ", ";\n");
+
+		if (id == CallbackId::handleModulation && lineSplit.isEmpty())
+			lineSplit = "return 0;";
+
+		std::map<CallbackId, std::pair<String, String>> wildcards;
+
+		wildcards[CallbackId::prepare] = { "$p0", "ps" };
+		wildcards[CallbackId::process1] = { "$p0", "pd" };
+		wildcards[CallbackId::process2] = { "$p0", "pd" };
+		wildcards[CallbackId::processDyn] = { "$p0", "pd" };
+		wildcards[CallbackId::processFrame1] = { "$p0", "fd" };
+		wildcards[CallbackId::processFrame2] = { "$p0", "fd" };
+		wildcards[CallbackId::processFrameDyn] = { "$p0", "fd" };
+		wildcards[CallbackId::handleHiseEvent] = { "$p0", "e" };
+		wildcards[CallbackId::handleModulation] = { "$p0", "value" };
+		wildcards[CallbackId::setExternalData] = { "$p0", "ed" };
+
+		// use for parameters:
+		wildcards[CallbackId::unknown] = { "$p0", "newValue" };
+
+		if (wildcards.find(id) != wildcards.end())
+			lineSplit = lineSplit.replace(wildcards.at(id).first, wildcards.at(id).second);
+
+		auto lines = StringArray::fromLines(lineSplit);
+
+		for (auto l : lines)
+			builder.addWithSemicolon(l);
+	}
+
+	void flush()
+	{
+		if (flushed)
+			return;
+
+		if (wrapNodeTemplate)
+		{
+			builder.addComment("Polyphonic class template", cppgen::Base::CommentType::FillTo80);
+			String classDefinition;
+			classDefinition << "template <int NV> struct " << url.first;
+			builder << classDefinition;
+			builder << "{";
+		}
+
+		builder.addComment("Static node properties", cppgen::Base::CommentType::FillTo80Light);
+		
+		for (const auto& l : initCodeLines)
+			builder.addWithSemicolon(l);
+
+		builder.addEmptyLine();
+		builder.addComment("Callback definitions", cppgen::Base::CommentType::FillTo80Light);
+
+		for (int i = 1; i < (int)CallbackId::numCallbacks; i++)
+		{
+			auto id = (CallbackId)i;
+
+			if (functionBodies[id] == "omit")
+				continue;
+
+			builder << getPrototype(id);
+			cppgen::StatementBlock sb(builder, true);
+			addCode(id, functionBodies[id]);
+			builder.addEmptyLine();
+		}
+
+		if (!parameters.empty())
+		{
+			builder.addEmptyLine();
+
+			builder.addComment("Parameter callback", cppgen::Base::CommentType::FillTo80Light);
+
+			if (wrapNodeTemplate)
+			{
+				String sig = "template <int P> void setParameter(double newValue)";
+				builder << sig;
+
+				cppgen::StatementBlock sb(builder, true);
+				for (int i = 0; i < parameters.size(); i++)
+				{
+					String cond;
+					cond << "if (P == " << String(i) << ") // " << parameters[i].first.getId();
+					builder << cond;
+					cppgen::StatementBlock sb(builder, true);
+					addCode(CallbackId::unknown, parameters[i].second);
+				}
+			}
+			else
+			{
+				for (int i = 0; i < parameters.size(); i++)
+				{
+					String sig = "void setParameter" + String(i) + "(double newValue)";
+					builder << sig;
+					cppgen::StatementBlock sb(builder, true);
+					builder.addComment(parameters[i].first.getId(), cppgen::Base::CommentType::RawWithNewLine);
+					addCode(CallbackId::unknown, parameters[i].second);
+				}
+			}
+		}
+
+		if (wrapNodeTemplate)
+			builder << "};";
+
+		flushed = true;
+	}
+
+	static bool isOptional(CallbackId id)
+	{
+		return id == CallbackId::setExternalData ||
+			id == CallbackId::handleModulation;
+	}
+
+	static String getPrototype(CallbackId id)
+	{
+		switch (id)
+		{
+		case CallbackId::prepare:		  return "void prepare(PrepareSpecs ps)";
+		case CallbackId::handleHiseEvent: return "void handleHiseEvent(HiseEvent& e)";
+		case CallbackId::reset:			  return "void reset()";
+		case CallbackId::handleModulation:return "int handleModulation(double& value)";
+		case CallbackId::process1:		  return "void process(ProcessData<1>& pd)";
+		case CallbackId::process2:		  return "void process(ProcessData<2>& pd)";
+		case CallbackId::processDyn:	  return "void process(ProcessDataDyn& pd)";
+		case CallbackId::processFrame1:	  return "void processFrame(span<float, 1>& fd)";
+		case CallbackId::processFrame2:	  return "void processFrame(span<float, 2>& fd)";
+		case CallbackId::processFrameDyn: return "void processFrame(dyn<float>& fd)";
+		case CallbackId::setExternalData: return "void setExternalData(const ExternalData& ed, int index)";
+		}
+	}
+
+	std::map<CallbackId, String> functionBodies;
+
+	UriLocation::WithExpression url;
+	std::vector<std::pair<scriptnode::parameter::pod, String>> parameters;
+	StringArray initCodeLines;
+	cppgen::Base builder;
+	bool flushed = false;
+
 };
 
 } // namespace cli

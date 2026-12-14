@@ -87,6 +87,14 @@ DynamicObject* TestSignalGenerator::create()
 	return object;
 }
 
+var TestSignalGenerator::defaultSignal()
+{
+	Array<var> s;
+	s.add(new VariantBuffer(44100));
+	s.add(new VariantBuffer(44100));
+	return s;
+}
+
 var TestSignalGenerator::silence(const var::NativeFunctionArgs& args)
 {
 	requireCount(args, 1, "Signal.silence(length)");

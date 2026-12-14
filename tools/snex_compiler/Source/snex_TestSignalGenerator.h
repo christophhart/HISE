@@ -27,6 +27,8 @@ struct TestSignalGenerator
 {
 	static juce::DynamicObject* create();
 
+    static var defaultSignal();
+
 private:
 	static juce::var silence(const juce::var::NativeFunctionArgs& args);
 	static juce::var impulse(const juce::var::NativeFunctionArgs& args);

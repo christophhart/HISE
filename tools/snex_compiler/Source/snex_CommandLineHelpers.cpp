@@ -37,6 +37,315 @@ namespace cli {
 using namespace juce;
 using namespace hise;
 
+struct MetadataItem : public ReferenceCountedObject
+{
+	using Ptr = ReferenceCountedObjectPtr<MetadataItem>;
+	using List = ReferenceCountedArray<MetadataItem>;
+
+	enum class Key
+	{
+		id,
+		defaultValue,
+		type,
+		description,
+		example,
+		optional
+	};
+
+	enum class DataType
+	{
+		Unknown,
+		Integer,
+		Double,
+		String,
+		Enum,
+		Array,
+		Signal,
+		Nested
+	};
+
+	using InitList = std::initializer_list<std::pair<Key, var>>;
+
+	MetadataItem(InitList&& initValues)
+	{
+		for (const auto& iv : initValues)
+			parse(iv);
+	}
+
+	static Ptr create(InitList&& initValues)
+	{
+		return new MetadataItem(std::move(initValues));
+	}
+
+	void parse(const std::pair<Key, var>& keyvalue)
+	{
+		switch (keyvalue.first)
+		{
+		case Key::id:			id = Identifier(keyvalue.second.toString()); break;
+		case Key::defaultValue: defaultValue = keyvalue.second;				 break;
+		case Key::type:			parseType(keyvalue.second, &type);			 break;
+		case Key::example:		example = keyvalue.second.toString();		 break;
+		case Key::description:  description = keyvalue.second.toString().trim(); 
+								if (!description.endsWithChar('.'))
+									description << '.';
+								break;
+		case Key::optional:		optional = (bool)keyvalue.second; break;
+		}
+	}
+
+	void parseType(const String& typeValue, DataType* target)
+	{
+		if (target == &type)
+			typeString = typeValue;
+
+		if (typeValue == "int")    *target = DataType::Integer;
+		if (typeValue == "double") *target = DataType::Double;
+		if (typeValue == "String") *target = DataType::String;
+		if (typeValue == "Signal") *target = DataType::Signal;
+		if (typeValue == "JSON")   *target = DataType::Nested;
+
+		if (typeValue.startsWith("enum"))
+		{
+			*target = DataType::Enum;
+			options = StringArray::fromTokens(typeValue.fromFirstOccurrenceOf("enum:", false, false), ",");
+		};
+
+		if (typeValue.startsWith("Array"))
+		{
+			*target = DataType::Array;
+			auto elementValue = typeValue.fromFirstOccurrenceOf("[", false, false).upToLastOccurrenceOf("]", false, false);
+			parseType(elementValue, &elementType);
+		}
+	}
+
+	Result evaluate(const JavascriptEngine& engine)
+	{
+		auto value = engine.getRootObjectProperties()[id];
+
+		if (value.isUndefined() || value.isVoid())
+		{
+			if (optional)
+			{
+				if (type == DataType::Array)
+					evaluatedValue = var(Array<var>());
+				if (type == DataType::Nested)
+				{
+					evaluatedValue = var(new DynamicObject());
+
+					for (auto c : children)
+						evaluatedValue.getDynamicObject()->setProperty(c->id, c->defaultValue);
+				}
+			}
+			else
+			{
+				return Result::fail("required property " + id.toString());
+			}
+		}
+
+		auto ok = evaluateType(value, type);
+
+		if (ok.wasOk())
+		{
+			if (type == DataType::Nested)
+			{
+
+			}
+			else
+			{
+				evaluatedValue = value;
+			}
+		}
+
+		return Result::ok();
+	}
+
+	NamedValueSet& getProperties() const
+	{
+		jassert(type == DataType::Nested);
+		return evaluatedValue.getDynamicObject()->getProperties();
+	}
+
+	Array<var>& getArray() const
+	{
+		jassert(type == DataType::Array);
+		return *evaluatedValue.getArray();
+	}
+
+	Result checkIfType(DataType expected, DataType valueType) const
+	{
+		if (valueType != expected)
+			return Result::fail("wrong type. Expected: " + typeString);
+		else
+			return Result::ok();
+	}
+
+	Result evaluateType(const var& value, DataType expected) const
+	{
+		if (value.isString())
+		{
+			if (expected == DataType::String)
+				return Result::ok();
+			if (expected == DataType::Enum)
+			{
+				if (options.contains(value.toString()))
+					return Result::ok();
+				else
+					return Result::fail("invalid option: " + value.toString() + ". Available: " + options.joinIntoString(","));
+			}
+		}
+
+		if (value.getDynamicObject() != nullptr)
+			return checkIfType(expected, DataType::Nested);
+
+		if (value.isArray())
+		{
+			if (expected == DataType::Array)
+				return Result::ok();
+			if (expected == DataType::Signal)
+			{
+				for (const auto& v : *value.getArray())
+				{
+					auto ok = evaluateType(v, DataType::Double);
+
+					if (!ok.wasOk())
+						return ok;
+				}
+
+				return Result::ok();
+			}
+		}
+
+		if (value.isBuffer())
+			return checkIfType(expected, DataType::Signal);
+		if (value.isDouble())
+			return checkIfType(expected, DataType::Double);
+		if (value.isBool() || value.isInt() || value.isInt64())
+			return checkIfType(expected, DataType::Integer);
+
+		return checkIfType(expected, DataType::Unknown);
+	}
+
+	MetadataItem* addProperty(InitList&& d)
+	{
+		jassert(type == DataType::Nested || elementType == DataType::Nested);
+		children.add(new MetadataItem(std::move(d)));
+		return children.getLast();
+	}
+
+	struct FormattingOptions
+	{
+		int intendLevel = 0;
+		bool printComments = true;
+		DataType elementType = DataType::Nested;
+
+		bool isRoot() const { return intendLevel == 0; }
+
+		FormattingOptions nested() const
+		{
+			auto copy = *this;
+			copy.intendLevel += 2;
+			return copy;
+		}
+
+		FormattingOptions withElementType(DataType et)
+		{
+			auto copy = *this;
+			copy.elementType = et;
+			return copy;
+		}
+	};
+
+	String toHelpString(FormattingOptions o)
+	{
+		String s;
+		String nl = "\n";
+
+		for (int i = 0; i < o.intendLevel; i++)
+			nl << " ";
+
+		s << nl;
+		
+
+		if (o.isRoot())
+		{
+			if (o.printComments)
+			{
+				s << "/** " << description << nl;
+				s << "    " << "type: " << typeString;
+				if (optional)
+					s << ", [optional]";
+				s << nl << "*/" << nl;
+			}
+
+			s << "var " << id << " = ";
+		}
+		else if (o.elementType != DataType::Nested)
+		{
+			if (o.printComments)
+			{
+				s << "// " << description;
+				s << " (" << typeString << ")";
+
+				if (optional)
+					s << " [optional]";
+				s << nl;
+			}
+				
+			
+			
+			s << id.toString() << ": ";
+			
+			if (example.isNotEmpty())
+				s << example;
+			else
+				s << (defaultValue.isString() ? defaultValue.toString().quoted() : defaultValue.toString());
+		}
+
+		if (type == DataType::Nested || elementType == DataType::Nested)
+		{
+			auto nestedElement = elementType == DataType::Nested;
+
+			s << (!nestedElement ? "{" : "[");
+
+			int idx = 0;
+
+			for (auto c : children)
+			{
+				s << c->toHelpString(o.nested().withElementType(elementType));
+				
+				if(children.getLast().get() != c)
+					s << ",";
+			}
+				
+			s << nl << (!nestedElement ? "}" : "]");
+		}
+		else if (type == DataType::Array)
+		{
+			s << "[]";
+		}
+
+		if (o.isRoot())
+			s << ";";
+		
+		return s;
+	}
+
+	Identifier id;
+	var defaultValue;
+
+	String description;
+	String example;
+	DataType type;
+	String typeString;
+	DataType elementType;
+	StringArray options;
+	bool optional;
+
+	List children;
+
+	var evaluatedValue;
+};
+
 ProcessorBase::ProcessorBase(UriErrorLogger& logger_, const UriLocation& fileUri_) :
 	logger(logger_),
 	fileUri(fileUri_)
@@ -272,6 +581,8 @@ AudioCallbackSimulator::ScopedProfiler::~ScopedProfiler()
 	}
 }
 
+
+
 StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_) :
 	ProcessorBase(logger_, fileUri_),
 	lastResult(Result::ok())
@@ -442,6 +753,40 @@ void StockJavascriptRuntimeCallable::registerInbuiltFunctions()
 
 void StockJavascriptRuntimeCallable::parseTestData()
 {
+	using K = MetadataItem::Key;
+
+	auto ar = MetadataItem::create({{ K::id, "Tests" },{ K::type, "Array[String]" }, { K::optional, true },
+		{ K::description, "A list of test names that are resolved when using Console.expect(index)" }});
+
+	auto ts = MetadataItem::create({ { K::id, "TestSignal" }, { K::type, "JSON" },{ K::optional, false },
+		{ K::description, "The input signal that will be processed" } });
+	{
+		ts->addProperty({ { K::id, "file" },{ K::type, "String" },{ K::defaultValue, "" },
+		{ K::description, "the filename to load. Either absolute path or relative to this file." }});
+
+		ts->addProperty({ { K::id, "sampleRate" },{ K::type, "double" },{ K::defaultValue, 44100.0 },
+		{ K::description, "The sample rate to use for the test signal (will also be the processing sample rate)." }});
+
+		ts->addProperty({ { K::id, "data" },{ K::type, "Array[Signal]" },
+		{ K::defaultValue, TestSignalGenerator::defaultSignal() },
+		{ K::example, "[Signal.sine(44100, 440, 0.5, 0, 44100), Signal.sine(44100, 440, 0.5, 0, 44100)]" },
+		{ K::description, "A list of channels with audio data" } });
+	}
+
+	metadataScheme.add(ar.get());
+	metadataScheme.add(ts.get());
+
+	auto ok = ar->evaluate(engine);
+	ok = ts->evaluate(engine);
+
+	DBG(ar->toHelpString({}));
+
+	DBG(ts->toHelpString({}));
+
+	metadataScheme.add(AudioCallbackSimulator::Event::createMetadata());
+
+	auto sr = (double)ts->getProperties()["sampleRate"];
+
 	const auto& rv = engine.getRootObjectProperties();
 
 	if (auto ts = rv["Tests"].getArray())
@@ -538,6 +883,31 @@ void StockJavascriptRuntimeCallable::parseTestData()
 void StockJavascriptRuntimeCallable::parseRuntimeCallables()
 {
 	const auto& rv = engine.getRootObjectProperties();
+
+	using K = MetadataItem::Key;
+
+	auto av = MetadataItem::create({ { K::id, "RuntimeCallables" },{ K::type, "Array[JSON]" },{ K::optional, true },
+	{ K::description, "A list of Javascript functions that will be registered as callables in SNEX" }});
+
+	auto funcItem = av->addProperty({ { K::id, "FunctionObject" }, { K::type, "JSON" }, { K::optional, false },
+	{ K::description, "One JSON object per registered callable function" },
+	});
+
+	funcItem->addProperty({ { K::id, "signature" },{ K::optional, false },{ K::type, "String" },
+		{ K::example, String("void Console.print(double, int)").quoted() },
+		{ K::description, "The function signature with class and method name" }});
+
+	funcItem->addProperty({ { K::id, "callback" },{ K::optional, false },{ K::type, "Function" },
+		{ K::example, "function(value1, value2) { return value1 + value2; }"},
+		{ K::description, "The Javascript function that is executed with the given signature" } });
+
+	DBG(av->toHelpString({}));
+
+	
+
+	metadataScheme.add(av.get());
+
+	
 
 	if (auto fun = rv["RuntimeCallables"].getDynamicObject())
 	{
@@ -662,6 +1032,94 @@ bool CommandLineSession::compile(MetadataProviderBase& metadata)
 		onError(e, 1);
 		return false;
 	}
+}
+
+
+
+var AudioCallbackSimulator::Event::createMetadata()
+{
+	using K = MetadataItem::Key;
+	auto av = MetadataItem::create({{ K::id, "EventList" }, { K::type, "Array[JSON]" },
+		{ K::description, "A list of events that will be injected into the processing stream" }
+	});
+
+	auto e = av->addProperty({ { K::id, "HiseEvent" },{ K::optional, true },{ K::type, "JSON" },
+	{ K::description, "A JSON object that defines the event to be sequenced" }});
+
+	String options = "enum:Parameter,NoteOn,NoteOff,Controller";
+
+	e->addProperty({ { K::id, "Type" },{ K::type, options },
+		{ K::description, "The event type of the MIDI message"},
+		{ K::optional, false },{ K::defaultValue, "NoteOn" } });
+
+
+	auto pe = av->addProperty({ { K::id, "ParameterEvent" },{ K::optional, true },{ K::type, "JSON" },
+	{ K::description, "A JSON object that defines the event to be sequenced" } });
+
+	pe->addProperty({ { K::id, "Type" },{ K::type, options },
+		{ K::description, "The event type either `Parameter` or one of the HiseEvent type names." },
+		{ K::optional, true },{ K::defaultValue, "Parameter" }});
+	pe->addProperty({ { K::id, "Index" },{ K::type, "int" },
+		{ K::description, "The parameter index that is called."},
+		{ K::defaultValue, 0 },
+		{ K::optional, false } });
+	pe->addProperty({ { K::id, "Timestamp" },{ K::type, "int" },
+		{ K::description, "the sample position where the event will be injected. This is sample accurate."},
+		{ K::optional, false },{ K::defaultValue, 512 } });
+	pe->addProperty({ { K::id, "Value" },{ K::type, "double" },
+		{ K::description, "The value that will be sent."},
+		{ K::optional, false },{ K::defaultValue, 1.0 } });
+
+	DBG(av->toHelpString({}));
+
+	return var(av.get());
+}
+
+Array<AudioCallbackSimulator::Event> AudioCallbackSimulator::Event::fromJSON(const var& list)
+{
+	Array<Event> eventList;
+
+	if (list.isArray())
+	{
+		for (const auto obj : *list.getArray())
+		{
+			auto isParameter = obj["Type"].toString() == "Parameter";
+
+			if (isParameter)
+			{
+				ParameterEvent p;
+				p.parameterIndex = (int)obj["Index"];
+				p.timestamp = (int)obj["Timestamp"];
+				p.value = (double)obj["Value"];
+
+				eventList.add(Event(p));
+			}
+			else
+			{
+				auto he = HiseEvent::createFromJSON(obj);
+				eventList.add(Event(he));
+			}
+		}
+	}
+
+	struct Sorter
+	{
+		static int compareElements(const Event& e1, const Event& e2)
+		{
+			auto ts = e1.getTimestamp();
+			auto ts2 = e2.getTimestamp();
+
+			if (ts < ts2)
+				return -1;
+			else if (ts > ts2)
+				return 1;
+			else
+				return 0;
+		}
+	} sorter;
+
+	eventList.sort(sorter);
+	return eventList;
 }
 
 } // namespace cli
