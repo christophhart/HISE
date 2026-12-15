@@ -24,6 +24,8 @@ namespace vector_math_detail
 		static void squareRoot(float* dst, int size) noexcept;
 		static void addMultiply(float* dst, const float* a, const float* b, int size) noexcept;
 		static void addMultiplyScalar(float* dst, const float* a, float b, int size) noexcept;
+		static float energy(const float* x, int size) noexcept;
+		static float dot(const float* x, const float* y, int size) noexcept;
 	};
 
 	template <VectorOpBackend B> struct Arithmetic
@@ -68,7 +70,7 @@ struct VectorMath
 	{
 		ComplexToMagPhase, MagPhaseToComplex, ComplexMultiply, ComplexMultiplyConjugate,
 		ComplexNormalise, ComplexMagnitudeSquared, Atan2, Hypot, SinCos, WrapPhase,
-		Divide, SquareRoot, AddMultiply, AddMultiplyScalar
+		Divide, SquareRoot, AddMultiply, AddMultiplyScalar, Energy, Dot
 	};
 
 	/** True if this build provides the requested operation and backend. */
@@ -213,6 +215,20 @@ struct VectorMath
 	{
 		using Impl = vector_math_detail::RealKernels<resolveBackend<Operation::AddMultiplyScalar, B>()>;
 		Impl::addMultiplyScalar(dst, a, b, size);
+	}
+
+	/** Returns the unnormalised sum of squares, or zero for an empty plane. */
+	template <Backend B = Backend::Best>
+	static float energy(const float* x, int size) noexcept
+	{
+		return vector_math_detail::RealKernels<resolveBackend<Operation::Energy, B>()>::energy(x, size);
+	}
+
+	/** Returns the sum of pairwise products, or zero for empty planes. */
+	template <Backend B = Backend::Best>
+	static float dot(const float* x, const float* y, int size) noexcept
+	{
+		return vector_math_detail::RealKernels<resolveBackend<Operation::Dot, B>()>::dot(x, y, size);
 	}
 
 private:

@@ -26,7 +26,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M2.1d (`79c113377`): maintainer confirmed Windows x64 Release conversion parity and profiling on an i9-9900K. Both directions now use IPP when available and XSIMD otherwise.
 - M2.2a (`08fcb2f0c`): all four native complex arithmetic methods, independent parity checks and one combined profile. All 21 focused macOS Debug tests passed. The combined smoke run passed both cases and emitted 72 rows. Backend selection deferred to M2.6 together with M2.3-M2.5.
 - M2.3 (`a77a53eb4`): native phase and trigonometric operations. Focused `m2-real-parity` passed on macOS Debug.
-- M2.4: native division, square root and multiply-add. Extended `m2-real-parity` passed on macOS Debug.
+- M2.4 (`1b25d1e35`): native division, square root and multiply-add. Extended `m2-real-parity` passed on macOS Debug.
+- M2.5: native energy and dot product plus combined M2.2-M2.5 parity and profiling. All 22 focused macOS Debug cases passed. The separate `--solo:m2` smoke run passed three cases and emitted 246 timings. **Next: M2.6, choose defaults from maintainer Release runs.**
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -170,7 +171,7 @@ player.setPosition(0.35);
 - `Best` is a compile-time choice per operation and platform, not a runtime benchmark or a universal vendor preference. Start with the scalar reference. After numerical parity tests, profile optimised builds with representative FFT lengths and record the results before selecting winners. Reuse JUCE operations where appropriate. Compare Accelerate or IPP library calls and portable XSIMD where useful; do not write platform-specific intrinsics. No backend selectors in hmath or SNEX.
 - Native `hmath::vcomplex2magphase(real, imag)` and `hmath::vmagphase2complex(mag, phase)` modify equal-length, non-overlapping planes in place. Phase is in radians, with zero phase for zero magnitude. `vector-backends` exercises unaligned 1025-bin blocks with guards. `conversion-parity` forces XSIMD and the compiled vendor implementation independently in each direction. It checks axes, finite extremes, phase modulo two pi, unwrapped input angles, guards, tails and sizes 0 through 8193 (selected lengths). Accelerate uses vDSP and vForce, IPP uses ippsCartToPolar_32f and ippsPolarToCart_32f. Both tile their outputs in 2 KiB of stack scratch. XSIMD uses the compiled default architecture and a scalar tail. Unprofiled platforms retain Scalar. SNEX registration remains M3.
 - For profiling, rebuild the Release playground first. Run `python tools/snex_playground/buildandtest.py --test-release --no-cdb --test:snex_fft_tests --solo:conversion-parity`, then repeat with `--solo:vector-profile`. Use `python3` on macOS. Check the CPU, Release label and backend names. The benchmark times each direction separately for 17, 129, 513, 1025, 2049 and 8193 bins. Each result is the median of nine batches after warm-up, in ns/bin. Input restoration and checksums are outside the timed interval. Debug timings are not evidence for selecting a backend.
-- Then benchmark complex multiply/conjugate multiply, normalisation, energy, wrapped phase, hypot, atan2 and sincos as needed.
+- For all remaining operations use the combined M2.6 command below. No separate M2.2-M2.5 Release runs are needed.
 
 ### M2.1c - Apple M1 Release results
 
@@ -215,13 +216,7 @@ All planes have equal length. The two planes of a complex operand must not overl
 
 `Best` remains Scalar for these four methods pending measurements. Compare Scalar, XSIMD and Accelerate or IPP independently. Normalisation uses double precision for extreme bins to avoid overflow or underflow of the squared norm. IPP products use split real operations rather than repacking to interleaved complex. Vendor scratch is bounded by the 256-bin tile (at most 4 KiB for IPP products).
 
-After rebuilding the Release playground, run once per platform (`python3` on macOS):
-
-```text
-python tools/snex_playground/buildandtest.py --test-release --no-cdb --test:snex_fft_tests --solo:complex
-```
-
-This selects `complex-parity` and `complex-profile`. Parity uses double precision complex references, unaligned planes, guards, self-products, extreme normalisation inputs and lengths through 8193. The profile shares the M2.1 timing harness, restoring all operands outside the timed interval. Expect 72 rows with three backends, four operations and six sizes. Use only passing Release runs to select defaults. The original `--solo:vector-profile` remains conversion-only.
+The original `--solo:complex` subset still selects `m2-complex-parity` and `complex-profile`. Parity uses double precision complex references, unaligned planes, guards, self-products, extreme normalisation inputs and lengths through 8193. The profile shares the M2.1 timing harness, restoring all operands outside the timed interval. Expect 72 rows with three backends, four operations and six sizes. Use only passing Release runs to select defaults. The original `--solo:vector-profile` remains conversion-only.
 
 ### M2.3 - Phase and trigonometry
 
@@ -230,6 +225,20 @@ This selects `complex-parity` and `complex-profile`. Parity uses double precisio
 ### M2.4 - Arithmetic
 
 `vdiv(dst, divisor)` and `vsqrt(dst)` operate in place on nonzero divisors and nonnegative radicands respectively. No implicit clipping or epsilon. `vaddmul(dst, a, b)` accumulates the element-wise product, while `vaddmuls(dst, a, scale)` uses a scalar multiplier. All return `dst`. JUCE `FloatVectorOperations::addWithMultiply` is an explicit candidate for both accumulators. The default Apple JUCE build already delegates to vDSP, so do not profile duplicate direct vDSP calls there.
+
+### M2.5 - Reductions
+
+`venergy(x)` returns the sum of squares, not the mean or RMS. `vdot(x, y)` returns the sum of pairwise products. Both return a float and yield zero for empty inputs. Scalar accumulates in double. XSIMD reduces bounded sections with two float accumulators and sums partials in double. Accelerate uses vDSP_svesq/vDSP_dotpr and IPP uses ippsDotProd_32f. Parity checks include exact cancellation, self-products, empty inputs and comparison against double references with error scaled by the sum of absolute products.
+
+### M2.6 - Combined Release selection (pending)
+
+Rebuild the Release playground and run once on each machine (`python` instead of `python3` on Windows):
+
+```text
+python3 tools/snex_playground/buildandtest.py --test-release --no-cdb --test:snex_fft_tests --solo:m2
+```
+
+The substring filter selects `m2-complex-parity`, `m2-real-parity` and `m2-profile`. Check for three passing results, the Release label and the expected CPU. This covers all 14 pending methods at the six M2.1 lengths, not the already selected conversions. Expect 246 CSV rows on default macOS and 258 with Windows IPP (two extra JUCE vs IPP comparisons). Each frame's reduction output is stored and consumed after timing. Use the complete measurements to set `preferredBackend` per operation and platform. Until then all 14 new operations resolve to Scalar. Do not select defaults from Debug measurements.
 
 ## M3 - SNEX integration
 

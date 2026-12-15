@@ -589,6 +589,73 @@ void RealKernels<B>::addMultiplyScalar(float* dst, const float* a, float b, int 
 		dst[i] += a[i] * b;
 }
 
+template <Backend B>
+static inline float sumProducts(const float* x, const float* y, int size) noexcept
+{
+	double sum = 0.0;
+	int i = 0;
+	if constexpr (B == Backend::XSIMD)
+	{
+		// Bound the length of each float accumulation chain, then combine partial
+		// sums in double. Separate accumulators also hide multiply-add latency.
+		constexpr int step = 2 * kBatchWidth;
+		while (i <= size - step)
+		{
+			const int end = i + juce::jmin(256, size - i);
+			FloatBatch even(0.0f), odd(0.0f);
+			for (; i <= end - step; i += step)
+			{
+				even += FloatBatch::load_unaligned(x + i) * FloatBatch::load_unaligned(y + i);
+				odd += FloatBatch::load_unaligned(x + i + kBatchWidth) * FloatBatch::load_unaligned(y + i + kBatchWidth);
+			}
+			sum += xsimd::reduce_add(even + odd);
+		}
+	}
+	for (; i < size; ++i)
+		sum += (double)x[i] * y[i];
+	return (float)sum;
+}
+
+template <Backend B>
+float RealKernels<B>::energy(const float* x, int size) noexcept
+{
+	if (size <= 0)
+		return 0.0f;
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+		float sum = 0.0f;
+#if HISE_VECTOR_MATH_ACCELERATE
+		vDSP_svesq(x, 1, &sum, size);
+#else
+		ippsDotProd_32f(x, x, size, &sum);
+#endif
+		return sum;
+	}
+#endif
+	return sumProducts<B>(x, x, size);
+}
+
+template <Backend B>
+float RealKernels<B>::dot(const float* x, const float* y, int size) noexcept
+{
+	if (size <= 0)
+		return 0.0f;
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+		float sum = 0.0f;
+#if HISE_VECTOR_MATH_ACCELERATE
+		vDSP_dotpr(x, 1, y, 1, &sum, size);
+#else
+		ippsDotProd_32f(x, y, size, &sum);
+#endif
+		return sum;
+	}
+#endif
+	return sumProducts<B>(x, y, size);
+}
+
 template void RealKernels<Backend::Juce>::addMultiply(float*, const float*, const float*, int) noexcept;
 template void RealKernels<Backend::Juce>::addMultiplyScalar(float*, const float*, float, int) noexcept;
 template struct RealKernels<Backend::Scalar>;

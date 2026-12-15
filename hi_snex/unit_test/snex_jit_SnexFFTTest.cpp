@@ -158,7 +158,7 @@ void SnexFFTTest::testConversionParity()
  */
 void SnexFFTTest::testComplexArithmetic()
 {
-	if (!shouldRunTest("complex-parity"))
+	if (!shouldRunTest("m2-complex-parity"))
 		return;
 
 	using Math = hise::VectorMath;
@@ -398,6 +398,32 @@ void SnexFFTTest::testRealMath()
 				a[i] = y[i] = 4.0f * random.nextFloat() - 2.0f;
 				b[i] = z[i] = (0.25f + random.nextFloat()) * (i % 2 == 0 ? 1.0f : -1.0f);
 			}
+			if constexpr (Math::isAvailable<Op::Energy, backend>() || Math::isAvailable<Op::Dot, backend>())
+			{
+				double energy = 0.0, dot = 0.0, absoluteSum = 0.0;
+				for (int i = 0; i < n; ++i)
+				{
+					energy += (double)a[i] * a[i];
+					const double product = (double)a[i] * b[i];
+					dot += product;
+					absoluteSum += std::abs(product);
+				}
+				const auto context = name + " size " + juce::String(n);
+				if constexpr (Math::isAvailable<Op::Energy, backend>())
+					expect(std::abs(Math::energy<backend>(y, n) - energy) <= 2.0e-6 * energy, context + " venergy");
+				if constexpr (Math::isAvailable<Op::Dot, backend>())
+				{
+					// Relative error against the signed result is ill-conditioned near cancellation.
+					expect(std::abs(Math::dot<backend>(y, z, n) - dot) <= 2.0e-6 * absoluteSum, context + " vdot");
+					expect(std::abs(Math::dot<backend>(y, y, n) - energy) <= 2.0e-6 * energy, context + " self dot");
+					verify("vdot inputs", [&](int i) { return y[i] == a[i] && z[i] == b[i]; });
+					for (int i = 0; i < n; ++i)
+						x[i] = i % 2 == 0 ? 1.0f : -1.0f;
+					std::fill_n(z, n, 0.5f);
+					expect(Math::dot<backend>(x, z, n) == (n % 2 == 0 ? 0.0f : 0.5f), context + " cancellation");
+					std::copy(b.begin(), b.end(), z);
+				}
+			}
 			if constexpr (Math::isAvailable<Op::Divide, backend>())
 			{
 				std::copy(a.begin(), a.end(), x);
@@ -448,17 +474,29 @@ void SnexFFTTest::testRealMath()
 	expect(&hmath::vsqrt(x) == &x && x[0] == 3.0f);
 	expect(&hmath::vaddmul(x, y, z) == &x && x[0] == -3.0f);
 	expect(&hmath::vaddmuls(x, y, 0.5f) == &x && x[0] == -2.0f);
+	block pair(values, 2);
+	expect(hmath::venergy(pair) == 8.0f && hmath::vdot(y, z) == -6.0f);
+	try
+	{
+		hmath::vdot(pair, x);
+		expect(false, "vdot accepted unequal lengths");
+	}
+	catch (const juce::String& error)
+	{
+		expect(error == "Size mismatch");
+	}
 }
 
 /** Setup: Identical seeded, 64-byte aligned planes for every implementation.
- *  Scenario: Explicit --solo:vector-profile or --solo:complex-profile run on fresh input.
+ *  Scenario: --solo:m2 measures M2.2-M2.5. Retain the conversion and complex-only selectors.
  *  Expected: Finite checksums and median ns/bin, with no machine-specific performance assertions.
  */
 void SnexFFTTest::profileVectorMath()
 {
 	if (!isSoloTest())
 		return;
-	const bool arithmetic = shouldRunTest("complex-profile");
+	const bool combined = shouldRunTest("m2-profile");
+	const bool arithmetic = combined || shouldRunTest("complex-profile");
 	if (!arithmetic && !shouldRunTest("vector-profile"))
 		return;
 
@@ -484,7 +522,9 @@ void SnexFFTTest::profileVectorMath()
 			constexpr bool polar = op == Op::MagPhaseToComplex;
 			constexpr bool product = op == Op::ComplexMultiply || op == Op::ComplexMultiplyConjugate;
 			constexpr bool power = op == Op::ComplexMagnitudeSquared;
-			constexpr int planes = product ? 4 : (power ? 3 : 2);
+			constexpr bool reduction = op == Op::Energy || op == Op::Dot;
+			constexpr bool third = power || op == Op::SinCos || op == Op::AddMultiply;
+			constexpr int planes = product ? 4 : (third ? 3 : 2);
 			for (int n : { 17, 129, 513, 1025, 2049, 8193 })
 			{
 				const int stride = (n + 15) & ~15;
@@ -493,13 +533,22 @@ void SnexFFTTest::profileVectorMath()
 				juce::HeapBlock<float> source(planes * total), scratch(planes * total + 15);
 				auto* x = juce::snapPointerToAlignment(scratch.getData(), 64);
 				auto* y = x + total;
+				juce::HeapBlock<float> results(reduction ? frames : 0);
 				juce::Random random(731);
 				for (int i = 0; i < total; ++i)
 				{
-					source[i] = polar ? random.nextFloat() : 2.0f * random.nextFloat() - 1.0f;
-					source[i + total] = (2.0f * random.nextFloat() - 1.0f) * (polar ? juce::MathConstants<float>::pi : 1.0f);
-					for (int p = 2; p < planes; ++p)
+					for (int p = 0; p < planes; ++p)
 						source[i + p * total] = 2.0f * random.nextFloat() - 1.0f;
+					if constexpr (polar || op == Op::SquareRoot)
+						source[i] = 0.5f * (source[i] + 1.0f);
+					if constexpr (polar)
+						source[i + total] *= juce::MathConstants<float>::pi;
+					if constexpr (op == Op::Divide)
+						source[i + total] += std::copysign(0.25f, source[i + total]);
+					if constexpr (op == Op::WrapPhase)
+						source[i] *= 64.0f;
+					if constexpr (op == Op::SinCos)
+						source[i + 2 * total] *= juce::MathConstants<float>::pi;
 				}
 
 				std::array<double, 9> timings {};
@@ -509,7 +558,7 @@ void SnexFFTTest::profileVectorMath()
 					// result consumption outside the measured region on every pass.
 					juce::FloatVectorOperations::copy(x, source.getData(), planes * total);
 					const auto start = juce::Time::getHighResolutionTicks();
-					for (int i = 0; i < total; i += stride)
+					for (int i = 0, frame = 0; i < total; i += stride, ++frame)
 					{
 						if constexpr (op == Op::ComplexToMagPhase)
 							Math::complexToMagPhase<backend>(x + i, y + i, n);
@@ -527,15 +576,43 @@ void SnexFFTTest::profileVectorMath()
 							Math::complexMagnitudeSquared<backend>(y + total + i, x + i, y + i, n);
 						else if constexpr (op == Op::ComplexNormalise)
 							Math::complexNormalise<backend>(x + i, y + i, n);
+						else if constexpr (op == Op::Atan2)
+							Math::atan2<backend>(y + i, x + i, n);
+						else if constexpr (op == Op::Hypot)
+							Math::hypot<backend>(x + i, y + i, n);
+						else if constexpr (op == Op::SinCos)
+							Math::sincos<backend>(x + i, y + i, y + total + i, n);
+						else if constexpr (op == Op::WrapPhase)
+							Math::wrapPhase<backend>(x + i, n);
+						else if constexpr (op == Op::Divide)
+							Math::divide<backend>(x + i, y + i, n);
+						else if constexpr (op == Op::SquareRoot)
+							Math::squareRoot<backend>(x + i, n);
+						else if constexpr (op == Op::AddMultiply)
+							Math::addMultiply<backend>(x + i, y + i, y + total + i, n);
+						else if constexpr (op == Op::AddMultiplyScalar)
+							Math::addMultiplyScalar<backend>(x + i, y + i, 0.75f, n);
+						else if constexpr (op == Op::Energy)
+							results[frame] = Math::energy<backend>(x + i, n);
+						else if constexpr (op == Op::Dot)
+							results[frame] = Math::dot<backend>(x + i, y + i, n);
 					}
 					const auto elapsed = juce::Time::getHighResolutionTicks() - start;
 					if (run >= 0)
 						timings[(size_t)run] = elapsed * nsPerTick / (frames * n);
 
 					double checksum = 0.0;
-					for (int i = 0; i < total; i += stride)
-						for (int j = 0; j < n; ++j)
-							checksum += power ? y[total + i + j] : x[i + j] + y[i + j];
+					if constexpr (reduction)
+					{
+						for (int frame = 0; frame < frames; ++frame)
+							checksum += results[frame];
+					}
+					else
+					{
+						for (int i = 0; i < total; i += stride)
+							for (int j = 0; j < n; ++j)
+								checksum += power ? y[total + i + j] : x[i + j] + y[i + j];
+					}
 					const volatile double consumed = checksum;
 					expect(std::isfinite(consumed));
 				}
@@ -550,6 +627,7 @@ void SnexFFTTest::profileVectorMath()
 	{
 		measure(operation, std::integral_constant<B, B::Scalar> {}, label, "Scalar");
 		measure(operation, std::integral_constant<B, B::XSIMD> {}, label, "XSIMD");
+		measure(operation, std::integral_constant<B, B::Juce> {}, label, "JUCE");
 #if HISE_VECTOR_MATH_ACCELERATE
 		measure(operation, std::integral_constant<B, B::VendorLibrary> {}, label, "Accelerate");
 #elif HISE_VECTOR_MATH_IPP
@@ -567,6 +645,19 @@ void SnexFFTTest::profileVectorMath()
 	{
 		profile(std::integral_constant<Op, Op::ComplexToMagPhase> {}, "complexToMagPhase");
 		profile(std::integral_constant<Op, Op::MagPhaseToComplex> {}, "magPhaseToComplex");
+	}
+	if (combined)
+	{
+		profile(std::integral_constant<Op, Op::Atan2> {}, "vatan2");
+		profile(std::integral_constant<Op, Op::Hypot> {}, "vhypot");
+		profile(std::integral_constant<Op, Op::SinCos> {}, "vsincos");
+		profile(std::integral_constant<Op, Op::WrapPhase> {}, "vwrapphase");
+		profile(std::integral_constant<Op, Op::Divide> {}, "vdiv");
+		profile(std::integral_constant<Op, Op::SquareRoot> {}, "vsqrt");
+		profile(std::integral_constant<Op, Op::AddMultiply> {}, "vaddmul");
+		profile(std::integral_constant<Op, Op::AddMultiplyScalar> {}, "vaddmuls");
+		profile(std::integral_constant<Op, Op::Energy> {}, "venergy");
+		profile(std::integral_constant<Op, Op::Dot> {}, "vdot");
 	}
 }
 

@@ -134,6 +134,19 @@ return b1; \
 #undef vOpBinary
 #undef vOpScalar
 
+		/** Returns the unnormalised sum of squares. An empty block has zero energy. */
+		static float venergy(const block& x)
+		{
+			return hise::VectorMath::energy(x.data, x.size());
+		}
+
+		/** Returns the sum of pairwise products of two equal-length blocks. */
+		static float vdot(const block& x, const block& y)
+		{
+			throwIfSizeMismatch(x, y);
+			return hise::VectorMath::dot(x.data, y.data, x.size());
+		}
+
 		/** Applies a square root in place to nonnegative samples. */
 		static block& vsqrt(block& dst)
 		{
