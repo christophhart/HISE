@@ -8,7 +8,8 @@ using namespace Types;
 /** Inline native storage for wrap::fft<T>. The specialised SNEX child lives alongside it. */
 struct State final : scriptnode::wrap::fft_detail::Processor
 {
-	State() : Processor(ProcessingMode::Inplace) {}
+	explicit State(ProcessingMode m) : Processor(m) {}
+	using Processor::setOutputFactor;
 
 	// Child callbacks are emitted by the wrapper inliners, not dispatched through a native T.
 	void prepareChild(PrepareSpecs ps) override
@@ -50,8 +51,17 @@ struct State final : scriptnode::wrap::fft_detail::Processor
 
 		int next(ProcessDataDyn& data)
 		{
-			if (!reader || !*reader || state->channels == 0 || state->channels != data.getNumChannels())
+			if (!reader)
 				return 0;
+
+			const bool input = state->needsHostInput();
+			if (!*reader || state->channels == 0 || state->channels != data.getNumChannels())
+			{
+				if (!input)
+					for (int c = 0; c < data.getNumChannels(); ++c)
+						FloatVectorOperations::clear(data.getRawDataPointers()[c], data.getNumSamples());
+				return 0;
+			}
 
 			// Always finish the previous frame, even when it ended exactly at the block boundary.
 			if (spectrum)
@@ -59,9 +69,14 @@ struct State final : scriptnode::wrap::fft_detail::Processor
 
 			while (offset < data.getNumSamples())
 			{
-				offset += state->transfer(data.getRawDataPointers(), offset, data.getNumSamples() - offset);
-				if (state->remaining == 0)
+				if (state->remaining > 0)
+					offset += state->transfer(data.getRawDataPointers(), offset, data.getNumSamples() - offset);
+
+				// Consume complete input windows immediately. Only prime/generate on output demand.
+				if (state->remaining == 0 && (input || offset < data.getNumSamples()))
 				{
+					if (!input)
+						state->scheduleOutputFrame();
 					state->beginFrame();
 					// ProcessDataDyn is non-copyable. Borrow the plan's planes for this callback.
 					auto planes = state->transform.spectrum();
@@ -83,31 +98,36 @@ struct State final : scriptnode::wrap::fft_detail::Processor
 	static FFTInfo* frame(State* s) { return &s->info; }
 };
 
-// Order matches wrap::fft<T>::Parameters. Child parameters follow these four controls.
-static const char* const setters[] = { "setFFTSize", "setWindowType", "setOverlap", "setDataFormat" };
-static constexpr int childOffset = (int)std::size(setters);
+using Mode = State::ProcessingMode;
+using Session = State::Session;
 
-static ComplexType::Ptr registerState(Compiler& c)
+// The synthesiser has one additional non-structural control after the four common ones.
+static const char* const setters[] = { "setFFTSize", "setWindowType", "setOverlap", "setDataFormat" };
+static constexpr int outputHopIndex = (int)std::size(setters);
+
+static void bind(StructType* type, Identifier name, TypeInfo result, void* ptr,
+                 TypeInfo arg = {}, bool readOnly = false)
+{
+	FunctionData f;
+	f.id = type->id.getChildId(name);
+	f.returnType = result;
+	if (arg.isValid())
+		f.addArgs("value", arg);
+	f.setConst(readOnly);
+	f.function = ptr;
+	type->addExternalMemberFunction(f);
+}
+
+template <Mode M> static ComplexType::Ptr registerState(Compiler& c, const char* name, ComplexType::Ptr session)
 {
 	static_assert(alignof(State) <= 16, "FFT engine exceeds opaque SNEX storage alignment");
-	auto st = new StructType(NamespacedIdentifier("FFTState"));
-	auto bind = [](StructType* type, Identifier name, TypeInfo result, void* ptr, TypeInfo arg = {}, bool readOnly = false)
-	{
-		FunctionData f;
-		f.id = type->id.getChildId(name);
-		f.returnType = result;
-		if (arg.isValid())
-			f.addArgs("value", arg);
-		f.setConst(readOnly);
-		f.function = ptr;
-		type->addExternalMemberFunction(f);
-	};
-	auto method = [st, &bind](Identifier name, ID result, void* ptr, bool setter = false)
+	auto st = new StructType(NamespacedIdentifier(name));
+	auto method = [st](Identifier name, ID result, void* ptr, bool setter = false)
 	{
 		bind(st, name, result, ptr, setter ? TypeInfo(ID::Double) : TypeInfo(), result != ID::Void);
 	};
 	method(FunctionClass::getSpecialSymbol(st->id, FunctionClass::Constructor), ID::Void,
-	       (void*)+[](void* p) { new (p) State(); });
+	       (void*)+[](void* p) { new (p) State(M); });
 	method(FunctionClass::getSpecialSymbol(st->id, FunctionClass::Destructor), ID::Void,
 	       (void*)+[](void* p) { static_cast<State*>(p)->~State(); });
 	method(setters[0], ID::Void, (void*)+[](State* s, double v) { s->setFFTSize(v); }, true);
@@ -118,28 +138,33 @@ static ComplexType::Ptr registerState(Compiler& c)
 	method("getHopSize", ID::Integer, (void*)+[](State* s) { return s->getHopSize(); });
 	method("getLatency", ID::Integer, (void*)+[](State* s) { return s->getLatency(); });
 	method("changed", ID::Integer, (void*)+[](State* s) { return (int)s->changed; });
+	if constexpr (M == Mode::Synthesis)
+		method("setOutputHopSize", ID::Void, (void*)+[](State* s, double v) { s->setOutputFactor(v); }, true);
+
 	auto specs = c.getComplexType(NamespacedIdentifier("PrepareSpecs"));
-	auto data = c.getComplexType(NamespacedIdentifier("ProcessDataDyn"));
 	auto info = c.getComplexType(NamespacedIdentifier("FFTInfo"));
 	bind(st, "prepare", ID::Void, (void*)State::prepare, TypeInfo(specs, true, true));
 	bind(st, "specs", TypeInfo(specs, false, true), (void*)+[](State* s) { return &s->spectralSpecs; });
 	bind(st, "frame", TypeInfo(info, true, true), (void*)State::frame);
+	FunctionData start;
+	start.id = st->id.getChildId("start");
+	start.returnType = ID::Void;
+	start.addArgs("access", TypeInfo(session, false, true));
+	start.addArgs("writing", TypeInfo(ID::Integer));
+	start.function = (void*)+[](State* s, Session* p, int w) { p->start(*s, w); };
+	st->addExternalMemberFunction(start);
 	st->setInternalProperty("UseMirLabels", true);
 	st->setSizeFromObjectSize(sizeof(State));
-	auto state = c.registerExternalComplexType(st);
+	return c.registerExternalComplexType(st);
+}
 
-	using Session = State::Session;
+static ComplexType::Ptr registerSession(Compiler& c)
+{
+	auto data = c.getComplexType(NamespacedIdentifier("ProcessDataDyn"));
 	static_assert(alignof(Session) <= 16, "FFT session exceeds opaque SNEX storage alignment");
 	auto session = new StructType(NamespacedIdentifier("FFTSession"));
 	bind(session, FunctionClass::getSpecialSymbol(session->id, FunctionClass::Constructor), ID::Void,
 	     (void*)+[](void* p) { new (p) Session(); });
-	FunctionData start;
-	start.id = session->id.getChildId("start");
-	start.returnType = ID::Void;
-	start.addArgs("state", TypeInfo(state, false, true));
-	start.addArgs("writing", TypeInfo(ID::Integer));
-	start.function = (void*)+[](Session* p, State* s, int w) { p->start(*s, w); };
-	session->addExternalMemberFunction(start);
 	bind(session, FunctionClass::getSpecialSymbol(session->id, FunctionClass::Destructor), ID::Void,
 	     (void*)+[](void* p) { static_cast<Session*>(p)->~Session(); });
 	bind(session, "next", ID::Integer, (void*)+[](Session* p, ProcessDataDyn* d) { return p->next(*d); },
@@ -148,11 +173,10 @@ static ComplexType::Ptr registerState(Compiler& c)
 	bind(session, "spectrum", TypeInfo(data, false, true), (void*)+[](Session* p) { return &*p->spectrum; });
 	session->setInternalProperty("UseMirLabels", true);
 	session->setSizeFromObjectSize(sizeof(Session));
-	c.registerExternalComplexType(session);
-	return state;
+	return c.registerExternalComplexType(session);
 }
 
-template <ID ValueType> static FunctionData parameterFunction(StructType* st)
+template <ID ValueType, Mode M> static FunctionData parameterFunction(StructType* st)
 {
 	FunctionData f;
 	f.id = st->id.getChildId("setParameter");
@@ -165,8 +189,11 @@ template <ID ValueType> static FunctionData parameterFunction(StructType* st)
 		if (index < 0)
 			return Result::fail("Negative FFT parameter index");
 		cppgen::Base code;
-		if (index < childOffset)
+		constexpr int childOffset = outputHopIndex + (M == Mode::Synthesis ? 1 : 0);
+		if (index < outputHopIndex)
 			code << "this->" << setters[index];
+		else if (index < childOffset)
+			code << "this->setOutputHopSize";
 		else
 			code << "this->obj.setParameter<" << String(index - childOffset) << ">";
 		code << (ValueType == ID::Integer ? "((double)value);" : "(value);");
@@ -175,9 +202,9 @@ template <ID ValueType> static FunctionData parameterFunction(StructType* st)
 	return f;
 }
 
-static void registerEnums(NamespaceHandler& nh, const NamespacedIdentifier& wrapper)
+template <Mode M> static void registerEnums(NamespaceHandler& nh, const NamespacedIdentifier& wrapper)
 {
-	using P = scriptnode::wrap::fft_detail::ParameterLayout<State::ProcessingMode::Inplace>::Parameters;
+	using P = typename scriptnode::wrap::fft_detail::ParameterLayout<M>::Parameters;
 	using Size = State::FFTSize;
 	NamespaceHandler::ScopedNamespaceSetter parent(nh, wrapper);
 	auto addEnum = [&](Identifier name, std::initializer_list<std::pair<Identifier, int>> values)
@@ -194,6 +221,15 @@ static void registerEnums(NamespaceHandler& nh, const NamespacedIdentifier& wrap
 	};
 	addEnum("Parameters", { { "FFTSize", (int)P::FFTSize }, { "WindowType", (int)P::WindowType },
 	                        { "Overlap", (int)P::Overlap }, { "DataFormat", (int)P::DataFormat } });
+	if constexpr (M == Mode::Synthesis)
+	{
+		static_assert((int)P::OutputHopSize == outputHopIndex);
+		auto id = wrapper.getChildId("Parameters");
+		NamespaceHandler::ScopedNamespaceSetter scope(nh, id);
+		auto key = id.getChildId("OutputHopSize");
+		nh.addSymbol(key, TypeInfo(ID::Integer), NamespaceHandler::EnumValue, {});
+		nh.addConstant(key, (int)P::OutputHopSize);
+	}
 	addEnum("FFTSize", { { "S32", (int)Size::S32 }, { "S64", (int)Size::S64 }, { "S128", (int)Size::S128 },
 	                     { "S256", (int)Size::S256 }, { "S512", (int)Size::S512 }, { "S1024", (int)Size::S1024 },
 	                     { "S2048", (int)Size::S2048 }, { "S4096", (int)Size::S4096 },
@@ -224,10 +260,12 @@ static void addChildPrepare(StructType* st, cppgen::Base& code, bool reset)
 		code << "this->obj.reset();";
 }
 
-static void registerFFT(Compiler& c, int numChannels)
+template <Mode M> static void registerWrapper(Compiler& c, int numChannels, ComplexType::Ptr session,
+                                              const char* name, const char* stateName)
 {
-	auto state = registerState(c);
-	TemplateClassBuilder fft(c, WrapBuilder::getWrapId("fft"));
+	auto state = registerState<M>(c, stateName, session);
+	auto wrapper = WrapBuilder::getWrapId(name);
+	TemplateClassBuilder fft(c, wrapper);
 	fft.addTypeTemplateParameter("ObjectClass");
 	fft.setInitialiseStructFunction([state](const TemplateObject::ConstructData& cd, StructType* st)
 	{
@@ -253,11 +291,11 @@ static void registerFFT(Compiler& c, int numChannels)
 	});
 	fft.addFunction(WrapBuilder::createGetObjectFunction);
 	fft.addFunction(WrapBuilder::createGetWrappedObjectFunction);
-	fft.addFunction(parameterFunction<ID::Double>);
-	fft.addFunction(parameterFunction<ID::Integer>);
-	auto addControl = [&fft](const char* name, bool setter)
+	fft.addFunction(parameterFunction<ID::Double, M>);
+	fft.addFunction(parameterFunction<ID::Integer, M>);
+	auto addControl = [&fft](const char* name, bool setter, bool structural = true)
 	{
-		fft.addFunction([name, setter](StructType* st)
+		fft.addFunction([name, setter, structural](StructType* st)
 		{
 			FunctionData f;
 			f.id = st->id.getChildId(name);
@@ -266,12 +304,14 @@ static void registerFFT(Compiler& c, int numChannels)
 				f.addArgs("value", TypeInfo(ID::Double));
 			else
 				f.setConst(true);
-			f.inliner = Inliner::createHighLevelInliner(f.id, [name, setter, st](InlineData* b)
+			f.inliner = Inliner::createHighLevelInliner(f.id, [name, setter, structural, st](InlineData* b)
 			{
 				cppgen::Base code;
-				if (setter)
+				if (setter && !structural)
+					code << "this->engine." << name << "(value);";
+				else if (setter)
 				{
-					code << "FFTSession access; access.start(this->engine, 1);";
+					code << "FFTSession access; this->engine.start(access, 1);";
 					code << "this->engine." << name << "(value);";
 					if (hasCallback(st, "prepare") || hasCallback(st, "reset"))
 					{
@@ -289,6 +329,8 @@ static void registerFFT(Compiler& c, int numChannels)
 	};
 	for (auto name : setters)
 		addControl(name, true);
+	if constexpr (M == Mode::Synthesis)
+		addControl("setOutputHopSize", true, false);
 	for (auto name : { "getFFTSize", "getHopSize", "getLatency" })
 		addControl(name, false);
 	auto addCallback = [&](ScriptnodeCallbacks::ID id, int channels)
@@ -305,13 +347,13 @@ static void registerFFT(Compiler& c, int numChannels)
 				if (id == ScriptnodeCallbacks::PrepareFunction)
 				{
 					args.add("specs");
-					code << "FFTSession access; access.start(this->engine, 1);";
+					code << "FFTSession access; this->engine.start(access, 1);";
 					code << "this->engine.prepare(specs);";
 					addChildPrepare(st, code, false);
 				}
 				else if (id == ScriptnodeCallbacks::ResetFunction)
 				{
-					code << "FFTSession access; access.start(this->engine, 0);";
+					code << "FFTSession access; this->engine.start(access, 0);";
 					if (hasCallback(st, "reset"))
 						code << "if (access.reset()) this->obj.reset();";
 					else
@@ -320,7 +362,7 @@ static void registerFFT(Compiler& c, int numChannels)
 				else
 				{
 					args.add("data");
-					code << "FFTSession access; access.start(this->engine, 0);";
+					code << "FFTSession access; this->engine.start(access, 0);";
 					code << (channels == -1 ? "while (access.next(data)) {"
 					                        : "while (access.next(data.as<ProcessDataDyn>())) {");
 					if (st->getInternalProperty("HasFFTInfo", false))
@@ -339,6 +381,14 @@ static void registerFFT(Compiler& c, int numChannels)
 	for (int i = 1; i <= numChannels; ++i)
 		addCallback(ScriptnodeCallbacks::ProcessFunction, i);
 	fft.flush();
-	registerEnums(c.getNamespaceHandler(), WrapBuilder::getWrapId("fft"));
+	registerEnums<M>(c.getNamespaceHandler(), wrapper);
+}
+
+static void registerFFT(Compiler& c, int numChannels)
+{
+	auto session = registerSession(c);
+	registerWrapper<Mode::Inplace>(c, numChannels, session, "fft", "FFTState");
+	registerWrapper<Mode::Analysis>(c, numChannels, session, "fft_analyser", "FFTAnalyserState");
+	registerWrapper<Mode::Synthesis>(c, numChannels, session, "fft_synthesiser", "FFTSynthesiserState");
 }
 }}}

@@ -521,6 +521,156 @@ void SnexFFTTest::testSnexFFTIntegration()
 	}
 }
 
+/** Setup: A destructive analyser and a phase-continuous oscillator in one SNEX module.
+ *  Scenario: Split blocks at hop boundaries, then change the synthesis hop to 8.5 samples.
+ *  Expected: Exact dry analysis, zero latency, demand-driven synthesis and independent child parameters.
+ */
+void SnexFFTTest::testSnexFFTModes()
+{
+	if (!shouldRunTest("snex-fft-modes"))
+		return;
+
+	jit::GlobalScope scope;
+	jit::Compiler compiler(scope);
+	Types::LibraryBuilderBase::List libraries;
+	libraries.add(new Types::WrapLibraryBuilder(compiler, 2));
+	Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+	auto obj = compiler.compileJitObject(R"(
+		#include <wrap>
+		struct Meter
+		{
+			float scale = 0.0f;
+			float level = 0.0f;
+			int count = 0;
+			template <int P> void setParameter(double v) { if (P == 0) scale = (float)v; }
+			void process(ProcessDataDyn& data)
+			{
+				auto mag = data[0];
+				level = mag[0] * scale;
+				for (auto& s : mag) s = 0.0f;
+				count++;
+			}
+		};
+		struct Oscillator
+		{
+			FFTInfo info;
+			float level = 0.0f;
+			int count = 0;
+			template <int P> void setParameter(double v) { if (P == 0) level = (float)v; }
+			void setFFTInfo(const FFTInfo& frame) { info = frame; }
+			void reset() { count = 0; }
+			void process(ProcessDataDyn& data)
+			{
+				auto mag = data[0];
+				auto phase = data[1];
+				if (info.frameIndex == count && info.inputDelta == 0.0 && mag[3] == 0.0f) count++;
+				mag[3] = level;
+				phase[3] = (float)(6.0 * Math.PI * info.outputPosition / 64.0);
+			}
+		};
+		using Analysis = wrap::fft_analyser<Meter>;
+		using Synth = wrap::fft_synthesiser<Oscillator>;
+		Analysis meter;
+		Synth osc;
+		int init(PrepareSpecs& ps)
+		{
+			meter.setParameter<Analysis::Parameters::FFTSize>(Analysis::FFTSize::S64);
+			meter.setOverlap(0.0);
+			meter.setParameter<4>(2.0);
+			meter.prepare(ps);
+			osc.setParameter<Synth::Parameters::FFTSize>(Synth::FFTSize::S64);
+			osc.setParameter<Synth::Parameters::OutputHopSize>(1.0);
+			osc.setParameter<5>(0.75);
+			osc.prepare(ps);
+			osc.reset();
+			return meter.getLatency() + osc.getLatency();
+		}
+		int analyse(ProcessData<1>& data) { meter.process(data); return meter.getWrappedObject().count; }
+		float level() { return meter.getWrappedObject().level; }
+		int generate(ProcessDataDyn& data) { osc.process(data); return osc.getWrappedObject().count; }
+		int change(double factor)
+		{
+			osc.setParameter<Synth::Parameters::OutputHopSize>(factor);
+			return osc.getHopSize();
+		}
+		int restart()
+		{
+			osc.setOutputHopSize(1.0);
+			osc.reset();
+			return osc.getWrappedObject().count;
+		}
+	)");
+	expect((bool)obj, compiler.getCompileResult().getErrorMessage());
+	if (!obj)
+		return;
+
+	std::array<float, 257> samples;
+	float* ptr = samples.data();
+	samples.fill(1.0f);
+	Types::ProcessDataDyn unprepared(&ptr, 257, 1);
+	expectEquals(obj["generate"].call<int>(&unprepared), 0);
+	expect(std::all_of(samples.begin(), samples.end(), [](float x) { return x == 0.0f; }));
+	Types::PrepareSpecs ps { 48000.0, 257, 1 };
+	expectEquals(obj["init"].call<int>(&ps), 0);
+
+	// A missed render lock must silence the generator without consuming its priming frames.
+	auto type = compiler.getNamespaceHandler().getAliasType(NamespacedIdentifier("Synth"));
+	auto wrapper = type.getTypedIfComplexType<jit::StructType>();
+	auto storage = obj.getVariablePtr<char>("osc");
+	expect(wrapper && storage);
+	if (wrapper && storage)
+	{
+		auto engine = reinterpret_cast<jit::fft_binding::State*>(storage + wrapper->getMemberOffset("engine"));
+		auto generate = obj["generate"];
+		samples.fill(-1.0f);
+		int frames = -1;
+		{
+			hise::SimpleReadWriteLock::ScopedMultiWriteLock lock(engine->callbacks);
+			std::thread audio([&] { frames = generate.call<int>(&unprepared); });
+			audio.join();
+		}
+		expectEquals(frames, 0);
+		expect(std::all_of(samples.begin(), samples.end(), [](float x) { return x == 0.0f; }));
+	}
+
+	int total = 0;
+	for (int n : { 1, 63, 257 })
+	{
+		samples.fill(0.375f);
+		Types::ProcessData<1> data(&ptr, n);
+		total += n;
+		expectEquals(obj["analyse"].call<int>(&data), total / 64);
+		expect(std::all_of(samples.begin(), samples.end(), [](float x) { return x == 0.375f; }));
+		if (total >= 64)
+			expectWithinAbsoluteError(obj["level"].call<float>(), 0.75f, 1.0e-5f);
+	}
+
+	for (int run = 0; run < 2; ++run)
+	{
+		if (run != 0)
+			expectEquals(obj["restart"].call<int>(), 0);
+		total = 0;
+		for (int n : { 16, 1, 15, 9, 8, 1, 257 })
+		{
+			if (total == 32)
+				expectEquals(obj["change"].call<int>(0.53125), 16);
+			samples.fill(-1.0f);
+			Types::ProcessDataDyn data(&ptr, n, 1);
+			const int frames = obj["generate"].call<int>(&data);
+			int expected = 3; // Windows starting at -48, -32 and -16.
+			for (double origin = 0; std::round(origin) < total + n; origin += origin < 32 ? 16.0 : 8.5)
+				++expected;
+			expectEquals(frames, expected);
+			for (int i = 0; i < n; ++i)
+			{
+				auto angle = 6.0 * juce::MathConstants<double>::pi * (total + i) / 64.0;
+				expectWithinAbsoluteError(samples[i], (float)(0.75 * std::cos(angle)), 1.0e-5f);
+			}
+			total += n;
+		}
+	}
+}
+
 /** Setup: Two unaligned planes with an odd number of bins and guard samples.
  *  Scenario: Compare hmath's default conversions to the explicitly selected scalar reference.
  *  Expected: Correct magnitudes, phase quadrants and zero handling, with no writes beyond the planes.

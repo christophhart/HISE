@@ -203,6 +203,11 @@ protected:
 	}
 	void beginFrame();
 	void scheduleOutputFrame();
+	void setOutputFactor(double factor)
+	{
+		if (std::isfinite(factor))
+			outputFactor.store(juce::jlimit(0.25, 4.0, factor));
+	}
 	void analyseInputRing(int start);
 	void analyseChannel(int channel);
 	void endFrame();
@@ -439,8 +444,7 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 	template <ProcessingMode M = Mode, std::enable_if_t<M == Mode && hasOutputHop, int> = 0>
 	void setOutputHopSize(double factor)
 	{
-		if (std::isfinite(factor))
-			this->outputFactor.store(juce::jlimit(0.25, 4.0, factor));
+		this->setOutputFactor(factor);
 	}
 
 	/** Accepts scoped parameter IDs without casting. FFTSize values are indices, not sample counts. */
