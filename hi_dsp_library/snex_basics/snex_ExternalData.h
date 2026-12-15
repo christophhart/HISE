@@ -506,9 +506,18 @@ struct ExternalData
 
 	template <int NumChannels> static int getXYZData(const void* obj_, SampleData<NumChannels>* dataToFill, const HiseEvent& e)
 	{
-		dataToFill->fromHiseEvent(e);
+		double rate = 0.0;
+		return getSampleWithRate(static_cast<const ExternalData*>(obj_), dataToFill, e, rate);
+	}
 
-		auto ed = static_cast<const ExternalData*>(obj_);
+	/** Resolves the sample and its own rate in a single lookup. The rate on an XYZ
+		ExternalData describes only the first entry. Keep the SNEX callback ABI unchanged.
+	*/
+	template <int NumChannels> static int getSampleWithRate(const ExternalData* ed, SampleData<NumChannels>* dataToFill,
+	                                                       const HiseEvent& e, double& rate)
+	{
+		dataToFill->fromHiseEvent(e);
+		rate = 0.0;
 
 		if (ed->obj != nullptr)
 		{
@@ -526,6 +535,11 @@ struct ExternalData
 					{
 						if (xyzData[i].matches(n, v, r))
 						{
+							if (xyzData[i].data == nullptr || xyzData[i].data->buffer.getNumChannels() == 0
+								|| xyzData[i].data->buffer.getNumSamples() == 0)
+								return 0;
+
+							rate = xyzData[i].data->sampleRate;
 							dataToFill->rootNote = (double)xyzData[i].root;
 
 							auto ptrs = xyzData[i].data->buffer.getArrayOfWritePointers();
@@ -546,6 +560,7 @@ struct ExternalData
 				}
 				else
 				{
+					rate = ed->sampleRate;
 					dataToFill->rootNote = dataToFill->noteNumber;
 
 					for (int c = 0; c < NumChannels; c++)

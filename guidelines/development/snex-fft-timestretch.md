@@ -9,7 +9,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M1.2a: native `wrap::fft<T>` Inplace mode implemented. Optional `setFFTInfo` detection lives in `scriptnode::prototypes::check`. Five macOS Debug FFT cases passed, including `fallback-parity`, `inplace-reconstruction` and `spectral-levels`. The fallback comparison exercises default vs forced fallback, not proof of which default backend was selected.
 - M1.2b: Analysis and Synthesis implemented. All seven focused macOS Debug FFT cases passed, including `analysis-passthrough` and `synthesis-oscillator`.
 - `wrap::fft<T>` uses `SN_SELF_AWARE_WRAPPER(fft, T)`. T must supply the scriptnode object contract (e.g. `SN_GET_SELF_AS_OBJECT` on a leaf). `getObject()` targets the FFT; `getWrappedObject()` resolves recursively to the spectral leaf. Connect leaf parameters to the latter. The `wrapper-access` test exercises this through `wrap::fix` and `parameter::plain`. All eight focused tests passed on macOS Debug.
-- **Next: M1.3, ExternalData playback.** ExternalData mode is still rejected at prepare. SNEX registration, vector conversion functions and the stretch algorithm are not implemented yet. API snippets below are design targets.
+- M1.3a: ExternalData playback and automatic XYZ selection implemented. All ten focused macOS Debug FFT tests passed. `external-file` uses a RAM file and `external-xyz` uses in-memory XYZ zones with a real buffer lock, not the SampleMap or SFZ disk parsers.
+- **Next: M1.3b, independent hops.** The player currently advances one source sample per output sample. Rate conversion, looping, SNEX registration, vector conversion functions and stretching remain future work.
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -74,7 +75,7 @@ Also support `setFFTSize(double)` for an exact power of two, equivalent to `setF
 
 `setNormalise(double)` is a boolean structural setting, not frame metadata. Set before prepare; no gain changes or table rebuilds during rendering. Keep `FFTInfo` within 64 bytes; size alone does not guarantee alignment. Do not add a per-frame scale field.
 
-Provide `getLatency()`, `getPosition()`, `getFFTSize()` and `getHopSize()`. Decide and test position units before M1.3; internal positions are samples. Specify whether `getPosition()` tracks audible playback or the next window (prefer audible playback). Do not expose analysis lookahead as playback progress.
+Provide `getLatency()`, `getPosition()`, `getFFTSize()` and `getHopSize()`. `setPosition()` and `getPosition()` are normalised; `setPositionInSamples()` and `getPositionInSamples()` use samples. The cursor tracks audible output, not the next analysis window.
 
 ### Spectral callback
 
@@ -112,7 +113,14 @@ JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyqui
 - Synthesis starts on the first nonempty render, not reset. Generate every overlapping negative-origin frame through origin zero and discard only contributions before zero. `inputPosition` and `inputDelta` stay zero. Use `outputPosition` for continuous oscillator phase, including negative origins. The generator lacks an analysis taper, so divide the synthesis window by the sum of shifts, not the sum of squares. With normalisation on, apply N/2 gain and the same DC/Nyquist correction as Inplace.
 - Both modes are tested across variable block lengths and resets. Analysis accepts Hann without overlap. Synthesis tests 64- and 97-sample hops at N=256 in both scaling modes, including silence, callback counts, DC and Nyquist.
 
-### M1.3 - ExternalData playback and independent hops
+### M1.3a - ExternalData playback and automatic XYZ selection (implemented)
+
+- `setExternalData(data, 0)` borrows a mono/stereo file or an XYZ map. The owner must replace the descriptor when storage changes. `ExternalData::numSamples` in XYZ mode counts zones, not audio frames. Each wrapper instance holds its own `StereoSample` view. Do not copy the behaviour of `core::stretch_player` that disables SampleMap and SFZ providers.
+- Single files work without MIDI. XYZ waits for `fft::handleHiseEvent()` after reset. In ExternalData mode the FFT consumes the event rather than forwarding to T. Note-on selects the first matching transposed note, velocity and group; other events do not change playback. `setRoundRobin()` selects the next group (default 1), without auto-increment. A miss clears the previous selection and queued output. Explicit `setSample()` is deferred: later callers can implement custom selection by not forwarding events.
+- `ExternalData::getSampleWithRate()` shares the lookup used by the existing SNEX functions without changing their signatures or `SampleData` layout. `getSampleRate()` reports the selected zone's rate. `getSamplePitchFactor()` reports note-to-root ratio for the spectral algorithm, never modifies speed. `getSampleLoopRange()` exposes metadata only. Hold a nonblocking data read guard when rendering borrowed provider memory.
+- `setPositionInSamples()` and `setPosition()` discard pending frames, retain the selection and clamp to sample bounds. Initial synthesis is synchronous on the first render (not reset). Out-of-range windows are zero-padded.
+
+### M1.3b/c - Independent hops and playback behaviour
 
 - Source is read-only and RAM resident. Follow existing `ExternalData` ownership, replacement and data-access rules. Validate empty/missing sources, channel mapping, bounds, sample-rate mismatch and source lifetime. Do not copy the whole file per voice or retain invalid pointers. Start with a defined equal-rate policy if conversion is deferred.
 - Treat incoming host samples as output storage only. Read N source samples directly into the time workspace while multiplying by the window. No external-to-host copy and no redundant input ring. Handle negative/past-end positions by explicit padding, then add loop-split reads. Reset clears all queued output and phase history before a voice starts. Defer expensive priming until rendering so start parameters can be applied first.

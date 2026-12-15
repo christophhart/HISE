@@ -81,8 +81,9 @@ PrepareSpecs Processor::prepareEngine(PrepareSpecs ps)
 	channels = 0;
 	if (ps.numChannels < 1 || ps.numChannels > NUM_MAX_CHANNELS / 2)
 		Error::throwError(Error::ChannelMismatch, NUM_MAX_CHANNELS / 2, ps.numChannels);
-	if (requestedMode != ProcessingMode::Inplace && requestedMode != ProcessingMode::Analysis
-		&& requestedMode != ProcessingMode::Synthesis)
+	if (requestedMode == ProcessingMode::ExternalData && ps.numChannels > 2)
+		Error::throwError(Error::ChannelMismatch, 2, ps.numChannels);
+	if (requestedMode < ProcessingMode::Inplace || requestedMode > ProcessingMode::Synthesis)
 		Error::throwError(Error::IllegalBlockSize);
 
 	mode = requestedMode;
@@ -96,6 +97,7 @@ PrepareSpecs Processor::prepareEngine(PrepareSpecs ps)
 	output.setSize(mode == ProcessingMode::Analysis ? 0 : channels, n);
 	info = { n, transform.getNumBins(), hop, 0, ps.sampleRate };
 	resetEngine();
+	resetSelection();
 	return ps.withNumChannels(channels * 2).withBlockSize(info.numBins, true);
 }
 
@@ -140,6 +142,72 @@ void Processor::prepareWindows(int n, int hop)
 	}
 }
 
+void Processor::resetSelection()
+{
+	// Never select an arbitrary zone before the voice receives its note-on.
+	if (usesExternalData() && !source.isXYZ())
+	{
+		selectSample(HiseEvent(HiseEvent::Type::NoteOn, 60, 127));
+		return;
+	}
+
+	sample.clear();
+	sample.setLoopRange({});
+	sourceRate = 0.0;
+}
+
+void Processor::selectSample(const HiseEvent& e)
+{
+	sample.clear();
+	sample.setLoopRange({});
+	sourceRate = 0.0;
+	if (source.dataType != snex::ExternalData::DataType::AudioFile || source.isEmpty())
+		return;
+
+	if (source.obj != nullptr)
+	{
+		snex::ExternalData::getSampleWithRate(&source, &sample, e, sourceRate);
+	}
+	else if (!source.isXYZ())
+	{
+		// A non-owning, immutable channel array need not have a UI object.
+		sample.fromHiseEvent(e);
+		sample.rootNote = sample.noteNumber;
+		sourceRate = source.sampleRate;
+		for (int c = 0; c < 2; ++c)
+			source.referBlockTo(sample.data[c], c);
+	}
+}
+
+void Processor::seek(double samples)
+{
+	position = std::round(jlimit(0.0, (double)getSampleLength(), samples));
+	info.inputPosition = position + info.outputPosition;
+}
+
+void Processor::readSampleWindow(int channel)
+{
+	const int n = info.fftSize;
+	const int length = getSampleLength();
+	auto* dst = transform.time();
+	if (info.inputPosition >= length || info.inputPosition <= -n)
+	{
+		FloatVectorOperations::clear(dst, n);
+		return;
+	}
+
+	const int start = (int)info.inputPosition;
+	const int padding = jmax(0, -start);
+	const int offset = jmax(0, start);
+	const int count = jmin(n - padding, length - offset);
+	const auto* src = sample.data[channel].begin() + offset;
+	if (padding > 0)
+		FloatVectorOperations::clear(dst, padding);
+	FloatVectorOperations::multiply(dst + padding, src, analysis.getData() + padding, count);
+	if (padding + count < n)
+		FloatVectorOperations::clear(dst + padding + count, n - padding - count);
+}
+
 void Processor::resetEngine()
 {
 	if (channels == 0)
@@ -148,10 +216,11 @@ void Processor::resetEngine()
 	input.clear();
 	output.clear();
 	head = 0;
+	position = 0.0;
 	// Include each negative-origin window that contributes to sample zero.
 	remaining = 1 + (info.fftSize - 1) % info.hopSize;
 	info.outputPosition = remaining - info.fftSize;
-	info.inputPosition = needsHostInput() ? info.outputPosition : 0.0;
+	info.inputPosition = mode == ProcessingMode::Synthesis ? 0.0 : info.outputPosition;
 	if (!needsHostInput())
 		remaining = 0;
 	info.inputDelta = info.outputDelta = 0.0;
@@ -173,6 +242,8 @@ int Processor::transfer(float** data, int offset, int count)
 		FloatVectorOperations::clear(out, length);
 	}
 
+	if (usesExternalData())
+		position = jmin((double)getSampleLength(), position + length);
 	head = (head + length) % info.fftSize;
 	remaining -= length;
 	return length;
@@ -191,10 +262,15 @@ void Processor::beginFrame()
 			continue;
 		}
 
-		auto* src = input.getReadPointer(c);
-		FloatVectorOperations::multiply(transform.time(), src + head, analysis, first);
-		if (head > 0)
-			FloatVectorOperations::multiply(transform.time() + first, src, analysis.getData() + first, head);
+		if (usesExternalData())
+			readSampleWindow(c);
+		else
+		{
+			auto* src = input.getReadPointer(c);
+			FloatVectorOperations::multiply(transform.time(), src + head, analysis, first);
+			if (head > 0)
+				FloatVectorOperations::multiply(transform.time() + first, src, analysis.getData() + first, head);
+		}
 		transform.forward(c);
 		if (scaleEndpoints)
 		{
@@ -224,7 +300,7 @@ void Processor::endFrame()
 	}
 
 	remaining = skip > 0 ? 0 : info.hopSize;
-	info.inputDelta = needsHostInput() ? info.hopSize : 0;
+	info.inputDelta = mode == ProcessingMode::Synthesis ? 0 : info.hopSize;
 	info.outputDelta = info.hopSize;
 	info.inputPosition += info.inputDelta;
 	info.outputPosition += info.outputDelta;

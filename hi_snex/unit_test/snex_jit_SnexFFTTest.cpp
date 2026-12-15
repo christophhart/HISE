@@ -6,6 +6,176 @@ template <class T> struct FFTTestNode : T
 	SN_GET_SELF_AS_OBJECT(FFTTestNode);
 };
 
+struct FFTIdentity
+{
+	SN_GET_SELF_AS_OBJECT(FFTIdentity);
+	int frames = 0;
+	void reset() { frames = 0; }
+	void process(Types::ProcessDataDyn&) { ++frames; }
+};
+
+/** Setup: A single RAM file, unequal host block lengths and a non-divisor hop.
+ *  Scenario: Render, seek with queued output, reset, and disconnect the file.
+ *  Expected: Exact source alignment including both boundaries, no input leakage or stale frames.
+ */
+void SnexFFTTest::testExternalFile()
+{
+	if (!shouldRunTest("external-file"))
+		return;
+
+	hise::MultiChannelAudioBuffer source;
+	juce::AudioBuffer<float> audio(1, 202);
+	for (int i = 0; i < 202; ++i)
+		audio.setSample(0, i, 0.125f + i / 256.0f);
+	source.loadBuffer(audio, 48000.0, { 10, 90 });
+
+	scriptnode::wrap::fft<FFTIdentity> node;
+	node.setProcessingMode(1.0);
+	node.setExternalData(ExternalData(&source, 0), 0);
+	node.setFFTSize(64);
+	node.setOverlap(0.61);
+	node.prepare({ 48000.0, 257, 1 });
+	node.reset();
+	expectEquals(node.getLatency(), 0);
+	expectEquals(node.getSampleLength(), 202);
+	expect(node.getSampleLoopRange() == juce::Range<int>(10, 90));
+	expectEquals(node.getWrappedObject().frames, 0);
+
+	auto check = [&](int start, int count)
+	{
+		float samples[257];
+		juce::FloatVectorOperations::fill(samples, -99.0f, count);
+		float* ptr = samples;
+		Types::ProcessData<1> data(&ptr, count);
+		node.process(data);
+		for (int i = 0; i < count; ++i)
+		{
+			float expected = start + i < 202 ? audio.getSample(0, start + i) : 0.0f;
+			expectWithinAbsoluteError<float>(samples[i], expected, 2.0e-6f);
+		}
+	};
+
+	check(0, 1);
+	expectEquals(node.getPositionInSamples(), 1.0);
+	check(1, 67);
+	node.setPosition(0.5);
+	expectEquals(node.getPositionInSamples(), 101.0);
+	expectEquals(node.getWrappedObject().frames, 0);
+	check(101, 109);
+	expectEquals(node.getPosition(), 1.0);
+	node.setPositionInSamples(197);
+	check(197, 50);
+	node.reset();
+	check(0, 257);
+	node.setExternalData({}, 0);
+	expect(!node.hasSample());
+	check(202, 64);
+}
+
+/** Setup: Two voices share XYZ items with differing lengths, channel counts, roots and rates.
+ *  Scenario: Trigger by note, velocity and round robin, including unmapped notes and retriggers.
+ *  Expected: Each voice reads its own zone at unity speed and a miss discards pending audio.
+ */
+void SnexFFTTest::testXYZSelection()
+{
+	if (!shouldRunTest("external-xyz"))
+		return;
+
+	using Buffer = hise::MultiChannelAudioBuffer;
+	Buffer source;
+	auto& zones = source.getXYZItems();
+	auto add = [&](int key, juce::Range<int> velocity, int group, int length, int channels, float level)
+	{
+		Buffer::XYZItem item;
+		item.keyRange = { key, key + 1 };
+		item.veloRange = velocity;
+		item.rrGroup = group;
+		item.root = 60;
+		item.data = new Buffer::SampleReference();
+		item.data->sampleRate = channels == 1 ? 44100.0 : 48000.0;
+		item.data->loopRange = { 2, length - 1 };
+		item.data->buffer.setSize(channels, length);
+		for (int c = 0; c < channels; ++c)
+			juce::FloatVectorOperations::fill(item.data->buffer.getWritePointer(c), c ? -level : level, length);
+		zones.add(item);
+	};
+	add(60, { 0, 64 }, 1, 11, 1, 0.125f);
+	add(60, { 64, 128 }, 1, 77, 2, 0.25f);
+	add(72, { 0, 128 }, 1, 103, 2, 0.5f);
+	add(72, { 0, 128 }, 2, 117, 2, 0.75f);
+
+	// Supply the same descriptor as an XYZ provider without loading a sample map from disk.
+	ExternalData ed;
+	ed.obj = &source;
+	ed.dataType = ExternalData::DataType::AudioFile;
+	ed.isXYZAudioData = 1;
+	ed.data = zones.begin();
+	ed.numSamples = zones.size();
+	ed.numChannels = 1;
+	ed.sampleRate = 44100.0;
+
+	using Player = scriptnode::wrap::fft<FFTIdentity>;
+	Player a, b;
+	for (auto* p : { &a, &b })
+	{
+		p->setProcessingMode(Player::ProcessingMode::ExternalData);
+		p->setFFTSize(64);
+		p->prepare({ 48000.0, 64, 2 });
+		p->setExternalData(ed, 0);
+		p->reset();
+		expect(!p->hasSample());
+	}
+
+	auto check = [&](Player& p, float left, float right, int valid = 9)
+	{
+		float l[9], r[9];
+		float* ptrs[] = { l, r };
+		for (auto* ptr : ptrs)
+			juce::FloatVectorOperations::fill(ptr, 99.0f, 9);
+		Types::ProcessDataDyn data(ptrs, 9, 2);
+		p.process(data);
+		for (int i = 0; i < 9; ++i)
+		{
+			expectWithinAbsoluteError<float>(l[i], i < valid ? left : 0.0f, 2.0e-6f);
+			expectWithinAbsoluteError<float>(r[i], i < valid ? right : 0.0f, 2.0e-6f);
+		}
+	};
+
+	using Event = hise::HiseEvent;
+	Event soft(Event::Type::NoteOn, 60, 32), loud(Event::Type::NoteOn, 60, 96);
+	Event off(Event::Type::NoteOff, 60, 0);
+	Event high(Event::Type::NoteOn, 60, 96), miss(Event::Type::NoteOn, 61, 96);
+	high.setTransposeAmount(12);
+	check(a, 0.0f, 0.0f);
+	a.handleHiseEvent(soft);
+	b.handleHiseEvent(high);
+	expectEquals(a.getSampleLength(), 11);
+	expectEquals(b.getSampleLength(), 103);
+	expectEquals(b.getSampleRate(), 48000.0);
+	expectEquals(b.getSamplePitchFactor(), 2.0);
+	expect(b.getSampleLoopRange() == juce::Range<int>(2, 102));
+	check(a, 0.125f, 0.125f);
+	check(b, 0.5f, -0.5f);
+	expectEquals(b.getPositionInSamples(), 9.0);
+	a.handleHiseEvent(off);
+	check(a, 0.125f, 0.125f, 2);
+	a.handleHiseEvent(loud);
+	check(a, 0.25f, -0.25f);
+	b.setRoundRobin(2);
+	b.handleHiseEvent(high);
+	check(b, 0.75f, -0.75f);
+	b.reset();
+	check(b, 0.0f, 0.0f);
+	b.handleHiseEvent(high);
+	check(b, 0.75f, -0.75f);
+	b.handleHiseEvent(miss);
+	expect(!b.hasSample() && b.getSampleLoopRange().isEmpty());
+	check(b, 0.0f, 0.0f);
+	check(a, 0.25f, -0.25f);
+	a.setExternalData(ed, 0);
+	check(a, 0.0f, 0.0f);
+}
+
 struct FFTTestGain
 {
 	SN_GET_SELF_AS_OBJECT(FFTTestGain);

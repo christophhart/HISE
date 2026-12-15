@@ -100,7 +100,7 @@ public:
 	enum class ProcessingMode
 	{
 		Inplace,      /**< Transform the input and replace it with the reconstructed signal. */
-		ExternalData, /**< Reserved for playback from an external source. Not yet supported. */
+		ExternalData, /**< Read a RAM-resident audio file or the XYZ sample selected by the last note-on. */
 		Analysis,     /**< Analyse the input without changing or delaying the host audio. */
 		Synthesis     /**< Supply cleared spectra to the processor and render its output instead of the input. */
 	};
@@ -149,8 +149,37 @@ public:
 	/** Returns the prepared audio latency in samples: one FFT length for Inplace, zero otherwise. */
 	int getLatency() const { return mode == ProcessingMode::Inplace ? info.fftSize : 0; }
 
+	/** Selects the one-based XYZ group for the next note-on. Does not advance automatically. */
+	void setRoundRobin(double group) { sample.roundRobin = juce::jmax(1, juce::roundToInt(group)); }
+
+	/** Returns true if an audio file or matching XYZ zone is selected. */
+	bool hasSample() const { return !sample.isEmpty(); }
+
+	/** Returns the selected audio length in samples, not the number of zones in the map. */
+	int getSampleLength() const { return sample.data[0].size(); }
+
+	/** Returns the source rate of the selected sample, or zero when no sample is selected. */
+	double getSampleRate() const { return sourceRate; }
+
+	/** Returns the note-to-root frequency ratio. This never changes the playback speed. */
+	double getSamplePitchFactor() const { return hasSample() ? sample.getPitchFactor() : 1.0; }
+
+	/** Returns the selected file's loop metadata. Playback does not wrap automatically. */
+	juce::Range<int> getSampleLoopRange() const { return { sample.loopRange[0], sample.loopRange[1] }; }
+
+	/** Returns the next audible source position, excluding FFT lookahead. */
+	double getPositionInSamples() const { return position; }
+
+	/** Returns the position as a fraction of the selected sample's length. */
+	double getPosition() const { return hasSample() ? position / getSampleLength() : 0.0; }
+
 protected:
 	PrepareSpecs prepareEngine(PrepareSpecs ps);
+	bool usesExternalData() const { return mode == ProcessingMode::ExternalData; }
+	void selectSample(const HiseEvent& e);
+	void resetSelection();
+	void seek(double samples);
+	snex::ExternalData source;
 	void resetEngine();
 	int transfer(float** data, int offset, int count);
 	bool needsHostInput() const noexcept
@@ -167,6 +196,11 @@ protected:
 
 private:
 	void prepareWindows(int n, int hop);
+	void readSampleWindow(int channel);
+
+	snex::StereoSample sample;
+	double position = 0.0;
+	double sourceRate = 0.0;
 
 	int order = 11;
 	WindowType windowType = WindowType::Hann;
@@ -210,11 +244,57 @@ template <class T> struct fft : public fft_detail::Processor
 	SN_DEFAULT_MOD(T);
 	SN_SELF_AWARE_WRAPPER(fft, T);
 
-	/** Forwards the event if T implements handleHiseEvent(). */
+	/** Assigns audio file slot zero for ExternalData mode. The caller retains ownership
+		and must reassign the data when its storage changes. Single files are available
+		immediately; XYZ maps remain silent until a note-on matches a zone.
+
+		Playback currently advances one source sample per output sample. A mono file
+		feeds both stereo channels. A mono player uses the first channel of the file.
+	*/
+	void setExternalData(const snex::ExternalData& data, int index)
+	{
+		if (index != 0)
+			return;
+
+		source = data;
+		if (usesExternalData())
+		{
+			clearPlayback();
+			resetSelection();
+		}
+	}
+
+	/** In ExternalData mode a note-on selects the first matching key, velocity and
+		round robin group and restarts playback. An unmatched note silences this voice.
+		In other modes events are forwarded to T if it implements handleHiseEvent().
+	*/
 	void handleHiseEvent(HiseEvent& e)
 	{
+		if (usesExternalData())
+		{
+			if (e.isNoteOn())
+			{
+				clearPlayback();
+				selectSample(e);
+			}
+			return;
+		}
+
 		if constexpr (prototypes::check::handleHiseEvent<T>::value)
 			obj.handleHiseEvent(e);
+	}
+
+	/** Seeks within the selected sample. One is the end of the source. */
+	void setPosition(double value) { setPositionInSamples(value * getSampleLength()); }
+
+	/** Restarts from the nearest sample, discarding the previous overlap and phase history. */
+	void setPositionInSamples(double samples)
+	{
+		if (usesExternalData() && hasSample())
+		{
+			clearPlayback();
+			seek(samples);
+		}
 	}
 
 	/** Allocates the transform and prepares T with spectral rather than host dimensions.
@@ -234,6 +314,8 @@ template <class T> struct fft : public fft_detail::Processor
 	void reset()
 	{
 		resetEngine();
+		if (usesExternalData())
+			resetSelection();
 		if constexpr (prototypes::check::reset<T>::value)
 			obj.reset();
 	}
@@ -249,6 +331,43 @@ template <class T> struct fft : public fft_detail::Processor
 			return;
 		}
 
+		if (!usesExternalData())
+			return render(data);
+
+		// The selection only borrows sample memory. Keep the provider's read guard
+		// alive while rendering, and never wait for an in-progress update.
+		if (source.obj != nullptr)
+		{
+			if (auto lock = DataTryReadLock(source); lock && hasSample())
+				return render(data);
+		}
+		else if (hasSample())
+			return render(data);
+
+		for (int c = 0; c < channels; ++c)
+			juce::FloatVectorOperations::clear(data.getRawDataPointers()[c], data.getNumSamples());
+	}
+
+	T obj;
+
+private:
+	void clearPlayback()
+	{
+		// A voice reset normally precedes note-on. Only a seek can have changed
+		// the timeline if no frames have been rendered in between.
+		if (info.frameIndex == 0)
+		{
+			seek(0.0);
+			return;
+		}
+
+		resetEngine();
+		if constexpr (prototypes::check::reset<T>::value)
+			obj.reset();
+	}
+
+	template <class Data> void render(Data& data)
+	{
 		for (int offset = 0; offset < data.getNumSamples();)
 		{
 			if (remaining > 0)
@@ -266,7 +385,5 @@ template <class T> struct fft : public fft_detail::Processor
 			}
 		}
 	}
-
-	T obj;
 };
 }}

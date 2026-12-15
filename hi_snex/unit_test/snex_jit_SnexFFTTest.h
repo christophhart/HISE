@@ -15,6 +15,8 @@ public:
 		testLevels();
 		testAnalysis();
 		testSynthesis();
+		testExternalFile();
+		testXYZSelection();
 	}
 
 private:
@@ -26,5 +28,7 @@ private:
 	void testLevels();
 	void testAnalysis();
 	void testSynthesis();
+	void testExternalFile();
+	void testXYZSelection();
 };
 }
