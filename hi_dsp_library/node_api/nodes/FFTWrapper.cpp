@@ -187,9 +187,7 @@ void PlayerProcessor::setExternalData(const snex::ExternalData& d, int index)
 void PlayerProcessor::resetEngine(bool reconfiguring)
 {
 	Processor::resetEngine();
-	if (reconfiguring)
-		seek(position);
-	else
+	if (!reconfiguring)
 	{
 		position = 0.0;
 		resetSelection();
@@ -336,12 +334,31 @@ int Processor::transfer(float** data, int offset, int count)
 int PlayerProcessor::transfer(float** data, int offset, int count)
 {
 	const int length = Processor::transfer(data, offset, count);
-	position = jmin((double)getSampleLength(), position + length);
+	// Derive the audible cursor from the current hop, not the host block partition.
+	position = inputOrigin + inputStep * (info.hopSize - remaining) / info.hopSize;
 	return length;
 }
 
 void PlayerProcessor::beginFrame()
 {
+	// Anchor all priming frames to the requested audible start. A rate edit
+	// changes the next displacement, not the hop already being drained.
+	if (info.outputPosition <= 0.0)
+	{
+		if (info.frameIndex == 0)
+			inputStep = inputFactor.load() * info.hopSize;
+		inputOrigin = position + (info.outputPosition / info.hopSize) * inputStep;
+	}
+	else
+		inputOrigin += inputStep;
+
+	if (info.outputPosition >= 0.0)
+		inputStep = inputFactor.load() * info.hopSize;
+
+	const double origin = std::round(inputOrigin);
+	info.inputDelta = info.frameIndex == 0 ? 0.0 : origin - info.inputPosition;
+	info.inputPosition = origin;
+
 	for (int c = 0; c < channels; ++c)
 	{
 		readSampleWindow(c);
@@ -404,9 +421,12 @@ void Processor::endFrame()
 	}
 
 	remaining = skip > 0 ? 0 : info.hopSize;
-	info.inputDelta = mode == ProcessingMode::Synthesis ? 0 : info.hopSize;
+	if (needsHostInput())
+	{
+		info.inputDelta = info.hopSize;
+		info.inputPosition += info.inputDelta;
+	}
 	info.outputDelta = info.hopSize;
-	info.inputPosition += info.inputDelta;
 	info.outputPosition += info.outputDelta;
 	++info.frameIndex;
 }

@@ -14,7 +14,7 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - R2 (`574f22b85`): normalised-only player position and ten FFT sizes from 32 to 16384. All 11 focused tests passed.
 - R3 (`bcbaa23f7`): four spectral formats, with native in-place conversions in `FFTHelpers`. All 12 focused tests passed.
 - R4: wrapper and child parameters, synchronous structural edits and nonblocking render fallback. The focused macOS Debug suite now includes 13 cases. Independent hop controls remain part of M1.3b.
-- **Next: M1.3b, independent hops.** The player currently advances one source sample per output sample. Rate conversion, looping, SNEX registration, vector conversion functions and stretching remain future work.
+- M1.3b.1: player input hops implemented, 14 focused tests passed. **Next: variable output hops.** Rate conversion, looping, SNEX registration, vector conversion functions and stretching remain future work.
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -54,7 +54,7 @@ wrap::fft_analyser<T> analyser; // Host audio -> FFT -> T; original audio passes
 wrap::fft_synthesiser<T> synth; // Cleared spectrum -> T -> IFFT -> host audio
 ```
 
-All wrappers register FFTSize, WindowType, Overlap and DataFormat in that order. Only the player adds Position. Child parameters follow at index 4 or 5. Their dynamic callbacks retain their original targets, while compiled connections subtract the wrapper offset. Direct leaf connections via `getWrappedObject()` use local indices.
+All wrappers register FFTSize, WindowType, Overlap and DataFormat in that order. Only the player adds Position and InputHopSize. Child parameters follow at index 4 or 6. Their dynamic callbacks retain their original targets, while compiled connections subtract the wrapper offset. Direct leaf connections via `getWrappedObject()` use local indices.
 
 ```cpp
 wrap::fft_player<SpectralProcessor> obj;
@@ -122,6 +122,8 @@ JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyqui
 - `setPosition()` atomically publishes a clamped seek. The voice applies the latest request before rendering, discarding queued frames but retaining the selection. Structural changes preserve the audible position. Initial synthesis is synchronous on the first render (not reset). Out-of-range windows are zero-padded.
 
 ### M1.3b/c - Independent hops and playback behaviour
+
+- `fft_player::setInputHopSize(factor)` accepts [-4, 4], default 1. Changes affect the next frame's outgoing hop. Double-precision analysis origins are rounded only for reading and FFTInfo. A frozen origin repeats the same source window, and reverse moves origins backwards without reversing samples inside each window. Neither is a finished musical algorithm. The cursor interpolates within each committed hop independently of host block boundaries.
 
 - Source is read-only and RAM resident. Follow existing `ExternalData` ownership, replacement and data-access rules. Validate empty/missing sources, channel mapping, bounds, sample-rate mismatch and source lifetime. Do not copy the whole file per voice or retain invalid pointers. Start with a defined equal-rate policy if conversion is deferred.
 - Treat incoming host samples as output storage only. Read N source samples directly into the time workspace while multiplying by the window. No external-to-host copy and no redundant input ring. Handle negative/past-end positions by explicit padding, then add loop-split reads. Reset clears all queued output and phase history before a voice starts. Defer expensive priming until rendering so start parameters can be applied first.

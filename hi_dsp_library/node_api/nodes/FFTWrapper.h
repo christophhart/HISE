@@ -228,7 +228,18 @@ struct PlayerProcessor : public Processor, public scriptnode::data::base
 
 		const auto target = pendingPosition.load();
 		const auto length = getSampleLength();
-		return (target >= 0.0 ? std::round(target * length) : position) / length;
+		const auto cursor = target >= 0.0 ? std::round(target * length) : position;
+		return juce::jlimit(0.0, 1.0, cursor / length);
+	}
+
+	/** Sets the analysis hop as a multiple of the nominal hop, sampled per frame.
+		One advances normally, zero freezes the window and negative values move its
+		origin backwards. Samples within each window are always read forwards.
+	*/
+	void setInputHopSize(double factor)
+	{
+		if (std::isfinite(factor))
+			inputFactor.store(juce::jlimit(-4.0, 4.0, factor));
 	}
 
 	/** Requests a normalised seek on the next render (0 = start, 1 = end). */
@@ -254,7 +265,8 @@ private:
 	void clearPlayback();
 	void seek(double samples);
 	void readSampleWindow(int channel);
-	std::atomic<double> pendingPosition { -1.0 };
+	std::atomic<double> pendingPosition { -1.0 }, inputFactor { 1.0 };
+	double inputOrigin = 0.0, inputStep = 0.0;
 	CurrentSample sample;
 	double position = 0.0;
 };
@@ -293,8 +305,8 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 	SN_DEFAULT_MOD(T);
 	SN_SELF_AWARE_WRAPPER(fft_base, T);
 
-	enum class Parameters { FFTSize, WindowType, Overlap, DataFormat, Position };
-	static constexpr int childOffset = (int)Parameters::Position + (Mode == ProcessingMode::ExternalData ? 1 : 0);
+	enum class Parameters { FFTSize, WindowType, Overlap, DataFormat, Position, InputHopSize };
+	static constexpr int childOffset = (int)Parameters::Position + (Mode == ProcessingMode::ExternalData ? 2 : 0);
 
 	/** Compiled connections use the same indices as the dynamic parameter list. */
 	template <int P> void setParameter(double value)
@@ -303,7 +315,9 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 		else if constexpr (P == (int)Parameters::WindowType) this->setWindowType(value);
 		else if constexpr (P == (int)Parameters::Overlap) this->setOverlap(value);
 		else if constexpr (P == (int)Parameters::DataFormat) this->setDataFormat(value);
-		else if constexpr (P < childOffset) this->setPosition(value);
+		else if constexpr (Mode == ProcessingMode::ExternalData && P == (int)Parameters::Position)
+			this->setPosition(value);
+		else if constexpr (P < childOffset) this->setInputHopSize(value);
 		else
 		{
 			using Target = typename T::ObjectType;
@@ -351,6 +365,11 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 			parameter::data pos("Position", { 0.0, 1.0 });
 			pos.setParameterCallbackWithIndex<fft_base, (int)Parameters::Position>(this);
 			list.add(pos);
+
+			parameter::data inputHop("InputHopSize", { -4.0, 4.0 });
+			inputHop.setParameterCallbackWithIndex<fft_base, (int)Parameters::InputHopSize>(this);
+			inputHop.setDefaultValue(1.0);
+			list.add(inputHop);
 		}
 
 		if constexpr (prototypes::check::createParameters<T>::value)

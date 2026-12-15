@@ -121,7 +121,7 @@ void SnexFFTTest::testExternalFile()
 	check(1, 67);
 	scriptnode::ParameterDataList params;
 	node.createParameters(params);
-	expectEquals(params.size(), 5);
+	expectEquals(params.size(), 6);
 	expectEquals(params[4].info.getId(), juce::String("Position"));
 	const int rendered = node.getWrappedObject().frames;
 	params.getReference(4).callback.call(0.5);
@@ -145,6 +145,86 @@ void SnexFFTTest::testExternalFile()
 	expect(player.getUIPointer() == nullptr);
 	expect(file.isEmpty());
 	check(202, 64);
+}
+
+/** Setup: A 64-point rectangular window over a ramp with a 16-sample nominal hop.
+ *  Scenario: Play fractional, frozen and reverse origins, seeking between runs and editing mid-hop.
+ *  Expected: Frame deltas follow rounded absolute origins, DC follows the source and cursor timing is stable.
+ */
+void SnexFFTTest::testInputHops()
+{
+	if (!shouldRunTest("input-hops"))
+		return;
+
+	struct Probe
+	{
+		Types::FFTInfo info;
+		bool valid = true;
+		double factor = 1.0;
+		void setFFTInfo(const Types::FFTInfo& frame) { info = frame; }
+		void process(Types::ProcessDataDyn& data)
+		{
+			const double output = (info.frameIndex - 3) * 16.0;
+			// The final run freezes after 64 full blocks and one more hop.
+			const auto expected = [&](double t)
+			{
+				if (factor == 1.25)
+					t = juce::jmin(t, 64.0 * 257.0 + 16.0);
+				return std::round(32768.0 + t * factor);
+			};
+			const double origin = expected(output);
+			const double previous = expected(output - 16.0);
+			valid &= info.outputPosition == output && info.inputPosition == origin;
+			valid &= info.inputDelta == (info.frameIndex == 0 ? 0.0 : origin - previous);
+			valid &= std::abs(data[0][0] - (origin + 31.5) / 65536.0) < 1.0e-6;
+		}
+	};
+
+	hise::MultiChannelAudioBuffer source;
+	juce::AudioBuffer<float> audio(1, 65536);
+	for (int i = 0; i < 65536; ++i)
+		audio.setSample(0, i, i / 65536.0f);
+	source.loadBuffer(audio, 48000.0, {});
+	scriptnode::wrap::fft_player<FFTTestNode<Probe>> node;
+	{
+		hise::SimpleReadWriteLock::ScopedWriteLock write(source.getDataLock());
+		node.setExternalData(ExternalData(&source, 0), 0);
+	}
+	node.setFFTSize(decltype(node)::FFTSize::S64);
+	node.setWindowType(0);
+	node.prepare({ 48000.0, 257, 1 });
+	scriptnode::ParameterDataList params;
+	node.createParameters(params);
+	auto& hop = params.getReference(5);
+	expect(hop.info.getId() == "InputHopSize" && hop.info.defaultValue == 1.0);
+	auto& probe = node.getWrappedObject();
+	auto render = [&](int n)
+	{
+		float samples[257] = {};
+		float* ptr = samples;
+		Types::ProcessData<1> data(&ptr, n);
+		node.process(data);
+	};
+	for (double factor : { 0.93, 0.0, -0.75, 1.25 })
+	{
+		probe.factor = factor;
+		hop.callback.call(factor);
+		node.setPosition(0.5);
+		for (int i = 0; i < 64; ++i)
+			render(257);
+		expect(probe.valid);
+		expectWithinAbsoluteError<double>(node.getPosition(), 0.5 + 64 * 257 * factor / 65536.0, 1.0e-10);
+	}
+	render(1);
+	const auto start = node.getPosition();
+	node.setInputHopSize(0.0);
+	render(15);
+	expectEquals(node.getPosition(), start + 15.0 * 1.25 / 65536.0);
+	const auto frozen = node.getPosition();
+	render(257);
+	expectEquals(node.getPosition(), frozen);
+	expectEquals(probe.info.inputDelta, 0.0);
+	expect(probe.valid);
 }
 
 /** Setup: Two voices share XYZ items with differing lengths, channel counts, roots and rates.
@@ -382,7 +462,7 @@ void SnexFFTTest::testWrapperAccess()
 	forwarded.call(0.625);
 	expectEquals(node.getWrappedObject().gain, 0.625f);
 	scriptnode::wrap::fft_player<FFTTestGain> player;
-	player.setParameter<5>(0.375);
+	player.setParameter<6>(0.375);
 	expectEquals(player.getWrappedObject().gain, 0.375f);
 
 	scriptnode::parameter::plain<FFTTestGain, 0> gain;
