@@ -382,6 +382,16 @@ private:
 	CurrentSample sample;
 	double position = 0.0;
 };
+
+/** Parameter indices shared by native wrappers and SNEX registration, independent of the child. */
+template <Processor::ProcessingMode Mode> struct ParameterLayout
+{
+	enum class Parameters
+	{
+		FFTSize, WindowType, Overlap, DataFormat, Position, InputHopSize,
+		OutputHopSize = Mode == Processor::ProcessingMode::ExternalData ? 6 : 4, LoopEnabled = 7, PositionMode
+	};
+};
 }
 
 /** Runs a scriptnode processor in the frequency domain.
@@ -418,11 +428,7 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 	SN_SELF_AWARE_WRAPPER(fft_base, T);
 
 	static constexpr bool hasOutputHop = Mode == ProcessingMode::ExternalData || Mode == ProcessingMode::Synthesis;
-	enum class Parameters
-	{
-		FFTSize, WindowType, Overlap, DataFormat, Position, InputHopSize,
-		OutputHopSize = Mode == ProcessingMode::ExternalData ? 6 : 4, LoopEnabled = 7, PositionMode
-	};
+	using Parameters = typename fft_detail::ParameterLayout<Mode>::Parameters;
 	static constexpr int childOffset = Mode == ProcessingMode::ExternalData ? (int)Parameters::PositionMode + 1
 		: (int)Parameters::OutputHopSize + (hasOutputHop ? 1 : 0);
 
@@ -435,6 +441,18 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 	{
 		if (std::isfinite(factor))
 			this->outputFactor.store(juce::jlimit(0.25, 4.0, factor));
+	}
+
+	/** Accepts scoped parameter IDs without casting. FFTSize values are indices, not sample counts. */
+	template <Parameters P> void setParameter(double value)
+	{
+		setParameter<static_cast<int>(P)>(value);
+	}
+
+	template <Parameters P> void setParameter(typename Engine::FFTSize size)
+	{
+		static_assert(P == Parameters::FFTSize, "FFTSize values require the FFTSize parameter");
+		this->setFFTSize(size);
 	}
 
 	/** Compiled connections use the same indices as the dynamic parameter list. */

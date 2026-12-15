@@ -49,12 +49,12 @@ static ComplexType::Ptr registerState(Compiler& c)
 	return c.registerExternalComplexType(st);
 }
 
-static FunctionData parameterFunction(StructType* st)
+template <ID ValueType> static FunctionData parameterFunction(StructType* st)
 {
 	FunctionData f;
 	f.id = st->id.getChildId("setParameter");
 	f.returnType = ID::Void;
-	f.addArgs("value", TypeInfo(ID::Double));
+	f.addArgs("value", TypeInfo(ValueType));
 	f.templateParameters.add(TemplateParameter(f.id.getChildId("P"), 0, false));
 	f.inliner = Inliner::createHighLevelInliner(f.id, [](InlineData* b)
 	{
@@ -63,12 +63,38 @@ static FunctionData parameterFunction(StructType* st)
 			return Result::fail("Negative FFT parameter index");
 		cppgen::Base code;
 		if (index < childOffset)
-			code << "this->" << setters[index] << "(value);";
+			code << "this->" << setters[index];
 		else
-			code << "this->obj.setParameter<" << String(index - childOffset) << ">(value);";
+			code << "this->obj.setParameter<" << String(index - childOffset) << ">";
+		code << (ValueType == ID::Integer ? "((double)value);" : "(value);");
 		return SyntaxTreeInlineParser(b, { "value" }, code).flush();
 	});
 	return f;
+}
+
+static void registerEnums(NamespaceHandler& nh, const NamespacedIdentifier& wrapper)
+{
+	using P = scriptnode::wrap::fft_detail::ParameterLayout<State::ProcessingMode::Inplace>::Parameters;
+	using Size = State::FFTSize;
+	NamespaceHandler::ScopedNamespaceSetter parent(nh, wrapper);
+	auto addEnum = [&](Identifier name, std::initializer_list<std::pair<Identifier, int>> values)
+	{
+		auto id = wrapper.getChildId(name);
+		nh.addSymbol(id, TypeInfo(ID::Integer), NamespaceHandler::Enum, {});
+		NamespaceHandler::ScopedNamespaceSetter scope(nh, id);
+		for (auto& v : values)
+		{
+			auto key = id.getChildId(v.first);
+			nh.addSymbol(key, TypeInfo(ID::Integer), NamespaceHandler::EnumValue, {});
+			nh.addConstant(key, v.second);
+		}
+	};
+	addEnum("Parameters", { { "FFTSize", (int)P::FFTSize }, { "WindowType", (int)P::WindowType },
+	                        { "Overlap", (int)P::Overlap }, { "DataFormat", (int)P::DataFormat } });
+	addEnum("FFTSize", { { "S32", (int)Size::S32 }, { "S64", (int)Size::S64 }, { "S128", (int)Size::S128 },
+	                     { "S256", (int)Size::S256 }, { "S512", (int)Size::S512 }, { "S1024", (int)Size::S1024 },
+	                     { "S2048", (int)Size::S2048 }, { "S4096", (int)Size::S4096 },
+	                     { "S8192", (int)Size::S8192 }, { "S16384", (int)Size::S16384 } });
 }
 
 static void registerFFT(Compiler& c)
@@ -87,7 +113,8 @@ static void registerFFT(Compiler& c)
 	});
 	fft.addFunction(WrapBuilder::createGetObjectFunction);
 	fft.addFunction(WrapBuilder::createGetWrappedObjectFunction);
-	fft.addFunction(parameterFunction);
+	fft.addFunction(parameterFunction<ID::Double>);
+	fft.addFunction(parameterFunction<ID::Integer>);
 	auto addControl = [&fft](const char* name, bool setter)
 	{
 		fft.addFunction([name, setter](StructType* st)
@@ -121,5 +148,6 @@ static void registerFFT(Compiler& c)
 	for (auto name : { "getFFTSize", "getHopSize", "getLatency" })
 		addControl(name, false);
 	fft.flush();
+	registerEnums(c.getNamespaceHandler(), WrapBuilder::getWrapId("fft"));
 }
 }}}

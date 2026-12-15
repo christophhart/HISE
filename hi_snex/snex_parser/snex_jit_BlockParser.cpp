@@ -1559,6 +1559,11 @@ BlockParser::ExprPtr BlockParser::parseReference(bool mustBeResolvedAtCompileTim
 		{
 			match(JitTokens::double_colon);
 			auto memberId = staticType->id.getChildId(parseIdentifier());
+			// A type alias can qualify a nested enum, e.g. Node::Parameters::Gain.
+			if (compiler->namespaceHandler.getSymbolType(memberId) == NamespaceHandler::Enum
+			    && matchIf(JitTokens::double_colon))
+				memberId = memberId.getChildId(parseIdentifier());
+
 			auto value = compiler->namespaceHandler.getConstantValue(memberId);
 
 			if (!value.isVoid())

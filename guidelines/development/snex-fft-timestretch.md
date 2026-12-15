@@ -34,7 +34,7 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M3.2 (`e2271fb59`): native FFTInfo registration and six syntax-tree inliners. All 24 focused macOS Debug cases passed separately with interpreter and JIT.
 - M3.3a (`847575719`): native root lifetime verification and fix. All 25 focused macOS Debug cases passed separately with interpreter and JIT.
 - M3.3a.2 (`8f7c68756`): reject value copies of opaque native owners. All 26 focused macOS Debug cases passed separately with interpreter and JIT. After the interpreter borrowing fix (`b49036aa3`), the maintainer confirmed 922 macOS Release tests passed.
-- M3.3b.1: inline `wrap::fft<T>` registration and configuration. All 27 focused macOS Debug cases passed separately with interpreter and JIT. **Next: M3.3b.2, processing bridge and optional callback detection.**
+- M3.3b.1 (`b3aa3d355`): inline `wrap::fft<T>` registration and configuration. Follow-up: named `Parameters` and `FFTSize` values in C++ and SNEX. All 27 focused macOS Debug cases passed separately with interpreter and JIT. **Next: M3.3b.2, processing bridge and optional callback detection.**
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -73,6 +73,15 @@ wrap::fft_player<T> player;     // RAM source -> FFT -> T -> IFFT -> host audio
 wrap::fft_analyser<T> analyser; // Host audio -> FFT -> T; original audio passes through
 wrap::fft_synthesiser<T> synth; // Cleared spectrum -> T -> IFFT -> host audio
 ```
+
+C++ and SNEX accept scoped parameter IDs through a wrapper alias. For example, with `using FFTProcessor = wrap::fft<SpectralProcessor>;` and `FFTProcessor obj;`:
+
+```cpp
+obj.setParameter<FFTProcessor::Parameters::FFTSize>(FFTProcessor::FFTSize::S1024);
+obj.setParameter<FFTProcessor::Parameters::Overlap>(0.75);
+```
+
+The first argument selects the parameter at compile time. The size value is still an index (`S1024` is 5), not the sample count 1024. Numeric parameter IDs remain valid for generated connections.
 
 All wrappers register FFTSize, WindowType, Overlap and DataFormat in that order. The player adds Position, InputHopSize, OutputHopSize, LoopEnabled and PositionMode. The synthesiser adds OutputHopSize only. Child parameters start at index 9 for players, 5 for synthesisers and 4 otherwise. Their dynamic callbacks retain their original targets, while compiled connections subtract the wrapper offset. Direct leaf connections via `getWrappedObject()` use local indices.
 

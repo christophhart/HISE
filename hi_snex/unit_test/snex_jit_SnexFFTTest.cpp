@@ -175,7 +175,8 @@ void SnexFFTTest::testSnexFFTWrapper()
 			template <int P> void setParameter(double value) { if (P == 12) gain = value; }
 			double getGain() { return gain; }
 		};
-		wrap::fft<SpectralProcessor> node;
+		using FFTProcessor = wrap::fft<SpectralProcessor>;
+		FFTProcessor node;
 		wrap::fft<SpectralProcessor> other;
 	)";
 	for (bool copy : { false, true })
@@ -201,6 +202,14 @@ void SnexFFTTest::testSnexFFTWrapper()
 				node.setWindowType(3.0);
 				node.setOverlap(0.5);
 				node.setDataFormat(0.0);
+				return node.getFFTSize() + node.getHopSize();
+			}
+			int named()
+			{
+				node.setParameter<FFTProcessor::Parameters::FFTSize>(FFTProcessor::FFTSize::S1024);
+				node.setParameter<FFTProcessor::Parameters::WindowType>(3.0);
+				node.setParameter<FFTProcessor::Parameters::Overlap>(0.5);
+				node.setParameter<FFTProcessor::Parameters::DataFormat>(0.0);
 				return node.getFFTSize() + node.getHopSize();
 			}
 			int indexed(int size)
@@ -230,6 +239,7 @@ void SnexFFTTest::testSnexFFTWrapper()
 		expectEquals(obj["defaults"].call<int>(), 2560);
 		expectEquals(obj["setup"].call<int>(1), 96);
 		expectEquals(obj["indexed"].call<int>(2), 160);
+		expectEquals(obj["named"].call<int>(), 1536);
 		expect(obj["direct"].call<double>(0.25) == 0.25);
 		expect(obj["forward"].call<double>(0.75) == 0.75);
 		expect(obj["untouched"].call<double>() == 1.0);
@@ -1691,6 +1701,10 @@ void SnexFFTTest::testWrapperAccess()
 	static_assert(std::is_same_v<Wrapper::ObjectType, Wrapper>);
 	static_assert(std::is_same_v<Wrapper::WrappedObjectType, FFTTestGain>);
 	Wrapper node;
+	node.setParameter<Wrapper::Parameters::FFTSize>(Wrapper::FFTSize::S1024);
+	node.setParameter<Wrapper::Parameters::Overlap>(0.75);
+	expectEquals(node.getFFTSize(), 1024);
+	expectEquals(node.getHopSize(), 256);
 	node.getObject().setDataFormat(Wrapper::DataFormat::Complex);
 	node.getObject().setFFTSize(Wrapper::FFTSize::S128);
 	node.getWrappedObject().setGain(0.75);
