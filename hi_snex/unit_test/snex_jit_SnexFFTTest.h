@@ -14,6 +14,7 @@ public:
 		testFallback();
 		testInplace();
 		testLevels();
+		testFormats();
 		testAnalysis();
 		testSynthesis();
 		testExternalFile();
@@ -28,6 +29,7 @@ private:
 	void testFallback();
 	void testInplace();
 	void testLevels();
+	void testFormats();
 	void testAnalysis();
 	void testSynthesis();
 	void testExternalFile();

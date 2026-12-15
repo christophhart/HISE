@@ -2494,6 +2494,12 @@ struct FFTHelpers
     
     static void applyWindow(WindowType t, float* d, int size, bool normalise=true);
     
+	/** Converts two separate planes in place to linear magnitude and phase in radians. */
+	static void complexToMagPhase(float* real, float* imag, int numBins) noexcept;
+
+	/** Converts linear magnitude and phase in radians to separate real and imaginary planes in place. */
+	static void magPhaseToComplex(float* magnitude, float* phase, int numBins) noexcept;
+
 	static float getFreqForLogX(float xPos, float width);
 
 	static float getPixelValueForLogXAxis(float freq, float width);

@@ -125,14 +125,20 @@ public:
 	*/
 	void setOverlap(double value) { overlap = juce::jlimit(0.0, 0.99, value); }
 
-	/** Selects amplitude-normalised bins (1.0, the default) or raw DFT coefficients (0.0).
+	/** Bit 0 selects polar coordinates, bit 1 selects amplitude normalisation. */
+	enum class DataFormat { Complex, MagPhase, NormalisedComplex, NormalisedMagPhase };
+
+	/** Selects the spectral representation. The default is NormalisedMagPhase.
 
 		With normalisation enabled, a bin-centred sinusoid of unit peak amplitude
 		has a magnitude of approximately one, independent of the window gain. DC
 		and Nyquist use single-sided endpoint scaling. This does not clip the bins
 		or change the gain of an unmodified Inplace signal.
 	*/
-	void setNormalise(double value) { normalise = value >= 0.5; }
+	void setDataFormat(DataFormat format) { setDataFormat(static_cast<double>(format)); }
+
+	/** Accepts an integer DataFormat index from a parameter callback. */
+	void setDataFormat(double index);
 
 	/** Returns the requested transform length in samples, not the parameter index. */
 	int getFFTSize() const { return 1 << order; }
@@ -204,9 +210,10 @@ private:
 	int order = firstOrder + (int)defaultSize;
 	WindowType windowType = WindowType::Hann;
 	double overlap = 0.75;
-	bool normalise = true;
+	DataFormat requestedFormat = DataFormat::NormalisedMagPhase;
 	const ProcessingMode mode;
-	bool scaleEndpoints = false;
+	bool normalise = true;
+	bool polar = true;
 	int head = 0;
 	juce::AudioBuffer<float> input, output;
 	juce::HeapBlock<float> analysis, synthesis;
@@ -216,9 +223,10 @@ private:
 /** Runs a scriptnode processor in the frequency domain.
 
 	T receives a ProcessDataDyn containing one pair of channels per audio channel.
-	For channel c, data[2*c] holds the real part and data[2*c + 1] the imaginary
-	part. Each has N / 2 + 1 bins, from DC to Nyquist. Modify these buffers in
-	place and do not retain them after the callback.
+	By default data[2*c] holds normalised magnitude and data[2*c + 1] phase in
+	radians. In complex formats these planes hold the real and imaginary parts.
+	Each has N / 2 + 1 bins, from DC to Nyquist. Modify these buffers in place
+	and do not retain them after the callback.
 
 	If T implements setFFTInfo(const FFTInfo&), it is called immediately before
 	each spectral process() call. Copy any fields you need during that callback.

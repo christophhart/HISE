@@ -52,6 +52,14 @@ void Processor::setFFTSize(double index)
 		Error::throwError(Error::IllegalBlockSize);
 }
 
+void Processor::setDataFormat(double index)
+{
+	if (index >= 0 && index <= (int)DataFormat::NormalisedMagPhase && index == std::floor(index))
+		requestedFormat = static_cast<DataFormat>((int)index);
+	else
+		Error::throwError(Error::IllegalBlockSize);
+}
+
 void Processor::setWindowType(double value)
 {
 	if (value >= 0 && value < WindowType::numWindowType && value == std::floor(value))
@@ -68,7 +76,8 @@ PrepareSpecs Processor::prepareEngine(PrepareSpecs ps)
 	if (usesExternalData() && ps.numChannels > 2)
 		Error::throwError(Error::ChannelMismatch, 2, ps.numChannels);
 
-	scaleEndpoints = normalise;
+	normalise = ((int)requestedFormat & 2) != 0;
+	polar = ((int)requestedFormat & 1) != 0;
 	const int n = getFFTSize();
 	const int hop = getHopSize();
 	prepareWindows(n, hop);
@@ -253,11 +262,13 @@ void Processor::beginFrame()
 				FloatVectorOperations::multiply(transform.time() + first, src, analysis.getData() + first, head);
 		}
 		transform.forward(c);
-		if (scaleEndpoints)
+		if (normalise)
 		{
 			transform.real(c)[0] *= 0.5f;
 			transform.real(c)[info.numBins - 1] *= 0.5f;
 		}
+		if (polar)
+			FFTHelpers::complexToMagPhase(transform.real(c), transform.imag(c), info.numBins);
 	}
 }
 
@@ -268,7 +279,9 @@ void Processor::endFrame()
 	const int first = info.fftSize - head - skip;
 	for (int c = 0; c < output.getNumChannels(); ++c)
 	{
-		if (scaleEndpoints)
+		if (polar)
+			FFTHelpers::magPhaseToComplex(transform.real(c), transform.imag(c), info.numBins);
+		if (normalise)
 		{
 			transform.real(c)[0] *= 2.0f;
 			transform.real(c)[info.numBins - 1] *= 2.0f;

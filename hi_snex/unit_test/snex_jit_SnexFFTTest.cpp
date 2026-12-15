@@ -263,6 +263,7 @@ void SnexFFTTest::testWrapperAccess()
 	static_assert(std::is_same_v<Wrapper::ObjectType, Wrapper>);
 	static_assert(std::is_same_v<Wrapper::WrappedObjectType, FFTTestGain>);
 	Wrapper node;
+	node.getObject().setDataFormat(Wrapper::DataFormat::Complex);
 	node.getObject().setFFTSize(Wrapper::FFTSize::S128);
 	node.getWrappedObject().setGain(0.75);
 	const auto& view = node;
@@ -306,6 +307,7 @@ void SnexFFTTest::testAnalysis()
 
 	scriptnode::wrap::fft_analyser<FFTTestNode<Analyse>> node;
 	auto& analyser = node.getWrappedObject();
+	node.setDataFormat(decltype(node)::DataFormat::NormalisedComplex);
 	node.setFFTSize(decltype(node)::FFTSize::S256);
 	for (double overlap : { 0.0, 0.75 })
 	{
@@ -385,7 +387,8 @@ void SnexFFTTest::testSynthesis()
 		node.setOverlap(overlap);
 		for (bool normalise : { true, false })
 		{
-			node.setNormalise(normalise);
+			using Format = decltype(node)::DataFormat;
+			node.setDataFormat(normalise ? Format::NormalisedComplex : Format::Complex);
 			synth.normalised = normalise;
 			node.prepare({ 48000.0, 513, 2 });
 			expectEquals(node.getLatency(), 0);
@@ -568,7 +571,8 @@ void SnexFFTTest::testInplace()
 	node.setFFTSize(decltype(node)::FFTSize::S256);
 	for (bool normalise : { true, false })
 	{
-		node.setNormalise(normalise);
+		using Format = decltype(node)::DataFormat;
+		node.setDataFormat(normalise ? Format::NormalisedComplex : Format::Complex);
 		for (double overlap : { 0.75, 0.61, 0.0 })
 		{
 			node.setWindowType(overlap == 0.0 ? 0 : 3);
@@ -646,7 +650,8 @@ void SnexFFTTest::testLevels()
 			node.setWindowType(window);
 			for (bool normalise : { true, false })
 			{
-				node.setNormalise(normalise);
+				using Format = decltype(node)::DataFormat;
+				node.setDataFormat(normalise ? Format::NormalisedComplex : Format::Complex);
 				node.prepare({ 48000.0, n, 1 });
 				node.reset();
 				juce::AudioBuffer<float> signal(1, n);
@@ -667,6 +672,63 @@ void SnexFFTTest::testLevels()
 				expectWithinAbsoluteError<float>(probe.tone / scale, normalise ? 0.5f : 0.25f, 0.0001f);
 			}
 		}
+	}
+}
+
+/** Setup: A sine plus negative DC and Nyquist, rectangular 64-point frames.
+ *  Scenario: Inspect and attenuate bins in all formats, starting with the implicit default.
+ *  Expected: Correct phase sign, endpoint scaling and reconstruction without scaling angles.
+ */
+void SnexFFTTest::testFormats()
+{
+	if (!shouldRunTest("data-formats"))
+		return;
+
+	struct Gain
+	{
+		bool polar = true;
+		float x = 0, y = 0, dc = 0, nyquist = 0;
+		void process(Types::ProcessDataDyn& d)
+		{
+			x = d[0][5];
+			y = d[1][5];
+			dc = d[0][0];
+			nyquist = d[0][32];
+			d[0] *= 0.5f;
+			if (!polar)
+				d[1] *= 0.5f;
+		}
+	};
+
+	for (int index : { 3, 0, 1, 2 })
+	{
+		scriptnode::wrap::fft<FFTTestNode<Gain>> node;
+		node.setFFTSize(decltype(node)::FFTSize::S64);
+		node.setOverlap(0.0);
+		node.setWindowType(0.0);
+		if (index != 3)
+			node.setDataFormat(index);
+		auto& gain = node.getWrappedObject();
+		gain.polar = index == 1 || index == 3;
+		node.prepare({ 48000.0, 64, 1 });
+		float samples[64], reference[64];
+		float* ptr = samples;
+		for (int i = 0; i < 64; ++i)
+		{
+			const float tone = 0.5f * (float)std::sin(juce::MathConstants<double>::twoPi * 5 * i / 64);
+			reference[i] = samples[i] = tone - 0.25f + ((i & 1) ? 0.125f : -0.125f);
+		}
+		Types::ProcessDataDyn data(&ptr, 64, 1);
+		node.process(data);
+		const float scale = index >= 2 ? 1.0f : 64.0f;
+		const float tone = index >= 2 ? 0.5f : 16.0f;
+		expectWithinAbsoluteError<float>(gain.dc, scale * (gain.polar ? 0.25f : -0.25f), 1.0e-5f);
+		expectWithinAbsoluteError<float>(gain.nyquist, scale * (gain.polar ? 0.125f : -0.125f), 1.0e-5f);
+		expectWithinAbsoluteError<float>(gain.x, gain.polar ? tone : 0.0f, 1.0e-5f);
+		expectWithinAbsoluteError<float>(gain.y, gain.polar ? -juce::MathConstants<float>::halfPi : -tone, 1.0e-5f);
+		node.process(data);
+		for (int i = 0; i < 64; ++i)
+			expectWithinAbsoluteError<float>(samples[i], reference[i] * 0.5f, 1.0e-6f);
 	}
 }
 }
