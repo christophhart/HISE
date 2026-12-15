@@ -81,19 +81,32 @@ PrepareSpecs Processor::prepareEngine(PrepareSpecs ps)
 	channels = 0;
 	if (ps.numChannels < 1 || ps.numChannels > NUM_MAX_CHANNELS / 2)
 		Error::throwError(Error::ChannelMismatch, NUM_MAX_CHANNELS / 2, ps.numChannels);
-	if (requestedMode != ProcessingMode::Inplace)
+	if (requestedMode != ProcessingMode::Inplace && requestedMode != ProcessingMode::Analysis
+		&& requestedMode != ProcessingMode::Synthesis)
 		Error::throwError(Error::IllegalBlockSize);
 
 	mode = requestedMode;
 	scaleEndpoints = normalise;
 	const int n = getFFTSize();
 	const int hop = getHopSize();
+	prepareWindows(n, hop);
+	transform.prepare(order, ps.numChannels);
+	channels = ps.numChannels;
+	input.setSize(needsHostInput() ? channels : 0, n);
+	output.setSize(mode == ProcessingMode::Analysis ? 0 : channels, n);
+	info = { n, transform.getNumBins(), hop, 0, ps.sampleRate };
+	resetEngine();
+	return ps.withNumChannels(channels * 2).withBlockSize(info.numBins, true);
+}
+
+void Processor::prepareWindows(int n, int hop)
+{
+	const bool generator = mode == ProcessingMode::Synthesis;
 	analysis.allocate(n, false);
-	synthesis.allocate(n, false);
 	FloatVectorOperations::fill(analysis, 1.0f, n);
 	FFTHelpers::applyWindow(windowType, analysis, n, false);
 
-	if (normalise)
+	if (normalise && !generator)
 	{
 		double sum = 0.0;
 		for (int i = 0; i < n; ++i)
@@ -101,26 +114,30 @@ PrepareSpecs Processor::prepareEngine(PrepareSpecs ps)
 		FloatVectorOperations::multiply(analysis, (float)(2.0 / sum), n);
 	}
 
-	// Sum by hop residue, not by N/hop: the final overlap can be partial.
+	if (mode == ProcessingMode::Analysis)
+	{
+		synthesis.free();
+		return;
+	}
+
+	// Generated spectra have no analysis taper. Sum one window, not its square,
+	// and undo the normalised single-sided bin convention before overlap-add.
+	synthesis.allocate(n, false);
 	const auto peak = FloatVectorOperations::findMaximum(analysis, n);
+	const double minWeight = generator ? 1.0e-4 * peak : 1.0e-8 * peak * peak;
+	const double gain = generator && normalise ? n * 0.5 : 1.0;
+
+	// Sum by hop residue, not by N/hop: the final overlap can be partial.
 	for (int r = 0; r < hop; ++r)
 	{
 		double weight = 0.0;
 		for (int i = r; i < n; i += hop)
-			weight += (double)analysis[i] * analysis[i];
-		if (weight <= 1.0e-8 * peak * peak)
+			weight += generator ? analysis[i] : (double)analysis[i] * analysis[i];
+		if (std::abs(weight) <= minWeight)
 			Error::throwError(Error::IllegalBlockSize, n, hop);
 		for (int i = r; i < n; i += hop)
-			synthesis[i] = (float)(analysis[i] / weight);
+			synthesis[i] = (float)(gain * analysis[i] / weight);
 	}
-
-	transform.prepare(order, ps.numChannels);
-	channels = ps.numChannels;
-	input.setSize(channels, n);
-	output.setSize(channels, n);
-	info = { n, transform.getNumBins(), hop, 0, ps.sampleRate };
-	resetEngine();
-	return ps.withNumChannels(channels * 2).withBlockSize(info.numBins, true);
 }
 
 void Processor::resetEngine()
@@ -133,7 +150,10 @@ void Processor::resetEngine()
 	head = 0;
 	// Include each negative-origin window that contributes to sample zero.
 	remaining = 1 + (info.fftSize - 1) % info.hopSize;
-	info.inputPosition = info.outputPosition = remaining - info.fftSize;
+	info.outputPosition = remaining - info.fftSize;
+	info.inputPosition = needsHostInput() ? info.outputPosition : 0.0;
+	if (!needsHostInput())
+		remaining = 0;
 	info.inputDelta = info.outputDelta = 0.0;
 	info.frameIndex = 0;
 }
@@ -144,7 +164,10 @@ int Processor::transfer(float** data, int offset, int count)
 	for (int c = 0; c < channels; ++c)
 	{
 		auto* host = data[c] + offset;
-		FloatVectorOperations::copy(input.getWritePointer(c, head), host, length);
+		if (needsHostInput())
+			FloatVectorOperations::copy(input.getWritePointer(c, head), host, length);
+		if (mode == ProcessingMode::Analysis)
+			continue;
 		auto* out = output.getWritePointer(c, head);
 		FloatVectorOperations::copy(host, out, length);
 		FloatVectorOperations::clear(out, length);
@@ -161,6 +184,13 @@ void Processor::beginFrame()
 	const int first = info.fftSize - head;
 	for (int c = 0; c < channels; ++c)
 	{
+		if (mode == ProcessingMode::Synthesis)
+		{
+			FloatVectorOperations::clear(transform.real(c), info.numBins);
+			FloatVectorOperations::clear(transform.imag(c), info.numBins);
+			continue;
+		}
+
 		auto* src = input.getReadPointer(c);
 		FloatVectorOperations::multiply(transform.time(), src + head, analysis, first);
 		if (head > 0)
@@ -176,8 +206,10 @@ void Processor::beginFrame()
 
 void Processor::endFrame()
 {
-	const int first = info.fftSize - head;
-	for (int c = 0; c < channels; ++c)
+	// During generator priming the ring stays anchored at output sample zero.
+	const int skip = !needsHostInput() && info.outputPosition < 0.0 ? (int)-info.outputPosition : 0;
+	const int first = info.fftSize - head - skip;
+	for (int c = 0; c < output.getNumChannels(); ++c)
 	{
 		if (scaleEndpoints)
 		{
@@ -186,15 +218,16 @@ void Processor::endFrame()
 		}
 		transform.inverse(c);
 		auto* dst = output.getWritePointer(c);
-		FloatVectorOperations::addWithMultiply(dst + head, transform.time(), synthesis, first);
+		FloatVectorOperations::addWithMultiply(dst + head, transform.time() + skip, synthesis.getData() + skip, first);
 		if (head > 0)
 			FloatVectorOperations::addWithMultiply(dst, transform.time() + first, synthesis.getData() + first, head);
 	}
 
-	remaining = info.hopSize;
-	info.inputPosition += remaining;
-	info.outputPosition += remaining;
-	info.inputDelta = info.outputDelta = remaining;
+	remaining = skip > 0 ? 0 : info.hopSize;
+	info.inputDelta = needsHostInput() ? info.hopSize : 0;
+	info.outputDelta = info.hopSize;
+	info.inputPosition += info.inputDelta;
+	info.outputPosition += info.outputDelta;
 	++info.frameIndex;
 }
 }}}

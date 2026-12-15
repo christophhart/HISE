@@ -12,6 +12,8 @@ public:
 		testFallback();
 		testInplace();
 		testLevels();
+		testAnalysis();
+		testSynthesis();
 	}
 
 private:
@@ -20,5 +22,7 @@ private:
 	void testFallback();
 	void testInplace();
 	void testLevels();
+	void testAnalysis();
+	void testSynthesis();
 };
 }

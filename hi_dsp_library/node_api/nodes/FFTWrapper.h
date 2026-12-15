@@ -69,6 +69,10 @@ protected:
 	PrepareSpecs prepareEngine(PrepareSpecs ps);
 	void resetEngine();
 	int transfer(float** data, int offset, int count);
+	bool needsHostInput() const noexcept
+	{
+		return mode == ProcessingMode::Inplace || mode == ProcessingMode::Analysis;
+	}
 	void beginFrame();
 	void endFrame();
 
@@ -78,6 +82,8 @@ protected:
 	int remaining = 0;
 
 private:
+	void prepareWindows(int n, int hop);
+
 	int order = 11;
 	WindowType windowType = WindowType::Hann;
 	double overlap = 0.75;
@@ -128,8 +134,11 @@ template <class T> struct fft : public fft_detail::Processor
 
 		for (int offset = 0; offset < data.getNumSamples();)
 		{
-			offset += transfer(data.getRawDataPointers(), offset, data.getNumSamples() - offset);
-			if (remaining == 0)
+			if (remaining > 0)
+				offset += transfer(data.getRawDataPointers(), offset, data.getNumSamples() - offset);
+
+			// Analyse complete windows immediately, but only generate new output on demand.
+			if (remaining == 0 && (needsHostInput() || offset < data.getNumSamples()))
 			{
 				beginFrame();
 				auto spectral = transform.spectrum();

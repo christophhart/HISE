@@ -1,5 +1,144 @@
 namespace snex
 {
+/** Setup: Stereo analyser with a destructive spectral callback, including Hann with no overlap.
+ *  Scenario: Split a constant signal across windows, then reset part way through a frame.
+ *  Expected: Exact dry signal, correct completed-window cadence and no delayed output.
+ */
+void SnexFFTTest::testAnalysis()
+{
+	if (!shouldRunTest("analysis-passthrough"))
+		return;
+
+	struct Analyse
+	{
+		int count = 0;
+		float left = 0.0f, right = 0.0f;
+		void reset() { count = 0; }
+		void process(Types::ProcessDataDyn& d)
+		{
+			++count;
+			left = d[0][0];
+			right = d[2][0];
+			for (int c = 0; c < d.getNumChannels(); ++c)
+				juce::FloatVectorOperations::fill(d[c].begin(), -99.0f, d.getNumSamples());
+		}
+	};
+
+	scriptnode::wrap::fft<Analyse> node;
+	node.setProcessingMode(2.0);
+	node.setFFTOrder(8);
+	for (double overlap : { 0.0, 0.75 })
+	{
+		node.setOverlap(overlap);
+		node.prepare({ 48000.0, 541, 2 });
+		expectEquals(node.getLatency(), 0);
+		for (int run = 0; run < 2; ++run)
+		{
+			node.reset();
+			int total = 0;
+			for (int length : { 1, 63, 192, 541 })
+			{
+				juce::AudioBuffer<float> signal(2, length);
+				juce::FloatVectorOperations::fill(signal.getWritePointer(0), 0.375f, length);
+				juce::FloatVectorOperations::fill(signal.getWritePointer(1), -0.5f, length);
+				juce::AudioBuffer<float> dry;
+				dry.makeCopyOf(signal);
+				Types::ProcessData<2> data(signal.getArrayOfWritePointers(), length);
+				node.process(data);
+				total += length;
+				expectEquals(node.obj.count, total / node.getHopSize());
+				for (int c = 0; c < 2; ++c)
+					expect(std::memcmp(signal.getReadPointer(c), dry.getReadPointer(c), length * sizeof(float)) == 0);
+				if (total >= 256)
+				{
+					expectWithinAbsoluteError<float>(node.obj.left, 0.375f, 1.0e-6f);
+					expectWithinAbsoluteError<float>(node.obj.right, -0.5f, 1.0e-6f);
+				}
+			}
+		}
+	}
+}
+
+/** Setup: Generate a phase-continuous tone on the left and DC plus Nyquist on the right.
+ *  Scenario: Render arbitrary blocks and a non-divisor hop, then reset to an empty generator.
+ *  Expected: Correct levels from sample zero, cleared spectra, no input leakage or extra callbacks.
+ */
+void SnexFFTTest::testSynthesis()
+{
+	if (!shouldRunTest("synthesis-oscillator"))
+		return;
+
+	struct Synth
+	{
+		Types::FFTInfo info;
+		int count = 0;
+		bool silent = false, valid = true, normalised = true;
+		void reset() { count = 0; }
+		void setFFTInfo(const Types::FFTInfo& frame) { info = frame; }
+		void process(Types::ProcessDataDyn& d)
+		{
+			valid &= info.inputDelta == 0.0 && info.inputPosition == 0.0 && info.frameIndex == count;
+			valid &= info.outputDelta == (count == 0 ? 0 : info.hopSize);
+			++count;
+			for (int c = 0; c < d.getNumChannels(); ++c)
+				for (auto x : d[c])
+					valid &= x == 0.0f;
+
+			if (silent)
+				return;
+
+			const auto angle = juce::MathConstants<double>::twoPi * 7 * info.outputPosition / info.fftSize;
+			const float tone = normalised ? 0.75f : 0.375f * info.fftSize;
+			d[0][7] = tone * (float)std::cos(angle);
+			d[1][7] = tone * (float)std::sin(angle);
+			d[2][0] = normalised ? 0.25f : 0.25f * info.fftSize;
+			const float nyquist = (int)info.outputPosition % 2 == 0 ? 0.125f : -0.125f;
+			d[2][info.numBins - 1] = normalised ? nyquist : nyquist * info.fftSize;
+		}
+	};
+
+	scriptnode::wrap::fft<Synth> node;
+	node.setProcessingMode(decltype(node)::ProcessingMode::Synthesis);
+	node.setFFTSize(256);
+	for (double overlap : { 0.75, 0.62 })
+	{
+		node.setOverlap(overlap);
+		for (bool normalise : { true, false })
+		{
+			node.setNormalise(normalise);
+			node.obj.normalised = normalise;
+			node.prepare({ 48000.0, 513, 2 });
+			expectEquals(node.getLatency(), 0);
+			for (bool silent : { false, true })
+			{
+				node.obj.silent = silent;
+				node.reset();
+				expectEquals(node.obj.count, 0);
+				int total = 0;
+				const int hop = node.getHopSize();
+				for (int length : { 1, hop - 1, 513, 63 })
+				{
+					juce::AudioBuffer<float> signal(2, length);
+					for (int c = 0; c < 2; ++c)
+						juce::FloatVectorOperations::fill(signal.getWritePointer(c), 42.0f, length);
+					Types::ProcessDataDyn data(signal.getArrayOfWritePointers(), length, 2);
+					node.process(data);
+					for (int i = 0; i < length; ++i, ++total)
+					{
+						const auto angle = juce::MathConstants<double>::twoPi * 7 * total / 256;
+						const auto left = silent ? 0.0 : 0.75 * std::cos(angle);
+						const auto right = silent ? 0.0 : ((total & 1) ? 0.125 : 0.375);
+						expectWithinAbsoluteError<double>(data[0][i], left, 2.0e-6);
+						expectWithinAbsoluteError<double>(data[1][i], right, 2.0e-6);
+					}
+					expectEquals(node.obj.count, 255 / hop + (total + hop - 1) / hop);
+					expect(node.obj.valid);
+				}
+			}
+		}
+	}
+}
+
 /** Setup: Stereo transforms and deterministic input with independent DC and Nyquist components.
  *  Scenario: Compare every exposed bin to a direct DFT, then invert each channel.
  *  Expected: Aligned split planes, negative forward sign, unity round trip.

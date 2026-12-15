@@ -7,7 +7,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - `c68b50716`: fixed Clang callback pointer conversions, dependent template syntax and include order for the playground. The maintainer regenerated the Xcode project. The local generated `AppConfig.h` defines `HISE_NO_GUI_TOOLS=0`; this is not part of the FFT changes. If a fresh checkout fails on that define, check the generated project against the `.jucer` first.
 - `17721bb4d` (M1.1): native `scriptnode::wrap::fft_detail::RealFFT` and two filterable tests. Both passed in the macOS Debug playground. Actual backend selection and Windows/Linux parity are not yet verified.
 - M1.2a: native `wrap::fft<T>` Inplace mode implemented. Optional `setFFTInfo` detection lives in `scriptnode::prototypes::check`. Five macOS Debug FFT cases passed, including `fallback-parity`, `inplace-reconstruction` and `spectral-levels`. The fallback comparison exercises default vs forced fallback, not proof of which default backend was selected.
-- **Next: M1.2b, Analysis and Synthesis.** Only Inplace is currently accepted at prepare. ExternalData, SNEX registration, vector conversion functions and the stretch algorithm are not implemented yet. API snippets below are design targets.
+- M1.2b: Analysis and Synthesis implemented. All seven focused macOS Debug FFT cases passed, including `analysis-passthrough` and `synthesis-oscillator`.
+- **Next: M1.3, ExternalData playback.** ExternalData mode is still rejected at prepare. SNEX registration, vector conversion functions and the stretch algorithm are not implemented yet. API snippets below are design targets.
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -103,11 +104,12 @@ JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyqui
 7. Test normalised and raw bin-centred tones away from the endpoints, DC, Nyquist, gain edits and unity reconstruction in both settings. Compare selected native vs forced fallback via JUCE's optional FFT constructor argument in focused tests. Amplitude normalisation is not noise density normalisation.
 8. Add focused tests for identity (including sample zero), impulse latency, sine/noise, mono/stereo isolation, a modifying processor, metadata with and without callback, reset and non-divisor host sizes including 1, 63, 512 and blocks larger than N. Compare renders across partitions.
 
-### M1.2b - Analysis and Synthesis
+### M1.2b - Analysis and Synthesis (implemented)
 
 - Analysis reads input history and invokes T at the normal cadence. Skip inverse and output accumulation entirely. Even if T modifies all bins, host samples must be bit-identical with zero added audio latency. Feature information still needs a window of input.
 - Synthesis skips forward FFT. Clear all planes before every callback, including frames after reset. T populates bins; perform inverse and overlap-add. Define startup phase and normalisation with a deterministic test oscillator. No stale spectra or host audio leakage.
-- Test both modes with variable block lengths, callback counts and reset. Verify silence from an empty synthesiser and no delayed dry path in Analysis.
+- Synthesis starts on the first nonempty render, not reset. Generate every overlapping negative-origin frame through origin zero and discard only contributions before zero. `inputPosition` and `inputDelta` stay zero. Use `outputPosition` for continuous oscillator phase, including negative origins. The generator lacks an analysis taper, so divide the synthesis window by the sum of shifts, not the sum of squares. With normalisation on, apply N/2 gain and the same DC/Nyquist correction as Inplace.
+- Both modes are tested across variable block lengths and resets. Analysis accepts Hann without overlap. Synthesis tests 64- and 97-sample hops at N=256 in both scaling modes, including silence, callback counts, DC and Nyquist.
 
 ### M1.3 - ExternalData playback and independent hops
 
