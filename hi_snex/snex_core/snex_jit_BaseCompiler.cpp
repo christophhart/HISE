@@ -231,11 +231,11 @@ USE_ASMJIT_NAMESPACE;
 					o->reset();
 
 				optimize(s.get(), scope, true);
-				
-				
-				st->removeNoops();
 			}
 
+			// Compact only after visiting all siblings. Removing a noop inside the loop
+			// shifts the following statement into the index we just processed.
+			st->removeNoops();
 			st->currentPass = p;
 		}
 		else

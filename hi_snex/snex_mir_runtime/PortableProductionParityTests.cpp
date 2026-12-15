@@ -304,13 +304,14 @@ public:
 			}
 		}
 
-		/** Setup: A void debug runtime callable with an argument-side effect.
+		/** Setup: Adjacent void debug runtime calls with argument side effects.
 		 *  Scenario: Compile with and without NoDebugCalls and load with both runtime settings.
-		 *  Expected: Either gate removes the call and its argument evaluation.
+		 *  Expected: Either gate removes both calls and their argument evaluations.
 		 */
 		if (shouldRunTest("Debug runtime callable gates"))
 		{
-			const String source = "int counter = 0; int test(int x) { Debug.inspect(++counter, x, ++counter); return counter; }";
+			const String source = "int counter = 0; int test(int x) { Debug.inspect(++counter, x, x); "
+			                      "Debug.inspect(x, x, ++counter); return counter; }";
 			SnexCallableObjectBase::RuntimeCallable debug;
 			debug.classId = "Debug";
 			debug.methodName = "inspect";
@@ -384,7 +385,7 @@ public:
 				if (auto f = reinterpret_cast<int (*)(int)>(disabled.findFunction("test")))
 					expectEquals(f(2), 0);
 				else expect(false, "disabled function missing");
-				expectEquals(numDebugCalls, 1);
+				expectEquals(numDebugCalls, 2);
 			}
 
 			auto strippedArtifact = exportArtifact(true);

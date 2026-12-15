@@ -208,7 +208,7 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 				"The channel mask for the callbacks. 1=mono, 2=stereo, 4=dynamic. Uses bitwise OR, so 5=dynamic+mono");
 	case Options::Optimizations:
 		return { o, 
-			"--optimizations:{O1|O2|O3}", 
+			"--optimizations:{O0|O1|O2|O3}",
 			"An optimization preset.\n"
 			"    O0=no optimizations\n"
 			"    O1=moderate optimizations\n"
@@ -1355,6 +1355,11 @@ std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 
 	if (auto ptr = f.create(cd))
 	{
+		// An empty pass list requests session defaults. Explicit O0 instead means no passes.
+		if (getOption(Options::Optimizations).trim() == "O0")
+			if (auto session = dynamic_cast<SnexSession*>(ptr.get()))
+				session->getGlobalScope().clearOptimizations();
+
 		return std::make_unique<CommandLineSession>(*this, cd.url.second, ptr);
 	}
 

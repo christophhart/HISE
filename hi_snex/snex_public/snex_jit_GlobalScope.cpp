@@ -308,8 +308,8 @@ ReferenceCountedArray<FunctionClass> GlobalScope::addRuntimeCallables(const Snex
 			if (!found)
 			{
 				auto newClass = new RuntimeCallableFunctionClass(id.getParent());
+				newClasses.add(newClass); // Own it before signature validation can throw.
 				newClass->registerCallable(item);
-				newClasses.add(newClass);
 			}
 		}
 
