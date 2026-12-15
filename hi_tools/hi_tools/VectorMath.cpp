@@ -1,9 +1,5 @@
 #include "../hi_neural/RTNeural/modules/xsimd/xsimd.hpp"
 
-#if HISE_VECTOR_MATH_IPP
-#include <ipps.h>
-#include <ippvm.h>
-#endif
 
 namespace hise { namespace vector_math_detail
 {

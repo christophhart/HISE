@@ -288,9 +288,13 @@ void SnexFFTTest::testRealMath()
 	using Math = hise::VectorMath;
 	using B = hise::VectorOpBackend;
 	using Op = Math::Operation;
+	
 	constexpr float pi = juce::MathConstants<float>::pi;
+
 	auto check = [this](auto tag, const juce::String& name)
 	{
+		constexpr float pi = juce::MathConstants<float>::pi;
+
 		constexpr auto backend = decltype(tag)::value;
 		juce::Random random(1701);
 		for (int n : { 0, 1, 3, 4, 7, 8, 15, 16, 17, 255, 256, 257, 1025, 8193 })
