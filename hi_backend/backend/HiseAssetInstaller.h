@@ -685,6 +685,29 @@ private:
 		bool skipWrite = false;
 	};
 
+	struct NodePropertyUpdateAction : public UndoableInstallAction
+	{
+		static Identifier getStaticId() { RETURN_STATIC_IDENTIFIER("NodeProperties"); }
+
+		NodePropertyUpdateAction(MainController* mc, const String& payload, bool hasPayload);
+		NodePropertyUpdateAction(MainController* mc);
+
+		bool isValid() const;
+		bool perform() override;
+		bool undo() override;
+		bool matchesError(const Error&) const override { return false; }
+		String toString(bool undoing) const override;
+		var toJSON() const override;
+
+	private:
+		File getPropertyFile() const;
+		static bool parseProperties(const String& text, var& properties);
+		bool reconcile(bool applyPayload);
+
+		String payload;
+		bool hasPayload = false;
+	};
+
 	struct ClipboardInstallAction: public UndoableInstallAction
 	{
 		static Identifier getStaticId() { RETURN_STATIC_IDENTIFIER("Clipboard"); }

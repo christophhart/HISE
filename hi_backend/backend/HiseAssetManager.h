@@ -131,6 +131,7 @@ struct HiseAssetManager: public Component,
 
 		String prettyName;
 		String repoId;
+		String repoPath;
 		String vendor;
 		Image image;
 		String description;

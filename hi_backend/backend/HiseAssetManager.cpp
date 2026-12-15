@@ -158,6 +158,7 @@ struct HiseAssetManager::LoginTask : public ActionBase
 			Helpers::getCredentialFile().deleteFile();
 			manager->setState(ErrorState::OK);
 			manager->showStatusMessage("The authentication token was not valid. Please retry...");
+			manager->productList->storeData.clear();
 			manager->productList->setProducts({}, manager);
 		}
 		else if (rd.statusCode == 200)
@@ -184,6 +185,7 @@ struct HiseAssetManager::LoginTask : public ActionBase
 			else
 				manager->showStatusMessage("Login failed (status " + String(rd.statusCode) + "). Please retry.");
 
+			manager->productList->storeData.clear();
 			manager->productList->setProducts({}, manager);
 		}
 	}
@@ -264,7 +266,7 @@ hise::HiseAssetManager::Helpers::RequestData HiseAssetManager::Helpers::post(Bas
 		headers = "Authorization: Bearer " + token;
 	}
 
-	auto stream = url.createInputStream(options.withStatusCode(&d.statusCode).withExtraHeaders(headers).withConnectionTimeoutMs(500));
+	auto stream = url.createInputStream(options.withStatusCode(&d.statusCode).withExtraHeaders(headers).withConnectionTimeoutMs(5000));
 
 	if (stream != nullptr)
 	{
@@ -298,6 +300,9 @@ struct HiseAssetManager::ProductInfo::ThumbnailTask : public ActionBase
 		URL::DownloadTaskOptions options;
 		auto task = url.downloadToFile(tf.getFile(), options);
 
+		if (task == nullptr)
+			return false;
+
 		while (!task->isFinished())
 		{
 			manager->wait(100);
@@ -315,6 +320,11 @@ struct HiseAssetManager::ProductInfo::ThumbnailTask : public ActionBase
 		if (downloadedImage.isValid())
 		{
 			info->image = downloadedImage;
+
+			for (auto row : manager->productList->content->rows)
+				if (auto productRow = dynamic_cast<ProductList::Row*>(row))
+					if (productRow->productInfo == info)
+						productRow->repaint();
 		}
 	}
 
@@ -325,16 +335,35 @@ struct HiseAssetManager::ProductInfo::ThumbnailTask : public ActionBase
 
 HiseAssetManager::ProductInfo::ProductInfo(const var& obj, HiseAssetManager* manager) :
 	prettyName(obj["product_name"].toString()),
+	repoId(obj["slug"].toString()),
+	vendor(obj["shop_name"].toString()),
 	description(obj["product_short_description"].toString()),
 	shopURL(obj["path"].toString())
 {
-	auto repoPath = URL(obj["repo_link"].toString()).getSubPath();
-	auto tokens = StringArray::fromTokens(repoPath, "/", "");
+	auto link = obj["forgejo_repo_link"].toString();
 
-	vendor = tokens[0].trim();
-	repoId = tokens[1].trim();
+	if (link.startsWith("https://git.hise.dev/"))
+	{
+		repoPath = link.fromFirstOccurrenceOf("https://git.hise.dev/", false, false).trimCharactersAtEnd("/");
 
-	manager->addJob(new ThumbnailTask(this, obj["thumbnail"].toString()));
+		if (repoPath.startsWith("api/v1/repos/"))
+			repoPath = repoPath.fromFirstOccurrenceOf("api/v1/repos/", false, false);
+
+		auto tokens = StringArray::fromTokens(repoPath, "/", "");
+
+		if (tokens.size() == 2)
+		{
+			vendor = tokens[0].trim();
+			repoId = tokens[1].trim();
+		}
+		else
+		{
+			repoPath.clear();
+		}
+	}
+
+	if (auto thumbnail = obj["thumbnail_url"].toString(); thumbnail.isNotEmpty())
+		manager->addJob(new ThumbnailTask(this, thumbnail));
 }
 
 struct HiseAssetManager::ProductFetchTask : public ActionBase
@@ -343,27 +372,50 @@ struct HiseAssetManager::ProductFetchTask : public ActionBase
 
 	bool perform(HiseAssetManager*) override
 	{
-		auto rd = Helpers::post(BaseURL::Store, "api/products/", true, {});
+		int page = 1;
 
-		if(rd.statusCode == 200)
-			obj = rd.returnData;
+		for (;;)
+		{
+			StringPairArray parameters;
+			parameters.set("page", String(page));
+			auto rd = Helpers::post(BaseURL::Store, "api/v1/products/", true, parameters);
 
-		return true;
+			if (rd.statusCode != 200 || !rd.returnData["results"].isArray())
+				return false;
+
+			for (const auto& product : *rd.returnData["results"].getArray())
+			{
+				var productData = product;
+				auto slug = product["slug"].toString();
+
+				if (slug.isNotEmpty())
+				{
+					auto detail = Helpers::post(BaseURL::Store, "api/v1/products/" + slug + "/", true, {});
+
+					// Only detail exposes the Forgejo link; keep the list's display fields.
+					if (detail.statusCode == 200 && detail.returnData.isObject())
+						productData.getDynamicObject()->setProperty("forgejo_repo_link",
+							detail.returnData["forgejo_repo_link"]);
+				}
+
+				products.add(productData);
+			}
+
+			if (rd.returnData["next"].toString().isEmpty())
+				return true;
+
+			++page;
+		}
 	}
 
-	var obj;
+	Array<var> products;
 
 	void onCompletion(HiseAssetManager* manager) override
 	{
 		manager->products.clear();
 
-		if (auto ar = obj.getArray())
-		{
-			for (auto& v : *ar)
-			{
-				manager->products.add(new ProductInfo(v, manager));
-			}
-		}
+		for (const auto& product : products)
+			manager->products.add(new ProductInfo(product, manager));
 
 		manager->initialiseLocalAssets();
 		manager->tryToLogin();
@@ -382,17 +434,24 @@ HiseAssetManager::ProductList::TagInfo::TagInfo(const var& obj) :
 
 bool HiseAssetManager::ProductList::TagInfo::operator<(const TagInfo& other) const
 {
+	if (name == other.name)
+		return false;
+
 	if (isSemanticVersion && other.isSemanticVersion)
 	{
-		return !SemanticVersionChecker(other.name, name).isUpdate();
+		if (SemanticVersionChecker(name, other.name).isUpdate())
+			return true;
+
+		if (SemanticVersionChecker(other.name, name).isUpdate())
+			return false;
 	}
 
-	return other.name.compare(name) < 0;
+	return name.compare(other.name) < 0;
 }
 
 bool HiseAssetManager::ProductList::TagInfo::operator>(const TagInfo& other) const
 {
-	return !(*this < other);
+	return other < *this;
 }
 
 HiseAssetManager::ProductList::RowInfo::RowInfo(const HiseAssetInstaller::UninstallInfo& info) :
@@ -418,7 +477,7 @@ void HiseAssetManager::ProductList::RowInfo::setFromProductInfo(ProductInfo* inf
 {
 	if (info != nullptr)
 	{
-		installInfo.packageName = info->repoId;
+		installInfo.packageName = info->repoId.isNotEmpty() ? info->repoId : info->prettyName;
 		installInfo.vendor = info->vendor;
 		description = info->description;
 		prettyName = info->prettyName;
@@ -845,7 +904,9 @@ struct HiseAssetManager::ProductList::Row::UninstallAction : public RowAction
 
 	void onCompletion(HiseAssetManager* manager) override
 	{
-		if (skippedFiles.isEmpty())
+		if (!succeeded)
+			manager->showStatusMessage("Could not uninstall " + getInfo().packageName + ". Check the console for details.");
+		else if (skippedFiles.isEmpty())
 		{
 			if (!silent)
 				manager->showStatusMessage("Deinstalled " + getInfo().packageName);
@@ -885,7 +946,8 @@ struct HiseAssetManager::ProductList::Row::CleanupAction : public RowAction
 
 	void onCompletion(HiseAssetManager* manager) override
 	{
-		manager->showStatusMessage("Cleaned up " + getInfo().packageName);
+		manager->showStatusMessage(succeeded ? "Cleaned up " + getInfo().packageName :
+			"Could not clean up " + getInfo().packageName + ". Check the console for details.");
 		manager->rebuildProductsAsync();
 	}
 };
@@ -954,12 +1016,17 @@ struct HiseAssetManager::ProductList::Row::UpdateAction : public RowAction,
 
 			manager->showStatusMessage("Downloading...");
 
+			currentState.store(State::Downloading);
 			currentTask = u.downloadToFile(tf.getFile(), Helpers::getDownloadOptions(this));
 
-			currentState.store(State::Downloading);
+			if (currentTask == nullptr)
+				return false;
 
 			while (currentState.load() == State::Downloading)
 			{
+				if (Thread::getCurrentThread()->threadShouldExit())
+					return false;
+
 				Thread::getCurrentThread()->wait(500);
 			}
 
@@ -1006,14 +1073,12 @@ struct HiseAssetManager::ProductList::Row::UpdateAction : public RowAction,
 
 	void onCompletion(HiseAssetManager* manager) override
 	{
-		if (skippedFiles.isEmpty())
-		{
-			manager->showStatusMessage("Installed " + installInfo.packageName);
-		}
-		else
-		{
+		if (!skippedFiles.isEmpty())
 			manager->showStatusMessage(String(skippedFiles.size()) + " modified file(s) kept. Click Cleanup when ready.");
-		}
+		else if (succeeded)
+			manager->showStatusMessage("Installed " + installInfo.packageName);
+		else
+			manager->showStatusMessage("Could not install " + installInfo.packageName + ". Check the console for details.");
 
 		manager->rebuildProductsAsync();
 	}
@@ -1066,7 +1131,10 @@ HiseAssetManager::ProductList::Row::Row(const RowInfo& r, HiseAssetManager* mana
 		actionButton.setButtonText(info.getActionName());
 	}
 
-	manager->addJob(new FetchVersion(this));
+	if (info.state == RowInfo::State::NotOwned)
+		updateAfterTag(manager);
+	else
+		manager->addJob(new FetchVersion(this));
 }
 
 void HiseAssetManager::ProductList::Row::buttonClicked(Button* b)
@@ -1383,6 +1451,7 @@ HiseAssetManager::HiseAssetManager(BackendRootWindow* brw) :
 			loginOk = false;
 			userName = "Not logged in";
 			logoutButton.setVisible(false);
+			productList->storeData.clear();
 			rebuildProductsAsync();
 			repaint();
 		}
@@ -1791,7 +1860,7 @@ void HiseAssetManager::ProductList::setProducts(const Array<var>& data, HiseAsse
 
 	content->rows.clear();
 
-	StringArray ownedProducts;
+	StringArray ownedRepoPaths;
 
 	for (auto& pd : storeData)
 	{
@@ -1801,7 +1870,10 @@ void HiseAssetManager::ProductList::setProducts(const Array<var>& data, HiseAsse
 
 		for (auto pi : manager->products)
 		{
-			if (pi->repoId == ri.getPackageName())
+			auto repoPath = ri.repoPath.fromFirstOccurrenceOf("api/v1/repos/", false, false)
+				.trimCharactersAtEnd("/");
+
+			if (pi->repoPath.isNotEmpty() && pi->repoPath == repoPath)
 			{
 				info = pi;
 				break;
@@ -1811,12 +1883,14 @@ void HiseAssetManager::ProductList::setProducts(const Array<var>& data, HiseAsse
 		ri.setFromProductInfo(info.get());
 		auto nr = content->addRow(ri, manager);
 		nr->productInfo = info;
-		ownedProducts.add(ri.getPackageName());
+
+		if (info != nullptr)
+			ownedRepoPaths.add(info->repoPath);
 	}
 
 	for (auto pi : manager->products)
 	{
-		if (ownedProducts.contains(pi->repoId))
+		if (pi->repoPath.isNotEmpty() && ownedRepoPaths.contains(pi->repoPath))
 			continue;
 
 		auto nr = content->addRow(RowInfo(pi), manager);

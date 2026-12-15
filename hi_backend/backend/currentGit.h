@@ -1,1 +1,1 @@
-#define PREVIOUS_HISE_COMMIT "3aff3cfe14330f3ff6cd34f8e1bc5b48b8da6eba" 
+#define PREVIOUS_HISE_COMMIT "2c5a8bf25e4998b1a9374f544d5ab5cebb2052b7" 

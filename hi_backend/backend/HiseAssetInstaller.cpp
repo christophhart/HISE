@@ -251,8 +251,27 @@ hise::HiseAssetInstaller::UndoableInstallAction::List HiseAssetInstaller::create
 	}
 	
 	auto list = getFileList();
+	bool touchesThirdPartyNodes = false;
+	bool hasNodeProperties = false;
+	String nodePropertyPayload;
+
 	for (auto& f : list)
 	{
+		auto relativePath = f.second.getRelativePathFrom(zf != nullptr ? getRootFolder() : getSourceRootFolder())
+			.replaceCharacter('\\', '/');
+
+		if (relativePath == "DspNetworks/ThirdParty/node_properties.json")
+		{
+			hasNodeProperties = true;
+			ScopedPointer<InputStream> input(zf != nullptr ? getInputStream(f.first) : createInputStreamFromSource(relativePath));
+			nodePropertyPayload = input != nullptr ? input->readEntireStreamAsString() : String();
+			continue;
+		}
+
+		if (relativePath.upToLastOccurrenceOf("/", false, false) == "DspNetworks/ThirdParty" &&
+			relativePath.endsWithIgnoreCase(".h"))
+			touchesThirdPartyNodes = true;
+
 		if(zf != nullptr)
 		{
 			auto action = new FileInstallAction(getMainController(), f.second, getInputStream(f.first));
@@ -274,7 +293,10 @@ hise::HiseAssetInstaller::UndoableInstallAction::List HiseAssetInstaller::create
 			}
 		}
 	}
-	
+
+	if (touchesThirdPartyNodes || hasNodeProperties)
+		installActions.add(new NodePropertyUpdateAction(getMainController(), nodePropertyPayload, hasNodeProperties));
+
 	if (infoToShow.isNotEmpty())
 	{
 		installActions.add(new InfoShowAction(getMainController(), infoToShow, infoToUse));
@@ -341,6 +363,8 @@ hise::HiseAssetInstaller::UndoableInstallAction::List HiseAssetInstaller::fromIn
 				installLog.add(new PreprocessorInstallAction(getMainController(), step));
 			if (type == FileInstallAction::getStaticId())
 				installLog.add(new FileInstallAction(getMainController(), step));
+			if (type == NodePropertyUpdateAction::getStaticId())
+				installLog.add(new NodePropertyUpdateAction(getMainController()));
 			if(type == ProjectSettingInstallAction::getStaticId())
 				installLog.add(new ProjectSettingInstallAction(getMainController(), step));
 		}
@@ -888,41 +912,99 @@ bool HiseAssetInstaller::install(const UninstallInfo& infoToUse)
 		obj = var(Array<var>());
 	}
 
+	if (!obj.isArray())
+	{
+		writeToLog("FATAL: install_packages_log.json must be an array");
+		return false;
+	}
+
+	for (auto step : newSteps)
+	{
+		if (auto nodeProperties = dynamic_cast<NodePropertyUpdateAction*>(step))
+		{
+			if (!nodeProperties->isValid())
+			{
+				writeToLog("FATAL: invalid ThirdParty node_properties.json in package or project");
+				return false;
+			}
+		}
+	}
+
 	if (! testMode && !runInstallPreflight(newSteps, obj, packageId))
 		return false;
+
+	const auto registry = getRootFolder().getChildFile("DspNetworks/ThirdParty/node_properties.json");
+	const bool registryExisted = registry.existsAsFile();
+	const String originalRegistry = registryExisted ? registry.loadFileAsString() : String();
+	UndoableInstallAction::List completed;
+
+	auto rollback = [&]()
+	{
+		for (int i = completed.size(); --i >= 0;)
+		{
+			auto step = completed[i];
+			bool restored = true;
+
+			if (dynamic_cast<NodePropertyUpdateAction*>(step.get()) != nullptr)
+			{
+				if (registryExisted)
+				{
+					TemporaryFile temporary(registry);
+					restored = temporary.getFile().replaceWithText(originalRegistry) &&
+						temporary.overwriteTargetFileWithTemporary();
+				}
+				else
+					restored = registry.deleteFile();
+			}
+			else if (auto file = dynamic_cast<FileInstallAction*>(step.get()))
+			{
+				if (!file->skipWrite)
+					restored = file->undo();
+			}
+			else
+				restored = step->undo();
+
+			if (!restored)
+				writeToLog("FATAL: install rollback failed: " + step->toString(true));
+		}
+	};
 
 	if (!newSteps.isEmpty())
 	{
 		writeToLog(getHeader(getMainController(), infoToUse, "Installing "));
-		
-		for (auto n : newSteps)
-		{
-			if(!testMode)
-			{
-				auto ok = n->perform();
 
-				if (!ok)
-					return false;
+		for (auto step : newSteps)
+		{
+			if (!testMode && !step->perform())
+			{
+				// A failed file copy may have left a partial destination file.
+				if (auto file = dynamic_cast<FileInstallAction*>(step))
+					if (!file->skipWrite && !file->targetFile.deleteFile())
+						writeToLog("FATAL: could not remove partial file " + file->getTargetPath());
+
+				rollback();
+				return false;
 			}
 
-			writeToLog("TEST: " + n->toString(false));
+			if (!testMode)
+				completed.add(step);
+
+			writeToLog("TEST: " + step->toString(false));
 		}
 	}
 
-	if(testMode)
-	{
+	if (testMode)
 		return true;
-	}
-	
-	auto newObj = toInstallLog(newSteps, infoToUse);
 
-	if (auto ar = obj.getArray())
-	{
-		ar->add(newObj);
-		return getLogFile().replaceWithText(JSON::toString(obj));
-	}
+	obj.getArray()->add(toInstallLog(newSteps, infoToUse));
+	TemporaryFile temporaryLog(lf);
 
-	jassertfalse;
+	if (temporaryLog.getFile().replaceWithText(JSON::toString(obj)) &&
+		temporaryLog.overwriteTargetFileWithTemporary())
+		return true;
+
+	writeToLog("FATAL: could not write install_packages_log.json");
+	rollback();
 	return false;
 }
 
@@ -953,6 +1035,19 @@ bool HiseAssetInstaller::canUpdateSharedFiles(const UninstallInfo& infoToUse)
 	}
 
 	auto newSteps = createInstallList(infoToUse);
+
+	for (auto step : newSteps)
+	{
+		if (auto nodeProperties = dynamic_cast<NodePropertyUpdateAction*>(step))
+		{
+			if (!nodeProperties->isValid())
+			{
+				writeToLog("FATAL: invalid ThirdParty node_properties.json in package or project");
+				return false;
+			}
+		}
+	}
+
 	auto packageInfo = getProjectInfo(false);
 	auto incomingPackageId = packageInfo[HiseSettings::User::Company] + "::" + packageInfo[HiseSettings::Project::Name];
 	auto currentLogInfo = getInstallInfoFromLog(infoToUse);
@@ -980,6 +1075,29 @@ HiseAssetInstaller::UninstallResult HiseAssetInstaller::uninstall(const Error& s
 	if(packageId == "::" + uninstallInfo.packageName && uninstallInfo.vendor.isNotEmpty())
 		packageId = uninstallInfo.getPackageId();
 
+	bool updateNodeProperties = false;
+
+	for (auto step : uninstallSteps)
+	{
+		if (dynamic_cast<NodePropertyUpdateAction*>(step) != nullptr)
+			updateNodeProperties = true;
+
+		if (auto file = dynamic_cast<FileInstallAction*>(step))
+		{
+			auto path = file->getTargetPath();
+			if (path == "DspNetworks/ThirdParty/node_properties.json" ||
+				(path.upToLastOccurrenceOf("/", false, false) == "DspNetworks/ThirdParty" &&
+				 path.endsWithIgnoreCase(".h")))
+				updateNodeProperties = true;
+		}
+	}
+
+	if (updateNodeProperties && !NodePropertyUpdateAction(getMainController()).isValid())
+	{
+		writeToLog("FATAL: invalid ThirdParty node_properties.json in project");
+		return result;
+	}
+
 	if (!uninstallSteps.isEmpty())
 	{
 		writeToLog(getHeader(getMainController(), uninstallInfo, "Deinstalling"));
@@ -1002,8 +1120,20 @@ HiseAssetInstaller::UninstallResult HiseAssetInstaller::uninstall(const Error& s
 
 			writeToLog(msg);
 
+			if (dynamic_cast<NodePropertyUpdateAction*>(uninstallSteps[i].get()) != nullptr)
+			{
+				updateNodeProperties = true;
+				continue;
+			}
+
 			if(auto f = dynamic_cast<FileInstallAction*>(uninstallSteps[i].get()))
 			{
+				// Legacy packages logged the registry as a regular file. Never delete it.
+				if (f->getTargetPath() == "DspNetworks/ThirdParty/node_properties.json")
+				{
+					updateNodeProperties = true;
+					continue;
+				}
 				if(isOwnedByOtherPackage(f->targetFile, packageId))
 				{
 					writeToLog("> Keep file owned by another package " + f->targetFile.getFullPathName().replaceCharacter('\\', '/'));
@@ -1026,6 +1156,17 @@ HiseAssetInstaller::UninstallResult HiseAssetInstaller::uninstall(const Error& s
 				result.success = false;
 				return result;
 			}
+		}
+	}
+
+	if (updateNodeProperties)
+	{
+		NodePropertyUpdateAction action(getMainController());
+		if (!action.undo())
+		{
+			writeToLog("FATAL: could not prune ThirdParty node properties");
+			result.success = false;
+			return result;
 		}
 	}
 
@@ -1091,14 +1232,42 @@ bool HiseAssetInstaller::cleanup()
 		packageId = uninstallInfo.getPackageId();
 
 	StringArray remainingFiles;
+	bool updateNodeProperties = false;
 
 	if (auto skippedArray = logInfo["SkippedFiles"].getArray())
 	{
+		for (const auto& sf : *skippedArray)
+		{
+			auto path = getTargetPath(File(sf.toString()));
+			if (path == "DspNetworks/ThirdParty/node_properties.json" ||
+				(path.upToLastOccurrenceOf("/", false, false) == "DspNetworks/ThirdParty" &&
+				 path.endsWithIgnoreCase(".h")))
+			{
+				if (!NodePropertyUpdateAction(getMainController()).isValid())
+				{
+					writeToLog("FATAL: invalid ThirdParty node_properties.json in project");
+					return false;
+				}
+				break;
+			}
+		}
+
 		writeToLog(getHeader(getMainController(), uninstallInfo, "Cleaning up"));
 
 		for (const auto& sf : *skippedArray)
 		{
 			File f(sf.toString());
+			auto relativePath = getTargetPath(f);
+
+			if (relativePath == "DspNetworks/ThirdParty/node_properties.json")
+			{
+				updateNodeProperties = true;
+				continue;
+			}
+
+			if (relativePath.upToLastOccurrenceOf("/", false, false) == "DspNetworks/ThirdParty" &&
+				relativePath.endsWithIgnoreCase(".h"))
+				updateNodeProperties = true;
 
 			if (f.existsAsFile())
 			{
@@ -1110,6 +1279,16 @@ bool HiseAssetInstaller::cleanup()
 					remainingFiles.add(f.getFullPathName());
 				}
 			}
+		}
+	}
+
+	if (updateNodeProperties)
+	{
+		NodePropertyUpdateAction action(getMainController());
+		if (!action.undo())
+		{
+			writeToLog("FATAL: could not prune ThirdParty node properties");
+			return false;
 		}
 	}
 
@@ -1258,6 +1437,131 @@ juce::var HiseAssetInstaller::PreprocessorInstallAction::toJSON() const
 	DynamicObject::Ptr obj = new DynamicObject();
 	obj->setProperty("Type", getStaticId().toString());
 	obj->setProperty("Data", changedValues->clone().get());
+	return var(obj.get());
+}
+
+HiseAssetInstaller::NodePropertyUpdateAction::NodePropertyUpdateAction(MainController* mc,
+	const String& payload_, bool hasPayload_) :
+	UndoableInstallAction(mc),
+	payload(payload_),
+	hasPayload(hasPayload_)
+{}
+
+HiseAssetInstaller::NodePropertyUpdateAction::NodePropertyUpdateAction(MainController* mc) :
+	UndoableInstallAction(mc)
+{}
+
+File HiseAssetInstaller::NodePropertyUpdateAction::getPropertyFile() const
+{
+	return BackendDllManager::getSubFolder(getMainController(), BackendDllManager::FolderSubType::ThirdParty)
+		.getChildFile("node_properties.json");
+}
+
+bool HiseAssetInstaller::NodePropertyUpdateAction::parseProperties(const String& text, var& properties)
+{
+	if (!JSON::parse(text, properties).wasOk() || !properties.isObject())
+		return false;
+
+	for (const auto& entry : properties.getDynamicObject()->getProperties())
+	{
+		if (!entry.value.isArray())
+			return false;
+
+		for (const auto& property : *entry.value.getArray())
+			if (!property.isString())
+				return false;
+	}
+
+	return true;
+}
+
+bool HiseAssetInstaller::NodePropertyUpdateAction::isValid() const
+{
+	var properties;
+
+	if (hasPayload && !parseProperties(payload, properties))
+		return false;
+
+	auto file = getPropertyFile();
+	return !file.existsAsFile() || parseProperties(file.loadFileAsString(), properties);
+}
+
+bool HiseAssetInstaller::NodePropertyUpdateAction::reconcile(bool applyPayload)
+{
+	auto file = getPropertyFile();
+	var properties(new DynamicObject());
+
+	if (file.existsAsFile() && !parseProperties(file.loadFileAsString(), properties))
+		return false;
+
+	StringArray nodeNames;
+	for (const auto& header : BackendDllManager::getThirdPartyFiles(getMainController(), false))
+		nodeNames.addIfNotAlreadyThere(header.getFileNameWithoutExtension());
+
+	if (applyPayload && hasPayload)
+	{
+		var incoming;
+		if (!parseProperties(payload, incoming))
+			return false;
+
+		for (const auto& entry : incoming.getDynamicObject()->getProperties())
+		{
+			if (!nodeNames.contains(entry.name.toString()))
+				continue;
+
+			StringArray seen;
+			Array<var> uniqueProperties;
+
+			for (const auto& property : *entry.value.getArray())
+			{
+				if (!seen.contains(property.toString()))
+				{
+					seen.add(property.toString());
+					uniqueProperties.add(property);
+				}
+			}
+
+			properties.getDynamicObject()->setProperty(entry.name, var(uniqueProperties));
+		}
+	}
+
+	StringArray obsolete;
+	for (const auto& entry : properties.getDynamicObject()->getProperties())
+		if (!nodeNames.contains(entry.name.toString()))
+			obsolete.add(entry.name.toString());
+
+	for (const auto& name : obsolete)
+		properties.getDynamicObject()->removeProperty(Identifier(name));
+
+	if (applyPayload)
+		for (const auto& name : nodeNames)
+			if (!properties.hasProperty(Identifier(name)))
+				properties.getDynamicObject()->setProperty(Identifier(name), var(Array<var>()));
+
+	TemporaryFile temporary(file);
+	return temporary.getFile().replaceWithText(JSON::toString(properties)) &&
+		temporary.overwriteTargetFileWithTemporary();
+}
+
+bool HiseAssetInstaller::NodePropertyUpdateAction::perform()
+{
+	return reconcile(true);
+}
+
+bool HiseAssetInstaller::NodePropertyUpdateAction::undo()
+{
+	return reconcile(false);
+}
+
+String HiseAssetInstaller::NodePropertyUpdateAction::toString(bool undoing) const
+{
+	return undoing ? "> Prune ThirdParty node properties" : "> Update ThirdParty node properties";
+}
+
+var HiseAssetInstaller::NodePropertyUpdateAction::toJSON() const
+{
+	DynamicObject::Ptr obj = new DynamicObject();
+	obj->setProperty("Type", getStaticId().toString());
 	return var(obj.get());
 }
 
