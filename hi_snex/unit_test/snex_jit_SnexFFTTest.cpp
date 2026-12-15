@@ -33,19 +33,31 @@ void SnexFFTTest::testSizeParameter()
 	auto& p = list.getReference(0);
 	const auto names = p.getParameterNames().toStringArray();
 	expectEquals(p.info.getId(), juce::String("FFTSize"));
-	expectEquals(names.size(), 8);
-	expect(p.info.min == 0 && p.info.max == 7 && p.info.interval == 1);
+	expectEquals(names.size(), 10);
+	expect(p.info.min == 0 && p.info.max == 9 && p.info.interval == 1 && p.info.defaultValue == 6);
 	node.setFFTSize(decltype(node)::FFTSize::S512);
 	p.init();
 	expectEquals(node.getFFTSize(), 2048);
 	for (int i = 0; i < names.size(); ++i)
 	{
-		const int size = 128 << i;
+		const int size = 32 << i;
 		expectEquals(names[i], juce::String(size));
 		p.callback.call(i);
 		node.prepare({ 48000.0, 64, 1 });
 		expectEquals(node.getFFTSize(), size);
 		expectEquals(node.getLatency(), size);
+		if (size <= 64)
+		{
+			float samples[128] = { 1.0f };
+			float* ptr = samples;
+			for (int block = 0; block < 2; ++block)
+			{
+				Types::ProcessData<1> data(&ptr, 64);
+				node.process(data);
+				ptr += 64;
+			}
+			expectWithinAbsoluteError<float>(samples[size], 1.0f, 1.0e-6f);
+		}
 	}
 }
 
@@ -91,15 +103,19 @@ void SnexFFTTest::testExternalFile()
 	};
 
 	check(0, 1);
-	expectEquals(node.getPositionInSamples(), 1.0);
+	expectEquals(node.getPosition(), 1.0 / 202.0);
 	check(1, 67);
 	node.setPosition(0.5);
-	expectEquals(node.getPositionInSamples(), 101.0);
+	expectEquals(node.getPosition(), 0.5);
 	expectEquals(node.getWrappedObject().frames, 0);
 	check(101, 109);
 	expectEquals(node.getPosition(), 1.0);
-	node.setPositionInSamples(197);
+	node.setPosition(197.0 / 202.0);
 	check(197, 50);
+	node.setPosition(-0.2);
+	check(0, 3);
+	node.setPosition(1.2);
+	check(202, 3);
 	node.reset();
 	check(0, 257);
 	node.setExternalData({}, 0);
@@ -194,7 +210,7 @@ void SnexFFTTest::testXYZSelection()
 	expect(selected.loopRange[0] == 2 && selected.loopRange[1] == 102);
 	check(a, 0.125f, 0.125f);
 	check(b, 0.5f, -0.5f);
-	expectEquals(b.getPositionInSamples(), 9.0);
+	expectEquals(b.getPosition(), 9.0 / 103.0);
 	a.handleHiseEvent(off);
 	check(a, 0.125f, 0.125f, 2);
 	a.handleHiseEvent(loud);

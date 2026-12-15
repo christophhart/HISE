@@ -106,7 +106,7 @@ public:
 	};
 
 	/** The FFTSize parameter uses these zero-based indices, not sample counts or orders. */
-	enum class FFTSize { S128, S256, S512, S1024, S2048, S4096, S8192, S16384 };
+	enum class FFTSize { S32, S64, S128, S256, S512, S1024, S2048, S4096, S8192, S16384 };
 
 	/** Sets the transform length for the next prepare call. The default is S2048. */
 	void setFFTSize(FFTSize size) { setFFTSize(static_cast<double>(size)); }
@@ -166,14 +166,11 @@ protected:
 	/** Returns a read-only reference to this voice's current selection. */
 	const CurrentSample& getCurrentSample() const noexcept { return sample; }
 
-	/** Returns the next audible source position, excluding FFT lookahead. */
-	double getPositionInSamples() const { return position; }
-
 	/** Returns the position as a fraction of the selected sample's length. */
 	double getPosition() const { return hasSample() ? position / getSampleLength() : 0.0; }
 
 protected:
-	static constexpr int firstOrder = 7;
+	static constexpr int firstOrder = 5;
 	static constexpr FFTSize defaultSize = FFTSize::S2048;
 	bool hasSample() const { return !sample.isEmpty(); }
 	int getSampleLength() const { return sample.data[0].size(); }
@@ -303,16 +300,15 @@ public:
 	}
 
 protected:
-	/** Seeks within the selected sample. One is the end of the source. */
-	void setPosition(double value) { setPositionInSamples(value * getSampleLength()); }
-
-	/** Restarts from the nearest sample, discarding the previous overlap and phase history. */
-	void setPositionInSamples(double samples)
+	/** Seeks to the nearest sample at a normalised position (0 = start, 1 = end).
+		Discards pending overlap and restarts the processor's phase history.
+	*/
+	void setPosition(double value)
 	{
 		if (hasSample())
 		{
 			clearPlayback();
-			seek(samples);
+			seek(value * getSampleLength());
 		}
 	}
 
@@ -426,7 +422,5 @@ template <class T> struct fft_player : fft_base<T, fft_detail::Processor::Proces
 	using Base::setExternalData;
 	using Base::setPosition;
 	using Base::getPosition;
-	using Base::setPositionInSamples;
-	using Base::getPositionInSamples;
 };
 }}
