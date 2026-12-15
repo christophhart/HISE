@@ -14,6 +14,83 @@ struct FFTIdentity
 	void process(Types::ProcessDataDyn&) { ++frames; }
 };
 
+/** Setup: Compile one SNEX function per vector operation, each receiving four independent blocks.
+ *  Scenario: Run each function and its native equivalent on identical odd-length input.
+ *  Expected: Both output planes, untouched inputs, reductions and chained block returns agree.
+ */
+void SnexFFTTest::testSnexVectorMath()
+{
+	if (!shouldRunTest("snex-vector-math"))
+		return;
+
+	struct Case
+	{
+		const char* name;
+		const char* body;
+		float (*native)(block&, block&, block&, block&);
+	};
+
+#define VECTOR_CASE(fn, ...) { #fn, "Math." #fn "(" #__VA_ARGS__ "); return 0.0f;", \
+	[](block& x, block& y, block& a, block& b) { hmath::fn(__VA_ARGS__); return 0.0f; } }
+	const Case cases[] =
+	{
+		VECTOR_CASE(vcomplex2magphase, x, y),
+		VECTOR_CASE(vmagphase2complex, x, y),
+		VECTOR_CASE(vcmul, x, y, a, b),
+		VECTOR_CASE(vcmulconj, x, y, a, b),
+		VECTOR_CASE(vcnormalise, x, y),
+		VECTOR_CASE(vcmagsq, x, a, b),
+		VECTOR_CASE(vatan2, y, x),
+		VECTOR_CASE(vhypot, x, y),
+		VECTOR_CASE(vsincos, x, y, a),
+		VECTOR_CASE(vwrapphase, x),
+		VECTOR_CASE(vdiv, x, y),
+		VECTOR_CASE(vsqrt, x),
+		VECTOR_CASE(vaddmul, x, a, b),
+		VECTOR_CASE(vaddmuls, x, a, -0.75f),
+		{ "venergy", "return Math.venergy(x);",
+			[](block& x, block&, block&, block&) { return hmath::venergy(x); } },
+		{ "vdot", "return Math.vdot(a, b);",
+			[](block&, block&, block& a, block& b) { return hmath::vdot(a, b); } },
+		{ "chain", "return Math.venergy(Math.vsqrt(x));",
+			[](block& x, block&, block&, block&) { return hmath::venergy(hmath::vsqrt(x)); } }
+	};
+#undef VECTOR_CASE
+
+	juce::String code;
+	for (const auto& c : cases)
+		code << "float test_" << c.name << "(span<block, 4>& planes) { "
+		     << "auto& x = planes[0]; auto& y = planes[1]; "
+		     << "const auto& a = planes[2]; const auto& b = planes[3]; " << c.body << " }\n";
+
+	jit::GlobalScope scope;
+	jit::Compiler compiler(scope);
+	auto obj = compiler.compileJitObject(code);
+	const auto result = compiler.getCompileResult();
+	expect(result.wasOk(), result.getErrorMessage());
+	if (result.failed())
+		return;
+
+	for (const auto& c : cases)
+	{
+		constexpr int n = 17;
+		std::array<float, 4 * n> data;
+		for (int i = 0; i < 4 * n; ++i)
+			data[i] = i < n ? 0.5f * (i + 1) : 0.125f * (i - 35) + 0.0625f;
+		auto reference = data;
+		span<block, 4> planes;
+		for (int i = 0; i < 4; ++i)
+			planes[i].referToRawData(data.data() + i * n, n);
+		auto* p = reference.data();
+		block rx(p, n), ry(p + n, n), ra(p + 2 * n, n), rb(p + 3 * n, n);
+		const float expected = c.native(rx, ry, ra, rb);
+		const float actual = obj[juce::Identifier(juce::String("test_") + c.name)].call<float>(&planes);
+		expect(std::abs(expected - actual) < 1.0e-5f, c.name);
+		expect(std::equal(data.begin(), data.end(), reference.begin(),
+		                  [](float u, float v) { return std::abs(u - v) < 1.0e-6f; }), c.name);
+	}
+}
+
 /** Setup: Two unaligned planes with an odd number of bins and guard samples.
  *  Scenario: Compare hmath's default conversions to the explicitly selected scalar reference.
  *  Expected: Correct magnitudes, phase quadrants and zero handling, with no writes beyond the planes.

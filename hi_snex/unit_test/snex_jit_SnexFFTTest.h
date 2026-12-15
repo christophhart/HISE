@@ -17,6 +17,7 @@ public:
 		testLevels();
 		testFormats();
 		testVectorBackends();
+		testSnexVectorMath();
 		testConversionParity();
 		testComplexArithmetic();
 		testRealMath();
@@ -43,6 +44,7 @@ private:
 	void testLevels();
 	void testFormats();
 	void testVectorBackends();
+	void testSnexVectorMath();
 	void testConversionParity();
 	void testComplexArithmetic();
 	void testRealMath();

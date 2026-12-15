@@ -451,8 +451,10 @@ struct FunctionCall : public FunctionCallBase
 			argExpressions.push_back(Helpers::getChildExpression(this, i + (int)hasThisPointer));
 		}
 
+		// FunctionData supports up to four native arguments. Interpreted functions
+		// using callDynamicStatic are identified separately in resolveDataPointers().
 		executionType = inliner != nullptr ? ExecutionType::Inliner :
-			inlinerData.args.size() < 4 ? ExecutionType::CallVariadic : ExecutionType::CallDynamic;
+			inlinerData.args.size() <= 4 ? ExecutionType::CallVariadic : ExecutionType::CallDynamic;
 
 		jassert(inlinerData.args.size() == childStatements.size());
 

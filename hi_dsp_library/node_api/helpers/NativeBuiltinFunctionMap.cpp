@@ -144,6 +144,26 @@ void NativeBuiltinFunctionMap::registerStandardFunctions()
 	MATH_VECTOR(vmov)
 #undef MATH_VECTOR
 #undef MATH_SCALAR
+
+	// Math block references use pointer arguments and pointer returns in MIR.
+#define MATH_BLOCK(N, SIG) add("Math_" #N "_" #SIG, (void*)snex::hmath::N);
+	MATH_BLOCK(vcomplex2magphase, vpp)
+	MATH_BLOCK(vmagphase2complex, vpp)
+	MATH_BLOCK(vcmul, vpppp)
+	MATH_BLOCK(vcmulconj, vpppp)
+	MATH_BLOCK(vcnormalise, vpp)
+	MATH_BLOCK(vcmagsq, pppp)
+	MATH_BLOCK(vatan2, ppp)
+	MATH_BLOCK(vhypot, ppp)
+	MATH_BLOCK(vsincos, vppp)
+	MATH_BLOCK(vwrapphase, pp)
+	MATH_BLOCK(vdiv, ppp)
+	MATH_BLOCK(vsqrt, pp)
+	MATH_BLOCK(vaddmul, pppp)
+	MATH_BLOCK(vaddmuls, pppf)
+	MATH_BLOCK(venergy, fp)
+	MATH_BLOCK(vdot, fpp)
+#undef MATH_BLOCK
 #undef MATH_REAL
 #undef MATH_PRED
 #undef MATH_3

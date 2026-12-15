@@ -29,7 +29,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M2.4 (`1b25d1e35`): native division, square root and multiply-add. Extended `m2-real-parity` passed on macOS Debug.
 - M2.5 (`ebd0e84c9`): native energy and dot product plus combined M2.2-M2.5 parity and profiling. All 22 focused macOS Debug cases passed. The separate `--solo:m2` smoke run passed three cases and emitted 246 timings.
 - M2.6a (`7d3eb4e49`): Apple M1 Release parity and profiling passed. Selected Apple Silicon macOS defaults for all 14 methods. All 22 focused Debug cases passed with the new defaults.
-- M2.6b: Windows build fixes and playground static IPP configuration (`7f870503f`), maintainer-confirmed i9-9900K Release parity and profiling, and Windows x64 defaults with and without IPP. **M2 complete. Next: M3, SNEX integration.**
+- M2.6b: Windows build fixes and playground static IPP configuration (`7f870503f`), maintainer-confirmed i9-9900K Release parity and profiling, and Windows x64 defaults with and without IPP. **M2 complete.**
+- M3.1: all 16 vector operations registered on SNEX Math. All 23 focused macOS Debug cases passed separately with interpreter and JIT. **Next: M3.2, FFTInfo.**
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -290,7 +291,14 @@ XSIMD wins normalisation and hypot at all six sizes. Keep both complex products 
 
 ## M3 - SNEX integration
 
-Register all four FFT wrappers under `#include <wrap>`, `FFTInfo`, setters, accessors and vector functions. Follow existing wrapper forwarding and native callback patterns, including optional callback detection, typed and dynamic host blocks, wrapper lifetime and parameter forwarding. Validate `const FFTInfo&` and copying into a processor member. Check JIT, interpreter and exported C++ compatibility; check portable runtime registration before claiming portable support. Exercise through `SnexFFTTest`, including a compiled identity processor and a spectral edit with known output. Avoid exposing raw FFT plans or requiring explicit transform calls.
+Keep FFT plans and transform calls native. Register wrappers under `#include <wrap>` following existing wrapper forwarding and callback patterns. Exercise each step through `SnexFFTTest`.
+
+- M3.1 - Vector maths (complete). SNEX `Math` exposes the 16 M2 methods with the same argument order as `hmath`. Derive block references, const inputs and return types from native signatures. Register MIR names in `NativeBuiltinFunctionMap`. The `snex-vector-math` case compares all four planes and scalar results against native calls on 17 bins, including `Math.venergy(Math.vsqrt(x))`. Four-argument native calls use the existing variadic dispatcher; interpreted dynamic callbacks are identified during pointer resolution. No per-call dispatch checks added.
+- M3.2 - Register `FFTInfo`, detect optional `setFFTInfo(const FFTInfo&)`, verify field access and copying into processor state.
+- M3.3 - Register `wrap::fft<T>`. Verify lifetime, configuration, parameter forwarding, typed and dynamic host blocks, identity reconstruction and a spectral edit with known output.
+- M3.4 - Register `wrap::fft_analyser<T>` and `wrap::fft_synthesiser<T>`. Test analysis and oscillator synthesis.
+- M3.5 - Register `wrap::fft_player<T>`. Test ExternalData, sample access, seeking, looping, scrubbing and variable hops.
+- M3.6 - Check JIT, interpreter and exported C++ compatibility, validate portable runtime bindings before claiming portable support, and document example processors.
 
 ## M4 - Research harness
 

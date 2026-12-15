@@ -36,68 +36,30 @@ namespace jit {
 using namespace juce;
 USE_ASMJIT_NAMESPACE;
 
-struct VectorMathFunction
+// Derive block mutability and reference returns from the native hmath signature.
+template <typename T> static TypeInfo vectorMathType(ComplexType::Ptr blockType)
 {
-	enum class ArgTypes
-	{
-		SingleBlock,
-		Scalar,
-		TwoBlocks,
-		numArgTypes
-	};
+	if constexpr (std::is_same_v<T, block&> || std::is_same_v<T, const block&>)
+		return TypeInfo(blockType, std::is_same_v<T, const block&>, true);
+	else
+		return TypeInfo::fromT<T>();
+}
 
-	static FunctionData* createSingleArgsFunction(void* ptr, const Identifier& id, ComplexType::Ptr blockType)
-	{
-		VectorMathFunction v(ptr, id);
-		return v.create(blockType, ArgTypes::SingleBlock);
-	}
-
-	static FunctionData* createForScalar(void* ptr, const Identifier& id, ComplexType::Ptr blockType)
-	{
-		VectorMathFunction v(ptr, id);
-		return v.create(blockType, ArgTypes::Scalar);
-	}
-
-	static FunctionData* createForTwoBlocks(void* ptr, const Identifier& id, ComplexType::Ptr blockType)
-	{
-		VectorMathFunction v(ptr, id);
-		return v.create(blockType, ArgTypes::TwoBlocks);
-	}
-
-	VectorMathFunction(void* ptr, const Identifier& id_)
-	{
-		NamespacedIdentifier m("Math");
-		id = m.getChildId(id_);
-		f = ptr;
-	}
-
-	NamespacedIdentifier id;
-	void* f;
-
-	FunctionData* create(ComplexType::Ptr blockType, ArgTypes argTypes)
-	{
-		auto fData = new FunctionData();
-		fData->id = id;
-		fData->function = f;
-
-		fData->returnType = TypeInfo(blockType, false, false);
-		fData->args.add({ id.getChildId("b1"), TypeInfo(blockType, false, false) });
-
-		if (argTypes == ArgTypes::Scalar)
-			fData->args.add({ id.getChildId("s"), TypeInfo(Types::ID::Float, false, false) });
-		else if(argTypes == ArgTypes::TwoBlocks)
-			fData->args.add({ id.getChildId("b2"), TypeInfo(blockType, true, true) });
-
-		return fData;
-	}
-};
+template <typename R, typename... Args>
+static FunctionData* vectorMathFunction(ComplexType::Ptr blockType, const Identifier& name, R (*fn)(Args...))
+{
+	auto f = new FunctionData();
+	f->id = NamespacedIdentifier("Math").getChildId(name);
+	f->function = reinterpret_cast<void*>(fn);
+	f->returnType = vectorMathType<R>(blockType);
+	int i = 0;
+	(f->addArgs(Identifier("arg" + String(i++)), vectorMathType<Args>(blockType)), ...);
+	return f;
+}
 
 #define FAST_DESCRIPTION(functionName, min, max) setDescription(juce::String("Calculates a fast approximation of the ") + String(functionName) + String(" function. The input range should not exceed [") + String(min) + " - " + String(max), { "input" }); 
 
 #define DESCRIPTION(type, x) setDescription(juce::String("Calculates the ") + #type + " " + #x + " value", { "input" }); 
-#define HNODE_JIT_VECTOR_FUNCTION_1(name) addFunction((void*)VectorMathFunction::createSingleArgsFunction(static_cast<block&(*)(block&)>(hmath::name), #name, blockType)); DESCRIPTION(name, block);
-#define HNODE_JIT_VECTOR_FUNCTION(name) addFunction((void*)VectorMathFunction::createForTwoBlocks(static_cast<block&(*)(block&, const block&)>(hmath::name), #name, blockType)); DESCRIPTION(name, block);
-#define HNODE_JIT_VECTOR_FUNCTION_S(name) addFunction((void*)VectorMathFunction::createForScalar(static_cast<block&(*)(block&, float)>(hmath::name), #name, blockType)); DESCRIPTION(name, float);
 
 #define INT_TARGET INT_REG_W(d->target)
 #define FP_TARGET FP_REG_W(d->target)
@@ -120,13 +82,40 @@ MathFunctions::MathFunctions(bool addInlinedFunctions, ComplexType::Ptr blockTyp
 	addFunctionConstant("SQRT2", hmath::SQRT2);
 	addFunctionConstant("FORTYTWO", hmath::FORTYTWO);
 
-#if 0
-	HNODE_JIT_VECTOR_FUNCTION(min);
-	HNODE_JIT_VECTOR_FUNCTION_S(min);
-	HNODE_JIT_VECTOR_FUNCTION(max);
-	HNODE_JIT_VECTOR_FUNCTION_S(max);
-	HNODE_JIT_VECTOR_FUNCTION_1(abs);
-#endif
+#define SNEX_VECTOR_MATH(name) addFunction(vectorMathFunction(blockType, #name, hmath::name))
+	SNEX_VECTOR_MATH(vcomplex2magphase);
+	setDescription("Convert split complex to magnitude and radians in place", { "real", "imag" });
+	SNEX_VECTOR_MATH(vmagphase2complex);
+	setDescription("Convert magnitude and radians to split complex in place", { "magnitude", "phase" });
+	SNEX_VECTOR_MATH(vcmul);
+	setDescription("Multiply x + iy by a + ib in place", { "x", "y", "a", "b" });
+	SNEX_VECTOR_MATH(vcmulconj);
+	setDescription("Multiply x + iy by a - ib in place", { "x", "y", "a", "b" });
+	SNEX_VECTOR_MATH(vcnormalise);
+	setDescription("Scale nonzero complex bins to unit magnitude", { "x", "y" });
+	SNEX_VECTOR_MATH(vcmagsq);
+	setDescription("Write x*x + y*y to dst", { "dst", "x", "y" });
+	SNEX_VECTOR_MATH(vatan2);
+	setDescription("Replace y with atan2(y, x) in radians", { "y", "x" });
+	SNEX_VECTOR_MATH(vhypot);
+	setDescription("Replace x with the magnitude of x + iy", { "x", "y" });
+	SNEX_VECTOR_MATH(vsincos);
+	setDescription("Write sine and cosine of angles in radians", { "sine", "cosine", "angle" });
+	SNEX_VECTOR_MATH(vwrapphase);
+	setDescription("Wrap radians to [-pi, pi) in place", { "phase" });
+	SNEX_VECTOR_MATH(vdiv);
+	setDescription("Divide dst by nonzero divisors in place", { "dst", "divisor" });
+	SNEX_VECTOR_MATH(vsqrt);
+	setDescription("Take square roots of nonnegative values in place", { "dst" });
+	SNEX_VECTOR_MATH(vaddmul);
+	setDescription("Add a*b to dst", { "dst", "a", "b" });
+	SNEX_VECTOR_MATH(vaddmuls);
+	setDescription("Add a*scale to dst", { "dst", "a", "scale" });
+	SNEX_VECTOR_MATH(venergy);
+	setDescription("Return the sum of squares", { "x" });
+	SNEX_VECTOR_MATH(vdot);
+	setDescription("Return the sum of pairwise products", { "x", "y" });
+#undef SNEX_VECTOR_MATH
 
 	{
 		auto p = new FunctionData();
