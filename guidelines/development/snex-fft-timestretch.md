@@ -10,7 +10,10 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M1.2b: Analysis and Synthesis implemented. All seven focused macOS Debug FFT cases passed, including `analysis-passthrough` and `synthesis-oscillator`.
 - `wrap::fft<T>` uses `SN_SELF_AWARE_WRAPPER(fft, T)`. T must supply the scriptnode object contract (e.g. `SN_GET_SELF_AS_OBJECT` on a leaf). `getObject()` targets the FFT; `getWrappedObject()` resolves recursively to the spectral leaf. Connect leaf parameters to the latter. The `wrapper-access` test exercises this through `wrap::fix` and `parameter::plain`. All eight focused tests passed on macOS Debug.
 - M1.3a: ExternalData playback and automatic XYZ selection implemented. All ten focused macOS Debug FFT tests passed. `external-file` uses a RAM file and `external-xyz` uses in-memory XYZ zones with a real buffer lock, not the SampleMap or SFZ disk parsers.
-- API cleanup: one FFTSize parameter and mutable and const `getCurrentSample()` overloads. All eleven focused macOS Debug tests passed, including `size-parameter` (labels, callback initialisation and all eight transform lengths).
+- R1 (`d61993146`): four fixed-mode wrappers with a common engine. All 11 focused tests passed.
+- R2 (`574f22b85`): normalised-only player position and ten FFT sizes from 32 to 16384. All 11 focused tests passed.
+- R3 (`bcbaa23f7`): four spectral formats, with native in-place conversions in `FFTHelpers`. All 12 focused tests passed.
+- R4: wrapper and child parameters, synchronous structural edits and nonblocking render fallback. The focused macOS Debug suite now includes 13 cases. Independent hop controls remain part of M1.3b.
 - **Next: M1.3b, independent hops.** The player currently advances one source sample per output sample. Rate conversion, looping, SNEX registration, vector conversion functions and stretching remain future work.
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
@@ -42,41 +45,37 @@ Build a reusable scriptnode primitive first. A custom sampler author should be a
 
 ## Public design contract
 
-One opaque `wrap::fft<T>`, not separate effect and player classes, and no user-managed forward/inverse pair. Analogous to `wrap::fix_block` and `wrap::oversample` in `hi_dsp_library/node_api/nodes/processors.h`. Keep the template and optional callback detection in `node_api/nodes/FFTWrapper.h`, non-template work in `FFTWrapper.cpp` included by `hi_dsp_library/hi_dsp_library_01.cpp`. Use the existing unity build, not separate project entries.
+Four self-aware wrappers share `fft_base<T, Mode>` in `node_api/nodes/FFTWrapper.h` and the non-templated `fft_detail::Processor` in `FFTWrapper.cpp`. The mode is fixed for the wrapper's lifetime. No user-managed forward/inverse pair.
 
 ```cpp
-enum class ProcessingMode
-{
-    Inplace,      // Host audio -> FFT -> T -> IFFT -> host audio
-    ExternalData, // RAM source -> FFT -> T -> IFFT -> host audio
-    Analysis,     // Host audio -> FFT -> T; original host audio passes through
-    Synthesis     // Cleared spectrum -> T -> IFFT -> host audio
-};
+wrap::fft<T> effect;            // Host audio -> FFT -> T -> IFFT -> host audio
+wrap::fft_player<T> player;     // RAM source -> FFT -> T -> IFFT -> host audio
+wrap::fft_analyser<T> analyser; // Host audio -> FFT -> T; original audio passes through
+wrap::fft_synthesiser<T> synth; // Cleared spectrum -> T -> IFFT -> host audio
 ```
 
-Keep this order for numeric parameter mapping. `setProcessingMode` supersedes the earlier boolean input selector. Support `double` setters for scriptnode parameter compatibility; prefer a typed C++ mode overload as well. Configure order, window, overlap and mode before `prepare()`. No audio-thread plan rebuilds or live structural switching in M1.
+All wrappers register FFTSize, WindowType, Overlap and DataFormat in that order. Only the player adds Position. Child parameters follow at index 4 or 5. Their dynamic callbacks retain their original targets, while compiled connections subtract the wrapper offset. Direct leaf connections via `getWrappedObject()` use local indices.
 
 ```cpp
-wrap::fft<SpectralProcessor> obj;
-obj.setFFTSize(decltype(obj)::FFTSize::S2048); // Parameter index 4
+wrap::fft_player<SpectralProcessor> obj;
+obj.setFFTSize(decltype(obj)::FFTSize::S2048); // Parameter index 6
 obj.setWindowType(3.0);  // FFTHelpers::Hann
-obj.setNormalise(1.0);   // Default: window-compensated amplitude
+obj.setDataFormat(decltype(obj)::DataFormat::NormalisedMagPhase);
 obj.setOverlap(0.75);
-obj.setProcessingMode(1.0);
 obj.setExternalData(sampleData, 0);
 obj.prepare(ps);
 obj.reset();
 obj.setPosition(0.0);
-obj.setInputHopSize(0.93);
-obj.setOutputHopSize(1.0);
 obj.process(data);
 ```
 
-`FFTSize` is one discrete parameter, not two controls for size and order. The numeric setter accepts indices 0 through 7 for 128, 256, 512, 1024, 2048, 4096, 8192 and 16384. `setParameterValueNames()` provides these labels and the integer range. Default index 4 selects 2048. `getFFTSize()` and `FFTInfo::fftSize` return samples, not indices. Rebuild during prepare, not in the parameter callback. Reuse `hise::FFTHelpers::WindowType` and its name helpers, not a new enum: Rectangle=0, Triangle=1, Hamming=2, Hann=3, BlackmanHarris=4, Kaiser=5, FlatTop=6. Match ScriptFFT's `setOverlap(double)` range [0, 0.99] and round the nominal hop to the nearest sample, minimum 1. Defaults: order 11, Hann, 0.75 overlap, Inplace, normalise on. Do not copy ScriptFFT's dB scaling, first-frame exception or inverse gain.
+`FFTSize` is one discrete parameter, not two controls for size and order. The numeric setter accepts indices 0 through 9 for powers of two from 32 through 16384. `setParameterValueNames()` provides these labels and the integer range. Default index 6 selects 2048. `getFFTSize()` and `FFTInfo::fftSize` return samples, not indices. Reuse `hise::FFTHelpers::WindowType` and its name helpers, not a new enum: Rectangle=0, Triangle=1, Hamming=2, Hann=3, BlackmanHarris=4, Kaiser=5, FlatTop=6. Match ScriptFFT's `setOverlap(double)` range [0, 0.99] and round the nominal hop to the nearest sample, minimum 1. Defaults: order 11, Hann, 0.75 overlap, NormalisedMagPhase. Do not copy ScriptFFT's dB scaling, first-frame exception or inverse gain.
 
-`setNormalise(double)` is a boolean structural setting, not frame metadata. Set before prepare; no gain changes or table rebuilds during rendering. Keep `FFTInfo` within 64 bytes; size alone does not guarantee alignment. Do not add a per-frame scale field.
+`setDataFormat()` selects Complex (0), MagPhase (1), NormalisedComplex (2) or NormalisedMagPhase (3). Bit 0 selects magnitude and phase in radians instead of real and imaginary planes. Bit 1 selects amplitude normalisation. The analyser skips inverse conversion and the synthesiser skips forward conversion.
 
-Provide `getLatency()`, `getPosition()`, `getFFTSize()` and `getHopSize()`. `setPosition()` and `getPosition()` are normalised; `setPositionInSamples()` and `getPositionInSamples()` use samples. The cursor tracks audible output, not the next analysis window.
+Structural changes take a write lock and synchronously rebuild using cached host specs, including child prepare and reset. Do not modulate these controls on the audio thread. Duplicate settings skip the rebuild. If an intermediate window/overlap combination leaves gaps, keep the previous active plan until the requested combination becomes valid. Explicit prepare rejects invalid coverage. Rendering uses a try-read guard: pass through effect/analyser input or silence player/synthesiser output during contention. Voice events and resets must be serialised with rendering; they do not wait for a rebuild.
+
+`getLatency()` reports the active plan; `getFFTSize()` and `getHopSize()` describe requested settings. Player `setPosition()` and `getPosition()` use only normalised positions. The cursor tracks audible output, not FFT lookahead, and reflects a pending seek.
 
 ### Spectral callback
 
@@ -98,9 +97,9 @@ JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyqui
 
 ### M1.2a - Inplace scheduling and identity (implemented)
 
-1. Prepare plans, analysis and synthesis windows, per-channel input history, overlap accumulation and spectral storage off the audio thread. Validate order, hop, window coverage and channel limits. No locks, allocations or I/O on the render path.
+1. Prepare plans, analysis and synthesis windows, per-channel input history, overlap accumulation and spectral storage off the audio thread. Validate order, hop, window coverage and channel limits. No blocking locks, allocations or I/O on the render path.
 2. Define nominal hop `H = N * (1 - overlap)` with explicit rounding and bounds. Inplace consumes and produces equal hops. Enforce this rather than accumulating an unbounded input backlog. Keep fixed output hop first.
-3. Fill N ones, then call `FFTHelpers::applyWindow(type, data, N, false)` using the pointer overload. For `setNormalise(1.0)` multiply the analysis table by `2 / sum(window)` once at prepare. Halve DC and Nyquist real components before T and double them before inverse. For `0.0` leave the window and endpoints unscaled (raw DFT of windowed input). Use the same spectral convention for Synthesis without requiring a forward FFT. Do not clamp magnitudes. Keep M1.1 and M2 conversions independent of this policy.
+3. Fill N ones, then call `FFTHelpers::applyWindow(type, data, N, false)` using the pointer overload. For normalised formats multiply the analysis table by `2 / sum(window)` once at prepare. Halve DC and Nyquist real components before T and double them before inverse. For raw formats leave the window and endpoints unscaled (raw DFT of windowed input). Use the same spectral convention for Synthesis without requiring a forward FFT. Do not clamp magnitudes. Keep M1.1 and M2 conversions independent of this policy.
 4. For equal analysis/synthesis window shapes w, use `s[n] = w[n] / sum_k(w[n-kH]^2)` for fixed H. Reject zero coverage. Do not assume Hann plus arbitrary overlap automatically reconstructs unity.
 5. Buffer input before overwriting host samples. Chunk large host blocks so unread input cannot be overwritten. Process when enough samples exist (`>=`). Account for zero-padded frames that start before sample zero. Delay output by exactly N samples regardless of callback size. Drain with silence in tests.
 6. Keep logical read and synthesis positions separate. Accumulate each inverse window into a circular buffer at its synthesis origin. Only the next output hop is final; later samples need future overlap contributions. Clear consumed slots. Split vector operations at ring boundaries.
@@ -117,9 +116,9 @@ JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyqui
 ### M1.3a - ExternalData playback and automatic XYZ selection (implemented)
 
 - `setExternalData(data, 0)` borrows a mono/stereo file or an XYZ map. The owner must replace the descriptor when storage changes. `ExternalData::numSamples` in XYZ mode counts zones, not audio frames. Each wrapper instance holds its own `StereoSample` view. Do not copy the behaviour of `core::stretch_player` that disables SampleMap and SFZ providers.
-- Single files work without MIDI. XYZ waits for `fft::handleHiseEvent()` after reset. In ExternalData mode the FFT consumes the event rather than forwarding to T. Note-on selects the first matching transposed note, velocity and group; other events do not change playback. Set `engine.getCurrentSample().roundRobin` before note-on to select the group (one-based, default 1, no auto-increment). A miss clears the previous selection and queued output. Explicit `setSample()` is deferred: later callers can implement custom selection by not forwarding events.
+- Single files work without MIDI. XYZ waits for `fft_player::handleHiseEvent()` after reset. In ExternalData mode the FFT consumes the event rather than forwarding to T. Note-on selects the first matching transposed note, velocity and group; other events do not change playback. Set `engine.getCurrentSample().roundRobin` before note-on to select the group (one-based, default 1, no auto-increment). A miss clears the previous selection and queued output. Explicit `setSample()` is deferred: later callers can implement custom selection by not forwarding events.
 - `ExternalData::getSampleWithRate()` shares the lookup used by the existing SNEX functions without changing their signatures or `SampleData` layout. `getCurrentSample()` returns a reference to a `StereoSample` extended with the selected zone's `sampleRate`. Check `isEmpty()` first, then use `data[0].size()`, `getPitchFactor()` and `loopRange` directly. Pitch metadata never changes playback speed. Hold a nonblocking data read guard when accessing borrowed provider memory.
-- `setPositionInSamples()` and `setPosition()` discard pending frames, retain the selection and clamp to sample bounds. Initial synthesis is synchronous on the first render (not reset). Out-of-range windows are zero-padded.
+- `setPosition()` atomically publishes a clamped seek. The voice applies the latest request before rendering, discarding queued frames but retaining the selection. Structural changes preserve the audible position. Initial synthesis is synchronous on the first render (not reset). Out-of-range windows are zero-padded.
 
 ### M1.3b/c - Independent hops and playback behaviour
 
@@ -136,7 +135,7 @@ Add `Math.vcomplex2magphase(real, imag)` and `Math.vmagphase2complex(mag, phase)
 
 ## M3 - SNEX integration
 
-Register `wrap::fft<T>` under `#include <wrap>`, `FFTInfo`, setters, accessors and vector functions. Follow existing wrapper forwarding and native callback patterns, including optional callback detection, typed and dynamic host blocks, wrapper lifetime and parameter forwarding. Validate `const FFTInfo&` and copying into a processor member. Check JIT, interpreter and exported C++ compatibility; check portable runtime registration before claiming portable support. Exercise through `SnexFFTTest`, including a compiled identity processor and a spectral edit with known output. Avoid exposing raw FFT plans or requiring explicit transform calls.
+Register all four FFT wrappers under `#include <wrap>`, `FFTInfo`, setters, accessors and vector functions. Follow existing wrapper forwarding and native callback patterns, including optional callback detection, typed and dynamic host blocks, wrapper lifetime and parameter forwarding. Validate `const FFTInfo&` and copying into a processor member. Check JIT, interpreter and exported C++ compatibility; check portable runtime registration before claiming portable support. Exercise through `SnexFFTTest`, including a compiled identity processor and a spectral edit with known output. Avoid exposing raw FFT plans or requiring explicit transform calls.
 
 ## M4 - Research harness
 

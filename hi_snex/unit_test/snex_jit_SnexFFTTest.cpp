@@ -26,7 +26,7 @@ void SnexFFTTest::testSizeParameter()
 	scriptnode::wrap::fft<FFTIdentity> node;
 	scriptnode::ParameterDataList list;
 	node.createParameters(list);
-	expectEquals(list.size(), 1);
+	expectEquals(list.size(), 4);
 	if (list.isEmpty())
 		return;
 
@@ -105,10 +105,19 @@ void SnexFFTTest::testExternalFile()
 	check(0, 1);
 	expectEquals(node.getPosition(), 1.0 / 202.0);
 	check(1, 67);
-	node.setPosition(0.5);
+	scriptnode::ParameterDataList params;
+	node.createParameters(params);
+	expectEquals(params.size(), 5);
+	expectEquals(params[4].info.getId(), juce::String("Position"));
+	const int rendered = node.getWrappedObject().frames;
+	params.getReference(4).callback.call(0.5);
 	expectEquals(node.getPosition(), 0.5);
+	expectEquals(node.getWrappedObject().frames, rendered);
+	check(101, 9);
+	node.setFFTSize(decltype(node)::FFTSize::S64);
+	expectEquals(node.getPosition(), 110.0 / 202.0);
 	expectEquals(node.getWrappedObject().frames, 0);
-	check(101, 109);
+	check(110, 100);
 	expectEquals(node.getPosition(), 1.0);
 	node.setPosition(197.0 / 202.0);
 	check(197, 50);
@@ -240,6 +249,12 @@ struct FFTTestGain
 	enum class Parameters { Gain };
 	void setGain(double value) { gain = (float)value; }
 	DEFINE_PARAMETERS { DEF_PARAMETER(Gain, FFTTestGain); }
+	void createParameters(scriptnode::ParameterDataList& list)
+	{
+		scriptnode::parameter::data p("Gain");
+		p.setParameterCallbackWithIndex<FFTTestGain, 0>(this);
+		list.add(p);
+	}
 
 	template <class Data> void process(Data& data)
 	{
@@ -249,6 +264,65 @@ struct FFTTestGain
 
 	float gain = 1.0f;
 };
+
+/** Setup: A one-sample host block, a spectral probe and registered wrapper controls.
+ *  Scenario: Edit settings after prepare, including duplicate and temporarily invalid settings.
+ *  Expected: Rebuild only on valid changes, always from host specs, with mode-specific contention fallback.
+ */
+void SnexFFTTest::testReconfiguration()
+{
+	if (!shouldRunTest("reconfiguration"))
+		return;
+
+	struct Probe
+	{
+		int prepares = 0, resets = 0;
+		Types::PrepareSpecs specs;
+		void prepare(Types::PrepareSpecs ps) { specs = ps; ++prepares; }
+		void reset() { ++resets; }
+		void process(Types::ProcessDataDyn&) {}
+	};
+
+	scriptnode::wrap::fft<FFTTestNode<Probe>> node;
+	auto& probe = node.getWrappedObject();
+	scriptnode::ParameterDataList list;
+	node.createParameters(list);
+	node.prepare({ 44100.0, 1, 2 });
+	for (auto& p : list)
+		p.init();
+	expectEquals(probe.prepares, 1);
+	expectEquals(probe.specs.blockSize, 1025);
+	expectEquals(list[1].getParameterNames().toStringArray().size(), 7);
+	expectEquals(list[3].getParameterNames().toStringArray().size(), 4);
+	list.getReference(0).callback.call(1);
+	expectEquals(node.getLatency(), 64);
+	list.getReference(2).callback.call(0.0);
+	expectEquals(probe.prepares, 2);
+	list.getReference(1).callback.call(0);
+	list.getReference(3).callback.call(0);
+	expectEquals(probe.prepares, 4);
+	expectEquals(probe.resets, 3);
+	expectEquals(node.getHopSize(), 64);
+	expect(probe.specs == Types::PrepareSpecs { 44100.0, 33, 4 });
+
+	auto check = [this](auto& wrapper, float expected)
+	{
+		wrapper.prepare({ 48000.0, 1, 1 });
+		float sample = 0.5f;
+		float* ptr = &sample;
+		Types::ProcessData<1> data(&ptr, 1);
+		{
+			hise::SimpleReadWriteLock::ScopedMultiWriteLock lock(wrapper.configurationLock);
+			std::thread render([&] { wrapper.process(data); });
+			render.join();
+		}
+		expectEquals(sample, expected);
+	};
+	struct Effect : scriptnode::wrap::fft<FFTIdentity> { using fft_base::configurationLock; } effect;
+	struct Synth : scriptnode::wrap::fft_synthesiser<FFTIdentity> { using fft_base::configurationLock; } synth;
+	check(effect, 0.5f);
+	check(synth, 0.0f);
+}
 
 /** Setup: An FFT around a fixed-channel wrapper around a parameterised gain node.
  *  Scenario: Configure the FFT and connect a parameter to the innermost processor.
@@ -269,6 +343,24 @@ void SnexFFTTest::testWrapperAccess()
 	const auto& view = node;
 	expectEquals(view.getObject().getFFTSize(), 128);
 	expectEquals(view.getWrappedObject().gain, 0.75f);
+
+	scriptnode::ParameterDataList parameters;
+	node.createParameters(parameters);
+	expectEquals(parameters.size(), 5);
+	if (parameters.size() == 5)
+	{
+		auto& child = parameters.getReference(4);
+		expect(child.info.index == 4 && child.info.getId() == "Gain");
+		child.callback.call(0.5);
+		expectEquals(node.getWrappedObject().gain, 0.5f);
+	}
+	scriptnode::parameter::plain<Wrapper, 4> forwarded;
+	forwarded.connect<0>(node);
+	forwarded.call(0.625);
+	expectEquals(node.getWrappedObject().gain, 0.625f);
+	scriptnode::wrap::fft_player<FFTTestGain> player;
+	player.setParameter<5>(0.375);
+	expectEquals(player.getWrappedObject().gain, 0.375f);
 
 	scriptnode::parameter::plain<FFTTestGain, 0> gain;
 	gain.connect<0>(node.getWrappedObject());
