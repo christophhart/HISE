@@ -158,6 +158,85 @@ void SnexFFTTest::testSnexFFTInfo()
 	}
 }
 
+/** Setup: Two FFT wrappers with independent native engines and parameterised SNEX children.
+ *  Scenario: Configure one directly and by index, then address child parameter 12 both ways.
+ *  Expected: Native defaults, isolated configuration and child state, and no wrapper copies.
+ */
+void SnexFFTTest::testSnexFFTWrapper()
+{
+	if (!shouldRunTest("snex-fft-wrapper"))
+		return;
+
+	const juce::String definitions = R"(
+		#include <wrap>
+		struct SpectralProcessor
+		{
+			double gain = 1.0;
+			template <int P> void setParameter(double value) { if (P == 12) gain = value; }
+			double getGain() { return gain; }
+		};
+		wrap::fft<SpectralProcessor> node;
+		wrap::fft<SpectralProcessor> other;
+	)";
+	for (bool copy : { false, true })
+	{
+		jit::GlobalScope scope;
+		jit::Compiler compiler(scope);
+		Types::LibraryBuilderBase::List libraries;
+		libraries.add(new Types::WrapLibraryBuilder(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+		if (copy)
+		{
+			auto rejected = compiler.compileJitObject(definitions + "void test() { other = node; }");
+			auto error = compiler.getCompileResult().getErrorMessage();
+			expect(!rejected && error.contains("Cannot copy-assign"), error);
+			continue;
+		}
+
+		auto obj = compiler.compileJitObject(definitions + R"(
+			int defaults() { return other.getFFTSize() + other.getHopSize() + other.getLatency(); }
+			int setup(int size)
+			{
+				node.getObject().setFFTSize((double)size);
+				node.setWindowType(3.0);
+				node.setOverlap(0.5);
+				node.setDataFormat(0.0);
+				return node.getFFTSize() + node.getHopSize();
+			}
+			int indexed(int size)
+			{
+				node.setParameter<0>((double)size);
+				node.setParameter<1>(2.0);
+				node.setParameter<2>(0.75);
+				node.setParameter<3>(1.0);
+				return node.getObject().getFFTSize() + node.getHopSize();
+			}
+			double direct(double v)
+			{
+				node.getWrappedObject().setParameter<12>(v);
+				return node.getWrappedObject().getGain();
+			}
+			double forward(double v)
+			{
+				node.setParameter<16>(v);
+				return node.getWrappedObject().getGain();
+			}
+			double untouched() { return other.getWrappedObject().getGain(); }
+		)");
+		auto result = compiler.getCompileResult();
+		expect((bool)obj, result.getErrorMessage());
+		if (!obj)
+			return;
+		expectEquals(obj["defaults"].call<int>(), 2560);
+		expectEquals(obj["setup"].call<int>(1), 96);
+		expectEquals(obj["indexed"].call<int>(2), 160);
+		expect(obj["direct"].call<double>(0.25) == 0.25);
+		expect(obj["forward"].call<double>(0.75) == 0.75);
+		expect(obj["untouched"].call<double>() == 1.0);
+		expectEquals(obj["defaults"].call<int>(), 2560);
+	}
+}
+
 /** Setup: Two unaligned planes with an odd number of bins and guard samples.
  *  Scenario: Compare hmath's default conversions to the explicitly selected scalar reference.
  *  Expected: Correct magnitudes, phase quadrants and zero handling, with no writes beyond the planes.

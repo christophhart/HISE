@@ -133,6 +133,7 @@ using String = juce::String;
 #include "snex_library/snex_jit_ExternalComplexTypeLibrary.cpp"
 #include "snex_library/snex_jit_ContainerTypeLibrary.cpp"
 #include "snex_library/snex_jit_ParameterTypeLibrary.cpp"
+#include "snex_library/snex_jit_FFTLibrary.cpp"
 #include "snex_library/snex_jit_WrapperTypeLibrary.cpp"
 #include "snex_library/snex_jit_NodeLibrary.cpp"
 #include "snex_library/snex_jit_IndexLibrary.cpp"
