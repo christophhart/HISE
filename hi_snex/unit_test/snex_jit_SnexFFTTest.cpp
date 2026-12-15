@@ -366,6 +366,161 @@ void SnexFFTTest::testSnexFFTProcessing()
 	}
 }
 
+namespace fft_integration
+{
+using namespace Types;
+using namespace scriptnode;
+
+// Compile the same processor and wrapper aliases as native C++ and as SNEX. Keep the macro local.
+#define SNEX_FFT_FIXTURE(...) __VA_ARGS__ static constexpr const char* source = #__VA_ARGS__;
+SNEX_FFT_FIXTURE(
+	struct Spectral
+	{
+		SNEX_NODE(Spectral);
+		int prepares = 0;
+		int resets = 0;
+		int bins = 0;
+		int frames = 0;
+		int current = -1;
+		void prepare(PrepareSpecs ps)
+		{
+			if (ps.numChannels == 4 && ps.sampleRate == 44100.0) prepares++;
+			bins = ps.blockSize;
+		}
+		void reset() { resets++; frames = 0; }
+		void setFFTInfo(const FFTInfo& info) { current = info.frameIndex; }
+		void process(ProcessDataDyn& data)
+		{
+			if (current == frames && data.getNumSamples() == bins && data.getNumChannels() == 4) frames++;
+			auto left = data[0];
+			auto right = data[2];
+			for (auto& s : left) s *= 0.25f;
+			for (auto& s : right) s *= 0.75f;
+		}
+		template <int P> void setParameter(double value) {}
+	};
+	using FFT = wrap::fft<Spectral>;
+	using Chain = wrap::fix<2, FFT>;
+)
+#undef SNEX_FFT_FIXTURE
+}
+
+/** Setup: A stereo fixed-channel wrapper around an FFT with a stateful spectral child.
+ *  Scenario: Edit the live plan between irregular blocks, including duplicate and invalid settings.
+ *  Expected: The SNEX and native chains agree on both channels, latency and child lifecycle.
+ */
+void SnexFFTTest::testSnexFFTIntegration()
+{
+	if (!shouldRunTest("snex-fft-integration"))
+		return;
+
+	jit::GlobalScope scope;
+	jit::Compiler compiler(scope);
+	Types::LibraryBuilderBase::List libraries;
+	libraries.add(new Types::WrapLibraryBuilder(compiler, 2));
+	Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+	juce::String code = "#include <wrap>\n";
+	code << fft_integration::source << R"(
+		Chain node;
+		int init(PrepareSpecs& ps)
+		{
+			node.getObject().setParameter<FFT::Parameters::FFTSize>(FFT::FFTSize::S64);
+			node.prepare(ps);
+			node.reset();
+			return node.getWrappedObject().bins;
+		}
+		int edit(int step)
+		{
+			auto& fft = node.getObject();
+			if (step == 1) fft.setFFTSize(1.0);
+			if (step == 2) fft.setParameter<FFT::Parameters::FFTSize>(FFT::FFTSize::S128);
+			if (step == 3) fft.setOverlap(0.0);
+			if (step == 4) fft.setWindowType(0.0);
+			if (step == 5) fft.setDataFormat(0.0);
+			return fft.getLatency();
+		}
+		int prepares() { return node.getWrappedObject().prepares; }
+		int resets() { return node.getWrappedObject().resets; }
+		int bins() { return node.getWrappedObject().bins; }
+		int render(ProcessData<2>& data)
+		{
+			node.process(data);
+			return node.getWrappedObject().frames;
+		}
+	)";
+	auto obj = compiler.compileJitObject(code);
+	expect((bool)obj, compiler.getCompileResult().getErrorMessage());
+	if (!obj)
+		return;
+
+	using FFT = fft_integration::FFT;
+	fft_integration::Chain native;
+	auto& fft = native.getObject();
+	Types::PrepareSpecs ps { 44100.0, 257, 2 };
+	fft.setParameter<FFT::Parameters::FFTSize>(FFT::FFTSize::S64);
+	native.prepare(ps);
+	native.reset();
+	expectEquals(obj["init"].call<int>(&ps), 33);
+
+	// Hold the bridge's writer, not the native reference's lock. Resolve the real SNEX
+	// member offsets because the two representations deliberately have different layouts.
+	auto& nh = compiler.getNamespaceHandler();
+	auto chain = nh.getAliasType(NamespacedIdentifier("Chain")).getTypedIfComplexType<jit::StructType>();
+	auto wrapper = nh.getAliasType(NamespacedIdentifier("FFT")).getTypedIfComplexType<jit::StructType>();
+	auto storage = obj.getVariablePtr<char>("node");
+	expect(chain && wrapper && storage);
+	if (chain && wrapper && storage)
+	{
+		auto address = storage + chain->getMemberOffset("obj") + wrapper->getMemberOffset("engine");
+		auto engine = reinterpret_cast<jit::fft_binding::State*>(address);
+		float samples[] = { 0.25f, -0.5f };
+		float* channels[] = { samples, samples + 1 };
+		Types::ProcessData<2> data(channels, 1);
+		auto render = obj["render"];
+		int frames = -1;
+		{
+			hise::SimpleReadWriteLock::ScopedMultiWriteLock lock(engine->callbacks);
+			std::thread audio([&] { frames = render.call<int>(&data); });
+			audio.join();
+		}
+		expectEquals(frames, 0);
+		expectEquals(samples[0], 0.25f);
+		expectEquals(samples[1], -0.5f);
+	}
+
+	int offset = 0;
+	for (int step = 0; step <= 5; ++step)
+	{
+		if (step == 1) fft.setFFTSize(1.0);
+		if (step == 2) fft.setParameter<FFT::Parameters::FFTSize>(FFT::FFTSize::S128);
+		if (step == 3) fft.setOverlap(0.0); // Hann needs overlap. Keep the last working plan.
+		if (step == 4) fft.setWindowType(0.0);
+		if (step == 5) fft.setDataFormat(0.0);
+		expectEquals(obj["edit"].call<int>(step), fft.getLatency());
+		const int builds[] = { 1, 1, 2, 2, 3, 4 };
+		expectEquals(obj["prepares"].call<int>(), builds[step]);
+		expectEquals(obj["resets"].call<int>(), builds[step]);
+		expectEquals(obj["bins"].call<int>(), fft.getLatency() / 2 + 1);
+		for (int n : { 1, 63, 257 })
+		{
+			juce::AudioBuffer<float> actual(2, n), reference(2, n);
+			for (int c = 0; c < 2; ++c)
+				for (int i = 0; i < n; ++i)
+					actual.setSample(c, i, std::sin((float)(i + offset) * (c == 0 ? 0.135f : 0.227f)));
+			reference.makeCopyOf(actual);
+			Types::ProcessData<2> a(actual.getArrayOfWritePointers(), n), b(reference.getArrayOfWritePointers(), n);
+			native.process(b);
+			expectEquals(obj["render"].call<int>(&a), native.getWrappedObject().frames);
+			for (int c = 0; c < 2; ++c)
+			{
+				actual.addFrom(c, 0, reference, c, 0, n, -1.0f);
+				expect(actual.getMagnitude(c, 0, n) < 1.0e-5f, "Stereo mismatch at step " + juce::String(step));
+			}
+			offset += n;
+		}
+	}
+}
+
 /** Setup: Two unaligned planes with an odd number of bins and guard samples.
  *  Scenario: Compare hmath's default conversions to the explicitly selected scalar reference.
  *  Expected: Correct magnitudes, phase quadrants and zero handling, with no writes beyond the planes.
