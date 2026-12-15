@@ -40,7 +40,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M3.4 (`87122c779`): analyser and synthesiser bindings. All 30 focused macOS Debug cases passed separately with interpreter and JIT.
 - M3.5 (`0228d60bd`): player and current sample bindings. All 31 focused macOS Debug cases passed separately with interpreter and JIT. After import isolation (`8171beff4`), the maintainer confirmed 927 macOS Release tests passed.
 - M3.6b (`f864a4399`): four standalone examples passed as SNEX on interpreter and JIT (35 focused cases per backend).
-- M3.6c: native C++ and SNEX versions passed the same audio checks (35 focused cases per backend). Portable MIR validation remains pending.
+- M3.6c (`796eb4cb8`): native C++ and SNEX versions passed the same audio checks (35 focused cases per backend).
+- M3.6a.1: extracted compiler-independent FFT bridge and optional portable callback registry. Verified compiler labels and addresses for all four examples on interpreter and JIT (35 focused cases each). Portable loading remains disabled pending lifetime handling.
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:

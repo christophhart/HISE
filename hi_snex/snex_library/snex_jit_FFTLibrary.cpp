@@ -1,143 +1,5 @@
-#include <optional>
-
 namespace snex { namespace jit { namespace fft_binding
 {
-using namespace juce;
-using namespace Types;
-
-using ProcessorBase = scriptnode::wrap::fft_detail::Processor;
-using Player = scriptnode::wrap::fft_detail::PlayerProcessor;
-using Mode = ProcessorBase::ProcessingMode;
-
-/** Inline native storage. Keep the player-only provider and transport state out of other modes. */
-template <class Engine> struct EngineState final : Engine
-{
-	using State = EngineState<Engine>;
-	static constexpr bool isPlayer = std::is_same_v<Engine, Player>;
-	explicit EngineState(Mode m) : Engine(m) {}
-	using Engine::setOutputFactor;
-
-	// Child callbacks are emitted by the wrapper inliners, not dispatched through a native T.
-	void prepareChild(PrepareSpecs ps) override
-	{
-		spectralSpecs = ps;
-		changed = true;
-	}
-
-	// Native transport changes request the inlined child reset before the next spectral callback.
-	void resetChild() override { resetRequested = true; }
-	bool resetRequested = false;
-
-	using Lock = hise::SimpleReadWriteLock;
-	Lock callbacks;
-	PrepareSpecs spectralSpecs;
-	bool changed = false;
-
-	/** Stack-only guard spanning the native operations and the inlined SNEX child callbacks.
-	    Setters acquire the engine's own configuration lock internally, so use a separate outer lock. */
-	struct Session
-	{
-		void start(State& s, int writing)
-		{
-			state = &s;
-			if (writing)
-			{
-				writer.emplace(s.callbacks);
-				s.changed = false;
-			}
-			else
-				reader.emplace(s.callbacks);
-		}
-
-		int reset()
-		{
-			if (!reader || !*reader)
-				return 0;
-			state->resetEngine();
-			return 1;
-		}
-
-		int beginPlayback()
-		{
-			if (!reader || !*reader || state->channels == 0)
-				return 0;
-
-			if (state->externalData.obj != nullptr)
-			{
-				provider.emplace(state);
-				if (!*provider)
-					return 0;
-			}
-
-			state->resetRequested = false;
-			ready = state->preparePlayback();
-			return state->resetRequested;
-		}
-
-		int handleEvent(HiseEvent& e)
-		{
-			if (!reader || !*reader || !e.isNoteOn())
-				return 0;
-			state->resetRequested = false;
-			state->startNote(e);
-			return state->resetRequested;
-		}
-
-		int next(ProcessDataDyn& data)
-		{
-			if (!reader)
-				return 0;
-
-			const bool input = state->needsHostInput();
-			if (!*reader || !ready || state->channels == 0 || state->channels != data.getNumChannels())
-			{
-				if (!input)
-					for (int c = 0; c < data.getNumChannels(); ++c)
-						FloatVectorOperations::clear(data.getRawDataPointers()[c], data.getNumSamples());
-				return 0;
-			}
-
-			// Always finish the previous frame, even when it ended exactly at the block boundary.
-			if (spectrum)
-				state->endFrame();
-
-			while (offset < data.getNumSamples())
-			{
-				if (state->remaining > 0)
-					offset += state->transfer(data.getRawDataPointers(), offset, data.getNumSamples() - offset);
-
-				// Consume complete input windows immediately. Only prime/generate on output demand.
-				if (state->remaining == 0 && (input || offset < data.getNumSamples()))
-				{
-					if (!input)
-						state->scheduleOutputFrame();
-					state->beginFrame();
-					// ProcessDataDyn is non-copyable. Borrow the plan's planes for this callback.
-					auto planes = state->transform.spectrum();
-					spectrum.emplace(planes.getRawDataPointers(), planes.getNumSamples(), planes.getNumChannels());
-					return 1;
-				}
-			}
-			return 0;
-		}
-
-		State* state = nullptr;
-		std::optional<Lock::ScopedMultiWriteLock> writer;
-		std::optional<Lock::ScopedTryReadLock> reader;
-		// Release the provider before the outer configuration guard.
-		std::conditional_t<isPlayer, std::optional<scriptnode::DataTryReadLock>, bool> provider {};
-		bool ready = !isPlayer;
-		std::optional<ProcessDataDyn> spectrum;
-		int offset = 0;
-	};
-
-	static void prepare(State* s, PrepareSpecs* ps) { s->rebuild(*ps, false); }
-	static FFTInfo* frame(State* s) { return &s->info; }
-};
-
-using State = EngineState<ProcessorBase>;
-using PlayerState = EngineState<Player>;
-
 // Distinguish our lazily registered types from user structs with the same name.
 struct BridgeType final : StructType
 {
@@ -178,8 +40,8 @@ static void bind(StructType* type, Identifier name, TypeInfo result, void* ptr,
 
 template <Mode M> static ComplexType::Ptr registerState(Compiler& c, const char* name, ComplexType::Ptr session)
 {
-	using State = std::conditional_t<M == Mode::ExternalData, PlayerState, fft_binding::State>;
-	using Session = typename State::Session;
+	using Hooks = NativeState<M>;
+	using State = typename Hooks::Engine;
 	static_assert(alignof(State) <= 16, "FFT engine exceeds opaque SNEX storage alignment");
 	auto st = new BridgeType(NamespacedIdentifier(name));
 	auto method = [st](Identifier name, ID result, void* ptr, bool setter = false)
@@ -187,52 +49,47 @@ template <Mode M> static ComplexType::Ptr registerState(Compiler& c, const char*
 		bind(st, name, result, ptr, setter ? TypeInfo(ID::Double) : TypeInfo(), result != ID::Void);
 	};
 	method(FunctionClass::getSpecialSymbol(st->id, FunctionClass::Constructor), ID::Void,
-	       (void*)+[](void* p) { new (p) State(M); });
+	       (void*)Hooks::construct);
 	method(FunctionClass::getSpecialSymbol(st->id, FunctionClass::Destructor), ID::Void,
-	       (void*)+[](void* p) { static_cast<State*>(p)->~State(); });
-	method(setters[0], ID::Void, (void*)+[](State* s, double v) { s->setFFTSize(v); }, true);
-	method(setters[1], ID::Void, (void*)+[](State* s, double v) { s->setWindowType(v); }, true);
-	method(setters[2], ID::Void, (void*)+[](State* s, double v) { s->setOverlap(v); }, true);
-	method(setters[3], ID::Void, (void*)+[](State* s, double v) { s->setDataFormat(v); }, true);
-	method("getFFTSize", ID::Integer, (void*)+[](State* s) { return s->getFFTSize(); });
-	method("getHopSize", ID::Integer, (void*)+[](State* s) { return s->getHopSize(); });
-	method("getLatency", ID::Integer, (void*)+[](State* s) { return s->getLatency(); });
-	method("changed", ID::Integer, (void*)+[](State* s) { return (int)s->changed; });
+	       (void*)Hooks::destruct);
+	method(setters[0], ID::Void, (void*)Hooks::setFFTSize, true);
+	method(setters[1], ID::Void, (void*)Hooks::setWindowType, true);
+	method(setters[2], ID::Void, (void*)Hooks::setOverlap, true);
+	method(setters[3], ID::Void, (void*)Hooks::setDataFormat, true);
+	method("getFFTSize", ID::Integer, (void*)Hooks::getFFTSize);
+	method("getHopSize", ID::Integer, (void*)Hooks::getHopSize);
+	method("getLatency", ID::Integer, (void*)Hooks::getLatency);
+	method("changed", ID::Integer, (void*)Hooks::changed);
 	if constexpr (M == Mode::Synthesis || M == Mode::ExternalData)
-		method("setOutputHopSize", ID::Void, (void*)+[](State* s, double v) { s->setOutputFactor(v); }, true);
+		method("setOutputHopSize", ID::Void, (void*)Hooks::setOutputHopSize, true);
 	if constexpr (M == Mode::ExternalData)
 	{
-		method("setPosition", ID::Void, (void*)+[](State* s, double v) { s->setPosition(v); }, true);
-		method("setInputHopSize", ID::Void, (void*)+[](State* s, double v) { s->setInputHopSize(v); }, true);
-		method("setLoopEnabled", ID::Void, (void*)+[](State* s, double v) { s->setLoopEnabled(v); }, true);
-		method("setPositionMode", ID::Void, (void*)+[](State* s, double v) { s->setPositionMode(v); }, true);
-		method("getPosition", ID::Double, (void*)+[](State* s) { return s->getPosition(); });
+		method("setPosition", ID::Void, (void*)Hooks::setPosition, true);
+		method("setInputHopSize", ID::Void, (void*)Hooks::setInputHopSize, true);
+		method("setLoopEnabled", ID::Void, (void*)Hooks::setLoopEnabled, true);
+		method("setPositionMode", ID::Void, (void*)Hooks::setPositionMode, true);
+		method("getPosition", ID::Double, (void*)Hooks::getPosition);
 		auto sample = c.getComplexType(NamespacedIdentifier("FFTCurrentSample"));
 		bind(st, "getCurrentSample", TypeInfo(sample, false, true),
-		     (void*)+[](State* s) { return &s->getCurrentSample(); });
+		     (void*)Hooks::getCurrentSample);
 		auto source = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::SetExternalDataFunction, 2);
 		source.id = st->id.getChildId("setExternalData");
 		source.returnType = ID::Integer;
-		source.function = (void*)+[](State* s, const snex::ExternalData* d, int index) -> int
-		{
-			s->resetRequested = false;
-			s->setExternalData(*d, index);
-			return s->resetRequested;
-		};
+		source.function = (void*)Hooks::setExternalData;
 		st->addExternalMemberFunction(source);
 	}
 
 	auto specs = c.getComplexType(NamespacedIdentifier("PrepareSpecs"));
 	auto info = c.getComplexType(NamespacedIdentifier("FFTInfo"));
 	bind(st, "prepare", ID::Void, (void*)State::prepare, TypeInfo(specs, true, true));
-	bind(st, "specs", TypeInfo(specs, false, true), (void*)+[](State* s) { return &s->spectralSpecs; });
+	bind(st, "specs", TypeInfo(specs, false, true), (void*)Hooks::specs);
 	bind(st, "frame", TypeInfo(info, true, true), (void*)State::frame);
 	FunctionData start;
 	start.id = st->id.getChildId("start");
 	start.returnType = ID::Void;
 	start.addArgs("access", TypeInfo(session, false, true));
 	start.addArgs("writing", TypeInfo(ID::Integer));
-	start.function = (void*)+[](State* s, Session* p, int w) { p->start(*s, w); };
+	start.function = (void*)Hooks::start;
 	st->addExternalMemberFunction(start);
 	st->setInternalProperty("UseMirLabels", true);
 	st->setSizeFromObjectSize(sizeof(State));
@@ -241,25 +98,26 @@ template <Mode M> static ComplexType::Ptr registerState(Compiler& c, const char*
 
 template <class State> static ComplexType::Ptr registerSession(Compiler& c, const char* name)
 {
-	using Session = typename State::Session;
+	using Hooks = NativeSession<State>;
+	using Session = typename Hooks::Session;
 	auto data = c.getComplexType(NamespacedIdentifier("ProcessDataDyn"));
 	static_assert(alignof(Session) <= 16, "FFT session exceeds opaque SNEX storage alignment");
 	auto session = new BridgeType(NamespacedIdentifier(name));
 	if constexpr (State::isPlayer)
 	{
 		auto event = c.getComplexType(NamespacedIdentifier("HiseEvent"));
-		bind(session, "handleEvent", ID::Integer, (void*)+[](Session* p, HiseEvent* e) { return p->handleEvent(*e); },
+		bind(session, "handleEvent", ID::Integer, (void*)Hooks::handleEvent,
 		     TypeInfo(event, false, true));
-		bind(session, "beginPlayback", ID::Integer, (void*)+[](Session* p) { return p->beginPlayback(); });
+		bind(session, "beginPlayback", ID::Integer, (void*)Hooks::beginPlayback);
 	}
 	bind(session, FunctionClass::getSpecialSymbol(session->id, FunctionClass::Constructor), ID::Void,
-	     (void*)+[](void* p) { new (p) Session(); });
+	     (void*)Hooks::construct);
 	bind(session, FunctionClass::getSpecialSymbol(session->id, FunctionClass::Destructor), ID::Void,
-	     (void*)+[](void* p) { static_cast<Session*>(p)->~Session(); });
-	bind(session, "next", ID::Integer, (void*)+[](Session* p, ProcessDataDyn* d) { return p->next(*d); },
+	     (void*)Hooks::destruct);
+	bind(session, "next", ID::Integer, (void*)Hooks::next,
 	     TypeInfo(data, false, true));
-	bind(session, "reset", ID::Integer, (void*)+[](Session* p) { return p->reset(); });
-	bind(session, "spectrum", TypeInfo(data, false, true), (void*)+[](Session* p) { return &*p->spectrum; });
+	bind(session, "reset", ID::Integer, (void*)Hooks::reset);
+	bind(session, "spectrum", TypeInfo(data, false, true), (void*)Hooks::spectrum);
 	session->setInternalProperty("UseMirLabels", true);
 	session->setSizeFromObjectSize(sizeof(Session));
 	return c.registerExternalComplexType(session);

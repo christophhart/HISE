@@ -12,6 +12,13 @@
 #pragma clang diagnostic ignored "-Weverything"
 #endif
 
+#if HISE_INCLUDE_SNEX || HISE_MINIMAL_SNEX_RUNTIME
+#include "snex_library/snex_FFTBridge.h"
+#endif
+#if HISE_MINIMAL_SNEX_RUNTIME
+#include "snex_mir_runtime/PortableFFT.h"
+#endif
+
 #if HISE_INCLUDE_SNEX
 
 #if HISE_INCLUDE_SNEX_X64_CODEGEN || SNEX_MIR_BACKEND

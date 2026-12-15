@@ -758,6 +758,19 @@ void SnexFFTTest::testSnexFFTExamples()
 		if (!obj)
 			return;
 
+#if HISE_MINIMAL_SNEX_RUNTIME
+		const auto& imports = mir_runtime::PortableFFT::get().imports;
+		int callbacks = 0;
+		for (const auto& entry : compiler.getFunctionMap())
+		{
+			if (!entry.label.startsWith("FFT"))
+				continue;
+			++callbacks;
+			auto found = imports.find(entry.label);
+			expect(found != imports.end() && found->second == entry.function, entry.label);
+		}
+		expect(callbacks > 0);
+#endif
 		auto example = makeExample();
 		using Example = decltype(example);
 		Types::PrepareSpecs specs { 48000.0, 257, 1 };
