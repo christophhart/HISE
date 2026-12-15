@@ -1,5 +1,60 @@
 namespace snex
 {
+// Give the local DSP fixtures the same object accessors as a scriptnode leaf.
+template <class T> struct FFTTestNode : T
+{
+	SN_GET_SELF_AS_OBJECT(FFTTestNode);
+};
+
+struct FFTTestGain
+{
+	SN_GET_SELF_AS_OBJECT(FFTTestGain);
+	SN_EMPTY_PREPARE;
+	SN_EMPTY_RESET;
+
+	enum class Parameters { Gain };
+	void setGain(double value) { gain = (float)value; }
+	DEFINE_PARAMETERS { DEF_PARAMETER(Gain, FFTTestGain); }
+
+	template <class Data> void process(Data& data)
+	{
+		for (int c = 0; c < data.getNumChannels(); ++c)
+			data[c] *= gain;
+	}
+
+	float gain = 1.0f;
+};
+
+/** Setup: An FFT around a fixed-channel wrapper around a parameterised gain node.
+ *  Scenario: Configure the FFT and connect a parameter to the innermost processor.
+ *  Expected: The two accessors retain distinct types and the connected gain affects the spectrum.
+ */
+void SnexFFTTest::testWrapperAccess()
+{
+	if (!shouldRunTest("wrapper-access"))
+		return;
+
+	using Wrapper = scriptnode::wrap::fft<scriptnode::wrap::fix<2, FFTTestGain>>;
+	static_assert(std::is_same_v<Wrapper::ObjectType, Wrapper>);
+	static_assert(std::is_same_v<Wrapper::WrappedObjectType, FFTTestGain>);
+	Wrapper node;
+	node.getObject().setFFTSize(64);
+	node.getWrappedObject().setGain(0.75);
+	const auto& view = node;
+	expectEquals(view.getObject().getFFTSize(), 64);
+	expectEquals(view.getWrappedObject().gain, 0.75f);
+
+	scriptnode::parameter::plain<FFTTestGain, 0> gain;
+	gain.connect<0>(node.getWrappedObject());
+	gain.call(0.25);
+	node.prepare({ 48000.0, 128, 1 });
+	float samples[128] = { 1.0f };
+	float* channel = samples;
+	Types::ProcessDataDyn data(&channel, 128, 1);
+	node.process(data);
+	expectWithinAbsoluteError<float>(samples[64], 0.25f, 1.0e-6f);
+}
+
 /** Setup: Stereo analyser with a destructive spectral callback, including Hann with no overlap.
  *  Scenario: Split a constant signal across windows, then reset part way through a frame.
  *  Expected: Exact dry signal, correct completed-window cadence and no delayed output.
@@ -24,7 +79,8 @@ void SnexFFTTest::testAnalysis()
 		}
 	};
 
-	scriptnode::wrap::fft<Analyse> node;
+	scriptnode::wrap::fft<FFTTestNode<Analyse>> node;
+	auto& analyser = node.getWrappedObject();
 	node.setProcessingMode(2.0);
 	node.setFFTOrder(8);
 	for (double overlap : { 0.0, 0.75 })
@@ -46,13 +102,13 @@ void SnexFFTTest::testAnalysis()
 				Types::ProcessData<2> data(signal.getArrayOfWritePointers(), length);
 				node.process(data);
 				total += length;
-				expectEquals(node.obj.count, total / node.getHopSize());
+				expectEquals(analyser.count, total / node.getHopSize());
 				for (int c = 0; c < 2; ++c)
 					expect(std::memcmp(signal.getReadPointer(c), dry.getReadPointer(c), length * sizeof(float)) == 0);
 				if (total >= 256)
 				{
-					expectWithinAbsoluteError<float>(node.obj.left, 0.375f, 1.0e-6f);
-					expectWithinAbsoluteError<float>(node.obj.right, -0.5f, 1.0e-6f);
+					expectWithinAbsoluteError<float>(analyser.left, 0.375f, 1.0e-6f);
+					expectWithinAbsoluteError<float>(analyser.right, -0.5f, 1.0e-6f);
 				}
 			}
 		}
@@ -97,7 +153,8 @@ void SnexFFTTest::testSynthesis()
 		}
 	};
 
-	scriptnode::wrap::fft<Synth> node;
+	scriptnode::wrap::fft<FFTTestNode<Synth>> node;
+	auto& synth = node.getWrappedObject();
 	node.setProcessingMode(decltype(node)::ProcessingMode::Synthesis);
 	node.setFFTSize(256);
 	for (double overlap : { 0.75, 0.62 })
@@ -106,14 +163,14 @@ void SnexFFTTest::testSynthesis()
 		for (bool normalise : { true, false })
 		{
 			node.setNormalise(normalise);
-			node.obj.normalised = normalise;
+			synth.normalised = normalise;
 			node.prepare({ 48000.0, 513, 2 });
 			expectEquals(node.getLatency(), 0);
 			for (bool silent : { false, true })
 			{
-				node.obj.silent = silent;
+				synth.silent = silent;
 				node.reset();
-				expectEquals(node.obj.count, 0);
+				expectEquals(synth.count, 0);
 				int total = 0;
 				const int hop = node.getHopSize();
 				for (int length : { 1, hop - 1, 513, 63 })
@@ -131,8 +188,8 @@ void SnexFFTTest::testSynthesis()
 						expectWithinAbsoluteError<double>(data[0][i], left, 2.0e-6);
 						expectWithinAbsoluteError<double>(data[1][i], right, 2.0e-6);
 					}
-					expectEquals(node.obj.count, 255 / hop + (total + hop - 1) / hop);
-					expect(node.obj.valid);
+					expectEquals(synth.count, 255 / hop + (total + hop - 1) / hop);
+					expect(synth.valid);
 				}
 			}
 		}
@@ -274,7 +331,7 @@ void SnexFFTTest::testInplace()
 		}
 	};
 
-	scriptnode::wrap::fft<Gain> node;
+	scriptnode::wrap::fft<FFTTestNode<Gain>> node;
 	constexpr int n = 256;
 	constexpr int samples = 2431;
 	juce::AudioBuffer<float> source(2, samples + n);
@@ -355,7 +412,7 @@ void SnexFFTTest::testLevels()
 		}
 	};
 
-	scriptnode::wrap::fft<Probe> node;
+	scriptnode::wrap::fft<FFTTestNode<Probe>> node;
 	for (int n : { 256, 2048 })
 	{
 		node.setFFTSize(n);
@@ -376,7 +433,7 @@ void SnexFFTTest::testLevels()
 				auto* p = signal.getWritePointer(0);
 				Types::ProcessDataDyn data(&p, n, 1);
 				node.process(data);
-				auto& probe = node.obj;
+				auto& probe = node.getWrappedObject();
 				expect(probe.valid && probe.specs.numChannels == 2 && probe.specs.blockSize == n / 2 + 1);
 				expectEquals(probe.count, 4);
 				const float scale = normalise ? 1.0f : (window == 0 ? (float)n : (n - 1) * 0.5f);

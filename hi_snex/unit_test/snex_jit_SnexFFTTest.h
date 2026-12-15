@@ -7,6 +7,7 @@ public:
 
 	void runTest() override
 	{
+		testWrapperAccess();
 		testSpectrum();
 		testInverse();
 		testFallback();
@@ -17,6 +18,7 @@ public:
 	}
 
 private:
+	void testWrapperAccess();
 	void testSpectrum();
 	void testInverse();
 	void testFallback();
