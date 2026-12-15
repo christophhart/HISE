@@ -235,12 +235,17 @@ private:
 	template <Operation O> static constexpr Backend preferredBackend() noexcept
 	{
 #if JUCE_MAC && JUCE_ARM
-		// M1 Release: XSIMD won forward at all measured sizes. Accelerate won
-		// inverse at 129-8193 bins; keep one compile-time choice even at 17 bins.
-		if constexpr (O == Operation::ComplexToMagPhase)
+		// M1 Release: favour typical FFT sizes over a runtime crossover for tiny blocks.
+		if constexpr (O == Operation::ComplexToMagPhase || O == Operation::ComplexMultiply
+		              || O == Operation::ComplexMultiplyConjugate || O == Operation::ComplexNormalise
+		              || O == Operation::Hypot || O == Operation::WrapPhase || O == Operation::Dot)
 			return Backend::XSIMD;
-		if constexpr (O == Operation::MagPhaseToComplex)
+		if constexpr (O == Operation::MagPhaseToComplex || O == Operation::Atan2
+		              || O == Operation::SinCos || O == Operation::Energy)
 			return Backend::VendorLibrary;
+		if constexpr (O == Operation::AddMultiply || O == Operation::AddMultiplyScalar)
+			return Backend::Juce;
+		// Scalar won squared magnitude, division and square root.
 #elif JUCE_WINDOWS && JUCE_INTEL && JUCE_64BIT
 		// i9-9900K Release: IPP wins both directions at typical FFT sizes.
 		if constexpr (O == Operation::ComplexToMagPhase || O == Operation::MagPhaseToComplex)

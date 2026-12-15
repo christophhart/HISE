@@ -27,7 +27,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M2.2a (`08fcb2f0c`): all four native complex arithmetic methods, independent parity checks and one combined profile. All 21 focused macOS Debug tests passed. The combined smoke run passed both cases and emitted 72 rows. Backend selection deferred to M2.6 together with M2.3-M2.5.
 - M2.3 (`a77a53eb4`): native phase and trigonometric operations. Focused `m2-real-parity` passed on macOS Debug.
 - M2.4 (`1b25d1e35`): native division, square root and multiply-add. Extended `m2-real-parity` passed on macOS Debug.
-- M2.5: native energy and dot product plus combined M2.2-M2.5 parity and profiling. All 22 focused macOS Debug cases passed. The separate `--solo:m2` smoke run passed three cases and emitted 246 timings. **Next: M2.6, choose defaults from maintainer Release runs.**
+- M2.5 (`ebd0e84c9`): native energy and dot product plus combined M2.2-M2.5 parity and profiling. All 22 focused macOS Debug cases passed. The separate `--solo:m2` smoke run passed three cases and emitted 246 timings.
+- M2.6a: Apple M1 Release parity and profiling passed. Selected Apple Silicon macOS defaults for all 14 methods. All 22 focused Debug cases passed with the new defaults. **Next: Windows x64 Release parity and profiling.**
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -214,7 +215,7 @@ All planes have equal length. The two planes of a complex operand must not overl
 | `vcnormalise(x, y)` | Scale each nonzero bin to unit magnitude, leaving zero bins at zero. |
 | `vcmagsq(dst, x, y)` | Write `x*x + y*y` to a separate destination, returning `dst`. |
 
-`Best` remains Scalar for these four methods pending measurements. Compare Scalar, XSIMD and Accelerate or IPP independently. Normalisation uses double precision for extreme bins to avoid overflow or underflow of the squared norm. IPP products use split real operations rather than repacking to interleaved complex. Vendor scratch is bounded by the 256-bin tile (at most 4 KiB for IPP products).
+Compare Scalar, XSIMD and Accelerate or IPP independently. Normalisation uses double precision for extreme bins to avoid overflow or underflow of the squared norm. IPP products use split real operations rather than repacking to interleaved complex. Vendor scratch is bounded by the 256-bin tile (at most 4 KiB for IPP products).
 
 The original `--solo:complex` subset still selects `m2-complex-parity` and `complex-profile`. Parity uses double precision complex references, unaligned planes, guards, self-products, extreme normalisation inputs and lengths through 8193. The profile shares the M2.1 timing harness, restoring all operands outside the timed interval. Expect 72 rows with three backends, four operations and six sizes. Use only passing Release runs to select defaults. The original `--solo:vector-profile` remains conversion-only.
 
@@ -230,7 +231,7 @@ The original `--solo:complex` subset still selects `m2-complex-parity` and `comp
 
 `venergy(x)` returns the sum of squares, not the mean or RMS. `vdot(x, y)` returns the sum of pairwise products. Both return a float and yield zero for empty inputs. Scalar accumulates in double. XSIMD reduces bounded sections with two float accumulators and sums partials in double. Accelerate uses vDSP_svesq/vDSP_dotpr and IPP uses ippsDotProd_32f. Parity checks include exact cancellation, self-products, empty inputs and comparison against double references with error scaled by the sum of absolute products.
 
-### M2.6 - Combined Release selection (pending)
+### M2.6 - Combined Release selection
 
 Rebuild the Release playground and run once on each machine (`python` instead of `python3` on Windows):
 
@@ -238,7 +239,30 @@ Rebuild the Release playground and run once on each machine (`python` instead of
 python3 tools/snex_playground/buildandtest.py --test-release --no-cdb --test:snex_fft_tests --solo:m2
 ```
 
-The substring filter selects `m2-complex-parity`, `m2-real-parity` and `m2-profile`. Check for three passing results, the Release label and the expected CPU. This covers all 14 pending methods at the six M2.1 lengths, not the already selected conversions. Expect 246 CSV rows on default macOS and 258 with Windows IPP (two extra JUCE vs IPP comparisons). Each frame's reduction output is stored and consumed after timing. Use the complete measurements to set `preferredBackend` per operation and platform. Until then all 14 new operations resolve to Scalar. Do not select defaults from Debug measurements.
+The substring filter selects `m2-complex-parity`, `m2-real-parity` and `m2-profile`. Check for three passing results, the Release label and the expected CPU. This covers all 14 pending methods at the six M2.1 lengths, not the already selected conversions. Expect 246 CSV rows on default macOS and 258 with Windows IPP (two extra JUCE vs IPP comparisons). Each frame's reduction output is stored and consumed after timing. Use the complete measurements to set `preferredBackend` per operation and platform. Unmeasured platforms retain Scalar for these 14 operations. Do not select defaults from Debug measurements.
+
+#### M2.6a - Apple M1 Release
+
+Median ns/bin at 1025 bins (2048-point FFT). Selection considers all six measured lengths, prioritising 513-8193 bins. The library column is Accelerate except for the two multiply-adds, which use JUCE's vDSP path.
+
+| Method | Scalar | XSIMD | Library | Best |
+|---|---:|---:|---:|---|
+| vcmul | 0.232 | 0.232 | 0.345 | XSIMD |
+| vcmulconj | 0.224 | 0.223 | 0.334 | XSIMD |
+| vcnormalise | 1.341 | 0.628 | 2.102 | XSIMD |
+| vcmagsq | 0.111 | 0.121 | 0.136 | Scalar |
+| vatan2 | 9.343 | 1.781 | 1.399 | Accelerate |
+| vhypot | 1.260 | 0.429 | 1.524 | XSIMD |
+| vsincos | 10.098 | 1.221 | 0.746 | Accelerate |
+| vwrapphase | 13.988 | 0.605 | - | XSIMD |
+| vdiv | 0.106 | 0.138 | 0.159 | Scalar |
+| vsqrt | 0.156 | 0.193 | 0.303 | Scalar |
+| vaddmul | 0.155 | 0.153 | 0.055 | JUCE |
+| vaddmuls | 0.106 | 0.109 | 0.059 | JUCE |
+| venergy | 0.829 | 0.062 | 0.047 | Accelerate |
+| vdot | 0.886 | 0.093 | 0.093 | XSIMD |
+
+XSIMD and Scalar are nearly tied for complex products; XSIMD leads at 17, 129 and 8193 bins for both. XSIMD matches or beats Accelerate at every dot-product length. Both JUCE accumulators win from 513 bins up. Accelerate wins standalone atan2, sincos and energy from 129 bins up. Keep the separately benchmarked M2.1 conversion choices unchanged.
 
 ## M3 - SNEX integration
 
