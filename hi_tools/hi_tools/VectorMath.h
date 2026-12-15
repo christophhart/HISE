@@ -1,5 +1,12 @@
 #pragma once
 
+// JUCE FFT can use the Visual Studio IPP integration even when USE_IPP is off.
+#if JUCE_MAC || JUCE_IOS
+#define HISE_VECTOR_MATH_ACCELERATE 1
+#elif USE_IPP || _IPP_SEQUENTIAL_STATIC || _IPP_SEQUENTIAL_DYNAMIC || _IPP_PARALLEL_STATIC || _IPP_PARALLEL_DYNAMIC
+#define HISE_VECTOR_MATH_IPP 1
+#endif
+
 namespace hise
 {
 /** Best uses the platform's compile-time choice for the requested operation. */
@@ -10,6 +17,18 @@ namespace vector_math_detail
 	template <VectorOpBackend B> struct Kernels;
 
 	template <> struct Kernels<VectorOpBackend::Scalar>
+	{
+		static void complexToMagPhase(float* real, float* imag, int size) noexcept;
+		static void magPhaseToComplex(float* magnitude, float* phase, int size) noexcept;
+	};
+
+	template <> struct Kernels<VectorOpBackend::XSIMD>
+	{
+		static void complexToMagPhase(float* real, float* imag, int size) noexcept;
+		static void magPhaseToComplex(float* magnitude, float* phase, int size) noexcept;
+	};
+
+	template <> struct Kernels<VectorOpBackend::VendorLibrary>
 	{
 		static void complexToMagPhase(float* real, float* imag, int size) noexcept;
 		static void magPhaseToComplex(float* magnitude, float* phase, int size) noexcept;
@@ -30,7 +49,19 @@ struct VectorMath
 	/** True if this build provides the requested operation and backend. */
 	template <Operation O, Backend B> static constexpr bool isAvailable() noexcept
 	{
-		return B == Backend::Best || B == Backend::Scalar;
+		if constexpr (B == Backend::Best || B == Backend::Scalar)
+			return true;
+
+		if constexpr (O == Operation::ComplexToMagPhase || O == Operation::MagPhaseToComplex)
+		{
+			if constexpr (B == Backend::XSIMD)
+				return true;
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+			if constexpr (B == Backend::VendorLibrary)
+				return true;
+#endif
+		}
+		return false;
 	}
 
 	/** Returns the concrete implementation selected at compile time. */

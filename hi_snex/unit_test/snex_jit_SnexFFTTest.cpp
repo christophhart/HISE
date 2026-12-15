@@ -64,6 +64,94 @@ void SnexFFTTest::testVectorBackends()
 		expect(data.getSample(c, 0) == 123.0f && data.getSample(c, n + 1) == 123.0f);
 }
 
+/** Setup: Seeded split planes, axes, extreme finite magnitudes and unwrapped phase inputs.
+ *  Scenario: Force each compiled candidate independently, including tails and vendor tile boundaries.
+ *  Expected: Scalar parity modulo two pi for phase, untouched guards and no non-finite results.
+ */
+void SnexFFTTest::testConversionParity()
+{
+	if (!shouldRunTest("conversion-parity"))
+		return;
+
+	using Math = hise::VectorMath;
+	using B = hise::VectorOpBackend;
+	using Op = Math::Operation;
+	auto check = [this](auto tag, const juce::String& name)
+	{
+		constexpr auto backend = decltype(tag)::value;
+		juce::Random random(562);
+		for (int n : { 0, 1, 3, 4, 7, 8, 15, 16, 17, 255, 256, 257, 1025, 8193 })
+		{
+			juce::AudioBuffer<float> data(4, n + 2);
+			auto* x = data.getWritePointer(0, 1);
+			auto* y = data.getWritePointer(1, 1);
+			auto* a = data.getWritePointer(2, 1);
+			auto* b = data.getWritePointer(3, 1);
+			for (int c = 0; c < 4; ++c)
+			{
+				data.setSample(c, 0, 123.0f);
+				data.setSample(c, n + 1, -123.0f);
+			}
+
+			if constexpr (Math::isAvailable<Op::ComplexToMagPhase, backend>())
+			{
+				for (int i = 0; i < n; ++i)
+				{
+					x[i] = random.nextFloat() * 8.0f - 4.0f;
+					y[i] = random.nextFloat() * 8.0f - 4.0f;
+					switch (i % 257)
+					{
+						case 0: x[i] = y[i] = 0.0f; break;
+						case 1: x[i] = -1.0f; y[i] = -0.0f; break;
+						case 2: x[i] = -1.0f; y[i] = 0.0f; break;
+						case 3: x[i] = 0.0f; y[i] = -1.0f; break;
+						case 4: x[i] = 0.0f; y[i] = 1.0f; break;
+						case 32: x[i] = y[i] = 1.0e-30f; break;
+						case 64: x[i] = y[i] = 1.0e30f; break;
+					}
+					a[i] = x[i];
+					b[i] = y[i];
+				}
+				Math::complexToMagPhase<B::Scalar>(x, y, n);
+				Math::complexToMagPhase<backend>(a, b, n);
+				for (int i = 0; i < n; ++i)
+				{
+					const float error = std::remainder(b[i] - y[i], juce::MathConstants<float>::twoPi);
+					if (!(std::abs(a[i] - x[i]) <= 1.0e-6f * x[i] && std::abs(error) <= 1.0e-6f
+					      && (x[i] != 0.0f || b[i] == 0.0f)))
+					{
+						expect(false, name + " forward: size " + juce::String(n) + ", bin " + juce::String(i));
+						break;
+					}
+				}
+			}
+
+			if constexpr (Math::isAvailable<Op::MagPhaseToComplex, backend>())
+			{
+				for (int i = 0; i < n; ++i)
+				{
+					x[i] = a[i] = random.nextFloat() * 4.0f;
+					y[i] = b[i] = (random.nextFloat() - 0.5f) * 128.0f;
+				}
+				Math::magPhaseToComplex<B::Scalar>(x, y, n);
+				Math::magPhaseToComplex<backend>(a, b, n);
+				for (int i = 0; i < n; ++i)
+				{
+					if (!(std::abs(a[i] - x[i]) <= 2.0e-6f && std::abs(b[i] - y[i]) <= 2.0e-6f))
+					{
+						expect(false, name + " inverse: size " + juce::String(n) + ", bin " + juce::String(i));
+						break;
+					}
+				}
+			}
+			for (int c = 0; c < 4; ++c)
+				expect(data.getSample(c, 0) == 123.0f && data.getSample(c, n + 1) == -123.0f);
+		}
+	};
+	check(std::integral_constant<B, B::XSIMD> {}, "XSIMD");
+	check(std::integral_constant<B, B::VendorLibrary> {}, "VendorLibrary");
+}
+
 /** Setup: The FFT wrapper exposes one discrete size parameter.
  *  Scenario: Initialise the registered callback, then select every size by its slider index.
  *  Expected: The default is 2048 and every label matches the prepared transform length.

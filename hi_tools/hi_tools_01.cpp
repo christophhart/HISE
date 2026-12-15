@@ -33,7 +33,7 @@
 
 
 
-#if USE_VDSP_FFT
+#if USE_VDSP_FFT || defined(__APPLE__)
 #define Point DummyPoint
 #define Component DummyComponent
 #define MemoryBlock DummyMB

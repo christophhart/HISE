@@ -17,6 +17,7 @@ public:
 		testLevels();
 		testFormats();
 		testVectorBackends();
+		testConversionParity();
 		testAnalysis();
 		testSynthesis();
 		testExternalFile();
@@ -39,6 +40,7 @@ private:
 	void testLevels();
 	void testFormats();
 	void testVectorBackends();
+	void testConversionParity();
 	void testAnalysis();
 	void testSynthesis();
 	void testExternalFile();
