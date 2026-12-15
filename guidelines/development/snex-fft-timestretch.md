@@ -45,7 +45,7 @@ Build a reusable scriptnode primitive first. A custom sampler author should be a
 
 ## Public design contract
 
-Four self-aware wrappers share `fft_base<T, Mode>` in `node_api/nodes/FFTWrapper.h` and the non-templated `fft_detail::Processor` in `FFTWrapper.cpp`. The mode is fixed for the wrapper's lifetime. No user-managed forward/inverse pair.
+Four self-aware wrappers share `fft_base<T, Engine, Mode>` in `node_api/nodes/FFTWrapper.h` and the non-templated `fft_detail::Processor` in `FFTWrapper.cpp`. Only `fft_player` selects `PlayerProcessor`, derived from `Processor` and `scriptnode::data::base`. The other engines carry no external descriptor, sample selection or playback cursor. The mode is fixed for the wrapper's lifetime. No user-managed forward/inverse pair.
 
 ```cpp
 wrap::fft<T> effect;            // Host audio -> FFT -> T -> IFFT -> host audio
@@ -115,6 +115,7 @@ JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyqui
 
 ### M1.3a - ExternalData playback and automatic XYZ selection (implemented)
 
+- Provider-backed assignments call `data::base::setExternalData()` under the caller's provider write lock. `externalData` is the sole descriptor. The wrapper write lock also protects disconnects and provider swaps. Rendering holds the configuration try-read guard and only tries the provider read lock, never waits for it. Contention silences the block without advancing playback. Tested via the base interface with a writer and a separate rendering thread (13 focused cases passed).
 - `setExternalData(data, 0)` borrows a mono/stereo file or an XYZ map. The owner must replace the descriptor when storage changes. `ExternalData::numSamples` in XYZ mode counts zones, not audio frames. Each wrapper instance holds its own `StereoSample` view. Do not copy the behaviour of `core::stretch_player` that disables SampleMap and SFZ providers.
 - Single files work without MIDI. XYZ waits for `fft_player::handleHiseEvent()` after reset. In ExternalData mode the FFT consumes the event rather than forwarding to T. Note-on selects the first matching transposed note, velocity and group; other events do not change playback. Set `engine.getCurrentSample().roundRobin` before note-on to select the group (one-based, default 1, no auto-increment). A miss clears the previous selection and queued output. Explicit `setSample()` is deferred: later callers can implement custom selection by not forwarding events.
 - `ExternalData::getSampleWithRate()` shares the lookup used by the existing SNEX functions without changing their signatures or `SampleData` layout. `getCurrentSample()` returns a reference to a `StereoSample` extended with the selected zone's `sampleRate`. Check `isEmpty()` first, then use `data[0].size()`, `getPitchFactor()` and `loopRange` directly. Pitch metadata never changes playback speed. Hold a nonblocking data read guard when accessing borrowed provider memory.

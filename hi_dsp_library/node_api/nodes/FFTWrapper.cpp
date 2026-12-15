@@ -89,17 +89,11 @@ void Processor::setWindowType(double value)
 		Error::throwError(Error::IllegalBlockSize);
 }
 
-void Processor::prepareEngine(PrepareSpecs ps)
-{
-	SimpleReadWriteLock::ScopedMultiWriteLock write(configurationLock);
-	rebuild(ps, false);
-}
-
 void Processor::rebuild(PrepareSpecs ps, bool reconfiguring)
 {
 	if (ps.numChannels < 1 || ps.numChannels > NUM_MAX_CHANNELS / 2)
 		Error::throwError(Error::ChannelMismatch, NUM_MAX_CHANNELS / 2, ps.numChannels);
-	if (usesExternalData() && ps.numChannels > 2)
+	if (mode == ProcessingMode::ExternalData && ps.numChannels > 2)
 		Error::throwError(Error::ChannelMismatch, 2, ps.numChannels);
 
 	const bool scale = ((int)requestedFormat & 2) != 0;
@@ -114,7 +108,6 @@ void Processor::rebuild(PrepareSpecs ps, bool reconfiguring)
 		Error::throwError(Error::IllegalBlockSize, n, hop);
 	}
 
-	const double previousPosition = position;
 	channels = 0;
 	latency = 0;
 	normalise = scale;
@@ -124,13 +117,11 @@ void Processor::rebuild(PrepareSpecs ps, bool reconfiguring)
 	output.setSize(mode == ProcessingMode::Analysis ? 0 : ps.numChannels, n);
 	info = { n, transform.getNumBins(), hop, 0, ps.sampleRate };
 	const auto spectral = ps.withNumChannels(ps.numChannels * 2).withBlockSize(info.numBins, false);
-	prepareChild(*this, spectral, reconfiguring);
+	prepareChild(spectral);
+	if (reconfiguring)
+		resetChild();
 	channels = ps.numChannels;
-	resetEngine();
-	if (!reconfiguring)
-		resetSelection();
-	else if (usesExternalData())
-		seek(previousPosition);
+	resetEngine(reconfiguring);
 	originalSpecs = ps;
 	latency = mode == ProcessingMode::Inplace ? n : 0;
 }
@@ -180,11 +171,66 @@ bool Processor::prepareWindows(int n, int hop, bool scale)
 	return true;
 }
 
-void Processor::resetSelection()
+void PlayerProcessor::setExternalData(const snex::ExternalData& d, int index)
+{
+	if (index != 0)
+		return;
+
+	// The caller holds the provider write lock. Also serialise descriptor swaps
+	// and disconnects with plan changes and readers of the previous provider.
+	SimpleReadWriteLock::ScopedMultiWriteLock write(configurationLock);
+	scriptnode::data::base::setExternalData(d, index);
+	clearPlayback();
+	resetSelection();
+}
+
+void PlayerProcessor::resetEngine(bool reconfiguring)
+{
+	Processor::resetEngine();
+	if (reconfiguring)
+		seek(position);
+	else
+	{
+		position = 0.0;
+		resetSelection();
+	}
+}
+
+void PlayerProcessor::clearPlayback()
+{
+	if (info.frameIndex != 0)
+	{
+		Processor::resetEngine();
+		resetChild();
+	}
+	position = 0.0;
+	info.inputPosition = info.outputPosition;
+}
+
+void PlayerProcessor::startNote(const HiseEvent& e)
+{
+	clearPlayback();
+	selectSample(e);
+}
+
+bool PlayerProcessor::preparePlayback()
+{
+	if (!hasSample())
+		return false;
+
+	if (const auto target = pendingPosition.exchange(-1.0); target >= 0.0)
+	{
+		clearPlayback();
+		seek(target * getSampleLength());
+	}
+	return true;
+}
+
+void PlayerProcessor::resetSelection()
 {
 	pendingPosition.store(-1.0);
 	// Never select an arbitrary zone before the voice receives its note-on.
-	if (usesExternalData() && !source.isXYZ())
+	if (!externalData.isXYZ())
 	{
 		selectSample(HiseEvent(HiseEvent::Type::NoteOn, 60, 127));
 		return;
@@ -195,8 +241,9 @@ void Processor::resetSelection()
 	sample.sampleRate = 0.0;
 }
 
-void Processor::selectSample(const HiseEvent& e)
+void PlayerProcessor::selectSample(const HiseEvent& e)
 {
+	const auto& source = externalData;
 	pendingPosition.store(-1.0);
 	sample.clear();
 	sample.setLoopRange({});
@@ -219,13 +266,13 @@ void Processor::selectSample(const HiseEvent& e)
 	}
 }
 
-void Processor::seek(double samples)
+void PlayerProcessor::seek(double samples)
 {
 	position = std::round(jlimit(0.0, (double)getSampleLength(), samples));
 	info.inputPosition = position + info.outputPosition;
 }
 
-void Processor::readSampleWindow(int channel)
+void PlayerProcessor::readSampleWindow(int channel)
 {
 	const int n = info.fftSize;
 	const int length = getSampleLength();
@@ -248,7 +295,7 @@ void Processor::readSampleWindow(int channel)
 		FloatVectorOperations::clear(dst + padding + count, n - padding - count);
 }
 
-void Processor::resetEngine()
+void Processor::resetEngine(bool)
 {
 	if (channels == 0)
 		return;
@@ -256,7 +303,6 @@ void Processor::resetEngine()
 	input.clear();
 	output.clear();
 	head = 0;
-	position = 0.0;
 	// Include each negative-origin window that contributes to sample zero.
 	remaining = 1 + (info.fftSize - 1) % info.hopSize;
 	info.outputPosition = remaining - info.fftSize;
@@ -282,11 +328,25 @@ int Processor::transfer(float** data, int offset, int count)
 		FloatVectorOperations::clear(out, length);
 	}
 
-	if (usesExternalData())
-		position = jmin((double)getSampleLength(), position + length);
 	head = (head + length) % info.fftSize;
 	remaining -= length;
 	return length;
+}
+
+int PlayerProcessor::transfer(float** data, int offset, int count)
+{
+	const int length = Processor::transfer(data, offset, count);
+	position = jmin((double)getSampleLength(), position + length);
+	return length;
+}
+
+void PlayerProcessor::beginFrame()
+{
+	for (int c = 0; c < channels; ++c)
+	{
+		readSampleWindow(c);
+		analyseChannel(c);
+	}
 }
 
 void Processor::beginFrame()
@@ -302,24 +362,24 @@ void Processor::beginFrame()
 			continue;
 		}
 
-		if (usesExternalData())
-			readSampleWindow(c);
-		else
-		{
-			auto* src = input.getReadPointer(c);
-			FloatVectorOperations::multiply(transform.time(), src + head, analysis, first);
-			if (head > 0)
-				FloatVectorOperations::multiply(transform.time() + first, src, analysis.getData() + first, head);
-		}
-		transform.forward(c);
-		if (normalise)
-		{
-			transform.real(c)[0] *= 0.5f;
-			transform.real(c)[info.numBins - 1] *= 0.5f;
-		}
-		if (polar)
-			FFTHelpers::complexToMagPhase(transform.real(c), transform.imag(c), info.numBins);
+		auto* src = input.getReadPointer(c);
+		FloatVectorOperations::multiply(transform.time(), src + head, analysis, first);
+		if (head > 0)
+			FloatVectorOperations::multiply(transform.time() + first, src, analysis.getData() + first, head);
+		analyseChannel(c);
 	}
+}
+
+void Processor::analyseChannel(int c)
+{
+	transform.forward(c);
+	if (normalise)
+	{
+		transform.real(c)[0] *= 0.5f;
+		transform.real(c)[info.numBins - 1] *= 0.5f;
+	}
+	if (polar)
+		FFTHelpers::complexToMagPhase(transform.real(c), transform.imag(c), info.numBins);
 }
 
 void Processor::endFrame()

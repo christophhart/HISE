@@ -151,8 +151,54 @@ public:
 	int getLatency() const { return latency.load(); }
 
 protected:
-	using PrepareChild = void (*)(Processor&, PrepareSpecs, bool);
-	Processor(ProcessingMode m, PrepareChild callback) : mode(m), prepareChild(callback) {}
+	explicit Processor(ProcessingMode m) : mode(m) {}
+	virtual ~Processor() = default;
+	virtual void prepareChild(PrepareSpecs ps) = 0;
+	virtual void resetChild() = 0;
+	static constexpr int firstOrder = 5;
+	static constexpr FFTSize defaultSize = FFTSize::S2048;
+	void rebuild(PrepareSpecs ps, bool reconfiguring);
+	hise::SimpleReadWriteLock configurationLock;
+	virtual void resetEngine(bool reconfiguring = false);
+	int transfer(float** data, int offset, int count);
+	bool needsHostInput() const noexcept
+	{
+		return mode == ProcessingMode::Inplace || mode == ProcessingMode::Analysis;
+	}
+	void beginFrame();
+	void analyseChannel(int channel);
+	void endFrame();
+
+	RealFFT transform;
+	FFTInfo info;
+	int channels = 0;
+	int remaining = 0;
+	juce::HeapBlock<float> analysis;
+
+private:
+	template <class Value> void changeSetting(Value& setting, Value value);
+	bool prepareWindows(int n, int hop, bool scale);
+	PrepareSpecs originalSpecs;
+	std::atomic<int> latency { 0 };
+	int order = firstOrder + (int)defaultSize;
+	WindowType windowType = WindowType::Hann;
+	double overlap = 0.75;
+	DataFormat requestedFormat = DataFormat::NormalisedMagPhase;
+	const ProcessingMode mode;
+	bool normalise = true;
+	bool polar = true;
+	int head = 0;
+	juce::AudioBuffer<float> input, output;
+	juce::HeapBlock<float> synthesis;
+};
+
+/** Adds a borrowed RAM source and per-voice sample selection to the FFT engine. */
+struct PlayerProcessor : public Processor, public scriptnode::data::base
+{
+	/** Assigns slot zero under the provider write lock. Refresh the descriptor when storage changes.
+		Single files are available immediately; XYZ maps wait for a note-on.
+	*/
+	void setExternalData(const snex::ExternalData& d, int index) override;
 
 	/** A StereoSample with the rate of the selected zone, which may differ from the map's first zone. */
 	struct CurrentSample : snex::StereoSample
@@ -185,56 +231,32 @@ protected:
 		return (target >= 0.0 ? std::round(target * length) : position) / length;
 	}
 
-	std::atomic<double> pendingPosition { -1.0 };
+	/** Requests a normalised seek on the next render (0 = start, 1 = end). */
+	void setPosition(double value)
+	{
+		if (std::isfinite(value))
+			pendingPosition.store(juce::jlimit(0.0, 1.0, value));
+	}
 
 protected:
-	static constexpr int firstOrder = 5;
-	static constexpr FFTSize defaultSize = FFTSize::S2048;
-	bool hasSample() const { return !sample.isEmpty(); }
-	int getSampleLength() const { return sample.data[0].size(); }
-	void prepareEngine(PrepareSpecs ps);
-	hise::SimpleReadWriteLock configurationLock;
-	bool usesExternalData() const { return mode == ProcessingMode::ExternalData; }
-	void selectSample(const HiseEvent& e);
-	void resetSelection();
-	void seek(double samples);
-	snex::ExternalData source;
-	void resetEngine();
+	using Processor::Processor;
+	void resetEngine(bool reconfiguring = false) override;
+	void startNote(const HiseEvent& e);
+	bool preparePlayback();
 	int transfer(float** data, int offset, int count);
-	bool needsHostInput() const noexcept
-	{
-		return mode == ProcessingMode::Inplace || mode == ProcessingMode::Analysis;
-	}
 	void beginFrame();
-	void endFrame();
-
-	RealFFT transform;
-	FFTInfo info;
-	int channels = 0;
-	int remaining = 0;
 
 private:
-	template <class Value> void changeSetting(Value& setting, Value value);
-	void rebuild(PrepareSpecs ps, bool reconfiguring);
-	bool prepareWindows(int n, int hop, bool scale);
-	PrepareSpecs originalSpecs;
-	std::atomic<int> latency { 0 };
+	bool hasSample() const { return !sample.isEmpty(); }
+	int getSampleLength() const { return sample.data[0].size(); }
+	void selectSample(const HiseEvent& e);
+	void resetSelection();
+	void clearPlayback();
+	void seek(double samples);
 	void readSampleWindow(int channel);
-
+	std::atomic<double> pendingPosition { -1.0 };
 	CurrentSample sample;
 	double position = 0.0;
-
-	int order = firstOrder + (int)defaultSize;
-	WindowType windowType = WindowType::Hann;
-	double overlap = 0.75;
-	DataFormat requestedFormat = DataFormat::NormalisedMagPhase;
-	const ProcessingMode mode;
-	const PrepareChild prepareChild;
-	bool normalise = true;
-	bool polar = true;
-	int head = 0;
-	juce::AudioBuffer<float> input, output;
-	juce::HeapBlock<float> analysis, synthesis;
 };
 }
 
@@ -262,17 +284,10 @@ private:
 
 	@see fft_detail::Processor, snex::Types::FFTInfo
 */
-template <class T, fft_detail::Processor::ProcessingMode Mode> struct fft_base : public fft_detail::Processor
+template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> struct fft_base : public Engine
 {
-	fft_base() : Processor(Mode, [](Processor& processor, PrepareSpecs ps, bool reconfiguring)
-	{
-		auto& child = static_cast<fft_base&>(processor).obj;
-		if constexpr (prototypes::check::prepare<T>::value)
-			child.prepare(ps);
-		if constexpr (prototypes::check::reset<T>::value)
-			if (reconfiguring)
-				child.reset();
-	}) {}
+	using ProcessingMode = fft_detail::Processor::ProcessingMode;
+	fft_base() : Engine(Mode) {}
 
 	SN_DEFAULT_INIT(T);
 	SN_DEFAULT_MOD(T);
@@ -284,11 +299,11 @@ template <class T, fft_detail::Processor::ProcessingMode Mode> struct fft_base :
 	/** Compiled connections use the same indices as the dynamic parameter list. */
 	template <int P> void setParameter(double value)
 	{
-		if constexpr (P == (int)Parameters::FFTSize) setFFTSize(value);
-		else if constexpr (P == (int)Parameters::WindowType) setWindowType(value);
-		else if constexpr (P == (int)Parameters::Overlap) setOverlap(value);
-		else if constexpr (P == (int)Parameters::DataFormat) setDataFormat(value);
-		else if constexpr (P < childOffset) setPosition(value);
+		if constexpr (P == (int)Parameters::FFTSize) this->setFFTSize(value);
+		else if constexpr (P == (int)Parameters::WindowType) this->setWindowType(value);
+		else if constexpr (P == (int)Parameters::Overlap) this->setOverlap(value);
+		else if constexpr (P == (int)Parameters::DataFormat) this->setDataFormat(value);
+		else if constexpr (P < childOffset) this->setPosition(value);
 		else
 		{
 			using Target = typename T::ObjectType;
@@ -305,10 +320,10 @@ template <class T, fft_detail::Processor::ProcessingMode Mode> struct fft_base :
 		parameter::data size("FFTSize");
 		size.setParameterCallbackWithIndex<fft_base, (int)Parameters::FFTSize>(this);
 		juce::StringArray names;
-		for (int i = 0; i <= (int)FFTSize::S16384; ++i)
-			names.add(juce::String(1 << (firstOrder + i)));
+		for (int i = 0; i <= (int)Engine::FFTSize::S16384; ++i)
+			names.add(juce::String(1 << (Engine::firstOrder + i)));
 		size.setParameterValueNames(names);
-		size.setDefaultValue((int)defaultSize);
+		size.setDefaultValue((int)Engine::defaultSize);
 		list.add(size);
 
 		parameter::data window("WindowType");
@@ -317,7 +332,7 @@ template <class T, fft_detail::Processor::ProcessingMode Mode> struct fft_base :
 		for (auto type : hise::FFTHelpers::getAvailableWindowTypes())
 			names.add(hise::FFTHelpers::getWindowType(type));
 		window.setParameterValueNames(names);
-		window.setDefaultValue((int)WindowType::Hann);
+		window.setDefaultValue((int)Engine::WindowType::Hann);
 		list.add(window);
 
 		parameter::data overlapParam("Overlap", { 0.0, 0.99 });
@@ -328,7 +343,7 @@ template <class T, fft_detail::Processor::ProcessingMode Mode> struct fft_base :
 		parameter::data format("DataFormat");
 		format.setParameterCallbackWithIndex<fft_base, (int)Parameters::DataFormat>(this);
 		format.setParameterValueNames({ "Complex", "MagPhase", "NormalisedComplex", "NormalisedMagPhase" });
-		format.setDefaultValue((int)DataFormat::NormalisedMagPhase);
+		format.setDefaultValue((int)Engine::DataFormat::NormalisedMagPhase);
 		list.add(format);
 
 		if constexpr (Mode == ProcessingMode::ExternalData)
@@ -350,43 +365,20 @@ template <class T, fft_detail::Processor::ProcessingMode Mode> struct fft_base :
 		}
 	}
 
-protected:
-	/** Assigns audio file slot zero for ExternalData mode. The caller retains ownership
-		and must reassign the data when its storage changes. Single files are available
-		immediately; XYZ maps remain silent until a note-on matches a zone.
-
-		Playback currently advances one source sample per output sample. A mono file
-		feeds both stereo channels. A mono player uses the first channel of the file.
-	*/
-	void setExternalData(const snex::ExternalData& data, int index)
-	{
-		if (index != 0)
-			return;
-
-		SimpleReadWriteLock::ScopedMultiWriteLock write(configurationLock);
-		source = data;
-		clearPlayback();
-		resetSelection();
-	}
-
-public:
 	/** In ExternalData mode a note-on selects the first matching key, velocity and
 		round robin group and restarts playback. An unmatched note silences this voice.
 		In other modes events are forwarded to T if it implements handleHiseEvent().
 	*/
 	void handleHiseEvent(HiseEvent& e)
 	{
-		SimpleReadWriteLock::ScopedTryReadLock read(configurationLock);
+		SimpleReadWriteLock::ScopedTryReadLock read(this->configurationLock);
 		if (!read)
 			return;
 
 		if constexpr (Mode == ProcessingMode::ExternalData)
 		{
 			if (e.isNoteOn())
-			{
-				clearPlayback();
-				selectSample(e);
-			}
+				this->startNote(e);
 			return;
 		}
 
@@ -394,24 +386,14 @@ public:
 			obj.handleHiseEvent(e);
 	}
 
-protected:
-	/** Requests a seek to the nearest sample (0 = start, 1 = end). The next render
-		discards pending overlap and restarts phase history on the voice thread.
-	*/
-	void setPosition(double value)
-	{
-		if (std::isfinite(value))
-			pendingPosition.store(juce::jlimit(0.0, 1.0, value));
-	}
-
-public:
 	/** Allocates the transform and prepares T with spectral rather than host dimensions.
 		The sample rate is unchanged, the channel count doubles and the block size
 		is the number of unique bins. Call this outside the audio callback.
 	*/
 	void prepare(PrepareSpecs ps)
 	{
-		prepareEngine(ps);
+		SimpleReadWriteLock::ScopedMultiWriteLock write(this->configurationLock);
+		this->rebuild(ps, false);
 	}
 
 	/** Discards pending audio and frame history, then resets T if supported.
@@ -419,15 +401,12 @@ public:
 	*/
 	void reset()
 	{
-		SimpleReadWriteLock::ScopedTryReadLock read(configurationLock);
+		SimpleReadWriteLock::ScopedTryReadLock read(this->configurationLock);
 		if (!read)
 			return;
 
-		resetEngine();
-		if constexpr (Mode == ProcessingMode::ExternalData)
-			resetSelection();
-		if constexpr (prototypes::check::reset<T>::value)
-			obj.reset();
+		this->resetEngine();
+		resetChild();
 	}
 
 	/** Processes a host audio block with the channel count supplied to prepare().
@@ -435,42 +414,34 @@ public:
 	*/
 	template <class Data> void process(Data& data)
 	{
-		SimpleReadWriteLock::ScopedTryReadLock read(configurationLock);
-		if (!read || channels == 0)
+		SimpleReadWriteLock::ScopedTryReadLock read(this->configurationLock);
+		if (!read || this->channels == 0)
 		{
 			if constexpr (Mode == ProcessingMode::ExternalData || Mode == ProcessingMode::Synthesis)
 				clearOutput(data);
 			return;
 		}
 
-		if (data.getNumChannels() != channels)
+		if (data.getNumChannels() != this->channels)
 		{
 			jassertfalse;
 			return;
 		}
 
-		if constexpr (Mode != ProcessingMode::ExternalData)
-			return render(data);
-
-		// A parameter callback may run concurrently with process(). Only the voice
-		// thread may discard the overlap buffer and reset the spectral processor.
-		if (const auto target = pendingPosition.exchange(-1.0); target >= 0.0 && hasSample())
+		if constexpr (Mode == ProcessingMode::ExternalData)
 		{
-			clearPlayback();
-			seek(target * getSampleLength());
+			// The provider writer may be waiting for configurationLock. Never wait
+			// for it here, and keep borrowed sample memory guarded throughout render.
+			if (this->externalData.obj != nullptr)
+			{
+				if (auto lock = DataTryReadLock(this))
+					return renderPlayer(data);
+				return clearOutput(data);
+			}
+			return renderPlayer(data); // Immutable, caller-owned channel array.
 		}
-
-		// The selection only borrows sample memory. Keep the provider's read guard
-		// alive while rendering, and never wait for an in-progress update.
-		if (source.obj != nullptr)
-		{
-			if (auto lock = DataTryReadLock(source); lock && hasSample())
-				return render(data);
-		}
-		else if (hasSample())
-			return render(data);
-
-		clearOutput(data);
+		else
+			render(data);
 	}
 
 	T obj;
@@ -482,17 +453,22 @@ private:
 			juce::FloatVectorOperations::clear(data.getRawDataPointers()[c], data.getNumSamples());
 	}
 
-	void clearPlayback()
+	template <class Data> void renderPlayer(Data& data)
 	{
-		// A voice reset normally precedes note-on. Only a seek can have changed
-		// the timeline if no frames have been rendered in between.
-		if (info.frameIndex == 0)
-		{
-			seek(0.0);
-			return;
-		}
+		if (this->preparePlayback())
+			render(data);
+		else
+			clearOutput(data);
+	}
 
-		resetEngine();
+	void prepareChild(PrepareSpecs ps) override
+	{
+		if constexpr (prototypes::check::prepare<T>::value)
+			obj.prepare(ps);
+	}
+
+	void resetChild() override
+	{
 		if constexpr (prototypes::check::reset<T>::value)
 			obj.reset();
 	}
@@ -501,41 +477,35 @@ private:
 	{
 		for (int offset = 0; offset < data.getNumSamples();)
 		{
-			if (remaining > 0)
-				offset += transfer(data.getRawDataPointers(), offset, data.getNumSamples() - offset);
+			if (this->remaining > 0)
+				offset += this->transfer(data.getRawDataPointers(), offset, data.getNumSamples() - offset);
 
 			// Analyse complete windows immediately, but only generate new output on demand.
-			if (remaining == 0 && (needsHostInput() || offset < data.getNumSamples()))
+			if (this->remaining == 0 && (this->needsHostInput() || offset < data.getNumSamples()))
 			{
-				beginFrame();
-				auto spectral = transform.spectrum();
+				this->beginFrame();
+				auto spectral = this->transform.spectrum();
 				if constexpr (prototypes::check::setFFTInfo<T>::value)
-					obj.setFFTInfo(std::as_const(info));
+					obj.setFFTInfo(std::as_const(this->info));
 				obj.process(spectral);
-				endFrame();
+				this->endFrame();
 			}
 		}
 	}
 };
 
 /** Transforms the host input and replaces it with the reconstructed signal. */
-template <class T> using fft = fft_base<T, fft_detail::Processor::ProcessingMode::Inplace>;
+template <class T> using fft = fft_base<T, fft_detail::Processor, fft_detail::Processor::ProcessingMode::Inplace>;
 
 /** Analyses the input without changing or delaying the host audio. */
-template <class T> using fft_analyser = fft_base<T, fft_detail::Processor::ProcessingMode::Analysis>;
+template <class T> using fft_analyser = fft_base<T, fft_detail::Processor,
+	fft_detail::Processor::ProcessingMode::Analysis>;
 
 /** Invokes T with empty spectra and synthesises audio without reading the host input. */
-template <class T> using fft_synthesiser = fft_base<T, fft_detail::Processor::ProcessingMode::Synthesis>;
+template <class T> using fft_synthesiser = fft_base<T, fft_detail::Processor,
+	fft_detail::Processor::ProcessingMode::Synthesis>;
 
 /** Plays a RAM file or an XYZ zone. Only this wrapper exposes sample selection and seeking. */
-template <class T> struct fft_player : fft_base<T, fft_detail::Processor::ProcessingMode::ExternalData>
-{
-	using Base = fft_base<T, fft_detail::Processor::ProcessingMode::ExternalData>;
-	SN_SELF_AWARE_WRAPPER(fft_player, T);
-	using typename Base::CurrentSample;
-	using Base::getCurrentSample;
-	using Base::setExternalData;
-	using Base::setPosition;
-	using Base::getPosition;
-};
+template <class T> using fft_player = fft_base<T, fft_detail::PlayerProcessor,
+	fft_detail::Processor::ProcessingMode::ExternalData>;
 }}

@@ -77,7 +77,12 @@ void SnexFFTTest::testExternalFile()
 	source.loadBuffer(audio, 48000.0, { 10, 90 });
 
 	scriptnode::wrap::fft_player<FFTIdentity> node;
-	node.setExternalData(ExternalData(&source, 0), 0);
+	scriptnode::data::base& player = node;
+	{
+		hise::SimpleReadWriteLock::ScopedWriteLock write(source.getDataLock());
+		player.setExternalData(ExternalData(&source, 0), 0);
+		expect(player.getUIPointer() == &source && !node.getCurrentSample().isEmpty());
+	}
 	node.setFFTSize(decltype(node)::FFTSize::S128);
 	node.setOverlap(0.61);
 	node.prepare({ 48000.0, 257, 1 });
@@ -104,6 +109,15 @@ void SnexFFTTest::testExternalFile()
 
 	check(0, 1);
 	expectEquals(node.getPosition(), 1.0 / 202.0);
+	{
+		hise::SimpleReadWriteLock::ScopedWriteLock write(source.getDataLock());
+		float value = 42.0f;
+		float* ptr = &value;
+		Types::ProcessData<1> data(&ptr, 1);
+		std::thread render([&] { node.process(data); });
+		render.join();
+		expectEquals(value, 0.0f);
+	}
 	check(1, 67);
 	scriptnode::ParameterDataList params;
 	node.createParameters(params);
@@ -127,7 +141,8 @@ void SnexFFTTest::testExternalFile()
 	check(202, 3);
 	node.reset();
 	check(0, 257);
-	node.setExternalData({}, 0);
+	player.setExternalData({}, 0);
+	expect(player.getUIPointer() == nullptr);
 	expect(file.isEmpty());
 	check(202, 64);
 }
@@ -176,6 +191,8 @@ void SnexFFTTest::testXYZSelection()
 
 	using Player = scriptnode::wrap::fft_player<FFTIdentity>;
 	static_assert(std::is_same_v<Player::ObjectType, Player>);
+	static_assert(std::is_base_of_v<scriptnode::data::base, Player>);
+	static_assert(!std::is_base_of_v<scriptnode::data::base, scriptnode::wrap::fft<FFTIdentity>>);
 	static_assert(scriptnode::prototypes::check::setExternalData<Player>::value);
 	static_assert(!scriptnode::prototypes::check::setExternalData<scriptnode::wrap::fft<FFTIdentity>>::value);
 	Player a, b;
@@ -183,7 +200,10 @@ void SnexFFTTest::testXYZSelection()
 	{
 		p->setFFTSize(Player::FFTSize::S128);
 		p->prepare({ 48000.0, 64, 2 });
-		p->setExternalData(ed, 0);
+		{
+			hise::SimpleReadWriteLock::ScopedWriteLock write(source.getDataLock());
+			p->setExternalData(ed, 0);
+		}
 		p->reset();
 		expect(p->getCurrentSample().isEmpty());
 	}
@@ -236,7 +256,10 @@ void SnexFFTTest::testXYZSelection()
 	expectEquals(selected.sampleRate, 0.0);
 	check(b, 0.0f, 0.0f);
 	check(a, 0.25f, -0.25f);
-	a.setExternalData(ed, 0);
+	{
+		hise::SimpleReadWriteLock::ScopedWriteLock write(source.getDataLock());
+		a.setExternalData(ed, 0);
+	}
 	check(a, 0.0f, 0.0f);
 }
 
