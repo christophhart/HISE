@@ -189,13 +189,13 @@ void Operations::Assignment::process(BaseCompiler* compiler, BaseScope* scope)
 			List l;
 			l.add(getSubExpr(0));
 
+			if ((!isFirstAssignment || !targetType.isRef()) && assignedType.containsOpaqueStorage()
+			    && (targetType.isDynamic() || (targetType.isComplexType()
+			        && targetType.getComplexType() == assignedType.getComplexType())))
+				location.throwError("Cannot copy-assign an object containing native storage. Use a reference instead");
+
 			if (replaceIfOverloaded(getSubExpr(1), l, FunctionClass::AssignOverload))
 				return;
-
-			if (!isFirstAssignment && targetType.isComplexType() && assignedType.isComplexType()
-			    && targetType.getComplexType() == assignedType.getComplexType()
-			    && StructType::visitOpaqueMembers(targetType, [](StructType&, size_t) { return true; }))
-				location.throwError("Cannot copy-assign an object containing native storage");
 
 			checkAndSetType(0, getSubExpr(1)->getTypeInfo());
 		}
@@ -911,6 +911,10 @@ void Operations::VectorOp::process(BaseCompiler* compiler, BaseScope* scope)
 
 	COMPILER_PASS(BaseCompiler::TypeCheck)
 	{
+		// Span assignments bypass Assignment and would otherwise overwrite native elements.
+		if (getSubExpr(1)->getTypeInfo().containsOpaqueStorage())
+			location.throwError("Cannot copy-assign a span containing native storage. Use a reference instead");
+
 		if (!BlockParser::isVectorOp(opType, getSubExpr(0)))
 			setTypeForChild(0, TypeInfo(Types::ID::Float));
 	}

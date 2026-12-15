@@ -20,6 +20,7 @@ public:
 		testSnexVectorMath();
 		testSnexFFTInfo();
 		testNativeRootLifetime();
+		testNativeCopyPolicy();
 		testConversionParity();
 		testComplexArithmetic();
 		testRealMath();
@@ -49,6 +50,7 @@ private:
 	void testSnexVectorMath();
 	void testSnexFFTInfo();
 	void testNativeRootLifetime();
+	void testNativeCopyPolicy();
 	void testConversionParity();
 	void testComplexArithmetic();
 	void testRealMath();

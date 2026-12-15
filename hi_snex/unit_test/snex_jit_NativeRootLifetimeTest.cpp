@@ -56,6 +56,8 @@ static void registerOwner(jit::Compiler& compiler)
 		FunctionData f;
 		f.id = st->id.getChildId(name);
 		f.returnType = result;
+		if (name == juce::Identifier("serial"))
+			f.setConst(true);
 		st->addJitCompiledMemberFunction(f);
 		st->injectMemberFunctionPointer(f, ptr);
 	};
@@ -143,5 +145,117 @@ void SnexFFTTest::testNativeRootLifetime()
 		expectEquals(log.payloads, 0);
 		expect(log.live.isEmpty());
 	}
+}
+
+/** Setup: A native owner, a containing struct and a wrapper that only owns storage transitively.
+ *  Scenario: Compile copy operations separately and execute equivalent reference operations.
+ *  Expected: Reject each copy before construction. Aliases never create or destroy owners.
+ */
+void SnexFFTTest::testNativeCopyPolicy()
+{
+	if (!shouldRunTest("native-copy-policy"))
+		return;
+
+	using namespace native_root_test;
+	const juce::String definitions = R"(
+		struct Parent { NativeOwner member; };
+		template <typename T> struct Wrapper { T obj; };
+	)";
+
+	struct Rejection { const char* source; const char* diagnostic; };
+	const Rejection copies[] =
+	{
+		{ "void test() { other = original; }", "Cannot copy-assign" },
+		{ "void test() { TYPE copy = original; }", "Cannot copy-initialise" },
+		{ "void test() { auto copy = original; }", "Cannot copy-initialise" },
+		{ "void test() { const auto copy = original; }", "Cannot copy-initialise" },
+		{ "void test(const TYPE& value) { auto copy = value; }", "Cannot copy-initialise" },
+		{ "TYPE copy = original;", "Cannot copy-initialise" },
+		{ "void test(TYPE value) {}", "Cannot pass" },
+		{ "void test(const TYPE value) {}", "Cannot pass" },
+		{ "TYPE test() { return original; }", "Cannot return" },
+		{ "template <typename T> void take(T x) {} void test() { take<TYPE>(original); }", "Cannot pass" },
+		{ "auto test() { return original; }", "Cannot return" },
+		{ "void test(TYPE& value) { value = original; }", "Cannot copy-assign" }
+	};
+
+	for (juce::String type : { "NativeOwner", "Parent", "Wrapper<Parent>", "span<NativeOwner, 2>" })
+	{
+		for (auto test : copies)
+		{
+			Trace log;
+			juce::ScopedValueSetter<Trace*> active(trace, &log);
+			jit::GlobalScope scope;
+			jit::Compiler compiler(scope);
+			registerOwner(compiler);
+			auto code = definitions + type + " original; " + type + " other; "
+			          + juce::String(test.source).replace("TYPE", type);
+			auto obj = compiler.compileJitObject(code);
+			auto error = compiler.getCompileResult().getErrorMessage();
+			expect(!obj && error.contains(test.diagnostic), type + ": " + test.source + " -> " + error);
+			expectEquals(log.attempts, 0, type + ": failed compilation constructed an owner");
+		}
+	}
+
+	// Also exercise the actual native node registration, not just the instrumented owner.
+	for (bool byReference : { false, true })
+	{
+		jit::GlobalScope scope;
+		jit::Compiler compiler(scope);
+		Types::LibraryBuilderBase::List libraries;
+		libraries.add(new Types::CoreNodeLibrary(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+		juce::String code = "#include <core>\nstruct A { core::gain<1> gain; }; struct B { A obj; };\n";
+		code << "void take(B" << (byReference ? "&" : "") << " value) {}";
+		auto obj = compiler.compileJitObject(code);
+		auto error = compiler.getCompileResult().getErrorMessage();
+		expect(byReference ? (bool)obj : (!obj && error.contains("Cannot pass")), error);
+	}
+
+	Trace log;
+	juce::ScopedValueSetter<Trace*> active(trace, &log);
+	{
+		jit::GlobalScope scope;
+		jit::Compiler compiler(scope);
+		registerOwner(compiler);
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+		auto obj = compiler.compileJitObject(definitions + R"(
+			Wrapper<Parent> original;
+			Wrapper<Parent>& borrow(Wrapper<Parent>& value) { return value; }
+			const Wrapper<Parent>& view(const Wrapper<Parent>& value) { return value; }
+			int read(const Wrapper<Parent>& value) { return value.obj.member.serial(); }
+			int inspect(NativeOwner& owner) { return owner.serial(); }
+			int test(int input)
+			{
+				auto& a = original;
+				const auto& b = original;
+				Parent& p = a.obj;
+				const NativeOwner& c = b.obj.member;
+				return read(view(borrow(a))) + inspect(p.member) + c.serial();
+			}
+			FFTInfo frame;
+			FFTInfo copyFrame(FFTInfo value) { return value; }
+			int plain(int input)
+			{
+				frame.frameIndex = input;
+				auto a = frame;
+				FFTInfo b = a;
+				b = copyFrame(a);
+				frame.frameIndex = 0;
+				return b.frameIndex;
+			}
+			void borrowed(block samples, PrepareSpecs specs, ExternalData data) {}
+		)");
+		expect((bool)obj, compiler.getCompileResult().getErrorMessage());
+		if (obj)
+		{
+			expectEquals(obj["test"].call<int>(0), 3);
+			expectEquals(obj["test"].call<int>(0), 3);
+			expectEquals(obj["plain"].call<int>(12), 12);
+			expectEquals(log.attempts, 1);
+			expectEquals(log.destroyed, 0);
+		}
+	}
+	expect(log.valid && log.live.isEmpty() && log.destroyed == 1 && log.payloads == 0);
 }
 }

@@ -156,6 +156,10 @@ void Operations::ComplexTypeDefinition::process(BaseCompiler* compiler, BaseScop
 			jassertfalse;
 		}
 
+		if (!type.isRef() && getSubExpr(0) != nullptr && type.containsOpaqueStorage())
+			location.throwError("Cannot copy-initialise " + type.toString()
+			                    + ": contains native storage. Use a reference instead");
+
 		if (type.isComplexType())
 			type.getComplexType()->finaliseAlignment();
 

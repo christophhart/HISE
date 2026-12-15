@@ -292,6 +292,11 @@ bool TypeInfo::isComplexType() const
 	return typePtr != nullptr || weakPtr != nullptr;
 }
 
+bool TypeInfo::containsOpaqueStorage() const
+{
+	return isComplexType() && StructType::visitOpaqueMembers(*this, [](StructType&, size_t) { return true; });
+}
+
 int TypeInfo::getRequiredByteSizeNonZero() const
 {
 	auto s = getRequiredByteSize();

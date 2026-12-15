@@ -106,6 +106,9 @@ struct TypeInfo
 	ComplexType::Ptr getComplexType() const;
 	bool isComplexType() const;
 
+	/** True if the underlying type owns opaque native storage, even through nested members. */
+	bool containsOpaqueStorage() const;
+
 	TypeInfo asConst();
 	TypeInfo asNonConst();
 

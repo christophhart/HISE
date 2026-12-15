@@ -88,6 +88,10 @@ struct InstructionParsers
 			for (const auto& c : memberSignatures)
 			{
 				auto f = state.input.getFunction(std::get<1>(c));
+				// Const and mutable receivers can refer to the same native member label.
+				if (state.functionManager.hasPrototype(std::get<0>(c), f))
+					continue;
+
 				state.functionManager.addPrototype(&state, std::get<0>(c), f, true);
 				auto label = TypeConverters::Function2MirTextLabel(std::get<0>(c), f);
 				state.emitSingleInstruction("import " + label);

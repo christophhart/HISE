@@ -792,7 +792,7 @@ void Operations::ScopeStatementBase::addDestructors(BaseScope* scope)
 		{
 			if (cd->isStackDefinition(scope))
 			{
-				if (cd->type.getComplexType()->hasDestructor())
+				if (!cd->type.isRef() && cd->type.getComplexType()->hasDestructor())
 				{
 					for (auto& id : cd->getInstanceIds())
 					{

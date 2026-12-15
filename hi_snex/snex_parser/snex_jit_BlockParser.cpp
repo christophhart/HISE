@@ -546,8 +546,12 @@ snex::jit::BlockParser::StatementPtr BlockParser::addConstructorToComplexTypeDef
 
     currentTypeInfo = def->getTypeInfo();
 
-	if (currentTypeInfo.isComplexType() && currentTypeInfo.getComplexType()->hasConstructor())
+	if (!currentTypeInfo.isRef() && currentTypeInfo.isComplexType() && currentTypeInfo.getComplexType()->hasConstructor())
 	{
+		if (n->getSubExpr(0) != nullptr && currentTypeInfo.containsOpaqueStorage())
+			location.throwError("Cannot copy-initialise " + currentTypeInfo.toString()
+			                    + ": contains native storage. Use a reference instead");
+
 		// If objects are created on the stack they might have not been finalised yet
 		currentTypeInfo.getComplexType()->finaliseAlignment();
 

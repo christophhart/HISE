@@ -43,6 +43,13 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 
 	COMPILER_PASS(BaseCompiler::FunctionTemplateParsing)
 	{
+		for (const auto& arg : data.args)
+		{
+			if (!arg.typeInfo.isRef() && arg.typeInfo.containsOpaqueStorage())
+				location.throwError("Cannot pass " + arg.typeInfo.toString()
+				                    + " by value: contains native storage. Use a reference instead");
+		}
+
 		data.description = comment;
 
 		functionScope = new FunctionScope(scope, data.id, isHardcodedFunction);
@@ -205,6 +212,11 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 				throw e;
 			}
 		}
+
+		// Check after return type deduction so auto and explicit returns follow the same policy.
+		if (!data.returnType.isRef() && data.returnType.containsOpaqueStorage())
+			location.throwError("Cannot return " + data.returnType.toString()
+			                    + " by value: contains native storage. Use a reference instead");
 
 		if (!data.templateParameters.isEmpty())
 		{
