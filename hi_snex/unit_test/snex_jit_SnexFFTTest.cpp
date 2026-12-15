@@ -64,8 +64,7 @@ void SnexFFTTest::testExternalFile()
 		audio.setSample(0, i, 0.125f + i / 256.0f);
 	source.loadBuffer(audio, 48000.0, { 10, 90 });
 
-	scriptnode::wrap::fft<FFTIdentity> node;
-	node.setProcessingMode(1.0);
+	scriptnode::wrap::fft_player<FFTIdentity> node;
 	node.setExternalData(ExternalData(&source, 0), 0);
 	node.setFFTSize(decltype(node)::FFTSize::S128);
 	node.setOverlap(0.61);
@@ -150,11 +149,13 @@ void SnexFFTTest::testXYZSelection()
 	ed.numChannels = 1;
 	ed.sampleRate = 44100.0;
 
-	using Player = scriptnode::wrap::fft<FFTIdentity>;
+	using Player = scriptnode::wrap::fft_player<FFTIdentity>;
+	static_assert(std::is_same_v<Player::ObjectType, Player>);
+	static_assert(scriptnode::prototypes::check::setExternalData<Player>::value);
+	static_assert(!scriptnode::prototypes::check::setExternalData<scriptnode::wrap::fft<FFTIdentity>>::value);
 	Player a, b;
 	for (auto* p : { &a, &b })
 	{
-		p->setProcessingMode(Player::ProcessingMode::ExternalData);
 		p->setFFTSize(Player::FFTSize::S128);
 		p->prepare({ 48000.0, 64, 2 });
 		p->setExternalData(ed, 0);
@@ -287,9 +288,8 @@ void SnexFFTTest::testAnalysis()
 		}
 	};
 
-	scriptnode::wrap::fft<FFTTestNode<Analyse>> node;
+	scriptnode::wrap::fft_analyser<FFTTestNode<Analyse>> node;
 	auto& analyser = node.getWrappedObject();
-	node.setProcessingMode(2.0);
 	node.setFFTSize(decltype(node)::FFTSize::S256);
 	for (double overlap : { 0.0, 0.75 })
 	{
@@ -361,9 +361,8 @@ void SnexFFTTest::testSynthesis()
 		}
 	};
 
-	scriptnode::wrap::fft<FFTTestNode<Synth>> node;
+	scriptnode::wrap::fft_synthesiser<FFTTestNode<Synth>> node;
 	auto& synth = node.getWrappedObject();
-	node.setProcessingMode(decltype(node)::ProcessingMode::Synthesis);
 	node.setFFTSize(decltype(node)::FFTSize::S256);
 	for (double overlap : { 0.75, 0.62 })
 	{

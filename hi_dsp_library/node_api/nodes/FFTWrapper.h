@@ -134,12 +134,6 @@ public:
 	*/
 	void setNormalise(double value) { normalise = value >= 0.5; }
 
-	/** Selects the processing mode to use at the next prepare call. */
-	void setProcessingMode(ProcessingMode mode) { requestedMode = mode; }
-
-	/** Accepts an integer ProcessingMode index from a parameter callback. */
-	void setProcessingMode(double mode);
-
 	/** Returns the requested transform length in samples, not the parameter index. */
 	int getFFTSize() const { return 1 << order; }
 
@@ -148,6 +142,9 @@ public:
 
 	/** Returns the prepared audio latency in samples: one FFT length for Inplace, zero otherwise. */
 	int getLatency() const { return mode == ProcessingMode::Inplace ? info.fftSize : 0; }
+
+protected:
+	explicit Processor(ProcessingMode m) : mode(m) {}
 
 	/** A StereoSample with the rate of the selected zone, which may differ from the map's first zone. */
 	struct CurrentSample : snex::StereoSample
@@ -211,8 +208,7 @@ private:
 	WindowType windowType = WindowType::Hann;
 	double overlap = 0.75;
 	bool normalise = true;
-	ProcessingMode requestedMode = ProcessingMode::Inplace;
-	ProcessingMode mode = ProcessingMode::Inplace;
+	const ProcessingMode mode;
 	bool scaleEndpoints = false;
 	int head = 0;
 	juce::AudioBuffer<float> input, output;
@@ -243,20 +239,22 @@ private:
 
 	@see fft_detail::Processor, snex::Types::FFTInfo
 */
-template <class T> struct fft : public fft_detail::Processor
+template <class T, fft_detail::Processor::ProcessingMode Mode> struct fft_base : public fft_detail::Processor
 {
+	fft_base() : Processor(Mode) {}
+
 	SN_DEFAULT_INIT(T);
 	SN_DEFAULT_MOD(T);
-	SN_SELF_AWARE_WRAPPER(fft, T);
+	SN_SELF_AWARE_WRAPPER(fft_base, T);
 
 	enum class Parameters { FFTSize };
-	DEFINE_PARAMETERS { DEF_PARAMETER(FFTSize, fft); }
+	DEFINE_PARAMETERS { DEF_PARAMETER(FFTSize, fft_base); }
 
 	/** Registers a single discrete size control. Its labels show lengths in samples. */
 	void createParameters(ParameterDataList& list)
 	{
 		parameter::data p("FFTSize");
-		p.setParameterCallbackWithIndex<fft, (int)Parameters::FFTSize>(this);
+		p.setParameterCallbackWithIndex<fft_base, (int)Parameters::FFTSize>(this);
 		juce::StringArray names;
 		for (int i = 0; i <= (int)FFTSize::S16384; ++i)
 			names.add(juce::String(1 << (firstOrder + i)));
@@ -265,6 +263,7 @@ template <class T> struct fft : public fft_detail::Processor
 		list.add(p);
 	}
 
+protected:
 	/** Assigns audio file slot zero for ExternalData mode. The caller retains ownership
 		and must reassign the data when its storage changes. Single files are available
 		immediately; XYZ maps remain silent until a note-on matches a zone.
@@ -278,20 +277,18 @@ template <class T> struct fft : public fft_detail::Processor
 			return;
 
 		source = data;
-		if (usesExternalData())
-		{
-			clearPlayback();
-			resetSelection();
-		}
+		clearPlayback();
+		resetSelection();
 	}
 
+public:
 	/** In ExternalData mode a note-on selects the first matching key, velocity and
 		round robin group and restarts playback. An unmatched note silences this voice.
 		In other modes events are forwarded to T if it implements handleHiseEvent().
 	*/
 	void handleHiseEvent(HiseEvent& e)
 	{
-		if (usesExternalData())
+		if constexpr (Mode == ProcessingMode::ExternalData)
 		{
 			if (e.isNoteOn())
 			{
@@ -305,19 +302,21 @@ template <class T> struct fft : public fft_detail::Processor
 			obj.handleHiseEvent(e);
 	}
 
+protected:
 	/** Seeks within the selected sample. One is the end of the source. */
 	void setPosition(double value) { setPositionInSamples(value * getSampleLength()); }
 
 	/** Restarts from the nearest sample, discarding the previous overlap and phase history. */
 	void setPositionInSamples(double samples)
 	{
-		if (usesExternalData() && hasSample())
+		if (hasSample())
 		{
 			clearPlayback();
 			seek(samples);
 		}
 	}
 
+public:
 	/** Allocates the transform and prepares T with spectral rather than host dimensions.
 		The sample rate is unchanged, the channel count doubles and the block size
 		is the number of unique bins. Call this outside the audio callback.
@@ -335,7 +334,7 @@ template <class T> struct fft : public fft_detail::Processor
 	void reset()
 	{
 		resetEngine();
-		if (usesExternalData())
+		if constexpr (Mode == ProcessingMode::ExternalData)
 			resetSelection();
 		if constexpr (prototypes::check::reset<T>::value)
 			obj.reset();
@@ -352,7 +351,7 @@ template <class T> struct fft : public fft_detail::Processor
 			return;
 		}
 
-		if (!usesExternalData())
+		if constexpr (Mode != ProcessingMode::ExternalData)
 			return render(data);
 
 		// The selection only borrows sample memory. Keep the provider's read guard
@@ -406,5 +405,28 @@ private:
 			}
 		}
 	}
+};
+
+/** Transforms the host input and replaces it with the reconstructed signal. */
+template <class T> using fft = fft_base<T, fft_detail::Processor::ProcessingMode::Inplace>;
+
+/** Analyses the input without changing or delaying the host audio. */
+template <class T> using fft_analyser = fft_base<T, fft_detail::Processor::ProcessingMode::Analysis>;
+
+/** Invokes T with empty spectra and synthesises audio without reading the host input. */
+template <class T> using fft_synthesiser = fft_base<T, fft_detail::Processor::ProcessingMode::Synthesis>;
+
+/** Plays a RAM file or an XYZ zone. Only this wrapper exposes sample selection and seeking. */
+template <class T> struct fft_player : fft_base<T, fft_detail::Processor::ProcessingMode::ExternalData>
+{
+	using Base = fft_base<T, fft_detail::Processor::ProcessingMode::ExternalData>;
+	SN_SELF_AWARE_WRAPPER(fft_player, T);
+	using typename Base::CurrentSample;
+	using Base::getCurrentSample;
+	using Base::setExternalData;
+	using Base::setPosition;
+	using Base::getPosition;
+	using Base::setPositionInSamples;
+	using Base::getPositionInSamples;
 };
 }}

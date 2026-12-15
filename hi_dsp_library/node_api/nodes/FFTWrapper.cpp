@@ -60,25 +60,14 @@ void Processor::setWindowType(double value)
 		Error::throwError(Error::IllegalBlockSize);
 }
 
-void Processor::setProcessingMode(double value)
-{
-	if (value >= 0 && value <= 3 && value == std::floor(value))
-		setProcessingMode(static_cast<ProcessingMode>((int)value));
-	else
-		Error::throwError(Error::IllegalBlockSize);
-}
-
 PrepareSpecs Processor::prepareEngine(PrepareSpecs ps)
 {
 	channels = 0;
 	if (ps.numChannels < 1 || ps.numChannels > NUM_MAX_CHANNELS / 2)
 		Error::throwError(Error::ChannelMismatch, NUM_MAX_CHANNELS / 2, ps.numChannels);
-	if (requestedMode == ProcessingMode::ExternalData && ps.numChannels > 2)
+	if (usesExternalData() && ps.numChannels > 2)
 		Error::throwError(Error::ChannelMismatch, 2, ps.numChannels);
-	if (requestedMode < ProcessingMode::Inplace || requestedMode > ProcessingMode::Synthesis)
-		Error::throwError(Error::IllegalBlockSize);
 
-	mode = requestedMode;
 	scaleEndpoints = normalise;
 	const int n = getFFTSize();
 	const int hop = getHopSize();
