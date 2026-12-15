@@ -20,9 +20,10 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M1.3c.2 (`46a8e7821`): host-rate analysis of mismatched sources, including per-zone rates. All 17 focused tests passed.
 - M1.3d (`5808ab5a0`): manual position modulation with continuous synthesis. All 18 focused tests passed on macOS and Windows. The maintainer verified Intel IPP selection by stepping into the Windows FFT implementation. macOS backend selection and Linux FFTW remain unconfirmed. SNEX registration and musical stretching remain future work.
 - M2.0 (`ec32856eb`): compile-time VectorMath dispatch and native hmath conversion entry points. All 19 focused macOS Debug tests passed.
-- M2.1a (`86e88fbf1`): XSIMD and vendor conversion candidates. All 20 focused macOS Debug tests passed with Accelerate and XSIMD. Windows IPP conversion parity still needs a maintainer run; the earlier IPP result only covered the FFT.
+- M2.1a (`86e88fbf1`): XSIMD and vendor conversion candidates. All 20 focused macOS Debug tests passed with Accelerate and XSIMD. Windows conversion parity was subsequently confirmed in M2.1d.
 - M2.1b (`0c96fbb8c`): opt-in `vector-profile` harness. All 20 normal focused tests passed and the separate macOS Debug smoke run produced 36 timing rows.
-- M2.1c: maintainer confirmed macOS M1 Release parity and profiling. Apple Silicon macOS now selects XSIMD forward and Accelerate inverse. All 20 focused Debug tests passed with these defaults. **Next: Windows Release parity and profiling.**
+- M2.1c (`657bc3f70`): maintainer confirmed macOS M1 Release parity and profiling. Apple Silicon macOS now selects XSIMD forward and Accelerate inverse. All 20 focused Debug tests passed with these defaults.
+- M2.1d: maintainer confirmed Windows x64 Release conversion parity and profiling on an i9-9900K. Both directions now use IPP when available and XSIMD otherwise. **Next: M2.2, complex arithmetic.**
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -182,6 +183,21 @@ Median ns/bin, measured with `vector-profile`. Forward is complex to magnitude/p
 | 8193 | 10.568 | 2.243 | 2.573 | 9.998 | 1.292 | 0.893 |
 
 XSIMD wins forward at all measured sizes. Accelerate wins inverse except at 17 bins. Prefer a single compile-time choice per direction over a runtime threshold for that one case. These are isolated conversion costs, not end-to-end FFT timings. Prefer complex-domain propagation where it avoids polar conversion.
+
+### M2.1d - Windows Intel Core i9-9900K Release results
+
+Median ns/bin, measured with `vector-profile` at the same bin counts as the Apple M1 run.
+
+| Bins | Forward Scalar | Forward XSIMD | Forward IPP | Inverse Scalar | Inverse XSIMD | Inverse IPP |
+|---:|---:|---:|---:|---:|---:|---:|
+| 17 | 25.904 | 5.061 | 5.095 | 13.178 | 4.109 | 3.593 |
+| 129 | 20.949 | 3.870 | 2.271 | 12.934 | 3.079 | 0.842 |
+| 513 | 30.459 | 3.747 | 2.048 | 13.166 | 2.946 | 0.786 |
+| 1025 | 30.420 | 3.732 | 2.030 | 12.865 | 2.924 | 0.740 |
+| 2049 | 21.132 | 3.706 | 1.998 | 15.481 | 2.912 | 0.667 |
+| 8193 | 20.916 | 3.723 | 1.937 | 19.915 | 2.909 | 0.659 |
+
+IPP wins both directions except forward at 17 bins, where XSIMD leads by 0.034 ns/bin. At 1025 bins the two IPP medians sum to 2.770 ns/bin versus 6.656 for XSIMD and 43.285 for Scalar. No size-dependent dispatch is warranted. XSIMD also beats Scalar in every measurement, so it is the Windows x64 choice without IPP. Both candidates were tested explicitly in the IPP-enabled build; a separate non-IPP build was not measured.
 
 ## M3 - SNEX integration
 

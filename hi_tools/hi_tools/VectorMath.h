@@ -102,6 +102,10 @@ private:
 			return Backend::XSIMD;
 		if constexpr (O == Operation::MagPhaseToComplex)
 			return Backend::VendorLibrary;
+#elif JUCE_WINDOWS && JUCE_INTEL && JUCE_64BIT
+		// i9-9900K Release: IPP wins both directions at typical FFT sizes.
+		if constexpr (O == Operation::ComplexToMagPhase || O == Operation::MagPhaseToComplex)
+			return isAvailable<O, Backend::VendorLibrary>() ? Backend::VendorLibrary : Backend::XSIMD;
 #endif
 		return Backend::Scalar;
 	}
