@@ -225,6 +225,7 @@ Engine::Engine(jit::GlobalScope& scope, const Statement::Ptr rootTree_, UriLocat
 
 Engine::~Engine()
 {
+	destroyNativeRoots();
 }
 
 const Statement* Engine::resolveBreakpoint(const UriBreakpoint& bp) const
@@ -827,6 +828,13 @@ VariableStorage Engine::getVariable(const Identifier& id) const
 size_t Engine::getMainObjectSize() const
 {
 	return rootScope->getDataSize();
+}
+
+jit::FunctionCollectionBase::RootStorage Engine::getRootStorage(const Identifier& id) const
+{
+	if (auto entry = rootScope->find(id))
+		return { getVariablePtr(id), entry->size, entry->symbol.typeInfo.toStringWithoutAlias() };
+	return {};
 }
 
 void* Engine::getVariablePtr(const Identifier& id) const

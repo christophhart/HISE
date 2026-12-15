@@ -59,6 +59,45 @@ void FunctionCollectionBase::initialiseScriptnodeFunctions(SnexCallableObjectBas
 	fc.nodeProperties.isNormalisedModulation = getConstexprIntValue("isNormalisedModulation", false);
 }
 
+Result FunctionCollectionBase::initialiseNativeRoots(const Array<NativeRoot>& roots)
+{
+	jassert(liveRoots.isEmpty());
+	liveRoots.ensureStorageAllocated(roots.size());
+	try
+	{
+		for (const auto& root : roots)
+		{
+			auto storage = getRootStorage(root.id);
+			if (storage.address == nullptr || root.offset > storage.size || root.size > storage.size - root.offset)
+				throw String("Invalid storage for native root " + root.id.toString());
+
+			auto address = static_cast<uint8*>(storage.address) + root.offset;
+			root.construct(address);
+			liveRoots.add({ address, root.destruct });
+		}
+	}
+	catch (const String& error)
+	{
+		destroyNativeRoots();
+		return Result::fail(error);
+	}
+	catch (...)
+	{
+		destroyNativeRoots();
+		return Result::fail("Native root construction failed");
+	}
+	return Result::ok();
+}
+
+void FunctionCollectionBase::destroyNativeRoots()
+{
+	while (!liveRoots.isEmpty())
+	{
+		auto root = liveRoots.removeAndReturn(liveRoots.size() - 1);
+		root.destruct(root.address);
+	}
+}
+
 void* FunctionCollectionBase::getMainObjectPtr()
 {
 	return getVariablePtr(getMainId().getIdentifier());

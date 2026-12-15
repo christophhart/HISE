@@ -106,7 +106,8 @@ struct NativeNodeFunctionMap::Helpers
 			add("set" + name.removeCharacters("& ") + "_vd", pointer);
 		}
 
-		add(T::getStaticId().toString() + "_v", (void*)static_wrappers<T>::create);
+		// Match the registered void(void*) signature rather than calling T*(void*) as void.
+		add(T::getStaticId().toString() + "_v", (void*)info.construct);
 		add("_dest" + T::getStaticId().toString() + "_v", (void*)static_wrappers<T>::destruct);
 		return info;
 	}

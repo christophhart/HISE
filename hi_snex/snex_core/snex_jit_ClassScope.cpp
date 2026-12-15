@@ -82,12 +82,15 @@ public:
 	}
 
 	bool parseOnly = false;
+	Array<FunctionCollectionBase::NativeRoot> nativeRoots;
+	bool deferNativeRoots = false;
 	AsmJitRuntime* parentRuntime = nullptr;
 
 	AsmJitFunctionCollection* compileAndGetScope(const ParserHelpers::CodeLocation& classStart, int length)
 	{
 		ClassParser parser(this, classStart, length);
 
+		nativeRoots.clearQuick();
 		if (newScope == nullptr)
 		{
 			newScope = new AsmJitFunctionCollection(parentScope, instanceId);
@@ -133,7 +136,10 @@ public:
 			executePass(FunctionCompilation, newScope->pimpl, sTree);
 
 			if (lastResult.wasOk())
-				lastResult = newScope->pimpl->getRootData()->callRootConstructors();
+			{
+				auto deferred = deferNativeRoots ? &nativeRoots : nullptr;
+				lastResult = newScope->pimpl->getRootData()->callRootConstructors(deferred);
+			}
 		}
 		catch (ParserHelpers::Error& e)
 		{

@@ -521,7 +521,19 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 {
 	using Ptr = ReferenceCountedObjectPtr<FunctionCollectionBase>;
 
-	virtual ~FunctionCollectionBase() {};
+	virtual ~FunctionCollectionBase() { jassert(liveRoots.isEmpty()); }
+
+	/** Placement hooks for opaque native members in backend-owned global storage. */
+	struct NativeRoot
+	{
+		Identifier id;
+		size_t offset = 0;
+		size_t size = 0;
+		void (*construct)(void*) = nullptr;
+		void (*destruct)(void*) = nullptr;
+	};
+
+	Result initialiseNativeRoots(const Array<NativeRoot>& roots);
 
 	virtual FunctionData getFunction(const NamespacedIdentifier& functionId) = 0;
 
@@ -558,6 +570,15 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 protected:
 
 	static NamespacedIdentifier getMainId();
+	void destroyNativeRoots();
+
+private:
+	struct LiveRoot
+	{
+		void* address;
+		void (*destruct)(void*);
+	};
+	Array<LiveRoot> liveRoots;
 };
 
 

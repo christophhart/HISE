@@ -250,7 +250,7 @@ public:
 
 	Result callRootDestructors();
 
-	Result callRootConstructors();
+	Result callRootConstructors(Array<FunctionCollectionBase::NativeRoot>* deferred);
 
 	void* getDataPointer(const NamespacedIdentifier& s) const;
 

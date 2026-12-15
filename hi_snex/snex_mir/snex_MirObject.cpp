@@ -207,8 +207,7 @@ MirFunctionCollection::MirFunctionCollection()
 
 MirFunctionCollection::~MirFunctionCollection()
 {
-	
-
+	destroyNativeRoots();
 	MIR_finish(ctx);
 }
 

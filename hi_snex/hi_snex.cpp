@@ -169,6 +169,7 @@ using String = juce::String;
 #include "unit_test/snex_jit_SnexNodeTest.cpp"
 #include "unit_test/snex_jit_SnexFFTTest.h"
 #include "unit_test/snex_jit_SnexFFTTest.cpp"
+#include "unit_test/snex_jit_NativeRootLifetimeTest.cpp"
 
 #include "unit_test/snex_jit_SnexBasicTests.h"
 #include "unit_test/snex_jit_SnexBasicTests.cpp"

@@ -551,6 +551,10 @@ struct StructType : public ComplexType,
 		setSizeFromObjectSize(sizeof(T));
 	}
 
+	/** Visit opaque storage in declaration order. Return true to stop at the current leaf. */
+	using OpaqueVisitor = std::function<bool(StructType&, size_t)>;
+	static bool visitOpaqueMembers(const TypeInfo& type, const OpaqueVisitor& visit, size_t offset = 0);
+
 	void setSizeFromObjectSize(size_t size)
 	{
 		externalyDefinedSize = size;

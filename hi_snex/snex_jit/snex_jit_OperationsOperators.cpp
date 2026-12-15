@@ -192,6 +192,11 @@ void Operations::Assignment::process(BaseCompiler* compiler, BaseScope* scope)
 			if (replaceIfOverloaded(getSubExpr(1), l, FunctionClass::AssignOverload))
 				return;
 
+			if (!isFirstAssignment && targetType.isComplexType() && assignedType.isComplexType()
+			    && targetType.getComplexType() == assignedType.getComplexType()
+			    && StructType::visitOpaqueMembers(targetType, [](StructType&, size_t) { return true; }))
+				location.throwError("Cannot copy-assign an object containing native storage");
+
 			checkAndSetType(0, getSubExpr(1)->getTypeInfo());
 		}
 	}

@@ -77,6 +77,7 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 
 	size_t getMainObjectSize() const override;
 	void* getVariablePtr(const Identifier& id) const override;
+	RootStorage getRootStorage(const Identifier& id) const override;
 	juce::String dumpTable() override;
 	ValueTree getDataLayout(int dataIndex) const override;
 

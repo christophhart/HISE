@@ -356,7 +356,32 @@ juce::Result RootClassData::callRootDestructors()
 	return result;
 }
 
-juce::Result RootClassData::callRootConstructors()
+// MIR and the interpreter initialise globals from bytes, not from this temporary
+// compiler scope. Defer owning native leaves until their final addresses exist.
+static Result collectNativeRoots(Array<FunctionCollectionBase::NativeRoot>& roots, const Identifier& id,
+                                 const TypeInfo& type)
+{
+	auto result = Result::ok();
+	StructType::visitOpaqueMembers(type, [&](StructType& st, size_t offset)
+	{
+		FunctionClass::Ptr fc = st.getFunctionClass();
+		auto ctor = fc->getSpecialFunction(FunctionClass::Constructor);
+		auto dtor = fc->getSpecialFunction(FunctionClass::Destructor);
+		if (!ctor.args.isEmpty() || ctor.function == nullptr || dtor.function == nullptr)
+		{
+			result = Result::fail("Missing native default constructor or destructor for " + st.toString());
+			return true;
+		}
+
+		using Hook = void (*)(void*);
+		roots.add({ id, offset, st.getRequiredByteSize(), reinterpret_cast<Hook>(ctor.function),
+		            reinterpret_cast<Hook>(dtor.function) });
+		return false;
+	});
+	return result;
+}
+
+juce::Result RootClassData::callRootConstructors(Array<FunctionCollectionBase::NativeRoot>* deferred)
 {
 	auto r = Result::ok();
 
@@ -368,6 +393,16 @@ juce::Result RootClassData::callRootConstructors()
 		{
 			if (ts.initValues != nullptr)
 			{
+				if (deferred != nullptr && !ts.s.typeInfo.isRef())
+				{
+					auto count = deferred->size();
+					r = collectNativeRoots(*deferred, ts.s.id.getIdentifier(), ts.s.typeInfo);
+					if (r.failed())
+						return r;
+					if (count != deferred->size())
+						continue;
+				}
+
 				ts.initValues->forEach([&](InitialiserList::ChildBase* b)
 				{
 					using namespace Operations;

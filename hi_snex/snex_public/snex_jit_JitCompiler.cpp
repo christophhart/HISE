@@ -229,6 +229,11 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 	locationBuilder->baseLocation = uriBaseLocation;
 	compiler->setUriLocationBuilder(locationBuilder);
 	
+#if SNEX_MIR_BACKEND
+	compiler->deferNativeRoots = true;
+#else
+	compiler->deferNativeRoots = useInterpreter;
+#endif
 	JitObject snexObject(compiler->compileAndGetScope(preprocessedCode));
 
 	cr = compiler->getLastResult();
@@ -244,8 +249,9 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 		JitObject interpreterObject(builder.createEngine(memory));
 
 		cr = builder.getLastError();
-
-		return interpreterObject;
+		if (cr.wasOk() && interpreterObject)
+			cr = interpreterObject.getFunctionCollection()->initialiseNativeRoots(compiler->nativeRoots);
+		return cr.wasOk() ? interpreterObject : JitObject();
 	}
 #else
 	if (useInterpreter)
@@ -269,6 +275,10 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 		JitObject mirObject(mc.compileMirCode(getAST()));
 
 		cr = mc.getLastError();
+		if (cr.wasOk() && mirObject)
+			cr = mirObject.getFunctionCollection()->initialiseNativeRoots(compiler->nativeRoots);
+		if (cr.failed())
+			return {};
 
 #if SNEX_INCLUDE_NMD_ASSEMBLY
 
@@ -344,6 +354,7 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 	compiler->setUriLocationBuilder(locationBuilder);
 	memory.setUriLocationBuilder(locationBuilder);
 
+	compiler->deferNativeRoots = true;
 	JitObject snexObject(compiler->compileAndGetScope(preprocessedCode));
 
 	cr = compiler->getLastResult();
@@ -366,6 +377,11 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 	JitObject interpreterObject(builder.createEngine(memory, mirObject.getFunctionCollection()));
 	cr = builder.getLastError();
 	if (cr.failed() || !interpreterObject)
+		return {};
+
+	// The interpreter borrows these addresses and holds the owning MIR collection alive.
+	cr = mirObject.getFunctionCollection()->initialiseNativeRoots(compiler->nativeRoots);
+	if (cr.failed())
 		return {};
 
 	return { interpreterObject, mirObject };

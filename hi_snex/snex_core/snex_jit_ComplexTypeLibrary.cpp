@@ -1275,6 +1275,33 @@ juce::Result StructType::initialise(InitData d)
 
 
 
+bool StructType::visitOpaqueMembers(const TypeInfo& type, const OpaqueVisitor& visit, size_t offset)
+{
+	if (auto st = type.getTypedIfComplexType<StructType>())
+	{
+		if (st->externalyDefinedSize != 0)
+			return visit(*st, offset);
+
+		for (auto m : st->memberData)
+		{
+			if (m->typeInfo.isComplexType() && !m->typeInfo.isRef()
+			    && visitOpaqueMembers(m->typeInfo, visit, offset + m->offset + m->padding))
+				return true;
+		}
+	}
+	else if (auto span = type.getTypedIfComplexType<SpanType>())
+	{
+		auto element = span->getElementType();
+		if (element.isComplexType() && element.getComplexType()->hasConstructor())
+		{
+			for (int i = 0; i < span->getNumElements(); ++i)
+				if (visitOpaqueMembers(element, visit, offset + i * span->getElementSize()))
+					return true;
+		}
+	}
+	return false;
+}
+
 bool StructType::forEach(const TypeFunction& t, ComplexType::Ptr typePtr, void* dataPointer)
 {
 	if (typePtr.get() == this)
