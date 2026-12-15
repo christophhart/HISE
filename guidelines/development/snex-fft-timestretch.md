@@ -54,7 +54,8 @@ Keep this order for numeric parameter mapping. `setProcessingMode` supersedes th
 ```cpp
 wrap::fft<SpectralProcessor> obj;
 obj.setFFTOrder(11);
-obj.setWindow(2);        // Proposed Hann ID; confirm mapping before exposing it
+obj.setWindowType(3.0);  // FFTHelpers::Hann
+obj.setNormalise(1.0);   // Default: window-compensated amplitude
 obj.setOverlap(0.75);
 obj.setProcessingMode(1.0);
 obj.setExternalData(sampleData, 0);
@@ -65,6 +66,10 @@ obj.setInputHopSize(0.93);
 obj.setOutputHopSize(1.0);
 obj.process(data);
 ```
+
+Also support `setFFTSize(double)` for an exact power of two, equivalent to `setFFTOrder(log2(size))`, and `getFFTOrder()`. Reuse `hise::FFTHelpers::WindowType` and its name helpers, not a new enum: Rectangle=0, Triangle=1, Hamming=2, Hann=3, BlackmanHarris=4, Kaiser=5, FlatTop=6. Match ScriptFFT's `setOverlap(double)` range [0, 0.99] and round the nominal hop to the nearest sample, minimum 1. Defaults: order 11, Hann, 0.75 overlap, Inplace, normalise on. Do not copy ScriptFFT's dB scaling, first-frame exception or inverse gain.
+
+`setNormalise(double)` is a boolean structural setting, not frame metadata. Set before prepare; no gain changes or table rebuilds during rendering. Keep `FFTInfo` within 64 bytes; size alone does not guarantee alignment. Do not add a per-frame scale field.
 
 Provide `getLatency()`, `getPosition()`, `getFFTSize()` and `getHopSize()`. Decide and test position units before M1.3; internal positions are samples. Specify whether `getPosition()` tracks audible playback or the next window (prefer audible playback). Do not expose analysis lookahead as playback progress.
 
@@ -90,10 +95,12 @@ JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyqui
 
 1. Prepare plans, analysis and synthesis windows, per-channel input history, overlap accumulation and spectral storage off the audio thread. Validate order, hop, window coverage and channel limits. No locks, allocations or I/O on the render path.
 2. Define nominal hop `H = N * (1 - overlap)` with explicit rounding and bounds. Inplace consumes and produces equal hops. Enforce this rather than accumulating an unbounded input backlog. Keep fixed output hop first.
-3. For equal analysis/synthesis window shapes w, use `s[n] = w[n] / sum_k(w[n-kH]^2)` for fixed H. Reject zero coverage. Do not assume Hann plus arbitrary overlap automatically reconstructs unity.
-4. Buffer input before overwriting host samples. Chunk large host blocks so unread input cannot be overwritten. Process when enough samples exist (`>=`). Account for zero-padded frames that start before sample zero. Delay output by exactly N samples regardless of callback size. Drain with silence in tests.
-5. Keep logical read and synthesis positions separate. Accumulate each inverse window into a circular buffer at its synthesis origin. Only the next output hop is final; later samples need future overlap contributions. Clear consumed slots. Split vector operations at ring boundaries.
-6. Add focused tests for identity (including sample zero), impulse latency, sine/noise, mono/stereo isolation, a modifying processor, metadata with and without callback, reset and non-divisor host sizes including 1, 63, 512 and blocks larger than N. Compare renders across partitions.
+3. Fill N ones, then call `FFTHelpers::applyWindow(type, data, N, false)` using the pointer overload. For `setNormalise(1.0)` multiply the analysis table by `2 / sum(window)` once at prepare. Halve DC and Nyquist real components before T and double them before inverse. For `0.0` leave the window and endpoints unscaled (raw DFT of windowed input). Use the same spectral convention for Synthesis without requiring a forward FFT. Do not clamp magnitudes. Keep M1.1 and M2 conversions independent of this policy.
+4. For equal analysis/synthesis window shapes w, use `s[n] = w[n] / sum_k(w[n-kH]^2)` for fixed H. Reject zero coverage. Do not assume Hann plus arbitrary overlap automatically reconstructs unity.
+5. Buffer input before overwriting host samples. Chunk large host blocks so unread input cannot be overwritten. Process when enough samples exist (`>=`). Account for zero-padded frames that start before sample zero. Delay output by exactly N samples regardless of callback size. Drain with silence in tests.
+6. Keep logical read and synthesis positions separate. Accumulate each inverse window into a circular buffer at its synthesis origin. Only the next output hop is final; later samples need future overlap contributions. Clear consumed slots. Split vector operations at ring boundaries.
+7. Test normalised and raw bin-centred tones away from the endpoints, DC, Nyquist, gain edits and unity reconstruction in both settings. Compare selected native vs forced fallback via JUCE's optional FFT constructor argument in focused tests. Amplitude normalisation is not noise density normalisation.
+8. Add focused tests for identity (including sample zero), impulse latency, sine/noise, mono/stereo isolation, a modifying processor, metadata with and without callback, reset and non-divisor host sizes including 1, 63, 512 and blocks larger than N. Compare renders across partitions.
 
 ### M1.2b - Analysis and Synthesis
 
