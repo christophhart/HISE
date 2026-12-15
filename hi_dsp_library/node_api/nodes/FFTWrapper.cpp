@@ -1,10 +1,10 @@
 namespace scriptnode { namespace wrap { namespace fft_detail
 {
-void RealFFT::prepare(int order, int numChannels)
+void RealFFT::prepare(int order, int numChannels, bool forceFallback)
 {
 	size = 1 << order;
 	channels = numChannels;
-	plan = std::make_unique<juce::dsp::FFT>(order);
+	plan = std::make_unique<juce::dsp::FFT>(order, forceFallback);
 	scratch.calloc(2 * size);
 	planes.allocate(2 * channels, false);
 
@@ -42,5 +42,159 @@ void RealFFT::inverse(int c) noexcept
 	}
 
 	plan->performRealOnlyInverseTransform(time());
+}
+
+void Processor::setFFTOrder(double value)
+{
+	if (value >= 4 && value <= 16 && value == std::floor(value))
+		order = static_cast<int>(value);
+	else
+		Error::throwError(Error::IllegalBlockSize);
+}
+
+void Processor::setFFTSize(double value)
+{
+	if (value >= 16 && value <= 65536 && value == std::floor(value) && juce::isPowerOfTwo((int)value))
+		setFFTOrder(juce::roundToInt(std::log2(value)));
+	else
+		Error::throwError(Error::IllegalBlockSize);
+}
+
+void Processor::setWindowType(double value)
+{
+	if (value >= 0 && value < WindowType::numWindowType && value == std::floor(value))
+		windowType = static_cast<WindowType>((int)value);
+	else
+		Error::throwError(Error::IllegalBlockSize);
+}
+
+void Processor::setProcessingMode(double value)
+{
+	if (value >= 0 && value <= 3 && value == std::floor(value))
+		setProcessingMode(static_cast<ProcessingMode>((int)value));
+	else
+		Error::throwError(Error::IllegalBlockSize);
+}
+
+PrepareSpecs Processor::prepareEngine(PrepareSpecs ps)
+{
+	channels = 0;
+	if (ps.numChannels < 1 || ps.numChannels > NUM_MAX_CHANNELS / 2)
+		Error::throwError(Error::ChannelMismatch, NUM_MAX_CHANNELS / 2, ps.numChannels);
+	if (requestedMode != ProcessingMode::Inplace)
+		Error::throwError(Error::IllegalBlockSize);
+
+	mode = requestedMode;
+	scaleEndpoints = normalise;
+	const int n = getFFTSize();
+	const int hop = getHopSize();
+	analysis.allocate(n, false);
+	synthesis.allocate(n, false);
+	FloatVectorOperations::fill(analysis, 1.0f, n);
+	FFTHelpers::applyWindow(windowType, analysis, n, false);
+
+	if (normalise)
+	{
+		double sum = 0.0;
+		for (int i = 0; i < n; ++i)
+			sum += analysis[i];
+		FloatVectorOperations::multiply(analysis, (float)(2.0 / sum), n);
+	}
+
+	// Sum by hop residue, not by N/hop: the final overlap can be partial.
+	const auto peak = FloatVectorOperations::findMaximum(analysis, n);
+	for (int r = 0; r < hop; ++r)
+	{
+		double weight = 0.0;
+		for (int i = r; i < n; i += hop)
+			weight += (double)analysis[i] * analysis[i];
+		if (weight <= 1.0e-8 * peak * peak)
+			Error::throwError(Error::IllegalBlockSize, n, hop);
+		for (int i = r; i < n; i += hop)
+			synthesis[i] = (float)(analysis[i] / weight);
+	}
+
+	transform.prepare(order, ps.numChannels);
+	channels = ps.numChannels;
+	input.setSize(channels, n);
+	output.setSize(channels, n);
+	info = { n, transform.getNumBins(), hop, 0, ps.sampleRate };
+	resetEngine();
+	return ps.withNumChannels(channels * 2).withBlockSize(info.numBins, true);
+}
+
+void Processor::resetEngine()
+{
+	if (channels == 0)
+		return;
+
+	input.clear();
+	output.clear();
+	head = 0;
+	// Include each negative-origin window that contributes to sample zero.
+	remaining = 1 + (info.fftSize - 1) % info.hopSize;
+	info.inputPosition = info.outputPosition = remaining - info.fftSize;
+	info.inputDelta = info.outputDelta = 0.0;
+	info.frameIndex = 0;
+}
+
+int Processor::transfer(float** data, int offset, int count)
+{
+	const int length = jmin(count, remaining, info.fftSize - head);
+	for (int c = 0; c < channels; ++c)
+	{
+		auto* host = data[c] + offset;
+		FloatVectorOperations::copy(input.getWritePointer(c, head), host, length);
+		auto* out = output.getWritePointer(c, head);
+		FloatVectorOperations::copy(host, out, length);
+		FloatVectorOperations::clear(out, length);
+	}
+
+	head = (head + length) % info.fftSize;
+	remaining -= length;
+	return length;
+}
+
+void Processor::beginFrame()
+{
+	// At the frame boundary head points to both the oldest input and the next output.
+	const int first = info.fftSize - head;
+	for (int c = 0; c < channels; ++c)
+	{
+		auto* src = input.getReadPointer(c);
+		FloatVectorOperations::multiply(transform.time(), src + head, analysis, first);
+		if (head > 0)
+			FloatVectorOperations::multiply(transform.time() + first, src, analysis.getData() + first, head);
+		transform.forward(c);
+		if (scaleEndpoints)
+		{
+			transform.real(c)[0] *= 0.5f;
+			transform.real(c)[info.numBins - 1] *= 0.5f;
+		}
+	}
+}
+
+void Processor::endFrame()
+{
+	const int first = info.fftSize - head;
+	for (int c = 0; c < channels; ++c)
+	{
+		if (scaleEndpoints)
+		{
+			transform.real(c)[0] *= 2.0f;
+			transform.real(c)[info.numBins - 1] *= 2.0f;
+		}
+		transform.inverse(c);
+		auto* dst = output.getWritePointer(c);
+		FloatVectorOperations::addWithMultiply(dst + head, transform.time(), synthesis, first);
+		if (head > 0)
+			FloatVectorOperations::addWithMultiply(dst, transform.time() + first, synthesis.getData() + first, head);
+	}
+
+	remaining = info.hopSize;
+	info.inputPosition += remaining;
+	info.outputPosition += remaining;
+	info.inputDelta = info.outputDelta = remaining;
+	++info.frameIndex;
 }
 }}}

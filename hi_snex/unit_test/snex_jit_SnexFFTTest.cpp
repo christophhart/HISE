@@ -89,4 +89,163 @@ void SnexFFTTest::testInverse()
 		expectWithinAbsoluteError<double>(fft.time()[i], expected, 1.0e-6);
 	}
 }
+
+/** Setup: Default and forced fallback plans.
+ *  Scenario: Transform the same noise with each plan.
+ *  Expected: Equivalent positive spectra, including the endpoints.
+ */
+void SnexFFTTest::testFallback()
+{
+	if (!shouldRunTest("fallback-parity"))
+		return;
+
+	scriptnode::wrap::fft_detail::RealFFT a, b;
+	juce::Random rng(478);
+	for (int order : { 6, 11, 14 })
+	{
+		a.prepare(order, 1);
+		b.prepare(order, 1, true);
+		for (int i = 0; i < (1 << order); ++i)
+			a.time()[i] = b.time()[i] = rng.nextFloat() - 0.5f;
+		a.forward(0);
+		b.forward(0);
+		for (int k = 0; k < a.getNumBins(); ++k)
+		{
+			expectWithinAbsoluteError<float>(a.real(0)[k], b.real(0)[k], 0.0001f);
+			expectWithinAbsoluteError<float>(a.imag(0)[k], b.imag(0)[k], 0.0001f);
+		}
+	}
+}
+
+/** Setup: Stereo identity and gain without an FFTInfo callback.
+ *  Scenario: Repartition a render across resets, using fractional overlap and very large blocks.
+ *  Expected: Exact N-sample latency, including the first and last samples and no stale overlap.
+ */
+void SnexFFTTest::testInplace()
+{
+	if (!shouldRunTest("inplace-reconstruction"))
+		return;
+
+	struct Gain
+	{
+		void process(Types::ProcessDataDyn& d)
+		{
+			for (int i = 2; i < 4; ++i)
+				d[i] *= 0.5f;
+		}
+	};
+
+	scriptnode::wrap::fft<Gain> node;
+	constexpr int n = 256;
+	constexpr int samples = 2431;
+	juce::AudioBuffer<float> source(2, samples + n);
+	source.clear();
+	juce::Random rng(93);
+	for (int c = 0; c < 2; ++c)
+		for (int i = 0; i < samples; ++i)
+			source.setSample(c, i, rng.nextFloat() * 2.0f - 1.0f);
+	source.setSample(0, 0, 1.0f);
+
+	node.setFFTSize(n);
+	for (bool normalise : { true, false })
+	{
+		node.setNormalise(normalise);
+		for (double overlap : { 0.75, 0.61, 0.0 })
+		{
+			node.setWindowType(overlap == 0.0 ? 0 : 3);
+			node.setOverlap(overlap);
+			node.prepare({ 48000.0, 1024, 2 });
+			expectEquals(node.getLatency(), n);
+			for (int blockSize : { 1, 63, 512, 1024 })
+			{
+				node.reset();
+				juce::AudioBuffer<float> audio;
+				audio.makeCopyOf(source);
+				for (int i = 0; i < samples + n; i += blockSize)
+				{
+					float* channels[] = { audio.getWritePointer(0, i), audio.getWritePointer(1, i) };
+					Types::ProcessData<2> data(channels, juce::jmin(blockSize, samples + n - i));
+					node.process(data);
+				}
+
+				for (int c = 0; c < 2; ++c)
+				{
+					float error = 0.0f;
+					for (int i = 0; i < samples + n; ++i)
+					{
+						float ref = i < n ? 0.0f : source.getSample(c, i - n) * (c == 0 ? 1.0f : 0.5f);
+						error = juce::jmax(error, std::abs(audio.getSample(c, i) - ref));
+					}
+					expect(error < 2.0e-6f);
+				}
+			}
+		}
+	}
+}
+
+/** Setup: DC, Nyquist and a bin-centred cosine processed together.
+ *  Scenario: Observe frame zero and the first complete window with both scaling settings.
+ *  Expected: Window origins, setup and amplitudes match the public spectral contract.
+ */
+void SnexFFTTest::testLevels()
+{
+	if (!shouldRunTest("spectral-levels"))
+		return;
+
+	struct Probe
+	{
+		Types::PrepareSpecs specs;
+		Types::FFTInfo info;
+		int count = 0;
+		bool valid = true;
+		float dc = 0, tone = 0, nyquist = 0;
+		void prepare(Types::PrepareSpecs ps) { specs = ps; }
+		void reset() { count = 0; }
+		void setFFTInfo(const Types::FFTInfo& frame) { info = frame; }
+		void process(Types::ProcessDataDyn& d)
+		{
+			const int hop = info.fftSize / 4;
+			valid &= info.frameIndex == count && info.inputPosition == (count - 3) * hop;
+			valid &= info.inputPosition == info.outputPosition && info.hopSize == hop;
+			valid &= info.inputDelta == info.outputDelta && info.inputDelta == (count ? hop : 0);
+			valid &= info.sampleRate == specs.sampleRate && info.numBins == d.getNumSamples();
+			++count;
+			dc = d[0][0];
+			tone = d[0][16];
+			nyquist = d[0][info.numBins - 1];
+		}
+	};
+
+	scriptnode::wrap::fft<Probe> node;
+	for (int n : { 256, 2048 })
+	{
+		node.setFFTSize(n);
+		for (int window : { 0, 3 })
+		{
+			node.setWindowType(window);
+			for (bool normalise : { true, false })
+			{
+				node.setNormalise(normalise);
+				node.prepare({ 48000.0, n, 1 });
+				node.reset();
+				juce::AudioBuffer<float> signal(1, n);
+				for (int i = 0; i < n; ++i)
+				{
+					auto a = juce::MathConstants<double>::twoPi * 16 * i / n;
+					signal.setSample(0, i, ((i & 1) ? 0.125f : 0.375f) + 0.5f * (float)std::cos(a));
+				}
+				auto* p = signal.getWritePointer(0);
+				Types::ProcessDataDyn data(&p, n, 1);
+				node.process(data);
+				auto& probe = node.obj;
+				expect(probe.valid && probe.specs.numChannels == 2 && probe.specs.blockSize == n / 2 + 1);
+				expectEquals(probe.count, 4);
+				const float scale = normalise ? 1.0f : (window == 0 ? (float)n : (n - 1) * 0.5f);
+				expectWithinAbsoluteError<float>(probe.dc / scale, 0.25f, 0.0001f);
+				expectWithinAbsoluteError<float>(probe.nyquist / scale, 0.125f, 0.0001f);
+				expectWithinAbsoluteError<float>(probe.tone / scale, normalise ? 0.5f : 0.25f, 0.0001f);
+			}
+		}
+	}
+}
 }

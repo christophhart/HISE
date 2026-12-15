@@ -55,6 +55,15 @@ namespace prototypes
 
 	namespace check
 	{
+		template <typename T> class setFFTInfo
+		{
+			typedef char one; struct two { char x[2]; };
+			template <typename C> static one test(decltype(&C::setFFTInfo));
+			template <typename C> static two test(...);
+		public:
+			enum { value = sizeof(test<T>(0)) == sizeof(char) };
+		};
+
 		template <typename T> class setExternalData
 		{
 			typedef char one; struct two { char x[2]; };

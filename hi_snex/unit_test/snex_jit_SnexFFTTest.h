@@ -9,10 +9,16 @@ public:
 	{
 		testSpectrum();
 		testInverse();
+		testFallback();
+		testInplace();
+		testLevels();
 	}
 
 private:
 	void testSpectrum();
 	void testInverse();
+	void testFallback();
+	void testInplace();
+	void testLevels();
 };
 }

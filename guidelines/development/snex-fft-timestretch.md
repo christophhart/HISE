@@ -6,7 +6,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 
 - `c68b50716`: fixed Clang callback pointer conversions, dependent template syntax and include order for the playground. The maintainer regenerated the Xcode project. The local generated `AppConfig.h` defines `HISE_NO_GUI_TOOLS=0`; this is not part of the FFT changes. If a fresh checkout fails on that define, check the generated project against the `.jucer` first.
 - `17721bb4d` (M1.1): native `scriptnode::wrap::fft_detail::RealFFT` and two filterable tests. Both passed in the macOS Debug playground. Actual backend selection and Windows/Linux parity are not yet verified.
-- **Next: M1.2a, native `wrap::fft<T>` in Inplace mode.** The adapter is not yet a processor wrapper. No SNEX FFT binding, vector conversion functions, player or stretch algorithm exist yet. API snippets below are design targets, not working examples.
+- M1.2a: native `wrap::fft<T>` Inplace mode implemented. Optional `setFFTInfo` detection lives in `scriptnode::prototypes::check`. Five macOS Debug FFT cases passed, including `fallback-parity`, `inplace-reconstruction` and `spectral-levels`. The fallback comparison exercises default vs forced fallback, not proof of which default backend was selected.
+- **Next: M1.2b, Analysis and Synthesis.** Only Inplace is currently accepted at prepare. ExternalData, SNEX registration, vector conversion functions and the stretch algorithm are not implemented yet. API snippets below are design targets.
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -91,7 +92,7 @@ JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyqui
 
 `canonical-spectrum` checks orders 4-14 against a double DFT (all bins for small transforms, selected bins for larger), stereo layout, alignment, endpoints and reconstruction. `inverse-scaling` checks an independently constructed sine plus DC/Nyquist and invalid endpoint imaginary values. Round trip alone cannot catch mutually cancelling packing mistakes. Run these same focused cases on actual IPP, vDSP, FFTW and fallback configurations when available; verify the selected backend, not just the OS.
 
-### M1.2a - Inplace scheduling and identity
+### M1.2a - Inplace scheduling and identity (implemented)
 
 1. Prepare plans, analysis and synthesis windows, per-channel input history, overlap accumulation and spectral storage off the audio thread. Validate order, hop, window coverage and channel limits. No locks, allocations or I/O on the render path.
 2. Define nominal hop `H = N * (1 - overlap)` with explicit rounding and bounds. Inplace consumes and produces equal hops. Enforce this rather than accumulating an unbounded input backlog. Keep fixed output hop first.
