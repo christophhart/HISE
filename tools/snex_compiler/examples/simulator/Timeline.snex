@@ -1,0 +1,70 @@
+// A short mono render with events at the start, inside a block, at a boundary and on the last sample.
+SNEX_NODE(Timeline);
+static constexpr bool isModNode() { return false; }
+static constexpr bool isPolyphonic() { return false; }
+static constexpr bool hasTail() { return false; }
+static constexpr bool isSuspendedOnSilence() { return false; }
+static constexpr bool isProcessingHiseEvent() { return true; }
+static constexpr bool isNormalisedModulation() { return false; }
+static constexpr int getFixChannelAmount() { return 1; }
+static constexpr int NumAudioFiles = 3;
+
+int position = 0;
+int notes = 0;
+int sources = 0;
+double gain = 0.0;
+
+void prepare(PrepareSpecs ps)
+{
+	Console.expect(ps.sampleRate == 48000.0, 0);
+	Console.expect(Probe.echo(42) == 42, 1);
+}
+
+void reset()
+{
+	position = 0;
+	notes = 0;
+}
+
+void setExternalData(const ExternalData& ed, int index)
+{
+	if (index == 2 && ed.numSamples == 31 && ed.sampleRate == 32000.0)
+		sources = sources + 1;
+	if (index == 0 && ed.numSamples == 17 && ed.sampleRate == 44100.0)
+		sources = sources + 2;
+}
+
+void setParameter0(double value) { gain = value; }
+
+void handleHiseEvent(HiseEvent& e)
+{
+	if (e.isNoteOn())
+	{
+		Console.expect(position == 64 && e.getTimeStamp() == 0, 2);
+		Console.expect(e.getNoteNumber() == 60 && e.getVelocity() == 96, 3);
+		notes++;
+	}
+}
+
+void process(ProcessData<1>& data)
+{
+	auto channel = data[0];
+	for (auto& sample : channel)
+	{
+		double expected = 0.25;
+		if (position >= 23) expected = 0.5;
+		if (position >= 64) expected = 0.75;
+		if (position == 130) expected = 1.0;
+		Console.expect(gain == expected, 4);
+		sample = (float)gain;
+		position++;
+	}
+	if (position == 131)
+	{
+		Console.expect(notes == 1, 5);
+		Console.expect(sources == 3, 6);
+	}
+}
+
+void processFrame(span<float, 1>& frame) { frame[0] = (float)gain; }
+int handleModulation(double& value) { return 0; }

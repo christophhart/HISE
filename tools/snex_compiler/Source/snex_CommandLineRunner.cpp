@@ -111,6 +111,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::Optimizations] = ArgMode::Optional;
 		d.options[Options::Profile] = ArgMode::Optional;
 		d.options[Options::BlockSize] = ArgMode::Optional;
+		d.options[Options::Seed] = ArgMode::Optional;
 		d.options[Options::Oversampling] = ArgMode::Optional;
 		break;
 	}
@@ -213,10 +214,11 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 			"    O1=moderate optimizations\n"
 			"    O2/O3=full optimization including stripping of debug calls" };
 	case Options::BlockSize:
-		return { o, 
-			"--block-size:{1|16|512|fruity-loops}", 
-			"Sets the processing buffer size.\n"
-			"    Use `1` for frame-based processing or 'fruity-loops` for a randomized buffer size within a [16, 400] range" };
+		return { o, "--block-size:{samples|fruity-loops}",
+			"Use 1 for frames, a positive multiple of HISE_EVENT_RASTER (default 512),\n"
+			"    or `fruity-loops` for a new raster-aligned size between 16 and 400 per callback." };
+	case Options::Seed:
+		return { o, "--seed:{integer}", "Seed for fruity-loops block sizes (default 1)." };
 	case Options::RuntimeJavascript:
 		return OptionData(o, 
 			"--js:{filePath}", 
@@ -759,6 +761,8 @@ int CommandLineRunner::performProcess()
 		logError("Process mode requires a Javascript metadata file");
 		return 1;
 	}
+	if (errorCode != 0)
+		return errorCode;
 
 	auto ok = compiler->compile(*metadata);
 
@@ -773,6 +777,7 @@ int CommandLineRunner::performProcess()
 	if (!scriptnodeCallbacks.wasOk())
 	{
 		logError(scriptnodeCallbacks.getErrorMessage());
+		return 1;
 	}
 
 	if (auto cb = jsEngine->createAudioCallbackSimulator())
@@ -797,6 +802,8 @@ int CommandLineRunner::performProcess()
 
 		scriptnode::ParameterDataList parameters;
 		node.getWrappedObject().createParameters(parameters);
+		if (!cb->validateParameters(parameters.size()))
+			return 1;
 
 		if (isDebugBackend())
 		{
@@ -809,6 +816,13 @@ int CommandLineRunner::performProcess()
 
 		auto bl = getOption(Options::BlockSize, "512");
 		auto blockSize = bl == "fruity-loops" ? -1 : bl.getIntValue();
+		auto seed = getOption(Options::Seed, "1");
+		if (seed.isEmpty() || !seed.containsOnly("0123456789") || seed.length() > 18)
+		{
+			logError("--seed expects a non-negative integer of up to 18 digits");
+			return 1;
+		}
+		cb->setSeed(seed.getLargeIntValue());
 
 		if (blockSize == 1 && osFactor != 1)
 		{
@@ -816,9 +830,9 @@ int CommandLineRunner::performProcess()
 			return 1;
 		}
 
-		if (blockSize == 0)
+		if (bl != "fruity-loops" && (!bl.containsOnly("0123456789") || blockSize <= 0 || String(blockSize) != bl))
 		{
-			logError("--block-size must not be zero");
+			logError("--block-size expects a positive integer or fruity-loops");
 			return 1;
 		}
 
@@ -882,8 +896,9 @@ int CommandLineRunner::performProcess()
 				{
 					auto absoluteIndex = cb->getAbsoluteIndex(dt, i);
 					auto obj = cb->getComplexBaseType(dt, i);
+					if (obj == nullptr)
+						continue; // Unassigned slot below a sparse external-data index.
 					ExternalData ed(obj, absoluteIndex);
-
 					hise::SimpleReadWriteLock::ScopedWriteLock sl(obj->getDataLock());
 
 					node.getWrappedObject().setExternalData(ed, i);
@@ -926,7 +941,7 @@ int CommandLineRunner::performProcess()
 					{
 						auto& frame = fd.toSpan();
 
-						if (hasStereo)
+						if (hasMono)
 							node.getWrappedObject().processFrame(frame);
 						else
 						{
@@ -948,7 +963,7 @@ int CommandLineRunner::performProcess()
 					{
 						auto& frame = fd.toSpan();
 
-						if (hasMono)
+						if (hasStereo)
 							node.getWrappedObject().processFrame(frame);
 						else
 						{
@@ -1174,7 +1189,7 @@ int CommandLineRunner::create()
 	if (validator->getLastCompileResult().wasOk())
 	{
 		f.replaceWithText(s.second);
-		b.logMessage("Created SNEX file " + parameterFile.getFullPathName());
+		b.logMessage("Created SNEX file " + f.getFullPathName());
 		
 		auto pxml = parameterTree.createXml()->createDocument("");
 		parameterFile.replaceWithText(pxml);
@@ -1186,7 +1201,10 @@ int CommandLineRunner::create()
 
 			for (auto mt : StockJavascriptRuntimeCallable::registerMetadataScheme())
 			{
-				jsContent << mt.toHelpString() << "\n";
+				if (mt.getRootId() == Identifier("EventList") && parameters.empty())
+					jsContent << "var EventList = [];\n";
+				else
+					jsContent << mt.toHelpString() << "\n";
 			}
 
 			jsFile.replaceWithText(jsContent);
@@ -1214,7 +1232,7 @@ int CommandLineRunner::create()
 	runCommand << "snex_compiler process --input:" << f.getRelativePathFrom(cwd);
 	
 	if (hasOption(Options::WrapNodeClass))
-		runCommand << "--wrap-node [--poly]";
+		runCommand << " --wrap-node [--poly]";
 
 	logMessage(runCommand);
 

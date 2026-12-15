@@ -60,29 +60,12 @@ void ProcessorBase::logError(const String& m)
 	logger.logUriError(currentState, e, dontSendNotification);
 }
 
-AudioCallbackSimulator::Event::Event(const ValidatedJSON& eventData)
-{
-	auto type = (int)eventData["Type"];
-
-	if (type == 0)
-	{
-		parameter.parameterIndex = (int)eventData["Index"];
-		parameter.timestamp = (int)eventData["Timestamp"];
-		parameter.value = (int)eventData["Value"];
-	}
-	else
-	{
-		hiseEvent.setType((HiseEvent::Type)type);
-		hiseEvent.setChannel((int)eventData["Channel"]);
-		hiseEvent.setVelocity((int)eventData["Velocity"]);
-	}
-}
-
 ValidatedJSON AudioCallbackSimulator::Event::createMetadata()
 {
 	using K = ValidatedJSON::MetadataItem::Key;
 	ValidatedJSON av({
 		{ K::id, "EventList" },
+		{ K::optional, true },
 		{ K::type, "Array[JSON]" },
 		{ K::description, "A list of events that will be injected into the processing stream" }
 		});
@@ -115,7 +98,7 @@ ValidatedJSON AudioCallbackSimulator::Event::createMetadata()
 	e.addProperty({
 		{ K::id, "Number" },
 		{ K::type, "int" },
-		{ K::description, "The note (or controller) number from 1-127" },
+		{ K::description, "The note (or controller) number from 0-127" },
 		{ K::defaultValue, 64 },
 		{ K::optional, false }
 		});
@@ -123,7 +106,7 @@ ValidatedJSON AudioCallbackSimulator::Event::createMetadata()
 	e.addProperty({
 		{ K::id, "Value" },
 		{ K::type, "int" },
-		{ K::description, "The velocity or controller value from 1-127" },
+		{ K::description, "The velocity or controller value from 0-127" },
 		{ K::defaultValue, 64 },
 		{ K::optional, false }
 		});
@@ -186,18 +169,33 @@ ValidatedJSON AudioCallbackSimulator::Event::createMetadata()
 	return ValidatedJSON(av);
 }
 
-Array<AudioCallbackSimulator::Event> AudioCallbackSimulator::Event::fromJSON(const var& list)
+static bool isMetadataInteger(const var& value, int minimum, int maximum)
 {
-	Array<Event> eventList;
+	if (!value.isInt() && !value.isInt64() && !value.isDouble())
+		return false;
+	auto number = (double)value;
+	return number >= minimum && number <= maximum && std::floor(number) == number;
+}
 
+Result AudioCallbackSimulator::Event::fromJSON(const var& list, Array<Event>& eventList)
+{
 	if (list.isArray())
 	{
-		for (const auto obj : *list.getArray())
+		for (const auto& obj : *list.getArray())
 		{
-			auto isParameter = obj["Type"].toString() == "Parameter";
+			auto prefix = "EventList[" + String(eventList.size()) + "]: ";
+			auto type = obj["Type"].toString();
+			auto timestamp = obj.getProperty("Timestamp", 0);
+			auto value = obj["Value"];
+			if (!isMetadataInteger(timestamp, 0, 0x0fffffff))
+				return Result::fail(prefix + "Invalid sample timestamp");
+			if (!(value.isInt() || value.isInt64() || value.isDouble()) || !std::isfinite((double)value))
+				return Result::fail(prefix + "Expected a numeric Value");
 
-			if (isParameter)
+			if (type == "Parameter")
 			{
+				if (!isMetadataInteger(obj["Index"], 0, std::numeric_limits<int>::max()))
+					return Result::fail(prefix + "Invalid parameter Index");
 				ParameterEvent p;
 				p.parameterIndex = (int)obj["Index"];
 				p.timestamp = (int)obj["Timestamp"];
@@ -207,14 +205,22 @@ Array<AudioCallbackSimulator::Event> AudioCallbackSimulator::Event::fromJSON(con
 			}
 			else
 			{
+				if (type != "NoteOn" && type != "NoteOff" && type != "Controller")
+					return Result::fail(prefix + "Unknown event type: " + type);
+				auto number = obj["Number"];
+				auto channel = obj.getProperty("Channel", 1);
+				auto transpose = obj.getProperty("TransposeAmount", 0);
+				if (!isMetadataInteger(number, 0, 127) || !isMetadataInteger(value, 0, 127)
+				    || !isMetadataInteger(channel, 1, 16) || !isMetadataInteger(transpose, -128, 127))
+					return Result::fail(prefix + "Invalid MIDI number, value, channel or transpose");
 				auto he = HiseEvent::createFromJSON(obj);
+				he.setTransposeAmount((int)transpose);
 				eventList.add(Event(he));
 			}
 		}
 	}
 
-
-	return eventList;
+	return Result::ok();
 }
 
 AudioCallbackSimulator::CommandLineDataProvider::CommandLineDataProvider(const File& root) :
@@ -265,27 +271,19 @@ PrepareSpecs AudioCallbackSimulator::getPrepareSpecs(int maxBlockSize) const
 
 void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function<void(ProcessDataDyn&)>& audioCallback)
 {
-	if (testSignal.getNumSamples() == 0)
-		logError("no test signal");
-
-	// fruity loops style!
-	if (requestedSize == -1)
+	const int length = testSignal.getNumSamples();
+	blockSize = getPrepareSpecs(requestedSize).blockSize;
+	int nextEvent = 0;
+	while (processPosition < length)
 	{
-		requestedSize = Random::getSystemRandom().nextInt({ 19, 400 });
-		requestedSize -= requestedSize % HISE_EVENT_RASTER;
-		blockSize = requestedSize;
-	}
-	else if (requestedSize == 1)
-	{
-		blockSize = 1;
-		requestedSize = 512;
-	}
-	
-	auto numLeft = testSignal.getNumSamples() - processPosition;
-
-	while (numLeft > 0)
-	{
-		auto eventRange = getEventsInTimestampRange({ processPosition, processPosition + requestedSize });
+		int numSamples = requestedSize == 1 ? 512 : requestedSize;
+		if (requestedSize == -1)
+		{
+			constexpr int first = (16 + HISE_EVENT_RASTER - 1) / HISE_EVENT_RASTER;
+			constexpr int last = 400 / HISE_EVENT_RASTER;
+			numSamples = random.nextInt({ first, last + 1 }) * HISE_EVENT_RASTER;
+		}
+		const int end = processPosition + jmin(numSamples, length - processPosition);
 
 		auto processChunk = [&](int num)
 		{
@@ -300,49 +298,30 @@ void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function
 			bumpChannelPointers(pd.getNumSamples());
 		};
 
-		if (eventRange.isEmpty())
+		// Keep the host block end fixed while splitting at absolute event positions.
+		while (nextEvent < events.size() && events.getReference(nextEvent).getTimestamp() < end)
 		{
-			processChunk(requestedSize);
-		}
-		else
-		{
-			auto lastPos = processPosition;
+			auto event = events.getReference(nextEvent++);
+			const auto count = event.getTimestamp() - processPosition;
+			if (count > 0)
+				processChunk(count);
 
-			for (int i = eventRange.getStart(); i < eventRange.getEnd(); i++)
+			if (event.isParameterEvent())
 			{
-				auto ts = events[i].getTimestamp();
-				auto thisTime = ts - lastPos;
-
-				if (thisTime > 0)
-					processChunk(thisTime);
-
-
-				if(events[i].isParameterEvent())
-				{
-					PolyHandler::ScopedAllVoiceSetter svs(*polyHandler);
-					eventFunction(events[i]);
-				}
-				else
-				{
-					PolyHandler::ScopedVoiceSetter svs(*polyHandler, 0);
-					eventFunction(events[i]);
-				}
-				
-
-				
-				lastPos = ts;
+				PolyHandler::ScopedAllVoiceSetter svs(*polyHandler);
+				eventFunction(event);
 			}
-
-			auto after = requestedSize - lastPos;
-
-			if (after > 0)
-				processChunk(after);
+			else
+			{
+				PolyHandler::ScopedVoiceSetter svs(*polyHandler, 0);
+				event.hiseEvent.setTimeStamp(0); // Already split at the event.
+				eventFunction(event);
+			}
 		}
-
-		numLeft = testSignal.getNumSamples() - processPosition;
+		processChunk(end - processPosition);
 	}
 
-	if (enableProfiling)
+	if (enableProfiling && !profileRuns.empty())
 	{
 		double max = *std::max_element(profileRuns.begin(), profileRuns.end());
 		double avg = std::accumulate(profileRuns.begin(), profileRuns.end(), 0.0)
@@ -421,26 +400,17 @@ void AudioCallbackSimulator::setEnableProfiling(bool shouldBeEnabled)
 	enableProfiling = shouldBeEnabled;
 }
 
-Range<int> AudioCallbackSimulator::getEventsInTimestampRange(Range<int> timestampRange) const
+bool AudioCallbackSimulator::validateParameters(int numParameters)
 {
-	auto min = events.size() + 1;
-	int max = -1;
-
-	for (int i = 0; i < events.size(); i++)
+	for (const auto& event : events)
 	{
-		auto ts = events[i].getTimestamp();
-
-		if (timestampRange.contains(ts))
+		if (event.isParameterEvent() && !isPositiveAndBelow(event.parameter.parameterIndex, numParameters))
 		{
-			min = jmin(i, min);
-			max = jmax(i, max);
+			logError("Invalid EventList parameter index: " + String(event.parameter.parameterIndex));
+			return false;
 		}
 	}
-
-	if (max >= min)
-		return { min, max + 1 };
-	else
-		return {};
+	return true;
 }
 
 ProcessDataDyn AudioCallbackSimulator::getNextBlock(int requestedBlockSize)
@@ -484,6 +454,7 @@ ValidatedJSON AudioCallbackSimulator::createExternalDataScheme()
 
 	ValidatedJSON externalData({
 		{ K::id, "ExternalData" },
+		{ K::optional, true },
 		{ K::description, "A list of external data objects that are registered before processing" },
 		{ K::type, "Array[JSON]" }
 	});
@@ -513,7 +484,7 @@ ValidatedJSON AudioCallbackSimulator::createExternalDataScheme()
 		ed.addProperty({
 			{ K::id, "index" },
 			{ K::type, "int" },
-			{ K::description, "The slot within the data type to send this to." },
+			{ K::description, "Slot index within this type (0-255). Sparse slots are allowed." },
 			{ K::defaultValue, 0 },
 			{ K::optional, true }
 		});
@@ -521,7 +492,7 @@ ValidatedJSON AudioCallbackSimulator::createExternalDataScheme()
 		ed.addProperty({
 			{ K::id, "file" },
 			{ K::type, "String" },
-			{ K::description, "The audio file (requires type AudioFile). Mutually exclusive with `data`." },
+			{ K::description, "AudioFile path relative to the metadata file or absolute. Omit data when set." },
 			{ K::optional, true }
 		});
 
@@ -546,71 +517,93 @@ ValidatedJSON AudioCallbackSimulator::createExternalDataScheme()
 	return externalData;
 }
 
-void AudioCallbackSimulator::addExternalData(const NamedValueSet& properties)
+static Result readSignalChannels(const ValidatedJSON& signal, AudioSampleBuffer& output, double& rate)
+{
+	rate = (double)signal["sampleRate"];
+	if (!std::isfinite(rate) || rate <= 0.0)
+		return Result::fail("Expected a positive sampleRate");
+
+	auto data = signal["data"];
+	if (data.size() == 0 || data.size() > NUM_MAX_CHANNELS)
+		return Result::fail("Invalid channel count: " + String(data.size()));
+	for (int c = 0; c < data.size(); ++c)
+	{
+		auto channel = data[c].getBuffer();
+		if (channel == nullptr || channel->size == 0)
+			return Result::fail("Empty channel: " + String(c));
+		if (c == 0)
+			output.setSize(data.size(), channel->size);
+		else if (channel->size != output.getNumSamples())
+			return Result::fail("Channel length mismatch at channel " + String(c));
+		output.copyFrom(c, 0, channel->begin(), channel->size);
+	}
+	return Result::ok();
+}
+
+Result AudioCallbackSimulator::addExternalData(const NamedValueSet& properties)
 {
 	auto list = createExternalDataScheme();
-	
-	auto ok = list.evaluate(properties);
-	
-	if (ok.wasOk())
+	if (auto ok = list.evaluate(properties); ok.failed())
+		return ok;
+
+	for (int i = 0; i < list.size(); ++i)
 	{
-		for (int i = 0; i < list.size(); i++)
+		auto ed = list[i];
+		auto prefix = "ExternalData[" + String(i) + "]: ";
+		if (!ed)
+			return Result::fail(prefix + ed.getResult().getErrorMessage());
+		auto dt = (ExternalData::DataType)(int)ed["DataType"];
+		auto index = properties["ExternalData"][i].getProperty("index", 0);
+		if (!isMetadataInteger(index, 0, 255))
+			return Result::fail(prefix + "Expected a slot index between 0 and 255");
+		auto idx = (int)index;
+		auto& entries = *slots[(int)dt];
+		if (entries[idx] != nullptr)
+			return Result::fail(prefix + "Duplicate slot " + String(idx));
+
+		ComplexDataUIBase::Ptr ptr = ExternalData::create(dt);
+		if (ptr == nullptr)
+			return Result::fail(prefix + "Unsupported data type");
+		auto file = ed["file"].toString();
+		if (file.isNotEmpty() && (dt != ExternalData::DataType::AudioFile || ed["data"].size() != 0))
+			return Result::fail(prefix + "file requires AudioFile and cannot be combined with data");
+		if (auto sp = dynamic_cast<SliderPackData*>(ptr.get()))
 		{
-			auto ed = list[i];
-			auto idx = (int)ed["index"];
-
-			auto dt = (ExternalData::DataType)(int)ed["DataType"];
-			ComplexDataUIBase::Ptr ptr = ExternalData::create(dt);
-
-			if (auto sp = dynamic_cast<SliderPackData*>(ptr.get()))
-			{
-				auto bf = ed["data"][0].getBuffer();
-				Array<float> data;
-				data.ensureStorageAllocated(bf->size);
-				for (int i = 0; i < bf->size; i++)
-					data.add(bf->getSample(i));
-
-				sp->setFromFloatArray(data, dontSendNotification);
-			}
-			else if (auto af = dynamic_cast<MultiChannelAudioBuffer*>(ptr.get()))
-			{
-				auto file = ed["file"].toString();
-
-				if (file.isNotEmpty())
-				{
-					auto root = dynamic_cast<CommandLineRunner*>(&logger)->getFile("");
-					af->setProvider(new CommandLineDataProvider(root));
-					af->fromBase64String(file);
-				}
-				else
-				{
-					auto data = ed["data"];
-					
-					AudioSampleBuffer buffer;
-					auto numSamples = data[0].getBuffer()->size;
-
-					buffer.setSize(data.size(), numSamples);
-
-					for (int c = 0; c < data.size(); c++)
-					{
-						auto b = data[c].getBuffer();
-						auto dst = buffer.getWritePointer(c);
-
-						if (b != nullptr)
-							FloatVectorOperations::copy(dst, b->begin(), jmin(numSamples, b->size));
-					}
-
-					af->loadBuffer(buffer, (double)ed["sampleRate"], {});
-				}
-
-				
-			}
-
-			slots[(int)dt]->add(ptr);
-			jassert(getComplexBaseType(dt, idx) == ptr.get());
+			auto bf = ed["data"][0].getBuffer();
+			if (bf == nullptr || bf->size == 0)
+				return Result::fail(prefix + "Missing slider pack data");
+			Array<float> values;
+			values.addArray(bf->begin(), bf->size);
+			sp->setFromFloatArray(values, dontSendNotification);
 		}
+		else if (auto af = dynamic_cast<MultiChannelAudioBuffer*>(ptr.get()))
+		{
+			if (file.isNotEmpty())
+			{
+				auto root = File(fileUri.uri).getParentDirectory();
+				auto path = root.getChildFile(file);
+				af->setProvider(new CommandLineDataProvider(root));
+				if (!path.existsAsFile() || !af->fromBase64String(file) || af->isEmpty())
+					return Result::fail(prefix + "Cannot load " + path.getFullPathName());
+			}
+			else
+			{
+				AudioSampleBuffer buffer;
+				double rate = 0.0;
+				if (auto ok = readSignalChannels(ed, buffer, rate); ok.failed())
+					return Result::fail(prefix + ok.getErrorMessage());
+				af->loadBuffer(buffer, rate, {});
+			}
+			if (!std::isfinite(af->sampleRate) || af->sampleRate <= 0.0)
+				return Result::fail(prefix + "Invalid source sample rate");
+			logMessage(prefix + "AudioFile slot " + String(idx) + ": " + String(af->getBuffer().getNumSamples())
+			           + " samples at " + String(af->sampleRate) + " Hz");
+		}
+		while (entries.size() < idx)
+			entries.add(nullptr);
+		entries.set(idx, ptr);
 	}
-
+	return Result::ok();
 }
 
 int AudioCallbackSimulator::getNumDataObjects(ExternalData::DataType t) const
@@ -697,9 +690,13 @@ AudioCallbackSimulator::Ptr StockJavascriptRuntimeCallable::createAudioCallbackS
 	{
 		currentSimulator = new AudioCallbackSimulator(logger, fileUri, testSignal, var(), sampleRate);
 		currentSimulator->setEvents(eventList);
-		currentSimulator->addExternalData(engine.getRootObjectProperties());
-		return currentSimulator;
+		auto result = currentSimulator->addExternalData(engine.getRootObjectProperties());
+		if (result.wasOk())
+			return currentSimulator;
+		logError(result.getErrorMessage());
 	}
+	else
+		logError("Processing requires a non-empty TestSignal");
 
 	return nullptr;
 }
@@ -761,7 +758,8 @@ Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerMetadataScheme()
 			{ K::type, "Array[Signal]" },
 			{ K::defaultValue, TestSignalGenerator::defaultSignal() },
 			{ K::example, "[Signal.sine(44100, 440, 0.5, 0, 44100), Signal.sine(44100, 440, 0.5, 0, 44100)]" },
-			{ K::description, "A list of channels with audio data" }
+			{ K::optional, true },
+			{ K::description, "A list of channels with audio data (required unless file is set)" }
 		});
 	}
 
@@ -793,6 +791,15 @@ Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerMetadataScheme()
 		{ K::type, "Function" },
 		{ K::example, "function(value1, value2) { return value1 + value2; }" },
 		{ K::description, "The Javascript function that is executed with the given signature" }
+	});
+
+	funcItem.addProperty({
+		{ K::id, "isDebugCall" }, { K::type, "int" }, { K::optional, true }, { K::defaultValue, false },
+		{ K::description, "Strip this void callback when NoDebugCalls is enabled" }
+	});
+	funcItem.addProperty({
+		{ K::id, "realtimeSafe" }, { K::type, "int" }, { K::optional, true }, { K::defaultValue, false },
+		{ K::description, "Explicitly declare the callback safe for realtime use" }
 	});
 
 	metadataScheme.add(ValidatedJSON(AudioCallbackSimulator::Event::createMetadata()));
@@ -921,35 +928,77 @@ void StockJavascriptRuntimeCallable::parseTestData()
 
 	for (auto& mv : metadataScheme)
 	{
+		auto id = mv.getRootId();
+		if (!rv.contains(id))
+			continue; // run and compile do not require a render signal.
 		auto ok = mv.evaluate(rv);
-
-		if (ok)
+		if (ok.failed())
 		{
-			auto id = mv.getRootId();
-
-			if (id == Identifier("Tests"))
-				parseTests(mv);
-			else if (id == Identifier("TestSignal"))
-				parseTestSignal(mv);
-			else if (id == Identifier("RuntimeCallables"))
-				parseRuntimeCallables(mv);
-			else if (id == Identifier("Events"))
-				parseEventData(mv);
+			logError(ok.getErrorMessage());
+			continue;
 		}
+		if (id == Identifier("Tests"))
+			parseTests(mv);
+		else if (id == Identifier("TestSignal"))
+			parseTestSignal(mv);
+		else if (id == Identifier("RuntimeCallables"))
+			parseRuntimeCallables(rv[id]);
+		else if (id == Identifier("EventList"))
+			parseEventData(rv[id]);
 	}
 }
 
-void StockJavascriptRuntimeCallable::parseRuntimeCallables(const ValidatedJSON& runtimeData)
+void StockJavascriptRuntimeCallable::parseRuntimeCallables(const var& runtimeData)
 {
 	for (int i = 0; i < runtimeData.size(); i++)
 	{
 		auto funcData = runtimeData[i];
 
-		auto sig = funcData["signature"].toString();
-		auto cb = funcData["callback"].getNativeFunction();
+		auto sig = funcData["signature"].toString().trim();
+		auto method = sig.fromFirstOccurrenceOf(" ", false, false).upToFirstOccurrenceOf("(", false, false).trim();
+		if (!method.containsChar('.') || !sig.containsChar('(') || !sig.endsWithChar(')')
+		    || !Callable::parseSignature(sig.replace(method, "")))
+		{
+			logError("Invalid runtime callable signature: " + sig);
+			continue;
+		}
+		for (auto flag : { "isDebugCall", "realtimeSafe" })
+		{
+			auto v = funcData.getProperty(flag, false);
+			if (!v.isBool() && !isMetadataInteger(v, 0, 1))
+			{
+				logError("Expected a boolean for " + String(flag) + " in " + sig);
+				return;
+			}
+		}
+		auto fn = funcData["callback"];
+		auto cb = fn.getNativeFunction();
+		if (!cb)
+		{
+			// Javascript function literals are FunctionObjects, not var::NativeFunctions.
+			if (engine.evaluate("typeof RuntimeCallables[" + String(i) + "].callback").toString() != "function")
+			{
+				logError("Missing Javascript function for " + sig);
+				continue;
+			}
+			cb = [this, funcData, fn](const var::NativeFunctionArgs& args)
+			{
+				auto result = Result::ok();
+				var::NativeFunctionArgs jsArgs(funcData, args.arguments, args.numArguments);
+				auto value = engine.callFunctionObject(funcData.getDynamicObject(), fn, jsArgs, &result);
+				if (result.failed())
+					logError(result.getErrorMessage());
+				return value;
+			};
+		}
 		auto rb = SnexCallableObjectBase::RuntimeCallable::createClassDotMethod(sig, cb);
 		rb.realtimeSafe = (bool)funcData["realtimeSafe"];
-		rb.isDebugCall = (bool)funcData["isDebugCall"];
+		rb.isDebugCall = (bool)funcData.getProperty("isDebugCall", rb.isDebugCall);
+		if (rb.isDebugCall && rb.callback.returnType != Types::ID::Void)
+		{
+			logError("Debug runtime callable must return void: " + sig);
+			continue;
+		}
 		logMessage("Added runtime callable " + rb.getFunctionSignature());
 		callables.push_back(rb);
 	}
@@ -957,11 +1006,13 @@ void StockJavascriptRuntimeCallable::parseRuntimeCallables(const ValidatedJSON& 
 	logMessage(String(callables.size()) + " runtime callable(s) created");
 }
 
-void StockJavascriptRuntimeCallable::parseEventData(const ValidatedJSON& eventData)
+void StockJavascriptRuntimeCallable::parseEventData(const var& eventData)
 {
-	for (int i = 0; i < eventData.size(); i++)
+	auto result = AudioCallbackSimulator::Event::fromJSON(eventData, eventList);
+	if (result.failed())
 	{
-		eventList.add(AudioCallbackSimulator::Event(eventList[i]));
+		logError(result.getErrorMessage());
+		return;
 	}
 
 	struct Sorter
@@ -981,7 +1032,7 @@ void StockJavascriptRuntimeCallable::parseEventData(const ValidatedJSON& eventDa
 		}
 	} sorter;
 
-	eventList.sort(sorter);
+	eventList.sort(sorter, true); // Preserve metadata order at identical timestamps.
 }
 
 var StockJavascriptRuntimeCallable::call(const Identifier& className, const Identifier& methodName, const var::NativeFunctionArgs& a)
@@ -1068,46 +1119,31 @@ void StockJavascriptRuntimeCallable::parseTestSignal(const ValidatedJSON& testSi
 	{
 		auto f = File(fileUri.uri).getSiblingFile(filePath);
 
-		double unused;
-		testSignal = hlac::CompressionHelpers::loadFile(File(f), unused, &sampleRate);
+		try
+		{
+			double unused;
+			testSignal = hlac::CompressionHelpers::loadFile(f, unused, &sampleRate);
+		}
+		catch (const String& message)
+		{
+			logError(message);
+			return;
+		}
+		if (testSignal.getNumChannels() > NUM_MAX_CHANNELS || testSignal.getNumSamples() == 0
+		    || !std::isfinite(sampleRate) || sampleRate <= 0.0)
+		{
+			logError("Invalid test signal: " + f.getFullPathName());
+			return;
+		}
 		logMessage("loaded " + f.getFullPathName() + " as test signal");
+	}
+	else if (auto ok = readSignalChannels(testSignalData, testSignal, sampleRate); ok.failed())
+	{
+		logError("TestSignal: " + ok.getErrorMessage());
 		return;
 	}
-
-	sampleRate = testSignalData["sampleRate"];
-	
-	auto channelData = testSignalData["data"];
-
-	ReferenceCountedArray<VariantBuffer> channelList;
-
-	for (int i = 0; i < channelData.size(); i++)
-		channelList.add(channelData[i].getBuffer());
-
-	auto numChannels = channelList.size();
-	auto numSamples = -1;
-
-	for (auto c : channelList)
-	{
-		auto thisNumSamples = c->size;
-
-		if (numSamples != -1)
-		{
-			if (thisNumSamples != numSamples)
-			{
-				logError("channel length mismatch: " + String(thisNumSamples) + " vs. " + String(numSamples));
-				return;
-			}
-		}
-
-		numSamples = thisNumSamples;
-	}
-
-	testSignal.setSize(numChannels, numSamples);
-
-	for (int c = 0; c < numChannels; c++)
-		FloatVectorOperations::copy(testSignal.getWritePointer(c), channelList[c]->begin(), numSamples);
-	
-	logMessage("created synthesised test signal. numChannels: " + String(numChannels) + " numSamples: " + String(numSamples) + " sampleRate: " + String(sampleRate));
+	logMessage("TestSignal: numChannels: " + String(testSignal.getNumChannels())
+	           + " numSamples: " + String(testSignal.getNumSamples()) + " sampleRate: " + String(sampleRate));
 }
 
 String StockJavascriptRuntimeCallable::getTestValue(double numericValue)

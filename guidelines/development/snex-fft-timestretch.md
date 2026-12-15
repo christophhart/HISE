@@ -42,7 +42,7 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M3.6b (`f864a4399`): four standalone examples passed as SNEX on interpreter and JIT (35 focused cases per backend).
 - M3.6c (`796eb4cb8`): native C++ and SNEX versions passed the same audio checks (35 focused cases per backend).
 - M3.6a.1 (`4e5ee1c2b`): extracted compiler-independent FFT bridge and optional portable callback registry. Verified compiler labels and addresses for all four examples on interpreter and JIT (35 focused cases each).
-- M3.6a.2: portable MIR export, load and playback passed for all four examples in the macOS Debug playground. Both backend selections passed 36 focused FFT cases. The native ownership and selected-library import regression cases also passed. A standalone minimal-runtime build and cross-platform artifact exchange remain unverified.
+- M3.6a.2 (`96e71eaea`): portable MIR export, load and playback passed for all four examples in the macOS Debug playground. The maintainer confirmed 932 macOS Release tests passed. Both backend selections passed 36 focused FFT cases. The native ownership and selected-library import regression cases also passed. A standalone minimal-runtime build and cross-platform artifact exchange remain unverified.
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -334,7 +334,13 @@ Keep FFT plans and transform calls native. Register wrappers under `#include <wr
 
 ## M4 - Research harness
 
-Inspect `tools/snex_compiler/Source/snex_CommandLine{Runner,Helpers}.cpp` and `snex_TestSignalGenerator.cpp`. The callback simulator supports block sizes, events, output, average and maximum profiling. Verify independent external audio injection and requested output duration; an in-place WAV input is not enough for player tests. Add per-callback statistics if needed. The examples directory and prebuilt CLI were not available during initial inspection; check again before use. Follow repository test permissions; the maintainer builds the compiler.
+Use `snex_compiler` as a single-experiment runner. Javascript metadata owns test scenarios and assertions. Python owns orchestration and numerical analysis. The maintainer builds the CLI; use the prebuilt executable on PATH as documented in `tools/snex_compiler/examples/Readme.md`.
+
+- M4.1 - Simulator correctness (implemented, awaiting rebuild and verification). Use explicit numeric sample rates, stable timestamp ordering, half-open host blocks, per-block seeded `fruity-loops` sizes (`--seed:1` by default), correct mono/stereo frame dispatch, validated external slots and metadata-relative audio files. Runtime callables accept Javascript function objects and explicit `isDebugCall` and `realtimeSafe` flags. The `simulator/Timeline` example checks a 131-sample render with fractional automation, same-sample events, MIDI, sparse sources and a Javascript callback.
+- M4.2 - Javascript `Test` methods throughout metadata evaluation, runtime callbacks and optional `postProcess(result)` after rendering, independent of WAV output. Share assertion counters and exit codes. Expose existing signal statistics and channel buffers. Forward SNEX `Console.dumpBuffer(int, block)` to optional `onDumpBuffer(id, buffer)` as a debug call. Borrow only during the call. Javascript-only `File.dumpBuffer` writes float WAV, `File.dumpCSV` appends a row, and `File.loadAudioFile` returns owned channels and original sample rate for reference comparisons. Resolve paths relative to metadata.
+- M4.3 - Keep average and peak profiling. Add an optional raw trace of host callback position, length and elapsed microseconds, distinguishing event-split chunks. Profile JIT with `--optimizations:O3` to strip debug instrumentation.
+- M4.4 - External-file FFT identity player, transport and source-rate tests, internal spectral checks and cross-backend comparisons.
+- M4.5 - Python experiment matrices, NumPy/SciPy analysis and reporting.
 
 Create reproducible renders and compare 32/64/128/512-sample callbacks, cold vs warm starts, simultaneous starts, maximum and high-percentile callback duration, steady CPU, RAM per source/voice and load time. At 48 kHz a 64-sample callback has 1.33 ms for the entire graph, not per voice. Measure spectral frame counts and first audible sample separately. Use release measurements for performance conclusions.
 

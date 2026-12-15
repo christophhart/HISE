@@ -74,7 +74,7 @@ struct AudioCallbackSimulator : public ProcessorBase,
 {
 	struct ParameterEvent
 	{
-		int16 parameterIndex = -1;
+		int parameterIndex = -1;
 		int timestamp = 0;
 		double value = 0;
 	};
@@ -85,8 +85,6 @@ struct AudioCallbackSimulator : public ProcessorBase,
 		  parameter(ParameterEvent()),
 		  hiseEvent(HiseEvent())
 		{}
-
-		explicit Event(const ValidatedJSON& eventData);
 
 		explicit Event(ParameterEvent p) :
 		  parameter(p),
@@ -99,7 +97,7 @@ struct AudioCallbackSimulator : public ProcessorBase,
 		{}
 
 		static ValidatedJSON createMetadata();
-		static Array<Event> fromJSON(const var& list);
+		static Result fromJSON(const var& list, Array<Event>& events);
 
 		ParameterEvent parameter;
 		HiseEvent hiseEvent;
@@ -114,7 +112,9 @@ struct AudioCallbackSimulator : public ProcessorBase,
 	String getMessagePrefix() const override { return "audio-process"; }
 
 	PrepareSpecs getPrepareSpecs(int maxBlockSize) const; 
-	void forEachBlock(int requestedSize, const std::function<void(ProcessDataDyn&)>& audioCallback);;
+	void forEachBlock(int requestedSize, const std::function<void(ProcessDataDyn&)>& audioCallback);
+	void setSeed(int64 seed) { random.setSeed(seed); }
+	bool validateParameters(int numParameters);
 
 	void writeOutputSignal(const File& outputFile, bool jsonOutput, double overSampleFactor);
 
@@ -125,7 +125,7 @@ struct AudioCallbackSimulator : public ProcessorBase,
 	void setPolyHandler(PolyHandler* p);
 
 	static ValidatedJSON createExternalDataScheme();
-	void addExternalData(const NamedValueSet& properties);
+	Result addExternalData(const NamedValueSet& properties);
 
 	int getNumDataObjects(ExternalData::DataType t) const override;
 	Table* getTable(int index) override { return dynamic_cast<Table*>(tables[index].get()); };
@@ -161,7 +161,7 @@ private:
 	std::function<void(const Event&)> eventFunction;
 	Array<Event> events;
 
-	Range<int> getEventsInTimestampRange(Range<int> timestampRange) const;
+	Random random { 1 };
 
 	ProcessDataDyn getNextBlock(int requestedBlockSize);
 	void bumpChannelPointers(int processedBlockSize);
@@ -232,8 +232,8 @@ struct StockJavascriptRuntimeCallable : public ProcessorBase,
 	void registerInbuiltFunctions();
 
 	void parseTestData();
-	void parseRuntimeCallables(const ValidatedJSON& runtimeData);
-	void parseEventData(const ValidatedJSON& eventData);
+	void parseRuntimeCallables(const var& runtimeData);
+	void parseEventData(const var& eventData);
 
 	var call(const Identifier& className, const Identifier& methodName, const var::NativeFunctionArgs& a);
 
