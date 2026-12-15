@@ -253,11 +253,28 @@ struct PlayerProcessor : public Processor, public scriptnode::data::base
 	/** Returns a read-only reference to this voice's current selection. */
 	const CurrentSample& getCurrentSample() const noexcept { return sample; }
 
-	/** Returns the voice's normalised audible cursor, including any pending seek. */
+	/** Playback advances by InputHopSize. Manual samples Position once per FFT frame. */
+	enum class PositionMode { Playback, Manual };
+
+	/** Changes transport mode at the next block boundary, restarting overlap once. */
+	void setPositionMode(PositionMode mode) { requestedMode.store(mode); }
+
+	/** Accepts the discrete PositionMode parameter index. */
+	void setPositionMode(double index)
+	{
+		setPositionMode(index >= 0.5 ? PositionMode::Manual : PositionMode::Playback);
+	}
+
+	/** Returns the requested window centre in Manual mode, or the normalised audible
+		cursor including any pending seek in Playback mode.
+	*/
 	double getPosition() const
 	{
 		if (!hasSample())
 			return 0.0;
+
+		if (requestedMode.load() == PositionMode::Manual)
+			return positionControl.load();
 
 		const auto target = pendingPosition.load();
 		const auto length = getSampleLength();
@@ -280,11 +297,19 @@ struct PlayerProcessor : public Processor, public scriptnode::data::base
 	*/
 	void setLoopEnabled(double enabled) { loopEnabled.store(enabled >= 0.5); }
 
-	/** Requests a normalised seek on the next render (0 = start, 1 = end). */
+	/** Sets the normalised position (0 = start, 1 = end). Playback seeks on the
+		next render. Manual centres the next analysis window on the requested point
+		without resetting the child, discarding overlap or changing synthesis timing.
+	*/
 	void setPosition(double value)
 	{
-		if (std::isfinite(value))
-			pendingPosition.store(juce::jlimit(0.0, 1.0, value));
+		if (!std::isfinite(value))
+			return;
+
+		value = juce::jlimit(0.0, 1.0, value);
+		positionControl.store(value);
+		if (requestedMode.load() == PositionMode::Playback)
+			pendingPosition.store(value);
 	}
 
 protected:
@@ -303,7 +328,8 @@ private:
 	void clearPlayback();
 	double mapPosition(double value) const noexcept;
 	void readSampleWindow(int channel);
-	void readConvertedWindow();
+	void readConvertedWindow(bool invalidate);
+	double advancePlayback();
 	void convertSample(int slot, double sourcePosition);
 	double toSourcePosition(double hostPosition) const noexcept;
 	static constexpr int sincRadius = 16, sincResolution = 256;
@@ -312,7 +338,9 @@ private:
 	std::atomic<bool> loopEnabled { false };
 	juce::Range<int> loop;
 	bool wrapBeforeStart = false;
-	std::atomic<double> pendingPosition { -1.0 }, inputFactor { 1.0 };
+	std::atomic<PositionMode> requestedMode { PositionMode::Playback };
+	PositionMode positionMode = PositionMode::Playback;
+	std::atomic<double> positionControl { 0.0 }, pendingPosition { -1.0 }, inputFactor { 1.0 };
 	HopClock inputClock;
 	double inputOrigin = 0.0;
 	CurrentSample sample;
@@ -357,9 +385,9 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 	enum class Parameters
 	{
 		FFTSize, WindowType, Overlap, DataFormat, Position, InputHopSize,
-		OutputHopSize = Mode == ProcessingMode::ExternalData ? 6 : 4, LoopEnabled = 7
+		OutputHopSize = Mode == ProcessingMode::ExternalData ? 6 : 4, LoopEnabled = 7, PositionMode
 	};
-	static constexpr int childOffset = Mode == ProcessingMode::ExternalData ? (int)Parameters::LoopEnabled + 1
+	static constexpr int childOffset = Mode == ProcessingMode::ExternalData ? (int)Parameters::PositionMode + 1
 		: (int)Parameters::OutputHopSize + (hasOutputHop ? 1 : 0);
 
 	/** Sets the synthesis hop factor (0.25 to 4, default 1) on players and synthesisers.
@@ -386,7 +414,9 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 			setOutputHopSize(value);
 		else if constexpr (Mode == ProcessingMode::ExternalData && P == (int)Parameters::InputHopSize)
 			this->setInputHopSize(value);
-		else if constexpr (P < childOffset) this->setLoopEnabled(value);
+		else if constexpr (Mode == ProcessingMode::ExternalData && P == (int)Parameters::LoopEnabled)
+			this->setLoopEnabled(value);
+		else if constexpr (P < childOffset) this->setPositionMode(value);
 		else
 		{
 			using Target = typename T::ObjectType;
@@ -456,6 +486,12 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 			enabled.setParameterValueNames({ "Off", "On" });
 			enabled.setDefaultValue(0);
 			list.add(enabled);
+
+			parameter::data positionModeParam("PositionMode");
+			positionModeParam.setParameterCallbackWithIndex<fft_base, (int)Parameters::PositionMode>(this);
+			positionModeParam.setParameterValueNames({ "Playback", "Manual" });
+			positionModeParam.setDefaultValue((int)Engine::PositionMode::Playback);
+			list.add(positionModeParam);
 		}
 
 		if constexpr (prototypes::check::createParameters<T>::value)

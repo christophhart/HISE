@@ -23,6 +23,7 @@ public:
 		testOutputHops();
 		testLoopPlayback();
 		testSourceRate();
+		testManualPosition();
 		testXYZSelection();
 	}
 
@@ -43,6 +44,7 @@ private:
 	void testOutputHops();
 	void testLoopPlayback();
 	void testSourceRate();
+	void testManualPosition();
 	void testXYZSelection();
 };
 }

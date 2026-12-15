@@ -279,13 +279,16 @@ bool PlayerProcessor::preparePlayback()
 			? juce::Range<int>(start, end) : juce::Range<int>(0, getSampleLength());
 	}
 
+	const auto nextMode = requestedMode.load();
 	const auto target = pendingPosition.exchange(-1.0);
-	if (target >= 0.0 || requested != loop || sourceRatio != ratio)
+	const bool seek = nextMode == PositionMode::Playback && target >= 0.0;
+	if (seek || nextMode != positionMode || requested != loop || sourceRatio != ratio)
 	{
 		// Pending overlap was read with the old boundary policy. Restart from the
 		// audible cursor, not the next analysis origin or a previous loop cycle.
-		const double cursor = target >= 0.0 ? std::round(target * getSampleLength()) : mapPosition(position);
+		const double cursor = seek ? std::round(target * getSampleLength()) : mapPosition(position);
 		clearPlayback();
+		positionMode = nextMode;
 		sourceRatio = ratio;
 		loop = requested;
 		wrapBeforeStart = cursor >= loop.getStart();
@@ -392,7 +395,7 @@ void PlayerProcessor::convertSample(int slot, double sourcePosition)
 		input.setSample(1, slot, (float)(r / sum));
 }
 
-void PlayerProcessor::readConvertedWindow()
+void PlayerProcessor::readConvertedWindow(bool invalidate)
 {
 	// Cache unwindowed host-rate samples by absolute time modulo N. Reuse the
 	// intersection with the previous frame in either direction, including freeze.
@@ -400,7 +403,7 @@ void PlayerProcessor::readConvertedWindow()
 	int slot = (int)std::fmod(info.inputPosition, (double)n);
 	if (slot < 0)
 		slot += n;
-	const int delta = info.frameIndex == 0 ? n : (int)jlimit(-(double)n, (double)n, info.inputDelta);
+	const int delta = invalidate ? n : (int)jlimit(-(double)n, (double)n, info.inputDelta);
 	const int start = delta > 0 ? n - delta : 0;
 	const int end = delta > 0 ? n : -delta;
 	for (int i = start; i < end; ++i)
@@ -501,7 +504,8 @@ int PlayerProcessor::transfer(float** data, int offset, int count)
 {
 	const int length = Processor::transfer(data, offset, count);
 	// Derive the audible cursor from the current hop, not the host block partition.
-	position = toSourcePosition(inputOrigin + inputClock.step * (outputHop - remaining) / outputHop);
+	if (positionMode == PositionMode::Playback)
+		position = toSourcePosition(inputOrigin + inputClock.step * (outputHop - remaining) / outputHop);
 	return length;
 }
 
@@ -536,7 +540,7 @@ void Processor::scheduleOutputFrame()
 	}
 }
 
-void PlayerProcessor::beginFrame()
+double PlayerProcessor::advancePlayback()
 {
 	// Anchor all priming frames to the requested audible start. A rate edit
 	// changes the next displacement, not the hop already being drained.
@@ -552,18 +556,37 @@ void PlayerProcessor::beginFrame()
 	inputOrigin = primingFrames > 0 ? hostAnchor - primingFrames * inputClock.step
 	                                : inputClock.advance(inputFactor.load() * info.hopSize);
 	// Round half samples consistently on both sides of a nonzero seek point.
-	const double origin = primingFrames > 0 ? std::round(hostAnchor) - std::round(primingFrames * inputClock.step)
-	                                        : std::round(inputOrigin);
+	return primingFrames > 0 ? std::round(hostAnchor) - std::round(primingFrames * inputClock.step)
+	                         : std::round(inputOrigin);
+}
+
+void PlayerProcessor::beginFrame()
+{
+	const bool previousWrap = wrapBeforeStart;
+	double origin;
+	if (positionMode == PositionMode::Manual)
+	{
+		// Use one fixed host-rate grid for every scrub position. Even the negative
+		// priming frames analyse the same window when the control is stationary.
+		sourceAnchor = hostAnchor = 0.0;
+		const double centre = std::round(positionControl.load() * getSampleLength() / sourceRatio);
+		origin = centre - info.fftSize / 2;
+		position = toSourcePosition(centre);
+		wrapBeforeStart = !loop.isEmpty() && position >= loop.getStart();
+	}
+	else
+	{
+		origin = advancePlayback();
+		// A direction change after the attack stays inside the sustain loop.
+		if (!loop.isEmpty() && primingFrames == 0 && inputClock.step < 0.0
+		    && toSourcePosition(inputOrigin) >= loop.getStart())
+			wrapBeforeStart = true;
+	}
+
 	info.inputDelta = info.frameIndex == 0 ? 0.0 : origin - info.inputPosition;
 	info.inputPosition = origin;
-
-	// A direction change after the attack stays inside the sustain loop.
-	if (!loop.isEmpty() && primingFrames == 0 && inputClock.step < 0.0
-	    && toSourcePosition(inputOrigin) >= loop.getStart())
-		wrapBeforeStart = true;
-
 	if (sourceRatio != 1.0)
-		return readConvertedWindow();
+		return readConvertedWindow(info.frameIndex == 0 || previousWrap != wrapBeforeStart);
 
 	for (int c = 0; c < channels; ++c)
 	{

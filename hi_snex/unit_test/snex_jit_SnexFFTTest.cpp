@@ -121,7 +121,7 @@ void SnexFFTTest::testExternalFile()
 	check(1, 67);
 	scriptnode::ParameterDataList params;
 	node.createParameters(params);
-	expectEquals(params.size(), 8);
+	expectEquals(params.size(), 9);
 	expectEquals(params[4].info.getId(), juce::String("Position"));
 	const int rendered = node.getWrappedObject().frames;
 	params.getReference(4).callback.call(0.5);
@@ -513,6 +513,95 @@ void SnexFFTTest::testSourceRate()
 	}
 }
 
+/** Setup: A 64-sample rectangular window, four overlapping frames and two constant source regions.
+ *  Scenario: Scrub inside a host callback and while draining a hop, then hold and return to Playback.
+ *  Expected: Centred windows, signed displacements, uninterrupted overlap and no child resets during scrubs.
+ */
+void SnexFFTTest::testManualPosition()
+{
+	if (!shouldRunTest("manual-position"))
+		return;
+
+	struct Probe
+	{
+		scriptnode::parameter::data* positionParam = nullptr;
+		Types::FFTInfo info;
+		int resets = 0;
+		bool valid = true;
+		void reset() { ++resets; }
+		void setFFTInfo(const Types::FFTInfo& frame) { info = frame; }
+		void process(Types::ProcessDataDyn& data)
+		{
+			if (positionParam == nullptr)
+				return;
+			const int i = info.frameIndex;
+			valid &= info.inputPosition == (i == 4 ? 160.0 : 32.0);
+			valid &= info.inputDelta == (i == 4 ? 128.0 : i == 5 ? -128.0 : 0.0);
+			valid &= info.outputPosition == (i - 3) * 16.0 && info.outputDelta == (i == 0 ? 0.0 : 16.0);
+			valid &= std::abs(data[0][0] - (i == 4 ? 0.75f : 0.25f)) < 1.0e-6f;
+			if (i == 3)
+				positionParam->callback.call(0.75);
+		}
+	};
+
+	using Player = scriptnode::wrap::fft_player<FFTTestNode<Probe>>;
+	for (int ratio : { 1, 2 })
+	{
+		hise::MultiChannelAudioBuffer source;
+		juce::AudioBuffer<float> audio(1, 256 * ratio);
+		for (int i = 0; i < audio.getNumSamples(); ++i)
+			audio.setSample(0, i, i < 128 * ratio ? 0.25f : 0.75f);
+		source.loadBuffer(audio, 48000.0 * ratio, {});
+		Player player;
+		scriptnode::ParameterDataList params;
+		player.createParameters(params);
+		auto& mode = params.getReference(8);
+		expect(mode.info.getId() == "PositionMode" && mode.info.defaultValue == 0);
+		expect(mode.getParameterNames().toStringArray() == juce::StringArray { "Playback", "Manual" });
+		mode.callback.call(1.0);
+		player.setPosition(0.25);
+		player.setInputHopSize(-2.0);
+		player.setFFTSize(Player::FFTSize::S64);
+		player.setWindowType(0.0);
+		{
+			hise::SimpleReadWriteLock::ScopedWriteLock write(source.getDataLock());
+			player.setExternalData(ExternalData(&source, 0), 0);
+		}
+		player.prepare({ 48000.0, 64, 1 });
+		player.reset();
+		auto& probe = player.getWrappedObject();
+		probe.positionParam = &params.getReference(4);
+		const int resets = probe.resets;
+		int total = 0;
+		auto render = [&](int count)
+		{
+			float samples[64] = {};
+			float* ptr = samples;
+			Types::ProcessData<1> data(&ptr, count);
+			player.process(data);
+			for (int i = 0; i < count; ++i, ++total)
+			{
+				const float expected = total >= 16 && total < 80 ? 0.375f : 0.25f;
+				expectWithinAbsoluteError<float>(samples[i], expected, 2.0e-6f);
+			}
+		};
+		render(17);
+		expectEquals(player.getPosition(), 0.75);
+		player.setParameter<4>(0.25);
+		render(15);
+		expectEquals(probe.info.frameIndex, 4);
+		render(64);
+		expect(probe.valid && probe.info.frameIndex == 8 && probe.resets == resets);
+		expectEquals(player.getPosition(), 0.25);
+		probe.positionParam = nullptr;
+		player.setInputHopSize(1.0);
+		player.setPositionMode(Player::PositionMode::Playback);
+		render(1);
+		expectEquals(player.getPosition(), 65.0 / 256.0);
+		expectEquals(probe.resets, resets + 1);
+	}
+}
+
 /** Setup: Two voices share XYZ items with differing lengths, channel counts, roots and rates.
  *  Scenario: Trigger by note, velocity and round robin, including unmapped notes and retriggers.
  *  Expected: Each voice reads its own zone at unity speed and a miss discards pending audio.
@@ -750,7 +839,7 @@ void SnexFFTTest::testWrapperAccess()
 	forwarded.call(0.625);
 	expectEquals(node.getWrappedObject().gain, 0.625f);
 	scriptnode::wrap::fft_player<FFTTestGain> player;
-	player.setParameter<8>(0.375);
+	player.setParameter<9>(0.375);
 	expectEquals(player.getWrappedObject().gain, 0.375f);
 	scriptnode::wrap::fft_synthesiser<FFTTestGain> synth;
 	synth.setParameter<5>(0.875);

@@ -17,7 +17,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M1.3b.1 (`54923156a`): player input hops implemented, 14 focused tests passed.
 - M1.3b.2: variable output hops and dynamic overlap normalisation implemented, 15 focused tests passed.
 - M1.3c.1 (`5191a4a46`): optional player looping, including stereo wraps shorter than the FFT hop. All 16 focused tests passed.
-- M1.3c.2: host-rate analysis of mismatched sources, including per-zone rates. All 17 focused tests passed. **Next: M2, native vector maths.** SNEX registration and musical stretching remain future work.
+- M1.3c.2 (`46a8e7821`): host-rate analysis of mismatched sources, including per-zone rates. All 17 focused tests passed.
+- M1.3d: manual position modulation with continuous synthesis. All 18 focused tests passed. **Next: M2, native vector maths.** SNEX registration and musical stretching remain future work.
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -57,7 +58,7 @@ wrap::fft_analyser<T> analyser; // Host audio -> FFT -> T; original audio passes
 wrap::fft_synthesiser<T> synth; // Cleared spectrum -> T -> IFFT -> host audio
 ```
 
-All wrappers register FFTSize, WindowType, Overlap and DataFormat in that order. The player adds Position, InputHopSize, OutputHopSize and LoopEnabled. The synthesiser adds OutputHopSize only. Child parameters start at index 8 for players, 5 for synthesisers and 4 otherwise. Their dynamic callbacks retain their original targets, while compiled connections subtract the wrapper offset. Direct leaf connections via `getWrappedObject()` use local indices.
+All wrappers register FFTSize, WindowType, Overlap and DataFormat in that order. The player adds Position, InputHopSize, OutputHopSize, LoopEnabled and PositionMode. The synthesiser adds OutputHopSize only. Child parameters start at index 9 for players, 5 for synthesisers and 4 otherwise. Their dynamic callbacks retain their original targets, while compiled connections subtract the wrapper offset. Direct leaf connections via `getWrappedObject()` use local indices.
 
 ```cpp
 wrap::fft_player<SpectralProcessor> obj;
@@ -80,7 +81,7 @@ obj.process(data);
 
 Structural changes take a write lock and synchronously rebuild using cached host specs, including child prepare and reset. Do not modulate these controls on the audio thread. Duplicate settings skip the rebuild. If an intermediate window/overlap combination leaves gaps, keep the previous active plan until the requested combination becomes valid. Explicit prepare rejects invalid coverage. Rendering uses a try-read guard: pass through effect/analyser input or silence player/synthesiser output during contention. Voice events and resets must be serialised with rendering; they do not wait for a rebuild.
 
-`getLatency()` reports the active plan; `getFFTSize()` and `getHopSize()` describe requested settings. Player `setPosition()` and `getPosition()` use only normalised positions. The cursor tracks audible output, not FFT lookahead, and reflects a pending seek.
+`getLatency()` reports the active plan; `getFFTSize()` and `getHopSize()` describe requested settings. Player `setPosition()` and `getPosition()` use only normalised positions. In Playback the cursor tracks audible output, not FFT lookahead, and reflects a pending seek. In Manual it reports the requested analysis window centre.
 
 ### Spectral callback
 
@@ -124,7 +125,7 @@ JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyqui
 - `setExternalData(data, 0)` borrows a mono/stereo file or an XYZ map. The owner must replace the descriptor when storage changes. `ExternalData::numSamples` in XYZ mode counts zones, not audio frames. Each wrapper instance holds its own `StereoSample` view. Do not copy the behaviour of `core::stretch_player` that disables SampleMap and SFZ providers.
 - Single files work without MIDI. XYZ waits for `fft_player::handleHiseEvent()` after reset. In ExternalData mode the FFT consumes the event rather than forwarding to T. Note-on selects the first matching transposed note, velocity and group; other events do not change playback. Set `engine.getCurrentSample().roundRobin` before note-on to select the group (one-based, default 1, no auto-increment). A miss clears the previous selection and queued output. Explicit `setSample()` is deferred: later callers can implement custom selection by not forwarding events.
 - `ExternalData::getSampleWithRate()` shares the lookup used by the existing SNEX functions without changing their signatures or `SampleData` layout. `getCurrentSample()` returns a reference to a `StereoSample` extended with the selected zone's `sampleRate`. Check `isEmpty()` first, then use `data[0].size()`, `getPitchFactor()` and `loopRange` directly. Pitch metadata never changes playback speed. Hold a nonblocking data read guard when accessing borrowed provider memory.
-- `setPosition()` atomically publishes a clamped seek. The voice applies the latest request before rendering, discarding queued frames but retaining the selection. Structural changes preserve the audible position. Initial synthesis is synchronous on the first render (not reset). Out-of-range windows are zero-padded.
+- In Playback mode `setPosition()` atomically publishes a clamped seek. The voice applies the latest request before rendering, discarding queued frames but retaining the selection. Structural changes preserve the audible position. Initial synthesis is synchronous on the first render (not reset). Out-of-range windows are zero-padded.
 
 ### M1.3b/c - Independent hops and playback behaviour (implemented)
 
@@ -140,6 +141,20 @@ JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyqui
 - `setOutputHopSize(factor)` accepts [0.25, 4], default 1, for player and synthesiser only. Limit Hs to at least one sample and at most the longest contiguous region of valid weights. Each clock uses a double-precision anchor and a frame count per constant-rate segment. Prime backwards from zero using the first output step. `FFTInfo::hopSize` remains nominal; `inputDelta` and `outputDelta` report the actual displacements.
 - Accumulate weights alongside audio, normalise final samples and clear both rings. The player sums window products. The synthesiser sums a single nonnegative taper (absolute window to avoid FlatTop cancellation). The fixed-hop effect retains its precomputed synthesis window. `output-hops` tests fractional edits, identity after a nonzero seek, independent speed, DC continuity, coverage limits and minimum progress.
 - Use synchronous preroll as a correctness reference. Anchor the first audible output to the requested position and include prior overlapping contributions. RAM removes the wait for input, not priming cost. Test impulse at start, unity reconstruction from sample zero, fractional progression over long renders, rapid retriggers, exact seeks, short files, loop wrap, freeze/reverse metadata and independence from host input/block size. Unequal hops alone are not pitch-preserving timestretching.
+
+### M1.3d - Manual position control (implemented)
+
+```cpp
+using Player = wrap::fft_player<SpectralProcessor>;
+Player player;
+player.setPositionMode(Player::PositionMode::Manual);
+player.setPosition(0.35);
+```
+
+- PositionMode is Playback (0, default) or Manual (1). Changing modes restarts overlap once at the next block boundary. Returning to Playback resumes from the most recently analysed centre unless a new seek is pending.
+- Manual ignores InputHopSize. Each FFT frame samples the latest normalised Position, including during priming. The centre is rounded to the nearest host-rate sample, so `FFTInfo::inputPosition` is that centre minus N/2. Signed `inputDelta` reports the displacement from the previous window, including zero when stationary. Source-rate conversion, looping and one-shot padding still apply.
+- Position modulation alone never clears queued audio, resets T or restarts synthesis. OutputHopSize continues to control the synthesis cadence. T owns phase evolution: repeatedly resynthesising identical complex coefficients is not automatically a phase-continuous freeze.
+- **Possible optimisation (deferred): skip the forward FFT for an unchanged analysis window.** Benchmark copying a pristine cached spectrum against recomputing it. Never reuse bins modified by T. Invalidate on source or zone replacement, changes to the read mapping (including loop boundaries and rate), transform settings or window origin. Still call `setFFTInfo` and T, run the inverse transform and accumulate overlap on every output frame. Test with a destructive spectral edit before enabling this.
 
 ## M2 - Native vector maths
 
