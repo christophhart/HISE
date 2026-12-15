@@ -14,6 +14,41 @@ struct FFTIdentity
 	void process(Types::ProcessDataDyn&) { ++frames; }
 };
 
+/** Setup: The FFT wrapper exposes one discrete size parameter.
+ *  Scenario: Initialise the registered callback, then select every size by its slider index.
+ *  Expected: The default is 2048 and every label matches the prepared transform length.
+ */
+void SnexFFTTest::testSizeParameter()
+{
+	if (!shouldRunTest("size-parameter"))
+		return;
+
+	scriptnode::wrap::fft<FFTIdentity> node;
+	scriptnode::ParameterDataList list;
+	node.createParameters(list);
+	expectEquals(list.size(), 1);
+	if (list.isEmpty())
+		return;
+
+	auto& p = list.getReference(0);
+	const auto names = p.getParameterNames().toStringArray();
+	expectEquals(p.info.getId(), juce::String("FFTSize"));
+	expectEquals(names.size(), 8);
+	expect(p.info.min == 0 && p.info.max == 7 && p.info.interval == 1);
+	node.setFFTSize(decltype(node)::FFTSize::S512);
+	p.init();
+	expectEquals(node.getFFTSize(), 2048);
+	for (int i = 0; i < names.size(); ++i)
+	{
+		const int size = 128 << i;
+		expectEquals(names[i], juce::String(size));
+		p.callback.call(i);
+		node.prepare({ 48000.0, 64, 1 });
+		expectEquals(node.getFFTSize(), size);
+		expectEquals(node.getLatency(), size);
+	}
+}
+
 /** Setup: A single RAM file, unequal host block lengths and a non-divisor hop.
  *  Scenario: Render, seek with queued output, reset, and disconnect the file.
  *  Expected: Exact source alignment including both boundaries, no input leakage or stale frames.
@@ -32,13 +67,14 @@ void SnexFFTTest::testExternalFile()
 	scriptnode::wrap::fft<FFTIdentity> node;
 	node.setProcessingMode(1.0);
 	node.setExternalData(ExternalData(&source, 0), 0);
-	node.setFFTSize(64);
+	node.setFFTSize(decltype(node)::FFTSize::S128);
 	node.setOverlap(0.61);
 	node.prepare({ 48000.0, 257, 1 });
 	node.reset();
 	expectEquals(node.getLatency(), 0);
-	expectEquals(node.getSampleLength(), 202);
-	expect(node.getSampleLoopRange() == juce::Range<int>(10, 90));
+	const auto& file = node.getCurrentSample();
+	expectEquals(file.data[0].size(), 202);
+	expect(file.loopRange[0] == 10 && file.loopRange[1] == 90);
 	expectEquals(node.getWrappedObject().frames, 0);
 
 	auto check = [&](int start, int count)
@@ -68,7 +104,7 @@ void SnexFFTTest::testExternalFile()
 	node.reset();
 	check(0, 257);
 	node.setExternalData({}, 0);
-	expect(!node.hasSample());
+	expect(file.isEmpty());
 	check(202, 64);
 }
 
@@ -119,11 +155,11 @@ void SnexFFTTest::testXYZSelection()
 	for (auto* p : { &a, &b })
 	{
 		p->setProcessingMode(Player::ProcessingMode::ExternalData);
-		p->setFFTSize(64);
+		p->setFFTSize(Player::FFTSize::S128);
 		p->prepare({ 48000.0, 64, 2 });
 		p->setExternalData(ed, 0);
 		p->reset();
-		expect(!p->hasSample());
+		expect(p->getCurrentSample().isEmpty());
 	}
 
 	auto check = [&](Player& p, float left, float right, int valid = 9)
@@ -149,11 +185,12 @@ void SnexFFTTest::testXYZSelection()
 	check(a, 0.0f, 0.0f);
 	a.handleHiseEvent(soft);
 	b.handleHiseEvent(high);
-	expectEquals(a.getSampleLength(), 11);
-	expectEquals(b.getSampleLength(), 103);
-	expectEquals(b.getSampleRate(), 48000.0);
-	expectEquals(b.getSamplePitchFactor(), 2.0);
-	expect(b.getSampleLoopRange() == juce::Range<int>(2, 102));
+	const auto& selected = b.getCurrentSample();
+	expectEquals(a.getCurrentSample().data[0].size(), 11);
+	expectEquals(selected.data[0].size(), 103);
+	expectEquals(selected.sampleRate, 48000.0);
+	expectEquals(selected.getPitchFactor(), 2.0);
+	expect(selected.loopRange[0] == 2 && selected.loopRange[1] == 102);
 	check(a, 0.125f, 0.125f);
 	check(b, 0.5f, -0.5f);
 	expectEquals(b.getPositionInSamples(), 9.0);
@@ -169,7 +206,8 @@ void SnexFFTTest::testXYZSelection()
 	b.handleHiseEvent(high);
 	check(b, 0.75f, -0.75f);
 	b.handleHiseEvent(miss);
-	expect(!b.hasSample() && b.getSampleLoopRange().isEmpty());
+	expect(selected.isEmpty() && selected.loopRange[0] == 0 && selected.loopRange[1] == 0);
+	expectEquals(selected.sampleRate, 0.0);
 	check(b, 0.0f, 0.0f);
 	check(a, 0.25f, -0.25f);
 	a.setExternalData(ed, 0);
@@ -208,21 +246,21 @@ void SnexFFTTest::testWrapperAccess()
 	static_assert(std::is_same_v<Wrapper::ObjectType, Wrapper>);
 	static_assert(std::is_same_v<Wrapper::WrappedObjectType, FFTTestGain>);
 	Wrapper node;
-	node.getObject().setFFTSize(64);
+	node.getObject().setFFTSize(Wrapper::FFTSize::S128);
 	node.getWrappedObject().setGain(0.75);
 	const auto& view = node;
-	expectEquals(view.getObject().getFFTSize(), 64);
+	expectEquals(view.getObject().getFFTSize(), 128);
 	expectEquals(view.getWrappedObject().gain, 0.75f);
 
 	scriptnode::parameter::plain<FFTTestGain, 0> gain;
 	gain.connect<0>(node.getWrappedObject());
 	gain.call(0.25);
-	node.prepare({ 48000.0, 128, 1 });
-	float samples[128] = { 1.0f };
+	node.prepare({ 48000.0, 256, 1 });
+	float samples[256] = { 1.0f };
 	float* channel = samples;
-	Types::ProcessDataDyn data(&channel, 128, 1);
+	Types::ProcessDataDyn data(&channel, 256, 1);
 	node.process(data);
-	expectWithinAbsoluteError<float>(samples[64], 0.25f, 1.0e-6f);
+	expectWithinAbsoluteError<float>(samples[128], 0.25f, 1.0e-6f);
 }
 
 /** Setup: Stereo analyser with a destructive spectral callback, including Hann with no overlap.
@@ -252,7 +290,7 @@ void SnexFFTTest::testAnalysis()
 	scriptnode::wrap::fft<FFTTestNode<Analyse>> node;
 	auto& analyser = node.getWrappedObject();
 	node.setProcessingMode(2.0);
-	node.setFFTOrder(8);
+	node.setFFTSize(decltype(node)::FFTSize::S256);
 	for (double overlap : { 0.0, 0.75 })
 	{
 		node.setOverlap(overlap);
@@ -326,7 +364,7 @@ void SnexFFTTest::testSynthesis()
 	scriptnode::wrap::fft<FFTTestNode<Synth>> node;
 	auto& synth = node.getWrappedObject();
 	node.setProcessingMode(decltype(node)::ProcessingMode::Synthesis);
-	node.setFFTSize(256);
+	node.setFFTSize(decltype(node)::FFTSize::S256);
 	for (double overlap : { 0.75, 0.62 })
 	{
 		node.setOverlap(overlap);
@@ -512,7 +550,7 @@ void SnexFFTTest::testInplace()
 			source.setSample(c, i, rng.nextFloat() * 2.0f - 1.0f);
 	source.setSample(0, 0, 1.0f);
 
-	node.setFFTSize(n);
+	node.setFFTSize(decltype(node)::FFTSize::S256);
 	for (bool normalise : { true, false })
 	{
 		node.setNormalise(normalise);
@@ -583,9 +621,11 @@ void SnexFFTTest::testLevels()
 	};
 
 	scriptnode::wrap::fft<FFTTestNode<Probe>> node;
-	for (int n : { 256, 2048 })
+	using Size = decltype(node)::FFTSize;
+	for (auto size : { Size::S256, Size::S2048 })
 	{
-		node.setFFTSize(n);
+		node.setFFTSize(size);
+		const int n = node.getFFTSize();
 		for (int window : { 0, 3 })
 		{
 			node.setWindowType(window);

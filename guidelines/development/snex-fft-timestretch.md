@@ -10,6 +10,7 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M1.2b: Analysis and Synthesis implemented. All seven focused macOS Debug FFT cases passed, including `analysis-passthrough` and `synthesis-oscillator`.
 - `wrap::fft<T>` uses `SN_SELF_AWARE_WRAPPER(fft, T)`. T must supply the scriptnode object contract (e.g. `SN_GET_SELF_AS_OBJECT` on a leaf). `getObject()` targets the FFT; `getWrappedObject()` resolves recursively to the spectral leaf. Connect leaf parameters to the latter. The `wrapper-access` test exercises this through `wrap::fix` and `parameter::plain`. All eight focused tests passed on macOS Debug.
 - M1.3a: ExternalData playback and automatic XYZ selection implemented. All ten focused macOS Debug FFT tests passed. `external-file` uses a RAM file and `external-xyz` uses in-memory XYZ zones with a real buffer lock, not the SampleMap or SFZ disk parsers.
+- API cleanup: one FFTSize parameter and one read-only `getCurrentSample()` reference. All eleven focused macOS Debug tests passed, including `size-parameter` (labels, callback initialisation and all eight transform lengths).
 - **Next: M1.3b, independent hops.** The player currently advances one source sample per output sample. Rate conversion, looping, SNEX registration, vector conversion functions and stretching remain future work.
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
@@ -57,7 +58,7 @@ Keep this order for numeric parameter mapping. `setProcessingMode` supersedes th
 
 ```cpp
 wrap::fft<SpectralProcessor> obj;
-obj.setFFTOrder(11);
+obj.setFFTSize(decltype(obj)::FFTSize::S2048); // Parameter index 4
 obj.setWindowType(3.0);  // FFTHelpers::Hann
 obj.setNormalise(1.0);   // Default: window-compensated amplitude
 obj.setOverlap(0.75);
@@ -71,7 +72,7 @@ obj.setOutputHopSize(1.0);
 obj.process(data);
 ```
 
-Also support `setFFTSize(double)` for an exact power of two, equivalent to `setFFTOrder(log2(size))`, and `getFFTOrder()`. Reuse `hise::FFTHelpers::WindowType` and its name helpers, not a new enum: Rectangle=0, Triangle=1, Hamming=2, Hann=3, BlackmanHarris=4, Kaiser=5, FlatTop=6. Match ScriptFFT's `setOverlap(double)` range [0, 0.99] and round the nominal hop to the nearest sample, minimum 1. Defaults: order 11, Hann, 0.75 overlap, Inplace, normalise on. Do not copy ScriptFFT's dB scaling, first-frame exception or inverse gain.
+`FFTSize` is one discrete parameter, not two controls for size and order. The numeric setter accepts indices 0 through 7 for 128, 256, 512, 1024, 2048, 4096, 8192 and 16384. `setParameterValueNames()` provides these labels and the integer range. Default index 4 selects 2048. `getFFTSize()` and `FFTInfo::fftSize` return samples, not indices. Rebuild during prepare, not in the parameter callback. Reuse `hise::FFTHelpers::WindowType` and its name helpers, not a new enum: Rectangle=0, Triangle=1, Hamming=2, Hann=3, BlackmanHarris=4, Kaiser=5, FlatTop=6. Match ScriptFFT's `setOverlap(double)` range [0, 0.99] and round the nominal hop to the nearest sample, minimum 1. Defaults: order 11, Hann, 0.75 overlap, Inplace, normalise on. Do not copy ScriptFFT's dB scaling, first-frame exception or inverse gain.
 
 `setNormalise(double)` is a boolean structural setting, not frame metadata. Set before prepare; no gain changes or table rebuilds during rendering. Keep `FFTInfo` within 64 bytes; size alone does not guarantee alignment. Do not add a per-frame scale field.
 
@@ -117,7 +118,7 @@ JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyqui
 
 - `setExternalData(data, 0)` borrows a mono/stereo file or an XYZ map. The owner must replace the descriptor when storage changes. `ExternalData::numSamples` in XYZ mode counts zones, not audio frames. Each wrapper instance holds its own `StereoSample` view. Do not copy the behaviour of `core::stretch_player` that disables SampleMap and SFZ providers.
 - Single files work without MIDI. XYZ waits for `fft::handleHiseEvent()` after reset. In ExternalData mode the FFT consumes the event rather than forwarding to T. Note-on selects the first matching transposed note, velocity and group; other events do not change playback. `setRoundRobin()` selects the next group (default 1), without auto-increment. A miss clears the previous selection and queued output. Explicit `setSample()` is deferred: later callers can implement custom selection by not forwarding events.
-- `ExternalData::getSampleWithRate()` shares the lookup used by the existing SNEX functions without changing their signatures or `SampleData` layout. `getSampleRate()` reports the selected zone's rate. `getSamplePitchFactor()` reports note-to-root ratio for the spectral algorithm, never modifies speed. `getSampleLoopRange()` exposes metadata only. Hold a nonblocking data read guard when rendering borrowed provider memory.
+- `ExternalData::getSampleWithRate()` shares the lookup used by the existing SNEX functions without changing their signatures or `SampleData` layout. `getCurrentSample()` returns a const reference to a `StereoSample` extended with the selected zone's `sampleRate`. Check `isEmpty()` first, then use `data[0].size()`, `getPitchFactor()` and `loopRange` directly. Pitch metadata never changes playback speed. Hold a nonblocking data read guard when accessing borrowed provider memory.
 - `setPositionInSamples()` and `setPosition()` discard pending frames, retain the selection and clamp to sample bounds. Initial synthesis is synchronous on the first render (not reset). Out-of-range windows are zero-padded.
 
 ### M1.3b/c - Independent hops and playback behaviour

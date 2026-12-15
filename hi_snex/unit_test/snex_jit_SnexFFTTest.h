@@ -7,6 +7,7 @@ public:
 
 	void runTest() override
 	{
+		testSizeParameter();
 		testWrapperAccess();
 		testSpectrum();
 		testInverse();
@@ -20,6 +21,7 @@ public:
 	}
 
 private:
+	void testSizeParameter();
 	void testWrapperAccess();
 	void testSpectrum();
 	void testInverse();

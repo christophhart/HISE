@@ -105,11 +105,14 @@ public:
 		Synthesis     /**< Supply cleared spectra to the processor and render its output instead of the input. */
 	};
 
-	/** Sets the base-2 logarithm of the transform size. The order must be an integer from 4 to 16. */
-	void setFFTOrder(double order);
+	/** The FFTSize parameter uses these zero-based indices, not sample counts or orders. */
+	enum class FFTSize { S128, S256, S512, S1024, S2048, S4096, S8192, S16384 };
 
-	/** Sets the transform length in samples. The size must be a power of two from 16 to 65536. */
-	void setFFTSize(double size);
+	/** Sets the transform length for the next prepare call. The default is S2048. */
+	void setFFTSize(FFTSize size) { setFFTSize(static_cast<double>(size)); }
+
+	/** Accepts an FFTSize index from a parameter callback. */
+	void setFFTSize(double index);
 
 	/** Selects a WindowType by its numeric ID, e.g. 3 for Hann. */
 	void setWindowType(double type);
@@ -137,10 +140,7 @@ public:
 	/** Accepts an integer ProcessingMode index from a parameter callback. */
 	void setProcessingMode(double mode);
 
-	/** Returns the requested transform order. */
-	int getFFTOrder() const { return order; }
-
-	/** Returns the requested transform length in samples. */
+	/** Returns the requested transform length in samples, not the parameter index. */
 	int getFFTSize() const { return 1 << order; }
 
 	/** Returns the requested frame spacing, rounded to the nearest sample and at least one. */
@@ -152,20 +152,19 @@ public:
 	/** Selects the one-based XYZ group for the next note-on. Does not advance automatically. */
 	void setRoundRobin(double group) { sample.roundRobin = juce::jmax(1, juce::roundToInt(group)); }
 
-	/** Returns true if an audio file or matching XYZ zone is selected. */
-	bool hasSample() const { return !sample.isEmpty(); }
+	/** A StereoSample with the rate of the selected zone, which may differ from the map's first zone. */
+	struct CurrentSample : snex::StereoSample
+	{
+		double sampleRate = 0.0;
+	};
 
-	/** Returns the selected audio length in samples, not the number of zones in the map. */
-	int getSampleLength() const { return sample.data[0].size(); }
+	/** Returns this voice's current selection. Check isEmpty() before using the pitch or audio.
 
-	/** Returns the source rate of the selected sample, or zero when no sample is selected. */
-	double getSampleRate() const { return sourceRate; }
-
-	/** Returns the note-to-root frequency ratio. This never changes the playback speed. */
-	double getSamplePitchFactor() const { return hasSample() ? sample.getPitchFactor() : 1.0; }
-
-	/** Returns the selected file's loop metadata. Playback does not wrap automatically. */
-	juce::Range<int> getSampleLoopRange() const { return { sample.loopRange[0], sample.loopRange[1] }; }
+		The selection changes on reset, note-on or source replacement. The channel blocks
+		borrow the provider's memory; hold its read guard while accessing the samples and
+		do not retain their pointers across source changes.
+	*/
+	const CurrentSample& getCurrentSample() const noexcept { return sample; }
 
 	/** Returns the next audible source position, excluding FFT lookahead. */
 	double getPositionInSamples() const { return position; }
@@ -174,6 +173,10 @@ public:
 	double getPosition() const { return hasSample() ? position / getSampleLength() : 0.0; }
 
 protected:
+	static constexpr int firstOrder = 7;
+	static constexpr FFTSize defaultSize = FFTSize::S2048;
+	bool hasSample() const { return !sample.isEmpty(); }
+	int getSampleLength() const { return sample.data[0].size(); }
 	PrepareSpecs prepareEngine(PrepareSpecs ps);
 	bool usesExternalData() const { return mode == ProcessingMode::ExternalData; }
 	void selectSample(const HiseEvent& e);
@@ -198,11 +201,10 @@ private:
 	void prepareWindows(int n, int hop);
 	void readSampleWindow(int channel);
 
-	snex::StereoSample sample;
+	CurrentSample sample;
 	double position = 0.0;
-	double sourceRate = 0.0;
 
-	int order = 11;
+	int order = firstOrder + (int)defaultSize;
 	WindowType windowType = WindowType::Hann;
 	double overlap = 0.75;
 	bool normalise = true;
@@ -231,7 +233,7 @@ private:
 
 	@code
 	wrap::fft<SpectralGain> node;
-	node.getObject().setFFTSize(2048);
+	node.getObject().setFFTSize(decltype(node)::FFTSize::S2048);
 	node.getWrappedObject().setGain(0.5);
 	node.prepare(specs);
 	@endcode
@@ -243,6 +245,22 @@ template <class T> struct fft : public fft_detail::Processor
 	SN_DEFAULT_INIT(T);
 	SN_DEFAULT_MOD(T);
 	SN_SELF_AWARE_WRAPPER(fft, T);
+
+	enum class Parameters { FFTSize };
+	DEFINE_PARAMETERS { DEF_PARAMETER(FFTSize, fft); }
+
+	/** Registers a single discrete size control. Its labels show lengths in samples. */
+	void createParameters(ParameterDataList& list)
+	{
+		parameter::data p("FFTSize");
+		p.setParameterCallbackWithIndex<fft, (int)Parameters::FFTSize>(this);
+		juce::StringArray names;
+		for (int i = 0; i <= (int)FFTSize::S16384; ++i)
+			names.add(juce::String(1 << (firstOrder + i)));
+		p.setParameterValueNames(names);
+		p.setDefaultValue((int)defaultSize);
+		list.add(p);
+	}
 
 	/** Assigns audio file slot zero for ExternalData mode. The caller retains ownership
 		and must reassign the data when its storage changes. Single files are available

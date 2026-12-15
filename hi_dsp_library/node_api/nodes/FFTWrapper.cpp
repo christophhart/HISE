@@ -44,18 +44,10 @@ void RealFFT::inverse(int c) noexcept
 	plan->performRealOnlyInverseTransform(time());
 }
 
-void Processor::setFFTOrder(double value)
+void Processor::setFFTSize(double index)
 {
-	if (value >= 4 && value <= 16 && value == std::floor(value))
-		order = static_cast<int>(value);
-	else
-		Error::throwError(Error::IllegalBlockSize);
-}
-
-void Processor::setFFTSize(double value)
-{
-	if (value >= 16 && value <= 65536 && value == std::floor(value) && juce::isPowerOfTwo((int)value))
-		setFFTOrder(juce::roundToInt(std::log2(value)));
+	if (index >= 0 && index <= (int)FFTSize::S16384 && index == std::floor(index))
+		order = firstOrder + static_cast<int>(index);
 	else
 		Error::throwError(Error::IllegalBlockSize);
 }
@@ -153,27 +145,27 @@ void Processor::resetSelection()
 
 	sample.clear();
 	sample.setLoopRange({});
-	sourceRate = 0.0;
+	sample.sampleRate = 0.0;
 }
 
 void Processor::selectSample(const HiseEvent& e)
 {
 	sample.clear();
 	sample.setLoopRange({});
-	sourceRate = 0.0;
+	sample.sampleRate = 0.0;
 	if (source.dataType != snex::ExternalData::DataType::AudioFile || source.isEmpty())
 		return;
 
 	if (source.obj != nullptr)
 	{
-		snex::ExternalData::getSampleWithRate(&source, &sample, e, sourceRate);
+		snex::ExternalData::getSampleWithRate(&source, &sample, e, sample.sampleRate);
 	}
 	else if (!source.isXYZ())
 	{
 		// A non-owning, immutable channel array need not have a UI object.
 		sample.fromHiseEvent(e);
 		sample.rootNote = sample.noteNumber;
-		sourceRate = source.sampleRate;
+		sample.sampleRate = source.sampleRate;
 		for (int c = 0; c < 2; ++c)
 			source.referBlockTo(sample.data[c], c);
 	}
