@@ -14,6 +14,14 @@ enum class VectorOpBackend { Best, VendorLibrary, XSIMD, Scalar };
 
 namespace vector_math_detail
 {
+	template <VectorOpBackend B> struct RealKernels
+	{
+		static void atan2(float* y, const float* x, int size) noexcept;
+		static void hypot(float* x, const float* y, int size) noexcept;
+		static void sincos(float* sine, float* cosine, const float* angle, int size) noexcept;
+		static void wrapPhase(float* phase, int size) noexcept;
+	};
+
 	template <VectorOpBackend B> struct Arithmetic
 	{
 		template <bool Conjugate>
@@ -55,7 +63,7 @@ struct VectorMath
 	enum class Operation
 	{
 		ComplexToMagPhase, MagPhaseToComplex, ComplexMultiply, ComplexMultiplyConjugate,
-		ComplexNormalise, ComplexMagnitudeSquared
+		ComplexNormalise, ComplexMagnitudeSquared, Atan2, Hypot, SinCos, WrapPhase
 	};
 
 	/** True if this build provides the requested operation and backend. */
@@ -64,17 +72,12 @@ struct VectorMath
 		if constexpr (B == Backend::Best || B == Backend::Scalar)
 			return true;
 
-		if constexpr (O == Operation::ComplexToMagPhase || O == Operation::MagPhaseToComplex
-		              || O == Operation::ComplexMultiply || O == Operation::ComplexMultiplyConjugate
-		              || O == Operation::ComplexNormalise || O == Operation::ComplexMagnitudeSquared)
-		{
-			if constexpr (B == Backend::XSIMD)
-				return true;
+		if constexpr (B == Backend::XSIMD)
+			return true;
 #if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
-			if constexpr (B == Backend::VendorLibrary)
-				return true;
+		if constexpr (B == Backend::VendorLibrary)
+			return O != Operation::WrapPhase;
 #endif
-		}
 		return false;
 	}
 
@@ -138,6 +141,34 @@ struct VectorMath
 	{
 		using Impl = vector_math_detail::Arithmetic<resolveBackend<Operation::ComplexMagnitudeSquared, B>()>;
 		Impl::magnitudeSquared(dst, x, y, size);
+	}
+
+	/** Replaces y with atan2(y, x) in radians. A zero vector has angle zero. */
+	template <Backend B = Backend::Best>
+	static void atan2(float* y, const float* x, int size) noexcept
+	{
+		vector_math_detail::RealKernels<resolveBackend<Operation::Atan2, B>()>::atan2(y, x, size);
+	}
+
+	/** Replaces x with the Euclidean length of each (x, y) pair. */
+	template <Backend B = Backend::Best>
+	static void hypot(float* x, const float* y, int size) noexcept
+	{
+		vector_math_detail::RealKernels<resolveBackend<Operation::Hypot, B>()>::hypot(x, y, size);
+	}
+
+	/** Writes sine and cosine of angles in radians. All three planes must be disjoint. */
+	template <Backend B = Backend::Best>
+	static void sincos(float* sine, float* cosine, const float* angle, int size) noexcept
+	{
+		vector_math_detail::RealKernels<resolveBackend<Operation::SinCos, B>()>::sincos(sine, cosine, angle, size);
+	}
+
+	/** Wraps radians into [-pi, pi), using the single precision value of pi. */
+	template <Backend B = Backend::Best>
+	static void wrapPhase(float* phase, int size) noexcept
+	{
+		vector_math_detail::RealKernels<resolveBackend<Operation::WrapPhase, B>()>::wrapPhase(phase, size);
 	}
 
 private:

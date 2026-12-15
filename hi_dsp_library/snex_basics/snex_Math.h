@@ -132,6 +132,37 @@ return b1; \
 #undef vOpBinary
 #undef vOpScalar
 
+		/** Replaces y with atan2(y, x) in radians. A zero vector has angle zero. */
+		static block& vatan2(block& y, const block& x)
+		{
+			throwIfSizeMismatch(y, x);
+			hise::VectorMath::atan2(y.data, x.data, y.size());
+			return y;
+		}
+
+		/** Replaces x with the length of each (x, y) pair. */
+		static block& vhypot(block& x, const block& y)
+		{
+			throwIfSizeMismatch(x, y);
+			hise::VectorMath::hypot(x.data, y.data, x.size());
+			return x;
+		}
+
+		/** Writes sine and cosine to separate blocks, preserving the input angles in radians. */
+		static void vsincos(block& sine, block& cosine, const block& angle)
+		{
+			throwIfSizeMismatch(sine, cosine);
+			throwIfSizeMismatch(sine, angle);
+			hise::VectorMath::sincos(sine.data, cosine.data, angle.data, angle.size());
+		}
+
+		/** Wraps radians into [-pi, pi) in place. */
+		static block& vwrapphase(block& phase)
+		{
+			hise::VectorMath::wrapPhase(phase.data, phase.size());
+			return phase;
+		}
+
 		/** Multiplies the first split complex block in place by the second. */
 		static void vcmul(block& x, block& y, const block& a, const block& b)
 		{

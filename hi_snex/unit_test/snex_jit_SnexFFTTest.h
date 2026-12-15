@@ -19,6 +19,7 @@ public:
 		testVectorBackends();
 		testConversionParity();
 		testComplexArithmetic();
+		testRealMath();
 		profileVectorMath();
 		testAnalysis();
 		testSynthesis();
@@ -44,6 +45,7 @@ private:
 	void testVectorBackends();
 	void testConversionParity();
 	void testComplexArithmetic();
+	void testRealMath();
 	void profileVectorMath();
 	void testAnalysis();
 	void testSynthesis();

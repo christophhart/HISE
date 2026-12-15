@@ -2,6 +2,7 @@
 
 #if HISE_VECTOR_MATH_IPP
 #include <ipps.h>
+#include <ippvm.h>
 #endif
 
 namespace hise { namespace vector_math_detail
@@ -26,11 +27,26 @@ void Kernels<VectorOpBackend::Scalar>::magPhaseToComplex(float* magnitude, float
 	}
 }
 
+using FloatBatch = xsimd::batch<float>;
+
+static inline FloatBatch batchAngle(FloatBatch y, FloatBatch x) noexcept
+{
+	// xsimd 10 computes both y/x and its reciprocal. Handle the axes explicitly.
+	const FloatBatch zero(0.0f), one(1.0f), pi(juce::MathConstants<float>::pi);
+	auto angle = xsimd::atan2(xsimd::select(y == zero, one, y), xsimd::select(x == zero, one, x));
+	angle = xsimd::select(x == zero, xsimd::copysign(pi * FloatBatch(0.5f), y), angle);
+	return xsimd::select(y == zero, xsimd::select(x < zero, xsimd::copysign(pi, y), zero), angle);
+}
+
+static inline bool needsScaledNorm(FloatBatch peak) noexcept
+{
+	return xsimd::any((peak > FloatBatch(1.0e18f)) | ((peak != FloatBatch(0.0f)) & (peak < FloatBatch(1.0e-18f))));
+}
+
 void Kernels<VectorOpBackend::XSIMD>::complexToMagPhase(float* real, float* imag, int size) noexcept
 {
 	using Batch = xsimd::batch<float>;
 	constexpr int width = (int)Batch::size;
-	const Batch zero(0.0f), one(1.0f);
 	int i = 0;
 	for (; i <= size - width; i += width)
 	{
@@ -38,17 +54,13 @@ void Kernels<VectorOpBackend::XSIMD>::complexToMagPhase(float* real, float* imag
 		const auto y = Batch::load_unaligned(imag + i);
 		// The bundled xsimd hypot squares its arguments without scaling.
 		const auto peak = xsimd::max(xsimd::abs(x), xsimd::abs(y));
-		if (xsimd::any((peak > Batch(1.0e18f)) | ((peak != zero) & (peak < Batch(1.0e-18f)))))
+		if (needsScaledNorm(peak))
 		{
 			Kernels<VectorOpBackend::Scalar>::complexToMagPhase(real + i, imag + i, width);
 			continue;
 		}
 
-		// xsimd 10 computes both y/x and its reciprocal. Handle the axes explicitly.
-		auto angle = xsimd::atan2(xsimd::select(y == zero, one, y), xsimd::select(x == zero, one, x));
-		const Batch pi(juce::MathConstants<float>::pi);
-		angle = xsimd::select(x == zero, xsimd::copysign(pi * Batch(0.5f), y), angle);
-		angle = xsimd::select(y == zero, xsimd::select(x < zero, xsimd::copysign(pi, y), zero), angle);
+		const auto angle = batchAngle(y, x);
 		xsimd::hypot(x, y).store_unaligned(real + i);
 		angle.store_unaligned(imag + i);
 	}
@@ -228,7 +240,7 @@ void Arithmetic<B>::normalise(float* x, float* y, int size) noexcept
 		{
 			const auto xr = Batch::load_unaligned(x + i), yi = Batch::load_unaligned(y + i);
 			const auto peak = xsimd::max(xsimd::abs(xr), xsimd::abs(yi));
-			if (xsimd::any((peak > Batch(1.0e18f)) | ((peak != zero) & (peak < Batch(1.0e-18f)))))
+			if (needsScaledNorm(peak))
 			{
 				for (int j = i; j < i + width; ++j)
 					normaliseBin(x[j], y[j]);
@@ -319,4 +331,149 @@ HISE_INSTANTIATE_ARITHMETIC(XSIMD)
 HISE_INSTANTIATE_ARITHMETIC(VendorLibrary)
 #endif
 #undef HISE_INSTANTIATE_ARITHMETIC
+
+static constexpr int kBatchWidth = (int)FloatBatch::size;
+
+template <Backend B>
+void RealKernels<B>::atan2(float* y, const float* x, int size) noexcept
+{
+	int i = 0;
+	if constexpr (B == Backend::XSIMD)
+	{
+		for (; i <= size - kBatchWidth; i += kBatchWidth)
+			batchAngle(FloatBatch::load_unaligned(y + i), FloatBatch::load_unaligned(x + i)).store_unaligned(y + i);
+	}
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+		alignas(64) float angle[kTileSize];
+		while (i < size)
+		{
+			const int n = juce::jmin(size - i, kTileSize);
+#if HISE_VECTOR_MATH_ACCELERATE
+			vvatan2f(angle, y + i, x + i, &n);
+#else
+			ippsPhase_32f(x + i, y + i, angle, n);
+#endif
+			for (int j = 0; j < n; ++j)
+				y[i + j] = x[i + j] == 0.0f && y[i + j] == 0.0f ? 0.0f : angle[j];
+			i += n;
+		}
+	}
+#endif
+	for (; i < size; ++i)
+		y[i] = x[i] == 0.0f && y[i] == 0.0f ? 0.0f : std::atan2(y[i], x[i]);
+}
+
+template <Backend B>
+void RealKernels<B>::hypot(float* x, const float* y, int size) noexcept
+{
+	int i = 0;
+	if constexpr (B == Backend::XSIMD)
+	{
+		for (; i <= size - kBatchWidth; i += kBatchWidth)
+		{
+			const auto a = FloatBatch::load_unaligned(x + i), b = FloatBatch::load_unaligned(y + i);
+			if (needsScaledNorm(xsimd::max(xsimd::abs(a), xsimd::abs(b))))
+				RealKernels<Backend::Scalar>::hypot(x + i, y + i, kBatchWidth);
+			else
+				xsimd::hypot(a, b).store_unaligned(x + i);
+		}
+	}
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+		alignas(64) float length[kTileSize];
+		while (i < size)
+		{
+			const int n = juce::jmin(size - i, kTileSize);
+#if HISE_VECTOR_MATH_ACCELERATE
+			DSPSplitComplex z { x + i, const_cast<float*>(y + i) };
+			vDSP_zvabs(&z, 1, length, 1, n);
+#else
+			ippsMagnitude_32f(x + i, y + i, length, n);
+#endif
+			for (int j = 0; j < n; ++j)
+			{
+				const auto peak = juce::jmax(std::abs(x[i + j]), std::abs(y[i + j]));
+				x[i + j] = peak > 1.0e18f || (peak != 0.0f && peak < 1.0e-18f)
+					? std::hypot(x[i + j], y[i + j]) : length[j];
+			}
+			i += n;
+		}
+	}
+#endif
+	for (; i < size; ++i)
+		x[i] = std::hypot(x[i], y[i]);
+}
+
+template <Backend B>
+void RealKernels<B>::sincos(float* sine, float* cosine, const float* angle, int size) noexcept
+{
+	if (size <= 0)
+		return;
+	int i = 0;
+	if constexpr (B == Backend::XSIMD)
+	{
+		for (; i <= size - kBatchWidth; i += kBatchWidth)
+		{
+			const auto pair = xsimd::sincos(FloatBatch::load_unaligned(angle + i));
+			pair.first.store_unaligned(sine + i);
+			pair.second.store_unaligned(cosine + i);
+		}
+	}
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+#if HISE_VECTOR_MATH_ACCELERATE
+		vvsincosf(sine, cosine, angle, &size);
+#else
+		ippsSinCos_32f_A24(angle, sine, cosine, size);
+#endif
+		return;
+	}
+#endif
+	for (; i < size; ++i)
+	{
+		sine[i] = std::sin(angle[i]);
+		cosine[i] = std::cos(angle[i]);
+	}
+}
+
+template <Backend B>
+void RealKernels<B>::wrapPhase(float* phase, int size) noexcept
+{
+	constexpr float pi = juce::MathConstants<float>::pi, period = 2.0f * pi;
+	int i = 0;
+	if constexpr (B == Backend::XSIMD)
+	{
+		const FloatBatch half(pi), full(period), zero(0.0f);
+		for (; i <= size - kBatchWidth; i += kBatchWidth)
+		{
+			const auto p = FloatBatch::load_unaligned(phase + i);
+			if (xsimd::any(xsimd::abs(p) > FloatBatch(8192.0f)))
+			{
+				RealKernels<Backend::Scalar>::wrapPhase(phase + i, kBatchWidth);
+				continue;
+			}
+			// Split the float period so both products are exact for the bounded turn count.
+			const auto turns = xsimd::nearbyint(p / full);
+			constexpr float high = 6.28125f;
+			auto r = (p - turns * FloatBatch(high)) - turns * FloatBatch(period - high);
+			r = r - xsimd::select(r >= half, full, zero);
+			(r + xsimd::select(r < -half, full, zero)).store_unaligned(phase + i);
+		}
+	}
+	for (; i < size; ++i)
+	{
+		const auto r = std::remainder(phase[i], period);
+		phase[i] = r >= pi ? r - period : r;
+	}
+}
+
+template struct RealKernels<Backend::Scalar>;
+template struct RealKernels<Backend::XSIMD>;
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+template struct RealKernels<Backend::VendorLibrary>;
+#endif
 }}

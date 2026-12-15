@@ -276,6 +276,127 @@ void SnexFFTTest::testComplexArithmetic()
 	expectWithinAbsoluteError<float>(y[0], 0.8f, 1.0e-6f);
 }
 
+/** Setup: Guarded unaligned planes with seeded random data, axes and boundary cases.
+ *  Scenario: Force each compiled real vector kernel over empty, partial and odd-length batches.
+ *  Expected: Double precision reference agreement, intact sources and unchanged guards.
+ */
+void SnexFFTTest::testRealMath()
+{
+	if (!shouldRunTest("m2-real-parity"))
+		return;
+
+	using Math = hise::VectorMath;
+	using B = hise::VectorOpBackend;
+	using Op = Math::Operation;
+	constexpr float pi = juce::MathConstants<float>::pi;
+	auto check = [this](auto tag, const juce::String& name)
+	{
+		constexpr auto backend = decltype(tag)::value;
+		juce::Random random(1701);
+		for (int n : { 0, 1, 3, 4, 7, 8, 15, 16, 17, 255, 256, 257, 1025, 8193 })
+		{
+			juce::AudioBuffer<float> data(3, n + 2);
+			for (int c = 0; c < 3; ++c)
+			{
+				data.setSample(c, 0, 123.0f);
+				data.setSample(c, n + 1, -123.0f);
+			}
+			auto* x = data.getWritePointer(0, 1);
+			auto* y = data.getWritePointer(1, 1);
+			auto* z = data.getWritePointer(2, 1);
+			std::vector<float> a(n), b(n), angles(n);
+			for (int i = 0; i < n; ++i)
+			{
+				a[i] = 4.0f * random.nextFloat() - 2.0f;
+				b[i] = 4.0f * random.nextFloat() - 2.0f;
+				angles[i] = 128.0f * random.nextFloat() - 64.0f;
+				switch (i % 257)
+				{
+					case 0: a[i] = b[i] = -0.0f; angles[i] = pi; break;
+					case 1: a[i] = -1.0f; b[i] = -0.0f; angles[i] = -pi; break;
+					case 2: a[i] = 0.0f; b[i] = 1.0f; angles[i] = 2.0f * pi; break;
+					case 3: a[i] = 0.0f; b[i] = -1.0f; angles[i] = 0.0f; break;
+					case 9: a[i] = b[i] = 1.0e-30f; break;
+					case 10: a[i] = b[i] = 1.0e30f; break;
+				}
+			}
+			auto verify = [&](const char* op, auto valid)
+			{
+				const auto context = name + " " + op + ": size " + juce::String(n);
+				for (int i = 0; i < n; ++i)
+					if (!valid(i))
+					{
+						expect(false, context + ", bin " + juce::String(i));
+						break;
+					}
+				for (int c = 0; c < 3; ++c)
+					expect(data.getSample(c, 0) == 123.0f && data.getSample(c, n + 1) == -123.0f, context);
+			};
+			if constexpr (Math::isAvailable<Op::Atan2, backend>())
+			{
+				std::copy(a.begin(), a.end(), x);
+				std::copy(b.begin(), b.end(), y);
+				Math::atan2<backend>(y, x, n);
+				verify("vatan2", [&](int i)
+				{
+					if (a[i] == 0.0f && b[i] == 0.0f)
+						return x[i] == a[i] && y[i] == 0.0f;
+					const auto angle = std::atan2((double)b[i], (double)a[i]);
+					return x[i] == a[i] && std::abs(std::remainder(y[i] - angle, 2.0 * pi)) < 1.0e-6;
+				});
+			}
+			if constexpr (Math::isAvailable<Op::Hypot, backend>())
+			{
+				std::copy(a.begin(), a.end(), x);
+				std::copy(b.begin(), b.end(), y);
+				Math::hypot<backend>(x, y, n);
+				verify("vhypot", [&](int i)
+				{
+					const auto length = std::hypot((double)a[i], (double)b[i]);
+					return y[i] == b[i] && std::abs(x[i] - length) <= length * 1.0e-6;
+				});
+			}
+			if constexpr (Math::isAvailable<Op::SinCos, backend>())
+			{
+				std::copy(angles.begin(), angles.end(), z);
+				Math::sincos<backend>(x, y, z, n);
+				verify("vsincos", [&](int i)
+				{
+					return z[i] == angles[i] && std::abs(x[i] - std::sin((double)angles[i])) < 1.0e-6
+						&& std::abs(y[i] - std::cos((double)angles[i])) < 1.0e-6;
+				});
+			}
+			if constexpr (Math::isAvailable<Op::WrapPhase, backend>())
+			{
+				for (int i = 16; i < n; ++i)
+					angles[i] *= i % 101 == 0 ? 1.0e10f : 128.0f;
+				std::copy(angles.begin(), angles.end(), x);
+				Math::wrapPhase<backend>(x, n);
+				verify("vwrapphase", [&](int i)
+				{
+					auto r = std::fmod((double)angles[i], 2.0 * pi);
+					if (r >= pi) r -= 2.0 * pi;
+					if (r < -pi) r += 2.0 * pi;
+					return x[i] >= -pi && x[i] < pi && std::abs(x[i] - r) < 1.0e-6;
+				});
+			}
+		}
+	};
+	check(std::integral_constant<B, B::Scalar> {}, "Scalar");
+	check(std::integral_constant<B, B::XSIMD> {}, "XSIMD");
+	check(std::integral_constant<B, B::VendorLibrary> {}, "VendorLibrary");
+
+	float values[] = { 3, 4, 0 };
+	block x(values, 1), y(values + 1, 1), z(values + 2, 1);
+	expect(&hmath::vhypot(x, y) == &x && x[0] == 5.0f);
+	x[0] = 0.0f;
+	expect(&hmath::vatan2(y, x) == &y && std::abs(y[0] - 0.5f * pi) < 1.0e-6f);
+	hmath::vsincos(x, z, y);
+	expect(std::abs(x[0] - 1.0f) < 1.0e-6f && std::abs(z[0]) < 1.0e-6f);
+	x[0] = pi;
+	expect(&hmath::vwrapphase(x) == &x && x[0] == -pi);
+}
+
 /** Setup: Identical seeded, 64-byte aligned planes for every implementation.
  *  Scenario: Explicit --solo:vector-profile or --solo:complex-profile run on fresh input.
  *  Expected: Finite checksums and median ns/bin, with no machine-specific performance assertions.
