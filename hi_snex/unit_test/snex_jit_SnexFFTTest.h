@@ -18,6 +18,7 @@ public:
 		testFormats();
 		testVectorBackends();
 		testConversionParity();
+		profileConversions();
 		testAnalysis();
 		testSynthesis();
 		testExternalFile();
@@ -41,6 +42,7 @@ private:
 	void testFormats();
 	void testVectorBackends();
 	void testConversionParity();
+	void profileConversions();
 	void testAnalysis();
 	void testSynthesis();
 	void testExternalFile();

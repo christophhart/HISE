@@ -152,6 +152,97 @@ void SnexFFTTest::testConversionParity()
 	check(std::integral_constant<B, B::VendorLibrary> {}, "VendorLibrary");
 }
 
+/** Setup: Identical seeded, 64-byte aligned planes for every implementation.
+ *  Scenario: Explicit --solo:vector-profile run. Time one direction at a time on fresh input.
+ *  Expected: Finite checksums and median ns/bin, with no machine-specific performance assertions.
+ */
+void SnexFFTTest::profileConversions()
+{
+	if (!isSoloTest() || !shouldRunTest("vector-profile"))
+		return;
+
+	using Math = hise::VectorMath;
+	using B = hise::VectorOpBackend;
+	using Op = Math::Operation;
+	const double nsPerTick = 1.0e9 / (double)juce::Time::getHighResolutionTicksPerSecond();
+#if JUCE_DEBUG
+	const char* configuration = "Debug (smoke test only)";
+#else
+	const char* configuration = "Release";
+#endif
+	// JUCE's Windows logger uses OutputDebugString, which --no-cdb cannot capture.
+	std::printf("SNEX PROFILE: %s | %s\n", configuration, juce::SystemStats::getCpuModel().toRawUTF8());
+	std::printf("SNEX PROFILE: operation,backend,bins,median_ns_per_bin\n");
+
+	auto measure = [&](auto opTag, auto backendTag, const juce::String& name)
+	{
+		constexpr auto op = decltype(opTag)::value;
+		constexpr auto backend = decltype(backendTag)::value;
+		if constexpr (Math::isAvailable<op, backend>())
+		{
+			constexpr bool forward = op == Op::ComplexToMagPhase;
+			const auto operation = forward ? "complexToMagPhase" : "magPhaseToComplex";
+			for (int n : { 17, 129, 513, 1025, 2049, 8193 })
+			{
+				const int stride = (n + 15) & ~15;
+				const int frames = juce::jmax(1, 32768 / n);
+				const int total = frames * stride;
+				juce::HeapBlock<float> source(2 * total), scratch(2 * total + 15);
+				auto* x = juce::snapPointerToAlignment(scratch.getData(), 64);
+				auto* y = x + total;
+				juce::Random random(731);
+				for (int i = 0; i < total; ++i)
+				{
+					source[i] = forward ? 2.0f * random.nextFloat() - 1.0f : random.nextFloat();
+					source[i + total] = (2.0f * random.nextFloat() - 1.0f) * (forward ? 1.0f : juce::MathConstants<float>::pi);
+				}
+
+				std::array<double, 9> timings {};
+				for (int run = -1; run < (int)timings.size(); ++run)
+				{
+					// The first pass warms up the library. Keep input restoration and
+					// result consumption outside the measured region on every pass.
+					juce::FloatVectorOperations::copy(x, source.getData(), 2 * total);
+					const auto start = juce::Time::getHighResolutionTicks();
+					for (int i = 0; i < total; i += stride)
+					{
+						if constexpr (forward)
+							Math::complexToMagPhase<backend>(x + i, y + i, n);
+						else
+							Math::magPhaseToComplex<backend>(x + i, y + i, n);
+					}
+					const auto elapsed = juce::Time::getHighResolutionTicks() - start;
+					if (run >= 0)
+						timings[(size_t)run] = elapsed * nsPerTick / (frames * n);
+
+					double checksum = 0.0;
+					for (int i = 0; i < total; i += stride)
+						for (int j = 0; j < n; ++j)
+							checksum += x[i + j] + y[i + j];
+					const volatile double consumed = checksum;
+					expect(std::isfinite(consumed));
+				}
+				std::sort(timings.begin(), timings.end());
+				std::printf("SNEX PROFILE: %s,%s,%d,%.3f\n", operation, name.toRawUTF8(), n,
+				            timings[timings.size() / 2]);
+			}
+		}
+	};
+
+	auto profile = [&](auto operation)
+	{
+		measure(operation, std::integral_constant<B, B::Scalar> {}, "Scalar");
+		measure(operation, std::integral_constant<B, B::XSIMD> {}, "XSIMD");
+#if HISE_VECTOR_MATH_ACCELERATE
+		measure(operation, std::integral_constant<B, B::VendorLibrary> {}, "Accelerate");
+#elif HISE_VECTOR_MATH_IPP
+		measure(operation, std::integral_constant<B, B::VendorLibrary> {}, "IPP");
+#endif
+	};
+	profile(std::integral_constant<Op, Op::ComplexToMagPhase> {});
+	profile(std::integral_constant<Op, Op::MagPhaseToComplex> {});
+}
+
 /** Setup: The FFT wrapper exposes one discrete size parameter.
  *  Scenario: Initialise the registered callback, then select every size by its slider index.
  *  Expected: The default is 2048 and every label matches the prepared transform length.

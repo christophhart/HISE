@@ -189,10 +189,20 @@ To run the tests without CDB so debug assertions can be reported by the test run
 python tools/snex_playground/buildandtest.py --no-cdb
 ```
 
-On Windows, run a maintainer-built Release executable without rebuilding it using
-`--test-release`. For example, `python tools/snex_playground/buildandtest.py
---test-release --no-cdb --O:O2` runs the full O2 suite. Rebuild the Release
-executable separately after C++ changes; this flag does not compile it.
+On Windows or macOS, use `--test-release` to run a maintainer-built Release
+executable without rebuilding it. The script expects `Builds/VisualStudio2026/x64/Release/App/snex_playground.exe`
+or `Builds/MacOSX/build/Release/snex_playground.app`. Rebuild Release separately
+after C++ changes; this flag does not compile it.
+
+For example, verify FFT conversion parity before profiling the available native
+backends. The profile runs only when explicitly selected. Its CSV output reports
+median nanoseconds per bin, separately for each conversion direction. Use
+`python3` on macOS and `--no-cdb` on Windows for measurements.
+
+```text
+python tools/snex_playground/buildandtest.py --test-release --no-cdb --test:snex_fft_tests --solo:conversion-parity
+python tools/snex_playground/buildandtest.py --test-release --no-cdb --test:snex_fft_tests --solo:vector-profile
+```
 
 The script passes test options directly to the playground executable. Select a
 registered test class, category, or matching subtest:

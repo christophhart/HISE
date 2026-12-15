@@ -13,7 +13,9 @@ RELEASE_EXE = PLAYGROUND_DIR / "Builds" / "VisualStudio2026" / "x64" / "Release"
 VSWHERE = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe")
 XCODE_PROJECT = PLAYGROUND_DIR / "Builds" / "MacOSX" / "snex_playground.xcodeproj"
 MAC_BUILD_DIR = XCODE_PROJECT.parent / "build" / "Debug"
-MAC_EXE = MAC_BUILD_DIR / "snex_playground.app" / "Contents" / "MacOS" / "snex_playground"
+MAC_APP_EXE = Path("snex_playground.app") / "Contents" / "MacOS" / "snex_playground"
+MAC_EXE = MAC_BUILD_DIR / MAC_APP_EXE
+MAC_RELEASE_EXE = MAC_BUILD_DIR.parent / "Release" / MAC_APP_EXE
 
 
 def find_msbuild():
@@ -286,11 +288,11 @@ def main():
         return 2
 
     is_macos = sys.platform == "darwin"
-    if is_macos and release_only:
-        print("--test-release currently requires the prebuilt Windows Release executable", file=sys.stderr)
-        return 2
     use_cdb = use_cdb and not is_macos
-    executable = MAC_EXE if is_macos else RELEASE_EXE if release_only else EXE
+    if is_macos:
+        executable = MAC_RELEASE_EXE if release_only else MAC_EXE
+    else:
+        executable = RELEASE_EXE if release_only else EXE
     project = XCODE_PROJECT if is_macos else SOLUTION
     if not project.exists():
         print(f"Build project not found: {project}", file=sys.stderr)
@@ -339,7 +341,7 @@ def main():
             report_build_failure(build.stdout + "\n" + build.stderr)
             return build.returncode
     else:
-        print("Using prebuilt Release/x64...", flush=True)
+        print(f"Using prebuilt Release executable: {executable}", flush=True)
 
     if not executable.is_file():
         print(f"Playground executable not found after build: {executable}", file=sys.stderr)
@@ -406,6 +408,10 @@ def main():
         print(f"SNEX unit tests failed{location} ({runner} {test.returncode}):")
         report_test_failure(output)
         return test.returncode or 1
+
+    for line in output.splitlines():
+        if "SNEX PROFILE: " in line:
+            print(line.split("SNEX PROFILE: ", 1)[1])
 
     count = re.search(r"Number of test results:\s*(\d+)", output)
     if count is None or int(count.group(1)) == 0:
