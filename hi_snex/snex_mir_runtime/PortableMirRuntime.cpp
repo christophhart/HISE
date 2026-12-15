@@ -226,7 +226,7 @@ Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity
 		}
 	}
 
-	return loadInternal(std::move(metadata), channelCapacity, text, &input.nativeObjects, &runtimeCallables);
+	return loadInternal(std::move(metadata), channelCapacity, text, input, &runtimeCallables);
 }
 
 std::pair<Result, PortableMirArtifact::Metadata> PortableMirRuntime::parseMetadata(const MemoryBlock& artifact, int channelCapacity)
@@ -245,7 +245,7 @@ std::pair<Result, PortableMirArtifact::Metadata> PortableMirRuntime::parseMetada
 }
 
 Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, int channelCapacity,
-                                        const String& mirText, const std::map<String, String>* nativeObjects,
+                                        const String& mirText, const mir::LoweringInput& input,
                                         const SnexCallableObjectBase::RuntimeCallableList* runtimeCallables)
 {
 	if (channelCapacity <= 0 || metadata.numChannels != (uint32_t)channelCapacity)
@@ -266,6 +266,22 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 			return builtins.getEntries();
 		}();
 		next->imports = fixedImports;
+		const PortableFFT* fft = nullptr;
+		for (const auto& label : next->metadata.nativeImports)
+		{
+			if (!label.startsWith("FFT"))
+				continue;
+			const auto& registry = PortableFFT::get();
+			auto found = registry.imports.find(label);
+			if (found != registry.imports.end())
+			{
+				fft = &registry;
+				next->imports.insert(*found);
+			}
+		}
+		std::vector<PortableFFT::Placement> placements;
+		if (fft != nullptr)
+			placements = fft->collect(input, next->metadata.nativeImports);
 
 		for (const auto& requirement : next->metadata.nodes)
 		{
@@ -329,7 +345,7 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 
 					actualImports.add(label);
 					if (next->imports.find(label) == next->imports.end() &&
-					    (nativeObjects == nullptr || nativeObjects->find(label) == nativeObjects->end()))
+					    input.nativeObjects.count(label) == 0)
 						return Result::fail("Missing SNOB native import: " + label);
 				}
 			}
@@ -337,9 +353,9 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 			MIR_load_module(next->ctx, module);
 		}
 
-		if (nativeObjects != nullptr)
+		if (!input.nativeObjects.empty())
 		{
-			for (const auto& object : *nativeObjects)
+			for (const auto& object : input.nativeObjects)
 			{
 				const auto& id = object.first;
 				const auto* info = scriptnode::NativeNodeFunctionMap::getNodeInfo(object.second);
@@ -382,12 +398,17 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 
 		MIR_link(next->ctx, MIR_set_gen_interface, mir::ScopedMirImportResolver::resolve);
 
+		std::map<String, MIR_item_t> roots;
 		for (auto module = DLIST_HEAD(MIR_module_t, *MIR_get_module_list(next->ctx)); module != nullptr;
 		     module = DLIST_NEXT(MIR_module_t, module))
 			for (auto item = DLIST_HEAD(MIR_item_t, module->items); item != nullptr;
 			     item = DLIST_NEXT(MIR_item_t, item))
-
-				if (item->item_type == MIR_func_item)
+				if (!placements.empty() && item->item_type == MIR_data_item && item->u.data->name)
+				{
+					if (!roots.emplace(String(item->u.data->name), item).second)
+						return Result::fail("Duplicate portable MIR data root");
+				}
+				else if (item->item_type == MIR_func_item)
 				{
 					auto name = String(item->u.func->name).upToLastOccurrenceOf("_", false, false);
 					if (name.isEmpty() || MIR_gen(next->ctx, item) == nullptr)
@@ -409,6 +430,28 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 			return Result::fail("SNOB function list does not match the MIR binary");
 		MIR_gen_finish(next->ctx);
 		next->generatorStarted = false;
+
+		// Inline engines live inside ordinary MIR data, not separate native-node BSS allocations.
+		for (const auto& p : placements)
+		{
+			auto found = roots.find(p.root);
+			if (found == roots.end() || !found->second->addr)
+				return Result::fail("Missing portable FFT root: " + p.root);
+			auto extent = mir::MirDescriptorHelpers::getDataExtent(next->ctx, found->second);
+			if (p.offset > extent || p.engine->size > extent - p.offset)
+				return Result::fail("Invalid portable FFT root extent: " + p.root);
+			auto address = static_cast<char*>(found->second->addr) + p.offset;
+			if (reinterpret_cast<uintptr_t>(address) % p.engine->alignment != 0)
+				return Result::fail("Misaligned portable FFT root: " + p.root);
+			for (const auto& other : next->nativeObjects)
+			{
+				auto a = reinterpret_cast<uintptr_t>(address);
+				auto b = reinterpret_cast<uintptr_t>(other.storage);
+				if (a < b + other.info->size && b < a + p.engine->size)
+					return Result::fail("Overlapping portable FFT root: " + p.root);
+			}
+			next->nativeObjects.push_back({address, p.engine, false});
+		}
 
 		for (auto& object : next->nativeObjects)
 		{

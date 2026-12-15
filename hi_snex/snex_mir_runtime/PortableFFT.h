@@ -7,12 +7,16 @@ namespace snex { namespace mir_runtime
 struct PortableFFT
 {
 	using Mode = jit::fft_binding::Mode;
-	using Hook = void (*)(void*);
-	struct Engine
+	using Engine = scriptnode::NativeNodeInfo;
+	struct Placement
 	{
-		size_t size, alignment;
-		Hook construct, destruct;
+		String root;
+		size_t offset;
+		const Engine* engine;
 	};
+
+	/** Recover inline engine locations from the existing typed layouts. Never transport hook pointers. */
+	std::vector<Placement> collect(const mir::LoweringInput& input, const StringArray& labels) const;
 
 	static const PortableFFT& get()
 	{
@@ -55,7 +59,15 @@ private:
 	{
 		using H = jit::fft_binding::NativeState<M>;
 		using State = typename H::Engine;
-		engines.emplace(name, Engine { sizeof(State), alignof(State), H::construct, H::destruct });
+		auto& engine = engines[name];
+		engine.size = sizeof(State);
+		engine.alignment = alignof(State);
+		engine.construct = H::construct;
+		engine.destruct = H::destruct;
+		if constexpr (M == Mode::ExternalData) engine.labelRoot = "wrap::fft_player<";
+		if constexpr (M == Mode::Inplace) engine.labelRoot = "wrap::fft<";
+		if constexpr (M == Mode::Analysis) engine.labelRoot = "wrap::fft_analyser<";
+		if constexpr (M == Mode::Synthesis) engine.labelRoot = "wrap::fft_synthesiser<";
 		imports.emplace(name + "_" + name + "_v", (void*)H::construct);
 		imports.emplace(name + "__dest" + name + "_v", (void*)H::destruct);
 		imports.emplace(name + "_setFFTSize_vd", (void*)H::setFFTSize);

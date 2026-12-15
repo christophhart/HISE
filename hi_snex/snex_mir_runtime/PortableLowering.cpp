@@ -275,6 +275,7 @@ Result PortableAst::lower(const mir::LoweringInput& input, PortableMirArtifact::
 		scriptnode::NativeBuiltinFunctionMap builtins;
 
 		builtins.registerStandardFunctions();
+		bool usesFFT = false;
 		for (auto module = DLIST_HEAD(MIR_module_t, *MIR_get_module_list(context.ctx)); module != nullptr;
 		     module = DLIST_NEXT(MIR_module_t, module))
 
@@ -300,6 +301,11 @@ Result PortableAst::lower(const mir::LoweringInput& input, PortableMirArtifact::
 				else if (item->item_type == MIR_import_item)
 				{
 					metadata.nativeImports.add(name);
+					if (name.startsWith("FFT") && PortableFFT::get().imports.count(name))
+					{
+						usesFFT = true;
+						continue;
+					}
 					bool callbackImport = false;
 					for (const auto& binding : metadata.callbacks)
 						callbackImport |= binding.receiverLabel == name || binding.functionLabel == name;
@@ -322,6 +328,8 @@ Result PortableAst::lower(const mir::LoweringInput& input, PortableMirArtifact::
 			metadata.nodes.push_back({factory});
 		}
 
+		if (usesFFT)
+			PortableFFT::get().collect(input, metadata.nativeImports);
 		text = std::move(code);
 		return Result::ok();
 	}

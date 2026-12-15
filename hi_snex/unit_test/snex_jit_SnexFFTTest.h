@@ -25,6 +25,7 @@ public:
 		testSnexFFTModes();
 		testSnexFFTPlayer();
 		testSnexFFTExamples();
+		testPortableFFTLifetime();
 		testNativeRootLifetime();
 		testNativeCopyPolicy();
 		testConversionParity();
@@ -61,6 +62,7 @@ private:
 	void testSnexFFTModes();
 	void testSnexFFTPlayer();
 	void testSnexFFTExamples();
+	void testPortableFFTLifetime();
 	void testNativeRootLifetime();
 	void testNativeCopyPolicy();
 	void testConversionParity();

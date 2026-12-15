@@ -535,23 +535,7 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
                         if(s.isNotEmpty() && !s.startsWithChar('.'))
                         {
                             getFunctionClass()->dataItems.set(s, f->addr);
-							size_t size = f->u.data->nel * _MIR_type_size(ctx, f->u.data->el_type);
-							// MIR appends unnamed items to the same contiguous data section.
-							for (auto next = DLIST_NEXT(MIR_item_t, f); next != NULL;
-								next = DLIST_NEXT(MIR_item_t, next))
-							{
-								if (next->item_type == MIR_data_item && next->u.data->name == NULL)
-									size += next->u.data->nel * _MIR_type_size(ctx, next->u.data->el_type);
-								else if (next->item_type == MIR_bss_item && next->u.bss->name == NULL)
-									size += next->u.bss->len;
-								else if (next->item_type == MIR_ref_data_item && next->u.ref_data->name == NULL)
-									size += _MIR_type_size(ctx, MIR_T_P);
-								else if (next->item_type == MIR_lref_data_item && next->u.lref_data->name == NULL)
-									size += _MIR_type_size(ctx, MIR_T_P);
-								else
-									break;
-							}
-							getFunctionClass()->dataSizes.set(s, size);
+							getFunctionClass()->dataSizes.set(s, MirDescriptorHelpers::getDataExtent(ctx, f));
 
 							NamespacedIdentifier id(s);
 							TypeInfo t(Types::ID::Integer, false, false);

@@ -131,7 +131,7 @@ private:
 	    mirText must come from the checked program conversion, not directly from an external file.
 	*/
 	Result loadInternal(PortableMirArtifact::Metadata metadata, int channelCapacity, const String& mirText,
-	                    const std::map<String, String>* nativeObjects = nullptr,
+	                    const mir::LoweringInput& input,
 	                    const SnexCallableObjectBase::RuntimeCallableList* runtimeCallables = nullptr);
 	struct State;
 	std::unique_ptr<State> state;

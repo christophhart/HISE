@@ -223,6 +223,26 @@ struct LoweringInput
 
 struct MirDescriptorHelpers
 {
+	/** MIR appends unnamed items to the same contiguous data section as the named root. */
+	static size_t getDataExtent(MIR_context_t ctx, MIR_item_t root)
+	{
+		auto size = root->u.data->nel * _MIR_type_size(ctx, root->u.data->el_type);
+		for (auto next = DLIST_NEXT(MIR_item_t, root); next != nullptr; next = DLIST_NEXT(MIR_item_t, next))
+		{
+			if (next->item_type == MIR_data_item && next->u.data->name == nullptr)
+				size += next->u.data->nel * _MIR_type_size(ctx, next->u.data->el_type);
+			else if (next->item_type == MIR_bss_item && next->u.bss->name == nullptr)
+				size += next->u.bss->len;
+			else if (next->item_type == MIR_ref_data_item && next->u.ref_data->name == nullptr)
+				size += _MIR_type_size(ctx, MIR_T_P);
+			else if (next->item_type == MIR_lref_data_item && next->u.lref_data->name == nullptr)
+				size += _MIR_type_size(ctx, MIR_T_P);
+			else
+				break;
+		}
+		return size;
+	}
+
 	/** Returns the MIR data name used to reserve storage for a global native-node instance.
 	    id is the instance's generated variable name, not the native node's type name.
 	*/
