@@ -1,0 +1,151 @@
+# SNEX FFT wrapper and RAM-based timestretching
+
+## Resume here
+
+Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone separately on this branch. Update this document as decisions are verified or change.
+
+- `c68b50716`: fixed Clang callback pointer conversions, dependent template syntax and include order for the playground. The maintainer regenerated the Xcode project. The local generated `AppConfig.h` defines `HISE_NO_GUI_TOOLS=0`; this is not part of the FFT changes. If a fresh checkout fails on that define, check the generated project against the `.jucer` first.
+- `17721bb4d` (M1.1): native `scriptnode::wrap::fft_detail::RealFFT` and two filterable tests. Both passed in the macOS Debug playground. Actual backend selection and Windows/Linux parity are not yet verified.
+- **Next: M1.2a, native `wrap::fft<T>` in Inplace mode.** The adapter is not yet a processor wrapper. No SNEX FFT binding, vector conversion functions, player or stretch algorithm exist yet. API snippets below are design targets, not working examples.
+- **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
+
+From the repository root:
+
+```sh
+python3 tools/snex_playground/buildandtest.py --test:snex_fft_tests
+python3 tools/snex_playground/buildandtest.py --test:snex_fft_tests --solo:canonical-spectrum
+python3 tools/snex_playground/buildandtest.py --test:snex_fft_tests --solo:inverse-scaling
+```
+
+Use the first command for the FFT class, the others as models for individual cases. The script supplies `--unittest`; see `tools/snex_playground/README.md` and `Source/Main.cpp` in that directory. Follow `SnexNodeTests`: `SnexFFTTest` derives from `FilterableUnitTest`, category `snex_basic`, with `shouldRunTest("case-name")` in each test. Extend `hi_snex/unit_test/snex_jit_SnexFFTTest.{h,cpp}` through M3. Both files are included under `HI_RUN_UNIT_TESTS` in `hi_snex/hi_snex.cpp`; `SnexUnitTestRunner` owns the instance. Use the three-part Setup/Scenario/Expected comment convention. No static test registration in headers.
+
+## Product decisions
+
+The target is a playable loop instrument like Output Arcade, not an orchestral disk streamer. Assume a few loops in a sample map, typically under 200-300 MB total, all decoded audio available in RAM. This is a deliberate HISE constraint, not a dependency on Kontakt behaviour. NI documents DFD and Time Machine Pro as separate modes, but we did not confirm that Time Machine Pro requires full RAM residency. No further Kontakt research needed.
+
+Priorities: commercial-quality sound, predictable first-callback cost, sample-accurate starts, stereo coherence, independent pitch and time, retriggers, arbitrary slices, loop boundaries and tempo changes. Use 8-16 stereo voices as a provisional profiling workload, not a hard limit. Multi-mic orchestral coherence, 64+ voices, huge streaming maps and disk I/O are not first-version goals. RAM gives random access and lookahead; it does not make synthesis or FFTs free.
+
+Build a reusable scriptnode primitive first. A custom sampler author should be able to implement the spectral algorithm in SNEX and control playback from a network without `ModulatorSampler`, a sample loader, MIDI mapping or host tempo in the core. Native C++ owns FFT plans, buffers, scheduling and accelerated vector operations. SNEX owns phase reconstruction, transient decisions and, later, pitch smoothing. A sampler adapter can follow once the research works. Do not force random-access playback through the old push-based `time_stretcher` interface.
+
+## Existing code and baseline
+
+- `hi_streaming/timestretch/time_stretcher.{h,cpp}`: existing engine factory, Signalsmith default in normal builds, optional Rubber Band. `PreferredEngine` already selects an engine in the sampler. Signalsmith uses a 4096-sample window, 512-sample hop and JUCE FFT, with linked channel phases. Its adapter applies a 0.5 gain; level-match listening comparisons. The optional resampling path uses linear interpolation. Rubber Band needs proper padding, delay handling and output queuing before treating its startup as a quality baseline. Check licensing before shipping.
+- `hi_streaming/hi_streaming/StreamingSamplerVoice.cpp`: `initStretcher()` and `skipTimestretchSilenceAtStart()`. Synchronous skipping processes preroll on note-on; asynchronous skipping delegates to the loader and waits. At unity this means 4096 input samples, processed in chunks up to 512 by `skipLatency()`. That wrapper uses a lock, stack scratch, per-chunk truncation and a hardcoded 1536-sample output-enable threshold. Do not reuse this as a generic priming protocol.
+- `hi_dsp_library/dsp_nodes/StretchNode.h`: `prewarm_pool` and `core::stretch_player` already implement background engine preparation, lookup and seeking. Inspect the polyphony TODO before borrowing ownership logic. `hi_scripting/scripting/scriptnode/node_library/HiseNodeFactory.cpp` registers mono and poly audio-file players. Preserve existing behaviour until the new engine is proven.
+- `hi_streaming/timestretch/signalsmith_stretch/`: local spectral, window, delay, complex math and phase-prediction code. Compare the newer upstream `seek()` and `splitComputation` (one extra synthesis interval of latency) separately. Neither alone eliminates first-output work.
+- Reuse JUCE FFT and `FloatVectorOperations` first. HISE IPP and AudioFFT wrappers are alternatives to benchmark, not additional dependencies for M1.
+
+## Public design contract
+
+One opaque `wrap::fft<T>`, not separate effect and player classes, and no user-managed forward/inverse pair. Analogous to `wrap::fix_block` and `wrap::oversample` in `hi_dsp_library/node_api/nodes/processors.h`. Keep the template and optional callback detection in `node_api/nodes/FFTWrapper.h`, non-template work in `FFTWrapper.cpp` included by `hi_dsp_library/hi_dsp_library_01.cpp`. Use the existing unity build, not separate project entries.
+
+```cpp
+enum class ProcessingMode
+{
+    Inplace,      // Host audio -> FFT -> T -> IFFT -> host audio
+    ExternalData, // RAM source -> FFT -> T -> IFFT -> host audio
+    Analysis,     // Host audio -> FFT -> T; original host audio passes through
+    Synthesis     // Cleared spectrum -> T -> IFFT -> host audio
+};
+```
+
+Keep this order for numeric parameter mapping. `setProcessingMode` supersedes the earlier boolean input selector. Support `double` setters for scriptnode parameter compatibility; prefer a typed C++ mode overload as well. Configure order, window, overlap and mode before `prepare()`. No audio-thread plan rebuilds or live structural switching in M1.
+
+```cpp
+wrap::fft<SpectralProcessor> obj;
+obj.setFFTOrder(11);
+obj.setWindow(2);        // Proposed Hann ID; confirm mapping before exposing it
+obj.setOverlap(0.75);
+obj.setProcessingMode(1.0);
+obj.setExternalData(sampleData, 0);
+obj.prepare(ps);
+obj.reset();
+obj.setPosition(0.0);
+obj.setInputHopSize(0.93);
+obj.setOutputHopSize(1.0);
+obj.process(data);
+```
+
+Provide `getLatency()`, `getPosition()`, `getFFTSize()` and `getHopSize()`. Decide and test position units before M1.3; internal positions are samples. Specify whether `getPosition()` tracks audible playback or the next window (prefer audible playback). Do not expose analysis lookahead as playback progress.
+
+### Spectral callback
+
+`T::prepare(PrepareSpecs)` receives the processing sample rate, `blockSize = N/2 + 1`, `numChannels = 2 * audioChannels`. Validate the doubled channel count against `NUM_MAX_CHANNELS`. Call `T::reset()` on reset. Each spectral frame invokes optional `T::setFFTInfo(const FFTInfo& info)` immediately before mandatory `T::process(ProcessDataDyn& data)`. The reference is valid for this callback only; processors may copy the whole object or selected fields. Follow the OscData/ExternalData helper pattern. A simple effect must work without the info callback.
+
+Proposed metadata: `int fftSize, numBins, hopSize, frameIndex` and `double sampleRate, inputPosition, outputPosition, inputDelta, outputDelta`. Positions describe actual window origins; deltas are actual displacements after rounding, signed for reverse. Define first-frame deltas and frame zero explicitly; never divide by an unknown or zero delta. Keep loop displacement continuous even when the underlying read index wraps. Decide if discontinuous seeks need a separate flag or always reset frame history. Optional helpers: bin width, frequency-to-bin, bin-to-frequency and first-frame predicate.
+
+The host block and spectral block are different objects. No spectral callback per host block guarantee: there can be zero, one or many. Around 10 ms control granularity is acceptable. Anti-zipper pitch interpolation belongs to the later algorithm, not this wrapper.
+
+## M1 - Native C++ milestones
+
+### M1.1 - Canonical transform (implemented)
+
+For real input of N samples, expose bins 0 through N/2 inclusive. Channel pair `2*c, 2*c+1` is real, imaginary. DC and Nyquist have separate real entries; force both imaginary endpoints to zero on forward and ignore invalid values on inverse. Negative frequencies are implicit. Use negative forward exponential, unscaled forward, 1/N inverse and phase in radians. Do not normalise magnitudes for display. Keep transform scaling, analysis window gain and overlap normalisation separate.
+
+JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyquist and factor of two, IPP CCS with inverse scaling, and FFTW R2C/C2R with explicit inverse scaling. Use `performRealOnlyForwardTransform(..., true)` with 2*N scratch floats and convert the interleaved positive bins to 64-byte aligned planes. Padding is not visible to `ProcessDataDyn`. Each adapter has one reusable time workspace: transform channels sequentially, retain all planes for T, consume each inverse before overwriting time scratch. Avoid sharing mutable plans between concurrent workers. Audit fallback locking and scratch allocation before promising real-time support on a new backend.
+
+`canonical-spectrum` checks orders 4-14 against a double DFT (all bins for small transforms, selected bins for larger), stereo layout, alignment, endpoints and reconstruction. `inverse-scaling` checks an independently constructed sine plus DC/Nyquist and invalid endpoint imaginary values. Round trip alone cannot catch mutually cancelling packing mistakes. Run these same focused cases on actual IPP, vDSP, FFTW and fallback configurations when available; verify the selected backend, not just the OS.
+
+### M1.2a - Inplace scheduling and identity
+
+1. Prepare plans, analysis and synthesis windows, per-channel input history, overlap accumulation and spectral storage off the audio thread. Validate order, hop, window coverage and channel limits. No locks, allocations or I/O on the render path.
+2. Define nominal hop `H = N * (1 - overlap)` with explicit rounding and bounds. Inplace consumes and produces equal hops. Enforce this rather than accumulating an unbounded input backlog. Keep fixed output hop first.
+3. For equal analysis/synthesis window shapes w, use `s[n] = w[n] / sum_k(w[n-kH]^2)` for fixed H. Reject zero coverage. Do not assume Hann plus arbitrary overlap automatically reconstructs unity.
+4. Buffer input before overwriting host samples. Chunk large host blocks so unread input cannot be overwritten. Process when enough samples exist (`>=`). Account for zero-padded frames that start before sample zero. Delay output by exactly N samples regardless of callback size. Drain with silence in tests.
+5. Keep logical read and synthesis positions separate. Accumulate each inverse window into a circular buffer at its synthesis origin. Only the next output hop is final; later samples need future overlap contributions. Clear consumed slots. Split vector operations at ring boundaries.
+6. Add focused tests for identity (including sample zero), impulse latency, sine/noise, mono/stereo isolation, a modifying processor, metadata with and without callback, reset and non-divisor host sizes including 1, 63, 512 and blocks larger than N. Compare renders across partitions.
+
+### M1.2b - Analysis and Synthesis
+
+- Analysis reads input history and invokes T at the normal cadence. Skip inverse and output accumulation entirely. Even if T modifies all bins, host samples must be bit-identical with zero added audio latency. Feature information still needs a window of input.
+- Synthesis skips forward FFT. Clear all planes before every callback, including frames after reset. T populates bins; perform inverse and overlap-add. Define startup phase and normalisation with a deterministic test oscillator. No stale spectra or host audio leakage.
+- Test both modes with variable block lengths, callback counts and reset. Verify silence from an empty synthesiser and no delayed dry path in Analysis.
+
+### M1.3 - ExternalData playback and independent hops
+
+- Source is read-only and RAM resident. Follow existing `ExternalData` ownership, replacement and data-access rules. Validate empty/missing sources, channel mapping, bounds, sample-rate mismatch and source lifetime. Do not copy the whole file per voice or retain invalid pointers. Start with a defined equal-rate policy if conversion is deferred.
+- Treat incoming host samples as output storage only. Read N source samples directly into the time workspace while multiplying by the window. No external-to-host copy and no redundant input ring. Handle negative/past-end positions by explicit padding, then add loop-split reads. Reset clears all queued output and phase history before a voice starts. Defer expensive priming until rendering so start parameters can be applied first.
+- Output demand drives processing. While the host needs samples, drain finalised output; when empty, generate a frame and commit the next synthesis hop. Advance the source once per spectral frame, never per host callback. With N=2048, H=512, input factor 0.75 and output factor 1, read origins advance 384 samples while each frame finalises 512. Eight 64-sample callbacks consume one hop after priming.
+- Accumulate positions in double precision. For equal sample rates `Ha = H * inputFactor`, `Hs = H * outputFactor`; speed is `Ha/Hs`. Round absolute origins, not independent hop increments. Report actual frame deltas. At 0.93, `Ha = 476.16`, giving displacements of 476 and 477 without cumulative drift. Input zero and reverse are useful experiments; musical quality is up to T. Require bounded, positive synthesis progress and valid window coverage.
+- Implement variable output hops separately if needed (M1.3b). Changing Hs invalidates fixed synthesis weights. Accumulate window products alongside audio, divide final samples by valid weights and clear both rings. Specify bounds to prevent infinite loops, gaps or unbounded work. Do not advertise arbitrary runtime output modulation before these tests pass.
+- Use synchronous preroll as a correctness reference. Anchor the first audible output to the requested position and include prior overlapping contributions. RAM removes the wait for input, not priming cost. Test impulse at start, unity reconstruction from sample zero, fractional progression over long renders, rapid retriggers, exact seeks, short files, loop wrap, freeze/reverse metadata and independence from host input/block size. Unequal hops alone are not pitch-preserving timestretching.
+
+## M2 - Native vector maths
+
+Add `Math.vcomplex2magphase(real, imag)` and `Math.vmagphase2complex(mag, phase)` first. Both modify two equal-length planes in place. Define zero magnitude, phase wrapping, aliasing and odd tail behaviour. Validate scalar reference and round trips at N/2+1 lengths. Then benchmark complex multiply/conjugate multiply, normalisation, energy, wrapped phase, hypot, atan2 and sincos as needed. Prefer complex-domain propagation where it avoids polar conversion. Optimise using Accelerate, IPP or SIMD only after parity tests.
+
+## M3 - SNEX integration
+
+Register `wrap::fft<T>` under `#include <wrap>`, `FFTInfo`, setters, accessors and vector functions. Follow existing wrapper forwarding and native callback patterns, including optional callback detection, typed and dynamic host blocks, wrapper lifetime and parameter forwarding. Validate `const FFTInfo&` and copying into a processor member. Check JIT, interpreter and exported C++ compatibility; check portable runtime registration before claiming portable support. Exercise through `SnexFFTTest`, including a compiled identity processor and a spectral edit with known output. Avoid exposing raw FFT plans or requiring explicit transform calls.
+
+## M4 - Research harness
+
+Inspect `tools/snex_compiler/Source/snex_CommandLine{Runner,Helpers}.cpp` and `snex_TestSignalGenerator.cpp`. The callback simulator supports block sizes, events, output, average and maximum profiling. Verify independent external audio injection and requested output duration; an in-place WAV input is not enough for player tests. Add per-callback statistics if needed. The examples directory and prebuilt CLI were not available during initial inspection; check again before use. Follow repository test permissions; the maintainer builds the compiler.
+
+Create reproducible renders and compare 32/64/128/512-sample callbacks, cold vs warm starts, simultaneous starts, maximum and high-percentile callback duration, steady CPU, RAM per source/voice and load time. At 48 kHz a 64-sample callback has 1.33 ms for the entire graph, not per voice. Measure spectral frame counts and first audible sample separately. Use release measurements for performance conclusions.
+
+## M5 and beyond - Timestretch research
+
+1. Establish level-matched references: bundled and current upstream Signalsmith, correctly primed Rubber Band R3 if licensed, and Elastique Pro renders when available. Commercial internals are proprietary; use listening results, not assumptions of algorithm parity.
+2. Implement a simple SNEX phase vocoder using actual input/output deltas. Verify unity reconstruction, pitch preservation, independent time and pitch, stereo phase stability, off-bin tones, dynamic changes and loop timing. Compare identity phase locking, phase-gradient reconstruction and complex prediction in interchangeable T processors.
+3. Prioritise whole-source offline transient and harmonic analysis. RAM allows non-causal lookahead. Investigate short 512/1024 and long 4096 windows with complementary masks and coherent delay/phase alignment; do not just sum two independently stretched outputs. Evaluate noise treatment, optional formants and bandlimited resampling. Scale window durations appropriately with sample rate.
+4. Build immutable per-source analysis and private, preallocated per-voice synthesis state. Cache starts, slices, loop boundaries and common beat offsets before full spectrograms. At 4096/512 a complex stereo float STFT costs about 8x decoded float audio (about 2.4 GB for 300 MB), while four initial frames cost about 128 KB per stereo source. Cache keys include source revision, position, channel, window, size and boundary policy. A mutable spectrum must not corrupt shared data. Analysis reuse does not supply missing synthesis history.
+5. Compare startup strategies below against full synchronous priming. Then integrate the proven engine into `core.stretch_player` and optionally the sampler, keeping MIDI, tempo and sample mapping outside the spectral core.
+
+### Startup and CPU experiments
+
+- First choice: immutable cached analysis and selected synthesis checkpoints. Cache rendered output or whole prewarmed voices only for predictable starts; pitch, speed, processor state and simultaneous retriggers complicate reuse. Always define cache-miss behaviour.
+- Distribute forward transform, callback, inverse and overlap work ahead of deadlines; stagger simultaneous voices without changing audible timing. T remains atomic. Budget extra output lookahead and never wait for a worker on the audio thread.
+- For detected attacks only, experiment with immediate high-quality resampled playback while preparing the sustain. Match pitch, source time and phase at handoff; avoid comb filtering and compensate protected attack duration to preserve beat sync. Not a general solution for sustained slices.
+- For cold arbitrary seeks, compare short initial FFTs against full-window state reconstruction. A 512-point window at 48 kHz has 93.75 Hz bin spacing. Changing order in place loses history; align separately prepared paths and measure the transition.
+- Listen blind to drums, cymbals, piano, vocals, guitar, low bass, sustained pads, dense mixes and wide stereo ambience. Measure pre-echo, attack spread, phase drift and timing. Test modest tempo shifts first, then 0.5x to 2x, extremes, pitch changes, retriggers and loop edits. No quality claim until measured.
+
+## Reading list
+
+- [Driedger and Mueller, A Review of Time-Scale Modification of Music Signals](https://audiolabs-erlangen.de/resources/MIR/PCD_AudioLabs/2016_DriedgerMueller_TSMOverview_AppliedSciences_ePrint.pdf) - OLA, WSOLA, phase vocoders and hybrids.
+- [Juillerat and Hirsbrunner, Adaptive Multiresolution Phase Vocoder](https://www.pitchtech.ch/Confs/ICASSP2017/0000716.pdf) - local time/frequency resolution.
+- [Driedger, Mueller and Ewert, Harmonic-Percussive Separation](https://www.audiolabs-erlangen.de/resources/2014-SPL-HPTSM) - listening examples and hybrid processing.
+- [Prusa and Holighaus, Phase Vocoder Done Right](https://arxiv.org/abs/2202.07382) - phase gradient integration.
+- [Karrer et al., PhaVoRIT](https://hci.rwth-aachen.de/publications/karrer2006a.pdf) - interactive processing and transients.
+- [Signalsmith design](https://signalsmith-audio.co.uk/writing/2023/stretch-design/) and [upstream code](https://github.com/Signalsmith-Audio/signalsmith-stretch) - phase prediction, seek and distributed work.
+- [Rubber Band API](https://breakfastquay.com/rubberband/code-doc/classRubberBand_1_1RubberBandStretcher.html) and [Elastique Pro Direct API](https://licensing.zplane.de/uploads/SDK/ELASTIQUE-PRO/V3/manual/elastique_pro_v3_sdk_directapi_documentation.pdf) - reference buffering, delay and prefill contracts.
