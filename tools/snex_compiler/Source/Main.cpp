@@ -42,15 +42,6 @@
 using namespace juce;
 using namespace hise;
 
-/** Big fat problems:
-
-- MIR function signature only being specialised on overload means that the resolver doesn't work with a single defined function
-- remove the entire Console class, fucks up the SNOB backend
-
-- throw scriptnode errors at channel mismatch, no frame availability, check all other scriptnode error types
-
-*/
-
 int shutdownMessageLoop(int errorCode)
 {
 	if (auto mm = MessageManager::getInstanceWithoutCreating())

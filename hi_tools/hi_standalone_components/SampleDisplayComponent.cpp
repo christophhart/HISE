@@ -2819,7 +2819,7 @@ hise::MultiChannelAudioBuffer::SampleReference::Ptr MultiChannelAudioBuffer::Dat
 
 	auto fis = new FileInputStream(f);
 
-	auto reader = afm.createReaderFor(std::unique_ptr<InputStream>(fis));
+	ScopedPointer<AudioFormatReader> reader = afm.createReaderFor(std::unique_ptr<InputStream>(fis));
 
 	if (reader != nullptr)
 	{
@@ -2830,6 +2830,8 @@ hise::MultiChannelAudioBuffer::SampleReference::Ptr MultiChannelAudioBuffer::Dat
 		lr->sampleRate = reader->sampleRate;
 		return lr;
 	}
+
+	reader = nullptr;
 
 	return new MultiChannelAudioBuffer::SampleReference(false, f.getFileName() + " can't be loaded");
 }

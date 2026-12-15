@@ -224,6 +224,7 @@ will break compatibility with older projects / presets because the tempo indexes
 
 #include "hi_tools/VectorMath.h"
 #include "hi_tools/MiscToolClasses.h"
+
 #include "hi_tools/SiTraNoConverter.h"
 
 #include "hi_tools/PathFactory.h"
@@ -238,6 +239,7 @@ will break compatibility with older projects / presets because the tempo indexes
 
 #include "hi_tools/PitchDetection.h"
 #include "hi_tools/VariantBuffer.h"
+#include "hi_tools/ValidatedJSON.h"
 #include "hi_tools/Tables.h"
 
 #include "hi_tools/ValueTreeHelpers.h"

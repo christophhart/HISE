@@ -1,4 +1,3 @@
-#include "snex_CommandLineRunner.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -32,6 +31,11 @@
 */
 
 
+namespace hise
+{
+
+}
+
 namespace snex {
 namespace cli {
 using namespace juce;
@@ -46,6 +50,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 	{
 	case Action::Help:
 		d.modeName = "--help";
+		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
 		d.modeDescription = "Prints this help";
 		break;
 	case Action::Version:
@@ -130,57 +135,119 @@ CommandLineRunner::OptionData::OptionData(Options o_, const String & a, const St
 	description(d)
 {}
 
+OptionData CommandLineRunner::OptionData::withCondition(bool condition, const String & customArgs, const String & customDescription) const
+{
+	if (condition)
+	{
+		auto copy = *this;
+		copy.description = customDescription;
+		if (customArgs.isNotEmpty())
+		{
+			if (customArgs.containsChar(':'))
+			{
+				copy.name = customArgs.upToFirstOccurrenceOf(":", false, false);
+				copy.args = customArgs.fromFirstOccurrenceOf(":", false, false);
+			}
+			else
+			{
+				copy.name = customArgs;
+				copy.args = {};
+			}
+		}
+
+		return copy;
+	}
+
+	return *this;
+}
+
 CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 {
 	switch (o)
 	{
 	case Options::Backend:
-		return { o, "--backend:{cpp|snob|jit|debug}", "The selected backend for the operation. Options are: `cpp|snob|jit|debug`." };
+		return { o, 
+			"--backend:{cpp|snob|jit|debug}", 
+			"The selected backend for the operation. Options are: `cpp|snob|jit|debug`." };
 	case Options::Function:
-		return { o, "--function:{functionId}", "The root function to call" };
+		return { o, 
+			"--function:{functionId}", 
+			"The root function to call" };
 	case Options::InputFile:
-		return { o, "--input:{filePath}", "The absolute or relative file path to the input file" };
+		return { o, 
+			"--input:{filePath}", 
+			"The absolute or relative file path to the input file" };
 	case Options::OutputFile:
-		if (a == Action::Process)
-			return OptionData(o, "--output:{wildcard|default}", "Writes the processed signal to a WAV file. No file is written unless this option is supplied.\n"
-				"    Use `--output:default` to enable output with the filename template `renders/{input}-{backend}-{sampleRate}Hz-{channels}ch-{blockSize}-{oversampling}x.wav`, or supply a custom template using the same placeholders.");
-		else if( a == Action::Create)
-			return OptionData(o, "--output:{filePath}", "The file path (either relative to CWD or an absolute path");
-		else
-			return OptionData(o, "--output:{filePath}", "The absolute or relative file path to the input file. If optional and ommitted, then it will be derived from the input file (`sibling.ext`).");
+		return OptionData(o, 
+			"--output:{filePath}", 
+			"The absolute or relative file path to the input file.If optional and ommitted, then it will be derived from\n"
+			"    the input file(`sibling.ext`).")
+			.withCondition(a == Action::Process, 
+				"--output:{wildcard|default}", 
+				"Writes the processed signal to a WAV file. No file is written unless this option is supplied.\n"
+				"    Use `--output:default` to enable output with the filename template\n"
+				"    `renders/{input}-{backend}-{sampleRate}Hz-{channels}ch-{blockSize}-{oversampling}x.wav`\n"
+				"    or supply a custom template using the same placeholders.")
+			.withCondition(a == Action::Create, {},
+				"The file path (either relative to CWD or an absolute path");
 	case Options::HisePath:
-		return { o, "--hisePath:{filePath}", "The directory path to the HISE source code" };
+		return { o, 
+			"--hisePath:{filePath}", 
+			"The directory path to the HISE source code" };
 	case Options::Arguments:
-		return { o, "--args:{a1,a2,a3}", "the arguments for the function call (up to 3, must be numeric values)." };
+		return { o, 
+			"--args:{a1,a2,a3}", 
+			"the arguments for the function call (up to 3, must be numeric values)." };
 	case Options::ChannelCount:
-		if( a == Action::Create)
-			return { o, "--channels:{mask}", "The channel mask for the callbacks. 1=mono, 2=stereo, 4=dynamic. Uses bitwise OR, so 5=dynamic+mono" };
-		else
-			return { o, "--channels:{C}", "The maximum amount of channels that the compiler is registering" };
+		return OptionData(o, 
+			"--channels:{C}", 
+			"The maximum amount of channels that the compiler is registering")
+			.withCondition(a == Action::Create, 
+				"--channels:{mask}", 
+				"The channel mask for the callbacks. 1=mono, 2=stereo, 4=dynamic. Uses bitwise OR, so 5=dynamic+mono");
 	case Options::Optimizations:
-		return { o, "--optimizations:{O1|O2|O3}", "An optimization preset.\n    O0=no optimizations\n    O1=moderate optimizations\n    O2/O3=full optimization including stripping of debug calls" };
+		return { o, 
+			"--optimizations:{O1|O2|O3}", 
+			"An optimization preset.\n"
+			"    O0=no optimizations\n"
+			"    O1=moderate optimizations\n"
+			"    O2/O3=full optimization including stripping of debug calls" };
 	case Options::BlockSize:
-		return { o, "--block-size:{1|16|512|fruity-loops}", "Sets the processing buffer size.\n    Use `1` for frame-based processing or 'fruity-loops` for a randomized buffer size within a [16, 400] range" };
+		return { o, 
+			"--block-size:{1|16|512|fruity-loops}", 
+			"Sets the processing buffer size.\n"
+			"    Use `1` for frame-based processing or 'fruity-loops` for a randomized buffer size within a [16, 400] range" };
 	case Options::RuntimeJavascript:
-		if( a == Action::Create)
-			return { o, "--js", "Also writes a metadata file as sibling next to the .snex output file containing a basic test setup" };
-		else
-			return { o, "--js:{filePath}", "The absolute or relative file path to the Javascript metadata file. If optional and ommitted, then it will be derived from the input file (`sibling.js`)." };
+		return OptionData(o, 
+			"--js:{filePath}", 
+			"The absolute or relative file path to the Javascript metadata file. If optional and ommitted,\n"
+			"    then it will be derived from the input file (`sibling.js`).")
+				.withCondition(a == Action::Create, "--js",
+					"Also writes a metadata file as sibling next to the .snex output file containing a basic test setup")
+				.withCondition(a == Action::Help, "--js",
+					"Print the metadata scheme description for the .js file");
 	case Options::Oversampling:
-		return { o, "--oversample:{1|2|4|8|16}", "adds an oversampling stage before processing the signal. The output is then downsampled again for comparability" };
+		return { o, 
+			"--oversample:{1|2|4|8|16}", 
+			"adds an oversampling stage before processing the signal. The output is then downsampled again for comparability"};
 	case Options::Polyphonic:
-		return { o, "--poly", "Enables polyphonic processing." };
+		return { o, 
+			"--poly", 
+			"Enables polyphonic processing." };
 	case Options::WrapNodeClass:
-		if (a == Action::Create)
-			return { o, "--wrap-node", "Creates a voice templated class `template int NV fileName {}` with all callbacks for polyphonic class instantiation" };
-		else
-			return { o, "--wrap-node", "Wraps a voice-templated node class definition into callable root functions." };
+		return OptionData(o, 
+			"--wrap-node", 
+			"Wraps a voice-templated node class definition into callable root functions.")
+			.withCondition(a == Action::Create, {}, 
+				"Creates a voice templated class `template int NV fileName {}` with all callbacks for\n"
+				"    polyphonic class instantiation.");
 	case Options::DumpMir:
 		return { o, "--dump-mir", "Prints the MIR text regenerated from the compiled .snob artifact." };
 	case Options::DumpAst:
 		return { o, "--dump-ast", "Prints the lowered AST stored in the compiled .snob artifact as XML." };
 	case Options::Profile:
-		return { o, "--profile", "Enables profiling of the function call / process callback including average & max runtime durations" };
+		return { o, "--profile", "Enables profiling of the function call / process callback including\n"
+			"    average & max runtime durations." };
 	case Options::Parameters:
 		return { o, "--parameters:{id1:value1,id1:value2}", "a comma-separated list of parameters. Will be used for the metadata generation & callback definition." };
 	case Options::WorkingDirectory:
@@ -338,15 +405,31 @@ int CommandLineRunner::printVersion()
 
 int CommandLineRunner::printHelp()
 {
+	String nl = "\n";
 	String id = "snex-compiler";
 	String description = "A command line utility for compiling & testing SNEX code";
+
+	if (hasOption(Options::RuntimeJavascript))
+	{
+		String msg;
+		msg << id << nl;
+		msg << description << nl << nl;
+		msg << "// Javascript Metadata scheme" << nl;
+
+		for (auto m : StockJavascriptRuntimeCallable::registerMetadataScheme())
+		{
+			msg << m.toHelpString() << nl;
+		}
+
+		logMessage(msg);
+
+		return 0;
+	}
 
 	std::vector<ModeData> allModes;
 
 	for (int i = 0; i < (int)Action::numActions; i++)
 		allModes.push_back(getHelp((Action)i));
-
-	
 
 	auto argMode2String = [](ArgMode am)
 	{
@@ -397,10 +480,20 @@ int CommandLineRunner::printHelp()
 	else
 	{
 		String msg;
-		String nl = "\n";
+		
 
 		msg << id << " - " << description << nl;
-		msg << "Available actions: " << nl;
+		msg <<       
+		"Available actions ----------------------------------------------------------------------------" << nl;
+
+		for (auto m : allModes)
+		{
+			if(m.modeName.isNotEmpty())
+				msg << " snex_compiler " << m.modeName << " [OPTIONS]" << nl;
+		}
+
+		msg << nl << 
+		"Command Reference -----------------------------------------------------------------------------" << nl;
 
 		for (auto m : allModes)
 		{
@@ -455,6 +548,9 @@ int CommandLineRunner::printHelp()
 						printOption(o.first, o.second);
 				}
 			}
+
+			msg << nl << 
+			"-------------------------------------------------------------------------------------------" << nl;
 		}
 
 		std::cout << msg;
@@ -778,6 +874,22 @@ int CommandLineRunner::performProcess()
 		
 		try
 		{
+			ExternalData::forEachType([&](ExternalData::DataType dt)
+			{
+				int numObjects = cb->getNumDataObjects(dt);
+
+				for (int i = 0; i < numObjects; i++)
+				{
+					auto absoluteIndex = cb->getAbsoluteIndex(dt, i);
+					auto obj = cb->getComplexBaseType(dt, i);
+					ExternalData ed(obj, absoluteIndex);
+
+					hise::SimpleReadWriteLock::ScopedWriteLock sl(obj->getDataLock());
+
+					node.getWrappedObject().setExternalData(ed, i);
+				}
+			});
+
 			node.prepare(ps);
 		}
 		catch (scriptnode::Error e)
@@ -963,98 +1075,6 @@ int CommandLineRunner::create()
 
 	auto createJs = hasOption(Options::RuntimeJavascript);
 
-	if (createJs)
-	{
-		// This file is executable JavaScript, not JSON. Keep the examples valid for
-		// the stock JavascriptEngine and document optional fields without enabling them.
-		String js = R"JS(// SNEX CLI fixture for the sibling .snex file.
-// Use: snex_compiler process --input:<file.snex> --js:<file.js> --output:default
-// The JS fixture is loaded by `run` and `process`; `process` needs TestSignal.
-// See tools/snex_compiler/examples/Readme.md for the full Signal helper reference.
-
-// TestSignal.sampleRate: sample rate in Hz for generated audio and prepare().
-// TestSignal.data: one array or VariantBuffer per channel, all the same length.
-// TestSignal.file: optional audio path relative to this JS file. When nonempty,
-//                  the file supplies the audio and sample rate instead of data.
-// Signal.* helpers return mono VariantBuffers. Lengths, times and positions
-// are in samples; frequencies are in Hz and oscillator phase is in radians.
-// silence(length): zeroes; impulse(length, position, amplitude): one sample.
-// step(length, position, amplitude): zero, then a constant level.
-// sine/saw/square(length, frequency, amplitude, phase, sampleRate): oscillators;
-//   saw and square are naive (not anti-aliased).
-// noise(length, seed, amplitude): deterministic noise for an integer seed.
-// sweep(length, startHz, endHz, amplitude, sampleRate): logarithmic sweep.
-// decay(length, time, slope): power decay to zero; slope 1 is linear.
-// ramp(length, startTime, stopTime, startGain, stopGain): linear gain ramp.
-// delay(input, delaySamples): zero-padded shift, truncated to input length.
-// sum(a, b) / multiply(a, b): combine equal-length buffers into a new buffer.
-var sampleRate = 44100;
-var length = 2048;
-var channel = Signal.sine(length, 440, 0.25, 0, sampleRate);
-var TestSignal = {
-    sampleRate: sampleRate,
-    data: [channel)JS";
-
-		const bool useStereo = (channelMask & CM::StereoMask) != 0 || (channelMask & CM::DynamicMask) != 0;
-		if (useStereo)
-			js << ", channel";
-
-		js << R"JS(],
-    // file: "input.wav" // Uncomment to load audio instead of data.
-};
-
-// Events: optional events during `process`, sorted by Timestamp (sample index).
-// A Parameter event calls the parameter setter at zero-based Index with Value.
-// A HISE event uses Type (eg. "NoteOn" or "NoteOff"), Timestamp, and optional
-// Channel (default 1), Number (default 64), Value (default 127), EventId and
-// Ignored. Number is the MIDI note; Value is its velocity.
-var Events = [)JS";
-
-		for (size_t i = 0; i < parameters.size(); ++i)
-		{
-			if (i != 0)
-				js << ",";
-
-			js << "\n    { Type: \"Parameter\", Index: " << String((int)i)
-			   << ", Value: " << String(parameters[i].defaultValue)
-			   << ", Timestamp: 0 }";
-		}
-
-		js << R"JS(
-];
-// Example HISE event: Events.push({ Type: "NoteOn", Timestamp: 0, Channel: 1,
-//                                   Number: 60, Value: 100 });
-
-// Tests: optional names for SNEX Console.expect(condition, testId) and
-// Console.expectEquals(actual, expected, testId). The testId indexes this array;
-// it can also name an entry in the SNEX unit_tests enum. Disable the debug-call
-// stripping optimizations when testing Console assertions.
-var Tests = [];
-
-// RuntimeCallables: optional JS methods callable from SNEX by Class.method().
-// Each method has a SNEX signature, a JS callback, and optional realtimeSafe
-// (defaults to true). Keep audio-thread callbacks allocation-free and fast.
-// Uncomment and adapt the example when the SNEX source calls Helpers.identity().
-var RuntimeCallables = {
-    // Helpers: {
-    //     identity: {
-    //         signature: "double(double)", // Return type and argument types.
-    //         callback: function(value) { return value; },
-    //         realtimeSafe: true
-    //     }
-    // }
-};
-)JS";
-
-		if (!jsFile.replaceWithText(js))
-		{
-			logError("Can't write metadata file " + jsFile.getFullPathName());
-			return 1;
-		}
-
-		logMessage("Created metadata file " + jsFile.getFullPathName());
-	}
-
 	String msg;
 
 	if (wrap)
@@ -1119,11 +1139,8 @@ var RuntimeCallables = {
 		b.addParameter(pData.getId(), "// default: " + String(pData.defaultValue));
 	}
 
-	auto pxml = parameterTree.createXml()->createDocument("");
+	
 
-	logMessage("Parameter XML:\n" + pxml);
-	
-	
 	scriptnode::StaticNodeProperties defaultValues;
 
 	b.addInitCode("SNEX_NODE(" + String(f.getFileNameWithoutExtension() + ");"));
@@ -1148,15 +1165,37 @@ var RuntimeCallables = {
 
 	auto cp = b.makeCodeProvider();
 	auto s = cp->getContent(bl.uri);
-	b.logMessage("SNEX Code:\n" + s.second);
-
 	auto cd = makeCreateData(f);
 
 	SnexSession::Ptr validator = new SnexSession(cd, std::move(cp));
 	validator->setUseInterpreter(true);
 	validator->finaliseRuntimeCallables();
 
-	jassert(validator->getLastCompileResult().wasOk());
+	if (validator->getLastCompileResult().wasOk())
+	{
+		f.replaceWithText(s.second);
+		b.logMessage("Created SNEX file " + parameterFile.getFullPathName());
+		
+		auto pxml = parameterTree.createXml()->createDocument("");
+		parameterFile.replaceWithText(pxml);
+		b.logMessage("Created Parameter XML file " + parameterFile.getFullPathName());
+
+		if (createJs)
+		{
+			String jsContent;
+
+			for (auto mt : StockJavascriptRuntimeCallable::registerMetadataScheme())
+			{
+				jsContent << mt.toHelpString() << "\n";
+			}
+
+			jsFile.replaceWithText(jsContent);
+			logMessage("Created JS metadata file " + jsFile.getFullPathName());
+		}
+
+		
+		
+	}
 
 	SnexCallableObjectNode n;
 	n.setObject(validator.get());
@@ -1167,6 +1206,17 @@ var RuntimeCallables = {
 	jassert(properties.channelMaskFromDefinedCallbacks == channelMask);
 
 	logMessage("Node properties:\n" + JSON::toString(properties.toJSON()));
+
+	auto cwd = getFile("");
+
+	String runCommand;
+	runCommand << "Process with command:\n";
+	runCommand << "snex_compiler process --input:" << f.getRelativePathFrom(cwd);
+	
+	if (hasOption(Options::WrapNodeClass))
+		runCommand << "--wrap-node [--poly]";
+
+	logMessage(runCommand);
 
 	return 0;
 }

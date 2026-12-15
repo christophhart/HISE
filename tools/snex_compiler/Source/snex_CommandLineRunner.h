@@ -43,13 +43,13 @@ struct CommandLineRunner : public UriErrorLogger,
 	enum class Action
 	{
 		Unknown,
-		Create,
 		Help,
 		Version,
+		Create,
 		Validate,
 		Compile,
-		Run,
 		Process,
+		Run,
 		Debug,
 		Lsp,
 		numActions
@@ -105,6 +105,8 @@ struct CommandLineRunner : public UriErrorLogger,
 		OptionData();;
 		OptionData(Options o_, const String& a, const String& d);
 
+		OptionData withCondition(bool condition, const String& customArgs, const String& customDescription) const;
+
 		Options o;
 		String name;
 		String args;
@@ -123,7 +125,6 @@ struct CommandLineRunner : public UriErrorLogger,
 	File getFile(const String& path) const;
 
 	int parse(const StringArray& cliArgs);
-
 	int perform();
 
 private:
@@ -139,30 +140,21 @@ private:
 	int performProcess();
 	int validate();
 	int validateInternal(const File& f);
-	
 	int create();
 
 	SnexCallableObjectBase::CreateData makeCreateData(const File& f);
-
 	File getProcessOutputFile(PrepareSpecs ps, const String& wildcard) const;
-
 	std::vector<scriptnode::parameter::pod> getParameterList(const File& snexFile) const;
-
 	std::unique_ptr<CommandLineSession> createCompiler();
 	std::unique_ptr<MetadataProviderBase> createMetadataProvider();
 	bool hasOption(Options o) const;
 	File getFileFromOption(Options o) const;
-
 	File getFileWithFallbackFromInputFile(Options o, const String& fileExtension) const;
 	int getChannelCount() const;
-
 	Identifier getBackend() const;
 	bool isDebugBackend() const;
-
 	String getOption(Options o, const String& defaultValue = String()) const;
-
 	std::map<int, String> getTestNamesFromEnum() const;;
-
 	StringArray getOptimizations() const;
 
 	int errorCode = 0;

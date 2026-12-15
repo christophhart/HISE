@@ -67,6 +67,7 @@
 #include "hi_tools/SiTraNoConverter.cpp"
 #include "hi_tools/VectorMath.cpp"
 #include "hi_tools/MiscToolClasses.cpp"
+#include "hi_tools/ValidatedJSON.cpp"
 
 #if HI_RUN_UNIT_TESTS
 #include "hi_tools/FuzzySearcherTests.cpp"
