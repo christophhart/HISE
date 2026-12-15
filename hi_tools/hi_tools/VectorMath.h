@@ -247,9 +247,17 @@ private:
 			return Backend::Juce;
 		// Scalar won squared magnitude, division and square root.
 #elif JUCE_WINDOWS && JUCE_INTEL && JUCE_64BIT
-		// i9-9900K Release: IPP wins both directions at typical FFT sizes.
-		if constexpr (O == Operation::ComplexToMagPhase || O == Operation::MagPhaseToComplex)
+		// i9-9900K Release: use the measured non-IPP candidates when IPP is absent.
+		if constexpr (O == Operation::ComplexToMagPhase || O == Operation::MagPhaseToComplex
+		              || O == Operation::ComplexMagnitudeSquared || O == Operation::Atan2
+		              || O == Operation::SinCos || O == Operation::Energy || O == Operation::Dot)
 			return isAvailable<O, Backend::VendorLibrary>() ? Backend::VendorLibrary : Backend::XSIMD;
+		if constexpr (O == Operation::AddMultiply || O == Operation::AddMultiplyScalar)
+			return isAvailable<O, Backend::VendorLibrary>() ? Backend::VendorLibrary : Backend::Scalar;
+		if constexpr (O == Operation::ComplexMultiply || O == Operation::ComplexMultiplyConjugate
+		              || O == Operation::ComplexNormalise || O == Operation::Hypot || O == Operation::WrapPhase)
+			return Backend::XSIMD;
+		// Scalar and XSIMD tied for division and square root at typical FFT sizes.
 #endif
 		return Backend::Scalar;
 	}

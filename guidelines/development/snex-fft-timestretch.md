@@ -28,7 +28,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M2.3 (`a77a53eb4`): native phase and trigonometric operations. Focused `m2-real-parity` passed on macOS Debug.
 - M2.4 (`1b25d1e35`): native division, square root and multiply-add. Extended `m2-real-parity` passed on macOS Debug.
 - M2.5 (`ebd0e84c9`): native energy and dot product plus combined M2.2-M2.5 parity and profiling. All 22 focused macOS Debug cases passed. The separate `--solo:m2` smoke run passed three cases and emitted 246 timings.
-- M2.6a: Apple M1 Release parity and profiling passed. Selected Apple Silicon macOS defaults for all 14 methods. All 22 focused Debug cases passed with the new defaults. **Next: Windows x64 Release parity and profiling.**
+- M2.6a (`7d3eb4e49`): Apple M1 Release parity and profiling passed. Selected Apple Silicon macOS defaults for all 14 methods. All 22 focused Debug cases passed with the new defaults.
+- M2.6b: Windows build fixes and playground static IPP configuration (`7f870503f`), maintainer-confirmed i9-9900K Release parity and profiling, and Windows x64 defaults with and without IPP. **M2 complete. Next: M3, SNEX integration.**
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -239,7 +240,7 @@ Rebuild the Release playground and run once on each machine (`python` instead of
 python3 tools/snex_playground/buildandtest.py --test-release --no-cdb --test:snex_fft_tests --solo:m2
 ```
 
-The substring filter selects `m2-complex-parity`, `m2-real-parity` and `m2-profile`. Check for three passing results, the Release label and the expected CPU. This covers all 14 pending methods at the six M2.1 lengths, not the already selected conversions. Expect 246 CSV rows on default macOS and 258 with Windows IPP (two extra JUCE vs IPP comparisons). Each frame's reduction output is stored and consumed after timing. Use the complete measurements to set `preferredBackend` per operation and platform. Unmeasured platforms retain Scalar for these 14 operations. Do not select defaults from Debug measurements.
+The substring filter selects `m2-complex-parity`, `m2-real-parity` and `m2-profile`. Check for three passing results, the Release label and the expected CPU. This covers all 14 M2.2-M2.5 methods at the six M2.1 lengths, not the already selected conversions. Expect 246 CSV rows on default macOS and 258 with Windows IPP (two extra JUCE vs IPP comparisons). Each frame's reduction output is stored and consumed after timing. Use the complete measurements to set `preferredBackend` per operation and platform. Unmeasured platforms retain Scalar for these 14 operations. Do not select defaults from Debug measurements.
 
 #### M2.6a - Apple M1 Release
 
@@ -263,6 +264,29 @@ Median ns/bin at 1025 bins (2048-point FFT). Selection considers all six measure
 | vdot | 0.886 | 0.093 | 0.093 | XSIMD |
 
 XSIMD and Scalar are nearly tied for complex products; XSIMD leads at 17, 129 and 8193 bins for both. XSIMD matches or beats Accelerate at every dot-product length. Both JUCE accumulators win from 513 bins up. Accelerate wins standalone atan2, sincos and energy from 129 bins up. Keep the separately benchmarked M2.1 conversion choices unchanged.
+
+#### M2.6b - Windows Intel Core i9-9900K Release
+
+Median ns/bin at 1025 bins. Both choices use measurements from the same IPP-enabled build. The non-IPP column selects among the other explicitly tested candidates, not a separate non-IPP build.
+
+| Method | Scalar | XSIMD | JUCE | IPP | Best with IPP | Without IPP |
+|---|---:|---:|---:|---:|---|---|
+| vcmul | 0.302 | 0.299 | - | 0.409 | XSIMD | XSIMD |
+| vcmulconj | 0.312 | 0.312 | - | 0.409 | XSIMD | XSIMD |
+| vcnormalise | 3.109 | 0.604 | - | 1.976 | XSIMD | XSIMD |
+| vcmagsq | 0.201 | 0.186 | - | 0.173 | IPP | XSIMD |
+| vatan2 | 22.008 | 3.078 | - | 1.111 | IPP | XSIMD |
+| vhypot | 3.292 | 0.403 | - | 1.325 | XSIMD | XSIMD |
+| vsincos | 12.740 | 2.867 | - | 0.897 | IPP | XSIMD |
+| vwrapphase | 23.141 | 0.963 | - | - | XSIMD | XSIMD |
+| vdiv | 0.161 | 0.161 | - | 0.179 | Scalar | Scalar |
+| vsqrt | 0.161 | 0.161 | - | 0.173 | Scalar | Scalar |
+| vaddmul | 0.201 | 0.205 | 0.205 | 0.176 | IPP | Scalar |
+| vaddmuls | 0.129 | 0.132 | 0.129 | 0.098 | IPP | Scalar |
+| venergy | 0.850 | 0.110 | - | 0.069 | IPP | XSIMD |
+| vdot | 0.853 | 0.129 | - | 0.091 | IPP | XSIMD |
+
+XSIMD wins normalisation and hypot at all six sizes. Keep both complex products on XSIMD: they are close to Scalar at typical sizes and beat IPP throughout. Scalar and XSIMD tie for division and square root at 513, 1025 and 2049 bins. IPP wins both reductions and both trigonometric functions at every length. IPP wins squared magnitude and scalar multiply-add from 129 bins up, and vector multiply-add throughout. No runtime size thresholds. The conversion choices from M2.1 remain unchanged.
 
 ## M3 - SNEX integration
 
