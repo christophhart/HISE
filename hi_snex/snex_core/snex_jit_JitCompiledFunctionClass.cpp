@@ -67,7 +67,7 @@ Result FunctionCollectionBase::initialiseNativeRoots(const Array<NativeRoot>& ro
 	{
 		for (const auto& root : roots)
 		{
-			auto storage = getRootStorage(root.id);
+			auto storage = getNativeRootStorage(root.id);
 			if (storage.address == nullptr || root.offset > storage.size || root.size > storage.size - root.offset)
 				throw String("Invalid storage for native root " + root.id.toString());
 

@@ -830,7 +830,7 @@ size_t Engine::getMainObjectSize() const
 	return rootScope->getDataSize();
 }
 
-jit::FunctionCollectionBase::RootStorage Engine::getRootStorage(const Identifier& id) const
+jit::FunctionCollectionBase::RootStorage Engine::getNativeRootStorage(const Identifier& id) const
 {
 	if (auto entry = rootScope->find(id))
 		return { getVariablePtr(id), entry->size, entry->symbol.typeInfo.toStringWithoutAlias() };

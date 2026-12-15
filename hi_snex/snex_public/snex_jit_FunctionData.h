@@ -570,6 +570,8 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 protected:
 
 	static NamespacedIdentifier getMainId();
+	// Native placement needs local storage even when the backend cannot lend its roots.
+	virtual RootStorage getNativeRootStorage(const Identifier& id) const { return getRootStorage(id); }
 	void destroyNativeRoots();
 
 private:
