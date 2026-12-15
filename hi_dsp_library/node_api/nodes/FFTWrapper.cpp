@@ -217,6 +217,7 @@ void PlayerProcessor::resetEngine(bool reconfiguring)
 	Processor::resetEngine();
 	if (!reconfiguring)
 	{
+		loop = {};
 		position = 0.0;
 		resetSelection();
 	}
@@ -230,6 +231,7 @@ void PlayerProcessor::clearPlayback()
 		resetChild();
 	}
 	position = 0.0;
+	loop = {};
 }
 
 void PlayerProcessor::startNote(const HiseEvent& e)
@@ -243,12 +245,35 @@ bool PlayerProcessor::preparePlayback()
 	if (!hasSample())
 		return false;
 
-	if (const auto target = pendingPosition.exchange(-1.0); target >= 0.0)
+	juce::Range<int> requested;
+	if (loopEnabled.load())
 	{
+		const int start = sample.loopRange[0], end = sample.loopRange[1];
+		requested = start >= 0 && end > start && end <= getSampleLength()
+			? juce::Range<int>(start, end) : juce::Range<int>(0, getSampleLength());
+	}
+
+	const auto target = pendingPosition.exchange(-1.0);
+	if (target >= 0.0 || requested != loop)
+	{
+		// Pending overlap was read with the old boundary policy. Restart from the
+		// audible cursor, not the next analysis origin or a previous loop cycle.
+		const double cursor = target >= 0.0 ? std::round(target * getSampleLength()) : mapPosition(position);
 		clearPlayback();
-		position = std::round(target * getSampleLength());
+		loop = requested;
+		wrapBeforeStart = cursor >= loop.getStart();
+		position = mapPosition(cursor);
 	}
 	return true;
+}
+
+double PlayerProcessor::mapPosition(double value) const noexcept
+{
+	if (loop.isEmpty() || (value < loop.getEnd() && (!wrapBeforeStart || value >= loop.getStart())))
+		return value;
+
+	const double offset = std::fmod(value - loop.getStart(), (double)loop.getLength());
+	return loop.getStart() + (offset < 0.0 ? offset + loop.getLength() : offset);
 }
 
 void PlayerProcessor::resetSelection()
@@ -296,22 +321,32 @@ void PlayerProcessor::readSampleWindow(int channel)
 	const int n = info.fftSize;
 	const int length = getSampleLength();
 	auto* dst = transform.time();
-	if (info.inputPosition >= length || info.inputPosition <= -n)
+	const double origin = mapPosition(info.inputPosition);
+	if (origin >= length || origin <= -n)
 	{
 		FloatVectorOperations::clear(dst, n);
 		return;
 	}
 
-	const int start = (int)info.inputPosition;
-	const int padding = jmax(0, -start);
-	const int offset = jmax(0, start);
-	const int count = jmin(n - padding, length - offset);
-	const auto* src = sample.data[channel].begin() + offset;
-	if (padding > 0)
-		FloatVectorOperations::clear(dst, padding);
-	FloatVectorOperations::multiply(dst + padding, src, analysis.getData() + padding, count);
-	if (padding + count < n)
-		FloatVectorOperations::clear(dst + padding + count, n - padding - count);
+	const auto* src = sample.data[channel].begin();
+	const int end = loop.isEmpty() ? length : loop.getEnd();
+	int offset = jmax(0, (int)origin);
+	int written = jmax(0, -(int)origin);
+	if (written > 0)
+		FloatVectorOperations::clear(dst, written);
+
+	// A short loop can repeat several times within a single analysis window.
+	while (written < n)
+	{
+		const int count = jmin(n - written, end - offset);
+		FloatVectorOperations::multiply(dst + written, src + offset, analysis.getData() + written, count);
+		written += count;
+		if (loop.isEmpty())
+			break;
+		offset = loop.getStart();
+	}
+	if (written < n)
+		FloatVectorOperations::clear(dst + written, n - written);
 }
 
 void Processor::resetEngine(bool)
@@ -426,6 +461,10 @@ void PlayerProcessor::beginFrame()
 	                                        : std::round(inputOrigin);
 	info.inputDelta = info.frameIndex == 0 ? 0.0 : origin - info.inputPosition;
 	info.inputPosition = origin;
+
+	// A direction change after the attack stays inside the sustain loop.
+	if (!loop.isEmpty() && primingFrames == 0 && inputClock.step < 0.0 && inputOrigin >= loop.getStart())
+		wrapBeforeStart = true;
 
 	for (int c = 0; c < channels; ++c)
 	{

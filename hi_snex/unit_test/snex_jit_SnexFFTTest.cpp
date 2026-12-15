@@ -121,7 +121,7 @@ void SnexFFTTest::testExternalFile()
 	check(1, 67);
 	scriptnode::ParameterDataList params;
 	node.createParameters(params);
-	expectEquals(params.size(), 7);
+	expectEquals(params.size(), 8);
 	expectEquals(params[4].info.getId(), juce::String("Position"));
 	const int rendered = node.getWrappedObject().frames;
 	params.getReference(4).callback.call(0.5);
@@ -334,6 +334,88 @@ void SnexFFTTest::testOutputHops()
 	expectEquals(generator.previous.frameIndex, 31 + 199);
 	for (float x : samples)
 		expectWithinAbsoluteError<float>(x, 0.375f, 2.0e-6f);
+}
+
+/** Setup: A stereo file with a three-sample intro and a five-sample loop, shorter than a hop.
+ *  Scenario: Render across wraps, disable with overlap queued, seek, reverse, then loop a whole file.
+ *  Expected: Exact sample order, wrapped audible cursor and continuous FFT frame metadata.
+ */
+void SnexFFTTest::testLoopPlayback()
+{
+	if (!shouldRunTest("loop-playback"))
+		return;
+
+	struct Probe
+	{
+		Types::FFTInfo info;
+		void setFFTInfo(const Types::FFTInfo& frame) { info = frame; }
+		void process(Types::ProcessDataDyn&) {}
+	};
+	hise::MultiChannelAudioBuffer source;
+	juce::AudioBuffer<float> audio(2, 16);
+	for (int i = 0; i < 16; ++i)
+	{
+		audio.setSample(0, i, (i + 1) / 16.0f);
+		audio.setSample(1, i, (16 - i) / 16.0f);
+	}
+	source.loadBuffer(audio, 48000.0, { 3, 8 });
+	scriptnode::wrap::fft_player<FFTTestNode<Probe>> player;
+	{
+		hise::SimpleReadWriteLock::ScopedWriteLock write(source.getDataLock());
+		player.setExternalData(ExternalData(&source, 0), 0);
+	}
+	player.setFFTSize(decltype(player)::FFTSize::S64);
+	player.prepare({ 48000.0, 257, 2 });
+	scriptnode::ParameterDataList params;
+	player.createParameters(params);
+	auto& enabled = params.getReference(7);
+	expect(enabled.info.getId() == "LoopEnabled" && enabled.info.defaultValue == 0);
+	enabled.callback.call(1.0);
+	auto check = [&](int start, int count, int first, int end)
+	{
+		juce::AudioBuffer<float> out(2, count);
+		out.clear();
+		Types::ProcessData<2> data(out.getArrayOfWritePointers(), count);
+		player.process(data);
+		for (int i = 0; i < count; ++i)
+		{
+			int index = start + i;
+			if (end > first && index >= end)
+				index = first + (index - first) % (end - first);
+			for (int c = 0; c < 2; ++c)
+			{
+				const float expected = index < 16 ? audio.getSample(c, index) : 0.0f;
+				expectWithinAbsoluteError<float>(out.getSample(c, i), expected, 2.0e-6f);
+			}
+		}
+	};
+	check(0, 1, 3, 8);
+	check(1, 257, 3, 8);
+	const auto& frame = player.getWrappedObject().info;
+	expect(frame.inputPosition == 256 && frame.inputDelta == 16);
+	expectEquals(player.getPosition(), 3.0 / 16.0);
+	player.setLoopEnabled(0.0);
+	check(3, 19, 0, 0);
+	player.setParameter<7>(1.0);
+	player.setPosition(7.0 / 16.0);
+	check(7, 33, 3, 8);
+	// Reverse moves window origins, not samples within a window. Isolate each
+	// frame so the expected signal does not include overlapping neighbours.
+	player.setWindowType(0);
+	player.setOverlap(0.0);
+	player.setInputHopSize(-1.0);
+	player.setPosition(4.0 / 16.0);
+	check(4, 64, 3, 8);
+	expectEquals(player.getPosition(), 5.0 / 16.0);
+	check(5, 64, 3, 8);
+	expectEquals(frame.inputDelta, -64.0);
+	player.setInputHopSize(1.0);
+	player.getCurrentSample().setLoopRange({});
+	player.setPosition(0.0);
+	check(0, 129, 0, 16);
+	player.getCurrentSample().setLoopRange({ 6, 7 });
+	player.setPosition(6.0 / 16.0);
+	check(6, 33, 6, 7);
 }
 
 /** Setup: Two voices share XYZ items with differing lengths, channel counts, roots and rates.
@@ -571,7 +653,7 @@ void SnexFFTTest::testWrapperAccess()
 	forwarded.call(0.625);
 	expectEquals(node.getWrappedObject().gain, 0.625f);
 	scriptnode::wrap::fft_player<FFTTestGain> player;
-	player.setParameter<7>(0.375);
+	player.setParameter<8>(0.375);
 	expectEquals(player.getWrappedObject().gain, 0.375f);
 	scriptnode::wrap::fft_synthesiser<FFTTestGain> synth;
 	synth.setParameter<5>(0.875);

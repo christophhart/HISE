@@ -21,6 +21,7 @@ public:
 		testExternalFile();
 		testInputHops();
 		testOutputHops();
+		testLoopPlayback();
 		testXYZSelection();
 	}
 
@@ -39,6 +40,7 @@ private:
 	void testExternalFile();
 	void testInputHops();
 	void testOutputHops();
+	void testLoopPlayback();
 	void testXYZSelection();
 };
 }

@@ -254,7 +254,7 @@ struct PlayerProcessor : public Processor, public scriptnode::data::base
 
 		const auto target = pendingPosition.load();
 		const auto length = getSampleLength();
-		const auto cursor = target >= 0.0 ? std::round(target * length) : position;
+		const auto cursor = target >= 0.0 ? std::round(target * length) : mapPosition(position);
 		return juce::jlimit(0.0, 1.0, cursor / length);
 	}
 
@@ -267,6 +267,11 @@ struct PlayerProcessor : public Processor, public scriptnode::data::base
 		if (std::isfinite(factor))
 			inputFactor.store(juce::jlimit(-4.0, 4.0, factor));
 	}
+
+	/** Enables looping over the selected sample's [start, end) range, or the whole
+		file if no valid range is set. Off by default. Changes take effect next block.
+	*/
+	void setLoopEnabled(double enabled) { loopEnabled.store(enabled >= 0.5); }
 
 	/** Requests a normalised seek on the next render (0 = start, 1 = end). */
 	void setPosition(double value)
@@ -289,7 +294,11 @@ private:
 	void selectSample(const HiseEvent& e);
 	void resetSelection();
 	void clearPlayback();
+	double mapPosition(double value) const noexcept;
 	void readSampleWindow(int channel);
+	std::atomic<bool> loopEnabled { false };
+	juce::Range<int> loop;
+	bool wrapBeforeStart = false;
 	std::atomic<double> pendingPosition { -1.0 }, inputFactor { 1.0 };
 	HopClock inputClock;
 	double inputOrigin = 0.0;
@@ -335,9 +344,10 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 	enum class Parameters
 	{
 		FFTSize, WindowType, Overlap, DataFormat, Position, InputHopSize,
-		OutputHopSize = Mode == ProcessingMode::ExternalData ? 6 : 4
+		OutputHopSize = Mode == ProcessingMode::ExternalData ? 6 : 4, LoopEnabled = 7
 	};
-	static constexpr int childOffset = (int)Parameters::OutputHopSize + (hasOutputHop ? 1 : 0);
+	static constexpr int childOffset = Mode == ProcessingMode::ExternalData ? (int)Parameters::LoopEnabled + 1
+		: (int)Parameters::OutputHopSize + (hasOutputHop ? 1 : 0);
 
 	/** Sets the synthesis hop factor (0.25 to 4, default 1) on players and synthesisers.
 		The effective step is bounded by one sample and the window's usable coverage.
@@ -361,7 +371,9 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 			this->setPosition(value);
 		else if constexpr (hasOutputHop && P == (int)Parameters::OutputHopSize)
 			setOutputHopSize(value);
-		else if constexpr (P < childOffset) this->setInputHopSize(value);
+		else if constexpr (Mode == ProcessingMode::ExternalData && P == (int)Parameters::InputHopSize)
+			this->setInputHopSize(value);
+		else if constexpr (P < childOffset) this->setLoopEnabled(value);
 		else
 		{
 			using Target = typename T::ObjectType;
@@ -422,6 +434,15 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 			outputHop.setParameterCallbackWithIndex<fft_base, (int)Parameters::OutputHopSize>(this);
 			outputHop.setDefaultValue(1.0);
 			list.add(outputHop);
+		}
+
+		if constexpr (Mode == ProcessingMode::ExternalData)
+		{
+			parameter::data enabled("LoopEnabled");
+			enabled.setParameterCallbackWithIndex<fft_base, (int)Parameters::LoopEnabled>(this);
+			enabled.setParameterValueNames({ "Off", "On" });
+			enabled.setDefaultValue(0);
+			list.add(enabled);
 		}
 
 		if constexpr (prototypes::check::createParameters<T>::value)

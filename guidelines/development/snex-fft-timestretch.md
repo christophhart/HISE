@@ -15,7 +15,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - R3 (`bcbaa23f7`): four spectral formats, with native in-place conversions in `FFTHelpers`. All 12 focused tests passed.
 - R4: wrapper and child parameters, synchronous structural edits and nonblocking render fallback. The focused macOS Debug suite passed 13 cases.
 - M1.3b.1 (`54923156a`): player input hops implemented, 14 focused tests passed.
-- M1.3b.2: variable output hops and dynamic overlap normalisation implemented, 15 focused tests passed. **Next: M1.3c, looping and source-rate handling.** SNEX registration, vector conversion functions and musical stretching remain future work.
+- M1.3b.2: variable output hops and dynamic overlap normalisation implemented, 15 focused tests passed.
+- M1.3c.1: optional player looping, including stereo wraps shorter than the FFT hop. **Next: source-rate handling.** SNEX registration, vector conversion functions and musical stretching remain future work.
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -55,7 +56,7 @@ wrap::fft_analyser<T> analyser; // Host audio -> FFT -> T; original audio passes
 wrap::fft_synthesiser<T> synth; // Cleared spectrum -> T -> IFFT -> host audio
 ```
 
-All wrappers register FFTSize, WindowType, Overlap and DataFormat in that order. The player adds Position, InputHopSize and OutputHopSize. The synthesiser adds OutputHopSize only. Child parameters start at index 7 for players, 5 for synthesisers and 4 otherwise. Their dynamic callbacks retain their original targets, while compiled connections subtract the wrapper offset. Direct leaf connections via `getWrappedObject()` use local indices.
+All wrappers register FFTSize, WindowType, Overlap and DataFormat in that order. The player adds Position, InputHopSize, OutputHopSize and LoopEnabled. The synthesiser adds OutputHopSize only. Child parameters start at index 8 for players, 5 for synthesisers and 4 otherwise. Their dynamic callbacks retain their original targets, while compiled connections subtract the wrapper offset. Direct leaf connections via `getWrappedObject()` use local indices.
 
 ```cpp
 wrap::fft_player<SpectralProcessor> obj;
@@ -128,6 +129,7 @@ JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyqui
 
 - `fft_player::setInputHopSize(factor)` accepts [-4, 4], default 1. Changes affect the next frame's outgoing hop. Double-precision analysis origins are rounded only for reading and FFTInfo. A frozen origin repeats the same source window, and reverse moves origins backwards without reversing samples inside each window. Neither is a finished musical algorithm. The cursor interpolates within each committed hop independently of host block boundaries.
 
+- `fft_player::setLoopEnabled(1.0)` enables the selected sample's half-open loop range. Off by default. An empty or invalid range means the entire sample. Playback from before the loop includes the intro; a seek into the loop allows bidirectional wrapping. Changing the loop discards pending overlap and restarts from the mapped audible cursor. Only reads and the public cursor wrap, not FFTInfo. A single analysis window can cross many loop boundaries.
 - Source is read-only and RAM resident. Follow existing `ExternalData` ownership, replacement and data-access rules. Validate empty/missing sources, channel mapping, bounds, sample-rate mismatch and source lifetime. Do not copy the whole file per voice or retain invalid pointers. Start with a defined equal-rate policy if conversion is deferred.
 - Treat incoming host samples as output storage only. Read N source samples directly into the time workspace while multiplying by the window. No external-to-host copy and no redundant input ring. Handle negative/past-end positions by explicit padding, then add loop-split reads. Reset clears all queued output and phase history before a voice starts. Defer expensive priming until rendering so start parameters can be applied first.
 - Output demand drives processing. While the host needs samples, drain finalised output; when empty, generate a frame and commit the next synthesis hop. Advance the source once per spectral frame, never per host callback. With N=2048, H=512, input factor 0.75 and output factor 1, read origins advance 384 samples while each frame finalises 512. Eight 64-sample callbacks consume one hop after priming.
