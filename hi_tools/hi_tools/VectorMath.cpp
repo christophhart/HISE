@@ -471,6 +471,126 @@ void RealKernels<B>::wrapPhase(float* phase, int size) noexcept
 	}
 }
 
+template <Backend B>
+void RealKernels<B>::divide(float* dst, const float* divisor, int size) noexcept
+{
+	if (size <= 0)
+		return;
+	int i = 0;
+	if constexpr (B == Backend::XSIMD)
+	{
+		for (; i <= size - kBatchWidth; i += kBatchWidth)
+		{
+			const auto d = FloatBatch::load_unaligned(dst + i);
+			(d / FloatBatch::load_unaligned(divisor + i)).store_unaligned(dst + i);
+		}
+	}
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+#if HISE_VECTOR_MATH_ACCELERATE
+		vDSP_vdiv(divisor, 1, dst, 1, dst, 1, size);
+#else
+		ippsDiv_32f_I(divisor, dst, size);
+#endif
+		return;
+	}
+#endif
+	for (; i < size; ++i)
+		dst[i] /= divisor[i];
+}
+
+template <Backend B>
+void RealKernels<B>::squareRoot(float* dst, int size) noexcept
+{
+	if (size <= 0)
+		return;
+	int i = 0;
+	if constexpr (B == Backend::XSIMD)
+	{
+		for (; i <= size - kBatchWidth; i += kBatchWidth)
+			xsimd::sqrt(FloatBatch::load_unaligned(dst + i)).store_unaligned(dst + i);
+	}
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+#if HISE_VECTOR_MATH_ACCELERATE
+		vvsqrtf(dst, dst, &size);
+#else
+		ippsSqrt_32f_I(dst, size);
+#endif
+		return;
+	}
+#endif
+	for (; i < size; ++i)
+		dst[i] = std::sqrt(dst[i]);
+}
+
+template <Backend B>
+void RealKernels<B>::addMultiply(float* dst, const float* a, const float* b, int size) noexcept
+{
+	if (size <= 0)
+		return;
+	int i = 0;
+	if constexpr (B == Backend::Juce)
+		return juce::FloatVectorOperations::addWithMultiply(dst, a, b, size);
+	if constexpr (B == Backend::XSIMD)
+	{
+		for (; i <= size - kBatchWidth; i += kBatchWidth)
+		{
+			const auto product = FloatBatch::load_unaligned(a + i) * FloatBatch::load_unaligned(b + i);
+			(FloatBatch::load_unaligned(dst + i) + product).store_unaligned(dst + i);
+		}
+	}
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+#if HISE_VECTOR_MATH_ACCELERATE
+		vDSP_vma(a, 1, b, 1, dst, 1, dst, 1, size);
+#else
+		ippsAddProduct_32f(a, b, dst, size);
+#endif
+		return;
+	}
+#endif
+	for (; i < size; ++i)
+		dst[i] += a[i] * b[i];
+}
+
+template <Backend B>
+void RealKernels<B>::addMultiplyScalar(float* dst, const float* a, float b, int size) noexcept
+{
+	if (size <= 0)
+		return;
+	int i = 0;
+	if constexpr (B == Backend::Juce)
+		return juce::FloatVectorOperations::addWithMultiply(dst, a, b, size);
+	if constexpr (B == Backend::XSIMD)
+	{
+		const FloatBatch scale(b);
+		for (; i <= size - kBatchWidth; i += kBatchWidth)
+		{
+			const auto product = FloatBatch::load_unaligned(a + i) * scale;
+			(FloatBatch::load_unaligned(dst + i) + product).store_unaligned(dst + i);
+		}
+	}
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+#if HISE_VECTOR_MATH_ACCELERATE
+		vDSP_vsma(a, 1, &b, dst, 1, dst, 1, size);
+#else
+		ippsAddProductC_32f(a, b, dst, size);
+#endif
+		return;
+	}
+#endif
+	for (; i < size; ++i)
+		dst[i] += a[i] * b;
+}
+
+template void RealKernels<Backend::Juce>::addMultiply(float*, const float*, const float*, int) noexcept;
+template void RealKernels<Backend::Juce>::addMultiplyScalar(float*, const float*, float, int) noexcept;
 template struct RealKernels<Backend::Scalar>;
 template struct RealKernels<Backend::XSIMD>;
 #if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP

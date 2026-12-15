@@ -10,7 +10,7 @@
 namespace hise
 {
 /** Best uses the platform's compile-time choice for the requested operation. */
-enum class VectorOpBackend { Best, VendorLibrary, XSIMD, Scalar };
+enum class VectorOpBackend { Best, VendorLibrary, XSIMD, Scalar, Juce };
 
 namespace vector_math_detail
 {
@@ -20,6 +20,10 @@ namespace vector_math_detail
 		static void hypot(float* x, const float* y, int size) noexcept;
 		static void sincos(float* sine, float* cosine, const float* angle, int size) noexcept;
 		static void wrapPhase(float* phase, int size) noexcept;
+		static void divide(float* dst, const float* divisor, int size) noexcept;
+		static void squareRoot(float* dst, int size) noexcept;
+		static void addMultiply(float* dst, const float* a, const float* b, int size) noexcept;
+		static void addMultiplyScalar(float* dst, const float* a, float b, int size) noexcept;
 	};
 
 	template <VectorOpBackend B> struct Arithmetic
@@ -63,7 +67,8 @@ struct VectorMath
 	enum class Operation
 	{
 		ComplexToMagPhase, MagPhaseToComplex, ComplexMultiply, ComplexMultiplyConjugate,
-		ComplexNormalise, ComplexMagnitudeSquared, Atan2, Hypot, SinCos, WrapPhase
+		ComplexNormalise, ComplexMagnitudeSquared, Atan2, Hypot, SinCos, WrapPhase,
+		Divide, SquareRoot, AddMultiply, AddMultiplyScalar
 	};
 
 	/** True if this build provides the requested operation and backend. */
@@ -74,9 +79,19 @@ struct VectorMath
 
 		if constexpr (B == Backend::XSIMD)
 			return true;
+		constexpr bool multiplyAdd = O == Operation::AddMultiply || O == Operation::AddMultiplyScalar;
+		if constexpr (B == Backend::Juce)
+			return multiplyAdd;
 #if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
 		if constexpr (B == Backend::VendorLibrary)
+		{
+#if HISE_VECTOR_MATH_ACCELERATE && (!defined(JUCE_USE_VDSP_FRAMEWORK) || JUCE_USE_VDSP_FRAMEWORK)
+			// juce_audio_basics.cpp defaults to vDSP_vma and vDSP_vsma on Apple.
+			if constexpr (multiplyAdd)
+				return false;
+#endif
 			return O != Operation::WrapPhase;
+		}
 #endif
 		return false;
 	}
@@ -169,6 +184,35 @@ struct VectorMath
 	static void wrapPhase(float* phase, int size) noexcept
 	{
 		vector_math_detail::RealKernels<resolveBackend<Operation::WrapPhase, B>()>::wrapPhase(phase, size);
+	}
+
+	/** Divides each destination sample by the corresponding nonzero divisor. */
+	template <Backend B = Backend::Best>
+	static void divide(float* dst, const float* divisor, int size) noexcept
+	{
+		vector_math_detail::RealKernels<resolveBackend<Operation::Divide, B>()>::divide(dst, divisor, size);
+	}
+
+	/** Replaces nonnegative samples with their square roots. */
+	template <Backend B = Backend::Best>
+	static void squareRoot(float* dst, int size) noexcept
+	{
+		vector_math_detail::RealKernels<resolveBackend<Operation::SquareRoot, B>()>::squareRoot(dst, size);
+	}
+
+	/** Accumulates a * b in dst, without a temporary product block. */
+	template <Backend B = Backend::Best>
+	static void addMultiply(float* dst, const float* a, const float* b, int size) noexcept
+	{
+		vector_math_detail::RealKernels<resolveBackend<Operation::AddMultiply, B>()>::addMultiply(dst, a, b, size);
+	}
+
+	/** Accumulates the source scaled by a constant in dst. */
+	template <Backend B = Backend::Best>
+	static void addMultiplyScalar(float* dst, const float* a, float b, int size) noexcept
+	{
+		using Impl = vector_math_detail::RealKernels<resolveBackend<Operation::AddMultiplyScalar, B>()>;
+		Impl::addMultiplyScalar(dst, a, b, size);
 	}
 
 private:

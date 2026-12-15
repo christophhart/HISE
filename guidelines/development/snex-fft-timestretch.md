@@ -25,7 +25,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M2.1c (`657bc3f70`): maintainer confirmed macOS M1 Release parity and profiling. Apple Silicon macOS now selects XSIMD forward and Accelerate inverse. All 20 focused Debug tests passed with these defaults.
 - M2.1d (`79c113377`): maintainer confirmed Windows x64 Release conversion parity and profiling on an i9-9900K. Both directions now use IPP when available and XSIMD otherwise.
 - M2.2a (`08fcb2f0c`): all four native complex arithmetic methods, independent parity checks and one combined profile. All 21 focused macOS Debug tests passed. The combined smoke run passed both cases and emitted 72 rows. Backend selection deferred to M2.6 together with M2.3-M2.5.
-- M2.3: native phase and trigonometric operations. Focused `m2-real-parity` passed on macOS Debug.
+- M2.3 (`a77a53eb4`): native phase and trigonometric operations. Focused `m2-real-parity` passed on macOS Debug.
+- M2.4: native division, square root and multiply-add. Extended `m2-real-parity` passed on macOS Debug.
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -225,6 +226,10 @@ This selects `complex-parity` and `complex-profile`. Parity uses double precisio
 ### M2.3 - Phase and trigonometry
 
 `vatan2(y, x)` replaces y with the angle in radians (zero at the origin). `vhypot(x, y)` replaces x with Euclidean length, using a scaled reference for extreme bins. `vsincos(sine, cosine, angle)` writes two distinct outputs without modifying the input. `vwrapphase(phase)` wraps radians into `[-pi, pi)` using the float period. XSIMD splits the period to avoid cancellation for bounded turn counts and uses the scalar remainder for large arguments. No direct vendor wrap candidate. Single-destination methods return the modified block.
+
+### M2.4 - Arithmetic
+
+`vdiv(dst, divisor)` and `vsqrt(dst)` operate in place on nonzero divisors and nonnegative radicands respectively. No implicit clipping or epsilon. `vaddmul(dst, a, b)` accumulates the element-wise product, while `vaddmuls(dst, a, scale)` uses a scalar multiplier. All return `dst`. JUCE `FloatVectorOperations::addWithMultiply` is an explicit candidate for both accumulators. The default Apple JUCE build already delegates to vDSP, so do not profile duplicate direct vDSP calls there.
 
 ## M3 - SNEX integration
 

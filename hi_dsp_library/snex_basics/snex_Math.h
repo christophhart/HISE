@@ -107,6 +107,8 @@ return b1; \
 };
         
 		vOpBinary(vmul, FloatVectorOperations::multiply);
+		/** Divides in place by a block of nonzero divisors. */
+		vOpBinary(vdiv, hise::VectorMath::divide);
         vOpBinary(vadd, FloatVectorOperations::add);
         vOpBinary(vsub, FloatVectorOperations::subtract);
         vOpBinary(vmov, FloatVectorOperations::copy);
@@ -131,6 +133,30 @@ return b1; \
         
 #undef vOpBinary
 #undef vOpScalar
+
+		/** Applies a square root in place to nonnegative samples. */
+		static block& vsqrt(block& dst)
+		{
+			hise::VectorMath::squareRoot(dst.data, dst.size());
+			return dst;
+		}
+
+		/** Adds the sample-wise product of a and b to dst. */
+		static block& vaddmul(block& dst, const block& a, const block& b)
+		{
+			throwIfSizeMismatch(dst, a);
+			throwIfSizeMismatch(dst, b);
+			hise::VectorMath::addMultiply(dst.data, a.data, b.data, dst.size());
+			return dst;
+		}
+
+		/** Adds a scaled copy of a to dst. */
+		static block& vaddmuls(block& dst, const block& a, float b)
+		{
+			throwIfSizeMismatch(dst, a);
+			hise::VectorMath::addMultiplyScalar(dst.data, a.data, b, dst.size());
+			return dst;
+		}
 
 		/** Replaces y with atan2(y, x) in radians. A zero vector has angle zero. */
 		static block& vatan2(block& y, const block& x)

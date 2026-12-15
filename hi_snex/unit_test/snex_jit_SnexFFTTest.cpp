@@ -380,8 +380,54 @@ void SnexFFTTest::testRealMath()
 					return x[i] >= -pi && x[i] < pi && std::abs(x[i] - r) < 1.0e-6;
 				});
 			}
+			if constexpr (Math::isAvailable<Op::SquareRoot, backend>())
+			{
+				for (int i = 0; i < n; ++i)
+					x[i] = std::abs(a[i]);
+				Math::squareRoot<backend>(x, n);
+				verify("vsqrt", [&](int i)
+				{
+					const auto root = std::sqrt(std::abs((double)a[i]));
+					return std::abs(x[i] - root) <= 1.0e-6 * root;
+				});
+			}
+
+			// Use bounded products and nonzero signed divisors for the arithmetic cases.
+			for (int i = 0; i < n; ++i)
+			{
+				a[i] = y[i] = 4.0f * random.nextFloat() - 2.0f;
+				b[i] = z[i] = (0.25f + random.nextFloat()) * (i % 2 == 0 ? 1.0f : -1.0f);
+			}
+			if constexpr (Math::isAvailable<Op::Divide, backend>())
+			{
+				std::copy(a.begin(), a.end(), x);
+				Math::divide<backend>(x, z, n);
+				verify("vdiv", [&](int i)
+				{
+					return z[i] == b[i] && std::abs(x[i] - (double)a[i] / b[i]) < 1.0e-6;
+				});
+			}
+			if constexpr (Math::isAvailable<Op::AddMultiply, backend>())
+			{
+				std::fill_n(x, n, 0.75f);
+				Math::addMultiply<backend>(x, y, z, n);
+				verify("vaddmul", [&](int i)
+				{
+					return y[i] == a[i] && z[i] == b[i] && std::abs(x[i] - (0.75 + (double)a[i] * b[i])) < 1.0e-6;
+				});
+			}
+			if constexpr (Math::isAvailable<Op::AddMultiplyScalar, backend>())
+			{
+				std::fill_n(x, n, 0.75f);
+				Math::addMultiplyScalar<backend>(x, y, -1.25f, n);
+				verify("vaddmuls", [&](int i)
+				{
+					return y[i] == a[i] && std::abs(x[i] - (0.75 - 1.25 * a[i])) < 1.0e-6;
+				});
+			}
 		}
 	};
+	check(std::integral_constant<B, B::Juce> {}, "JUCE");
 	check(std::integral_constant<B, B::Scalar> {}, "Scalar");
 	check(std::integral_constant<B, B::XSIMD> {}, "XSIMD");
 	check(std::integral_constant<B, B::VendorLibrary> {}, "VendorLibrary");
@@ -395,6 +441,13 @@ void SnexFFTTest::testRealMath()
 	expect(std::abs(x[0] - 1.0f) < 1.0e-6f && std::abs(z[0]) < 1.0e-6f);
 	x[0] = pi;
 	expect(&hmath::vwrapphase(x) == &x && x[0] == -pi);
+	x[0] = 18.0f;
+	y[0] = 2.0f;
+	z[0] = -3.0f;
+	expect(&hmath::vdiv(x, y) == &x && x[0] == 9.0f);
+	expect(&hmath::vsqrt(x) == &x && x[0] == 3.0f);
+	expect(&hmath::vaddmul(x, y, z) == &x && x[0] == -3.0f);
+	expect(&hmath::vaddmuls(x, y, 0.5f) == &x && x[0] == -2.0f);
 }
 
 /** Setup: Identical seeded, 64-byte aligned planes for every implementation.
