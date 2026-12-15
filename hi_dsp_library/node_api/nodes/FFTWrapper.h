@@ -149,9 +149,6 @@ public:
 	/** Returns the prepared audio latency in samples: one FFT length for Inplace, zero otherwise. */
 	int getLatency() const { return mode == ProcessingMode::Inplace ? info.fftSize : 0; }
 
-	/** Selects the one-based XYZ group for the next note-on. Does not advance automatically. */
-	void setRoundRobin(double group) { sample.roundRobin = juce::jmax(1, juce::roundToInt(group)); }
-
 	/** A StereoSample with the rate of the selected zone, which may differ from the map's first zone. */
 	struct CurrentSample : snex::StereoSample
 	{
@@ -160,10 +157,16 @@ public:
 
 	/** Returns this voice's current selection. Check isEmpty() before using the pitch or audio.
 
+		Set roundRobin before handleHiseEvent() to select a one-based XYZ group for
+		the next note-on. The group defaults to 1 and does not advance automatically.
+
 		The selection changes on reset, note-on or source replacement. The channel blocks
 		borrow the provider's memory; hold its read guard while accessing the samples and
 		do not retain their pointers across source changes.
 	*/
+	CurrentSample& getCurrentSample() noexcept { return sample; }
+
+	/** Returns a read-only reference to this voice's current selection. */
 	const CurrentSample& getCurrentSample() const noexcept { return sample; }
 
 	/** Returns the next audible source position, excluding FFT lookahead. */

@@ -185,7 +185,7 @@ void SnexFFTTest::testXYZSelection()
 	check(a, 0.0f, 0.0f);
 	a.handleHiseEvent(soft);
 	b.handleHiseEvent(high);
-	const auto& selected = b.getCurrentSample();
+	const auto& selected = std::as_const(b).getCurrentSample();
 	expectEquals(a.getCurrentSample().data[0].size(), 11);
 	expectEquals(selected.data[0].size(), 103);
 	expectEquals(selected.sampleRate, 48000.0);
@@ -198,7 +198,7 @@ void SnexFFTTest::testXYZSelection()
 	check(a, 0.125f, 0.125f, 2);
 	a.handleHiseEvent(loud);
 	check(a, 0.25f, -0.25f);
-	b.setRoundRobin(2);
+	b.getCurrentSample().roundRobin = 2;
 	b.handleHiseEvent(high);
 	check(b, 0.75f, -0.75f);
 	b.reset();
