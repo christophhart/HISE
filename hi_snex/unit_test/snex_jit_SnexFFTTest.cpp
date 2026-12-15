@@ -694,6 +694,79 @@ void SnexFFTTest::testSnexFFTModes()
 	}
 }
 
+/** Setup: Compile each shared mono example as a standalone SNEX translation unit.
+ *  Scenario: Render irregular blocks spanning FFT boundaries and a seek across a loop seam.
+ *  Expected: Delayed half gain, dry analysis with calibrated level, continuous cosine or exact RAM playback.
+ */
+void SnexFFTTest::testSnexFFTExamples()
+{
+	auto folder = jit::JitFileTestCase::getTestFileDirectory().getChildFile("../../../hi_snex/unit_test/fft_examples");
+	for (juce::String name : { "SpectralGain", "BinMeter", "BinOscillator", "LoopPlayer" })
+	{
+		if (!shouldRunTest("snex-fft-example-" + name))
+			continue;
+
+		auto file = folder.getChildFile(name + ".h");
+		auto source = file.loadFileAsString();
+		expect(source.isNotEmpty(), file.getFullPathName());
+		if (source.isEmpty())
+			continue;
+
+		std::array<float, 512> samples;
+		for (int i = 0; i < (int)samples.size(); ++i)
+			samples[i] = (float)i / 512.0f - 0.5f;
+		float* channel = samples.data();
+		ExternalData data;
+		data.dataType = ExternalData::DataType::AudioFile;
+		data.data = &channel;
+		data.numSamples = (int)samples.size();
+		data.numChannels = 1;
+		data.sampleRate = 48000.0;
+
+		jit::GlobalScope scope;
+		jit::Compiler compiler(scope);
+		Types::LibraryBuilderBase::List libraries;
+		libraries.add(new Types::WrapLibraryBuilder(compiler, 1));
+		Types::SnexObjectDatabase::registerObjects(compiler, 1, libraries);
+		auto obj = compiler.compileJitObject("#include <wrap>\n" + source);
+		expect((bool)obj, compiler.getCompileResult().getErrorMessage());
+		if (!obj)
+			continue;
+
+		Types::PrepareSpecs specs { 48000.0, 257, 1 };
+		obj["prepare"].callVoid(&specs);
+		if (name == "LoopPlayer")
+		{
+			obj["setExternalData"].callVoid(&data, 0);
+			obj["seek"].callVoid(0.75);
+		}
+
+		auto tone = [](int i) { return (float)std::cos(juce::MathConstants<double>::twoPi * i / 32.0); };
+		int offset = 0;
+		for (int n : { 1, 127, 127, 1, 257, 193 })
+		{
+			std::array<float, 257> audio;
+			float* ptr = audio.data();
+			for (int i = 0; i < n; ++i)
+				audio[i] = name == "SpectralGain" ? samples[(offset + i) % 512] : 0.375f * tone(offset + i);
+			Types::ProcessDataDyn block(&ptr, n, 1);
+			obj["process"].callVoid(&block);
+			for (int i = 0; i < n; ++i)
+			{
+				const int t = offset + i;
+				float expected = 0.375f * tone(t);
+				if (name == "SpectralGain") expected = t < 256 ? 0.0f : 0.5f * samples[(t - 256) % 512];
+				if (name == "BinOscillator") expected = 0.5f * tone(t);
+				if (name == "LoopPlayer") expected = samples[(384 + t) % 512];
+				expectWithinAbsoluteError(audio[i], expected, 1.0e-5f);
+			}
+			offset += n;
+			if (name == "BinMeter")
+				expectWithinAbsoluteError(obj["getLevel"].call<float>(), offset < 256 ? 0.0f : 0.375f, 1.0e-5f);
+		}
+	}
+}
+
 /** Setup: SNEX and native stereo FFT players reading the same RAM provider.
  *  Scenario: Seek through contention, loop, change hops and scrub. Then replace the file with an XYZ map.
  *  Expected: Matching audio, cursor, child resets and actual frame displacements; MIDI selects the correct zone.

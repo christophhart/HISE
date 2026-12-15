@@ -24,6 +24,7 @@ public:
 		testSnexFFTIntegration();
 		testSnexFFTModes();
 		testSnexFFTPlayer();
+		testSnexFFTExamples();
 		testNativeRootLifetime();
 		testNativeCopyPolicy();
 		testConversionParity();
@@ -59,6 +60,7 @@ private:
 	void testSnexFFTIntegration();
 	void testSnexFFTModes();
 	void testSnexFFTPlayer();
+	void testSnexFFTExamples();
 	void testNativeRootLifetime();
 	void testNativeCopyPolicy();
 	void testConversionParity();
