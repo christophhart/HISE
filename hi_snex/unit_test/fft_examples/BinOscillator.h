@@ -2,6 +2,8 @@
 struct BinOscillator
 {
 	SNEX_NODE(BinOscillator);
+	template <int P> void setParameter(double value) {}
+
 	FFTInfo info;
 
 	void setFFTInfo(const FFTInfo& frame) { info = frame; }

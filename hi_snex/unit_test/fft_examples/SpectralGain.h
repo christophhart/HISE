@@ -2,6 +2,7 @@
 struct SpectralGain
 {
 	SNEX_NODE(SpectralGain);
+	template <int P> void setParameter(double value) {}
 
 	void process(ProcessDataDyn& spectrum)
 	{

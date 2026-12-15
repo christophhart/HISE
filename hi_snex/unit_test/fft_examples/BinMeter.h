@@ -2,6 +2,8 @@
 struct BinMeter
 {
 	SNEX_NODE(BinMeter);
+	template <int P> void setParameter(double value) {}
+
 	float level = 0.0f;
 
 	void reset() { level = 0.0f; }

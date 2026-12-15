@@ -39,7 +39,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M3.3b.3 (`0740df0d5`): nested stereo integration and live reconfiguration. All 29 focused macOS Debug cases passed separately with interpreter and JIT.
 - M3.4 (`87122c779`): analyser and synthesiser bindings. All 30 focused macOS Debug cases passed separately with interpreter and JIT.
 - M3.5 (`0228d60bd`): player and current sample bindings. All 31 focused macOS Debug cases passed separately with interpreter and JIT. After import isolation (`8171beff4`), the maintainer confirmed 927 macOS Release tests passed.
-- M3.6b: four standalone examples passed as SNEX on interpreter and JIT (35 focused cases per backend). Native compilation of these files and portable MIR validation remain pending.
+- M3.6b (`f864a4399`): four standalone examples passed as SNEX on interpreter and JIT (35 focused cases per backend).
+- M3.6c: native C++ and SNEX versions passed the same audio checks (35 focused cases per backend). Portable MIR validation remains pending.
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -327,7 +328,7 @@ Keep FFT plans and transform calls native. Register wrappers under `#include <wr
 - Import isolation: register the native FFT engine and session types at wrapper specialisation, not when including `<wrap>`. The compiler collects imports from all registered types, even when unused. `Selected library native imports` must pass unchanged. The fixed portable registry still excludes FFT callbacks pending support for constructing embedded engine storage in the loader.
 - M3.6a - Validate portable MIR imports and embedded native object lifetimes before claiming portable support.
 - M3.6b - SNEX examples (complete, done first). `hi_snex/unit_test/fft_examples/` contains four independent mono sources. Prepend `#include <wrap>` to one file at a time for SNEX. Call `prepare` at 48 kHz, then `process` with dynamic mono blocks. `SpectralGain.h` halves magnitude with 256 samples of latency. `BinMeter.h` passes audio through and reports bin 8 (1500 Hz) via `getLevel()` every 256 samples. `BinOscillator.h` generates a half-scale cosine at that frequency using absolute output time. `LoopPlayer.h` takes a RAM audio file via `setExternalData(data, 0)` and a normalised `seek` position. Run all four using `--test:snex_fft_tests --solo:snex-fft-example` on each backend.
-- M3.6c - Include the same files directly in separate C++ test namespaces for source compatibility. Do not duplicate the examples or depend on the production C++ exporter.
+- M3.6c - Native source parity (complete). Include the same files in separate C++ fixture structs so each engine dies before JUCE shutdown and before its borrowed audio. Only the SNEX harness prepends `#include <wrap>`. The C++ `SNEX_NODE` macro forwards `setParameter<P>` even on parameterless nodes, so provide an empty template callback there. Both versions render the same blocks against the same numerical references. This does not test the production C++ exporter.
 
 ## M4 - Research harness
 

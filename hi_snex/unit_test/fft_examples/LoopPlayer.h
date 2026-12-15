@@ -2,6 +2,8 @@
 struct Identity
 {
 	SNEX_NODE(Identity);
+	template <int P> void setParameter(double value) {}
+
 	void process(ProcessDataDyn& spectrum) {}
 };
 

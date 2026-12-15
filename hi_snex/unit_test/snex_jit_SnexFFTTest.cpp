@@ -694,23 +694,48 @@ void SnexFFTTest::testSnexFFTModes()
 	}
 }
 
-/** Setup: Compile each shared mono example as a standalone SNEX translation unit.
+// Only SNEX needs the <wrap> preamble. Native examples use the enclosing module's declarations.
+namespace fft_examples
+{
+using namespace Types;
+using namespace scriptnode;
+
+// Give each example instance lifetime: namespace globals would outlive JUCE's FFT leak detector.
+struct Gain
+{
+#include "fft_examples/SpectralGain.h"
+};
+struct Meter
+{
+#include "fft_examples/BinMeter.h"
+};
+struct Oscillator
+{
+#include "fft_examples/BinOscillator.h"
+};
+struct Loop
+{
+#include "fft_examples/LoopPlayer.h"
+};
+}
+
+/** Setup: Compile the same mono examples in separate C++ fixtures and as standalone SNEX units.
  *  Scenario: Render irregular blocks spanning FFT boundaries and a seek across a loop seam.
  *  Expected: Delayed half gain, dry analysis with calibrated level, continuous cosine or exact RAM playback.
  */
 void SnexFFTTest::testSnexFFTExamples()
 {
 	auto folder = jit::JitFileTestCase::getTestFileDirectory().getChildFile("../../../hi_snex/unit_test/fft_examples");
-	for (juce::String name : { "SpectralGain", "BinMeter", "BinOscillator", "LoopPlayer" })
+	auto run = [&](juce::String name, auto makeExample)
 	{
 		if (!shouldRunTest("snex-fft-example-" + name))
-			continue;
+			return;
 
 		auto file = folder.getChildFile(name + ".h");
 		auto source = file.loadFileAsString();
 		expect(source.isNotEmpty(), file.getFullPathName());
 		if (source.isEmpty())
-			continue;
+			return;
 
 		std::array<float, 512> samples;
 		for (int i = 0; i < (int)samples.size(); ++i)
@@ -731,26 +756,35 @@ void SnexFFTTest::testSnexFFTExamples()
 		auto obj = compiler.compileJitObject("#include <wrap>\n" + source);
 		expect((bool)obj, compiler.getCompileResult().getErrorMessage());
 		if (!obj)
-			continue;
+			return;
 
+		auto example = makeExample();
+		using Example = decltype(example);
 		Types::PrepareSpecs specs { 48000.0, 257, 1 };
 		obj["prepare"].callVoid(&specs);
-		if (name == "LoopPlayer")
+		example.prepare(specs);
+		if constexpr (std::is_same_v<Example, fft_examples::Loop>)
 		{
 			obj["setExternalData"].callVoid(&data, 0);
 			obj["seek"].callVoid(0.75);
+			example.setExternalData(data, 0);
+			example.seek(0.75);
 		}
 
 		auto tone = [](int i) { return (float)std::cos(juce::MathConstants<double>::twoPi * i / 32.0); };
 		int offset = 0;
 		for (int n : { 1, 127, 127, 1, 257, 193 })
 		{
-			std::array<float, 257> audio;
+			std::array<float, 257> audio {};
 			float* ptr = audio.data();
 			for (int i = 0; i < n; ++i)
 				audio[i] = name == "SpectralGain" ? samples[(offset + i) % 512] : 0.375f * tone(offset + i);
+			auto native = audio;
+			float* nativePtr = native.data();
+			Types::ProcessDataDyn nativeBlock(&nativePtr, n, 1);
 			Types::ProcessDataDyn block(&ptr, n, 1);
 			obj["process"].callVoid(&block);
+			example.process(nativeBlock);
 			for (int i = 0; i < n; ++i)
 			{
 				const int t = offset + i;
@@ -759,12 +793,21 @@ void SnexFFTTest::testSnexFFTExamples()
 				if (name == "BinOscillator") expected = 0.5f * tone(t);
 				if (name == "LoopPlayer") expected = samples[(384 + t) % 512];
 				expectWithinAbsoluteError(audio[i], expected, 1.0e-5f);
+				expectWithinAbsoluteError(native[i], expected, 1.0e-5f);
 			}
 			offset += n;
-			if (name == "BinMeter")
-				expectWithinAbsoluteError(obj["getLevel"].call<float>(), offset < 256 ? 0.0f : 0.375f, 1.0e-5f);
+			if constexpr (std::is_same_v<Example, fft_examples::Meter>)
+			{
+				const float expected = offset < 256 ? 0.0f : 0.375f;
+				expectWithinAbsoluteError(obj["getLevel"].call<float>(), expected, 1.0e-5f);
+				expectWithinAbsoluteError(example.getLevel(), expected, 1.0e-5f);
+			}
 		}
-	}
+	};
+	run("SpectralGain", [] { return fft_examples::Gain(); });
+	run("BinMeter", [] { return fft_examples::Meter(); });
+	run("BinOscillator", [] { return fft_examples::Oscillator(); });
+	run("LoopPlayer", [] { return fft_examples::Loop(); });
 }
 
 /** Setup: SNEX and native stereo FFT players reading the same RAM provider.
