@@ -247,6 +247,125 @@ void SnexFFTTest::testSnexFFTWrapper()
 	}
 }
 
+/** Setup: A 64-sample FFT with either a metadata-aware gain or an identity child.
+ *  Scenario: Render across hop and host block boundaries, then reset and repeat.
+ *  Expected: Exact latency, correct spectral dimensions and one metadata callback per gain frame.
+ */
+void SnexFFTTest::testSnexFFTProcessing()
+{
+	if (!shouldRunTest("snex-fft-processing"))
+		return;
+
+	auto registerWrap = [](jit::Compiler& compiler)
+	{
+		Types::LibraryBuilderBase::List libraries;
+		libraries.add(new Types::WrapLibraryBuilder(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+	};
+
+	for (auto callback : { "void setFFTInfo(FFTInfo& frame) {}", "void setFFTInfo(FFTInfo frame) {}",
+	                       "int setFFTInfo(const FFTInfo& frame) { return 1; }", "void setFFTInfo() {}",
+	                       "void setFFTInfo(const PrepareSpecs& frame) {}" })
+	{
+		jit::GlobalScope scope;
+		jit::Compiler compiler(scope);
+		registerWrap(compiler);
+		juce::String code = "#include <wrap>\nstruct Child { ";
+		code << callback << " }; wrap::fft<Child> node;";
+		auto rejected = compiler.compileJitObject(code);
+		auto error = compiler.getCompileResult().getErrorMessage();
+		expect(!rejected && error.contains("Expected void setFFTInfo(const FFTInfo&)"),
+		       juce::String(callback) + ": " + error);
+	}
+
+	for (bool withMetadata : { false, true })
+	{
+		jit::GlobalScope scope;
+		jit::Compiler compiler(scope);
+		registerWrap(compiler);
+		juce::String code = R"(
+			#include <wrap>
+			struct Spectral
+			{
+				int calls = 0;
+				int dimensions = 0;
+				void prepare(PrepareSpecs ps) { dimensions = ps.blockSize * ps.numChannels; }
+				void reset() { calls = 0; }
+		)";
+		if (!withMetadata)
+			code << "void process(ProcessDataDyn& data) { calls++; }";
+		else
+			code << R"(
+				FFTInfo info;
+				int pending = 0;
+				void setFFTInfo(const FFTInfo& frame) { info = frame; pending++; }
+				void process(ProcessDataDyn& data)
+				{
+					if (pending == 1 && info.frameIndex == calls && info.numBins == data.getNumSamples()
+					    && info.fftSize == 64 && info.hopSize == 32 && info.sampleRate == 48000.0)
+						calls++;
+					pending = 0;
+					auto mag = data[0];
+					for (auto& s : mag) s *= 0.5f;
+				}
+			)";
+		code << R"(
+			};
+			wrap::fft<Spectral> node;
+			int init(PrepareSpecs& ps)
+			{
+				node.setFFTSize(1.0);
+				node.setOverlap(0.5);
+				node.prepare(ps);
+				return node.getLatency() + node.getWrappedObject().dimensions;
+			}
+			int clear() { node.reset(); return node.getWrappedObject().calls; }
+			int render(ProcessData<1>& data)
+			{
+				node.process(data);
+				return node.getWrappedObject().calls;
+			}
+			int dynamicRender(ProcessDataDyn& data)
+			{
+				node.process(data);
+				return node.getWrappedObject().calls;
+			}
+		)";
+		auto obj = compiler.compileJitObject(code);
+		auto error = compiler.getCompileResult().getErrorMessage();
+		expect((bool)obj, error);
+		if (!obj)
+			return;
+		Types::PrepareSpecs ps { 48000.0, 257, 1 };
+		expectEquals(obj["init"].call<int>(&ps), 130);
+		for (int repeat = 0; repeat < 2; ++repeat)
+		{
+			expectEquals(obj["clear"].call<int>(), 0);
+			int pos = 0;
+			float maxError = 0.0f;
+			auto signal = [](int i) { return std::sin(0.135f * (float)i); };
+			for (int n : { 32, 1, 17, 257, 13 })
+			{
+				std::array<float, 257> samples;
+				for (int i = 0; i < n; ++i)
+					samples[i] = signal(pos + i);
+				float* ptr = samples.data();
+				Types::ProcessData<1> fixed(&ptr, n);
+				Types::ProcessDataDyn dynamic(&ptr, n, 1);
+				auto count = repeat == 0 ? obj["render"].call<int>(&fixed) : obj["dynamicRender"].call<int>(&dynamic);
+				expectEquals(count, (pos + n) / 32);
+				for (int i = 0; i < n; ++i)
+				{
+					float expected = pos + i < 64 ? 0.0f : signal(pos + i - 64) * (withMetadata ? 0.5f : 1.0f);
+					maxError = juce::jmax(maxError, std::abs(samples[i] - expected));
+				}
+				pos += n;
+			}
+			expect(maxError < 1.0e-5f, "FFT reconstruction error: " + juce::String(maxError));
+		}
+	}
+}
+
 /** Setup: Two unaligned planes with an odd number of bins and guard samples.
  *  Scenario: Compare hmath's default conversions to the explicitly selected scalar reference.
  *  Expected: Correct magnitudes, phase quadrants and zero handling, with no writes beyond the planes.

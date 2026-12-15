@@ -20,6 +20,7 @@ public:
 		testSnexVectorMath();
 		testSnexFFTInfo();
 		testSnexFFTWrapper();
+		testSnexFFTProcessing();
 		testNativeRootLifetime();
 		testNativeCopyPolicy();
 		testConversionParity();
@@ -51,6 +52,7 @@ private:
 	void testSnexVectorMath();
 	void testSnexFFTInfo();
 	void testSnexFFTWrapper();
+	void testSnexFFTProcessing();
 	void testNativeRootLifetime();
 	void testNativeCopyPolicy();
 	void testConversionParity();

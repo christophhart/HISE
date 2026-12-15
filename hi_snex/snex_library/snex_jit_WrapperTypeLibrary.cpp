@@ -857,7 +857,7 @@ void WrapLibraryBuilder::createDefaultInitialiser(const TemplateObject::Construc
 
 Result WrapLibraryBuilder::registerTypes()
 {
-	jit::fft_binding::registerFFT(c);
+	jit::fft_binding::registerFFT(c, numChannels);
 
 	{
 		WrapBuilder init(c, "init", numChannels, WrapBuilder::GetSelfAsObject);
