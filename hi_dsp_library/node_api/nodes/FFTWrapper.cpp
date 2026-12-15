@@ -113,7 +113,7 @@ void Processor::rebuild(PrepareSpecs ps, bool reconfiguring)
 	normalise = scale;
 	polar = ((int)requestedFormat & 1) != 0;
 	transform.prepare(order, ps.numChannels);
-	input.setSize(needsHostInput() ? ps.numChannels : 0, n);
+	input.setSize(mode == ProcessingMode::Synthesis ? 0 : ps.numChannels, n);
 	output.setSize(mode == ProcessingMode::Analysis ? 0 : ps.numChannels, n);
 	info = { n, transform.getNumBins(), hop, 0, ps.sampleRate };
 	const auto spectral = ps.withNumChannels(ps.numChannels * 2).withBlockSize(info.numBins, false);
@@ -199,6 +199,26 @@ bool Processor::prepareWindows(int n, int hop, bool scale)
 	return true;
 }
 
+PlayerProcessor::PlayerProcessor(ProcessingMode m) : Processor(m)
+{
+	// Shared immutable half-kernel. Initialise during player construction, never
+	// on note-on: different XYZ zones may require different cutoff frequencies.
+	static const auto kernel = []
+	{
+		std::array<float, sincRadius * sincResolution + 2> result {};
+		result[0] = 1.0f;
+		for (int i = 1; i < sincRadius * sincResolution; ++i)
+		{
+			const double x = MathConstants<double>::pi * i / sincResolution;
+			const double angle = x / sincRadius;
+			const double window = 0.42 + 0.5 * std::cos(angle) + 0.08 * std::cos(2.0 * angle);
+			result[i] = (float)(window * std::sin(x) / x);
+		}
+		return result;
+	}();
+	sincTable = kernel.data();
+}
+
 void PlayerProcessor::setExternalData(const snex::ExternalData& d, int index)
 {
 	if (index != 0)
@@ -245,6 +265,12 @@ bool PlayerProcessor::preparePlayback()
 	if (!hasSample())
 		return false;
 
+	// A missing rate means the caller supplied host-rate audio. Reject corrupt
+	// metadata and bound the work of the downsampling filter per output sample.
+	const double ratio = sample.sampleRate == 0.0 ? 1.0 : sample.sampleRate / info.sampleRate;
+	if (!(ratio >= 1.0 / 16.0 && ratio <= 16.0))
+		return false;
+
 	juce::Range<int> requested;
 	if (loopEnabled.load())
 	{
@@ -254,12 +280,13 @@ bool PlayerProcessor::preparePlayback()
 	}
 
 	const auto target = pendingPosition.exchange(-1.0);
-	if (target >= 0.0 || requested != loop)
+	if (target >= 0.0 || requested != loop || sourceRatio != ratio)
 	{
 		// Pending overlap was read with the old boundary policy. Restart from the
 		// audible cursor, not the next analysis origin or a previous loop cycle.
 		const double cursor = target >= 0.0 ? std::round(target * getSampleLength()) : mapPosition(position);
 		clearPlayback();
+		sourceRatio = ratio;
 		loop = requested;
 		wrapBeforeStart = cursor >= loop.getStart();
 		position = mapPosition(cursor);
@@ -314,6 +341,72 @@ void PlayerProcessor::selectSample(const HiseEvent& e)
 		for (int c = 0; c < 2; ++c)
 			source.referBlockTo(sample.data[c], c);
 	}
+}
+
+double PlayerProcessor::toSourcePosition(double hostPosition) const noexcept
+{
+	// Keep the exact native seek point even when it falls between host samples.
+	return sourceRatio == 1.0 ? hostPosition : sourceAnchor + (hostPosition - hostAnchor) * sourceRatio;
+}
+
+void PlayerProcessor::convertSample(int slot, double sourcePosition)
+{
+	const int length = getSampleLength();
+	const double centre = mapPosition(sourcePosition);
+	if (centre < 0.0 || centre >= length)
+	{
+		for (int c = 0; c < channels; ++c)
+			input.setSample(c, slot, 0.0f);
+		return;
+	}
+
+	// Stretch the filter in source samples when downsampling. Normalising by
+	// the actual coefficient sum preserves DC at arbitrary fractional phases.
+	const double width = jmax(1.0, sourceRatio);
+	const double scale = sincResolution / width;
+	const double radius = sincRadius * width;
+	const double first = std::ceil(sourcePosition - radius);
+	const int count = (int)(std::floor(sourcePosition + radius) - first) + 1;
+	const auto* left = sample.data[0].begin();
+	const auto* right = sample.data[1].begin();
+	const int end = loop.isEmpty() ? length : loop.getEnd();
+	int index = (int)mapPosition(first);
+	double sum = 0.0, l = 0.0, r = 0.0;
+	for (int i = 0; i < count; ++i)
+	{
+		const double x = jmin((double)(sincRadius * sincResolution), std::abs(first - sourcePosition + i) * scale);
+		const int k = (int)x;
+		const double weight = sincTable[k] + (x - k) * (sincTable[k + 1] - sincTable[k]);
+		// Extend one-shot endpoints inside the kernel, but zero centres outside
+		// the file. Loop taps wrap even for loops shorter than the kernel.
+		const int tap = jmax(0, index);
+		l += left[tap] * weight;
+		if (channels == 2)
+			r += right[tap] * weight;
+		sum += weight;
+		if (++index == end)
+			index = loop.isEmpty() ? length - 1 : loop.getStart();
+	}
+	input.setSample(0, slot, (float)(l / sum));
+	if (channels == 2)
+		input.setSample(1, slot, (float)(r / sum));
+}
+
+void PlayerProcessor::readConvertedWindow()
+{
+	// Cache unwindowed host-rate samples by absolute time modulo N. Reuse the
+	// intersection with the previous frame in either direction, including freeze.
+	const int n = info.fftSize;
+	int slot = (int)std::fmod(info.inputPosition, (double)n);
+	if (slot < 0)
+		slot += n;
+	const int delta = info.frameIndex == 0 ? n : (int)jlimit(-(double)n, (double)n, info.inputDelta);
+	const int start = delta > 0 ? n - delta : 0;
+	const int end = delta > 0 ? n : -delta;
+	for (int i = start; i < end; ++i)
+		convertSample((slot + i) % n, toSourcePosition(info.inputPosition + i));
+
+	analyseInputRing(slot);
 }
 
 void PlayerProcessor::readSampleWindow(int channel)
@@ -408,7 +501,7 @@ int PlayerProcessor::transfer(float** data, int offset, int count)
 {
 	const int length = Processor::transfer(data, offset, count);
 	// Derive the audible cursor from the current hop, not the host block partition.
-	position = inputOrigin + inputClock.step * (outputHop - remaining) / outputHop;
+	position = toSourcePosition(inputOrigin + inputClock.step * (outputHop - remaining) / outputHop);
 	return length;
 }
 
@@ -450,21 +543,27 @@ void PlayerProcessor::beginFrame()
 	if (info.frameIndex == 0)
 	{
 		inputClock = {};
-		inputClock.anchor = inputClock.next = position;
+		sourceAnchor = position;
+		hostAnchor = sourceRatio == 1.0 ? position : std::round(position / sourceRatio);
+		inputClock.anchor = inputClock.next = hostAnchor;
 		inputClock.step = inputFactor.load() * info.hopSize;
 	}
 
-	inputOrigin = primingFrames > 0 ? position - primingFrames * inputClock.step
+	inputOrigin = primingFrames > 0 ? hostAnchor - primingFrames * inputClock.step
 	                                : inputClock.advance(inputFactor.load() * info.hopSize);
 	// Round half samples consistently on both sides of a nonzero seek point.
-	const double origin = primingFrames > 0 ? std::round(position) - std::round(primingFrames * inputClock.step)
+	const double origin = primingFrames > 0 ? std::round(hostAnchor) - std::round(primingFrames * inputClock.step)
 	                                        : std::round(inputOrigin);
 	info.inputDelta = info.frameIndex == 0 ? 0.0 : origin - info.inputPosition;
 	info.inputPosition = origin;
 
 	// A direction change after the attack stays inside the sustain loop.
-	if (!loop.isEmpty() && primingFrames == 0 && inputClock.step < 0.0 && inputOrigin >= loop.getStart())
+	if (!loop.isEmpty() && primingFrames == 0 && inputClock.step < 0.0
+	    && toSourcePosition(inputOrigin) >= loop.getStart())
 		wrapBeforeStart = true;
+
+	if (sourceRatio != 1.0)
+		return readConvertedWindow();
 
 	for (int c = 0; c < channels; ++c)
 	{
@@ -475,21 +574,25 @@ void PlayerProcessor::beginFrame()
 
 void Processor::beginFrame()
 {
-	// At the frame boundary head points to both the oldest input and the next output.
-	const int first = info.fftSize - head;
+	if (needsHostInput())
+		return analyseInputRing(head);
+
 	for (int c = 0; c < channels; ++c)
 	{
-		if (mode == ProcessingMode::Synthesis)
-		{
-			FloatVectorOperations::clear(transform.real(c), info.numBins);
-			FloatVectorOperations::clear(transform.imag(c), info.numBins);
-			continue;
-		}
+		FloatVectorOperations::clear(transform.real(c), info.numBins);
+		FloatVectorOperations::clear(transform.imag(c), info.numBins);
+	}
+}
 
-		auto* src = input.getReadPointer(c);
-		FloatVectorOperations::multiply(transform.time(), src + head, analysis, first);
-		if (head > 0)
-			FloatVectorOperations::multiply(transform.time() + first, src, analysis.getData() + first, head);
+void Processor::analyseInputRing(int start)
+{
+	const int first = info.fftSize - start;
+	for (int c = 0; c < channels; ++c)
+	{
+		const auto* src = input.getReadPointer(c);
+		FloatVectorOperations::multiply(transform.time(), src + start, analysis, first);
+		if (start > 0)
+			FloatVectorOperations::multiply(transform.time() + first, src, analysis.getData() + first, start);
 		analyseChannel(c);
 	}
 }

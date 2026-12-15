@@ -418,6 +418,101 @@ void SnexFFTTest::testLoopPlayback()
 	check(6, 33, 6, 7);
 }
 
+/** Setup: Loop a 128-sample period at 44.1 and 96 kHz in a 48 kHz player.
+ *  Scenario: Seek off the host grid, change block sizes, then read backwards and freeze overlapping windows.
+ *  Expected: Native pitch, continuous host-rate FFT positions, correct cursor and rejection above host Nyquist.
+ */
+void SnexFFTTest::testSourceRate()
+{
+	if (!shouldRunTest("source-rate"))
+		return;
+
+	struct Probe
+	{
+		Types::FFTInfo info;
+		void setFFTInfo(const Types::FFTInfo& frame) { info = frame; }
+		void process(Types::ProcessDataDyn&) {}
+	};
+	auto tone = [](double sample, double cycles)
+	{
+		return (float)std::sin(juce::MathConstants<double>::twoPi * sample * cycles / 128.0);
+	};
+
+	hise::MultiChannelAudioBuffer source;
+	scriptnode::wrap::fft_player<FFTTestNode<Probe>> player;
+	player.setFFTSize(decltype(player)::FFTSize::S64);
+	player.setLoopEnabled(1.0);
+	player.prepare({ 48000.0, 257, 2 });
+	const auto& frame = player.getWrappedObject().info;
+	for (double rate : { 44100.0, 96000.0 })
+	{
+		const double ratio = rate / 48000.0;
+		juce::AudioBuffer<float> audio(2, 512);
+		audio.clear();
+		for (int i = 128; i < 256; ++i)
+		{
+			audio.setSample(0, i, tone(i, 3));
+			audio.setSample(1, i, tone(i, rate > 48000 ? 48 : 5));
+		}
+		source.loadBuffer(audio, rate, { 128, 256 });
+		{
+			hise::SimpleReadWriteLock::ScopedWriteLock write(source.getDataLock());
+			player.setExternalData(ExternalData(&source, 0), 0);
+		}
+		player.setWindowType(3.0);
+		player.setOverlap(0.75);
+		player.setInputHopSize(1.0);
+		player.setPosition(193.0 / 512.0);
+		auto check = [&](int start, int count)
+		{
+			juce::AudioBuffer<float> out(2, count);
+			out.clear();
+			Types::ProcessData<2> data(out.getArrayOfWritePointers(), count);
+			player.process(data);
+			for (int i = 0; i < count; ++i)
+			{
+				const double at = 193.0 + (start + i) * ratio;
+				expectWithinAbsoluteError<float>(out.getSample(0, i), tone(at, 3), 0.0001f);
+				const float right = rate > 48000 ? 0.0f : tone(at, 5);
+				expectWithinAbsoluteError<float>(out.getSample(1, i), right, 0.0001f);
+			}
+		};
+		int total = 0;
+		for (int count : { 1, 257, 63, 91 })
+		{
+			check(total, count);
+			total += count;
+			const double cursor = 128.0 + std::fmod(65.0 + total * ratio, 128.0);
+			expectWithinAbsoluteError<double>(player.getPosition(), cursor / 512.0, 1.0e-12);
+		}
+		expect(frame.sampleRate == 48000.0 && frame.inputDelta == 16 && frame.outputDelta == 16);
+		expectEquals(frame.inputPosition, std::round(193.0 / ratio) + frame.outputPosition);
+
+		player.setWindowType(0.0);
+		player.setOverlap(0.0);
+		player.setInputHopSize(-0.5);
+		player.setPosition(193.0 / 512.0);
+		check(0, 64);
+		check(-32, 64);
+		player.setInputHopSize(0.0);
+		check(-64, 64);
+		check(-64, 64);
+		expectEquals(frame.inputDelta, 0.0);
+
+		player.getCurrentSample().sampleRate = -1.0;
+		float l = 1.0f, r = 1.0f;
+		float* channels[] = { &l, &r };
+		Types::ProcessData<2> data(channels, 1);
+		player.process(data);
+		expect(l == 0.0f && r == 0.0f);
+		player.getCurrentSample().sampleRate = 0.0;
+		player.setPosition(193.0 / 512.0);
+		player.process(data);
+		expectWithinAbsoluteError<float>(l, audio.getSample(0, 193), 2.0e-6f);
+		player.setExternalData({}, 0);
+	}
+}
+
 /** Setup: Two voices share XYZ items with differing lengths, channel counts, roots and rates.
  *  Scenario: Trigger by note, velocity and round robin, including unmapped notes and retriggers.
  *  Expected: Each voice reads its own zone at unity speed and a miss discards pending audio.
@@ -509,10 +604,12 @@ void SnexFFTTest::testXYZSelection()
 	expectEquals(selected.getPitchFactor(), 2.0);
 	expect(selected.loopRange[0] == 2 && selected.loopRange[1] == 102);
 	check(a, 0.125f, 0.125f);
+	expectWithinAbsoluteError<double>(a.getPosition(), 9.0 * 44100.0 / 48000.0 / 11.0, 1.0e-12);
 	check(b, 0.5f, -0.5f);
 	expectEquals(b.getPosition(), 9.0 / 103.0);
 	a.handleHiseEvent(off);
-	check(a, 0.125f, 0.125f, 2);
+	// Eleven source samples at 44.1 kHz occupy twelve output samples at 48 kHz.
+	check(a, 0.125f, 0.125f, 3);
 	a.handleHiseEvent(loud);
 	check(a, 0.25f, -0.25f);
 	b.getCurrentSample().roundRobin = 2;

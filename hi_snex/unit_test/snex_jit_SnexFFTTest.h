@@ -22,6 +22,7 @@ public:
 		testInputHops();
 		testOutputHops();
 		testLoopPlayback();
+		testSourceRate();
 		testXYZSelection();
 	}
 
@@ -41,6 +42,7 @@ private:
 	void testInputHops();
 	void testOutputHops();
 	void testLoopPlayback();
+	void testSourceRate();
 	void testXYZSelection();
 };
 }

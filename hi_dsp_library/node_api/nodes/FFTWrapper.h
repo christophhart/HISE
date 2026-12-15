@@ -4,7 +4,7 @@ namespace snex { namespace Types
 {
 /** Describes the spectral frame about to be passed to a wrapped processor.
 
-	Positions are window origins in samples, not host callback offsets. The first
+	Positions are window origins at the processing sample rate, not host callback offsets. The first
 	few windows may start before sample zero so that their overlapping contributions
 	are present from the start. Both deltas are zero for the first frame after reset.
 	Synthesis has no input timeline, so its input position and delta stay at zero.
@@ -167,6 +167,7 @@ protected:
 	}
 	void beginFrame();
 	void scheduleOutputFrame();
+	void analyseInputRing(int start);
 	void analyseChannel(int channel);
 	void endFrame();
 
@@ -197,6 +198,7 @@ protected:
 	int outputHop = 0, primingFrames = 0;
 	std::atomic<double> outputFactor { 1.0 };
 	juce::HeapBlock<float> analysis;
+	juce::AudioBuffer<float> input; // Host history or the player's converted source window.
 
 private:
 	template <class Value> void changeSetting(Value& setting, Value value);
@@ -211,14 +213,19 @@ private:
 	bool normalise = true;
 	bool polar = true;
 	int head = 0;
-	juce::AudioBuffer<float> input, output;
+	juce::AudioBuffer<float> output;
 	juce::HeapBlock<float> synthesis, weightTable, weights;
 	HopClock outputClock;
 	float minimumWeight = 0.0f;
 	int maxOutputHop = 0;
 };
 
-/** Adds a borrowed RAM source and per-voice sample selection to the FFT engine. */
+/** Adds a borrowed RAM source and per-voice sample selection to the FFT engine.
+	Files with a known, different sample rate are converted to the host rate before
+	analysis. The conversion uses the selected zone's rate, never its root pitch.
+	A zero rate denotes host-rate data. Ratios outside [1/16, 16] produce silence.
+	The public cursor and loop range always refer to the original source.
+*/
 struct PlayerProcessor : public Processor, public scriptnode::data::base
 {
 	/** Assigns slot zero under the provider write lock. Refresh the descriptor when storage changes.
@@ -281,7 +288,7 @@ struct PlayerProcessor : public Processor, public scriptnode::data::base
 	}
 
 protected:
-	using Processor::Processor;
+	explicit PlayerProcessor(ProcessingMode mode);
 	void resetEngine(bool reconfiguring = false) override;
 	void startNote(const HiseEvent& e);
 	bool preparePlayback();
@@ -296,6 +303,12 @@ private:
 	void clearPlayback();
 	double mapPosition(double value) const noexcept;
 	void readSampleWindow(int channel);
+	void readConvertedWindow();
+	void convertSample(int slot, double sourcePosition);
+	double toSourcePosition(double hostPosition) const noexcept;
+	static constexpr int sincRadius = 16, sincResolution = 256;
+	const float* sincTable = nullptr;
+	double sourceRatio = 1.0, sourceAnchor = 0.0, hostAnchor = 0.0;
 	std::atomic<bool> loopEnabled { false };
 	juce::Range<int> loop;
 	bool wrapBeforeStart = false;
