@@ -132,6 +132,40 @@ return b1; \
 #undef vOpBinary
 #undef vOpScalar
 
+		/** Multiplies the first split complex block in place by the second. */
+		static void vcmul(block& x, block& y, const block& a, const block& b)
+		{
+			throwIfSizeMismatch(x, y);
+			throwIfSizeMismatch(x, a);
+			throwIfSizeMismatch(x, b);
+			hise::VectorMath::complexMultiply(x.data, y.data, a.data, b.data, x.size());
+		}
+
+		/** Multiplies the first split complex block by the conjugate of the second. */
+		static void vcmulconj(block& x, block& y, const block& a, const block& b)
+		{
+			throwIfSizeMismatch(x, y);
+			throwIfSizeMismatch(x, a);
+			throwIfSizeMismatch(x, b);
+			hise::VectorMath::complexMultiplyConjugate(x.data, y.data, a.data, b.data, x.size());
+		}
+
+		/** Normalises each nonzero complex bin in place, preserving its phase. */
+		static void vcnormalise(block& x, block& y)
+		{
+			throwIfSizeMismatch(x, y);
+			hise::VectorMath::complexNormalise(x.data, y.data, x.size());
+		}
+
+		/** Writes squared magnitudes to a separate destination block and returns it. */
+		static block& vcmagsq(block& dst, const block& x, const block& y)
+		{
+			throwIfSizeMismatch(dst, x);
+			throwIfSizeMismatch(dst, y);
+			hise::VectorMath::complexMagnitudeSquared(dst.data, x.data, y.data, dst.size());
+			return dst;
+		}
+
 		/** Replaces separate real and imaginary planes with magnitude and phase in radians. */
 		static void vcomplex2magphase(block& real, block& imag)
 		{

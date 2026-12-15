@@ -139,4 +139,184 @@ void Kernels<VectorOpBackend::VendorLibrary>::magPhaseToComplex(float* magnitude
 	}
 }
 #endif
+
+using Backend = VectorOpBackend;
+
+template <Backend B> template <bool Conjugate>
+void Arithmetic<B>::multiply(float* x, float* y, const float* a, const float* b, int size) noexcept
+{
+	int i = 0;
+	if constexpr (B == Backend::XSIMD)
+	{
+		using Batch = xsimd::batch<float>;
+		constexpr int width = (int)Batch::size;
+		for (; i <= size - width; i += width)
+		{
+			const auto xr = Batch::load_unaligned(x + i), yi = Batch::load_unaligned(y + i);
+			const auto ar = Batch::load_unaligned(a + i), bi = Batch::load_unaligned(b + i);
+			const auto im = Conjugate ? -bi : bi;
+			(xr * ar - yi * im).store_unaligned(x + i);
+			(yi * ar + xr * im).store_unaligned(y + i);
+		}
+	}
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+		alignas(64) float real[kTileSize], imag[kTileSize];
+		while (i < size)
+		{
+			const int n = juce::jmin(size - i, kTileSize);
+#if HISE_VECTOR_MATH_ACCELERATE
+			// vDSP conjugates its first input. The split descriptor lacks const plane pointers.
+			DSPSplitComplex rhs { const_cast<float*>(a + i), const_cast<float*>(b + i) };
+			DSPSplitComplex lhs { x + i, y + i }, result { real, imag };
+			vDSP_zvmul(&rhs, 1, &lhs, 1, &result, 1, n, Conjugate ? -1 : 1);
+			juce::FloatVectorOperations::copy(x + i, real, n);
+			juce::FloatVectorOperations::copy(y + i, imag, n);
+#else
+			// IPP's complex multiply expects interleaved data. Form the four products
+			// before modifying either input so self-products also work.
+			alignas(64) float yy[kTileSize], xy[kTileSize];
+			ippsMul_32f(x + i, a + i, real, n);
+			ippsMul_32f(y + i, a + i, imag, n);
+			ippsMul_32f(y + i, b + i, yy, n);
+			ippsMul_32f(x + i, b + i, xy, n);
+			if constexpr (Conjugate)
+			{
+				ippsAdd_32f(yy, real, x + i, n);
+				ippsSub_32f(xy, imag, y + i, n); // IPP subtracts src1 from src2.
+			}
+			else
+			{
+				ippsSub_32f(yy, real, x + i, n);
+				ippsAdd_32f(xy, imag, y + i, n);
+			}
+#endif
+			i += n;
+		}
+	}
+#endif
+	for (; i < size; ++i)
+	{
+		const float xr = x[i], yi = y[i], ar = a[i], bi = Conjugate ? -b[i] : b[i];
+		x[i] = xr * ar - yi * bi;
+		y[i] = yi * ar + xr * bi;
+	}
+}
+
+// Double precision keeps the squared norm of any finite float representable.
+static void normaliseBin(float& x, float& y) noexcept
+{
+	const double power = (double)x * x + (double)y * y;
+	if (power == 0.0)
+		return;
+	const double gain = 1.0 / std::sqrt(power);
+	x = (float)(x * gain);
+	y = (float)(y * gain);
+}
+
+template <Backend B>
+void Arithmetic<B>::normalise(float* x, float* y, int size) noexcept
+{
+	int i = 0;
+	if constexpr (B == Backend::XSIMD)
+	{
+		using Batch = xsimd::batch<float>;
+		constexpr int width = (int)Batch::size;
+		const Batch zero(0.0f), one(1.0f);
+		for (; i <= size - width; i += width)
+		{
+			const auto xr = Batch::load_unaligned(x + i), yi = Batch::load_unaligned(y + i);
+			const auto peak = xsimd::max(xsimd::abs(xr), xsimd::abs(yi));
+			if (xsimd::any((peak > Batch(1.0e18f)) | ((peak != zero) & (peak < Batch(1.0e-18f)))))
+			{
+				for (int j = i; j < i + width; ++j)
+					normaliseBin(x[j], y[j]);
+				continue;
+			}
+			const auto gain = one / xsimd::select(peak == zero, one, xsimd::hypot(xr, yi));
+			(xr * gain).store_unaligned(x + i);
+			(yi * gain).store_unaligned(y + i);
+		}
+	}
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+		alignas(64) float length[kTileSize];
+		while (i < size)
+		{
+			const int n = juce::jmin(size - i, kTileSize);
+			for (int j = i; j < i + n; ++j)
+			{
+				const auto peak = juce::jmax(std::abs(x[j]), std::abs(y[j]));
+				if (peak > 1.0e18f || (peak != 0.0f && peak < 1.0e-18f))
+					normaliseBin(x[j], y[j]);
+			}
+#if HISE_VECTOR_MATH_ACCELERATE
+			DSPSplitComplex z { x + i, y + i };
+			vDSP_zvabs(&z, 1, length, 1, n);
+#else
+			ippsMagnitude_32f(x + i, y + i, length, n);
+#endif
+			for (int j = 0; j < n; ++j)
+				if (length[j] == 0.0f)
+					length[j] = 1.0f;
+#if HISE_VECTOR_MATH_ACCELERATE
+			vDSP_vdiv(length, 1, x + i, 1, x + i, 1, n);
+			vDSP_vdiv(length, 1, y + i, 1, y + i, 1, n);
+#else
+			ippsDiv_32f_I(length, x + i, n);
+			ippsDiv_32f_I(length, y + i, n);
+#endif
+			i += n;
+		}
+	}
+#endif
+	for (; i < size; ++i)
+		normaliseBin(x[i], y[i]);
+}
+
+template <Backend B>
+void Arithmetic<B>::magnitudeSquared(float* dst, const float* x, const float* y, int size) noexcept
+{
+	int i = 0;
+	if constexpr (B == Backend::XSIMD)
+	{
+		using Batch = xsimd::batch<float>;
+		constexpr int width = (int)Batch::size;
+		for (; i <= size - width; i += width)
+		{
+			const auto xr = Batch::load_unaligned(x + i), yi = Batch::load_unaligned(y + i);
+			(xr * xr + yi * yi).store_unaligned(dst + i);
+		}
+	}
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+		if (size <= 0)
+			return;
+#if HISE_VECTOR_MATH_ACCELERATE
+		DSPSplitComplex z { const_cast<float*>(x), const_cast<float*>(y) };
+		vDSP_zvmags(&z, 1, dst, 1, size);
+#else
+		ippsPowerSpectr_32f(x, y, dst, size);
+#endif
+		return;
+	}
+#endif
+	for (; i < size; ++i)
+		dst[i] = x[i] * x[i] + y[i] * y[i];
+}
+
+#define HISE_INSTANTIATE_ARITHMETIC(B) \
+	template struct Arithmetic<Backend::B>; \
+	template void Arithmetic<Backend::B>::multiply<false>(float*, float*, const float*, const float*, int) noexcept; \
+	template void Arithmetic<Backend::B>::multiply<true>(float*, float*, const float*, const float*, int) noexcept;
+
+HISE_INSTANTIATE_ARITHMETIC(Scalar)
+HISE_INSTANTIATE_ARITHMETIC(XSIMD)
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+HISE_INSTANTIATE_ARITHMETIC(VendorLibrary)
+#endif
+#undef HISE_INSTANTIATE_ARITHMETIC
 }}

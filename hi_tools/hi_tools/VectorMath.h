@@ -14,6 +14,14 @@ enum class VectorOpBackend { Best, VendorLibrary, XSIMD, Scalar };
 
 namespace vector_math_detail
 {
+	template <VectorOpBackend B> struct Arithmetic
+	{
+		template <bool Conjugate>
+		static void multiply(float* x, float* y, const float* a, const float* b, int size) noexcept;
+		static void normalise(float* x, float* y, int size) noexcept;
+		static void magnitudeSquared(float* dst, const float* x, const float* y, int size) noexcept;
+	};
+
 	template <VectorOpBackend B> struct Kernels;
 
 	template <> struct Kernels<VectorOpBackend::Scalar>
@@ -44,7 +52,11 @@ namespace vector_math_detail
 struct VectorMath
 {
 	using Backend = VectorOpBackend;
-	enum class Operation { ComplexToMagPhase, MagPhaseToComplex };
+	enum class Operation
+	{
+		ComplexToMagPhase, MagPhaseToComplex, ComplexMultiply, ComplexMultiplyConjugate,
+		ComplexNormalise, ComplexMagnitudeSquared
+	};
 
 	/** True if this build provides the requested operation and backend. */
 	template <Operation O, Backend B> static constexpr bool isAvailable() noexcept
@@ -52,7 +64,9 @@ struct VectorMath
 		if constexpr (B == Backend::Best || B == Backend::Scalar)
 			return true;
 
-		if constexpr (O == Operation::ComplexToMagPhase || O == Operation::MagPhaseToComplex)
+		if constexpr (O == Operation::ComplexToMagPhase || O == Operation::MagPhaseToComplex
+		              || O == Operation::ComplexMultiply || O == Operation::ComplexMultiplyConjugate
+		              || O == Operation::ComplexNormalise || O == Operation::ComplexMagnitudeSquared)
 		{
 			if constexpr (B == Backend::XSIMD)
 				return true;
@@ -90,6 +104,40 @@ struct VectorMath
 	{
 		using Impl = vector_math_detail::Kernels<resolveBackend<Operation::MagPhaseToComplex, B>()>;
 		Impl::magPhaseToComplex(magnitude, phase, size);
+	}
+
+	/** Replaces x + iy with (x + iy) * (a + ib). Planes must be disjoint, except that
+		the second complex operand may be identical to the first.
+	*/
+	template <Backend B = Backend::Best>
+	static void complexMultiply(float* x, float* y, const float* a, const float* b, int size) noexcept
+	{
+		using Impl = vector_math_detail::Arithmetic<resolveBackend<Operation::ComplexMultiply, B>()>;
+		Impl::template multiply<false>(x, y, a, b, size);
+	}
+
+	/** As complexMultiply, conjugating the second operand: (x + iy) * (a - ib). */
+	template <Backend B = Backend::Best>
+	static void complexMultiplyConjugate(float* x, float* y, const float* a, const float* b, int size) noexcept
+	{
+		using Impl = vector_math_detail::Arithmetic<resolveBackend<Operation::ComplexMultiplyConjugate, B>()>;
+		Impl::template multiply<true>(x, y, a, b, size);
+	}
+
+	/** Scales each nonzero complex bin to unit magnitude. Zero bins stay zero. */
+	template <Backend B = Backend::Best>
+	static void complexNormalise(float* x, float* y, int size) noexcept
+	{
+		using Impl = vector_math_detail::Arithmetic<resolveBackend<Operation::ComplexNormalise, B>()>;
+		Impl::normalise(x, y, size);
+	}
+
+	/** Writes x*x + y*y to a separate destination, preserving both input planes. */
+	template <Backend B = Backend::Best>
+	static void complexMagnitudeSquared(float* dst, const float* x, const float* y, int size) noexcept
+	{
+		using Impl = vector_math_detail::Arithmetic<resolveBackend<Operation::ComplexMagnitudeSquared, B>()>;
+		Impl::magnitudeSquared(dst, x, y, size);
 	}
 
 private:

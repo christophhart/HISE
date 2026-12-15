@@ -152,13 +152,140 @@ void SnexFFTTest::testConversionParity()
 	check(std::integral_constant<B, B::VendorLibrary> {}, "VendorLibrary");
 }
 
+/** Setup: Unaligned split planes, seeded finite inputs and sentinel samples.
+ *  Scenario: Compare each backend and the hmath entry points with double precision complex arithmetic.
+ *  Expected: Correct conjugation, self-products, unit vectors and power without collateral writes.
+ */
+void SnexFFTTest::testComplexArithmetic()
+{
+	if (!shouldRunTest("complex-parity"))
+		return;
+
+	using Math = hise::VectorMath;
+	using B = hise::VectorOpBackend;
+	using Op = Math::Operation;
+	using Complex = std::complex<double>;
+	auto check = [this](auto tag, const juce::String& name)
+	{
+		constexpr auto backend = decltype(tag)::value;
+		juce::Random random(712);
+		for (int n : { 0, 1, 3, 4, 7, 8, 15, 16, 17, 255, 256, 257, 1025, 8193 })
+		{
+			juce::AudioBuffer<float> data(5, n + 2);
+			for (int c = 0; c < 5; ++c)
+			{
+				data.setSample(c, 0, 123.0f);
+				data.setSample(c, n + 1, -123.0f);
+			}
+			auto* x = data.getWritePointer(0, 1);
+			auto* y = data.getWritePointer(1, 1);
+			auto* a = data.getWritePointer(2, 1);
+			auto* b = data.getWritePointer(3, 1);
+			auto* dst = data.getWritePointer(4, 1);
+			std::vector<Complex> lhs(n), rhs(n);
+			auto sample = [&]() { return 2.0f * random.nextFloat() - 1.0f; };
+			for (int i = 0; i < n; ++i)
+			{
+				lhs[i] = i % 31 == 0 ? Complex() : Complex(sample(), sample());
+				rhs[i] = Complex(sample(), sample());
+				a[i] = (float)rhs[i].real();
+				b[i] = (float)rhs[i].imag();
+				dst[i] = -1.0f;
+			}
+			auto restore = [&]()
+			{
+				for (int i = 0; i < n; ++i)
+				{
+					x[i] = (float)lhs[i].real();
+					y[i] = (float)lhs[i].imag();
+				}
+			};
+			auto verify = [&](const char* operation, auto reference)
+			{
+				for (int i = 0; i < n; ++i)
+				{
+					if (!(std::abs(Complex(x[i], y[i]) - reference(i)) <= 1.0e-6 && Complex(a[i], b[i]) == rhs[i]))
+					{
+						expect(false, name + " " + operation + ": size " + juce::String(n) + ", bin " + juce::String(i));
+						break;
+					}
+				}
+				for (int c = 0; c < 5; ++c)
+					expect(data.getSample(c, 0) == 123.0f && data.getSample(c, n + 1) == -123.0f);
+			};
+
+			for (bool self : { false, true })
+			{
+				const float* r = self ? x : a;
+				const float* s = self ? y : b;
+				if constexpr (Math::isAvailable<Op::ComplexMultiply, backend>())
+				{
+					restore();
+					Math::complexMultiply<backend>(x, y, r, s, n);
+					verify("vcmul", [&](int i) { return lhs[i] * (self ? lhs[i] : rhs[i]); });
+				}
+				if constexpr (Math::isAvailable<Op::ComplexMultiplyConjugate, backend>())
+				{
+					restore();
+					Math::complexMultiplyConjugate<backend>(x, y, r, s, n);
+					verify("vcmulconj", [&](int i) { return lhs[i] * std::conj(self ? lhs[i] : rhs[i]); });
+				}
+			}
+			if constexpr (Math::isAvailable<Op::ComplexMagnitudeSquared, backend>())
+			{
+				restore();
+				Math::complexMagnitudeSquared<backend>(dst, x, y, n);
+				verify("vcmagsq inputs", [&](int i) { return lhs[i]; });
+				for (int i = 0; i < n; ++i)
+					if (!(std::abs(dst[i] - std::norm(lhs[i])) <= 1.0e-6))
+					{
+						expect(false, name + " vcmagsq: size " + juce::String(n) + ", bin " + juce::String(i));
+						break;
+					}
+			}
+			if constexpr (Math::isAvailable<Op::ComplexNormalise, backend>())
+			{
+				if (n >= 4)
+				{
+					lhs[1] = Complex(1.0e-30f, -2.0e-30f);
+					lhs[2] = Complex(3.0e38f, 3.0e38f);
+					lhs[3] = Complex(0.0, -2.0);
+				}
+				restore();
+				Math::complexNormalise<backend>(x, y, n);
+				verify("vcnormalise", [&](int i)
+				{
+					return lhs[i] == Complex() ? Complex() : lhs[i] / std::abs(lhs[i]);
+				});
+			}
+		}
+	};
+	check(std::integral_constant<B, B::Scalar> {}, "Scalar");
+	check(std::integral_constant<B, B::XSIMD> {}, "XSIMD");
+	check(std::integral_constant<B, B::VendorLibrary> {}, "VendorLibrary");
+
+	float values[] = { 3, 4, 0, 1, 0 };
+	block x(values, 1), y(values + 1, 1), a(values + 2, 1), b(values + 3, 1), dst(values + 4, 1);
+	hmath::vcmul(x, y, a, b);
+	expect(x[0] == -4.0f && y[0] == 3.0f);
+	hmath::vcmulconj(x, y, a, b);
+	expect(x[0] == 3.0f && y[0] == 4.0f);
+	expect(&hmath::vcmagsq(dst, x, y) == &dst && dst[0] == 25.0f);
+	hmath::vcnormalise(x, y);
+	expectWithinAbsoluteError<float>(x[0], 0.6f, 1.0e-6f);
+	expectWithinAbsoluteError<float>(y[0], 0.8f, 1.0e-6f);
+}
+
 /** Setup: Identical seeded, 64-byte aligned planes for every implementation.
- *  Scenario: Explicit --solo:vector-profile run. Time one direction at a time on fresh input.
+ *  Scenario: Explicit --solo:vector-profile or --solo:complex-profile run on fresh input.
  *  Expected: Finite checksums and median ns/bin, with no machine-specific performance assertions.
  */
-void SnexFFTTest::profileConversions()
+void SnexFFTTest::profileVectorMath()
 {
-	if (!isSoloTest() || !shouldRunTest("vector-profile"))
+	if (!isSoloTest())
+		return;
+	const bool arithmetic = shouldRunTest("complex-profile");
+	if (!arithmetic && !shouldRunTest("vector-profile"))
 		return;
 
 	using Math = hise::VectorMath;
@@ -174,27 +301,31 @@ void SnexFFTTest::profileConversions()
 	std::printf("SNEX PROFILE: %s | %s\n", configuration, juce::SystemStats::getCpuModel().toRawUTF8());
 	std::printf("SNEX PROFILE: operation,backend,bins,median_ns_per_bin\n");
 
-	auto measure = [&](auto opTag, auto backendTag, const juce::String& name)
+	auto measure = [&](auto opTag, auto backendTag, const char* operation, const char* name)
 	{
 		constexpr auto op = decltype(opTag)::value;
 		constexpr auto backend = decltype(backendTag)::value;
 		if constexpr (Math::isAvailable<op, backend>())
 		{
-			constexpr bool forward = op == Op::ComplexToMagPhase;
-			const auto operation = forward ? "complexToMagPhase" : "magPhaseToComplex";
+			constexpr bool polar = op == Op::MagPhaseToComplex;
+			constexpr bool product = op == Op::ComplexMultiply || op == Op::ComplexMultiplyConjugate;
+			constexpr bool power = op == Op::ComplexMagnitudeSquared;
+			constexpr int planes = product ? 4 : (power ? 3 : 2);
 			for (int n : { 17, 129, 513, 1025, 2049, 8193 })
 			{
 				const int stride = (n + 15) & ~15;
 				const int frames = juce::jmax(1, 32768 / n);
 				const int total = frames * stride;
-				juce::HeapBlock<float> source(2 * total), scratch(2 * total + 15);
+				juce::HeapBlock<float> source(planes * total), scratch(planes * total + 15);
 				auto* x = juce::snapPointerToAlignment(scratch.getData(), 64);
 				auto* y = x + total;
 				juce::Random random(731);
 				for (int i = 0; i < total; ++i)
 				{
-					source[i] = forward ? 2.0f * random.nextFloat() - 1.0f : random.nextFloat();
-					source[i + total] = (2.0f * random.nextFloat() - 1.0f) * (forward ? 1.0f : juce::MathConstants<float>::pi);
+					source[i] = polar ? random.nextFloat() : 2.0f * random.nextFloat() - 1.0f;
+					source[i + total] = (2.0f * random.nextFloat() - 1.0f) * (polar ? juce::MathConstants<float>::pi : 1.0f);
+					for (int p = 2; p < planes; ++p)
+						source[i + p * total] = 2.0f * random.nextFloat() - 1.0f;
 				}
 
 				std::array<double, 9> timings {};
@@ -202,14 +333,26 @@ void SnexFFTTest::profileConversions()
 				{
 					// The first pass warms up the library. Keep input restoration and
 					// result consumption outside the measured region on every pass.
-					juce::FloatVectorOperations::copy(x, source.getData(), 2 * total);
+					juce::FloatVectorOperations::copy(x, source.getData(), planes * total);
 					const auto start = juce::Time::getHighResolutionTicks();
 					for (int i = 0; i < total; i += stride)
 					{
-						if constexpr (forward)
+						if constexpr (op == Op::ComplexToMagPhase)
 							Math::complexToMagPhase<backend>(x + i, y + i, n);
-						else
+						else if constexpr (polar)
 							Math::magPhaseToComplex<backend>(x + i, y + i, n);
+						else if constexpr (product)
+						{
+							auto* a = y + total + i;
+							if constexpr (op == Op::ComplexMultiply)
+								Math::complexMultiply<backend>(x + i, y + i, a, a + total, n);
+							else
+								Math::complexMultiplyConjugate<backend>(x + i, y + i, a, a + total, n);
+						}
+						else if constexpr (power)
+							Math::complexMagnitudeSquared<backend>(y + total + i, x + i, y + i, n);
+						else if constexpr (op == Op::ComplexNormalise)
+							Math::complexNormalise<backend>(x + i, y + i, n);
 					}
 					const auto elapsed = juce::Time::getHighResolutionTicks() - start;
 					if (run >= 0)
@@ -218,29 +361,39 @@ void SnexFFTTest::profileConversions()
 					double checksum = 0.0;
 					for (int i = 0; i < total; i += stride)
 						for (int j = 0; j < n; ++j)
-							checksum += x[i + j] + y[i + j];
+							checksum += power ? y[total + i + j] : x[i + j] + y[i + j];
 					const volatile double consumed = checksum;
 					expect(std::isfinite(consumed));
 				}
 				std::sort(timings.begin(), timings.end());
-				std::printf("SNEX PROFILE: %s,%s,%d,%.3f\n", operation, name.toRawUTF8(), n,
+				std::printf("SNEX PROFILE: %s,%s,%d,%.3f\n", operation, name, n,
 				            timings[timings.size() / 2]);
 			}
 		}
 	};
 
-	auto profile = [&](auto operation)
+	auto profile = [&](auto operation, const char* label)
 	{
-		measure(operation, std::integral_constant<B, B::Scalar> {}, "Scalar");
-		measure(operation, std::integral_constant<B, B::XSIMD> {}, "XSIMD");
+		measure(operation, std::integral_constant<B, B::Scalar> {}, label, "Scalar");
+		measure(operation, std::integral_constant<B, B::XSIMD> {}, label, "XSIMD");
 #if HISE_VECTOR_MATH_ACCELERATE
-		measure(operation, std::integral_constant<B, B::VendorLibrary> {}, "Accelerate");
+		measure(operation, std::integral_constant<B, B::VendorLibrary> {}, label, "Accelerate");
 #elif HISE_VECTOR_MATH_IPP
-		measure(operation, std::integral_constant<B, B::VendorLibrary> {}, "IPP");
+		measure(operation, std::integral_constant<B, B::VendorLibrary> {}, label, "IPP");
 #endif
 	};
-	profile(std::integral_constant<Op, Op::ComplexToMagPhase> {});
-	profile(std::integral_constant<Op, Op::MagPhaseToComplex> {});
+	if (arithmetic)
+	{
+		profile(std::integral_constant<Op, Op::ComplexMultiply> {}, "vcmul");
+		profile(std::integral_constant<Op, Op::ComplexMultiplyConjugate> {}, "vcmulconj");
+		profile(std::integral_constant<Op, Op::ComplexNormalise> {}, "vcnormalise");
+		profile(std::integral_constant<Op, Op::ComplexMagnitudeSquared> {}, "vcmagsq");
+	}
+	else
+	{
+		profile(std::integral_constant<Op, Op::ComplexToMagPhase> {}, "complexToMagPhase");
+		profile(std::integral_constant<Op, Op::MagPhaseToComplex> {}, "magPhaseToComplex");
+	}
 }
 
 /** Setup: The FFT wrapper exposes one discrete size parameter.

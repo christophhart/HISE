@@ -23,7 +23,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M2.1a (`86e88fbf1`): XSIMD and vendor conversion candidates. All 20 focused macOS Debug tests passed with Accelerate and XSIMD. Windows conversion parity was subsequently confirmed in M2.1d.
 - M2.1b (`0c96fbb8c`): opt-in `vector-profile` harness. All 20 normal focused tests passed and the separate macOS Debug smoke run produced 36 timing rows.
 - M2.1c (`657bc3f70`): maintainer confirmed macOS M1 Release parity and profiling. Apple Silicon macOS now selects XSIMD forward and Accelerate inverse. All 20 focused Debug tests passed with these defaults.
-- M2.1d: maintainer confirmed Windows x64 Release conversion parity and profiling on an i9-9900K. Both directions now use IPP when available and XSIMD otherwise. **Next: M2.2, complex arithmetic.**
+- M2.1d (`79c113377`): maintainer confirmed Windows x64 Release conversion parity and profiling on an i9-9900K. Both directions now use IPP when available and XSIMD otherwise.
+- M2.2a: all four native complex arithmetic methods, independent parity checks and one combined profile. All 21 focused macOS Debug tests passed. The combined smoke run passed both cases and emitted 72 rows. **Next: M2.2b, select per-operation defaults from Release results.**
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -198,6 +199,27 @@ Median ns/bin, measured with `vector-profile` at the same bin counts as the Appl
 | 8193 | 20.916 | 3.723 | 1.937 | 19.915 | 2.909 | 0.659 |
 
 IPP wins both directions except forward at 17 bins, where XSIMD leads by 0.034 ns/bin. At 1025 bins the two IPP medians sum to 2.770 ns/bin versus 6.656 for XSIMD and 43.285 for Scalar. No size-dependent dispatch is warranted. XSIMD also beats Scalar in every measurement, so it is the Windows x64 choice without IPP. Both candidates were tested explicitly in the IPP-enabled build; a separate non-IPP build was not measured.
+
+### M2.2 - Complex arithmetic
+
+All planes have equal length. The two planes of a complex operand must not overlap. Products permit an identical second operand for self-products, but not partial overlap. No render-path allocations.
+
+| Native hmath call | Result |
+|---|---|
+| `vcmul(x, y, a, b)` | Replace `x + iy` with `(x + iy) * (a + ib)`. |
+| `vcmulconj(x, y, a, b)` | As above, conjugating the second operand only. |
+| `vcnormalise(x, y)` | Scale each nonzero bin to unit magnitude, leaving zero bins at zero. |
+| `vcmagsq(dst, x, y)` | Write `x*x + y*y` to a separate destination, returning `dst`. |
+
+`Best` remains Scalar for these four methods pending measurements. Compare Scalar, XSIMD and Accelerate or IPP independently. Normalisation uses double precision for extreme bins to avoid overflow or underflow of the squared norm. IPP products use split real operations rather than repacking to interleaved complex. Vendor scratch is bounded by the 256-bin tile (at most 4 KiB for IPP products).
+
+After rebuilding the Release playground, run once per platform (`python3` on macOS):
+
+```text
+python tools/snex_playground/buildandtest.py --test-release --no-cdb --test:snex_fft_tests --solo:complex
+```
+
+This selects `complex-parity` and `complex-profile`. Parity uses double precision complex references, unaligned planes, guards, self-products, extreme normalisation inputs and lengths through 8193. The profile shares the M2.1 timing harness, restoring all operands outside the timed interval. Expect 72 rows with three backends, four operations and six sizes. Use only passing Release runs to select defaults. The original `--solo:vector-profile` remains conversion-only.
 
 ## M3 - SNEX integration
 
