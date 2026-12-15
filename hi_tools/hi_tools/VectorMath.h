@@ -67,9 +67,7 @@ struct VectorMath
 	/** Returns the concrete implementation selected at compile time. */
 	template <Operation O, Backend B = Backend::Best> static constexpr Backend resolveBackend() noexcept
 	{
-		// Keep the reference implementation until release profiling establishes
-		// a faster, numerically equivalent choice for this operation and platform.
-		constexpr auto selected = B == Backend::Best ? Backend::Scalar : B;
+		constexpr auto selected = B == Backend::Best ? preferredBackend<O>() : B;
 		static_assert(isAvailable<O, selected>(), "Requested vector backend is unavailable for this operation");
 		return selected;
 	}
@@ -92,6 +90,20 @@ struct VectorMath
 	{
 		using Impl = vector_math_detail::Kernels<resolveBackend<Operation::MagPhaseToComplex, B>()>;
 		Impl::magPhaseToComplex(magnitude, phase, size);
+	}
+
+private:
+	template <Operation O> static constexpr Backend preferredBackend() noexcept
+	{
+#if JUCE_MAC && JUCE_ARM
+		// M1 Release: XSIMD won forward at all measured sizes. Accelerate won
+		// inverse at 129-8193 bins; keep one compile-time choice even at 17 bins.
+		if constexpr (O == Operation::ComplexToMagPhase)
+			return Backend::XSIMD;
+		if constexpr (O == Operation::MagPhaseToComplex)
+			return Backend::VendorLibrary;
+#endif
+		return Backend::Scalar;
 	}
 };
 }

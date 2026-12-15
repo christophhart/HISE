@@ -21,7 +21,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M1.3d (`5808ab5a0`): manual position modulation with continuous synthesis. All 18 focused tests passed on macOS and Windows. The maintainer verified Intel IPP selection by stepping into the Windows FFT implementation. macOS backend selection and Linux FFTW remain unconfirmed. SNEX registration and musical stretching remain future work.
 - M2.0 (`ec32856eb`): compile-time VectorMath dispatch and native hmath conversion entry points. All 19 focused macOS Debug tests passed.
 - M2.1a (`86e88fbf1`): XSIMD and vendor conversion candidates. All 20 focused macOS Debug tests passed with Accelerate and XSIMD. Windows IPP conversion parity still needs a maintainer run; the earlier IPP result only covered the FFT.
-- M2.1b: opt-in `vector-profile` harness. All 20 normal focused tests passed and the separate macOS Debug smoke run produced 36 timing rows. **Next: maintainer Release measurements on macOS and Windows before changing Best.**
+- M2.1b (`0c96fbb8c`): opt-in `vector-profile` harness. All 20 normal focused tests passed and the separate macOS Debug smoke run produced 36 timing rows.
+- M2.1c: maintainer confirmed macOS M1 Release parity and profiling. Apple Silicon macOS now selects XSIMD forward and Accelerate inverse. All 20 focused Debug tests passed with these defaults. **Next: Windows Release parity and profiling.**
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -163,9 +164,24 @@ player.setPosition(0.35);
 
 - `hise::VectorMath` in `hi_tools/hi_tools/VectorMath.h` is the native dispatch layer. Production callers (`hmath` and `FFTHelpers`) omit the backend template argument. Explicit `VectorOpBackend::Scalar`, `XSIMD` and `VendorLibrary` requests are for C++ tests and benchmarks. Check `isAvailable<Operation, Backend>()` before instantiating an optional backend; unavailable requests must fail to compile, never silently fall back.
 - `Best` is a compile-time choice per operation and platform, not a runtime benchmark or a universal vendor preference. Start with the scalar reference. After numerical parity tests, profile optimised builds with representative FFT lengths and record the results before selecting winners. Reuse JUCE operations where appropriate. Compare Accelerate or IPP library calls and portable XSIMD where useful; do not write platform-specific intrinsics. No backend selectors in hmath or SNEX.
-- Native `hmath::vcomplex2magphase(real, imag)` and `hmath::vmagphase2complex(mag, phase)` modify equal-length, non-overlapping planes in place. Phase is in radians, with zero phase for zero magnitude. `vector-backends` exercises unaligned 1025-bin blocks with guards. `conversion-parity` forces XSIMD and the compiled vendor implementation independently in each direction. It checks axes, finite extremes, phase modulo two pi, unwrapped input angles, guards, tails and sizes 0 through 8193 (selected lengths). Accelerate uses vDSP and vForce, IPP uses ippsCartToPolar_32f and ippsPolarToCart_32f. Both tile their outputs in 2 KiB of stack scratch. XSIMD uses the compiled default architecture and a scalar tail. `Best` remains Scalar pending profiling. SNEX registration remains M3.
+- Native `hmath::vcomplex2magphase(real, imag)` and `hmath::vmagphase2complex(mag, phase)` modify equal-length, non-overlapping planes in place. Phase is in radians, with zero phase for zero magnitude. `vector-backends` exercises unaligned 1025-bin blocks with guards. `conversion-parity` forces XSIMD and the compiled vendor implementation independently in each direction. It checks axes, finite extremes, phase modulo two pi, unwrapped input angles, guards, tails and sizes 0 through 8193 (selected lengths). Accelerate uses vDSP and vForce, IPP uses ippsCartToPolar_32f and ippsPolarToCart_32f. Both tile their outputs in 2 KiB of stack scratch. XSIMD uses the compiled default architecture and a scalar tail. Unprofiled platforms retain Scalar. SNEX registration remains M3.
 - For profiling, rebuild the Release playground first. Run `python tools/snex_playground/buildandtest.py --test-release --no-cdb --test:snex_fft_tests --solo:conversion-parity`, then repeat with `--solo:vector-profile`. Use `python3` on macOS. Check the CPU, Release label and backend names. The benchmark times each direction separately for 17, 129, 513, 1025, 2049 and 8193 bins. Each result is the median of nine batches after warm-up, in ns/bin. Input restoration and checksums are outside the timed interval. Debug timings are not evidence for selecting a backend.
-- Then benchmark complex multiply/conjugate multiply, normalisation, energy, wrapped phase, hypot, atan2 and sincos as needed. Prefer complex-domain propagation where it avoids polar conversion.
+- Then benchmark complex multiply/conjugate multiply, normalisation, energy, wrapped phase, hypot, atan2 and sincos as needed.
+
+### M2.1c - Apple M1 Release results
+
+Median ns/bin, measured with `vector-profile`. Forward is complex to magnitude/phase; inverse is magnitude/phase to complex.
+
+| Bins | Forward Scalar | Forward XSIMD | Forward Accelerate | Inverse Scalar | Inverse XSIMD | Inverse Accelerate |
+|---:|---:|---:|---:|---:|---:|---:|
+| 17 | 11.457 | 2.713 | 3.882 | 10.114 | 1.895 | 2.522 |
+| 129 | 11.004 | 2.364 | 2.762 | 10.107 | 1.387 | 1.062 |
+| 513 | 10.824 | 2.306 | 2.691 | 10.090 | 1.302 | 0.941 |
+| 1025 | 10.424 | 2.296 | 2.599 | 10.153 | 1.293 | 0.924 |
+| 2049 | 10.397 | 2.287 | 2.588 | 10.088 | 1.291 | 0.907 |
+| 8193 | 10.568 | 2.243 | 2.573 | 9.998 | 1.292 | 0.893 |
+
+XSIMD wins forward at all measured sizes. Accelerate wins inverse except at 17 bins. Prefer a single compile-time choice per direction over a runtime threshold for that one case. These are isolated conversion costs, not end-to-end FFT timings. Prefer complex-domain propagation where it avoids polar conversion.
 
 ## M3 - SNEX integration
 
