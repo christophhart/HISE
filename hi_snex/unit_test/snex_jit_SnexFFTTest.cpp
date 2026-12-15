@@ -671,6 +671,204 @@ void SnexFFTTest::testSnexFFTModes()
 	}
 }
 
+/** Setup: SNEX and native stereo FFT players reading the same RAM provider.
+ *  Scenario: Seek through contention, loop, change hops and scrub. Then replace the file with an XYZ map.
+ *  Expected: Matching audio, cursor, child resets and actual frame displacements; MIDI selects the correct zone.
+ */
+void SnexFFTTest::testSnexFFTPlayer()
+{
+	if (!shouldRunTest("snex-fft-player"))
+		return;
+
+	using Buffer = hise::MultiChannelAudioBuffer;
+	Buffer source, map;
+	juce::AudioBuffer<float> audio(2, 256);
+	for (int i = 0; i < 256; ++i)
+	{
+		audio.setSample(0, i, 0.125f + (float)i / 512.0f);
+		audio.setSample(1, i, -0.5f + (float)i / 1024.0f);
+	}
+	source.loadBuffer(audio, 48000.0, { 32, 96 });
+	jit::GlobalScope scope;
+	jit::Compiler compiler(scope);
+	Types::LibraryBuilderBase::List libraries;
+	libraries.add(new Types::WrapLibraryBuilder(compiler, 2));
+	Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+	auto obj = compiler.compileJitObject(R"(
+		#include <wrap>
+		struct Spectral
+		{
+			SNEX_NODE(Spectral);
+			FFTInfo info;
+			int resets = 0;
+			double value = 0.0;
+			void reset() { resets++; }
+			void setFFTInfo(const FFTInfo& frame) { info = frame; }
+			void process(ProcessDataDyn& data) {}
+			template <int P> void setParameter(double v) { if (P == 0) value = v; }
+		};
+		using Player = wrap::fft_player<Spectral>;
+		Player node;
+		double init(PrepareSpecs& ps)
+		{
+			node.setFFTSize(Player::FFTSize::S64);
+			node.setParameter<9>(0.625);
+			node.prepare(ps);
+			node.reset();
+			return node.getWrappedObject().value;
+		}
+		int load(const ExternalData& d) { node.setExternalData(d, 0); return node.getCurrentSample().isEmpty(); }
+		int note(HiseEvent& e) { node.handleHiseEvent(e); return node.getCurrentSample().isEmpty(); }
+		int group(int rr)
+		{
+			auto& sample = node.getCurrentSample();
+			sample.roundRobin = rr;
+			return node.getCurrentSample().roundRobin;
+		}
+		double rate() { return node.getCurrentSample().sampleRate; }
+		double pitch() { return node.getCurrentSample().getPitchFactor(); }
+		int length() { return node.getCurrentSample().data[0].size(); }
+		int loopEnd() { return node.getCurrentSample().loopRange[1]; }
+		double position() { return node.getPosition(); }
+		double seek(double p) { node.setParameter<Player::Parameters::Position>(p); return node.getPosition(); }
+		int change(int step)
+		{
+			if (step == 1) node.setParameter<Player::Parameters::LoopEnabled>(1.0);
+			if (step == 2) node.setParameter<Player::Parameters::InputHopSize>(0.0);
+			if (step == 3) node.setParameter<Player::Parameters::OutputHopSize>(0.53125);
+			if (step == 4) node.setInputHopSize(-0.75);
+			if (step == 5) node.setParameter<Player::Parameters::PositionMode>(Player::PositionMode::Manual);
+			if (step == 6) node.setPosition(0.25);
+			if (step == 7) node.setPositionMode(Player::PositionMode::Playback);
+			return node.getLatency();
+		}
+		int render(ProcessData<2>& data) { node.process(data); return node.getWrappedObject().resets; }
+		int dynamicRender(ProcessDataDyn& data) { node.process(data); return node.getWrappedObject().resets; }
+		double inputPosition() { return node.getWrappedObject().info.inputPosition; }
+		double outputDelta() { return node.getWrappedObject().info.outputDelta; }
+	)");
+	expect((bool)obj, compiler.getCompileResult().getErrorMessage());
+	if (!obj)
+		return;
+
+	struct Probe
+	{
+		Types::FFTInfo info;
+		int resets = 0;
+		void reset() { ++resets; }
+		void setFFTInfo(const Types::FFTInfo& frame) { info = frame; }
+		void process(Types::ProcessDataDyn&) {}
+	};
+	using Player = scriptnode::wrap::fft_player<FFTTestNode<Probe>>;
+	Player native;
+	Types::PrepareSpecs ps { 48000.0, 97, 2 };
+	native.setFFTSize(Player::FFTSize::S64);
+	native.prepare(ps);
+	native.reset();
+	expectEquals(obj["init"].call<double>(&ps), 0.625);
+	auto load = [&](ExternalData d)
+	{
+		hise::SimpleReadWriteLock::ScopedWriteLock lock(d.obj->getDataLock());
+		native.setExternalData(d, 0);
+		expectEquals(obj["load"].call<int>(&d), (int)native.getCurrentSample().isEmpty());
+	};
+	auto check = [&](int n, bool dynamic)
+	{
+		juce::AudioBuffer<float> actual(2, n), reference(2, n);
+		for (int c = 0; c < 2; ++c)
+			juce::FloatVectorOperations::fill(actual.getWritePointer(c), -9.0f, n);
+		Types::ProcessData<2> a(actual.getArrayOfWritePointers(), n), b(reference.getArrayOfWritePointers(), n);
+		Types::ProcessDataDyn d(actual.getArrayOfWritePointers(), n, 2);
+		native.process(b);
+		auto resets = dynamic ? obj["dynamicRender"].call<int>(&d) : obj["render"].call<int>(&a);
+		auto& probe = native.getWrappedObject();
+		expectEquals(resets, probe.resets);
+		expectEquals(obj["position"].call<double>(), native.getPosition());
+		expectEquals(obj["inputPosition"].call<double>(), probe.info.inputPosition);
+		expectEquals(obj["outputDelta"].call<double>(), probe.info.outputDelta);
+		for (int c = 0; c < 2; ++c)
+		{
+			actual.addFrom(c, 0, reference, c, 0, n, -1.0f);
+			expect(actual.getMagnitude(c, 0, n) < 1.0e-5f);
+		}
+	};
+	check(1, false);
+	load(ExternalData(&source, 0));
+	expectEquals(obj["length"].call<int>(), 256);
+	expectEquals(obj["loopEnd"].call<int>(), 96);
+	expectEquals(obj["rate"].call<double>(), 48000.0);
+	check(17, true);
+	native.setPosition(0.25);
+	expectEquals(obj["seek"].call<double>(0.25), 0.25);
+	{
+		hise::SimpleReadWriteLock::ScopedWriteLock lock(source.getDataLock());
+		float samples[] = { 1.0f, -1.0f };
+		float* channels[] = { samples, samples + 1 };
+		Types::ProcessData<2> data(channels, 1);
+		auto render = obj["render"];
+		std::thread thread([&] { render.call<int>(&data); });
+		thread.join();
+		expect(samples[0] == 0.0f && samples[1] == 0.0f);
+		expectEquals(obj["position"].call<double>(), 0.25);
+	}
+	check(13, false);
+	for (int step = 1; step <= 7; ++step)
+	{
+		if (step == 1) native.setLoopEnabled(1.0);
+		if (step == 2) native.setInputHopSize(0.0);
+		if (step == 3) native.setOutputHopSize(0.53125);
+		if (step == 4) native.setInputHopSize(-0.75);
+		if (step == 5) native.setParameter<Player::Parameters::PositionMode>(Player::PositionMode::Manual);
+		if (step == 6) native.setPosition(0.25);
+		if (step == 7) native.setPositionMode(Player::PositionMode::Playback);
+		expectEquals(obj["change"].call<int>(step), 0);
+		check(97, step % 2 == 0);
+	}
+
+	// Replace a playing file. Only a transposed, velocity-matched note in group 2 can select this zone.
+	Buffer::XYZItem zone;
+	zone.keyRange = { 72, 73 };
+	zone.veloRange = { 64, 128 };
+	zone.rrGroup = 2;
+	zone.root = 60;
+	zone.data = new Buffer::SampleReference();
+	zone.data->sampleRate = 44100.0;
+	zone.data->loopRange = { 8, 120 };
+	zone.data->buffer.makeCopyOf(audio);
+	auto& zones = map.getXYZItems();
+	zones.add(zone);
+	ExternalData ed;
+	ed.obj = &map;
+	ed.dataType = ExternalData::DataType::AudioFile;
+	ed.isXYZAudioData = 1;
+	ed.data = zones.begin();
+	ed.numSamples = zones.size();
+	ed.numChannels = 2;
+	ed.sampleRate = 48000.0;
+	load(ed);
+	check(17, true);
+	using Event = hise::HiseEvent;
+	auto note = [&](Event::Type type, int velocity, bool empty)
+	{
+		Event e(type, 60, velocity);
+		e.setTransposeAmount(12);
+		native.handleHiseEvent(e);
+		expectEquals(obj["note"].call<int>(&e), (int)empty);
+		expectEquals(obj["rate"].call<double>(), empty ? 0.0 : 44100.0);
+		check(31, false);
+	};
+	note(Event::Type::NoteOn, 96, true);
+	native.getCurrentSample().roundRobin = 2;
+	expectEquals(obj["group"].call<int>(2), 2);
+	note(Event::Type::NoteOn, 32, true);
+	note(Event::Type::NoteOn, 96, false);
+	expectEquals(obj["pitch"].call<double>(), 2.0);
+	expectEquals(obj["loopEnd"].call<int>(), 120);
+	note(Event::Type::NoteOff, 0, false);
+	note(Event::Type::NoteOn, 96, false);
+	note(Event::Type::NoteOn, 32, true);
+}
+
 /** Setup: Two unaligned planes with an odd number of bins and guard samples.
  *  Scenario: Compare hmath's default conversions to the explicitly selected scalar reference.
  *  Expected: Correct magnitudes, phase quadrants and zero handling, with no writes beyond the planes.

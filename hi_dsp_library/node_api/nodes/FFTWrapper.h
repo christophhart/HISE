@@ -396,6 +396,10 @@ template <Processor::ProcessingMode Mode> struct ParameterLayout
 		FFTSize, WindowType, Overlap, DataFormat, Position, InputHopSize,
 		OutputHopSize = Mode == Processor::ProcessingMode::ExternalData ? 6 : 4, LoopEnabled = 7, PositionMode
 	};
+
+	static constexpr int childOffset = Mode == Processor::ProcessingMode::ExternalData ? (int)Parameters::PositionMode + 1
+		: Mode == Processor::ProcessingMode::Synthesis ? (int)Parameters::OutputHopSize + 1
+		: (int)Parameters::DataFormat + 1;
 };
 }
 
@@ -434,8 +438,7 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 
 	static constexpr bool hasOutputHop = Mode == ProcessingMode::ExternalData || Mode == ProcessingMode::Synthesis;
 	using Parameters = typename fft_detail::ParameterLayout<Mode>::Parameters;
-	static constexpr int childOffset = Mode == ProcessingMode::ExternalData ? (int)Parameters::PositionMode + 1
-		: (int)Parameters::OutputHopSize + (hasOutputHop ? 1 : 0);
+	static constexpr int childOffset = fft_detail::ParameterLayout<Mode>::childOffset;
 
 	/** Sets the synthesis hop factor (0.25 to 4, default 1) on players and synthesisers.
 		The effective step is bounded by one sample and the window's usable coverage.
@@ -457,6 +460,13 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 	{
 		static_assert(P == Parameters::FFTSize, "FFTSize values require the FFTSize parameter");
 		this->setFFTSize(size);
+	}
+
+	template <Parameters P, class E = Engine> void setParameter(typename E::PositionMode mode)
+	{
+		static_assert(Mode == ProcessingMode::ExternalData && P == Parameters::PositionMode,
+		              "PositionMode values require the player's PositionMode parameter");
+		this->setPositionMode(mode);
 	}
 
 	/** Compiled connections use the same indices as the dynamic parameter list. */
