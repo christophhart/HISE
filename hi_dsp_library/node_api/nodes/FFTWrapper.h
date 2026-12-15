@@ -166,6 +166,7 @@ protected:
 		return mode == ProcessingMode::Inplace || mode == ProcessingMode::Analysis;
 	}
 	void beginFrame();
+	void scheduleOutputFrame();
 	void analyseChannel(int channel);
 	void endFrame();
 
@@ -173,6 +174,28 @@ protected:
 	FFTInfo info;
 	int channels = 0;
 	int remaining = 0;
+	// Keep each constant-rate segment tied to its origin, including after rate edits.
+	struct HopClock
+	{
+		double advance(double newStep) noexcept
+		{
+			if (newStep != step)
+			{
+				anchor = next;
+				step = newStep;
+				count = 0;
+			}
+			const double current = next;
+			next = anchor + ++count * step;
+			return current;
+		}
+
+		double anchor = 0.0, next = 0.0, step = 0.0;
+		int64_t count = 0;
+	};
+
+	int outputHop = 0, primingFrames = 0;
+	std::atomic<double> outputFactor { 1.0 };
 	juce::HeapBlock<float> analysis;
 
 private:
@@ -189,7 +212,10 @@ private:
 	bool polar = true;
 	int head = 0;
 	juce::AudioBuffer<float> input, output;
-	juce::HeapBlock<float> synthesis;
+	juce::HeapBlock<float> synthesis, weightTable, weights;
+	HopClock outputClock;
+	float minimumWeight = 0.0f;
+	int maxOutputHop = 0;
 };
 
 /** Adds a borrowed RAM source and per-voice sample selection to the FFT engine. */
@@ -232,7 +258,7 @@ struct PlayerProcessor : public Processor, public scriptnode::data::base
 		return juce::jlimit(0.0, 1.0, cursor / length);
 	}
 
-	/** Sets the analysis hop as a multiple of the nominal hop, sampled per frame.
+	/** Sets the analysis hop factor (-4 to 4, default 1), sampled per frame.
 		One advances normally, zero freezes the window and negative values move its
 		origin backwards. Samples within each window are always read forwards.
 	*/
@@ -263,10 +289,10 @@ private:
 	void selectSample(const HiseEvent& e);
 	void resetSelection();
 	void clearPlayback();
-	void seek(double samples);
 	void readSampleWindow(int channel);
 	std::atomic<double> pendingPosition { -1.0 }, inputFactor { 1.0 };
-	double inputOrigin = 0.0, inputStep = 0.0;
+	HopClock inputClock;
+	double inputOrigin = 0.0;
 	CurrentSample sample;
 	double position = 0.0;
 };
@@ -305,8 +331,24 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 	SN_DEFAULT_MOD(T);
 	SN_SELF_AWARE_WRAPPER(fft_base, T);
 
-	enum class Parameters { FFTSize, WindowType, Overlap, DataFormat, Position, InputHopSize };
-	static constexpr int childOffset = (int)Parameters::Position + (Mode == ProcessingMode::ExternalData ? 2 : 0);
+	static constexpr bool hasOutputHop = Mode == ProcessingMode::ExternalData || Mode == ProcessingMode::Synthesis;
+	enum class Parameters
+	{
+		FFTSize, WindowType, Overlap, DataFormat, Position, InputHopSize,
+		OutputHopSize = Mode == ProcessingMode::ExternalData ? 6 : 4
+	};
+	static constexpr int childOffset = (int)Parameters::OutputHopSize + (hasOutputHop ? 1 : 0);
+
+	/** Sets the synthesis hop factor (0.25 to 4, default 1) on players and synthesisers.
+		The effective step is bounded by one sample and the window's usable coverage.
+		FFTInfo::hopSize remains nominal; use outputDelta for the actual displacement.
+	*/
+	template <ProcessingMode M = Mode, std::enable_if_t<M == Mode && hasOutputHop, int> = 0>
+	void setOutputHopSize(double factor)
+	{
+		if (std::isfinite(factor))
+			this->outputFactor.store(juce::jlimit(0.25, 4.0, factor));
+	}
 
 	/** Compiled connections use the same indices as the dynamic parameter list. */
 	template <int P> void setParameter(double value)
@@ -317,6 +359,8 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 		else if constexpr (P == (int)Parameters::DataFormat) this->setDataFormat(value);
 		else if constexpr (Mode == ProcessingMode::ExternalData && P == (int)Parameters::Position)
 			this->setPosition(value);
+		else if constexpr (hasOutputHop && P == (int)Parameters::OutputHopSize)
+			setOutputHopSize(value);
 		else if constexpr (P < childOffset) this->setInputHopSize(value);
 		else
 		{
@@ -370,6 +414,14 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 			inputHop.setParameterCallbackWithIndex<fft_base, (int)Parameters::InputHopSize>(this);
 			inputHop.setDefaultValue(1.0);
 			list.add(inputHop);
+		}
+
+		if constexpr (hasOutputHop)
+		{
+			parameter::data outputHop("OutputHopSize", { 0.25, 4.0 });
+			outputHop.setParameterCallbackWithIndex<fft_base, (int)Parameters::OutputHopSize>(this);
+			outputHop.setDefaultValue(1.0);
+			list.add(outputHop);
 		}
 
 		if constexpr (prototypes::check::createParameters<T>::value)
@@ -502,6 +554,8 @@ private:
 			// Analyse complete windows immediately, but only generate new output on demand.
 			if (this->remaining == 0 && (this->needsHostInput() || offset < data.getNumSamples()))
 			{
+				if constexpr (hasOutputHop)
+					this->scheduleOutputFrame();
 				this->beginFrame();
 				auto spectral = this->transform.spectrum();
 				if constexpr (prototypes::check::setFFTInfo<T>::value)

@@ -20,6 +20,7 @@ public:
 		testSynthesis();
 		testExternalFile();
 		testInputHops();
+		testOutputHops();
 		testXYZSelection();
 	}
 
@@ -37,6 +38,7 @@ private:
 	void testSynthesis();
 	void testExternalFile();
 	void testInputHops();
+	void testOutputHops();
 	void testXYZSelection();
 };
 }

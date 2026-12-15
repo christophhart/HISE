@@ -154,16 +154,44 @@ bool Processor::prepareWindows(int n, int hop, bool scale)
 	const double minWeight = generator ? 1.0e-4 * peak : 1.0e-8 * peak * peak;
 	const double gain = generator && scale ? n * 0.5 : 1.0;
 
+	if (!needsHostInput())
+	{
+		// Variable hops invalidate fixed overlap sums. Use a nonnegative synthesis
+		// taper for generators so negative FlatTop lobes cannot cancel the weights.
+		juce::HeapBlock<float> table(n);
+		int run = 0, longest = 0;
+		for (int i = 0; i < n; ++i)
+		{
+			const float taper = generator ? std::abs(window[i]) : window[i];
+			inverseWindow[i] = (float)(gain * taper);
+			table[i] = generator ? taper : taper * taper;
+			run = table[i] > minWeight ? run + 1 : 0;
+			longest = jmax(longest, run);
+		}
+
+		// Every pair of successive frames must cover the interval between them.
+		if (hop > longest)
+			return false;
+
+		maxOutputHop = longest;
+		minimumWeight = (float)minWeight;
+		weightTable.swapWith(table);
+		weights.allocate(n, true);
+		analysis.swapWith(window);
+		synthesis.swapWith(inverseWindow);
+		return true;
+	}
+
 	// Sum by hop residue, not by N/hop: the final overlap can be partial.
 	for (int r = 0; r < hop; ++r)
 	{
 		double weight = 0.0;
 		for (int i = r; i < n; i += hop)
-			weight += generator ? window[i] : (double)window[i] * window[i];
+			weight += (double)window[i] * window[i];
 		if (std::abs(weight) <= minWeight)
 			return false;
 		for (int i = r; i < n; i += hop)
-			inverseWindow[i] = (float)(gain * window[i] / weight);
+			inverseWindow[i] = (float)(window[i] / weight);
 	}
 
 	analysis.swapWith(window);
@@ -202,7 +230,6 @@ void PlayerProcessor::clearPlayback()
 		resetChild();
 	}
 	position = 0.0;
-	info.inputPosition = info.outputPosition;
 }
 
 void PlayerProcessor::startNote(const HiseEvent& e)
@@ -219,7 +246,7 @@ bool PlayerProcessor::preparePlayback()
 	if (const auto target = pendingPosition.exchange(-1.0); target >= 0.0)
 	{
 		clearPlayback();
-		seek(target * getSampleLength());
+		position = std::round(target * getSampleLength());
 	}
 	return true;
 }
@@ -264,12 +291,6 @@ void PlayerProcessor::selectSample(const HiseEvent& e)
 	}
 }
 
-void PlayerProcessor::seek(double samples)
-{
-	position = std::round(jlimit(0.0, (double)getSampleLength(), samples));
-	info.inputPosition = position + info.outputPosition;
-}
-
 void PlayerProcessor::readSampleWindow(int channel)
 {
 	const int n = info.fftSize;
@@ -301,12 +322,18 @@ void Processor::resetEngine(bool)
 	input.clear();
 	output.clear();
 	head = 0;
-	// Include each negative-origin window that contributes to sample zero.
-	remaining = 1 + (info.fftSize - 1) % info.hopSize;
-	info.outputPosition = remaining - info.fftSize;
-	info.inputPosition = mode == ProcessingMode::Synthesis ? 0.0 : info.outputPosition;
-	if (!needsHostInput())
+	if (needsHostInput())
+	{
+		remaining = 1 + (info.fftSize - 1) % info.hopSize;
+		info.inputPosition = info.outputPosition = remaining - info.fftSize;
+	}
+	else
+	{
+		// Output-driven modes choose their priming origins at the first render.
+		info.inputPosition = info.outputPosition = 0.0;
 		remaining = 0;
+		FloatVectorOperations::clear(weights, info.fftSize);
+	}
 	info.inputDelta = info.outputDelta = 0.0;
 	info.frameIndex = 0;
 }
@@ -314,6 +341,12 @@ void Processor::resetEngine(bool)
 int Processor::transfer(float** data, int offset, int count)
 {
 	const int length = jmin(count, remaining, info.fftSize - head);
+	if (!needsHostInput())
+	{
+		// These slots are final. Compute one reciprocal per sample for all channels.
+		for (int i = head; i < head + length; ++i)
+			weights[i] = weights[i] > minimumWeight ? 1.0f / weights[i] : 0.0f;
+	}
 	for (int c = 0; c < channels; ++c)
 	{
 		auto* host = data[c] + offset;
@@ -322,10 +355,15 @@ int Processor::transfer(float** data, int offset, int count)
 		if (mode == ProcessingMode::Analysis)
 			continue;
 		auto* out = output.getWritePointer(c, head);
-		FloatVectorOperations::copy(host, out, length);
+		if (needsHostInput())
+			FloatVectorOperations::copy(host, out, length);
+		else
+			FloatVectorOperations::multiply(host, out, weights.getData() + head, length);
 		FloatVectorOperations::clear(out, length);
 	}
 
+	if (!needsHostInput())
+		FloatVectorOperations::clear(weights.getData() + head, length);
 	head = (head + length) % info.fftSize;
 	remaining -= length;
 	return length;
@@ -335,27 +373,57 @@ int PlayerProcessor::transfer(float** data, int offset, int count)
 {
 	const int length = Processor::transfer(data, offset, count);
 	// Derive the audible cursor from the current hop, not the host block partition.
-	position = inputOrigin + inputStep * (info.hopSize - remaining) / info.hopSize;
+	position = inputOrigin + inputClock.step * (outputHop - remaining) / outputHop;
 	return length;
+}
+
+void Processor::scheduleOutputFrame()
+{
+	const auto step = [this]
+	{
+		return jlimit(1.0, (double)maxOutputHop, outputFactor.load() * info.hopSize);
+	};
+
+	if (info.frameIndex == 0)
+	{
+		// Count backwards from exactly zero, omitting windows which round to -N.
+		outputClock = {};
+		outputClock.step = step();
+		primingFrames = (int)std::floor((info.fftSize - 0.5) / outputClock.step);
+		if (std::round(primingFrames * outputClock.step) >= info.fftSize)
+			--primingFrames;
+	}
+	else if (primingFrames > 0)
+		--primingFrames;
+
+	const double origin = std::round(primingFrames > 0 ? -primingFrames * outputClock.step
+	                                                  : outputClock.advance(step()));
+	info.outputDelta = info.frameIndex == 0 ? 0.0 : origin - info.outputPosition;
+	info.outputPosition = origin;
+	if (primingFrames == 0)
+	{
+		const int delta = (int)(std::round(outputClock.next) - origin);
+		jassert(delta >= 1 && delta <= maxOutputHop);
+		outputHop = jlimit(1, maxOutputHop, delta);
+	}
 }
 
 void PlayerProcessor::beginFrame()
 {
 	// Anchor all priming frames to the requested audible start. A rate edit
 	// changes the next displacement, not the hop already being drained.
-	if (info.outputPosition <= 0.0)
+	if (info.frameIndex == 0)
 	{
-		if (info.frameIndex == 0)
-			inputStep = inputFactor.load() * info.hopSize;
-		inputOrigin = position + (info.outputPosition / info.hopSize) * inputStep;
+		inputClock = {};
+		inputClock.anchor = inputClock.next = position;
+		inputClock.step = inputFactor.load() * info.hopSize;
 	}
-	else
-		inputOrigin += inputStep;
 
-	if (info.outputPosition >= 0.0)
-		inputStep = inputFactor.load() * info.hopSize;
-
-	const double origin = std::round(inputOrigin);
+	inputOrigin = primingFrames > 0 ? position - primingFrames * inputClock.step
+	                                : inputClock.advance(inputFactor.load() * info.hopSize);
+	// Round half samples consistently on both sides of a nonzero seek point.
+	const double origin = primingFrames > 0 ? std::round(position) - std::round(primingFrames * inputClock.step)
+	                                        : std::round(inputOrigin);
 	info.inputDelta = info.frameIndex == 0 ? 0.0 : origin - info.inputPosition;
 	info.inputPosition = origin;
 
@@ -420,14 +488,20 @@ void Processor::endFrame()
 			FloatVectorOperations::addWithMultiply(dst, transform.time() + first, synthesis.getData() + first, head);
 	}
 
-	remaining = skip > 0 ? 0 : info.hopSize;
 	if (needsHostInput())
 	{
-		info.inputDelta = info.hopSize;
+		remaining = info.hopSize;
+		info.inputDelta = info.outputDelta = info.hopSize;
 		info.inputPosition += info.inputDelta;
+		info.outputPosition += info.outputDelta;
 	}
-	info.outputDelta = info.hopSize;
-	info.outputPosition += info.outputDelta;
+	else
+	{
+		FloatVectorOperations::add(weights.getData() + head, weightTable.getData() + skip, first);
+		if (head > 0)
+			FloatVectorOperations::add(weights, weightTable.getData() + first, head);
+		remaining = skip > 0 ? 0 : outputHop;
+	}
 	++info.frameIndex;
 }
 }}}

@@ -121,7 +121,7 @@ void SnexFFTTest::testExternalFile()
 	check(1, 67);
 	scriptnode::ParameterDataList params;
 	node.createParameters(params);
-	expectEquals(params.size(), 6);
+	expectEquals(params.size(), 7);
 	expectEquals(params[4].info.getId(), juce::String("Position"));
 	const int rendered = node.getWrappedObject().frames;
 	params.getReference(4).callback.call(0.5);
@@ -225,6 +225,115 @@ void SnexFFTTest::testInputHops()
 	expectEquals(node.getPosition(), frozen);
 	expectEquals(probe.info.inputDelta, 0.0);
 	expect(probe.valid);
+}
+
+/** Setup: A player reading a nonperiodic signal and a synthesiser generating DC.
+ *  Scenario: Vary both hops across block boundaries, then vary output alone and hit the coverage limit.
+ *  Expected: Exact identity at matched hops, correct origin deltas, no level changes or gaps.
+ */
+void SnexFFTTest::testOutputHops()
+{
+	if (!shouldRunTest("output-hops"))
+		return;
+
+	struct Probe
+	{
+		bool generator = false, valid = true, checkIdentity = true;
+		Types::FFTInfo previous;
+		void setFFTInfo(const Types::FFTInfo& frame)
+		{
+			if (frame.frameIndex == 0)
+				valid &= frame.outputDelta == 0 && frame.inputDelta == 0;
+			else
+			{
+				valid &= frame.outputDelta == frame.outputPosition - previous.outputPosition;
+				valid &= frame.inputDelta == frame.inputPosition - previous.inputPosition;
+				valid &= frame.outputDelta >= 1 && frame.outputDelta <= frame.fftSize;
+			}
+			if (generator)
+				valid &= frame.inputPosition == 0.0;
+			else if (checkIdentity)
+				valid &= frame.inputPosition == 1024.0 + frame.outputPosition;
+			previous = frame;
+		}
+		void process(Types::ProcessDataDyn& d)
+		{
+			if (generator)
+				d[0][0] = 0.375f;
+		}
+	};
+
+	hise::MultiChannelAudioBuffer source;
+	juce::AudioBuffer<float> audio(1, 8192);
+	juce::Random rng(12345);
+	for (int i = 0; i < 8192; ++i)
+		audio.setSample(0, i, rng.nextFloat() - 0.5f);
+	source.loadBuffer(audio, 48000.0, {});
+	scriptnode::wrap::fft_player<FFTTestNode<Probe>> player;
+	scriptnode::wrap::fft_synthesiser<FFTTestNode<Probe>> synth;
+	{
+		hise::SimpleReadWriteLock::ScopedWriteLock write(source.getDataLock());
+		player.setExternalData(ExternalData(&source, 0), 0);
+	}
+	auto& generator = synth.getWrappedObject();
+	generator.generator = true;
+	auto& reader = player.getWrappedObject();
+	player.setFFTSize(decltype(player)::FFTSize::S64);
+	synth.setFFTSize(decltype(synth)::FFTSize::S64);
+	player.prepare({ 48000.0, 257, 1 });
+	synth.prepare({ 48000.0, 257, 1 });
+	player.setPosition(0.125);
+	scriptnode::ParameterDataList params;
+	synth.createParameters(params);
+	expectEquals(params.size(), 5);
+	auto& hop = params.getReference(4);
+	expect(hop.info.getId() == "OutputHopSize" && hop.info.defaultValue == 1.0);
+	int offset = 1024;
+	for (double factor : { 0.96875, 1.31, 0.25, 1.75, 0.93 })
+	{
+		player.setInputHopSize(factor);
+		player.setParameter<6>(factor);
+		hop.callback.call(factor);
+		for (int length : { 1, 63, 257, 101 })
+		{
+			float samples[257] = {};
+			float* ptr = samples;
+			Types::ProcessData<1> data(&ptr, length);
+			player.process(data);
+			for (int i = 0; i < length; ++i)
+				expectWithinAbsoluteError<float>(samples[i], audio.getSample(0, offset++), 2.0e-6f);
+			synth.process(data);
+			for (int i = 0; i < length; ++i)
+				expectWithinAbsoluteError<float>(samples[i], 0.375f, 2.0e-6f);
+		}
+	}
+	expect(reader.valid && generator.valid);
+	reader.checkIdentity = false;
+	player.setPosition(0.125);
+	player.setInputHopSize(0.5);
+	player.setOutputHopSize(1.25);
+	float samples[200] = {};
+	float* ptr = samples;
+	Types::ProcessData<1> data(&ptr, 200);
+	player.process(data);
+	expectEquals(player.getPosition(), 1104.0 / 8192.0);
+	expect(reader.valid && reader.previous.inputDelta == 8 && reader.previous.outputDelta == 20);
+	synth.reset();
+	synth.setOutputHopSize(4.0);
+	synth.process(data);
+	expect(generator.valid && generator.previous.outputDelta < 64);
+	for (float x : samples)
+		expectWithinAbsoluteError<float>(x, 0.375f, 2.0e-6f);
+
+	// At maximum overlap a fractional request must never schedule a zero-length hop.
+	synth.setFFTSize(decltype(synth)::FFTSize::S32);
+	synth.setOverlap(0.99);
+	synth.setOutputHopSize(0.25);
+	synth.process(data);
+	expect(generator.valid && generator.previous.outputDelta == 1.0);
+	expectEquals(generator.previous.frameIndex, 31 + 199);
+	for (float x : samples)
+		expectWithinAbsoluteError<float>(x, 0.375f, 2.0e-6f);
 }
 
 /** Setup: Two voices share XYZ items with differing lengths, channel counts, roots and rates.
@@ -462,8 +571,11 @@ void SnexFFTTest::testWrapperAccess()
 	forwarded.call(0.625);
 	expectEquals(node.getWrappedObject().gain, 0.625f);
 	scriptnode::wrap::fft_player<FFTTestGain> player;
-	player.setParameter<6>(0.375);
+	player.setParameter<7>(0.375);
 	expectEquals(player.getWrappedObject().gain, 0.375f);
+	scriptnode::wrap::fft_synthesiser<FFTTestGain> synth;
+	synth.setParameter<5>(0.875);
+	expectEquals(synth.getWrappedObject().gain, 0.875f);
 
 	scriptnode::parameter::plain<FFTTestGain, 0> gain;
 	gain.connect<0>(node.getWrappedObject());

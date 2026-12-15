@@ -13,8 +13,9 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - R1 (`d61993146`): four fixed-mode wrappers with a common engine. All 11 focused tests passed.
 - R2 (`574f22b85`): normalised-only player position and ten FFT sizes from 32 to 16384. All 11 focused tests passed.
 - R3 (`bcbaa23f7`): four spectral formats, with native in-place conversions in `FFTHelpers`. All 12 focused tests passed.
-- R4: wrapper and child parameters, synchronous structural edits and nonblocking render fallback. The focused macOS Debug suite now includes 13 cases. Independent hop controls remain part of M1.3b.
-- M1.3b.1: player input hops implemented, 14 focused tests passed. **Next: variable output hops.** Rate conversion, looping, SNEX registration, vector conversion functions and stretching remain future work.
+- R4: wrapper and child parameters, synchronous structural edits and nonblocking render fallback. The focused macOS Debug suite passed 13 cases.
+- M1.3b.1 (`54923156a`): player input hops implemented, 14 focused tests passed.
+- M1.3b.2: variable output hops and dynamic overlap normalisation implemented, 15 focused tests passed. **Next: M1.3c, looping and source-rate handling.** SNEX registration, vector conversion functions and musical stretching remain future work.
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -54,7 +55,7 @@ wrap::fft_analyser<T> analyser; // Host audio -> FFT -> T; original audio passes
 wrap::fft_synthesiser<T> synth; // Cleared spectrum -> T -> IFFT -> host audio
 ```
 
-All wrappers register FFTSize, WindowType, Overlap and DataFormat in that order. Only the player adds Position and InputHopSize. Child parameters follow at index 4 or 6. Their dynamic callbacks retain their original targets, while compiled connections subtract the wrapper offset. Direct leaf connections via `getWrappedObject()` use local indices.
+All wrappers register FFTSize, WindowType, Overlap and DataFormat in that order. The player adds Position, InputHopSize and OutputHopSize. The synthesiser adds OutputHopSize only. Child parameters start at index 7 for players, 5 for synthesisers and 4 otherwise. Their dynamic callbacks retain their original targets, while compiled connections subtract the wrapper offset. Direct leaf connections via `getWrappedObject()` use local indices.
 
 ```cpp
 wrap::fft_player<SpectralProcessor> obj;
@@ -66,6 +67,8 @@ obj.setExternalData(sampleData, 0);
 obj.prepare(ps);
 obj.reset();
 obj.setPosition(0.0);
+obj.setInputHopSize(0.93);
+obj.setOutputHopSize(1.0);
 obj.process(data);
 ```
 
@@ -129,7 +132,8 @@ JUCE's `JUCE/modules/juce_dsp/frequency/juce_FFT.cpp` adapts vDSP's packed Nyqui
 - Treat incoming host samples as output storage only. Read N source samples directly into the time workspace while multiplying by the window. No external-to-host copy and no redundant input ring. Handle negative/past-end positions by explicit padding, then add loop-split reads. Reset clears all queued output and phase history before a voice starts. Defer expensive priming until rendering so start parameters can be applied first.
 - Output demand drives processing. While the host needs samples, drain finalised output; when empty, generate a frame and commit the next synthesis hop. Advance the source once per spectral frame, never per host callback. With N=2048, H=512, input factor 0.75 and output factor 1, read origins advance 384 samples while each frame finalises 512. Eight 64-sample callbacks consume one hop after priming.
 - Accumulate positions in double precision. For equal sample rates `Ha = H * inputFactor`, `Hs = H * outputFactor`; speed is `Ha/Hs`. Round absolute origins, not independent hop increments. Report actual frame deltas. At 0.93, `Ha = 476.16`, giving displacements of 476 and 477 without cumulative drift. Input zero and reverse are useful experiments; musical quality is up to T. Require bounded, positive synthesis progress and valid window coverage.
-- Implement variable output hops separately if needed (M1.3b). Changing Hs invalidates fixed synthesis weights. Accumulate window products alongside audio, divide final samples by valid weights and clear both rings. Specify bounds to prevent infinite loops, gaps or unbounded work. Do not advertise arbitrary runtime output modulation before these tests pass.
+- `setOutputHopSize(factor)` accepts [0.25, 4], default 1, for player and synthesiser only. Limit Hs to at least one sample and at most the longest contiguous region of valid weights. Each clock uses a double-precision anchor and a frame count per constant-rate segment. Prime backwards from zero using the first output step. `FFTInfo::hopSize` remains nominal; `inputDelta` and `outputDelta` report the actual displacements.
+- Accumulate weights alongside audio, normalise final samples and clear both rings. The player sums window products. The synthesiser sums a single nonnegative taper (absolute window to avoid FlatTop cancellation). The fixed-hop effect retains its precomputed synthesis window. `output-hops` tests fractional edits, identity after a nonzero seek, independent speed, DC continuity, coverage limits and minimum progress.
 - Use synchronous preroll as a correctness reference. Anchor the first audible output to the requested position and include prior overlapping contributions. RAM removes the wait for input, not priming cost. Test impulse at start, unity reconstruction from sample zero, fractional progression over long renders, rapid retriggers, exact seeks, short files, loop wrap, freeze/reverse metadata and independence from host input/block size. Unequal hops alone are not pitch-preserving timestretching.
 
 ## M2 - Native vector maths
