@@ -131,6 +131,20 @@ return b1; \
         
 #undef vOpBinary
 #undef vOpScalar
+
+		/** Replaces separate real and imaginary planes with magnitude and phase in radians. */
+		static void vcomplex2magphase(block& real, block& imag)
+		{
+			throwIfSizeMismatch(real, imag);
+			hise::VectorMath::complexToMagPhase(real.begin(), imag.begin(), real.size());
+		}
+
+		/** Replaces separate magnitude and phase planes with real and imaginary parts. */
+		static void vmagphase2complex(block& magnitude, block& phase)
+		{
+			throwIfSizeMismatch(magnitude, phase);
+			hise::VectorMath::magPhaseToComplex(magnitude.begin(), phase.begin(), magnitude.size());
+		}
         
     /** A constant double precision value for PI */
     constexpr static double PI = 3.1415926535897932384626433832795;

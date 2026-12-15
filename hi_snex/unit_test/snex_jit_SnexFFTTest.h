@@ -16,6 +16,7 @@ public:
 		testInplace();
 		testLevels();
 		testFormats();
+		testVectorBackends();
 		testAnalysis();
 		testSynthesis();
 		testExternalFile();
@@ -37,6 +38,7 @@ private:
 	void testInplace();
 	void testLevels();
 	void testFormats();
+	void testVectorBackends();
 	void testAnalysis();
 	void testSynthesis();
 	void testExternalFile();

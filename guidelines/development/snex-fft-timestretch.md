@@ -5,7 +5,7 @@
 Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone separately on this branch. Update this document as decisions are verified or change.
 
 - `c68b50716`: fixed Clang callback pointer conversions, dependent template syntax and include order for the playground. The maintainer regenerated the Xcode project. The local generated `AppConfig.h` defines `HISE_NO_GUI_TOOLS=0`; this is not part of the FFT changes. If a fresh checkout fails on that define, check the generated project against the `.jucer` first.
-- `17721bb4d` (M1.1): native `scriptnode::wrap::fft_detail::RealFFT` and two filterable tests. Both passed in the macOS Debug playground. Actual backend selection and Windows/Linux parity are not yet verified.
+- `17721bb4d` (M1.1): native `scriptnode::wrap::fft_detail::RealFFT` and two filterable tests. Both passed in the macOS Debug playground.
 - M1.2a: native `wrap::fft<T>` Inplace mode implemented. Optional `setFFTInfo` detection lives in `scriptnode::prototypes::check`. Five macOS Debug FFT cases passed, including `fallback-parity`, `inplace-reconstruction` and `spectral-levels`. The fallback comparison exercises default vs forced fallback, not proof of which default backend was selected.
 - M1.2b: Analysis and Synthesis implemented. All seven focused macOS Debug FFT cases passed, including `analysis-passthrough` and `synthesis-oscillator`.
 - `wrap::fft<T>` uses `SN_SELF_AWARE_WRAPPER(fft, T)`. T must supply the scriptnode object contract (e.g. `SN_GET_SELF_AS_OBJECT` on a leaf). `getObject()` targets the FFT; `getWrappedObject()` resolves recursively to the spectral leaf. Connect leaf parameters to the latter. The `wrapper-access` test exercises this through `wrap::fix` and `parameter::plain`. All eight focused tests passed on macOS Debug.
@@ -18,7 +18,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M1.3b.2: variable output hops and dynamic overlap normalisation implemented, 15 focused tests passed.
 - M1.3c.1 (`5191a4a46`): optional player looping, including stereo wraps shorter than the FFT hop. All 16 focused tests passed.
 - M1.3c.2 (`46a8e7821`): host-rate analysis of mismatched sources, including per-zone rates. All 17 focused tests passed.
-- M1.3d: manual position modulation with continuous synthesis. All 18 focused tests passed. **Next: M2, native vector maths.** SNEX registration and musical stretching remain future work.
+- M1.3d (`5808ab5a0`): manual position modulation with continuous synthesis. All 18 focused tests passed on macOS and Windows. The maintainer verified Intel IPP selection by stepping into the Windows FFT implementation. macOS backend selection and Linux FFTW remain unconfirmed. SNEX registration and musical stretching remain future work.
+- M2.0: compile-time VectorMath dispatch and native hmath conversion entry points. All 19 focused macOS Debug tests passed. **Next: M2.1, conversion backend parity and release profiling.**
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -158,7 +159,10 @@ player.setPosition(0.35);
 
 ## M2 - Native vector maths
 
-Add `Math.vcomplex2magphase(real, imag)` and `Math.vmagphase2complex(mag, phase)` first. Both modify two equal-length planes in place. Define zero magnitude, phase wrapping, aliasing and odd tail behaviour. Validate scalar reference and round trips at N/2+1 lengths. Then benchmark complex multiply/conjugate multiply, normalisation, energy, wrapped phase, hypot, atan2 and sincos as needed. Prefer complex-domain propagation where it avoids polar conversion. Optimise using Accelerate, IPP or SIMD only after parity tests.
+- `hise::VectorMath` in `hi_tools/hi_tools/VectorMath.h` is the native dispatch layer. Production callers (`hmath` and `FFTHelpers`) omit the backend template argument. Explicit `VectorOpBackend::Scalar`, `XSIMD` and `VendorLibrary` requests are for C++ tests and benchmarks. Check `isAvailable<Operation, Backend>()` before instantiating an optional backend; unavailable requests must fail to compile, never silently fall back.
+- `Best` is a compile-time choice per operation and platform, not a runtime benchmark or a universal vendor preference. Start with the scalar reference. After numerical parity tests, profile optimised builds with representative FFT lengths and record the results before selecting winners. Reuse JUCE operations where appropriate. Compare Accelerate or IPP library calls and portable XSIMD where useful; do not write platform-specific intrinsics. No backend selectors in hmath or SNEX.
+- Native `hmath::vcomplex2magphase(real, imag)` and `hmath::vmagphase2complex(mag, phase)` modify equal-length, non-overlapping planes in place. Phase is in radians, with zero phase for zero magnitude. `vector-backends` exercises unaligned 1025-bin blocks with guards. Only Scalar is implemented so far. Add explicit candidate parity tests, including quadrants, wrapped phase differences and odd tails, before benchmarking. SNEX registration remains M3.
+- Then benchmark complex multiply/conjugate multiply, normalisation, energy, wrapped phase, hypot, atan2 and sincos as needed. Prefer complex-domain propagation where it avoids polar conversion.
 
 ## M3 - SNEX integration
 

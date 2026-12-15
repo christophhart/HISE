@@ -2731,22 +2731,12 @@ String FFTHelpers::getWindowType(WindowType w)
 
 void FFTHelpers::complexToMagPhase(float* real, float* imag, int numBins) noexcept
 {
-	for (int i = 0; i < numBins; ++i)
-	{
-		const float x = real[i], y = imag[i];
-		real[i] = std::hypot(x, y);
-		imag[i] = real[i] == 0.0f ? 0.0f : std::atan2(y, x);
-	}
+	VectorMath::complexToMagPhase(real, imag, numBins);
 }
 
 void FFTHelpers::magPhaseToComplex(float* magnitude, float* phase, int numBins) noexcept
 {
-	for (int i = 0; i < numBins; ++i)
-	{
-		const float r = magnitude[i], angle = phase[i];
-		magnitude[i] = r * std::cos(angle);
-		phase[i] = r * std::sin(angle);
-	}
+	VectorMath::magPhaseToComplex(magnitude, phase, numBins);
 }
 
 void FFTHelpers::toComplexArray(const AudioSampleBuffer& phaseBuffer, const AudioSampleBuffer& magBuffer,

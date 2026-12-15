@@ -222,6 +222,7 @@ will break compatibility with older projects / presets because the tempo indexes
 
 #include "hi_tools/UpdateMerger.h"
 
+#include "hi_tools/VectorMath.h"
 #include "hi_tools/MiscToolClasses.h"
 #include "hi_tools/SiTraNoConverter.h"
 

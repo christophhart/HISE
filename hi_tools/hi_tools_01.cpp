@@ -65,6 +65,7 @@
 #include "hi_tools/HiseEventBuffer.cpp"
 
 #include "hi_tools/SiTraNoConverter.cpp"
+#include "hi_tools/VectorMath.cpp"
 #include "hi_tools/MiscToolClasses.cpp"
 
 #if HI_RUN_UNIT_TESTS

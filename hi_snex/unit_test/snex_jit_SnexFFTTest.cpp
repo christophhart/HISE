@@ -14,6 +14,56 @@ struct FFTIdentity
 	void process(Types::ProcessDataDyn&) { ++frames; }
 };
 
+/** Setup: Two unaligned planes with an odd number of bins and guard samples.
+ *  Scenario: Compare hmath's default conversions to the explicitly selected scalar reference.
+ *  Expected: Correct magnitudes, phase quadrants and zero handling, with no writes beyond the planes.
+ */
+void SnexFFTTest::testVectorBackends()
+{
+	if (!shouldRunTest("vector-backends"))
+		return;
+
+	using Math = hise::VectorMath;
+	using B = hise::VectorOpBackend;
+	using Op = Math::Operation;
+	static_assert(Math::resolveBackend<Op::ComplexToMagPhase, B::Scalar>() == B::Scalar);
+	static_assert(Math::resolveBackend<Op::MagPhaseToComplex>() != B::Best);
+
+	constexpr int n = 1025;
+	juce::AudioBuffer<float> data(4, n + 2);
+	juce::Random rng(321);
+	for (int c = 0; c < 2; ++c)
+	{
+		auto* p = data.getWritePointer(c);
+		p[0] = p[n + 1] = 123.0f;
+		p[1] = 0.0f;
+		for (int i = 2; i <= n; ++i)
+			p[i] = rng.nextFloat() * 2.0f - 1.0f;
+		data.copyFrom(c + 2, 0, p, n + 2);
+	}
+
+	auto* x = data.getWritePointer(0, 1);
+	auto* y = data.getWritePointer(1, 1);
+	block a(data.getWritePointer(2, 1), n), b(data.getWritePointer(3, 1), n);
+	Math::complexToMagPhase<B::Scalar>(x, y, n);
+	hmath::vcomplex2magphase(a, b);
+	expect(a[0] == 0.0f && b[0] == 0.0f);
+	for (int i = 0; i < n; ++i)
+	{
+		expectWithinAbsoluteError<float>(a[i], x[i], 1.0e-6f);
+		expectWithinAbsoluteError<float>(b[i], y[i], 1.0e-6f);
+	}
+	Math::magPhaseToComplex<B::Scalar>(x, y, n);
+	hmath::vmagphase2complex(a, b);
+	for (int i = 0; i < n; ++i)
+	{
+		expectWithinAbsoluteError<float>(a[i], x[i], 2.0e-6f);
+		expectWithinAbsoluteError<float>(b[i], y[i], 2.0e-6f);
+	}
+	for (int c = 0; c < 4; ++c)
+		expect(data.getSample(c, 0) == 123.0f && data.getSample(c, n + 1) == 123.0f);
+}
+
 /** Setup: The FFT wrapper exposes one discrete size parameter.
  *  Scenario: Initialise the registered callback, then select every size by its slider index.
  *  Expected: The default is 2048 and every label matches the prepared transform length.
