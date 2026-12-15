@@ -236,6 +236,17 @@ void SnexFFTTest::testSnexFFTWrapper()
 		expect((bool)obj, result.getErrorMessage());
 		if (!obj)
 			return;
+		// Instantiating only the effect must not pull in the other modes' native callbacks.
+		bool state = false, session = false;
+		for (const auto& entry : compiler.getFunctionMap())
+		{
+			if (!entry.label.startsWith("FFT"))
+				continue;
+			state |= entry.label.startsWith("FFTState_");
+			session |= entry.label.startsWith("FFTSession_");
+			expect(entry.label.startsWith("FFTState_") || entry.label.startsWith("FFTSession_"), entry.label);
+		}
+		expect(state && session);
 		expectEquals(obj["defaults"].call<int>(), 2560);
 		expectEquals(obj["setup"].call<int>(1), 96);
 		expectEquals(obj["indexed"].call<int>(2), 160);
@@ -262,6 +273,18 @@ void SnexFFTTest::testSnexFFTProcessing()
 		libraries.add(new Types::WrapLibraryBuilder(compiler, 2));
 		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
 	};
+
+	for (auto reserved : { "FFTState", "FFTSession" })
+	{
+		jit::GlobalScope scope;
+		jit::Compiler compiler(scope);
+		registerWrap(compiler);
+		juce::String code = "#include <wrap>\nstruct ";
+		code << reserved << " { int x = 0; }; struct Child { int y = 0; }; wrap::fft<Child> node;";
+		auto rejected = compiler.compileJitObject(code);
+		auto error = compiler.getCompileResult().getErrorMessage();
+		expect(!rejected && error.contains("FFT bridge type name already in use"), error);
+	}
 
 	for (auto callback : { "void setFFTInfo(FFTInfo& frame) {}", "void setFFTInfo(FFTInfo frame) {}",
 	                       "int setFFTInfo(const FFTInfo& frame) { return 1; }", "void setFFTInfo() {}",

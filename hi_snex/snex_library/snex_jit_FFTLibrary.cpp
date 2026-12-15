@@ -138,6 +138,12 @@ template <class Engine> struct EngineState final : Engine
 using State = EngineState<ProcessorBase>;
 using PlayerState = EngineState<Player>;
 
+// Distinguish our lazily registered types from user structs with the same name.
+struct BridgeType final : StructType
+{
+	using StructType::StructType;
+};
+
 // Native parameter order: structural controls, mode-specific transport, child parameters.
 static const char* const setters[] = { "setFFTSize", "setWindowType", "setOverlap", "setDataFormat" };
 static const char* const transport[] = { "setPosition", "setInputHopSize", "setOutputHopSize",
@@ -175,7 +181,7 @@ template <Mode M> static ComplexType::Ptr registerState(Compiler& c, const char*
 	using State = std::conditional_t<M == Mode::ExternalData, PlayerState, fft_binding::State>;
 	using Session = typename State::Session;
 	static_assert(alignof(State) <= 16, "FFT engine exceeds opaque SNEX storage alignment");
-	auto st = new StructType(NamespacedIdentifier(name));
+	auto st = new BridgeType(NamespacedIdentifier(name));
 	auto method = [st](Identifier name, ID result, void* ptr, bool setter = false)
 	{
 		bind(st, name, result, ptr, setter ? TypeInfo(ID::Double) : TypeInfo(), result != ID::Void);
@@ -238,7 +244,7 @@ template <class State> static ComplexType::Ptr registerSession(Compiler& c, cons
 	using Session = typename State::Session;
 	auto data = c.getComplexType(NamespacedIdentifier("ProcessDataDyn"));
 	static_assert(alignof(Session) <= 16, "FFT session exceeds opaque SNEX storage alignment");
-	auto session = new StructType(NamespacedIdentifier(name));
+	auto session = new BridgeType(NamespacedIdentifier(name));
 	if constexpr (State::isPlayer)
 	{
 		auto event = c.getComplexType(NamespacedIdentifier("HiseEvent"));
@@ -357,15 +363,43 @@ static void addChildPrepare(StructType* st, cppgen::Base& code, bool reset)
 		code << "this->obj.reset();";
 }
 
-template <Mode M> static void registerWrapper(Compiler& c, int numChannels, ComplexType::Ptr session,
-                                              const char* name, const char* stateName)
+// The compiler collects native imports from every registered complex type. Keep <wrap> free of
+// FFT imports until a specialisation actually needs its engine and stack guard.
+template <Mode M> static ComplexType::Ptr getOrRegisterState(Compiler& c, const char* stateName, Result& result)
 {
-	auto state = registerState<M>(c, stateName, session);
+	// A user-defined struct with the same name must never be used as opaque native storage.
+	auto lookup = [&](const char* name)
+	{
+		auto type = c.getComplexType(NamespacedIdentifier(name));
+		auto bridge = dynamic_cast<BridgeType*>(type.get());
+		if (type != nullptr && (bridge == nullptr || bridge->id != NamespacedIdentifier(name)))
+			result = Result::fail(String("FFT bridge type name already in use: ") + name);
+		return type;
+	};
+	if (auto state = lookup(stateName))
+		return state;
+
+	constexpr bool player = M == Mode::ExternalData;
+	const char* sessionName = player ? "FFTPlayerSession" : "FFTSession";
+	auto session = lookup(sessionName);
+	if (result.failed())
+		return nullptr;
+	if (session == nullptr)
+		session = registerSession<std::conditional_t<player, PlayerState, State>>(c, sessionName);
+
+	return registerState<M>(c, stateName, session);
+}
+
+template <Mode M> static void registerWrapper(Compiler& c, int numChannels, const char* name, const char* stateName)
+{
 	auto wrapper = WrapBuilder::getWrapId(name);
 	TemplateClassBuilder fft(c, wrapper);
 	fft.addTypeTemplateParameter("ObjectClass");
-	fft.setInitialiseStructFunction([state](const TemplateObject::ConstructData& cd, StructType* st)
+	fft.setInitialiseStructFunction([&c, stateName](const TemplateObject::ConstructData& cd, StructType* st)
 	{
+		auto state = getOrRegisterState<M>(c, stateName, *cd.r);
+		if (cd.r->failed())
+			return;
 		st->addMember("obj", cd.tp[0].type);
 		st->addMember("engine", TypeInfo(state));
 		st->setInternalProperty(WrapIds::ObjectIndex, 0);
@@ -537,11 +571,9 @@ static void registerFFT(Compiler& c, int numChannels)
 	jassert(sample->getMemberOffset("sampleRate") == sizeof(snex::StereoSample));
 	c.registerExternalComplexType(sample);
 
-	auto session = registerSession<State>(c, "FFTSession");
-	registerWrapper<Mode::Inplace>(c, numChannels, session, "fft", "FFTState");
-	registerWrapper<Mode::Analysis>(c, numChannels, session, "fft_analyser", "FFTAnalyserState");
-	registerWrapper<Mode::Synthesis>(c, numChannels, session, "fft_synthesiser", "FFTSynthesiserState");
-	auto playerSession = registerSession<PlayerState>(c, "FFTPlayerSession");
-	registerWrapper<Mode::ExternalData>(c, numChannels, playerSession, "fft_player", "FFTPlayerState");
+	registerWrapper<Mode::Inplace>(c, numChannels, "fft", "FFTState");
+	registerWrapper<Mode::Analysis>(c, numChannels, "fft_analyser", "FFTAnalyserState");
+	registerWrapper<Mode::Synthesis>(c, numChannels, "fft_synthesiser", "FFTSynthesiserState");
+	registerWrapper<Mode::ExternalData>(c, numChannels, "fft_player", "FFTPlayerState");
 }
 }}}
