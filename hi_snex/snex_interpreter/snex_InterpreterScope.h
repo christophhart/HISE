@@ -17,6 +17,7 @@ struct Scope : public ReferenceCountedObject
 		size_t second = 0;
 
 		VariableStorage readAsPointer() const;
+		void copyComplexValue(const VariableStorage& value, size_t numBytes) const;
 	};
 
 	typedef VariableStorage(*ReadFunction)(LValue);

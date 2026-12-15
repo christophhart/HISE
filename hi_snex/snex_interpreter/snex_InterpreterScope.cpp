@@ -293,6 +293,11 @@ void Scope::ResolvedReference::write(const VariableStorage& v)
 
 void Scope::ResolvedReference::copyComplexValue(const VariableStorage& value, size_t numBytes) const
 {
+	getLValueCopy().copyComplexValue(value, numBytes);
+}
+
+void Scope::LValue::copyComplexValue(const VariableStorage& value, size_t numBytes) const
+{
 	if (numBytes == 0)
 		return;
 
@@ -303,7 +308,8 @@ void Scope::ResolvedReference::copyComplexValue(const VariableStorage& value, si
 		throw e;
 	}
 
-	memcpy(getDataPointer(), value.getDataPointer(), numBytes);
+	// Assignment can refer to the same storage on both sides.
+	std::memmove(readAsPointer().getDataPointer(), value.getDataPointer(), numBytes);
 }
 
 void Scope::ResolvedReference::assign(const LValue& lValue)

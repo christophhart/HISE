@@ -18,6 +18,7 @@ public:
 		testFormats();
 		testVectorBackends();
 		testSnexVectorMath();
+		testSnexFFTInfo();
 		testConversionParity();
 		testComplexArithmetic();
 		testRealMath();
@@ -45,6 +46,7 @@ private:
 	void testFormats();
 	void testVectorBackends();
 	void testSnexVectorMath();
+	void testSnexFFTInfo();
 	void testConversionParity();
 	void testComplexArithmetic();
 	void testRealMath();

@@ -22,6 +22,42 @@ struct alignas(16) FFTInfo
 	double outputPosition = 0.0; /**< Start of the synthesis window, before latency compensation. */
 	double inputDelta = 0.0;     /**< Displacement from the previous analysis window. */
 	double outputDelta = 0.0;    /**< Displacement from the previous synthesis window. */
+
+	/** Returns the centre frequency of a bin in Hz. */
+	double getBinFrequency(int bin) const noexcept
+	{
+		return bin * getFrequencyResolution();
+	}
+
+	/** Returns a fractional bin index without rounding or clamping. */
+	double getBinIndex(double frequency) const noexcept
+	{
+		return sampleRate > 0.0 ? frequency * fftSize / sampleRate : 0.0;
+	}
+
+	/** Returns the spacing between adjacent bins in Hz. */
+	double getFrequencyResolution() const noexcept
+	{
+		return fftSize > 0 ? sampleRate / fftSize : 0.0;
+	}
+
+	/** Returns the unwrapped phase advance in radians at the bin centre over the actual analysis hop. */
+	double getExpectedPhaseAdvance(int bin) const noexcept
+	{
+		return fftSize > 0 ? juce::MathConstants<double>::twoPi * bin * inputDelta / fftSize : 0.0;
+	}
+
+	/** Returns the signed analysis window origin in seconds. */
+	double getInputTime() const noexcept
+	{
+		return sampleRate > 0.0 ? inputPosition / sampleRate : 0.0;
+	}
+
+	/** Returns the signed synthesis window origin in seconds, before latency compensation. */
+	double getOutputTime() const noexcept
+	{
+		return sampleRate > 0.0 ? outputPosition / sampleRate : 0.0;
+	}
 };
 
 static_assert(sizeof(FFTInfo) == 64, "Check the FFTInfo layout before changing its SNEX binding");

@@ -1260,6 +1260,7 @@ juce::Result InbuiltTypeLibraryBuilder::registerTypes()
 	REGISTER_ORIGINAL_CPP_CLASS(c, RampWrapper<double>, sdouble);
 	REGISTER_ORIGINAL_CPP_CLASS(c, OscProcessDataJit, OscProcessData);
 	REGISTER_ORIGINAL_CPP_CLASS(c, PrepareSpecsJIT, PrepareSpecs);
+	REGISTER_ORIGINAL_CPP_CLASS(c, FFTInfoJIT, FFTInfo);
 	REGISTER_ORIGINAL_CPP_CLASS(c, EventWrapper, HiseEvent);
 
 	REGISTER_ORIGINAL_CPP_CLASS(c, SampleDataJIT, MonoSample);

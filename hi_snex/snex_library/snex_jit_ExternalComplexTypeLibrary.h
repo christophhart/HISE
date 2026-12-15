@@ -62,6 +62,11 @@ struct EventWrapper
 	static ComplexType::Ptr createComplexType(Compiler& c, const Identifier& id);
 };
 
+struct FFTInfoJIT
+{
+	static ComplexType::Ptr createComplexType(Compiler& c, const Identifier& id);
+};
+
 struct PrepareSpecsJIT : public PrepareSpecs
 {
 	static ComplexType::Ptr createComplexType(Compiler& c, const Identifier& id);

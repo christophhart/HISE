@@ -370,6 +370,11 @@ juce::String Types::Helpers::getCppValueString(const VariableStorage& v)
 
 		double d = v.toDouble();
 
+		// These literals also feed the interpreter AST and MIR. Streaming a double
+		// into String uses display precision, truncating Math.PI to 3.14159.
+		if (type == Double)
+			return var(d).toString();
+
 		if (fmod(d, 1.0) == 0.0)
 			value << juce::String((int)d) << ".0";
 		else

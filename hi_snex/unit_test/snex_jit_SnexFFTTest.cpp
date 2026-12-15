@@ -91,6 +91,73 @@ void SnexFFTTest::testSnexVectorMath()
 	}
 }
 
+/** Setup: Register FFTInfo without a wrapper and pass a native frame by const reference.
+ *  Scenario: Copy the frame into member storage and evaluate all six helpers from SNEX.
+ *  Expected: Native layout, zero defaults, fractional bins, signed times and actual analysis hops agree.
+ */
+void SnexFFTTest::testSnexFFTInfo()
+{
+	if (!shouldRunTest("snex-fft-info"))
+		return;
+
+	jit::GlobalScope scope;
+	jit::Compiler compiler(scope);
+	Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+	auto type = compiler.getComplexType(jit::NamespacedIdentifier("FFTInfo"));
+	expect(type->getRequiredByteSize() == sizeof(Types::FFTInfo));
+	expect(type->getRequiredAlignment() == alignof(Types::FFTInfo));
+
+	auto obj = compiler.compileJitObject(R"(
+		struct Processor
+		{
+			FFTInfo current;
+			void update(const FFTInfo& frame) { current = frame; }
+		};
+		Processor processor;
+		int copyFrame(const FFTInfo& frame)
+		{
+			processor.update(frame);
+			return processor.current.numBins + processor.current.hopSize + processor.current.frameIndex;
+		}
+		double readBin(const FFTInfo& frame, int bin) { return frame.getBinFrequency(bin); }
+		double frequency(int bin) { return readBin(processor.current, bin); }
+		double indexFor(double hz) { return processor.current.getBinIndex(hz); }
+		double resolution(int unused) { return processor.current.getFrequencyResolution(); }
+		double advance(int bin) { return processor.current.getExpectedPhaseAdvance(bin); }
+		double inputTime(int unused) { return processor.current.getInputTime(); }
+		double outputTime(int unused) { return processor.current.getOutputTime(); }
+		double delta(int unused) { return processor.current.outputDelta; }
+	)");
+	const auto result = compiler.getCompileResult();
+	expect(result.wasOk(), result.getErrorMessage());
+	if (result.failed())
+		return;
+
+	auto check = [&](const Types::FFTInfo& frame)
+	{
+		expect(std::abs(obj["frequency"].call<double>(7) - frame.getBinFrequency(7)) < 1.0e-10, "frequency");
+		expect(std::abs(obj["indexFor"].call<double>(250.0) - frame.getBinIndex(250.0)) < 1.0e-10, "index");
+		expect(obj["resolution"].call<double>(0) == frame.getFrequencyResolution(), "resolution");
+		const double phase = obj["advance"].call<double>(7);
+		expect(std::abs(phase - frame.getExpectedPhaseAdvance(7)) < 1.0e-10, "phase: " + juce::String(phase, 15));
+		expect(obj["inputTime"].call<double>(0) == frame.getInputTime(), "input time");
+		expect(obj["outputTime"].call<double>(0) == frame.getOutputTime(), "output time");
+		expect(obj["delta"].call<double>(0) == frame.outputDelta, "output delta");
+	};
+	check({});
+	Types::FFTInfo frame { 2048, 1025, 512, 3, 48000.0, -12000.0, 24000.0, -256.0, 400.0 };
+	expect(frame.getBinFrequency(1024) == 24000.0 && frame.getBinIndex(117.1875) == 5.0);
+	expect(std::abs(frame.getExpectedPhaseAdvance(7) + 1.75 * juce::MathConstants<double>::pi) < 1.0e-10);
+	for (double hop : { -256.0, 0.0, 513.0 })
+	{
+		frame.inputDelta = hop;
+		auto source = frame;
+		expect(obj["copyFrame"].call<int>(&source) == 1540);
+		source = {};
+		check(frame);
+	}
+}
+
 /** Setup: Two unaligned planes with an odd number of bins and guard samples.
  *  Scenario: Compare hmath's default conversions to the explicitly selected scalar reference.
  *  Expected: Correct magnitudes, phase quadrants and zero handling, with no writes beyond the planes.

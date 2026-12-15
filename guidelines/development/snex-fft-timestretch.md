@@ -30,7 +30,8 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M2.5 (`ebd0e84c9`): native energy and dot product plus combined M2.2-M2.5 parity and profiling. All 22 focused macOS Debug cases passed. The separate `--solo:m2` smoke run passed three cases and emitted 246 timings.
 - M2.6a (`7d3eb4e49`): Apple M1 Release parity and profiling passed. Selected Apple Silicon macOS defaults for all 14 methods. All 22 focused Debug cases passed with the new defaults.
 - M2.6b: Windows build fixes and playground static IPP configuration (`7f870503f`), maintainer-confirmed i9-9900K Release parity and profiling, and Windows x64 defaults with and without IPP. **M2 complete.**
-- M3.1: all 16 vector operations registered on SNEX Math. All 23 focused macOS Debug cases passed separately with interpreter and JIT. **Next: M3.2, FFTInfo.**
+- M3.1 (`66900e5c8`): all 16 vector operations registered on SNEX Math. All 23 focused macOS Debug cases passed separately with interpreter and JIT.
+- M3.2: native FFTInfo registration and six syntax-tree inliners. All 24 focused macOS Debug cases passed separately with interpreter and JIT. **Next: M3.3, wrap::fft and optional callback detection.**
 - **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
 From the repository root:
@@ -294,8 +295,12 @@ XSIMD wins normalisation and hypot at all six sizes. Keep both complex products 
 Keep FFT plans and transform calls native. Register wrappers under `#include <wrap>` following existing wrapper forwarding and callback patterns. Exercise each step through `SnexFFTTest`.
 
 - M3.1 - Vector maths (complete). SNEX `Math` exposes the 16 M2 methods with the same argument order as `hmath`. Derive block references, const inputs and return types from native signatures. Register MIR names in `NativeBuiltinFunctionMap`. The `snex-vector-math` case compares all four planes and scalar results against native calls on 17 bins, including `Math.venergy(Math.vsqrt(x))`. Four-argument native calls use the existing variadic dispatcher; interpreted dynamic callbacks are identified during pointer resolution. No per-call dispatch checks added.
-- M3.2 - Register `FFTInfo`, detect optional `setFFTInfo(const FFTInfo&)`, verify field access and copying into processor state.
-- M3.3 - Register `wrap::fft<T>`. Verify lifetime, configuration, parameter forwarding, typed and dynamic host blocks, identity reconstruction and a spectral edit with known output.
+- M3.2 - `FFTInfo` (complete). Register all nine native fields with 16-byte alignment and 64-byte stride. `snex-fft-info` checks zero defaults, const references, copying into processor state and native parity independently of wrappers. All six const helpers return double and use syntax-tree inliners so MIR sees arithmetic rather than external calls. A zero denominator returns zero for an unprepared frame.
+  - `getFrequencyResolution()` returns Hz per bin. `getBinFrequency(int bin)` and `getBinIndex(double frequency)` convert between bin centres and Hz without clamping or rounding the inverse.
+  - `getExpectedPhaseAdvance(int bin)` returns unwrapped radians for the signed analysis displacement: `2 * pi * bin * inputDelta / fftSize`. Zero on reset or freeze. This is not a synthesis phase increment.
+  - `getInputTime()` and `getOutputTime()` return signed window origins in seconds at the processing sample rate. No latency compensation.
+  - Interpreter plain same-type struct assignment copies storage rather than writing a pointer. AST and MIR double literals use JUCE numeric serialisation to avoid rounding phase constants to display precision.
+- M3.3 - Register `wrap::fft<T>`. Detect the optional `void setFFTInfo(const FFTInfo&)` when specialising the wrapper. Omit the call if absent, reject incompatible signatures and invoke a valid callback immediately before spectral processing. Verify lifetime, configuration, parameter forwarding, typed and dynamic host blocks, identity reconstruction and a spectral edit with known output.
 - M3.4 - Register `wrap::fft_analyser<T>` and `wrap::fft_synthesiser<T>`. Test analysis and oscillator synthesis.
 - M3.5 - Register `wrap::fft_player<T>`. Test ExternalData, sample access, seeking, looping, scrubbing and variable hops.
 - M3.6 - Check JIT, interpreter and exported C++ compatibility, validate portable runtime bindings before claiming portable support, and document example processors.

@@ -141,7 +141,16 @@ struct Assignment : public Statement,
 		f(OpFunctions::BinaryOp::getFunctionPtr(value->getTypeInfo(), assignmentType)),
 		updateFunctions(this->f != nullptr ? OpFunctions::Data::getFunctionPtr(target->getTypeInfo()) :
 			OpFunctions::Data::Functions{})
-	{};
+	{
+		// Struct expressions carry an address. Plain same-type assignment copies
+		// the object, not the address; reference initialisation still binds below.
+		if (assignmentType == OpFunctions::BinaryOp::Ops::SET)
+		{
+			auto* st = target->getTypeInfo().getTypedIfComplexType<StructType>();
+			if (st != nullptr && st == value->getTypeInfo().getTypedIfComplexType<StructType>())
+				structBytes = st->getRequiredByteSize();
+		}
+	}
 
 	ResultCode perform(Scope* s, VariableStorage* returnValue) override
 	{
@@ -155,7 +164,10 @@ struct Assignment : public Statement,
 		if (f == nullptr)
 		{
 			auto v = value->getResult(s);
-			target->assign(s, v);
+			if (structBytes != 0)
+				target->getLValue(s).copyComplexValue(v, structBytes);
+			else
+				target->assign(s, v);
 		}
 		else
 		{
@@ -226,6 +238,7 @@ struct Assignment : public Statement,
 	Expression::ExprPtr target;
 	const bool isDefinition;
 	bool isRef = false;
+	size_t structBytes = 0;
 
 	OpFunctions::BinaryOp::Function f;
 	const OpFunctions::Data::Functions updateFunctions;

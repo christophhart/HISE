@@ -183,6 +183,62 @@ snex::jit::ComplexType::Ptr PrepareSpecsJIT::createComplexType(Compiler& c, cons
 	return st;
 }
 
+snex::jit::ComplexType::Ptr FFTInfoJIT::createComplexType(Compiler&, const Identifier& id)
+{
+	// Respect the native trailing padding and array stride, not just the alignment of the fields.
+	struct FrameType : StructType
+	{
+		using StructType::StructType;
+		size_t getRequiredAlignment() const override { return alignof(FFTInfo); }
+	};
+
+	FFTInfo obj;
+	auto st = new FrameType(NamespacedIdentifier(id));
+	ADD_SNEX_STRUCT_MEMBER(st, obj, fftSize);
+	ADD_SNEX_STRUCT_MEMBER(st, obj, numBins);
+	ADD_SNEX_STRUCT_MEMBER(st, obj, hopSize);
+	ADD_SNEX_STRUCT_MEMBER(st, obj, frameIndex);
+	ADD_SNEX_STRUCT_MEMBER(st, obj, sampleRate);
+	ADD_SNEX_STRUCT_MEMBER(st, obj, inputPosition);
+	ADD_SNEX_STRUCT_MEMBER(st, obj, outputPosition);
+	ADD_SNEX_STRUCT_MEMBER(st, obj, inputDelta);
+	ADD_SNEX_STRUCT_MEMBER(st, obj, outputDelta);
+
+	// Keep the arithmetic visible to MIR instead of binding opaque native calls.
+	auto add = [st](const char* name, const char* expression, const char* arg = nullptr, ID type = ID::Integer)
+	{
+		FunctionData f;
+		f.id = st->id.getChildId(name);
+		f.setConst(true);
+		f.returnType = ID::Double;
+		StringArray args;
+		if (arg != nullptr)
+		{
+			f.addArgs(arg, TypeInfo(type));
+			args.add(arg);
+		}
+
+		f.inliner = Inliner::createHighLevelInliner(f.id, [args, expression](InlineData* b)
+		{
+			cppgen::Base code;
+			code << "return " << expression << ";";
+			return SyntaxTreeInlineParser(b, args, code).flush();
+		});
+		st->addJitCompiledMemberFunction(f);
+	};
+
+	add("getBinFrequency", "this->fftSize > 0 ? (double)bin * (this->sampleRate / (double)this->fftSize) : 0.0", "bin");
+	add("getBinIndex", "this->sampleRate > 0.0 ? frequency * (double)this->fftSize / this->sampleRate : 0.0",
+	    "frequency", ID::Double);
+	add("getFrequencyResolution", "this->fftSize > 0 ? this->sampleRate / (double)this->fftSize : 0.0");
+	add("getExpectedPhaseAdvance",
+	    "this->fftSize > 0 ? 2.0 * Math.PI * (double)bin * this->inputDelta / (double)this->fftSize : 0.0", "bin");
+	add("getInputTime", "this->sampleRate > 0.0 ? this->inputPosition / this->sampleRate : 0.0");
+	add("getOutputTime", "this->sampleRate > 0.0 ? this->outputPosition / this->sampleRate : 0.0");
+	st->finaliseExternalDefinition();
+	return st;
+}
+
 snex::jit::ComplexType::Ptr SampleDataJIT::createComplexType(Compiler& c, const Identifier& id)
 {
 	bool isMono = id == Identifier("MonoSample");
