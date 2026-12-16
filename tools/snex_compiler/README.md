@@ -19,6 +19,32 @@ build HISE, or select a Release configuration.
 
 If the project is missing, resave `tools/snex_compiler/snex_compiler.jucer` in Projucer first.
 
+## Run Javascript API and profiling regressions
+
+```sh
+python tools/snex_compiler/buildandtest.py --test-js
+```
+
+This builds Debug and runs `test_javascript.py` with that executable. The suite checks Timeline on the interpreter
+and JIT, generated metadata, assertion diagnostics and exit codes, agent JSON, reference audio, WAV/CSV dumps
+and a JIT O3 callback trace. Generated files live in temporary directories. Only Python's standard library is needed.
+
+## Render pitch comparisons
+
+Run `python tools/snex_compiler/buildandtest.py --render-pitch` to check two off-bin tones and regenerate
+nine level-matched WAVs in `examples/renders/pitch-plus7/`. See the [listening guide](examples/Readme.md).
+
+## Check FFT player reconstruction
+
+```sh
+python tools/snex_compiler/buildandtest.py --test-fft
+python tools/snex_compiler/buildandtest.py --test:IdentityPlayer --backend:jit --optimizations:O3
+```
+
+The suite runs a temporary stereo impulse fixture and `beat.wav`, `breakbeat.wav` and `guitarloop.wav` from
+`examples/wave_files/` on Debug O0 and JIT O3. The single example defaults to `beat.wav`. Use block sizes
+above 1: the FFT player does not implement frame processing. See [examples/Readme.md](examples/Readme.md).
+
 ## Run a focused example
 
 ```sh

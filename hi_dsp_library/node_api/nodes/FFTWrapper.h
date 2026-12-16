@@ -391,15 +391,15 @@ private:
 /** Parameter indices shared by native wrappers and SNEX registration, independent of the child. */
 template <Processor::ProcessingMode Mode> struct ParameterLayout
 {
-	enum class Parameters
+	enum Parameters : int
 	{
 		FFTSize, WindowType, Overlap, DataFormat, Position, InputHopSize,
 		OutputHopSize = Mode == Processor::ProcessingMode::ExternalData ? 6 : 4, LoopEnabled = 7, PositionMode
 	};
 
-	static constexpr int childOffset = Mode == Processor::ProcessingMode::ExternalData ? (int)Parameters::PositionMode + 1
-		: Mode == Processor::ProcessingMode::Synthesis ? (int)Parameters::OutputHopSize + 1
-		: (int)Parameters::DataFormat + 1;
+	static constexpr int childOffset = Mode == Processor::ProcessingMode::ExternalData ? Parameters::PositionMode + 1
+		: Mode == Processor::ProcessingMode::Synthesis ? Parameters::OutputHopSize + 1
+		: Parameters::DataFormat + 1;
 };
 }
 
@@ -450,12 +450,7 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 		this->setOutputFactor(factor);
 	}
 
-	/** Accepts scoped parameter IDs without casting. FFTSize values are indices, not sample counts. */
-	template <Parameters P> void setParameter(double value)
-	{
-		setParameter<static_cast<int>(P)>(value);
-	}
-
+	/** FFTSize values are indices, not sample counts. */
 	template <Parameters P> void setParameter(typename Engine::FFTSize size)
 	{
 		static_assert(P == Parameters::FFTSize, "FFTSize values require the FFTSize parameter");
@@ -472,17 +467,17 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 	/** Compiled connections use the same indices as the dynamic parameter list. */
 	template <int P> void setParameter(double value)
 	{
-		if constexpr (P == (int)Parameters::FFTSize) this->setFFTSize(value);
-		else if constexpr (P == (int)Parameters::WindowType) this->setWindowType(value);
-		else if constexpr (P == (int)Parameters::Overlap) this->setOverlap(value);
-		else if constexpr (P == (int)Parameters::DataFormat) this->setDataFormat(value);
-		else if constexpr (Mode == ProcessingMode::ExternalData && P == (int)Parameters::Position)
+		if constexpr (P == Parameters::FFTSize) this->setFFTSize(value);
+		else if constexpr (P == Parameters::WindowType) this->setWindowType(value);
+		else if constexpr (P == Parameters::Overlap) this->setOverlap(value);
+		else if constexpr (P == Parameters::DataFormat) this->setDataFormat(value);
+		else if constexpr (Mode == ProcessingMode::ExternalData && P == Parameters::Position)
 			this->setPosition(value);
-		else if constexpr (hasOutputHop && P == (int)Parameters::OutputHopSize)
+		else if constexpr (hasOutputHop && P == Parameters::OutputHopSize)
 			setOutputHopSize(value);
-		else if constexpr (Mode == ProcessingMode::ExternalData && P == (int)Parameters::InputHopSize)
+		else if constexpr (Mode == ProcessingMode::ExternalData && P == Parameters::InputHopSize)
 			this->setInputHopSize(value);
-		else if constexpr (Mode == ProcessingMode::ExternalData && P == (int)Parameters::LoopEnabled)
+		else if constexpr (Mode == ProcessingMode::ExternalData && P == Parameters::LoopEnabled)
 			this->setLoopEnabled(value);
 		else if constexpr (P < childOffset) this->setPositionMode(value);
 		else
@@ -491,6 +486,7 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 			Target::template setParameterStatic<P - childOffset>(&obj.getObject(), value);
 		}
 	}
+
 	SN_FORWARD_PARAMETER_TO_MEMBER(fft_base);
 
 	/** Registers wrapper controls first, followed by the child's own parameters.
@@ -499,7 +495,7 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 	void createParameters(ParameterDataList& list)
 	{
 		parameter::data size("FFTSize");
-		size.setParameterCallbackWithIndex<fft_base, (int)Parameters::FFTSize>(this);
+		size.setParameterCallbackWithIndex<fft_base, Parameters::FFTSize>(this);
 		juce::StringArray names;
 		for (int i = 0; i <= (int)Engine::FFTSize::S16384; ++i)
 			names.add(juce::String(1 << (Engine::firstOrder + i)));
@@ -508,7 +504,7 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 		list.add(size);
 
 		parameter::data window("WindowType");
-		window.setParameterCallbackWithIndex<fft_base, (int)Parameters::WindowType>(this);
+		window.setParameterCallbackWithIndex<fft_base, Parameters::WindowType>(this);
 		names.clear();
 		for (auto type : hise::FFTHelpers::getAvailableWindowTypes())
 			names.add(hise::FFTHelpers::getWindowType(type));
@@ -517,12 +513,12 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 		list.add(window);
 
 		parameter::data overlapParam("Overlap", { 0.0, 0.99 });
-		overlapParam.setParameterCallbackWithIndex<fft_base, (int)Parameters::Overlap>(this);
+		overlapParam.setParameterCallbackWithIndex<fft_base, Parameters::Overlap>(this);
 		overlapParam.setDefaultValue(0.75);
 		list.add(overlapParam);
 
 		parameter::data format("DataFormat");
-		format.setParameterCallbackWithIndex<fft_base, (int)Parameters::DataFormat>(this);
+		format.setParameterCallbackWithIndex<fft_base, Parameters::DataFormat>(this);
 		format.setParameterValueNames({ "Complex", "MagPhase", "NormalisedComplex", "NormalisedMagPhase" });
 		format.setDefaultValue((int)Engine::DataFormat::NormalisedMagPhase);
 		list.add(format);
@@ -530,11 +526,11 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 		if constexpr (Mode == ProcessingMode::ExternalData)
 		{
 			parameter::data pos("Position", { 0.0, 1.0 });
-			pos.setParameterCallbackWithIndex<fft_base, (int)Parameters::Position>(this);
+			pos.setParameterCallbackWithIndex<fft_base, Parameters::Position>(this);
 			list.add(pos);
 
 			parameter::data inputHop("InputHopSize", { -4.0, 4.0 });
-			inputHop.setParameterCallbackWithIndex<fft_base, (int)Parameters::InputHopSize>(this);
+			inputHop.setParameterCallbackWithIndex<fft_base, Parameters::InputHopSize>(this);
 			inputHop.setDefaultValue(1.0);
 			list.add(inputHop);
 		}
@@ -542,7 +538,7 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 		if constexpr (hasOutputHop)
 		{
 			parameter::data outputHop("OutputHopSize", { 0.25, 4.0 });
-			outputHop.setParameterCallbackWithIndex<fft_base, (int)Parameters::OutputHopSize>(this);
+			outputHop.setParameterCallbackWithIndex<fft_base, Parameters::OutputHopSize>(this);
 			outputHop.setDefaultValue(1.0);
 			list.add(outputHop);
 		}
@@ -550,13 +546,13 @@ template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> str
 		if constexpr (Mode == ProcessingMode::ExternalData)
 		{
 			parameter::data enabled("LoopEnabled");
-			enabled.setParameterCallbackWithIndex<fft_base, (int)Parameters::LoopEnabled>(this);
+			enabled.setParameterCallbackWithIndex<fft_base, Parameters::LoopEnabled>(this);
 			enabled.setParameterValueNames({ "Off", "On" });
 			enabled.setDefaultValue(0);
 			list.add(enabled);
 
 			parameter::data positionModeParam("PositionMode");
-			positionModeParam.setParameterCallbackWithIndex<fft_base, (int)Parameters::PositionMode>(this);
+			positionModeParam.setParameterCallbackWithIndex<fft_base, Parameters::PositionMode>(this);
 			positionModeParam.setParameterValueNames({ "Playback", "Manual" });
 			positionModeParam.setDefaultValue((int)Engine::PositionMode::Playback);
 			list.add(positionModeParam);
