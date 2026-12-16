@@ -1,8 +1,12 @@
-# SNEX FFT wrapper and RAM-based timestretching
+# SNEX FFT wrappers and RAM playback
 
-## Resume here
+**Status: Basic implementation complete.** The FFT engine, vector operations, SNEX bindings and compiler regression harness are in place. The wrappers provide transport and spectral frames; the child processor defines the spectral processing.
 
-Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone separately on this branch. Update this document as decisions are verified or change.
+No further changes are scheduled here. Customise the infrastructure as concrete use cases arise during development. For SNEX or HISE bugs and missing general-purpose features, start with a focused regression or minimal example and keep application-specific processing outside the wrappers.
+
+## Implementation history
+
+The initial implementation was developed on `snex_fft`, branched from `parser_rewrite`.
 
 - `c68b50716`: fixed Clang callback pointer conversions, dependent template syntax and include order for the playground. The maintainer regenerated the Xcode project. The local generated `AppConfig.h` defines `HISE_NO_GUI_TOOLS=0`; this is not part of the FFT changes. If a fresh checkout fails on that define, check the generated project against the `.jucer` first.
 - `17721bb4d` (M1.1): native `scriptnode::wrap::fft_detail::RealFFT` and two filterable tests. Both passed in the macOS Debug playground.
@@ -43,9 +47,10 @@ Branch: `snex_fft`, created from `parser_rewrite`. Commit each submilestone sepa
 - M3.6c (`796eb4cb8`): native C++ and SNEX versions passed the same audio checks (35 focused cases per backend).
 - M3.6a.1 (`4e5ee1c2b`): extracted compiler-independent FFT bridge and optional portable callback registry. Verified compiler labels and addresses for all four examples on interpreter and JIT (35 focused cases each).
 - M3.6a.2 (`96e71eaea`): portable MIR export, load and playback passed for all four examples in the macOS Debug playground. The maintainer confirmed 932 macOS Release tests passed. Both backend selections passed 36 focused FFT cases. The native ownership and selected-library import regression cases also passed. A standalone minimal-runtime build and cross-platform artifact exchange remain unverified.
-- **Only run focused playground tests. Do not run the full suite.** It takes minutes and is unnecessary for this development. A previous full run was interrupted; no result is claimed. Do not build HISE or rebuild `snex_compiler`.
 
-From the repository root:
+### Focused verification
+
+Use the [playground workflow](../../tools/snex_playground/README.md) for native FFT and SNEX changes, and the [compiler workflow](../../tools/snex_compiler/README.md) for CLI regressions. From the repository root:
 
 ```sh
 python3 tools/snex_playground/buildandtest.py --test:snex_fft_tests
@@ -54,22 +59,6 @@ python3 tools/snex_playground/buildandtest.py --test:snex_fft_tests --solo:inver
 ```
 
 Use the first command for the FFT class, the others as models for individual cases. The script supplies `--unittest`; see `tools/snex_playground/README.md` and `Source/Main.cpp` in that directory. Follow `SnexNodeTests`: `SnexFFTTest` derives from `FilterableUnitTest`, category `snex_basic`, with `shouldRunTest("case-name")` in each test. Extend `hi_snex/unit_test/snex_jit_SnexFFTTest.{h,cpp}` through M3. Both files are included under `HI_RUN_UNIT_TESTS` in `hi_snex/hi_snex.cpp`; `SnexUnitTestRunner` owns the instance. Use the three-part Setup/Scenario/Expected comment convention. No static test registration in headers.
-
-## Product decisions
-
-The target is a playable loop instrument like Output Arcade, not an orchestral disk streamer. Assume a few loops in a sample map, typically under 200-300 MB total, all decoded audio available in RAM. This is a deliberate HISE constraint, not a dependency on Kontakt behaviour. NI documents DFD and Time Machine Pro as separate modes, but we did not confirm that Time Machine Pro requires full RAM residency. No further Kontakt research needed.
-
-Priorities: commercial-quality sound, predictable first-callback cost, sample-accurate starts, stereo coherence, independent pitch and time, retriggers, arbitrary slices, loop boundaries and tempo changes. Use 8-16 stereo voices as a provisional profiling workload, not a hard limit. Multi-mic orchestral coherence, 64+ voices, huge streaming maps and disk I/O are not first-version goals. RAM gives random access and lookahead; it does not make synthesis or FFTs free.
-
-Build a reusable scriptnode primitive first. A custom sampler author should be able to implement the spectral algorithm in SNEX and control playback from a network without `ModulatorSampler`, a sample loader, MIDI mapping or host tempo in the core. Native C++ owns FFT plans, buffers, scheduling and accelerated vector operations. SNEX owns phase reconstruction, transient decisions and, later, pitch smoothing. A sampler adapter can follow once the research works. Do not force random-access playback through the old push-based `time_stretcher` interface.
-
-## Existing code and baseline
-
-- `hi_streaming/timestretch/time_stretcher.{h,cpp}`: existing engine factory, Signalsmith default in normal builds, optional Rubber Band. `PreferredEngine` already selects an engine in the sampler. Signalsmith uses a 4096-sample window, 512-sample hop and JUCE FFT, with linked channel phases. Its adapter applies a 0.5 gain; level-match listening comparisons. The optional resampling path uses linear interpolation. Rubber Band needs proper padding, delay handling and output queuing before treating its startup as a quality baseline. Check licensing before shipping.
-- `hi_streaming/hi_streaming/StreamingSamplerVoice.cpp`: `initStretcher()` and `skipTimestretchSilenceAtStart()`. Synchronous skipping processes preroll on note-on; asynchronous skipping delegates to the loader and waits. At unity this means 4096 input samples, processed in chunks up to 512 by `skipLatency()`. That wrapper uses a lock, stack scratch, per-chunk truncation and a hardcoded 1536-sample output-enable threshold. Do not reuse this as a generic priming protocol.
-- `hi_dsp_library/dsp_nodes/StretchNode.h`: `prewarm_pool` and `core::stretch_player` already implement background engine preparation, lookup and seeking. Inspect the polyphony TODO before borrowing ownership logic. `hi_scripting/scripting/scriptnode/node_library/HiseNodeFactory.cpp` registers mono and poly audio-file players. Preserve existing behaviour until the new engine is proven.
-- `hi_streaming/timestretch/signalsmith_stretch/`: local spectral, window, delay, complex math and phase-prediction code. Compare the newer upstream `seek()` and `splitComputation` (one extra synthesis interval of latency) separately. Neither alone eliminates first-output work.
-- Reuse JUCE FFT and `FloatVectorOperations` first. HISE IPP and AudioFFT wrappers are alternatives to benchmark, not additional dependencies for M1.
 
 ## Public design contract
 
@@ -122,7 +111,7 @@ Structural changes take a write lock and synchronously rebuild using cached host
 
 Frame metadata: `int fftSize, numBins, hopSize, frameIndex` and `double sampleRate, inputPosition, outputPosition, inputDelta, outputDelta`. Positions describe actual window origins at the processing sample rate; deltas are actual displacements after rounding, signed for reverse. Define first-frame deltas and frame zero explicitly; never divide by an unknown or zero delta. Keep loop displacement continuous even when the underlying read index wraps. Decide if discontinuous seeks need a separate flag or always reset frame history. Optional helpers: bin width, frequency-to-bin, bin-to-frequency and first-frame predicate.
 
-The host block and spectral block are different objects. No spectral callback per host block guarantee: there can be zero, one or many. Around 10 ms control granularity is acceptable. Anti-zipper pitch interpolation belongs to the later algorithm, not this wrapper.
+The host block and spectral block are different objects. No spectral callback per host block guarantee: there can be zero, one or many. Around 10 ms control granularity is acceptable. Parameter smoothing belongs to the child processor, not this wrapper.
 
 ## M1 - Native C++ milestones
 
@@ -254,6 +243,14 @@ The original `--solo:complex` subset still selects `m2-complex-parity` and `comp
 
 `venergy(x)` returns the sum of squares, not the mean or RMS. `vdot(x, y)` returns the sum of pairwise products. Both return a float and yield zero for empty inputs. Scalar accumulates in double. XSIMD reduces bounded sections with two float accumulators and sums partials in double. Accelerate uses vDSP_svesq/vDSP_dotpr and IPP uses ippsDotProd_32f. Parity checks include exact cancellation, self-products, empty inputs and comparison against double references with error scaled by the sum of absolute products.
 
+### Additional vector operations
+
+- `Math.vramp(dst, start, step)` writes `start + i * step`, beginning at index zero. Vendor implementations use `vDSP_vramp` and `ippsVectorSlope_32f`.
+- `Math.vthresh(dst, threshold)` clamps from below, not zero fill. Use `0.0f` for half-wave rectification. Vendor implementations use `vDSP_vthr` and `ippsThreshold_LT_32f_I`.
+- `Math.vmax(dst, other)` takes the element-wise maximum, not a reduction. Equal lengths are required. Vendor implementations use `vDSP_vmax` and `ippsMaxEvery_32f_I`.
+
+All return `dst`. Windows x64 uses the M2.6b selections below. Other platforms retain Scalar pending Release measurements. `m2-real-parity` checks unaligned buffers, tails, zero lengths and guards; `snex-vector-math` checks the SNEX bindings.
+
 ### M2.6 - Combined Release selection
 
 Rebuild the Release playground and run once on each machine (`python` instead of `python3` on Windows):
@@ -262,7 +259,7 @@ Rebuild the Release playground and run once on each machine (`python` instead of
 python3 tools/snex_playground/buildandtest.py --test-release --no-cdb --test:snex_fft_tests --solo:m2
 ```
 
-The substring filter selects `m2-complex-parity`, `m2-real-parity` and `m2-profile`. Check for three passing results, the Release label and the expected CPU. This covers all 14 M2.2-M2.5 methods at the six M2.1 lengths, not the already selected conversions. Expect 246 CSV rows on default macOS and 258 with Windows IPP (two extra JUCE vs IPP comparisons). Each frame's reduction output is stored and consumed after timing. Use the complete measurements to set `preferredBackend` per operation and platform. Unmeasured platforms retain Scalar for these 14 operations. Do not select defaults from Debug measurements.
+The substring filter selects `m2-complex-parity`, `m2-real-parity` and `m2-profile`. Check for three passing results, the Release label and the expected CPU. This covers the 14 M2.2-M2.5 methods plus the three additional operations at the six M2.1 lengths, not the already selected conversions. Expect 306 CSV rows on default macOS and 324 with Windows IPP. Each frame's reduction output is stored and consumed after timing. Use the complete measurements to set `preferredBackend` per operation and platform. Unmeasured platforms retain Scalar. Do not select defaults from Debug measurements.
 
 #### M2.6a - Apple M1 Release
 
@@ -307,6 +304,11 @@ Median ns/bin at 1025 bins. Both choices use measurements from the same IPP-enab
 | vaddmuls | 0.129 | 0.132 | 0.129 | 0.098 | IPP | Scalar |
 | venergy | 0.850 | 0.110 | - | 0.069 | IPP | XSIMD |
 | vdot | 0.853 | 0.129 | - | 0.091 | IPP | XSIMD |
+| vramp | 0.308 | 0.167 | - | 0.079 | IPP | XSIMD |
+| vthresh | 0.079 | 0.107 | 0.094 | 0.072 | IPP | Scalar |
+| vmax | 0.123 | 0.126 | 0.126 | 0.101 | IPP | Scalar |
+
+The three additional operations were measured in a subsequent `m2-profile` run on the same CPU. IPP wins all three at 513 bins and above. Prefer those sizes over the small-buffer crossover.
 
 XSIMD wins normalisation and hypot at all six sizes. Keep both complex products on XSIMD: they are close to Scalar at typical sizes and beat IPP throughout. Scalar and XSIMD tie for division and square root at 513, 1025 and 2049 bins. IPP wins both reductions and both trigonometric functions at every length. IPP wins squared magnitude and scalar multiply-add from 129 bins up, and vector multiply-add throughout. No runtime size thresholds. The conversion choices from M2.1 remain unchanged.
 
@@ -332,7 +334,7 @@ Keep FFT plans and transform calls native. Register wrappers under `#include <wr
 - M3.6b - SNEX examples (complete, done first). `hi_snex/unit_test/fft_examples/` contains four independent mono sources. Prepend `#include <wrap>` to one file at a time for SNEX. Call `prepare` at 48 kHz, then `process` with dynamic mono blocks. `SpectralGain.h` halves magnitude with 256 samples of latency. `BinMeter.h` passes audio through and reports bin 8 (1500 Hz) via `getLevel()` every 256 samples. `BinOscillator.h` generates a half-scale cosine at that frequency using absolute output time. `LoopPlayer.h` takes a RAM audio file via `setExternalData(data, 0)` and a normalised `seek` position. Run all four using `--test:snex_fft_tests --solo:snex-fft-example` on each backend.
 - M3.6c - Native source parity (complete). Include the same files in separate C++ fixture structs so each engine dies before JUCE shutdown and before its borrowed audio. Only the SNEX harness prepends `#include <wrap>`. The C++ `SNEX_NODE` macro forwards `setParameter<P>` even on parameterless nodes, so provide an empty template callback there. Both versions render the same blocks against the same numerical references. This does not test the production C++ exporter.
 
-## M4 - Research harness
+## M4 - Compiler regression harness
 
 Use `snex_compiler` as a single-experiment runner. Javascript metadata owns test scenarios and assertions. Python owns orchestration and numerical analysis. Use the Debug build workflow in `tools/snex_compiler/README.md` for focused regressions. Release builds remain maintainer-only.
 
@@ -342,39 +344,11 @@ Use `snex_compiler` as a single-experiment runner. Javascript metadata owns test
 - M4.2b - Separate built-in Javascript API documentation from user configuration in `--help --js`. Use the same registrations with dummy callbacks for help. Replace `EventList` with `ParameterEvents` and `HiseEvents` (automation first at equal timestamps). Replace `Tests` with SNEX `unit_tests` enum lookup. Share assertion counters and exit codes with Javascript `Test`, including `expectAlmostEquals` and `expectSignalEquals`. Accept buffers and numeric arrays as signals.
   - Windows Debug build: maintainer verified `python tools/snex_compiler/buildandtest.py --test:Timeline --backend:jit --optimizations:O3`. The rebuilt executable passed 13 assertions on JIT O3 and 156 on JIT O0 with both fixed 64-sample blocks and seeded `fruity-loops` (42). The native callable table check reported no mismatch. `--help --js` lists all five namespaces and nested listener fields. macOS build workflow not yet exercised.
   - `Listeners.onPrepare(specs)` and `onReset()` report the preparation and implicit reset once; `onParameterChange(index, value)` follows each scheduled edit. `onFinish(result)` receives owned channels and linear statistics after profiling even without WAV output. `onDumpBuffer(id, buffer)` borrows SNEX data only during the call. Use `Signal.toArray` for snapshots.
-- M4.2c (complete) - The interpreter passed a block value where native variadic dispatch expected a descriptor pointer. Cache API block slots at construction and borrow the live descriptors during dispatch. Timeline passes unchanged on Debug and JIT O0 (156 each) and JIT O3 (13). Mono-only creation now generates mono TestSignal data. `python tools/snex_compiler/buildandtest.py --test-js` checks generated metadata, failure diagnostics, exit codes, agent JSON, float WAV and CSV dumps, and stereo reference loading at the original rate. Javascript file paths are relative to metadata unless absolute.
-- M4.3 (complete) - `--profile` retains mean and peak DSP chunk load. `--trace:new.csv` implies profiling and records host and chunk rows with absolute position, length and elapsed microseconds. Host timings include event dispatch. Write the CSV after rendering. The Windows Debug `--test-js` suite verified three hosts and five chunks on Timeline with JIT `--optimizations:O3`. Do not use Debug timings for performance comparisons.
-- M4.4a (complete) - `examples/fft/IdentityPlayer` processes silent stereo host input using a 1024-point identity player fed from audio slot zero. `python tools/snex_compiler/buildandtest.py --test-fft` passed all eight Windows Debug runs (interpreter O0 and JIT O3, 64-sample blocks). Both channels matched the decoded reference from sample zero through the last sample within 0.00001 on `beat.wav`, `breakbeat.wav`, `guitarloop.wav` and a temporary 2053-frame stereo impulse fixture. Host rate equals source rate. Block processing only.
-- Listening experiment after M4.4a - `python tools/snex_compiler/buildandtest.py --render-pitch` renders `fft/PitchPlayer.snex` at +7 semitones on the three real loops with naive bin shifting, independent phase propagation and nearest-peak phase locking. Check off-bin tones before listening. This is a fixed upward shift at unity transport, not the general M5 vocoder. The parser now groups chained subtraction left to right. The original phase expression with `Math.wrap` passes both off-bin tone checks.
-- M4.4b - Transport and source-rate tests: seeking, looping, reverse, freeze, retriggering and mismatched source rates.
-- M4.4c - Internal spectral checks: bins, phase, frame positions and deltas.
-- M4.4d - Compare renders across backends and host block partitions.
-- M4.5 - Python experiment matrices, NumPy/SciPy analysis and reporting.
+- M4.2c (complete) - The interpreter passed a block value where native variadic dispatch expected a descriptor pointer. Cache API block slots at construction and borrow the live descriptors during dispatch. Timeline passes unchanged on Debug and JIT O0 (156 each) and JIT O3 (13). Mono-only creation now generates mono TestSignal data. Regression testing covered generated metadata, failure diagnostics, exit codes, agent JSON, float WAV and CSV dumps, and stereo reference loading at the original rate. Javascript file paths are relative to metadata unless absolute.
+- M4.3 (complete) - `--profile` retains mean and peak DSP chunk load. `--trace:new.csv` implies profiling and records host and chunk rows with absolute position, length and elapsed microseconds. Host timings include event dispatch. Write the CSV after rendering. Windows Debug testing verified three hosts and five chunks on Timeline with JIT `--optimizations:O3`. Do not use Debug timings for performance comparisons.
+- M4.4a (complete) - `examples/fft/IdentityPlayer` processes silent stereo host input using a 1024-point identity player fed from audio slot zero. All eight Windows Debug runs passed (interpreter O0 and JIT O3, 64-sample blocks). Both channels matched the decoded reference from sample zero through the last sample within 0.00001 on `beat.wav`, `breakbeat.wav`, `guitarloop.wav` and a temporary 2053-frame stereo impulse fixture. Host rate equals source rate. Block processing only.
+- M4.4b (complete) - `examples/fft/TransportPlayer` checks unaligned seeks, MIDI retrigger, both loop seams, reverse and frozen analysis origins, resume and one-shot EOF against an independent four-window overlap reference. Separate rate-conversion tests verified pitch and duration at 44100 -> 48000, 48000 -> 44100 and 96000 -> 48000 Hz, including rejection of a 30 kHz tone during 2:1 downsampling.
+- M4.4c (complete) - Debug calls capture all 54 frame indices, child counters, absolute unwrapped origins and signed deltas, including three priming frames per segment. At each of seven restarts check FFT dimensions, DC, bin 5 and Nyquist amplitudes and bin 5 phase modulo one turn. O3 strips probes without changing audio. `inline_conditional_reset.h` covers the inliner bug exposed by a seek at sample 173: a return inside an inlined child reset must not skip the caller's remaining audio chunk.
+- M4.4d (complete) - All 50 Windows Debug renders passed: eight identity, 15 transport and 27 rate-conversion runs. Transport and rate captures matched the interpreter O0/64 baseline exactly on this machine (tolerance 1e-5). Both include JIT O0/O3, 64, 512 and `fruity-loops` seed 42. Transport also includes 32 and 128. See `tools/snex_compiler/examples/Readme.md` for the event timeline and tolerances.
 
-Create reproducible renders and compare 32/64/128/512-sample callbacks, cold vs warm starts, simultaneous starts, maximum and high-percentile callback duration, steady CPU, RAM per source/voice and load time. At 48 kHz a 64-sample callback has 1.33 ms for the entire graph, not per voice. Measure spectral frame counts and first audible sample separately. Use release measurements for performance conclusions.
-
-## M5 and beyond - Timestretch research
-
-1. Establish level-matched references: bundled and current upstream Signalsmith, correctly primed Rubber Band R3 if licensed, and Elastique Pro renders when available. Commercial internals are proprietary; use listening results, not assumptions of algorithm parity.
-2. Implement a simple SNEX phase vocoder using actual input/output deltas. Verify unity reconstruction, pitch preservation, independent time and pitch, stereo phase stability, off-bin tones, dynamic changes and loop timing. Compare identity phase locking, phase-gradient reconstruction and complex prediction in interchangeable T processors.
-3. Prioritise whole-source offline transient and harmonic analysis. RAM allows non-causal lookahead. Investigate short 512/1024 and long 4096 windows with complementary masks and coherent delay/phase alignment; do not just sum two independently stretched outputs. Evaluate noise treatment, optional formants and bandlimited resampling. Scale window durations appropriately with sample rate.
-4. Build immutable per-source analysis and private, preallocated per-voice synthesis state. Cache starts, slices, loop boundaries and common beat offsets before full spectrograms. At 4096/512 a complex stereo float STFT costs about 8x decoded float audio (about 2.4 GB for 300 MB), while four initial frames cost about 128 KB per stereo source. Cache keys include source revision, position, channel, window, size and boundary policy. A mutable spectrum must not corrupt shared data. Analysis reuse does not supply missing synthesis history.
-5. Compare startup strategies below against full synchronous priming. Then integrate the proven engine into `core.stretch_player` and optionally the sampler, keeping MIDI, tempo and sample mapping outside the spectral core.
-
-### Startup and CPU experiments
-
-- First choice: immutable cached analysis and selected synthesis checkpoints. Cache rendered output or whole prewarmed voices only for predictable starts; pitch, speed, processor state and simultaneous retriggers complicate reuse. Always define cache-miss behaviour.
-- Distribute forward transform, callback, inverse and overlap work ahead of deadlines; stagger simultaneous voices without changing audible timing. T remains atomic. Budget extra output lookahead and never wait for a worker on the audio thread.
-- For detected attacks only, experiment with immediate high-quality resampled playback while preparing the sustain. Match pitch, source time and phase at handoff; avoid comb filtering and compensate protected attack duration to preserve beat sync. Not a general solution for sustained slices.
-- For cold arbitrary seeks, compare short initial FFTs against full-window state reconstruction. A 512-point window at 48 kHz has 93.75 Hz bin spacing. Changing order in place loses history; align separately prepared paths and measure the transition.
-- Listen blind to drums, cymbals, piano, vocals, guitar, low bass, sustained pads, dense mixes and wide stereo ambience. Measure pre-echo, attack spread, phase drift and timing. Test modest tempo shifts first, then 0.5x to 2x, extremes, pitch changes, retriggers and loop edits. No quality claim until measured.
-
-## Reading list
-
-- [Driedger and Mueller, A Review of Time-Scale Modification of Music Signals](https://audiolabs-erlangen.de/resources/MIR/PCD_AudioLabs/2016_DriedgerMueller_TSMOverview_AppliedSciences_ePrint.pdf) - OLA, WSOLA, phase vocoders and hybrids.
-- [Juillerat and Hirsbrunner, Adaptive Multiresolution Phase Vocoder](https://www.pitchtech.ch/Confs/ICASSP2017/0000716.pdf) - local time/frequency resolution.
-- [Driedger, Mueller and Ewert, Harmonic-Percussive Separation](https://www.audiolabs-erlangen.de/resources/2014-SPL-HPTSM) - listening examples and hybrid processing.
-- [Prusa and Holighaus, Phase Vocoder Done Right](https://arxiv.org/abs/2202.07382) - phase gradient integration.
-- [Karrer et al., PhaVoRIT](https://hci.rwth-aachen.de/publications/karrer2006a.pdf) - interactive processing and transients.
-- [Signalsmith design](https://signalsmith-audio.co.uk/writing/2023/stretch-design/) and [upstream code](https://github.com/Signalsmith-Audio/signalsmith-stretch) - phase prediction, seek and distributed work.
-- [Rubber Band API](https://breakfastquay.com/rubberband/code-doc/classRubberBand_1_1RubberBandStretcher.html) and [Elastique Pro Direct API](https://licensing.zplane.de/uploads/SDK/ELASTIQUE-PRO/V3/manual/elastique_pro_v3_sdk_directapi_documentation.pdf) - reference buffering, delay and prefill contracts.
+For future performance investigations, compare 32/64/128/512-sample callbacks, cold and warm starts, simultaneous starts, maximum and high-percentile callback duration, steady CPU, RAM per source/voice and load time. At 48 kHz a 64-sample callback has 1.33 ms for the entire graph, not per voice. Measure spectral frame counts and first audible sample separately. Use Release measurements for performance conclusions.

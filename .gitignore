@@ -166,3 +166,8 @@ tools/snex_minimal_runner/pre-export-hashes.json
 tools/snex_minimal_runner/smoke with-spaces-*/
 tools/snex_compiler/Builds/
 tools/snex_compiler/JuceLibraryCode/
+dtools/snex_compiler/__pycache__/
+tools/snex_compiler/examples/renders/
+tools/snex_compiler/examples/wave_files/references/
+tools/snex_compiler/examples/wave_files/*.asd
+tools/snex_compiler/examples/wave_files/*.wav

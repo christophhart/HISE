@@ -81,9 +81,6 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--build-only", "--build", action="store_true", help="Build Debug only (default)")
     mode.add_argument("--test", metavar="EXAMPLE", help="Build and process one example, e.g. --test:Timeline")
-    mode.add_argument("--test-js", action="store_true", help="Build and run Javascript API regressions")
-    mode.add_argument("--test-fft", action="store_true", help="Build and check FFT player reconstruction")
-    mode.add_argument("--render-pitch", action="store_true", help="Render the +7 semitone listening comparisons")
     parser.add_argument("--backend", choices=("debug", "jit"))
     parser.add_argument("--optimizations", choices=("O0", "O1", "O2", "O3"))
     parser.add_argument("--block-size", metavar="SIZE", help="Positive sample count or fruity-loops")
@@ -109,11 +106,6 @@ def main():
         if not args.dry_run and not executable.is_file():
             raise RuntimeError(f"Debug executable missing after build: {executable}")
         print(f"Debug executable: {executable}", flush=True)
-        if args.render_pitch:
-            return run([sys.executable, str(COMPILER / "render_pitch.py"), str(executable)], args.dry_run)
-        if args.test_js or args.test_fft:
-            suite = "test_fft.py" if args.test_fft else "test_javascript.py"
-            return run([sys.executable, str(COMPILER / suite), str(executable)], args.dry_run)
         if example is None:
             return 0
         process = [str(executable), "process", f"--input:{example}", f"--backend:{args.backend or 'debug'}",

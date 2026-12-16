@@ -112,6 +112,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::Profile] = ArgMode::Optional;
 		d.options[Options::BlockSize] = ArgMode::Optional;
 		d.options[Options::Seed] = ArgMode::Optional;
+		d.options[Options::Trace] = ArgMode::Optional;
 		d.options[Options::Oversampling] = ArgMode::Optional;
 		break;
 	}
@@ -247,6 +248,8 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 		return { o, "--dump-mir", "Prints the MIR text regenerated from the compiled .snob artifact." };
 	case Options::DumpAst:
 		return { o, "--dump-ast", "Prints the lowered AST stored in the compiled .snob artifact as XML." };
+	case Options::Trace:
+		return { o, "--trace:{filePath}", "Write host and DSP chunk timings in microseconds to CSV. Implies --profile." };
 	case Options::Profile:
 		return { o, "--profile", "Enables profiling of the function call / process callback including\n"
 			"    average & max runtime durations." };
@@ -423,7 +426,13 @@ int CommandLineRunner::printHelp()
 		String msg;
 		msg << id << nl;
 		msg << description << nl << nl;
-		msg << "// Javascript Metadata scheme" << nl;
+		msg << "// Built-in Javascript API (provided by snex_compiler, not configuration)" << nl;
+		msg << "// Signal inputs accept VariantBuffers or numeric Javascript arrays." << nl;
+
+		for (auto api : StockJavascriptRuntimeCallable::registerJavascriptApi())
+			msg << api.toHelpString() << nl;
+
+		msg << "// User-provided Javascript configuration and optional listeners" << nl;
 
 		for (auto m : StockJavascriptRuntimeCallable::registerMetadataScheme())
 		{
@@ -793,7 +802,13 @@ int CommandLineRunner::performProcess()
 	{
 		
 		
-		cb->setEnableProfiling(hasOption(Options::Profile));
+		const auto trace = getFileFromOption(Options::Trace);
+		if (hasOption(Options::Trace) && (trace == File() || trace.exists()))
+		{
+			logError("--trace requires a new CSV file path");
+			return 1;
+		}
+		cb->setEnableProfiling(hasOption(Options::Profile), trace);
 		cb->setPolyHandler(&polyHandler);
 
 		scriptnode::wrap::oversample<-1, scriptnode::SnexCallableObjectNode> node;
@@ -915,6 +930,7 @@ int CommandLineRunner::performProcess()
 			});
 
 			node.prepare(ps);
+			jsEngine->notifyPrepared(ps, osFactor);
 		}
 		catch (scriptnode::Error e)
 		{
@@ -925,7 +941,10 @@ int CommandLineRunner::performProcess()
 		cb->setEventFunction([&](AudioCallbackSimulator::Event e)
 		{
 			if (e.isParameterEvent())
+			{
 				parameters[e.parameter.parameterIndex].callback.call(e.parameter.value);
+				jsEngine->callListener("onParameterChange", { e.parameter.parameterIndex, e.parameter.value });
+			}
 			else
 				node.handleHiseEvent(e.hiseEvent);
 
@@ -999,7 +1018,7 @@ int CommandLineRunner::performProcess()
 			const auto& passes = session->getGlobalScope().getOptimizationPassList();
 			debugCallsEnabled = !passes.contains(OptimizationIds::NoDebugCalls);
 		}
-		jsEngine->postProcess(osFactor, debugCallsEnabled);
+		jsEngine->notifyFinished(osFactor, debugCallsEnabled);
 	}
 
 	compiler = nullptr;
@@ -1215,7 +1234,7 @@ int CommandLineRunner::create()
 		{
 			String jsContent;
 
-			for (auto mt : StockJavascriptRuntimeCallable::registerMetadataScheme())
+			for (auto mt : StockJavascriptRuntimeCallable::registerMetadataScheme(channelMask == CM::MonoMask))
 			{
 				if (mt.getRootId() == Identifier("ParameterEvents") && parameters.empty())
 					jsContent << "var ParameterEvents = [];\n";
@@ -1393,8 +1412,7 @@ std::unique_ptr<MetadataProviderBase> CommandLineRunner::createMetadataProvider(
 		UriLocation uri;
 		uri.processorId = getUriProcessorId();
 		uri.uri = f.getFullPathName();
-		auto engine = new StockJavascriptRuntimeCallable(uri, *this);
-		engine->setTestNamesFromEnum(getTestNamesFromEnum());
+		auto engine = new StockJavascriptRuntimeCallable(uri, *this, getTestNamesFromEnum());
 		engine->setIsPolyphonic(hasOption(Options::Polyphonic));
 
 		metadata.reset(engine);

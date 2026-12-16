@@ -2,6 +2,58 @@
 
 Run these commands from the repository root with a current `snex_compiler` on PATH, or use the [Debug build workflow](../README.md) to build and run one example. `snex_compiler --help --js` lists the built-in API followed by user configuration and listener signatures.
 
+## FFT identity player
+
+```sh
+python tools/snex_compiler/buildandtest.py --test:IdentityPlayer
+snex_compiler process --input:tools/snex_compiler/examples/fft/IdentityPlayer.snex --backend:jit --optimizations:O3 --block-size:64 --output:default
+```
+
+`fft/IdentityPlayer.js` loads `wave_files/beat.wav` as a reference and supplies the same file to audio slot zero.
+The host feeds silence at the source rate for exactly the source length. A 1024-point `wrap::fft_player` leaves
+the spectrum unchanged. Each output channel must match the decoded source from sample zero through the last
+sample within 0.00001 absolute error. Use block processing, not `--block-size:1`.
+
+## FFT transport and spectral probes
+
+```sh
+python tools/snex_compiler/buildandtest.py --test:TransportPlayer --backend:debug --optimizations:O0
+python tools/snex_compiler/buildandtest.py --test:TransportPlayer --backend:jit --optimizations:O3 --block-size:fruity-loops --seed:42
+```
+
+`fft/TransportPlayer.js` supplies a 1024-sample stereo source at 48 kHz. The left channel contains DC, a
+phase-offset cosine at bin 5 and Nyquist. The right channel identifies each source sample by its level.
+A rectangular 256-point window with hop 64 makes the reference the average of four overlapping windows.
+The Javascript reference uses absolute sample positions, not the simulator's callback sizes.
+
+| Host sample | Action |
+|---:|---|
+| 0 | Start at source sample zero |
+| 173 | Seek to 413 with pending overlap |
+| 339 | Retrigger from zero with MIDI note-on |
+| 501 | Enable looping and seek to 967, crossing the forward seam |
+| 865 | Seek to 91 and reverse across the start of the loop |
+| 1221 | Freeze at 277 |
+| 1581 | Resume one-shot playback at 759, then check 64 samples of silence |
+
+Reverse and freeze describe analysis window origins, not reversed or held individual samples. At O0 the probe
+checks frame indices, child reset, signed input and output deltas, unwrapped positions, FFT dimensions and
+normalised magnitudes and phase at each restart. O3 must strip all probe calls but produce the same audio.
+Expect 26 passing assertions at O0 and four at O3.
+
+## Callback profiling
+
+```sh
+snex_compiler process --input:tools/snex_compiler/examples/simulator/Timeline.snex --backend:jit --optimizations:O3 --block-size:64 --trace:timeline.csv
+```
+
+`--profile` reports mean and peak DSP chunk load as percentages of each chunk's audio duration.
+`--trace` implies `--profile` and requires a new file in an existing directory. Paths are absolute or relative
+ to the CLI working directory. CSV columns are `kind,position,length,elapsed_us`. Each `host` row includes
+event dispatch and simulator overhead, followed by its `chunk` rows measuring only DSP dispatch. Positions
+are absolute sample offsets. Do not sum host and chunk times. Timeline produces three hosts and five chunks.
+Frame mode (`--block-size:1`) measures batches of up to 512 frames. Use Debug to check trace structure only.
+
 ## Simulator timeline
 
 ```sh

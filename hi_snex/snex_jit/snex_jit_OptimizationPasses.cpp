@@ -574,10 +574,12 @@ bool FunctionInliner::processStatementInternal(BaseCompiler* compiler, BaseScope
 {
 	if (auto is = dynamic_cast<Operations::IfStatement*>(s.get()))
 	{
+		// In `if (restart) child.reset();` the entire branch can be an inlined call.
+		// Its return exits the callee, not the scope containing the if statement.
 		bool hasReturnStatement = is->getTrueBranch()->forEachRecursive([](StatementPtr p)
 		{
 			return as<ReturnStatement>(p) != nullptr;
-		}, IterationType::NoChildInlineFunctionBlocks);
+		}, IterationType::NoInlineFunctionBlocks);
 
 		bool hasNoFalseBranch = is->getFalseBranch() == nullptr;
 

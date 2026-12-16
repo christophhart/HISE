@@ -1,0 +1,41 @@
+#include <wrap>
+
+// Play a RAM source at unity speed without modifying the spectrum.
+SNEX_NODE(IdentityPlayer);
+static constexpr bool isModNode() { return false; }
+static constexpr bool isPolyphonic() { return false; }
+static constexpr bool hasTail() { return false; }
+static constexpr bool isSuspendedOnSilence() { return false; }
+static constexpr bool isProcessingHiseEvent() { return false; }
+static constexpr bool isNormalisedModulation() { return false; }
+static constexpr int getFixChannelAmount() { return 2; }
+static constexpr int NumAudioFiles = 1;
+
+struct Identity
+{
+	SNEX_NODE(Identity);
+	template <int P> void setParameter(double value) {}
+	void process(ProcessDataDyn& spectrum) {}
+};
+
+using Player = wrap::fft_player<Identity>;
+Player player;
+
+void setExternalData(const ExternalData& data, int index)
+{
+	player.setExternalData(data, index);
+}
+
+void prepare(PrepareSpecs specs)
+{
+	player.setFFTSize(Player::FFTSize::S1024);
+	player.prepare(specs);
+}
+
+void reset() { player.reset(); }
+void process(ProcessData<2>& audio) { player.process(audio); }
+
+// The CLI requires a paired callback. The FFT player only supports block processing.
+void processFrame(span<float, 2>& frame) {}
+void handleHiseEvent(HiseEvent& event) {}
+int handleModulation(double& value) { return 0; }
