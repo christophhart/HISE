@@ -662,6 +662,18 @@ ValidatedJSON& ValidatedJSON::operator=(const var & value)
 	return *this;
 }
 
+DynamicObject::Ptr ValidatedJSON::createNativeObject() const
+{
+	jassert(data->matchesType(MetadataItem::DataType::Nested));
+	DynamicObject::Ptr obj = new DynamicObject();
+	for (auto* child : data->children)
+	{
+		if (obj->hasMethod(child->id) || !ValidatedJSON(child).registerAsMethod(obj.get()))
+			return nullptr;
+	}
+	return obj;
+}
+
 String ValidatedJSON::createApiDocs(const Identifier& classId, DynamicObject* obj)
 {
 	String s;

@@ -96,8 +96,9 @@ struct AudioCallbackSimulator : public ProcessorBase,
 		  hiseEvent(e)
 		{}
 
-		static ValidatedJSON createMetadata();
-		static Result fromJSON(const var& list, Array<Event>& events);
+		static ValidatedJSON createHiseEventsScheme();
+		static ValidatedJSON createParameterEventsScheme();
+		static Result appendEvents(const ValidatedJSON& list, Array<Event>& events);
 
 		ParameterEvent parameter;
 		HiseEvent hiseEvent;
@@ -108,14 +109,17 @@ struct AudioCallbackSimulator : public ProcessorBase,
 
 	using Ptr = ReferenceCountedObjectPtr<AudioCallbackSimulator>;
 	
-	AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_, const AudioSampleBuffer& testSignal_, const var& eventData_, double sampleRate_);
+	AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_,
+	                       const AudioSampleBuffer& testSignal_, double sampleRate_);
 	String getMessagePrefix() const override { return "audio-process"; }
 
 	PrepareSpecs getPrepareSpecs(int maxBlockSize) const; 
 	void forEachBlock(int requestedSize, const std::function<void(ProcessDataDyn&)>& audioCallback);
 	void setSeed(int64 seed) { random.setSeed(seed); }
+	double getUptime() const { return (double)processPosition / sampleRate; }
 	bool validateParameters(int numParameters);
 
+	var createResult(double oversampleFactor, bool includeAudio) const;
 	void writeOutputSignal(const File& outputFile, bool jsonOutput, double overSampleFactor);
 
 	void setEnableProfiling(bool shouldBeEnabled);
@@ -185,7 +189,6 @@ private:
 
 	AudioSampleBuffer testSignal;
 	const double sampleRate;
-	var eventData;
 
 	std::vector<double> profileRuns;
 	bool enableProfiling = true;
@@ -217,23 +220,25 @@ struct ExportedMetadataProvider: public MetadataProviderBase
 struct StockJavascriptRuntimeCallable : public ProcessorBase,
 										public MetadataProviderBase
 {
-	static constexpr int ApiVersion = 2;
+	static constexpr int ApiVersion = 3;
 
-	StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_);
+	StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_, std::map<int, String> names);
 	~StockJavascriptRuntimeCallable() {
 		logTestReport();
 	}
 
 	AudioCallbackSimulator::Ptr createAudioCallbackSimulator();
 
-	String getMessagePrefix() const;;
+	void notifyPrepared(const PrepareSpecs& specs, int factor);
+	void callListener(const Identifier& name, std::initializer_list<var> args);
+	void notifyFinished(double oversampleFactor, bool debugCallsEnabled);
+	String getMessagePrefix() const override;
 
 	static Array<ValidatedJSON> registerMetadataScheme();
-	void registerInbuiltFunctions();
+	static Array<ValidatedJSON> registerJavascriptApi(StockJavascriptRuntimeCallable* runtime = nullptr);
 
 	void parseTestData();
 	void parseRuntimeCallables(const var& runtimeData);
-	void parseEventData(const var& eventData);
 
 	var call(const Identifier& className, const Identifier& methodName, const var::NativeFunctionArgs& a);
 
@@ -242,18 +247,26 @@ struct StockJavascriptRuntimeCallable : public ProcessorBase,
 	SnexCallableObjectBase::RuntimeCallableList getCallables() const override;
 
 	void setInterpreter(snex::interpreter::Engine* e);
-	void setTestNamesFromEnum(std::map<int, String>&& names);
 	void logTestReport();
 
 	Result getLastCompileResult() const override { return lastResult; }
 
 private:
 
-	void parseTests(const ValidatedJSON& testData);
+	using Args = var::NativeFunctionArgs;
+	void parseListeners(ValidatedJSON& schema, const var& object);
+	var::NativeFunction bindJavascript(const var& object, const var& function);
+	var loadAudioFile(const File& file);
+	void dumpAudioFile(const File& file, const VariantBuffer& buffer);
+	var writeSignal(const Args& args, bool csv);
+	var consoleExpect(const Args& args);
+	var consoleDump(const Args& args);
 	void parseTestSignal(const ValidatedJSON& testSignalData);
-	static String getTestValue(double numericValue);
-	void logTestSucess();
-	void logTestFail(int testIndex, const String& message);
+	void recordTest(const String& description, const String& failure);
+	void logTestFail(const String& description, const String& message);
+
+	AudioFormatManager formats;
+	std::vector<std::pair<File, VariantBuffer::Ptr>> pendingWavs;
 
 	Result lastResult;
 	Array<AudioCallbackSimulator::Event> eventList;
@@ -263,17 +276,16 @@ private:
 	int failedTests = 0;
 	int testCounter = 0;
 
-	StringArray testNames;
-	std::map<int, String> testNamesFromEnum;
+	const std::map<int, String> testNamesFromEnum;
 
 	WeakReference<snex::interpreter::Engine> currentEngine;
-	var::NativeFunction getUptime;
 	AudioCallbackSimulator::Ptr currentSimulator;
 
 	double sampleRate = 0.0;
 	AudioSampleBuffer testSignal;
 
 	JavascriptEngine engine;
+	DynamicObject::Ptr listeners = new DynamicObject();
 	SnexCallableObjectBase::RuntimeCallableList internals;
 	SnexCallableObjectBase::RuntimeCallableList callables;
 };

@@ -11,16 +11,10 @@ namespace {
 constexpr int maxSignalSamples = 10000000;
 constexpr double twoPi = MathConstants<double>::twoPi;
 
-void requireCount(const var::NativeFunctionArgs& args, int count, const char* name)
-{
-	if (args.numArguments != count)
-		throw String(name) + " requires " + String(count) + " arguments";
-}
-
 double number(const var::NativeFunctionArgs& args, int index, const char* name)
 {
 	const auto& value = args.arguments[index];
-	if (!value.isInt() && !value.isInt64() && !value.isDouble())
+	if (value.isBool())
 		throw String(name) + " must be a number";
 
 	auto result = (double)value;
@@ -68,23 +62,87 @@ void frequency(double value, double sr)
 }
 } // namespace
 
-DynamicObject* TestSignalGenerator::create()
+hise::ValidatedJSON TestSignalGenerator::create()
 {
-	auto* object = new DynamicObject();
-	object->setProperty("silence", var(var::NativeFunction(silence)));
-	object->setProperty("impulse", var(var::NativeFunction(impulse)));
-	object->setProperty("step", var(var::NativeFunction(step)));
-	object->setProperty("sine", var(var::NativeFunction(sine)));
-	object->setProperty("saw", var(var::NativeFunction(saw)));
-	object->setProperty("square", var(var::NativeFunction(square)));
-	object->setProperty("noise", var(var::NativeFunction(noise)));
-	object->setProperty("sweep", var(var::NativeFunction(sweep)));
-	object->setProperty("sum", var(var::NativeFunction(sum)));
-	object->setProperty("multiply", var(var::NativeFunction(multiply)));
-	object->setProperty("decay", var(var::NativeFunction(decay)));
-	object->setProperty("ramp", var(var::NativeFunction(ramp)));
-	object->setProperty("delay", var(var::NativeFunction(delay)));
-	return object;
+	using Schema = hise::ValidatedJSON;
+	using K = Schema::MetadataItem::Key;
+	Schema signal({ { K::id, "Signal" }, { K::type, "JSON" },
+		{ K::description, "Generate mono signals. Signal inputs accept buffers or numeric arrays" } });
+
+	auto method = [&](const char* name, var::NativeFunction fn, const char* description,
+	                  const char* result = "Signal")
+	{
+		auto f = signal.addProperty({ { K::id, name }, { K::type, "function" }, { K::description, description } });
+		f.setReturnType({ { K::type, result } });
+		f.setCallback(fn);
+		return f;
+	};
+	auto generator = [&](const char* name, var::NativeFunction fn, const char* description)
+	{
+		auto f = method(name, fn, description);
+		f.addArgs({ { K::id, "length" }, { K::type, "int" }, { K::description, "Sample count (1 to 10000000)" } });
+		return f;
+	};
+	auto scalar = [](Schema& f, const char* name, const char* description, var fallback = {})
+	{
+		f.addArgs({ { K::id, name }, { K::type, "int|double" }, { K::description, description },
+			{ K::optional, !fallback.isVoid() }, { K::defaultValue, fallback } });
+	};
+	auto gain = [&](Schema& f) { scalar(f, "amplitude", "Amplitude from -1 to 1", 1.0); };
+	auto rate = [&](Schema& f) { scalar(f, "sampleRate", "Generator sample rate in Hz", 44100.0); };
+
+	auto array = method("toArray", toArray, "Snapshot a signal into an independent array", "Array[double]");
+	array.addArgs({ { K::id, "buffer" }, { K::type, "Signal" }, { K::description, "Live input signal" } });
+	auto buffer = method("fromArray", fromArray, "Copy numeric samples into an owned float buffer");
+	buffer.addArgs({ { K::id, "samples" }, { K::type, "Array[int|double]" }, { K::description, "Sample values" } });
+
+	generator("silence", silence, "Generate silence");
+	for (bool isStep : { false, true })
+	{
+		auto f = isStep ? generator("step", step, "Hold the amplitude from position onwards")
+		                : generator("impulse", impulse, "Set a single sample to the amplitude");
+		f.addArgs({ { K::id, "position" }, { K::type, "int" }, { K::description, "Zero-based sample index" } });
+		gain(f);
+	}
+	auto oscillator = [&](const char* name, var::NativeFunction fn, const char* description)
+	{
+		auto f = generator(name, fn, description);
+		scalar(f, "frequency", "Frequency in Hz above zero and below Nyquist");
+		gain(f);
+		scalar(f, "phase", "Initial phase in radians", 0.0);
+		rate(f);
+	};
+	oscillator("sine", sine, "Generate a sine wave");
+	oscillator("saw", saw, "Generate a sawtooth without anti-aliasing");
+	oscillator("square", square, "Generate a square wave without anti-aliasing");
+	auto random = generator("noise", noise, "Generate reproducible noise");
+	random.addArgs({ { K::id, "seed" }, { K::type, "int" }, { K::description, "Non-negative random seed" } });
+	gain(random);
+	auto chirp = generator("sweep", sweep, "Generate a logarithmic sine sweep");
+	scalar(chirp, "startHz", "Starting frequency in Hz");
+	scalar(chirp, "endHz", "Ending frequency in Hz");
+	gain(chirp);
+	rate(chirp);
+
+	for (bool product : { false, true })
+	{
+		auto f = product ? method("multiply", multiply, "Multiply equal-length signals without modifying them")
+		                 : method("sum", sum, "Add equal-length signals without modifying them");
+		f.addArgs({ { K::id, "a" }, { K::type, "Signal" }, { K::description, "First signal" } });
+		f.addArgs({ { K::id, "b" }, { K::type, "Signal" }, { K::description, "Second signal" } });
+	}
+	auto envelope = generator("decay", decay, "Generate a power decay from unity to silence");
+	envelope.addArgs({ { K::id, "time" }, { K::type, "int" }, { K::description, "Decay duration in samples" } });
+	scalar(envelope, "slope", "Positive exponent, 1 for linear", 1.0);
+	auto line = generator("ramp", ramp, "Interpolate linearly and hold the endpoint gains outside the ramp");
+	line.addArgs({ { K::id, "startTime" }, { K::type, "int" }, { K::description, "Start sample" } });
+	line.addArgs({ { K::id, "stopTime" }, { K::type, "int" }, { K::description, "End sample" } });
+	scalar(line, "startGain", "Initial gain");
+	scalar(line, "stopGain", "Final gain");
+	auto delayed = method("delay", delay, "Delay with zero padding and truncate to the original length");
+	delayed.addArgs({ { K::id, "input" }, { K::type, "Signal" }, { K::description, "Input signal" } });
+	delayed.addArgs({ { K::id, "delaySamples" }, { K::type, "int" }, { K::description, "Non-negative delay" } });
+	return signal;
 }
 
 var TestSignalGenerator::defaultSignal()
@@ -95,15 +153,44 @@ var TestSignalGenerator::defaultSignal()
 	return s;
 }
 
+var TestSignalGenerator::toArray(const var::NativeFunctionArgs& args)
+{
+	auto* buffer = args.arguments[0].getBuffer();
+
+	Array<var> samples;
+	samples.ensureStorageAllocated(buffer->size);
+	for (int i = 0; i < buffer->size; ++i)
+		samples.add((double)buffer->begin()[i]);
+	return var(std::move(samples));
+}
+
+var TestSignalGenerator::fromArray(const var::NativeFunctionArgs& args)
+{
+
+	auto* samples = args.arguments[0].getArray();
+	if (samples == nullptr || samples->size() > maxSignalSamples)
+		throw String("Signal.fromArray requires an array of at most ") + String(maxSignalSamples) + " samples";
+
+	var result(new VariantBuffer(samples->size()));
+	auto* buffer = result.getBuffer();
+	for (int i = 0; i < samples->size(); ++i)
+	{
+		const auto& value = samples->getReference(i);
+		if ((!value.isInt() && !value.isInt64() && !value.isDouble())
+		    || !(std::abs((double)value) <= std::numeric_limits<float>::max()))
+			throw String("Signal.fromArray requires a finite float at index ") + String(i);
+		buffer->begin()[i] = (float)value;
+	}
+	return result;
+}
+
 var TestSignalGenerator::silence(const var::NativeFunctionArgs& args)
 {
-	requireCount(args, 1, "Signal.silence(length)");
 	return var(new VariantBuffer(length(args)));
 }
 
 var TestSignalGenerator::impulse(const var::NativeFunctionArgs& args)
 {
-	requireCount(args, 3, "Signal.impulse(length, position, amplitude)");
 	auto n = length(args);
 	auto position = integer(args, 1, "position");
 	auto value = amplitude(args, 2);
@@ -116,7 +203,6 @@ var TestSignalGenerator::impulse(const var::NativeFunctionArgs& args)
 
 var TestSignalGenerator::step(const var::NativeFunctionArgs& args)
 {
-	requireCount(args, 3, "Signal.step(length, position, amplitude)");
 	auto n = length(args);
 	auto position = integer(args, 1, "position");
 	auto value = amplitude(args, 2);
@@ -130,7 +216,6 @@ var TestSignalGenerator::step(const var::NativeFunctionArgs& args)
 
 var TestSignalGenerator::sine(const var::NativeFunctionArgs& args)
 {
-	requireCount(args, 5, "Signal.sine(length, frequency, amplitude, phase, sampleRate)");
 	auto n = length(args);
 	auto hz = number(args, 1, "frequency");
 	auto gain = amplitude(args, 2);
@@ -145,7 +230,6 @@ var TestSignalGenerator::sine(const var::NativeFunctionArgs& args)
 
 var TestSignalGenerator::saw(const var::NativeFunctionArgs& args)
 {
-	requireCount(args, 5, "Signal.saw(length, frequency, amplitude, phase, sampleRate)");
 	auto n = length(args);
 	auto hz = number(args, 1, "frequency");
 	auto gain = amplitude(args, 2);
@@ -170,7 +254,6 @@ var TestSignalGenerator::saw(const var::NativeFunctionArgs& args)
 
 var TestSignalGenerator::square(const var::NativeFunctionArgs& args)
 {
-	requireCount(args, 5, "Signal.square(length, frequency, amplitude, phase, sampleRate)");
 	auto n = length(args);
 	auto hz = number(args, 1, "frequency");
 	auto gain = amplitude(args, 2);
@@ -195,7 +278,6 @@ var TestSignalGenerator::square(const var::NativeFunctionArgs& args)
 
 var TestSignalGenerator::noise(const var::NativeFunctionArgs& args)
 {
-	requireCount(args, 3, "Signal.noise(length, seed, amplitude)");
 	auto n = length(args);
 	auto seed = integer(args, 1, "seed");
 	auto gain = amplitude(args, 2);
@@ -211,7 +293,6 @@ var TestSignalGenerator::noise(const var::NativeFunctionArgs& args)
 
 var TestSignalGenerator::sweep(const var::NativeFunctionArgs& args)
 {
-	requireCount(args, 5, "Signal.sweep(length, startHz, endHz, amplitude, sampleRate)");
 	auto n = length(args);
 	auto startHz = number(args, 1, "startHz");
 	auto endHz = number(args, 2, "endHz");
@@ -232,11 +313,8 @@ var TestSignalGenerator::sweep(const var::NativeFunctionArgs& args)
 
 var TestSignalGenerator::sum(const var::NativeFunctionArgs& args)
 {
-	requireCount(args, 2, "Signal.sum(a, b)");
 	auto* a = args.arguments[0].getBuffer();
 	auto* b = args.arguments[1].getBuffer();
-	if (a == nullptr || b == nullptr)
-		throw String("Signal.sum requires two VariantBuffers");
 	if (a->size != b->size)
 		throw String("Signal.sum requires buffers of equal length");
 
@@ -247,11 +325,8 @@ var TestSignalGenerator::sum(const var::NativeFunctionArgs& args)
 
 var TestSignalGenerator::multiply(const var::NativeFunctionArgs& args)
 {
-	requireCount(args, 2, "Signal.multiply(a, b)");
 	auto* a = args.arguments[0].getBuffer();
 	auto* b = args.arguments[1].getBuffer();
-	if (a == nullptr || b == nullptr)
-		throw String("Signal.multiply requires two VariantBuffers");
 	if (a->size != b->size)
 		throw String("Signal.multiply requires buffers of equal length");
 
@@ -263,7 +338,6 @@ var TestSignalGenerator::multiply(const var::NativeFunctionArgs& args)
 
 var TestSignalGenerator::decay(const var::NativeFunctionArgs& args)
 {
-	requireCount(args, 3, "Signal.decay(length, time, slope)");
 	auto n = length(args);
 	auto time = integer(args, 1, "time");
 	auto slope = number(args, 2, "slope");
@@ -280,7 +354,6 @@ var TestSignalGenerator::decay(const var::NativeFunctionArgs& args)
 
 var TestSignalGenerator::ramp(const var::NativeFunctionArgs& args)
 {
-	requireCount(args, 5, "Signal.ramp(length, startTime, stopTime, startGain, stopGain)");
 	auto n = length(args);
 	auto startTime = integer(args, 1, "startTime");
 	auto stopTime = integer(args, 2, "stopTime");
@@ -305,10 +378,7 @@ var TestSignalGenerator::ramp(const var::NativeFunctionArgs& args)
 
 var TestSignalGenerator::delay(const var::NativeFunctionArgs& args)
 {
-	requireCount(args, 2, "Signal.delay(input, delaySamples)");
 	auto* input = args.arguments[0].getBuffer();
-	if (input == nullptr)
-		throw String("Signal.delay requires a VariantBuffer input");
 	auto delaySamples = integer(args, 1, "delaySamples");
 
 	auto* result = new VariantBuffer(input->size);

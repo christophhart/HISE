@@ -15,6 +15,9 @@ namespace cli {
     progresses logarithmically. Noise is reproducible for a given integer seed.
     Signal.saw and Signal.square use sine's arguments (phase in radians) and
     are intentionally naive, without anti-aliasing.
+    Signal.toArray(buffer) snapshots samples into a Javascript array, even for
+    borrowed callback buffers. Signal.fromArray(samples) copies numeric values
+    into an owned float buffer. Neither conversion shares sample storage.
     Signal.sum(a, b) and Signal.multiply(a, b) combine equally sized buffers
     into a new buffer without changing either input. Signal.decay(length, time, slope)
     uses a power curve (slope 1 is linear) and reaches zero at time samples.
@@ -25,11 +28,12 @@ namespace cli {
 */
 struct TestSignalGenerator
 {
-	static juce::DynamicObject* create();
-
-    static var defaultSignal();
+	static hise::ValidatedJSON create();
+	static juce::var defaultSignal();
 
 private:
+	static juce::var toArray(const juce::var::NativeFunctionArgs& args);
+	static juce::var fromArray(const juce::var::NativeFunctionArgs& args);
 	static juce::var silence(const juce::var::NativeFunctionArgs& args);
 	static juce::var impulse(const juce::var::NativeFunctionArgs& args);
 	static juce::var step(const juce::var::NativeFunctionArgs& args);

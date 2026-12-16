@@ -211,6 +211,8 @@ struct ValidatedJSON
 		return false;
 	}
 
+	/** Registers all methods of a native API namespace, using the same signatures for help and execution. */
+	DynamicObject::Ptr createNativeObject() const;
 	static String createApiDocs(const Identifier& classId, DynamicObject* obj);
 
 	Result evaluate(const NamedValueSet& rootObject);

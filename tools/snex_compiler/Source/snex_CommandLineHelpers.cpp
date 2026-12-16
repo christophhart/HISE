@@ -60,14 +60,14 @@ void ProcessorBase::logError(const String& m)
 	logger.logUriError(currentState, e, dontSendNotification);
 }
 
-ValidatedJSON AudioCallbackSimulator::Event::createMetadata()
+ValidatedJSON AudioCallbackSimulator::Event::createHiseEventsScheme()
 {
 	using K = ValidatedJSON::MetadataItem::Key;
 	ValidatedJSON av({
-		{ K::id, "EventList" },
+		{ K::id, "HiseEvents" },
 		{ K::optional, true },
 		{ K::type, "Array[JSON]" },
-		{ K::description, "A list of events that will be injected into the processing stream" }
+		{ K::description, "MIDI events, in declaration order after parameter changes at the same sample" }
 		});
 
 	auto e = av.addProperty({
@@ -77,11 +77,9 @@ ValidatedJSON AudioCallbackSimulator::Event::createMetadata()
 		{ K::description, "A JSON object that defines the event to be sequenced" }
 		});
 
-	String options = "enum:Parameter,NoteOn,NoteOff,Controller";
-
 	e.addProperty({
 		{ K::id, "Type" },
-		{ K::type, options },
+		{ K::type, "enum:NoteOn,NoteOff,Controller" },
 		{ K::description, "The event type of the MIDI message" },
 		{ K::defaultValue, "NoteOn" },
 		{ K::optional, false }
@@ -123,24 +121,28 @@ ValidatedJSON AudioCallbackSimulator::Event::createMetadata()
 		{ K::id, "Timestamp" },
 		{ K::type, "int" },
 		{ K::description, "the sample position where the event will be injected. This is sample accurate." },
-		{ K::defaultValue, 512 },
+		{ K::defaultValue, 0 },
 		{ K::optional, true }
 		});
 
+	return av;
+}
+
+ValidatedJSON AudioCallbackSimulator::Event::createParameterEventsScheme()
+{
+	using K = ValidatedJSON::MetadataItem::Key;
+	ValidatedJSON av({
+		{ K::id, "ParameterEvents" },
+		{ K::optional, true },
+		{ K::type, "Array[JSON]" },
+		{ K::description, "Parameter changes, in declaration order before MIDI events at the same sample" }
+	});
+
 	auto pe = av.addProperty({
 		{ K::id, "ParameterEvent" },
-		{ K::optional, true },
 		{ K::type, "JSON" },
-		{ K::description, "A JSON object that defines the event to be sequenced" }
-		});
-
-	pe.addProperty({
-		{ K::id, "Type" },
-		{ K::type, options },
-		{ K::description, "The event type either `Parameter` or one of the HiseEvent type names." },
-		{ K::optional, true },
-		{ K::defaultValue, "Parameter" }
-		});
+		{ K::description, "A parameter change at an absolute sample position" }
+	});
 
 	pe.addProperty({
 		{ K::id, "Index" },
@@ -160,13 +162,13 @@ ValidatedJSON AudioCallbackSimulator::Event::createMetadata()
 
 	pe.addProperty({
 		{ K::id, "Value" },
-		{ K::type, "double" },
+		{ K::type, "int|double" },
 		{ K::description, "The value that will be sent." },
 		{ K::optional, false },
 		{ K::defaultValue, 1.0 }
 		});
 
-	return ValidatedJSON(av);
+	return av;
 }
 
 static bool isMetadataInteger(const var& value, int minimum, int maximum)
@@ -177,46 +179,41 @@ static bool isMetadataInteger(const var& value, int minimum, int maximum)
 	return number >= minimum && number <= maximum && std::floor(number) == number;
 }
 
-Result AudioCallbackSimulator::Event::fromJSON(const var& list, Array<Event>& eventList)
+Result AudioCallbackSimulator::Event::appendEvents(const ValidatedJSON& list, Array<Event>& eventList)
 {
-	if (list.isArray())
+	const bool parameters = list.getRootId() == Identifier("ParameterEvents");
+	for (int i = 0; i < list.size(); ++i)
 	{
-		for (const auto& obj : *list.getArray())
+		const auto prefix = list.getRootId().toString() + "[" + String(i) + "]: ";
+		auto entry = list[i];
+		if (!entry.wasOk())
+			return Result::fail(prefix + entry.getResult().getErrorMessage());
+
+		const auto& obj = entry.getVarValue();
+		auto timestamp = obj.getProperty("Timestamp", 0);
+		auto value = obj["Value"];
+		if (!isMetadataInteger(timestamp, 0, 0x0fffffff))
+			return Result::fail(prefix + "Invalid sample timestamp");
+		if (!(value.isInt() || value.isInt64() || value.isDouble()) || !std::isfinite((double)value))
+			return Result::fail(prefix + "Expected a numeric Value");
+
+		if (parameters)
 		{
-			auto prefix = "EventList[" + String(eventList.size()) + "]: ";
-			auto type = obj["Type"].toString();
-			auto timestamp = obj.getProperty("Timestamp", 0);
-			auto value = obj["Value"];
-			if (!isMetadataInteger(timestamp, 0, 0x0fffffff))
-				return Result::fail(prefix + "Invalid sample timestamp");
-			if (!(value.isInt() || value.isInt64() || value.isDouble()) || !std::isfinite((double)value))
-				return Result::fail(prefix + "Expected a numeric Value");
-
-			if (type == "Parameter")
-			{
-				if (!isMetadataInteger(obj["Index"], 0, std::numeric_limits<int>::max()))
-					return Result::fail(prefix + "Invalid parameter Index");
-				ParameterEvent p;
-				p.parameterIndex = (int)obj["Index"];
-				p.timestamp = (int)obj["Timestamp"];
-				p.value = (double)obj["Value"];
-
-				eventList.add(Event(p));
-			}
-			else
-			{
-				if (type != "NoteOn" && type != "NoteOff" && type != "Controller")
-					return Result::fail(prefix + "Unknown event type: " + type);
-				auto number = obj["Number"];
-				auto channel = obj.getProperty("Channel", 1);
-				auto transpose = obj.getProperty("TransposeAmount", 0);
-				if (!isMetadataInteger(number, 0, 127) || !isMetadataInteger(value, 0, 127)
-				    || !isMetadataInteger(channel, 1, 16) || !isMetadataInteger(transpose, -128, 127))
-					return Result::fail(prefix + "Invalid MIDI number, value, channel or transpose");
-				auto he = HiseEvent::createFromJSON(obj);
-				he.setTransposeAmount((int)transpose);
-				eventList.add(Event(he));
-			}
+			if (!isMetadataInteger(obj["Index"], 0, std::numeric_limits<int>::max()))
+				return Result::fail(prefix + "Invalid parameter Index");
+			eventList.add(Event(ParameterEvent{ (int)obj["Index"], (int)timestamp, (double)value }));
+		}
+		else
+		{
+			auto number = obj["Number"];
+			auto channel = obj.getProperty("Channel", 1);
+			auto transpose = obj.getProperty("TransposeAmount", 0);
+			if (!isMetadataInteger(number, 0, 127) || !isMetadataInteger(value, 0, 127)
+			    || !isMetadataInteger(channel, 1, 16) || !isMetadataInteger(transpose, -128, 127))
+				return Result::fail(prefix + "Invalid MIDI number, value, channel or transpose");
+			auto he = HiseEvent::createFromJSON(obj);
+			he.setTransposeAmount((int)transpose);
+			eventList.add(Event(he));
 		}
 	}
 
@@ -248,11 +245,11 @@ File AudioCallbackSimulator::CommandLineDataProvider::getRootDirectory()
 	return rootDir;
 }
 
-AudioCallbackSimulator::AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_, const AudioSampleBuffer& testSignal_, const var& eventData_, double sampleRate_) :
+AudioCallbackSimulator::AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_,
+                                               const AudioSampleBuffer& testSignal_, double sampleRate_) :
 	ProcessorBase(logger_, fileUri_),
-	sampleRate(sampleRate_),
 	testSignal(testSignal_),
-	eventData(eventData_)
+	sampleRate(sampleRate_)
 {}
 
 PrepareSpecs AudioCallbackSimulator::getPrepareSpecs(int maxBlockSize) const
@@ -344,16 +341,31 @@ void AudioCallbackSimulator::writeOutputSignal(const File& outputFile, bool json
 
 	hlac::CompressionHelpers::dump(testSignal, realFile.getFullPathName(), sampleRate, 24);
 
-	DynamicObject::Ptr obj = new DynamicObject();
+	auto result = createResult(oversampleFactor, false);
+	result.getDynamicObject()->setProperty("outputFile", realFile.getFullPathName());
 
-	obj->setProperty("outputFile", realFile.getFullPathName());
+	if (jsonOutput)
+	{
+		auto info = UriError::info(getMessagePrefix() + ": output signal");
+		info.metadata = result;
+		logger.logUriError(UriError::SourceType::Diagnostics, info);
+	}
+	else
+		logMessage("processed signal properties: \n" + JSON::toString(result));
+}
+
+var AudioCallbackSimulator::createResult(double oversampleFactor, bool includeAudio) const
+{
+	DynamicObject::Ptr obj = new DynamicObject();
+	obj->setProperty("numChannels", testSignal.getNumChannels());
 	obj->setProperty("numSamples", testSignal.getNumSamples());
 	obj->setProperty("sampleRate", sampleRate);
 	
 	obj->setProperty("processingRate", sampleRate * oversampleFactor);
-	obj->setProperty("blockSize", roundToInt(blockSize * oversampleFactor));
+	obj->setProperty("blockSize", includeAudio ? blockSize : roundToInt(blockSize * oversampleFactor));
+	obj->setProperty("processingBlockSize", roundToInt(blockSize * oversampleFactor));
 
-	Array<var> channelData;
+	Array<var> channelData, audio;
 
 	auto gain2db = [](float db)->String
 	{
@@ -374,25 +386,25 @@ void AudioCallbackSimulator::writeOutputSignal(const File& outputFile, bool json
 	{
 		DynamicObject::Ptr ch = new DynamicObject();
 		ch->setProperty("channelIndex", i);
-		ch->setProperty("magnitude", gain2db(testSignal.getMagnitude(i, 0, ns)));
-		ch->setProperty("rms", gain2db(testSignal.getRMSLevel(i, 0, ns)));
-		ch->setProperty("peak-range", range2var(testSignal.findMinMax(i, 0, ns)));
+		auto magnitude = testSignal.getMagnitude(i, 0, ns);
+		auto rms = testSignal.getRMSLevel(i, 0, ns);
+		ch->setProperty("magnitude", includeAudio ? var(magnitude) : var(gain2db(magnitude)));
+		ch->setProperty("rms", includeAudio ? var(rms) : var(gain2db(rms)));
+		ch->setProperty(includeAudio ? "peakRange" : "peak-range", range2var(testSignal.findMinMax(i, 0, ns)));
 		channelData.add(var(ch.get()));
+		if (includeAudio)
+		{
+			auto* buffer = new VariantBuffer(ns);
+			FloatVectorOperations::copy(buffer->begin(), testSignal.getReadPointer(i), ns);
+			audio.add(buffer);
+		}
 	}
 
 	obj->setProperty("channels", var(channelData));
 
-	if (jsonOutput)
-	{
-		auto info = UriError::info(getMessagePrefix() + ": output signal");
-
-		info.metadata = var(obj.get());
-		logger.logUriError(UriError::SourceType::Diagnostics, info);
-	}
-	else
-	{
-		logMessage("processed signal properties: \n"  + JSON::toString(var(obj.get())));
-	}
+	if (includeAudio)
+		obj->setProperty("data", var(audio));
+	return var(obj.get());
 }
 
 void AudioCallbackSimulator::setEnableProfiling(bool shouldBeEnabled)
@@ -406,7 +418,7 @@ bool AudioCallbackSimulator::validateParameters(int numParameters)
 	{
 		if (event.isParameterEvent() && !isPositiveAndBelow(event.parameter.parameterIndex, numParameters))
 		{
-			logError("Invalid EventList parameter index: " + String(event.parameter.parameterIndex));
+			logError("Invalid ParameterEvents parameter index: " + String(event.parameter.parameterIndex));
 			return false;
 		}
 	}
@@ -550,8 +562,10 @@ Result AudioCallbackSimulator::addExternalData(const NamedValueSet& properties)
 	{
 		auto ed = list[i];
 		auto prefix = "ExternalData[" + String(i) + "]: ";
-		if (!ed)
+
+		if (!ed.wasOk())
 			return Result::fail(prefix + ed.getResult().getErrorMessage());
+
 		auto dt = (ExternalData::DataType)(int)ed["DataType"];
 		auto index = properties["ExternalData"][i].getProperty("index", 0);
 		if (!isMetadataInteger(index, 0, 255))
@@ -639,9 +653,18 @@ AudioCallbackSimulator::ScopedProfiler::~ScopedProfiler()
 
 
 
-StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_) :
+// Generated by RuntimeCallable::writeList. Check the fallback used without Javascript against live bindings.
+static const char exportedCallables[] =
+	"291.RFv.....BF..E41Yo4VY.3xYkQWUvQWZsUF.5P1a0IFakgRJ.LnfADvPu41buwVY.3BbxklazAfN18VZjgBYuUmXrUVJ.Lnf"
+	"ADvPu41buwVY.3BbxklazAfN18VZjgRZtQWJ.LnfADvPu41buwVY.3BbxklazAfN18VZjghYr8VXzkB.CJX.ALzatM2arUF.tTFd"
+	"vU1XzUTb0EFayAfN18VZjgBYuUmXrUFKfP1a0IFakwBHo4Fco.vfBFP.C8lay8FakAfKkgGbkMFc.nicukFYnjlazwBHo4Fco.vf"
+	"BFP.C8lay8FakAfKjUWavAfN18VZjgRJ.LnfADvPu41buwVY.3BY00FbBUmYlUlb.nicukFYnjlazwBHhw1aisVJ.L3j";
+
+StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_,
+                                                             std::map<int, String> names) :
 	ProcessorBase(logger_, fileUri_),
-	lastResult(Result::ok())
+	lastResult(Result::ok()),
+	testNamesFromEnum(std::move(names))
 {
 	currentState = UriError::SourceType::Include;
 
@@ -656,7 +679,18 @@ StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation
 
 	currentState = UriError::SourceType::Compilation;
 
-	engine.registerNativeObject("Signal", TestSignalGenerator::create());
+	formats.registerBasicFormats();
+	for (auto api : registerJavascriptApi(this))
+	{
+		auto object = api.createNativeObject();
+		if (object == nullptr)
+		{
+			lastResult = Result::fail("Invalid Javascript API: " + api.getRootId().toString());
+			logError(lastResult.getErrorMessage());
+			return;
+		}
+		engine.registerNativeObject(api.getRootId(), object.get());
+	}
 	lastResult = engine.execute(code.second);
 
 	if (lastResult.failed())
@@ -668,17 +702,16 @@ StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation
 	currentState = UriError::SourceType::Diagnostics;
 
 	parseTestData();
-	registerInbuiltFunctions();
+	for (const auto& pending : pendingWavs)
+		dumpAudioFile(pending.first, *pending.second);
+	pendingWavs.clear();
 
-#define DUMP_EXPORT 0
-
-// enable this to rebuild the internal functions. Make sure to bump the ApiVersion 
-// BEFORE exporting!
-#if DUMP_EXPORT
+#if JUCE_DEBUG
 	MemoryOutputStream mos;
 	SnexCallableObjectBase::RuntimeCallable::writeList(internals, mos, ApiVersion);
 	auto b64 = mos.getMemoryBlock().toBase64Encoding();
-	DBG(b64);
+	if (b64 != exportedCallables)
+		logError("Stale exportedCallables. Check ApiVersion and update the table: " + b64);
 #endif
 
 	currentState = UriError::SourceType::Runtime;
@@ -688,7 +721,7 @@ AudioCallbackSimulator::Ptr StockJavascriptRuntimeCallable::createAudioCallbackS
 {
 	if (testSignal.getNumSamples() > 0)
 	{
-		currentSimulator = new AudioCallbackSimulator(logger, fileUri, testSignal, var(), sampleRate);
+		currentSimulator = new AudioCallbackSimulator(logger, fileUri, testSignal, sampleRate);
 		currentSimulator->setEvents(eventList);
 		auto result = currentSimulator->addExternalData(engine.getRootObjectProperties());
 		if (result.wasOk())
@@ -716,18 +749,68 @@ String StockJavascriptRuntimeCallable::getMessagePrefix() const
 	return prefix;
 }
 
+static void addAudioProperties(ValidatedJSON audio)
+{
+	using K = ValidatedJSON::MetadataItem::Key;
+	audio.addProperty({ { K::id, "sampleRate" }, { K::type, "double" }, { K::description, "Sample rate in Hz" } });
+	audio.addProperty({ { K::id, "numSamples" }, { K::type, "int" }, { K::description, "Samples per channel" } });
+	audio.addProperty({ { K::id, "numChannels" }, { K::type, "int" }, { K::description, "Channel count" } });
+	audio.addProperty({ { K::id, "data" }, { K::type, "Array[Signal]" },
+		{ K::description, "Owned channel buffers in source order" } });
+}
+
+static ValidatedJSON createListenersScheme()
+{
+	using K = ValidatedJSON::MetadataItem::Key;
+	ValidatedJSON listeners({ { K::id, "Listeners" }, { K::type, "JSON" }, { K::optional, true },
+		{ K::description, "Optional simulator callbacks. Omit unused methods" } });
+	auto listener = [&](const char* name, const char* description)
+	{
+		auto f = listeners.addProperty({ { K::id, name }, { K::type, "function" },
+			{ K::optional, true }, { K::description, description } });
+		f.setReturnType({ { K::type, "void" } });
+		return f;
+	};
+	auto prepare = listener("onPrepare", "Called after preparation with the DSP processing specs");
+	auto specs = prepare.addArgs({ { K::id, "specs" }, { K::type, "JSON" } });
+	specs.addProperty({ { K::id, "sampleRate" }, { K::type, "double" }, { K::description, "Processing rate in Hz" } });
+	specs.addProperty({ { K::id, "blockSize" }, { K::type, "int" }, { K::description, "Maximum DSP block size" } });
+	specs.addProperty({ { K::id, "numChannels" }, { K::type, "int" }, { K::description, "Channel count" } });
+	listener("onReset", "Reports the initial node reset after onPrepare");
+	auto change = listener("onParameterChange", "Called after each scheduled parameter change");
+	change.addArgs({ { K::id, "parameterIndex" }, { K::type, "int" }, { K::description, "Zero-based index" } });
+	change.addArgs({ { K::id, "value" }, { K::type, "double" }, { K::description, "Scheduled value" } });
+	auto dump = listener("onDumpBuffer", "Called synchronously by Console.dumpBuffer unless stripped");
+	dump.addArgs({ { K::id, "id" }, { K::type, "int" }, { K::description, "User-defined buffer identifier" } });
+	dump.addArgs({ { K::id, "buffer" }, { K::type, "Signal" },
+		{ K::description, "Borrowed until return. Use Signal.toArray to retain a snapshot" } });
+	auto finish = listener("onFinish", "Called after rendering and profiling, even without --output");
+	auto result = finish.addArgs({ { K::id, "result" }, { K::type, "JSON" },
+		{ K::description, "Rendered audio at the host rate and per-channel statistics" } });
+	addAudioProperties(result);
+	result.addProperty({ { K::id, "blockSize" }, { K::type, "int" }, { K::description, "Maximum host block size" } });
+	result.addProperty({ { K::id, "processingRate" }, { K::type, "double" },
+		{ K::description, "DSP rate including oversampling, in Hz" } });
+	result.addProperty({ { K::id, "processingBlockSize" }, { K::type, "int" },
+		{ K::description, "Maximum DSP block size including oversampling" } });
+	result.addProperty({ { K::id, "debugCallsEnabled" }, { K::type, "int" },
+		{ K::description, "True if SNEX debug instrumentation is enabled" } });
+	auto channels = result.addProperty({ { K::id, "channels" }, { K::type, "Array[JSON]" },
+		{ K::description, "Linear amplitude statistics for each channel" } });
+	auto channel = channels.addProperty({ { K::id, "channel" }, { K::type, "JSON" } });
+	channel.addProperty({ { K::id, "channelIndex" }, { K::type, "int" }, { K::description, "Zero-based index" } });
+	channel.addProperty({ { K::id, "magnitude" }, { K::type, "double" }, { K::description, "Absolute peak" } });
+	channel.addProperty({ { K::id, "rms" }, { K::type, "double" }, { K::description, "Root mean square" } });
+	channel.addProperty({ { K::id, "peakRange" }, { K::type, "Array[double]" },
+		{ K::description, "Minimum and maximum sample values" } });
+	return listeners;
+}
+
 Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerMetadataScheme()
 {
 	Array<ValidatedJSON> metadataScheme;
 
 	using K = ValidatedJSON::MetadataItem::Key;
-
-	metadataScheme.add(ValidatedJSON({
-		{ K::id, "Tests" },
-		{ K::type, "Array[String]" },
-		{ K::optional, true },
-		{ K::description, "A list of test names that are resolved when using Console.expect(index)" }
-	}));
 
 	ValidatedJSON testSignal({
 		{ K::id, "TestSignal" },
@@ -781,14 +864,14 @@ Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerMetadataScheme()
 		{ K::id, "signature" },
 		{ K::optional, false },
 		{ K::type, "String" },
-		{ K::example, String("void Custom.addValues(double, int)").quoted() },
+		{ K::example, String("double Custom.addValues(double, int)").quoted() },
 		{ K::description, "The SNEX typed function signature with Class.methodName" } 
 	});
 
 	funcItem.addProperty({ 
 		{ K::id, "callback" },
 		{ K::optional, false },
-		{ K::type, "Function" },
+		{ K::type, "function" },
 		{ K::example, "function(value1, value2) { return value1 + value2; }" },
 		{ K::description, "The Javascript function that is executed with the given signature" }
 	});
@@ -802,129 +885,368 @@ Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerMetadataScheme()
 		{ K::description, "Explicitly declare the callback safe for realtime use" }
 	});
 
-	metadataScheme.add(ValidatedJSON(AudioCallbackSimulator::Event::createMetadata()));
+	metadataScheme.add(AudioCallbackSimulator::Event::createHiseEventsScheme());
+	metadataScheme.add(AudioCallbackSimulator::Event::createParameterEventsScheme());
 	metadataScheme.add(runtimeCallable);
 	metadataScheme.add(testSignal);
 	metadataScheme.add(AudioCallbackSimulator::createExternalDataScheme());
+	metadataScheme.add(createListenersScheme());
 
 	return metadataScheme;
 }
 
-void StockJavascriptRuntimeCallable::registerInbuiltFunctions()
+var::NativeFunction StockJavascriptRuntimeCallable::bindJavascript(const var& object, const var& function)
 {
-	using RB = SnexCallableObjectBase::RuntimeCallable;
+	if (auto native = function.getNativeFunction())
+		return native;
 
-	DynamicObject::Ptr classObjects = new DynamicObject();
-
-	auto registerInternalFunction = [&](bool isDebugCall, const Identifier& classId, const Identifier& methodName, const String& signature, const var::NativeFunction& f)
+	return [this, object, function](const Args& args)
 	{
-		RB rb;
-		rb.classId = classId;
-		rb.methodName = methodName;
-		rb.callback.fillSignature(Callable::parseSignature(signature));
-		rb.callback.callback = f;
-		rb.isDebugCall = isDebugCall;
+		auto result = Result::ok();
+		Args jsArgs(object, args.arguments, args.numArguments);
+		auto value = engine.callFunctionObject(object.getDynamicObject(), function, jsArgs, &result);
+		if (result.failed())
+			logError(result.getErrorMessage());
+		return value;
+	};
+}
 
-		internals.push_back(rb);
+void StockJavascriptRuntimeCallable::parseListeners(ValidatedJSON& schema, const var& object)
+{
+	for (const auto& member : object.getDynamicObject()->getProperties())
+	{
+		auto method = schema[member.name];
+		method.clearEvaluation();
+		method.setCallback(bindJavascript(object, member.value));
+		if (!method.registerAsMethod(listeners.get()))
+			logError("Invalid listener signature: " + member.name.toString());
+	}
+}
 
-		auto classObject = classObjects->getProperty(classId);
+void StockJavascriptRuntimeCallable::callListener(const Identifier& name, std::initializer_list<var> args)
+{
+	if (!listeners->hasMethod(name))
+		return;
+	try
+	{
+		listeners->invokeMethod(name, { var(listeners.get()), args.begin(), (int)args.size() });
+	}
+	catch (const String& message)
+	{
+		logError("Listeners." + name.toString() + ": " + message);
+	}
+}
 
-		if (classObject.getDynamicObject() == nullptr)
+void StockJavascriptRuntimeCallable::notifyPrepared(const PrepareSpecs& specs, int factor)
+{
+	if (listeners->hasMethod("onPrepare"))
+	{
+		auto* obj = new DynamicObject();
+		obj->setProperty("sampleRate", specs.sampleRate * factor);
+		obj->setProperty("blockSize", specs.blockSize * factor);
+		obj->setProperty("numChannels", specs.numChannels);
+		callListener("onPrepare", { var(obj) });
+	}
+	// SnexCallableObjectNode::prepare already performs the reset.
+	callListener("onReset", {});
+}
+
+void StockJavascriptRuntimeCallable::notifyFinished(double oversampleFactor, bool debugCallsEnabled)
+{
+	if (!listeners->hasMethod("onFinish"))
+		return;
+
+	auto result = currentSimulator->createResult(oversampleFactor, true);
+	result.getDynamicObject()->setProperty("debugCallsEnabled", debugCallsEnabled);
+	callListener("onFinish", { result });
+}
+
+var StockJavascriptRuntimeCallable::loadAudioFile(const File& file)
+{
+	std::unique_ptr<AudioFormatReader> reader(formats.createReaderFor(file));
+	if (reader == nullptr || reader->lengthInSamples <= 0 || reader->numChannels == 0
+	    || reader->numChannels > NUM_MAX_CHANNELS || reader->lengthInSamples > std::numeric_limits<int>::max()
+	    || !std::isfinite(reader->sampleRate) || reader->sampleRate <= 0.0)
+	{
+		auto message = "Invalid or unreadable audio: " + file.getFullPathName();
+		logTestFail("File.loadAudioFile", message);
+		throw message;
+	}
+
+	const int length = (int)reader->lengthInSamples;
+	const int channels = (int)reader->numChannels;
+	Array<var> audio;
+	float* pointers[NUM_MAX_CHANNELS];
+	for (int i = 0; i < channels; ++i)
+	{
+		auto* buffer = new VariantBuffer(length);
+		audio.add(buffer);
+		pointers[i] = buffer->begin();
+	}
+
+	if (!reader->read(pointers, channels, 0, length))
+	{
+		auto message = "Decode failed: " + file.getFullPathName();
+		logTestFail("File.loadAudioFile", message);
+		throw message;
+	}
+
+	auto* result = new DynamicObject();
+	result->setProperty("sampleRate", reader->sampleRate);
+	result->setProperty("numChannels", channels);
+	result->setProperty("numSamples", length);
+	result->setProperty("data", var(audio));
+	return var(result);
+}
+
+void StockJavascriptRuntimeCallable::dumpAudioFile(const File& file, const VariantBuffer& buffer)
+{
+	// Close the writer (and finalise the WAV header) before replacing any existing reference.
+	TemporaryFile temp(file);
+	auto stream = temp.getFile().createOutputStream();
+	if (stream && sampleRate > 0.0 && std::isfinite(sampleRate))
+	{
+		WavAudioFormat wav;
+		std::unique_ptr<AudioFormatWriter> writer(wav.createWriterFor(stream.get(), sampleRate, 1, 32, {}, 0));
+		if (writer)
 		{
-			classObjects->setProperty(classId, new DynamicObject());
-			classObject = classObjects->getProperty(classId);
+			auto* output = stream.release(); // Owned by writer.
+			bool ok = writer->writeFromAudioSampleBuffer(buffer.buffer, 0, buffer.size);
+			output->flush();
+			ok = ok && output->getStatus().wasOk();
+			writer.reset();
+			if (ok && temp.overwriteTargetFileWithTemporary())
+				return;
 		}
+	}
+	logTestFail("File.dumpBuffer", "Cannot write WAV at TestSignal rate: " + file.getFullPathName());
+}
 
-		classObject.getDynamicObject()->setProperty(methodName, var(f));
+static bool isTestNumber(const var& v)
+{
+	return (v.isInt() || v.isInt64() || v.isDouble()) && std::isfinite((double)v);
+}
+
+static String compareTestValues(const var& actual, const var& expected, double tolerance)
+{
+	if (isTestNumber(actual) && isTestNumber(expected) && std::abs((double)actual - (double)expected) <= tolerance)
+		return {};
+	return "expected " + expected.toString() + ", actual " + actual.toString() + ", tolerance " + String(tolerance);
+}
+
+static String compareTestBuffers(const var& actual, const var& expected, double tolerance)
+{
+	auto* a = actual.getBuffer();
+	auto* b = expected.getBuffer();
+	if (!a || !b || a->size <= 0 || b->size <= 0)
+		return "Expected two live, non-empty buffers";
+	if (a->size != b->size)
+		return "expected " + String(b->size) + " samples, actual " + String(a->size);
+
+	for (int i = 0; i < a->size; ++i)
+	{
+		const double x = a->begin()[i], y = b->begin()[i];
+		if (!(std::abs(x - y) <= tolerance))
+			return "sample " + String(i) + ": " + compareTestValues(x, y, tolerance);
+	}
+	return {};
+}
+
+var StockJavascriptRuntimeCallable::writeSignal(const Args& args, bool csv)
+{
+	auto* b = args.arguments[0].getBuffer();
+	if (b->size <= 0 || args.arguments[1].toString().isEmpty())
+	{
+		logTestFail(csv ? "File.dumpCSV" : "File.dumpBuffer", "Expected a live buffer and path");
+		return {};
+	}
+	auto file = File(fileUri.uri).getSiblingFile(args.arguments[1].toString());
+	if (csv)
+	{
+		String row;
+		for (int i = 0; i < b->size; ++i)
+			row << (i == 0 ? "" : ",") << var((double)b->begin()[i]).toString();
+		row << "\n";
+		if (!file.appendData(row.toRawUTF8(), row.getNumBytesAsUTF8()))
+			logTestFail("File.dumpCSV", "Cannot append to " + file.getFullPathName());
+	}
+	else if (currentState == UriError::SourceType::Compilation)
+	{
+		// TestSignal may not have been declared yet. Snapshot the samples now, not at flush time.
+		VariantBuffer::Ptr copy = new VariantBuffer(b->size);
+		FloatVectorOperations::copy(copy->begin(), b->begin(), b->size);
+		pendingWavs.emplace_back(file, copy);
+	}
+	else
+		dumpAudioFile(file, *b);
+	return {};
+}
+
+var StockJavascriptRuntimeCallable::consoleExpect(const Args& args)
+{
+	const int index = (int)args.arguments[args.numArguments - 1];
+	auto name = testNamesFromEnum.find(index);
+	if (name == testNamesFromEnum.end())
+		logTestFail("Console assertion", "No unit_tests enum member for index " + String(index));
+	else if (args.numArguments == 2)
+		recordTest(name->second, (bool)args.arguments[0] ? "" : "condition is false");
+	else
+		recordTest(name->second, compareTestValues(args.arguments[0], args.arguments[1], 0.0001));
+	return {};
+}
+
+var StockJavascriptRuntimeCallable::consoleDump(const Args& args)
+{
+	if (args.numArguments == 2)
+		callListener("onDumpBuffer", { args.arguments[0], args.arguments[1] });
+	else if (currentEngine != nullptr)
+		logger.logUriError(UriError::SourceType::Runtime, currentEngine->dumpAtDebugLocation());
+	return {};
+}
+
+Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerJavascriptApi(StockJavascriptRuntimeCallable* runtime)
+{
+	using Self = StockJavascriptRuntimeCallable;
+	using K = ValidatedJSON::MetadataItem::Key;
+	// --help --js needs the same signatures without constructing a Javascript runtime or loading user files.
+	auto bind = [runtime](auto fn) -> var::NativeFunction
+	{
+		if (runtime == nullptr)
+			return [](const Args&) { return var(); };
+		return [runtime, fn](const Args& args) -> var { return std::invoke(fn, *runtime, args); };
+	};
+	auto method = [](ValidatedJSON& api, const char* name, const char* description, var::NativeFunction fn,
+	                 const char* result = "void")
+	{
+		auto f = api.addProperty({ { K::id, name }, { K::type, "function" }, { K::description, description } });
+		f.setReturnType({ { K::type, result } });
+		f.setCallback(fn);
+		return f;
+	};
+	auto argument = [](ValidatedJSON& f, const char* name, const char* type, const char* description)
+	{
+		f.addArgs({ { K::id, name }, { K::type, type }, { K::description, description } });
 	};
 
-	registerInternalFunction(false, "Engine", "getUptime", "double()", [](const var::NativeFunctionArgs& a) -> var
+	ValidatedJSON test({ { K::id, "Test" }, { K::type, "JSON" } });
+	auto assertion = [&](const char* name, const char* description, auto check)
 	{
-		return 12;
-	});
-
-	registerInternalFunction(true, "Console", "print", "void(double)", [this](const var::NativeFunctionArgs & a) -> var
-	{
-		if (a.numArguments > 0)
-			this->logMessage(a.arguments[0].toString());
-
-		return var();
-	});
-
-	registerInternalFunction(true, "Console", "print", "void(int)", [this](const var::NativeFunctionArgs& a) -> var
-	{
-		if (a.numArguments > 0)
-			this->logMessage(a.arguments[0].toString());
-
-		return var();
-	});
-
-	registerInternalFunction(true, "Console", "print", "void(float)", [this](const var::NativeFunctionArgs& a) -> var
-	{
-		if (a.numArguments > 0)
-			this->logMessage(a.arguments[0].toString());
-
-		return var();
-	});
-
-	registerInternalFunction(true, "Console", "expectEquals", "void(double, double, int)", [this](const var::NativeFunctionArgs& a) -> var
-	{
-		if (a.numArguments == 3)
+		return method(test, name, description, bind([check](Self& self, const Args& a)
 		{
-			auto testName = (int)a.arguments[2];
-			auto e = (double)a.arguments[0];
-			auto ac = (double)a.arguments[1];
-
-			if (std::abs(e - ac) > 0.0001)
+			self.recordTest(a.arguments[a.numArguments - 1].toString(), check(a.arguments));
+			return var();
+		}));
+	};
+	auto label = [&](ValidatedJSON& f) { argument(f, "description", "String", "Test description"); };
+	auto fail = assertion("fail", "Report an unconditional failure",
+		[](const var*) { return String("explicit failure"); });
+	label(fail);
+	auto expect = assertion("expect", "Require a true condition", [](const var* v)
+	{
+		return String((bool)v[0] ? "" : "condition is false");
+	});
+	argument(expect, "condition", "int", "Boolean or integer condition");
+	label(expect);
+	auto equal = assertion("expectEquals", "Compare numbers, strings or booleans exactly", [](const var* v) -> String
+	{
+		if ((v[0].isString() && v[1].isString()) || (v[0].isBool() && v[1].isBool()))
+			return v[0] == v[1] ? String() : "expected " + v[1].toString() + ", actual " + v[0].toString();
+		return compareTestValues(v[0], v[1], 0.0);
+	});
+	argument(equal, "actual", "int|double|String", "Observed value");
+	argument(equal, "expected", "int|double|String", "Reference value");
+	label(equal);
+	for (bool signals : { false, true })
+	{
+		auto f = assertion(signals ? "expectSignalEquals" : "expectAlmostEquals",
+			signals ? "Compare equal-length signals and report the first mismatch" : "Compare two numbers",
+			[signals](const var* v) -> String
 			{
-				String msg;
-				msg << "expected: " << getTestValue(ac);
-				msg << ", actual: " << getTestValue(e);
+				if (!isTestNumber(v[2]) || (double)v[2] < 0.0)
+					return "Expected finite non-negative tolerance";
+				if (signals)
+					return compareTestBuffers(v[0], v[1], (double)v[2]);
+				return compareTestValues(v[0], v[1], (double)v[2]);
+			});
+		argument(f, "actual", signals ? "Signal" : "int|double", "Observed value");
+		argument(f, "expected", signals ? "Signal" : "int|double", "Reference value");
+		argument(f, "tolerance", "int|double", "Maximum absolute error");
+		label(f);
+	}
 
-				logTestFail(testName, msg);
-			}
-			else
-				logTestSucess();
-		}
-			
-		return var();
-	});
-
-	registerInternalFunction(true, "Console", "expect", "void(int, int)", [this](const var::NativeFunctionArgs& a) -> var
+	ValidatedJSON files({ { K::id, "File" }, { K::type, "JSON" } });
+	auto path = [&](ValidatedJSON& f) { argument(f, "filename", "String", "Absolute or relative to metadata"); };
+	auto load = files.addProperty({ { K::id, "loadAudioFile" }, { K::type, "function" },
+		{ K::description, "Decode an audio file without resampling" },
+		{ K::example, "var reference = File.loadAudioFile(\"reference.wav\");" } });
+	addAudioProperties(load.setReturnType({ { K::type, "JSON" }, { K::description, "Decoded audio" } }));
+	path(load);
+	load.setCallback(bind([](Self& self, const Args& args)
 	{
-		if (a.numArguments == 2)
-		{
-			auto testName = (int)a.arguments[1];
-			auto value = (bool)a.arguments[0];
-
-			if (!value)
-				logTestFail(testName, "condition is false");
-			else
-				logTestSucess();
-		}
-
-		return var();
-	});
-
-	registerInternalFunction(true, "Console", "dump", "void()", [this](const var::NativeFunctionArgs& a) -> var
+		auto path = args.arguments[0].toString();
+		if (path.isEmpty())
+			throw String("File.loadAudioFile requires a filename");
+		return self.loadAudioFile(File(self.fileUri.uri).getSiblingFile(path));
+	}));
+	for (bool csv : { false, true })
 	{
-		if (currentEngine != nullptr)
-		{
-			auto info = currentEngine->dumpAtDebugLocation();
-			logger.logUriError(UriError::SourceType::Runtime, info);
-		}
+		auto f = method(files, csv ? "dumpCSV" : "dumpBuffer",
+			csv ? "Append one CSV row" : "Overwrite a mono float WAV at the host rate after TestSignal is known",
+			bind([csv](Self& self, const Args& args) { return self.writeSignal(args, csv); }));
+		argument(f, "buffer", "Signal", "Samples to write");
+		path(f);
+	}
 
+	ValidatedJSON host({ { K::id, "Engine" }, { K::type, "JSON" } });
+	auto uptime = method(host, "getUptime", "Host render position in seconds at the current block boundary",
+		bind([](Self& self, const Args&) { return self.currentSimulator ? self.currentSimulator->getUptime() : 0.0; }),
+		"double");
+	ValidatedJSON console({ { K::id, "Console" }, { K::type, "JSON" } });
+	auto print = method(console, "print", "Write a value to the CLI log", bind([](Self& self, const Args& a)
+	{
+		self.logMessage(a.arguments[0].toString());
 		return var();
-	});
+	}));
+	argument(print, "value", "int|double|String", "Value to print");
+	auto equals = method(console, "expectEquals", "Check absolute error up to 0.0001", bind(&Self::consoleExpect));
+	argument(equals, "actual", "int|double", "Observed value");
+	argument(equals, "expected", "int|double", "Reference value");
+	argument(equals, "index", "int", "SNEX unit_tests enum value");
+	auto condition = method(console, "expect", "Check a named SNEX assertion", bind(&Self::consoleExpect));
+	argument(condition, "condition", "int", "Boolean or integer condition");
+	argument(condition, "index", "int", "SNEX unit_tests enum value");
+	auto dump = method(console, "dump", "Dump interpreter state at the debug location", bind(&Self::consoleDump));
+	auto buffer = method(console, "dumpBuffer", "Forward samples to Listeners.onDumpBuffer", bind(&Self::consoleDump));
+	argument(buffer, "id", "int", "User-defined buffer identifier");
+	argument(buffer, "buffer", "Signal", "Borrowed signal");
 
-	for (const auto& co : classObjects->getProperties())
-		engine.registerNativeObject(co.name, co.value.getDynamicObject());
+	// Only these methods cross the SNEX ABI. Preserve overload order for the exported callable table.
+	if (runtime != nullptr)
+	{
+		auto expose = [&](const char* signature, const ValidatedJSON& f)
+		{
+			using RB = SnexCallableObjectBase::RuntimeCallable;
+			runtime->internals.push_back(RB::createClassDotMethod(signature, f.getNativeFunction()));
+		};
+		expose("double Engine.getUptime()", uptime);
+		expose("void Console.print(double)", print);
+		expose("void Console.print(int)", print);
+		expose("void Console.print(float)", print);
+		expose("void Console.expectEquals(double, double, int)", equals);
+		expose("void Console.expect(int, int)", condition);
+		expose("void Console.dump()", dump);
+		expose("void Console.dumpBuffer(int, block)", buffer);
+	}
+	return { TestSignalGenerator::create(), test, files, console, host };
 }
 
 void StockJavascriptRuntimeCallable::parseTestData()
 {
 	const auto& rv = engine.getRootObjectProperties();
 	auto metadataScheme = registerMetadataScheme();
+
+	if (rv.contains("EventList"))
+		logError("Replace EventList with HiseEvents and ParameterEvents (omit Type for parameter changes)");
 
 	for (auto& mv : metadataScheme)
 	{
@@ -937,14 +1259,29 @@ void StockJavascriptRuntimeCallable::parseTestData()
 			logError(ok.getErrorMessage());
 			continue;
 		}
-		if (id == Identifier("Tests"))
-			parseTests(mv);
+		if (id == Identifier("Listeners"))
+			parseListeners(mv, mv.getVarValue());
 		else if (id == Identifier("TestSignal"))
 			parseTestSignal(mv);
 		else if (id == Identifier("RuntimeCallables"))
 			parseRuntimeCallables(rv[id]);
-		else if (id == Identifier("EventList"))
-			parseEventData(rv[id]);
+		else if (id == Identifier("HiseEvents") || id == Identifier("ParameterEvents"))
+		{
+			if (auto result = AudioCallbackSimulator::Event::appendEvents(mv, eventList); result.failed())
+				logError(result.getErrorMessage());
+		}
+	}
+
+	// Apply automation before MIDI at the same sample, independent of Javascript declaration order.
+	using Event = AudioCallbackSimulator::Event;
+	if (eventList.size() > 1)
+	{
+		std::stable_sort(eventList.begin(), eventList.end(), [](const Event& a, const Event& b)
+		{
+			if (a.getTimestamp() != b.getTimestamp())
+				return a.getTimestamp() < b.getTimestamp();
+			return a.isParameterEvent() && !b.isParameterEvent();
+		});
 	}
 }
 
@@ -971,26 +1308,7 @@ void StockJavascriptRuntimeCallable::parseRuntimeCallables(const var& runtimeDat
 				return;
 			}
 		}
-		auto fn = funcData["callback"];
-		auto cb = fn.getNativeFunction();
-		if (!cb)
-		{
-			// Javascript function literals are FunctionObjects, not var::NativeFunctions.
-			if (engine.evaluate("typeof RuntimeCallables[" + String(i) + "].callback").toString() != "function")
-			{
-				logError("Missing Javascript function for " + sig);
-				continue;
-			}
-			cb = [this, funcData, fn](const var::NativeFunctionArgs& args)
-			{
-				auto result = Result::ok();
-				var::NativeFunctionArgs jsArgs(funcData, args.arguments, args.numArguments);
-				auto value = engine.callFunctionObject(funcData.getDynamicObject(), fn, jsArgs, &result);
-				if (result.failed())
-					logError(result.getErrorMessage());
-				return value;
-			};
-		}
+		auto cb = bindJavascript(funcData, funcData["callback"]);
 		auto rb = SnexCallableObjectBase::RuntimeCallable::createClassDotMethod(sig, cb);
 		rb.realtimeSafe = (bool)funcData["realtimeSafe"];
 		rb.isDebugCall = (bool)funcData.getProperty("isDebugCall", rb.isDebugCall);
@@ -1004,35 +1322,6 @@ void StockJavascriptRuntimeCallable::parseRuntimeCallables(const var& runtimeDat
 	}
 
 	logMessage(String(callables.size()) + " runtime callable(s) created");
-}
-
-void StockJavascriptRuntimeCallable::parseEventData(const var& eventData)
-{
-	auto result = AudioCallbackSimulator::Event::fromJSON(eventData, eventList);
-	if (result.failed())
-	{
-		logError(result.getErrorMessage());
-		return;
-	}
-
-	struct Sorter
-	{
-		static int compareElements(const AudioCallbackSimulator::Event& e1, 
-								   const AudioCallbackSimulator::Event& e2)
-		{
-			auto ts = e1.getTimestamp();
-			auto ts2 = e2.getTimestamp();
-
-			if (ts < ts2)
-				return -1;
-			else if (ts > ts2)
-				return 1;
-			else
-				return 0;
-		}
-	} sorter;
-
-	eventList.sort(sorter, true); // Preserve metadata order at identical timestamps.
 }
 
 var StockJavascriptRuntimeCallable::call(const Identifier& className, const Identifier& methodName, const var::NativeFunctionArgs& a)
@@ -1082,11 +1371,6 @@ void StockJavascriptRuntimeCallable::setInterpreter(snex::interpreter::Engine* e
 	currentEngine = e;
 }
 
-void StockJavascriptRuntimeCallable::setTestNamesFromEnum(std::map<int, String>&& names)
-{
-	testNamesFromEnum = std::move(names);
-}
-
 void StockJavascriptRuntimeCallable::logTestReport()
 {
 	if (testCounter > 0)
@@ -1101,14 +1385,6 @@ void StockJavascriptRuntimeCallable::logTestReport()
 		else
 			logMessage(msg);
 	}
-}
-
-void StockJavascriptRuntimeCallable::parseTests(const ValidatedJSON& testData)
-{
-	for (int i = 0; i < testData.size(); i++)
-		testNames.add(testData[i].toString());
-
-	logMessage("found " + String(testNames.size()) + " test definitions");
 }
 
 void StockJavascriptRuntimeCallable::parseTestSignal(const ValidatedJSON& testSignalData)
@@ -1146,37 +1422,19 @@ void StockJavascriptRuntimeCallable::parseTestSignal(const ValidatedJSON& testSi
 	           + " numSamples: " + String(testSignal.getNumSamples()) + " sampleRate: " + String(sampleRate));
 }
 
-String StockJavascriptRuntimeCallable::getTestValue(double numericValue)
+void StockJavascriptRuntimeCallable::recordTest(const String& description, const String& failure)
 {
-	if (hmath::fmod(numericValue, 1.0) == 0.0)
-		return String(roundToInt(numericValue));
+	if (failure.isEmpty())
+		++testCounter;
 	else
-		return Types::Helpers::getCppValueString(numericValue, Types::ID::Double);
+		logTestFail(description, failure);
 }
 
-void StockJavascriptRuntimeCallable::logTestSucess()
+void StockJavascriptRuntimeCallable::logTestFail(const String& description, const String& message)
 {
-	testCounter++;
-}
-
-void StockJavascriptRuntimeCallable::logTestFail(int testIndex, const String& message)
-{
-	testCounter++;
-	failedTests++;
-
-	String msg;
-	msg << "test failed: ";
-
-	if (isPositiveAndBelow(testIndex, this->testNames.size()))
-		msg << testNames[testIndex] << " - ";
-	else if (testNamesFromEnum.find(testIndex) != testNamesFromEnum.end())
-		msg << testNamesFromEnum.at(testIndex) << " - ";
-	else
-		msg << "#" << String(testIndex) << " - ";
-
-	msg << message;
-
-	auto ue = UriError::fail(msg);
+	++testCounter;
+	++failedTests;
+	auto ue = UriError::fail("test failed: " + description + " - " + message);
 
 	if (currentEngine != nullptr)
 		ue.fillLocation(currentEngine->getDebugLocation());
@@ -1184,8 +1442,6 @@ void StockJavascriptRuntimeCallable::logTestFail(int testIndex, const String& me
 	logger.logUriError(UriError::SourceType::Runtime, ue);
 }
 
-
-static const char exportedCallables[] = "187.RFf.....BF..E41Yo4VY.3xYkQWUvQWZsUF.5P1a0IFakgRJ.LnfADvPu41buwVY.3BbxklazAfN18VZjgBYuUmXrUVJ.LnfADvPu41buwVY.3RY3AWYiQWQwUWXrMG.5X2aoQFJj8VchwVYr.BYuUmXrUFKfjlazkB.CJX.ALzatM2arUF.tTFdvU1XzAfN18VZjgRZtQGKfjlazkB.CJX.ALzatM2arUF.tPVcsAG.5X2aoQFJo.vfSB";
 
 ExportedMetadataProvider::ExportedMetadataProvider(int numChannels_) :
 	numChannels(numChannels_),

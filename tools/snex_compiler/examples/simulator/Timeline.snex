@@ -9,6 +9,17 @@ static constexpr bool isNormalisedModulation() { return false; }
 static constexpr int getFixChannelAmount() { return 1; }
 static constexpr int NumAudioFiles = 3;
 
+enum unit_tests
+{
+	HostRate,
+	JavascriptCallable,
+	MidiTiming,
+	MidiData,
+	SampleGain,
+	OneNote,
+	SparseSources
+};
+
 int position = 0;
 int notes = 0;
 int sources = 0;
@@ -16,8 +27,8 @@ double gain = 0.0;
 
 void prepare(PrepareSpecs ps)
 {
-	Console.expect(ps.sampleRate == 48000.0, 0);
-	Console.expect(Probe.echo(42) == 42, 1);
+	Console.expect(ps.sampleRate == 48000.0, unit_tests::HostRate);
+	Console.expect(Probe.echo(42) == 42, unit_tests::JavascriptCallable);
 }
 
 void reset()
@@ -40,8 +51,8 @@ void handleHiseEvent(HiseEvent& e)
 {
 	if (e.isNoteOn())
 	{
-		Console.expect(position == 64 && e.getTimeStamp() == 0, 2);
-		Console.expect(e.getNoteNumber() == 60 && e.getVelocity() == 96, 3);
+		Console.expect(position == 64 && e.getTimeStamp() == 0 && gain == 0.75, unit_tests::MidiTiming);
+		Console.expect(e.getNoteNumber() == 60 && e.getVelocity() == 96, unit_tests::MidiData);
 		notes++;
 	}
 }
@@ -55,14 +66,15 @@ void process(ProcessData<1>& data)
 		if (position >= 23) expected = 0.5;
 		if (position >= 64) expected = 0.75;
 		if (position == 130) expected = 1.0;
-		Console.expect(gain == expected, 4);
+		Console.expect(gain == expected, unit_tests::SampleGain);
 		sample = (float)gain;
 		position++;
 	}
+	Console.dumpBuffer(42, channel);
 	if (position == 131)
 	{
-		Console.expect(notes == 1, 5);
-		Console.expect(sources == 3, 6);
+		Console.expect(notes == 1, unit_tests::OneNote);
+		Console.expect(sources == 3, unit_tests::SparseSources);
 	}
 }
 
