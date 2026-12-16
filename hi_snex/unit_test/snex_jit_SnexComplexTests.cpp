@@ -1145,7 +1145,7 @@ void SnexComplexTests::testRealtimeSafety()
 
 	/** Setup: Register a harmless native function with an explicit restriction.
 	 *  Scenario: Compile direct, shared and indirect calls with and without optimisation.
-	 *  Expected: Compilation succeeds, but only callers of the restricted overload are unsafe.
+	 *  Expected: Resolved calls propagate restrictions. Calls discarded before resolution do not.
 	 */
 	struct Host : JitCallableObject
 	{
@@ -1203,6 +1203,7 @@ void SnexComplexTests::testRealtimeSafety()
 				void shared() { direct(); }
 				void clean() { choose(1.0f); }
 				void unreachable() { if (false) direct(); }
+				void conditional(int enabled) { if (enabled) direct(); }
 				int predicate() { direct(); return 1; }
 				int shortCircuit() { return 0 && predicate(); }
 				Wrapper<int> offline;
@@ -1227,13 +1228,16 @@ void SnexComplexTests::testRealtimeSafety()
 		if (type == nullptr)
 			continue;
 
-		for (auto name : { "direct", "indirect", "shared", "clean", "unreachable", "shortCircuit",
+		for (auto name : { "direct", "indirect", "shared", "clean", "unreachable", "conditional", "shortCircuit",
 		                   "unsafeTemplate", "safeTemplate", "unsafeMethod", "safeMethod", "viaRoot", "generated" })
 		{
 			auto f = type->getNonOverloadedFunction(Identifier(name));
 			auto label = String(name) + (optimise ? " optimised" : " plain");
 			expect(f.realtimeSafety != nullptr, label);
-			auto safe = String(name) == "clean" || String(name) == "safeTemplate" || String(name) == "safeMethod";
+			// Constant short-circuiting runs even at O0; folding if(false) requires the optimiser.
+			const String method(name);
+			auto safe = method == "clean" || method == "safeTemplate" || method == "safeMethod" ||
+			            method == "shortCircuit" || (optimise && method == "unreachable");
 			expect(f.isRealtimeSafe() == safe, label);
 			if (String(name) == "indirect" && !f.isRealtimeSafe())
 				expect(f.realtimeSafety->getUnsafePath().contains("direct:"), label);

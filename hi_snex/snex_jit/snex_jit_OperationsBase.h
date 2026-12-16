@@ -298,9 +298,6 @@ namespace Operations
 
 		bool forEachRecursive(const std::function<bool(Ptr)>& f, IterationType it);
 
-		/** Check whether discarding this subtree before type checking would hide a call dependency. */
-		bool containsFunctionCall();
-
 		bool replaceIfOverloaded(Ptr objPtr, List args, FunctionClass::SpecialSymbols overloadType);
 
 		virtual bool isConstExpr() const;

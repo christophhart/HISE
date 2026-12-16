@@ -534,12 +534,6 @@ void Operations::Statement::logWarning(const juce::String& m)
 	logMessage(currentCompiler, BaseCompiler::Warning, m);
 }
 
-bool Operations::Statement::containsFunctionCall()
-{
-	return forEachRecursive([](Ptr p) { return as<FunctionCall>(p) != nullptr; },
-	                        IterationType::AllChildStatements);
-}
-
 bool Operations::Statement::forEachRecursive(const std::function<bool(Ptr)>& f, IterationType it)
 {
 	if (f(this))
