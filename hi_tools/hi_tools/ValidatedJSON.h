@@ -95,7 +95,8 @@ struct ValidatedJSON
 			UnregisteredProperty,
 			InvalidValue,
 			TypeMismatch,
-			FunctionArgsValidation
+			FunctionArgsValidation,
+			ReentrantEvaluation
 		};
 
 		static Error ok();
@@ -191,6 +192,7 @@ struct ValidatedJSON
 		bool optional = false;
 		List children;
 		var evaluatedValue;
+		bool evaluationActive = false;
 	};
 
 	static MetadataItem::Ptr create(MetadataItem::InitList&& initValues);
@@ -216,6 +218,20 @@ struct ValidatedJSON
 	static String createApiDocs(const Identifier& classId, DynamicObject* obj);
 
 	Result evaluate(const NamedValueSet& rootObject);
+
+	/** Clears evaluated values on scope exit. Throws Error on same-thread reentry through
+	    the same metadata root, including aliases. Does not provide thread synchronisation.
+	    The referenced wrapper must stay alive and bound to that root for the entire scope.
+	*/
+	struct ScopedEvaluator
+	{
+		explicit ScopedEvaluator(ValidatedJSON& schema);
+		~ScopedEvaluator();
+
+	private:
+		ValidatedJSON& schema;
+		JUCE_DECLARE_NON_COPYABLE(ScopedEvaluator);
+	};
 
 	/** Releases values retained during evaluation without changing defaults or native callbacks. */
 	void clearEvaluation();

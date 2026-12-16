@@ -77,6 +77,7 @@ String ValidatedJSON::Error::getErrorMessage() const
 										  msg << "argument validation failed."; break;
 	case ErrorType::MissingFunctionArgs:  msg << "missing function parameter."; break;
 	case ErrorType::UnregisteredProperty: msg << "unregistered property."; break;
+	case ErrorType::ReentrantEvaluation:  msg << "reentrant evaluation of the same schema."; break;
 	case ErrorType::InvalidValue:		  msg << "invalid value."; break;
 	case ErrorType::TypeMismatch:		  msg << "type mismatch."; break;
 	}
@@ -708,6 +709,26 @@ Result ValidatedJSON::evaluate(const NamedValueSet& rootObject)
 	return getResult();
 }
 
+ValidatedJSON::ScopedEvaluator::ScopedEvaluator(ValidatedJSON& schema_) :
+	schema(schema_)
+{
+	// CallWrapper creates a new wrapper per invocation, but shares the metadata root.
+	if (auto* root = schema.data.get())
+	{
+		if (root->evaluationActive)
+			throw Error().withErrorType(Error::ErrorType::ReentrantEvaluation).withParent(root->id.toString());
+
+		root->evaluationActive = true;
+	}
+}
+
+ValidatedJSON::ScopedEvaluator::~ScopedEvaluator()
+{
+	schema.clearEvaluation();
+	if (auto* root = schema.data.get())
+		root->evaluationActive = false;
+}
+
 void ValidatedJSON::clearEvaluation()
 {
 	if (data != nullptr)
@@ -861,12 +882,7 @@ String ValidatedJSON::getSignature() const
 
 var ValidatedJSON::callWithValidation(const var::NativeFunctionArgs& args)
 {
-	// The wrapper owns the schema, not the last invocation's arguments or result.
-	struct ScopedClearEvaluation
-	{
-		ValidatedJSON& schema;
-		~ScopedClearEvaluation() { schema.clearEvaluation(); }
-	} cleanup { *this };
+	ScopedEvaluator cleanup(*this);
 
 	const int numArgs = data->children.size() - 1;
 	Array<var> actualArgs;
@@ -1294,6 +1310,32 @@ void ValidatedJSONTests::testStructuredCalls()
 	expect(!list.wasOk(), "Multiple element schemas rejected");
 	list.clearEvaluation();
 	expect(!list.wasOk() && list.getVarValue().isVoid());
+
+	/** Setup: Two wrappers share a schema root.
+	 *  Scenario: Enter through the alias while the outer evaluation holds a value.
+	 *  Expected: Reentry fails without clearing the value, and the next scope succeeds.
+	 */
+	beginTest("Scoped evaluation rejects reentry through shared metadata");
+	ValidatedJSON value({ { k::id, "value" }, { k::type, "int" }, { k::defaultValue, 7 } });
+	auto alias = value;
+	{
+		ValidatedJSON::ScopedEvaluator outer(value);
+		value = var(42);
+		try
+		{
+			ValidatedJSON::ScopedEvaluator inner(alias);
+			expect(false, "Reentrant evaluation was accepted");
+		}
+		catch (const ValidatedJSON::Error& e)
+		{
+			expect(e.error == ValidatedJSON::Error::ErrorType::ReentrantEvaluation);
+		}
+		expect(value.wasOk() && (int)value == 42);
+	}
+	expect(!value.wasOk() && (int)value == 7);
+	ValidatedJSON::ScopedEvaluator next(alias);
+	alias = var(23);
+	expect(alias.wasOk() && (int)alias == 23);
 }
 
 /** Setup: Register a native void method in JUCE Javascript and declare a Javascript listener.
