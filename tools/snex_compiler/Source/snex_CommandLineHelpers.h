@@ -122,7 +122,7 @@ struct AudioCallbackSimulator : public ProcessorBase,
 	var createResult(double oversampleFactor, bool includeAudio) const;
 	void writeOutputSignal(const File& outputFile, bool jsonOutput, double overSampleFactor);
 
-	void setEnableProfiling(bool shouldBeEnabled);
+	void setEnableProfiling(bool shouldBeEnabled, const File& trace);
 	void setEvents(const Array<Event>& eventList);
 
 	void setEventFunction(const std::function<void(Event)>& f);
@@ -170,15 +170,14 @@ private:
 	ProcessDataDyn getNextBlock(int requestedBlockSize);
 	void bumpChannelPointers(int processedBlockSize);
 
-	struct ScopedProfiler
+	struct Timing
 	{
-		ScopedProfiler(bool enabled, int blockSize, double sampleRate, std::vector<double>& runs_);
-		~ScopedProfiler();
-
-		const double start;
-		const double blockDuration;
-		std::vector<double>& runs;
+		bool host;
+		int position, length;
+		double elapsedUs;
 	};
+
+	void writeTrace(const std::vector<Timing>& timings);
 
 	PolyHandler* polyHandler = nullptr;
 	int blockSize = 0;
@@ -190,7 +189,7 @@ private:
 	AudioSampleBuffer testSignal;
 	const double sampleRate;
 
-	std::vector<double> profileRuns;
+	File traceFile;
 	bool enableProfiling = true;
 };
 
@@ -234,7 +233,7 @@ struct StockJavascriptRuntimeCallable : public ProcessorBase,
 	void notifyFinished(double oversampleFactor, bool debugCallsEnabled);
 	String getMessagePrefix() const override;
 
-	static Array<ValidatedJSON> registerMetadataScheme();
+	static Array<ValidatedJSON> registerMetadataScheme(bool monoExample = false);
 	static Array<ValidatedJSON> registerJavascriptApi(StockJavascriptRuntimeCallable* runtime = nullptr);
 
 	void parseTestData();

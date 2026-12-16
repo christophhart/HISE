@@ -423,19 +423,7 @@ int CommandLineRunner::printHelp()
 		String msg;
 		msg << id << nl;
 		msg << description << nl << nl;
-		msg << "// Built-in Javascript API (provided by snex_compiler, not configuration)" << nl;
-		msg << "// Signal inputs accept VariantBuffers or numeric Javascript arrays." << nl;
-		for (auto api : StockJavascriptRuntimeCallable::registerJavascriptApi())
-		{
-			auto object = api.createNativeObject();
-			if (object == nullptr)
-			{
-				logError("Invalid Javascript API: " + api.getRootId().toString());
-				return 1;
-			}
-			msg << nl << ValidatedJSON::createApiDocs(api.getRootId(), object.get()) << nl;
-		}
-		msg << nl << "// User-provided Javascript configuration and optional listeners" << nl;
+		msg << "// Javascript Metadata scheme" << nl;
 
 		for (auto m : StockJavascriptRuntimeCallable::registerMetadataScheme())
 		{
@@ -927,7 +915,6 @@ int CommandLineRunner::performProcess()
 			});
 
 			node.prepare(ps);
-			jsEngine->notifyPrepared(ps, osFactor);
 		}
 		catch (scriptnode::Error e)
 		{
@@ -938,10 +925,7 @@ int CommandLineRunner::performProcess()
 		cb->setEventFunction([&](AudioCallbackSimulator::Event e)
 		{
 			if (e.isParameterEvent())
-			{
 				parameters[e.parameter.parameterIndex].callback.call(e.parameter.value);
-				jsEngine->callListener("onParameterChange", { e.parameter.parameterIndex, e.parameter.value });
-			}
 			else
 				node.handleHiseEvent(e.hiseEvent);
 
@@ -1009,13 +993,13 @@ int CommandLineRunner::performProcess()
 		}
 
 		node.getWrappedObject().setObject(nullptr);
-		bool debugCallsEnabled = !getOptimizations().contains(OptimizationIds::NoDebugCalls);
+ 		bool debugCallsEnabled = !getOptimizations().contains(OptimizationIds::NoDebugCalls);
 		if (auto* session = dynamic_cast<SnexSession*>(compiler->selectedBackend.get()))
 		{
 			const auto& passes = session->getGlobalScope().getOptimizationPassList();
 			debugCallsEnabled = !passes.contains(OptimizationIds::NoDebugCalls);
 		}
-		jsEngine->notifyFinished(osFactor, debugCallsEnabled);
+		jsEngine->postProcess(osFactor, debugCallsEnabled);
 	}
 
 	compiler = nullptr;
@@ -1409,7 +1393,8 @@ std::unique_ptr<MetadataProviderBase> CommandLineRunner::createMetadataProvider(
 		UriLocation uri;
 		uri.processorId = getUriProcessorId();
 		uri.uri = f.getFullPathName();
-		auto engine = new StockJavascriptRuntimeCallable(uri, *this, getTestNamesFromEnum());
+		auto engine = new StockJavascriptRuntimeCallable(uri, *this);
+		engine->setTestNamesFromEnum(getTestNamesFromEnum());
 		engine->setIsPolyphonic(hasOption(Options::Polyphonic));
 
 		metadata.reset(engine);

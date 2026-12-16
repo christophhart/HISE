@@ -271,6 +271,17 @@ void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function
 	const int length = testSignal.getNumSamples();
 	blockSize = getPrepareSpecs(requestedSize).blockSize;
 	int nextEvent = 0;
+	int chunks = 0;
+	double total = 0.0, peak = 0.0;
+	const bool tracing = traceFile != File();
+	std::vector<Timing> timings;
+	if (tracing)
+	{
+		// Frame mode batches 512 samples. Random blocks have at least 16 samples.
+		const int minimum = requestedSize == 1 ? 512 : requestedSize == -1 ? 16 : requestedSize;
+		timings.reserve(2 * (size_t(length / minimum) + 1) + events.size());
+	}
+
 	while (processPosition < length)
 	{
 		int numSamples = requestedSize == 1 ? 512 : requestedSize;
@@ -282,14 +293,29 @@ void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function
 		}
 		const int end = processPosition + jmin(numSamples, length - processPosition);
 
+		const auto hostIndex = timings.size();
+		if (tracing)
+			timings.push_back({ true, processPosition, end - processPosition, 0.0 });
+		const double hostStart = tracing ? Time::getMillisecondCounterHiRes() : 0.0;
+
 		auto processChunk = [&](int num)
 		{
 			auto pd = getNextBlock(num);
 
+			const double start = enableProfiling ? Time::getMillisecondCounterHiRes() : 0.0;
 			{
-				ScopedProfiler ss(enableProfiling, pd.getNumSamples(), sampleRate, profileRuns);
 				PolyHandler::ScopedVoiceSetter svs(*polyHandler, 0);
 				audioCallback(pd);
+			}
+			if (enableProfiling)
+			{
+				const double us = (Time::getMillisecondCounterHiRes() - start) * 1000.0;
+				const double load = us * sampleRate / (1.0e6 * num);
+				total += load;
+				peak = jmax(peak, load);
+				++chunks;
+				if (tracing)
+					timings.push_back({ false, processPosition, num, us });
 			}
 
 			bumpChannelPointers(pd.getNumSamples());
@@ -316,18 +342,19 @@ void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function
 			}
 		}
 		processChunk(end - processPosition);
+		if (tracing)
+			timings[hostIndex].elapsedUs = (Time::getMillisecondCounterHiRes() - hostStart) * 1000.0;
 	}
 
-	if (enableProfiling && !profileRuns.empty())
-	{
-		double max = *std::max_element(profileRuns.begin(), profileRuns.end());
-		double avg = std::accumulate(profileRuns.begin(), profileRuns.end(), 0.0)
-			/ profileRuns.size();
+	if (tracing)
+		writeTrace(timings);
 
+	if (chunks > 0)
+	{
 		String msg;
-		msg << "profiling result: " << String(profileRuns.size()) << " blocks processed. ";
-		msg << "Avg: " + String(avg * 100.0, 2) << "%, ";
-		msg << "Peak: " + String(max * 100.0, 2) << "%";
+		msg << "profiling result: " << String(chunks) << " blocks processed. ";
+		msg << "Avg: " + String(total / chunks * 100.0, 2) << "%, ";
+		msg << "Peak: " + String(peak * 100.0, 2) << "%";
 		logMessage(msg);
 	}
 }
@@ -407,9 +434,10 @@ var AudioCallbackSimulator::createResult(double oversampleFactor, bool includeAu
 	return var(obj.get());
 }
 
-void AudioCallbackSimulator::setEnableProfiling(bool shouldBeEnabled)
+void AudioCallbackSimulator::setEnableProfiling(bool shouldBeEnabled, const File& trace)
 {
-	enableProfiling = shouldBeEnabled;
+	traceFile = trace;
+	enableProfiling = shouldBeEnabled || trace != File();
 }
 
 bool AudioCallbackSimulator::validateParameters(int numParameters)
@@ -635,20 +663,21 @@ int AudioCallbackSimulator::getNumDataObjects(ExternalData::DataType t) const
 	return 0;
 }
 
-AudioCallbackSimulator::ScopedProfiler::ScopedProfiler(bool enabled, int blockSize, double sampleRate, std::vector<double>& runs_) :
-	start(enabled ? Time::getMillisecondCounterHiRes() : -1.0),
-	blockDuration(enabled ? (double)blockSize / sampleRate : -1.0),
-	runs(runs_)
-{}
-
-AudioCallbackSimulator::ScopedProfiler::~ScopedProfiler()
+void AudioCallbackSimulator::writeTrace(const std::vector<Timing>& timings)
 {
-	if (start > 0.0)
+	FileOutputStream stream(traceFile);
+	if (stream.openedOk())
 	{
-		auto delta = Time::getMillisecondCounterHiRes() - start;
-		delta *= 0.001;
-		runs.push_back(delta / blockDuration);
+		stream << "kind,position,length,elapsed_us\n";
+		for (const auto& t : timings)
+		{
+			stream << (t.host ? "host," : "chunk,") << String(t.position) << "," << String(t.length)
+			       << "," << String(t.elapsedUs, 6) << "\n";
+		}
+		stream.flush();
 	}
+	if (stream.getStatus().failed())
+		logError("Cannot write profiling trace: " + traceFile.getFullPathName());
 }
 
 
@@ -806,7 +835,7 @@ static ValidatedJSON createListenersScheme()
 	return listeners;
 }
 
-Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerMetadataScheme()
+Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerMetadataScheme(bool monoExample)
 {
 	Array<ValidatedJSON> metadataScheme;
 
@@ -836,11 +865,12 @@ Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerMetadataScheme()
 			{ K::description, "The sample rate to use for the test signal (will also be the processing sample rate)."
 		}});
 
+		const String sine = "Signal.sine(44100, 440, 0.5, 0, 44100)";
 		testSignal.addProperty({
 			{ K::id, "data" },
 			{ K::type, "Array[Signal]" },
 			{ K::defaultValue, TestSignalGenerator::defaultSignal() },
-			{ K::example, "[Signal.sine(44100, 440, 0.5, 0, 44100), Signal.sine(44100, 440, 0.5, 0, 44100)]" },
+			{ K::example, "[" + (monoExample ? sine : sine + ", " + sine) + "]" },
 			{ K::optional, true },
 			{ K::description, "A list of channels with audio data (required unless file is set)" }
 		});
