@@ -79,7 +79,8 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 
 	bool portabilityAudited = false;
 
-	void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) override;
+	void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc,
+	                                   CallbackSafety* safety = nullptr) override;
 
 	FunctionData getFunction(const NamespacedIdentifier& functionId) override;
 
@@ -211,7 +212,8 @@ MirFunctionCollection::~MirFunctionCollection()
 	MIR_finish(ctx);
 }
 
-void MirFunctionCollection::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc)
+void MirFunctionCollection::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc,
+                                                         CallbackSafety* safety)
 {
 	fc.nodeProperties = nodePropertiesFromAst;
 
@@ -228,22 +230,17 @@ void MirFunctionCollection::initialiseScriptnodeFunctions(SnexCallableObjectBase
 		return CB::unknown;
 	};
 
-	for (auto f : functionMap)
+	for (const auto& f : functionMap)
 	{
 		auto pIndex = ScriptnodeCallbacks::getParameterCallbackIndex(f.first);
-
-		if (pIndex != -1)
-		{
-			fc.parameterFunctions.push_back({ pIndex, f.second.object, f.second.function });
-			continue;
-		}
-
 		auto c = mirlabel2fc(f.first, f.second.args.size());
+		String unsafePath;
 		for (const auto& entry : rootFunctions)
 			if (entry.first.upToLastOccurrenceOf("_", false, false) == f.first)
 			{
 				const auto method = entry.second.id.getIdentifier().toString();
 				const auto& descriptor = entry.second;
+				unsafePath = descriptor.unsafeCallPath;
 				const auto type = descriptor.complexArgumentTypes.isEmpty()
 				                      ? String() : descriptor.complexArgumentTypes[0].removeCharacters(" ");
 				if (method == "prepare" && type == "PrepareSpecs") c = CB::prepare;
@@ -269,8 +266,18 @@ void MirFunctionCollection::initialiseScriptnodeFunctions(SnexCallableObjectBase
 				break;
 			}
 
-		if (c != CB::unknown)
+		if (pIndex != -1)
+		{
+			fc.parameterFunctions.push_back({ pIndex, f.second.object, f.second.function });
+			if (safety != nullptr && safety->unsafeParameter.isEmpty())
+				safety->unsafeParameter = unsafePath;
+		}
+		else if (c != CB::unknown)
+		{
 			fc.functions[(int)c] = { f.second.object, f.second.function };
+			if (safety != nullptr)
+				safety->paths[(int)c] = unsafePath;
+		}
 	}
 }
 

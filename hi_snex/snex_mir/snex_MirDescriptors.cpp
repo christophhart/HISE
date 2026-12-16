@@ -164,6 +164,7 @@ std::map<String, LoweringFunction> LoweringInput::getRootFunctions() const
 		if (node.hasType("Function"))
 		{
 			auto function = getFunction(node["Signature"].toString());
+			function.unsafeCallPath = node["UnsafeCallPath"].toString();
 			const auto label = function.nativeLabel.isEmpty() ? function.toStableRootMirLabel()
 			                                                : function.toMirLabel({});
 			result.emplace(label, std::move(function));

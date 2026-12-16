@@ -68,7 +68,8 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 
 	jit::FunctionData getFunction(const jit::NamespacedIdentifier& functionId) override;
 	
-	void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) override;
+	void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc,
+	                                   CallbackSafety* safety = nullptr) override;
 
 	// Data methods
 

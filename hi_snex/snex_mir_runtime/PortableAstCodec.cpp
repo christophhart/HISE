@@ -134,7 +134,9 @@ struct PortableAst::Wire
 		{
 			auto name = tree.getPropertyName(i).toString();
 			// The compiled function address is a diagnostic cache, never portable data.
-			if ((kind == "Function" && name == "FuncPointer") || (layoutTree && name == "default"))
+			// Local JitObject binding diagnostics are not part of the portable execution format.
+			if ((kind == "Function" && (name == "FuncPointer" || name == "UnsafeCallPath")) ||
+			    (layoutTree && name == "default"))
 				continue;
 			require(getPropertyName(name), "unknown lowering property");
 			properties.add(name);

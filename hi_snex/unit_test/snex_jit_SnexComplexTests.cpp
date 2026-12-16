@@ -1111,6 +1111,21 @@ void SnexComplexTests::testMirExternalFunctionObjects()
 	}
 }
 
+struct RealtimeSafetyTestHost : JitCallableObject
+{
+	RealtimeSafetyTestHost() : JitCallableObject(NamespacedIdentifier("HiseScript")) {}
+	static void restricted(void*, double) {}
+
+	void registerAllObjectFunctions(GlobalScope*) override
+	{
+		auto f = createMemberFunction(Types::ID::Void, "restricted", { Types::ID::Double });
+		f->returnType = TypeInfo(Types::ID::Void, false, false, true);
+		f->function = (void*)restricted;
+		f->markRealtimeUnsafe();
+		addFunction(f);
+	}
+};
+
 void SnexComplexTests::testRealtimeSafety()
 {
 	/** Setup: Copy descriptors and build a cycle before marking a native leaf unsafe.
@@ -1147,21 +1162,6 @@ void SnexComplexTests::testRealtimeSafety()
 	 *  Scenario: Compile direct, shared and indirect calls with and without optimisation.
 	 *  Expected: Resolved calls propagate restrictions. Calls discarded before resolution do not.
 	 */
-	struct Host : JitCallableObject
-	{
-		Host() : JitCallableObject(NamespacedIdentifier("HiseScript")) {}
-		static void restricted(void*, double) {}
-
-		void registerAllObjectFunctions(GlobalScope*) override
-		{
-			auto f = createMemberFunction(Types::ID::Void, "restricted", { Types::ID::Double });
-			f->returnType = TypeInfo(Types::ID::Void, false, false, true);
-			f->function = (void*)restricted;
-			f->markRealtimeUnsafe();
-			addFunction(f);
-		}
-	};
-
 	for (bool optimise : { false, true })
 	{
 		GlobalScope scope;
@@ -1172,7 +1172,7 @@ void SnexComplexTests::testRealtimeSafety()
 				scope.addOptimization(pass);
 		}
 
-		scope.registerObjectFunction(new Host());
+		scope.registerObjectFunction(new RealtimeSafetyTestHost());
 		Compiler compiler(scope);
 		Types::LibraryBuilderBase::List libraries;
 		libraries.add(new Types::WrapLibraryBuilder(compiler, 2));
@@ -1244,6 +1244,140 @@ void SnexComplexTests::testRealtimeSafety()
 			if (!f.isRealtimeSafe())
 				expect(f.realtimeSafety->getUnsafePath().contains("restricted"), label);
 		}
+	}
+}
+
+void SnexComplexTests::testRealtimeBinding()
+{
+	/** Setup: A shared restricted helper and an FFT child whose process method calls it.
+	 *  Scenario: Compile each callback variant, resolve raw functions and then bind through JitObject.
+	 *  Expected: Setup may allocate. Unsafe audio slots fail with a witness and leave prior bindings intact.
+	 */
+	if (!shouldRunTest("Realtime binding"))
+		return;
+
+	using FC = SnexCallableObjectBase::FunctionCollection;
+	const String source = R"(
+		#include <wrap>
+		void helper() { HiseScript.restricted(1.0); }
+		struct Meter
+		{
+			int count = 0;
+			void process(ProcessDataDyn& data) { helper(); }
+		};
+		wrap::fft_analyser<Meter> analyser;
+		ProcessData<2> input;
+		PrepareSpecs specs;
+		void prepare(PrepareSpecs ps) { helper(); }
+		void setExternalData(const ExternalData& ed, int index) { analyser.process(input); }
+		void reset() { RESET }
+		void process(ProcessData<2>& data) { PROCESS }
+		void processFrame(span<float, 2>& frame) { FRAME }
+	)";
+
+	struct BindingCase { String token, code, callback; };
+	const BindingCase cases[] =
+	{
+		{ "", "", "" },
+		{ "PROCESS", "analyser.process(data);", "process" },
+		{ "PROCESS", "helper();", "process" },
+		{ "PROCESS", "prepare(specs);", "process" },
+		{ "", "void process(ProcessData<1>& d) { helper(); }", "process" },
+		{ "", "void process(ProcessDataDyn& d) { helper(); }", "process" },
+		{ "", "void processFrame(span<float, 1>& f) { helper(); }", "processFrame" },
+		{ "", "void processFrame(dyn<float>& f) { helper(); }", "processFrame" },
+		{ "RESET", "helper();", "reset" },
+		{ "FRAME", "HiseScript.restricted(0.0);", "processFrame" },
+		{ "", "void handleHiseEvent(HiseEvent& e) { helper(); }", "handleHiseEvent" },
+		{ "", "int handleModulation(double& v) { helper(); return 1; }", "handleModulation" },
+		{ "", "void setParameter0(double v) {} void setParameter3(double v) { helper(); }", "setParameter3" }
+	};
+
+	auto check = [&](const BindingCase& test, bool optimise)
+	{
+		GlobalScope scope;
+		scope.clearOptimizations();
+		if (optimise)
+		{
+			for (const auto& pass : OptimizationIds::Helpers::getAllIds())
+				scope.addOptimization(pass);
+		}
+
+		scope.registerObjectFunction(new RealtimeSafetyTestHost());
+		Compiler compiler(scope);
+		Types::LibraryBuilderBase::List libraries;
+		libraries.add(new Types::WrapLibraryBuilder(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+		auto code = source;
+		for (auto token : { "RESET", "PROCESS", "FRAME" })
+			code = code.replace(token, test.token == token ? test.code : String());
+		if (test.token.isEmpty())
+			code << test.code;
+
+		auto object = compiler.compileJitObject(code);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!object)
+			return;
+
+		FC raw, bound;
+		FunctionCollectionBase::CallbackSafety safety;
+		object.getFunctionCollection()->initialiseScriptnodeFunctions(raw, &safety);
+		expect(raw.functions[(int)FC::CallbackSlot::process2].second != nullptr);
+		expect(safety.paths[(int)FC::CallbackSlot::prepare].contains("restricted"));
+		expect(safety.paths[(int)FC::CallbackSlot::setExternalData].contains("restricted"));
+		bound.parameterFunctions.emplace_back(99, nullptr, nullptr);
+		auto result = object.initialiseScriptnodeFunctions(bound);
+		if (test.callback.isEmpty())
+		{
+			expect(result.wasOk(), result.getErrorMessage());
+			expect(bound.functions[(int)FC::CallbackSlot::setExternalData].second != nullptr);
+		}
+		else
+		{
+			auto message = result.getErrorMessage();
+			expect(result.failed() && message.contains(test.callback) && message.contains("restricted"),
+			       test.code + (optimise ? " optimised: " : " plain: ") + message);
+			expect(bound.parameterFunctions.size() == 1 && bound.parameterFunctions.front().parameterIndex == 99);
+		}
+	};
+
+	for (const auto& test : cases)
+	{
+		check(test, false);
+		check(test, true);
+	}
+
+	/** Setup: Generate scriptnode entry points from a class template with a restricted parameter method.
+	 *  Scenario: Bind both backends from one compilation.
+	 *  Expected: The generated parameter wrapper retains the method's unsafe call path.
+	 */
+	GlobalScope scope;
+	scope.registerObjectFunction(new RealtimeSafetyTestHost());
+	scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("Node", 1, 2));
+	scope.registerCodeTransformer(ScriptnodeCallbacks::createParameterTransformer("Node", 1, 2));
+	Compiler compiler(scope);
+	auto objects = compiler.compileJitAndInterpreter(R"(
+		template <int NV> struct Node
+		{
+			int value = 0;
+			void reset() {}
+			void prepare(PrepareSpecs ps) {}
+			void handleHiseEvent(HiseEvent& e) {}
+			void process(ProcessData<2>& data) {}
+			void processFrame(span<float, 2>& frame) {}
+			template <int P> void setParameter(double v) { HiseScript.restricted(v); }
+		};
+	)");
+	expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+	for (auto object : { &objects.first, &objects.second })
+	{
+		if (!*object)
+			return;
+
+		FC bound;
+		auto result = object->initialiseScriptnodeFunctions(bound);
+		auto message = result.getErrorMessage();
+		expect(result.failed() && message.contains("setParameter") && message.contains("restricted"), message);
 	}
 }
 

@@ -35,7 +35,8 @@ namespace snex {
 namespace jit {
 using namespace juce;
 
-void FunctionCollectionBase::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc)
+void FunctionCollectionBase::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc,
+                                                          CallbackSafety*)
 {
 	auto getConstexprIntValue = [this](const Identifier& id, int defaultValue) -> int
 	{
@@ -256,9 +257,26 @@ bool JitObject::initMainObject(ObjectStorage<16, 16>& obj)
 
 Result JitObject::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) const
 {
-	SnexCallableObjectBase::FunctionCollection newFunctions;
+	using FC = SnexCallableObjectBase::FunctionCollection;
+	using Slot = FC::CallbackSlot;
+	FC newFunctions;
+	FunctionCollectionBase::CallbackSafety safety;
+	getFunctionCollection()->initialiseScriptnodeFunctions(newFunctions, &safety);
 
-	getFunctionCollection()->initialiseScriptnodeFunctions(newFunctions);
+	// Only the consumer knows which concrete functions are bound to realtime entry points.
+	for (int i = 0; i < (int)Slot::numCallbacks; ++i)
+	{
+		auto slot = static_cast<Slot>(i);
+		if (slot == Slot::prepare || slot == Slot::setExternalData || safety.paths[i].isEmpty())
+			continue;
+
+		return Result::fail("Callback " + FC::getCallbackSignatureList({ slot }) +
+		                    " must be realtime-safe. Unsafe call chain: " + safety.paths[i]);
+	}
+
+	if (safety.unsafeParameter.isNotEmpty())
+		return Result::fail("Parameter callbacks must be realtime-safe. Unsafe call chain: " + safety.unsafeParameter);
+
 	newFunctions.initialise();
 
 	if ((bool)newFunctions)

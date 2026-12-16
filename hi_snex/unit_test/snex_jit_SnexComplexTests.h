@@ -49,6 +49,7 @@ public:
 		testParser();
 		testMirExternalFunctionObjects();
 		testRealtimeSafety();
+		testRealtimeBinding();
 		testMirRuntimeCallback();
 		testMirBlockReturn();
 		testGeneratedChannelWrappers();
@@ -109,6 +110,8 @@ public:
 	void testMirExternalFunctionObjects();
 	/** Check transitive restrictions on resolved calls without binding audio callbacks. */
 	void testRealtimeSafety();
+	/** Verify that only the scriptnode binding guard rejects unsafe realtime callbacks. */
+	void testRealtimeBinding();
 	void testMirRuntimeCallback();
 	void testMirBlockReturn();
 	void testGeneratedChannelWrappers();

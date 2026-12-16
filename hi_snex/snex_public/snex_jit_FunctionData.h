@@ -574,7 +574,17 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 
 	virtual FunctionData getFunction(const NamespacedIdentifier& functionId) = 0;
 
-	virtual void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc);
+	/** Optional binding-time diagnostics. Keep these out of the runtime callback collection. */
+	struct CallbackSafety
+	{
+		using Slot = SnexCallableObjectBase::FunctionCollection::CallbackSlot;
+		std::array<String, (int)Slot::numCallbacks> paths;
+		String unsafeParameter;
+	};
+
+	/** Resolve raw pointers without enforcing realtime safety. Use JitObject to validate audio bindings. */
+	virtual void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc,
+	                                           CallbackSafety* safety = nullptr);
 	
 	virtual VariableStorage getVariable(const Identifier& id) const = 0;
 

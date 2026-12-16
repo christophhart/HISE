@@ -84,6 +84,10 @@ struct Operations::Function : public Statement,
 		auto t = Statement::toValueTree();
 		t.setProperty("Signature", data.getSignature(parameters), nullptr);
 
+		// Snapshot the resolved witness, not the compiler's live dependency graph.
+		if (!data.isRealtimeSafe())
+			t.setProperty("UnsafeCallPath", data.realtimeSafety->getUnsafePath(), nullptr);
+
 		if (classData != nullptr && classData->function != nullptr)
 			t.setProperty("FuncPointer", reinterpret_cast<int64>(classData->function), nullptr);
 

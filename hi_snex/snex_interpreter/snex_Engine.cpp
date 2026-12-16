@@ -715,7 +715,7 @@ jit::FunctionData Engine::getFunction(const jit::NamespacedIdentifier& functionI
 	return {};
 }
 
-void Engine::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc)
+void Engine::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc, CallbackSafety* safety)
 {
 	FunctionCollectionBase::initialiseScriptnodeFunctions(fc);
 
@@ -774,19 +774,18 @@ void Engine::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionColle
 		return FC::unknown;
 	};
 
-	std::vector<FunctionData> d;
-	std::vector<FunctionData> o;
-
 	for (auto rf: rootFunctions)
 	{
-		auto f = rf->getTyped<nodes::Function>()->fData;
-		auto firstArgs = f.args[0].typeInfo.toString();
+		const auto& f = rf->getTyped<nodes::Function>()->fData;
+		auto firstArgs = f.args.isEmpty() ? String() : f.args[0].typeInfo.toString();
 
 		auto pIndex = ScriptnodeCallbacks::getParameterCallbackIndex(f.id.id.toString());
 
 		if (pIndex != -1)
 		{
 			fc.parameterFunctions.push_back({ pIndex, f.object, f.function });
+			if (safety != nullptr && safety->unsafeParameter.isEmpty())
+				safety->unsafeParameter = rf->astNode["UnsafeCallPath"].toString();
 		}
 		else
 		{
@@ -799,6 +798,8 @@ void Engine::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionColle
 				jassert(f.object != nullptr);
 				jassert(f.function != nullptr);
 				fc.functions[(int)c] = { f.object, f.function };
+				if (safety != nullptr)
+					safety->paths[(int)c] = rf->astNode["UnsafeCallPath"].toString();
 			}
 		}
 	}

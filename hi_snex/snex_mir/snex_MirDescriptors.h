@@ -125,6 +125,8 @@ struct LoweringFunction
 	StringArray complexArgumentTypes;
 	String plainSignature;
 	String nativeLabel;
+	// Local root binding diagnostic, not part of the function signature or portable ABI.
+	String unsafeCallPath;
 	ValueTree layout;
 };
 

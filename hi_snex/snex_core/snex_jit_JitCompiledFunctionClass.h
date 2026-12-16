@@ -54,7 +54,8 @@ public:
 
 	FunctionData getFunction(const NamespacedIdentifier& functionId) override;
 
-	void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) override { jassertfalse; }
+	void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection&,
+	                                   CallbackSafety* = nullptr) override { jassertfalse; }
 
 	VariableStorage getVariable(const Identifier& id) const override;
 
@@ -154,6 +155,9 @@ public:
 		return {};
 	}
 
+	/** Bind scriptnode callbacks, leaving fc unchanged on failure. Only prepare and setExternalData
+	    may call operations marked unsafe. Raw function lookups bypass this check.
+	*/
 	Result initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc) const;
 
 private:
