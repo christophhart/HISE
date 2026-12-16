@@ -136,7 +136,7 @@ CommandLineRunner::OptionData::OptionData(Options o_, const String & a, const St
 	description(d)
 {}
 
-OptionData CommandLineRunner::OptionData::withCondition(bool condition, const String & customArgs, const String & customDescription) const
+CommandLineRunner::OptionData CommandLineRunner::OptionData::withCondition(bool condition, const String & customArgs, const String & customDescription) const
 {
 	if (condition)
 	{
@@ -278,7 +278,9 @@ CommandLineRunner::~CommandLineRunner()
 	{
 		auto response = JSON::toString(var(output.get()));
 		std::cout << response;
+#if JUCE_WINDOWS
 		DBG(response);
+#endif
 	}
 	else
 	{
@@ -304,7 +306,10 @@ CommandLineRunner::~CommandLineRunner()
 		}
 
 		std::cout << msg;
+        
+#if JUCE_WINDOWS
 		DBG(msg);
+#endif
 	}
 }
 
@@ -399,7 +404,9 @@ int CommandLineRunner::printVersion()
 	else
 	{
 		std::cout << version;
+#if JUCE_WINDOWS
 		DBG(version);
+#endif
 	}
 
 	return 0;
@@ -556,7 +563,9 @@ int CommandLineRunner::printHelp()
 		}
 
 		std::cout << msg;
+#if JUCE_WINDOWS
 		DBG(msg);
+#endif
 	}
 
 	return 0;
