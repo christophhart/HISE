@@ -190,6 +190,11 @@ protected:
 
 	int getNumArguments() const { return fd.args.size(); }
 
+	bool isBlockArgument(int index) const
+	{
+		return Scope::ResolvedReference::isBlockType(fd.args.getReference(index).typeInfo);
+	}
+
 	VariableStorage getArgs(Scope* s, int argIndex, Expression* a)
 	{
 		auto value = argRef[argIndex] ? a->getLValue(s).readAsPointer() : a->getResult(s);
@@ -425,6 +430,7 @@ struct FunctionCall : public FunctionCallBase
 
 	enum class ExecutionType
 	{
+		CallApiWithBlocks,
 		CallVariadic, // <= 4 args
 		CallDynamic,  // >  4 args,
 		Inliner		  // forward raw args array
@@ -458,6 +464,19 @@ struct FunctionCall : public FunctionCallBase
 
 		jassert(inlinerData.args.size() == childStatements.size());
 
+		// Native APIs borrow descriptor pointers. Cache the slots after the argument vector is final.
+		if (executionType == ExecutionType::CallVariadic && v[AstIds::CallType].toString() == "ApiFunction")
+		{
+			for (int i = 0; i < getNumArguments(); ++i)
+			{
+				if (isBlockArgument(i))
+				{
+					apiBlocks.push_back({ &inlinerData.args[i], {} });
+					executionType = ExecutionType::CallApiWithBlocks;
+				}
+			}
+		}
+
 		inlinerData.fillArgs(inlinerArgs);
 	};
 
@@ -480,6 +499,13 @@ struct FunctionCall : public FunctionCallBase
 		{
 			return inliner(inlinerArgs);
 		}
+		case ExecutionType::CallApiWithBlocks:
+			for (auto& b : apiBlocks)
+			{
+				b.descriptor = *b.slot;
+				*b.slot = VariableStorage(b.descriptor.getDataPointer(), 0);
+			}
+			[[fallthrough]];
 		case ExecutionType::CallVariadic:
 		{
 			if (resolvedFunction.returnType.getType() == Types::ID::Void)
@@ -500,6 +526,13 @@ struct FunctionCall : public FunctionCallBase
 		}
 	}
 
+	struct ApiBlock
+	{
+		VariableStorage* slot;
+		VariableStorage descriptor;
+	};
+
+	std::vector<ApiBlock> apiBlocks;
 	ExecutionType executionType;
 	std::vector<ExprPtr> argExpressions;
 };
