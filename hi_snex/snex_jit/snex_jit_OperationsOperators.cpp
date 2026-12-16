@@ -432,6 +432,10 @@ void Operations::BinaryOp::process(BaseCompiler* compiler, BaseScope* scope)
 
 		if (isOr1 || isAnd0)
 		{
+			// Even at O0, resolve calls on the skipped side before folding the expression.
+			if (compiler->getCurrentPass() != BaseCompiler::TypeCheck && getSubExpr(1)->containsFunctionCall())
+				return;
+
 			replaceInParent(getSubExpr(0));
 			return;
 		}

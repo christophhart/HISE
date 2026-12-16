@@ -48,6 +48,7 @@ public:
 		runInterpreterSafetyTests();
 		testParser();
 		testMirExternalFunctionObjects();
+		testRealtimeSafety();
 		testMirRuntimeCallback();
 		testMirBlockReturn();
 		testGeneratedChannelWrappers();
@@ -106,6 +107,8 @@ public:
 	void testCodeTransformers();
 	void testValueTreeCodeBuilder();
 	void testMirExternalFunctionObjects();
+	/** Check transitive restrictions on resolved calls without binding audio callbacks. */
+	void testRealtimeSafety();
 	void testMirRuntimeCallback();
 	void testMirBlockReturn();
 	void testGeneratedChannelWrappers();

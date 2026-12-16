@@ -47,6 +47,48 @@ using namespace juce;
 USE_ASMJIT_NAMESPACE;
 
 
+void FunctionData::RealtimeSafety::addCaller(RealtimeSafety& caller, const String& callSite)
+{
+	if (&caller == this || caller.unsafePath.isNotEmpty())
+		return;
+
+	if (unsafePath.isNotEmpty())
+	{
+		caller.markUnsafe(callSite + " -> " + unsafePath);
+		return;
+	}
+
+	for (const auto& c : callers)
+		if (c.target.get() == &caller)
+			return;
+
+	callers.add(Caller{ &caller, callSite });
+}
+
+void FunctionData::RealtimeSafety::markUnsafe(const String& path)
+{
+	jassert(path.isNotEmpty());
+
+	if (unsafePath.isNotEmpty())
+		return;
+
+	unsafePath = path;
+
+	for (const auto& c : callers)
+		if (auto target = c.target.get())
+			target->markUnsafe(c.callSite + " -> " + unsafePath);
+
+	callers.clear();
+}
+
+void FunctionData::markRealtimeUnsafe()
+{
+	if (realtimeSafety == nullptr)
+		initialiseRealtimeSafety();
+
+	realtimeSafety->markUnsafe(id.toString());
+}
+
 void FunctionData::setDefaultParameter(const Identifier& s, const Inliner::Func& expressionBuilder)
 {
 	auto newDefaultParameter = new DefaultParameter();

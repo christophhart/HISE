@@ -199,6 +199,14 @@ bool ConstExprEvaluator::processStatementInternal(BaseCompiler* compiler, BaseSc
 			{
 				int v = cond->getConstExprValue().toInt();
 
+				// Let TypeCheck record the actual overload before discarding calls in constant branches.
+				if (compiler->getCurrentPass() == BaseCompiler::PreSymbolOptimization)
+				{
+					auto discarded = v == 1 ? is->getFalseBranch() : is->getTrueBranch();
+					if (discarded != nullptr && discarded->containsFunctionCall())
+						return false;
+				}
+
 				statement->logOptimisationMessage("Remove dead branch");
 
 				if (v == 1)
@@ -265,6 +273,10 @@ bool ConstExprEvaluator::processStatementInternal(BaseCompiler* compiler, BaseSc
 			}
 			else if (bOp->isLogicOp())
 			{
+				if (compiler->getCurrentPass() == BaseCompiler::PreSymbolOptimization &&
+				    bOp->containsFunctionCall())
+					return false;
+
 				if (bOp->getSubExpr(1)->isConstExpr())
 				{
 					bOp->swapSubExpressions(0, 1);

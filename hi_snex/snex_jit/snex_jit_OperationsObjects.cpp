@@ -124,7 +124,13 @@ void Operations::ClassStatement::createMembersAndFinalise()
 		if (auto f = as<Function>(p))
 		{
 			if (f->data.id.getParent() == cType->id)
+			{
+				// Publish a shared identity before the first member lookup can copy this descriptor.
+				if (f->data.realtimeSafety == nullptr)
+					f->data.initialiseRealtimeSafety();
+
 				cType->addJitCompiledMemberFunction(f->data);
+			}
 		}
 
 		if (auto tf = as<TemplatedFunction>(p))

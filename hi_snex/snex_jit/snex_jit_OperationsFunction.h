@@ -71,6 +71,8 @@ struct Operations::Function : public Statement,
 		auto c = new Function(l, { data.id, data.returnType });
 		c->closeCharIndex = closeCharIndex;
 		c->data = data;
+		// Cloning a definition creates a new specialisation, not a lookup snapshot.
+		c->data.initialiseRealtimeSafety();
 		c->code = code;
 		c->codeLength = codeLength;
 		c->parameters = parameters;
@@ -289,6 +291,9 @@ struct Operations::FunctionCall : public Expression
 	bool shouldInlineFunctionCall(BaseCompiler* compiler, BaseScope* scope) const;
 
 	void addDefaultParameterExpressions(const FunctionData& f);
+
+	/** Record the selected callee before the call can be replaced by an inline expression. */
+	void recordRealtimeDependency(const FunctionData& callee);
 
 	void inlineAndSetType(BaseCompiler* compiler, const FunctionData& f);
 

@@ -52,6 +52,9 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 
 		data.description = comment;
 
+		if (data.realtimeSafety == nullptr)
+			data.initialiseRealtimeSafety();
+
 		functionScope = new FunctionScope(scope, data.id, isHardcodedFunction);
 
 		if (isHardcodedFunction)
@@ -334,6 +337,10 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 
 					for (auto f : d.functionsToCompile)
 					{
+						// These wrapper dependencies are discovered after ordinary call resolution.
+						if (auto safety = f.functionToCompile.realtimeSafety)
+							safety->addCaller(*data.realtimeSafety, data.id.toString() + ":" + String(fc->location.getLine()));
+
 						ScopedPointer<ClassScope> internalClassScope = new ClassScope(scope, f.functionToCompile.id.getParent(), f.objType);
 
 						ScopedPointer<Function> inf = new Function(location, f.functionToCompile.toSymbol());
@@ -834,7 +841,7 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 		{
 			if (!function.canBeInlined(true))
 			{
-				// Will be done at parser level
+				recordRealtimeDependency(function);
 				jassert(function.isResolved());
 				return;	
 			}
@@ -926,6 +933,8 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 
 			if (f.matchesArgumentTypes(parameterTypes) && f.matchesTemplateArguments(function.templateParameters))
 			{
+				recordRealtimeDependency(f);
+
 				if (f.constexpr_ && getNumArguments() != 0 &&
 					(getObjectExpression() == nullptr || !getObjectExpression()->hasSideEffect()))
 				{
@@ -1424,6 +1433,23 @@ void Operations::FunctionCall::setObjectExpression(Ptr e)
 	}
 }
 
+void Operations::FunctionCall::recordRealtimeDependency(const FunctionData& callee)
+{
+	if (callee.realtimeSafety == nullptr)
+		return;
+
+	if (auto scope = currentScope->getParentScopeOfType<FunctionScope>())
+	{
+		auto& caller = scope->data;
+
+		if (caller.realtimeSafety != nullptr)
+		{
+			auto site = caller.id.toString() + ":" + String(location.getLine());
+			callee.realtimeSafety->addCaller(*caller.realtimeSafety, site);
+		}
+	}
+}
+
 void Operations::FunctionCall::inlineAndSetType(BaseCompiler* compiler, const FunctionData& f)
 {
 	int numArgs = f.args.size();
@@ -1586,6 +1612,7 @@ bool Operations::FunctionCall::resolveWithParameters(Array<TypeInfo> parameterTy
 	{
 		if (f.matchesArgumentTypesWithDefault(parameterTypes))
 		{
+			recordRealtimeDependency(f);
 			addDefaultParameterExpressions(f);
 			inlineAndSetType(currentCompiler, f);
 			return true;

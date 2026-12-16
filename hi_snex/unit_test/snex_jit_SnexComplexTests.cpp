@@ -1111,6 +1111,138 @@ void SnexComplexTests::testMirExternalFunctionObjects()
 	}
 }
 
+void SnexComplexTests::testRealtimeSafety()
+{
+	/** Setup: Copy descriptors and build a cycle before marking a native leaf unsafe.
+	 *  Scenario: Resolve an additional caller after propagation and discard a temporary caller.
+	 *  Expected: Live copies share one stable witness without retaining expired callers.
+	 */
+	if (!shouldRunTest("Realtime safety"))
+		return;
+
+	FunctionData leaf, helper, entry;
+	leaf.id = NamespacedIdentifier("restricted");
+	leaf.initialiseRealtimeSafety();
+	helper.initialiseRealtimeSafety();
+	entry.initialiseRealtimeSafety();
+	auto copy = helper;
+	leaf.realtimeSafety->addCaller(*copy.realtimeSafety, "helper");
+	helper.realtimeSafety->addCaller(*entry.realtimeSafety, "entry");
+	entry.realtimeSafety->addCaller(*helper.realtimeSafety, "helper");
+	{
+		FunctionData temporary;
+		temporary.initialiseRealtimeSafety();
+		leaf.realtimeSafety->addCaller(*temporary.realtimeSafety, "expired");
+	}
+	expect(entry.isRealtimeSafe());
+	leaf.markRealtimeUnsafe();
+	expect(!copy.isRealtimeSafe() && !helper.isRealtimeSafe());
+	expectEquals(entry.realtimeSafety->getUnsafePath(), String("entry -> helper -> restricted"));
+	copy.initialiseRealtimeSafety();
+	expect(copy.isRealtimeSafe());
+	helper.realtimeSafety->addCaller(*copy.realtimeSafety, "late");
+	expectEquals(copy.realtimeSafety->getUnsafePath(), String("late -> helper -> restricted"));
+
+	/** Setup: Register a harmless native function with an explicit restriction.
+	 *  Scenario: Compile direct, shared and indirect calls with and without optimisation.
+	 *  Expected: Compilation succeeds, but only callers of the restricted overload are unsafe.
+	 */
+	struct Host : JitCallableObject
+	{
+		Host() : JitCallableObject(NamespacedIdentifier("HiseScript")) {}
+		static void restricted(void*, double) {}
+
+		void registerAllObjectFunctions(GlobalScope*) override
+		{
+			auto f = createMemberFunction(Types::ID::Void, "restricted", { Types::ID::Double });
+			f->returnType = TypeInfo(Types::ID::Void, false, false, true);
+			f->function = (void*)restricted;
+			f->markRealtimeUnsafe();
+			addFunction(f);
+		}
+	};
+
+	for (bool optimise : { false, true })
+	{
+		GlobalScope scope;
+		scope.clearOptimizations();
+		if (optimise)
+		{
+			for (const auto& pass : OptimizationIds::Helpers::getAllIds())
+				scope.addOptimization(pass);
+		}
+
+		scope.registerObjectFunction(new Host());
+		Compiler compiler(scope);
+		Types::LibraryBuilderBase::List libraries;
+		libraries.add(new Types::WrapLibraryBuilder(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+		auto object = compiler.compileJitObject(R"(
+			#include <wrap>
+			struct Meter
+			{
+				int count = 0;
+				void process(ProcessDataDyn& data) { HiseScript.restricted(1.0); }
+			};
+			wrap::fft_analyser<Meter> analyser;
+			void rootHelper() { HiseScript.restricted(2.0); }
+			template <typename T> struct Wrapper
+			{
+				int value = 0;
+				void work(int x) { HiseScript.restricted((double)x); }
+				void work(float x) { value = (int)x; }
+				void run(T x) { work(x); }
+			};
+			struct Probe
+			{
+				int value = 0;
+				void choose(int x) { HiseScript.restricted((double)x); }
+				void choose(float x) { value = (int)x; }
+				void direct() { choose(1); }
+				void indirect() { direct(); }
+				void shared() { direct(); }
+				void clean() { choose(1.0f); }
+				void unreachable() { if (false) direct(); }
+				int predicate() { direct(); return 1; }
+				int shortCircuit() { return 0 && predicate(); }
+				Wrapper<int> offline;
+				Wrapper<float> online;
+				void unsafeTemplate() { offline.run(1); }
+				void safeTemplate() { online.run(1.0f); }
+				template <typename T> void dispatch(T x) { choose(x); }
+				void unsafeMethod() { dispatch<int>(1); }
+				void safeMethod() { dispatch<float>(1.0f); }
+				void viaRoot() { rootHelper(); }
+				void generated(ProcessData<2>& data) { analyser.process(data); }
+			};
+			Probe probe;
+			int test(int x) { probe.indirect(); return x; }
+		)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!object)
+			continue;
+
+		auto type = compiler.getComplexType(NamespacedIdentifier("Probe"));
+		expect(type != nullptr);
+		if (type == nullptr)
+			continue;
+
+		for (auto name : { "direct", "indirect", "shared", "clean", "unreachable", "shortCircuit",
+		                   "unsafeTemplate", "safeTemplate", "unsafeMethod", "safeMethod", "viaRoot", "generated" })
+		{
+			auto f = type->getNonOverloadedFunction(Identifier(name));
+			auto label = String(name) + (optimise ? " optimised" : " plain");
+			expect(f.realtimeSafety != nullptr, label);
+			auto safe = String(name) == "clean" || String(name) == "safeTemplate" || String(name) == "safeMethod";
+			expect(f.isRealtimeSafe() == safe, label);
+			if (String(name) == "indirect" && !f.isRealtimeSafe())
+				expect(f.realtimeSafety->getUnsafePath().contains("direct:"), label);
+			if (!f.isRealtimeSafe())
+				expect(f.realtimeSafety->getUnsafePath().contains("restricted"), label);
+		}
+	}
+}
+
 void SnexComplexTests::testMirRuntimeCallback()
 {
 	/** Setup: Register a void API callback backed by an object pointer.

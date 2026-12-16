@@ -427,6 +427,10 @@ juce::Result SyntaxTreeInlineParser::flush()
 
 	f->data = d->originalFunction;
 
+	// Generated bodies are temporary. Charge their nested calls directly to the enclosing function.
+	if (auto caller = d->expression->currentScope->getParentScopeOfType<FunctionScope>())
+		f->data.realtimeSafety = caller->data.realtimeSafety;
+
 	if (f->data.returnType.isDynamic())
 	{
 		ReturnTypeInlineData rData(f->data);

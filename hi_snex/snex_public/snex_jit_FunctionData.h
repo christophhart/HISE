@@ -105,6 +105,43 @@ struct StaticFunctionPointer
 /** A wrapper around a function. */
 struct FunctionData
 {
+	/** Shared by all descriptors of one concrete function. Dependencies run from callee to caller. */
+	struct RealtimeSafety : public ReferenceCountedObject
+	{
+		using Ptr = ReferenceCountedObjectPtr<RealtimeSafety>;
+
+		/** Propagate a restriction now or when the callee's body is resolved later. */
+		void addCaller(RealtimeSafety& caller, const String& callSite);
+
+		/** Keep the first unsafe path and notify live callers once, including in cyclic graphs. */
+		void markUnsafe(const String& path);
+
+		/** Return an empty string for a safe function, otherwise its first unsafe call chain. */
+		const String& getUnsafePath() const noexcept { return unsafePath; }
+
+	private:
+		struct Caller
+		{
+			WeakReference<RealtimeSafety> target;
+			String callSite;
+		};
+
+		String unsafePath;
+		Array<Caller> callers;
+		JUCE_DECLARE_WEAK_REFERENCEABLE(RealtimeSafety);
+	};
+
+	/** Start an independent SNEX definition before publishing any descriptor copies. */
+	void initialiseRealtimeSafety() { realtimeSafety = new RealtimeSafety(); }
+
+	/** Mark a native operation as unsafe before registering it. */
+	void markRealtimeUnsafe();
+
+	/** Return whether this function has no known unsafe operations. Unannotated native calls are trusted. */
+	bool isRealtimeSafe() const { return realtimeSafety == nullptr || realtimeSafety->getUnsafePath().isEmpty(); }
+
+	RealtimeSafety::Ptr realtimeSafety;
+
 	struct DefaultParameter: public ReferenceCountedObject
 	{
 		using List = ReferenceCountedArray<DefaultParameter>;
