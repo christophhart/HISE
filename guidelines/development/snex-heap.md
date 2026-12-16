@@ -19,7 +19,15 @@ Realtime safety is a transitive function property, not a naming convention. Only
 - H6: recursive `canBeHeapElement()` returns Result with member path. Support int/float/double, fixed spans and ordinary numerical structs with methods. Require zero-equivalent defaults, no constructors/destructors, pointers, references, dynamic containers or opaque storage. Use finalised padded size and supported alignment; test mixed and SIMD layouts.
 - H7: portable native storage placement and imports, backend parity, lifetime stress, failure cleanup, and Release performance review. Portable consumers outside the JitObject guard retain their own policy.
 
+## Native storage (H4a)
+
+`snex_ArrayTypes.h` provides `Types::HeapStorage` for the compiler's type-erased owner. Native `heap<T>` retains its typed descriptor and API. Both call the same checked allocation helper. An actual resize temporarily needs space for both blocks so the old one survives failure. The runtime descriptor is non-copyable and non-movable. Its logical count and data pointer share the offsets of `dyn`; construct it in place, never treat an owning object as a mutable view.
+
+Supply `trySetSize(count, stride, alignment)` with a fixed, finalised element layout for the lifetime of the owner. The compiler-facing limit is INT_MAX bytes to keep signed offsets representable. Alignment must be a power of two up to 16 and divide the padded stride. Allocation also checks the returned address. The caller must handle false without processing as if the requested capacity existed. No SNEX syntax or callback binding is added by H4a.
+
 ## Verification
+
+`--test:snex_complex_tests --solo:heap-storage` covers typed and erased storage, invalid requests, borrowed views, the descriptor layout, aligned padded records, zeroing and repeated release/destruction. The negative-size regression was reproduced on all three native numerical types before changing the allocator.
 
 H2 implemented. `--test:snex_complex_tests --solo:realtime-safety` passed on interpreter and JIT, each with no optimisations and the full optimisation list. It checks copied descriptors, early and late propagation, cycles, expired callers, overloads, class and method specialisations, a root helper, a generated FFT analyser call, constant branches and short-circuit expressions. `--test:snex_fft_tests --solo:snex-fft-modes` also passed on both backends. These are focused results, not full suite coverage.
 

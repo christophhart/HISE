@@ -50,6 +50,7 @@ public:
 		testMirExternalFunctionObjects();
 		testRealtimeSafety();
 		testRealtimeBinding();
+		testHeapStorage();
 		testMirRuntimeCallback();
 		testMirBlockReturn();
 		testGeneratedChannelWrappers();
@@ -112,6 +113,8 @@ public:
 	void testRealtimeSafety();
 	/** Verify that only the scriptnode binding guard rejects unsafe realtime callbacks. */
 	void testRealtimeBinding();
+	/** Check the native heap descriptor, allocation semantics and padded record storage. */
+	void testHeapStorage();
 	void testMirRuntimeCallback();
 	void testMirBlockReturn();
 	void testGeneratedChannelWrappers();

@@ -1247,6 +1247,110 @@ void SnexComplexTests::testRealtimeSafety()
 	}
 }
 
+void SnexComplexTests::testHeapStorage()
+{
+	/** Setup: A typed native heap containing live samples and a borrowed view.
+	 *  Scenario: Repeat the size, reject a negative size, grow, shrink and release.
+	 *  Expected: No-op and rejected requests preserve the view. Changed sizes start zeroed.
+	 */
+	if (!shouldRunTest("Heap storage"))
+		return;
+
+	auto check = [this](auto initial)
+	{
+		using T = decltype(initial);
+		Types::heap<T> buffer;
+		expect(buffer.isEmpty() && buffer.begin() == nullptr);
+		buffer.setSize(4);
+		expectEquals(buffer.size(), 4);
+		buffer[2] = initial;
+		Types::dyn<T> view;
+		view.referTo(buffer, 2, 1);
+		buffer.setSize(4);
+		expect(view.begin() == buffer.begin() + 1 && view[1] == initial);
+		buffer.setSize(-1);
+		expect(buffer.size() == 4 && view.begin() == buffer.begin() + 1 && view[1] == initial);
+		for (auto count : { 17, 2 })
+		{
+			buffer.setSize(count);
+			expectEquals(buffer.size(), count);
+			for (auto& sample : buffer)
+			{
+				expect(sample == T{});
+				sample = initial;
+			}
+		}
+		buffer.setSize(0);
+		buffer.setSize(0);
+		expect(buffer.isEmpty() && buffer.begin() == nullptr);
+	};
+
+	check(42);
+	check(0.75f);
+	check(0.25);
+
+	/** Setup: Compiler-facing storage with a padded, SIMD-aligned 32-byte record layout.
+	 *  Scenario: Inspect descriptor bytes as the backends do, reject invalid layouts and sizes, then resize.
+	 *  Expected: Count is logical, every record is aligned and failures leave the original block intact.
+	 */
+	using Storage = Types::HeapStorage;
+	static_assert(!std::is_copy_constructible_v<Storage> && !std::is_copy_assignable_v<Storage>);
+	static_assert(!std::is_move_constructible_v<Storage> && !std::is_move_assignable_v<Storage>);
+	static_assert(sizeof(Storage) == sizeof(Types::heap<float>));
+	constexpr size_t stride = 32;
+	constexpr size_t alignment = 16;
+	for (int i = 0; i < 32; ++i)
+	{
+		Storage storage;
+		expect(storage.size_ == 0 && storage.data.get() == nullptr);
+		auto allocated = storage.trySetSize(3, stride, alignment);
+		expect(allocated);
+		if (!allocated)
+			return;
+
+		juce::uint8* ptr = nullptr;
+		memcpy(&ptr, &storage.data, sizeof(ptr));
+		expect(ptr == storage.data.get());
+		if (ptr != storage.data.get() || ptr == nullptr)
+			return;
+		expectEquals(storage.size_, 3);
+		for (int n = 0; n < storage.size_; ++n)
+			expect(reinterpret_cast<uintptr_t>(ptr + n * stride) % alignment == 0);
+
+		ptr[3 * stride - 1] = 123;
+		expect(storage.trySetSize(3, stride, alignment));
+		expect(!storage.trySetSize(-1, stride, alignment));
+		expect(!storage.trySetSize(INT_MAX, stride, alignment));
+		expect(!storage.trySetSize(2, SIZE_MAX, 1));
+		expect(!storage.trySetSize(2, 0, alignment));
+		expect(!storage.trySetSize(2, stride, 0));
+		expect(!storage.trySetSize(2, 24, 3));
+		expect(!storage.trySetSize(2, 20, alignment));
+		expect(!storage.trySetSize(2, stride, 32));
+		expect(storage.size_ == 3 && storage.data.get() == ptr && ptr[3 * stride - 1] == 123);
+
+		for (auto count : { 5, 1 })
+		{
+			auto resized = storage.trySetSize(count, stride, alignment);
+			expect(resized);
+			if (!resized)
+				return;
+
+			expectEquals(storage.size_, count);
+			auto start = storage.data.get();
+			expect(std::all_of(start, start + count * stride, [](juce::uint8 b) { return b == 0; }));
+			memset(start, 0xff, count * stride);
+		}
+
+		// Exercise both explicit release and ordinary destruction with live storage.
+		if (i % 2 == 0)
+		{
+			expect(storage.trySetSize(0, stride, alignment));
+			expect(storage.size_ == 0 && storage.data.get() == nullptr);
+		}
+	}
+}
+
 void SnexComplexTests::testRealtimeBinding()
 {
 	/** Setup: A shared restricted helper and an FFT child whose process method calls it.

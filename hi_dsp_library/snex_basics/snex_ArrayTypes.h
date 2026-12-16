@@ -789,6 +789,80 @@ template <class T> struct dyn
 };
 
 
+/** Owning dynamic array descriptor for SNEX elements without a corresponding native C++ type.
+    The compiler supplies the same finalised stride and alignment for every resize of an instance.
+    The count is in elements, not bytes. No element constructors or destructors are invoked.
+*/
+struct HeapStorage
+{
+	/** Construct an empty owner in its final location. */
+	HeapStorage() = default;
+
+	/** Check stride and alignment constraints. The allocator's actual address is checked on resize. */
+	static constexpr bool supportsLayout(size_t stride, size_t alignment) noexcept
+	{
+		return stride > 0 && stride <= INT_MAX && alignment > 0 && alignment <= 16 &&
+		       (alignment & (alignment - 1)) == 0 && stride % alignment == 0;
+	}
+
+	/** Resize off the audio thread. Failure preserves the current allocation and all borrowed views.
+	    A different size invalidates existing views and starts with zeroed storage.
+	*/
+	bool trySetSize(int count, size_t stride, size_t alignment)
+	{
+		// SNEX uses signed int byte offsets in several indexing and copy operations.
+		if (!supportsLayout(stride, alignment) || count < 0 || (size_t)count > INT_MAX / stride)
+			return false;
+
+		return resize(data, size_, count, stride, alignment);
+	}
+
+	int unused = Types::ID::Block;
+	int size_ = 0;
+	juce::HeapBlock<juce::uint8> data;
+
+private:
+	template <typename T> friend struct heap;
+
+	/** Allocate before releasing the old block. unitsPerElement is one for typed native heaps. */
+	template <typename T> static bool resize(juce::HeapBlock<T>& block, int& size, int count,
+	                                        size_t unitsPerElement, size_t alignment)
+	{
+		if (count < 0 || (size_t)count > SIZE_MAX / sizeof(T) / unitsPerElement)
+			return false;
+
+		if (count == size)
+			return true;
+
+		if (count == 0)
+			block.free();
+		else
+		{
+			juce::HeapBlock<T> next;
+			next.allocate((size_t)count * unitsPerElement, true);
+
+			if (next.get() == nullptr || reinterpret_cast<uintptr_t>(next.get()) % alignment != 0)
+				return false;
+
+			block.swapWith(next);
+		}
+
+		size = count;
+		return true;
+	}
+
+	JUCE_DECLARE_NON_COPYABLE(HeapStorage)
+};
+
+// Dynamic indexing reads the element count and pointer at the same offsets as a borrowed dyn.
+// HeapBlock must remain a standard-layout wrapper around its single pointer.
+static_assert(std::is_standard_layout_v<HeapStorage> && std::is_standard_layout_v<dyn<float>>);
+static_assert(offsetof(HeapStorage, size_) == 4 && offsetof(HeapStorage, data) == 8);
+static_assert(sizeof(HeapStorage::data) == sizeof(void*));
+static_assert(sizeof(HeapStorage) == sizeof(dyn<float>));
+static_assert(offsetof(HeapStorage, size_) == offsetof(dyn<float>, size_));
+static_assert(offsetof(HeapStorage, data) == offsetof(dyn<float>, data));
+
 template <typename T> struct heap
 {
 	static constexpr ArrayID ArrayType = Types::ArrayID::HeapType;
@@ -801,17 +875,10 @@ template <typename T> struct heap
 
 	bool isEmpty() const noexcept { return size() == 0; }
 
+	/** Resize off the audio thread. Invalid sizes and allocation failure leave the heap unchanged. */
 	void setSize(int numElements)
 	{
-		if (numElements != size())
-		{
-			if(numElements == 0)
-				data.free();
-			else
-				data.allocate(numElements, true);
-
-			size_ = numElements;
-		}
+		HeapStorage::resize(data, size_, numElements, 1, alignof(T));
 	}
 
 	T& operator[](int index)
