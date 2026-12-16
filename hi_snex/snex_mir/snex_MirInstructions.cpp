@@ -646,6 +646,30 @@ struct InstructionParsers
 		return Result::ok();
 	}
 
+	static Result Negation(State* state_)
+	{
+		auto& state = *state_;
+		state.processChildTree(0);
+
+		const auto type = state.registerManager.getTypeForChild(0);
+		TextLine line(&state);
+
+		switch (type)
+		{
+		case MIR_T_I64: line.instruction = "neg"; break;
+		case MIR_T_F:   line.instruction = "fneg"; break;
+		case MIR_T_D:   line.instruction = "dneg"; break;
+		default:        return Result::fail("Negation requires a numeric operand");
+		}
+
+		line.addAnonymousReg(type, RegisterType::Value);
+		line.addSelfAsValueOperand();
+		line.addChildAsValueOperand(0);
+		line.flush();
+
+		return Result::ok();
+	}
+
 	static Result LogicalNot(State* state_)
 	{
 		auto& state = *state_;

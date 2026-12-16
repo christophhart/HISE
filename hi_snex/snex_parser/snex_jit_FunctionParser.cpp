@@ -289,7 +289,7 @@ snex::jit::BlockParser::StatementPtr CodeParser::parseWhileLoop()
 
 	match(JitTokens::openParen);
 
-	ExprPtr cond = parseBool();
+	ExprPtr cond = parseExpression();
 
 	match(JitTokens::closeParen);
 
@@ -303,7 +303,7 @@ snex::jit::BlockParser::StatementPtr CodeParser::parseIfStatement()
 	auto loc = matchAndReturnLocation(JitTokens::if_);
 	match(JitTokens::openParen);
 
-	ExprPtr cond = parseBool();
+	ExprPtr cond = parseExpression();
 
 	match(JitTokens::closeParen);
 

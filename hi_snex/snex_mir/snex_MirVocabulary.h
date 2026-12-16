@@ -48,6 +48,7 @@
 	X(TernaryOp)                                                                                                       \
 	X(IfStatement)                                                                                                     \
 	X(LogicalNot)                                                                                                      \
+	X(Negation)                                                                                                        \
 	X(WhileLoop)                                                                                                       \
 	X(Increment)                                                                                                       \
 	X(StatementBlock)                                                                                                  \

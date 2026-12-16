@@ -263,11 +263,11 @@ public:
 	ExprPtr createBinaryNode(ExprPtr l, ExprPtr r, std::pair<ParserHelpers::CodeLocation, TokenType> op);
 	virtual ExprPtr parseExpression();
 	ExprPtr parseTernaryOperator();
-	ExprPtr parseBool();
-	ExprPtr parseLogicOperation();
-	ExprPtr parseComparation();
+	ExprPtr parseLogicalOr();
+	ExprPtr parseLogicalAnd();
+	ExprPtr parseEquality();
+	ExprPtr parseRelational();
 	ExprPtr parseSum();
-	ExprPtr parseDifference();
 	ExprPtr parseProduct();
 	ExprPtr parseTerm();
 	ExprPtr parseCast(Types::ID type);

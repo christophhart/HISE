@@ -224,6 +224,38 @@ struct LogicalNot : public Expression
 	ExprPtr value;
 };
 
+struct Negation : public Expression
+{
+	SNEX_INTERPRETER_NODE(Negation, WantsNode::No);
+
+	Negation(Factory& f, const ValueTree& v) :
+		Expression(f, v),
+		value(Helpers::getChildExpression(this, 0)),
+		t(value->getTypeInfo().getType())
+	{};
+
+	VariableStorage getResult(Scope* s) override
+	{
+		auto v = value->getResult(s);
+
+		switch (t)
+		{
+		case Types::ID::Integer: return (int)v * -1;
+		case Types::ID::Float:   return (float)v * -1.0f;
+		case Types::ID::Double:  return (double)v * -1.0;
+		default:				 return throwRuntimeError("Can't negate non-numeric types");
+		}
+	}
+
+	TypeInfo getTypeInfo() const override
+	{
+		return value->getTypeInfo();
+	}
+
+	ExprPtr value;
+	const Types::ID t;
+};
+
 struct Subscript : public Expression
 {
 	SNEX_INTERPRETER_NODE(Subscript, WantsNode::No);

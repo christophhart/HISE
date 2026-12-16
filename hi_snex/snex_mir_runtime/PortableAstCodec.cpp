@@ -250,7 +250,7 @@ struct PortableAst::Wire
 		{
 			// Ordinary parsers assume their fixed operands exist. Reject truncated shapes
 			// before those parsers, without attempting program-wide semantic proofs.
-			static const StringArray unary{"Function", "LogicalNot", "Cast", "PointerAccess", "MemoryReference"};
+			static const StringArray unary{"Function", "LogicalNot", "Negation", "Cast", "PointerAccess", "MemoryReference"};
 			static const StringArray binary{"BinaryOp", "Assignment", "Comparison", "Subscript", "Dot", "IndexAccess"};
 			if (unary.contains(kind))
 				require(children == 1, "unary node shape");

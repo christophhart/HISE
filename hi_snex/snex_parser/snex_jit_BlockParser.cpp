@@ -877,7 +877,7 @@ Operations::Expression::Ptr BlockParser::parseExpression()
 
 BlockParser::ExprPtr BlockParser::parseTernaryOperator()
 {
-	ExprPtr condition = parseBool();
+	ExprPtr condition = parseLogicalOr();
 
 	if (matchIf(JitTokens::question))
 	{
@@ -891,77 +891,74 @@ BlockParser::ExprPtr BlockParser::parseTernaryOperator()
 }
 
 
-BlockParser::ExprPtr BlockParser::parseBool()
+BlockParser::ExprPtr BlockParser::parseLogicalOr()
 {
-	const bool isInverted = matchIf(JitTokens::logicalNot);
-	ExprPtr result = parseLogicOperation();
+	ExprPtr left = parseLogicalAnd();
 
-	if (!isInverted)
-		return result;
-	else
-		return new Operations::LogicalNot(location, result);
-}
-
-
-BlockParser::ExprPtr BlockParser::parseLogicOperation()
-{
-	ExprPtr left = parseComparation();
-
-
-
-	if (matchesWithoutSkip(JitTokens::logicalAnd))
+	while (currentType == JitTokens::logicalOr)
 	{
 		auto op = matchAndReturnLocationAndToken(currentType);
-		ExprPtr right = parseLogicOperation();
-		return new Operations::BinaryOp(op, left, right);
+		left = new Operations::BinaryOp(op, left, parseLogicalAnd());
 	}
-	else if (matchesWithoutSkip(JitTokens::logicalOr))
-	{
-		auto op = matchAndReturnLocationAndToken(currentType);
-		ExprPtr right = parseLogicOperation();
-		return new Operations::BinaryOp(op, left, right);
-	}
-	else
-		return left;
+
+	return left;
 }
 
-BlockParser::ExprPtr BlockParser::parseComparation()
+BlockParser::ExprPtr BlockParser::parseLogicalAnd()
+{
+	ExprPtr left = parseEquality();
+
+	while (currentType == JitTokens::logicalAnd)
+	{
+		auto op = matchAndReturnLocationAndToken(currentType);
+		left = new Operations::BinaryOp(op, left, parseEquality());
+	}
+
+	return left;
+}
+
+BlockParser::ExprPtr BlockParser::parseEquality()
+{
+	ExprPtr left = parseRelational();
+
+	while (currentType == JitTokens::equals || currentType == JitTokens::notEquals)
+	{
+		auto op = matchAndReturnLocationAndToken(currentType);
+		left = new Operations::Compare(op.first, left, parseRelational(), op.second);
+	}
+
+	return left;
+}
+
+BlockParser::ExprPtr BlockParser::parseRelational()
 {
 	ExprPtr left = parseSum();
 
-	if (currentType == JitTokens::greaterThan ||
-		currentType == JitTokens::greaterThanOrEqual ||
-		currentType == JitTokens::lessThan ||
-		currentType == JitTokens::lessThanOrEqual ||
-		currentType == JitTokens::equals ||
-		currentType == JitTokens::notEquals)
+	while (currentType == JitTokens::greaterThan || currentType == JitTokens::greaterThanOrEqual ||
+	       currentType == JitTokens::lessThan || currentType == JitTokens::lessThanOrEqual)
 	{
-		// If this is true, we are parsing a template argument 
-		// and don't want to consume the '>' token...
-		if (isParsingTemplateArgument)
-			return left;
+		// A closing angle bracket belongs to the enclosing template argument list.
+		if (isParsingTemplateArgument && currentType == JitTokens::greaterThan)
+			break;
 
 		auto op = matchAndReturnLocationAndToken(currentType);
-		ExprPtr right = parseSum();
-		return new Operations::Compare(op.first, left, right, op.second);
+		left = new Operations::Compare(op.first, left, parseSum(), op.second);
 	}
-	else
-		return left;
-}
 
+	return left;
+}
 
 BlockParser::ExprPtr BlockParser::parseSum()
 {
-	ExprPtr left(parseDifference());
+	ExprPtr left = parseProduct();
 
-	if (currentType == JitTokens::plus)
+	while (currentType == JitTokens::plus || currentType == JitTokens::minus)
 	{
 		auto op = matchAndReturnLocationAndToken(currentType);
-		ExprPtr right(parseSum());
-		return createBinaryNode(left, right, op);
+		left = createBinaryNode(left, parseProduct(), op);
 	}
-	else
-		return left;
+
+	return left;
 }
 
 
@@ -982,20 +979,6 @@ BlockParser::ExprPtr BlockParser::parseProduct()
 }
 
 
-
-BlockParser::ExprPtr BlockParser::parseDifference()
-{
-	ExprPtr left(parseProduct());
-
-	if (currentType == JitTokens::minus)
-	{
-		auto op = matchAndReturnLocationAndToken(currentType);
-		ExprPtr right(parseDifference());
-		return createBinaryNode(left, right, op);
-	}
-	else
-		return left;
-}
 
 BlockParser::ExprPtr BlockParser::parseTerm()
 {
@@ -1074,9 +1057,14 @@ BlockParser::ExprPtr BlockParser::parseUnary()
 	{
 		return new Operations::Immediate(location, 0);
 	}
+	else if (matchIf(JitTokens::plus))
+	{
+		return parseTerm();
+	}
 	else if (currentType == JitTokens::logicalNot)
 	{
-		return parseBool();
+		auto op = matchAndReturnLocation(JitTokens::logicalNot);
+		return new Operations::LogicalNot(op, parseTerm());
 	}
 	else
 	{
@@ -1115,15 +1103,14 @@ BlockParser::ExprPtr BlockParser::parseFactor()
 		ExprPtr expr = parseReference();
 		return new Operations::Increment(location, expr, true, true);
 	}
-	if (matchIf(JitTokens::minus))
+	if (currentType == JitTokens::minus)
 	{
+		auto op = matchAndReturnLocation(JitTokens::minus);
+
 		if (currentType == JitTokens::literal)
 			return parseLiteral(true);
-		else
-		{
-			ExprPtr expr = parseReference();
-			return new Operations::Negation(location, expr);
-		}
+
+		return new Operations::Negation(op, parseTerm());
 	}
 	//	else return parseSymbolOrLiteral();
 	else if (currentType == JitTokens::identifier)

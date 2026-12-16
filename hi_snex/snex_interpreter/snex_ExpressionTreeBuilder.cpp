@@ -47,6 +47,7 @@ Statement::Factory::Factory()
 	registerType<nodes::Increment>();
 	registerType<nodes::Comparison>();
 	registerType<nodes::Cast>();
+	registerType<nodes::Negation>();
 	registerType<nodes::VariableReference>();
 	registerType<nodes::Assignment>();
 	registerType<nodes::ComplexTypeDefinition>();
