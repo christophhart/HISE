@@ -134,6 +134,28 @@ return b1; \
 #undef vOpBinary
 #undef vOpScalar
 
+		/** Fills dst with start + i * step. */
+		static block& vramp(block& dst, float start, float step)
+		{
+			hise::VectorMath::ramp(dst.data, start, step, dst.size());
+			return dst;
+		}
+
+		/** Replaces values below the threshold with the threshold itself. */
+		static block& vthresh(block& dst, float threshold)
+		{
+			hise::VectorMath::threshold(dst.data, threshold, dst.size());
+			return dst;
+		}
+
+		/** Replaces dst with its element-wise maximum against an equal-length block. */
+		static block& vmax(block& dst, const block& other)
+		{
+			throwIfSizeMismatch(dst, other);
+			hise::VectorMath::maximum(dst.data, other.data, dst.size());
+			return dst;
+		}
+
 		/** Returns the unnormalised sum of squares. An empty block has zero energy. */
 		static float venergy(const block& x)
 		{

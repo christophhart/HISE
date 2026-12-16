@@ -24,6 +24,9 @@ namespace vector_math_detail
 		static void squareRoot(float* dst, int size) noexcept;
 		static void addMultiply(float* dst, const float* a, const float* b, int size) noexcept;
 		static void addMultiplyScalar(float* dst, const float* a, float b, int size) noexcept;
+		static void ramp(float* dst, float start, float step, int size) noexcept;
+		static void threshold(float* dst, float floor, int size) noexcept;
+		static void maximum(float* dst, const float* other, int size) noexcept;
 		static float energy(const float* x, int size) noexcept;
 		static float dot(const float* x, const float* y, int size) noexcept;
 	};
@@ -70,7 +73,7 @@ struct VectorMath
 	{
 		ComplexToMagPhase, MagPhaseToComplex, ComplexMultiply, ComplexMultiplyConjugate,
 		ComplexNormalise, ComplexMagnitudeSquared, Atan2, Hypot, SinCos, WrapPhase,
-		Divide, SquareRoot, AddMultiply, AddMultiplyScalar, Energy, Dot
+		Divide, SquareRoot, AddMultiply, AddMultiplyScalar, Energy, Dot, Ramp, Threshold, Maximum
 	};
 
 	/** True if this build provides the requested operation and backend. */
@@ -83,7 +86,14 @@ struct VectorMath
 			return true;
 		constexpr bool multiplyAdd = O == Operation::AddMultiply || O == Operation::AddMultiplyScalar;
 		if constexpr (B == Backend::Juce)
-			return multiplyAdd;
+		{
+#if HISE_VECTOR_MATH_ACCELERATE && (!defined(JUCE_USE_VDSP_FRAMEWORK) || JUCE_USE_VDSP_FRAMEWORK)
+			// JUCE's vector/vector max already calls vDSP_vmax, unlike its scalar threshold.
+			if constexpr (O == Operation::Maximum)
+				return false;
+#endif
+			return multiplyAdd || O == Operation::Threshold || O == Operation::Maximum;
+		}
 #if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
 		if constexpr (B == Backend::VendorLibrary)
 		{
@@ -217,6 +227,27 @@ struct VectorMath
 		Impl::addMultiplyScalar(dst, a, b, size);
 	}
 
+	/** Fills dst with start + i * step, starting at index zero. */
+	template <Backend B = Backend::Best>
+	static void ramp(float* dst, float start, float step, int size) noexcept
+	{
+		vector_math_detail::RealKernels<resolveBackend<Operation::Ramp, B>()>::ramp(dst, start, step, size);
+	}
+
+	/** Clamps each value in dst to a lower bound. */
+	template <Backend B = Backend::Best>
+	static void threshold(float* dst, float floor, int size) noexcept
+	{
+		vector_math_detail::RealKernels<resolveBackend<Operation::Threshold, B>()>::threshold(dst, floor, size);
+	}
+
+	/** Keeps the greater value at each index of two equal-length planes in dst. */
+	template <Backend B = Backend::Best>
+	static void maximum(float* dst, const float* other, int size) noexcept
+	{
+		vector_math_detail::RealKernels<resolveBackend<Operation::Maximum, B>()>::maximum(dst, other, size);
+	}
+
 	/** Returns the unnormalised sum of squares, or zero for an empty plane. */
 	template <Backend B = Backend::Best>
 	static float energy(const float* x, int size) noexcept
@@ -250,9 +281,11 @@ private:
 		// i9-9900K Release: use the measured non-IPP candidates when IPP is absent.
 		if constexpr (O == Operation::ComplexToMagPhase || O == Operation::MagPhaseToComplex
 		              || O == Operation::ComplexMagnitudeSquared || O == Operation::Atan2
-		              || O == Operation::SinCos || O == Operation::Energy || O == Operation::Dot)
+		              || O == Operation::SinCos || O == Operation::Energy || O == Operation::Dot
+		              || O == Operation::Ramp)
 			return isAvailable<O, Backend::VendorLibrary>() ? Backend::VendorLibrary : Backend::XSIMD;
-		if constexpr (O == Operation::AddMultiply || O == Operation::AddMultiplyScalar)
+		if constexpr (O == Operation::AddMultiply || O == Operation::AddMultiplyScalar
+		              || O == Operation::Threshold || O == Operation::Maximum)
 			return isAvailable<O, Backend::VendorLibrary>() ? Backend::VendorLibrary : Backend::Scalar;
 		if constexpr (O == Operation::ComplexMultiply || O == Operation::ComplexMultiplyConjugate
 		              || O == Operation::ComplexNormalise || O == Operation::Hypot || O == Operation::WrapPhase)

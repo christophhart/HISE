@@ -111,6 +111,12 @@ MathFunctions::MathFunctions(bool addInlinedFunctions, ComplexType::Ptr blockTyp
 	setDescription("Add a*b to dst", { "dst", "a", "b" });
 	SNEX_VECTOR_MATH(vaddmuls);
 	setDescription("Add a*scale to dst", { "dst", "a", "scale" });
+	SNEX_VECTOR_MATH(vramp);
+	setDescription("Fill dst with start + i * step, starting at index zero", { "dst", "start", "step" });
+	SNEX_VECTOR_MATH(vthresh);
+	setDescription("Raise values below threshold to threshold in place", { "dst", "threshold" });
+	SNEX_VECTOR_MATH(vmax);
+	setDescription("Write the element-wise maximum of dst and other to dst", { "dst", "other" });
 	SNEX_VECTOR_MATH(venergy);
 	setDescription("Return the sum of squares", { "x" });
 	SNEX_VECTOR_MATH(vdot);

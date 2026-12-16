@@ -586,6 +586,112 @@ void RealKernels<B>::addMultiplyScalar(float* dst, const float* a, float b, int 
 }
 
 template <Backend B>
+void RealKernels<B>::ramp(float* dst, float start, float step, int size) noexcept
+{
+	if (size <= 0)
+		return;
+
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+#if HISE_VECTOR_MATH_ACCELERATE
+		vDSP_vramp(&start, &step, dst, 1, size);
+#else
+		ippsVectorSlope_32f(dst, size, start, step);
+#endif
+		return;
+	}
+#endif
+	int i = 0;
+
+	if constexpr (B == Backend::XSIMD)
+	{
+		// Use absolute indices rather than accumulating a rounded step across batches.
+		float indices[kBatchWidth];
+		for (int j = 0; j < kBatchWidth; ++j)
+			indices[j] = (float)j;
+
+		const auto lanes = FloatBatch::load_unaligned(indices);
+		for (; i <= size - kBatchWidth; i += kBatchWidth)
+		{
+			const auto index = FloatBatch((float)i) + lanes;
+			(FloatBatch(start) + index * FloatBatch(step)).store_unaligned(dst + i);
+		}
+	}
+
+	for (; i < size; ++i)
+		dst[i] = start + (float)i * step;
+}
+
+template <Backend B>
+void RealKernels<B>::threshold(float* dst, float floor, int size) noexcept
+{
+	if (size <= 0)
+		return;
+
+	if constexpr (B == Backend::Juce)
+		return juce::FloatVectorOperations::max(dst, dst, floor, size);
+
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+#if HISE_VECTOR_MATH_ACCELERATE
+		vDSP_vthr(dst, 1, &floor, dst, 1, size);
+#else
+		ippsThreshold_LT_32f_I(dst, size, floor);
+#endif
+		return;
+	}
+#endif
+	int i = 0;
+
+	if constexpr (B == Backend::XSIMD)
+	{
+		const FloatBatch bound(floor);
+		for (; i <= size - kBatchWidth; i += kBatchWidth)
+			xsimd::max(FloatBatch::load_unaligned(dst + i), bound).store_unaligned(dst + i);
+	}
+
+	for (; i < size; ++i)
+		dst[i] = juce::jmax(dst[i], floor);
+}
+
+template <Backend B>
+void RealKernels<B>::maximum(float* dst, const float* other, int size) noexcept
+{
+	if (size <= 0 || dst == other)
+		return;
+
+	if constexpr (B == Backend::Juce)
+		return juce::FloatVectorOperations::max(dst, dst, other, size);
+
+#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
+	if constexpr (B == Backend::VendorLibrary)
+	{
+#if HISE_VECTOR_MATH_ACCELERATE
+		vDSP_vmax(dst, 1, other, 1, dst, 1, size);
+#else
+		ippsMaxEvery_32f_I(other, dst, size);
+#endif
+		return;
+	}
+#endif
+	int i = 0;
+
+	if constexpr (B == Backend::XSIMD)
+	{
+		for (; i <= size - kBatchWidth; i += kBatchWidth)
+		{
+			const auto a = FloatBatch::load_unaligned(dst + i);
+			xsimd::max(a, FloatBatch::load_unaligned(other + i)).store_unaligned(dst + i);
+		}
+	}
+
+	for (; i < size; ++i)
+		dst[i] = juce::jmax(dst[i], other[i]);
+}
+
+template <Backend B>
 static inline float sumProducts(const float* x, const float* y, int size) noexcept
 {
 	double sum = 0.0;
@@ -654,6 +760,8 @@ float RealKernels<B>::dot(const float* x, const float* y, int size) noexcept
 
 template void RealKernels<Backend::Juce>::addMultiply(float*, const float*, const float*, int) noexcept;
 template void RealKernels<Backend::Juce>::addMultiplyScalar(float*, const float*, float, int) noexcept;
+template void RealKernels<Backend::Juce>::threshold(float*, float, int) noexcept;
+template void RealKernels<Backend::Juce>::maximum(float*, const float*, int) noexcept;
 template struct RealKernels<Backend::Scalar>;
 template struct RealKernels<Backend::XSIMD>;
 #if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP

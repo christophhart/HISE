@@ -48,6 +48,9 @@ void SnexFFTTest::testSnexVectorMath()
 		VECTOR_CASE(vsqrt, x),
 		VECTOR_CASE(vaddmul, x, a, b),
 		VECTOR_CASE(vaddmuls, x, a, -0.75f),
+		VECTOR_CASE(vramp, x, 1.0f, -0.125f),
+		VECTOR_CASE(vthresh, x, 2.5f),
+		VECTOR_CASE(vmax, y, a),
 		{ "venergy", "return Math.venergy(x);",
 			[](block& x, block&, block&, block&) { return hmath::venergy(x); } },
 		{ "vdot", "return Math.vdot(a, b);",
@@ -1493,6 +1496,28 @@ void SnexFFTTest::testRealMath()
 				for (int c = 0; c < 3; ++c)
 					expect(data.getSample(c, 0) == 123.0f && data.getSample(c, n + 1) == -123.0f, context);
 			};
+			if constexpr (Math::isAvailable<Op::Ramp, backend>())
+			{
+				for (float step : { -0.125f, 0.0f, 0.25f })
+				{
+					Math::ramp<backend>(x, 1.5f, step, n);
+					verify("vramp", [&](int i) { return x[i] == 1.5f + i * step; });
+				}
+			}
+			if constexpr (Math::isAvailable<Op::Threshold, backend>())
+			{
+				std::copy(a.begin(), a.end(), x);
+				Math::threshold<backend>(x, -0.25f, n);
+				verify("vthresh", [&](int i) { return x[i] == juce::jmax(a[i], -0.25f); });
+			}
+			if constexpr (Math::isAvailable<Op::Maximum, backend>())
+			{
+				std::copy(a.begin(), a.end(), x);
+				std::copy(b.begin(), b.end(), y);
+				Math::maximum<backend>(x, y, n);
+				Math::maximum<backend>(x, x, n);
+				verify("vmax", [&](int i) { return x[i] == juce::jmax(a[i], b[i]) && y[i] == b[i]; });
+			}
 			if constexpr (Math::isAvailable<Op::Atan2, backend>())
 			{
 				std::copy(a.begin(), a.end(), x);
@@ -1637,6 +1662,18 @@ void SnexFFTTest::testRealMath()
 	expect(&hmath::vaddmuls(x, y, 0.5f) == &x && x[0] == -2.0f);
 	block pair(values, 2);
 	expect(hmath::venergy(pair) == 8.0f && hmath::vdot(y, z) == -6.0f);
+	expect(&hmath::vramp(pair, -1.0f, 2.0f) == &pair && x[0] == -1.0f && y[0] == 1.0f);
+	expect(&hmath::vthresh(pair, 0.5f) == &pair && x[0] == 0.5f && y[0] == 1.0f);
+	expect(&hmath::vmax(x, y) == &x && x[0] == 1.0f);
+	try
+	{
+		hmath::vmax(pair, x);
+		expect(false, "vmax accepted unequal lengths");
+	}
+	catch (const juce::String& error)
+	{
+		expect(error == "Size mismatch");
+	}
 	try
 	{
 		hmath::vdot(pair, x);
@@ -1753,6 +1790,12 @@ void SnexFFTTest::profileVectorMath()
 							Math::addMultiply<backend>(x + i, y + i, y + total + i, n);
 						else if constexpr (op == Op::AddMultiplyScalar)
 							Math::addMultiplyScalar<backend>(x + i, y + i, 0.75f, n);
+						else if constexpr (op == Op::Ramp)
+							Math::ramp<backend>(x + i, -0.5f, 0.01f, n);
+						else if constexpr (op == Op::Threshold)
+							Math::threshold<backend>(x + i, 0.1f, n);
+						else if constexpr (op == Op::Maximum)
+							Math::maximum<backend>(x + i, y + i, n);
 						else if constexpr (op == Op::Energy)
 							results[frame] = Math::energy<backend>(x + i, n);
 						else if constexpr (op == Op::Dot)
@@ -1817,6 +1860,9 @@ void SnexFFTTest::profileVectorMath()
 		profile(std::integral_constant<Op, Op::SquareRoot> {}, "vsqrt");
 		profile(std::integral_constant<Op, Op::AddMultiply> {}, "vaddmul");
 		profile(std::integral_constant<Op, Op::AddMultiplyScalar> {}, "vaddmuls");
+		profile(std::integral_constant<Op, Op::Ramp> {}, "vramp");
+		profile(std::integral_constant<Op, Op::Threshold> {}, "vthresh");
+		profile(std::integral_constant<Op, Op::Maximum> {}, "vmax");
 		profile(std::integral_constant<Op, Op::Energy> {}, "venergy");
 		profile(std::integral_constant<Op, Op::Dot> {}, "vdot");
 	}
