@@ -36,17 +36,20 @@ namespace hise
 {
 using namespace juce;
 
-/** A heenumlper class to validate a JSON object against a predefined scheme.
+/** A helper class to validate a JSON object against a predefined scheme.
 
 You define a scheme with nested ids, expected types and default values, then assign a juce::var
 that is validated against the scheme. If validation succeeds, you can use the overloaded []-operators or native type overloads
 (or special methods toString(), / getBuffer() for String & Buffer objects) to get the actual values. Supports:
 
-- data types: int, double, enum, String, Array, Signal, JSON
+- data types: int, double, enum, String, Array, Signal, JSON, function, void (return only)
 - optional fields
 - default values
 
-Arrays require that their elements follow a fixed scheme so mixed-type child elements is not supported.
+Array[JSON] requires one JSON child describing every element. Signal accepts a VariantBuffer or a numeric array.
+A function's first child describes the return value. Subsequent children are positional arguments, with optional
+arguments last. Register native implementations with setCallback() and registerAsMethod(). Functions supplied by
+Javascript need no native implementation. Use wasOk() to check validation, not a cast to the stored value.
 
 Usage:
 
@@ -85,11 +88,14 @@ struct ValidatedJSON
 		enum class ErrorType
 		{
 			OK = 0,
+			InvalidFunctionAssignment,
 			Uninitialised,
 			MissingProperty,
+			MissingFunctionArgs,
 			UnregisteredProperty,
 			InvalidValue,
-			TypeMismatch
+			TypeMismatch,
+			FunctionArgsValidation
 		};
 
 		static Error ok();
@@ -123,13 +129,15 @@ struct ValidatedJSON
 		enum class DataType
 		{
 			Unknown,
+			Void,
 			Integer,
 			Double,
 			String,
 			Enum,
 			Array,
 			Signal,
-			Nested
+			Nested,
+			Function
 		};
 
 		struct FormattingOptions
@@ -141,6 +149,8 @@ struct ValidatedJSON
 
 			int intendLevel = 0;
 			bool printComments = true;
+			bool jsFunctionSyntax = true;
+			String className;
 			std::vector<DataType> elementTypes = { DataType::Nested };
 		};
 
@@ -153,6 +163,7 @@ struct ValidatedJSON
 		void parseType(String typeValue, bool parseElementType);
 
 		Error evaluate(const var& value);
+		void clearEvaluation();
 		NamedValueSet& getProperties() const;
 		Array<var>& getArray() const;
 		static Error checkIfType(const String& parent, const std::vector<DataType>& expected, DataType valueType);
@@ -165,6 +176,8 @@ struct ValidatedJSON
 		bool matchesType(DataType t) const;
 		bool matchesElementType(DataType t) const;
 
+		String getQuotedId() const { return id.toString().quoted('`'); }
+
 		Identifier id;
 		var defaultValue;
 
@@ -175,7 +188,7 @@ struct ValidatedJSON
 		std::vector<DataType> allowedElementTypes;
 		String elementTypeString;
 		StringArray options;
-		bool optional;
+		bool optional = false;
 		List children;
 		var evaluatedValue;
 	};
@@ -186,9 +199,26 @@ struct ValidatedJSON
 	ValidatedJSON(MetadataItem::InitList&& initValues);
 	ValidatedJSON& operator=(const var& value);
 
+	/** Use this to register the metadata scheme as callback. */
+	bool registerAsMethod(DynamicObject* obj)
+	{
+		if (obj != nullptr && isValidFunction() && data->defaultValue.getNativeFunction())
+		{
+			obj->setMethod(data->id, CallWrapper(data));
+			return true;
+		}
+
+		return false;
+	}
+
+	static String createApiDocs(const Identifier& classId, DynamicObject* obj);
+
 	Result evaluate(const NamedValueSet& rootObject);
 
-	operator bool() const { return r.wasOk() && data != nullptr; }
+	/** Releases values retained during evaluation without changing defaults or native callbacks. */
+	void clearEvaluation();
+
+	bool wasOk() const { return r.wasOk() && data != nullptr; }
 
 	Identifier getRootId() const;
 	Result getResult() const;
@@ -199,12 +229,21 @@ struct ValidatedJSON
 	String toString() const;
 	VariantBuffer::Ptr getBuffer() const;
 
+	/** Returns the stored value without implicit conversion, or void for an unknown property. */
+	const var& getVarValue() const
+	{
+		static const var missing;
+		if (data == nullptr)
+			return missing;
+		return evaluated ? data->evaluatedValue : data->defaultValue;
+	}
+
 	template <typename T> explicit operator T() const
 	{
 		if (data == nullptr)
 			return T();
 
-		const auto& v = evaluated ? data->evaluatedValue : data->defaultValue;
+		const auto& v = getVarValue();
 
 		if constexpr (std::is_same<T, var>())
 			return v;
@@ -224,6 +263,9 @@ struct ValidatedJSON
 
 	ValidatedJSON operator[](const Identifier& id) const
 	{
+		if (data == nullptr)
+			return *this;
+
 		jassert(data->matchesType(MetadataItem::DataType::Nested));
 
 		for (auto& c : data->children)
@@ -250,7 +292,7 @@ struct ValidatedJSON
 		jassert(evaluated || data->defaultValue.isArray());
 		jassert(data->matchesType(MetadataItem::DataType::Array));
 
-		const auto& v = evaluated ? data->evaluatedValue : data->defaultValue;
+		const auto& v = getVarValue();
 
 		if (isPositiveAndBelow(index, v.size()))
 		{
@@ -280,12 +322,38 @@ struct ValidatedJSON
 
 	ValidatedJSON addProperty(MetadataItem::InitList&& initList);
 
+	/** Defines the first child of a function. Use type "void" for no result. */
+	ValidatedJSON setReturnType(MetadataItem::InitList&& initList);
+
+	/** Appends one positional argument after the return type. */
+	ValidatedJSON addArgs(MetadataItem::InitList&& initList);
+
+	/** Binds a native implementation without changing the function signature. */
+	void setCallback(const var::NativeFunction& f)
+	{
+		jassert(data->matchesType(MetadataItem::DataType::Function));
+		data->defaultValue = f;
+	}
+
 private:
+	String getSignature() const;
+	bool isValidFunction() const;
+
+	struct CallWrapper
+	{
+		CallWrapper(MetadataItem::Ptr data_) :
+			data(data_)
+		{};
+
+		var operator()(const var::NativeFunctionArgs& args);
+
+		MetadataItem::Ptr data;
+	};
+
+	var callWithValidation(const var::NativeFunctionArgs& args);
 
 	bool evaluated = false;
 	Error r;
 	MetadataItem::Ptr data;
 };
-
-
-}
+} // namespace hise
