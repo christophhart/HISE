@@ -567,28 +567,19 @@ void Preprocessor::findRuntimeMethodCalls(TextBlock& b)
 	{
 		if (p.matchesWithoutSkip(JitTokens::identifier))
 		{
-			SnexCallableObjectBase::RuntimeCallable lookFor;
-			lookFor.classId = p.parseIdentifier();
-
-			if (p.matchIf(JitTokens::dot))
+			const auto classId = p.parseIdentifier();
+			if (p.matchIf(JitTokens::dot) && p.matchesWithoutSkip(JitTokens::identifier))
 			{
-				if (p.matchesWithoutSkip(JitTokens::identifier))
-				{
-					lookFor.methodName = p.parseIdentifier();
-
-					for (auto& f : availableRuntimeMethods)
-					{
-						if (lookFor == f)
-						{
-							usedRuntimeMethods.push_back(f);
-							break;
-						}
-					}
-				}
+				const auto method = p.parseIdentifier();
+				// Only the compiler can resolve signatures. Keep each candidate once.
+				for (const auto& f : availableRuntimeMethods)
+					if (f.classId == classId && f.methodName == method &&
+					    std::find(usedRuntimeMethods.begin(), usedRuntimeMethods.end(), f) == usedRuntimeMethods.end())
+						usedRuntimeMethods.push_back(f);
 			}
 		}
-
-		p.skip();
+		else
+			p.skip();
 	}
 }
 

@@ -121,7 +121,8 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 		runtimeCallables = pp.getUsedRuntimeMethods();
 	}
 
-	gs.addRuntimeCallables(runtimeCallables);
+	// The scope borrows these classes during compilation and portable export.
+	auto callableClasses = gs.addRuntimeCallables(runtimeCallables);
 
 	Compiler c(gs);
 

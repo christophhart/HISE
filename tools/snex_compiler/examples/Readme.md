@@ -19,6 +19,8 @@ sample within 0.00001 absolute error. Use block processing, not `--block-size:1`
 ```sh
 python tools/snex_compiler/buildandtest.py --test:TransportPlayer --backend:debug --optimizations:O0
 python tools/snex_compiler/buildandtest.py --test:TransportPlayer --backend:jit --optimizations:O3 --block-size:fruity-loops --seed:42
+snex_compiler process --input:tools/snex_compiler/examples/fft/TransportPlayer.snex --backend:snob --optimizations:O0 --block-size:64
+snex_compiler process --input:tools/snex_compiler/examples/fft/TransportPlayer.snex --backend:snob --optimizations:O3 --block-size:fruity-loops --seed:42
 ```
 
 `fft/TransportPlayer.js` supplies a 1024-sample stereo source at 48 kHz. The left channel contains DC, a
@@ -28,18 +30,30 @@ The Javascript reference uses absolute sample positions, not the simulator's cal
 
 | Host sample | Action |
 |---:|---|
-| 0 | Start at source sample zero |
+| 0 | Start at source centre zero at half speed (input hop 32) |
 | 173 | Seek to 413 with pending overlap |
 | 339 | Retrigger from zero with MIDI note-on |
-| 501 | Enable looping and seek to 967, crossing the forward seam |
+| 501 | Enable looping and seek to 967 at double speed, crossing the forward seam |
 | 865 | Seek to 91 and reverse across the start of the loop |
 | 1221 | Freeze at 277 |
 | 1581 | Resume one-shot playback at 759, then check 64 samples of silence |
 
-Reverse and freeze describe analysis window origins, not reversed or held individual samples. At O0 the probe
-checks frame indices, child reset, signed input and output deltas, unwrapped positions, FFT dimensions and
-normalised magnitudes and phase at each restart. O3 must strip all probe calls but produce the same audio.
-Expect 26 passing assertions at O0 and four at O3.
+The position selects the window centre. Reverse and freeze move or hold that centre, not individual samples.
+At O0 the probe checks the audible cursor, frame indices, child reset, signed deltas, unwrapped origins,
+FFT dimensions and normalised magnitudes and phase. Expect 27 passing assertions at O0 and five at O3
+on JIT and SNOB, where the probes are stripped. The SNOB runs also check that the source exporter resolves
+JavaScript probe signatures before compilation.
+
+## Centre grid and portable playback
+
+```sh
+snex_compiler process --input:tools/snex_compiler/examples/fft/CentreGrid.snex --backend:snob --optimizations:O3 --block-size:248
+```
+
+Run `CentreGrid` with `debug`, `jit` or `snob`. The synthetic left channel checks unity impulses from sample
+zero with a 96-sample hop and a 64-sample first span. The right channel changes gain every callback. A note
+restarts both at source centre 14001 with signed steps -32.5 and 95.5. The reference checks overlapping
+windows independently of host block sizes, including the short final block.
 
 ## Callback profiling
 

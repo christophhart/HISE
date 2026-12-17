@@ -2024,6 +2024,95 @@ void SnexFFTTest::testExternalFile()
 	check(202, 64);
 }
 
+/** Setup: Stereo impulses and a child counting every callback since reset.
+ *  Scenario: Seek, change resolution and run independent signed clocks in irregular blocks.
+ *  Expected: Exact rounded origins and deltas, no extra callbacks, continuous cursor and unity audio.
+ */
+void SnexFFTTest::testCentreGrid()
+{
+	if (!shouldRunTest("centre-grid"))
+		return;
+
+	struct Probe
+	{
+		int k = 0, calls = 0;
+		double anchor = 0, hin = 0, hout = 0;
+		bool valid = true;
+		void reset() { calls = 0; }
+		void setFFTInfo(const Types::FFTInfo& f)
+		{
+			const int c = f.fftSize / 2;
+			valid &= f.frameIndex == calls;
+			valid &= f.inputPosition == anchor + std::round(k * hin) - c;
+			valid &= f.outputPosition == std::round(k * hout) - c;
+			valid &= f.inputDelta == (calls ? std::round(k * hin) - std::round((k - 1) * hin) : 0.0);
+			valid &= f.outputDelta == (calls ? std::round(k * hout) - std::round((k - 1) * hout) : 0.0);
+		}
+		void process(Types::ProcessDataDyn&) { ++k; ++calls; }
+	};
+
+	using Player = scriptnode::wrap::fft_player<FFTTestNode<Probe>>;
+	hise::MultiChannelAudioBuffer source;
+	juce::AudioBuffer<float> audio(2, 32768), out(2, 257);
+	audio.clear();
+	for (int i : { 0, 10000, 32766 })
+	{
+		audio.setSample(0, i, 0.75f);
+		audio.setSample(1, i, -0.5f);
+	}
+	source.loadBuffer(audio, 48000.0, {});
+	Player player;
+	{
+		hise::SimpleReadWriteLock::ScopedWriteLock write(source.getDataLock());
+		player.setExternalData(ExternalData(&source, 0), 0);
+	}
+	player.setFFTSize(Player::FFTSize::S256);
+	player.prepare({ 48000.0, 257, 2 });
+	auto& probe = player.getWrappedObject();
+	auto run = [&](int anchor, double hin, double hout, int length)
+	{
+		const int c = player.getFFTSize() / 2;
+		probe.anchor = anchor;
+		probe.hin = hin;
+		probe.hout = hout;
+		probe.k = 0;
+		while (std::round((probe.k - 1) * hout) > -c)
+			--probe.k;
+		player.setPosition((anchor + 0.25) / 32768.0);
+		player.setInputHopSize(hin / player.getHopSize());
+		player.setOutputHopSize(hout / player.getHopSize());
+		expectEquals(player.getPosition(), anchor / 32768.0);
+		bool identity = true;
+		int t = 0;
+		while (t < length)
+		{
+			const int n = juce::jmin(length - t, t == 0 ? 1 : 257);
+			Types::ProcessData<2> data(out.getArrayOfWritePointers(), n);
+			player.process(data);
+			if (hin == hout)
+				for (int ch = 0; ch < 2; ++ch)
+					for (int i = 0; i < n; ++i)
+						identity &= std::abs(out.getSample(ch, i) - audio.getSample(ch, anchor + t + i)) < 1.0e-5f;
+			t += n;
+			expect(std::round(probe.k * hout) - c >= t && std::round((probe.k - 1) * hout) - c < t);
+			const double cursor = juce::jlimit(0.0, 1.0, (anchor + t * hin / hout) / 32768.0);
+			expectWithinAbsoluteError<double>(player.getPosition(), cursor, 1.0e-12);
+		}
+		expect(probe.valid);
+		expect(identity);
+	};
+	run(0, 32, 64, 257);
+	for (double hin : { 32.0, 64.0, 128.0, 0.0, -64.0 })
+		run(10000, hin, 64, 1027);
+	run(0, 96, 96, 32768);
+	run(10000, -32.5, 95.5, 24577);
+	run(10000, 31.7, 63.25, 32771);
+	player.reset();
+	player.setFFTSize(Player::FFTSize::S2048);
+	run(10000, 512, 512, 2053);
+	run(10000, 0, 512, 2053);
+}
+
 /** Setup: A 64-point rectangular window over a ramp with a 16-sample nominal hop.
  *  Scenario: Play fractional, frozen and reverse origins, seeking between runs and editing mid-hop.
  *  Expected: Frame deltas follow rounded absolute origins, DC follows the source and cursor timing is stable.
@@ -2042,12 +2131,12 @@ void SnexFFTTest::testInputHops()
 		void process(Types::ProcessDataDyn& data)
 		{
 			const double output = (info.frameIndex - 3) * 16.0;
-			// The final run freezes after 64 full blocks and one more hop.
+			// The next origin takes the edit; its centre is 32 samples later.
 			const auto expected = [&](double t)
 			{
 				if (factor == 1.25)
 					t = juce::jmin(t, 64.0 * 257.0 + 16.0);
-				return std::round(32768.0 + t * factor);
+				return 32768.0 + std::round((t + 32.0) * factor) - 32.0;
 			};
 			const double origin = expected(output);
 			const double previous = expected(output - 16.0);
@@ -2097,7 +2186,9 @@ void SnexFFTTest::testInputHops()
 	node.setInputHopSize(0.0);
 	render(15);
 	expectEquals(node.getPosition(), start + 15.0 * 1.25 / 65536.0);
+	render(32);
 	const auto frozen = node.getPosition();
+	expectEquals(frozen, start + 47.0 * 1.25 / 65536.0);
 	render(257);
 	expectEquals(node.getPosition(), frozen);
 	expectEquals(probe.info.inputDelta, 0.0);
@@ -2282,9 +2373,11 @@ void SnexFFTTest::testLoopPlayback()
 	player.setOverlap(0.0);
 	player.setInputHopSize(-1.0);
 	player.setPosition(4.0 / 16.0);
-	check(4, 64, 3, 8);
+	check(4, 32, 3, 8); // Only the second half of the first frame is audible.
+	check(3, 32, 3, 8);
 	expectEquals(player.getPosition(), 5.0 / 16.0);
-	check(5, 64, 3, 8);
+	check(5, 32, 3, 8);
+	check(4, 64, 3, 8);
 	expectEquals(frame.inputDelta, -64.0);
 	player.setInputHopSize(1.0);
 	player.getCurrentSample().setLoopRange({});
@@ -2369,11 +2462,12 @@ void SnexFFTTest::testSourceRate()
 		player.setOverlap(0.0);
 		player.setInputHopSize(-0.5);
 		player.setPosition(193.0 / 512.0);
-		check(0, 64);
-		check(-32, 64);
+		check(0, 32);
+		expectEquals(frame.inputPosition, std::round(193.0 / ratio) - 32.0);
+		check(-64, 64);
 		player.setInputHopSize(0.0);
-		check(-64, 64);
-		check(-64, 64);
+		check(-96, 64);
+		check(-96, 64);
 		expectEquals(frame.inputDelta, 0.0);
 
 		player.getCurrentSample().sampleRate = -1.0;

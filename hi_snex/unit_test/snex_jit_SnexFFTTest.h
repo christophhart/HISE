@@ -35,6 +35,7 @@ public:
 		testAnalysis();
 		testSynthesis();
 		testExternalFile();
+		testCentreGrid();
 		testInputHops();
 		testOutputHops();
 		testLoopPlayback();
@@ -72,6 +73,7 @@ private:
 	void testAnalysis();
 	void testSynthesis();
 	void testExternalFile();
+	void testCentreGrid();
 	void testInputHops();
 	void testOutputHops();
 	void testLoopPlayback();

@@ -1,0 +1,51 @@
+#include <wrap>
+
+SNEX_NODE(CentreGrid);
+static constexpr bool isModNode() { return false; }
+static constexpr bool isPolyphonic() { return false; }
+static constexpr bool hasTail() { return false; }
+static constexpr bool isSuspendedOnSilence() { return false; }
+static constexpr bool isProcessingHiseEvent() { return true; }
+static constexpr bool isNormalisedModulation() { return false; }
+static constexpr int getFixChannelAmount() { return 2; }
+static constexpr int NumAudioFiles = 1;
+
+struct History
+{
+	SNEX_NODE(History);
+	template <int P> void setParameter(double value) {}
+	int frames = 0;
+	void reset() { frames = 0; }
+	void process(ProcessDataDyn& spectrum)
+	{
+		// Leave the left channel alone. Extra or missed callbacks change the right.
+		auto magnitude = spectrum[2];
+		float gain = (float)(1 + frames % 3) * 0.25f;
+		for (auto& bin : magnitude)
+			bin *= gain;
+		frames++;
+	}
+};
+
+using Player = wrap::fft_player<History>;
+Player player;
+void prepare(PrepareSpecs specs)
+{
+	player.setFFTSize(Player::FFTSize::S256);
+	player.setWindowType(0.0);
+	player.setInputHopSize(1.5);
+	player.setOutputHopSize(1.5);
+	player.prepare(specs);
+}
+void handleHiseEvent(HiseEvent& event)
+{
+	player.handleHiseEvent(event);
+	player.setInputHopSize(-32.5 / 64.0);
+	player.setOutputHopSize(95.5 / 64.0);
+	player.setPosition(14001.0 / 16384.0);
+}
+void setExternalData(const ExternalData& data, int index) { player.setExternalData(data, index); }
+void reset() { player.reset(); }
+void process(ProcessData<2>& audio) { player.process(audio); }
+void processFrame(span<float, 2>& frame) {}
+int handleModulation(double& value) { return 0; }

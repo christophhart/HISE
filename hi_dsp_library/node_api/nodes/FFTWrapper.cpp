@@ -235,6 +235,13 @@ void PlayerProcessor::setExternalData(const snex::ExternalData& d, int index)
 void PlayerProcessor::resetEngine(bool reconfiguring)
 {
 	Processor::resetEngine();
+	// Only a plan rebuild changes the size. Allow one segment per sample of
+	// lookahead, the current segment and a spare slot for fractional rounding.
+	if (channels != 0 && cursorCapacity != info.fftSize / 2 + 3)
+	{
+		cursorCapacity = info.fftSize / 2 + 3;
+		cursorQueue.malloc(cursorCapacity);
+	}
 	if (!reconfiguring)
 	{
 		loop = {};
@@ -503,9 +510,16 @@ int Processor::transfer(float** data, int offset, int count)
 int PlayerProcessor::transfer(float** data, int offset, int count)
 {
 	const int length = Processor::transfer(data, offset, count);
-	// Derive the audible cursor from the current hop, not the host block partition.
 	if (positionMode == PositionMode::Playback)
-		position = toSourcePosition(inputOrigin + inputClock.step * (outputHop - remaining) / outputHop);
+	{
+		// Follow the continuous centre clocks. A rate change is audible at the
+		// corresponding centre, not when its left edge enters the output ring.
+		const double time = info.outputPosition + outputHop - remaining;
+		while (cursorRead != cursorWrite && cursorQueue[cursorRead].output <= time)
+			cursorRead = (cursorRead + 1) % cursorCapacity;
+		const auto& segment = cursorQueue[(cursorRead + cursorCapacity - 1) % cursorCapacity];
+		position = sourceAnchor + (segment.input + (time - segment.output) * segment.speed) * sourceRatio;
+	}
 	return length;
 }
 
@@ -516,25 +530,28 @@ void Processor::scheduleOutputFrame()
 		return jlimit(1.0, (double)maxOutputHop, outputFactor.load() * info.hopSize);
 	};
 
+	const int centre = mode == ProcessingMode::ExternalData ? info.fftSize / 2 : 0;
 	if (info.frameIndex == 0)
 	{
-		// Count backwards from exactly zero, omitting windows which round to -N.
+		// Count back from centre zero for players, origin zero for generators.
+		const int extent = info.fftSize - centre;
 		outputClock = {};
 		outputClock.step = step();
-		primingFrames = (int)std::floor((info.fftSize - 0.5) / outputClock.step);
-		if (std::round(primingFrames * outputClock.step) >= info.fftSize)
+		primingFrames = (int)std::floor((extent - 0.5) / outputClock.step);
+		if (std::round(primingFrames * outputClock.step) >= extent)
 			--primingFrames;
 	}
 	else if (primingFrames > 0)
 		--primingFrames;
 
 	const double origin = std::round(primingFrames > 0 ? -primingFrames * outputClock.step
-	                                                  : outputClock.advance(step()));
+	                                                  : outputClock.advance(step())) - centre;
 	info.outputDelta = info.frameIndex == 0 ? 0.0 : origin - info.outputPosition;
 	info.outputPosition = origin;
+	outputHop = 0;
 	if (primingFrames == 0)
 	{
-		const int delta = (int)(std::round(outputClock.next) - origin);
+		const int delta = (int)(std::round(outputClock.next) - centre - origin);
 		jassert(delta >= 1 && delta <= maxOutputHop);
 		outputHop = jlimit(1, maxOutputHop, delta);
 	}
@@ -548,16 +565,21 @@ double PlayerProcessor::advancePlayback()
 	{
 		inputClock = {};
 		sourceAnchor = position;
-		hostAnchor = sourceRatio == 1.0 ? position : std::round(position / sourceRatio);
-		inputClock.anchor = inputClock.next = hostAnchor;
+		hostAnchor = std::round(position / sourceRatio);
+		cursorRead = cursorWrite = 0;
 		inputClock.step = inputFactor.load() * info.hopSize;
 	}
 
-	inputOrigin = primingFrames > 0 ? hostAnchor - primingFrames * inputClock.step
-	                                : inputClock.advance(inputFactor.load() * info.hopSize);
-	// Round half samples consistently on both sides of a nonzero seek point.
-	return primingFrames > 0 ? std::round(hostAnchor) - std::round(primingFrames * inputClock.step)
-	                         : std::round(inputOrigin);
+	const double displacement = primingFrames > 0 ? -primingFrames * inputClock.step
+	                                              : inputClock.advance(inputFactor.load() * info.hopSize);
+	if (primingFrames == 0)
+	{
+		const double time = outputClock.anchor + (outputClock.count - 1) * outputClock.step;
+		cursorQueue[cursorWrite] = { time, displacement, inputClock.step / outputClock.step };
+		cursorWrite = (cursorWrite + 1) % cursorCapacity;
+		jassert(cursorWrite != cursorRead);
+	}
+	return hostAnchor + std::round(displacement) - info.fftSize / 2;
 }
 
 void PlayerProcessor::beginFrame()
@@ -579,7 +601,7 @@ void PlayerProcessor::beginFrame()
 		origin = advancePlayback();
 		// A direction change after the attack stays inside the sustain loop.
 		if (!loop.isEmpty() && primingFrames == 0 && inputClock.step < 0.0
-		    && toSourcePosition(inputOrigin) >= loop.getStart())
+		    && toSourcePosition(origin + info.fftSize / 2) >= loop.getStart())
 			wrapBeforeStart = true;
 	}
 
@@ -665,7 +687,9 @@ void Processor::endFrame()
 		FloatVectorOperations::add(weights.getData() + head, weightTable.getData() + skip, first);
 		if (head > 0)
 			FloatVectorOperations::add(weights, weightTable.getData() + first, head);
-		remaining = skip > 0 ? 0 : outputHop;
+		// A centred grid need not have an origin at zero. Drain only the
+		// audible suffix of the hop straddling zero.
+		remaining = jmax(0, outputHop - skip);
 	}
 	++info.frameIndex;
 }

@@ -26,8 +26,8 @@ struct SpectralProbe
 		Probe.delta(frames, info.inputDelta, info.outputDelta);
 		frames++;
 
-		// Check the first window anchored at each audible restart, after preroll.
-		if (info.outputPosition == 0.0)
+		// Avoid zero extension when checking the half-speed attack's bins.
+		if (info.outputPosition == (info.inputDelta == 32.0 ? 128.0 : 0.0))
 		{
 			auto mag = spectrum[0];
 			auto phase = spectrum[1];
@@ -55,6 +55,10 @@ void setParameter1(double value) { player.setInputHopSize(value); }
 void setParameter2(double value) { player.setLoopEnabled(value); }
 void handleHiseEvent(HiseEvent& event) { player.handleHiseEvent(event); }
 void reset() { player.reset(); }
-void process(ProcessData<2>& audio) { player.process(audio); }
+void process(ProcessData<2>& audio)
+{
+	player.process(audio);
+	Probe.cursor(audio.getNumSamples(), player.getPosition());
+}
 void processFrame(span<float, 2>& frame) {}
 int handleModulation(double& value) { return 0; }

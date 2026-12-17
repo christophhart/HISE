@@ -237,6 +237,7 @@ protected:
 	};
 
 	int outputHop = 0, primingFrames = 0;
+	HopClock outputClock;
 	std::atomic<double> outputFactor { 1.0 };
 	juce::HeapBlock<float> analysis;
 	juce::AudioBuffer<float> input; // Host history or the player's converted source window.
@@ -256,7 +257,6 @@ private:
 	int head = 0;
 	juce::AudioBuffer<float> output;
 	juce::HeapBlock<float> synthesis, weightTable, weights;
-	HopClock outputClock;
 	float minimumWeight = 0.0f;
 	int maxOutputHop = 0;
 };
@@ -338,9 +338,11 @@ struct PlayerProcessor : public Processor, public scriptnode::data::base
 	*/
 	void setLoopEnabled(double enabled) { loopEnabled.store(enabled >= 0.5); }
 
-	/** Sets the normalised position (0 = start, 1 = end). Playback seeks on the
-		next render. Manual centres the next analysis window on the requested point
-		without resetting the child, discarding overlap or changing synthesis timing.
+	/** Sets the normalised analysis centre (0 = start, 1 = end). Playback aligns
+		this centre with output time zero on the next render. FFTInfo positions
+		remain window origins, half an FFT before the corresponding centres.
+		Manual moves the next analysis centre without resetting the child,
+		discarding overlap or changing synthesis timing.
 	*/
 	void setPosition(double value)
 	{
@@ -383,7 +385,13 @@ private:
 	PositionMode positionMode = PositionMode::Playback;
 	std::atomic<double> positionControl { 0.0 }, pendingPosition { -1.0 }, inputFactor { 1.0 };
 	HopClock inputClock;
-	double inputOrigin = 0.0;
+	// Synthesis schedules centres half a window ahead of the audible cursor.
+	struct CursorSegment
+	{
+		double output, input, speed;
+	};
+	juce::HeapBlock<CursorSegment> cursorQueue;
+	int cursorCapacity = 0, cursorRead = 0, cursorWrite = 0;
 	CurrentSample sample;
 	double position = 0.0;
 };

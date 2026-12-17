@@ -1506,7 +1506,10 @@ bool CommandLineSession::compile(MetadataProviderBase& metadata)
 	try
 	{
 		selectedBackend->finaliseRuntimeCallables();
-		return selectedBackend->getLastCompileResult().wasOk();
+		const auto result = selectedBackend->getLastCompileResult();
+		if (result.failed() && dynamic_cast<mir_runtime::PortableMirSnexObject*>(selectedBackend.get()))
+			logError(result.getErrorMessage());
+		return result.wasOk();
 
 	}
 	catch (UriError& e)

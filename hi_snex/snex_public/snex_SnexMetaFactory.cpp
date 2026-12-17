@@ -100,28 +100,14 @@ struct MultiBackendFactory::PortableMirCreator
 #if HISE_MINIMAL_SNEX_RUNTIME
 		File f(cd.getUri());
 
-		MemoryBlock mb;
+		if (f.getFileExtension() == ".snex" || f.getFileExtension() == ".h")
+			return new mir_runtime::PortableMirSnexObject(cd);
 
 		if (f.getFileExtension() == ".snob")
 		{
-			f.loadFileAsData(mb);
-		}
-		else if (f.getFileExtension() == ".snex" || f.getFileExtension() == ".h")
-		{
-			auto code = f.loadFileAsString();
-			snex::cppgen::SnexCppConverter exporter(cd, nullptr);
-			auto [ok, data] = exporter.createSnob();
-
-			if (!ok.wasOk())
-				return new mir_runtime::PortableMirSnexObject(cd, Result::fail(ok.toMessageWithLocation()));
-
-			mb = std::move(data);
-		}
-
-		if (mb.getSize() > 0)
-		{
-			auto p = new mir_runtime::PortableMirSnexObject(cd, mb);
-			return p;
+			MemoryBlock mb;
+			if (f.loadFileAsData(mb) && mb.getSize() > 0)
+				return new mir_runtime::PortableMirSnexObject(cd, mb);
 		}
 
 #endif

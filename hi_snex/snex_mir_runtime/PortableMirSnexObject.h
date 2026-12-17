@@ -41,7 +41,10 @@ struct PortableMirSnexObject : public SnexCallableObjectBase
 {
 	PortableMirSnexObject(const CreateData& cd, const MemoryBlock& mb);
 
-	PortableMirSnexObject(const CreateData& cd, const Result& compileError);
+#if HISE_INCLUDE_SNEX
+	/** Source export waits for the host to register its runtime callables. */
+	explicit PortableMirSnexObject(const CreateData& cd);
+#endif
 
 	void finaliseRuntimeCallables() override;
 

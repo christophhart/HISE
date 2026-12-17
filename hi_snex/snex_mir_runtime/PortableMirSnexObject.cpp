@@ -167,20 +167,40 @@ PortableMirSnexObject::PortableMirSnexObject(const CreateData& cd_, const Memory
 		lastCompileResult = PortableMirRuntime::validate(snobData, numChannels);
 }
 
-PortableMirSnexObject::PortableMirSnexObject(const CreateData& cd_, const Result& compileError):
-	SnexCallableObjectBase(cd_)
+#if HISE_INCLUDE_SNEX
+PortableMirSnexObject::PortableMirSnexObject(const CreateData& cd_) : SnexCallableObjectBase(cd_)
 {
-	lastCompileResult = compileError;
-	instance.setEnableDebugCalls(!cd.optimizations.contains(OptimizationIds::NoDebugCalls));
+	lastCompileResult = Result::ok();
 }
+#endif
 
 void PortableMirSnexObject::finaliseRuntimeCallables()
 {
 	if (!lastCompileResult.wasOk())
 		return;
 
+#if HISE_INCLUDE_SNEX
+	// Source needs the host signatures during name resolution, before MIR export.
+	// Already compiled artifacts only need the callable bindings at load time.
+	if (snobData.getSize() == 0)
+	{
+		cppgen::SnexCppConverter exporter(cd, nullptr);
+		exporter.setRuntimeCallables(runtimeCallables);
+		auto [result, data] = exporter.createSnob();
+		if (!result.wasOk())
+		{
+			lastCompileResult = Result::fail(result.toMessageWithLocation());
+			return;
+		}
+		snobData = std::move(data);
+	}
+#endif
+
+	instance.setEnableDebugCalls(!cd.optimizations.contains(OptimizationIds::NoDebugCalls));
 	lastCompileResult = instance.load(snobData, numChannels, runtimeCallables);
 	bumpCompileCounter();
+	if (lastCompileResult.failed())
+		return;
 
 	auto mt = instance.getMetadata();
 	jassert(mt != nullptr);
