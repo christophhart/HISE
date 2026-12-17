@@ -18,12 +18,130 @@ struct AnalysisStorageTests : public juce::UnitTest
 		Writer result;
 	};
 
+	template <int Key, int Policy, int Limit = -1, int Tail = 0> struct Measure
+	{
+		static constexpr int AnalysisIndex = Key;
+		static constexpr int ProcessingBufferSize = Limit;
+		static constexpr int AnalysisTailSize = Tail;
+		static constexpr int StoragePolicy = Policy;
+		static constexpr bool IsSegmented = false;
+		SNEX_ANALYSER_NODE(int);
+		Writer result;
+		Array<int> lengths;
+		Array<double> rates;
+		int callbacks = 0, resets = 0, failLength = -1, remaining = 0;
+		bool metadataOnly = false, clean = true;
+
+		void setExternalData(const snex::ExternalData& ed, int index)
+		{
+			++callbacks;
+			remaining = ed.numSamples;
+			rates.add(ed.sampleRate);
+			result.setExternalData(ed, index);
+			result.getData().setSize(1);
+			if (result.getData().size() != 1 || remaining == failLength)
+				return result.fail();
+
+			result.getCurrentElement() = remaining;
+			if (metadataOnly)
+				result.flushElements();
+		}
+
+		void prepare(snex::Types::PrepareSpecs ps)
+		{
+			clean &= ps.blockSize == (Limit == -1 ? remaining : Limit) && ps.sampleRate == rates.getLast();
+		}
+
+		void process(snex::Types::ProcessDataDyn& d)
+		{
+			lengths.add(d.getNumSamples());
+			clean &= d.getNumEvents() == 0;
+			for (int c = 0; c < d.getNumChannels(); ++c)
+			{
+				for (auto& sample : d[c])
+				{
+					clean &= sample == (remaining == 0 ? 0.0f : 1.0f);
+					sample = -1.0f;
+				}
+			}
+
+			if (remaining > 0 && (remaining -= d.getNumSamples()) == 0)
+				result.flushElements();
+		}
+
+		void reset()
+		{
+			++resets;
+			result.flushAnalysis();
+		}
+	};
+
+	using Prerequisite = Measure<4, Buffer::Temporary>;
+	struct Consumer : Measure<5, Buffer::Persistent>
+	{
+		scriptnode::sample_analysis::processor<Prerequisite> dependencies;
+		Prerequisite::Reader input;
+
+		void setExternalData(const snex::ExternalData& ed, int index)
+		{
+			dependencies.setExternalData(ed, index);
+			input.setExternalData(ed, index);
+			metadataOnly = true;
+			Measure::setExternalData(ed, index);
+			if (!input.isValid() || input.getData().size() != 1 || input.getData()[0] != ed.numSamples)
+				result.fail();
+		}
+	};
+
+	/** Setup: Destructive stereo, whole-file and metadata-only children sharing one processor.
+	 *  Scenario: Repeat a hit, invalidate one key and rerun over a short range.
+	 *  Expected: Exact chunking, cleared tails and selective execution without modifying the source.
+	 */
+	void testProcessor()
+	{
+		using namespace scriptnode::sample_analysis;
+		using Chunks = Measure<1, Resident, 512, 600>;
+		using Whole = Measure<2, Persistent, -1, 1000>;
+		using Meta = Measure<3, Persistent>;
+		processor<Chunks, Whole, Meta, Consumer> p;
+		auto& [chunks, whole, meta, consumer] = p.objects;
+		meta.metadataOnly = true;
+		Buffer buffer;
+		AudioSampleBuffer audio(2, 1000);
+		for (int c = 0; c < 2; ++c)
+			std::fill_n(audio.getWritePointer(c), 1000, 1.0f);
+
+		buffer.loadBuffer(audio, 48000.0);
+		const snex::ExternalData ed(&buffer, 0);
+		p.setExternalData(ed, 7);
+		expect(p.lastError == Scope::None);
+		expect(chunks.clean && chunks.lengths == Array<int>({ 512, 488, 512, 88 }));
+		expect(whole.clean && whole.lengths == Array<int>({ 1000, 1000 }));
+		expect(meta.resets == 1 && meta.lengths.isEmpty());
+		expect(buffer.getBuffer().getSample(1, 999) == 1.0f);
+		p.setExternalData(ed, 7);
+		expect(chunks.callbacks == 1 && meta.callbacks == 1 && std::get<0>(consumer.dependencies.objects).callbacks == 1);
+		{
+			SimpleReadWriteLock::ScopedWriteLock lock(buffer.getDataLock());
+			expect(!ed.hasAnalysisData(4, Prerequisite::Writer::layout));
+			expect(ed.hasAnalysisData(5, Consumer::Writer::layout));
+			ed.clearAnalysisData(3);
+		}
+		p.setExternalData(ed, 7);
+		expect(meta.callbacks == 2 && chunks.callbacks == 1);
+		buffer.setRange({ 0, 32 });
+		p.setExternalData(snex::ExternalData(&buffer, 0), 7);
+		expect(chunks.callbacks == 2 && chunks.lengths[4] == 32 && chunks.clean);
+	}
+
 	/** Setup: A host buffer and a borrowed ExternalData descriptor under the audio write lock.
 	 *  Scenario: Publish, replace, query and invalidate flat and segmented records.
 	 *  Expected: Only complete compatible entries are visible, independent of producer memory.
 	 */
 	void runTest() override
 	{
+		beginTest("Whole file, metadata, chunking, dependencies and silent tail");
+		testProcessor();
 		Buffer buffer;
 		const snex::ExternalData ed(&buffer, 0);
 		const Layout flat { 4, 4, 0 };
@@ -194,6 +312,34 @@ struct AnalysisStorageTests : public juce::UnitTest
 			expect(!outer.next() && outer.frame.error == Scope::Producer);
 		}
 		expect(buffer.getAnalysisScope() == nullptr);
+
+		beginTest("Fatal dependency failure stops XYZ without rolling back completed sources");
+		for (auto& zone : zones)
+		{
+			if (zone.data != nullptr && zone.data->buffer.getNumSamples() > 0)
+				std::fill_n(zone.data->buffer.getWritePointer(0), zone.data->buffer.getNumSamples(), 1.0f);
+		}
+		Buffer::XYZItem finalZone;
+		finalZone.data = new Buffer::SampleReference();
+		finalZone.data->buffer.setSize(1, 10);
+		std::fill_n(finalZone.data->buffer.getWritePointer(0), 10, 1.0f);
+		finalZone.data->sampleRate = 96000.0;
+		zones.add(finalZone);
+		xyz.numSamples = zones.size();
+		xyz.data = zones.begin();
+		scriptnode::sample_analysis::processor<Consumer, Measure<6, Buffer::Resident>> processor;
+		auto& [consumer, sibling] = processor.objects;
+		auto& dependency = std::get<0>(consumer.dependencies.objects);
+		dependency.failLength = 9;
+		processor.setExternalData(xyz, 0);
+		expect(processor.lastError == Scope::Producer && dependency.callbacks == 2 && sibling.callbacks == 1);
+		expect(zones.getReference(3).data->getAnalysisData()->lookup(5, Consumer::Writer::layout, result));
+		expect(!zones.getReference(5).data->getAnalysisData()->lookup(5, Consumer::Writer::layout, result));
+		expect(finalZone.data->getAnalysisData() == nullptr);
+		dependency.failLength = -1;
+		processor.setExternalData(xyz, 0);
+		expect(processor.lastError == Scope::None && dependency.callbacks == 4 && sibling.callbacks == 3);
+		expect(sibling.rates == Array<double>({ 44100.0, 48000.0, 96000.0 }));
 
 		beginTest("Audio replacement invalidates the previous cache");
 		AudioSampleBuffer audio(1, 8);

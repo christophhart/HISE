@@ -21,11 +21,11 @@ G1 and G4 are mandatory maintainer stops. Only the maintainer builds HISE and th
   - [X] Implement the analyser macro, aliases, declaration checks and innermost wrapped analyser resolution.
   - [X] Implement flat and segmented heap writers, checked cursors, discard element, `fail()` and deferred publication.
   - [X] Implement borrowed readers, valid empty results, segment lookup and stale binding cleanup.
-- [ ] A4. Native variadic processor (tests 2, 3, 5, 7, 9)
-  - [ ] Dispatch children in source-first order. Skip cache hits and nested dependencies on parent hits.
-  - [ ] Bind, prepare, reset and commit. Exit before scratch allocation on metadata-only completion.
-  - [ ] Process whole files, short chunks and exact silent tails in reusable scratch. Verify source preservation and abort paths.
-- [ ] **G2. Automated playground gate after A4.** Run native C++ tests for storage, readers and writers, processor lifecycle, XYZ routing, nested failures and retry. Proceed to A5 without a HISE build once they pass.
+- [X] A4. Native variadic processor (tests 2, 3, 5, 7, 9)
+  - [X] Dispatch children in source-first order. Skip cache hits and nested dependencies on parent hits.
+  - [X] Bind, prepare, reset and commit. Exit before scratch allocation on metadata-only completion.
+  - [X] Process whole files, short chunks and exact silent tails in reusable scratch. Verify source preservation and abort paths.
+- [X] **G2. Automated playground gate after A4.** Run native C++ tests for storage, readers and writers, processor lifecycle, XYZ routing, nested failures and retry. Proceed to A5 without a HISE build once they pass.
 - [ ] A5. SNEX heap eligibility and helper registration (tests 1, 4, 10)
   - [ ] Add `DynType::isValidHeapType<T>()` and certify native numerical records without weakening recursive validation.
   - [ ] Wire `<sample_analysis>` into library discovery and the unity build. Register policies and generic reader and writer templates.

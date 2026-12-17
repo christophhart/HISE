@@ -403,6 +403,156 @@ public:
 	ExternalData file;
 	Scope frame;
 };
+
+/** Shared offline loop for native processors and the generated SNEX callback sequence. */
+struct Pass : public Sources
+{
+	/** Select a missing result and prepare source dimensions without allocating scratch on hits. */
+	bool begin(int key, int policy, Layout type, int blockSize, int tailSize)
+	{
+		frame.detachWriter();
+		if (!ok() || file.hasAnalysisData(key, type))
+			return false;
+
+		frame.key = key;
+		frame.policy = policy;
+		frame.layout = type;
+		frame.accepting = true;
+		specs.sampleRate = file.sampleRate;
+		specs.blockSize = blockSize == -1 ? file.numSamples : blockSize;
+		specs.numChannels = file.numChannels;
+		position = 0;
+		tail = tailSize;
+		return true;
+	}
+
+	/** Stop after the first callback or nested processor failure. */
+	bool ok() const noexcept { return frame.error == Scope::None; }
+
+	/** Commit a request after reset. Return true only if the first reset still needs audio. */
+	bool commit(bool first) noexcept
+	{
+		if (ok() && frame.requested)
+		{
+			if (!file.storeAnalysisData(frame.key, frame.policy, frame.layout, frame.request))
+				frame.fail(Scope::Publication);
+		}
+		else if (ok() && first && !file.hasAnalysisData(frame.key, frame.layout))
+		{
+			// Check before JUCE rounds the sample count and computes the aggregate allocation.
+			if (specs.blockSize <= 0 || specs.blockSize > (INT_MAX - 1024) / specs.numChannels / (int)sizeof(float))
+				frame.fail(Scope::Allocation);
+			else
+			{
+				try
+				{
+					scratch.emplace(specs.numChannels, specs.blockSize);
+					return true;
+				}
+				catch (const std::bad_alloc&)
+				{
+					frame.fail(Scope::Allocation);
+				}
+			}
+		}
+
+		frame.detachWriter();
+		block.reset();
+		scratch.reset();
+		return false;
+	}
+
+	/** Copy the next real block or clear the exact remaining tail on every channel. */
+	bool nextBlock()
+	{
+		if (!ok())
+			return false;
+
+		const bool silent = position == file.numSamples;
+		const int length = jmin(specs.blockSize, silent ? tail : file.numSamples - position);
+		if (length == 0)
+			return false;
+
+		auto dst = scratch->getArrayOfWritePointers();
+		for (int c = 0; c < specs.numChannels; ++c)
+		{
+			if (silent)
+				FloatVectorOperations::clear(dst[c], length);
+			else
+				FloatVectorOperations::copy(dst[c], static_cast<float**>(file.data)[c] + position, length);
+		}
+
+		if (silent)
+			tail -= length;
+		else
+			position += length;
+
+		block.emplace(dst, length, specs.numChannels);
+		return true;
+	}
+
+	snex::Types::PrepareSpecs specs;
+	std::optional<snex::Types::ProcessDataDyn> block;
+	std::optional<AudioSampleBuffer> scratch;
+	int position = 0;
+	int tail = 0;
+};
+
+/** Execute a nonempty pack in declaration order, once per resolved source. */
+template <class... Analysers> struct processor
+{
+	static_assert(sizeof...(Analysers) != 0, "An analysis processor needs at least one analyser");
+	static_assert(((Contract<Analysers>::tail >= 0 && Contract<Analysers>::policy >= 0) && ...));
+
+	/** Run synchronously on the loading thread. A cache hit skips all child callbacks. */
+	void setExternalData(const ExternalData& ed, int index)
+	{
+		Pass pass;
+		pass.start(ed);
+		while (pass.next())
+		{
+			try
+			{
+				std::apply([&](auto&... child) { (analyse(pass, child, index), ...); }, objects);
+			}
+			catch (const std::bad_alloc&)
+			{
+				pass.frame.fail(Scope::Allocation);
+			}
+		}
+		lastError = pass.frame.error;
+	}
+
+	std::tuple<Analysers...> objects;
+	Scope::Error lastError = Scope::None;
+
+private:
+	/** Resolve the inner contract, but invoke callbacks on the outermost wrapper. */
+	template <class T> static void analyse(Pass& pass, T& child, int index)
+	{
+		using Info = Contract<T>;
+		using A = typename Info::Type;
+		if (!pass.begin(A::AnalysisIndex, Info::policy, A::Writer::layout, A::ProcessingBufferSize, Info::tail))
+			return;
+
+		child.setExternalData(pass.file, index);
+		if (pass.ok())
+			child.prepare(pass.specs);
+		if (pass.ok())
+			child.reset();
+
+		if (pass.commit(true))
+		{
+			while (pass.nextBlock())
+				child.process(*pass.block);
+
+			if (pass.ok())
+				child.reset();
+
+			pass.commit(false);
+		}
+	}
+};
 }
 
 using sample_analysis::AnalysisReader;
