@@ -2037,6 +2037,315 @@ void SnexComplexTests::testHeapElements()
 	}
 }
 
+void SnexComplexTests::testHeapPortable()
+{
+#if HISE_MINIMAL_SNEX_RUNTIME && SNEX_MIR_BACKEND
+	/** Setup: Direct, nested, repeated and compact-span owners with a nonzero neighbour.
+	 *  Scenario: Run the same resizes and transfers natively, on both compilers and after export.
+	 *  Expected: Exact parity, independent instances and no live state carried across reloads.
+	 */
+	if (!shouldRunTest("Heap portable"))
+		return;
+
+	using namespace mir_runtime;
+	const String source = R"(
+		struct Cell { int n = 0; double value = 0.0; };
+		using Bank = heap<Cell>;
+		struct Workspace { int tag = 23; Bank first; Bank second; };
+		Workspace workspace;
+		Bank scratch;
+		span<Bank, 2> pair;
+		span<Bank, 17> banks;
+		dyn<Cell> view;
+		Bank& last() { return banks[16]; }
+		int check() { return workspace.tag + scratch.size() + workspace.first.size() + workspace.second.size()
+		                     + pair[1].size() + banks[16].size(); }
+		int run(int n)
+		{
+			scratch.setSize(n);
+			workspace.first.setSize(n);
+			if (n > 0)
+			{
+				scratch[n-1].n = n + 4;
+				scratch[n-1].value = (double)n * 0.5;
+			}
+			scratch.copyTo(workspace.first);
+			workspace.second.makeCopyOf(workspace.first);
+			pair[1].makeCopyOf(workspace.second);
+			view.referTo(pair[1], n);
+			banks[16].makeCopyOf(view);
+			if (n == 0) return check();
+			return check() + banks[16][n-1].n + (int)(banks[16][n-1].value * 2.0);
+		}
+	)";
+	struct Cell { int n; double value; };
+	Types::heap<Cell> scratch, first, second, pair, bank;
+	Types::dyn<Cell> view;
+	const int sizes[] = { 0, 1, 13, 13, 257, 3, 0, 19 };
+	Array<int> expected;
+	for (auto n : sizes)
+	{
+		scratch.setSize(n);
+		first.setSize(n);
+		if (n > 0)
+			scratch[n - 1] = { n + 4, n * 0.5 };
+		scratch.copyTo(first);
+		second.makeCopyOf(first);
+		pair.makeCopyOf(second);
+		view.referTo(pair, n);
+		bank.makeCopyOf(view);
+		const int total = 23 + scratch.size() + first.size() + second.size() + pair.size() + bank.size();
+		expected.add(total + (n == 0 ? 0 : bank[n - 1].n + (int)(bank[n - 1].value * 2.0)));
+	}
+
+	MemoryBlock bytes;
+	for (bool interpret : { true, false })
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(interpret);
+		auto object = compiler.compileJitObject(source);
+		auto result = compiler.getCompileResult();
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed())
+			return;
+		int i = 0;
+		for (auto n : sizes)
+			expectEquals(object["run"].call<int>(n), expected[i++]);
+		if (!interpret)
+		{
+			result = PortableMirExporter::write(compiler, object, source, {}, {}, 1, bytes);
+			expect(result.wasOk(), result.getErrorMessage());
+			if (result.failed())
+				return;
+		}
+	}
+
+	PortableMirRuntime runtime;
+	for (int cycle = 0; cycle < 8; ++cycle)
+	{
+		auto result = runtime.load(bytes, 1);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed())
+			return;
+		auto check = reinterpret_cast<int (*)()>(runtime.findFunction("check"));
+		auto run = reinterpret_cast<int (*)(int)>(runtime.findFunction("run"));
+		expect(check != nullptr && run != nullptr);
+		if (check == nullptr || run == nullptr)
+			return;
+		expectEquals(check(), 23);
+		auto last = reinterpret_cast<Types::HeapStorage* (*)()>(runtime.findFunction("last"));
+		if (last == nullptr || last() == nullptr)
+		{
+			expect(false, "Missing compact heap reference");
+			return;
+		}
+		expect(last()->unused == (int)Types::ID::Block && last()->data.get() == nullptr);
+		for (int pass = 0; pass < 16; ++pass)
+		{
+			int i = 0;
+			for (auto n : sizes)
+				expectEquals(run(n), expected[i++]);
+		}
+	}
+
+	/** Setup: Keep the final live object and its exported function pointer.
+	 *  Scenario: Replace it with a re-encoded artifact containing a bad nested owner extent.
+	 *  Expected: Reject before placement and keep the original object callable.
+	 */
+	PortableMirArtifact::Metadata metadata;
+	MemoryBlock payload, bad;
+	mir::LoweringInput input;
+	expect(PortableMirArtifact::read(bytes, metadata, payload).wasOk());
+	expect(PortableAst::decodeLoweringInput(payload, input).wasOk());
+	for (auto label : { "snexHeapResize", "snexHeapCopy", "snexHeapTransfer" })
+		expect(metadata.nativeImports.contains(label), label);
+	auto previous = reinterpret_cast<int (*)()>(runtime.findFunction("check"));
+	PortableMirRuntime independent;
+	auto result = independent.load(bytes, 1);
+	expect(result.wasOk(), result.getErrorMessage());
+	if (auto run = reinterpret_cast<int (*)(int)>(independent.findFunction("run")))
+		expectEquals(run(13), expected[2]);
+	else
+		expect(false);
+	expectEquals(previous(), 23 + 5 * 19);
+
+	ValueTree secondField, firstField, compact, owner;
+	for (auto layout : input.dataLayouts)
+	{
+		if (layout["ID"].toString() == "Workspace")
+		{
+			firstField = layout.getChildWithProperty("ID", "first");
+			secondField = layout.getChildWithProperty("ID", "second");
+		}
+		if ((int)layout["NumElements"] == 17)
+			compact = layout;
+		if (layout.hasProperty("ElementAlignment"))
+			owner = layout;
+	}
+	if (!firstField.isValid() || !secondField.isValid() || !compact.isValid() || !owner.isValid())
+	{
+		expect(false, "Missing portable heap layout");
+		return;
+	}
+	struct InvalidLayout { ValueTree layout; Identifier property; var value; String message; };
+	const InvalidLayout cases[] =
+	{
+		{ secondField, "size", 1, "heap" },
+		{ secondField, "offset", firstField["offset"], "overlapping" },
+		{ compact, "NumElements", 18, "heap" },
+		{ compact, "NumElements", 16, "heap" },
+		{ owner, "ElementAlignment", 32, "heap" },
+		{ owner, "ElementSize", 8, "heap" },
+		{ owner.getChildWithProperty("ID", "data"), "offset", 4, "heap" }
+	};
+	for (auto test : cases)
+	{
+		auto original = test.layout[test.property];
+		test.layout.setProperty(test.property, test.value, nullptr);
+		expect(PortableAst::encodeLoweringInput(input, payload).wasOk());
+		test.layout.setProperty(test.property, original, nullptr);
+		expect(PortableMirArtifact::write(metadata, payload, bad).wasOk());
+		result = runtime.load(bad, 1);
+		expect(result.failed() && result.getErrorMessage().containsIgnoreCase(test.message),
+		       test.property.toString() + ": " + result.getErrorMessage());
+		if (result.wasOk())
+			return;
+		expectEquals(previous(), 23 + 5 * 19);
+	}
+
+	/** Setup: A root with no heap imports, followed by mixed FFT and heap storage.
+	 *  Scenario: Inspect the owner descriptor before any resize, then replace with a mixed object.
+	 *  Expected: Lifetime follows the declarations, not the presence of helper imports.
+	 */
+	for (bool mixed : { false, true })
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
+		String code = "heap<int> idle; heap<int>& inspect() { return idle; }";
+		StringArray includes;
+		if (mixed)
+		{
+			includes.add("wrap");
+			Types::LibraryBuilderBase::List libraries;
+			libraries.add(new Types::WrapLibraryBuilder(compiler, 1));
+			Types::SnexObjectDatabase::registerObjects(compiler, 1, libraries);
+			code = R"(
+				#include <wrap>
+				struct Child { int n = 0; void process(ProcessDataDyn& data) {} };
+				using Player = wrap::fft_player<Child>;
+				struct Mixed { heap<int> idle; Player engine; heap<float4> vectors; };
+				Mixed instance;
+				heap<int>& inspect() { return instance.idle; }
+				int test()
+				{
+					instance.engine.setFFTSize(Player::FFTSize::S128);
+					instance.vectors.setSize(2);
+					instance.vectors[1][3] = 9.0f;
+					return instance.engine.getFFTSize() + (int)instance.vectors[1][3];
+				}
+			)";
+		}
+		auto object = compiler.compileJitObject(code);
+		result = compiler.getCompileResult();
+		if (result.wasOk())
+			result = PortableMirExporter::write(compiler, object, code, {}, includes, 1, bytes);
+		if (result.wasOk())
+			result = independent.load(bytes, 1);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed())
+			return;
+		auto inspect = reinterpret_cast<Types::HeapStorage* (*)()>(independent.findFunction("inspect"));
+		expect(inspect != nullptr && inspect() != nullptr && inspect()->unused == (int)Types::ID::Block);
+		if (mixed)
+		{
+			auto test = reinterpret_cast<int (*)()>(independent.findFunction("test"));
+			expect(test != nullptr && test() == 137);
+		}
+	}
+#endif
+}
+
+void SnexComplexTests::profileHeapAccess()
+{
+	/** Setup: Two access paths to exactly the same preallocated, warmed float data.
+	 *  Scenario: Time indexed and range reads with allocation, binding and checks outside the timer.
+	 *  Expected: Exact checksums and median ns/element, without machine-specific timing assertions.
+	 */
+	if (!isSoloTest() || !shouldRunTest("heap-profile"))
+		return;
+
+	String code = R"(
+		heap<float> owner;
+		block view;
+		void init(int n)
+		{
+			owner.setSize(n);
+			view.referTo(owner, n);
+			Math.vramp(view, 1.0f, 0.0f);
+		}
+	)";
+	const String body = R"(
+		float NAME(int repeats)
+		{
+			float sum = 0.0f;
+			for (int r = 0; r < repeats; ++r)
+			{
+				LOOP
+			}
+			return sum;
+		}
+	)";
+	for (String data : { "owner", "view" })
+	{
+		code << body.replace("NAME", data + "Range").replace("LOOP", "for (auto& x : " + data + ") sum += x;");
+		code << body.replace("NAME", data + "Index").replace("LOOP",
+		        "for (int i = 0; i < " + data + ".size(); ++i) sum += " + data + "[i];");
+	}
+
+#if JUCE_DEBUG
+	std::printf("SNEX PROFILE: Debug smoke test only\n");
+#else
+	std::printf("SNEX PROFILE: Release | %s\n", SystemStats::getCpuModel().toRawUTF8());
+#endif
+	std::printf("SNEX PROFILE: backend,operation,elements,median_ns_per_element\n");
+	for (bool interpret : { true, false })
+	{
+		GlobalScope scope;
+		for (auto pass : OptimizationIds::Helpers::getAllIds())
+			scope.addOptimization(pass);
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(interpret);
+		auto object = compiler.compileJitObject(code);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!object)
+			return;
+
+		for (int n : { 64, 1024, 8192 })
+		{
+			object["init"].callVoid(n);
+			const int repeats = (interpret ? 8192 : 1048576) / n;
+			for (auto name : { "ownerRange", "viewRange", "ownerIndex", "viewIndex" })
+			{
+				auto fn = object[name];
+				std::array<double, 9> timings {};
+				for (int i = -1; i < (int)timings.size(); ++i)
+				{
+					const auto start = Time::getHighResolutionTicks();
+					auto sum = fn.call<float>(repeats);
+					const auto ticks = Time::getHighResolutionTicks() - start;
+					expect(sum == (float)(n * repeats), name);
+					if (i >= 0)
+						timings[i] = 1.0e9 * ticks / Time::getHighResolutionTicksPerSecond() / (n * repeats);
+				}
+				std::sort(timings.begin(), timings.end());
+				std::printf("SNEX PROFILE: %s,%s,%d,%.3f\n", interpret ? "interpreter" : "MIR", name, n, timings[4]);
+			}
+		}
+	}
+}
+
 void SnexComplexTests::testRealtimeBinding()
 {
 	/** Setup: A shared restricted helper and an FFT child whose process method calls it.

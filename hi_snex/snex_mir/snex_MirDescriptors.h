@@ -225,6 +225,23 @@ struct LoweringInput
 
 struct MirDescriptorHelpers
 {
+	/** Fixed heap operations shared by compiler and portable linkers. No compiler type objects are needed. */
+	static const std::map<String, void*>& getHeapImports()
+	{
+		static const std::map<String, void*> imports = {
+			{ "snexHeapTransfer", (void*)Types::HeapStorage::transfer },
+			{ "snexHeapResize", (void*)+[](void* owner, int count, int stride, int alignment)
+			{
+				static_cast<Types::HeapStorage*>(owner)->trySetSize(count, stride, alignment);
+			} },
+			{ "snexHeapCopy", (void*)+[](void* owner, const void* src, int count, int stride, int alignment)
+			{
+				static_cast<Types::HeapStorage*>(owner)->tryMakeCopyOf(src, count, stride, alignment);
+			} }
+		};
+		return imports;
+	}
+
 	/** MIR appends unnamed items to the same contiguous data section as the named root. */
 	static size_t getDataExtent(MIR_context_t ctx, MIR_item_t root)
 	{

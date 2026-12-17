@@ -217,7 +217,7 @@ using String = juce::String;
 #include "snex_mir_runtime/PortableMirValidation.h"
 #include "snex_mir_runtime/PortableMirArtifact.cpp"
 #include "snex_mir_runtime/PortableAstCodec.cpp"
-#include "snex_mir_runtime/PortableFFT.cpp"
+#include "snex_mir_runtime/PortableInlineRoots.cpp"
 #include "snex_mir_runtime/PortableLowering.cpp"
 #include "snex_mir_runtime/PortableMirRuntime.cpp"
 #include "snex_mir_runtime/PortableMirSnexObject.cpp"

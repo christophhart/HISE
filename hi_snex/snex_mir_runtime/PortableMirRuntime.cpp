@@ -269,6 +269,12 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 		const PortableFFT* fft = nullptr;
 		for (const auto& label : next->metadata.nativeImports)
 		{
+			const auto& heapImports = mir::MirDescriptorHelpers::getHeapImports();
+			if (auto entry = heapImports.find(label); entry != heapImports.end())
+			{
+				next->imports.insert(*entry);
+				continue;
+			}
 			if (!label.startsWith("FFT"))
 				continue;
 			const auto& registry = PortableFFT::get();
@@ -279,9 +285,7 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 				next->imports.insert(*found);
 			}
 		}
-		std::vector<PortableFFT::Placement> placements;
-		if (fft != nullptr)
-			placements = fft->collect(input, next->metadata.nativeImports);
+		auto placements = PortableInlineRoots::collect(input, next->metadata.nativeImports, fft);
 
 		for (const auto& requirement : next->metadata.nodes)
 		{
@@ -398,14 +402,16 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 
 		MIR_link(next->ctx, MIR_set_gen_interface, mir::ScopedMirImportResolver::resolve);
 
-		std::map<String, MIR_item_t> roots;
+		struct Root { void* address; size_t extent; };
+		std::map<String, Root> roots;
 		for (auto module = DLIST_HEAD(MIR_module_t, *MIR_get_module_list(next->ctx)); module != nullptr;
 		     module = DLIST_NEXT(MIR_module_t, module))
 			for (auto item = DLIST_HEAD(MIR_item_t, module->items); item != nullptr;
 			     item = DLIST_NEXT(MIR_item_t, item))
 				if (!placements.empty() && item->item_type == MIR_data_item && item->u.data->name)
 				{
-					if (!roots.emplace(String(item->u.data->name), item).second)
+					Root root { item->addr, mir::MirDescriptorHelpers::getDataExtent(next->ctx, item) };
+					if (!roots.emplace(String(item->u.data->name), root).second)
 						return Result::fail("Duplicate portable MIR data root");
 				}
 				else if (item->item_type == MIR_func_item)
@@ -431,26 +437,32 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 		MIR_gen_finish(next->ctx);
 		next->generatorStarted = false;
 
-		// Inline engines live inside ordinary MIR data, not separate native-node BSS allocations.
+		// Inline native objects live inside ordinary MIR data, not separate native-node BSS allocations.
 		for (const auto& p : placements)
 		{
 			auto found = roots.find(p.root);
-			if (found == roots.end() || !found->second->addr)
-				return Result::fail("Missing portable FFT root: " + p.root);
-			auto extent = mir::MirDescriptorHelpers::getDataExtent(next->ctx, found->second);
-			if (p.offset > extent || p.engine->size > extent - p.offset)
-				return Result::fail("Invalid portable FFT root extent: " + p.root);
-			auto address = static_cast<char*>(found->second->addr) + p.offset;
-			if (reinterpret_cast<uintptr_t>(address) % p.engine->alignment != 0)
-				return Result::fail("Misaligned portable FFT root: " + p.root);
-			for (const auto& other : next->nativeObjects)
-			{
-				auto a = reinterpret_cast<uintptr_t>(address);
-				auto b = reinterpret_cast<uintptr_t>(other.storage);
-				if (a < b + other.info->size && b < a + p.engine->size)
-					return Result::fail("Overlapping portable FFT root: " + p.root);
-			}
-			next->nativeObjects.push_back({address, p.engine, false});
+			if (found == roots.end() || !found->second.address)
+				return Result::fail("Missing portable native root: " + p.root);
+			auto extent = found->second.extent;
+			if (p.offset > extent || p.info->size > extent - p.offset)
+				return Result::fail("Invalid portable native root extent: " + p.root);
+			auto address = static_cast<char*>(found->second.address) + p.offset;
+			if (reinterpret_cast<uintptr_t>(address) % p.info->alignment != 0)
+				return Result::fail("Misaligned portable native root: " + p.root);
+			next->nativeObjects.push_back({address, p.info, false});
+		}
+
+		// Check repeated owners without quadratic comparisons or changing construction order.
+		if (!placements.empty())
+		{
+			std::vector<std::pair<uintptr_t, size_t>> ranges;
+			ranges.reserve(next->nativeObjects.size());
+			for (const auto& object : next->nativeObjects)
+				ranges.emplace_back(reinterpret_cast<uintptr_t>(object.storage), object.info->size);
+			std::sort(ranges.begin(), ranges.end());
+			for (size_t i = 1; i < ranges.size(); ++i)
+				if (ranges[i].first - ranges[i - 1].first < ranges[i - 1].second)
+					return Result::fail("Overlapping portable native roots");
 		}
 
 		for (auto& object : next->nativeObjects)

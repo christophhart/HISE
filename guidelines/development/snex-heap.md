@@ -18,7 +18,8 @@ Realtime safety is a transitive function property, not a naming convention. Only
 - H5a (complete): expose setSize and makeCopyOf (both always unsafe), size, isEmpty and indexing. Support explicit matching borrowed sources and offset aliases for cloning.
 - H5b (complete): iteration, empty and offset views, VectorMath through explicit borrowed blocks and non-resizing copies. No implicit mutable descriptor conversion.
 - H6 (complete): recursive `canBeHeapElement()` validates numerical structs and fixed spans, including member defaults, finalised stride and alignment. Rejections include the offending member path.
-- H7: portable native storage placement and imports, backend parity, lifetime stress, failure cleanup, and Release performance review. Portable consumers outside the JitObject guard retain their own policy.
+- H7a-H7b (complete): portable native storage placement, imports and parity with C++, interpreter and MIR JIT.
+- H7c: Debug lifetime, failure and profiling smoke checks passed. Release performance review awaits a maintainer build. Portable consumers outside the JitObject guard retain their own policy.
 
 ## Native storage (H4a)
 
@@ -36,13 +37,13 @@ Supply `trySetSize(count, stride, alignment)` with a fixed, finalised element la
 
 Owned DynType descriptors participate in the existing native root visitor alongside opaque structs. Initialiser bytes are not live owners. Construct each heap at its final backend address; the backend unwinds completed hooks in reverse order on failure or destruction. In paired compilation the interpreter borrows MIR storage and keeps that collection alive. Persistent roots, nested members and fixed spans of owners use the same traversal. A span of owners is not the same as a heap of owners: the latter is not a valid zero-initialisable element type.
 
-Only references may be local. The parser explains the deallocation hazard before inserting stack cleanup. The opaque-storage rules reject copies and by-value arguments and returns. By-value iteration over owners, explicit aggregate initialisers on owning types and manual lifetime calls are rejected. Declaration defaults on ordinary neighbouring members are preserved. Portable heap placement still requires H7.
+Only references may be local. The parser explains the deallocation hazard before inserting stack cleanup. The opaque-storage rules reject copies and by-value arguments and returns. By-value iteration over owners, explicit aggregate initialisers on owning types and manual lifetime calls are rejected. Declaration defaults on ordinary neighbouring members are preserved. Portable placement uses the same descriptor in runtime-owned MIR storage (H7).
 
 ## Primitive methods (H5a)
 
 `setSize(int)` and `makeCopyOf(source)` return void. Both are marked unsafe before registration, even when called with zero, an empty source or unchanged size. Check `size()` before indexing after an allocation attempt. `size()` and `isEmpty()` return int and are realtime-safe, as is ordinary indexed access.
 
-The compiler checks `ArrayTypeBase::getElementType()` before lowering span, dyn/block and heap sources. The call carries `NumElements` for a fixed span; otherwise the backend reads the current source descriptor. The interpreter selects the copy implementation at construction and caches borrowed-block conversion at reference resolution. MIR emits the checked storage helper imports only for allocating calls. H7 must provide portable imports, layout metadata and root lifetime before portable heap use.
+The compiler checks `ArrayTypeBase::getElementType()` before lowering span, dyn/block and heap sources. The call carries `NumElements` for a fixed span; otherwise the backend reads the current source descriptor. The interpreter selects the copy implementation at construction and caches borrowed-block conversion at reference resolution. MIR emits checked resize and clone imports only for allocating calls. Transfers use a separate non-resizing helper.
 
 ## Realtime access and views (H5b)
 
@@ -59,7 +60,7 @@ for (auto& sample : samples)
 
 A count of -1 selects the full source length (use offset 0). A zero-length view has null data, including at the end of a nonempty owner. Supply valid ranges: the interpreter diagnoses an invalid range, while MIR and native container binding clear the view. Rebind views after a size change. VectorMath never receives a rebindable owner descriptor.
 
-MIR checks loop bounds before loading value iterators, reads SNEX integers as 32-bit memory and declares each named iterator once across repeated inline expansions. Interpreter construction selects fixed-span or descriptor access for views and transfers. Only current addresses, lengths, bounds and content operations remain at execution. Portable heap support including the `snexHeapTransfer` import remains H7 work.
+MIR checks loop bounds before loading value iterators, reads SNEX integers as 32-bit memory and declares each named iterator once across repeated inline expansions. Interpreter construction selects fixed-span or descriptor access for views and transfers. Only current addresses, lengths, bounds and content operations remain at execution. Both MIR linkers resolve the same `snexHeapTransfer` import.
 
 ## Numerical aggregate elements (H6)
 
@@ -82,9 +83,28 @@ The template factory checks finalised structure and layout. The namespace check 
 
 Use `for (auto& frame : frames)` to edit records in place. By-value iteration copies the full padded element into a reusable local slot. Prefer references for large elements to avoid stack and copy costs. Interpreter resolution caches the slot and the loop dispatches outside the inner iteration. MIR allocates the slot before entering the loop and emits a full-width copy after the bounds check. No AsmJit support is planned.
 
+## Portable storage and parity (H7)
+
+Portable artifacts carry type layouts and initialiser bytes, never live owner addresses, allocated contents or native hook pointers. An exported instance starts empty even when the exporting object was populated. Re-run setup after loading. `PortableInlineRoots.cpp` generalises the former FFT placement walk to cover direct, nested and aliased owners as well as mixed FFT/heap roots. Compact spans with more than 16 items retain one repeated child layout. Heap discovery does not depend on the presence of a resize import.
+
+The loader checks descriptor offsets and size, element stride and supported alignment, enclosing extents, repeated counts, actual linked storage alignment and overlapping placements. It constructs in declaration order and unwinds constructed objects in reverse before releasing MIR data. A failed replacement leaves the old instance and its function pointers live. The full and portable MIR linkers share `snexHeapResize`, `snexHeapCopy` and `snexHeapTransfer` through `MirDescriptorHelpers::getHeapImports()`. Older runtimes without heap layout and import support cannot load these artifacts.
+
+### Release check still needed
+
+The installed Windows Release binaries inspected during H7 predate the heap imports. After a maintainer rebuild of the Release playground, run:
+
+```sh
+python tools/snex_playground/buildandtest.py --test-release --no-cdb --test:snex_complex_tests --solo:heap-portable
+python tools/snex_playground/buildandtest.py --test-release --no-cdb --test:snex_complex_tests --solo:heap-profile
+```
+
+The opt-in profile compares indexed and range reads of the same preallocated float storage through heap and borrowed block descriptors. It tests interpreter and MIR at 64, 1024 and 8192 elements, checks exact sums and reports median ns/element over nine runs after warmup. Setup and binding are excluded. Debug timing is a smoke test only, not a Release performance result.
+
 ## Verification
 
-H6: `--test:snex_complex_tests --solo:heap-elements` passed on interpreter and MIR JIT, each without optimisations and with all passes. Includes padded records with methods, nested spans, float4 alignment, zeroed padding after resize, view cloning, transfer, by-reference and by-value iteration, invalid defaults and prohibited element types. By-value iteration originally truncated records in the interpreter and dereferenced record bytes as a pointer in MIR. Focused heap-access, heap-methods, heap-types, heap-ownership, distinct-span-alignments, realtime-binding, snex-fft-modes, snex-fft-portable-lifetime and process-data-parity also passed with both backend selections. These regressions do not establish portable heap support; that remains H7.
+H7: `--test:snex_complex_tests --solo:heap-portable` first reproduced an unregistered resize import. It now compares the same numerical record sequence in native C++, interpreter, JIT and portable MIR. Eight portable loads execute 1024 calls including same-size, changed-size, empty and live-at-teardown cases. Tests inspect compact and unused owner construction, independent runtimes, mixed FFT/heap roots and seven malformed replacements while retaining the previous entry point. `heap-profile` passed its Debug checksum smoke test. Focused existing portable FFT lifetime, portable native ownership and reinitialization, concurrent import resolution, uniform span data and builtin-map parity tests passed. These checks use the playground's portable runtime, not a separately built minimal runner.
+
+H6: `--test:snex_complex_tests --solo:heap-elements` passed on interpreter and MIR JIT, each without optimisations and with all passes. Includes padded records with methods, nested spans, float4 alignment, zeroed padding after resize, view cloning, transfer, by-reference and by-value iteration, invalid defaults and prohibited element types. By-value iteration originally truncated records in the interpreter and dereferenced record bytes as a pointer in MIR. Focused heap-access, heap-methods, heap-types, heap-ownership, distinct-span-alignments, realtime-binding, snex-fft-modes, snex-fft-portable-lifetime and process-data-parity also passed with both backend selections. The separate H7 fixture covers portable heap support.
 
 H5b: `--test:snex_complex_tests --solo:heap-access` passed on interpreter and JIT, each without optimisations and with all passes. Reproduced the empty JIT value-loop crash, incorrect integer loads, duplicate iterator declarations, full-length view mismatch and native empty-slice assertion before fixes. Covers all primitive heaps, borrowed dyn loops, overlapping and short copies, const/type diagnostics, callback binding and VectorMath slices. Focused heap-methods, heap-storage, heap-ownership, realtime-binding, callable-block-argument-and-return-conversion, snex-vector-math, snex-fft-modes and snex-fft-portable-lifetime also passed on both backends.
 

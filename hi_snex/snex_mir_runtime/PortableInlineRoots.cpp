@@ -1,0 +1,238 @@
+/*  ===========================================================================
+*
+*   This file is part of HISE.
+*   Copyright 2026 Christoph Hart
+*
+*   HISE is free software: you can redistribute it and/or modify
+*   it under the terms of the GNU General Public License as published by
+*   the Free Software Foundation, either version 3 of the License, or
+*   (at your option) any later version.
+*
+*   HISE is distributed in the hope that it will be useful,
+*   but WITHOUT ANY WARRANTY; without even the implied warranty of
+*   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+*   GNU General Public License for more details.
+*
+*   You should have received a copy of the GNU General Public License
+*   along with HISE.  If not, see <http://www.gnu.org/licenses/>.
+*
+*   Commercial licences for using HISE in a closed source project are
+*   available on request. Please visit the project's website to get more
+*   information about commercial licensing:
+*
+*   http://www.hartinstruments.net/hise/
+*
+*   HISE is based on the JUCE library,
+*   which also must be licensed for commercial applications:
+*
+*   http://www.juce.com
+*
+*   ===========================================================================
+*/
+
+namespace snex
+{
+namespace mir_runtime
+{
+/** Recover native placements from typed layouts, never from serialized hook pointers or live data. */
+struct PortableInlineRoots
+{
+	using Info = scriptnode::NativeNodeInfo;
+	struct Placement
+	{
+		String root;
+		size_t offset;
+		const Info* info;
+	};
+
+	static const Info& heapInfo()
+	{
+		using Owner = Types::HeapStorage;
+		static const auto info = []
+		{
+			Info result;
+			result.size = sizeof(Owner);
+			result.alignment = alignof(Owner);
+			result.construct = [](void* p) { new (p) Owner(); };
+			result.destruct = [](void* p) { static_cast<Owner*>(p)->~Owner(); };
+			return result;
+		}();
+		return info;
+	}
+
+	static bool isHeap(const ValueTree& layout)
+	{
+		return layout.hasProperty("ElementAlignment") || layout["ID"].toString().startsWith("heap<")
+		       || layout["CanonicalID"].toString().startsWith("heap<");
+	}
+
+	using Layouts = std::map<String, ValueTree>;
+
+	static void checkHeapLayout(const ValueTree& layout, const Layouts& layouts)
+	{
+		auto stride = (size_t)(int64)layout["ElementSize"];
+		auto alignment = (size_t)(int64)layout["ElementAlignment"];
+		auto element = layout.getChildWithName("TemplateParameter")["Type"].toString();
+		size_t expected = 0;
+		if (element == "int" || element == "float")
+			expected = 4;
+		else if (element == "double")
+			expected = 8;
+		else if (auto found = layouts.find(element); found != layouts.end())
+		{
+			const auto& child = found->second;
+			expected = (size_t)(int64)child.getProperty("NumBytes", child["size"]);
+		}
+
+		auto count = layout.getChildWithProperty("ID", "size");
+		auto data = layout.getChildWithProperty("ID", "data");
+		if (expected != stride || !Types::HeapStorage::supportsLayout(stride, alignment)
+		    || (size_t)(int64)layout["size"] != sizeof(Types::HeapStorage)
+		    || !count.hasType("Member") || count["type"].toString() != "int"
+		    || (int64)count["offset"] != offsetof(Types::HeapStorage, size_)
+		    || !data.hasType("Member") || data["type"].toString() != "void*"
+		    || (int64)data["offset"] != offsetof(Types::HeapStorage, data))
+			throw String("Invalid portable heap element layout: ") + layout["ID"].toString();
+	}
+
+	static std::vector<Placement> collect(const mir::LoweringInput& input, const StringArray& labels,
+	                                      const PortableFFT* fft);
+};
+
+std::vector<PortableInlineRoots::Placement> PortableInlineRoots::collect(const mir::LoweringInput& input,
+                                                                        const StringArray& labels,
+                                                                        const PortableFFT* fft)
+{
+	std::vector<Placement> placements;
+	std::set<String> required;
+	bool heapImport = false;
+	for (const auto& label : labels)
+	{
+		if (fft != nullptr && fft->imports.count(label))
+			required.insert(label.upToFirstOccurrenceOf("_", false, false));
+		heapImport |= mir::MirDescriptorHelpers::getHeapImports().count(label) != 0;
+	}
+	if (!fft && !heapImport && std::none_of(input.dataLayouts.begin(), input.dataLayouts.end(), isHeap))
+		return placements;
+
+	// The same layout can describe several global instances. Resolve aliases before walking members.
+	Layouts layouts;
+	for (const auto& layout : input.dataLayouts)
+	{
+		layouts.emplace(layout["ID"].toString(), layout);
+		if (layout.hasProperty("CanonicalID"))
+			layouts.emplace(layout["CanonicalID"].toString(), layout);
+	}
+
+	for (const auto& layout : input.dataLayouts)
+		if (isHeap(layout))
+			checkHeapLayout(layout, layouts);
+
+	bool foundHeap = false;
+	std::set<String> resolved;
+	auto visit = [&](auto& self, const ValueTree& layout, const String& root, size_t base, size_t extent) -> void
+	{
+		const auto owner = layout["ID"].toString();
+		if (isHeap(layout))
+		{
+			const auto& info = heapInfo();
+			checkHeapLayout(layout, layouts);
+			if (extent != info.size || base % info.alignment != 0)
+				throw String("Incompatible portable heap layout: ") + root;
+			placements.push_back({ root, base, &info });
+			foundHeap = true;
+			return;
+		}
+
+		// Compact spans store one child layout rather than an item per element.
+		if (layout.hasProperty("NumElements") && layout.hasProperty("ElementSize"))
+		{
+			auto child = layout.getChildWithName("DataLayout");
+			const auto count = (size_t)(int64)layout["NumElements"];
+			const auto stride = (size_t)(int64)layout["ElementSize"];
+			if (!child.isValid() || stride < sizeof(Types::HeapStorage) || count <= 16
+			    || extent > PortableAst::maxBytes || count != extent / stride || extent % stride != 0
+			    || extent != (size_t)(int64)layout["size"])
+				throw String("Invalid portable heap span: ") + root;
+			for (size_t i = 0; i < count; ++i)
+				self(self, child, root, base + i * stride, stride);
+			return;
+		}
+
+		bool hasEngine = false;
+		for (const auto& member : layout)
+		{
+			if (!member.hasType("Member") && !member.hasType("Item"))
+				continue;
+			auto child = member.getChildWithName("DataLayout");
+			if (!child.isValid())
+				continue;
+			const auto type = child["ID"].toString();
+			const auto offset = (size_t)(int64)member["offset"];
+			const auto size = (size_t)(int64)member["size"];
+			const auto* engineInfo = fft && fft->engines.count(type) ? &fft->engines.at(type) : nullptr;
+			if (engineInfo == nullptr)
+			{
+				// An invalid enclosing extent must not hide another native object of an already resolved type.
+				if (offset > extent || size > extent - offset)
+					self(self, child, root, base, 0);
+				else
+					self(self, child, root, base + offset, size);
+				continue;
+			}
+			const auto& engine = *engineInfo;
+			if (hasEngine || member["ID"].toString() != "engine" || !owner.startsWith(engine.labelRoot)
+			    || offset > extent || size > extent - offset || size != engine.size
+			    || (size_t)(int64)child["NumBytes"] != size || (base + offset) % engine.alignment != 0)
+				throw String("Incompatible portable FFT engine layout: ") + type;
+			hasEngine = true;
+			placements.push_back({ root, base + offset, &engine });
+			resolved.insert(type);
+		}
+		if (fft && !hasEngine)
+			for (const auto& entry : fft->engines)
+				if (owner.startsWith(entry.second.labelRoot))
+					throw String("Missing portable FFT engine member: ") + owner;
+	};
+
+	auto scan = [&](auto& self, const ValueTree& node, bool local) -> void
+	{
+		if (node.hasType("ComplexTypeDefinition"))
+		{
+			const auto type = node["Type"].toString();
+			const auto size = (int64)node["NumBytes"];
+			if (fft && fft->sessions.count(type))
+			{
+				if (!local || size != (int64)fft->sessions.at(type))
+					throw String("Incompatible portable FFT session layout: ") + type;
+				resolved.insert(type);
+			}
+			else if (!local && size > 0)
+			{
+				auto layout = layouts.find(type);
+				if (layout != layouts.end())
+				{
+					for (auto id : StringArray::fromTokens(node["Ids"].toString(), ",", ""))
+					{
+						if (id.trim().isEmpty())
+							continue;
+						auto symbol = NamespacedIdentifier::fromString(id.trim());
+						visit(visit, layout->second, mir::MirDescriptorHelpers::getMangledMirIdentifier(symbol),
+						      0, (size_t)size);
+					}
+				}
+			}
+		}
+		for (const auto& child : node)
+			self(self, child, local || node.hasType("Function") || node.hasType("ClassStatement") || node.hasType("Class"));
+	};
+	scan(scan, input.ast, false);
+	if (heapImport && !foundHeap)
+		throw String("Missing portable heap storage");
+	for (const auto& type : required)
+		if (!resolved.count(type))
+			throw String("Missing portable FFT storage: ") + type;
+	return placements;
+}
+} // namespace mir_runtime
+} // namespace snex

@@ -62,7 +62,7 @@ struct PortableAst::Wire
 		static const StringArray names{"ID",          "type",  "size",          "NumBytes", "NumElements",
 		                               "ElementSize", "index", "offset",        "default",  "ReturnType",
 		                               "IsResolved",  "Type",  "ParameterType", "Value",    "ElementType",
-		                               "CanonicalID"};
+		                               "CanonicalID", "ElementAlignment"};
 		return names.contains(name);
 	}
 

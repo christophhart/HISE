@@ -76,7 +76,15 @@ struct SpanType : public ArrayTypeBase
         auto numElements = getNumElements();
         
         if(numElements > 16)
-            d.setProperty("NumElements", numElements, nullptr);
+		{
+			d.setProperty("NumElements", numElements, nullptr);
+			// Compact spans omit individual items. Retain one layout for repeated native placement.
+			if (getElementType().containsHeapStorage())
+			{
+				d.setProperty("ElementSize", (int)getElementSize(), nullptr);
+				d.addChild(getElementType().getComplexType()->createDataLayout(), -1, nullptr);
+			}
+		}
         else
         {
             auto elementType = getElementType();

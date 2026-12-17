@@ -275,7 +275,7 @@ Result PortableAst::lower(const mir::LoweringInput& input, PortableMirArtifact::
 		scriptnode::NativeBuiltinFunctionMap builtins;
 
 		builtins.registerStandardFunctions();
-		bool usesFFT = false;
+		const PortableFFT* fft = nullptr;
 		for (auto module = DLIST_HEAD(MIR_module_t, *MIR_get_module_list(context.ctx)); module != nullptr;
 		     module = DLIST_NEXT(MIR_module_t, module))
 
@@ -303,13 +303,14 @@ Result PortableAst::lower(const mir::LoweringInput& input, PortableMirArtifact::
 					metadata.nativeImports.add(name);
 					if (name.startsWith("FFT") && PortableFFT::get().imports.count(name))
 					{
-						usesFFT = true;
+						fft = &PortableFFT::get();
 						continue;
 					}
 					bool callbackImport = false;
 					for (const auto& binding : metadata.callbacks)
 						callbackImport |= binding.receiverLabel == name || binding.functionLabel == name;
-					if (callbackImport || input.nativeObjects.find(name) != input.nativeObjects.end() ||
+					if (callbackImport || mir::MirDescriptorHelpers::getHeapImports().count(name) ||
+					    input.nativeObjects.find(name) != input.nativeObjects.end() ||
 					    builtins.getEntries().find(name) != builtins.getEntries().end() ||
 					    name == "PolyHandler_getVoiceIndexStatic_ip" || name == "PolyHandler_getSizeStatic_ip")
 						continue;
@@ -328,8 +329,7 @@ Result PortableAst::lower(const mir::LoweringInput& input, PortableMirArtifact::
 			metadata.nodes.push_back({factory});
 		}
 
-		if (usesFFT)
-			PortableFFT::get().collect(input, metadata.nativeImports);
+		PortableInlineRoots::collect(input, metadata.nativeImports, fft);
 		text = std::move(code);
 		return Result::ok();
 	}

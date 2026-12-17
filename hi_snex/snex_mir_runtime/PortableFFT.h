@@ -8,15 +8,6 @@ struct PortableFFT
 {
 	using Mode = jit::fft_binding::Mode;
 	using Engine = scriptnode::NativeNodeInfo;
-	struct Placement
-	{
-		String root;
-		size_t offset;
-		const Engine* engine;
-	};
-
-	/** Recover inline engine locations from the existing typed layouts. Never transport hook pointers. */
-	std::vector<Placement> collect(const mir::LoweringInput& input, const StringArray& labels) const;
 
 	static const PortableFFT& get()
 	{
