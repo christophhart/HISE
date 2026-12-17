@@ -309,6 +309,28 @@ public:
 			expect(mcl::CompletionContext::parse("// Math.", 8).isComment);
 		}
 
+		if (shouldRunTest("Unqualified completion preserves overloads and shadowing"))
+		{
+			/** Setup: Two overloads and an inner declaration hiding their name.
+			 *  Scenario: Resolve an unqualified prefix before and after the declaration.
+			 *  Expected: Both overloads are visible until the local takes precedence.
+			 */
+			const String code = "int add(int a) { return a; } float add(float x) { return x; } "
+			                    "void test() { int add = 1; ad";
+			auto tree = Diagnostics::buildDiagnosticTree({ code, base, 2 });
+			expect(tree != nullptr);
+			if (tree != nullptr)
+			{
+				auto before = tree->closeLocation;
+				before.charIndex = code.indexOf("int add =") - 1;
+				expectEquals(Diagnostics::resolveDiagnosticSymbols(tree, before, "ad").size(), 2);
+				auto shadowed = Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "ad");
+				expectEquals(shadowed.size(), 1);
+				if (!shadowed.isEmpty())
+					expect(!shadowed[0].isFunction);
+			}
+		}
+
 		if (shouldRunTest("Shared SNEX completion providers"))
 		{
 			/** Setup: A diagnostics snapshot and the production providers without a language manager.
@@ -338,6 +360,26 @@ public:
 			}
 		}
 #endif
+
+		if (shouldRunTest("Strict validation preserves recoverable completion symbols"))
+		{
+			/** Setup: A function containing an unknown name, followed by a valid declaration.
+			 *  Scenario: Run strict function validation after building the recoverable report.
+			 *  Expected: The error points at the unknown name and later symbols remain available.
+			 */
+			const String code = "int f() { return missing; }\nint laterValue = 2;";
+			auto report = Diagnostics::createReport({ code, base, 2 });
+			auto issue = Compiler::validateSyntax(code, base, 2, {});
+			expect(issue.failed() && issue.errorMessage.contains("missing"));
+			expectEquals(issue.charIndex, code.indexOf("missing"));
+			expect(issue.sameUriAndProcessorId(base));
+			expect(report->errors.isEmpty());
+			auto tree = report->rootScope;
+			expect(tree != nullptr);
+			if (tree != nullptr)
+				expectEquals(Diagnostics::resolveDiagnosticSymbols(tree, tree->closeLocation, "later").size(), 1);
+			expect(Compiler::validateSyntax("int f() { return 1; }", base, 2, {}).wasOk());
+		}
 
 		if (shouldRunTest("Realtime checks stop at incomplete arguments"))
 		{

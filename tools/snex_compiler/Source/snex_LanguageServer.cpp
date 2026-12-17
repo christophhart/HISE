@@ -55,9 +55,28 @@ LanguageServer::Json LanguageServer::dispatch(const Json& body)
 			return error(id, -32600, "Already initialized");
 		if (!body.contains("params") || !body.at("params").is_object())
 			return error(id, -32602, "Invalid initialize parameters");
+		const auto& params = body.at("params");
+		const Json::json_pointer itemPath("/capabilities/textDocument/completion/completionItem");
+		if (params.contains(itemPath))
+		{
+			const auto& item = params.at(itemPath);
+			completionSession.snippets = item.contains("snippetSupport") && item.at("snippetSupport") == true;
+			if (item.contains("documentationFormat") && item.at("documentationFormat").is_array())
+			{
+				for (const auto& format : item.at("documentationFormat"))
+				{
+					if (format == "markdown" || format == "plaintext")
+					{
+						completionSession.markdown = format == "markdown";
+						break;
+					}
+				}
+			}
+		}
 		state = State::running;
 		Json sync = { { "openClose", true }, { "change", 1 }, { "save", { { "includeText", false } } } };
 		Json capabilities = { { "positionEncoding", "utf-16" }, { "textDocumentSync", std::move(sync) } };
+		capabilities["completionProvider"] = { { "triggerCharacters", { ".", ":" } } };
 		return result(id, { { "capabilities", std::move(capabilities) },
 		                    { "serverInfo", { { "name", "snex_compiler" } } } });
 	}
@@ -69,7 +88,40 @@ LanguageServer::Json LanguageServer::dispatch(const Json& body)
 		return result(id, nullptr);
 	}
 
+	if (method == "textDocument/completion")
+	{
+		if (!body.contains("params"))
+			return error(id, -32602, "Missing completion parameters");
+		return completion(id, body.at("params"));
+	}
+
 	return error(id, -32601, "Method not found");
+}
+
+LanguageServer::Json LanguageServer::completion(const Json& id, const Json& params)
+{
+	const Json::json_pointer uri("/textDocument/uri");
+	const Json::json_pointer line("/position/line"), column("/position/character");
+	auto validCoordinate = [&](const Json::json_pointer& key)
+	{
+		return params.contains(key) && params.at(key).is_number_integer()
+			&& params.at(key) >= 0 && params.at(key) <= INT32_MAX;
+	};
+	if (!params.contains(uri) || !params.at(uri).is_string() || !validCoordinate(line) || !validCoordinate(column))
+		return error(id, -32602, "Invalid document or position");
+
+	auto found = documents.find(params.at(uri).get_ref<const std::string&>());
+	if (found == documents.end())
+		return result(id, nullptr);
+	auto& doc = *found->second;
+	const auto row = params.at(line).get<int>();
+	const auto index = doc.positions.toIndex(row, params.at(column).get<int>());
+	if (index < 0)
+		return error(id, -32602, "Invalid UTF-16 position");
+
+	const Json::json_pointer trigger("/context/triggerCharacter");
+	const bool colon = params.contains(trigger) && params.at(trigger) == ":";
+	return result(id, doc.complete(row, index, completionSession, colon));
 }
 
 LanguageServer::Json LanguageServer::documentNotification(const Json& body)

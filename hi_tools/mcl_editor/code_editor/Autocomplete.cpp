@@ -15,22 +15,27 @@ namespace mcl
 using namespace juce;
 
 
-CompletionContext CompletionContext::parse(const String& line, int column)
+bool CompletionContext::inComment(String::CharPointerType begin, String::CharPointerType end, bool inBlock)
 {
-	CompletionContext result;
-	column = jlimit(0, line.length(), column);
-	const auto begin = line.getCharPointer();
-	auto start = begin + column;
 	juce_wchar quote = 0;
-	for (auto p = begin; p != start; ++p)
+	bool inLine = false;
+	for (auto p = begin; p != end; ++p)
 	{
 		const auto c = *p;
-		const auto next = p + 1 == start ? 0 : p[1];
-		if (result.isComment)
+		if (c == '\r' || c == '\n')
+		{
+			inLine = false;
+			quote = 0;
+			continue;
+		}
+		if (inLine)
+			continue;
+		const auto next = p + 1 == end ? 0 : p[1];
+		if (inBlock)
 		{
 			if (c == '*' && next == '/')
 			{
-				result.isComment = false;
+				inBlock = false;
 				++p;
 			}
 		}
@@ -45,12 +50,21 @@ CompletionContext CompletionContext::parse(const String& line, int column)
 			quote = c;
 		else if (c == '/' && (next == '/' || next == '*'))
 		{
-			result.isComment = true;
-			if (next == '/')
-				return result;
+			inBlock = next == '*';
+			inLine = next == '/';
 			++p;
 		}
 	}
+	return inBlock || inLine;
+}
+
+CompletionContext CompletionContext::parse(const String& line, int column, bool startsInBlockComment)
+{
+	CompletionContext result;
+	column = jlimit(0, line.length(), column);
+	const auto begin = line.getCharPointer();
+	auto start = begin + column;
+	result.isComment = inComment(begin, start, startsInBlockComment);
 	if (result.isComment)
 		return result;
 

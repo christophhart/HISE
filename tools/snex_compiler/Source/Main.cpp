@@ -38,6 +38,7 @@
 #include "snex_CommandLineRunner.h"
 #include "snex_ProtocolTransport.cpp"
 #include "snex_LspDocument.cpp"
+#include "snex_LspCompletion.cpp"
 #include "snex_LanguageServer.cpp"
 #include "snex_TestSignalGenerator.cpp"
 #include "snex_CommandLineHelpers.cpp"

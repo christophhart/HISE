@@ -402,10 +402,61 @@ snex::jit::NamespaceHandler& Compiler::parseWithoutCompilation(const juce::Strin
 		return compiler->namespaceHandler;
 	}
 
-	compiler->parseOnly = true;
-	compiler->compileAndGetScope(preprocessedCode);
+	compiler->compileAndGetScope(preprocessedCode, ClassCompiler::Mode::Declarations);
 
 	return compiler->namespaceHandler;
+}
+
+hise::UriError Compiler::validateSyntax(const String& code, const hise::UriLocation& base, int numChannels,
+                                        const SnexCallableObjectBase::RuntimeCallableList& callables)
+{
+	GlobalScope scope;
+	scope.setUriClasses(nullptr, nullptr, base);
+	// Keep the source buffers alive until any thrown CodeLocation has been mapped.
+	String input = code;
+	String processed;
+	UriLocationBuilder::Ptr locations;
+	try
+	{
+		auto classes = scope.addRuntimeCallables(callables);
+		Compiler validator(scope);
+		auto libraries = SnexObjectDatabase::parseIncludes(validator, numChannels, code, true);
+		SnexObjectDatabase::registerObjects(validator, numChannels, libraries);
+		scope.transformCode(validator, input);
+		Preprocessor pp(input);
+		pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
+		pp.addDefinitionsFromScope(scope.getPreprocessorDefinitions());
+		processed = pp.process();
+		locations = new UriLocationBuilder(code, processed);
+		locations->baseLocation = base;
+		validator.compiler->setUriLocationBuilder(locations);
+		scope.setUriLocationBuilder(locations);
+		validator.compiler->compileAndGetScope(processed, ClassCompiler::Mode::ValidateFunctions);
+		return UriError::ok();
+	}
+	catch (const ParserHelpers::Error& e)
+	{
+		auto issue = UriError::fail(e.errorMessage);
+		const int index = (int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location);
+		if (locations != nullptr)
+			issue.fillLocation(locations->createLocation(index));
+		else
+		{
+			issue.fillLocation(base);
+			issue.charIndex = index;
+		}
+		return issue;
+	}
+	catch (const UriError& e)
+	{
+		return e;
+	}
+	catch (const String& message)
+	{
+		auto issue = UriError::fail(message);
+		issue.fillLocation(base);
+		return issue;
+	}
 }
 
 void Compiler::setUriErrorLogger(hise::UriErrorLogger* logger, const hise::UriLocation& baseLocation)

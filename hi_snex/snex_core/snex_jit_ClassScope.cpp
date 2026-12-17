@@ -81,12 +81,12 @@ public:
 		return newScope->pimpl->runtime;
 	}
 
-	bool parseOnly = false;
+	enum class Mode { Declarations, ValidateFunctions, Compile };
 	Array<FunctionCollectionBase::NativeRoot> nativeRoots;
 	bool deferNativeRoots = false;
 	AsmJitRuntime* parentRuntime = nullptr;
 
-	AsmJitFunctionCollection* compileAndGetScope(const ParserHelpers::CodeLocation& classStart, int length)
+	AsmJitFunctionCollection* compileAndGetScope(const ParserHelpers::CodeLocation& classStart, int length, Mode mode)
 	{
 		ClassParser parser(this, classStart, length);
 
@@ -121,7 +121,7 @@ public:
 			executePass(TypeCheck, newScope->pimpl, sTree);
 
 			// Parsing establishes layout, but numeric defaults are written during DataInitialisation.
-			if (parseOnly)
+			if (mode == Mode::Declarations)
 			{
 				lastResult = namespaceHandler.validateHeapElements();
 				return nullptr;
@@ -132,7 +132,13 @@ public:
 			executePass(FunctionTemplateParsing, newScope->pimpl, sTree);
 			executePass(FunctionParsing, newScope->pimpl, sTree);
 
-			// Optimize now
+			// Function bodies have now been resolved and type checked. Editor validation must
+			// not compile functions, initialise native roots or call user constructors.
+			if (mode == Mode::ValidateFunctions)
+			{
+				classStart.test(namespaceHandler.validateHeapElements());
+				return nullptr;
+			}
 
 			executePass(FunctionCompilation, newScope->pimpl, sTree);
 
@@ -147,6 +153,8 @@ public:
 		catch (ParserHelpers::Error& e)
 		{
 			syntaxTree = nullptr;
+			if (mode == Mode::ValidateFunctions)
+				throw; // Preserve the structured source location for the editor.
 
 			auto m = e.toString(useCodeSnippetInErrorMessage() ? ParserHelpers::Error::Format::CodeExample : ParserHelpers::Error::Format::LineNumbers);
 
@@ -157,13 +165,13 @@ public:
 		return newScope.release();
 	}
 
-	AsmJitFunctionCollection* compileAndGetScope(const juce::String& code)
+	AsmJitFunctionCollection* compileAndGetScope(const juce::String& code, Mode mode = Mode::Compile)
 	{
 
 
 		ParserHelpers::CodeLocation loc(code.getCharPointer(), code.getCharPointer());
 
-		return compileAndGetScope(loc, code.length());
+		return compileAndGetScope(loc, code.length(), mode);
 	}
 
 	Result getLastResult() { return lastResult; }

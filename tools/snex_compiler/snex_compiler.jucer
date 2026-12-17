@@ -19,6 +19,8 @@
             file="Source/snex_ProtocolTransport.h"/>
       <FILE id="D3v5pX" name="snex_ProtocolTransport.cpp" compile="0" resource="0"
             file="Source/snex_ProtocolTransport.cpp"/>
+      <FILE id="qHt2pN" name="snex_LspCompletion.cpp" compile="0" resource="0"
+            file="Source/snex_LspCompletion.cpp"/>
       <FILE id="bk6mP1" name="snex_LspDocument.h" compile="0" resource="0"
             file="Source/snex_LspDocument.h"/>
       <FILE id="rs6F4Q" name="snex_LspDocument.cpp" compile="0" resource="0"

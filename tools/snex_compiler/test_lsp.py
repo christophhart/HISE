@@ -1,0 +1,464 @@
+"""Exercise the existing Debug snex_compiler over real stdio pipes, without an editor."""
+
+import json
+import queue
+import subprocess
+import threading
+import unittest
+
+from buildandtest import debug_build
+
+
+TIMEOUT = 8
+
+
+def frame(payload, headers=b""):
+    return headers + b"Content-Length: %d\r\n\r\n" % len(payload) + payload
+
+
+def message(method, **fields):
+    body = dict(jsonrpc="2.0", method=method, **fields)
+    return frame(json.dumps(body, ensure_ascii=False).encode("utf-8"))
+
+
+def initialize(request_id=1, capabilities=None):
+    return message("initialize", id=request_id,
+                   params={"processId": None, "rootUri": None, "capabilities": capabilities or {}})
+
+
+def completion(uri, line, column, trigger=None, request_id=10):
+    context = {"triggerKind": 1} if trigger is None else {"triggerKind": 2, "triggerCharacter": trigger}
+    return message("textDocument/completion", id=request_id,
+                   params={"textDocument": {"uri": uri}, "position": dict(line=line, character=column),
+                           "context": context})
+
+
+def shutdown():
+    return message("shutdown", id=0) + message("exit")
+
+
+def open_document(uri, version, text):
+    document = dict(uri=uri, languageId="snex", version=version, text=text)
+    return message("textDocument/didOpen", params={"textDocument": document})
+
+
+def change(uri, version, text):
+    return message("textDocument/didChange", params={"textDocument": dict(uri=uri, version=version),
+                                                     "contentChanges": [{"text": text}]})
+
+
+def save(uri):
+    return message("textDocument/didSave", params={"textDocument": {"uri": uri}})
+
+
+def close_document(uri):
+    return message("textDocument/didClose", params={"textDocument": {"uri": uri}})
+
+
+class Server:
+    def __init__(self, executable):
+        self.process = subprocess.Popen([executable, "--lsp"], stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.responses = queue.Queue()
+        self.stderr = bytearray()
+        self.reader = threading.Thread(target=self.read_frames, daemon=True)
+        self.errors = threading.Thread(target=self.drain_errors, daemon=True)
+        self.errors.start()
+
+    def drain_errors(self):
+        while data := self.process.stderr.read1(4096):
+            self.stderr.extend(data)
+
+    def read_frames(self):
+        try:
+            stream = self.process.stdout
+            while header := stream.readline(8192):
+                if not header.startswith(b"Content-Length: ") or not header.endswith(b"\r\n"):
+                    raise AssertionError(f"Unexpected stdout: {header!r}")
+                length = int(header.split(b":")[1])
+                if stream.readline(8192) != b"\r\n":
+                    raise AssertionError("Missing header terminator")
+                body = stream.read(length)
+                if len(body) != length:
+                    raise AssertionError("Truncated payload")
+                self.responses.put(json.loads(body.decode("utf-8")))
+        except Exception as error:
+            self.responses.put(error)
+        finally:
+            self.responses.put(None)
+
+    def send(self, data):
+        self.process.stdin.write(data)
+        self.process.stdin.flush()
+
+    def receive(self):
+        try:
+            reply = self.responses.get(timeout=TIMEOUT)
+        except queue.Empty:
+            raise AssertionError(f"Timed out; stderr: {self.stderr!r}") from None
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    def close(self):
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait(timeout=TIMEOUT)
+        if self.reader.ident is not None:
+            self.reader.join(TIMEOUT)
+        self.errors.join(TIMEOUT)
+        for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
+            stream.close()
+
+
+class Lifecycle(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        _, cls.executable = debug_build()
+
+    def start_server(self, read_immediately=True):
+        self.server = Server(self.executable)
+        self.addCleanup(self.server.close)
+        if read_immediately:
+            self.server.reader.start()
+
+    def finish(self, code=0):
+        # Do not close stdin: exit must terminate the server even while the client is connected.
+        self.assertEqual(self.server.process.wait(timeout=TIMEOUT), code, self.server.stderr)
+        self.assertIsNone(self.server.receive(), "Unexpected response or stray stdout")
+
+    def reply(self, request_id, error=None):
+        body = self.server.receive()
+        self.assertIsNotNone(body, self.server.stderr)
+        self.assertEqual(body["jsonrpc"], "2.0")
+        self.assertEqual(body["id"], request_id)
+        if error is not None:
+            self.assertEqual(body["error"]["code"], error)
+            self.assertNotIn("result", body)
+        else:
+            self.assertNotIn("error", body)
+            return body["result"]
+
+    def test_interactive_lifecycle(self):
+        self.start_server()
+        request_id = "init-\u00e9-\U0001f3b5"
+        data = b"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\n" + initialize(request_id)
+        for part in (data[:5], data[5:68], data[68:-3], data[-3:]):
+            self.server.send(part)
+        result = self.reply(request_id)
+        capabilities = result["capabilities"]
+        self.assertEqual(capabilities["positionEncoding"], "utf-16")
+        self.assertEqual(capabilities["completionProvider"]["triggerCharacters"], [".", ":"])
+        self.assertEqual(capabilities["textDocumentSync"], {"openClose": True, "change": 1,
+                                                             "save": {"includeText": False}})
+        self.assertEqual(result["serverInfo"]["name"], "snex_compiler")
+        self.server.send(message("initialized", params={}) + message("unknown") + message("unknown", id=42))
+        self.reply(42, -32601)
+        self.server.send(message("shutdown", id="end"))
+        self.assertIsNone(self.reply("end"))
+        self.server.send(message("unknown", id=2) + message("exit"))
+        self.reply(2, -32600)
+        self.finish()
+
+    def start_documents(self, capabilities=None):
+        self.start_server()
+        self.server.send(initialize(capabilities=capabilities) + message("initialized", params={}))
+        self.reply(1)
+
+    def diagnostics(self, uri, version):
+        notification = self.server.receive()
+        self.assertIsNotNone(notification, self.server.stderr)
+        self.assertNotIn("id", notification)
+        self.assertEqual(notification["jsonrpc"], "2.0")
+        self.assertEqual(notification["method"], "textDocument/publishDiagnostics")
+        params = notification["params"]
+        self.assertEqual((params["uri"], params["version"]), (uri, version))
+        return params["diagnostics"]
+
+    def stop_documents(self):
+        self.server.send(shutdown())
+        self.reply(0)
+        self.finish()
+
+    def test_full_sync_and_repair(self):
+        self.start_documents()
+        uri = "file:///C%3A/SNEX%20tests/a%23b.snex"
+        self.server.send(open_document(uri, 1, "int x;\r\n#include <badlib>\r\n"))
+        issue, = self.diagnostics(uri, 1)
+        self.assertIn("badlib", issue["message"])
+        self.assertEqual((issue["source"], issue["severity"]), ("snex", 1))
+        self.assertEqual(issue["range"], {"start": dict(line=1, character=10), "end": dict(line=1, character=16)})
+        self.server.send(change(uri, 2, "int x = 0;\n") + save(uri))
+        self.assertEqual(self.diagnostics(uri, 2), [])
+        self.server.send(change(uri, 3, "/*"))
+        issue, = self.diagnostics(uri, 3)
+        self.assertIn("Unterminated comment", issue["message"])
+        self.server.send(close_document(uri))
+        self.assertEqual(self.diagnostics(uri, 3), [])
+        self.stop_documents()
+
+    def test_utf16_crlf_and_eof(self):
+        self.start_documents()
+        uri = "untitled:snex-\U0001f3b5"
+        self.server.send(open_document(uri, 0, "int x;\r\n/*\U0001f600*/ @; int ok;") + save(uri))
+        issue, = self.diagnostics(uri, 0)
+        self.assertIn("@", issue["message"])
+        self.assertEqual(issue["range"], {"start": dict(line=1, character=7), "end": dict(line=1, character=8)})
+        self.server.send(change(uri, 1, "#if 1\nint x;\n") + save(uri))
+        issue, = self.diagnostics(uri, 1)
+        self.assertIn("#endif", issue["message"])
+        self.assertEqual(issue["range"], {"start": dict(line=2, character=0), "end": dict(line=2, character=0)})
+        self.server.send(change(uri, 2, "") + save(uri))
+        self.assertEqual(self.diagnostics(uri, 2), [])
+        self.stop_documents()
+
+    def test_coalescing_and_stale_changes(self):
+        self.start_documents()
+        uri = "untitled:edits"
+        self.server.send(open_document(uri, 1, "#error first") + change(uri, 2, "#error second")
+                         + change(uri, 5, "#error latest") + change(uri, 4, "int stale;")
+                         + change(uri, 5, "int duplicate;"))
+        issue, = self.diagnostics(uri, 5)
+        self.assertEqual(issue["message"], "latest")
+        partial = {"textDocument": {"uri": uri, "version": 6}, "contentChanges": [{"range": {}, "text": "x"}]}
+        self.server.send(message("textDocument/didChange", params=partial) + change(uri, 6, "int valid = 1;"))
+        self.assertEqual(self.diagnostics(uri, 6), [])
+        self.stop_documents()
+
+    def test_close_reopen_and_multiple_documents(self):
+        self.start_documents()
+        a, b = "untitled:first", "file:///tmp/other.snex"
+        self.server.send(open_document(a, 1, "#error obsolete") + open_document(b, 7, "#error other")
+                         + close_document(a) + change(a, 9, "#error closed")
+                         + open_document(a, 1, "#error fresh") + save(b))
+        self.assertEqual(self.diagnostics(a, 1), [])
+        other, = self.diagnostics(b, 7)
+        self.assertEqual(other["message"], "other")
+        fresh, = self.diagnostics(a, 1)
+        self.assertEqual(fresh["message"], "fresh")
+        self.server.send(change(b, 8, "#error pending") + close_document(b))
+        self.assertEqual(self.diagnostics(b, 8), [])
+        self.stop_documents()
+
+    def test_incomplete_call_and_recovery(self):
+        self.start_documents()
+        uri = "untitled:partial"
+        self.server.send(open_document(uri, 1, "void process() { Engine.getUptime(") + save(uri))
+        issue, = self.diagnostics(uri, 1)
+        self.assertIn("expecting ')'", issue["message"])
+        self.server.send(change(uri, 2, "void process() { Engine.getUptime(); }\n#error after") + save(uri))
+        issue, = self.diagnostics(uri, 2)
+        self.assertEqual(issue["message"], "after")
+        self.server.send(save(uri) + change(uri, 3, "void process() { Engine.getUptime(); }") + save(uri))
+        self.assertEqual(self.diagnostics(uri, 3), [])
+        self.stop_documents()
+
+    def test_function_body_validation(self):
+        self.start_documents()
+        uri = "untitled:validation"
+        prefix = "  /*\U0001f600*/ return "
+        invalid = "int f() {\r\n" + prefix + "missing; }\r\nint g() { return other; }"
+        self.server.send(open_document(uri, 1, invalid))
+        issue, = self.diagnostics(uri, 1)
+        self.assertIn("missing", issue["message"])
+        column = len(prefix.encode("utf-16-le")) // 2
+        self.assertEqual(issue["range"], {"start": dict(line=1, character=column),
+                                          "end": dict(line=1, character=column + 7)})
+        for version, text, expected in (
+                (2, "int f() { int value = 1 return value; }", "expecting ';'"),
+                (3, "int f() { return; }", "must return a value"),
+                (4, "int f(int a) { return a; } int g() { return f(); }", "resolve f()")):
+            self.server.send(change(uri, version, text) + save(uri))
+            issue, = self.diagnostics(uri, version)
+            self.assertIn(expected, issue["message"])
+        self.server.send(change(uri, 5, "int f(int a) { return a; } int g() { return f(1); }") + save(uri))
+        self.assertEqual(self.diagnostics(uri, 5), [])
+        self.stop_documents()
+
+    def complete_at(self, marked, trigger=None):
+        uri = "untitled:completion"
+        prefix, suffix = marked.split("|")
+        line = prefix.count("\n")
+        column = len(prefix.split("\n")[-1].encode("utf-16-le")) // 2
+        self.server.send(open_document(uri, 1, prefix + suffix) + completion(uri, line, column, trigger)
+                         + close_document(uri))
+        items = self.reply(10)
+        self.assertEqual(self.diagnostics(uri, 1), [])
+        self.assertTrue(all(1 <= item["kind"] <= 25 for item in items))
+        self.assertEqual([item["sortText"] for item in items], sorted(item["sortText"] for item in items))
+        return items
+
+    def test_completion_receivers_and_edits(self):
+        self.start_documents()
+        prefix = "namespace Audio { int gain = 1; }\r\nvoid f() { /*\U0001f600*/ Audio::"
+        item, = self.complete_at(prefix + "ga|inTypo; }")
+        self.assertEqual(item["label"], "gain")
+        start = len(prefix.split("\n")[-1].encode("utf-16-le")) // 2
+        self.assertEqual(item["textEdit"], {"newText": "gain", "range": {
+            "start": dict(line=1, character=start), "end": dict(line=1, character=start + 8)}})
+        self.assertEqual(self.complete_at("Audio:|", ":"), [])
+        item, = self.complete_at(prefix + "|", ":")
+        self.assertEqual(item["textEdit"]["newText"], "gain")
+        self.assertIsInstance(item["documentation"], str)
+        members = self.complete_at("struct S { int field = 1; }; void f() { S s; auto copy = s; copy.|", ".")
+        self.assertIn("field", [item["label"] for item in members])
+        methods = self.complete_at("void f(HiseEvent& e) { e.getN|")
+        self.assertIn("getNoteNumber()", [m["textEdit"]["newText"] for m in methods])
+        self.stop_documents()
+
+    def test_completion_providers_and_comments(self):
+        self.start_documents()
+        for marked, label in (("flo|", "float"), ("HiseEv|", "HiseEvent"), ("spa|", "span"),
+                              ("index::wr|", "wrapped"), ("#define TEST_MACRO 123\nint x = TEST_|", "TEST_MACRO")):
+            items = self.complete_at(marked)
+            item = next(i for i in items if i["label"] == label)
+            self.assertTrue(item["textEdit"]["newText"].startswith(label))
+            self.assertNotIn("${", item["textEdit"]["newText"])
+        self.assertNotIn("TEST_MACRO", [i["label"] for i in self.complete_at("int x = TEST_|")])
+        for comment in ("// Math.si|", "int x = 1; /* Math.si|", "/* comment\r\nMath.si|\r\n*/"):
+            self.assertEqual(self.complete_at(comment), [])
+        items = self.complete_at("/* comment\n*/ Math.si|")
+        self.assertIn("sin()", [i["textEdit"]["newText"] for i in items])
+        self.stop_documents()
+
+    def test_completion_snippets_and_overloads(self):
+        settings = {"snippetSupport": True, "documentationFormat": ["markdown", "plaintext"]}
+        self.start_documents({"textDocument": {"completion": {"completionItem": settings}}})
+        items = self.complete_at("void f() { Math.|", ".")
+        sins = [i for i in items if i["label"] == "sin"]
+        self.assertGreaterEqual(len(sins), 2)
+        self.assertEqual(len({i["detail"] for i in sins}), len(sins))
+        for item in sins:
+            self.assertEqual(item["documentation"]["kind"], "markdown")
+            self.assertEqual(item["insertTextFormat"], 2)
+            self.assertTrue(item["textEdit"]["newText"].startswith("sin(${1:"))
+        items = self.complete_at("void f() { Math.si|(1.0f); }")
+        existing = [i["textEdit"]["newText"] for i in items if i["label"] == "sin"]
+        self.assertEqual(existing, ["sin"] * len(sins))
+        span = next(i for i in self.complete_at("spa|") if i["label"] == "span")
+        self.assertEqual(span["insertTextFormat"], 2)
+        self.assertTrue(span["textEdit"]["newText"].startswith("span<${1:"))
+        self.assertIn("${2:", span["textEdit"]["newText"])
+        functions = "int add(int a) { return a; } float add(float x) { return x; } void f() { ad|"
+        items = [i for i in self.complete_at(functions) if i["label"] == "add"]
+        self.assertEqual({i["detail"] for i in items}, {"add(int a)", "add(float x)"})
+        self.stop_documents()
+
+    def test_completion_snapshot_and_failed_validation(self):
+        self.start_documents()
+        uri = "untitled:latest"
+        old = "void f() { int oldValue = 2; old"
+        text = "int value = 2; void f() { float value = 1.0f; return missing; val"
+        self.server.send(open_document(uri, 1, old) + change(uri, 2, text) + completion(uri, 0, len(text)))
+        first = self.reply(10)
+        values = [i for i in first if i["label"] == "value"]
+        self.assertEqual(len(values), 1)
+        self.assertEqual(values[0]["documentation"], "float value")
+        self.server.send(save(uri))
+        issue, = self.diagnostics(uri, 2)
+        self.assertIn("missing", issue["message"])
+        self.server.send(completion(uri, 0, len(text)))
+        self.assertEqual(self.reply(10), first)
+        self.server.send(change(uri, 3, old) + completion(uri, 0, len(old)))
+        self.assertIn("oldValue", [i["label"] for i in self.reply(10)])
+        self.server.send(close_document(uri) + completion(uri, 0, 0))
+        self.diagnostics(uri, 3)
+        self.assertIsNone(self.reply(10))
+        self.stop_documents()
+
+    def test_completion_invalid_positions(self):
+        self.start_documents()
+        uri = "untitled:position"
+        self.server.send(open_document(uri, 1, "//\U0001f600\r\n"))
+        for line, column in ((0, 3), (0, 5), (1, -1), (2, 0), (0, True)):
+            self.server.send(completion(uri, line, column))
+            self.reply(10, -32602)
+        self.server.send(completion(uri, 1, 0))
+        self.assertIn("float", [i["label"] for i in self.reply(10)])
+        self.stop_documents()
+
+    def test_shutdown_discards_pending_analysis(self):
+        self.start_documents()
+        self.server.send(open_document("untitled:pending", 1, "#error suppressed"))
+        self.stop_documents()
+
+    def test_errors_and_recovery(self):
+        self.start_server()
+        self.server.send(frame(b"{") + frame(b"[]") + frame(b'{"jsonrpc":"2.0","method":"\xff"}')
+                         + message("unknown", id=5) + message("initialize", id=6, params=2)
+                         + initialize() + initialize(2) + message("unknown", id=True)
+                         + frame(b'{"jsonrpc":"2.0","id":88,"result":null}') + shutdown())
+        self.reply(None, -32700)
+        self.reply(None, -32600)
+        self.reply(None, -32700)
+        self.reply(5, -32002)
+        self.reply(6, -32602)
+        self.reply(1)
+        self.reply(2, -32600)
+        self.reply(None, -32600)
+        self.assertIsNone(self.reply(0))
+        self.finish()
+
+    def test_queued_cancellation(self):
+        self.start_server(read_immediately=False)
+        # Fill stdout with the initialize response. The trailing notification is larger than
+        # the stdin pipe, so the server must read the cancellation before the writer finishes.
+        large_id = "x" * (256 * 1024)
+        data = (initialize(large_id) + message("unknown", id=12)
+                + message("$/cancelRequest", params={"id": 12})
+                + message("padding", params={"text": large_id}) + shutdown())
+        writer = threading.Thread(target=self.server.send, args=(data,), daemon=True)
+        writer.start()
+        writer.join(TIMEOUT)
+        self.assertFalse(writer.is_alive(), "Server stopped reading while a reply was blocked")
+        self.server.reader.start()
+        self.reply(large_id)
+        self.reply(12, -32800)
+        self.reply(0)
+        self.finish()
+
+    def test_cancel_race_and_reuse(self):
+        self.start_server()
+        cancel = message("$/cancelRequest", params={"id": "7"})
+        self.server.send(initialize() + message("unknown", id="7") + cancel + message("unknown", id=7))
+        self.reply(1)
+        response = self.server.receive()
+        self.assertEqual(response["id"], "7")
+        # An immediate response can win the race with cancellation.
+        self.assertIn(response["error"]["code"], (-32601, -32800))
+        self.reply(7, -32601)
+        self.server.send(cancel + message("unknown", id="7") + shutdown())
+        self.reply("7", -32601)
+        self.reply(0)
+        self.finish()
+
+    def test_exit_without_shutdown(self):
+        self.start_server()
+        self.server.send(message("exit"))
+        self.finish(1)
+
+    def test_eof(self):
+        self.start_server()
+        self.server.process.stdin.close()
+        self.finish(1)
+
+    def test_exclusive_mode(self):
+        for args in (("--lsp", "--dap"), ("process", "--lsp")):
+            p = subprocess.run([self.executable, *args], input=b"", capture_output=True, timeout=TIMEOUT)
+            self.assertEqual(p.returncode, 1)
+            self.assertEqual(p.stdout, b"")
+            self.assertIn(b"--lsp must be used alone", p.stderr)
+
+    def test_invalid_framing(self):
+        for data in (b"Other: x\r\n\r\n", b"Content-Length: -1\r\n\r\n", b"Content-Length: 2x\r\n\r\n",
+                     b"Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}", b"Content-Length: 16777217\r\n\r\n",
+                     b"Content-Length: 4\r\n\r\n{}", b"Content-Length: 2\n\n{}", b"X" * 8192):
+            with self.subTest(data=data[:60]):
+                p = subprocess.run([self.executable, "--lsp"], input=data, capture_output=True, timeout=TIMEOUT)
+                self.assertEqual(p.returncode, 1)
+                self.assertEqual(p.stdout, b"")
+                self.assertIn(b"protocol frame", p.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

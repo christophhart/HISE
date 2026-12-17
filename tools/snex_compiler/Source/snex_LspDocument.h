@@ -15,6 +15,7 @@ public:
 	int toIndex(int line, int utf16Column) const;
 	std::pair<int, int> toPosition(int index) const;
 	juce::Range<int> tokenRange(const hise::UriLocation& location) const;
+	juce::Range<int> lineRange(int line) const { return lines.at(line); }
 
 private:
 	juce::String text;
@@ -31,12 +32,20 @@ public:
 	using Clock = std::chrono::steady_clock;
 	using Json = nlohmann::json;
 
+	struct CompletionSession
+	{
+		bool snippets = false;
+		bool markdown = false;
+		mcl::TokenCollection::List builtins;
+	};
+
 	LspDocument(const std::string& uri, int version, const std::string& text, int channels = 2);
 	/** Completion and navigation use only this recoverable report, never the strict validator. */
 	Diagnostics::Report::Ptr analyse();
 	bool prepareDiagnostics();
 	void flushDiagnostics();
 	Json diagnostics(bool clear) const;
+	Json complete(int line, int index, CompletionSession& session, bool colonTrigger);
 
 	const std::string uri;
 	const int version;
@@ -48,5 +57,7 @@ private:
 	Clock::time_point validateAt = due + std::chrono::milliseconds(300);
 	Diagnostics::Report::Ptr report;
 	std::optional<hise::UriError> validation;
+	mcl::TokenCollection::Ptr completionTokens;
+	Json lspRange(juce::Range<int> range) const;
 };
 }

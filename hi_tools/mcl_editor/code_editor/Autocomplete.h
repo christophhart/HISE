@@ -21,7 +21,9 @@ using hise::UriLocation;
 /** All columns are code-point offsets within a single source line. */
 struct CompletionContext
 {
-	static CompletionContext parse(const String& line, int column);
+	/** Scan to a line start to carry block comment state, or to the cursor to suppress completion. */
+	static bool inComment(String::CharPointerType begin, String::CharPointerType end, bool inBlock = false);
+	static CompletionContext parse(const String& line, int column, bool startsInBlockComment = false);
 
 	String input, previousExpression;
 	Range<int> replacementRange;

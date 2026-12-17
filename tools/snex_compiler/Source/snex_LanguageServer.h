@@ -31,6 +31,7 @@ private:
 	static Json result(const Json& id, Json value);
 	Json dispatch(const Json& body);
 	Json documentNotification(const Json& body);
+	Json completion(const Json& id, const Json& params);
 	LspDocument* nextAnalysis() const;
 	bool send(const Json& response);
 	void cancel(const Json& params);
@@ -38,6 +39,7 @@ private:
 
 	ProtocolTransport transport;
 	State state = State::initial;
+	LspDocument::CompletionSession completionSession;
 	std::map<std::string, std::unique_ptr<LspDocument>> documents;
 	std::mutex queueLock;
 	std::condition_variable changed;

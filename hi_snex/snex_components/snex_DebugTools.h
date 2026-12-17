@@ -134,6 +134,7 @@ struct MathFunctionProvider : public SnexTokenProvider
 		MathFunction(FunctionData f) :
 			Token(f.getSignature().replace("Math::", "Math."))
 		{
+			kind = CompletionItemKind::Function;
 			markdownDescription = f.description;
 			c = FourColourScheme::getColour(FourColourScheme::Method);
 		};
@@ -164,6 +165,7 @@ struct KeywordProvider : public SnexTokenProvider
 		KeywordToken(const String& s, int priority_=100) :
 			Token(s)
 		{
+			kind = CompletionItemKind::Keyword;
 			c = FourColourScheme::getColour(FourColourScheme::Keyword);
 			priority = priority_;
 		};
@@ -206,6 +208,7 @@ struct TemplateProvider : public SnexTokenProvider
 		{
 			priority = 120;
 
+			kind = CompletionItemKind::Class;
 			markdownDescription = s.description;
 
 			c = FourColourScheme::getColour(FourColourScheme::Classes);
@@ -274,6 +277,7 @@ struct PreprocessorMacroProvider : public SnexTokenProvider
 			Token(name),
 			definitionLine(lineNumber)
 		{
+			kind = CompletionItemKind::Macro;
 			markdownDescription = description;
 			codeToInsert = code;
 			c = FourColourScheme::getColour(FourColourScheme::Preprocessor);
@@ -282,6 +286,7 @@ struct PreprocessorMacroProvider : public SnexTokenProvider
 		PreprocessorToken(const ExternalPreprocessorDefinition& def) :
 			Token(def.name)
 		{
+			kind = CompletionItemKind::Macro;
 			markdownDescription << "Value: `" << def.value << "`";
 			codeToInsert = def.name;
 			definitionLine = 0;
@@ -313,9 +318,10 @@ struct PreprocessorMacroProvider : public SnexTokenProvider
 	std::function<String()> getSource;
 };
 
-/** Register shared providers. The editor supplies live accessors; headless callers can capture a snapshot. */
+/** Register shared providers. A serialized caller can reuse built-ins between source snapshots.
+    Only the fixed, two-channel default database is cached, never macros or contextual symbols. */
 void addCompletionProviders(TokenCollection& collection, std::function<UriLocationTree::Ptr()> getTree,
-                            std::function<String()> getSource);
+                            std::function<String()> getSource, TokenCollection::List* builtinCache = nullptr);
 
 #if !HISE_NO_GUI_TOOLS
 struct SnexLanguageManager : public mcl::LanguageManager,

@@ -1463,15 +1463,20 @@ Array<Diagnostics::Symbol> Diagnostics::resolveDiagnosticSymbols(const UriLocati
 
 		Array<Diagnostics::Symbol> candidates;
 		Helpers::addMembers(candidates, scope, expression, false, cursor.charIndex);
+		// Functions in the same scope form an overload set. Only hide outer scopes' declarations.
+		StringArray overloads;
 		for (const auto& candidate : candidates)
 		{
-			auto name = candidate.node->id.toString();
-			if (!names.contains(name))
+			if (!names.contains(candidate.name))
 			{
-				names.add(name);
+				if (candidate.isFunction)
+					overloads.addIfNotAlreadyThere(candidate.name);
+				else
+					names.add(candidate.name);
 				symbols.add(candidate);
 			}
 		}
+		names.addArray(overloads);
 	}
 
 	return symbols;

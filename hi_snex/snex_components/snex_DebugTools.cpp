@@ -218,16 +218,40 @@ struct DiagnosticTokenProvider : public mcl::TokenCollection::Provider
 
 	std::function<UriLocationTree::Ptr()> getTree;
 };
+
+void addBuiltinProviders(mcl::TokenCollection& collection)
+{
+	collection.addTokenProvider(new debug::KeywordProvider());
+	collection.addTokenProvider(new debug::TemplateProvider());
+	collection.addTokenProvider(new debug::ExternalTypeProvider());
+	collection.addTokenProvider(new debug::MathFunctionProvider());
+}
+
+struct CachedBuiltinProvider : public mcl::TokenCollection::Provider
+{
+	explicit CachedBuiltinProvider(const mcl::TokenCollection::List& data) : builtins(data) {}
+	void addTokens(mcl::TokenCollection::List& tokens) override { tokens.addArray(builtins); }
+	const mcl::TokenCollection::List builtins;
+};
 } // namespace
 
 void debug::addCompletionProviders(mcl::TokenCollection& collection, std::function<UriLocationTree::Ptr()> getTree,
-                                   std::function<String()> getSource)
+                                   std::function<String()> getSource, mcl::TokenCollection::List* builtinCache)
 {
 	collection.addTokenProvider(new DiagnosticTokenProvider(std::move(getTree)));
-	collection.addTokenProvider(new KeywordProvider());
-	collection.addTokenProvider(new TemplateProvider());
-	collection.addTokenProvider(new ExternalTypeProvider());
-	collection.addTokenProvider(new MathFunctionProvider());
+	if (builtinCache == nullptr)
+		addBuiltinProviders(collection);
+	else
+	{
+		if (builtinCache->isEmpty())
+		{
+			mcl::TokenCollection builtins(collection.getLanguageId());
+			addBuiltinProviders(builtins);
+			builtins.rebuild();
+			*builtinCache = builtins.getTokens({}, {});
+		}
+		collection.addTokenProvider(new CachedBuiltinProvider(*builtinCache));
+	}
 	collection.addTokenProvider(new PreprocessorMacroProvider(std::move(getSource)));
 }
 

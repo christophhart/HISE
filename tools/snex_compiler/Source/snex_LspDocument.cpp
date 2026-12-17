@@ -149,15 +149,20 @@ bool LspDocument::prepareDiagnostics()
 	return true;
 }
 
-LspDocument::Json LspDocument::diagnostics(bool clear) const
+LspDocument::Json LspDocument::lspRange(juce::Range<int> range) const
 {
-	Json items = Json::array();
 	auto position = [this](int index)
 	{
 		const auto [line, column] = positions.toPosition(index);
 		return Json { { "line", line }, { "character", column } };
 	};
 
+	return { { "start", position(range.getStart()) }, { "end", position(range.getEnd()) } };
+}
+
+LspDocument::Json LspDocument::diagnostics(bool clear) const
+{
+	Json items = Json::array();
 	if (!clear && report != nullptr)
 	{
 		auto issues = report->errors;
@@ -175,8 +180,7 @@ LspDocument::Json LspDocument::diagnostics(bool clear) const
 			default: continue;
 			}
 			const auto range = positions.tokenRange(issue);
-			items.push_back({ { "range", { { "start", position(range.getStart()) },
-			                                { "end", position(range.getEnd()) } } },
+			items.push_back({ { "range", lspRange(range) },
 			                  { "severity", severity }, { "source", "snex" },
 			                  { "message", issue.errorMessage.toStdString() } });
 		}
