@@ -246,6 +246,12 @@ struct Operations::FunctionCall : public Expression
         if(hasObjectExpression)
         {
             t.setProperty("ObjectType", getSubExpr(0)->getTypeInfo().toString(false), nullptr);
+			if (auto dyn = getSubExpr(0)->getTypeInfo().getTypedIfComplexType<DynType>())
+			{
+				if (dyn->ownsStorage() && function.id.getIdentifier() == Identifier("makeCopyOf"))
+					if (auto span = getArgument(0)->getTypeInfo().getTypedIfComplexType<SpanType>())
+						t.setProperty("NumElements", span->getNumElements(), nullptr);
+			}
         }
 		else if (callType == StaticFunction)
 		{

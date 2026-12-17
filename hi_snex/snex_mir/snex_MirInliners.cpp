@@ -129,7 +129,7 @@ struct InlinerFunctions
 
 		auto sourceType = p.complexId.toString();
 		
-		auto isDyn = sourceType.startsWith("dyn");
+		auto isDyn = sourceType.startsWith("dyn") || sourceType.startsWith("heap") || sourceType == "block";
 
 		auto offset = cc.newReg<int>(cc.argOp(3));
 		cc.mul(offset, offset, cc.dataProperty("ElementSize"));
@@ -154,6 +154,43 @@ struct InlinerFunctions
 		auto s = cc.memberOp("size", RegisterType::Pointer);
 
 		return cc.flush(s, RegisterType::Pointer);
+	};
+
+	DEFINE_INLINER(heap_size_i)
+	{
+		return dyn_size_i(state, data, function);
+	};
+
+	DEFINE_INLINER(heap_isEmpty_i)
+	{
+		InlineCodeGenerator cc(state, data, function);
+		auto result = cc.newReg<int>(cc.memberOp("size"));
+		cc.emit("eq", { result, result, "0" });
+		return cc.flush(result, RegisterType::Value);
+	};
+
+	DEFINE_INLINER(heap_setSize_vi)
+	{
+		InlineCodeGenerator cc(state, data, function);
+		cc.emit("call", { "heapResizeProto", "snexHeapResize", cc.argOp(0), cc.argOp(1),
+		                  cc.dataProperty("ElementSize"), cc.dataProperty("ElementAlignment") });
+		return {};
+	};
+
+	DEFINE_INLINER(heap_makeCopyOf_vp)
+	{
+		InlineCodeGenerator cc(state, data, function);
+		auto source = cc.argOp(1);
+		auto count = state->currentTree[InstructionPropertyIds::NumElements].toString();
+		if (count.isEmpty())
+		{
+			count = cc.deref<int>(source, 4);
+			source = cc.deref<void*>(source, 8);
+		}
+
+		cc.emit("call", { "heapCopyProto", "snexHeapCopy", cc.argOp(0), source, count,
+		                  cc.dataProperty("ElementSize"), cc.dataProperty("ElementAlignment") });
+		return {};
 	};
 
 	/* ProcessData<NumChannels> ============================================================================================ */

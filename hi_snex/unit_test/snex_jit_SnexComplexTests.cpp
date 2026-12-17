@@ -1578,6 +1578,140 @@ void SnexComplexTests::testHeapOwnership()
 	}
 }
 
+void SnexComplexTests::testHeapMethods()
+{
+	/** Setup: Persistent primitive owners and matching fixed and dynamic sources.
+	 *  Scenario: Resize, index, clone, alias and release, then bind allocating callbacks.
+	 *  Expected: Exact element copies, stable unchanged storage and setup-only allocation.
+	 */
+	if (!shouldRunTest("Heap methods"))
+		return;
+
+	const String code = R"(
+		heap<T> a;
+		heap<T> b;
+		span<T, 4> fixed;
+		dyn<T> view;
+		int test(int n)
+		{
+			if (!a.isEmpty()) return 1;
+			a.setSize(n);
+			if (a.size() != n || a.isEmpty()) return 2;
+			a[1] = (T)17;
+			a.setSize(n);
+			a.setSize(-1);
+			if ((int)a[1] != 17) return 3;
+			a.setSize(n + 1);
+			if ((int)a[1] != 0) return 4;
+			fixed[2] = (T)31;
+			a.makeCopyOf(fixed);
+			fixed[2] = (T)0;
+			if (a.size() != 4 || (int)a[2] != 31) return 5;
+			b.makeCopyOf(a);
+			b.makeCopyOf(b);
+			if (b.size() != 4 || (int)b[2] != 31) return 6;
+			view.referTo(b, 2, 1);
+			b.makeCopyOf(view);
+			if (b.size() != 2 || (int)b[1] != 31) return 7;
+			a.setSize(0);
+			b.makeCopyOf(a);
+			return b.size();
+		}
+	)";
+
+	for (bool optimise : { false, true })
+	{
+		GlobalScope scope;
+		scope.clearOptimizations();
+		if (optimise)
+			for (const auto& pass : OptimizationIds::Helpers::getAllIds())
+				scope.addOptimization(pass);
+
+		for (auto type : { "int", "float", "double" })
+		{
+			Compiler compiler(scope);
+			auto object = compiler.compileJitObject(code.replace("<T", String("<") + type)
+			                                          .replace("(T)", String("(") + type + ")"));
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (object)
+				expectEquals(object["test"].call<int>(3), 0, String(type));
+		}
+
+		{
+			Compiler compiler(scope);
+			auto object = compiler.compileJitObject(R"(
+				struct Workspace { heap<float> samples; };
+				Workspace workspace;
+				block input;
+				block alias;
+				span<float, 3> buffer;
+				void clone(heap<float>& dest, const block& src) { dest.makeCopyOf(src); }
+				int test()
+				{
+					buffer[1] = 18.0f;
+					input.referTo(buffer, 3);
+					workspace.samples.setSize(3);
+					alias.referTo(workspace.samples, 3);
+					clone(workspace.samples, input);
+					if ((int)alias[1] != 18) return 1;
+					alias[1] = 20.0f;
+					return (int)workspace.samples[1];
+				}
+			)");
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (object)
+				expectEquals(object["test"].call<int>(), 20);
+		}
+
+		for (auto source : { "span<int, 4>", "dyn<double>", "heap<int>", "int" })
+		{
+			Compiler compiler(scope);
+			auto text = String("heap<float> a; ") + source + (String(source) == "int" ? " b = 0;" : " b;")
+				          + " void test() { a.makeCopyOf(b); }";
+			auto object = compiler.compileJitObject(text);
+			auto error = compiler.getCompileResult().getErrorMessage();
+			expect(!object && error.contains("matching element"), text + ": " + error);
+		}
+
+		for (auto statement : { "view.referTo(a, 2);", "rebind(a);", "a.referTo(a, 1);" })
+		{
+			Compiler compiler(scope);
+			auto text = String("heap<float> a; dyn<double> view; void rebind(dyn<float>& d) {} void test() { ")
+			            + statement + " }";
+			auto object = compiler.compileJitObject(text);
+			expect(!object && compiler.getCompileResult().failed(), text);
+		}
+
+		for (auto method : { "setSize(0)", "makeCopyOf(a)" })
+		{
+			for (auto body : { "", "a.METHOD;", "helper();" })
+			{
+				Compiler compiler(scope);
+				Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+				auto text = String(R"(
+					heap<float> a;
+					void helper() { a.METHOD; }
+					void prepare(PrepareSpecs ps) { helper(); }
+					void setExternalData(const ExternalData& ed, int index) { helper(); }
+					void reset() { BODY }
+					void process(ProcessData<2>& data) {}
+					void processFrame(span<float, 2>& frame) {}
+				)").replace("BODY", body).replace("METHOD", method);
+				auto object = compiler.compileJitObject(text);
+				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+				if (!object)
+					continue;
+
+				SnexCallableObjectBase::FunctionCollection bound;
+				auto result = object.initialiseScriptnodeFunctions(bound);
+				auto error = result.getErrorMessage();
+				expect(*body == 0 ? result.wasOk() : error.contains("reset") &&
+				       error.contains(String(method).upToFirstOccurrenceOf("(", false, false)), text + error);
+			}
+		}
+	}
+}
+
 void SnexComplexTests::testRealtimeBinding()
 {
 	/** Setup: A shared restricted helper and an FFT child whose process method calls it.

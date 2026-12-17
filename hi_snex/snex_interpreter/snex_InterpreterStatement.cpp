@@ -173,6 +173,7 @@ struct Statement::OpFunctions
 				{
 					auto et = ar->getElementType();
 					elementSize = et.getRequiredByteSizeNonZero();
+					elementAlignment = et.getRequiredAlignment();
 
 					if (auto sp = ot.getTypedIfComplexType<SpanType>())
 						elementSize = sp->getNumElements();
@@ -269,6 +270,7 @@ struct Statement::OpFunctions
 
 			// additional data used by some subscript / loop inliners
 			size_t elementSize = 0;
+			size_t elementAlignment = 0;
 			size_t numElements = 0;
 			bool polyphonyEnabled = false;
 		};
@@ -301,6 +303,38 @@ struct Statement::OpFunctions
 		};
 
 		typedef VariableStorage(*Prototype)(const Args&);
+
+		struct HeapMethods
+		{
+			static VariableStorage size(const Args& a) { return a.getTypedObject<Types::HeapStorage>().size_; }
+			static VariableStorage isEmpty(const Args& a)
+			{
+				return (int)(a.getTypedObject<Types::HeapStorage>().size_ == 0);
+			}
+
+			static VariableStorage setSize(const Args& a)
+			{
+				a.getTypedObject<Types::HeapStorage>().trySetSize(a.getTypedArgument<int>(1),
+				                                                 a.elementSize, a.elementAlignment);
+				return {};
+			}
+
+			static VariableStorage copySpan(const Args& a)
+			{
+				auto& owner = a.getTypedObject<Types::HeapStorage>();
+				owner.tryMakeCopyOf(a.getTypedArgument<void*>(1), (int)a.numElements,
+				                    a.elementSize, a.elementAlignment);
+				return {};
+			}
+
+			static VariableStorage copyDescriptor(const Args& a)
+			{
+				auto source = Data::readDynView(a.args[1]);
+				a.getTypedObject<Types::HeapStorage>().tryMakeCopyOf(source.data, source.size,
+				                                                    a.elementSize, a.elementAlignment);
+				return {};
+			}
+		};
 
 		struct dyn
 		{
@@ -523,6 +557,10 @@ struct Statement::OpFunctions
 		static Prototype getInliner(const String& s)
 		{
 			static const std::map<String, Prototype> inlinerMap{
+				{ "heap::size", HeapMethods::size },
+				{ "heap::isEmpty", HeapMethods::isEmpty },
+				{ "heap::setSize", HeapMethods::setSize },
+				{ "heap::makeCopyOf", HeapMethods::copyDescriptor },
 				INLINER(dyn, size),
 				INLINER(dyn, referTo),
 				INLINER(PolyData, prepare),

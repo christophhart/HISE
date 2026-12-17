@@ -221,6 +221,8 @@ struct DynType : public ArrayTypeBase
         t.setProperty("type", "void*", nullptr);
         t.setProperty("size", 16, nullptr);
         t.setProperty("ElementSize", elementType.getRequiredByteSizeNonZero(), nullptr);
+		if (ownsStorage())
+			t.setProperty("ElementAlignment", (int)elementType.getRequiredAlignment(), nullptr);
         
         auto et = TemplateParameter(elementType).withId(NamespacedIdentifier("DataType"));
         

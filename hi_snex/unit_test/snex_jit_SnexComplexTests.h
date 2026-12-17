@@ -53,6 +53,7 @@ public:
 		testHeapStorage();
 		testHeapTypes();
 		testHeapOwnership();
+		testHeapMethods();
 		testMirRuntimeCallback();
 		testMirBlockReturn();
 		testGeneratedChannelWrappers();
@@ -121,6 +122,8 @@ public:
 	void testHeapTypes();
 	/** Check persistent owner lifetimes and rejection of unsafe heap declarations and copies. */
 	void testHeapOwnership();
+	/** Allocation, cloning, access and callback safety of primitive heaps. */
+	void testHeapMethods();
 	void testMirRuntimeCallback();
 	void testMirBlockReturn();
 	void testGeneratedChannelWrappers();

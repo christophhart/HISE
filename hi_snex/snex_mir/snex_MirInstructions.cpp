@@ -58,7 +58,20 @@ struct InstructionParsers
 				if (v.getType() == InstructionIds::FunctionCall)
 				{
 					auto sig = v[InstructionPropertyIds::Signature].toString();
-					
+					if (sig.startsWith("void heap::setSize(") && !importedLabels.contains("snexHeapResize"))
+					{
+						state.emitSingleInstruction("import snexHeapResize");
+						state.emitSingleInstruction("proto p:owner, i32:count, i32:stride, i32:alignment", "heapResizeProto");
+						importedLabels.add("snexHeapResize");
+					}
+					if (sig.startsWith("void heap::makeCopyOf(") && !importedLabels.contains("snexHeapCopy"))
+					{
+						state.emitSingleInstruction("import snexHeapCopy");
+						state.emitSingleInstruction("proto p:owner, p:src, i32:count, i32:stride, i32:alignment",
+						                            "heapCopyProto");
+						importedLabels.add("snexHeapCopy");
+					}
+
 					if (!state.input.isExternalFunction(sig))
 					{
 						// Check if there is a type agnostic external function with a void* argument
@@ -1101,7 +1114,7 @@ struct InstructionParsers
 			l.appendComment(comment);
 			l.flush();
 		}
-		else if (type == "dyn")
+		else if (type == "dyn" || type == "heap")
 		{
             TextLine l(&state);
             self = l.addAnonymousReg(mir_t, RegisterType::Pointer);

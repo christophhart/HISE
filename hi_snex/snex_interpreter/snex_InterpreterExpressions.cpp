@@ -42,6 +42,11 @@ struct FunctionCallBase : public Expression
 
 			inlinerData.argTypes.push_back(ot.getComplexType().get());
 			inlinerArgs.fillElementData(ot);
+			if (inliner == OpFunctions::Inliners::HeapMethods::copyDescriptor && v.hasProperty("NumElements"))
+			{
+				inlinerArgs.numElements = (int)v["NumElements"];
+				inliner = OpFunctions::Inliners::HeapMethods::copySpan;
+			}
 		}
 
 		for (auto& a : fd.args)

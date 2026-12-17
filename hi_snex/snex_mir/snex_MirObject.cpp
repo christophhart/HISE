@@ -525,6 +525,14 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 			scriptnode::NativeBuiltinFunctionMap builtins;
 			builtins.registerStandardFunctions();
 			imports.insert(builtins.getEntries().begin(), builtins.getEntries().end());
+			imports.emplace("snexHeapResize", (void*)+[](void* owner, int count, int stride, int alignment)
+			{
+				static_cast<Types::HeapStorage*>(owner)->trySetSize(count, stride, alignment);
+			});
+			imports.emplace("snexHeapCopy", (void*)+[](void* owner, const void* src, int count, int stride, int alignment)
+			{
+				static_cast<Types::HeapStorage*>(owner)->tryMakeCopyOf(src, count, stride, alignment);
+			});
 			imports.emplace("PolyHandler_getVoiceIndexStatic_ip", (void*)PolyHandler::getVoiceIndexStatic);
 			imports.emplace("PolyHandler_getSizeStatic_ip", (void*)PolyHandler::getSizeStatic);
 			for (const auto& function : currentFunctions) imports.emplace(function.label, function.function);

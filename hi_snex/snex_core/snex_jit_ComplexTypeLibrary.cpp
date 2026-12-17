@@ -575,6 +575,29 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 		auto& dtor = dynOperators->createSpecialFunction(FunctionClass::Destructor);
 		dtor.returnType = TypeInfo(Types::ID::Void);
 		dtor.function = (void*)+[](void* address) { static_cast<Owner*>(address)->~Owner(); };
+
+		for (auto name : { "size", "isEmpty" })
+		{
+			auto query = new FunctionData();
+			query->id = dynOperators->getClassName().getChildId(name);
+			query->returnType = TypeInfo(Types::ID::Integer);
+			query->setConst(true);
+			dynOperators->addFunction(query);
+		}
+
+		auto resize = new FunctionData();
+		resize->id = dynOperators->getClassName().getChildId("setSize");
+		resize->returnType = TypeInfo(Types::ID::Void);
+		resize->addArgs("count", TypeInfo(Types::ID::Integer));
+		resize->markRealtimeUnsafe();
+		dynOperators->addFunction(resize);
+
+		auto copy = new FunctionData();
+		copy->id = dynOperators->getClassName().getChildId("makeCopyOf");
+		copy->returnType = TypeInfo(Types::ID::Void);
+		copy->addArgs("source", TypeInfo(Types::ID::Pointer, true));
+		copy->markRealtimeUnsafe();
+		dynOperators->addFunction(copy);
 		return dynOperators;
 	}
 

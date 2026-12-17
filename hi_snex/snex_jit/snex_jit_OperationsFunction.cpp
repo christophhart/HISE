@@ -872,6 +872,22 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 			parameterTypes.add(compiler->convertToNativeTypeIfPossible(e->getTypeInfo()));
 		}
 
+		// Check the resolved SNEX types before the generic pointer ABI erases the source element type.
+		if (getObjectExpression() != nullptr && getNumArguments() > 0)
+		{
+			if (auto dest = getObjectExpression()->getTypeInfo().getTypedIfComplexType<DynType>())
+			{
+				auto source = getArgument(0)->getTypeInfo().getTypedIfComplexType<ArrayTypeBase>();
+				auto sourceDyn = dynamic_cast<DynType*>(source);
+				auto method = function.id.getIdentifier();
+				const bool copy = dest->ownsStorage() && method == Identifier("makeCopyOf");
+				const bool borrow = method == Identifier("referTo") && sourceDyn != nullptr && sourceDyn->ownsStorage();
+				if ((copy || borrow) && (source == nullptr || source->getElementType() != dest->getElementType()))
+					location.throwError(method.toString() + " requires an array with matching element type "
+					                    + dest->getElementType().toString());
+			}
+		}
+
 		if (possibleMatches.size() > 0)
 		{
 			FunctionClass::ResolveSorter sorter;

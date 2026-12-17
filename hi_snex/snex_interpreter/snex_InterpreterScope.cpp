@@ -97,17 +97,17 @@ Scope::ResolvedReference Scope::resolveDataPointer(const NamespacedIdentifier& s
 	{
 		if (r.id == symbolId.id)
 		{
+			rr.type = r.type;
+			rr.readsAsBlock = ResolvedReference::isBlockType(r.type);
 			if (r.isExternal)
 			{
 				rr.s = this;
 				rr.referenceIndex = idx;
-				rr.type = r.type;
 			}
 			else
 			{
 				jassert(r.address.first != nullptr);
 				rr.immediateLocation = r.address;
-				rr.type = r.type;
 			}
 			
 			return rr;
@@ -273,7 +273,7 @@ VariableStorage Scope::ResolvedReference::read() const
 	case Types::ID::Double:  return VariableStorage(*static_cast<double*>(ptr));
 	case Types::ID::Pointer: {
 							 auto v = VariableStorage(ptr);
-							 return isBlockType(type) ? toBlock(v) : v; }
+							 return readsAsBlock ? toBlock(v) : v; }
 	default:				 return VariableStorage();
 	}
 }
@@ -285,7 +285,7 @@ void Scope::ResolvedReference::write(const VariableStorage& v)
 	if (lv.first == nullptr)
 		throwNullptrAccess();
 
-	if (isBlockType(type))
+	if (readsAsBlock)
 		ComplexType::writeNativeMemberType(lv.first, lv.second, toBlock(v));
 	else
 		ComplexType::writeNativeMemberType(lv.first, lv.second, v);
@@ -323,7 +323,7 @@ bool Scope::ResolvedReference::isBlockType(const jit::TypeInfo& t)
 	{
 		if (auto d = dynamic_cast<DynType*>(t.getComplexType().get()))
 		{
-			if (d->elementType.getType() == Types::ID::Float)
+			if (!d->ownsStorage() && d->elementType.getType() == Types::ID::Float)
 				return true;
 		}
 	}

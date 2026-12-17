@@ -78,6 +78,7 @@ struct Scope : public ReferenceCountedObject
 
 		Scope::Ptr s;
 		int referenceIndex = -1;
+		bool readsAsBlock = false;
 		jit::TypeInfo type;
 		LValue immediateLocation = { nullptr, 0 };
 	};
