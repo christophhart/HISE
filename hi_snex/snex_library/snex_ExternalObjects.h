@@ -63,6 +63,40 @@ protected:
 	const int numChannels;
 };
 
+struct SampleAnalysisLibraryBuilder : public LibraryBuilderBase
+{
+	using LibraryBuilderBase::LibraryBuilderBase;
+	/** Expose the offline namespace separately from realtime analyse nodes. */
+	Identifier getFactoryId() const override { RETURN_STATIC_IDENTIFIER("sample_analysis"); }
+	/** Install policy constants, helpers and processor factories for this compiler. */
+	Result registerTypes() override;
+	/** Install aliases before parsing the first writer member of a SNEX class. */
+	static Result installAliases(jit::NamespaceHandler& handler);
+
+	/** Register a completed native implementation as an offline child, not a standalone host node.
+	    Supply the canonical registered element type, including field metadata for native records. */
+	template <class A> static Result registerAnalyser(Compiler& compiler, Identifier name, jit::TypeInfo element)
+	{
+		using Info = scriptnode::sample_analysis::Contract<A>;
+		using T = typename A::AnalysisType;
+		static_assert(alignof(A) <= 16, "Native analyser exceeds SNEX storage alignment");
+		if (element.getRequiredByteSize() != sizeof(T) || element.getRequiredAlignment() != alignof(T))
+			return Result::fail("Native analysis element layout mismatch");
+
+		return registerNative(compiler, name, element, sizeof(A), A::AnalysisIndex, A::IsSegmented,
+			A::ProcessingBufferSize, Info::tail, Info::policy,
+			(void*)+[](void* p) { new (p) A(); }, (void*)+[](A* p) { p->~A(); },
+			(void*)+[](A* p, const ExternalData* ed, int index) { p->setExternalData(*ed, index); },
+			(void*)+[](A* p, PrepareSpecs* ps) { p->prepare(*ps); },
+			(void*)+[](A* p, ProcessDataDyn* data) { p->process(*data); }, (void*)+[](A* p) { p->reset(); });
+	}
+
+private:
+	/** Bind the native lifecycle as a single opaque root and expose the canonical helper aliases. */
+	static Result registerNative(Compiler&, Identifier, jit::TypeInfo, size_t, int, bool, int, int, int,
+	                             void*, void*, void*, void*, void*, void*);
+};
+
 struct ScriptnodeCallbacks
 {
 	enum ID

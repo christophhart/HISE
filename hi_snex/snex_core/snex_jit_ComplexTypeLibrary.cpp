@@ -1366,7 +1366,7 @@ Result StructType::canBeHeapElement(const TypeInfo& type, bool checkDefaults, co
 	}
 	else if (auto st = type.getTypedIfComplexType<StructType>())
 	{
-		if (st->isExternalDefinition || st->externalyDefinedSize != 0)
+		if ((st->isExternalDefinition && !st->allowHeap) || st->externalyDefinedSize != 0)
 			return reject("native storage is not supported");
 		if (!st->baseClasses.isEmpty())
 			return reject("expected a plain numerical struct without base classes");

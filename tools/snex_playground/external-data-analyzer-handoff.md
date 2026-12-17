@@ -26,10 +26,10 @@ G1 and G4 are mandatory maintainer stops. Only the maintainer builds HISE and th
   - [X] Bind, prepare, reset and commit. Exit before scratch allocation on metadata-only completion.
   - [X] Process whole files, short chunks and exact silent tails in reusable scratch. Verify source preservation and abort paths.
 - [X] **G2. Automated playground gate after A4.** Run native C++ tests for storage, readers and writers, processor lifecycle, XYZ routing, nested failures and retry. Proceed to A5 without a HISE build once they pass.
-- [ ] A5. SNEX heap eligibility and helper registration (tests 1, 4, 10)
-  - [ ] Add `DynType::isValidHeapType<T>()` and certify native numerical records without weakening recursive validation.
-  - [ ] Wire `<sample_analysis>` into library discovery and the unity build. Register policies and generic reader and writer templates.
-  - [ ] Install aliases during parsing, register native analysers and resolve `Reader<A>` to the canonical specialisation.
+- [X] A5. SNEX heap eligibility and helper registration (tests 1, 4, 10)
+  - [X] Add `DynType::isValidHeapType<T>()` and certify native numerical records without weakening recursive validation.
+  - [X] Wire `<sample_analysis>` into library discovery and the unity build. Register policies and generic reader and writer templates.
+  - [X] Install aliases during parsing, register native analysers and resolve `Reader<A>` to the canonical specialisation.
 - [ ] A6. SNEX processor and runtime integration (tests 1-5, 9, 10)
   - [ ] Validate variadic arguments and generate ordered, conditional `setExternalData()` dispatch using native session services.
   - [ ] Verify transitive allocation safety and nested owner construction and teardown in the interpreter, MIR and portable MIR.

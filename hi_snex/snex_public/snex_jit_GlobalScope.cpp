@@ -505,6 +505,13 @@ ExternalPreprocessorDefinition::List GlobalScope::getDefaultDefinitions()
 
 	{
 		ExternalPreprocessorDefinition son(ExternalPreprocessorDefinition::Type::Macro);
+		son.name = "SNEX_ANALYSER_NODE(ElementType)";
+		son.value = "using AnalysisType = ElementType; __internal_property(\"AnalyserNode\", 1);";
+		defaultMacros.add(son);
+	}
+
+	{
+		ExternalPreprocessorDefinition son(ExternalPreprocessorDefinition::Type::Macro);
 		son.name = "SNEX_NODE(className)";
 		son.value = "__internal_property(\"NodeId\", className);";
 		defaultMacros.add(son);

@@ -68,6 +68,7 @@ LibraryBuilderBase::List SnexObjectDatabase::parseIncludes(Compiler& c, int numC
 	all.add(new DataLibraryBuilder(c, numChannels));
 	all.add(new ContainerLibraryBuilder(c, numChannels));
 	all.add(new WrapLibraryBuilder(c, numChannels));
+	all.add(new SampleAnalysisLibraryBuilder(c, numChannels));
 
 	Array<Identifier> idList;
 
@@ -160,6 +161,7 @@ Array<Identifier> SnexObjectDatabase::getAvailableLibraryList()
 	idList.add(Identifier("data")); //DataLibraryBuilder(c, numChannels));
 	idList.add(Identifier("container")); //ContainerLibraryBuilder(c, numChannels));
 	idList.add(Identifier("wrap")); //WrapLibraryBuilder(c, numChannels));
+	idList.add(Identifier("sample_analysis"));
 
 	return idList;
 }

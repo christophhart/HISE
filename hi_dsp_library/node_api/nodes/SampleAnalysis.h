@@ -157,7 +157,7 @@ struct Cursor
 	Scope* scope = nullptr;
 	int count = 0;
 	int segments = 0;
-	bool pending = false;
+	int pending = 0;
 };
 
 struct NoOffsets {};

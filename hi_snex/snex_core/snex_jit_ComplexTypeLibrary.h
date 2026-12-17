@@ -205,6 +205,24 @@ private:
 
 struct DynType : public ArrayTypeBase
 {
+	/** Check a native numerical record before enabling erased allocation. This is not field reflection:
+	    registration must still describe the complete layout and validate each numerical member. */
+	template <class T> static bool isValidHeapType()
+	{
+		if constexpr (!scriptnode::sample_analysis::isElement<T> || !std::is_aggregate_v<T>
+		              || !std::is_nothrow_default_constructible_v<T>)
+			return false;
+		else
+		{
+			// Pre-clear padding. Reject nonzero member defaults, including negative floating-point zero.
+			alignas(T) unsigned char storage[sizeof(T)] = {};
+			auto value = new (storage) T{};
+			const bool zero = std::all_of(storage, storage + sizeof(T), [](unsigned char b) { return b == 0; });
+			value->~T();
+			return zero && Types::HeapStorage::supportsLayout(sizeof(T), alignof(T));
+		}
+	}
+
 	/** Both representations use dynamic indexing, but only a borrowed descriptor may be rebound. */
 	enum class Storage { Borrowed, Owned };
 
@@ -431,6 +449,33 @@ struct StructType : public ComplexType,
 	TemplateInstance getTemplateInstanceId() const;
 
 	bool injectMemberFunctionPointer(const FunctionData& f, void* fPointer);
+
+	/** Finalise a fully registered native numerical record. Reject missing or reordered ABI fields. */
+	template <typename T> Result finaliseHeapRecord()
+	{
+		std::vector<size_t> offsets;
+		for (auto m : memberData)
+			offsets.push_back(m->offset);
+
+		finaliseExternalDefinition();
+		if (!DynType::isValidHeapType<T>() || offsets.empty() || !isFinalised()
+		    || getRequiredByteSize() != sizeof(T) || getRequiredAlignment() != alignof(T))
+			return Result::fail("Unsupported native heap record " + id.toString());
+
+		for (int i = 0; i < getNumMembers(); ++i)
+			if (getMemberOffset(i) != offsets[(size_t)i])
+				return Result::fail("Native heap member offset mismatch: " + getMemberName(i).toString());
+
+		for (auto m : memberData)
+		{
+			auto result = canBeHeapElement(m->typeInfo, true, m->id.toString());
+			if (result.failed())
+				return result;
+		}
+
+		allowHeap = true;
+		return Result::ok();
+	}
 
 	void finaliseExternalDefinition()
 	{
@@ -703,6 +748,7 @@ private:
 	OwnedArray<BaseClass> baseClasses;
 
 	bool isExternalDefinition = false;
+	bool allowHeap = false;
 
 	WeakReference<Compiler> registeredCompiler = nullptr;
 

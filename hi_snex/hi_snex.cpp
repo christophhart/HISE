@@ -14,6 +14,7 @@
 
 #if HISE_INCLUDE_SNEX || HISE_MINIMAL_SNEX_RUNTIME
 #include "snex_library/snex_FFTBridge.h"
+#include "snex_library/snex_AnalysisBridge.h"
 #endif
 #if HISE_MINIMAL_SNEX_RUNTIME
 #include "snex_mir_runtime/PortableFFT.h"
@@ -141,6 +142,7 @@ using String = juce::String;
 #include "snex_library/snex_jit_ContainerTypeLibrary.cpp"
 #include "snex_library/snex_jit_ParameterTypeLibrary.cpp"
 #include "snex_library/snex_jit_FFTLibrary.cpp"
+#include "snex_library/snex_jit_SampleAnalysisLibrary.cpp"
 #include "snex_library/snex_jit_WrapperTypeLibrary.cpp"
 #include "snex_library/snex_jit_NodeLibrary.cpp"
 #include "snex_library/snex_jit_IndexLibrary.cpp"

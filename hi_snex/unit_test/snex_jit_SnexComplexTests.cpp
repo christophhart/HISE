@@ -1882,6 +1882,116 @@ void SnexComplexTests::testHeapAccess()
 	}
 }
 
+/** Setup: Certified native and SNEX numerical records with a segmented analysis writer.
+ *  Scenario: Bind under an offline scope and consume a publication through both reader spellings.
+ *  Expected: Identity, owner placement, offsets and borrowed values agree across backends.
+ */
+void SnexComplexTests::testAnalysisHelpers()
+{
+	if (!shouldRunTest("Analysis helpers"))
+		return;
+
+	struct Peak { int position = 0; float level = 0.0f; };
+	struct Nonzero { int value = 42; };
+	struct Owner { int value = 0; ~Owner() {} };
+	expect(jit::DynType::isValidHeapType<Peak>());
+	expect(!jit::DynType::isValidHeapType<Nonzero>());
+	expect(!jit::DynType::isValidHeapType<Owner>());
+	const String declaration = R"(
+		#include <sample_analysis>
+		struct Bad
+		{
+			static constexpr int AnalysisIndex = 44;
+			static constexpr int ProcessingBufferSize = 128;
+			static constexpr int IsSegmented = 0;
+			SNEX_ANALYSER_NODE(float);
+			Writer result;
+		};
+		Bad instance;
+	)";
+	for (const auto& invalid : { declaration.replace("128", "0"), declaration.replace("IsSegmented = 0", "IsSegmented = 2"),
+		declaration.replace("AnalysisIndex", "WrongName"), declaration.replace("(float)", "(block)"),
+		declaration.replace("SNEX_ANALYSER_NODE", "static constexpr int AnalysisTailSize = -1; SNEX_ANALYSER_NODE"),
+		declaration.replace("SNEX_ANALYSER_NODE", "static constexpr int StoragePolicy = 5; SNEX_ANALYSER_NODE"),
+		declaration + "void bad() { instance.result.flushSegment(); }" })
+	{
+		jit::GlobalScope state;
+		jit::Compiler bad(state);
+		auto selected = Types::SnexObjectDatabase::parseIncludes(bad, 2, invalid, true);
+		Types::SnexObjectDatabase::registerObjects(bad, 2, selected);
+		expect(!bad.compileJitObject(invalid) && bad.getCompileResult().failed(), invalid);
+	}
+
+	const String code = R"(
+		#include <sample_analysis>
+		struct Peaks
+		{
+			SNEX_NODE(Peaks);
+			static constexpr int AnalysisIndex = 99;
+			static constexpr int ProcessingBufferSize = 32;
+			static constexpr bool IsSegmented = true;
+			static constexpr int StoragePolicy = sample_analysis::Resident;
+			SNEX_ANALYSER_NODE(NativePeak);
+			Writer result;
+			void produce(const ExternalData& ed)
+			{
+				result.setExternalData(ed, 7);
+				result.getData().setSize(2);
+				result.setNumSegments(2);
+				result.flushSegment();
+				auto& peak = result.getCurrentElement();
+				peak.position = 37;
+				result.flushElements();
+				result.flushSegment();
+				result.flushAnalysis();
+			}
+		};
+		Peaks p;
+		Peaks::Reader a;
+		sample_analysis::Reader<Peaks> b;
+		void write(const ExternalData& ed) { p.produce(ed); }
+		int use(Peaks::Reader& r) { return r.getSegment(1)[0].position; }
+		int read(const ExternalData& ed)
+		{
+			a.setExternalData(ed, 7);
+			b.setExternalData(ed, 7);
+			if (!a.isValid() || !b.isValid()) return -1;
+			return a.getNumSegments() + a.getSegment(0).size() + use(b);
+		}
+	)";
+	jit::GlobalScope scope;
+	jit::Compiler compiler(scope);
+	auto libs = Types::SnexObjectDatabase::parseIncludes(compiler, 2, code, true);
+	Types::SnexObjectDatabase::registerObjects(compiler, 2, libs);
+	Peak value;
+	auto st = new jit::StructType(NamespacedIdentifier("NativePeak"));
+	ADD_SNEX_STRUCT_MEMBER(st, value, position);
+	ADD_SNEX_STRUCT_MEMBER(st, value, level);
+	expect(st->finaliseHeapRecord<Peak>().wasOk());
+	compiler.registerExternalComplexType(st);
+	auto obj = compiler.compileJitObject(code);
+	expect((bool)obj, compiler.getCompileResult().getErrorMessage());
+	if (!obj)
+		return;
+
+	MultiChannelAudioBuffer buffer;
+	ExternalData ed(&buffer, 0);
+	SimpleReadWriteLock::ScopedWriteLock lock(buffer.getDataLock());
+	MultiChannelAudioBuffer::AnalysisScope frame;
+	expect(buffer.beginAnalysis(frame, nullptr));
+	frame.accepting = true;
+	frame.key = 99;
+	frame.layout = { sizeof(Peak), alignof(Peak), 1 };
+	expectEquals(obj["read"].call<int>(&ed), -1);
+	obj["write"].callVoid(&ed);
+	expect(frame.requested && frame.error == MultiChannelAudioBuffer::AnalysisScope::None);
+	if (frame.requested)
+	{
+		expect(ed.storeAnalysisData(99, frame.policy, frame.layout, frame.request));
+		expectEquals(obj["read"].call<int>(&ed), 39);
+	}
+}
+
 void SnexComplexTests::testHeapElements()
 {
 	/** Setup: A padded numerical record, a nested fixed array and a SIMD-aligned element.

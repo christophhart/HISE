@@ -56,6 +56,7 @@ public:
 		testHeapMethods();
 		testHeapAccess();
 		testHeapElements();
+		testAnalysisHelpers();
 		testHeapPortable();
 		profileHeapAccess();
 		testMirRuntimeCallback();
@@ -132,6 +133,7 @@ public:
 	void testHeapAccess();
 	/** Validate numerical heap elements, padded layout and zero defaults. */
 	void testHeapElements();
+	void testAnalysisHelpers();
 	/** Compare heap operations across native, interpreter, MIR and reloaded portable objects. */
 	void testHeapPortable();
 	/** Opt-in steady-state owner versus borrowed view timing. */

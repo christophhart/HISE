@@ -120,6 +120,9 @@ BlockParser::StatementPtr ClassParser::parseStatement(bool mustHaveSemicolon)
 
 			match(JitTokens::closeParen);
 
+			if (id == Identifier("AnalyserNode"))
+				location.test(Types::SampleAnalysisLibraryBuilder::installAliases(compiler->namespaceHandler));
+
 			return matchSemicolonAndReturn(new Operations::InternalProperty(location, id, v), true);
 		}
 	}
