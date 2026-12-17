@@ -63,6 +63,9 @@
 #include "node_api/helpers/ParameterData.cpp"
 #include "node_api/helpers/modulation.cpp"
 #include "node_api/nodes/Base.cpp"
+#if JUCE_DEBUG && (USE_BACKEND || HI_EXPORT_AS_PROJECT_DLL)
+#include "node_api/nodes/AnalysisStorageProbe.cpp"
+#endif
 #include "node_api/nodes/OpaqueNode.cpp"
 #include "node_api/nodes/prototypes.cpp"
 #include "node_api/nodes/FFTWrapper.cpp"
@@ -86,6 +89,7 @@
 #include "unit_test/node_tests.cpp"
 #include "unit_test/container_tests.cpp"
 #include "unit_test/uiupdater_tests.cpp"
+#include "unit_test/analysis_storage_tests.cpp"
 #endif
 
 #include "dsp_nodes/CoreNodes.cpp"

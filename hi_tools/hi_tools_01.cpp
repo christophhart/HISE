@@ -126,6 +126,7 @@
 
 #include "hi_tools/RectangleDynamicObject.cpp"
 
+#include "hi_standalone_components/SampleAnalysisData.cpp"
 #include "hi_standalone_components/SampleDisplayComponent.cpp"
 
 #include "hi_standalone_components/VuMeter.cpp"

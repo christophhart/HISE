@@ -694,6 +694,11 @@ ProjectDll::ProjectDll(const File& f):
 		{
 			r = Result::fail("DLL Version mismatch. The DLL API has changed Reexport your nodes in order to use the dll.");
 		}
+
+#if USE_BACKEND && JUCE_DEBUG
+		if (r.wasOk())
+			analysis_probe::start(*dll, analysisProbeBuffer);
+#endif
 	}
 	else
 	{
@@ -707,11 +712,16 @@ ProjectDll::~ProjectDll()
 {
 	clearAllFunctions();
     
-    if(dll != nullptr)
-    {
-        dll->close();
-        dll = nullptr;
-    }
+	if (dll != nullptr)
+	{
+		dll->close();
+		dll = nullptr;
+	}
+
+#if USE_BACKEND && JUCE_DEBUG
+	if (analysisProbeBuffer != nullptr)
+		analysis_probe::finish(*analysisProbeBuffer);
+#endif
 }
 
 

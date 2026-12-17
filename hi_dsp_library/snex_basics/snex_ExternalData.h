@@ -504,6 +504,18 @@ struct ExternalData
     /** If the ExternalData object points to audio data this specifies whether it's a multisample set or a single sample. */
 	bool isXYZ() const { return isXYZAudioData; };
 
+	using AnalysisLayout = MultiChannelAudioBuffer::AnalysisLayout;
+	using AnalysisView = MultiChannelAudioBuffer::AnalysisView;
+
+	/** Borrowed until the audio lock is released. Missing or incompatible results clear the view. */
+	bool lookupAnalysisData(int32 key, const AnalysisLayout& layout, AnalysisView& result) const noexcept;
+	bool hasAnalysisData(int32 key, const AnalysisLayout& layout) const noexcept;
+
+	/** Offline only. The caller must hold the audio file's write lock. */
+	bool storeAnalysisData(int32 key, int32 policy, const AnalysisLayout& layout, const AnalysisView& source) const noexcept;
+	void clearAnalysisData(int32 key) const noexcept;
+	void clearAllAnalysisData() const noexcept;
+
 	template <int NumChannels> static int getXYZData(const void* obj_, SampleData<NumChannels>* dataToFill, const HiseEvent& e)
 	{
 		double rate = 0.0;

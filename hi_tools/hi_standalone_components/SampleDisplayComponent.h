@@ -33,6 +33,8 @@
 #ifndef SAMPLEDISPLAYCOMPONENT_H_INCLUDED
 #define SAMPLEDISPLAYCOMPONENT_H_INCLUDED
 
+#include <map>
+
 
 
 namespace hise { using namespace juce;
@@ -498,6 +500,52 @@ private:
 */
 struct MultiChannelAudioBuffer : public ComplexDataUIBase
 {
+	/** Only these borrowed descriptors cross the analysis service boundary. Counts are in elements. */
+	struct AnalysisLayout
+	{
+		int32 elementSize;
+		int32 elementAlignment;
+		int32 segmented;
+	};
+
+	struct AnalysisView
+	{
+		const void* elements = nullptr;
+		const int32* offsets = nullptr;
+		int32 numElements = 0;
+		int32 numSegments = 0;
+	};
+
+	enum AnalysisPolicy : int32 { Temporary, Resident, Persistent };
+
+	/** One host-owned cache per source. Readers borrow its contents under the audio data lock. */
+	struct AnalysisData : public ReferenceCountedObject
+	{
+		using Ptr = ReferenceCountedObjectPtr<AnalysisData>;
+
+		virtual bool lookup(int32 key, const AnalysisLayout& layout, AnalysisView& result) const noexcept;
+
+	private:
+		friend struct MultiChannelAudioBuffer;
+
+		struct Entry
+		{
+			int32 policy = Persistent;
+			MemoryBlock bytes;
+		};
+
+		std::map<int32, Entry> metadata;
+	};
+
+	/** Dispatch through the buffer's vtable so that the host, never a project DLL, owns all cache mutations.
+	    The caller holds the audio write lock for mutation and a read or write lock for the entire borrow.
+	*/
+	virtual const AnalysisData* getAnalysisData() const noexcept;
+	virtual bool storeAnalysisData(int32 key, int32 policy, const AnalysisLayout& layout,
+	                               const AnalysisView& source) noexcept;
+	virtual void clearAnalysisData(int32 key) noexcept;
+	virtual void clearAllAnalysisData() noexcept;
+
 	struct SampleReference : public ReferenceCountedObject
 	{
 		using Ptr = ReferenceCountedObjectPtr<SampleReference>;
@@ -508,6 +556,8 @@ struct MultiChannelAudioBuffer : public ComplexDataUIBase
 
 		bool operator==(const SampleReference& other) const;
 
+		const AnalysisData* getAnalysisData() const noexcept { return analysisData.get(); }
+
 		AudioSampleBuffer buffer;
 		Result r;
 		String reference = {};
@@ -515,6 +565,9 @@ struct MultiChannelAudioBuffer : public ComplexDataUIBase
 		double sampleRate = 0.0;
 
 	private:
+
+		friend struct MultiChannelAudioBuffer;
+		AnalysisData::Ptr analysisData;
 
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SampleReference);
 	};
@@ -726,6 +779,7 @@ struct MultiChannelAudioBuffer : public ComplexDataUIBase
 
 private:
 
+	AnalysisData::Ptr analysisData;
 	bool useUndoManagerForLoadOperation = false;
 
 	Array<Identifier> deactivatedXYZIds;

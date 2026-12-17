@@ -261,6 +261,10 @@ void DspNetwork::setNumChannels(int newNumChannels)
     }
 }
 
+#ifndef HISE_REGENERATE_SCRIPTNODE_DATABASE
+#define HISE_REGENERATE_SCRIPTNODE_DATABASE 0
+#endif
+
 void DspNetwork::createAllNodesOnce()
 {
 	if (cppgen::CustomNodeProperties::isInitialised())
@@ -271,7 +275,9 @@ void DspNetwork::createAllNodesOnce()
 
 	database.setProjectDataFolder(BackendDllManager::getSubFolder(getMainController(), BackendDllManager::FolderSubType::ThirdParty));
 
+#if HISE_REGENERATE_SCRIPTNODE_DATABASE
 	auto numUncompressed = database.getNumBytesUncompressed();
+#endif
 	database.clear();
 
 #endif
@@ -326,7 +332,8 @@ void DspNetwork::createAllNodesOnce()
 		}
 	}
 
-#if HISE_INCLUDE_SCRIPTNODE_DATABASE
+	// Project DLL exports need the in-memory properties, but must not rewrite HISE's embedded database.
+#if HISE_INCLUDE_SCRIPTNODE_DATABASE && HISE_REGENERATE_SCRIPTNODE_DATABASE
 	MemoryOutputStream mos;
 	database.writeToStream(mos);
 	mos.flush();

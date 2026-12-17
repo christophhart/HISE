@@ -638,6 +638,8 @@ void MultiChannelAudioBuffer::setDataBuffer(AudioSampleBuffer& newBuffer)
 	// Never call this without holding the lock
 	jassert(getDataLock().writeAccessIsLocked());
 
+	// Invalidate before synchronous listeners see replacement audio or a new analysis range.
+	clearAllAnalysisData();
 	std::swap(currentData, newBuffer);
 	getUpdater().sendContentRedirectMessage();
 }
@@ -2763,6 +2765,7 @@ bool MultiChannelAudioBuffer::fromBase64String(const String& b64)
 						SimpleReadWriteLock::ScopedWriteLock sl(getDataLock());
 						originalBuffer = {};
 						bufferRange = {};
+						clearAllAnalysisData();
 						currentData = {};
 						getUpdater().sendContentRedirectMessage();
 						return false;

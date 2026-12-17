@@ -151,6 +151,49 @@ ExternalData::ExternalData(scriptnode::data::embedded::multichannel_data& d, Dat
 
 
 
+static MultiChannelAudioBuffer* getAnalysisBuffer(const ExternalData& ed) noexcept
+{
+	return ed.dataType == ExternalData::DataType::AudioFile && !ed.isXYZ()
+		? static_cast<MultiChannelAudioBuffer*>(ed.obj) : nullptr;
+}
+
+bool ExternalData::lookupAnalysisData(int32 key, const AnalysisLayout& layout, AnalysisView& result) const noexcept
+{
+	if (auto buffer = getAnalysisBuffer(*this))
+		if (auto cache = buffer->getAnalysisData())
+			return cache->lookup(key, layout, result);
+
+	result = {};
+	return false;
+}
+
+bool ExternalData::hasAnalysisData(int32 key, const AnalysisLayout& layout) const noexcept
+{
+	AnalysisView view;
+	return lookupAnalysisData(key, layout, view);
+}
+
+bool ExternalData::storeAnalysisData(int32 key, int32 policy, const AnalysisLayout& layout,
+                                     const AnalysisView& source) const noexcept
+{
+	if (auto buffer = getAnalysisBuffer(*this))
+		return buffer->storeAnalysisData(key, policy, layout, source);
+
+	return false;
+}
+
+void ExternalData::clearAnalysisData(int32 key) const noexcept
+{
+	if (auto buffer = getAnalysisBuffer(*this))
+		buffer->clearAnalysisData(key);
+}
+
+void ExternalData::clearAllAnalysisData() const noexcept
+{
+	if (auto buffer = getAnalysisBuffer(*this))
+		buffer->clearAllAnalysisData();
+}
+
 ExternalData::ExternalData(ComplexDataUIBase* b, int absoluteIndex) :
 	dataType(getDataTypeForClass(b)),
 	obj(b)
