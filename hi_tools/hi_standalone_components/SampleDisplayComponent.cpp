@@ -639,7 +639,7 @@ void MultiChannelAudioBuffer::setDataBuffer(AudioSampleBuffer& newBuffer)
 	jassert(getDataLock().writeAccessIsLocked());
 
 	// Invalidate before synchronous listeners see replacement audio or a new analysis range.
-	clearAllAnalysisData();
+	resetAnalysisForSourceChange();
 	std::swap(currentData, newBuffer);
 	getUpdater().sendContentRedirectMessage();
 }

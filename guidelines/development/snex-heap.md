@@ -19,7 +19,7 @@ Realtime safety is a transitive function property, not a naming convention. Only
 - H5b (complete): iteration, empty and offset views, VectorMath through explicit borrowed blocks and non-resizing copies. No implicit mutable descriptor conversion.
 - H6 (complete): recursive `canBeHeapElement()` validates numerical structs and fixed spans, including member defaults, finalised stride and alignment. Rejections include the offending member path.
 - H7a-H7b (complete): portable native storage placement, imports and parity with C++, interpreter and MIR JIT.
-- H7c: Debug lifetime, failure and profiling smoke checks passed. Release performance review awaits a maintainer build. Portable consumers outside the JitObject guard retain their own policy.
+- H7c: Debug lifetime, failure and profiling smoke checks passed. Release portable and profiling checks passed on the maintainer-built Windows playground. Portable consumers outside the JitObject guard retain their own policy.
 
 ## Native storage (H4a)
 
@@ -79,7 +79,7 @@ struct Frame
 heap<Frame> frames;
 ```
 
-The template factory checks finalised structure and layout. The namespace check runs once member defaults are available, before root hooks or backend execution, including types introduced in function signatures. Both member defaults and explicit nested initialisers must be provably zero-equivalent. A nonzero nested default produces a diagnostic such as `Unsupported heap element Frame.stats.energy: expected a zero default`. Constructors, destructors, inheritance, native definitions, dynamic containers, pointers, references, const storage, invalid extents and unsupported alignment are rejected. No per-element lifecycle code runs on resize.
+The template factory checks finalised structure and layout. The namespace check runs once member defaults are available, before root hooks or backend execution, including types introduced in function signatures. Both member defaults and explicit nested initialisers must be provably zero-equivalent. A nonzero nested default produces a diagnostic such as `Unsupported heap element Frame.stats.energy: expected a zero default`. Constructors, destructors, inheritance, uncertified native definitions, dynamic containers, pointers, references, const storage, invalid extents and unsupported alignment are rejected. For a fully registered native numerical record, use `StructType::finaliseHeapRecord<T>()` to check the native eligibility traits, zero defaults, declared offsets, size, alignment and recursive member types. Registration must describe all fields; C++17 cannot discover omitted members. No per-element lifecycle code runs on resize.
 
 Use `for (auto& frame : frames)` to edit records in place. By-value iteration copies the full padded element into a reusable local slot. Prefer references for large elements to avoid stack and copy costs. Interpreter resolution caches the slot and the loop dispatches outside the inner iteration. MIR allocates the slot before entering the loop and emits a full-width copy after the bounds check. No AsmJit support is planned.
 
@@ -89,9 +89,9 @@ Portable artifacts carry type layouts and initialiser bytes, never live owner ad
 
 The loader checks descriptor offsets and size, element stride and supported alignment, enclosing extents, repeated counts, actual linked storage alignment and overlapping placements. It constructs in declaration order and unwinds constructed objects in reverse before releasing MIR data. A failed replacement leaves the old instance and its function pointers live. The full and portable MIR linkers share `snexHeapResize`, `snexHeapCopy` and `snexHeapTransfer` through `MirDescriptorHelpers::getHeapImports()`. Older runtimes without heap layout and import support cannot load these artifacts.
 
-### Release check still needed
+### Release verification
 
-The installed Windows Release binaries inspected during H7 predate the heap imports. After a maintainer rebuild of the Release playground, run:
+Both checks passed on the maintainer-built Windows Release playground (Core i9-9900K). MIR median reads ranged from 0.853 to 0.856 ns/element across owners and views. Interpreter range reads were 32.593 to 33.997 ns/element; indexed reads measured 83.252 to 84.778 for owners and 90.857 to 92.688 for views. These measurements cover preallocated reads, not resizing or publication. To repeat:
 
 ```sh
 python tools/snex_playground/buildandtest.py --test-release --no-cdb --test:snex_complex_tests --solo:heap-portable

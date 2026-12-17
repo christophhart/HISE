@@ -41,9 +41,10 @@ G1 and G4 are mandatory maintainer stops. Only the maintainer builds HISE and th
 - [X] A8. Realtime sample access (tests 6, 11)
   - [X] Update native and SNEX mono and stereo sample layouts. Bind metadata during event selection and clear stale state on failure.
   - [X] Verify lock contention and rebinding across invalidation in the playground. Check live host unload and audio-thread allocation instrumentation at G4.
-- [ ] A9. Persistence stream boundary (test 8)
-  - [ ] Write only persistent entries and validate restored entries before publication. Test policy filtering and corrupt input.
-  - [ ] Verify invalidation cannot resurrect stale entries on restore. Leave filesystem caching and embedded export integration for follow-up.
+- [X] A9. Persistence stream boundary (test 8)
+  - [X] Write only persistent entries and validate restored entries before publication. Test policy filtering and corrupt input.
+  - [X] Verify invalidation cannot resurrect stale entries on restore. Leave filesystem caching and embedded export integration for follow-up.
+  - [X] Windows Release playground: 955 suite cases and 12 separately selected native storage cases passed. Analysis helpers, processor and FFT also passed with both interpreter and JIT selected.
 
 - [ ] **G4. Final maintainer stop after A9.** The session interface changes the project DLL counter to 13. Wait for the maintainer to rebuild HISE and the project DLL and confirm full regression and host integration tests, including realtime reader lifetime, invalidation and DLL unload/reload.
 
@@ -492,6 +493,8 @@ Rebind each reader on selection. A failed binding clears both views and validity
 ## 7. Persistence boundary (provider integration later)
 
 Implement in-memory storage and policy semantics first. Persistence is a provider concern, never a processor or reader responsibility. Keep a generic stream boundary on `AnalysisData`: `writeToStream()` emits only `Persistent` entries, and restored entries must pass validation before becoming visible. Leave per-entry compression out of the analysis layer.
+
+The host writes a snapshot with `AnalysisData::writeToStream()` and restores it with `MultiChannelAudioBuffer::restoreAnalysisData()` under the write lock. Supply a bounded input stream and verify source identity first. Restore is allowed only on a fresh source, never as a merge into an existing or invalidated cache. A versioned native-endian header, checked extents, offset validation and a whole-snapshot checksum protect against accidental corruption. The checksum is not a layout hash. `hasPersistentChanges()` tracks mutations since creation or restore.
 
 - **Embedded sources:** plan to round-trip binary properties through pool `additionalData`. Verify the `ValueTree` conversion and existing whole-metadata compression preserve binary data. Consider startup memory before embedding large payloads in eagerly loaded metadata.
 - **External files:** prefer a per-product application-data cache over writing siblings into user libraries. Use a source fingerprint covering audio content, rate, channel configuration and effective range, plus each `AnalysisIndex`. Keep the container format version independent of analyser keys.

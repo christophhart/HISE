@@ -525,6 +525,12 @@ struct MultiChannelAudioBuffer : public ComplexDataUIBase
 
 		virtual bool lookup(int32 key, const AnalysisLayout& layout, AnalysisView& result) const noexcept;
 
+		/** Write a complete persistent snapshot off the audio thread, under the provider lock.
+		    The caller owns the stream and must discard output on failure. No compression is applied. */
+		virtual bool writeToStream(OutputStream& output) const;
+		/** Report persistent changes since creation or restore, not temporary cache activity. */
+		bool hasPersistentChanges() const noexcept { return dirty; }
+
 	private:
 		friend struct MultiChannelAudioBuffer;
 
@@ -534,8 +540,11 @@ struct MultiChannelAudioBuffer : public ComplexDataUIBase
 			MemoryBlock bytes;
 		};
 
+		/** Validate an entire bounded snapshot in a fresh, unpublished host cache. */
+		bool readFromStream(InputStream& input);
 		std::map<int32, Entry> metadata;
 		int sessionDepth = 0;
+		bool dirty = false;
 	};
 
 	/** Dispatch through the buffer's vtable so that the host, never a project DLL, owns all cache mutations.
@@ -572,6 +581,10 @@ struct MultiChannelAudioBuffer : public ComplexDataUIBase
 
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SampleReference);
 	};
+
+	/** Restore a fresh source before any analysis or invalidation. Pass the specific reference for XYZ.
+	    Hold the audio write lock and verify source identity first. Invalid snapshots leave the source untouched. */
+	virtual bool restoreAnalysisData(InputStream& input, SampleReference* sample = nullptr);
 
 	/** Stack frame for one offline source. Nested passes share the source and propagate their first error. */
 	struct AnalysisScope
@@ -840,10 +853,13 @@ struct MultiChannelAudioBuffer : public ComplexDataUIBase
 
 private:
 
+	/** Drop the old file's cache and open the restore window for a new source under the write lock. */
+	virtual void resetAnalysisForSourceChange() noexcept;
 	/** Resolve only unambiguous single-file or scoped XYZ access. */
 	AnalysisData::Ptr* getAnalysisSlot() noexcept;
 	AnalysisScope* activeAnalysis = nullptr;
 	AnalysisData::Ptr analysisData;
+	bool analysisRestoreAllowed = true;
 	bool useUndoManagerForLoadOperation = false;
 
 	Array<Identifier> deactivatedXYZIds;

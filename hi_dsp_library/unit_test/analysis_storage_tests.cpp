@@ -134,12 +134,89 @@ struct AnalysisStorageTests : public juce::UnitTest
 		expect(chunks.callbacks == 2 && chunks.lengths[4] == 32 && chunks.clean);
 	}
 
+	/** Setup: A temporary and a resident value alongside segmented and empty persistent entries.
+	 *  Scenario: Round-trip a bounded stream, corrupt it, truncate it and attempt stale replays.
+	 *  Expected: Only intact persistent entries become visible, and invalidation prevents replay.
+	 */
+	void testStreams()
+	{
+		const Layout flat { 4, 4, 0 };
+		const Layout segmented { 16, 16, 1 };
+		alignas(16) const float samples[] = { 0.125f, 0.25f, 0.5f, 1.0f };
+		const int32 offsets[] = { 0, 0, 1 };
+		MemoryOutputStream output;
+		{
+			Buffer source;
+			SimpleReadWriteLock::ScopedWriteLock lock(source.getDataLock());
+			Buffer::AnalysisScope scope;
+			expect(source.beginAnalysis(scope, nullptr));
+			expect(source.storeAnalysisData(1, Buffer::Temporary, flat, {}));
+			expect(source.storeAnalysisData(2, Buffer::Resident, flat, {}));
+			expect(!source.getAnalysisData()->hasPersistentChanges());
+			expect(source.storeAnalysisData(3, Buffer::Persistent, segmented, { samples, offsets, 1, 2 }));
+			expect(source.storeAnalysisData(4, Buffer::Persistent, flat, {}));
+			expect(source.getAnalysisData()->hasPersistentChanges());
+			expect(source.getAnalysisData()->writeToStream(output));
+		}
+
+		Buffer target;
+		SimpleReadWriteLock::ScopedWriteLock lock(target.getDataLock());
+		auto restore = [&](const void* data, size_t size)
+		{
+			MemoryInputStream input(data, size, false);
+			return target.restoreAnalysisData(input);
+		};
+		const auto n = output.getDataSize();
+		if (n < 80)
+		{
+			expect(false, "Missing persistent snapshot");
+			return;
+		}
+
+		for (size_t size = 0; size < n; ++size)
+			expect(!restore(output.getData(), size) && target.getAnalysisData() == nullptr);
+
+		for (auto index : { 0, 4, 8, 16, 20, 24, 28, 32, 36, 44, 48, (int)n - 1 })
+		{
+			MemoryBlock corrupt(output.getData(), n);
+			static_cast<uint8*>(corrupt.getData())[index] ^= 0x7f;
+			expect(!restore(corrupt.getData(), n) && target.getAnalysisData() == nullptr);
+		}
+
+		expect(restore(output.getData(), n));
+		auto cache = target.getAnalysisData();
+		if (cache == nullptr)
+			return;
+
+		View result;
+		expect(!cache->hasPersistentChanges());
+		expect(!cache->lookup(1, flat, result) && !cache->lookup(2, flat, result));
+		expect(cache->lookup(3, segmented, result));
+		expect(result.numSegments == 2 && result.offsets != nullptr && result.offsets[1] == 0);
+		expect(result.elements != nullptr && (uintptr_t)result.elements % 16 == 0
+		       && memcmp(samples, result.elements, sizeof(samples)) == 0);
+		expect(cache->lookup(4, flat, result) && result.numElements == 0);
+		target.clearAnalysisData(3);
+		expect(cache->hasPersistentChanges());
+		expect(!restore(output.getData(), n) && !cache->lookup(3, segmented, result));
+		target.clearAllAnalysisData();
+		expect(!restore(output.getData(), n) && !cache->lookup(4, flat, result));
+
+		Buffer fresh;
+		SimpleReadWriteLock::ScopedWriteLock freshLock(fresh.getDataLock());
+		fresh.clearAnalysisData(3);
+		MemoryInputStream stale(output.getData(), n, false);
+		expect(!fresh.restoreAnalysisData(stale) && fresh.getAnalysisData() == nullptr);
+	}
+
 	/** Setup: A host buffer and a borrowed ExternalData descriptor under the audio write lock.
 	 *  Scenario: Publish, replace, query and invalidate flat and segmented records.
 	 *  Expected: Only complete compatible entries are visible, independent of producer memory.
 	 */
 	void runTest() override
 	{
+		beginTest("Persistent stream validation, policy filtering and invalidation");
+		testStreams();
 		beginTest("Whole file, metadata, chunking, dependencies and silent tail");
 		testProcessor();
 		Buffer buffer;
