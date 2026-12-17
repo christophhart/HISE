@@ -424,7 +424,7 @@ ValidatedJSON::MetadataItem* ValidatedJSON::MetadataItem::addProperty(InitList&&
 			matchesElementType(DataType::Nested) ||
 			matchesType(DataType::Function));
 	children.add(new MetadataItem(std::move(d)));
-	return children.getLast();
+	return children.getLast().get();
 }
 
 String ValidatedJSON::MetadataItem::toHelpString(FormattingOptions o)

@@ -89,7 +89,9 @@ struct UriLocation
 	virtual var toJSON() const;
 	static UriLocation fromEncodedString(const String& base64String);
 
+#if !HISE_NO_GUI_TOOLS
 	bool fillLineAndCol(const juce::CodeDocument& doc);
+#endif
 	bool hasResolvedLineAndColNumbers() const;
 
 	File getFile(const File& rootDir) const;

@@ -2438,8 +2438,11 @@ void ScriptnodeExceptionHandler::addError(NodeBase* n, Error e, const String& er
 
 void ScriptnodeExceptionHandler::removeError(NodeBase* n, Error::ErrorCode errorToRemove)
 {
-	auto jp = dynamic_cast<JavascriptProcessor*>(n->getScriptProcessor());
-	jp->errorProvider.logUriError(UriError::SourceType::Scriptnode, UriError::reset(n->getLocation()));
+	if (n != nullptr)
+	{
+		auto jp = dynamic_cast<JavascriptProcessor*>(n->getScriptProcessor());
+		jp->errorProvider.logUriError(UriError::SourceType::Scriptnode, UriError::reset(n->getLocation()));
+	}
 
 	customErrorMessage = {};
 

@@ -119,6 +119,7 @@ UriLocation UriLocation::withSubId(const String& subId) const
 		return *this;
 }
 
+#if !HISE_NO_GUI_TOOLS
 bool UriLocation::fillLineAndCol(const juce::CodeDocument& doc)
 {
 	if (!hasResolvedLineAndColNumbers() && charIndex != -1)
@@ -130,6 +131,7 @@ bool UriLocation::fillLineAndCol(const juce::CodeDocument& doc)
 
 	return false;
 }
+#endif
 
 bool UriLocation::hasResolvedLineAndColNumbers() const
 {
