@@ -962,6 +962,17 @@ String InitValueParser::getB64() const
 			e++;
 		}
 
+		if (e != end && (*e == 'e' || *e == 'E') && *b != 'p')
+		{
+			++e;
+			if (e != end && (*e == '+' || *e == '-'))
+				++e;
+			while (e != end && CharacterFunctions::isDigit(*e))
+				++e;
+			if (e != end && *e == 'f')
+				++e;
+		}
+
 		String value(b, e);
 
         if(value.isEmpty())
@@ -984,12 +995,12 @@ String InitValueParser::getB64() const
 			if (type == Types::ID::Float)
 			{
 				mos.writeByte('f');
-				mos.writeFloat(value.getFloatValue() * (!isMinus ? 1.0f : -1.0f));
+				mos.writeFloat(VariableStorage(type, value).toFloat() * (!isMinus ? 1.0f : -1.0f));
 			}
 			if (type == Types::ID::Double)
 			{
 				mos.writeByte('d');
-				mos.writeDouble(value.getDoubleValue() * (!isMinus ? 1.0 : -1.0));
+				mos.writeDouble(VariableStorage(type, value).toDouble() * (!isMinus ? 1.0 : -1.0));
 			}
 			if (type == Types::ID::Pointer)
 			{

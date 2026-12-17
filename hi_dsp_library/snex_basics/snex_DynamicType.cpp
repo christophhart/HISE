@@ -1,6 +1,17 @@
-namespace snex
+#include <sstream>
 
+namespace snex
 {
+// Source tokens and interpreter AST immediates use C++ decimal syntax regardless of the host locale.
+// Extract directly into the target type: going through double can misround a float near a midpoint.
+template <typename T> static T parseDecimalLiteral(const var& value)
+{
+	std::istringstream input(value.toString().toStdString());
+	input.imbue(std::locale::classic());
+	T result = 0;
+	input >> result;
+	return result;
+}
 
 VariableStorage::VariableStorage() :
 	data({})
@@ -13,9 +24,9 @@ VariableStorage::VariableStorage(Types::ID type_, const var& value)
 	if (type_ == Types::ID::Integer)
 		data.i.value = (int64)value;
 	else if (type_ == Types::ID::Float)
-		data.f.value = (float)value;
+		data.f.value = value.isString() ? parseDecimalLiteral<float>(value) : (float)value;
 	else if (type_ == Types::ID::Double)
-		data.d.value = static_cast<double>(value);
+		data.d.value = value.isString() ? parseDecimalLiteral<double>(value) : static_cast<double>(value);
 	else if (type_ == Types::ID::Pointer)
 		data.p.data = reinterpret_cast<void*>((int64)value);
 	else if (type_ == Types::ID::Event)

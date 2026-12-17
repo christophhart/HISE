@@ -55,6 +55,7 @@ public:
 		testHeapOwnership();
 		testHeapMethods();
 		testHeapAccess();
+		testLiteralPrecision();
 		testHeapElements();
 		testAnalysisHelpers();
 		testAnalysisProcessor();
@@ -134,6 +135,7 @@ public:
 	/** Realtime access, transfers and borrowed views of heap storage. */
 	void testHeapAccess();
 	/** Validate numerical heap elements, padded layout and zero defaults. */
+	void testLiteralPrecision();
 	void testHeapElements();
 	void testAnalysisHelpers();
 	void testAnalysisProcessor();

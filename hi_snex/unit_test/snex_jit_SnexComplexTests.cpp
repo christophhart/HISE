@@ -2333,6 +2333,112 @@ void SnexComplexTests::testAnalysisFFT()
 	}
 }
 
+/** Setup: Compile identical decimal tokens as native C++ and SNEX, with and without optimisation.
+ *  Scenario: Return literals, members, constexpr values, macro expressions and casts, then reload MIR.
+ *  Expected: Exact agreement with native constants, without formatting either side for comparison.
+ */
+void SnexComplexTests::testLiteralPrecision()
+{
+	if (!shouldRunTest("Literal precision"))
+		return;
+
+	struct Check { String name; bool single; double expected; };
+	Array<Check> checks;
+	String code;
+	auto add = [&](const char* token, auto native)
+	{
+		constexpr bool single = std::is_same_v<decltype(native), float>;
+		const String type = single ? "float" : "double";
+		const auto text = Types::Helpers::getCppValueString(VariableStorage(native));
+		jit::InitValueParser restored(jit::InitValueParser(text).getB64());
+		int count = 0;
+		restored.forEach([&](uint32, Types::ID t, const VariableStorage& v)
+		{
+			++count;
+			expect(t == (single ? Types::ID::Float : Types::ID::Double) && v.toDouble() == native, token);
+		});
+		expectEquals(count, 1, token);
+
+		const String id(checks.size());
+		code << "#define NUMBER" << id << " " << token << "\n"
+		     << "struct Values" << id << " { " << type << " member = " << token << "; "
+		     << "static constexpr " << type << " constant = " << token << "; };\n"
+		     << "Values" << id << " values" << id << ";\n";
+		auto function = [&](String name, String expression, double expected, bool asFloat)
+		{
+			name << id;
+			code << (asFloat ? "float " : "double ") << name << "() { return " << expression << "; }\n";
+			checks.add({ name, asFloat, expected });
+		};
+		function("direct", token, native, single);
+		function("member", "values" + id + ".member", native, single);
+		function("constant", "Values" + id + "::constant", native, single);
+		function("folded", "NUMBER" + id + " * " + (single ? "2.0f" : "2.0"), native * 2, single);
+		if (!single)
+			function("castValue", String("(float)") + token, (float)native, true);
+	};
+
+#define SNEX_CHECK_LITERAL(x) add(#x, x)
+	SNEX_CHECK_LITERAL(1.23456789012345);
+	SNEX_CHECK_LITERAL(1.23456789012345f);
+	SNEX_CHECK_LITERAL(0.12345678901234567);
+	SNEX_CHECK_LITERAL(3.141592653589793);
+	SNEX_CHECK_LITERAL(1.00000011920928955078125f);
+	SNEX_CHECK_LITERAL(1.23456789012345e-7);
+	SNEX_CHECK_LITERAL(1E+10f);
+	SNEX_CHECK_LITERAL(.125f);
+	SNEX_CHECK_LITERAL(-1.23456789012345e-10f);
+	SNEX_CHECK_LITERAL(1.000000059604644775390626f); // Rounding to double first would land on the float midpoint.
+#undef SNEX_CHECK_LITERAL
+
+	for (bool optimise : { false, true })
+	{
+		jit::GlobalScope scope;
+		scope.clearOptimizations();
+		if (optimise)
+			for (auto pass : OptimizationIds::Helpers::getAllIds())
+				scope.addOptimization(pass);
+		jit::Compiler compiler(scope);
+		auto obj = compiler.compileJitObject(code);
+		expect((bool)obj, compiler.getCompileResult().getErrorMessage());
+		if (!obj)
+			return;
+
+		for (const auto& test : checks)
+		{
+			auto f = obj[Identifier(test.name)];
+			const double actual = test.single ? f.call<float>() : f.call<double>();
+			expect(actual == test.expected, test.name + (optimise ? " optimised" : " unoptimised"));
+		}
+
+#if HISE_MINIMAL_SNEX_RUNTIME && SNEX_MIR_BACKEND
+		jit::Compiler exporter(scope);
+		exporter.setUseInterpreter(false);
+		auto object = exporter.compileJitObject(code);
+		MemoryBlock bytes;
+		auto result = exporter.getCompileResult();
+		if (result.wasOk())
+			result = mir_runtime::PortableMirExporter::write(exporter, object, code, {}, {}, 1, bytes);
+		mir_runtime::PortableMirRuntime runtime;
+		if (result.wasOk())
+			result = runtime.load(bytes, 1);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed())
+			return;
+		for (const auto& test : checks)
+		{
+			auto ptr = runtime.findFunction(test.name);
+			expect(ptr != nullptr, test.name);
+			if (ptr == nullptr)
+				continue;
+			const double actual = test.single ? reinterpret_cast<float (*)()>(ptr)()
+			                                  : reinterpret_cast<double (*)()>(ptr)();
+			expect(actual == test.expected, "Portable " + test.name);
+		}
+#endif
+	}
+}
+
 void SnexComplexTests::testHeapElements()
 {
 	/** Setup: A padded numerical record, a nested fixed array and a SIMD-aligned element.

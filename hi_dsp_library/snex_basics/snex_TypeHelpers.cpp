@@ -1,3 +1,5 @@
+#include <sstream>
+
 namespace snex {
 using namespace juce;
 
@@ -333,29 +335,9 @@ juce::String Types::Helpers::getPreciseValueString(const VariableStorage& v)
 juce::String Types::Helpers::getCppValueString(const var& v, ID type)
 {
 	if (isFloatingPoint(type))
-	{
-		juce::String value;
+		return getCppValueString(VariableStorage(type, v));
 
-		double dValue = (double)v;
-
-		auto fracPart = fmod(dValue, 1.0);
-
-		if (fracPart == 0.0f || ((hmath::abs(dValue) > 10.0) && fracPart < 0.001))
-			value << juce::String(static_cast<int>(dValue)) << ".0";
-		else
-		{
-			value << dValue;
-		}
-
-		value = value.trimCharactersAtEnd("0");
-
-		if (type == Float)
-			value << "f";
-
-		return value;
-	}
-	else
-		return juce::String((int)v);
+	return juce::String((int)v);
 }
 
 
@@ -366,23 +348,15 @@ juce::String Types::Helpers::getCppValueString(const VariableStorage& v)
 
 	if (isFloatingPoint(type))
 	{
-		juce::String value;
-
-		double d = v.toDouble();
-
-		// These literals also feed the interpreter AST and MIR. Streaming a double
-		// into String uses display precision, truncating Math.PI to 3.14159.
-		if (type == Double)
-			return var(d).toString();
-
-		if (fmod(d, 1.0) == 0.0)
-			value << juce::String((int)d) << ".0";
-		else
-		{
-			value << d;
-		}
-		
-		value = value.trimCharactersAtEnd("0");
+		// AST and MIR operands must round-trip, including integral floats and signed exponents.
+		std::ostringstream out;
+		out.imbue(std::locale::classic());
+		out.precision(type == Float ? std::numeric_limits<float>::max_digits10
+		                            : std::numeric_limits<double>::max_digits10);
+		out << v.toDouble();
+		juce::String value(out.str());
+		if (!value.containsAnyOf(".eE"))
+			value << ".0";
 
 		if (type == Float)
 			value << "f";
@@ -437,7 +411,7 @@ snex::Types::ID Types::Helpers::getTypeFromStringValue(const juce::String& value
 {
 	if (value.contains("p"))
 		return Types::ID::Pointer;
-	if (value.containsChar('.') || value.containsChar('e'))
+	if (value.containsAnyOf(".eE"))
 	{
 		if (value.contains("f"))
 			return Types::ID::Float;

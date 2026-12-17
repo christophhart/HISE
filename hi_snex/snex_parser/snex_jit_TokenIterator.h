@@ -652,10 +652,8 @@ struct ParserHelpers
 		{
 			bool isMinus = matchIf(JitTokens::minus);
 
-			auto type = Types::Helpers::getTypeFromStringValue(currentString);
-
-
-			juce::String stringValue = currentString;
+			const auto type = Types::Helpers::getTypeFromStringValue(currentString);
+			const auto literalValue = currentValue;
 
 			if (matchIf(JitTokens::true_))
 				return VariableStorage(1);
@@ -666,11 +664,11 @@ struct ParserHelpers
 			match(JitTokens::literal);
 
 			if (type == Types::ID::Integer)
-				return VariableStorage(stringValue.getIntValue() * (!isMinus ? 1 : -1));
+				return VariableStorage((int)literalValue * (!isMinus ? 1 : -1));
 			else if (type == Types::ID::Float)
-				return VariableStorage(stringValue.getFloatValue() * (!isMinus ? 1.0f : -1.0f));
+				return VariableStorage((float)literalValue * (!isMinus ? 1.0f : -1.0f));
 			else if (type == Types::ID::Double)
-				return VariableStorage(stringValue.getDoubleValue() * (!isMinus ? 1.0 : -1.0));
+				return VariableStorage((double)literalValue * (!isMinus ? 1.0 : -1.0));
 			else
 				return {};
 		}
@@ -719,22 +717,13 @@ struct ParserHelpers
 
 			if (!(hasExponent || hasPoint)) return false;
 
-			double v = CharacterFunctions::getDoubleValue(p);
+			// Keep the spelling verbatim. String(number) is display text, not a source literal.
+			const bool single = *t == 'f';
+			if (single)
+				++t;
 
-			currentValue = v;
-
-			currentString = String(v);
-
-			if (!currentString.containsChar('.'))
-			{
-				currentString << '.';
-			}
-
-			if (*t == 'f')
-			{
-				currentString << 'f';
-				t++;
-			}
+			currentString = String(p, t);
+			currentValue = VariableStorage(single ? Types::ID::Float : Types::ID::Double, currentString).toDouble();
 
 			p = t;
 			return true;
