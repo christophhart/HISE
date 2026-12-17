@@ -48,6 +48,273 @@ static constexpr int Temporary = Buffer::Temporary;
 static constexpr int Resident = Buffer::Resident;
 static constexpr int Persistent = Buffer::Persistent;
 
+/** Common non-owning bookkeeping used by typed C++ writers and erased SNEX writers. */
+struct Cursor
+{
+	/** Bind only to a matching active publication. No descriptor survives a source change. */
+	void bind(const ExternalData& ed, int key, Layout type) noexcept
+	{
+		if (scope != nullptr)
+			scope->detachWriter();
+
+		count = segments = 0;
+		pending = false;
+		if (ed.obj == nullptr || ed.isXYZ() || ed.dataType != ExternalData::DataType::AudioFile)
+			return;
+
+		auto target = static_cast<Buffer*>(ed.obj)->getAnalysisScope();
+		if (target == nullptr)
+			return;
+
+		if (!target->accepting || target->writer != nullptr || target->key != key
+		    || target->layout.elementSize != type.elementSize || target->layout.elementAlignment != type.elementAlignment
+		    || target->layout.segmented != type.segmented)
+		{
+			target->fail(Scope::InvalidWriter);
+			return;
+		}
+
+		scope = target;
+		target->writer = &scope;
+	}
+
+	/** Mark the entire invocation failed. The first reason wins. */
+	void fail(Scope::Error reason = Scope::Producer) noexcept
+	{
+		if (scope != nullptr)
+			scope->fail(reason);
+	}
+
+	/** Check before dereferencing or advancing, without overflowing a signed cursor. */
+	bool canWrite(int n, int capacity) noexcept
+	{
+		if (scope == nullptr || scope->error != Scope::None)
+			return false;
+
+		if (scope->requested || n < 0 || count > capacity || n > capacity - count
+		    || capacity > INT_MAX / scope->layout.elementSize)
+		{
+			fail(Scope::InvalidOutput);
+			return false;
+		}
+
+		return true;
+	}
+
+	/** Mark even a zero-length prefix as a completed result. */
+	void advance(int n, int capacity) noexcept
+	{
+		if (canWrite(n, capacity))
+		{
+			count += n;
+			pending = true;
+		}
+	}
+
+	/** Check the requested number of segments before adding the sentinel slot. */
+	bool startSegments(int n) noexcept
+	{
+		if (scope == nullptr || scope->error != Scope::None)
+			return false;
+
+		if (n < 0 || n >= INT_MAX / (int)sizeof(int) || segments != 0 || scope->requested)
+		{
+			fail(Scope::InvalidOutput);
+			return false;
+		}
+
+		segments = 1;
+		return true;
+	}
+
+	/** Append one boundary, including an empty segment. */
+	void endSegment(int* offsets, int size) noexcept
+	{
+		if (scope == nullptr || scope->error != Scope::None)
+			return;
+
+		if (segments == 0 || segments >= size || scope->requested)
+			return fail(Scope::InvalidOutput);
+
+		offsets[segments++] = count;
+		pending = true;
+	}
+
+	/** Request a synchronous copy after reset, never allocate here. */
+	void request(const void* data, int capacity, const int* offsets, int size) noexcept
+	{
+		if (!pending || !canWrite(0, capacity))
+			return;
+
+		if (scope->layout.segmented && (segments == 0 || segments != size || offsets[size - 1] != count))
+			return fail(Scope::InvalidOutput);
+
+		scope->request = { data, offsets, count, size == 0 ? 0 : size - 1 };
+		scope->requested = true;
+		pending = false;
+	}
+
+	Scope* scope = nullptr;
+	int count = 0;
+	int segments = 0;
+	bool pending = false;
+};
+
+struct NoOffsets {};
+
+template <class T> constexpr bool isElement = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>
+	&& std::is_trivially_destructible_v<T> && !std::is_pointer_v<T> && !std::is_const_v<T>
+	&& (std::is_same_v<T, int> || std::is_same_v<T, float> || std::is_same_v<T, double>
+	    || (std::is_class_v<T> && std::is_aggregate_v<T>)) && alignof(T) <= 16 && sizeof(T) <= INT_MAX;
+
+template <class T, int N, int A> constexpr bool isElement<snex::Types::span<T, N, A>> = isElement<T>
+	&& std::is_trivially_copyable_v<snex::Types::span<T, N, A>> && alignof(snex::Types::span<T, N, A>) <= 16;
+
+template <class T, int Index, bool Segmented> struct AnalysisWriter
+{
+	static_assert(isElement<T>, "Expected a self-contained numerical analysis element");
+	static constexpr Layout layout { sizeof(T), alignof(T), Segmented };
+
+	/** Construct a persistent owner without allocating payload storage. */
+	AnalysisWriter() = default;
+	/** Revoke any outstanding request before releasing the owning heaps. */
+	~AnalysisWriter()
+	{
+		if (cursor.scope != nullptr)
+		{
+			cursor.fail(Scope::InvalidWriter);
+			cursor.scope->detachWriter();
+		}
+	}
+
+	/** Reset the write position while retaining preallocated capacity. */
+	void setExternalData(const ExternalData& ed, int) { cursor.bind(ed, Index, layout); }
+	/** Access persistent scratch. Check size after every resize. */
+	snex::Types::heap<T>& getData() { return data; }
+	/** Get the next slot, or a discard element after failure. */
+	T& getCurrentElement() { return cursor.canWrite(1, data.size()) ? data[cursor.count] : discard; }
+	/** Commit n written slots to the valid prefix. */
+	void flushElements(int n = 1) { cursor.advance(n, data.size()); }
+	/** Abort this invocation, including nested and subsequent sources. */
+	void fail() { cursor.fail(); }
+
+	/** Allocate the offset table during setup. */
+	void setNumSegments(int n)
+	{
+		static_assert(Segmented, "setNumSegments requires a segmented writer");
+		if (cursor.startSegments(n))
+		{
+			offsets.setSize(n + 1);
+			if (offsets.size() != n + 1)
+				return cursor.fail(Scope::Allocation);
+
+			offsets[0] = 0;
+		}
+	}
+
+	/** Close the current range without allocating. */
+	void flushSegment()
+	{
+		static_assert(Segmented, "flushSegment requires a segmented writer");
+		cursor.endSegment(offsets.begin(), offsets.size());
+	}
+
+	/** Request publication from the offline reset callback. */
+	void flushAnalysis()
+	{
+		if constexpr (Segmented)
+			cursor.request(data.begin(), data.size(), offsets.begin(), offsets.size());
+		else
+			cursor.request(data.begin(), data.size(), nullptr, 0);
+	}
+
+private:
+	Cursor cursor;
+	snex::Types::heap<T> data;
+	std::conditional_t<Segmented, snex::Types::heap<int>, NoOffsets> offsets;
+	T discard {};
+	JUCE_DECLARE_NON_COPYABLE(AnalysisWriter)
+};
+
+template <class T, int Index, bool Segmented> struct AnalysisReader
+{
+	using Range = snex::Types::dyn<T>;
+	static constexpr Layout layout { sizeof(T), alignof(T), Segmented };
+
+	/** Bind under the audio lock. A miss clears both views. */
+	void setExternalData(const ExternalData& ed, int)
+	{
+		View view;
+		bind(ed.lookupAnalysisData(Index, layout, view), view);
+	}
+
+	/** Distinguish an empty result from a cache miss. */
+	bool isValid() const { return valid; }
+	/** Borrow the entire valid prefix. Do not write to it or retain it across invalidation. */
+	Range getData() const { return data; }
+	/** Return the number of complete ranges. */
+	int getNumSegments() const
+	{
+		static_assert(Segmented, "getNumSegments requires a segmented reader");
+		return valid ? offsets.size() - 1 : 0;
+	}
+	/** Borrow a single segment in constant time. Invalid and empty ranges return an empty view. */
+	Range getSegment(int i) const
+	{
+		if (i < 0 || i >= getNumSegments() || offsets[i] == offsets[i + 1])
+			return {};
+
+		return Range(data.begin() + offsets[i], (size_t)(offsets[i + 1] - offsets[i]));
+	}
+
+private:
+	/** Mirror validated storage without copying elements. Views are read-only by contract. */
+	void bind(bool found, const View& view)
+	{
+		valid = found;
+		data = Range(static_cast<T*>(const_cast<void*>(view.elements)), (size_t)view.numElements);
+		if constexpr (Segmented)
+			offsets = snex::Types::dyn<int>(const_cast<int*>(view.offsets), found ? (size_t)view.numSegments + 1 : 0);
+	}
+
+	Range data;
+	std::conditional_t<Segmented, snex::Types::dyn<int>, NoOffsets> offsets;
+	bool valid = false;
+};
+
+template <class A> using Reader = typename A::Reader;
+template <class A> using Writer = typename A::Writer;
+
+template <class A, class = void> struct Tail { static constexpr int value = 0; };
+template <class A> struct Tail<A, std::void_t<decltype(A::AnalysisTailSize)>>
+{
+	static_assert(std::is_same_v<decltype(A::AnalysisTailSize), const int>, "AnalysisTailSize must be constexpr int");
+	static constexpr int value = A::AnalysisTailSize;
+	static_assert(value >= 0, "AnalysisTailSize cannot be negative");
+};
+
+template <class A, class = void> struct Policy { static constexpr int value = Persistent; };
+template <class A> struct Policy<A, std::void_t<decltype(A::StoragePolicy)>>
+{
+	static_assert(std::is_same_v<decltype(A::StoragePolicy), const int>, "StoragePolicy must be constexpr int");
+	static constexpr int value = A::StoragePolicy;
+	static_assert(value == Temporary || value == Resident || value == Persistent, "Invalid StoragePolicy");
+};
+
+template <class A, class = void> struct Inner { using Type = A; };
+template <class A> struct Inner<A, std::void_t<typename A::WrappedObjectType>>
+{
+	using Type = typename A::WrappedObjectType;
+};
+
+template <class A> struct Contract
+{
+	using Type = typename Inner<A>::Type;
+	static_assert(Type::AnalyserNode, "Expected a SNEX_ANALYSER_NODE child");
+	static constexpr int tail = Tail<Type>::value;
+	static constexpr int policy = Policy<Type>::value;
+};
+
 /** Iterates a stable set of loaded references on the calling thread. The innermost source and
     publication request are restored by the frame destructor before the lock is released. */
 struct Sources
@@ -137,4 +404,18 @@ public:
 	Scope frame;
 };
 }
+
+using sample_analysis::AnalysisReader;
+using sample_analysis::AnalysisWriter;
 }
+
+#define SNEX_ANALYSER_NODE(ElementType) \
+	static constexpr bool AnalyserNode = true; \
+	static_assert(std::is_same_v<decltype(AnalysisIndex), const int>, "AnalysisIndex must be constexpr int"); \
+	static_assert(std::is_same_v<decltype(IsSegmented), const bool>, "IsSegmented must be constexpr bool"); \
+	static_assert(std::is_same_v<decltype(ProcessingBufferSize), const int>, "Expected constexpr ProcessingBufferSize"); \
+	static_assert(ProcessingBufferSize == -1 || ProcessingBufferSize > 0, "Invalid ProcessingBufferSize"); \
+	using AnalysisType = ElementType; \
+	static_assert(scriptnode::sample_analysis::isElement<AnalysisType>, "Unsupported analysis element"); \
+	using Reader = scriptnode::AnalysisReader<AnalysisType, AnalysisIndex, IsSegmented>; \
+	using Writer = scriptnode::AnalysisWriter<AnalysisType, AnalysisIndex, IsSegmented>

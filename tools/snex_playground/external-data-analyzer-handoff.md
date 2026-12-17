@@ -17,10 +17,10 @@ G1 and G4 are mandatory maintainer stops. Only the maintainer builds HISE and th
   - [X] Audit audio write-lock boundaries. Resolve single files and deduplicated XYZ children, skipping invalid and empty sources.
   - [X] Scope routing, publication and nested temporary sessions per source. Implement all three storage policies.
   - [X] Share fatal failure across the whole invocation. Unwind scopes, discard pending writes and retain completed results.
-- [ ] A3. Native analyser contract and typed helpers (tests 1, 3, 4, 9)
-  - [ ] Implement the analyser macro, aliases, declaration checks and innermost wrapped analyser resolution.
-  - [ ] Implement flat and segmented heap writers, checked cursors, discard element, `fail()` and deferred publication.
-  - [ ] Implement borrowed readers, valid empty results, segment lookup and stale binding cleanup.
+- [X] A3. Native analyser contract and typed helpers (tests 1, 3, 4, 9)
+  - [X] Implement the analyser macro, aliases, declaration checks and innermost wrapped analyser resolution.
+  - [X] Implement flat and segmented heap writers, checked cursors, discard element, `fail()` and deferred publication.
+  - [X] Implement borrowed readers, valid empty results, segment lookup and stale binding cleanup.
 - [ ] A4. Native variadic processor (tests 2, 3, 5, 7, 9)
   - [ ] Dispatch children in source-first order. Skip cache hits and nested dependencies on parent hits.
   - [ ] Bind, prepare, reset and commit. Exit before scratch allocation on metadata-only completion.

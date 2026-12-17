@@ -195,8 +195,7 @@ void MultiChannelAudioBuffer::endAnalysis(AnalysisScope& frame) noexcept
 	frame.owner = nullptr;
 	frame.sample = nullptr;
 	frame.previous = nullptr;
-	frame.accepting = frame.requested = false;
-	frame.request = {};
+	frame.detachWriter();
 }
 
 bool MultiChannelAudioBuffer::storeAnalysisData(int32 key, int32 policy, const AnalysisLayout& layout,

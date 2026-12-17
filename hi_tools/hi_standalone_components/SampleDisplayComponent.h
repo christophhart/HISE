@@ -596,6 +596,18 @@ struct MultiChannelAudioBuffer : public ComplexDataUIBase
 				error = reason;
 		}
 
+		/** Revoke the writer's temporary borrow before the next analyser or source. */
+		void detachWriter() noexcept
+		{
+			if (writer != nullptr)
+				*writer = nullptr;
+
+			writer = nullptr;
+			accepting = requested = false;
+			request = {};
+		}
+
+		AnalysisScope** writer = nullptr;
 		int32 key = 0;
 		int32 policy = Persistent;
 		AnalysisLayout layout {};

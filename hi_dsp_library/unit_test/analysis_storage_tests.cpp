@@ -8,6 +8,16 @@ struct AnalysisStorageTests : public juce::UnitTest
 	using View = Buffer::AnalysisView;
 	using Layout = Buffer::AnalysisLayout;
 
+	struct Regions
+	{
+		static constexpr int AnalysisIndex = 99;
+		static constexpr int ProcessingBufferSize = 32;
+		static constexpr bool IsSegmented = true;
+		struct Peak { int offset = 0; float level = 0.0f; };
+		SNEX_ANALYSER_NODE(Peak);
+		Writer result;
+	};
+
 	/** Setup: A host buffer and a borrowed ExternalData descriptor under the audio write lock.
 	 *  Scenario: Publish, replace, query and invalidate flat and segmented records.
 	 *  Expected: Only complete compatible entries are visible, independent of producer memory.
@@ -86,6 +96,47 @@ struct AnalysisStorageTests : public juce::UnitTest
 			ed.clearAllAnalysisData();
 			expect(!ed.hasAnalysisData(1, flat) && !ed.hasAnalysisData(3, segmented));
 			expect(ed.storeAnalysisData(1, Buffer::Resident, flat, {}));
+		}
+
+		beginTest("Typed record writer, borrowed segments and discard on overflow");
+		{
+			SimpleReadWriteLock::ScopedWriteLock lock(buffer.getDataLock());
+			Regions regions;
+			auto& writer = regions.result;
+			scriptnode::sample_analysis::Reader<Regions> reader;
+			static_assert(std::is_same_v<Regions::Reader, decltype(reader)>);
+			Buffer::AnalysisScope frame;
+			expect(buffer.beginAnalysis(frame, nullptr));
+			frame.key = Regions::AnalysisIndex;
+			frame.layout = Regions::Writer::layout;
+			frame.accepting = true;
+			writer.setExternalData(ed, 7);
+			writer.getData().setSize(2);
+			writer.setNumSegments(3);
+			writer.getCurrentElement().offset = 10;
+			writer.flushElements();
+			writer.flushSegment();
+			writer.flushSegment();
+			writer.getCurrentElement().offset = 11;
+			writer.flushElements();
+			writer.flushSegment();
+			writer.flushAnalysis();
+			writer.flushAnalysis();
+			expect(frame.requested && !ed.hasAnalysisData(frame.key, frame.layout));
+			expect(ed.storeAnalysisData(frame.key, frame.policy, frame.layout, frame.request));
+			reader.setExternalData(ed, 7);
+			expect(reader.isValid() && reader.getNumSegments() == 3 && reader.getData().size() == 2);
+			expect(reader.getSegment(-1).size() == 0 && reader.getSegment(3).size() == 0);
+			expect(reader.getSegment(1).size() == 0 && reader.getSegment(2)[0].offset == 11);
+			reader.setExternalData({}, 0);
+			expect(!reader.isValid() && reader.getData().size() == 0 && reader.getNumSegments() == 0);
+			frame.detachWriter();
+			frame.accepting = true;
+			writer.setExternalData(ed, 7);
+			writer.flushElements(2);
+			writer.getCurrentElement().offset = 123;
+			expect(frame.error == Buffer::AnalysisScope::InvalidOutput && !frame.requested);
+			expect(writer.getData()[1].offset == 11);
 		}
 
 		beginTest("Nested scopes inherit a unique XYZ sample and propagate fatal failure");
