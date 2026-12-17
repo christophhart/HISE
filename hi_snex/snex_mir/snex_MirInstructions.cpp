@@ -64,6 +64,14 @@ struct InstructionParsers
 						state.emitSingleInstruction("proto p:owner, i32:count, i32:stride, i32:alignment", "heapResizeProto");
 						importedLabels.add("snexHeapResize");
 					}
+					if ((sig.startsWith("void heap::copyFrom(") || sig.startsWith("void heap::copyTo("))
+					    && !importedLabels.contains("snexHeapTransfer"))
+					{
+						state.emitSingleInstruction("import snexHeapTransfer");
+						state.emitSingleInstruction("proto p:dest, i32:capacity, p:src, i32:count, i32:stride",
+						                            "heapTransferProto");
+						importedLabels.add("snexHeapTransfer");
+					}
 					if (sig.startsWith("void heap::makeCopyOf(") && !importedLabels.contains("snexHeapCopy"))
 					{
 						state.emitSingleInstruction("import snexHeapCopy");
@@ -1247,8 +1255,14 @@ struct InstructionParsers
 		// If the iterator is not a reference, we'll create another register for the address
 		String pointerReg = isRef ? mvn : state.registerManager.getAnonymousId(false);
 
+		// Repeated inline expansions share the named iterator but not anonymous pointer registers.
+		const bool declareIterator = !state.functionManager.hasLocalVar(mvn);
+		if (declareIterator)
+			state.functionManager.addLocalVarDefinition(mvn);
+
 		TextLine loadIter(&state);
-		loadIter.localDef << "i64:" << pointerReg;
+		if (!isRef || declareIterator)
+			loadIter.localDef << "i64:" << pointerReg;
 		loadIter.instruction = "mov";
 
 		// create anonymous end address variable with pointer type
@@ -1330,6 +1344,9 @@ struct InstructionParsers
 		// emit start_loop label
 		state.emitLabel(startLabel);
 
+		// Check before loading a value iterator, including the empty and one-past-end cases.
+		cc.bge(endLabel, pointerReg, endReg);
+
 		if (!isRef)
 		{
 			auto tn = TypeConverters::MirType2MirTextType(type);
@@ -1337,20 +1354,19 @@ struct InstructionParsers
 			// Load the value into the iterator variable
 			// from the address in pointerReg
 			TextLine loadCopy(&state);
-			loadCopy.localDef << tn << ":" << mvn;
+			if (declareIterator)
+				loadCopy.localDef << tn << ":" << mvn;
 			loadCopy.instruction = TypeConverters::MirTypeAndToken2InstructionText(type, "=");
 			loadCopy.operands.add(mvn);
 
 			String ptrAddress;
-			ptrAddress << tn << ":(" << pointerReg << ")";
+			// SNEX ints occupy four bytes even though MIR arithmetic uses 64-bit registers.
+			ptrAddress << (type == MIR_T_I64 && elementSize == 4 ? String("i32") : tn) << ":(" << pointerReg << ")";
 
 			loadCopy.operands.add(ptrAddress);
 			loadCopy.appendComment("iterator load");
 			loadCopy.flush();
 		}
-
-		// compare addresses, jump to start_loop if iterator < end
-		cc.bge(endLabel, pointerReg, endReg);
 
 		// emit body
 		state.processChildTree(1);

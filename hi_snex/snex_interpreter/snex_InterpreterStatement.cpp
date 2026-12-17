@@ -209,19 +209,6 @@ struct Statement::OpFunctions
 				return index;
 			}
 
-			jit::ComplexType* getArgType(int index) const
-			{
-				if (!isPositiveAndBelow(index, argTypePtrs.size()))
-					throwRuntimeError("invalid argument type index " + String(index));
-
-				auto p = argTypePtrs[index];
-
-				if (p == nullptr)
-					throwRuntimeError("No type ptr for args #" + String(index));
-
-				return p;
-			}
-
 			template <typename T> T& getTypedObject() const
 			{
 				jassert(args[0].getType() == Types::ID::Pointer);
@@ -319,6 +306,30 @@ struct Statement::OpFunctions
 				return {};
 			}
 
+			template <bool To, bool Fixed> static VariableStorage transfer(const Args& a)
+			{
+				auto& owner = a.getTypedObject<Types::HeapStorage>();
+				void* other;
+				int count;
+				if constexpr (Fixed)
+				{
+					other = a.getTypedArgument<void*>(1);
+					count = (int)a.numElements;
+				}
+				else
+				{
+					auto view = Data::readDynView(a.args[1]);
+					other = view.data;
+					count = view.size;
+				}
+
+				if constexpr (To)
+					Types::HeapStorage::transfer(other, count, owner.data.get(), owner.size_, (int)a.elementSize);
+				else
+					Types::HeapStorage::transfer(owner.data.get(), owner.size_, other, count, (int)a.elementSize);
+				return {};
+			}
+
 			static VariableStorage copySpan(const Args& a)
 			{
 				auto& owner = a.getTypedObject<Types::HeapStorage>();
@@ -340,27 +351,17 @@ struct Statement::OpFunctions
 		{
 			static VariableStorage referTo(const Args& a)
 			{
-				// referTo changes a view during setup, so the source type is inspected here
-				// instead of adding referTo-specific metadata to every function call.
-				auto sourceType = a.getArgType(1);
+				auto source = Data::readDynView(a.args[1]);
+				return bindView(a, source.data, source.size);
+			}
 
-				int totalSize = 0;
-				void* sourceData = nullptr;
+			static VariableStorage referToSpan(const Args& a)
+			{
+				return bindView(a, a.getTypedArgument<void*>(1), (int)a.numElements);
+			}
 
-				if (auto spanType = dynamic_cast<SpanType*>(sourceType))
-				{
-					totalSize = spanType->getNumElements();
-					sourceData = a.getTypedArgument<void*>(1);
-				}
-				else if (dynamic_cast<DynType*>(sourceType) != nullptr)
-				{
-					auto sourceView = Data::readDynView(a.args[1]);
-					totalSize = sourceView.size;
-					sourceData = sourceView.data;
-				}
-				else
-					a.throwRuntimeError("unsupported dyn referTo source");
-
+			static VariableStorage bindView(const Args& a, void* sourceData, int totalSize)
+			{
 				auto size = a.getTypedArgument<int>(2);
 				auto offset = a.getTypedArgument<int>(3);
 
@@ -561,6 +562,8 @@ struct Statement::OpFunctions
 				{ "heap::isEmpty", HeapMethods::isEmpty },
 				{ "heap::setSize", HeapMethods::setSize },
 				{ "heap::makeCopyOf", HeapMethods::copyDescriptor },
+				{ "heap::copyFrom", HeapMethods::transfer<false, false> },
+				{ "heap::copyTo", HeapMethods::transfer<true, false> },
 				INLINER(dyn, size),
 				INLINER(dyn, referTo),
 				INLINER(PolyData, prepare),

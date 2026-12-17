@@ -42,10 +42,27 @@ struct FunctionCallBase : public Expression
 
 			inlinerData.argTypes.push_back(ot.getComplexType().get());
 			inlinerArgs.fillElementData(ot);
-			if (inliner == OpFunctions::Inliners::HeapMethods::copyDescriptor && v.hasProperty("NumElements"))
+			if (inliner == OpFunctions::Inliners::dyn::referTo)
 			{
+				auto source = fd.args.getFirst().typeInfo;
+				if (auto span = source.getTypedIfComplexType<SpanType>())
+				{
+					inlinerArgs.numElements = span->getNumElements();
+					inliner = OpFunctions::Inliners::dyn::referToSpan;
+				}
+				else if (source.getTypedIfComplexType<DynType>() == nullptr)
+					throwRuntimeError("unsupported dyn referTo source");
+			}
+			else if (v.hasProperty("NumElements"))
+			{
+				using Methods = OpFunctions::Inliners::HeapMethods;
 				inlinerArgs.numElements = (int)v["NumElements"];
-				inliner = OpFunctions::Inliners::HeapMethods::copySpan;
+				if (inliner == Methods::copyDescriptor)
+					inliner = Methods::copySpan;
+				else if (inliner == Methods::transfer<false, false>)
+					inliner = Methods::transfer<false, true>;
+				else if (inliner == Methods::transfer<true, false>)
+					inliner = Methods::transfer<true, true>;
 			}
 		}
 

@@ -54,6 +54,7 @@ public:
 		testHeapTypes();
 		testHeapOwnership();
 		testHeapMethods();
+		testHeapAccess();
 		testMirRuntimeCallback();
 		testMirBlockReturn();
 		testGeneratedChannelWrappers();
@@ -124,6 +125,8 @@ public:
 	void testHeapOwnership();
 	/** Allocation, cloning, access and callback safety of primitive heaps. */
 	void testHeapMethods();
+	/** Realtime access, transfers and borrowed views of heap storage. */
+	void testHeapAccess();
 	void testMirRuntimeCallback();
 	void testMirBlockReturn();
 	void testGeneratedChannelWrappers();

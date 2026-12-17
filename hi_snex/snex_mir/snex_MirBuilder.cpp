@@ -58,6 +58,8 @@ MirBuilder::MirBuilder(const LoweringInput& input) :
 	REGISTER_INLINER(heap_isEmpty_i);
 	REGISTER_INLINER(heap_setSize_vi);
 	REGISTER_INLINER(heap_makeCopyOf_vp);
+	REGISTER_INLINER(heap_copyFrom_vp);
+	REGISTER_INLINER(heap_copyTo_vp);
 	REGISTER_INLINER(ProcessData_toEventData_p);
     REGISTER_INLINER(ProcessData_toChannelData_pp);
 	REGISTER_INLINER(ProcessData_begin_p);

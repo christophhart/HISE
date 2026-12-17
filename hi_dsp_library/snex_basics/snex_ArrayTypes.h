@@ -727,7 +727,7 @@ template <class T> struct dyn
 	}
 
 	T* begin() const { return const_cast<T*>(data); }
-	T* end() const { return begin() + size(); }
+	T* end() const { return isEmpty() ? begin() : begin() + size(); }
 
 	bool isSimdable() const
 	{
@@ -742,8 +742,14 @@ template <class T> struct dyn
 	/** Refers to a given container. */
 	template <typename OtherContainer> void referTo(OtherContainer& t, int newSize=-1, int offset=0)
 	{
-		unused = Types::ID::Block;
-		newSize = newSize >= 0 ? newSize : t.size();
+		const int total = t.size();
+		if (newSize == -1)
+			newSize = total;
+		if (newSize <= 0 || offset < 0 || offset > total || newSize > total - offset)
+		{
+			referToNothing();
+			return;
+		}
 		referToRawData(t.begin(), newSize, offset);
 	}
 
@@ -820,6 +826,14 @@ struct HeapStorage
 	{
 		return (source != nullptr || count == 0) && validExtent(count, stride, alignment) &&
 		       resize(data, size_, count, stride, alignment, source);
+	}
+
+	/** Non-resizing copy. Leave short destinations untouched and allow overlapping borrowed views. */
+	static void transfer(void* dest, int capacity, const void* src, int count, int stride) noexcept
+	{
+		if (count > 0 && count <= capacity && stride > 0 && count <= INT_MAX / stride
+		    && dest != nullptr && src != nullptr && dest != src)
+			memmove(dest, src, (size_t)count * (size_t)stride);
 	}
 
 	int unused = Types::ID::Block;
@@ -928,28 +942,24 @@ template <typename T> struct heap
 		return *(begin() + index);
 	}
 
-	T* begin() { return data.get();  }
-	T* end() { return begin() + size(); }
+	T* begin() { return data.get(); }
+	T* end() { return isEmpty() ? begin() : begin() + size(); }
 
 	const T* begin() const { return data.get(); }
-	const T* end() const { return begin() + size(); }
+	const T* end() const { return isEmpty() ? begin() : begin() + size(); }
 
-	template <typename OtherContainer> void copyTo(OtherContainer& t)
+	template <typename OtherContainer> void copyTo(OtherContainer& t) const
 	{
-		static_assert(std::is_trivially_copyable<T>(), "heap requires trivially copyable T");
-
-		jassert(size() <= t.size());
-		int numBytesToCopy = size() * sizeof(T);
-		memcpy(t.begin(), begin(), numBytesToCopy);
+		static_assert(std::is_trivially_copyable_v<T>, "heap requires trivially copyable T");
+		static_assert(std::is_same_v<T, typename OtherContainer::DataType>, "copyTo requires matching element types");
+		HeapStorage::transfer(t.begin(), t.size(), begin(), size(), sizeof(T));
 	}
 
 	template <typename OtherContainer> void copyFrom(const OtherContainer& t)
 	{
-		static_assert(std::is_trivially_copyable<T>(), "heap requires trivially copyable T");
-
-		jassert(size() >= t.size());
-		int numBytesToCopy = t.size() * sizeof(T);
-		memcpy(begin(), t.begin(), numBytesToCopy);
+		static_assert(std::is_trivially_copyable_v<T>, "heap requires trivially copyable T");
+		static_assert(std::is_same_v<T, typename OtherContainer::DataType>, "copyFrom requires matching element types");
+		HeapStorage::transfer(begin(), size(), t.begin(), t.size(), sizeof(T));
 	}
 
 	int unused = Types::ID::Block;

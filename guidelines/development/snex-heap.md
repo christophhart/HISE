@@ -16,7 +16,7 @@ Realtime safety is a transitive function property, not a naming convention. Only
 - H4b: register `heap<T>` using an immutable owned mode of `DynType`. Distinguish identity, template metadata, available methods and lifetime from borrowed `dyn<T>` without introducing a third array category.
 - H4c: extend native root discovery, construction, teardown and opaque copy checks to owners in nested structs. Reject local owning definitions (also inferred and indirect) with a diagnostic explaining realtime deallocation at scope exit. Allow references. Check mixed roots with nonzero neighbouring defaults and partial construction failure.
 - H5a (complete): expose setSize and makeCopyOf (both always unsafe), size, isEmpty and indexing. Support explicit matching borrowed sources and offset aliases for cloning.
-- H5b: verify iteration, empty and offset views, vector operations and implement explicit non-resizing copies. Keep ordinary access as cheap as dyn. No implicit mutable descriptor conversion.
+- H5b (complete): iteration, empty and offset views, VectorMath through explicit borrowed blocks and non-resizing copies. No implicit mutable descriptor conversion.
 - H6: recursive `canBeHeapElement()` returns Result with member path. Support int/float/double, fixed spans and ordinary numerical structs with methods. Require zero-equivalent defaults, no constructors/destructors, pointers, references, dynamic containers or opaque storage. Use finalised padded size and supported alignment; test mixed and SIMD layouts.
 - H7: portable native storage placement and imports, backend parity, lifetime stress, failure cleanup, and Release performance review. Portable consumers outside the JitObject guard retain their own policy.
 
@@ -44,7 +44,26 @@ Only references may be local. The parser explains the deallocation hazard before
 
 The compiler checks `ArrayTypeBase::getElementType()` before lowering span, dyn/block and heap sources. The call carries `NumElements` for a fixed span; otherwise the backend reads the current source descriptor. The interpreter selects the copy implementation at construction and caches borrowed-block conversion at reference resolution. MIR emits the checked storage helper imports only for allocating calls. H7 must provide portable imports, layout metadata and root lifetime before portable heap use.
 
+## Realtime access and views (H5b)
+
+`owner.copyFrom(source)` and `owner.copyTo(destination)` transfer the whole source into existing storage. The other container may be a span, dyn/block or heap with exactly matching elements. Neither descriptor changes. A longer destination keeps its tail. An empty source or insufficient destination capacity causes no writes. Overlapping ranges use memmove. A const owner can be a source but not a destination or the backing storage for a mutable view.
+
+Use a separate borrowed descriptor for VectorMath. For example, with persistent `heap<float> samples; block slice;`, after checking that `samples.size() >= 12`:
+
+```cpp
+slice.referTo(samples, 8, 4);
+Math.vramp(slice, 1.0f, 0.5f);
+for (auto& sample : samples)
+    sample *= 0.5f;
+```
+
+A count of -1 selects the full source length (use offset 0). A zero-length view has null data, including at the end of a nonempty owner. Supply valid ranges: the interpreter diagnoses an invalid range, while MIR and native container binding clear the view. Rebind views after a size change. VectorMath never receives a rebindable owner descriptor.
+
+MIR checks loop bounds before loading value iterators, reads SNEX integers as 32-bit memory and declares each named iterator once across repeated inline expansions. Interpreter construction selects fixed-span or descriptor access for views and transfers. Only current addresses, lengths, bounds and content operations remain at execution. Portable heap support including the `snexHeapTransfer` import remains H7 work.
+
 ## Verification
+
+H5b: `--test:snex_complex_tests --solo:heap-access` passed on interpreter and JIT, each without optimisations and with all passes. Reproduced the empty JIT value-loop crash, incorrect integer loads, duplicate iterator declarations, full-length view mismatch and native empty-slice assertion before fixes. Covers all primitive heaps, borrowed dyn loops, overlapping and short copies, const/type diagnostics, callback binding and VectorMath slices. Focused heap-methods, heap-storage, heap-ownership, realtime-binding, callable-block-argument-and-return-conversion, snex-vector-math, snex-fft-modes and snex-fft-portable-lifetime also passed on both backends.
 
 H5a: `--test:snex_complex_tests --solo:heap-methods` passed on interpreter and JIT, each without optimisations and with all passes. Covers primitive indexing, resize, zeroing, release, same-size address preservation, nested owners, self-copy, offset aliases, const block sources, invalid sources, mismatched views, descriptor rebinding and direct/indirect callback restrictions. Focused heap-ownership, heap-types, realtime-binding and callable-block-argument-and-return-conversion also passed on both backends.
 

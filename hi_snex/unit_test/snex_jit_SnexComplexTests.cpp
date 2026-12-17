@@ -1712,6 +1712,176 @@ void SnexComplexTests::testHeapMethods()
 	}
 }
 
+void SnexComplexTests::testHeapAccess()
+{
+	/** Setup: Persistent heaps with fixed and borrowed neighbours.
+	 *  Scenario: Iterate empty and populated owners, use VectorMath on a slice and transfer samples.
+	 *  Expected: Exact values, stable extents, no descriptor rebinding or implicit allocation.
+	 */
+	if (!shouldRunTest("Heap access"))
+		return;
+
+	{
+		Types::heap<int> owner;
+		Types::dyn<int> view;
+		view.referTo(owner, 0);
+		expect(view.isEmpty() && view.begin() == nullptr);
+		owner.setSize(4);
+		Types::span<int, 3> input = { 7, 8, 9 };
+		owner.copyFrom(input);
+		owner.copyTo(input);
+		expect(input[0] == 7 && input[2] == 9);
+		view.referTo(owner, 2, 1);
+		owner.copyFrom(view);
+		expect(owner.size() == 4 && owner[0] == 8 && owner[1] == 9);
+		view.referTo(owner, 0, 4);
+		expect(view.isEmpty() && view.begin() == nullptr);
+	}
+
+	const String loops = R"(
+		heap<NUM> a;
+		int sum()
+		{
+			int total = 0;
+			for (auto v : a) total += (int)v;
+			return total;
+		}
+		int test()
+		{
+			if (sum() != 0) return 1;
+			a.setSize(5);
+			int n = 0;
+			for (auto& v : a) { n += 1; v = (NUM)n; }
+			if (sum() != 15) return 2;
+			a.setSize(0);
+			return sum();
+		}
+	)";
+	const String vectors = R"(
+		heap<float> a;
+		block slice;
+		int test()
+		{
+			slice.referTo(a, 0);
+			if (slice.size() != 0) return 1;
+			a.setSize(6);
+			slice.referTo(a, 4, 1);
+			Math.vramp(slice, 1.0f, 1.0f);
+			if ((int)Math.venergy(slice) != 30) return 2;
+			if (a[0] != 0.0f || a[5] != 0.0f || a[4] != 4.0f) return 3;
+			slice.referTo(a, -1);
+			if (slice.size() != 6) return 4;
+			slice.referTo(a, 0, 6);
+			return slice.size();
+		}
+	)";
+	const String transfers = R"(
+		heap<NUM> a;
+		heap<NUM> b;
+		span<NUM, 3> input;
+		span<NUM, 5> output;
+		dyn<NUM> view;
+		void transfer(const heap<NUM>& src, heap<NUM>& dest) { src.copyTo(dest); }
+		int test()
+		{
+			a.copyFrom(b);
+			a.copyTo(b);
+			input[0] = (NUM)7;
+			input[1] = (NUM)8;
+			input[2] = (NUM)9;
+			a.setSize(4);
+			a[3] = (NUM)42;
+			a.copyFrom(input);
+			output[4] = (NUM)17;
+			a.copyTo(output);
+			if ((int)output[2] != 9 || (int)output[3] != 42 || (int)output[4] != 17) return 1;
+			b.setSize(5);
+			transfer(a, b);
+			b.copyFrom(a);
+			if (b.size() != 5 || (int)b[3] != 42) return 2;
+			view.referTo(b, 4, 1);
+			a.copyTo(view);
+			if ((int)b[4] != 42 || (int)b[1] != 7) return 3;
+			b.copyFrom(view);
+			if ((int)b[0] != 7 || (int)b[1] != 8 || (int)b[3] != 42) return 4;
+			b[0] = (NUM)99;
+			a.copyFrom(b);
+			b.copyTo(a);
+			if (a.size() != 4 || (int)a[0] != 7) return 5;
+			a.copyTo(a);
+			return (int)a[2] - 9;
+		}
+	)";
+
+	for (bool optimise : { false, true })
+	{
+		GlobalScope scope;
+		scope.clearOptimizations();
+		if (optimise)
+			for (const auto& pass : OptimizationIds::Helpers::getAllIds())
+				scope.addOptimization(pass);
+
+		auto check = [&](const String& code, const String& name)
+		{
+			Compiler compiler(scope);
+			auto object = compiler.compileJitObject(code);
+			expect(compiler.getCompileResult().wasOk(), name + ": " + compiler.getCompileResult().getErrorMessage());
+			if (object)
+			{
+				expectEquals(object["test"].call<int>(), 0, name);
+				if (name == "vectors")
+					expect(object.getVariablePtr<block>("slice")->data == nullptr, "Empty view retains storage");
+			}
+		};
+		check(vectors, "vectors");
+		check(loops.replace("heap<NUM> a;", "dyn<int> a; span<int, 5> backing;")
+		           .replace("a.setSize(5);", "a.referTo(backing, 5);")
+		           .replace("a.setSize(0);", "a.referTo(backing, 0);").replace("NUM", "int"), "dyn loop");
+		for (auto type : { "int", "float", "double" })
+		{
+			check(transfers.replace("NUM", type), String("transfers ") + type);
+			check(loops.replace("NUM", type), String("loops ") + type);
+		}
+
+		{
+			Compiler compiler(scope);
+			Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+			auto object = compiler.compileJitObject(R"(
+				heap<float> a;
+				heap<float> b;
+				block samples;
+				void prepare(PrepareSpecs ps) { a.setSize(16); b.setSize(16); }
+				void reset() { b.copyFrom(a); }
+				void process(ProcessData<2>& data)
+				{
+					a.copyTo(b);
+					samples.referTo(b, b.size());
+					Math.vthresh(samples, 0.0f);
+				}
+				void processFrame(span<float, 2>& frame) {}
+			)");
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (object)
+			{
+				SnexCallableObjectBase::FunctionCollection bound;
+				auto result = object.initialiseScriptnodeFunctions(bound);
+				expect(result.wasOk(), result.getErrorMessage());
+			}
+		}
+
+		for (auto body : { "a.copyTo(b);", "a.copyFrom(b);", "a.copyTo(c);", "a.copyFrom(n);",
+		                   "d.copyFrom(a);", "view.referTo(d, 1);" })
+		{
+			Compiler compiler(scope);
+			auto code = String("heap<float> a; heap<int> b; block view; ")
+			            + "void test(const block& c, int n, const heap<float>& d) { " + body + " }";
+			auto object = compiler.compileJitObject(code);
+			auto error = compiler.getCompileResult().getErrorMessage();
+			expect(!object && (error.contains("matching element") || error.contains("const")), code + ": " + error);
+		}
+	}
+}
+
 void SnexComplexTests::testRealtimeBinding()
 {
 	/** Setup: A shared restricted helper and an FFT child whose process method calls it.

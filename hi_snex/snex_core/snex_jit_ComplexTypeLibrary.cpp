@@ -592,12 +592,18 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 		resize->markRealtimeUnsafe();
 		dynOperators->addFunction(resize);
 
-		auto copy = new FunctionData();
-		copy->id = dynOperators->getClassName().getChildId("makeCopyOf");
-		copy->returnType = TypeInfo(Types::ID::Void);
-		copy->addArgs("source", TypeInfo(Types::ID::Pointer, true));
-		copy->markRealtimeUnsafe();
-		dynOperators->addFunction(copy);
+		for (Identifier method : { "makeCopyOf", "copyFrom", "copyTo" })
+		{
+			const bool to = method == Identifier("copyTo");
+			auto copy = new FunctionData();
+			copy->id = dynOperators->getClassName().getChildId(method);
+			copy->returnType = TypeInfo(Types::ID::Void);
+			copy->addArgs(to ? "destination" : "source", TypeInfo(Types::ID::Pointer, !to));
+			copy->setConst(to);
+			if (method == Identifier("makeCopyOf"))
+				copy->markRealtimeUnsafe();
+			dynOperators->addFunction(copy);
+		}
 		return dynOperators;
 	}
 

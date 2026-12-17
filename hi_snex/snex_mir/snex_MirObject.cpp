@@ -525,6 +525,7 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 			scriptnode::NativeBuiltinFunctionMap builtins;
 			builtins.registerStandardFunctions();
 			imports.insert(builtins.getEntries().begin(), builtins.getEntries().end());
+			imports.emplace("snexHeapTransfer", (void*)Types::HeapStorage::transfer);
 			imports.emplace("snexHeapResize", (void*)+[](void* owner, int count, int stride, int alignment)
 			{
 				static_cast<Types::HeapStorage*>(owner)->trySetSize(count, stride, alignment);

@@ -66,6 +66,11 @@ struct InlineCodeGenerator: public MirCodeGenerator
 		return -1;
 	}
 
+	String getFixedArgumentCount() const
+	{
+		return state.currentTree[InstructionPropertyIds::NumElements].toString();
+	}
+
 	String dataProperty(const String& id)
 	{
 		return data.getProperty(id).toString();
@@ -131,18 +136,33 @@ struct InlinerFunctions
 		
 		auto isDyn = sourceType.startsWith("dyn") || sourceType.startsWith("heap") || sourceType == "block";
 
+		auto source = isDyn ? cc.deref<void*>(cc.argOp(1), 8) : cc.argOp(1);
+		auto total = isDyn ? cc.deref<int>(cc.argOp(1), 4)
+		                   : cc.getFixedArgumentCount();
+		auto count = cc.newReg<int>(cc.argOp(2));
 		auto offset = cc.newReg<int>(cc.argOp(3));
+		auto empty = cc.newLabel();
+		auto done = cc.newLabel();
+		if (total.isNotEmpty())
+		{
+			auto explicitCount = cc.newLabel();
+			cc.bne(explicitCount, count, -1);
+			cc.mov(count, total);
+			cc.bind(explicitCount);
+			cc.emit("blt", { empty, offset, "0" });
+			auto remaining = cc.newReg<int>(total);
+			cc.emit("sub", { remaining, remaining, offset });
+			cc.emit("bgt", { empty, count, remaining });
+		}
+		cc.bge(empty, String("0"), count);
 		cc.mul(offset, offset, cc.dataProperty("ElementSize"));
-
-		String source;
-
-		if (isDyn)
-			source = cc.deref<void*>(cc.argOp(1), 8);
-		else
-			source = cc.argOp(1);
-
 		cc.add(cc.memberOp("data"), source, offset);
-		cc.mov(cc.memberOp("size"), cc.argOp(2));
+		cc.mov(cc.memberOp("size"), count);
+		cc.jmp(done);
+		cc.bind(empty);
+		cc.mov(cc.memberOp("data"), 0);
+		cc.mov(cc.memberOp("size"), 0);
+		cc.bind(done);
 
 		return cc.flush(cc.argOp(0), RegisterType::Pointer);
 	};
@@ -177,20 +197,50 @@ struct InlinerFunctions
 		return {};
 	};
 
+	static TextOperand emitHeapCopy(InlineCodeGenerator& cc, bool resize, bool to)
+	{
+		auto other = cc.argOp(1);
+		auto count = cc.getFixedArgumentCount();
+		if (count.isEmpty())
+		{
+			count = cc.deref<int>(other, 4);
+			other = cc.deref<void*>(other, 8);
+		}
+
+		auto stride = cc.dataProperty("ElementSize");
+		if (resize)
+			cc.emit("call", { "heapCopyProto", "snexHeapCopy", cc.argOp(0), other, count,
+			                  stride, cc.dataProperty("ElementAlignment") });
+		else
+		{
+			auto owner = cc.memberOp("data");
+			auto size = cc.memberOp("size");
+			if (to)
+			{
+				std::swap(owner, other);
+				std::swap(size, count);
+			}
+			cc.emit("call", { "heapTransferProto", "snexHeapTransfer", owner, size, other, count, stride });
+		}
+		return {};
+	}
+
 	DEFINE_INLINER(heap_makeCopyOf_vp)
 	{
 		InlineCodeGenerator cc(state, data, function);
-		auto source = cc.argOp(1);
-		auto count = state->currentTree[InstructionPropertyIds::NumElements].toString();
-		if (count.isEmpty())
-		{
-			count = cc.deref<int>(source, 4);
-			source = cc.deref<void*>(source, 8);
-		}
+		return emitHeapCopy(cc, true, false);
+	};
 
-		cc.emit("call", { "heapCopyProto", "snexHeapCopy", cc.argOp(0), source, count,
-		                  cc.dataProperty("ElementSize"), cc.dataProperty("ElementAlignment") });
-		return {};
+	DEFINE_INLINER(heap_copyFrom_vp)
+	{
+		InlineCodeGenerator cc(state, data, function);
+		return emitHeapCopy(cc, false, false);
+	};
+
+	DEFINE_INLINER(heap_copyTo_vp)
+	{
+		InlineCodeGenerator cc(state, data, function);
+		return emitHeapCopy(cc, false, true);
 	};
 
 	/* ProcessData<NumChannels> ============================================================================================ */

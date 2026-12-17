@@ -880,8 +880,18 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 				auto source = getArgument(0)->getTypeInfo().getTypedIfComplexType<ArrayTypeBase>();
 				auto sourceDyn = dynamic_cast<DynType*>(source);
 				auto method = function.id.getIdentifier();
-				const bool copy = dest->ownsStorage() && method == Identifier("makeCopyOf");
-				const bool borrow = method == Identifier("referTo") && sourceDyn != nullptr && sourceDyn->ownsStorage();
+				const bool to = method == Identifier("copyTo");
+				const bool copy = dest->ownsStorage() && (to || method == Identifier("copyFrom")
+				                                           || method == Identifier("makeCopyOf"));
+				if (copy && to && getArgument(0)->getTypeInfo().isConst())
+					location.throwError("Cannot copyTo a const destination");
+				if (dest->ownsStorage() && getObjectExpression()->getTypeInfo().isConst()
+				    && ((copy && !to) || method == Identifier("setSize")))
+					location.throwError("Cannot modify a const heap");
+				const bool borrow = method == Identifier("referTo") && sourceDyn != nullptr
+				                    && sourceDyn->ownsStorage();
+				if (borrow && getArgument(0)->getTypeInfo().isConst())
+					location.throwError("Cannot bind a mutable view to a const heap");
 				if ((copy || borrow) && (source == nullptr || source->getElementType() != dest->getElementType()))
 					location.throwError(method.toString() + " requires an array with matching element type "
 					                    + dest->getElementType().toString());

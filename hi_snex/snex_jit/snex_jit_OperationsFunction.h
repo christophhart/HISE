@@ -248,7 +248,9 @@ struct Operations::FunctionCall : public Expression
             t.setProperty("ObjectType", getSubExpr(0)->getTypeInfo().toString(false), nullptr);
 			if (auto dyn = getSubExpr(0)->getTypeInfo().getTypedIfComplexType<DynType>())
 			{
-				if (dyn->ownsStorage() && function.id.getIdentifier() == Identifier("makeCopyOf"))
+				auto method = function.id.getIdentifier();
+				if (method == Identifier("referTo") || (dyn->ownsStorage() && (method == Identifier("makeCopyOf")
+				    || method == Identifier("copyFrom") || method == Identifier("copyTo"))))
 					if (auto span = getArgument(0)->getTypeInfo().getTypedIfComplexType<SpanType>())
 						t.setProperty("NumElements", span->getNumElements(), nullptr);
 			}
