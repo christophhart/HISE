@@ -52,6 +52,9 @@ END_JUCE_MODULE_DECLARATION
 
 
 
+#include <optional>
+#include <unordered_set>
+#include <tuple>
 #include "../hi_tools/hi_tools.h"
 #include "../JUCE/modules/juce_core/juce_core.h"
 #include "../JUCE/modules/juce_dsp/juce_dsp.h"
@@ -223,6 +226,7 @@ Set this to 1 if you want to embed the libraries created with this module into y
 #include "node_api/nodes/OpaqueNode.h"
 #include "node_api/nodes/processors.h"
 #include "node_api/nodes/FFTWrapper.h"
+#include "node_api/nodes/SampleAnalysis.h"
 
 #include "dsp_nodes/CoreNodes.h"
 

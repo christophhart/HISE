@@ -212,10 +212,8 @@ ExternalData::ExternalData(ComplexDataUIBase* b, int absoluteIndex) :
 			data = buffer->getXYZItems().begin();
 			numSamples = buffer->getXYZItems().size();
 
-			if (numSamples > 0)
+			if (auto fb = buffer->getFirstXYZData())
 			{
-				auto fb = buffer->getFirstXYZData();
-
 				sampleRate = fb->sampleRate;
 				numChannels = fb->buffer.getNumChannels();
 			}

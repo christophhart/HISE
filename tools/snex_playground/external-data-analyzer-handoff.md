@@ -6,17 +6,17 @@
 
 G1 and G4 are mandatory maintainer stops. Only the maintainer builds HISE and the project DLL. For G2 and G3, follow `tools/snex_playground/README.md` and run `buildandtest.py`. Continue automatically on success; escalate unresolved blockers.
 
-- [ ] A1. Host-owned cache and DLL boundary (tests 4, 11)
+- [X] A1. Host-owned cache and DLL boundary (tests 4, 11)
   - [X] Add per-buffer and per-reference storage behind a host-implemented virtual service. Keep `ExternalData` layout unchanged.
   - [X] Validate and atomically publish aligned flat and segmented payloads. Implement borrowed lookup and caller-driven invalidation.
   - [X] Bump the DLL compatibility counter to 12.
-  - [ ] Run `analysis_storage_tests` (JUCE category `node_tests`, `HI_RUN_UNIT_TESTS=1`). Verify host ownership across node destruction, DLL unload and reload.
-- [ ] **G1. Maintainer stop after A1.** Review the virtual storage interface and allocation ownership. Wait for the maintainer to build HISE and the project DLL, verify the DLL boundary and approve proceeding to A2.
+  - [X] Run `analysis_storage_tests` (JUCE category `node_tests`, `HI_RUN_UNIT_TESTS=1`). Verify host ownership across node destruction, DLL unload and reload.
+- [X] **G1. Maintainer stop after A1.** Review the virtual storage interface and allocation ownership. Wait for the maintainer to build HISE and the project DLL, verify the DLL boundary and approve proceeding to A2.
   - Build Debug HISE and a Debug project DLL. Load, unload and reload the DLL. In debugger output, check for `Analysis storage probe passed: DLL publication` and `Analysis storage probe passed: host lookup and clear after DLL close`. A skipped probe is not a pass. The probe uses a separate host buffer and does not require an analyser node.
-- [ ] A2. Source routing, sessions and failure propagation (tests 5, 8, 9)
-  - [ ] Audit audio write-lock boundaries. Resolve single files and deduplicated XYZ children, skipping invalid and empty sources.
-  - [ ] Scope routing, publication and nested temporary sessions per source. Implement all three storage policies.
-  - [ ] Share fatal failure across the whole invocation. Unwind scopes, discard pending writes and retain completed results.
+- [X] A2. Source routing, sessions and failure propagation (tests 5, 8, 9)
+  - [X] Audit audio write-lock boundaries. Resolve single files and deduplicated XYZ children, skipping invalid and empty sources.
+  - [X] Scope routing, publication and nested temporary sessions per source. Implement all three storage policies.
+  - [X] Share fatal failure across the whole invocation. Unwind scopes, discard pending writes and retain completed results.
 - [ ] A3. Native analyser contract and typed helpers (tests 1, 3, 4, 9)
   - [ ] Implement the analyser macro, aliases, declaration checks and innermost wrapped analyser resolution.
   - [ ] Implement flat and segmented heap writers, checked cursors, discard element, `fail()` and deferred publication.
@@ -45,7 +45,7 @@ G1 and G4 are mandatory maintainer stops. Only the maintainer builds HISE and th
   - [ ] Write only persistent entries and validate restored entries before publication. Test policy filtering and corrupt input.
   - [ ] Verify invalidation cannot resurrect stale entries on restore. Leave filesystem caching and embedded export integration for follow-up.
 
-- [ ] **G4. Final maintainer stop after A9.** Wait for the maintainer to rebuild HISE and the project DLL and confirm full regression and host integration tests, including realtime reader lifetime, invalidation and DLL unload/reload.
+- [ ] **G4. Final maintainer stop after A9.** The session interface changes the project DLL counter to 13. Wait for the maintainer to rebuild HISE and the project DLL and confirm full regression and host integration tests, including realtime reader lifetime, invalidation and DLL unload/reload.
 
 ## Goal and scope
 

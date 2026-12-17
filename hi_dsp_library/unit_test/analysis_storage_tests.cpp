@@ -88,6 +88,62 @@ struct AnalysisStorageTests : public juce::UnitTest
 			expect(ed.storeAnalysisData(1, Buffer::Resident, flat, {}));
 		}
 
+		beginTest("Nested scopes inherit a unique XYZ sample and propagate fatal failure");
+		auto& zones = buffer.getXYZItems();
+		zones.add(Buffer::XYZItem());
+		for (int i = 0; i < 3; ++i)
+		{
+			Buffer::XYZItem zone;
+			zone.data = new Buffer::SampleReference();
+			zone.data->buffer.setSize(1, i == 0 ? 0 : 7 + i);
+			zone.data->sampleRate = i == 1 ? 44100.0 : 48000.0;
+			zones.add(zone);
+			zones.add(zone);
+		}
+
+		auto xyz = ed;
+		xyz.isXYZAudioData = 1;
+		xyz.numSamples = zones.size();
+		xyz.data = zones.begin();
+		using Sources = scriptnode::sample_analysis::Sources;
+		using Scope = Buffer::AnalysisScope;
+		{
+			Sources outer;
+			outer.start(xyz);
+			expect(outer.next());
+			expect(!outer.file.isXYZ() && outer.file.numSamples == 8 && outer.file.sampleRate == 44100.0);
+			outer.frame.key = 40;
+			{
+				Sources nested;
+				nested.start(outer.file);
+				expect(nested.next());
+				nested.frame.key = 41;
+				expect(nested.file.storeAnalysisData(41, Buffer::Temporary, flat, {}));
+				expect(nested.file.storeAnalysisData(42, Buffer::Resident, flat, {}));
+			}
+			expect(buffer.getAnalysisScope() == &outer.frame && outer.frame.key == 40);
+			expect(outer.file.hasAnalysisData(41, flat));
+			expect(outer.next());
+			expect(outer.file.numSamples == 9 && outer.file.sampleRate == 48000.0);
+			auto first = zones.getReference(3).data->getAnalysisData();
+			expect(first != nullptr && !first->lookup(41, flat, result) && first->lookup(42, flat, result));
+			expect(!outer.file.hasAnalysisData(42, flat));
+			expect(!outer.next());
+		}
+		{
+			Sources outer;
+			outer.start(xyz);
+			expect(outer.next());
+			{
+				Sources nested;
+				nested.start(outer.file);
+				expect(nested.next());
+				nested.frame.fail(Scope::Producer);
+			}
+			expect(!outer.next() && outer.frame.error == Scope::Producer);
+		}
+		expect(buffer.getAnalysisScope() == nullptr);
+
 		beginTest("Audio replacement invalidates the previous cache");
 		AudioSampleBuffer audio(1, 8);
 		audio.clear();

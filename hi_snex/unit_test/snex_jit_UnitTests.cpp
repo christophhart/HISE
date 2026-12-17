@@ -707,6 +707,17 @@ int SnexUnitTestRunner::run(const String& testName, const String& category, cons
 
 	}
 
+	// The native storage fixture is registered in hi_dsp_library, not owned by the SNEX runner.
+	if (testName == "analysis_storage_tests")
+	{
+		for (auto test : UnitTest::getTestsInCategory("node_tests"))
+			if (test->getName() == testName)
+				list.add(test);
+
+		if (list.isEmpty())
+			return 1;
+	}
+
 	runTests(list);
 
 	int failures = 0;

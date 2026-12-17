@@ -114,16 +114,98 @@ bool MultiChannelAudioBuffer::AnalysisData::lookup(int32 key, const AnalysisLayo
 	return true;
 }
 
+MultiChannelAudioBuffer::AnalysisData::Ptr* MultiChannelAudioBuffer::getAnalysisSlot() noexcept
+{
+	if (activeAnalysis != nullptr && activeAnalysis->sample != nullptr)
+		return &activeAnalysis->sample->analysisData;
+
+	return isXYZ() ? nullptr : &analysisData;
+}
+
 const MultiChannelAudioBuffer::AnalysisData* MultiChannelAudioBuffer::getAnalysisData() const noexcept
 {
-	return isXYZ() ? nullptr : analysisData.get();
+	if (auto slot = const_cast<MultiChannelAudioBuffer*>(this)->getAnalysisSlot())
+		return slot->get();
+
+	return nullptr;
+}
+
+bool MultiChannelAudioBuffer::beginAnalysis(AnalysisScope& frame, SampleReference* sample) noexcept
+{
+	jassert(getDataLock().writeAccessIsLocked());
+	if (frame.owner != nullptr || frame.error != AnalysisScope::None)
+		return false;
+
+	if (activeAnalysis != nullptr)
+	{
+		if (activeAnalysis->error != AnalysisScope::None || sample != nullptr)
+		{
+			activeAnalysis->fail(AnalysisScope::InvalidWriter);
+			frame.fail(activeAnalysis->error);
+			return false;
+		}
+
+		sample = activeAnalysis->sample;
+	}
+
+	if (sample == nullptr && isXYZ())
+	{
+		frame.fail(AnalysisScope::InvalidWriter);
+		return false;
+	}
+
+	auto& slot = sample != nullptr ? sample->analysisData : analysisData;
+	if (slot == nullptr)
+	{
+		slot = new (std::nothrow) AnalysisData();
+		if (slot == nullptr)
+		{
+			frame.fail(AnalysisScope::Allocation);
+			return false;
+		}
+	}
+
+	frame.owner = this;
+	frame.sample = sample;
+	frame.previous = activeAnalysis;
+	activeAnalysis = &frame;
+	++slot->sessionDepth;
+	return true;
+}
+
+void MultiChannelAudioBuffer::endAnalysis(AnalysisScope& frame) noexcept
+{
+	jassert(activeAnalysis == &frame && getDataLock().writeAccessIsLocked());
+	auto& cache = **getAnalysisSlot();
+	if (--cache.sessionDepth == 0)
+	{
+		for (auto it = cache.metadata.begin(); it != cache.metadata.end();)
+		{
+			if (it->second.policy == Temporary)
+				it = cache.metadata.erase(it);
+			else
+				++it;
+		}
+	}
+
+	activeAnalysis = frame.previous;
+	if (activeAnalysis != nullptr)
+		activeAnalysis->fail(frame.error);
+
+	frame.owner = nullptr;
+	frame.sample = nullptr;
+	frame.previous = nullptr;
+	frame.accepting = frame.requested = false;
+	frame.request = {};
 }
 
 bool MultiChannelAudioBuffer::storeAnalysisData(int32 key, int32 policy, const AnalysisLayout& layout,
                                                const AnalysisView& source) noexcept
 {
 	jassert(getDataLock().writeAccessIsLocked());
-	if (isXYZ() || (policy != Temporary && policy != Resident && policy != Persistent))
+	auto slot = getAnalysisSlot();
+	if (slot == nullptr || (policy == Temporary && activeAnalysis == nullptr)
+	    || (policy != Temporary && policy != Resident && policy != Persistent))
 		return false;
 
 	try
@@ -134,9 +216,9 @@ bool MultiChannelAudioBuffer::storeAnalysisData(int32 key, int32 policy, const A
 			return false;
 
 		// Finish the copy before replacing anything: the input may borrow the previous entry.
-		if (analysisData == nullptr)
-			analysisData = new AnalysisData();
-		analysisData->metadata.insert_or_assign(key, std::move(next));
+		if (*slot == nullptr)
+			*slot = new AnalysisData();
+		(*slot)->metadata.insert_or_assign(key, std::move(next));
 		return true;
 	}
 	catch (const std::bad_alloc&)
@@ -148,14 +230,14 @@ bool MultiChannelAudioBuffer::storeAnalysisData(int32 key, int32 policy, const A
 void MultiChannelAudioBuffer::clearAnalysisData(int32 key) noexcept
 {
 	jassert(getDataLock().writeAccessIsLocked());
-	if (!isXYZ() && analysisData != nullptr)
-		analysisData->metadata.erase(key);
+	if (auto slot = getAnalysisSlot(); slot != nullptr && *slot != nullptr)
+		(*slot)->metadata.erase(key);
 }
 
 void MultiChannelAudioBuffer::clearAllAnalysisData() noexcept
 {
 	jassert(getDataLock().writeAccessIsLocked());
-	if (!isXYZ() && analysisData != nullptr)
-		analysisData->metadata.clear();
+	if (auto slot = getAnalysisSlot(); slot != nullptr && *slot != nullptr)
+		(*slot)->metadata.clear();
 }
 }

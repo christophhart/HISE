@@ -535,6 +535,7 @@ struct MultiChannelAudioBuffer : public ComplexDataUIBase
 		};
 
 		std::map<int32, Entry> metadata;
+		int sessionDepth = 0;
 	};
 
 	/** Dispatch through the buffer's vtable so that the host, never a project DLL, owns all cache mutations.
@@ -571,6 +572,54 @@ struct MultiChannelAudioBuffer : public ComplexDataUIBase
 
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SampleReference);
 	};
+
+	/** Stack frame for one offline source. Nested passes share the source and propagate their first error. */
+	struct AnalysisScope
+	{
+		enum Error : int32 { None, Allocation, InvalidWriter, InvalidOutput, Publication, Producer };
+
+		AnalysisScope() = default;
+		/** Restore the outer route even when a producer throws. */
+		~AnalysisScope() { close(); }
+
+		/** Finish this source and release temporary entries at the outermost exit. */
+		void close()
+		{
+			if (owner != nullptr)
+				owner->endAnalysis(*this);
+		}
+
+		/** Preserve the original failure while unwinding nested consumers. */
+		void fail(Error reason) noexcept
+		{
+			if (error == None)
+				error = reason;
+		}
+
+		int32 key = 0;
+		int32 policy = Persistent;
+		AnalysisLayout layout {};
+		AnalysisView request;
+		Error error = None;
+		bool accepting = false;
+		bool requested = false;
+
+	private:
+		friend struct MultiChannelAudioBuffer;
+		MultiChannelAudioBuffer* owner = nullptr;
+		AnalysisScope* previous = nullptr;
+		SampleReference* sample = nullptr;
+		JUCE_DECLARE_NON_COPYABLE(AnalysisScope)
+	};
+
+	/** Enter under the audio write lock. Null inherits the current sample or selects the single file. */
+	virtual bool beginAnalysis(AnalysisScope& frame, SampleReference* sample) noexcept;
+	/** Pop the innermost scope. Never call this on an audio thread. */
+	virtual void endAnalysis(AnalysisScope& frame) noexcept;
+	/** Borrow the current writer destination during synchronous offline callbacks only. */
+	virtual AnalysisScope* getAnalysisScope() const noexcept { return activeAnalysis; }
+	/** Read single-file storage directly, ignoring any offline route. */
+	virtual const AnalysisData* getSingleFileAnalysis() const noexcept { return analysisData.get(); }
 
 	struct DataProvider: public ReferenceCountedObject
 	{
@@ -779,6 +828,9 @@ struct MultiChannelAudioBuffer : public ComplexDataUIBase
 
 private:
 
+	/** Resolve only unambiguous single-file or scoped XYZ access. */
+	AnalysisData::Ptr* getAnalysisSlot() noexcept;
+	AnalysisScope* activeAnalysis = nullptr;
 	AnalysisData::Ptr analysisData;
 	bool useUndoManagerForLoadOperation = false;
 
