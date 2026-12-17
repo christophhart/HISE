@@ -34,6 +34,91 @@ namespace snex
 {
 namespace mir_runtime
 {
+/** Recreate the optional analysis imports only for the concrete layouts supplied by this program.
+    Writer heaps remain normal nested heap roots; the pass itself lives only on the callback stack. */
+struct PortableAnalysis
+{
+	using Writer = analysis_binding::Writer;
+	using Reader = analysis_binding::Reader;
+	using Pass = analysis_binding::Pass;
+
+	static std::map<String, void*> imports(const mir::LoweringInput& input)
+	{
+		std::map<String, void*> result;
+		for (const auto& layout : input.dataLayouts)
+		{
+			const auto id = layout.getProperty("CanonicalID", layout["ID"]).toString();
+			if (id == "AnalysisPass")
+			{
+				if ((int64)layout["NumBytes"] != sizeof(Pass))
+					throw String("Incompatible analysis pass layout");
+
+				result.emplace("AnalysisPass_AnalysisPass_v", (void*)Pass::construct);
+				result.emplace("AnalysisPass__destAnalysisPass_v", (void*)Pass::destroy);
+				result.emplace("AnalysisPass_start_vp_ExternalData", (void*)Pass::bind);
+				result.emplace("AnalysisPass_next_i", (void*)Pass::advance);
+				result.emplace("AnalysisPass_file_p", (void*)Pass::source);
+				result.emplace("AnalysisPass_select_vii", (void*)Pass::select);
+				result.emplace("AnalysisPass_dimensions_vii", (void*)Pass::dimensions);
+				result.emplace("AnalysisPass_begin_iii", (void*)Pass::child);
+				result.emplace("AnalysisPass_ok_i", (void*)Pass::healthy);
+				result.emplace("AnalysisPass_specs_p", (void*)Pass::prepare);
+				result.emplace("AnalysisPass_commit_ii", (void*)Pass::publish);
+				result.emplace("AnalysisPass_nextBlock_i", (void*)Pass::chunk);
+				result.emplace("AnalysisPass_block_p", (void*)Pass::process);
+				continue;
+			}
+
+			const bool writer = id.startsWith("AnalysisWriter<");
+			if (!writer && !id.startsWith("AnalysisReader<"))
+				continue;
+
+			const auto prefix = mir::MirDescriptorHelpers::getMangledMirIdentifier(NamespacedIdentifier::fromString(id)) + "_";
+			const auto size = writer ? sizeof(Writer) : sizeof(Reader);
+			const auto elements = layout.getChildWithProperty("ID", "elements");
+			const auto offsets = layout.getChildWithProperty("ID", "offsets");
+			const auto bytes = (int64)layout["NumBytes"];
+			const auto dataOffset = writer ? offsetof(Writer, elements) : offsetof(Reader, elements);
+			if (!elements.isValid() || (int64)elements["offset"] != dataOffset || bytes < (int64)size
+			    || (offsets.isValid() && ((int64)offsets["offset"] != size || bytes < (int64)(size + 16))))
+				throw String("Incompatible analysis layout: ") + id;
+
+			if (writer)
+			{
+				const auto discard = layout.getChildWithProperty("ID", "discard");
+				const auto start = (int64)(size + (offsets.isValid() ? sizeof(Types::HeapStorage) : 0));
+				if (!discard.isValid() || (int64)discard["offset"] != start || (int64)discard["size"] <= 0
+				    || (int64)discard["size"] > bytes - start)
+					throw String("Incompatible analysis discard layout: ") + id;
+
+				result.emplace(prefix + "setExternalData_vp_ExternalData_i", (void*)Writer::bind);
+				result.emplace(prefix + "flushElements_vi", (void*)Writer::advance);
+				result.emplace(prefix + "flushAnalysis_v", (void*)Writer::request);
+				result.emplace(prefix + "fail_v", (void*)Writer::fail);
+				result.emplace(prefix + "currentSlot_p", (void*)Writer::current);
+				if (offsets.isValid())
+				{
+					result.emplace(prefix + "setNumSegments_vi", (void*)Writer::allocate);
+					result.emplace(prefix + "flushSegment_v", (void*)Writer::segment);
+				}
+			}
+			else
+			{
+				result.emplace(prefix + "setExternalData_vp_ExternalData_i", (void*)Reader::bind);
+				result.emplace(prefix + "isValid_i", (void*)Reader::isValid);
+				if (offsets.isValid())
+				{
+					if (bytes < (int64)(size + sizeof(Reader::Index)))
+						throw String("Incompatible analysis segment layout: ") + id;
+					result.emplace(prefix + "getNumSegments_i", (void*)Reader::size);
+					result.emplace(prefix + "getSegment_pi", (void*)Reader::segment);
+				}
+			}
+		}
+		return result;
+	}
+};
+
 /** Recover native placements from typed layouts, never from serialized hook pointers or live data. */
 struct PortableInlineRoots
 {
@@ -112,7 +197,8 @@ std::vector<PortableInlineRoots::Placement> PortableInlineRoots::collect(const m
 			required.insert(label.upToFirstOccurrenceOf("_", false, false));
 		heapImport |= mir::MirDescriptorHelpers::getHeapImports().count(label) != 0;
 	}
-	if (!fft && !heapImport && std::none_of(input.dataLayouts.begin(), input.dataLayouts.end(), isHeap))
+	const bool analysis = labels.contains("AnalysisPass_AnalysisPass_v");
+	if (!fft && !heapImport && !analysis && std::none_of(input.dataLayouts.begin(), input.dataLayouts.end(), isHeap))
 		return placements;
 
 	// The same layout can describe several global instances. Resolve aliases before walking members.
@@ -201,7 +287,12 @@ std::vector<PortableInlineRoots::Placement> PortableInlineRoots::collect(const m
 		{
 			const auto type = node["Type"].toString();
 			const auto size = (int64)node["NumBytes"];
-			if (fft && fft->sessions.count(type))
+			if (analysis && type == "AnalysisPass")
+			{
+				if (!local || size != (int64)sizeof(analysis_binding::Pass))
+					throw String("Incompatible portable analysis pass");
+			}
+			else if (fft && fft->sessions.count(type))
 			{
 				if (!local || size != (int64)fft->sessions.at(type))
 					throw String("Incompatible portable FFT session layout: ") + type;

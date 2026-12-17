@@ -267,10 +267,16 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 		}();
 		next->imports = fixedImports;
 		const PortableFFT* fft = nullptr;
+		const auto analysisImports = PortableAnalysis::imports(input);
 		for (const auto& label : next->metadata.nativeImports)
 		{
 			const auto& heapImports = mir::MirDescriptorHelpers::getHeapImports();
 			if (auto entry = heapImports.find(label); entry != heapImports.end())
+			{
+				next->imports.insert(*entry);
+				continue;
+			}
+			if (auto entry = analysisImports.find(label); entry != analysisImports.end())
 			{
 				next->imports.insert(*entry);
 				continue;

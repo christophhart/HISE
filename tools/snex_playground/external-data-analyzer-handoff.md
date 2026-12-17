@@ -30,10 +30,10 @@ G1 and G4 are mandatory maintainer stops. Only the maintainer builds HISE and th
   - [X] Add `DynType::isValidHeapType<T>()` and certify native numerical records without weakening recursive validation.
   - [X] Wire `<sample_analysis>` into library discovery and the unity build. Register policies and generic reader and writer templates.
   - [X] Install aliases during parsing, register native analysers and resolve `Reader<A>` to the canonical specialisation.
-- [ ] A6. SNEX processor and runtime integration (tests 1-5, 9, 10)
-  - [ ] Validate variadic arguments and generate ordered, conditional `setExternalData()` dispatch using native session services.
-  - [ ] Verify transitive allocation safety and nested owner construction and teardown in the interpreter, MIR and portable MIR.
-  - [ ] Verify native and SNEX producer and consumer parity for primitive and record elements.
+- [X] A6. SNEX processor and runtime integration (tests 1-5, 9, 10)
+  - [X] Validate variadic arguments and generate ordered, conditional `setExternalData()` dispatch using native session services.
+  - [X] Verify transitive allocation safety and nested owner construction and teardown in the interpreter, MIR and portable MIR.
+  - [X] Verify native and SNEX producer and consumer parity for primitive and record elements.
 - [ ] A7. FFT wrapper integration (tests 7, 10)
   - [ ] Forward child external data in native and SNEX FFT analysis mode without invoking player semantics.
   - [ ] Verify spectral specs, reset order, frame origins and tail handling for aligned and unaligned sources.

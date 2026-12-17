@@ -164,7 +164,16 @@ struct SampleAnalysisHelpers
 			if (segmented)
 				st->addMember("offsets", TypeInfo(array(ID::Integer, writer)));
 			if (writer)
+			{
 				st->addMember("discard", element);
+				// Primitive members do not synthesize defaults. A missing child drops the entire
+				// enclosing initialiser, including the writer's key and layout, before heap placement.
+				if (!element.isComplexType())
+				{
+					auto zero = VariableStorage(element.getType(), var(0));
+					st->setDefaultValue("discard", InitialiserList::makeSingleList(zero));
+				}
+			}
 			else if (segmented)
 				st->addMember("slice", TypeInfo(range));
 
@@ -181,6 +190,148 @@ struct SampleAnalysisHelpers
 			        || st->getMemberOffset("discard") != size + segmented * sizeof(Types::HeapStorage)))
 			    || (!writer && segmented && st->getMemberOffset("slice") != size + offsetof(Reader::Index, slice)))
 				*d.r = Result::fail("Analysis helper layout mismatch");
+		});
+		builder.flush();
+	}
+
+	static void registerPass(Compiler& c)
+	{
+		using Pass = analysis_binding::Pass;
+		static_assert(alignof(Pass) <= 16);
+		auto st = new StructType(NamespacedIdentifier("AnalysisPass"));
+		auto add = [&](Identifier name, TypeInfo result, void* target, TypeInfo arg = {}, bool pair = false)
+		{
+			FunctionData f;
+			f.id = st->id.getChildId(name);
+			f.function = target;
+			f.returnType = result;
+			if (arg.isValid())
+				f.addArgs("value", arg);
+			if (pair)
+				f.addArgs("second", TypeInfo(ID::Integer));
+			f.markRealtimeUnsafe();
+			st->addExternalMemberFunction(f);
+		};
+		auto ref = [&c](const char* name, bool constant = false)
+		{
+			return TypeInfo(c.getComplexType(NamespacedIdentifier(name)), constant, true);
+		};
+		add(FunctionClass::getSpecialSymbol(st->id, FunctionClass::Constructor), ID::Void, (void*)Pass::construct);
+		add(FunctionClass::getSpecialSymbol(st->id, FunctionClass::Destructor), ID::Void, (void*)Pass::destroy);
+		add("start", ID::Void, (void*)Pass::bind, ref("ExternalData", true));
+		add("next", ID::Integer, (void*)Pass::advance);
+		add("file", ref("ExternalData", true), (void*)Pass::source);
+		add("select", ID::Void, (void*)Pass::select, ID::Integer, true);
+		add("dimensions", ID::Void, (void*)Pass::dimensions, ID::Integer, true);
+		add("begin", ID::Integer, (void*)Pass::child, ID::Integer, true);
+		add("ok", ID::Integer, (void*)Pass::healthy);
+		add("specs", ref("PrepareSpecs"), (void*)Pass::prepare);
+		add("commit", ID::Integer, (void*)Pass::publish, ID::Integer);
+		add("nextBlock", ID::Integer, (void*)Pass::chunk);
+		add("block", ref("ProcessDataDyn"), (void*)Pass::process);
+		st->setInternalProperty("UseMirLabels", true);
+		st->setSizeFromObjectSize(sizeof(Pass));
+		c.registerExternalComplexType(st);
+	}
+
+	static StructType* inner(StructType* st)
+	{
+		while (st != nullptr && (bool)st->getInternalProperty(WrapIds::IsObjectWrapper, false))
+		{
+			const int index = st->getInternalProperty(WrapIds::ObjectIndex, 0);
+			if (!isPositiveAndBelow(index, st->getNumMembers()))
+				return nullptr;
+
+			st = dynamic_cast<StructType*>(st->getMemberComplexType(st->getMemberName(index)).get());
+		}
+
+		return st;
+	}
+
+	static Result emitChild(NamespaceHandler& nh, StructType* outer, const String& target, cppgen::Base& code)
+	{
+		auto st = inner(outer);
+		if (st == nullptr || !(bool)st->getInternalProperty("AnalyserNode", false))
+			return Result::fail("sample_analysis::processor requires SNEX_ANALYSER_NODE children");
+
+		auto element = nh.getAliasType(st->id.getChildId("AnalysisType"));
+		if (!element.isValid())
+			return Result::fail("Missing AnalysisType on " + st->id.toString());
+
+		FunctionClass::Ptr fc = outer->getFunctionClass();
+		for (auto name : { "setExternalData", "prepare", "reset", "process" })
+			if (!fc->hasFunction(fc->getClassName().getChildId(name)))
+				return Result::fail(outer->id.toString() + ": missing offline callback " + name);
+
+		const int key = st->getInternalProperty("AnalysisIndex", 0);
+		const int policy = st->getInternalProperty("StoragePolicy", scriptnode::sample_analysis::Persistent);
+		const int blockSize = st->getInternalProperty("ProcessingBufferSize", -1);
+		const int tail = st->getInternalProperty("AnalysisTailSize", 0);
+		const bool segmented = st->getInternalProperty("IsSegmented", false);
+		const int alignment = (int)element.getRequiredAlignment();
+		code << "pass.select(" << String(key) << ", " << String(policy) << ");";
+		code << "pass.dimensions(" << String((int)element.getRequiredByteSize()) << ", "
+		     << String(segmented ? -alignment : alignment) << ");";
+		code << "if (pass.begin(" << String(blockSize) << ", " << String(tail) << ")) {";
+		code << target << ".setExternalData(pass.file(), index);";
+		code << "if (pass.ok()) " << target << ".prepare(pass.specs());";
+		code << "if (pass.ok()) " << target << ".reset();";
+		code << "if (pass.commit(1)) {";
+		code << "while (pass.nextBlock()) { " << target << ".process(pass.block()); }";
+		code << "if (pass.ok()) " << target << ".reset();";
+		code << "pass.commit(0); } }";
+		return Result::ok();
+	}
+
+	static void registerProcessor(Compiler& c, const NamespacedIdentifier& parent)
+	{
+		using Helpers = TemplateClassBuilder::VariadicHelpers;
+		TemplateClassBuilder builder(c, parent.getChildId("processor"));
+		builder.addVariadicTypeTemplateParameter("Analysers");
+		builder.addInitFunction([](const Data& d, StructType* st)
+		{
+			if (d.tp.isEmpty())
+			{
+				*d.r = Result::fail("An analysis processor needs at least one analyser");
+				return;
+			}
+
+			Helpers::initVariadicMembers<0>(d, st);
+			if (d.r->failed())
+				return;
+
+			for (const auto& arg : d.tp)
+			{
+				auto child = inner(arg.type.getTypedIfComplexType<StructType>());
+				if (child == nullptr || !(bool)child->getInternalProperty("AnalyserNode", false))
+				{
+					*d.r = Result::fail("Expected SNEX_ANALYSER_NODE child, got " + arg.type.toString());
+					return;
+				}
+			}
+		});
+		builder.addFunction([&c](StructType* st)
+		{
+			using Call = Types::ScriptnodeCallbacks;
+			auto f = Call::getPrototype(&c, Call::SetExternalDataFunction, 2);
+			f.id = st->id.getChildId("setExternalData");
+			f.markRealtimeUnsafe();
+			f.inliner = Inliner::createHighLevelInliner(f.id, [st, &c](InlineData* b)
+			{
+				cppgen::Base code(cppgen::Base::OutputType::WrapInBlock);
+				code << "AnalysisPass pass; pass.start(data); while (pass.next()) {";
+				for (int i = 0; i < st->getNumMembers(); ++i)
+				{
+					auto name = st->getMemberName(i);
+					auto child = dynamic_cast<StructType*>(st->getMemberComplexType(name).get());
+					auto r = emitChild(c.getNamespaceHandler(), child, "this->" + name.toString(), code);
+					if (r.failed())
+						return r;
+				}
+				code << "}";
+				return SyntaxTreeInlineParser(b, { "data", "index" }, code).flush();
+			});
+			return f;
 		});
 		builder.flush();
 	}
@@ -298,6 +449,8 @@ Result SampleAnalysisLibraryBuilder::registerTypes()
 	SampleAnalysisHelpers::registerHelper(c, false);
 	SampleAnalysisHelpers::registerHelper(c, true);
 	const auto parent = getLibraryNamespace();
+	SampleAnalysisHelpers::registerPass(c);
+	SampleAnalysisHelpers::registerProcessor(c, parent);
 	{
 		NamespaceHandler::ScopedNamespaceSetter scope(nh, parent);
 		int value = 0;

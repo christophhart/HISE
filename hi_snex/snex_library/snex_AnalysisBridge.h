@@ -42,12 +42,66 @@ namespace api = scriptnode::sample_analysis;
 using Storage = Types::HeapStorage;
 using Range = Types::dyn<uint8>;
 
+/** Stack-only adapter for generated dispatch. Restrict native calls to at most two arguments
+    after the receiver, matching the interpreter's fixed callback signatures. */
+struct Pass : public api::Pass
+{
+	/** Construct a fresh offline invocation in its final stack slot. */
+	static void construct(void* address) { new (address) Pass(); }
+	/** Release scratch and close any open source before returning to the caller. */
+	static void destroy(Pass* p) { p->~Pass(); }
+	/** Bind the original source once. */
+	static void bind(Pass* p, const ExternalData* ed) { p->start(*ed); }
+	/** Advance to the next unique source, cleaning up the previous session. */
+	static int advance(Pass* p) { return p->next(); }
+	/** Return the scoped single-file descriptor. */
+	static ExternalData* source(Pass* p) { return &p->file; }
+	/** Save the compile-time key and policy for the next child. */
+	static void select(Pass* p, int key, int policy) { p->key = key; p->policy = policy; }
+	/** Negative alignment encodes the segmented flag without changing the positive payload stride. */
+	static void dimensions(Pass* p, int stride, int alignment)
+	{
+		if (alignment == INT_MIN || !Storage::supportsLayout((size_t)stride, (size_t)std::abs(alignment)))
+			return p->frame.fail(api::Scope::InvalidOutput);
+
+		p->layout = { stride, std::abs(alignment), alignment < 0 };
+	}
+	/** Skip cached children before binding dependencies or allocating scratch. */
+	static int child(Pass* p, int limit, int tailSize)
+	{
+		if (tailSize < 0 || (limit != -1 && limit <= 0) || p->layout.elementSize <= 0)
+			return 0;
+
+		return p->begin(p->key, p->policy, p->layout, limit, tailSize);
+	}
+	/** Check after every generated child callback. */
+	static int healthy(Pass* p) { return p->ok(); }
+	/** Supply the source rate, channel count and maximum chunk length. */
+	static Types::PrepareSpecs* prepare(Pass* p) { return &p->specs; }
+	/** Publish a reset request or start audio processing. */
+	static int publish(Pass* p, int first)
+	{
+		return p->commit(first != 0);
+	}
+	/** Produce the next audio or tail block. */
+	static int chunk(Pass* p) { return p->nextBlock(); }
+	/** Borrow the active process descriptor for this callback only. */
+	static Types::ProcessDataDyn* process(Pass* p) { return &*p->block; }
+
+	api::Layout layout {};
+	int key = 0;
+	int policy = api::Persistent;
+};
+
 /** These are layout mirrors, not extra native roots. The compiler verifies their offsets against
     each generated type. Each owned descriptor gets its own normal heap placement hook. */
 struct Writer
 {
 	/** Bind the cursor to the active offline target. */
-	static void bind(Writer* w, const ExternalData* ed, int) { w->cursor.bind(*ed, w->key, w->layout); }
+	static void bind(Writer* w, const ExternalData* ed, int)
+	{
+		w->cursor.bind(*ed, w->key, w->layout);
+	}
 	/** Locate the optional index heap after the payload owner. */
 	static Storage& offsets(Writer* w)
 	{

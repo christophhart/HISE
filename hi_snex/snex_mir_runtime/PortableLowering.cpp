@@ -276,6 +276,7 @@ Result PortableAst::lower(const mir::LoweringInput& input, PortableMirArtifact::
 
 		builtins.registerStandardFunctions();
 		const PortableFFT* fft = nullptr;
+		const auto analysisImports = PortableAnalysis::imports(input);
 		for (auto module = DLIST_HEAD(MIR_module_t, *MIR_get_module_list(context.ctx)); module != nullptr;
 		     module = DLIST_NEXT(MIR_module_t, module))
 
@@ -309,7 +310,7 @@ Result PortableAst::lower(const mir::LoweringInput& input, PortableMirArtifact::
 					bool callbackImport = false;
 					for (const auto& binding : metadata.callbacks)
 						callbackImport |= binding.receiverLabel == name || binding.functionLabel == name;
-					if (callbackImport || mir::MirDescriptorHelpers::getHeapImports().count(name) ||
+					if (callbackImport || analysisImports.count(name) || mir::MirDescriptorHelpers::getHeapImports().count(name) ||
 					    input.nativeObjects.find(name) != input.nativeObjects.end() ||
 					    builtins.getEntries().find(name) != builtins.getEntries().end() ||
 					    name == "PolyHandler_getVoiceIndexStatic_ip" || name == "PolyHandler_getSizeStatic_ip")

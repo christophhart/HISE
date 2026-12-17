@@ -1992,6 +1992,189 @@ void SnexComplexTests::testAnalysisHelpers()
 	}
 }
 
+struct AnalysisLengthFixture
+{
+	static constexpr int AnalysisIndex = 198;
+	static constexpr int ProcessingBufferSize = -1;
+	static constexpr bool IsSegmented = false;
+	SNEX_ANALYSER_NODE(int);
+	Writer writer;
+
+	void setExternalData(const ExternalData& ed, int index)
+	{
+		writer.setExternalData(ed, index);
+		writer.getData().setSize(1);
+		if (writer.getData().size() != 1)
+			return writer.fail();
+		writer.getCurrentElement() = ed.numSamples;
+		writer.flushElements();
+	}
+
+	void prepare(Types::PrepareSpecs) {}
+	void reset() { writer.flushAnalysis(); }
+	void process(Types::ProcessDataDyn&) { writer.fail(); }
+};
+
+/** Setup: A multi-child processor with short audio and tail blocks, and a metadata-only producer.
+ *  Scenario: Execute twice, invalidate and reload portable roots with empty writer heaps.
+ *  Expected: Exact callback lengths, no callbacks on hits, and identical borrowed scalar and record results.
+ */
+void SnexComplexTests::testAnalysisProcessor()
+{
+	if (!shouldRunTest("Analysis processor"))
+		return;
+
+	const String code = R"(
+		#include <sample_analysis>
+		int callbacks = 0;
+		struct Length
+		{
+			SNEX_NODE(Length);
+			static constexpr int AnalysisIndex = 198;
+			static constexpr int ProcessingBufferSize = -1;
+			static constexpr int IsSegmented = 0;
+			SNEX_ANALYSER_NODE(int);
+			Writer output;
+			void setExternalData(const ExternalData& ed, int index)
+			{
+				output.setExternalData(ed, index);
+				output.getData().setSize(1);
+				if (output.getData().size() != 1) { output.fail(); return; }
+				output.getCurrentElement() = ed.numSamples;
+				output.flushElements();
+			}
+			void prepare(PrepareSpecs ps) {}
+			void reset() { output.flushAnalysis(); }
+			void process(ProcessDataDyn& d) { output.fail(); }
+		};
+		struct Chunks
+		{
+			SNEX_NODE(Chunks);
+			static constexpr int AnalysisIndex = 199;
+			static constexpr int ProcessingBufferSize = 4;
+			static constexpr int AnalysisTailSize = 6;
+			static constexpr bool IsSegmented = true;
+			struct Chunk { int length = 0; float value = 0.0f; };
+			SNEX_ANALYSER_NODE(Chunk);
+			Writer result;
+			void setExternalData(const ExternalData& ed, int index)
+			{
+				result.setExternalData(ed, index);
+				result.getData().setSize(4);
+				result.setNumSegments(4);
+			}
+			void prepare(PrepareSpecs ps) {}
+			void reset() { result.flushAnalysis(); }
+			void process(ProcessDataDyn& d)
+			{
+				auto& item = result.getCurrentElement();
+				item.length = d.getNumSamples();
+				item.value = d[0][0];
+				d[0][0] = 77.0f;
+				result.flushElements();
+				result.flushSegment();
+				callbacks++;
+			}
+		};
+		sample_analysis::processor<Length, Chunks> p;
+		Length::Reader length;
+		Chunks::Reader chunks;
+		int run(const ExternalData& ed)
+		{
+			p.setExternalData(ed, 2);
+			length.setExternalData(ed, 2);
+			chunks.setExternalData(ed, 2);
+			if (!length.isValid()) return -10 - callbacks;
+			if (chunks.getNumSegments() != 4) return -100 - callbacks;
+			if (chunks.getSegment(2)[0].value != 0.0f || chunks.getSegment(3)[0].value != 0.0f) return -2;
+			return callbacks * 10000 + length.getData()[0] * 1000 + chunks.getData()[1].length * 100
+				+ chunks.getSegment(2)[0].length * 10 + chunks.getSegment(3)[0].length;
+		}
+	)";
+	MultiChannelAudioBuffer source;
+	AudioSampleBuffer audio(1, 7);
+	FloatVectorOperations::fill(audio.getWritePointer(0), 1.0f, 7);
+	source.loadBuffer(audio, 48000.0);
+	ExternalData ed(&source, 0);
+	MemoryBlock bytes;
+	{
+		jit::GlobalScope state;
+		jit::Compiler compiler(state);
+		auto text = code + R"(
+			ExternalData saved;
+			void reset() { p.setExternalData(saved, 0); }
+			void prepare(PrepareSpecs ps) {}
+			void process(ProcessData<2>& data) {}
+			void processFrame(span<float, 2>& frame) {}
+		)";
+		auto libs = Types::SnexObjectDatabase::parseIncludes(compiler, 2, text, true);
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libs);
+		auto obj = compiler.compileJitObject(text);
+		expect((bool)obj, compiler.getCompileResult().getErrorMessage());
+		if (obj)
+		{
+			SnexCallableObjectBase::FunctionCollection bound;
+			auto r = obj.initialiseScriptnodeFunctions(bound);
+			expect(r.failed() && r.getErrorMessage().contains("reset"), r.getErrorMessage());
+		}
+	}
+	for (bool native : { false, true })
+	{
+		jit::GlobalScope state;
+		jit::Compiler compiler(state);
+		const auto text = native ? code.replace("<Length, Chunks>", "<sample_analysis::length, Chunks>")
+			.replace("Length::Reader", "sample_analysis::length::Reader") : code;
+		auto selected = Types::SnexObjectDatabase::parseIncludes(compiler, 2, text, true);
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, selected);
+		if (native)
+		{
+			auto r = Types::SampleAnalysisLibraryBuilder::registerAnalyser<AnalysisLengthFixture>(compiler,
+				"length", jit::TypeInfo(Types::ID::Integer));
+			expect(r.wasOk(), r.getErrorMessage());
+		}
+		auto obj = compiler.compileJitObject(text);
+		expect((bool)obj, compiler.getCompileResult().getErrorMessage());
+		if (!obj)
+			return;
+
+		SimpleReadWriteLock::ScopedWriteLock lock(source.getDataLock());
+		ed.clearAllAnalysisData();
+		expectEquals(obj["run"].call<int>(&ed), 47342);
+		expect(ed.hasAnalysisData(198, { 4, 4, 0 }), "Missing host length");
+		expect(ed.hasAnalysisData(199, { 8, 4, 1 }), "Missing host chunks");
+		expect(source.getAnalysisScope() == nullptr, "Orphaned analysis scope");
+		expectEquals(obj["run"].call<int>(&ed), 47342);
+		ed.clearAnalysisData(199);
+		expectEquals(obj["run"].call<int>(&ed), 87342);
+		expectEquals(source.getBuffer().getSample(0, 0), 1.0f);
+	}
+#if HISE_MINIMAL_SNEX_RUNTIME && SNEX_MIR_BACKEND
+	jit::GlobalScope state;
+	jit::Compiler compiler(state);
+	compiler.setUseInterpreter(false);
+	auto libs = Types::SnexObjectDatabase::parseIncludes(compiler, 2, code, true);
+	Types::SnexObjectDatabase::registerObjects(compiler, 2, libs);
+	auto object = compiler.compileJitObject(code);
+	auto result = compiler.getCompileResult();
+	if (result.wasOk())
+		result = mir_runtime::PortableMirExporter::write(compiler, object, code, {}, { "sample_analysis" }, 2, bytes);
+	mir_runtime::PortableMirRuntime runtime;
+	for (int i = 0; i < 2; ++i)
+	{
+		if (result.wasOk())
+			result = runtime.load(bytes, 2);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed())
+			return;
+
+		auto run = reinterpret_cast<int (*)(ExternalData*)>(runtime.findFunction("run"));
+		SimpleReadWriteLock::ScopedWriteLock lock(source.getDataLock());
+		ed.clearAllAnalysisData();
+		expect(run != nullptr && run(&ed) == 47342 && run(&ed) == 47342);
+	}
+#endif
+}
+
 void SnexComplexTests::testHeapElements()
 {
 	/** Setup: A padded numerical record, a nested fixed array and a SIMD-aligned element.
