@@ -828,7 +828,7 @@ void MacroControlBroadcaster::MacroControlData::addParameter(Processor *p, int p
         {
             SimpleReadWriteLock::ScopedReadLock sl(parameterLock);
             
-            for(int i = 1; i < controlledParameters.size(); i++)
+            for(int i = 0; i < controlledParameters.size(); i++)
             {
                 indexList.add(i);
             }
