@@ -46,7 +46,7 @@ G1 and G4 are mandatory maintainer stops. Only the maintainer builds HISE and th
   - [X] Verify invalidation cannot resurrect stale entries on restore. Leave filesystem caching and embedded export integration for follow-up.
   - [X] Windows Release playground: 955 suite cases and 12 separately selected native storage cases passed. Analysis helpers, processor and FFT also passed with both interpreter and JIT selected.
 
-- [ ] **G4. Final maintainer stop after A9.** The session interface changes the project DLL counter to 13. Wait for the maintainer to rebuild HISE and the project DLL and confirm full regression and host integration tests, including realtime reader lifetime, invalidation and DLL unload/reload.
+- [X] **G4. Final maintainer verification after A9.** Maintainer confirmed G4 passed with project DLL counter 13. The Debug probe confirmed DLL publication, then successful host lookup and clear after the DLL closed.
 
 ## Goal and scope
 
