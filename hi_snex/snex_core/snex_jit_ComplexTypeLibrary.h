@@ -197,7 +197,14 @@ private:
 
 struct DynType : public ArrayTypeBase
 {
-	DynType(const TypeInfo& elementType_);
+	/** Both representations use dynamic indexing, but only a borrowed descriptor may be rebound. */
+	enum class Storage { Borrowed, Owned };
+
+	/** Create the concrete type for dyn<T> or heap<T>. */
+	DynType(const TypeInfo& elementType_, Storage storage_ = Storage::Borrowed);
+
+	/** Return whether this descriptor owns its allocation rather than referring to another container. */
+	bool ownsStorage() const noexcept { return storage == Storage::Owned; }
 
 	bool hasDefaultConstructor() override
 	{
@@ -272,10 +279,8 @@ struct DynType : public ArrayTypeBase
 
 	bool matchesOtherType(const ComplexType& other) const override
 	{
-		if (auto otherSpan = dynamic_cast<const DynType*>(&other))
-		{
-			return otherSpan->getElementType() == getElementType();
-		}
+		if (auto otherDyn = dynamic_cast<const DynType*>(&other))
+			return storage == otherDyn->storage && otherDyn->getElementType() == getElementType();
 
 		return false;
 	}
@@ -283,7 +288,7 @@ struct DynType : public ArrayTypeBase
 	TemplateParameter::List getTemplateInstanceParameters() const override
 	{
 		TemplateParameter::List l;
-		auto dId = NamespacedIdentifier("dyn");
+		auto dId = NamespacedIdentifier(getContainerName());
 		l.add(TemplateParameter(elementType).withId(dId.getChildId("DataType")));
 		return l;
 	}
@@ -291,6 +296,11 @@ struct DynType : public ArrayTypeBase
 	TypeInfo elementType;
 
 private:
+
+	/** Return the language template name, independent of user-defined aliases. */
+	const char* getContainerName() const noexcept { return ownsStorage() ? "heap" : "dyn"; }
+
+	const Storage storage;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DynType);
 };

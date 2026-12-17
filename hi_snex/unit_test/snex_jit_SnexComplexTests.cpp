@@ -1280,7 +1280,27 @@ void SnexComplexTests::testHeapStorage()
 				sample = initial;
 			}
 		}
-		buffer.setSize(0);
+		Types::span<T, 4> source;
+		source.fill(T{});
+		source[2] = initial;
+		buffer.makeCopyOf(source);
+		expect(buffer.size() == 4 && buffer[2] == initial);
+		auto address = buffer.begin();
+		buffer.makeCopyOf(buffer);
+		expect(buffer.begin() == address && buffer[2] == initial);
+		source[1] = initial;
+		buffer.makeCopyOf(source);
+		expect(buffer.begin() == address && buffer[1] == initial);
+		view.referTo(buffer, 2, 1);
+		buffer.makeCopyOf(view);
+		expect(buffer.size() == 2 && buffer[0] == initial && buffer[1] == initial);
+		Types::heap<T> other;
+		other.makeCopyOf(buffer);
+		buffer[0] = T{};
+		expect(other.size() == 2 && other[0] == initial);
+		view.referToNothing();
+		buffer.makeCopyOf(view);
+		expect(buffer.isEmpty() && buffer.begin() == nullptr);
 		buffer.setSize(0);
 		expect(buffer.isEmpty() && buffer.begin() == nullptr);
 	};
@@ -1342,12 +1362,69 @@ void SnexComplexTests::testHeapStorage()
 			memset(start, 0xff, count * stride);
 		}
 
+		expect(!storage.tryMakeCopyOf(nullptr, 1, stride, alignment));
+		expect(storage.size_ == 1 && storage.data[0] == 0xff);
+		juce::uint8 records[2 * stride] = {};
+		records[stride + 3] = 123;
+		expect(storage.tryMakeCopyOf(records, 2, stride, alignment));
+		expect(storage.tryMakeCopyOf(storage.data.get() + stride, 1, stride, alignment));
+		expect(storage.size_ == 1 && storage.data[3] == 123);
+
 		// Exercise both explicit release and ordinary destruction with live storage.
 		if (i % 2 == 0)
 		{
 			expect(storage.trySetSize(0, stride, alignment));
 			expect(storage.size_ == 0 && storage.data.get() == nullptr);
 		}
+	}
+}
+
+void SnexComplexTests::testHeapTypes()
+{
+	/** Setup: Instantiate both dynamic array families with the same primitive element types.
+	 *  Scenario: Resolve repeated instantiations and inspect the method tables and layouts.
+	 *  Expected: Owners are distinct from views, share their layout and cannot be rebound.
+	 */
+	if (!shouldRunTest("Heap types"))
+		return;
+
+	GlobalScope scope;
+	Compiler compiler(scope);
+	auto object = compiler.compileJitObject(R"(
+		heap<int> indices;
+		heap<float> samples;
+		heap<double> coefficients;
+		dyn<float> view;
+		int test(int x) { return x; }
+	)");
+	expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+	if (!object)
+		return;
+
+	for (auto id : { Types::ID::Integer, Types::ID::Float, Types::ID::Double })
+	{
+		TypeInfo element(id);
+		Array<TemplateParameter> args;
+		args.add(TemplateParameter(element));
+		auto owner = compiler.getComplexType(NamespacedIdentifier("heap"), args);
+		auto view = compiler.getComplexType(NamespacedIdentifier("dyn"), args);
+		auto owned = dynamic_cast<DynType*>(owner.get());
+		auto borrowed = dynamic_cast<DynType*>(view.get());
+		expect(owned != nullptr && borrowed != nullptr);
+		if (owned == nullptr || borrowed == nullptr)
+			return;
+
+		expect(owned->ownsStorage() && !borrowed->ownsStorage());
+		expect(!owned->matchesOtherType(*borrowed) && !borrowed->matchesOtherType(*owned));
+		expect(owner == compiler.getComplexType(NamespacedIdentifier("heap"), args));
+		expect(owned->getElementType() == element);
+		expectEquals(owned->toString(), "heap<" + element.toString() + ">");
+		expectEquals(owned->getTemplateInstanceParameters()[0].argumentId.toString(), String("heap::DataType"));
+		expect(owned->getRequiredByteSize() == borrowed->getRequiredByteSize());
+		expect(owned->getRequiredAlignment() == borrowed->getRequiredAlignment());
+		expect((int)owned->createDataLayout()["ElementSize"] == element.getRequiredByteSizeNonZero());
+		expect(!owned->getNonOverloadedFunction("referTo").id.isValid());
+		expect(borrowed->getNonOverloadedFunction("referTo").id.isValid());
 	}
 }
 

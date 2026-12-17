@@ -15,7 +15,7 @@ Realtime safety is a transitive function property, not a naming convention. Only
 - H4a: share checked native allocation logic with `Types::heap<T>` in `snex_ArrayTypes.h`. Support compiler-provided element strides without confusing bytes and element counts. Verify descriptor layout, alignment, failure handling and existing native compatibility.
 - H4b: register `heap<T>` using an immutable owned mode of `DynType`. Distinguish identity, template metadata, available methods and lifetime from borrowed `dyn<T>` without introducing a third array category.
 - H4c: extend native root discovery, construction, teardown and opaque copy checks to owners in nested structs. Reject local owning definitions (also inferred and indirect) with a diagnostic explaining realtime deallocation at scope exit. Allow references. Check mixed roots with nonzero neighbouring defaults and partial construction failure.
-- H5: expose setSize (unsafe even for zero), size, isEmpty, indexing, iteration, explicit copying and borrowed block/dyn views including offsets. Keep ordinary access as cheap as dyn. Audit MIR subscript and referTo representation checks, interpreter descriptor access, empty views and vector operations. No implicit mutable descriptor conversion.
+- H5: expose setSize and makeCopyOf (both always unsafe), size, isEmpty, indexing, iteration, explicit non-resizing copies and borrowed block/dyn views including offsets. Keep ordinary access as cheap as dyn. Audit MIR subscript and referTo representation checks, interpreter descriptor access, empty views and vector operations. No implicit mutable descriptor conversion.
 - H6: recursive `canBeHeapElement()` returns Result with member path. Support int/float/double, fixed spans and ordinary numerical structs with methods. Require zero-equivalent defaults, no constructors/destructors, pointers, references, dynamic containers or opaque storage. Use finalised padded size and supported alignment; test mixed and SIMD layouts.
 - H7: portable native storage placement and imports, backend parity, lifetime stress, failure cleanup, and Release performance review. Portable consumers outside the JitObject guard retain their own policy.
 
@@ -25,7 +25,15 @@ Realtime safety is a transitive function property, not a naming convention. Only
 
 Supply `trySetSize(count, stride, alignment)` with a fixed, finalised element layout for the lifetime of the owner. The compiler-facing limit is INT_MAX bytes to keep signed offsets representable. Alignment must be a power of two up to 16 and divide the padded stride. Allocation also checks the returned address. The caller must handle false without processing as if the requested capacity existed. No SNEX syntax or callback binding is added by H4a.
 
+## Dynamic type identity (H4b)
+
+`heap<int>`, `heap<float>` and `heap<double>` are registered using `DynType::Storage::Owned`. Registration, type matching, template metadata and descriptor layout are in place. The owning method table deliberately exposes no borrowed methods. Do not expose allocating calls before H4c establishes lifetime and copy checks. H6 will replace the primitive allow-list with aggregate validation.
+
+`heap<T>::makeCopyOf(const ContainerType&)` is implemented in C++ and the erased `HeapStorage::tryMakeCopyOf` is available for H5. Clone a contiguous span, dyn/block or heap with exactly matching elements. The typed C++ method checks `ContainerType::DataType`. In H5 require a resolved `ArrayTypeBase` and compare `getElementType()` against the destination before lowering, not just element sizes. Pass the logical source length and data address, not the descriptor address. Mark the SNEX function unsafe before registration just like `setSize`, even for empty or same-size inputs. Empty releases storage; same-size copies preserve the address; a shorter aliased view is copied before releasing its source. Verify direct and indirect callback rejection and mismatched element errors on both backends. Unlike makeCopyOf, copyFrom and copyTo never resize.
+
 ## Verification
+
+`--test:snex_complex_tests --solo:heap-types` checks primitive declarations, identity, descriptor compatibility and absence of owner rebinding. `heap-storage` additionally checks typed and erased clones, including aliasing and independent copies.
 
 `--test:snex_complex_tests --solo:heap-storage` covers typed and erased storage, invalid requests, borrowed views, the descriptor layout, aligned padded records, zeroing and repeated release/destruction. The negative-size regression was reproduced on all three native numerical types before changing the allocator.
 

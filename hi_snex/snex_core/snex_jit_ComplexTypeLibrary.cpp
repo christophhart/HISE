@@ -473,8 +473,8 @@ size_t SpanType::getElementSize() const
 		return elementType.getRequiredByteSize();
 }
 
-DynType::DynType(const TypeInfo& elementType_) :
-	elementType(elementType_)
+DynType::DynType(const TypeInfo& elementType_, Storage storage_) :
+	elementType(elementType_), storage(storage_)
 {
 	ComplexType::finaliseAlignment();
 }
@@ -562,7 +562,11 @@ void DynType::dumpTable(juce::String& s, int& intentLevel, void* dataStart, void
 
 snex::jit::FunctionClass* DynType::getFunctionClass()
 {
-	auto dynOperators = new FunctionClass(NamespacedIdentifier("dyn"));
+	auto dynOperators = new FunctionClass(NamespacedIdentifier(getContainerName()));
+
+	// An owner must never expose descriptor rebinding through dyn::referTo().
+	if (ownsStorage())
+		return dynOperators;
 
 	auto assignFunction = new FunctionData();
 	assignFunction->id = dynOperators->getClassName().getChildId("referTo");
@@ -1075,7 +1079,7 @@ juce::Result DynType::initialise(InitData d)
 juce::String DynType::toStringInternal() const
 {
 	juce::String w;
-	w << "dyn<" << elementType.toString() << ">";
+	w << getContainerName() << "<" << elementType.toString() << ">";
 	return w;
 }
 

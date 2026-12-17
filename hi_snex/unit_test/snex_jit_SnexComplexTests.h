@@ -51,6 +51,7 @@ public:
 		testRealtimeSafety();
 		testRealtimeBinding();
 		testHeapStorage();
+		testHeapTypes();
 		testMirRuntimeCallback();
 		testMirBlockReturn();
 		testGeneratedChannelWrappers();
@@ -115,6 +116,8 @@ public:
 	void testRealtimeBinding();
 	/** Check the native heap descriptor, allocation semantics and padded record storage. */
 	void testHeapStorage();
+	/** Check distinct owning and borrowed template identities and the shared descriptor layout. */
+	void testHeapTypes();
 	void testMirRuntimeCallback();
 	void testMirBlockReturn();
 	void testGeneratedChannelWrappers();

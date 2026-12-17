@@ -185,25 +185,34 @@ USE_ASMJIT_NAMESPACE;
 		};
 		namespaceHandler.addTemplateClass(spanClass);
 
-		TemplateObject dynClass({ NamespacedIdentifier("dyn"), {}});
-		auto dId = dynClass.id;
-		dynClass.argList.add(TemplateParameter(dId.id.getChildId("DataType")));
-
-		dynClass.makeClassType = [](const TemplateObject::ConstructData& d)
+		auto registerDynamicArray = [this](const char* name, DynType::Storage storage)
 		{
-			ComplexType::Ptr p;
+			TemplateObject arrayClass({ NamespacedIdentifier(name), {} });
+			arrayClass.argList.add(TemplateParameter(arrayClass.id.id.getChildId("DataType")));
+			arrayClass.makeClassType = [storage](const TemplateObject::ConstructData& d) -> ComplexType::Ptr
+			{
+				if (!d.expectTemplateParameterAmount(1) || !d.expectType(0))
+					return nullptr;
 
-			if (!d.expectTemplateParameterAmount(1))
-				return p;
+				const auto& element = d.tp[0].type;
+				if (storage == DynType::Storage::Owned)
+				{
+					const auto id = element.getType();
+					if (element.isRef() || element.isConst() || element.isComplexType() ||
+					    (id != Types::ID::Integer && id != Types::ID::Float && id != Types::ID::Double))
+					{
+						*d.r = Result::fail("Unsupported heap element type: " + element.toString());
+						return nullptr;
+					}
+				}
 
-			if (!d.expectType(0))
-				return p;
-
-			p = new DynType(d.tp[0].type);
-
-			return p;
+				return new DynType(element, storage);
+			};
+			namespaceHandler.addTemplateClass(arrayClass);
 		};
-		namespaceHandler.addTemplateClass(dynClass);
+
+		registerDynamicArray("dyn", DynType::Storage::Borrowed);
+		registerDynamicArray("heap", DynType::Storage::Owned);
 
 
 

@@ -810,11 +810,16 @@ struct HeapStorage
 	*/
 	bool trySetSize(int count, size_t stride, size_t alignment)
 	{
-		// SNEX uses signed int byte offsets in several indexing and copy operations.
-		if (!supportsLayout(stride, alignment) || count < 0 || (size_t)count > INT_MAX / stride)
-			return false;
+		return validExtent(count, stride, alignment) && resize(data, size_, count, stride, alignment);
+	}
 
-		return resize(data, size_, count, stride, alignment);
+	/** Clone a validated contiguous source of the same element type, including a view of this storage.
+	    Like trySetSize, this is a non-realtime operation even if the current size happens to match.
+	*/
+	bool tryMakeCopyOf(const void* source, int count, size_t stride, size_t alignment)
+	{
+		return (source != nullptr || count == 0) && validExtent(count, stride, alignment) &&
+		       resize(data, size_, count, stride, alignment, source);
 	}
 
 	int unused = Types::ID::Block;
@@ -824,25 +829,40 @@ struct HeapStorage
 private:
 	template <typename T> friend struct heap;
 
-	/** Allocate before releasing the old block. unitsPerElement is one for typed native heaps. */
+	/** SNEX uses signed int byte offsets in several indexing and copy operations. */
+	static bool validExtent(int count, size_t stride, size_t alignment) noexcept
+	{
+		return supportsLayout(stride, alignment) && count >= 0 && (size_t)count <= INT_MAX / stride;
+	}
+
+	/** Keep the old block alive until any aliased source has been copied. */
 	template <typename T> static bool resize(juce::HeapBlock<T>& block, int& size, int count,
-	                                        size_t unitsPerElement, size_t alignment)
+	                                        size_t unitsPerElement, size_t alignment, const void* source = nullptr)
 	{
 		if (count < 0 || (size_t)count > SIZE_MAX / sizeof(T) / unitsPerElement)
 			return false;
 
+		const auto units = (size_t)count * unitsPerElement;
 		if (count == size)
+		{
+			if (count != 0 && source != nullptr && source != block.get())
+				memmove(block.get(), source, units * sizeof(T));
+
 			return true;
+		}
 
 		if (count == 0)
 			block.free();
 		else
 		{
 			juce::HeapBlock<T> next;
-			next.allocate((size_t)count * unitsPerElement, true);
+			next.allocate(units, source == nullptr);
 
 			if (next.get() == nullptr || reinterpret_cast<uintptr_t>(next.get()) % alignment != 0)
 				return false;
+
+			if (source != nullptr)
+				memcpy(next.get(), source, units * sizeof(T));
 
 			block.swapWith(next);
 		}
@@ -879,6 +899,21 @@ template <typename T> struct heap
 	void setSize(int numElements)
 	{
 		HeapStorage::resize(data, size_, numElements, 1, alignof(T));
+	}
+
+	/** Resize and clone a contiguous SNEX container off the audio thread. An empty source releases
+	    storage. A view into this heap is valid as input, but resizing invalidates the view afterwards.
+	*/
+	template <typename ContainerType> void makeCopyOf(const ContainerType& source)
+	{
+		static_assert(std::is_same_v<T, typename ContainerType::DataType>,
+		              "makeCopyOf requires matching element types");
+		static_assert(std::is_trivially_copyable_v<T>, "makeCopyOf requires trivially copyable elements");
+
+		const auto count = source.size();
+		const T* samples = source.begin();
+		if (count == 0 || samples != nullptr)
+			HeapStorage::resize(data, size_, count, 1, alignof(T), samples);
 	}
 
 	T& operator[](int index)
