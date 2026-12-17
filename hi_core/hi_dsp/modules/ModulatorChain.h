@@ -335,6 +335,7 @@ public:
 
 
 		float currentMonophonicRampValue;
+		float lastMonophonicValue;
 		float const* currentVoiceData = nullptr;
 
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ModChainWithBuffer);
