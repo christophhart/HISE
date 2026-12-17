@@ -117,6 +117,10 @@ public:
 
 	NamespaceHandler& parseWithoutCompilation(const juce::String& code);
 
+	/** Validate declarations and function bodies in a disposable compiler, without generating code. */
+	static hise::UriError validateSyntax(const String& code, const hise::UriLocation& base, int numChannels,
+	                                     const SnexCallableObjectBase::RuntimeCallableList& callables);
+
 	Result getCompileResult();
 
 	juce::String getAssemblyCode();

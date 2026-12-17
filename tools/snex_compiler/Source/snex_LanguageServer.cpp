@@ -97,8 +97,7 @@ LanguageServer::Json LanguageServer::documentNotification(const Json& body)
 	if (method == "textDocument/didSave")
 	{
 		// Full sync: the open snapshot wins over disk. Flush a pending analysis, not a cached report.
-		if (found->second->due != LspDocument::Clock::time_point::max())
-			found->second->due = LspDocument::Clock::now();
+		found->second->flushDiagnostics();
 		return nullptr;
 	}
 	if (method != "textDocument/didOpen" && method != "textDocument/didChange")
@@ -192,7 +191,8 @@ void LanguageServer::processMessages()
 			}
 
 			lock.unlock();
-			doc->analyse();
+			if (!doc->prepareDiagnostics())
+				continue;
 			auto publication = doc->diagnostics(false);
 			lock.lock();
 			// Commit only after draining all frames received during analysis. A change or close

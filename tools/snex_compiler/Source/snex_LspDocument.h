@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <optional>
 #include <vector>
 #include "../../../hi_tools/hi_neural/RTNeural/modules/json/json.hpp"
 
@@ -31,7 +32,10 @@ public:
 	using Json = nlohmann::json;
 
 	LspDocument(const std::string& uri, int version, const std::string& text, int channels = 2);
+	/** Completion and navigation use only this recoverable report, never the strict validator. */
 	Diagnostics::Report::Ptr analyse();
+	bool prepareDiagnostics();
+	void flushDiagnostics();
 	Json diagnostics(bool clear) const;
 
 	const std::string uri;
@@ -41,6 +45,8 @@ public:
 	Clock::time_point due = Clock::now() + std::chrono::milliseconds(200);
 
 private:
+	Clock::time_point validateAt = due + std::chrono::milliseconds(300);
 	Diagnostics::Report::Ptr report;
+	std::optional<hise::UriError> validation;
 };
 }

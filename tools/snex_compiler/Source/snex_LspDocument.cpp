@@ -116,6 +116,39 @@ Diagnostics::Report::Ptr LspDocument::analyse()
 	return report;
 }
 
+void LspDocument::flushDiagnostics()
+{
+	if (due != Clock::time_point::max())
+		due = validateAt = Clock::now();
+}
+
+bool LspDocument::prepareDiagnostics()
+{
+	analyse();
+	if (report->rootScope == nullptr || source.code.trim().isEmpty())
+		return true;
+
+	// The strict frontend stops at the first error. Don't duplicate a more useful parser diagnostic.
+	for (const auto& issue : report->errors)
+		if (issue.errorType == hise::UriError::Error)
+			return true;
+
+	// Leave the previous diagnostics visible until we have the combined result for this version.
+	if (Clock::now() < validateAt)
+	{
+		due = validateAt;
+		return false;
+	}
+
+	if (!validation.has_value())
+	{
+		ExportedMetadataProvider metadata(source.numChannels);
+		validation = jit::Compiler::validateSyntax(source.code, source.baseLocation, source.numChannels,
+		                                          metadata.callables);
+	}
+	return true;
+}
+
 LspDocument::Json LspDocument::diagnostics(bool clear) const
 {
 	Json items = Json::array();
@@ -127,7 +160,10 @@ LspDocument::Json LspDocument::diagnostics(bool clear) const
 
 	if (!clear && report != nullptr)
 	{
-		for (const auto& issue : report->errors)
+		auto issues = report->errors;
+		if (validation.has_value() && validation->failed())
+			issues.add(*validation);
+		for (const auto& issue : issues)
 		{
 			int severity;
 			switch (issue.errorType)
