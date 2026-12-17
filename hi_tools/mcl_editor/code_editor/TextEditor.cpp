@@ -197,10 +197,10 @@ void TextEditor::timerCallback()
 	document.viewUndoManagerToUse->beginNewTransaction();
 }
 
-void TextEditor::setNewTokenCollectionForAllChildren(Component* any, const Identifier& languageId, TokenCollection::Ptr newCollection)
+void TextEditor::setNewTokenCollectionForAllChildren(Component* any, const Identifier& languageId, ThreadedTokenCollection::Ptr newCollection)
 {
 	if(newCollection == nullptr)
-		newCollection = new TokenCollection(languageId);
+		newCollection = new ThreadedTokenCollection(languageId);
 	
 	auto top = any->getTopLevelComponent();
 

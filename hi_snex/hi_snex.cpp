@@ -192,7 +192,7 @@ using String = juce::String;
 #include "api/SnexApi.cpp"
 
 
-#if !HISE_NO_GUI_TOOLS
+#if HISE_INCLUDE_DIAGNOSTIC_TOOLS || !HISE_NO_GUI_TOOLS
 #include "snex_components/snex_DebugTools.cpp"
 #endif
 

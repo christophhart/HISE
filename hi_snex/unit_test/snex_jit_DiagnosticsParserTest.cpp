@@ -283,6 +283,101 @@ public:
 		base.processorId = "diagnostics-test";
 		base.uri = "test.snex";
 
+#if HISE_INCLUDE_DIAGNOSTIC_TOOLS
+		if (shouldRunTest("Single-line completion context"))
+		{
+			/** Setup: Single lines with a cursor marker and no editor document.
+			 *  Scenario: Extract partial words and qualified receivers at different cursor positions.
+			 *  Expected: Replacement covers the whole identifier but leaves the receiver intact.
+			 */
+			auto check = [&](String line, String receiver, String word)
+			{
+				const int column = line.indexOfChar('|');
+				line = line.removeCharacters("|");
+				const auto c = mcl::CompletionContext::parse(line, column);
+				expectEquals(c.previousExpression, receiver);
+				expectEquals(c.input, word);
+				expectEquals(c.replacementRange.getStart(), line.length() - word.length());
+				expectEquals(c.replacementRange.getEnd(), line.length());
+			};
+
+			check("|", "", "");
+			check("float fr|eq_1", "", "freq_1");
+			check("return dsp::Fi|", "dsp::", "Fi");
+			check("a = obj.get<0>().va|", "obj.get<0>().", "va");
+			check("arr[idx(2)].|", "arr[idx(2)].", "");
+			expect(mcl::CompletionContext::parse("// Math.", 8).isComment);
+		}
+
+		if (shouldRunTest("Shared SNEX completion providers"))
+		{
+			/** Setup: A diagnostics snapshot and the production providers without a language manager.
+			 *  Scenario: Query an incomplete local identifier and a Math receiver synchronously.
+			 *  Expected: Both providers return matching insertion text without executing SNEX.
+			 */
+			String line = "void test() { int value = 42; val";
+			auto report = Diagnostics::createReport({ line, base, 2 });
+			expect(report->rootScope != nullptr);
+			if (report->rootScope != nullptr)
+			{
+				mcl::TokenCollection tokens("SNEX");
+				snex::debug::addCompletionProviders(tokens, [report] { return report->rootScope; },
+				                                    [line] { return line; });
+				tokens.rebuild();
+				auto check = [&](String text, String expected)
+				{
+					auto c = mcl::CompletionContext::parse(text, text.length());
+					auto list = tokens.getTokens(report->rootScope->closeLocation, c.previousExpression);
+					for (auto t : tokens.filter(list, c.input, c.previousExpression, 0))
+						if (t->getCodeToInsert(c.input).startsWith(expected))
+							return true;
+					return false;
+				};
+				expect(check(line, "value"));
+				expect(check("Math.si", "sin("));
+			}
+		}
+#endif
+
+		if (shouldRunTest("Realtime checks stop at incomplete arguments"))
+		{
+			/** Setup: An editor snapshot ending just after a call's opening parenthesis.
+			 *  Scenario: Run the function call parser during a realtime safety check.
+			 *  Expected: The parser reaches EOF and returns without diagnosing the unfinished call.
+			 */
+			auto report = Diagnostics::createReport({ "void process() { Engine.getUptime(", base, 2 });
+			expect(report->rootScope != nullptr);
+			if (report->rootScope != nullptr)
+				Diagnostics::checkRealtimeSafety(report, {});
+			expect(report->errors.isEmpty());
+		}
+
+		if (shouldRunTest("Unicode source offsets survive preprocessing and diagnostics"))
+		{
+			/** Setup: A supplementary character in a comment followed by a declaration or an invalid token.
+			 *  Scenario: Parse both snapshots, including a directive after the comment.
+			 *  Expected: Locations count JUCE code points rather than UTF-8 bytes.
+			 */
+			const auto prefix = String("/*") + String::charToString(0x1f600) + "*/ ";
+			const auto code = prefix + "int number = 1;";
+			auto tree = Diagnostics::buildDiagnosticTree({ code, base, 2 });
+			expect(tree != nullptr);
+			if (tree != nullptr)
+			{
+				auto node = tree->getSubTreeWithId("number", true);
+				expect(node != nullptr);
+				if (node != nullptr)
+					expectEquals(node->getTokenLocation().charIndex, code.indexOf("number"));
+			}
+			for (auto suffix : { String("@; int ok;"), String("\r\n#error bad") })
+			{
+				auto report = Diagnostics::createReport({ prefix + suffix, base, 2 });
+				expectEquals(report->errors.size(), 1);
+				if (!report->errors.isEmpty())
+					expectEquals(report->errors[0].charIndex, prefix.length() + (suffix.startsWith("@") ? 0 : 9));
+			}
+		}
+
 		if(shouldRunTest("Typed parameters and locals survive incomplete source"))
 		{
 			/** Setup: A function with a typed parameter and a typed local.
@@ -905,6 +1000,25 @@ public:
 				}
 				expect(found, name);
 			}
+		}
+
+		if (shouldRunTest("Editor collection rebuilds through the shared provider API"))
+		{
+			/** Setup: An editor collection with background work disabled.
+			 *  Scenario: Register a provider through the base class, then clear and rebuild its cache.
+			 *  Expected: Provider signals reach the editor and synchronous updates restore the entries.
+			 */
+			mcl::ThreadedTokenCollection editor(mcl::LanguageIds::SNEX);
+			editor.setUseBackgroundThread(false);
+			mcl::TokenCollection& collection = editor;
+			auto provider = new debug::KeywordProvider();
+			collection.addTokenProvider(provider);
+			collection.updateIfSync();
+			expect(editor.hasEntries("float", {}, 0));
+			provider->signalClear(sendNotificationSync);
+			expect(collection.getTokens(base, {}).isEmpty());
+			collection.updateIfSync();
+			expect(editor.hasEntries("float", {}, 0));
 		}
 
 		if (shouldRunTest("Editor extracts receiver and inserts typed completion"))

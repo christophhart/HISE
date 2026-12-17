@@ -19,6 +19,27 @@ build HISE, or select a Release configuration.
 
 If the project is missing, resave `tools/snex_compiler/snex_compiler.jucer` in Projucer first.
 
+## Language server development
+
+`snex_compiler --lsp` starts the standalone JSON-RPC server over stdio. Use the flag alone. Stdout is
+reserved for protocol frames. The server accepts full document updates with UTF-16 positions and pushes
+versioned diagnostics after 200 ms of inactivity or immediately on save. It reads unsaved editor text,
+uses two channels and the stock CLI callable signatures, and never executes the document or fixture scripts.
+
+These are recoverable parser diagnostics, not a full compile. For example, `#error example` produces a
+live error, but some incomplete statements are intentionally tolerated. Completion and navigation are
+not yet exposed over LSP.
+
+Build first, then test the exact Debug executable with no running HISE or editor:
+
+```sh
+python tools/snex_compiler/buildandtest.py --build-only
+python tools/snex_compiler/test_lsp.py -v
+```
+
+The harness does not rebuild or search PATH for `snex_compiler`. A normal client sends `shutdown`, waits
+for the null result, then sends `exit`. Exit without shutdown, unexpected EOF and broken framing return 1.
+
 ## Run FFT examples
 
 ```sh

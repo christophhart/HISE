@@ -32,9 +32,13 @@
 
 #include "../JuceLibraryCode/JuceHeader.h"
 
+#include "snex_LanguageServer.h"
 #include "snex_TestSignalGenerator.h"
 #include "snex_CommandLineHelpers.h"
 #include "snex_CommandLineRunner.h"
+#include "snex_ProtocolTransport.cpp"
+#include "snex_LspDocument.cpp"
+#include "snex_LanguageServer.cpp"
 #include "snex_TestSignalGenerator.cpp"
 #include "snex_CommandLineHelpers.cpp"
 #include "snex_CommandLineRunner.cpp"
@@ -59,6 +63,16 @@ int main(int argc, char* argv[])
 	StringArray tokens;
 	for (int i = 1; i < argc; ++i)
 		tokens.add(String::fromUTF8(argv[i]));
+
+	if (tokens.contains("--lsp"))
+	{
+		if (tokens.size() != 1)
+		{
+			std::fputs("--lsp must be used alone\n", stderr);
+			return 1;
+		}
+		return snex::cli::LanguageServer().run();
+	}
 
 	tokens.trim();
 	tokens.removeEmptyStrings();

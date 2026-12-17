@@ -75,7 +75,7 @@ void debug::MathFunctionProvider::addTokens(mcl::TokenCollection::List& l)
 
 void debug::PreprocessorMacroProvider::addTokens(mcl::TokenCollection::List& tokens)
 {
-	Preprocessor p(doc.getAllContent());
+	Preprocessor p(getSource());
 
 	p.addDefinitionsFromScope(GlobalScope::getDefaultDefinitions());
 
@@ -136,6 +136,7 @@ void debug::TemplateProvider::addTokens(mcl::TokenCollection::List& tokens)
 	}
 }
 
+#if !HISE_NO_GUI_TOOLS
 mcl::FoldableLineRange::List debug::SnexLanguageManager::createLineRange(const CodeDocument& doc)
 {
 	auto lineRanges = LanguageManager::createLineRange(doc);
@@ -152,6 +153,7 @@ mcl::FoldableLineRange::List debug::SnexLanguageManager::createLineRange(const C
 
 	return lineRanges;
 }
+#endif
 
 
 
@@ -202,7 +204,7 @@ struct DiagnosticCompletionToken : public mcl::TokenCollection::Token
 
 struct DiagnosticTokenProvider : public mcl::TokenCollection::Provider
 {
-	explicit DiagnosticTokenProvider(debug::SnexLanguageManager& manager_) : manager(manager_) {}
+	explicit DiagnosticTokenProvider(std::function<UriLocationTree::Ptr()> tree) : getTree(std::move(tree)) {}
 
 	void addTokens(mcl::TokenCollection::List&) override {}
 
@@ -210,23 +212,31 @@ struct DiagnosticTokenProvider : public mcl::TokenCollection::Provider
 		const String& previousExpression) override
 	{
 		for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(
-			manager.diagnosticTree, location, previousExpression))
+			getTree(), location, previousExpression))
 			tokens.add(new DiagnosticCompletionToken(symbol));
 	}
 
-	debug::SnexLanguageManager& manager;
+	std::function<UriLocationTree::Ptr()> getTree;
 };
 } // namespace
 
+void debug::addCompletionProviders(mcl::TokenCollection& collection, std::function<UriLocationTree::Ptr()> getTree,
+                                   std::function<String()> getSource)
+{
+	collection.addTokenProvider(new DiagnosticTokenProvider(std::move(getTree)));
+	collection.addTokenProvider(new KeywordProvider());
+	collection.addTokenProvider(new TemplateProvider());
+	collection.addTokenProvider(new ExternalTypeProvider());
+	collection.addTokenProvider(new MathFunctionProvider());
+	collection.addTokenProvider(new PreprocessorMacroProvider(std::move(getSource)));
+}
+
+#if !HISE_NO_GUI_TOOLS
 void debug::SnexLanguageManager::addTokenProviders(mcl::TokenCollection* t)
 {
-	t->addTokenProvider(new DiagnosticTokenProvider(*this));
-	t->addTokenProvider(new debug::KeywordProvider());
-	t->addTokenProvider(new debug::TemplateProvider());
-	t->addTokenProvider(new debug::ExternalTypeProvider());
-	t->addTokenProvider(new debug::MathFunctionProvider());
-	t->addTokenProvider(new debug::PreprocessorMacroProvider(doc));
+	addCompletionProviders(*t, [this] { return diagnosticTree; }, [&source = doc] { return source.getAllContent(); });
 }
+#endif
 
 
 }

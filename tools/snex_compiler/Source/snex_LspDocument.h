@@ -1,0 +1,46 @@
+#pragma once
+
+#include <chrono>
+#include <vector>
+#include "../../../hi_tools/hi_neural/RTNeural/modules/json/json.hpp"
+
+namespace snex::cli
+{
+/** Index a JUCE string without normalising CRLF or splitting UTF-16 surrogate pairs. */
+class SourcePositions
+{
+public:
+	explicit SourcePositions(const juce::String& source);
+	int toIndex(int line, int utf16Column) const;
+	std::pair<int, int> toPosition(int index) const;
+	juce::Range<int> tokenRange(const hise::UriLocation& location) const;
+
+private:
+	juce::String text;
+	int length = 0;
+	std::vector<juce::Range<int>> lines;
+	std::vector<int> supplementary;
+};
+
+/** A new object per document version, including reopen with a repeated version number.
+    Only the serialized analysis worker owns these snapshots and their reports. */
+class LspDocument
+{
+public:
+	using Clock = std::chrono::steady_clock;
+	using Json = nlohmann::json;
+
+	LspDocument(const std::string& uri, int version, const std::string& text, int channels = 2);
+	Diagnostics::Report::Ptr analyse();
+	Json diagnostics(bool clear) const;
+
+	const std::string uri;
+	const int version;
+	const Diagnostics::Source source;
+	const SourcePositions positions;
+	Clock::time_point due = Clock::now() + std::chrono::milliseconds(200);
+
+private:
+	Diagnostics::Report::Ptr report;
+};
+}

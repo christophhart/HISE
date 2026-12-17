@@ -692,7 +692,7 @@ void BackendRootWindow::toggleSnippetBrowser()
 	resized();
 }
 
-mcl::TokenCollection::Ptr BackendRootWindow::getJavascriptTokenCollection(Component* any)
+mcl::ThreadedTokenCollection::Ptr BackendRootWindow::getJavascriptTokenCollection(Component* any)
 {
 	auto cw = any->findParentComponentOfClass<ComponentWithBackendConnection>();
         
@@ -702,7 +702,7 @@ mcl::TokenCollection::Ptr BackendRootWindow::getJavascriptTokenCollection(Compon
 	if(auto brw = cw->getBackendRootWindow())
 	{
 		if(brw->javascriptTokens == nullptr)
-			brw->javascriptTokens = new mcl::TokenCollection(mcl::LanguageIds::HiseScript);
+			brw->javascriptTokens = new mcl::ThreadedTokenCollection(mcl::LanguageIds::HiseScript);
 
 		if (brw->getBackendProcessor()->getRestServer().isRunning())
 			brw->javascriptTokens->setEnabled(false, false);
@@ -724,7 +724,7 @@ void BackendRootWindow::rebuildTokenProviders(const Identifier& languageId)
 	if(languageId == mcl::LanguageIds::HiseScript)
 	{
 		if(javascriptTokens == nullptr)
-			javascriptTokens = new mcl::TokenCollection(languageId);
+			javascriptTokens = new mcl::ThreadedTokenCollection(languageId);
 		else
 			javascriptTokens->clearTokenProviders();
 	}

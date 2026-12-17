@@ -427,7 +427,11 @@ namespace snex {
 
 #if !HISE_NO_GUI_TOOLS
 #include "snex_components/snex_JitPlayground.h"
+#endif
+#if HISE_INCLUDE_DIAGNOSTIC_TOOLS || !HISE_NO_GUI_TOOLS
 #include "snex_components/snex_DebugTools.h"
+#endif
+#if !HISE_NO_GUI_TOOLS
 #include "snex_components/snex_SnexSessionEditor.h"
 #endif
 #endif

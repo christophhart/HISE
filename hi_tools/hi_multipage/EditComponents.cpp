@@ -838,7 +838,7 @@ AllEditor::AllEditor(const String& syntax_, const var& infoObject_):
 {
 	if(syntax == "CSS")
 	{
-		editor->tokenCollection = new mcl::TokenCollection("CSS");
+		editor->tokenCollection = new mcl::ThreadedTokenCollection("CSS");
 		editor->tokenCollection->setUseBackgroundThread(false);
 		editor->setLanguageManager(new simple_css::LanguageManager(codeDoc));
 	}
@@ -848,7 +848,7 @@ AllEditor::AllEditor(const String& syntax_, const var& infoObject_):
 	}
 	else
 	{
-		editor->tokenCollection = new mcl::TokenCollection("Javascript");
+		editor->tokenCollection = new mcl::ThreadedTokenCollection("Javascript");
 		editor->tokenCollection->setUseBackgroundThread(false);
 		editor->tokenCollection->addTokenProvider(new TokenProvider(this));
 	}

@@ -188,7 +188,9 @@ public:
 
 	String getExtraData() const noexcept;
 
+#if !HISE_NO_GUI_TOOLS
 	MarkdownHeader getHeaderFromFile(const File& rootDirectory) const;
+#endif
 
 	void setType(Type t);
 

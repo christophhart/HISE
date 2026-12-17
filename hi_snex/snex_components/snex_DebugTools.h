@@ -38,10 +38,12 @@ using namespace juce;
 namespace debug
 {
 
+#if !HISE_NO_GUI_TOOLS
 struct Helpers
 {
 	static mcl::FoldableLineRange::List createLineRanges(const CodeDocument& doc);
 };
+#endif
 
 using namespace mcl;
 
@@ -264,11 +266,7 @@ struct ExternalTypeProvider : public SnexTokenProvider
 
 struct PreprocessorMacroProvider : public SnexTokenProvider
 {
-	PreprocessorMacroProvider(CodeDocument& d) :
-		doc(d)
-	{
-
-	}
+	explicit PreprocessorMacroProvider(std::function<String()> source) : getSource(std::move(source)) {}
 
 	struct PreprocessorToken : public TokenCollection::Token
 	{
@@ -290,7 +288,7 @@ struct PreprocessorMacroProvider : public SnexTokenProvider
 			c = FourColourScheme::getColour(FourColourScheme::Preprocessor);
 		}
 
-		String getCodeToInsert(const String& input)
+		String getCodeToInsert(const String& input) const override
 		{
 			return codeToInsert;
 		}
@@ -312,10 +310,14 @@ struct PreprocessorMacroProvider : public SnexTokenProvider
 
 	void addTokens(TokenCollection::List& tokens) override;
 
-	CodeDocument& doc;
+	std::function<String()> getSource;
 };
 
+/** Register shared providers. The editor supplies live accessors; headless callers can capture a snapshot. */
+void addCompletionProviders(TokenCollection& collection, std::function<UriLocationTree::Ptr()> getTree,
+                            std::function<String()> getSource);
 
+#if !HISE_NO_GUI_TOOLS
 struct SnexLanguageManager : public mcl::LanguageManager,
 							 public hise::UriErrorLogger::Listener
 {
@@ -419,12 +421,13 @@ struct SnexLanguageManager : public mcl::LanguageManager,
 	void setupEditor(mcl::TextEditor* e) override
 	{
 		e->setIncludeDotInAutocomplete(true);
-		e->tokenCollection = new mcl::TokenCollection(getLanguageId());
+		e->tokenCollection = new mcl::ThreadedTokenCollection(getLanguageId());
 		addTokenProviders(e->tokenCollection.get());
 	}
 
 	CodeDocument& doc;
 };
+#endif
 
 }
 

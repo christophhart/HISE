@@ -929,7 +929,7 @@ void FaustLanguageManager::setupEditor(mcl::TextEditor* e)
 {
     currentEditor = e;
     e->setIncludeDotInAutocomplete(true);
-    e->tokenCollection = new TokenCollection(getLanguageId());
+    e->tokenCollection = new ThreadedTokenCollection(getLanguageId());
     addTokenProviders(e->tokenCollection.get());
 }
 

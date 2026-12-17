@@ -15,20 +15,22 @@
 namespace mcl
 {
 using namespace juce;
+using hise::MarkdownLink;
+using hise::UriLocation;
+
+/** All columns are code-point offsets within a single source line. */
+struct CompletionContext
+{
+	static CompletionContext parse(const String& line, int column);
+
+	String input, previousExpression;
+	Range<int> replacementRange;
+	bool isComment = false;
+};
 
 
-/** A TokenCollection handles the database for the autocomplete popup.
-
-You can register new providers that will populate the given token list with their entries
-and add listeners to be notified when the token list changes.
-
-For a default implementation that just scans the current text content, take a look at the 
-SimpleDocumentTokenProvider class.
-
-*/
-class TokenCollection : public Thread,
-						public AsyncUpdater,
-					    public ReferenceCountedObject
+/** Synchronous completion database shared by headless tools and the editor. */
+class TokenCollection : public ReferenceCountedObject
 {
 public:
 
@@ -36,25 +38,7 @@ public:
 
 	static Array<Range<int>> getSelectionFromFunctionArgs(const String& input);
 
-	struct ExpressionParser : public ReferenceCountedObject
-	{
-		using Ptr = ReferenceCountedObjectPtr<ExpressionParser>;
-
-		ExpressionParser(CodeDocument::Position& pos_);
-
-		ExpressionParser(const String& code, int line, int col);
-
-		void addLspLocation(DynamicObject::Ptr lspObject, const AutocompleteTokenData& data) const;
-
-		AutocompleteTokenData createTokenData() const;
-
-	private:
-
-		CodeDocument doc;
-
-		const CodeDocument* docToUse = nullptr;
-		CodeDocument::Position pos;
-	};
+	struct ExpressionParser;
 
 	/** A Token is the entry that is being used in the autocomplete popup (or any other IDE tools
 	    that might use that database. */
@@ -156,6 +140,8 @@ public:
 	using List = ReferenceCountedArray<Token>;
 	using TokenPtr = ReferenceCountedObjectPtr<Token>;
 
+	static List filter(const List& candidates, const String& input, const String& receiver, int lineNumber);
+
 	TokenCollection::List getTokens(const UriLocation& location, const String& previousTokens) const
 	{
 		List l;
@@ -163,31 +149,17 @@ public:
 		for (auto p : tokenProviders)
 			p->addTokensWithContext(l, location, previousTokens);
 
-		if(!tokens.isEmpty())
-		{
-			SimpleReadWriteLock::ScopedReadLock sl(buildLock);
-			l.addArray(tokens);
-		}
-
-		
+		appendCachedTokens(l);
 
 		return l;
 	}
 
-	/** A provider is a class that adds its tokens to the given list. 
-	
-		In order to use it, subclass from this and override the addTokens() method.
-		
-		Then whenever you want to rebuild the token list, call the signalRebuild method
-		to notify the registered TokenCollection to rebuild its tokens.
-	*/
+	/** Supplies cached tokens at rebuild time and context-dependent tokens at query time. */
 	struct Provider
 	{
 		virtual ~Provider();
 
-		/** Override this method and add all tokens to the given list. This method will be called on a background thread
-		    to keep the UI thread responsive, so make sure you do not interfere with the message thread for longer than necessary. 
-		*/
+		/** Runs on the caller's thread, or on the editor's rebuild thread when enabled. */
 		virtual void addTokens(List& tokens) = 0;
 
         virtual bool shouldAbortTokenRebuild(Thread* t) const
@@ -195,9 +167,7 @@ public:
             return t != nullptr && t->threadShouldExit();
         }
 
-		/** Call the TokenCollections rebuild method. This will not be executed synchronously, but on a dedicated thread. */
 		void signalRebuild();
-
 		void signalClear(NotificationType n);
 
 		/** This is called synchronously just before the autocomplete opens and lets the editor add context based items
@@ -208,10 +178,76 @@ public:
 		WeakReference<TokenCollection> assignedCollection;
 	};
 
+	explicit TokenCollection(const Identifier& id) : languageId(id) {}
+	Identifier getLanguageId() const { return languageId; }
+	bool hasTokenProviders() const { return !tokenProviders.isEmpty(); }
+
+	/** Takes ownership of the provider. */
+	virtual void addTokenProvider(Provider* ownedProvider);
+	virtual void clearTokenProviders();
+	virtual void rebuild();
+	virtual void signalRebuild() { rebuild(); }
+	virtual void signalClear(NotificationType) { tokens.clearQuick(); }
+	virtual void updateIfSync() { rebuild(); }
+
+	struct FuzzySorter
+	{
+		explicit FuzzySorter(const String& e);
+		int compareElements(Token* first, Token* second) const;
+		String exactSearchTerm;
+	};
+
+	void sortForInput(const String& input);
+
+protected:
+	virtual void appendCachedTokens(List& target) const { target.addArray(tokens); }
+	virtual bool shouldAbort() { return false; }
+
+	struct Sorter
+	{
+		struct AbortException : public std::exception {};
+		explicit Sorter(TokenCollection& t) : parent(t) {}
+		int compareElements(Token* first, Token* second) const;
+		TokenCollection& parent;
+	};
+
+	OwnedArray<Provider> tokenProviders;
+	List tokens;
+
+private:
+	Identifier languageId;
+	JUCE_DECLARE_WEAK_REFERENCEABLE(TokenCollection);
+};
+
+#if !HISE_NO_GUI_TOOLS
+struct TokenCollection::ExpressionParser : public ReferenceCountedObject
+{
+	using Ptr = ReferenceCountedObjectPtr<ExpressionParser>;
+
+	ExpressionParser(CodeDocument::Position& pos_);
+	ExpressionParser(const String& code, int line, int col);
+	void addLspLocation(DynamicObject::Ptr lspObject, const AutocompleteTokenData& data) const;
+	AutocompleteTokenData createTokenData() const;
+
+private:
+	CodeDocument doc;
+	const CodeDocument* docToUse = nullptr;
+	CodeDocument::Position pos;
+};
+
+/** Editor collection with optional background rebuilds and message-thread notifications. */
+class ThreadedTokenCollection : public TokenCollection, public AsyncUpdater, public Thread
+{
+public:
+	using Ptr = ReferenceCountedObjectPtr<ThreadedTokenCollection>;
+
+	explicit ThreadedTokenCollection(const Identifier& id);
+	~ThreadedTokenCollection() override;
+
 	/** A Listener interface that will be notified whenever the token list was rebuilt. */
 	struct Listener
 	{
-		virtual ~Listener();;
+		virtual ~Listener() = default;
 
 		/** This method will be called on the message thread after the list was rebuilt. */
 		virtual void tokenListWasRebuild() = 0;
@@ -224,17 +260,14 @@ public:
 
 	void setEnabled(bool shouldBeEnabled, bool isDirty);
 
-	void signalRebuild();
-
-	void signalClear(NotificationType n);
-
+	void signalRebuild() override;
+	void signalClear(NotificationType n) override;
 	void run() override;
+	void clearTokenProviders() override;
+	void addTokenProvider(Provider* ownedProvider) override;
+	void rebuild() override;
 
-	void clearTokenProviders();
-
-	bool hasTokenProviders() const { return !tokenProviders.isEmpty(); }
-
-	void updateIfSync()
+	void updateIfSync() override
 	{
 		if(!useBackgroundThread)
 		{
@@ -248,16 +281,6 @@ public:
 		useBackgroundThread = shouldUseBackgroundThread;
 	}
 
-	/** Register a token provider to this instance. Be aware that you can't register a token provider to multiple instances,
-	    but this shouldn't be a problem. */
-	void addTokenProvider(Provider* ownedProvider);
-
-	TokenCollection(const Identifier& languageId);
-
-	Identifier getLanguageId() const { return languageId;};
-
-	~TokenCollection();
-
 	bool hasEntries(const String& input, const String& previousToken, int lineNumber) const;
 
 	void addListener(Listener* l);
@@ -268,65 +291,21 @@ public:
 
 	static int64 getHashFromTokens(const List& l);
 
-	void rebuild();
-
 	bool isEnabled() const;
 
-
-	struct Sorter
-	{
-        struct AbortException: public std::exception
-        {};
-        
-        Sorter(TokenCollection& t):
-          parent(t)
-        {};
-        
-		int compareElements(Token* first, Token* second) const;
-        
-        TokenCollection& parent;
-	};
-
-    struct FuzzySorter
-    {
-        FuzzySorter(const String& e);;
-        
-        int compareElements(Token* first, Token* second) const;
-
-        String exactSearchTerm;
-    };
-
-    void sortForInput(const String& input);
-
-    bool shouldAbort() const
-    {
-        for(auto p: tokenProviders)
-        {
-            if(p->shouldAbortTokenRebuild(const_cast<TokenCollection*>(this)))
-               return true;
-        }
-
-        return false;
-    }
-    
 private:
-
-	Identifier languageId;
+	void appendCachedTokens(List& target) const override;
+	bool shouldAbort() override;
 
 	bool rebuildPending = false;
-
 	bool enabled = true;
-	OwnedArray<Provider> tokenProviders;
 	Array<WeakReference<Listener>> listeners;
-	List tokens;
-	int64 currentHash;
+	int64 currentHash = 0;
 	std::atomic<bool> dirty = { false };
 
 	mutable SimpleReadWriteLock buildLock;
 
 	bool useBackgroundThread = true;
-
-	JUCE_DECLARE_WEAK_REFERENCEABLE(TokenCollection);
 };
 
 /** A TokenCollection::Provider subclass that scans the current document and creates a list of all tokens. */
@@ -503,8 +482,6 @@ public:
 
 	WeakReference<TextEditor> editor;
 };
-
-
-
+#endif
 
 }

@@ -15,6 +15,112 @@ namespace mcl
 using namespace juce;
 
 
+CompletionContext CompletionContext::parse(const String& line, int column)
+{
+	CompletionContext result;
+	column = jlimit(0, line.length(), column);
+	const auto begin = line.getCharPointer();
+	auto start = begin + column;
+	juce_wchar quote = 0;
+	for (auto p = begin; p != start; ++p)
+	{
+		const auto c = *p;
+		const auto next = p + 1 == start ? 0 : p[1];
+		if (result.isComment)
+		{
+			if (c == '*' && next == '/')
+			{
+				result.isComment = false;
+				++p;
+			}
+		}
+		else if (quote != 0)
+		{
+			if (c == '\\' && next != 0)
+				++p;
+			else if (c == quote)
+				quote = 0;
+		}
+		else if (c == '"' || c == '\'')
+			quote = c;
+		else if (c == '/' && (next == '/' || next == '*'))
+		{
+			result.isComment = true;
+			if (next == '/')
+				return result;
+			++p;
+		}
+	}
+	if (result.isComment)
+		return result;
+
+	auto isWord = [](juce_wchar c) { return CharacterFunctions::isLetterOrDigit(c) || c == '_'; };
+	auto end = start;
+	int first = column, last = column;
+	while (start != begin && isWord(*(start - 1)))
+	{
+		--start;
+		--first;
+	}
+	while (isWord(*end))
+	{
+		++end;
+		++last;
+	}
+	result.input = String(start, end);
+	result.replacementRange = { first, last };
+
+	auto p = start;
+	while (p != begin)
+	{
+		auto c = *(p - 1);
+		if (isWord(c) || c == '.' || c == '!')
+			--p;
+		else if (c == ':' && p - 1 != begin && *(p - 2) == ':')
+			p -= 2;
+		else if (c == ')' || c == ']' || c == '>')
+		{
+			const juce_wchar open = c == ')' ? '(' : (c == ']' ? '[' : '<');
+			auto q = p;
+			int depth = 0;
+			do
+			{
+				--q;
+				if (*q == ';')
+					break;
+				depth += *q == c ? 1 : (*q == open ? -1 : 0);
+			} while (q != begin && depth > 0);
+			if (depth != 0)
+				break;
+			p = q;
+		}
+		else
+			break;
+	}
+	result.previousExpression = String(p, start).removeCharacters("!");
+	return result;
+}
+
+TokenCollection::List TokenCollection::filter(const List& candidates, const String& input,
+                                             const String& receiver, int lineNumber)
+{
+	List matches;
+	for (auto t : candidates)
+	{
+		if (matches.size() > 8192)
+			break;
+		if (t->matches(input, receiver, lineNumber))
+			matches.add(t);
+	}
+	if (input.isNotEmpty())
+	{
+		FuzzySorter sorter(input);
+		matches.sort(sorter);
+	}
+	return matches;
+}
+
+#if !HISE_NO_GUI_TOOLS
 void Autocomplete::Item::mouseUp(const MouseEvent& e)
 {
 	auto editor = findParentComponentOfClass<Autocomplete>()->editor;
@@ -189,26 +295,7 @@ void Autocomplete::setInput(const String& input, const String& previousToken, in
 
 	viewIndex = 0;
 
-	TokenCollection::List matches;
-	
-	matches.ensureStorageAllocated(8192);
-
-	for (auto t : currentList)
-	{
-		if(matches.size() > 8192)
-			break;
-
-		if (t->matches(input, previousToken, lineNumber))
-		{
-			matches.add(t);
-		}
-	}
-
-	if(input.isNotEmpty())
-	{
-		TokenCollection::FuzzySorter sorter(input);
-		matches.sort(sorter);
-	}
+	auto matches = TokenCollection::filter(currentList, input, previousToken, lineNumber);
 
 	for(auto t: matches)
 	{
@@ -321,6 +408,8 @@ AutocompleteTokenData TokenCollection::ExpressionParser::createTokenData() const
 
 	return mclDoc.createAutocompleteData(lineAndCol);
 }
+
+#endif
 
 TokenCollection::Token::Token(const String& text):
 	tokenContent(text)
@@ -436,10 +525,40 @@ void TokenCollection::Provider::signalClear(NotificationType n)
 		assignedCollection->signalClear(n);
 }
 
-TokenCollection::Listener::~Listener()
+void TokenCollection::clearTokenProviders()
+{
+	tokenProviders.clear();
+	tokens.clear();
+}
+
+void TokenCollection::addTokenProvider(Provider* ownedProvider)
+{
+	tokenProviders.add(ownedProvider);
+	ownedProvider->assignedCollection = this;
+}
+
+void TokenCollection::rebuild()
+{
+	List newTokens;
+	for (auto provider : tokenProviders)
+		provider->addTokens(newTokens);
+	Sorter sorter(*this);
+	newTokens.sort(sorter);
+	tokens.swapWith(newTokens);
+}
+
+#if !HISE_NO_GUI_TOOLS
+ThreadedTokenCollection::ThreadedTokenCollection(const Identifier& id) :
+	TokenCollection(id), Thread("TokenRebuildThread", HISE_DEFAULT_STACK_SIZE)
 {}
 
-void TokenCollection::setEnabled(bool shouldBeEnabled, bool isDirty)
+ThreadedTokenCollection::~ThreadedTokenCollection()
+{
+	stopThread(1000);
+	cancelPendingUpdate();
+}
+
+void ThreadedTokenCollection::setEnabled(bool shouldBeEnabled, bool isDirty)
 {
 	if (shouldBeEnabled != enabled)
 	{
@@ -450,7 +569,7 @@ void TokenCollection::setEnabled(bool shouldBeEnabled, bool isDirty)
 	}
 }
 
-void TokenCollection::signalRebuild()
+void ThreadedTokenCollection::signalRebuild()
 {
 	if (!enabled || rebuildPending || !useBackgroundThread)
 		return;
@@ -461,7 +580,7 @@ void TokenCollection::signalRebuild()
 	startThread();
 }
 
-void TokenCollection::signalClear(NotificationType n)
+void ThreadedTokenCollection::signalClear(NotificationType n)
 {
 	if (!enabled)
 		return;
@@ -469,7 +588,8 @@ void TokenCollection::signalClear(NotificationType n)
 	{
 		SimpleReadWriteLock::ScopedMultiWriteLock sl(buildLock);
 		dirty = false;
-		tokens.clearQuick();
+		TokenCollection::signalClear(n);
+		currentHash = 0;
 		cancelPendingUpdate();
 	}
         
@@ -480,7 +600,7 @@ void TokenCollection::signalClear(NotificationType n)
 	}
 }
 
-void TokenCollection::run()
+void ThreadedTokenCollection::run()
 {
 	rebuildPending = false;
 
@@ -502,42 +622,51 @@ void TokenCollection::run()
 	
 }
 
-void TokenCollection::clearTokenProviders()
+void ThreadedTokenCollection::clearTokenProviders()
 {
 	if (!enabled)
 		return;
 
 	SimpleReadWriteLock::ScopedMultiWriteLock sl(buildLock);
-	tokenProviders.clear();
-	tokens.clear();
+	TokenCollection::clearTokenProviders();
+	currentHash = 0;
 }
 
-void TokenCollection::addTokenProvider(Provider* ownedProvider)
+void ThreadedTokenCollection::addTokenProvider(Provider* ownedProvider)
 {
 	if (!enabled)
+	{
+		delete ownedProvider;
 		return;
+	}
 
-	if (tokenProviders.isEmpty() && useBackgroundThread)
+	bool startRebuild;
+	{
+		SimpleReadWriteLock::ScopedMultiWriteLock sl(buildLock);
+		TokenCollection::addTokenProvider(ownedProvider);
+		startRebuild = tokenProviders.size() == 1 && useBackgroundThread;
+	}
+
+	if (startRebuild)
 		startThread();
-
-	SimpleReadWriteLock::ScopedMultiWriteLock sl(buildLock);
-	tokenProviders.add(ownedProvider);
-	ownedProvider->assignedCollection = this;
 }
 
-TokenCollection::TokenCollection(const Identifier& languageId_):
-	Thread("TokenRebuildThread", HISE_DEFAULT_STACK_SIZE),
-	languageId(languageId_)
+void ThreadedTokenCollection::appendCachedTokens(List& target) const
 {
-
+	SimpleReadWriteLock::ScopedReadLock sl(buildLock);
+	TokenCollection::appendCachedTokens(target);
 }
 
-TokenCollection::~TokenCollection()
+bool ThreadedTokenCollection::shouldAbort()
 {
-	stopThread(1000);
+	for (auto p : tokenProviders)
+		if (p->shouldAbortTokenRebuild(this))
+			return true;
+
+	return false;
 }
 
-bool TokenCollection::hasEntries(const String& input, const String& previousToken, int lineNumber) const
+bool ThreadedTokenCollection::hasEntries(const String& input, const String& previousToken, int lineNumber) const
 {
 	if (CharacterFunctions::isDigit(previousToken[0]))
 		return false;
@@ -557,17 +686,17 @@ bool TokenCollection::hasEntries(const String& input, const String& previousToke
 	return false;
 }
 
-void TokenCollection::addListener(Listener* l)
+void ThreadedTokenCollection::addListener(Listener* l)
 {
 	listeners.addIfNotAlreadyThere(l);
 }
 
-void TokenCollection::removeListener(Listener* l)
+void ThreadedTokenCollection::removeListener(Listener* l)
 {
 	listeners.removeAllInstancesOf(l);
 }
 
-void TokenCollection::handleAsyncUpdate()
+void ThreadedTokenCollection::handleAsyncUpdate()
 {
 	if (!enabled)
 		return;
@@ -579,7 +708,7 @@ void TokenCollection::handleAsyncUpdate()
 	}
 }
 
-int64 TokenCollection::getHashFromTokens(const List& l)
+int64 ThreadedTokenCollection::getHashFromTokens(const List& l)
 {
 	int64 hash = 0;
 
@@ -591,7 +720,7 @@ int64 TokenCollection::getHashFromTokens(const List& l)
 	return hash;
 }
 
-void TokenCollection::rebuild()
+void ThreadedTokenCollection::rebuild()
 {
 	if (!enabled)
 		return;
@@ -604,39 +733,20 @@ void TokenCollection::rebuild()
         TRACE_EVENT("scripting", "get build lock");
         
 		SimpleReadWriteLock::ScopedMultiWriteLock sl(buildLock);
+		try
+		{
+			TRACE_EVENT("scripting", "rebuild tokens");
+			TokenCollection::rebuild();
+		}
+		catch (Sorter::AbortException&)
+		{
+			return;
+		}
 
-
-        
-		List newTokens;
-
-        {
-            TRACE_EVENT("scripting", "rebuild tokens");
-            
-            for (auto tp : tokenProviders)
-                tp->addTokens(newTokens);
-        }
-
-        TRACE_EVENT_BEGIN("scripting", "sorting tokens");
-        
-        try
-        {
-            Sorter ts(*this);
-            SortFunctionConverter<Sorter> converter (ts);
-            std::sort(newTokens.begin(), newTokens.end(), converter);
-            newTokens.sort(ts);
-        }
-        catch(Sorter::AbortException&)
-        {
-            
-        }
-        
-        TRACE_EVENT_END("scripting");
-
-		auto newHash = getHashFromTokens(newTokens);
-
+		const auto newHash = getHashFromTokens(tokens);
 		if (newHash != currentHash)
 		{
-			tokens.swapWith(newTokens);
+			currentHash = newHash;
 			triggerAsyncUpdate();
 		}
 			
@@ -644,13 +754,15 @@ void TokenCollection::rebuild()
 	}
 }
 
-bool TokenCollection::isEnabled() const
+bool ThreadedTokenCollection::isEnabled() const
 { return enabled; }
+
+#endif
 
 int TokenCollection::Sorter::compareElements(Token* first, Token* second) const
 {
-    if(parent.shouldAbort())
-        throw AbortException();
+	if (parent.shouldAbort())
+		throw AbortException();
     
 	if (first->priority > second->priority)
 		return -1;
@@ -710,6 +822,7 @@ void TokenCollection::sortForInput(const String& input)
 	tokens.sort(fs);
 }
 
+#if !HISE_NO_GUI_TOOLS
 SimpleDocumentTokenProvider::SimpleDocumentTokenProvider(CodeDocument& doc):
 	CoallescatedCodeDocumentListener(doc)
 {}
@@ -1159,5 +1272,6 @@ void Autocomplete::ParameterSelection::draw(Graphics& g, Ptr currentlyActive)
 		g.strokePath(p, PathStrokeType(1.0f));
 	}
 }
+#endif
 
 }

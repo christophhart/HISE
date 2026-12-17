@@ -15,6 +15,18 @@
             file="Source/snex_CommandLineHelpers.cpp"/>
       <FILE id="MDhkY1" name="snex_CommandLineHelpers.h" compile="0" resource="0"
             file="Source/snex_CommandLineHelpers.h"/>
+      <FILE id="C0f6qL" name="snex_ProtocolTransport.h" compile="0" resource="0"
+            file="Source/snex_ProtocolTransport.h"/>
+      <FILE id="D3v5pX" name="snex_ProtocolTransport.cpp" compile="0" resource="0"
+            file="Source/snex_ProtocolTransport.cpp"/>
+      <FILE id="bk6mP1" name="snex_LspDocument.h" compile="0" resource="0"
+            file="Source/snex_LspDocument.h"/>
+      <FILE id="rs6F4Q" name="snex_LspDocument.cpp" compile="0" resource="0"
+            file="Source/snex_LspDocument.cpp"/>
+      <FILE id="j6H9Rw" name="snex_LanguageServer.h" compile="0" resource="0"
+            file="Source/snex_LanguageServer.h"/>
+      <FILE id="YsG40m" name="snex_LanguageServer.cpp" compile="0" resource="0"
+            file="Source/snex_LanguageServer.cpp"/>
       <FILE id="aigZO9" name="snex_CommandLineRunner.cpp" compile="0" resource="0"
             file="Source/snex_CommandLineRunner.cpp"/>
       <FILE id="Xa8F5O" name="snex_CommandLineRunner.h" compile="0" resource="0"
@@ -158,7 +170,8 @@
   </LIVE_SETTINGS>
   <JUCEOPTIONS JUCE_LOAD_CURL_SYMBOLS_LAZILY="0" HI_EXPORT_DSP_LIBRARY="0" HISE_INCLUDE_RLOTTIE="0"
                SNEX_STANDALONE_PLAYGROUND="0" HISE_INCLUDE_SNEX="1" HISE_INCLUDE_RT_NEURAL="0"
-               HISE_MINIMAL_SNEX_RUNTIME="1" HISE_NO_GUI_TOOLS="1" HISE_INCLUDE_SCRIPTNODE_DATABASE="0"
+               HISE_MINIMAL_SNEX_RUNTIME="1" HISE_NO_GUI_TOOLS="1" HISE_INCLUDE_DIAGNOSTIC_TOOLS="1"
+               HISE_INCLUDE_SCRIPTNODE_DATABASE="0"
                JUCE_WASAPI="0" JUCE_DIRECTSOUND="0" JUCE_ALSA="0" JUCE_USE_ANDROID_OBOE="0"
                JUCE_USE_FLAC="1" JUCE_USE_OGGVORBIS="0" JUCE_USE_CURL="0" JUCE_USE_DIRECTWRITE="0"
                JUCE_WEB_BROWSER="0"/>

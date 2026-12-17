@@ -67,6 +67,14 @@ END_JUCE_MODULE_DECLARATION
 #endif
 
 
+/** Config: HISE_INCLUDE_DIAGNOSTIC_TOOLS
+
+	Include shared language tools even in headless builds.
+*/
+#ifndef HISE_INCLUDE_DIAGNOSTIC_TOOLS
+#define HISE_INCLUDE_DIAGNOSTIC_TOOLS 1
+#endif
+
 /** Config: HISE_USE_NEW_CODE_EDITOR
 
 	Set this to false in order to use the old code editor for HiseScript files.
@@ -257,6 +265,11 @@ will break compatibility with older projects / presets because the tempo indexes
 #endif
 
 #include "hi_dev/UriLocation.h"
+
+#if HISE_NO_GUI_TOOLS && HISE_INCLUDE_DIAGNOSTIC_TOOLS
+#include "hi_markdown/MarkdownLink.h"
+#include "mcl_editor/code_editor/Autocomplete.h"
+#endif
 
 #if !HISE_NO_GUI_TOOLS
 

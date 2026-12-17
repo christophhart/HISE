@@ -41,7 +41,7 @@ Editor::Editor(Component* target_, const CompileCallback& f_):
 	editor(doc),
 	f(f_),
 	target(target_),
-	tokenCollection(new mcl::TokenCollection(Identifier("CSS")))
+	tokenCollection(new mcl::ThreadedTokenCollection(Identifier("CSS")))
 {
 	TopLevelWindowWithKeyMappings::loadKeyPressMap();
 	setRepaintsOnMouseActivity(true);

@@ -140,7 +140,7 @@ public:
 
 	ScopedPointer<multipage::library::SnippetBrowser> snippetBrowser;
 
-	static mcl::TokenCollection::Ptr getJavascriptTokenCollection(Component* any);
+	static mcl::ThreadedTokenCollection::Ptr getJavascriptTokenCollection(Component* any);
 
 	void rebuildTokenProviders(const Identifier& languageId);
 
@@ -337,7 +337,7 @@ private:
 
 	std::function<void(void)> postPresetLoadCallback;
 
-	mcl::TokenCollection::Ptr javascriptTokens;
+	mcl::ThreadedTokenCollection::Ptr javascriptTokens;
 
 	bool projectIsBeingExtracted = false;
 

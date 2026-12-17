@@ -428,7 +428,7 @@ struct GLSLLanguageManager : public mcl::LanguageManager
 
 	void setupEditor(mcl::TextEditor* e) override
 	{
-		e->tokenCollection = new mcl::TokenCollection(getLanguageId());
+		e->tokenCollection = new mcl::ThreadedTokenCollection(getLanguageId());
 		addTokenProviders(e->tokenCollection.get());
 	}
 };
@@ -1039,7 +1039,7 @@ void PopupIncludeEditor::addEditor(CodeDocument& d, bool isJavascript)
 			baseLocation.processorId = jp->getUriProcessorId();
 			baseLocation.uri = externalFile->getFile().getFullPathName();
 			ed.getTextDocument().setBaseLocation(baseLocation);
-			ed.tokenCollection = new mcl::TokenCollection("CSS");
+			ed.tokenCollection = new mcl::ThreadedTokenCollection("CSS");
 			ed.tokenCollection->setUseBackgroundThread(false);
 			ed.setLanguageManager(new simple_css::LanguageManager(ed.getTextDocument()));
 			ed.tokenCollection->rebuild();

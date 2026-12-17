@@ -11,7 +11,25 @@ public:
 	  ParserHelpers::TokenIterator(code)
 	{}
 
-	int getOffset() const { return (int)(location.location - location.program); }
+	// CodeDocument positions count code points. Count only the span since the previous token
+	// instead of rescanning the entire UTF-8 prefix for every declaration.
+	int getOffset() const
+	{
+		if (location.location < lastPosition)
+		{
+			lastPosition = location.program;
+			lastOffset = 0;
+		}
+		lastOffset += (int)CharacterFunctions::lengthUpTo(lastPosition, location.location);
+		lastPosition = location.location;
+		return lastOffset;
+	}
+
+private:
+	mutable String::CharPointerType lastPosition = location.program;
+	mutable int lastOffset = 0;
+
+public:
 
 	String skipToParameterBoundary()
 	{
@@ -471,7 +489,8 @@ public:
 			catch (const ParserHelpers::Error& e)
 			{
 				auto u = UriError::fail(e.errorMessage);
-				u.fillLocation(locations.createLocation(e.location.location - e.location.program));
+				const int index = (int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location);
+				u.fillLocation(locations.createLocation(index));
 				parserErrors.add(u);
 
 				// Retain definitions preceding a malformed declaration.
@@ -1213,7 +1232,7 @@ public:
 				UriLocation l;
 				l.fillLocation(*functionRoot);
 
-				l.charIndex = location.location - location.program;
+				l.charIndex = getOffset();
 				l.charIndex += functionRoot->charIndex;
 				l.line = -1;
 				l.col = -1;
@@ -1227,6 +1246,8 @@ public:
 					CallItem::Ptr fc(new CallItem());
 
 					fc->callScope = functionRoot->getInnerTree(l);
+					if (fc->callScope == nullptr)
+						continue;
 					fc->callSite = l;
 
 					auto functionId = objectExpression.fromLastOccurrenceOf(".", false, false);
@@ -1246,12 +1267,15 @@ public:
 						fc->object = toDiagnosticSymbol(fc->callScope, parentExpression, functionId);
 					}
 
-					while (!matchIf(JitTokens::closeParen))
+					while (!isEOF() && currentType != JitTokens::closeParen)
 					{
 						auto parameterExpression = skipToParameterBoundary();
 						fc->args.push_back(toDiagnosticSymbol(fc->callScope, parameterExpression, {}));
 					}
 
+					// An editor snapshot can end inside the argument list. Keep only complete calls.
+					if (!matchIf(JitTokens::closeParen))
+						break;
 					functionCalls.add(fc);
 				}
 			}
@@ -1341,11 +1365,13 @@ Diagnostics::Report::Ptr Diagnostics::createReport(const Source& s)
 	auto libraries = SnexObjectDatabase::parseIncludes(compiler, s.numChannels, s.code, false);
 	Types::SnexObjectDatabase::registerObjects(compiler, s.numChannels, libraries);
 
+	// Parser errors retain pointers into the preprocessed source until the catch block.
+	String code;
 	try
 	{
 		Preprocessor pp(s.code);
 		pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
-		auto code = pp.process();
+		code = pp.process();
 
 		Parser parser(compiler, s.code, code);
 		auto tree = parser.parseDefinitions();
@@ -1363,7 +1389,7 @@ Diagnostics::Report::Ptr Diagnostics::createReport(const Source& s)
 		auto ue = UriError::fail(e.errorMessage);
 		ue.fillLocation(s.baseLocation);
 		ue.line = e.location.calculateLineNumber();
-		ue.charIndex = e.location.location - e.location.program;
+		ue.charIndex = (int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location);
 		ue.col = e.location.calculateColNumber();
 		r->errors.add(ue);
 		r->status = Report::Status::Unprocessed;

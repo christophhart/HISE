@@ -83,6 +83,11 @@
 
 #include "hi_dev/UriLocation.cpp"
 
+#if HISE_NO_GUI_TOOLS && HISE_INCLUDE_DIAGNOSTIC_TOOLS
+#include "hi_markdown/MarkdownLink.cpp"
+#include "mcl_editor/code_editor/Autocomplete.cpp"
+#endif
+
 #if !HISE_NO_GUI_TOOLS
 
 

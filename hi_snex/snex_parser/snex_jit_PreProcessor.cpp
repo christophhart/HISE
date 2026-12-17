@@ -48,7 +48,8 @@ struct Preprocessor::TextBlock
 	{
 		if (e.location.program != program)
 		{
-			auto delta = (int)(e.location.location - e.location.program);
+			// CharPointer arithmetic advances by code points, but pointer subtraction counts storage units.
+			const int delta = (int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location);
 
 			e.location.location = originalLocation + (isPreprocessorDirective() ? String(blockType).length() : 0) + delta;
 			e.location.program = program;
@@ -69,7 +70,7 @@ struct Preprocessor::TextBlock
 
 	int getCharNumber() const
 	{
-		return originalLocation - program;
+		return (int)CharacterFunctions::lengthUpTo(program, originalLocation);
 	}
 
 	Range<int> getLineRange() const
@@ -130,7 +131,7 @@ struct Preprocessor::TextBlock
 
 	bool replace(String::CharPointerType startRep, String::CharPointerType endRep, const String& newText)
 	{
-		jassert(startRep - start < (int)length);
+		jassert(startRep < getEnd());
 
 		String newCode;
 
@@ -237,7 +238,7 @@ void Preprocessor::TextBlock::parseBlockStart()
 
 void Preprocessor::TextBlock::flush(String::CharPointerType location)
 {
-	length = location - start;
+	length = CharacterFunctions::lengthUpTo(start, location);
 	DEBUG_ONLY(debugString = toString().toStdString());
 
 	parseBlockStart();
@@ -252,7 +253,7 @@ String Preprocessor::TextBlock::subString(String::CharPointerType location) cons
 {
 	if (*location)
 	{
-		jassert((location - start) < (int)length);
+		jassert(location < getEnd());
 		auto end = start + (int)length;
 		return { location, end };
 	}
@@ -923,7 +924,7 @@ String Preprocessor::processWithResult(ExternalPreprocessorDefinition::List& def
 	}
 	catch (ParserHelpers::Error& e)
 	{
-		auto delta = e.location.location - e.location.program;
+		const int delta = (int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location);
 
 		r = Result::fail(String(delta) + ":" + e.errorMessage);
 		return {};

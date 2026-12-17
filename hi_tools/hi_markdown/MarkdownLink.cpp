@@ -279,12 +279,14 @@ juce::String MarkdownLink::getNameFromHeader() const
 {
 	String name;
 
+#if !HISE_NO_GUI_TOOLS
 	if (root.isDirectory())
 	{
 		auto header = getHeaderFromFile(root);
 
 		name = header.getFirstKeyword();
 	}
+#endif
 
 	if (name.isEmpty())
 		name = getPrettyFileName();
@@ -427,12 +429,14 @@ juce::String MarkdownLink::getExtraData() const noexcept
 	return extraString;
 }
 
+#if !HISE_NO_GUI_TOOLS
 hise::MarkdownHeader MarkdownLink::getHeaderFromFile(const File& rootDirectory ) const
 {
 	MarkdownParser p(toString(ContentHeader, rootDirectory));
 	p.parse();
 	return p.getHeader();
 }
+#endif
 
 void MarkdownLink::setType(Type t)
 {

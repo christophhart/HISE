@@ -63,7 +63,7 @@ struct Editor: public Component,
 
 	CompileCallback f;
 
-	mcl::TokenCollection::Ptr tokenCollection;
+	mcl::ThreadedTokenCollection::Ptr tokenCollection;
 	hise::GlobalHiseLookAndFeel laf;
 	
 	juce::CodeDocument jdoc;

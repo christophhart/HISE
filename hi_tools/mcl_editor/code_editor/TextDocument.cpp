@@ -2009,41 +2009,17 @@ AutocompleteTokenData TextDocument::createAutocompleteData(Point<int> lineAndCol
 {
 	AutocompleteTokenData data;
 
-	auto p = lineAndCol;
-	auto s = p;
-
-	navigate(s, mcl::TextDocument::Target::subword, mcl::TextDocument::Direction::backwardCol);
-	navigate(p, mcl::TextDocument::Target::subword, mcl::TextDocument::Direction::forwardCol);
-
-	auto lineStart = lineAndCol;
-	navigate(lineStart, mcl::TextDocument::Target::firstnonwhitespace, mcl::TextDocument::Direction::backwardCol);
-
-	auto lineContent = getSelectionContent({ lineStart, lineAndCol });
-
-	data.isCommentLine = lineContent.contains("//") || lineContent.startsWith("/*");
-
+	const auto context = CompletionContext::parse(doc.getLine(lineAndCol.x), lineAndCol.y);
+	data.isCommentLine = context.isComment;
 	if (data.isCommentLine)
-	{
 		return data;
-	}
-
-	data.autocompleteSelection = { s.x, s.y, p.x, p.y };
-	data.input = getSelectionContent(data.autocompleteSelection);
-
-	auto te = s;
-	auto ts = s;
-	
-	data.autocompletePosition = s;
-
-	navigate(ts, TextDocument::Target::cppToken, TextDocument::Direction::backwardCol);
-
-	Selection beforeToken = { ts.x, ts.y, te.x, te.y };
-
-	data.tokenBefore = getSelectionContent(beforeToken);
-	data.tokenBefore = data.tokenBefore.removeCharacters("!");
-
 
 	data.lineNumber = lineAndCol.x;
+	const auto range = context.replacementRange;
+	data.autocompleteSelection = { data.lineNumber, range.getStart(), data.lineNumber, range.getEnd() };
+	data.autocompletePosition = { data.lineNumber, range.getStart() };
+	data.input = context.input;
+	data.tokenBefore = context.previousExpression;
 	data.charIndex = CodeDocument::Position(doc, data.lineNumber, lineAndCol.y).getPosition();
 	return data;
 }

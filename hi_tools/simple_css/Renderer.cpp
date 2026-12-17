@@ -191,7 +191,7 @@ CSSRootComponent::CSSDebugger::CSSDebugger(CSSRootComponent& componentToDebug, b
 	setName("CSS Inspector");
 	addAndMakeVisible(editor);
 	        
-	editor.tokenCollection = new mcl::TokenCollection("CSS");
+	editor.tokenCollection = new mcl::ThreadedTokenCollection("CSS");
 	editor.tokenCollection->setUseBackgroundThread(false);
 	editor.setLanguageManager(new simple_css::LanguageManager(codeDoc));
 	

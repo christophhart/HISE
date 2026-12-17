@@ -39,7 +39,7 @@ class TextEditor : public juce::Component,
 				   public TooltipWithArea::Client,
 				   public SearchBoxComponent::Listener,
 				   public ComponentWithDocumentation,
-				   public TokenCollection::Listener,
+				   public ThreadedTokenCollection::Listener,
 				   public Timer
 {
 public:
@@ -107,7 +107,7 @@ public:
 		}
 	}
 
-	static void setNewTokenCollectionForAllChildren(Component* any, const Identifier& languageId, TokenCollection::Ptr newCollection);
+	static void setNewTokenCollectionForAllChildren(Component* any, const Identifier& languageId, ThreadedTokenCollection::Ptr newCollection);
 
 	void setReadOnly(bool shouldBeReadOnly);
 
@@ -230,7 +230,7 @@ public:
 	CodeEditorComponent::ColourScheme colourScheme;
 	juce::AffineTransform transform;
 
-	TokenCollection::Ptr tokenCollection;
+	ThreadedTokenCollection::Ptr tokenCollection;
 
 	void setTokenTooltipFunction(const TokenTooltipFunction& f);
 
