@@ -34,10 +34,10 @@ G1 and G4 are mandatory maintainer stops. Only the maintainer builds HISE and th
   - [X] Validate variadic arguments and generate ordered, conditional `setExternalData()` dispatch using native session services.
   - [X] Verify transitive allocation safety and nested owner construction and teardown in the interpreter, MIR and portable MIR.
   - [X] Verify native and SNEX producer and consumer parity for primitive and record elements.
-- [ ] A7. FFT wrapper integration (tests 7, 10)
-  - [ ] Forward child external data in native and SNEX FFT analysis mode without invoking player semantics.
-  - [ ] Verify spectral specs, reset order, frame origins and tail handling for aligned and unaligned sources.
-- [ ] **G3. Automated playground gate after A7.** Verify heap eligibility, library registration, template instantiation, FFT forwarding and transitive realtime safety. Run interpreter, MIR and portable MIR parity tests. Proceed to A8 without a HISE build once they pass.
+- [X] A7. FFT wrapper integration (tests 7, 10)
+  - [X] Forward child external data in native and SNEX FFT analysis mode without invoking player semantics.
+  - [X] Verify spectral specs, reset order, frame origins and tail handling for aligned and unaligned sources.
+- [X] **G3. Automated playground gate after A7.** Verify heap eligibility, library registration, template instantiation, FFT forwarding and transitive realtime safety. Run interpreter, MIR and portable MIR parity tests. Proceed to A8 without a HISE build once they pass.
 - [ ] A8. Realtime sample access (tests 6, 11)
   - [ ] Update native and SNEX mono and stereo sample layouts. Bind metadata during event selection and clear stale state on failure.
   - [ ] Verify lock coverage, contention and rebinding across invalidation and unload with no realtime allocation or destruction.

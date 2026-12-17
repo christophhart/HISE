@@ -427,7 +427,9 @@ template <Processor::ProcessingMode Mode> struct ParameterLayout
 
 	@see fft_detail::Processor, snex::Types::FFTInfo
 */
-template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> struct fft_base : public Engine
+template <class T, class Engine, fft_detail::Processor::ProcessingMode Mode> struct fft_base : public Engine,
+	public ForwardAnalysisSource<fft_base<T, Engine, Mode>, Mode == fft_detail::Processor::ProcessingMode::Analysis
+	                            && prototypes::check::setExternalData<T>::value>
 {
 	using ProcessingMode = fft_detail::Processor::ProcessingMode;
 	fft_base() : Engine(Mode) {}

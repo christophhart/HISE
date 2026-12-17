@@ -2175,6 +2175,132 @@ void SnexComplexTests::testAnalysisProcessor()
 #endif
 }
 
+struct AnalysisSpectralFixture
+{
+	SN_GET_SELF_AS_OBJECT(AnalysisSpectralFixture);
+	static constexpr int AnalysisIndex = 200;
+	static constexpr int ProcessingBufferSize = 600;
+	static constexpr int AnalysisTailSize = 2048;
+	static constexpr bool IsSegmented = false;
+	SNEX_ANALYSER_NODE(int);
+	Writer writer;
+	int length = 0;
+	int origin = 0;
+	int resets = 0;
+
+	void setExternalData(const ExternalData& ed, int index)
+	{
+		length = ed.numSamples;
+		writer.setExternalData(ed, index);
+		writer.getData().setSize(8);
+		if (index != 3 || writer.getData().size() != 8)
+			writer.fail();
+	}
+
+	void prepare(Types::PrepareSpecs ps)
+	{
+		if (length <= 0 || ps.blockSize != 1025 || ps.numChannels != 2 || ps.sampleRate != 44100.0)
+			writer.fail();
+	}
+
+	void reset() { ++resets; writer.flushAnalysis(); }
+	void setFFTInfo(const Types::FFTInfo& info) { origin = (int)info.inputPosition; }
+	void process(Types::ProcessDataDyn&)
+	{
+		writer.getCurrentElement() = origin;
+		writer.flushElements();
+	}
+};
+
+/** Setup: A default 2048-point analyser with a 512-sample hop and a one-window explicit tail.
+ *  Scenario: Run files ending on and between hops, in native C++ and both SNEX include orders.
+ *  Expected: File binding precedes spectral prepare, with exactly two resets and no implicit tail flush.
+ */
+void SnexComplexTests::testAnalysisFFT()
+{
+	if (!shouldRunTest("Analysis FFT"))
+		return;
+
+	const String code = R"(
+		struct Spectral
+		{
+			SNEX_NODE(Spectral);
+			static constexpr int AnalysisIndex = 200;
+			static constexpr int ProcessingBufferSize = 600;
+			static constexpr int AnalysisTailSize = 2048;
+			static constexpr bool IsSegmented = false;
+			SNEX_ANALYSER_NODE(int);
+			Writer writer;
+			int length = 0;
+			int origin = 0;
+			void setExternalData(const ExternalData& ed, int index)
+			{
+				length = ed.numSamples;
+				writer.setExternalData(ed, index);
+				writer.getData().setSize(8);
+				if (index != 3 || writer.getData().size() != 8) writer.fail();
+			}
+			void prepare(PrepareSpecs ps)
+			{
+				if (length <= 0 || ps.blockSize != 1025 || ps.numChannels != 2 || ps.sampleRate != 44100.0)
+					writer.fail();
+			}
+			void reset() { writer.flushAnalysis(); }
+			void setFFTInfo(const FFTInfo& info) { origin = (int)info.inputPosition; }
+			void process(ProcessDataDyn& d)
+			{
+				writer.getCurrentElement() = origin;
+				writer.flushElements();
+			}
+		};
+		sample_analysis::processor<wrap::fft_analyser<Spectral>> analyser;
+		void load(const ExternalData& ed) { analyser.setExternalData(ed, 3); }
+	)";
+	for (auto includes : { "#include <wrap>\n#include <sample_analysis>\n",
+	                       "#include <sample_analysis>\n#include <wrap>\n" })
+	{
+		jit::GlobalScope state;
+		jit::Compiler compiler(state);
+		const auto text = String(includes) + code;
+		auto selected = Types::SnexObjectDatabase::parseIncludes(compiler, 1, text, true);
+		Types::SnexObjectDatabase::registerObjects(compiler, 1, selected);
+		auto obj = compiler.compileJitObject(text);
+		expect((bool)obj, compiler.getCompileResult().getErrorMessage());
+		if (!obj)
+			return;
+
+		for (int length : { 1024, 1000 })
+		{
+			MultiChannelAudioBuffer source;
+			AudioSampleBuffer audio(1, length);
+			audio.clear();
+			source.loadBuffer(audio, 44100.0);
+			ExternalData ed(&source, 0);
+			SimpleReadWriteLock::ScopedWriteLock lock(source.getDataLock());
+			for (bool native : { true, false })
+			{
+				ed.clearAllAnalysisData();
+				if (native)
+				{
+					sample_analysis::processor<wrap::fft_analyser<AnalysisSpectralFixture>> p;
+					p.setExternalData(ed, 3);
+					expect(p.lastError == sample_analysis::Scope::None);
+					expectEquals(std::get<0>(p.objects).obj.resets, 2);
+				}
+				else
+					obj["load"].callVoid(&ed);
+
+				AnalysisSpectralFixture::Reader reader;
+				reader.setExternalData(ed, 3);
+				const auto positions = reader.getData();
+				expectEquals(positions.size(), (length + 2048) / 512);
+				for (int i = 0; i < positions.size(); ++i)
+					expectEquals(positions[i], -1536 + i * 512);
+			}
+		}
+	}
+}
+
 void SnexComplexTests::testHeapElements()
 {
 	/** Setup: A padded numerical record, a nested fixed array and a SIMD-aligned element.

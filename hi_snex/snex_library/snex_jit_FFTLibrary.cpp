@@ -213,6 +213,26 @@ static bool hasCallback(StructType* st, const char* name)
 	return fc->hasFunction(fc->getClassName().getChildId(name));
 }
 
+static void addSourceForwarding(Compiler& c, TemplateClassBuilder& wrapper)
+{
+	auto proto = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::SetExternalDataFunction, 2);
+	wrapper.addFunction([proto](StructType* st)
+	{
+		if (!hasCallback(st, "setExternalData"))
+			return FunctionData();
+
+		auto f = proto;
+		f.id = st->id.getChildId("setExternalData");
+		f.inliner = Inliner::createHighLevelInliner(f.id, [](InlineData* b)
+		{
+			cppgen::Base code;
+			code << "this->obj.setExternalData(data, index);";
+			return SyntaxTreeInlineParser(b, { "data", "index" }, code).flush();
+		});
+		return f;
+	});
+}
+
 static void addChildPrepare(StructType* st, cppgen::Base& code, bool reset)
 {
 	if (hasCallback(st, "prepare"))
@@ -409,6 +429,8 @@ template <Mode M> static void registerWrapper(Compiler& c, int numChannels, cons
 		addCallback(ScriptnodeCallbacks::SetExternalDataFunction, numChannels);
 		addCallback(ScriptnodeCallbacks::HandleEventFunction, numChannels);
 	}
+	if constexpr (M == Mode::Analysis)
+		addSourceForwarding(c, fft);
 	addCallback(ScriptnodeCallbacks::PrepareFunction, numChannels);
 	addCallback(ScriptnodeCallbacks::ResetFunction, numChannels);
 	addCallback(ScriptnodeCallbacks::ProcessFunction, -1);

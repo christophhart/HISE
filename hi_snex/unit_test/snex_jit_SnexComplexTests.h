@@ -58,6 +58,7 @@ public:
 		testHeapElements();
 		testAnalysisHelpers();
 		testAnalysisProcessor();
+		testAnalysisFFT();
 		testHeapPortable();
 		profileHeapAccess();
 		testMirRuntimeCallback();
@@ -136,6 +137,7 @@ public:
 	void testHeapElements();
 	void testAnalysisHelpers();
 	void testAnalysisProcessor();
+	void testAnalysisFFT();
 	/** Compare heap operations across native, interpreter, MIR and reloaded portable objects. */
 	void testHeapPortable();
 	/** Opt-in steady-state owner versus borrowed view timing. */

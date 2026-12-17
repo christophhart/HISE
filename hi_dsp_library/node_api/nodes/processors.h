@@ -1246,7 +1246,20 @@ template <class T> struct no_midi
 };
 
 
-template <class T, typename FixBlockClass> struct fix_blockx
+/** Forward source binding only when a child implements it. Do not advertise a new callback on other wrappers. */
+template <class Wrapper, bool Enabled> struct ForwardAnalysisSource {};
+
+template <class Wrapper> struct ForwardAnalysisSource<Wrapper, true>
+{
+	/** Bind the original file before the wrapper changes the child's prepare dimensions. */
+	void setExternalData(const ExternalData& ed, int index)
+	{
+		static_cast<Wrapper*>(this)->obj.setExternalData(ed, index);
+	}
+};
+
+template <class T, typename FixBlockClass> struct fix_blockx :
+	public ForwardAnalysisSource<fix_blockx<T, FixBlockClass>, prototypes::check::setExternalData<T>::value>
 {
 	SN_OPAQUE_WRAPPER(fix_blockx, T);
 

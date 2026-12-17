@@ -967,6 +967,7 @@ Result WrapLibraryBuilder::registerTypes()
 	os.flush();
 
 	WrapBuilder fb(c, "fix_block", "BlockSize", numChannels, WrapBuilder::ForwardToObj);
+	jit::fft_binding::addSourceForwarding(c, fb);
 	fb.mapToExternalTemplateFunction(ScriptnodeCallbacks::PrepareFunction, {}, Callbacks::fix_block::prepare);
 	fb.mapToExternalTemplateFunction(ScriptnodeCallbacks::ProcessFunction, {}, Callbacks::fix_block::process);
 	fb.flush();
