@@ -162,6 +162,10 @@ void Operations::ComplexTypeDefinition::process(BaseCompiler* compiler, BaseScop
 			jassertfalse;
 		}
 
+		if (!type.isRef() && initValues != nullptr && type.containsHeapStorage())
+			location.throwError("Cannot use an explicit initialiser for owning heap storage. "
+			                    "Declare a persistent member and initialise its contents during setup");
+
 		if (!type.isRef() && getSubExpr(0) != nullptr && type.containsOpaqueStorage())
 			location.throwError("Cannot copy-initialise " + type.toString()
 			                    + ": contains native storage. Use a reference instead");

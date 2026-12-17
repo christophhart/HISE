@@ -676,6 +676,9 @@ void Operations::Loop::process(BaseCompiler* compiler, BaseScope* scope)
 		}
 
 
+		if (!iterator.isReference() && iterator.typeInfo.containsHeapStorage())
+			location.throwError("Cannot iterate over owning heap storage by value. Use auto& instead");
+
 		compiler->namespaceHandler.setTypeInfo(iterator.id, NamespaceHandler::Variable, iterator.typeInfo);
 
 		getLoopBlock()->process(compiler, scope);

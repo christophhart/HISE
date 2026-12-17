@@ -1428,6 +1428,156 @@ void SnexComplexTests::testHeapTypes()
 	}
 }
 
+void SnexComplexTests::testHeapOwnership()
+{
+	/** Setup: Independent and nested heaps with ordinary nonzero neighbouring defaults.
+	 *  Scenario: Inspect final backend storage, mutate a heap, then release the compiled object.
+	 *  Expected: Each descriptor is constructed empty, references work and mixed defaults survive.
+	 */
+	if (!shouldRunTest("Heap ownership"))
+		return;
+
+	using Storage = Types::HeapStorage;
+	const String code = R"(
+		struct Inner { heap<int> indices; int count = 42; };
+		struct Outer { double gain = 0.5; Inner inner; heap<double> values; };
+		heap<float> samples;
+		Outer workspace;
+		int inspect(heap<float>& h) { return workspace.inner.count + (int)(workspace.gain * 2.0); }
+		int test() { auto& ref = samples; return inspect(ref); }
+	)";
+
+	for (int i = 0; i < 3; ++i)
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		auto object = compiler.compileJitObject(code);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!object)
+			break;
+
+		auto inner = dynamic_cast<StructType*>(compiler.getComplexType(NamespacedIdentifier("Inner")).get());
+		auto outer = dynamic_cast<StructType*>(compiler.getComplexType(NamespacedIdentifier("Outer")).get());
+		auto base = object.getVariablePtr<char>("workspace");
+		auto samples = object.getVariablePtr<Storage>("samples");
+		if (inner == nullptr || outer == nullptr || base == nullptr || samples == nullptr)
+		{
+			expect(false, "Missing heap storage or enclosing type");
+			break;
+		}
+
+		auto nested = base + outer->getMemberOffset("inner") + inner->getMemberOffset("indices");
+		auto values = base + outer->getMemberOffset("values");
+		for (auto owner : { samples, reinterpret_cast<Storage*>(nested), reinterpret_cast<Storage*>(values) })
+		{
+			int tag = 0;
+			memcpy(&tag, owner, sizeof(tag));
+			expect(tag == (int)Types::ID::Block, "Expected placement construction in final root storage");
+			if (tag == (int)Types::ID::Block)
+			{
+				expect(owner->size_ == 0 && owner->data.get() == nullptr);
+				const size_t stride = owner == reinterpret_cast<Storage*>(values) ? sizeof(double) : sizeof(int);
+				expect(owner->trySetSize(7, stride, stride));
+			}
+		}
+		expectEquals(object["test"].call<int>(), 43);
+	}
+
+	/** Setup: One instance shared by interpreter and MIR, with two persistent owners in a span.
+	 *  Scenario: Allocate through one address, release the caller's MIR handle and inspect the other.
+	 *  Expected: Both views share the same live root. Releasing the borrower releases the final owner.
+	 */
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		auto objects = compiler.compileJitAndInterpreter("span<heap<int>, 2> banks; int test() { return 1; }");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (objects.first && objects.second)
+		{
+			auto banks = objects.second.getVariablePtr<char>("banks");
+			expect(banks != nullptr && banks == objects.first.getVariablePtr<char>("banks"));
+			if (banks != nullptr)
+			{
+				auto owner = reinterpret_cast<Storage*>(banks + sizeof(Storage));
+				expect(owner->unused == (int)Types::ID::Block && owner->trySetSize(8, 4, 4));
+				objects.second = {};
+				expect(owner->size_ == 8 && owner->data.get() != nullptr);
+			}
+		}
+	}
+
+	/** Setup: Use aligned backend storage for a heap followed by a deliberately invalid root extent.
+	 *  Scenario: Allocate in the first hook, fail the second placement, then retry with a valid extent.
+	 *  Expected: Failure destroys the first owner before returning and leaves no stale live roots.
+	 */
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		auto object = compiler.compileJitObject("span<int, 8> backing; int test() { return 1; }");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (object)
+		{
+			FunctionCollectionBase::NativeRoot first;
+			first.id = Identifier("backing");
+			first.size = sizeof(Storage);
+			first.construct = [](void* p)
+			{
+				auto owner = new (p) Storage();
+				owner->trySetSize(4, 4, 4);
+			};
+			first.destruct = [](void* p)
+			{
+				static_cast<Storage*>(p)->~Storage();
+				new (p) int(12345);
+			};
+			auto invalid = first;
+			invalid.offset = 32;
+			auto collection = object.getFunctionCollection();
+			auto failed = collection->initialiseNativeRoots({ first, invalid });
+			expect(failed.failed() && failed.getErrorMessage().contains("Invalid storage"));
+			auto marker = object.getVariablePtr<int>("backing");
+			expect(marker != nullptr && *marker == 12345);
+			if (failed.failed())
+				expect(collection->initialiseNativeRoots({ first }).wasOk());
+		}
+	}
+
+	/** Setup: A primitive owner and a struct containing one.
+	 *  Scenario: Attempt locals, copies and by-value transfers.
+	 *  Expected: Reject before backend lowering and explain why owners cannot have local lifetime.
+	 */
+	const String declarations = "struct Box { heap<float> buffer; }; Box a; Box b; heap<int> x; heap<int> y; ";
+	struct Invalid { String statement, diagnostic; };
+	const Invalid cases[] =
+	{
+		{ "void setup() { heap<float> local; }", "persistent" },
+		{ "void setup() { Box local; }", "persistent" },
+		{ "void setup() { auto copy = a; }", "persistent" },
+		{ "void setup() { auto copy = x; }", "persistent" },
+		{ "void setup() { x = y; }", "Cannot copy" },
+		{ "void setup() { a = b; }", "Cannot copy" },
+		{ "void take(Box copy) {}", "Cannot pass" },
+		{ "void take(heap<float> copy) {}", "Cannot pass" },
+		{ "Box give() { return a; }", "Cannot return" },
+		{ "heap<int> give() { return x; }", "Cannot return" },
+		{ "heap<int> copy = x;", "Cannot copy" },
+		{ "auto give() { return x; }", "Cannot return" },
+		{ "void setup() { heap<int>& ref = x; ref = y; }", "Cannot copy" },
+		{ "void setup() { x.heap(); }", "lifetime" },
+		{ "heap<int> z = { 1, 2 };", "initialiser" },
+		{ "span<heap<int>, 2> banks; void setup() { for (auto v: banks) {} }", "by value" }
+	};
+
+	for (const auto& test : cases)
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		auto object = compiler.compileJitObject(declarations + test.statement);
+		auto error = compiler.getCompileResult().getErrorMessage();
+		expect(!object && error.contains(test.diagnostic), test.statement + ": " + error);
+	}
+}
+
 void SnexComplexTests::testRealtimeBinding()
 {
 	/** Setup: A shared restricted helper and an FFT child whose process method calls it.

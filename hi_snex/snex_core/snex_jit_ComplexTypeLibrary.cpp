@@ -564,9 +564,19 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 {
 	auto dynOperators = new FunctionClass(NamespacedIdentifier(getContainerName()));
 
-	// An owner must never expose descriptor rebinding through dyn::referTo().
+	// These hooks run in final backend storage, not in the serialised initialiser bytes.
 	if (ownsStorage())
+	{
+		using Owner = Types::HeapStorage;
+		auto& ctor = dynOperators->createSpecialFunction(FunctionClass::Constructor);
+		ctor.returnType = TypeInfo(Types::ID::Void);
+		ctor.function = (void*)+[](void* address) { new (address) Owner(); };
+
+		auto& dtor = dynOperators->createSpecialFunction(FunctionClass::Destructor);
+		dtor.returnType = TypeInfo(Types::ID::Void);
+		dtor.function = (void*)+[](void* address) { static_cast<Owner*>(address)->~Owner(); };
 		return dynOperators;
+	}
 
 	auto assignFunction = new FunctionData();
 	assignFunction->id = dynOperators->getClassName().getChildId("referTo");
@@ -1042,6 +1052,19 @@ snex::InitialiserList::Ptr DynType::makeDefaultInitialiserList() const
 
 juce::Result DynType::initialise(InitData d)
 {
+	if (ownsStorage())
+	{
+		if (d.asmPtr != nullptr)
+			return Result::fail("Heap storage cannot be constructed on the stack");
+
+		if (d.callConstructor)
+			new (d.dataPointer) Types::HeapStorage();
+		else
+			memset(d.dataPointer, 0, getRequiredByteSize());
+
+		return Result::ok();
+	}
+
 	if (d.asmPtr == nullptr)
 	{
 		VariableStorage ptr;
@@ -1281,6 +1304,9 @@ juce::Result StructType::initialise(InitData d)
 
 bool StructType::visitOpaqueMembers(const TypeInfo& type, const OpaqueVisitor& visit, size_t offset)
 {
+	if (auto dyn = type.getTypedIfComplexType<DynType>())
+		return dyn->ownsStorage() && visit(*dyn, offset);
+
 	if (auto st = type.getTypedIfComplexType<StructType>())
 	{
 		if (st->externalyDefinedSize != 0)

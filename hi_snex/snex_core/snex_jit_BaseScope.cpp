@@ -362,7 +362,7 @@ static Result collectNativeRoots(Array<FunctionCollectionBase::NativeRoot>& root
                                  const TypeInfo& type)
 {
 	auto result = Result::ok();
-	StructType::visitOpaqueMembers(type, [&](StructType& st, size_t offset)
+	StructType::visitOpaqueMembers(type, [&](ComplexType& st, size_t offset)
 	{
 		FunctionClass::Ptr fc = st.getFunctionClass();
 		auto ctor = fc->getSpecialFunction(FunctionClass::Constructor);

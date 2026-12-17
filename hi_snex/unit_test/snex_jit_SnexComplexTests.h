@@ -52,6 +52,7 @@ public:
 		testRealtimeBinding();
 		testHeapStorage();
 		testHeapTypes();
+		testHeapOwnership();
 		testMirRuntimeCallback();
 		testMirBlockReturn();
 		testGeneratedChannelWrappers();
@@ -118,6 +119,8 @@ public:
 	void testHeapStorage();
 	/** Check distinct owning and borrowed template identities and the shared descriptor layout. */
 	void testHeapTypes();
+	/** Check persistent owner lifetimes and rejection of unsafe heap declarations and copies. */
+	void testHeapOwnership();
 	void testMirRuntimeCallback();
 	void testMirBlockReturn();
 	void testGeneratedChannelWrappers();

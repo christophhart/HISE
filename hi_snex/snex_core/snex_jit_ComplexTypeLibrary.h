@@ -211,10 +211,8 @@ struct DynType : public ArrayTypeBase
 		return true;
 	}
 
-	bool hasDestructor() override
-	{
-		return false;
-	}
+	bool hasConstructor() override { return ownsStorage(); }
+	bool hasDestructor() override { return ownsStorage(); }
 
     ValueTree createDataLayout() const override
     {
@@ -562,7 +560,7 @@ struct StructType : public ComplexType,
 	}
 
 	/** Visit opaque storage in declaration order. Return true to stop at the current leaf. */
-	using OpaqueVisitor = std::function<bool(StructType&, size_t)>;
+	using OpaqueVisitor = std::function<bool(ComplexType&, size_t)>;
 	static bool visitOpaqueMembers(const TypeInfo& type, const OpaqueVisitor& visit, size_t offset = 0);
 
 	void setSizeFromObjectSize(size_t size)

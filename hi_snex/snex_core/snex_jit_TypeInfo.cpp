@@ -294,7 +294,15 @@ bool TypeInfo::isComplexType() const
 
 bool TypeInfo::containsOpaqueStorage() const
 {
-	return isComplexType() && StructType::visitOpaqueMembers(*this, [](StructType&, size_t) { return true; });
+	return isComplexType() && StructType::visitOpaqueMembers(*this, [](ComplexType&, size_t) { return true; });
+}
+
+bool TypeInfo::containsHeapStorage() const
+{
+	return isComplexType() && StructType::visitOpaqueMembers(*this, [](ComplexType& leaf, size_t)
+	{
+		return dynamic_cast<DynType*>(&leaf) != nullptr;
+	});
 }
 
 int TypeInfo::getRequiredByteSizeNonZero() const
