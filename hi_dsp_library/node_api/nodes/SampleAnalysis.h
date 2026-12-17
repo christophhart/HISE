@@ -511,6 +511,12 @@ template <class... Analysers> struct processor
 	static_assert(sizeof...(Analysers) != 0, "An analysis processor needs at least one analyser");
 	static_assert(((Contract<Analysers>::tail >= 0 && Contract<Analysers>::policy >= 0) && ...));
 
+	/** Configure the zero-based analyser or its wrapper before calling setExternalData(). */
+	template <int C> auto& get() noexcept
+	{
+		return std::get<C>(objects);
+	}
+
 	/** Run synchronously on the loading thread. A cache hit skips all child callbacks. */
 	void setExternalData(const ExternalData& ed, int index)
 	{

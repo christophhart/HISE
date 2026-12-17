@@ -296,6 +296,7 @@ struct SampleAnalysisHelpers
 		using Helpers = TemplateClassBuilder::VariadicHelpers;
 		TemplateClassBuilder builder(c, parent.getChildId("processor"));
 		builder.addVariadicTypeTemplateParameter("Analysers");
+		builder.addFunction(Helpers::getFunction);
 		builder.addInitFunction([](const Data& d, StructType* st)
 		{
 			if (d.tp.isEmpty())

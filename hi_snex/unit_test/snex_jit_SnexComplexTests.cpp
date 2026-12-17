@@ -2205,7 +2205,7 @@ struct AnalysisSpectralFixture
 	SN_GET_SELF_AS_OBJECT(AnalysisSpectralFixture);
 	static constexpr int AnalysisIndex = 200;
 	static constexpr int ProcessingBufferSize = 600;
-	static constexpr int AnalysisTailSize = 2048;
+	static constexpr int AnalysisTailSize = 1024;
 	static constexpr bool IsSegmented = false;
 	SNEX_ANALYSER_NODE(int);
 	Writer writer;
@@ -2224,7 +2224,7 @@ struct AnalysisSpectralFixture
 
 	void prepare(Types::PrepareSpecs ps)
 	{
-		if (length <= 0 || ps.blockSize != 1025 || ps.numChannels != 2 || ps.sampleRate != 44100.0)
+		if (length <= 0 || ps.blockSize != 513 || ps.numChannels != 2 || ps.sampleRate != 44100.0)
 			writer.fail();
 	}
 
@@ -2237,7 +2237,7 @@ struct AnalysisSpectralFixture
 	}
 };
 
-/** Setup: A default 2048-point analyser with a 512-sample hop and a one-window explicit tail.
+/** Setup: Configure a 1024-point FFT through get<0>(), with a 256-sample hop and a one-window explicit tail.
  *  Scenario: Run files ending on and between hops, in native C++ and both SNEX include orders.
  *  Expected: File binding precedes spectral prepare, with exactly two resets and no implicit tail flush.
  */
@@ -2252,7 +2252,7 @@ void SnexComplexTests::testAnalysisFFT()
 			SNEX_NODE(Spectral);
 			static constexpr int AnalysisIndex = 200;
 			static constexpr int ProcessingBufferSize = 600;
-			static constexpr int AnalysisTailSize = 2048;
+			static constexpr int AnalysisTailSize = 1024;
 			static constexpr bool IsSegmented = false;
 			SNEX_ANALYSER_NODE(int);
 			Writer writer;
@@ -2267,7 +2267,7 @@ void SnexComplexTests::testAnalysisFFT()
 			}
 			void prepare(PrepareSpecs ps)
 			{
-				if (length <= 0 || ps.blockSize != 1025 || ps.numChannels != 2 || ps.sampleRate != 44100.0)
+				if (length <= 0 || ps.blockSize != 513 || ps.numChannels != 2 || ps.sampleRate != 44100.0)
 					writer.fail();
 			}
 			void reset() { writer.flushAnalysis(); }
@@ -2278,8 +2278,13 @@ void SnexComplexTests::testAnalysisFFT()
 				writer.flushElements();
 			}
 		};
-		sample_analysis::processor<wrap::fft_analyser<Spectral>> analyser;
-		void load(const ExternalData& ed) { analyser.setExternalData(ed, 3); }
+		using FFT = wrap::fft_analyser<Spectral>;
+		sample_analysis::processor<FFT> analyser;
+		void load(const ExternalData& ed)
+		{
+			analyser.get<0>().setFFTSize(FFT::FFTSize::S1024);
+			analyser.setExternalData(ed, 3);
+		}
 	)";
 	for (auto includes : { "#include <wrap>\n#include <sample_analysis>\n",
 	                       "#include <sample_analysis>\n#include <wrap>\n" })
@@ -2307,10 +2312,12 @@ void SnexComplexTests::testAnalysisFFT()
 				ed.clearAllAnalysisData();
 				if (native)
 				{
-					sample_analysis::processor<wrap::fft_analyser<AnalysisSpectralFixture>> p;
+					using FFT = wrap::fft_analyser<AnalysisSpectralFixture>;
+					sample_analysis::processor<FFT> p;
+					p.get<0>().setFFTSize(FFT::FFTSize::S1024);
 					p.setExternalData(ed, 3);
 					expect(p.lastError == sample_analysis::Scope::None);
-					expectEquals(std::get<0>(p.objects).obj.resets, 2);
+					expectEquals(p.get<0>().obj.resets, 2);
 				}
 				else
 					obj["load"].callVoid(&ed);
@@ -2318,9 +2325,9 @@ void SnexComplexTests::testAnalysisFFT()
 				AnalysisSpectralFixture::Reader reader;
 				reader.setExternalData(ed, 3);
 				const auto positions = reader.getData();
-				expectEquals(positions.size(), (length + 2048) / 512);
+				expectEquals(positions.size(), (length + 1024) / 256);
 				for (int i = 0; i < positions.size(); ++i)
-					expectEquals(positions[i], -1536 + i * 512);
+					expectEquals(positions[i], -768 + i * 256);
 			}
 		}
 	}

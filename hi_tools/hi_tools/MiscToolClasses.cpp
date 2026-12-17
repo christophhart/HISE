@@ -2693,6 +2693,18 @@ void FFTHelpers::applyWindow(WindowType t, float* data, int s, bool normalise)
     case Hann:
         DspWindowType(s, DspWindowType::hann, normalise).multiplyWithWindowingTable(data, s);
         break;
+	case PeriodicHann:
+	{
+		if (s <= 1)
+			break;
+
+		// The periodic window sums to N/2. Match JUCE's unity DC gain when normalising.
+		const double step = MathConstants<double>::twoPi / s;
+		const double gain = normalise ? 1.0 : 0.5;
+		for (int i = 0; i < s; ++i)
+			data[i] *= (float)(gain * (1.0 - std::cos(step * i)));
+		break;
+	}
     case Kaiser:
         DspWindowType(s, DspWindowType::kaiser, normalise, 15.0f).multiplyWithWindowingTable(data, s);
         break;
@@ -2711,7 +2723,7 @@ void FFTHelpers::applyWindow(WindowType t, float* data, int s, bool normalise)
 
 Array<FFTHelpers::WindowType> FFTHelpers::getAvailableWindowTypes()
 {
-	return { Rectangle, Triangle, Hamming, Hann, BlackmanHarris, Kaiser, FlatTop };
+	return { Rectangle, Triangle, Hamming, Hann, BlackmanHarris, Kaiser, FlatTop, PeriodicHann };
 }
 
 String FFTHelpers::getWindowType(WindowType w)
@@ -2721,6 +2733,7 @@ String FFTHelpers::getWindowType(WindowType w)
 	case Rectangle: return "Rectangle";
 	case Hamming: return "Hamming";
 	case Hann: return "Hann";
+	case PeriodicHann: return "Periodic Hann";
 	case BlackmanHarris: return "Blackman Harris";
 	case Triangle: return "Triangle";
 	case FlatTop: return "FlatTop";

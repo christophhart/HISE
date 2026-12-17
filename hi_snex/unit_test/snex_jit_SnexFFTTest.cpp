@@ -602,6 +602,7 @@ void SnexFFTTest::testSnexFFTModes()
 		{
 			meter.setParameter<Analysis::Parameters::FFTSize>(Analysis::FFTSize::S64);
 			meter.setOverlap(0.0);
+			meter.setWindowType(Analysis::WindowType::PeriodicHann);
 			meter.setParameter<4>(2.0);
 			meter.prepare(ps);
 			osc.setParameter<Synth::Parameters::FFTSize>(Synth::FFTSize::S64);
@@ -669,6 +670,28 @@ void SnexFFTTest::testSnexFFTModes()
 		expect(std::all_of(samples.begin(), samples.end(), [](float x) { return x == 0.375f; }));
 		if (total >= 64)
 			expectWithinAbsoluteError(obj["level"].call<float>(), 0.75f, 1.0e-5f);
+	}
+
+	/** Setup: A 64-point periodic Hann analyser with no overlap and a meter gain of two.
+	 *  Scenario: Finish the partial frame, then sweep a unit impulse across every window position.
+	 *  Expected: The DC response follows sin^2(pi*i/N), including a nonzero last sample.
+	 */
+	using Window = hise::FFTHelpers::WindowType;
+	static_assert(Window::Hann == 3 && Window::FlatTop == 6 && Window::PeriodicHann == 7);
+	samples.fill(0.0f);
+	Types::ProcessData<1> padding(&ptr, 64 - total % 64);
+	obj["analyse"].call<int>(&padding);
+	for (int i = 0; i < 64; ++i)
+	{
+		samples.fill(0.0f);
+		samples[i] = 1.0f;
+		Types::ProcessData<1> impulse(&ptr, 64);
+		obj["analyse"].call<int>(&impulse);
+		const auto sine = std::sin(juce::MathConstants<double>::pi * i / 64.0);
+		const float expected = (float)(sine * sine);
+		expectWithinAbsoluteError(obj["level"].call<float>(), expected / 16.0f, 1.0e-6f);
+		hise::FFTHelpers::applyWindow(Window::PeriodicHann, ptr, 64, true);
+		expectWithinAbsoluteError(samples[i], 2.0f * expected, 1.0e-6f);
 	}
 
 	for (int run = 0; run < 2; ++run)
@@ -2626,7 +2649,10 @@ void SnexFFTTest::testReconfiguration()
 		p.init();
 	expectEquals(probe.prepares, 1);
 	expectEquals(probe.specs.blockSize, 1025);
-	expectEquals(list[1].getParameterNames().toStringArray().size(), 7);
+	const auto windows = list[1].getParameterNames().toStringArray();
+	expectEquals(windows.size(), 8);
+	expectEquals(windows[3], String("Hann"));
+	expectEquals(windows[7], String("Periodic Hann"));
 	expectEquals(list[3].getParameterNames().toStringArray().size(), 4);
 	list.getReference(0).callback.call(1);
 	expectEquals(node.getLatency(), 64);

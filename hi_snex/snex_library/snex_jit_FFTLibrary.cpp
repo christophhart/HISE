@@ -154,6 +154,7 @@ template <Mode M> static void registerEnums(NamespaceHandler& nh, const Namespac
 {
 	using P = typename scriptnode::wrap::fft_detail::ParameterLayout<M>::Parameters;
 	using Size = State::FFTSize;
+	using Window = State::WindowType;
 	NamespaceHandler::ScopedNamespaceSetter parent(nh, wrapper);
 	auto addEnum = [&](Identifier name, std::initializer_list<std::pair<Identifier, int>> values)
 	{
@@ -191,6 +192,10 @@ template <Mode M> static void registerEnums(NamespaceHandler& nh, const Namespac
 		}
 		add("OutputHopSize", P::OutputHopSize);
 	}
+	addEnum("WindowType", { { "Rectangle", (int)Window::Rectangle }, { "Triangle", (int)Window::Triangle },
+	                        { "Hamming", (int)Window::Hamming }, { "Hann", (int)Window::Hann },
+	                        { "BlackmanHarris", (int)Window::BlackmanHarris }, { "Kaiser", (int)Window::Kaiser },
+	                        { "FlatTop", (int)Window::FlatTop }, { "PeriodicHann", (int)Window::PeriodicHann } });
 	addEnum("FFTSize", { { "S32", (int)Size::S32 }, { "S64", (int)Size::S64 }, { "S128", (int)Size::S128 },
 	                     { "S256", (int)Size::S256 }, { "S512", (int)Size::S512 }, { "S1024", (int)Size::S1024 },
 	                     { "S2048", (int)Size::S2048 }, { "S4096", (int)Size::S4096 },
@@ -338,6 +343,7 @@ template <Mode M> static void registerWrapper(Compiler& c, int numChannels, cons
 	for (auto name : setters)
 		addControl(name, true);
 	addControl("setFFTSize", true, true, ID::Integer);
+	addControl("setWindowType", true, true, ID::Integer);
 	constexpr int count = scriptnode::wrap::fft_detail::ParameterLayout<M>::childOffset;
 	for (int i = 0; i < count - (int)std::size(setters); ++i)
 		addControl(transportSetter<M>(i), true, false);

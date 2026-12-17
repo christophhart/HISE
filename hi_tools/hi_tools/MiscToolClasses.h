@@ -2473,6 +2473,7 @@ struct FFTHelpers
         BlackmanHarris,
 		Kaiser,
         FlatTop,
+		PeriodicHann, // STFT window with period N; Hann retains its symmetric N-1 denominator.
         numWindowType
     };
     

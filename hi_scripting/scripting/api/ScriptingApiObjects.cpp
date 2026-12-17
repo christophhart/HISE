@@ -8817,6 +8817,7 @@ ScriptingObjects::ScriptFFT::ScriptFFT(ProcessorWithScriptingContent* p) :
 	addConstant("BlackmanHarris", WindowType::BlackmanHarris);
 	addConstant("Kaiser", WindowType::Kaiser);
 	addConstant("FlatTop", WindowType::FlatTop);
+	addConstant("PeriodicHann", WindowType::PeriodicHann);
 
 	ADD_API_METHOD_1(setWindowType);
 	ADD_API_METHOD_2(prepare);
