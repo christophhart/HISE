@@ -38,9 +38,9 @@ G1 and G4 are mandatory maintainer stops. Only the maintainer builds HISE and th
   - [X] Forward child external data in native and SNEX FFT analysis mode without invoking player semantics.
   - [X] Verify spectral specs, reset order, frame origins and tail handling for aligned and unaligned sources.
 - [X] **G3. Automated playground gate after A7.** Verify heap eligibility, library registration, template instantiation, FFT forwarding and transitive realtime safety. Run interpreter, MIR and portable MIR parity tests. Proceed to A8 without a HISE build once they pass.
-- [ ] A8. Realtime sample access (tests 6, 11)
-  - [ ] Update native and SNEX mono and stereo sample layouts. Bind metadata during event selection and clear stale state on failure.
-  - [ ] Verify lock coverage, contention and rebinding across invalidation and unload with no realtime allocation or destruction.
+- [X] A8. Realtime sample access (tests 6, 11)
+  - [X] Update native and SNEX mono and stereo sample layouts. Bind metadata during event selection and clear stale state on failure.
+  - [X] Verify lock contention and rebinding across invalidation in the playground. Check live host unload and audio-thread allocation instrumentation at G4.
 - [ ] A9. Persistence stream boundary (test 8)
   - [ ] Write only persistent entries and validate restored entries before publication. Test policy filtering and corrupt input.
   - [ ] Verify invalidation cannot resurrect stale entries on restore. Leave filesystem caching and embedded export integration for follow-up.

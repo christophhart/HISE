@@ -341,6 +341,51 @@ struct AnalysisStorageTests : public juce::UnitTest
 		expect(processor.lastError == Scope::None && dependency.callbacks == 4 && sibling.callbacks == 3);
 		expect(sibling.rates == Array<double>({ 44100.0, 48000.0, 96000.0 }));
 
+		beginTest("One event selects audio and multiple borrowed readers, including misses and contention");
+		for (auto& zone : zones)
+		{
+			zone.rrGroup = 1;
+			zone.keyRange = { 60, 61 };
+			zone.veloRange = { 0, 128 };
+			zone.root = 60;
+		}
+		zones.getReference(3).keyRange = { 61, 62 };
+		const HiseEvent hit(HiseEvent::Type::NoteOn, 61, 127);
+		const HiseEvent miss(HiseEvent::Type::NoteOn, 62, 127);
+		snex::StereoSample sample;
+		Consumer::Reader length;
+		Measure<6, Buffer::Resident>::Reader other;
+		{
+			scriptnode::DataTryReadLock read(xyz);
+			expect((bool)read && xyz.getStereoSample(sample, hit));
+			length.referTo(sample);
+			other.referTo(sample);
+			expect(length.isValid() && other.isValid());
+			expect(length.getData().size() == 1 && length.getData()[0] == 8);
+			expect(sample.analysisData == zones.getReference(3).data->getAnalysisData());
+			expect(!xyz.getStereoSample(sample, miss));
+			length.referTo(sample);
+			expect(!length.isValid() && sample.isEmpty() && sample.analysisData == nullptr);
+		}
+		{
+			SimpleReadWriteLock::ScopedWriteLock lock(buffer.getDataLock());
+			Buffer::AnalysisScope selected;
+			expect(buffer.beginAnalysis(selected, zones.getReference(3).data.get()));
+			buffer.clearAnalysisData(5);
+			selected.close();
+			bool blocked = false;
+			std::thread contender([&]() { blocked = !xyz.getStereoSample(sample, hit); });
+			contender.join();
+			expect(blocked && sample.isEmpty() && sample.analysisData == nullptr);
+		}
+		{
+			scriptnode::DataTryReadLock read(xyz);
+			expect((bool)read && xyz.getStereoSample(sample, hit));
+			length.referTo(sample);
+			other.referTo(sample);
+			expect(!length.isValid() && other.isValid() && !sample.isEmpty());
+		}
+
 		beginTest("Audio replacement invalidates the previous cache");
 		AudioSampleBuffer audio(1, 8);
 		audio.clear();

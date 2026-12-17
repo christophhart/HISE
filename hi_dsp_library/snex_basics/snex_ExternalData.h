@@ -312,6 +312,20 @@ template <int NumChannels> struct SampleData
 		for (auto& bl : data)
 			bl.referToNothing();
 		rootNote = -1;
+		analysisData = nullptr;
+		setLoopRange({});
+	}
+
+	/** Borrow a result from this selection without another mapping search. Hold the audio read lock
+	    through lookup and use, and renew the selection after replacement or invalidation. */
+	bool referToAnalysisData(int key, const MultiChannelAudioBuffer::AnalysisLayout& layout,
+	                         MultiChannelAudioBuffer::AnalysisView& result) const noexcept
+	{
+		if (analysisData != nullptr)
+			return analysisData->lookup(key, layout, result);
+
+		result = {};
+		return false;
 	}
 
 	template <typename IndexType> span<float, NumChannels> operator[](const IndexType& d) const
@@ -345,6 +359,7 @@ template <int NumChannels> struct SampleData
 	span<int, 2, 8> loopRange;
 	int velocity = 0;
 	int roundRobin = 1;
+	const MultiChannelAudioBuffer::AnalysisData* analysisData = nullptr;
 	span<block, NumChannels> data;
 };
 
@@ -531,7 +546,7 @@ struct ExternalData
 		dataToFill->fromHiseEvent(e);
 		rate = 0.0;
 
-		if (ed->obj != nullptr)
+		if (ed->obj != nullptr && ed->dataType == DataType::AudioFile && ed->data != nullptr && ed->numSamples > 0)
 		{
 			if (auto st = SimpleReadWriteLock::ScopedTryReadLock(ed->obj->getDataLock()))
 			{
@@ -547,8 +562,9 @@ struct ExternalData
 					{
 						if (xyzData[i].matches(n, v, r))
 						{
-							if (xyzData[i].data == nullptr || xyzData[i].data->buffer.getNumChannels() == 0
-								|| xyzData[i].data->buffer.getNumSamples() == 0)
+							if (xyzData[i].data == nullptr || xyzData[i].data->r.failed()
+							    || xyzData[i].data->buffer.getNumChannels() == 0
+							    || xyzData[i].data->buffer.getNumSamples() == 0)
 								return 0;
 
 							rate = xyzData[i].data->sampleRate;
@@ -559,6 +575,7 @@ struct ExternalData
 							auto ns = xyzData[i].data->buffer.getNumSamples();
 
 							dataToFill->setLoopRange(xyzData[i].data->loopRange);
+							dataToFill->analysisData = xyzData[i].data->getAnalysisData();
 
 							for (int c = 0; c < NumChannels; c++)
 							{
@@ -572,7 +589,11 @@ struct ExternalData
 				}
 				else
 				{
+					if (ed->numChannels <= 0)
+						return 0;
+
 					rate = ed->sampleRate;
+					dataToFill->analysisData = static_cast<MultiChannelAudioBuffer*>(ed->obj)->getSingleFileAnalysis();
 					dataToFill->rootNote = dataToFill->noteNumber;
 
 					for (int c = 0; c < NumChannels; c++)

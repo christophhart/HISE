@@ -48,6 +48,15 @@ struct PortableAnalysis
 		for (const auto& layout : input.dataLayouts)
 		{
 			const auto id = layout.getProperty("CanonicalID", layout["ID"]).toString();
+			if (id == "MonoSample" || id == "StereoSample")
+			{
+				const bool mono = id == "MonoSample";
+				const auto size = mono ? sizeof(MonoSample) : sizeof(StereoSample);
+				const auto field = mono ? offsetof(MonoSample, analysisData) : offsetof(StereoSample, analysisData);
+				if ((int64)layout["NumBytes"] != (int64)size
+				    || (int64)layout.getChildWithProperty("ID", "analysisData")["offset"] != (int64)field)
+					throw String("Incompatible sample layout, re-export required: ") + id;
+			}
 			if (id == "AnalysisPass")
 			{
 				if ((int64)layout["NumBytes"] != sizeof(Pass))
@@ -106,6 +115,8 @@ struct PortableAnalysis
 			{
 				result.emplace(prefix + "setExternalData_vp_ExternalData_i", (void*)Reader::bind);
 				result.emplace(prefix + "isValid_i", (void*)Reader::isValid);
+				result.emplace(prefix + "referTo_vp_MonoSample", (void*)Reader::refer<1>);
+				result.emplace(prefix + "referTo_vp_StereoSample", (void*)Reader::refer<2>);
 				if (offsets.isValid())
 				{
 					if (bytes < (int64)(size + sizeof(Reader::Index)))

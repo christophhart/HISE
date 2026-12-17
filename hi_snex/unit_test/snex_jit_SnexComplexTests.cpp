@@ -2079,6 +2079,19 @@ void SnexComplexTests::testAnalysisProcessor()
 		sample_analysis::processor<Length, Chunks> p;
 		Length::Reader length;
 		Chunks::Reader chunks;
+		int mono(const MonoSample& sample)
+		{
+			length.referTo(sample);
+			chunks.referTo(sample);
+			if (!length.isValid() || !chunks.isValid()) return -1;
+			return length.getData()[0] + chunks.getSegment(1)[0].length;
+		}
+		int stereo(const StereoSample& sample)
+		{
+			length.referTo(sample);
+			if (!length.isValid()) return -1;
+			return length.getData()[0];
+		}
 		int run(const ExternalData& ed)
 		{
 			p.setExternalData(ed, 2);
@@ -2143,6 +2156,14 @@ void SnexComplexTests::testAnalysisProcessor()
 		expect(ed.hasAnalysisData(198, { 4, 4, 0 }), "Missing host length");
 		expect(ed.hasAnalysisData(199, { 8, 4, 1 }), "Missing host chunks");
 		expect(source.getAnalysisScope() == nullptr, "Orphaned analysis scope");
+		MonoSample mono;
+		StereoSample stereo;
+		HiseEvent event(HiseEvent::Type::NoteOn, 60, 127);
+		expect(ed.getMonoSample(mono, event) && ed.getStereoSample(stereo, event));
+		expectEquals(obj["mono"].call<int>(&mono), 10);
+		expectEquals(obj["stereo"].call<int>(&stereo), 7);
+		mono.clear();
+		expectEquals(obj["mono"].call<int>(&mono), -1);
 		expectEquals(obj["run"].call<int>(&ed), 47342);
 		ed.clearAnalysisData(199);
 		expectEquals(obj["run"].call<int>(&ed), 87342);
@@ -2171,6 +2192,10 @@ void SnexComplexTests::testAnalysisProcessor()
 		SimpleReadWriteLock::ScopedWriteLock lock(source.getDataLock());
 		ed.clearAllAnalysisData();
 		expect(run != nullptr && run(&ed) == 47342 && run(&ed) == 47342);
+		auto read = reinterpret_cast<int (*)(MonoSample*)>(runtime.findFunction("mono"));
+		MonoSample sample;
+		HiseEvent event(HiseEvent::Type::NoteOn, 60, 127);
+		expect(ed.getMonoSample(sample, event) && read != nullptr && read(&sample) == 10);
 	}
 #endif
 }

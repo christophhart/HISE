@@ -248,6 +248,13 @@ template <class T, int Index, bool Segmented> struct AnalysisReader
 		bind(ed.lookupAnalysisData(Index, layout, view), view);
 	}
 
+	/** Borrow a resolved sample's result under the audio read lock. A miss clears both views. */
+	template <int Channels> void referTo(const snex::SampleData<Channels>& sample) noexcept
+	{
+		View view;
+		bind(sample.referToAnalysisData(Index, layout, view), view);
+	}
+
 	/** Distinguish an empty result from a cache miss. */
 	bool isValid() const { return valid; }
 	/** Borrow the entire valid prefix. Do not write to it or retain it across invalidation. */

@@ -263,6 +263,9 @@ snex::jit::ComplexType::Ptr SampleDataJIT::createComplexType(Compiler& c, const 
 	st->addMember("loopRange", TypeInfo(loopRangeType));
 	st->addMember("velocity", Types::ID::Integer);
 	st->addMember("roundRobin", Types::ID::Integer);
+	st->addMember("analysisData", TypeInfo(Types::ID::Pointer, true));
+	st->setDefaultValue("analysisData", InitialiserList::makeSingleList(VariableStorage(nullptr, 0)));
+	st->setVisibility("analysisData", NamespaceHandler::Visibility::Private);
 	st->addMember("data", TypeInfo(spanType));
 
 	st->setDefaultValue("rootNote", InitialiserList::makeSingleList(VariableStorage(-1)));
@@ -396,6 +399,9 @@ snex::jit::ComplexType::Ptr SampleDataJIT::createComplexType(Compiler& c, const 
 
 	st->finaliseExternalDefinition();
 
+	jassertEqual(st->getMemberOffset("analysisData"), isMono ? offsetof(MonoSample, analysisData)
+	                                                       : offsetof(StereoSample, analysisData));
+	jassertEqual(st->getMemberOffset("data"), isMono ? offsetof(MonoSample, data) : offsetof(StereoSample, data));
 	auto originalSize = isMono ? sizeof(MonoSample) : sizeof(StereoSample);
 	auto objSize = st->getRequiredByteSize();
 

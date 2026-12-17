@@ -188,6 +188,12 @@ struct Reader
 		api::View view;
 		update(r, ed->lookupAnalysisData(r->key, r->layout, view), view);
 	}
+	/** Resolve the already selected file without a second event lookup. */
+	template <int Channels> static void refer(Reader* r, const SampleData<Channels>* sample)
+	{
+		api::View view;
+		update(r, sample->referToAnalysisData(r->key, r->layout, view), view);
+	}
 	/** Distinguish an empty result from an absent result. */
 	static int isValid(Reader* r) { return r->valid; }
 	/** Return the number of complete segments. */

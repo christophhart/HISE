@@ -104,6 +104,14 @@ struct SampleAnalysisHelpers
 		}
 		else
 		{
+			for (bool mono : { true, false })
+			{
+				auto ptr = mono ? (void*)Reader::refer<1> : (void*)Reader::refer<2>;
+				auto refer = method(st, "referTo", ID::Void, ptr);
+				auto type = c.getComplexType(NamespacedIdentifier(mono ? "MonoSample" : "StereoSample"));
+				refer.addArgs("sample", TypeInfo(type, true, true));
+				st->addExternalMemberFunction(refer);
+			}
 			st->addExternalMemberFunction(method(st, "isValid", ID::Integer, (void*)Reader::isValid));
 			if (segmented)
 			{
