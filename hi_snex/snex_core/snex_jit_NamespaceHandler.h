@@ -406,6 +406,9 @@ public:
 
 	ReferenceCountedArray<ComplexType> getComplexTypeList();
 
+	/** Check concrete heap specialisations once the compiler has populated member defaults. */
+	Result validateHeapElements() const;
+
 	bool removeNamespace(const NamespacedIdentifier& id);
 
 	void setEnableLineNumbers(bool shouldBeEnabled)

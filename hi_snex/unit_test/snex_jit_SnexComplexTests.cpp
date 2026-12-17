@@ -1882,6 +1882,161 @@ void SnexComplexTests::testHeapAccess()
 	}
 }
 
+void SnexComplexTests::testHeapElements()
+{
+	/** Setup: A padded numerical record, a nested fixed array and a SIMD-aligned element.
+	 *  Scenario: Resize, index adjacent records, call ordinary methods and copy overlapping views.
+	 *  Expected: Zero defaults, correct stride and alignment, and independent cloned elements.
+	 */
+	if (!shouldRunTest("Heap elements"))
+		return;
+
+	const String records = R"(
+		struct Pair
+		{
+			int index = 0;
+			double value = 0.0;
+			float weight = 0.0f;
+			void set(int n) { index = n; value = (double)n * 0.5; weight = 2.0f; }
+			int read() { return index + (int)(value * (double)weight); }
+		};
+		struct Frame { int position = 0; span<Pair, 2> bins; span<int, 2> flags = { 0, 0 }; };
+		heap<Frame> frames;
+		heap<Frame> clone;
+		dyn<Frame> view;
+		int test()
+		{
+			frames.setSize(3);
+			if (frames.size() != 3 || frames[1].bins[0].read() != 0) return 1;
+			frames[0].position = 51;
+			frames[1].bins[1].set(17);
+			frames[2].position = 73;
+			if (frames[1].bins[1].read() != 34 || frames[1].bins[0].read() != 0) return 2;
+			view.referTo(frames, 2, 1);
+			clone.makeCopyOf(view);
+			frames[1].bins[1].set(1);
+			if (clone.size() != 2 || clone[0].bins[1].read() != 34 || clone[1].position != 73) return 3;
+			frames.copyFrom(clone);
+			if (frames[0].bins[1].read() != 34 || frames[1].position != 73) return 4;
+			for (auto& frame : frames) frame.position += 1;
+			if (frames[1].position != 74 || frames[2].position != 74) return 5;
+			frames.setSize(4);
+			return frames[0].bins[1].read() + frames[1].position;
+		}
+	)";
+	const String spans = R"(
+		heap<span<float, 3>> rows;
+		heap<float4> vectors;
+		int test()
+		{
+			rows.setSize(3);
+			vectors.setSize(3);
+			rows[1][2] = 9.0f;
+			vectors[2][3] = 7.0f;
+			if (rows[1][2] != 9.0f || rows[2][0] != 0.0f) return 1;
+			if (vectors[2][3] != 7.0f || vectors[1][3] != 0.0f) return 2;
+			return 0;
+		}
+	)";
+
+	const String iteration = R"(
+		struct Cell { int x = 0; double y = 0.0; };
+		heap<Cell> cells;
+		int test()
+		{
+			cells.setSize(2);
+			cells[0].x = 2;
+			cells[1].y = 3.0;
+			int total = 0;
+			for (auto cell : cells)
+			{
+				total += cell.x + (int)cell.y;
+				cell.x = 14;
+			}
+			if (cells[0].x != 2 || cells[1].x != 0) return 1;
+			return total - 5;
+		}
+	)";
+
+	for (bool optimise : { false, true })
+	{
+		GlobalScope scope;
+		scope.clearOptimizations();
+		if (optimise)
+			for (const auto& pass : OptimizationIds::Helpers::getAllIds())
+				scope.addOptimization(pass);
+
+		for (auto code : { records, spans, iteration })
+		{
+			Compiler compiler(scope);
+			auto object = compiler.compileJitObject(code);
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (!object)
+				continue;
+
+			expectEquals(object["test"].call<int>(), 0);
+			if (code == iteration)
+				continue;
+			auto storage = object.getVariablePtr<Types::HeapStorage>(code == records ? "frames" : "vectors");
+			expect(storage != nullptr && storage->data.get() != nullptr);
+			if (storage == nullptr || storage->data.get() == nullptr)
+				continue;
+			if (code == spans)
+				expect(reinterpret_cast<uintptr_t>(storage->data.get()) % 16 == 0);
+			else
+			{
+				auto frame = compiler.getComplexType(NamespacedIdentifier("Frame"));
+				auto pair = compiler.getComplexType(NamespacedIdentifier("Pair"));
+				expect(frame != nullptr && pair != nullptr);
+				if (frame == nullptr || pair == nullptr)
+					continue;
+				expect(pair->getRequiredByteSize() == 24);
+				auto bytes = frame->getRequiredByteSize() * storage->size_;
+				auto ptr = storage->data.get();
+				expect(std::all_of(ptr, ptr + bytes, [](uint8 b) { return b == 0; }));
+			}
+		}
+	}
+
+	/** Setup: Unsupported types or nonzero defaults inside otherwise numerical records.
+	 *  Scenario: Declare owners without accessing them, including nested and same-width mismatches.
+	 *  Expected: Rejection names the offending member and the reason before backend execution.
+	 */
+	struct Invalid { String code, path, reason; };
+	const Invalid cases[] =
+	{
+		{ "struct A { int n = 1; }; heap<A> a;", "A.n", "zero" },
+		{ "struct A { int n = 1; }; heap<span<A, 2>> a;", "[].n", "zero" },
+		{ "struct A { int n = 0; }; struct B { A inner = { 7 }; }; heap<B> a;", "B.inner", "zero" },
+		{ "struct A { int n = 1; }; void test(heap<A>& data) {}", "A.n", "zero" },
+		{ "struct A { int n = 1; }; struct B { heap<A> data; }; B b;", "A.n", "zero" },
+		{ "struct A { span<float, 2> x = { 0.0f, 1.0f }; }; heap<A> a;", "A.x", "zero" },
+		{ "struct A { double x = 0.1; }; struct B { A item; }; heap<B> b;", "B.item.x", "zero" },
+		{ "struct A { block data; }; heap<A> a;", "A.data", "dynamic" },
+		{ "struct A { heap<int> data; }; heap<A> a;", "A.data", "dynamic" },
+		{ "struct A { int n = 0; A() { n = 1; } }; heap<A> a;", "A", "constructor" },
+		{ "struct A { int n = 0; ~A() {} }; heap<A> a;", "A", "destructor" },
+		{ "heap<dyn<int>> a;", "dyn", "dynamic" },
+		{ "heap<span<block, 2>> a;", "span", "dynamic" },
+		{ "heap<PrepareSpecs> a;", "PrepareSpecs", "native" },
+		{ "struct A { int x = 0; }; struct B { int x = 0; }; heap<A> a; heap<B> b; "
+		  "void test() { a.makeCopyOf(b); }", "A", "matching element" }
+	};
+	for (auto invalid : { TypeInfo(Types::ID::Pointer), TypeInfo(Types::ID::Integer, false, true),
+	                      TypeInfo(Types::ID::Float, true), TypeInfo(new SpanType(Types::ID::Float, 8, 32)) })
+		expect(StructType::canBeHeapElement(invalid).failed(), invalid.toString());
+
+	for (const auto& test : cases)
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+		auto object = compiler.compileJitObject(test.code);
+		auto error = compiler.getCompileResult().getErrorMessage();
+		expect(!object && error.contains(test.path) && error.contains(test.reason), test.code + ": " + error);
+	}
+}
+
 void SnexComplexTests::testRealtimeBinding()
 {
 	/** Setup: A shared restricted helper and an FFT child whose process method calls it.

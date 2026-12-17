@@ -120,9 +120,10 @@ public:
 			executePass(ResolvingSymbols, newScope->pimpl, sTree);
 			executePass(TypeCheck, newScope->pimpl, sTree);
 
+			// Parsing establishes layout, but numeric defaults are written during DataInitialisation.
 			if (parseOnly)
 			{
-				lastResult = Result::ok();
+				lastResult = namespaceHandler.validateHeapElements();
 				return nullptr;
 			}
 
@@ -137,6 +138,8 @@ public:
 
 			if (lastResult.wasOk())
 			{
+				// Include specialisations created while parsing function bodies, before any root hooks run.
+				classStart.test(namespaceHandler.validateHeapElements());
 				auto deferred = deferNativeRoots ? &nativeRoots : nullptr;
 				lastResult = newScope->pimpl->getRootData()->callRootConstructors(deferred);
 			}

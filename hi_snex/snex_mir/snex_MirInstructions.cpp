@@ -1246,11 +1246,15 @@ struct InstructionParsers
 		auto mvn = TypeConverters::NamespacedIdentifier2MangledMirVar(iteratorSymbol.id);
 
 		auto isRef = iteratorSymbol.typeInfo.isRef();
+		auto elementSize = state[InstructionPropertyIds::ElementSize].getIntValue();
+		const bool copyRecord = !isRef && type == MIR_T_P && loopType != "CustomObject";
 
 		state.processChildTree(0);
 
-		rm.registerCurrentTextOperand(mvn, type, isRef ? RegisterType::Pointer :
-			RegisterType::Value);
+		// An aggregate value iterator needs its own storage, not a pointer loaded from its first bytes.
+		if (copyRecord)
+			rm.allocateStack(mvn, elementSize, false);
+		rm.registerCurrentTextOperand(mvn, type, isRef || copyRecord ? RegisterType::Pointer : RegisterType::Value);
 
 		// If the iterator is not a reference, we'll create another register for the address
 		String pointerReg = isRef ? mvn : state.registerManager.getAnonymousId(false);
@@ -1267,8 +1271,6 @@ struct InstructionParsers
 
 		// create anonymous end address variable with pointer type
 		String endReg = state.registerManager.getAnonymousId(false);
-
-		auto elementSize = state[InstructionPropertyIds::ElementSize].getIntValue();
 
 		if (loopType == "Span")
 		{
@@ -1319,9 +1321,6 @@ struct InstructionParsers
 		}
 		else
 		{
-			rm.registerCurrentTextOperand(mvn, type, isRef ? RegisterType::Pointer :
-				RegisterType::Value);
-
 			loadIter.operands.add(pointerReg);
 
 			auto dynPtr = rm.loadIntoRegister(0, RegisterType::Pointer);
@@ -1347,7 +1346,9 @@ struct InstructionParsers
 		// Check before loading a value iterator, including the empty and one-past-end cases.
 		cc.bge(endLabel, pointerReg, endReg);
 
-		if (!isRef)
+		if (copyRecord)
+			rm.emitMultiLineCopy(mvn, pointerReg, elementSize);
+		else if (!isRef)
 		{
 			auto tn = TypeConverters::MirType2MirTextType(type);
 

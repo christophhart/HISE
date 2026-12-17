@@ -295,8 +295,8 @@ struct ReturnStatement : public Statement
 		numElements((int)v.getProperty(AstIds::NumElements, -1)),
 		target(Helpers::getChildExpression(this, 0)),
 		body(childStatements[1]->getTyped<StatementBlock>()),
-		copyIteratorValue(loadIterator && !elementType.isRef()),
-		iteratorLoad(copyIteratorValue ? (elementType.getType() == Types::ID::Pointer ?
+		copyRecord(!elementType.isRef() && elementType.isComplexType() && v[AstIds::LoopType] != "CustomObject"),
+		iteratorLoad(loadIterator && !elementType.isRef() && !copyRecord ? (elementType.getType() == Types::ID::Pointer ?
 			OpFunctions::Data::readPointerValue : OpFunctions::Data::getFunctionPtr(elementType).first) : nullptr),
 		customInlinerArgs(*this)
 	{
@@ -338,6 +338,9 @@ struct ReturnStatement : public Statement
 
 		iteratorRef = body->statementScope->resolveDataPointer(iterator.id);
 		jassert(iteratorRef);
+		// The statement scope owns a single reusable slot for an aggregate value iterator.
+		if (copyRecord)
+			recordSlot = iteratorRef.getDataPointer();
 	};
 
 	ResultCode perform(Scope* s, VariableStorage* returnValue) override
@@ -372,18 +375,12 @@ struct ReturnStatement : public Statement
 		if (numElements < 0 || (numElements > 0 && beginPtr == nullptr))
 			throwRuntimeError("invalid loop data");
 
-		if (numElements > 0)
+		// Dispatch once per loop, not once per element.
+		auto iterate = [&](auto bind)
 		{
-			auto& itLValue = iteratorRef.getLValue();
-
 			for (int i = 0; i < numElements; i++)
 			{
-				auto elementAddress = Scope::LValue { beginPtr, (size_t)i * elementSize };
-
-				if (copyIteratorValue)
-					iteratorRef.write(iteratorLoad(elementAddress));
-				else
-					iteratorRef.assign(elementAddress);
+				bind(Scope::LValue { beginPtr, (size_t)i * elementSize });
 
 				auto ok = body->perform(body->statementScope.get(), returnValue);
 
@@ -396,9 +393,17 @@ struct ReturnStatement : public Statement
 				if (ok == ResultCode::returnWasHit)
 					return ok;
 			}
-		}
+			return ResultCode::ok;
+		};
 
-		return ResultCode::ok;
+		if (recordSlot != nullptr)
+			return iterate([this](Scope::LValue src)
+			{
+				memcpy(recordSlot, static_cast<uint8*>(src.first) + src.second, (size_t)elementSize);
+			});
+		if (iteratorLoad != nullptr)
+			return iterate([this](Scope::LValue src) { iteratorRef.write(iteratorLoad(src)); });
+		return iterate([this](Scope::LValue src) { iteratorRef.assign(src); });
 	};
 
 	jit::Symbol iterator;
@@ -412,7 +417,8 @@ struct ReturnStatement : public Statement
 	Scope::ResolvedReference iteratorRef;
 	Expression::ExprPtr target;
 	StatementBlock* body;
-	const bool copyIteratorValue;
+	const bool copyRecord;
+	void* recordSlot = nullptr;
 	const Scope::ReadFunction iteratorLoad;
 
 	OpFunctions::Inliners::Args customInlinerArgs;

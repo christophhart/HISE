@@ -1331,6 +1331,87 @@ juce::Result StructType::initialise(InitData d)
 
 
 
+Result StructType::canBeHeapElement(const TypeInfo& type, bool checkDefaults, const String& path)
+{
+	const auto here = path.isEmpty() ? type.toStringWithoutAlias() : path;
+	auto reject = [&](const String& reason)
+	{
+		return Result::fail("Unsupported heap element " + here + ": " + reason);
+	};
+
+	if (type.isRef() || type.isConst())
+		return reject("references and const storage are not supported");
+
+	if (!type.isComplexType())
+	{
+		auto id = type.getType();
+		if (id == Types::ID::Integer || id == Types::ID::Float || id == Types::ID::Double)
+			return Result::ok();
+		return reject("expected int, float or double");
+	}
+
+	if (type.getTypedIfComplexType<DynType>() != nullptr)
+		return reject("dynamic containers are not supported");
+	if (!type.getComplexType()->isFinalised())
+		return reject("incomplete layout");
+
+	if (auto span = type.getTypedIfComplexType<SpanType>())
+	{
+		auto child = span->getElementType();
+		auto result = canBeHeapElement(child, checkDefaults, here + "[]");
+		if (result.failed())
+			return result;
+		if (span->getNumElements() <= 0 || (size_t)span->getNumElements() > INT_MAX / child.getRequiredByteSize())
+			return reject("invalid span extent");
+	}
+	else if (auto st = type.getTypedIfComplexType<StructType>())
+	{
+		if (st->isExternalDefinition || st->externalyDefinedSize != 0)
+			return reject("native storage is not supported");
+		if (!st->baseClasses.isEmpty())
+			return reject("expected a plain numerical struct without base classes");
+
+		for (auto m : st->memberData)
+		{
+			auto memberPath = here + "." + m->id.toString();
+			auto result = canBeHeapElement(m->typeInfo, checkDefaults, memberPath);
+			if (result.failed())
+				return result;
+
+			if (!checkDefaults)
+				continue;
+
+			// Check explicit aggregate overrides as well as each nested type's own defaults.
+			auto notZero = [](InitialiserList::ChildBase* child)
+			{
+				VariableStorage value;
+				if (!child->getValue(value))
+					return true;
+				switch (value.getType())
+				{
+					case Types::ID::Integer: return value.toInt() != 0;
+					case Types::ID::Float: return value.toFloat() != 0.0f || std::signbit(value.toFloat());
+					case Types::ID::Double: return value.toDouble() != 0.0 || std::signbit(value.toDouble());
+					default: return true;
+				}
+			};
+			if (m->defaultList == nullptr || m->defaultList->size() == 0 || m->defaultList->forEach(notZero))
+				return Result::fail("Unsupported heap element " + memberPath + ": expected a zero default");
+		}
+
+		if (st->hasConstructor())
+			return reject("constructor is not supported");
+		if (st->hasDestructor())
+			return reject("destructor is not supported");
+	}
+	else
+		return reject("expected a numerical struct or fixed span");
+
+	if (!Types::HeapStorage::supportsLayout(type.getRequiredByteSize(), type.getRequiredAlignment()))
+		return reject("unsupported stride or alignment");
+	return Result::ok();
+}
+
 bool StructType::visitOpaqueMembers(const TypeInfo& type, const OpaqueVisitor& visit, size_t offset)
 {
 	if (auto dyn = type.getTypedIfComplexType<DynType>())

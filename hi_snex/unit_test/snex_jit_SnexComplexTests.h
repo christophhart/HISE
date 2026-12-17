@@ -55,6 +55,7 @@ public:
 		testHeapOwnership();
 		testHeapMethods();
 		testHeapAccess();
+		testHeapElements();
 		testMirRuntimeCallback();
 		testMirBlockReturn();
 		testGeneratedChannelWrappers();
@@ -127,6 +128,8 @@ public:
 	void testHeapMethods();
 	/** Realtime access, transfers and borrowed views of heap storage. */
 	void testHeapAccess();
+	/** Validate numerical heap elements, padded layout and zero defaults. */
+	void testHeapElements();
 	void testMirRuntimeCallback();
 	void testMirBlockReturn();
 	void testGeneratedChannelWrappers();

@@ -197,13 +197,9 @@ USE_ASMJIT_NAMESPACE;
 				const auto& element = d.tp[0].type;
 				if (storage == DynType::Storage::Owned)
 				{
-					const auto id = element.getType();
-					if (element.isRef() || element.isConst() || element.isComplexType() ||
-					    (id != Types::ID::Integer && id != Types::ID::Float && id != Types::ID::Double))
-					{
-						*d.r = Result::fail("Unsupported heap element type: " + element.toString());
+					*d.r = StructType::canBeHeapElement(element, false);
+					if (d.r->failed())
 						return nullptr;
-					}
 				}
 
 				return new DynType(element, storage);

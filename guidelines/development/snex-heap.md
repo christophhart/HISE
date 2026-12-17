@@ -17,7 +17,7 @@ Realtime safety is a transitive function property, not a naming convention. Only
 - H4c: extend native root discovery, construction, teardown and opaque copy checks to owners in nested structs. Reject local owning definitions (also inferred and indirect) with a diagnostic explaining realtime deallocation at scope exit. Allow references. Check mixed roots with nonzero neighbouring defaults and partial construction failure.
 - H5a (complete): expose setSize and makeCopyOf (both always unsafe), size, isEmpty and indexing. Support explicit matching borrowed sources and offset aliases for cloning.
 - H5b (complete): iteration, empty and offset views, VectorMath through explicit borrowed blocks and non-resizing copies. No implicit mutable descriptor conversion.
-- H6: recursive `canBeHeapElement()` returns Result with member path. Support int/float/double, fixed spans and ordinary numerical structs with methods. Require zero-equivalent defaults, no constructors/destructors, pointers, references, dynamic containers or opaque storage. Use finalised padded size and supported alignment; test mixed and SIMD layouts.
+- H6 (complete): recursive `canBeHeapElement()` validates numerical structs and fixed spans, including member defaults, finalised stride and alignment. Rejections include the offending member path.
 - H7: portable native storage placement and imports, backend parity, lifetime stress, failure cleanup, and Release performance review. Portable consumers outside the JitObject guard retain their own policy.
 
 ## Native storage (H4a)
@@ -28,7 +28,7 @@ Supply `trySetSize(count, stride, alignment)` with a fixed, finalised element la
 
 ## Dynamic type identity (H4b)
 
-`heap<int>`, `heap<float>` and `heap<double>` are registered using `DynType::Storage::Owned`. Registration, type matching, template metadata and descriptor layout are in place. The owning method table deliberately exposes no borrowed methods. H6 will replace the primitive allow-list with aggregate validation.
+`heap<int>`, `heap<float>` and `heap<double>` are registered using `DynType::Storage::Owned`. Registration, type matching, template metadata and descriptor layout are in place. The owning method table deliberately exposes no descriptor rebinding methods. H6 extends these primitive types with validated aggregates.
 
 `heap<T>::makeCopyOf(const ContainerType&)` checks `ContainerType::DataType` in C++. The erased `HeapStorage::tryMakeCopyOf` takes a data address and logical element count. Empty releases storage; same-size copies preserve the address; a shorter aliased view is copied before releasing its source.
 
@@ -61,7 +61,30 @@ A count of -1 selects the full source length (use offset 0). A zero-length view 
 
 MIR checks loop bounds before loading value iterators, reads SNEX integers as 32-bit memory and declares each named iterator once across repeated inline expansions. Interpreter construction selects fixed-span or descriptor access for views and transfers. Only current addresses, lengths, bounds and content operations remain at execution. Portable heap support including the `snexHeapTransfer` import remains H7 work.
 
+## Numerical aggregate elements (H6)
+
+Heaps may contain fixed spans and plain SNEX structs composed recursively of int, float and double. Ordinary methods are allowed. For example:
+
+```cpp
+struct Frame
+{
+    int position = 0;
+    span<float, 8> levels;
+    double energy = 0.0;
+
+    void clearEnergy() { energy = 0.0; }
+};
+
+heap<Frame> frames;
+```
+
+The template factory checks finalised structure and layout. The namespace check runs once member defaults are available, before root hooks or backend execution, including types introduced in function signatures. Both member defaults and explicit nested initialisers must be provably zero-equivalent. A nonzero nested default produces a diagnostic such as `Unsupported heap element Frame.stats.energy: expected a zero default`. Constructors, destructors, inheritance, native definitions, dynamic containers, pointers, references, const storage, invalid extents and unsupported alignment are rejected. No per-element lifecycle code runs on resize.
+
+Use `for (auto& frame : frames)` to edit records in place. By-value iteration copies the full padded element into a reusable local slot. Prefer references for large elements to avoid stack and copy costs. Interpreter resolution caches the slot and the loop dispatches outside the inner iteration. MIR allocates the slot before entering the loop and emits a full-width copy after the bounds check. No AsmJit support is planned.
+
 ## Verification
+
+H6: `--test:snex_complex_tests --solo:heap-elements` passed on interpreter and MIR JIT, each without optimisations and with all passes. Includes padded records with methods, nested spans, float4 alignment, zeroed padding after resize, view cloning, transfer, by-reference and by-value iteration, invalid defaults and prohibited element types. By-value iteration originally truncated records in the interpreter and dereferenced record bytes as a pointer in MIR. Focused heap-access, heap-methods, heap-types, heap-ownership, distinct-span-alignments, realtime-binding, snex-fft-modes, snex-fft-portable-lifetime and process-data-parity also passed with both backend selections. These regressions do not establish portable heap support; that remains H7.
 
 H5b: `--test:snex_complex_tests --solo:heap-access` passed on interpreter and JIT, each without optimisations and with all passes. Reproduced the empty JIT value-loop crash, incorrect integer loads, duplicate iterator declarations, full-length view mismatch and native empty-slice assertion before fixes. Covers all primitive heaps, borrowed dyn loops, overlapping and short copies, const/type diagnostics, callback binding and VectorMath slices. Focused heap-methods, heap-storage, heap-ownership, realtime-binding, callable-block-argument-and-return-conversion, snex-vector-math, snex-fft-modes and snex-fft-portable-lifetime also passed on both backends.
 

@@ -561,6 +561,9 @@ struct StructType : public ComplexType,
 		setSizeFromObjectSize(sizeof(T));
 	}
 
+	/** Validate finalised numerical layouts. Member defaults become available after DataInitialisation. */
+	static Result canBeHeapElement(const TypeInfo& type, bool checkDefaults = true, const String& path = {});
+
 	/** Visit opaque storage in declaration order. Return true to stop at the current leaf. */
 	using OpaqueVisitor = std::function<bool(ComplexType&, size_t)>;
 	static bool visitOpaqueMembers(const TypeInfo& type, const OpaqueVisitor& visit, size_t offset = 0);

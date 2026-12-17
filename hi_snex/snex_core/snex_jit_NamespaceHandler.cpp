@@ -1189,6 +1189,21 @@ juce::Array<juce::Range<int>> NamespaceHandler::createLineRangesFromNamespaces()
 	return list;
 }
 
+Result NamespaceHandler::validateHeapElements() const
+{
+	for (auto type : complexTypes)
+	{
+		auto array = dynamic_cast<DynType*>(type);
+		if (array == nullptr || !array->ownsStorage() || !array->getElementType().isComplexType())
+			continue;
+
+		auto result = StructType::canBeHeapElement(array->getElementType());
+		if (result.failed())
+			return result;
+	}
+	return Result::ok();
+}
+
 juce::ReferenceCountedArray<snex::jit::ComplexType> NamespaceHandler::getComplexTypeList()
 {
 	juce::ReferenceCountedArray<snex::jit::ComplexType> l;
