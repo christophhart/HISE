@@ -45,6 +45,51 @@ String formatCompletionMarkdown(const String& signature, const String& documenta
 	return result;
 }
 
+struct BuiltinSymbol : public mcl::TokenCollection::Token
+{
+	BuiltinSymbol(const String& name, const String& prefix, CompletionItemKind symbolKind, const String& help) :
+		Token(name), receiver(prefix)
+	{
+		kind = symbolKind;
+		markdownDescription = help;
+		c = debug::FourColourScheme::getColour(debug::FourColourScheme::Classes);
+	}
+
+	bool matches(const String& input, const String& previousToken, int) const override
+	{
+		return previousToken == receiver && matchesInput(input, tokenContent);
+	}
+
+#if HISE_INCLUDE_SNEX_API_DOCS
+	static void addSymbols(mcl::TokenCollection::List& tokens, const docs::Class& owner, const String& prefix)
+	{
+		auto metadata = owner.toMetadata(docs::DocumentationContext::Autocomplete);
+		for (auto directive : { "$constants", "$aliases" })
+		{
+			auto group = docs::Helpers::find(*metadata, directive);
+			if (group == nullptr) continue;
+			const bool alias = group->id == Identifier("$aliases");
+			for (auto field : group->children)
+			{
+				auto name = field->id.toString();
+				String signature;
+				if (alias)
+					signature << "using " << name << " = " << field->typeString;
+				else
+				{
+					signature << "const " << field->typeString << " " << prefix << name;
+					if (!field->defaultValue.isVoid()) signature << " = " << field->defaultValue.toString();
+				}
+				auto kind = alias ? CompletionItemKind::TypeDefinition : CompletionItemKind::Constant;
+				tokens.add(new BuiltinSymbol(name, prefix, kind, formatCompletionMarkdown(signature, field->description)));
+			}
+		}
+	}
+#endif
+
+	const String receiver;
+};
+
 struct QualifiedFunction : public mcl::TokenCollection::Token
 {
 	QualifiedFunction(const jit::FunctionData& f, const String& prefix) :
@@ -73,6 +118,9 @@ void debug::MathFunctionProvider::addTokens(mcl::TokenCollection::List& l)
 {
 	ComplexType::Ptr bt = new DynType(TypeInfo(Types::ID::Float));
 	FunctionClass::Ptr fc = new snex::jit::MathFunctions(false, bt);
+#if HISE_INCLUDE_SNEX_API_DOCS
+	BuiltinSymbol::addSymbols(l, docs::Math::constants(), "Math.");
+#endif
 
 	// Each overload contributes an ID, but a single lookup returns the whole overload set.
 	Array<NamespacedIdentifier> seen;
@@ -116,6 +164,9 @@ void debug::ExternalTypeProvider::addTokens(mcl::TokenCollection::List& tokens)
 	Compiler compiler(scope);
 	Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
 
+#if HISE_INCLUDE_SNEX_API_DOCS
+	BuiltinSymbol::addSymbols(tokens, docs::Globals::create(), {});
+#endif
 	if (auto builtins = compiler.getInbuiltFunctionClass())
 	{
 		for (const auto& id : builtins->getFunctionIds())
@@ -142,6 +193,25 @@ void debug::ExternalTypeProvider::addTokens(mcl::TokenCollection::List& tokens)
 			{
 				names.add(name);
 				tokens.add(new ExternalTypeToken(name, st->apiDescription));
+				if (name.contains("::"))
+				{
+					tokens.add(new BuiltinSymbol(name.fromLastOccurrenceOf("::", false, false),
+						name.upToLastOccurrenceOf("::", true, false), ExternalTypeToken::CompletionItemKind::Struct,
+						st->apiDescription));
+					// Nested built-in types such as ranges::Identity also expose static calls without an instance.
+					FunctionClass::Ptr functions = st->getFunctionClass();
+					if (functions == nullptr) continue;
+					Array<NamespacedIdentifier> seen;
+					for (auto id : functions->getFunctionIds())
+					{
+						if (!seen.addIfNotAlreadyThere(id) ||
+							st->getMethodVisibility(id.getIdentifier()) != NamespaceHandler::Visibility::Public) continue;
+						Array<FunctionData> matches;
+						functions->addMatchingFunctions(matches, id);
+						for (const auto& f : matches)
+							if (f.returnType.isStatic()) tokens.add(new QualifiedFunction(f, name + "::"));
+					}
+				}
 			}
 		}
 	}

@@ -110,6 +110,9 @@ void ValidatedJSON::MetadataItem::parse(const std::pair<Key, var>& keyvalue)
 	case Key::example:
 		example = keyvalue.second.toString();
 		break;
+	case Key::availability:
+		availability = keyvalue.second.toString();
+		break;
 	case Key::backend:
 		backend = keyvalue.second.toString();
 		break;

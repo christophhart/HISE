@@ -161,10 +161,24 @@ Class Class::withInclude(const String& library) const
 	return copy;
 }
 
-Class Class::withMember(const String& type, const String& id, const String& help) const
+Class Class::withMember(const String& type, const String& id, const String& help, const String& availability) const
 {
 	auto copy = *this;
-	copy.members.push_back({ type, id, help });
+	copy.members.push_back({ type, id, help, {}, availability.trim() });
+	return copy;
+}
+
+Class Class::withConstant(const String& type, const String& id, const String& help, juce::var value) const
+{
+	auto copy = *this;
+	copy.constants.push_back({ type, id, help, value });
+	return copy;
+}
+
+Class Class::withAlias(const String& type, const String& id, const String& help) const
+{
+	auto copy = *this;
+	copy.aliases.push_back({ type, id, help });
 	return copy;
 }
 
@@ -187,6 +201,17 @@ Item::Ptr Class::toMetadata(DocumentationContext context) const
 	appendMetadata(*item, context);
 	if (libraryId.isNotEmpty())
 		item->addProperty({ { Key::id, "$include" }, { Key::defaultValue, libraryId } });
+	// Constants and aliases describe names in scope, not fields on an instance.
+	auto addSymbols = [&](const char* directive, const std::vector<Field>& symbols)
+	{
+		if (symbols.empty()) return;
+		auto* group = item->addProperty({ { Key::id, directive }, { Key::type, "JSON" } });
+		for (const auto& symbol : symbols)
+			group->addProperty({ { Key::id, symbol.name }, { Key::type, symbol.type },
+				{ Key::description, symbol.description }, { Key::defaultValue, symbol.defaultValue } });
+	};
+	addSymbols("$constants", constants);
+	addSymbols("$aliases", aliases);
 	for (const auto& member : members)
 		Helpers::appendField(*item, member);
 	for (const auto& method : methods)
@@ -196,8 +221,13 @@ Item::Ptr Class::toMetadata(DocumentationContext context) const
 
 void Helpers::appendField(Item& parent, const Field& field)
 {
-	parent.addProperty({ { Key::id, field.name }, { Key::type, field.type }, { Key::description, field.description },
-		{ Key::optional, !field.defaultValue.isVoid() }, { Key::defaultValue, field.defaultValue } });
+	auto text = field.description;
+	const bool conditional = field.availability.isNotEmpty();
+	if (conditional) text << " " << field.availability;
+	// Primitive fields cannot contain directive children. Keep availability out of the evaluation tree.
+	parent.addProperty({ { Key::id, field.name }, { Key::type, field.type }, { Key::description, text },
+		{ Key::optional, conditional || !field.defaultValue.isVoid() }, { Key::defaultValue, field.defaultValue },
+		{ Key::availability, field.availability } });
 }
 
 const Item* Helpers::find(const Item& parent, const juce::Identifier& id)
@@ -274,8 +304,12 @@ String Helpers::methodSignature(const Item& method)
 Item::Ptr Helpers::createApiMetadata()
 {
 	auto root = hise::ValidatedJSON::create({ { Key::id, "SNEX" }, { Key::type, "JSON" } });
+	root->children.add(Globals::create().toMetadata());
+	root->children.add(ChannelPtr::create().toMetadata());
 	root->children.add(DataReadLock::create().toMetadata());
 	root->children.add(ExternalData::create().toMetadata());
+	root->children.add(ExternalFunction::create().toMetadata());
+	root->children.add(ExternalFunctionMap::create().toMetadata());
 	root->children.add(FFTInfo::create().toMetadata());
 	root->children.add(FrameProcessor::create().toMetadata());
 	root->children.add(HiseEvent::create().toMetadata());
@@ -288,7 +322,16 @@ Item::Ptr Helpers::createApiMetadata()
 	root->children.add(ProcessData::create().toMetadata());
 	root->children.add(ProcessDataDyn::create().toMetadata());
 	root->children.add(StereoSample::create().toMetadata());
+	root->children.add(index::clamped::create().toMetadata());
+	root->children.add(index::wrapped::create().toMetadata());
+	root->children.add(index::looped::create().toMetadata());
+	root->children.add(index::unsafe::create().toMetadata());
+	root->children.add(index::normalised::create().toMetadata());
+	root->children.add(index::unscaled::create().toMetadata());
+	root->children.add(index::lerp::create().toMetadata());
+	root->children.add(index::hermite::create().toMetadata());
 	root->children.add(ranges::create().toMetadata());
+	root->children.add(ranges::Identity::create().toMetadata());
 	root->children.add(span::create().toMetadata());
 	root->children.add(dyn::create().toMetadata());
 	root->children.add(heap::create().toMetadata());

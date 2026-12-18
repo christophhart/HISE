@@ -146,6 +146,7 @@ using String = juce::String;
 // Definitions are shared by the standalone catalogue and the registrations below.
 #include "snex_docs/snex_docs_ExternalComplexTypeLibrary.cpp"
 #include "snex_docs/snex_docs_ExternalObjects.cpp"
+#include "snex_docs/snex_docs_IndexLibrary.cpp"
 #include "snex_docs/Helpers.cpp"
 #endif
 

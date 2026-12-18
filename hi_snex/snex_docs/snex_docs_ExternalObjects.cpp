@@ -279,3 +279,42 @@ inline auto create()
 		.withMethod(sampleLookup("getStereoSample", "StereoSample&"));
 }
 } // namespace snex::docs::ExternalData
+
+namespace snex::docs::ExternalFunction
+{
+inline auto ping(const char* type, const char* argument)
+{
+	return Method("ping")
+		.withDescription("Call the selected host function synchronously. An unbound reference or an unregistered "
+			"slot does nothing.")
+		.withArgument(type, "value", argument)
+		.withWarning("On the audio thread, only call a host function known to be realtime-safe.");
+}
+
+inline auto create()
+{
+	return Class("ExternalFunction")
+		.withDescription("Bind a reference to a host callback with `init()`, then use `ping()` to send a value. "
+			"The host owns the function map and must keep it alive while the reference is in use.")
+		.withMethod(Method("init")
+			.withDescription("Select a slot in the host's callback table without invoking it.")
+			.withArgument("pointer&", "map", "Host-supplied `ExternalFunctionMap` passed by reference.")
+			.withArgument("int", "index", "Slot registered by the host."))
+		.withMethod(ping("float", "Single-precision value to send."))
+		.withMethod(ping("int", "Integer value to send."))
+		.withMethod(ping("double", "Double-precision value to send."))
+		.withMethod(ping("pointer&", "Reference passed as a pointer. Agree on the data layout with the host."))
+		.withExample(R"cpp(
+			ExternalFunction notify;
+
+			void bindNotification(ExternalFunctionMap& callbacks, int slot)
+			{
+				notify.init(callbacks, slot);
+			}
+
+			void reportSelection(int selection)
+			{
+				notify.ping(selection);
+			})cpp");
+}
+} // namespace snex::docs::ExternalFunction

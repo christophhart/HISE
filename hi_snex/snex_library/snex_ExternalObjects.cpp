@@ -542,18 +542,12 @@ ComplexType::Ptr ExternalFunctionJIT::createComplexType(Compiler& c, const Ident
 	obj->setVisibility("parent",   NamespaceHandler::Visibility::Private);
 	obj->setDefaultValue("parent", InitialiserList::makeSingleList(VariableStorage(nullptr, 0)));
 
-	obj->apiDescription = "A callback selected from the host's external function map.";
-	obj->addDocumentedMethod("init", Wrapper::init, "Binds a callback from the function map.",
-		{ { "map", "Host function map" }, { "index", "Function slot" } });
-	auto ping = [obj](auto fn)
-	{
-		obj->addDocumentedMethod("ping", fn, "Invokes the bound callback.",
-			{ { "value", "Argument passed to the host" } });
-	};
-	ping(Wrapper::ping<float>);
-	ping(Wrapper::ping<int>);
-	ping(Wrapper::ping<double>);
-	ping(Wrapper::pingVoid);
+	obj->addExternalMemberFunction("init", Wrapper::init);
+	obj->addExternalMemberFunction("ping", Wrapper::ping<float>);
+	obj->addExternalMemberFunction("ping", Wrapper::ping<int>);
+	obj->addExternalMemberFunction("ping", Wrapper::ping<double>);
+	obj->addExternalMemberFunction("ping", Wrapper::pingVoid);
+	SET_SNEX_DOCS(obj, ExternalFunction);
 	        
 	return obj->finaliseAndReturn();
 }

@@ -9,7 +9,8 @@ enum class DocumentationContext { Catalogue, Autocomplete };
 struct Field
 {
 	juce::String type, name, description;
-	juce::var defaultValue; // Void means required. Zero is a valid default.
+	juce::var defaultValue; // Zero is a valid default.
+	juce::String availability; // Conditional members are optional but have no default.
 };
 
 struct Helpers
@@ -130,14 +131,18 @@ struct Class : Declaration<Class>
 {
 	explicit Class(const juce::String& id) : Declaration(id) {}
 	Class withInclude(const juce::String& library) const;
-	Class withMember(const juce::String& type, const juce::String& id, const juce::String& help) const;
+	Class withMember(const juce::String& type, const juce::String& id, const juce::String& help,
+	                 const juce::String& availability = {}) const;
+	Class withConstant(const juce::String& type, const juce::String& id, const juce::String& help,
+	                   juce::var value = {}) const;
+	Class withAlias(const juce::String& type, const juce::String& id, const juce::String& help) const;
 	Class withMethod(const Method& method) const &;
 	Class withMethod(const Method& method) &&;
 	Item::Ptr toMetadata(DocumentationContext context = DocumentationContext::Catalogue) const;
 
 private:
 	juce::String libraryId;
-	std::vector<Field> members;
+	std::vector<Field> members, constants, aliases;
 	std::vector<Method> methods;
 };
 } // namespace snex::docs

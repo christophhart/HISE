@@ -665,3 +665,58 @@ inline auto create()
 			.withArgument("double", "value", "Parameter value in the original units."));
 }
 } // namespace snex::docs::ranges
+
+namespace snex::docs::ranges::Identity
+{
+inline auto create()
+{
+	return Class("ranges::Identity")
+		.withDescription("Use this range when a parameter already receives normalised values. "
+			"It passes the input through without scaling or clamping.")
+		.withMethod(Method("to0To1")
+			.withDescription("Pass the input through unchanged, even outside `[0, 1]`.")
+			.withReturnType("static double", "The original input.")
+			.withArgument("double", "input", "Position that needs no conversion."));
+}
+} // namespace snex::docs::ranges::Identity
+
+namespace snex::docs::ChannelPtr
+{
+inline auto create()
+{
+	return Class("ChannelPtr")
+		.withDescription("Iterating over a processing block yields one handle per channel. "
+			"Pass the handle to `data.toChannelData()` to access that channel's samples.")
+		.withMember("const pointer", "ptr", "Borrowed channel address. Do not retain it after processing the block.");
+}
+} // namespace snex::docs::ChannelPtr
+
+namespace snex::docs::ExternalFunctionMap
+{
+inline auto create()
+{
+	return Class("ExternalFunctionMap")
+		.withDescription("The host supplies this opaque table of callbacks. Pass it by reference to "
+			"`ExternalFunction.init()` with the slot number agreed with the host.");
+}
+} // namespace snex::docs::ExternalFunctionMap
+
+namespace snex::docs::Globals
+{
+inline auto create()
+{
+	return Class("Globals")
+		.withDescription("These constants and type aliases are available without an include or a namespace prefix.")
+		.withConstant("int", "NumChannels", "Channel count configured at compile time. Use it for fixed layouts "
+			"such as `ProcessData<NumChannels>`. For a dynamic block use `data.getNumChannels()` instead.")
+		.withAlias("dyn<float>", "block", "Borrow a contiguous buffer of float samples without copying. "
+			"The source must remain valid while you read or write the block.")
+		.withAlias("span<float, 4>", "float4", "Four inline float values. Use this type for a group of four samples.")
+		.withAlias("span<block, NumChannels>", "ChannelData", "One borrowed sample block per configured channel. "
+			"Index by channel first, then sample position.")
+		.withAlias("dyn<span<float, NumChannels>>", "FrameData", "Borrow a sequence of frames. "
+			"Index by frame first, then channel.")
+		.withAlias("dyn<HiseEvent>", "HiseEventBuffer", "A borrowed view of events such as the one returned by "
+			"`data.toEventData()`. Finish reading it within the current callback.");
+}
+} // namespace snex::docs::Globals

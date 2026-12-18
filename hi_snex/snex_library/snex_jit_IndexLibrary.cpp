@@ -215,23 +215,6 @@ snex::jit::TypeInfo IndexBuilder::MetaDataExtractor::getContainerElementType(Inl
 IndexBuilder::IndexBuilder(Compiler& c, const Identifier& indexId, Type indexType) :
 	TemplateClassBuilder(c, NamespacedIdentifier("index").getChildId(indexId))
 {
-	if (indexId == Identifier("clamped"))
-		setDescription("Limits an index to the first and last valid elements.");
-	else if (indexId == Identifier("wrapped"))
-		setDescription("Wraps the index around the array length for cyclic access.");
-	else if (indexId == Identifier("looped"))
-		setDescription("Wraps positions at the loop boundaries configured by `setLoopRange()`.");
-	else if (indexId == Identifier("unsafe"))
-		setDescription("Skips bounds handling. The caller must supply a valid position.");
-	else if (indexId == Identifier("normalised"))
-		setDescription("Scales a normalised floating-point position by the array length.");
-	else if (indexId == Identifier("unscaled"))
-		setDescription("Uses a floating-point position in element units without normalisation.");
-	else if (indexId == Identifier("lerp"))
-		setDescription("Interpolates linearly between two adjacent elements.");
-	else if (indexId == Identifier("hermite"))
-		setDescription("Interpolates between elements using four neighbouring samples.");
-
 	switch (indexType)
 	{
 	case Type::Float:
@@ -272,6 +255,15 @@ IndexBuilder::IndexBuilder(Compiler& c, const Identifier& indexId, Type indexTyp
 		addFunction(IndexBuilder::getInterpolated);
 		break;
 	}
+
+	if (indexId == IndexIds::clamped) SET_SNEX_DOCS(this, index::clamped);
+	else if (indexId == IndexIds::wrapped) SET_SNEX_DOCS(this, index::wrapped);
+	else if (indexId == IndexIds::looped) SET_SNEX_DOCS(this, index::looped);
+	else if (indexId == IndexIds::unsafe) SET_SNEX_DOCS(this, index::unsafe);
+	else if (indexId == IndexIds::normalised) SET_SNEX_DOCS(this, index::normalised);
+	else if (indexId == IndexIds::unscaled) SET_SNEX_DOCS(this, index::unscaled);
+	else if (indexId == IndexIds::lerp) SET_SNEX_DOCS(this, index::lerp);
+	else if (indexId == IndexIds::hermite) SET_SNEX_DOCS(this, index::hermite);
 }
 
 #if 0
@@ -323,10 +315,8 @@ snex::jit::FunctionData IndexBuilder::getFrom(StructType* st)
 	FunctionData gf;
 
 	gf.id = st->id.getChildId(FunctionClass::getSpecialSymbol({}, FunctionClass::GetFrom));
-	gf.addArgs("c", TypeInfo(Types::ID::Dynamic, true, true));
+	gf.addArgs("container", TypeInfo(Types::ID::Dynamic, true, true));
 	gf.returnType = TypeInfo(Types::ID::Dynamic, false, !mt.isInterpolationType());
-	gf.document("Applies this index's bounds and interpolation policy.",
-		{ { "$returnType", "Selected or interpolated value" }, { "container", "Array to read" } });
 
 	if (mt.isInterpolationType())
 	{
@@ -578,8 +568,6 @@ snex::jit::FunctionData IndexBuilder::setLoopRange(StructType* st)
 	lr.returnType = Types::ID::Void;
 	lr.addArgs("loopStart", Types::ID::Integer);
 	lr.addArgs("loopEnd", Types::ID::Integer);
-	lr.document("Sets the loop boundaries for this index.",
-		{ { "loopStart", "First position in the loop" }, { "loopEnd", "Position after the last element" } });
 
 	lr.inliner = Inliner::createHighLevelInliner({}, [st](InlineData* b)
 	{
@@ -623,8 +611,6 @@ snex::jit::FunctionData IndexBuilder::getInterpolated(StructType* st)
 		ip.addArgs("x1", floatType);
 		ip.addArgs("alpha", floatType);
 		ip.returnType = floatType;
-		ip.document("Interpolates linearly between two points.", { { "$returnType", "Interpolated value" },
-			{ "x0", "Left point" }, { "x1", "Right point" }, { "alpha", "Fraction from left to right" } });
 
 		ip.inliner = Inliner::createHighLevelInliner({}, [](InlineData* b)
 		{
@@ -643,9 +629,6 @@ snex::jit::FunctionData IndexBuilder::getInterpolated(StructType* st)
 		ip.addArgs("x3", floatType);
 		ip.addArgs("alpha", floatType);
 		ip.returnType = floatType;
-		ip.document("Uses four neighbours for Hermite interpolation.", { { "$returnType", "Interpolated value" },
-			{ "x0", "Preceding point" }, { "x1", "Left point" }, { "x2", "Right point" },
-			{ "x3", "Following point" }, { "alpha", "Fraction between the middle points" } });
 
 		ip.inliner = Inliner::createHighLevelInliner({}, [mt](InlineData* b)
 		{
@@ -764,8 +747,8 @@ void IndexBuilder::initialise(const TemplateObject::ConstructData& td, StructTyp
 
 	if (metadata.isLoopType())
 	{
-		st->addMember("start", TypeInfo(Types::ID::Integer), "First index in the loop range.");
-		st->addMember("length", TypeInfo(Types::ID::Integer), "Loop length in elements, not the end index.");
+		st->addMember("start", TypeInfo(Types::ID::Integer));
+		st->addMember("length", TypeInfo(Types::ID::Integer));
 		
 		st->setDefaultValue("start", InitialiserList::makeSingleList(VariableStorage(0)));
 		st->setDefaultValue("length", InitialiserList::makeSingleList(VariableStorage(0)));

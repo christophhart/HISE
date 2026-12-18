@@ -1603,6 +1603,7 @@ void StructType::setApiMetadata(FunctionData::DocItem::Ptr metadata)
 
 		if (!item->matchesType(FunctionData::DocItem::DataType::Function))
 		{
+			if (item->availability.isNotEmpty() && !hasMember(item->id)) continue;
 			jassert(hasMember(item->id) && getMemberVisibility(item->id) == NamespaceHandler::Visibility::Public);
 			for (auto m : memberData)
 			{

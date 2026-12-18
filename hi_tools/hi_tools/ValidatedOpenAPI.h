@@ -98,6 +98,7 @@ private:
 		target.getDynamicObject()->setProperty("x-admonitions", entries);
 	}
 
+protected:
 	static void addUnique(var& target, const Identifier& name, const var& value)
 	{
 		auto* obj = target.getDynamicObject();
@@ -106,6 +107,7 @@ private:
 		obj->setProperty(name, value);
 	}
 
+private:
 	struct Properties
 	{
 		var fields = object();

@@ -284,9 +284,18 @@ inline auto floatingMethods(Class type, const juce::String& t)
 			"Start of transition.", "End of transition, greater than the start."));
 }
 
+inline auto constants()
+{
+	return Class("Math")
+		.withConstant("double", "PI", "Radians in half a cycle. Multiply by 2 for a full turn.", hmath::PI)
+		.withConstant("double", "E", "Euler's number, the base of `Math.log()` and `Math.exp()`.", hmath::E)
+		.withConstant("double", "SQRT2", "Square root of two. Divide by this to scale a sine peak to RMS.", hmath::SQRT2)
+		.withConstant("double", "FORTYTWO", "Exact test value 42, provided for compiler checks.", hmath::FORTYTWO);
+}
+
 inline auto create()
 {
-	auto type = Class("Math")
+	auto type = constants()
 		.withDescription("Use `Math.` for scalar calculations and whole-block operations. Match the precision "
 			"of scalar arguments. For vector operations pass equally sized blocks and keep spectral planes separate.")
 		.withMethod(Method("random").withDescription("Generate a random single-precision value.")

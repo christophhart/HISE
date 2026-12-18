@@ -14,6 +14,9 @@ struct OpenAPI : hise::ValidatedJSON::OpenAPI
 		// Leave symbolic types unconstrained rather than inventing a JSON type or a dangling $ref.
 		auto schema = object({ { "x-snex-type", field.typeString } });
 		auto* properties = schema.getDynamicObject();
+		if (field.availability.isNotEmpty())
+			properties->setProperty("x-snex-availability", field.availability);
+		if (type.startsWith("static ")) type = type.substring(7);
 		if (type == "int" || type == "double" || type == "float")
 		{
 			properties->setProperty("type", type == "int" ? "integer" : "number");
@@ -66,6 +69,22 @@ struct OpenAPI : hise::ValidatedJSON::OpenAPI
 		{
 			schema.setProperty("x-snex-include", lib->defaultValue);
 			text << "\n\n`#include <" << lib->defaultValue.toString() << ">`";
+		}
+		for (auto directive : { "$constants", "$aliases" })
+		{
+			if (auto group = Helpers::find(type, directive))
+			{
+				auto symbols = object();
+				for (auto field : group->children)
+				{
+					auto entry = fieldSchema(*field);
+					entry.getDynamicObject()->setProperty("description", field->description);
+					if (!field->defaultValue.isVoid())
+						entry.getDynamicObject()->setProperty("value", field->defaultValue);
+					addUnique(symbols, field->id, entry);
+				}
+				schema.setProperty("x-snex-" + juce::String(directive).substring(1), symbols);
+			}
 		}
 		templates(type, schema, text);
 		if (type.example.isNotEmpty())

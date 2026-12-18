@@ -126,7 +126,8 @@ struct ValidatedJSON
 			example,
 			optional,
 			badExample,
-			backend
+			backend,
+			availability
 		};
 
 		enum class DataType
@@ -189,7 +190,7 @@ struct ValidatedJSON
 		var defaultValue;
 
 		String description;
-		String example, badExample, backend;
+		String example, badExample, backend, availability;
 		std::vector<DataType> allowedTypes;
 		String typeString;
 		std::vector<DataType> allowedElementTypes;

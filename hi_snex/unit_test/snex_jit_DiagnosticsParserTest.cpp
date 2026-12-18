@@ -738,6 +738,57 @@ public:
 #undef CHECK_VECTOR_DOC
 		}
 
+		if (shouldRunTest("Built-in constants and aliases follow native registrations"))
+		{
+			/** Setup: Collect standalone declarations and create compilers with different channel counts.
+			 *  Scenario: Compare Math literals, the channel constant and the native array aliases.
+			 *  Expected: Exact constant names and values, with no fixed channel count in the catalogue.
+			 */
+			auto root = docs::Helpers::createApiMetadata();
+			auto symbols = [&](const char* owner, const char* group)
+			{
+				auto type = docs::Helpers::find(*root, owner);
+				return type != nullptr ? docs::Helpers::find(*type, group) : nullptr;
+			};
+			auto math = symbols("Math", "$constants");
+			auto globals = symbols("Globals", "$constants");
+			auto aliases = symbols("Globals", "$aliases");
+			expect(math != nullptr && globals != nullptr && aliases != nullptr);
+			if (math && globals && aliases)
+			{
+				ComplexType::Ptr blockType = new DynType(TypeInfo(Types::ID::Float));
+				FunctionClass::Ptr native = new MathFunctions(false, blockType);
+				Array<Identifier> ids;
+				native->getAllConstants(ids);
+				expectEquals(ids.size(), math->children.size());
+				for (auto id : ids)
+				{
+					auto field = docs::Helpers::find(*math, id);
+					auto value = native->getConstantValue(NamespacedIdentifier("Math").getChildId(id));
+					expect(field && field->typeString == "double" && value.getType() == Types::ID::Double
+						&& field->defaultValue.isDouble() && (double)field->defaultValue == value.toDouble(), id.toString());
+				}
+				auto count = docs::Helpers::find(*globals, "NumChannels");
+				expect(count && count->typeString == "int" && count->defaultValue.isVoid());
+				expectEquals(aliases->children.size(), 5);
+				for (int channels : { 2, 3 })
+				{
+					GlobalScope scope;
+					Compiler compiler(scope);
+					Types::SnexObjectDatabase::registerObjects(compiler, channels, {});
+					auto& handler = compiler.getNamespaceHandler();
+					auto value = handler.getConstantValue(NamespacedIdentifier("NumChannels"));
+					expect(value.getType() == Types::ID::Integer && value.toInt() == channels);
+					for (auto alias : aliases->children)
+					{
+						auto type = handler.getAliasType(NamespacedIdentifier(alias->id));
+						auto spelling = alias->typeString.replace("NumChannels", String(channels));
+						expectEquals(type.toString(false), spelling, alias->id.toString());
+					}
+				}
+			}
+		}
+
 		if (shouldRunTest("Qualified Math and ranges catalogue matches all overloads"))
 		{
 			/** Setup: Register Math and the global built-ins independently of the catalogue.
@@ -755,7 +806,8 @@ public:
 				if (owner == nullptr || native == nullptr) return;
 				StringArray expected, actual;
 				for (auto method : owner->children)
-					expected.add(docs::Helpers::methodSignature(*method));
+					if (method->matchesType(docs::Item::DataType::Function))
+						expected.add(docs::Helpers::methodSignature(*method));
 				Array<NamespacedIdentifier> seen;
 				for (auto id : native->getFunctionIds())
 				{
@@ -775,6 +827,50 @@ public:
 			ComplexType::Ptr blockType = new DynType(TypeInfo(Types::ID::Float));
 			compare("Math", new MathFunctions(false, blockType));
 			compare("ranges", compiler.getInbuiltFunctionClass());
+		}
+
+		if (shouldRunTest("Index template declarations and conditional fields"))
+		{
+			/** Setup: Collect the generic index catalogue independently of the compiler.
+			 *  Scenario: Compare every registered template and its parameter defaults with the catalogue.
+			 *  Expected: Exact qualified names and defaults. Conditional loop fields have no validation children.
+			 */
+			GlobalScope scope;
+			Compiler compiler(scope);
+			Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+			auto root = docs::Helpers::createApiMetadata();
+			int count = 0;
+			for (const auto& t : compiler.getNamespaceHandler().getTemplateClassTypes())
+			{
+				if (t.id.id.getParent() != NamespacedIdentifier("index")) continue;
+				++count;
+				auto name = t.id.id.toString();
+				auto owner = docs::Helpers::find(*root, Identifier(name));
+				expect(owner != nullptr && t.apiMetadata != nullptr, name);
+				if (owner == nullptr) continue;
+				auto params = docs::Helpers::find(*owner, "$templateParameters");
+				expect(params != nullptr && params->children.size() == t.argList.size(), name);
+				if (params == nullptr || params->children.size() != t.argList.size()) continue;
+				for (int i = 0; i < t.argList.size(); ++i)
+				{
+					const auto& p = t.argList.getReference(i);
+					auto field = params->children[i];
+					expect(field->id == p.argumentId.getIdentifier(), name);
+					expect(field->typeString == (p.t == TemplateParameter::TypeTemplateArgument ? "typename" : "int"));
+					expect(field->optional == p.constantDefined, name);
+					if (p.constantDefined) expect(field->defaultValue.isInt() && (int)field->defaultValue == p.constant);
+				}
+				const bool conditional = name == "index::normalised" || name == "index::unscaled";
+				for (auto id : { "start", "length" })
+				{
+					auto field = docs::Helpers::find(*owner, id);
+					expect((field != nullptr) == (conditional || name == "index::looped"), name);
+					if (field == nullptr) continue;
+					expect(field->children.isEmpty() && field->defaultValue.isVoid());
+					expect(field->optional == conditional && field->availability.isNotEmpty() == conditional);
+				}
+			}
+			expectEquals(count, 8);
 		}
 
 		if (shouldRunTest("Standalone API matches public native registrations"))
@@ -862,18 +958,19 @@ public:
 				{ "FrameProcessor", Types::ID::Void, 4 }, { "span", Types::ID::Float, 8 },
 				{ "dyn", Types::ID::Float }, { "dyn", Types::ID::Double },
 				{ "heap", Types::ID::Float }, { "heap", Types::ID::Integer },
-				{ "ExternalData" }, { "MonoSample" }, { "StereoSample" }, { "FFTInfo" }
+				{ "ExternalData" }, { "MonoSample" }, { "StereoSample" }, { "FFTInfo" },
+				{ "ChannelPtr" }, { "ExternalFunction" }, { "ExternalFunctionMap" }, { "ranges::Identity" }
 			};
 			for (const auto& fixture : fixtures)
 			{
 				const auto element = fixture.element;
-				const NamespacedIdentifier id(fixture.name);
+				const auto id = NamespacedIdentifier::fromString(fixture.name);
 				const bool poly = id == NamespacedIdentifier("PolyData");
 				const bool array = !poly && element != Types::ID::Void;
-				auto owner = find(root, id.getIdentifier());
+				auto owner = find(root, Identifier(fixture.name));
 				int count = 0;
 				for (auto entry : root->children)
-					if (entry->id == id.getIdentifier()) ++count;
+					if (entry->id == Identifier(fixture.name)) ++count;
 				expectEquals(count, 1, id.toString());
 				if (owner == nullptr) continue;
 

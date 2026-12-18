@@ -848,9 +848,8 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 	}
 
 	auto channelPtrType = new StructType(NamespacedIdentifier("ChannelPtr"));
-	channelPtrType->apiDescription = "Channel handle produced by iterating over a processing block.";
-	channelPtrType->addMember("ptr", TypeInfo(Types::ID::Pointer, true, false),
-		"Borrowed channel pointer valid for the current block.");
+	channelPtrType->addMember("ptr", TypeInfo(Types::ID::Pointer, true, false));
+	SET_SNEX_DOCS(channelPtrType, ChannelPtr);
 	channelPtrType->finaliseAlignment();
 
 	ComplexType::Ptr owned = channelPtrType;
@@ -1195,10 +1194,8 @@ void InbuiltTypeLibraryBuilder::registerRangeFunctions()
 			to0To1.returnType = TypeInfo(Types::ID::Double, false, false, true);
 			to0To1.addArgs("input", Types::ID::Double);
 
-			st->apiDescription = "Identity range that leaves values unchanged.";
-			to0To1.document("Passes the input through unchanged.",
-				{ { "$returnType", "The original input" }, { "input", "Already normalised value" } });
 			st->addJitCompiledMemberFunction(to0To1);
+			SET_SNEX_DOCS(st, ranges::Identity);
 
 			st->injectInliner("to0To1", Inliner::HighLevel, [](InlineData* b)
 			{
@@ -1291,7 +1288,7 @@ juce::Result InbuiltTypeLibraryBuilder::registerTypes()
 	REGISTER_ORIGINAL_CPP_CLASS(c, ModValueJit, ModValue);
 
 	auto functionMap = new StructType(NamespacedIdentifier("ExternalFunctionMap"));
-	functionMap->apiDescription = "Host callback table passed to `ExternalFunction.init()`.";
+	SET_SNEX_DOCS(functionMap, ExternalFunctionMap);
 	c.registerExternalComplexType(functionMap);
 
 	REGISTER_ORIGINAL_CPP_CLASS(c, ExternalFunctionJIT, ExternalFunction);
