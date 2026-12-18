@@ -88,31 +88,16 @@ struct Preprocessor::TextBlock
 		if (cleaned)
 			return;
 
-		auto thisCode = toString();
+		// Preserve the existing directive padding and one output character per source code point.
+		const size_t padding = isPreprocessorDirective() ? sizeof(blockType) : 0;
+		std::string blank(padding + length, ' ');
+		auto ptr = start;
 
-		auto start = thisCode.begin();
-		auto end = thisCode.end();
+		for (size_t i = padding; i < blank.size(); ++i)
+			if (ptr.getAndAdvance() == '\n')
+				blank[i] = '\n';
 
-		String s;
-
-		int numPreprocessorChars = isPreprocessorDirective() ? sizeof(blockType) : 0;
-
-		s.preallocateBytes(thisCode.length() + numPreprocessorChars);
-
-		for (int i = 0; i < numPreprocessorChars; i++)
-			s << ' ';
-
-		while (start != end)
-		{
-			if (*start != '\n')
-				s << ' ';
-			else
-				s << '\n';
-
-			start++;
-		}
-
-		setProcessedCode(s);
+		setProcessedCode(String(blank));
 		cleaned = true;
 	}
 
@@ -133,22 +118,9 @@ struct Preprocessor::TextBlock
 	{
 		jassert(startRep < getEnd());
 
-		String newCode;
-
-		auto ptr = start;
-		auto end = getEnd();
-
-		while (ptr != startRep)
-			newCode << *ptr++;
-
-		newCode << newText.trim();
-
-		ptr = endRep;
-
-		while (ptr != end)
-		{
-			newCode << *ptr++;
-		}
+		// Copy whole character ranges instead of finding the string end on every append.
+		String newCode(start, startRep);
+		newCode << newText.trim() << String(endRep, getEnd());
 
 		setProcessedCode(newCode);
 		return false;
@@ -198,7 +170,8 @@ bool Preprocessor::TextBlock::isPreprocessorDirective() const
 
 snex::jit::ParserHelpers::TokenIterator Preprocessor::TextBlock::createParser()
 {
-	setProcessedCode(toString());
+	if (processedCode.isEmpty())
+		setProcessedCode(toString());
 
 	ParserHelpers::TokenIterator it(processedCode);
 	return it;

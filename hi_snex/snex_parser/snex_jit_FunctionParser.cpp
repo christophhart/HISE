@@ -398,6 +398,7 @@ SyntaxTreeInlineParser::SyntaxTreeInlineParser(InlineData* b_, const StringArray
 
 juce::Result SyntaxTreeInlineParser::flush()
 {
+	hise::UriErrorLogger::SimpleProfiler generate("generated inliner");
 	using namespace Operations;
 
 	auto d = b->toSyntaxTreeData();
@@ -530,8 +531,10 @@ juce::Result SyntaxTreeInlineParser::flush()
 
 	try
 	{
+		hise::UriErrorLogger::SimpleProfiler parseBody("parse generated body");
 		if (auto bl = parseStatementList())
 		{
+			parseBody.flush();
 			auto sTree = as<SyntaxTree>(bl);
 			sTree->setReturnType(d->expression->getTypeInfo());
 

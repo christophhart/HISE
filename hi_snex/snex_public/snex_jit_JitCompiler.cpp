@@ -192,6 +192,16 @@ juce::Result Compiler::getCompileResult()
 
 JitObject Compiler::compileJitObject(const juce::String& code)
 {
+	return compileSource(code, false);
+}
+
+JitObject Compiler::compilePreprocessedCode(const juce::String& code)
+{
+	return compileSource(code, true);
+}
+
+JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreprocessed)
+{
 	compileCount++;
 	lastCode = code;
 	locationBuilder = nullptr;
@@ -199,14 +209,27 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 
 	try
 	{
-		UriErrorLogger::SimpleProfiler sp("preprocessing");
-		auto copy = lastCode;
-		memory.transformCode(*this, copy);
+		if (alreadyPreprocessed)
+			preprocessedCode = lastCode;
+		else
+		{
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
+			auto copy = lastCode;
+			{
+				UriErrorLogger::SimpleProfiler transform("code transformation");
+				memory.transformCode(*this, copy);
+			}
 
-		Preprocessor p(copy);
-		p.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
-		p.addDefinitionsFromScope(memory.getPreprocessorDefinitions());
-		preprocessedCode = p.process();
+			UriErrorLogger::SimpleProfiler sp("preprocessing");
+			Preprocessor p(copy);
+			p.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
+			p.addDefinitionsFromScope(memory.getPreprocessorDefinitions());
+			preprocessedCode = p.process();
+#else
+			cr = compiler->lastResult = Result::fail("Raw SNEX source requires the preprocessor");
+			return {};
+#endif
+		}
 	}
 	catch (UriError& e)
 	{
@@ -326,6 +349,11 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 
 std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::String& code)
 {
+#if !SNEX_INTERPRETER_BACKEND
+	ignoreUnused(code);
+	cr = Result::fail("SNEX interpreter backend is not available");
+	return {};
+#else
 	std::pair<JitObject, JitObject> newObjects;
 
 	compileCount++;
@@ -413,9 +441,11 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 		return {};
 
 	return { interpreterObject, mirObject };
+#endif // SNEX_INTERPRETER_BACKEND
 }
 
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
 snex::jit::NamespaceHandler& Compiler::parseWithoutCompilation(const juce::String& code)
 {
 	try
@@ -486,6 +516,8 @@ hise::UriError Compiler::validateSyntax(const String& code, const hise::UriLocat
 		return issue;
 	}
 }
+
+#endif // HISE_INCLUDE_SNEX_PREPROCESSOR
 
 void Compiler::setUriErrorLogger(hise::UriErrorLogger* logger, const hise::UriLocation& baseLocation)
 {

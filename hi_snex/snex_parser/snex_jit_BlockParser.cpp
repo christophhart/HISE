@@ -1180,6 +1180,7 @@ BlockParser::ExprPtr BlockParser::parseSubscript(ExprPtr p)
 
 BlockParser::ExprPtr BlockParser::parseCall(ExprPtr p)
 {
+	hise::UriErrorLogger::SimpleProfiler parseCallTimer("parse call");
 	using namespace Operations;
 
 	bool found = false;
@@ -1498,6 +1499,7 @@ BlockParser::ExprPtr BlockParser::parsePostSymbol()
 
 BlockParser::ExprPtr BlockParser::parseReference(bool mustBeResolvedAtCompileTime)
 {
+	hise::UriErrorLogger::SimpleProfiler parseReferenceTimer("parse reference");
 	if (matchIf(JitTokens::this_))
 	{
 		match(JitTokens::pointer_);

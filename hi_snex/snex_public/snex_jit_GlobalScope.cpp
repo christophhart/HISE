@@ -158,6 +158,7 @@ GlobalScope::GlobalScope() :
 	blockType = new DynType(TypeInfo(Types::ID::Float));
 	blockType->setAlias(NamespacedIdentifier("block"));
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
 	auto l = getDefaultDefinitions();
 	
 	ExternalPreprocessorDefinition npv(ExternalPreprocessorDefinition::Type::Definition);
@@ -166,6 +167,7 @@ GlobalScope::GlobalScope() :
 	l.add(npv);
 
 	setPreprocessorDefinitions(l);
+#endif
 
 	addNoInliner("prepare");
 	addNoInliner("setExternalData");

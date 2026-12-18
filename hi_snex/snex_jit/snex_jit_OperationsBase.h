@@ -246,13 +246,16 @@ namespace Operations
 		{
 			ValueTree v(getStatementId());
 
+#if SNEX_PARSE_LINE_NUMBERS
 			location.calculatePosition(false);
-
 			v.setProperty("Line", location.getLine(), nullptr);
+#endif
+#if !HISE_HEADLESS_SNEX_COMPILER
 			v.setProperty("charIndex", (int)(location.location - location.program), nullptr);
 
 			if (closeCharIndex >= 0)
 				v.setProperty("closeCharIndex", closeCharIndex, nullptr);
+#endif
 
 			for (auto s : *this)
 				v.addChild(s->toValueTree(), -1, nullptr);

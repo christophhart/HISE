@@ -44,7 +44,8 @@ struct ArrayTypeBase : public ComplexType,
 
 	virtual TypeInfo getElementType() const = 0;
 
-	
+	// span, dyn and heap always include template arguments in their canonical names.
+	bool matchesPlainName(const NamespacedIdentifier&) const override { return false; }
 };
 
 struct SpanType : public ArrayTypeBase
@@ -371,6 +372,13 @@ struct StructType : public ComplexType,
 
 	/** If this struct type has not a default constructor, it will create one. */
 	bool createDefaultConstructor();
+
+	bool matchesPlainName(const NamespacedIdentifier& name) const override
+	{
+		// Formatting can only add template arguments to the registered path. Preserve the
+		// formatter's filtering of parameters inherited from enclosing template scopes.
+		return id == name && (templateParameters.isEmpty() || toStringInternal() == name.toString());
+	}
 
 	bool matchesOtherType(const ComplexType& other) const override
 	{

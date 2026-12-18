@@ -325,13 +325,13 @@ struct ComplexType : public ReferenceCountedObject,
 
 	bool matchesId(const NamespacedIdentifier& id) const
 	{
-		if (id == usingAlias)
-			return true;
+		return id == usingAlias || toStringInternal() == id.toString();
+	}
 
-		if (toStringInternal() == id.toString())
-			return true;
-
-		return false;
+	/** Lookup without explicit template arguments. Aliases can change after registration. */
+	bool matchesPlainId(const NamespacedIdentifier& id) const
+	{
+		return id == usingAlias || matchesPlainName(id);
 	}
 
 	juce::String getActualTypeString() const
@@ -346,6 +346,11 @@ struct ComplexType : public ReferenceCountedObject,
 	virtual Result callDestructor(InitData& d);
 
 private:
+
+	virtual bool matchesPlainName(const NamespacedIdentifier& id) const
+	{
+		return toStringInternal() == id.toString();
+	}
 
 	/** Override this and create a string representation. This must be "unique" in a sense that pointers to types with the same string can be interchanged. */
 	virtual juce::String toStringInternal() const = 0;

@@ -274,6 +274,11 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		struct ParameterCall
 		{
+			static int getParameterCallbackIndex(const String& name)
+			{
+				return name.startsWith("setParameter") ? name.getTrailingIntValue() : -1;
+			}
+
 			ParameterCall(int parameterIndex_, void* obj_, void* f_) :
 				parameterIndex(parameterIndex_),
 				obj(obj_),

@@ -423,6 +423,9 @@ public:
 private:
 
 	bool enableLineNumbers = true;
+#if !SNEX_PARSE_LINE_NUMBERS
+	mutable int nextAnonymousScope = 0;
+#endif
 
 	mutable bool skipResolving = false;
 

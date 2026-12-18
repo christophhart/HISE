@@ -40,7 +40,7 @@ bool NamespaceHandler::Namespace::contains(const NamespacedIdentifier& symbol) c
 {
 	if (symbol.getParent() == id)
 	{
-		for (auto a : aliases)
+		for (const auto& a : aliases)
 		{
 			if (symbol == a.id)
 				return true;
@@ -195,9 +195,12 @@ snex::jit::ComplexType::Ptr NamespaceHandler::getComplexType(NamespacedIdentifie
 {
 	resolve(id, true);
 
+	hise::UriErrorLogger::SimpleProfiler lookup("complex type lookup");
+	// Keep the original first-match order for explicit types shadowing aliases.
+	const bool plain = !id.toString().containsChar('<');
 	for (auto c : complexTypes)
 	{
-		if (c->matchesId(id))
+		if (plain ? c->matchesPlainId(id) : c->matchesId(id))
 			return c;
 	}
 
@@ -384,6 +387,7 @@ juce::Result NamespaceHandler::resolve(NamespacedIdentifier& id, bool allowZeroM
 	if (skipResolving)
 		return Result::ok();
 
+	hise::UriErrorLogger::SimpleProfiler resolveName("namespace resolution");
 	if (currentNamespace == nullptr)
 		return Result::fail("no namespace available");
 
@@ -396,7 +400,8 @@ juce::Result NamespaceHandler::resolve(NamespacedIdentifier& id, bool allowZeroM
 
 	
 
-	auto isExplicitId = id.getParent().isValid() && !(id.getParent() == currentNamespace->id);
+	const auto parent = id.getParent();
+	const bool isExplicitId = parent.isValid() && parent != currentNamespace->id;
 
 	if (!isExplicitId)
 	{
@@ -416,7 +421,6 @@ juce::Result NamespaceHandler::resolve(NamespacedIdentifier& id, bool allowZeroM
 		}
 	}
 
-	auto parent = id.getParent();
 	Array<NamespacedIdentifier> matches;
 
 	auto existing = get(parent);
@@ -583,7 +587,7 @@ String NamespaceHandler::getDescriptionForItem(const NamespacedIdentifier& n) co
 {
 	if (auto existing = get(n.getParent()))
 	{
-		for (auto a : existing->aliases)
+		for (const auto& a : existing->aliases)
 		{
 			if (a.id == n)
 				return a.toString();
@@ -678,6 +682,7 @@ Array<snex::jit::TemplateObject> NamespaceHandler::getTemplateClassTypes() const
 
 snex::jit::ComplexType::Ptr NamespaceHandler::createTemplateInstantiation(const TemplateInstance& id, const Array<TemplateParameter>& tp, juce::Result& r)
 {
+	hise::UriErrorLogger::SimpleProfiler profile("instantiate template class");
 	// This is only used for template functions (for now???)
 	jassert(id.tp.isEmpty());
 
@@ -743,6 +748,7 @@ snex::jit::ComplexType::Ptr NamespaceHandler::createTemplateInstantiation(const 
 
 void NamespaceHandler::createTemplateFunction(const TemplateInstance& id, const Array<TemplateParameter>& tp, juce::Result& r)
 {
+	hise::UriErrorLogger::SimpleProfiler profile("instantiate template function");
 	bool found = false;
 
 	for (const auto& f : templateFunctionIds)
@@ -934,7 +940,7 @@ snex::VariableStorage NamespaceHandler::getConstantValue(const NamespacedIdentif
 
 	if (auto existing = get(p))
 	{
-		for (auto a : existing->aliases)
+		for (const auto& a : existing->aliases)
 		{
 			if (a.id == variableId && isConstantSymbol(a.symbolType))
 				return a.constantValue;
@@ -982,7 +988,7 @@ bool NamespaceHandler::isClassEnumValue(const NamespacedIdentifier& classId) con
 {
 	if (auto e = get(classId.getParent()))
 	{
-		for (auto a : e->aliases)
+		for (const auto& a : e->aliases)
 		{
 			if (a.id == classId)
 			{
@@ -1162,16 +1168,21 @@ juce::Result NamespaceHandler::checkVisiblity(const NamespacedIdentifier& id, co
 snex::NamespacedIdentifier NamespaceHandler::createNonExistentIdForLocation(const NamespacedIdentifier& customParent, int lineNumber) const
 {
 	auto currentNamespace = customParent.isValid() ? customParent : getCurrentNamespaceIdentifier();
-	auto id = Identifier("scope_" + juce::String(lineNumber));
-	
-	auto newId = currentNamespace.getChildId(id);
-
-	if (auto existing = get(newId))
+	// Avoid restarting the collision search at scope_0 for every block without line tracking.
+#if !SNEX_PARSE_LINE_NUMBERS
+	ignoreUnused(lineNumber);
+#endif
+	for (;;)
 	{
-		return createNonExistentIdForLocation(customParent, lineNumber + 1);
+#if SNEX_PARSE_LINE_NUMBERS
+		const auto suffix = lineNumber++;
+#else
+		const auto suffix = nextAnonymousScope++;
+#endif
+		auto id = currentNamespace.getChildId(Identifier("scope_" + String(suffix)));
+		if (!get(id))
+			return id;
 	}
-
-	return newId;
 }
 
 snex::jit::TemplateParameter::List NamespaceHandler::getCurrentTemplateParameters() const
@@ -1250,7 +1261,7 @@ TypeInfo NamespaceHandler::getTypeInfo(const NamespacedIdentifier& aliasId, cons
 
 	if (auto existing = get(p))
 	{
-		for (auto a : existing->aliases)
+		for (const auto& a : existing->aliases)
 		{
 			if (a.id == aliasId && t.contains(a.symbolType))
 				return a.type;

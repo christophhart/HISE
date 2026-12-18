@@ -75,16 +75,22 @@ using String = juce::String;
 #include "snex_core/snex_jit_ComplexType.cpp" // SyntaxTreeInlineData is defined in FunctionData.cpp
 #include "snex_core/snex_jit_FunctionClass.cpp"
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
 #include "snex_parser/snex_jit_PreProcessor.cpp"
+#endif
 
 #include "snex_cpp_builder/snex_jit_CppBuilder.cpp"
 #include "snex_cpp_builder/snex_jit_StaticAssertBuilder.cpp"
+#if !HISE_HEADLESS_SNEX_COMPILER
 #include "snex_cpp_builder/snex_jit_SnexCppConverter.cpp"
+#endif
 #include "snex_cpp_builder/snex_jit_ValueTreeBuilder.cpp"
 
 #include "snex_parser/snex_jit_SymbolParser.cpp"
 #include "snex_parser/snex_jit_TypeParser.cpp"
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
 #include "snex_parser/snex_jit_DiagnosticsParser.cpp"
+#endif
 #include "snex_parser/snex_jit_BlockParser.cpp"
 #include "snex_parser/snex_jit_ClassParser.cpp"
 
@@ -166,7 +172,9 @@ using String = juce::String;
 
 
 #include "snex_parser/snex_jit_TokenIterator.h"
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
 #include "snex_parser/snex_jit_PreProcessor.h"
+#endif
 
 #include "snex_core/snex_jit_ComplexTypeLibrary.h"
 #include "snex_library/snex_jit_ApiClasses.h"
@@ -204,6 +212,7 @@ using String = juce::String;
 #include "api/SnexApi.cpp"
 
 
+#if !HISE_HEADLESS_SNEX_COMPILER
 #if HISE_INCLUDE_DIAGNOSTIC_TOOLS || !HISE_NO_GUI_TOOLS
 #include "snex_components/snex_DebugTools.cpp"
 #endif
@@ -219,6 +228,7 @@ using String = juce::String;
 #endif
 
 #include "snex_cpp_builder/snex_jit_SnexSessionExporter.cpp"
+#endif // !HISE_HEADLESS_SNEX_COMPILER
 
 #endif
 

@@ -43,6 +43,7 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 
 	COMPILER_PASS(BaseCompiler::FunctionTemplateParsing)
 	{
+		hise::UriErrorLogger::SimpleProfiler setup("function scope setup");
 		for (const auto& arg : data.args)
 		{
 			if (!arg.typeInfo.isRef() && arg.typeInfo.containsOpaqueStorage())
@@ -79,10 +80,12 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 		else
 			ownedMemberFunction = classData;
 
+		setup.flush();
 		if (statements == nullptr)
 		{
 			try
 			{
+				hise::UriErrorLogger::SimpleProfiler setupParser("function parser setup");
 				FunctionParser p(compiler, *this);
 
 				auto ssb = findParentStatementOfType<ScopeStatementBase>(this);
@@ -106,9 +109,13 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
                         compiler->namespaceHandler.addSymbol(fNamespace.getChildId(arg.id.id), arg.typeInfo, NamespaceHandler::Variable, NamespaceHandler::SymbolDebugInfo());
 					}
 
+					setupParser.flush();
 					// Might be set manually from a precodegen function
 					if (statements == nullptr)
+					{
+						hise::UriErrorLogger::SimpleProfiler body("parse function body");
 						statements = p.parseStatementList();
+					}
 
 					auto specialFunctionType = (FunctionClass::SpecialSymbols)classData->getSpecialFunctionType();
 
@@ -161,6 +168,7 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 					// Now we might set the return type...
 					if (classData->returnType.isDynamic())
 					{
+						hise::UriErrorLogger::SimpleProfiler deduction("deduce return type");
 						Array<TypeInfo> returnTypes;
 
 						statements->forEachRecursive([&returnTypes, compiler](Ptr s)
@@ -223,6 +231,7 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 
 		if (!data.templateParameters.isEmpty())
 		{
+			hise::UriErrorLogger::SimpleProfiler resolve("resolve function template parameters");
 			TemplateParameterResolver resolver(collectParametersFromParentClass(this, data.templateParameters));
 			resolver.process(statements);
 		}
@@ -845,6 +854,7 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 
 	COMPILER_PASS(BaseCompiler::TypeCheck)
 	{
+		hise::UriErrorLogger::SimpleProfiler checkCall("check function call");
 		jassert(fc != nullptr);
 
 		if (callType == InbuiltFunction)
@@ -866,6 +876,7 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 			throwError(s);
 		}
 
+		hise::UriErrorLogger::SimpleProfiler arguments("resolve argument types");
 		Array<TypeInfo> parameterTypes;
 
 		for (int i = 0; i < getNumArguments(); i++)
@@ -875,6 +886,7 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 			parameterTypes.add(compiler->convertToNativeTypeIfPossible(e->getTypeInfo()));
 		}
 
+		arguments.flush();
 		// Check the resolved SNEX types before the generic pointer ABI erases the source element type.
 		if (getObjectExpression() != nullptr && getNumArguments() > 0)
 		{
@@ -908,6 +920,7 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 		}
 		
 
+		hise::UriErrorLogger::SimpleProfiler match("match overloads");
 		for (auto& f : possibleMatches)
 		{
 			if (f.templateParameters.size() != function.templateParameters.size())
@@ -969,6 +982,7 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 
 			if (f.matchesArgumentTypes(parameterTypes) && f.matchesTemplateArguments(function.templateParameters))
 			{
+				match.flush();
 				recordRealtimeDependency(f);
 
 				if (f.constexpr_ && getNumArguments() != 0 &&
@@ -1024,6 +1038,7 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 
 		jassert(compiler == currentCompiler);
 
+		match.flush();
 		if (resolveWithParameters(parameterTypes))
 			return;
 			
@@ -1310,6 +1325,7 @@ snex::jit::TypeInfo Operations::FunctionCall::getTypeInfo() const
 
 bool Operations::FunctionCall::tryToResolveType(BaseCompiler* compiler)
 {
+	hise::UriErrorLogger::SimpleProfiler resolveCall("resolve call type");
 	auto object = getObjectExpression();
 	auto* receiver = object != nullptr ? object->getTypeInfo().getTypedIfComplexType<StructType>() : nullptr;
 	location.test(compiler->namespaceHandler.checkVisiblity(function.id, receiver));
@@ -1517,6 +1533,7 @@ void Operations::FunctionCall::inlineAndSetType(BaseCompiler* compiler, const Fu
 
 	if (shouldInline)
 	{
+		hise::UriErrorLogger::SimpleProfiler expand("expand inline call");
 		auto path = findParentStatementOfType<ScopeStatementBase>(this)->getPath();
 
 		SyntaxTreeInlineData d(this, path, f);

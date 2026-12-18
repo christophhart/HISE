@@ -646,7 +646,7 @@ std::pair<Result, MemoryBlock> PortableMirExpression::exportSnob(const String& e
 
 	return { ok, artifact };
 #else
-	return { Result::fail("Can't export SNOB without SNEX compiler", MemoryBlock() };
+	return { Result::fail("Can't export SNOB without SNEX compiler"), MemoryBlock() };
 #endif
 }
 

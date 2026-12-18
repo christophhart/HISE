@@ -36,13 +36,9 @@ namespace snex {
 namespace jit {
 using namespace juce;
 
-/** Allow line number parsing. set this to false to speed up the parsing (until  there's a faster method available). */
-#ifndef SNEX_PARSE_LINE_NUMBERS
-#define SNEX_PARSE_LINE_NUMBERS 1
+#ifndef SNEX_PREPARSE_LINE_NUMBERS
+#define SNEX_PREPARSE_LINE_NUMBERS SNEX_PARSE_LINE_NUMBERS
 #endif
-
-
-#define SNEX_PREPARSE_LINE_NUMBERS 1
 
 #if JUCE_DEBUG
 #define THROW_PARSING_ERROR(message, dummyReturnValue) location.throwError(message); return dummyReturnValue;
@@ -113,7 +109,7 @@ struct ParserHelpers
 
 		void calculatePosition(bool calculateColToo, bool forceUpdate=false) const
 		{
-#if SNEX_PREPARSE_LINE_NUMBERS
+#if SNEX_PARSE_LINE_NUMBERS && SNEX_PREPARSE_LINE_NUMBERS
 			if (getXYPosition().isOrigin() || forceUpdate)
 			{
 				lineNumber = calculateLineNumber();
@@ -139,6 +135,7 @@ struct ParserHelpers
 
 		int calculateLineNumber() const
 		{
+			hise::UriErrorLogger::SimpleProfiler scan("source line scan");
 			auto start = program;
 			auto end = location;
 
@@ -155,6 +152,7 @@ struct ParserHelpers
 
 		int calculateColNumber() const
 		{
+			hise::UriErrorLogger::SimpleProfiler scan("source column scan");
 			int col = 0;
 
 			auto start = program;
@@ -199,16 +197,13 @@ struct ParserHelpers
 
 		String toString(Format f = Format::LineNumbers) const
 		{
-			auto lToUse = location;
-
-			lToUse.calculatePosition(true);
-
 			String s;
 
 			if (f == Format::LineNumbers)
 			{
-				s << "Line " << lToUse.getLine();
-				s << "(" << lToUse.getColNumber() << ")";
+				// Diagnostics still get coordinates when normal compilation skips line tracking.
+				s << "Line " << location.calculateLineNumber();
+				s << "(" << location.calculateColNumber() << ")";
 				s << ": ";
 				s << errorMessage;
 			}
@@ -291,8 +286,10 @@ struct ParserHelpers
 			if (other.location.program != location.program)
 				location.throwError("Can't skip different locations");
 
-			
+			if (location.location == other.location.location)
+				return;
 
+			hise::UriErrorLogger::SimpleProfiler seekTimer("token replay");
 			while (location.location != other.location.location && !isEOF())
 				skip();
 		}

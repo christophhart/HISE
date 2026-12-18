@@ -113,6 +113,7 @@ struct ScriptnodeCallbacks
 		numTotalFunctions
 	};
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
 	static CodeTransformer::Ptr createParameterTransformer(const String& instanceTypeId, int numVoices, int numParameters);
 
 	/** Select only callbacks supported by a node; an empty list selects all callbacks. */
@@ -122,6 +123,7 @@ struct ScriptnodeCallbacks
 	static CodeTransformer::Ptr createStaticPropertyTransformer(const SnexCallableObjectBase::CreateData& cd);
 
 	static CodeTransformer::List createCodeTransformers(const SnexCallableObjectBase::CreateData& cd);
+#endif
 
 	static int getParameterCallbackIndex(const String& p);
 
@@ -139,7 +141,11 @@ struct SnexObjectDatabase
 {
 	static void registerObjects(Compiler& c, int numChannels, const LibraryBuilderBase::List& libraries);
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
 	static LibraryBuilderBase::List parseIncludes(Compiler& c, int numChannels, const String& code, bool throwOnError);
+#endif
+	/** Resolve an ordered dependency list without scanning source. Throws UriError for unknown libraries. */
+	static LibraryBuilderBase::List resolveLibraries(Compiler& c, int numChannels, const StringArray& names);
 
 	static Array<Identifier> getAvailableLibraryList();
 };

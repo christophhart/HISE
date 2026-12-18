@@ -200,7 +200,7 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 	}
 #endif
 
-	instance.setEnableDebugCalls(!cd.optimizations.contains(OptimizationIds::NoDebugCalls));
+	instance.setEnableDebugCalls(!cd.optimizations.contains(jit::OptimizationIds::NoDebugCalls));
 	{
 		UriErrorLogger::SimpleProfiler loading("SNOB loading");
 		lastCompileResult = instance.load(snobData, cd.numChannels, runtimeCallables);
@@ -277,7 +277,7 @@ Result PortableMirSnexObject::initialiseScriptnodeFunctions()
 
 		for (auto m : mt->functions)
 		{
-			auto parameterIndex = ScriptnodeCallbacks::getParameterCallbackIndex(m.id);
+			const auto parameterIndex = FC::ParameterCall::getParameterCallbackIndex(m.id);
 
 			if (parameterIndex != -1)
 			{

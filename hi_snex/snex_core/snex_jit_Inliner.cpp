@@ -105,6 +105,7 @@ struct SyntaxTreeInlineData : public InlineData
 	*/
 	Result makeInlinedStatementBlock(SyntaxTree* syntaxTree, const Array<Symbol>& functionParameters)
 	{
+		hise::UriErrorLogger::SimpleProfiler build("build inline block");
 		using namespace Operations;
 		
 		auto fc = as<FunctionCall>(expression);
@@ -115,7 +116,10 @@ struct SyntaxTreeInlineData : public InlineData
 			return Result::fail("must set return type before passing here");
 		}
 
-		target = syntaxTree->clone(location);
+		{
+			hise::UriErrorLogger::SimpleProfiler cloneTree("clone inline tree");
+			target = syntaxTree->clone(location);
+		}
 		auto cs = as<StatementBlock>(target);
 
 		cs->setReturnType(syntaxTree->getReturnType());
@@ -217,6 +221,7 @@ struct SyntaxTreeInlineData : public InlineData
 
 	static void processUpToCurrentPass(Operations::Statement::Ptr currentStatement, Operations::Statement::Ptr e)
 	{
+		hise::UriErrorLogger::SimpleProfiler replay("replay compiler passes");
 		auto c = currentStatement->currentCompiler;
         
         if(c == nullptr)

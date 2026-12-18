@@ -54,6 +54,7 @@ void TypeParser::matchType()
 
 bool TypeParser::matchIfType()
 {
+	hise::UriErrorLogger::SimpleProfiler matchTypeTimer("match type");
 	auto isStatic = matchIf(JitTokens::static_);
 	wasConstexpr = false;
 	auto isConst = matchIf(JitTokens::const_);

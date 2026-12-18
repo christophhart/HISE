@@ -105,6 +105,21 @@ Set to 0 to disable SNEX compilation (default on iOS).
 #define HISE_MINIMAL_SNEX_RUNTIME 0
 #endif
 
+// Headless compiler: no editing sessions, workbench or source export.
+#ifndef HISE_HEADLESS_SNEX_COMPILER
+#define HISE_HEADLESS_SNEX_COMPILER 0
+#endif
+
+// The headless MIR compiler has no editor or interpreter consuming per-statement locations.
+#ifndef SNEX_PARSE_LINE_NUMBERS
+#define SNEX_PARSE_LINE_NUMBERS (!HISE_HEADLESS_SNEX_COMPILER)
+#endif
+
+// Only the headless MIR consumer can omit raw source handling. HISEScript needs it in the IDE.
+#ifndef HISE_INCLUDE_SNEX_PREPROCESSOR
+#define HISE_INCLUDE_SNEX_PREPROCESSOR 1
+#endif
+
 #ifndef SNEX_MIR_BACKEND
 #define SNEX_MIR_BACKEND 1
 #endif
@@ -245,6 +260,7 @@ namespace snex
 #include <limits>
 #include <map>
 #include <memory>
+#include <set>
 #include <type_traits>
 #include <vector>
 #if HI_RUN_UNIT_TESTS || SNEX_STANDALONE_PLAYGROUND
@@ -261,6 +277,10 @@ namespace snex
 #if HISE_INCLUDE_SNEX
 
 #define SNEX_ASMJIT_BACKEND !SNEX_MIR_BACKEND
+
+#if !HISE_INCLUDE_SNEX_PREPROCESSOR && (!HISE_HEADLESS_SNEX_COMPILER || USE_BACKEND || SNEX_INTERPRETER_BACKEND)
+#error Disabling the SNEX preprocessor requires a headless compiler without the interpreter or HISE backend.
+#endif
 
 
 #if SNEX_ASMJIT_BACKEND
@@ -393,10 +413,11 @@ namespace snex
 #include "snex_cpp_builder/snex_jit_CppBuilder.h"
 #include "snex_cpp_builder/snex_jit_StaticAssertBuilder.h"
 
-#include <set>
 #include "snex_cpp_builder/snex_jit_ValueTreeBuilder.h"
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
 #include "snex_parser/snex_jit_PreProcessor.h"
+#endif
 
 namespace snex {
 	namespace jit {
@@ -425,7 +446,10 @@ namespace snex {
 #include "snex_public/snex_jit_JitCompiledNode.h"
 #include "snex_library/snex_jit_NativeDspFunctions.h"
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
 #include "snex_parser/snex_jit_DiagnosticsParser.h"
+#endif
+#if !HISE_HEADLESS_SNEX_COMPILER
 #include "snex_public/snex_Session.h"
 #include "snex_cpp_builder/snex_jit_SnexCppConverter.h"
 
@@ -449,6 +473,7 @@ namespace snex {
 #if !HISE_NO_GUI_TOOLS
 #include "snex_components/snex_SnexSessionEditor.h"
 #endif
+#endif // !HISE_HEADLESS_SNEX_COMPILER
 #endif
 
 #if HISE_MINIMAL_SNEX_RUNTIME

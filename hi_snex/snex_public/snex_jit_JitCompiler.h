@@ -113,14 +113,20 @@ public:
 
 	JitObject compileJitObject(const juce::String& code);
 
+	/** Compile already transformed source after registering its resolved libraries. */
+	JitObject compilePreprocessedCode(const juce::String& code);
+	const juce::String& getPreprocessedCode() const { return preprocessedCode; }
+
 	std::pair<JitObject, JitObject> compileJitAndInterpreter(const juce::String& code);
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
 	NamespaceHandler& parseWithoutCompilation(const juce::String& code);
 
 	/** Validate declarations and function bodies in a disposable compiler, without generating code. */
 	static hise::UriError validateSyntax(const String& code, const hise::UriLocation& base, int numChannels,
 	                                     const SnexCallableObjectBase::RuntimeCallableList& callables);
 
+#endif
 	Result getCompileResult();
 
 	juce::String getAssemblyCode();
@@ -158,6 +164,8 @@ public:
 
 private:
 
+	JitObject compileSource(const juce::String& code, bool alreadyPreprocessed);
+
 	friend struct snex::Types::SnexObjectDatabase;
 
 	int snexLibraryChannelCount = -1;
@@ -170,7 +178,7 @@ private:
 	juce::String preprocessedCode;
 	UriLocationBuilder::Ptr locationBuilder;
 	hise::UriLocation uriBaseLocation;
-	bool useInterpreter = true;
+	bool useInterpreter = SNEX_INTERPRETER_BACKEND != 0;
 	ClassCompiler* compiler = nullptr;
 	GlobalScope& memory;
 

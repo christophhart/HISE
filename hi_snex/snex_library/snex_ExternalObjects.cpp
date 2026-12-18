@@ -42,6 +42,7 @@ void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels, const Lib
 	if (c.snexLibraryChannelCount != -1)
 		return;
 
+	hise::UriErrorLogger::SimpleProfiler registration("type registration");
 	NamespaceHandler::InternalSymbolSetter iss(c.getNamespaceHandler());
 
 	InbuiltTypeLibraryBuilder iBuilder(c, numChannels);
@@ -57,7 +58,8 @@ void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels, const Lib
 	c.snexLibraryChannelCount = numChannels;
 }
 
-LibraryBuilderBase::List SnexObjectDatabase::parseIncludes(Compiler& c, int numChannels, const String& code, bool throwOnError)
+static LibraryBuilderBase::List resolveSnexLibraries(Compiler& c, int numChannels,
+                                                    const Array<std::pair<int, Identifier>>& list, bool throwOnError)
 {
 	LibraryBuilderBase::List all;
 	LibraryBuilderBase::List included;
@@ -70,14 +72,12 @@ LibraryBuilderBase::List SnexObjectDatabase::parseIncludes(Compiler& c, int numC
 	all.add(new WrapLibraryBuilder(c, numChannels));
 	all.add(new SampleAnalysisLibraryBuilder(c, numChannels));
 
+#if JUCE_DEBUG
 	Array<Identifier> idList;
-
 	for (auto lib : all)
 		idList.add(lib->getFactoryId());
 
-	auto realList = getAvailableLibraryList();
-
-#if JUCE_DEBUG
+	auto realList = SnexObjectDatabase::getAvailableLibraryList();
 
 	jassert(idList.size() == realList.size());
 
@@ -92,33 +92,6 @@ LibraryBuilderBase::List SnexObjectDatabase::parseIncludes(Compiler& c, int numC
 	}
 
 #endif
-
-	Array<std::pair<int, Identifier>> list;
-
-	try
-	{
-		Preprocessor pp(code);
-		pp.setIncludableLibraryNamespaces(idList);
-		pp.addDefinitionsFromScope(c.getGlobalScope().getPreprocessorDefinitions());
-		pp.process();
-		list = pp.getIncludedLibraries();
-	}
-	catch (ParserHelpers::Error& e)
-	{
-		if (throwOnError)
-		{
-			auto u = UriError::fail(e.errorMessage);
-
-			u.fillLocation(c.getGlobalScope().getLocation());
-			e.location.calculatePosition(true, true);
-			u.line = e.location.getLine();
-			u.col = e.location.getColNumber();
-			u.charIndex = e.location.location - e.location.program;
-			throw u;
-		}
-		
-		return {};
-	}
 
 	for (auto id : list)
 	{
@@ -150,6 +123,48 @@ LibraryBuilderBase::List SnexObjectDatabase::parseIncludes(Compiler& c, int numC
 
 	return included;
 }
+
+LibraryBuilderBase::List SnexObjectDatabase::resolveLibraries(Compiler& c, int numChannels, const StringArray& names)
+{
+	Array<std::pair<int, Identifier>> list;
+	for (const auto& name : names)
+	{
+		if (!Identifier::isValidIdentifier(name))
+			throw UriError::fail("Invalid library name: " + name);
+		list.add(std::make_pair(0, Identifier(name)));
+	}
+	return resolveSnexLibraries(c, numChannels, list, true);
+}
+
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
+LibraryBuilderBase::List SnexObjectDatabase::parseIncludes(Compiler& c, int numChannels, const String& code, bool throwOnError)
+{
+	try
+	{
+		hise::UriErrorLogger::SimpleProfiler scan("include scanning");
+		Preprocessor pp(code);
+		pp.setIncludableLibraryNamespaces(getAvailableLibraryList());
+		pp.addDefinitionsFromScope(c.getGlobalScope().getPreprocessorDefinitions());
+		pp.process();
+		auto list = pp.getIncludedLibraries();
+		scan.flush();
+		return resolveSnexLibraries(c, numChannels, list, throwOnError);
+	}
+	catch (ParserHelpers::Error& e)
+	{
+		if (throwOnError)
+		{
+			auto u = UriError::fail(e.errorMessage);
+			u.fillLocation(c.getGlobalScope().getLocation());
+			u.line = e.location.calculateLineNumber();
+			u.col = e.location.calculateColNumber();
+			u.charIndex = e.location.location - e.location.program;
+			throw u;
+		}
+		return {};
+	}
+}
+#endif
 
 Array<Identifier> SnexObjectDatabase::getAvailableLibraryList()
 {
@@ -554,6 +569,7 @@ ComplexType::Ptr ExternalFunctionJIT::createComplexType(Compiler& c, const Ident
 
 
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
 CodeTransformer::Ptr ScriptnodeCallbacks::createParameterTransformer(const String& instanceTypeId, int numVoices, int numParameters)
 {
 	struct ParameterTransformer : public FreeFunctionAnnotator
@@ -861,12 +877,11 @@ CodeTransformer::List ScriptnodeCallbacks::createCodeTransformers(const SnexCall
 	return transformers;
 }
 
+#endif // HISE_INCLUDE_SNEX_PREPROCESSOR
+
 int ScriptnodeCallbacks::getParameterCallbackIndex(const String& fname)
 {
-	if (fname.startsWith("setParameter"))
-		return fname.getTrailingIntValue();
-
-	return -1;
+	return SnexCallableObjectBase::FunctionCollection::ParameterCall::getParameterCallbackIndex(fname);
 }
 
 ScriptnodeCallbacks::ID ScriptnodeCallbacks::getCallbackId(const NamespacedIdentifier& p)
