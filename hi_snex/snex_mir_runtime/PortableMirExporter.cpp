@@ -41,7 +41,8 @@ Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject&
                                   const StringArray& optimizations, const StringArray& includedLibraries,
                                   int numChannels, MemoryBlock& artifact,
                                   const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables,
-                                  const var& preprocessors)
+                                  const var& preprocessors,
+                                  const std::vector<scriptnode::parameter::pod>& parameters)
 {
 	const auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection());
 	if (collection == nullptr || !collection->portabilityAudited)
@@ -111,6 +112,7 @@ Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject&
 			metadata.preprocessors = preprocessors;
 		metadata.optimizations = optimizations;
 		metadata.includedLibraries = includedLibraries;
+		metadata.parameters = parameters;
 		metadata.numChannels = (uint32)numChannels;
 		metadata.nodeProperties = fc.nodeProperties;
 		MemoryBlock payload;

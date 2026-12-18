@@ -89,7 +89,7 @@ public:
 	Result load(const MemoryBlock& artifact, int channelCapacity,
 	            const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables);
 
-	std::pair<Result, PortableMirArtifact::Metadata> parseMetadata(const MemoryBlock& artifact, int channelCapacity);
+	static std::pair<Result, PortableMirArtifact::Metadata> parseMetadata(const MemoryBlock& artifact, int channelCapacity);
 
 	/** Checks a saved program without creating executable functions or running it.
 

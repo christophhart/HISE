@@ -69,6 +69,56 @@ void SnexNodeTests::testParameterCreation()
 	expectWithinAbsoluteError<double>(rv, 2.12, 0.001, "reverb setter works");
 }
 
+/** Setup: Export a two-parameter node and discard its source-side parameter definitions.
+ *  Scenario: Load the bytes, use the second setter, then replace the owned wrapper.
+ *  Expected: Embedded definitions bind in order and replacement releases the wrapper.
+ */
+void SnexNodeTests::testSnobParameters()
+{
+	if (!shouldRunTest("snob-embedded-parameters"))
+		return;
+
+	ScriptnodeCodeBuilder nb(*this, "embedded_parameters");
+	nb.addInitCode("double level = 0.0;");
+	nb.addInitCode("double getLevel() { return level; }");
+	nb.addParameter("Gain", "level = $p0;");
+	nb.addParameter("Mix", "level = 2.0 * $p0;");
+	auto cd = nb.makeCreateData();
+	cppgen::SnexCppConverter exporter(cd, nb.makeCodeProvider());
+	auto [result, bytes] = exporter.createSnob();
+	expect(result.wasOk(), result.toMessageWithLocation());
+	if (!result.wasOk())
+		return;
+
+	cd.parameters.clear();
+	SnexCallableObjectBase::Ptr obj = new mir_runtime::PortableMirSnexObject(cd, bytes);
+	obj->finaliseRuntimeCallables();
+	auto loaded = obj->getLastCompileResult();
+	expect(loaded.wasOk(), loaded.getErrorMessage());
+	if (loaded.failed())
+		return;
+
+	auto wrapper = std::make_unique<SnexCallableObjectNode>();
+	wrapper->setObject(obj);
+	OpaqueNode node;
+	node.create(std::move(wrapper));
+	expectEquals(node.numParameters, 2);
+	if (node.numParameters != 2)
+		return;
+
+	ParameterDataList data;
+	node.createParameters(data);
+	expectEquals(data[0].info.getId(), String("Gain"));
+	expectEquals(data[1].info.getId(), String("Mix"));
+	data[1].callback.call(0.25);
+	auto value = (double)obj->call("getLevel", var::NativeFunctionArgs(var(), nullptr, 0));
+	expectWithinAbsoluteError(value, 0.5, 0.001);
+	expectEquals(obj->getUsedCounter(), 1);
+	node.create<math::clear<1>>();
+	expect(!node.ownsSnexNode());
+	expectEquals(obj->getUsedCounter(), 0);
+}
+
 void SnexNodeTests::testOpaqueNode()
 {
 	if (!shouldRunTest("opaque-node-wrapper"))
@@ -86,10 +136,8 @@ void SnexNodeTests::testOpaqueNode()
 			nb.setBody((CallbackId)i, "Console.log(" + String(i) + ")");
 	}
 
-	auto obj = nb.compile(*this);
-
 	scriptnode::OpaqueNode on;
-	on.create(obj.get());
+	on.create(nb.compile(*this));
 
 	on.prepare(PrepareSpecs());
 	span<float, 2> sd;
@@ -148,9 +196,8 @@ void SnexNodeTests::testConstExprProperties()
 	nb.addInitCode("static constexpr int NumFilters = 4;");
 	nb.addInitCode("static constexpr int NumDisplayBuffers = 5;");
 
-	auto node = nb.compile(*this);
 	OpaqueNode on;
-	on.create(node.get());
+	on.create(nb.compile(*this));
 
 #define EXPECT_INIT(x) expect(on.properties.x != defaultValues.x, #x);
 	EXPECT_INIT(isModNode);
@@ -197,9 +244,8 @@ void SnexNodeTests::testOpaqueNodeWrapped()
 	nb.addInitCode("static constexpr int NumFilters = 4;");
 	nb.addInitCode("static constexpr int NumDisplayBuffers = 5;");
 
-	auto node = nb.compile(*this);
 	OpaqueNode on;
-	on.create(node.get());
+	on.create(nb.compile(*this));
 
 #define EXPECT_INIT(x) expect(on.properties.x != defaultValues.x, #x);
 	EXPECT_INIT(isModNode);
@@ -242,10 +288,11 @@ void SnexNodeTests::testOpaqueNodeWrapped()
 
 	snobj->finaliseRuntimeCallables();
 
-	SnexCallableObjectNode snode;
-	snode.setObject(snobj);
+	auto snode = std::make_unique<SnexCallableObjectNode>();
+	snode->setObject(snobj);
 	scriptnode::OpaqueNode son;
-	son.create(&snode);
+	son.create(std::move(snode));
+	expect(snode == nullptr && son.ownsSnexNode());
 
 #define EXPECT_INIT(x) expect(son.properties.x != defaultValues.x, #x);
 	EXPECT_INIT(isModNode);
@@ -280,10 +327,9 @@ void snex::SnexNodeTests::testStaticChannelProperties()
 
 		auto node = nb.compile(*this, errorMessage);
 		OpaqueNode on;
-		on.create(node.get());
-		on.prepare(PrepareSpecs());
-
 		auto cm = node->getChannelConfigMask();
+		on.create(std::move(node));
+		on.prepare(PrepareSpecs());
 
 		if (fixAmount == -1)
 			expectEquals(cm, expectedMask, subTest + " mask matches");

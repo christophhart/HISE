@@ -122,7 +122,10 @@ struct OpaqueNode
 			return {};
 	}
 
-	void create(SnexCallableObjectNode* node);
+	/** Takes exclusive ownership of the SNEX callback wrapper. */
+	void create(std::unique_ptr<SnexCallableObjectNode>&& node);
+
+	bool ownsSnexNode() const noexcept { return destructFunc == deleteSnexNode; }
 
 	
 
@@ -304,6 +307,7 @@ private:
 	bool isPolyPossible = false;
 
 	prototypes::handleHiseEvent eventFunc = nullptr;
+	static void deleteSnexNode(void* node);
 	prototypes::destruct destructFunc = nullptr;
 	prototypes::prepare prepareFunc = nullptr;
 	prototypes::reset resetFunc = nullptr;

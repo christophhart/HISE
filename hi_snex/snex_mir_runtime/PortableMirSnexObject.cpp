@@ -160,11 +160,15 @@ public:
 };
 
 PortableMirSnexObject::PortableMirSnexObject(const CreateData& cd_, const MemoryBlock& mb) :
-	SnexCallableObjectBase(cd_),
+	PortableMirSnexObject(cd_, mb, PortableMirRuntime::parseMetadata(mb, cd_.numChannels))
+{}
+
+PortableMirSnexObject::PortableMirSnexObject(const CreateData& cd_, const MemoryBlock& mb,
+                                           std::pair<Result, PortableMirArtifact::Metadata> parsed) :
+	SnexCallableObjectBase(cd_.withParameters(parsed.second.parameters)),
 	snobData(mb)
 {
-	if(mb.getSize() > 0)
-		lastCompileResult = PortableMirRuntime::validate(snobData, numChannels);
+	lastCompileResult = parsed.first;
 }
 
 #if HISE_INCLUDE_SNEX
@@ -197,7 +201,7 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 #endif
 
 	instance.setEnableDebugCalls(!cd.optimizations.contains(OptimizationIds::NoDebugCalls));
-	lastCompileResult = instance.load(snobData, numChannels, runtimeCallables);
+	lastCompileResult = instance.load(snobData, cd.numChannels, runtimeCallables);
 	bumpCompileCounter();
 	if (lastCompileResult.failed())
 		return;
@@ -209,8 +213,6 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 
 	for (auto m : mt->functions)
 	{
-		auto parameterIndex = ScriptnodeCallbacks::getParameterCallbackIndex(m.id);
-
 		if (m.abiSignature.isEmpty() || m.abiSignature.containsChar('*'))
 			continue;
 
@@ -276,7 +278,14 @@ Result PortableMirSnexObject::initialiseScriptnodeFunctions()
 
 			if (parameterIndex != -1)
 			{
-				newCollection.parameterFunctions.push_back({ parameterIndex, nullptr, instance.findFunction(m.id, m.abiSignature) });
+				if (m.abiSignature != "void(double)")
+					return Result::fail("Invalid SNOB parameter signature: " + m.id);
+
+				auto* function = instance.findFunction(m.id, m.abiSignature);
+				if (function == nullptr)
+					return Result::fail("Missing SNOB parameter function: " + m.id);
+
+				newCollection.parameterFunctions.push_back({ parameterIndex, nullptr, function });
 				continue;
 			}
 
@@ -284,6 +293,14 @@ Result PortableMirSnexObject::initialiseScriptnodeFunctions()
 
 			if (nc != FC::CallbackSlot::unknown)
 				newCollection.functions[(int)nc] = { nullptr, instance.findFunction(m.id, m.abiSignature) };
+		}
+
+		for (const auto& p : cd.parameters)
+		{
+			const auto& callbacks = newCollection.parameterFunctions;
+			auto matches = [&](const auto& callback) { return callback.parameterIndex == p.index; };
+			if (std::count_if(callbacks.begin(), callbacks.end(), matches) != 1)
+				return Result::fail("Expected one SNOB parameter callback for " + p.getId());
 		}
 
 		newCollection.nodeProperties = mt->nodeProperties;

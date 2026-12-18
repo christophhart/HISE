@@ -163,7 +163,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 
 	auto ok = snex::mir_runtime::PortableMirExporter::write(c, obj, c.getLastCompiledCode(), cd.optimizations,
 	                                                       libraryList, s.numChannels, output, runtimeCallables,
-	                                                       cd.preprocessors);
+	                                                       cd.preprocessors, cd.parameters);
 
 	if (ok.wasOk())
 		return { UriError::ok(), output };

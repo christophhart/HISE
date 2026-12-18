@@ -56,7 +56,8 @@ struct PortableMirSnexObject : public SnexCallableObjectBase
 
 private:
 
-	int numChannels = 2;
+	PortableMirSnexObject(const CreateData& cd, const MemoryBlock& mb,
+	                      std::pair<Result, PortableMirArtifact::Metadata> parsed);
 	MemoryBlock snobData;
 	snex::mir_runtime::PortableMirRuntime instance;
 };

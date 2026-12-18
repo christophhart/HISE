@@ -499,6 +499,8 @@ struct encoder
 
 	encoder(ValueTree& v);
 
+	explicit encoder(const std::vector<pod>& parameters);
+
 	encoder(const MemoryBlock& m);
 
 	pod* begin() { return items.begin(); }

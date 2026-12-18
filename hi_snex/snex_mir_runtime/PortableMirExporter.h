@@ -73,7 +73,8 @@ struct PortableMirExporter
 	                    const StringArray& optimizations, const StringArray& includedLibraries, int numChannels,
 	                    MemoryBlock& artifact,
 	                    const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables = {},
-	                    const var& preprocessors = {});
+	                    const var& preprocessors = {},
+	                    const std::vector<scriptnode::parameter::pod>& parameters = {});
 };
 
 } // namespace mir_runtime

@@ -187,7 +187,7 @@ struct PortableMirArtifact::Helpers
 		if (input.read(bytes + prefixBytes, length + 1) != length + 1)
 			return {};
 
-		// Markers from juce_Variant.cpp in the JUCE fork used by format version 6.
+		// Markers from juce_Variant.cpp in the JUCE fork used by the SNOB preprocessor block.
 		enum : uint8_t { intTag = 1, doubleTag = 4, int64Tag = 6, objectTag = 10 };
 		Reader r(bytes + prefixBytes, length + 1);
 		uint8_t tags[2];
@@ -232,6 +232,24 @@ struct PortableMirArtifact::Helpers
 		return definitions;
 	}
 
+	static bool validParameters(const std::vector<scriptnode::parameter::pod>& parameters)
+	{
+		if (parameters.size() > maxListEntries)
+			return false;
+
+		std::set<String> ids;
+		int index = 0;
+		for (const auto& p : parameters)
+		{
+			if (p.index != index++ || p.getId().isEmpty() || !ids.insert(p.getId()).second ||
+			    p.textConverter >= scriptnode::parameter::pod::numTextValueConverters ||
+			    !std::isfinite(p.min) || !std::isfinite(p.max) || !std::isfinite(p.defaultValue) ||
+			    !std::isfinite(p.skew) || !std::isfinite(p.interval) || p.skew <= 0 || p.interval < 0)
+				return false;
+		}
+		return true;
+	}
+
 	static Result encodeMetadata(const PortableMirArtifact::Metadata& m, MemoryBlock& encoded)
 	{
 		if (!validHash(m.sourceHash) || m.numChannels == 0 || m.pointerSize == 0)
@@ -246,6 +264,17 @@ struct PortableMirArtifact::Helpers
 			return Result::fail("Invalid SNOB preprocessor definitions");
 		m.preprocessors.writeToStream(out);
 		m.nodeProperties.write(out);
+		if (!validParameters(m.parameters))
+			return Result::fail("Invalid SNOB parameter definitions");
+
+		if (m.parameters.empty())
+			out.writeInt(0);
+		else
+		{
+			auto block = scriptnode::parameter::encoder(m.parameters).writeItems();
+			out.writeInt((int)block.getSize());
+			out.write(block.getData(), block.getSize());
+		}
 		out.writeInt((int)m.numChannels);
 		out.writeInt((int)m.abiVersion);
 		out.writeInt((int)m.mirBinaryVersion);
@@ -290,6 +319,24 @@ struct PortableMirArtifact::Helpers
 		m.preprocessors = readDefinitions(mis, size_);
 		if (m.preprocessors.isVoid() || !m.nodeProperties.read(mis))
 			return false;
+
+		const auto length = mis.readInt();
+		if (length < 0 || length > mis.getNumBytesRemaining())
+			return false;
+
+		if (length > 0)
+		{
+			MemoryBlock block;
+			mis.readIntoMemoryBlock(block, length);
+			scriptnode::parameter::encoder decoder(block);
+			// The C++ encoder skips padding and unknown bytes. Require a complete canonical record here.
+			if (decoder.isEmpty() || decoder.writeItems() != block)
+				return false;
+
+			m.parameters.assign(decoder.begin(), decoder.end());
+			if (!validParameters(m.parameters))
+				return false;
+		}
 
 		auto data = (uint8*)mis.getData() + mis.getPosition();
 		const auto size = (size_t)mis.getNumBytesRemaining();
@@ -545,6 +592,10 @@ var PortableMirArtifact::Metadata::toJSON() const
 	obj->setProperty("nodes", sa2var(nodeList));
 	obj->setProperty("functions", auto2var(functions));
 	obj->setProperty("nodeProperties", nodeProperties.toJSON());
+	Array<var> parameterIds;
+	for (const auto& p : parameters)
+		parameterIds.add(p.getId());
+	obj->setProperty("parameterIds", var(parameterIds));
 
 	return var(obj.get());
 }

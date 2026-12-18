@@ -44,9 +44,18 @@ OpaqueNode::~OpaqueNode()
 	callDestructor();
 }
 
-void OpaqueNode::create(SnexCallableObjectNode* node)
+void OpaqueNode::deleteSnexNode(void* node)
+{
+	delete static_cast<SnexCallableObjectNode*>(node);
+}
+
+void OpaqueNode::create(std::unique_ptr<SnexCallableObjectNode>&& wrapper)
 {
 	callDestructor();
+
+	auto* node = wrapper.release();
+	if (node == nullptr)
+		return;
 
 	if (auto fc = node->getScriptnodeFunctions())
 	{
@@ -54,8 +63,7 @@ void OpaqueNode::create(SnexCallableObjectNode* node)
 	}
 
 	resolvedObjectPtr = node;
-
-	destructFunc = nullptr;
+	destructFunc = deleteSnexNode;
 	connectRuntimeFunc = nullptr;
 
 	prepareFunc = prototypes::static_wrappers<SnexCallableObjectNode>::prepare;

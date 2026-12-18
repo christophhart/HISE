@@ -37,7 +37,9 @@ snex_compiler process --input:Player.snex -DQUALITY=2 -DENABLED -MSAMPLE="sample
 Repeat `-DNAME=value` for finite integer or double constants visible to SNEX and Javascript. `-MNAME=value`
 accepts numbers or strings and is visible only to Javascript. Bare names mean 1. Both use `Preprocessors.NAME`
 in Javascript. Do not define the same name twice or use both prefixes for the same name. Only external `-D`
-values appear in the `preprocessors` field of `validate` output. Rebuild older SNOBs for format version 6.
+values appear in the `preprocessors` field of `validate` output. Rebuild older SNOBs for format version 7.
+`compile` embeds the sibling XML parameter definitions in the SNOB. `validate --agent` lists their IDs in
+`parameterIds`. Processing the artifact no longer requires the XML or source.
 Definitions cannot change code in an already compiled artifact.
 
 Add a `CommandLineConfig` object to a metadata file. Example for `Player.js`:

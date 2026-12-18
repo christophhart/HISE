@@ -628,6 +628,12 @@ namespace parameter
 			items.add(pod(c));
 	}
 
+	encoder::encoder(const std::vector<pod>& parameters)
+	{
+		for (const auto& p : parameters)
+			items.add(p);
+	}
+
 	encoder::encoder(const MemoryBlock& m)
 	{
 		parseItems(m);
@@ -717,7 +723,9 @@ namespace parameter
 		{
 			ok = true;
 
-			textConverter = (TextValueConverters)mis.readByte();
+			const auto flags = (uint8)mis.readByte();
+			inverted = (flags & 0x80) != 0;
+			textConverter = (TextValueConverters)(flags & 0x7f);
 			index = mis.readInt();
 			auto s = mis.readString();
 
@@ -843,7 +851,9 @@ namespace parameter
 	void pod::writeToStream(MemoryOutputStream& b)
 	{
 		b.writeByte(92);
-		b.writeByte((uint8)textConverter);
+		// Keep the record size and existing non-inverted encodings unchanged.
+		static_assert(numTextValueConverters <= 0x80, "Converter must fit in seven bits");
+		b.writeByte((uint8)textConverter | (inverted ? 0x80 : 0));
 		b.writeInt(index);
 
 		String id(parameterName);

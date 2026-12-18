@@ -49,7 +49,7 @@ struct PortableMirArtifact
 {
 	// Bump this when the SNOB header or metadata layout changes. Native calling
 	// convention changes require a separate abiVersion bump.
-	static constexpr uint16_t FormatVersion = 6;
+	static constexpr uint16_t FormatVersion = 7;
 
 	/** Identifies a native C++ node type required by the program, eg. "core::gain<1>".
 	    The loading application supplies its size, alignment and constructors from its
@@ -116,6 +116,8 @@ struct PortableMirArtifact
 		uint32_t mirBinaryVersion = 0;
 		uint32_t pointerSize = sizeof(void*);
 		scriptnode::StaticNodeProperties nodeProperties;
+		/** Stored as a length-prefixed scriptnode parameter::encoder block. */
+		std::vector<scriptnode::parameter::pod> parameters;
 
 		var toJSON() const;
 	};

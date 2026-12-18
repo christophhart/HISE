@@ -46,6 +46,7 @@ public:
 	void runTest() override
 	{
 		testParameterCreation();
+		testSnobParameters();
 		testOpaqueNode();
 		testConstExprProperties();
 		testOpaqueNodeWrapped();
@@ -53,6 +54,7 @@ public:
 	}
 
 	void testParameterCreation();
+	void testSnobParameters();
 	void testOpaqueNode();
 	void testConstExprProperties();
 	void testOpaqueNodeWrapped();

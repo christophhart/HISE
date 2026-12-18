@@ -93,6 +93,51 @@ public:
 		expectEquals(decoded.functions[0].abiSignature, m.functions[0].abiSignature);
 		}
 
+		/** Setup: A parameter with non-default range, display and grouping metadata.
+		 *  Scenario: Round trip through the SNOB container, then introduce an ambiguous parameter ID.
+		 *  Expected: All fields survive unchanged and duplicate IDs cannot be exported.
+		 */
+		if (shouldRunTest("SNOB parameter metadata"))
+		{
+			if (!makeFixture().wasOk())
+			{
+				expect(false, "Cannot create SNOB fixture");
+				return;
+			}
+
+			scriptnode::parameter::pod p;
+			p.ok = p.setId("Drive");
+			p.index = 0;
+			p.setPageGroup("Effects", "Distortion");
+			p.min = -24.0f;
+			p.max = 12.0f;
+			p.defaultValue = -3.0f;
+			p.skew = 0.75f;
+			p.interval = 0.25f;
+			p.inverted = true;
+			p.textConverter = scriptnode::parameter::pod::Decibel;
+			m.parameters.push_back(p);
+			expect(PortableMirArtifact::write(m, raw, encoded).wasOk());
+			PortableMirArtifact::Metadata decoded;
+			MemoryBlock payload;
+			expect(PortableMirArtifact::read(encoded, decoded, payload).wasOk());
+			expectEquals((int)decoded.parameters.size(), 1);
+			if (decoded.parameters.empty())
+				return;
+
+			const auto& restored = decoded.parameters.front();
+			expectEquals(restored.getId(), p.getId());
+			expectEquals(restored.index, p.index);
+			expectEquals(String(restored.pageName), String(p.pageName));
+			expectEquals(String(restored.subGroupName), String(p.subGroupName));
+			expect(restored.min == p.min && restored.max == p.max && restored.defaultValue == p.defaultValue);
+			expect(restored.skew == p.skew && restored.interval == p.interval && restored.inverted);
+			expect(restored.textConverter == p.textConverter);
+			p.index = 1;
+			m.parameters.push_back(p);
+			expect(PortableMirArtifact::write(m, raw, encoded).failed());
+		}
+
 		/** Setup: A finite stream and streams reporting stale, unknown, or oversized lengths.
 		 *  Scenario: Snapshot the artifact without trusting a prior filesystem size check.
 		 *  Expected: Bounded reads succeed; growing/oversized inputs fail without replacing output.
