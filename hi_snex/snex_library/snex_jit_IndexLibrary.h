@@ -190,6 +190,7 @@ struct IndexBuilder : public TemplateClassBuilder
 		af.id = st->id.getChildId("assignInternal");
 		af.returnType = Types::ID::Void;
 		af.addArgs("v", mt.getIndexType());
+		af.document("Applies this index's assignment policy.", { { "value", "New index position" } });
 
 		if (mt.isInterpolationType())
 		{
@@ -380,6 +381,9 @@ struct IndexBuilder : public TemplateClassBuilder
 		gi.returnType = { Types::ID::Integer };
 		gi.addArgs("limit", Types::ID::Integer);
 		gi.addArgs("delta", Types::ID::Integer);
+		gi.document("Converts a fractional index to an element position.",
+			{ { "$returnType", "Integer index after applying the bounds policy" },
+			  { "limit", "Dynamic array length" }, { "delta", "Neighbour offset before bounds handling" } });
 
 		gi.inliner = Inliner::createHighLevelInliner({}, [mt](InlineData* b)
 			{
@@ -419,6 +423,8 @@ struct IndexBuilder : public TemplateClassBuilder
 		gi.id = st->id.getChildId("getAlpha");
 		gi.returnType = { mt.getIndexType() };
 		gi.addArgs("limit", Types::ID::Integer);
+		gi.document("Computes the interpolation fraction.",
+			{ { "$returnType", "Fractional part of the scaled position" }, { "limit", "Dynamic array length" } });
 
 		gi.inliner = Inliner::createHighLevelInliner({}, [mt](InlineData* b)
 		{

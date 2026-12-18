@@ -158,6 +158,7 @@ USE_ASMJIT_NAMESPACE;
 		registerPool(this)
 	{
 		TemplateObject spanClass({NamespacedIdentifier("span"), {}});
+		spanClass.description = "Fixed-size array with inline storage. The element count is known at compile time.";
 		auto sId = spanClass.id;
 
 		NamespaceHandler::InternalSymbolSetter iss(handler);
@@ -188,6 +189,9 @@ USE_ASMJIT_NAMESPACE;
 		auto registerDynamicArray = [this](const char* name, DynType::Storage storage)
 		{
 			TemplateObject arrayClass({ NamespacedIdentifier(name), {} });
+			arrayClass.description = storage == DynType::Storage::Owned
+				? "Owning array. Allocate with `setSize()` outside the audio thread."
+				: "Non-owning array view. Use `referTo()` to reference existing storage without copying.";
 			arrayClass.argList.add(TemplateParameter(arrayClass.id.id.getChildId("DataType")));
 			arrayClass.makeClassType = [storage](const TemplateObject::ConstructData& d) -> ComplexType::Ptr
 			{

@@ -352,19 +352,24 @@ struct Diagnostics::Helpers
 
 	static void addBuiltInMembers(Array<Symbol>& symbols, const TypeInfo& type, const String& prefix)
 	{
-		auto* st = type.getTypedIfComplexType<StructType>();
-		if (st == nullptr)
+		if (!type.isComplexType())
 			return;
-
-		for (int i = 0; i < st->getNumMembers(); ++i)
+		auto complex = type.getComplexType();
+		if (complex == nullptr)
+			return;
+		if (auto* st = dynamic_cast<StructType*>(complex.get()))
 		{
-			auto id = st->getMemberName(i);
-			if (id.toString().startsWithIgnoreCase(prefix) &&
-				st->getMemberVisibility(id) == NamespaceHandler::Visibility::Public)
-				symbols.add({ nullptr, st->getMemberTypeInfo(id), id.toString(), {}, false });
+			for (int i = 0; i < st->getNumMembers(); ++i)
+			{
+				auto id = st->getMemberName(i);
+				if (id.toString().startsWithIgnoreCase(prefix) &&
+					st->getMemberVisibility(id) == NamespaceHandler::Visibility::Public)
+					symbols.add({ nullptr, st->getMemberTypeInfo(id), id.toString(), {}, false });
+			}
 		}
 
-		FunctionClass::Ptr functions = st->getFunctionClass();
+		// Array types provide methods through FunctionClass without deriving from StructType.
+		FunctionClass::Ptr functions = complex->getFunctionClass();
 		if (functions == nullptr)
 			return;
 
@@ -372,14 +377,16 @@ struct Diagnostics::Helpers
 		for (const auto& id : functions->getFunctionIds())
 		{
 			auto name = id.getIdentifier().toString();
-			if (!name.startsWithIgnoreCase(prefix) || names.contains(name))
+			if (!name.startsWithIgnoreCase(prefix) || names.contains(name) || name.startsWith("operator") ||
+				name.endsWith("operator") || name.startsWithChar('~') || name == "type_cast" ||
+				id.getIdentifier() == functions->getClassName().getIdentifier())
 				continue;
 
 			names.add(name);
 			Array<FunctionData> matches;
 			functions->addMatchingFunctions(matches, id);
 			for (const auto& f : matches)
-				symbols.add({ nullptr, f.returnType, name, f.getSignature({}, false), true });
+				symbols.add({ nullptr, f.returnType, name, f.getSignature({}, false), true, f.getDocumentation(true) });
 		}
 	}
 

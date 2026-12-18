@@ -562,6 +562,31 @@ struct StructType : public ComplexType,
 		memberData.add(nm);
 	}
 
+	String apiDescription;
+
+	/** Invalid documentation must never remove a callable method from the compiler. */
+	template <typename R, typename... Args>
+	void addDocumentedMethod(const Identifier& name, R(*method)(Args...),
+	                         FunctionData::DocItem::InitList summary, FunctionData::DocFields fields)
+	{
+		auto f = FunctionData::create(name, method, true);
+		if (auto result = f.setDocumentation(summary, fields); result.failed())
+		{
+			DBG(result.getErrorMessage());
+			jassertfalse;
+		}
+		addExternalMemberFunction(f);
+	}
+
+	template <typename R, typename... Args>
+	void addDocumentedMethod(const Identifier& name, R(*method)(Args...), const String& summary,
+	                         FunctionData::DocPairs fields = {})
+	{
+		auto f = FunctionData::create(name, method, true);
+		f.document(summary, fields);
+		addExternalMemberFunction(f);
+	}
+
 	void addExternalMemberFunction(const FunctionData& data)
 	{
 		jassert(data.function != nullptr);

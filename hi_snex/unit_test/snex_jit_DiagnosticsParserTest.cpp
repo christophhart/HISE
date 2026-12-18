@@ -331,6 +331,59 @@ public:
 			}
 		}
 
+		if (shouldRunTest("Native API documentation follows the SNEX signature"))
+		{
+			/** Setup: Infer signatures from wrappers with and without a return value.
+			 *  Scenario: Supply valid documentation and then malformed schemas.
+			 *  Expected: Only valid metadata changes names, and examples are opt-in.
+			 */
+			using k = FunctionData::DocItem::Key;
+			using Fields = FunctionData::DocItem::InitList;
+			Fields summary = { { k::description, "Read a value" }, { k::example, "mod.getChangedValue(v);" } };
+			Fields result = { { k::id, "$returnType" }, { k::description, "Change flag" } };
+			Fields value = { { k::id, "value" }, { k::description, "Output value" } };
+			auto f = FunctionData::create("read", NativeModValueWrappers::getChangedValue, true);
+			expect(f.setDocumentation(summary, { result, value }).wasOk());
+			expect(f.getDocumentation().contains("`returns`: Change flag."));
+			expect(!f.getDocumentation().contains("mod.getChangedValue"));
+			expect(f.getDocumentation(true).contains("mod.getChangedValue(v);"));
+			const auto signature = f.getSignature();
+			expect(f.setDocumentation(summary, { value }).failed());
+			expect(f.setDocumentation(summary, { value, result }).failed());
+			expect(f.setDocumentation(summary, { result, result }).failed());
+			expect(f.setDocumentation(summary, { result, { { k::id, "v" } } }).failed());
+			expect(f.setDocumentation({}, { result, value }).failed());
+			expectEquals(f.getSignature(), signature);
+			auto setter = FunctionData::create("write", NativeModValueWrappers::setModValue, true);
+			expect(setter.setDocumentation(summary, { result }).failed());
+			expect(setter.setDocumentation(summary, { value }).wasOk());
+			setter.addArgs("second", TypeInfo(Types::ID::Double));
+			expect(setter.setDocumentation(summary, { value, value }).failed());
+		}
+
+		if (shouldRunTest("API documentation preserves default parameter bindings"))
+		{
+			/** Setup: A native method with a qualified default argument.
+			 *  Scenario: Document it using shorthand, then try to rename its bound parameter.
+			 *  Expected: Both syntaxes preserve symbol identity and the last valid documentation.
+			 */
+			using k = FunctionData::DocItem::Key;
+			FunctionData f;
+			f.id = NamespacedIdentifier("advance");
+			f.returnType = Types::ID::Void;
+			f.addArgs("count", Types::ID::Integer);
+			f.setDefaultParameter("count", VariableStorage(1));
+			const auto signature = f.getSignature();
+			f.document("Advance the cursor", { { "count", "Number of elements" } }, "advance(2);");
+			expectEquals(f.getSignature(), signature);
+			expect(f.hasDefaultParameter(f.args[0]));
+			expect(f.setDocumentation({ { k::description, "Change the binding" } },
+				{ { { k::id, "amount" }, { k::description, "New name" } } }).failed());
+			expectEquals(f.getSignature(), signature);
+			expect(f.hasDefaultParameter(f.args[0]));
+			expect(f.getDocumentation(true).contains("advance(2);"));
+		}
+
 		if (shouldRunTest("Shared SNEX completion providers"))
 		{
 			/** Setup: A diagnostics snapshot and the production providers without a language manager.
@@ -1096,7 +1149,7 @@ public:
 		{
 			/** Setup: HiseEvent exposes a method with a named parameter.
 			 *  Scenario: Complete e.setN using the contextual token provider.
-			 *  Expected: The inserted signature retains a selectable generated Param argument.
+			 *  Expected: The selectable argument uses the documented name and inferred type.
 			 */
 			String source = "void process(HiseEvent& e) { e.setN";
 			CodeDocument code;
@@ -1120,7 +1173,7 @@ public:
 				auto ranges = token->getSelectionRangeAfterInsert("setN");
 				expect(!ranges.isEmpty());
 				if (!ranges.isEmpty())
-					expect(insertion.substring(ranges[0].getStart(), ranges[0].getEnd()).contains("Param"));
+					expectEquals(insertion.substring(ranges[0].getStart(), ranges[0].getEnd()), String("int noteNumber"));
 				expect(token->c == debug::FourColourScheme::getColour(debug::FourColourScheme::Method));
 				break;
 			}

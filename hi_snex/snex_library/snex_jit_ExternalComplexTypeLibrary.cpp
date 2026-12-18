@@ -49,6 +49,7 @@ struct PolyDataBuilder : public TemplateClassBuilder
 	PolyDataBuilder(Compiler& c) :
 		TemplateClassBuilder(c, NamespacedIdentifier("PolyData"))
 	{
+		setDescription("Stores one element per voice. Call `prepare()` before using `get()` for voice access.");
 		addTypeTemplateParameter("ElementType");
 		addIntTemplateParameter("NumVoices");
 
@@ -244,6 +245,7 @@ private:
 
 			f.id = st->id.getChildId(f.id.getIdentifier());
 
+			f.document("Connects the array to the host voice index.", { { "specs", "Node preparation settings" } });
 			f.inliner = Inliner::createAsmInliner({}, prepareInliner);
 
 			return f;
@@ -260,6 +262,8 @@ private:
 			auto argType = st->getTemplateInstanceParameters()[0].type.withModifiers(true, true, false);
 
 			f.addArgs("data", argType);
+			f.document("Locates an element in the voice array.",
+				{ { "$returnType", "Zero-based voice index" }, { "data", "Reference to a stored voice element" } });
 
 			f.inliner = Inliner::createAsmInliner({}, getVoiceIndexForDataInliner);
 
@@ -272,6 +276,7 @@ private:
 
 			f.id = st->id.getChildId(FunctionClass::getSpecialSymbol({}, FunctionClass::BeginIterator));
 			f.returnType = st->getTemplateInstanceParameters()[0].type.withModifiers(false, true, false);
+			f.document("Begins voice iteration.", { { "$returnType", "Reference to the first voice in this context" } });
 			f.inliner = Inliner::createAsmInliner({}, getInliner);
 
 			return f;
@@ -282,6 +287,7 @@ private:
 			FunctionData f;
 			f.id = st->id.getChildId("get");
 			f.returnType = st->getTemplateInstanceParameters()[0].type.withModifiers(false, true);
+			f.document("Accesses the current voice.", { { "$returnType", "Reference to its stored data" } });
 			f.inliner = Inliner::createAsmInliner({}, getInliner);
 			return f;
 		}
@@ -293,6 +299,8 @@ private:
 
 			f.id = st->id.getChildId(FunctionClass::getSpecialSymbol({}, FunctionClass::SizeFunction));
 			f.returnType = TypeInfo(Types::ID::Integer);
+			f.document("Counts voices in the current iteration context.",
+				{ { "$returnType", "One during single-voice processing, otherwise the voice count" } });
 
 
 			f.inliner = Inliner::createAsmInliner({}, [](InlineData* b)
@@ -355,16 +363,19 @@ jit::ComplexType::Ptr RampWrapper<T>::createComplexType(Compiler& c, const Ident
 	ADD_SNEX_PRIVATE_MEMBER(obj, s, numSteps);
 	ADD_SNEX_PRIVATE_MEMBER(obj, s, stepsToDo);
 
-	ADD_SNEX_STRUCT_METHOD(obj, RampWrapper<T>, reset);
-
-	ADD_SNEX_STRUCT_METHOD(obj, RampWrapper<T>, set);
-	SET_SNEX_PARAMETER_IDS(obj, "newValue");
-
-	ADD_SNEX_STRUCT_METHOD(obj, RampWrapper<T>, advance);
-	ADD_SNEX_STRUCT_METHOD(obj, RampWrapper<T>, get);
-	ADD_SNEX_STRUCT_METHOD(obj, RampWrapper<T>, prepare);
-	SET_SNEX_PARAMETER_IDS(obj, "sampleRate", "fadeTimeMilliSeconds");
-	ADD_SNEX_STRUCT_METHOD(obj, RampWrapper<T>, isActive);
+	obj->apiDescription = "Smooths changes to a target value with a linear ramp.";
+	obj->addDocumentedMethod("reset", Wrapper::reset, "Jumps to the target and stops the ramp.");
+	obj->addDocumentedMethod("set", Wrapper::set, "Starts a ramp from the current value.",
+		{ { "newValue", "Target to reach at the end of the ramp" } });
+	obj->addDocumentedMethod("advance", Wrapper::advance, "Reads the value and advances by one step.",
+		{ { "$returnType", "Value before the step, or the target if the ramp has finished" } });
+	obj->addDocumentedMethod("get", Wrapper::get, "Reads the ramp without advancing it.",
+		{ { "$returnType", "Current smoothed value" } });
+	obj->addDocumentedMethod("prepare", Wrapper::prepare, "Configures the duration of subsequent ramps.",
+		{ { "sampleRate", "Number of calls to `advance()` per second" },
+		  { "fadeTimeMilliSeconds", "Ramp duration in milliseconds" } });
+	obj->addDocumentedMethod("isActive", Wrapper::isActive, "Checks whether the ramp is still running.",
+		{ { "$returnType", "1 while steps remain, otherwise 0" } });
 
 	FunctionClass::Ptr fc = obj->getFunctionClass();
 
@@ -460,18 +471,41 @@ snex::jit::ComplexType::Ptr EventWrapper::createComplexType(Compiler& c, const I
 	obj->addExternalMember("dword3", e, ptr[2], NamespaceHandler::Visibility::Private);
 	obj->addExternalMember("dword4", e, ptr[3], NamespaceHandler::Visibility::Private);
 
-	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, getNoteNumber);
-	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, getVelocity);
-	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, getChannel);
-	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, setChannel);
-	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, setVelocity);
-	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, setNoteNumber);
-	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, getTimeStamp);
-	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, isNoteOn);
-	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, getFrequency);
-	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, isEmpty);
-	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, getEventId);
-	ADD_SNEX_STRUCT_METHOD(obj, EventWrapper, clear);
+	obj->apiDescription = "A MIDI or internal HISE event, including its timing and event ID.";
+	obj->addDocumentedMethod("getNoteNumber", Wrapper::getNoteNumber, "Reads the MIDI note number.",
+		{ { "$returnType", "Note number from 0 to 127" } });
+	obj->addDocumentedMethod("getVelocity", Wrapper::getVelocity, "Reads the note velocity.",
+		{ { "$returnType", "MIDI velocity from 0 to 127" } });
+	obj->addDocumentedMethod("getChannel", Wrapper::getChannel, "Reads the MIDI channel.",
+		{ { "$returnType", "One-based channel number" } });
+	obj->addDocumentedMethod("setChannel", Wrapper::setChannel, "Changes the MIDI channel.",
+		{ { "channel", "Channel number from 1 to 16" } });
+	obj->addDocumentedMethod("setVelocity", Wrapper::setVelocity, "Changes the note velocity.",
+		{ { "velocity", "MIDI velocity from 0 to 127" } });
+	obj->addDocumentedMethod("setNoteNumber", Wrapper::setNoteNumber, "Changes the pitch of the note.",
+		{ { "noteNumber", "MIDI note number from 0 to 127" } });
+	obj->addDocumentedMethod("getTimeStamp", Wrapper::getTimeStamp, "Reads when the event occurs in the block.",
+		{ { "$returnType", "Sample offset from the block start" } });
+	using k = FunctionData::DocItem::Key;
+	obj->addDocumentedMethod("isNoteOn", Wrapper::isNoteOn,
+	{
+		{ k::description, "Tests the event type." },
+		{ k::example, "void handleHiseEvent(HiseEvent& e)\n"
+		              "{\n"
+		              "\tif (e.isNoteOn())\n"
+		              "\t\te.setVelocity(100);\n"
+		              "}" }
+	},
+	{
+		{ { k::id, "$returnType" }, { k::description, "1 for a note-on event, otherwise 0" } }
+	});
+	obj->addDocumentedMethod("getFrequency", Wrapper::getFrequency, "Converts the note to a frequency.",
+		{ { "$returnType", "Frequency in Hz" } });
+	obj->addDocumentedMethod("isEmpty", Wrapper::isEmpty, "Checks whether the event has been cleared.",
+		{ { "$returnType", "1 for an empty event, otherwise 0" } });
+	obj->addDocumentedMethod("getEventId", Wrapper::getEventId, "Identifies related note-on and note-off events.",
+		{ { "$returnType", "The HISE event ID" } });
+	obj->addDocumentedMethod("clear", Wrapper::clear, "Resets this event to an empty event.");
 
 	obj->setCustomDumpFunction([](void* ptr) -> var
 	{
@@ -496,10 +530,46 @@ snex::jit::ComplexType::Ptr ModValueJit::createComplexType(Compiler& c, const Id
 	ADD_SNEX_STRUCT_MEMBER(st, d, changed);
 	ADD_SNEX_STRUCT_MEMBER(st, d, modValue);
 
-	ADD_SNEX_STRUCT_METHOD(st, ModValueJit, getChangedValue);
-	ADD_SNEX_STRUCT_METHOD(st, ModValueJit, getModValue);
-	ADD_SNEX_STRUCT_METHOD(st, ModValueJit, setModValue);
-	ADD_SNEX_STRUCT_METHOD(st, ModValueJit, setModValueIfChanged);
+	using k = FunctionData::DocItem::Key;
+	st->apiDescription = "Stores a modulation value and tracks whether a change is pending.";
+
+	st->addDocumentedMethod("getChangedValue", Wrapper::getChangedValue,
+	{
+		{ k::description, "Reads the pending modulation value and clears the change flag." },
+		{ k::example, "ModValue mod;\n\n"
+		              "int handleModulation(double& value)\n"
+		              "{\n"
+		              "\treturn mod.getChangedValue(value);\n"
+		              "}" }
+	},
+	{
+		{ { k::id, "$returnType" }, { k::description, "1 if a change was pending, otherwise 0." } },
+		{ { k::id, "value" }, { k::description, "Receives the stored value. Unchanged if no change was pending." } }
+	});
+
+	st->addDocumentedMethod("getModValue", Wrapper::getModValue,
+	{
+		{ k::description, "Reads the modulation value without clearing the change flag." }
+	},
+	{
+		{ { k::id, "$returnType" }, { k::description, "The current modulation value." } }
+	});
+
+	st->addDocumentedMethod("setModValue", Wrapper::setModValue,
+	{
+		{ k::description, "Sets the change flag even if the value stays the same." }
+	},
+	{
+		{ { k::id, "newValue" }, { k::description, "The modulation value to store." } }
+	});
+
+	st->addDocumentedMethod("setModValueIfChanged", Wrapper::setModValueIfChanged,
+	{
+		{ k::description, "Updates the value and sets the change flag only if the stored float would change." }
+	},
+	{
+		{ { k::id, "newValue" }, { k::description, "The modulation value to compare and store." } }
+	});
 
 	return st->finaliseAndReturn();
 }
@@ -510,6 +580,7 @@ snex::jit::ComplexType::Ptr DataReadLockJIT::createComplexType(Compiler& c, cons
 	DataReadLockJIT l;
 
 	auto st = CREATE_SNEX_STRUCT(DataReadLock);
+	st->apiDescription = "Holds a read lock on external data until the end of the scope. Check `isLocked()` first.";
 
 	ADD_SNEX_STRUCT_MEMBER(st, l, complexDataPtr);
 	ADD_SNEX_STRUCT_MEMBER(st, l, holdsLock);
@@ -525,6 +596,8 @@ snex::jit::ComplexType::Ptr DataReadLockJIT::createComplexType(Compiler& c, cons
 	cf.addArgs("waitForLock", Types::ID::Integer);
 	cf.setDefaultParameter("waitForLock", VariableStorage(0));
 	cf.returnType = Types::ID::Void;
+	cf.document("Acquires a scoped read lock.", { { "data", "Resource to read" },
+		{ "waitForLock", "0 to try once (default), 1 to wait. Never wait on the audio thread" } });
 	cf.function = (void*)Wrappers::constructor;
 	st->addExternalMemberFunction(cf);
 
@@ -538,6 +611,20 @@ snex::jit::ComplexType::Ptr DataReadLockJIT::createComplexType(Compiler& c, cons
 	lf.id = st->id.getChildId("isLocked");
 	lf.returnType = Types::ID::Integer;
     lf.function = (void*)Wrappers::isLocked;
+	lf.document("Checks whether it is safe to read the resource.",
+		{ { "$returnType", "1 if the lock is held, otherwise 0" } },
+		"float readFirst(ExternalData& table)\n"
+		"{\n"
+		"\tDataReadLock lock(table, 0);\n"
+		"\tif (lock.isLocked() && table.numSamples > 0)\n"
+		"\t{\n"
+		"\t\tblock values;\n"
+		"\t\ttable.referBlockTo(values, 0);\n"
+		"\t\tif (values.size() > 0)\n"
+		"\t\t\treturn values[0];\n"
+		"\t}\n"
+		"\treturn 0.0f;\n"
+		"}");
 	lf.setConst(true);
 	lf.inliner = Inliner::createHighLevelInliner(lf.id, [](InlineData* b)
 	{
@@ -556,6 +643,7 @@ snex::jit::ComplexType::Ptr OscProcessDataJit::createComplexType(Compiler& c, co
 	OscProcessData d;
 
 	auto st = CREATE_SNEX_STRUCT(OscProcessData);
+	st->apiDescription = "Oscillator output buffer, current uptime and phase increment.";
 	auto blockType = c.getNamespaceHandler().getAliasType(NamespacedIdentifier("block")).getComplexType();
 
 	ADD_SNEX_STRUCT_COMPLEX(st, blockType, d, data);
@@ -675,6 +763,8 @@ struct ExternalDataTemplateBuilder: public TemplateClassBuilder
 	ExternalDataTemplateBuilder(Compiler& c, bool isEmbedded, ExternalData::DataType d) :
 		TemplateClassBuilder(c, getId(isEmbedded, d))
 	{
+		setDescription(isEmbedded ? "Supplies a resource from the embedded data class."
+		                          : "Routes a host resource by its zero-based slot index.");
 		if (isEmbedded)
 			addTypeTemplateParameter("DataClass");
 		else
@@ -724,6 +814,8 @@ struct ExternalDataTemplateBuilder: public TemplateClassBuilder
 			f.addArgs("index", Types::ID::Integer);
 			f.returnType = Types::ID::Void;
 
+			f.document("Routes a resource to a node using this data policy.",
+				{ { "obj", "Target node" }, { "data", "External data descriptor" }, { "index", "Resource slot" } });
 			if (isEmbedded)
 				f.inliner = Inliner::createHighLevelInliner({}, createEmbeddedSetExternalData);
 			else
@@ -779,6 +871,7 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 
 	auto pId = pType->id;
 
+	pType->apiDescription = "In-place access to the audio channels and events of a processing block.";
 	pType->addMember("data", TypeInfo(Types::ID::Pointer, true), "the pointer to the channel values");
 	pType->addMember("events", TypeInfo(Types::ID::Pointer, true), "a list containing all events for the current block");
 	pType->addMember("numSamples", TypeInfo(Types::ID::Integer), "the number of samples to process");
@@ -837,6 +930,7 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 	}
 
 	auto channelPtrType = new StructType(NamespacedIdentifier("ChannelPtr"));
+	channelPtrType->apiDescription = "Channel handle produced by iterating over a processing block.";
 	channelPtrType->addMember("ptr", TypeInfo(Types::ID::Pointer, true, false));
 	channelPtrType->finaliseAlignment();
 
@@ -852,6 +946,9 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 		sizeFunction.id = pId.getChildId(FunctionClass::getSpecialSymbol({}, jit::FunctionClass::SizeFunction));
 		sizeFunction.returnType = TypeInfo(Types::ID::Integer);
 
+		beginF.document("Begins channel iteration.", { { "$returnType", "First channel handle" } });
+		sizeFunction.document("Counts the channels visited by a range loop.",
+			{ { "$returnType", "Channel count, not the sample count" } });
 		pType->addJitCompiledMemberFunction(beginF);
 		pType->addJitCompiledMemberFunction(sizeFunction);
 	}
@@ -862,6 +959,14 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 		tcd.returnType = blockType;
 		tcd.addArgs("channelPtr", channelType);
 
+		tcd.document("Accesses one channel without copying samples.",
+			{ { "$returnType", "Writable block for this channel" }, { "channelPtr", "Channel from a range loop" } },
+			"void process(ProcessDataDyn& data)\n"
+			"{\n"
+			"\tfor (auto& ch : data)\n"
+			"\t\tfor (float& sample : data.toChannelData(ch))\n"
+			"\t\t\tsample *= 0.5f;\n"
+			"}");
 		pType->addJitCompiledMemberFunction(tcd);
 	}
 
@@ -872,6 +977,7 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 		auto eventType = handler->getComplexType(NamespacedIdentifier("HiseEvent"));
 		auto eventBufferType = new DynType(TypeInfo(eventType));
 		ted.returnType = TypeInfo(handler->registerComplexTypeOrReturnExisting(eventBufferType));
+		ted.document("Views the events in this audio block.", { { "$returnType", "A view of the HISE events" } });
 		pType->addJitCompiledMemberFunction(ted);
 	}
 
@@ -890,6 +996,14 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 
 		tfd.returnType = TypeInfo(frameProcessor);
 
+		tfd.document("Switches to sample-by-sample processing.",
+			{ { "$returnType", "Frame iterator. Call `next()` before accessing each frame" } },
+			"void process(ProcessData<2>& data)\n"
+			"{\n"
+			"\tauto frame = data.toFrameData();\n"
+			"\twhile (frame.next())\n"
+			"\t\tframe[1] = frame[0];\n"
+			"}");
 		pType->addJitCompiledMemberFunction(tfd);
 	}
 
@@ -910,6 +1024,7 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 			});
 		}
 
+		numChannelF.document("Reads the block layout.", { { "$returnType", "Number of audio channels" } });
 		pType->addJitCompiledMemberFunction(numChannelF);
 
 		if (!hasFixChannels)
@@ -931,6 +1046,7 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 			return Result::ok();
 		});
 
+		numSamplesF.document("Reads the block length.", { { "$returnType", "Samples per channel" } });
 		pType->addJitCompiledMemberFunction(numSamplesF);
 	}
 
@@ -964,6 +1080,8 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 			data->target = new Operations::MemoryReference(data->location, data->object, TypeInfo(safeTarget.get(), false, true), 0);
 			return Result::ok();
 		});
+		as.document("Views this block with a fixed channel count.",
+			{ { "$returnType", "Reference to the requested ProcessData type" } });
 		pType->addJitCompiledMemberFunction(as);
 	};
 	handler->addTemplateFunction(asTemplate);
@@ -985,7 +1103,7 @@ void InbuiltTypeLibraryBuilder::createProcessData()
 
 	TemplateObject ptc({ pId, {} });
 	ptc.argList.add(TemplateParameter(pId.getChildId("NumChannels"), 0, false));
-	ptc.description = "An object containing the data for the multichannel processing";
+	ptc.description = "Audio channels and events for a block with a compile-time channel count.";
 
 	ptc.makeClassType = [](const TemplateObject::ConstructData& c)
 	{
@@ -1023,6 +1141,7 @@ void InbuiltTypeLibraryBuilder::createFrameProcessor()
 	NamespacedIdentifier pId("FrameProcessor");
 
 	TemplateObject ftc({ pId,{} });
+	ftc.description = "Iterates over a block one frame at a time. Call `next()` before accessing each frame.";
 	ftc.argList.add(TemplateParameter(pId.getChildId("NumChannels"), 0, false));
 
 	ftc.makeClassType = [](const TemplateObject::ConstructData& c)
@@ -1069,6 +1188,7 @@ void InbuiltTypeLibraryBuilder::createFrameProcessor()
 
 
 
+			beginF.document("Begins iterating the current frame.", { { "$returnType", "First channel sample" } });
 			fType->addJitCompiledMemberFunction(beginF);
 
 			FunctionData sizeF;
@@ -1082,6 +1202,7 @@ void InbuiltTypeLibraryBuilder::createFrameProcessor()
 				return Result::ok();
 			});
 
+			sizeF.document("Reads the frame width.", { { "$returnType", "Number of channels" } });
 			fType->addJitCompiledMemberFunction(sizeF);
 		}
 		{
@@ -1090,6 +1211,8 @@ void InbuiltTypeLibraryBuilder::createFrameProcessor()
 
 			nextF.returnType = TypeInfo(Types::ID::Integer);
 
+			nextF.document("Writes back the previous frame and loads the next one.",
+				{ { "$returnType", "Nonzero while a frame is available, 0 at the end" } });
 			fType->addJitCompiledMemberFunction(nextF);
 
 			{
@@ -1121,6 +1244,8 @@ void InbuiltTypeLibraryBuilder::createFrameProcessor()
 					return Result::ok();
 				});
 
+				ts.document("Exposes the current frame as a span.",
+					{ { "$returnType", "One writable sample per channel" } });
 				fType->addJitCompiledMemberFunction(ts);
 			}
 		}
@@ -1178,6 +1303,9 @@ void InbuiltTypeLibraryBuilder::registerRangeFunctions()
 			to0To1.returnType = TypeInfo(Types::ID::Double, false, false, true);
 			to0To1.addArgs("input", Types::ID::Double);
 
+			st->apiDescription = "Identity range that leaves values unchanged.";
+			to0To1.document("Passes the input through unchanged.",
+				{ { "$returnType", "The original input" }, { "input", "Already normalised value" } });
 			st->addJitCompiledMemberFunction(to0To1);
 
 			st->injectInliner("to0To1", Inliner::HighLevel, [](InlineData* b)
@@ -1240,7 +1368,7 @@ snex::jit::FunctionData* InbuiltTypeLibraryBuilder::createRangeFunction(const Id
 
 void InbuiltTypeLibraryBuilder::addRangeFunction(FunctionClass* fc, const Identifier& id, const StringArray& parameters, const String& code)
 {
-	fc->addFunction(createRangeFunction(id, parameters.size(), Inliner::HighLevel, [code, parameters](InlineData* b)
+	auto f = createRangeFunction(id, parameters.size(), Inliner::HighLevel, [code, parameters](InlineData* b)
 	{
 		using namespace cppgen;
 
@@ -1249,7 +1377,20 @@ void InbuiltTypeLibraryBuilder::addRangeFunction(FunctionClass* fc, const Identi
 
 		SyntaxTreeInlineParser p(b, parameters, c);
 		return p.flush();
-	}));
+	});
+	const bool from = id.toString().startsWith("from");
+	const String summary = from ? "Maps a normalised position to the range." : "Normalises a value in the range.";
+	using Field = FunctionData::DocField;
+	Field result { "$returnType", from ? "Mapped value" : "Normalised position" };
+	Field lower { "min", "Range start" }, upper { "max", "Range end" };
+	Field value { "value", from ? "Normalised position" : "Value in the original range" };
+	if (parameters.contains("skew"))
+		f->document(summary, { result, lower, upper, { "skew", "Positive skew factor, 1 for linear" }, value });
+	else if (parameters.contains("step"))
+		f->document(summary, { result, lower, upper, { "step", "Nonzero step in original units" }, value });
+	else
+		f->document(summary, { result, lower, upper, value });
+	fc->addFunction(f);
 }
 
 juce::Result InbuiltTypeLibraryBuilder::registerTypes()
@@ -1271,7 +1412,9 @@ juce::Result InbuiltTypeLibraryBuilder::registerTypes()
 
 	REGISTER_ORIGINAL_CPP_CLASS(c, ModValueJit, ModValue);
 
-	c.registerExternalComplexType(new StructType(NamespacedIdentifier("ExternalFunctionMap")));
+	auto functionMap = new StructType(NamespacedIdentifier("ExternalFunctionMap"));
+	functionMap->apiDescription = "Host callback table passed to `ExternalFunction.init()`.";
+	c.registerExternalComplexType(functionMap);
 
 	REGISTER_ORIGINAL_CPP_CLASS(c, ExternalFunctionJIT, ExternalFunction);
 

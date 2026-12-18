@@ -129,6 +129,7 @@ template <ID ValueType, Mode M> static FunctionData parameterFunction(StructType
 	f.id = st->id.getChildId("setParameter");
 	f.returnType = ID::Void;
 	f.addArgs("value", TypeInfo(ValueType));
+	f.document("Sets a wrapper or child parameter by template index.", { { "value", "New parameter value" } });
 	f.templateParameters.add(TemplateParameter(f.id.getChildId("P"), 0, false));
 	f.inliner = Inliner::createHighLevelInliner(f.id, [](InlineData* b)
 	{
@@ -307,9 +308,10 @@ template <Mode M> static void registerWrapper(Compiler& c, int numChannels, cons
 	fft.addFunction(WrapBuilder::createGetWrappedObjectFunction);
 	fft.addFunction(parameterFunction<ID::Double, M>);
 	fft.addFunction(parameterFunction<ID::Integer, M>);
-	auto addControl = [&fft](const char* name, bool setter, bool structural = true, ID type = ID::Double)
+	auto addControl = [&fft](const char* name, const char* summary, const char* field,
+	                         bool setter, bool structural = true, ID type = ID::Double)
 	{
-		fft.addFunction([name, setter, structural, type](StructType* st)
+		fft.addFunction([name, summary, field, setter, structural, type](StructType* st)
 		{
 			FunctionData f;
 			f.id = st->id.getChildId(name);
@@ -318,6 +320,7 @@ template <Mode M> static void registerWrapper(Compiler& c, int numChannels, cons
 				f.addArgs("value", TypeInfo(type));
 			else
 				f.setConst(true);
+			f.document(summary, { { setter ? "value" : "$returnType", field } });
 			f.inliner = Inliner::createHighLevelInliner(f.id, [name, setter, structural, type, st](InlineData* b)
 			{
 				cppgen::Base code;
@@ -340,16 +343,23 @@ template <Mode M> static void registerWrapper(Compiler& c, int numChannels, cons
 			return f;
 		});
 	};
-	for (auto name : setters)
-		addControl(name, true);
-	addControl("setFFTSize", true, true, ID::Integer);
-	addControl("setWindowType", true, true, ID::Integer);
-	constexpr int count = scriptnode::wrap::fft_detail::ParameterLayout<M>::childOffset;
-	for (int i = 0; i < count - (int)std::size(setters); ++i)
-		addControl(transportSetter<M>(i), true, false);
+	auto addEnum = [&](const char* name, const char* summary, const char* field, bool structural)
+	{
+		for (auto type : { ID::Double, ID::Integer })
+			addControl(name, summary, field, true, structural, type);
+	};
+	addEnum(setters[0], "Selects the transform size.", "FFTSize index, not the sample count", true);
+	addEnum(setters[1], "Selects the analysis window.", "WindowType index", true);
+	addControl(setters[2], "Sets the overlap between frames.", "Fraction, e.g. 0.75 for a quarter-window hop", true);
+	addControl(setters[3], "Selects the spectral representation.", "DataFormat index", true);
+	if constexpr (M == Mode::ExternalData || M == Mode::Synthesis)
+		addControl(transport[2], "Scales the synthesis hop.", "Factor applied to the nominal hop", true, false);
 	if constexpr (M == Mode::ExternalData)
 	{
-		addControl("setPositionMode", true, false, ID::Integer);
+		addControl(transport[0], "Moves the analysis centre.", "Normalised position from 0 to 1", true, false);
+		addControl(transport[1], "Controls analysis speed.", "Factor from -4 to 4, 0 freezes playback", true, false);
+		addControl(transport[3], "Controls looping from the next block.", "At least 0.5 enables looping", true, false);
+		addEnum(transport[4], "Selects the transport mode.", "PositionMode index: playback or manual", false);
 		auto sample = c.getComplexType(NamespacedIdentifier("FFTCurrentSample"));
 		for (bool position : { false, true })
 		{
@@ -359,6 +369,11 @@ template <Mode M> static void registerWrapper(Compiler& c, int numChannels, cons
 				f.id = st->id.getChildId(position ? "getPosition" : "getCurrentSample");
 				f.returnType = position ? TypeInfo(ID::Double) : TypeInfo(sample, false, true);
 				f.setConst(position);
+				if (position)
+					f.document("Reads the playback cursor or manual centre.",
+						{ { "$returnType", "Normalised sample position" } });
+				else
+					f.document("Accesses the selected sample.", { { "$returnType", "Reference to the current sample" } });
 				f.inliner = Inliner::createHighLevelInliner(f.id, [st, position](InlineData* b)
 				{
 					cppgen::Base code;
@@ -370,8 +385,9 @@ template <Mode M> static void registerWrapper(Compiler& c, int numChannels, cons
 			});
 		}
 	}
-	for (auto name : { "getFFTSize", "getHopSize", "getLatency" })
-		addControl(name, false);
+	addControl("getFFTSize", "Reads the transform length.", "FFT size in samples", false);
+	addControl("getHopSize", "Reads the nominal frame spacing.", "Hop size in samples", false);
+	addControl("getLatency", "Reads the processing delay.", "Latency in samples", false);
 	auto addCallback = [&](ScriptnodeCallbacks::ID id, int channels)
 	{
 		auto proto = ScriptnodeCallbacks::getPrototype(&c, id, channels);

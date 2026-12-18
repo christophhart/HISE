@@ -3875,10 +3875,13 @@ void SnexComplexTests::testExternalStructDefinition()
 		auto ts = CREATE_SNEX_STRUCT(TestStruct);
 		ADD_SNEX_STRUCT_MEMBER(ts, obj, m1);
 		ADD_SNEX_STRUCT_MEMBER(ts, obj, f2);
-		ADD_SNEX_STRUCT_COMPLEX(ts, new SpanType(TypeInfo(Types::ID::Float), 19), obj, data);
+		// Like OtherStruct, the span must be registered for the interpreter to resolve its AST type name.
+		auto dataType = c.registerExternalComplexType(new SpanType(TypeInfo(Types::ID::Float), 19));
+		ADD_SNEX_STRUCT_COMPLEX(ts, dataType, obj, data);
 		ADD_SNEX_STRUCT_COMPLEX(ts, os, obj, os);
 
-		ts->addExternalMemberFunction("sum", TestStruct::Wrapper::sum);
+		ts->addDocumentedMethod("sum", TestStruct::Wrapper::sum, "Adds the two numeric members.",
+			{ { "$returnType", "Sum after converting the float to an integer" } });
 
 		c.registerExternalComplexType(ts);
 	}

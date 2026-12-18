@@ -65,6 +65,7 @@ snex::jit::FunctionData ParameterBuilder::Helpers::createCallPrototype(StructTyp
 	//pFunc.templateParameters.add(TemplateParameter(pFunc.id.getChildId("P_"), 0, false));
 	pFunc.addArgs("value", TypeInfo(Types::ID::Double, false, false));
 	pFunc.returnType = TypeInfo(Types::ID::Void, false, false);
+	pFunc.document("Sends a parameter update to the connected target.", { { "value", "New input value" } });
 	pFunc.inliner = Inliner::createHighLevelInliner(pFunc.id, highlevelFunc);
 
 	return pFunc;
@@ -131,6 +132,7 @@ snex::jit::FunctionData ParameterBuilder::Helpers::connectFunction(StructType* s
 		cFunc.returnType = TypeInfo(Types::ID::Void, false, false);
 		cFunc.templateParameters.add(TemplateParameter(cFunc.id.getChildId("Index"), 0, false));
 		cFunc.addArgs("target", TypeInfo(Types::ID::Dynamic));
+		cFunc.document("Binds the parameter to a node.", { { "target", "Node to receive updates" } });
 
 #if SNEX_ASMJIT_BACKEND
 		cFunc.inliner = Inliner::createAsmInliner(cFunc.id, [](InlineData* b)
@@ -310,6 +312,7 @@ Result ParameterLibraryBuilder::registerTypes()
 			cFunc.returnType = TypeInfo(Types::ID::Void, false, false);
 			cFunc.templateParameters.add(TemplateParameter(cFunc.id.getChildId("Index"), 0, false));
 			cFunc.addArgs("target", TypeInfo(Types::ID::Dynamic, false, true));
+			cFunc.document("Connects the indexed parameter.", { { "target", "Node to receive updates" } });
 
 			cFunc.inliner = Inliner::createHighLevelInliner(cFunc.id, [st](InlineData* b)
 				{

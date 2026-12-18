@@ -127,6 +127,107 @@ juce::String FunctionData::getCodeToInsert() const
 	return s;
 }
 
+Result FunctionData::setDocumentation(DocItem::InitList summary, DocFields fields)
+{
+	using k = DocItem::Key;
+	// Use ValidatedJSON's metadata tree only. SNEX owns the return and argument types.
+	auto doc = hise::ValidatedJSON::create({ { k::id, id.toString() }, { k::type, "function" } });
+	auto fail = [&](const String& reason) { return Result::fail(id.toString() + ": " + reason); };
+	for (const auto& entry : summary)
+	{
+		if (entry.first != k::description && entry.first != k::example)
+			return fail("Expected a description or example");
+		doc->parse(entry);
+	}
+	for (auto field : fields)
+	{
+		for (const auto& entry : field)
+			if (entry.first != k::id && entry.first != k::description)
+				return fail("Expected a field id and description");
+
+		doc->addProperty(std::move(field));
+	}
+	return applyDocumentation(doc);
+}
+
+void FunctionData::document(const String& summary, DocPairs fields, const String& example)
+{
+	using k = DocItem::Key;
+	auto doc = hise::ValidatedJSON::create({ { k::id, id.toString() }, { k::type, "function" },
+	                                         { k::description, summary }, { k::example, example } });
+	for (const auto& field : fields)
+		doc->addProperty({ { k::id, field.first }, { k::description, field.second } });
+	if (auto result = applyDocumentation(doc); result.failed())
+	{
+		DBG(result.getErrorMessage());
+		jassertfalse;
+	}
+}
+
+Result FunctionData::applyDocumentation(DocItem::Ptr doc)
+{
+	auto fail = [&](const String& reason) { return Result::fail(id.toString() + ": " + reason); };
+	if (doc->description.isEmpty() || doc->description == ".")
+		return fail("Missing method description");
+
+	const bool hasReturn = !(returnType == Types::ID::Void);
+	if (doc->children.size() != args.size() + (hasReturn ? 1 : 0))
+		return fail("Documentation does not match the native argument and return count");
+
+	StringArray names;
+	for (auto child : doc->children)
+	{
+		const auto name = child->id.toString();
+		if (child->description.isEmpty() || child->description == ".")
+			return fail("Missing description for " + name);
+		if (hasReturn && child == doc->children.getFirst().get())
+		{
+			if (name != "$returnType")
+				return fail("Expected $returnType first");
+			continue;
+		}
+		if (name.isEmpty() || name.startsWithChar('$') || names.contains(name))
+			return fail("Missing, reserved or duplicate argument name: " + name);
+		// Default parameters are keyed by symbol identity. Never silently detach their defaults.
+		const auto& arg = args.getReference(names.size());
+		if (arg.id.getIdentifier().toString() != name && hasDefaultParameter(arg))
+			return fail("Cannot rename a default argument: " + arg.id.toString());
+		names.add(name);
+	}
+
+	// Preserve qualified IDs and apply changes only after validating the entire schema.
+	for (int i = 0; i < args.size(); ++i)
+	{
+		auto& arg = args.getReference(i);
+		if (arg.id.getIdentifier().toString() != names[i])
+			arg.id = NamespacedIdentifier(names[i]);
+	}
+	description = doc->description;
+	documentation = doc;
+	return Result::ok();
+}
+
+String FunctionData::getDocumentation(bool includeExample) const
+{
+	String result = description;
+	if (documentation != nullptr)
+	{
+		String returns;
+		for (auto field : documentation->children)
+		{
+			if (field->id == Identifier("$returnType"))
+				returns = field->description;
+			else
+				result << "\n- " << field->getQuotedId() << ": " << field->description;
+		}
+		if (returns.isNotEmpty())
+			result << "\n- `returns`: " << returns;
+		if (includeExample && documentation->example.isNotEmpty())
+			result << "\n```cpp\n" << documentation->example << "\n```";
+	}
+	return result;
+}
+
 juce::String FunctionData::getSignature(const Array<Identifier>& parameterIds, bool useFullParameterIds) const
 {
 	juce::String s;

@@ -35,41 +35,56 @@ namespace snex {
 using namespace juce;
 
 
+namespace
+{
+String formatCompletionMarkdown(const String& signature, const String& documentation)
+{
+	String result = "> `" + signature + "`";
+	if (documentation.isNotEmpty())
+		result << "  \n" << documentation;
+	return result;
+}
+
+struct QualifiedFunction : public mcl::TokenCollection::Token
+{
+	QualifiedFunction(const jit::FunctionData& f, const String& prefix) :
+		Token(f.getSignature({}, false).replace("Math::", "Math.")), receiver(prefix)
+	{
+		kind = CompletionItemKind::Function;
+		markdownDescription = formatCompletionMarkdown(tokenContent, f.getDocumentation(true));
+		c = debug::FourColourScheme::getColour(debug::FourColourScheme::Method);
+	}
+
+	bool matches(const String& input, const String& previousToken, int) const override
+	{
+		return previousToken == receiver && matchesInput(input, getCodeToInsert(""));
+	}
+
+	String getCodeToInsert(const String&) const override
+	{
+		return tokenContent.fromFirstOccurrenceOf(receiver, false, false);
+	}
+
+	const String receiver;
+};
+} // namespace
+
 void debug::MathFunctionProvider::addTokens(mcl::TokenCollection::List& l)
 {
 	ComplexType::Ptr bt = new DynType(TypeInfo(Types::ID::Float));
 	FunctionClass::Ptr fc = new snex::jit::MathFunctions(false, bt);
 
-	Array<NamespacedIdentifier> functions;
-	fc->getAllFunctionNames(functions);
-
-	for (auto& f : functions)
+	// Each overload contributes an ID, but a single lookup returns the whole overload set.
+	Array<NamespacedIdentifier> seen;
+	for (const auto& id : fc->getFunctionIds())
 	{
-		Array<FunctionData> matches;
-		fc->addMatchingFunctions(matches, f);
-
-		for (auto m : matches)
-		{
-			l.add(new MathFunction(m));
-		}
-	}
-
-	for (int i = 0; i < l.size(); i++)
-	{
-		if (l[i]->tokenContent.isEmpty())
-		{
-			l.remove(i--);
+		if (seen.contains(id))
 			continue;
-		}
-
-		for (int j = i + 1; j < l.size(); j++)
-		{
-			if (*l[j] == *l[i])
-			{
-				auto s = l[j]->tokenContent;
-				l.remove(j--);
-			}
-		}
+		seen.add(id);
+		Array<FunctionData> matches;
+		fc->addMatchingFunctions(matches, id);
+		for (const auto& f : matches)
+			l.add(new QualifiedFunction(f, "Math."));
 	}
 }
 
@@ -101,6 +116,19 @@ void debug::ExternalTypeProvider::addTokens(mcl::TokenCollection::List& tokens)
 	Compiler compiler(scope);
 	Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
 
+	if (auto builtins = compiler.getInbuiltFunctionClass())
+	{
+		for (const auto& id : builtins->getFunctionIds())
+		{
+			if (id.getParent().toString() != "ranges")
+				continue;
+			Array<FunctionData> matches;
+			builtins->addMatchingFunctions(matches, id);
+			for (const auto& f : matches)
+				tokens.add(new QualifiedFunction(f, "ranges::"));
+		}
+	}
+
 	StringArray names;
 	for (auto type : compiler.getNamespaceHandler().getComplexTypeList())
 	{
@@ -113,7 +141,7 @@ void debug::ExternalTypeProvider::addTokens(mcl::TokenCollection::List& tokens)
 			if (!names.contains(name))
 			{
 				names.add(name);
-				tokens.add(new ExternalTypeToken(name));
+				tokens.add(new ExternalTypeToken(name, st->apiDescription));
 			}
 		}
 	}
@@ -132,7 +160,8 @@ void debug::TemplateProvider::addTokens(mcl::TokenCollection::List& tokens)
 		auto nt = new TemplateToken(id);
 		tokens.add(nt);
 
-		db->addDocumentation(nt, id.id.id, {});	
+		if (nt->markdownDescription.isEmpty())
+			db->addDocumentation(nt, id.id.id, {});
 	}
 }
 
@@ -191,8 +220,8 @@ struct DiagnosticCompletionToken : public mcl::TokenCollection::Token
 			c = kind == CompletionItemKind::Field ? Colour(0xFF70FFE4) : Colour(0xFFFFC375);
 		}
 
-		markdownDescription = "`" + (symbol.detail.isNotEmpty() ? symbol.detail :
-			symbol.type.toString() + " " + symbol.name) + "`";
+		const auto signature = symbol.detail.isNotEmpty() ? symbol.detail : symbol.type.toString() + " " + symbol.name;
+		markdownDescription = formatCompletionMarkdown(signature, symbol.documentation);
 		if (symbol.node != nullptr)
 			location.fillLocation(*symbol.node);
 	}

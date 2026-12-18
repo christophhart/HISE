@@ -74,17 +74,28 @@ struct SampleAnalysisHelpers
 				TypeInfo(st->getMemberComplexType("elements"), false, true), (int)st->getMemberOffset("elements"));
 			return Result::ok();
 		});
+		data.document("Accesses all analysis elements.",
+			{ { "$returnType", writer ? "Writable element storage" : "View of the stored results" } });
 		st->addJitCompiledMemberFunction(data);
 
+		auto add = [&](const char* name, TypeInfo result, void* target, const char* summary,
+		               FunctionData::DocPairs fields = {})
+		{
+			auto f = method(st, name, result, target);
+			f.document(summary, fields);
+			st->addExternalMemberFunction(f);
+		};
 		if (writer)
 		{
 			auto advance = method(st, "flushElements", ID::Void, (void*)Writer::advance);
 			advance.addArgs("count", TypeInfo(ID::Integer));
 			advance.setDefaultParameter("count", VariableStorage(1));
+			advance.document("Advances the write cursor.", { { "count", "Elements written, default 1" } });
 			st->addExternalMemberFunction(advance);
-			st->addExternalMemberFunction(method(st, "flushAnalysis", ID::Void, (void*)Writer::request));
-			st->addExternalMemberFunction(method(st, "fail", ID::Void, (void*)Writer::fail));
-			st->addExternalMemberFunction(method(st, "currentSlot", TypeInfo(range, false, true), (void*)Writer::current));
+			add("flushAnalysis", ID::Void, (void*)Writer::request, "Requests publication of the analysis results.");
+			add("fail", ID::Void, (void*)Writer::fail, "Marks the current analysis pass as failed.");
+			add("currentSlot", TypeInfo(range, false, true), (void*)Writer::current,
+			    "Locates the write cursor.", { { "$returnType", "Writable view at the current slot" } });
 			auto current = method(st, "getCurrentElement", element.withModifiers(false, true));
 			current.inliner = Inliner::createHighLevelInliner(current.id, [](InlineData* b)
 			{
@@ -92,14 +103,18 @@ struct SampleAnalysisHelpers
 				code << "return this->currentSlot()[0];";
 				return SyntaxTreeInlineParser(b, {}, code).flush();
 			});
+			current.document("Accesses the next element to write. Call `flushElements()` after writing.",
+				{ { "$returnType", "Reference to the current element" } });
 			st->addJitCompiledMemberFunction(current);
 			if (segmented)
 			{
 				auto allocate = method(st, "setNumSegments", ID::Void, (void*)Writer::allocate);
 				allocate.addArgs("count", TypeInfo(ID::Integer));
 				allocate.markRealtimeUnsafe();
+				allocate.document("Allocates segment boundaries outside the audio thread.",
+					{ { "count", "Number of segments" } });
 				st->addExternalMemberFunction(allocate);
-				st->addExternalMemberFunction(method(st, "flushSegment", ID::Void, (void*)Writer::segment));
+				add("flushSegment", ID::Void, (void*)Writer::segment, "Closes the segment at the write cursor.");
 			}
 		}
 		else
@@ -110,14 +125,20 @@ struct SampleAnalysisHelpers
 				auto refer = method(st, "referTo", ID::Void, ptr);
 				auto type = c.getComplexType(NamespacedIdentifier(mono ? "MonoSample" : "StereoSample"));
 				refer.addArgs("sample", TypeInfo(type, true, true));
+				refer.document("Selects the sample's analysis data. Check `isValid()` before reading.",
+					{ { "sample", "Sample selected from the external resource" } });
 				st->addExternalMemberFunction(refer);
 			}
-			st->addExternalMemberFunction(method(st, "isValid", ID::Integer, (void*)Reader::isValid));
+			add("isValid", ID::Integer, (void*)Reader::isValid, "Checks for compatible analysis data.",
+			    { { "$returnType", "1 if the reader is bound to valid data, otherwise 0" } });
 			if (segmented)
 			{
-				st->addExternalMemberFunction(method(st, "getNumSegments", ID::Integer, (void*)Reader::size));
+				add("getNumSegments", ID::Integer, (void*)Reader::size, "Reads the segmentation layout.",
+				    { { "$returnType", "Number of available segments" } });
 				auto segment = method(st, "getSegment", TypeInfo(range, false, true), (void*)Reader::segment);
 				segment.addArgs("index", TypeInfo(ID::Integer));
+				segment.document("Selects a segment without copying.",
+					{ { "$returnType", "View of its elements" }, { "index", "Zero-based segment number" } });
 				st->addExternalMemberFunction(segment);
 			}
 		}

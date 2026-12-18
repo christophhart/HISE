@@ -215,6 +215,23 @@ snex::jit::TypeInfo IndexBuilder::MetaDataExtractor::getContainerElementType(Inl
 IndexBuilder::IndexBuilder(Compiler& c, const Identifier& indexId, Type indexType) :
 	TemplateClassBuilder(c, NamespacedIdentifier("index").getChildId(indexId))
 {
+	if (indexId == Identifier("clamped"))
+		setDescription("Limits an index to the first and last valid elements.");
+	else if (indexId == Identifier("wrapped"))
+		setDescription("Wraps the index around the array length for cyclic access.");
+	else if (indexId == Identifier("looped"))
+		setDescription("Wraps positions at the loop boundaries configured by `setLoopRange()`.");
+	else if (indexId == Identifier("unsafe"))
+		setDescription("Skips bounds handling. The caller must supply a valid position.");
+	else if (indexId == Identifier("normalised"))
+		setDescription("Scales a normalised floating-point position by the array length.");
+	else if (indexId == Identifier("unscaled"))
+		setDescription("Uses a floating-point position in element units without normalisation.");
+	else if (indexId == Identifier("lerp"))
+		setDescription("Interpolates linearly between two adjacent elements.");
+	else if (indexId == Identifier("hermite"))
+		setDescription("Interpolates between elements using four neighbouring samples.");
+
 	switch (indexType)
 	{
 	case Type::Float:
@@ -266,6 +283,8 @@ snex::jit::FunctionData IndexBuilder::rawAccess(StructType* st)
 
 	rf.addArgs("c", TypeInfo(Types::ID::Dynamic, true, true));
 	rf.addArgs("index", Types::ID::Integer);
+	rf.document("Reads a single element without interpolation.",
+		{ { "$returnType", "Selected element" }, { "container", "Array to read" }, { "index", "Element position" } });
 
 	MetaDataExtractor mt(st);
 
@@ -306,6 +325,8 @@ snex::jit::FunctionData IndexBuilder::getFrom(StructType* st)
 	gf.id = st->id.getChildId(FunctionClass::getSpecialSymbol({}, FunctionClass::GetFrom));
 	gf.addArgs("c", TypeInfo(Types::ID::Dynamic, true, true));
 	gf.returnType = TypeInfo(Types::ID::Dynamic, false, !mt.isInterpolationType());
+	gf.document("Applies this index's bounds and interpolation policy.",
+		{ { "$returnType", "Selected or interpolated value" }, { "container", "Array to read" } });
 
 	if (mt.isInterpolationType())
 	{
@@ -557,6 +578,8 @@ snex::jit::FunctionData IndexBuilder::setLoopRange(StructType* st)
 	lr.returnType = Types::ID::Void;
 	lr.addArgs("loopStart", Types::ID::Integer);
 	lr.addArgs("loopEnd", Types::ID::Integer);
+	lr.document("Sets the loop boundaries for this index.",
+		{ { "loopStart", "First position in the loop" }, { "loopEnd", "Position after the last element" } });
 
 	lr.inliner = Inliner::createHighLevelInliner({}, [st](InlineData* b)
 	{
@@ -600,6 +623,8 @@ snex::jit::FunctionData IndexBuilder::getInterpolated(StructType* st)
 		ip.addArgs("x1", floatType);
 		ip.addArgs("alpha", floatType);
 		ip.returnType = floatType;
+		ip.document("Interpolates linearly between two points.", { { "$returnType", "Interpolated value" },
+			{ "x0", "Left point" }, { "x1", "Right point" }, { "alpha", "Fraction from left to right" } });
 
 		ip.inliner = Inliner::createHighLevelInliner({}, [](InlineData* b)
 		{
@@ -618,6 +643,9 @@ snex::jit::FunctionData IndexBuilder::getInterpolated(StructType* st)
 		ip.addArgs("x3", floatType);
 		ip.addArgs("alpha", floatType);
 		ip.returnType = floatType;
+		ip.document("Uses four neighbours for Hermite interpolation.", { { "$returnType", "Interpolated value" },
+			{ "x0", "Preceding point" }, { "x1", "Left point" }, { "x2", "Right point" },
+			{ "x3", "Following point" }, { "alpha", "Fraction between the middle points" } });
 
 		ip.inliner = Inliner::createHighLevelInliner({}, [mt](InlineData* b)
 		{

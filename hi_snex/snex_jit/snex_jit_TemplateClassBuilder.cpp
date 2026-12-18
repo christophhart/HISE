@@ -367,6 +367,8 @@ snex::jit::FunctionData TemplateClassBuilder::VariadicHelpers::getFunction(Struc
 {
 	FunctionData getF;
 	getF.id = st->id.getChildId("get");
+	getF.document("Selects a child using a zero-based template index.",
+		{ { "$returnType", "Reference to the selected child object" } });
 
 	getF.templateParameters.add(TemplateParameter(getF.id.getChildId("Index")));
 

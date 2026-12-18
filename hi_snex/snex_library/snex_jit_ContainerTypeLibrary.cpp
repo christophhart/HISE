@@ -177,6 +177,7 @@ void ContainerNodeBuilder::flush()
 			cData.id = st->id.getChildId("connect");
 			cData.returnType = TypeInfo(Types::ID::Void);
 			cData.addArgs("obj", TypeInfo());
+			cData.document("Connects the selected parameter.", { { "obj", "Target object" } });
 			cData.templateParameters.add(TemplateParameter(cData.id.getChildId("P"), 0, false));
 
 			auto parameterClass = TemplateClassBuilder::Helpers::getStructTypeFromTemplate(st, 0);
@@ -205,6 +206,7 @@ void ContainerNodeBuilder::flush()
 			pFunc.id = st->id.getChildId("setParameter");
 			pFunc.returnType = TypeInfo(Types::ID::Void);
 			pFunc.addArgs("value", TypeInfo(Types::ID::Double));
+			pFunc.document("Sets the parameter selected by the template index.", { { "value", "New value" } });
 			pFunc.templateParameters.add(TemplateParameter(pFunc.id.getChildId("P"), 0, false));
 
 			auto parameterClass = TemplateClassBuilder::Helpers::getStructTypeFromTemplate(st, 0);
@@ -285,6 +287,7 @@ snex::jit::FunctionData ContainerNodeBuilder::Helpers::getParameterFunction(Stru
 	FunctionData gf;
 	gf.id = st->id.getChildId("getParameter");
 	gf.returnType = TypeInfo(Types::ID::Dynamic);
+	gf.document("Accesses a parameter by template index.", { { "$returnType", "Reference to the parameter" } });
 	gf.templateParameters.add(TemplateParameter(gf.id.getChildId("Index"), 0, false));
 
 	gf.inliner = Inliner::createHighLevelInliner(gf.id, [st](InlineData* b)
@@ -331,6 +334,7 @@ snex::jit::FunctionData ContainerNodeBuilder::Helpers::setParameterFunction(Stru
 	sf.id = st->id.getChildId("setParameter");
 	sf.returnType = TypeInfo(Types::ID::Void, false, false);
 	sf.addArgs("value", TypeInfo(Types::ID::Double));
+	sf.document("Updates the selected container parameter.", { { "value", "New parameter value" } });
 	sf.templateParameters.add(TemplateParameter(sf.id.getChildId("P"), 0, false));
 
 	sf.inliner = Inliner::createHighLevelInliner(sf.id, [st](InlineData* b)

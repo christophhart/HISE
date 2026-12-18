@@ -359,6 +359,23 @@ struct FunctionData
 		}
 	}
 
+	using DocItem = hise::ValidatedJSON::MetadataItem;
+	using DocFields = std::initializer_list<DocItem::InitList>;
+
+	/** Attach documentation to an inferred signature. A non-void result must be documented first. */
+	juce::Result setDocumentation(DocItem::InitList summary, DocFields fields);
+	/** Shorthand for ordered id/description pairs, validated like the full metadata syntax. */
+	using DocField = std::pair<const char*, juce::String>;
+	using DocPairs = std::initializer_list<DocField>;
+	void document(const juce::String& summary, DocPairs fields = {}, const juce::String& example = {});
+	juce::String getDocumentation(bool includeExample = false) const;
+
+private:
+	juce::Result applyDocumentation(DocItem::Ptr doc);
+
+public:
+
+	DocItem::Ptr documentation;
 	juce::String description;
 
 	/** the function ID. */

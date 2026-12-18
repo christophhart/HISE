@@ -2,6 +2,7 @@
 
 import json
 import queue
+import re
 import subprocess
 import threading
 import unittest
@@ -344,6 +345,81 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual({i["detail"] for i in items}, {"add(int a)", "add(float x)"})
         self.stop_documents()
 
+    def test_builtin_documentation_coverage(self):
+        settings = {"snippetSupport": True, "documentationFormat": ["markdown"]}
+        self.start_documents({"textDocument": {"completion": {"completionItem": settings}}})
+        types = [item for item in self.complete_at("|") if item["kind"] in (7, 22)]
+        self.assertIn("span", [item["label"] for item in types])
+        for item in types:
+            summary = item["documentation"]["value"]
+            self.assertTrue(summary and not summary.startswith("SNEX type"), item["label"])
+            self.assertLess(len(summary), 300, item["label"])
+
+        examples = set()
+
+        def check_functions(marked, minimum):
+            methods = [i for i in self.complete_at(marked) if i["kind"] in (2, 3)]
+            self.assertGreaterEqual(len(methods), minimum, marked)
+            for method in methods:
+                doc = method["documentation"]["value"]
+                signature, body = doc.split("\n", 1)
+                self.assertIn(method["label"], signature)
+                self.assertTrue(body.strip(), signature)
+                self.assertNotRegex(signature, r"\b(?:Param|arg|a)\d+\b")
+                self.assertNotIn("$returnType", doc)
+                examples.update(re.findall(r"```cpp\n(.*?)\n```", body, re.DOTALL))
+                self.assertEqual("`returns`: " in body, not signature.startswith("> `void "), signature)
+                for name in re.findall(r"\$\{\d+:[^}]*\s(\w+)\}", method["textEdit"]["newText"]):
+                    self.assertIn(f"`{name}`: ", body, signature)
+            return methods
+
+        math = check_functions("Math.|", 121)
+        self.assertEqual(len([m for m in math if m["label"] == "map"]), 2)
+        for item in check_functions("ranges::|", 6):
+            self.assertTrue(item["textEdit"]["newText"].startswith(item["label"] + "("))
+        for receiver, minimum in (("HiseEvent", 12), ("ModValue", 4), ("ExternalData", 5), ("ExternalFunction", 5),
+                                  ("DataReadLock", 1), ("MonoSample", 5), ("StereoSample", 5),
+                                  ("sfloat", 6), ("sdouble", 6), ("FFTInfo", 6), ("ProcessDataDyn", 6),
+                                  ("ProcessData<2>", 7), ("FrameProcessor<2>", 4), ("PolyData<float, 2>", 5),
+                                  ("span<float, 4>", 2), ("dyn<float>", 3), ("heap<float>", 6),
+                                  ("index::wrapped<4>", 3), ("index::normalised<float,index::wrapped<4>>", 5),
+                                  ("wrap::fft_player<Meter>", 25), ("wrap::fft_analyser<Meter>", 18),
+                                  ("wrap::fft_synthesiser<Meter>", 19), ("wrap::fix<2, Meter>", 9)):
+            prefix = "#include <wrap>\nstruct Meter {}; " if receiver.startswith("wrap::") else ""
+            check_functions(prefix + f"void test({receiver}& obj) {{ obj.|", minimum)
+
+        # Validate the snippets as sent to the editor, without executing any of them.
+        self.assertGreaterEqual(len(examples), 5)
+        uri = "untitled:api-example"
+        for version, source in enumerate(sorted(examples), 1):
+            self.server.send(open_document(uri, version, source) + save(uri))
+            self.assertEqual(self.diagnostics(uri, version), [], source)
+        self.stop_documents()
+
+    def test_modvalue_documentation(self):
+        settings = {"snippetSupport": True, "documentationFormat": ["markdown"]}
+        self.start_documents({"textDocument": {"completion": {"completionItem": settings}}})
+        token = next(i for i in self.complete_at("ModVal|") if i["label"] == "ModValue")
+        self.assertIn("modulation value", token["documentation"]["value"])
+        methods = {i["label"]: i for i in self.complete_at("void f() { ModValue mod; mod.|") if i["kind"] == 2}
+        for name, result, arg in (("getChangedValue", "int", "double& value"), ("getModValue", "double", ""),
+                                  ("setModValue", "void", "double newValue"),
+                                  ("setModValueIfChanged", "void", "double newValue")):
+            item = methods[name]
+            doc = item["documentation"]["value"]
+            self.assertIn(f"`{result} ModValue::{name}({arg})`", doc)
+            self.assertEqual("`returns`: " in doc, result != "void")
+            self.assertNotIn("$returnType", doc)
+            if name == "getChangedValue":
+                self.assertIn("```cpp\nModValue mod;\n\nint handleModulation(double& value)", doc)
+                self.assertIn("return mod.getChangedValue(value);\n}\n```", doc)
+            else:
+                self.assertNotIn("```", doc)
+            if arg:
+                self.assertIn(f"`{arg.split()[-1]}`: ", doc)
+                self.assertIn("${1:" + arg + "}", item["textEdit"]["newText"])
+        self.stop_documents()
+
     def test_completion_snapshot_and_failed_validation(self):
         self.start_documents()
         uri = "untitled:latest"
@@ -353,7 +429,7 @@ class Lifecycle(unittest.TestCase):
         first = self.reply(10)
         values = [i for i in first if i["label"] == "value"]
         self.assertEqual(len(values), 1)
-        self.assertEqual(values[0]["documentation"], "float value")
+        self.assertIn("float value", values[0]["documentation"])
         self.server.send(save(uri))
         issue, = self.diagnostics(uri, 2)
         self.assertIn("missing", issue["message"])

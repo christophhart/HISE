@@ -79,6 +79,7 @@ struct Diagnostics
 		juce::String name;
 		juce::String detail;
 		bool isFunction = false;
+		juce::String documentation;
 
 		NamespacedIdentifier toId() const;
 		NamespacedIdentifier toClassMethodId() const;

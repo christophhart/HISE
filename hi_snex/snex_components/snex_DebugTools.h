@@ -129,31 +129,7 @@ struct SnexTokenProvider: public TokenCollection::Provider
 
 struct MathFunctionProvider : public SnexTokenProvider
 {
-	struct MathFunction : public TokenCollection::Token
-	{
-		MathFunction(FunctionData f) :
-			Token(f.getSignature().replace("Math::", "Math."))
-		{
-			kind = CompletionItemKind::Function;
-			markdownDescription = f.description;
-			c = FourColourScheme::getColour(FourColourScheme::Method);
-		};
-
-		bool matches(const String& input, const String& previousToken, int lineNumber) const override
-		{
-			if (previousToken != "Math.")
-				return false;
-
-			return matchesInput(input, getCodeToInsert(""));
-		}
-
-		String getCodeToInsert(const String& input) const override
-		{
-			return tokenContent.fromFirstOccurrenceOf(".", false, false);
-		}
-	};
-
-	void addTokens(TokenCollection::List& tokens);
+	void addTokens(TokenCollection::List& tokens) override;
 };
 
 struct KeywordProvider : public SnexTokenProvider
@@ -250,12 +226,12 @@ struct ExternalTypeProvider : public SnexTokenProvider
 {
 	struct ExternalTypeToken : public TokenCollection::Token
 	{
-		explicit ExternalTypeToken(const String& name) : Token(name)
+		ExternalTypeToken(const String& name, const String& description) : Token(name)
 		{
 			priority = 120;
 			kind = CompletionItemKind::Struct;
 			c = FourColourScheme::getColour(FourColourScheme::Classes);
-			markdownDescription = "SNEX type `" + name + "`";
+			markdownDescription = description.isEmpty() ? "SNEX type `" + name + "`" : description;
 		}
 
 		bool matches(const String& input, const String& previousToken, int) const override

@@ -174,6 +174,8 @@ private:
 			f.id = st->id.getChildId("set" + parameter.name);
 			f.returnType = TypeInfo(Types::ID::Void);
 			f.addArgs("value", TypeInfo(Types::ID::Double));
+			f.document(String("Sets the node parameter `") + parameter.name + "`.",
+				{ { "value", "New parameter value in the node's native range" } });
 			st->addJitCompiledMemberFunction(f);
 			st->injectMemberFunctionPointer(f, parameter.function);
 		}

@@ -123,6 +123,7 @@ void WrapBuilder::init(Compiler& c, int numChannels)
 				fd.templateParameters = cd.tp;
 				fd.returnType = TypeInfo(Types::ID::Void);
 				fd.addArgs("value", TypeInfo(Types::ID::Double));
+				fd.document("Updates the indexed parameter.", { { "value", "New parameter value" } });
 
 				InnerData id(st, OpaqueType::GetObj);
 
@@ -200,6 +201,7 @@ snex::jit::FunctionData WrapBuilder::createSetFunction(StructType* st)
 	sf.id = st->id.getChildId("setParameter");
 	sf.returnType = TypeInfo(Types::ID::Void, false, false);
 	sf.addArgs("value", TypeInfo(Types::ID::Double));
+	sf.document("Forwards a parameter update to the wrapped node.", { { "value", "New parameter value" } });
 	sf.templateParameters.add(TemplateParameter(sf.id.getChildId("P"), 0, false));
 
 	sf.inliner = Inliner::createHighLevelInliner(sf.id, [st](InlineData* b)
@@ -239,6 +241,8 @@ snex::jit::FunctionData WrapBuilder::createGetObjectFunction(StructType* st)
 {
 	FunctionData getObjectFunction;
 	getObjectFunction.id = st->id.getChildId("getObject");
+	getObjectFunction.document("Resolves the object exposed by this wrapper.",
+		{ { "$returnType", "Reference to the exposed node" } });
 
 	if (st->getInternalProperty(WrapIds::GetSelfAsObject, false))
 	{
@@ -290,6 +294,7 @@ snex::jit::FunctionData WrapBuilder::createGetWrappedObjectFunction(StructType* 
 {
 	FunctionData getObjectFunction;
 	getObjectFunction.id = st->id.getChildId("getWrappedObject");
+	getObjectFunction.document("Accesses the wrapped node.", { { "$returnType", "Reference to the inner node" } });
 
 	InnerData id(st, ForwardToObj);
 
@@ -319,6 +324,7 @@ snex::jit::FunctionData WrapBuilder::createGetSelfAsObjectFunction(StructType* s
 	FunctionData getObjectFunction;
 	getObjectFunction.id = st->id.getChildId("getObject");
 	getObjectFunction.returnType = pType;
+	getObjectFunction.document("Accesses the inner object.", { { "$returnType", "Reference to the node" } });
 	getObjectFunction.inliner = Inliner::createHighLevelInliner(getObjectFunction.id, [pType](InlineData* b)
 		{
 			auto d = b->toSyntaxTreeData();
@@ -907,6 +913,8 @@ Result WrapLibraryBuilder::registerTypes()
 			se.addArgs("d", TypeInfo(ed, true, true));
 			se.addArgs("index", TypeInfo(Types::ID::Integer));
 			se.returnType = TypeInfo(Types::ID::Void);
+			se.document("Forwards external data to the wrapped object.",
+				{ { "data", "Resource descriptor" }, { "index", "Resource slot" } });
 			se.setDefaultParameter("index", VariableStorage(0));
 
 			se.inliner = Inliner::createHighLevelInliner(se.id, [st](InlineData* b)
@@ -1246,6 +1254,7 @@ snex::jit::FunctionData WrapLibraryBuilder::Callbacks::mod::checkModValue(Struct
 	FunctionData cmv;
 	cmv.id = st->id.getChildId("checkModValue");
 	cmv.returnType = TypeInfo(Types::ID::Void);
+	cmv.document("Checks for a modulation change and forwards it to the connected parameter.");
 
 	cmv.inliner = Inliner::createHighLevelInliner({}, [](InlineData* b)
 	{
@@ -1285,6 +1294,7 @@ snex::jit::FunctionData WrapLibraryBuilder::Callbacks::mod::getParameter(StructT
 	cf.id = st->id.getChildId("getParameter");
 	auto t = st->getMemberTypeInfo("p").withModifiers(false, true);
 	cf.returnType = t;
+	cf.document("Accesses the modulation target.", { { "$returnType", "Reference to the connected parameter" } });
 
 	cf.inliner = Inliner::createHighLevelInliner({}, [t](InlineData* b)
 	{

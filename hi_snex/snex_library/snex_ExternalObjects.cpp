@@ -172,6 +172,7 @@ snex::jit::ComplexType::Ptr PrepareSpecsJIT::createComplexType(Compiler& c, cons
 	PrepareSpecs obj;
 
 	auto st = new StructType(NamespacedIdentifier(id));
+	st->apiDescription = "Sample rate, maximum block size and channel count supplied to `prepare()`.";
 	ADD_SNEX_STRUCT_MEMBER(st, obj, sampleRate);
 	ADD_SNEX_STRUCT_MEMBER(st, obj, blockSize);
 	ADD_SNEX_STRUCT_MEMBER(st, obj, numChannels);
@@ -196,6 +197,7 @@ snex::jit::ComplexType::Ptr FFTInfoJIT::createComplexType(Compiler&, const Ident
 
 	FFTInfo obj;
 	auto st = new FrameType(NamespacedIdentifier(id));
+	st->apiDescription = "FFT layout and timing for the current spectral frame.";
 	ADD_SNEX_STRUCT_MEMBER(st, obj, fftSize);
 	ADD_SNEX_STRUCT_MEMBER(st, obj, numBins);
 	ADD_SNEX_STRUCT_MEMBER(st, obj, hopSize);
@@ -207,7 +209,8 @@ snex::jit::ComplexType::Ptr FFTInfoJIT::createComplexType(Compiler&, const Ident
 	ADD_SNEX_STRUCT_MEMBER(st, obj, outputDelta);
 
 	// Keep the arithmetic visible to MIR instead of binding opaque native calls.
-	auto add = [st](const char* name, const char* expression, const char* arg = nullptr, ID type = ID::Integer)
+	auto add = [st](const char* name, const char* summary, FunctionData::DocPairs fields,
+	                const char* expression, const char* arg = nullptr, ID type = ID::Integer)
 	{
 		FunctionData f;
 		f.id = st->id.getChildId(name);
@@ -220,6 +223,7 @@ snex::jit::ComplexType::Ptr FFTInfoJIT::createComplexType(Compiler&, const Ident
 			args.add(arg);
 		}
 
+		f.document(summary, fields);
 		f.inliner = Inliner::createHighLevelInliner(f.id, [args, expression](InlineData* b)
 		{
 			cppgen::Base code;
@@ -229,14 +233,24 @@ snex::jit::ComplexType::Ptr FFTInfoJIT::createComplexType(Compiler&, const Ident
 		st->addJitCompiledMemberFunction(f);
 	};
 
-	add("getBinFrequency", "this->fftSize > 0 ? (double)bin * (this->sampleRate / (double)this->fftSize) : 0.0", "bin");
-	add("getBinIndex", "this->sampleRate > 0.0 ? frequency * (double)this->fftSize / this->sampleRate : 0.0",
-	    "frequency", ID::Double);
-	add("getFrequencyResolution", "this->fftSize > 0 ? this->sampleRate / (double)this->fftSize : 0.0");
-	add("getExpectedPhaseAdvance",
+	add("getBinFrequency", "Converts a bin index to its centre frequency.",
+	    { { "$returnType", "Frequency in Hz" }, { "bin", "Zero-based bin index" } },
+	    "this->fftSize > 0 ? (double)bin * (this->sampleRate / (double)this->fftSize) : 0.0", "bin");
+	add("getBinIndex", "Converts a frequency to a fractional bin position.",
+	    { { "$returnType", "Bin index without rounding" }, { "frequency", "Frequency in Hz" } },
+	    "this->sampleRate > 0.0 ? frequency * (double)this->fftSize / this->sampleRate : 0.0", "frequency", ID::Double);
+	add("getFrequencyResolution", "Measures the spacing between adjacent bins.",
+	    { { "$returnType", "Sample rate divided by FFT size, in Hz" } },
+	    "this->fftSize > 0 ? this->sampleRate / (double)this->fftSize : 0.0");
+	add("getExpectedPhaseAdvance", "Predicts phase rotation over the input frame interval.",
+	    { { "$returnType", "Unwrapped phase advance in radians" }, { "bin", "Zero-based bin index" } },
 	    "this->fftSize > 0 ? 2.0 * Math.PI * (double)bin * this->inputDelta / (double)this->fftSize : 0.0", "bin");
-	add("getInputTime", "this->sampleRate > 0.0 ? this->inputPosition / this->sampleRate : 0.0");
-	add("getOutputTime", "this->sampleRate > 0.0 ? this->outputPosition / this->sampleRate : 0.0");
+	add("getInputTime", "Converts the input sample position to time.",
+	    { { "$returnType", "Input time in seconds" } },
+	    "this->sampleRate > 0.0 ? this->inputPosition / this->sampleRate : 0.0");
+	add("getOutputTime", "Converts the output sample position to time.",
+	    { { "$returnType", "Output time in seconds" } },
+	    "this->sampleRate > 0.0 ? this->outputPosition / this->sampleRate : 0.0");
 	st->finaliseExternalDefinition();
 	return st;
 }
@@ -246,6 +260,7 @@ snex::jit::ComplexType::Ptr SampleDataJIT::createComplexType(Compiler& c, const 
 	bool isMono = id == Identifier("MonoSample");
 
 	auto st = new StructType(NamespacedIdentifier(id));
+	st->apiDescription = "Borrowed sample channels with note, velocity, pitch and loop information.";
 
 	auto blockType = c.getComplexType(NamespacedIdentifier("block"));
 
@@ -293,6 +308,8 @@ snex::jit::ComplexType::Ptr SampleDataJIT::createComplexType(Compiler& c, const 
 		return SyntaxTreeInlineParser(b, {}, c).flush();
 	});
 
+	gpf.document("Transposes the sample from its root note to the requested note.",
+		{ { "$returnType", "Playback speed ratio, with 1 at the root note" } });
 	st->addJitCompiledMemberFunction(gpf);
 	
 	{
@@ -308,6 +325,7 @@ snex::jit::ComplexType::Ptr SampleDataJIT::createComplexType(Compiler& c, const 
 				return SyntaxTreeInlineParser(b, {}, c).flush();
 			});
 
+		ef.document("Checks the first audio channel.", { { "$returnType", "1 if it has no samples, otherwise 0" } });
 		st->addJitCompiledMemberFunction(ef);
 	}
 
@@ -325,6 +343,8 @@ snex::jit::ComplexType::Ptr SampleDataJIT::createComplexType(Compiler& c, const 
 			return SyntaxTreeInlineParser(b, {"idx"}, c).flush();
 		});
 
+		lr.document("Copies the sample loop boundaries to a looped index.",
+			{ { "index", "Index to configure" } });
 		st->addJitCompiledMemberFunction(lr);
 	}
 	
@@ -336,6 +356,7 @@ snex::jit::ComplexType::Ptr SampleDataJIT::createComplexType(Compiler& c, const 
 		fhe.addArgs("e", TypeInfo(eType, true, true));
 		fhe.returnType = TypeInfo(Types::ID::Void);
 
+		fhe.document("Updates the sample selection from an event.", { { "event", "Source MIDI event" } });
 		st->addJitCompiledMemberFunction(fhe);
 
 		if (isMono)
@@ -349,6 +370,7 @@ snex::jit::ComplexType::Ptr SampleDataJIT::createComplexType(Compiler& c, const 
 		cf.id = st->id.getChildId("clear");
 		cf.returnType = TypeInfo(Types::ID::Void);
 
+		cf.document("Clears the sample view without deleting the source audio.");
 		st->addJitCompiledMemberFunction(cf);
 
 		if (isMono)
@@ -449,6 +471,9 @@ snex::jit::ComplexType::Ptr ExternalDataJIT::createComplexType(Compiler& c, cons
 	rf.addArgs("index", TypeInfo(Types::ID::Integer));
 	rf.returnType = TypeInfo(Types::ID::Void);
 	
+	st->apiDescription = "A view of a host resource. Hold a `DataReadLock` while accessing its contents.";
+	rf.document("Points a block at the resource without copying. Keep the read lock for the view's lifetime.",
+		{ { "destination", "Block to redirect" }, { "channelIndex", "Zero-based channel to read" } });
 	st->addJitCompiledMemberFunction(rf);
 	st->injectMemberFunctionPointer(rf, (void*)NativeExternalDataWrappers::referTo);
 
@@ -459,6 +484,7 @@ snex::jit::ComplexType::Ptr ExternalDataJIT::createComplexType(Compiler& c, cons
 
 	
 
+	df.document("Updates the resource's display position.", { { "value", "Position to show in the UI" } });
 	st->addJitCompiledMemberFunction(df);
 	st->injectMemberFunctionPointer(df, (void*)NativeExternalDataWrappers::setDisplayValueStatic);
 	
@@ -473,6 +499,8 @@ snex::jit::ComplexType::Ptr ExternalDataJIT::createComplexType(Compiler& c, cons
 		return SyntaxTreeInlineParser(b, {}, c).flush();
 	});
 
+	xyz.document("Checks for a sample map rather than a single audio file.",
+		{ { "$returnType", "1 for XYZ data, otherwise 0" } });
 	st->addJitCompiledMemberFunction(xyz);
 
 
@@ -491,6 +519,9 @@ snex::jit::ComplexType::Ptr ExternalDataJIT::createComplexType(Compiler& c, cons
 		getMono.returnType = Types::ID::Integer;
 		getMono.addArgs("d", TypeInfo(monoType, false, true));
 		getMono.addArgs("e", TypeInfo(eType, true, true));
+		getMono.document("Selects a mono sample for an event.",
+			{ { "$returnType", "1 on success, otherwise 0" }, { "sample", "Receives the borrowed sample" },
+			  { "event", "Event used to select the sample" } });
 		st->addJitCompiledMemberFunction(getMono);
 		st->injectMemberFunctionPointer(getMono, (void*)ExternalData::getXYZData<1>);
 	}
@@ -503,6 +534,9 @@ snex::jit::ComplexType::Ptr ExternalDataJIT::createComplexType(Compiler& c, cons
 		getStereo.returnType = Types::ID::Integer;
 		getStereo.addArgs("d", TypeInfo(stereoType, false, true));
 		getStereo.addArgs("e", TypeInfo(eType, true, true));
+		getStereo.document("Selects a stereo sample for an event.",
+			{ { "$returnType", "1 on success, otherwise 0" }, { "sample", "Receives the borrowed sample" },
+			  { "event", "Event used to select the sample" } });
 		st->addJitCompiledMemberFunction(getStereo);
 		st->injectMemberFunctionPointer(getStereo, (void*)ExternalData::getXYZData<2>);
 	}
@@ -532,17 +566,18 @@ ComplexType::Ptr ExternalFunctionJIT::createComplexType(Compiler& c, const Ident
 	obj->setVisibility("parent",   NamespaceHandler::Visibility::Private);
 	obj->setDefaultValue("parent", InitialiserList::makeSingleList(VariableStorage(nullptr, 0)));
 
-	obj->addExternalMemberFunction("init", ExternalFunctionJIT::Wrapper::init);
-	SET_SNEX_PARAMETER_IDS(obj, "map", "index");
-
-	obj->addExternalMemberFunction("ping", ExternalFunctionJIT::Wrapper::ping<float>);
-	SET_SNEX_PARAMETER_IDS(obj, "value");
-	obj->addExternalMemberFunction("ping", ExternalFunctionJIT::Wrapper::ping<int>);
-	SET_SNEX_PARAMETER_IDS(obj, "value");
-	obj->addExternalMemberFunction("ping", ExternalFunctionJIT::Wrapper::ping<double>);
-	SET_SNEX_PARAMETER_IDS(obj, "value");
-	obj->addExternalMemberFunction("ping", ExternalFunctionJIT::Wrapper::pingVoid);
-	SET_SNEX_PARAMETER_IDS(obj, "value");
+	obj->apiDescription = "A callback selected from the host's external function map.";
+	obj->addDocumentedMethod("init", Wrapper::init, "Binds a callback from the function map.",
+		{ { "map", "Host function map" }, { "index", "Function slot" } });
+	auto ping = [obj](auto fn)
+	{
+		obj->addDocumentedMethod("ping", fn, "Invokes the bound callback.",
+			{ { "value", "Argument passed to the host" } });
+	};
+	ping(Wrapper::ping<float>);
+	ping(Wrapper::ping<int>);
+	ping(Wrapper::ping<double>);
+	ping(Wrapper::pingVoid);
 	        
 	return obj->finaliseAndReturn();
 }
@@ -935,6 +970,7 @@ snex::jit::FunctionData ScriptnodeCallbacks::getPrototype(Compiler* c, ID id, in
 			p = new StructType(nid, {});
 
 		f.addArgs("specs", TypeInfo(p, false, false));
+		f.document("Configures the node before processing.", { { "specs", "Audio and voice settings" } });
 		break;
 	}
 		
@@ -959,11 +995,14 @@ snex::jit::FunctionData ScriptnodeCallbacks::getPrototype(Compiler* c, ID id, in
 				f.addArgs("data", TypeInfo(c->getComplexType(pId, ct), false, true));
 		}
 
+		if (c != nullptr)
+			f.document("Processes a block in place.", { { "data", "Audio channels and events" } });
 		break;
 	}
 	case ResetFunction:
 		f.id = NamespacedIdentifier("reset");
 		f.returnType = TypeInfo(Types::ID::Void);
+		f.document("Clears the node's processing state.");
 		break;
 	case ProcessFrameFunction:
 	{
@@ -986,6 +1025,9 @@ snex::jit::FunctionData ScriptnodeCallbacks::getPrototype(Compiler* c, ID id, in
 				f.addArgs("frame", TypeInfo(c->registerExternalComplexType(t), false, true));
 		}
 
+		if (c != nullptr)
+			f.document("Processes one sample across all channels.",
+				{ { numChannels == -1 ? "data" : "frame", "Writable frame with one sample per channel" } });
 		break;
 	}
 	case HandleEventFunction:
@@ -1001,6 +1043,7 @@ snex::jit::FunctionData ScriptnodeCallbacks::getPrototype(Compiler* c, ID id, in
 			p = new StructType(nid);
 
 		f.addArgs("e", TypeInfo(p, false, true));
+		f.document("Handles an incoming event.", { { "e", "Event to inspect or modify" } });
 		break;
 	}
 	case HandleModulation:
@@ -1008,6 +1051,8 @@ snex::jit::FunctionData ScriptnodeCallbacks::getPrototype(Compiler* c, ID id, in
 		f.id = NamespacedIdentifier("handleModulation");
 		f.returnType = TypeInfo(Types::ID::Integer);
 		f.addArgs("value", TypeInfo(Types::ID::Double, false, true));
+		f.document("Reports changes to the node's modulation output.",
+			{ { "$returnType", "Nonzero if the output changed" }, { "value", "Receives the new output" } });
 		break;
 	}
 	case GetPlotValue:
@@ -1016,6 +1061,10 @@ snex::jit::FunctionData ScriptnodeCallbacks::getPrototype(Compiler* c, ID id, in
 		f.returnType = TypeInfo(Types::ID::Double);
 		f.addArgs("getMagnitude", TypeInfo(Types::ID::Integer));
 		f.addArgs("freqNormalised", TypeInfo(Types::ID::Double));
+		f.document("Samples the node's frequency response.",
+			{ { "$returnType", "Response at the requested frequency" },
+			  { "getMagnitude", "Nonzero for magnitude, zero for phase" },
+			  { "freqNormalised", "Normalised frequency" } });
 		break;
 	}
 	case SetExternalDataFunction:
@@ -1032,6 +1081,8 @@ snex::jit::FunctionData ScriptnodeCallbacks::getPrototype(Compiler* c, ID id, in
 
 		f.addArgs("data", TypeInfo(p, true, true));
 		f.addArgs("index", Types::ID::Integer);
+		f.document("Binds or updates a host resource.",
+			{ { "data", "External resource descriptor" }, { "index", "Resource slot" } });
 		break;
 	}
 	}

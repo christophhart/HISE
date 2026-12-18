@@ -176,6 +176,7 @@ snex::jit::FunctionClass* SpanType::getFunctionClass()
 			return Result::ok();
 		});
 
+		sizeFunction->document("Reads the fixed array length.", { { "$returnType", "Number of elements" } });
 		st->addFunction(sizeFunction);
 	}
 
@@ -195,6 +196,8 @@ snex::jit::FunctionClass* SpanType::getFunctionClass()
 			return Result::ok();
 		});
 
+		isSimdableFunc->document("Checks whether the span length fits whole SIMD vectors.",
+			{ { "$returnType", "1 if the element count is divisible by four, otherwise 0" } });
 		st->addFunction(isSimdableFunc);
 	}
 
@@ -202,6 +205,8 @@ snex::jit::FunctionClass* SpanType::getFunctionClass()
 		auto& toSimdFunction = st->createSpecialFunction(FunctionClass::ToSimdOp);
 
 		toSimdFunction.returnType = TypeInfo(Types::ID::Dynamic, false, true);
+		toSimdFunction.document("Groups the span into SIMD vectors without copying.",
+			{ { "$returnType", "View of the same storage in groups of four floats" } });
 
 #if SNEX_ASMJIT_BACKEND
 		toSimdFunction.inliner = Inliner::createAsmInliner(toSimdFunction.id, [](InlineData* b)
@@ -582,6 +587,10 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 			query->id = dynOperators->getClassName().getChildId(name);
 			query->returnType = TypeInfo(Types::ID::Integer);
 			query->setConst(true);
+			if (String(name) == "size")
+				query->document("Reads the heap length.", { { "$returnType", "Number of elements" } });
+			else
+				query->document("Checks for an empty heap.", { { "$returnType", "1 if empty, otherwise 0" } });
 			dynOperators->addFunction(query);
 		}
 
@@ -589,6 +598,8 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 		resize->id = dynOperators->getClassName().getChildId("setSize");
 		resize->returnType = TypeInfo(Types::ID::Void);
 		resize->addArgs("count", TypeInfo(Types::ID::Integer));
+		resize->document("Resizes the owned array. May allocate; do not call on the audio thread.",
+			{ { "count", "New number of elements" } });
 		resize->markRealtimeUnsafe();
 		dynOperators->addFunction(resize);
 
@@ -601,7 +612,15 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 			copy->addArgs(to ? "destination" : "source", TypeInfo(Types::ID::Pointer, !to));
 			copy->setConst(to);
 			if (method == Identifier("makeCopyOf"))
+			{
+				copy->document("Resizes and copies the source. May allocate; use outside the audio thread.",
+					{ { "source", "Array to duplicate" } });
 				copy->markRealtimeUnsafe();
+			}
+			else if (to)
+				copy->document("Copies out of this heap without resizing.", { { "destination", "Writable array" } });
+			else
+				copy->document("Copies into this heap without resizing.", { { "source", "Array to read" } });
 			dynOperators->addFunction(copy);
 		}
 		return dynOperators;
@@ -618,6 +637,9 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 	assignFunction->setDefaultParameter("offset", VariableStorage(0));
 
 	assignFunction->returnType = TypeInfo(this);
+	assignFunction->document("Redirects the view without copying. The source must outlive the view.",
+		{ { "$returnType", "The redirected view" }, { "other", "Source array" },
+		  { "size", "Number of elements to reference" }, { "offset", "First element, default 0" } });
 
 #if SNEX_ASMJIT_BACKEND
 	assignFunction->inliner = new Inliner(assignFunction->id, [](InlineData* d_)
@@ -844,6 +866,7 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 		}, {});
 #endif
 
+		sizeFunction->document("Reads the length of the view.", { { "$returnType", "Number of elements" } });
 		dynOperators->addFunction(sizeFunction);
 	}
 
@@ -851,6 +874,8 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 	{
 #if SNEX_ASMJIT_BACKEND
 		auto& toSimdFunction = dynOperators->createSpecialFunction(FunctionClass::ToSimdOp);
+		toSimdFunction.document("Groups the view into SIMD vectors without copying.",
+			{ { "$returnType", "View of the same storage in groups of four floats" } });
 
 		toSimdFunction.inliner = Inliner::createAsmInliner(toSimdFunction.id, [this](InlineData* b)
 		{
@@ -944,6 +969,8 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 		});
 #endif
 
+		isSimdableFunc->document("Checks whether this view supports SIMD access.",
+			{ { "$returnType", "1 if the view is SIMD compatible, otherwise 0" } });
 		dynOperators->addFunction(isSimdableFunc);
 	}
 

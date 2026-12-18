@@ -29,7 +29,12 @@ strict error without discarding the recoverable symbol tree.
 
 Validation stops before function compilation and root constructors. It uses two channels and the stock CLI
 callable signatures. Fixture scripts are not executed, so names supplied only by JavaScript (such as `Probe`
-in `Timeline.snex`) may be unresolved. Completion and navigation are not yet exposed over LSP.
+in `Timeline.snex`) may be unresolved.
+
+Request completion explicitly or type `.` or `::`. Completion uses the recoverable parser even after strict
+validation fails. Clients supporting snippets can tab through function arguments and template parameters.
+Lookup supports locals, simple receivers and qualified names, not arbitrary chains such as `analyser.get<0>().`.
+Hover, go-to-definition and document symbols are not yet exposed over LSP.
 
 Build first, then test the exact Debug executable with no running HISE or editor:
 
