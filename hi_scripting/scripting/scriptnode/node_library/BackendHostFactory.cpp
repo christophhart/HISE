@@ -359,10 +359,22 @@ Result addProjectSnob(const File& file, std::vector<scriptnode::dll::SnobCollect
 		return Result::fail("Standalone project nodes cannot bind " + metadata.callbacks.front().id);
 
 	bool hasProcess = false;
+	bool hasDataCallback = false;
 	for (const auto& function : metadata.functions)
+	{
 		hasProcess |= function.id == "process";
+		hasDataCallback |= function.id == "setExternalData" && function.abiSignature == "void(ExternalData*,int)";
+	}
 	if (!hasProcess)
 		return Result::fail("Not a scriptnode artifact: missing process callback");
+
+	for (int count : metadata.nodeProperties.externalDataSlots)
+	{
+		if (count < 0)
+			return Result::fail("Invalid negative external data slot count");
+		if (count > 0 && !hasDataCallback)
+			return Result::fail("External data slots require void setExternalData(const ExternalData& ed, int index)");
+	}
 
 	const auto channels = (int)metadata.numChannels;
 	const auto hash = SHA256(bytes.getData(), bytes.getSize()).toHexString().hashCode();

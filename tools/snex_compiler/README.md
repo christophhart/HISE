@@ -58,6 +58,12 @@ values appear in the `preprocessors` field of `validate` output. Rebuild older S
 `parameterIds`. Processing the artifact no longer requires the XML or source.
 Definitions cannot change code in an already compiled artifact.
 
+For project nodes, `setExternalData(const ExternalData& ed, int index)` receives a zero-based index within
+`ed.dataType`, both at initialization and when a slot changes. For example, `NumTables = 2` and
+`NumSliderPacks = 1` give table indices 0 and 1 and slider pack index 0. Use `ed.dataType` to distinguish
+Table (0), SliderPack (1), AudioFile (2), Filter (3) and DisplayBuffer (4). In simulator metadata, a
+SliderPack's first signal supplies both the number of sliders and their values.
+
 Add a `CommandLineConfig` object to a metadata file. Example for `Player.js`:
 
 ```js

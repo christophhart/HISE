@@ -195,23 +195,22 @@ void OpaqueNode::createParameters(ParameterDataList& l)
 
 void OpaqueNode::initExternalData(ExternalDataHolder* externalDataHolder)
 {
-	int totalIndex = 0;
-
 	if (externalDataHolder == nullptr)
 		return;
 
-	auto initAll = [this, &totalIndex, externalDataHolder](ExternalData::DataType d)
+	ExternalData::forEachType([&](ExternalData::DataType type)
 	{
-		auto numRequired = externalDataHolder->getNumDataObjects(d);
-
-		for (int i = 0; i < numRequired; i++)
+		const auto count = externalDataHolder->getNumDataObjects(type);
+		for (int i = 0; i < count; ++i)
 		{
-			auto b = externalDataHolder->getData(d, i);
-			setExternalData(b, totalIndex++);
+			if (auto source = externalDataHolder->getComplexBaseType(type, i))
+			{
+				SimpleReadWriteLock::ScopedWriteLock sl(source->getDataLock());
+				SimpleRingBuffer::ScopedPropertyCreator propertyCreator(source);
+				setExternalData(ExternalData(source, i), i);
+			}
 		}
-	};
-
-	ExternalData::forEachType(initAll);
+	});
 }
 
 

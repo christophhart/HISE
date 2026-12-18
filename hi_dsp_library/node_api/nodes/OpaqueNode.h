@@ -254,6 +254,7 @@ struct OpaqueNode
 	void processFrame(StereoFrame& d);
 	void reset();
 	void handleHiseEvent(HiseEvent& e);
+	/** The slot index is local to b.dataType, not the position in a flattened holder. */
 	void setExternalData(const ExternalData& b, int index);
     void connectToRuntimeTarget(bool add, const runtime_target::connection& c);
 	void createParameters(ParameterDataList& l);

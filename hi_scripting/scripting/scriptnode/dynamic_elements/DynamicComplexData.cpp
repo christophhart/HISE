@@ -72,7 +72,7 @@ void dynamic_base::initialise(ObjectWithValueTree* p)
 
 	if (typeTree.getNumChildren() <= index)
 	{
-		for (int i = 0; i <= index; i++)
+		for (int i = typeTree.getNumChildren(); i <= index; ++i)
 		{
 			ValueTree newChild(dataName);
 			newChild.setProperty(PropertyIds::Index, -1, nullptr);
@@ -125,21 +125,9 @@ void dynamic_base::updateExternalData()
 		currentlyUsedData->setGlobalUIUpdater(updater);
 		currentlyUsedData->setUndoManager(um);
 
-		ExternalData ed(currentlyUsedData, 0);
-
 		{
-#if 0
-			if (currentlyUsedData->getDataLock().writeAccessIsLocked())
-			{
-				if (dataNode->externalData.data == ed.data)
-				{
-					sourceWatcher.setNewSource(currentlyUsedData);
-					return;
-				}
-			}
-#endif
-
 			SimpleReadWriteLock::ScopedWriteLock sl(currentlyUsedData->getDataLock());
+			ExternalData ed(currentlyUsedData, index);
 			setExternalData(*dataNode, ed, index);
 		}
 		

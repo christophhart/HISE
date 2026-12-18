@@ -627,6 +627,7 @@ Result AudioCallbackSimulator::addExternalData(const NamedValueSet& properties)
 				return Result::fail(prefix + "Missing slider pack data");
 			Array<float> values;
 			values.addArray(bf->begin(), bf->size);
+			sp->setNumSliders(values.size());
 			sp->setFromFloatArray(values, dontSendNotification);
 		}
 		else if (auto af = dynamic_cast<MultiChannelAudioBuffer*>(ptr.get()))

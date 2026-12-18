@@ -279,16 +279,10 @@ OpaqueNodeDataHolder::OpaqueNodeDataHolder(OpaqueNode& n, NodeBase* pn) :
 		fu->addForcedUpdateListener(this);
 	}
 
-	int index = 0;
-
+	// initialise() forces setIndex(), which delivers the same type-local slot as later updates.
+	// The flattened position in data is only for holder lookups, never for DSP callbacks.
 	for (auto d : data)
-	{
 		d->initialise(parentNode);
-		
-		ExternalData ed(d->currentlyUsedData, index);
-		SimpleReadWriteLock::ScopedWriteLock sl(d->currentlyUsedData->getDataLock());
-		opaqueNode.setExternalData(ed, index++);
-	}
 }
 
 OpaqueNodeDataHolder::~OpaqueNodeDataHolder()

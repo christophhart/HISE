@@ -981,12 +981,11 @@ int CommandLineRunner::performProcess()
 
 				for (int i = 0; i < numObjects; i++)
 				{
-					auto absoluteIndex = cb->getAbsoluteIndex(dt, i);
 					auto obj = cb->getComplexBaseType(dt, i);
 					if (obj == nullptr)
 						continue; // Unassigned slot below a sparse external-data index.
-					ExternalData ed(obj, absoluteIndex);
 					hise::SimpleReadWriteLock::ScopedWriteLock sl(obj->getDataLock());
+					ExternalData ed(obj, i);
 
 					node.getWrappedObject().setExternalData(ed, i);
 				}
