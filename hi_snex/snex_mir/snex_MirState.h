@@ -110,7 +110,7 @@ struct TextLine
 	void appendComment(const String& c) { comment = c; }
 
 	int getLabelLength() const;
-	String toLine(int maxLabelLength) const;
+	void appendTo(std::string& text, int maxLabelLength) const;
 
 	String flush();
 
@@ -298,6 +298,7 @@ private:
 struct FunctionManager
 {
 	const LoweringInput* input = nullptr;
+	RootFunctionIndex roots;
 	void addPrototype(State* state, const NamespacedIdentifier& objectType, const LoweringFunction& f, bool addObjectPointer, int returnBlockSize=-1);
 
 	bool hasPrototype(const NamespacedIdentifier& objectType, const LoweringFunction& sig) const;
@@ -313,7 +314,7 @@ struct FunctionManager
 		}
 
 		auto sig = input->getFunction(fullSignature);
-		return input->getFunctionLabel(objectType, sig);
+		return roots.getFunctionLabel(objectType, sig);
 	}
 
 	String registerComplexTypeOverload(State* state, const NamespacedIdentifier& objectType, const String& fullSignature, bool addObjectPtr);
@@ -351,7 +352,8 @@ private:
 
 	Array<ComplexTypeOverload> specialOverloads;
 
-	Array<std::tuple<NamespacedIdentifier, LoweringFunction>> prototypes;
+	std::map<String, int> prototypeIndices;
+	int nextPrototype = 0;
 };
 
 struct DataManager

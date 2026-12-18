@@ -250,7 +250,7 @@ Result PortableAst::lower(const mir::LoweringInput& input, PortableMirArtifact::
 					registers << PortableMirSignatureHelpers::getLoweringRegisterType(function.args[i].typeInfo);
 				}
 				registers << ")";
-				auto label = input.getFunctionLabel(classType, function);
+				auto label = builder.getRootFunctionIndex().getFunctionLabel(classType, function);
 				if (entrySignatures.find(label) != entrySignatures.end())
 					label = function.toComplexOverloadMirLabel(classType, node["Signature"].toString());
 				if (!entrySignatures.emplace(label, std::make_pair(registers, abi)).second)
@@ -261,7 +261,7 @@ Result PortableAst::lower(const mir::LoweringInput& input, PortableMirArtifact::
 				collect(child, classType);
 		};
 		collect(input.ast, {});
-		const auto rootFunctions = input.getRootFunctions();
+		const auto& rootFunctions = builder.getRootFunctionIndex().getRootFunctions();
 		metadata.functions.clear();
 		metadata.callbacks.clear();
 		for (const auto& entry : input.runtimeCallbacks)

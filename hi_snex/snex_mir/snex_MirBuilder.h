@@ -48,6 +48,8 @@ struct MirBuilder
 	~MirBuilder();
 
 	Result parse();
+	/** Root declarations and labels for this lowering, available after a successful parse. */
+	const RootFunctionIndex& getRootFunctionIndex() const;
 
 	String getMirText() const;
 	StringArray getPortabilityViolations() const;

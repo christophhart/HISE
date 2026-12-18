@@ -193,7 +193,7 @@ struct InstructionParsers
 		else
 		{
 			state.functionManager.addPrototype(&state, classType, f, addObjectPtr, returnBlockSize);
-			line.label = state.input.getFunctionLabel(classType, f);
+			line.label = state.functionManager.roots.getFunctionLabel(classType, f);
 		}
 		
 		

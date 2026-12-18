@@ -96,11 +96,21 @@ MirBuilder::~MirBuilder()
 	delete currentState;
 }
 
+const RootFunctionIndex& MirBuilder::getRootFunctionIndex() const
+{
+	return currentState->functionManager.roots;
+}
+
 Result MirBuilder::parse()
 {
 	UriErrorLogger::SimpleProfiler parsing("MIR tree traversal");
 	try
 	{
+		{
+			UriErrorLogger::SimpleProfiler indexing("root function indexing");
+			currentState->functionManager.roots.build(currentState->input);
+		}
+
 		return parseInternal(root);
 	}
 	catch (const String& error)

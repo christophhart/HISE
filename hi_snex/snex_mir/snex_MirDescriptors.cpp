@@ -176,13 +176,33 @@ std::map<String, LoweringFunction> LoweringInput::getRootFunctions() const
 	return result;
 }
 
-String LoweringInput::getFunctionLabel(const NamespacedIdentifier& objectType, const LoweringFunction& function) const
+bool RootFunctionIndex::SignatureLess::operator()(const LoweringFunction* a, const LoweringFunction* b) const
+{
+	if (auto order = a->plainSignature.compare(b->plainSignature))
+		return order < 0;
+
+	const auto& lhs = a->complexArgumentTypes;
+	const auto& rhs = b->complexArgumentTypes;
+	return std::lexicographical_compare(lhs.begin(), lhs.end(), rhs.begin(), rhs.end());
+}
+
+void RootFunctionIndex::build(const LoweringInput& input)
+{
+	bySignature.clear();
+	byLabel = input.getRootFunctions();
+
+	// Preserve the old ordered scan's first match if two labels have the same signature.
+	for (const auto& entry : byLabel)
+		bySignature.emplace(&entry.second, entry.first);
+}
+
+String RootFunctionIndex::getFunctionLabel(const NamespacedIdentifier& objectType,
+                                          const LoweringFunction& function) const
 {
 	if (!objectType.isValid() && function.nativeLabel.isEmpty())
-		for (const auto& entry : getRootFunctions())
-			if (entry.second.plainSignature == function.plainSignature &&
-			    entry.second.complexArgumentTypes == function.complexArgumentTypes)
-				return entry.first;
+		if (auto it = bySignature.find(&function); it != bySignature.end())
+			return it->second;
+
 	return function.toMirLabel(objectType);
 }
 

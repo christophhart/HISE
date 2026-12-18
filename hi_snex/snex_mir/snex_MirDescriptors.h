@@ -193,8 +193,6 @@ struct LoweringInput
 	    Throws a String if the signature is absent; the source parser is never called.
 	*/
 	LoweringFunction getFunction(const String& key) const;
-	/** Returns the root definition's stable label, or the ordinary import/class label. */
-	String getFunctionLabel(const NamespacedIdentifier& objectType, const LoweringFunction& function) const;
 	/** Returns resolved root declarations keyed by their generated MIR labels. */
 	std::map<String, LoweringFunction> getRootFunctions() const;
 	/** Returns the variable name and basic type stored under a symbol key.
@@ -221,6 +219,27 @@ struct LoweringInput
 	std::map<String, Array<LoweringInitialiser>> initialisers;
 	std::map<String, void*> externalObjects;
 	std::map<String, RuntimeCallbackRequirement> runtimeCallbacks;
+};
+
+/** Derived from one finalized lowering input. Never copied with a transformed or decoded AST. */
+struct RootFunctionIndex
+{
+	RootFunctionIndex() = default;
+	void build(const LoweringInput& input);
+	const std::map<String, LoweringFunction>& getRootFunctions() const { return byLabel; }
+	String getFunctionLabel(const NamespacedIdentifier& objectType, const LoweringFunction& function) const;
+
+private:
+	struct SignatureLess
+	{
+		bool operator()(const LoweringFunction* a, const LoweringFunction* b) const;
+	};
+
+	std::map<String, LoweringFunction> byLabel;
+	// Keys borrow stable map entries. Queries can compare a temporary descriptor without copying its arguments.
+	std::map<const LoweringFunction*, String, SignatureLess> bySignature;
+
+	JUCE_DECLARE_NON_COPYABLE(RootFunctionIndex)
 };
 
 struct MirDescriptorHelpers

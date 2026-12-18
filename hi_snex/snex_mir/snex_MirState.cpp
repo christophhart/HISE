@@ -221,49 +221,33 @@ int TextLine::getLabelLength() const
 	return label.isEmpty() ? -1 : (label.length() + 2);
 }
 
-String TextLine::toLine(int maxLabelLength) const
+void TextLine::appendTo(std::string& text, int maxLabelLength) const
 {
-	String s;
-
+	int width = 0;
 	if (label.isNotEmpty())
-		s << label << ":" << " ";
-
-	auto numToAdd = maxLabelLength - s.length();
-
-	for (int i = 0; i < numToAdd; i++)
-		s << " ";
-
-	if (!localDef.isEmpty())
-    {
-        s << "local " << localDef << "\n";
-        
-        for (int i = 0; i < maxLabelLength; i++)
-            s << " ";
-    }
-
-
-	s << instruction;
-
-	if (!operands.isEmpty())
 	{
-		s << " ";
-
-		auto numOps = operands.size();
-		auto index = 0;
-
-		for (auto& o : operands)
-		{
-			s << o;
-
-			if (++index < numOps)
-				s << ", ";
-		}
+		text.append(label.toRawUTF8()).append(": ");
+		width = getLabelLength();
 	}
 
-	if (comment.isNotEmpty())
-		s << " # " << comment;
+	if (maxLabelLength > width)
+		text.append((size_t)(maxLabelLength - width), ' ');
 
-	return s;
+	if (localDef.isNotEmpty())
+	{
+		text.append("local ").append(localDef.toRawUTF8()).push_back('\n');
+		if (maxLabelLength > 0)
+			text.append((size_t)maxLabelLength, ' ');
+	}
+
+	text.append(instruction.toRawUTF8());
+	for (int i = 0; i < operands.size(); ++i)
+		text.append(i == 0 ? " " : ", ").append(operands[i].toRawUTF8());
+
+	if (comment.isNotEmpty())
+		text.append(" # ").append(comment.toRawUTF8());
+
+	text.push_back('\n');
 }
 
 String TextLine::flush()
@@ -290,15 +274,15 @@ FunctionManager::ComplexTypeOverload::ComplexTypeOverload(const NamespacedIdenti
 
 void FunctionManager::addPrototype(State* state, const NamespacedIdentifier& objectType, const LoweringFunction& f, bool addObjectPointer, int returnBlockSize)
 {
-	if (hasPrototype(objectType, f))
-	{
-		// must be caught with registerComplexTypeOverload
+	const auto label = roots.getFunctionLabel(objectType, f);
+	const int index = nextPrototype++;
+	// Number by emission order, not map order. Overloads must be disambiguated before registration.
+	if (!prototypeIndices.emplace(label, index).second)
 		jassertfalse;
-	}
 
 	TextLine l(state);
 
-	l.label = "proto" + String(prototypes.size());
+	l.label = "proto" + String(index);
 	l.instruction = "proto";
 
 	auto op = TypeConverters::TypeAndReturnBlockToReturnType(f.returnType, returnBlockSize);
@@ -316,23 +300,11 @@ void FunctionManager::addPrototype(State* state, const NamespacedIdentifier& obj
 		l.operands.add(TypeConverters::Symbol2MirTextSymbol(a));
 
 	l.flush();
-
-	prototypes.add({objectType, f});
 }
 
 bool FunctionManager::hasPrototype(const NamespacedIdentifier& objectType, const LoweringFunction& sig) const
 {
-	auto thisLabel = input->getFunctionLabel(objectType, sig);
-
-	for (const auto& p : prototypes)
-	{
-		auto pLabel = input->getFunctionLabel(std::get<0>(p), std::get<1>(p));
-
-		if (pLabel == thisLabel)
-			return true;
-	}
-
-	return false;
+	return prototypeIndices.count(roots.getFunctionLabel(objectType, sig)) != 0;
 }
 
 String FunctionManager::getPrototype(const NamespacedIdentifier& objectType, const String& fullSignature) const
@@ -346,23 +318,9 @@ String FunctionManager::getPrototype(const NamespacedIdentifier& objectType, con
 		}
 	}
 
-	auto sig = input->getFunction(fullSignature);
-
-	auto thisLabel = input->getFunctionLabel(objectType, sig);
-
-	int l = 0;
-
-	for (const auto& p : prototypes)
-	{
-		auto pLabel = input->getFunctionLabel(std::get<0>(p), std::get<1>(p));
-
-		if (pLabel == thisLabel)
-		{
-			return "proto" + String(l);
-		}
-
-		l++;
-	}
+	const auto label = roots.getFunctionLabel(objectType, input->getFunction(fullSignature));
+	if (auto it = prototypeIndices.find(label); it != prototypeIndices.end())
+		return "proto" + String(it->second);
 
 	throw String("prototype not found");
 }
@@ -371,7 +329,7 @@ String FunctionManager::registerComplexTypeOverload(State* state, const Namespac
 {
 	ComplexTypeOverload t(objectType, fullSignature, input->getFunction(fullSignature));
 
-	t.prototype = "proto" + String(prototypes.size());
+	t.prototype = "proto" + String(nextPrototype);
 
 	auto f = input->getFunction(fullSignature);
 
@@ -674,25 +632,18 @@ void State::emitLabel(const String& label, const String& optionalComment)
 
 String State::toString(bool addTabs)
 {
-	String s;
+	int maxLabelLength = 0;
+	if (addTabs)
+		for (const auto& line : lines)
+			maxLabelLength = jmax(maxLabelLength, line.getLabelLength());
 
-	if (!addTabs)
-	{
-		for (const auto& l : lines)
-			s << l.toLine(-1) << "\n";
-	}
-	else
-	{
-		int maxLabelLength = -1;
+	// JUCE String finds the terminating null on each append. Keep one length-tracked buffer instead.
+	std::string text;
+	text.reserve((size_t)lines.size() * ((size_t)maxLabelLength + 32));
+	for (const auto& line : lines)
+		line.appendTo(text, maxLabelLength);
 
-		for (const auto& l : lines)
-			maxLabelLength = jmax(maxLabelLength, l.getLabelLength());
-
-		for (const auto& l : lines)
-			s << l.toLine(maxLabelLength) << "\n";
-	}
-
-	return s;
+	return String(text);
 }
 
 ValueTree State::getCurrentChild(int index)

@@ -466,7 +466,7 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
 		lowering.flush();
 		auto ok = compileMirCode(code);
         
-		for (const auto& entry : input.getRootFunctions())
+		for (const auto& entry : b.getRootFunctionIndex().getRootFunctions())
 			getFunctionClass()->rootFunctions.emplace(entry);
         getFunctionClass()->globalData = b.getGlobalData();
 		getFunctionClass()->portabilityAudited = previousModulesAudited;
