@@ -205,12 +205,12 @@ protected:
 	virtual void appendCachedTokens(List& target) const { target.addArray(tokens); }
 	virtual bool shouldAbort() { return false; }
 
+	/** Returns false on cancellation without replacing the last complete cache. */
+	bool tryRebuildTokens();
+
 	struct Sorter
 	{
-		struct AbortException : public std::exception {};
-		explicit Sorter(TokenCollection& t) : parent(t) {}
 		int compareElements(Token* first, Token* second) const;
-		TokenCollection& parent;
 	};
 
 	OwnedArray<Provider> tokenProviders;
@@ -254,9 +254,6 @@ public:
 		/** This method will be called on the message thread after the list was rebuilt. */
 		virtual void tokenListWasRebuild() = 0;
 
-		/** This method will be called synchronously indicating the state of the token rebuild process. */
-		virtual void threadStateChanged(bool isRunning) {};
-
 		JUCE_DECLARE_WEAK_REFERENCEABLE(Listener);
 	};
 
@@ -299,8 +296,8 @@ private:
 	void appendCachedTokens(List& target) const override;
 	bool shouldAbort() override;
 
-	bool rebuildPending = false;
-	bool enabled = true;
+	std::atomic<bool> rebuildPending { false };
+	std::atomic<bool> enabled { true };
 	Array<WeakReference<Listener>> listeners;
 	int64 currentHash = 0;
 	std::atomic<bool> dirty = { false };

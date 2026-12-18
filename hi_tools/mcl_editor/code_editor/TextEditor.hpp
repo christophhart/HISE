@@ -178,7 +178,6 @@ public:
 
 	bool gotoDefinition(Selection s1 = {});
 
-	void threadStateChanged(bool isRunning) override;
 
 	void codeDocumentTextInserted(const String& newText, int insertIndex) override;
 	

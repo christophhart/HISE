@@ -553,12 +553,31 @@ void TokenCollection::addTokenProvider(Provider* ownedProvider)
 
 void TokenCollection::rebuild()
 {
+	tryRebuildTokens();
+}
+
+bool TokenCollection::tryRebuildTokens()
+{
 	List newTokens;
 	for (auto provider : tokenProviders)
+	{
+		if (shouldAbort())
+			return false;
+
 		provider->addTokens(newTokens);
-	Sorter sorter(*this);
+	}
+
+	// ReferenceCountedArray::sort is noexcept. Never throw from its comparator to cancel a rebuild.
+	if (shouldAbort())
+		return false;
+
+	Sorter sorter;
 	newTokens.sort(sorter);
+	if (shouldAbort())
+		return false;
+
 	tokens.swapWith(newTokens);
+	return true;
 }
 
 #if !HISE_NO_GUI_TOOLS
@@ -585,10 +604,8 @@ void ThreadedTokenCollection::setEnabled(bool shouldBeEnabled, bool isDirty)
 
 void ThreadedTokenCollection::signalRebuild()
 {
-	if (!enabled || rebuildPending || !useBackgroundThread)
+	if (!enabled || !useBackgroundThread || rebuildPending.exchange(true))
 		return;
-
-	rebuildPending = true;
 
 	stopThread(1000);
 	startThread();
@@ -623,17 +640,9 @@ void ThreadedTokenCollection::run()
 
 	TRACE_EVENT("scripting", "rebuild autocomplete tokens");
 
+	// Editor listeners can be removed while this worker runs. Notify them via handleAsyncUpdate only.
 	dirty = true;
-
-	for(auto l: listeners)
-		l->threadStateChanged(true);
-
 	rebuild();
-
-	for(auto l: listeners)
-		l->threadStateChanged(false);
-
-	
 }
 
 void ThreadedTokenCollection::clearTokenProviders()
@@ -747,15 +756,9 @@ void ThreadedTokenCollection::rebuild()
         TRACE_EVENT("scripting", "get build lock");
         
 		SimpleReadWriteLock::ScopedMultiWriteLock sl(buildLock);
-		try
-		{
-			TRACE_EVENT("scripting", "rebuild tokens");
-			TokenCollection::rebuild();
-		}
-		catch (Sorter::AbortException&)
-		{
+		TRACE_EVENT("scripting", "rebuild tokens");
+		if (!tryRebuildTokens())
 			return;
-		}
 
 		const auto newHash = getHashFromTokens(tokens);
 		if (newHash != currentHash)
@@ -775,9 +778,6 @@ bool ThreadedTokenCollection::isEnabled() const
 
 int TokenCollection::Sorter::compareElements(Token* first, Token* second) const
 {
-	if (parent.shouldAbort())
-		throw AbortException();
-    
 	if (first->priority > second->priority)
 		return -1;
 

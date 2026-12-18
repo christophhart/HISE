@@ -1528,12 +1528,6 @@ void TextEditor::updateAutocomplete(bool forceShow /*= false*/)
 		closeAutocomplete(false, {}, {});
 }
 
-void TextEditor::threadStateChanged(bool isRunning)
-{
-	//tokenRebuildPending = isRunning;
-	//SafeAsyncCall::repaint(this);
-}
-
 void TextEditor::codeDocumentTextInserted(const String& newText, int insertIndex)
 {
 	if (shouldSkipInactiveUpdate())
