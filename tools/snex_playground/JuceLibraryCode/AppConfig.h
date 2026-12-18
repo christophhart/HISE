@@ -154,7 +154,7 @@
 // hi_tools flags:
 
 #ifndef    HISE_NO_GUI_TOOLS
- //#define HISE_NO_GUI_TOOLS 0
+ #define   HISE_NO_GUI_TOOLS 0
 #endif
 
 #ifndef    HISE_USE_NEW_CODE_EDITOR

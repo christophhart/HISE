@@ -440,6 +440,10 @@
  //#define SNEX_STANDALONE_PLAYGROUND 0
 #endif
 
+#ifndef    HISE_MINIMAL_SNEX_RUNTIME
+ #define   HISE_MINIMAL_SNEX_RUNTIME 1
+#endif
+
 #ifndef    SNEX_INCLUDE_MEMORY_ADDRESS_IN_DUMP
  //#define SNEX_INCLUDE_MEMORY_ADDRESS_IN_DUMP 0
 #endif
@@ -463,7 +467,7 @@
 // hi_tools flags:
 
 #ifndef    HISE_NO_GUI_TOOLS
- //#define HISE_NO_GUI_TOOLS 0
+ #define   HISE_NO_GUI_TOOLS 0
 #endif
 
 #ifndef    HISE_USE_NEW_CODE_EDITOR

@@ -413,6 +413,7 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		std::vector<scriptnode::parameter::pod> parameters;
 		Context context = Context::RawFunctions;
 		StringArray optimizations;
+		var preprocessors;
 		PolyHandler* polyHandler = nullptr;
 	};
 

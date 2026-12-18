@@ -66,6 +66,14 @@ inline auto getParameter()
 - Use `.withAvailability("Only available when `Segmented` is enabled.")` for a method
   omitted by some factories. This is display text, not a condition the documentation evaluates.
   Verify both enabled and disabled surfaces. Do not use it to hide a registration mismatch.
+- For conditional fields use `.withMember(type, name, help, availability)`. See `index::normalised`
+  and `index::unscaled` in `snex_docs_IndexLibrary.cpp`. The fourth argument is display text, not a
+  default value. It makes the property optional and adds `x-snex-availability` without adding children
+  to a primitive field. Test actual field presence and absence on concrete receivers.
+- Use `.withConstant(type, name, help, value)` for fixed literals. Omit the value for a compile-time
+  setting such as `NumChannels`. Use `.withAlias(targetType, name, help)` with symbolic channel counts.
+  Neither is an instance member. The SNEX adapter exports the grouped `$constants` and `$aliases`
+  directives as `x-snex-constants` and `x-snex-aliases` keyed by unqualified name.
 - Never author `$returnType`, `$templateParameters`, `$include` or `$availability` manually.
   The builders emit these directives outside the positional argument list.
 
