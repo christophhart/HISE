@@ -62,7 +62,7 @@ snex::ui::WorkbenchData::CompileResult DspNetworkCompileHandler::compile(const S
 			{
 				if (auto d = fh->projectDll)
 				{
-					dll::DynamicLibraryHostFactory f(fh->projectDll);
+					dll::ProjectNodeFactory f(fh->projectDll);
 
 					auto id = dcg->getInstanceId();
 

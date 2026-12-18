@@ -508,6 +508,17 @@ void DspNetworkCompileExporter::runStatic(Context& ctx)
 	// set with all files to generate for all networks
 	std::set<String> faustClassIds;
 
+#if HISE_MINIMAL_SNEX_RUNTIME
+	StringArray snobPaths;
+	if (auto manager = getDllManager(ctx))
+	{
+		// Release the factory before the exporter unloads and replaces the project DLL.
+		scriptnode::dll::ProjectNodeFactory project(manager->projectDll, manager->getSnobs());
+		for (int i = project.getNumDllNodes(); i < project.getNumNodes(); ++i)
+			snobPaths.add("project." + project.getId(i));
+	}
+#endif
+
 	for (auto e : list)
 	{
 		if (auto xml = XmlDocument::parse(e))
@@ -516,6 +527,22 @@ void DspNetworkCompileExporter::runStatic(Context& ctx)
 			auto v = p.getChild(0);
 
 			auto id = v[scriptnode::PropertyIds::ID].toString();
+
+#if HISE_MINIMAL_SNEX_RUNTIME
+			if (!snobPaths.isEmpty() && valuetree::Helpers::forEach(v, [&](const ValueTree& child)
+			{
+				auto path = child[scriptnode::PropertyIds::FactoryPath].toString();
+				if (!snobPaths.contains(path))
+					return false;
+
+				ctx.errorMessage << id << ": cannot export SNOB node " << path << " to C++";
+				return true;
+			}))
+			{
+				ctx.ok = ErrorCodes::CompileError;
+				return;
+			}
+#endif
 
 			auto cr = ValueTreeBuilder::cleanValueTreeIds(v);
 

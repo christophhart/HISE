@@ -225,6 +225,7 @@ void OpaqueNode::callDestructor()
 	}
 
 	properties = {};
+	isPolyPossible = false;
 	numParameters = 0;
 	parameters.clear();
 	mp.reset();
@@ -362,105 +363,145 @@ void StaticLibraryHostFactory::clearError() const
 #endif
 }
 
-DynamicLibraryHostFactory::DynamicLibraryHostFactory(ProjectDll::Ptr dll_) :
-	projectDll(dll_)
+#if USE_BACKEND
+ProjectNodeFactory::ProjectNodeFactory(ProjectDll::Ptr dll_, SnobCollection::Ptr snobs) :
+	projectDll(dll_), collection(snobs), numDllNodes(dll_ != nullptr ? dll_->getNumNodes() : 0)
 {
-	
-}
+	if (collection == nullptr || collection->entries.empty())
+		return;
 
-DynamicLibraryHostFactory::~DynamicLibraryHostFactory()
-{
-	projectDll = nullptr;
-}
+	StringArray ids;
+	for (int i = 0; i < numDllNodes; ++i)
+		ids.add(projectDll->getNodeId(i));
 
-int DynamicLibraryHostFactory::getNumNodes() const
-{
-	if (projectDll != nullptr)
-		return projectDll->getNumNodes();
-
-	return 0;
-}
-
-String DynamicLibraryHostFactory::getId(int index) const
-{
-	if (projectDll != nullptr)
-		return projectDll->getNodeId(index);
-
-	return {};
-}
-
-bool DynamicLibraryHostFactory::initOpaqueNode(scriptnode::OpaqueNode* n, int index, bool polyphonicIfPossible)
-{
-	if (projectDll != nullptr)
+	for (const auto& entry : collection->entries)
 	{
-		auto ok = projectDll->initOpaqueNode(n, index, polyphonicIfPossible);
-
-		if (ok && n->canBePolyphonic())
+		if (ids.contains(entry.id))
 		{
-			auto id = projectDll->getNodeId(index);
-			cppgen::CustomNodeProperties::addNodeIdManually(Identifier(id), PropertyIds::IsPolyphonic);
+			Logger::writeToLog("Ignoring duplicate project node: " + entry.id + ".snob");
+			continue;
 		}
-
-		return ok;
+		snobNodes.add(&entry);
+		ids.add(entry.id);
 	}
-
-	return false;
 }
 
-int DynamicLibraryHostFactory::getNumDataObjects(int index, int dataTypeAsInt) const
+const SnobCollection::Entry* ProjectNodeFactory::getSnob(int index) const
 {
-	if (projectDll != nullptr)
+	if (index < numDllNodes || index >= getNumNodes())
+		return nullptr;
+
+	return snobNodes[index - numDllNodes];
+}
+
+int ProjectNodeFactory::getNumNodes() const
+{
+	return numDllNodes + snobNodes.size();
+}
+
+String ProjectNodeFactory::getId(int index) const
+{
+	if (auto entry = getSnob(index))
+		return entry->id;
+
+	return isPositiveAndBelow(index, numDllNodes) ? projectDll->getNodeId(index) : String();
+}
+
+bool ProjectNodeFactory::initOpaqueNode(OpaqueNode* n, int index, bool polyphonicIfPossible)
+{
+	initError.clear();
+	if (auto entry = getSnob(index))
+	{
+		auto result = entry->create(*n, polyphonicIfPossible);
+		if (result.failed())
+		{
+			initError = entry->id + ".snob: " + result.getErrorMessage();
+			return false;
+		}
+		if (entry->properties.isPolyphonic)
+			n->setCanBePolyphonic();
+	}
+	else if (!isPositiveAndBelow(index, numDllNodes) || !projectDll->initOpaqueNode(n, index, polyphonicIfPossible))
+		return false;
+
+	if (n->canBePolyphonic())
+		cppgen::CustomNodeProperties::addNodeIdManually(Identifier(getId(index)), PropertyIds::IsPolyphonic);
+
+	return true;
+}
+
+int ProjectNodeFactory::getNumDataObjects(int index, int dataTypeAsInt) const
+{
+	if (!isPositiveAndBelow(dataTypeAsInt, (int)ExternalData::DataType::numDataTypes))
+		return 0;
+
+	if (auto entry = getSnob(index))
+		return entry->properties.externalDataSlots[dataTypeAsInt];
+
+	if (isPositiveAndBelow(index, numDllNodes))
 		return projectDll->getNumDataObjects(index, dataTypeAsInt);
 
 	return 0;
 }
 
-int DynamicLibraryHostFactory::getWrapperType(int index) const
+int ProjectNodeFactory::getWrapperType(int index) const
 {
-	if (projectDll != nullptr)
+	if (auto entry = getSnob(index))
+		return entry->properties.isModNode ? 1 : 0;
+
+	if (isPositiveAndBelow(index, numDllNodes))
 		return projectDll->getWrapperType(index);
 
 	return 0;
 }
 
-bool DynamicLibraryHostFactory::isThirdPartyNode(int index) const
+bool ProjectNodeFactory::isThirdPartyNode(int index) const
 {
-	if (projectDll != nullptr)
-	{
-		if(isPositiveAndBelow(index, getNumNodes()))
-			return projectDll->isThirdPartyNode(index);
-	}
-		
-	return false;
+	return isPositiveAndBelow(index, numDllNodes) && projectDll->isThirdPartyNode(index);
 }
 
-void DynamicLibraryHostFactory::clearError() const
+void ProjectNodeFactory::clearError() const
 {
+	initError.clear();
 	if (projectDll != nullptr)
 		projectDll->clearError();
 }
 
-Error DynamicLibraryHostFactory::getError() const
+Error ProjectNodeFactory::getError() const
 {
+	if (initError.isNotEmpty())
+	{
+		Error e;
+		e.error = Error::InitialisationError;
+		return e;
+	}
+
 	if (projectDll != nullptr)
 		return projectDll->getError();
 
 	return {};
 }
 
-void DynamicLibraryHostFactory::deinitOpaqueNode(scriptnode::OpaqueNode* n)
+void ProjectNodeFactory::deinitOpaqueNode(scriptnode::OpaqueNode* n)
 {
-	if (projectDll != nullptr)
+	// Never send a host-allocated wrapper across the project DLL heap boundary.
+	if (n->ownsSnexNode())
+		n->callDestructor();
+	else if (projectDll != nullptr)
 		projectDll->deInitOpaqueNode(n);
 }
 
-int DynamicLibraryHostFactory::getHash(int index) const
+int ProjectNodeFactory::getHash(int index) const
 {
-	if (projectDll != nullptr)
+	if (auto entry = getSnob(index))
+		return entry->hash;
+
+	if (isPositiveAndBelow(index, numDllNodes))
 		return projectDll->getHash(index);
 
 	return -1;
 }
+#endif
 
 String ProjectDll::getFuncName(ExportedFunction f)
 {

@@ -36,23 +36,25 @@ namespace scriptnode {
 using namespace juce;
 using namespace hise;
 
+#if USE_BACKEND
 namespace dll
 {
 
-/** This factory will create the project nodes using the dll. */
+/** Registers project networks, DLL nodes and standalone SNOB nodes. */
 struct BackendHostFactory : public scriptnode::NodeFactory
 {
-	BackendHostFactory(DspNetwork* n, dll::ProjectDll::Ptr dll);
+	BackendHostFactory(DspNetwork* n, dll::ProjectDll::Ptr dll, SnobCollection::Ptr snobs);
 
 	Identifier getId() const override
 	{
 		RETURN_STATIC_IDENTIFIER("project");
 	}
 
-	DynamicLibraryHostFactory dllFactory;
+	ProjectNodeFactory projectFactory;
 };
 
 }
+#endif
 
 namespace jdsp
 {

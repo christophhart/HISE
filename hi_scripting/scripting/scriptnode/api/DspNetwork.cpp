@@ -136,8 +136,13 @@ DspNetwork::DspNetwork(hise::ProcessorWithScriptingContent* p, ValueTree data_, 
 #if USE_BACKEND
 	if (auto ah = dynamic_cast<Holder*>(p))
 	{
-        if(!getScriptProcessor()->getMainController_()->isFlakyThreadingAllowed())
-            ownedFactories.add(new dll::BackendHostFactory(this, ah->projectDll));
+		auto mc = getScriptProcessor()->getMainController_();
+		if (!mc->isFlakyThreadingAllowed())
+		{
+			auto backend = dynamic_cast<BackendProcessor*>(mc);
+			auto snobs = backend != nullptr ? backend->dllManager->getSnobs() : nullptr;
+			ownedFactories.add(new dll::BackendHostFactory(this, ah->projectDll, snobs));
+		}
 	}
 
 	ownedFactories.add(new TemplateNodeFactory(this));
@@ -657,22 +662,20 @@ void DspNetwork::onDllReload(const std::pair<dll::ProjectDll*, dll::ProjectDll*>
 		}
 	}
 
-	if(toBeDeleted != nullptr)
+	if (toBeDeleted == nullptr)
+		return;
+
+	nodeFactories.removeAllInstancesOf(toBeDeleted.get());
+	auto backend = dynamic_cast<BackendProcessor*>(getScriptProcessor()->getMainController_());
+	auto snobs = backend != nullptr ? backend->dllManager->getSnobs() : nullptr;
+	auto replacement = new dll::BackendHostFactory(this, update.second, snobs);
+	ownedFactories.add(replacement);
+	nodeFactories.add(replacement);
+
+	for (auto n : nodes)
 	{
-		nodeFactories.removeAllInstancesOf(toBeDeleted.get());
-
-		ownedFactories.add(new dll::BackendHostFactory(this, update.second));
-		nodeFactories.add(ownedFactories.getLast());
-
-		
-	}
-
-	for(auto n: nodes)
-	{
-		if(auto nwfc = dynamic_cast<NodeWithFactoryConnection*>(n))
-		{
-			nwfc->reloadFromDll(&dynamic_cast<dll::BackendHostFactory*>(ownedFactories.getLast())->dllFactory);
-		}
+		if (auto nwfc = dynamic_cast<NodeWithFactoryConnection*>(n))
+			nwfc->reloadFromDll(&replacement->projectFactory);
 	}
 
 	toBeDeleted = nullptr;

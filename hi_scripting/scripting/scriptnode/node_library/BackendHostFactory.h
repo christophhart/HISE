@@ -262,7 +262,15 @@ struct BackendDllManager : public ReferenceCountedObject,
 	}
 
 	scriptnode::dll::ProjectDll::Ptr projectDll;
+	scriptnode::dll::SnobCollection::Ptr getSnobs() const { return snobs; }
 
 	LambdaBroadcaster<std::pair<scriptnode::dll::ProjectDll*, scriptnode::dll::ProjectDll*>> reloadBroadcaster;
+
+private:
+	scriptnode::dll::SnobCollection::Ptr snobs;
+#if HISE_MINIMAL_SNEX_RUNTIME
+	void loadProjectSnobs(const File& root);
+	File snobProjectRoot;
+#endif
 };
 }

@@ -325,8 +325,126 @@ bool BackendDllManager::unloadDll()
 	return false;
 }
 
+#if HISE_MINIMAL_SNEX_RUNTIME
+namespace
+{
+struct ProjectSnobNode final : public scriptnode::SnexCallableObjectNode
+{
+	explicit ProjectSnobNode(bool polyphonic) : voices(polyphonic) {}
+	scriptnode::PolyHandler voices;
+};
+
+Result addProjectSnob(const File& file, std::vector<scriptnode::dll::SnobCollection::Entry>& entries)
+{
+	using namespace snex::mir_runtime;
+	const auto id = file.getFileNameWithoutExtension();
+	if (!Identifier::isValidIdentifier(id))
+		return Result::fail("Invalid project node ID");
+
+	MemoryBlock bytes;
+	FileInputStream stream(file);
+	if (!stream.openedOk())
+		return stream.getStatus();
+	if (auto r = PortableMirArtifact::readStream(stream, bytes); r.failed())
+		return r;
+
+	PortableMirArtifact::Metadata metadata;
+	MemoryBlock payload;
+	if (auto r = PortableMirArtifact::read(bytes, metadata, payload); r.failed())
+		return r;
+
+	if (metadata.numChannels > INT_MAX)
+		return Result::fail("Invalid channel capacity");
+	if (!metadata.callbacks.empty())
+		return Result::fail("Standalone project nodes cannot bind " + metadata.callbacks.front().id);
+
+	bool hasProcess = false;
+	for (const auto& function : metadata.functions)
+		hasProcess |= function.id == "process";
+	if (!hasProcess)
+		return Result::fail("Not a scriptnode artifact: missing process callback");
+
+	const auto channels = (int)metadata.numChannels;
+	const auto hash = SHA256(bytes.getData(), bytes.getSize()).toHexString().hashCode();
+	const auto path = file.getFullPathName();
+	const auto properties = metadata.nodeProperties;
+	auto create = [bytes = std::move(bytes), id, path, channels, properties](scriptnode::OpaqueNode& node, bool poly)
+	{
+		using Object = snex::SnexCallableObjectBase;
+		auto wrapper = std::make_unique<ProjectSnobNode>(poly && properties.isPolyphonic);
+		Object::CreateData cd;
+		cd.url.first = id;
+		cd.url.second.uri = path;
+		cd.context = Object::CreateData::Context::ScriptnodeCallbacks;
+		cd.numChannels = channels;
+		cd.polyHandler = &wrapper->voices;
+
+		Object::Ptr object = new PortableMirSnexObject(cd, bytes);
+		object->finaliseRuntimeCallables();
+		if (auto r = object->getLastCompileResult(); r.failed())
+			return r;
+
+		wrapper->setObject(object);
+		node.create(std::move(wrapper));
+		return Result::ok();
+	};
+
+	entries.push_back({ id, properties, hash, std::move(create) });
+	return Result::ok();
+}
+}
+
+void BackendDllManager::loadProjectSnobs(const File& root)
+{
+	if (root == snobProjectRoot)
+		return;
+
+	snobs = nullptr;
+	snobProjectRoot = root;
+	if (!root.isDirectory())
+		return;
+
+	auto mc = getMainController();
+	auto dsp = mc->getCurrentFileHandler().getSubDirectory(FileHandlerBase::DspNetworks);
+	auto files = dsp.getChildFile("SnobFiles").findChildFiles(File::findFiles, false, "*.snob");
+	if (files.isEmpty())
+		return;
+
+	files.sort();
+	StringArray reserved;
+	for (const auto& file : getNetworkFiles(mc))
+		reserved.add(file.getFileNameWithoutExtension());
+	for (const auto& file : getThirdPartyFiles(mc, false))
+		reserved.add(file.getFileNameWithoutExtension());
+
+	// A project without a DLL may also have third-party placeholders registered only in JSON.
+	auto json = getSubFolder(mc, FolderSubType::ThirdParty).getChildFile("node_properties.json");
+	auto properties = JSON::parse(json.loadFileAsString());
+	if (auto object = properties.getDynamicObject())
+		for (const auto& property : object->getProperties())
+			reserved.add(property.name.toString());
+
+	std::vector<scriptnode::dll::SnobCollection::Entry> entries;
+	for (const auto& file : files)
+	{
+		auto id = file.getFileNameWithoutExtension();
+		auto r = reserved.contains(id) ? Result::fail("Duplicate project node ID") : addProjectSnob(file, entries);
+		if (r.failed())
+			mc->writeToConsole(file.getFileName() + ": " + r.getErrorMessage(), 1, nullptr);
+		else
+			reserved.add(id);
+	}
+
+	snobs = new scriptnode::dll::SnobCollection(std::move(entries));
+}
+#endif
+
 bool BackendDllManager::loadDll(bool forceUnload)
 {
+#if HISE_MINIMAL_SNEX_RUNTIME
+	// The snapshot belongs to the project, not the DLL. A DLL rebuild must not rescan it.
+	loadProjectSnobs(getMainController()->getCurrentFileHandler().getRootFolder());
+#endif
 	scriptnode::dll::ProjectDll::Ptr oldDll = projectDll;
 
 	if (forceUnload)

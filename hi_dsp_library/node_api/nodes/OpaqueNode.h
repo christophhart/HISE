@@ -599,19 +599,31 @@ namespace dll
 #endif
 	};
 
-	/** The factory that creates the nodes on the host side.
-	
-		It will call into the provided dll and initialise the given opaque node using
-		the DLL functions. 
-
-		It uses a reference counted pointer to the given DLL object, so creating and
-		using these is very lightweight.
-	*/
-	struct DynamicLibraryHostFactory : public FactoryBase
+#if USE_BACKEND
+	/** Project snapshot. The host supplies the loader so the DSP library does not depend on hi_snex. */
+	struct SnobCollection : public ReferenceCountedObject
 	{
-		DynamicLibraryHostFactory(ProjectDll::Ptr dll_);
+		using Ptr = ReferenceCountedObjectPtr<SnobCollection>;
 
-		~DynamicLibraryHostFactory();
+		struct Entry
+		{
+			String id;
+			StaticNodeProperties properties;
+			int hash;
+			std::function<Result(OpaqueNode&, bool)> create;
+		};
+
+		explicit SnobCollection(std::vector<Entry> list) : entries(std::move(list)) {}
+		const std::vector<Entry> entries;
+	};
+
+	/** Project DLL indices are stable. Project-local SNOB entries follow the DLL range. */
+	struct ProjectNodeFactory : public FactoryBase
+	{
+		explicit ProjectNodeFactory(ProjectDll::Ptr dll_, SnobCollection::Ptr snobs = nullptr);
+
+		int getNumDllNodes() const { return numDllNodes; }
+		String getInitError() const { return initError; }
 
 		int getNumNodes() const override;
 		String getId(int index) const override;
@@ -631,8 +643,15 @@ namespace dll
 
 	private:
 
+		const SnobCollection::Entry* getSnob(int index) const;
+
 		ProjectDll::Ptr projectDll;
+		SnobCollection::Ptr collection;
+		int numDllNodes = 0;
+		Array<const SnobCollection::Entry*> snobNodes;
+		mutable String initError;
 	};
+#endif
 
 	struct InterpretedNetworkData
 	{

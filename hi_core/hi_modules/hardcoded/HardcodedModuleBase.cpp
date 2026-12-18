@@ -89,7 +89,8 @@ public:
 
 	void onEffectChange()
 	{
-		getEffect()->setEffect(selector.getText(), true);
+		if (!getEffect()->setEffect(selector.getText(), true))
+			selector.setText(getEffect()->currentEffect, dontSendNotification);
 		repaint();
 	}
 
@@ -105,10 +106,13 @@ public:
 			e << "Expected: " << String(getEffect()->opaqueNode->properties.getFixChannelAmount) << ", Actual: " << String(getEffect()->numChannelsToRender);
 			return e;
 		}
+		if (getEffect()->opaqueNode != nullptr && getEffect()->opaqueNode->ownsSnexNode())
+			return {};
+
 		auto bp = dynamic_cast<BackendProcessor*>(dynamic_cast<ControlledObject*>(getEffect())->getMainController());
 
 		if (bp->dllManager->projectDll == nullptr)
-			return "No DLL loaded";
+			return getEffect()->factory->getNumNodes() > 0 ? String() : String("No DLL loaded");
 
 		return bp->dllManager->projectDll->getInitError();
 	}
@@ -496,7 +500,7 @@ HardcodedSwappableEffect::HardcodedSwappableEffect(MainController* mc, bool isPo
 	auto dllManager = dynamic_cast<BackendProcessor*>(mc)->dllManager.get();
 	dllManager->loadDll(false);
 	dllManager->reloadBroadcaster.addListener(*this, onDllReload, false);
-	factory = new scriptnode::dll::DynamicLibraryHostFactory(dllManager->projectDll);
+	factory = new scriptnode::dll::ProjectNodeFactory(dllManager->projectDll, dllManager->getSnobs());
 #else
 	factory = scriptnode::DspNetwork::createStaticFactory();
 #endif
@@ -608,11 +612,28 @@ bool HardcodedSwappableEffect::setEffect(const String& factoryId, bool /*unused*
 	if (factoryId == currentEffect)
 		return true;
 
-	disconnectRuntimeTargets(&asProcessor());
-
 	auto idx = getModuleList().indexOf(factoryId);
-
 	ScopedPointer<OpaqueNode> newNode;
+
+	// A failed artifact load must leave the current callbacks, listeners and runtime targets intact.
+	if (idx != -1)
+	{
+		newNode = new OpaqueNode();
+		if (!factory->initOpaqueNode(newNode, idx, isPolyphonic()))
+		{
+			String error;
+#if USE_BACKEND
+			if (auto project = dynamic_cast<scriptnode::dll::ProjectNodeFactory*>(factory.get()))
+				error = project->getInitError();
+#endif
+			if (error.isEmpty())
+				error = "Cannot initialise project node " + factoryId;
+			errorBroadcaster.sendMessage(sendNotificationAsync, error);
+			return false;
+		}
+	}
+
+	disconnectRuntimeTargets(&asProcessor());
 	listeners.clear();
 
 	modProperties.reset();
@@ -621,12 +642,7 @@ bool HardcodedSwappableEffect::setEffect(const String& factoryId, bool /*unused*
 	{
 		currentEffect = factoryId;
 		hash = factory->getHash(idx);
-		newNode = new OpaqueNode();
-
-		if (!factory->initOpaqueNode(newNode, idx, isPolyphonic()))
-			newNode = nullptr;
-
-        asProcessor().connectToRuntimeTargets(*newNode, true);
+		asProcessor().connectToRuntimeTargets(*newNode, true);
 
 		ExternalDataHolder::garbageCollectFilterCoefficients();
 
@@ -882,7 +898,9 @@ void HardcodedSwappableEffect::restoreHardcodedData(const ValueTree& v)
 {
 	auto effect = v.getProperty("Network", "").toString();
 
-	setEffect(effect, false);
+	// Do not apply a failed replacement's data or parameters to the previous live node.
+	if (!setEffect(effect, false) && opaqueNode != nullptr)
+		return;
 
 	SimpleReadWriteLock::ScopedReadLock sl(lock);
 
@@ -1152,7 +1170,8 @@ Result HardcodedSwappableEffect::prepareOpaqueNode(OpaqueNode* n)
 	if (n != nullptr && asProcessor().getSampleRate() > 0.0 && asProcessor().getLargestBlockSize() > 0)
 	{
 #if USE_BACKEND
-		factory->clearError();
+		if (!n->ownsSnexNode())
+			factory->clearError();
 #endif
 
 		PrepareSpecs ps;
@@ -1164,10 +1183,12 @@ Result HardcodedSwappableEffect::prepareOpaqueNode(OpaqueNode* n)
 		n->reset();
 
 #if USE_BACKEND
-		auto e = factory->getError();
-
-		if (e.error != Error::OK)
-			return Result::fail(ScriptnodeExceptionHandler::getErrorMessage(e));
+		if (!n->ownsSnexNode())
+		{
+			auto e = factory->getError();
+			if (e.error != Error::OK)
+				return Result::fail(ScriptnodeExceptionHandler::getErrorMessage(e));
+		}
 #endif
 	}
 
@@ -1197,8 +1218,15 @@ int HardcodedSwappableEffect::getNumDataObjects(ExternalData::DataType t) const
 void HardcodedSwappableEffect::onDllReload(HardcodedSwappableEffect& fx, const std::pair<scriptnode::dll::ProjectDll*,
 	scriptnode::dll::ProjectDll*>& update)
 {
-	auto thisId = fx.currentEffect;
+	auto manager = dynamic_cast<BackendProcessor*>(fx.mc_)->dllManager;
+	auto replacement = std::make_unique<scriptnode::dll::ProjectNodeFactory>(update.second, manager->getSnobs());
+	if (fx.opaqueNode != nullptr && fx.opaqueNode->ownsSnexNode())
+	{
+		fx.factory = replacement.release();
+		return;
+	}
 
+	auto thisId = fx.currentEffect;
 	auto prevNumParameters = fx.numParameters;
 
 	HeapBlock<float> parametersToRetain;
@@ -1207,7 +1235,7 @@ void HardcodedSwappableEffect::onDllReload(HardcodedSwappableEffect& fx, const s
 	memcpy(parametersToRetain.get(), fx.lastParameters.getObjectPtr(), sizeof(float) * prevNumParameters);
 
 	fx.setEffect("", true);
-	fx.factory = new scriptnode::dll::DynamicLibraryHostFactory(update.second);
+	fx.factory = replacement.release();
 	fx.setEffect(thisId, true);
 
 	debugToConsole(dynamic_cast<Processor*>(&fx), "Reloading FX " + thisId);

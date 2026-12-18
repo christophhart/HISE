@@ -1874,6 +1874,50 @@ public:
 			expect(editor.hasEntries("float", {}, 0));
 		}
 
+		if (shouldRunTest("Cancelled editor rebuild preserves the last complete token list"))
+		{
+			/** Setup: An editor with a cached token and a provider that can cancel after producing two tokens.
+			 *  Scenario: Cancel just before sorting, then retry without cancellation.
+			 *  Expected: No exception escapes JUCE sort, the old cache survives, and the retry publishes sorted tokens.
+			 */
+			struct Provider : mcl::TokenCollection::Provider
+			{
+				void addTokens(mcl::TokenCollection::List& list) override
+				{
+					if (initial)
+						list.add(new mcl::TokenCollection::Token("cached"));
+					else
+					{
+						list.add(new mcl::TokenCollection::Token("second"));
+						list.add(new mcl::TokenCollection::Token("first"));
+						cancelled = cancelAfterAdding;
+					}
+				}
+
+				bool shouldAbortTokenRebuild(Thread*) const override { return cancelled; }
+				bool initial = true, cancelAfterAdding = true, cancelled = false;
+			};
+
+			mcl::ThreadedTokenCollection editor(mcl::LanguageIds::SNEX);
+			editor.setUseBackgroundThread(false);
+			auto provider = new Provider();
+			editor.addTokenProvider(provider);
+			editor.updateIfSync();
+			provider->initial = false;
+			editor.updateIfSync();
+			auto cached = editor.getTokens(base, {});
+			expectEquals(cached.size(), 1);
+			if (cached.size() == 1)
+				expectEquals(cached[0]->tokenContent, String("cached"));
+
+			provider->cancelled = provider->cancelAfterAdding = false;
+			editor.updateIfSync();
+			auto updated = editor.getTokens(base, {});
+			expectEquals(updated.size(), 2);
+			if (updated.size() == 2)
+				expectEquals(updated[0]->tokenContent, String("first"));
+		}
+
 		if (shouldRunTest("Editor extracts receiver and inserts typed completion"))
 		{
 			/** Setup: A text document and language manager have a diagnostic tree only.

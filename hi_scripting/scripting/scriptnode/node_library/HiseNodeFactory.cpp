@@ -1750,15 +1750,42 @@ namespace dll
 
 
 
-BackendHostFactory::BackendHostFactory(DspNetwork* n, ProjectDll::Ptr dll) :
+BackendHostFactory::BackendHostFactory(DspNetwork* n, ProjectDll::Ptr dll, SnobCollection::Ptr snobs) :
 	NodeFactory(n),
-	dllFactory(dll)
+	projectFactory(dll, snobs)
 {
 	auto mc = n->getScriptProcessor()->getMainController_();
 	auto networks = BackendDllManager::getNetworkFiles(mc, false);
 	auto numNetworks = networks.size();
 
-	int numNodesInDll = dllFactory.getNumNodes();
+	const int numNodesInDll = projectFactory.getNumDllNodes();
+	auto addOpaqueNode = [this](int index)
+	{
+		NodeFactory::Item item;
+		item.id = projectFactory.getId(index);
+		item.cb = [this, index](DspNetwork* p, ValueTree v) -> NodeBase*
+		{
+			if (projectFactory.getWrapperType(index) == 1)
+			{
+				auto node = std::make_unique<InterpretedModNode>(p, v);
+				if (node->initFromDll(&projectFactory, index, true))
+					return node.release();
+			}
+			else
+			{
+				auto node = std::make_unique<InterpretedNode>(p, v);
+				if (node->initFromDll(&projectFactory, index, false))
+					return node.release();
+			}
+
+			auto error = projectFactory.getInitError();
+			if (error.isEmpty())
+				error = "Cannot initialise project node " + projectFactory.getId(index);
+			p->getScriptProcessor()->getMainController_()->writeToConsole(error, 1, nullptr);
+			return new UncompiledNode(p, v);
+		};
+		monoNodes.add(item);
+	};
 
 	int thirdPartyOffset = 0;
 
@@ -1775,7 +1802,7 @@ BackendHostFactory::BackendHostFactory(DspNetwork* n, ProjectDll::Ptr dll) :
 	{
 		for (int i = 0; i < numNodesInDll; i++)
 		{
-			if (dllFactory.isThirdPartyNode(i))
+			if (projectFactory.isThirdPartyNode(i))
 				thirdPartyOffset = i + 1;
 		}
 	}
@@ -1788,7 +1815,7 @@ BackendHostFactory::BackendHostFactory(DspNetwork* n, ProjectDll::Ptr dll) :
 
 #if HISE_CREATE_DSP_NETWORKS_FOR_HARDCODED_NODES
 		// Create a network and toggle between frozen and interpreted state...
-		auto createHardcodedNodeOnly = dllFactory.isThirdPartyNode(i);
+		auto createHardcodedNodeOnly = projectFactory.isThirdPartyNode(i);
 #else
 		// Don't create a DSP network but treat it like a compiled third party node
 		auto createHardcodedNodeOnly = i < numNodesInDll || i < thirdPartyOffset;
@@ -1810,34 +1837,7 @@ BackendHostFactory::BackendHostFactory(DspNetwork* n, ProjectDll::Ptr dll) :
 			}
 			else
 			{
-				NodeFactory::Item item;
-				item.id = dllFactory.getId(i);
-
-				dll::FactoryBase* f = &dllFactory;
-
-				item.cb = [this, i, f](DspNetwork* p, ValueTree v)
-				{
-					auto isModNode = f->getWrapperType(i) == 1;
-
-					NodeBase* n;
-
-					if (isModNode)
-					{
-						auto mn = new InterpretedModNode(p, v);
-						mn->initFromDll(f, i, true);
-						n = mn;
-					}
-					else
-					{
-						auto in = new InterpretedNode(p, v);
-						in->initFromDll(f, i, false);
-						n = in;
-					}
-
-					return n;
-				};
-
-				monoNodes.add(item);
+				addOpaqueNode(i);
 			}
 		}
 		else
@@ -1864,6 +1864,10 @@ BackendHostFactory::BackendHostFactory(DspNetwork* n, ProjectDll::Ptr dll) :
 			monoNodes.add(item);
 		}
 	}
+
+	// SNOB files have no matching network XML and must not affect third-party offsets.
+	for (int i = numNodesInDll; i < projectFactory.getNumNodes(); ++i)
+		addOpaqueNode(i);
 }
 }
 #endif

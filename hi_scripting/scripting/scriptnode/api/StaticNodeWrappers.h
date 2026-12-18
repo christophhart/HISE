@@ -297,11 +297,19 @@ public:
 		auto on = dynamic_cast<OpaqueNode*>(&obj.getWrappedObject());
 		jassert(on != nullptr);
 
+		// A DLL rebuild replaces the factory, not the host-owned SNOB instance.
+		if (on->ownsSnexNode())
+		{
+			nodeFactory = newFactory;
+			return;
+		}
+
 		if (nodeFactory != nullptr)
 		{
 			auto p = dynamic_cast<Processor*>(asWrapperNode()->getScriptProcessor());
 			p->connectToRuntimeTargets(*on, false);
 			nodeFactory->deinitOpaqueNode(on);
+			nodeFactory = nullptr;
 		}
 
 		for(int i = 0; i < newFactory->getNumNodes(); i++)
@@ -319,9 +327,10 @@ public:
 					asNode->removeParameter(0);
 				}
 				
-				initFromDll(newFactory, i, reloadData.addDragger);
+				if (!initFromDll(newFactory, i, reloadData.addDragger))
+					return;
 
-				for(int i = 0; i < asNode->getNumParameters(); i++)
+				for(int i = 0; i < jmin(asNode->getNumParameters(), parameterValues.size()); i++)
 				{
 					auto p = asNode->getParameterFromIndex(i);
 
@@ -337,8 +346,12 @@ public:
 #endif
 	}
 
-	void initFromDll(dll::FactoryBase* f, int index, bool addDragger)
+	bool initFromDll(dll::FactoryBase* f, int index, bool addDragger)
 	{
+		auto poly = asWrapperNode()->getRootNetwork()->isPolyphonic();
+		if (!f->initOpaqueNode(&obj.getWrappedObject(), index, poly))
+			return false;
+
 		nodeFactory = f;
 
 #if USE_BACKEND
@@ -348,7 +361,6 @@ public:
 
 #endif
 
-		f->initOpaqueNode(&obj.getWrappedObject(), index, asWrapperNode()->getRootNetwork()->isPolyphonic());
 		this->obj.initialise(asWrapperNode());
 
 		setOpaqueDataEditor(addDragger);
@@ -356,6 +368,7 @@ public:
 		postInit();
 		auto p = dynamic_cast<Processor*>(asWrapperNode()->getScriptProcessor());
 		p->connectToRuntimeTargets(obj.getWrappedObject(), true);
+		return true;
 	}
 
 	virtual void postInit()

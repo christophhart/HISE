@@ -722,12 +722,12 @@ Result HardcodedTimeVariantModulator::prepareOpaqueNode(scriptnode::OpaqueNode *
         n->reset();
 
 #if USE_BACKEND
-        auto e = factory->getError();
-
-        if (e.error != Error::OK)
-        {
-            return Result::fail(ScriptnodeExceptionHandler::getErrorMessage(e));
-        }
+		if (!n->ownsSnexNode())
+		{
+			auto e = factory->getError();
+			if (e.error != Error::OK)
+				return Result::fail(ScriptnodeExceptionHandler::getErrorMessage(e));
+		}
 #endif
     }
 
@@ -852,15 +852,6 @@ Result HardcodedEnvelopeModulator::prepareOpaqueNode(scriptnode::OpaqueNode* n)
 		ps.voiceIndex = &polyHandler;
 		n->prepare(ps);
 		n->reset();
-
-#if USE_BACKEND
-		auto e = factory->getError();
-
-		if (e.error != Error::OK)
-		{
-			//return Result::fail(ScriptnodeExceptionHandler::getErrorMessage(e));
-		}
-#endif
 	}
 
 	return Result::ok();
