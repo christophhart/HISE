@@ -73,9 +73,27 @@ LanguageServer::Json LanguageServer::dispatch(const Json& body)
 				}
 			}
 		}
+		const Json::json_pointer hover("/capabilities/textDocument/hover/contentFormat");
+		if (params.contains(hover) && params.at(hover).is_array())
+		{
+			for (const auto& format : params.at(hover))
+			{
+				if (format == "plaintext") break;
+				if (format == "markdown")
+				{
+					markdownHover = true;
+					break;
+				}
+			}
+		}
+		const Json::json_pointer hierarchy("/capabilities/textDocument/documentSymbol/hierarchicalDocumentSymbolSupport");
+		hierarchicalSymbols = params.contains(hierarchy) && params.at(hierarchy) == true;
 		state = State::running;
 		Json sync = { { "openClose", true }, { "change", 1 }, { "save", { { "includeText", false } } } };
 		Json capabilities = { { "positionEncoding", "utf-16" }, { "textDocumentSync", std::move(sync) } };
+		capabilities["hoverProvider"] = true;
+		capabilities["definitionProvider"] = true;
+		capabilities["documentSymbolProvider"] = true;
 		capabilities["completionProvider"] = { { "triggerCharacters", { ".", ":" } } };
 		return result(id, { { "capabilities", std::move(capabilities) },
 		                    { "serverInfo", { { "name", "snex_compiler" } } } });
@@ -88,17 +106,18 @@ LanguageServer::Json LanguageServer::dispatch(const Json& body)
 		return result(id, nullptr);
 	}
 
-	if (method == "textDocument/completion")
+	if (method == "textDocument/completion" || method == "textDocument/hover"
+		|| method == "textDocument/definition" || method == "textDocument/documentSymbol")
 	{
 		if (!body.contains("params"))
-			return error(id, -32602, "Missing completion parameters");
-		return completion(id, body.at("params"));
+			return error(id, -32602, "Missing document parameters");
+		return documentRequest(id, method, body.at("params"));
 	}
 
 	return error(id, -32601, "Method not found");
 }
 
-LanguageServer::Json LanguageServer::completion(const Json& id, const Json& params)
+LanguageServer::Json LanguageServer::documentRequest(const Json& id, const Json& method, const Json& params)
 {
 	const Json::json_pointer uri("/textDocument/uri");
 	const Json::json_pointer line("/position/line"), column("/position/character");
@@ -107,17 +126,24 @@ LanguageServer::Json LanguageServer::completion(const Json& id, const Json& para
 		return params.contains(key) && params.at(key).is_number_integer()
 			&& params.at(key) >= 0 && params.at(key) <= INT32_MAX;
 	};
-	if (!params.contains(uri) || !params.at(uri).is_string() || !validCoordinate(line) || !validCoordinate(column))
+	const bool outline = method == "textDocument/documentSymbol";
+	if (!params.contains(uri) || !params.at(uri).is_string()
+		|| (!outline && (!validCoordinate(line) || !validCoordinate(column))))
 		return error(id, -32602, "Invalid document or position");
 
 	auto found = documents.find(params.at(uri).get_ref<const std::string&>());
 	if (found == documents.end())
 		return result(id, nullptr);
 	auto& doc = *found->second;
+	if (outline)
+		return result(id, doc.symbols(hierarchicalSymbols));
 	const auto row = params.at(line).get<int>();
 	const auto index = doc.positions.toIndex(row, params.at(column).get<int>());
 	if (index < 0)
 		return error(id, -32602, "Invalid UTF-16 position");
+
+	if (method != "textDocument/completion")
+		return result(id, doc.navigate(row, index, completionSession, method == "textDocument/definition", markdownHover));
 
 	const Json::json_pointer trigger("/context/triggerCharacter");
 	const bool colon = params.contains(trigger) && params.at(trigger) == ":";

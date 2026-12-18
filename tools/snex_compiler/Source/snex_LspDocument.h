@@ -47,6 +47,9 @@ public:
 	Json diagnostics(bool clear) const;
 	Json complete(int line, int index, CompletionSession& session, bool colonTrigger);
 
+	Json navigate(int line, int index, CompletionSession& session, bool definition, bool markdown);
+	Json symbols(bool hierarchical);
+
 	const std::string uri;
 	const int version;
 	const Diagnostics::Source source;
@@ -58,6 +61,8 @@ private:
 	Diagnostics::Report::Ptr report;
 	std::optional<hise::UriError> validation;
 	mcl::TokenCollection::Ptr completionTokens;
+	mcl::TokenCollection::List matchesAt(int line, int index, CompletionSession& session,
+	                                    mcl::CompletionContext& context, bool exact, bool colonTrigger);
 	Json lspRange(juce::Range<int> range) const;
 };
 }

@@ -290,10 +290,18 @@ struct DiagnosticCompletionToken : public mcl::TokenCollection::Token
 			c = kind == CompletionItemKind::Field ? Colour(0xFF70FFE4) : Colour(0xFFFFC375);
 		}
 
-		const auto signature = symbol.detail.isNotEmpty() ? symbol.detail : symbol.type.toString() + " " + symbol.name;
+		auto signature = symbol.detail.isNotEmpty() ? symbol.detail : symbol.type.toString() + " " + symbol.name;
+		if (symbol.node != nullptr)
+		{
+			const auto category = symbol.node->category.toString();
+			if (category == "struct" || category == "namespace" || category == "enum")
+				signature = category + " " + symbol.name;
+			else if (category == "alias")
+				signature = "using " + symbol.name + " = " + symbol.type.toString();
+		}
 		markdownDescription = formatCompletionMarkdown(signature, symbol.documentation);
 		if (symbol.node != nullptr)
-			location.fillLocation(*symbol.node);
+			location.fillLocation(symbol.node->getTokenLocation());
 	}
 
 	String getCodeToInsert(const String&) const override { return codeToInsert; }

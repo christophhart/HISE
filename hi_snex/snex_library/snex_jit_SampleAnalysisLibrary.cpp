@@ -156,7 +156,7 @@ struct SampleAnalysisHelpers
 				return;
 
 			const auto element = d.tp[0].type;
-			*d.r = StructType::canBeHeapElement(element, false);
+			*d.r = StructType::canBeHeapElement(element, false, {}, StructType::HeapLayout::Numeric);
 			if (d.r->failed())
 				return;
 
@@ -425,7 +425,7 @@ Result SampleAnalysisLibraryBuilder::registerNative(Compiler& compiler, Identifi
 	size_t size, int key, bool segmented, int blockSize, int tail, int policy, void* construct, void* destroy,
 	void* bind, void* prepare, void* process, void* reset)
 {
-	auto result = StructType::canBeHeapElement(element);
+	auto result = StructType::canBeHeapElement(element, true, {}, StructType::HeapLayout::Numeric);
 	if (result.failed())
 		return result;
 

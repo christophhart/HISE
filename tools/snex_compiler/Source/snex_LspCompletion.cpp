@@ -41,20 +41,20 @@ juce::String completionSnippet(const juce::String& insertion, const juce::Array<
 }
 }
 
-LspDocument::Json LspDocument::complete(int line, int index, CompletionSession& session, bool colonTrigger)
+mcl::TokenCollection::List LspDocument::matchesAt(int line, int index, CompletionSession& session,
+	mcl::CompletionContext& context, bool exact, bool colonTrigger)
 {
-	Json items = Json::array();
 	const auto row = positions.lineRange(line);
 	const auto column = index - row.getStart();
 	const auto begin = source.code.getCharPointer();
 	const auto start = begin + row.getStart();
 	const juce::String text(start, start + row.getLength());
 	if (colonTrigger && (column < 2 || text.substring(column - 2, column) != "::"))
-		return items;
+		return {};
 
-	const auto context = mcl::CompletionContext::parse(text, column, mcl::CompletionContext::inComment(begin, start));
-	if (context.isComment)
-		return items;
+	context = mcl::CompletionContext::parse(text, column, mcl::CompletionContext::inComment(begin, start));
+	if (context.isComment || (exact && !context.replacementRange.contains(column)))
+		return {};
 
 	if (completionTokens == nullptr)
 	{
@@ -66,15 +66,26 @@ LspDocument::Json LspDocument::complete(int line, int index, CompletionSession& 
 	}
 
 	auto cursor = source.baseLocation;
-	cursor.charIndex = index;
+	const int lookup = exact ? context.replacementRange.getEnd() : column;
+	cursor.charIndex = row.getStart() + lookup;
 	cursor.line = line + 1;
-	cursor.col = column + 1;
+	cursor.col = lookup + 1;
 	const auto& receiver = context.previousExpression;
 	const auto candidates = completionTokens->getTokens(cursor, receiver);
+	const auto prefix = text.substring(context.replacementRange.getStart(), lookup);
+	return mcl::TokenCollection::filter(candidates, prefix, receiver, line);
+}
+
+LspDocument::Json LspDocument::complete(int line, int index, CompletionSession& session, bool colonTrigger)
+{
+	Json items = Json::array();
+	mcl::CompletionContext context;
+	const auto matches = matchesAt(line, index, session, context, false, colonTrigger);
+	if (matches.isEmpty()) return items;
+	const auto row = positions.lineRange(line);
 	const auto replacement = context.replacementRange;
-	// Filter by the prefix before the caret, but replace the full identifier, including its suffix.
-	const auto prefix = text.substring(replacement.getStart(), column);
-	const auto matches = mcl::TokenCollection::filter(candidates, prefix, receiver, line);
+	const auto& receiver = context.previousExpression;
+	const auto prefix = context.input.substring(0, index - row.getStart() - replacement.getStart());
 	const auto editRange = lspRange(replacement + row.getStart());
 	const auto input = receiver + prefix;
 	std::set<std::pair<juce::String, juce::String>> seen;
@@ -98,7 +109,7 @@ LspDocument::Json LspDocument::complete(int line, int index, CompletionSession& 
 
 		int format = 1;
 		auto newText = insertion;
-		if (opening > 0 && text[replacement.getEnd()] == insertion[opening])
+		if (opening > 0 && source.code[row.getStart() + replacement.getEnd()] == insertion[opening])
 			newText = label;
 		else if (opening > 0)
 		{

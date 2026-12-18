@@ -1684,19 +1684,22 @@ void SnexComplexTests::testHeapMethods()
 
 		for (auto method : { "setSize(0)", "makeCopyOf(a)" })
 		{
-			for (auto body : { "", "a.METHOD;", "helper();" })
+			for (auto body : { "", "a.METHOD;", "helper();", "borrowed();" })
 			{
 				Compiler compiler(scope);
 				Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
 				auto text = String(R"(
 					heap<float> a;
+					heap<block> views;
 					void helper() { a.METHOD; }
+					void borrowed() { views.VIEW_METHOD; }
 					void prepare(PrepareSpecs ps) { helper(); }
 					void setExternalData(const ExternalData& ed, int index) { helper(); }
 					void reset() { BODY }
 					void process(ProcessData<2>& data) {}
 					void processFrame(span<float, 2>& frame) {}
-				)").replace("BODY", body).replace("METHOD", method);
+				)").replace("BODY", body).replace("VIEW_METHOD", String(method).replace("(a)", "(views)"))
+				  .replace("METHOD", method);
 				auto object = compiler.compileJitObject(text);
 				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
 				if (!object)
@@ -1736,6 +1739,64 @@ void SnexComplexTests::testHeapAccess()
 		expect(owner.size() == 4 && owner[0] == 8 && owner[1] == 9);
 		view.referTo(owner, 0, 4);
 		expect(view.isEmpty() && view.begin() == nullptr);
+	}
+
+	/** Setup: Two persistent channels and live host buffers.
+	 *  Scenario: Copy records, rebind on a second callback, then resize and destroy both heaps.
+	 *  Expected: Only sample writes alias. Neither owner releases the host buffers.
+	 */
+	for (bool interpret : { true, false })
+	{
+		float samples[] = { 1.0f, 2.0f, 3.0f, 4.0f };
+		{
+			GlobalScope scope;
+			Compiler compiler(scope);
+			compiler.setUseInterpreter(interpret);
+			Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+			auto object = compiler.compileJitObject(R"(
+				struct ChannelData { dyn<float> samples; float peak = 0.0f; float rms = 0.0f; };
+				heap<ChannelData> channels;
+				heap<ChannelData> saved;
+				block input;
+				int setup()
+				{
+					channels.setSize(2);
+					saved.setSize(2);
+					return channels[1].samples.size();
+				}
+				int callback(int offset)
+				{
+					channels[0].samples.referTo(input, 2, offset);
+					channels[1].samples.referTo(input, 2, 2 - offset);
+					channels[0].peak = channels[0].samples[0];
+					channels[1].rms = channels[1].samples[1];
+					channels.copyTo(saved);
+					saved[0].samples[1] = 9.0f;
+					if (channels[0].samples[1] != 9.0f) return -1;
+					saved[0].samples.referTo(input, 2, 2 - offset);
+					saved[0].peak = 99.0f;
+					if (channels[0].samples[0] != channels[0].peak) return -2;
+					if (channels[0].rms != 0.0f || channels[1].peak != 0.0f) return -3;
+					return (int)(channels[0].peak * 10.0f + channels[1].rms);
+				}
+				int finish()
+				{
+					saved.makeCopyOf(channels);
+					channels.setSize(3);
+					saved[0].samples[0] = 7.0f;
+					return channels[0].samples.size();
+				}
+			)");
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (!object)
+				continue;
+			object.getVariablePtr<block>("input")->referToRawData(samples, 4);
+			expectEquals(object["setup"].call<int>(), 0);
+			expectEquals(object["callback"].call<int>(0), 14);
+			expectEquals(object["callback"].call<int>(2), 39);
+			expectEquals(object["finish"].call<int>(), 0);
+		}
+		expect(samples[1] == 9.0f && samples[2] == 7.0f && samples[3] == 9.0f);
 	}
 
 	const String loops = R"(
@@ -2555,6 +2616,59 @@ void SnexComplexTests::testHeapElements()
 		}
 	}
 
+	for (bool interpret : { true, false })
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(interpret);
+		auto object = compiler.compileJitObject(R"(
+			struct A { block data; };
+			struct B { span<A, 2> rows; };
+			heap<B> records;
+			heap<dyn<int>> indices;
+			heap<span<block, 2>> pairs;
+			heap<block> views;
+			span<float, 2> source;
+			int test()
+			{
+				records.setSize(2);
+				indices.setSize(2);
+				pairs.setSize(2);
+				views.setSize(2);
+				if (records[1].rows[0].data.size() != 0 || indices[1].size() != 0) return 1;
+				if (pairs[0][1].size() != 0 || views[1].size() != 0) return 2;
+				views[1].referTo(source, 2);
+				pairs[0][1].referTo(views[1], 2);
+				pairs[0][1][1] = 5.0f;
+				return (int)source[1] - 5;
+			}
+		)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!object)
+			continue;
+
+		expectEquals(object["test"].call<int>(), 0);
+		auto record = compiler.getComplexType(NamespacedIdentifier("A"));
+		auto nested = compiler.getComplexType(NamespacedIdentifier("B"));
+		auto st = dynamic_cast<StructType*>(record.get());
+		expect(st != nullptr && nested != nullptr);
+		if (st == nullptr || nested == nullptr)
+			continue;
+
+		expect(StructType::canBeHeapElement(TypeInfo(nested), false, {}, StructType::HeapLayout::Numeric).failed());
+		// Simulate bound and malformed defaults independently of the parser's initialiser syntax.
+		float live = 0.0f;
+		for (auto address : { &live, static_cast<float*>(nullptr) })
+		{
+			InitialiserList::Ptr init = new InitialiserList();
+			init->addImmediateValue(VariableStorage(address, 0));
+			init->addImmediateValue(VariableStorage(address == nullptr ? 1 : 0));
+			expect(st->setDefaultValue("data", init));
+			expect(StructType::canBeHeapElement(TypeInfo(record), false).wasOk());
+			expect(StructType::canBeHeapElement(TypeInfo(record)).failed());
+		}
+	}
+
 	/** Setup: Unsupported types or nonzero defaults inside otherwise numerical records.
 	 *  Scenario: Declare owners without accessing them, including nested and same-width mismatches.
 	 *  Expected: Rejection names the offending member and the reason before backend execution.
@@ -2569,12 +2683,12 @@ void SnexComplexTests::testHeapElements()
 		{ "struct A { int n = 1; }; struct B { heap<A> data; }; B b;", "A.n", "zero" },
 		{ "struct A { span<float, 2> x = { 0.0f, 1.0f }; }; heap<A> a;", "A.x", "zero" },
 		{ "struct A { double x = 0.1; }; struct B { A item; }; heap<B> b;", "B.item.x", "zero" },
-		{ "struct A { block data; }; heap<A> a;", "A.data", "dynamic" },
+		{ "struct A { block data; float n = 1.0f; }; heap<A> a;", "A.n", "zero" },
 		{ "struct A { heap<int> data; }; heap<A> a;", "A.data", "dynamic" },
 		{ "struct A { int n = 0; A() { n = 1; } }; heap<A> a;", "A", "constructor" },
 		{ "struct A { int n = 0; ~A() {} }; heap<A> a;", "A", "destructor" },
-		{ "heap<dyn<int>> a;", "dyn", "dynamic" },
-		{ "heap<span<block, 2>> a;", "span", "dynamic" },
+		{ "heap<heap<float>> a;", "heap", "dynamic" },
+		{ "heap<span<heap<float>, 3>> a;", "span", "dynamic" },
 		{ "heap<PrepareSpecs> a;", "PrepareSpecs", "native" },
 		{ "struct A { int x = 0; }; struct B { int x = 0; }; heap<A> a; heap<B> b; "
 		  "void test() { a.makeCopyOf(b); }", "A", "matching element" }
@@ -2606,7 +2720,8 @@ void SnexComplexTests::testHeapPortable()
 
 	using namespace mir_runtime;
 	const String source = R"(
-		struct Cell { int n = 0; double value = 0.0; };
+		struct Cell { int n = 0; double value = 0.0; block samples; };
+		span<float, 2> source;
 		using Bank = heap<Cell>;
 		struct Workspace { int tag = 23; Bank first; Bank second; };
 		Workspace workspace;
@@ -2623,6 +2738,7 @@ void SnexComplexTests::testHeapPortable()
 			workspace.first.setSize(n);
 			if (n > 0)
 			{
+				scratch[n-1].samples.referTo(source, 2);
 				scratch[n-1].n = n + 4;
 				scratch[n-1].value = (double)n * 0.5;
 			}
@@ -2632,25 +2748,43 @@ void SnexComplexTests::testHeapPortable()
 			view.referTo(pair[1], n);
 			banks[16].makeCopyOf(view);
 			if (n == 0) return check();
+			banks[16][n-1].samples[1] = (float)n;
+			if (source[1] != (float)n) return -1;
 			return check() + banks[16][n-1].n + (int)(banks[16][n-1].value * 2.0);
 		}
 	)";
-	struct Cell { int n; double value; };
+	struct Cell { int n; double value; block samples; };
+	static_assert(std::is_trivially_copyable_v<Cell> && std::is_trivially_destructible_v<Cell>);
+	Types::span<float, 2> samples;
 	Types::heap<Cell> scratch, first, second, pair, bank;
 	Types::dyn<Cell> view;
 	const int sizes[] = { 0, 1, 13, 13, 257, 3, 0, 19 };
 	Array<int> expected;
 	for (auto n : sizes)
 	{
+		const bool changed = scratch.size() != n;
 		scratch.setSize(n);
 		first.setSize(n);
 		if (n > 0)
-			scratch[n - 1] = { n + 4, n * 0.5 };
+		{
+			auto& cell = scratch[n - 1];
+			if (changed)
+				expect(cell.samples.isEmpty() && cell.samples.begin() == nullptr);
+			cell.samples.referTo(samples, 2);
+			expect(cell.samples.unused == (int)Types::ID::Block);
+			cell.n = n + 4;
+			cell.value = n * 0.5;
+		}
 		scratch.copyTo(first);
 		second.makeCopyOf(first);
 		pair.makeCopyOf(second);
 		view.referTo(pair, n);
 		bank.makeCopyOf(view);
+		if (n > 0)
+		{
+			bank[n - 1].samples[1] = (float)n;
+			expect(samples[1] == (float)n);
+		}
 		const int total = 23 + scratch.size() + first.size() + second.size() + pair.size() + bank.size();
 		expected.add(total + (n == 0 ? 0 : bank[n - 1].n + (int)(bank[n - 1].value * 2.0)));
 	}

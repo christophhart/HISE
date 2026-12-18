@@ -31,7 +31,9 @@ private:
 	static Json result(const Json& id, Json value);
 	Json dispatch(const Json& body);
 	Json documentNotification(const Json& body);
-	Json completion(const Json& id, const Json& params);
+	Json documentRequest(const Json& id, const Json& method, const Json& params);
+	bool hierarchicalSymbols = false;
+	bool markdownHover = false;
 	LspDocument* nextAnalysis() const;
 	bool send(const Json& response);
 	void cancel(const Json& params);

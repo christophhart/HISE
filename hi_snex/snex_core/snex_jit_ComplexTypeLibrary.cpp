@@ -1334,7 +1334,56 @@ juce::Result StructType::initialise(InitData d)
 
 
 
-Result StructType::canBeHeapElement(const TypeInfo& type, bool checkDefaults, const String& path)
+bool StructType::hasZeroHeapDefault(const TypeInfo& type, InitialiserList::Ptr values)
+{
+	if (values == nullptr || values->size() == 0)
+		return false;
+
+	// Only a borrowed descriptor may have a pointer default. Match its complete initialiser.
+	if (auto view = type.getTypedIfComplexType<DynType>())
+	{
+		VariableStorage address, length;
+		return !view->ownsStorage() && values->size() == 2 && values->getValue(0, address).wasOk()
+		       && address.getType() == Types::ID::Pointer && address.toPtr() == nullptr
+		       && values->getValue(1, length).wasOk() && length.getType() == Types::ID::Integer
+		       && length.toInt() == 0;
+	}
+
+	if (auto span = type.getTypedIfComplexType<SpanType>())
+	{
+		// A single child can supply the default for the entire span.
+		for (int i = 0; i < values->size(); ++i)
+			if (!hasZeroHeapDefault(span->getElementType(), values->createChildList(i)))
+				return false;
+		return true;
+	}
+
+	if (auto record = type.getTypedIfComplexType<StructType>())
+	{
+		if (values->size() > record->memberData.size())
+			return false;
+		for (int i = 0; i < values->size(); ++i)
+			if (!hasZeroHeapDefault(record->memberData[i]->typeInfo, values->createChildList(i)))
+				return false;
+		return true;
+	}
+
+	return !values->forEach([](InitialiserList::ChildBase* child)
+	{
+		VariableStorage value;
+		if (!child->getValue(value))
+			return true;
+		switch (value.getType())
+		{
+			case Types::ID::Integer: return value.toInt() != 0;
+			case Types::ID::Float: return value.toFloat() != 0.0f || std::signbit(value.toFloat());
+			case Types::ID::Double: return value.toDouble() != 0.0 || std::signbit(value.toDouble());
+			default: return true;
+		}
+	});
+}
+
+Result StructType::canBeHeapElement(const TypeInfo& type, bool checkDefaults, const String& path, HeapLayout layout)
 {
 	const auto here = path.isEmpty() ? type.toStringWithoutAlias() : path;
 	auto reject = [&](const String& reason)
@@ -1353,15 +1402,19 @@ Result StructType::canBeHeapElement(const TypeInfo& type, bool checkDefaults, co
 		return reject("expected int, float or double");
 	}
 
-	if (type.getTypedIfComplexType<DynType>() != nullptr)
-		return reject("dynamic containers are not supported");
 	if (!type.getComplexType()->isFinalised())
 		return reject("incomplete layout");
 
-	if (auto span = type.getTypedIfComplexType<SpanType>())
+	if (auto view = type.getTypedIfComplexType<DynType>())
+	{
+		// Only the descriptor is inline. Its pointee is not part of this allocation.
+		if (view->ownsStorage() || layout == HeapLayout::Numeric)
+			return reject("dynamic containers are not supported in this layout");
+	}
+	else if (auto span = type.getTypedIfComplexType<SpanType>())
 	{
 		auto child = span->getElementType();
-		auto result = canBeHeapElement(child, checkDefaults, here + "[]");
+		auto result = canBeHeapElement(child, checkDefaults, here + "[]", layout);
 		if (result.failed())
 			return result;
 		if (span->getNumElements() <= 0 || (size_t)span->getNumElements() > INT_MAX / child.getRequiredByteSize())
@@ -1377,28 +1430,12 @@ Result StructType::canBeHeapElement(const TypeInfo& type, bool checkDefaults, co
 		for (auto m : st->memberData)
 		{
 			auto memberPath = here + "." + m->id.toString();
-			auto result = canBeHeapElement(m->typeInfo, checkDefaults, memberPath);
+			auto result = canBeHeapElement(m->typeInfo, checkDefaults, memberPath, layout);
 			if (result.failed())
 				return result;
 
-			if (!checkDefaults)
-				continue;
-
-			// Check explicit aggregate overrides as well as each nested type's own defaults.
-			auto notZero = [](InitialiserList::ChildBase* child)
-			{
-				VariableStorage value;
-				if (!child->getValue(value))
-					return true;
-				switch (value.getType())
-				{
-					case Types::ID::Integer: return value.toInt() != 0;
-					case Types::ID::Float: return value.toFloat() != 0.0f || std::signbit(value.toFloat());
-					case Types::ID::Double: return value.toDouble() != 0.0 || std::signbit(value.toDouble());
-					default: return true;
-				}
-			};
-			if (m->defaultList == nullptr || m->defaultList->size() == 0 || m->defaultList->forEach(notZero))
+			// Check aggregate overrides as well as each nested type's own defaults.
+			if (checkDefaults && !hasZeroHeapDefault(m->typeInfo, m->defaultList))
 				return Result::fail("Unsupported heap element " + memberPath + ": expected a zero default");
 		}
 

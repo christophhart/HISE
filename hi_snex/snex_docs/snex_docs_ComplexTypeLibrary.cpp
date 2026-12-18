@@ -164,7 +164,8 @@ inline auto create()
 {
 	return Class("heap")
 		.withDescription("An owning array. Declare it as a member or global, not a local.")
-		.withTypeTemplateParameter("DataType", "Use `int`, `float`, `double`, fixed spans or plain numeric structs.")
+		.withTypeTemplateParameter("DataType", "Use `int`, `float`, `double`, borrowed `dyn` or `block` views, "
+			"fixed spans or plain structs of these types.")
 		.withWarning(Warning("Realtime safety").withDescription("Never call `setSize()` or `makeCopyOf()` on "
 			"the audio thread. Allocate in `prepare()` and use `copyFrom()` or `copyTo()` in `process()`."))
 		.withWarning(Warning("Element defaults")
@@ -184,7 +185,33 @@ inline auto create()
 						cell.gain = 1.0f;
 				})cpp"))
 		.withWarning(Warning("Element layout").withDescription("No constructors, destructors or base classes. "
-			"`heap<DataReadLock>` is invalid. No `heap` or `dyn` inside an element, even through a span or struct."))
+			"`heap<DataReadLock>` is invalid. No inline `heap` inside an element, even through a span or struct."))
+		.withWarning(Warning("Borrowed views")
+			.withDescription("A `dyn` or `block` starts empty. Copies share the samples, not the binding: "
+				"rebinding one view leaves the other unchanged. The source must outlive every use. Resizing or "
+				"destroying the source can invalidate all copies. Rebind callback views before use in every `process()`.")
+			.withExample(R"cpp(
+				struct ChannelState { block samples; float peak = 0.0f; };
+				heap<ChannelState> channels;
+
+				void prepare(PrepareSpecs specs)
+				{
+					channels.setSize(specs.numChannels);
+				}
+
+				void process(ProcessDataDyn& data)
+				{
+					int i = 0;
+					for (auto& ch : data)
+					{
+						auto input = data.toChannelData(ch);
+						channels[i].samples.referTo(input, input.size());
+						channels[i].peak = 0.0f;
+						for (auto sample : channels[i].samples)
+							channels[i].peak = Math.max(channels[i].peak, Math.abs(sample));
+						i++;
+					}
+				})cpp"))
 		.withHint("For independent buffers use `span<heap<float>, 2>`. The outer span holds two heaps. "
 			"The reverse nesting in `heap<span<heap<float>, 3>>` is invalid.")
 		.withExample(R"cpp(

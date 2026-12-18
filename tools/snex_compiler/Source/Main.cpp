@@ -39,6 +39,7 @@
 #include "snex_ProtocolTransport.cpp"
 #include "snex_LspDocument.cpp"
 #include "snex_LspCompletion.cpp"
+#include "snex_LspNavigation.cpp"
 #include "snex_LanguageServer.cpp"
 #include "snex_ApiExport.cpp"
 #include "snex_TestSignalGenerator.cpp"
@@ -48,6 +49,8 @@
 
 using namespace juce;
 using namespace hise;
+
+
 
 int shutdownMessageLoop(int errorCode)
 {

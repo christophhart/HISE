@@ -154,7 +154,8 @@ struct Diagnostics::Helpers
 	/** checks if the given node is either a struct or a namespace. */
 	static bool isNamedScope(const hise::UriLocationTree& node)
 	{
-		return node.category == Identifier("struct") || node.category == Identifier("namespace");
+		return node.category == Identifier("struct") || node.category == Identifier("namespace")
+			|| node.category == Identifier("enum");
 	}
 
 	/** finds the immediate (visible) child scope with the given id. */
@@ -306,7 +307,8 @@ struct Diagnostics::Helpers
 			if (!child->id.isValid() || !child->id.toString().startsWithIgnoreCase(prefix))
 				continue;
 
-			if (child->category == Identifier("scope"))
+			if (child->category == Identifier("scope") || child->category == Identifier("call")
+				|| child->category == Identifier("argument"))
 				continue;
 
 			if (visited.size() > 1 && namesFromDerived.contains(child->id.toString()))
@@ -624,9 +626,9 @@ private:
 
 	void parseEnum()
 	{
-		match(JitTokens::enum_);
-
 		const auto start = getLocation();
+		match(JitTokens::enum_);
+		const auto nameLocation = getLocation();
 
 		Identifier enumId;
 
@@ -642,6 +644,7 @@ private:
 		{
 			currentScope = new hise::UriLocationTree(currentScope);
 			currentScope->fillLocation(start);
+			currentScope->setTokenLocation(nameLocation);
 			currentScope->category = "enum";
 			currentScope->id = enumId;
 
@@ -649,6 +652,7 @@ private:
 
 			while (currentType != JitTokens::closeBrace && !isEOF())
 			{
+				const auto valueLocation = getLocation();
 				Identifier valueId;
 
 				if (currentType == JitTokens::identifier)
@@ -673,7 +677,7 @@ private:
 
 				Helpers::setTypeInfo(*enumValue, TypeInfo(Types::ID::Integer, true, false, true), false);
 				enumValue->id = valueId;
-				enumValue->fillLocation(getLocation());
+				enumValue->fillLocation(valueLocation);
 				enumValue->category = "constant";
 				enumValue->data->setProperty("value", value);
 
@@ -683,6 +687,8 @@ private:
 				value++;
 			}
 
+			if (currentType == JitTokens::closeBrace)
+				currentScope->data->setProperty("declarationEnd", getLocation().charIndex + 1);
 			matchIf(JitTokens::closeBrace);
 
 			currentScope->closeLocation = getLocation();
@@ -716,6 +722,7 @@ private:
 		alias->fillLocation(start);
 		alias->setTokenLocation(nameLocation);
 		alias->category = "alias";
+		alias->data->setProperty("declarationEnd", getLocation().charIndex);
 		alias->id = id;
 		Helpers::setTypeInfo(*alias, type, false);
 		if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
@@ -826,9 +833,12 @@ private:
 		}
 		else
 		{
+			// The lexical scope extends to the next token, but the declaration ends at the brace.
+			const int declarationEnd = getLocation().charIndex + 1;
 			skip();
 			if (currentScope != scopeRoot.get())
 			{
+				currentScope->data->setProperty("declarationEnd", declarationEnd);
 				currentScope->closeLocation = getLocation();
 				if (currentScope->category == Identifier("struct") || currentScope->category == Identifier("namespace"))
 					namespaceScopes.removeLast();
@@ -945,20 +955,23 @@ private:
 		declaration->data->setProperty("isStatic", isStatic);
 		if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
 			declaration->data->setProperty("visibility", (int)visibilityStack.getLast());
+		// Leaf declarations need a display extent without becoming scopes for getInnerTree().
+		int end = getOffset();
 		if (isAuto && matchIf(JitTokens::assign_))
 		{
 			declaration->data->setProperty("initializerStart", getOffset());
-			int end = getOffset();
 			skipToStatementBoundary(&end);
 			declaration->data->setProperty("initializerEnd", end);
-			return;
 		}
-		else if (type.isConst() && isStatic && matchIf(JitTokens::assign_))
+		else
 		{
-			declaration->data->setProperty("Value", currentValue);
+			if (type.isConst() && isStatic && matchIf(JitTokens::assign_))
+				declaration->data->setProperty("Value", currentValue);
+			skipToStatementBoundary(&end);
 		}
 
-		skipToStatementBoundary();
+		const auto boundary = locations.createLocation(end);
+		declaration->data->setProperty("declarationEnd", boundary.charIndex);
 	}
 
 	// Compiler and GlobalScope provide the existing type-registration entry point.

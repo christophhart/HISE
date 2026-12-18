@@ -151,6 +151,8 @@ class Lifecycle(unittest.TestCase):
         result = self.reply(request_id)
         capabilities = result["capabilities"]
         self.assertEqual(capabilities["positionEncoding"], "utf-16")
+        for capability in ('hoverProvider', 'definitionProvider', 'documentSymbolProvider'):
+            self.assertIs(capabilities[capability], True)
         self.assertEqual(capabilities["completionProvider"]["triggerCharacters"], [".", ":"])
         self.assertEqual(capabilities["textDocumentSync"], {"openClose": True, "change": 1,
                                                              "save": {"includeText": False}})
@@ -291,6 +293,102 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual([item["sortText"] for item in items], sorted(item["sortText"] for item in items))
         return items
 
+    def navigation(self, method, uri, line=None, column=None, error=None):
+        params = {'textDocument': {'uri': uri}}
+        if line is not None:
+            params['position'] = dict(line=line, character=column)
+        self.server.send(message('textDocument/' + method, id=method, params=params))
+        return self.reply(method, error)
+
+    def test_navigation_snapshot(self):
+        self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown', 'plaintext']}}})
+        uri = 'file:///C%3A/Unsaved%20test.snex'
+        source = ('int gainExtra; int gain;\r\nfloat read(float gain) {\r\n'
+                  '    /*\U0001f600*/ return gain;\r\n}\r\n// gain\r\nint broken = ;')
+        self.server.send(open_document(uri, 1, source))
+        self.navigation('hover', uri, 2, 7, -32602)
+        hover = self.navigation('hover', uri, 2, 18)
+        self.assertEqual(hover['contents']['kind'], 'markdown')
+        self.assertIn('float gain', hover['contents']['value'])
+        self.assertEqual(hover['range'], dict(start=dict(line=2, character=18), end=dict(line=2, character=22)))
+        target = self.navigation('definition', uri, 2, 19)
+        self.assertEqual(target, dict(uri=uri, range=dict(start=dict(line=1, character=17),
+                                                          end=dict(line=1, character=21))))
+        self.assertIsNone(self.navigation('hover', uri, 2, 22))
+        self.assertIsNone(self.navigation('definition', uri, 4, 4))
+        self.server.send(change(uri, 2, '/*\U0001f600*/ int gain;\r\nint f() { return gain; }'))
+        target = self.navigation('definition', uri, 1, 18)
+        self.assertEqual(target['range']['start'], dict(line=0, character=11))
+        self.server.send(close_document(uri))
+        self.diagnostics(uri, 2)
+        self.assertIsNone(self.navigation('definition', uri, 1, 18))
+        self.assertIsNone(self.navigation('documentSymbol', uri))
+        self.stop_documents()
+
+    def test_navigation_receivers(self):
+        self.start_documents()
+        uri = 'untitled:members'
+        source = ('struct Meter { float level; };\nMeter m;\nfloat level;\nfloat f() { return m.level; }\n'
+                  'double x() { return Math.sin(Math.PI); }\nint gainExtra;\nint y() { return gain; }\n'
+                  'void reset(ModValue& v) { v.getModValue(); }')
+        self.server.send(open_document(uri, 1, source))
+        self.assertEqual(self.navigation('definition', uri, 3, 22)['range']['start'], dict(line=0, character=21))
+        self.assertEqual(self.navigation('definition', uri, 1, 1)['range']['start'], dict(line=0, character=7))
+        self.assertIsNone(self.navigation('definition', uri, 4, 26))
+        hover = self.navigation('hover', uri, 4, 26)['contents']
+        self.assertEqual(hover['kind'], 'plaintext')
+        self.assertIn('Math.sin(float', hover['value'])
+        self.assertIn('Math.sin(double', hover['value'])
+        self.assertNotIn('sinh', hover['value'])
+        self.assertIn('Radians in half a cycle', self.navigation('hover', uri, 4, 35)['contents']['value'])
+        self.assertIn('getModValue', self.navigation('hover', uri, 7, 30)['contents']['value'])
+        for method in ('hover', 'definition'):
+            self.assertIsNone(self.navigation(method, uri, 6, 18))
+        self.stop_documents()
+
+    def test_document_symbols(self):
+        self.start_documents({'textDocument': {'documentSymbol': {'hierarchicalDocumentSymbolSupport': True}}})
+        uri = 'untitled:outline'
+        source = ('namespace dsp {\r\nstruct Meter {\r\n    float level;\r\n'
+                  '    float read(float input) { float result = input; return result; }\r\n};\r\n}\r\n'
+                  'enum Mode { Dry, Wet };\r\nvoid process() { Math.sin(1.0); int m = Mode::Wet; }')
+        self.server.send(open_document(uri, 1, source))
+        ns, mode, process = self.navigation('documentSymbol', uri)
+        meter, = ns['children']
+        level, read = meter['children']
+        result, = read['children']
+        self.assertEqual([(i['name'], i['kind']) for i in (ns, meter, level, read, result, mode, process)],
+                         [('dsp', 3), ('Meter', 23), ('level', 8), ('read', 6), ('result', 13), ('Mode', 10),
+                          ('process', 12)])
+        self.assertEqual([i['name'] for i in mode['children']], ['Dry', 'Wet'])
+        self.assertEqual([i['name'] for i in process['children']], ['m'])
+        wet = self.navigation('definition', uri, 7, 47)
+        self.assertEqual(wet['range'], mode['children'][1]['selectionRange'])
+        self.assertEqual(meter['range'], dict(start=dict(line=1, character=0), end=dict(line=4, character=2)))
+        self.assertEqual(level['selectionRange'], dict(start=dict(line=2, character=10), end=dict(line=2, character=15)))
+        self.assertEqual(level['range']['end'], dict(line=2, character=16))
+        self.server.send(change(uri, 2, 'int bad = ;\nint recovered;'))
+        self.assertIn('recovered', [i['name'] for i in self.navigation('documentSymbol', uri)])
+        self.stop_documents()
+
+    def test_navigation_overloads_and_macros(self):
+        self.start_documents()
+        uri = 'untitled:overloads'
+        self.server.send(open_document(uri, 1, '#define T float\nT expanded;\nint pick(int x) { return x; }\n'
+                                       'float pick(float x) { return x; }\nint f() { return pick(1); }'))
+        items = self.navigation('documentSymbol', uri)
+        self.assertEqual([i['name'] for i in items if i['name'] != 'expanded'], ['pick', 'pick', 'f'])
+        self.assertTrue(all(i['location']['uri'] == uri for i in items))
+        definitions = self.navigation('definition', uri, 4, 18)
+        self.assertEqual(sorted(i['range']['start']['line'] for i in definitions), [2, 3])
+        self.assertEqual(self.navigation('definition', uri, 3, 7)['range']['start']['line'], 3)
+        # A length-changing expansion must not send the editor to the middle of an identifier.
+        self.server.send(change(uri, 2, '#define T float\nT expanded;\nfloat x() { return expanded; }'))
+        target = self.navigation('definition', uri, 2, 22)
+        if target is not None:
+            self.assertEqual(target['range'], dict(start=dict(line=1, character=2), end=dict(line=1, character=10)))
+        self.stop_documents()
+
     def test_completion_receivers_and_edits(self):
         self.start_documents()
         prefix = "namespace Audio { int gain = 1; }\r\nvoid f() { /*\U0001f600*/ Audio::"
@@ -427,6 +525,7 @@ class Lifecycle(unittest.TestCase):
         # Validate the snippets as sent to the editor, without executing any of them.
         self.assertGreaterEqual(len(examples), 6)
         self.assertTrue(any("cell.gain = 1.0f;" in source for source in examples))
+        self.assertTrue(any("channels[i].samples.referTo(input, input.size())" in source for source in examples))
         self.assertTrue(any("Math.gain2db(Math.sqrt(meanSquare))" in source for source in examples))
         self.assertTrue(any("ranges::from0To1Skew" in source for source in examples))
         self.assertTrue(any("notify.init(callbacks, slot)" in source for source in examples))
@@ -493,12 +592,13 @@ class Lifecycle(unittest.TestCase):
             self.assertEqual(request["properties"]["sample"]["x-snex-type"], sample + "&")
         heap = schemas["heap"]
         notes = heap["x-admonitions"]
-        self.assertEqual([n["type"] for n in notes], ["warning", "warning", "warning", "hint"])
+        self.assertEqual([n["type"] for n in notes], ["warning", "warning", "warning", "warning", "hint"])
         self.assertNotIn("title", notes[-1])
         self.assertIn("Never call `setSize()` or `makeCopyOf()` on the audio thread.", notes[0]["description"])
         element_help = "\n".join(n["description"] for n in notes) + notes[1]["badExample"]
         for rule in ("All member defaults must be zero", "float gain = 1.0f;", "No constructors, destructors",
-                     "heap<DataReadLock>", "heap<span<heap<float>, 3>>", "span<heap<float>, 2>"):
+                     "heap<DataReadLock>", "heap<span<heap<float>, 3>>", "span<heap<float>, 2>",
+                     "Copies share the samples", "Rebind callback views"):
             self.assertIn(rule, element_help)
             self.assertIn(rule, classes["heap"])
         setup, process = heap["x-snex-example"].split("void process(")
@@ -752,7 +852,14 @@ double test(double v) {
     def test_heap_element_restrictions(self):
         self.start_documents()
         uri = "untitled:heap-elements"
-        cases = (("heap<span<heap<float>, 3>> a;", "dynamic containers"),
+        cases = (("heap<dyn<float>> a; heap<block> b; heap<dyn<int>> c;", None),
+                 ("heap<span<dyn<float>, 2>> a; heap<span<block, 2>> b;", None),
+                 ("struct ChannelData { dyn<float> samples; float peak = 0.0f; float rms = 0.0f; }; "
+                  "heap<ChannelData> a; void bind(block& b) { a[0].samples.referTo(b, b.size()); }", None),
+                 ("struct Cell { block samples; float gain = 1.0f; }; heap<Cell> a;", "zero default"),
+                 ("struct Cell { heap<float> samples; }; heap<Cell> a;", "dynamic containers"),
+                 ("heap<heap<float>> a;", "dynamic containers"),
+                 ("heap<span<heap<float>, 3>> a;", "dynamic containers"),
                  ("span<heap<float>, 2> a;", None),
                  ("heap<DataReadLock> a;", "Unsupported heap element"),
                  ("struct Cell { float gain = 1.0f; }; heap<Cell> a;", "zero default"),

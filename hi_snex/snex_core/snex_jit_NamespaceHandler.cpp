@@ -169,10 +169,17 @@ snex::jit::ComplexType::Ptr NamespaceHandler::registerComplexTypeOrReturnExistin
 	if (ptr == nullptr)
 		return nullptr;
 
+	// Both the frontend and interpreter resolve the first matching name. Insert an explicit struct
+	// before an alias it shadows (eg. ChannelData), without modifying the aliased type.
+	auto record = dynamic_cast<StructType*>(ptr.get());
+	int insertAt = -1;
 	for (auto c : complexTypes)
 	{
 		if (c->matchesOtherType(*ptr))
 			return c;
+
+		if (record != nullptr && insertAt < 0 && c->hasAlias() && c->getAlias() == record->id)
+			insertAt = complexTypes.indexOf(c);
 	}
 
 	if (currentNamespace == nullptr)
@@ -180,7 +187,7 @@ snex::jit::ComplexType::Ptr NamespaceHandler::registerComplexTypeOrReturnExistin
 
 	ptr->registerExternalAtNamespaceHandler(this, {});
 	
-	complexTypes.add(ptr);
+	complexTypes.insert(insertAt, ptr);
 	return ptr;
 }
 

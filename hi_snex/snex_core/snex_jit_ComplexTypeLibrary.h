@@ -485,7 +485,7 @@ struct StructType : public ComplexType,
 
 		for (auto m : memberData)
 		{
-			auto result = canBeHeapElement(m->typeInfo, true, m->id.toString());
+			auto result = canBeHeapElement(m->typeInfo, true, m->id.toString(), HeapLayout::Numeric);
 			if (result.failed())
 				return result;
 		}
@@ -671,8 +671,12 @@ struct StructType : public ComplexType,
 		setSizeFromObjectSize(sizeof(T));
 	}
 
-	/** Validate finalised numerical layouts. Member defaults become available after DataInitialisation. */
-	static Result canBeHeapElement(const TypeInfo& type, bool checkDefaults = true, const String& path = {});
+	/** Native records and published analysis results must not retain borrowed pointers. */
+	enum class HeapLayout { Snex, Numeric };
+
+	/** Member defaults become available after DataInitialisation. */
+	static Result canBeHeapElement(const TypeInfo& type, bool checkDefaults = true, const String& path = {},
+	                               HeapLayout layout = HeapLayout::Snex);
 
 	/** Visit opaque storage in declaration order. Return true to stop at the current leaf. */
 	using OpaqueVisitor = std::function<bool(ComplexType&, size_t)>;
@@ -800,6 +804,8 @@ private:
 	static void* getMemberPointer(Member* m, void* dataPointer);
 
 	static size_t getRequiredAlignment(Member* m);
+
+	static bool hasZeroHeapDefault(const TypeInfo& type, InitialiserList::Ptr values);
 
 	OwnedArray<Member> memberData;
 	std::map<Identifier, NamespaceHandler::Visibility> methodVisibility;

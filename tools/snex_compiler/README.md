@@ -137,7 +137,13 @@ in `Timeline.snex`) may be unresolved.
 Request completion explicitly or type `.` or `::`. Completion uses the recoverable parser even after strict
 validation fails. Clients supporting snippets can tab through function arguments and template parameters.
 Lookup supports locals, simple receivers and qualified names, not arbitrary chains such as `analyser.get<0>().`.
-Hover, go-to-definition and document symbols are not yet exposed over LSP.
+
+Hover uses the full, case-sensitive identifier under the pointer and shows signatures and available
+completion documentation. Go-to-definition targets declarations in the open snapshot, not files on disk.
+Overloaded calls can return several declarations. Built-ins have documentation but no source location.
+A macro expansion that changes columns can prevent navigation: projected names must match the source.
+Document symbols include nested declarations, with a flat list for clients without hierarchy support.
+All three features use the same recoverable snapshot as completion, without waiting for validation.
 
 Build first, then test the exact Debug executable with no running HISE or editor:
 
