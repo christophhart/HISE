@@ -103,6 +103,10 @@ struct TemplateClassBuilder
 		description = newDescription;
 	}
 
+#if HISE_INCLUDE_SNEX_API_DOCS
+	void setApiMetadata(FunctionData::DocItem::Ptr metadata);
+#endif
+
 	/** This class contains some helper functions and default functions. */
 	struct Helpers
 	{
@@ -188,6 +192,10 @@ struct TemplateClassBuilder
 protected:
 
 	String description;
+
+#if HISE_INCLUDE_SNEX_API_DOCS
+	FunctionData::DocItem::Ptr apiMetadata;
+#endif
 
 	TemplateObject createTemplateObject();
 	

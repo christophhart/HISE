@@ -24,6 +24,28 @@ When the SNEX dev extension is installed, successful Debug builds also refresh i
 Restart the language server to use the update. Zed no longer needs the compiler on PATH.
 CLI tests still use the original build output.
 
+## Export the API catalogue (preview)
+
+```sh
+snex_compiler --export-api snex_api.json
+```
+
+This prototype exports **ModValue and PolyData only**. The OpenAPI 3.0.3 paths are documentation,
+not HTTP endpoints. Disable interactive requests in viewers. The command replaces the destination
+file and requires neither a project nor a running language server. `--strict` is not implemented yet.
+
+`snex::docs::Helpers::createApi()` builds the same definitions used by completion, without
+creating a compiler. `ValidatedJSON::OpenAPI` produces a `juce::var` tree; the CLI writes UTF-8
+with `juce::JSON::toString`. The LSP wire parser is independent. `HISE_INCLUDE_SNEX_API_DOCS=0`
+omits the migrated definitions and exporter, not the methods. It defaults off for frontend and
+project DLL builds. Older inline documentation is not yet covered by this switch.
+
+`python -B tools/snex_compiler/test_stripped.py` builds an isolated Debug CLI with the switch off,
+checks that the exporter and sample prose are absent, and verifies native calls, defaults and
+visibility through the language server. It does not replace the ordinary Debug executable or
+Zed server. Verified on Windows. See the [catalogue plan](api-catalogue-plan.md) and
+[authoring guide](../../guidelines/style/snex-api-documentation.md) before adding a class.
+
 ## Language server development
 
 `snex_compiler --lsp` starts the standalone JSON-RPC server over stdio. Use the flag alone. Stdout is

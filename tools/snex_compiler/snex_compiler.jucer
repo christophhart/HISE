@@ -15,6 +15,8 @@
             file="Source/snex_CommandLineHelpers.cpp"/>
       <FILE id="MDhkY1" name="snex_CommandLineHelpers.h" compile="0" resource="0"
             file="Source/snex_CommandLineHelpers.h"/>
+      <FILE id="SaEx01" name="snex_ApiExport.cpp" compile="0" resource="0"
+            file="Source/snex_ApiExport.cpp"/>
       <FILE id="C0f6qL" name="snex_ProtocolTransport.h" compile="0" resource="0"
             file="Source/snex_ProtocolTransport.h"/>
       <FILE id="D3v5pX" name="snex_ProtocolTransport.cpp" compile="0" resource="0"

@@ -352,6 +352,19 @@ namespace snex
 #include "snex_core/snex_jit_TypeInfo.h"
 #include "snex_core/snex_jit_TemplateParameter.h"
 #include "snex_core/snex_jit_Inliner.h"
+/** Config: HISE_INCLUDE_SNEX_API_DOCS
+    Include the standalone catalogue and live documentation for migrated SNEX registrations.
+*/
+#ifndef HISE_INCLUDE_SNEX_API_DOCS
+#define HISE_INCLUDE_SNEX_API_DOCS (!(USE_FRONTEND || HI_EXPORT_AS_PROJECT_DLL))
+#endif
+
+#if HISE_INCLUDE_SNEX_API_DOCS
+#include "snex_docs/Helpers.h"
+#define SET_SNEX_DOCS(target, className) (target)->setApiMetadata(::snex::docs::className::create().toMetadata())
+#else
+#define SET_SNEX_DOCS(target, className) ((void)0)
+#endif
 #include "snex_public/snex_jit_FunctionData.h"
 
 #include "snex_core/snex_jit_FunctionClass.h"

@@ -164,36 +164,128 @@ void FunctionData::document(const String& summary, DocPairs fields, const String
 	}
 }
 
+#if HISE_INCLUDE_SNEX_API_DOCS
+struct ApiDeclarationChecks
+{
+	static bool parametersMatch(const docs::Item& declaration, const TemplateParameter::List& native)
+	{
+		auto* group = docs::Helpers::find(declaration, "$templateParameters");
+		if (group == nullptr) return native.isEmpty();
+		if (group->children.size() != native.size()) return false;
+		for (int i = 0; i < native.size(); ++i)
+		{
+			const auto& p = native.getReference(i);
+			auto field = group->children[i];
+			// Direct method factories such as ProcessData::as<T> receive resolved arguments, not
+			// declaration names or defaults. Check their kinds without evaluating the template.
+			if (!p.isTemplateArgument())
+			{
+				if (p.t == TemplateParameter::Type && field->typeString == "typename") continue;
+				if (p.t == TemplateParameter::ConstantInteger && field->typeString == "int") continue;
+				return false;
+			}
+			const bool integer = p.t == TemplateParameter::IntegerTemplateArgument;
+			const String kind = integer ? "int" : (p.isVariadic() ? "typename..." : "typename");
+			if (field->typeString != kind || field->id != p.argumentId.getIdentifier()) return false;
+			if (integer && (field->optional != p.constantDefined ||
+				(p.constantDefined && (int)field->defaultValue != p.constant))) return false;
+		}
+		return true;
+	}
+};
+
+bool FunctionData::matchesApiType(const String& spelling, const TypeInfo& native,
+                                  const DocItem& method, const DocItem& owner)
+{
+	if (spelling == native.toString(false)) return true;
+	// Dependent types are checked against concrete fixtures, not resolved by the documentation layer.
+	if (spelling == "auto" || spelling == "auto&")
+		return native.isDynamic() || spelling.endsWithChar('&') == native.isRef();
+	if (spelling.endsWithChar('&') != native.isRef() || spelling.startsWith("const ") != native.isConst())
+		return false;
+	for (auto declaration : { &method, &owner })
+		if (auto group = docs::Helpers::find(*declaration, "$templateParameters"))
+			for (auto p : group->children)
+				if (spelling.containsWholeWord(p->id.toString())) return true;
+	return false;
+}
+
+void TemplateObject::setApiMetadata(FunctionData::DocItem::Ptr metadata)
+{
+	if (metadata == nullptr || !ApiDeclarationChecks::parametersMatch(*metadata, argList))
+	{
+		jassertfalse;
+		return;
+	}
+	apiMetadata = metadata;
+	description = docs::Helpers::classHelp(*metadata);
+}
+
+bool FunctionData::matchesApiDeclaration(const DocItem& method, const DocItem& owner) const
+{
+	if (method.id != id.getIdentifier() || !ApiDeclarationChecks::parametersMatch(method, templateParameters))
+		return false;
+	int index = 0;
+	for (auto field : method.children)
+	{
+		if (field->id.toString().startsWithChar('$')) continue;
+		if (index >= args.size()) return false;
+		const auto& arg = args.getReference(index++);
+		if (!matchesApiType(field->typeString, arg.typeInfo, method, owner) ||
+			field->optional != hasDefaultParameter(arg)) return false;
+	}
+	return index == args.size();
+}
+#endif
+
 Result FunctionData::applyDocumentation(DocItem::Ptr doc)
 {
 	auto fail = [&](const String& reason) { return Result::fail(id.toString() + ": " + reason); };
+	if (doc == nullptr || !doc->matchesType(DocItem::DataType::Function))
+		return fail("Expected function metadata");
+	if (doc->id != id.getIdentifier() && doc->id.toString() != id.toString())
+		return fail("Documentation belongs to " + doc->id.toString());
 	if (doc->description.isEmpty() || doc->description == ".")
 		return fail("Missing method description");
 
 	const bool hasReturn = !(returnType == Types::ID::Void);
-	if (doc->children.size() != args.size() + (hasReturn ? 1 : 0))
-		return fail("Documentation does not match the native argument and return count");
+#if HISE_INCLUDE_SNEX_API_DOCS
+	if (docs::Helpers::find(*doc, "$templateParameters") != nullptr &&
+		!ApiDeclarationChecks::parametersMatch(*doc, templateParameters))
+		return fail("Template parameters do not match the native declaration");
+#endif
+	bool foundReturn = false;
 
 	StringArray names;
 	for (auto child : doc->children)
 	{
 		const auto name = child->id.toString();
+#if HISE_INCLUDE_SNEX_API_DOCS
+		if (name == "$templateParameters" || name == "$availability") continue;
+#endif
 		if (child->description.isEmpty() || child->description == ".")
 			return fail("Missing description for " + name);
 		if (hasReturn && child == doc->children.getFirst().get())
 		{
 			if (name != "$returnType")
 				return fail("Expected $returnType first");
+			foundReturn = true;
 			continue;
 		}
 		if (name.isEmpty() || name.startsWithChar('$') || names.contains(name))
 			return fail("Missing, reserved or duplicate argument name: " + name);
+		if (names.size() >= args.size()) return fail("Too many documented arguments");
 		// Default parameters are keyed by symbol identity. Never silently detach their defaults.
 		const auto& arg = args.getReference(names.size());
+		if (child->optional && !hasDefaultParameter(arg))
+			return fail("Documented default for required argument: " + name);
 		if (arg.id.getIdentifier().toString() != name && hasDefaultParameter(arg))
 			return fail("Cannot rename a default argument: " + arg.id.toString());
 		names.add(name);
 	}
+
+	if (foundReturn != hasReturn || names.size() != args.size())
+		return fail("Documentation does not match the native argument and return count");
 
 	// Preserve qualified IDs and apply changes only after validating the entire schema.
 	for (int i = 0; i < args.size(); ++i)
@@ -215,10 +307,23 @@ String FunctionData::getDocumentation(bool includeExample) const
 		String returns;
 		for (auto field : documentation->children)
 		{
+#if HISE_INCLUDE_SNEX_API_DOCS
+			if (field->id == Identifier("$availability")) continue;
+			if (field->id == Identifier("$templateParameters"))
+			{
+				for (auto p : field->children)
+					result << "\n- " << docs::Helpers::parameterHelp(*p);
+				continue;
+			}
+#endif
 			if (field->id == Identifier("$returnType"))
 				returns = field->description;
 			else
+			{
 				result << "\n- " << field->getQuotedId() << ": " << field->description;
+				if (field->optional && !field->defaultValue.isVoid())
+					result << " (default: `" << field->defaultValue.toString() << "`)";
+			}
 		}
 		if (returns.isNotEmpty())
 			result << "\n- `returns`: " << returns;

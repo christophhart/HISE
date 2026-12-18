@@ -138,6 +138,12 @@ using String = juce::String;
 #include "snex_jit/snex_jit_TemplateClassBuilder.cpp"
 #include "snex_library/snex_CallbackCollection.cpp"
 
+#if HISE_INCLUDE_SNEX_API_DOCS
+// Definitions are shared by the standalone catalogue and the registrations below.
+#include "snex_docs/snex_docs_ExternalComplexTypeLibrary.cpp"
+#include "snex_docs/Helpers.cpp"
+#endif
+
 #include "snex_library/snex_jit_ExternalComplexTypeLibrary.cpp"
 #include "snex_library/snex_jit_ContainerTypeLibrary.cpp"
 #include "snex_library/snex_jit_ParameterTypeLibrary.cpp"

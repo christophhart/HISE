@@ -432,7 +432,20 @@ struct StructType : public ComplexType,
 
 	int getNumMembers() const { return memberData.size(); };
 
+	bool isExternalTemplate() const { return isExternalDefinition && !templateParameters.isEmpty(); }
 	NamespaceHandler::Visibility getMemberVisibility(const Identifier& id) const;
+
+	/** Like namespace aliases, method access applies to the whole overload set. */
+	void setMethodVisibility(const Identifier& name, NamespaceHandler::Visibility visibility)
+	{
+		methodVisibility[name] = visibility;
+	}
+
+	NamespaceHandler::Visibility getMethodVisibility(const Identifier& name) const
+	{
+		auto it = methodVisibility.find(name);
+		return it == methodVisibility.end() ? NamespaceHandler::Visibility::Public : it->second;
+	}
 
 	Identifier getMemberName(int index) const;
 	String getMemberDescription(int index) const
@@ -574,6 +587,10 @@ struct StructType : public ComplexType,
 	}
 
 	String apiDescription;
+#if HISE_INCLUDE_SNEX_API_DOCS
+	/** Bind the public contract after registering the native layout and methods. */
+	void setApiMetadata(FunctionData::DocItem::Ptr metadata);
+#endif
 
 	/** Invalid documentation must never remove a callable method from the compiler. */
 	template <typename R, typename... Args>
@@ -781,6 +798,7 @@ private:
 	static size_t getRequiredAlignment(Member* m);
 
 	OwnedArray<Member> memberData;
+	std::map<Identifier, NamespaceHandler::Visibility> methodVisibility;
 	OwnedArray<BaseClass> baseClasses;
 
 	bool isExternalDefinition = false;

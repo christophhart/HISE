@@ -1,3 +1,7 @@
+#if HISE_INCLUDE_SNEX_API_DOCS
+#include "../snex_docs/OpenAPI.h"
+#endif
+
 namespace snex {
 namespace jit {
 
@@ -383,6 +387,416 @@ public:
 			expect(f.hasDefaultParameter(f.args[0]));
 			expect(f.getDocumentation(true).contains("advance(2);"));
 		}
+
+#if HISE_INCLUDE_SNEX_API_DOCS
+		if (shouldRunTest("Template declarations and conditional API metadata"))
+		{
+			/** Setup: A namespaced type with a pack, integer and type methods and a conditional operation.
+			 *  Scenario: Attach the definition to a direct template and export the same generic tree.
+			 *  Expected: Directives appear in help but never count as positional arguments or members.
+			 */
+			auto get = docs::Method("get").withDescription("Select a processor.")
+				.withIntTemplateParameter("Index", "Processor position.")
+				.withReturnType("auto&", "Selected processor.");
+			auto as = docs::Method("as").withDescription("Access the typed view.")
+				.withTypeTemplateParameter("T", "Target type.").withReturnType("T&", "View.");
+			auto owner = docs::Class("container::Fixture").withInclude("container")
+				.withDescription("Test processor chain.").withExample("Fixture<int> example;")
+				.withTypeTemplateParameter("ParameterClass", "Parameter layout.")
+				.withVariadicTypeTemplateParameter("Processors", "Nodes in processing order.")
+				.withMethod(get).withMethod(as)
+				.withMethod(docs::Method("segment").withDescription("Select a segment.")
+					.withAvailability("Only available for segmented data.")
+					.withArgument("int", "index", "Segment number.")).toMetadata();
+			const auto id = NamespacedIdentifier("container").getChildId("Fixture");
+			TemplateObject direct({ id, {} });
+			direct.argList.add(TemplateParameter(id.getChildId("ParameterClass"), TypeInfo()));
+			direct.argList.add(TemplateParameter(id.getChildId("Processors"), TypeInfo(), TemplateParameter::Variadic));
+			direct.setApiMetadata(owner);
+			expect(direct.description.contains("#include <container>"));
+			expect(direct.description.contains("(variadic)"));
+			expect(direct.description.contains("```cpp\nFixture<int> example;\n```"));
+			FunctionData f;
+			f.id = id.getChildId("get");
+			f.returnType = TypeInfo(Types::ID::Dynamic);
+			f.templateParameters.add(TemplateParameter(f.id.getChildId("Index"), 0, false));
+			expect(f.applyDocumentation(get.toMetadata()).wasOk());
+			expect(f.args.isEmpty() && f.getDocumentation().contains("`Index`: Processor position."));
+			auto wrong = docs::Method("get").withDescription("Wrong template kind.")
+				.withTypeTemplateParameter("Index", "Wrong.").withReturnType("auto&", "Wrong.");
+			expect(f.applyDocumentation(wrong.toMetadata()).failed());
+			expect(f.getDocumentation().contains("Processor position."));
+			FunctionData resolved;
+			resolved.id = id.getChildId("as");
+			resolved.returnType = TypeInfo(Types::ID::Float, false, true);
+			resolved.templateParameters.add(TemplateParameter(TypeInfo(Types::ID::Float)));
+			expect(resolved.applyDocumentation(as.toMetadata()).wasOk());
+			expect(resolved.getDocumentation().contains("`T`: Target type."));
+
+			auto root = docs::Class("Test").toMetadata();
+			root->children.add(owner);
+			auto doc = docs::OpenAPI().createDocument(hise::ValidatedJSON(root), "Test", "1");
+			auto schema = doc["components"]["schemas"]["container.Fixture"];
+			expect(schema["properties"].isVoid() && schema["x-snex-include"].toString() == "container");
+			auto params = schema["x-snex-template-parameters"];
+			expect(params.isArray() && params.size() == 2 && (bool)params[1]["variadic"]);
+			auto paths = doc["paths"];
+			auto op = paths["/container::Fixture/get"]["post"];
+			expect(op["requestBody"].isVoid());
+			expectEquals(op["summary"].toString(), String("template <int Index> auto& get()"));
+			expectEquals(paths["/container::Fixture/as"]["post"]["summary"].toString(),
+				String("template <typename T> T& as()"));
+			auto segment = paths["/container::Fixture/segment"]["post"];
+			expectEquals(segment["summary"].toString(), String("void segment(int index)"));
+			expect(segment["x-snex-availability"].toString().contains("segmented"));
+		}
+
+		if (shouldRunTest("Native and exported overloads use input types"))
+		{
+			/** Setup: Register two same-arity overloads in the opposite order to the documentation.
+			 *  Scenario: Bind both, omit a conditional method and export in both orders.
+			 *  Expected: Each overload receives its own help and stable path. Duplicate inputs fail.
+			 */
+			const NamespacedIdentifier id("Fixture");
+			StructType st(id);
+			auto name = id.getChildId("scale");
+			for (auto type : { Types::ID::Double, Types::ID::Float })
+			{
+				FunctionData f;
+				f.id = name;
+				f.returnType = type;
+				f.addArgs("arg", type);
+				st.addJitCompiledMemberFunction(f);
+			}
+			auto base = docs::Class("Fixture").withDescription("Sample class.").withExample("Fixture f;")
+				.withMethod(docs::Method("extra").withDescription("Optional operation.")
+					.withAvailability("Only available in extended mode."));
+			auto scale = docs::Method("scale");
+			auto single = scale.withDescription("Scale float.").withArgument("float", "value", "Input.")
+				.withReturnType("float", "Output.");
+			auto precise = scale.withDescription("Scale double.").withArgument("double", "value", "Input.")
+				.withReturnType("double", "Output.");
+			auto normal = base.withMethod(single).withMethod(precise);
+			st.setApiMetadata(normal.toMetadata());
+			expect(st.apiDescription.contains("```cpp\nFixture f;\n```"));
+			FunctionClass::Ptr fc = st.getFunctionClass();
+			Array<FunctionData> matches;
+			fc->addMatchingFunctions(matches, name);
+			expectEquals(matches.size(), 2);
+			for (const auto& f : matches)
+			{
+				expectEquals(f.description, "Scale " + f.returnType.toString(false) + ".");
+				expect(f.args[0].id.getIdentifier() == Identifier("value"));
+			}
+			auto paths = [](const docs::Class& type)
+			{
+				auto root = docs::Class("Test").toMetadata();
+				root->children.add(type.toMetadata());
+				auto doc = docs::OpenAPI().createDocument(hise::ValidatedJSON(root), "Test", "1");
+				return doc["paths"];
+			};
+			auto first = paths(normal);
+			auto reverse = paths(base.withMethod(precise).withMethod(single));
+			auto& entries = first.getDynamicObject()->getProperties();
+			expectEquals(entries.size(), 3);
+			for (int i = 0; i < entries.size(); ++i)
+			{
+				auto key = entries.getName(i);
+				expectEquals(first[key]["post"]["summary"].toString(), reverse[key]["post"]["summary"].toString());
+				expectEquals(first[key]["post"]["operationId"].toString(), reverse[key]["post"]["operationId"].toString());
+			}
+			try
+			{
+				paths(normal.withMethod(single.withReturnType("int", "Wrong result.")));
+				expect(false, "Duplicate signature accepted");
+			}
+			catch (const Result& r)
+			{
+				expect(r.getErrorMessage().contains("Fixture::scale"));
+			}
+		}
+
+		if (shouldRunTest("Documented defaults preserve zero and required arguments"))
+		{
+			/** Setup: Model the wrapped index parameters and two native default argument patterns.
+			 *  Scenario: Compare with the index registration, bind a default and export a test-only catalogue.
+			 *  Expected: Typed defaults, correct required lists and unchanged native default bindings.
+			 */
+			auto owner = docs::Class("Fixture")
+				.withIntTemplateParameter("UpperLimit", "Exclusive limit.")
+				.withIntTemplateParameter("CheckOnAssign", "Check bounds on assignment.", 0)
+				.withMethod(docs::Method("flushElements").withDescription("Advance the cursor.")
+					.withArgument("int", "count", "Elements written.", 1))
+				.withMethod(docs::Method("slice").withDescription("Select a range.")
+					.withArgument("int", "size", "Range length.")
+					.withArgument("int", "offset", "Start position.", 0)).toMetadata();
+			auto params = owner->children[0];
+			GlobalScope scope;
+			Compiler compiler(scope);
+			Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+			bool checked = false;
+			for (const auto& t : compiler.getNamespaceHandler().getTemplateClassTypes())
+			{
+				if (t.id.id != NamespacedIdentifier("index").getChildId("wrapped")) continue;
+				expectEquals(t.argList.size(), params->children.size());
+				if (t.argList.size() != params->children.size()) break;
+				for (int i = 0; i < t.argList.size(); ++i)
+				{
+					const auto& p = t.argList.getReference(i);
+					auto field = params->children[i];
+					expect(p.argumentId.getIdentifier() == field->id && p.constantDefined == field->optional);
+					if (p.constantDefined)
+						expect(field->defaultValue.isInt() && (int)field->defaultValue == p.constant);
+				}
+				checked = true;
+			}
+			expect(checked);
+
+			FunctionData f;
+			f.id = NamespacedIdentifier("flushElements");
+			f.returnType = Types::ID::Void;
+			f.addArgs("count", Types::ID::Integer);
+			expect(f.applyDocumentation(owner->children[1]).failed());
+			f.setDefaultParameter("count", VariableStorage(1));
+			const auto signature = f.getSignature();
+			expect(f.applyDocumentation(owner->children[1]).wasOk());
+			expect(f.hasDefaultParameter(f.args[0]) && f.getDocumentation().contains("default: `1`"));
+			expectEquals(f.getSignature(), signature);
+
+			auto root = docs::Class("Test").toMetadata();
+			root->children.add(owner);
+			auto doc = docs::OpenAPI().createDocument(hise::ValidatedJSON(root), "Test", "1");
+			auto tp = doc["components"]["schemas"]["Fixture"]["x-snex-template-parameters"];
+			expect(tp.isArray() && tp.size() == 2);
+			if (tp.isArray() && tp.size() == 2)
+			{
+				expect(tp[0]["default"].isVoid());
+				expect(tp[1]["default"].isInt() && (int)tp[1]["default"] == 0);
+			}
+			auto flush = doc["paths"]["/Fixture/flushElements"]["post"];
+			expectEquals(flush["x-snex-signature"].toString(), String("void flushElements(int count = 1)"));
+			auto body = flush["requestBody"];
+			expect(body["required"].isBool() && !(bool)body["required"]);
+			auto schema = body["content"]["application/json"]["schema"];
+			expect(schema["required"].isVoid() && (int)schema["properties"]["count"]["default"] == 1);
+			body = doc["paths"]["/Fixture/slice"]["post"]["requestBody"];
+			expect((bool)body["required"]);
+			schema = body["content"]["application/json"]["schema"];
+			auto required = schema["required"];
+			expect(required.isArray() && required.size() == 1 && required[0].toString() == "size");
+			expect(schema["properties"]["size"]["default"].isVoid());
+			auto offset = schema["properties"]["offset"]["default"];
+			expect(offset.isInt() && (int)offset == 0);
+		}
+
+		if (shouldRunTest("Standalone API matches public native registrations"))
+		{
+			/** Setup: Collect standalone metadata separately from a compiler with the built-ins.
+			 *  Scenario: Compare public declarations in both directions, then corrupt fresh catalogue copies.
+			 *  Expected: Exact agreement including duplicates, template order, references and return types.
+			 */
+			GlobalScope scope;
+			Compiler compiler(scope);
+			Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+			using Item = docs::Item;
+			auto find = [](Item::Ptr parent, const Identifier& name) -> Item::Ptr
+			{
+				if (parent != nullptr)
+					for (auto child : parent->children)
+						if (child->id == name)
+							return child;
+				return nullptr;
+			};
+
+			// Compare sorted lists rather than sets: duplicate entries must fail too. Only the two
+			// reference spellings in this fixture are dependent; never infer types in the exporter.
+			auto documented = [](Item::Ptr owner, const String& element)
+			{
+				StringArray entries;
+				auto type = [&](const String& spelling) -> String
+				{
+					if (spelling == "ElementType&") return element + "&";
+					if (spelling == "const ElementType&") return "const " + element + "&";
+					return spelling;
+				};
+				for (auto item : owner->children)
+				{
+					auto name = item->id.toString();
+					if (name == "$templateParameters")
+					{
+						StringArray params;
+						for (auto p : item->children)
+							params.add(p->typeString + " " + p->id.toString());
+						entries.add("template<" + params.joinIntoString(", ") + ">");
+					}
+					else if (item->matchesType(Item::DataType::Function))
+					{
+						String result = "void";
+						StringArray args;
+						for (auto field : item->children)
+						{
+							if (field->id == Identifier("$returnType"))
+								result = type(field->typeString);
+							else
+								args.add(type(field->typeString) + " " + field->id.toString() + (field->optional ? " = ..." : ""));
+						}
+						entries.add(result + " " + name + "(" + args.joinIntoString(", ") + ")");
+					}
+					else
+						entries.add(item->typeString + " " + name);
+				}
+				entries.sort(false);
+				return entries.joinIntoString("\n");
+			};
+
+			auto root = docs::Helpers::createApiMetadata();
+			for (auto element : { Types::ID::Void, Types::ID::Float, Types::ID::Double })
+			{
+				const bool poly = element != Types::ID::Void;
+				const NamespacedIdentifier id(poly ? "PolyData" : "ModValue");
+				auto owner = find(root, id.getIdentifier());
+				int count = 0;
+				for (auto entry : root->children)
+					if (entry->id == id.getIdentifier()) ++count;
+				expectEquals(count, 1, id.toString());
+				if (owner == nullptr) continue;
+
+				StringArray entries;
+				TemplateParameter::List instance;
+				if (poly)
+				{
+					instance.add(TemplateParameter(TypeInfo(element)));
+					instance.add(TemplateParameter(element == Types::ID::Float ? 16 : 8));
+					for (const auto& t : compiler.getNamespaceHandler().getTemplateClassTypes())
+					{
+						if (t.id.id != id) continue;
+						StringArray params;
+						for (const auto& p : t.argList)
+						{
+							String kind = p.t == TemplateParameter::TypeTemplateArgument ? "typename" : "int";
+							params.add(kind + " " + p.argumentId.getIdentifier().toString());
+						}
+						entries.add("template<" + params.joinIntoString(", ") + ">");
+					}
+				}
+				auto native = compiler.getComplexType(id, instance);
+				auto* st = dynamic_cast<StructType*>(native.get());
+				expect(st != nullptr, id.toString());
+				if (st == nullptr) continue;
+				for (int i = 0; i < st->getNumMembers(); ++i)
+				{
+					auto name = st->getMemberName(i);
+					if (st->getMemberVisibility(name) == NamespaceHandler::Visibility::Public)
+						entries.add(st->getMemberTypeInfo(name).toString(false) + " " + name.toString());
+				}
+				FunctionClass::Ptr fc = st->getFunctionClass();
+				expect(fc != nullptr);
+				if (fc == nullptr) continue;
+				Array<NamespacedIdentifier> ids;
+				for (const auto& name : fc->getFunctionIds())
+				{
+					if (!ids.addIfNotAlreadyThere(name) ||
+						st->getMethodVisibility(name.getIdentifier()) != NamespaceHandler::Visibility::Public)
+						continue;
+					Array<FunctionData> matches;
+					fc->addMatchingFunctions(matches, name);
+					for (const auto& f : matches)
+					{
+						StringArray args;
+						for (const auto& arg : f.args)
+							args.add(arg.typeInfo.toString(false) + " " + arg.id.getIdentifier().toString()
+								+ (f.hasDefaultParameter(arg) ? " = ..." : ""));
+						entries.add(f.returnType.toString(false) + " " + name.getIdentifier().toString()
+							+ "(" + args.joinIntoString(", ") + ")");
+					}
+				}
+				entries.sort(false);
+				const auto expected = entries.joinIntoString("\n");
+				const auto spelling = TypeInfo(element).toString(false);
+				expectEquals(documented(owner, spelling), expected, id.toString());
+				auto bad = find(docs::Helpers::createApiMetadata(), id.getIdentifier());
+				auto method = find(bad, poly ? "get" : "getChangedValue");
+				auto result = find(method, "$returnType");
+				expect(result != nullptr);
+				if (result == nullptr) continue;
+				bad->children.add(method);
+				expect(documented(bad, spelling) != expected);
+				bad->children.removeLast();
+				result->typeString = "double";
+				expect(documented(bad, spelling) != expected);
+				bad->children.removeObject(method);
+				expect(documented(bad, spelling) != expected);
+				expectEquals(documented(owner, spelling), expected);
+			}
+		}
+
+		if (shouldRunTest("PolyData retains generic metadata across instantiations"))
+		{
+			/** Setup: Register the built-ins without parsing a document.
+			 *  Scenario: Inspect the generic tree, instantiate two element types and try a mismatched method.
+			 *  Expected: Shared help, independent concrete types and no mutation of the generic declaration.
+			 */
+			GlobalScope scope;
+			Compiler compiler(scope);
+			Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+			const NamespacedIdentifier poly("PolyData");
+			FunctionData::DocItem::Ptr root;
+			for (const auto& t : compiler.getNamespaceHandler().getTemplateClassTypes())
+				if (t.id.id == poly)
+					root = t.apiMetadata;
+
+			auto child = [](FunctionData::DocItem::Ptr parent, const Identifier& name) -> FunctionData::DocItem::Ptr
+			{
+				if (parent != nullptr)
+					for (auto item : parent->children)
+						if (item->id == name)
+							return item;
+				return nullptr;
+			};
+
+			auto params = child(root, "$templateParameters");
+			expect(child(params, "ElementType") != nullptr && child(params, "NumVoices") != nullptr);
+			expect(child(root, "begin") == nullptr);
+			auto method = child(root, "get");
+			auto result = child(method, "$returnType");
+			expect(result != nullptr);
+			if (result != nullptr)
+			{
+				expectEquals(result->typeString, String("ElementType&"));
+				for (auto element : { Types::ID::Float, Types::ID::Double })
+				{
+					auto type = compiler.getComplexType(poly, { TemplateParameter(TypeInfo(element)),
+						TemplateParameter(element == Types::ID::Float ? 16 : 8) });
+					Array<FunctionData> matches;
+					if (type != nullptr)
+					{
+						auto* st = dynamic_cast<StructType*>(type.get());
+						expect(st != nullptr);
+						if (st != nullptr)
+						{
+							expect(st->getMethodVisibility("begin") == NamespaceHandler::Visibility::Private);
+							for (int i = 0; i < st->getNumMembers(); ++i)
+								expect(st->getMemberVisibility(st->getMemberName(i)) == NamespaceHandler::Visibility::Private);
+						}
+						FunctionClass::Ptr fc = type->getFunctionClass();
+						if (fc != nullptr)
+							fc->addMatchingFunctions(matches, fc->getClassName().getChildId("get"));
+					}
+					expectEquals(matches.size(), 1);
+					if (matches.size() == 1)
+					{
+						auto& f = matches.getReference(0);
+						expect(f.returnType == element && f.returnType.isRef());
+						expect(f.documentation == method);
+						expect(f.applyDocumentation(child(root, "size")).failed());
+						expect(f.documentation == method);
+					}
+				}
+				expectEquals(result->typeString, String("ElementType&"));
+			}
+		}
+
+#endif
 
 		if (shouldRunTest("Shared SNEX completion providers"))
 		{

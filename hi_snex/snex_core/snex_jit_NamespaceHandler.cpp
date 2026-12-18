@@ -1111,31 +1111,41 @@ juce::Array<snex::jit::TemplateObject> NamespaceHandler::getAllTemplateObjectsWi
 }
 
 
-juce::Result NamespaceHandler::checkVisiblity(const NamespacedIdentifier& id) const
+juce::Result NamespaceHandler::checkVisiblity(const NamespacedIdentifier& id, const StructType* receiver) const
 {
-	auto parent = id.getParent();
-
-	if (auto existing = get(parent))
+	auto check = [this](const Alias& a)
 	{
+		if (a.visibility == Visibility::Public)
+			return Result::ok();
+
+		auto parent = a.id.getParent();
+		auto currentId = getCurrentNamespaceIdentifier();
+		if (parent.isParentOf(currentId) || parent == currentId)
+			return Result::ok();
+
+		return Result::fail(a.toString().trim() + " is not accessible");
+	};
+
+	if (auto existing = get(id.getParent()))
 		for (const auto& a : existing->aliases)
-		{
 			if (a.id == id)
-			{
-				if (a.visibility == Visibility::Public)
-					return Result::ok();
+				return check(a);
 
-				auto currentId = getCurrentNamespaceIdentifier();
-
-				if (parent.isParentOf(currentId) || parent == currentId)
-					return Result::ok();
-				else
-				{
-					auto x = a.toString();
-					
-
-					return Result::fail(x.trim() + " is not accessible");
-				}
-			}
+	// Native templates do not register per-instance members in the shared namespace.
+	if (receiver != nullptr && receiver->isExternalTemplate())
+	{
+		const auto name = id.getIdentifier();
+		const bool field = receiver->hasMember(name);
+		auto v = field ? receiver->getMemberVisibility(name) : receiver->getMethodVisibility(name);
+		if (v == Visibility::Private || v == Visibility::Protected)
+		{
+			Alias a;
+			a.id = receiver->id.getChildId(name);
+			a.visibility = v;
+			a.symbolType = field ? Variable : Function;
+			if (field)
+				a.type = receiver->getMemberTypeInfo(name);
+			return check(a);
 		}
 	}
 

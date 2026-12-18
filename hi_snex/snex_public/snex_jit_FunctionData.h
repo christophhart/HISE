@@ -370,10 +370,14 @@ struct FunctionData
 	void document(const juce::String& summary, DocPairs fields = {}, const juce::String& example = {});
 	juce::String getDocumentation(bool includeExample = false) const;
 
-private:
+	/** Attach an existing registration without changing its generic types or the concrete signature. */
 	juce::Result applyDocumentation(DocItem::Ptr doc);
-
-public:
+#if HISE_INCLUDE_SNEX_API_DOCS
+	/** Compare native overloads without renaming arguments or evaluating a template. */
+	bool matchesApiDeclaration(const DocItem& method, const DocItem& owner) const;
+	static bool matchesApiType(const String& spelling, const TypeInfo& native,
+	                           const DocItem& method, const DocItem& owner);
+#endif
 
 	DocItem::Ptr documentation;
 	juce::String description;
@@ -763,6 +767,10 @@ struct TemplateObject
 
 	TemplateInstance id;
 	String description;
+#if HISE_INCLUDE_SNEX_API_DOCS
+	void setApiMetadata(FunctionData::DocItem::Ptr metadata);
+	FunctionData::DocItem::Ptr apiMetadata;
+#endif
 	ClassConstructor makeClassType;
 	FunctionConstructor makeFunction;
 	FunctionArgumentCollector functionArgs;

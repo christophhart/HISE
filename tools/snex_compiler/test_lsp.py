@@ -4,7 +4,9 @@ import json
 import queue
 import re
 import subprocess
+import tempfile
 import threading
+from pathlib import Path
 import unittest
 
 from buildandtest import debug_build
@@ -375,12 +377,12 @@ class Lifecycle(unittest.TestCase):
         self.start_documents({"textDocument": {"completion": {"completionItem": settings}}})
         types = [item for item in self.complete_at("|") if item["kind"] in (7, 22)]
         self.assertIn("span", [item["label"] for item in types])
+        examples = set()
         for item in types:
             summary = item["documentation"]["value"]
+            examples.update(re.findall(r"```cpp\n(.*?)\n```", summary, re.DOTALL))
             self.assertTrue(summary and not summary.startswith("SNEX type"), item["label"])
-            self.assertLess(len(summary), 300, item["label"])
-
-        examples = set()
+            self.assertLess(len(summary.partition("```cpp")[0]), 300, item["label"])
 
         def check_functions(marked, minimum):
             methods = [i for i in self.complete_at(marked) if i["kind"] in (2, 3)]
@@ -405,7 +407,7 @@ class Lifecycle(unittest.TestCase):
         for receiver, minimum in (("HiseEvent", 12), ("ModValue", 4), ("ExternalData", 5), ("ExternalFunction", 5),
                                   ("DataReadLock", 1), ("MonoSample", 5), ("StereoSample", 5),
                                   ("sfloat", 6), ("sdouble", 6), ("FFTInfo", 6), ("ProcessDataDyn", 6),
-                                  ("ProcessData<2>", 7), ("FrameProcessor<2>", 4), ("PolyData<float, 2>", 5),
+                                  ("ProcessData<2>", 7), ("FrameProcessor<2>", 4), ("PolyData<float, 2>", 4),
                                   ("span<float, 4>", 2), ("dyn<float>", 3), ("heap<float>", 6),
                                   ("index::wrapped<4>", 3), ("index::normalised<float,index::wrapped<4>>", 5),
                                   ("wrap::fft_player<Meter>", 25), ("wrap::fft_analyser<Meter>", 18),
@@ -414,11 +416,95 @@ class Lifecycle(unittest.TestCase):
             check_functions(prefix + f"void test({receiver}& obj) {{ obj.|", minimum)
 
         # Validate the snippets as sent to the editor, without executing any of them.
-        self.assertGreaterEqual(len(examples), 5)
+        self.assertGreaterEqual(len(examples), 6)
         uri = "untitled:api-example"
         for version, source in enumerate(sorted(examples), 1):
             self.server.send(open_document(uri, version, source) + save(uri))
             self.assertEqual(self.diagnostics(uri, version), [], source)
+        self.stop_documents()
+
+    def test_openapi_matches_completion(self):
+        # Export before starting a server. Neither a source document nor a compiler session is required.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "snex api.json"
+            command = [self.executable, "--export-api", path]
+            subprocess.run(command, check=True, timeout=TIMEOUT)
+            original = path.read_bytes()
+            subprocess.run(command, check=True, timeout=TIMEOUT)
+            self.assertEqual(original, path.read_bytes())
+            doc = json.loads(original)
+
+        self.assertEqual(doc["openapi"], "3.0.3")
+        schemas = doc["components"]["schemas"]
+        poly = schemas["PolyData"]
+        self.assertEqual([p["name"] for p in poly["x-snex-template-parameters"]], ["ElementType", "NumVoices"])
+        self.assertIn("PolyData<float, NV>", poly["x-snex-example"])
+        paths = doc["paths"]
+        self.assertNotIn("/PolyData/begin", paths)
+        self.assertEqual(paths["/PolyData/get"]["post"]["summary"], "ElementType& get()")
+        changed = paths["/ModValue/getChangedValue"]["post"]
+        args = changed["requestBody"]["content"]["application/json"]["schema"]
+        self.assertEqual(args["required"], ["value"])
+        self.assertEqual(args["properties"]["value"]["x-snex-type"], "double&")
+        self.assertEqual(args["properties"]["value"]["format"], "double")
+        self.assertIn("200", changed["responses"])
+        self.assertIn("204", paths["/ModValue/setModValueIfChanged"]["post"]["responses"])
+
+        self.start_documents({"textDocument": {"completion": {"completionItem": {"documentationFormat": ["markdown"]}}}})
+        for owner, receiver in (("ModValue", "ModValue"), ("PolyData", "PolyData<float, 2>")):
+            items = self.complete_at(f"void test({receiver}& obj) {{ obj.|")
+            methods = {i["label"]: i["documentation"]["value"] for i in items if i["kind"] == 2}
+            fields = {i["label"]: i["documentation"]["value"] for i in items if i["kind"] == 5}
+            self.assertEqual(set(fields), set(schemas[owner].get("properties", {})))
+            for name, text in fields.items():
+                prop = schemas[owner]["properties"][name]
+                self.assertIn(f"`{prop['x-snex-type']} {name}`", text)
+                self.assertIn(prop["description"], text)
+            exported = {k.split("/")[-1]: v["post"] for k, v in paths.items() if k.startswith(f"/{owner}/")}
+            self.assertEqual(set(methods), set(exported))
+            for name, op in exported.items():
+                actual = methods[name].replace(owner + "::", "")
+                signature = op["x-snex-signature"].replace("ElementType", "float")
+                self.assertIn(f"`{signature}`", actual)
+                self.assertIn(op["description"], actual)
+                for example in op.get("x-codeSamples", []):
+                    self.assertIn(example["source"], actual)
+        self.stop_documents()
+
+    def test_polydata_visibility(self):
+        self.start_documents()
+        prefix = "PolyData<float, 2> values; void test() { "
+        labels = [i["label"] for i in self.complete_at(prefix + "values.|")]
+        self.assertCountEqual(labels, ["prepare", "size", "get", "getVoiceIndexForData"])
+        uri = "untitled:polydata-visibility"
+        for version, (name, statement) in enumerate((
+                ("voiceIndex", "values.voiceIndex;"), ("lastVoiceIndex", "int n = values.lastVoiceIndex;"),
+                ("unused", "values.unused = 0;"), ("data", "values.data[0] = 1.0f;"),
+                ("begin", "float v = values.begin();"), (None, "for (auto& v : values) v = 1.0f;")), 1):
+            self.server.send(open_document(uri, version, prefix + statement + " }") + save(uri))
+            errors = self.diagnostics(uri, version)
+            if name is None:
+                self.assertEqual(errors, [])
+            else:
+                self.assertEqual(len(errors), 1, statement)
+                self.assertRegex(errors[0]["message"], rf"private .* PolyData::{name} is not accessible")
+        self.stop_documents()
+
+    def test_polydata_template_documentation(self):
+        settings = {"documentationFormat": ["markdown"]}
+        self.start_documents({"textDocument": {"completion": {"completionItem": settings}}})
+        token = next(i for i in self.complete_at("PolyDat|") if i["label"] == "PolyData")
+        summary = token["documentation"]["value"]
+        self.assertIn("- `ElementType`: The type stored independently for each voice.", summary)
+        self.assertIn("- `NumVoices`: Forward the node's `NV` template parameter.", summary)
+        self.assertIn("```cpp\ntemplate <int NV> struct myClass\n{\n\tPolyData<float, NV> gainValues;\n};\n```", summary)
+        source = "PolyData<float, 16> values; PolyData<double, 8> preciseValues; void test() { "
+        for receiver, element in (("values", "float"), ("preciseValues", "double")):
+            docs = {i["label"]: i["documentation"]["value"] for i in self.complete_at(source + receiver + ".get|")}
+            self.assertIn(f"`{element}& PolyData::get()`", docs["get"])
+            self.assertIn("Accesses the current voice.\n- `returns`: Reference to its stored data.", docs["get"])
+            self.assertIn(f"(const {element}& data)", docs["getVoiceIndexForData"])
+            self.assertIn("- `data`: Reference to a stored voice element.", docs["getVoiceIndexForData"])
         self.stop_documents()
 
     def test_modvalue_documentation(self):

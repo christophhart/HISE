@@ -1203,7 +1203,7 @@ bool Operations::DotOperator::tryToResolveType(BaseCompiler* compiler)
 				{
 					auto fullId = st->id.getChildId(id);
 
-					location.test(compiler->namespaceHandler.checkVisiblity(fullId));
+					location.test(compiler->namespaceHandler.checkVisiblity(fullId, st));
 
 					resolvedType = st->getMemberTypeInfo(id);
 					return true;

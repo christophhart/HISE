@@ -71,6 +71,18 @@ void TemplateClassBuilder::addTypeTemplateParameter(const Identifier& templateId
 	tp.add(TemplateParameter(id.getChildId(templateId), TypeInfo()));
 }
 
+#if HISE_INCLUDE_SNEX_API_DOCS
+void TemplateClassBuilder::setApiMetadata(FunctionData::DocItem::Ptr metadata)
+{
+	apiMetadata = metadata;
+	description = metadata->description;
+	addPostFunctionBuilderInitFunction([metadata](const TemplateObject::ConstructData&, StructType* st)
+	{
+		st->setApiMetadata(metadata);
+	});
+}
+#endif
+
 void TemplateClassBuilder::addFunction(const FunctionBuilder& f)
 {
 	functionBuilders.add(f);
@@ -79,8 +91,12 @@ void TemplateClassBuilder::addFunction(const FunctionBuilder& f)
 snex::jit::TemplateObject TemplateClassBuilder::createTemplateObject()
 {
 	TemplateObject to({ id, {} });
-	to.argList = tp;
 	to.description = description;
+	to.argList = tp;
+#if HISE_INCLUDE_SNEX_API_DOCS
+	if (apiMetadata != nullptr)
+		to.setApiMetadata(apiMetadata);
+#endif
 
 	auto l = tp;
 

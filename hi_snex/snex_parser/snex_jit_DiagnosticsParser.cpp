@@ -357,7 +357,8 @@ struct Diagnostics::Helpers
 		auto complex = type.getComplexType();
 		if (complex == nullptr)
 			return;
-		if (auto* st = dynamic_cast<StructType*>(complex.get()))
+		auto* st = dynamic_cast<StructType*>(complex.get());
+		if (st != nullptr)
 		{
 			for (int i = 0; i < st->getNumMembers(); ++i)
 			{
@@ -377,6 +378,9 @@ struct Diagnostics::Helpers
 		StringArray names;
 		for (const auto& id : functions->getFunctionIds())
 		{
+			if (st != nullptr && st->getMethodVisibility(id.getIdentifier()) != NamespaceHandler::Visibility::Public)
+				continue;
+
 			auto name = id.getIdentifier().toString();
 			if (!name.startsWithIgnoreCase(prefix) || names.contains(name) || name.startsWith("operator") ||
 				name.endsWith("operator") || name.startsWithChar('~') || name == "type_cast" ||
@@ -1164,6 +1168,9 @@ private:
 
 		if (auto* st = receiver.getTypedIfComplexType<StructType>())
 		{
+			if (st->getMethodVisibility(Identifier(name)) != NamespaceHandler::Visibility::Public)
+				return {};
+
 			Array<FunctionData> matches;
 			if (FunctionClass::Ptr fc = st->getFunctionClass())
 				fc->addMatchingFunctions(matches, st->id.getChildId(Identifier(name)));

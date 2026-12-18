@@ -1307,7 +1307,9 @@ snex::jit::TypeInfo Operations::FunctionCall::getTypeInfo() const
 
 bool Operations::FunctionCall::tryToResolveType(BaseCompiler* compiler)
 {
-	location.test(compiler->namespaceHandler.checkVisiblity(function.id));
+	auto object = getObjectExpression();
+	auto* receiver = object != nullptr ? object->getTypeInfo().getTypedIfComplexType<StructType>() : nullptr;
+	location.test(compiler->namespaceHandler.checkVisiblity(function.id, receiver));
 
 	bool ok = Statement::tryToResolveType(compiler);
 

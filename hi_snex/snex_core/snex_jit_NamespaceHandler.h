@@ -38,6 +38,8 @@ using namespace juce;
 
 
 
+struct StructType;
+
 class NamespaceHandler: public ReferenceCountedObject
 {
 public:
@@ -389,7 +391,7 @@ public:
 
 	Array<TemplateObject> getAllTemplateObjectsWith(const TemplateInstance& id) const;
 
-	Result checkVisiblity(const NamespacedIdentifier& id) const;
+	Result checkVisiblity(const NamespacedIdentifier& id, const StructType* receiver = nullptr) const;
 
 	NamespacedIdentifier createNonExistentIdForLocation(const NamespacedIdentifier& customParent, int lineNumber) const;
 

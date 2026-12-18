@@ -40,6 +40,7 @@
 #include "snex_LspDocument.cpp"
 #include "snex_LspCompletion.cpp"
 #include "snex_LanguageServer.cpp"
+#include "snex_ApiExport.cpp"
 #include "snex_TestSignalGenerator.cpp"
 #include "snex_CommandLineHelpers.cpp"
 #include "snex_CommandLineRunner.cpp"
@@ -74,6 +75,11 @@ int main(int argc, char* argv[])
 		}
 		return snex::cli::LanguageServer().run();
 	}
+
+#if HISE_INCLUDE_SNEX_API_DOCS
+	if (tokens[0] == "--export-api")
+		return snex::cli::ApiExport::run(tokens);
+#endif
 
 	tokens.trim();
 	tokens.removeEmptyStrings();

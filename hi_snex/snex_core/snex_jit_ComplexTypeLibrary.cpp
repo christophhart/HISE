@@ -1589,6 +1589,68 @@ bool StructType::createDefaultConstructor()
 	return true;
 }
 
+#if HISE_INCLUDE_SNEX_API_DOCS
+void StructType::setApiMetadata(FunctionData::DocItem::Ptr metadata)
+{
+	jassert(metadata->id == id.getIdentifier() || metadata->id.toString() == id.toString());
+	apiDescription = docs::Helpers::classHelp(*metadata);
+	Array<FunctionData*> bound;
+
+	for (auto item : metadata->children)
+	{
+		if (item->id.toString().startsWithChar('$'))
+			continue;
+
+		if (!item->matchesType(FunctionData::DocItem::DataType::Function))
+		{
+			jassert(hasMember(item->id) && getMemberVisibility(item->id) == NamespaceHandler::Visibility::Public);
+			for (auto m : memberData)
+			{
+				if (m->id == item->id)
+				{
+					jassert(FunctionData::matchesApiType(item->typeString, m->typeInfo, *item, *metadata));
+					m->comment = item->description;
+				}
+			}
+			continue;
+		}
+
+		// Resolve by input signature only. Never use a return type or registration order to break ties.
+		FunctionData* match = nullptr;
+		for (auto& f : memberFunctions)
+		{
+			if (f.matchesApiDeclaration(*item, *metadata))
+			{
+				if (match != nullptr)
+				{
+					jassertfalse;
+					return;
+				}
+				match = &f;
+			}
+		}
+
+		if (match == nullptr && docs::Helpers::find(*item, "$availability") != nullptr)
+			continue;
+
+		auto result = docs::Helpers::find(*item, "$returnType");
+		if (match == nullptr || getMethodVisibility(item->id) != NamespaceHandler::Visibility::Public ||
+			!bound.addIfNotAlreadyThere(match) || (result != nullptr &&
+			!FunctionData::matchesApiType(result->typeString, match->returnType, *item, *metadata)))
+		{
+			jassertfalse;
+			continue;
+		}
+
+		if (auto r = match->applyDocumentation(item); r.failed())
+		{
+			DBG(r.getErrorMessage());
+			jassertfalse;
+		}
+	}
+}
+#endif
+
 void StructType::registerExternalAtNamespaceHandler(NamespaceHandler* handler, const String& description)
 {
 	if (handler->getComplexType(id))
@@ -1629,7 +1691,7 @@ void StructType::registerExternalAtNamespaceHandler(NamespaceHandler* handler, c
 			for (auto d : data)
 			{
 				handler->addSymbol(d.id, d.returnType, NamespaceHandler::Function, 
-					NamespaceHandler::SymbolDebugInfo::fromString(d.description));
+					NamespaceHandler::SymbolDebugInfo::fromString(d.description, getMethodVisibility(d.id.getIdentifier())));
 				handler->setSymbolCode(d.id, d.getCodeToInsert());
 			}
 		}

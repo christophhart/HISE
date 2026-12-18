@@ -36,6 +36,8 @@ namespace Types {
 using namespace juce;
 USE_ASMJIT_NAMESPACE;
 
+
+
 struct PolyDataBuilder : public TemplateClassBuilder
 {
 	static bool isPolyphonyEnabled(StructType* st)
@@ -49,21 +51,17 @@ struct PolyDataBuilder : public TemplateClassBuilder
 	PolyDataBuilder(Compiler& c) :
 		TemplateClassBuilder(c, NamespacedIdentifier("PolyData"))
 	{
-		setDescription("Stores one element per voice. Call `prepare()` before using `get()` for voice access.");
 		addTypeTemplateParameter("ElementType");
 		addIntTemplateParameter("NumVoices");
+		SET_SNEX_DOCS(this, PolyData);
 
 		setInitialiseStructFunction(Functions::init);
-
 		addFunction(Functions::prepareFunction);
 		addFunction(Functions::beginFunction);
 		addFunction(Functions::sizeFunction);
 		addFunction(Functions::getFunction);
 		addFunction(Functions::getVoiceIndexForData);
-
-
-
-	};
+	}
 
 private:
 
@@ -75,12 +73,13 @@ private:
 		{
 			auto dataType = cd.handler->registerComplexTypeOrReturnExisting(new SpanType(cd.tp[0].type, cd.tp[1].constant));
 
-			st->addMember("voiceIndex", TypeInfo(Types::ID::Pointer, true),
-				"Host voice selector bound during preparation.");
-			st->addMember("lastVoiceIndex", TypeInfo(Types::ID::Integer), "Last selected voice index.");
-			st->addMember("unused", TypeInfo(Types::ID::Integer), "Reserved for native layout compatibility.");
+			st->addMember("voiceIndex", TypeInfo(Types::ID::Pointer, true));
+			st->addMember("lastVoiceIndex", TypeInfo(Types::ID::Integer));
+			st->addMember("unused", TypeInfo(Types::ID::Integer));
+			st->addMember("data", TypeInfo(dataType));
 
-			st->addMember("data", TypeInfo(dataType), "Per-voice storage. Use `get()` for the active voice.");
+			for (int i = 0; i < st->getNumMembers(); ++i)
+				st->setVisibility(st->getMemberName(i), NamespaceHandler::Visibility::Private);
 
 			st->setDefaultValue("voiceIndex", InitialiserList::makeSingleList(VariableStorage(nullptr, 0)));
 			st->setDefaultValue("lastVoiceIndex", InitialiserList::makeSingleList(VariableStorage(-1)));
@@ -246,7 +245,6 @@ private:
 
 			f.id = st->id.getChildId(f.id.getIdentifier());
 
-			f.document("Connects the array to the host voice index.", { { "specs", "Node preparation settings" } });
 			f.inliner = Inliner::createAsmInliner({}, prepareInliner);
 
 			return f;
@@ -263,8 +261,6 @@ private:
 			auto argType = st->getTemplateInstanceParameters()[0].type.withModifiers(true, true, false);
 
 			f.addArgs("data", argType);
-			f.document("Locates an element in the voice array.",
-				{ { "$returnType", "Zero-based voice index" }, { "data", "Reference to a stored voice element" } });
 
 			f.inliner = Inliner::createAsmInliner({}, getVoiceIndexForDataInliner);
 
@@ -276,8 +272,8 @@ private:
 			FunctionData f;
 
 			f.id = st->id.getChildId(FunctionClass::getSpecialSymbol({}, FunctionClass::BeginIterator));
+			st->setMethodVisibility(f.id.getIdentifier(), NamespaceHandler::Visibility::Private);
 			f.returnType = st->getTemplateInstanceParameters()[0].type.withModifiers(false, true, false);
-			f.document("Begins voice iteration.", { { "$returnType", "Reference to the first voice in this context" } });
 			f.inliner = Inliner::createAsmInliner({}, getInliner);
 
 			return f;
@@ -288,7 +284,6 @@ private:
 			FunctionData f;
 			f.id = st->id.getChildId("get");
 			f.returnType = st->getTemplateInstanceParameters()[0].type.withModifiers(false, true);
-			f.document("Accesses the current voice.", { { "$returnType", "Reference to its stored data" } });
 			f.inliner = Inliner::createAsmInliner({}, getInliner);
 			return f;
 		}
@@ -300,9 +295,6 @@ private:
 
 			f.id = st->id.getChildId(FunctionClass::getSpecialSymbol({}, FunctionClass::SizeFunction));
 			f.returnType = TypeInfo(Types::ID::Integer);
-			f.document("Counts voices in the current iteration context.",
-				{ { "$returnType", "One during single-voice processing, otherwise the voice count" } });
-
 
 			f.inliner = Inliner::createAsmInliner({}, [](InlineData* b)
 			{
@@ -528,51 +520,13 @@ snex::jit::ComplexType::Ptr ModValueJit::createComplexType(Compiler& c, const Id
 
 	auto st = CREATE_SNEX_STRUCT(ModValue);
 
-	ADD_SNEX_DOCUMENTED_MEMBER(st, d, changed,
-		"Set when an update is pending. `getChangedValue()` consumes the update and clears this flag.");
-	ADD_SNEX_DOCUMENTED_MEMBER(st, d, modValue,
-		"Stored modulation value. Use `setModValue()` to also set the change flag.");
-
-	using k = FunctionData::DocItem::Key;
-	st->apiDescription = "Stores a modulation value and tracks whether a change is pending.";
-
-	st->addDocumentedMethod("getChangedValue", Wrapper::getChangedValue,
-	{
-		{ k::description, "Reads the pending modulation value and clears the change flag." },
-		{ k::example, "ModValue mod;\n\n"
-		              "int handleModulation(double& value)\n"
-		              "{\n"
-		              "\treturn mod.getChangedValue(value);\n"
-		              "}" }
-	},
-	{
-		{ { k::id, "$returnType" }, { k::description, "1 if a change was pending, otherwise 0." } },
-		{ { k::id, "value" }, { k::description, "Receives the stored value. Unchanged if no change was pending." } }
-	});
-
-	st->addDocumentedMethod("getModValue", Wrapper::getModValue,
-	{
-		{ k::description, "Reads the modulation value without clearing the change flag." }
-	},
-	{
-		{ { k::id, "$returnType" }, { k::description, "The current modulation value." } }
-	});
-
-	st->addDocumentedMethod("setModValue", Wrapper::setModValue,
-	{
-		{ k::description, "Sets the change flag even if the value stays the same." }
-	},
-	{
-		{ { k::id, "newValue" }, { k::description, "The modulation value to store." } }
-	});
-
-	st->addDocumentedMethod("setModValueIfChanged", Wrapper::setModValueIfChanged,
-	{
-		{ k::description, "Updates the value and sets the change flag only if the stored float would change." }
-	},
-	{
-		{ { k::id, "newValue" }, { k::description, "The modulation value to compare and store." } }
-	});
+	ADD_SNEX_STRUCT_MEMBER(st, d, changed);
+	ADD_SNEX_STRUCT_MEMBER(st, d, modValue);
+	st->addExternalMemberFunction("getChangedValue", Wrapper::getChangedValue);
+	st->addExternalMemberFunction("getModValue", Wrapper::getModValue);
+	st->addExternalMemberFunction("setModValue", Wrapper::setModValue);
+	st->addExternalMemberFunction("setModValueIfChanged", Wrapper::setModValueIfChanged);
+	SET_SNEX_DOCS(st, ModValue);
 
 	return st->finaliseAndReturn();
 }

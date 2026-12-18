@@ -195,6 +195,8 @@ struct ValidatedJSON
 		bool evaluationActive = false;
 	};
 
+	/** Optional documentation exporter. Include ValidatedOpenAPI.h only in consumers. */
+	struct OpenAPI;
 	static MetadataItem::Ptr create(MetadataItem::InitList&& initValues);
 
 	ValidatedJSON(MetadataItem::Ptr data_);
