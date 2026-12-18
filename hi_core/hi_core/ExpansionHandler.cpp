@@ -341,8 +341,7 @@ bool ExpansionHandler::setCurrentExpansion(const String& expansionName)
 {
 	if (currentExpansion != nullptr && expansionName.isEmpty())
 	{
-		currentExpansion = nullptr;
-		notifier.sendNotification(Notifier::EventType::ExpansionLoaded);
+		setCurrentExpansion(nullptr, sendNotificationAsync);
 		return true;
 	}
 
@@ -385,6 +384,19 @@ void ExpansionHandler::setCurrentExpansion(Expansion* e, NotificationType notify
 			}
 		}
 
+		// Forget a stale preset from the expansion being left
+		auto& uph = getMainController()->getUserPresetHandler();
+		auto presetFile = uph.getCurrentlyLoadedFile();
+
+		if (presetFile != File())
+		{
+			auto keep = e != nullptr ? presetFile.isAChildOf(e->getRootFolder())
+			                         : !presetFile.isAChildOf(getExpansionFolder());
+
+			if (!keep)
+				uph.setCurrentlyLoadedFile(File());
+		}
+		
 		currentExpansion = e;
 		notifier.sendNotification(Notifier::EventType::ExpansionLoaded, notifyListeners);
 	}
