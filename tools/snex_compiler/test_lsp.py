@@ -345,6 +345,31 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual({i["detail"] for i in items}, {"add(int a)", "add(float x)"})
         self.stop_documents()
 
+    def test_builtin_member_documentation(self):
+        settings = {"documentationFormat": ["markdown"]}
+        self.start_documents({"textDocument": {"completion": {"completionItem": settings}}})
+        for receiver, names in (("PrepareSpecs", {"blockSize", "numChannels", "sampleRate"}),
+                                ("FFTInfo", {"numBins", "inputDelta", "outputDelta"}),
+                                ("ModValue", {"changed", "modValue"}),
+                                ("StereoSample", {"loopRange", "rootNote", "data"}),
+                                ("ExternalData", {"sampleRate", "numSamples"}),
+                                ("ProcessData<2>", {"numSamples"})):
+            items = self.complete_at(f"void test({receiver}& obj) {{ obj.|")
+            fields = {i["label"]: i for i in items if i["kind"] == 5}
+            self.assertTrue(names <= fields.keys(), (receiver, fields.keys()))
+            for name, item in fields.items():
+                self.assertEqual(item["textEdit"]["newText"], name)
+                signature, body = item["documentation"]["value"].split("\n", 1)
+                self.assertIn(name, signature)
+                self.assertTrue(body.strip(), (receiver, name))
+            if receiver == "PrepareSpecs":
+                self.assertNotIn("voiceIndex", [i["label"] for i in items])
+                doc = fields["blockSize"]["documentation"]["value"]
+                self.assertIn("Maximum", doc)
+                self.assertIn("shorter", doc)
+                self.assertIn("`getNumSamples()`", doc)
+        self.stop_documents()
+
     def test_builtin_documentation_coverage(self):
         settings = {"snippetSupport": True, "documentationFormat": ["markdown"]}
         self.start_documents({"textDocument": {"completion": {"completionItem": settings}}})

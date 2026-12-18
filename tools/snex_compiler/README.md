@@ -19,6 +19,11 @@ build HISE, or select a Release configuration.
 
 If the project is missing, resave `tools/snex_compiler/snex_compiler.jucer` in Projucer first.
 
+When the SNEX dev extension is installed, successful Debug builds also refresh its private
+`extensions/work/snex/bin/` copy under `%LOCALAPPDATA%/Zed` or `~/Library/Application Support/Zed`.
+Restart the language server to use the update. Zed no longer needs the compiler on PATH.
+CLI tests still use the original build output.
+
 ## Language server development
 
 `snex_compiler --lsp` starts the standalone JSON-RPC server over stdio. Use the flag alone. Stdout is

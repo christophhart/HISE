@@ -87,7 +87,7 @@ void ParameterBuilder::Helpers::initSingleParameterStruct(const TemplateObject::
 		// Don't use the actual type, but a opaque pointer
 		// or the initialisation will try to init the pointer with
 		// the default values of the target class...
-		st->addMember("target", TypeInfo(Types::ID::Pointer, true), {});
+		st->addMember("target", TypeInfo(Types::ID::Pointer, true), "Target node bound by `connect()`.");
 		st->setDefaultValue("target", InitialiserList::makeSingleList(VariableStorage(nullptr, 8)));
 	}
 

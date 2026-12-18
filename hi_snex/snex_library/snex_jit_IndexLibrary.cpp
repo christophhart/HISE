@@ -764,8 +764,8 @@ void IndexBuilder::initialise(const TemplateObject::ConstructData& td, StructTyp
 
 	if (metadata.isLoopType())
 	{
-		st->addMember("start", TypeInfo(Types::ID::Integer));
-		st->addMember("length", TypeInfo(Types::ID::Integer));
+		st->addMember("start", TypeInfo(Types::ID::Integer), "First index in the loop range.");
+		st->addMember("length", TypeInfo(Types::ID::Integer), "Loop length in elements, not the end index.");
 		
 		st->setDefaultValue("start", InitialiserList::makeSingleList(VariableStorage(0)));
 		st->setDefaultValue("length", InitialiserList::makeSingleList(VariableStorage(0)));

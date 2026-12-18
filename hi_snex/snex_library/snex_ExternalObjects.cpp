@@ -173,9 +173,13 @@ snex::jit::ComplexType::Ptr PrepareSpecsJIT::createComplexType(Compiler& c, cons
 
 	auto st = new StructType(NamespacedIdentifier(id));
 	st->apiDescription = "Sample rate, maximum block size and channel count supplied to `prepare()`.";
-	ADD_SNEX_STRUCT_MEMBER(st, obj, sampleRate);
-	ADD_SNEX_STRUCT_MEMBER(st, obj, blockSize);
-	ADD_SNEX_STRUCT_MEMBER(st, obj, numChannels);
+	ADD_SNEX_DOCUMENTED_MEMBER(st, obj, sampleRate,
+		"Processing rate in Hz. Recalculate time and frequency coefficients whenever `prepare` runs.");
+	ADD_SNEX_DOCUMENTED_MEMBER(st, obj, blockSize,
+		"Maximum number of samples per channel passed to `process`. Use this to size scratch buffers in `prepare`. "
+		"Callbacks can be shorter, so use `getNumSamples()` on the current block for loop bounds.");
+	ADD_SNEX_DOCUMENTED_MEMBER(st, obj, numChannels,
+		"Number of audio channels this node will process. Allocate per-channel state for this many channels.");
 
 	auto ptr = (void*)obj.voiceIndex;
 
@@ -198,15 +202,19 @@ snex::jit::ComplexType::Ptr FFTInfoJIT::createComplexType(Compiler&, const Ident
 	FFTInfo obj;
 	auto st = new FrameType(NamespacedIdentifier(id));
 	st->apiDescription = "FFT layout and timing for the current spectral frame.";
-	ADD_SNEX_STRUCT_MEMBER(st, obj, fftSize);
-	ADD_SNEX_STRUCT_MEMBER(st, obj, numBins);
-	ADD_SNEX_STRUCT_MEMBER(st, obj, hopSize);
-	ADD_SNEX_STRUCT_MEMBER(st, obj, frameIndex);
-	ADD_SNEX_STRUCT_MEMBER(st, obj, sampleRate);
-	ADD_SNEX_STRUCT_MEMBER(st, obj, inputPosition);
-	ADD_SNEX_STRUCT_MEMBER(st, obj, outputPosition);
-	ADD_SNEX_STRUCT_MEMBER(st, obj, inputDelta);
-	ADD_SNEX_STRUCT_MEMBER(st, obj, outputDelta);
+	ADD_SNEX_DOCUMENTED_MEMBER(st, obj, fftSize,
+		"Time-domain samples per transform. Use `numBins` instead when iterating over the spectrum.");
+	ADD_SNEX_DOCUMENTED_MEMBER(st, obj, numBins,
+		"Bins per spectral plane, including DC at index 0 and Nyquist at `numBins - 1`.");
+	ADD_SNEX_DOCUMENTED_MEMBER(st, obj, hopSize,
+		"Nominal spacing in samples for the configured overlap. Actual frame spacing can differ.");
+	ADD_SNEX_DOCUMENTED_MEMBER(st, obj, frameIndex, "Zero-based frame number since the last reset.");
+	ADD_SNEX_DOCUMENTED_MEMBER(st, obj, sampleRate, "Audio sample rate in Hz, not the spectral frame rate.");
+	ADD_SNEX_DOCUMENTED_MEMBER(st, obj, inputPosition, "Start of the analysis window in samples.");
+	ADD_SNEX_DOCUMENTED_MEMBER(st, obj, outputPosition,
+		"Start of the synthesis window in samples, before latency compensation.");
+	ADD_SNEX_DOCUMENTED_MEMBER(st, obj, inputDelta, "Samples moved since the previous analysis window.");
+	ADD_SNEX_DOCUMENTED_MEMBER(st, obj, outputDelta, "Samples moved since the previous synthesis window.");
 
 	// Keep the arithmetic visible to MIR instead of binding opaque native calls.
 	auto add = [st](const char* name, const char* summary, FunctionData::DocPairs fields,
@@ -273,15 +281,17 @@ snex::jit::ComplexType::Ptr SampleDataJIT::createComplexType(Compiler& c, const 
 		Types::span<int, 2, 8>::alignment());
 	loopRangeType = c.getNamespaceHandler().registerComplexTypeOrReturnExisting(loopRangeType);
 
-	st->addMember("rootNote", TypeInfo(Types::ID::Double));
-	st->addMember("noteNumber", Types::ID::Double);
-	st->addMember("loopRange", TypeInfo(loopRangeType));
-	st->addMember("velocity", Types::ID::Integer);
-	st->addMember("roundRobin", Types::ID::Integer);
+	st->addMember("rootNote", TypeInfo(Types::ID::Double),
+		"MIDI note at which the sample plays at its original pitch. A cleared sample has a root note of -1.");
+	st->addMember("noteNumber", Types::ID::Double,
+		"Requested MIDI pitch. The difference from `rootNote` determines the transposition in semitones.");
+	st->addMember("loopRange", TypeInfo(loopRangeType), "Loop start and exclusive end in samples.");
+	st->addMember("velocity", Types::ID::Integer, "MIDI velocity used to select a sample layer.");
+	st->addMember("roundRobin", Types::ID::Integer, "Round-robin group requested for sample selection. Defaults to 1.");
 	st->addMember("analysisData", TypeInfo(Types::ID::Pointer, true));
 	st->setDefaultValue("analysisData", InitialiserList::makeSingleList(VariableStorage(nullptr, 0)));
 	st->setVisibility("analysisData", NamespaceHandler::Visibility::Private);
-	st->addMember("data", TypeInfo(spanType));
+	st->addMember("data", TypeInfo(spanType), "Sample buffers indexed by channel, then by sample position.");
 
 	st->setDefaultValue("rootNote", InitialiserList::makeSingleList(VariableStorage(-1)));
 	st->setDefaultValue("noteNumber", InitialiserList::makeSingleList(VariableStorage(0)));
@@ -438,13 +448,14 @@ snex::jit::ComplexType::Ptr ExternalDataJIT::createComplexType(Compiler& c, cons
 
 	auto st = new StructType(NamespacedIdentifier(id));
 
-	st->addMember("dataType",		TypeInfo(Types::ID::Integer));
-	st->addMember("numSamples",		TypeInfo(Types::ID::Integer));
-	st->addMember("numChannels",	TypeInfo(Types::ID::Integer));
+	st->addMember("dataType", TypeInfo(Types::ID::Integer), "Identifies the kind of external resource attached.");
+	st->addMember("numSamples", TypeInfo(Types::ID::Integer), "Resource length, not the current audio block size.");
+	st->addMember("numChannels", TypeInfo(Types::ID::Integer), "Channel count of the resource, not the output bus.");
 	st->addMember("isXYZAudioData", TypeInfo(Types::ID::Integer));
-	st->addMember("data",			TypeInfo(Types::ID::Pointer, true));
-	st->addMember("obj",			TypeInfo(Types::ID::Pointer, true));
-	st->addMember("sampleRate",     TypeInfo(Types::ID::Double));
+	st->addMember("data", TypeInfo(Types::ID::Pointer, true), "Borrowed storage whose layout depends on `dataType`.");
+	st->addMember("obj", TypeInfo(Types::ID::Pointer, true), "Opaque handle to the backing resource.");
+	st->addMember("sampleRate", TypeInfo(Types::ID::Double),
+		"Source audio rate in Hz. It can differ from the processing rate in `PrepareSpecs`.");
 	
 	
 	st->setDefaultValue("dataType",		InitialiserList::makeSingleList(VariableStorage(0)));

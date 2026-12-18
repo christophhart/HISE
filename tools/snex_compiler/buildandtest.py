@@ -7,6 +7,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 
 
 COMPILER = Path(__file__).resolve().parent
@@ -54,6 +55,52 @@ def debug_build():
     if not project.exists():
         raise RuntimeError(f"Missing generated project: {project}. Resave snex_compiler.jucer in Projucer.")
     return command, executable
+
+
+def deploy_zed(executable, dry_run=False):
+    if sys.platform == "win32":
+        root = Path(os.environ["LOCALAPPDATA"]) / "Zed"
+    else:
+        root = Path.home() / "Library" / "Application Support" / "Zed"
+    extensions = root / "extensions"
+    if not (extensions / "installed" / "snex" / "extension.toml").is_file():
+        return
+
+    folder = extensions / "work" / "snex" / "bin"
+    target = folder / executable.name
+    print(f"Zed SNEX server: {target}", flush=True)
+    if dry_run:
+        return
+
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob(f"{target.name}.*.old"):
+        try:
+            old.unlink()
+        except PermissionError:
+            pass  # Still serving an earlier Zed session.
+
+    if target.is_file() and os.path.samestat(executable.stat(), target.stat()):
+        raise RuntimeError(f"Zed requires an independent executable, not a link: {target}")
+    if target.is_file() and (target.stat().st_mtime_ns, target.stat().st_size) == (
+            executable.stat().st_mtime_ns, executable.stat().st_size):
+        return
+
+    with tempfile.TemporaryDirectory(dir=folder) as temp:
+        staged = Path(temp) / executable.name
+        shutil.copy2(executable, staged)
+        try:
+            staged.replace(target)
+        except PermissionError:
+            if sys.platform != "win32" or not target.is_file():
+                raise
+            # Windows permits renaming a running image but not overwriting it.
+            previous = folder / f"{target.name}.{Path(temp).name}.old"
+            target.rename(previous)
+            try:
+                staged.replace(target)
+            except OSError:
+                previous.rename(target)
+                raise
 
 
 def find_example(name):
@@ -106,6 +153,10 @@ def main():
         if not args.dry_run and not executable.is_file():
             raise RuntimeError(f"Debug executable missing after build: {executable}")
         print(f"Debug executable: {executable}", flush=True)
+        try:
+            deploy_zed(executable, args.dry_run)
+        except OSError as error:
+            print(f"Warning: could not refresh the Zed SNEX server: {error}", file=sys.stderr)
         if example is None:
             return 0
         process = [str(executable), "process", f"--input:{example}", f"--backend:{args.backend or 'debug'}",

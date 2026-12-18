@@ -364,7 +364,8 @@ struct Diagnostics::Helpers
 				auto id = st->getMemberName(i);
 				if (id.toString().startsWithIgnoreCase(prefix) &&
 					st->getMemberVisibility(id) == NamespaceHandler::Visibility::Public)
-					symbols.add({ nullptr, st->getMemberTypeInfo(id), id.toString(), {}, false });
+					symbols.add({ nullptr, st->getMemberTypeInfo(id), id.toString(), {}, false,
+					              st->getMemberDescription(i) });
 			}
 		}
 

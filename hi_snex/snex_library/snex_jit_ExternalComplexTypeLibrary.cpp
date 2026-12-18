@@ -75,11 +75,12 @@ private:
 		{
 			auto dataType = cd.handler->registerComplexTypeOrReturnExisting(new SpanType(cd.tp[0].type, cd.tp[1].constant));
 
-			st->addMember("voiceIndex", TypeInfo(Types::ID::Pointer, true));
-			st->addMember("lastVoiceIndex", TypeInfo(Types::ID::Integer));
-			st->addMember("unused", TypeInfo(Types::ID::Integer));
+			st->addMember("voiceIndex", TypeInfo(Types::ID::Pointer, true),
+				"Host voice selector bound during preparation.");
+			st->addMember("lastVoiceIndex", TypeInfo(Types::ID::Integer), "Last selected voice index.");
+			st->addMember("unused", TypeInfo(Types::ID::Integer), "Reserved for native layout compatibility.");
 
-			st->addMember("data", TypeInfo(dataType));
+			st->addMember("data", TypeInfo(dataType), "Per-voice storage. Use `get()` for the active voice.");
 
 			st->setDefaultValue("voiceIndex", InitialiserList::makeSingleList(VariableStorage(nullptr, 0)));
 			st->setDefaultValue("lastVoiceIndex", InitialiserList::makeSingleList(VariableStorage(-1)));
@@ -527,8 +528,10 @@ snex::jit::ComplexType::Ptr ModValueJit::createComplexType(Compiler& c, const Id
 
 	auto st = CREATE_SNEX_STRUCT(ModValue);
 
-	ADD_SNEX_STRUCT_MEMBER(st, d, changed);
-	ADD_SNEX_STRUCT_MEMBER(st, d, modValue);
+	ADD_SNEX_DOCUMENTED_MEMBER(st, d, changed,
+		"Set when an update is pending. `getChangedValue()` consumes the update and clears this flag.");
+	ADD_SNEX_DOCUMENTED_MEMBER(st, d, modValue,
+		"Stored modulation value. Use `setModValue()` to also set the change flag.");
 
 	using k = FunctionData::DocItem::Key;
 	st->apiDescription = "Stores a modulation value and tracks whether a change is pending.";
@@ -646,10 +649,11 @@ snex::jit::ComplexType::Ptr OscProcessDataJit::createComplexType(Compiler& c, co
 	st->apiDescription = "Oscillator output buffer, current uptime and phase increment.";
 	auto blockType = c.getNamespaceHandler().getAliasType(NamespacedIdentifier("block")).getComplexType();
 
-	ADD_SNEX_STRUCT_COMPLEX(st, blockType, d, data);
+	st->addExternalComplexMember("data", blockType, d, d.data, "Output buffer for the current oscillator block.");
+	st->setVisibility("data", NamespaceHandler::Visibility::Public);
 
-	ADD_SNEX_STRUCT_MEMBER(st, d, uptime);
-	ADD_SNEX_STRUCT_MEMBER(st, d, delta);
+	ADD_SNEX_DOCUMENTED_MEMBER(st, d, uptime, "Accumulated oscillator position since the voice started.");
+	ADD_SNEX_DOCUMENTED_MEMBER(st, d, delta, "Amount added to `uptime` per sample, not per block.");
 
 	return st->finaliseAndReturn();
 }
@@ -782,7 +786,8 @@ struct ExternalDataTemplateBuilder: public TemplateClassBuilder
 			{
 				auto t = Helpers::getSubTypeFromTemplate(st, 0);
 
-				st->addMember("embeddedData", TypeInfo(Helpers::getSubTypeFromTemplate(st, 0), false, false));
+				st->addMember("embeddedData", TypeInfo(Helpers::getSubTypeFromTemplate(st, 0), false, false),
+					"Data stored directly in this instance rather than supplied by the host.");
 				st->setDefaultValue("embeddedData", t->makeDefaultInitialiserList());
 			}
 		});
@@ -873,11 +878,12 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 
 	pType->apiDescription = "In-place access to the audio channels and events of a processing block.";
 	pType->addMember("data", TypeInfo(Types::ID::Pointer, true), "the pointer to the channel values");
-	pType->addMember("events", TypeInfo(Types::ID::Pointer, true), "a list containing all events for the current block");
-	pType->addMember("numSamples", TypeInfo(Types::ID::Integer), "the number of samples to process");
-	pType->addMember("numEvents", TypeInfo(Types::ID::Integer), "the number of events in this block");
-	pType->addMember("numChannels", TypeInfo(Types::ID::Integer), "the number of channels to process");
-	pType->addMember("shouldReset", TypeInfo(Types::ID::Integer), "flag that checks if the processing should be reseted");
+	pType->addMember("events", TypeInfo(Types::ID::Pointer, true), "Event storage for this block only.");
+	pType->addMember("numSamples", TypeInfo(Types::ID::Integer), 
+		"Samples per channel in this callback. This can be less than `PrepareSpecs::blockSize`.");
+	pType->addMember("numEvents", TypeInfo(Types::ID::Integer), "Event count for this block, possibly zero.");
+	pType->addMember("numChannels", TypeInfo(Types::ID::Integer), "Channel count for this block.");
+	pType->addMember("shouldReset", TypeInfo(Types::ID::Integer), "Nonzero when processing state should be reset.");
 	pType->setVisibility("data", NamespaceHandler::Visibility::Private);
 
 	pType->setDefaultValue("data", InitialiserList::makeSingleList(0));
@@ -931,7 +937,8 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 
 	auto channelPtrType = new StructType(NamespacedIdentifier("ChannelPtr"));
 	channelPtrType->apiDescription = "Channel handle produced by iterating over a processing block.";
-	channelPtrType->addMember("ptr", TypeInfo(Types::ID::Pointer, true, false));
+	channelPtrType->addMember("ptr", TypeInfo(Types::ID::Pointer, true, false),
+		"Borrowed channel pointer valid for the current block.");
 	channelPtrType->finaliseAlignment();
 
 	ComplexType::Ptr owned = channelPtrType;
@@ -1173,13 +1180,13 @@ void InbuiltTypeLibraryBuilder::createFrameProcessor()
 		FrameType frameData;				 // sizeof(FrameData)
 		*/
 
-		fType->addMember("channels", TypeInfo(Types::ID::Pointer, true));
-		fType->addMember("frameLimit", TypeInfo(Types::ID::Integer));
-		fType->addMember("frameIndex", TypeInfo(Types::ID::Integer));
+		fType->addMember("channels", TypeInfo(Types::ID::Pointer, true), "Channel buffers backing this iterator.");
+		fType->addMember("frameLimit", TypeInfo(Types::ID::Integer), "Number of frames in this block.");
+		fType->addMember("frameIndex", TypeInfo(Types::ID::Integer), "Iterator position advanced by `next()`.");
 
 		auto frameDataType_ = new SpanType(TypeInfo(Types::ID::Float), numChannels);
 		auto frameType = TypeInfo(c.handler->registerComplexTypeOrReturnExisting(frameDataType_));
-		fType->addMember("frameData", frameType);
+		fType->addMember("frameData", frameType, "Current frame with one sample per channel.");
 
 		{
 			FunctionData beginF;

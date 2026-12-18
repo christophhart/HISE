@@ -84,7 +84,7 @@ void WrapBuilder::init(Compiler& c, int numChannels)
 	setInitialiseStructFunction([compiler, numChannels, objIndex, opaqueType_](const TemplateObject::ConstructData& cd, StructType* st)
 	{
 		auto pType = TemplateClassBuilder::Helpers::getSubTypeFromTemplate(st, objIndex);
-		st->addMember("obj", TypeInfo(pType, false, false));
+		st->addMember("obj", TypeInfo(pType, false, false), "Node instance managed by this wrapper.");
 
 		st->setInternalProperty(WrapIds::ObjectIndex, 0);
 
@@ -855,7 +855,7 @@ void WrapLibraryBuilder::createDefaultInitialiser(const TemplateObject::Construc
 	}
 #endif
 
-	st->addMember("initialiser", TypeInfo(ic, false, false));
+	st->addMember("initialiser", TypeInfo(ic, false, false), "Initialises the wrapped node.");
 	InitialiserList::Ptr di = new InitialiserList();
 	di->addChild(new InitialiserList::MemberPointer(st, "obj"));
 	st->setDefaultValue("initialiser", di);
@@ -884,7 +884,7 @@ Result WrapLibraryBuilder::registerTypes()
 
 			
 
-			st->addMember("initialiser", TypeInfo(dataHandlerClass));
+			st->addMember("initialiser", TypeInfo(dataHandlerClass), "Binds external data to the wrapped node.");
 
 			auto l = dataHandlerClass->makeDefaultInitialiserList();
 
@@ -1002,7 +1002,7 @@ Result WrapLibraryBuilder::registerTypes()
 			return;
 		}
 
-		st->addMember("p", cd.tp[0].type);
+		st->addMember("p", cd.tp[0].type, "Parameter that receives modulation updates.");
 	});
 
 	mod.addFunction(Callbacks::mod::checkModValue);
@@ -1075,7 +1075,7 @@ void WrapLibraryBuilder::registerCoreTemplates()
 	coreMidi.addInitFunction([](const TemplateObject::ConstructData& cd, StructType* st)
 		{
 			auto mv = cd.handler->getComplexType(NamespacedIdentifier("ModValue"));
-			st->addMember("v", TypeInfo(mv));
+			st->addMember("v", TypeInfo(mv), "Pending modulation value derived from MIDI events.");
 		});
 
 	coreMidi.addFunction([](StructType* st)

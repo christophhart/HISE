@@ -214,8 +214,8 @@ struct DiagnosticCompletionToken : public mcl::TokenCollection::Token
 		}
 		else
 		{
-			kind = symbol.node != nullptr && symbol.node->getParent() != nullptr &&
-				symbol.node->getParent()->category == Identifier("struct") ?
+			kind = symbol.node == nullptr || (symbol.node->getParent() != nullptr &&
+				symbol.node->getParent()->category == Identifier("struct")) ?
 				CompletionItemKind::Field : CompletionItemKind::Variable;
 			c = kind == CompletionItemKind::Field ? Colour(0xFF70FFE4) : Colour(0xFFFFC375);
 		}

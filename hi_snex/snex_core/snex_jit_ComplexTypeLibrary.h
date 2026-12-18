@@ -435,6 +435,10 @@ struct StructType : public ComplexType,
 	NamespaceHandler::Visibility getMemberVisibility(const Identifier& id) const;
 
 	Identifier getMemberName(int index) const;
+	String getMemberDescription(int index) const
+	{
+		return isPositiveAndBelow(index, memberData.size()) ? memberData[index]->comment : String();
+	}
 
 	void addJitCompiledMemberFunction(const FunctionData& f);
 
@@ -495,19 +499,25 @@ struct StructType : public ComplexType,
 
 	void addWrappedMemberMethod(const Identifier& memberId, FunctionData wrapperFunction);
 
-	template <class ObjectType, typename ArgumentType> void addExternalComplexMember(const Identifier& id, ComplexType::Ptr p, ObjectType& obj, ArgumentType& defaultValue)
+	template <class ObjectType, typename ArgumentType>
+	void addExternalComplexMember(const Identifier& id, ComplexType::Ptr p, ObjectType& obj,
+	                              ArgumentType& defaultValue, const String& comment = {})
 	{
 		auto nm = new Member();
 		nm->id = id;
 		nm->typeInfo = TypeInfo(p);
 		nm->offset = reinterpret_cast<uint64>(&defaultValue) - reinterpret_cast<uint64>(&obj);
  		nm->defaultList = p->makeDefaultInitialiserList();
+		nm->comment = comment;
 
 		memberData.add(nm);
 		isExternalDefinition = true;
 	}
 
-	template <class ObjectType, typename ArgumentType> void addExternalMember(const Identifier& id, ObjectType& obj, ArgumentType& defaultValue, NamespaceHandler::Visibility v = NamespaceHandler::Visibility::Public)
+	template <class ObjectType, typename ArgumentType>
+	void addExternalMember(const Identifier& id, ObjectType& obj, ArgumentType& defaultValue,
+	                       NamespaceHandler::Visibility v = NamespaceHandler::Visibility::Public,
+	                       const String& comment = {})
 	{
 		auto type = Types::Helpers::getTypeFromTypeId<ArgumentType>();
 		auto nm = new Member();
@@ -521,6 +531,7 @@ struct StructType : public ComplexType,
 			nm->defaultList = InitialiserList::makeSingleList(VariableStorage(nullptr));
 
 		nm->visibility = v;
+		nm->comment = comment;
 
 		memberData.add(nm);
 		isExternalDefinition = true;
@@ -783,6 +794,8 @@ private:
 
 #define CREATE_SNEX_STRUCT(x) new StructType(NamespacedIdentifier(#x));
 #define ADD_SNEX_STRUCT_MEMBER(structType, object, member) structType->addExternalMember(#member, object, object.member);
+#define ADD_SNEX_DOCUMENTED_MEMBER(st, obj, member, description) \
+	st->addExternalMember(#member, obj, obj.member, NamespaceHandler::Visibility::Public, description)
 #define ADD_SNEX_PRIVATE_MEMBER(structType, object, member) structType->addExternalMember(#member, object, object.member, NamespaceHandler::Visibility::Private);
 #define ADD_SNEX_STRUCT_COMPLEX(structType, typePtr, object, member) structType->addExternalComplexMember(#member, typePtr, object, object.member);
 

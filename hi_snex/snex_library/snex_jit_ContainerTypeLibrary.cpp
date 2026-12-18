@@ -94,7 +94,7 @@ ContainerNodeBuilder::ContainerNodeBuilder(Compiler& c, const Identifier& id, in
 			*cd.r = Result::fail(s);
 		}
 
-		st->addMember("parameters", TypeInfo(pType, false, false));
+		st->addMember("parameters", TypeInfo(pType, false, false), "Parameter connections for the child nodes.");
 	});
 
 	addInitFunction(TemplateClassBuilder::VariadicHelpers::initVariadicMembers<1>);
