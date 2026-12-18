@@ -74,6 +74,8 @@ struct AudioCallbackSimulator : public ProcessorBase,
 {
 	struct ParameterEvent
 	{
+		String id;
+		int eventIndex = -1;
 		int parameterIndex = -1;
 		int timestamp = 0;
 		double value = 0;
@@ -97,13 +99,13 @@ struct AudioCallbackSimulator : public ProcessorBase,
 		{}
 
 		static ValidatedJSON createHiseEventsScheme();
-		static ValidatedJSON createParameterEventsScheme();
+		static ValidatedJSON createParameterEventsScheme(const String& exampleId);
 		static Result appendEvents(const ValidatedJSON& list, Array<Event>& events);
 
 		ParameterEvent parameter;
 		HiseEvent hiseEvent;
 
-		bool isParameterEvent() const { return this->parameter.parameterIndex != -1;}
+		bool isParameterEvent() const { return parameter.id.isNotEmpty(); }
 		int getTimestamp() const { return isParameterEvent() ? this->parameter.timestamp : this->hiseEvent.getTimeStamp(); }
 	};
 
@@ -117,7 +119,7 @@ struct AudioCallbackSimulator : public ProcessorBase,
 	void forEachBlock(int requestedSize, const std::function<void(ProcessDataDyn&)>& audioCallback);
 	void setSeed(int64 seed) { random.setSeed(seed); }
 	double getUptime() const { return (double)processPosition / sampleRate; }
-	bool validateParameters(int numParameters);
+	bool resolveParameters(const scriptnode::ParameterDataList& parameters);
 
 	var createResult(double oversampleFactor, bool includeAudio) const;
 	void writeOutputSignal(const File& outputFile, bool jsonOutput, double overSampleFactor);
@@ -221,7 +223,8 @@ struct StockJavascriptRuntimeCallable : public ProcessorBase,
 {
 	static constexpr int ApiVersion = 3;
 
-	StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_, std::map<int, String> names);
+	StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_,
+	                               std::map<int, String> names, const var& definitions);
 	~StockJavascriptRuntimeCallable() {
 		logTestReport();
 	}
@@ -233,7 +236,7 @@ struct StockJavascriptRuntimeCallable : public ProcessorBase,
 	void notifyFinished(double oversampleFactor, bool debugCallsEnabled);
 	String getMessagePrefix() const override;
 
-	static Array<ValidatedJSON> registerMetadataScheme(bool monoExample = false);
+	static Array<ValidatedJSON> registerMetadataScheme(bool monoExample = false, const String& exampleId = "Gain");
 	static Array<ValidatedJSON> registerJavascriptApi(StockJavascriptRuntimeCallable* runtime = nullptr);
 
 	void parseTestData();
@@ -319,6 +322,7 @@ struct CommandLineCodeBuilder: public ProcessorBase
 	void setBody(CallbackId id, const String& code);
 	void setDisableBody(CallbackId id);
 	void setWrapNodeTemplate(bool shouldWrap);
+	void setVerbose(bool enabled) { verbose = enabled; }
 
 	SnexCallableObjectBase::CreateData makeCreateData();
 	std::unique_ptr<SnexSession::CodeProvider> makeCodeProvider();
@@ -331,6 +335,7 @@ private:
 	static String getPrototype(CallbackId id);
 
 	std::map<CallbackId, String> comments;
+	bool verbose = false;
 	bool wrapNodeTemplate = false;
 	std::map<CallbackId, String> functionBodies;
 	UriLocation::WithExpression url;

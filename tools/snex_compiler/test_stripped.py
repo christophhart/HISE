@@ -56,7 +56,12 @@ def check_stripped(executable):
                            "Read both channels at one position", "Optimized implementation using ",
                            "Fill the block with a linear ramp", "Include both endpoints of the fade",
                            "Steps are multiples of", "Convert bipolar audio to unipolar modulation",
-                           "Round to the nearest integer using float precision"):
+                           "Round to the nearest integer using float precision", "Use a wrapped integer index",
+                           "Only present when `IndexType`", "Use four neighbouring samples for cubic Hermite",
+                           "Radians in half a cycle", "Channel count configured at compile time",
+                           "One borrowed sample block per configured channel", "Bind a reference to a host callback",
+                           "The host supplies this opaque table", "Iterating over a processing block yields",
+                           "Use this range when a parameter already receives normalised values"):
                 for encoding in ("ascii", "utf-16le"):
                     self.assertTrue(marker.encode(encoding) not in image, marker)
 
@@ -84,6 +89,30 @@ void process(ProcessDataDyn& data)
         while (frame.next())
             frame[1] = frame[0];
     }
+}
+using Phase = index::normalised<float, index::wrapped<0>>;
+float readTable(block& table, float phase)
+{
+    if (table.size() == 0)
+        return 0.0f;
+    index::lerp<Phase> i;
+    i = phase;
+    return table[i];
+}
+int loopLength()
+{
+    index::unscaled<double, index::looped<8>> i;
+    i.setLoopRange(2, 6);
+    return i.length;
+}
+double cycle(double phase)
+{
+    return ranges::Identity::to0To1(phase) * 2.0 * Math.PI;
+}
+void sendCount(ExternalFunction& target, ExternalFunctionMap& callbacks)
+{
+    target.init(callbacks, 0);
+    target.ping(NumChannels);
 }
 double mapControl(double value)
 {

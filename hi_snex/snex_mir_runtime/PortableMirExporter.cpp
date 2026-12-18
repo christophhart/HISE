@@ -40,7 +40,8 @@ using namespace hise;
 Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject& object, const String& source,
                                   const StringArray& optimizations, const StringArray& includedLibraries,
                                   int numChannels, MemoryBlock& artifact,
-                                  const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables)
+                                  const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables,
+                                  const var& preprocessors)
 {
 	const auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection());
 	if (collection == nullptr || !collection->portabilityAudited)
@@ -106,6 +107,8 @@ Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject&
 			return result;
 		metadata.mirBinaryVersion = 0;
 		metadata.sourceHash = PortableMirArtifact::hashSource(source);
+		if (!preprocessors.isVoid())
+			metadata.preprocessors = preprocessors;
 		metadata.optimizations = optimizations;
 		metadata.includedLibraries = includedLibraries;
 		metadata.numChannels = (uint32)numChannels;

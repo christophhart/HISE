@@ -37,6 +37,7 @@ SnexSession::SnexSession(const CreateData& cd, std::unique_ptr<CodeProvider> sou
 	jassert(cd.getProcessorId().isNotEmpty());
 	jassert(cd.numChannels > 0);
 
+	scope.setPreprocessorDefinitions(cd.preprocessors);
 	scope.setUriClasses(&errorProvider, this, getBaseLocation());
 
 	auto transformers = ScriptnodeCallbacks::createCodeTransformers(cd);

@@ -143,6 +143,95 @@ struct PortableMirArtifact::Helpers
 		return true;
 	}
 
+	static bool validDefinitions(const var& definitions)
+	{
+		auto* object = definitions.getDynamicObject();
+		if (object == nullptr || (size_t)object->getProperties().size() > maxListEntries)
+			return false;
+
+		for (const auto& item : object->getProperties())
+		{
+			const auto& v = item.value;
+			if (!(v.isInt() || v.isInt64() || (v.isDouble() && std::isfinite((double)v))))
+				return false;
+			const auto& name = item.name.toString();
+			if (name.isEmpty() || name.length() > (int)maxStringBytes || CharacterFunctions::isDigit(name[0]) ||
+			    !name.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"))
+				return false;
+		}
+		return true;
+	}
+
+	// The JUCE object marker dispatches to arbitrary registered stream creators. Check the flat numeric
+	// wire format first, including each scalar tag, before passing the bounded record to readFromStream.
+	static var readDefinitions(InputStream& input, size_t limit)
+	{
+		if (limit < 8)
+			return {};
+
+		uint8_t prefix[5] = {};
+		if (input.read(prefix, 1) != 1 || prefix[0] == 0 || prefix[0] > 4 ||
+		    input.read(prefix + 1, prefix[0]) != prefix[0])
+			return {};
+
+		const int prefixBytes = 1 + prefix[0];
+		MemoryInputStream lengthStream(prefix, prefixBytes, false);
+		// In this JUCE fork the compressed object length excludes the outer var tag.
+		const int length = lengthStream.readCompressedInt();
+		if (length < 5 || (size_t)length + prefixBytes + 1 > limit)
+			return {};
+
+		MemoryBlock record((size_t)length + prefixBytes + 1);
+		auto* bytes = static_cast<uint8_t*>(record.getData());
+		std::memcpy(bytes, prefix, prefixBytes);
+		if (input.read(bytes + prefixBytes, length + 1) != length + 1)
+			return {};
+
+		// Markers from juce_Variant.cpp in the JUCE fork used by format version 6.
+		enum : uint8_t { intTag = 1, doubleTag = 4, int64Tag = 6, objectTag = 10 };
+		Reader r(bytes + prefixBytes, length + 1);
+		uint8_t tags[2];
+		uint32_t count = 0;
+		if (!r.read(tags, 2) || tags[0] != objectTag || tags[1] != DynamicObject::getStreamMarker() ||
+		    !r.readU32(count) || count > maxListEntries)
+			return {};
+
+		for (uint32_t i = 0; i < count; ++i)
+		{
+			const auto start = r.offset;
+			while (r.offset < r.size && r.data[r.offset] != 0)
+			{
+				if (r.data[r.offset] > 127 || r.offset - start >= maxStringBytes)
+					return {};
+				++r.offset;
+			}
+			if (r.offset == start || r.offset == r.size)
+				return {};
+			++r.offset;
+
+			// Numeric vars use a one-byte compressed length, then int, double or int64.
+			uint8_t scalar[3];
+			if (!r.read(scalar, 3) || scalar[0] != 1 ||
+			    !((scalar[1] == 5 && scalar[2] == intTag) ||
+			      (scalar[1] == 9 && (scalar[2] == doubleTag || scalar[2] == int64Tag))))
+				return {};
+			const size_t width = scalar[1] - 1;
+			if (width > r.size - r.offset)
+				return {};
+			r.offset += width;
+		}
+		if (r.offset != r.size)
+			return {};
+
+		ObjectWithJSONConverter::registerStreamCreatorStatic<DynamicObject>();
+		MemoryInputStream stream(record, false);
+		auto definitions = var::readFromStream(stream);
+		if (!stream.isExhausted() || !validDefinitions(definitions) ||
+		    (uint32_t)definitions.getDynamicObject()->getProperties().size() != count)
+			return {};
+		return definitions;
+	}
+
 	static Result encodeMetadata(const PortableMirArtifact::Metadata& m, MemoryBlock& encoded)
 	{
 		if (!validHash(m.sourceHash) || m.numChannels == 0 || m.pointerSize == 0)
@@ -153,6 +242,9 @@ struct PortableMirArtifact::Helpers
 
 		MemoryOutputStream out;
 
+		if (!validDefinitions(m.preprocessors))
+			return Result::fail("Invalid SNOB preprocessor definitions");
+		m.preprocessors.writeToStream(out);
 		m.nodeProperties.write(out);
 		out.writeInt((int)m.numChannels);
 		out.writeInt((int)m.abiVersion);
@@ -195,11 +287,12 @@ struct PortableMirArtifact::Helpers
 	{
 		MemoryInputStream mis(data_, size_, false);
 		
-		if (!m.nodeProperties.read(mis))
+		m.preprocessors = readDefinitions(mis, size_);
+		if (m.preprocessors.isVoid() || !m.nodeProperties.read(mis))
 			return false;
 
 		auto data = (uint8*)mis.getData() + mis.getPosition();
-		auto size = mis.getNumBytesRemaining();
+		const auto size = (size_t)mis.getNumBytesRemaining();
 
 		Reader r(data, size);
 		if (!r.readU32(m.numChannels) || !r.readU32(m.abiVersion) || !r.readU32(m.mirBinaryVersion) ||
@@ -254,6 +347,33 @@ struct PortableMirArtifact::Helpers
 	static constexpr size_t prefixSize = 4 + 2 + 2 + 4 + 4 + 4 + 32;
 	static constexpr size_t maxStringBytes = 4096;
 	static constexpr size_t maxListEntries = 4096;
+
+	struct Header
+	{
+		uint32_t metadataSize = 0, compressedSize = 0, payloadSize = 0;
+		uint8_t storedHash[32];
+
+		Result read(InputStream& stream)
+		{
+			uint8_t prefix[prefixSize];
+			if (stream.read(prefix, (int)prefixSize) != (int)prefixSize)
+				return Result::fail("Truncated SNOB header");
+			Reader reader(prefix, prefixSize);
+			uint8_t foundMagic[4];
+			uint16_t version = 0, reserved = 0;
+			if (!reader.read(foundMagic, 4) || std::memcmp(foundMagic, magic, 4) != 0 ||
+			    !reader.readU16(version) || !reader.readU16(reserved) || !reader.readU32(metadataSize) ||
+			    !reader.readU32(compressedSize) || !reader.readU32(payloadSize) || !reader.read(storedHash, 32))
+				return Result::fail("Invalid SNOB header");
+			if (version != FormatVersion || reserved != 0)
+				return Result::fail("Unsupported SNOB version or header flags");
+			if (metadataSize > maxMetadataBytes || compressedSize == 0 || compressedSize > maxCompressedBytes ||
+			    payloadSize == 0 || payloadSize > PortableAst::maxBytes ||
+			    (int64)metadataSize + compressedSize != stream.getNumBytesRemaining())
+				return Result::fail("Invalid SNOB payload lengths");
+			return Result::ok();
+		}
+	};
 };
 
 Result PortableMirArtifact::readStream(InputStream& stream, MemoryBlock& artifact)
@@ -332,24 +452,11 @@ Result PortableMirArtifact::write(const Metadata& metadata, const MemoryBlock& p
 
 Result PortableMirArtifact::read(const MemoryBlock& input, Metadata& metadata, MemoryBlock& payload)
 {
-	if (input.getSize() < Helpers::prefixSize)
-		return Result::fail("Truncated SNOB header");
-
-	Helpers::Reader reader(input.getData(), input.getSize());
-	uint8_t foundMagic[4], storedHash[32];
-	uint16_t version = 0, reserved = 0;
-	uint32_t metadataSize = 0, compressedSize = 0, payloadSize = 0;
-	if (!reader.read(foundMagic, sizeof(foundMagic)) ||
-	    std::memcmp(foundMagic, Helpers::magic, sizeof(Helpers::magic)) != 0 || !reader.readU16(version) ||
-	    !reader.readU16(reserved) || !reader.readU32(metadataSize) || !reader.readU32(compressedSize) ||
-	    !reader.readU32(payloadSize) || !reader.read(storedHash, sizeof(storedHash)))
-		return Result::fail("Invalid SNOB header");
-	if (version != FormatVersion || reserved != 0)
-		return Result::fail("Unsupported SNOB version or header flags");
-	if (metadataSize > maxMetadataBytes || compressedSize == 0 || compressedSize > maxCompressedBytes ||
-	    payloadSize == 0 || payloadSize > PortableAst::maxBytes ||
-	    (size_t)metadataSize + compressedSize != input.getSize() - Helpers::prefixSize)
-		return Result::fail("Invalid SNOB payload lengths");
+	MemoryInputStream stream(input, false);
+	Helpers::Header header;
+	if (auto result = header.read(stream); result.failed())
+		return result;
+	const auto& [metadataSize, compressedSize, payloadSize, storedHash] = header;
 
 	const auto* bytes = static_cast<const uint8_t*>(input.getData()) + Helpers::prefixSize;
 	const auto actualHash = SHA256(bytes, (size_t)metadataSize + compressedSize).getRawData();
@@ -370,10 +477,38 @@ Result PortableMirArtifact::read(const MemoryBlock& input, Metadata& metadata, M
 	if (ZSTD_isError(decompressed) || decompressed != payloadSize)
 		return Result::fail("Cannot decompress SNOB lowering payload");
 
-	decoded.formatVersion = version;
+	decoded.formatVersion = FormatVersion;
 	metadata = std::move(decoded);
 	payload = std::move(decodedPayload);
 	return Result::ok();
+}
+
+var PortableMirArtifact::getPreprocessors(InputStream& input)
+{
+	Helpers::Header header;
+	if (header.read(input).failed())
+		return {};
+	return Helpers::readDefinitions(input, header.metadataSize);
+}
+
+var PortableMirArtifact::getPreprocessors(const MemoryBlock& input)
+{
+	MemoryInputStream stream(input, false);
+	return getPreprocessors(stream);
+}
+
+bool PortableMirArtifact::matchesPreprocessor(InputStream& input, const Identifier& id, const var& value)
+{
+	if (!(value.isInt() || value.isInt64() || value.isDouble()))
+		return false;
+	const auto definitions = getPreprocessors(input);
+	return definitions.hasProperty(id) && definitions[id] == value;
+}
+
+bool PortableMirArtifact::matchesPreprocessor(const MemoryBlock& input, const Identifier& id, const var& value)
+{
+	MemoryInputStream stream(input, false);
+	return matchesPreprocessor(stream, id, value);
 }
 
 var PortableMirArtifact::Metadata::toJSON() const
@@ -394,6 +529,7 @@ var PortableMirArtifact::Metadata::toJSON() const
 
 	DynamicObject::Ptr obj = new DynamicObject();
 
+	obj->setProperty("preprocessors", preprocessors);
 	obj->setProperty("hash", sourceHash);
 	obj->setProperty("numChannels", numChannels);
 	obj->setProperty("abiVersion", abiVersion);

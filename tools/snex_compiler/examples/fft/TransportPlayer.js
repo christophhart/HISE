@@ -8,19 +8,19 @@ for (var i = 0; i < 1024; ++i) {
 }
 var ExternalData = [{ DataType: "AudioFile", index: 0, sampleRate: 48000, data: [left, right] }];
 var ParameterEvents = [
-    { Index: 1, Timestamp: 0, Value: 0.5 },
-    { Index: 1, Timestamp: 173, Value: 1 },
-    { Index: 0, Timestamp: 173, Value: 413 / 1024 },
-    { Index: 2, Timestamp: 501, Value: 1 },
-    { Index: 1, Timestamp: 501, Value: 2 },
-    { Index: 0, Timestamp: 501, Value: 967 / 1024 },
-    { Index: 1, Timestamp: 865, Value: -1 },
-    { Index: 0, Timestamp: 865, Value: 91 / 1024 },
-    { Index: 1, Timestamp: 1221, Value: 0 },
-    { Index: 0, Timestamp: 1221, Value: 277 / 1024 },
-    { Index: 1, Timestamp: 1581, Value: 1 },
-    { Index: 2, Timestamp: 1581, Value: 0 },
-    { Index: 0, Timestamp: 1581, Value: 759 / 1024 }
+    { ID: "InputHop", Timestamp: 0, Value: 0.5 },
+    { ID: "InputHop", Timestamp: 173, Value: 1 },
+    { ID: "Position", Timestamp: 173, Value: 413 / 1024 },
+    { ID: "Loop", Timestamp: 501, Value: 1 },
+    { ID: "InputHop", Timestamp: 501, Value: 2 },
+    { ID: "Position", Timestamp: 501, Value: 967 / 1024 },
+    { ID: "InputHop", Timestamp: 865, Value: -1 },
+    { ID: "Position", Timestamp: 865, Value: 91 / 1024 },
+    { ID: "InputHop", Timestamp: 1221, Value: 0 },
+    { ID: "Position", Timestamp: 1221, Value: 277 / 1024 },
+    { ID: "InputHop", Timestamp: 1581, Value: 1 },
+    { ID: "Loop", Timestamp: 1581, Value: 0 },
+    { ID: "Position", Timestamp: 1581, Value: 759 / 1024 }
 ];
 var HiseEvents = [{ Type: "NoteOn", Number: 60, Value: 100, Timestamp: 339 }];
 var TestSignal = { sampleRate: 48000, data: [Signal.silence(1910), Signal.silence(1910)] };

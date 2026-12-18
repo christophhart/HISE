@@ -50,6 +50,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		Compile,
 		Process,
 		Run,
+		Launch,
 		Debug,
 		Lsp,
 		numActions
@@ -81,6 +82,11 @@ struct CommandLineRunner : public UriErrorLogger,
 		WorkingDirectory,
 		RuntimeJavascript,
 		ChannelCount,
+		Verbose,
+		Preprocessor,
+		Metadata,
+		Config,
+		ListConfigs,
 		numOptions
 	};
 
@@ -109,6 +115,14 @@ struct CommandLineRunner : public UriErrorLogger,
 
 		OptionData withCondition(bool condition, const String& customArgs, const String& customDescription) const;
 
+		OptionData withDefinedMeansTrue() const
+		{
+			auto copy = *this;
+			copy.definedMeansTrue = true;
+			return copy;
+		}
+
+		bool definedMeansTrue = false;
 		Options o;
 		String name;
 		String args;
@@ -138,6 +152,7 @@ private:
 	int printVersion();
 	int printHelp();
 	int compile();
+	int launch();
 	int performRun();
 	int performProcess();
 	int validate();
@@ -163,6 +178,10 @@ private:
 	DynamicObject::Ptr output;
 	std::vector<UriError> messages;
 
+	var preprocessors { new DynamicObject() };
+	var metadataDefinitions { new DynamicObject() };
+	var javascriptDefinitions() const;
+	StringArray launchOverrides;
 	ModeData selectedMode;
 	std::map<Options, String> options;
 	PolyHandler polyHandler;

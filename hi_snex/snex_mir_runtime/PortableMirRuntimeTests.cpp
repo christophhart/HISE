@@ -227,6 +227,38 @@ public:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
+		/** Setup: Two numeric definitions and a portable program.
+		 *  Scenario: Inspect the prefix, then damage the payload and inspect again.
+		 *  Expected: Inspection never consumes the payload. Only the full read checks its digest.
+		 */
+		{
+			auto variant = header;
+			variant.preprocessors = new DynamicObject();
+			variant.preprocessors.getDynamicObject()->setProperty("QUALITY", 2);
+			variant.preprocessors.getDynamicObject()->setProperty("GAIN", 0.25);
+			MemoryBlock bytes;
+			if (auto written = PortableMirArtifact::write(variant, payload, bytes); written.failed())
+			{
+				expect(false, written.getErrorMessage());
+				return;
+			}
+			MemoryInputStream stream(bytes, false);
+			expect(PortableMirArtifact::matchesPreprocessor(stream, "QUALITY", 2));
+			MemoryOutputStream definitions;
+			variant.preprocessors.writeToStream(definitions);
+			expectEquals(stream.getPosition(), (int64)(52 + definitions.getDataSize()));
+			expect(!PortableMirArtifact::matchesPreprocessor(bytes, "MISSING", 0));
+			expect(!PortableMirArtifact::matchesPreprocessor(bytes, "QUALITY", 1));
+			static_cast<uint8_t*>(bytes.getData())[bytes.getSize() - 1] ^= 1;
+			expect(PortableMirArtifact::matchesPreprocessor(bytes, "GAIN", 0.25));
+			PortableMirArtifact::Metadata decoded;
+			MemoryBlock program;
+			expect(PortableMirArtifact::read(bytes, decoded, program).failed());
+			static_cast<uint8_t*>(bytes.getData())[52] = 0xff;
+			expect(PortableMirArtifact::getPreprocessors(bytes).isVoid());
+			bytes.setSize(10);
+			expect(PortableMirArtifact::getPreprocessors(bytes).isVoid());
+		}
 		auto truncated = payload;
 
 		truncated.setSize(truncated.getSize() - 1);

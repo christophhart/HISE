@@ -43,6 +43,7 @@
 #include "snex_ApiExport.cpp"
 #include "snex_TestSignalGenerator.cpp"
 #include "snex_CommandLineHelpers.cpp"
+#include "snex_LaunchConfiguration.cpp"
 #include "snex_CommandLineRunner.cpp"
 
 using namespace juce;
@@ -83,7 +84,7 @@ int main(int argc, char* argv[])
 
 	tokens.trim();
 	tokens.removeEmptyStrings();
-	tokens.removeDuplicates(true);
+	// Keep repeated -D and -M arguments for duplicate and case-sensitive name checks.
 
 	auto actions = std::make_unique<snex::cli::CommandLineRunner>();
 	

@@ -66,8 +66,17 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::WrapNodeClass] = ArgMode::Optional;
 		d.options[Options::Polyphonic] = ArgMode::Optional;
 		break;
+	case Action::Launch:
+		d.modeName = "launch";
+		d.modeDescription = "Run a named CommandLineConfig from Javascript, optionally overriding target options";
+		d.options[Options::InputFile] = ArgMode::Required;
+		d.options[Options::Config] = ArgMode::Optional;
+		d.options[Options::ListConfigs] = ArgMode::Optional;
+		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
+		break;
 	case Action::Compile:
 		d.modeName = "compile";
+		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
 		d.modeDescription = "Compiles a .snex file to a .snob file";
 		d.options[Options::InputFile] = ArgMode::Required;
 		d.options[Options::OutputFile] = ArgMode::Optional;
@@ -85,6 +94,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::WrapNodeClass] = ArgMode::Optional;
 		d.options[Options::ChannelCount] = ArgMode::Optional;
 		d.options[Options::Parameters] = ArgMode::Optional;
+		d.options[Options::Verbose] = ArgMode::Optional;
 		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
 		break;
 	case Action::Run:
@@ -117,6 +127,12 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		break;
 	}
 
+	if (a == Action::Compile || a == Action::Run || a == Action::Process || a == Action::Launch)
+	{
+		d.options[Options::Preprocessor] = ArgMode::Optional;
+		d.options[Options::Metadata] = ArgMode::Optional;
+	}
+
 	d.options[Options::Agent] = ArgMode::Optional;
 	d.options[Options::WorkingDirectory] = ArgMode::Optional;
 
@@ -147,7 +163,7 @@ CommandLineRunner::OptionData CommandLineRunner::OptionData::withCondition(bool 
 		{
 			if (customArgs.containsChar(':'))
 			{
-				copy.name = customArgs.upToFirstOccurrenceOf(":", false, false);
+				copy.name = customArgs.upToFirstOccurrenceOf(":", true, false);
 				copy.args = customArgs.fromFirstOccurrenceOf(":", false, false);
 			}
 			else
@@ -167,10 +183,25 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 {
 	switch (o)
 	{
+	case Options::Config:
+		return { o, "--config:{name}", "Name in CommandLineConfig (default: default)" };
+	case Options::ListConfigs:
+		return OptionData(o, "--list-configs", "Print CommandLineConfig as JSON without running it")
+			.withDefinedMeansTrue();
+	case Options::Verbose:
+		return OptionData(o, "--verbose", "Include explanatory comments in generated SNEX and Javascript")
+			.withDefinedMeansTrue();
+	case Options::Preprocessor:
+	case Options::Metadata:
+	{
+		auto data = o == Options::Preprocessor
+			? OptionData(o, "-D", "Numeric SNEX and Javascript definition (repeatable, default value 1)")
+			: OptionData(o, "-M", "Javascript-only number or string (repeatable, default value 1)");
+		data.args = "NAME[=value]";
+		return data;
+	}
 	case Options::Backend:
-		return { o, 
-			"--backend:{cpp|snob|jit|debug}", 
-			"The selected backend for the operation. Options are: `cpp|snob|jit|debug`." };
+		return { o, "--backend:{cpp|snob|jit|debug|interpreter}", "Select a backend. interpreter aliases debug." };
 	case Options::Function:
 		return { o, 
 			"--function:{functionId}", 
@@ -221,44 +252,39 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 	case Options::Seed:
 		return { o, "--seed:{integer}", "Seed for fruity-loops block sizes (default 1)." };
 	case Options::RuntimeJavascript:
-		return OptionData(o, 
-			"--js:{filePath}", 
-			"The absolute or relative file path to the Javascript metadata file. If optional and ommitted,\n"
-			"    then it will be derived from the input file (`sibling.js`).")
-				.withCondition(a == Action::Create, "--js",
-					"Also writes a metadata file as sibling next to the .snex output file containing a basic test setup")
-				.withCondition(a == Action::Help, "--js",
-					"Print the metadata scheme description for the .js file");
+		if (a == Action::Create || a == Action::Help)
+			return OptionData(o, "--js", a == Action::Create ? "Write sibling Javascript test metadata"
+			                                                  : "Print the Javascript metadata schema")
+				.withDefinedMeansTrue();
+		return { o, "--js:{filePath}", "Javascript metadata file (default: sibling.js)" };
 	case Options::Oversampling:
 		return { o, 
 			"--oversample:{1|2|4|8|16}", 
 			"adds an oversampling stage before processing the signal. The output is then downsampled again for comparability"};
 	case Options::Polyphonic:
-		return { o, 
-			"--poly", 
-			"Enables polyphonic processing." };
+		return OptionData(o, "--poly", "Enables polyphonic processing.").withDefinedMeansTrue();
 	case Options::WrapNodeClass:
 		return OptionData(o, 
 			"--wrap-node", 
 			"Wraps a voice-templated node class definition into callable root functions.")
 			.withCondition(a == Action::Create, {}, 
-				"Creates a voice templated class `template int NV fileName {}` with all callbacks for\n"
-				"    polyphonic class instantiation.");
+				"Creates a voice templated class with callbacks for polyphonic instantiation.")
+			.withDefinedMeansTrue();
 	case Options::DumpMir:
-		return { o, "--dump-mir", "Prints the MIR text regenerated from the compiled .snob artifact." };
+		return OptionData(o, "--dump-mir", "Print regenerated MIR text.").withDefinedMeansTrue();
 	case Options::DumpAst:
-		return { o, "--dump-ast", "Prints the lowered AST stored in the compiled .snob artifact as XML." };
+		return OptionData(o, "--dump-ast", "Print the lowered AST as XML.").withDefinedMeansTrue();
 	case Options::Trace:
 		return { o, "--trace:{filePath}", "Write host and DSP chunk timings in microseconds to CSV. Implies --profile." };
 	case Options::Profile:
-		return { o, "--profile", "Enables profiling of the function call / process callback including\n"
-			"    average & max runtime durations." };
+		return OptionData(o, "--profile", "Profile average and maximum function or process callback durations.")
+			.withDefinedMeansTrue();
 	case Options::Parameters:
 		return { o, "--parameters:{id1:value1,id1:value2}", "a comma-separated list of parameters. Will be used for the metadata generation & callback definition." };
 	case Options::WorkingDirectory:
 		return { o, "--cwd:{path}", "Changes the working directory. Absolute paths are consumed as is, relative paths are constructed from the current CWD." };
 	case Options::Agent:
-		return { o, "--agent", "Enables JSON formatting of the output. Use this in agentic coding workflows." };
+		return OptionData(o, "--agent", "Enable JSON output.").withDefinedMeansTrue();
 	}
 
 	return { o, "--unimpl:{args}", "soon..." };
@@ -428,6 +454,8 @@ int CommandLineRunner::printHelp()
 		msg << description << nl << nl;
 		msg << "// Built-in Javascript API (provided by snex_compiler, not configuration)" << nl;
 		msg << "// Signal inputs accept VariantBuffers or numeric Javascript arrays." << nl;
+		msg << "// Preprocessors.NAME contains -D numeric and -M metadata-only definitions." << nl;
+		msg << "// Optional launch settings: var CommandLineConfig = { \"default\": { mode: \"process\" } };" << nl;
 
 		for (auto api : StockJavascriptRuntimeCallable::registerJavascriptApi())
 			msg << api.toHelpString() << nl;
@@ -486,6 +514,7 @@ int CommandLineRunner::printHelp()
 				option->setProperty("args", h.args);
 				option->setProperty("description", h.description);
 				option->setProperty("required", o.second == ArgMode::Required);
+				option->setProperty("definedMeansTrue", h.definedMeansTrue);
 
 				optionList.add(option.get());
 			}
@@ -527,7 +556,7 @@ int CommandLineRunner::printHelp()
 				{
 					auto args = getHelp(o.first).args.removeCharacters("{}");
 
-					msg << getHelp(o.first).name << ":" << args << " ";
+					msg << getHelp(o.first).name << args << " ";
 				}
 			}
 			
@@ -826,7 +855,7 @@ int CommandLineRunner::performProcess()
 
 		scriptnode::ParameterDataList parameters;
 		node.getWrappedObject().createParameters(parameters);
-		if (!cb->validateParameters(parameters.size()))
+		if (!cb->resolveParameters(parameters))
 			return 1;
 
 		if (isDebugBackend())
@@ -943,7 +972,7 @@ int CommandLineRunner::performProcess()
 			if (e.isParameterEvent())
 			{
 				parameters[e.parameter.parameterIndex].callback.call(e.parameter.value);
-				jsEngine->callListener("onParameterChange", { e.parameter.parameterIndex, e.parameter.value });
+				jsEngine->callListener("onParameterChange", { e.parameter.id, e.parameter.value });
 			}
 			else
 				node.handleHiseEvent(e.hiseEvent);
@@ -1155,6 +1184,8 @@ int CommandLineRunner::create()
 	bl.uri = f.getFullPathName();
 	
 	CommandLineCodeBuilder b(*this, { f.getFileNameWithoutExtension(), bl });
+	const bool verbose = hasOption(Options::Verbose);
+	b.setVerbose(verbose);
 	b.setWrapNodeTemplate(wrap);
 
 	if ((channelMask & CM::MonoMask) == 0)
@@ -1186,7 +1217,7 @@ int CommandLineRunner::create()
 		p.setProperty(PropertyIds::DefaultValue, pData.defaultValue, nullptr);
 
 		parameterTree.addChild(p, -1, nullptr);
-		b.addParameter(pData.getId(), "// default: " + String(pData.defaultValue));
+		b.addParameter(pData.getId(), verbose ? "// default: " + String(pData.defaultValue) : String());
 	}
 
 	
@@ -1206,7 +1237,8 @@ int CommandLineRunner::create()
 
 	b.addInitCode("static constexpr int getFixChannelAmount() { return -1; };");
 
-	b.addInitCode("/* Complex data definitions. Change these to request complex data types. */");
+	if (verbose)
+		b.addInitCode("/* Complex data definitions. Change these to request complex data types. */");
 	b.addInitCode("static constexpr int NumTables = 0;");
 	b.addInitCode("static constexpr int NumSliderPacks = 0;");
 	b.addInitCode("static constexpr int NumAudioFiles = 0;");
@@ -1234,12 +1266,14 @@ int CommandLineRunner::create()
 		{
 			String jsContent;
 
-			for (auto mt : StockJavascriptRuntimeCallable::registerMetadataScheme(channelMask == CM::MonoMask))
+			const auto id = parameters.empty() ? String() : parameters.front().getId();
+			const auto scheme = StockJavascriptRuntimeCallable::registerMetadataScheme(channelMask == CM::MonoMask, id);
+			for (const auto& mt : scheme)
 			{
 				if (mt.getRootId() == Identifier("ParameterEvents") && parameters.empty())
 					jsContent << "var ParameterEvents = [];\n";
 				else
-					jsContent << mt.toHelpString() << "\n";
+					jsContent << mt.toHelpString(verbose) << "\n";
 			}
 
 			jsFile.replaceWithText(jsContent);
@@ -1284,6 +1318,7 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const File&
 	cd.parameters = getParameterList(f);
 	cd.numChannels = getChannelCount();
 	cd.optimizations = getOptimizations();
+	cd.preprocessors = preprocessors;
 	cd.rootDirectory = getFile("");
 	cd.polyHandler = &polyHandler;
 
@@ -1359,6 +1394,8 @@ int CommandLineRunner::perform()
 		case Action::Compile:
 			return compile();
 			break;
+		case Action::Launch:
+			return launch();
 		case Action::Run:
 			return performRun();
 			break;
@@ -1412,7 +1449,7 @@ std::unique_ptr<MetadataProviderBase> CommandLineRunner::createMetadataProvider(
 		UriLocation uri;
 		uri.processorId = getUriProcessorId();
 		uri.uri = f.getFullPathName();
-		auto engine = new StockJavascriptRuntimeCallable(uri, *this, getTestNamesFromEnum());
+		auto engine = new StockJavascriptRuntimeCallable(uri, *this, getTestNamesFromEnum(), javascriptDefinitions());
 		engine->setIsPolyphonic(hasOption(Options::Polyphonic));
 
 		metadata.reset(engine);
@@ -1456,22 +1493,37 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 
 	for (int i = 1; i < cliArgs.size(); i++)
 	{
-		auto ca = cliArgs[i];
-
+		const auto& ca = cliArgs[i];
+		bool matched = false;
 		for (const auto& o : allOptions)
 		{
-			if (ca.startsWith(o.name))
+			const bool definition = o.o == Options::Preprocessor || o.o == Options::Metadata;
+			if (!(o.definedMeansTrue ? ca == o.name : ca.startsWith(o.name)))
+				continue;
+
+			auto target = selectedMode.options.find(o.o);
+			if (target == selectedMode.options.end() && selectedMode.action == Action::Launch)
+				break; // Validate overrides against the selected target command later.
+
+			matched = true;
+			if (definition)
 			{
-				options[o.o] = cliArgs[i].fromFirstOccurrenceOf(":", false, false);
-
-				if (selectedMode.options.find(o.o) != selectedMode.options.end())
-					selectedMode.options[o.o] = ArgMode::Resolved;
-				else
-					selectedMode.options[o.o] = ArgMode::NotNeeded;
-
-				break;
+				if (target == selectedMode.options.end())
+					logError("Unsupported definition: " + ca);
+				else if (auto result = addDefinition(preprocessors, metadataDefinitions, ca); result.failed())
+					logError(result.getErrorMessage());
 			}
+			else if (!o.definedMeansTrue && ca == o.name)
+				logError("Missing argument for " + o.name);
+			else
+				options[o.o] = ca.fromFirstOccurrenceOf(":", false, false);
+
+			if (target != selectedMode.options.end())
+				target->second = ArgMode::Resolved;
+			break;
 		}
+		if (!matched && selectedMode.action == Action::Launch)
+			launchOverrides.add(ca);
 	}
 
 	if (selectedMode.action == Action::Unknown)

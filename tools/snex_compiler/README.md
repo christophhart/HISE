@@ -24,6 +24,66 @@ When the SNEX dev extension is installed, successful Debug builds also refresh i
 Restart the language server to use the update. Zed no longer needs the compiler on PATH.
 CLI tests still use the original build output.
 
+## Templates, definitions and named launches
+
+`create --js` writes compact SNEX and Javascript by default. Add `--verbose` for documented templates.
+Parameter automation uses the exact XML `ID` instead of `Index`; the listener receives the ID string too.
+
+```sh
+snex_compiler create --output:Player.snex --js --parameters:Gain:0.25 --verbose
+snex_compiler process --input:Player.snex -DQUALITY=2 -DENABLED -MSAMPLE="samples/piano.wav"
+```
+
+Repeat `-DNAME=value` for finite integer or double constants visible to SNEX and Javascript. `-MNAME=value`
+accepts numbers or strings and is visible only to Javascript. Bare names mean 1. Both use `Preprocessors.NAME`
+in Javascript. Do not define the same name twice or use both prefixes for the same name. Only external `-D`
+values appear in the `preprocessors` field of `validate` output. Rebuild older SNOBs for format version 6.
+Definitions cannot change code in an already compiled artifact.
+
+Add a `CommandLineConfig` object to a metadata file. Example for `Player.js`:
+
+```js
+var CommandLineConfig = {
+    "default": {
+        "mode": "process",
+        "backend": "interpreter",
+        "metadata": { "SAMPLE": "samples/piano.wav" }
+    },
+    "compare": {
+        "mode": "process",
+        "input": ["a/Player.snex", "b/Alternative.snex"],
+        "backend": "jit",
+        "profile": true,
+        "block-size": "fruity-loops",
+        "seed": 42,
+        "preprocessors": { "QUALITY": 2 },
+        "metadata": { "SAMPLE": "samples/piano.wav" }
+    }
+};
+
+// Replace the generated ExternalData declaration if selecting samples by filename.
+var ExternalData = [{ DataType: "AudioFile", index: 0, file: Preprocessors.SAMPLE }];
+```
+
+```sh
+snex_compiler launch --input:Player.js --list-configs
+snex_compiler launch --input:Player.snex
+snex_compiler launch --input:Player.js --config:compare -DQUALITY=1 -MSAMPLE="samples/bass.wav"
+```
+
+- Use `process`, `run`, `compile` or `validate` as the mode. Use the target command's option names without
+  `--`. Presence flags take booleans. Explicit CLI values override named settings, including individual definitions.
+- `--config` defaults to `default`. Supply a source or a `.js` entry point. A JS entry looks for a sibling
+  `.snex` then `.h` unless `input` selects another source. `--js:path` selects metadata explicitly.
+- Resolve configuration `input` paths relative to the JS file. Each input uses its own XML and the same JS.
+  Arrays run sequentially with independent runtimes. A failed run does not skip the rest, but the batch exits
+  non-zero. Use unique output names, e.g. `--output:default` with distinct input stems. Do not share a trace path.
+- Discovery evaluates top-level Javascript with inert host methods and only CLI-supplied definitions. Do not
+  depend on generated signal contents or config-only values to construct `CommandLineConfig`. Actual runs
+  evaluate the file again with all definitions and working host methods. `--list-configs` prints JSON only.
+
+After a Debug build, run `python -B tools/snex_compiler/test_cli_additions.py -v` from the repository root.
+
 ## Export the API catalogue (preview)
 
 ```sh
@@ -31,9 +91,24 @@ snex_compiler --export-api snex_api.json
 ```
 
 The preview exports `PrepareSpecs`, `HiseEvent`, `sfloat`, `sdouble`, `DataReadLock`, `ModValue`,
-`PolyData`, `ProcessData`, `ProcessDataDyn`, `FrameProcessor` and `OscProcessData`.
+`PolyData`, `ProcessData`, `ProcessDataDyn`, `FrameProcessor`, `OscProcessData`, `span`, `dyn`, `heap`,
+`ExternalData`, `MonoSample`, `StereoSample`, `FFTInfo`, all 121 `Math` overloads, six `ranges::` functions
+and eight `index::` templates. It also covers `ChannelPtr`, `ExternalFunctionMap`, `ExternalFunction`
+and `ranges::Identity`. Qualified schema keys use dots (`index.wrapped`); `x-snex-name` retains
+`index::wrapped`. Conditional loop fields have `x-snex-availability` and are not required.
+For overloaded functions, use `x-snex-signature` to display the declaration rather than the suffixed path.
+`x-snex-constants` contains the four numeric `Math` constants and, on `Globals`, the compile-time
+`NumChannels` constant. `Globals` also lists the five built-in type aliases under `x-snex-aliases`.
+Use these global names without a prefix. Context-dependent values are not fixed by the exporter.
 The OpenAPI 3.0.3 paths are documentation, not HTTP endpoints. Disable interactive requests in viewers. The command replaces the destination
 file and requires neither a project nor a running language server. `--strict` is not implemented yet.
+
+Warnings and hints appear as Markdown blockquotes in completion and as an ordered `x-admonitions`
+array in OpenAPI. Each entry has a `type` and `description`, with optional `title`, `example` and
+`badExample`. Render `badExample` as code to avoid, not as a usage example.
+Vector Math hints also carry `backend` (`xsimd`, `ipp`, `accelerate` or `juce`). The catalogue lists
+all optimized implementations, even those unavailable locally. Completion shows only the one selected
+by the current compiler build, or no optimization hint for a scalar kernel.
 
 `snex::docs::Helpers::createApi()` builds the same definitions used by completion, without
 creating a compiler. `ValidatedJSON::OpenAPI` produces a `juce::var` tree; the CLI writes UTF-8

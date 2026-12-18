@@ -72,7 +72,8 @@ struct PortableMirExporter
 	static Result write(jit::Compiler& compiler, const jit::JitObject& object, const String& source,
 	                    const StringArray& optimizations, const StringArray& includedLibraries, int numChannels,
 	                    MemoryBlock& artifact,
-	                    const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables = {});
+	                    const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables = {},
+	                    const var& preprocessors = {});
 };
 
 } // namespace mir_runtime

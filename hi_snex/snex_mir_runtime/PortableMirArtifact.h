@@ -49,7 +49,7 @@ struct PortableMirArtifact
 {
 	// Bump this when the SNOB header or metadata layout changes. Native calling
 	// convention changes require a separate abiVersion bump.
-	static constexpr uint16_t FormatVersion = 5;
+	static constexpr uint16_t FormatVersion = 6;
 
 	/** Identifies a native C++ node type required by the program, eg. "core::gain<1>".
 	    The loading application supplies its size, alignment and constructors from its
@@ -101,6 +101,7 @@ struct PortableMirArtifact
 
 	struct Metadata
 	{
+		var preprocessors { new DynamicObject() };
 		String sourceHash;
 		StringArray optimizations;
 		StringArray includedLibraries;
@@ -141,6 +142,15 @@ struct PortableMirArtifact
 	    @see PortableAst::decodeLoweringInput, PortableMirRuntime::load
 	*/
 	static Result read(const MemoryBlock& input, Metadata& metadata, MemoryBlock& payload);
+
+	/** Inspects build definitions without checking the checksum or reading the payload. Returns void
+	    on malformed input. A finite stream starts at the SNOB header and advances through the object
+	    on success. Use read() to validate the selected artifact before loading it.
+	*/
+	static var getPreprocessors(const MemoryBlock& input);
+	static var getPreprocessors(InputStream& input);
+	static bool matchesPreprocessor(const MemoryBlock& input, const Identifier& id, const var& value);
+	static bool matchesPreprocessor(InputStream& input, const Identifier& id, const var& value);
 
 	/** Copies the remaining bytes of a stream into memory, subject to the file-size limit.
 

@@ -385,7 +385,7 @@ class Lifecycle(unittest.TestCase):
                                    re.DOTALL | re.MULTILINE):
                 examples.add(code.replace("\n> ", "\n"))
 
-        for item in types:
+        for item in types + self.complete_at('index::|'):
             summary = item["documentation"]["value"]
             collect_examples(summary)
             self.assertTrue(summary and not summary.startswith("SNEX type"), item["label"])
@@ -429,6 +429,9 @@ class Lifecycle(unittest.TestCase):
         self.assertTrue(any("cell.gain = 1.0f;" in source for source in examples))
         self.assertTrue(any("Math.gain2db(Math.sqrt(meanSquare))" in source for source in examples))
         self.assertTrue(any("ranges::from0To1Skew" in source for source in examples))
+        self.assertTrue(any("notify.init(callbacks, slot)" in source for source in examples))
+        for name in ('readCircular', 'readLoop', 'readCycle', 'readCurve'):
+            self.assertTrue(any(name in source for source in examples), name)
         self.assertFalse(any("struct Cell { float gain = 1.0f;" in source for source in examples))
         uri = "untitled:api-example"
         for version, source in enumerate(sorted(examples), 1):
@@ -467,8 +470,10 @@ class Lifecycle(unittest.TestCase):
         classes = {i["label"]: i["documentation"]["value"] for i in self.complete_at("|") if i["kind"] in (7, 22)}
         expected = {"PrepareSpecs", "HiseEvent", "DataReadLock", "sfloat", "sdouble", "ModValue", "PolyData",
                     "ProcessData", "ProcessDataDyn", "FrameProcessor", "OscProcessData", "span", "dyn", "heap",
-                    "ExternalData", "MonoSample", "StereoSample", "FFTInfo", "Math", "ranges"}
-        self.assertEqual(set(schemas), expected)
+                    "ExternalData", "MonoSample", "StereoSample", "FFTInfo", "Math", "ranges", "Globals",
+                    "ExternalFunction", "ExternalFunctionMap", "ChannelPtr", "ranges.Identity"}
+        index_types = {'wrapped', 'clamped', 'unsafe', 'looped', 'normalised', 'unscaled', 'lerp', 'hermite'}
+        self.assertEqual(set(schemas), expected | {'index.' + name for name in index_types})
         self.assertEqual(set(schemas["PrepareSpecs"]["properties"]), {"blockSize", "numChannels", "sampleRate"})
         self.assertIn("frame *= gain.advance();", schemas["sfloat"]["x-snex-example"])
         self.assertIn("audio thread", schemas["DataReadLock"]["x-admonitions"][0]["description"])
@@ -524,6 +529,36 @@ class Lifecycle(unittest.TestCase):
                         code = note[key].replace("\n", "\n> ")
                         self.assertIn(f"> **{label}:**\n> ```cpp\n> {code}\n> ```", markdown)
 
+        # Global symbols are not fields on a synthetic instance. Context-dependent sizes stay symbolic.
+        globals_schema = schemas['Globals']
+        aliases = globals_schema['x-snex-aliases']
+        self.assertEqual(set(aliases), {'float4', 'block', 'FrameData', 'ChannelData', 'HiseEventBuffer'})
+        for name, alias in aliases.items():
+            self.assertIn(f"using {name} = {alias['x-snex-type']}", classes[name])
+            self.assertIn(alias['description'], classes[name])
+        self.assertIn('NumChannels', aliases['FrameData']['x-snex-type'])
+        self.assertIn('NumChannels', aliases['ChannelData']['x-snex-type'])
+        # The data policy templates are suggested without their required optional <data> include.
+        builtin_types = {name.replace('::', '.') for name in classes if not name.startswith('data::')}
+        self.assertEqual(builtin_types - set(aliases), set(schemas) - {'Math', 'ranges', 'Globals'})
+        for owner, prefix, names in [('Math', 'Math.', {'PI', 'E', 'SQRT2', 'FORTYTWO'}),
+                                     ('Globals', '', {'NumChannels'})]:
+            constants = schemas[owner]['x-snex-constants']
+            self.assertEqual(set(constants), names)
+            self.assertNotIn('properties', schemas[owner])
+            items = {i['label']: i for i in self.complete_at(prefix + '|') if i['kind'] == 21}
+            for name, constant in constants.items():
+                item = items[name]
+                self.assertEqual(item['textEdit']['newText'], name)
+                text = item['documentation']['value']
+                self.assertIn(constant['description'], text)
+                self.assertIn(f"const {constant['x-snex-type']} {prefix}{name}", text)
+                if owner == 'Math':
+                    self.assertAlmostEqual(float(text.split(' = ')[1].split('`')[0]), constant['value'])
+                else:
+                    self.assertNotIn('value', constant)
+                    self.assertNotIn(' = ', text)
+
         # Qualified providers expose overloads, not instantiable classes. Match by complete signature.
         for owner, prefix, count in (("Math", "Math.", 121), ("ranges", "ranges::", 6)):
             items = [i for i in self.complete_at(prefix + "|") if i["kind"] in (2, 3)]
@@ -561,9 +596,55 @@ class Lifecycle(unittest.TestCase):
             self.assertEqual(actual.count('> **Info: SIMD**:'), len(shown), name)
         self.assertNotIn('**Info: SIMD**', math['vdiv'])
 
-        for owner, schema in schemas.items():
-            if owner in ('Math', 'ranges'):
+        indices = {i['label']: i['documentation']['value'] for i in self.complete_at('index::|')}
+        self.assertEqual(set(indices), index_types)
+        for name, markdown in indices.items():
+            schema = schemas['index.' + name]
+            owner = 'index::' + name
+            self.assertEqual(schema['x-snex-name'], owner)
+            self.assertIn(schema['description'].split('\n', 1)[0], markdown)
+            check_admonitions(schema, markdown)
+            if 'x-snex-example' in schema:
+                self.assertIn(schema['x-snex-example'], markdown)
+            for parameter in schema['x-snex-template-parameters']:
+                self.assertIn(parameter['description'], markdown)
+            floating = name in ('normalised', 'unscaled')
+            interpolated = name in ('lerp', 'hermite')
+            if floating:
+                cases = [('float,index::wrapped<0>', 'float', False), ('double,index::looped<8>', 'double', True)]
+            elif interpolated:
+                cases = [('index::normalised<float,index::looped<0>>', 'float', False),
+                         ('index::unscaled<double,index::clamped<8>>', 'double', False)]
+            else:
+                self.assertEqual(schema['x-snex-template-parameters'][1]['default'], 0)
+                self.assertIn('(default: `0`)', markdown)
+                cases = [(args, 'int', name == 'looped') for args in ('0', '8, 1')]
+            exported = {k.split('/')[-1]: v['post'] for k, v in paths.items() if k.startswith('/' + owner + '/')}
+            for args, scalar, loop_fields in cases:
+                receiver = f'{owner}<{args}>'
+                items = self.complete_at(f'void f({receiver}& obj) {{ obj.|')
+                fields = {i['label']: i['documentation']['value'] for i in items if i['kind'] == 5}
+                self.assertEqual(set(fields), {'start', 'length'} if loop_fields else set(), receiver)
+                for field, text in fields.items():
+                    prop = schema['properties'][field]
+                    self.assertIn(prop['description'], text)
+                    self.assertIn('int ' + field, text)
+                    self.assertEqual('x-snex-availability' in prop, floating)
+                    self.assertEqual(field in schema.get('required', []), not floating)
+                    self.assertNotIn('default', prop)
+                methods = {i['label']: i['documentation']['value'] for i in items if i['kind'] == 2}
+                self.assertEqual(set(methods), set(exported), receiver)
+                for method, op in exported.items():
+                    signature = op['x-snex-signature'].replace('FloatType', scalar)
+                    signature = signature.replace('auto', 'any' if method == 'getFrom' else scalar)
+                    self.assertIn('`' + signature + '`', methods[method].replace(owner + '::', ''), receiver)
+                    self.assertIn(op['description'], methods[method])
+                    check_admonitions(op, methods[method])
+
+        for key, schema in schemas.items():
+            if key in ('Math', 'ranges', 'Globals') or key.startswith('index.'):
                 continue
+            owner = schema.get('x-snex-name', key)
             check_admonitions(schema, classes[owner])
             self.assertIn(schema["description"].split("\n", 1)[0], classes[owner])
             if "x-snex-example" in schema:
@@ -574,15 +655,25 @@ class Lifecycle(unittest.TestCase):
             items = self.complete_at(f"void test({receiver}& obj) {{ obj.|")
             methods = {i["label"]: i["documentation"]["value"] for i in items if i["kind"] == 2}
             fields = {i["label"]: i["documentation"]["value"] for i in items if i["kind"] == 5}
-            self.assertEqual(set(fields), set(schemas[owner].get("properties", {})))
+            self.assertEqual(set(fields), set(schema.get("properties", {})))
             for name, text in fields.items():
-                prop = schemas[owner]["properties"][name]
+                prop = schema["properties"][name]
                 concrete = prop['x-snex-type'].replace('NumChannels', '2')
                 if owner == "StereoSample" and name == "data":
                     concrete = "ChannelData"  # Alias of span<block, 2> in the stereo editor context.
                 self.assertIn(f"`{concrete} {name}`", text)
                 self.assertIn(prop["description"], text)
             exported = {k.split("/")[-1]: v["post"] for k, v in paths.items() if k.startswith(f"/{owner}/")}
+            if owner == 'ExternalFunction':
+                signatures = [i['documentation']['value'] for i in items if i['kind'] == 2]
+                self.assertEqual(len(signatures), 5)
+                self.assertEqual(len(exported), 5)
+                for op in exported.values():
+                    actual, = [text for text in signatures if '`' + op['x-snex-signature'] + '`'
+                               in text.replace('ExternalFunction::', '')]
+                    self.assertIn(op['description'], actual)
+                    check_admonitions(op, actual)
+                continue
             if owner == "dyn" and "toSimd" not in methods:
                 self.assertIn("AsmJit", exported.pop("toSimd")["x-snex-availability"])
             self.assertEqual(set(methods), set(exported))
@@ -604,6 +695,46 @@ class Lifecycle(unittest.TestCase):
                     self.assertIn(parameter["description"], actual)
                 for example in op.get("x-codeSamples", []):
                     self.assertIn(example["source"], actual)
+        self.stop_documents()
+
+    def test_builtin_constants_and_aliases(self):
+        self.start_documents({'textDocument': {'completion': {'completionItem': {'snippetSupport': True}}}})
+        for query, label, kind in [('Math.P|', 'PI', 21), ('NumChan|', 'NumChannels', 21),
+                                   ('blo|', 'block', 7), ('ranges::Id|', 'Identity', 22)]:
+            item, = [i for i in self.complete_at(query) if i['label'] == label]
+            self.assertEqual(item['kind'], kind)
+            self.assertEqual(item['textEdit']['newText'], label)
+        identity, = [i for i in self.complete_at('ranges::Identity::to|') if i['label'] == 'to0To1']
+        self.assertTrue(identity['textEdit']['newText'].startswith('to0To1('))
+        uri = 'untitled:builtin-constants'
+        source = '''float4 group;
+ChannelData channels;
+FrameData frames;
+HiseEventBuffer events;
+block samples;
+int layout() { return NumChannels; }
+double test(double v) {
+    return ranges::Identity::to0To1(v) + Math.PI + Math.SQRT2 + Math.E + Math.FORTYTWO;
+}'''
+        self.server.send(open_document(uri, 1, source) + save(uri))
+        self.assertEqual(self.diagnostics(uri, 1), [])
+        self.stop_documents()
+
+    def test_index_bounds_diagnostics(self):
+        self.start_documents()
+        for version, (source, error) in enumerate((
+                ('index::clamped<-1> idx;', 'Illegal size value'),
+                ('int f() { index::wrapped<0> i; return (int)i; }', "Can't cast an index with dynamic bounds"),
+                ('void f() { index::wrapped<0> i; i++; }', "can't post increment index with dynamic bounds"),
+                ('void f() { index::wrapped<0> i; ++i; }', None)), 1):
+            uri = 'untitled:index-bounds-' + str(version)
+            self.server.send(open_document(uri, 1, source) + save(uri))
+            issues = self.diagnostics(uri, 1)
+            if error is None:
+                self.assertEqual(issues, [])
+            else:
+                self.assertEqual(len(issues), 1)
+                self.assertIn(error, issues[0]['message'])
         self.stop_documents()
 
     def test_range_function_diagnostics(self):

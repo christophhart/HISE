@@ -128,7 +128,7 @@ ValidatedJSON AudioCallbackSimulator::Event::createHiseEventsScheme()
 	return av;
 }
 
-ValidatedJSON AudioCallbackSimulator::Event::createParameterEventsScheme()
+ValidatedJSON AudioCallbackSimulator::Event::createParameterEventsScheme(const String& exampleId)
 {
 	using K = ValidatedJSON::MetadataItem::Key;
 	ValidatedJSON av({
@@ -145,10 +145,10 @@ ValidatedJSON AudioCallbackSimulator::Event::createParameterEventsScheme()
 	});
 
 	pe.addProperty({
-		{ K::id, "Index" },
-		{ K::type, "int" },
-		{ K::description, "The parameter index that is called." },
-		{ K::defaultValue, 0 },
+		{ K::id, "ID" },
+		{ K::type, "String" },
+		{ K::description, "Parameter ID from the source XML file." },
+		{ K::defaultValue, exampleId },
 		{ K::optional, false }
 		});
 
@@ -199,9 +199,9 @@ Result AudioCallbackSimulator::Event::appendEvents(const ValidatedJSON& list, Ar
 
 		if (parameters)
 		{
-			if (!isMetadataInteger(obj["Index"], 0, std::numeric_limits<int>::max()))
-				return Result::fail(prefix + "Invalid parameter Index");
-			eventList.add(Event(ParameterEvent{ (int)obj["Index"], (int)timestamp, (double)value }));
+			if (!obj["ID"].isString() || obj["ID"].toString().trim().isEmpty())
+				return Result::fail(prefix + "Expected a non-empty parameter ID");
+			eventList.add(Event(ParameterEvent{ obj["ID"].toString(), i, -1, (int)timestamp, (double)value }));
 		}
 		else
 		{
@@ -440,13 +440,24 @@ void AudioCallbackSimulator::setEnableProfiling(bool shouldBeEnabled, const File
 	enableProfiling = shouldBeEnabled || trace != File();
 }
 
-bool AudioCallbackSimulator::validateParameters(int numParameters)
+bool AudioCallbackSimulator::resolveParameters(const scriptnode::ParameterDataList& parameters)
 {
-	for (const auto& event : events)
+	StringArray ids;
+	for (const auto& p : parameters)
+		ids.add(p.info.getId());
+
+	for (auto& event : events)
 	{
-		if (event.isParameterEvent() && !isPositiveAndBelow(event.parameter.parameterIndex, numParameters))
+		if (!event.isParameterEvent())
+			continue;
+
+		auto& p = event.parameter;
+		p.parameterIndex = ids.indexOf(p.id);
+		if (p.parameterIndex < 0 || ids.indexOf(p.id, false, p.parameterIndex + 1) >= 0)
 		{
-			logError("Invalid ParameterEvents parameter index: " + String(event.parameter.parameterIndex));
+			logError("ParameterEvents[" + String(p.eventIndex) + "]: " +
+			         (p.parameterIndex < 0 ? "Unknown" : "Ambiguous") + " parameter ID " + p.id.quoted() +
+			         ". Available parameters: " + ids.joinIntoString(", "));
 			return false;
 		}
 	}
@@ -690,7 +701,7 @@ static const char exportedCallables[] =
 	"BFP.C8lay8FakAfKjUWavAfN18VZjgRJ.LnfADvPu41buwVY.3BY00FbBUmYlUlb.nicukFYnjlazwBHhw1aisVJ.L3j";
 
 StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_,
-                                                             std::map<int, String> names) :
+                                                             std::map<int, String> names, const var& definitions) :
 	ProcessorBase(logger_, fileUri_),
 	lastResult(Result::ok()),
 	testNamesFromEnum(std::move(names))
@@ -709,6 +720,7 @@ StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation
 	currentState = UriError::SourceType::Compilation;
 
 	formats.registerBasicFormats();
+	engine.registerNativeObject("Preprocessors", definitions.getDynamicObject());
 	for (auto api : registerJavascriptApi(this))
 	{
 		auto object = api.createNativeObject();
@@ -807,7 +819,7 @@ static ValidatedJSON createListenersScheme()
 	specs.addProperty({ { K::id, "numChannels" }, { K::type, "int" }, { K::description, "Channel count" } });
 	listener("onReset", "Reports the initial node reset after onPrepare");
 	auto change = listener("onParameterChange", "Called after each scheduled parameter change");
-	change.addArgs({ { K::id, "parameterIndex" }, { K::type, "int" }, { K::description, "Zero-based index" } });
+	change.addArgs({ { K::id, "parameterId" }, { K::type, "String" }, { K::description, "Parameter XML ID" } });
 	change.addArgs({ { K::id, "value" }, { K::type, "double" }, { K::description, "Scheduled value" } });
 	auto dump = listener("onDumpBuffer", "Called synchronously by Console.dumpBuffer unless stripped");
 	dump.addArgs({ { K::id, "id" }, { K::type, "int" }, { K::description, "User-defined buffer identifier" } });
@@ -835,7 +847,7 @@ static ValidatedJSON createListenersScheme()
 	return listeners;
 }
 
-Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerMetadataScheme(bool monoExample)
+Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerMetadataScheme(bool monoExample, const String& exampleId)
 {
 	Array<ValidatedJSON> metadataScheme;
 
@@ -916,7 +928,7 @@ Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerMetadataScheme(bool
 	});
 
 	metadataScheme.add(AudioCallbackSimulator::Event::createHiseEventsScheme());
-	metadataScheme.add(AudioCallbackSimulator::Event::createParameterEventsScheme());
+	metadataScheme.add(AudioCallbackSimulator::Event::createParameterEventsScheme(exampleId));
 	metadataScheme.add(runtimeCallable);
 	metadataScheme.add(testSignal);
 	metadataScheme.add(AudioCallbackSimulator::createExternalDataScheme());
@@ -1283,6 +1295,18 @@ void StockJavascriptRuntimeCallable::parseTestData()
 		auto id = mv.getRootId();
 		if (!rv.contains(id))
 			continue; // run and compile do not require a render signal.
+		if (id == Identifier("ParameterEvents"))
+		{
+			const auto& entries = rv[id];
+			for (int i = 0; i < entries.size(); ++i)
+			{
+				if (entries[i].hasProperty("Index"))
+				{
+					logError("ParameterEvents[" + String(i) + "]: Replace Index with the parameter XML ID");
+					return;
+				}
+			}
+		}
 		auto ok = mv.evaluate(rv);
 		if (ok.failed())
 		{
@@ -1639,20 +1663,23 @@ void CommandLineCodeBuilder::flush()
 
 	if (wrapNodeTemplate)
 	{
-		builder.addComment("Polyphonic class template", cppgen::Base::CommentType::FillTo80);
+		if (verbose)
+			builder.addComment("Polyphonic class template", cppgen::Base::CommentType::FillTo80);
 		String classDefinition;
 		classDefinition << "template <int NV> struct " << url.first;
 		builder << classDefinition;
 		builder << "{";
 	}
 
-	builder.addComment("Static node properties", cppgen::Base::CommentType::FillTo80Light);
+	if (verbose)
+		builder.addComment("Static node properties", cppgen::Base::CommentType::FillTo80Light);
 
 	for (const auto& l : initCodeLines)
 		builder.addWithSemicolon(l);
 
 	builder.addEmptyLine();
-	builder.addComment("Callback definitions", cppgen::Base::CommentType::FillTo80Light);
+	if (verbose)
+		builder.addComment("Callback definitions", cppgen::Base::CommentType::FillTo80Light);
 
 	for (int i = 1; i < (int)CallbackId::numCallbacks; i++)
 	{
@@ -1671,7 +1698,8 @@ void CommandLineCodeBuilder::flush()
 	{
 		builder.addEmptyLine();
 
-		builder.addComment("Parameter callback", cppgen::Base::CommentType::FillTo80Light);
+		if (verbose)
+			builder.addComment("Parameter callback", cppgen::Base::CommentType::FillTo80Light);
 
 		if (wrapNodeTemplate)
 		{

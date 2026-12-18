@@ -220,6 +220,7 @@ Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity
 			stripped.mirBinaryVersion = metadata.mirBinaryVersion;
 			stripped.pointerSize = metadata.pointerSize;
 			stripped.sourceHash = metadata.sourceHash;
+			stripped.preprocessors = metadata.preprocessors;
 			stripped.optimizations = metadata.optimizations;
 			stripped.includedLibraries = metadata.includedLibraries;
 			metadata = std::move(stripped);

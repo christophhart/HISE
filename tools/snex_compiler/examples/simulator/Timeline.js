@@ -13,11 +13,11 @@ var HiseEvents = [
 
 // Deliberately unordered. Same-sample changes must run in declaration order.
 var ParameterEvents = [
-    { Index: 0, Timestamp: 64, Value: 0.625 },
-    { Index: 0, Timestamp: 0, Value: 0.25 },
-    { Index: 0, Timestamp: 64, Value: 0.75 },
-    { Index: 0, Timestamp: 130, Value: 1.0 },
-    { Index: 0, Timestamp: 23, Value: 0.5 }
+    { ID: "Gain", Timestamp: 64, Value: 0.625 },
+    { ID: "Gain", Timestamp: 0, Value: 0.25 },
+    { ID: "Gain", Timestamp: 64, Value: 0.75 },
+    { ID: "Gain", Timestamp: 130, Value: 1.0 },
+    { ID: "Gain", Timestamp: 23, Value: 0.5 }
 ];
 
 var ExternalData = [
@@ -47,8 +47,8 @@ var Listeners = {
         Test.expect(prepared, "Preparation precedes reset");
         resetSeen = true;
     },
-    onParameterChange: function(index, value) {
-        Test.expect(resetSeen && index == 0, "Scheduled gain after reset");
+    onParameterChange: function(parameterId, value) {
+        Test.expect(resetSeen && parameterId == "Gain", "Scheduled gain after reset");
         changes.push(value);
     },
     onDumpBuffer: function(id, buffer) {
