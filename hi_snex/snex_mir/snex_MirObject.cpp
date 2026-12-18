@@ -454,6 +454,7 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
 	
 	const bool previousModulesAudited = getFunctionClass()->modules.isEmpty()
 		|| getFunctionClass()->portabilityAudited;
+	UriErrorLogger::SimpleProfiler lowering("MIR lowering");
 	auto input = CompilerLoweringAdapter::createInput(ast, dataLayout, currentFunctions);
 	MirBuilder b(input);
     
@@ -461,7 +462,8 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
 
 	if (r.wasOk())
 	{
-        auto code = b.getMirText();
+		auto code = b.getMirText();
+		lowering.flush();
 		auto ok = compileMirCode(code);
         
 		for (const auto& entry : input.getRootFunctions())
@@ -512,10 +514,14 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
         
 		auto ctx = getFunctionClass()->ctx;
 
-		MIR_scan_string(ctx, code.getCharPointer().getAddress());
+		{
+			UriErrorLogger::SimpleProfiler scan("MIR scanning");
+			MIR_scan_string(ctx, code.getCharPointer().getAddress());
+		}
 
 		if (auto m = DLIST_TAIL(MIR_module_t, *MIR_get_module_list(ctx)))
 		{
+			UriErrorLogger::SimpleProfiler linking("MIR loading and linking");
 			getFunctionClass()->modules.add(m);
 			MIR_load_module(ctx, m);
 			MIR_gen_init(ctx);
@@ -532,6 +538,7 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 			for (const auto& function : currentFunctions) imports.emplace(function.label, function.function);
 			ScopedMirImportResolver resolver(imports);
 			MIR_link(ctx, MIR_set_gen_interface, ScopedMirImportResolver::resolve);
+			linking.flush();
             
             for(auto& m: getFunctionClass()->modules)
             {
@@ -582,7 +589,10 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 							fd.addArgs(v.name, TypeInfo(MirHelpers::getTypeFromMirEnum(v.type)));
 						}
 
-						fd.function = MIR_gen(ctx, main_func);
+						{
+							UriErrorLogger::SimpleProfiler codegen("native code generation");
+							fd.function = MIR_gen(ctx, main_func);
+						}
 
 						if (fd.function != nullptr)
 							fd.function = main_func->u.func->machine_code;

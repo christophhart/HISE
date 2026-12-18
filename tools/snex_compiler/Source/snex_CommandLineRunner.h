@@ -87,6 +87,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		Metadata,
 		Config,
 		ListConfigs,
+		TimeReport,
 		numOptions
 	};
 
@@ -149,6 +150,7 @@ private:
 	void logError(const String& error);
 	void logUriError(SourceType s, const UriError& e, NotificationType n = sendNotificationAsync) override;
 
+	int performAction();
 	int printVersion();
 	int printHelp();
 	int compile();

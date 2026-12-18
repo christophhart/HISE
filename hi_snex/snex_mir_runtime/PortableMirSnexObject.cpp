@@ -201,7 +201,10 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 #endif
 
 	instance.setEnableDebugCalls(!cd.optimizations.contains(OptimizationIds::NoDebugCalls));
-	lastCompileResult = instance.load(snobData, cd.numChannels, runtimeCallables);
+	{
+		UriErrorLogger::SimpleProfiler loading("SNOB loading");
+		lastCompileResult = instance.load(snobData, cd.numChannels, runtimeCallables);
+	}
 	bumpCompileCounter();
 	if (lastCompileResult.failed())
 		return;

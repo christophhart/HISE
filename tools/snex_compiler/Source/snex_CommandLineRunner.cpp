@@ -133,6 +133,9 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::Metadata] = ArgMode::Optional;
 	}
 
+	if (a == Action::Compile || a == Action::Run || a == Action::Process)
+		d.options[Options::TimeReport] = ArgMode::Optional;
+
 	d.options[Options::Agent] = ArgMode::Optional;
 	d.options[Options::WorkingDirectory] = ArgMode::Optional;
 
@@ -279,6 +282,9 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 	case Options::Profile:
 		return OptionData(o, "--profile", "Profile average and maximum function or process callback durations.")
 			.withDefinedMeansTrue();
+	case Options::TimeReport:
+		return OptionData(o, "--time-report", "Report command and compiler phase timings in milliseconds.")
+			.withDefinedMeansTrue();
 	case Options::Parameters:
 		return { o, "--parameters:{id1:value1,id1:value2}", "a comma-separated list of parameters. Will be used for the metadata generation & callback definition." };
 	case Options::WorkingDirectory:
@@ -322,16 +328,28 @@ CommandLineRunner::~CommandLineRunner()
 			case UriError::Error:   return "[ERROR]   ";
 			case UriError::Warning: return "[WARNING] ";
 			case UriError::Info:    return "[INFO]    ";
+			case UriError::Profile: return "[PROFILE] ";
 			default: return "";
 			}
 		};
 
 		for (const auto& m : messages)
 		{
-			msg << getPrefix(m.errorType) << m.toMessageWithLocation() << "\n";
+			if (m.errorType == UriError::Profile)
+			{
+				msg << getPrefix(m.errorType) << String::repeatedString("  ", (int)m.callstack.size());
+				msg << m.errorMessage << ": " << String((double)m.metadata["duration"], 3) << " ms"
+				    << " (self " << String((double)m.metadata["selfTime"], 3) << " ms, "
+				    << String((double)m.metadata["percentage"], 2) << "%, calls "
+				    << (int)m.metadata["calls"] << ")\n";
+			}
+			else
+			{
+				msg << getPrefix(m.errorType) << m.toMessageWithLocation() << "\n";
 
-			if (m.metadata.getDynamicObject() != nullptr)
-				msg << JSON::toString(m.metadata) << "\n";
+				if (m.metadata.getDynamicObject() != nullptr)
+					msg << JSON::toString(m.metadata) << "\n";
+			}
 		}
 
 		std::cout << msg;
@@ -414,6 +432,9 @@ void CommandLineRunner::logUriError(SourceType s, const UriError& e, Notificatio
 		break;
 	case UriError::Warning:
 		output->getProperty("warnings").getArray()->add(copy.toJSON());
+		break;
+	case UriError::Profile:
+		output->getProperty("profiles").getArray()->add(copy.toJSON());
 		break;
 	case UriError::Info:
 		output->getProperty("logs").getArray()->add(copy.toJSON());
@@ -694,7 +715,9 @@ int CommandLineRunner::compile()
 
 		}
 
+		SimpleProfiler validation("SNOB validation");
 		auto validationResult = validateInternal(outputFile);
+		validation.flush();
 		if (validationResult != 0)
 			return validationResult;
 
@@ -771,7 +794,9 @@ int CommandLineRunner::performRun()
 			argValues.add(a.getDoubleValue());
 		}
 
+		SimpleProfiler execution("function execution");
 		auto returnValue = wrapper.call(index, var::NativeFunctionArgs(var(), argValues.getRawDataPointer(), numArgs));
+		execution.flush();
 		logMessage("Output: " + returnValue.toString());
 		metadata = nullptr;
 
@@ -819,18 +844,25 @@ int CommandLineRunner::performProcess()
 		return 1;
 	}
 	
-	auto scriptnodeCallbacks = compiler->selectedBackend->initialiseScriptnodeFunctions();
-
-	if (!scriptnodeCallbacks.wasOk())
+	
 	{
-		logError(scriptnodeCallbacks.getErrorMessage());
-		return 1;
+		SimpleProfiler sp("resolving scriptnode function pointers");
+
+		auto scriptnodeCallbacks = compiler->selectedBackend->initialiseScriptnodeFunctions();
+
+		if (!scriptnodeCallbacks.wasOk())
+		{
+			logError(scriptnodeCallbacks.getErrorMessage());
+			return 1;
+		}
 	}
+
+	
 
 	if (auto cb = jsEngine->createAudioCallbackSimulator())
 	{
 		
-		
+
 		const auto trace = getFileFromOption(Options::Trace);
 		if (hasOption(Options::Trace) && (trace == File() || trace.exists()))
 		{
@@ -941,6 +973,8 @@ int CommandLineRunner::performProcess()
 		
 		try
 		{
+			SimpleProfiler sp("loading external data & prepare");
+
 			ExternalData::forEachType([&](ExternalData::DataType dt)
 			{
 				int numObjects = cb->getNumDataObjects(dt);
@@ -979,63 +1013,65 @@ int CommandLineRunner::performProcess()
 
 		});
 
-		if (blockSize != 1)
 		{
-			cb->forEachBlock(blockSize, [&](ProcessDataDyn& d)
-			{
-				node.process(d);
-			});
-		}
-		else
-		{
-			if (numChannels == 1)
+			SimpleProfiler sp("running audio callbacks");
+
+			if (blockSize != 1)
 			{
 				cb->forEachBlock(blockSize, [&](ProcessDataDyn& d)
 				{
-					auto fd = d.template as<ProcessData<1>>().toFrameData();
-
-					while (fd.next())
-					{
-						auto& frame = fd.toSpan();
-
-						if (hasMono)
-							node.getWrappedObject().processFrame(frame);
-						else
-						{
-							dyn<float> dynamicFrame(frame.begin(), frame.size());
-							node.getWrappedObject().processFrame(dynamicFrame);
-						}
-					}
+					node.process(d);
 				});
-
-
 			}
-			else if (numChannels == 2)
+			else
 			{
-				cb->forEachBlock(blockSize, [&](ProcessDataDyn& d)
+				if (numChannels == 1)
 				{
-					auto fd = d.template as<ProcessData<2>>().toFrameData();
-
-					while (fd.next())
+					cb->forEachBlock(blockSize, [&](ProcessDataDyn& d)
 					{
-						auto& frame = fd.toSpan();
+						auto fd = d.template as<ProcessData<1>>().toFrameData();
 
-						if (hasStereo)
-							node.getWrappedObject().processFrame(frame);
-						else
+						while (fd.next())
 						{
-							dyn<float> dynamicFrame(frame.begin(), frame.size());
-							node.getWrappedObject().processFrame(dynamicFrame);
+							auto& frame = fd.toSpan();
+
+							if (hasMono)
+								node.getWrappedObject().processFrame(frame);
+							else
+							{
+								dyn<float> dynamicFrame(frame.begin(), frame.size());
+								node.getWrappedObject().processFrame(dynamicFrame);
+							}
 						}
-					}
-				});
+					});
+				}
+				else if (numChannels == 2)
+				{
+					cb->forEachBlock(blockSize, [&](ProcessDataDyn& d)
+					{
+						auto fd = d.template as<ProcessData<2>>().toFrameData();
+
+						while (fd.next())
+						{
+							auto& frame = fd.toSpan();
+
+							if (hasStereo)
+								node.getWrappedObject().processFrame(frame);
+							else
+							{
+								dyn<float> dynamicFrame(frame.begin(), frame.size());
+								node.getWrappedObject().processFrame(dynamicFrame);
+							}
+						}
+					});
+				}
 			}
 		}
-
 		
 
 		if (hasOption(Options::OutputFile))
 		{
+			SimpleProfiler wf("writing files");
 			auto targetFile = getProcessOutputFile(ps, getOption(Options::OutputFile, "default"));
 			cb->writeOutputSignal(targetFile, hasOption(Options::Agent), osFactor);
 		}
@@ -1049,6 +1085,8 @@ int CommandLineRunner::performProcess()
 		}
 		jsEngine->notifyFinished(osFactor, debugCallsEnabled);
 	}
+
+	SimpleProfiler cu("cleanup");
 
 	compiler = nullptr;
 	jsEngine = nullptr;
@@ -1315,7 +1353,8 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const File&
 	cd.url.second.processorId = getUriProcessorId();
 	cd.url.second.uri = f.getFullPathName();
 
-	cd.parameters = getParameterList(f);
+	if (!f.hasFileExtension("snob"))
+		cd.parameters = getParameterList(f);
 	cd.numChannels = getChannelCount();
 	cd.optimizations = getOptimizations();
 	cd.preprocessors = preprocessors;
@@ -1370,6 +1409,21 @@ std::vector<scriptnode::parameter::pod> CommandLineRunner::getParameterList(cons
 
 int CommandLineRunner::perform()
 {
+	if (!hasOption(Options::TimeReport) || !selectedMode.options.count(Options::TimeReport))
+		return performAction();
+
+	ProfileReport report;
+	SimpleProfiler total("total runtime");
+	const int result = performAction();
+	total.flush();
+	// Successful SNOB validation replaces the original agent output with artifact metadata.
+	output->setProperty("profiles", Array<var>());
+	report.publish(*this);
+	return result;
+}
+
+int CommandLineRunner::performAction()
+{
 	if (hasOption(Options::WorkingDirectory))
 	{
 		auto cwd = getFile("");
@@ -1419,6 +1473,8 @@ int CommandLineRunner::perform()
 
 std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 {
+	SimpleProfiler sp("creating compiler");
+
 	auto inputFile = getFileFromOption(Options::InputFile);
 	auto cd = makeCreateData(inputFile);
 
@@ -1440,6 +1496,8 @@ std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 
 std::unique_ptr<MetadataProviderBase> CommandLineRunner::createMetadataProvider()
 {
+	SimpleProfiler sp("creating metadata engine");
+
 	std::unique_ptr<MetadataProviderBase> metadata;
 
 	auto f = getFileWithFallbackFromInputFile(Options::RuntimeJavascript, "js");

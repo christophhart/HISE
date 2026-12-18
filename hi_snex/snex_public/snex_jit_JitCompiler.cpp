@@ -102,6 +102,8 @@ juce::String Compiler::getAssemblyCode()
 
 juce::ValueTree Compiler::getAST() const
 {
+	UriErrorLogger::SimpleProfiler sp("AST serialization");
+
 	if (compiler->syntaxTree != nullptr)
 	{
 		return compiler->syntaxTree->toValueTree();
@@ -197,7 +199,8 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 
 	try
 	{
-	    auto copy = lastCode;
+		UriErrorLogger::SimpleProfiler sp("preprocessing");
+		auto copy = lastCode;
 		memory.transformCode(*this, copy);
 
 		Preprocessor p(copy);
@@ -225,10 +228,13 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 		return {};
 	}
 	
-	locationBuilder = new UriLocationBuilder(lastCode, preprocessedCode);
-	locationBuilder->baseLocation = uriBaseLocation;
-	compiler->setUriLocationBuilder(locationBuilder);
-	
+	{
+		UriErrorLogger::SimpleProfiler sp("location mapping");
+		locationBuilder = new UriLocationBuilder(lastCode, preprocessedCode);
+		locationBuilder->baseLocation = uriBaseLocation;
+		compiler->setUriLocationBuilder(locationBuilder);
+	}
+
 #if SNEX_MIR_BACKEND
 	compiler->deferNativeRoots = true;
 #else
@@ -265,18 +271,26 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 
 	if (cr.wasOk())
 	{
+		auto ast = getAST();
+		UriErrorLogger::SimpleProfiler mirProfiler("MIR compilation");
+		UriErrorLogger::SimpleProfiler layoutProfiler("data layouts");
 		auto layout = compiler->namespaceHandler.createDataLayouts();
+		layoutProfiler.flush();
 		
 		mir::MirCompiler mc(memory);
 
 		mc.setDataLayout(layout);
 		mc.setLibraryFunctions(getFunctionMap());
 
-		JitObject mirObject(mc.compileMirCode(getAST()));
+		JitObject mirObject(mc.compileMirCode(ast));
+		mirProfiler.flush();
 
 		cr = mc.getLastError();
 		if (cr.wasOk() && mirObject)
+		{
+			UriErrorLogger::SimpleProfiler sp("native root initialization");
 			cr = mirObject.getFunctionCollection()->initialiseNativeRoots(compiler->nativeRoots);
+		}
 		if (cr.failed())
 			return {};
 
@@ -322,7 +336,8 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 
 	try
 	{
-	    auto copy = lastCode;
+		UriErrorLogger::SimpleProfiler sp("preprocessing");
+		auto copy = lastCode;
 		memory.transformCode(*this, copy);
 
 		Preprocessor p(copy);
@@ -349,10 +364,13 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 		return {};
 	}
 
-	locationBuilder = new UriLocationBuilder(lastCode, preprocessedCode);
-	locationBuilder->baseLocation = uriBaseLocation;
-	compiler->setUriLocationBuilder(locationBuilder);
-	memory.setUriLocationBuilder(locationBuilder);
+	{
+		UriErrorLogger::SimpleProfiler sp("location mapping");
+		locationBuilder = new UriLocationBuilder(lastCode, preprocessedCode);
+		locationBuilder->baseLocation = uriBaseLocation;
+		compiler->setUriLocationBuilder(locationBuilder);
+		memory.setUriLocationBuilder(locationBuilder);
+	}
 
 	compiler->deferNativeRoots = true;
 	JitObject snexObject(compiler->compileAndGetScope(preprocessedCode));
@@ -364,7 +382,10 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 
 	auto ast = getAST();
 
+	UriErrorLogger::SimpleProfiler mirProfiler("MIR compilation");
+	UriErrorLogger::SimpleProfiler layoutProfiler("data layouts");
 	auto layout = compiler->namespaceHandler.createDataLayouts();
+	layoutProfiler.flush();
 	mir::MirCompiler mc(memory);
 	mc.setDataLayout(layout);
 	mc.setLibraryFunctions(getFunctionMap());
@@ -373,11 +394,18 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 	if (cr.failed() || !mirObject)
 		return {};
 
+	mirProfiler.flush();
+
+	UriErrorLogger::SimpleProfiler interpreterProfiler("interpreter creation");
+
 	interpreter::ExpressionTreeBuilder builder(locationBuilder, ast, compiler->namespaceHandler.getComplexTypeList());
 	JitObject interpreterObject(builder.createEngine(memory, mirObject.getFunctionCollection()));
 	cr = builder.getLastError();
 	if (cr.failed() || !interpreterObject)
 		return {};
+
+	interpreterProfiler.flush();
+	UriErrorLogger::SimpleProfiler roots("native root initialization");
 
 	// The interpreter borrows these addresses and holds the owning MIR collection alive.
 	cr = mirObject.getFunctionCollection()->initialiseNativeRoots(compiler->nativeRoots);

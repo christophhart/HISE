@@ -760,6 +760,8 @@ StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation
 
 AudioCallbackSimulator::Ptr StockJavascriptRuntimeCallable::createAudioCallbackSimulator()
 {
+	UriErrorLogger::SimpleProfiler sp("create audio callback simulator");
+
 	if (testSignal.getNumSamples() > 0)
 	{
 		currentSimulator = new AudioCallbackSimulator(logger, fileUri, testSignal, sampleRate);
@@ -1524,6 +1526,8 @@ CommandLineSession::~CommandLineSession()
 
 bool CommandLineSession::compile(MetadataProviderBase& metadata)
 {
+	UriErrorLogger::SimpleProfiler sp("compilation");
+
 	for (auto rb : metadata.getCallables())
 		selectedBackend->addRuntimeCallable(rb);
 

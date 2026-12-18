@@ -320,15 +320,19 @@ Colour UriError::getColour(ErrorType t)
 	switch (t)
 	{
 	case OK:      return Colour(HISE_OK_COLOUR);
+	case Reset:
 	case Unknown: return Colours::grey;
 	case Error:	  return Colour(HISE_ERROR_COLOUR);
 	case Warning: return Colour(HISE_WARNING_COLOUR);
+	case Profile:
 	case Info:
 	case Hint:	  return Colour(HISE_HINT_COLOUR);
 	case Breakpoint:
 	case Blink:
 	case BreakBlink: return Colour(HISE_BREAKPOINT_COLOUR);
 	}
+
+	return Colours::grey;
 }
 
 bool UriError::sourceAndErrorTypeMatches(SourceType s, ErrorType e)
@@ -341,6 +345,8 @@ bool UriError::sourceAndErrorTypeMatches(SourceType s, ErrorType e)
 		return (e & Error) || (e & Warning);
 	else if (s == SourceType::Debug)
 		return (e & Breakpoint) || (e & Log) || (e & Blink);
+
+	return s == SourceType::Profiling && e == Profile;
 }
 
 UriError UriError::ok()
@@ -483,6 +489,15 @@ var UriError::toJSON() const
 	case ErrorType::Error: errorTypeName = "error"; break;
 	case ErrorType::Warning: errorTypeName = "warning"; break;
 	case ErrorType::Info: errorTypeName = "info"; break;
+	case ErrorType::Profile:
+	{
+		errorTypeName = "profile";
+		Array<var> ancestors;
+		for (const auto& frame : callstack)
+			ancestors.add(frame.first);
+		obj.getDynamicObject()->setProperty("callstack", ancestors);
+		break;
+	}
 	case ErrorType::Hint: errorTypeName = "hint"; break;
 	case ErrorType::Breakpoint: errorTypeName = "breakpoint"; break;
 	case ErrorType::Blink: errorTypeName = "blink"; break;
@@ -500,6 +515,7 @@ var UriError::toJSON() const
 	case SourceType::Debug: sourceTypeName = "debug"; break;
 	case SourceType::Include: sourceTypeName = "include"; break;
 	case SourceType::All: sourceTypeName = "all"; break;
+	case SourceType::Profiling: sourceTypeName = "profiling"; break;
 	}
 	obj.getDynamicObject()->setProperty("sourceType", sourceTypeName);
 
@@ -540,6 +556,78 @@ void UriError::forInvertedCallstack(const std::function<void(int, const UriLocat
 	{
 		f(i, callstack[i]);
 	}
+}
+
+thread_local UriErrorLogger::ProfileReport* UriErrorLogger::activeReport = nullptr;
+
+UriErrorLogger::ProfileReport::ProfileReport() : previous(activeReport)
+{
+	activeReport = this;
+}
+
+UriErrorLogger::ProfileReport::~ProfileReport()
+{
+	jassert(activeReport == this && current == &root);
+	activeReport = previous;
+}
+
+void UriErrorLogger::SimpleProfiler::start(const char* name)
+{
+	// Only the innermost scope grows its child list, so active ancestors stay stable.
+	parent = report->current;
+	auto& children = parent->children;
+	auto it = std::find_if(children.begin(), children.end(), [name](const auto& e) { return e.name == name; });
+	if (it == children.end())
+	{
+		children.emplace_back();
+		children.back().name = name;
+		report->current = &children.back();
+	}
+	else
+		report->current = &*it;
+
+	startTime = Time::getMillisecondCounterHiRes();
+}
+
+void UriErrorLogger::SimpleProfiler::flush()
+{
+	if (report == nullptr)
+		return;
+
+	const auto elapsed = Time::getMillisecondCounterHiRes() - startTime;
+	report->current->duration += elapsed;
+	++report->current->calls;
+	parent->childTime += elapsed;
+	report->current = parent;
+	report = nullptr;
+}
+
+void UriErrorLogger::ProfileReport::publish(UriErrorLogger& target) const
+{
+	jassert(current == &root);
+	const auto total = root.childTime;
+
+	// Construct diagnostics and JSON only after the outer timer has stopped.
+	UriLocation location;
+	location.processorId = target.getUriProcessorId();
+	std::vector<UriLocation::WithExpression> stack;
+	auto emitEntry = [&](auto& visit, const Entry& entry) -> void
+	{
+		auto event = UriError::profile({ entry.name, location }, entry.duration, stack);
+		auto data = event.metadata.getDynamicObject();
+		data->setProperty("selfTime", jmax(0.0, entry.duration - entry.childTime));
+		data->setProperty("percentage", total > 0.0 ? 100.0 * entry.duration / total : 0.0);
+		data->setProperty("calls", entry.calls);
+		target.logUriError(SourceType::Profiling, event, dontSendNotification);
+
+		stack.emplace_back(entry.name, location);
+		for (const auto& child : entry.children)
+			visit(visit, child);
+		stack.pop_back();
+	};
+
+	for (const auto& entry : root.children)
+		emitEntry(emitEntry, entry);
 }
 
 UriErrorLogger::UriErrorLogger()

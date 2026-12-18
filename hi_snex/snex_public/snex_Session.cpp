@@ -274,6 +274,8 @@ Result SnexSession::compileFromSource()
 
 Result SnexSession::compile(const String& sourceSnapshot)
 {
+	UriErrorLogger::SimpleProfiler sp("source compilation");
+
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Compilation);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Diagnostics);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Runtime);
@@ -285,6 +287,7 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	
 	try
 	{
+		UriErrorLogger::SimpleProfiler sp("registering libraries");
 		auto libraries = SnexObjectDatabase::parseIncludes(compiler, cd.numChannels, sourceSnapshot, true);
 		Types::SnexObjectDatabase::registerObjects(compiler, cd.numChannels, libraries);
 	}
@@ -297,7 +300,6 @@ Result SnexSession::compile(const String& sourceSnapshot)
 		return lastCompileResult;
 	}
 	
-
 	auto compiledObjects = compiler.compileJitAndInterpreter(sourceSnapshot);
 	lastCompileResult = compiler.getCompileResult();
 

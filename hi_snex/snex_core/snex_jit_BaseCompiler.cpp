@@ -229,6 +229,14 @@ USE_ASMJIT_NAMESPACE;
 		if (isOptimizationPass(p) && passes.isEmpty())
 			return;
 
+		static constexpr const char* names[] = {
+			"parsing", "complex type parsing", "pre-symbol optimization", "data allocation",
+			"data initialization", "symbol resolution", "type checking", "post-symbol optimization",
+			"function template parsing", "function parsing", "function compilation",
+			"register allocation", "code generation"
+		};
+		static_assert(std::size(names) == numPasses);
+		hise::UriErrorLogger::SimpleProfiler timer(p < numPasses ? names[p] : "unknown pass");
 		setCurrentPass(p);
 
 		if (isOptimizationPass(p))

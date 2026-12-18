@@ -43,6 +43,7 @@ using namespace hise;
 MirBuilder::MirBuilder(const LoweringInput& input) :
 	root(input.ast)
 {
+	UriErrorLogger::SimpleProfiler setup("MIR builder setup");
 	currentState = new State();
 	currentState->input = input;
 	currentState->functionManager.input = &currentState->input;
@@ -97,6 +98,7 @@ MirBuilder::~MirBuilder()
 
 Result MirBuilder::parse()
 {
+	UriErrorLogger::SimpleProfiler parsing("MIR tree traversal");
 	try
 	{
 		return parseInternal(root);
@@ -119,8 +121,8 @@ StringArray MirBuilder::getPortabilityViolations() const
 
 String MirBuilder::getMirText() const
 {
-	auto text = currentState->toString(true);
-    return text;
+	UriErrorLogger::SimpleProfiler formatting("MIR text generation");
+	return currentState->toString(true);
 }
 
 Result MirBuilder::parseInternal(const ValueTree& v)

@@ -24,6 +24,22 @@ When the SNEX dev extension is installed, successful Debug builds also refresh i
 Restart the language server to use the update. Zed no longer needs the compiler on PATH.
 CLI tests still use the original build output.
 
+## Compiler timing
+
+Use `--time-report` with `compile`, `run` or `process` to time the command on its calling thread.
+This is independent of `--profile`, which measures runtime callbacks.
+
+```sh
+snex_compiler process --input:Player.snex --time-report
+snex_compiler compile --input:Player.snex --time-report --agent
+```
+
+Repeated scopes under the same parent are grouped. In `--agent` output, each `profiles` entry has a
+phase name (`errorMessage`), ancestor names (`callstack`, outermost first), `calls`, inclusive `duration`
+and exclusive `selfTime` in milliseconds, and `percentage` of total command time. Self time includes
+uninstrumented work. Do not sum inclusive times across levels. Argument parsing and report formatting
+are outside the timed command. Debug timings are for checking coverage, not performance comparisons.
+
 ## Templates, definitions and named launches
 
 `create --js` writes compact SNEX and Javascript by default. Add `--verbose` for documented templates.

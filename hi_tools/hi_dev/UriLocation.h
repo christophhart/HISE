@@ -144,7 +144,8 @@ struct UriError : public UriLocation
 		Breakpoint = 0x20,
 		Blink      = 0x40,
 		BreakBlink = Breakpoint | Blink,
-		Reset      = 0x80 // used for a "uri-scoped" onClear message
+		Reset      = 0x80, // used for a "uri-scoped" onClear message
+		Profile    = 0x100
 	};
 
 	enum SourceType
@@ -157,7 +158,9 @@ struct UriError : public UriLocation
 		Log           = 0x08, // inplace debug values from Console.print, must be Error::Info
 		Include		  = 0x10, // include parsing
 		Scriptnode    = 0x20, // compilation / initialisation of scriptnode nodes
-		All           = 0x3F
+		Profiling     = 0x40,
+		All           = 0x7F,
+
 	};
 
 	static Colour getColour(ErrorType t);
@@ -170,7 +173,17 @@ struct UriError : public UriLocation
 	static UriError warn(const String& message);
 	static UriError reset(UriLocation& baseLocation);
 	static UriError fromResult(const Result& r, Owner* owner);
-
+	static UriError profile(const UriLocation::WithExpression& profileData, double time, const std::vector<UriLocation::WithExpression>& callstack)
+	{
+		UriError e;
+		e.fillLocation(profileData.second);
+		e.errorMessage = profileData.first;
+		e.errorType = ErrorType::Profile;
+		e.metadata = new DynamicObject();
+		e.metadata.getDynamicObject()->setProperty("duration", time);
+		e.callstack = callstack;
+		return e;
+	}
 
 	bool wasOk() const;
 	bool failed() const;
@@ -659,6 +672,50 @@ struct UriErrorLogger: public UriLocation::Owner,
 {
 	using SourceType = UriError::SourceType;
 
+	struct SimpleProfiler;
+
+	/** Collect synchronous scopes across compiler stages with different diagnostic loggers. */
+	struct ProfileReport
+	{
+		ProfileReport();
+		~ProfileReport();
+		void publish(UriErrorLogger& target) const;
+
+	private:
+		friend struct SimpleProfiler;
+		struct Entry
+		{
+			String name;
+			double duration = 0.0, childTime = 0.0;
+			int calls = 0;
+			std::vector<Entry> children;
+		};
+
+		ProfileReport* previous;
+		Entry root;
+		Entry* current = &root;
+		JUCE_DECLARE_NON_COPYABLE(ProfileReport)
+	};
+
+	struct SimpleProfiler
+	{
+		explicit SimpleProfiler(const char* name)
+		{
+			if (report != nullptr)
+				start(name);
+		}
+
+		~SimpleProfiler() { flush(); }
+		void flush();
+
+	private:
+		void start(const char* name);
+		ProfileReport* report = activeReport;
+		ProfileReport::Entry* parent = nullptr;
+		double startTime = 0.0;
+		JUCE_DECLARE_NON_COPYABLE(SimpleProfiler)
+	};
+
 	struct Listener
 	{
 		virtual ~Listener() = default;
@@ -702,6 +759,8 @@ protected:
 	UriLocationTree::Ptr lastTree;
 
 private:
+
+	static thread_local ProfileReport* activeReport;
 
 	bool shouldSend(NotificationType n) const;
 

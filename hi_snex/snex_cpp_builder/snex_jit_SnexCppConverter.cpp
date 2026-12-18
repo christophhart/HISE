@@ -133,6 +133,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	StringArray libraryList;
 
 	try {
+		UriErrorLogger::SimpleProfiler sp("registering libraries");
 		auto libraries = SnexObjectDatabase::parseIncludes(c, cd.numChannels, s.code, true);
 
 		for (auto lib : libraries)
@@ -161,6 +162,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 
 	MemoryBlock output;
 
+	UriErrorLogger::SimpleProfiler exportTimer("SNOB export");
 	auto ok = snex::mir_runtime::PortableMirExporter::write(c, obj, c.getLastCompiledCode(), cd.optimizations,
 	                                                       libraryList, s.numChannels, output, runtimeCallables,
 	                                                       cd.preprocessors, cd.parameters);

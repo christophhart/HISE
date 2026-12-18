@@ -88,6 +88,7 @@ public:
 
 	AsmJitFunctionCollection* compileAndGetScope(const ParserHelpers::CodeLocation& classStart, int length, Mode mode)
 	{
+		hise::UriErrorLogger::SimpleProfiler frontend("frontend compilation");
 		ClassParser parser(this, classStart, length);
 
 		nativeRoots.clearQuick();
@@ -106,7 +107,10 @@ public:
 
 			NamespaceHandler::ScopedNamespaceSetter sns(namespaceHandler, Identifier());
 
-			syntaxTree = parser.parseStatementList();
+			{
+				hise::UriErrorLogger::SimpleProfiler parsing("class parsing");
+				syntaxTree = parser.parseStatementList();
+			}
 
 			auto sTree = dynamic_cast<SyntaxTree*>(syntaxTree.get());
 
