@@ -7,7 +7,8 @@ first so the entry works even when the reader sees only the first two lines.
 ## Where to author documentation
 
 Mirror `hi_snex/snex_library/snex_jit_<Library>.cpp` with
-`hi_snex/snex_docs/snex_docs_<Library>.cpp`. Search for `namespace snex::docs::PolyData`
+`hi_snex/snex_docs/snex_docs_<Library>.cpp`. For `snex_ExternalObjects.cpp` use
+`snex_docs_ExternalObjects.cpp`. Search for `namespace snex::docs::PolyData`
 in `hi_snex/snex_docs/snex_docs_ExternalComplexTypeLibrary.cpp` for the reference layout.
 Keep shared builder implementations and static `snex::docs::Helpers` methods in
 `hi_snex/snex_docs/Helpers.cpp`, with declarations in `Helpers.h`.
@@ -21,8 +22,10 @@ Keep shared builder implementations and static `snex::docs::Helpers` methods in
   or `.withIntTemplateParameter("CheckOnAssign", "Check bounds on assignment.", 0)`. Omit the last
   argument for a required value. Use numbers, not quoted digits. Do not repeat the literal in prose.
   Keep the compiler's default registration and argument name unchanged.
-- Put raw examples between `R"cpp(` and `)cpp"` on separate lines, flush left with only the
-  example's own indentation. `.withExample()` trims the outer whitespace.
+- Use `R"cpp(...)cpp"` for syntax highlighting. Start multiline examples on the next line, one
+  tab deeper than `.withExample()` or `.withBadExample()`. The first nonblank line establishes
+  the indentation removed from every line. Use the same tabs or spaces throughout the example.
+  See `ModValue::getChangedValue()` for the layout.
 - Include each new documentation `.cpp` in `hi_snex.cpp` before `snex_docs/Helpers.cpp`,
   inside `HISE_INCLUDE_SNEX_API_DOCS`. Add the class to `docs::Helpers::createApiMetadata()`.
 - Bind the same definition with `SET_SNEX_DOCS(this, PolyData);` in a template builder or
@@ -52,6 +55,10 @@ inline auto getParameter()
 - For direct `TemplateObject` registrations bind the generic declaration after populating
   `argList`, e.g. `SET_SNEX_DOCS(&object, ProcessData);`. Also bind each resulting native
   struct after adding its methods. The template builder handles both steps automatically.
+- A direct method template such as `ProcessData::as<T>()` has no native method before its
+  first use. Register it with `StructType::registerTemplateMethod()` before `SET_SNEX_DOCS` and
+  use `addTemplateSpecialisation()` inside the factory. The shared provider can then show the
+  declaration without running the factory. This path currently expects a unique method name.
 - Repeat `.withMethod()` for each overload. Keep types exact, including `const` and `&`.
   Names, descriptions, defaults and return types cannot distinguish overloads. If dependent
   types make a match ambiguous, attach the specific method's `.toMetadata()` in its factory
@@ -122,6 +129,38 @@ Do not repeat the signature in prose. For instance, "Returns the changed value" 
 important details of `ModValue.getChangedValue()`: it returns a flag, writes the output only
 when an update is pending, and clears that pending update. A reader completing the method
 should learn that even if they never opened the class documentation.
+
+## Warnings and hints
+
+Use `.withWarning()` for misuse that can break code and `.withHint()` for helpful techniques.
+Both classes and methods accept a string or a titled builder. Keep the normal description useful
+on its own. Do not duplicate the note there or embed the renderer's Markdown blockquote syntax.
+
+```cpp
+.withWarning(Warning("Not realtime-safe")
+	.withDescription("Allocate in `prepare()`, not in `process()` or its helpers."))
+.withHint("Reuse the allocation with `copyFrom()`.")
+```
+
+For methods marked `markRealtimeUnsafe()`, make the first warning `Warning("Not realtime-safe")`.
+Repeat important restrictions on the class. Keep the native safety flag independent of documentation.
+See `heap::setSize()` and `heap::makeCopyOf()`, which are restricted even when the sizes match.
+
+`Warning` and `Hint` support `.withExample()` and `.withBadExample()` on the same note. Use a
+self-contained positive example. The editor labels counterexamples **Avoid** and the normal example
+validator skips them. Test any intended diagnostic separately. Never execute documentation examples.
+
+`ValidatedJSON::MetadataItem::addAdmonition()` accepts only `warning` or `hint`, with optional
+`Key::id` as the display title. The ordered `admonitions` list is separate from `children`. Titles can
+repeat. `addProperty()` and `addAdmonition()` reject the wrong kind and return nullptr without inserting.
+OpenAPI exposes these notes as `x-admonitions`, not schema properties or positional arguments.
+
+For a method backed by `hise::VectorMath`, use `.withVectorMath<Op::Ramp>()` with the exact native
+operation (see `snex_docs_ApiClasses.cpp`). Do not hand-author library lists or platform conditions.
+`DocumentationContext::Catalogue` includes one SIMD hint per implemented optimized backend, with
+`backend` set to `xsimd`, `ipp`, `accelerate` or `juce`. `DocumentationContext::Autocomplete` keeps
+only the backend chosen by `resolveBackend()` in the running build. Scalar dispatch has no SIMD hint.
+This describes kernel selection, not the instructions used for every sample or the target of an export.
 
 ## Choose examples that teach one thing
 

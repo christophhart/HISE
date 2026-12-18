@@ -389,6 +389,91 @@ public:
 		}
 
 #if HISE_INCLUDE_SNEX_API_DOCS
+		if (shouldRunTest("Admonitions never participate in validation"))
+		{
+			/** Setup: An array with exactly one element schema and a required scalar member.
+			 *  Scenario: Interleave duplicate titles and untitled hints, then try both incorrect insertion paths.
+			 *  Expected: Only the scalar participates in evaluation. Invalid insertions modify neither list.
+			 */
+			using K = docs::Item::Key;
+			auto list = hise::ValidatedJSON::create({ { K::id, "items" }, { K::type, "Array[JSON]" } });
+			auto row = list->addProperty({ { K::id, "row" }, { K::type, "JSON" } });
+			auto value = row->addProperty({ { K::id, "value" }, { K::type, "int" } });
+			for (auto owner : { list.get(), value })
+			{
+				expect(owner->addAdmonition({ { K::type, "warning" }, { K::id, "A title" } }) != nullptr);
+				expect(owner->addAdmonition({ { K::type, "hint" }, { K::description, "Check size" } }) != nullptr);
+				expect(owner->addAdmonition({ { K::type, "warning" }, { K::id, "A title" } }) != nullptr);
+				expect(owner->addAdmonition({ { K::type, "String" } }) == nullptr);
+				expect(owner->addAdmonition({ { K::type, "hint|warning" } }) == nullptr);
+				expectEquals(owner->admonitions.size(), 3);
+			}
+			for (auto invalid : { "warning", "hint", "int|hint", "Array[warning]" })
+				expect(list->addProperty({ { K::type, invalid } }) == nullptr);
+			expectEquals(list->children.size(), 1);
+			expect(value->children.isEmpty());
+			var object(new DynamicObject());
+			object.getDynamicObject()->setProperty("value", 1);
+			expect(list->evaluate(var(Array<var> { object })).wasOk());
+			list->clearEvaluation();
+			object.getDynamicObject()->setProperty("value", "wrong");
+			expect(!list->evaluate(var(Array<var> { object })).wasOk());
+		}
+
+		if (shouldRunTest("Documentation examples preserve relative indentation"))
+		{
+			/** Setup: Multiline class, method and admonition snippets with declaration indentation.
+			 *  Scenario: Materialise examples with blank lines, tabs, spaces and a shorter closing line.
+			 *  Expected: Strip the first code line's margin without removing code or nested indentation.
+			 */
+			const String code = "\r\n  \r\n    void run()\r\n    {\r\n      call();\r\n    \r\n  }\r\n";
+			const String expected = "void run()\n{\n  call();\n\n}";
+			auto owner = docs::Class("Fixture").withExample(code)
+				.withMethod(docs::Method("run").withExample(code)
+					.withWarning(docs::Warning().withDescription("Compare").withExample(code).withBadExample(code)))
+				.toMetadata();
+			auto method = owner->children[0];
+			expectEquals(owner->example, expected);
+			expectEquals(method->example, expected);
+			expectEquals(method->admonitions[0]->example, expected);
+			expectEquals(method->admonitions[0]->badExample, expected);
+			expectEquals(docs::Helpers::normaliseExample("\n\t\t{\n\t\t\tx;\n\t\t}"), String("{\n\tx;\n}"));
+			expectEquals(docs::Helpers::normaliseExample(expected), expected);
+			expect(docs::Helpers::normaliseExample(" \n\t").isEmpty());
+		}
+
+		if (shouldRunTest("Admonition examples and metadata order"))
+		{
+			/** Setup: A method with two hints surrounding a warning and two contrasting examples.
+			 *  Scenario: Apply to a method with no arguments, render both help modes and export.
+			 *  Expected: Notes retain order and optional titles. Only full help includes code blocks.
+			 */
+			auto method = docs::Method("run").withDescription("Run once.").withHint("First")
+				.withWarning(docs::Warning("Before calling").withDescription("Check input")
+					.withBadExample("bad();").withExample("good();"))
+				.withHint(docs::Hint("Before calling").withDescription("Last"));
+			FunctionData f;
+			f.id = NamespacedIdentifier("run");
+			f.returnType = TypeInfo(Types::ID::Void);
+			expect(f.applyDocumentation(method.toMetadata()).wasOk());
+			auto text = f.getDocumentation();
+			expect(text.contains("> **Warning: Before calling**: Check input."));
+			expect(!text.contains("bad();") && !text.contains("good();"));
+			expect(f.getDocumentation(true).contains("> ```cpp\n> bad();\n> ```"));
+			expect(f.getDocumentation(true).contains("> ```cpp\n> good();\n> ```"));
+			auto root = docs::Class("Test").toMetadata();
+			root->children.add(docs::Class("Fixture").withMethod(method).toMetadata());
+			auto doc = docs::OpenAPI().createDocument(hise::ValidatedJSON(root), "Test", "1");
+			auto op = doc["paths"]["/Fixture/run"]["post"];
+			expect(op["requestBody"].isVoid());
+			auto notes = op["x-admonitions"];
+			expectEquals(notes.size(), 3);
+			expect(notes[0]["title"].isVoid() && notes[0]["type"].toString() == "hint");
+			expectEquals(notes[1]["badExample"].toString(), String("bad();"));
+			expectEquals(notes[1]["example"].toString(), String("good();"));
+			expectEquals(notes[2]["description"].toString(), String("Last."));
+		}
+
 		if (shouldRunTest("Template declarations and conditional API metadata"))
 		{
 			/** Setup: A namespaced type with a pack, integer and type methods and a conditional operation.
@@ -589,6 +674,109 @@ public:
 			expect(offset.isInt() && (int)offset == 0);
 		}
 
+		if (shouldRunTest("Vector Math hints follow native dispatch"))
+		{
+			/** Setup: Build the standalone catalogue and the same Math registrations used by completion.
+			 *  Scenario: Compare every vector function with its native operation's compile-time dispatch.
+			 *  Expected: All implemented kernels are exported, but only the selected non-scalar one is shown.
+			 */
+			using VM = hise::VectorMath;
+			using B = VM::Backend;
+			using Op = VM::Operation;
+			auto root = docs::Helpers::createApiMetadata();
+			auto math = docs::Helpers::find(*root, "Math");
+			expect(math != nullptr);
+			ComplexType::Ptr blockType = new DynType(TypeInfo(Types::ID::Float));
+			FunctionClass::Ptr native = new MathFunctions(false, blockType);
+			auto check = [&](const char* name, auto op)
+			{
+				constexpr auto operation = decltype(op)::value;
+				constexpr auto selected = VM::resolveBackend<operation>();
+				String backend;
+				if (selected == B::XSIMD) backend = "xsimd";
+				if (selected == B::Juce) backend = "juce";
+#if HISE_VECTOR_MATH_ACCELERATE
+				if (selected == B::VendorLibrary) backend = "accelerate";
+#else
+				if (selected == B::VendorLibrary) backend = "ipp";
+#endif
+				auto method = math != nullptr ? docs::Helpers::find(*math, name) : nullptr;
+				expect(method != nullptr, name);
+				if (method == nullptr) return;
+				Array<FunctionData> matches;
+				native->addMatchingFunctions(matches, NamespacedIdentifier("Math").getChildId(name));
+				expectEquals(matches.size(), 1, name);
+				if (matches.size() != 1) return;
+				const auto& f = matches.getReference(0);
+				expect(f.matchesApiDeclaration(*method, *math), name);
+				auto text = f.getDocumentation();
+				expect(text.contains("**Info: SIMD**") == backend.isNotEmpty(), name);
+				for (auto note : method->admonitions)
+					if (note->backend.isNotEmpty())
+						expect(text.contains(note->description) == (note->backend == backend), name);
+			};
+#define CHECK_VECTOR_DOC(name, operation) check(#name, std::integral_constant<Op, Op::operation>{})
+			CHECK_VECTOR_DOC(vcomplex2magphase, ComplexToMagPhase);
+			CHECK_VECTOR_DOC(vmagphase2complex, MagPhaseToComplex);
+			CHECK_VECTOR_DOC(vcmul, ComplexMultiply);
+			CHECK_VECTOR_DOC(vcmulconj, ComplexMultiplyConjugate);
+			CHECK_VECTOR_DOC(vcnormalise, ComplexNormalise);
+			CHECK_VECTOR_DOC(vcmagsq, ComplexMagnitudeSquared);
+			CHECK_VECTOR_DOC(vatan2, Atan2);
+			CHECK_VECTOR_DOC(vhypot, Hypot);
+			CHECK_VECTOR_DOC(vsincos, SinCos);
+			CHECK_VECTOR_DOC(vwrapphase, WrapPhase);
+			CHECK_VECTOR_DOC(vdiv, Divide);
+			CHECK_VECTOR_DOC(vsqrt, SquareRoot);
+			CHECK_VECTOR_DOC(vaddmul, AddMultiply);
+			CHECK_VECTOR_DOC(vaddmuls, AddMultiplyScalar);
+			CHECK_VECTOR_DOC(vramp, Ramp);
+			CHECK_VECTOR_DOC(vthresh, Threshold);
+			CHECK_VECTOR_DOC(vmax, Maximum);
+			CHECK_VECTOR_DOC(venergy, Energy);
+			CHECK_VECTOR_DOC(vdot, Dot);
+#undef CHECK_VECTOR_DOC
+		}
+
+		if (shouldRunTest("Qualified Math and ranges catalogue matches all overloads"))
+		{
+			/** Setup: Register Math and the global built-ins independently of the catalogue.
+			 *  Scenario: Compare qualified functions by full signature, retaining duplicate entries.
+			 *  Expected: Exact agreement for each namespace with no leaks from other global built-ins.
+			 */
+			GlobalScope scope;
+			Compiler compiler(scope);
+			Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+			auto root = docs::Helpers::createApiMetadata();
+			auto compare = [&](const char* name, FunctionClass::Ptr native)
+			{
+				auto owner = docs::Helpers::find(*root, name);
+				expect(owner != nullptr && native != nullptr, name);
+				if (owner == nullptr || native == nullptr) return;
+				StringArray expected, actual;
+				for (auto method : owner->children)
+					expected.add(docs::Helpers::methodSignature(*method));
+				Array<NamespacedIdentifier> seen;
+				for (auto id : native->getFunctionIds())
+				{
+					if (id.getParent().toString() != name || !seen.addIfNotAlreadyThere(id)) continue;
+					Array<FunctionData> matches;
+					native->addMatchingFunctions(matches, id);
+					for (const auto& f : matches)
+					{
+						actual.add(f.getSignature({}, false).replace(String(name) + "::", ""));
+						expect(f.getDocumentation().isNotEmpty(), id.toString());
+					}
+				}
+				expected.sort(false);
+				actual.sort(false);
+				expectEquals(actual.joinIntoString("\n"), expected.joinIntoString("\n"), name);
+			};
+			ComplexType::Ptr blockType = new DynType(TypeInfo(Types::ID::Float));
+			compare("Math", new MathFunctions(false, blockType));
+			compare("ranges", compiler.getInbuiltFunctionClass());
+		}
+
 		if (shouldRunTest("Standalone API matches public native registrations"))
 		{
 			/** Setup: Collect standalone metadata separately from a compiler with the built-ins.
@@ -608,15 +796,22 @@ public:
 				return nullptr;
 			};
 
-			// Compare sorted lists rather than sets: duplicate entries must fail too. Only the two
-			// reference spellings in this fixture are dependent; never infer types in the exporter.
-			auto documented = [](Item::Ptr owner, const String& element)
+			// Compare sorted lists so duplicates fail. Resolve only the spellings used by these fixtures.
+			auto documented = [](Item::Ptr owner, const String& element, int channels = 0)
 			{
 				StringArray entries;
 				auto type = [&](const String& spelling) -> String
 				{
+					if (spelling == "block") return "dyn<float>";
+					if (spelling == "auto&" && (owner->id == Identifier("MonoSample") ||
+						owner->id == Identifier("StereoSample"))) return "any&";
+					if (spelling == "dyn<DataType>") return "dyn<" + element + ">";
+					if (spelling == "auto&" && owner->id == Identifier("span")) return "any&";
+					if (spelling == "auto&" && owner->id == Identifier("dyn")) return "any";
 					if (spelling == "ElementType&") return element + "&";
 					if (spelling == "const ElementType&") return "const " + element + "&";
+					if (spelling == "T&") return "ProcessDataDyn&";
+					if (channels > 0) return spelling.replace("NumChannels", String(channels));
 					return spelling;
 				};
 				for (auto item : owner->children)
@@ -631,29 +826,50 @@ public:
 					}
 					else if (item->matchesType(Item::DataType::Function))
 					{
+#if !SNEX_ASMJIT_BACKEND
+						if (owner->id == Identifier("dyn") && name == "toSimd") continue;
+#endif
 						String result = "void";
 						StringArray args;
 						for (auto field : item->children)
 						{
 							if (field->id == Identifier("$returnType"))
 								result = type(field->typeString);
-							else
+							else if (field->id == Identifier("$templateParameters"))
+							{
+								for (auto p : field->children)
+									entries.add(name + "<" + p->typeString + " " + p->id.toString() + ">");
+							}
+							else if (field->id != Identifier("$availability"))
 								args.add(type(field->typeString) + " " + field->id.toString() + (field->optional ? " = ..." : ""));
 						}
 						entries.add(result + " " + name + "(" + args.joinIntoString(", ") + ")");
 					}
 					else
-						entries.add(item->typeString + " " + name);
+						entries.add(type(item->typeString) + " " + name);
 				}
 				entries.sort(false);
 				return entries.joinIntoString("\n");
 			};
 
 			auto root = docs::Helpers::createApiMetadata();
-			for (auto element : { Types::ID::Void, Types::ID::Float, Types::ID::Double })
+			struct Fixture { const char* name; Types::ID element = Types::ID::Void; int channels = 0; };
+			const Fixture fixtures[] = {
+				{ "PrepareSpecs" }, { "HiseEvent" }, { "sfloat" }, { "sdouble" }, { "DataReadLock" },
+				{ "ModValue" }, { "PolyData", Types::ID::Float }, { "PolyData", Types::ID::Double },
+				{ "OscProcessData" }, { "ProcessDataDyn" }, { "ProcessData", Types::ID::Void, 2 },
+				{ "ProcessData", Types::ID::Void, 4 }, { "FrameProcessor", Types::ID::Void, 2 },
+				{ "FrameProcessor", Types::ID::Void, 4 }, { "span", Types::ID::Float, 8 },
+				{ "dyn", Types::ID::Float }, { "dyn", Types::ID::Double },
+				{ "heap", Types::ID::Float }, { "heap", Types::ID::Integer },
+				{ "ExternalData" }, { "MonoSample" }, { "StereoSample" }, { "FFTInfo" }
+			};
+			for (const auto& fixture : fixtures)
 			{
-				const bool poly = element != Types::ID::Void;
-				const NamespacedIdentifier id(poly ? "PolyData" : "ModValue");
+				const auto element = fixture.element;
+				const NamespacedIdentifier id(fixture.name);
+				const bool poly = id == NamespacedIdentifier("PolyData");
+				const bool array = !poly && element != Types::ID::Void;
 				auto owner = find(root, id.getIdentifier());
 				int count = 0;
 				for (auto entry : root->children)
@@ -663,10 +879,14 @@ public:
 
 				StringArray entries;
 				TemplateParameter::List instance;
-				if (poly)
-				{
+				if (element != Types::ID::Void)
 					instance.add(TemplateParameter(TypeInfo(element)));
+				if (poly)
 					instance.add(TemplateParameter(element == Types::ID::Float ? 16 : 8));
+				else if (fixture.channels > 0)
+					instance.add(TemplateParameter(fixture.channels));
+				if (!instance.isEmpty())
+				{
 					for (const auto& t : compiler.getNamespaceHandler().getTemplateClassTypes())
 					{
 						if (t.id.id != id) continue;
@@ -679,29 +899,54 @@ public:
 						entries.add("template<" + params.joinIntoString(", ") + ">");
 					}
 				}
-				auto native = compiler.getComplexType(id, instance);
+				auto native = compiler.getComplexType(id, instance, true);
 				auto* st = dynamic_cast<StructType*>(native.get());
-				expect(st != nullptr, id.toString());
-				if (st == nullptr) continue;
-				for (int i = 0; i < st->getNumMembers(); ++i)
+				expect(native != nullptr && (st == nullptr) == array, id.toString());
+				if (native == nullptr || (!array && st == nullptr)) continue;
+				for (int i = 0; st != nullptr && i < st->getNumMembers(); ++i)
 				{
 					auto name = st->getMemberName(i);
 					if (st->getMemberVisibility(name) == NamespaceHandler::Visibility::Public)
 						entries.add(st->getMemberTypeInfo(name).toString(false) + " " + name.toString());
 				}
-				FunctionClass::Ptr fc = st->getFunctionClass();
+				if (id == NamespacedIdentifier("ProcessData") || id == NamespacedIdentifier("ProcessDataDyn"))
+				{
+					// The direct template factory creates the concrete method only when requested.
+					auto as = st->getTemplateInstanceId();
+					as.id = id.getChildId("as");
+					auto& handler = compiler.getNamespaceHandler();
+					for (const auto& method : handler.getAllTemplateObjectsWith(as))
+						for (const auto& p : method.argList)
+						{
+							expect(p.t == TemplateParameter::TypeTemplateArgument);
+							entries.add("as<typename " + p.argumentId.getIdentifier().toString() + ">");
+						}
+					auto r = Result::ok();
+					auto target = compiler.getComplexType(NamespacedIdentifier("ProcessDataDyn"));
+					handler.createTemplateFunction(as, { TemplateParameter(TypeInfo(target)) }, r);
+					expect(r.wasOk(), r.getErrorMessage());
+				}
+				FunctionClass::Ptr fc = native->getFunctionClass();
 				expect(fc != nullptr);
 				if (fc == nullptr) continue;
 				Array<NamespacedIdentifier> ids;
 				for (const auto& name : fc->getFunctionIds())
 				{
-					if (!ids.addIfNotAlreadyThere(name) ||
-						st->getMethodVisibility(name.getIdentifier()) != NamespaceHandler::Visibility::Public)
+					if (FunctionClass::isConstructor(name) || FunctionClass::isDestructor(name) ||
+						name.getIdentifier() == Identifier("operator[]") || !ids.addIfNotAlreadyThere(name) ||
+						(st != nullptr && st->getMethodVisibility(name.getIdentifier()) != NamespaceHandler::Visibility::Public))
 						continue;
 					Array<FunctionData> matches;
 					fc->addMatchingFunctions(matches, name);
 					for (const auto& f : matches)
 					{
+						if (array)
+						{
+							const auto method = name.getIdentifier();
+							const bool resize = method == Identifier("setSize") || method == Identifier("makeCopyOf");
+							expect(f.isRealtimeSafe() == !resize, name.toString());
+							expect(f.getDocumentation().contains("> **Warning: Not realtime-safe**") == resize, name.toString());
+						}
 						StringArray args;
 						for (const auto& arg : f.args)
 							args.add(arg.typeInfo.toString(false) + " " + arg.id.getIdentifier().toString()
@@ -713,7 +958,9 @@ public:
 				entries.sort(false);
 				const auto expected = entries.joinIntoString("\n");
 				const auto spelling = TypeInfo(element).toString(false);
-				expectEquals(documented(owner, spelling), expected, id.toString());
+				const auto actual = documented(owner, spelling, fixture.channels);
+				expectEquals(actual.replace("\n", "; "), expected.replace("\n", "; "), native->toString());
+				if (!poly && owner->id != Identifier("ModValue")) continue;
 				auto bad = find(docs::Helpers::createApiMetadata(), id.getIdentifier());
 				auto method = find(bad, poly ? "get" : "getChangedValue");
 				auto result = find(method, "$returnType");

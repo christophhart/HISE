@@ -176,7 +176,6 @@ snex::jit::FunctionClass* SpanType::getFunctionClass()
 			return Result::ok();
 		});
 
-		sizeFunction->document("Reads the fixed array length.", { { "$returnType", "Number of elements" } });
 		st->addFunction(sizeFunction);
 	}
 
@@ -196,8 +195,6 @@ snex::jit::FunctionClass* SpanType::getFunctionClass()
 			return Result::ok();
 		});
 
-		isSimdableFunc->document("Checks whether the span length fits whole SIMD vectors.",
-			{ { "$returnType", "1 if the element count is divisible by four, otherwise 0" } });
 		st->addFunction(isSimdableFunc);
 	}
 
@@ -205,8 +202,6 @@ snex::jit::FunctionClass* SpanType::getFunctionClass()
 		auto& toSimdFunction = st->createSpecialFunction(FunctionClass::ToSimdOp);
 
 		toSimdFunction.returnType = TypeInfo(Types::ID::Dynamic, false, true);
-		toSimdFunction.document("Groups the span into SIMD vectors without copying.",
-			{ { "$returnType", "View of the same storage in groups of four floats" } });
 
 #if SNEX_ASMJIT_BACKEND
 		toSimdFunction.inliner = Inliner::createAsmInliner(toSimdFunction.id, [](InlineData* b)
@@ -247,6 +242,7 @@ snex::jit::FunctionClass* SpanType::getFunctionClass()
 #endif
 	}
 
+	SET_SNEX_DOCS(st, span);
 	return st;
 }
 
@@ -587,10 +583,6 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 			query->id = dynOperators->getClassName().getChildId(name);
 			query->returnType = TypeInfo(Types::ID::Integer);
 			query->setConst(true);
-			if (String(name) == "size")
-				query->document("Reads the heap length.", { { "$returnType", "Number of elements" } });
-			else
-				query->document("Checks for an empty heap.", { { "$returnType", "1 if empty, otherwise 0" } });
 			dynOperators->addFunction(query);
 		}
 
@@ -598,8 +590,6 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 		resize->id = dynOperators->getClassName().getChildId("setSize");
 		resize->returnType = TypeInfo(Types::ID::Void);
 		resize->addArgs("count", TypeInfo(Types::ID::Integer));
-		resize->document("Resizes the owned array. May allocate; do not call on the audio thread.",
-			{ { "count", "New number of elements" } });
 		resize->markRealtimeUnsafe();
 		dynOperators->addFunction(resize);
 
@@ -612,17 +602,10 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 			copy->addArgs(to ? "destination" : "source", TypeInfo(Types::ID::Pointer, !to));
 			copy->setConst(to);
 			if (method == Identifier("makeCopyOf"))
-			{
-				copy->document("Resizes and copies the source. May allocate; use outside the audio thread.",
-					{ { "source", "Array to duplicate" } });
 				copy->markRealtimeUnsafe();
-			}
-			else if (to)
-				copy->document("Copies out of this heap without resizing.", { { "destination", "Writable array" } });
-			else
-				copy->document("Copies into this heap without resizing.", { { "source", "Array to read" } });
 			dynOperators->addFunction(copy);
 		}
+		SET_SNEX_DOCS(dynOperators, heap);
 		return dynOperators;
 	}
 
@@ -637,9 +620,6 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 	assignFunction->setDefaultParameter("offset", VariableStorage(0));
 
 	assignFunction->returnType = TypeInfo(this);
-	assignFunction->document("Redirects the view without copying. The source must outlive the view.",
-		{ { "$returnType", "The redirected view" }, { "other", "Source array" },
-		  { "size", "Number of elements to reference" }, { "offset", "First element, default 0" } });
 
 #if SNEX_ASMJIT_BACKEND
 	assignFunction->inliner = new Inliner(assignFunction->id, [](InlineData* d_)
@@ -866,7 +846,6 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 		}, {});
 #endif
 
-		sizeFunction->document("Reads the length of the view.", { { "$returnType", "Number of elements" } });
 		dynOperators->addFunction(sizeFunction);
 	}
 
@@ -874,8 +853,6 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 	{
 #if SNEX_ASMJIT_BACKEND
 		auto& toSimdFunction = dynOperators->createSpecialFunction(FunctionClass::ToSimdOp);
-		toSimdFunction.document("Groups the view into SIMD vectors without copying.",
-			{ { "$returnType", "View of the same storage in groups of four floats" } });
 
 		toSimdFunction.inliner = Inliner::createAsmInliner(toSimdFunction.id, [this](InlineData* b)
 		{
@@ -969,8 +946,6 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 		});
 #endif
 
-		isSimdableFunc->document("Checks whether this view supports SIMD access.",
-			{ { "$returnType", "1 if the view is SIMD compatible, otherwise 0" } });
 		dynOperators->addFunction(isSimdableFunc);
 	}
 
@@ -1093,6 +1068,7 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 	}
 
 
+	SET_SNEX_DOCS(dynOperators, dyn);
 	return dynOperators;
 }
 
@@ -1589,12 +1565,36 @@ bool StructType::createDefaultConstructor()
 	return true;
 }
 
+void StructType::registerTemplateMethod(NamespaceHandler& handler, const TemplateObject& method)
+{
+	handler.addTemplateFunction(method);
+#if HISE_INCLUDE_SNEX_API_DOCS
+	apiTemplateMethods.add(method);
+#endif
+}
+
+void StructType::addTemplateSpecialisation(FunctionData& method)
+{
+#if HISE_INCLUDE_SNEX_API_DOCS
+	for (const auto& declaration : apiTemplateMethods)
+	{
+		if (declaration.id.id == method.id && declaration.apiMetadata != nullptr)
+		{
+			auto result = method.applyDocumentation(declaration.apiMetadata);
+			jassert(result.wasOk());
+		}
+	}
+#endif
+	addJitCompiledMemberFunction(method);
+}
+
 #if HISE_INCLUDE_SNEX_API_DOCS
 void StructType::setApiMetadata(FunctionData::DocItem::Ptr metadata)
 {
 	jassert(metadata->id == id.getIdentifier() || metadata->id.toString() == id.toString());
 	apiDescription = docs::Helpers::classHelp(*metadata);
-	Array<FunctionData*> bound;
+	ApiDeclarationChecks checks;
+	for (auto& f : memberFunctions) checks.candidates.add(&f);
 
 	for (auto item : metadata->children)
 	{
@@ -1615,38 +1615,34 @@ void StructType::setApiMetadata(FunctionData::DocItem::Ptr metadata)
 			continue;
 		}
 
-		// Resolve by input signature only. Never use a return type or registration order to break ties.
 		FunctionData* match = nullptr;
-		for (auto& f : memberFunctions)
+		if (!checks.findMethod(*item, *metadata, match)) return;
+
+		if (match == nullptr && docs::Helpers::find(*item, "$templateParameters") != nullptr)
 		{
-			if (f.matchesApiDeclaration(*item, *metadata))
+			TemplateObject* direct = nullptr;
+			for (auto& declaration : apiTemplateMethods)
 			{
-				if (match != nullptr)
+				if (declaration.id.id.getIdentifier() != item->id) continue;
+				if (direct != nullptr || declaration.apiMetadata != nullptr)
 				{
 					jassertfalse;
 					return;
 				}
-				match = &f;
+				direct = &declaration;
+			}
+			if (direct != nullptr && getMethodVisibility(item->id) == NamespaceHandler::Visibility::Public)
+			{
+				direct->setApiMetadata(item);
+				continue;
 			}
 		}
-
-		if (match == nullptr && docs::Helpers::find(*item, "$availability") != nullptr)
-			continue;
-
-		auto result = docs::Helpers::find(*item, "$returnType");
-		if (match == nullptr || getMethodVisibility(item->id) != NamespaceHandler::Visibility::Public ||
-			!bound.addIfNotAlreadyThere(match) || (result != nullptr &&
-			!FunctionData::matchesApiType(result->typeString, match->returnType, *item, *metadata)))
+		if (match != nullptr && getMethodVisibility(item->id) != NamespaceHandler::Visibility::Public)
 		{
 			jassertfalse;
 			continue;
 		}
-
-		if (auto r = match->applyDocumentation(item); r.failed())
-		{
-			DBG(r.getErrorMessage());
-			jassertfalse;
-		}
+		checks.bindMethod(match, item, *metadata);
 	}
 }
 #endif

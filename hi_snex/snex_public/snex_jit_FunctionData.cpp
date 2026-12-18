@@ -167,6 +167,41 @@ void FunctionData::document(const String& summary, DocPairs fields, const String
 #if HISE_INCLUDE_SNEX_API_DOCS
 struct ApiDeclarationChecks
 {
+	Array<FunctionData*> candidates, bound;
+
+	// Resolve by input signature only. Never use a return type or registration order to break ties.
+	bool findMethod(const docs::Item& method, const docs::Item& owner, FunctionData*& match) const
+	{
+		for (auto f : candidates)
+		{
+			if (!f->matchesApiDeclaration(method, owner)) continue;
+			if (match != nullptr)
+			{
+				jassertfalse;
+				return false;
+			}
+			match = f;
+		}
+		return true;
+	}
+
+	void bindMethod(FunctionData* match, docs::Item::Ptr item, const docs::Item& owner)
+	{
+		if (match == nullptr && docs::Helpers::find(*item, "$availability") != nullptr) return;
+		auto result = docs::Helpers::find(*item, "$returnType");
+		if (match == nullptr || !bound.addIfNotAlreadyThere(match) || (result != nullptr &&
+			!FunctionData::matchesApiType(result->typeString, match->returnType, *item, owner)))
+		{
+			jassertfalse;
+			return;
+		}
+		if (auto r = match->applyDocumentation(item); r.failed())
+		{
+			DBG(r.getErrorMessage());
+			jassertfalse;
+		}
+	}
+
 	static bool parametersMatch(const docs::Item& declaration, const TemplateParameter::List& native)
 	{
 		auto* group = docs::Helpers::find(declaration, "$templateParameters");
@@ -197,7 +232,7 @@ struct ApiDeclarationChecks
 bool FunctionData::matchesApiType(const String& spelling, const TypeInfo& native,
                                   const DocItem& method, const DocItem& owner)
 {
-	if (spelling == native.toString(false)) return true;
+	if (spelling == native.toString(false) || spelling == native.toString()) return true;
 	// Dependent types are checked against concrete fixtures, not resolved by the documentation layer.
 	if (spelling == "auto" || spelling == "auto&")
 		return native.isDynamic() || spelling.endsWithChar('&') == native.isRef();
@@ -219,6 +254,8 @@ void TemplateObject::setApiMetadata(FunctionData::DocItem::Ptr metadata)
 	}
 	apiMetadata = metadata;
 	description = docs::Helpers::classHelp(*metadata);
+	if (auto result = docs::Helpers::find(*metadata, "$returnType"))
+		description << "\n- `returns`: " << result->description;
 }
 
 bool FunctionData::matchesApiDeclaration(const DocItem& method, const DocItem& owner) const
@@ -327,8 +364,11 @@ String FunctionData::getDocumentation(bool includeExample) const
 		}
 		if (returns.isNotEmpty())
 			result << "\n- `returns`: " << returns;
+#if HISE_INCLUDE_SNEX_API_DOCS
+		docs::Helpers::appendAdmonitions(result, *documentation, includeExample);
+#endif
 		if (includeExample && documentation->example.isNotEmpty())
-			result << "\n```cpp\n" << documentation->example << "\n```";
+			result << "\n\n```cpp\n" << documentation->example << "\n```";
 	}
 	return result;
 }

@@ -138,6 +138,26 @@ void FunctionClass::addFunction(FunctionData* newData)
 }
 
 
+#if HISE_INCLUDE_SNEX_API_DOCS
+void FunctionClass::setApiMetadata(FunctionData::DocItem::Ptr metadata)
+{
+	// The unnamed built-in collection also holds qualified namespace functions such as ranges::.
+	const bool global = !getClassName().isValid();
+	jassert(global || metadata->id == getClassName().getIdentifier());
+	ApiDeclarationChecks checks;
+	for (auto f : functions)
+		if (!global || f->id.getParent() == NamespacedIdentifier(metadata->id))
+			checks.candidates.add(f);
+	for (auto item : metadata->children)
+	{
+		if (!item->matchesType(FunctionData::DocItem::DataType::Function)) continue;
+		FunctionData* match = nullptr;
+		if (!checks.findMethod(*item, *metadata, match)) return;
+		checks.bindMethod(match, item, *metadata);
+	}
+}
+#endif
+
 Array<NamespacedIdentifier> FunctionClass::getFunctionIds() const
 {
 	Array<NamespacedIdentifier> ids;

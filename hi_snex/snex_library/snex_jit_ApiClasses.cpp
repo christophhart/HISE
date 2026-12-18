@@ -79,64 +79,26 @@ MathFunctions::MathFunctions(bool addInlinedFunctions, ComplexType::Ptr blockTyp
 	addFunctionConstant("SQRT2", hmath::SQRT2);
 	addFunctionConstant("FORTYTWO", hmath::FORTYTWO);
 
-	auto describe = [this](const String& summary, FunctionData::DocPairs fields)
-	{
-		functions.getLast()->document(summary, fields);
-	};
-
 #define SNEX_VECTOR_MATH(name) addFunction(vectorMathFunction(blockType, #name, hmath::name))
 	SNEX_VECTOR_MATH(vcomplex2magphase);
-	describe("Converts split complex bins to polar coordinates in place.",
-		{ { "real", "Real parts, replaced by magnitudes" }, { "imag", "Imaginary parts, replaced by radians" } });
 	SNEX_VECTOR_MATH(vmagphase2complex);
-	describe("Converts polar coordinates to split complex bins in place.",
-		{ { "magnitude", "Replaced by real parts" }, { "phase", "Radians, replaced by imaginary parts" } });
-	FunctionData::DocPairs factors = { { "x", "Real input and output" }, { "y", "Imaginary input and output" },
-		{ "a", "Real part of the multiplier" }, { "b", "Imaginary part of the multiplier" } };
 	SNEX_VECTOR_MATH(vcmul);
-	describe("Multiplies `x + iy` by `a + ib` in place.", factors);
 	SNEX_VECTOR_MATH(vcmulconj);
-	describe("Multiplies `x + iy` by the conjugate `a - ib` in place.", factors);
 	SNEX_VECTOR_MATH(vcnormalise);
-	describe("Scales nonzero complex bins to unit magnitude.",
-		{ { "x", "Real parts, modified in place" }, { "y", "Imaginary parts, modified in place" } });
-	const FunctionData::DocField output { "$returnType", "Reference to the modified destination" };
-	const FunctionData::DocField dst { "dst", "Destination block" };
 	SNEX_VECTOR_MATH(vcmagsq);
-	describe("Writes `x*x + y*y` to the destination.",
-		{ output, dst, { "x", "Real parts" }, { "y", "Imaginary parts" } });
 	SNEX_VECTOR_MATH(vatan2);
-	describe("Replaces y with the angle `atan2(y, x)` in radians.",
-		{ output, { "y", "Vertical coordinates and destination" }, { "x", "Horizontal coordinates" } });
 	SNEX_VECTOR_MATH(vhypot);
-	describe("Replaces x with the magnitude of `x + iy`.",
-		{ output, { "x", "Real parts and destination" }, { "y", "Imaginary parts" } });
 	SNEX_VECTOR_MATH(vsincos);
-	describe("Computes sine and cosine together.",
-		{ { "sine", "Sine output" }, { "cosine", "Cosine output" }, { "angle", "Input angles in radians" } });
 	SNEX_VECTOR_MATH(vwrapphase);
-	describe("Wraps angles to `[-pi, pi)`.", { output, { "phase", "Destination containing angles in radians" } });
 	SNEX_VECTOR_MATH(vdiv);
-	describe("Divides each destination sample in place.", { output, dst, { "divisor", "Nonzero divisors" } });
 	SNEX_VECTOR_MATH(vsqrt);
-	describe("Takes the square root of each nonnegative sample in place.", { output, dst });
 	SNEX_VECTOR_MATH(vaddmul);
-	describe("Accumulates `a*b` into the destination.",
-		{ output, dst, { "a", "First factor" }, { "b", "Second factor" } });
 	SNEX_VECTOR_MATH(vaddmuls);
-	describe("Adds a scaled block to the destination.", { output, dst, { "a", "Source block" }, { "scale", "Gain" } });
 	SNEX_VECTOR_MATH(vramp);
-	describe("Fills the destination with `start + i * step`.",
-		{ output, dst, { "start", "First sample" }, { "step", "Increment per sample" } });
 	SNEX_VECTOR_MATH(vthresh);
-	describe("Raises low samples to a minimum.", { output, dst, { "threshold", "Lower bound" } });
 	SNEX_VECTOR_MATH(vmax);
-	describe("Keeps the larger value at each position.", { output, dst, { "other", "Block to compare" } });
 	SNEX_VECTOR_MATH(venergy);
-	describe("Measures block energy.", { { "$returnType", "Sum of squared samples" }, { "x", "Input block" } });
 	SNEX_VECTOR_MATH(vdot);
-	describe("Computes the dot product.", { { "$returnType", "Sum of pairwise products" },
-		{ "x", "First input block" }, { "y", "Second input block" } });
 #undef SNEX_VECTOR_MATH
 
 	{
@@ -145,33 +107,19 @@ MathFunctions::MathFunctions(bool addInlinedFunctions, ComplexType::Ptr blockTyp
 		p->returnType = Types::ID::Float;
 		p->addArgs("b", TypeInfo(blockType, true, true));
 		p->function = (void*)hmath::peakStatic;
-		p->document("Measures the absolute peak of a block.",
-			{ { "$returnType", "Largest absolute sample value" }, { "input", "Block to scan" } });
 		p->object = nullptr;
 		addFunction(p);
 	}
     
-	// Keep overloads together so one description covers all supported precisions.
 	auto addScalar = [&](auto sample)
 	{
 		using T = decltype(sample);
-		const FunctionData::DocField first { "firstValue", "First operand" };
-		const FunctionData::DocField second { "secondValue", "Second operand" };
 		HNODE_JIT_ADD_C_FUNCTION_2(T, hmath::min, T, T, "min");
-		describe("Compares two values.", { { "$returnType", "The smaller value" }, first, second });
 		HNODE_JIT_ADD_C_FUNCTION_2(T, hmath::max, T, T, "max");
-		describe("Compares two values.", { { "$returnType", "The larger value" }, first, second });
 		HNODE_JIT_ADD_C_FUNCTION_1(T, hmath::abs, T, "abs");
-		describe("Removes the sign.", { { "$returnType", "Absolute value" }, { "input", "Signed value" } });
 		HNODE_JIT_ADD_C_FUNCTION_3(T, hmath::range, T, T, T, "range");
-		describe("Clamps a value to an interval.", { { "$returnType", "Value limited to the inclusive bounds" },
-			{ "input", "Value to clamp" }, { "lowerLimit", "Minimum" }, { "upperLimit", "Maximum" } });
 		HNODE_JIT_ADD_C_FUNCTION_2(T, hmath::fmod, T, T, "fmod");
-		describe("Computes the remainder after division.", { { "$returnType", "Signed remainder" },
-			{ "input", "Dividend" }, { "limit", "Nonzero divisor" } });
 		HNODE_JIT_ADD_C_FUNCTION_2(T, hmath::wrap, T, T, "wrap");
-		describe("Wraps positive and negative values into one cycle.", { { "$returnType", "Value in `[0, limit)`" },
-			{ "input", "Position to wrap" }, { "limit", "Positive cycle length" } });
 	};
 	addScalar(0);
 	addScalar(0.0);
@@ -180,91 +128,67 @@ MathFunctions::MathFunctions(bool addInlinedFunctions, ComplexType::Ptr blockTyp
 	auto addFloatingPoint = [&](auto sample)
 	{
 		using T = decltype(sample);
-		auto unary = [&](const char* name, T(*fn)(T), const char* summary, const char* input, const char* result)
+		auto unary = [&](const char* name, T(*fn)(T))
 		{
 			HNODE_JIT_ADD_C_FUNCTION_1(T, fn, T, name);
-			describe(summary, { { "$returnType", result }, { "input", input } });
 		};
-		unary("sin", hmath::sin, "Computes the sine.", "Angle in radians", "Sine in [-1, 1]");
-		unary("cos", hmath::cos, "Computes the cosine.", "Angle in radians", "Cosine in [-1, 1]");
-		unary("tan", hmath::tan, "Computes the tangent.", "Angle in radians", "Sine divided by cosine");
-		unary("asin", hmath::asin, "Inverts sine.", "Value in [-1, 1]", "Angle in radians from -pi/2 to pi/2");
-		unary("acos", hmath::acos, "Inverts cosine.", "Value in [-1, 1]", "Angle in radians from 0 to pi");
-		unary("atan", hmath::atan, "Inverts tangent.", "Slope", "Angle in radians between -pi/2 and pi/2");
-		unary("sinh", hmath::sinh, "Computes hyperbolic sine.", "Real argument", "Hyperbolic sine");
-		unary("cosh", hmath::cosh, "Computes hyperbolic cosine.", "Real argument", "Hyperbolic cosine");
-		unary("tanh", hmath::tanh, "Computes hyperbolic tangent.", "Real argument", "Saturated value in [-1, 1]");
-		unary("atanh", hmath::atanh, "Inverts hyperbolic tangent.", "Value between -1 and 1", "Inverse tanh");
-		unary("log", hmath::log, "Computes the natural logarithm.", "Positive value", "Logarithm to base e");
-		unary("log10", hmath::log10, "Computes the common logarithm.", "Positive value", "Logarithm to base 10");
-		unary("exp", hmath::exp, "Computes the exponential.", "Exponent", "Euler's number raised to the input");
-		unary("sqr", hmath::sqr, "Squares a value.", "Value to square", "Input multiplied by itself");
-		unary("sqrt", hmath::sqrt, "Computes a square root.", "Nonnegative value", "Nonnegative square root");
-		unary("ceil", hmath::ceil, "Rounds up.", "Value to round", "Smallest integer not below the input");
-		unary("floor", hmath::floor, "Rounds down.", "Value to round", "Largest integer not above the input");
-		unary("round", hmath::round, "Rounds to an integer.", "Value to round", "Nearest integer");
+		unary("sin", hmath::sin);
+		unary("cos", hmath::cos);
+		unary("tan", hmath::tan);
+		unary("asin", hmath::asin);
+		unary("acos", hmath::acos);
+		unary("atan", hmath::atan);
+		unary("sinh", hmath::sinh);
+		unary("cosh", hmath::cosh);
+		unary("tanh", hmath::tanh);
+		unary("atanh", hmath::atanh);
+		unary("log", hmath::log);
+		unary("log10", hmath::log10);
+		unary("exp", hmath::exp);
+		unary("sqr", hmath::sqr);
+		unary("sqrt", hmath::sqrt);
+		unary("ceil", hmath::ceil);
+		unary("floor", hmath::floor);
+		unary("round", hmath::round);
 
 		HNODE_JIT_ADD_C_FUNCTION_1(int, hmath::isinf, T, "isinf");
-		describe("Tests for either infinity.", { { "$returnType", "1 if infinite, otherwise 0" }, { "value", "Input" } });
 		HNODE_JIT_ADD_C_FUNCTION_1(int, hmath::isnan, T, "isnan");
-		describe("Tests for a NaN.", { { "$returnType", "1 if not a number, otherwise 0" }, { "value", "Input" } });
-		unary("sanitize", hmath::sanitize, "Removes invalid samples.", "Sample to check",
-		      "Input with infinities, NaNs and denormals replaced by zero");
-
-		unary("fastsin", hmath::fastsin, "Approximates sine.", "Radians in [-pi, pi]", "Approximate sine");
-		unary("fastcos", hmath::fastcos, "Approximates cosine.", "Radians in [-pi, pi]", "Approximate cosine");
-		unary("fasttan", hmath::fasttan, "Approximates tangent.", "Radians in (-pi/2, pi/2)", "Approximate tangent");
-		unary("fastsinh", hmath::fastsinh, "Approximates hyperbolic sine.", "Value in [-5, 5]", "Approximate sinh");
-		unary("fastcosh", hmath::fastcosh, "Approximates hyperbolic cosine.", "Value in [-5, 5]", "Approximate cosh");
-		unary("fasttanh", hmath::fasttanh, "Approximates hyperbolic tangent.", "Value in [-5, 5]", "Approximate tanh");
-		unary("fastexp", hmath::fastexp, "Approximates the exponential.", "Exponent in [-6, 4]", "Approximate exp");
-	
-		unary("sign", hmath::sign, "Checks the sign.", "Signed value", "-1, 0 or 1");
-		unary("db2gain", hmath::db2gain, "Converts decibels to gain.", "Level in dB", "Linear amplitude ratio");
-		unary("gain2db", hmath::gain2db, "Converts gain to decibels.", "Linear amplitude ratio", "Level in dB");
-		unary("sig2mod", hmath::sig2mod, "Maps audio to modulation.", "Signal in [-1, 1]", "Value in [0, 1]");
-		unary("mod2sig", hmath::mod2sig, "Maps modulation to audio.", "Value in [0, 1]", "Signal in [-1, 1]");
+		unary("sanitize", hmath::sanitize);
+		unary("fastsin", hmath::fastsin);
+		unary("fastcos", hmath::fastcos);
+		unary("fasttan", hmath::fasttan);
+		unary("fastsinh", hmath::fastsinh);
+		unary("fastcosh", hmath::fastcosh);
+		unary("fasttanh", hmath::fasttanh);
+		unary("fastexp", hmath::fastexp);
+		unary("sign", hmath::sign);
+		unary("db2gain", hmath::db2gain);
+		unary("gain2db", hmath::gain2db);
+		unary("sig2mod", hmath::sig2mod);
+		unary("mod2sig", hmath::mod2sig);
 
 		HNODE_JIT_ADD_C_FUNCTION_2(T, hmath::pow, T, T, "pow");
-		describe("Raises a number to a power.", { { "$returnType", "Base raised to the exponent" },
-			{ "base", "Number to raise" }, { "exponent", "Power to apply" } });
 		HNODE_JIT_ADD_C_FUNCTION_3(T, hmath::map, T, T, T, "map");
-		describe("Linearly maps a normalised value to an output range.", { { "$returnType", "Mapped value" },
-			{ "input", "Normalised position" }, { "lowerLimit", "Value at 0" }, { "upperLimit", "Value at 1" } });
 		HNODE_JIT_ADD_C_FUNCTION_3(T, hmath::norm, T, T, T, "norm");
-		describe("Normalises a value relative to an interval.", { { "$returnType", "Position in the interval" },
-			{ "input", "Value to convert" }, { "lowerLimit", "Maps to 0" }, { "upperLimit", "Maps to 1" } });
 		HNODE_JIT_ADD_C_FUNCTION_3(T, hmath::smoothstep, T, T, T, "smoothstep");
-		describe("Interpolates smoothly between two thresholds.", { { "$returnType", "Transition from 0 to 1" },
-			{ "input", "Position" }, { "lowerLimit", "Start of transition" }, { "upperLimit", "End of transition" } });
 	};
 	addFloatingPoint(0.0);
 	addFloatingPoint(0.0f);
 	HNODE_JIT_ADD_C_FUNCTION_0(double, hmath::randomDouble, "randomDouble");
-	describe("Generates a random double.", { { "$returnType", "Random value in [0, 1)" } });
 
 	HNODE_JIT_ADD_C_FUNCTION_0(float, hmath::random, "random");
-	describe("Generates a random float.", { { "$returnType", "Random value in [0, 1)" } });
 
 	using ScalarFunc = void*(*)(void*, float);
 	using VectorFunc = void*(*)(void*, void*);
 
 	HNODE_JIT_ADD_C_FUNCTION_2(void*, (ScalarFunc)hmath::vmuls, void*, float, "vmuls");
-	describe("Scales each sample in place.", { output, dst, { "scale", "Linear gain" } });
 	HNODE_JIT_ADD_C_FUNCTION_2(void*, (ScalarFunc)hmath::vadds, void*, float, "vadds");
-	describe("Adds a constant to each sample.", { output, dst, { "offset", "Amount to add" } });
 	HNODE_JIT_ADD_C_FUNCTION_2(void*, (ScalarFunc)hmath::vmovs, void*, float, "vmovs");
-	describe("Fills the destination with a constant.", { output, dst, { "value", "New sample value" } });
-
-	FunctionData::DocPairs blocks = { output, dst, { "source", "Source block of the same length" } };
 	HNODE_JIT_ADD_C_FUNCTION_2(void*, (VectorFunc)hmath::vmul, void*, void*, "vmul");
-	describe("Multiplies the destination by the source sample by sample.", blocks);
 	HNODE_JIT_ADD_C_FUNCTION_2(void*, (VectorFunc)hmath::vadd, void*, void*, "vadd");
-	describe("Adds the source to the destination.", blocks);
 	HNODE_JIT_ADD_C_FUNCTION_2(void*, (VectorFunc)hmath::vsub, void*, void*, "vsub");
-	describe("Subtracts the source from the destination.", blocks);
 	HNODE_JIT_ADD_C_FUNCTION_2(void*, (VectorFunc)hmath::vmov, void*, void*, "vmov");
-	describe("Copies samples from the source to the destination.", blocks);
+	SET_SNEX_DOCS(this, Math);
 
 	for (auto f : functions)
 		f->setConst(true);

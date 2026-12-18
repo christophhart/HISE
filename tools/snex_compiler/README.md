@@ -30,8 +30,9 @@ CLI tests still use the original build output.
 snex_compiler --export-api snex_api.json
 ```
 
-This prototype exports **ModValue and PolyData only**. The OpenAPI 3.0.3 paths are documentation,
-not HTTP endpoints. Disable interactive requests in viewers. The command replaces the destination
+The preview exports `PrepareSpecs`, `HiseEvent`, `sfloat`, `sdouble`, `DataReadLock`, `ModValue`,
+`PolyData`, `ProcessData`, `ProcessDataDyn`, `FrameProcessor` and `OscProcessData`.
+The OpenAPI 3.0.3 paths are documentation, not HTTP endpoints. Disable interactive requests in viewers. The command replaces the destination
 file and requires neither a project nor a running language server. `--strict` is not implemented yet.
 
 `snex::docs::Helpers::createApi()` builds the same definitions used by completion, without

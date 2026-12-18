@@ -378,11 +378,20 @@ class Lifecycle(unittest.TestCase):
         types = [item for item in self.complete_at("|") if item["kind"] in (7, 22)]
         self.assertIn("span", [item["label"] for item in types])
         examples = set()
+        def collect_examples(markdown):
+            # Standalone fences and quoted positive examples only. Never treat Avoid as usage.
+            examples.update(re.findall(r"^```cpp\n(.*?)\n```", markdown, re.DOTALL | re.MULTILINE))
+            for code in re.findall(r"^> \*\*Example:\*\*\n> ```cpp\n> (.*?)\n> ```", markdown,
+                                   re.DOTALL | re.MULTILINE):
+                examples.add(code.replace("\n> ", "\n"))
+
         for item in types:
             summary = item["documentation"]["value"]
-            examples.update(re.findall(r"```cpp\n(.*?)\n```", summary, re.DOTALL))
+            collect_examples(summary)
             self.assertTrue(summary and not summary.startswith("SNEX type"), item["label"])
-            self.assertLess(len(summary.partition("```cpp")[0]), 300, item["label"])
+            # Keep the overview short; template parameters may need detailed element restrictions.
+            overview = summary.partition("\n\n> ")[0].partition("```cpp")[0].partition("\n- `")[0]
+            self.assertLess(len(overview), 300, item["label"])
 
         def check_functions(marked, minimum):
             methods = [i for i in self.complete_at(marked) if i["kind"] in (2, 3)]
@@ -394,7 +403,7 @@ class Lifecycle(unittest.TestCase):
                 self.assertTrue(body.strip(), signature)
                 self.assertNotRegex(signature, r"\b(?:Param|arg|a)\d+\b")
                 self.assertNotIn("$returnType", doc)
-                examples.update(re.findall(r"```cpp\n(.*?)\n```", body, re.DOTALL))
+                collect_examples(body)
                 self.assertEqual("`returns`: " in body, not signature.startswith("> `void "), signature)
                 for name in re.findall(r"\$\{\d+:[^}]*\s(\w+)\}", method["textEdit"]["newText"]):
                     self.assertIn(f"`{name}`: ", body, signature)
@@ -406,8 +415,8 @@ class Lifecycle(unittest.TestCase):
             self.assertTrue(item["textEdit"]["newText"].startswith(item["label"] + "("))
         for receiver, minimum in (("HiseEvent", 12), ("ModValue", 4), ("ExternalData", 5), ("ExternalFunction", 5),
                                   ("DataReadLock", 1), ("MonoSample", 5), ("StereoSample", 5),
-                                  ("sfloat", 6), ("sdouble", 6), ("FFTInfo", 6), ("ProcessDataDyn", 6),
-                                  ("ProcessData<2>", 7), ("FrameProcessor<2>", 4), ("PolyData<float, 2>", 4),
+                                  ("sfloat", 6), ("sdouble", 6), ("FFTInfo", 6), ("ProcessDataDyn", 7),
+                                  ("ProcessData<2>", 8), ("FrameProcessor<2>", 4), ("PolyData<float, 2>", 4),
                                   ("span<float, 4>", 2), ("dyn<float>", 3), ("heap<float>", 6),
                                   ("index::wrapped<4>", 3), ("index::normalised<float,index::wrapped<4>>", 5),
                                   ("wrap::fft_player<Meter>", 25), ("wrap::fft_analyser<Meter>", 18),
@@ -417,6 +426,10 @@ class Lifecycle(unittest.TestCase):
 
         # Validate the snippets as sent to the editor, without executing any of them.
         self.assertGreaterEqual(len(examples), 6)
+        self.assertTrue(any("cell.gain = 1.0f;" in source for source in examples))
+        self.assertTrue(any("Math.gain2db(Math.sqrt(meanSquare))" in source for source in examples))
+        self.assertTrue(any("ranges::from0To1Skew" in source for source in examples))
+        self.assertFalse(any("struct Cell { float gain = 1.0f;" in source for source in examples))
         uri = "untitled:api-example"
         for version, source in enumerate(sorted(examples), 1):
             self.server.send(open_document(uri, version, source) + save(uri))
@@ -451,24 +464,192 @@ class Lifecycle(unittest.TestCase):
         self.assertIn("204", paths["/ModValue/setModValueIfChanged"]["post"]["responses"])
 
         self.start_documents({"textDocument": {"completion": {"completionItem": {"documentationFormat": ["markdown"]}}}})
-        for owner, receiver in (("ModValue", "ModValue"), ("PolyData", "PolyData<float, 2>")):
+        classes = {i["label"]: i["documentation"]["value"] for i in self.complete_at("|") if i["kind"] in (7, 22)}
+        expected = {"PrepareSpecs", "HiseEvent", "DataReadLock", "sfloat", "sdouble", "ModValue", "PolyData",
+                    "ProcessData", "ProcessDataDyn", "FrameProcessor", "OscProcessData", "span", "dyn", "heap",
+                    "ExternalData", "MonoSample", "StereoSample", "FFTInfo", "Math", "ranges"}
+        self.assertEqual(set(schemas), expected)
+        self.assertEqual(set(schemas["PrepareSpecs"]["properties"]), {"blockSize", "numChannels", "sampleRate"})
+        self.assertIn("frame *= gain.advance();", schemas["sfloat"]["x-snex-example"])
+        self.assertIn("audio thread", schemas["DataReadLock"]["x-admonitions"][0]["description"])
+        lock_example = schemas["DataReadLock"]["x-snex-example"]
+        self.assertIn("void setExternalData(const ExternalData& source, int index)", lock_example)
+        self.assertIn("void process(ProcessDataDyn& data)", lock_example)
+        self.assertIn("DataReadLock sl(ed, 0);", lock_example)
+        self.assertLess(lock_example.index("sl.isLocked()"), lock_example.index("ed.referBlockTo("))
+        self.assertEqual([k for k in paths if k.startswith("/DataReadLock/")], ["/DataReadLock/isLocked"])
+        self.assertNotIn("isXYZAudioData", schemas["ExternalData"]["properties"])
+        for sample, channels in (("MonoSample", 1), ("StereoSample", 2)):
+            fields = schemas[sample]["properties"]
+            self.assertNotIn("analysisData", fields)
+            self.assertEqual(fields["data"]["x-snex-type"], f"span<block, {channels}>")
+            lookup = paths[f"/ExternalData/get{sample}"]["post"]
+            request = lookup["requestBody"]["content"]["application/json"]["schema"]
+            self.assertEqual(request["properties"]["sample"]["x-snex-type"], sample + "&")
+        heap = schemas["heap"]
+        notes = heap["x-admonitions"]
+        self.assertEqual([n["type"] for n in notes], ["warning", "warning", "warning", "hint"])
+        self.assertNotIn("title", notes[-1])
+        self.assertIn("Never call `setSize()` or `makeCopyOf()` on the audio thread.", notes[0]["description"])
+        element_help = "\n".join(n["description"] for n in notes) + notes[1]["badExample"]
+        for rule in ("All member defaults must be zero", "float gain = 1.0f;", "No constructors, destructors",
+                     "heap<DataReadLock>", "heap<span<heap<float>, 3>>", "span<heap<float>, 2>"):
+            self.assertIn(rule, element_help)
+            self.assertIn(rule, classes["heap"])
+        setup, process = heap["x-snex-example"].split("void process(")
+        self.assertIn("scratch.setSize(specs.blockSize)", setup)
+        self.assertIn("scratch.copyFrom(samples)", process)
+        self.assertNotRegex(process, r"\.(setSize|makeCopyOf)\(")
+        restricted = {k for k, v in paths.items() if k.startswith("/heap/") and
+                      any(n.get("title") == "Not realtime-safe" for n in v["post"].get("x-admonitions", []))}
+        self.assertEqual(restricted, {"/heap/setSize", "/heap/makeCopyOf"})
+        for path in restricted:
+            warning = paths[path]["post"]["x-admonitions"][0]["description"]
+            for term in ("audio thread", "`reset()`", "`process()`", "helpers"):
+                self.assertIn(term, warning)
+        refer = paths["/dyn/referTo"]["post"]["requestBody"]["content"]["application/json"]["schema"]
+        self.assertEqual(refer["required"], ["other", "size"])
+        self.assertEqual(refer["properties"]["offset"]["default"], 0)
+        def check_admonitions(entry, markdown):
+            previous = -1
+            for note in entry.get("x-admonitions", []):
+                title = note["type"].capitalize() + (": " + note["title"] if "title" in note else "")
+                quote = f"> **{title}**: {note['description']}"
+                self.assertNotIn(note["description"], entry["description"])
+                self.assertIn(quote, markdown)
+                self.assertGreater(markdown.index(quote), previous)
+                previous = markdown.index(quote)
+                for key, label in (("example", "Example"), ("badExample", "Avoid")):
+                    if key in note:
+                        code = note[key].replace("\n", "\n> ")
+                        self.assertIn(f"> **{label}:**\n> ```cpp\n> {code}\n> ```", markdown)
+
+        # Qualified providers expose overloads, not instantiable classes. Match by complete signature.
+        for owner, prefix, count in (("Math", "Math.", 121), ("ranges", "ranges::", 6)):
+            items = [i for i in self.complete_at(prefix + "|") if i["kind"] in (2, 3)]
+            live = [i["documentation"]["value"] for i in items]
+            signatures = {text.split('`')[1].replace(prefix, ''): text for text in live}
+            exported = [v['post'] for k, v in paths.items() if k.startswith(f'/{owner}/')]
+            self.assertEqual(len(live), count)
+            self.assertEqual(len(exported), count)
+            self.assertCountEqual(signatures, [op['x-snex-signature'] for op in exported])
+            for op in exported:
+                actual = signatures[op['x-snex-signature']]
+                self.assertIn(op['description'], actual)
+                if not any('backend' in n for n in op.get('x-admonitions', [])):
+                    check_admonitions(op, actual)
+                for example in op.get('x-codeSamples', []):
+                    self.assertIn(example['source'], actual)
+
+        vector_ops = {k.split('/')[-1]: v['post'] for k, v in paths.items() if k.startswith('/Math/')
+                      and any('backend' in n for n in v['post'].get('x-admonitions', []))}
+        self.assertEqual(len(vector_ops), 19)
+        math = {i['label']: i['documentation']['value'] for i in self.complete_at('Math.v|')}
+        for name, op in vector_ops.items():
+            actual = math[name]
+            backends = ['xsimd']
+            if name != 'vwrapphase':
+                backends.extend(['ipp', 'accelerate'])
+            if name in ('vaddmul', 'vaddmuls', 'vmax', 'vthresh'):
+                backends.append('juce')
+            notes = op['x-admonitions']
+            self.assertEqual([n['backend'] for n in notes], backends, name)
+            for note in notes:
+                self.assertEqual((note['type'], note['title']), ('hint', 'SIMD'))
+            shown = [n for n in notes if n['description'] in actual]
+            self.assertLessEqual(len(shown), 1, name)
+            self.assertEqual(actual.count('> **Info: SIMD**:'), len(shown), name)
+        self.assertNotIn('**Info: SIMD**', math['vdiv'])
+
+        for owner, schema in schemas.items():
+            if owner in ('Math', 'ranges'):
+                continue
+            check_admonitions(schema, classes[owner])
+            self.assertIn(schema["description"].split("\n", 1)[0], classes[owner])
+            if "x-snex-example" in schema:
+                self.assertIn(schema["x-snex-example"], classes[owner])
+            receiver = {"PolyData": "PolyData<float, 2>", "ProcessData": "ProcessData<2>",
+                        "FrameProcessor": "FrameProcessor<2>", "span": "span<float, 8>",
+                        "dyn": "dyn<float>", "heap": "heap<float>"}.get(owner, owner)
             items = self.complete_at(f"void test({receiver}& obj) {{ obj.|")
             methods = {i["label"]: i["documentation"]["value"] for i in items if i["kind"] == 2}
             fields = {i["label"]: i["documentation"]["value"] for i in items if i["kind"] == 5}
             self.assertEqual(set(fields), set(schemas[owner].get("properties", {})))
             for name, text in fields.items():
                 prop = schemas[owner]["properties"][name]
-                self.assertIn(f"`{prop['x-snex-type']} {name}`", text)
+                concrete = prop['x-snex-type'].replace('NumChannels', '2')
+                if owner == "StereoSample" and name == "data":
+                    concrete = "ChannelData"  # Alias of span<block, 2> in the stereo editor context.
+                self.assertIn(f"`{concrete} {name}`", text)
                 self.assertIn(prop["description"], text)
             exported = {k.split("/")[-1]: v["post"] for k, v in paths.items() if k.startswith(f"/{owner}/")}
+            if owner == "dyn" and "toSimd" not in methods:
+                self.assertIn("AsmJit", exported.pop("toSimd")["x-snex-availability"])
             self.assertEqual(set(methods), set(exported))
             for name, op in exported.items():
+                check_admonitions(op, methods[name])
                 actual = methods[name].replace(owner + "::", "")
-                signature = op["x-snex-signature"].replace("ElementType", "float")
+                signature = op["x-snex-signature"].replace("ElementType", "float").replace("<NumChannels>", "<2>")
+                signature = signature.replace(", NumChannels>", ", 2>")
+                if owner == "dyn" and name == "referTo":
+                    signature = signature.replace("DataType", "float").replace(" = 0", "")
+                    self.assertIn("(default: `0`)", actual)
+                if owner in ("MonoSample", "StereoSample") and name == "setLoopRange":
+                    signature = signature.replace("auto&", "any&")
+                if name == "toSimd":
+                    signature = signature.replace("auto&", "any&" if owner == "span" else "any")
                 self.assertIn(f"`{signature}`", actual)
-                self.assertIn(op["description"], actual)
+                self.assertIn(op["description"].split("\n\n**Template parameters**")[0], actual)
+                for parameter in op.get("x-snex-template-parameters", []):
+                    self.assertIn(parameter["description"], actual)
                 for example in op.get("x-codeSamples", []):
                     self.assertIn(example["source"], actual)
+        self.stop_documents()
+
+    def test_range_function_diagnostics(self):
+        self.start_documents()
+        for direction in ('to0To1', 'from0To1'):
+            for suffix in ('', 'Skew', 'Step'):
+                name = direction + suffix
+                uri = 'untitled:' + name
+                args = '0.0, 100.0, ' + ('2.0, ' if suffix else '') + 'value'
+                source = f'double convert(double value) {{ return ranges::{name}({args}); }}'
+                self.server.send(open_document(uri, 1, source) + save(uri))
+                self.assertEqual(self.diagnostics(uri, 1), [], name)
+        self.stop_documents()
+
+    def test_heap_element_restrictions(self):
+        self.start_documents()
+        uri = "untitled:heap-elements"
+        cases = (("heap<span<heap<float>, 3>> a;", "dynamic containers"),
+                 ("span<heap<float>, 2> a;", None),
+                 ("heap<DataReadLock> a;", "Unsupported heap element"),
+                 ("struct Cell { float gain = 1.0f; }; heap<Cell> a;", "zero default"),
+                 ("struct Cell { float gain = 0.0f; }; heap<Cell> a;", None))
+        for version, (source, error) in enumerate(cases, 1):
+            self.server.send(open_document(uri, version, source) + save(uri))
+            diagnostics = self.diagnostics(uri, version)
+            if error is None:
+                self.assertEqual(diagnostics, [], source)
+            else:
+                self.assertTrue(any(error in d["message"] for d in diagnostics), source)
+        self.stop_documents()
+
+    def test_processing_views(self):
+        settings = {"snippetSupport": True, "documentationFormat": ["markdown"]}
+        self.start_documents({"textDocument": {"completion": {"completionItem": settings}}})
+        for receiver in ("ProcessDataDyn", "ProcessData<4>"):
+            source = f"void process({receiver}& data) {{ data.|"
+            items = self.complete_at(source)
+            casts = [i for i in items if i["label"] == "as"]
+            self.assertEqual(len(casts), 1)
+            self.assertEqual(casts[0]["textEdit"]["newText"], "as<${1:T}>()$0")
+            self.assertIn("template <typename T> T& as()", casts[0]["documentation"]["value"])
+            frames = [i for i in items if i["label"] == "toFrameData"]
+            if receiver == "ProcessDataDyn":
+                self.assertFalse(frames)
+            else:
+                self.assertIn("FrameProcessor<4>", frames[0]["documentation"]["value"])
         self.stop_documents()
 
     def test_polydata_visibility(self):
@@ -523,7 +704,8 @@ class Lifecycle(unittest.TestCase):
             self.assertNotIn("$returnType", doc)
             if name == "getChangedValue":
                 self.assertIn("```cpp\nModValue mod;\n\nint handleModulation(double& value)", doc)
-                self.assertIn("return mod.getChangedValue(value);\n}\n```", doc)
+                self.assertIn("```cpp\nModValue mod;\n\nint handleModulation(double& value)\n"
+                              "{\n\treturn mod.getChangedValue(value);\n}\n```", doc)
             else:
                 self.assertNotIn("```", doc)
             if arg:

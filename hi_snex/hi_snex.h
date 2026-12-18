@@ -361,7 +361,9 @@ namespace snex
 
 #if HISE_INCLUDE_SNEX_API_DOCS
 #include "snex_docs/Helpers.h"
-#define SET_SNEX_DOCS(target, className) (target)->setApiMetadata(::snex::docs::className::create().toMetadata())
+#define SET_SNEX_DOCS(target, className) \
+	(target)->setApiMetadata(::snex::docs::className::create().toMetadata( \
+		::snex::docs::DocumentationContext::Autocomplete))
 #else
 #define SET_SNEX_DOCS(target, className) ((void)0)
 #endif

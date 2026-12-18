@@ -124,7 +124,9 @@ struct ValidatedJSON
 			type,
 			description,
 			example,
-			optional
+			optional,
+			badExample,
+			backend
 		};
 
 		enum class DataType
@@ -138,7 +140,9 @@ struct ValidatedJSON
 			Array,
 			Signal,
 			Nested,
-			Function
+			Function,
+			Warning,
+			Hint
 		};
 
 		struct FormattingOptions
@@ -170,7 +174,9 @@ struct ValidatedJSON
 		static Error checkIfType(const String& parent, const std::vector<DataType>& expected, DataType valueType);
 		Error evaluateType(const var& value, const std::vector<DataType>& expected) const;
 
+		/** Both insertion methods return nullptr without modifying either list on a type mismatch. */
 		MetadataItem* addProperty(InitList&& d);
+		MetadataItem* addAdmonition(InitList&& d);
 		String toHelpString(FormattingOptions o);
 
 		static bool matchesTypeList(const std::vector<DataType>& list, DataType t);
@@ -183,7 +189,7 @@ struct ValidatedJSON
 		var defaultValue;
 
 		String description;
-		String example;
+		String example, badExample, backend;
 		std::vector<DataType> allowedTypes;
 		String typeString;
 		std::vector<DataType> allowedElementTypes;
@@ -191,6 +197,8 @@ struct ValidatedJSON
 		StringArray options;
 		bool optional = false;
 		List children;
+		/** Ordered documentation only. IDs are optional display titles, not property keys. */
+		List admonitions;
 		var evaluatedValue;
 		bool evaluationActive = false;
 	};
@@ -242,7 +250,7 @@ struct ValidatedJSON
 
 	Identifier getRootId() const;
 	Result getResult() const;
-	String toHelpString() const;
+	String toHelpString(bool printComments = true) const;
 
 	int size() const;
 	var::NativeFunction getNativeFunction() const;
@@ -341,6 +349,7 @@ struct ValidatedJSON
 	}
 
 	ValidatedJSON addProperty(MetadataItem::InitList&& initList);
+	MetadataItem* addAdmonition(MetadataItem::InitList&& initList);
 
 	/** Defines the first child of a function. Use type "void" for no result. */
 	ValidatedJSON setReturnType(MetadataItem::InitList&& initList);

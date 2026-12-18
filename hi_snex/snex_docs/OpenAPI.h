@@ -39,11 +39,10 @@ struct OpenAPI : hise::ValidatedJSON::OpenAPI
 		return "-" + juce::String::toHexString(key.hashCode64());
 	}
 
-	static juce::String templates(const Item& owner, juce::DynamicObject& target, juce::String& text)
+	static void templates(const Item& owner, juce::DynamicObject& target, juce::String& text)
 	{
 		auto group = Helpers::find(owner, "$templateParameters");
-		if (group == nullptr) return {};
-		juce::StringArray declarations;
+		if (group == nullptr) return;
 		juce::Array<juce::var> parameters;
 		text << "\n\n**Template parameters**\n";
 		for (auto p : group->children)
@@ -51,18 +50,12 @@ struct OpenAPI : hise::ValidatedJSON::OpenAPI
 			text << "\n- " << Helpers::parameterHelp(*p);
 			auto parameter = object({ { "name", p->id.toString() }, { "type", p->typeString },
 				{ "description", p->description } });
-			auto declaration = p->typeString + " " + p->id.toString();
 			if (p->typeString == "typename...") parameter.getDynamicObject()->setProperty("variadic", true);
 			if (p->optional)
-			{
 				parameter.getDynamicObject()->setProperty("default", p->defaultValue);
-				declaration << " = " << p->defaultValue.toString();
-			}
-			declarations.add(declaration);
 			parameters.add(parameter);
 		}
 		target.setProperty("x-snex-template-parameters", parameters);
-		return "template <" + declarations.joinIntoString(", ") + "> ";
 	}
 
 	void describeClass(const Item& type, juce::DynamicObject& schema) const override
@@ -85,26 +78,12 @@ struct OpenAPI : hise::ValidatedJSON::OpenAPI
 
 	void describeMethod(const Item& method, juce::DynamicObject& op) const override
 	{
-		juce::String result = "void";
-		juce::StringArray args;
-		for (auto field : method.children)
-		{
-			if (field->id == juce::Identifier("$returnType"))
-				result = field->typeString;
-			else if (!field->id.toString().startsWithChar('$'))
-			{
-				auto arg = field->typeString + " " + field->id.toString();
-				if (field->optional)
-					arg << " = " << field->defaultValue.toString();
-				args.add(arg);
-			}
-		}
 		auto text = method.description;
-		auto prefix = templates(method, op, text);
+		templates(method, op, text);
 		op.setProperty("description", text);
 		if (auto condition = Helpers::find(method, "$availability"))
 			op.setProperty("x-snex-availability", condition->defaultValue);
-		auto signature = prefix + result + " " + method.id.toString() + "(" + args.joinIntoString(", ") + ")";
+		auto signature = Helpers::methodSignature(method);
 		op.setProperty("summary", signature);
 		op.setProperty("x-snex-signature", signature);
 		if (method.example.isNotEmpty())

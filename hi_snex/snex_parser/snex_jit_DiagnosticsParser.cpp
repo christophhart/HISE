@@ -376,6 +376,24 @@ struct Diagnostics::Helpers
 			return;
 
 		StringArray names;
+#if HISE_INCLUDE_SNEX_API_DOCS
+		// A direct method template is available before the first concrete specialisation exists.
+		if (st != nullptr)
+		{
+			for (const auto& method : st->apiTemplateMethods)
+			{
+				auto name = method.id.id.getIdentifier().toString();
+				if (method.apiMetadata == nullptr || !name.startsWithIgnoreCase(prefix) ||
+					st->getMethodVisibility(method.id.id.getIdentifier()) != NamespaceHandler::Visibility::Public)
+					continue;
+				StringArray params;
+				for (const auto& p : method.argList) params.add(p.argumentId.getIdentifier().toString());
+				names.add(name);
+				symbols.add({ nullptr, {}, name + "<" + params.joinIntoString(", ") + ">",
+					docs::Helpers::methodSignature(*method.apiMetadata), true, method.description });
+			}
+		}
+#endif
 		for (const auto& id : functions->getFunctionIds())
 		{
 			if (st != nullptr && st->getMethodVisibility(id.getIdentifier()) != NamespaceHandler::Visibility::Public)

@@ -102,6 +102,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	addListener(&logger, false);
 
 	GlobalScope gs;
+	gs.setPreprocessorDefinitions(cd.preprocessors);
 
 	auto transformers = ScriptnodeCallbacks::createCodeTransformers(cd);
 
@@ -116,6 +117,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	if (!runtimeCallables.empty())
 	{
 		Preprocessor pp(s.code);
+		pp.addDefinitionsFromScope(gs.getPreprocessorDefinitions());
 		pp.setAvailableRuntimeMethods(runtimeCallables);
 		pp.process();
 		runtimeCallables = pp.getUsedRuntimeMethods();
@@ -159,7 +161,9 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 
 	MemoryBlock output;
 
-	auto ok = snex::mir_runtime::PortableMirExporter::write(c, obj, c.getLastCompiledCode(), cd.optimizations, libraryList, s.numChannels, output, runtimeCallables);
+	auto ok = snex::mir_runtime::PortableMirExporter::write(c, obj, c.getLastCompiledCode(), cd.optimizations,
+	                                                       libraryList, s.numChannels, output, runtimeCallables,
+	                                                       cd.preprocessors);
 
 	if (ok.wasOk())
 		return { UriError::ok(), output };

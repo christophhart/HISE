@@ -76,36 +76,30 @@ struct VectorMath
 		Divide, SquareRoot, AddMultiply, AddMultiplyScalar, Energy, Dot, Ramp, Threshold, Maximum
 	};
 
+	/** Kernel support across all builds. Both IPP and Accelerate implement the vendor set. */
+	template <Operation O, Backend B> static constexpr bool isImplemented() noexcept
+	{
+		if constexpr (B == Backend::VendorLibrary)
+			return O != Operation::WrapPhase;
+		if constexpr (B == Backend::Juce)
+			return O == Operation::AddMultiply || O == Operation::AddMultiplyScalar
+				|| O == Operation::Threshold || O == Operation::Maximum;
+		return B == Backend::XSIMD || B == Backend::Scalar;
+	}
+
 	/** True if this build provides the requested operation and backend. */
 	template <Operation O, Backend B> static constexpr bool isAvailable() noexcept
 	{
-		if constexpr (B == Backend::Best || B == Backend::Scalar)
-			return true;
-
-		if constexpr (B == Backend::XSIMD)
-			return true;
-		constexpr bool multiplyAdd = O == Operation::AddMultiply || O == Operation::AddMultiplyScalar;
-		if constexpr (B == Backend::Juce)
-		{
-#if HISE_VECTOR_MATH_ACCELERATE && (!defined(JUCE_USE_VDSP_FRAMEWORK) || JUCE_USE_VDSP_FRAMEWORK)
-			// JUCE's vector/vector max already calls vDSP_vmax, unlike its scalar threshold.
-			if constexpr (O == Operation::Maximum)
-				return false;
+		if constexpr (B == Backend::Best) return true;
+#if !HISE_VECTOR_MATH_ACCELERATE && !HISE_VECTOR_MATH_IPP
+		if constexpr (B == Backend::VendorLibrary) return false;
+#elif HISE_VECTOR_MATH_ACCELERATE && (!defined(JUCE_USE_VDSP_FRAMEWORK) || JUCE_USE_VDSP_FRAMEWORK)
+		// Avoid duplicate implementations where JUCE already calls vDSP_vmax, vDSP_vma or vDSP_vsma.
+		if constexpr (B == Backend::Juce && O == Operation::Maximum) return false;
+		if constexpr (B == Backend::VendorLibrary && (O == Operation::AddMultiply || O == Operation::AddMultiplyScalar))
+			return false;
 #endif
-			return multiplyAdd || O == Operation::Threshold || O == Operation::Maximum;
-		}
-#if HISE_VECTOR_MATH_ACCELERATE || HISE_VECTOR_MATH_IPP
-		if constexpr (B == Backend::VendorLibrary)
-		{
-#if HISE_VECTOR_MATH_ACCELERATE && (!defined(JUCE_USE_VDSP_FRAMEWORK) || JUCE_USE_VDSP_FRAMEWORK)
-			// juce_audio_basics.cpp defaults to vDSP_vma and vDSP_vsma on Apple.
-			if constexpr (multiplyAdd)
-				return false;
-#endif
-			return O != Operation::WrapPhase;
-		}
-#endif
-		return false;
+		return isImplemented<O, B>();
 	}
 
 	/** Returns the concrete implementation selected at compile time. */

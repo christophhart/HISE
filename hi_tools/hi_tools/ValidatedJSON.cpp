@@ -110,6 +110,12 @@ void ValidatedJSON::MetadataItem::parse(const std::pair<Key, var>& keyvalue)
 	case Key::example:
 		example = keyvalue.second.toString();
 		break;
+	case Key::backend:
+		backend = keyvalue.second.toString();
+		break;
+	case Key::badExample:
+		badExample = keyvalue.second.toString();
+		break;
 	case Key::description:
 		description = keyvalue.second.toString().trim();
 
@@ -137,6 +143,8 @@ String ValidatedJSON::MetadataItem::getTypeString(const std::vector<DataType>& t
 		case DataType::String:	s << "String"; break;
 		case DataType::Enum:	s << "enum"; break;
 		case DataType::Function: s << "function"; break;
+		case DataType::Warning: s << "warning"; break;
+		case DataType::Hint: s << "hint"; break;
 		case DataType::Array:	s << "Array[]"; break;
 		case DataType::Signal:	s << "Signal"; break;
 		case DataType::Nested:	s << "JSON"; break;
@@ -168,6 +176,8 @@ void ValidatedJSON::MetadataItem::parseType(String typeValue, bool parseElementT
 		if (token == "int")           target.push_back(DataType::Integer);
 		else if (token == "void")     target.push_back(DataType::Void);
 		else if (token == "function") target.push_back(DataType::Function);
+		else if (token == "warning")  target.push_back(DataType::Warning);
+		else if (token == "hint")     target.push_back(DataType::Hint);
 		else if (token == "double")   target.push_back(DataType::Double);
 		else if (token == "String")   target.push_back(DataType::String);
 		else if (token == "Signal")   target.push_back(DataType::Signal);
@@ -420,11 +430,33 @@ ValidatedJSON::Error ValidatedJSON::MetadataItem::evaluateType(const var& value,
 
 ValidatedJSON::MetadataItem* ValidatedJSON::MetadataItem::addProperty(InitList&& d)
 {
-	jassert(matchesType(DataType::Nested) ||
-			matchesElementType(DataType::Nested) ||
-			matchesType(DataType::Function));
-	children.add(new MetadataItem(std::move(d)));
-	return children.getLast().get();
+	if (!matchesType(DataType::Nested) && !matchesElementType(DataType::Nested) && !matchesType(DataType::Function))
+	{
+		jassertfalse;
+		return nullptr;
+	}
+
+	Ptr child = new MetadataItem(std::move(d));
+	if (child->matchesType(DataType::Warning) || child->matchesType(DataType::Hint) ||
+		child->matchesElementType(DataType::Warning) || child->matchesElementType(DataType::Hint))
+	{
+		DBG("Use addAdmonition() for warnings and hints");
+		return nullptr;
+	}
+	children.add(child);
+	return child.get();
+}
+
+ValidatedJSON::MetadataItem* ValidatedJSON::MetadataItem::addAdmonition(InitList&& d)
+{
+	Ptr item = new MetadataItem(std::move(d));
+	if (item->allowedTypes.size() != 1 || (!item->matchesType(DataType::Warning) && !item->matchesType(DataType::Hint)))
+	{
+		DBG("addAdmonition() requires a single warning or hint type");
+		return nullptr;
+	}
+	admonitions.add(item);
+	return item.get();
 }
 
 String ValidatedJSON::MetadataItem::toHelpString(FormattingOptions o)
@@ -754,10 +786,10 @@ int ValidatedJSON::size() const
 	return v.size();
 }
 
-String ValidatedJSON::toHelpString() const
+String ValidatedJSON::toHelpString(bool printComments) const
 {
 	MetadataItem::FormattingOptions o;
-	o.printComments = true;
+	o.printComments = printComments;
 	return data->toHelpString(o);
 }
 
@@ -813,13 +845,19 @@ ValidatedJSON ValidatedJSON::addProperty(MetadataItem::InitList&& initList)
 	return ValidatedJSON(p);
 }
 
+ValidatedJSON::MetadataItem* ValidatedJSON::addAdmonition(MetadataItem::InitList&& initList)
+{
+	return data->addAdmonition(std::move(initList));
+}
+
 ValidatedJSON ValidatedJSON::setReturnType(MetadataItem::InitList&& initList)
 {
 	jassert(data->matchesType(MetadataItem::DataType::Function));
 	jassert(data->children.size() == 0);
 
 	auto rv = data->addProperty(std::move(initList));
-	rv->id = Identifier("returnType");
+	if (rv != nullptr)
+		rv->id = Identifier("returnType");
 
 	return ValidatedJSON(rv);
 }

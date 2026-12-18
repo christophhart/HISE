@@ -143,6 +143,10 @@ public:
 	void addFunctionClass(FunctionClass* newRegisteredClass);
 	void removeFunctionClass(const NamespacedIdentifier& id);
 	void addFunction(FunctionData* newData);
+#if HISE_INCLUDE_SNEX_API_DOCS
+	/** Bind methods for built-in containers that do not use StructType. */
+	void setApiMetadata(FunctionData::DocItem::Ptr metadata);
+#endif
 
 	Array<NamespacedIdentifier> getFunctionIds() const;
 	const NamespacedIdentifier& getClassName() const { return classSymbol; }

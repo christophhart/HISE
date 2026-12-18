@@ -25,6 +25,7 @@ struct ValidatedJSON::OpenAPI
 			const auto name = type->id.toString();
 			auto schema = object({ { "type", "object" }, { "description", type->description } });
 			describeClass(*type, *schema.getDynamicObject());
+			addAdmonitions(*type, schema);
 			tags.add(object({ { "name", name }, { "description", schema["description"] } }));
 			Properties members;
 			StringArray methodNames, overloaded;
@@ -80,6 +81,23 @@ protected:
 	virtual void describeMethod(const Item&, DynamicObject&) const {}
 
 private:
+	static void addAdmonitions(const Item& owner, var& target)
+	{
+		if (owner.admonitions.isEmpty()) return;
+		Array<var> entries;
+		for (auto item : owner.admonitions)
+		{
+			auto entry = object({ { "type", item->typeString }, { "description", item->description } });
+			auto* fields = entry.getDynamicObject();
+			if (item->id.isValid()) fields->setProperty("title", item->id.toString());
+			if (item->example.isNotEmpty()) fields->setProperty("example", item->example);
+			if (item->backend.isNotEmpty()) fields->setProperty("backend", item->backend);
+			if (item->badExample.isNotEmpty()) fields->setProperty("badExample", item->badExample);
+			entries.add(entry);
+		}
+		target.getDynamicObject()->setProperty("x-admonitions", entries);
+	}
+
 	static void addUnique(var& target, const Identifier& name, const var& value)
 	{
 		auto* obj = target.getDynamicObject();
@@ -95,6 +113,7 @@ private:
 
 		void add(const Item& field, var schema)
 		{
+			addAdmonitions(field, schema);
 			schema.getDynamicObject()->setProperty("description", field.description);
 			if (field.optional && !field.defaultValue.isVoid())
 				schema.getDynamicObject()->setProperty("default", field.defaultValue);
@@ -131,6 +150,7 @@ private:
 			if (field->id == Identifier("$returnType"))
 			{
 				auto result = object({ { "description", field->description }, { "content", content(fieldSchema(*field)) } });
+				addAdmonitions(*field, result);
 				responses = object({ { "200", result } });
 			}
 			else if (!field->id.toString().startsWithChar('$'))
@@ -147,6 +167,7 @@ private:
 			responses = object({ { "204", object({ { "description", "No return value." } }) } });
 		op.getDynamicObject()->setProperty("responses", responses);
 		describeMethod(method, *op.getDynamicObject());
+		addAdmonitions(method, op);
 		return op;
 	}
 };

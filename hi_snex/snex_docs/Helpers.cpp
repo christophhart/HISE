@@ -10,10 +10,30 @@ template <typename D> D Declaration<D>::withDescription(const String& text) cons
 	return copy;
 }
 
+String Helpers::normaliseExample(const String& code)
+{
+	// Measure before trimming the first line. Never strip code from a less indented line.
+	juce::StringArray result;
+	int indent = 0;
+	for (const auto& line : juce::StringArray::fromLines(code.trimEnd()))
+	{
+		if (!line.containsNonWhitespaceChars())
+		{
+			if (!result.isEmpty()) result.add(String());
+			continue;
+		}
+
+		const int leading = line.length() - line.trimStart().length();
+		if (result.isEmpty()) indent = leading;
+		result.add(line.substring(juce::jmin(indent, leading)));
+	}
+	return result.joinIntoString("\n");
+}
+
 template <typename D> D Declaration<D>::withExample(const String& code) const
 {
 	auto copy = static_cast<const D&>(*this);
-	copy.example = code.trim();
+	copy.example = Helpers::normaliseExample(code);
 	return copy;
 }
 
@@ -45,8 +65,40 @@ template <typename D> D Declaration<D>::withIntTemplateParameter(const String& i
 	return copy;
 }
 
-template <typename D> void Declaration<D>::appendParameters(Item& parent) const
+template <typename D> D Declaration<D>::withWarning(const String& text) const
 {
+	return withWarning(Warning().withDescription(text));
+}
+
+template <typename D> D Declaration<D>::withWarning(const Warning& warning) const
+{
+	auto copy = static_cast<const D&>(*this);
+	copy.admonitions.push_back(warning);
+	return copy;
+}
+
+template <typename D> D Declaration<D>::withHint(const String& text) const
+{
+	return withHint(Hint().withDescription(text));
+}
+
+template <typename D> D Declaration<D>::withHint(const Hint& hint) const
+{
+	auto copy = static_cast<const D&>(*this);
+	copy.admonitions.push_back(hint);
+	return copy;
+}
+
+template <typename D> void Declaration<D>::appendMetadata(Item& parent, DocumentationContext context) const
+{
+	for (const auto& note : admonitions)
+	{
+		if (context == DocumentationContext::Autocomplete && note.catalogueOnly) continue;
+		auto* item = parent.addAdmonition({ { Key::type, Item::getTypeString({ note.kind }) },
+			{ Key::backend, note.backend },
+			{ Key::description, note.description }, { Key::example, note.example }, { Key::badExample, note.badExample } });
+		if (item != nullptr && note.title.isNotEmpty()) item->id = juce::Identifier(note.title);
+	}
 	if (parameters.empty()) return;
 	auto* group = parent.addProperty({ { Key::id, "$templateParameters" }, { Key::type, "JSON" } });
 	for (const auto& p : parameters)
@@ -77,7 +129,15 @@ Method Method::withAvailability(const String& condition) const
 	return copy;
 }
 
-Item::Ptr Method::toMetadata() const
+void Method::addBackend(const String& id, const String& library, bool selected)
+{
+	auto hint = Hint("SIMD").withDescription("Optimized implementation using " + library + ".");
+	hint.backend = id;
+	hint.catalogueOnly = !selected;
+	admonitions.push_back(hint);
+}
+
+Item::Ptr Method::toMetadata(DocumentationContext context) const
 {
 	auto text = description;
 	if (availability.isNotEmpty()) text << "\n\n" << availability;
@@ -88,7 +148,7 @@ Item::Ptr Method::toMetadata() const
 	for (const auto& arg : arguments)
 		Helpers::appendField(*item, arg);
 	// Keep the return value first and all positional arguments contiguous.
-	appendParameters(*item);
+	appendMetadata(*item, context);
 	if (availability.isNotEmpty())
 		item->addProperty({ { Key::id, "$availability" }, { Key::defaultValue, availability } });
 	return item;
@@ -108,24 +168,29 @@ Class Class::withMember(const String& type, const String& id, const String& help
 	return copy;
 }
 
-Class Class::withMethod(const Method& method) const
+Class Class::withMethod(const Method& method) const &
 {
-	auto copy = *this;
-	copy.methods.push_back(method);
-	return copy;
+	return Class(*this).withMethod(method);
 }
 
-Item::Ptr Class::toMetadata() const
+Class Class::withMethod(const Method& method) &&
+{
+	// Reuse temporary builders instead of copying every preceding overload in a long chain.
+	methods.push_back(method);
+	return std::move(*this);
+}
+
+Item::Ptr Class::toMetadata(DocumentationContext context) const
 {
 	auto item = hise::ValidatedJSON::create({ { Key::id, name }, { Key::type, "JSON" },
 		{ Key::description, description }, { Key::example, example } });
-	appendParameters(*item);
+	appendMetadata(*item, context);
 	if (libraryId.isNotEmpty())
 		item->addProperty({ { Key::id, "$include" }, { Key::defaultValue, libraryId } });
 	for (const auto& member : members)
 		Helpers::appendField(*item, member);
 	for (const auto& method : methods)
-		item->children.add(method.toMetadata());
+		item->children.add(method.toMetadata(context));
 	return item;
 }
 
@@ -150,6 +215,22 @@ String Helpers::parameterHelp(const Item& parameter)
 	return text;
 }
 
+void Helpers::appendAdmonitions(String& text, const Item& owner, bool includeExamples)
+{
+	for (auto note : owner.admonitions)
+	{
+		String body = note->matchesType(Item::DataType::Warning) ? "**Warning" : "**Hint";
+		if (note->backend.isNotEmpty()) body = "**Info";
+		if (note->id.isValid()) body << ": " << note->id.toString();
+		body << "**: " << note->description;
+		if (includeExamples && note->badExample.isNotEmpty())
+			body << "\n\n**Avoid:**\n```cpp\n" << note->badExample << "\n```";
+		if (includeExamples && note->example.isNotEmpty())
+			body << "\n\n**Example:**\n```cpp\n" << note->example << "\n```";
+		text << "\n\n> " << body.replace("\n", "\n> ");
+	}
+}
+
 String Helpers::classHelp(const Item& type)
 {
 	auto text = type.description;
@@ -158,16 +239,61 @@ String Helpers::classHelp(const Item& type)
 	if (auto group = find(type, "$templateParameters"))
 		for (auto p : group->children)
 			text << "\n- " << parameterHelp(*p);
+	appendAdmonitions(text, type, true);
 	if (type.example.isNotEmpty())
-		text << "\n```cpp\n" << type.example << "\n```";
+		text << "\n\n```cpp\n" << type.example << "\n```";
 	return text;
+}
+
+String Helpers::methodSignature(const Item& method)
+{
+	String prefix, result = "void";
+	juce::StringArray args;
+	auto declaration = [](const Item& field)
+	{
+		auto text = field.typeString + " " + field.id.toString();
+		if (field.optional) text << " = " << field.defaultValue.toString();
+		return text;
+	};
+	if (auto group = find(method, "$templateParameters"))
+	{
+		juce::StringArray params;
+		for (auto p : group->children) params.add(declaration(*p));
+		prefix << "template <" << params.joinIntoString(", ") << "> ";
+	}
+	for (auto field : method.children)
+	{
+		if (field->id == juce::Identifier("$returnType"))
+			result = field->typeString;
+		else if (!field->id.toString().startsWithChar('$'))
+			args.add(declaration(*field));
+	}
+	return prefix + result + " " + method.id.toString() + "(" + args.joinIntoString(", ") + ")";
 }
 
 Item::Ptr Helpers::createApiMetadata()
 {
 	auto root = hise::ValidatedJSON::create({ { Key::id, "SNEX" }, { Key::type, "JSON" } });
+	root->children.add(DataReadLock::create().toMetadata());
+	root->children.add(ExternalData::create().toMetadata());
+	root->children.add(FFTInfo::create().toMetadata());
+	root->children.add(FrameProcessor::create().toMetadata());
+	root->children.add(HiseEvent::create().toMetadata());
+	root->children.add(Math::create().toMetadata());
 	root->children.add(ModValue::create().toMetadata());
+	root->children.add(MonoSample::create().toMetadata());
+	root->children.add(OscProcessData::create().toMetadata());
 	root->children.add(PolyData::create().toMetadata());
+	root->children.add(PrepareSpecs::create().toMetadata());
+	root->children.add(ProcessData::create().toMetadata());
+	root->children.add(ProcessDataDyn::create().toMetadata());
+	root->children.add(StereoSample::create().toMetadata());
+	root->children.add(ranges::create().toMetadata());
+	root->children.add(span::create().toMetadata());
+	root->children.add(dyn::create().toMetadata());
+	root->children.add(heap::create().toMetadata());
+	root->children.add(sfloat::create().toMetadata());
+	root->children.add(sdouble::create().toMetadata());
 	return root;
 }
 

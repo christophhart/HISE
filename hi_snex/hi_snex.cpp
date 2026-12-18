@@ -91,6 +91,10 @@ using String = juce::String;
 #include "snex_library/snex_jit_NativeDspFunctions.cpp"
 #include "snex_core/snex_jit_NamespaceHandler.cpp"
 
+#if HISE_INCLUDE_SNEX_API_DOCS
+#include "snex_docs/snex_docs_ComplexTypeLibrary.cpp"
+#include "snex_docs/snex_docs_ApiClasses.cpp"
+#endif
 #include "snex_core/snex_jit_ComplexTypeLibrary.cpp"
 #include "snex_library/snex_jit_ApiClasses.cpp"
 #include "snex_jit/snex_jit_AssemblyRegister.cpp"
@@ -141,6 +145,7 @@ using String = juce::String;
 #if HISE_INCLUDE_SNEX_API_DOCS
 // Definitions are shared by the standalone catalogue and the registrations below.
 #include "snex_docs/snex_docs_ExternalComplexTypeLibrary.cpp"
+#include "snex_docs/snex_docs_ExternalObjects.cpp"
 #include "snex_docs/Helpers.cpp"
 #endif
 

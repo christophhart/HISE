@@ -700,7 +700,10 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 
 				if (fP.isParentOf(scopeId))
 				{
-					if (auto cs = dynamic_cast<ClassScope*>(scope->getScopeForSymbol(function.id)))
+					// Nested namespace calls (eg. ranges::to0To1Step -> ranges::to0To1) can resolve
+					// to the root class. It has no receiver; continue to built-in lookup below.
+					auto cs = dynamic_cast<ClassScope*>(scope->getScopeForSymbol(function.id));
+					if (cs != nullptr && !cs->isRootClass())
 					{
 						fc = cs->typePtr->getFunctionClass();
 						ownedFc = fc;
