@@ -1,0 +1,60 @@
+/** SNEX reimplementation of math::add
+
+This is a bitwise-equal reimplementation of the math node defined in
+
+hi_dsp_library\dsp_nodes\MathNodes.h:85
+
+*/
+
+
+
+template <int NV> struct add
+{
+	SNEX_NODE(add);
+
+	PolyData<float, NV> value;
+	float x = 0.0f;
+
+	void prepare(PrepareSpecs ps)
+	{
+		value.prepare(ps);
+	}
+
+	template <int P> void setParameter(double newValue)
+	{
+		x = newValue;
+		for(auto v: value)
+			v = (float)newValue;
+
+		Console.dump();
+	}
+
+	void reset()
+	{
+	}
+
+	void handleHiseEvent(HiseEvent& e)
+	{
+	}
+
+	template <typename PD> void process(PD& data)
+	{
+		auto thisValue = value.get();
+
+		for (auto ch : data)
+		{
+			for (auto& sample : data.toChannelData(ch))
+				sample += thisValue;
+		}
+	}
+
+	template <typename FD> void processFrame(FD& data)
+	{
+		auto thisValue = value.get();
+
+		for (auto& sample : data)
+			sample += thisValue;
+	}
+};
+
+

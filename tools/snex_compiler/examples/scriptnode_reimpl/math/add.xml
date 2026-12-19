@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Parameters>
+  <Parameter ID="Original" Value="0.0" MinValue="0.0" MaxValue="1.0" StepSize="1.0"
+             SkewFactor="1.0" DefaultValue="0.0"/>
+  <Parameter ID="Value" Value="0.25" MinValue="0.0" MaxValue="1.0" StepSize="0.0"
+             SkewFactor="1.0" DefaultValue="0.25"/>
+</Parameters>

@@ -1,0 +1,662 @@
+"""Focused CLI regression tests. Build the Debug executable with buildandtest.py first."""
+
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+import wave
+import xml.etree.ElementTree as ET
+
+from buildandtest import debug_build
+
+
+class CliAdditions(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.exe = debug_build()[1]
+        if not cls.exe.is_file():
+            raise RuntimeError("Run buildandtest.py --build-only first")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="SNEX tests ")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def cli(self, *args, fail=False):
+        result = subprocess.run([self.exe, *args], cwd=self.root, text=True, capture_output=True,
+                                encoding="utf-8", errors="replace", timeout=30)
+        message = f"{args}\n{result.stdout}\n{result.stderr}"
+        self.assertEqual(result.returncode != 0, fail, message)
+        self.assertNotIn("Assertion failure", result.stderr, message)
+        return result.stdout + result.stderr if fail else result.stdout
+
+    def write(self, name, data):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(data, encoding="ascii")
+        return path
+
+    def test_time_report(self):
+        self.write("Calc.snex", "int test(int x) { return x + 1; }\n")
+        run = ("run", "--input:Calc.snex", "--function:test", "--args:2")
+        self.assertFalse(json.loads(self.cli(*run, "--agent")).get("profiles"))
+        self.assertNotIn("[PROFILE]", self.cli(*run))
+        self.assertIn("[PROFILE] total runtime:", self.cli(*run, "--time-report"))
+        self.cli("create", "--output:Node.snex", "--js")
+        for args in (run, ("compile", "--input:Calc.snex"), ("process", "--input:Node.snex")):
+            with self.subTest(mode=args[0]):
+                output = json.loads(self.cli(*args, "--time-report", "--agent"))
+                if args[0] == "compile":
+                    self.assertIn("formatVersion", output)
+                self.assertFalse(any(m["errorType"] == "profile" for m in output.get("logs", [])))
+                rows = output["profiles"]
+                paths = {(*r["callstack"], r["errorMessage"]): r for r in rows}
+                self.assertEqual(len(paths), len(rows))
+                root = paths[("total runtime",)]
+                self.assertAlmostEqual(root["percentage"], 100.0)
+                self.assertTrue(any(p[:2] == ("total runtime", "compilation") and
+                                    p[-1] == "frontend compilation" for p in paths))
+                self.assertTrue(any(p[-1] == "native code generation" for p in paths))
+                if args[0] == "process":
+                    self.assertTrue(any(r["calls"] > 1 for r in rows))
+                for path, row in paths.items():
+                    self.assertEqual(row["errorType"], "profile")
+                    self.assertEqual(row["sourceType"], "profiling")
+                    self.assertGreaterEqual(row["calls"], 1)
+                    self.assertGreaterEqual(row["selfTime"], 0)
+                    if len(path) > 1:
+                        self.assertIn(path[:-1], paths)
+                    children = sum(r["duration"] for p, r in paths.items() if p[:-1] == path)
+                    self.assertAlmostEqual(row["duration"], row["selfTime"] + children, places=5)
+        failed = self.cli("compile", "--input:Missing.snex", "--time-report", fail=True)
+        self.assertIn("[PROFILE] total runtime:", failed)
+
+    def test_mir_function_indexes(self):
+        # Root labels depend on resolved argument types, not parameter names or declaration order.
+        types = ["ProcessDataDyn", "ProcessData<2>", "ProcessData<1>"]
+        def labels(order):
+            self.write("Roots.snex", "".join(f"void process({t}& data{i}) {{}}\n" for i, t in enumerate(order)))
+            output = json.loads(self.cli("compile", "--input:Roots.snex", "--dump-mir", "--agent"))
+            self.assertCountEqual([f["signature"] for f in output["functions"]], [f"void({t}*)" for t in types])
+            return [line.split()[1] for line in output["mir"].splitlines() if line.strip().startswith("export process_")]
+
+        original = labels(types)
+        self.assertEqual(len(set(original)), 3)
+        self.assertEqual(labels(reversed(types)), original[::-1])
+
+        # Registration order differs from sorted label order. Repeated calls must reuse the first prototype.
+        self.write("Calls.snex", "int z(int x) { return x * 2; }\n"
+                   "int a(int x) { return z(x) + 1; }\nint test(int x) { return a(x) + z(x); }\n")
+        output = json.loads(self.cli("compile", "--input:Calls.snex", "--time-report", "--agent"))
+        profile = {(*r["callstack"], r["errorMessage"]): r["calls"] for r in output["profiles"]}
+        traversals = [p for p in profile if p[-1] == "MIR tree traversal"]
+        self.assertTrue(traversals)
+        for path in traversals:
+            self.assertEqual(profile[path + ("root function indexing",)], profile[path])
+        for file, backend in [("Calls.snex", "jit"), ("Calls.snob", "snob")]:
+            self.assertIn("Output: 13", self.cli("run", f"--input:{file}", f"--backend:{backend}",
+                                                "--function:test", "--args:3"))
+
+    def test_type_lookup(self):
+        # Distinguish qualified records, a span alias, and a record shadowing the built-in ChannelData alias.
+        self.write("Lookup.snex", '''namespace A { struct Item { int x = 4; }; }
+namespace B { struct Item { int x = 7; }; }
+struct ChannelData { int value = 2; };
+using Bank = span<A::Item, 2>;
+Bank items;
+B::Item other;
+ChannelData channel;
+int test(int x) { return x + items[0].x + other.x + channel.value; }
+''')
+        for level in ("O1", "O3"):
+            self.assertIn("Output: 16", self.cli("run", "--input:Lookup.snex", "--function:test", "--args:3",
+                                                "--backend:jit", f"--optimizations:{level}"))
+
+    def test_templates(self):
+        for wrapped, verbose in [(False, False), (True, True), (True, False), (False, True)]:
+            name = f"Template{int(wrapped)}{int(verbose)}"
+            flags = ["--wrap-node"] if wrapped else []
+            self.cli("create", f"--output:{name}.h", "--js", "--parameters:Level:0.25", *flags,
+                     *(["--verbose"] if verbose else []))
+            js = (self.root / (name + ".js")).read_text()
+            source = (self.root / (name + ".h")).read_text()
+            self.assertEqual("/*" in js or "//" in js, verbose)
+            self.assertEqual("Callback definitions" in source, verbose)
+            self.assertIn('ID: "Level"', js)
+            self.assertIn("// Level", source)
+            self.cli("process", f"--input:{name}.h", *flags)
+        self.cli("create", "--output:Empty.snex", "--js")
+        self.assertIn("var ParameterEvents = [];", (self.root / "Empty.js").read_text())
+        self.assertIn("parameterId", self.cli("--help", "--js"))
+        empty = json.loads(self.cli("compile", "--input:Empty.snex", "--agent"))
+        self.assertEqual(empty["preprocessors"], {})
+        self.cli("create", "--output:Plain.h", "--wrap-node", "--verbose", "--js")
+        self.cli("process", "--input:Plain.h", "--wrap-node")
+
+    def test_parameter_ids(self):
+        self.cli("create", "--output:Node.h", "--parameters:First:0,Second:0")
+        xml = self.root / "Node.xml"
+        tree = ET.parse(xml)
+        tree.getroot()[:] = list(reversed(list(tree.getroot())))
+        tree.write(xml)
+        source = self.root / "Node.h"
+        code = source.read_text().replace("SNEX_NODE(Node);", "SNEX_NODE(Node);\ndouble level = 0.0;")
+        code = code.replace("// Second", "level = newValue;")
+        code = code.replace("void process(ProcessData<1>& pd)\n{",
+                            "void process(ProcessData<1>& pd)\n{\nfor (auto& s : pd[0]) s = (float)level;")
+        source.write_text(code)
+        self.write("Node.js", '''var TestSignal = {sampleRate:44100, data:[Signal.silence(32)]};
+var ParameterEvents = [{ID:"First", Timestamp:1, Value:0.25}];
+var Listeners = {
+    onParameterChange: function(id, value) { Test.expectEquals(id, "First", "ID"); },
+    onFinish: function(result) { Test.expectEquals(result.channels[0].magnitude, 0.25, "Callback 1"); }
+};''')
+        self.assertIn("2 tests passed", self.cli("process", "--input:Node.h"))
+        self.cli("compile", "--input:Node.h")
+        info = json.loads(self.cli("validate", "--input:Node.snob", "--agent"))
+        self.assertEqual(info["parameterIds"], ["Second", "First"])
+        xml.unlink()
+        source.unlink()
+        self.assertIn("2 tests passed", self.cli("process", "--input:Node.snob"))
+        for field, expected in [('ID:"Third"', 'Available parameters: Second, First'),
+                                ('Index:0', 'Replace Index'), ('ID:""', 'ID')]:
+            self.write("Node.js", 'var TestSignal = {sampleRate:44100, data:[Signal.silence(32)]};\n'
+                       'var ParameterEvents = [{' + field + ', Timestamp:0, Value:1}];')
+            self.assertIn(expected, self.cli("process", "--input:Node.snob", fail=True))
+
+    def test_snob_mixed_external_data(self):
+        source = self.write("Slots.snex", '''SNEX_NODE(Slots);
+static constexpr int NumTables = 2;
+static constexpr int NumSliderPacks = 1;
+static constexpr int NumAudioFiles = 1;
+static constexpr int NumFilters = 1;
+static constexpr int NumDisplayBuffers = 1;
+int received = 0;
+void prepare(PrepareSpecs ps) {}
+void reset() {}
+void setExternalData(const ExternalData& ed, int index)
+{
+    if (ed.dataType == 0 && index == 0) received += 1;
+    if (ed.dataType == 0 && index == 1) received += 2;
+    if (ed.dataType == 1 && index == 0 && ed.numSamples == 8)
+    {
+        block sliders;
+        ed.referBlockTo(sliders, 0);
+        if (sliders[ed.numSamples - 1] == 0.75f) received += 4;
+    }
+    if (ed.dataType == 2 && index == 0 && ed.numSamples == 17) received += 8;
+    if (ed.dataType == 3 && index == 0) received += 16;
+    if (ed.dataType == 4 && index == 0) received += 32;
+}
+void process(ProcessData<1>& pd) { for (auto& s : pd[0]) s = (float)received / 64.0f; }
+void processFrame(span<float, 1>& frame) {}
+''')
+        self.cli("compile", "--input:Slots.snex")
+        source.unlink()
+        info = json.loads(self.cli("validate", "--input:Slots.snob", "--agent"))
+        for name, count in [("Tables", 2), ("SliderPacks", 1), ("AudioFiles", 1),
+                            ("Filters", 1), ("DisplayBuffers", 1)]:
+            self.assertEqual(info["nodeProperties"]["Num" + name], count)
+        self.write("Slots.js", '''var TestSignal = {sampleRate:44100, data:[Signal.silence(32)]};
+var ExternalData = [
+    {DataType:"Table", index:1}, {DataType:"Table", index:0},
+    {DataType:"SliderPack", index:0, data:[[0, 0, 0, 0, 0, 0, 0, 0.75]]},
+    {DataType:"AudioFile", index:0, data:[Signal.silence(17)]},
+    {DataType:"Filter", index:0}, {DataType:"DisplayBuffer", index:0}
+];
+var Listeners = {onFinish: function(result) {
+    Test.expectEquals(result.channels[0].magnitude, 63 / 64, "Mixed external data slots");
+}};''')
+        self.assertIn("1 tests passed", self.cli("process", "--input:Slots.snob"))
+
+    def test_preprocessor_replacements(self):
+        (self.root / "Macros.snex").write_text("""#define COUNT 3
+#define SCALE(x) ((x) * COUNT)
+#if 0
+excluded \u00e9 \u266b text
+#endif
+int test(int x)
+{
+    // \u00e9 COUNT
+    return SCALE(x) + COUNT /* \u266b */ + SCALE(2);
+}
+""", encoding="utf-8")
+        self.assertIn("Output: 21", self.cli("run", "--input:Macros.snex", "--function:test", "--args:4",
+                                            "--backend:jit"))
+
+    def test_snob_scalar_dispatch(self):
+        source = self.write("Dispatch.snex", """int test() { return 12; }
+int main(int x) { return test() + x; }
+double mix(int x, float y, double z) { return (double)x + (double)y + z; }
+void nothing(int x) {}
+""")
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        self.cli("compile", "--input:Dispatch.snex")
+        source.unlink()
+        target = "--input:Dispatch.snob"
+        info = json.loads(self.cli("validate", target, "--agent"))
+        self.assertEqual(info["hash"], digest)
+        self.assertEqual(info["formatVersion"], 8)
+        self.assertIn("channel capacity mismatch", self.cli("validate", target, "--channels:1", fail=True))
+        self.assertIn("Output: 12", self.cli("run", target, "--function:test"))
+        self.assertIn("Output: 9", self.cli("run", target, "--function:main", "--args:-3"))
+        self.assertIn("Output: 3.5", self.cli("run", target, "--function:mix", "--args:-2,1.5f,4.0"))
+        self.cli("run", target, "--function:nothing", "--args:1")
+        self.assertIn("argument amount mismatch", self.cli("run", target, "--function:mix", "--args:2,1.5f", fail=True))
+        self.assertIn("Can't find function", self.cli("run", target, "--function:missing", fail=True))
+
+    def test_snob_source_recompilation(self):
+        cases = [
+            ("Loop", "struct S { int v = 2; int add(int x) { v += x; return v; } }; S s; "
+             "int test(int x) { int sum = 0; for (int i = 0; i < x; ++i) "
+             "{ if (i == 2) continue; sum += s.add(i); } return sum; }", 4, 11),
+            ("Large", "span<int, 20000> a = { 7 }; int test(int x) { return a[19999] + x; }", 5, 12),
+            ("Peak", "#include <core>\ncore::peak peak; "
+             "int test(int x) { span<float,2> frame = {0.25f,-0.75f}; "
+             "peak.processFrame(frame); double value = 0.0; peak.handleModulation(value); "
+             "return (int)(value * 100.0); }", 0, 75),
+            ("Wrapped", "span<float,4> a = {1.f,2.f,3.f,4.f}; "
+             "int test(int x) { index::wrapped<4,false> i(x); return (int)a[i]; }", 5, 2),
+        ]
+        for name, code, argument, expected in cases:
+            with self.subTest(name=name):
+                source = self.write(name + ".snex", code)
+                self.cli("compile", f"--input:{source.name}", "--optimizations:O3")
+                source.unlink()
+                output = self.cli("run", f"--input:{name}.snob", "--function:test", f"--args:{argument}")
+                self.assertIn(f"Output: {expected}", output)
+
+    def test_snob_index_frames(self):
+        # Equal padded strides must not merge different logical frame widths.
+        source = self.write("Frames.snex", """using Coordinate = index::normalised<float,index::clamped<2,false>>;
+index::lerp<Coordinate> idx;
+span<span<float,3>,2> a = {{1.f,2.f,3.f},{5.f,6.f,7.f}};
+span<span<float,4>,2> b = {{1.f,2.f,3.f,4.f},{5.f,6.f,7.f,8.f}};
+float test(float x) { idx = x; return a[idx][2] + b[idx][3]; }
+""")
+        self.cli("compile", f"--input:{source.name}", "--optimizations:O3")
+        source.unlink()
+        self.assertIn("Output: 11", self.cli("run", "--input:Frames.snob", "--function:test", "--args:0.25f"))
+
+    def test_snob_runtime_preprocessing(self):
+        self.write("Runtime.snex", '''#define MODE RUNTIME_MODE
+#define SIZE RUNTIME_MAX_BLOCKSIZE
+int test(int x)
+{
+#if 0
+    return RUNTIME_UNUSED;
+#elif MODE == 1
+    #if ENABLED
+        return x + SIZE; // RUNTIME_NOT_A_DEPENDENCY
+    #else
+        return RUNTIME_EXCLUDED;
+    #endif
+#elif MODE == 2
+    return x /* RUNTIME_IGNORED */ + 2;
+#else
+    return x - 1;
+#endif
+}
+''')
+        for mode, expected in [(1, 67), (2, 5), (3, 2)]:
+            flags = ["-DENABLED=1", f"-DRUNTIME_MODE={mode}", "-DRUNTIME_MAX_BLOCKSIZE=64"]
+            for backend in ["jit", "snob"]:
+                self.assertIn(f"Output: {expected}", self.cli("run", "--input:Runtime.snex", "--function:test",
+                                                          "--args:3", f"--backend:{backend}", *flags))
+        self.assertIn("Output: 515", self.cli("run", "--input:Runtime.snex", "--function:test", "--args:3",
+                                              "--backend:snob", "-DENABLED=1", "-DRUNTIME_MODE=1"))
+        self.assertIn("RUNTIME_MODE", self.cli("compile", "--input:Runtime.snex", "-DENABLED=1", fail=True))
+        report = json.loads(self.cli("compile", "--input:Runtime.snex", "--agent", "-DENABLED=1", "-DRUNTIME_MODE=1"))
+        self.assertCountEqual(report["runtimePreprocessors"], ["RUNTIME_MODE", "RUNTIME_MAX_BLOCKSIZE"])
+        (self.root / "Runtime.snex").unlink()
+        for mode, expected in [(1, 131), (2, 5), (3, 2)]:
+            self.assertIn(f"Output: {expected}", self.cli("run", "--input:Runtime.snob", "--function:test",
+                                                       "--args:3", f"-DRUNTIME_MODE={mode}", "-DRUNTIME_MAX_BLOCKSIZE=128"))
+
+    def test_snob_specialized_include(self):
+        source = self.write("Conditional.snex", '''#if RUNTIME_SAMPLE_RATE > 48000
+#include <core>
+core::peak meter;
+#endif
+int test(int x)
+{
+#if RUNTIME_SAMPLE_RATE > 48000
+    meter.reset();
+    return x + 1;
+#else
+    return x;
+#endif
+}
+''')
+        info = json.loads(self.cli("compile", "--input:Conditional.snex", "--agent"))
+        self.assertEqual(info["runtimePreprocessors"], ["RUNTIME_SAMPLE_RATE"])
+        self.assertNotIn("core", info["includedLibraries"])
+        source.unlink()
+        for rate, expected in [(44100, 2), (96000, 3)]:
+            self.assertIn(f"Output: {expected}", self.cli("run", "--input:Conditional.snob", "--function:test",
+                                                       "--args:2", f"-DRUNTIME_SAMPLE_RATE={rate}"))
+
+    def test_snob_stripped_debug_binding(self):
+        source = self.write("NoDebug.snex", "int test(int x) { Probe.trace(x); return x; }\n")
+        script = self.write("NoDebug.js", '''var RuntimeCallables = [{ signature:"void Probe.trace(int)",
+    isDebugCall:1, realtimeSafe:0, callback:function(x) {} }];''')
+        info = json.loads(self.cli("compile", "--input:NoDebug.snex", "--optimizations:O3", "--agent"))
+        self.assertIn("Inlining", info["optimizations"])
+        self.assertIn("NoDebugCalls", info["optimizations"])
+        self.assertNotIn("AsmOptimisation", info["optimizations"])
+        self.assertNotIn("AutoVectorisation", info["optimizations"])
+        source.unlink()
+        script.unlink()
+        self.assertIn("Output: 2", self.cli("run", "--input:NoDebug.snob", "--function:test", "--args:2"))
+
+    def test_snob_runtime_interface(self):
+        self.write("Changed.snex", '''#if RUNTIME_MODE
+int test(int x) { return x; }
+#else
+float test(float x) { return x; }
+#endif
+''')
+        self.cli("compile", "--input:Changed.snex", "-DRUNTIME_MODE=1")
+        (self.root / "Changed.snex").unlink()
+        error = self.cli("run", "--input:Changed.snob", "--function:test", "--args:2", "-DRUNTIME_MODE=0", fail=True)
+        self.assertIn("changed SNOB function: test", error)
+
+        for declaration, message in [
+            ("SNEX_NODE(Changed);\nstatic constexpr int NumTables = RUNTIME_MODE;", "external data slots"),
+            ("static constexpr bool hasTail() { return RUNTIME_MODE; }", "changed hasTail"),
+            ("static constexpr int getFixChannelAmount() { return RUNTIME_MODE; }", "changed getFixChannelAmount"),
+            ("#if RUNTIME_MODE\nvoid setParameter1(double value) {}\n#endif", "changed SNOB function: setParameter1"),
+        ]:
+            with self.subTest(declaration=declaration):
+                self.write("Changed.snex", declaration + "\nint test(int x) { return x; }\n")
+                self.cli("compile", "--input:Changed.snex", "-DRUNTIME_MODE=1")
+                error = self.cli("run", "--input:Changed.snob", "--function:test", "--args:2",
+                                 "-DRUNTIME_MODE=0", fail=True)
+                self.assertIn(message, error)
+
+    def test_snob_prepared_payload(self):
+        try:
+            from train_snob_dictionary import current_dictionary, payload
+        except ModuleNotFoundError as e:
+            if e.name not in ("compression", "compression.zstd"):
+                raise
+            self.skipTest("Python 3.14 required for independent zstd inspection")
+        import hashlib
+        import struct
+        self.write("Private.snex", '''// PrivateComment
+#if 0
+ExcludedSource
+#endif
+int privateGlobal = 4;
+int test(int privateArg)
+{
+    int v0 = 7;
+#if RUNTIME_MODE
+    int privateResult = privateArg + privateGlobal;
+    return privateResult + v0;
+#else
+    int alternativeResult = privateArg /* private note */ - v0;
+    return alternativeResult;
+#endif
+}
+''')
+        info = json.loads(self.cli("compile", "--input:Private.snex", "--agent", "-DRUNTIME_MODE=1"))
+        dictionary = current_dictionary()
+        self.assertEqual(info["dictionaryId"], dictionary.dict_id)
+        data = (self.root / "Private.snob").read_bytes()
+        code = payload(data, dictionary).decode("utf-8")
+        for name in ["PrivateComment", "ExcludedSource", "privateGlobal", "privateArg", "privateResult",
+                     "private note", "alternativeResult"]:
+            self.assertNotIn(name, code)
+        self.assertIn("RUNTIME_MODE", code)
+        (self.root / "Private.snex").unlink()
+        for mode, expected in [(1, 13), (0, -5)]:
+            self.assertIn(f"Output: {expected}", self.cli("run", "--input:Private.snob", "--function:test",
+                                                       "--args:2", f"-DRUNTIME_MODE={mode}"))
+        # Alter the frame ID, recomputing the container checksum to exercise the dictionary check.
+        damaged = bytearray(data)
+        start = 52 + struct.unpack_from('<I', data, 8)[0]
+        index = data.index(struct.pack('<I', dictionary.dict_id), start, start + 18)
+        damaged[index] ^= 1
+        damaged[20:52] = hashlib.sha256(damaged[52:]).digest()
+        (self.root / "Wrong.snob").write_bytes(damaged)
+        self.assertIn("dictionary mismatch", self.cli("validate", "--input:Wrong.snob", fail=True))
+
+    def test_definitions_and_snob(self):
+        self.write("Calc.snex", '''int test(int x)
+{
+#if ENABLED
+    return x + VALUE;
+#else
+    return x - VALUE;
+#endif
+}
+''')
+        self.write("Calc.js", '''Test.expectEquals(Preprocessors.SAMPLE, "a b.wav", "name");
+Test.expectEquals(Preprocessors.VALUE, 12, "number");
+Preprocessors.VALUE = 99;''')
+        definitions = ["-DVALUE=12", "-DEPS=1e-5", "-DNEG=-2", "-MSAMPLE=a b.wav"]
+        for backend in ["debug", "jit", "snob"]:
+            for enabled, expected in [("-DENABLED", 14), ("-DENABLED=0", -10)]:
+                out = self.cli("run", "--input:Calc.snex", "--function:test", "--args:2",
+                               f"--backend:{backend}", enabled, *definitions)
+                self.assertIn(f"Output: {expected}", out)
+        self.cli("compile", "--input:Calc.snex", "-DENABLED", *definitions)
+        info = json.loads(self.cli("validate", "--input:Calc.snob", "--agent"))
+        self.assertEqual(info["formatVersion"], 8)
+        self.assertEqual(info["parameterIds"], [])
+        self.assertEqual(info["abiVersion"], 1)
+        self.assertEqual(info["preprocessors"], {"ENABLED": 1, "VALUE": 12, "EPS": 1e-5, "NEG": -2})
+        self.assertIn("Output: 14", self.cli("run", "--input:Calc.snob", "--function:test", "--args:2",
+                                             "-DENABLED=0", *definitions))
+        data = (self.root / "Calc.snob").read_bytes()
+        for broken in [data[:4] + b'\x06' + data[5:], data[:-1], data[:-1] + bytes([data[-1] ^ 1])]:
+            (self.root / "bad.snob").write_bytes(broken)
+            self.cli("validate", "--input:bad.snob", fail=True)
+
+    def test_conditional_callable_and_decoupled_js(self):
+        self.write("src/Call.snex", '''int test(int x)
+{
+#if ENABLED
+    return Probe.echo(x);
+#else
+    return x;
+#endif
+}
+''')
+        self.write("fixtures.js", '''var CommandLineConfig = {
+    "default": {"mode":"compile", "input":"src/Call.snex", "preprocessors":{"ENABLED":1}},
+    "call": {"mode":"run", "input":"src/Call.snex", "function":"test", "args":"5"}
+};
+var RuntimeCallables = [{ signature:"int Probe.echo(int)", isDebugCall:0, realtimeSafe:0,
+    callback:function(x) { return x + 3; } }];''')
+        report = json.loads(self.cli("launch", "--input:fixtures.js", "--agent"))
+        self.assertEqual(report["preprocessors"], {"ENABLED": 1})
+        for enabled, expected in [(0, 5), (1, 8)]:
+            args = ["launch", "--input:src/Call.snex", "--js:fixtures.js", "--config:call", f"-DENABLED={enabled}"]
+            for backend in ["jit", "snob"]:
+                self.assertIn(f"Output: {expected}", self.cli(*args, f"--backend:{backend}"))
+
+    def test_invalid_definitions(self):
+        for args in [("-DVALUE=bad",), ("-DVALUE=1+2",), ("-DVALUE=nan",), ("-DVALUE=1e9999",),
+                     ("-DVALUE=",), ("-D1X=2",), ("-DX", "-DX"), ("-MX", "-DX"), ("-MX=1", "-MX=2")]:
+            output = self.cli("compile", "--input:missing.snex", *args, fail=True)
+            self.assertNotIn("does not exist", output)
+
+    def test_discovery_and_overrides(self):
+        self.cli("create", "--output:Node.h")
+        self.write("Node.js", '''var CommandLineConfig = {
+    "default": {"mode":"process", "profile":false, "seed":0, "metadata":{"SAMPLE":"absent.wav"}},
+    "missing": {"mode":"process", "input":"nothing.snex"},
+    "recurse": {"mode":"launch"},
+    "bad": {"mode":"process", "profile":"false"},
+    "unknown": {"mode":"process", "oops":true},
+    "invalid": {"mode":"process", "preprocessors":{"X":"text"}}
+};
+var TestSignal = {sampleRate:44100, data:[Signal.silence(32)]};
+var ExternalData = [{DataType:"AudioFile", index:0, file:Preprocessors.SAMPLE}];
+Test.expectEquals(Preprocessors.SAMPLE, "real file.wav", "CLI override");''')
+        config = json.loads(self.cli("launch", "--input:Node.js", "--list-configs"))
+        self.assertIs(config["default"]["profile"], False)
+        self.assertEqual(config["default"]["seed"], 0)
+        with wave.open(str(self.root / "real file.wav"), "wb") as audio:
+            audio.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
+            audio.writeframes(bytes(128))
+        for entry in ["Node.js", "Node.h"]:
+            out = self.cli("launch", f"--input:{entry}", "-MSAMPLE=real file.wav", "--backend:interpreter")
+            self.assertIn("64 samples", out)
+        for name in ["absent", "bad", "recurse", "unknown", "invalid"]:
+            self.cli("launch", "--input:Node.js", f"--config:{name}", fail=True)
+
+    def test_launch_scenarios(self):
+        self.cli("create", "--output:Node.snex")
+        source = self.root / "Node.snex"
+        code = source.read_text().replace("SNEX_NODE(Node);", "SNEX_NODE(Node);\nint counter = 2;")
+        code = code.replace("void process(ProcessData<1>& pd)\n{",
+                            "void process(ProcessData<1>& pd)\n{\n++counter;\n"
+                            "for (auto& s : pd[0]) s = (float)counter * 0.125f;")
+        source.write_text(code)
+        self.write("Node.js", '''var runs = [{CASE:0}, {CASE:1}, {CASE:0}];
+if (Preprocessors.QUICK == 1) runs = [{CASE:0}, {CASE:1}];
+var CommandLineConfig = {"default": {mode:"process", scenarios:runs, metadata:{CASE:99, LEVEL:7}}};
+var TestSignal = {sampleRate:44100, data:[Signal.silence(32)]};
+var Listeners = {onFinish:function(result) {
+    Test.expectEquals(result.channels[0].magnitude, 0.375, "fresh globals");
+    Test.expectEquals(Preprocessors.LEVEL, 4, "override");
+    Test.expect(Preprocessors.CASE < 2, "scenario overrides default");
+    Test.expect(Preprocessors.CASE != Preprocessors.FAIL, "middle failure");
+}};''')
+        self.cli("compile", "--input:Node.snex")
+        for file, backend in [("Node.snex", "jit"), ("Node.snex", "debug"), ("Node.snob", "snob")]:
+            args = ["launch", "--input:" + file, "--backend:" + backend, "-MLEVEL=4", "-MFAIL=9"]
+            report = json.loads(self.cli(*args, "--time-report", "--agent"))
+            self.assertEqual([s["exitCode"] for s in report["scenarios"]], [0, 0, 0])
+            self.assertEqual([p["calls"] for p in report["profiles"] if p["errorMessage"] == "compilation"], [1])
+        args = ["launch", "--input:Node.snex", "-MLEVEL=4"]
+        config = json.loads(self.cli(*args, "--list-configs", "-MQUICK=1"))
+        self.assertEqual(len(config["default"]["scenarios"]), 2)
+        for extra, count in [([], 3), (["--fail-fast"], 2)]:
+            out = self.cli(*args, "-MFAIL=1", *extra, fail=True)
+            self.assertIn("Failed ", out)
+            self.assertEqual(out.count("Processing "), count)
+        for opt in ["--trace:shared.csv", "--output:shared.wav", "-DCASE=3"]:
+            self.cli(*args, opt, fail=True)
+        self.assertFalse((self.root / "shared.wav").exists())
+        self.assertFalse((self.root / "shared.csv").exists())
+
+    def test_scenario_callbacks_and_files(self):
+        self.cli("create", "--output:Node.snex")
+        source = self.root / "Node.snex"
+        code = '#include <core>\ncore::peak peak;\n' + source.read_text()
+        code = code.replace("void process(ProcessData<1>& pd)\n{",
+                            "void process(ProcessData<1>& pd)\n{\n"
+                            "span<float, 2> frame = {0.25f, -0.75f}; peak.processFrame(frame);\n"
+                            "double level = 0.0; peak.handleModulation(level);\n"
+                            "for (auto& s : pd[0]) s *= (float)(level * Probe.gain());")
+        source.write_text(code)
+        for name, value in [("a", 4096), ("b", 8192)]:
+            with wave.open(str(self.root / (name + ".wav")), "wb") as audio:
+                audio.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
+                audio.writeframes(value.to_bytes(2, "little") * 64)
+        self.write("Node.js", '''var CommandLineConfig = {"default": {mode:"process", scenarios:[
+    {GAIN:1, FILE:"a.wav"}, {GAIN:2, FILE:"b.wav"}, {GAIN:1, FILE:"a.wav"}]}};
+var TestSignal = {file:Preprocessors.FILE};
+var RuntimeCallables = [{signature:"double Probe.gain()", realtimeSafe:true,
+    callback:function() { return Preprocessors.GAIN; }}];''')
+        self.cli("compile", "--input:Node.snex", "-MFILE=a.wav", "-MGAIN=1")
+        for ext in ("snex", "snob"):
+            self.cli("launch", "--input:Node." + ext, "--output:" + ext + "-{scenario}.wav")
+        for i, (name, value) in enumerate([("a", 1), ("b", 2), ("a", 1)]):
+            self.cli("process", "--input:Node.snex", "-MFILE=" + name + ".wav", "-MGAIN=" + str(value),
+                     f"--output:single-{i}.wav")
+            for ext in ("snex", "snob"):
+                self.assertEqual((self.root / f"single-{i}.wav").read_bytes(),
+                                 (self.root / f"{ext}-{i}.wav").read_bytes())
+        self.assertNotEqual((self.root / "snex-0.wav").read_bytes(), (self.root / "snex-1.wav").read_bytes())
+
+    def test_scenario_batch_and_callback_contract(self):
+        for name in ("One", "Two"):
+            self.cli("create", "--output:" + name + ".snex")
+        self.write("fixtures/batch.js", '''var CommandLineConfig = {"default":{mode:"process",
+    input:["../One.snex", "../Two.snex"], scenarios:[{N:0},{N:1},{N:0}]}};
+var TestSignal = {sampleRate:44100, data:[Signal.silence(32)]};
+var RuntimeCallables = [{signature:Preprocessors.N == 1 ? "int Probe.get(int)" : "int Probe.get()",
+    callback:function(x) { return 1; }}];''')
+        args = ["launch", "--input:fixtures/batch.js", "--agent", "--time-report"]
+        def reports(*extra):
+            result = subprocess.run([self.exe, *args, *extra], cwd=self.root, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            return json.loads(result.stdout)["runs"]
+        runs = reports()
+        self.assertEqual([Path(r["input"]).stem for r in runs], ["One", "Two"])
+        for run in runs:
+            self.assertEqual([s["exitCode"] for s in run["scenarios"]], [0, 1, 0])
+            self.assertIn("changed runtime callable", str(run["scenarios"][1]["errors"]))
+            self.assertEqual([r["calls"] for r in run["profiles"] if r["errorMessage"] == "compilation"], [1])
+        short = reports("--fail-fast")
+        self.assertEqual(len(short), 1)
+        self.assertEqual(len(short[0]["scenarios"]), 2)
+
+    def test_explicit_metadata_and_resource_paths(self):
+        self.cli("create", "--output:Node.snex", "--js")
+        args = ("process", "--input:Node.snex")
+        self.assertIn("Missing Javascript metadata", self.cli(*args, "--js:missing.js", fail=True))
+        self.write("fixtures/Override.js", 'var TestSignal = {file:"tone.wav"};')
+        with wave.open(str(self.root / "fixtures/tone.wav"), "wb") as audio:
+            audio.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
+            audio.writeframes(bytes(128))
+        self.assertIn("numSamples: 64", self.cli(*args, "--js:fixtures/Override.js"))
+        (self.root / "fixtures/tone.wav").unlink()
+        self.cli(*args, "--js:fixtures/Override.js", fail=True)
+
+    def test_invalid_scenarios(self):
+        for value in ("[]", "{}", "[1]", "[{A:[1]}]", "[{A:{}}]", '[{"invalid-key":2}]'):
+            self.write("Broken.js", 'var CommandLineConfig = {"default":{mode:"process",scenarios:' + value + '}};')
+            out = self.cli("launch", "--input:Broken.js", fail=True)
+            self.assertIn("scenario", out)
+            self.assertNotIn("Missing input", out)
+
+    def test_batch_source_xml(self):
+        for name in ["One", "Two"]:
+            self.cli("create", f"--output:{name}.snex", "--parameters:Gain:0.25")
+        self.write("fixtures/batch.js", '''var CommandLineConfig = {
+    "default": {"mode":"process", "input":["../One.snex", "../Two.snex"]}
+};
+var TestSignal = {sampleRate:44100, data:[Signal.silence(32)]};
+var ParameterEvents = [{ID:"Gain", Timestamp:1, Value:0.25}];
+var Listeners = {onParameterChange: function(id, value) { Test.expectEquals(id, "Gain", "ID"); }};''')
+        args = ["launch", "--input:fixtures/batch.js"]
+        self.assertIn("2 passed, 0 failed", self.cli(*args))
+        xml = self.root / "Two.xml"
+        xml.write_text(xml.read_text().replace('ID="Gain"', 'ID="Mix"'))
+        out = self.cli(*args, fail=True)
+        self.assertIn("Available parameters: Mix", out)
+        self.assertIn("1 passed, 1 failed", out)
+
+    def test_batch(self):
+        self.write("fixtures/src/a.snex", "int test(int n) { return n + VALUE; }\n")
+        self.write("fixtures/src/b.snex", "int test(int n) { return n - VALUE; }\n")
+        self.write("fixtures/tests.js", '''var CommandLineConfig = {
+    "default": {"mode":"run", "input":["src/a.snex", "src/b.snex"], "function":"test", "args":"5",
+                "preprocessors":{"VALUE":1}, "profile":true},
+    "partial": {"mode":"run", "input":["src/a.snex", "src/b.snex"], "function":"test", "args":"3"},
+    "collision": {"mode":"compile", "input":["src/a.snex", "src/b.snex"], "output":"shared.snob"}
+};''')
+        args = ["launch", "--cwd:fixtures", "--input:tests.js"]
+        out = self.cli(*args, "--args:10", "-DVALUE=4")
+        self.assertLess(out.index("Output: 14"), out.index("Output: 6"))
+        self.assertIn("2 passed, 0 failed", out)
+        reports = json.loads(self.cli(*args, "--agent"))["runs"]
+        self.assertEqual([r["exitCode"] for r in reports], [0, 0])
+        self.assertIn("overwrite", self.cli(*args, "--config:collision", fail=True))
+        self.assertFalse((self.root / "fixtures/shared.snob").exists())
+        self.write("fixtures/src/a.snex", "int test(int n) { return unknown_symbol; }\n")
+        out = self.cli(*args, "--config:partial", "-DVALUE=2", fail=True)
+        self.assertIn("Output: 1", out)
+        self.assertIn("1 passed, 1 failed", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
