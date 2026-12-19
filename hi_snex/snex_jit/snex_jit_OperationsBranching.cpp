@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 bool Operations::StatementBlock::isRealStatement(Statement* s)
@@ -70,50 +69,7 @@ void Operations::StatementBlock::process(BaseCompiler* compiler, BaseScope* scop
 		addDestructors(scope);
 	}
 
-	COMPILER_PASS(BaseCompiler::RegisterAllocation)
-	{
-		if (hasReturnType())
-		{
-			bool useReturnRegister = true;
 
-			if (isInlinedFunction)
-			{
-				int returnStatements = 0;
-
-				forEachRecursive([&](Ptr p)
-				{
-					if (auto rt = as<ReturnStatement>(p))
-					{
-						jassert(rt->findRoot() == as<ScopeStatementBase>(this));
-						returnStatements++;
-					}
-
-					return false;
-				}, IterationType::NoChildInlineFunctionBlocks);
-
-				jassert(returnStatements > 0);
-
-				useReturnRegister = returnStatements >= 2;
-			}
-
-			if (useReturnRegister)
-				allocateReturnRegister(compiler, bs);
-		}
-
-		reg = returnRegister;
-	}
-
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		if (isInlinedFunction && endLabel.isValid())
-		{
-			auto acg = CREATE_ASM_COMPILER(getType());
-			acg.cc.setInlineComment("end of inline function");
-			acg.cc.bind(endLabel);
-		}
-	}
-#endif
 }
 
 snex::jit::BaseScope* Operations::StatementBlock::createOrGetBlockScope(BaseScope* parent)
@@ -169,18 +125,6 @@ snex::jit::Operations::InlinedArgument* Operations::StatementBlock::findInlinedP
 	return nullptr;
 }
 
-void Operations::StatementBlock::addInlinedReturnJump(AsmJitX86Compiler& cc)
-{
-	jassert(isInlinedFunction);
-
-#if SNEX_ASMJIT_BACKEND
-	if (!endLabel.isValid())
-		endLabel = cc.newLabel();
-
-	cc.jmp(endLabel);
-#endif
-}
-
 Operations::Statement::Ptr Operations::StatementBlock::getThisExpression()
 {
 	Ptr expr;
@@ -211,10 +155,7 @@ Operations::Statement::Ptr Operations::StatementBlock::getThisExpression()
 
 void Operations::ReturnStatement::process(BaseCompiler* compiler, BaseScope* scope)
 {
-	if (compiler->getCurrentPass() != BaseCompiler::CodeGeneration)
-		processBaseWithChildren(compiler, scope);
-	else
-		processBaseWithoutChildren(compiler, scope);
+	processBaseWithChildren(compiler, scope);
 
 	COMPILER_PASS(BaseCompiler::TypeCheck)
 	{
@@ -239,94 +180,6 @@ void Operations::ReturnStatement::process(BaseCompiler* compiler, BaseScope* sco
 			throwError("Can't deduce return type.");
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		auto t = getTypeInfo().toPointerIfNativeRef();
-
-		auto asg = CREATE_ASM_COMPILER(t.getType());
-
-		AsmCodeGenerator::TemporaryRegister tmpReg(asg, scope, getTypeInfo());
-		bool useCopyReg = false;
-		
-		auto isNonReferenceReturn = !isVoid() && !getTypeInfo().isRef();
-		auto hasDestructors = getNumChildStatements() > 1;
-
-		if (isNonReferenceReturn && hasDestructors)
-		{
-			// process the return expression
-			getSubExpr(0)->process(compiler, scope);
-
-			// There are a few destructors around, which might alter the return
-			// value, so we need to copy the return value
-			asg.emitStore(tmpReg.tempReg, getSubRegister(0));
-			useCopyReg = true;
-
-			for (int i = 1; i < getNumChildStatements(); i++)
-			{
-				// Now we can execute the destructors...
-				getSubExpr(i)->process(compiler, scope);
-			}
-		}
-		else if (isVoid())
-		{
-			for (auto s : *this)
-				s->process(compiler, scope);
-		}
-		else
-		{
-			getSubExpr(0)->process(compiler, scope);
-		}
-
-		if (!isVoid())
-		{
-			if (auto sb = findInlinedRoot())
-			{
-				reg = getSubRegister(0);
-
-				// if it has a register, it means that there is branching going on...
-				if (sb->reg != nullptr)
-				{
-					asg.emitStore(sb->reg, reg);
-					reg->clearAfterReturn();
-					sb->addInlinedReturnJump(asg.cc);
-				}
-				else
-					sb->reg = reg;
-
-				if (reg != nullptr && reg->isActive())
-					jassert(reg->isValid());
-			}
-			else if (auto sl = findRoot())
-			{
-				reg = sl->getReturnRegister();
-
-				if (reg != nullptr && reg->isActive())
-					jassert(reg->isValid());
-			}
-
-			if (reg == nullptr)
-				throwError("Can't find return register");
-
-			if (reg->isActive())
-				jassert(reg->isValid());
-		}
-
-		if (findInlinedRoot() == nullptr)
-		{
-			auto sourceReg = isVoid() ? nullptr : getSubRegister(0);
-
-			if (useCopyReg)
-				sourceReg = tmpReg.tempReg;
-
-			asg.emitReturn(compiler, reg, sourceReg);
-		}
-		else
-		{
-			asg.writeDirtyGlobals(compiler);
-		}
-	}
-#endif
 }
 
 snex::jit::Operations::StatementBlock* Operations::ReturnStatement::findInlinedRoot() const
@@ -373,36 +226,20 @@ snex::jit::Operations::ScopeStatementBase* Operations::ReturnStatement::findRoot
 
 void Operations::TernaryOp::process(BaseCompiler* compiler, BaseScope* scope)
 {
-	// We need to have precise control over the code generation
-	// for the subexpressions to avoid execution of both branches
-	if (compiler->getCurrentPass() == BaseCompiler::CodeGeneration)
-		processBaseWithoutChildren(compiler, scope);
-	else
-		processBaseWithChildren(compiler, scope);
+	processBaseWithChildren(compiler, scope);
 
 	COMPILER_PASS(BaseCompiler::TypeCheck)
 	{
 		type = checkAndSetType(1, type);
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		auto asg = CREATE_ASM_COMPILER(getType());
-		reg = asg.emitTernaryOp(this, compiler, scope);
-		jassert(reg->isActive());
-	}
-#endif
 }
 
 void Operations::WhileLoop::process(BaseCompiler* compiler, BaseScope* scope)
 {
 	scope = getScopeToUse(scope);
 
-	if (compiler->getCurrentPass() == BaseCompiler::CodeGeneration)
-		Statement::processBaseWithoutChildren(compiler, scope);
-	else
-		Statement::processBaseWithChildren(compiler, scope);
+	Statement::processBaseWithChildren(compiler, scope);
 
 	COMPILER_PASS(BaseCompiler::TypeCheck)
 	{
@@ -417,114 +254,6 @@ void Operations::WhileLoop::process(BaseCompiler* compiler, BaseScope* scope)
 		}
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		preallocateVariableRegistersBeforeBranching(getLoopChildStatement(ChildStatementType::Body), compiler, scope);
-
-		if (auto li = getLoopChildStatement(ChildStatementType::Initialiser))
-			li->process(compiler, scope);
-
-		auto acg = CREATE_ASM_COMPILER(Types::ID::Integer);
-		auto safeCheck = scope->getGlobalScope()->isRuntimeErrorCheckEnabled();
-		auto cond = acg.cc.newLabel();
-		auto exit = acg.cc.newLabel();
-		continueTarget = acg.cc.newLabel();
-		auto why = acg.cc.newGpd();
-
-		if (safeCheck)
-			acg.cc.xor_(why, why);
-
-		acg.cc.nop();
-		acg.cc.bind(cond);
-
-		breakTarget = exit;
-
-		auto cp = getCompareCondition();
-
-		if (cp != nullptr)
-			cp->useAsmFlag = true;
-
-		getLoopChildStatement(ChildStatementType::Condition)->process(compiler, scope);
-		auto cReg = getSubRegister(0);
-
-		if (cp != nullptr)
-		{
-#define INT_COMPARE(token, command) if (cp->op == token) command(exit);
-
-			INT_COMPARE(JitTokens::greaterThan, acg.cc.jle);
-			INT_COMPARE(JitTokens::lessThan, acg.cc.jge);
-			INT_COMPARE(JitTokens::lessThanOrEqual, acg.cc.jg);
-			INT_COMPARE(JitTokens::greaterThanOrEqual, acg.cc.jl);
-			INT_COMPARE(JitTokens::equals, acg.cc.jne);
-			INT_COMPARE(JitTokens::notEquals, acg.cc.je);
-
-#undef INT_COMPARE
-
-			if (safeCheck)
-			{
-				acg.cc.inc(why);
-				acg.cc.cmp(why, 10000000);
-				auto okBranch = acg.cc.newLabel();
-				acg.cc.jb(okBranch);
-
-				auto errorMemReg = acg.cc.newGpq();
-				acg.cc.mov(errorMemReg, scope->getGlobalScope()->getRuntimeErrorFlag());
-				auto errorFlag = x86::ptr(errorMemReg).cloneResized(4);
-				acg.cc.mov(why, (int)RuntimeError::ErrorType::WhileLoop);
-				acg.cc.mov(errorFlag, why);
-				acg.cc.mov(why, (int)location.getLine());
-				acg.cc.mov(errorFlag.cloneAdjustedAndResized(4, 4), why);
-				acg.cc.mov(why, (int)location.getColNumber());
-				acg.cc.mov(errorFlag.cloneAdjustedAndResized(8, 4), why);
-				acg.cc.jmp(exit);
-				acg.cc.bind(okBranch);
-			}
-		}
-		else
-		{
-			acg.cc.setInlineComment("check condition");
-			acg.cc.cmp(INT_REG_R(cReg), 0);
-			acg.cc.je(exit);
-
-			if (safeCheck)
-			{
-				acg.cc.inc(why);
-				acg.cc.cmp(why, 10000000);
-				auto okBranch = acg.cc.newLabel();
-				acg.cc.jb(okBranch);
-
-				auto errorFlagReg = acg.cc.newGpq();
-				acg.cc.mov(errorFlagReg, scope->getGlobalScope()->getRuntimeErrorFlag());
-				auto errorFlag = x86::ptr(errorFlagReg).cloneResized(4);
-				acg.cc.mov(why, (int)RuntimeError::ErrorType::WhileLoop);
-				acg.cc.mov(errorFlag, why);
-				acg.cc.mov(why, (int)location.getLine());
-				acg.cc.mov(errorFlag.cloneAdjustedAndResized(4, 4), why);
-				acg.cc.mov(why, (int)location.getColNumber());
-				acg.cc.mov(errorFlag.cloneAdjustedAndResized(8, 4), why);
-				acg.cc.jmp(exit);
-				acg.cc.bind(okBranch);
-			}
-		}
-
-		getLoopChildStatement(ChildStatementType::Body)->process(compiler, scope);
-
-
-		if (auto pb = getLoopChildStatement(ChildStatementType::PostBodyOp))
-		{
-			acg.cc.bind(continueTarget);
-			pb->process(compiler, scope);
-		}
-		else
-		{
-			continueTarget = cond;
-		}
-		
-		acg.cc.jmp(cond);
-		acg.cc.bind(exit);
-	}
-#endif
 }
 
 snex::jit::Operations::Compare* Operations::WhileLoop::getCompareCondition()
@@ -596,8 +325,7 @@ void Operations::Loop::process(BaseCompiler* compiler, BaseScope* scope)
 {
 	processBaseWithoutChildren(compiler, scope);
 
-	if (compiler->getCurrentPass() != BaseCompiler::DataAllocation &&
-		compiler->getCurrentPass() != BaseCompiler::CodeGeneration)
+	if (compiler->getCurrentPass() != BaseCompiler::DataAllocation)
 	{
 		getTarget()->process(compiler, scope);
 		getLoopBlock()->process(compiler, scope);
@@ -649,12 +377,8 @@ void Operations::Loop::process(BaseCompiler* compiler, BaseScope* scope)
 				customBegin = fc->getSpecialFunction(FunctionClass::BeginIterator);
 				customSizeFunction = fc->getSpecialFunction(FunctionClass::SizeFunction);
 
-#if SNEX_ASMJIT_BACKEND
-				if (!customBegin.isResolved() || !customSizeFunction.isResolved())
-#else
 				// MIR and the interpreter provide built-in iterator implementations outside FunctionData.
 				if (!customBegin.id.isValid() || !customSizeFunction.id.isValid())
-#endif
 					throwError(st->toString() + " does not have iterator methods");
 
 
@@ -686,45 +410,6 @@ void Operations::Loop::process(BaseCompiler* compiler, BaseScope* scope)
 		evaluateIteratorLoad();
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		auto acg = CREATE_ASM_COMPILER(compiler->getRegisterType(iterator.typeInfo));
-
-		getTarget()->process(compiler, scope);
-
-		auto t = getTarget();
-
-		auto r = getTarget()->reg;
-
-		jassert(r != nullptr && r->getScope() != nullptr);
-
-		preallocateVariableRegistersBeforeBranching(getLoopBlock(), compiler, scope);
-
-		if (loopTargetType == Span)
-		{
-			auto le = new SpanLoopEmitter(compiler, iterator, getTarget()->reg, getLoopBlock(), loadIterator);
-			le->typePtr = getTarget()->getTypeInfo().getTypedComplexType<SpanType>();
-			loopEmitter = le;
-		}
-		else if (loopTargetType == Dyn)
-		{
-			auto le = new DynLoopEmitter(compiler, iterator, getTarget()->reg, getLoopBlock(), loadIterator);
-			le->typePtr = getTarget()->getTypeInfo().getTypedComplexType<DynType>();
-			loopEmitter = le;
-		}
-		else if (loopTargetType == CustomObject)
-		{
-			auto le = new CustomLoopEmitter(compiler, iterator, getTarget()->reg, getLoopBlock(), loadIterator);
-			le->beginFunction = customBegin;
-			le->sizeFunction = customSizeFunction;
-			loopEmitter = le;
-		}
-
-		if (loopEmitter != nullptr)
-			loopEmitter->emitLoop(acg, compiler, scope);
-	}
-#endif
 }
 
 bool Operations::Loop::evaluateIteratorLoad()
@@ -870,13 +555,6 @@ void Operations::ControlFlowStatement::process(BaseCompiler* compiler, BaseScope
 		}
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		auto acg = CREATE_ASM_COMPILER(Types::ID::Integer);
-		acg.emitLoopControlFlow(parentLoop, isBreak);
-	}
-#endif
 }
 
 snex::jit::Operations::ScopeStatementBase* Operations::ControlFlowStatement::findRoot() const
@@ -904,8 +582,7 @@ void Operations::IfStatement::process(BaseCompiler* compiler, BaseScope* scope)
 {
 	processBaseWithoutChildren(compiler, scope);
 
-	if (compiler->getCurrentPass() != BaseCompiler::CodeGeneration)
-		processAllChildren(compiler, scope);
+	processAllChildren(compiler, scope);
 
 	COMPILER_PASS(BaseCompiler::TypeCheck)
 	{
@@ -915,20 +592,6 @@ void Operations::IfStatement::process(BaseCompiler* compiler, BaseScope* scope)
 			throwError("Condition must be boolean expression");
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		auto acg = CREATE_ASM_COMPILER(Types::ID::Integer);
-
-		
-
-		auto cond = dynamic_cast<Expression*>(getCondition().get());
-		auto trueBranch = getTrueBranch();
-		auto falseBranch = getFalseBranch();
-
-		acg.emitBranch(TypeInfo(Types::ID::Void), cond, trueBranch.get(), falseBranch.get(), compiler, scope);
-	}
-#endif
 }
 
 }

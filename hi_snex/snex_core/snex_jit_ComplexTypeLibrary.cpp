@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 SpanType::SpanType(const TypeInfo& t, int size_, int alignment_) :
 	elementType(t),
@@ -49,32 +48,6 @@ SpanType::SpanType(const TypeInfo& t, int size_, int alignment_) :
 
 SpanType::~SpanType()
 {
-}
-
-bool SpanType::isSimdType(const TypeInfo& t)
-{
-#if SNEX_ENABLE_SIMD
-	if (auto st = t.getTypedIfComplexType<SpanType>())
-	{
-		return st->isSimd();
-	}
-#endif
-
-	return false;
-}
-
-bool SpanType::isSimd() const
-{
-#if SNEX_ENABLE_SIMD
-	if (getElementType() == Types::ID::Float && getNumElements() == 4)
-	{
-		jassert(hasAlias());
-		jassert(toString() == "float4");
-		return true;
-	}
-#endif
-
-	return false;
 }
 
 void SpanType::finaliseAlignment()
@@ -146,29 +119,17 @@ snex::jit::FunctionClass* SpanType::getFunctionClass()
 	NamespacedIdentifier sId("span");
 	auto st = new FunctionClass(sId);
 
-	auto byteSize = getElementSize();
 	int numElements = getNumElements();
 
 	auto& subscript = st->createSpecialFunction(FunctionClass::Subscript);
 	subscript.returnType = getElementType();
 	subscript.addArgs("index", TypeInfo(Types::ID::Dynamic));
-	subscript.inliner = new Inliner(subscript.id, [byteSize](InlineData* d_)
-	{
-		auto d = d_->toAsmInlineData();
-		ignoreUnused(d);
-		ASMJIT_ONLY(d->gen.emitSpanReference(d->target, d->object, d->args[0], byteSize));
-		return Result::ok();
-	}, {});
-
-	
 
 	{
-
-
 		auto sizeFunction = new FunctionData();
 		sizeFunction->id = NamespacedIdentifier("size");
 		sizeFunction->returnType = TypeInfo(Types::ID::Integer);
-		sizeFunction->inliner = new Inliner(sizeFunction->id, {}, [numElements](InlineData* d)
+		sizeFunction->inliner = Inliner::createHighLevelInliner(sizeFunction->id, [numElements](InlineData* d)
 		{
 			auto s = d->toSyntaxTreeData();
 			auto value = VariableStorage(Types::ID::Integer, numElements);
@@ -177,69 +138,6 @@ snex::jit::FunctionClass* SpanType::getFunctionClass()
 		});
 
 		st->addFunction(sizeFunction);
-	}
-
-	{
-		auto numElements = getNumElements();
-
-		auto isSimdableFunc = new FunctionData();
-		isSimdableFunc->id = st->getClassName().getChildId("isSimdable");
-		isSimdableFunc->returnType = TypeInfo(Types::ID::Integer);
-		isSimdableFunc->inliner = Inliner::createHighLevelInliner(isSimdableFunc->id, [numElements](InlineData* b)
-		{
-			auto d = b->toSyntaxTreeData();
-			auto isSimd = (int)(numElements % 4 == 0);
-
-			auto value = VariableStorage(Types::ID::Integer, isSimd);
-			d->target = new Operations::Immediate(d->expression->location, value);
-			return Result::ok();
-		});
-
-		st->addFunction(isSimdableFunc);
-	}
-
-	{
-		auto& toSimdFunction = st->createSpecialFunction(FunctionClass::ToSimdOp);
-
-		toSimdFunction.returnType = TypeInfo(Types::ID::Dynamic, false, true);
-
-#if SNEX_ASMJIT_BACKEND
-		toSimdFunction.inliner = Inliner::createAsmInliner(toSimdFunction.id, [](InlineData* b)
-		{
-			auto d = b->toAsmInlineData();
-
-			if (!d->gen.canVectorize())
-				return Result::fail("Vectorization is deactivated");
-
-			if (d->object->isMemoryLocation())
-				d->target->setCustomMemoryLocation(d->object->getAsMemoryLocation(), d->object->isGlobalMemory());
-			else
-				d->target->setCustomMemoryLocation(x86::qword_ptr(PTR_REG_R(d->object)), d->object->isGlobalMemory());
-
-			return Result::ok();
-		});
-
-
-		toSimdFunction.inliner->returnTypeFunction = [this](InlineData* d)
-		{
-			auto rt = dynamic_cast<ReturnTypeInlineData*>(d);
-
-			auto& handler = rt->object->currentCompiler->namespaceHandler;
-
-			auto float4Type = handler.getAliasType(NamespacedIdentifier("float4"));
-
-			if (getNumElements() % 4 != 0)
-				return Result::fail("Can't convert to SIMD");
-
-			int numSimdElements = getNumElements() / 4;
-
-			ComplexType::Ptr simdArrayType = new SpanType(float4Type, numSimdElements);
-			simdArrayType = handler.registerComplexTypeOrReturnExisting(simdArrayType);
-			rt->f.returnType = TypeInfo(simdArrayType, false, true);
-
-			return Result::ok();
-		};
-#endif
 	}
 
 	SET_SNEX_DOCS(st, span);
@@ -381,21 +279,6 @@ juce::Result SpanType::initialise(InitData d)
 			c.dataPointer = getPointerWithOffset(d.dataPointer, offset);
 
 
-			AssemblyMemory cm;
-
-			if (d.asmPtr != nullptr)
-			{
-#if SNEX_ASMJIT_BACKEND
-				cm = d.asmPtr->cloneWithOffset((int)offset);
-				c.asmPtr = &cm;
-#else
-				jassertfalse;
-				return Result::fail("MIR!!!");
-#endif
-			}
-			
-
-
 			c.initValues = d.initValues->createChildList(indexToUse);
 
 			c.callConstructor = d.callConstructor;
@@ -417,26 +300,19 @@ juce::Result SpanType::initialise(InitData d)
 		}
 		else
 		{
-			if (d.asmPtr == nullptr)
+			VariableStorage valueToUse;
+			auto ok = d.initValues->getValue(indexToUse, valueToUse);
+
+			if (!ok.wasOk())
+				return ok;
+
+			if (valueToUse.getType() != elementType.getType())
 			{
-				VariableStorage valueToUse;
-				auto ok = d.initValues->getValue(indexToUse, valueToUse);
-
-				if (!ok.wasOk())
-					return ok;
-
-				if (valueToUse.getType() != elementType.getType())
-				{
-					e << "type mismatch at index " + juce::String(i) << ": " << Types::Helpers::getTypeName(valueToUse.getType());
-					return Result::fail(e);
-				}
-
-				ComplexType::writeNativeMemberType(d.dataPointer, (int)getElementSize() * i, valueToUse);
+				e << "type mismatch at index " + juce::String(i) << ": " << Types::Helpers::getTypeName(valueToUse.getType());
+				return Result::fail(e);
 			}
-			else
-			{
-				ComplexType::writeNativeMemberTypeToAsmStack(d, indexToUse, (int)getElementSize() * i, (int)getElementSize());
-			}
+
+			ComplexType::writeNativeMemberType(d.dataPointer, (int)getElementSize() * i, valueToUse);
 			
 		}
 	}
@@ -621,197 +497,6 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 
 	assignFunction->returnType = TypeInfo(this);
 
-#if SNEX_ASMJIT_BACKEND
-	assignFunction->inliner = new Inliner(assignFunction->id, [](InlineData* d_)
-	{
-		auto setToZeroIfImmediate = [](int& vToChange, AssemblyRegister::Ptr& p, int limit)
-		{
-			if (p != nullptr)
-			{
-				if (p->isImmediate())
-				{
-					auto newSize = p->getImmediateIntValue();
-
-					if (isPositiveAndBelow(newSize, limit + 1))
-					{
-						vToChange = newSize;
-						p = nullptr;
-						return true;
-					}
-					else if (newSize == -1)
-					{
-						vToChange = limit;
-						p = nullptr;
-						return true;
-					}
-					else
-					{
-						vToChange = newSize;
-						p = nullptr;
-						return false;
-					}
-				}
-			}
-
-			return true;
-		};
-
-		auto d = d_->toAsmInlineData();
-		auto& cc = d->gen.cc;
-
-		auto value = d->args[0];
-		auto valueType = value->getTypeInfo();
-		auto isDyn = valueType.getTypedIfComplexType<DynType>() != nullptr;
-		auto thisObj = d->object;
-		
-		auto offset = 0;
-		auto fixSize = -1;
-		auto totalSize = -1;
-
-		auto sizeReg = d->args[1];
-		auto offsetReg = d->args[2];
-
-
-		if (auto st = valueType.getTypedIfComplexType<SpanType>())
-		{
-			fixSize = (int)st->getNumElements();
-			totalSize = fixSize;
-		}
-
-		if (sizeReg != nullptr && sizeReg->getType() != Types::ID::Integer)
-			return Result::fail("Can't use non-integer values as size argument to referTo()");
-		if (offsetReg != nullptr && offsetReg->getType() != Types::ID::Integer)
-			return Result::fail("Can't use non-integer values as offset argument to referTo()");
-
-
-		if (!isDyn)
-		{
-			if (!setToZeroIfImmediate(fixSize, sizeReg, totalSize))
-				return Result::fail("illegal size: " + String(fixSize));
-			if (!setToZeroIfImmediate(offset, offsetReg, totalSize - fixSize))
-				return Result::fail("illegal offset: " + String(offset));
-		}
-		else
-		{
-			setToZeroIfImmediate(fixSize, sizeReg, INT_MAX-1);
-			setToZeroIfImmediate(offset, offsetReg, INT_MAX-1);
-		}
-		
-		jassert(thisObj->getTypeInfo().getTypedComplexType<DynType>() != nullptr);
-		jassert(d->args.size() >= 1);
-		
-		value->loadMemoryIntoRegister(cc);
-		auto dynSourcePtr = x86::ptr(PTR_REG_R(value));
-		X86Mem ptr;
-
-		if (thisObj->isMemoryLocation())
-			ptr = thisObj->getAsMemoryLocation();
-		else
-			ptr = x86::ptr(PTR_REG_R(thisObj));
-
-		cc.mov(ptr.cloneAdjustedAndResized(0, 4), 0);
-
-		
-
-		if (sizeReg != nullptr)
-			cc.mov(ptr.cloneAdjustedAndResized(4, 4), INT_REG_R(sizeReg));
-		else if (fixSize >= 0)
-			cc.mov(ptr.cloneAdjustedAndResized(4, 4), fixSize);
-		else
-		{
-			jassert(isDyn);
-			auto tmp = cc.newGpd();
-			cc.mov(tmp, dynSourcePtr.cloneAdjustedAndResized(4, 4));
-			cc.mov(ptr.cloneAdjustedAndResized(4, 4), tmp);
-		}
-
-		if (isDyn)
-		{
-			auto tmp = cc.newGpq();
-			cc.mov(tmp, dynSourcePtr.cloneAdjustedAndResized(8, 8));
-			cc.mov(ptr.cloneAdjustedAndResized(8, 8), tmp);
-		}
-		else
-		{
-			cc.mov(ptr.cloneAdjustedAndResized(8, 8), PTR_REG_R(value));
-		}
-
-		if (offsetReg != nullptr)
-			cc.add( ptr.cloneAdjustedAndResized(8, 8), PTR_REG_R(offsetReg));
-		else if (offset != 0)
-			cc.add(ptr.cloneAdjustedAndResized(8, 8), offset * 4);
-
-		if (isDyn && d->gen.isRuntimeErrorCheckEnabled(d->object->getScope()))
-		{
-			auto testSize = sizeReg != nullptr || (fixSize >= 0);
-			auto testOffset = offsetReg != nullptr || (offset > 0);
-
-			auto checkReg = cc.newGpd();
-			auto limitReg = cc.newGpd();
-			auto error = cc.newLabel();
-			auto ok = cc.newLabel();
-			auto sourceSizePtr = dynSourcePtr.cloneAdjustedAndResized(4, 4);
-			auto destSizePtr = ptr.cloneAdjustedAndResized(4, 4);
-
-			if (testSize)
-			{
-				cc.mov(checkReg, destSizePtr);
-				cc.mov(limitReg, sourceSizePtr);
-				cc.cmp(checkReg, limitReg);
-				cc.mov(checkReg, (int)RuntimeError::ErrorType::DynReferIllegalSize);
-				cc.ja(error);
-			}
-
-			if (testOffset)
-			{
-				cc.mov(checkReg, sourceSizePtr);
-				cc.sub(checkReg, destSizePtr);
-
-				if (offset > 0)
-					cc.sub(checkReg, offset);
-				else
-					cc.sub(checkReg, INT_REG_R(offsetReg));
-
-				cc.cmp(checkReg, 0);
-				cc.mov(checkReg, (int)RuntimeError::ErrorType::DynReferIllegalOffset);
-				cc.js(error);
-			}
-
-			cc.jmp(ok);
-
-			cc.bind(error);
-			auto flag = d->object->getScope()->getGlobalScope()->getRuntimeErrorFlag();
-
-			cc.mov(limitReg.r64(), flag);
-
-			auto ptr = x86::ptr(limitReg.r64()).cloneResized(4);
-
-			auto loc = d->gen.location.getXYPosition();
-
-			cc.mov(ptr, checkReg);
-			cc.mov(ptr.cloneAdjusted(4), loc.x);
-			cc.mov(ptr.cloneAdjusted(8), loc.y);
-
-			if(sizeReg != nullptr)
-				cc.mov(ptr.cloneAdjusted(12), INT_REG_R(sizeReg));
-			else
-				cc.mov(ptr.cloneAdjusted(12), fixSize);
-
-			if(offsetReg != nullptr)
-				cc.mov(ptr.cloneAdjusted(16), INT_REG_R(offsetReg));
-			else
-				cc.mov(ptr.cloneAdjusted(16), offset);
-			
-
-			cc.bind(ok);
-		}
-
-		d->target = d->object;
-
-		return Result::ok();
-		
-	}, {});
-#endif
 
 	dynOperators->addFunction(assignFunction);
 
@@ -821,132 +506,8 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 		sizeFunction->id = dynOperators->getClassName().getChildId("size");
 		sizeFunction->returnType = TypeInfo(Types::ID::Integer);
 
-#if SNEX_ASMJIT_BACKEND
-		sizeFunction->inliner = new Inliner(sizeFunction->id, [](InlineData* d_)
-		{
-			auto d = d_->toAsmInlineData();
-			auto& cc = d->gen.cc;
-			jassert(d->target->getType() == Types::ID::Integer);
-			jassert(d->object->getTypeInfo().getTypedComplexType<DynType>() != nullptr);
-
-			auto thisObj = d->object;
-
-			d->target->createRegister(cc);
-
-			X86Mem ptr;
-
-			if (d->object->isMemoryLocation())
-				ptr = d->object->getAsMemoryLocation().cloneAdjustedAndResized(4, 4);
-			else
-				ptr = x86::ptr(PTR_REG_R(d->object)).cloneAdjustedAndResized(4, 4);
-
-			cc.mov(INT_REG_W(d->target), ptr);
-
-			return Result::ok();
-		}, {});
-#endif
 
 		dynOperators->addFunction(sizeFunction);
-	}
-
-
-	{
-#if SNEX_ASMJIT_BACKEND
-		auto& toSimdFunction = dynOperators->createSpecialFunction(FunctionClass::ToSimdOp);
-
-		toSimdFunction.inliner = Inliner::createAsmInliner(toSimdFunction.id, [this](InlineData* b)
-		{
-			auto d = b->toAsmInlineData();
-
-			if (!d->gen.canVectorize())
-				return Result::fail("Vectorization is deactivated");
-
-			auto& cc = d->gen.cc;
-
-			auto mem = cc.newStack((uint32_t)getRequiredByteSize(), (uint32_t)getRequiredAlignment());
-
-			auto dataReg = cc.newGpq();
-			auto sizeReg = cc.newGpd();
-
-			if (d->object->isMemoryLocation())
-				cc.lea(dataReg, d->object->getAsMemoryLocation());
-			else
-				cc.mov(dataReg, PTR_REG_R(d->object));
-
-			cc.mov(sizeReg, x86::ptr(dataReg).cloneAdjustedAndResized(4, 4));
-			cc.sar(sizeReg, 2);
-			cc.mov(mem.cloneAdjustedAndResized(4, 4), sizeReg);
-			cc.mov(dataReg, x86::ptr(dataReg).cloneAdjustedAndResized(8, 8));
-			cc.mov(mem.cloneAdjustedAndResized(8, 8), dataReg);
-
-			d->target->setCustomMemoryLocation(mem, false);
-
-			return Result::ok();
-		});
-
-
-		toSimdFunction.inliner->returnTypeFunction = [](InlineData* d)
-		{
-			auto rt = dynamic_cast<ReturnTypeInlineData*>(d);
-
-			auto& handler = rt->object->currentCompiler->namespaceHandler;
-			auto float4Type = handler.getAliasType(NamespacedIdentifier("float4"));
-			ComplexType::Ptr dynType = new DynType(float4Type.withModifiers(false, false, false));
-			dynType = handler.registerComplexTypeOrReturnExisting(dynType);
-			rt->f.returnType = TypeInfo(dynType, false, true);
-			
-			return Result::ok();
-		};
-#endif
-	}
-
-	{
-		
-
-		auto isSimdableFunc = new FunctionData();
-		isSimdableFunc->id = dynOperators->getClassName().getChildId("isSimdable");
-		isSimdableFunc->returnType = TypeInfo(Types::ID::Integer);
-
-#if SNEX_ASMJIT_BACKEND
-		isSimdableFunc->inliner = Inliner::createAsmInliner(isSimdableFunc->id, [](InlineData* b)
-		{
-			auto d = b->toAsmInlineData();
-
-			auto& cc = d->gen.cc;
-			
-			d->target->createRegister(cc);
-
-			auto sizeReg = cc.newGpd();
-			auto dataReg = cc.newGpq();
-			
-			auto target = INT_REG_W(d->target);
-
-			if (d->object->isMemoryLocation())
-			{
-				cc.mov(sizeReg, d->object->getAsMemoryLocation().cloneAdjustedAndResized(4, 4));
-				cc.mov(dataReg, d->object->getAsMemoryLocation().cloneAdjustedAndResized(8, 8));
-			}
-			else
-			{
-				cc.mov(sizeReg, x86::ptr(PTR_REG_R(d->object)).cloneAdjustedAndResized(4, 4));
-				cc.mov(dataReg, x86::ptr(PTR_REG_R(d->object)).cloneAdjustedAndResized(8, 8));
-			}
-
-			auto dTarget = cc.newGpd();
-			cc.xor_(dTarget, dTarget);
-			cc.test(dataReg.r8(), 15);
-			cc.sete(dTarget.r8());
-
-			cc.xor_(target, target);
-			cc.test(sizeReg.r8(), 3);
-			cc.sete(target.r8());
-			cc.and_(target, dTarget);
-
-			return Result::ok();
-		});
-#endif
-
-		dynOperators->addFunction(isSimdableFunc);
 	}
 
 	{
@@ -957,114 +518,6 @@ snex::jit::FunctionClass* DynType::getFunctionClass()
 
 		auto t = elementType;
 
-#if SNEX_ASMJIT_BACKEND
-		subscriptFunction.inliner = Inliner::createAsmInliner(subscriptFunction.id, [t](InlineData* b)
-		{
-			auto d = b->toAsmInlineData();
-			auto& cc = d->gen.cc;
-
-			auto target = d->target;
-			auto dynReg = d->args[0];
-			auto index = d->args[1];
-			auto limit = cc.newGpd();
-
-			
-
-			jassert(dynReg->getTypeInfo().getTypedComplexType<DynType>() != nullptr);
-			jassert(target->getTypeInfo() == t);
-
-			auto gs = d->target->getScope()->getGlobalScope();
-			auto safeCheck = gs->isRuntimeErrorCheckEnabled();
-
-			auto okBranch = cc.newLabel();
-			auto errorBranch = cc.newLabel();
-
-			// Skip safe checks for index objects...
-			//safeCheck &= (index->getTypeInfo().getTypedIfComplexType<IndexBase>() == nullptr);
-
-			if (safeCheck)
-			{
-				X86Mem p;
-
-				dynReg->loadMemoryIntoRegister(cc);
-
-				p = x86::ptr(PTR_REG_R(dynReg)).cloneAdjustedAndResized(4, 4);
-
-				cc.setInlineComment("Bound check for dyn");
-				cc.mov(limit, p);
-				
-				if (index->isMemoryLocation())
-				{
-					if (IS_IMM(index))
-						cc.cmp(limit, (int64_t)INT_IMM(index));
-					else
-						cc.cmp(limit, INT_MEM(index));
-				}
-				else
-					cc.cmp(limit, INT_REG_R(index));
-
-				cc.jg(okBranch);
-
-
-				auto flagReg = cc.newGpd();
-
-				auto errorMemReg = cc.newGpq();
-				cc.mov(errorMemReg, gs->getRuntimeErrorFlag());
-
-				auto errorFlag = x86::ptr(errorMemReg).cloneResized(4);
-
-				cc.mov(flagReg, (int)RuntimeError::ErrorType::DynAccessOutOfBounds);
-
-				cc.mov(errorFlag, flagReg);
-
-				auto& l = d->gen.location;
-
-				cc.mov(flagReg, (int)l.getLine());
-				cc.mov(errorFlag.cloneAdjustedAndResized(4, 4), flagReg);
-				cc.mov(flagReg, (int)l.getColNumber());
-				cc.mov(errorFlag.cloneAdjustedAndResized(8, 4), flagReg);
-				
-				if(index->isImmediate())
-					cc.mov(flagReg, (int64_t)INT_IMM(index));
-				else if (index->isMemoryLocation())
-					cc.mov(flagReg, INT_MEM(index));
-				else
-					cc.mov(flagReg, INT_REG_R(index));
-				
-				cc.mov(errorFlag.cloneAdjustedAndResized(12, 4), flagReg);
-				cc.mov(errorFlag.cloneAdjustedAndResized(16, 4), limit);
-
-				cc.jmp(errorBranch);
-				cc.bind(okBranch);
-			}
-
-			auto endLabel = cc.newLabel();
-
-			cc.setInlineComment("dyn_ref");
-			d->gen.emitSpanReference(target, dynReg, index, t.getRequiredByteSize());
-			
-
-			if (safeCheck)
-			{
-				auto memReg = cc.newGpq();
-				
-				cc.lea(memReg, target->getMemoryLocationForReference());
-
-				target->setCustomMemoryLocation(x86::ptr(memReg).cloneResized((uint32_t)t.getRequiredByteSize()), target->isGlobalMemory());
-				
-				cc.jmp(endLabel);
-				cc.bind(errorBranch);
-				auto nirvana = cc.newStack((uint32_t)t.getRequiredByteSize(), (uint32_t)t.getRequiredAlignment());
-				
-				cc.lea(memReg, nirvana);
-
-				cc.bind(endLabel);
-				cc.nop();
-			}
-				
-			return Result::ok();
-		});
-#endif
 	}
 
 
@@ -1086,9 +539,6 @@ juce::Result DynType::initialise(InitData d)
 {
 	if (ownsStorage())
 	{
-		if (d.asmPtr != nullptr)
-			return Result::fail("Heap storage cannot be constructed on the stack");
-
 		if (d.callConstructor)
 			new (d.dataPointer) Types::HeapStorage();
 		else
@@ -1097,36 +547,18 @@ juce::Result DynType::initialise(InitData d)
 		return Result::ok();
 	}
 
-	if (d.asmPtr == nullptr)
-	{
-		VariableStorage ptr;
-		d.initValues->getValue(0, ptr);
+	VariableStorage ptr;
+	d.initValues->getValue(0, ptr);
 
-		jassert(ptr.getType() == Types::ID::Pointer);
-		
-		VariableStorage s;
-		d.initValues->getValue(1, s);
+	jassert(ptr.getType() == Types::ID::Pointer);
+	
+	VariableStorage s;
+	d.initValues->getValue(1, s);
 
-		memset(d.dataPointer, 0, 4);
+	memset(d.dataPointer, 0, 4);
 
-		ComplexType::writeNativeMemberType(d.dataPointer, 4, s);
-		ComplexType::writeNativeMemberType(d.dataPointer, 8, ptr);
-	}
-	else
-	{
-		auto source = dynamic_cast<Operations::Expression*>(d.initValues->getExpression(0));
-
-		jassert(source != nullptr);
-		jassert(source->getTypeInfo().getTypedIfComplexType<SpanType>() != nullptr);
-		jassert(d.initValues->size() == 1);
-
-		auto numElements = source->getTypeInfo().getTypedComplexType<SpanType>()->getNumElements();
-
-		d.initValues->addImmediateValue(numElements);
-
-		ComplexType::writeNativeMemberTypeToAsmStack(d, 1, 4, 4);
-		ComplexType::writeNativeMemberTypeToAsmStack(d, 0, 8, 8);
-	}
+	ComplexType::writeNativeMemberType(d.dataPointer, 4, s);
+	ComplexType::writeNativeMemberType(d.dataPointer, 8, ptr);
 
 	return Result::ok();
 }
@@ -1273,19 +705,7 @@ juce::Result StructType::initialise(InitData d)
 				c.initValues = d.initValues->createChildList(index);
 				c.callConstructor = d.callConstructor && memberHasConstructor;
 
-				AssemblyMemory cm;
-
-				if (d.asmPtr == nullptr)
-					c.dataPointer = getMemberPointer(m, d.dataPointer);
-				else
-				{
-#if SNEX_ASMJIT_BACKEND
-					cm = d.asmPtr->cloneWithOffset((int)(m->offset + m->padding));
-					c.asmPtr = &cm;
-#else
-					jassertfalse;
-#endif
-				}
+				c.dataPointer = getMemberPointer(m, d.dataPointer);
 
 				auto ok = m->typeInfo.getComplexType()->initialise(c);
 
@@ -1299,25 +719,15 @@ juce::Result StructType::initialise(InitData d)
 			}
 			else if(!d.callConstructor) // don't write native members when there's a constructor...
 			{
-				if (d.asmPtr == nullptr)
-				{
-					auto mPtr = getMemberPointer(m, d.dataPointer);
+				auto mPtr = getMemberPointer(m, d.dataPointer);
 
-					VariableStorage childValue;
-					d.initValues->getValue(index, childValue);
+				VariableStorage childValue;
+				d.initValues->getValue(index, childValue);
 
-					if (m->typeInfo.getType() != childValue.getType())
-						return Result::fail("type mismatch at index " + juce::String(index));
+				if (m->typeInfo.getType() != childValue.getType())
+					return Result::fail("type mismatch at index " + juce::String(index));
 
-					ComplexType::writeNativeMemberType(mPtr, 0, childValue);
-				}
-				else
-				{
-					auto offset = m->offset + m->padding;
-					auto size = m->typeInfo.getRequiredByteSize();
-
-					ComplexType::writeNativeMemberTypeToAsmStack(d, index, (int)offset, (int)size);
-				}
+				ComplexType::writeNativeMemberType(mPtr, 0, childValue);
 			}
 		}
 
@@ -2133,7 +1543,7 @@ void StructType::finaliseAlignment()
 
 				
 
-				if (f.canBeInlined(true))
+				if (f.canBeInlined())
 				{
 					SyntaxTreeInlineData sd(call, {}, f);
 					sd.object = call->getObjectExpression();

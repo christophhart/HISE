@@ -7,21 +7,6 @@ inline auto size()
 		.withReturnType("int", "The template argument `NumElements`, not the size in bytes.");
 }
 
-inline auto isSimdable()
-{
-	return Method("isSimdable")
-		.withDescription("Check whether the length fits whole groups of four. This does not check the element type.")
-		.withReturnType("int", "1 if `NumElements` is divisible by four, otherwise 0.");
-}
-
-inline auto toSimd()
-{
-	return Method("toSimd")
-		.withDescription("Process four floats at a time without copying. Use a `float` span whose length is "
-			"divisible by four and a backend that supports vectorisation.")
-		.withReturnType("auto&", "The same storage as a span of `NumElements / 4` vectors of type `float4`.");
-}
-
 inline auto create()
 {
 	return Class("span")
@@ -41,9 +26,7 @@ inline auto create()
 					previous[ch] = input;
 				}
 			})cpp")
-		.withMethod(size())
-		.withMethod(isSimdable())
-		.withMethod(toSimd());
+		.withMethod(size());
 }
 } // namespace snex::docs::span
 
@@ -67,21 +50,6 @@ inline auto size()
 		.withReturnType("int", "Number of elements visible through this view.");
 }
 
-inline auto isSimdable()
-{
-	return Method("isSimdable")
-		.withDescription("Check the view itself, since a slice can start at an unaligned address.")
-		.withReturnType("int", "1 for a 16-byte aligned start and a length divisible by four, otherwise 0.");
-}
-
-inline auto toSimd()
-{
-	return Method("toSimd")
-		.withDescription("Group a float view into vectors without copying. Check `isSimdable()` first.")
-		.withReturnType("auto&", "A `dyn<float4>` view of the same samples.")
-		.withAvailability("Only available with the AsmJit backend and vectorisation enabled.");
-}
-
 inline auto create()
 {
 	return Class("dyn")
@@ -101,9 +69,7 @@ inline auto create()
 					sample = 0.0f;
 			})cpp")
 		.withMethod(referTo())
-		.withMethod(size())
-		.withMethod(isSimdable())
-		.withMethod(toSimd());
+		.withMethod(size());
 }
 } // namespace snex::docs::dyn
 

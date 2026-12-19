@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 TemplateClassBuilder::TemplateClassBuilder(Compiler& compiler, const NamespacedIdentifier& id_) :
 	id(id_),
@@ -218,16 +217,7 @@ snex::jit::TemplateClassBuilder::StatementPtr TemplateClassBuilder::Helpers::cre
 
 snex::jit::StructType* TemplateClassBuilder::Helpers::getStructTypeFromInlineData(InlineData* b)
 {
-	if (b->isHighlevel())
-	{
-		auto d = b->toSyntaxTreeData();
-		return d->object->getTypeInfo().getTypedComplexType<StructType>();
-	}
-	else
-	{
-		auto d = b->toAsmInlineData();
-		return d->object->getTypeInfo().getTypedComplexType<StructType>();
-	}
+	return b->toSyntaxTreeData()->object->getTypeInfo().getTypedComplexType<StructType>();
 }
 
 int TemplateClassBuilder::Helpers::getTemplateConstant(StructType* st, int index, Result& r)

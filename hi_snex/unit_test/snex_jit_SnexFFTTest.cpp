@@ -800,7 +800,7 @@ void SnexFFTTest::testSnexFFTExamples()
 		void (*render)(Types::ProcessDataDyn*) = nullptr;
 		float (*readLevel)() = nullptr;
 		Types::PrepareSpecs specs { 48000.0, 257, 1 };
-#if HISE_MINIMAL_SNEX_RUNTIME && SNEX_MIR_BACKEND
+#if HISE_MINIMAL_SNEX_RUNTIME
 		mir_runtime::PortableMirRuntime runtime;
 		// Portable export requires audited MIR even when the comparison backend is the interpreter.
 		{
@@ -913,7 +913,7 @@ void SnexFFTTest::testSnexFFTExamples()
  */
 void SnexFFTTest::testPortableFFTLifetime()
 {
-#if HISE_MINIMAL_SNEX_RUNTIME && SNEX_MIR_BACKEND
+#if HISE_MINIMAL_SNEX_RUNTIME
 	if (!shouldRunTest("snex-fft-portable-lifetime"))
 		return;
 
@@ -973,20 +973,14 @@ void SnexFFTTest::testPortableFFTLifetime()
 
 	PortableMirArtifact::Metadata metadata;
 	juce::MemoryBlock payload, bad;
-	mir::LoweringInput input;
 	expect(PortableMirArtifact::read(bytes, metadata, payload).wasOk());
-	expect(PortableAst::decodeLoweringInput(payload, input).wasOk());
-	for (auto layout : input.dataLayouts)
-		if (layout["ID"].toString() == "Pair")
-			for (auto member : layout)
-				if (member["ID"].toString() == "b")
-					for (auto field : member.getChildWithName("DataLayout"))
-						if (field["ID"].toString() == "engine")
-							field.setProperty("size", 1, nullptr);
-	expect(PortableAst::encodeLoweringInput(input, payload).wasOk());
+	// Force rejection after constructing the replacement FFT objects against the local layout.
+	for (auto& f : metadata.functions)
+		if (f.id == "check")
+			f.abiSignature = "double()";
 	expect(PortableMirArtifact::write(metadata, payload, bad).wasOk());
 	result = runtime.load(bad, 1);
-	expect(result.getErrorMessage().contains("Incompatible portable FFT engine layout"), result.getErrorMessage());
+	expect(result.getErrorMessage().contains("changed SNOB function: check"), result.getErrorMessage());
 	if (result.wasOk())
 		return;
 	expectEquals(check(), prepared);

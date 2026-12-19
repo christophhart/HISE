@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 
@@ -49,10 +48,7 @@ Operations::Assignment::Assignment(Location l, Expression::Ptr target, TokenType
 
 void Operations::Assignment::process(BaseCompiler* compiler, BaseScope* scope)
 {
-	/** Assignments might use the target register OR have the same symbol from another scope
-		so we need to customize the execution order in these passes... */
-	if (compiler->getCurrentPass() == BaseCompiler::CodeGeneration ||
-		compiler->getCurrentPass() == BaseCompiler::DataAllocation)
+	if (compiler->getCurrentPass() == BaseCompiler::DataAllocation)
 		processBaseWithoutChildren(compiler, scope);
 	else
 		processBaseWithChildren(compiler, scope);
@@ -175,106 +171,20 @@ void Operations::Assignment::process(BaseCompiler* compiler, BaseScope* scope)
 			setTypeForChild(1, assignedType);
 		}
 
-		auto targetIsSimd = SpanType::isSimdType(getSubExpr(1)->getTypeInfo());
+		List l;
+		l.add(getSubExpr(0));
 
-		if (targetIsSimd)
-		{
-			auto valueIsSimd = SpanType::isSimdType(getSubExpr(0)->getTypeInfo());
+		if ((!isFirstAssignment || !targetType.isRef()) && assignedType.containsOpaqueStorage()
+		    && (targetType.isDynamic() || (targetType.isComplexType()
+		        && targetType.getComplexType() == assignedType.getComplexType())))
+			location.throwError("Cannot copy-assign an object containing native storage. Use a reference instead");
 
-			if (!valueIsSimd)
-				setTypeForChild(0, TypeInfo(Types::ID::Float));
-		}
-		else
-		{
-			List l;
-			l.add(getSubExpr(0));
-
-			if ((!isFirstAssignment || !targetType.isRef()) && assignedType.containsOpaqueStorage()
-			    && (targetType.isDynamic() || (targetType.isComplexType()
-			        && targetType.getComplexType() == assignedType.getComplexType())))
-				location.throwError("Cannot copy-assign an object containing native storage. Use a reference instead");
-
-			if (replaceIfOverloaded(getSubExpr(1), l, FunctionClass::AssignOverload))
-				return;
-
-			checkAndSetType(0, getSubExpr(1)->getTypeInfo());
-		}
-	}
-
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		getSubExpr(0)->process(compiler, scope);
-		getSubExpr(1)->process(compiler, scope);
-
-		auto targetExpression = getSubExpr(1);
-		auto valueExpression = getSubExpr(0);
-
-		auto targetType = getTargetType();
-
-		ignoreUnused(targetType);
-
-		auto value = getSubRegister(0);
-		auto tReg = getSubRegister(1);
-
-		if (value->isSameRegisterSource(tReg))
-		{
-			// this prevents loading a nil value...
+		if (replaceIfOverloaded(getSubExpr(1), l, FunctionClass::AssignOverload))
 			return;
-		}
 
-		auto acg = CREATE_ASM_COMPILER(tReg->getType());
-
-        auto targetIsFunction = as<FunctionCall>(getSubExpr(1));
-        
-		if (overloadedAssignOperator.isResolved())
-		{
-			AssemblyRegister::List l;
-			l.add(tReg);
-			l.add(value);
-
-			auto r = acg.emitFunctionCall(tReg, overloadedAssignOperator, tReg, l);
-
-			if (!r.wasOk())
-				location.throwError(r.getErrorMessage());
-		}
-
-		else if (auto dt = getSubExpr(1)->getTypeInfo().getTypedIfComplexType<DynType>())
-		{
-			acg.emitStackInitialisation(tReg, dt, value, nullptr);
-		}
-        else if(targetIsFunction)
-        {
-            acg.writeRegisterToMemory(tReg, value);
-        }
-		else if (getTargetType() == TargetType::Reference && isFirstAssignment)
-		{
-            tReg->setReferToReg(value);
-		}
-		else
-		{
-			if (assignmentType == JitTokens::assign_)
-			{
-				if (tReg->getTypeInfo().isComplexType())
-				{
-					acg.emitStackInitialisation(tReg, tReg->getTypeInfo().getComplexType(), value, nullptr);
-				}
-				else
-				{
-					if (tReg != value)
-					{
-						if (tReg->isGlobalMemory() || tReg->hasCustomMemoryLocation())
-							tReg->setWriteBackToMemory(true);
-
-						acg.emitStore(tReg, value);
-					}
-				}
-			}
-			else
-				acg.emitBinaryOp(assignmentType, tReg, value);
-		}
+		checkAndSetType(0, getSubExpr(1)->getTypeInfo());
 	}
-#endif
+
 }
 
 void Operations::Assignment::initClassMembers(BaseCompiler* compiler, BaseScope* scope)
@@ -371,59 +281,11 @@ void Operations::Cast::process(BaseCompiler* compiler, BaseScope* scope)
 
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		auto sourceType = getSubExpr(0)->getTypeInfo();
-
-		if (sourceType.isComplexType())
-		{
-			if (compiler->getRegisterType(sourceType) == getType())
-			{
-				reg = getSubRegister(0);
-				return;
-			}
-
-			FunctionClass::Ptr fc = sourceType.getComplexType()->getFunctionClass();
-			complexCastFunction = fc->getSpecialFunction(FunctionClass::NativeTypeCast, targetType, {});
-		}
-
-		auto asg = CREATE_ASM_COMPILER(getType());
-		reg = compiler->getRegFromPool(scope, getTypeInfo());
-
-		if (complexCastFunction.isResolved())
-		{
-			AssemblyRegister::List l;
-			auto r = asg.emitFunctionCall(reg, complexCastFunction, getSubRegister(0), l);
-
-			if (!r.wasOk())
-			{
-				location.throwError(r.getErrorMessage());
-			}
-		}
-		else
-		{
-			if (getSubRegister(0) == nullptr)
-				location.throwError("Source register not found");
-
-			auto sourceType = getSubExpr(0)->getType();
-			
-			
-			asg.emitCast(reg, getSubRegister(0), sourceType);
-		}
-	}
-#endif
 }
 
 void Operations::BinaryOp::process(BaseCompiler* compiler, BaseScope* scope)
 {
-	// Defer evaluation of the children for operators with short circuiting...
-	bool processChildren = !(isLogicOp() && (compiler->getCurrentPass() == BaseCompiler::CodeGeneration));
-
-	if (processChildren)
-		processBaseWithChildren(compiler, scope);
-	else
-		processBaseWithoutChildren(compiler, scope);
+	processBaseWithChildren(compiler, scope);
 
 	if (isLogicOp() && getSubExpr(0)->isConstExpr())
 	{
@@ -458,430 +320,8 @@ void Operations::BinaryOp::process(BaseCompiler* compiler, BaseScope* scope)
 		checkAndSetType(0, {});
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		auto asg = CREATE_ASM_COMPILER(getType());
-
-		if (isLogicOp())
-		{
-			asg.emitLogicOp(this);
-		}
-		else
-		{
-			auto l = getSubRegister(0);
-
-			if (reg == nullptr)
-			{
-				reg = compiler->getRegFromPool(scope, getTypeInfo());
-
-			}
-
-			asg.emitStore(reg, getSubRegister(0));
-
-			auto le = getSubExpr(0);
-			auto re = getSubExpr(1);
-
-			auto r = getSubRegister(1);
-
-			if (r == nullptr)
-				getSubExpr(1)->throwError("Can't find register for right operand");
-
-			asg.emitBinaryOp(op, reg, r);
-
-			VariableReference::reuseAllLastReferences(getChildStatement(0));
-			VariableReference::reuseAllLastReferences(getChildStatement(1));
-		}
-	}
-#endif
 }
 
-#if SNEX_ASMJIT_BACKEND
-struct Operations::VectorOp::SerialisedVectorOp : public ReferenceCountedObject
-{
-	enum class Type
-	{
-		ImmediateScalar,
-		ScalarVariable,
-		VectorVariable,
-		VectorOpType,
-		VectorFunction,
-		TargetVector,
-		Simd4Value,
-		Simd4Op,
-		Simd4Target,
-		numReaderTypes
-	};
-
-	using Ptr = ReferenceCountedObjectPtr<SerialisedVectorOp>;
-	using List = ReferenceCountedArray<SerialisedVectorOp>;
-
-	SerialisedVectorOp(Statement::Ptr s, x86::Compiler& cc)
-	{
-		auto fc = as<FunctionCall>(s);
-		String id = fc != nullptr ? fc->function.id.getIdentifier().toString() : "";
-
-		if (getFunctionSignatureId(id, false) != 0)
-		{
-			readerType = Type::VectorFunction;
-			opType = id.getCharPointer();
-			dbgString << "func " << fc->function.getSignature();
-
-            if (String(opType) == "abs")
-            {
-                auto cv = Data128::fromU32(0x7fffffff);
-                immConst = cc.newConst(ConstPoolScope::kGlobal, cv.getData(), cv.size());
-            }
-				
-		}
-		
-		if (s->getType() == Types::ID::Float)
-		{
-			if (s->isConstExpr())
-			{
-				readerType = Type::ImmediateScalar;
-				auto immValue = s->getConstExprValue().toFloat();
-				dbgString << "imm " << String(immValue);
-
-                auto cv = Data128::fromF32(immValue);
-                
-                immConst = cc.newConst(ConstPoolScope::kGlobal, cv.getData(), cv.size());
-			}
-			else
-			{
-				readerType = Type::ScalarVariable;
-
-				dbgString << "scalar " << s->toString(Statement::TextFormat::SyntaxTree);
-
-				s->reg->loadMemoryIntoRegister(cc);
-				dataReg = s->reg->getRegisterForReadOp().as<X86Xmm>();
-				cc.shufps(dataReg, dataReg, 0);
-
-				jassert(s->reg->isActive());
-			}
-		}
-		else
-		{
-			auto sType = s->getTypeInfo();
-			auto isSimd4 = SpanType::isSimdType(sType);
-
-			// Must be a span or dyn
-			jassert(sType.getTypedIfComplexType<ArrayTypeBase>() != nullptr);
-
-			if (auto vop = as<VectorOp>(s))
-			{
-				opType = vop->opType;
-
-				if (isSimd4)
-				{
-					readerType = vop->isChildOp ? Type::Simd4Op : Type::Simd4Target;
-					dbgString << "f4op " << opType;
-
-					addressReg = cc.newInt64();
-					cc.mov(addressReg, 3);
-
-				}
-				else
-				{
-					readerType = vop->isChildOp ? Type::VectorOpType : Type::TargetVector;
-					dbgString << "vop " << opType;
-				}
-			}
-			else
-			{
-				if (isSimd4)
-				{
-					readerType = Type::Simd4Value;
-					s->reg->loadMemoryIntoRegister(cc);
-					dataReg = s->reg->getRegisterForReadOp().as<x86::Xmm>();
-					dbgString << "float4 " << s->toString(Statement::TextFormat::CppCode);
-					return;
-				}
-				else
-				{
-					readerType = Type::VectorVariable;
-					dbgString << "vec " << s->toString(Statement::TextFormat::CppCode);
-				}
-			}
-
-			if (isSimd4)
-			{
-				addressReg = cc.newGpq();
-
-				auto reg = getRegPtr(s);
-
-				jassert(reg->hasCustomMemoryLocation() || reg->isGlobalMemory());
-
-				cc.lea(addressReg, reg->getMemoryLocationForReference());
-			}
-			else
-			{
-				cc.setInlineComment("Set Address");
-				addressReg = cc.newGpq();
-
-				X86Mem fatPointerAddress;
-
-				auto reg = getRegPtr(s);
-
-				if (reg->hasCustomMemoryLocation() || reg->isMemoryLocation())
-					fatPointerAddress = reg->getMemoryLocationForReference();
-				else
-					fatPointerAddress = x86::ptr(PTR_REG_R(reg));
-
-
-				if (auto spanType = sType.getTypedIfComplexType<SpanType>())
-				{
-					cc.lea(addressReg, fatPointerAddress);
-					// make a better version if desired...
-					sizeMem = cc.newInt32Const(ConstPoolScope::kLocal, spanType->getNumElements());
-				}
-				else
-				{
-					sizeMem = fatPointerAddress.cloneAdjustedAndResized(4, 4);
-					auto objectAddress = fatPointerAddress.cloneAdjustedAndResized(8, 8);
-					cc.mov(addressReg, objectAddress);
-				}
-			}
-		}
-
-		bool processChildOps = true;
-
-		if (as<StatementBlock>(s) != nullptr)
-			processChildOps = false;
-
-		if (fc != nullptr && !fc->isVectorOpFunction())
-			processChildOps = false;
-
-		// don't process child statements of inlined functions as vector op...
-		if (processChildOps)
-		{
-			for (auto c : *s)
-				childOps.add(new SerialisedVectorOp(c, cc));
-		}
-	}
-
-	RegPtr getAddressReg(Statement::Ptr p)
-	{
-		if(readerType != Type::Simd4Op)
-			return getRegPtr(p);
-
-		return childOps[0]->getAddressReg(p);
-	}
-
-	bool isOp() const
-	{
-		return readerType == Type::TargetVector || readerType == Type::VectorOpType || readerType == Type::VectorFunction || readerType == Type::Simd4Target || readerType == Type::Simd4Op;
-	}
-
-	static AssemblyRegister::Ptr getRegPtr(Statement::Ptr p)
-	{
-		if (auto vOp = as<VectorOp>(p))
-		{
-			if (vOp->isSimd4)
-				return getRegPtr(vOp->getSubExpr(1));
-		}
-
-		if (p->reg != nullptr)
-			return p->reg;
-
-		if (auto fc = as<FunctionCall>(p))
-		{
-			if (getFunctionSignatureId(fc->function.id.getIdentifier().toString(), false) != 0)
-				return fc->getSubRegister(0);
-			else
-				return fc->reg;
-		}
-
-		return nullptr;
-	}
-
-	bool isFunction() const
-	{
-		return readerType == Type::VectorFunction;
-	}
-
-	bool isVectorType() const
-	{
-		return readerType == Type::TargetVector ||
-			readerType == Type::VectorVariable ||
-			readerType == Type::VectorOpType ||
-			readerType == Type::Simd4Target ||
-			readerType == Type::Simd4Op ||
-			readerType == Type::Simd4Value;
-	}
-
-	void checkAlignment(x86::Compiler& cc, x86::Gp& resultReg)
-	{
-		if (readerType == Type::VectorVariable)
-		{
-			cc.test(addressReg, 0xF);
-			cc.cmovnz(resultReg, addressReg.r32());
-		}
-
-		for (auto c : childOps)
-			c->checkAlignment(cc, resultReg);
-	}
-
-	void safeCheckPtrs(x86::Compiler& cc, const asmjit::Label& loopEnd)
-	{
-		if (isVectorType())
-		{
-			cc.cmp(addressReg, 0);
-			cc.jz(loopEnd);
-		}
-
-		for (auto c : childOps)
-			c->safeCheckPtrs(cc, loopEnd);
-	}
-
-	void process(x86::Compiler& cc, bool isSimd)
-	{
-		for (auto c : childOps)
-			c->process(cc, isSimd);
-
-		if (isVectorType() || isFunction())
-		{
-			if (readerType == Type::VectorVariable)
-			{
-				if (isSimd)
-				{
-					dataReg = cc.newXmmPs();
-					cc.setInlineComment("Load data from address");
-					cc.movaps(dataReg, x86::ptr(addressReg));
-				}
-				else
-				{
-					dataReg = cc.newXmm();
-					cc.setInlineComment("Load data from address");
-					cc.movss(dataReg, x86::ptr(addressReg));
-				}
-			}
-
-			if (isOp())
-			{
-				emitOp(cc, isSimd);
-
-				if (!isFunction())
-				{
-					if (isSimd)
-						cc.movaps(x86::ptr(addressReg), getDataRegToUse());
-					else
-						cc.movss(x86::ptr(addressReg), getDataRegToUse());
-				}
-			}
-		}
-	}
-
-	void incAdress(x86::Compiler& cc, bool isSimd)
-	{
-		if (isVectorType())
-        {
-            int offset = isSimd ? 4 * sizeof(float) : sizeof(float);
-			cc.add(addressReg, offset);
-        }
-
-		for (auto c : childOps)
-			c->incAdress(cc, isSimd);
-	}
-
-	String toString(int& intendation) const
-	{
-		String text;
-		String tabs;
-		intendation += 2;
-
-		for (int i = 0; i < intendation; i++)
-			tabs << " ";
-
-		text << tabs << dbgString << "\n";
-
-		for (auto c : childOps)
-			text << c->toString(intendation);
-
-		intendation -= 2;
-		return text;
-	}
-
-	X86Mem getSizeMem() const
-	{
-		jassert(isVectorType());
-		return sizeMem;
-	}
-
-private:
-
-	x86::Xmm getDataRegToUse() const
-	{
-		if (readerType == Type::VectorFunction)
-		{
-			if (getFunctionSignatureId(opType, false))
-				return childOps[0]->getDataRegToUse();
-			else
-				jassertfalse;
-		}
-
-		else if (isOp())
-			return childOps[1]->getDataRegToUse();
-
-		jassert(dataReg.isValid());
-		jassert(dataReg.isPhysReg() || dataReg.isVirtReg());
-
-		return dataReg;
-	}
-
-	
-
-	void emitOp(x86::Compiler& cc, bool isSimd)
-	{
-		auto instId = getFunctionSignatureId(opType, isSimd);
-
-		if (instId != 0)
-		{
-			auto r = childOps[0];
-			jassert(r != nullptr);
-			jassert(getDataRegToUse().isValid());
-
-
-
-			if (r->readerType == Type::ImmediateScalar)
-				cc.emit(instId, getDataRegToUse(), isSimd ? r->immConst : r->immConst.cloneResized(4));
-			else if (readerType == Type::VectorFunction)
-			{
-				jassert(r->getDataRegToUse().isValid());
-				bool isAbs = String(opType) == "abs";
-				r = isAbs ? this : childOps[1].get();
-
-				if (r->readerType == Type::ImmediateScalar || isAbs)
-					cc.emit(instId, getDataRegToUse(), isSimd ? r->immConst : r->immConst.cloneResized(4));
-				else
-					cc.emit(instId, getDataRegToUse(), r->getDataRegToUse());
-			}
-			else
-			{
-				jassert(r->getDataRegToUse().isValid());
-				cc.emit(instId, getDataRegToUse(), r->getDataRegToUse());
-			}
-		}
-		else
-		{
-			jassertfalse;
-		}
-
-		
-	}
-
-	Type readerType;
-	TokenType opType = JitTokens::void_;
-	String dbgString;
-
-	x86::Mem immConst;
-	x86::Gp  addressReg;
-	x86::Mem sizeMem;
-	x86::Xmm dataReg;
-
-	List childOps;
-};
-#endif
 
 void Operations::VectorOp::initChildOps()
 {
@@ -919,140 +359,10 @@ void Operations::VectorOp::process(BaseCompiler* compiler, BaseScope* scope)
 			setTypeForChild(0, TypeInfo(Types::ID::Float));
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		// Forward the registers for all sub vector ops...
-		reg = getSubRegister(1);
-
-		if (auto fChild = as<FunctionCall>(getSubExpr(1)))
-		{
-			if (fChild->isVectorOpFunction())
-			{
-				// Pass the first argument as target vector...
-				reg = fChild->getSubRegister(0);
-
-				jassert(reg != nullptr);
-				jassert(reg->getTypeInfo().getTypedIfComplexType<ArrayTypeBase>() != nullptr);
-			}
-		}
-
-		jassert(reg != nullptr);
-
-		if (!isChildOp)
-			emitVectorOp(compiler, scope);
-	}
-#endif
 }
 
 void Operations::VectorOp::emitVectorOp(BaseCompiler* compiler, BaseScope* scope)
 {
-#if SNEX_ASMJIT_BACKEND
-	auto& cc = getFunctionCompiler(compiler);
-
-	if (isSimd4)
-	{
-		/* TODO:
-		
-			- make proper "dirty register" stuff
-			- check references as function parameters `clearFloat(float& d)`
-			- fix "left op must be vector for simd4" (check against C++)
-
-		*/
-		jassertfalse;
-
-		SerialisedVectorOp::Ptr root = new SerialisedVectorOp(this, cc);
-		root->process(cc, true);
-
-		return;
-	}
-	else
-	{
-		SerialisedVectorOp::Ptr root = new SerialisedVectorOp(this, cc);
-
-		int l = 0;
-		DBG(root->toString(l));
-		ignoreUnused(l);
-			
-		auto sizeReg = cc.newGpd();
-
-		auto simdLoop = cc.newLabel();
-		auto loopEnd = cc.newLabel();
-		auto leftOverLoop = cc.newLabel();
-
-		if (!scope->getGlobalScope()->getOptimizationPassList().contains(OptimizationIds::NoSafeChecks))
-		{
-			root->safeCheckPtrs(cc, loopEnd);
-		}
-
-		if (scope->getGlobalScope()->getOptimizationPassList().contains(OptimizationIds::AutoVectorisation))
-		{
-			static constexpr int SimdSize = 4;
-
-			cc.xor_(sizeReg, sizeReg);
-			root->checkAlignment(cc, sizeReg);
-
-			cc.cmp(sizeReg, 0);
-
-			// Now we can use the sizeReg as actual size...
-			cc.mov(sizeReg, root->getSizeMem());
-
-			cc.jne(leftOverLoop);
-
-			cc.setInlineComment("Skip the SIMD loop if i < 4");
-			cc.cmp(sizeReg, SimdSize);
-			cc.jb(leftOverLoop);
-
-			cc.bind(simdLoop);
-
-			root->process(cc, true);
-			root->incAdress(cc, true);
-
-			cc.sub(sizeReg, SimdSize);
-			cc.cmp(sizeReg, SimdSize);
-			cc.jae(simdLoop);
-		}
-		else
-		{
-			// We used the sizeReg as alignment cache register
-			// to avoid spilling...
-			cc.mov(sizeReg, root->getSizeMem());
-		}
-
-		cc.bind(leftOverLoop);
-		cc.test(sizeReg, sizeReg);
-		cc.jz(loopEnd);
-
-		root->process(cc, false);
-		root->incAdress(cc, false);
-
-		cc.dec(sizeReg);
-		cc.jmp(leftOverLoop);
-		cc.bind(loopEnd);
-	}
-#endif
-}
-
-juce::uint32 Operations::VectorOp::getFunctionSignatureId(const String& functionName, bool isSimd)
-{
-#if SNEX_ASMJIT_BACKEND
-	HashMap<String, std::array<uint32, 2>> opMap;
-
-	using namespace asmjit::x86;
-
-	opMap.set(JitTokens::plus, { Inst::kIdAddss, Inst::kIdAddps });
-	opMap.set(JitTokens::assign_, { Inst::kIdMovss, Inst::kIdMovaps });
-	opMap.set(JitTokens::times, { Inst::kIdMulss, Inst::kIdMulps });
-	opMap.set(JitTokens::minus, { Inst::kIdSubss, Inst::kIdSubps });
-	opMap.set("min", { Inst::kIdMinss, Inst::kIdMinps });
-	opMap.set("max", { Inst::kIdMaxss, Inst::kIdMaxps });
-	opMap.set("abs", { Inst::kIdAndps,  Inst::kIdAndps });
-
-	return opMap[functionName][(int)isSimd];
-#else
-	jassertfalse;
-	return 0;
-#endif
 }
 
 void Operations::Increment::process(BaseCompiler* compiler, BaseScope* scope)
@@ -1075,48 +385,6 @@ void Operations::Increment::process(BaseCompiler* compiler, BaseScope* scope)
 			throwError("Can't increment non integer variables.");
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		auto asg = CREATE_ASM_COMPILER(getType());
-
-		RegPtr valueReg;
-		RegPtr dataReg = getSubRegister(0);
-
-		if (isPreInc)
-			valueReg = dataReg;
-		else
-			valueReg = compiler->getRegFromPool(scope, TypeInfo(Types::ID::Integer));
-
-		bool done = false;
-
-		if (getTypeInfo().isComplexType())
-		{
-			FunctionClass::Ptr fc = getTypeInfo().getComplexType()->getFunctionClass();
-			auto f = fc->getSpecialFunction(FunctionClass::IncOverload, getTypeInfo(), { TypeInfo(Types::ID::Integer, false, true) });
-
-			if (f.canBeInlined(false))
-			{
-				getOrSetIncProperties(f.templateParameters, isPreInc, isDecrement);
-				AssemblyRegister::List l;
-
-				l.add(valueReg);
-				asg.emitFunctionCall(dataReg, f, nullptr, l);
-				done = true;
-			}
-		}
-
-		if (!done)
-			asg.emitIncrement(valueReg, dataReg, isPreInc, isDecrement);
-
-		if (isPreInc)
-			reg = dataReg;
-		else
-			reg = valueReg;
-
-		jassert(reg != nullptr);
-	}
-#endif
 }
 
 void Operations::Increment::getOrSetIncProperties(Array<TemplateParameter>& tp, bool& isPre, bool& isDec)
@@ -1339,61 +607,6 @@ void Operations::Subscript::process(BaseCompiler* compiler, BaseScope* scope)
 		}
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		if (subscriptType == Span && compiler->fitsIntoNativeRegister(getSubExpr(0)->getTypeInfo().getComplexType().get()))
-		{
-			reg = getSubRegister(0);
-			return;
-		}
-
-		reg = compiler->registerPool.getNextFreeRegister(scope, getTypeInfo());
-
-		auto tReg = getSubRegister(0);
-		auto acg = CREATE_ASM_COMPILER(compiler->getRegisterType(getTypeInfo()));
-
-		if (!subscriptOperator.isResolved())
-		{
-			auto cType = getSubRegister(0)->getTypeInfo().getTypedIfComplexType<ComplexType>();
-
-			if (cType != nullptr)
-			{
-				if (FunctionClass::Ptr fc = cType->getFunctionClass())
-				{
-					subscriptOperator = fc->getSpecialFunction(FunctionClass::Subscript, elementType, { getSubRegister(0)->getTypeInfo(), getSubRegister(1)->getTypeInfo() });
-				}
-			}
-		}
-
-		if (subscriptOperator.isResolved())
-		{
-			AssemblyRegister::List l;
-			l.add(getSubRegister(0));
-			l.add(getSubRegister(1));
-
-			acg.location = getSubExpr(1)->location;
-
-			auto r = acg.emitFunctionCall(reg, subscriptOperator, nullptr, l);
-
-			if (!r.wasOk())
-				location.throwError(r.getErrorMessage());
-
-			return;
-		}
-
-		RegPtr indexReg;
-
-		indexReg = getSubRegister(1);
-
-		jassert(indexReg->isActive() || indexReg->isMemoryLocation());
-		jassert(indexReg->getType() == Types::ID::Integer);
-
-		acg.emitSpanReference(reg, getSubRegister(0), indexReg, elementType.getRequiredByteSize());
-
-		replaceMemoryWithExistingReference(compiler);
-	}
-#endif
 }
 
 void Operations::Compare::process(BaseCompiler* compiler, BaseScope* scope)
@@ -1413,27 +626,6 @@ void Operations::Compare::process(BaseCompiler* compiler, BaseScope* scope)
 		}
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		{
-			auto asg = CREATE_ASM_COMPILER(getType());
-
-			auto l = getSubExpr(0);
-			auto r = getSubExpr(1);
-
-			reg = compiler->getRegFromPool(scope, getTypeInfo());
-
-			auto tReg = getSubRegister(0);
-			auto value = getSubRegister(1);
-
-			asg.emitCompare(useAsmFlag, op, reg, l->reg, r->reg);
-
-			VariableReference::reuseAllLastReferences(this);
-
-		}
-	}
-#endif
 }
 
 void Operations::LogicalNot::process(BaseCompiler* compiler, BaseScope* scope)
@@ -1446,13 +638,6 @@ void Operations::LogicalNot::process(BaseCompiler* compiler, BaseScope* scope)
 			throwError("Wrong type for logic operation");
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		auto asg = CREATE_ASM_COMPILER(getType());
-		reg = asg.emitLogicalNot(getSubRegister(0));
-	}
-#endif
 }
 
 void Operations::PointerAccess::process(BaseCompiler* compiler, BaseScope* s)
@@ -1467,62 +652,12 @@ void Operations::PointerAccess::process(BaseCompiler* compiler, BaseScope* s)
 			throwError("Can't dereference non-complex type");
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		reg = compiler->registerPool.getNextFreeRegister(s, getTypeInfo());
-
-		auto acg = CREATE_ASM_COMPILER(Types::ID::Pointer);
-
-		auto obj = getSubRegister(0);
-
-		auto ptrReg = acg.cc.newGpq();
-
-		if (auto thisPtr = as<ThisPointer>(getSubExpr(0)))
-		{
-			if (obj->isMemoryLocation())
-				acg.cc.lea(ptrReg, obj->getAsMemoryLocation());
-			else
-				acg.cc.mov(ptrReg, PTR_REG_R(obj));
-				
-		}
-		else
-		{
-
-			auto mem = obj->getMemoryLocationForReference();
-
-			jassert(!mem.isNone());
-			acg.cc.mov(ptrReg, mem);
-		}
-
-		reg->setCustomMemoryLocation(x86::ptr(ptrReg), obj->isGlobalMemory());
-	}
-#endif
 }
 
 void Operations::Negation::process(BaseCompiler* compiler, BaseScope* scope)
 {
 	processBaseWithChildren(compiler, scope);
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		if (!isConstExpr())
-		{
-			auto asg = CREATE_ASM_COMPILER(getType());
-
-			reg = compiler->getRegFromPool(scope, getTypeInfo());
-
-			asg.emitNegation(reg, getSubRegister(0));
-
-		}
-		else
-		{
-			// supposed to be optimized away by now...
-			jassertfalse;
-		}
-	}
-#endif
 }
 
 }

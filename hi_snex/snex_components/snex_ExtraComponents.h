@@ -77,10 +77,6 @@ struct OptimizationProperties : public WorkbenchComponent
 	{
 		data->addListener(this);
 
-#if !SNEX_MIR_BACKEND
-		for (auto o : OptimizationIds::Helpers::getAllIds())
-			addOptimization(o);
-#endif
 
 		recompiled(getWorkbench());
 

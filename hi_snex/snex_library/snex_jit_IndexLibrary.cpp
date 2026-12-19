@@ -266,46 +266,6 @@ IndexBuilder::IndexBuilder(Compiler& c, const Identifier& indexId, Type indexTyp
 	else if (indexId == IndexIds::hermite) SET_SNEX_DOCS(this, index::hermite);
 }
 
-#if 0
-snex::jit::FunctionData IndexBuilder::rawAccess(StructType* st)
-{
-	FunctionData rf;
-	rf.id = st->id.getChildId("getRaw");
-	rf.returnType = TypeInfo(Types::ID::Dynamic, false, true);
-
-	rf.addArgs("c", TypeInfo(Types::ID::Dynamic, true, true));
-	rf.addArgs("index", Types::ID::Integer);
-	rf.document("Reads a single element without interpolation.",
-		{ { "$returnType", "Selected element" }, { "container", "Array to read" }, { "index", "Element position" } });
-
-	MetaDataExtractor mt(st);
-
-	rf.inliner = Inliner::createAsmInliner({}, [mt](InlineData* b)
-	{
-		auto d = b->toAsmInlineData();
-
-		if (auto at = d->args[0]->getTypeInfo().getTypedIfComplexType<ArrayTypeBase>())
-		{
-			auto byteSize = at->getElementType().getRequiredByteSize();
-
-			auto offset = 0;
-
-			if (mt.getWrapType() == MetaDataExtractor::WrapLogicType::Previous)
-				offset = -1 * byteSize;
-
-			d->gen.emitSpanReference(d->target, d->args[0], d->args[1], byteSize, offset);
-
-			return Result::ok();
-		}
-
-		return Result::fail("can't deduce array type");
-	});
-
-	rf.inliner->returnTypeFunction = getElementType;
-
-	return rf;
-}
-#endif
 
 
 snex::jit::FunctionData IndexBuilder::getFrom(StructType* st)

@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 
@@ -265,38 +264,10 @@ struct SyntaxTreeInlineData : public InlineData
 	FunctionData originalFunction;
 };
 
-struct AsmInlineData : public InlineData
-{
-	AsmInlineData(AsmCodeGenerator& gen_) :
-		gen(gen_)
-	{};
-
-	bool isHighlevel() const override
-	{
-		return false;
-	}
-
-	AsmCodeGenerator& gen;
-	AssemblyRegister::Ptr target;
-	AssemblyRegister::Ptr object;
-	AssemblyRegister::List args;
-};
-
-
-
-
-
 SyntaxTreeInlineData* InlineData::toSyntaxTreeData() const
 {
 	jassert(isHighlevel());
 	return dynamic_cast<SyntaxTreeInlineData*>(const_cast<InlineData*>(this));
-}
-
-AsmInlineData* InlineData::toAsmInlineData() const
-{
-	jassert(!isHighlevel());
-
-	return dynamic_cast<AsmInlineData*>(const_cast<InlineData*>(this));
 }
 
 juce::Result Inliner::process(InlineData* d) const
@@ -309,8 +280,6 @@ juce::Result Inliner::process(InlineData* d) const
 	if (d->isHighlevel() && highLevelFunc)
 		return highLevelFunc(d);
 
-	if (!d->isHighlevel() && asmFunc)
-		return asmFunc(d);
 
 	return Result::fail("Can't inline function");
 }

@@ -11,7 +11,7 @@
 #include "../JuceLibraryCode/JuceHeader.h"
 #include "MainComponent.h"
 
-#if HISE_MINIMAL_SNEX_RUNTIME && SNEX_MIR_BACKEND
+#if HISE_MINIMAL_SNEX_RUNTIME
 #include "../../../hi_snex/snex_mir/snex_MirBuilder.h"
 #include "IndexCatalogPacking.cpp"
 #endif
@@ -58,7 +58,6 @@ public:
         return root.getChildFile("test_files/regression").getChildFile(name);
     }
 
-#if SNEX_MIR_BACKEND
     static Result dumpMirText(snex::jit::Compiler& compiler, const File& output)
     {
         if (compiler.getCompileResult().failed())
@@ -71,11 +70,9 @@ public:
         return output.replaceWithText(builder.getMirText()) ? Result::ok()
             : Result::fail("Cannot write MIR text: " + output.getFullPathName());
     }
-#endif
 
     void compileBinary(const StringArray& tokens)
     {
-#if SNEX_MIR_BACKEND
         const bool dumpOnly = tokens[0] == "--dump-mir";
         String inputName, outputName, astOutput;
         StringArray optimizations;
@@ -188,10 +185,6 @@ public:
         }
         log("Wrote " + output.getFullPathName());
         quit();
-#else
-        setApplicationReturnValue(2);
-        throwErrorAndQuit("Portable export requires the SNEX MIR compiler backend");
-#endif
     }
 
     void runBinary(const StringArray& tokens, const String& fileName)
@@ -344,7 +337,6 @@ public:
 #if HISE_MINIMAL_SNEX_RUNTIME
         // Preserve argument boundaries, quoted paths, hyphens, and negative numeric values.
         const auto portableTokens = getCommandLineParameterArray();
-#if SNEX_MIR_BACKEND
         if (portableTokens[0] == "--pack-index-catalog" || portableTokens[0] == "--unpack-index-catalog")
         {
             const bool unpack = portableTokens[0] == "--unpack-index-catalog";
@@ -371,7 +363,6 @@ public:
             quit();
             return;
         }
-#endif
         if (portableTokens[0] == "--compile" || portableTokens[0] == "--dump-mir")
         {
             compileBinary(portableTokens);
@@ -764,6 +755,19 @@ public:
             
 
             auto failures = snexRunner.run(test, category, solo);
+
+			// The default JUCE logger only reaches the debugger on Windows.
+			if (failures != 0 && !juce::juce_isRunningUnderDebugger())
+			{
+				for (int i = 0; i < snexRunner.getNumResults(); ++i)
+				{
+					auto* result = snexRunner.getResult(i);
+					if (result->failures != 0)
+						for (const auto& message : result->messages)
+							std::cout << "SNEX FAIL: " << result->unitTestName << " / "
+							          << result->subcategoryName << ": " << message << "\n";
+				}
+			}
 
             if (snexRunner.getNumResults() == 0)
             {

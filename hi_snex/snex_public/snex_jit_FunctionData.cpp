@@ -44,7 +44,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 void FunctionData::RealtimeSafety::addCaller(RealtimeSafety& caller, const String& callSite)

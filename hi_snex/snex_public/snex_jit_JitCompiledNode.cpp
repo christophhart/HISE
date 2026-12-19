@@ -199,30 +199,6 @@ JitCompiledNode::JitCompiledNode(Compiler& c, const String& code, const String& 
 
 				fc->addMatchingFunctions(matches, fc->getClassName().getChildId(fIds[i]));
 
-#if SNEX_ASMJIT_BACKEND
-				FunctionData wrappedFunction;
-
-				if (matches.size() == 1)
-					wrappedFunction = matches.getFirst();
-				else
-				{
-					for (auto m : matches)
-					{
-						if (m.matchesArgumentTypes(callbacks[i]))
-						{
-							wrappedFunction = m;
-							break;
-						}
-					}
-				}
-
-				if (!wrappedFunction.matchesArgumentTypes(callbacks[i]))
-				{
-					r = Result::fail(wrappedFunction.getSignature({}, false) + " doesn't match " + callbacks[i].getSignature({}, false));
-					ok = false;
-					break;
-				}
-#endif
 
 				if (callbacks[i].function == nullptr)
 					ok = false;

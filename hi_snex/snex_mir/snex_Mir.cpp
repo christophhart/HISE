@@ -42,7 +42,7 @@ struct IndexCatalogData
 
 #include "snex_MirBuilder.cpp"
 
-#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND
+#if HISE_INCLUDE_SNEX
 #include "snex_MirCompilerAdapter.cpp"
 #include "snex_MirObject.cpp"
 #endif

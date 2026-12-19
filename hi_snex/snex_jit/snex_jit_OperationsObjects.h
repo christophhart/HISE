@@ -35,7 +35,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 struct Operations::ClassStatement : public Statement,
@@ -303,7 +302,6 @@ struct Operations::ComplexTypeDefinition : public Expression,
 
 	InitialiserList::Ptr initValues;
 
-	ReferenceCountedArray<AssemblyRegister> stackLocations;
 };
 
 

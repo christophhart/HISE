@@ -77,7 +77,7 @@ public:
 	    The callable descriptors are still required to identify debug calls.
 	*/
 	void setEnableDebugCalls(bool shouldEnable) { enableDebugCalls = shouldEnable; }
-#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND && HISE_INCLUDE_SNEX_PREPROCESSOR
+#if HISE_INCLUDE_SNEX && HISE_INCLUDE_SNEX_PREPROCESSOR
 	void setRuntimeDefinitions(const var& values) { runtimeDefinitions = values; }
 	void setDumpTargets(String* ast, String* mir) { astDump = ast; mirDump = mir; }
 	static Result describeSource(const jit::JitObject& object, PortableMirArtifact::Metadata& metadata,
@@ -142,7 +142,7 @@ private:
 	struct State;
 	std::unique_ptr<State> state;
 	bool enableDebugCalls = true;
-#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND && HISE_INCLUDE_SNEX_PREPROCESSOR
+#if HISE_INCLUDE_SNEX && HISE_INCLUDE_SNEX_PREPROCESSOR
 	var runtimeDefinitions;
 	String* astDump = nullptr;
 	String* mirDump = nullptr;

@@ -86,15 +86,17 @@ public:
 				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
 				if (compiler.getCompileResult().failed())
 					continue;
-				auto result = PortableMirExporter::write(compiler, object, source, scope.getOptimizationPassList(), {},
-				                                         2, artifact);
+				StringArray includes;
+				for (auto* library : libraries)
+					includes.add(library->getFactoryId().toString());
+				const auto passes = scope.getOptimizationPassList();
+				auto result = PortableMirExporter::write(compiler, object, source, passes, includes, 2, artifact);
 				expect(result.wasOk(), result.getErrorMessage());
 				if (result.failed())
 					continue;
-				// Repeated AST snapshots must not lose already-folded initializer values.
+				// Repeated source exports must be deterministic.
 				MemoryBlock again;
-				result =
-				    PortableMirExporter::write(compiler, object, source, scope.getOptimizationPassList(), {}, 2, again);
+				result = PortableMirExporter::write(compiler, object, source, passes, includes, 2, again);
 				expect(result.wasOk(), result.getErrorMessage());
 				expect(again == artifact);
 				for (int input : inputs)

@@ -42,7 +42,7 @@ using namespace juce;
 
 
 
-/** A JIT compiler for a C language subset based on AsmJIT.
+/** A JIT compiler for a C language subset using MIR.
 
 	It is supposed to be used as "scripting" language for the inner loop of a DSP routine. It offers about 70% - 80% performance of
 	native C++ performance (clang -O3)!

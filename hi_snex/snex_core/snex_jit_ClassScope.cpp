@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 class ClassCompiler final : public BaseCompiler
@@ -60,7 +59,7 @@ public:
 			}
 		}
 
-		newScope = new AsmJitFunctionCollection(parentScope, classInstanceId);
+		newScope = new FrontendFunctionCollection(parentScope, classInstanceId);
 	};
 
 	virtual ~ClassCompiler()
@@ -68,25 +67,11 @@ public:
 		syntaxTree = nullptr;
 	}
 
-	void setFunctionCompiler(AsmJitX86Compiler* cc)
-	{
-		asmCompiler = cc;
-	}
-
-	AsmJitRuntime* getRuntime()
-	{
-		if (parentRuntime != nullptr)
-			return parentRuntime;
-
-		return newScope->pimpl->runtime;
-	}
-
 	enum class Mode { Declarations, ValidateFunctions, Compile };
 	Array<FunctionCollectionBase::NativeRoot> nativeRoots;
 	bool deferNativeRoots = false;
-	AsmJitRuntime* parentRuntime = nullptr;
 
-	AsmJitFunctionCollection* compileAndGetScope(const ParserHelpers::CodeLocation& classStart, int length, Mode mode)
+	FrontendFunctionCollection* compileAndGetScope(const ParserHelpers::CodeLocation& classStart, int length, Mode mode)
 	{
 		hise::UriErrorLogger::SimpleProfiler frontend("frontend compilation");
 		ClassParser parser(this, classStart, length);
@@ -94,7 +79,7 @@ public:
 		nativeRoots.clearQuick();
 		if (newScope == nullptr)
 		{
-			newScope = new AsmJitFunctionCollection(parentScope, instanceId);
+			newScope = new FrontendFunctionCollection(parentScope, instanceId);
 		}
 
 		newScope->pimpl->handler = &namespaceHandler;
@@ -169,7 +154,7 @@ public:
 		return newScope.release();
 	}
 
-	AsmJitFunctionCollection* compileAndGetScope(const juce::String& code, Mode mode = Mode::Compile)
+	FrontendFunctionCollection* compileAndGetScope(const juce::String& code, Mode mode = Mode::Compile)
 	{
 
 
@@ -180,11 +165,9 @@ public:
 
 	Result getLastResult() { return lastResult; }
 
-	ScopedPointer<AsmJitFunctionCollection> newScope;
+	ScopedPointer<FrontendFunctionCollection> newScope;
 
-	AsmJitX86Compiler* asmCompiler;
 
-	juce::String assembly;
 
 	Result lastResult;
 

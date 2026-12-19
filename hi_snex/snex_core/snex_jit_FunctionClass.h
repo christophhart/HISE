@@ -85,7 +85,6 @@ public:
 		SizeFunction,
 		NativeTypeCast,
 		Subscript,
-		ToSimdOp,
 		Constructor,
 		Destructor,
 		GetFrom,
@@ -157,7 +156,6 @@ public:
 	FunctionClass* getSubFunctionClass(const NamespacedIdentifier& id);
 	bool isInlineable(const NamespacedIdentifier& id) const;
 	Inliner::Ptr getInliner(const NamespacedIdentifier& id) const;
-	void addInliner(const Identifier& id, const Inliner::Func& func, Inliner::InlineType type=Inliner::Assembly);
 
 	virtual Map getMap();
 	void setExternalObjectType(const NamespacedIdentifier& type) { externalObjectType = type; }

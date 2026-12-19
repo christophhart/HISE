@@ -35,7 +35,6 @@ namespace snex
 {
 
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 namespace jit
 {
@@ -134,30 +133,6 @@ snex::jit::FunctionData ParameterBuilder::Helpers::connectFunction(StructType* s
 		cFunc.addArgs("target", TypeInfo(Types::ID::Dynamic));
 		cFunc.document("Binds the parameter to a node.", { { "target", "Node to receive updates" } });
 
-#if SNEX_ASMJIT_BACKEND
-		cFunc.inliner = Inliner::createAsmInliner(cFunc.id, [](InlineData* b)
-		{
-			auto d = b->toAsmInlineData();
-
-			if (d->templateParameters.size() == 0)
-				return Result::fail("Missing template parameter for connect()");
-
-			auto& cc = d->gen.cc;
-			auto target = d->args[0];
-			auto obj = d->object;
-
-			auto mem = target->getMemoryLocationForReference();
-
-			if (mem.isNone())
-				jassertfalse;
-
-			auto tmp = cc.newGpq();
-			cc.lea(tmp, mem);
-			obj->loadMemoryIntoRegister(cc);
-			cc.mov(x86::ptr(PTR_REG_R(obj)), tmp);
-			return Result::ok();
-		});
-#endif
 	}
 
 	return cFunc;

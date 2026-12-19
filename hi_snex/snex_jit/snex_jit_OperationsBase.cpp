@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 static Operations::Statement* getAvailableSyntaxRoot(BaseCompiler* compiler, Operations::Statement* fallback)
 {
@@ -45,11 +44,6 @@ static Operations::Statement* getAvailableSyntaxRoot(BaseCompiler* compiler, Ope
 	}
 
 	return fallback;
-}
-
-snex::jit::Operations::FunctionCompiler& Operations::getFunctionCompiler(BaseCompiler* c)
-{
-	return *dynamic_cast<ClassCompiler*>(c)->asmCompiler;
 }
 
 BaseScope* Operations::findClassScope(BaseScope* scope)
@@ -75,12 +69,6 @@ snex::jit::BaseScope* Operations::findFunctionScope(BaseScope* scope)
 }
 
 
-#if SNEX_ASMJIT_BACKEND
-AsmJitRuntime* Operations::getRuntime(BaseCompiler* c)
-{
-	return dynamic_cast<ClassCompiler*>(c)->getRuntime();
-}
-#endif
 
 
 
@@ -234,10 +222,6 @@ snex::jit::Operations::Expression::Ptr Operations::evalConstExpr(Expression::Ptr
 	return result;
 }
 
-void Operations::Expression::attachAsmComment(const juce::String& message)
-{
-	asmComment = message;
-}
 
 TypeInfo Operations::Expression::checkAndSetType(int offset, TypeInfo expectedType)
 {
@@ -353,7 +337,6 @@ TypeInfo Operations::Expression::setTypeForChild(int childIndex, TypeInfo expect
 		else
 		{
 			Ptr implCast = new Operations::Cast(e->location, e, expectedType.getType());
-			implCast->attachAsmComment("Implicit cast");
 
 			replaceChildStatement(childIndex, implCast);
 		}
@@ -364,14 +347,6 @@ TypeInfo Operations::Expression::setTypeForChild(int childIndex, TypeInfo expect
 
 
 
-void Operations::Expression::replaceMemoryWithExistingReference(BaseCompiler* compiler)
-{
-	jassert(reg != nullptr);
-
-	auto prevReg = compiler->registerPool.getRegisterWithMemory(reg);
-
-	ASMJIT_ONLY(if (prevReg != reg) reg->setReferToReg(prevReg));
-}
 
 bool Operations::Expression::isAnonymousStatement() const
 {
@@ -405,23 +380,6 @@ Operations::Expression::Ptr Operations::Expression::getSubExpr(int index) const
 {
 	return Expression::Ptr(dynamic_cast<Expression*>(getChildStatement(index).get()));
 }
-
-snex::jit::Operations::RegPtr Operations::Expression::getSubRegister(int index) const
-{
-	// If you hit this, you have either forget to call the 
-	// Statement::process() or you try to access an register 
-	// way too early...
-	jassert(currentPass >= BaseCompiler::Pass::RegisterAllocation);
-
-	if (auto e = getSubExpr(index))
-		return e->reg;
-
-	// Can't find the subexpression you want
-	jassertfalse;
-
-	return nullptr;
-}
-
 
 SyntaxTree::SyntaxTree(ParserHelpers::CodeLocation l, const NamespacedIdentifier& ns) :
 	Statement(l),
@@ -683,90 +641,6 @@ void Operations::Statement::logMessage(BaseCompiler* compiler, BaseCompiler::Mes
 
 	DBG(e.toString(f));
 	compiler->logMessage(type, e.toString(f), (int)(location.location - location.program));
-}
-
-void Operations::ConditionalBranch::preallocateVariableRegistersBeforeBranching(Statement::Ptr statementToSearchFor, BaseCompiler* c, BaseScope* s)
-{
-	auto asScope = as<ScopeStatementBase>(statementToSearchFor);
-
-	if (asScope == nullptr)
-	{
-		// just grab the nearest scope
-		asScope = findParentStatementOfType<ScopeStatementBase>(statementToSearchFor.get());
-	}
-
-	jassert(asScope != nullptr);
-	auto path = asScope->getPath();
-
-	auto hasChildStatementsWithLocalScope = [&](Statement::Ptr p)
-	{
-		if (auto v = as<VariableReference>(p))
-		{
-#if 0
-			if (v->variableScope->getParentWithPath(path) != nullptr)
-				return true;
-#endif
-
-			auto scopeId = v->id.id.getParent();
-			return scopeId == path || path.isParentOf(scopeId);
-		}
-
-		return false;
-	};
-
-	statementToSearchFor->forEachRecursive([&](Statement::Ptr p)
-	{
-		auto d = as<DotOperator>(p) ;
-		auto v = as<VariableReference>(p);
-
-		if (p->forEachRecursive(hasChildStatementsWithLocalScope, IterationType::AllChildStatements))
-			return false;
-
-		if (d != nullptr || v != nullptr)
-		{
-			if (d != nullptr && as<Subscript>(d->getDotParent()))
-				return false;
-
-			if (v != nullptr && v->isClassVariable(s))
-				v->forceLoadData = true;
-
-			if (p->reg == nullptr)
-				p->process(c, s);
-
-			if (p->reg != nullptr)
-			{
-				auto& cc = getFunctionCompiler(c);
-
-				if (d != nullptr || (v != nullptr && v->isClassVariable(s)))
-					p->reg->loadMemoryIntoRegister(cc);
-
-				ASMJIT_ONLY(p->reg->setWriteBackToMemory(true));
-			}
-		}
-		
-		return false;
-	}, IterationType::AllChildStatements);
-
-
-#if 0
-	SyntaxTreeWalker w(statementToSearchFor, false);
-
-	while (auto v = w.getNextStatementOfType<VariableReference>())
-	{
-		//v->forceLoadData = true;
-		v->process(c, s);
-
-		auto r = v->reg;
-
-		// If use a class variable, we need to create the register
-		// outside the loop
-		if (v->isFirstReference())
-		{
-			
-		}
-			
-	}
-#endif
 }
 
 Operations::Statement::Ptr Operations::ScopeStatementBase::createChildBlock(Location l) const

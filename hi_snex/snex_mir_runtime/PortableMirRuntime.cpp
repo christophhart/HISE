@@ -38,7 +38,7 @@ namespace mir_runtime
 using namespace juce;
 using namespace hise;
 
-#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND && HISE_INCLUDE_SNEX_PREPROCESSOR
+#if HISE_INCLUDE_SNEX && HISE_INCLUDE_SNEX_PREPROCESSOR
 #include "SnobSourceRuntime.cpp"
 #else
 struct PortableMirRuntime::Helpers

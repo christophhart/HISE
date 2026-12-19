@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 int ComplexType::numInstances = 0;
 
@@ -384,52 +383,6 @@ bool ComplexType::isValidCastTarget(Types::ID nativeTargetType, ComplexType::Ptr
 
 
 
-
-void ComplexType::writeNativeMemberTypeToAsmStack(const ComplexType::InitData& d, int initIndex, int offsetInBytes, int size)
-{
-#if SNEX_ASMJIT_BACKEND
-	auto& cc = GET_COMPILER_FROM_INIT_DATA(d);
-	auto mem = d.asmPtr->memory.cloneAdjustedAndResized(offsetInBytes, size);
-
-	if (auto expr = dynamic_cast<Operations::Expression*>(d.initValues->getExpression(initIndex)))
-	{
-		auto source = expr->reg;
-		source->loadMemoryIntoRegister(cc);
-		auto type = source->getType();
-
-		IF_(int) cc.mov(mem, INT_REG_R(source));
-		IF_(double) cc.movsd(mem, FP_REG_R(source));
-		IF_(float) cc.movss(mem, FP_REG_R(source));
-		IF_(void*) cc.mov(mem, INT_REG_R(source));
-	}
-	else
-	{
-		VariableStorage v;
-		d.initValues->getValue(initIndex, v);
-
-		auto type = v.getType();
-
-		IF_(int)
-		{
-			cc.mov(mem, v.toInt());
-		}
-		IF_(float)
-		{
-			auto t = cc.newFloatConst(ConstPoolScope::kLocal, v.toFloat());
-			auto temp = cc.newXmmPs();
-			cc.movss(temp, t);
-			cc.movss(mem, temp);
-		}
-		IF_(double)
-		{
-			auto t = cc.newDoubleConst(ConstPoolScope::kLocal, v.toDouble());
-			auto temp = cc.newXmmPd();
-			cc.movsd(temp, t);
-			cc.movsd(mem, temp);
-		}
-	}
-#endif
-}
 
 void ComplexType::writeNativeMemberType(void* dataPointer, int byteOffset, const VariableStorage& initValue)
 {

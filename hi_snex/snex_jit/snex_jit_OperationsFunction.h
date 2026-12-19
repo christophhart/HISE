@@ -36,11 +36,9 @@ namespace snex {
 namespace jit {
 using namespace juce;
 
-USE_ASMJIT_NAMESPACE;
 
 
 struct Operations::Function : public Statement,
-	public AsmJitErrorHandler,
 	public Operations::FunctionDefinitionBase
 {
 	static constexpr int InlineScoreThreshhold = 70;
@@ -66,7 +64,6 @@ struct Operations::Function : public Statement,
 	{
 		jassert(functionScope == nullptr);
 		jassert(statements == nullptr);
-		jassert(objectPtr == nullptr);
 
 		auto c = new Function(l, { data.id, data.returnType });
 		c->closeCharIndex = closeCharIndex;
@@ -102,12 +99,6 @@ struct Operations::Function : public Statement,
 		return t;
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	void handleError(asmjit::Error, const char* message, asmjit::BaseEmitter* emitter) override
-	{
-		throwError(juce::String(message));
-	}
-#endif
 
 	TypeInfo getTypeInfo() const override { return TypeInfo(data.returnType); }
 
@@ -115,45 +106,12 @@ struct Operations::Function : public Statement,
 
 	ScopedPointer<FunctionScope> functionScope;
 
-	struct FunctionCompileData
-	{
-		using InnerFunction = std::function<void(FunctionCompileData&)>;
-
-		FunctionCompileData(FunctionData& ref, BaseCompiler* compiler_, BaseScope* scope_) :
-			data(ref),
-			compiler(compiler_),
-			scope(scope_)
-		{
-
-		};
-
-		FunctionScope* functionScopeToUse = nullptr;
-		FunctionData& data;
-		BaseCompiler* compiler;
-		BaseScope* scope;
-		ScopedPointer<AsmJitX86Compiler> cc;
-		ScopedPointer<AsmJitStringLogger> assemblyLogger;
-		AsmJitErrorHandler* errorHandler = nullptr;
-		Statement::Ptr statementToCompile = nullptr;
-	};
-
-	static void* compileFunction(FunctionCompileData& f, const FunctionCompileData::InnerFunction& func);
-
-	RegPtr objectPtr;
-	bool hasObjectPtr;
 	FunctionData* classData = nullptr;
 
 	bool isHardcodedFunction = false;
 	ComplexType::Ptr hardcodedObjectType;
 
 private:
-
-	/** Compiles the very own syntax tree. */
-	void compileSyntaxTree(FunctionCompileData& f);;
-
-	/** Compiles a function call with a asm inliner. */
-	void compileAsmInlinerBeforeCodegen(FunctionCompileData& f);;
-
 	// member functions will not be owned by the StructType
 	ScopedPointer<FunctionData> ownedMemberFunction;
 
@@ -309,19 +267,16 @@ struct Operations::FunctionCall : public Expression
 
 	void inlineAndSetType(BaseCompiler* compiler, const FunctionData& f);
 
-	void inlineFunctionCall(AsmCodeGenerator& acg);
 
 	/*	A function call to a base class method might cause slicing if the object pointer is not
 		adjusted to the first base class member byte offset. 
 	*/
-	void adjustBaseClassPointer(BaseCompiler* compiler, BaseScope* scope);
 
 	TypeInfo getTypeInfo() const override;
 
 	void resolveBaseClassMethods();
 	void process(BaseCompiler* compiler, BaseScope* scope);
 
-	bool isVectorOpFunction() const;
 
 	bool resolveWithParameters(Array<TypeInfo> t);
 
@@ -335,21 +290,14 @@ struct Operations::FunctionCall : public Expression
 
 	bool hasObjectExpression = false;
 
-	ReferenceCountedArray<AssemblyRegister> parameterRegs;
 
 	void setAllowInlining(bool canBeInlined)
 	{
 		allowInlining = canBeInlined;
 	}
 
-	void setPreferFunctionPointerOverAsmInliner(bool shouldPrefer)
-	{
-		preferFunctionPointer = shouldPrefer;
-	}
-
 private:
 
-	bool preferFunctionPointer = false;
 
 	bool allowInlining = true;
 	int baseOffset = 0;

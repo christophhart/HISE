@@ -35,7 +35,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 struct Operations::StatementBlock : public Expression,
@@ -121,7 +120,6 @@ struct Operations::StatementBlock : public Expression,
 
 	BaseScope* createOrGetBlockScope(BaseScope* parent);
 
-	void addInlinedReturnJump(AsmJitX86Compiler& cc);
 
 	void process(BaseCompiler* compiler, BaseScope* scope);
 
@@ -132,7 +130,6 @@ struct Operations::StatementBlock : public Expression,
 
 private:
 
-	AsmJitLabel endLabel;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(StatementBlock);
 };
@@ -390,15 +387,6 @@ struct Operations::WhileLoop : public Statement,
 
 	Ptr getLoopChildStatement(ChildStatementType t);
 
-	AsmJitLabel getJumpTargetForEnd(bool getContinue) override
-	{
-		return getContinue ? continueTarget : breakTarget;
-	}
-
-
-	AsmJitLabel continueTarget;
-	AsmJitLabel breakTarget;
-
 	ScopedPointer<RegisterScope> forScope;
 };
 
@@ -466,14 +454,8 @@ struct Operations::Loop : public Expression,
 
 	bool evaluateIteratorLoad();
 
-	AsmJitLabel getJumpTargetForEnd(bool getContinue) override
-	{
-		return loopEmitter->getLoopPoint(getContinue);
-	}
-
 	void process(BaseCompiler* compiler, BaseScope* scope);
 
-	RegPtr iteratorRegister;
 	Symbol iterator;
 
 	bool loadIterator = true;
@@ -481,13 +463,10 @@ struct Operations::Loop : public Expression,
 
 	ArrayType loopTargetType;
 
-	AsmJitLabel loopStart;
-	AsmJitLabel loopEnd;
 
 	FunctionData customBegin;
 	FunctionData customSizeFunction;
 
-	ScopedPointer<AsmCodeGenerator::LoopEmitterBase> loopEmitter;
 
     int numElements = -1;
     
@@ -570,12 +549,6 @@ struct Operations::IfStatement : public Statement,
 		return new IfStatement(l, dynamic_cast<Expression*>(c1.get()), c2, c3);
 	}
 
-	AsmJitLabel getJumpTargetForEnd(bool getContinue) override
-	{
-		location.throwError("Can't jump to end of if");
-
-		RETURN_DEBUG_ONLY({});
-	}
 
 	TypeInfo getTypeInfo() const override { return {}; }
 

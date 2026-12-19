@@ -38,7 +38,6 @@ using namespace juce;
 
 class FunctionClass;
 class NamespaceHandler;
-struct AssemblyMemory;
 struct SubTypeConstructData;
 struct FunctionData;
 struct InlineData;
@@ -156,7 +155,6 @@ struct ComplexType : public ReferenceCountedObject,
 		};
 
 		Type t = Type::numTypes;
-		AssemblyMemory* asmPtr = nullptr;
 		InlineData* functionTree = nullptr;
 		void* dataPointer = nullptr;
 		InitialiserList::Ptr initValues;
@@ -175,7 +173,6 @@ struct ComplexType : public ReferenceCountedObject,
 		return reinterpret_cast<void*>((uint8*)data + byteOffset);
 	}
 
-	static void writeNativeMemberTypeToAsmStack(const ComplexType::InitData& d, int initIndex, int offsetInBytes, int size);
 
 	static void writeNativeMemberType(void* dataPointer, int byteOffset, const VariableStorage& initValue);
 

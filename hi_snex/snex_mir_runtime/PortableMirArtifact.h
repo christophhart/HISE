@@ -49,7 +49,7 @@ struct PortableMirArtifact
 {
 	// Bump this when the SNOB header or metadata layout changes. Native calling
 	// convention changes require a separate abiVersion bump.
-#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND && HISE_INCLUDE_SNEX_PREPROCESSOR
+#if HISE_INCLUDE_SNEX && HISE_INCLUDE_SNEX_PREPROCESSOR
 	static constexpr uint16_t FormatVersion = 8;
 #else
 	static constexpr uint16_t FormatVersion = 7; // Standalone AST-only runner pending retirement.

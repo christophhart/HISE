@@ -418,32 +418,20 @@ struct FunctionData
 
 	DefaultParameter::List defaultParameters;
 
-	/** A wrapped lambda containing the assembly generation code for that function. */
+	/** Frontend expansion or native lowering marker for this function. */
 	Inliner::Ptr inliner;
 
 	// Set this to true to always avoid inlining
 	bool neverInline = false;
 
-	bool canBeInlined(bool highLevelInlining) const
+	bool canBeInlined() const
 	{
-		if (inliner == nullptr)
-			return false;
-
-		if (neverInline)
-			return false;
-
-		if (!highLevelInlining && inliner->hasAsmInliner())
-			return true;
-
-		if (highLevelInlining && inliner->hasHighLevelInliner())
-			return true;
-
-		return false;
+		return !neverInline && inliner != nullptr && inliner->hasHighLevelInliner();
 	}
 
 	Result inlineFunction(InlineData* d) const
 	{
-		jassert(canBeInlined(d->isHighlevel()));
+		jassert(canBeInlined());
 
 		if (inliner != nullptr)
 			return inliner->process(d);

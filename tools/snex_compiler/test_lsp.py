@@ -774,8 +774,6 @@ class Lifecycle(unittest.TestCase):
                     self.assertIn(op['description'], actual)
                     check_admonitions(op, actual)
                 continue
-            if owner == "dyn" and "toSimd" not in methods:
-                self.assertIn("AsmJit", exported.pop("toSimd")["x-snex-availability"])
             self.assertEqual(set(methods), set(exported))
             for name, op in exported.items():
                 check_admonitions(op, methods[name])
@@ -787,8 +785,6 @@ class Lifecycle(unittest.TestCase):
                     self.assertIn("(default: `0`)", actual)
                 if owner in ("MonoSample", "StereoSample") and name == "setLoopRange":
                     signature = signature.replace("auto&", "any&")
-                if name == "toSimd":
-                    signature = signature.replace("auto&", "any&" if owner == "span" else "any")
                 self.assertIn(f"`{signature}`", actual)
                 self.assertIn(op["description"].split("\n\n**Template parameters**")[0], actual)
                 for parameter in op.get("x-snex-template-parameters", []):

@@ -34,7 +34,6 @@
 namespace snex {
 namespace Types {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels, const LibraryBuilderBase::List& libraries)
@@ -1075,40 +1074,6 @@ snex::jit::FunctionData ScriptnodeCallbacks::getPrototype(Compiler* c, ID id, in
 	return f;
 }
 
-#if 0
-snex::jit::Inliner::Ptr SnexNodeBase::createInliner(const NamespacedIdentifier& id, const Array<void*>& functions)
-{
-	return Inliner::createAsmInliner(id, [id, functions](InlineData* b)
-	{
-		auto d = b->toAsmInlineData();
-
-		FunctionData f;
-		f.returnType = TypeInfo(Types::ID::Void);
-		f.id = id;
-		auto tp = d->templateParameters[0];
-
-		int c = 2;
-
-		f.function = functions[c];
-
-		d->gen.emitFunctionCall(d->target, f, d->object, d->args);
-
-		return Result::ok();
-	});
-}
-
-
-
-
-
-TypeInfo SnexNodeBase::Wrappers::createFrameType(const SnexTypeConstructData& cd)
-{
-	ComplexType::Ptr st = new SpanType(TypeInfo(Types::ID::Float), cd.numChannels);
-
-	return TypeInfo(cd.c.getNamespaceHandler().registerComplexTypeOrReturnExisting(st), false, true);
-}
-
-#endif
 
 
 

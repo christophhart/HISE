@@ -34,7 +34,6 @@
 namespace snex {
 
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 
@@ -567,209 +566,10 @@ void WrapBuilder::Helpers::setNumChannelsFromObjectType(const TemplateObject::Co
 	}
 }
 
-WrapBuilder::ExternalFunctionMapData::ExternalFunctionMapData(Compiler& c_, AsmInlineData* d) :
-	c(c_),
-	acg(d->gen),
-	objectType(d->object->getTypeInfo()),
-#if SNEX_ASMJIT_BACKEND
-	scope(d->object->getScope()),
-#else
-	scope(nullptr),
-#endif
-	target(d->target),
-	object(d->object)
+void WrapBuilder::mapToExternalTemplateFunction(Types::ScriptnodeCallbacks::ID cb, CallbackList requiredFunctions)
 {
-#if SNEX_MIR_BACKEND
-	jassertfalse;
-#endif
-
-	tp = objectType.getTypedComplexType<StructType>()->getTemplateInstanceParameters();
-	argumentRegisters.addArray(d->args);
-
-	// Add them for the template map function
-	for (auto& a : argumentRegisters)
-		tp.add(TemplateParameter(a->getTypeInfo()));
-}
-
-int WrapBuilder::ExternalFunctionMapData::getChannelFromLastArg() const
-{
-	auto p = tp.getLast().type;
-
-	if (auto st = p.getTypedIfComplexType<StructType>())
-	{
-		if (st->id.getIdentifier() == Identifier("ProcessData"))
-			return st->getTemplateInstanceParameters()[0].constant;
-	}
-
-	if (auto sp = p.getTypedIfComplexType<SpanType>())
-		return sp->getNumElements();
-
-	return -1;
-}
-
-int WrapBuilder::ExternalFunctionMapData::getTemplateConstant(int index) const
-{
-	jassert(tp[index].constantDefined);
-	return tp[index].constant;
-}
-
-juce::Result WrapBuilder::ExternalFunctionMapData::insertFunctionPtrToArgReg(void* ptr, int index /*= 0*/)
-{
-	// Gotta set this before calling anything else...
-	jassert(mainFunction != nullptr);
-
-	if (ptr)
-	{
-		argumentRegisters.insert(index, createPointerArgument(ptr));
-		return Result::ok();
-	}
-	else
-		return Result::fail("Can't find function pointer");
-}
-
-Result WrapBuilder::ExternalFunctionMapData::emitRemappedFunction(FunctionData& f)
-{
-	if (mainFunction == nullptr)
-		return Result::fail(f.getSignature() + ": unspecified external function pointer");
-
-	f.inliner = nullptr;
-	f.function = mainFunction;
-
-	f.args.clear();
-
-	f.functionName = "external " + f.getSignature();
-
-	int i = 1;
-
-	for (auto d : argumentRegisters)
-		f.addArgs(Identifier("a" + String(i++)), d->getTypeInfo());
-
-#if SNEX_ASMJIT_BACKEND
-	if (!f.isResolved())
-		return Result::fail("Can't find function for template parameters " + TemplateParameter::ListOps::toString(tp));
-	else
-		return acg.emitFunctionCall(target, f, object, argumentRegisters);
-#else
-	return Result::fail("funky");
-#endif
-}
-
-snex::jit::FunctionData WrapBuilder::ExternalFunctionMapData::getCallbackFromObject(Types::ScriptnodeCallbacks::ID cb)
-{
-	Array<TypeInfo> args;
-
-	for (auto a : argumentRegisters)
-		args.add(a->getTypeInfo());
-
-	return getCallback(objectType, cb, args);
-}
-
-void* WrapBuilder::ExternalFunctionMapData::getWrappedFunctionPtr(Types::ScriptnodeCallbacks::ID cb)
-{
-	if (auto st = objectType.getTypedComplexType<StructType>())
-	{
-		auto t = st->getMemberTypeInfo("obj");
-		jassert(t.isComplexType());
-
-		// We have to recreate the argument list from the default callbacks because it might want another callback
-		auto prototypes = ScriptnodeCallbacks::getAllPrototypes(&c, getChannelFromLastArg());
-
-		Array<TypeInfo> args;
-
-		for (auto a : prototypes[cb].args)
-			args.add(a.typeInfo);
-
-		auto f = getCallback(t, cb, args);
-		
-		if (!f.function && f.inliner != nullptr)
-		{
-			jassert(f.inliner->inlineType == Inliner::Assembly);
-
-			// This is the case if the wrapper tries to find a valid function pointer that is passed
-			// to the external callback, but if fails to do so, because the function is not compiled
-			// yet. In order to solve this, 
-
-			jassertfalse;
-			return nullptr;
-		}
-		
-		return f.function;
-	}
-
-	return nullptr;
-}
-
-void WrapBuilder::ExternalFunctionMapData::setExternalFunctionPtrToCall(void* mainFunctionPointer)
-{
-	mainFunction = mainFunctionPointer;
-}
-
-snex::jit::FunctionData WrapBuilder::ExternalFunctionMapData::getCallback(TypeInfo t, Types::ScriptnodeCallbacks::ID cb, const Array<TypeInfo>& args)
-{
-	Array<FunctionData> matches;
-
-	auto st = t.getTypedComplexType<StructType>();
-
-	FunctionClass::Ptr fc = st->getFunctionClass();
-
-	auto prototype = Types::ScriptnodeCallbacks::getPrototype(&c, cb, getChannelFromLastArg());
-	fc->addMatchingFunctions(matches, fc->getClassName().getChildId(prototype.id.getIdentifier()));
-
-	for (auto& m : matches)
-	{
-		if (m.matchesArgumentTypes(args))
-			return m;
-	}
-
-	return {};
-}
-
-snex::jit::AssemblyRegister::Ptr WrapBuilder::ExternalFunctionMapData::createPointerArgument(void* ptr)
-{
-#if SNEX_ASMJIT_BACKEND
-	AsmCodeGenerator::TemporaryRegister functionPointer(acg, scope, TypeInfo(Types::ID::Pointer, true, false));
-	auto fReg = functionPointer.tempReg;
-	fReg->createRegister(acg.cc);
-	acg.cc.mov(PTR_REG_W(fReg), (uint64_t)ptr);
-	return fReg;
-#else
-	jassertfalse;
-	return nullptr;
-#endif
-}
-
-
-void WrapBuilder::mapToExternalTemplateFunction(Types::ScriptnodeCallbacks::ID cb, CallbackList requiredFunctions, const std::function<Result(ExternalFunctionMapData&)>& templateMapFunction)
-{
-	auto nc = numChannels;
-	auto& jc = c;
-
 	requiredFunctions.addIfNotAlreadyThere(cb);
-
-	setInlinerForCallback(cb, requiredFunctions, Inliner::InlineType::Assembly, [cb, requiredFunctions, nc, &jc, templateMapFunction](InlineData* b)
-	{
-		using namespace Operations;
-
-		auto d = b->toAsmInlineData();
-
-		ExternalFunctionMapData mapData(jc, d);
-
-		auto f = mapData.getCallbackFromObject(cb);
-
-		auto r = Result::ok();
-
-		if (templateMapFunction)
-		{
-			auto r = templateMapFunction(mapData);
-
-			if (!r.wasOk())
-				return r;
-
-			return mapData.emitRemappedFunction(f);
-		}
-		else
-			return Result::fail("Can't find map function");
-	});
+	setInlinerForCallback(cb, requiredFunctions, Inliner::Native, {});
 }
 
 }
@@ -811,7 +611,7 @@ snex::jit::FunctionData WrapLibraryBuilder::createInitConstructor(StructType* st
 				nc->setObjectExpression(initRef);
 				nc->addArgument(objRef);
 
-				if (icf.canBeInlined(true))
+				if (icf.canBeInlined())
 				{
 					SyntaxTreeInlineData sd(nc, {}, icf);
 					sd.object = initRef->clone(d->location);
@@ -962,7 +762,7 @@ Result WrapLibraryBuilder::registerTypes()
 	}
 
 	WrapBuilder event(c, "event", numChannels, WrapBuilder::ForwardToObj);
-	event.mapToExternalTemplateFunction(ScriptnodeCallbacks::ProcessFunction, { ScriptnodeCallbacks::HandleEventFunction }, Callbacks::wrap_event::process);
+	event.mapToExternalTemplateFunction(ScriptnodeCallbacks::ProcessFunction, { ScriptnodeCallbacks::HandleEventFunction });
 	event.flush();
 
 	WrapBuilder os(c, "fix", "NumChannels", numChannels, WrapBuilder::ForwardToObj);
@@ -976,8 +776,8 @@ Result WrapLibraryBuilder::registerTypes()
 
 	WrapBuilder fb(c, "fix_block", "BlockSize", numChannels, WrapBuilder::ForwardToObj);
 	jit::fft_binding::addSourceForwarding(c, fb);
-	fb.mapToExternalTemplateFunction(ScriptnodeCallbacks::PrepareFunction, {}, Callbacks::fix_block::prepare);
-	fb.mapToExternalTemplateFunction(ScriptnodeCallbacks::ProcessFunction, {}, Callbacks::fix_block::process);
+	fb.mapToExternalTemplateFunction(ScriptnodeCallbacks::PrepareFunction, {});
+	fb.mapToExternalTemplateFunction(ScriptnodeCallbacks::ProcessFunction, {});
 	fb.flush();
 
 
@@ -987,7 +787,7 @@ Result WrapLibraryBuilder::registerTypes()
 	frame.addInitFunction(TemplateClassBuilder::Helpers::redirectProcessCallbacksToFixChannel);
 
 	frame.setInlinerForCallback(ScriptnodeCallbacks::ProcessFunction, {}, Inliner::HighLevel, Callbacks::frame::process);
-	frame.mapToExternalTemplateFunction(ScriptnodeCallbacks::PrepareFunction, {}, Callbacks::frame::prepare);
+	frame.mapToExternalTemplateFunction(ScriptnodeCallbacks::PrepareFunction, {});
 
 	frame.flush();
 
@@ -1097,76 +897,6 @@ void WrapLibraryBuilder::registerCoreTemplates()
 
 }
 
-juce::Result WrapLibraryBuilder::Callbacks::fix_block::prepare(WrapBuilder::ExternalFunctionMapData& mapData)
-{
-	int blockSize = mapData.getTemplateConstant(0);
-
-	void* data = nullptr;
-
-#define INSERT(b) if(blockSize == b) data = (void*)scriptnode::wrap::static_functions::fix_block<b>::prepare;
-	INSERT(16);
-	INSERT(32);
-	INSERT(64);
-	INSERT(128);
-	INSERT(256);
-	INSERT(512);
-#undef INSERT
-
-	mapData.setExternalFunctionPtrToCall(data);
-
-	return mapData.insertFunctionPtrToArgReg(mapData.getWrappedFunctionPtr(ScriptnodeCallbacks::PrepareFunction));
-}
-
-juce::Result WrapLibraryBuilder::Callbacks::fix_block::process(WrapBuilder::ExternalFunctionMapData& mapData)
-{
-	struct Key
-	{
-		Key(int b, int c) : blocksize(b), channelAmount(c) { }
-		String toString() const { return String(blocksize << 16 | channelAmount); }
-		int blocksize; int channelAmount;
-	};
-
-	HashMap<String, void*> map;
-
-#define INSERT(b, c) map.set(Key(b, c).toString(), (void*)scriptnode::wrap::static_functions::fix_block<b>::process<Types::ProcessData<c>>);
-	INSERT(16, 1);  INSERT(16, 2);
-	INSERT(32, 1);  INSERT(32, 2);
-	INSERT(64, 1);  INSERT(64, 2);
-	INSERT(128, 1); INSERT(128, 2);
-	INSERT(256, 1); INSERT(256, 2);
-	INSERT(512, 1); INSERT(512, 2);
-#undef INSERT
-
-	auto channelAmount = mapData.getChannelFromLastArg();
-	auto blockSize = mapData.getTemplateConstant(0);
-	auto ptr = map[Key(blockSize, channelAmount).toString()];
-
-	mapData.setExternalFunctionPtrToCall(ptr);
-
-	return mapData.insertFunctionPtrToArgReg(mapData.getWrappedFunctionPtr(ScriptnodeCallbacks::ProcessFunction));
-}
-
-juce::Result WrapLibraryBuilder::Callbacks::wrap_event::process(WrapBuilder::ExternalFunctionMapData& mapData)
-{
-	int numChannels = mapData.getChannelFromLastArg();
-
-	jassert(numChannels > 0 && numChannels <= 2);
-
-	void* processFunctions[2];
-
-	processFunctions[0] = (void*)scriptnode::wrap::static_functions::event::template process<ProcessData<1>>;
-	processFunctions[1] = (void*)scriptnode::wrap::static_functions::event::template process<ProcessData<2>>;
-
-	mapData.setExternalFunctionPtrToCall(processFunctions[numChannels - 1]);
-
-	auto r = mapData.insertFunctionPtrToArgReg(mapData.getWrappedFunctionPtr(ScriptnodeCallbacks::ProcessFunction));
-
-	if (!r.wasOk())
-		return r;
-
-	return mapData.insertFunctionPtrToArgReg(mapData.getWrappedFunctionPtr(ScriptnodeCallbacks::HandleEventFunction), 1);
-}
-
 juce::Result WrapLibraryBuilder::Callbacks::fix::process(InlineData* b)
 {
 	auto f = getFunction(b, "process");
@@ -1229,24 +959,6 @@ juce::Result WrapLibraryBuilder::Callbacks::frame::process(InlineData* b)
 	SyntaxTreeInlineParser p(b, {"data"}, c);
 
 	return p.flush();
-}
-
-juce::Result WrapLibraryBuilder::Callbacks::frame::prepare(WrapBuilder::ExternalFunctionMapData& mapData)
-{
-	int numChannels = mapData.getTemplateConstant(0);
-
-	span<void*, NUM_MAX_CHANNELS> data = { nullptr };
-
-#define INSERT(b) data[b] = (void*)scriptnode::wrap::static_functions::frame<b>::prepare;
-	INSERT(1);
-	INSERT(2);
-	INSERT(4);
-	INSERT(8);
-#undef INSERT
-
-	mapData.setExternalFunctionPtrToCall(data[numChannels]);
-
-	return mapData.insertFunctionPtrToArgReg(mapData.getWrappedFunctionPtr(ScriptnodeCallbacks::PrepareFunction));
 }
 
 snex::jit::FunctionData WrapLibraryBuilder::Callbacks::mod::checkModValue(StructType* st)

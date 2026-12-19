@@ -406,11 +406,7 @@ void SnexPlayground::resized()
 	
 	auto buttonWidth = topRight.getHeight();
 
-#if SNEX_MIR_BACKEND
     showInfo.setVisible(false);
-#else
-	showInfo.setBounds(topRight.removeFromLeft(buttonWidth).reduced(2));
-#endif
 	showWatch.setBounds(topRight.removeFromLeft(buttonWidth).reduced(2));
 	showAssembly.setBounds(topRight.removeFromLeft(buttonWidth).reduced(2));
 	showConsole.setBounds(topRight.removeFromLeft(buttonWidth).reduced(2));
@@ -973,7 +969,7 @@ int AssemblyTokeniser::readNextToken(CodeDocument::Iterator& source)
 {
     auto c = source.nextChar();
 
-    auto commentChar = (juce_wchar)((SNEX_MIR_BACKEND && !SNEX_INCLUDE_NMD_ASSEMBLY) ? '#' : ';');
+    auto commentChar = (juce_wchar)((!SNEX_INCLUDE_NMD_ASSEMBLY) ? '#' : ';');
     
     if (c == commentChar)
     {
@@ -993,7 +989,7 @@ int AssemblyTokeniser::readNextToken(CodeDocument::Iterator& source)
 
         return Location;
     }
-#if SNEX_MIR_BACKEND && !SNEX_INCLUDE_NMD_ASSEMBLY
+#if !SNEX_INCLUDE_NMD_ASSEMBLY
     
     if(c == 'l')
     {

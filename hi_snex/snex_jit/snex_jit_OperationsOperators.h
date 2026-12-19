@@ -35,7 +35,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 
@@ -75,9 +74,6 @@ struct Operations::BinaryOp : public Expression
 
 	void process(BaseCompiler* compiler, BaseScope* scope) override;
 
-#if REMOVE_REUSABLE_REG
-	bool usesTempRegister = false;
-#endif
 
 	TokenType op;
 };
@@ -96,7 +92,6 @@ struct Operations::VectorOp : public Expression
 		if (!BlockParser::isVectorOp(opType, target) && BlockParser::isVectorOp(opType, opPtr) && as<FunctionCall>(target) == nullptr)
 			l.throwError("left operator must be vector");
 
-		isSimd4 = SpanType::isSimdType(target->getTypeInfo());
 
 		const String validOps = "*+-=";
 
@@ -145,13 +140,11 @@ struct Operations::VectorOp : public Expression
 
 	void process(BaseCompiler* compiler, BaseScope* scope) override;
 
-	static uint32 getFunctionSignatureId(const String& functionName, bool isSimd);
 
 	struct SerialisedVectorOp;
 
 	void emitVectorOp(BaseCompiler* compiler, BaseScope* scope);
 
-	bool isSimd4 = false;
 	bool isChildOp = false;
 	TokenType opType;
 };
@@ -544,7 +537,6 @@ struct Operations::Compare : public Expression
 	void process(BaseCompiler* compiler, BaseScope* scope) override;
 
 	TokenType op;
-	bool useAsmFlag = false;
 
 private:
 

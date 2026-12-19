@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 snex::jit::Operations::Statement::Ptr Operations::InlinedParameter::clone(Location l) const
@@ -47,28 +46,7 @@ void Operations::InlinedParameter::process(BaseCompiler* compiler, BaseScope* sc
 {
 	processBaseWithChildren(compiler, scope);
 
-	COMPILER_PASS(BaseCompiler::RegisterAllocation)
-	{
-		reg = source->reg;
-	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		if (source->currentPass != BaseCompiler::CodeGeneration)
-		{
-			source->process(compiler, scope);
-		}
-
-		if (reg == nullptr)
-			reg = source->reg;
-
-		if (reg == nullptr)
-			location.throwError("Can't find source reg");
-
-		jassert(reg != nullptr);
-	}
-#endif
 }
 
 Operations::TokenType Operations::VariableReference::getWriteAccessType()
@@ -289,178 +267,6 @@ void Operations::VariableReference::process(BaseCompiler* compiler, BaseScope* s
 			objectExpression->location.throwError("expression must have class type");
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::RegisterAllocation)
-	{
-		if (isConstExpr())
-		{
-			Ptr c = new Immediate(location, getConstExprValue());
-			replaceInParent(c);
-			return;
-		}
-
-		// We need to initialise parameter registers before the rest
-		if (parameterIndex != -1)
-		{
-			reg = compiler->registerPool.getRegisterForVariable(scope, id);
-
-			if (isFirstReference())
-			{
-				if (auto fScope = scope->getParentScopeOfType<FunctionScope>())
-				{
-					AsmCodeGenerator asg(getFunctionCompiler(compiler), &compiler->registerPool, getType(), location, compiler->getOptimizations());
-					asg.emitParameter(dynamic_cast<Function*>(fScope->parentFunction), nullptr, reg, parameterIndex);
-				}
-			}
-
-			return;
-		}
-	}
-
-
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		if (parameterIndex != -1)
-			return;
-
-		if (isApiClass(scope))
-			return;
-
-		// It might already be assigned to a reused register
-		if (reg == nullptr)
-		{
-			if (objectExpression == nullptr && objectAdress.getType() == Types::ID::Integer)
-			{
-				if (auto fs = scope->getParentScopeOfType<FunctionScope>())
-				{
-					if (auto pf = dynamic_cast<Function*>(fs->parentFunction))
-					{
-						if (pf->objectPtr != nullptr)
-						{
-							if (auto cs = dynamic_cast<ClassScope*>(variableScope.get()))
-							{
-								if (cs->typePtr != nullptr && compiler->fitsIntoNativeRegister(cs->typePtr))
-								{
-									auto ot = pf->objectPtr->getType();
-									auto dt = compiler->getRegisterType(TypeInfo(cs->typePtr.get()));
-									jassertEqual(ot, dt);
-									reg = pf->objectPtr;
-									return;
-								}
-							}
-
-							auto regType = compiler->getRegisterType(getTypeInfo());
-							auto acg = CREATE_ASM_COMPILER(regType);
-
-							if (regType == Types::ID::Pointer)
-								reg = compiler->registerPool.getNextFreeRegister(scope, getTypeInfo());
-							else
-								reg = compiler->registerPool.getNextFreeRegister(scope, TypeInfo(regType, true));
-
-							reg->setReference(scope, id);
-							acg.emitThisMemberAccess(reg, pf->objectPtr, objectAdress);
-
-							replaceMemoryWithExistingReference(compiler);
-							return;
-
-						}
-						else
-						{
-							location.throwError("Can't find this pointer");
-						}
-					}
-				}
-			}
-
-			if (!objectAdress.isVoid() || objectExpression != nullptr)
-			{
-				if (objectExpression != nullptr && compiler->fitsIntoNativeRegister(objectExpression->getTypeInfo().getComplexType().get()))
-				{
-					auto t = compiler->getRegisterType(getTypeInfo());
-					auto ot = compiler->getRegisterType(objectExpression->getTypeInfo());
-
-					jassertEqual(ot, t);
-
-					return;
-				}
-
-				// the object address is either the pointer to the object or a offset to the
-				// given objectPointer
-				jassert((objectAdress.getType() == Types::ID::Pointer && objectExpression == nullptr) ||
-					(objectAdress.getType() == Types::ID::Integer && objectExpression != nullptr));
-
-				if (objectPtr == nullptr)
-				{
-					if (objectExpression == nullptr)
-						location.throwError("Can't resolve object pointer");
-
-					objectPtr = objectExpression->getTypeInfo().getComplexType().get();
-				}
-
-				auto regType = objectAdress.getType() == Types::ID::Pointer ? TypeInfo(objectPtr.get()) : TypeInfo(Types::ID::Integer);
-
-				auto asg = CREATE_ASM_COMPILER(Types::ID::Pointer);
-				reg = compiler->registerPool.getNextFreeRegister(scope, regType);
-				reg->setDataPointer(objectAdress.getDataPointer(), true);
-				reg->createMemoryLocation(asg.cc);
-
-
-
-				return;
-			}
-			else
-			{
-				if (variableScope != nullptr)
-					reg = compiler->registerPool.getRegisterForVariable(variableScope, id);
-				else
-					location.throwError("Can't resolve variable " + id.toString());
-			}
-		}
-
-		if (reg->isActive() && findParentStatementOfType<ConditionalBranch>(this) != nullptr)
-		{
-			// the code generation has already happened before the branch so that we have the global register
-			// available in any case
-			return;
-		}
-
-		auto asg = CREATE_ASM_COMPILER(getType());
-
-		isFirstOccurence = (!reg->isActive() && !reg->isMemoryLocation()) || isFirstReference();
-
-		if (isFirstOccurence)
-		{
-			auto assignmentType = getWriteAccessType();
-			auto rd = scope->getRootClassScope()->rootData.get();
-
-			if (variableScope->getScopeType() == BaseScope::Class && rd->contains(id.id))
-			{
-				auto dataPointer = rd->getDataPointer(id.id);
-
-				if (assignmentType != JitTokens::void_)
-				{
-					reg->setDataPointer(dataPointer, true);
-
-					auto ass = findParentStatementOfType<Assignment>(this);
-
-
-					if (assignmentType != JitTokens::assign_ || ass == nullptr || ass->loadDataBeforeAssignment() || forceLoadData)
-						reg->loadMemoryIntoRegister(asg.cc);
-					else
-						reg->createRegister(asg.cc);
-				}
-				else
-				{
-					reg->setDataPointer(dataPointer, true);
-					reg->createMemoryLocation(asg.cc);
-
-					if (reg->getType() == Types::ID::Pointer)
-						reg->loadMemoryIntoRegister(asg.cc);
-				}
-			}
-		}
-	}
-#endif
 }
 
 bool Operations::VariableReference::isLastVariableReference() const
@@ -586,58 +392,6 @@ void Operations::DotOperator::process(BaseCompiler* compiler, BaseScope* scope)
 		}
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		if (auto vp = as<SymbolStatement>(getDotChild()))
-		{
-			if (auto st = getSubExpr(0)->getTypeInfo().getTypedIfComplexType<StructType>())
-			{
-				auto classId = st->id;
-				auto childId = vp->getSymbol();
-
-				// If this happens, the inliner shouldn't have replaced the variable
-				// with a dot operation...
-				jassert(childId.id.getParent() == classId);
-			}
-
-			if (compiler->fitsIntoNativeRegister(getSubExpr(0)->getTypeInfo().getComplexType().get()))
-				reg = getSubRegister(0);
-			else
-			{
-				reg = compiler->registerPool.getNextFreeRegister(scope, getTypeInfo());
-				reg->setReference(scope, vp->getSymbol());
-
-				auto acg = CREATE_ASM_COMPILER(compiler->getRegisterType(getTypeInfo()));
-
-				auto p = getSubRegister(0);
-				auto c = getSubRegister(1);
-
-				if (!p->isActive() && !p->isMemoryLocation())
-				{
-					auto dp = getDotParent();
-					location.throwError("dot parent is unresolved");
-				}
-					
-
-				acg.emitMemberAcess(reg, p, c);
-
-				Expression::replaceMemoryWithExistingReference(compiler);
-			}
-		}
-		else if (auto dp = as<DotOperator>(getDotChild()))
-		{
-			// Should be resolved already...
-			jassert(getSubRegister(1) != nullptr);
-			reg = getSubRegister(1);
-		}
-		else
-		{
-			auto c = getDotChild();
-			jassertfalse;
-		}
-	}
-#endif
 }
 
 
@@ -668,43 +422,6 @@ void Operations::ThisPointer::process(BaseCompiler* compiler, BaseScope* scope)
 		
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		auto fScope = scope->getParentScopeOfType<FunctionScope>();
-
-		jassert(fScope != nullptr);
-
-		Symbol thisSymbol(NamespacedIdentifier("this"), getTypeInfo());
-
-		if (auto ie = StatementBlock::findInlinedParameterInParentBlocks(this, thisSymbol))
-		{
-			reg = ie->getSubRegister(0);
-
-			// If this happens, the ThisPointer will most likely point to another object
-			if (reg != nullptr && reg->getTypeInfo() != thisSymbol.typeInfo)
-				reg = nullptr;
-		}
-
-		if (reg == nullptr)
-		{
-			if (auto f = dynamic_cast<Function*>(fScope->parentFunction))
-				reg = f->objectPtr;
-		}
-
-		if (reg == nullptr)
-			location.throwError("can't resolve this pointer");
-
-		auto objType = compiler->getRegisterType(reg->getTypeInfo());
-		auto thisType = compiler->getRegisterType(getTypeInfo());
-		jassertEqual(objType, thisType);
-	
-
-		// Fix inlining:
-		// the scope will fuck up the object pointer of the function
-		// check the object pointer from the inlined function (arg is -1)		
-	}
-#endif
 }
 
 void Operations::InlinedArgument::process(BaseCompiler* compiler, BaseScope* scope)
@@ -713,85 +430,18 @@ void Operations::InlinedArgument::process(BaseCompiler* compiler, BaseScope* sco
 
 	processBaseWithChildren(compiler, scope);
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		if (s.typeInfo.isComplexType() && !s.isReference())
-		{
-			auto acg = CREATE_ASM_COMPILER(getTypeInfo().getType());
-			auto stackPtr = acg.cc.newStack((uint32_t)s.typeInfo.getRequiredByteSize(), (uint32_t)s.typeInfo.getRequiredAlignment());
-			auto target = compiler->getRegFromPool(scope, s.typeInfo);
-			target->setCustomMemoryLocation(stackPtr, false);
-			auto source = getSubRegister(0);
-
-			acg.emitComplexTypeCopy(target, source, s.typeInfo.getComplexType());
-			getSubExpr(0)->reg = target;
-
-			reg = getSubRegister(0);
-		}
-	}
-#endif
 }
 
 void Operations::Immediate::process(BaseCompiler* compiler, BaseScope* scope)
 {
 	processBaseWithoutChildren(compiler, scope);
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		// We don't need to use the target register from the 
-		// assignment for immediates
-		reg = nullptr;
-
-		reg = compiler->getRegFromPool(scope, getTypeInfo());
-		reg->setDataPointer(v.getDataPointer(), true);
-
-		reg->createMemoryLocation(getFunctionCompiler(compiler));
-	}
-#endif
 }
 
 void Operations::MemoryReference::process(BaseCompiler* compiler, BaseScope* scope)
 {
 	processBaseWithChildren(compiler, scope);
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		auto registerType = compiler->getRegisterType(type);
-
-		ignoreUnused(registerType);
-
-		auto baseReg = getSubRegister(0);
-
-		jassert(baseReg != nullptr);
-
-		reg = compiler->registerPool.getNextFreeRegister(scope, type);
-
-		X86Mem ptr;
-
-		if (baseReg->isMemoryLocation())
-			ptr = baseReg->getAsMemoryLocation().cloneAdjustedAndResized(offsetInBytes, 8);
-		else if (baseReg->isGlobalVariableRegister())
-		{
-			auto acg = CREATE_ASM_COMPILER(Types::ID::Pointer);
-			auto b_ = acg.cc.newGpq();
-
-			acg.cc.mov(b_, reinterpret_cast<int64_t>(baseReg->getGlobalDataPointer()) + (int64_t)offsetInBytes);
-
-			ptr = x86::qword_ptr(b_);
-		}
-		else
-			ptr = x86::ptr(PTR_REG_W(baseReg)).cloneAdjustedAndResized(offsetInBytes, 8);
-
-
-
-		reg->setCustomMemoryLocation(ptr, true);
-
-		reg = compiler->registerPool.getRegisterWithMemory(reg);
-	}
-#endif
 }
 
 }

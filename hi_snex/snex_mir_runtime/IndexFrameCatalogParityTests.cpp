@@ -92,13 +92,11 @@ public:
 			expect(result.wasOk(), result.getErrorMessage());
 			if (result.failed())
 				continue;
-			// Check request transport, including the logical lane count (3 and 4 can share a stride).
-			PortableMirArtifact::Metadata metadata;
-			MemoryBlock wire;
-			result = PortableMirArtifact::read(artifact, metadata, wire);
+			// Lane counts belong to local lowering, not the source artifact (3 and 4 can share a stride).
+			auto original = mir::MirCompiler::createLoweringInput(
+			    compiler.getAST(), compiler.getNamespaceHandler().createDataLayouts(), compiler.getFunctionMap());
 			mir::LoweringInput input;
-			if (result.wasOk())
-				result = PortableAst::decodeLoweringInput(wire, input);
+			result = mir::extractCompilerIndexHelpers(compiler, original, input);
 			expect(result.wasOk(), result.getErrorMessage());
 			if (result.failed())
 				continue;

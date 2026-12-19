@@ -35,7 +35,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 
@@ -81,8 +80,6 @@ public:
 		FunctionTemplateParsing,
 		FunctionParsing,
 		FunctionCompilation,
-		RegisterAllocation,
-		CodeGeneration,
 		numPasses
 	};
 
@@ -205,10 +202,8 @@ public:
 		case PreSymbolOptimization:			logMessage(PassMessage, "Optimization Stage 1"); break;
 		case PostSymbolOptimization:		logMessage(PassMessage, "Optimization Stage 2"); break;
 		case ResolvingSymbols:				logMessage(PassMessage, "Resolving symbols"); break;
-		case RegisterAllocation:			logMessage(PassMessage, "Allocating Registers"); break;
 		case TypeCheck:						logMessage(PassMessage, "Checking Types"); break;
 		case FunctionCompilation:			logMessage(PassMessage, "Compiling Functions"); break;
-		case CodeGeneration:				logMessage(PassMessage, "Generating assembly code"); break;
 		case numPasses:
 		default:
 			break;
@@ -243,12 +238,6 @@ public:
 
 	StringArray getOptimizations() const;
 
-	AssemblyRegister::Ptr getRegFromPool(BaseScope* scope, TypeInfo type)
-	{
-		return registerPool.getNextFreeRegister(scope, type);
-	}
-
-	AssemblyRegisterPool registerPool;
 
 	
 

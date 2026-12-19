@@ -35,7 +35,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 
@@ -77,17 +76,6 @@ public:
 
 	~FunctionScope() {}
 
-	AssemblyRegister* getRegister(const Symbol& ref)
-	{
-		for (auto r : allocatedRegisters)
-		{
-			if (r->getVariableId() == ref)
-				return r;
-		}
-
-		return nullptr;
-	}
-
 	ComplexType::Ptr getClassType()
 	{
 		if (hardcodedClassType != nullptr)
@@ -104,12 +92,6 @@ public:
 		hardcodedClassType = cs.get();
 	}
 
-	void addAssemblyRegister(AssemblyRegister* newRegister)
-	{
-		allocatedRegisters.add(newRegister);
-	}
-
-	ReferenceCountedArray<AssemblyRegister> allocatedRegisters;
 
 	ReferenceCountedObject* parentFunction = nullptr;
 	FunctionData data;

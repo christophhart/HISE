@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
@@ -390,113 +389,12 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 						compiler->executeScopedPass(BaseCompiler::FunctionCompilation, internalClassScope, inf);
 						
 						fc->function.function = inf->data.function;
-#if 0
-						auto fInliner = f.functionToCompile.inliner;
-
-						FunctionCompileData fcd(f.functionToCompile, compiler, scope);
-
-						auto innerFunc = new FunctionCall(location, nullptr, { f.functionToCompile.id, f.functionToCompile.returnType }, {});
-						auto obj = new MemoryReference(location, d.rootObject->clone(location), TypeInfo(f.objType, false, true), f.offsetFromRoot);
-						innerFunc->setObjectExpression(obj);
-						
-						fcd.statementToCompile = innerFunc;
-
-						for (int i = 0; i < fc->getNumArguments(); i++)
-						{
-							innerFunc->addArgument(fc->getArgument(i)->clone(location));
-						}
-
-						if (fInliner->highLevelFunc)
-						{
-							statements->addStatement(innerFunc);
-							SyntaxTreeInlineData::processUpToCurrentPass(statements, innerFunc);
-							
-							innerFunc->inlineAndSetType(compiler, f.functionToCompile);
-
-							auto block = statements->getLastStatement();
-
-							block->replaceInParent(new Noop(location));
-
-							auto inf = new Function(location, {f.functionToCompile.id, f.functionToCompile.returnType});
-
-							// Continue here...
-							jassertfalse;
-							
-							
-
-#if 0
-							SyntaxTreeInlineData b(innerFunc, as<SyntaxTree>(statements)->getPath(), f.functionToCompile);
-							b.object = obj;
-
-							for (int i = 0; i < innerFunc->getNumArguments(); i++)
-							{
-								b.args.add(innerFunc->getArgument(i)->clone(location));
-							}
-
-							
-
-							auto ok = fInliner->process(&b);
-							location.test(ok);
-
-							b.replaceIfSuccess();
-							b.target->replaceInParent(new Noop(location));
-#endif
-
-							if (auto asf = as<FunctionCall>(fcd.statementToCompile))
-							{
-								if (auto fPointer = asf->function.function)
-								{
-									dynamic_cast<StructType*>(f.objType.get())->injectMemberFunctionPointer(f.functionToCompile, fPointer);
-									continue;
-								}
-							}
-						}
-						else
-						{
-							fcd.statementToCompile = innerFunc;
-						}
-
-
-
-						void* fPointer = nullptr;
-						
-						if (as<FunctionCall>(fcd.statementToCompile))
-						{
-							fPointer = compileFunction(fcd, BIND_MEMBER_FUNCTION_1(Function::compileAsmInlinerBeforeCodegen));
-						}
-						else if (auto sb = as<StatementBlock>(fcd.statementToCompile))
-						{
-							ScopedPointer<FunctionScope> thisFunctionScope = new FunctionScope(scope, f.functionToCompile.id, true);
-							thisFunctionScope->setHardcodedClassType(f.objType);
-
-							thisFunctionScope->data = f.functionToCompile;
-
-							thisFunctionScope->parameters.addArray(parameters);
-							
-
-							fcd.functionScopeToUse = thisFunctionScope;
-
-							fPointer = compileFunction(fcd, BIND_MEMBER_FUNCTION_1(Function::compileSyntaxTree));
-						}
-						
-						dynamic_cast<StructType*>(f.objType.get())->injectMemberFunctionPointer(f.functionToCompile, fPointer);
-
-						fc->function.function = fPointer;
-#endif
 					}
 				};
 			}
 
 			return false;
 		}, IterationType::AllChildStatements);
-
-		FunctionCompileData fcd(data, compiler, scope);
-
-		fcd.statementToCompile = statements;
-		fcd.functionScopeToUse = functionScope.get();
-
-		compileFunction(fcd, BIND_MEMBER_FUNCTION_1(Function::compileSyntaxTree));
-		
 
 		if (scope->getRootClassScope() == scope)
 		{
@@ -529,140 +427,6 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 
 		compiler->setCurrentPass(BaseCompiler::FunctionCompilation);
 	}
-}
-
-void* Operations::Function::compileFunction(FunctionCompileData& f, const FunctionCompileData::InnerFunction& func)
-{
-#if !SNEX_MIR_BACKEND
-	f.assemblyLogger = new asmjit::StringLogger();
-
-	auto runtime = getRuntime(f.compiler);
-
-	ScopedPointer<asmjit::CodeHolder> ch = new asmjit::CodeHolder();
-	ch->setLogger(f.assemblyLogger);
-	ch->setErrorHandler(f.errorHandler);
-	ch->init(runtime->environment());
-
-	//code->setErrorHandler(this);
-
-	f.cc = new asmjit::X86Compiler(ch);
-
-	AsmCleanupPass* p = nullptr;
-
-	if (f.scope->getGlobalScope()->getOptimizationPassList().contains(OptimizationIds::AsmOptimisation))
-	{
-		f.cc->addPass(p = new AsmCleanupPass());
-	}
-
-	dynamic_cast<ClassCompiler*>(f.compiler)->setFunctionCompiler(f.cc);
-
-	f.compiler->registerPool.clear();
-
-	func(f);
-	
-	f.cc->endFunc();
-	f.cc->finalize();
-
-	if (p != nullptr)
-		f.cc->deletePass(p);
-
-	f.cc = nullptr;
-
-	(asmjit::ErrorCode)runtime->add(&f.data.function, ch);
-
-	jassert(f.data.function != nullptr);
-
-	auto& as = dynamic_cast<ClassCompiler*>(f.compiler)->assembly;
-
-	juce::String fName = f.data.getSignature();
-
-	as << "; function " << fName << "\n";
-	as << f.assemblyLogger->data();
-
-	ch->setLogger(nullptr);
-	f.assemblyLogger = nullptr;
-	ch = nullptr;
-
-	return f.data.function;
-#else
-	return nullptr;
-#endif
-}
-
-void Operations::Function::compileSyntaxTree(FunctionCompileData& f)
-{
-	auto compiler = f.compiler;
-	auto scope = f.scope;
-
-	ignoreUnused(compiler);
-
-	hasObjectPtr = scope->getParent()->getScopeType() == BaseScope::Class && !f.data.returnType.isStatic();
-
-#if !SNEX_MIR_BACKEND
-
-	FuncSignatureX sig;
-
-	auto objectType = hasObjectPtr ? compiler->getRegisterType(TypeInfo(dynamic_cast<ClassScope*>(scope)->typePtr.get())) : Types::ID::Void;
-
-	AsmCodeGenerator::fillSignature(f.data, sig, objectType);
-	auto funcNode = f.cc->addFunc(sig);
-
-	if (hasObjectPtr)
-	{
-		auto rType = compiler->getRegisterType(TypeInfo(dynamic_cast<ClassScope*>(scope)->typePtr.get()));
-		objectPtr = compiler->registerPool.getNextFreeRegister(f.functionScopeToUse, TypeInfo(rType, true));
-		auto asg = CREATE_ASM_COMPILER(rType);
-		asg.emitParameter(this, funcNode, objectPtr, -1);
-	}
-	
-	compiler->executePass(BaseCompiler::RegisterAllocation, f.functionScopeToUse, f.statementToCompile.get());
-	compiler->executePass(BaseCompiler::CodeGeneration, f.functionScopeToUse, f.statementToCompile.get());
-#endif
-}
-
-void Operations::Function::compileAsmInlinerBeforeCodegen(FunctionCompileData& f)
-{
-#if SNEX_ASMJIT_BACKEND
-	auto fc = as<FunctionCall>(f.statementToCompile);
-
-	jassert(fc != nullptr);
-
-	auto st = fc->getObjectExpression()->getTypeInfo().getTypedComplexType<StructType>();
-
-	auto compiler = f.compiler;
-
-	FuncSignatureX sig;
-	AsmCodeGenerator::fillSignature(f.data, sig, Types::ID::Pointer);
-	auto funcNode = f.cc->addFunc(sig);
-
-	auto rType = compiler->getRegisterType(TypeInfo(st));
-	auto objectPtr = compiler->registerPool.getNextFreeRegister(f.scope, TypeInfo(st));
-
-	auto acg = CREATE_ASM_COMPILER(rType);
-
-	acg.emitParameter(f.data, funcNode, objectPtr, -1, true);
-
-	AssemblyRegister::List parameters;
-
-	int i = 0;
-
-	for (auto a : f.data.args)
-	{
-		auto pReg = compiler->registerPool.getNextFreeRegister(f.scope, a.typeInfo);
-		acg.emitParameter(f.data, funcNode, pReg, i++, true);
-	}
-
-	AssemblyRegister::Ptr returnReg;
-
-	if (f.data.returnType != TypeInfo(Types::ID::Void))
-	{
-		returnReg = compiler->registerPool.getNextFreeRegister(f.scope, f.data.returnType);
-	}
-
-	auto ok = acg.emitFunctionCall(returnReg, f.data, objectPtr, parameters);
-
-	location.test(ok);
-#endif
 }
 
 void FunctionCall::resolveBaseClassMethods()
@@ -859,7 +623,7 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 
 		if (callType == InbuiltFunction)
 		{
-			if (!function.canBeInlined(true))
+			if (!function.canBeInlined())
 			{
 				recordRealtimeDependency(function);
 				jassert(function.isResolved());
@@ -1069,220 +833,6 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 		throwError(s);
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::RegisterAllocation)
-	{
-		if (isVectorOpFunction())
-			return;
-
-		jassert(fc != nullptr);
-
-		auto t = getTypeInfo().toPointerIfNativeRef();
-		reg = compiler->getRegFromPool(scope, t);
-
-		if (shouldInlineFunctionCall(compiler, scope))
-		{
-			return;
-		}
-		else
-		{
-			for (int i = 0; i < getNumArguments(); i++)
-			{
-				if (auto arg = getArgument(i))
-				{
-					if (arg->reg != nullptr && !arg->reg->getVariableId())
-					{
-						parameterRegs.add(arg->reg);
-						continue;
-					}
-				}
-
-				tryToResolveType(compiler);
-
-
-				auto pType = function.args[i].typeInfo;
-				
-				if (pType.isDynamic())
-					pType = getArgument(i)->getTypeInfo().withModifiers(pType.isConst(), pType.isRef());
-				
-				jassert(pType.isValid());
-
-				pType = pType.toPointerIfNativeRef();
-
-				
-				
-				auto asg = CREATE_ASM_COMPILER(getType());
-
-				if (pType.isComplexType() && !pType.isRef())
-				{
-					auto alignment = pType.getRequiredAlignment();
-					auto size = pType.getRequiredByteSize();
-
-					// This will be initialised using SSE instructions...
-					if (size % 16 == 0 && size > 0)
-						alignment = 16;
-
-					auto objCopy = asg.cc.newStack((uint32_t)size, (uint32_t)alignment);
-					auto pReg = compiler->getRegFromPool(scope, TypeInfo(Types::ID::Pointer, true));
-					pReg->setCustomMemoryLocation(objCopy, false);
-					parameterRegs.add(pReg);
-				}
-				else
-				{
-					auto pReg = compiler->getRegFromPool(scope, pType);
-					pReg->createRegister(asg.cc);
-					parameterRegs.add(pReg);
-				}
-			}
-		}
-	}
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		if (isVectorOpFunction())
-			return;
-
-		auto t = getTypeInfo();
-
-		auto asg = CREATE_ASM_COMPILER(reg->getType());
-
-		if (callType == MemberFunction || callType == StaticFunction)
-		{
-			// It might be possible that the JIT compiled member function
-			// might not have been injected into the old function class yet
-
-			if (!function)
-				fc->fillJitFunctionPointer(function);
-
-			if (!function)
-			{
-				ComplexType::Ptr classType;
-
-				if (callType == MemberFunction)
-					classType = getObjectExpression()->getTypeInfo().getComplexType();
-				else
-                {
-                    auto cs = dynamic_cast<ClassScope*>(scope->getScopeForSymbol(function.id));
-                    
-                    if(cs != nullptr)
-                        classType = cs->typePtr;
-                    else
-                        throwError("Can't find class scope");
-                }
-
-				fc = classType->getFunctionClass();
-				ownedFc = fc;
-			}
-		}
-
-		if (!function)
-			fc->fillJitFunctionPointer(function);
-
-		adjustBaseClassPointer(compiler, scope);
-
-		if (shouldInlineFunctionCall(compiler, scope))
-		{
-			inlineFunctionCall(asg);
-
-			return;
-		}
-
-		if (!function)
-		{
-			if (fc == nullptr)
-				throwError("Can't resolve function class");
-
-			if (!fc->fillJitFunctionPointer(function))
-			{
-				if (function.canBeInlined(false)) // function.inliner != nullptr)
-				{
-					inlineFunctionCall(asg);
-					return;
-				}
-				else
-				{
-					if (function.templateParameters.isEmpty())
-						throwError("Can't find function pointer to JIT function " + function.functionName);
-					else
-					{
-
-
-						//throwError("The function template " + function.getSignature({}) + " was not instantiated");
-
-						return;
-					}
-				}
-			}
-		}
-
-		if (function.id.toString() == "stop")
-		{
-			location.calculateLineIfEnabled(compiler->namespaceHandler.shouldCalculateNumbers());
-
-			asg.dumpVariables(scope, location.getLine());
-
-			function.functionName = "";
-			function.functionName << "Line " << juce::String(location.getLine()) << " Breakpoint";
-		}
-		else
-		{
-			for (auto dv : compiler->registerPool.getListOfAllDirtyGlobals())
-			{
-				auto asg = CREATE_ASM_COMPILER(dv->getType());
-				asg.emitMemoryWrite(dv);
-			}
-		}
-
-		VariableReference::reuseAllLastReferences(this);
-
-		for (int i = 0; i < parameterRegs.size(); i++)
-		{
-			auto arg = getArgument(i);
-			auto existingReg = arg->reg;
-			auto pReg = parameterRegs[i];
-			auto acg = CREATE_ASM_COMPILER(arg->getTypeInfo().getType());
-
-			if (function.args[i].isReference() && function.args[i].typeInfo.getType() != Types::ID::Pointer)
-			{
-				acg.emitComment("arg reference -> stack");
-				acg.emitFunctionParameterReference(existingReg, pReg);
-			}
-			else
-			{
-				bool willBeInlined = function.canBeInlined(false);
-
-				if (willBeInlined)
-				{
-					parameterRegs.set(i, existingReg);
-				}
-				else if (pReg->hasCustomMemoryLocation())
-				{
-					acg.emitComplexTypeCopy(pReg, existingReg, getArgument(i)->getTypeInfo().getComplexType());
-
-					auto ptr = pReg->getAsMemoryLocation();
-					pReg->createRegister(acg.cc);
-					acg.cc.lea(PTR_REG_W(pReg), ptr);
-
-					parameterRegs.set(i, pReg);
-				}
-				else if (existingReg != nullptr && existingReg != pReg && existingReg->getVariableId())
-				{
-					acg.emitComment("Parameter Save");
-					acg.emitStore(pReg, existingReg);
-				}
-				else
-					parameterRegs.set(i, existingReg);
-			}
-		}
-
-		if (function.functionName.isEmpty())
-			function.functionName = function.getSignature({});
-
-		auto r = asg.emitFunctionCall(reg, function, hasObjectExpression ? getObjectExpression()->reg : nullptr, parameterRegs);
-
-		if (!r.wasOk())
-			location.throwError(r.getErrorMessage());
-	}
-#endif
 }
 
 
@@ -1298,24 +848,6 @@ bool Operations::FunctionCall::shouldInlineFunctionCall(BaseCompiler* compiler, 
 		return false;
 
 	return scope->getGlobalScope()->getOptimizationPassList().contains(OptimizationIds::Inlining);
-}
-
-void Operations::FunctionCall::inlineFunctionCall(AsmCodeGenerator& asg)
-{
-	AsmInlineData d(asg);
-	d.target = reg;
-	d.object = hasObjectExpression ? getObjectExpression()->reg : nullptr;
-	d.templateParameters = function.templateParameters;
-
-	for (int i = 0; i < getNumArguments(); i++)
-		d.args.add(getArgument(i)->reg);
-
-	auto r = function.inlineFunction(&d);
-
-	reg = d.target;
-
-	if (!r.wasOk())
-		throwError(r.getErrorMessage());
 }
 
 snex::jit::TypeInfo Operations::FunctionCall::getTypeInfo() const
@@ -1365,63 +897,6 @@ bool Operations::FunctionCall::tryToResolveType(BaseCompiler* compiler)
 
 				function.id = function.id.getChildId(function.id.getIdentifier());
 				function.returnType = TypeInfo(cType, false, false);
-#if 0
-                Array<TypeInfo> args;
-                
-                for(auto& a: function.args)
-                    args.add(a.typeInfo);
-                
-                auto cf = fc->getConstructor(args);
-                
-                
-                
-                if(cf.inliner != nullptr)
-                {
-                    function.inliner = cf.inliner;
-                }
-                else
-                {
-                    function.inliner = Inliner::createAsmInliner(function.id, [](InlineData* b)
-                    {
-                        auto d = b->toAsmInlineData();
-
-                        auto typeToInitialise = d->target->getTypeInfo().getComplexType();
-                        auto& cc = d->gen.cc;
-
-                        auto mem = cc.newStack(typeToInitialise->getRequiredByteSize(), typeToInitialise->getRequiredAlignment());
-                        
-                        d->target->setCustomMemoryLocation(mem, false);
-
-                        d->gen.emitStackInitialisation(d->target, typeToInitialise, nullptr, typeToInitialise->makeDefaultInitialiserList());
-
-                        FunctionClass::Ptr fc = typeToInitialise->getFunctionClass();
-
-                        Array<TypeInfo> argTypes;
-
-                        for (auto a : d->args)
-                            argTypes.add(a->getTypeInfo());
-
-                        auto f = fc->getConstructor(argTypes);
-
-                        // Remove the inliner
-                        f.inliner = nullptr;
-                        
-                        if(f.function == nullptr)
-                            return Result::fail("Function must be inlined before codegen");
-                        
-                        auto ok = d->gen.emitFunctionCall(nullptr, f, d->target, d->args);
-
-                        
-                        return Result::ok();
-                    });
-                }
-
-				for (int i = 0; i < getNumArguments(); i++)
-					function.addArgs("a" + String(i + 1), getArgument(i)->getTypeInfo());
-
-				possibleMatches.add(function);
-				callType = StaticFunction;
-#endif
 				return true;
 			}
 
@@ -1523,7 +998,7 @@ void Operations::FunctionCall::inlineAndSetType(BaseCompiler* compiler, const Fu
 
 	bool shouldInline = allowInlining;
 
-	shouldInline &= f.canBeInlined(true);
+	shouldInline &= f.canBeInlined();
 	
 	if (!compiler->getOptimizations().contains(OptimizationIds::Inlining))
 	{
@@ -1613,51 +1088,6 @@ void Operations::FunctionCall::addDefaultParameterExpressions(const FunctionData
 	{
 		addArgument(args[i]);
 		SyntaxTreeInlineData::processUpToCurrentPass(this, args[i]);
-	}
-}
-
-bool Operations::FunctionCall::isVectorOpFunction() const
-{
-	return findParentStatementOfType<VectorOp>(this) != nullptr &&
-		   VectorOp::getFunctionSignatureId(function.id.getIdentifier().toString(), false) != 0;
-}
-
-void Operations::FunctionCall::adjustBaseClassPointer(BaseCompiler* compiler, BaseScope* scope)
-{
-	if (auto obj = getObjectExpression())
-	{
-		jassert(obj->reg != nullptr);
-
-		if (auto st = obj->getTypeInfo().getTypedIfComplexType<StructType>())
-		{
-			auto bindex = st->getBaseClassIndexForMethod(function);
-
-			if (bindex != -1 && st->hasMember(bindex))
-			{
-				if (auto byteOffset = st->getMemberOffset(bindex))
-				{
-#if SNEX_ASMJIT_BACKEND
-					auto asg = CREATE_ASM_COMPILER(obj->reg->getType());
-					AsmCodeGenerator::TemporaryRegister tempReg(asg, scope, obj->reg->getTypeInfo());
-
-					if (obj->reg->isMemoryLocation())
-					{
-						auto mem = obj->reg->getAsMemoryLocation().cloneAdjusted(byteOffset);
-						tempReg.tempReg->setCustomMemoryLocation(mem, obj->reg->isGlobalMemory());
-					}
-					else
-					{
-						auto mem = x86::ptr(PTR_REG_R(obj->reg)).cloneAdjusted(byteOffset);
-						tempReg.tempReg->setCustomMemoryLocation(mem, obj->reg->isGlobalMemory());
-					}
-
-					obj->reg = tempReg.tempReg;
-#else
-					jassertfalse;
-#endif
-				}
-			}
-		}
 	}
 }
 

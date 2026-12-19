@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 InbuiltFunctions::InbuiltFunctions(BaseCompiler* compiler) :
 	FunctionClass(NamespacedIdentifier(Identifier()))

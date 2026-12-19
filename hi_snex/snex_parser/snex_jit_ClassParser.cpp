@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 ClassParser::ClassParser(BaseCompiler* c, const juce::String& code) :

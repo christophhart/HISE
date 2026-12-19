@@ -35,7 +35,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 snex::jit::BlockParser::StatementPtr CodeParser::parseStatementToBlock()
@@ -457,11 +456,6 @@ juce::Result SyntaxTreeInlineParser::flush()
 	
 	for (auto& a : originalArgs)
 		f->parameters.add(a);
-
-	if (d->object != nullptr)
-	{
-		f->hasObjectPtr = true;
-	}
 
 	try
 	{

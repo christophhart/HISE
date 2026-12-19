@@ -32,7 +32,7 @@
 
 #pragma once
 
-#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND
+#if HISE_INCLUDE_SNEX
 namespace snex
 {
 namespace jit
@@ -231,7 +231,7 @@ private:
 */
 Result instantiateIndexHelper(const IndexHelperRequest& request, unsigned int id, IndexHelperCode& output);
 
-#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND
+#if HISE_INCLUDE_SNEX
 struct LoweringInput;
 /** Replaces compiled SNEX index-access implementations with requests for built-in helpers.
 

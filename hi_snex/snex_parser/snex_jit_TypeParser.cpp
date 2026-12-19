@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 TypeParser::TypeParser(TokenIterator& other_, NamespaceHandler& handler, const TemplateParameter::List& tp) :
 	ParserHelpers::TokenIterator(other_),

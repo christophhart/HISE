@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 bool TemplateParameter::ListOps::isParameter(const TemplateParameter::List& l)

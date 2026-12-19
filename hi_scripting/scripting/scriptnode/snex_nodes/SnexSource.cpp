@@ -257,12 +257,7 @@ void SnexSource::addDummyProcessFunctions(String& s, bool addFrame, const String
 
 		String objPtr;
 
-#if SNEX_MIR_BACKEND
 		objPtr << instanceType << "& instance, ";
-#else
-		String instanceDef = instanceType + " instance;";
-		b << instanceDef;
-#endif
 
 		if (addFrame)
 		{
@@ -387,7 +382,6 @@ void SnexSource::ParameterHandler::addParameterCode(String& code)
 		}
 	}
 
-#if SNEX_MIR_BACKEND
 	auto NV = String(parent.getParentNode()->isPolyphonic() ? NUM_POLYPHONIC_VOICES : 1);
 
 	String instanceType = parent.getCurrentClassId().toString() + "<" + NV + ">";
@@ -408,7 +402,6 @@ void SnexSource::ParameterHandler::addParameterCode(String& code)
 		pIndex++;
 	}
 
-#endif
 
 	code << c.toString();
 }
@@ -781,7 +774,6 @@ snex::jit::FunctionData SnexSource::HandlerBase::getFunctionAsObjectCallback(con
 {
 	if (auto wb = parent.getWorkbench())
 	{
-#if SNEX_MIR_BACKEND
 
 		auto fData = wb->getLastResult().obj[id];
 
@@ -791,27 +783,6 @@ snex::jit::FunctionData SnexSource::HandlerBase::getFunctionAsObjectCallback(con
 			return fData;
 		}
 
-#else
-		if (auto obj = wb->getLastResult().mainClassPtr)
-		{
-			auto numChannels = parent.getParentNode()->getCurrentChannelAmount();
-
-			if (numChannels == 0)
-				numChannels = 2;
-
-			auto f = obj->getNodeCallback(Identifier(id), numChannels, checkProcessFunctions);
-
-			if (f.isResolved())
-			{
-				addObjectPtrToFunction(f);
-				return f;
-			}
-			else
-			{
-				return f;
-			}
-		}
-#endif
 	}
 
 	return {};
@@ -827,7 +798,6 @@ void SnexSource::HandlerBase::addObjectPtrToFunction(FunctionData& f)
 
 juce::Result SnexSource::ParameterHandlerLight::recompiledOk(snex::jit::ComplexType::Ptr objectClass)
 {
-#if SNEX_MIR_BACKEND
 
 	auto obj = parent.getWorkbench()->getLastJitObject();
 
@@ -846,39 +816,6 @@ juce::Result SnexSource::ParameterHandlerLight::recompiledOk(snex::jit::ComplexT
 
 	return Result::ok();
 
-#else
-	using namespace snex::jit;
-
-	snex::jit::FunctionClass::Ptr fc = objectClass->getFunctionClass();
-	Array<FunctionData> matches;
-	fc->addMatchingFunctions(matches, fc->getClassName().getChildId("setParameter"));
-
-	SimpleReadWriteLock::ScopedWriteLock l(getAccessLock());
-
-	for (int i = 0; i < matches.size(); i++)
-	{
-		auto m = matches[i];
-
-		if (!m.templateParameters[0].constantDefined)
-			matches.remove(i--);
-	}
-
-	for (int index = 0; index < matches.size(); index++)
-	{
-		auto objPtr = parent.wb->getLastResult().mainClassPtr;
-		String s;
-		
-		pFunctions[index] = matches[index];
-
-		if (pFunctions[index].templateParameters[0].constant != index)
-			return Result::fail("Template index mismatch");
-
-		addObjectPtrToFunction(pFunctions[index]);
-		pFunctions[index].callVoid(lastValues[index]);
-	}
-
-	return Result::ok();
-#endif
 }
 
 SnexComplexDataDisplay::SnexComplexDataDisplay(SnexSource* s) :

@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
     void BaseCompiler::executeOptimization(ReferenceCountedObject* statement, BaseScope* scope)
     {
@@ -154,8 +153,7 @@ USE_ASMJIT_NAMESPACE;
 	}
 
 	BaseCompiler::BaseCompiler(NamespaceHandler& handler) :
-		namespaceHandler(handler),
-		registerPool(this)
+		namespaceHandler(handler)
 	{
 		TemplateObject spanClass({NamespacedIdentifier("span"), {}});
 		auto sId = spanClass.id;
@@ -232,8 +230,7 @@ USE_ASMJIT_NAMESPACE;
 		static constexpr const char* names[] = {
 			"parsing", "complex type parsing", "pre-symbol optimization", "data allocation",
 			"data initialization", "symbol resolution", "type checking", "post-symbol optimization",
-			"function template parsing", "function parsing", "function compilation",
-			"register allocation", "code generation"
+			"function template parsing", "function parsing", "function compilation"
 		};
 		static_assert(std::size(names) == numPasses);
 		hise::UriErrorLogger::SimpleProfiler timer(p < numPasses ? names[p] : "unknown pass");

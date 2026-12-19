@@ -45,7 +45,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 #pragma warning( push )
 #pragma warning( disable : 4244)Do

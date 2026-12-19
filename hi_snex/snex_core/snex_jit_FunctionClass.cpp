@@ -35,7 +35,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 bool FunctionClass::hasFunction(const NamespacedIdentifier& s) const
 {
@@ -249,25 +248,6 @@ snex::jit::Inliner::Ptr FunctionClass::getInliner(const NamespacedIdentifier& id
 	return nullptr;
 }
 
-void FunctionClass::addInliner(const Identifier& id, const Inliner::Func& func, Inliner::InlineType type)
-{
-	auto nId = getClassName().getChildId(id);
-
-	if (isInlineable(nId))
-		return;
-
-	for (auto& f : functions)
-	{
-		if (f->id == nId)
-		{
-			if(type == Inliner::Assembly)
-				f->inliner = new Inliner(nId, func, {});
-			else
-				f->inliner = new Inliner(nId, {}, func);
-		}
-			
-	}
-}
 
 FunctionClass::Map FunctionClass::getMap()
 {
@@ -306,7 +286,6 @@ juce::Identifier FunctionClass::getSpecialSymbol(const NamespacedIdentifier& cla
 	case PostIncOverload: return "operator++";
 	case PostDecOverload: return "operator--";
 	case Subscript:		 return "operator[]";
-	case ToSimdOp:		 return "toSimd";
 	case BeginIterator:  return "begin";
 	case SizeFunction:	 return "size";
 	case GetFrom:		 return "getFrom";

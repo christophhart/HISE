@@ -922,9 +922,6 @@ public:
 					}
 					else if (item->matchesType(Item::DataType::Function))
 					{
-#if !SNEX_ASMJIT_BACKEND
-						if (owner->id == Identifier("dyn") && name == "toSimd") continue;
-#endif
 						String result = "void";
 						StringArray args;
 						for (auto field : item->children)

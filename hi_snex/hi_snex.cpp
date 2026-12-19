@@ -1,7 +1,3 @@
-
-#define ASMJIT_STATIC 1
-#define ASMJIT_EMBED 1
-
 #if SNEX_STANDALONE_PLAYGROUND && !defined(HI_RUN_UNIT_TESTS)
 #define HI_RUN_UNIT_TESTS 1
 #endif
@@ -22,16 +18,6 @@
 
 #if HISE_INCLUDE_SNEX
 
-#if HISE_INCLUDE_SNEX_X64_CODEGEN || SNEX_MIR_BACKEND
-
-#if SNEX_ASMJIT_BACKEND
-#include "src/asmjit/asmjit.h"
-#endif
-
-#include "asmjit_definitions.h"
-
-#endif
-
 using String = juce::String;
 
 #include "snex_parser/snex_jit_TokenIterator.h"
@@ -39,7 +25,6 @@ using String = juce::String;
 #include "snex_core/snex_jit_ComplexTypeLibrary.h"
 #include "snex_library/snex_jit_ApiClasses.h"
 #include "snex_core/snex_jit_ClassScope.h"
-#include "snex_jit/snex_jit_AssemblyRegister.h"
 #include "snex_core/snex_jit_FunctionScope.h"
 #include "snex_core/snex_jit_BaseCompiler.h"
 #include "snex_jit/snex_jit_OperationsBase.h"
@@ -49,7 +34,6 @@ using String = juce::String;
 #include "snex_parser/snex_jit_BlockParser.h"
 #include "snex_parser/snex_jit_ClassParser.h"
 
-#include "snex_jit/snex_jit_CodeGenerator.h"
 #include "snex_jit/snex_jit_OptimizationPasses.h"
 #include "snex_jit/snex_jit_SyntaxTreeWalker.h"
 
@@ -103,7 +87,6 @@ using String = juce::String;
 #endif
 #include "snex_core/snex_jit_ComplexTypeLibrary.cpp"
 #include "snex_library/snex_jit_ApiClasses.cpp"
-#include "snex_jit/snex_jit_AssemblyRegister.cpp"
 #include "snex_core/snex_jit_FunctionScope.cpp"
 #include "snex_core/snex_jit_ClassScope.cpp"
 #include "snex_core/snex_jit_BaseCompiler.cpp"
@@ -115,7 +98,6 @@ using String = juce::String;
 #include "snex_core/snex_jit_JitCallableObject.cpp"
 
 #include "snex_jit/snex_jit_OptimizationPasses.cpp"
-#include "snex_jit/snex_jit_CodeGenerator.cpp"
 #include "snex_jit/snex_jit_SyntaxTreeWalker.cpp"
 
 #include "snex_jit/snex_jit_OperationsBranching.cpp"
@@ -179,13 +161,10 @@ using String = juce::String;
 #include "snex_core/snex_jit_ComplexTypeLibrary.h"
 #include "snex_library/snex_jit_ApiClasses.h"
 #include "snex_core/snex_jit_ClassScope.h"
-#include "snex_jit/snex_jit_AssemblyRegister.h"
 #include "snex_core/snex_jit_FunctionScope.h"
 #include "snex_core/snex_jit_BaseCompiler.h"
 
-#if SNEX_MIR_BACKEND
 #include "snex_mir/snex_MirIndexExtraction.cpp"
-#endif
 
 #if HI_RUN_UNIT_TESTS
 #include "unit_test/snex_jit_UnitTestCase.cpp"
@@ -271,7 +250,7 @@ SnexUnitTestRunner::SnexUnitTestRunner(const StringArray& optimizations)
 	allTests.add(new SnexNodeTests());
 	allTests.add(new SnexFFTTest());
 
-#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND
+#if HISE_INCLUDE_SNEX
 	registerPortableTests(allTests);
 #endif
 

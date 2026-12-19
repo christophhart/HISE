@@ -35,7 +35,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 
@@ -54,7 +53,6 @@ public:
 		{
 			gs->setCurrentClassScope(this);
 
-			runtime = new AsmJitRuntime();
 			rootData = new RootClassData();
 		}
 		else
@@ -91,7 +89,6 @@ public:
 
 	
 
-	ScopedPointer<AsmJitRuntime> runtime;
 	ReferenceCountedObjectPtr<RootClassData> rootData;
 	ComplexType::WeakPtr typePtr;
 	NamespaceHandler* handler = nullptr;

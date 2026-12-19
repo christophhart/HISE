@@ -2027,10 +2027,9 @@ void SnexBasicTests::testVectorOps()
 	if (!shouldRunTest("Testing vector ops"))
 		return;
 
+	ScopedValueSetter<StringArray> restore(optimizations, StringArray{});
 	testVectorOps({});
-	testVectorOps({ OptimizationIds::AutoVectorisation });
-	testVectorOps({ OptimizationIds::AutoVectorisation, OptimizationIds::AsmOptimisation });
-	testVectorOps({ OptimizationIds::AutoVectorisation, OptimizationIds::BinaryOpOptimisation, OptimizationIds::AsmOptimisation });
+	testVectorOps(OptimizationIds::Helpers::getAllIds());
 }
 
 void SnexBasicTests::testVectorOps(const StringArray& opt)

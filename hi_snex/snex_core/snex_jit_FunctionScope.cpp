@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 #if 0
 bool RegisterScope::hasVariable(const NamespacedIdentifier& id) const

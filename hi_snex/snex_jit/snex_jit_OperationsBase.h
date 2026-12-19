@@ -35,7 +35,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 class FunctionScope;
@@ -45,15 +44,11 @@ class FunctionScope;
 
 #define PROCESS_IF_NOT_NULL(expr) if (expr != nullptr) expr->process(compiler, scope);
 #define COMPILER_PASS(x) if (compiler->getCurrentPass() == x)
-#define CREATE_ASM_COMPILER(type) AsmCodeGenerator(getFunctionCompiler(compiler), &compiler->registerPool, type, location, compiler->getOptimizations());
 #define SKIP_IF_CONSTEXPR if(isConstExpr()) return;
 
 /** This class has a variable pool that will not exceed the lifetime of the compilation. */
 namespace Operations
 {
-	using FunctionCompiler = AsmJitX86Compiler;
-
-	static FunctionCompiler& getFunctionCompiler(BaseCompiler* c);
 	static BaseScope* findClassScope(BaseScope* scope);
 	static BaseScope* findFunctionScope(BaseScope* scope);
 
@@ -79,11 +74,7 @@ namespace Operations
 		numIterationTypes
 	};
 
-	using RegPtr = AssemblyRegister::Ptr;
 
-#if SNEX_ASMJIT_BACKEND
-	static AsmJitRuntime* getRuntime(BaseCompiler* c);
-#endif
 
 	using Location = ParserHelpers::CodeLocation;
 	using TokenType = ParserHelpers::TokenType;
@@ -224,13 +215,6 @@ namespace Operations
 			childStatements.swap(first, second);
 		}
 
-		void flushChildStatements()
-		{
-			jassert(currentPass >= BaseCompiler::CodeGeneration);
-
-			childStatements.clear();
-		}
-
 		virtual bool tryToResolveType(BaseCompiler* compiler)
 		{
 			for (auto s : *this)
@@ -323,7 +307,6 @@ namespace Operations
 
 		void removeNoops();
 
-		void attachAsmComment(const juce::String& message);
 
 		TypeInfo checkAndSetType(int offset, TypeInfo expectedType);
 
@@ -354,11 +337,6 @@ namespace Operations
 				if (found)
 					compiler->executeOptimization(this, scope);
 			}
-
-			if (currentPass == BaseCompiler::CodeGeneration && asmComment.isNotEmpty())
-			{
-				ASMJIT_ONLY(getFunctionCompiler(compiler).setInlineComment(asmComment.getCharPointer().getAddress()));
-			}
 		}
 
 		void processBaseWithChildren(BaseCompiler* compiler, BaseScope* scope)
@@ -367,7 +345,6 @@ namespace Operations
 			processAllChildren(compiler, scope);
 		}
 
-		void replaceMemoryWithExistingReference(BaseCompiler* compiler);
 
 		bool isAnonymousStatement() const;
 
@@ -378,37 +355,6 @@ namespace Operations
 		virtual VariableStorage getPointerValue() const;
 
 		Ptr getSubExpr(int index) const;
-
-		/** Returns a pointer to the register of this expression.
-
-			This can be called after the RegisterAllocation pass
-		*/
-		RegPtr getSubRegister(int index) const;
-
-		juce::String asmComment;
-
-		RegPtr reg;
-
-		void releaseRegister()
-		{
-			reg = nullptr;
-		}
-
-		void setTargetRegister(RegPtr targetToUse, bool clearRegister = true)
-		{
-			if (reg != nullptr)
-				return;
-
-#if REMOVE_REUSABLE_REG
-			if (clearRegister)
-			{
-				jassert(targetToUse->canBeReused());
-				targetToUse->clearForReuse();
-			}
-#endif
-
-			reg = targetToUse;
-		}
 
 		String comment;
 
@@ -510,13 +456,6 @@ namespace Operations
 			newClone->returnType = returnType;
 		}
 
-		void allocateReturnRegister(BaseCompiler* c, BaseScope* s)
-		{
-			jassert(hasReturnType());
-
-			returnRegister = c->registerPool.getNextFreeRegister(s, getReturnType().toPointerIfNativeRef());
-		}
-
 		void setParentScopeStatement(ScopeStatementBase* parent)
 		{
 			parentScopeStatement = parent;
@@ -548,12 +487,6 @@ namespace Operations
 			return getStatementListWithReturnType(s->parent);
 		}
 
-		RegPtr getReturnRegister()
-		{
-			jassert(hasReturnType());
-			return returnRegister;
-		}
-
 		bool hasReturnType() const
 		{
 			return returnType.getType() != Types::ID::Dynamic;
@@ -567,7 +500,6 @@ namespace Operations
 
 	protected:
 
-		RegPtr returnRegister;
 		TypeInfo returnType;
 
 	private:
@@ -594,15 +526,9 @@ namespace Operations
 		static void addDestructorToAllChildStatements(Statement::Ptr p, const Symbol& id);
 	};
 
-	/** Just a empty base class that checks whether the global variables will be loaded
-		before the branch.
-	*/
+	/** Common marker for loops and conditional statements. */
 	struct ConditionalBranch
 	{
-		static void preallocateVariableRegistersBeforeBranching(Statement::Ptr stament, BaseCompiler* c, BaseScope* s);
-
-		virtual AsmJitLabel getJumpTargetForEnd(bool getContinue) = 0;
-
 		virtual ~ConditionalBranch() {}
 
 	private:
@@ -800,10 +726,6 @@ public:
 			addDestructors(scope);
 		}
 
-		if(compiler->getCurrentPass() == BaseCompiler::RegisterAllocation && hasReturnType())
-		{
-			allocateReturnRegister(compiler, scope);
-		}
 	}
 
 	bool isFirstReference(Operations::Statement* v) const;

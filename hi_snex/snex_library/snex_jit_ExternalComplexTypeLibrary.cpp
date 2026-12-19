@@ -34,7 +34,6 @@
 namespace snex {
 namespace Types {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 
@@ -88,156 +87,6 @@ private:
 
 		
 
-#if SNEX_ASMJIT_BACKEND
-		static Result prepareInliner(InlineData* b)
-		{
-			auto d = b->toAsmInlineData();
-			auto& cc = d->gen.cc;
-
-			auto prepareType = d->args[0]->getTypeInfo().getTypedComplexType<StructType>();
-			auto polyDataType = d->object->getTypeInfo().getTypedComplexType<StructType>();
-
-			auto sourceOffset = prepareType->getMemberOffset("voiceIndex");
-			auto targetOffset = polyDataType->getMemberOffset("voiceIndex");
-
-			jassertEqual(targetOffset, 0);
-			
-			auto r = cc.newGpq();
-
-			d->object->loadMemoryIntoRegister(cc);
-
-			cc.mov(r, x86::ptr(PTR_REG_R(d->args[0])).cloneAdjustedAndResized(sourceOffset, 8));
-			cc.mov(x86::ptr(PTR_REG_R(d->object)), r);
-
-			return Result::ok();
-		}
-
-		
-
-		static Result getVoiceIndexForDataInliner(InlineData* b)
-		{
-			auto d = b->toAsmInlineData();
-			
-			auto& cc = d->gen.cc;
-
-			d->target->createRegister(d->gen.cc);
-			d->object->loadMemoryIntoRegister(d->gen.cc);
-
-			auto polyDataType = d->object->getTypeInfo().getTypedComplexType<StructType>();
-			auto dataOffset = polyDataType->getMemberOffset("data");
-
-			auto targetMem = x86::ptr(PTR_REG_R(d->object)).cloneAdjustedAndResized(dataOffset, 8);
-
-			AsmCodeGenerator::TemporaryRegister voiceReg(d->gen, d->object->getScope(), Types::ID::Integer);
-
-			cc.lea(INT_REG_W(voiceReg.tempReg), targetMem);
-			cc.lea(PTR_REG_W(d->target), d->args[0]->getMemoryLocationForReference());
-			cc.sub(PTR_REG_W(d->target), INT_REG_R(voiceReg.tempReg));
-			cc.shr(PTR_REG_W(d->target), 3);
-
-			return Result::ok();
-		}
-
-		static Result getInliner(InlineData* b)
-		{
-			auto d = b->toAsmInlineData();
-
-			auto polyDataType = d->object->getTypeInfo().getTypedComplexType<StructType>();
-
-			auto dataOffset = polyDataType->getMemberOffset("data");
-			auto dataType = polyDataType->getTemplateInstanceParameters()[0].type.withModifiers(false, true);
-			auto elementSize = dataType.getRequiredByteSizeNonZero();
-
-			if (isPolyphonyEnabled(polyDataType))
-			{
-				auto& cc = d->gen.cc;
-				d->target->createRegister(cc);
-				AsmCodeGenerator::TemporaryRegister voiceReg(d->gen, d->object->getScope(), Types::ID::Integer);
-				TypeInfo ptrType(Types::ID::Pointer, true);
-
-				d->object->loadMemoryIntoRegister(cc);
-
-				auto& tPtr = PTR_REG_W(d->target);
-				auto& vPtr = INT_REG_W(voiceReg.tempReg);
-				auto& oPtr = PTR_REG_R(d->object);
-				
-				cc.mov(tPtr, x86::ptr(oPtr));
-
-				asmGetVoiceIndex(d->gen, d->target, voiceReg.tempReg);
-
-				// If voice index is -1, make it zero...
-				auto tmp = cc.newGpd();
-				cc.mov(tmp, vPtr);
-				cc.xor_(vPtr, vPtr);
-				cc.test(tmp, tmp);
-				cc.cmovns(vPtr, tmp);
-
-				cc.mov(tPtr, oPtr);
-				cc.imul(vPtr, elementSize);
-				cc.add(tPtr, (int)dataOffset);
-				cc.add(tPtr, vPtr.r64());
-				
-				return Result::ok();
-			}
-			else
-			{
-				d->target->createRegister(d->gen.cc);
-				d->object->loadMemoryIntoRegister(d->gen.cc);
-
-				auto targetMem = x86::ptr(PTR_REG_R(d->object)).cloneAdjustedAndResized(dataOffset, 8);
-				d->gen.cc.lea(PTR_REG_W(d->target), targetMem);
-				return Result::ok();
-			}
-		}
-
-
-		static void asmGetVoiceIndex(AsmCodeGenerator& gen, AssemblyRegister::Ptr objReg, AssemblyRegister::Ptr retReg)
-		{
-			auto& cc = gen.cc;
-
-			retReg->createRegister(cc);
-			objReg->loadMemoryIntoRegister(cc);
-
-			auto& o = PTR_REG_R(objReg);
-			auto& r = INT_REG_W(retReg);
-
-			auto threadIsZero = cc.newLabel();
-			auto branchEnd = cc.newLabel();
-
-			cc.xor_(r, r);
-			cc.cmp(o, 0);
-
-			auto tmp = cc.newGpd();
-			cc.mov(tmp, -1);
-			cc.cmove(r, tmp);
-
-			cc.jz(branchEnd);
-			cc.cmp(x86::ptr(o).cloneResized(8), 0);
-			cc.jz(threadIsZero);
-
-			FunctionData f;
-			f.returnType = Types::ID::Integer;
-			f.function = (void*)PolyHandler::getVoiceIndexStatic;
-			f.setConst(true);
-			AssemblyRegister::List l;
-			auto ok = gen.emitFunctionCall(retReg, f, objReg, l);
-
-			cc.imul(r, x86::ptr(o).cloneAdjustedAndResized(12, 4));
-			cc.jmp(branchEnd);
-			cc.bind(threadIsZero);
-			cc.mov(r, x86::ptr(o).cloneAdjustedAndResized(8, 4));
-			cc.imul(r, x86::ptr(o).cloneAdjustedAndResized(12, 4));
-			cc.bind(branchEnd);
-
-		}
-#else
-
-		static Result prepareInliner(InlineData* b) { jassertfalse; return Result::ok(); };
-		static Result getVoiceIndexForDataInliner(InlineData* b) { jassertfalse; return Result::ok(); };
-		static Result getInliner(InlineData* b) { jassertfalse; return Result::ok(); };
-		static Result asmGetVoiceIndex(InlineData* b) { jassertfalse; return Result::ok(); };
-
-#endif
 
 		static FunctionData prepareFunction(StructType* st)
 		{
@@ -245,7 +94,7 @@ private:
 
 			f.id = st->id.getChildId(f.id.getIdentifier());
 
-			f.inliner = Inliner::createAsmInliner({}, prepareInliner);
+			f.inliner = Inliner::createNativeInliner();
 
 			return f;
 		}
@@ -262,7 +111,7 @@ private:
 
 			f.addArgs("data", argType);
 
-			f.inliner = Inliner::createAsmInliner({}, getVoiceIndexForDataInliner);
+			f.inliner = Inliner::createNativeInliner();
 
 			return f;
 		}
@@ -274,7 +123,7 @@ private:
 			f.id = st->id.getChildId(FunctionClass::getSpecialSymbol({}, FunctionClass::BeginIterator));
 			st->setMethodVisibility(f.id.getIdentifier(), NamespaceHandler::Visibility::Private);
 			f.returnType = st->getTemplateInstanceParameters()[0].type.withModifiers(false, true, false);
-			f.inliner = Inliner::createAsmInliner({}, getInliner);
+			f.inliner = Inliner::createNativeInliner();
 
 			return f;
 		}
@@ -284,7 +133,7 @@ private:
 			FunctionData f;
 			f.id = st->id.getChildId("get");
 			f.returnType = st->getTemplateInstanceParameters()[0].type.withModifiers(false, true);
-			f.inliner = Inliner::createAsmInliner({}, getInliner);
+			f.inliner = Inliner::createNativeInliner();
 			return f;
 		}
 
@@ -296,39 +145,7 @@ private:
 			f.id = st->id.getChildId(FunctionClass::getSpecialSymbol({}, FunctionClass::SizeFunction));
 			f.returnType = TypeInfo(Types::ID::Integer);
 
-			f.inliner = Inliner::createAsmInliner({}, [](InlineData* b)
-			{
-#if SNEX_ASMJIT_BACKEND
-				auto d = b->toAsmInlineData();
-
-				auto polyDataType = d->object->getTypeInfo().getTypedComplexType<StructType>();
-
-				if (!isPolyphonyEnabled(polyDataType))
-					d->target->setImmediateValue(1);
-				else
-				{
-					auto& cc = d->gen.cc;
-
-					AsmCodeGenerator::TemporaryRegister polyPtrReg(d->gen, d->object->getScope(), TypeInfo(Types::ID::Pointer, true));
-
-					d->object->loadMemoryIntoRegister(cc);
-					cc.mov(polyPtrReg.get(), x86::ptr(PTR_REG_R(d->object)));
-
-					asmGetVoiceIndex(d->gen, polyPtrReg.tempReg, d->target);
-
-					// if the voice index is -1, make it numVoices
-					// otherwise make it 1
-					auto& tPtr = INT_REG_W(d->target);
-					auto tmp = cc.newGpd();
-					
-					cc.cmp(tPtr, -1);
-					cc.mov(tmp, 18);
-					cc.mov(tPtr, 1);
-					cc.cmove(tPtr, tmp);
-				}
-#endif
-				return Result::ok();
-			});
+			f.inliner = Inliner::createNativeInliner();
 
 
 			return f;
@@ -430,20 +247,6 @@ jit::ComplexType::Ptr RampWrapper<T>::createComplexType(Compiler& c, const Ident
 		return SyntaxTreeInlineParser(b, {"newTargetValue"}, c).flush();
 	});
 
-#if SNEX_ASMJIT_BACKEND
-	ADD_INLINER(get,
-	{
-		SETUP_INLINER(T);
-		d->target->createRegister(cc);
-		auto ret = FP_REG_W(d->target);
-
-		cc.setInlineComment("inline get()");
-		IF_(float) cc.movss(ret, MEMBER_PTR(value));
-		IF_(double) cc.movsd(ret, MEMBER_PTR(value));
-
-		return Result::ok();
-	});
-#endif
 
 
 	return obj->finaliseAndReturn();
@@ -583,83 +386,12 @@ struct ExternalDataTemplateBuilder: public TemplateClassBuilder
 
 	static Result createEmbeddedSetExternalData(InlineData* b)
 	{
-#if 0
-		auto d = b->toAsmInlineData();
-
-		auto st = d->args[0]->getTypeInfo().getTypedComplexType<StructType>();
-
-		auto comp = st->getCompiler();
-
-		jassert(comp != nullptr);
-
-		auto ed = comp->getComplexType(NamespacedIdentifier("ExternalData"));
-		
-		FunctionClass::Ptr fc = st->getFunctionClass();
-		auto f = fc->getNonOverloadedFunction(fc->getClassName().getChildId("setExternalData"));
-
-		jassert(f.function != nullptr);
-
-		
-
-		AsmCodeGenerator::TemporaryRegister edReg(d->gen, d->object->getScope(), TypeInfo(ed, true, true));
-		AsmCodeGenerator::TemporaryRegister indexReg(d->gen, d->object->getScope(), Types::ID::Integer);
-
-		auto& cc = d->gen.cc;
-
-		auto mem = cc.newStack(ed->getRequiredByteSize(), ed->getRequiredAlignment());
-		edReg.tempReg->setCustomMemoryLocation(mem, true);
-
-		/*
-		DataType dataType; 4
-		int numSamples;    4
-		int numChannels;   4
-		void* data;        8
-		void* obj;         8
-		UpdateFunction f;  8
-		*/
-
-		d->gen.emitStackInitialisation(edReg.tempReg, ed, nullptr, ed->makeDefaultInitialiserList());
-
-		auto objType = d->object->getTypeInfo().getTypedComplexType<StructType>();
-
-		int size = -1;
-
-		if (auto dataType = objType->getMemberTypeInfo("embeddedData").getTypedComplexType<StructType>()->getMemberTypeInfo("data").getTypedIfComplexType<SpanType>())
-		{
-			size = dataType->getNumElements();
-		}
-		else
-		{
-			return Result::fail("expected span type");
-		}
-
-		cc.mov(mem.cloneAdjustedAndResized(0, 4), (int)ExternalData::DataType::ConstantLookUp);
-		cc.mov(mem.cloneAdjustedAndResized(4, 4), (int)size);
-		cc.mov(mem.cloneAdjustedAndResized(8, 4), 1);
-		cc.mov(mem.cloneAdjustedAndResized(12, 4), 0);
-
-		d->object->loadMemoryIntoRegister(cc);
-
-		cc.mov(mem.cloneAdjustedAndResized(16, 8), PTR_REG_R(d->object));
-
-		indexReg.tempReg->setImmediateValue(0);
-
-		AssemblyRegister::List innerArgs;
-		innerArgs.add(edReg.tempReg);
-		innerArgs.add(indexReg.tempReg);
-
-		d->gen.emitFunctionCall(d->target, f, d->args[0], innerArgs);
-
-		return Result::ok();
-
-#else
 		cppgen::Base c;
 
 		c << "ExternalData d(this->embeddedData);";
 		c << "n.setExternalData(d, 0);";
 
 		return SyntaxTreeInlineParser(b, { "n", "b", "index" }, c).flush();
-#endif
 	}
 
 	static Result createExternalSetExternalData(InlineData* b)
@@ -715,10 +447,7 @@ struct ExternalDataTemplateBuilder: public TemplateClassBuilder
 			cf.addArgs("obj", TypeInfo(Types::ID::Dynamic, false, true));
 			cf.returnType = Types::ID::Void;
 
-			cf.inliner = Inliner::createAsmInliner({}, [](InlineData* b)
-			{
-				return Result::ok();
-			});
+			cf.inliner = Inliner::createNativeInliner();
 
 			return cf;
 		});

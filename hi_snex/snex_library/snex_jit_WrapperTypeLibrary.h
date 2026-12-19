@@ -42,7 +42,6 @@ namespace jit
 {
 
 
-struct AsmInlineData;
 
 
 namespace WrapIds
@@ -87,52 +86,6 @@ struct WrapBuilder : public TemplateClassBuilder
 
 	using CallbackList = Array<Types::ScriptnodeCallbacks::ID>;
 
-	/** This struct holds all the information you need if you want to
-		map an external function to a given callback. */
-	struct ExternalFunctionMapData
-	{
-		ExternalFunctionMapData(Compiler& c, AsmInlineData* d);
-
-		/** Returns the amount of channels that this function is using.
-
-			It looks in the last argument, which is usually either a ProcessData or a span<float, NumChannels>
-			type for each function where this is relevant.
-		*/
-		int getChannelFromLastArg() const;
-
-		int getTemplateConstant(int index) const;
-
-		Result insertFunctionPtrToArgReg(void* ptr, int index = 0);
-
-		Result emitRemappedFunction(FunctionData& f);
-
-		FunctionData getCallbackFromObject(Types::ScriptnodeCallbacks::ID cb);
-
-		void* getWrappedFunctionPtr(Types::ScriptnodeCallbacks::ID cb);
-
-		void setExternalFunctionPtrToCall(void* mainFunctionPointer);
-
-	private:
-
-		FunctionData getCallback(TypeInfo t, Types::ScriptnodeCallbacks::ID cb, const Array<TypeInfo>& functionArgs);
-
-		BaseCompiler* compiler;
-		void* mainFunction = nullptr;
-		Compiler& c;
-		WeakReference<BaseScope> scope;
-		TypeInfo objectType;
-		AsmCodeGenerator& acg;
-		TemplateParameter::List tp;
-
-		AssemblyRegister::Ptr target;
-		AssemblyRegister::Ptr object;
-
-		AssemblyRegister::List argumentRegisters;
-
-
-		AssemblyRegister::Ptr createPointerArgument(void* ptr);
-	};
-
 	WrapBuilder(Compiler& c, const Identifier& id, int numChannels, OpaqueType opaqueType_, bool addParameterClass=false);
 
 	/** Use this constructor for all wrappers that have an int as first argument before the object. */
@@ -145,44 +98,8 @@ struct WrapBuilder : public TemplateClassBuilder
 		flush();
 	}
 
-	/** This function will replace the given callback with an externally defined function that wraps the original callback.
-
-		The signature of the returning function must be:
-
-			template <typename... As> static void func(void* objPointer, void* functionPointer, As... rest)
-
-		and it will receive the original process function passed into as `functionPointer` so you can implement the custom logic. This way
-		you don't need to write a specialisation for each wrapped object, but just use the opaque function pointer instead.
-
-		If this function is templated, you can supply a templateMapFunction which takes a TemplateParameter::List as argument and needs
-		to return the matching (compile-time-defined) template function instance:
-
-		auto mapFunction = [](FunctionData& f, const TemplateParameter::List& l)
-		{
-			int firstConstant = l[0].constant;
-			ComplexType::Ptr type = l[1].type;
-
-			if(firstConstant == 16)
-			{
-				if(type == ProcessDataType<2>)
-				{
-						f.function = (void*)process_function<16, ProcessDataType<2>;
-						return true;
-				}
-
-				// ...
-			}
-
-			return false;
-		};
-
-		Be aware that the template parameter list will have all arguments of the original function call appended after the template class
-		parameters, so you can decide which function to use
-
-		The requiredFunctions is a list of all functions that might be called in the external function, so it will check if there is a valid function pointer
-		(and compile it to an internal function if not).
-	*/
-	void mapToExternalTemplateFunction(Types::ScriptnodeCallbacks::ID cb, CallbackList requiredFunctions, const std::function<Result(ExternalFunctionMapData&)>& templateMapFunction);
+	/** Mark a callback for native MIR lowering and retain the child callbacks it may invoke. */
+	void mapToExternalTemplateFunction(Types::ScriptnodeCallbacks::ID cb, CallbackList requiredFunctions);
 
 	void init(Compiler& c, int numChannels);
 
@@ -317,23 +234,10 @@ struct WrapLibraryBuilder : public LibraryBuilderBase
 			static Result noop(InlineData* b);
 		};
 
-		struct wrap_event
-		{
-			static Result process(WrapBuilder::ExternalFunctionMapData& mapData);
-		};
-
-		struct fix_block
-		{
-			static Result prepare(WrapBuilder::ExternalFunctionMapData& mapData);
-
-			static Result process(WrapBuilder::ExternalFunctionMapData& mapData);
-		};
-
 		struct frame
 		{
 			static Result process(InlineData* b);
 
-			static Result prepare(WrapBuilder::ExternalFunctionMapData& mapData);
 		};
 
 		struct mod

@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 void Operations::ClassStatement::process(BaseCompiler* compiler, BaseScope* scope)
@@ -226,111 +225,6 @@ void Operations::ComplexTypeDefinition::process(BaseCompiler* compiler, BaseScop
 		}
 	}
 
-#if SNEX_ASMJIT_BACKEND
-	COMPILER_PASS(BaseCompiler::RegisterAllocation)
-	{
-		if (isStackDefinition(scope))
-		{
-			if (type.isRef())
-			{
-				if (auto s = getSubExpr(0))
-				{
-					if (!canBeReferenced(s))
-					{
-						location.throwError("Can't assign reference to temporary type");
-					}
-
-					reg = s->reg;
-
-					if (reg != nullptr)
-						reg->setReference(scope, getSymbols().getFirst());
-				}
-			}
-			else
-			{
-				auto acg = CREATE_ASM_COMPILER(getType());
-
-				for (auto s : getSymbols())
-				{
-					auto reg = compiler->registerPool.getRegisterForVariable(scope, s);
-
-					if (reg->getType() == Types::ID::Pointer)
-					{
-						auto c = acg.cc.newStack(type.getRequiredByteSizeNonZero(), type.getRequiredAlignmentNonZero());
-						reg->setCustomMemoryLocation(c, false);
-					}
-
-					stackLocations.add(reg);
-				}
-			}
-		}
-	}
-	COMPILER_PASS(BaseCompiler::CodeGeneration)
-	{
-		if (isStackDefinition(scope))
-		{
-			if (type.isRef())
-			{
-				if (auto s = getSubExpr(0))
-				{
-					reg = s->reg;
-					reg->setReference(scope, getSymbols().getFirst());
-				}
-			}
-			else
-			{
-				auto acg = CREATE_ASM_COMPILER(compiler->getRegisterType(type));
-
-				FunctionData overloadedAssignOp;
-
-				FunctionClass::Ptr fc = type.getComplexType()->getFunctionClass();
-
-
-
-				if (getNumChildStatements() > 0)
-				{
-					overloadedAssignOp = fc->getSpecialFunction(FunctionClass::AssignOverload, type, { type, getSubExpr(0)->getTypeInfo() });
-				}
-
-				for (auto s : stackLocations)
-				{
-					if (initValues == nullptr && overloadedAssignOp.canBeInlined(false))
-					{
-						AsmInlineData d(acg);
-
-						d.object = s;
-						d.target = s;
-						d.args.add(s);
-						d.args.add(getSubRegister(0));
-
-						auto r = overloadedAssignOp.inlineFunction(&d);
-
-						if (!r.wasOk())
-							location.throwError(r.getErrorMessage());
-					}
-					else
-					{
-						if (s->getType() == Types::ID::Pointer)
-						{
-							if (initValues != nullptr)
-							{
-								auto r = acg.emitStackInitialisation(s, type.getComplexType(), nullptr, initValues);
-
-								location.test(r);
-							}
-							else if (getSubRegister(0) != nullptr)
-								acg.emitComplexTypeCopy(s, getSubRegister(0), type.getComplexType());
-						}
-						else
-						{
-							acg.emitSimpleToComplexTypeCopy(s, initValues, getSubExpr(0) != nullptr ? getSubRegister(0) : nullptr);
-						}
-					}
-				}
-			}
-		}
-	}
-#endif
 }
 
 void Operations::InternalProperty::process(BaseCompiler* compiler, BaseScope* scope)

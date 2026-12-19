@@ -38,7 +38,7 @@ BEGIN_JUCE_MODULE_DECLARATION
   vendor:           HISE
   version:          4.9.7
   name:             Snex JIT compiler
-  description:      A (more or less) C compiler based on ASMJit
+  description:      SNEX compiler with MIR and interpreter backends
   website:          http://hise.audio
   license:          GPL / Commercial
 
@@ -58,14 +58,6 @@ END_JUCE_MODULE_DECLARATION
 // Temporary macro: enables unit test run, disable XML dump per interpreter run, force interpreter to be enabled, set to 1 when running the test suite
 #define TEST_RUN 1
 #define SNEX_STATIC_CHECKS 1
-
-/** Config: SNEX_ENABLE_SIMD
-
-Enables SIMD processing for consecutive float spans (not functional yet). 
-*/
-#ifndef SNEX_ENABLE_SIMD
-#define SNEX_ENABLE_SIMD 0
-#endif
 
 
 
@@ -120,24 +112,9 @@ Set to 0 to disable SNEX compilation (default on iOS).
 #define HISE_INCLUDE_SNEX_PREPROCESSOR 1
 #endif
 
-#ifndef SNEX_MIR_BACKEND
-#define SNEX_MIR_BACKEND 1
-#endif
-
-
 #ifndef SNEX_INTERPRETER_BACKEND
 #define SNEX_INTERPRETER_BACKEND 1
 #endif
-
-/** The SNEX compiler is only available on x64 builds so this preprocessor will allow compiling HISE on ARM withouth the JIT compiler. */
-#ifndef HISE_INCLUDE_SNEX_X64_CODEGEN
-#if JUCE_ARM
-#define HISE_INCLUDE_SNEX_X64_CODEGEN 0
-#else
-#define HISE_INCLUDE_SNEX_X64_CODEGEN HISE_INCLUDE_SNEX
-#endif
-#endif
-
 
 /** Config: SNEX_INCLUDE_MEMORY_ADDRESS_IN_DUMP
 
@@ -151,21 +128,6 @@ Set to 1 if you want the memory address to be included in the data dump string.
 #include "../hi_zstd/hi_zstd.h"
 #include "../hi_dsp_library/hi_dsp_library.h"
 
-
-#if !HISE_INCLUDE_SNEX_X64_CODEGEN
-
-namespace asmjit {
-namespace x86 {
-
-struct Compiler
-{
-    
-};
-
-} // namespace x86
-} // namespace asmjit
-
-#endif
 
 #define HNODE_JIT_OPERATORS(X) \
     X(semicolon,     ";")        X(dot,          ".")       X(comma,        ",") \
@@ -215,11 +177,9 @@ namespace snex
             DECLARE_ID(SmallObjectOptimisation);
             DECLARE_ID(ConstantFolding);
             DECLARE_ID(Inlining);
-            DECLARE_ID(AutoVectorisation);
             DECLARE_ID(DeadCodeElimination);
             DECLARE_ID(BinaryOpOptimisation);
             DECLARE_ID(LoopOptimisation);
-            DECLARE_ID(AsmOptimisation)
             DECLARE_ID(NoSafeChecks);
             DECLARE_ID(NoDebugCalls);
 
@@ -229,17 +189,13 @@ namespace snex
 
 				static StringArray getDefaultIds()
 				{
-#if SNEX_MIR_BACKEND
 					return { BinaryOpOptimisation, ConstantFolding, DeadCodeElimination };
-#else
-					return { BinaryOpOptimisation, ConstantFolding, DeadCodeElimination, Inlining, LoopOptimisation, AsmOptimisation, NoSafeChecks };
-#endif
 				}
 
 				static StringArray getAllIds()
 				{
 					return { BinaryOpOptimisation, ConstantFolding, DeadCodeElimination, Inlining,
-						LoopOptimisation, AsmOptimisation, NoSafeChecks, NoDebugCalls };
+						LoopOptimisation, NoSafeChecks, NoDebugCalls };
 				}
 			};
 #endif
@@ -276,19 +232,8 @@ namespace snex
 
 #if HISE_INCLUDE_SNEX
 
-#define SNEX_ASMJIT_BACKEND !SNEX_MIR_BACKEND
-
 #if !HISE_INCLUDE_SNEX_PREPROCESSOR && (!HISE_HEADLESS_SNEX_COMPILER || USE_BACKEND || SNEX_INTERPRETER_BACKEND)
 #error Disabling the SNEX preprocessor requires a headless compiler without the interpreter or HISE backend.
-#endif
-
-
-#if SNEX_ASMJIT_BACKEND
-#define USE_ASMJIT_NAMESPACE using namespace asmjit;
-#define ASMJIT_ONLY(x) x
-#else
-#define USE_ASMJIT_NAMESPACE
-#define ASMJIT_ONLY(x)
 #endif
 
 
@@ -395,7 +340,7 @@ namespace snex
 #include "snex_public/snex_UriLocationBuilder.h"
 #include "snex_public/snex_jit_GlobalScope.h"
 #include "snex_mir/snex_MirObject.h"
-#if HISE_MINIMAL_SNEX_RUNTIME && SNEX_MIR_BACKEND
+#if HISE_MINIMAL_SNEX_RUNTIME
 #include "snex_mir_runtime/PortableMirExporter.h"
 #endif
 #include "snex_core/snex_jit_JitCallableObject.h"
@@ -492,7 +437,7 @@ using SnexExpressionPtr = void*;
 #if HI_RUN_UNIT_TESTS
 #include "unit_test/snex_jit_FilterableUnitTest.h"
 namespace snex {
-#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND && HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNEX && HISE_MINIMAL_SNEX_RUNTIME
 void registerPortableTests(OwnedArray<UnitTest>& tests);
 #endif
 struct SnexUnitTestRunner : public UnitTestRunner

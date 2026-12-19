@@ -199,7 +199,7 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 	}
 #endif
 
-#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND && HISE_INCLUDE_SNEX_PREPROCESSOR
+#if HISE_INCLUDE_SNEX && HISE_INCLUDE_SNEX_PREPROCESSOR
 	instance.setRuntimeDefinitions(cd.preprocessors);
 #endif
 	instance.setEnableDebugCalls(!cd.optimizations.contains(jit::OptimizationIds::NoDebugCalls));

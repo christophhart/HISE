@@ -34,7 +34,6 @@
 namespace snex {
 
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 namespace jit
 {
@@ -131,20 +130,6 @@ void ContainerNodeBuilder::addHighLevelInliner(const Identifier& functionId, con
 	}
 }
 
-void ContainerNodeBuilder::addAsmInliner(const Identifier& functionId, const Inliner::Func& inliner)
-{
-	jassert(isScriptnodeCallback(functionId));
-
-	for (auto& cf : callbacks)
-	{
-		if (cf.id.id == functionId)
-		{
-			cf.inliner = Inliner::createAsmInliner(id.getChildId(functionId), inliner);
-			break;
-		}
-	}
-}
-
 void ContainerNodeBuilder::deactivateCallback(const Identifier& id)
 {
 	addHighLevelInliner(id, [](InlineData* b)
@@ -170,58 +155,6 @@ void ContainerNodeBuilder::flush()
 
 	jassert(numChannels != -1);
 
-#if 0
-	addFunction([](StructType* st)
-		{
-			FunctionData cData;
-			cData.id = st->id.getChildId("connect");
-			cData.returnType = TypeInfo(Types::ID::Void);
-			cData.addArgs("obj", TypeInfo());
-			cData.document("Connects the selected parameter.", { { "obj", "Target object" } });
-			cData.templateParameters.add(TemplateParameter(cData.id.getChildId("P"), 0, false));
-
-			auto parameterClass = TemplateClassBuilder::Helpers::getStructTypeFromTemplate(st, 0);
-
-			auto il = TemplateClassBuilder::Helpers::getFunctionFromTargetClass(parameterClass, "connect").inliner;
-
-			cData.inliner = Inliner::createAsmInliner(cData.id, [il](InlineData* b)
-				{
-					auto d = b->toAsmInlineData();
-					auto st = Helpers::getStructTypeFromInlineData(b);
-					auto pClass = TemplateClassBuilder::Helpers::getStructTypeFromTemplate(st, 0);
-
-					AsmInlineData copy(*d);
-
-					copy.templateParameters = {};
-
-					return il->process(&copy);
-				});
-
-			return cData;
-		});
-
-	addFunction([](StructType* st)
-		{
-			FunctionData pFunc;
-			pFunc.id = st->id.getChildId("setParameter");
-			pFunc.returnType = TypeInfo(Types::ID::Void);
-			pFunc.addArgs("value", TypeInfo(Types::ID::Double));
-			pFunc.document("Sets the parameter selected by the template index.", { { "value", "New value" } });
-			pFunc.templateParameters.add(TemplateParameter(pFunc.id.getChildId("P"), 0, false));
-
-			auto parameterClass = TemplateClassBuilder::Helpers::getStructTypeFromTemplate(st, 0);
-			auto il = TemplateClassBuilder::Helpers::getFunctionFromTargetClass(parameterClass, "setParameter").inliner;
-
-			pFunc.inliner = Inliner::createHighLevelInliner(pFunc.id, [il](InlineData* b)
-				{
-
-					jassertfalse;
-					return Result::ok();
-				});
-
-			return pFunc;
-		});
-#endif
 
 	
 	for (auto cf : callbacks)

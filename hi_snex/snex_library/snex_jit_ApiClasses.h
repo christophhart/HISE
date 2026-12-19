@@ -35,7 +35,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 #define HNODE_JIT_ADD_C_FUNCTION_0(rt, ptr, name) addFunction(new FunctionData(FunctionData:: template createWithoutParameters<rt>(name, reinterpret_cast<void*>(ptr))))
@@ -50,35 +49,6 @@ class MathFunctions : public FunctionClass
 {
 public:
 
-#if SNEX_ASMJIT_BACKEND
-	struct Intrinsics
-	{
-		static void range(x86::Compiler& cc, x86::Gp rv, x86::Gp v, x86::Gp l, x86::Gp u)
-		{
-			cc.lea(rv, x86::ptr(u).cloneAdjustedAndResized(0, 4));
-			cc.cmp(v, u);
-			cc.cmovl(rv, v);
-			cc.cmp(v, l);
-			cc.cmovl(rv, l);
-		}
-	};
-
-	struct Inliners
-	{
-		static Result abs(InlineData* d);
-		static Result max(InlineData* d);
-		static Result min(InlineData* d);
-		static Result range(InlineData* d);
-		static Result sign(InlineData* b);
-		static Result fmod(InlineData* b);
-		static Result sin(InlineData* b);
-		static Result wrap(InlineData* b);
-		static Result map(InlineData* b);;
-		static Result norm(InlineData* b);
-		static Result sig2mod(InlineData* b);
-		static Result mod2sig(InlineData* b);
-	};
-#endif
 
 	MathFunctions(bool addInlinedFunctions, ComplexType::Ptr blockType);;
 };

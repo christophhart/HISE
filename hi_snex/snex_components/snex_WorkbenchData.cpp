@@ -730,7 +730,7 @@ Result ui::WorkbenchData::TestData::processTestData(WorkbenchData::Ptr data)
 
 int ui::WorkbenchData::CompileResult::getNumDebugObjects() const
 {
-#if SNEX_MIR_BACKEND && SNEX_STANDALONE_PLAYGROUND
+#if SNEX_STANDALONE_PLAYGROUND
 	return obj.getNumVariables();
 #else
 	if (dataPtr == nullptr)
@@ -824,7 +824,7 @@ struct ValueTreeDebugInfo: public hise::DebugInformationBase
 
 hise::DebugInformationBase::Ptr ui::WorkbenchData::CompileResult::getDebugInformation(int index)
 {
-#if SNEX_MIR_BACKEND && SNEX_STANDALONE_PLAYGROUND
+#if SNEX_STANDALONE_PLAYGROUND
 	auto c = obj.getDataLayout(index); 
     return new ValueTreeDebugInfo(c);
 #else

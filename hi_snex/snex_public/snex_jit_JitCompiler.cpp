@@ -35,7 +35,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 
@@ -258,11 +257,7 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 		compiler->setUriLocationBuilder(locationBuilder);
 	}
 
-#if SNEX_MIR_BACKEND
 	compiler->deferNativeRoots = true;
-#else
-	compiler->deferNativeRoots = useInterpreter;
-#endif
 	JitObject snexObject(compiler->compileAndGetScope(preprocessedCode));
 
 	cr = compiler->getLastResult();
@@ -290,7 +285,6 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 	}
 #endif
 
-#if SNEX_MIR_BACKEND
 
 	if (cr.wasOk())
 	{
@@ -343,10 +337,6 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 	}
 
 	
-#else
-	assembly = compiler->assembly;
-	return snexObject;
-#endif
 }
 
 std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::String& code)

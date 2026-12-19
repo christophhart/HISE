@@ -41,7 +41,6 @@ struct ContainerNodeBuilder : public TemplateClassBuilder
 	ContainerNodeBuilder(Compiler& c, const Identifier& id, int numChannels_);
 
 	void addHighLevelInliner(const Identifier& functionId, const Inliner::Func& inliner);
-	void addAsmInliner(const Identifier& functionId, const Inliner::Func& inliner);
 	void deactivateCallback(const Identifier& id);
 
 	void flush() override;

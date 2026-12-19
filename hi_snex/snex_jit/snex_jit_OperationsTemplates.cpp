@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 snex::jit::ComplexType::Ptr Operations::TemplateDefinition::createTemplate(const TemplateObject::ConstructData& d)

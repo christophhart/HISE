@@ -180,10 +180,8 @@ namespace waveshapers
 		Array<Types::ID> argTypes = { Types::ID::Pointer };
 		Array<Types::ID> argTypes0 = {  };
 
-#if SNEX_MIR_BACKEND
 		argTypes.add(Types::ID::Pointer);
 		argTypes0.add(Types::ID::Pointer);
-#endif
 
 		auto r = newProcessFunction.validateWithArgs(Types::ID::Void, argTypes);
 

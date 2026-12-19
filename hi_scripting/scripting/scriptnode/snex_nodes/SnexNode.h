@@ -180,12 +180,7 @@ struct snex_node : public SnexSource
 		
 		bool runRootTest() const override { return true; };
 
-#if SNEX_MIR_BACKEND
 #define CALL_SNEX_VOID callVoidUncheckedWithObject
-#else
-#define CALL_SNEX_VOID callVoidUncheckedWithObject
-    
-#endif
         
 		void resetFunc()
 		{

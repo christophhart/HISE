@@ -110,20 +110,20 @@ snex::NamespacedIdentifier FunctionCollectionBase::getMainId()
 }
 
 
-AsmJitFunctionCollection::AsmJitFunctionCollection(BaseScope* parentScope, const NamespacedIdentifier& classInstanceId)
+FrontendFunctionCollection::FrontendFunctionCollection(BaseScope* parentScope, const NamespacedIdentifier& classInstanceId)
 {
 	pimpl = new ClassScope(parentScope, classInstanceId, nullptr);
 }
 
 
-AsmJitFunctionCollection::~AsmJitFunctionCollection()
+FrontendFunctionCollection::~FrontendFunctionCollection()
 {
 	if(pimpl != nullptr)
 		delete pimpl;
 }
 
 
-VariableStorage AsmJitFunctionCollection::getVariable(const Identifier& id) const
+VariableStorage FrontendFunctionCollection::getVariable(const Identifier& id) const
 {
 	auto s = pimpl->rootData->getClassName().getChildId(id);
 
@@ -137,7 +137,7 @@ VariableStorage AsmJitFunctionCollection::getVariable(const Identifier& id) cons
 }
 
 
-snex::jit::ComplexType::Ptr AsmJitFunctionCollection::getMainObjectType() const
+snex::jit::ComplexType::Ptr FrontendFunctionCollection::getMainObjectType() const
 {
 	auto symbols = pimpl->rootData->getAllVariables();
 
@@ -150,7 +150,7 @@ snex::jit::ComplexType::Ptr AsmJitFunctionCollection::getMainObjectType() const
 	return nullptr;
 }
 
-void* AsmJitFunctionCollection::getVariablePtr(const Identifier& id) const
+void* FrontendFunctionCollection::getVariablePtr(const Identifier& id) const
 {
 	auto s = pimpl->rootData->getClassName().getChildId(id);
 
@@ -160,7 +160,7 @@ void* AsmJitFunctionCollection::getVariablePtr(const Identifier& id) const
 	return nullptr;
 }
 
-size_t AsmJitFunctionCollection::getMainObjectSize() const
+size_t FrontendFunctionCollection::getMainObjectSize() const
 {
 	if(auto t = getMainObjectType())
 		return t->getRequiredByteSize();
@@ -168,24 +168,24 @@ size_t AsmJitFunctionCollection::getMainObjectSize() const
 	return 0;
 }
 
-juce::String AsmJitFunctionCollection::dumpTable()
+juce::String FrontendFunctionCollection::dumpTable()
 {
 	return pimpl->getRootData()->dumpTable();
 }
 
-Array<NamespacedIdentifier> AsmJitFunctionCollection::getFunctionIds() const
+Array<NamespacedIdentifier> FrontendFunctionCollection::getFunctionIds() const
 {
 	return pimpl->getRootData()->getFunctionIds();
 }
 
-juce::Array<snex::jit::Symbol> AsmJitFunctionCollection::getAllVariables() const
+juce::Array<snex::jit::Symbol> FrontendFunctionCollection::getAllVariables() const
 {
 	return pimpl->getRootClass()->getRootData()->getAllVariables();
 }
 
 
 
-FunctionData AsmJitFunctionCollection::getFunction(const NamespacedIdentifier& functionId)
+FunctionData FrontendFunctionCollection::getFunction(const NamespacedIdentifier& functionId)
 {
 	auto s = pimpl->getRootData()->getClassName().getChildId(functionId.getIdentifier());
 

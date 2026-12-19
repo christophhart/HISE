@@ -62,9 +62,7 @@ juce::Result core::SnexOscillator::OscillatorCallbacks::recompiledOk(snex::jit::
 
 	Array<Types::ID> argTypes = { Types::ID::Pointer };
 
-#if SNEX_MIR_BACKEND
 	argTypes.add(Types::ID::Pointer);
-#endif
 
 	if (r.wasOk())
 		r = newProcessFunction.validateWithArgs(Types::ID::Void, argTypes);

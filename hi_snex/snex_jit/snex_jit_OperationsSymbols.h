@@ -35,7 +35,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 
 struct Operations::InlinedArgument : public Expression,
@@ -262,48 +261,6 @@ struct Operations::VariableReference : public Expression,
 
 	int getNumWriteAcesses();
 
-	/** This flags all variables that are not referenced later as ready for
-		reuse.
-
-		The best place to call this is after a child statement was processed
-		with the BaseCompiler::CodeGeneration pass.
-		It makes sure that if the register is used by a parent expression that
-		it will not be flagged for reuse (eg. when used as target register of
-		a binary operation).
-	*/
-	static void reuseAllLastReferences(Statement::Ptr parentStatement)
-	{
-#if REMOVE_REUSABLE_REG
-		ReferenceCountedArray<AssemblyRegister> parentRegisters;
-
-		auto pExpr = dynamic_cast<Expression*>(parentStatement.get());
-
-		while (pExpr != nullptr)
-		{
-			if (pExpr->reg != nullptr)
-				parentRegisters.add(pExpr->reg);
-
-			pExpr = dynamic_cast<Expression*>(pExpr->parent.get());
-		}
-
-
-		SyntaxTreeWalker w(parentStatement, false);
-
-		while (auto v = w.getNextStatementOfType<VariableReference>())
-		{
-			if (parentRegisters.contains(v->reg))
-				continue;
-
-			if (v->isLastVariableReference())
-			{
-				if (v->parameterIndex != -1)
-					continue;
-
-				v->reg->flagForReuse();
-			}
-		}
-#endif
-	}
 
 	bool tryToResolveType(BaseCompiler* c) override
 	{

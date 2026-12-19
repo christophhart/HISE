@@ -188,10 +188,6 @@ struct SpanType : public ArrayTypeBase
 	TypeInfo getElementType() const override;
 	int getNumElements() const;
 	int getAlignment() const { return alignment; }
-	static bool isSimdType(const TypeInfo& t);
-
-	bool isSimd() const;
-
 	size_t getElementSize() const;
 
 private:
@@ -839,13 +835,6 @@ private:
 
 #define SET_SNEX_PARAMETER_IDS(obj, ...) obj->setExternalMemberParameterNames({ __VA_ARGS__ });
 
-#define ADD_INLINER(x, f) fc->addInliner(#x, [obj](InlineData* d_)f);
-
-#define SETUP_INLINER(X) auto d = d_->toAsmInlineData(); \
-						 auto& cc = d->gen.cc; \
-						 auto base = x86::ptr(PTR_REG_R(d->object)); \
-					     auto type = Types::Helpers::getTypeFromTypeId<X>(); \
-						 ignoreUnused(type, base, cc, d);
 
 }
 }

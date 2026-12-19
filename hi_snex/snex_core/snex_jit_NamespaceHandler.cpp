@@ -34,7 +34,6 @@
 namespace snex {
 namespace jit {
 using namespace juce;
-USE_ASMJIT_NAMESPACE;
 
 bool NamespaceHandler::Namespace::contains(const NamespacedIdentifier& symbol) const
 {

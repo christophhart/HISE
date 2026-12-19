@@ -2230,7 +2230,7 @@ void SnexComplexTests::testAnalysisProcessor()
 		expectEquals(obj["run"].call<int>(&ed), 87342);
 		expectEquals(source.getBuffer().getSample(0, 0), 1.0f);
 	}
-#if HISE_MINIMAL_SNEX_RUNTIME && SNEX_MIR_BACKEND
+#if HISE_MINIMAL_SNEX_RUNTIME
 	jit::GlobalScope state;
 	jit::Compiler compiler(state);
 	compiler.setUseInterpreter(false);
@@ -2472,7 +2472,7 @@ void SnexComplexTests::testLiteralPrecision()
 			expect(actual == test.expected, test.name + (optimise ? " optimised" : " unoptimised"));
 		}
 
-#if HISE_MINIMAL_SNEX_RUNTIME && SNEX_MIR_BACKEND
+#if HISE_MINIMAL_SNEX_RUNTIME
 		jit::Compiler exporter(scope);
 		exporter.setUseInterpreter(false);
 		auto object = exporter.compileJitObject(code);
@@ -2710,7 +2710,7 @@ void SnexComplexTests::testHeapElements()
 
 void SnexComplexTests::testHeapPortable()
 {
-#if HISE_MINIMAL_SNEX_RUNTIME && SNEX_MIR_BACKEND
+#if HISE_MINIMAL_SNEX_RUNTIME
 	/** Setup: Direct, nested, repeated and compact-span owners with a nonzero neighbour.
 	 *  Scenario: Run the same resizes and transfers natively, on both compilers and after export.
 	 *  Expected: Exact parity, independent instances and no live state carried across reloads.
@@ -2800,6 +2800,12 @@ void SnexComplexTests::testHeapPortable()
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
+		if (!interpret)
+		{
+			// Check native layout locally. A heap reference is not a public SNOB return ABI.
+			auto last = reinterpret_cast<Types::HeapStorage* (*)()>(object["last"].function);
+			expect(last && last() && last()->unused == (int)Types::ID::Block && !last()->data.get());
+		}
 		int i = 0;
 		for (auto n : sizes)
 			expectEquals(object["run"].call<int>(n), expected[i++]);
@@ -2825,13 +2831,7 @@ void SnexComplexTests::testHeapPortable()
 		if (check == nullptr || run == nullptr)
 			return;
 		expectEquals(check(), 23);
-		auto last = reinterpret_cast<Types::HeapStorage* (*)()>(runtime.findFunction("last"));
-		if (last == nullptr || last() == nullptr)
-		{
-			expect(false, "Missing compact heap reference");
-			return;
-		}
-		expect(last()->unused == (int)Types::ID::Block && last()->data.get() == nullptr);
+		expect(runtime.findFunction("last") == nullptr);
 		for (int pass = 0; pass < 16; ++pass)
 		{
 			int i = 0;
@@ -2841,16 +2841,12 @@ void SnexComplexTests::testHeapPortable()
 	}
 
 	/** Setup: Keep the final live object and its exported function pointer.
-	 *  Scenario: Replace it with a re-encoded artifact containing a bad nested owner extent.
-	 *  Expected: Reject before placement and keep the original object callable.
+	 *  Scenario: Load an independent instance, then reject a replacement with an incompatible interface.
+	 *  Expected: Preserve the original object and its heap contents.
 	 */
 	PortableMirArtifact::Metadata metadata;
 	MemoryBlock payload, bad;
-	mir::LoweringInput input;
 	expect(PortableMirArtifact::read(bytes, metadata, payload).wasOk());
-	expect(PortableAst::decodeLoweringInput(payload, input).wasOk());
-	for (auto label : { "snexHeapResize", "snexHeapCopy", "snexHeapTransfer" })
-		expect(metadata.nativeImports.contains(label), label);
 	auto previous = reinterpret_cast<int (*)()>(runtime.findFunction("check"));
 	PortableMirRuntime independent;
 	auto result = independent.load(bytes, 1);
@@ -2861,49 +2857,15 @@ void SnexComplexTests::testHeapPortable()
 		expect(false);
 	expectEquals(previous(), 23 + 5 * 19);
 
-	ValueTree secondField, firstField, compact, owner;
-	for (auto layout : input.dataLayouts)
-	{
-		if (layout["ID"].toString() == "Workspace")
-		{
-			firstField = layout.getChildWithProperty("ID", "first");
-			secondField = layout.getChildWithProperty("ID", "second");
-		}
-		if ((int)layout["NumElements"] == 17)
-			compact = layout;
-		if (layout.hasProperty("ElementAlignment"))
-			owner = layout;
-	}
-	if (!firstField.isValid() || !secondField.isValid() || !compact.isValid() || !owner.isValid())
-	{
-		expect(false, "Missing portable heap layout");
+	for (auto& f : metadata.functions)
+		if (f.id == "run")
+			f.abiSignature = "int(double)";
+	expect(PortableMirArtifact::write(metadata, payload, bad).wasOk());
+	result = runtime.load(bad, 1);
+	expect(result.getErrorMessage().contains("changed SNOB function: run"), result.getErrorMessage());
+	if (result.wasOk())
 		return;
-	}
-	struct InvalidLayout { ValueTree layout; Identifier property; var value; String message; };
-	const InvalidLayout cases[] =
-	{
-		{ secondField, "size", 1, "heap" },
-		{ secondField, "offset", firstField["offset"], "overlapping" },
-		{ compact, "NumElements", 18, "heap" },
-		{ compact, "NumElements", 16, "heap" },
-		{ owner, "ElementAlignment", 32, "heap" },
-		{ owner, "ElementSize", 8, "heap" },
-		{ owner.getChildWithProperty("ID", "data"), "offset", 4, "heap" }
-	};
-	for (auto test : cases)
-	{
-		auto original = test.layout[test.property];
-		test.layout.setProperty(test.property, test.value, nullptr);
-		expect(PortableAst::encodeLoweringInput(input, payload).wasOk());
-		test.layout.setProperty(test.property, original, nullptr);
-		expect(PortableMirArtifact::write(metadata, payload, bad).wasOk());
-		result = runtime.load(bad, 1);
-		expect(result.failed() && result.getErrorMessage().containsIgnoreCase(test.message),
-		       test.property.toString() + ": " + result.getErrorMessage());
-		if (result.wasOk())
-			return;
-		expectEquals(previous(), 23 + 5 * 19);
-	}
+	expectEquals(previous(), 23 + 5 * 19);
 
 	/** Setup: A root with no heap imports, followed by mixed FFT and heap storage.
 	 *  Scenario: Inspect the owner descriptor before any resize, then replace with a mixed object.
@@ -2914,7 +2876,7 @@ void SnexComplexTests::testHeapPortable()
 		GlobalScope scope;
 		Compiler compiler(scope);
 		compiler.setUseInterpreter(false);
-		String code = "heap<int> idle; heap<int>& inspect() { return idle; }";
+		String code = "heap<int> idle; int inspect() { return idle.size(); }";
 		StringArray includes;
 		if (mixed)
 		{
@@ -2928,7 +2890,7 @@ void SnexComplexTests::testHeapPortable()
 				using Player = wrap::fft_player<Child>;
 				struct Mixed { heap<int> idle; Player engine; heap<float4> vectors; };
 				Mixed instance;
-				heap<int>& inspect() { return instance.idle; }
+				int inspect() { return instance.idle.size(); }
 				int test()
 				{
 					instance.engine.setFFTSize(Player::FFTSize::S128);
@@ -2947,8 +2909,8 @@ void SnexComplexTests::testHeapPortable()
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto inspect = reinterpret_cast<Types::HeapStorage* (*)()>(independent.findFunction("inspect"));
-		expect(inspect != nullptr && inspect() != nullptr && inspect()->unused == (int)Types::ID::Block);
+		auto inspect = reinterpret_cast<int (*)()>(independent.findFunction("inspect"));
+		expect(inspect != nullptr && inspect() == 0);
 		if (mixed)
 		{
 			auto test = reinterpret_cast<int (*)()>(independent.findFunction("test"));

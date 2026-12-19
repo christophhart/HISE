@@ -1984,7 +1984,7 @@ void CompileExporter::ProjectTemplateHelpers::handleCompilerWarnings(String& tem
 	// We'll deactivate these warnings
 	static Array<int> msvcWarnings = {
 		4100, // unused parameter
-		4127, // weird linker error in ASMJIT
+		4127, // conditional expression is constant
 		4244, // possible precision loss (we're lazy here)
 		4661, // incomplete template definition
 		4456, // scope masking

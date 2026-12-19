@@ -44,13 +44,13 @@ class ClassScope;
 
 
 
-class AsmJitFunctionCollection: public FunctionCollectionBase
+class FrontendFunctionCollection: public FunctionCollectionBase
 {
 public:
 
-	AsmJitFunctionCollection(BaseScope* parentScope, const NamespacedIdentifier& classInstanceId);
+	FrontendFunctionCollection(BaseScope* parentScope, const NamespacedIdentifier& classInstanceId);
 
-	~AsmJitFunctionCollection();
+	~FrontendFunctionCollection();
 
 	FunctionData getFunction(const NamespacedIdentifier& functionId) override;
 

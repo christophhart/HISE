@@ -38,7 +38,6 @@ using namespace juce;
 
 
 struct SyntaxTreeInlineData;
-struct AsmInlineData;
 
 struct InlineData
 {
@@ -47,7 +46,6 @@ struct InlineData
 	virtual bool isHighlevel() const = 0;
 
 	SyntaxTreeInlineData* toSyntaxTreeData() const;
-	AsmInlineData* toAsmInlineData() const;
 
 	Array<TemplateParameter> templateParameters;
 };
@@ -59,65 +57,26 @@ struct Inliner : public ReferenceCountedObject
 	using List = ReferenceCountedArray<Inliner>;
 	using Func = std::function<Result(InlineData* d)>;
 
-	
+	enum InlineType { HighLevel, Native };
 
-	enum InlineType
+	// Native operations are lowered by MIR, not by a frontend callback.
+	static Inliner* createNativeInliner() { return new Inliner(Func{}); }
+
+	static Inliner* createFromType(const NamespacedIdentifier&, InlineType type, const Func& f)
 	{
-		HighLevel,
-		Assembly,
-		AutoReturnType,
-		numInlineTypes
-	};
-
-	Inliner(const NamespacedIdentifier& id, const Func& asm_, const Func& highLevel_) :
-		asmFunc(asm_),
-		highLevelFunc(highLevel_)
-	{
-		if (hasHighLevelInliner())
-			inlineType = HighLevel;
-
-		if (hasAsmInliner())
-			inlineType = Assembly;
-	};
-
-	static Inliner* createFromType(const NamespacedIdentifier& id, InlineType type, const Func& f)
-	{
-		if (type == Assembly)
-		{
-			auto inliner = createAsmInliner(id, f);
-			inliner->inlineType = type;
-			return inliner;
-		}
-		else
-			return createHighLevelInliner(id, f);
+		return type == Native ? createNativeInliner() : new Inliner(f);
 	}
 
-	static Inliner* createHighLevelInliner(const NamespacedIdentifier& id, const Func& highLevelFunc)
+	static Inliner* createHighLevelInliner(const NamespacedIdentifier&, const Func& f)
 	{
-		return new Inliner(id, {}, highLevelFunc);
+		return new Inliner(f);
 	}
 
-	static Inliner* createAsmInliner(const NamespacedIdentifier& id, const Func& asmFunc)
-	{
-		return new Inliner(id, asmFunc, {});
-	}
-
-	bool hasHighLevelInliner() const
-	{
-		return (bool)highLevelFunc;
-	}
-
-	bool hasAsmInliner() const
-	{
-		return (bool)asmFunc;
-	}
+	explicit Inliner(const Func& f) : highLevelFunc(f) {}
+	bool hasHighLevelInliner() const { return (bool)highLevelFunc; }
 
 	Result process(InlineData* d) const;
 
-	InlineType inlineType = numInlineTypes;
-
-	//const NamespacedIdentifier functionId;
-	const Func asmFunc;
 	const Func highLevelFunc;
 
 	// Optional: returns a list of all inliners that need to be compiled before this function
