@@ -75,6 +75,7 @@ void SnexNodeTests::testParameterCreation()
  */
 void SnexNodeTests::testSnobParameters()
 {
+#if HISE_INCLUDE_SNOB
 	if (!shouldRunTest("snob-embedded-parameters"))
 		return;
 
@@ -117,6 +118,7 @@ void SnexNodeTests::testSnobParameters()
 	node.create<math::clear<1>>();
 	expect(!node.ownsSnexNode());
 	expectEquals(obj->getUsedCounter(), 0);
+#endif
 }
 
 void SnexNodeTests::testOpaqueNode()
@@ -263,6 +265,7 @@ void SnexNodeTests::testOpaqueNodeWrapped()
 	expectEquals(on.properties.externalDataSlots[(int)ExternalData::DataType::FilterCoefficients], 4, "NumFilters");
 	expectEquals(on.properties.externalDataSlots[(int)ExternalData::DataType::DisplayBuffer], 5, "NumDisplayBuffers");
 
+#if HISE_INCLUDE_SNOB
 	cppgen::SnexCppConverter exporter(nb.makeCreateData(), nb.makeCodeProvider());
 	auto [ok, data] = exporter.createSnob();
 
@@ -309,6 +312,7 @@ void SnexNodeTests::testOpaqueNodeWrapped()
 	expectEquals(son.properties.externalDataSlots[(int)ExternalData::DataType::AudioFile], 3, "NumAudioFiles");
 	expectEquals(son.properties.externalDataSlots[(int)ExternalData::DataType::FilterCoefficients], 4, "NumFilters");
 	expectEquals(son.properties.externalDataSlots[(int)ExternalData::DataType::DisplayBuffer], 5, "NumDisplayBuffers");
+#endif
 }
 
 void snex::SnexNodeTests::testStaticChannelProperties()

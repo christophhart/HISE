@@ -79,7 +79,7 @@ void SnexCppConverter::setRuntimeCallables(const SnexCallableObjectBase::Runtime
 
 std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 {
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 	Diagnostics::Source s;
 	s.code = source;
 	s.baseLocation = getBaseLocation();
@@ -188,7 +188,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	else
 		return { UriError::fromResult(ok, this), MemoryBlock() };
 #else
-	return { UriError::fail("The portable MIR runtime is not available"), MemoryBlock() };
+	return { UriError::fail("SNOB export requires HISE_INCLUDE_SNOB=1"), MemoryBlock() };
 #endif
 }
 

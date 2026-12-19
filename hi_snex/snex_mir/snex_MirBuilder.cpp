@@ -124,11 +124,6 @@ ValueTree MirBuilder::getGlobalData()
     return currentState->dataManager.getGlobalData();
 }
 
-StringArray MirBuilder::getPortabilityViolations() const
-{
-	return currentState->portabilityViolations;
-}
-
 String MirBuilder::getMirText() const
 {
 	UriErrorLogger::SimpleProfiler formatting("MIR text generation");

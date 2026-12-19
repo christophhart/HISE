@@ -155,21 +155,10 @@ TextLine::~TextLine()
 	jassert(flushed);
 }
 
-void State::recordPortabilityViolation(const String& reason)
-{
-#if HISE_MINIMAL_SNEX_RUNTIME
-	portabilityViolations.addIfNotAlreadyThere(currentTree.getType().toString() + ": " + reason);
-#else
-	ignoreUnused(reason);
-#endif
-}
-
 String State::immediateOperand(const VariableStorage& value)
 {
 	if (value.getType() == Types::ID::Pointer)
 	{
-		if (value.getDataPointer() != nullptr)
-			recordPortabilityViolation("Non-null immediate process pointer");
 		return String(reinterpret_cast<int64>(value.getDataPointer()));
 	}
 	return Types::Helpers::getCppValueString(value);

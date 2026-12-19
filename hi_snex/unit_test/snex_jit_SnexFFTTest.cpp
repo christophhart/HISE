@@ -784,23 +784,10 @@ void SnexFFTTest::testSnexFFTExamples()
 		if (!obj)
 			return;
 
-#if HISE_MINIMAL_SNEX_RUNTIME
-		const auto& imports = mir_runtime::PortableFFT::get().imports;
-		int callbacks = 0;
-		for (const auto& entry : compiler.getFunctionMap())
-		{
-			if (!entry.label.startsWith("FFT"))
-				continue;
-			++callbacks;
-			auto found = imports.find(entry.label);
-			expect(found != imports.end() && found->second == entry.function, entry.label);
-		}
-		expect(callbacks > 0);
-#endif
 		void (*render)(Types::ProcessDataDyn*) = nullptr;
 		float (*readLevel)() = nullptr;
 		Types::PrepareSpecs specs { 48000.0, 257, 1 };
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 		mir_runtime::PortableMirRuntime runtime;
 		// Portable export requires audited MIR even when the comparison backend is the interpreter.
 		{
@@ -913,7 +900,7 @@ void SnexFFTTest::testSnexFFTExamples()
  */
 void SnexFFTTest::testPortableFFTLifetime()
 {
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 	if (!shouldRunTest("snex-fft-portable-lifetime"))
 		return;
 

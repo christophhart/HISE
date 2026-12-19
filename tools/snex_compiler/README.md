@@ -64,7 +64,11 @@ snex_compiler validate --input:Filter.snob --agent
 snex_compiler run --input:Filter.snob --function:test --args:2 -DRUNTIME_MODE=2
 ```
 
+Use comma-separated values for multiple scalar arguments, for example `--args:-2,1.5f,4.0`.
 Format 8 embeds prepared UTF-8 SNEX source, not a native layout or lowered AST. Only load trusted files.
+SNOB consumers require `HISE_INCLUDE_SNEX=1`, `HISE_INCLUDE_SNOB=1` and the SNEX preprocessor (on by
+default). `HISE_HEADLESS_SNEX_COMPILER=1` keeps loading and local compilation but omits source export.
+
 Comments and inactive authoring branches are removed. Variable names are shortened conservatively; this
 is not encryption. The importer skips preprocessing when `runtimePreprocessors` is empty. Otherwise the
 exported numeric values are defaults; `RUNTIME_SAMPLE_RATE` and `RUNTIME_MAX_BLOCKSIZE` fall back to

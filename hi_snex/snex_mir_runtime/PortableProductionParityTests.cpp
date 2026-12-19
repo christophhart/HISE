@@ -458,35 +458,6 @@ public:
 						expectEquals(found->second, entry.second);
 				}
 		}
-
-		/** Setup: A real compiler snapshot containing a root object and memory references.
-		 *  Scenario: Forge an explicit offset beyond the root allocation, without executing it.
-		 *  Expected: The starting-address guard rejects it; no access-width proof is claimed.
-		 */
-		if (shouldRunTest("Explicit address starts are checked without executing malformed input"))
-		{
-		mir::LoweringInput input;
-		input.ast = ValueTree("SyntaxTree");
-		ValueTree declaration("ComplexTypeDefinition"), address("MemoryReference"), variable("VariableReference");
-
-		declaration.setProperty("Ids", "data,", nullptr);
-		declaration.setProperty("Type", "data", nullptr);
-		declaration.setProperty("NumBytes", 16, nullptr);
-		input.ast.addChild(declaration, -1, nullptr);
-		mir::LoweringTypeUse type;
-		type.type = mir::LoweringType(Types::ID::Pointer);
-		type.symbolId = NamespacedIdentifier("data");
-		input.types.emplace("data", type);
-		variable.setProperty("Symbol", "data", nullptr);
-		address.setProperty("Offset", 16, nullptr);
-		address.addChild(variable, -1, nullptr);
-		input.ast.addChild(address, -1, nullptr);
-		PortableMirArtifact::Metadata metadata;
-		String text;
-		auto result = PortableAst::lower(input, metadata, text);
-
-		expect(result.failed() && result.getErrorMessage().contains("outside JIT allocation"));
-		}
 	}
 };
 } // namespace mir_runtime

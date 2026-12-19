@@ -104,9 +104,9 @@ struct PortableMirSignatureHelpers
 	    Returns empty for unsupported return conventions or unresolved complex arguments.
 	    This is derived from the same parameter descriptors used by the MIR emitter.
 	*/
-	static String getAbiSignature(const mir::LoweringFunction& function, bool hasReceiver, int returnBlockSize)
+	static String getAbiSignature(const mir::LoweringFunction& function)
 	{
-		if (returnBlockSize >= 0 || function.returnType.getType() == Types::ID::Pointer ||
+		if (function.returnType.getType() == Types::ID::Pointer ||
 		    function.returnType.getType() == Types::ID::Block ||
 		    function.args.size() != function.complexArgumentTypes.size())
 			return {};
@@ -117,12 +117,10 @@ struct PortableMirSignatureHelpers
 		if (function.returnType.isRef())
 			result << "*";
 		result << "(";
-		if (hasReceiver)
-			result << "void*";
 
 		for (int i = 0; i < function.args.size(); ++i)
 		{
-			if (i != 0 || hasReceiver)
+			if (i != 0)
 				result << ",";
 			const auto& arg = function.args.getReference(i);
 			if (arg.typeInfo.getType() == Types::ID::Pointer)

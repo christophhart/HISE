@@ -1,6 +1,9 @@
 # Portable SNEX shared-lowerer migration
 
-## Current status: M2 complete
+Historical record only. The lowered AST transport and minimal runner have been retired. See
+[SNOB project integration](SNOB_PROJECT_NODE_INTEGRATION_PLAN.md) for the source-based format and tests.
+
+## Historical status: M2 complete
 
 Production export and loading now use compiler-independent LoweringInput and the
 ordinary MIR lowerer. The restricted portable converter and reconstruction policy
@@ -22,8 +25,7 @@ Both cross-OS consumption gates pass without re-exporting: macOS-produced artifa
 on Windows and Windows-produced artifacts on macOS. Each direction reports 307
 positives, four expected index rejections, 87 listed exclusions and zero failures.
 The Windows-to-macOS report is verified-on-mac.json; the maintainer confirmed the
-same result on Windows. M2 is complete. See ../../tools/snex_minimal_runner/README.md
-for repeatable commands and report paths.
+same result on Windows. These results apply to the retired format, not format 8.
 
 ## Agreed scope
 

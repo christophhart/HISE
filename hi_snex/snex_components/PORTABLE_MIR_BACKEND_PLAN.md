@@ -1,6 +1,9 @@
 # Portable MIR backend implementation plan
 
-## Status: M2 complete; later stages await architectural review
+Historical record only. Neither binary MIR nor the subsequent lowered AST is an artifact format anymore.
+See [SNOB project integration](SNOB_PROJECT_NODE_INTEGRATION_PLAN.md) for the current design.
+
+## Historical status: M2 complete; later stages superseded
 
 [PORTABLE_MIR_AST_MIGRATION_PLAN.md](PORTABLE_MIR_AST_MIGRATION_PLAN.md) is complete:
 macOS and Windows native verification and both cross-OS consumption directions

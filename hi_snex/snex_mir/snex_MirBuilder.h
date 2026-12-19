@@ -52,7 +52,6 @@ struct MirBuilder
 	const RootFunctionIndex& getRootFunctionIndex() const;
 
 	String getMirText() const;
-	StringArray getPortabilityViolations() const;
 
     ValueTree getGlobalData();
     

@@ -40,7 +40,7 @@ using namespace hise;
 class PortableMirRuntimeTests : public jit::FilterableUnitTest
 {
 public:
-	PortableMirRuntimeTests() : FilterableUnitTest("portable_ast_execution", "snex_portable") {}
+	PortableMirRuntimeTests() : FilterableUnitTest("snob_execution", "snex_portable") {}
 
 	void runTest() override
 	{
@@ -70,7 +70,7 @@ public:
 		return result.wasOk();
 		};
 
-		if (shouldRunTest("AST export, load, and execution"))
+		if (shouldRunTest("Source export, load, and execution"))
 		{
 		MemoryBlock artifact;
 		if (!makeArtifact(artifact))
@@ -275,36 +275,8 @@ public:
 		expect(runtime.findFunction("test") == reinterpret_cast<void*>(function));
 		}
 
-		/** Setup: Construct binary MIR with a call through its input register.
-		 *  Scenario: Apply the generated-MIR defense-in-depth policy without linking or execution.
-		 *  Expected: The DSP policy rejects the function pointer before linking or code generation.
-		 */
-		if (shouldRunTest("DSP policy rejects arbitrary function pointer calls"))
-		{
-		auto forgedContext = MIR_init();
-
-		MIR_new_module(forgedContext, "forged");
-		auto prototype = MIR_new_proto(forgedContext, "callback", 0, nullptr, 0);
-		MIR_type_t returnType = MIR_T_I64;
-		auto forgedFunction = MIR_new_func(forgedContext, "test_ii", 1, &returnType, 1, MIR_T_I64, "x");
-		auto inputRegister = MIR_new_reg_op(forgedContext, MIR_reg(forgedContext, "x", forgedFunction->u.func));
-		MIR_op_t callOperands[] = {MIR_new_ref_op(forgedContext, prototype), inputRegister};
-
-		MIR_append_insn(forgedContext, forgedFunction, MIR_new_insn_arr(forgedContext, MIR_CALL, 2, callOperands));
-		MIR_append_insn(forgedContext, forgedFunction, MIR_new_ret_insn(forgedContext, 1, inputRegister));
-		MIR_finish_func(forgedContext);
-		MIR_new_export(forgedContext, "test_ii");
-		MIR_finish_module(forgedContext);
-		auto policyResult = PortableMirValidationHelpers::validatePortableDspPolicy(forgedContext);
-
-		expect(policyResult.failed() && policyResult.getErrorMessage().contains("indirect calls"),
-		       policyResult.getErrorMessage());
-
-		MIR_finish(forgedContext);
-		}
-
 		/** Setup: Compile a scalar function with a final branch label.
-		 *  Scenario: Replay its AST and call the exported function.
+		 *  Scenario: Recompile its source and call the exported function.
 		 *  Expected: Trailing labels are reconstructed before endfunc.
 		 */
 		if (shouldRunTest("Branch labels survive portable loading"))
@@ -472,110 +444,6 @@ public:
 
 	void runTest() override
 	{
-		/** Setup: Emit native immediates through each typed MIR operand entry point.
-		 *  Scenario: Use null, a small non-null pointer, and a real process pointer.
-		 *  Expected: Only non-null pointers are violations, independent of their numeric size.
-		 */
-		if (shouldRunTest("Typed immediate emission records pointer provenance"))
-		{
-		mir::State state;
-		state.currentTree = ValueTree("ProvenanceTest");
-		mir::TextLine line(&state, "mov");
-
-		line.addImmOperand(VariableStorage(static_cast<void*>(nullptr)));
-		line.flush();
-		expect(state.portabilityViolations.isEmpty());
-		mir::TextLine pointerLine(&state, "mov");
-
-		pointerLine.addImmOperand(VariableStorage(reinterpret_cast<void*>(uintptr_t(0x1234))));
-		pointerLine.flush();
-		expect(!state.portabilityViolations.isEmpty());
-
-		state.portabilityViolations.clear();
-		int hostValue = 9;
-		mir::MirCodeGenerator generator(&state);
-
-		generator.mov(String("destination"), static_cast<void*>(&hostValue));
-		expect(!state.portabilityViolations.isEmpty(), "Generic instruction operands must not bypass auditing");
-
-		state.portabilityViolations.clear();
-		state.currentTree = ValueTree("Immediate");
-		state.currentTree.setProperty("Value", "4660", nullptr);
-		state.currentTree.setProperty("PortableImmediateAudited", true, nullptr);
-		state.currentTree.setProperty("PortablePointerValue", (int64)0x1234, nullptr);
-		mir::InstructionParsers::Immediate(&state);
-		expect(!state.portabilityViolations.isEmpty(), "AST serialization must preserve pointer identity");
-		state.portabilityViolations.clear();
-		state.currentTree.removeProperty("PortableImmediateAudited", nullptr);
-		state.currentTree.removeProperty("PortablePointerValue", nullptr);
-		mir::InstructionParsers::Immediate(&state);
-		expect(!state.portabilityViolations.isEmpty(), "Untyped AST immediates must not be certified");
-		}
-
-		/** Setup: Audit typed packed data, nested pointer fields, dyn storage, and opaque storage.
-		 *  Scenario: Insert small non-null pointers or nonzero bytes with no type information.
-		 *  Expected: Numeric data and null pointers pass; addresses and unknown bytes fail.
-		 */
-		if (shouldRunTest("Typed initializer audit distinguishes packed values from addresses"))
-		{
-		jit::ComplexType::Ptr span = new jit::SpanType(jit::TypeInfo(Types::ID::Integer), 2);
-		const int packed[] = {1, 3, 0, 0};
-		MemoryBlock bytes(packed, sizeof(packed));
-
-		expect(jit::TypeInfo(span).validatePortableInitialiser(bytes).wasOk());
-
-		auto st = new jit::StructType(NamespacedIdentifier("PointerFields"));
-		jit::ComplexType::Ptr owner = st;
-
-		st->addMember("value", jit::TypeInfo(Types::ID::Double));
-		st->addMember("address", jit::TypeInfo(Types::ID::Pointer));
-		st->finaliseAlignment();
-		bytes.setSize(st->getRequiredByteSize(), true);
-		bytes.fillWith(0);
-		double value = 16.0;
-
-		memcpy(bytes.getData(), &value, sizeof(value));
-		expect(jit::TypeInfo(owner).validatePortableInitialiser(bytes).wasOk());
-		const auto pointerOffset = st->getMemberOffset(Identifier("address"));
-
-		static_cast<uint8*>(bytes.getData())[pointerOffset] = 1;
-		expect(jit::TypeInfo(owner).validatePortableInitialiser(bytes).failed());
-
-		jit::ComplexType::Ptr nested = new jit::SpanType(jit::TypeInfo(owner), 2);
-
-		bytes.setSize(nested->getRequiredByteSize(), true);
-		bytes.fillWith(0);
-		expect(jit::TypeInfo(nested).validatePortableInitialiser(bytes).wasOk());
-		static_cast<uint8*>(bytes.getData())[st->getRequiredByteSize() + pointerOffset] = 1;
-		expect(jit::TypeInfo(nested).validatePortableInitialiser(bytes).failed());
-
-		jit::ComplexType::Ptr dyn = new jit::DynType(jit::TypeInfo(Types::ID::Integer));
-
-		bytes.setSize(16, true);
-		bytes.fillWith(0);
-		expect(jit::TypeInfo(dyn).validatePortableInitialiser(bytes).wasOk());
-		static_cast<uint8*>(bytes.getData())[8] = 1;
-		expect(jit::TypeInfo(dyn).validatePortableInitialiser(bytes).failed());
-		// Bytes beyond a known type are padding / opaque storage, not implicitly numeric data.
-		bytes.fillWith(0);
-		expect(jit::TypeInfo(Types::ID::Integer).validatePortableInitialiser(bytes).wasOk());
-		static_cast<uint8*>(bytes.getData())[8] = 1;
-		expect(jit::TypeInfo(Types::ID::Integer).validatePortableInitialiser(bytes).failed());
-
-		mir::State untypedState;
-		mir::LoweringTypeUse spanUse;
-		spanUse.type = mir::LoweringType(Types::ID::Pointer);
-		spanUse.complexId = NamespacedIdentifier::fromString("span<int, 2>");
-		spanUse.baseComplexId = NamespacedIdentifier("span");
-		untypedState.input.types.emplace("span<int, 2>", spanUse);
-		untypedState.currentTree = ValueTree("ComplexTypeDefinition");
-		untypedState.currentTree.setProperty("Type", "span<int, 2>", nullptr);
-		untypedState.currentTree.setProperty("Ids", "untyped,", nullptr);
-		untypedState.currentTree.setProperty("InitValuesB64", bytes.toBase64Encoding(), nullptr);
-		mir::InstructionParsers::ComplexTypeDefinition(&untypedState);
-		expect(!untypedState.portabilityViolations.isEmpty(), "Untyped initializer blobs must not be certified");
-		}
-
 		/** Setup: Initialize global packed integers, a struct double, and a local float span.
 		 *  Scenario: Export and load the compiled program in a separate MIR context.
 		 *  Expected: Wide storage chunks survive without numeric-range false positives.

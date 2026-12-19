@@ -32,8 +32,7 @@
 
 #pragma once
 
-// The lowerer and its portable transport share one node/property vocabulary.
-// Membership is syntax only, never permission to execute an unvalidated tree.
+// Instruction registration and MIR lowering use the same node and property identifiers.
 
 #define SNEX_MIR_NODE_NAMES(X)                                                                                         \
 	X(SyntaxTree)                                                                                                      \
@@ -71,8 +70,7 @@
 	X(InlinedParameter)                                                                                                \
 	X(MemoryReference)                                                                                                 \
 	X(InlinedReturnValue)                                                                                              \
-	X(VectorOp)                                                                                                        \
-	X(IndexAccess)
+	X(VectorOp)
 
 #define SNEX_MIR_PROPERTY_NAMES(X)                                                                                     \
 	X(AssignmentType)                                                                                                  \
@@ -115,52 +113,9 @@
 	X(Arg)                                                                                                             \
 	X(MemberType)                                                                                                      \
 	X(Write)                                                                                                           \
-	X(RequestId)                                                                                                       \
 	X(NumBytesToCopy)                                                                                                  \
 	X(Line)                                                                                                            \
 	X(charIndex)                                                                                                       \
 	X(closeCharIndex)                                                                                                  \
-	X(LoadIterator)                                                                                                    \
-	X(PortableImmediateAudited)                                                                                        \
-	X(PortableInitAudited)                                                                                             \
-	X(PortableInitViolation)
+	X(LoadIterator)
 
-namespace snex
-{
-namespace mir
-{
-using namespace juce;
-using namespace hise;
-
-/** Recognises the instruction and property names understood by SNEX's MIR code generator. */
-struct MirVocabularyHelpers
-{
-	/** Returns true if name identifies a supported kind of syntax-tree instruction.
-	    This only recognises the name; it does not check the instruction's children or types.
-	*/
-	static bool isNodeName(const String& name)
-	{
-#define SNEX_MIR_MATCH_NAME(X)                                                                                         \
-	if (name == #X)                                                                                                    \
-		return true;
-		SNEX_MIR_NODE_NAMES(SNEX_MIR_MATCH_NAME)
-#undef SNEX_MIR_MATCH_NAME
-		return false;
-	}
-
-	/** Returns true if name is a recognised instruction-property name.
-	    The property's value and whether it is appropriate for a particular instruction
-	    must be checked separately.
-	*/
-	static bool isPropertyName(const String& name)
-	{
-#define SNEX_MIR_MATCH_NAME(X)                                                                                         \
-	if (name == #X)                                                                                                    \
-		return true;
-		SNEX_MIR_PROPERTY_NAMES(SNEX_MIR_MATCH_NAME)
-#undef SNEX_MIR_MATCH_NAME
-		return false;
-	}
-};
-} // namespace mir
-} // namespace snex

@@ -325,7 +325,7 @@ bool BackendDllManager::unloadDll()
 	return false;
 }
 
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 namespace
 {
 struct ProjectSnobNode final : public scriptnode::SnexCallableObjectNode
@@ -453,7 +453,7 @@ void BackendDllManager::loadProjectSnobs(const File& root)
 
 bool BackendDllManager::loadDll(bool forceUnload)
 {
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 	// The snapshot belongs to the project, not the DLL. A DLL rebuild must not rescan it.
 	loadProjectSnobs(getMainController()->getCurrentFileHandler().getRootFolder());
 #endif

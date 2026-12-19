@@ -593,20 +593,21 @@ void dynamic_expression::compileSnob(Identifier id, var newValue)
 		return;
 	}
 
-#if USE_BACKEND
-	auto minimalRuntimeEnabled = node->getScriptProcessor()->getMainController_()->getExtraDefinitionsValue("HISE_MINIMAL_SNEX_RUNTIME", 0);
+#if HISE_INCLUDE_SNOB
+	using SE = mir_runtime::PortableMirExpression;
+#endif
 
-	if (!minimalRuntimeEnabled)
+#if USE_BACKEND
+	auto mc = node->getScriptProcessor()->getMainController_();
+	if (!mc->getExtraDefinitionsValue("HISE_INCLUDE_SNOB", 0) || !mc->getExtraDefinitionsValue("HISE_INCLUDE_SNEX", 0))
 	{
-		setError("You need to add HISE_MINIMAL_SNEX_RUNTIME=1 to the extra definitions");
-		errorLoggerToUse->logUriError(UriError::SourceType::Scriptnode, currentError);
+		setError("Add HISE_INCLUDE_SNEX=1 and HISE_INCLUDE_SNOB=1 to the extra definitions");
+		if (errorLoggerToUse != nullptr)
+			errorLoggerToUse->logUriError(UriError::SourceType::Scriptnode, currentError);
 		return;
 	}
 
-#if HISE_MINIMAL_SNEX_RUNTIME
-	
-	using SE = mir_runtime::PortableMirExpression;
-
+#if HISE_INCLUDE_SNOB && !HISE_HEADLESS_SNEX_COMPILER
 	auto [ok, snob] = SE::exportSnob(code.getValue(), isMathNode ? Types::ID::Float : Types::ID::Double);
 	
 	if (!ok.wasOk())
@@ -617,12 +618,12 @@ void dynamic_expression::compileSnob(Identifier id, var newValue)
 
 	snobBase64.storeValue(snob.toBase64Encoding(), node->getUndoManager());
 #else
-	setError("Compile HISE with HISE_MINIMAL_SNEX_RUNTIME=1");
+	setError("Compile HISE with HISE_INCLUDE_SNOB=1");
 #endif
 
 #endif
 
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 	auto b64 = snobBase64.getValue();
 
 	if (b64.isNotEmpty())

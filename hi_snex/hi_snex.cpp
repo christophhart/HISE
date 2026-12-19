@@ -8,15 +8,9 @@
 #pragma clang diagnostic ignored "-Weverything"
 #endif
 
-#if HISE_INCLUDE_SNEX || HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNEX
 #include "snex_library/snex_FFTBridge.h"
 #include "snex_library/snex_AnalysisBridge.h"
-#endif
-#if HISE_MINIMAL_SNEX_RUNTIME
-#include "snex_mir_runtime/PortableFFT.h"
-#endif
-
-#if HISE_INCLUDE_SNEX
 
 using String = juce::String;
 
@@ -164,9 +158,7 @@ using String = juce::String;
 #include "snex_core/snex_jit_FunctionScope.h"
 #include "snex_core/snex_jit_BaseCompiler.h"
 
-#include "snex_mir/snex_MirIndexExtraction.cpp"
-
-#if HI_RUN_UNIT_TESTS
+#if HI_RUN_UNIT_TESTS && !HISE_HEADLESS_SNEX_COMPILER
 #include "unit_test/snex_jit_UnitTestCase.cpp"
 #include "unit_test/snex_jit_IndexTest.cpp"
 #include "unit_test/snex_jit_UnitTests.cpp"
@@ -211,7 +203,7 @@ using String = juce::String;
 
 #endif
 
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 #include "../JUCE/modules/juce_cryptography/juce_cryptography.h"
 #ifndef ZSTD_STATIC_LINKING_ONLY
 #define ZSTD_STATIC_LINKING_ONLY
@@ -220,20 +212,16 @@ using String = juce::String;
 #else
 #include "../hi_zstd/zstd/zstd.h"
 #endif
-#include "snex_mir/src/mir-gen.h"
-#include "snex_mir/snex_MirBuilder.h"
-#include "snex_mir_runtime/PortableMirSignature.h"
-#include "snex_mir_runtime/PortableMirValidation.h"
 #include "snex_mir_runtime/PortableMirArtifact.cpp"
-#include "snex_mir_runtime/PortableAstCodec.cpp"
-#include "snex_mir_runtime/PortableInlineRoots.cpp"
-#include "snex_mir_runtime/PortableLowering.cpp"
 #include "snex_mir_runtime/PortableMirRuntime.cpp"
 #include "snex_mir_runtime/PortableMirSnexObject.cpp"
 
-#if HI_RUN_UNIT_TESTS
+#if HI_RUN_UNIT_TESTS && !HISE_HEADLESS_SNEX_COMPILER
 #include "snex_mir_runtime/PortableMirArtifactTests.cpp"
+#endif
+#endif
 
+#if HISE_INCLUDE_SNEX && HI_RUN_UNIT_TESTS && !HISE_HEADLESS_SNEX_COMPILER
 namespace snex {
 SnexUnitTestRunner::SnexUnitTestRunner(const StringArray& optimizations)
 {
@@ -242,7 +230,6 @@ SnexUnitTestRunner::SnexUnitTestRunner(const StringArray& optimizations)
 
 	allTests.add(new CppExporterTest());
 	allTests.add(new DiagnosticsParserTest());
-	allTests.add(new mir_runtime::PortableMirArtifactTests());
 	allTests.add(new IndexUnitTests());
 	allTests.add(new SnexFileUnitTests());
 	allTests.add(new SnexBasicTests());
@@ -250,7 +237,8 @@ SnexUnitTestRunner::SnexUnitTestRunner(const StringArray& optimizations)
 	allTests.add(new SnexNodeTests());
 	allTests.add(new SnexFFTTest());
 
-#if HISE_INCLUDE_SNEX
+#if HISE_INCLUDE_SNOB
+	allTests.add(new mir_runtime::PortableMirArtifactTests());
 	registerPortableTests(allTests);
 #endif
 
@@ -263,8 +251,6 @@ SnexUnitTestRunner::SnexUnitTestRunner(const StringArray& optimizations)
 	}
 }
 }
-
-#endif
 #endif
 
 

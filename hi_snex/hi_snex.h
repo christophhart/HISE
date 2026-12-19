@@ -89,12 +89,12 @@ Set to 0 to disable SNEX compilation (default on iOS).
 #define SNEX_STANDALONE_PLAYGROUND 0
 #endif
 
-/** Config: HISE_MINIMAL_SNEX_RUNTIME
+/** Config: HISE_INCLUDE_SNOB
 
- Enables the lightweight JIT runtime that generates native code from saved SNEX program descriptions.
+ Enables source-based SNOB loading and, in full compiler builds, export.
 */
-#ifndef HISE_MINIMAL_SNEX_RUNTIME
-#define HISE_MINIMAL_SNEX_RUNTIME 0
+#ifndef HISE_INCLUDE_SNOB
+#define HISE_INCLUDE_SNOB 0
 #endif
 
 // Headless compiler: no editing sessions, workbench or source export.
@@ -205,7 +205,11 @@ namespace snex
     }
 }
 
-#if HISE_INCLUDE_SNEX || HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB && !HISE_INCLUDE_SNEX
+#error HISE_INCLUDE_SNOB requires HISE_INCLUDE_SNEX=1.
+#endif
+
+#if HISE_INCLUDE_SNEX
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -226,14 +230,11 @@ namespace snex
 #include "snex_public/snex_ExpressionBase.h"
 #include "snex_mir/src/mir.h"
 #include "snex_mir/snex_MirVocabulary.h"
-#include "snex_mir/snex_MirIndexHelpers.h"
 #include "snex_mir/snex_MirDescriptors.h"
-#endif
 
-#if HISE_INCLUDE_SNEX
-
-#if !HISE_INCLUDE_SNEX_PREPROCESSOR && (!HISE_HEADLESS_SNEX_COMPILER || USE_BACKEND || SNEX_INTERPRETER_BACKEND)
-#error Disabling the SNEX preprocessor requires a headless compiler without the interpreter or HISE backend.
+#if !HISE_INCLUDE_SNEX_PREPROCESSOR && (HISE_INCLUDE_SNOB || !HISE_HEADLESS_SNEX_COMPILER || \
+    USE_BACKEND || SNEX_INTERPRETER_BACKEND)
+#error Disabling the SNEX preprocessor requires a headless compiler without SNOB, the interpreter or HISE backend.
 #endif
 
 
@@ -340,7 +341,7 @@ namespace snex
 #include "snex_public/snex_UriLocationBuilder.h"
 #include "snex_public/snex_jit_GlobalScope.h"
 #include "snex_mir/snex_MirObject.h"
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB && !HISE_HEADLESS_SNEX_COMPILER
 #include "snex_mir_runtime/PortableMirExporter.h"
 #endif
 #include "snex_core/snex_jit_JitCallableObject.h"
@@ -421,9 +422,8 @@ namespace snex {
 #endif // !HISE_HEADLESS_SNEX_COMPILER
 #endif
 
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 #include "snex_mir_runtime/PortableMirArtifact.h"
-#include "snex_mir_runtime/PortableAst.h"
 #include "snex_mir_runtime/PortableMirRuntime.h"
 #include "snex_mir_runtime/PortableMirSnexObject.h"
 #endif
@@ -434,10 +434,10 @@ using SnexExpressionPtr = snex::JitExpression::Ptr;
 using SnexExpressionPtr = void*;
 #endif
 
-#if HI_RUN_UNIT_TESTS
+#if HI_RUN_UNIT_TESTS && !HISE_HEADLESS_SNEX_COMPILER
 #include "unit_test/snex_jit_FilterableUnitTest.h"
 namespace snex {
-#if HISE_INCLUDE_SNEX && HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNEX && HISE_INCLUDE_SNOB
 void registerPortableTests(OwnedArray<UnitTest>& tests);
 #endif
 struct SnexUnitTestRunner : public UnitTestRunner

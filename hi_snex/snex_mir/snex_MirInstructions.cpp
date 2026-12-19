@@ -31,16 +31,6 @@ struct InstructionParsers
 
 			staticSignatures.add({ NamespacedIdentifier(), "int PolyHandler::getVoiceIndexStatic(void* voiceIndex)" });
 			staticSignatures.add({ NamespacedIdentifier(), "int PolyHandler::getSizeStatic(void* voiceIndex)" });
-			for (const auto& object : state.input.nativeObjects)
-			{
-				const auto* info = scriptnode::NativeNodeFunctionMap::getNodeInfo(object.second);
-				jassert(info != nullptr);
-				TextLine storage(&state, "bss");
-				storage.label = MirDescriptorHelpers::getNativeStorageLabel(object.first);
-				storage.addRawOperand(String((int64)(info->size + info->alignment - 1)));
-				storage.flush();
-				state.emitSingleInstruction("import " + object.first);
-			}
 
 			TypeConverters::forEachChild(state.currentTree, [&](const ValueTree& v)
 			{
@@ -116,47 +106,14 @@ struct InstructionParsers
 				state.functionManager.addPrototype(&state, std::get<0>(c), f, true);
 				auto label = TypeConverters::Function2MirTextLabel(std::get<0>(c), f);
 				state.emitSingleInstruction("import " + label);
-				importedLabels.addIfNotAlreadyThere(label);
-			}
-			for (const auto& entry : state.input.runtimeCallbacks)
-			{
-				state.emitSingleInstruction("import " + entry.second.receiverLabel);
-				importedLabels.addIfNotAlreadyThere(entry.second.receiverLabel);
 			}
 			for (const auto& c : staticSignatures)
 			{
 				auto f = state.input.getFunction(std::get<1>(c));
-				auto hasObject = state.input.getExternalObject(std::get<1>(c)) != nullptr ||
-				                 state.input.runtimeCallbacks.find(std::get<1>(c)) != state.input.runtimeCallbacks.end();
+				const bool hasObject = state.input.getExternalObject(std::get<1>(c)) != nullptr;
 				state.functionManager.addPrototype(&state, {}, f, hasObject);
 				auto label = TypeConverters::Function2MirTextLabel(std::get<0>(c), f);
 				state.emitSingleInstruction("import " + label);
-				importedLabels.addIfNotAlreadyThere(label);
-			}
-			// Catalog code is trusted compiled-in data. Only bounded numeric specialization occurs here.
-			IndexHelperCatalog indexCatalog;
-			for (int i = 0; i < state.input.indexHelpers.size(); ++i)
-			{
-				IndexHelperCode helper;
-				auto result = indexCatalog.instantiate(state.input.indexHelpers[i], (unsigned int)i, helper);
-				if (result.failed()) return result;
-				for (const auto& label : helper.imports)
-					if (!importedLabels.contains(label))
-					{
-						state.emitSingleInstruction("import " + label);
-						importedLabels.add(label);
-					}
-				const auto& request = state.input.indexHelpers[i];
-				if (request.frameElements > 0)
-					state.emitSingleInstruction("proto p:output, p:buffer, p:index", helper.label + "_call");
-				else
-				{
-					auto type = request.isInterpolating()
-						? (request.indexScalar == Types::ID::Float ? "f" : "d") : "i64";
-					state.emitSingleInstruction(String("proto ") + type + ", p:buffer, p:index", helper.label + "_call");
-				}
-				// MIR's scanner requires the callee to be declared before its inline call.
-				state.emitSingleInstruction(helper.fragment);
 			}
 		}
 
@@ -331,12 +288,6 @@ struct InstructionParsers
 		auto& rm = state.registerManager;
 
 		auto mvn = TypeConverters::NamespacedIdentifier2MangledMirVar(s.id);
-		if (state.input.nativeObjects.find(mvn) != state.input.nativeObjects.end())
-		{
-			// The import resolves to aligned storage inside the JIT module, not a serialized pointer.
-			rm.registerCurrentTextOperand(mvn, MIR_T_P, RegisterType::Value);
-			return Result::ok();
-		}
 
 		if (state.isParsingFunction())
 		{
@@ -383,16 +334,12 @@ struct InstructionParsers
 
 		auto v = state[InstructionPropertyIds::Value];
 		auto id = Types::Helpers::getTypeFromStringValue(v);
-#if HISE_MINIMAL_SNEX_RUNTIME
-		if (!(bool)state.currentTree["PortableImmediateAudited"])
-			state.recordPortabilityViolation("Immediate is missing typed provenance");
-		if (state.currentTree.hasProperty("PortablePointerValue"))
+		if (state.currentTree.hasProperty("PointerValue"))
 		{
-			auto pointer = reinterpret_cast<void*>((intptr_t)(int64)state.currentTree["PortablePointerValue"]);
+			auto pointer = reinterpret_cast<void*>((intptr_t)(int64)state.currentTree["PointerValue"]);
 			v = state.immediateOperand(VariableStorage(pointer));
 			id = Types::ID::Pointer;
 		}
-#endif
 		auto type = TypeConverters::Type2MirType(LoweringType(id, false, false));
 		rm.registerCurrentTextOperand(v, type, RegisterType::Value);
 
@@ -837,19 +784,6 @@ struct InstructionParsers
 
 		auto& rm = state.registerManager;
         
-#if HISE_MINIMAL_SNEX_RUNTIME
-		// These paths copy raw initializer bytes. Dynamic stack initialization instead
-		// consumes typed expressions below, whose pointer emissions are audited individually.
-		if (state.currentTree.hasProperty("InitValuesB64")
-			&& (!state.isParsingFunction() || state.currentTree.getNumChildren() == 0))
-		{
-			if (!(bool)state.currentTree["PortableInitAudited"])
-				state.recordPortabilityViolation("Initializer is missing typed provenance");
-			auto violation = state.currentTree["PortableInitViolation"].toString();
-			if (violation.isNotEmpty())
-				state.recordPortabilityViolation(state[InstructionPropertyIds::Ids] + " " + violation);
-		}
-#endif
 
         // don't process child statements when not in a function
         // (because there is no global constructor functionality yet)
@@ -1037,55 +971,6 @@ struct InstructionParsers
 
 
 
-		return Result::ok();
-	}
-
-	static Result IndexAccess(State* state_)
-	{
-		auto& state = *state_;
-		const auto idValue = state.currentTree[InstructionPropertyIds::RequestId];
-		const auto rawId = (int64)idValue;
-		const auto first = state.currentTree.getProperty(InstructionPropertyIds::First, 0);
-		const auto rawFirst = (int64)first;
-		if ((!idValue.isInt() && !idValue.isInt64()) || (!first.isInt() && !first.isInt64())
-			|| rawFirst < 0 || rawFirst > 1 || rawId < 0 || rawId >= state.input.indexHelpers.size()
-			|| state.currentTree.getNumChildren() != 2)
-			return Result::fail("Invalid sampled index request reference");
-		const auto id = (int)rawId;
-		const auto& request = state.input.indexHelpers[id];
-		const auto label = request.getMirLabel((unsigned int)id);
-		if ((int)first == 1)
-		{
-			state.processChildTree(1);
-			state.processChildTree(0);
-		}
-		else state.processAllChildren();
-		auto type = state.input.getType(state[InstructionPropertyIds::ReturnType]).type;
-		const bool frame = request.frameElements > 0;
-		if (!type.isValid() || type.isRef() == request.isInterpolating()
-			|| (request.isInterpolating() && type.getType() != (frame ? Types::ID::Pointer : request.elementScalar)))
-			return Result::fail("Sampled index result disagrees with its operation type");
-		TextLine call(&state, "inline");
-		call.addRawOperand(label + "_call");
-		call.addRawOperand(label);
-		if (frame)
-		{
-			// Aggregate expressions normally leave a pointer to their temporary result.
-			// The frame helper writes into that storage, avoiding a scalar return register
-			// or changes to the caller's existing aggregate-value convention.
-			auto output = state.registerManager.getAnonymousId(false);
-			state.registerManager.allocateStack(output, request.elementSize, true);
-			call.addRawOperand(output);
-		}
-		else
-		{
-			auto result = call.addAnonymousReg(TypeConverters::Type2MirType(type),
-				request.isInterpolating() ? RegisterType::Value : RegisterType::Pointer);
-			call.addRawOperand(result);
-		}
-		call.addChildAsPointerOperand(0);
-		call.addChildAsPointerOperand(1);
-		call.flush();
 		return Result::ok();
 	}
 
@@ -1492,14 +1377,7 @@ struct InstructionParsers
 				if (object == nullptr)
 					object = state.input.getExternalObject(sig.plainSignature);
 
-				auto binding = state.input.runtimeCallbacks.find(fullSig);
-
-				if (binding == state.input.runtimeCallbacks.end())
-					binding = state.input.runtimeCallbacks.find(sig.plainSignature);
-
-				if (binding != state.input.runtimeCallbacks.end())
-					l.operands.add(binding->second.receiverLabel);
-				else if (object != nullptr)
+				if (object != nullptr)
 				{
 					TextLine pointer(&state, "mov");
 					pointer.addSelfOperand<void*>();

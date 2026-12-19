@@ -508,7 +508,7 @@ void DspNetworkCompileExporter::runStatic(Context& ctx)
 	// set with all files to generate for all networks
 	std::set<String> faustClassIds;
 
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 	StringArray snobPaths;
 	if (auto manager = getDllManager(ctx))
 	{
@@ -528,7 +528,7 @@ void DspNetworkCompileExporter::runStatic(Context& ctx)
 
 			auto id = v[scriptnode::PropertyIds::ID].toString();
 
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 			if (!snobPaths.isEmpty() && valuetree::Helpers::forEach(v, [&](const ValueTree& child)
 			{
 				auto path = child[scriptnode::PropertyIds::FactoryPath].toString();

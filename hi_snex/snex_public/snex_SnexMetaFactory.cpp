@@ -97,7 +97,7 @@ struct MultiBackendFactory::PortableMirCreator
 {
 	static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd)
 	{
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 		File f(cd.getUri());
 
 		if (f.getFileExtension() == ".snex" || f.getFileExtension() == ".h")
@@ -125,7 +125,7 @@ void MultiBackendFactory::registerTypes()
 		registerType<InterpreterCreator>();
 #endif
 
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 	if (getFactoryId() == Identifier("snob"))
 		registerType<PortableMirCreator>();
 #endif
@@ -144,7 +144,7 @@ MultiBackendFactory::Collection MultiBackendFactory::createForAllBackends(const 
 	ids.push_back(Identifier("jit"));
 #endif
 
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 	ids.push_back(Identifier("snob"));
 #endif
 

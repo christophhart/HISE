@@ -11,9 +11,8 @@
 #include "../JuceLibraryCode/JuceHeader.h"
 #include "MainComponent.h"
 
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 #include "../../../hi_snex/snex_mir/snex_MirBuilder.h"
-#include "IndexCatalogPacking.cpp"
 #endif
 
 
@@ -45,7 +44,7 @@ public:
         std::cout << message << "\n";
     }
 
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
     File resolveCliFile(const String& name, bool isInput) const
     {
         File file = File::isAbsolutePath(name) ? File(name)
@@ -74,13 +73,13 @@ public:
     void compileBinary(const StringArray& tokens)
     {
         const bool dumpOnly = tokens[0] == "--dump-mir";
-        String inputName, outputName, astOutput;
+        String inputName, outputName;
         StringArray optimizations;
         int channels = 2;
         for (auto t : tokens)
         {
             if (t != "--compile" && t != "--dump-mir" && !t.startsWith("--input:") && !t.startsWith("--output:")
-                && !t.startsWith("--ast-output:") && !t.startsWith("--channels:") && !t.startsWith("--O:"))
+                && !t.startsWith("--channels:") && !t.startsWith("--O:"))
             {
                 setApplicationReturnValue(2);
                 throwErrorAndQuit("Unknown compile option: " + t);
@@ -88,12 +87,11 @@ public:
             }
             if (t.startsWith("--input:")) inputName = t.fromFirstOccurrenceOf("input:", false, false).trim();
             if (t.startsWith("--output:")) outputName = t.fromFirstOccurrenceOf("output:", false, false).trim();
-            if (t.startsWith("--ast-output:")) astOutput = t.fromFirstOccurrenceOf("ast-output:", false, false).trim();
             if (t.startsWith("--channels:")) channels = t.fromFirstOccurrenceOf("channels:", false, false).getIntValue();
             if (t.startsWith("--O:"))
                 optimizations = StringArray::fromTokens(t.fromFirstOccurrenceOf("O:", false, false), ",", "");
         }
-        if (inputName.isEmpty() || outputName.isEmpty() || channels < 1 || (dumpOnly && astOutput.isNotEmpty()))
+        if (inputName.isEmpty() || outputName.isEmpty() || channels < 1)
         {
             setApplicationReturnValue(2);
             throwErrorAndQuit("Use --compile|--dump-mir --input:file.snex --output:file [--channels:2] [--O:Pass]");
@@ -169,19 +167,6 @@ public:
             setApplicationReturnValue(1);
             throwErrorAndQuit("Cannot write artifact: " + output.getFullPathName());
             return;
-        }
-        if (astOutput.isNotEmpty())
-        {
-            snex::mir_runtime::PortableMirArtifact::Metadata header;
-            MemoryBlock payload;
-            result = snex::mir_runtime::PortableMirArtifact::read(artifact, header, payload);
-            if (result.failed() || header.formatVersion != 4 || !resolveCliFile(astOutput, false).replaceWithData(
-                payload.getData(), payload.getSize()))
-            {
-                setApplicationReturnValue(1);
-                throwErrorAndQuit("Cannot write portable AST diagnostic payload");
-                return;
-            }
         }
         log("Wrote " + output.getFullPathName());
         quit();
@@ -334,35 +319,9 @@ public:
             return File(sn).getChildFile("test_files");
         };
 
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
         // Preserve argument boundaries, quoted paths, hyphens, and negative numeric values.
         const auto portableTokens = getCommandLineParameterArray();
-        if (portableTokens[0] == "--pack-index-catalog" || portableTokens[0] == "--unpack-index-catalog")
-        {
-            const bool unpack = portableTokens[0] == "--unpack-index-catalog";
-            String input, output;
-            for (int i = 1; i < portableTokens.size(); ++i)
-            {
-                auto token = portableTokens[i];
-                if (token.startsWith("--input:")) input = token.substring(8);
-                else if (token.startsWith("--output:")) output = token.substring(9);
-                else { throwErrorAndQuit("Unknown catalog tool option"); return; }
-            }
-            if (input.isEmpty() || output.isEmpty())
-            {
-                throwErrorAndQuit("Use --pack-index-catalog or --unpack-index-catalog "
-                                  "with --input:file.json --output:file.json");
-                return;
-            }
-            auto result = unpack
-                ? indexCatalogPacking::unpack(resolveCliFile(input, true), resolveCliFile(output, false))
-                : indexCatalogPacking::pack(resolveCliFile(input, true), resolveCliFile(output, false));
-            if (result.failed()) { throwErrorAndQuit(result.getErrorMessage()); return; }
-            log(unpack ? "Decoded trusted index catalog" : "Packed trusted index catalog");
-            setApplicationReturnValue(0);
-            quit();
-            return;
-        }
         if (portableTokens[0] == "--compile" || portableTokens[0] == "--dump-mir")
         {
             compileBinary(portableTokens);

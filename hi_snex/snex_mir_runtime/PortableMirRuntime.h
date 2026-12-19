@@ -62,28 +62,21 @@ public:
 	*/
 	~PortableMirRuntime();
 
-	/** Loads a .snob file from memory and generates its native functions.
-
-	    channelCapacity must match the channel configuration used when the program was
-	    exported. The file's format, supported operations and native dependencies are
-	    checked before the new program replaces this instance's current program.
-
-	    On success, global state is freshly initialized and pointers into the previous
-	    program become invalid. On failure, the previous program remains usable.
-	    Do not call this while any function from this instance is running.
-	*/
 	/** Controls whether debug runtime callables execute when the next artifact is loaded.
 	    Disabling them removes their calls and argument evaluation before MIR generation.
 	    The callable descriptors are still required to identify debug calls.
 	*/
 	void setEnableDebugCalls(bool shouldEnable) { enableDebugCalls = shouldEnable; }
-#if HISE_INCLUDE_SNEX && HISE_INCLUDE_SNEX_PREPROCESSOR
 	void setRuntimeDefinitions(const var& values) { runtimeDefinitions = values; }
 	void setDumpTargets(String* ast, String* mir) { astDump = ast; mirDump = mir; }
 	static Result describeSource(const jit::JitObject& object, PortableMirArtifact::Metadata& metadata,
 	                             std::map<String, void*>* addresses);
-#endif
 
+	/** Recompile the embedded source against local types and verify its public interface.
+	    The channel capacity must match the exported configuration. A successful load replaces
+	    all state and invalidates previous pointers. A failed load preserves the old instance.
+	    Do not call this while any function from this instance is running.
+	*/
 	Result load(const MemoryBlock& artifact, int channelCapacity);
 
 	/** Links the saved program with this instance's live runtime callables.
@@ -133,20 +126,12 @@ public:
 private:
 	struct Helpers;
 
-	/** Builds a new runtime instance and publishes it only when its functions and nodes are ready.
-	    mirText must come from the checked program conversion, not directly from an external file.
-	*/
-	Result loadInternal(PortableMirArtifact::Metadata metadata, int channelCapacity, const String& mirText,
-	                    const mir::LoweringInput& input,
-	                    const SnexCallableObjectBase::RuntimeCallableList* runtimeCallables = nullptr);
 	struct State;
 	std::unique_ptr<State> state;
 	bool enableDebugCalls = true;
-#if HISE_INCLUDE_SNEX && HISE_INCLUDE_SNEX_PREPROCESSOR
 	var runtimeDefinitions;
 	String* astDump = nullptr;
 	String* mirDump = nullptr;
-#endif
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PortableMirRuntime)
 };
@@ -164,7 +149,9 @@ struct PortableMirExpression : public snex::ExpressionBase
 	bool isValid() const final override;
 	Types::ID getFloatType() const final override { return valueType; }
 
+#if !HISE_HEADLESS_SNEX_COMPILER
 	static std::pair<Result, MemoryBlock> exportSnob(const String& expression, Types::ID valueType);
+#endif
 
 private:
 

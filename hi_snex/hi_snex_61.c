@@ -39,7 +39,7 @@
    MIR_INLINE workaround and real-time.h Windows guard, and test both
    x64 and Apple Silicon builds. The generator is included by hi_snex_60.c.
  */
-#if HISE_INCLUDE_SNEX || HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNEX
 #define MIR_NO_INTERP 1
 #define MIR_NO_IO 0
 #define MIR_NO_SCAN 0

@@ -1,0 +1,88 @@
+/*  ===========================================================================
+*
+*   This file is part of HISE.
+*   Copyright 2026 Christoph Hart
+*
+*   HISE is free software: you can redistribute it and/or modify
+*   it under the terms of the GNU General Public License as published by
+*   the Free Software Foundation, either version 3 of the License, or
+*   (at your option) any later version.
+*
+*   HISE is distributed in the hope that it will be useful,
+*   but WITHOUT ANY WARRANTY; without even the implied warranty of
+*   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+*   GNU General Public License for more details.
+*
+*   You should have received a copy of the GNU General Public License
+*   along with HISE.  If not, see <http://www.gnu.org/licenses/>.
+*
+*   Commercial licences for using HISE in a closed source project are
+*   available on request. Please visit the project's website to get more
+*   information about commercial licensing:
+*
+*   http://www.hartinstruments.net/hise/
+*
+*   HISE is based on the JUCE library,
+*   which also must be licensed for commercial applications:
+*
+*   http://www.juce.com
+*
+*   ===========================================================================
+*/
+
+namespace snex
+{
+namespace mir_runtime
+{
+using namespace juce;
+using namespace hise;
+
+Result PortableMirRuntime::describeSource(const jit::JitObject& object, PortableMirArtifact::Metadata& metadata,
+                                          std::map<String, void*>* addresses)
+{
+	const auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection());
+	if (collection == nullptr || !collection->portabilityAudited)
+		return Result::fail("SNOB requires audited compiler provenance");
+
+	metadata.nodeProperties = collection->nodePropertiesFromAst;
+	// Use the typed root index, never internal helpers or member functions with a hidden receiver.
+	// Match each overload to the actual emitted registers before publishing a callable ABI.
+	for (auto module : collection->modules)
+	{
+		for (auto item = DLIST_HEAD(MIR_item_t, module->items); item != nullptr; item = DLIST_NEXT(MIR_item_t, item))
+		{
+			if (item->item_type != MIR_func_item)
+				continue;
+			const String name(MIR_item_name(collection->ctx, item));
+			auto found = collection->rootFunctions.find(name);
+			if (found == collection->rootFunctions.end())
+				continue;
+			const auto& function = found->second;
+			if (!function.id.isInGlobalNamespace())
+				continue;
+			const auto id = function.id.getIdentifier().toString();
+			if (function.unsafeCallPath.isNotEmpty() && (id == "process" || id == "processFrame" ||
+			    id == "handleHiseEvent" || id == "handleModulation" || id == "reset" || id.startsWith("setParameter")))
+				return Result::fail("SNOB callback " + id + " must be realtime-safe: " + function.unsafeCallPath);
+			using Signatures = PortableMirSignatureHelpers;
+			auto abi = Signatures::getAbiSignature(function);
+			if (abi.isEmpty())
+				continue;
+			String registers = function.returnType.isValid()
+			                   ? Signatures::getLoweringRegisterType(function.returnType) : String("void");
+			StringArray args;
+			for (const auto& arg : function.args)
+				args.add(Signatures::getLoweringRegisterType(arg.typeInfo));
+			registers << "(" << args.joinIntoString(",") << ")";
+			if (registers != Signatures::getMirSignature(item->u.func) || item->u.func->machine_code == nullptr)
+				return Result::fail("Unexpected SNOB root ABI: " + name);
+			metadata.functions.push_back({ id, registers, abi, name });
+			if (addresses != nullptr)
+				addresses->emplace(name, item->u.func->machine_code);
+		}
+	}
+	return Result::ok();
+}
+
+} // namespace mir_runtime
+} // namespace snex

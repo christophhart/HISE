@@ -152,7 +152,6 @@ void SnexBasicTests::testJitExpression()
 		return;
 
 	using JE = snex::JitExpression;
-	using SE = snex::mir_runtime::PortableMirExpression;
 
 	struct SimpleLogger : public UriErrorLogger
 	{
@@ -187,48 +186,37 @@ void SnexBasicTests::testJitExpression()
 			JE e(expression, bl.withSubId("simple-multiply"), &simpleLogger, valueType == Types::ID::Float);
 			expect(e.getFloatType() == valueType, subUri + " - JitExpression float type mismatch");
 
+			auto check = [&](ExpressionBase& instance)
+			{
+				if (valueType != Types::ID::Float)
+				{
+					expectEquals<double>(instance.getValue(inputValue), expectedValue, subUri);
+					return;
+				}
+
+				auto result = instance.getFloatValueWithInput((float)inputValue, parameter);
+				expectEquals<double>(result, expectedValue, subUri);
+				heap<float> data;
+				data.setSize(128);
+				block samples;
+				samples.referTo(data);
+				FloatVectorOperations::fill(samples.begin(), (float)inputValue, samples.size());
+				instance.process(samples, parameter);
+				expectEquals<double>(samples[0], expectedValue, subUri);
+				expectEquals<double>(samples[127], expectedValue, subUri);
+			};
+
+			check(e);
+#if HISE_INCLUDE_SNOB
+			using SE = mir_runtime::PortableMirExpression;
 			auto [ok, snob] = SE::exportSnob(expression, valueType);
-
-			expectEquals(ok.getErrorMessage(), String(), subUri + " - SNOB export works");
-
-			SE s(snob, bl, &simpleLogger);
-
-			if (valueType == Types::ID::Float)
+			expect(ok.wasOk(), ok.getErrorMessage());
+			if (ok.wasOk())
 			{
-				auto jv = (double)e.getFloatValueWithInput((float)inputValue, parameter);
-				expectEquals<double>(jv, expectedValue, subUri + " - calculation");
-
-				auto sv = (double)s.getFloatValueWithInput((float)inputValue, parameter);
-				expectEquals<double>(sv, expectedValue, subUri + " - calculation");
-
-				heap<float> jdata, sdata;
-
-				jdata.setSize(128);
-				sdata.setSize(128);
-				block jblock, sblock;
-				jblock.referTo(jdata);
-				sblock.referTo(sdata);
-
-				FloatVectorOperations::fill(sblock.begin(), inputValue, sblock.size());
-				FloatVectorOperations::fill(jblock.begin(), inputValue, jblock.size());
-
-				e.process(jblock, parameter);
-				s.process(sblock, parameter);
-
-				expectEquals<double>(jblock[0], expectedValue, subUri + " - calculation");
-				expectEquals<double>(sblock[0], expectedValue, subUri + " - calculation");
-
-				expectEquals<double>(jblock[127], expectedValue, subUri + " - calculation");
-				expectEquals<double>(sblock[127], expectedValue, subUri + " - calculation");
+				SE s(snob, bl, &simpleLogger);
+				check(s);
 			}
-			else
-			{
-				auto jv = e.getValue(inputValue);
-				expectEquals<double>(jv, expectedValue, subUri + " - calculation");
-
-				auto sv = s.getValue(inputValue);
-				expectEquals<double>(sv, expectedValue, subUri + " - calculation");
-			}
+#endif
 		};
 
 	testExpression("simple-calc", "input * 2.0", 1.0, 0.0f, 2.0, Types::ID::Double);

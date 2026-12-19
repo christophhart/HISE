@@ -459,11 +459,9 @@ struct State
 	ValueTree currentTree;
 	
 	Array<TextLine> lines;
-	StringArray portabilityViolations;
 
 	/** The only conversion from typed native immediates to MIR operand text. */
 	String immediateOperand(const VariableStorage& value);
-	void recordPortabilityViolation(const String& reason);
 
 	String operator[](const Identifier& id) const;
 

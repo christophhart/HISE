@@ -41,7 +41,7 @@ struct PortableMirSnexObject : public SnexCallableObjectBase
 {
 	PortableMirSnexObject(const CreateData& cd, const MemoryBlock& mb);
 
-#if HISE_INCLUDE_SNEX
+#if !HISE_HEADLESS_SNEX_COMPILER
 	/** Source export waits for the host to register its runtime callables. */
 	explicit PortableMirSnexObject(const CreateData& cd);
 #endif
@@ -53,9 +53,7 @@ struct PortableMirSnexObject : public SnexCallableObjectBase
 	void registerCallbacks() override;
 
 	MemoryBlock getSnobData() const { return snobData; }
-#if HISE_INCLUDE_SNEX && HISE_INCLUDE_SNEX_PREPROCESSOR
 	void setDumpTargets(String* ast, String* mir) { instance.setDumpTargets(ast, mir); }
-#endif
 
 private:
 

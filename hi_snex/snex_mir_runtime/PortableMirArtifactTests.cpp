@@ -54,14 +54,13 @@ public:
 		{
 			m = {};
 			encoded.reset();
-			m.sourceHash = PortableMirArtifact::hashSource("int test(int x) { return x; }");
+			const String source = "int test(int x) { return x; }";
+			m.sourceHash = PortableMirArtifact::hashSource(source);
 			m.optimizations = {"ConstantFolding", "NoDebugCalls"};
 			m.includedLibraries = {"math", "core"};
-			m.nodes.push_back({"core::gain<1>"});
-			m.nativeImports.add("core_gain_1__reset_v");
 			m.functions.push_back({"test", "i64(i64)", "int(int)", "test_ii"});
 			m.numChannels = 2;
-			raw = MemoryBlock("AST codec bytes", 15);
+			raw = MemoryBlock(source.toRawUTF8(), source.getNumBytesAsUTF8());
 			return PortableMirArtifact::write(m, raw, encoded);
 		};
 
@@ -87,17 +86,7 @@ public:
 		expectEquals<int64>(decoded.numChannels, 2);
 		expectEquals(decoded.optimizations.joinIntoString(","), m.optimizations.joinIntoString(","));
 		expectEquals(decoded.includedLibraries.joinIntoString(","), m.includedLibraries.joinIntoString(","));
-		if constexpr (PortableMirArtifact::FormatVersion == 7)
-		{
-			expectEquals(decoded.nodes[0].id, m.nodes[0].id);
-			expectEquals(decoded.nativeImports[0], m.nativeImports[0]);
-			expectEquals(decoded.functions[0].mirSignature, m.functions[0].mirSignature);
-		}
-		else
-		{
-			expect(decoded.nodes.empty() && decoded.nativeImports.isEmpty());
-			expect(decoded.functions[0].mirSignature.isEmpty() && decoded.functions[0].mirName.isEmpty());
-		}
+		expect(decoded.functions[0].mirSignature.isEmpty() && decoded.functions[0].mirName.isEmpty());
 		expectEquals(decoded.functions[0].abiSignature, m.functions[0].abiSignature);
 		}
 
@@ -204,16 +193,16 @@ public:
 			return;
 		MemoryBlock oldFormat(encoded);
 
-		static_cast<uint8*>(oldFormat.getData())[4] = 4; // previous metadata layout
+		static_cast<uint8*>(oldFormat.getData())[4] = 7; // retired lowered AST format
 		expect(PortableMirArtifact::read(oldFormat, decoded, restored).failed());
 		auto unsupported = m;
-		unsupported.formatVersion = 4;
+		unsupported.formatVersion = 7;
 		MemoryBlock rejected;
 		expect(PortableMirArtifact::write(unsupported, raw, rejected).failed());
 		MemoryBlock truncated(encoded.getData(), encoded.getSize() - 1);
 
 		expect(PortableMirArtifact::read(truncated, decoded, restored).failed());
-		expect(restored == raw, "A failed read must not replace the previous AST bytes");
+		expect(restored == raw, "A failed read must not replace the previous source bytes");
 
 		MemoryBlock damaged(encoded);
 

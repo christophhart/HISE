@@ -108,7 +108,7 @@
 
 #if USE_BACKEND
 #include "scripting/scriptnode/node_library/BackendHostFactory.cpp"
-#if HI_RUN_UNIT_TESTS && HISE_INCLUDE_SNEX && HISE_MINIMAL_SNEX_RUNTIME
+#if HI_RUN_UNIT_TESTS && HISE_INCLUDE_SNEX && HISE_INCLUDE_SNOB
 #include "scripting/scriptnode/node_library/ProjectSnobTests.cpp"
 #endif
 #if HISE_INCLUDE_SNEX

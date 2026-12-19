@@ -52,8 +52,6 @@ struct PortableMirArtifact::Helpers
 
 	static size_t compress(MemoryBlock& compressed, const MemoryBlock& payload)
 	{
-		if constexpr (FormatVersion == 7)
-			return ZSTD_compress(compressed.getData(), compressed.getSize(), payload.getData(), payload.getSize(), 3);
 		std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> context(ZSTD_createCCtx(), ZSTD_freeCCtx);
 		if (!context)
 			return 0;
@@ -63,8 +61,6 @@ struct PortableMirArtifact::Helpers
 
 	static size_t decompress(MemoryBlock& payload, const void* compressed, size_t size)
 	{
-		if constexpr (FormatVersion == 7)
-			return ZSTD_decompress(payload.getData(), payload.getSize(), compressed, size);
 		// The digested dictionary is immutable. Decoder state must be private to each concurrent load.
 		static const std::unique_ptr<ZSTD_DDict, decltype(&ZSTD_freeDDict)> shared(
 		    ZSTD_createDDict(dictionary, sizeof(dictionary)), ZSTD_freeDDict);
@@ -287,9 +283,9 @@ struct PortableMirArtifact::Helpers
 
 	static Result encodeMetadata(const PortableMirArtifact::Metadata& m, MemoryBlock& encoded)
 	{
-		if (!validHash(m.sourceHash) || m.numChannels == 0 || m.pointerSize == 0)
-			return Result::fail("Invalid source hash, channel capacity, or pointer size");
-		if (m.nodes.size() > maxListEntries || m.functions.size() > maxListEntries ||
+		if (!validHash(m.sourceHash) || m.numChannels == 0)
+			return Result::fail("Invalid source hash, or channel capacity");
+		if (m.functions.size() > maxListEntries ||
 		    m.callbacks.size() > maxListEntries)
 			return Result::fail("Artifact metadata exceeds its size limit");
 
@@ -312,45 +308,23 @@ struct PortableMirArtifact::Helpers
 		}
 		out.writeInt((int)m.numChannels);
 		out.writeInt((int)m.abiVersion);
-		if constexpr (FormatVersion == 8)
-		{
-			out.writeInt(LanguageVersion);
-			out.writeInt(LibraryVersion);
-			if (!writeList(out, m.runtimePreprocessors))
-				return Result::fail("Invalid runtime definition list");
-		}
-		else
-		{
-			out.writeInt((int)m.mirBinaryVersion);
-			out.writeInt((int)m.pointerSize);
-		}
+		out.writeInt(LanguageVersion);
+		out.writeInt(LibraryVersion);
+		if (!writeList(out, m.runtimePreprocessors))
+			return Result::fail("Invalid runtime definition list");
 		if (!writeString(out, m.sourceHash) || !writeList(out, m.optimizations) || !writeList(out, m.includedLibraries))
 			return Result::fail("Invalid optimization or library metadata");
 
-		if constexpr (FormatVersion == 7)
-		{
-			out.writeShort((short)m.nodes.size());
-			for (const auto& n : m.nodes)
-				if (!writeString(out, n.id))
-					return Result::fail("Invalid native factory metadata");
-			if (!writeList(out, m.nativeImports))
-				return Result::fail("Invalid native import metadata");
-		}
-
 		out.writeShort((short)m.functions.size());
 		for (const auto& f : m.functions)
-			if (!writeString(out, f.id) || (FormatVersion == 7 && !writeString(out, f.mirSignature)) ||
-			    !writeString(out, f.abiSignature) || (FormatVersion == 7 && !writeString(out, f.mirName)))
+			if (!writeString(out, f.id) || !writeString(out, f.abiSignature))
 				return Result::fail("Invalid exported function metadata");
 
 		out.writeShort((short)m.callbacks.size());
 		for (const auto& callback : m.callbacks)
 		{
-			if constexpr (FormatVersion == 8)
-				out.writeBool(callback.isDebugCall);
-			if ((FormatVersion == 7 && !writeString(out, callback.signatureKey)) || !writeString(out, callback.id) ||
-			    !writeString(out, callback.signature) || (FormatVersion == 7 &&
-			    (!writeString(out, callback.receiverLabel) || !writeString(out, callback.functionLabel))))
+			out.writeBool(callback.isDebugCall);
+			if (!writeString(out, callback.id) || !writeString(out, callback.signature))
 				return Result::fail("Invalid callback metadata");
 		}
 
@@ -392,46 +366,26 @@ struct PortableMirArtifact::Helpers
 		Reader r(data, size);
 		if (!r.readU32(m.numChannels) || !r.readU32(m.abiVersion))
 			return false;
-		if constexpr (FormatVersion == 8)
-		{
-			uint32_t language, library;
-			if (!r.readU32(language) || language != LanguageVersion || !r.readU32(library) ||
-			    library != LibraryVersion || !readList(r, m.runtimePreprocessors))
-				return false;
-			std::set<String> seen;
-			for (const auto& id : m.runtimePreprocessors)
-				if (!id.startsWith("RUNTIME_") || !Identifier::isValidIdentifier(id) || !seen.insert(id).second)
-					return false;
-		}
-		else if (!r.readU32(m.mirBinaryVersion) || !r.readU32(m.pointerSize))
+		uint32_t language, library;
+		if (!r.readU32(language) || language != LanguageVersion || !r.readU32(library) ||
+		    library != LibraryVersion || !readList(r, m.runtimePreprocessors))
 			return false;
+		std::set<String> seen;
+		for (const auto& id : m.runtimePreprocessors)
+			if (!id.startsWith("RUNTIME_") || !Identifier::isValidIdentifier(id) || !seen.insert(id).second)
+				return false;
 		if (!r.readString(m.sourceHash) || !validHash(m.sourceHash) ||
 		    !readList(r, m.optimizations) || !readList(r, m.includedLibraries))
 			return false;
 
 		uint16_t count = 0;
-		if constexpr (FormatVersion == 7)
-		{
-			if (!r.readU16(count) || count > maxListEntries)
-				return false;
-			for (uint16_t i = 0; i < count; ++i)
-			{
-				PortableMirArtifact::NodeRequirement n;
-				if (!r.readString(n.id))
-					return false;
-				m.nodes.push_back(std::move(n));
-			}
-			if (!readList(r, m.nativeImports))
-				return false;
-		}
 		if (!r.readU16(count) || count > maxListEntries)
 			return false;
 
 		for (uint16_t i = 0; i < count; ++i)
 		{
 			PortableMirArtifact::ExportedFunction f;
-			if (!r.readString(f.id) || (FormatVersion == 7 && !r.readString(f.mirSignature)) ||
-			    !r.readString(f.abiSignature) || (FormatVersion == 7 && !r.readString(f.mirName)))
+			if (!r.readString(f.id) || !r.readString(f.abiSignature))
 				return false;
 			m.functions.push_back(std::move(f));
 		}
@@ -441,21 +395,16 @@ struct PortableMirArtifact::Helpers
 		for (uint16_t i = 0; i < count; ++i)
 		{
 			PortableMirArtifact::CallbackRequirement callback;
-			if constexpr (FormatVersion == 8)
-			{
-				uint8_t debug = 0;
-				if (!r.read(&debug, 1) || debug > 1)
-					return false;
-				callback.isDebugCall = debug != 0;
-			}
-			if ((FormatVersion == 7 && !r.readString(callback.signatureKey)) || !r.readString(callback.id) ||
-			    !r.readString(callback.signature) || (FormatVersion == 7 &&
-			    (!r.readString(callback.receiverLabel) || !r.readString(callback.functionLabel))))
+			uint8_t debug = 0;
+			if (!r.read(&debug, 1) || debug > 1)
+				return false;
+			callback.isDebugCall = debug != 0;
+			if (!r.readString(callback.id) || !r.readString(callback.signature))
 				return false;
 			m.callbacks.push_back(std::move(callback));
 		}
 
-		return r.offset == size && m.numChannels != 0 && m.pointerSize != 0;
+		return r.offset == size && m.numChannels != 0;
 	}
 
 	// File header, in little-endian order: magic[4], version/reserved uint16s,
@@ -487,7 +436,7 @@ struct PortableMirArtifact::Helpers
 			if (version != FormatVersion || reserved != 0)
 				return Result::fail("Unsupported SNOB version or header flags");
 			if (metadataSize > maxMetadataBytes || compressedSize == 0 || compressedSize > maxCompressedBytes ||
-			    payloadSize == 0 || payloadSize > PortableAst::maxBytes ||
+			    payloadSize == 0 || payloadSize > maxSourceBytes ||
 			    (int64)metadataSize + compressedSize != stream.getNumBytesRemaining())
 				return Result::fail("Invalid SNOB payload lengths");
 			return Result::ok();
@@ -534,7 +483,7 @@ Result PortableMirArtifact::write(const Metadata& metadata, const MemoryBlock& p
 	if (metadata.formatVersion != FormatVersion)
 		return Result::fail("Unsupported SNOB version");
 
-	if (payload.getSize() == 0 || payload.getSize() > PortableAst::maxBytes)
+	if (payload.getSize() == 0 || payload.getSize() > maxSourceBytes)
 		return Result::fail("SNOB payload size limit");
 
 	MemoryBlock encoded;
@@ -597,7 +546,7 @@ Result PortableMirArtifact::readInternal(const MemoryBlock& input, Metadata& met
 		return Result::fail("Invalid SNOB metadata");
 
 	const auto* compressed = bytes + metadataSize;
-	if (FormatVersion == 8 && ZSTD_getDictID_fromFrame(compressed, compressedSize) != Helpers::dictionaryId())
+	if (ZSTD_getDictID_fromFrame(compressed, compressedSize) != Helpers::dictionaryId())
 		return Result::fail("SNOB zstd dictionary mismatch");
 	const auto frameSize = ZSTD_getFrameContentSize(compressed, compressedSize);
 	if (frameSize != payloadSize)
@@ -611,12 +560,9 @@ Result PortableMirArtifact::readInternal(const MemoryBlock& input, Metadata& met
 		const auto decompressed = Helpers::decompress(decodedPayload, compressed, compressedSize);
 		if (ZSTD_isError(decompressed) || decompressed != payloadSize)
 			return Result::fail("Cannot decompress SNOB payload");
-		if constexpr (FormatVersion == 8)
-		{
-			const auto* text = static_cast<const char*>(decodedPayload.getData());
-			if (std::memchr(text, 0, payloadSize) || !CharPointer_UTF8::isValidString(text, (int)payloadSize))
-				return Result::fail("Invalid UTF-8 SNOB source");
-		}
+		const auto* text = static_cast<const char*>(decodedPayload.getData());
+		if (std::memchr(text, 0, payloadSize) || !CharPointer_UTF8::isValidString(text, (int)payloadSize))
+			return Result::fail("Invalid UTF-8 SNOB source");
 		*payload = std::move(decodedPayload);
 	}
 
@@ -676,22 +622,15 @@ var PortableMirArtifact::Metadata::toJSON() const
 	obj->setProperty("numChannels", numChannels);
 	obj->setProperty("abiVersion", abiVersion);
 	obj->setProperty("formatVersion", formatVersion);
-	if (formatVersion == 8)
-	{
-		obj->setProperty("languageVersion", LanguageVersion);
-		obj->setProperty("libraryVersion", LibraryVersion);
-		obj->setProperty("dictionaryId", (int64)Helpers::dictionaryId());
-		obj->setProperty("runtimePreprocessors", sa2var(runtimePreprocessors));
-	}
+	obj->setProperty("languageVersion", LanguageVersion);
+	obj->setProperty("libraryVersion", LibraryVersion);
+	obj->setProperty("dictionaryId", (int64)Helpers::dictionaryId());
+	obj->setProperty("runtimePreprocessors", sa2var(runtimePreprocessors));
 	obj->setProperty("optimizations", sa2var(optimizations));
 	obj->setProperty("includedLibraries", sa2var(includedLibraries));
 
 	obj->setProperty("callbacks", auto2var(callbacks));
 
-	StringArray nodeList;
-	for (const auto& n : nodes) nodeList.add(n.id);
-
-	obj->setProperty("nodes", sa2var(nodeList));
 	obj->setProperty("functions", auto2var(functions));
 	obj->setProperty("nodeProperties", nodeProperties.toJSON());
 	Array<var> parameterIds;

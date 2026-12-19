@@ -169,19 +169,11 @@ struct LoweringInitialiser
     ast is the compiler's processed syntax tree. The tables supply the types, function
     signatures, memory layouts and initial values used by that tree, so the code
     generator does not have to parse source text or keep compiler objects alive.
-    Saved programs restore the same description before generating code.
+    This description is local to the compiling process, including for SNOB loads.
 
     Table keys are the resolved strings used in the tree. They must already exist;
     looking up a missing key does not ask the compiler to create or resolve anything.
 */
-struct RuntimeCallbackRequirement
-{
-	String signatureKey;
-	String id;
-	String signature;
-	String receiverLabel;
-};
-
 struct LoweringInput
 {
 	/** Returns the type description associated with a tree's type or symbol key.
@@ -211,14 +203,11 @@ struct LoweringInput
 	void* getExternalObject(const String& signature) const;
 
 	ValueTree ast;
-	std::map<String, String> nativeObjects;
 	Array<ValueTree> dataLayouts;
-	Array<IndexHelperRequest> indexHelpers;
 	std::map<String, LoweringTypeUse> types;
 	std::map<String, LoweringFunction> functions;
 	std::map<String, Array<LoweringInitialiser>> initialisers;
 	std::map<String, void*> externalObjects;
-	std::map<String, RuntimeCallbackRequirement> runtimeCallbacks;
 };
 
 /** Derived from one finalized lowering input. Never copied with a transformed or decoded AST. */
@@ -244,7 +233,7 @@ private:
 
 struct MirDescriptorHelpers
 {
-	/** Fixed heap operations shared by compiler and portable linkers. No compiler type objects are needed. */
+	/** Native heap operations available to generated MIR. */
 	static const std::map<String, void*>& getHeapImports()
 	{
 		static const std::map<String, void*> imports = {
@@ -281,17 +270,8 @@ struct MirDescriptorHelpers
 		return size;
 	}
 
-	/** Returns the MIR data name used to reserve storage for a global native-node instance.
-	    id is the instance's generated variable name, not the native node's type name.
-	*/
-	static String getNativeStorageLabel(const String& id)
-	{
-		return "snex_native_storage_" + id;
-	}
-
 	/** Converts a SNEX identifier into the spelling used by generated MIR names.
-	    The full compiler and portable code generator must use this same conversion so
-	    that function declarations, calls and native registry entries agree.
+	    Declarations, calls and native registry entries must agree.
 	*/
 	static String getMangledMirIdentifier(const NamespacedIdentifier& id)
 	{

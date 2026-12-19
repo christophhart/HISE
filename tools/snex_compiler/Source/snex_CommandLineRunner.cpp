@@ -753,7 +753,7 @@ int CommandLineRunner::performRun()
 	if (wrapper.getIndexAndNumArgsForSnexFunction(functionId, index, numArgs))
 	{
 		auto argsString = getOption(Options::Arguments, "").trim();
-		auto args = StringArray::fromTokens(argsString, ",");
+		auto args = StringArray::fromTokens(argsString, ",", "");
 
 		if (args.size() != numArgs)
 		{

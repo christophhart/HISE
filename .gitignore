@@ -145,25 +145,11 @@ hi_scripting/scripting/api/bx
 opencode.json
 tools/snex_playground/snex_playground_unittest.log
 tools/snex_playground/cdb_unittest.log
-tools/snex_minimal_runner/Builds/
-tools/snex_minimal_runner/JuceLibraryCode/
-tools/snex_minimal_runner/build-summary.log
 
 # SNEX MIR output is regenerated locally for verification, not committed.
-tools/snex_playground/index_samples/generated/raw/
-tools/snex_playground/index_samples/generated/*.mir.in
 tools/snex_playground/__pycache__/
 
 # Minimal runner local output (also ignored by its local, untracked .gitignore).
-tools/snex_minimal_runner/__pycache__/
-tools/snex_minimal_runner/*.log
-tools/snex_minimal_runner/m1_baseline/
-tools/snex_minimal_runner/m1_parity/
-tools/snex_minimal_runner/m2_work/
-tools/snex_minimal_runner/v2_artifacts/
-tools/snex_minimal_runner/v2 tests-*/
-tools/snex_minimal_runner/pre-export-hashes.json
-tools/snex_minimal_runner/smoke with-spaces-*/
 tools/snex_compiler/Builds/
 tools/snex_compiler/JuceLibraryCode/
 dtools/snex_compiler/__pycache__/

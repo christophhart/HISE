@@ -2230,7 +2230,7 @@ void SnexComplexTests::testAnalysisProcessor()
 		expectEquals(obj["run"].call<int>(&ed), 87342);
 		expectEquals(source.getBuffer().getSample(0, 0), 1.0f);
 	}
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 	jit::GlobalScope state;
 	jit::Compiler compiler(state);
 	compiler.setUseInterpreter(false);
@@ -2472,7 +2472,7 @@ void SnexComplexTests::testLiteralPrecision()
 			expect(actual == test.expected, test.name + (optimise ? " optimised" : " unoptimised"));
 		}
 
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 		jit::Compiler exporter(scope);
 		exporter.setUseInterpreter(false);
 		auto object = exporter.compileJitObject(code);
@@ -2710,7 +2710,7 @@ void SnexComplexTests::testHeapElements()
 
 void SnexComplexTests::testHeapPortable()
 {
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 	/** Setup: Direct, nested, repeated and compact-span owners with a nonzero neighbour.
 	 *  Scenario: Run the same resizes and transfers natively, on both compilers and after export.
 	 *  Expected: Exact parity, independent instances and no live state carried across reloads.

@@ -47,12 +47,16 @@ class PortableCliTests(unittest.TestCase):
             self.assertNotIn("Leaked objects detected", output)
             return output
 
-    def test_dump_index_helper_without_portable_export(self):
-        samples = Path(__file__).resolve().parent / "index_samples"
-        with tempfile.TemporaryDirectory(prefix="dump with-spaces-", dir=samples) as directory:
+    def test_dump_index_without_portable_export(self):
+        with tempfile.TemporaryDirectory(prefix="dump with-spaces-") as directory:
+            source = Path(directory) / "index.snex"
+            source.write_text("using Element = span<float, 13>; using Buffer = span<Element, 197>; "
+                              "using Index = index::wrapped<151, false>; "
+                              "Element& sample(Buffer& buffer, Index& index) { return buffer[index]; }",
+                              encoding="ascii")
             output_file = Path(directory) / "helper with spaces.mir"
             result = subprocess.run(
-                [str(self.executable), "--dump-mir", f"--input:{samples / 'sources' / 'span_static.snex'}",
+                [str(self.executable), "--dump-mir", f"--input:{source}",
                  f"--output:{output_file}"], capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertNotIn("JUCE Assertion failure", result.stdout + result.stderr)

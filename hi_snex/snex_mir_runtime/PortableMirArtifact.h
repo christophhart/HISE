@@ -49,22 +49,9 @@ struct PortableMirArtifact
 {
 	// Bump this when the SNOB header or metadata layout changes. Native calling
 	// convention changes require a separate abiVersion bump.
-#if HISE_INCLUDE_SNEX && HISE_INCLUDE_SNEX_PREPROCESSOR
 	static constexpr uint16_t FormatVersion = 8;
-#else
-	static constexpr uint16_t FormatVersion = 7; // Standalone AST-only runner pending retirement.
-#endif
 	static constexpr uint32_t LanguageVersion = 1;
 	static constexpr uint32_t LibraryVersion = 1;
-
-	/** Identifies a native C++ node type required by the program, eg. "core::gain<1>".
-	    The loading application supplies its size, alignment and constructors from its
-	    own registry; those C++ layout details are not copied from the producing process.
-	*/
-	struct NodeRequirement
-	{
-		String id;
-	};
 
 	/** Describes a generated function and, where available, its native invocation ABI.
 	    id is the source-level name used by PortableMirRuntime::findFunction(); overloaded
@@ -83,23 +70,10 @@ struct PortableMirArtifact
 		var toJSON() const;
 	};
 
-	/** Information stored alongside the program description.
-
-	    sourceHash identifies the exact source text. optimizations and includedLibraries
-	    record the producer's settings. nodes and nativeImports name code that the loading
-	    application must supply; functions describes the generated entry points.
-
-	    numChannels is the channel configuration the program was compiled for, not the
-	    number of channels in a particular audio block. Format 8 stores the public ABI,
-	    language and library versions, not producer pointer widths or MIR labels.
-	*/
 	struct CallbackRequirement
 	{
-		String signatureKey;
 		String id;
 		String signature;
-		String receiverLabel;
-		String functionLabel;
 		bool isDebugCall = false;
 
 		var toJSON() const;
@@ -112,16 +86,12 @@ struct PortableMirArtifact
 		StringArray optimizations;
 		StringArray includedLibraries;
 		StringArray runtimePreprocessors;
-		StringArray nativeImports;
-		std::vector<NodeRequirement> nodes;
 		std::vector<ExportedFunction> functions;
 		std::vector<CallbackRequirement> callbacks;
 		/** File-format version read from the file header. */
 		uint16_t formatVersion = FormatVersion;
 		uint32_t numChannels = 0;
 		uint32_t abiVersion = 1;
-		uint32_t mirBinaryVersion = 0;
-		uint32_t pointerSize = sizeof(void*);
 		scriptnode::StaticNodeProperties nodeProperties;
 		/** Stored as a length-prefixed scriptnode parameter::encoder block. */
 		std::vector<scriptnode::parameter::pod> parameters;
@@ -178,6 +148,7 @@ struct PortableMirArtifact
 	*/
 	static String hashSource(const String& source);
 
+	static constexpr size_t maxSourceBytes = 4 * 1024 * 1024;
 	static constexpr size_t maxMetadataBytes = 1024 * 1024;
 	static constexpr size_t maxCompressedBytes = 64 * 1024 * 1024;
 

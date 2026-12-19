@@ -268,7 +268,7 @@ struct BackendDllManager : public ReferenceCountedObject,
 
 private:
 	scriptnode::dll::SnobCollection::Ptr snobs;
-#if HISE_MINIMAL_SNEX_RUNTIME
+#if HISE_INCLUDE_SNOB
 	void loadProjectSnobs(const File& root);
 	File snobProjectRoot;
 #endif

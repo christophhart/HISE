@@ -171,7 +171,7 @@ PortableMirSnexObject::PortableMirSnexObject(const CreateData& cd_, const Memory
 	lastCompileResult = parsed.first;
 }
 
-#if HISE_INCLUDE_SNEX
+#if !HISE_HEADLESS_SNEX_COMPILER
 PortableMirSnexObject::PortableMirSnexObject(const CreateData& cd_) : SnexCallableObjectBase(cd_)
 {
 	lastCompileResult = Result::ok();
@@ -183,7 +183,7 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 	if (!lastCompileResult.wasOk())
 		return;
 
-#if HISE_INCLUDE_SNEX && !HISE_HEADLESS_SNEX_COMPILER
+#if !HISE_HEADLESS_SNEX_COMPILER
 	// Source export needs host signatures during name resolution.
 	if (snobData.getSize() == 0)
 	{
@@ -199,9 +199,7 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 	}
 #endif
 
-#if HISE_INCLUDE_SNEX && HISE_INCLUDE_SNEX_PREPROCESSOR
 	instance.setRuntimeDefinitions(cd.preprocessors);
-#endif
 	instance.setEnableDebugCalls(!cd.optimizations.contains(jit::OptimizationIds::NoDebugCalls));
 	{
 		UriErrorLogger::SimpleProfiler loading("SNOB loading");
