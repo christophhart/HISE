@@ -130,6 +130,7 @@ public:
 	Result getCompileResult();
 
 	juce::String getAssemblyCode();
+	void setMirDumpTarget(String* target) { mirDumpTarget = target; }
 	ValueTree getAST() const;
 	juce::String dumpSyntaxTree() const;
 	juce::String dumpNamespaceTree() const;
@@ -173,6 +174,7 @@ private:
 	Result cr;
 
 	String assembly;
+	String* mirDumpTarget = nullptr;
 	NamespaceHandler::Ptr handler;
 	juce::String lastCode;
 	juce::String preprocessedCode;

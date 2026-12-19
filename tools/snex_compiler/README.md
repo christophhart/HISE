@@ -53,10 +53,27 @@ snex_compiler process --input:Player.snex -DQUALITY=2 -DENABLED -MSAMPLE="sample
 Repeat `-DNAME=value` for finite integer or double constants visible to SNEX and Javascript. `-MNAME=value`
 accepts numbers or strings and is visible only to Javascript. Bare names mean 1. Both use `Preprocessors.NAME`
 in Javascript. Do not define the same name twice or use both prefixes for the same name. Only external `-D`
-values appear in the `preprocessors` field of `validate` output. Rebuild older SNOBs for format version 7.
+values appear in the `preprocessors` field of `validate` output. Rebuild older SNOBs for format version 8.
 `compile` embeds the sibling XML parameter definitions in the SNOB. `validate --agent` lists their IDs in
 `parameterIds`. Processing the artifact no longer requires the XML or source.
-Definitions cannot change code in an already compiled artifact.
+Ordinary definitions are fixed at export. Numeric `RUNTIME_` definitions can be overridden on load:
+
+```sh
+snex_compiler compile --input:Filter.snex -DRUNTIME_MODE=1 --optimizations:O3
+snex_compiler validate --input:Filter.snob --agent
+snex_compiler run --input:Filter.snob --function:test --args:2 -DRUNTIME_MODE=2
+```
+
+Format 8 embeds prepared UTF-8 SNEX source, not a native layout or lowered AST. Only load trusted files.
+Comments and inactive authoring branches are removed. Variable names are shortened conservatively; this
+is not encryption. The importer skips preprocessing when `runtimePreprocessors` is empty. Otherwise the
+exported numeric values are defaults; `RUNTIME_SAMPLE_RATE` and `RUNTIME_MAX_BLOCKSIZE` fall back to
+44100 and 512. Use `#if`, `#elif` and `#else` for deferred branches. Define ordinary macros outside
+such branches. A specialization must preserve all public functions, parameter bindings and node properties.
+
+The shared zstd dictionary is built into both sides. `python3.14 -B tools/snex_compiler/train_snob_dictionary.py`
+benchmarks candidate sizes on held-out public playground fixtures. `--write 1024` deliberately replaces the
+shared dictionary and requires rebuilding both sides and regenerating artifacts. Do not use proprietary inputs.
 
 For project nodes, `setExternalData(const ExternalData& ed, int index)` receives a zero-based index within
 `ed.dataType`, both at initialization and when a slot changes. For example, `NumTables = 2` and

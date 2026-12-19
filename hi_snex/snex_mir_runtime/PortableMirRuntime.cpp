@@ -38,6 +38,9 @@ namespace mir_runtime
 using namespace juce;
 using namespace hise;
 
+#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND && HISE_INCLUDE_SNEX_PREPROCESSOR
+#include "SnobSourceRuntime.cpp"
+#else
 struct PortableMirRuntime::Helpers
 {
 	static void MIR_NO_RETURN jitError(MIR_error_type_t, const char* format, ...)
@@ -139,12 +142,16 @@ struct PortableMirRuntime::State
 PortableMirRuntime::PortableMirRuntime() = default;
 PortableMirRuntime::~PortableMirRuntime() = default;
 
-Result PortableMirRuntime::validate(const MemoryBlock& artifact, int channelCapacity)
+Result PortableMirRuntime::validate(const MemoryBlock& artifact, int channelCapacity,
+                                    PortableMirArtifact::Metadata* output)
 {
 	PortableMirArtifact::Metadata metadata;
 	mir::LoweringInput input;
 	String text;
-	return Helpers::decodeAndLower(artifact, channelCapacity, metadata, input, text);
+	auto result = Helpers::decodeAndLower(artifact, channelCapacity, metadata, input, text);
+	if (result.wasOk() && output != nullptr)
+		*output = std::move(metadata);
+	return result;
 }
 
 Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity)
@@ -494,6 +501,8 @@ Result PortableMirRuntime::loadInternal(PortableMirArtifact::Metadata metadata, 
 	state = std::move(next);
 	return Result::ok();
 }
+
+#endif
 
 void* PortableMirRuntime::findFunction(const String& name) const
 {

@@ -49,7 +49,13 @@ struct PortableMirArtifact
 {
 	// Bump this when the SNOB header or metadata layout changes. Native calling
 	// convention changes require a separate abiVersion bump.
-	static constexpr uint16_t FormatVersion = 7;
+#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND && HISE_INCLUDE_SNEX_PREPROCESSOR
+	static constexpr uint16_t FormatVersion = 8;
+#else
+	static constexpr uint16_t FormatVersion = 7; // Standalone AST-only runner pending retirement.
+#endif
+	static constexpr uint32_t LanguageVersion = 1;
+	static constexpr uint32_t LibraryVersion = 1;
 
 	/** Identifies a native C++ node type required by the program, eg. "core::gain<1>".
 	    The loading application supplies its size, alignment and constructors from its
@@ -84,9 +90,8 @@ struct PortableMirArtifact
 	    application must supply; functions describes the generated entry points.
 
 	    numChannels is the channel configuration the program was compiled for, not the
-	    number of channels in a particular audio block. abiVersion and pointerSize allow
-	    the loader to reject incompatible native calling conventions or pointer widths.
-	    mirBinaryVersion is reserved and must be zero; .snob files do not contain binary MIR.
+	    number of channels in a particular audio block. Format 8 stores the public ABI,
+	    language and library versions, not producer pointer widths or MIR labels.
 	*/
 	struct CallbackRequirement
 	{
@@ -95,6 +100,7 @@ struct PortableMirArtifact
 		String signature;
 		String receiverLabel;
 		String functionLabel;
+		bool isDebugCall = false;
 
 		var toJSON() const;
 	};
@@ -105,6 +111,7 @@ struct PortableMirArtifact
 		String sourceHash;
 		StringArray optimizations;
 		StringArray includedLibraries;
+		StringArray runtimePreprocessors;
 		StringArray nativeImports;
 		std::vector<NodeRequirement> nodes;
 		std::vector<ExportedFunction> functions;
@@ -124,7 +131,7 @@ struct PortableMirArtifact
 
 	/** Packages an encoded program description and its metadata as a complete .snob file.
 
-	    payload must contain the bytes produced by PortableAst::encodeLoweringInput(). This
+	    Format 8 payloads contain the UTF-8 bytes of prepared SNEX source. This method
 	    compresses those bytes and adds a checksum so accidental changes can be detected
 	    when the file is read. It does not check the program's instructions or generate code.
 
@@ -141,9 +148,11 @@ struct PortableMirArtifact
 
 	    payload must still be decoded and checked before use. This method does not parse
 	    the program description, look up native functions or execute code.
-	    @see PortableAst::decodeLoweringInput, PortableMirRuntime::load
+	    @see PortableMirRuntime::load
 	*/
 	static Result read(const MemoryBlock& input, Metadata& metadata, MemoryBlock& payload);
+	/** Verify the container and metadata without decompressing or compiling the program. */
+	static Result readMetadata(const MemoryBlock& input, Metadata& metadata);
 
 	/** Inspects build definitions without checking the checksum or reading the payload. Returns void
 	    on malformed input. A finite stream starts at the SNOB header and advances through the object
@@ -173,6 +182,7 @@ struct PortableMirArtifact
 	static constexpr size_t maxCompressedBytes = 64 * 1024 * 1024;
 
 private:
+	static Result readInternal(const MemoryBlock& input, Metadata& metadata, MemoryBlock* payload);
 	struct Helpers;
 };
 

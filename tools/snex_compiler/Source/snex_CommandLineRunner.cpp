@@ -665,6 +665,11 @@ int CommandLineRunner::compile()
 	
 	logMessage("Loaded " + String(metadata->getCallables().size()) + " internal runtime callables");
 
+	String astText, mirText;
+	if (auto* object = dynamic_cast<mir_runtime::PortableMirSnexObject*>(c->selectedBackend.get()))
+		object->setDumpTargets(hasOption(Options::DumpAst) ? &astText : nullptr,
+		                       hasOption(Options::DumpMir) ? &mirText : nullptr);
+
 	if (!c->compile(*metadata))
 	{
 		logError("compilation failed");
@@ -682,38 +687,7 @@ int CommandLineRunner::compile()
 
 		logMessage("Output file: " + outputFile.getFullPathName() + " - wrote " + String(data.getSize()) + " bytes");
 
-		String astText, mirText;
-		if (hasOption(Options::DumpMir) || hasOption(Options::DumpAst))
-		{
-			mir_runtime::PortableMirArtifact::Metadata artifactMetadata;
-			MemoryBlock payload;
-			if (auto result = mir_runtime::PortableMirArtifact::read(data, artifactMetadata, payload); result.failed())
-			{
-				logError(result.getErrorMessage());
-				return 1;
-			}
-
-			mir::LoweringInput input;
-			if (auto result = mir_runtime::PortableAst::decodeLoweringInput(payload, input); result.failed())
-			{
-				logError(result.getErrorMessage());
-				return 1;
-			}
-
-			if (hasOption(Options::DumpAst))
-				astText = input.ast.toXmlString();
-
-			if (hasOption(Options::DumpMir))
-			{
-				mir_runtime::PortableMirArtifact::Metadata derivedMetadata;
-				if (auto result = mir_runtime::PortableAst::lower(input, derivedMetadata, mirText); result.failed())
-				{
-					logError(result.getErrorMessage());
-					return 1;
-				}
-			}
-
-		}
+		snobObject->setDumpTargets(nullptr, nullptr);
 
 		SimpleProfiler validation("SNOB validation");
 		auto validationResult = validateInternal(outputFile);
@@ -1106,9 +1080,8 @@ int CommandLineRunner::validateInternal(const File& f)
 
 	if (f.loadFileAsData(mb))
 	{
-		mir_runtime::PortableMirRuntime runtime;
-
-		auto [ok, metadata] = runtime.parseMetadata(mb, getChannelCount());
+		mir_runtime::PortableMirArtifact::Metadata metadata;
+		auto ok = mir_runtime::PortableMirRuntime::validate(mb, getChannelCount(), &metadata);
 
 		if (!ok.wasOk())
 		{
@@ -1122,6 +1095,11 @@ int CommandLineRunner::validateInternal(const File& f)
 			output = obj.getDynamicObject();
 		else
 			logMessage(JSON::toString(obj, false));
+	}
+	else
+	{
+		logError("Cannot read SNOB: " + f.getFullPathName());
+		return 1;
 	}
 
 	return 0;

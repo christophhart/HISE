@@ -183,9 +183,8 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 	if (!lastCompileResult.wasOk())
 		return;
 
-#if HISE_INCLUDE_SNEX
-	// Source needs the host signatures during name resolution, before MIR export.
-	// Already compiled artifacts only need the callable bindings at load time.
+#if HISE_INCLUDE_SNEX && !HISE_HEADLESS_SNEX_COMPILER
+	// Source export needs host signatures during name resolution.
 	if (snobData.getSize() == 0)
 	{
 		cppgen::SnexCppConverter exporter(cd, nullptr);
@@ -200,6 +199,9 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 	}
 #endif
 
+#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND && HISE_INCLUDE_SNEX_PREPROCESSOR
+	instance.setRuntimeDefinitions(cd.preprocessors);
+#endif
 	instance.setEnableDebugCalls(!cd.optimizations.contains(jit::OptimizationIds::NoDebugCalls));
 	{
 		UriErrorLogger::SimpleProfiler loading("SNOB loading");
@@ -223,7 +225,7 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 		{
 			Callable cb;
 			cb.fillSignature(sig);
-			auto ptr = instance.findFunction(m.id);
+			auto ptr = instance.findFunction(m.id, m.abiSignature);
 			jassert(ptr != nullptr);
 			PortableMirFunctionCall::fillCallable(cb, ptr);
 			functionMap.push_back({ m.id, cb });

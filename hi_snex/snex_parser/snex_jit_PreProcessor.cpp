@@ -103,6 +103,7 @@ struct Preprocessor::TextBlock
 
 	String subString(String::CharPointerType location) const;
 
+	String::CharPointerType getStart() const { return start; }
 	String::CharPointerType getEnd() const;
 
 	void throwError(const String& e);
@@ -252,6 +253,330 @@ Preprocessor::Preprocessor(const juce::String& code_) :
 	r(Result::ok())
 {
 
+}
+
+String Preprocessor::stripComments(const String& source)
+{
+	// Keep token separation and line numbers. Quoted paths and escaped quotes are not comments.
+	auto p = source.getCharPointer();
+	auto start = p;
+	String result;
+	while (!p.isEmpty())
+	{
+		if (*p == '"' || *p == '\'')
+		{
+			const auto quote = p.getAndAdvance();
+			while (!p.isEmpty())
+			{
+				const auto ch = p.getAndAdvance();
+				if (ch == quote)
+					break;
+				if (ch == '\\' && !p.isEmpty())
+					++p;
+			}
+		}
+		else if (*p == '/' && (p[1] == '/' || p[1] == '*'))
+		{
+			result << String(start, p) << ' ';
+			const bool multi = p[1] == '*';
+			p += 2;
+			while (!p.isEmpty())
+			{
+				if (multi && *p == '*' && p[1] == '/')
+				{
+					p += 2;
+					break;
+				}
+				if (*p == '\n')
+				{
+					if (!multi)
+						break;
+					result << '\n';
+				}
+				++p;
+			}
+			start = p;
+		}
+		else
+			++p;
+	}
+	return result << String(start, p);
+}
+
+Result Preprocessor::obfuscateVariables(const NamespaceHandler& symbols, String& output)
+{
+	// Use one injective mapping for the entire translation unit. Identical spellings keep
+	// shadowing each other. Do not guess the receiver type for qualified member accesses.
+	std::set<String> variables, reserved, used;
+	symbols.collectVariableNames(variables, reserved);
+	struct Occurrence
+	{
+		String::CharPointerType begin, end;
+		String name;
+	};
+	std::vector<Occurrence> occurrences;
+	auto blocks = parseTextBlocks();
+	for (auto* b : blocks)
+	{
+		if (b->isPreprocessorDirective())
+			continue;
+		const auto text = b->toString();
+		try
+		{
+			ParserHelpers::TokenIterator t(text);
+			auto cursor = text.getCharPointer();
+			auto original = b->getStart();
+			String previous, previous2;
+			while (!t.isEOF())
+			{
+				const auto begin = t.location.location;
+				const String spelling(begin, t.p);
+				const bool identifier = t.currentType == JitTokens::identifier;
+				const auto end = t.p;
+				t.skip();
+				if (identifier)
+				{
+					used.insert(spelling);
+					if (spelling.startsWith("RUNTIME_") || previous == "." || previous == "::" ||
+					    t.currentType == JitTokens::double_colon || t.currentType == JitTokens::openParen ||
+					    previous == "struct" || previous == "using" || previous == "namespace")
+						reserved.insert(spelling);
+					// Variables in retained but currently inactive branches have no semantic entry yet.
+					const auto& type = previous == "&" ? previous2 : previous;
+					if (type == "auto" || type == "float" || type == "double" || type == "int" ||
+					    type == "bool" || type == "block")
+						variables.insert(spelling);
+					original += (int)CharacterFunctions::lengthUpTo(cursor, begin);
+					occurrences.push_back({ original, original + spelling.length(), spelling });
+					cursor = end;
+					original = occurrences.back().end;
+				}
+				previous2 = previous;
+				previous = spelling;
+			}
+		}
+		catch (ParserHelpers::Error& e)
+		{
+			return Result::fail(e.toString());
+		}
+	}
+
+	MemoryOutputStream bytes;
+	auto cursor = code.getCharPointer();
+	std::map<String, String> replacements;
+	int next = 0;
+	for (const auto& token : occurrences)
+	{
+		if (reserved.count(token.name) || !variables.count(token.name))
+			continue;
+		auto& replacement = replacements[token.name];
+		if (replacement.isEmpty())
+		{
+			do
+				replacement = "v" + String(next++);
+			while (used.count(replacement) || reserved.count(replacement));
+		}
+		bytes << String(cursor, token.begin) << replacement;
+		cursor = token.end;
+	}
+	bytes << String(cursor);
+	output = bytes.toUTF8();
+	return Result::ok();
+}
+
+Result Preprocessor::prepareForSnob(const ExternalPreprocessorDefinition::List& definitions, PreparedSource& output)
+{
+	using namespace PreprocessorTokens;
+	PreparedSource prepared;
+	ExternalPreprocessorDefinition::List authoring;
+	bool mayDefer = code.contains("RUNTIME_");
+	for (const auto& d : definitions)
+	{
+		if (!d.name.startsWith("RUNTIME_"))
+		{
+			authoring.add(d);
+			mayDefer |= d.value.contains("RUNTIME_");
+		}
+	}
+	addDefinitionsFromScope(authoring);
+	setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
+
+	// A chain can start with ordinary false branches and become deferred at an #elif.
+	// Once an unconditional branch wins, no later branch may enter the artifact.
+	struct Branch
+	{
+		bool parentActive, active = false, taken = false, deferred = false, seenElse = false;
+	};
+	std::vector<Branch> branches;
+	try
+	{
+		if (!mayDefer)
+		{
+			prepared.code = stripComments(process());
+			for (const auto& lib : getIncludedLibraries())
+				prepared.libraries.addIfNotAlreadyThere(lib.second.toString());
+			output = std::move(prepared);
+			return Result::ok();
+		}
+
+		auto blocks = parseTextBlocks();
+		for (auto* block : blocks)
+		{
+			auto& b = *block;
+			const bool active = branches.empty() || branches.back().active;
+			const bool opening = b.is(if_);
+			const bool alternative = b.is(elif_) || b.is(else_);
+			if (opening)
+				branches.push_back({ active });
+			else if ((alternative || b.is(endif_)) && branches.empty())
+				b.throwError("Unmatched conditional directive");
+
+			if (b.is(endif_))
+			{
+				if (branches.back().deferred)
+					prepared.code << "\n#endif\n";
+				branches.pop_back();
+				continue;
+			}
+			if (opening || alternative)
+			{
+				auto& branch = branches.back();
+				if (branch.seenElse)
+					b.throwError("Unexpected directive after #else");
+				branch.seenElse = b.is(else_);
+				branch.active = false;
+				if (!branch.parentActive || branch.taken)
+					continue;
+			}
+			else if (!active)
+				continue;
+
+			const bool deferred = std::any_of(branches.begin(), branches.end(),
+			                                  [](const Branch& branch) { return branch.deferred; });
+			if (b.is(define_) || b.is(undef_))
+			{
+				if (deferred)
+					b.throwError("Definitions inside RUNTIME_ branches are not supported");
+				if (b.toString().trimStart().startsWith("RUNTIME_"))
+					b.throwError("RUNTIME_ names are reserved for numeric host definitions");
+			}
+			if (b.is(error_) && deferred)
+			{
+				prepared.code << "\n#error " << b.toString().trim() << '\n';
+				continue;
+			}
+			try
+			{
+				while (!evaluate(b)) {}
+				if (b.is(define_))
+				{
+					parseDefinition(b);
+					continue;
+				}
+				if (b.is(include_))
+				{
+					parseInclude(b);
+					prepared.code << "\n#include " << b.toString().trim() << '\n';
+					continue;
+				}
+				bool runtime = false;
+				if (b.toString().contains("RUNTIME_"))
+				{
+					auto tokens = b.createParser();
+					while (!tokens.isEOF())
+					{
+						if (tokens.currentType == JitTokens::identifier &&
+						    tokens.currentValue.toString().startsWith("RUNTIME_"))
+						{
+							prepared.runtimeIds.addIfNotAlreadyThere(tokens.currentValue.toString());
+							runtime = true;
+						}
+						tokens.skip();
+					}
+				}
+				if (opening || alternative)
+				{
+					auto& branch = branches.back();
+					if (runtime)
+					{
+						prepared.code << (branch.deferred ? "\n#elif " : "\n#if ") << b.toString().trim() << '\n';
+						branch.deferred = true;
+						branch.active = true;
+					}
+					else if (b.is(else_) || parseCondition(b))
+					{
+						branch.taken = branch.active = true;
+						if (branch.deferred)
+							prepared.code << "\n#else\n";
+					}
+				}
+				else if (!b.isPreprocessorDirective())
+					prepared.code << b.toString() << '\n';
+			}
+			catch (ParserHelpers::Error& e)
+			{
+				b.processError(e);
+				return Result::fail(e.toString());
+			}
+		}
+		if (!branches.empty())
+			return Result::fail("Missing #endif in SNOB source");
+		prepared.code = stripComments(prepared.code);
+		if (prepared.runtimeIds.isEmpty())
+		{
+			// Consume includes now so that no preprocessor is needed at load time.
+			Preprocessor finalPass(prepared.code);
+			finalPass.setIncludableLibraryNamespaces(availableLibraryNamespaces);
+			prepared.code = finalPass.process();
+			for (const auto& lib : finalPass.getIncludedLibraries())
+				prepared.libraries.addIfNotAlreadyThere(lib.second.toString());
+		}
+	}
+	catch (ParserHelpers::Error& e)
+	{
+		return Result::fail(e.toString());
+	}
+	output = std::move(prepared);
+	return Result::ok();
+}
+
+Result Preprocessor::PreparedSource::specialize(const var& values, String& source, StringArray& activeLibraries) const
+{
+	if (runtimeIds.isEmpty())
+	{
+		source = code;
+		activeLibraries = libraries;
+		return Result::ok();
+	}
+
+	ExternalPreprocessorDefinition::List definitions;
+	for (const auto& id : runtimeIds)
+	{
+		var value = values.getProperty(Identifier(id), var());
+		if (value.isVoid() && id == "RUNTIME_SAMPLE_RATE") value = 44100.0;
+		if (value.isVoid() && id == "RUNTIME_MAX_BLOCKSIZE") value = 512;
+		if (!(value.isInt() || value.isInt64() || value.isDouble()) || !std::isfinite((double)value))
+			return Result::fail("Missing or non-numeric runtime definition: " + id);
+		ExternalPreprocessorDefinition d(ExternalPreprocessorDefinition::Type::Definition);
+		d.name = id;
+		d.value = value.toString();
+		definitions.add(d);
+	}
+	Preprocessor pp(code);
+	pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
+	pp.addDefinitionsFromScope(definitions);
+	try
+	{
+		source = pp.process();
+		activeLibraries.clear();
+		for (const auto& lib : pp.getIncludedLibraries())
+			activeLibraries.addIfNotAlreadyThere(lib.second.toString());
+		return Result::ok();
+	}
+	catch (ParserHelpers::Error& e)
+	{
+		return Result::fail(e.toString());
+	}
 }
 
 String Preprocessor::process()

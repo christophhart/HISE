@@ -910,6 +910,19 @@ int NamespaceHandler::getDefinitionLine(int lineNumber, const String& token)
 	return -1;
 }
 
+void NamespaceHandler::collectVariableNames(std::set<String>& variables, std::set<String>& reserved) const
+{
+	for (auto ns : existingNamespace)
+	{
+		reserved.insert(ns->id.getIdentifier().toString());
+		for (const auto& a : ns->aliases)
+		{
+			const bool isVariable = !a.internalSymbol && a.symbolType == Variable;
+			(isVariable ? variables : reserved).insert(a.id.getIdentifier().toString());
+		}
+	}
+}
+
 NamespaceHandler::SymbolType NamespaceHandler::getSymbolType(const NamespacedIdentifier& id) const
 {
 	if (auto p = get(id.getParent()))

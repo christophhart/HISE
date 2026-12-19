@@ -48,19 +48,16 @@ namespace mir_runtime
 using namespace juce;
 using namespace hise;
 
-/** Saves compiled SNEX programs so they can be loaded without the SNEX compiler.
-
-    This API is available in the full compiler build. Use PortableMirRuntime to load
-    the resulting data in either the full application or the minimal runtime.
+/** Packages self-contained SNEX source and its public interface for local MIR compilation.
+    Authoring requires the full compiler; consumers do not need the original source or sidecars.
 */
 struct PortableMirExporter
 {
 	/** Creates a complete .snob file in memory from a successfully compiled SNEX program.
 
-	    The saved program can recreate its functions, global variables and registered native
-	    nodes in another process. Unsupported index operations and calls bound to objects
-	    owned by the producing process cause this method to fail; those objects are not
-	    silently replaced with null pointers.
+	    Supply preparedCode and runtimeIds together for deferred preprocessing. Otherwise the
+	    compiler's already preprocessed source is used. Do not pass untransformed authoring code
+	    as preparedCode. Host callbacks must be declared explicitly.
 
 	    compiler and object must belong to the same compilation. source is the original
 	    source text, and the remaining settings describe that compilation. In particular,
@@ -74,7 +71,8 @@ struct PortableMirExporter
 	                    MemoryBlock& artifact,
 	                    const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables = {},
 	                    const var& preprocessors = {},
-	                    const std::vector<scriptnode::parameter::pod>& parameters = {});
+	                    const std::vector<scriptnode::parameter::pod>& parameters = {},
+	                    const String& preparedCode = {}, const StringArray& runtimeIds = {});
 };
 
 } // namespace mir_runtime

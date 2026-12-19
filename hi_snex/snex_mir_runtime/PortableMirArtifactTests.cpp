@@ -87,9 +87,17 @@ public:
 		expectEquals<int64>(decoded.numChannels, 2);
 		expectEquals(decoded.optimizations.joinIntoString(","), m.optimizations.joinIntoString(","));
 		expectEquals(decoded.includedLibraries.joinIntoString(","), m.includedLibraries.joinIntoString(","));
-		expectEquals(decoded.nodes[0].id, m.nodes[0].id);
-		expectEquals(decoded.nativeImports[0], m.nativeImports[0]);
-		expectEquals(decoded.functions[0].mirSignature, m.functions[0].mirSignature);
+		if constexpr (PortableMirArtifact::FormatVersion == 7)
+		{
+			expectEquals(decoded.nodes[0].id, m.nodes[0].id);
+			expectEquals(decoded.nativeImports[0], m.nativeImports[0]);
+			expectEquals(decoded.functions[0].mirSignature, m.functions[0].mirSignature);
+		}
+		else
+		{
+			expect(decoded.nodes.empty() && decoded.nativeImports.isEmpty());
+			expect(decoded.functions[0].mirSignature.isEmpty() && decoded.functions[0].mirName.isEmpty());
+		}
 		expectEquals(decoded.functions[0].abiSignature, m.functions[0].abiSignature);
 		}
 

@@ -53,6 +53,9 @@ struct PortableMirSnexObject : public SnexCallableObjectBase
 	void registerCallbacks() override;
 
 	MemoryBlock getSnobData() const { return snobData; }
+#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND && HISE_INCLUDE_SNEX_PREPROCESSOR
+	void setDumpTargets(String* ast, String* mir) { instance.setDumpTargets(ast, mir); }
+#endif
 
 private:
 

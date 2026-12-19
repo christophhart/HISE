@@ -77,6 +77,12 @@ public:
 	    The callable descriptors are still required to identify debug calls.
 	*/
 	void setEnableDebugCalls(bool shouldEnable) { enableDebugCalls = shouldEnable; }
+#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND && HISE_INCLUDE_SNEX_PREPROCESSOR
+	void setRuntimeDefinitions(const var& values) { runtimeDefinitions = values; }
+	void setDumpTargets(String* ast, String* mir) { astDump = ast; mirDump = mir; }
+	static Result describeSource(const jit::JitObject& object, PortableMirArtifact::Metadata& metadata,
+	                             std::map<String, void*>* addresses);
+#endif
 
 	Result load(const MemoryBlock& artifact, int channelCapacity);
 
@@ -93,15 +99,15 @@ public:
 
 	/** Checks a saved program without creating executable functions or running it.
 
-	    Reads the file, converts its program description to intermediate code and checks
-	    the operations and native dependencies used by that code. channelCapacity must
-	    match the exported configuration, just as it must for load().
+	    Verifies the container, payload encoding, channel capacity and callback metadata.
+	    Source compilation, import resolution and specialization checks happen at load time.
 
 	    This does not create runtime node instances or replace a loaded program. It can
 	    allocate memory and is not suitable for the audio thread. A successful check is
 	    not a guarantee that every possible memory access by the program is safe.
 	*/
-	static Result validate(const MemoryBlock& artifact, int channelCapacity);
+	static Result validate(const MemoryBlock& artifact, int channelCapacity,
+	                       PortableMirArtifact::Metadata* output = nullptr);
 
 	/** Returns the address of a function with the given exported name, such as "test".
 
@@ -136,6 +142,11 @@ private:
 	struct State;
 	std::unique_ptr<State> state;
 	bool enableDebugCalls = true;
+#if HISE_INCLUDE_SNEX && SNEX_MIR_BACKEND && HISE_INCLUDE_SNEX_PREPROCESSOR
+	var runtimeDefinitions;
+	String* astDump = nullptr;
+	String* mirDump = nullptr;
+#endif
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PortableMirRuntime)
 };

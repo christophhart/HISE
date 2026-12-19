@@ -114,10 +114,31 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 
 	gs.setUriClasses(this, nullptr, getBaseLocation());
 	
+	Preprocessor::PreparedSource prepared;
+	String specialized;
+	StringArray libraryList;
+	try
+	{
+		UriErrorLogger::SimpleProfiler sp("SNOB source preparation");
+		if (!transformers.isEmpty())
+		{
+			Compiler transformer(gs);
+			gs.transformCode(transformer, s.code);
+		}
+		Preprocessor authoring(s.code);
+		if (auto r = authoring.prepareForSnob(gs.getPreprocessorDefinitions(), prepared); r.failed())
+			return { UriError::fromResult(r, this), MemoryBlock() };
+		if (auto r = prepared.specialize(cd.preprocessors, specialized, libraryList); r.failed())
+			return { UriError::fromResult(r, this), MemoryBlock() };
+	}
+	catch (UriError& e)
+	{
+		return { e, MemoryBlock() };
+	}
+
 	if (!runtimeCallables.empty())
 	{
-		Preprocessor pp(s.code);
-		pp.addDefinitionsFromScope(gs.getPreprocessorDefinitions());
+		Preprocessor pp(specialized);
 		pp.setAvailableRuntimeMethods(runtimeCallables);
 		pp.process();
 		runtimeCallables = pp.getUsedRuntimeMethods();
@@ -125,19 +146,14 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 
 	// The scope borrows these classes during compilation and portable export.
 	auto callableClasses = gs.addRuntimeCallables(runtimeCallables);
-
 	Compiler c(gs);
-
 	c.setUriErrorLogger(this, getBaseLocation());
+	c.setUseInterpreter(false);
 
-	StringArray libraryList;
-
-	try {
+	try
+	{
 		UriErrorLogger::SimpleProfiler sp("registering libraries");
-		auto libraries = SnexObjectDatabase::parseIncludes(c, cd.numChannels, s.code, true);
-
-		for (auto lib : libraries)
-			libraryList.add(lib->getFactoryId().toString());
+		auto libraries = SnexObjectDatabase::resolveLibraries(c, cd.numChannels, libraryList);
 
 		SnexObjectDatabase::registerObjects(c, cd.numChannels, libraries);
 	}
@@ -147,8 +163,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 		return { e, MemoryBlock() };
 	}
 
-	c.setUseInterpreter(false);
-	auto obj = c.compileJitObject(s.code);
+	auto obj = c.compilePreprocessedCode(specialized);
 
 	if (!c.getCompileResult().wasOk())
 	{
@@ -163,9 +178,10 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	MemoryBlock output;
 
 	UriErrorLogger::SimpleProfiler exportTimer("SNOB export");
-	auto ok = snex::mir_runtime::PortableMirExporter::write(c, obj, c.getLastCompiledCode(), cd.optimizations,
+	auto ok = snex::mir_runtime::PortableMirExporter::write(c, obj, source, cd.optimizations,
 	                                                       libraryList, s.numChannels, output, runtimeCallables,
-	                                                       cd.preprocessors, cd.parameters);
+	                                                       cd.preprocessors, cd.parameters,
+	                                                       prepared.code, prepared.runtimeIds);
 
 	if (ok.wasOk())
 		return { UriError::ok(), output };

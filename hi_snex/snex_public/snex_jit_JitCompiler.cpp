@@ -306,6 +306,8 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 		mc.setLibraryFunctions(getFunctionMap());
 
 		JitObject mirObject(mc.compileMirCode(ast));
+		if (mirDumpTarget != nullptr)
+			*mirDumpTarget = mc.getAssembly();
 		mirProfiler.flush();
 
 		cr = mc.getLastError();

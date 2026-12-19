@@ -234,7 +234,13 @@ using String = juce::String;
 
 #if HISE_MINIMAL_SNEX_RUNTIME
 #include "../JUCE/modules/juce_cryptography/juce_cryptography.h"
+#ifndef ZSTD_STATIC_LINKING_ONLY
+#define ZSTD_STATIC_LINKING_ONLY
 #include "../hi_zstd/zstd/zstd.h"
+#undef ZSTD_STATIC_LINKING_ONLY
+#else
+#include "../hi_zstd/zstd/zstd.h"
+#endif
 #include "snex_mir/src/mir-gen.h"
 #include "snex_mir/snex_MirBuilder.h"
 #include "snex_mir_runtime/PortableMirSignature.h"

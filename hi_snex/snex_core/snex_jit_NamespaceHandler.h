@@ -368,6 +368,7 @@ public:
 	int getDefinitionLine(int lineNumber, const String& token);
 
 	SymbolType getSymbolType(const NamespacedIdentifier& id) const;
+	void collectVariableNames(std::set<String>& variables, std::set<String>& reserved) const;
 
 	TypeInfo getAliasType(const NamespacedIdentifier& aliasId) const;
 

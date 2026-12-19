@@ -260,14 +260,14 @@ public:
 			expect(PortableMirArtifact::getPreprocessors(bytes).isVoid());
 		}
 		auto truncated = payload;
-
-		truncated.setSize(truncated.getSize() - 1);
+		truncated.setSize(truncated.getSize() / 2);
 		expect(PortableMirArtifact::write(header, truncated, damagedArtifact).wasOk());
 		expect(secondRuntime.load(damagedArtifact, 2).failed());
-		header.nativeImports.add("Missing_native_label_v");
+		header.functions.push_back({ "missing", {}, "int()", {} });
 		expect(PortableMirArtifact::write(header, payload, damagedArtifact).wasOk());
 		expect(secondRuntime.load(damagedArtifact, 2).failed());
-		header.pointerSize = 4;
+		header.functions.pop_back();
+		header.abiVersion += 1;
 		expect(PortableMirArtifact::write(header, payload, damagedArtifact).wasOk());
 		expect(secondRuntime.load(damagedArtifact, 2).failed());
 		expectEquals(secondFunction(9), 19);
@@ -406,8 +406,7 @@ public:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		expectEquals((int)runtime.getMetadata()->nodes.size(), 1);
-		expectEquals(runtime.getMetadata()->nodes[0].id, String("core::peak"));
+		expect(runtime.getMetadata()->includedLibraries.contains("core"));
 		PortableMirArtifact::Metadata wrongLayout;
 		MemoryBlock nodeMir, incompatibleNode;
 		result = PortableMirArtifact::read(nodeArtifact, wrongLayout, nodeMir);
@@ -415,10 +414,10 @@ public:
 
 		if (result.wasOk())
 		{
-			wrongLayout.nodes[0].id = "unknown::factory";
+			wrongLayout.includedLibraries = { "unknown_library" };
 			result = PortableMirArtifact::write(wrongLayout, nodeMir, incompatibleNode);
 			expect(result.failed() || runtime.load(incompatibleNode, 2).failed(),
-			       "Producer-supplied unknown native factories must be rejected");
+			       "Unknown native libraries must be rejected");
 		}
 
 		auto nodeFunction = reinterpret_cast<float (*)(float)>(runtime.findFunction("test"));

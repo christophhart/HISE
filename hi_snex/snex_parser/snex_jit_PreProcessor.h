@@ -72,6 +72,21 @@ struct Preprocessor
 	Preprocessor(const String& code_);
 
 	juce::String process();
+
+	/** Export-time source after removing authoring definitions and excluded branches. */
+	struct PreparedSource
+	{
+		String code;
+		StringArray runtimeIds;
+		StringArray libraries;
+
+		/** Resolve only numeric runtime definitions. Without dependencies this is a direct copy. */
+		Result specialize(const var& values, String& source, StringArray& activeLibraries) const;
+	};
+
+	Result prepareForSnob(const ExternalPreprocessorDefinition::List& definitions, PreparedSource& output);
+	static String stripComments(const String& source);
+	Result obfuscateVariables(const NamespaceHandler& symbols, String& output);
 	juce::String getOriginalCode() const { return code; }
 
 	String processWithResult(ExternalPreprocessorDefinition::List& definitions);

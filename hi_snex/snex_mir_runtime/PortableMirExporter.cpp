@@ -37,13 +37,119 @@ namespace mir_runtime
 using namespace juce;
 using namespace hise;
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
+Result PortableMirRuntime::describeSource(const jit::JitObject& object, PortableMirArtifact::Metadata& metadata,
+                                          std::map<String, void*>* addresses)
+{
+	const auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection());
+	if (collection == nullptr || !collection->portabilityAudited)
+		return Result::fail("SNOB requires audited compiler provenance");
+
+	metadata.nodeProperties = collection->nodePropertiesFromAst;
+	// Use the typed root index, never internal helpers or member functions with a hidden receiver.
+	// Match each overload to the actual emitted registers before publishing a callable ABI.
+	for (auto module : collection->modules)
+	{
+		for (auto item = DLIST_HEAD(MIR_item_t, module->items); item != nullptr; item = DLIST_NEXT(MIR_item_t, item))
+		{
+			if (item->item_type != MIR_func_item)
+				continue;
+			const String name(MIR_item_name(collection->ctx, item));
+			auto found = collection->rootFunctions.find(name);
+			if (found == collection->rootFunctions.end())
+				continue;
+			const auto& function = found->second;
+			if (!function.id.isInGlobalNamespace())
+				continue;
+			const auto id = function.id.getIdentifier().toString();
+			if (function.unsafeCallPath.isNotEmpty() && (id == "process" || id == "processFrame" ||
+			    id == "handleHiseEvent" || id == "handleModulation" || id == "reset" || id.startsWith("setParameter")))
+				return Result::fail("SNOB callback " + id + " must be realtime-safe: " + function.unsafeCallPath);
+			using Signatures = PortableMirSignatureHelpers;
+			auto abi = Signatures::getAbiSignature(function, false, -1);
+			if (abi.isEmpty())
+				continue;
+			String registers = function.returnType.isValid()
+			                   ? Signatures::getLoweringRegisterType(function.returnType) : String("void");
+			StringArray args;
+			for (const auto& arg : function.args)
+				args.add(Signatures::getLoweringRegisterType(arg.typeInfo));
+			registers << "(" << args.joinIntoString(",") << ")";
+			if (registers != Signatures::getMirSignature(item->u.func) || item->u.func->machine_code == nullptr)
+				return Result::fail("Unexpected SNOB root ABI: " + name);
+			metadata.functions.push_back({ id, registers, abi, name });
+			if (addresses != nullptr)
+				addresses->emplace(name, item->u.func->machine_code);
+		}
+	}
+	return Result::ok();
+}
+#endif
+
 Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject& object, const String& source,
                                   const StringArray& optimizations, const StringArray& includedLibraries,
                                   int numChannels, MemoryBlock& artifact,
                                   const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables,
                                   const var& preprocessors,
-                                  const std::vector<scriptnode::parameter::pod>& parameters)
+                                  const std::vector<scriptnode::parameter::pod>& parameters,
+                                  const String& preparedCode, const StringArray& runtimeIds)
 {
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
+	PortableMirArtifact::Metadata metadata;
+	if (auto r = PortableMirRuntime::describeSource(object, metadata, nullptr); r.failed())
+		return r;
+	metadata.sourceHash = PortableMirArtifact::hashSource(source);
+	metadata.optimizations = optimizations;
+	metadata.includedLibraries = includedLibraries;
+	metadata.runtimePreprocessors = runtimeIds;
+	metadata.parameters = parameters;
+	metadata.numChannels = (uint32)numChannels;
+	if (!preprocessors.isVoid())
+		metadata.preprocessors = preprocessors;
+	for (const auto& cb : runtimeCallables)
+	{
+		const auto id = cb.classId.toString() + "::" + cb.methodName.toString();
+		const auto signature = cb.callback.toSignature().getFunctionSignature(cb.methodName);
+		metadata.callbacks.push_back({ {}, id, signature, {}, {}, cb.isDebugCall });
+	}
+	// A process-bound host object cannot be recreated from source without a binding contract.
+	std::set<String> unbound;
+	for (const auto& entry : compiler.getGlobalScope().getMap())
+	{
+		if (entry.object == nullptr)
+			continue;
+		const auto id = entry.signature.upToFirstOccurrenceOf("(", false, false).fromLastOccurrenceOf(" ", false, false);
+		if (std::none_of(metadata.callbacks.begin(), metadata.callbacks.end(),
+		                 [&](const auto& requirement) { return requirement.id == id; }))
+			unbound.insert(id);
+	}
+	if (!unbound.empty())
+	{
+		String missing;
+		std::function<void(const ValueTree&)> visit = [&](const ValueTree& node)
+		{
+			if (node.hasType("FunctionCall"))
+			{
+				const auto signature = node["Signature"].toString().upToFirstOccurrenceOf("(", false, false);
+				const auto id = signature.fromLastOccurrenceOf(" ", false, false);
+				if (unbound.count(id))
+					missing = id;
+			}
+			for (auto child : node)
+				visit(child);
+		};
+		visit(compiler.getAST());
+		if (missing.isNotEmpty())
+			return Result::fail("Unbound SNOB host function: " + missing);
+	}
+	const auto code = preparedCode.isEmpty() ? jit::Preprocessor::stripComments(compiler.getPreprocessedCode())
+	                                         : preparedCode;
+	String cleaned;
+	jit::Preprocessor obfuscator(code);
+	if (auto r = obfuscator.obfuscateVariables(compiler.getNamespaceHandler(), cleaned); r.failed())
+		return r;
+	return PortableMirArtifact::write(metadata, MemoryBlock(cleaned.toRawUTF8(), cleaned.getNumBytesAsUTF8()), artifact);
+#else
 	const auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection());
 	if (collection == nullptr || !collection->portabilityAudited)
 		return Result::fail("Portable AST export: module lacks audited compiler provenance");
@@ -124,6 +230,7 @@ Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject&
 	{
 		return Result::fail(error);
 	}
+#endif
 }
 
 } // namespace mir_runtime
