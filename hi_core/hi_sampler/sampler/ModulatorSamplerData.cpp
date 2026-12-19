@@ -240,10 +240,10 @@ void SampleMap::setCurrentMonolith()
 			{
 				auto mainDirectory = sampler->getMainController()->getCurrentFileHandler().getSubDirectory(ProjectHandler::SubDirectories::Samples);
 
-				if (!mainDirectory.isDirectory())
+				if (mainDirectory.isDirectory())
+					info.addSampleDirectory(mainDirectory);
+				else if (!added)
 					throw Result::fail("The sample directory does not exist");
-
-				info.addSampleDirectory(mainDirectory);
 
 				auto monolithFiles = info.getAllFiles();
 
