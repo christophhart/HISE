@@ -77,11 +77,11 @@ struct LaunchConfiguration
 	using Options = Runner::Options;
 	using OptionData = Runner::OptionData;
 
-	Result load(const File& file, const var& definitions)
+	Result load(const String& uri, const std::pair<bool, String>& content, const var& definitions)
 	{
-		javascriptFile = file;
-		if (!file.existsAsFile())
-			return Result::fail("Missing Javascript metadata: " + file.getFullPathName());
+		javascriptUri = uri;
+		if (!content.first)
+			return Result::fail("Missing Javascript metadata: " + uri);
 
 		JavascriptEngine engine;
 		engine.registerNativeObject("Preprocessors", definitions.getDynamicObject());
@@ -95,11 +95,11 @@ struct LaunchConfiguration
 				object->setMethod(method.name, [](const var::NativeFunctionArgs&) { return var(Array<var>()); });
 			engine.registerNativeObject(api.getRootId(), object.get());
 		}
-		if (auto result = engine.execute(file.loadFileAsString()); result.failed())
+		if (auto result = engine.execute(content.second); result.failed())
 			return result;
 		configurations = engine.getRootObjectProperties()["CommandLineConfig"];
 		if (configurations.getDynamicObject() == nullptr)
-			return Result::fail("Expected a CommandLineConfig object in " + file.getFullPathName());
+			return Result::fail("Expected a CommandLineConfig object in " + uri);
 
 		// JUCE's Javascript parser represents true/false as integer literals. Restore booleans only
 		// for declared presence flags so discovery and execution agree and numeric zero stays numeric.
@@ -134,11 +134,9 @@ struct LaunchConfiguration
 		return {};
 	}
 
-	Result mergeDefinitions(const var& config, const Identifier& key, var& dest) const
+	Result mergeDefinitions(const var& definitions, const Identifier& key, var& dest) const
 	{
-		if (!config.hasProperty(key))
-			return Result::ok();
-		auto* object = config[key].getDynamicObject();
+		auto* object = definitions.getDynamicObject();
 		if (object == nullptr)
 			return Result::fail(key.toString() + " must be an object");
 		for (const auto& item : object->getProperties())
@@ -154,8 +152,8 @@ struct LaunchConfiguration
 		return Result::ok();
 	}
 
-	Result resolve(const String& name, const File& entry, const StringArray& overrides,
-	               var& preprocessors, var& metadata, Array<StringArray>& commands) const
+	Result resolve(const String& name, const String& entry, const StringArray& overrides,
+	               var& preprocessors, var& metadata, Array<StringArray>& commands, Array<var>& scenarios) const
 	{
 		if (name.isEmpty() || !configurations.hasProperty(name))
 		{
@@ -175,13 +173,41 @@ struct LaunchConfiguration
 		if (mode.action == Action::Validate && (config.hasProperty("preprocessors") || config.hasProperty("metadata") ||
 		    preprocessors.getDynamicObject()->getProperties().size() || metadata.getDynamicObject()->getProperties().size()))
 			return Result::fail("validate does not accept -D or -M definitions");
-		if (auto r = mergeDefinitions(config, "preprocessors", preprocessors); r.failed())
+		if (config.hasProperty("preprocessors"))
+			if (auto r = mergeDefinitions(config["preprocessors"], "preprocessors", preprocessors); r.failed())
+				return r;
+
+		auto mergeMetadata = [&](var& values) -> Result
+		{
+			if (config.hasProperty("metadata"))
+				if (auto r = mergeDefinitions(config["metadata"], "metadata", values); r.failed())
+					return r;
+			for (const auto& item : values.getDynamicObject()->getProperties())
+				if (preprocessors.hasProperty(item.name))
+					return Result::fail("Conflicting -D and -M definitions: " + item.name.toString());
+			return Result::ok();
+		};
+
+		if (config.hasProperty("scenarios"))
+		{
+			const auto* list = config["scenarios"].getArray();
+			if (mode.action != Action::Process || list == nullptr || list->isEmpty())
+				return Result::fail("scenarios requires a non-empty array in process mode");
+
+			for (const auto& item : *list)
+			{
+				const auto prefix = "Invalid scenario " + String(scenarios.size()) + ": ";
+				// Fill absent keys only: CLI -M wins over scenario, which wins over config metadata.
+				auto merged = metadata.clone();
+				if (auto r = mergeDefinitions(item, "metadata", merged); r.failed())
+					return Result::fail(prefix + r.getErrorMessage());
+				if (auto r = mergeMetadata(merged); r.failed())
+					return Result::fail(prefix + r.getErrorMessage());
+				scenarios.add(merged);
+			}
+		}
+		else if (auto r = mergeMetadata(metadata); r.failed())
 			return r;
-		if (auto r = mergeDefinitions(config, "metadata", metadata); r.failed())
-			return r;
-		for (const auto& item : metadata.getDynamicObject()->getProperties())
-			if (preprocessors.hasProperty(item.name))
-				return Result::fail("Conflicting -D and -M definitions: " + item.name.toString());
 
 		std::map<String, OptionData> allowed;
 		for (const auto& option : mode.options)
@@ -195,7 +221,7 @@ struct LaunchConfiguration
 		for (const auto& item : config.getDynamicObject()->getProperties())
 		{
 			const auto key = item.name.toString();
-			if (key == "mode" || key == "input" || key == "metadata" || key == "preprocessors")
+			if (key == "mode" || key == "input" || key == "metadata" || key == "preprocessors" || key == "scenarios")
 				continue;
 			auto it = allowed.find(key);
 			if (it == allowed.end())
@@ -243,13 +269,14 @@ struct LaunchConfiguration
 		else
 		{
 			auto source = entry;
-			if (source.hasFileExtension("js"))
+			if (source.endsWithIgnoreCase(".js"))
 			{
-				source = entry.withFileExtension("snex");
-				if (!source.existsAsFile() && entry.withFileExtension("h").existsAsFile())
-					source = entry.withFileExtension("h");
+				source = input::sibling(entry, "snex");
+				auto header = input::sibling(entry, "h");
+				if (!input::exists(source) && input::exists(header))
+					source = header;
 			}
-			inputs.add(source.getFullPathName());
+			inputs.add(source);
 		}
 		if (inputs.isEmpty())
 			return Result::fail("Configuration input array cannot be empty");
@@ -258,10 +285,8 @@ struct LaunchConfiguration
 		{
 			if (!input.isString() || input.toString().trim().isEmpty())
 				return Result::fail("Expected a non-empty source path in input");
-			auto source = javascriptFile.getParentDirectory().getChildFile(input.toString());
-			StringArray args { mode.modeName, "--input:" + source.getFullPathName() };
-			if (mode.options.count(Options::RuntimeJavascript))
-				args.add("--js:" + javascriptFile.getFullPathName());
+			auto source = cli::input::resolveLaunchInput(input.toString(), javascriptUri);
+			StringArray args { mode.modeName, "--input:" + source };
 			for (const auto& argument : arguments)
 				args.add(argument.second);
 			commands.add(args);
@@ -269,30 +294,29 @@ struct LaunchConfiguration
 		return Result::ok();
 	}
 
-	File javascriptFile;
+	String javascriptUri;
 	var configurations;
 };
 
 int CommandLineRunner::launch()
 {
-	const auto entry = getFileFromOption(Options::InputFile);
-	auto file = entry.hasFileExtension("js") ? entry : entry.withFileExtension("js");
-	if (hasOption(Options::RuntimeJavascript))
-		file = getFileFromOption(Options::RuntimeJavascript);
+	const auto entry = getInputUri();
+	const auto source = getJavascriptSource();
 	if (hasOption(Options::ListConfigs))
 		options.erase(Options::Agent); // Discovery always emits a single bare JSON object.
 	LaunchConfiguration config;
-	if (auto r = config.load(file, javascriptDefinitions()); r.failed())
+	if (auto r = config.load(source.uri, source.content, javascriptDefinitions()); r.failed())
 	{
 		if (hasOption(Options::ListConfigs))
-			std::cerr << r.getErrorMessage() << std::endl;
+			errorOutput << r.getErrorMessage() << "\n";
 		else
 			logError(r.getErrorMessage());
 		return 1;
 	}
 	if (hasOption(Options::ListConfigs))
 	{
-		std::cout << JSON::toString(config.configurations) << std::endl;
+		output = config.configurations.getDynamicObject();
+		consoleOutput << JSON::toString(config.configurations) << "\n";
 		return 0;
 	}
 
@@ -300,7 +324,7 @@ int CommandLineRunner::launch()
 	if (hasOption(Options::WorkingDirectory))
 		launchOverrides.add("--cwd:" + getFile("").getFullPathName());
 	Array<StringArray> commands;
-	auto result = config.resolve(name, entry, launchOverrides, preprocessors, metadataDefinitions, commands);
+	auto result = config.resolve(name, entry, launchOverrides, preprocessors, metadataDefinitions, commands, scenarios);
 	if (result.failed())
 	{
 		logError(result.getErrorMessage());
@@ -311,7 +335,7 @@ int CommandLineRunner::launch()
 	Array<File> destinations;
 	for (const auto& args : commands)
 	{
-		if (commands.size() == 1)
+		if (commands.size() == 1 && scenarios.size() <= 1)
 			break;
 		CommandLineRunner check;
 		if (check.parse(args) != 0)
@@ -319,22 +343,26 @@ int CommandLineRunner::launch()
 		check.options.erase(Options::Agent);
 		if (check.hasOption(Options::Trace))
 		{
-			logError("Multiple inputs would overwrite the same --trace file");
+			logError("Multiple inputs or scenarios would overwrite the same --trace file");
 			return 1;
 		}
-		File destination;
-		if (check.selectedMode.action == Action::Compile)
-			destination = check.getFileWithFallbackFromInputFile(Options::OutputFile, "snob");
-		else if (check.hasOption(Options::OutputFile))
-			destination = check.getProcessOutputFile(PrepareSpecs(), check.getOption(Options::OutputFile));
-		else
-			continue;
-		if (destinations.contains(destination))
+		for (int i = 0; i < jmax(1, scenarios.size()); ++i)
 		{
-			logError("Multiple inputs would overwrite the same output: " + destination.getFullPathName());
-			return 1;
+			check.scenarioIndex = scenarios.isEmpty() ? -1 : i;
+			File destination;
+			if (check.selectedMode.action == Action::Compile)
+				destination = check.getFileWithFallbackFromInputFile(Options::OutputFile, "snob");
+			else if (check.hasOption(Options::OutputFile))
+				destination = check.getProcessOutputFile(PrepareSpecs(), check.getOption(Options::OutputFile));
+			else
+				continue;
+			if (destinations.contains(destination))
+			{
+				logError("Multiple inputs or scenarios would overwrite the same output: " + destination.getFullPathName());
+				return 1;
+			}
+			destinations.add(destination);
 		}
-		destinations.add(destination);
 	}
 
 	int failed = 0;
@@ -344,13 +372,17 @@ int CommandLineRunner::launch()
 		CommandLineRunner child;
 		child.preprocessors = preprocessors;
 		child.metadataDefinitions = metadataDefinitions;
+		child.launchSource = source;
+		child.scenarios = scenarios;
 		auto code = child.parse(args);
+		if (hasOption(Options::FailFast))
+			child.options[Options::FailFast] = {};
 		if (hasOption(Options::Agent))
 			child.options[Options::Agent] = {};
 		const auto path = child.getOption(Options::InputFile);
 		if (commands.size() > 1)
 			child.logMessage("Launching " + name + ": " + path);
-		if (!child.getFileFromOption(Options::InputFile).existsAsFile())
+		if (!input::exists(child.getInputUri()))
 		{
 			child.logError("Missing input file: " + path);
 			code = 1;
@@ -358,29 +390,27 @@ int CommandLineRunner::launch()
 		else if (code == 0)
 			code = child.perform();
 		if (child.hasOption(Options::Agent))
-		{
-			// Preserve command-specific JSON (including compile/validate metadata) without printing
-			// several independent JSON documents from the child destructors.
 			options[Options::Agent] = {};
-			child.options.erase(Options::Agent);
-			child.messages.clear();
-			if (commands.size() == 1)
-				output = child.output;
-			else
-			{
-				child.output->setProperty("input", path);
-				child.output->setProperty("exitCode", code);
-				reports.add(child.output.get());
-			}
-		}
+		else
+			consoleOutput << child.finish(code).consoleOutput;
+
 		if (commands.size() == 1)
+		{
+			output = child.output;
 			return code;
+		}
+		child.output->setProperty("input", path);
+		child.output->setProperty("exitCode", code);
+		reports.add(child.output.get());
 		if (code != 0)
+		{
 			++failed;
+			if (hasOption(Options::FailFast))
+				break;
+		}
 	}
-	if (!reports.isEmpty())
-		output->setProperty("runs", reports);
-	logMessage("Completed " + String(commands.size()) + " runs: " + String(commands.size() - failed) +
+	output->setProperty("runs", reports);
+	logMessage("Completed " + String(reports.size()) + " runs: " + String(reports.size() - failed) +
 	           " passed, " + String(failed) + " failed");
 	return failed == 0 ? 0 : 1;
 }

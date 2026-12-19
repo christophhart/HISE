@@ -52,6 +52,10 @@ END_JUCE_MODULE_DECLARATION
 
 #pragma once
 
+#ifndef SNEX_CLI_EMBEDDED
+#define SNEX_CLI_EMBEDDED 0
+#endif
+
 
 #define REMOVE_REUSABLE_REG 0
 

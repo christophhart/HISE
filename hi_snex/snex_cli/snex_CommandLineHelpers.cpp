@@ -591,7 +591,7 @@ static Result readSignalChannels(const ValidatedJSON& signal, AudioSampleBuffer&
 	return Result::ok();
 }
 
-Result AudioCallbackSimulator::addExternalData(const NamedValueSet& properties)
+Result AudioCallbackSimulator::addExternalData(const NamedValueSet& properties, const File& root)
 {
 	auto list = createExternalDataScheme();
 	if (auto ok = list.evaluate(properties); ok.failed())
@@ -634,7 +634,6 @@ Result AudioCallbackSimulator::addExternalData(const NamedValueSet& properties)
 		{
 			if (file.isNotEmpty())
 			{
-				auto root = File(fileUri.uri).getParentDirectory();
 				auto path = root.getChildFile(file);
 				af->setProvider(new CommandLineDataProvider(root));
 				if (!path.existsAsFile() || !af->fromBase64String(file) || af->isEmpty())
@@ -702,22 +701,13 @@ static const char exportedCallables[] =
 	"BFP.C8lay8FakAfKjUWavAfN18VZjgRJ.LnfADvPu41buwVY.3BY00FbBUmYlUlb.nicukFYnjlazwBHhw1aisVJ.L3j";
 
 StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_,
+                                                             const File& root, const String& code,
                                                              std::map<int, String> names, const var& definitions) :
 	ProcessorBase(logger_, fileUri_),
+	resourceRoot(root),
 	lastResult(Result::ok()),
 	testNamesFromEnum(std::move(names))
 {
-	currentState = UriError::SourceType::Include;
-
-	auto code = logger.getUriContent(fileUri.uri);
-
-	if (!code.first)
-	{
-		lastResult = Result::fail("Can't load file " + fileUri.uri);
-		logError(lastResult.getErrorMessage());
-		return;
-	}
-
 	currentState = UriError::SourceType::Compilation;
 
 	formats.registerBasicFormats();
@@ -733,7 +723,7 @@ StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation
 		}
 		engine.registerNativeObject(api.getRootId(), object.get());
 	}
-	lastResult = engine.execute(code.second);
+	lastResult = engine.execute(code);
 
 	if (lastResult.failed())
 	{
@@ -767,7 +757,7 @@ AudioCallbackSimulator::Ptr StockJavascriptRuntimeCallable::createAudioCallbackS
 	{
 		currentSimulator = new AudioCallbackSimulator(logger, fileUri, testSignal, sampleRate);
 		currentSimulator->setEvents(eventList);
-		auto result = currentSimulator->addExternalData(engine.getRootObjectProperties());
+		auto result = currentSimulator->addExternalData(engine.getRootObjectProperties(), resourceRoot);
 		if (result.wasOk())
 			return currentSimulator;
 		logError(result.getErrorMessage());
@@ -1105,7 +1095,7 @@ var StockJavascriptRuntimeCallable::writeSignal(const Args& args, bool csv)
 		logTestFail(csv ? "File.dumpCSV" : "File.dumpBuffer", "Expected a live buffer and path");
 		return {};
 	}
-	auto file = File(fileUri.uri).getSiblingFile(args.arguments[1].toString());
+	auto file = resourceRoot.getChildFile(args.arguments[1].toString());
 	if (csv)
 	{
 		String row;
@@ -1231,7 +1221,7 @@ Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerJavascriptApi(Stock
 		auto path = args.arguments[0].toString();
 		if (path.isEmpty())
 			throw String("File.loadAudioFile requires a filename");
-		return self.loadAudioFile(File(self.fileUri.uri).getSiblingFile(path));
+		return self.loadAudioFile(self.resourceRoot.getChildFile(path));
 	}));
 	for (bool csv : { false, true })
 	{
@@ -1450,7 +1440,7 @@ void StockJavascriptRuntimeCallable::parseTestSignal(const ValidatedJSON& testSi
 
 	if (filePath.isNotEmpty())
 	{
-		auto f = File(fileUri.uri).getSiblingFile(filePath);
+		auto f = resourceRoot.getChildFile(filePath);
 
 		try
 		{
@@ -1525,11 +1515,11 @@ CommandLineSession::~CommandLineSession()
 		sn->errorProvider.removeListener(this);
 }
 
-bool CommandLineSession::compile(MetadataProviderBase& metadata)
+bool CommandLineSession::compile(const SnexCallableObjectBase::RuntimeCallableList& callbacks)
 {
 	UriErrorLogger::SimpleProfiler sp("compilation");
 
-	for (auto rb : metadata.getCallables())
+	for (const auto& rb : callbacks)
 		selectedBackend->addRuntimeCallable(rb);
 
 	try

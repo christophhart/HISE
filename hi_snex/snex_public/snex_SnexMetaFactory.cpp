@@ -1,4 +1,7 @@
 #include "snex_SnexMetaFactory.h"
+#if SNEX_CLI_EMBEDDED
+#include "../snex_cli/snex_EmbeddedData.h"
+#endif
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -41,7 +44,15 @@ struct MultiBackendFactory::SessionCreator
 	{
 #if HISE_INCLUDE_SNEX
 		std::unique_ptr<SnexSession::CodeProvider> cp;
+#if SNEX_CLI_EMBEDDED
+		const auto* input = cli::EmbeddedData::find(cd.getUri());
+		if (input == nullptr)
+			return nullptr;
+		cp.reset(new SnexSession::RawStringProvider(String::fromUTF8(input->source), cd.getUri(),
+		                                           Identifier(cd.getInstanceId())));
+#else
 		cp.reset(new SnexSession::FileCodeProvider(File(cd.getUri())));
+#endif
 		auto session = new SnexSession(cd, std::move(cp));
 		session->setUseInterpreter(UseInterpreter);
 

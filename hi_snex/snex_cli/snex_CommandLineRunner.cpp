@@ -43,6 +43,10 @@ using namespace hise;
 
 CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 {
+#if SNEX_CLI_EMBEDDED
+	if (a == Action::Create || a == Action::Compile || a == Action::Validate)
+		return {};
+#endif
 	ModeData d;
 	d.action = a;
 	
@@ -72,6 +76,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::InputFile] = ArgMode::Required;
 		d.options[Options::Config] = ArgMode::Optional;
 		d.options[Options::ListConfigs] = ArgMode::Optional;
+		d.options[Options::FailFast] = ArgMode::Optional;
 		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
 		break;
 	case Action::Compile:
@@ -204,15 +209,21 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 		return data;
 	}
 	case Options::Backend:
-		return { o, "--backend:{cpp|snob|jit|debug|interpreter}", "Select a backend. interpreter aliases debug." };
+#if SNEX_CLI_EMBEDDED
+		return { o, "--backend:{jit|debug|interpreter}", "Select a backend. interpreter aliases debug." };
+#else
+		return { o, "--backend:{snob|jit|debug|interpreter}", "Select a backend. interpreter aliases debug." };
+#endif
 	case Options::Function:
 		return { o, 
 			"--function:{functionId}", 
 			"The root function to call" };
 	case Options::InputFile:
-		return { o, 
-			"--input:{filePath}", 
-			"The absolute or relative file path to the input file" };
+#if SNEX_CLI_EMBEDDED
+		return { o, "--input:{uri}", "Exact embedded input URI (optional for a single input)" };
+#else
+		return { o, "--input:{filePath}", "The absolute or relative file path to the input file" };
+#endif
 	case Options::OutputFile:
 		return OptionData(o, 
 			"--output:{filePath}", 
@@ -223,7 +234,7 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 				"Writes the processed signal to a WAV file. No file is written unless this option is supplied.\n"
 				"    Use `--output:default` to enable output with the filename template\n"
 				"    `renders/{input}-{backend}-{sampleRate}Hz-{channels}ch-{blockSize}-{oversampling}x.wav`\n"
-				"    or supply a custom template using the same placeholders.")
+				"    or supply a custom template. Use {scenario} for the zero-based launch scenario index.")
 			.withCondition(a == Action::Create, {},
 				"The file path (either relative to CWD or an absolute path");
 	case Options::HisePath:
@@ -282,6 +293,8 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 	case Options::Profile:
 		return OptionData(o, "--profile", "Profile average and maximum function or process callback durations.")
 			.withDefinedMeansTrue();
+	case Options::FailFast:
+		return OptionData(o, "--fail-fast", "Stop after the first failed input or scenario.").withDefinedMeansTrue();
 	case Options::TimeReport:
 		return OptionData(o, "--time-report", "Report command and compiler phase timings in milliseconds.")
 			.withDefinedMeansTrue();
@@ -307,15 +320,11 @@ CommandLineRunner::CommandLineRunner():
 	output->setProperty("logs", Array<var>());
 }
 
-CommandLineRunner::~CommandLineRunner()
+InvocationResult CommandLineRunner::finish(int code)
 {
 	if (hasOption(Options::Agent))
 	{
-		auto response = JSON::toString(var(output.get()));
-		std::cout << response;
-#if JUCE_WINDOWS
-		DBG(response);
-#endif
+		consoleOutput = JSON::toString(var(output.get()));
 	}
 	else
 	{
@@ -352,30 +361,12 @@ CommandLineRunner::~CommandLineRunner()
 			}
 		}
 
-		std::cout << msg;
-        
-#if JUCE_WINDOWS
-		DBG(msg);
-#endif
+		consoleOutput << msg;
 	}
+	return { code, var(output.get()), consoleOutput, errorOutput };
 }
 
 String CommandLineRunner::getUriProcessorId() const { return "snex_compiler"; }
-
-std::pair<bool, String> CommandLineRunner::getUriContent(const String& uri) const
-{
-	UriLocation l;
-	l.processorId = getUriProcessorId();
-	l.uri = uri;
-
-	File cwd;
-	auto f = l.getFile(cwd);
-
-	if (f.existsAsFile())
-		return { true, f.loadFileAsString() };
-
-	return { false, String() };
-}
 
 File CommandLineRunner::getFile(const String& path) const
 {
@@ -453,10 +444,7 @@ int CommandLineRunner::printVersion()
 	}
 	else
 	{
-		std::cout << version;
-#if JUCE_WINDOWS
-		DBG(version);
-#endif
+		consoleOutput << version;
 	}
 
 	return 0;
@@ -621,10 +609,7 @@ int CommandLineRunner::printHelp()
 			"-------------------------------------------------------------------------------------------" << nl;
 		}
 
-		std::cout << msg;
-#if JUCE_WINDOWS
-		DBG(msg);
-#endif
+		consoleOutput << msg;
 	}
 
 	return 0;
@@ -737,6 +722,9 @@ int CommandLineRunner::performRun()
 
 	auto metadata = createMetadataProvider();
 
+	if (errorCode != 0)
+		return errorCode;
+
 	if (!compiler->compile(*metadata))
 	{
 		logError(compiler->selectedBackend->getLastCompileResult().getErrorMessage());
@@ -779,7 +767,8 @@ int CommandLineRunner::performRun()
 	else
 	{
 		logError("Can't find function " + functionId.quoted('`'));
-		validateInternal(getFileFromOption(Options::InputFile));
+		if (getBackend() == Identifier("snob"))
+			validateInternal(getFileFromOption(Options::InputFile));
 		return 1;
 	}
 
@@ -797,6 +786,9 @@ int CommandLineRunner::performProcess()
 		logError("Compiler creation failed");
 		return 1;
 	}
+
+	if (!scenarios.isEmpty())
+		return performScenarios(std::move(compiler));
 
 	auto metadata = createMetadataProvider();
 
@@ -817,8 +809,16 @@ int CommandLineRunner::performProcess()
 		logError("compilation failed");
 		return 1;
 	}
-	
-	
+
+	auto status = processInstance(compiler.get(), jsEngine);
+	SimpleProfiler cu("cleanup");
+	compiler.reset();
+	metadata.reset();
+	return status != 0 ? status : errorCode;
+}
+
+int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavascriptRuntimeCallable* jsEngine)
+{
 	{
 		SimpleProfiler sp("resolving scriptnode function pointers");
 
@@ -968,7 +968,7 @@ int CommandLineRunner::performProcess()
 			node.prepare(ps);
 			jsEngine->notifyPrepared(ps, osFactor);
 		}
-		catch (scriptnode::Error e)
+		catch (const scriptnode::Error&)
 		{
 			logError("scriptnode error");
 			return 1;
@@ -1058,11 +1058,6 @@ int CommandLineRunner::performProcess()
 		}
 		jsEngine->notifyFinished(osFactor, debugCallsEnabled);
 	}
-
-	SimpleProfiler cu("cleanup");
-
-	compiler = nullptr;
-	jsEngine = nullptr;
 
 	return errorCode;
 }
@@ -1262,7 +1257,7 @@ int CommandLineRunner::create()
 
 	auto cp = b.makeCodeProvider();
 	auto s = cp->getContent(bl.uri);
-	auto cd = makeCreateData(f);
+	auto cd = makeCreateData(f.getFullPathName());
 
 	SnexSession::Ptr validator = new SnexSession(cd, std::move(cp));
 	validator->setUseInterpreter(true);
@@ -1323,15 +1318,15 @@ int CommandLineRunner::create()
 	return 0;
 }
 
-SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const File& f)
+SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const String& uri)
 {
 	SnexCallableObjectBase::CreateData cd;
-	cd.url.first = f.getFileNameWithoutExtension();
+	cd.url.first = input::instanceId(uri);
 	cd.url.second.processorId = getUriProcessorId();
-	cd.url.second.uri = f.getFullPathName();
+	cd.url.second.uri = uri;
 
-	if (!f.hasFileExtension("snob"))
-		cd.parameters = getParameterList(f);
+	if (!uri.endsWithIgnoreCase(".snob"))
+		cd.parameters = getParameterList(uri);
 	cd.numChannels = getChannelCount();
 	cd.optimizations = getOptimizations();
 	cd.preprocessors = preprocessors;
@@ -1357,7 +1352,9 @@ File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wild
 	if(wildcard == "default")
 		f = "renders/{input}-{backend}-{sampleRate}Hz-{channels}ch-{blockSize}-{oversampling}x.wav";
 
-	f = f.replace("{input}", getFileFromOption(Options::InputFile).getFileNameWithoutExtension());
+	f = f.replace("{input}", input::instanceId(getInputUri()));
+	if (scenarioIndex >= 0)
+		f = f.replace("{scenario}", String(scenarioIndex));
 	f = f.replace("{backend}", getOption(Options::Backend, "jit"));
 	f = f.replace("{sampleRate}", String(ps.sampleRate));
 	f = f.replace("{channels}", String(ps.numChannels));
@@ -1366,13 +1363,14 @@ File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wild
 	return getFile(f);
 }
 
-std::vector<scriptnode::parameter::pod> CommandLineRunner::getParameterList(const File& snexFile) const
+std::vector<scriptnode::parameter::pod> CommandLineRunner::getParameterList(const String& uri) const
 {
 	std::vector<scriptnode::parameter::pod> parameterInfo;
+	const auto definitions = getUriContent(input::sibling(uri, "xml"));
+	if (!definitions.first)
+		return parameterInfo;
 
-	auto parameterDefinitions = snexFile.withFileExtension(".xml");
-
-	if (auto xml = XmlDocument::parse(parameterDefinitions))
+	if (auto xml = XmlDocument::parse(definitions.second))
 	{
 		auto pTree = ValueTree::fromXml(*xml);
 		for (auto p : pTree)
@@ -1452,8 +1450,7 @@ std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 {
 	SimpleProfiler sp("creating compiler");
 
-	auto inputFile = getFileFromOption(Options::InputFile);
-	auto cd = makeCreateData(inputFile);
+	auto cd = makeCreateData(getInputUri());
 
 	MultiBackendFactory f;
 	f.setBackend(getBackend());
@@ -1477,14 +1474,17 @@ std::unique_ptr<MetadataProviderBase> CommandLineRunner::createMetadataProvider(
 
 	std::unique_ptr<MetadataProviderBase> metadata;
 
-	auto f = getFileWithFallbackFromInputFile(Options::RuntimeJavascript, "js");
+	auto source = getJavascriptSource();
+	if (!source.content.first && hasOption(Options::RuntimeJavascript))
+		throw UriError::fail("Missing Javascript metadata: " + source.uri);
 
-	if (f.existsAsFile())
+	if (source.content.first)
 	{
 		UriLocation uri;
 		uri.processorId = getUriProcessorId();
-		uri.uri = f.getFullPathName();
-		auto engine = new StockJavascriptRuntimeCallable(uri, *this, getTestNamesFromEnum(), javascriptDefinitions());
+		uri.uri = source.uri;
+		auto engine = new StockJavascriptRuntimeCallable(uri, *this, source.resourceRoot, source.content.second,
+		                                                  getTestNamesFromEnum(), javascriptDefinitions());
 		engine->setIsPolyphonic(hasOption(Options::Polyphonic));
 
 		metadata.reset(engine);
@@ -1567,6 +1567,17 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 		return errorCode;
 	}
 
+#if SNEX_CLI_EMBEDDED
+	if (selectedMode.options.count(Options::InputFile) && !hasOption(Options::InputFile))
+	{
+		const auto& inputs = EmbeddedData::getInputs();
+		if (inputs.size() == 1)
+			options[Options::InputFile] = String::fromUTF8(inputs.front().uri);
+		const bool hasScript = selectedMode.action == Action::Launch && hasOption(Options::RuntimeJavascript);
+		if (hasOption(Options::InputFile) || hasScript)
+			selectedMode.options[Options::InputFile] = ArgMode::Resolved;
+	}
+#endif
 	for (const auto& o : selectedMode.options)
 	{
 		if (o.second == ArgMode::Required)
@@ -1631,8 +1642,15 @@ Identifier CommandLineRunner::getBackend() const
 {
 	auto b = getOption(Options::Backend, "jit");
 	
-	if (getFileFromOption(Options::InputFile).getFileExtension() == ".snob")
+#if SNEX_CLI_EMBEDDED
+	if (b == "snob")
+		throw UriError::fail("SNOB input is not available in the embedded runner");
+#else
+	if (b == "cpp")
+		throw UriError::fail("The cpp backend requires an exported SnexRunner executable");
+	if (getInputUri().endsWithIgnoreCase(".snob"))
 		b = "snob";
+#endif
 
 	return Identifier(b);
 }
@@ -1655,13 +1673,11 @@ String CommandLineRunner::getOption(Options o, const String& defaultValue) const
 
 std::map<int, String> CommandLineRunner::getTestNamesFromEnum() const
 {
-	auto f = getFileFromOption(Options::InputFile);
-
 	snex::Diagnostics::Source source;
 	source.baseLocation.processorId = getUriProcessorId();
-	source.baseLocation.uri = f.getFullPathName();
+	source.baseLocation.uri = getInputUri();
 	source.numChannels = 2;
-	source.code = getUriContent(f.getFullPathName()).second;
+	source.code = getUriContent(source.baseLocation.uri).second;
 
 	std::map<int, String> testNamesFromEnum;
 

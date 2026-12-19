@@ -308,7 +308,7 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 		if (cr.wasOk() && mirObject)
 		{
 			UriErrorLogger::SimpleProfiler sp("native root initialization");
-			cr = mirObject.getFunctionCollection()->initialiseNativeRoots(compiler->nativeRoots);
+			cr = mirObject.getFunctionCollection()->initialiseNativeRoots(compiler->nativeRoots, initialState);
 		}
 		if (cr.failed())
 			return {};
@@ -428,7 +428,7 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 	UriErrorLogger::SimpleProfiler roots("native root initialization");
 
 	// The interpreter borrows these addresses and holds the owning MIR collection alive.
-	cr = mirObject.getFunctionCollection()->initialiseNativeRoots(compiler->nativeRoots);
+	cr = mirObject.getFunctionCollection()->initialiseNativeRoots(compiler->nativeRoots, initialState);
 	if (cr.failed())
 		return {};
 

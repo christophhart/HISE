@@ -33,24 +33,27 @@
 #include "../JuceLibraryCode/JuceHeader.h"
 
 #include "snex_LanguageServer.h"
-#include "snex_TestSignalGenerator.h"
-#include "snex_CommandLineHelpers.h"
-#include "snex_CommandLineRunner.h"
+#include "../../../hi_snex/snex_cli/snex_TestSignalGenerator.h"
+#include "../../../hi_snex/snex_cli/snex_CommandLineHelpers.h"
 #include "snex_ProtocolTransport.cpp"
 #include "snex_LspDocument.cpp"
 #include "snex_LspCompletion.cpp"
 #include "snex_LspNavigation.cpp"
 #include "snex_LanguageServer.cpp"
 #include "snex_ApiExport.cpp"
-#include "snex_TestSignalGenerator.cpp"
-#include "snex_CommandLineHelpers.cpp"
-#include "snex_LaunchConfiguration.cpp"
-#include "snex_CommandLineRunner.cpp"
+#include "../../../hi_snex/snex_cli/snex_Cli.cpp"
 
 using namespace juce;
 using namespace hise;
 
-
+namespace snex
+{
+// The IDE supplies its own factory. The standalone compiler has no project DLL.
+std::unique_ptr<SnexCallableObjectBase::Factory> SnexCallableObjectBase::Holder::getSnexCallableObjectFactory()
+{
+	return {};
+}
+}
 
 int shutdownMessageLoop(int errorCode)
 {
@@ -81,25 +84,14 @@ int main(int argc, char* argv[])
 	}
 
 #if HISE_INCLUDE_SNEX_API_DOCS
-	if (tokens[0] == "--export-api")
+	if (!tokens.isEmpty() && tokens[0] == "--export-api")
 		return snex::cli::ApiExport::run(tokens);
 #endif
 
-	tokens.trim();
-	tokens.removeEmptyStrings();
-	// Keep repeated -D and -M arguments for duplicate and case-sensitive name checks.
-
-	auto actions = std::make_unique<snex::cli::CommandLineRunner>();
-	
-	if (auto error = actions->parse(tokens))
-	{
-		actions = nullptr;
-		return shutdownMessageLoop(error);
-	}
-
-	auto returnCode = actions->perform();
-	actions = nullptr;
-	return shutdownMessageLoop(returnCode);
+	const auto result = snex::cli::perform(tokens);
+	std::cout << result.consoleOutput;
+	std::cerr << result.errorOutput;
+	return shutdownMessageLoop(result.exitCode);
 }
 
 

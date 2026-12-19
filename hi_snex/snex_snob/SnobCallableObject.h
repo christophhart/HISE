@@ -52,6 +52,11 @@ struct CallableObject : public SnexCallableObjectBase
 
 	void registerCallbacks() override;
 
+	void setInitialStateTarget(jit::FunctionCollectionBase::InitialState* target)
+	{
+		instance.setInitialStateTarget(target);
+	}
+
 	MemoryBlock getSnobData() const { return snobData; }
 	void setDumpTargets(String* ast, String* mir) { instance.setDumpTargets(ast, mir); }
 

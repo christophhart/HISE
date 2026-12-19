@@ -130,6 +130,7 @@ public:
 	Result getCompileResult();
 
 	juce::String getAssemblyCode();
+	void setInitialStateTarget(FunctionCollectionBase::InitialState* target) { initialState = target; }
 	void setMirDumpTarget(String* target) { mirDumpTarget = target; }
 	ValueTree getAST() const;
 	juce::String dumpSyntaxTree() const;
@@ -174,6 +175,7 @@ private:
 	Result cr;
 
 	String assembly;
+	FunctionCollectionBase::InitialState* initialState = nullptr;
 	String* mirDumpTarget = nullptr;
 	NamespaceHandler::Ptr handler;
 	juce::String lastCode;

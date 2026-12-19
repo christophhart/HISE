@@ -7,14 +7,14 @@
   <MAINGROUP id="V5l5vh" name="snex_compiler">
     <GROUP id="{AC16B56A-5346-1AB4-D4BD-30CF29DD2DFA}" name="Source">
       <FILE id="SnSigC" name="snex_TestSignalGenerator.cpp" compile="0" resource="0"
-            file="Source/snex_TestSignalGenerator.cpp"/>
+            file="../../hi_snex/snex_cli/snex_TestSignalGenerator.cpp"/>
       <FILE id="SnSigH" name="snex_TestSignalGenerator.h" compile="0" resource="0"
-            file="Source/snex_TestSignalGenerator.h"/>
+            file="../../hi_snex/snex_cli/snex_TestSignalGenerator.h"/>
       <FILE id="bZ3Z3T" name="Main.cpp" compile="1" resource="0" file="Source/Main.cpp"/>
       <FILE id="Sv9y7r" name="snex_CommandLineHelpers.cpp" compile="0" resource="0"
-            file="Source/snex_CommandLineHelpers.cpp"/>
+            file="../../hi_snex/snex_cli/snex_CommandLineHelpers.cpp"/>
       <FILE id="MDhkY1" name="snex_CommandLineHelpers.h" compile="0" resource="0"
-            file="Source/snex_CommandLineHelpers.h"/>
+            file="../../hi_snex/snex_cli/snex_CommandLineHelpers.h"/>
       <FILE id="SaEx01" name="snex_ApiExport.cpp" compile="0" resource="0"
             file="Source/snex_ApiExport.cpp"/>
       <FILE id="C0f6qL" name="snex_ProtocolTransport.h" compile="0" resource="0"
@@ -34,9 +34,18 @@
       <FILE id="YsG40m" name="snex_LanguageServer.cpp" compile="0" resource="0"
             file="Source/snex_LanguageServer.cpp"/>
       <FILE id="aigZO9" name="snex_CommandLineRunner.cpp" compile="0" resource="0"
-            file="Source/snex_CommandLineRunner.cpp"/>
+            file="../../hi_snex/snex_cli/snex_CommandLineRunner.cpp"/>
       <FILE id="Xa8F5O" name="snex_CommandLineRunner.h" compile="0" resource="0"
-            file="Source/snex_CommandLineRunner.h"/>
+            file="../../hi_snex/snex_cli/snex_CommandLineRunner.h"/>
+      <FILE id="SnCliC" name="snex_Cli.cpp" compile="0" resource="0" file="../../hi_snex/snex_cli/snex_Cli.cpp"/>
+      <FILE id="SnCliH" name="snex_Cli.h" compile="0" resource="0" file="../../hi_snex/snex_cli/snex_Cli.h"/>
+      <FILE id="SnInpC" name="snex_Input.cpp" compile="0" resource="0" file="../../hi_snex/snex_cli/snex_Input.cpp"/>
+      <FILE id="SnEmbH" name="snex_EmbeddedData.h" compile="0" resource="0"
+            file="../../hi_snex/snex_cli/snex_EmbeddedData.h"/>
+      <FILE id="SnScnC" name="snex_Scenarios.cpp" compile="0" resource="0"
+            file="../../hi_snex/snex_cli/snex_Scenarios.cpp"/>
+      <FILE id="SnLauC" name="snex_LaunchConfiguration.cpp" compile="0" resource="0"
+            file="../../hi_snex/snex_cli/snex_LaunchConfiguration.cpp"/>
     </GROUP>
     <FILE id="xlypKj" name="infoError.png" compile="0" resource="1" file="../../hi_core/hi_images/infoError.png"/>
     <FILE id="L6eYUT" name="infoInfo.png" compile="0" resource="1" file="../../hi_core/hi_images/infoInfo.png"/>

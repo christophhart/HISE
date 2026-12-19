@@ -87,6 +87,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		Metadata,
 		Config,
 		ListConfigs,
+		FailFast,
 		TimeReport,
 		numOptions
 	};
@@ -133,7 +134,7 @@ struct CommandLineRunner : public UriErrorLogger,
 	static OptionData getHelp(Options o, Action a=Action::Unknown);
 
 	CommandLineRunner();
-	~CommandLineRunner();
+	InvocationResult finish(int code);
 
 	String getUriProcessorId() const override;
 	std::pair<bool, String> getUriContent(const String& uri) const override;
@@ -157,13 +158,25 @@ private:
 	int launch();
 	int performRun();
 	int performProcess();
+	int performScenarios(std::unique_ptr<CommandLineSession> compiler);
+	int processInstance(CommandLineSession* compiler, StockJavascriptRuntimeCallable* jsEngine);
 	int validate();
 	int validateInternal(const File& f);
 	int create();
 
-	SnexCallableObjectBase::CreateData makeCreateData(const File& f);
+	struct JavascriptSource
+	{
+		String uri;
+		File resourceRoot;
+		std::pair<bool, String> content;
+	};
+
+	String getInputUri() const;
+	JavascriptSource getJavascriptSource() const;
+	JavascriptSource launchSource;
+	SnexCallableObjectBase::CreateData makeCreateData(const String& uri);
 	File getProcessOutputFile(PrepareSpecs ps, const String& wildcard) const;
-	std::vector<scriptnode::parameter::pod> getParameterList(const File& snexFile) const;
+	std::vector<scriptnode::parameter::pod> getParameterList(const String& uri) const;
 	std::unique_ptr<CommandLineSession> createCompiler();
 	std::unique_ptr<MetadataProviderBase> createMetadataProvider();
 	bool hasOption(Options o) const;
@@ -176,6 +189,7 @@ private:
 	std::map<int, String> getTestNamesFromEnum() const;;
 	StringArray getOptimizations() const;
 
+	String consoleOutput, errorOutput;
 	int errorCode = 0;
 	DynamicObject::Ptr output;
 	std::vector<UriError> messages;
@@ -184,6 +198,8 @@ private:
 	var metadataDefinitions { new DynamicObject() };
 	var javascriptDefinitions() const;
 	StringArray launchOverrides;
+	Array<var> scenarios;
+	int scenarioIndex = -1;
 	ModeData selectedMode;
 	std::map<Options, String> options;
 	PolyHandler polyHandler;

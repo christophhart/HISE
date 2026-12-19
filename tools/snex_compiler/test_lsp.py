@@ -515,7 +515,7 @@ class Lifecycle(unittest.TestCase):
                                   ("DataReadLock", 1), ("MonoSample", 5), ("StereoSample", 5),
                                   ("sfloat", 6), ("sdouble", 6), ("FFTInfo", 6), ("ProcessDataDyn", 7),
                                   ("ProcessData<2>", 8), ("FrameProcessor<2>", 4), ("PolyData<float, 2>", 4),
-                                  ("span<float, 4>", 2), ("dyn<float>", 3), ("heap<float>", 6),
+                                  ("span<float, 4>", 1), ("dyn<float>", 2), ("heap<float>", 6),
                                   ("index::wrapped<4>", 3), ("index::normalised<float,index::wrapped<4>>", 5),
                                   ("wrap::fft_player<Meter>", 25), ("wrap::fft_analyser<Meter>", 18),
                                   ("wrap::fft_synthesiser<Meter>", 19), ("wrap::fix<2, Meter>", 9)):

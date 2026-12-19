@@ -85,6 +85,7 @@ public:
 	Result compile(const String& sourceSnapshot);
 
 	Result compileFromSource();
+	void setInitialStateTarget(jit::FunctionCollectionBase::InitialState* target) { initialState = target; }
 	void clearRuntimeCallables() override;
 
 	void finaliseRuntimeCallables() override;
@@ -169,6 +170,7 @@ private:
 
 	std::unique_ptr<CodeProvider> source;
 	bool useInterpreter;
+	jit::FunctionCollectionBase::InitialState* initialState = nullptr;
 	jit::GlobalScope scope;
 	JitObject interpreterObject, jitObject;
 #if SNEX_INTERPRETER_BACKEND

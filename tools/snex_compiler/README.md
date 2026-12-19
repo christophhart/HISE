@@ -127,6 +127,38 @@ snex_compiler launch --input:Player.js --config:compare -DQUALITY=1 -MSAMPLE="sa
   depend on generated signal contents or config-only values to construct `CommandLineConfig`. Actual runs
   evaluate the file again with all definitions and working host methods. `--list-configs` prints JSON only.
 
+### Compile once, process several scenarios
+
+A `process` configuration can generate its `scenarios` array during discovery. For example, put this in the
+sibling JS of a mono gain node with a `Gain` parameter:
+
+```js
+var gains = Preprocessors.QUICK == 1 ? [0.25, 1.0] : [0.0, 0.25, 0.5, 0.75, 1.0];
+var runs = [];
+for (var i = 0; i < gains.length; ++i)
+    runs.push({ GAIN: gains[i] });
+var CommandLineConfig = { sweep: { mode: "process", scenarios: runs } };
+var gain = Preprocessors.GAIN == undefined ? 1.0 : Preprocessors.GAIN;
+var TestSignal = { sampleRate: 44100, data: [[1, 0, -1]] };
+var ParameterEvents = [{ ID: "Gain", Timestamp: 0, Value: gain }];
+var Listeners = { onFinish: function(result) {
+    Test.expectSignalEquals(result.data[0], [gain, 0, -gain], 0.00001, "Gain");
+} };
+```
+
+```sh
+snex_compiler launch --input:Gain.js --config:sweep -MQUICK=1 --list-configs
+snex_compiler launch --input:Gain.js --config:sweep -MQUICK=1 --time-report --agent
+snex_compiler launch --input:Gain.js --config:sweep --output:captures/{input}-{scenario}.wav
+```
+
+- Use a non-empty array of flat metadata objects. Explicit `-M` overrides scenario values, which override config
+  `metadata`. Keys must not collide with `-D`. Do not vary compiled settings or runtime callable signatures.
+- Each input compiles or loads once. Each scenario gets fresh DSP globals, native objects, JS and external data.
+  A shared compilation failure stops that input. Otherwise launch continues after failures unless `--fail-fast`.
+- Scenario indices start at zero. Use `{scenario}` for unique render paths. Shared output and trace destinations
+  are rejected before execution. Use unique names for JS-managed files too.
+
 After a Debug build, run `python -B tools/snex_compiler/test_cli_additions.py -v` from the repository root.
 
 ## Export the API catalogue (preview)

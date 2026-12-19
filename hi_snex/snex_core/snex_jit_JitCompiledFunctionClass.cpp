@@ -60,9 +60,43 @@ void FunctionCollectionBase::initialiseScriptnodeFunctions(SnexCallableObjectBas
 	fc.nodeProperties.isNormalisedModulation = getConstexprIntValue("isNormalisedModulation", false);
 }
 
-Result FunctionCollectionBase::initialiseNativeRoots(const Array<NativeRoot>& roots)
+Result FunctionCollectionBase::InitialState::beginInstance()
+{
+	if (program == nullptr || !program->liveRoots.isEmpty())
+		return Result::fail("Expected an inactive compiled program");
+
+	for (const auto& entry : globals)
+		std::memcpy(entry.first, entry.second.getData(), entry.second.getSize());
+
+	return program->initialiseNativeRoots(constructors);
+}
+
+void FunctionCollectionBase::InitialState::endInstance()
+{
+	if (program != nullptr)
+		program->destroyNativeRoots();
+}
+
+Result FunctionCollectionBase::initialiseNativeRoots(const Array<NativeRoot>& roots, InitialState* initial)
 {
 	jassert(liveRoots.isEmpty());
+	if (initial != nullptr)
+	{
+		if (initial->program != nullptr)
+			return Result::fail("Initial state already belongs to a compiled program");
+
+		initial->globals.clear();
+		for (const auto& symbol : getAllVariables())
+		{
+			auto id = symbol.id.getIdentifier();
+			auto storage = getRootStorage(id);
+			if (storage.address == nullptr || storage.size == 0)
+				return Result::fail("Cannot capture initial storage for " + id.toString());
+			initial->globals.emplace_back(storage.address, MemoryBlock(storage.address, storage.size));
+		}
+		initial->constructors = roots;
+		initial->program = this;
+	}
 	liveRoots.ensureStorageAllocated(roots.size());
 	try
 	{

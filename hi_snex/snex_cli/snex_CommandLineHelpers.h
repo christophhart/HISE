@@ -32,17 +32,6 @@
 
 #pragma once
 
-
-
-namespace snex {
-
-std::unique_ptr<SnexCallableObjectBase::Factory> SnexCallableObjectBase::Holder::getSnexCallableObjectFactory()
-{
-	return {};
-}
-
-}
-
 namespace snex {
 namespace cli {
 using namespace juce;
@@ -131,7 +120,7 @@ struct AudioCallbackSimulator : public ProcessorBase,
 	void setPolyHandler(PolyHandler* p);
 
 	static ValidatedJSON createExternalDataScheme();
-	Result addExternalData(const NamedValueSet& properties);
+	Result addExternalData(const NamedValueSet& properties, const File& root);
 
 	int getNumDataObjects(ExternalData::DataType t) const override;
 	Table* getTable(int index) override { return dynamic_cast<Table*>(tables[index].get()); };
@@ -224,6 +213,7 @@ struct StockJavascriptRuntimeCallable : public ProcessorBase,
 	static constexpr int ApiVersion = 3;
 
 	StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_,
+	                               const File& root, const String& code,
 	                               std::map<int, String> names, const var& definitions);
 	~StockJavascriptRuntimeCallable() {
 		logTestReport();
@@ -267,6 +257,7 @@ private:
 	void recordTest(const String& description, const String& failure);
 	void logTestFail(const String& description, const String& message);
 
+	const File resourceRoot;
 	AudioFormatManager formats;
 	std::vector<std::pair<File, VariantBuffer::Ptr>> pendingWavs;
 
@@ -300,7 +291,8 @@ struct CommandLineSession : public ProcessorBase,
 
 	String getMessagePrefix() const override { return "compiler"; }
 
-	bool compile(MetadataProviderBase& metadata);
+	bool compile(MetadataProviderBase& metadata) { return compile(metadata.getCallables()); }
+	bool compile(const SnexCallableObjectBase::RuntimeCallableList& callbacks);
 	void onError(const UriError& e, int numOccurrences) override;
 	void onClear(UriError::SourceType s) override {};
 

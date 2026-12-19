@@ -283,6 +283,7 @@ Result SnexSession::compile(const String& sourceSnapshot)
 
 	jit::Compiler compiler(scope);
 	compiler.setUseInterpreter(isUsingInterpreter());
+	compiler.setInitialStateTarget(std::exchange(initialState, nullptr));
 	compiler.setUriErrorLogger(&errorProvider, getBaseLocation());
 	
 	try

@@ -122,6 +122,7 @@ public:
 	    next successful load() or destruction; a failed load does not invalidate it.
 	*/
 	const Artifact::Metadata* getMetadata() const;
+	void setInitialStateTarget(jit::FunctionCollectionBase::InitialState* target) { initialState = target; }
 
 private:
 	struct Helpers;
@@ -130,6 +131,7 @@ private:
 	std::unique_ptr<State> state;
 	bool enableDebugCalls = true;
 	var runtimeDefinitions;
+	jit::FunctionCollectionBase::InitialState* initialState = nullptr;
 	String* astDump = nullptr;
 	String* mirDump = nullptr;
 

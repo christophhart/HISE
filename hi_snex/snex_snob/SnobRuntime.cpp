@@ -137,6 +137,7 @@ Result Runtime::load(const MemoryBlock& artifact, int channelCapacity)
 Result Runtime::load(const MemoryBlock& artifact, int channelCapacity,
                                 const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables)
 {
+	auto* capture = std::exchange(initialState, nullptr);
 	auto next = std::make_unique<State>();
 	auto& m = next->metadata;
 	MemoryBlock payload;
@@ -202,6 +203,7 @@ Result Runtime::load(const MemoryBlock& artifact, int channelCapacity,
 		jit::Compiler compiler(next->scope);
 		compiler.setUseInterpreter(false);
 		compiler.setMirDumpTarget(mirDump);
+		compiler.setInitialStateTarget(capture);
 		auto resolved = Types::SnexObjectDatabase::resolveLibraries(compiler, channelCapacity, libraries);
 		Types::SnexObjectDatabase::registerObjects(compiler, channelCapacity, resolved);
 		next->object = compiler.compilePreprocessedCode(specialized);

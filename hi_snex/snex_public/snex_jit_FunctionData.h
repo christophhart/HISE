@@ -579,7 +579,23 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 		void (*destruct)(void*) = nullptr;
 	};
 
-	Result initialiseNativeRoots(const Array<NativeRoot>& roots);
+	/** Optional initial storage for sequential, offline instances of one linked program.
+	    Capture before placement construction. Never copy a live native object or relocate linked addresses. */
+	struct InitialState
+	{
+		InitialState() = default;
+		Result beginInstance();
+		void endInstance();
+
+	private:
+		friend struct FunctionCollectionBase;
+		Ptr program;
+		Array<NativeRoot> constructors;
+		std::vector<std::pair<void*, MemoryBlock>> globals;
+		JUCE_DECLARE_NON_COPYABLE(InitialState)
+	};
+
+	Result initialiseNativeRoots(const Array<NativeRoot>& roots, InitialState* initial = nullptr);
 
 	virtual FunctionData getFunction(const NamespacedIdentifier& functionId) = 0;
 
