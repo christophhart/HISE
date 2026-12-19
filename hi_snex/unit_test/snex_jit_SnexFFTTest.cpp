@@ -788,8 +788,8 @@ void SnexFFTTest::testSnexFFTExamples()
 		float (*readLevel)() = nullptr;
 		Types::PrepareSpecs specs { 48000.0, 257, 1 };
 #if HISE_INCLUDE_SNOB
-		mir_runtime::PortableMirRuntime runtime;
-		// Portable export requires audited MIR even when the comparison backend is the interpreter.
+		snex::snob::Runtime runtime;
+		// SNOB export requires audited MIR even when the comparison backend is the interpreter.
 		{
 			jit::GlobalScope exportScope;
 			jit::Compiler exporter(exportScope);
@@ -802,7 +802,7 @@ void SnexFFTTest::testSnexFFTExamples()
 			juce::MemoryBlock bytes;
 			auto result = exporter.getCompileResult();
 			if (result.wasOk())
-				result = mir_runtime::PortableMirExporter::write(exporter, exported, text, {}, { "wrap" }, 1, bytes);
+				result = snex::snob::Exporter::write(exporter, exported, text, {}, { "wrap" }, 1, bytes);
 			if (result.wasOk())
 				result = runtime.load(bytes, 1);
 			expect(result.wasOk(), result.getErrorMessage());
@@ -898,13 +898,12 @@ void SnexFFTTest::testSnexFFTExamples()
  *  Scenario: Prepare independent plans, attempt an incompatible reload and then replace with a fresh instance.
  *  Expected: Preserved child data, distinct engines, rollback on failure and clean state on success.
  */
-void SnexFFTTest::testPortableFFTLifetime()
+void SnexFFTTest::testSnobFFTLifetime()
 {
 #if HISE_INCLUDE_SNOB
-	if (!shouldRunTest("snex-fft-portable-lifetime"))
+	if (!shouldRunTest("snex-fft-snob-lifetime"))
 		return;
 
-	using namespace mir_runtime;
 	juce::MemoryBlock bytes;
 	{
 		jit::GlobalScope scope;
@@ -935,13 +934,13 @@ void SnexFFTTest::testPortableFFTLifetime()
 		auto obj = compiler.compileJitObject(source);
 		auto result = compiler.getCompileResult();
 		if (result.wasOk())
-			result = PortableMirExporter::write(compiler, obj, source, {}, { "wrap" }, 1, bytes);
+			result = snex::snob::Exporter::write(compiler, obj, source, {}, { "wrap" }, 1, bytes);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
 	}
 
-	PortableMirRuntime runtime;
+	snex::snob::Runtime runtime;
 	auto result = runtime.load(bytes, 1);
 	expect(result.wasOk(), result.getErrorMessage());
 	if (result.failed())
@@ -958,14 +957,14 @@ void SnexFFTTest::testPortableFFTLifetime()
 	expect(initial != prepared);
 	expectEquals(check(), prepared);
 
-	PortableMirArtifact::Metadata metadata;
+	snex::snob::Artifact::Metadata metadata;
 	juce::MemoryBlock payload, bad;
-	expect(PortableMirArtifact::read(bytes, metadata, payload).wasOk());
+	expect(snex::snob::Artifact::read(bytes, metadata, payload).wasOk());
 	// Force rejection after constructing the replacement FFT objects against the local layout.
 	for (auto& f : metadata.functions)
 		if (f.id == "check")
 			f.abiSignature = "double()";
-	expect(PortableMirArtifact::write(metadata, payload, bad).wasOk());
+	expect(snex::snob::Artifact::write(metadata, payload, bad).wasOk());
 	result = runtime.load(bad, 1);
 	expect(result.getErrorMessage().contains("changed SNOB function: check"), result.getErrorMessage());
 	if (result.wasOk())

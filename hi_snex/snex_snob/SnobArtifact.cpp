@@ -1,4 +1,3 @@
-#include "PortableMirArtifact.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -33,12 +32,12 @@
 
 namespace snex
 {
-namespace mir_runtime
+namespace snob
 {
 using namespace juce;
 using namespace hise;
 
-struct PortableMirArtifact::Helpers
+struct Artifact::Helpers
 {
 	// Generated offline by tools/snex_compiler/train_snob_dictionary.py from public fixtures.
 	static constexpr uint8_t dictionary[] = {
@@ -281,7 +280,7 @@ struct PortableMirArtifact::Helpers
 		return true;
 	}
 
-	static Result encodeMetadata(const PortableMirArtifact::Metadata& m, MemoryBlock& encoded)
+	static Result encodeMetadata(const Artifact::Metadata& m, MemoryBlock& encoded)
 	{
 		if (!validHash(m.sourceHash) || m.numChannels == 0)
 			return Result::fail("Invalid source hash, or channel capacity");
@@ -328,13 +327,13 @@ struct PortableMirArtifact::Helpers
 				return Result::fail("Invalid callback metadata");
 		}
 
-		if (out.getDataSize() > PortableMirArtifact::maxMetadataBytes)
+		if (out.getDataSize() > Artifact::maxMetadataBytes)
 			return Result::fail("Artifact metadata exceeds its size limit");
 		encoded = out.getMemoryBlock();
 		return Result::ok();
 	}
 
-	static bool decodeMetadata(const void* data_, size_t size_, PortableMirArtifact::Metadata& m)
+	static bool decodeMetadata(const void* data_, size_t size_, Artifact::Metadata& m)
 	{
 		MemoryInputStream mis(data_, size_, false);
 		
@@ -384,7 +383,7 @@ struct PortableMirArtifact::Helpers
 
 		for (uint16_t i = 0; i < count; ++i)
 		{
-			PortableMirArtifact::ExportedFunction f;
+			Artifact::ExportedFunction f;
 			if (!r.readString(f.id) || !r.readString(f.abiSignature))
 				return false;
 			m.functions.push_back(std::move(f));
@@ -394,7 +393,7 @@ struct PortableMirArtifact::Helpers
 			return false;
 		for (uint16_t i = 0; i < count; ++i)
 		{
-			PortableMirArtifact::CallbackRequirement callback;
+			Artifact::CallbackRequirement callback;
 			uint8_t debug = 0;
 			if (!r.read(&debug, 1) || debug > 1)
 				return false;
@@ -444,7 +443,7 @@ struct PortableMirArtifact::Helpers
 	};
 };
 
-Result PortableMirArtifact::readStream(InputStream& stream, MemoryBlock& artifact)
+Result Artifact::readStream(InputStream& stream, MemoryBlock& artifact)
 {
 	const auto length = stream.getTotalLength();
 	const auto position = stream.getPosition();
@@ -473,12 +472,12 @@ Result PortableMirArtifact::readStream(InputStream& stream, MemoryBlock& artifac
 	return Result::ok();
 }
 
-String PortableMirArtifact::hashSource(const String& source)
+String Artifact::hashSource(const String& source)
 {
 	return SHA256(source.toRawUTF8(), source.getNumBytesAsUTF8()).toHexString();
 }
 
-Result PortableMirArtifact::write(const Metadata& metadata, const MemoryBlock& payload, MemoryBlock& output)
+Result Artifact::write(const Metadata& metadata, const MemoryBlock& payload, MemoryBlock& output)
 {
 	if (metadata.formatVersion != FormatVersion)
 		return Result::fail("Unsupported SNOB version");
@@ -518,17 +517,17 @@ Result PortableMirArtifact::write(const Metadata& metadata, const MemoryBlock& p
 	return Result::ok();
 }
 
-Result PortableMirArtifact::read(const MemoryBlock& input, Metadata& metadata, MemoryBlock& payload)
+Result Artifact::read(const MemoryBlock& input, Metadata& metadata, MemoryBlock& payload)
 {
 	return readInternal(input, metadata, &payload);
 }
 
-Result PortableMirArtifact::readMetadata(const MemoryBlock& input, Metadata& metadata)
+Result Artifact::readMetadata(const MemoryBlock& input, Metadata& metadata)
 {
 	return readInternal(input, metadata, nullptr);
 }
 
-Result PortableMirArtifact::readInternal(const MemoryBlock& input, Metadata& metadata, MemoryBlock* payload)
+Result Artifact::readInternal(const MemoryBlock& input, Metadata& metadata, MemoryBlock* payload)
 {
 	MemoryInputStream stream(input, false);
 	Helpers::Header header;
@@ -571,7 +570,7 @@ Result PortableMirArtifact::readInternal(const MemoryBlock& input, Metadata& met
 	return Result::ok();
 }
 
-var PortableMirArtifact::getPreprocessors(InputStream& input)
+var Artifact::getPreprocessors(InputStream& input)
 {
 	Helpers::Header header;
 	if (header.read(input).failed())
@@ -579,13 +578,13 @@ var PortableMirArtifact::getPreprocessors(InputStream& input)
 	return Helpers::readDefinitions(input, header.metadataSize);
 }
 
-var PortableMirArtifact::getPreprocessors(const MemoryBlock& input)
+var Artifact::getPreprocessors(const MemoryBlock& input)
 {
 	MemoryInputStream stream(input, false);
 	return getPreprocessors(stream);
 }
 
-bool PortableMirArtifact::matchesPreprocessor(InputStream& input, const Identifier& id, const var& value)
+bool Artifact::matchesPreprocessor(InputStream& input, const Identifier& id, const var& value)
 {
 	if (!(value.isInt() || value.isInt64() || value.isDouble()))
 		return false;
@@ -593,13 +592,13 @@ bool PortableMirArtifact::matchesPreprocessor(InputStream& input, const Identifi
 	return definitions.hasProperty(id) && definitions[id] == value;
 }
 
-bool PortableMirArtifact::matchesPreprocessor(const MemoryBlock& input, const Identifier& id, const var& value)
+bool Artifact::matchesPreprocessor(const MemoryBlock& input, const Identifier& id, const var& value)
 {
 	MemoryInputStream stream(input, false);
 	return matchesPreprocessor(stream, id, value);
 }
 
-var PortableMirArtifact::Metadata::toJSON() const
+var Artifact::Metadata::toJSON() const
 {
 	auto auto2var = [](const auto& x) -> var
 		{
@@ -641,7 +640,7 @@ var PortableMirArtifact::Metadata::toJSON() const
 	return var(obj.get());
 }
 
-var PortableMirArtifact::CallbackRequirement::toJSON() const
+var Artifact::CallbackRequirement::toJSON() const
 {
 	DynamicObject::Ptr obj = new DynamicObject();
 	obj->setProperty("id", id);
@@ -649,7 +648,7 @@ var PortableMirArtifact::CallbackRequirement::toJSON() const
 	return var(obj.get());
 }
 
-var PortableMirArtifact::ExportedFunction::toJSON() const
+var Artifact::ExportedFunction::toJSON() const
 {
 	DynamicObject::Ptr obj = new DynamicObject();
 	obj->setProperty("id", id);
@@ -657,5 +656,5 @@ var PortableMirArtifact::ExportedFunction::toJSON() const
 	return var(obj.get());
 }
 
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

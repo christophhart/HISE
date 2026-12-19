@@ -34,13 +34,13 @@
 
 namespace snex
 {
-namespace mir_runtime
+namespace snob
 {
 using namespace juce;
 using namespace hise;
 
 /** Describes MIR register types and the native invocation ABI of resolved SNEX functions. */
-struct PortableMirSignatureHelpers
+struct SignatureHelpers
 {
 	/** Returns a MIR register type name, not a C++ argument type. */
 	static String getMirTypeName(MIR_type_t type)
@@ -144,5 +144,5 @@ struct PortableMirSignatureHelpers
 		return result + ")";
 	}
 };
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

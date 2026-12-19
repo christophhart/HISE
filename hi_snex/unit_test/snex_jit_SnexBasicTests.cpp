@@ -208,7 +208,7 @@ void SnexBasicTests::testJitExpression()
 
 			check(e);
 #if HISE_INCLUDE_SNOB
-			using SE = mir_runtime::PortableMirExpression;
+			using SE = snex::snob::Expression;
 			auto [ok, snob] = SE::exportSnob(expression, valueType);
 			expect(ok.wasOk(), ok.getErrorMessage());
 			if (ok.wasOk())

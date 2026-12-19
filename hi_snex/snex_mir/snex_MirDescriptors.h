@@ -125,7 +125,7 @@ struct LoweringFunction
 	StringArray complexArgumentTypes;
 	String plainSignature;
 	String nativeLabel;
-	// Local root binding diagnostic, not part of the function signature or portable ABI.
+	// Local root binding diagnostic, not part of the function signature or SNOB ABI.
 	String unsafeCallPath;
 	ValueTree layout;
 };
@@ -193,12 +193,12 @@ struct LoweringInput
 	LoweringSymbol getSymbol(const String& key) const;
 	/** Returns true if the signature is listed as a function supplied outside this program.
 	    This also returns true for entries whose receiver pointer is null. It does not
-	    establish whether the function is registered for portable loading.
+	    establish whether the function is available when loading a SNOB.
 	*/
 	bool isExternalFunction(const String& signature) const;
 	/** Returns the borrowed receiver object for an external function, if one is present.
 	    Returns nullptr for a missing entry or an entry without a receiver. The object is
-	    not owned by this description, and its address cannot be saved as a portable binding.
+	    not owned by this description, and its address cannot be stored in a SNOB.
 	*/
 	void* getExternalObject(const String& signature) const;
 

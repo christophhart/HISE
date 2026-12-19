@@ -43,7 +43,7 @@ class Compiler;
 
 namespace snex
 {
-namespace mir_runtime
+namespace snob
 {
 using namespace juce;
 using namespace hise;
@@ -51,7 +51,7 @@ using namespace hise;
 /** Packages self-contained SNEX source and its public interface for local MIR compilation.
     Authoring requires the full compiler; consumers do not need the original source or sidecars.
 */
-struct PortableMirExporter
+struct Exporter
 {
 	/** Creates a complete .snob file in memory from a successfully compiled SNEX program.
 
@@ -75,5 +75,5 @@ struct PortableMirExporter
 	                    const String& preparedCode = {}, const StringArray& runtimeIds = {});
 };
 
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

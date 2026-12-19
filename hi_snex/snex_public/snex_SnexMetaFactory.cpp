@@ -93,7 +93,7 @@ struct MultiBackendFactory::ErrorReporter
 	}
 };
 
-struct MultiBackendFactory::PortableMirCreator
+struct MultiBackendFactory::SnobCreator
 {
 	static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd)
 	{
@@ -101,13 +101,13 @@ struct MultiBackendFactory::PortableMirCreator
 		File f(cd.getUri());
 
 		if (f.getFileExtension() == ".snex" || f.getFileExtension() == ".h")
-			return new mir_runtime::PortableMirSnexObject(cd);
+			return new snex::snob::CallableObject(cd);
 
 		if (f.getFileExtension() == ".snob")
 		{
 			MemoryBlock mb;
 			if (f.loadFileAsData(mb) && mb.getSize() > 0)
-				return new mir_runtime::PortableMirSnexObject(cd, mb);
+				return new snex::snob::CallableObject(cd, mb);
 		}
 
 #endif
@@ -127,7 +127,7 @@ void MultiBackendFactory::registerTypes()
 
 #if HISE_INCLUDE_SNOB
 	if (getFactoryId() == Identifier("snob"))
-		registerType<PortableMirCreator>();
+		registerType<SnobCreator>();
 #endif
 
 	registerType<ErrorReporter>();

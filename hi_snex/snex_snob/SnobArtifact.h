@@ -34,7 +34,7 @@
 
 namespace snex
 {
-namespace mir_runtime
+namespace snob
 {
 using namespace juce;
 using namespace hise;
@@ -45,7 +45,7 @@ using namespace hise;
     a compressed program description. This class handles the file format, size limits
     and integrity checksum. It does not interpret or execute the program itself.
 */
-struct PortableMirArtifact
+struct Artifact
 {
 	// Bump this when the SNOB header or metadata layout changes. Native calling
 	// convention changes require a separate abiVersion bump.
@@ -54,7 +54,7 @@ struct PortableMirArtifact
 	static constexpr uint32_t LibraryVersion = 1;
 
 	/** Describes a generated function and, where available, its native invocation ABI.
-	    id is the source-level name used by PortableMirRuntime::findFunction(); overloaded
+	    id is the source-level name used by Runtime::findFunction(); overloaded
 	    root functions require lookup by id and abiSignature. mirSignature records MIR register
 	    types for internal validation. abiSignature describes the actual native call shape,
 	    including typed pointers; it is empty for generated helpers and unsupported ABIs.
@@ -107,7 +107,7 @@ struct PortableMirArtifact
 
 	    output is replaced only on success. A checksum detects damaged files; it does not
 	    establish who created a file or make its program safe to execute.
-	    @see read, PortableMirExporter::write
+	    @see read, Exporter::write
 	*/
 	static Result write(const Metadata& metadata, const MemoryBlock& payload, MemoryBlock& output);
 
@@ -118,7 +118,7 @@ struct PortableMirArtifact
 
 	    payload must still be decoded and checked before use. This method does not parse
 	    the program description, look up native functions or execute code.
-	    @see PortableMirRuntime::load
+	    @see Runtime::load
 	*/
 	static Result read(const MemoryBlock& input, Metadata& metadata, MemoryBlock& payload);
 	/** Verify the container and metadata without decompressing or compiling the program. */
@@ -157,5 +157,5 @@ private:
 	struct Helpers;
 };
 
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

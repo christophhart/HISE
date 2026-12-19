@@ -666,7 +666,7 @@ int CommandLineRunner::compile()
 	logMessage("Loaded " + String(metadata->getCallables().size()) + " internal runtime callables");
 
 	String astText, mirText;
-	if (auto* object = dynamic_cast<mir_runtime::PortableMirSnexObject*>(c->selectedBackend.get()))
+	if (auto* object = dynamic_cast<snex::snob::CallableObject*>(c->selectedBackend.get()))
 		object->setDumpTargets(hasOption(Options::DumpAst) ? &astText : nullptr,
 		                       hasOption(Options::DumpMir) ? &mirText : nullptr);
 
@@ -676,7 +676,7 @@ int CommandLineRunner::compile()
 		return 1;
 	}
 
-	if (auto snobObject = dynamic_cast<mir_runtime::PortableMirSnexObject*>(c->selectedBackend.get()))
+	if (auto snobObject = dynamic_cast<snex::snob::CallableObject*>(c->selectedBackend.get()))
 	{
 		auto data = snobObject->getSnobData();
 		if (!outputFile.replaceWithData(data.getData(), data.getSize()))
@@ -1080,8 +1080,8 @@ int CommandLineRunner::validateInternal(const File& f)
 
 	if (f.loadFileAsData(mb))
 	{
-		mir_runtime::PortableMirArtifact::Metadata metadata;
-		auto ok = mir_runtime::PortableMirRuntime::validate(mb, getChannelCount(), &metadata);
+		snex::snob::Artifact::Metadata metadata;
+		auto ok = snex::snob::Runtime::validate(mb, getChannelCount(), &metadata);
 
 		if (!ok.wasOk())
 		{

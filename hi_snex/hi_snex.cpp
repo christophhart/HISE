@@ -212,12 +212,12 @@ using String = juce::String;
 #else
 #include "../hi_zstd/zstd/zstd.h"
 #endif
-#include "snex_mir_runtime/PortableMirArtifact.cpp"
-#include "snex_mir_runtime/PortableMirRuntime.cpp"
-#include "snex_mir_runtime/PortableMirSnexObject.cpp"
+#include "snex_snob/SnobArtifact.cpp"
+#include "snex_snob/SnobRuntime.cpp"
+#include "snex_snob/SnobCallableObject.cpp"
 
 #if HI_RUN_UNIT_TESTS && !HISE_HEADLESS_SNEX_COMPILER
-#include "snex_mir_runtime/PortableMirArtifactTests.cpp"
+#include "snex_snob/SnobArtifactTests.cpp"
 #endif
 #endif
 
@@ -238,8 +238,8 @@ SnexUnitTestRunner::SnexUnitTestRunner(const StringArray& optimizations)
 	allTests.add(new SnexFFTTest());
 
 #if HISE_INCLUDE_SNOB
-	allTests.add(new mir_runtime::PortableMirArtifactTests());
-	registerPortableTests(allTests);
+	allTests.add(new snex::snob::ArtifactTests());
+	registerSnobTests(allTests);
 #endif
 
 	for (auto t: allTests)

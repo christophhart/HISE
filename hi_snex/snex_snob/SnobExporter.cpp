@@ -32,12 +32,12 @@
 
 namespace snex
 {
-namespace mir_runtime
+namespace snob
 {
 using namespace juce;
 using namespace hise;
 
-Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject& object, const String& source,
+Result Exporter::write(jit::Compiler& compiler, const jit::JitObject& object, const String& source,
                                   const StringArray& optimizations, const StringArray& includedLibraries,
                                   int numChannels, MemoryBlock& artifact,
                                   const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables,
@@ -45,10 +45,10 @@ Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject&
                                   const std::vector<scriptnode::parameter::pod>& parameters,
                                   const String& preparedCode, const StringArray& runtimeIds)
 {
-	PortableMirArtifact::Metadata metadata;
-	if (auto r = PortableMirRuntime::describeSource(object, metadata, nullptr); r.failed())
+	Artifact::Metadata metadata;
+	if (auto r = Runtime::describeSource(object, metadata, nullptr); r.failed())
 		return r;
-	metadata.sourceHash = PortableMirArtifact::hashSource(source);
+	metadata.sourceHash = Artifact::hashSource(source);
 	metadata.optimizations = optimizations;
 	metadata.includedLibraries = includedLibraries;
 	metadata.runtimePreprocessors = runtimeIds;
@@ -98,8 +98,8 @@ Result PortableMirExporter::write(jit::Compiler& compiler, const jit::JitObject&
 	jit::Preprocessor obfuscator(code);
 	if (auto r = obfuscator.obfuscateVariables(compiler.getNamespaceHandler(), cleaned); r.failed())
 		return r;
-	return PortableMirArtifact::write(metadata, MemoryBlock(cleaned.toRawUTF8(), cleaned.getNumBytesAsUTF8()), artifact);
+	return Artifact::write(metadata, MemoryBlock(cleaned.toRawUTF8(), cleaned.getNumBytesAsUTF8()), artifact);
 }
 
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

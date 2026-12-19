@@ -144,7 +144,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 		runtimeCallables = pp.getUsedRuntimeMethods();
 	}
 
-	// The scope borrows these classes during compilation and portable export.
+	// The scope borrows these classes during compilation and SNOB export.
 	auto callableClasses = gs.addRuntimeCallables(runtimeCallables);
 	Compiler c(gs);
 	c.setUriErrorLogger(this, getBaseLocation());
@@ -178,7 +178,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	MemoryBlock output;
 
 	UriErrorLogger::SimpleProfiler exportTimer("SNOB export");
-	auto ok = snex::mir_runtime::PortableMirExporter::write(c, obj, source, cd.optimizations,
+	auto ok = snex::snob::Exporter::write(c, obj, source, cd.optimizations,
 	                                                       libraryList, s.numChannels, output, runtimeCallables,
 	                                                       cd.preprocessors, cd.parameters,
 	                                                       prepared.code, prepared.runtimeIds);

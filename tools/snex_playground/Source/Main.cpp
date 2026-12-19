@@ -152,7 +152,7 @@ public:
         }
 
         MemoryBlock artifact;
-        auto result = snex::mir_runtime::PortableMirExporter::write(compiler, object, source,
+        auto result = snex::snob::Exporter::write(compiler, object, source,
             scope.getOptimizationPassList(), libraryIds, channels, artifact);
         if (result.failed())
         {
@@ -194,15 +194,15 @@ public:
             return;
         }
 
-        if (auto io = snex::mir_runtime::PortableMirArtifact::readStream(stream, artifact); io.failed())
+        if (auto io = snex::snob::Artifact::readStream(stream, artifact); io.failed())
         {
             setApplicationReturnValue(1);
             throwErrorAndQuit(io.getErrorMessage());
             return;
         }
-        snex::mir_runtime::PortableMirArtifact::Metadata header;
+        snex::snob::Artifact::Metadata header;
         MemoryBlock binary;
-        auto result = snex::mir_runtime::PortableMirArtifact::read(artifact, header, binary);
+        auto result = snex::snob::Artifact::read(artifact, header, binary);
         if (result.failed())
         {
             setApplicationReturnValue(1);
@@ -218,7 +218,7 @@ public:
             if (t.startsWith("--source:"))
             {
                 auto source = resolveCliFile(t.fromFirstOccurrenceOf("source:", false, false).trim(), true);
-                if (!source.existsAsFile() || snex::mir_runtime::PortableMirArtifact::hashSource(
+                if (!source.existsAsFile() || snex::snob::Artifact::hashSource(
                     source.loadFileAsString()) != header.sourceHash)
                 {
                     setApplicationReturnValue(1);
@@ -228,7 +228,7 @@ public:
             }
         }
 
-        snex::mir_runtime::PortableMirRuntime runtime;
+        snex::snob::Runtime runtime;
         result = runtime.load(artifact, channels);
         if (result.failed())
         {
@@ -321,21 +321,21 @@ public:
 
 #if HISE_INCLUDE_SNOB
         // Preserve argument boundaries, quoted paths, hyphens, and negative numeric values.
-        const auto portableTokens = getCommandLineParameterArray();
-        if (portableTokens[0] == "--compile" || portableTokens[0] == "--dump-mir")
+        const auto snobTokens = getCommandLineParameterArray();
+        if (snobTokens[0] == "--compile" || snobTokens[0] == "--dump-mir")
         {
-            compileBinary(portableTokens);
+            compileBinary(snobTokens);
             return;
         }
-        if (portableTokens[0] == "--run")
+        if (snobTokens[0] == "--run")
         {
-            for (auto t : portableTokens)
+            for (auto t : snobTokens)
                 if (t.startsWith("--file:"))
                 {
                     auto name = t.fromFirstOccurrenceOf("file:", false, false).trim();
                     if (name.endsWithIgnoreCase(".snob"))
                     {
-                        runBinary(portableTokens, name);
+                        runBinary(snobTokens, name);
                         return;
                     }
                 }
@@ -786,7 +786,7 @@ public:
                 {
                     if (test->getName() == testName ||
                         (testId == "parser" && test->getName() == "SNEX diagnostic definition scan") ||
-                        (testId == "integration" && test->getName() == "Production portable SNEX parity"))
+                        (testId == "integration" && test->getName() == "SNOB parity"))
                         selected.add(test);
                 }
 

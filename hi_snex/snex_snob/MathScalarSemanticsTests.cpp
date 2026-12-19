@@ -32,7 +32,7 @@
 
 namespace snex
 {
-namespace mir_runtime
+namespace snob
 {
 using namespace juce;
 using namespace hise;
@@ -40,7 +40,7 @@ using namespace hise;
 class MathScalarSemanticsTests : public jit::FilterableUnitTest
 {
 public:
-	MathScalarSemanticsTests() : FilterableUnitTest("scalar_math_semantics", "snex_portable") {}
+	MathScalarSemanticsTests() : FilterableUnitTest("scalar_math_semantics", "snex_snob") {}
 
 	void runTest() override
 	{
@@ -244,5 +244,5 @@ private:
 	}
 };
 
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

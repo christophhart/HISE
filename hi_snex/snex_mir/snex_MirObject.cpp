@@ -77,7 +77,7 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 
 	~MirFunctionCollection();
 
-	bool portabilityAudited = false;
+	bool hasTypedProvenance = false;
 
 	void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc,
 	                                   CallbackSafety* safety = nullptr) override;
@@ -452,8 +452,8 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
 		currentFunctionClass = n;
 	}
 	
-	const bool previousModulesAudited = getFunctionClass()->modules.isEmpty()
-		|| getFunctionClass()->portabilityAudited;
+	const bool previousModulesTyped = getFunctionClass()->modules.isEmpty()
+		|| getFunctionClass()->hasTypedProvenance;
 	UriErrorLogger::SimpleProfiler lowering("MIR lowering");
 	auto input = CompilerLoweringAdapter::createInput(ast, dataLayout, currentFunctions);
 	MirBuilder b(input);
@@ -469,7 +469,7 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
 		for (const auto& entry : b.getRootFunctionIndex().getRootFunctions())
 			getFunctionClass()->rootFunctions.emplace(entry);
         getFunctionClass()->globalData = b.getGlobalData();
-		getFunctionClass()->portabilityAudited = previousModulesAudited;
+		getFunctionClass()->hasTypedProvenance = previousModulesTyped;
         
         return ok;
 	}
@@ -503,7 +503,7 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 		currentFunctionClass = new MirFunctionCollection();
 
 	// Raw MIR text has no typed provenance. Only the AST entry point can certify its lowering.
-	getFunctionClass()->portabilityAudited = false;
+	getFunctionClass()->hasTypedProvenance = false;
 	assembly = code;
 
 	r = Result::ok();

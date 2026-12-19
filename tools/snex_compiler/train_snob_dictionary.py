@@ -19,7 +19,7 @@ from buildandtest import debug_build
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / 'tools/snex_playground/test_files'
-HEADER = ROOT / 'hi_snex/snex_mir_runtime/SnobDictionary.inc'
+HEADER = ROOT / 'hi_snex/snex_snob/SnobDictionary.inc'
 SIZES = (1024, 2048, 4096, 8192)
 
 

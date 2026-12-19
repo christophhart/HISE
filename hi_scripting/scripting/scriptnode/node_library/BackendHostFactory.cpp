@@ -336,7 +336,6 @@ struct ProjectSnobNode final : public scriptnode::SnexCallableObjectNode
 
 Result addProjectSnob(const File& file, std::vector<scriptnode::dll::SnobCollection::Entry>& entries)
 {
-	using namespace snex::mir_runtime;
 	const auto id = file.getFileNameWithoutExtension();
 	if (!Identifier::isValidIdentifier(id))
 		return Result::fail("Invalid project node ID");
@@ -345,12 +344,12 @@ Result addProjectSnob(const File& file, std::vector<scriptnode::dll::SnobCollect
 	FileInputStream stream(file);
 	if (!stream.openedOk())
 		return stream.getStatus();
-	if (auto r = PortableMirArtifact::readStream(stream, bytes); r.failed())
+	if (auto r = snex::snob::Artifact::readStream(stream, bytes); r.failed())
 		return r;
 
-	PortableMirArtifact::Metadata metadata;
+	snex::snob::Artifact::Metadata metadata;
 	MemoryBlock payload;
-	if (auto r = PortableMirArtifact::read(bytes, metadata, payload); r.failed())
+	if (auto r = snex::snob::Artifact::read(bytes, metadata, payload); r.failed())
 		return r;
 
 	if (metadata.numChannels > INT_MAX)
@@ -391,7 +390,7 @@ Result addProjectSnob(const File& file, std::vector<scriptnode::dll::SnobCollect
 		cd.numChannels = channels;
 		cd.polyHandler = &wrapper->voices;
 
-		Object::Ptr object = new PortableMirSnexObject(cd, bytes);
+		Object::Ptr object = new snex::snob::CallableObject(cd, bytes);
 		object->finaliseRuntimeCallables();
 		if (auto r = object->getLastCompileResult(); r.failed())
 			return r;

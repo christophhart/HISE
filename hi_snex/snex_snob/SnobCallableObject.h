@@ -33,17 +33,17 @@
 #pragma once
 
 namespace snex {
-namespace mir_runtime {
+namespace snob {
 using namespace juce;
 using namespace hise;
 
-struct PortableMirSnexObject : public SnexCallableObjectBase
+struct CallableObject : public SnexCallableObjectBase
 {
-	PortableMirSnexObject(const CreateData& cd, const MemoryBlock& mb);
+	CallableObject(const CreateData& cd, const MemoryBlock& mb);
 
 #if !HISE_HEADLESS_SNEX_COMPILER
 	/** Source export waits for the host to register its runtime callables. */
-	explicit PortableMirSnexObject(const CreateData& cd);
+	explicit CallableObject(const CreateData& cd);
 #endif
 
 	void finaliseRuntimeCallables() override;
@@ -57,11 +57,11 @@ struct PortableMirSnexObject : public SnexCallableObjectBase
 
 private:
 
-	PortableMirSnexObject(const CreateData& cd, const MemoryBlock& mb,
-	                      std::pair<Result, PortableMirArtifact::Metadata> parsed);
+	CallableObject(const CreateData& cd, const MemoryBlock& mb,
+	               std::pair<Result, Artifact::Metadata> parsed);
 	MemoryBlock snobData;
-	snex::mir_runtime::PortableMirRuntime instance;
+	Runtime instance;
 };
 
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

@@ -32,19 +32,19 @@
 
 namespace snex
 {
-namespace mir_runtime
+namespace snob
 {
 using namespace juce;
 using namespace hise;
 
-class PortableProductionParityTests : public jit::FilterableUnitTest
+class ParityTests : public jit::FilterableUnitTest
 {
 public:
-	PortableProductionParityTests() : FilterableUnitTest("portable_production_parity", "snex_portable") {}
+	ParityTests() : FilterableUnitTest("snob_parity", "snex_snob") {}
 
 	void runTest() override
 	{
-		/** Setup: Programs using ordinary shared-lowerer features, not a portable subset.
+		/** Setup: SNEX programs exercising local MIR lowering and native bindings.
 		 *  Scenario: Export, destroy the compiler, execute repeatedly in independent runtimes and reload.
 		 *  Expected: Initializers, references, constructors/destructors and state match ordinary MIR.
 		 */
@@ -90,13 +90,13 @@ public:
 				for (auto* library : libraries)
 					includes.add(library->getFactoryId().toString());
 				const auto passes = scope.getOptimizationPassList();
-				auto result = PortableMirExporter::write(compiler, object, source, passes, includes, 2, artifact);
+				auto result = Exporter::write(compiler, object, source, passes, includes, 2, artifact);
 				expect(result.wasOk(), result.getErrorMessage());
 				if (result.failed())
 					continue;
 				// Repeated source exports must be deterministic.
 				MemoryBlock again;
-				result = PortableMirExporter::write(compiler, object, source, passes, includes, 2, again);
+				result = Exporter::write(compiler, object, source, passes, includes, 2, again);
 				expect(result.wasOk(), result.getErrorMessage());
 				expect(again == artifact);
 				for (int input : inputs)
@@ -104,7 +104,7 @@ public:
 			}
 			if (expected.size() != (int)std::size(inputs))
 				continue;
-			PortableMirRuntime first, second;
+			Runtime first, second;
 
 			for (auto* runtime : {&first, &second})
 			{
@@ -161,14 +161,14 @@ public:
 				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
 				if (compiler.getCompileResult().wasOk())
 				{
-					auto result = PortableMirExporter::write(compiler, object, source,
+					auto result = Exporter::write(compiler, object, source,
 					                                         scope.getOptimizationPassList(), {}, 2, artifact, callables);
 					expect(result.wasOk(), result.getErrorMessage());
 				}
 			}
 			if (artifact.getSize() != 0)
 			{
-				PortableMirRuntime first, second;
+				Runtime first, second;
 				expect(first.load(artifact, 2).failed());
 				auto mismatched = callables;
 				mismatched[0].callback = Callable();
@@ -230,12 +230,12 @@ public:
 			if (compiler.getCompileResult().wasOk())
 			{
 				MemoryBlock artifact;
-				auto result = PortableMirExporter::write(compiler, object, source,
+				auto result = Exporter::write(compiler, object, source,
 				                                         scope.getOptimizationPassList(), {}, 2, artifact, callables);
 				expect(result.wasOk(), result.getErrorMessage());
 				if (result.wasOk())
 				{
-					PortableMirRuntime runtime;
+					Runtime runtime;
 					result = runtime.load(artifact, 2, callables);
 					expect(result.wasOk(), result.getErrorMessage());
 				}
@@ -263,12 +263,12 @@ public:
 			if (compiler.getCompileResult().wasOk())
 			{
 				MemoryBlock artifact;
-				auto result = PortableMirExporter::write(compiler, object, source,
+				auto result = Exporter::write(compiler, object, source,
 				                                         scope.getOptimizationPassList(), {}, 2, artifact);
 				expect(result.wasOk(), result.getErrorMessage());
 				if (result.wasOk())
 				{
-					PortableMirRuntime runtime;
+					Runtime runtime;
 					result = runtime.load(artifact, 2);
 					expect(result.wasOk(), result.getErrorMessage());
 					if (result.wasOk())
@@ -359,7 +359,7 @@ public:
 				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
 				if (compiler.getCompileResult().wasOk())
 				{
-					auto result = PortableMirExporter::write(compiler, object, source,
+					auto result = Exporter::write(compiler, object, source,
 					                                         scope.getOptimizationPassList(), {}, 2, artifact, callables);
 					expect(result.wasOk(), result.getErrorMessage());
 				}
@@ -369,7 +369,7 @@ public:
 			auto artifact = exportArtifact(false);
 			if (artifact.getSize() != 0)
 			{
-				PortableMirRuntime enabled, disabled;
+				Runtime enabled, disabled;
 				disabled.setEnableDebugCalls(false);
 				expect(disabled.load(artifact, 2).failed(), "debug callback list is required");
 				auto mismatched = callables;
@@ -393,7 +393,7 @@ public:
 			auto strippedArtifact = exportArtifact(true);
 			if (strippedArtifact.getSize() != 0)
 			{
-				PortableMirRuntime runtime;
+				Runtime runtime;
 				auto result = runtime.load(strippedArtifact, 2);
 				expect(result.wasOk(), result.getErrorMessage());
 				if (auto f = reinterpret_cast<int (*)(int)>(runtime.findFunction("test")))
@@ -422,13 +422,13 @@ public:
 					return labels;
 
 				MemoryBlock artifact;
-				auto result = PortableMirExporter::write(compiler, object, source,
+				auto result = Exporter::write(compiler, object, source,
 				                                         scope.getOptimizationPassList(), {}, 2, artifact);
 				expect(result.wasOk(), result.getErrorMessage());
 				if (result.failed())
 					return labels;
 
-				PortableMirRuntime runtime;
+				Runtime runtime;
 				result = runtime.load(artifact, 2);
 				expect(result.wasOk(), result.getErrorMessage());
 				if (result.wasOk())
@@ -460,5 +460,5 @@ public:
 		}
 	}
 };
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

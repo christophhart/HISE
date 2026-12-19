@@ -67,7 +67,7 @@ private:
 	struct SessionCreator;
 	struct JitCreator;
 	struct InterpreterCreator;
-	struct PortableMirCreator;
+	struct SnobCreator;
 	struct ErrorReporter;
 };
 

@@ -32,15 +32,15 @@
 
 namespace snex
 {
-namespace mir_runtime
+namespace snob
 {
 using namespace juce;
 using namespace hise;
 
-class PortableMirArtifactTests : public jit::FilterableUnitTest
+class ArtifactTests : public jit::FilterableUnitTest
 {
 public:
-	PortableMirArtifactTests() : FilterableUnitTest("portable_mir_artifact", "snex_portable") {}
+	ArtifactTests() : FilterableUnitTest("snob_artifact", "snex_snob") {}
 
 	void runTest() override
 	{
@@ -48,40 +48,40 @@ public:
 		 *  Scenario: Round trip and mutate the encoded artifact.
 		 *  Expected: Exact metadata and payload survive; corrupt, oversized, and truncated files fail.
 		 */
-		PortableMirArtifact::Metadata m;
+		Artifact::Metadata m;
 		MemoryBlock raw, encoded;
 		auto makeFixture = [&]()
 		{
 			m = {};
 			encoded.reset();
 			const String source = "int test(int x) { return x; }";
-			m.sourceHash = PortableMirArtifact::hashSource(source);
+			m.sourceHash = Artifact::hashSource(source);
 			m.optimizations = {"ConstantFolding", "NoDebugCalls"};
 			m.includedLibraries = {"math", "core"};
 			m.functions.push_back({"test", "i64(i64)", "int(int)", "test_ii"});
 			m.numChannels = 2;
 			raw = MemoryBlock(source.toRawUTF8(), source.getNumBytesAsUTF8());
-			return PortableMirArtifact::write(m, raw, encoded);
+			return Artifact::write(m, raw, encoded);
 		};
 
 		if (shouldRunTest("SNOB header and zstd round trip"))
 		{
-		expectEquals(PortableMirArtifact::hashSource("abc"),
+		expectEquals(Artifact::hashSource("abc"),
 		             String("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
 		auto result = makeFixture();
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
 
-		PortableMirArtifact::Metadata decoded;
+		Artifact::Metadata decoded;
 		MemoryBlock restored;
-		auto read = PortableMirArtifact::read(encoded, decoded, restored);
+		auto read = Artifact::read(encoded, decoded, restored);
 
 		expect(read.wasOk(), read.getErrorMessage());
 		if (read.failed())
 			return;
 		expect(restored == raw);
-		expectEquals((int)decoded.formatVersion, (int)PortableMirArtifact::FormatVersion);
+		expectEquals((int)decoded.formatVersion, (int)Artifact::FormatVersion);
 		expectEquals(decoded.sourceHash, m.sourceHash);
 		expectEquals<int64>(decoded.numChannels, 2);
 		expectEquals(decoded.optimizations.joinIntoString(","), m.optimizations.joinIntoString(","));
@@ -114,10 +114,10 @@ public:
 			p.inverted = true;
 			p.textConverter = scriptnode::parameter::pod::Decibel;
 			m.parameters.push_back(p);
-			expect(PortableMirArtifact::write(m, raw, encoded).wasOk());
-			PortableMirArtifact::Metadata decoded;
+			expect(Artifact::write(m, raw, encoded).wasOk());
+			Artifact::Metadata decoded;
 			MemoryBlock payload;
-			expect(PortableMirArtifact::read(encoded, decoded, payload).wasOk());
+			expect(Artifact::read(encoded, decoded, payload).wasOk());
 			expectEquals((int)decoded.parameters.size(), 1);
 			if (decoded.parameters.empty())
 				return;
@@ -132,7 +132,7 @@ public:
 			expect(restored.textConverter == p.textConverter);
 			p.index = 1;
 			m.parameters.push_back(p);
-			expect(PortableMirArtifact::write(m, raw, encoded).failed());
+			expect(Artifact::write(m, raw, encoded).failed());
 		}
 
 		/** Setup: A finite stream and streams reporting stale, unknown, or oversized lengths.
@@ -148,7 +148,7 @@ public:
 		MemoryInputStream input(encoded, false);
 		MemoryBlock snapshot;
 
-		expect(PortableMirArtifact::readStream(input, snapshot).wasOk());
+		expect(Artifact::readStream(input, snapshot).wasOk());
 		expect(snapshot == encoded);
 
 		struct ReportedLengthStream : MemoryInputStream
@@ -168,14 +168,14 @@ public:
 
 		ReportedLengthStream growing(encoded, (int64)encoded.getSize() - 1);
 
-		expect(PortableMirArtifact::readStream(growing, snapshot).failed());
+		expect(Artifact::readStream(growing, snapshot).failed());
 		expect(snapshot == encoded);
 		ReportedLengthStream oversized(
-		    encoded, (int64)(53 + PortableMirArtifact::maxMetadataBytes + PortableMirArtifact::maxCompressedBytes));
-		expect(PortableMirArtifact::readStream(oversized, snapshot).failed());
+		    encoded, (int64)(53 + Artifact::maxMetadataBytes + Artifact::maxCompressedBytes));
+		expect(Artifact::readStream(oversized, snapshot).failed());
 		ReportedLengthStream unknown(encoded, -1);
 
-		expect(PortableMirArtifact::readStream(unknown, snapshot).failed());
+		expect(Artifact::readStream(unknown, snapshot).failed());
 		expect(snapshot == encoded);
 		}
 
@@ -185,44 +185,44 @@ public:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		PortableMirArtifact::Metadata decoded;
+		Artifact::Metadata decoded;
 		MemoryBlock restored;
-		result = PortableMirArtifact::read(encoded, decoded, restored);
+		result = Artifact::read(encoded, decoded, restored);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
 		MemoryBlock oldFormat(encoded);
 
 		static_cast<uint8*>(oldFormat.getData())[4] = 7; // retired lowered AST format
-		expect(PortableMirArtifact::read(oldFormat, decoded, restored).failed());
+		expect(Artifact::read(oldFormat, decoded, restored).failed());
 		auto unsupported = m;
 		unsupported.formatVersion = 7;
 		MemoryBlock rejected;
-		expect(PortableMirArtifact::write(unsupported, raw, rejected).failed());
+		expect(Artifact::write(unsupported, raw, rejected).failed());
 		MemoryBlock truncated(encoded.getData(), encoded.getSize() - 1);
 
-		expect(PortableMirArtifact::read(truncated, decoded, restored).failed());
+		expect(Artifact::read(truncated, decoded, restored).failed());
 		expect(restored == raw, "A failed read must not replace the previous source bytes");
 
 		MemoryBlock damaged(encoded);
 
 		static_cast<uint8*>(damaged.getData())[damaged.getSize() - 1] ^= 0x01;
-		expect(PortableMirArtifact::read(damaged, decoded, restored).failed());
+		expect(Artifact::read(damaged, decoded, restored).failed());
 
 		damaged = encoded;
 		static_cast<uint8*>(damaged.getData())[8] = 0xff; // metadata length
-		expect(PortableMirArtifact::read(damaged, decoded, restored).failed());
+		expect(Artifact::read(damaged, decoded, restored).failed());
 
 		damaged = encoded;
 		static_cast<uint8*>(damaged.getData())[16] = 0xff; // uncompressed size
-		expect(PortableMirArtifact::read(damaged, decoded, restored).failed());
+		expect(Artifact::read(damaged, decoded, restored).failed());
 
 		damaged = encoded;
 		static_cast<uint8*>(damaged.getData())[4] = 3; // unsupported artifact version
-		expect(PortableMirArtifact::read(damaged, decoded, restored).failed());
+		expect(Artifact::read(damaged, decoded, restored).failed());
 		}
 	}
 };
 
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

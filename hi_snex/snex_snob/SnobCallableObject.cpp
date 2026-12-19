@@ -1,4 +1,3 @@
-#include "PortableMirSnexObject.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -32,12 +31,12 @@
 */
 
 namespace snex {
-namespace mir_runtime {
+namespace snob {
 
 using namespace juce;
 using namespace hise;
 
-struct PortableMirFunctionCall
+struct FunctionCall
 {
 	typedef var(*CallPtr)(void*, const var::NativeFunctionArgs& args);
 
@@ -102,9 +101,9 @@ private:
 		if (numArgs == 0)
 		{
 			if constexpr (sizeof...(Ts) == 0)
-				return &PortableMirFunctionCall::callT0<RT>;
+				return &FunctionCall::callT0<RT>;
 			else
-				return &PortableMirFunctionCall::callT<RT, Ts...>;
+				return &FunctionCall::callT<RT, Ts...>;
 		}
 
 		if constexpr (sizeof...(Ts) < Callable::NumMaxArguments)
@@ -159,12 +158,12 @@ public:
 	}
 };
 
-PortableMirSnexObject::PortableMirSnexObject(const CreateData& cd_, const MemoryBlock& mb) :
-	PortableMirSnexObject(cd_, mb, PortableMirRuntime::parseMetadata(mb, cd_.numChannels))
+CallableObject::CallableObject(const CreateData& cd_, const MemoryBlock& mb) :
+	CallableObject(cd_, mb, Runtime::parseMetadata(mb, cd_.numChannels))
 {}
 
-PortableMirSnexObject::PortableMirSnexObject(const CreateData& cd_, const MemoryBlock& mb,
-                                           std::pair<Result, PortableMirArtifact::Metadata> parsed) :
+CallableObject::CallableObject(const CreateData& cd_, const MemoryBlock& mb,
+                                           std::pair<Result, Artifact::Metadata> parsed) :
 	SnexCallableObjectBase(cd_.withParameters(parsed.second.parameters)),
 	snobData(mb)
 {
@@ -172,13 +171,13 @@ PortableMirSnexObject::PortableMirSnexObject(const CreateData& cd_, const Memory
 }
 
 #if !HISE_HEADLESS_SNEX_COMPILER
-PortableMirSnexObject::PortableMirSnexObject(const CreateData& cd_) : SnexCallableObjectBase(cd_)
+CallableObject::CallableObject(const CreateData& cd_) : SnexCallableObjectBase(cd_)
 {
 	lastCompileResult = Result::ok();
 }
 #endif
 
-void PortableMirSnexObject::finaliseRuntimeCallables()
+void CallableObject::finaliseRuntimeCallables()
 {
 	if (!lastCompileResult.wasOk())
 		return;
@@ -225,7 +224,7 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 			cb.fillSignature(sig);
 			auto ptr = instance.findFunction(m.id, m.abiSignature);
 			jassert(ptr != nullptr);
-			PortableMirFunctionCall::fillCallable(cb, ptr);
+			FunctionCall::fillCallable(cb, ptr);
 			functionMap.push_back({ m.id, cb });
 		}
 	}
@@ -234,7 +233,7 @@ void PortableMirSnexObject::finaliseRuntimeCallables()
 		lastCompileResult = initialiseScriptnodeFunctions();
 }
 
-Result PortableMirSnexObject::initialiseScriptnodeFunctions()
+Result CallableObject::initialiseScriptnodeFunctions()
 {
 	if (lastCompileResult.wasOk())
 	{
@@ -245,7 +244,7 @@ Result PortableMirSnexObject::initialiseScriptnodeFunctions()
 
 		FC newCollection;
 
-		using EF = mir_runtime::PortableMirArtifact::ExportedFunction;
+		using EF = Artifact::ExportedFunction;
 
 		auto metadata2cb = [](const EF& f) -> FC::CallbackSlot
 		{
@@ -319,11 +318,11 @@ Result PortableMirSnexObject::initialiseScriptnodeFunctions()
 	return lastCompileResult;
 }
 
-void PortableMirSnexObject::registerCallbacks()
+void CallableObject::registerCallbacks()
 {
 
 }
 
 
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

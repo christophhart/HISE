@@ -119,7 +119,7 @@ def report_test_failure(output):
     print("\n".join(lines[-40:]))
 
 
-def portable_executable(override):
+def playground_executable(override):
     if override:
         return Path(override).expanduser().resolve()
     if sys.platform == "win32":

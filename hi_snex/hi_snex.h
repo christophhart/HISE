@@ -342,7 +342,7 @@ namespace snex
 #include "snex_public/snex_jit_GlobalScope.h"
 #include "snex_mir/snex_MirObject.h"
 #if HISE_INCLUDE_SNOB && !HISE_HEADLESS_SNEX_COMPILER
-#include "snex_mir_runtime/PortableMirExporter.h"
+#include "snex_snob/SnobExporter.h"
 #endif
 #include "snex_core/snex_jit_JitCallableObject.h"
 #include "snex_core/snex_jit_JitCompiledFunctionClass.h"
@@ -423,9 +423,9 @@ namespace snex {
 #endif
 
 #if HISE_INCLUDE_SNOB
-#include "snex_mir_runtime/PortableMirArtifact.h"
-#include "snex_mir_runtime/PortableMirRuntime.h"
-#include "snex_mir_runtime/PortableMirSnexObject.h"
+#include "snex_snob/SnobArtifact.h"
+#include "snex_snob/SnobRuntime.h"
+#include "snex_snob/SnobCallableObject.h"
 #endif
 
 #if HISE_INCLUDE_SNEX
@@ -438,7 +438,7 @@ using SnexExpressionPtr = void*;
 #include "unit_test/snex_jit_FilterableUnitTest.h"
 namespace snex {
 #if HISE_INCLUDE_SNEX && HISE_INCLUDE_SNOB
-void registerPortableTests(OwnedArray<UnitTest>& tests);
+void registerSnobTests(OwnedArray<UnitTest>& tests);
 #endif
 struct SnexUnitTestRunner : public UnitTestRunner
 {

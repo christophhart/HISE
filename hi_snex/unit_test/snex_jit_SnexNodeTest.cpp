@@ -92,7 +92,7 @@ void SnexNodeTests::testSnobParameters()
 		return;
 
 	cd.parameters.clear();
-	SnexCallableObjectBase::Ptr obj = new mir_runtime::PortableMirSnexObject(cd, bytes);
+	SnexCallableObjectBase::Ptr obj = new snex::snob::CallableObject(cd, bytes);
 	obj->finaliseRuntimeCallables();
 	auto loaded = obj->getLastCompileResult();
 	expect(loaded.wasOk(), loaded.getErrorMessage());
@@ -269,7 +269,7 @@ void SnexNodeTests::testOpaqueNodeWrapped()
 	cppgen::SnexCppConverter exporter(nb.makeCreateData(), nb.makeCodeProvider());
 	auto [ok, data] = exporter.createSnob();
 
-	mir_runtime::PortableMirRuntime instance;
+	snex::snob::Runtime instance;
 
 	auto loaded = instance.load(data, 2);
 
@@ -287,7 +287,7 @@ void SnexNodeTests::testOpaqueNodeWrapped()
 		expect(false, "couldn't parse metadata");
 	}
 
-	SnexCallableObjectBase::Ptr snobj = new mir_runtime::PortableMirSnexObject(nb.makeCreateData(), data);
+	SnexCallableObjectBase::Ptr snobj = new snex::snob::CallableObject(nb.makeCreateData(), data);
 
 	snobj->finaliseRuntimeCallables();
 

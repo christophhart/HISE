@@ -60,7 +60,7 @@ public:
 		testAnalysisHelpers();
 		testAnalysisProcessor();
 		testAnalysisFFT();
-		testHeapPortable();
+		testHeapSnob();
 		profileHeapAccess();
 		testMirRuntimeCallback();
 		testMirBlockReturn();
@@ -140,8 +140,8 @@ public:
 	void testAnalysisHelpers();
 	void testAnalysisProcessor();
 	void testAnalysisFFT();
-	/** Compare heap operations across native, interpreter, MIR and reloaded portable objects. */
-	void testHeapPortable();
+	/** Compare heap operations across native, interpreter, MIR and reloaded SNOB objects. */
+	void testHeapSnob();
 	/** Opt-in steady-state owner versus borrowed view timing. */
 	void profileHeapAccess();
 	void testMirRuntimeCallback();

@@ -32,7 +32,7 @@
 
 namespace snex
 {
-namespace mir_runtime
+namespace snob
 {
 using namespace juce;
 using namespace hise;
@@ -106,9 +106,9 @@ private:
 		auto object = compiler.compileJitObject(source);
 		auto result = compiler.getCompileResult();
 		MemoryBlock artifact;
-		PortableMirRuntime runtime;
+		Runtime runtime;
 		if (result.wasOk())
-			result = PortableMirExporter::write(compiler, object, source, scope.getOptimizationPassList(), {}, 2, artifact);
+			result = Exporter::write(compiler, object, source, scope.getOptimizationPassList(), {}, 2, artifact);
 		if (result.wasOk())
 			result = runtime.load(artifact, 2);
 		expect(result.wasOk(), result.getErrorMessage());
@@ -176,5 +176,5 @@ private:
 		}
 	}
 };
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

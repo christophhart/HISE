@@ -32,16 +32,16 @@
 
 namespace snex
 {
-namespace mir_runtime
+namespace snob
 {
 using namespace juce;
 using namespace hise;
 
-Result PortableMirRuntime::describeSource(const jit::JitObject& object, PortableMirArtifact::Metadata& metadata,
+Result Runtime::describeSource(const jit::JitObject& object, Artifact::Metadata& metadata,
                                           std::map<String, void*>* addresses)
 {
 	const auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection());
-	if (collection == nullptr || !collection->portabilityAudited)
+	if (collection == nullptr || !collection->hasTypedProvenance)
 		return Result::fail("SNOB requires audited compiler provenance");
 
 	metadata.nodeProperties = collection->nodePropertiesFromAst;
@@ -64,7 +64,7 @@ Result PortableMirRuntime::describeSource(const jit::JitObject& object, Portable
 			if (function.unsafeCallPath.isNotEmpty() && (id == "process" || id == "processFrame" ||
 			    id == "handleHiseEvent" || id == "handleModulation" || id == "reset" || id.startsWith("setParameter")))
 				return Result::fail("SNOB callback " + id + " must be realtime-safe: " + function.unsafeCallPath);
-			using Signatures = PortableMirSignatureHelpers;
+			using Signatures = SignatureHelpers;
 			auto abi = Signatures::getAbiSignature(function);
 			if (abi.isEmpty())
 				continue;
@@ -84,5 +84,5 @@ Result PortableMirRuntime::describeSource(const jit::JitObject& object, Portable
 	return Result::ok();
 }
 
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

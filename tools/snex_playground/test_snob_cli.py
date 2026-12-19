@@ -1,24 +1,24 @@
-"""Portable CLI regressions. Build the playground before running this file."""
+"""SNOB CLI regressions. Build the playground before running this file."""
 
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from buildandtest import portable_executable
+from buildandtest import playground_executable
 
 
-class PortableCliTests(unittest.TestCase):
+class SnobCliTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.executable = portable_executable(None)
+        cls.executable = playground_executable(None)
         if cls.executable is None or not cls.executable.is_file():
             raise unittest.SkipTest("Build the playground first")
 
     def compile_and_run(self, source, arguments, entry=None):
         # Spaces and hyphens exercise JUCE's reconstructed command-line quoting
-        # and the UUID-suffixed temporary filenames used by portable export.
-        with tempfile.TemporaryDirectory(prefix="snex portable-cli-") as directory:
+        # and the UUID-suffixed temporary filenames used by SNOB export.
+        with tempfile.TemporaryDirectory(prefix="snex snob-cli-") as directory:
             root = Path(directory)
             input_file = root / "source with spaces.snex"
             artifact = root / "output with spaces.snob.tmp-0123456789abcdef"
@@ -47,7 +47,7 @@ class PortableCliTests(unittest.TestCase):
             self.assertNotIn("Leaked objects detected", output)
             return output
 
-    def test_dump_index_without_portable_export(self):
+    def test_dump_index_without_snob_export(self):
         with tempfile.TemporaryDirectory(prefix="dump with-spaces-") as directory:
             source = Path(directory) / "index.snex"
             source.write_text("using Element = span<float, 13>; using Buffer = span<Element, 197>; "

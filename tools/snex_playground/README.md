@@ -23,7 +23,7 @@ the repository-wide instructions.
   actual file-format versions still belong in format checks and encoding code.
 - Add the HISE GPL/commercial licence header to new C++ source and header files, using
   the current year and corrected licence wording. Generators must emit it too.
-- Use explicit nested namespace blocks, not `namespace snex::mir_runtime`.
+- Use explicit nested namespace blocks, not `namespace snex::snob`.
 - Put methods before data members in classes and structs.
 - Use named `XXXHelpers` structs with static methods instead of anonymous
   namespaces. For class-specific implementation helpers, forward-declare a private
@@ -146,7 +146,7 @@ registered test class, category, or matching subtest:
 python tools/snex_playground/buildandtest.py --test:cpp_exporter
 python tools/snex_playground/buildandtest.py --test:snex_diagnostics
 python tools/snex_playground/buildandtest.py --test:snex_complex_tests --solo:callable-wrapper-usage-count
-python tools/snex_playground/buildandtest.py --category:snex_portable
+python tools/snex_playground/buildandtest.py --category:snex_snob
 python tools/snex_playground/buildandtest.py --test:index_source_parity
 ```
 
@@ -154,7 +154,7 @@ Pass `--no-cdb` alongside these options if desired. `--backend:JIT` and
 `--backend:interpreter` override the default backend for newly created compilers;
 tests that explicitly compare backends retain their own selection. The new
 runner registers the migrated SNEX tests, including the file-based, complex,
-and portable-runtime classes. A filtered complex-test run can isolate individual
+and SNOB runtime classes. A filtered complex-test run can isolate individual
 cases without running the other complex tests.
 
 On Windows, use the default CDB mode when investigating hard crashes; without a debugger, a crash will not include a stack trace. On macOS, use Xcode or LLDB separately if a stack trace is needed. An assertion followed by invalid execution can still crash without a debugger.

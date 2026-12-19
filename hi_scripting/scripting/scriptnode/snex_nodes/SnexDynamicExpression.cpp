@@ -594,7 +594,7 @@ void dynamic_expression::compileSnob(Identifier id, var newValue)
 	}
 
 #if HISE_INCLUDE_SNOB
-	using SE = mir_runtime::PortableMirExpression;
+	using SE = snex::snob::Expression;
 #endif
 
 #if USE_BACKEND

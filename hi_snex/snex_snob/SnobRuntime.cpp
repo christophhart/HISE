@@ -1,4 +1,3 @@
-#include "PortableMirRuntime.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -33,14 +32,14 @@
 
 namespace snex
 {
-namespace mir_runtime
+namespace snob
 {
 using namespace juce;
 using namespace hise;
 
-struct PortableMirRuntime::State
+struct Runtime::State
 {
-	PortableMirArtifact::Metadata metadata;
+	Artifact::Metadata metadata;
 	std::map<String, void*> functions;
 	SnexCallableObjectBase::RuntimeCallableList callbacks;
 	jit::GlobalScope scope;
@@ -48,9 +47,9 @@ struct PortableMirRuntime::State
 	jit::JitObject object;
 };
 
-struct PortableMirRuntime::Helpers
+struct Runtime::Helpers
 {
-	using Metadata = PortableMirArtifact::Metadata;
+	using Metadata = Artifact::Metadata;
 
 	static Result checkHeader(const Metadata& m, int capacity)
 	{
@@ -102,14 +101,14 @@ struct PortableMirRuntime::Helpers
 	}
 };
 
-PortableMirRuntime::PortableMirRuntime() = default;
-PortableMirRuntime::~PortableMirRuntime() = default;
+Runtime::Runtime() = default;
+Runtime::~Runtime() = default;
 
-std::pair<Result, PortableMirArtifact::Metadata> PortableMirRuntime::parseMetadata(const MemoryBlock& artifact,
+std::pair<Result, Artifact::Metadata> Runtime::parseMetadata(const MemoryBlock& artifact,
                                                                                  int channelCapacity)
 {
-	PortableMirArtifact::Metadata metadata;
-	auto result = PortableMirArtifact::readMetadata(artifact, metadata);
+	Artifact::Metadata metadata;
+	auto result = Artifact::readMetadata(artifact, metadata);
 	if (result.wasOk())
 		result = Helpers::checkHeader(metadata, channelCapacity);
 	if (result.failed())
@@ -117,12 +116,12 @@ std::pair<Result, PortableMirArtifact::Metadata> PortableMirRuntime::parseMetada
 	return { result, std::move(metadata) };
 }
 
-Result PortableMirRuntime::validate(const MemoryBlock& artifact, int channelCapacity,
-                                    PortableMirArtifact::Metadata* output)
+Result Runtime::validate(const MemoryBlock& artifact, int channelCapacity,
+                                    Artifact::Metadata* output)
 {
-	PortableMirArtifact::Metadata metadata;
+	Artifact::Metadata metadata;
 	MemoryBlock payload;
-	if (auto r = PortableMirArtifact::read(artifact, metadata, payload); r.failed())
+	if (auto r = Artifact::read(artifact, metadata, payload); r.failed())
 		return r;
 	auto result = Helpers::checkHeader(metadata, channelCapacity);
 	if (result.wasOk() && output != nullptr)
@@ -130,18 +129,18 @@ Result PortableMirRuntime::validate(const MemoryBlock& artifact, int channelCapa
 	return result;
 }
 
-Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity)
+Result Runtime::load(const MemoryBlock& artifact, int channelCapacity)
 {
 	return load(artifact, channelCapacity, {});
 }
 
-Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity,
+Result Runtime::load(const MemoryBlock& artifact, int channelCapacity,
                                 const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables)
 {
 	auto next = std::make_unique<State>();
 	auto& m = next->metadata;
 	MemoryBlock payload;
-	if (auto r = PortableMirArtifact::read(artifact, m, payload); r.failed())
+	if (auto r = Artifact::read(artifact, m, payload); r.failed())
 		return r;
 	if (auto r = Helpers::checkHeader(m, channelCapacity); r.failed())
 		return r;
@@ -208,7 +207,7 @@ Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity
 		next->object = compiler.compilePreprocessedCode(specialized);
 		if (auto r = compiler.getCompileResult(); r.failed())
 			return r;
-		PortableMirArtifact::Metadata actual;
+		Artifact::Metadata actual;
 		if (auto r = describeSource(next->object, actual, &next->functions); r.failed())
 			return r;
 		if (auto r = Helpers::checkInterface(m, actual); r.failed())
@@ -230,11 +229,11 @@ Result PortableMirRuntime::load(const MemoryBlock& artifact, int channelCapacity
 	}
 }
 
-void* PortableMirRuntime::findFunction(const String& name) const
+void* Runtime::findFunction(const String& name) const
 {
 	if (state != nullptr)
 	{
-		const PortableMirArtifact::ExportedFunction* match = nullptr;
+		const Artifact::ExportedFunction* match = nullptr;
 		for (const auto& function : state->metadata.functions)
 			if (function.id == name)
 			{
@@ -254,12 +253,12 @@ void* PortableMirRuntime::findFunction(const String& name) const
 	return nullptr;
 }
 
-void* PortableMirRuntime::findFunction(const String& name, const String& abiSignature) const
+void* Runtime::findFunction(const String& name, const String& abiSignature) const
 {
 	if (state == nullptr || abiSignature.isEmpty())
 		return nullptr;
 
-	const PortableMirArtifact::ExportedFunction* match = nullptr;
+	const Artifact::ExportedFunction* match = nullptr;
 	for (const auto& function : state->metadata.functions)
 		if (function.id == name && function.abiSignature == abiSignature)
 		{
@@ -278,14 +277,14 @@ void* PortableMirRuntime::findFunction(const String& name, const String& abiSign
 	return nullptr;
 }
 
-const PortableMirArtifact::Metadata* PortableMirRuntime::getMetadata() const
+const Artifact::Metadata* Runtime::getMetadata() const
 {
 	return state != nullptr ? &state->metadata : nullptr;
 }
 
 
 
-PortableMirExpression::PortableMirExpression(const MemoryBlock& snobData, const UriLocation& baseLocation, UriErrorLogger* logger) :
+Expression::Expression(const MemoryBlock& snobData, const UriLocation& baseLocation, UriErrorLogger* logger) :
 	ExpressionBase(baseLocation)
 {
 	auto ok = rt.validate(snobData, 1);
@@ -332,28 +331,28 @@ PortableMirExpression::PortableMirExpression(const MemoryBlock& snobData, const 
 	}
 }
 
-double PortableMirExpression::getValueUnchecked(double input) const
+double Expression::getValueUnchecked(double input) const
 {
 	auto typed = reinterpret_cast<double(*)(double)>(functionPtr);
 	return typed(input);
 }
 
-float PortableMirExpression::getFloatValueWithInputUnchecked(float input, float value) const
+float Expression::getFloatValueWithInputUnchecked(float input, float value) const
 {
 	auto typed = reinterpret_cast<float(*)(float, float)>(functionPtr);
 	return typed(input, value);
 }
 
-void PortableMirExpression::processUnchecked(dyn<float>& data, float value) const
+void Expression::processUnchecked(dyn<float>& data, float value) const
 {
 	auto typed = reinterpret_cast<void(*)(void*, float)>(processFunctionPtr);
 	typed(&data, value);
 }
 
-bool PortableMirExpression::isValid() const { return functionPtr != nullptr; }
+bool Expression::isValid() const { return functionPtr != nullptr; }
 
 #if !HISE_HEADLESS_SNEX_COMPILER
-std::pair<Result, MemoryBlock> PortableMirExpression::exportSnob(const String& expression, Types::ID valueType)
+std::pair<Result, MemoryBlock> Expression::exportSnob(const String& expression, Types::ID valueType)
 {
 	juce::String code = wrapInFunctionCall(expression, valueType);
 
@@ -377,11 +376,11 @@ std::pair<Result, MemoryBlock> PortableMirExpression::exportSnob(const String& e
 	MemoryBlock artifact;
 	const SnexCallableObjectBase::RuntimeCallableList runtimeCallables;
 
-	auto ok = PortableMirExporter::write(c, object, code, optimizations, includedLibraries, numChannels, artifact, runtimeCallables);
+	auto ok = Exporter::write(c, object, code, optimizations, includedLibraries, numChannels, artifact, runtimeCallables);
 
 	return { ok, artifact };
 }
 #endif
 
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

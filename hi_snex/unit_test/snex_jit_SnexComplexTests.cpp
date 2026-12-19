@@ -2077,7 +2077,7 @@ struct AnalysisLengthFixture
 };
 
 /** Setup: A multi-child processor with short audio and tail blocks, and a metadata-only producer.
- *  Scenario: Execute twice, invalidate and reload portable roots with empty writer heaps.
+ *  Scenario: Execute twice, invalidate and reload SNOB roots with empty writer heaps.
  *  Expected: Exact callback lengths, no callbacks on hits, and identical borrowed scalar and record results.
  */
 void SnexComplexTests::testAnalysisProcessor()
@@ -2239,8 +2239,8 @@ void SnexComplexTests::testAnalysisProcessor()
 	auto object = compiler.compileJitObject(code);
 	auto result = compiler.getCompileResult();
 	if (result.wasOk())
-		result = mir_runtime::PortableMirExporter::write(compiler, object, code, {}, { "sample_analysis" }, 2, bytes);
-	mir_runtime::PortableMirRuntime runtime;
+		result = snex::snob::Exporter::write(compiler, object, code, {}, { "sample_analysis" }, 2, bytes);
+	snex::snob::Runtime runtime;
 	for (int i = 0; i < 2; ++i)
 	{
 		if (result.wasOk())
@@ -2479,8 +2479,8 @@ void SnexComplexTests::testLiteralPrecision()
 		MemoryBlock bytes;
 		auto result = exporter.getCompileResult();
 		if (result.wasOk())
-			result = mir_runtime::PortableMirExporter::write(exporter, object, code, {}, {}, 1, bytes);
-		mir_runtime::PortableMirRuntime runtime;
+			result = snex::snob::Exporter::write(exporter, object, code, {}, {}, 1, bytes);
+		snex::snob::Runtime runtime;
 		if (result.wasOk())
 			result = runtime.load(bytes, 1);
 		expect(result.wasOk(), result.getErrorMessage());
@@ -2494,7 +2494,7 @@ void SnexComplexTests::testLiteralPrecision()
 				continue;
 			const double actual = test.single ? reinterpret_cast<float (*)()>(ptr)()
 			                                  : reinterpret_cast<double (*)()>(ptr)();
-			expect(actual == test.expected, "Portable " + test.name);
+			expect(actual == test.expected, "SNOB " + test.name);
 		}
 #endif
 	}
@@ -2708,17 +2708,16 @@ void SnexComplexTests::testHeapElements()
 	}
 }
 
-void SnexComplexTests::testHeapPortable()
+void SnexComplexTests::testHeapSnob()
 {
 #if HISE_INCLUDE_SNOB
 	/** Setup: Direct, nested, repeated and compact-span owners with a nonzero neighbour.
 	 *  Scenario: Run the same resizes and transfers natively, on both compilers and after export.
 	 *  Expected: Exact parity, independent instances and no live state carried across reloads.
 	 */
-	if (!shouldRunTest("Heap portable"))
+	if (!shouldRunTest("Heap SNOB"))
 		return;
 
-	using namespace mir_runtime;
 	const String source = R"(
 		struct Cell { int n = 0; double value = 0.0; block samples; };
 		span<float, 2> source;
@@ -2811,14 +2810,14 @@ void SnexComplexTests::testHeapPortable()
 			expectEquals(object["run"].call<int>(n), expected[i++]);
 		if (!interpret)
 		{
-			result = PortableMirExporter::write(compiler, object, source, {}, {}, 1, bytes);
+			result = snex::snob::Exporter::write(compiler, object, source, {}, {}, 1, bytes);
 			expect(result.wasOk(), result.getErrorMessage());
 			if (result.failed())
 				return;
 		}
 	}
 
-	PortableMirRuntime runtime;
+	snex::snob::Runtime runtime;
 	for (int cycle = 0; cycle < 8; ++cycle)
 	{
 		auto result = runtime.load(bytes, 1);
@@ -2844,11 +2843,11 @@ void SnexComplexTests::testHeapPortable()
 	 *  Scenario: Load an independent instance, then reject a replacement with an incompatible interface.
 	 *  Expected: Preserve the original object and its heap contents.
 	 */
-	PortableMirArtifact::Metadata metadata;
+	snex::snob::Artifact::Metadata metadata;
 	MemoryBlock payload, bad;
-	expect(PortableMirArtifact::read(bytes, metadata, payload).wasOk());
+	expect(snex::snob::Artifact::read(bytes, metadata, payload).wasOk());
 	auto previous = reinterpret_cast<int (*)()>(runtime.findFunction("check"));
-	PortableMirRuntime independent;
+	snex::snob::Runtime independent;
 	auto result = independent.load(bytes, 1);
 	expect(result.wasOk(), result.getErrorMessage());
 	if (auto run = reinterpret_cast<int (*)(int)>(independent.findFunction("run")))
@@ -2860,7 +2859,7 @@ void SnexComplexTests::testHeapPortable()
 	for (auto& f : metadata.functions)
 		if (f.id == "run")
 			f.abiSignature = "int(double)";
-	expect(PortableMirArtifact::write(metadata, payload, bad).wasOk());
+	expect(snex::snob::Artifact::write(metadata, payload, bad).wasOk());
 	result = runtime.load(bad, 1);
 	expect(result.getErrorMessage().contains("changed SNOB function: run"), result.getErrorMessage());
 	if (result.wasOk())
@@ -2903,7 +2902,7 @@ void SnexComplexTests::testHeapPortable()
 		auto object = compiler.compileJitObject(code);
 		result = compiler.getCompileResult();
 		if (result.wasOk())
-			result = PortableMirExporter::write(compiler, object, code, {}, includes, 1, bytes);
+			result = snex::snob::Exporter::write(compiler, object, code, {}, includes, 1, bytes);
 		if (result.wasOk())
 			result = independent.load(bytes, 1);
 		expect(result.wasOk(), result.getErrorMessage());

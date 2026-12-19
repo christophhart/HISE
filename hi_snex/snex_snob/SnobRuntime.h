@@ -34,7 +34,7 @@
 
 namespace snex
 {
-namespace mir_runtime
+namespace snob
 {
 using namespace juce;
 using namespace hise;
@@ -52,15 +52,15 @@ using namespace hise;
     File and instruction checks are not a memory sandbox. Only load programs from
     sources you trust.
 */
-class PortableMirRuntime
+class Runtime
 {
 public:
 	/** Creates an empty instance. No functions are available until load() succeeds. */
-	PortableMirRuntime();
+	Runtime();
 	/** Destroys the program's native objects and releases its generated code and data.
 	    All function and metadata pointers obtained from this instance become invalid.
 	*/
-	~PortableMirRuntime();
+	~Runtime();
 
 	/** Controls whether debug runtime callables execute when the next artifact is loaded.
 	    Disabling them removes their calls and argument evaluation before MIR generation.
@@ -69,7 +69,7 @@ public:
 	void setEnableDebugCalls(bool shouldEnable) { enableDebugCalls = shouldEnable; }
 	void setRuntimeDefinitions(const var& values) { runtimeDefinitions = values; }
 	void setDumpTargets(String* ast, String* mir) { astDump = ast; mirDump = mir; }
-	static Result describeSource(const jit::JitObject& object, PortableMirArtifact::Metadata& metadata,
+	static Result describeSource(const jit::JitObject& object, Artifact::Metadata& metadata,
 	                             std::map<String, void*>* addresses);
 
 	/** Recompile the embedded source against local types and verify its public interface.
@@ -88,7 +88,7 @@ public:
 	Result load(const MemoryBlock& artifact, int channelCapacity,
 	            const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables);
 
-	static std::pair<Result, PortableMirArtifact::Metadata> parseMetadata(const MemoryBlock& artifact, int channelCapacity);
+	static std::pair<Result, Artifact::Metadata> parseMetadata(const MemoryBlock& artifact, int channelCapacity);
 
 	/** Checks a saved program without creating executable functions or running it.
 
@@ -100,7 +100,7 @@ public:
 	    not a guarantee that every possible memory access by the program is safe.
 	*/
 	static Result validate(const MemoryBlock& artifact, int channelCapacity,
-	                       PortableMirArtifact::Metadata* output = nullptr);
+	                       Artifact::Metadata* output = nullptr);
 
 	/** Returns the address of a function with the given exported name, such as "test".
 
@@ -121,7 +121,7 @@ public:
 	    The returned object belongs to this instance. Its pointer remains valid until the
 	    next successful load() or destruction; a failed load does not invalidate it.
 	*/
-	const PortableMirArtifact::Metadata* getMetadata() const;
+	const Artifact::Metadata* getMetadata() const;
 
 private:
 	struct Helpers;
@@ -133,12 +133,12 @@ private:
 	String* astDump = nullptr;
 	String* mirDump = nullptr;
 
-	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PortableMirRuntime)
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Runtime)
 };
 
-struct PortableMirExpression : public snex::ExpressionBase
+struct Expression : public snex::ExpressionBase
 {
-	PortableMirExpression(const MemoryBlock& snobData, const UriLocation& baseLocation, UriErrorLogger* logger);
+	Expression(const MemoryBlock& snobData, const UriLocation& baseLocation, UriErrorLogger* logger);
 
 	double getValueUnchecked(double input) const final override;
 
@@ -155,11 +155,11 @@ struct PortableMirExpression : public snex::ExpressionBase
 
 private:
 
-	PortableMirRuntime rt;
+	Runtime rt;
 	Types::ID valueType = Types::ID::Void;
 	void* functionPtr = nullptr;
 	void* processFunctionPtr = nullptr;
 };
 
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex

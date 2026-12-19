@@ -32,15 +32,15 @@
 
 namespace snex
 {
-namespace mir_runtime
+namespace snob
 {
 using namespace juce;
 using namespace hise;
 
-class PortableMirRuntimeTests : public jit::FilterableUnitTest
+class RuntimeTests : public jit::FilterableUnitTest
 {
 public:
-	PortableMirRuntimeTests() : FilterableUnitTest("snob_execution", "snex_portable") {}
+	RuntimeTests() : FilterableUnitTest("snob_execution", "snex_snob") {}
 
 	void runTest() override
 	{
@@ -65,7 +65,7 @@ public:
 			return false;
 
 		auto result =
-		    PortableMirExporter::write(compiler, compiled, source, scope.getOptimizationPassList(), {}, 2, artifact);
+		    Exporter::write(compiler, compiled, source, scope.getOptimizationPassList(), {}, 2, artifact);
 		expect(result.wasOk(), result.getErrorMessage());
 		return result.wasOk();
 		};
@@ -75,7 +75,7 @@ public:
 		MemoryBlock artifact;
 		if (!makeArtifact(artifact))
 			return;
-		PortableMirRuntime runtime;
+		Runtime runtime;
 		auto result = runtime.load(artifact, 2);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
@@ -86,7 +86,7 @@ public:
 		if (function != nullptr)
 			expectEquals(function(12), 25);
 
-		PortableMirRuntime secondRuntime;
+		Runtime secondRuntime;
 		result = secondRuntime.load(artifact, 2);
 		expect(result.wasOk(), result.getErrorMessage());
 		auto secondFunction = reinterpret_cast<int (*)(int)>(secondRuntime.findFunction("test"));
@@ -100,7 +100,7 @@ public:
 		 *  Scenario: Load in two runtimes, replace one repeatedly, and attempt a corrupt reload.
 		 *  Expected: Globals/native lifetimes are independent and failed reloads preserve live code.
 		 */
-		if (shouldRunTest("Portable native ownership and reinitialization"))
+		if (shouldRunTest("SNOB native ownership and reinitialization"))
 		{
 		jit::GlobalScope ownedScope;
 		jit::Compiler ownedCompiler(ownedScope);
@@ -117,13 +117,13 @@ public:
 		if (ownedCompiler.getCompileResult().failed())
 			return;
 		MemoryBlock ownedArtifact;
-		auto result = PortableMirExporter::write(ownedCompiler, ownedObject, ownedSource, {}, {"core"}, 2, ownedArtifact);
+		auto result = Exporter::write(ownedCompiler, ownedObject, ownedSource, {}, {"core"}, 2, ownedArtifact);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		expect(PortableMirRuntime::validate(ownedArtifact, 2).wasOk());
-		expect(PortableMirRuntime::validate(ownedArtifact, 1).failed());
-		PortableMirRuntime firstOwnedRuntime, secondOwnedRuntime;
+		expect(Runtime::validate(ownedArtifact, 2).wasOk());
+		expect(Runtime::validate(ownedArtifact, 1).failed());
+		Runtime firstOwnedRuntime, secondOwnedRuntime;
 		result = secondOwnedRuntime.load(ownedArtifact, 2);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
@@ -207,7 +207,7 @@ public:
 		MemoryBlock artifact;
 		if (!makeArtifact(artifact))
 			return;
-		PortableMirRuntime runtime, secondRuntime;
+		Runtime runtime, secondRuntime;
 		auto result = runtime.load(artifact, 2);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
@@ -221,13 +221,13 @@ public:
 		expect(function != nullptr && secondFunction != nullptr);
 		if (function == nullptr || secondFunction == nullptr)
 			return;
-		PortableMirArtifact::Metadata header;
+		Artifact::Metadata header;
 		MemoryBlock payload, damagedArtifact;
-		result = PortableMirArtifact::read(artifact, header, payload);
+		result = Artifact::read(artifact, header, payload);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		/** Setup: Two numeric definitions and a portable program.
+		/** Setup: Two numeric definitions and a SNOB program.
 		 *  Scenario: Inspect the prefix, then damage the payload and inspect again.
 		 *  Expected: Inspection never consumes the payload. Only the full read checks its digest.
 		 */
@@ -237,38 +237,38 @@ public:
 			variant.preprocessors.getDynamicObject()->setProperty("QUALITY", 2);
 			variant.preprocessors.getDynamicObject()->setProperty("GAIN", 0.25);
 			MemoryBlock bytes;
-			if (auto written = PortableMirArtifact::write(variant, payload, bytes); written.failed())
+			if (auto written = Artifact::write(variant, payload, bytes); written.failed())
 			{
 				expect(false, written.getErrorMessage());
 				return;
 			}
 			MemoryInputStream stream(bytes, false);
-			expect(PortableMirArtifact::matchesPreprocessor(stream, "QUALITY", 2));
+			expect(Artifact::matchesPreprocessor(stream, "QUALITY", 2));
 			MemoryOutputStream definitions;
 			variant.preprocessors.writeToStream(definitions);
 			expectEquals(stream.getPosition(), (int64)(52 + definitions.getDataSize()));
-			expect(!PortableMirArtifact::matchesPreprocessor(bytes, "MISSING", 0));
-			expect(!PortableMirArtifact::matchesPreprocessor(bytes, "QUALITY", 1));
+			expect(!Artifact::matchesPreprocessor(bytes, "MISSING", 0));
+			expect(!Artifact::matchesPreprocessor(bytes, "QUALITY", 1));
 			static_cast<uint8_t*>(bytes.getData())[bytes.getSize() - 1] ^= 1;
-			expect(PortableMirArtifact::matchesPreprocessor(bytes, "GAIN", 0.25));
-			PortableMirArtifact::Metadata decoded;
+			expect(Artifact::matchesPreprocessor(bytes, "GAIN", 0.25));
+			Artifact::Metadata decoded;
 			MemoryBlock program;
-			expect(PortableMirArtifact::read(bytes, decoded, program).failed());
+			expect(Artifact::read(bytes, decoded, program).failed());
 			static_cast<uint8_t*>(bytes.getData())[52] = 0xff;
-			expect(PortableMirArtifact::getPreprocessors(bytes).isVoid());
+			expect(Artifact::getPreprocessors(bytes).isVoid());
 			bytes.setSize(10);
-			expect(PortableMirArtifact::getPreprocessors(bytes).isVoid());
+			expect(Artifact::getPreprocessors(bytes).isVoid());
 		}
 		auto truncated = payload;
 		truncated.setSize(truncated.getSize() / 2);
-		expect(PortableMirArtifact::write(header, truncated, damagedArtifact).wasOk());
+		expect(Artifact::write(header, truncated, damagedArtifact).wasOk());
 		expect(secondRuntime.load(damagedArtifact, 2).failed());
 		header.functions.push_back({ "missing", {}, "int()", {} });
-		expect(PortableMirArtifact::write(header, payload, damagedArtifact).wasOk());
+		expect(Artifact::write(header, payload, damagedArtifact).wasOk());
 		expect(secondRuntime.load(damagedArtifact, 2).failed());
 		header.functions.pop_back();
 		header.abiVersion += 1;
-		expect(PortableMirArtifact::write(header, payload, damagedArtifact).wasOk());
+		expect(Artifact::write(header, payload, damagedArtifact).wasOk());
 		expect(secondRuntime.load(damagedArtifact, 2).failed());
 		expectEquals(secondFunction(9), 19);
 		expect(runtime.load(artifact, 1).failed());
@@ -279,7 +279,7 @@ public:
 		 *  Scenario: Recompile its source and call the exported function.
 		 *  Expected: Trailing labels are reconstructed before endfunc.
 		 */
-		if (shouldRunTest("Branch labels survive portable loading"))
+		if (shouldRunTest("Branch labels survive SNOB loading"))
 		{
 		jit::GlobalScope branchScope;
 		jit::Compiler branchCompiler(branchScope);
@@ -296,8 +296,8 @@ public:
 		if (branchCompiler.getCompileResult().failed())
 			return;
 		MemoryBlock branchArtifact;
-		PortableMirRuntime runtime;
-		auto result = PortableMirExporter::write(branchCompiler, branchObject, branchSource,
+		Runtime runtime;
+		auto result = Exporter::write(branchCompiler, branchObject, branchSource,
 		                                    branchScope.getOptimizationPassList(), {}, 2, branchArtifact);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
@@ -317,7 +317,7 @@ public:
 		 *  Scenario: Save its compiled program description and load it in a fresh context.
 		 *  Expected: Data referenced by a function is defined when regenerating MIR from the AST.
 		 */
-		if (shouldRunTest("Generated MIR constant data survives portable loading"))
+		if (shouldRunTest("Generated MIR constant data survives SNOB loading"))
 		{
 		jit::GlobalScope mathScope;
 		jit::Compiler mathCompiler(mathScope);
@@ -334,8 +334,8 @@ public:
 		if (mathCompiler.getCompileResult().failed())
 			return;
 		MemoryBlock mathArtifact;
-		PortableMirRuntime runtime;
-		auto result = PortableMirExporter::write(mathCompiler, mathObject, mathSource, mathScope.getOptimizationPassList(),
+		Runtime runtime;
+		auto result = Exporter::write(mathCompiler, mathObject, mathSource, mathScope.getOptimizationPassList(),
 		                                    {}, 2, mathArtifact);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
@@ -368,8 +368,8 @@ public:
 		if (nodeCompiler.getCompileResult().failed())
 			return;
 		MemoryBlock nodeArtifact;
-		PortableMirRuntime runtime;
-		auto result = PortableMirExporter::write(nodeCompiler, nodeObject, nodeSource, nodeScope.getOptimizationPassList(),
+		Runtime runtime;
+		auto result = Exporter::write(nodeCompiler, nodeObject, nodeSource, nodeScope.getOptimizationPassList(),
 		                                    {"core"}, 2, nodeArtifact);
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
@@ -379,15 +379,15 @@ public:
 		if (result.failed())
 			return;
 		expect(runtime.getMetadata()->includedLibraries.contains("core"));
-		PortableMirArtifact::Metadata wrongLayout;
+		Artifact::Metadata wrongLayout;
 		MemoryBlock nodeMir, incompatibleNode;
-		result = PortableMirArtifact::read(nodeArtifact, wrongLayout, nodeMir);
+		result = Artifact::read(nodeArtifact, wrongLayout, nodeMir);
 		expect(result.wasOk(), result.getErrorMessage());
 
 		if (result.wasOk())
 		{
 			wrongLayout.includedLibraries = { "unknown_library" };
-			result = PortableMirArtifact::write(wrongLayout, nodeMir, incompatibleNode);
+			result = Artifact::write(wrongLayout, nodeMir, incompatibleNode);
 			expect(result.failed() || runtime.load(incompatibleNode, 2).failed(),
 			       "Unknown native libraries must be rejected");
 		}
@@ -400,7 +400,7 @@ public:
 		MemoryBlock baseline;
 		if (makeArtifact(baseline))
 		{
-			PortableMirRuntime secondRuntime;
+			Runtime secondRuntime;
 			auto loaded = secondRuntime.load(baseline, 2);
 			expect(loaded.wasOk(), loaded.getErrorMessage());
 			if (loaded.wasOk())
@@ -415,10 +415,10 @@ public:
 	}
 };
 
-class PortableMirProvenanceTests : public jit::FilterableUnitTest
+class ExportValidationTests : public jit::FilterableUnitTest
 {
 public:
-	PortableMirProvenanceTests() : FilterableUnitTest("portable_mir_provenance", "snex_portable") {}
+	ExportValidationTests() : FilterableUnitTest("snob_export_validation", "snex_snob") {}
 
 	struct Host : jit::JitCallableObject
 	{
@@ -448,7 +448,7 @@ public:
 		 *  Scenario: Export and load the compiled program in a separate MIR context.
 		 *  Expected: Wide storage chunks survive without numeric-range false positives.
 		 */
-		if (shouldRunTest("Packed data and stack literals survive portable loading"))
+		if (shouldRunTest("Packed data and stack literals survive SNOB loading"))
 		{
 		jit::GlobalScope numericScope;
 		jit::Compiler numericCompiler(numericScope);
@@ -468,11 +468,11 @@ public:
 			return;
 		MemoryBlock packedArtifact;
 		auto packedResult =
-		    PortableMirExporter::write(numericCompiler, numericObject, numericSource, {}, {}, 2, packedArtifact);
+		    Exporter::write(numericCompiler, numericObject, numericSource, {}, {}, 2, packedArtifact);
 		expect(packedResult.wasOk(), packedResult.getErrorMessage());
 		if (packedResult.failed())
 			return;
-		PortableMirRuntime packedRuntime;
+		Runtime packedRuntime;
 		packedResult = packedRuntime.load(packedArtifact, 2);
 		expect(packedResult.wasOk(), packedResult.getErrorMessage());
 		if (packedResult.failed())
@@ -485,7 +485,7 @@ public:
 		}
 
 		/** Setup: Compile raw MIR text and a source program with a bound native Host callback.
-		 *  Scenario: Attempt portable export of each, without executing embedded addresses.
+		 *  Scenario: Attempt SNOB export of each, without executing embedded addresses.
 		 *  Expected: Both exports fail with provenance violations rather than range heuristics.
 		 */
 		if (shouldRunTest("Export rejects raw MIR and bound object immediates"))
@@ -497,7 +497,7 @@ public:
 		expect(rawCompiler.getLastError().wasOk(), rawCompiler.getLastError().getErrorMessage());
 		MemoryBlock artifact;
 		jit::Compiler auditCompiler(scope);
-		auto result = PortableMirExporter::write(auditCompiler, raw, {}, {}, {}, 2, artifact);
+		auto result = Exporter::write(auditCompiler, raw, {}, {}, {}, 2, artifact);
 
 		expect(result.failed() && result.getErrorMessage().contains("compiler provenance"));
 
@@ -512,7 +512,7 @@ public:
 		auto object = compiler.compileJitObject(source);
 
 		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
-		result = PortableMirExporter::write(compiler, object, source, {}, {}, 2, artifact);
+		result = Exporter::write(compiler, object, source, {}, {}, 2, artifact);
 		expect(result.failed(), result.getErrorMessage());
 		}
 
@@ -558,5 +558,5 @@ public:
 	}
 };
 
-} // namespace mir_runtime
+} // namespace snob
 } // namespace snex
