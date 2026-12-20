@@ -3963,6 +3963,16 @@ String ValueToTextConverter::getTextForValue(double v) const
 	if(customConverter != nullptr)
 		return customConverter->getText(v);
 
+	if(hasValueNames())
+	{
+		auto snapped = valueNameRange.snapToLegalValue(v);
+		auto normalised = (snapped - valueNameRange.start) / (valueNameRange.end - valueNameRange.start);
+
+		// The offset compensates for rounding errors
+		auto idx = (int)std::floor(normalised * (double)valueNames.size() + 1e-6);
+		return valueNames[jlimit(0, valueNames.size() - 1, idx)];
+	}
+
 	if(!itemList.isEmpty())
 	{
 		auto idx = jlimit<int>(0, itemList.size(), roundToInt(v));
@@ -3986,6 +3996,22 @@ double ValueToTextConverter::getValueForText(const String& v) const
 	if(customConverter != nullptr)
 		return customConverter->getValue(v);
 
+	if(hasValueNames())
+	{
+		auto idx = valueNames.indexOf(v.trim(), true);
+
+		if(idx == -1)
+			return v.getDoubleValue();
+
+		auto offset = (valueNameRange.end - valueNameRange.start) * (double)idx / (double)valueNames.size();
+		auto interval = valueNameRange.interval;
+
+		if(interval > 0.0)
+			offset = std::ceil(offset / interval - 1e-6) * interval;
+
+		return valueNameRange.snapToLegalValue(valueNameRange.start + offset);
+	}
+
 	if(!itemList.isEmpty())
 		return (double)itemList.indexOf(v);
 
@@ -4000,6 +4026,16 @@ ValueToTextConverter ValueToTextConverter::createForOptions(const StringArray& o
 	ValueToTextConverter vtc;
 	vtc.active = true;
 	vtc.itemList = options;
+	return vtc;
+}
+
+ValueToTextConverter ValueToTextConverter::createForValueNames(const StringArray& names, NormalisableRange<double> range)
+{
+	ValueToTextConverter vtc;
+	vtc.active = true;
+	vtc.valueNames = names;
+	vtc.valueNameRange = range;
+	vtc.stepSize = range.interval;
 	return vtc;
 }
 
@@ -4046,6 +4082,12 @@ ValueToTextConverter ValueToTextConverter::fromString(const String& converterStr
 
 			vtc.itemList = StringArray::fromLines(v["items"].toString().trim());
 			vtc.itemList.removeEmptyStrings();
+
+			vtc.valueNames = StringArray::fromLines(v["valueNames"].toString().trim());
+			vtc.valueNames.removeEmptyStrings();
+			vtc.valueNameRange.start = (double)v.getProperty("nameStart", 0.0);
+			vtc.valueNameRange.end = (double)v.getProperty("nameEnd", 1.0);
+			vtc.valueNameRange.interval = (double)v.getProperty("nameStep", 0.0);
 
 #define FUNC(x) if(v.getProperty("function", "").toString() == #x) { vtc.valueToTextFunction = ConverterFunctions::x; vtc.textToValueFunction = InverterFunctions::x; }
 			FUNC(Frequency);
@@ -4097,6 +4139,14 @@ String ValueToTextConverter::toString() const
 
 		if(!itemList.isEmpty())
 			v.setProperty("items", itemList.joinIntoString("\n"), nullptr);
+
+		if(hasValueNames())
+		{
+			v.setProperty("valueNames", valueNames.joinIntoString("\n"), nullptr);
+			v.setProperty("nameStart", valueNameRange.start, nullptr);
+			v.setProperty("nameEnd", valueNameRange.end, nullptr);
+			v.setProperty("nameStep", valueNameRange.interval, nullptr);
+		}
 
 		v.setProperty("active", active, nullptr);
 

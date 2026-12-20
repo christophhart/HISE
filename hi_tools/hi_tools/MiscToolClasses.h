@@ -3203,6 +3203,10 @@ struct ValueToTextConverter
 	}
 
 	static ValueToTextConverter createForOptions(const StringArray& options);
+
+	/** Spreads the names evenly across the range. */
+	static ValueToTextConverter createForValueNames(const StringArray& names, NormalisableRange<double> range);
+
 	static ValueToTextConverter createForMode(const String& modeString);
 	static ValueToTextConverter fromString(const String& converterString);
 	static ValueToTextConverter createForCustomClass(CustomConverter* c);
@@ -3220,6 +3224,13 @@ struct ValueToTextConverter
 	WeakReference<CustomConverter> customConverter = nullptr;
 	double stepSize = 0.01;
 	String suffix;
+
+	StringArray valueNames;
+	NormalisableRange<double> valueNameRange;
+
+private:
+
+	bool hasValueNames() const { return !valueNames.isEmpty() && valueNameRange.end > valueNameRange.start; }
 };
 
 struct HiseModulationColours

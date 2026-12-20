@@ -799,8 +799,21 @@ void HiSlider::updateValue(NotificationType /*sendAttributeChange*/)
 	
 }
 
+void HiSlider::setValueNames(const StringArray& newNames)
+{
+	if (valueNames != newNames)
+	{
+		valueNames = newNames;
+		updateText();
+		repaint();
+	}
+}
+
 String HiSlider::getTextFromValue(double value)
 {
+	if (!valueNames.isEmpty())
+		return getValueToTextConverter().getTextForValue(value);
+
 	if (mode == Pan)				  return ValueToTextConverter::ConverterFunctions::Pan(value);
 	if (mode == Frequency)			  return ValueToTextConverter::ConverterFunctions::Frequency(value);
 	if (mode == TempoSync)			  return ValueToTextConverter::ConverterFunctions::TempoSync(value);
@@ -831,6 +844,9 @@ void HiSlider::setup(Processor *p, int parameterIndex, const String &parameterNa
 
 double HiSlider::getValueFromText(const String& text)
 {
+	if (!valueNames.isEmpty())
+		return getValueToTextConverter().getValueForText(text);
+
 	if (mode == Frequency) return getFrequencyFromTextString(text);
 	if(mode == TempoSync) return TempoSyncer::getTempoIndex(text);
 	else if (mode == NormalizedPercentage) return text.getDoubleValue() / 100.0;
@@ -2034,6 +2050,9 @@ void HiSlider::resized()
 
 ValueToTextConverter HiSlider::getValueToTextConverter() const
 {
+	if (!valueNames.isEmpty())
+		return ValueToTextConverter::createForValueNames(valueNames, getRange());
+
 	hise::ValueToTextConverter c;
 	c.active = true;
 	c.suffix = getTextValueSuffix();

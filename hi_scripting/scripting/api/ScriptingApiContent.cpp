@@ -2135,6 +2135,7 @@ maximum(1.0f)
 	ADD_SCRIPT_PROPERTY(i16, "enableMidiLearn"); ADD_TO_TYPE_SELECTOR(SelectorTypes::ToggleSelector);
 	ADD_SCRIPT_PROPERTY(i17, "sendValueOnDrag"); ADD_TO_TYPE_SELECTOR(SelectorTypes::ToggleSelector);
 	ADD_SCRIPT_PROPERTY(i18, "matrixTargetId"); 
+	ADD_SCRIPT_PROPERTY(i19, "valueNames");		ADD_TO_TYPE_SELECTOR(SelectorTypes::MultilineSelector);
 
 	priorityProperties.add(getIdFor(Mode));
 
@@ -2162,6 +2163,7 @@ maximum(1.0f)
 	setDefaultValue(ScriptSlider::Properties::enableMidiLearn, true);
 	setDefaultValue(ScriptSlider::Properties::sendValueOnDrag, true);
 	setDefaultValue(ScriptSlider::Properties::matrixTargetId, "");
+	setDefaultValue(ScriptSlider::Properties::valueNames, "");
 	
 	ScopedValueSetter<bool> svs(removePropertyIfDefault, false);
 
@@ -2331,6 +2333,14 @@ void ScriptingApi::Content::ScriptSlider::restoreFromValueTree(const ValueTree &
 	
 	minimum = v.getProperty("rangeMin", 0.0f);
 	maximum = v.getProperty("rangeMax", 1.0f);
+}
+
+StringArray ScriptingApi::Content::ScriptSlider::getValueNames() const
+{
+	auto sa = StringArray::fromLines(getScriptObjectProperty(Properties::valueNames).toString());
+	sa.trim();
+	sa.removeEmptyStrings();
+	return sa;
 }
 
 void ScriptingApi::Content::ScriptSlider::resetValueToDefault()

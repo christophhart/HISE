@@ -995,6 +995,7 @@ public:
 			enableMidiLearn,
 			sendValueOnDrag,
 			matrixTargetId,
+			valueNames,
 			numProperties,
 		};
 
@@ -1058,14 +1059,32 @@ public:
 			auto mn = getScriptObjectProperty(ScriptSlider::Properties::Mode).toString();
 			auto m = (HiSlider::Mode)HiSlider::getModeList().indexOf(mn);
 			auto rng = scriptnode::RangeHelpers::getDoubleRange(getPropertyValueTree(), scriptnode::RangeHelpers::IdSet::ScriptComponents);
-			return ScriptComponent::createParameterMetadata(indexInContent).withSliderMode(m, rng);
+			auto pd = ScriptComponent::createParameterMetadata(indexInContent).withSliderMode(m, rng);
+
+			// withSliderMode() overwrites the converter
+			pd.vtc = getValueToTextConverter();
+			return pd;
 		}
 
 		ValueToTextConverter getValueToTextConverter() const override
 		{
+			auto names = getValueNames();
+
+			if (!names.isEmpty())
+			{
+				NormalisableRange<double> r;
+				r.start = (double)getScriptObjectProperty(ScriptComponent::Properties::min);
+				r.end = (double)getScriptObjectProperty(ScriptComponent::Properties::max);
+				r.interval = (double)getScriptObjectProperty(ScriptSlider::Properties::stepSize);
+
+				return ValueToTextConverter::createForValueNames(names, r);
+			}
+
 			auto m = getScriptObjectProperty(ScriptSlider::Properties::Mode).toString();
 			return ValueToTextConverter::createForMode(m);
 		}
+
+		StringArray getValueNames() const;
 
 		Array<PropertyWithValue> getLinkProperties() const override;
 
