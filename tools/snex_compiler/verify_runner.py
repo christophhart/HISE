@@ -11,6 +11,14 @@ import xml.etree.ElementTree as ET
 from buildandtest import debug_build
 
 
+def debug_runner(output):
+    if sys.platform == "win32":
+        formats = ET.parse(output / "SnexRunner.jucer").getroot().find("EXPORTFORMATS")
+        vs = next(e for e in formats if e.tag.startswith("VS"))
+        return output / vs.get("targetFolder") / "x64/Debug/ConsoleApp/SnexRunner.exe"
+    return output / "Builds/MacOSX/build/Debug/SnexRunner"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="Dedicated project directory, retained after testing")
@@ -45,12 +53,7 @@ def main():
     if not args.build:
         print(f"Generated {output}. Pass --build to run the native smoke test.")
         return
-    if sys.platform == "win32":
-        formats = ET.parse(output / "SnexRunner.jucer").getroot().find("EXPORTFORMATS")
-        vs = next(e for e in formats if e.tag.startswith("VS"))
-        runner = output / vs.get("targetFolder") / "x64/Debug/ConsoleApp/SnexRunner.exe"
-    else:
-        runner = output / "Builds/MacOSX/build/Debug/SnexRunner"
+    runner = debug_runner(output)
     for backend in ("cpp", "jit", "debug"):
         for folder, expected in (("one", 8), ("two", 9)):
             result = subprocess.run([runner, "run", f"--input:{folder}/Calc.snex", f"--backend:{backend}",

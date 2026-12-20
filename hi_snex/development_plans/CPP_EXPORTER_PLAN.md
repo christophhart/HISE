@@ -1,6 +1,6 @@
 # SNEX CLI launch scenarios, C++ exporter and SnexRunner
 
-Design and implementation plan. Phase 6 implemented; native phase 6 verification and phase 7 sweeps pending.
+Design and implementation plan. Phases 1-6 complete. Phase 7 compiler sweep passed; native sweep pending.
 
 ## Implementation status
 
@@ -23,9 +23,12 @@ Design and implementation plan. Phase 6 implemented; native phase 6 verification
   `python tools/snex_compiler/verify_runner.py --output "build/SnexRunner smoke" --build`. Both same-stem raw
   inputs and the wrapped node passed on C++, JIT and interpreter after removal of the source tree.
 - Phase 6: added runner `list`, shared function/audio `compare`, launch comparisons and runtime batches.
-  Debug compiler CLI and LSP regressions passed (35 each). Repeat the phase 5 command above for the extended
-  native smoke test: registry, wildcard comparison, fixed native definitions and three-backend scenarios.
-  Phase 7 covers broader regression sweeps.
+  Debug compiler CLI and LSP regressions passed (35 each). Maintainer verified the extended Windows Debug
+  smoke test: registry, wildcard comparison, fixed native definitions and three-backend scenarios.
+- Phase 7: `tools/snex_compiler/verify_sweep.py` passed the two-input, three-scenario compiler sweep with
+  12 JIT/interpreter captures and separate process checks including SNOB. Native verification pending:
+  `python -B tools/snex_compiler/verify_sweep.py --output "build/SnexRunner sweep" --build`.
+  This adds C++ to the matrix and verifies numerical mismatches and failure-only artifacts.
 - Compatibility checks run during source compilation and SNOB authoring. Format 8 stores neither the original
   creation context nor the pragma. Reloading a prepared artifact still uses the unrestricted compiler; carrying
   the policy through runtime specialization remains open pending a SNOB format decision.

@@ -106,6 +106,25 @@ and processes the node on C++, JIT and interpreter. It also checks `list`, wildc
 values under `-D` overrides and a three-scenario audio comparison. Omit `--build` for generation only.
 The ordinary CLI suite exercises the script with stand-ins, not a native runner build.
 
+### Stateful backend sweep
+
+Use a separate output directory so the sweep does not replace the smoke test project:
+
+```sh
+python -B tools/snex_compiler/verify_sweep.py --output "build/SnexRunner sweep" --build
+```
+
+Without `--build`, this runs the JIT/interpreter sweep, checks separate JIT, interpreter and SNOB renders,
+then exports a project. With `--build`, it also runs the Windows or macOS Debug runner after deleting the
+source tree. Only two external WAV inputs are recreated in a fresh working directory.
+
+The fixture uses raw and wrapped nodes named `Meter.snex`, two audio blocks per case and three scenarios
+(A, B, A). The test checks each sample against an independent calculation and a separate `process` render,
+checks compile and native binding counts, and verifies assertion failure continuation and `--fail-fast`.
+The native pass deliberately changes a compile-time definition for JIT and interpreter. Only case B should
+fail, producing three renders and one candidate-minus-reference WAV per input. The harness verifies the
+files and exits successfully only if these expected failures are reported correctly.
+
 ## C++ compatibility and export preview
 
 `create` generates a raw callback scratchpad starting with `#pragma snexclusive`. This opts the file out of
