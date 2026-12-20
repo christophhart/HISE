@@ -1,6 +1,6 @@
 # SNEX CLI launch scenarios, C++ exporter and SnexRunner
 
-Design and implementation plan. Comparison, listing and runtime wildcard commands describe the target CLI.
+Design and implementation plan. Phase 6 implemented; native phase 6 verification and phase 7 sweeps pending.
 
 ## Implementation status
 
@@ -22,7 +22,10 @@ Design and implementation plan. Comparison, listing and runtime wildcard command
   the build script with stand-ins. Maintainer verified the Windows VS 2026 Debug build and smoke test with
   `python tools/snex_compiler/verify_runner.py --output "build/SnexRunner smoke" --build`. Both same-stem raw
   inputs and the wrapped node passed on C++, JIT and interpreter after removal of the source tree.
-  The next phases are runtime `list`/`compare`/batch support (6) and backend sweep verification (7).
+- Phase 6: added runner `list`, shared function/audio `compare`, launch comparisons and runtime batches.
+  Debug compiler CLI and LSP regressions passed (35 each). Repeat the phase 5 command above for the extended
+  native smoke test: registry, wildcard comparison, fixed native definitions and three-backend scenarios.
+  Phase 7 covers broader regression sweeps.
 - Compatibility checks run during source compilation and SNOB authoring. Format 8 stores neither the original
   creation context nor the pragma. Reloading a prepared artifact still uses the unrestricted compiler; carrying
   the policy through runtime specialization remains open pending a SNOB format decision.
@@ -83,7 +86,7 @@ SnexRunner process --input:fx/Filter.snex --js:AlternativeTest.js
 
 Implement scenarios first for `launch` with `mode: "process"`. JS builds the optional `scenarios` array during
 configuration discovery using CLI `-M` values. No new scenario flags, matrix syntax, external JSON or persistent cache.
-Without `scenarios`, preserve existing behaviour. Later reuse this execution model for audio `compare`.
+Without `scenarios`, preserve existing behaviour. Audio `compare` shares the process scenario execution model.
 
 ### Example
 

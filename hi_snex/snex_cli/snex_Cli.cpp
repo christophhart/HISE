@@ -8,6 +8,7 @@
 #include "snex_Input.cpp"
 #include "snex_LaunchConfiguration.cpp"
 #include "snex_Scenarios.cpp"
+#include "snex_Compare.cpp"
 #include "snex_CommandLineRunner.cpp"
 #if !SNEX_CLI_EMBEDDED
 #include "snex_RunnerTemplate.cpp"

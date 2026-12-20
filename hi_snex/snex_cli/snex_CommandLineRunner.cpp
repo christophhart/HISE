@@ -112,6 +112,23 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::Verbose] = ArgMode::Optional;
 		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
 		break;
+	case Action::List:
+		if (!SNEX_CLI_EMBEDDED)
+			return {};
+		d.modeName = "list";
+		d.modeDescription = "List embedded input URIs and available backends";
+		break;
+	case Action::Compare:
+		d = getHelp(Action::Process);
+		d.action = a;
+		d.modeName = "compare";
+		d.modeDescription = "Compare audio or numeric --function results against the first backend";
+		for (auto o : { Options::Backend, Options::Trace, Options::DumpCpp })
+			d.options.erase(o);
+		for (auto o : { Options::Backends, Options::Tolerance, Options::NoOutput, Options::Function,
+		                Options::Arguments, Options::ChannelCount })
+			d.options[o] = ArgMode::Optional;
+		break;
 	case Action::Run:
 		d.modeName = "run";
 		d.modeDescription = "Loads and executes a function from a .snex or .snob file";
@@ -141,6 +158,9 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::Oversampling] = ArgMode::Optional;
 		break;
 	}
+
+	if (a == Action::Run || a == Action::Process)
+		d.options[Options::FailFast] = ArgMode::Optional;
 
 	if (a == Action::Compile || a == Action::Run || a == Action::Process || a == Action::Launch)
 	{
@@ -221,6 +241,13 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 		data.args = "NAME[=value]";
 		return data;
 	}
+	case Options::Backends:
+		return { o, "--backends:{list}", SNEX_CLI_EMBEDDED ? "Ordered backends (default jit,cpp)"
+		                                                 : "Ordered backends (default jit,debug)" };
+	case Options::Tolerance:
+		return { o, "--tolerance:{number}", "Absolute tolerance (default 1e-6; use 0 for exact equality)" };
+	case Options::NoOutput:
+		return OptionData(o, "--no-output", "Suppress all comparison WAV files").withDefinedMeansTrue();
 	case Options::Backend:
 #if SNEX_CLI_EMBEDDED
 		return { o, "--backend:{cpp|jit|debug|interpreter}", "Default: cpp. interpreter aliases debug." };
@@ -240,6 +267,8 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 	case Options::OutputFile:
 		if (a == Action::Export)
 			return { o, "--output:{directory}", "Generated project directory" };
+		if (a == Action::Compare)
+			return { o, "--output:{wildcard|default}", "Write all renders, not just failures. Supports {backend} and {scenario}." };
 		return OptionData(o, 
 			"--output:{filePath}", 
 			"The absolute or relative file path to the input file.If optional and ommitted, then it will be derived from\n"
@@ -336,7 +365,15 @@ CommandLineRunner::CommandLineRunner():
   polyHandler(false)
 {
 	setEnableNotifications(false);
+	resetReport();
+}
 
+void CommandLineRunner::resetReport()
+{
+	messages.clear();
+	consoleOutput.clear();
+	errorOutput.clear();
+	errorCode = 0;
 	output = new DynamicObject();
 	output->setProperty("errors", Array<var>());
 	output->setProperty("warnings", Array<var>());
@@ -808,7 +845,13 @@ int CommandLineRunner::performRun()
 		}
 
 		SimpleProfiler execution("function execution");
+		const auto start = Time::getMillisecondCounterHiRes();
 		auto returnValue = wrapper.call(index, var::NativeFunctionArgs(var(), argValues.getRawDataPointer(), numArgs));
+		if (capture != nullptr)
+		{
+			capture->elapsedMs = Time::getMillisecondCounterHiRes() - start;
+			capture->value = returnValue;
+		}
 		execution.flush();
 		logMessage("Output: " + returnValue.toString());
 		metadata = nullptr;
@@ -1042,6 +1085,7 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 
 		{
 			SimpleProfiler sp("running audio callbacks");
+			const auto start = Time::getMillisecondCounterHiRes();
 
 			if (blockSize != 1)
 			{
@@ -1093,10 +1137,16 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 					});
 				}
 			}
+			if (capture != nullptr)
+			{
+				capture->elapsedMs = Time::getMillisecondCounterHiRes() - start;
+				capture->specs = ps;
+				capture->sampleRate = cb->getSampleRate();
+				capture->audio.makeCopyOf(cb->getSignal());
+			}
 		}
-		
 
-		if (hasOption(Options::OutputFile))
+		if (capture == nullptr && hasOption(Options::OutputFile))
 		{
 			SimpleProfiler wf("writing files");
 			auto targetFile = getProcessOutputFile(ps, getOption(Options::OutputFile, "default"));
@@ -1408,7 +1458,7 @@ File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wild
 	if(wildcard == "default")
 		f = "renders/{input}-{backend}-{sampleRate}Hz-{channels}ch-{blockSize}-{oversampling}x.wav";
 
-	f = f.replace("{input}", input::instanceId(getInputUri()));
+	f = f.replace("{input}", input::instanceId(getInputUri()) + renderSuffix);
 	if (scenarioIndex >= 0)
 		f = f.replace("{scenario}", String(scenarioIndex));
 	f = f.replace("{backend}", getBackend().toString());
@@ -1468,8 +1518,42 @@ int CommandLineRunner::performAction()
 
 	try
 	{
-		switch (selectedMode.action)
+		const auto action = selectedMode.action;
+		const auto pattern = getOption(Options::InputFile);
+		if ((action == Action::Process || action == Action::Run || action == Action::Compare || action == Action::Launch)
+		    && !expandedInput && pattern.containsAnyOf("*,"))
 		{
+			Array<StringArray> commands;
+			for (const auto& uri : input::inputs(*this, pattern))
+			{
+				auto args = arguments;
+				for (int i = 1; i < args.size(); ++i)
+					if (args[i].startsWith("--input:"))
+						args.set(i, "--input:" + uri);
+				commands.add(args);
+			}
+			return executeCommands(commands, {}, selectedMode.modeName);
+		}
+		switch (action)
+		{
+#if SNEX_CLI_EMBEDDED
+		case Action::List:
+		{
+			Array<var> inputs;
+			logMessage("Backends: cpp, jit, debug");
+			for (const auto& item : EmbeddedData::getInputs())
+			{
+				const auto uri = String::fromUTF8(item.uri);
+				inputs.add(uri);
+				logMessage(uri);
+			}
+			output->setProperty("inputs", inputs);
+			output->setProperty("backends", Array<var> { "cpp", "jit", "debug" });
+			return 0;
+		}
+#endif
+		case Action::Compare:
+			return compare();
 		case Action::Help:
 			return printHelp();
 			break;
@@ -1514,7 +1598,7 @@ std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 	const auto* item = EmbeddedData::find(getInputUri());
 	if (item == nullptr)
 		throw UriError::fail("Unknown embedded input: " + getInputUri());
-	if (getBackend() == Identifier("cpp") && (preprocessors.getDynamicObject()->getProperties().size() != 0 ||
+	if (!defaultsApplied && getBackend() == Identifier("cpp") && (preprocessors.getDynamicObject()->getProperties().size() != 0 ||
 	                                         hasOption(Options::Optimizations)))
 		throw UriError::fail("Native definitions and optimizations are fixed at export; use --backend:jit to override");
 	const auto defaults = JSON::parse(String::fromUTF8(item->definitions));
@@ -1532,6 +1616,7 @@ std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 		options[Options::ChannelCount] = String(item->channels);
 	if (item->wrapped)
 		options[Options::WrapNodeClass] = {};
+	defaultsApplied = true;
 #endif
 	auto cd = makeCreateData(getInputUri());
 
@@ -1604,6 +1689,7 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 	for (int i = 0; i < (int)Action::numActions; i++)
 		allModes.push_back(getHelp((Action)i));
 
+	arguments = cliArgs;
 	auto mode = cliArgs[0];
 
 	for (const auto& m : allModes)
@@ -1635,7 +1721,9 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 				break; // Validate overrides against the selected target command later.
 
 			matched = true;
-			if (selectedMode.action == Action::Export && target == selectedMode.options.end())
+			if (selectedMode.action == Action::Compare && target == selectedMode.options.end())
+				logError("Unsupported compare option: " + ca);
+			else if (selectedMode.action == Action::Export && target == selectedMode.options.end())
 				logError("Unsupported export option: " + ca);
 			else if (definition)
 			{
@@ -1644,7 +1732,8 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 				else if (auto result = addDefinition(preprocessors, metadataDefinitions, ca); result.failed())
 					logError(result.getErrorMessage());
 			}
-			else if (!o.definedMeansTrue && (ca == o.name || (selectedMode.action == Action::Export &&
+			else if (!o.definedMeansTrue && (ca == o.name || ((selectedMode.action == Action::Export ||
+			         selectedMode.action == Action::Compare) &&
 			         !definition && ca.fromFirstOccurrenceOf(":", false, false).isEmpty())))
 				logError("Missing argument for " + o.name);
 			else
@@ -1654,6 +1743,8 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 				target->second = ArgMode::Resolved;
 			break;
 		}
+		if (!matched && selectedMode.action == Action::Compare)
+			logError("Unknown compare option: " + ca);
 		if (!matched && selectedMode.action == Action::Export)
 			logError("Unknown export option: " + ca);
 		if (!matched && selectedMode.action == Action::Launch)

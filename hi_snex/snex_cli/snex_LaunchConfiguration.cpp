@@ -125,7 +125,7 @@ struct LaunchConfiguration
 
 	static Runner::ModeData findMode(const String& name)
 	{
-		for (auto action : { Action::Process, Action::Run, Action::Compile, Action::Validate })
+		for (auto action : { Action::Process, Action::Compare, Action::Run, Action::Compile, Action::Validate })
 		{
 			auto candidate = Runner::getHelp(action);
 			if (candidate.modeName == name)
@@ -191,8 +191,8 @@ struct LaunchConfiguration
 		if (config.hasProperty("scenarios"))
 		{
 			const auto* list = config["scenarios"].getArray();
-			if (mode.action != Action::Process || list == nullptr || list->isEmpty())
-				return Result::fail("scenarios requires a non-empty array in process mode");
+			if ((mode.action != Action::Process && mode.action != Action::Compare) || list == nullptr || list->isEmpty())
+				return Result::fail("scenarios requires a non-empty array in process or audio compare mode");
 
 			for (const auto& item : *list)
 			{
@@ -331,6 +331,20 @@ int CommandLineRunner::launch()
 		return 1;
 	}
 
+	return executeCommands(commands, source, name);
+}
+
+int CommandLineRunner::executeCommands(const Array<StringArray>& commands, const JavascriptSource& source,
+                                       const String& name)
+{
+	const bool fromConfig = source.uri.isNotEmpty();
+	const bool agent = hasOption(Options::Agent);
+	auto suffixFor = [&](const CommandLineRunner& runner) -> String
+	{
+		if (commands.size() == 1 || fromConfig)
+			return renderSuffix;
+		return "-" + String::toHexString(runner.getOption(Options::InputFile).hashCode64());
+	};
 	// Preflight destinations before the first render. A shared trace path is always ambiguous.
 	Array<File> destinations;
 	for (const auto& args : commands)
@@ -341,6 +355,9 @@ int CommandLineRunner::launch()
 		if (check.parse(args) != 0)
 			return 1;
 		check.options.erase(Options::Agent);
+		check.renderSuffix = suffixFor(check);
+		if (check.selectedMode.action == Action::Compare || check.selectedMode.action == Action::Launch)
+			continue; // Comparison uses unique artifact paths. Launch preflights its resolved commands.
 		if (check.hasOption(Options::Trace))
 		{
 			logError("Multiple inputs or scenarios would overwrite the same --trace file");
@@ -370,19 +387,25 @@ int CommandLineRunner::launch()
 	for (const auto& args : commands)
 	{
 		CommandLineRunner child;
-		child.preprocessors = preprocessors;
-		child.metadataDefinitions = metadataDefinitions;
-		child.launchSource = source;
+		child.launchSource = fromConfig ? source : launchSource;
 		child.scenarios = scenarios;
+		child.expandedInput = !fromConfig;
+		// Direct batches reparse the original -D/-M tokens. Config commands inherit resolved values instead.
+		if (child.launchSource.uri.isNotEmpty())
+		{
+			child.preprocessors = preprocessors;
+			child.metadataDefinitions = metadataDefinitions;
+		}
 		auto code = child.parse(args);
+		child.renderSuffix = suffixFor(child);
 		if (hasOption(Options::FailFast))
 			child.options[Options::FailFast] = {};
-		if (hasOption(Options::Agent))
+		if (agent)
 			child.options[Options::Agent] = {};
 		const auto path = child.getOption(Options::InputFile);
-		if (commands.size() > 1)
-			child.logMessage("Launching " + name + ": " + path);
-		if (!input::exists(child.getInputUri()))
+		if (commands.size() > 1 && !agent)
+			consoleOutput << "[INFO]    " << name << ": " << path << "\n";
+		if (fromConfig && !path.containsAnyOf("*,") && !input::exists(child.getInputUri()))
 		{
 			child.logError("Missing input file: " + path);
 			code = 1;
@@ -391,10 +414,13 @@ int CommandLineRunner::launch()
 			code = child.perform();
 		if (child.hasOption(Options::Agent))
 			options[Options::Agent] = {};
-		else
+		else if (!agent)
+		{
 			consoleOutput << child.finish(code).consoleOutput;
+			errorOutput << child.errorOutput;
+		}
 
-		if (commands.size() == 1)
+		if (commands.size() == 1 && fromConfig)
 		{
 			output = child.output;
 			return code;

@@ -1517,7 +1517,8 @@ CommandLineSession::~CommandLineSession()
 
 bool CommandLineSession::compile(const SnexCallableObjectBase::RuntimeCallableList& callbacks)
 {
-	UriErrorLogger::SimpleProfiler sp("compilation");
+	const bool native = dynamic_cast<HardcodedSnexObject*>(selectedBackend.get()) != nullptr;
+	UriErrorLogger::SimpleProfiler sp(native ? "binding native instance" : "compilation");
 
 	for (const auto& rb : callbacks)
 		selectedBackend->addRuntimeCallable(rb);

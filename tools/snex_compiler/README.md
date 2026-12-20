@@ -40,6 +40,32 @@ and exclusive `selfTime` in milliseconds, and `percentage` of total command time
 uninstrumented work. Do not sum inclusive times across levels. Argument parsing and report formatting
 are outside the timed command. Debug timings are for checking coverage, not performance comparisons.
 
+## Compare backends and batch inputs
+
+```sh
+snex_compiler compare --input:Calc.snex --function:test --args:3 --tolerance:0
+snex_compiler compare "--input:fx/**/*.snex" --profile --no-output --agent
+SnexRunner list --agent
+SnexRunner compare --input:Node.snex --backends:jit,cpp,debug --output:default
+SnexRunner launch "--input:fx/*.snex" --config:sweep --fail-fast
+```
+
+- `run`, `process`, `launch` and `compare` accept comma-separated inputs and quoted glob patterns.
+  `*` matches within a path component, `**` recurses. The compiler searches disk, the runner only its registry.
+  Each match uses its own sibling metadata unless overridden. Any failure makes the batch exit non-zero.
+  `--agent` returns ordered `runs` with input and exit code. Use `--fail-fast` to stop at the first failed case.
+- `compare` runs the same input on each backend. Defaults: `jit,debug` in the compiler and `jit,cpp` in the runner.
+  The first is the reference. Use `--function` for a numeric result, otherwise supply process metadata for audio.
+  `-D` and optimization overrides affect JIT and interpreter only. The report shows effective definitions per backend.
+- Absolute tolerance defaults to `1e-6`. Non-finite results, different audio shapes and failed assertions fail the
+  comparison. `--agent` reports `passed`, `reference` and ordered `backends` with `maxError`, `rmsError` and, on
+  mismatch, `firstMismatch`. For scenarios, see each `scenarios[i].backends`. `--profile` adds `executionMs`
+  excluding compilation. `--time-report` also covers setup, compilation and teardown.
+- By default only failing audio cases write WAVs. `--output:default` or a template such as
+  `--output:out/{input}-{scenario}-{backend}.wav` writes all renders. `--no-output` wins over both.
+  A numerical mismatch also writes a float32 candidate-minus-reference WAV. Reports include `outputFile`
+  and `differenceFile` when written. Existing files are never overwritten.
+
 ## Export a standalone SnexRunner project
 
 ```sh
@@ -76,7 +102,8 @@ python -B tools/snex_compiler/verify_runner.py --output "build/SnexRunner smoke"
 
 This exports two identically named raw sources in different folders and one wrapped node. The generated
 build script builds Debug. After deleting the temporary source tree, the harness checks both raw return values
-and processes the node on C++, JIT and interpreter. Omit `--build` for generation only. The project is retained.
+and processes the node on C++, JIT and interpreter. It also checks `list`, wildcard comparison, fixed native
+values under `-D` overrides and a three-scenario audio comparison. Omit `--build` for generation only.
 The ordinary CLI suite exercises the script with stand-ins, not a native runner build.
 
 ## C++ compatibility and export preview
@@ -155,9 +182,9 @@ var CommandLineConfig = {
         "metadata": { "SAMPLE": "samples/piano.wav" }
     },
     "compare": {
-        "mode": "process",
+        "mode": "compare",
         "input": ["a/Player.snex", "b/Alternative.snex"],
-        "backend": "jit",
+        "backends": "jit,debug",
         "profile": true,
         "block-size": "fruity-loops",
         "seed": 42,
@@ -176,7 +203,7 @@ snex_compiler launch --input:Player.snex
 snex_compiler launch --input:Player.js --config:compare -DQUALITY=1 -MSAMPLE="samples/bass.wav"
 ```
 
-- Use `process`, `run`, `compile` or `validate` as the mode. Use the target command's option names without
+- Use `process`, `run`, `compare`, `compile` or `validate` as the mode. Use the target command's option names without
   `--`. Presence flags take booleans. Explicit CLI values override named settings, including individual definitions.
 - `--config` defaults to `default`. Supply a source or a `.js` entry point. A JS entry looks for a sibling
   `.snex` then `.h` unless `input` selects another source. `--js:path` selects metadata explicitly.
@@ -189,7 +216,7 @@ snex_compiler launch --input:Player.js --config:compare -DQUALITY=1 -MSAMPLE="sa
 
 ### Compile once, process several scenarios
 
-A `process` configuration can generate its `scenarios` array during discovery. For example, put this in the
+A `process` or audio `compare` configuration can generate its `scenarios` array during discovery. Put this in the
 sibling JS of a mono gain node with a `Gain` parameter:
 
 ```js

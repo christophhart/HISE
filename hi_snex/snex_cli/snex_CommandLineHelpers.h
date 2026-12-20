@@ -107,6 +107,8 @@ struct AudioCallbackSimulator : public ProcessorBase,
 	PrepareSpecs getPrepareSpecs(int maxBlockSize) const; 
 	void forEachBlock(int requestedSize, const std::function<void(ProcessDataDyn&)>& audioCallback);
 	void setSeed(int64 seed) { random.setSeed(seed); }
+	const AudioSampleBuffer& getSignal() const { return testSignal; }
+	double getSampleRate() const { return sampleRate; }
 	double getUptime() const { return (double)processPosition / sampleRate; }
 	bool resolveParameters(const scriptnode::ParameterDataList& parameters);
 

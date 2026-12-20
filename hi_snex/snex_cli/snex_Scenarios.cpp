@@ -8,6 +8,7 @@ struct ScenarioBindings
 	Callbacks signatures, active;
 	std::unique_ptr<CommandLineSession> compiler;
 	jit::FunctionCollectionBase::InitialState initial;
+	bool native = false;
 	bool compiled = false;
 	bool compileFailed = false;
 
@@ -26,7 +27,8 @@ struct ScenarioBindings
 				if (!(a == b) || a.isDebugCall != b.isDebugCall || a.realtimeSafe != b.realtimeSafe)
 					return Result::fail("Scenario changed runtime callable: " + b.getFunctionSignature());
 			}
-			return initial.beginInstance();
+			if (!native)
+				return initial.beginInstance();
 		}
 
 		signatures = active;
@@ -44,6 +46,8 @@ struct ScenarioBindings
 			session->setInitialStateTarget(&initial);
 		else if (auto* snob = dynamic_cast<snex::snob::CallableObject*>(backend))
 			snob->setInitialStateTarget(&initial);
+		else if (dynamic_cast<HardcodedSnexObject*>(backend) != nullptr)
+			native = true; // Already compiled. Each adapter owns its own DSP state.
 		else
 			return Result::fail("Backend does not support sequential instances");
 
@@ -59,11 +63,48 @@ struct ScenarioBindings
 		ScenarioBindings& bindings;
 		~ScopedInstance()
 		{
-			bindings.initial.endInstance();
+			if (bindings.native)
+				bindings.compiler.reset();
+			else
+				bindings.initial.endInstance();
 			bindings.active.clear();
 		}
 	};
 };
+
+int CommandLineRunner::runScenario(ScenarioBindings& bindings, int index)
+{
+	scenarioIndex = index;
+	metadataDefinitions = scenarios[index];
+	errorCode = 0;
+	try
+	{
+		if (bindings.compiler == nullptr)
+		{
+			polyHandler.setEnabled(hasOption(Options::Polyphonic));
+			bindings.compiler = createCompiler();
+			if (bindings.compiler == nullptr)
+				throw UriError::fail("Compiler creation failed");
+		}
+		auto metadata = createMetadataProvider();
+		ScenarioBindings::ScopedInstance instance { bindings };
+		auto* js = dynamic_cast<StockJavascriptRuntimeCallable*>(metadata.get());
+		if (js == nullptr)
+			logError("Process mode requires a Javascript metadata file");
+		else if (errorCode == 0)
+		{
+			if (auto r = bindings.begin(*js); r.failed())
+				logError(r.getErrorMessage());
+			else if (processInstance(bindings.compiler.get(), js) != 0)
+				errorCode = 1;
+		}
+	}
+	catch (const UriError& error)
+	{
+		logError(error.errorMessage);
+	}
+	return errorCode;
+}
 
 int CommandLineRunner::performScenarios(std::unique_ptr<CommandLineSession> compiler)
 {
@@ -74,31 +115,10 @@ int CommandLineRunner::performScenarios(std::unique_ptr<CommandLineSession> comp
 	int failed = 0;
 	for (int i = 0; i < scenarios.size(); ++i)
 	{
-		scenarioIndex = i;
-		metadataDefinitions = scenarios[i];
-		errorCode = 0;
 		const auto label = input + " scenario " + String(i);
 		logMessage("Processing " + label);
 		const auto firstMessage = messages.size();
-		try
-		{
-			auto metadata = createMetadataProvider();
-			ScenarioBindings::ScopedInstance instance { bindings };
-			auto* js = dynamic_cast<StockJavascriptRuntimeCallable*>(metadata.get());
-			if (js == nullptr)
-				logError("Process mode requires a Javascript metadata file");
-			else if (errorCode == 0)
-			{
-				if (auto r = bindings.begin(*js); r.failed())
-					logError(r.getErrorMessage());
-				else if (processInstance(bindings.compiler.get(), js) != 0)
-					errorCode = 1;
-			}
-		}
-		catch (const UriError& error)
-		{
-			logError(error.errorMessage);
-		}
+		runScenario(bindings, i);
 
 		if (errorCode != 0)
 		{

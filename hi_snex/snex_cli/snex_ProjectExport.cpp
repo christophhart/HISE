@@ -4,56 +4,6 @@ namespace project
 {
 using Files = std::map<String, String>;
 
-// Traverse only the literal prefix and the matched subdirectories. Keep the public path separate
-// from the absolute file used for I/O, including an explicit ./ or ../ in the pattern.
-static void expand(const File& directory, const String& prefix, const String& pattern, StringArray& matches)
-{
-	const auto part = pattern.upToFirstOccurrenceOf("/", false, false);
-	const auto rest = pattern.fromFirstOccurrenceOf("/", false, false);
-	const bool recursive = part == "**";
-	if (recursive && rest.isNotEmpty())
-		expand(directory, prefix, rest, matches);
-	for (const auto& file : directory.findChildFiles(File::findFilesAndDirectories, false))
-	{
-		const auto name = file.getFileName();
-		if (file.isDirectory() && !file.isSymbolicLink())
-		{
-			if (recursive || (rest.isNotEmpty() && name.matchesWildcard(part, false)))
-				expand(file, prefix + name + "/", recursive ? pattern : rest, matches);
-		}
-		else if (rest.isEmpty() && file.existsAsFile() && name.matchesWildcard(part, false))
-			matches.addIfNotAlreadyThere(prefix + name);
-	}
-}
-
-static StringArray inputs(const CommandLineRunner& runner, const String& input)
-{
-	StringArray result;
-	for (const auto& token : StringArray::fromTokens(input, ",", ""))
-	{
-		if (token.isEmpty())
-			throw UriError::fail("Empty export input");
-		if (!token.containsChar('*'))
-		{
-			result.addIfNotAlreadyThere(token);
-			continue;
-		}
-		auto path = token.replaceCharacter('\\', '/');
-		const auto start = path.substring(0, path.indexOfChar('*')).lastIndexOfChar('/') + 1;
-		const auto prefix = path.substring(0, start);
-		StringArray matches;
-		expand(runner.getFile(prefix), prefix, path.substring(start), matches);
-		if (matches.isEmpty())
-			throw UriError::fail("No inputs matched " + token);
-		matches.sort(false);
-		for (const auto& match : matches)
-			result.addIfNotAlreadyThere(match);
-	}
-	if (result.isEmpty())
-		throw UriError::fail("No export inputs");
-	return result;
-}
-
 // Use byte arrays for source blobs: no raw string delimiter collisions, code-page dependence or
 // MSVC's length limit on concatenated literals. Short strings remain readable in the registry.
 static String blob(String& out, const String& id, const String& text)
@@ -179,13 +129,13 @@ int CommandLineRunner::exportProject()
 		throw UriError::fail("Expected an export directory");
 	settings.load(getOption(Options::HisePath));
 	const auto folder = getFileFromOption(Options::OutputFile);
-	const auto uris = project::inputs(*this, getOption(Options::InputFile));
+	const auto uris = input::inputs(*this, getOption(Options::InputFile));
 	StringArray wrappedUris;
 	if (hasOption(Options::WrappedInputs))
 	{
 		if (hasOption(Options::WrapNodeClass))
 			throw UriError::fail("Use either --wrap-node or --wrap-node:patterns, not both");
-		wrappedUris = project::inputs(*this, getOption(Options::WrappedInputs));
+		wrappedUris = input::inputs(*this, getOption(Options::WrappedInputs));
 		for (const auto& uri : wrappedUris)
 			if (!uris.contains(uri))
 				throw UriError::fail("Wrapped URI is not an export input: " + uri);

@@ -49,6 +49,8 @@ struct CommandLineRunner : public UriErrorLogger,
 		Validate,
 		Compile,
 		Export,
+		Compare,
+		List,
 		Process,
 		Run,
 		Launch,
@@ -70,6 +72,9 @@ struct CommandLineRunner : public UriErrorLogger,
 		Build,
 		CppFormat,
 		Backend,
+		Backends,
+		Tolerance,
+		NoOutput,
 		Function,
 		Arguments,
 		Profile,
@@ -153,9 +158,17 @@ struct CommandLineRunner : public UriErrorLogger,
 
 private:
 
+	void resetReport();
 	void logMessage(const String& message);
 	void logError(const String& error);
 	void logUriError(SourceType s, const UriError& e, NotificationType n = sendNotificationAsync) override;
+
+	struct JavascriptSource
+	{
+		String uri;
+		File resourceRoot;
+		std::pair<bool, String> content;
+	};
 
 	int performAction();
 	int printVersion();
@@ -163,6 +176,21 @@ private:
 	int compile();
 	int exportProject();
 	int launch();
+	int executeCommands(const Array<StringArray>& commands, const JavascriptSource& source, const String& name);
+	int compare();
+	int runScenario(struct ScenarioBindings& bindings, int index);
+	struct Capture
+	{
+		var value;
+		AudioSampleBuffer audio;
+		PrepareSpecs specs {};
+		double sampleRate = 0.0, elapsedMs = 0.0;
+	};
+	Capture* capture = nullptr;
+	StringArray arguments;
+	bool defaultsApplied = false;
+	bool expandedInput = false;
+	String renderSuffix;
 	bool dumpCpp(CommandLineSession& compiler);
 	int performRun();
 	int performProcess();
@@ -171,13 +199,6 @@ private:
 	int validate();
 	int validateInternal(const File& f);
 	int create();
-
-	struct JavascriptSource
-	{
-		String uri;
-		File resourceRoot;
-		std::pair<bool, String> content;
-	};
 
 	String getInputUri() const;
 	JavascriptSource getJavascriptSource() const;

@@ -32,6 +32,9 @@ def main():
                 encoding="ascii")
         subprocess.run([compiler, "create", "--output:Node.snex", "--js", "--parameters:Gain:1", "--wrap-node"],
                        cwd=tmp, check=True)
+        with (sources / "Node.js").open("a", encoding="ascii") as script:
+            script.write('\nvar CommandLineConfig = {sweep:{mode:"compare", backends:"jit,cpp,debug", '
+                         'scenarios:[{CASE:1},{CASE:2},{CASE:1}]}};\n')
         command = [compiler, "export", "--input:**/*.snex", "--wrap-node:Node.snex", "-DOFFSET=4",
                    "--optimizations:O0", f"--output:{output}", f"--hise-path:{root}", "--build-config:Debug"]
         if args.build:
@@ -58,7 +61,30 @@ def main():
                 raise RuntimeError(f"{backend} {folder}: unexpected result: {logs}")
         subprocess.run([runner, "process", "--input:Node.snex", f"--backend:{backend}"],
                        cwd=output, check=True, timeout=60)
-    print(f"Native, JIT and interpreter smoke tests passed: {runner}")
+    def agent(*tokens, fail=False):
+        result = subprocess.run([runner, *tokens, "--agent"], cwd=output, stdout=subprocess.PIPE, timeout=90)
+        if result.returncode != int(fail):
+            raise RuntimeError(f"{tokens}: unexpected exit {result.returncode}: {result.stdout!r}")
+        return json.loads(result.stdout)
+
+    registry = agent("list")
+    raw = ["one/Calc.snex", "two/Calc.snex"]
+    if sorted(registry["inputs"]) != ["Node.snex", *raw] or set(registry["backends"]) != {"jit", "cpp", "debug"}:
+        raise RuntimeError(f"Unexpected registry: {registry}")
+    compare = ["compare", "--function:test", "--args:3", "--tolerance:0"]
+    runs = agent(*compare, "--input:**/Calc.snex")["runs"]
+    if [r["input"] for r in runs] != raw or any([b["backend"] for b in r["backends"]] != ["jit", "cpp"] for r in runs):
+        raise RuntimeError(f"Unexpected wildcard comparison: {runs}")
+    changed = agent(*compare, "--input:one/Calc.snex", "-DOFFSET=5", fail=True)["backends"]
+    if [b["definitions"]["OFFSET"] for b in changed] != [5, 4] or changed[1]["maxError"] != 1:
+        raise RuntimeError(f"Native definition override was not isolated: {changed}")
+    sweep = agent("launch", "--input:Node.snex", "--config:sweep", "--profile", "--time-report", "--no-output")
+    calls = lambda name: sum(p["calls"] for p in sweep["profiles"] if p["errorMessage"] == name)
+    if calls("compilation") != 2 or calls("binding native instance") != 3:
+        raise RuntimeError(f"Expected two compilations and three native instances: {sweep['profiles']}")
+    if len(sweep["scenarios"]) != 3 or any(len(s["backends"]) != 3 for s in sweep["scenarios"]):
+        raise RuntimeError(f"Incomplete audio sweep: {sweep}")
+    print(f"Native, JIT and interpreter smoke tests and comparisons passed: {runner}")
 
 
 if __name__ == "__main__":

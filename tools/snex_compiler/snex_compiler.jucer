@@ -46,6 +46,8 @@
       <FILE id="SnInpC" name="snex_Input.cpp" compile="0" resource="0" file="../../hi_snex/snex_cli/snex_Input.cpp"/>
       <FILE id="SnEmbH" name="snex_EmbeddedData.h" compile="0" resource="0"
             file="../../hi_snex/snex_cli/snex_EmbeddedData.h"/>
+      <FILE id="SnCmp6" name="snex_Compare.cpp" compile="0" resource="0"
+            file="../../hi_snex/snex_cli/snex_Compare.cpp"/>
       <FILE id="SnScnC" name="snex_Scenarios.cpp" compile="0" resource="0"
             file="../../hi_snex/snex_cli/snex_Scenarios.cpp"/>
       <FILE id="SnLauC" name="snex_LaunchConfiguration.cpp" compile="0" resource="0"

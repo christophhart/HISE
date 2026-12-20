@@ -40,6 +40,89 @@ class CliAdditions(unittest.TestCase):
         path.write_text(data, encoding="ascii")
         return path
 
+    def test_compare_functions_and_batches(self):
+        self.write("fx/a.snex", "int test(int x) { return x + AMOUNT; }")
+        self.write("fx/b.snex", "double test(double x) { return x / x; }")
+        self.write("fx/sub/a.snex", "int test(int x) { return AMOUNT - x; }")
+        opts = ["--function:test", "--args:0", "-DAMOUNT=7", "--agent"]
+        args = ["compare", "--input:fx/**/*.snex", *opts, "--tolerance:0", "--profile"]
+        runs = json.loads(self.cli(*args, fail=True))["runs"]
+        self.assertEqual([r["input"] for r in runs], ["fx/a.snex", "fx/b.snex", "fx/sub/a.snex"])
+        self.assertEqual([r["exitCode"] for r in runs], [0, 1, 0])
+        self.assertTrue(runs[1]["backends"][1]["nonFinite"])
+        self.assertEqual(len(json.loads(self.cli(*args, "--fail-fast", fail=True))["runs"]), 2)
+        a, b = runs[0]["backends"]
+        self.assertEqual((a["backend"], b["backend"], b["maxError"], b["rmsError"]), ("jit", "debug", 0, 0))
+        self.assertEqual(a["definitions"], {"AMOUNT": 7})
+        self.assertEqual(a["value"], 7)
+        self.assertGreaterEqual(a["executionMs"], 0)
+        self.assertEqual(len(json.loads(self.cli("run", "--input:fx/*a.snex", *opts))["runs"]), 1)
+        for bad in ("--tolerance:-1", "--tolerance:nan", "--backends:jit", "--backends:debug,interpreter",
+                    "--backends:jit,cpp", "--backend:jit", "--unknown"):
+            self.cli("compare", "--input:fx/a.snex", *opts, bad, fail=True)
+        self.assertIn("No inputs matched", self.cli("compare", "--input:missing/*.snex", *opts, fail=True))
+
+    def test_compare_audio(self):
+        self.cli("create", "--output:Node.snex")
+        path = self.root / "Node.snex"
+        path.write_text(path.read_text().replace("void process(ProcessData<1>& pd)\n{",
+            "void process(ProcessData<1>& pd)\n{\nProbe.mark(1);\n"
+            "for (auto& s : pd[0]) s = (float)Probe.read(0) * 0.125f;"))
+        # A stripped debug callback deliberately makes the interpreter disagree with optimized JIT.
+        self.write("Node.js", '''var flag = 0;
+var RuntimeCallables = [
+    {signature:"void Probe.mark(int)", isDebugCall:true, callback:function(i) { flag = i; }},
+    {signature:"int Probe.read(int)", callback:function(i) { return flag; }}];
+var TestSignal = {sampleRate:44100, data:[Signal.silence(32)]};''')
+        args = ["compare", "--input:Node.snex", "--agent", "--optimizations:O3", "--backends:debug,jit"]
+        good = json.loads(self.cli(*args, "--tolerance:0.125"))
+        self.assertEqual(good["reference"], "debug")
+        self.assertTrue(good["passed"])
+        self.cli(*args, "--no-output", "--output:ignored.wav", fail=True)
+        self.assertFalse(list(self.root.rglob("*.wav")))
+        bad = json.loads(self.cli(*args, fail=True))["backends"]
+        self.assertEqual(bad[1]["firstMismatch"], "channel 0 sample 0")
+        self.assertEqual((bad[1]["maxError"], bad[1]["rmsError"]), (0.125, 0.125))
+        for backend in bad:
+            self.assertTrue(Path(backend["outputFile"]).is_file())
+        diff = Path(bad[1]["differenceFile"]).read_bytes()
+        fmt = diff.index(b"fmt ") + 8
+        self.assertEqual(diff[fmt:fmt+2], b"\x03\x00")  # WAVE_FORMAT_IEEE_FLOAT
+        self.assertEqual(diff[fmt+14:fmt+16], b"\x20\x00")
+        data = diff.index(b"data") + 8
+        self.assertEqual(diff[data:data+128], b"\x00\x00\x00\xbe" * 32)  # candidate - reference
+        self.cli(*args, "--tolerance:1", "--output:out-{backend}.wav")
+        self.assertEqual(len(list(self.root.glob("out-*.wav"))), 2)
+
+    def test_process_wildcard_metadata_and_destinations(self):
+        self.cli("create", "--output:Node.snex")
+        source = (self.root / "Node.snex").read_text()
+        for folder, length in (("a", 32), ("b", 64)):
+            self.write(f"fx/{folder}/Node.snex", source)
+            self.write(f"fx/{folder}/Node.js", "var TestSignal = {sampleRate:44100, "
+                       f"data:[Signal.silence({length})]}};")
+        args = ["process", "--input:fx/**/*.snex", "--agent"]
+        self.cli(*args, "--output:shared.wav", fail=True)
+        self.assertFalse((self.root / "shared.wav").exists())
+        result = json.loads(self.cli(*args, "--output:default"))
+        self.assertEqual(len(result["runs"]), 2)
+        renders = list((self.root / "renders").glob("*.wav"))
+        self.assertEqual(len(renders), 2)
+        self.assertNotEqual(renders[0].stat().st_size, renders[1].stat().st_size)
+
+    def test_compare_scenarios(self):
+        self.cli("create", "--output:Node.snex")
+        self.write("Node.js", '''var CommandLineConfig = {"default": {mode:"compare",
+    scenarios:[{N:1},{N:2},{N:1}], backends:"jit,debug", tolerance:0}};
+var TestSignal = {sampleRate:44100, data:[Signal.silence(32)]};
+var Listeners = {onFinish:function(result) { Test.expect(Preprocessors.N != 2, "middle failure"); }};''')
+        args = ["launch", "--input:Node.snex", "--agent", "--time-report", "--no-output"]
+        result = json.loads(self.cli(*args, fail=True))
+        self.assertEqual([r["exitCode"] for r in result["scenarios"]], [0, 1, 0])
+        self.assertEqual(sum(p["calls"] for p in result["profiles"] if p["errorMessage"] == "compilation"), 2)
+        self.assertEqual(len(json.loads(self.cli(*args, "--fail-fast", fail=True))["scenarios"]), 2)
+        self.assertEqual(len(json.loads(self.cli("launch", "--input:*.snex", "-MN=1", "--agent"))["runs"]), 1)
+
     def test_project_export(self):
         root = Path(__file__).resolve().parents[2]
         code = "int test(int x) { return x + AMOUNT; }\n"
