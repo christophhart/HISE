@@ -451,11 +451,19 @@ double MacroControlBroadcaster::MacroControlledParameterData::getParameterRangeL
 
 float MacroControlBroadcaster::MacroControlledParameterData::getNormalizedValue(double normalizedSliderInput)
 {
-	return (float)(parameterRange.convertFrom0to1 ( inverted ? (1.0 - normalizedSliderInput) : normalizedSliderInput));
+	auto value = parameterRange.convertFrom0to1(inverted ? (1.0 - normalizedSliderInput) : normalizedSliderInput);
 
-	
-	//return inverted ? (float)(parameterRange.getEnd() - normalizedSliderInput * parameterRange.getLength()):
-	//				  (float)(parameterRange.getStart() + normalizedSliderInput * parameterRange.getLength());
+	// snapToLegalValue() needs sorted limits, but the range can be reversed
+	if (parameterRange.interval > 0.0 && parameterRange.start != parameterRange.end)
+	{
+		NormalisableRange<double> stepRange(jmin(parameterRange.start, parameterRange.end),
+		                                    jmax(parameterRange.start, parameterRange.end),
+		                                    parameterRange.interval);
+
+		value = stepRange.snapToLegalValue(value);
+	}
+
+	return (float)value;
 };
 
 		
