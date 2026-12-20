@@ -44,7 +44,7 @@ using namespace hise;
 CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 {
 #if SNEX_CLI_EMBEDDED
-	if (a == Action::Create || a == Action::Compile || a == Action::Validate)
+	if (a == Action::Create || a == Action::Compile || a == Action::Validate || a == Action::Export)
 		return {};
 #endif
 	ModeData d;
@@ -78,6 +78,16 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::ListConfigs] = ArgMode::Optional;
 		d.options[Options::FailFast] = ArgMode::Optional;
 		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
+		break;
+	case Action::Export:
+		d.modeName = "export";
+		d.modeDescription = "Generate a standalone native SnexRunner project from sources or quoted * and ** globs";
+		d.options[Options::InputFile] = ArgMode::Required;
+		d.options[Options::OutputFile] = ArgMode::Required;
+		for (auto o : { Options::ProjectName, Options::HisePath, Options::BuildConfig, Options::Build,
+		                Options::WrapNodeClass, Options::WrappedInputs, Options::RuntimeJavascript, Options::ChannelCount,
+		                Options::Optimizations, Options::Preprocessor, Options::Metadata })
+			d.options[o] = ArgMode::Optional;
 		break;
 	case Action::Compile:
 		d.modeName = "compile";
@@ -213,7 +223,7 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 	}
 	case Options::Backend:
 #if SNEX_CLI_EMBEDDED
-		return { o, "--backend:{jit|debug|interpreter}", "Select a backend. interpreter aliases debug." };
+		return { o, "--backend:{cpp|jit|debug|interpreter}", "Default: cpp. interpreter aliases debug." };
 #else
 		return { o, "--backend:{snob|jit|debug|interpreter}", "Select a backend. interpreter aliases debug." };
 #endif
@@ -228,6 +238,8 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 		return { o, "--input:{filePath}", "The absolute or relative file path to the input file" };
 #endif
 	case Options::OutputFile:
+		if (a == Action::Export)
+			return { o, "--output:{directory}", "Generated project directory" };
 		return OptionData(o, 
 			"--output:{filePath}", 
 			"The absolute or relative file path to the input file.If optional and ommitted, then it will be derived from\n"
@@ -241,9 +253,13 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 			.withCondition(a == Action::Create, {},
 				"The file path (either relative to CWD or an absolute path");
 	case Options::HisePath:
-		return { o, 
-			"--hisePath:{filePath}", 
-			"The directory path to the HISE source code" };
+		return { o, "--hise-path:{directory}", "Absolute HISE source root (default: compilerSettings.xml)" };
+	case Options::ProjectName:
+		return { o, "--name:{identifier}", "Project and executable name (default: SnexRunner)" };
+	case Options::BuildConfig:
+		return { o, "--build-config:{Debug|Release}", "Configuration for the generated script (default: Release)" };
+	case Options::Build:
+		return OptionData(o, "--build", "Run the generated build script after export").withDefinedMeansTrue();
 	case Options::Arguments:
 		return { o, 
 			"--args:{a1,a2,a3}", 
@@ -280,6 +296,8 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 			"adds an oversampling stage before processing the signal. The output is then downsampled again for comparability"};
 	case Options::Polyphonic:
 		return OptionData(o, "--poly", "Enables polyphonic processing.").withDefinedMeansTrue();
+	case Options::WrappedInputs:
+		return { o, "--wrap-node:{patterns}", "Only wrap these input URIs or comma-separated patterns" };
 	case Options::WrapNodeClass:
 		return OptionData(o, 
 			"--wrap-node", 
@@ -1393,7 +1411,7 @@ File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wild
 	f = f.replace("{input}", input::instanceId(getInputUri()));
 	if (scenarioIndex >= 0)
 		f = f.replace("{scenario}", String(scenarioIndex));
-	f = f.replace("{backend}", getOption(Options::Backend, "jit"));
+	f = f.replace("{backend}", getBackend().toString());
 	f = f.replace("{sampleRate}", String(ps.sampleRate));
 	f = f.replace("{channels}", String(ps.numChannels));
 	f = f.replace("{blockSize}", String(ps.blockSize));
@@ -1458,6 +1476,10 @@ int CommandLineRunner::performAction()
 		case Action::Version:
 			return printVersion();
 			break;
+#if !SNEX_CLI_EMBEDDED
+		case Action::Export:
+			return exportProject();
+#endif
 		case Action::Compile:
 			return compile();
 			break;
@@ -1488,12 +1510,46 @@ std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 {
 	SimpleProfiler sp("creating compiler");
 
+#if SNEX_CLI_EMBEDDED
+	const auto* item = EmbeddedData::find(getInputUri());
+	if (item == nullptr)
+		throw UriError::fail("Unknown embedded input: " + getInputUri());
+	if (getBackend() == Identifier("cpp") && (preprocessors.getDynamicObject()->getProperties().size() != 0 ||
+	                                         hasOption(Options::Optimizations)))
+		throw UriError::fail("Native definitions and optimizations are fixed at export; use --backend:jit to override");
+	const auto defaults = JSON::parse(String::fromUTF8(item->definitions));
+	preprocessors = preprocessors.clone();
+	for (const auto& entry : defaults.getDynamicObject()->getProperties())
+	{
+		if (metadataDefinitions.hasProperty(entry.name))
+			throw UriError::fail("Conflicting export definition: " + entry.name.toString());
+		if (!preprocessors.hasProperty(entry.name))
+			preprocessors.getDynamicObject()->setProperty(entry.name, entry.value);
+	}
+	if (!hasOption(Options::Optimizations))
+		options[Options::Optimizations] = String::fromUTF8(item->optimizations);
+	if (!hasOption(Options::ChannelCount))
+		options[Options::ChannelCount] = String(item->channels);
+	if (item->wrapped)
+		options[Options::WrapNodeClass] = {};
+#endif
 	auto cd = makeCreateData(getInputUri());
 
 	MultiBackendFactory f;
 	f.setBackend(getBackend());
+	SnexCallableObjectBase::Ptr ptr;
+#if SNEX_CLI_EMBEDDED
+	if (getBackend() == Identifier("cpp"))
+	{
+		auto factory = getSnexCallableObjectFactory();
+		if (factory != nullptr)
+			ptr = factory->create(cd);
+	}
+	else
+#endif
+		ptr = f.create(cd);
 
-	if (auto ptr = f.create(cd))
+	if (ptr != nullptr)
 	{
 		// An empty pass list requests session defaults. Explicit O0 instead means no passes.
 		if (getOption(Options::Optimizations).trim() == "O0")
@@ -1579,14 +1635,17 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 				break; // Validate overrides against the selected target command later.
 
 			matched = true;
-			if (definition)
+			if (selectedMode.action == Action::Export && target == selectedMode.options.end())
+				logError("Unsupported export option: " + ca);
+			else if (definition)
 			{
 				if (target == selectedMode.options.end())
 					logError("Unsupported definition: " + ca);
 				else if (auto result = addDefinition(preprocessors, metadataDefinitions, ca); result.failed())
 					logError(result.getErrorMessage());
 			}
-			else if (!o.definedMeansTrue && ca == o.name)
+			else if (!o.definedMeansTrue && (ca == o.name || (selectedMode.action == Action::Export &&
+			         !definition && ca.fromFirstOccurrenceOf(":", false, false).isEmpty())))
 				logError("Missing argument for " + o.name);
 			else
 				options[o.o] = ca.fromFirstOccurrenceOf(":", false, false);
@@ -1595,6 +1654,8 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 				target->second = ArgMode::Resolved;
 			break;
 		}
+		if (!matched && selectedMode.action == Action::Export)
+			logError("Unknown export option: " + ca);
 		if (!matched && selectedMode.action == Action::Launch)
 			launchOverrides.add(ca);
 	}
@@ -1678,7 +1739,7 @@ int CommandLineRunner::getChannelCount() const
 
 Identifier CommandLineRunner::getBackend() const
 {
-	auto b = getOption(Options::Backend, "jit");
+	auto b = getOption(Options::Backend, SNEX_CLI_EMBEDDED ? "cpp" : "jit");
 	
 #if SNEX_CLI_EMBEDDED
 	if (b == "snob")

@@ -39,6 +39,10 @@
             file="../../hi_snex/snex_cli/snex_CommandLineRunner.h"/>
       <FILE id="SnCliC" name="snex_Cli.cpp" compile="0" resource="0" file="../../hi_snex/snex_cli/snex_Cli.cpp"/>
       <FILE id="SnCliH" name="snex_Cli.h" compile="0" resource="0" file="../../hi_snex/snex_cli/snex_Cli.h"/>
+      <FILE id="SnPrjC" name="snex_ProjectExport.cpp" compile="0" resource="0"
+            file="../../hi_snex/snex_cli/snex_ProjectExport.cpp"/>
+      <FILE id="SnRunC" name="snex_RunnerTemplate.cpp" compile="0" resource="0"
+            file="../../hi_snex/snex_cli/snex_RunnerTemplate.cpp"/>
       <FILE id="SnInpC" name="snex_Input.cpp" compile="0" resource="0" file="../../hi_snex/snex_cli/snex_Input.cpp"/>
       <FILE id="SnEmbH" name="snex_EmbeddedData.h" compile="0" resource="0"
             file="../../hi_snex/snex_cli/snex_EmbeddedData.h"/>

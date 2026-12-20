@@ -48,6 +48,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		Create,
 		Validate,
 		Compile,
+		Export,
 		Process,
 		Run,
 		Launch,
@@ -64,6 +65,9 @@ struct CommandLineRunner : public UriErrorLogger,
 		OutputDirectory,
 		ProcessData,
 		HisePath,
+		ProjectName,
+		BuildConfig,
+		Build,
 		CppFormat,
 		Backend,
 		Function,
@@ -76,6 +80,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		Seed,
 		Polyphonic,
 		WrapNodeClass,
+		WrappedInputs,
 		DumpMir,
 		DumpAst,
 		DumpCpp,
@@ -156,6 +161,7 @@ private:
 	int printVersion();
 	int printHelp();
 	int compile();
+	int exportProject();
 	int launch();
 	bool dumpCpp(CommandLineSession& compiler);
 	int performRun();

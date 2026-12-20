@@ -13,6 +13,10 @@ struct EmbeddedData
 		const char* source;
 		const char* xml;
 		const char* javascript;
+		const char* definitions;
+		const char* optimizations;
+		bool wrapped;
+		int channels;
 	};
 
 	static const std::vector<Input>& getInputs();

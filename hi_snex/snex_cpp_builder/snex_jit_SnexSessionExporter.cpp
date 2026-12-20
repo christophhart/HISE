@@ -192,8 +192,8 @@ Result SnexSessionExporter::generate(SnexSession& session, CppCodeCollection::It
 	const auto uri = session.getCodeProvider().getUri();
 	const auto name = session.getCodeProvider().getInstanceId();
 	const bool wrapped = cd.context == Context::WrappedTemplateNode;
-	const bool raw = cd.context == Context::RawFunctions;
 	session.finaliseRuntimeCallables();
+	const bool raw = cd.context == Context::RawFunctions && !session.getCompiledNodeProperties().initialised;
 	if (session.getLastResult().failed())
 		return Result::fail(uri + ": " + session.getLastResult().getErrorMessage());
 	if (session.isSnexExclusive())

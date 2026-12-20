@@ -9,6 +9,10 @@
 #include "snex_LaunchConfiguration.cpp"
 #include "snex_Scenarios.cpp"
 #include "snex_CommandLineRunner.cpp"
+#if !SNEX_CLI_EMBEDDED
+#include "snex_RunnerTemplate.cpp"
+#include "snex_ProjectExport.cpp"
+#endif
 
 namespace snex::cli
 {

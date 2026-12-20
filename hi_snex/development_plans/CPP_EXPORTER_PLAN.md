@@ -1,6 +1,6 @@
 # SNEX CLI launch scenarios, C++ exporter and SnexRunner
 
-Design and implementation plan. Export and comparison commands below describe the target CLI.
+Design and implementation plan. Comparison, listing and runtime wildcard commands describe the target CLI.
 
 ## Implementation status
 
@@ -16,7 +16,13 @@ Design and implementation plan. Export and comparison commands below describe th
 - Phase 4: `run` and `process` support `--dump-cpp` on source sessions. The exporter consumes the include-scan
   source snapshot and the compiler's resolved runtime signatures. It emits `snex_objects.cpp`, a `snex2cpp::createFactory()`
   entry point and URI-derived object headers. The CLI suite checks generated text, not native execution.
-  The maintainer should run `testHardcodedCallableReset` and build generated adapters before signing off.
+  Generated adapters passed the phase 5 smoke test. `testHardcodedCallableReset` remains a separate maintainer check.
+- Phase 5: `snex_compiler export` generates the project, registry and build script. Use `--wrap-node` for
+  wrapped collections or `--wrap-node:patterns` for wrapped members of a mixed collection. The CLI suite runs
+  the build script with stand-ins. Maintainer verified the Windows VS 2026 Debug build and smoke test with
+  `python tools/snex_compiler/verify_runner.py --output "build/SnexRunner smoke" --build`. Both same-stem raw
+  inputs and the wrapped node passed on C++, JIT and interpreter after removal of the source tree.
+  The next phases are runtime `list`/`compare`/batch support (6) and backend sweep verification (7).
 - Compatibility checks run during source compilation and SNOB authoring. Format 8 stores neither the original
   creation context nor the pragma. Reloading a prepared artifact still uses the unrestricted compiler; carrying
   the policy through runtime specialization remains open pending a SNOB format decision.

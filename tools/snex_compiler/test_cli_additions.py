@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import os
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
@@ -37,6 +39,116 @@ class CliAdditions(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(data, encoding="ascii")
         return path
+
+    def test_project_export(self):
+        root = Path(__file__).resolve().parents[2]
+        code = "int test(int x) { return x + AMOUNT; }\n"
+        self.write("fx/Sub dir/Calc.snex", code)
+        self.write("fx/Calc.snex", code)
+        self.write("fx/Calc.js", 'var message = "hello";')
+        self.write("fx/Calc.xml", '<Parameters/>')
+        build = self.root / "build output"
+        opts = ["export", "--output:build output", "--name:Sweep", "--agent", "-DAMOUNT=7", f"--hise-path:{root}"]
+        args = [*opts, "--input:fx/**/*.snex"]
+        report = json.loads(self.cli(*args))
+        self.assertEqual(report["inputs"], ["fx/Calc.snex", "fx/Sub dir/Calc.snex"])
+        self.assertTrue(Path(report["buildScript"]).is_file())
+        project = ET.parse(report["project"]).getroot()
+        self.assertIn("SNEX_CLI_EMBEDDED=1", project.get("defines"))
+        self.assertEqual({f.get("name") for f in project.iter("FILE") if f.get("compile") == "1"},
+                         {"Main.cpp", "snex_objects.cpp"})
+        for f in project.iter("FILE"):
+            self.assertTrue((build / f.get("file")).is_file(), f.get("file"))
+        registry = (build / "Source/EmbeddedData.h").read_text()
+        self.assertIn("fx/Sub dir/Calc.snex", registry)
+        self.assertIn("xml0[]", registry)
+        self.assertIn("js0[]", registry)
+        self.assertNotIn(str(self.root), registry)
+        headers = list(build.glob("Source/Object_*.h"))
+        self.assertEqual(len(headers), 2)
+        for uri in report["inputs"]:
+            self.assertEqual(sum(f'cd.getUri() != "{uri}"' in h.read_text() for h in headers), 1)
+        cache = self.write("build output/Builds/cache", "keep")
+        def snapshot():
+            return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in build.rglob("*") if p.is_file()}
+        before = snapshot()
+        self.cli(*args)
+        self.assertEqual(snapshot(), before)
+        self.write("fx/Sub dir/Calc.snex", "#pragma snexclusive\n" + code)
+        self.assertIn("#pragma snexclusive", self.cli(*args, fail=True))
+        self.assertEqual(snapshot(), before)
+        self.cli(*opts, "--input:fx/*.snex")
+        self.assertEqual(sum(h.exists() for h in headers), 1)
+        self.assertEqual(cache.read_text(), "keep")
+        self.assertIn("No inputs matched", self.cli(*opts, "--input:fx/absent*.snex", fail=True))
+        self.assertIn("Invalid project name", self.cli(*args, "--name:../oops", fail=True))
+        self.assertIn("absolute", self.cli(*args, "--hise-path:.", fail=True))
+        path = self.write("unrelated/Source/Main.cpp", "keep")
+        self.assertIn("collision", self.cli(*opts, "--input:fx/Calc.snex", "--output:unrelated", fail=True))
+        self.assertEqual(path.read_text(), "keep")
+        self.assertFalse((path.parents[1] / "Sweep.jucer").exists())
+        self.write("build output/Source/Main.cpp", "edited")
+        self.assertIn("modified", self.cli(*opts, "--input:fx/Calc.snex", fail=True))
+
+    def test_mixed_export(self):
+        root = Path(__file__).resolve().parents[2]
+        self.cli("create", "--output:Node.snex", "--wrap-node", "--js")
+        self.cli("create", "--output:Plain.snex", "--js")
+        plain = self.root / "Plain.snex"
+        self.write(plain.name, plain.read_text().replace("#pragma snexclusive", ""))
+        self.write("Calc.snex", "int test(int x) { return x; }")
+        args = ["export", "--input:./Calc.snex,Node.snex,Plain.snex", "--output:mixed", f"--hise-path:{root}"]
+        self.assertIn("--wrap-node", self.cli(*args, fail=True))
+        report = json.loads(self.cli(*args, "--wrap-node:Node.snex", "--agent"))
+        self.assertEqual(report["inputs"], ["./Calc.snex", "Node.snex", "Plain.snex"])
+        folder = self.root / "mixed/Source"
+        headers = [h.read_text() for h in folder.glob("Object_*.h")]
+        self.assertEqual(len(headers), 3)
+        self.assertEqual(sum("bindScriptnode(*this)" in h for h in headers), 2)
+        self.assertEqual(sum("registerCallback<int, int>" in h for h in headers), 1)
+        self.assertEqual(sum("Node<Voices> node" in h for h in headers), 1)
+        self.assertTrue(any('cd.getUri() != "./Calc.snex"' in h for h in headers))
+
+    def test_export_script_with_standins(self):
+        # Never launch a real build here. Exercise the generated script and CLI child process end to end.
+        self.write("Raw.snex", "int test(int x) { return x; }")
+        root = Path(__file__).resolve().parents[2]
+        env = os.environ.copy()
+        if os.name == "nt":
+            stub = self.write("tool stub.cmd", '@echo off\necho MOCK %*\nif "%~1"=="--resave" echo edited > "%~2"\n'
+                              'exit /b %MOCK_STATUS%\n')
+        else:
+            stub = self.write("tool stub.sh", '#!/bin/sh\necho MOCK "$@"\nif [ "$1" = --resave ]; then echo edited > "$2"; fi\n'
+                              'exit "$MOCK_STATUS"\n')
+            stub.chmod(0o755)
+        env.update(SNEX_PROJUCER=str(stub), SNEX_MSBUILD=str(stub), SNEX_XCODEBUILD=str(stub))
+        for status in (0, 7):
+            env["MOCK_STATUS"] = str(status)
+            result = subprocess.run([self.exe, "export", "--input:Raw.snex", "--output:build dir", "--build",
+                                     "--build-config:Debug", "--agent", f"--hise-path:{root}"], cwd=self.root,
+                                    env=env, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, status, result.stdout)
+            data = json.loads(result.stdout)
+            self.assertEqual(data["buildExitCode"], status)
+            self.assertEqual(data["buildConfig"], "Debug")
+            self.assertEqual(ET.parse(data["project"]).getroot().get("name"), "SnexRunner")
+            self.assertIn("MOCK --resave", data["buildOutput"])
+            if status == 0 and not sys.platform.startswith("linux"):
+                self.assertIn("Debug", data["buildOutput"])
+            self.assertTrue((self.root / "build dir/Source/snex_objects.cpp").is_file())
+        if os.name == "nt":
+            project = ET.parse(data["project"]).getroot()
+            vs = next(e for e in project.find("EXPORTFORMATS") if e.tag.startswith("VS"))
+            binary = self.write("build dir/" + vs.get("targetFolder") + "/x64/Debug/ConsoleApp/SnexRunner.exe", "ok")
+            env.update(MOCK_STATUS="0", MOCK_EXE=str(binary))
+            env["SNEX_MSBUILD"] = str(self.write("fail.cmd", '@echo off\necho broken > "%MOCK_EXE%"\n'
+                                                'echo native diagnostics\nexit /b 9\n'))
+            result = subprocess.run([self.exe, "export", "--input:Raw.snex", "--output:build dir", "--build",
+                                     "--build-config:Debug", "--agent", f"--hise-path:{root}"], cwd=self.root,
+                                    env=env, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 9, result.stdout)
+            self.assertIn("native diagnostics", json.loads(result.stdout)["buildOutput"])
+            self.assertEqual(binary.read_text(), "ok")
 
     def test_time_report(self):
         self.write("Calc.snex", "int test(int x) { return x + 1; }\n")

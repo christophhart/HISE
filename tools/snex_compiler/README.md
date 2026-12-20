@@ -40,6 +40,45 @@ and exclusive `selfTime` in milliseconds, and `percentage` of total command time
 uninstrumented work. Do not sum inclusive times across levels. Argument parsing and report formatting
 are outside the timed command. Debug timings are for checking coverage, not performance comparisons.
 
+## Export a standalone SnexRunner project
+
+```sh
+snex_compiler export --input:Calc.snex --output:build
+snex_compiler export "--input:fx/**/*.snex" --wrap-node --output:build --name:Filters
+snex_compiler export --input:Calc.snex,Node.snex --wrap-node:Node.snex --output:build --build --build-config:Debug
+```
+
+- `export` generates a Projucer project and `build.bat` or `build.sh`. Default name: `SnexRunner`.
+  Without `--build` it does not run Projucer or a native compiler. `--build-config` defaults to Release.
+  Run the script directly to rebuild. On Linux the script stops after Makefile generation.
+- The compiler reads `HisePath`, `UseIPP` and `VisualStudioVersion` from HISE's `compilerSettings.xml`.
+  `--hise-path:` accepts an absolute source root. Without settings, supply this path; VS 2026 and no IPP are assumed.
+- Explicit input tokens are the public URIs. Quote `*` and `**` patterns; each expands in alphabetical order.
+  Use `--wrap-node` for all wrapped inputs or `--wrap-node:patterns` for a subset of a mixed export.
+  Raw functions and complete unwrapped scriptnode callbacks use the class wrapper. Remove `#pragma snexclusive`
+  before exporting a raw scratchpad. `--dump-cpp` is useful for inspecting individual generated adapters.
+- The project embeds SNEX, sibling XML and JS (or `--js:path`), definitions and optimization settings.
+  External audio and data are not bundled. At runtime use `--cwd` for embedded JS resources or supply
+  `--js:path` to replace the script and resolve resources relative to that file.
+- Use a dedicated output folder. `.snex-export.json` tracks generated paths and content hashes. Re-exporting
+  preserves unchanged files and build caches, rejects unrelated or edited files and removes stale generated files.
+  A build failure retains the sources. With `--agent`, see `buildOutput` and `buildExitCode` for diagnostics.
+- The runner defaults to `cpp`. Use `--backend:jit` or `--backend:debug` to compile the embedded SNEX instead.
+  Runtime `-D` and optimization overrides require a SNEX backend. Omit `--input` for single-input exports.
+
+### Maintainer smoke test
+
+After the Debug compiler build, from the repository root on Windows or macOS:
+
+```sh
+python -B tools/snex_compiler/verify_runner.py --output "build/SnexRunner smoke" --build
+```
+
+This exports two identically named raw sources in different folders and one wrapped node. The generated
+build script builds Debug. After deleting the temporary source tree, the harness checks both raw return values
+and processes the node on C++, JIT and interpreter. Omit `--build` for generation only. The project is retained.
+The ordinary CLI suite exercises the script with stand-ins, not a native runner build.
+
 ## C++ compatibility and export preview
 
 `create` generates a raw callback scratchpad starting with `#pragma snexclusive`. This opts the file out of
