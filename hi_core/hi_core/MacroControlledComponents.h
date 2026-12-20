@@ -846,6 +846,9 @@ public:
 
 	void setSendValueOnDrag(bool shouldSend) { sendValueOnDrag = shouldSend; }
 
+	/** Sets a list of names that are spread across the range and displayed instead of the numeric values. */
+	void setValueNames(const StringArray& newNames);
+
 	void resized() override;
 
 	ValueToTextConverter getValueToTextConverter() const override;
@@ -982,6 +985,7 @@ private:
 
 	ScopedPointer<ModUpdater> modUpdater;
 	bool sendValueOnDrag = true;
+	StringArray valueNames;
 	String getModeSuffix() const;;
 	Mode mode;
 	double modeValues[numModes];
