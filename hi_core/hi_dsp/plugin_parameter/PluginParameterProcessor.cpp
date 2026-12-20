@@ -312,7 +312,18 @@ struct MacroPluginParameter: public juce::HostedAudioProcessorParameter,
 
 		if(md->getNumParameters() == 1)
 		{
-			return md->getParameter(0)->getParameterName();
+			auto mp = md->getParameter(0);
+			auto parameterName = mp->getParameterName();
+
+			if(!mp->isCustomAutomation())
+			{
+				auto prettyName = ProcessorHelpers::getPrettyNameForAutomatedParameter(mp->getProcessor(), mp->getParameter());
+
+				if(prettyName.isNotEmpty())
+					parameterName = prettyName;
+			}
+
+			return parameterName;
 		}
 
 		if (isPositiveAndBelow(n.length(), maximumStringLength))
