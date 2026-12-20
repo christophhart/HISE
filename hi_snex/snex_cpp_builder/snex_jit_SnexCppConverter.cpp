@@ -54,6 +54,17 @@ juce::String SnexCppConverter::createCode() const
 
 		// Copy the source between tokens verbatim, including comments and whitespace.
 		result << juce::String(cursor, start);
+		// The include scan expands SNEX_NODE and friends into compiler-only property statements.
+		// Their values are already in the session metadata, not part of the node's C++ body.
+		if (tokens.currentType == JitTokens::__internal_property)
+		{
+			while (!tokens.isEOF() && tokens.currentType != JitTokens::semicolon)
+				tokens.skip();
+			cursor = tokens.p;
+			if (!tokens.isEOF())
+				tokens.skip();
+			continue;
+		}
 		result << (tokens.currentType == JitTokens::bool_ ? juce::String("int") : juce::String(start, end));
 
 		cursor = end;
@@ -115,6 +126,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	gs.setUriClasses(this, nullptr, getBaseLocation());
 	
 	Preprocessor::PreparedSource prepared;
+	bool snexExclusive = false;
 	String specialized;
 	StringArray libraryList;
 	try
@@ -128,6 +140,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 		Preprocessor authoring(s.code);
 		if (auto r = authoring.prepareForSnob(gs.getPreprocessorDefinitions(), prepared); r.failed())
 			return { UriError::fromResult(r, this), MemoryBlock() };
+		snexExclusive = authoring.isSnexExclusive();
 		if (auto r = prepared.specialize(cd.preprocessors, specialized, libraryList); r.failed())
 			return { UriError::fromResult(r, this), MemoryBlock() };
 	}
@@ -147,6 +160,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	// The scope borrows these classes during compilation and SNOB export.
 	auto callableClasses = gs.addRuntimeCallables(runtimeCallables);
 	Compiler c(gs);
+	c.setContext(cd.context, snexExclusive);
 	c.setUriErrorLogger(this, getBaseLocation());
 	c.setUseInterpreter(false);
 

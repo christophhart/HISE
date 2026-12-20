@@ -56,6 +56,7 @@ struct GlobalScope::RuntimeCallableFunctionClass: public jit::JitCallableObject
 		i->fData.object = reinterpret_cast<uint8*>(i) + offsetof(Item, callback);
 		i->fData.returnType = TypeInfo(f.returnType, false, false, true);
 		i->fData.isDebugCall = callable.isDebugCall;
+		i->fData.runtimeSignature = callable.getFunctionSignature();
 
 		switch (f.returnType)
 		{

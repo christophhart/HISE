@@ -40,6 +40,27 @@ and exclusive `selfTime` in milliseconds, and `percentage` of total command time
 uninstrumented work. Do not sum inclusive times across levels. Argument parsing and report formatting
 are outside the timed command. Debug timings are for checking coverage, not performance comparisons.
 
+## C++ compatibility and export preview
+
+`create` generates a raw callback scratchpad starting with `#pragma snexclusive`. This opts the file out of
+C++ export and the associated checks, not ordinary SNEX diagnostics. Remove the pragma and compile again to
+check compatibility. For production nodes use `create --wrap-node` and pass `--wrap-node` when processing.
+
+Raw functions and raw callbacks become members of a generated class. Do not define namespaces or use
+class-scope `using namespace` directives in these files. Nested types and static functions cannot implicitly
+access non-static root variables or call non-static root functions. Pass state explicitly instead. Runtime
+callables such as `Engine.getSampleRate()` are available inside helpers via the active native instance.
+Wrapped node templates can use namespace-level helpers.
+
+```sh
+snex_compiler run --input:Calc.snex --function:test --args:2 --dump-cpp
+snex_compiler create --output:Filter.snex --wrap-node --js
+snex_compiler process --input:Filter.snex --wrap-node --dump-cpp --agent
+```
+
+`--dump-cpp` previews the generated unity file and object header, then executes the selected SNEX backend.
+It does not build or execute native C++. With `--agent`, read the `cpp` field. Source sessions only.
+
 ## Templates, definitions and named launches
 
 `create --js` writes compact SNEX and Javascript by default. Add `--verbose` for documented templates.

@@ -78,6 +78,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		WrapNodeClass,
 		DumpMir,
 		DumpAst,
+		DumpCpp,
 		Parameters,
 		WorkingDirectory,
 		RuntimeJavascript,
@@ -156,6 +157,7 @@ private:
 	int printHelp();
 	int compile();
 	int launch();
+	bool dumpCpp(CommandLineSession& compiler);
 	int performRun();
 	int performProcess();
 	int performScenarios(std::unique_ptr<CommandLineSession> compiler);

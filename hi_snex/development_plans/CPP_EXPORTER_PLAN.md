@@ -13,6 +13,13 @@ Design and implementation plan. Export and comparison commands below describe th
 - Phase 3: URI and metadata resolution live in `snex_Input.cpp`. The embedded branch expects the generated
   project to define `EmbeddedData::getInputs()` from `snex_EmbeddedData.h`. End-to-end embedded verification,
   including duplicate stems and running away from the original source tree, requires the phase 5 runner.
+- Phase 4: `run` and `process` support `--dump-cpp` on source sessions. The exporter consumes the include-scan
+  source snapshot and the compiler's resolved runtime signatures. It emits `snex_objects.cpp`, a `snex2cpp::createFactory()`
+  entry point and URI-derived object headers. The CLI suite checks generated text, not native execution.
+  The maintainer should run `testHardcodedCallableReset` and build generated adapters before signing off.
+- Compatibility checks run during source compilation and SNOB authoring. Format 8 stores neither the original
+  creation context nor the pragma. Reloading a prepared artifact still uses the unrestricted compiler; carrying
+  the policy through runtime specialization remains open pending a SNOB format decision.
 
 ## Workflow
 
@@ -167,25 +174,36 @@ and REST endpoints, is outside this plan. No separate execution engine or typed 
   class wrapper for per-instance state. Use `CreateData::context` as the single source of truth. Forward it
   from `SnexSession` through `jit::Compiler` to `BaseCompiler` before parsing. No separate compatibility flag.
   Propagate the same context on SNOB recompilation. Leave standalone compiler use without a context unrestricted.
-- In `RawFunctions`, reject namespace definitions and class-scope `using namespace` during parsing. Allow type
+- In both `RawFunctions` and `ScriptnodeCallbacks`, reject namespace definitions and class-scope `using namespace` during parsing. Allow type
   aliases and qualified names. During semantic resolution reject implicit access to non-static root variables
   and calls to non-static root functions from nested types or static functions. Check resolved owners before
   inlining, including complex root objects. Allow explicit object access, valid static constants and runtime
   proxies. Report source diagnostics in normal compilation, not in the exporter. Test both contexts.
-- Retire only the root-level scriptnode callback style. Require `template <int NV> struct NodeName` for
-  scriptnode processing. Namespace helpers are fine; mutable instance state belongs in the node. Copy the
-  wrapped source into a unique namespace, not into the adapter class. Support mixed collections.
+- Keep root-level `ScriptnodeCallbacks` for processing and native export using the same class wrapper and
+  compatibility rules as `RawFunctions`. Recommend `--wrap-node` for production. For `WrappedTemplateNode`,
+  copy the source into a unique namespace, not the adapter class. Namespace helpers are fine; mutable instance
+  state belongs in `template <int NV> struct NodeName`. Support mixed collections.
 - For SNEX compilation keep `WrappedTemplateNode` and `ScriptnodeCallbacks::createCodeTransformers()` for the
   voice-specialized instance and root entry points. Native adapters own the corresponding node directly.
   Follow the project DLL mono/poly factory model, selected by `--poly`, independent of channel count.
-- Migrate unwrapped scriptnode examples and processing fixtures before enforcing the new processing contract.
-  Keep raw function fixtures and dispatch unchanged. Select the contract by execution context, not function name.
+- Keep existing unwrapped examples and fixtures. Select the contract by execution context, not function name.
 - Preserve the six block/frame callback signatures: `ProcessData<1>`, `ProcessData<2>`, `ProcessDataDyn`,
   `span<float, 1>`, `span<float, 2>` and `dyn<float>`. Reuse `HardcodedSnexObject` detection and
   `FunctionCollection::initialise()` in `hi_dsp_library/snex_basics/snex_Callable.*` for the channel mask.
   Verify against SNEX metadata. No extra export-time channel specialization matrix.
 
-### Raw function opt-out: `#pragma snexclusive`
+### Raw function and scriptnode callback opt-out: `#pragma snexclusive`
+
+- Only `snex_compiler create` generating raw scriptnode callbacks adds this header by default:
+
+```cpp
+#pragma snexclusive
+// Quick SNEX scratchpad. For production nodes, use snex_compiler create --wrap-node.
+// Raw callbacks have C++ export restrictions. Remove the pragma above to check them on the next compile.
+```
+
+- Do not add the pragma to `--wrap-node` templates or implicitly opt existing raw files out of checks.
+  Removing the pragma restores normal compatibility diagnostics immediately. No separate check command is needed.
 
 - Place `#pragma snexclusive` at the beginning of a raw SNEX source file to declare it SNEX-only. Consume it
   during preprocessing and expose the file's exportability through the compiler/session. Do not rescan source
@@ -213,7 +231,7 @@ Add #pragma snexclusive at the beginning of this file if it is intended for SNEX
   specialization saves and restores a thread-local context pointer for reentrant calls. The false specialization
   is empty and never touches TLS. Set the flag per object from used, non-stripped runtime calls only.
 - External JS may change implementations or add methods. Require every used native callable by class, method and
-  signature. Fix `HardcodedSnexObject::RuntimeDispatch::buildIndexes()` and generated registration together:
+  signature. Keep `HardcodedSnexObject::buildIndexes()` and generated registration in sync:
   resolve overloads, avoid duplicate wrappers, and propagate a compile failure such as `Can't resolve "Engine.getGain"`
   instead of silently recording -1. No fallback to embedded implementations.
 - Use the existing `NoDebugCalls` pass selection (`--optimizations:O3` includes it). Keep the interpreter exception:
@@ -272,6 +290,7 @@ Add #pragma snexclusive at the beginning of this file if it is intended for SNEX
 4. Repair native generation and dispatch. Exercise overloaded and missing methods, mixed noop/dispatch classes,
    O0/O3, raw function calls, raw namespace rejection, wrapped processing, mono/poly creation and channel masks.
    Test nested helper calls, reentrant instance switching and no TLS access for pure DSP or stripped-only calls.
+   Check raw vs wrapped `create` output, remove the pragma and recompile valid and incompatible raw callbacks.
    Verify the `#pragma snexclusive` hint, opt-out across SNEX backends, rejection of marked files at export,
    and unchanged checks on the next unmarked file.
 5. Add export, template, registry and scripts. Check wildcard identity, no-match errors, failed export rollback,

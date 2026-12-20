@@ -1656,6 +1656,14 @@ void CommandLineCodeBuilder::flush()
 	if (flushed)
 		return;
 
+	if (!wrapNodeTemplate)
+	{
+		builder << "#pragma snexclusive";
+		builder << "// Quick SNEX scratchpad. For production nodes, use snex_compiler create --wrap-node.";
+		builder << "// Remove the pragma above to check C++ export compatibility on the next compilation.";
+		builder.addEmptyLine();
+	}
+
 	if (wrapNodeTemplate)
 	{
 		if (verbose)

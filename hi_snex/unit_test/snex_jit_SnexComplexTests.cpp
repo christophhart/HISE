@@ -107,6 +107,21 @@ void SnexComplexTests::testHardcodedCallableReset()
 		Result initialiseScriptnodeFunctions() override { return Result::ok(); }
 
 		int getNumRuntimeBindings() const { return (int)runtimeCallables.size(); }
+		using HardcodedSnexObject::buildIndexes;
+		using HardcodedSnexObject::bindScriptnode;
+		enum { RequiresRuntimeContext = true };
+		struct TestNode
+		{
+			void prepare(PrepareSpecs) {}
+			void reset() { value = RuntimeDispatch::call<0, int, int>(3); }
+			void process(ProcessData<1>&) {}
+			void processFrame(span<float, 1>&) {}
+			void process(ProcessData<2>&) {}
+			void processFrame(span<float, 2>&) {}
+			void process(ProcessDataDyn&) {}
+			void processFrame(dyn<float>&) {}
+			int value = 0;
+		} node;
 	};
 	ReferenceCountedObjectPtr<TestHardcodedCallable> hardcoded = new TestHardcodedCallable(callableData);
 	hardcoded->registerCallbacks();
@@ -120,6 +135,39 @@ void SnexComplexTests::testHardcodedCallableReset()
 	hardcodedWrapper.setObject(hardcoded.get());
 	expect(hardcodedWrapper.getFunctionIds().contains("native"));
 	hardcodedWrapper.setObject(nullptr);
+
+	/** Setup: Two native instances with different bindings, including same-name overloads.
+	 *  Scenario: Enter the second instance through a scriptnode callback while the first is active.
+	 *  Expected: Exact signatures resolve, missing methods fail and unwinding restores the outer context.
+	 */
+	using Receiver = HardcodedSnexObject::RuntimeDispatch;
+	using Binding = SnexCallableObjectBase::RuntimeCallable;
+	ReferenceCountedObjectPtr<TestHardcodedCallable> nested = new TestHardcodedCallable(callableData);
+	auto wrong = [](const var::NativeFunctionArgs&) -> var { return -1; };
+	nested->addRuntimeCallable(Binding::createClassDotMethod("int Other.read(int)", wrong));
+	nested->addRuntimeCallable(Binding::createClassDotMethod("int Probe.read(double)", wrong));
+	expect(nested->buildIndexes({ "int Probe.read(int)" }).failed());
+	nested->addRuntimeCallable(Binding::createClassDotMethod("int Probe.read(int)",
+		[](const var::NativeFunctionArgs& args) -> var { return 10 + (int)args.arguments[0]; }));
+	hardcoded->addRuntimeCallable(Binding::createClassDotMethod("int Probe.read(int)",
+		[](const var::NativeFunctionArgs& args) -> var { return (int)args.arguments[0]; }));
+	expect(hardcoded->buildIndexes({ "int Probe.read(int)" }).wasOk());
+	expect(nested->buildIndexes({ "int Probe.read(int)" }).wasOk());
+	expect(nested->bindScriptnode(*nested).wasOk());
+	SnexCallableObjectBase::CallWrapper wrapper;
+	wrapper.setObject(nested.get());
+	expect(wrapper.getChannelConfigMask() == scriptnode::StaticNodeProperties::AllMask);
+	auto reset = wrapper.getScriptnodeCallback(SnexCallableObjectBase::FunctionCollection::CallbackSlot::reset);
+	{
+		ScopedRuntimeContext<true> outer(*hardcoded);
+		ScopedRuntimeContext<false> noop(*nested);
+		expectEquals(Receiver::call<0, int, int>(3), 3);
+		if (reset.second != nullptr)
+			reinterpret_cast<void(*)(void*)>(reset.second)(reset.first);
+		expectEquals(nested->node.value, 13);
+		expectEquals(Receiver::call<0, int, int>(3), 3);
+	}
+	expect(ScopedRuntimeContext<true>::current == nullptr);
 
 	/** Setup: A callable receives a stack-backed block and returns a factory-backed buffer.
 	*  Scenario: Dispatch both block arguments and block returns through the native ABI.

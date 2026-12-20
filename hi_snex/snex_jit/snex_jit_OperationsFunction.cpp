@@ -981,6 +981,12 @@ void Operations::FunctionCall::recordRealtimeDependency(const FunctionData& call
 
 void Operations::FunctionCall::inlineAndSetType(BaseCompiler* compiler, const FunctionData& f)
 {
+	if (f.runtimeSignature.isNotEmpty())
+		compiler->usedRuntimeSignatures.addIfNotAlreadyThere(f.runtimeSignature);
+
+	if (callType == RootFunction && !f.returnType.isStatic() && compiler->lacksRootReceiver(currentScope))
+		throwError(BaseCompiler::cppError("Cannot call root function " + f.id.toString() + " without an instance"));
+
 	int numArgs = f.args.size();
 
 	for (int i = 0; i < numArgs; i++)

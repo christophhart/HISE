@@ -220,18 +220,29 @@ using polyName = className<NUM_POLYPHONIC_VOICES>;
 static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd) { return (Identifier(cd.uri) == getStaticId()) ? new ClassName(cd) : nullptr; } \
 ClassName(const CreateData& cd) {} \
 
-#define SN_BEGIN_RUNTIME_CLASS(classIdInternal) struct classIdInternal: public RuntimeDispatch { classIdInternal(HardcodedSnexObject& parent) : RuntimeDispatch(parent) {};
-#define SN_END_RUNTIME_CLASS(classId) } classId { *this };
+#define SN_BEGIN_RUNTIME_CLASS(classIdInternal) \
+	inline struct classIdInternal : public snex::HardcodedSnexObject::RuntimeDispatch {
+#define SN_END_RUNTIME_CLASS(classId) } classId {};
 
-#define SN_RUNTIME_DISPATCH_0(IDX, RT, name)							RT name() { return call<IDX, RT>(); };
-#define SN_RUNTIME_DISPATCH_1(IDX, RT, name, T1, P1)					RT name(T1 P1) { return call<IDX, RT, T1>(P1); };
-#define SN_RUNTIME_DISPATCH_2(IDX, RT, name, T1, P1, T2, P2)			RT name(T1 P1, T2 P2) { return call<IDX, RT, T1, T2>(P1, P2); };
-#define SN_RUNTIME_DISPATCH_3(IDX, RT, name, T1, P1, T2, P2, T3, P3)	RT name(T1 P1, T2 P2, T3 P3) { return call<IDX, RT, T1, T2, T3>(P1, P2, P3); };
+#define SN_RUNTIME_NOOP_VOID_0(IDX, name) void name() {}
+#define SN_RUNTIME_NOOP_VOID_1(IDX, name, T1, P1) void name(T1) {}
+#define SN_RUNTIME_NOOP_VOID_2(IDX, name, T1, P1, T2, P2) void name(T1, T2) {}
+#define SN_RUNTIME_NOOP_VOID_3(IDX, name, T1, P1, T2, P2, T3, P3) void name(T1, T2, T3) {}
 
-#define SN_RUNTIME_DISPATCH_VOID_0(IDX, name)							void name() { call<IDX, void>(); };
-#define SN_RUNTIME_DISPATCH_VOID_1(IDX, name, T1, P1)					void name(T1 P1) { call<IDX, void, T1>(P1); };
-#define SN_RUNTIME_DISPATCH_VOID_2(IDX, name, T1, P1, T2, P2)			void name(T1 P1, T2 P2) { call<IDX, void, T1, T2>(P1, P2); };
-#define SN_RUNTIME_DISPATCH_VOID_3(IDX, name, T1, P1, T2, P2, T3, P3)	void name(T1 P1, T2 P2, T3 P3) { call<IDX, void, T1, T2, T3>(P1, P2, P3); };
+#define SN_RUNTIME_DISPATCH_0(IDX, RT, name) \
+	RT name() { return RuntimeDispatch::call<IDX, RT>(); }
+#define SN_RUNTIME_DISPATCH_1(IDX, RT, name, T1, P1) \
+	RT name(T1 P1) { return RuntimeDispatch::call<IDX, RT, T1>(P1); }
+#define SN_RUNTIME_DISPATCH_2(IDX, RT, name, T1, P1, T2, P2) \
+	RT name(T1 P1, T2 P2) { return RuntimeDispatch::call<IDX, RT, T1, T2>(P1, P2); }
+#define SN_RUNTIME_DISPATCH_3(IDX, RT, name, T1, P1, T2, P2, T3, P3) \
+	RT name(T1 P1, T2 P2, T3 P3) { return RuntimeDispatch::call<IDX, RT, T1, T2, T3>(P1, P2, P3); }
+
+#define SN_RUNTIME_DISPATCH_VOID_0(IDX, name) SN_RUNTIME_DISPATCH_0(IDX, void, name)
+#define SN_RUNTIME_DISPATCH_VOID_1(IDX, name, T1, P1) SN_RUNTIME_DISPATCH_1(IDX, void, name, T1, P1)
+#define SN_RUNTIME_DISPATCH_VOID_2(IDX, name, T1, P1, T2, P2) SN_RUNTIME_DISPATCH_2(IDX, void, name, T1, P1, T2, P2)
+#define SN_RUNTIME_DISPATCH_VOID_3(IDX, name, T1, P1, T2, P2, T3, P3) \
+	SN_RUNTIME_DISPATCH_3(IDX, void, name, T1, P1, T2, P2, T3, P3)
 
 
 }

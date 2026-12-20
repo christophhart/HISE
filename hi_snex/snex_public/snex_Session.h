@@ -147,6 +147,10 @@ public:
 	void checkRealtimeSafety(Diagnostics::Report::Ptr report);
 
 	CreateData getCreateData() const { return cd; }
+	bool isSnexExclusive() const { return snexExclusive; }
+	const String& getExportSource() const { return exportSource; }
+	const StringArray& getUsedRuntimeSignatures() const { return usedRuntimeSignatures; }
+	const auto& getCompiledNodeProperties() const { return scriptnodeFunctions.nodeProperties; }
 
 protected:
 	void registerCallbacks() override;
@@ -177,6 +181,9 @@ private:
 	ReferenceCountedObjectPtr<interpreter::Engine> currentInterpreter;
 #endif
 	jit::ComplexType::Ptr mainClassType;
+	bool snexExclusive = false;
+	String exportSource;
+	StringArray usedRuntimeSignatures;
 
 	JUCE_DECLARE_WEAK_REFERENCEABLE(SnexSession);
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SnexSession);

@@ -282,6 +282,7 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	scope.clearDebugMessages();
 
 	jit::Compiler compiler(scope);
+	compiler.setContext(cd.context);
 	compiler.setUseInterpreter(isUsingInterpreter());
 	compiler.setInitialStateTarget(std::exchange(initialState, nullptr));
 	compiler.setUriErrorLogger(&errorProvider, getBaseLocation());
@@ -289,7 +290,8 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	try
 	{
 		UriErrorLogger::SimpleProfiler sp("registering libraries");
-		auto libraries = SnexObjectDatabase::parseIncludes(compiler, cd.numChannels, sourceSnapshot, true);
+		// Reuse the include scan before the SNEX-only node transformers inject root callbacks.
+		auto libraries = SnexObjectDatabase::parseIncludes(compiler, cd.numChannels, sourceSnapshot, true, &exportSource);
 		Types::SnexObjectDatabase::registerObjects(compiler, cd.numChannels, libraries);
 	}
 	catch (UriError& e)
@@ -302,6 +304,8 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	}
 	
 	auto compiledObjects = compiler.compileJitAndInterpreter(sourceSnapshot);
+	snexExclusive = compiler.isSnexExclusive();
+	usedRuntimeSignatures = compiler.getUsedRuntimeSignatures();
 	lastCompileResult = compiler.getCompileResult();
 
 	if (lastCompileResult.wasOk() && compiledObjects.first && compiledObjects.second)

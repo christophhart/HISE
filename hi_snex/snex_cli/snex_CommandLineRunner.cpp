@@ -138,6 +138,9 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::Metadata] = ArgMode::Optional;
 	}
 
+	if (!SNEX_CLI_EMBEDDED && (a == Action::Run || a == Action::Process))
+		d.options[Options::DumpCpp] = ArgMode::Optional;
+
 	if (a == Action::Compile || a == Action::Run || a == Action::Process)
 		d.options[Options::TimeReport] = ArgMode::Optional;
 
@@ -286,6 +289,8 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 			.withDefinedMeansTrue();
 	case Options::DumpMir:
 		return OptionData(o, "--dump-mir", "Print regenerated MIR text.").withDefinedMeansTrue();
+	case Options::DumpCpp:
+		return OptionData(o, "--dump-cpp", "Show generated native C++ for a source session.").withDefinedMeansTrue();
 	case Options::DumpAst:
 		return OptionData(o, "--dump-ast", "Print the lowered AST as XML.").withDefinedMeansTrue();
 	case Options::Trace:
@@ -702,6 +707,31 @@ int CommandLineRunner::compile()
 	
 }
 
+bool CommandLineRunner::dumpCpp(CommandLineSession& compiler)
+{
+	if (!hasOption(Options::DumpCpp) || scenarioIndex > 0)
+		return true;
+	auto* session = dynamic_cast<SnexSession*>(compiler.selectedBackend.get());
+	if (!session)
+	{
+		logError("--dump-cpp requires a source session");
+		return false;
+	}
+	ReferenceCountedArray<SnexSession> sessions;
+	sessions.add(session);
+	auto code = cppgen::SnexSessionExporter().createCppCode(sessions);
+	if (code.result.failed())
+	{
+		logError(code.result.getErrorMessage());
+		return false;
+	}
+	auto text = code.dump();
+	output->setProperty("cpp", text);
+	if (!hasOption(Options::Agent))
+		consoleOutput << text;
+	return true;
+}
+
 int CommandLineRunner::performRun()
 {
 	auto functionId = getOption(Options::Function, "");
@@ -731,6 +761,9 @@ int CommandLineRunner::performRun()
 		logError("compilation failed");
 		return 1;
 	}
+
+	if (!dumpCpp(*compiler))
+		return 1;
 
 	SnexCallableObjectBase::CallWrapper wrapper;
 	wrapper.setObject(compiler->selectedBackend);
@@ -819,6 +852,9 @@ int CommandLineRunner::performProcess()
 
 int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavascriptRuntimeCallable* jsEngine)
 {
+	if (!dumpCpp(*compiler))
+		return 1;
+
 	{
 		SimpleProfiler sp("resolving scriptnode function pointers");
 
@@ -1056,6 +1092,8 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 			const auto& passes = session->getGlobalScope().getOptimizationPassList();
 			debugCallsEnabled = !passes.contains(OptimizationIds::NoDebugCalls);
 		}
+		else if (auto* native = dynamic_cast<HardcodedSnexObject*>(compiler->selectedBackend.get()))
+			debugCallsEnabled = native->hasDebugCalls();
 		jsEngine->notifyFinished(osFactor, debugCallsEnabled);
 	}
 

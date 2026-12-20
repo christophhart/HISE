@@ -101,7 +101,8 @@ class CliAdditions(unittest.TestCase):
 
     def test_type_lookup(self):
         # Distinguish qualified records, a span alias, and a record shadowing the built-in ChannelData alias.
-        self.write("Lookup.snex", '''namespace A { struct Item { int x = 4; }; }
+        self.write("Lookup.snex", '''#pragma snexclusive
+namespace A { struct Item { int x = 4; }; }
 namespace B { struct Item { int x = 7; }; }
 struct ChannelData { int value = 2; };
 using Bank = span<A::Item, 2>;
@@ -114,6 +115,73 @@ int test(int x) { return x + items[0].x + other.x + channel.value; }
             self.assertIn("Output: 16", self.cli("run", "--input:Lookup.snex", "--function:test", "--args:3",
                                                 "--backend:jit", f"--optimizations:{level}"))
 
+    def test_cpp_compatibility(self):
+        run = ["run", "--input:Raw.snex", "--function:test", "--args:1"]
+        for declaration, expression in [("int gain = 5;", "gain"),
+                                        ("int gain() { return 5; }", "gain()"),
+                                        ("span<int, 2> data = { 5 };", "data[0]")]:
+            code = declaration + "\nstruct Helper { int get() { return " + expression + "; } };\n" \
+                   "Helper h; int test(int x) { return x + h.get(); }"
+            self.write("Raw.snex", code)
+            self.assertIn("#pragma snexclusive", self.cli(*run, fail=True))
+        for code in ("using namespace Foo;", "int gain = 5; static int test(int x) { return x + gain; }",
+                     "int gain() { return 5; } static int test(int x) { return x + gain(); }"):
+            self.write("Raw.snex", code)
+            self.assertIn("#pragma snexclusive", self.cli(*run, fail=True), code)
+        self.write("Raw.snex", '''static constexpr int offset = 1;
+static int add(int x) { return x + offset; }
+struct Helper { int gain = 4; int get() { return add(gain); } };
+Helper h;
+int test(int x) { return h.get() + x; }''')
+        self.assertIn("Output: 6", self.cli(*run))
+        code = "namespace A { struct Gain { int value = 5; }; }\nA::Gain g; int test(int x) { return g.value + x; }"
+        self.write("Raw.snex", code)
+        self.assertIn("#pragma snexclusive", self.cli("compile", "--input:Raw.snex", fail=True))
+        self.write("Raw.snex", "#pragma snexclusive\n" + code)
+        for backend in ("jit", "debug"):
+            self.assertIn("Output: 6", self.cli(*run, "--backend:" + backend))
+        self.cli("compile", "--input:Raw.snex")
+        self.assertIn("Output: 6", self.cli("run", "--input:Raw.snob", *run[2:]))
+        self.write("Raw.snex", "int gain = 5; int test(int x) { return x + gain; }")
+        self.assertIn("Output: 6", self.cli(*run))
+
+    def test_native_export(self):
+        self.write("Proxy.js", '''var RuntimeCallables = [
+    {signature:"int Probe.read(int)", callback:function(i) { return i; }},
+    {signature:"double Probe.read(double)", callback:function(d) { return d; }},
+    {signature:"void Probe.trace(int)", isDebugCall:true, callback:function(i) {}}
+];''')
+        self.write("Proxy.snex", '''struct Helper { int get(int x) { return Probe.read(x); } };
+Helper h;
+int test(int x) { Probe.trace(x); return h.get(x) + Probe.read(x); }''')
+        args = ["run", "--input:Proxy.snex", "--function:test", "--args:1", "--dump-cpp", "--agent"]
+        def dump(level):
+            return json.loads(self.cli(*args, "--optimizations:" + level))["cpp"]
+        debug = dump("O0")
+        self.assertEqual(debug.count("SN_RUNTIME_DISPATCH_1("), 1)
+        self.assertNotIn("double Probe.read", debug)
+        self.assertIn("SN_RUNTIME_DISPATCH_VOID_1", debug)
+        release = dump("O3")
+        self.assertIn("SN_RUNTIME_NOOP_VOID_1(unused, trace, int, arg0)", release)
+        self.assertIn("hasDebugCalls() const override { return false; }", release)
+        self.assertIn("hasDebugCalls() const override { return true; }", debug)
+        self.assertIn('buildIndexes({ "int Probe.read(int)" })', release)
+        self.assertLess(release.index("SN_END_RUNTIME_CLASS"), release.index("struct Helper"))
+        self.assertIn("RequiresRuntimeContext = true", release)
+        self.write("Proxy.snex", "int test(int x) { Probe.trace(x); return x; }")
+        self.assertIn("RequiresRuntimeContext = false", dump("O3"))
+        self.write("Proxy.snex", "int test(int x) { return (int)Probe.read(2.0) + Probe.read(x); }")
+        self.assertEqual(dump("O1").count("SN_RUNTIME_DISPATCH_1("), 2)
+        self.write("Proxy.snex", '''#if CHOICE
+int test(int x) { return x; }
+#else
+int test(int x) { return Probe.read(x); }
+#endif''')
+        cpp = json.loads(self.cli(*args, "-DCHOICE=1"))["cpp"]
+        self.assertNotIn("Probe.read", cpp)
+        self.assertNotIn("#if CHOICE", cpp)
+        self.assertIn("RequiresRuntimeContext = false", cpp)
+
     def test_templates(self):
         for wrapped, verbose in [(False, False), (True, True), (True, False), (False, True)]:
             name = f"Template{int(wrapped)}{int(verbose)}"
@@ -124,9 +192,24 @@ int test(int x) { return x + items[0].x + other.x + channel.value; }
             source = (self.root / (name + ".h")).read_text()
             self.assertEqual("/*" in js or "//" in js, verbose)
             self.assertEqual("Callback definitions" in source, verbose)
+            self.assertEqual("#pragma snexclusive" in source, not wrapped)
             self.assertIn('ID: "Level"', js)
             self.assertIn("// Level", source)
-            self.cli("process", f"--input:{name}.h", *flags)
+            process = ["process", f"--input:{name}.h", *flags]
+            self.cli(*process)
+            if not wrapped:
+                self.assertIn("#pragma snexclusive", self.cli(*process, "--dump-cpp", fail=True))
+                plain = source.replace("#pragma snexclusive", "")
+                self.write(name + ".h", "namespace Scratch {}\n" + plain)
+                self.assertIn("#pragma snexclusive", self.cli(*process, fail=True))
+                self.write(name + ".h", plain)
+            else:
+                self.write(name + ".h", "namespace Helpers { struct Value { int x = 1; }; }\n" + source)
+            cpp = json.loads(self.cli(*process, "--dump-cpp", "--agent"))["cpp"]
+            self.assertNotIn("__internal_property", cpp)
+            self.assertEqual("Adapter<NUM_POLYPHONIC_VOICES>" in cpp, wrapped)
+            self.assertIn("template setParameter<0>" if wrapped else "setParameter0(value)", cpp)
+            self.assertIn("RequiresRuntimeContext = false", cpp)
         self.cli("create", "--output:Empty.snex", "--js")
         self.assertIn("var ParameterEvents = [];", (self.root / "Empty.js").read_text())
         self.assertIn("parameterId", self.cli("--help", "--js"))

@@ -52,6 +52,7 @@ DECLARE_HNODE_JIT_TOKEN(endif_, "#endif")
 DECLARE_HNODE_JIT_TOKEN(elif_, "#elif")		
 DECLARE_HNODE_JIT_TOKEN(define_, "#define")  
 DECLARE_HNODE_JIT_TOKEN(undef_, "#undef") 
+DECLARE_HNODE_JIT_TOKEN(pragma_, "#pragma")
 DECLARE_HNODE_JIT_TOKEN(include_, "#include") 
 DECLARE_HNODE_JIT_TOKEN(else_, "#else")
 DECLARE_HNODE_JIT_TOKEN(eof, "$eof")
@@ -72,6 +73,7 @@ struct Preprocessor
 	Preprocessor(const String& code_);
 
 	juce::String process();
+	bool isSnexExclusive() const { return snexExclusive; }
 
 	/** Export-time source after removing authoring definitions and excluded branches. */
 	struct PreparedSource
@@ -128,6 +130,7 @@ private:
 	SnexCallableObjectBase::RuntimeCallableList usedRuntimeMethods;
 
 	Array<Identifier> availableLibraryNamespaces;
+	bool snexExclusive = false;
 	Array<std::pair<int, Identifier>> includeLibraries;
 
 	String currentFileName;
@@ -233,6 +236,7 @@ private:
 
 	TextBlockList parseTextBlocks();
 
+	void parsePragma(TextBlock& b);
 	void parseInclude(TextBlock& b);
 
 	void parseDefinition(TextBlock& b);

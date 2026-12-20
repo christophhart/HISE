@@ -938,33 +938,26 @@ SnexCallableObjectBase::RuntimeCallable SnexCallableObjectBase::RuntimeCallable:
 	return rb;
 }
 
-HardcodedSnexObject::RuntimeDispatch::RuntimeDispatch(HardcodedSnexObject& parent_) :
-	parent(parent_)
-{}
-
-void HardcodedSnexObject::RuntimeDispatch::buildIndexes(const Array<Identifier>& idList)
+Result HardcodedSnexObject::buildIndexes(const StringArray& signatures)
 {
-	for (auto id : idList)
+	runtimeIndexes.clear();
+	std::vector<int> resolved;
+	for (const auto& signature : signatures)
 	{
-		int idx = 0;
-
-		auto found = false;
-
-		for (auto rb : parent.runtimeCallables)
+		auto match = std::find_if(runtimeCallables.begin(), runtimeCallables.end(), [&](const RuntimeCallable& f)
 		{
-			if (rb.methodName == id)
-			{
-				runtimeIndexes.push_back(idx);
-				found = true;
-				break;
-			}
+			return f && f.getFunctionSignature() == signature;
+		});
 
-			idx++;
+		if (match == runtimeCallables.end())
+		{
+			auto name = signature.fromFirstOccurrenceOf(" ", false, false).upToFirstOccurrenceOf("(", false, false);
+			return Result::fail("Can't resolve " + name.quoted() + ": " + signature);
 		}
-
-		if (!found)
-			runtimeIndexes.push_back(-1);
+		resolved.push_back((int)std::distance(runtimeCallables.begin(), match));
 	}
+	runtimeIndexes.swap(resolved);
+	return Result::ok();
 }
 
 

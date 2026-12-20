@@ -116,6 +116,10 @@ public:
 	/** Compile already transformed source after registering its resolved libraries. */
 	JitObject compilePreprocessedCode(const juce::String& code);
 	const juce::String& getPreprocessedCode() const { return preprocessedCode; }
+	void setContext(SnexCallableObjectBase::CreateData::Context context, bool exclusive = false);
+	bool isSnexExclusive() const { return snexExclusive; }
+	StringArray getUsedRuntimeSignatures() const;
+	bool checksRawCpp() const { return rawContext && !snexExclusive; }
 
 	std::pair<JitObject, JitObject> compileJitAndInterpreter(const juce::String& code);
 
@@ -183,6 +187,7 @@ private:
 	UriLocationBuilder::Ptr locationBuilder;
 	hise::UriLocation uriBaseLocation;
 	bool useInterpreter = SNEX_INTERPRETER_BACKEND != 0;
+	bool rawContext = false, snexExclusive = false;
 	ClassCompiler* compiler = nullptr;
 	GlobalScope& memory;
 

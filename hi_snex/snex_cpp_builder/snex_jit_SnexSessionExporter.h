@@ -51,6 +51,7 @@ public:
 			String content;
 		};
 
+		Result result = Result::ok();
 		std::pair<String, String> includeFile;
 		std::vector<Item> generatedFiles;
 
@@ -61,7 +62,8 @@ public:
 
 	CppCodeCollection createCppCode(ReferenceCountedArray<SnexSession>& list);
 
-	String createCppCode(SnexSession::Ptr session) const;
+private:
+	Result generate(SnexSession& session, CppCodeCollection::Item& item) const;
 };
 
 }

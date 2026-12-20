@@ -131,6 +131,9 @@ BlockParser::StatementPtr ClassParser::parseStatement(bool mustHaveSemicolon)
 	else
 		templateArguments = {};
 
+	if (compiler->checkRawCpp && currentType == JitTokens::namespace_)
+		location.throwError(BaseCompiler::cppError("Namespace definitions require namespace scope"));
+
 	if (matchIf(JitTokens::namespace_))
 	{
 		CommentAttacher ca(*this);

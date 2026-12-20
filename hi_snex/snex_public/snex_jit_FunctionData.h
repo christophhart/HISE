@@ -396,6 +396,9 @@ struct FunctionData
 	/** The return type. */
 	TypeInfo returnType;
 
+	/** Canonical host signature before block conversion, used by native export. */
+	String runtimeSignature;
+
 	/** Whether this resolved runtime callable is removed by NoDebugCalls. */
 	bool isDebugCall = false;
 

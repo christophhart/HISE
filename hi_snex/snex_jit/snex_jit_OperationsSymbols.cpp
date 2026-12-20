@@ -62,6 +62,21 @@ Operations::TokenType Operations::VariableReference::getWriteAccessType()
 	return JitTokens::void_;
 }
 
+bool BaseCompiler::lacksRootReceiver(BaseScope* scope) const
+{
+	if (!checkRawCpp)
+		return false;
+
+	if (auto* cs = scope->getParentScopeOfType<ClassScope>())
+		if (!cs->isRootClass())
+			return true;
+
+	if (auto* fs = scope->getParentScopeOfType<FunctionScope>())
+		return fs->data.returnType.isStatic();
+
+	return false;
+}
+
 void Operations::VariableReference::process(BaseCompiler* compiler, BaseScope* scope)
 {
 	jassert(parent != nullptr);
@@ -197,11 +212,16 @@ void Operations::VariableReference::process(BaseCompiler* compiler, BaseScope* s
 
 		jassert(id.resolved || getTypeInfo().isDynamic());
 
+		auto* owner = isLocalDefinition ? scope : scope->getScopeForSymbol(id.id);
+		if (!isLocalDefinition && !id.typeInfo.isStatic() && compiler->lacksRootReceiver(scope) &&
+		    (owner == scope->getRootClassScope() || (owner == nullptr && id.id.getParent().isNull())))
+			throwError(BaseCompiler::cppError("Cannot access root variable " + id.toString() + " without an instance"));
+
 		if (isLocalDefinition)
 		{
 			variableScope = scope;
 		}
-		else if (auto vScope = scope->getScopeForSymbol(id.id))
+		else if (auto vScope = owner)
 		{
 			if (auto fScope = dynamic_cast<FunctionScope*>(vScope))
 				parameterIndex = fScope->parameters.indexOf(id.id.getIdentifier());

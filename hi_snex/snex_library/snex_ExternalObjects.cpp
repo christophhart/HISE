@@ -136,7 +136,8 @@ LibraryBuilderBase::List SnexObjectDatabase::resolveLibraries(Compiler& c, int n
 }
 
 #if HISE_INCLUDE_SNEX_PREPROCESSOR
-LibraryBuilderBase::List SnexObjectDatabase::parseIncludes(Compiler& c, int numChannels, const String& code, bool throwOnError)
+LibraryBuilderBase::List SnexObjectDatabase::parseIncludes(Compiler& c, int numChannels, const String& code,
+                                                          bool throwOnError, String* exportSource)
 {
 	try
 	{
@@ -144,7 +145,9 @@ LibraryBuilderBase::List SnexObjectDatabase::parseIncludes(Compiler& c, int numC
 		Preprocessor pp(code);
 		pp.setIncludableLibraryNamespaces(getAvailableLibraryList());
 		pp.addDefinitionsFromScope(c.getGlobalScope().getPreprocessorDefinitions());
-		pp.process();
+		auto processed = pp.process();
+		if (exportSource != nullptr)
+			*exportSource = processed;
 		auto list = pp.getIncludedLibraries();
 		scan.flush();
 		return resolveSnexLibraries(c, numChannels, list, throwOnError);

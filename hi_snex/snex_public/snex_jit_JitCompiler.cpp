@@ -189,6 +189,17 @@ juce::Result Compiler::getCompileResult()
 }
 
 
+StringArray Compiler::getUsedRuntimeSignatures() const
+{
+	return compiler->usedRuntimeSignatures;
+}
+
+void Compiler::setContext(SnexCallableObjectBase::CreateData::Context context, bool exclusive)
+{
+	rawContext = context != SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
+	snexExclusive = rawContext && exclusive;
+}
+
 JitObject Compiler::compileJitObject(const juce::String& code)
 {
 	return compileSource(code, false);
@@ -224,6 +235,7 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 			p.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
 			p.addDefinitionsFromScope(memory.getPreprocessorDefinitions());
 			preprocessedCode = p.process();
+			snexExclusive = rawContext && p.isSnexExclusive();
 #else
 			cr = compiler->lastResult = Result::fail("Raw SNEX source requires the preprocessor");
 			return {};
@@ -257,6 +269,8 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 		compiler->setUriLocationBuilder(locationBuilder);
 	}
 
+	compiler->checkRawCpp = checksRawCpp();
+	compiler->usedRuntimeSignatures.clear();
 	compiler->deferNativeRoots = true;
 	JitObject snexObject(compiler->compileAndGetScope(preprocessedCode));
 
@@ -363,6 +377,9 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 		Preprocessor p(copy);
 		p.addDefinitionsFromScope(memory.getPreprocessorDefinitions());
 		preprocessedCode = p.process();
+		snexExclusive = rawContext && p.isSnexExclusive();
+		compiler->checkRawCpp = checksRawCpp();
+		compiler->usedRuntimeSignatures.clear();
 	}
 	catch (ParserHelpers::Error& e)
 	{

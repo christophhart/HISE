@@ -731,6 +731,9 @@ TemplateInstance BlockParser::getTemplateInstanceFromParent(ExprPtr p, Namespace
 
 void BlockParser::parseUsingAlias()
 {
+	if (compiler->checkRawCpp && currentType == JitTokens::namespace_ && dynamic_cast<ClassParser*>(this))
+		location.throwError(BaseCompiler::cppError("A class cannot contain a using namespace directive"));
+
 	if (matchIf(JitTokens::namespace_))
 	{
 		auto id = compiler->namespaceHandler.getRootId();

@@ -30,350 +30,234 @@
 *   ===========================================================================
 */
 
-
-namespace snex {
-namespace cppgen {
-
+namespace snex::cppgen
+{
 String SnexSessionExporter::CppCodeCollection::dump() const
 {
+	if (result.failed())
+		return result.getErrorMessage();
 	String s;
-	String nl = "\n";
-	s << "###### " << includeFile.first << " - content: #########################" << nl;
-	s << includeFile.second << nl;
-
-	for (auto f : generatedFiles)
-	{
-		s << "###### " << f.filePathUri << " - content: ############################" << nl;
-		s << f.content << nl;
-	}
-
+	s << "// " << includeFile.first << "\n" << includeFile.second;
+	for (const auto& f : generatedFiles)
+		s << "\n// " << f.filePathUri << "\n" << f.content;
 	return s;
 }
 
 bool SnexSessionExporter::CppCodeCollection::writeToFiles(const File& baseDirectory) const
 {
-	auto ok = true;
-
-	auto ic = baseDirectory.getChildFile(includeFile.first);
-	ok &= ic.replaceWithText(includeFile.second);
-
-	for (auto f : generatedFiles)
-	{
-		auto gf = baseDirectory.getChildFile(f.filePathUri);
-		ok &= gf.replaceWithText(f.content);
-	}
-
-	return ok;
+	if (result.failed())
+		return false;
+	for (const auto& f : generatedFiles)
+		if (!baseDirectory.getChildFile(f.filePathUri).replaceWithText(f.content))
+			return false;
+	return baseDirectory.getChildFile(includeFile.first).replaceWithText(includeFile.second);
 }
 
 SnexSessionExporter::CppCodeCollection SnexSessionExporter::createCppCode(ReferenceCountedArray<SnexSession>& list)
 {
-	using namespace snex::cppgen;
-
 	CppCodeCollection code;
-
-	code.includeFile.first = "snex_objects.cpp";
-	Base b(Base::OutputType::AddTabs);
-
-	StringArray createdUris;
-
-	for (auto session : list)
+	StringArray uris;
+	for (auto* session : list)
 	{
-		auto uri = session->getCodeProvider().getUri();
-
-		if (createdUris.contains(uri))
+		const auto uri = session->getCodeProvider().getUri();
+		if (uris.contains(uri))
 			continue;
 
-		session->finaliseRuntimeCallables();
-
-		CppCodeCollection::Item f;
-
-		f.filePathUri = uri;
-		f.classId = session->getCodeProvider().getInstanceId().toString();
-		f.content = createCppCode(session);
-
-		code.generatedFiles.push_back(f);
-		createdUris.add(uri);
-	}
-
-	b << "#pragma once";
-	b << "#include <JuceHeader.h>";
-
-	b.addEmptyLine();
-	b.addComment("Includes", Base::CommentType::FillTo80);
-
-	for (const auto& f : code.generatedFiles)
-	{
-		String l;
-		l << "#include " << String(f.filePathUri).quoted();
-		b << l;
-	}
-
-	b.addEmptyLine();
-	b.addComment("Factory Definition", Base::CommentType::FillTo80);
-
-	{
-		Struct ff(b, "FrontendFactory", { NamespacedIdentifier::fromString("SnexCallableObjectBase::Factory") }, {}, true);
-
-		b << "void registerTypes() override";
-
-		StatementBlock sb(b);
+		CppCodeCollection::Item item;
+		// Neither the file name nor the C++ identifier should contain user-supplied path components.
+		item.classId = "Object_" + String::toHexString(uri.hashCode64());
+		item.filePathUri = item.classId + ".h";
+		for (const auto& other : code.generatedFiles)
+			if (other.classId == item.classId)
+				code.result = Result::fail("Generated identifier collision: " + uri);
+		try
 		{
-			for (auto f : code.generatedFiles)
-			{
-				String def;
-				def << "registerType<snex2cpp::" << f.classId << ">();";
-				b << def;
-			}
+			if (code.result.wasOk())
+				code.result = generate(*session, item);
 		}
-
-		b.addEmptyLine();
-		b << "Identifier getFactoryId() const override { return \"cpp\"; }";
-		b.addEmptyLine();
+		catch (const UriError& error)
+		{
+			code.result = Result::fail(uri + ": " + error.errorMessage);
+		}
+		if (code.result.failed())
+		{
+			code.generatedFiles.clear();
+			return code;
+		}
+		code.generatedFiles.push_back(std::move(item));
+		uris.add(uri);
 	}
 
-	b << "GET_FRONTEND_FACTORY;";
-
-	code.includeFile.second = b.toString();
-
+	code.includeFile.first = "snex_objects.cpp";
+	auto& cpp = code.includeFile.second;
+	cpp << "#include <JuceHeader.h>\n";
+	for (const auto& f : code.generatedFiles)
+		cpp << "#include " << f.filePathUri.quoted() << "\n";
+	cpp << "\nnamespace snex2cpp\n{\nstruct Factory final : snex::SnexCallableObjectBase::Factory\n{\n"
+	    << "\tjuce::Identifier getFactoryId() const override { return \"cpp\"; }\n"
+	    << "\tvoid registerTypes() override\n\t{\n";
+	for (const auto& f : code.generatedFiles)
+		cpp << "\t\tregisterType<" << f.classId << "::Entry>();\n";
+	cpp << "\t}\n};\n\nstd::unique_ptr<snex::SnexCallableObjectBase::Factory> createFactory()\n{\n"
+	    << "\tauto factory = std::make_unique<Factory>();\n\tfactory->rebuild();\n\treturn factory;\n}\n}\n";
 	return code;
 }
 
-String SnexSessionExporter::createCppCode(SnexSession::Ptr session) const
+namespace
 {
-	auto classId = session->getCodeProvider().getInstanceId().toString();
-	auto filePathUri = session->getCodeProvider().getUri();
-
-	Diagnostics::Source source;
-	source.baseLocation = session->getBaseLocation();
-	source.code = session->getCodeProvider().getContent(filePathUri).second;
-	source.numChannels = session->getNumChannels();
-
-	auto report = Diagnostics::createReport(source);
-	Diagnostics::annotateFunctionCalls(report);
-
-	SnexCallableObjectBase::RuntimeCallableList usedCallables;
-
-	std::map<Identifier, SnexCallableObjectBase::RuntimeCallableList> allClasses, usedRuntimeClasses;
-
-	session->forEachRuntimeCallable([&](const SnexCallableObjectBase::RuntimeCallable& cb) -> bool
-	{
-		allClasses[cb.classId].push_back(cb);
-		return false;
-	});
-
-	report->rootScope->forEach([&](const UriLocationTree& item)
-	{
-		if (item.category == Identifier("call"))
-		{
-			SnexCallableObjectBase::RuntimeCallable rb;
-			rb.classId = item.data->getProperty("objectId").toString();
-			rb.methodName = item.id.toString().fromLastOccurrenceOf("::", false, false);
-
-			for (auto& [classId, callables]: allClasses)
-			{
-				if (rb.classId == classId)
-				{
-					for (auto& cb : callables)
-					{
-						if (cb.methodName == rb.methodName)
-						{
-							usedRuntimeClasses[classId].push_back(cb);
-							return false;
-						}
-					}
-
-				}
-			}
-		}
-
-		return false;
-	});
-
-	Base b(Base::OutputType::AddTabs);
-
-	Array<NamespacedIdentifier> baseClass({ NamespacedIdentifier::fromString("snex::HardcodedSnexObject") });
-	snex::jit::TemplateParameter::List empty;
-
-	{
-		b << "#pragma once";
-
-		b.addEmptyLine();
-		cppgen::Namespace ns(b, "snex2cpp", false);
-
-		b.addEmptyLine();
-		cppgen::UsingNamespace(b, NamespacedIdentifier::fromString("hise"));
-		cppgen::UsingNamespace(b, NamespacedIdentifier::fromString("snex::Types"));
-		b.addEmptyLine();
-
-		b.addComment("C++ code for SNEX file " + classId, Base::CommentType::FillTo80);
-		Struct classObject(b, Identifier(classId), baseClass, empty, true);
-
-		Macro(b, "SN_CREATE_CALLABLE", { classId, filePathUri.quoted() }, true);
-		b.addEmptyLine();
-		b.addComment("Begin of copied SNEX code" + classId, Base::CommentType::FillTo80Light);
-
-		cppgen::SnexCppConverter converter(session->getCreateData(), nullptr);
-
-		b << converter.createCode();
-
-		b.addEmptyLine();
-		b.addComment("End of copied SNEX code" + classId, Base::CommentType::FillTo80Light);
-
-		
-
-		for(const auto& [classId, callables]: usedRuntimeClasses)
-		{
-			String x;
-			x << "SN_BEGIN_RUNTIME_CLASS(_" << classId.toString() << ");";
-			b << x;
-
-			int idx = 0;
-
-			for (const auto& cb : callables)
-			{
-				int numArgs = cb.callback.getNumArguments();
-				auto isVoid = cb.callback.returnType == Types::ID::Void;
-
-				String defName = "SN_RUNTIME_DISPATCH_";
-
-				if (isVoid)
-					defName << "VOID_";
-
-				defName << String(numArgs);
-
-				StringArray args;
-
-				args.add(String(idx++));
-
-				if (!isVoid)
-					args.add(cb.callback.returnType == Types::ID::Block ?
-						"snex::block" : Types::Helpers::getCppTypeName(cb.callback.returnType));
-
-				args.add(cb.methodName.toString());
-
-				for (int i = 0; i < numArgs; i++)
-				{
-					auto t = cb.callback.getArgumentTypes()[i];
-					auto tid = t == Types::ID::Block ? "snex::block" : Types::Helpers::getCppTypeName(t);
-					auto pn = Types::Helpers::getTypeCharAsString(t) + String(i + 1);
-
-					args.add(tid);
-					args.add(pn);
-				}
-
-				Macro(b, defName, args, true);
-			}
-
-			x = "";
-			x << "SN_END_RUNTIME_CLASS(" << classId << ");";
-			b << x;
-			b.addEmptyLine();
-		};
-
-		b.addComment("virtual registration overrides", Base::CommentType::FillTo80Light);
-		b.addEmptyLine();
-
-		b << "void registerCallbacks() override";
-		{
-			StatementBlock sb(b);
-
-			//registerCallback<int, int>(SN_CALLABLE_THIS_1(funky));
-
-			session->forEachFunction([&](const std::pair<Identifier, Callable>& f) -> bool
-			{
-				int numArgs = f.second.getNumArguments();
-				auto isVoid = f.second.returnType == Types::ID::Void;
-
-				String def;
-				def << "registerCallback<";
-
-				def << (f.second.returnType == Types::ID::Block ?
-					"snex::block" : Types::Helpers::getCppTypeName(f.second.returnType));
-
-				for (int i = 0; i < numArgs; i++)
-					def << ", " << (f.second.getArgumentTypes()[i] == Types::ID::Block ?
-						"snex::block" : Types::Helpers::getCppTypeName(f.second.getArgumentTypes()[i]));
-
-				bool hasBlockArgument = false;
-
-				for (int i = 0; i < numArgs; i++)
-					hasBlockArgument |= f.second.getArgumentTypes()[i] == Types::ID::Block;
-
-				if (hasBlockArgument)
-				{
-					StringArray arguments;
-
-					for (int i = 0; i < numArgs; i++)
-					{
-						String a = "a.arguments[" + String(i) + "]";
-
-						if (f.second.getArgumentTypes()[i] == Types::ID::Block)
-							a = "snex::Callable::bufferToBlock(" + a + ")";
-
-						arguments.add(a);
-					}
-
-					def << ">(\"" << f.first.toString() <<
-						"\", [this](const var::NativeFunctionArgs& a) { ";
-
-					if (isVoid)
-						def << "this->" << f.first.toString() << "(" << arguments.joinIntoString(", ") <<
-						"); return var(); });";
-					else
-						def << "return this->" << f.first.toString() << "(" <<
-						arguments.joinIntoString(", ") << "); });";
-				}
-				else
-				{
-					def << ">(SN_CALLABLE_";
-					def << (isVoid ? "VOID_" : "THIS_");
-					def << String(numArgs);
-					def << "(" << f.first.toString() << "));";
-				}
-
-				b << def;
-				;
-				return false;
-			});
-		}
-
-#if 0
-		void finaliseRuntimeCallables() override
-		{
-			Runtime.buildIndexes({ "callTest" });
-		}
-#endif
-
-		b.addEmptyLine();
-		b << "void finaliseRuntimeCallables() override";
-		{
-			StatementBlock sb(b);
-
-			b << "initialiseScriptnodeFunctions(*this);";
-			
-			if (!usedRuntimeClasses.empty())
-				b.addEmptyLine();
-
-			for (const auto& [classId, callables]: usedRuntimeClasses)
-			{
-				String s;
-				s << classId << ".buildIndexes({ %ARGS% });";
-
-				StringArray sa;
-
-				for (auto cb : callables)
-					sa.add(cb.methodName.toString().quoted());
-					
-				s = s.replace("%ARGS%", sa.joinIntoString(", "));
-				b << s;
-			}
-		}
-
-	}
-
-	return b.toString();
+String nativeType(Types::ID type)
+{
+	return type == Types::ID::Block ? "snex::block" : Types::Helpers::getTypeName(type);
 }
 
-} // namespace cppgen
-} // namespace snex
+void emitProxies(String& out, SnexSession& session, StringArray& bindings)
+{
+	using Host = SnexCallableObjectBase;
+	const bool strip = session.getGlobalScope().getOptimizationPassList().contains(jit::OptimizationIds::NoDebugCalls);
+	std::map<Identifier, Host::RuntimeCallableList> classes;
+	session.forEachRuntimeCallable([&](const Host::RuntimeCallable& cb)
+	{
+		if (session.getUsedRuntimeSignatures().contains(cb.getFunctionSignature()))
+			classes[cb.classId].push_back(cb);
+		return false;
+	});
+
+	for (const auto& entry : classes)
+	{
+		out << "SN_BEGIN_RUNTIME_CLASS(Proxy_" << entry.first << ")\n";
+		for (const auto& cb : entry.second)
+		{
+			const bool noop = strip && cb.isDebugCall;
+			const auto& f = cb.callback;
+			StringArray args;
+			args.add(noop ? String("unused") : String(bindings.size()));
+			if (!noop)
+				bindings.add(cb.getFunctionSignature().quoted());
+			if (f.returnType != Types::ID::Void)
+				args.add(nativeType(f.returnType));
+			args.add(cb.methodName.toString());
+			for (int i = 0; i < f.getNumArguments(); ++i)
+			{
+				args.add(nativeType(f.getArgumentTypes()[i]));
+				args.add("arg" + String(i));
+			}
+			out << (noop ? "\tSN_RUNTIME_NOOP_" : "\tSN_RUNTIME_DISPATCH_");
+			if (f.returnType == Types::ID::Void)
+				out << "VOID_";
+			out << f.getNumArguments() << "(" << args.joinIntoString(", ") << ")\n";
+		}
+		out << "SN_END_RUNTIME_CLASS(" << entry.first << ")\n\n";
+	}
+}
+
+void emitFunctions(String& out, SnexSession& session)
+{
+	session.forEachFunction([&](const std::pair<Identifier, Callable>& item)
+	{
+		const auto& f = item.second;
+		StringArray types, args;
+		String locals;
+		types.add(nativeType(f.returnType));
+		for (int i = 0; i < f.getNumArguments(); ++i)
+		{
+			auto t = f.getArgumentTypes()[i];
+			types.add(nativeType(t));
+			auto arg = "a.arguments[" + String(i) + "]";
+			auto local = "arg" + String(i);
+			args.add(local);
+			locals << "\t\t\tauto " << local << " = ";
+			if (t == Types::ID::Block)
+				locals << "snex::Callable::bufferToBlock(" << arg << ");\n";
+			else
+				locals << "static_cast<" << nativeType(t) << ">(" << arg << ");\n";
+		}
+		out << "\t\tregisterCallback<" << types.joinIntoString(", ") << ">(" << item.first.toString().quoted()
+		    << ", [this](const juce::var::NativeFunctionArgs& a) -> juce::var\n\t\t{\n"
+		    << "\t\t\tsnex::ScopedRuntimeContext<RequiresRuntimeContext> context(*this);\n" << locals << "\t\t\t";
+		if (f.returnType != Types::ID::Void)
+			out << "return ";
+		out << "node." << item.first << "(" << args.joinIntoString(", ") << ");\n";
+		if (f.returnType == Types::ID::Void)
+			out << "\t\t\treturn {};\n";
+		out << "\t\t});\n";
+		return false;
+	});
+}
+}
+
+Result SnexSessionExporter::generate(SnexSession& session, CppCodeCollection::Item& item) const
+{
+	using Context = SnexCallableObjectBase::CreateData::Context;
+	const auto cd = session.getCreateData();
+	const auto uri = session.getCodeProvider().getUri();
+	const auto name = session.getCodeProvider().getInstanceId();
+	const bool wrapped = cd.context == Context::WrappedTemplateNode;
+	const bool raw = cd.context == Context::RawFunctions;
+	session.finaliseRuntimeCallables();
+	if (session.getLastResult().failed())
+		return Result::fail(uri + ": " + session.getLastResult().getErrorMessage());
+	if (session.isSnexExclusive())
+		return Result::fail(uri + ": Remove #pragma snexclusive before C++ export");
+
+	auto& out = item.content;
+	out << "#pragma once\n\nnamespace snex2cpp::" << item.classId << "\n{\n"
+	    << "using namespace hise;\nusing namespace snex;\nusing namespace snex::Types;\nusing namespace scriptnode;\n\n";
+	StringArray bindings;
+	emitProxies(out, session, bindings);
+	SnexCppConverter converter(cd, std::make_unique<SnexSession::RawStringProvider>(session.getExportSource(), uri, name));
+	if (!wrapped)
+		out << "struct RawProgram\n{\n";
+	out << converter.createCode() << "\n";
+	if (!wrapped)
+		out << "};\n";
+
+	out << "\ntemplate <int Voices> struct Adapter final : snex::HardcodedSnexObject\n{\n"
+	    << "\tusing HardcodedSnexObject::HardcodedSnexObject;\n"
+	    << "\tbool hasDebugCalls() const override { return "
+	    << (session.getGlobalScope().getOptimizationPassList().contains(jit::OptimizationIds::NoDebugCalls)
+	        ? "false" : "true") << "; }\n"
+	    << "\tstatic constexpr bool RequiresRuntimeContext = " << (bindings.isEmpty() ? "false" : "true") << ";\n"
+	    << "\t" << (wrapped ? name.toString() + "<Voices>" : String("RawProgram")) << " node {};\n"
+	    << "\tvoid registerCallbacks() override\n\t{\n";
+	if (raw)
+		emitFunctions(out, session);
+	out << "\t}\n\tvoid finaliseRuntimeCallables() override\n\t{\n"
+	    << "\t\tlastCompileResult = buildIndexes({ " << bindings.joinIntoString(", ") << " });\n"
+	    << "\t\tif (lastCompileResult.wasOk()) lastCompileResult = initialiseScriptnodeFunctions();\n"
+	    << "\t\tif (lastCompileResult.failed()) throw hise::UriError::fail(lastCompileResult.getErrorMessage());\n"
+	    << "\t}\n\tjuce::Result initialiseScriptnodeFunctions() override\n\t{\n";
+	if (!raw)
+	{
+		const auto& p = session.getCompiledNodeProperties();
+		out << "\t\tauto& properties = scriptnodeFunctions.nodeProperties;\n"
+		    << "\t\tproperties.isModNode = " << (int)p.isModNode << ";\n"
+		    << "\t\tproperties.isPolyphonic = " << (wrapped ? String("Voices > 1") : String((int)p.isPolyphonic)) << ";\n"
+		    << "\t\tproperties.hasTail = " << (int)p.hasTail << ";\n"
+		    << "\t\tproperties.isSuspendedOnSilence = " << (int)p.isSuspendedOnSilence << ";\n"
+		    << "\t\tproperties.getFixChannelAmount = " << p.getFixChannelAmount << ";\n"
+		    << "\t\tproperties.isProcessingHiseEvent = " << (int)p.isProcessingHiseEvent << ";\n"
+		    << "\t\tproperties.isNormalisedModulation = " << (int)p.isNormalisedModulation << ";\n";
+		for (size_t i = 0; i < p.externalDataSlots.size(); ++i)
+			out << "\t\tproperties.externalDataSlots[" << (int)i << "] = " << p.externalDataSlots[i] << ";\n";
+		out << "\t\tif (auto r = bindScriptnode(*this); r.failed()) return r;\n"
+		    << "\t\tif (properties.channelMaskFromDefinedCallbacks != " << (int)p.channelMaskFromDefinedCallbacks << ")\n"
+		    << "\t\t\treturn juce::Result::fail(\"Native channel mask differs from SNEX\");\n";
+		for (int i = 0; i < (int)cd.parameters.size(); ++i)
+		{
+			out << "\t\tscriptnodeFunctions.parameterFunctions.emplace_back(" << i
+			    << ", this, (void*)+[](void* obj, double value)\n\t\t{\n"
+			    << "\t\t\tauto& self = *static_cast<Adapter*>(obj);\n"
+			    << "\t\t\tsnex::ScopedRuntimeContext<RequiresRuntimeContext> context(self);\n"
+			    << "\t\t\tself.node." << (wrapped ? "template setParameter<" + String(i) + ">" : "setParameter" + String(i))
+			    << "(value);\n\t\t});\n";
+		}
+	}
+	out << "\t\treturn juce::Result::ok();\n\t}\n};\n\nstruct Entry\n{\n"
+	    << "\tusing Base = snex::SnexCallableObjectBase;\n\tstatic Base::Ptr create(const Base::CreateData& cd)\n\t{\n"
+	    << "\t\tif (cd.getUri() != " << JSON::toString(var(uri), true) << ") return nullptr;\n";
+	if (wrapped)
+		out << "\t\tif (cd.isPolyphonic()) return new Adapter<NUM_POLYPHONIC_VOICES>(cd);\n";
+	out << "\t\treturn new Adapter<1>(cd);\n\t}\n};\n}\n";
+	return Result::ok();
+}
+}

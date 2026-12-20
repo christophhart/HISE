@@ -183,6 +183,7 @@ void Preprocessor::TextBlock::parseBlockStart()
 	{
 #define MATCH_TOKEN(x) if (parseIfToken(x)) blockType = x;
 		MATCH_TOKEN(PreprocessorTokens::define_);
+		MATCH_TOKEN(PreprocessorTokens::pragma_);
 		MATCH_TOKEN(PreprocessorTokens::include_);
 		MATCH_TOKEN(PreprocessorTokens::elif_);
 		MATCH_TOKEN(PreprocessorTokens::if_);
@@ -452,6 +453,13 @@ Result Preprocessor::prepareForSnob(const ExternalPreprocessorDefinition::List& 
 
 			const bool deferred = std::any_of(branches.begin(), branches.end(),
 			                                  [](const Branch& branch) { return branch.deferred; });
+			if (b.is(pragma_))
+			{
+				if (!branches.empty())
+					b.throwError("Place #pragma snexclusive outside conditional branches");
+				parsePragma(b);
+				continue;
+			}
 			if (b.is(define_) || b.is(undef_))
 			{
 				if (deferred)
@@ -578,8 +586,17 @@ Result Preprocessor::PreparedSource::specialize(const var& values, String& sourc
 	}
 }
 
+void Preprocessor::parsePragma(TextBlock& b)
+{
+	if (stripComments(b.toString()).trim() != "snexclusive")
+		b.throwError("Expected #pragma snexclusive");
+	snexExclusive = true;
+	b.replaceWithEmptyLines();
+}
+
 String Preprocessor::process()
 {
+	snexExclusive = false;
 	auto blocks = parseTextBlocks();
 
 	
@@ -621,6 +638,14 @@ String Preprocessor::process()
 
 		try
 		{
+			if (b.is(PreprocessorTokens::pragma_))
+			{
+				if (!conditions.isEmpty())
+					b.throwError("Place #pragma snexclusive outside conditional branches");
+				parsePragma(b);
+				continue;
+			}
+
 			auto done = evaluate(b);
 
 			while (!done)

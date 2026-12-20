@@ -65,6 +65,16 @@ public:
 
 	BaseCompiler(NamespaceHandler& handler);
 
+	StringArray usedRuntimeSignatures;
+	bool checkRawCpp = false;
+	bool lacksRootReceiver(BaseScope* scope) const;
+
+	static String cppError(const String& reason)
+	{
+		return reason + ". This construct is incompatible with C++ export. "
+			"Add #pragma snexclusive at the beginning of this file for SNEX-only execution.";
+	}
+
 	virtual ~BaseCompiler() {};
 
 	enum Pass
