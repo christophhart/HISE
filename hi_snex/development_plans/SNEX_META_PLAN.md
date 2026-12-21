@@ -1,7 +1,7 @@
 # SNEX and scriptnode roadmap
 
-Status: M0 implementation, structural pilot and M1 CLI/preprocessor scaffolding in place. Next: maintainer
-implements the initial graph parser in milestone B. Track cross-project handovers here and implementation
+Status: M0, structural pilot and M1 CLI/preprocessor scaffolding in place. B now targets the three-keyword
+network prototype and the first in-memory round trip. Track cross-project handovers here and implementation
 tasks in the linked plans. Paths are relative to this document.
 
 ## Main goal
@@ -53,12 +53,17 @@ F. Evaluate DSL as generator target
 - [ ] **B - Graph DSL prototype.** [Graph DSL plan](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md).
   The minimal prototype parses an authored AST, validates against the catalogue and writes a scriptnode
   ValueTree. This tree is the instantiated network, shared with the visual editor and downstream exporter.
-  Revisit syntax before scaling up the test suite. Return missing structural facts to A. Do not generate
+  `using` declares prototypes, `define @id` creates instances, `network` assembles them. Collections are
+  contextual properties (`Parameters`, `Connections`, `ExternalData`), not declarations. Keep normalization
+  and reverse simplification separate. B3 links scoped instances, `=>` cables, `<=>` matched parameters
+  and indexed external slots. Use the feedback and wet/dry networks as Debug round-trip fixtures. Defer
+  dynamic specialization and broad regressions. Return missing structural facts to A. Do not generate
   template arguments such as `NV` in the DSL. Active blocks still lack executable SNEX output.
 - [ ] **X - Editable network conversion.** [Graph DSL plan, X](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md#x---bidirectional-network-conversion-follow-up-not-a-parser-prerequisite).
-  NetworkReader -> AST -> Emitter already reconstructs DSL for the minimal in-memory example. Extend
-  to real XML files and verify normalized network equivalence, not source equality. Preserve wiring,
-  comments and presentation. Exact source reconstruction is separate. This does not block C-F or require
+  Extend NetworkReader -> Simplifier -> Emitter to real XML. Preserve hierarchy, identities, wiring,
+  comments and presentation. Optional `<DSL>` provenance covers only prototypes, classes and selector
+  groups; network values win. Require stable canonical source after the first conversion, not exact
+  recovery of the original file. This does not block C-F or require
   working SNEX bindings for XML-only nodes.
 - [ ] **C - Metadata consolidation.** [Metadata plan, remaining phases](SCRIPTNODE_METADATA_PLAN.md).
   Incorporate prototype feedback, stabilize the schema and prove `fx.reverb` autocomplete before bulk

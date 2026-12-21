@@ -175,6 +175,15 @@ Result Catalogue::add(Node node)
 			return Result::fail(path + ".parameters: invalid or duplicate ID " + id);
 		ids.add(id);
 	}
+	for (const auto& slot : node.externalSlots)
+	{
+		bool known = false;
+		snex::ExternalData::forEachType([&](auto type)
+		{
+			known |= snex::ExternalData::getDataTypeName(type, true) == slot.first;
+		});
+		if (!known || slot.second <= 0) return Result::fail(path + ": invalid external slots for " + slot.first);
+	}
 	Array<int> callbacks;
 	for (auto& c : node.callbacks)
 	{
@@ -209,6 +218,53 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	{
 		if (p.info.getId() == "Damping") p.description = "High-frequency absorption in the reverb tail.";
 		if (p.info.getId() == "Size") p.description = "Room size controlling the length of the reverb tail.";
+	}
+	// Network-only pilot records: no claim of standalone SNEX bindings.
+	pilot.push_back(Factory{"core"}.node<core::fix_delay>());
+	pilot.push_back(Factory{"core"}.node<core::file_player<1>>());
+	pilot.back().externalSlots["AudioFiles"] = 1;
+	pilot.push_back(Factory{"filters"}.node<filters::svf<1>>());
+	pilot.back().externalSlots["Filters"] = 1;
+	pilot.push_back(Factory{"filters"}.node<filters::one_pole<1>>());
+	pilot.back().externalSlots["Filters"] = 1;
+
+	auto networkNode = [&](const String& path) -> Node&
+	{
+		pilot.emplace_back();
+		pilot.back().factoryPath = path;
+		return pilot.back();
+	};
+	auto input = [](Node& n, const String& id, InvertableParameterRange range, float initial) -> Parameter&
+	{
+		n.parameters.emplace_back();
+		auto& info = n.parameters.back().info;
+		info.setId(id);
+		info.index = (int)n.parameters.size() - 1;
+		info.setRange(range);
+		info.defaultValue = initial;
+		info.ok = true;
+		return n.parameters.back();
+	};
+	networkNode("routing.send");
+	input(networkNode("routing.receive"), "Feedback", { 0, 1 }, 0).info.textConverter = parameter::pod::NormalizedPercentage;
+	for (auto id : { "xfader", "cable_expr", "cable_table", "cable_pack", "bang", "smoothed_parameter" })
+	{
+		auto& n = networkNode(String("control.") + id);
+		n.modulationOutput = true;
+		n.outsideSignalPath = n.factoryPath != "control.smoothed_parameter";
+		input(n, "Value", { 0, 1 }, 0);
+		if (n.factoryPath == "control.cable_table") n.externalSlots["Tables"] = 1;
+		if (n.factoryPath == "control.cable_pack") n.externalSlots["SliderPacks"] = 1;
+		if (n.factoryPath == "control.bang")
+		{
+			n.parameters.front().unscaled = true;
+			input(n, "Bang", { 0, 1, 1 }, 0);
+		}
+		if (!n.outsideSignalPath)
+		{
+			input(n, "SmoothingTime", { 0.1, 1000, 0.1 }, 100).info.textConverter = parameter::pod::Time;
+			input(n, "Enabled", { 0, 1, 1 }, 1).names = StringArray{ "Off", "On" };
+		}
 	}
 	Factory maths{"math"};
 	leaf(maths.node<math::add<1>>());

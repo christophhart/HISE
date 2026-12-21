@@ -1,0 +1,246 @@
+namespace scriptnode
+{
+namespace dsl
+{
+
+// Run after placement and ID allocation. No structural mutations while endpoint pointers are live.
+struct Linker
+{
+	using Node = GraphAST::Expression;
+	using Outputs = GraphAST::Outputs;
+	using Stage = GraphAST::Stage;
+	using Row = GraphAST::Row;
+	using Data = NetworkHelpers::Data;
+
+	Linker(const docs::Catalogue& records, const std::vector<GraphAST::Scope>& namespaces) :
+		catalogue(records), scopes(namespaces) {}
+
+	void link(GraphAST& ast)
+	{
+		Data::forEachType([&](auto type)
+		{
+			if (auto count = GraphAST::find(ast.properties, Data::getNumIdentifier(type).toString()))
+			{
+				const auto& v = count->value;
+				if (!(v.isInt() || v.isInt64()) || (int64)v < 0 || (int64)v > 0x7fffffff)
+					fail(count->offset, "Expected non-negative integer " + count->key);
+			}
+		});
+		index(ast.graph);
+		for (auto& source : pending) connect(*source.first, std::move(source.second));
+		StringArray names;
+		for (auto& row : ast.rows)
+		{
+			if (row.kind == Row::Connection)
+				connect(resolve(0, row.name, row.offset), std::move(row.outputs));
+			else if (row.kind == Row::External)
+				bindData(ast, row);
+			else
+			{
+				if (!names.addIfNotAlreadyThere(row.name)) fail(row.offset, "Duplicate parameter: " + row.name);
+				bindParameter(row);
+			}
+		}
+	}
+
+private:
+	[[noreturn]] static void fail(int offset, const String& message)
+	{
+		throw TokenLocation::Error{ offset, message };
+	}
+
+	void index(Node& node)
+	{
+		if (node.internalKey.isNotEmpty()) internal[node.internalKey] = &node;
+		if (node.explicitId)
+		{
+			String name = node.logicalId;
+			for (int scope = node.scope; scope >= 0; scope = scopes[scope].parent)
+			{
+				symbols[{ scope, name }].push_back(&node);
+				if (scopes[scope].name.isNotEmpty()) name = scopes[scope].name + "." + name;
+			}
+		}
+		if (!node.outputs.empty())
+		{
+			pending.emplace_back(&node, std::move(node.outputs));
+			node.outputs.clear();
+		}
+		for (auto& child : node.children) index(child);
+	}
+
+	Node& resolve(int scope, const String& name, int offset) const
+	{
+		if (auto it = internal.find(name); it != internal.end()) return *it->second;
+		auto it = symbols.find({ scope, name });
+		if (it == symbols.end()) fail(offset, "Unknown instance @" + name);
+		if (it->second.size() != 1) fail(offset, "Ambiguous @" + name + "; name the prototype instances");
+		return *it->second.front();
+	}
+
+	void connect(Node& source, Outputs outputs)
+	{
+		const auto* record = catalogue.find(source.path);
+		const bool send = source.path == "routing.send";
+		if (!send && !(record && record->modulationOutput))
+			fail(source.offset, source.path + " has no cable output");
+		if (source.path == "control.xfader")
+		{
+			if (!source.outputs.empty()) fail(source.offset, "Duplicate xfader output group");
+			if (auto p = GraphAST::find(source.properties, "NumParameters"))
+				if (!(p->value.isInt() || p->value.isInt64()) || (int64)p->value != (int64)outputs.size())
+					fail(p->offset, "NumParameters does not match the output group");
+			GraphAST::set(source.properties, { "NumParameters", (int)outputs.size() });
+		}
+		else if (outputs.size() != 1 || outputs.front().empty())
+			fail(source.offset, source.path + " requires one non-empty output");
+
+		for (auto& slot : outputs)
+			for (auto& stage : slot)
+			{
+				if (send)
+				{
+					auto& receiver = resolve(stage.scope, stage.path, stage.offset);
+					if (receiver.path != "routing.receive" || !stage.next.empty())
+						fail(stage.offset, "Expected a routing.receive endpoint");
+					if (!receivers.addIfNotAlreadyThere(receiver.id)) fail(stage.offset, "Receiver already connected");
+					stage.path = receiver.id;
+				}
+				else bindInput(stage);
+			}
+		if (source.outputs.empty()) source.outputs = std::move(outputs);
+		else for (auto& stage : outputs.front()) source.outputs.front().push_back(std::move(stage));
+	}
+
+	const docs::Parameter& bindInput(Stage& stage)
+	{
+		auto name = stage.path;
+		stage.parameter = "Value";
+		if (name.containsChar('.') && !symbols.count({ stage.scope, name }))
+		{
+			stage.parameter = name.fromLastOccurrenceOf(".", false, false);
+			name = name.upToLastOccurrenceOf(".", false, false);
+		}
+		auto& target = resolve(stage.scope, name, stage.offset);
+		const auto* record = catalogue.find(target.path);
+		const auto* param = record ? record->findParameter(stage.parameter) : nullptr;
+		const auto endpoint = "@" + name + "." + stage.parameter;
+		if (!param) fail(stage.offset, "Unknown parameter " + endpoint);
+		if (!target.automated.addIfNotAlreadyThere(stage.parameter)) fail(stage.offset, "Already connected: " + endpoint);
+		stage.path = target.id;
+		if (!stage.next.empty()) connect(target, std::move(stage.next));
+		return *param;
+	}
+
+	static double number(const var& v, int offset)
+	{
+		if (!(v.isInt() || v.isInt64() || v.isDouble()) || !std::isfinite((double)v))
+			fail(offset, "Expected a finite number");
+		return (double)v;
+	}
+
+	void bindParameter(Row& row)
+	{
+		const auto* defaults = GraphAST::find(row.properties, "DefaultValue");
+		row.range = InvertableParameterRange(0, 1);
+		if (!row.outputs.empty())
+		{
+			if (row.outputs.size() != 1 || row.outputs.front().empty())
+				fail(row.offset, "A public parameter has one output");
+			bool first = true;
+			for (auto& stage : row.outputs.front())
+			{
+				if (row.matchRange && (!stage.next.empty() || stage.path.startsWithChar('$')))
+					fail(stage.offset, "<=> requires a direct parameter target");
+				const auto& target = bindInput(stage);
+				if (!row.matchRange) continue;
+				if (target.unscaled) fail(stage.offset, "Cannot match an unscaled parameter");
+				if (first)
+				{
+					row.range = target.info.toRange();
+					row.defaultValue = target.info.defaultValue;
+					first = false;
+				}
+				else if (!RangeHelpers::equalsWithError(row.range, target.info.toRange(), 0.001))
+					fail(stage.offset, "Incompatible target ranges");
+				else if (!defaults && row.defaultValue != target.info.defaultValue)
+					fail(stage.offset, "Specify DefaultValue for different target defaults");
+			}
+		}
+		auto& rng = row.range.rng;
+		for (const auto& p : row.properties)
+		{
+			if (p.key == "DefaultValue" || p.key == "Value") continue;
+			if (p.key == "Unit")
+			{
+				row.unit = p.value.toString();
+				if (NetworkHelpers::converter(row.unit).isEmpty()) fail(p.offset, "Unknown unit: " + row.unit);
+				continue;
+			}
+			if (row.matchRange) fail(p.offset, "Cannot override matched range: " + p.key);
+			if (p.key == "Range")
+			{
+				auto values = p.value.getArray();
+				if (!values || (values->size() != 2 && values->size() != 3)) fail(p.offset, "Expected two or three bounds");
+				rng.start = number(values->getFirst(), p.offset);
+				rng.end = number(values->getLast(), p.offset);
+				if (rng.start >= rng.end) fail(p.offset, "Expected increasing bounds");
+				if (values->size() == 3)
+				{
+					const auto mid = number((*values)[1], p.offset);
+					if (mid <= rng.start || mid >= rng.end) fail(p.offset, "Midpoint outside range");
+					rng.setSkewForCentre(mid);
+				}
+			}
+			else if (p.key == "Inverted")
+			{
+				if (!p.value.isBool()) fail(p.offset, "Expected boolean Inverted");
+				row.range.inv = (bool)p.value;
+			}
+			else if (p.key == "Interval")
+			{
+				rng.interval = number(p.value, p.offset);
+				if (rng.interval <= 0) fail(p.offset, "Interval must be positive");
+			}
+			else fail(p.offset, "Unsupported parameter property: " + p.key);
+		}
+		if (!row.matchRange) row.defaultValue = rng.start;
+		if (defaults) row.defaultValue = number(defaults->value, defaults->offset);
+		const auto* value = GraphAST::find(row.properties, "Value");
+		row.value = value ? number(value->value, value->offset) : row.defaultValue;
+		for (auto v : { row.value, row.defaultValue })
+			if (v < rng.start || v > rng.end) fail(row.offset, "Parameter value outside range: " + row.name);
+	}
+
+	void bindData(const GraphAST& ast, Row& row)
+	{
+		const auto type = NetworkHelpers::dataType(row.name);
+		if (type == Data::DataType::numDataTypes) fail(row.offset, "Unknown external type: " + row.name);
+		const auto countKey = Data::getNumIdentifier(type).toString();
+		const auto* count = GraphAST::find(ast.properties, countKey);
+		if (!count || !(count->value.isInt() || count->value.isInt64()) || row.publicIndex >= (int64)count->value)
+			fail(row.offset, "Public slot outside declared " + countKey);
+		for (auto& target : row.outputs.front())
+		{
+			auto& node = resolve(0, target.path, target.offset);
+			const auto* record = catalogue.find(node.path);
+			if (!record || !record->externalSlots.count(row.name)) fail(target.offset, node.path + " has no " + row.name);
+			const int slots = record->externalSlots.at(row.name);
+			if (target.localIndex < 0 && slots == 1) target.localIndex = 0;
+			if (!isPositiveAndBelow(target.localIndex, slots)) fail(target.offset, "Expected a valid local slot index");
+			target.path = node.id;
+			const auto key = node.id + "." + row.name + "[" + String(target.localIndex) + "]";
+			if (!owners.addIfNotAlreadyThere(key)) fail(target.offset, "External slot already bound: " + key);
+		}
+	}
+
+	const docs::Catalogue& catalogue;
+	const std::vector<GraphAST::Scope>& scopes;
+	std::map<std::pair<int, String>, std::vector<Node*>> symbols;
+	std::map<String, Node*> internal;
+	std::vector<std::pair<Node*, Outputs>> pending;
+	StringArray receivers, owners;
+};
+
+} // namespace dsl
+} // namespace scriptnode

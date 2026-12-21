@@ -5,119 +5,171 @@ namespace dsl
 
 struct NetworkWriter : public PassBase
 {
-	NetworkWriter(GraphAST::Ptr root_):
-	  root(root_)
-	{}
+	explicit NetworkWriter(const docs::Catalogue& records) : catalogue(records) {}
 
-	ValueTree createDspNetwork()
+	ValueTree createDspNetwork(const GraphAST& ast)
 	{
-		ValueTree n(PropertyIds::Network);
-		n.setProperty(PropertyIds::ID, root->id.toString(), nullptr);
-
-		ValueTree c(PropertyIds::Node);
-		c.setProperty(PropertyIds::ID, root->id.toString(), nullptr);
-		c.setProperty(PropertyIds::FactoryPath, "container.chain", nullptr);
-		c.setProperty(PropertyIds::Comment, root->graph->comment, nullptr);
-
-		c.addChild(createNodes(root->graph->nodes), -1, nullptr);
-		c.setProperty(PropertyIds::Name, root->graph->id.toString(), nullptr);
-		n.addChild(c, -1, nullptr);
-
-		if (root->metadata != nullptr)
-			writeProperties(n, root->metadata->properties);
+		ValueTree network(PropertyIds::Network);
+		network.setProperty(PropertyIds::ID, ast.id, nullptr);
+		auto root = createNode(ast.graph);
+		for (const auto& p : ast.properties)
+		{
+			if (NetworkHelpers::isPresentation(p.key)) writeProperty(root, p);
+			else network.setProperty(Identifier(p.key), p.value, nullptr);
+		}
+		for (const auto& row : ast.rows)
+		{
+			if (row.kind == GraphAST::Row::External) writeData(row);
+			if (row.kind != GraphAST::Row::Parameter) continue;
+			ValueTree parameter(PropertyIds::Parameter);
+			parameter.setProperty(PropertyIds::ID, row.name, nullptr);
+			RangeHelpers::storeDoubleRange(parameter, row.range, nullptr);
+			parameter.setProperty(PropertyIds::DefaultValue, row.defaultValue, nullptr);
+			parameter.setProperty(PropertyIds::Value, row.value, nullptr);
+			if (row.unit.isNotEmpty())
+				parameter.setProperty(PropertyIds::TextToValueConverter, NetworkHelpers::converter(row.unit), nullptr);
+			ValueTree cables(PropertyIds::Connections);
+			if (!row.outputs.empty()) writeTargets(cables, row.outputs.front());
+			parameter.addChild(cables, -1, nullptr);
+			root.getChildWithName(PropertyIds::Parameters).addChild(parameter, -1, nullptr);
+		}
+		network.addChild(root, -1, nullptr);
 		processed = true;
-		return n;
+		return network;
 	}
 
 private:
-
-	void writeProperties(ValueTree& v, const GraphAST::PropertyItem::List& properties,
-	                     bool isWrapper = false) const
+	static void writeTargets(ValueTree& tree, const std::vector<GraphAST::Stage>& slot)
 	{
-		for (auto p : properties)
+		for (const auto& stage : slot)
 		{
-			if (isWrapper && p->key.second == Identifier("factor")) continue;
-			if (p->key.first == -1)
+			ValueTree connection(PropertyIds::Connection);
+			connection.setProperty(PropertyIds::NodeId, stage.path, nullptr);
+			connection.setProperty(PropertyIds::ParameterId, stage.parameter, nullptr);
+			tree.addChild(connection, -1, nullptr);
+		}
+	}
+
+	void writeData(const GraphAST::Row& row)
+	{
+		const auto type = NetworkHelpers::dataType(row.name);
+		const Identifier single(snex::ExternalData::getDataTypeName(type));
+		for (const auto& stage : row.outputs.front())
+		{
+			auto data = nodesById.at(stage.path).getOrCreateChildWithName(PropertyIds::ComplexData, nullptr);
+			auto list = data.getOrCreateChildWithName(Identifier(row.name), nullptr);
+			while (list.getNumChildren() <= stage.localIndex)
 			{
+				ValueTree slot(single);
+				slot.setProperty(PropertyIds::Index, -1, nullptr);
+				list.addChild(slot, -1, nullptr);
+			}
+			list.getChild(stage.localIndex).setProperty(PropertyIds::Index, row.publicIndex, nullptr);
+		}
+	}
 
-				auto snProp = NetworkHelpers::convertPropertyId(false, p->key.second);
+	static void writeProperty(ValueTree& tree, const GraphAST::Property& p, bool nested = false)
+	{
+		if (nested || p.key == "IsVertical")
+		{
+			auto properties = tree.getOrCreateChildWithName(PropertyIds::Properties, nullptr);
+			ValueTree item(PropertyIds::Property);
+			item.setProperty(PropertyIds::ID, p.key, nullptr);
+			item.setProperty(PropertyIds::Value, p.value, nullptr);
+			properties.addChild(item, -1, nullptr);
+		}
+		else tree.setProperty(Identifier(p.key), p.value, nullptr);
+	}
 
-				if (snProp.isNodeProperty)
+	ValueTree createNode(const GraphAST::Expression& e)
+	{
+		ValueTree node(PropertyIds::Node);
+		const auto factory = NetworkHelpers::factoryPath(e);
+		nodesById[e.id] = node;
+		if (factory.isEmpty() && e.path == "wrap.frame")
+			errors.push_back({ e.offset, "Expected frame<1> or frame<2>" });
+		else if (factory.isEmpty())
+		{
+			const auto* factor = GraphAST::find(e.properties, "Factor");
+			errors.push_back({ factor ? factor->offset : e.offset, "Expected oversampling Factor 2, 4, 8 or 16" });
+		}
+		node.setProperty(PropertyIds::ID, e.id, nullptr);
+		node.setProperty(PropertyIds::Name, e.id, nullptr);
+		node.setProperty(PropertyIds::FactoryPath, factory, nullptr);
+		const auto* record = catalogue.find(e.path);
+		for (const auto& p : e.properties)
+		{
+			if (p.key == "Factor" && e.path == "wrap.oversample") continue;
+			if (p.key == "Channels" && e.path == "wrap.frame") continue;
+			if (record && record->findParameter(p.key)) continue;
+			if (NetworkHelpers::isNodeProperty(e.path, p.key)) writeProperty(node, p, true);
+			else if (NetworkHelpers::isPresentation(p.key)) writeProperty(node, p);
+			else errors.push_back({ p.offset, "Unsupported property " + p.key + " on " + e.path });
+		}
+
+		if (!e.outputs.empty())
+		{
+			if (e.path == "routing.send")
+			{
+				StringArray receivers;
+				for (auto& target : e.outputs.front()) receivers.add(target.path);
+				writeProperty(node, { "Connection", receivers.joinIntoString(";") }, true);
+			}
+			else if (e.path == "control.xfader")
+			{
+				ValueTree switches(PropertyIds::SwitchTargets);
+				for (const auto& slot : e.outputs)
 				{
-					auto pid = snProp.id.toString();
-
-					auto propTree = v.getOrCreateChildWithName(PropertyIds::Properties, nullptr);
-					auto pt = propTree.getChildWithProperty(PropertyIds::ID, pid);
-
-					if (pt.isValid())
-						pt.setProperty(PropertyIds::Value, p->value, nullptr);
-					else
-					{
-						ValueTree prop(PropertyIds::Property);
-						prop.setProperty(PropertyIds::ID, pid, nullptr);
-						prop.setProperty(PropertyIds::Value, p->value, nullptr);
-						propTree.addChild(prop, -1, nullptr);
-					}
+					ValueTree output(PropertyIds::SwitchTarget), cables(PropertyIds::Connections);
+					writeTargets(cables, slot);
+					output.addChild(cables, -1, nullptr);
+					switches.addChild(output, -1, nullptr);
 				}
-				else
-				{
-					v.setProperty(snProp.id, p->value, nullptr);
-				}
+				node.addChild(switches, -1, nullptr);
+			}
+			else
+			{
+				ValueTree targets(PropertyIds::ModulationTargets);
+				writeTargets(targets, e.outputs.front());
+				node.addChild(targets, -1, nullptr);
 			}
 		}
-	}
 
-	ValueTree createParameters(const GraphAST::ParameterItem::List& pList)
-	{
-		ValueTree pTree(PropertyIds::Parameters);
-
-		for (auto pp : pList)
+		if (!e.children.empty())
 		{
-			ValueTree p(PropertyIds::Parameter);
-
-			p.setProperty(PropertyIds::ID, pp->scheme.info.getId(), nullptr);
-			p.setProperty(PropertyIds::Value, pp->scheme.info.defaultValue, nullptr);
-
-			auto rng = pp->scheme.info.toRange();
-			RangeHelpers::storeDoubleRange(p, rng, nullptr);
-
-			p.setProperty(PropertyIds::DefaultValue, pp->scheme.info.defaultValue, nullptr);
-
-			pTree.addChild(p, -1, nullptr);
+			ValueTree nodes(PropertyIds::Nodes);
+			for (const auto& child : e.children) nodes.addChild(createNode(child), -1, nullptr);
+			node.addChild(nodes, -1, nullptr);
 		}
 
-		return pTree;
-	}
-
-	ValueTree createNode(GraphAST::NodeItem::Ptr node)
-	{
-		ValueTree n(PropertyIds::Node);
-		n.setProperty(PropertyIds::ID, node->nodeId.toString(), nullptr);
-		n.setProperty(PropertyIds::FactoryPath, node->getFactoryPath(GraphAST::NodeItem::PathFormat::FactoryPath), nullptr);
-
-		// The wrapper factor is already encoded in its factory path.
-		writeProperties(n, node->properties, dynamic_cast<GraphAST::WrapNodeItem*>(node.get()) != nullptr);
-
-		n.addChild(createNodes(node->children), -1, nullptr);
-
-		n.addChild(createParameters(node->parameters), -1, nullptr);
-
-		return n;
-	}
-
-	ValueTree createNodes(const GraphAST::NodeItem::List& list)
-	{
-		ValueTree gn(PropertyIds::Nodes);
-
-		for (auto n : list)
+		ValueTree parameters(PropertyIds::Parameters);
+		if (record)
 		{
-			gn.addChild(createNode(n), -1, nullptr);
+			for (const auto& parameter : record->parameters)
+			{
+				const auto& info = parameter.info;
+				const auto* p = GraphAST::find(e.properties, info.getId());
+				if (p && !(p->value.isDouble() || p->value.isInt() || p->value.isInt64()))
+					errors.push_back({ p->offset, "Expected numeric parameter " + p->key });
+				ValueTree item(PropertyIds::Parameter);
+				item.setProperty(PropertyIds::ID, info.getId(), nullptr);
+				item.setProperty(PropertyIds::DefaultValue, info.defaultValue, nullptr);
+				if (e.automated.contains(info.getId())) item.setProperty(PropertyIds::Automated, true, nullptr);
+				if (p || !e.automated.contains(info.getId()))
+					item.setProperty(PropertyIds::Value, p ? (double)p->value : (double)info.defaultValue, nullptr);
+				if (info.textConverter != parameter::pod::Undefined)
+					item.setProperty(PropertyIds::TextToValueConverter,
+						parameter::pod::getTextValueConverterNames()[(int)info.textConverter], nullptr);
+				RangeHelpers::storeDoubleRange(item, info.toRange(), nullptr);
+				parameters.addChild(item, -1, nullptr);
+			}
 		}
-
-		return gn;
+		node.addChild(parameters, -1, nullptr);
+		return node;
 	}
 
-	GraphAST::Ptr root;
+	std::map<String, ValueTree> nodesById;
+	const docs::Catalogue& catalogue;
 };
 
 } // namespace dsl

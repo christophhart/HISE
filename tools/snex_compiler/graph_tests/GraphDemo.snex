@@ -1,27 +1,21 @@
 #include <math>
 
 #graph
+.level { NodeColour:0xFFB1B259; };
+@drive { Gain:6; Smoothing:10; };
+using Gain = core.gain[.level];
+using HQ = oversample<4>;
+
+define @drive = Gain;
 #if HI_QUALITY
-// A oversampled chain
-graph signal = oversample<4>:(math.tanh -> math.clear);
-
-/* Syntax sketches, not yet parsed:
-using chain = control::xfader[mode:linear, outputs:2] -> core::gain[id:myGain];
-
-graph multi = frame[channels:2](chain | chain);
-
-connections xfade = xf -> ( _ | myGain.Gain );
-
-*/
+define @shape = HQ:(math.tanh -> math.clear);
 #else
-graph signal = math.tanh;
+define @shape = math.tanh;
 #endif
 
-node GraphDemo
+network GraphDemo
 {
-    graph: signal,
-    metadata: { fixChannels: 2 }
+    CompileChannelAmount:2;
+    Graph:drive -> shape -> Gain[@output, Gain:-6];
 };
 #endgraph
-
-

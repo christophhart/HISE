@@ -1,0 +1,18 @@
+#graph
+using Band = core.peak => control.cable_table[@curve] => @level -> math.mul[@level];
+
+network ExternalSlots
+{
+    NumAudioFiles:1;
+    NumTables:2;
+    NumFilters:1;
+    Graph:core.file_player[@player] -> filters.svf[@hp] -> filters.one_pole[@lp] -> (Band[@left] | Band[@right]);
+    ExternalData:
+    {
+        AudioFiles[0] => @player[0];
+        Filters[0] => (@hp, @lp);
+        Tables[0] => @left.curve;
+        Tables[1] => @right.curve[0];
+    };
+};
+#endgraph

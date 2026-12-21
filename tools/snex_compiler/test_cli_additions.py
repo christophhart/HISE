@@ -42,13 +42,13 @@ class CliAdditions(unittest.TestCase):
 
     def test_expand_graph_preprocessor(self):
         source = self.write("Example.snex", "// #graph\n#include <math>\n#if ENABLE\n#graph\n"
-                            "graph signal = ;\n#endgraph\n#endif\nint test() { return VALUE; }\n")
+                            "network Example { Graph:; };\n#endgraph\n#endif\nint test() { return VALUE; }\n")
         output = source.with_suffix(".snexpanded")
         self.cli("expand-graph", "--input:Example.snex", "-DENABLE=0", "-DVALUE=42")
         expanded = output.read_text()
         self.assertIn("#include <math>", expanded)
         self.assertIn("return 42;", expanded)
-        self.assertNotIn("graph signal", expanded)
+        self.assertNotIn("network Example", expanded)
         self.cli("expand", "--input:Example.snex", "--output:other.snexpanded", "-DENABLE=0", "-DVALUE=42")
         self.assertEqual(expanded, (self.root / "other.snexpanded").read_text())
         self.assertIn("Cannot overwrite", self.cli("expand", "--input:Example.snex",

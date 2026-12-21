@@ -1,0 +1,20 @@
+#graph
+using DelayLine = routing.receive[@in] -> core.fix_delay[@delay] -> core.gain[@level] -> routing.send[@out];
+define @A = DelayLine;
+define @B = DelayLine;
+
+network ScopedFeedback
+{
+    Graph:frame<2>:(A + B);
+    Parameters:
+    {
+        Level[Unit:db] <=> (@A.level.Gain, @B.level.Gain);
+        Time[Range:1..100..1000, Unit:ms, DefaultValue:200] => (@A.delay.DelayTime, @B.delay.DelayTime);
+    };
+    Connections:
+    {
+        @A.out => @B.in;
+        @B.out => @A.in;
+    };
+};
+#endgraph

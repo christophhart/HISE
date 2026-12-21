@@ -145,12 +145,15 @@ No FFT registrations, domain inference or offline scheduling are required for th
 
 ### Next iteration - Graph properties and XML bindings
 
-`scriptnode::dsl::NetworkWriter` and `NetworkReader` currently translate `fixChannels` and oversampling
-factory paths in the prototype. Move these mappings to shared bidirectional catalogue bindings after the
-syntax stabilizes. XML serializes the instantiated network ValueTree; the DSL emitter consumes only AST.
+The DSL uses scriptnode IDs directly (`CompileChannelAmount`, `Name`, `NodeColour`, parameter IDs).
+Keep logical fields like `Factor` and `Range` distinct from physical bindings. Move remaining prototype
+factory mappings into the catalogue. XML serializes the instantiated network; the emitter only writes DSL.
+`using`, `define` and `network` are the only declarations with keywords. `Graph`, `Parameters`,
+`Connections` and `ExternalData` are contextual collection/expression keys, not catalogue node types.
+Authoring provenance is optional and separate from structural records and runtime bindings.
 
 Coordinate with the [graph DSL plan](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md). Extend
-`ConfigurationArgument` with string and boolean kinds. Parse quoted enum values against exact catalogue
+`ConfigurationArgument` with string and boolean kinds. Match enum symbols and quoted names against exact catalogue
 choices. Preserve the difference between type tokens, symbols, quoted strings, booleans and numeric values
 before projecting into `ValidatedJSON`. Positional DSP arguments must not shift when adding named properties.
 
@@ -158,15 +161,23 @@ before projecting into `ValidatedJSON`. Positional DSP arguments must not shift 
   XML identifiers and storage: node attribute, nested `Properties/Property` by `ID` and `Value`, parameter
   value or structural configuration. Validate both directions, including defaults and applicability. Use
   `TemplateNodeFactory::Builder::setProperty` and `setNodeProperty` as serialization references only.
-- Share instance presentation descriptors: `colour` -> `NodeColour`, `vertical` -> `IsVertical`, `folded`
-  -> `Folded`, `showParameters` -> `ShowParameters`. Leading comment text maps to `Comment`. `IsVertical`
+- Share exact presentation IDs: `NodeColour`, `IsVertical`, `Folded`, `ShowParameters`.
+  Leading comment text maps to `Comment`. `IsVertical`
   is a container NodeProperty defaulting to true. Do not treat all UI values as direct attributes. Exclude
   `Frozen` from presentation: dynamic expressions use it for `compileToSnob`. Preserve or explicitly flag
   unsupported compilation state; never strip it as decoration.
-- Pilot `math.expr(code:"Math.abs(input) * 2.0")` as `Code` and `control.xfader(mode:"Linear", outputs:2)`
-  as `Mode` plus a structural output count. Validate available choices including `"Cosine Half"`. Verify
+- Pilot `math.expr[Code:"Math.abs(input) * 2.0"]` and `control.xfader[Mode:Linear, NumParameters:2]`.
+  Infer configurable output counts from routing slots, checking explicit counts. Validate available choices including `"Cosine Half"`. Verify
   output limits, order, empty groups and target parameter eligibility. XML support does not imply SNEX
   support. C++ expression lowering needs a generated expression class, not raw string template substitution.
+- For B3 distinguish parameter modulation, routing send/receive, ordered switch outputs and typed data
+  slots. Index slots by `ExternalData::getDataTypeName(t, true)`; one verified slot permits an omitted
+  local index. Never derive public counts from consumers. Preserve records through catalogue JSON reload.
+- Link control inputs by exact `Value` or explicit ID. Track scaled targets, complete ranges, defaults,
+  current values and offline eligibility. `OutsideSignalPath` and `IsControlNode` are different facts.
+- Model static-only, dynamic-only and dual bindings per logical property. Choose after resolving incoming
+  cables per instance. Record reversible factor/exponent and block size/index conversions; defer clone
+  counts. Preserve dynamic XML choices even without automation. Keep presentation and DSP bindings distinct.
 - Test unknown keys, invalid enum spelling, preserved escapes, alias instances with distinct presentation,
   default omission and unchanged DSP bindings. Keep the network projection usable without backend factories.
 

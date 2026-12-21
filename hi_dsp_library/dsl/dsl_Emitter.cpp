@@ -3,90 +3,139 @@ namespace scriptnode
 namespace dsl
 {
 
-/** Emit canonical DSL, not generated SNEX. */
+/** Canonical structural DSL, not generated SNEX. Never invent reusable prototypes. */
 struct Emitter : public PassBase
 {
-	explicit Emitter(GraphAST::Ptr instance_) : instance(instance_) {}
-
-	String emitCode()
+	String emitCode(const GraphAST& ast)
 	{
 		String code;
-		const auto graph = instance->graph;
-		if (graph->comment.isNotEmpty())
-			code << graph->comment << newLine;
-
-		code << GraphToken::graph << " " << graph->id << " = ";
-		code << emitNodes(graph->nodes, ContainerType::Chain) << ";" << newLine << newLine;
-		code << GraphToken::node << " " << instance->id << newLine << "{" << newLine;
-		code << "    " << GraphToken::graph << ": " << graph->id;
-
-		if (instance->metadata != nullptr && !instance->metadata->properties.isEmpty())
+		for (const auto& entry : ast.declarations)
 		{
-			code << "," << newLine << "    " << GraphToken::metadata << ": ";
-			code << emitProperties(instance->metadata->properties);
+			const auto& d = entry.second;
+			code << (d.isInstance ? "define @" : "using ") << entry.first << " = ";
+			code << emitNode(d.expression) << ";" << newLine;
 		}
-
-		code << newLine << "};" << newLine;
+		if (!ast.declarations.empty()) code << newLine;
+		code << "network " << ast.id << newLine << "{" << newLine;
+		for (const auto& p : ast.properties) code << "    " << property(p) << ";" << newLine;
+		code << "    Graph:" << join(ast.graph, " -> ") << ";" << newLine;
+		for (auto kind : { GraphAST::Row::Parameter, GraphAST::Row::External })
+		{
+			bool started = false;
+			for (const auto& row : ast.rows)
+			{
+				if (row.kind != kind) continue;
+				if (!started)
+				{
+					code << "    " << (kind == GraphAST::Row::Parameter ? "Parameters" : "ExternalData");
+					code << ":" << newLine << "    {" << newLine;
+					started = true;
+				}
+				code << "        " << row.name;
+				if (kind == GraphAST::Row::External) code << "[" << row.publicIndex << "]";
+				else code << parameterFields(row);
+				if (!row.outputs.empty()) code << (row.matchRange ? " <=> " : " => ") << cable(row.outputs);
+				code << ";" << newLine;
+			}
+			if (started) code << "    };" << newLine;
+		}
+		code << "};" << newLine;
 		processed = true;
 		return code;
 	}
 
 private:
-	using ContainerType = GraphAST::ContainerType;
-
-	String emitProperties(const GraphAST::PropertyItem::List& properties) const
+	static String brackets(const StringArray& entries)
 	{
-		if (properties.isEmpty()) return {};
-
-		const auto format = properties.getFirst()->format;
-		StringArray values;
-		for (auto p : properties)
-		{
-			String entry;
-			if (p->key.first == -1)
-				entry << p->key.second << ": ";
-			entry << JSON::toString(p->value, true);
-			values.add(entry);
-		}
-
-		const auto text = values.joinIntoString(", ");
-		if (format == GraphAST::BracedList) return "{ " + text + " }";
-		if (format == GraphAST::TemplateParameter) return "<" + text + ">";
-		return "(" + text + ")";
+		return entries.isEmpty() ? String() : "[" + entries.joinIntoString(", ") + "]";
 	}
 
-	String emitNodes(const GraphAST::NodeItem::List& nodes, ContainerType type) const
+	static String parameterFields(const GraphAST::Row& row)
+	{
+		StringArray fields;
+		const auto& r = row.range.rng;
+		auto number = [](double d) { return JSON::toString(var(d), true, 17); };
+		if (!row.matchRange)
+		{
+			if (r.start != 0 || r.end != 1 || r.skew != 1)
+			{
+				String range = "Range:" + number(r.start) + " .. ";
+				if (r.skew != 1) range << number(r.convertFrom0to1(0.5)) << " .. ";
+				fields.add(range + number(r.end));
+			}
+			if (r.interval > 0) fields.add("Interval:" + number(r.interval));
+			if (row.range.inv) fields.add("Inverted:true");
+		}
+		if (row.unit.isNotEmpty()) fields.add("Unit:" + row.unit);
+		if (row.matchRange || row.defaultValue != r.start) fields.add("DefaultValue:" + number(row.defaultValue));
+		if (row.value != row.defaultValue) fields.add("Value:" + number(row.value));
+		return brackets(fields);
+	}
+
+	static String property(const GraphAST::Property& p)
+	{
+		String value;
+		if (p.key == "ID") return "@" + p.value.toString();
+		if (p.key == "NodeColour")
+			value = "0x" + String::toHexString((int)p.value).toUpperCase().paddedLeft('0', 8);
+		else if (p.kind == GraphAST::Property::Symbol || (p.key == "Mode" && p.value.toString() == "Linear"))
+			value = p.value.toString();
+		else value = JSON::toString(p.value, true);
+		return p.key + ":" + value;
+	}
+
+	static String cable(const GraphAST::Outputs& outputs)
+	{
+		StringArray groups;
+		for (const auto& slot : outputs)
+		{
+			StringArray targets;
+			for (const auto& stage : slot)
+			{
+				String text;
+				if (stage.reference)
+				{
+					text << "@" << stage.path;
+					if (stage.localIndex >= 0) text << "[" << stage.localIndex << "]";
+					else if (stage.parameter.isNotEmpty() && stage.parameter != "Value") text << "." << stage.parameter;
+				}
+				else
+				{
+					StringArray fields;
+					for (const auto& p : stage.properties) fields.add(property(p));
+					text << stage.path << brackets(fields);
+				}
+				if (!stage.next.empty()) text << " => " << cable(stage.next);
+				targets.add(text);
+			}
+			groups.add(targets.isEmpty() ? "_" : targets.joinIntoString(", "));
+		}
+		auto body = groups.joinIntoString(" | ");
+		if (outputs.size() == 1 && outputs.front().size() == 1) return body;
+		return "(" + body + ")";
+	}
+
+	String join(const GraphAST::Expression& e, const String& separator) const
 	{
 		StringArray terms;
-		for (auto node : nodes)
-			terms.add(emitNode(node));
-
-		const auto op = type == ContainerType::Multi ? GraphToken::pipe
-			: type == ContainerType::Split ? GraphToken::plus : GraphToken::arrow;
-		return terms.joinIntoString(String(" ") + op + " ");
+		for (const auto& child : e.children) terms.add(emitNode(child));
+		return terms.joinIntoString(separator);
 	}
 
-	String emitNode(GraphAST::NodeItem::Ptr node) const
+	String emitNode(const GraphAST::Expression& e) const
 	{
-		String code;
-		if (auto container = dynamic_cast<GraphAST::ContainerNodeItem*>(node.get()))
-			code << "(" << emitNodes(node->children, container->type) << ")";
-		else if (auto wrapper = dynamic_cast<GraphAST::WrapNodeItem*>(node.get()))
-		{
-			code << wrapper->wrapType << emitProperties(node->properties) << ":";
-			const auto body = emitNodes(node->children, ContainerType::Chain);
-			code << (node->children.size() == 1 ? body : "(" + body + ")");
-		}
-		else if (auto leaf = dynamic_cast<GraphAST::LibraryNodeItem*>(node.get()))
-		{
-			code << leaf->factoryId << "." << leaf->nodeType << emitProperties(node->properties);
-			if (node->nodeId.isValid()) code << "[" << node->nodeId << "]";
-		}
-
-		return code;
+		StringArray fields;
+		if (e.explicitId) fields.add("@" + e.id);
+		for (const auto& p : e.properties) fields.add(property(p));
+		const auto props = brackets(fields);
+		if (e.path == "container.chain" || e.path == "container.offline" || e.path.startsWith("wrap."))
+			return e.stem() + props + ":(" + join(e, " -> ") + ")";
+		if (e.isContainer())
+			return "(" + join(e, e.path == "container.multi" ? " | " : " + ") + ")" + props;
+		auto text = e.path + props;
+		if (!e.outputs.empty()) text << " => " << cable(e.outputs);
+		return text;
 	}
-
-	GraphAST::Ptr instance;
 };
 
 } // namespace dsl

@@ -68,6 +68,8 @@ struct BaseToken
 	inline static constexpr Entry keywords[] = { {} };
 	inline static constexpr Entry operators[] = { {} };
 
+	static constexpr bool hasRangeOperator = false;
+
 	static double readFloat(const String& spelling, bool single)
 	{
 		return single ? spelling.getFloatValue() : spelling.getDoubleValue();
@@ -483,7 +485,8 @@ public:
 		String::CharPointerType t(p);
 		while (t.isDigit()) { ++t; ++numDigits; }
 
-		const bool hasPoint = (*t == '.');
+		// In range-aware vocabularies, leave both dots of 0..1 for the operator scanner.
+		const bool hasPoint = *t == '.' && !(Vocabulary::hasRangeOperator && t[1] == '.');
 
 		if (hasPoint)
 			while ((++t).isDigit())  ++numDigits;

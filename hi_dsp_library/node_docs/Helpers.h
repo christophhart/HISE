@@ -90,6 +90,8 @@ struct Node
 	bool needsModulationWrapper = false;
 	bool illegalPoly = false;
 	bool outsideSignalPath = false;
+	// Local capacities by plural ExternalData name, not public network slot counts.
+	std::map<String, int> externalSlots;
 	enum Channels { Unknown = 0, Mono = 1, Stereo = 2, Dynamic = 4 };
 	int snexChannels = Unknown;
 	String parameterPrefix;

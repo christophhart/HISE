@@ -28,6 +28,9 @@ static V makeSchema()
 	field(n, "parameterPrefix", "String");
 	for (auto id : { "modulationOutput", "needsModulationWrapper", "illegalPoly", "outsideSignalPath" })
 		field(n, id, "int");
+	auto slots = list(n, "externalSlots");
+	field(slots, "name", "String");
+	field(slots, "count", "int");
 	auto p = list(n, "parameters");
 	for (auto id : { "id", "description", "page", "group" }) field(p, id, "String");
 	for (auto id : { "index", "inverted", "converter", "unscaled", "ok" }) field(p, id, "int");
@@ -124,7 +127,9 @@ var Catalogue::toJSON() const
 	for (const auto& entry : nodes)
 	{
 		const auto& n = entry.second;
-		Array<var> params, callbacks, config;
+		Array<var> params, callbacks, config, slots;
+		for (const auto& entry : n.externalSlots)
+			slots.add(object({ { "name", entry.first }, { "count", entry.second } }));
 		for (const auto& p : n.parameters)
 		{
 			const auto& d = p.info;
@@ -143,6 +148,7 @@ var Catalogue::toJSON() const
 			{ "description", n.description }, { "parameters", params }, { "callbacks", callbacks },
 			{ "configuration", config }, { "cpp", encode(n.configuration.cpp) }, { "snex", encode(n.configuration.snex) },
 			{ "parameterPrefix", n.parameterPrefix }, { "modulationOutput", n.modulationOutput },
+			{ "externalSlots", slots },
 			{ "needsModulationWrapper", n.needsModulationWrapper }, { "illegalPoly", n.illegalPoly },
 			{ "outsideSignalPath", n.outsideSignalPath }, { "snexChannels", n.snexChannels } }));
 	}
@@ -171,6 +177,10 @@ Result Catalogue::load(const var& data)
 		n.illegalPoly = item["illegalPoly"];
 		n.outsideSignalPath = item["outsideSignalPath"];
 		n.snexChannels = item["snexChannels"];
+		if (auto slots = item["externalSlots"].getArray())
+			for (const auto& entry : *slots)
+				if (!n.externalSlots.emplace(entry["name"].toString(), (int)entry["count"]).second)
+					return Result::fail(n.factoryPath + ": duplicate external data type");
 		if (auto params = item["parameters"].getArray())
 			for (auto& p : *params)
 			{

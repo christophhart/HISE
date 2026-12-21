@@ -1,0 +1,21 @@
+#graph
+.level { NodeColour:0xFFB1B259; };
+using Curve = control.cable_expr[Code:"Math.abs(-.5 + input) * 2.0"];
+
+define @chain = (fx.reverb -> math.mul[@mul, .level])[Name:"wet"];
+define @dry = core.gain[@gain, .level];
+
+network WetDry
+{
+    AllowCompilation:true;
+    ShowParameters:true;
+    Graph:chain + dry;
+    Parameters:
+    {
+        Parameter[Value:0.64] => control.xfader[Mode:Linear] => (
+            Curve => (@mul, @gain.ResetValue) |
+            @gain.Gain
+        );
+    };
+};
+#endgraph

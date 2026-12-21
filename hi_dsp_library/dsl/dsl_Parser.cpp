@@ -3,402 +3,332 @@ namespace scriptnode
 namespace dsl
 {
 
-#define SCRIPTNODE_GRAPH_KEYWORDS(X) \
-	X(using_, "using") X(graph, "graph") X(parameters, "parameters") X(connections, "connections") \
-	X(metadata, "metadata") X(externalData, "external_data") X(node, "node")
-#define SCRIPTNODE_GRAPH_OPERATORS(X)
+#define SCRIPTNODE_GRAPH_KEYWORDS(X) X(using_, "using") X(define_, "define") X(network, "network")
+#define SCRIPTNODE_GRAPH_OPERATORS(X) X(at, "@") X(range, "..") X(cable, "=>") X(matchRange, "<=>")
 
 struct GraphToken : public hise::BaseToken
 {
+	static constexpr bool hasRangeOperator = true;
 	HISE_TOKEN_VOCABULARY(SCRIPTNODE_GRAPH_KEYWORDS, SCRIPTNODE_GRAPH_OPERATORS)
 };
 
 #undef SCRIPTNODE_GRAPH_KEYWORDS
 #undef SCRIPTNODE_GRAPH_OPERATORS
 
-struct Parser : public TokenIterator<GraphToken>,
-				public PassBase
+struct Parser : public TokenIterator<GraphToken>, public PassBase
 {
-	Parser(const String& source) :
-		TokenIterator<GraphToken>(source)
-	{};
+	using T = GraphToken;
+	using Expression = GraphAST::Expression;
+	using Property = GraphAST::Property;
+	using Properties = GraphAST::Properties;
+	using Outputs = GraphAST::Outputs;
+	using Stage = GraphAST::Stage;
+	using Row = GraphAST::Row;
+
+	explicit Parser(const String& source) : TokenIterator<T>(source) {}
 
 	void parse()
 	{
-		try
+		while (!isEOF())
 		{
-			while (!isEOF())
+			try
 			{
-				if (matchIf(GraphToken::graph))
-					graphItems.add(parseGraphDefinition(false));
-				else if (matchIf(GraphToken::metadata))
-				{
-					metadataItems.add(parseMetadata(false));
-					matchIf(GraphToken::semicolon);
-				}
-				else if (matchIf(GraphToken::node))
-				{
-					if (instance != nullptr) location.throwError("Duplicate node declaration");
-					instance = parseGraphASTNode();
-				}
-				else
-					location.throwError("Expected a graph, metadata or node declaration");
+				parseDeclaration();
 			}
-
-			if (instance == nullptr) location.throwError("Missing node declaration");
-
-			processed = true;
+			catch (const TokenLocation::Error& e)
+			{
+				errors.push_back(e);
+				skipToStatementBoundary();
+			}
 		}
-		catch (TokenLocation::Error& e)
-		{
-			errors.push_back(e);
-		}
+		if (errors.empty() && ast.id.isEmpty()) errors.push_back({ getOffset(), "Missing network declaration" });
+		processed = true;
 	}
 
-	GraphAST::Ptr getAST() const
-	{
-		return instance;
-	}
+	GraphAST ast;
 
 private:
+	String identifier() { return parseIdentifier().toString(); }
 
-	void attachComment(Base& p)
+	void parseDeclaration()
 	{
-		p.comment = lastComment;
-		lastComment = {};
+		const int start = getOffset();
+		const auto keyword = currentType;
+		const auto comment = lastComment;
+		lastComment.clear();
+
+		if (matchIf(T::using_) || matchIf(T::define_))
+		{
+			const bool instance = keyword == T::define_;
+			if (instance) match(T::at);
+			const auto name = identifier();
+			if (ast.declarations.count(name)) location.throwError("Duplicate declaration: " + name);
+			match(T::assign_);
+			auto expression = parseExpression();
+			attachComment(expression, comment);
+			ast.declarations.emplace(name, GraphAST::Declaration{ instance, start, std::move(expression) });
+		}
+		else if (matchIf(T::dot) || matchIf(T::at))
+		{
+			auto& blocks = keyword == T::dot ? ast.classes : ast.selectors;
+			const auto name = identifier();
+			if (blocks.count(name)) location.throwError("Duplicate property block: " + name);
+			parseProperties(blocks[name], false);
+		}
+		else if (matchIf(T::network))
+		{
+			if (ast.id.isNotEmpty()) location.throwError("Duplicate network declaration");
+			ast.offset = start;
+			ast.id = identifier();
+			parseProperties(ast.properties, false, true);
+			if (ast.graph.path.isEmpty()) location.throwError("Missing Graph property");
+		}
+		else
+			location.throwError("Expected using, define, network, .class or @id");
+
+		lastComment.clear();
+		match(T::semicolon);
 	}
 
-	StringArray ids;
-
-	Identifier getAnonymousId(const Identifier& nodeType)
+	static void attachComment(Expression& node, const String& comment)
 	{
-		auto nid = nodeType.toString();
-
-		int idx = 1;
-
-		auto candidate = nid + String(idx);
-
-		while (ids.contains(candidate))
-		{
-			idx++;
-			candidate = nid + String(idx);
-		}
-
-		ids.add(candidate);
-		return Identifier(candidate);
+		if (comment.isEmpty() || GraphAST::find(node.properties, "Comment")) return;
+		const auto text = comment.substring(2);
+		node.properties.push_back({ "Comment", text.trim(), node.offset });
 	}
 
-	using NodePtr =  GraphAST::NodeItem::Ptr;
-	using NodeList = GraphAST::NodeItem::List;
-
-	using PropertyPtr  = GraphAST::PropertyItem::Ptr;
-	using PropertyList = GraphAST::PropertyItem::List;
-
-	using ContainerType = GraphAST::ContainerType;
-
-	using MetadataPtr  = GraphAST::MetadataItem::Ptr;
-	using MetadataList = GraphAST::MetadataItem::List;
-
-	using GraphPtr = GraphAST::GraphItem::Ptr;
-
-	GraphAST::Ptr instance;
-
-	NodePtr parseNodeObject()
+	void parseProperties(Properties& list, bool bracket, bool root = false)
 	{
-		auto loc = location;
-		NodePtr node;
-
-		if (matchIf(GraphToken::openParen))
+		match(bracket ? T::openBracket : T::openBrace);
+		const auto end = bracket ? T::closeBracket : T::closeBrace;
+		while (currentType != end)
 		{
-			auto list = parseNodeList();
-
-			match(GraphToken::closeParen);
-			return list.getFirst();
-		}
-
-		auto baseId = parseIdentifier();
-
-		if (matchIf(GraphToken::dot))
-		{
-			auto l = new GraphAST::LibraryNodeItem(loc);
-			attachComment(*l);
-			node = l;
-
-			l->factoryId = baseId;
-			l->nodeType = parseIdentifier();
-			l->properties = parseProperties(GraphAST::PropertyFormat::TemplateOrParen);
-
-			if (matchIf(GraphToken::openBracket))
+			Property item;
+			item.offset = getOffset();
+			if (matchIf(T::dot))
 			{
-				l->nodeId = parseIdentifier();
-				match(GraphToken::closeBracket);
+				item.kind = Property::Import;
+				item.key = "." + identifier();
+			}
+			else if (bracket && matchIf(T::at))
+			{
+				item.key = "ID";
+				item.value = identifier();
 			}
 			else
 			{
-				l->nodeId = getAnonymousId(l->nodeType);
-			}
-		}
-		else
-		{
-			auto wn = new GraphAST::WrapNodeItem(loc);
-			attachComment(*wn);
-			node = wn;
-			wn->wrapType = baseId;
-
-			wn->nodeId = getAnonymousId(baseId);
-
-			wn->properties = parseProperties(GraphAST::PropertyFormat::TemplateOrParen);
-			match(GraphToken::colon);
-
-			auto cn = parseNodeObject();
-
-			// scriptnode needs all wrappers to wrap a container.chain
-			if (auto container = dynamic_cast<GraphAST::ContainerNodeItem*>(cn.get()))
-			{
-				if (container->type == ContainerType::Chain)
+				item.key = identifier();
+				if (item.key == "ID" || item.key == "FactoryPath")
+					location.throwError("Use @id and the node type, not " + item.key);
+				match(T::colon);
+				if (root && item.key == "Graph")
 				{
-					wn->children = container->children;
-					return node;
+					if (ast.graph.path.isNotEmpty()) location.throwError("Duplicate Graph property");
+					ast.graph = parseExpression();
+					match(T::semicolon);
+					continue;
 				}
-			}
-
-			wn->children.add(cn);
-		}
-
-		return node;
-	}
-
-	ContainerType parseContainerType()
-	{
-		if (matchIf(GraphToken::arrow))
-			return ContainerType::Chain;
-		if (matchIf(GraphToken::pipe))
-			return ContainerType::Multi;
-		if (matchIf(GraphToken::plus))
-			return ContainerType::Split;
-
-		return ContainerType::Undefined;
-	}
-
-	NodeList parseNodeList()
-	{
-		auto loc = location;
-		NodeList nodes;
-		nodes.add(parseNodeObject());
-		const auto type = parseContainerType();
-		if (type == ContainerType::Undefined) return nodes;
-
-		// Until precedence is settled, require parentheses instead of dropping a mixed operand.
-		for (;;)
-		{
-			nodes.add(parseNodeObject());
-			const auto opLocation = location;
-			const auto next = parseContainerType();
-			if (next == ContainerType::Undefined) break;
-			if (next != type) opLocation.throwError("Group mixed graph operators with parentheses");
-		}
-
-		auto container = new GraphAST::ContainerNodeItem(loc);
-		container->type = type;
-		container->children = nodes;
-		nodes.clear();
-		nodes.add(container);
-		return nodes;
-	}
-
-	PropertyList parseProperties(GraphAST::PropertyFormat expectedFormat)
-	{
-		PropertyList properties;
-
-		if (expectedFormat == GraphAST::PropertyFormat::BracedList)
-		{
-			match(GraphToken::openBrace);
-
-			while (true)
-			{
-				if (matchesAny(GraphToken::closeBrace, GraphToken::eof, GraphToken::semicolon))
-					break;
-
-				PropertyPtr newItem = new GraphAST::PropertyItem(location);
-				attachComment(*newItem);
-				newItem->format = expectedFormat;
-				newItem->key = { -1, parseIdentifier() };
-				match(GraphToken::colon);
-				newItem->value = currentValue;
-				properties.add(newItem);
-				match(GraphToken::literal);
-
-				if (!matchIf(GraphToken::comma))
-					break;
-			}
-
-			match(GraphToken::closeBrace);
-			return properties;
-		}
-		else
-		{
-			if (matchIf(GraphToken::openParen))
-			{
-				while (true)
+				if (item.key == "Parameters" || item.key == "Connections" || item.key == "ExternalData")
+					parseCollection(item);
+				else if (item.key == "Range")
 				{
-					if (matchesAny(GraphToken::closeParen, GraphToken::eof, GraphToken::semicolon))
-						break;
-
-					PropertyPtr newItem = new GraphAST::PropertyItem(location);
-					attachComment(*newItem);
-					newItem->key = { -1, parseIdentifier() };
-					newItem->format = GraphAST::PropertyFormat::Parenthesis;
-					match(GraphToken::colon);
-					newItem->value = currentValue;
-					match(GraphToken::literal);
-					properties.add(newItem);
-
-					if (!matchIf(GraphToken::comma))
-						break;
+					Array<var> values;
+					do
+					{
+						Property v;
+						parseValue(v);
+						values.add(v.value);
+					} while (matchIf(T::range));
+					item.value = var(values);
 				}
-
-				match(GraphToken::closeParen);
-				return properties;
-			}
-
-			if (matchIf(GraphToken::lessThan))
-			{
-				int idx = 0;
-
-				while (true)
-				{
-					if (matchesAny(GraphToken::greaterThan, GraphToken::eof, GraphToken::semicolon))
-						break;
-
-					PropertyPtr newItem = new GraphAST::PropertyItem(location);
-					attachComment(*newItem);
-					newItem->key = { idx++, Identifier() };
-					newItem->format = GraphAST::PropertyFormat::TemplateParameter;
-
-					newItem->value = currentValue;
-					match(GraphToken::literal);
-					properties.add(newItem);
-					if (!matchIf(GraphToken::comma)) break;
-				}
-
-				match(GraphToken::greaterThan);
-			}
-		}
-
-		return properties;
-	}
-
-	MetadataPtr parseMetadata(bool allowExisting)
-	{
-		Identifier id;
-
-		auto loc = location;
-
-		if (currentType == GraphToken::identifier)
-		{
-			id = parseIdentifier();
-
-			for (auto existing : metadataItems)
-			{
-				if (existing->id == id)
-				{
-					if (allowExisting)
-						return existing;
-					else
-						location.throwError("Duplicate metadata definition");
-				}
-			}
-		}
-
-		MetadataPtr p = new GraphAST::MetadataItem(loc);
-		attachComment(*p);
-		p->id = id;
-		p->properties = parseProperties(GraphAST::PropertyFormat::BracedList);
-		return p;
-	}
-
-	GraphPtr parseGraphDefinition(bool allowExisting)
-	{
-
-		auto loc = location;
-
-		auto id = parseIdentifier();
-
-		for (auto existing : graphItems)
-		{
-			if (existing->id == id)
-			{
-				if (allowExisting)
-					return existing;
 				else
-					location.throwError("Duplicate graph definition");
+					parseValue(item);
 			}
+
+			if (item.kind != Property::Collection && GraphAST::find(list, item.key) != nullptr)
+				location.throwError("Duplicate property: " + item.key);
+			list.push_back(item);
+			if (!bracket) match(T::semicolon);
+			else if (!matchIf(T::comma)) break;
 		}
-
-		GraphPtr gi = new GraphAST::GraphItem(loc);
-
-		attachComment(*gi);
-
-		gi->id = id;
-		gi->properties = parseProperties(GraphAST::PropertyFormat::TemplateOrParen);
-
-		if (matchIf(GraphToken::assign_))
-		{
-			gi->nodes = parseNodeList();
-
-			match(GraphToken::semicolon);
-		}
-		else if (matchIf(GraphToken::openBrace))
-		{
-			gi->nodes = parseNodeList();
-
-			match(GraphToken::closeBrace);
-			matchIf(GraphToken::semicolon);
-		}
-
-		return gi;
+		match(end);
 	}
 
-	GraphAST::Ptr parseGraphASTNode()
+	String path()
 	{
-		GraphAST::Ptr g = new GraphAST(location);
-
-		attachComment(*g);
-
-		g->id = parseIdentifier();
-
-		match(GraphToken::openBrace);
-
-		while (true)
-		{
-			if (matchesAny(GraphToken::eof, GraphToken::closeBrace))
-				break;
-
-			if (matchIf(GraphToken::graph))
-			{
-				match(GraphToken::colon);
-				g->graph = parseGraphDefinition(true);
-				continue;
-			}
-			if (matchIf(GraphToken::metadata))
-			{
-				match(GraphToken::colon);
-				g->metadata = parseMetadata(true);
-				continue;
-			}
-
-			if (!matchIf(GraphToken::comma))
-				break;
-		}
-
-		match(GraphToken::closeBrace);
-		match(GraphToken::semicolon);
-
-		return g;
+		auto result = identifier();
+		while (matchIf(T::dot)) result << "." << identifier();
+		return result;
 	}
 
-	GraphAST::GraphItem::List graphItems;
-	GraphAST::MetadataItem::List metadataItems;
+	int parseIndex()
+	{
+		match(T::openBracket);
+		if (currentType != T::literal || !(currentValue.isInt() || currentValue.isInt64())
+		    || (int64)currentValue < 0 || (int64)currentValue > 0x7fffffff)
+			location.throwError("Expected a non-negative integer slot index");
+		const int index = currentValue;
+		skip();
+		match(T::closeBracket);
+		return index;
+	}
+
+	Stage parseStage(bool data)
+	{
+		Stage stage;
+		stage.offset = getOffset();
+		stage.reference = matchIf(T::at);
+		if (data && !stage.reference) location.throwError("Expected @instance for external data");
+		stage.path = path();
+		if (data)
+		{
+			if (currentType == T::openBracket) stage.localIndex = parseIndex();
+		}
+		else
+		{
+			if (!stage.reference && currentType == T::openBracket) parseProperties(stage.properties, true);
+			if (matchIf(T::cable)) stage.next = parseCable();
+		}
+		return stage;
+	}
+
+	Outputs parseCable(bool data = false)
+	{
+		if (!matchIf(T::openParen)) return { { parseStage(data) } };
+		Outputs outputs;
+		do
+		{
+			auto& slot = outputs.emplace_back();
+			if (!data && currentType == T::identifier && currentValue.toString() == "_")
+			{
+				skip();
+				continue;
+			}
+			do
+			{
+				if (!data && currentType == T::openParen)
+				{
+					auto group = parseCable();
+					if (group.size() != 1 || group.front().empty()) location.throwError("Expected a fan-out group");
+					for (auto& target : group.front()) slot.push_back(std::move(target));
+				}
+				else slot.push_back(parseStage(data));
+			} while (matchIf(T::comma));
+		} while (!data && matchIf(T::pipe));
+		match(T::closeParen);
+		return outputs;
+	}
+
+	void parseCollection(Property& item)
+	{
+		item.kind = Property::Collection;
+		item.collection = std::make_shared<std::vector<Row>>();
+		match(T::openBrace);
+		while (!matchIf(T::closeBrace))
+		{
+			auto& row = item.collection->emplace_back();
+			row.offset = getOffset();
+			if (item.key == "ExternalData")
+			{
+				row.kind = Row::External;
+				row.name = identifier();
+				row.publicIndex = parseIndex();
+				match(T::cable);
+				row.outputs = parseCable(true);
+			}
+			else if (item.key == "Connections")
+			{
+				row.kind = Row::Connection;
+				match(T::at);
+				row.name = path();
+				match(T::cable);
+				row.outputs = parseCable();
+			}
+			else
+			{
+				row.name = identifier();
+				if (currentType == T::openBracket) parseProperties(row.properties, true);
+				row.matchRange = matchIf(T::matchRange);
+				if (row.matchRange || matchIf(T::cable)) row.outputs = parseCable();
+			}
+			match(T::semicolon);
+		}
+	}
+
+	void parseValue(Property& item)
+	{
+		if (currentType == T::identifier)
+		{
+			const auto symbol = identifier();
+			if (symbol == "true" || symbol == "false") item.value = symbol == "true";
+			else
+			{
+				item.value = symbol;
+				if (item.kind != Property::Positional) item.kind = Property::Symbol;
+			}
+			return;
+		}
+		const bool negative = matchIf(T::minus);
+		item.value = currentValue;
+		if (negative)
+		{
+			if (item.value.isString()) location.throwError("Expected a number after '-'");
+			item.value = -(double)item.value;
+		}
+		match(T::literal);
+	}
+
+	Expression parseExpression(int level = 0)
+	{
+		if (level == 3) return parseTerm();
+		const TokenType operators[] = { T::pipe, T::plus, T::arrow };
+		const char* paths[] = { "container.multi", "container.split", "container.chain" };
+		auto first = parseExpression(level + 1);
+		if (currentType != operators[level]) return first;
+
+		Expression group;
+		group.offset = first.offset;
+		group.path = paths[level];
+		group.serialExpression = level == 2;
+		group.children.push_back(std::move(first));
+		while (matchIf(operators[level])) group.children.push_back(parseExpression(level + 1));
+		return group;
+	}
+
+	Expression parseTerm()
+	{
+		Expression term;
+		term.offset = getOffset();
+		const auto comment = lastComment;
+		lastComment.clear();
+		if (matchIf(T::openParen))
+		{
+			term = parseExpression();
+			match(T::closeParen);
+			if (currentType == T::openBracket) parseProperties(term.properties, true);
+		}
+		else
+		{
+			term.path = path();
+			if (matchIf(T::lessThan))
+			{
+				do
+				{
+					Property arg;
+					arg.kind = Property::Positional;
+					arg.offset = getOffset();
+					parseValue(arg);
+					term.properties.push_back(arg);
+				} while (matchIf(T::comma));
+				match(T::greaterThan);
+			}
+			if (currentType == T::openBracket) parseProperties(term.properties, true);
+			if (matchIf(T::colon)) term.children.push_back(parseTerm());
+		}
+		if (matchIf(T::cable)) term.outputs = parseCable();
+		attachComment(term, comment);
+		return term;
+	}
 };
 
 } // namespace dsl

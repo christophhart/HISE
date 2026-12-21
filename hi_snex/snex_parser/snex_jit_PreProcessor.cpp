@@ -57,6 +57,12 @@ struct Preprocessor::TextBlock
 
 	ParserHelpers::TokenIterator createParser();
 
+	const String& parserSource()
+	{
+		if (processedCode.isEmpty()) setProcessedCode(toString());
+		return processedCode;
+	}
+
 	bool is(Token t) const
 	{
 		return blockType == t;
@@ -198,11 +204,7 @@ bool Preprocessor::TextBlock::isPreprocessorDirective() const
 
 snex::jit::ParserHelpers::TokenIterator Preprocessor::TextBlock::createParser()
 {
-	if (processedCode.isEmpty())
-		setProcessedCode(toString());
-
-	ParserHelpers::TokenIterator it(processedCode);
-	return it;
+	return ParserHelpers::TokenIterator(parserSource());
 }
 
 void Preprocessor::TextBlock::parseBlockStart()
@@ -946,6 +948,35 @@ void Preprocessor::parseDefinition(TextBlock& b)
 	}
 }
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+// Macro substitution precedes DSL parsing. Accept graph punctuation without adding it to JitTokens.
+struct GraphMacroVocabulary : public hise::BaseToken
+{
+	static constexpr bool hasRangeOperator = true;
+	inline static constexpr Entry operators[] = { { "@", 1 }, { "..", 2 }, { "=>", 2 }, { "<=>", 3 } };
+};
+
+struct GraphMacroCursor : public hise::TokenIterator<GraphMacroVocabulary, ParserHelpers::CodeLocation>
+{
+	using TokenIterator::TokenIterator;
+
+	StringArray parsePreprocessorParameterList()
+	{
+		StringArray args;
+		match(JitTokens::openParen);
+		while (!isEOF() && currentType != JitTokens::closeParen)
+		{
+			auto start = location.location;
+			skipToBoundary({ JitTokens::comma, JitTokens::closeParen });
+			args.add(String(start, location.location));
+			if (!matchIf(JitTokens::comma)) break;
+		}
+		match(JitTokens::closeParen);
+		return args;
+	}
+};
+#endif
+
 bool Preprocessor::evaluate(TextBlock& b)
 {
     if(!conditionMode && b.is(PreprocessorTokens::error_))
@@ -958,56 +989,44 @@ bool Preprocessor::evaluate(TextBlock& b)
 	if (!hasDefinitions())
 		return true;
 
-	auto p = b.createParser();
+	if (conditionMode && b.is(PreprocessorTokens::code_)) return true;
 
-	if (conditionMode && b.is(PreprocessorTokens::code_))
-		return true;
-
-    // Do not replace the definition ID with itself
-    if(b.is(PreprocessorTokens::define_))
-        p.skip();
-    
-	while (!p.isEOF())
+	auto substitute = [&](auto p)
 	{
-		if (p.currentType == JitTokens::identifier)
+		// Do not replace the definition ID with itself.
+		if (b.is(PreprocessorTokens::define_)) p.skip();
+		while (!p.isEOF())
 		{
+			if (p.currentType != JitTokens::identifier)
+			{
+				p.skip();
+				continue;
+			}
 			auto macroStart = p.location.location;
-
 			auto id = p.parseIdentifier();
-
 			auto macroEnd = macroStart + id.toString().length();
-
 			for (auto e : entries)
 			{
-				if (e->id.getIdentifier() == id)
+				if (e->id.getIdentifier() != id) continue;
+				String after;
+				if (auto def = as<Definition>(e)) after = def->body;
+				if (auto m = as<Macro>(e))
 				{
-					String after;
-
-					if (auto def = as<Definition>(e))
-					{
-						after = def->body;
-					}
-					if (auto m = as<Macro>(e))
-					{
-						auto parameters = p.parsePreprocessorParameterList();
-						macroEnd = p.location.location;
-
-						auto r = Result::ok();
-						after = m->evaluate(parameters, r);
-						p.location.test(r);
-					}
-
-					return b.replace(macroStart, macroEnd, after);
+					auto parameters = p.parsePreprocessorParameterList();
+					macroEnd = p.location.location;
+					auto r = Result::ok();
+					after = m->evaluate(parameters, r);
+					p.location.test(r);
 				}
+				return b.replace(macroStart, macroEnd, after);
 			}
 		}
-		else
-		{
-			p.skip();
-		}
-	}
-
-	return true;
+		return true;
+	};
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (!b.graphIndices.isEmpty()) return substitute(GraphMacroCursor(b.parserSource()));
+#endif
+	return substitute(b.createParser());
 }
 
 bool Preprocessor::parseCondition(TextBlock& b)

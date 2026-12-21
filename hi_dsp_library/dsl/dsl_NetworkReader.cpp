@@ -5,166 +5,122 @@ namespace dsl
 
 struct NetworkReader : public PassBase
 {
-	NetworkReader(const ValueTree& v_):
-	  v(v_)
-	{}
+	using Row = GraphAST::Row;
+	using Stage = GraphAST::Stage;
 
-	void processNetwork()
+	GraphAST read(const ValueTree& network)
 	{
-		instance = new GraphAST(nodeIndex++);
-
-		instance->id = v[PropertyIds::ID].toString();
-		instance->metadata = createMetadata(v);
-		instance->graph = createGraph(v.getChildWithName(PropertyIds::Node));
-
+		GraphAST ast;
+		ast.id = network[PropertyIds::ID].toString();
+		readAttributes(network, ast.properties);
+		auto root = network.getChildWithName(PropertyIds::Node);
+		if (root[PropertyIds::FactoryPath].toString() != "container.chain" || root[PropertyIds::ID].toString() != ast.id)
+			errors.push_back({ 0, "Expected a matching network root chain" });
+		else
+			ast.graph = readNode(root, ast, true);
 		processed = true;
+		return ast;
 	}
-
-	GraphAST::Ptr getAST() const { return instance; }
 
 private:
-
-	int nodeIndex = 0;
-
-	using NodePtr = GraphAST::NodeItem::Ptr;
-	using NodeList = GraphAST::NodeItem::List;
-
-	using PropertyPtr = GraphAST::PropertyItem::Ptr;
-	using PropertyList = GraphAST::PropertyItem::List;
-
-	using ContainerType = GraphAST::ContainerType;
-
-	using MetadataPtr = GraphAST::MetadataItem::Ptr;
-	using MetadataList = GraphAST::MetadataItem::List;
-
-	using ParameterPtr = GraphAST::ParameterItem::Ptr;
-	using ParameterList = GraphAST::ParameterItem::List;
-
-	using GraphPtr = GraphAST::GraphItem::Ptr;
-
-	NodeList createNodes(const ValueTree& nodes)
+	static void readAttributes(const ValueTree& tree, GraphAST::Properties& properties)
 	{
-		NodeList list;
-
-		for (auto n : nodes)
+		for (int i = 0; i < tree.getNumProperties(); ++i)
 		{
-			NodePtr node;
+			const auto key = tree.getPropertyName(i);
+			if (key != PropertyIds::ID && key != PropertyIds::FactoryPath)
+				properties.push_back({ key.toString(), tree[key] });
+		}
+	}
 
-			const int index = nodeIndex++;
-			auto mt = createMetadata(n);
+	static std::vector<Stage> targets(const ValueTree& tree)
+	{
+		std::vector<Stage> slot;
+		for (auto c : tree)
+		{
+			auto& stage = slot.emplace_back();
+			stage.path = c[PropertyIds::NodeId].toString();
+			stage.parameter = c[PropertyIds::ParameterId].toString();
+		}
+		return slot;
+	}
 
-			auto p = n[PropertyIds::FactoryPath].toString();
-
-			if (p.startsWith("container."))
+	static void readData(const ValueTree& tree, GraphAST& ast, const String& id)
+	{
+		for (auto list : tree.getChildWithName(PropertyIds::ComplexData))
+		{
+			for (int i = 0; i < list.getNumChildren(); ++i)
 			{
-				GraphAST::ContainerType ct = GraphAST::ContainerType::Undefined;
-
-				if (p == "container.split") ct = ContainerType::Split;
-				if (p == "container.chain") ct = ContainerType::Chain;
-				if (p == "container.multi") ct = ContainerType::Multi;
-
-				if (ct != GraphAST::ContainerType::Undefined)
+				const int index = list.getChild(i).getProperty(PropertyIds::Index, -1);
+				if (index < 0) continue; // An embedded slot is not a public mapping.
+				auto name = list.getType().toString();
+				auto it = std::find_if(ast.rows.begin(), ast.rows.end(), [&](const Row& row)
 				{
-					auto cn = new GraphAST::ContainerNodeItem(index);
-					node = cn;
-					cn->type = ct;
-				}
-				else
+					return row.kind == Row::External && row.name == name && row.publicIndex == index;
+				});
+				if (it == ast.rows.end())
 				{
-					auto wn = new GraphAST::WrapNodeItem(index);
-					node = wn;
-					if (!wn->parseFactoryPath(p))
-					{
-						errors.push_back({ index, "Unsupported container: " + p });
-						continue;
-					}
+					auto& row = ast.rows.emplace_back();
+					row.kind = Row::External;
+					row.name = name;
+					row.publicIndex = index;
+					row.outputs.emplace_back();
+					it = ast.rows.end() - 1;
 				}
+				auto& stage = it->outputs.front().emplace_back();
+				stage.path = id;
+				stage.localIndex = i;
 			}
-			else
+		}
+	}
+
+	GraphAST::Expression readNode(const ValueTree& tree, GraphAST& ast, bool root = false)
+	{
+		GraphAST::Expression node;
+		node.id = tree[PropertyIds::ID].toString();
+		node.explicitId = true;
+		const auto path = tree[PropertyIds::FactoryPath].toString();
+		if (!NetworkHelpers::readFactory(node, path)) errors.push_back({ 0, "Unsupported factory: " + path });
+		readAttributes(tree, node.properties);
+		for (auto p : tree.getChildWithName(PropertyIds::Properties))
+		{
+			const auto key = p[PropertyIds::ID].toString();
+			if (path == "routing.send" && key == "Connection")
 			{
-				auto ln = new GraphAST::LibraryNodeItem(index);
-
-				ln->factoryId = p.upToFirstOccurrenceOf(".", false, false);
-				ln->nodeType = p.fromLastOccurrenceOf(".", false, false);
-
-				node = ln;
+				auto ids = StringArray::fromTokens(p[PropertyIds::Value].toString(), ";", "");
+				ids.removeEmptyStrings();
+				if (!ids.isEmpty()) node.outputs.emplace_back();
+				for (const auto& id : ids) node.outputs.front().emplace_back().path = id;
 			}
-
-			node->properties.addArray(mt->properties);
-			node->nodeId = n[PropertyIds::ID].toString();
-			node->comment = n[PropertyIds::Comment].toString();
-			node->parameters = createParameterList(n.getChildWithName(PropertyIds::Parameters));
-			node->children = createNodes(n.getChildWithName(PropertyIds::Nodes));
-
-			list.add(node);
+			else node.properties.push_back({ key, p[PropertyIds::Value] });
 		}
-
-		return list;
-	}
-
-	GraphPtr createGraph(const ValueTree& rootNode)
-	{
-		GraphPtr g = new GraphAST::GraphItem(nodeIndex);
-
-		g->nodes = createNodes(rootNode.getChildWithName(PropertyIds::Nodes));
-
-		auto mt = createMetadata(rootNode);
-
-		g->properties = mt->properties;
-		g->id = rootNode[PropertyIds::Name].toString();
-		if (!g->id.isValid()) g->id = "signal";
-		g->comment = rootNode[PropertyIds::Comment].toString();
-		return g;
-	}
-
-	ParameterList createParameterList(const ValueTree& pTree)
-	{
-		ParameterList l;
-
-		for (auto p : pTree)
+		for (auto slot : tree.getChildWithName(PropertyIds::SwitchTargets))
+			node.outputs.push_back(targets(slot.getChildWithName(PropertyIds::Connections)));
+		auto modulation = tree.getChildWithName(PropertyIds::ModulationTargets);
+		if (modulation.getNumChildren()) node.outputs.push_back(targets(modulation));
+		for (auto p : tree.getChildWithName(PropertyIds::Parameters))
 		{
-			ParameterPtr pp = new GraphAST::ParameterItem(nodeIndex);
-			pp->scheme.info = parameter::pod(p);
-			l.add(pp);
+			const auto name = p[PropertyIds::ID].toString();
+			if (root)
+			{
+				auto& row = ast.rows.emplace_back();
+				row.name = name;
+				row.range = RangeHelpers::getDoubleRange(p);
+				const auto converter = p[PropertyIds::TextToValueConverter].toString();
+				row.unit = NetworkHelpers::converter(converter, true);
+				if (converter.isNotEmpty() && converter != "Undefined" && row.unit.isEmpty())
+					errors.push_back({ 0, "Unsupported converter: " + converter });
+				row.defaultValue = p.getProperty(PropertyIds::DefaultValue, row.range.rng.start);
+				row.value = p.getProperty(PropertyIds::Value, row.defaultValue);
+				auto cables = p.getChildWithName(PropertyIds::Connections);
+				if (cables.getNumChildren()) row.outputs.push_back(targets(cables));
+			}
+			else if (p.hasProperty(PropertyIds::Value)) node.properties.push_back({ name, p[PropertyIds::Value] });
 		}
-
-		return l;
+		readData(tree, ast, node.id);
+		for (auto child : tree.getChildWithName(PropertyIds::Nodes)) node.children.push_back(readNode(child, ast));
+		return node;
 	}
-
-	MetadataPtr createMetadata(const ValueTree& v)
-	{
-		MetadataPtr mt = new GraphAST::MetadataItem(nodeIndex);
-
-		static const Array<Identifier> noMetadataProperties({
-			PropertyIds::ID,
-			PropertyIds::Comment,
-			PropertyIds::Name,
-			PropertyIds::FactoryPath
-		});
-
-		for(int i = 0; i < v.getNumProperties(); i++)
-		{
-			auto id = v.getPropertyName(i);
-
-			if (noMetadataProperties.contains(id))
-				continue;
-
-			PropertyPtr p = new GraphAST::PropertyItem(nodeIndex);
-			p->value = v[id];
-
-			id = NetworkHelpers::convertPropertyId(true, id).id;
-			p->key = { -1, id };
-
-			p->format = v.hasType(PropertyIds::Network) ? GraphAST::BracedList : GraphAST::Parenthesis;
-
-			mt->properties.add(p);
-		}
-
-		return mt;
-	}
-
-	ValueTree v;
-	GraphAST::Ptr instance;
 };
 
 } // namespace dsl

@@ -1,0 +1,16 @@
+#graph
+network Feedback
+{
+    AllowCompilation:true;
+    ShowParameters:true;
+    Graph:frame<2>:(
+        routing.receive[@receive, Feedback:0.268] ->
+        core.fix_delay[DelayTime:21.8, FadeTime:512] ->
+        routing.send => @receive
+    );
+    Parameters:
+    {
+        Parameter[Value:0.64];
+    };
+};
+#endgraph

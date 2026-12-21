@@ -35,9 +35,23 @@ snex_compiler expand --input:tools/snex_compiler/graph_tests/GraphDemo.snex -DHI
 flag to 0 to see the other branch. The preprocessor handles directives, numeric `-D` substitutions and
 source offsets. Only active graph bodies reach this function, once per block in source order.
 
-The prototype prints network XML and reconstructed DSL in the Debug output. Inspect `network` and `code`
-after the writer and emitter respectively. Both example branches intentionally stop at
-`sn_graph error: SNEX generation not implemented` without writing a file. For ordinary SNEX or inactive blocks, expansion writes a sibling `.snexpanded` file
+The only DSL keywords are `using` (prototype), `define @id` (one placed instance) and `network` (root).
+The example exercises class imports, instance overrides, properties, alias expansion and the audio graph.
+`Parameters`, `Connections` and `ExternalData` are network collection properties, not declarations.
+Substitute one of these files in `graph_tests/` in the command above to inspect the linker:
+
+- `WetDry.snex`: inline offline controls, ordered switch outputs and modulation fan-out.
+- `Feedback.snex`: frame processing and a routing send connected to a receive.
+- `ScopedFeedback.snex`: two delay lines, cross-instance feedback, matched gain and a numeric midpoint.
+- `ExternalSlots.snex`: local control IDs, public table indices and shared filter data.
+
+Reprocess the reconstructed DSL between `#graph` and `#endgraph` to compare XML and canonical text.
+See the [DSL plan](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md) for prototype limits.
+
+The prototype prints network XML and reconstructed structural DSL in the Debug output. Inspect `parser.ast`,
+`instance`, `network`, `reconstructed` and `code` in order. Both example branches intentionally stop at
+`sn_graph error: SNEX generation not implemented` without writing a file. For ordinary SNEX or inactive
+blocks, expansion writes a sibling `.snexpanded` file
 (or `--output:path`) without compiling or wrapping. Keep the input stem when using `--wrap-node` later.
 The focused playground suite is `python tools/snex_playground/buildandtest.py --test:graph_foundation`.
 
