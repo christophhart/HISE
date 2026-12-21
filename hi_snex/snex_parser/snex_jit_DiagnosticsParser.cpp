@@ -2,107 +2,6 @@
 namespace snex {
 namespace jit {
 
-/** A simple token iterator extension that is more lenient and recovers at the next statement boundary. */
-class SkippableParser : public ParserHelpers::TokenIterator
-{
-public:
-
-	SkippableParser(const String& code):
-	  ParserHelpers::TokenIterator(code)
-	{}
-
-	// CodeDocument positions count code points. Count only the span since the previous token
-	// instead of rescanning the entire UTF-8 prefix for every declaration.
-	int getOffset() const
-	{
-		if (location.location < lastPosition)
-		{
-			lastPosition = location.program;
-			lastOffset = 0;
-		}
-		lastOffset += (int)CharacterFunctions::lengthUpTo(lastPosition, location.location);
-		lastPosition = location.location;
-		return lastOffset;
-	}
-
-private:
-	mutable String::CharPointerType lastPosition = location.program;
-	mutable int lastOffset = 0;
-
-public:
-
-	String skipToParameterBoundary()
-	{
-		auto start = location.location;
-		while (!isEOF() && currentType != JitTokens::comma && currentType != JitTokens::closeParen)
-			skip();
-		matchIf(JitTokens::comma);
-
-		return String(start, location.location);
-	}
-
-	String skipToCloseChar(TokenType openToken, TokenType closeToken)
-	{
-		auto start = location.location;
-
-		int numOpenTokens = 1;
-
-		while (!isEOF())
-		{
-			if (matchIf(openToken))
-				numOpenTokens++;
-
-			if (matchIf(closeToken))
-				numOpenTokens--;
-
-			if (numOpenTokens == 0)
-				break;
-
-			skip();
-		}
-
-		return String(start, location.location);
-	}
-
-	void skipToStatementBoundary(int* initializerEnd = nullptr)
-	{
-		int parens = 0;
-		int brackets = 0;
-		int braces = 0;
-
-		while (!isEOF())
-		{
-			if (currentType == JitTokens::semicolon && parens == 0 && brackets == 0 && braces == 0)
-			{
-				if (initializerEnd != nullptr)
-					*initializerEnd = getOffset();
-				skip();
-				return;
-			}
-
-			if (currentType == JitTokens::closeBrace && braces == 0)
-			{
-				if (initializerEnd != nullptr)
-					*initializerEnd = getOffset();
-				return;
-			}
-
-			if (currentType == JitTokens::openParen) ++parens;
-			else if (currentType == JitTokens::closeParen) parens = jmax(0, parens - 1);
-			else if (currentType == JitTokens::openBracket) ++brackets;
-			else if (currentType == JitTokens::closeBracket) brackets = jmax(0, brackets - 1);
-			else if (currentType == JitTokens::openBrace) ++braces;
-			else if (currentType == JitTokens::closeBrace) --braces;
-			skip();
-		}
-
-		if (initializerEnd != nullptr)
-			*initializerEnd = getOffset();
-	}
-};
-
-
-
 NamespacedIdentifier Diagnostics::Symbol::toId() const
 {
 	String s;
@@ -474,12 +373,12 @@ struct Diagnostics::Helpers
 
 
 /** Definition-only scan, modeled on HiseJavascriptEngine::RootObject::IncludeParser. */
-class Diagnostics::Parser : private SkippableParser
+class Diagnostics::Parser : private ParserHelpers::TokenIterator
 {
 public:
 
 	Parser(Compiler& compiler_, const String& originalCode_, const String& preprocessedCode_) :
-		SkippableParser(preprocessedCode_),
+		ParserHelpers::TokenIterator(preprocessedCode_),
 		compiler(compiler_),
 		handler(compiler.getNamespaceHandlerReference()),
 		locations(originalCode_, preprocessedCode_),
@@ -525,8 +424,8 @@ public:
 				u.fillLocation(locations.createLocation(index));
 				parserErrors.add(u);
 
-				// Retain definitions preceding a malformed declaration.
-				skipToStatementBoundary();
+				// parseScope() owns the closing brace, including after a malformed declaration.
+				skipToStatementBoundary<ParserHelpers::Error>(nullptr, BracePolicy::Keep);
 			}
 		}
 
@@ -636,7 +535,7 @@ private:
 			enumId = parseIdentifier();
 		else
 		{
-			skipToStatementBoundary();
+			skipToStatementBoundary(nullptr, BracePolicy::Keep);
 			return;
 		}
 
@@ -663,7 +562,7 @@ private:
 				{
 					currentScope->closeLocation = getLocation();
 					currentScope = currentScope->getParent();
-					skipToStatementBoundary();
+					skipToStatementBoundary(nullptr, BracePolicy::Keep);
 					return;
 				}
 
@@ -698,7 +597,7 @@ private:
 		}
 		else
 		{
-			skipToStatementBoundary();
+			skipToStatementBoundary(nullptr, BracePolicy::Keep);
 		}
 	}
 
@@ -929,7 +828,7 @@ private:
 			if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
 				functionScope->data->setProperty("visibility", (int)visibilityStack.getLast());
 
-			while (!isEOF() && currentType != JitTokens::closeParen)
+			while (!isEOF() && !matchesAny(JitTokens::closeParen, JitTokens::semicolon, JitTokens::closeBrace))
 				parseParameter(functionScope);
 
 			matchIf(JitTokens::closeParen);
@@ -960,14 +859,14 @@ private:
 		if (isAuto && matchIf(JitTokens::assign_))
 		{
 			declaration->data->setProperty("initializerStart", getOffset());
-			skipToStatementBoundary(&end);
+			skipToStatementBoundary(&end, BracePolicy::Keep);
 			declaration->data->setProperty("initializerEnd", end);
 		}
 		else
 		{
 			if (type.isConst() && isStatic && matchIf(JitTokens::assign_))
 				declaration->data->setProperty("Value", currentValue);
-			skipToStatementBoundary(&end);
+			skipToStatementBoundary(&end, BracePolicy::Keep);
 		}
 
 		const auto boundary = locations.createLocation(end);
@@ -1229,12 +1128,12 @@ private:
 
 
 
-class Diagnostics::FunctionCallParser : public SkippableParser
+class Diagnostics::FunctionCallParser : public ParserHelpers::TokenIterator
 {
 public:
 
 	FunctionCallParser(Report::Ptr report_, UriLocationTree::Ptr functionRoot_, const String& functionBody):
-	  SkippableParser(functionBody),
+	  ParserHelpers::TokenIterator(functionBody),
 	  functionRoot(functionRoot_),
 	  report(report_)
 	{}
@@ -1313,7 +1212,7 @@ public:
 						fc->object = toDiagnosticSymbol(fc->callScope, parentExpression, functionId);
 					}
 
-					while (!isEOF() && currentType != JitTokens::closeParen)
+					while (!isEOF() && !matchesAny(JitTokens::closeParen, JitTokens::semicolon, JitTokens::closeBrace))
 					{
 						auto parameterExpression = skipToParameterBoundary();
 						fc->args.push_back(toDiagnosticSymbol(fc->callScope, parameterExpression, {}));

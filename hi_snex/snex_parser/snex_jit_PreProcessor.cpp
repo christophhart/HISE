@@ -114,13 +114,41 @@ struct Preprocessor::TextBlock
 		length = processedCode.length();
 	}
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	void emitCode(const String& text)
+	{
+		blockType = PreprocessorTokens::code_;
+		setProcessedCode(text);
+	}
+
+	// Only active graph bodies need character mapping through length-changing macro substitution.
+	Array<int> graphIndices;
+	void trackGraphSource()
+	{
+		const int offset = getCharNumber();
+		graphIndices.ensureStorageAllocated((int)length + 1);
+		for (int i = 0; i <= (int)length; ++i)
+			graphIndices.add(offset + i);
+	}
+#endif
+
 	bool replace(String::CharPointerType startRep, String::CharPointerType endRep, const String& newText)
 	{
 		jassert(startRep < getEnd());
 
 		// Copy whole character ranges instead of finding the string end on every append.
 		String newCode(start, startRep);
-		newCode << newText.trim() << String(endRep, getEnd());
+		const auto replacement = newText.trim();
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		if (!graphIndices.isEmpty())
+		{
+			const int index = newCode.length();
+			const int original = graphIndices[index];
+			graphIndices.removeRange(index, (int)CharacterFunctions::lengthUpTo(startRep, endRep));
+			graphIndices.insertMultiple(index, original, replacement.length());
+		}
+#endif
+		newCode << replacement << String(endRep, getEnd());
 
 		setProcessedCode(newCode);
 		return false;
@@ -192,6 +220,23 @@ void Preprocessor::TextBlock::parseBlockStart()
 		MATCH_TOKEN(PreprocessorTokens::undef_);
         MATCH_TOKEN(PreprocessorTokens::error_);
 #undef MATCH_TOKEN
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		for (auto marker : { PreprocessorTokens::graph_, PreprocessorTokens::endGraph_ })
+		{
+			if (!parseIfToken(marker)) continue;
+			auto prefix = originalLocation;
+			while (prefix > program)
+			{
+				auto prev = prefix;
+				if (*--prev == '\n') break;
+				prefix = prev;
+			}
+			if (String(prefix, originalLocation).trim().isNotEmpty() ||
+				Preprocessor::stripComments(toString()).trim() != marker)
+				throwError("Expected standalone " + String(marker));
+			blockType = marker;
+		}
+#endif
 
 		auto tokenLength = String(blockType).length();
 
@@ -451,6 +496,10 @@ Result Preprocessor::prepareForSnob(const ExternalPreprocessorDefinition::List& 
 			else if (!active)
 				continue;
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+			if (b.is(graph_) || b.is(endGraph_))
+				b.throwError("Expand graph blocks before exporting with deferred RUNTIME_ definitions");
+#endif
 			const bool deferred = std::any_of(branches.begin(), branches.end(),
 			                                  [](const Branch& branch) { return branch.deferred; });
 			if (b.is(pragma_))
@@ -594,12 +643,52 @@ void Preprocessor::parsePragma(TextBlock& b)
 	b.replaceWithEmptyLines();
 }
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+Result Preprocessor::expandGraphs(const ExternalPreprocessorDefinition::List& definitions, String& output,
+                                  GraphCallback compiler)
+{
+	expansionErrors.clear();
+	ScopedValueSetter<bool> preserve(preserveDirectives, true);
+	ScopedValueSetter<GraphCallback> callback(graphCallback, compiler);
+	addDefinitionsFromScope(definitions);
+	try
+	{
+		output = process();
+		return Result::ok();
+	}
+	catch (ParserHelpers::Error& e)
+	{
+		if (expansionErrors.isEmpty())
+		{
+			auto error = hise::UriError::fail(e.errorMessage);
+			error.charIndex = (int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location);
+			error.sourceType = hise::UriError::Compilation;
+			expansionErrors.add(error);
+		}
+		for (auto& error : expansionErrors)
+		{
+			error.uri = currentFileName;
+			error.processorId = graphProcessorId;
+			const auto prefix = code.substring(0, error.charIndex);
+			error.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
+			error.col = prefix.length() - prefix.lastIndexOfChar('\n');
+		}
+		return Result::fail(expansionErrors.getReference(0).toMessageWithLocation());
+	}
+}
+#endif
+
 String Preprocessor::process()
 {
 	snexExclusive = false;
 	auto blocks = parseTextBlocks();
 
-	
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	TextBlock* graphStart = nullptr;
+	int graphDepth = 0;
+	Graph::Input input;
+	std::unique_ptr<scriptnode::docs::Catalogue> catalogue;
+#endif
 
 	Array<bool> conditions;
 	Array<bool> branchTaken;
@@ -608,6 +697,66 @@ String Preprocessor::process()
 	{
 		auto& b = *blocks[i];
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		// Check structural boundaries even in skipped branches, but never compile inactive bodies.
+		if (b.is(PreprocessorTokens::graph_))
+		{
+			if (graphStart != nullptr) b.throwError("Nested #graph");
+			graphStart = &b;
+			graphDepth = conditions.size();
+			input = Graph::Input();
+			input.origin.uri = currentFileName;
+			input.origin.processorId = graphProcessorId;
+			input.origin.charIndex = b.getCharNumber();
+			b.replaceWithEmptyLines();
+			continue;
+		}
+		if (b.is(PreprocessorTokens::endGraph_))
+		{
+			if (!graphStart) b.throwError("Unexpected #endgraph");
+			if (conditions.size() != graphDepth) b.throwError("Missing #endif before #endgraph");
+			graphStart = nullptr;
+			if (conditionMode || conditions.contains(false))
+			{
+				b.replaceWithEmptyLines();
+				continue;
+			}
+			if (!catalogue)
+			{
+				catalogue = std::make_unique<scriptnode::docs::Catalogue>();
+				if (auto r = scriptnode::docs::Catalogue::createBuiltin(*catalogue); r.failed())
+					b.throwError(r.getErrorMessage());
+			}
+			input.originalIndices.add(b.getCharNumber()); // EOF
+			input.origin.charIndex = input.originalIndices.getFirst();
+			Graph::Output result;
+			try
+			{
+				result = graphCallback(input, *catalogue);
+			}
+			catch (const hise::TokenLocation::Error& e)
+			{
+				const auto loc = input.locationAt(e.charIndex);
+				auto start = code.getCharPointer();
+				ParserHelpers::CodeLocation(start + loc.charIndex, start).throwError("sn_graph error: " + e.errorMessage);
+			}
+			if (!result.errors.isEmpty())
+			{
+				if (preserveDirectives) expansionErrors = result.errors;
+				const auto& error = result.errors.getReference(0);
+				auto start = code.getCharPointer();
+				ParserHelpers::CodeLocation(start + jlimit(0, code.length(), error.charIndex), start)
+					.throwError(error.errorMessage);
+			}
+			if (auto r = catalogue->add(std::move(result.node)); r.failed())
+				b.throwError(r.getErrorMessage());
+			b.emitCode(result.code + "\n");
+			continue;
+		}
+		if (graphStart && conditions.size() == graphDepth &&
+			(isConditionToken(b) || b.is(PreprocessorTokens::endif_)))
+			b.throwError("Conditional crosses #graph boundary");
+#endif
 		if (conditions.contains(false))
 		{
 			if (!isConditionToken(b))
@@ -623,7 +772,7 @@ String Preprocessor::process()
 
 				if (b.is(PreprocessorTokens::endif_))
 				{
-;					conditions.removeLast();
+					conditions.removeLast();
 					branchTaken.removeLast();
 					deactivate = conditions.contains(false);
 				}
@@ -643,16 +792,28 @@ String Preprocessor::process()
 				if (!conditions.isEmpty())
 					b.throwError("Place #pragma snexclusive outside conditional branches");
 				parsePragma(b);
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+				if (preserveDirectives) b.emitCode("#pragma snexclusive\n");
+#endif
 				continue;
 			}
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+			if (graphStart && !conditionMode && !b.isPreprocessorDirective())
+				b.trackGraphSource();
+#endif
 			auto done = evaluate(b);
 
 			while (!done)
 				done = evaluate(b);
 
 			if (b.is(PreprocessorTokens::include_))
+			{
 				parseInclude(b);
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+				if (preserveDirectives) b.emitCode("#include" + b.toString());
+#endif
+			}
 			else if (b.is(PreprocessorTokens::define_))
 				parseDefinition(b);
 			else if (b.is(PreprocessorTokens::if_))
@@ -685,6 +846,18 @@ String Preprocessor::process()
 			}
 			else if(!b.isPreprocessorDirective())
 			{
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+				if (graphStart)
+				{
+					if (!conditionMode)
+					{
+						input.source << b.toString();
+						input.originalIndices.addArray(b.graphIndices, 0, b.graphIndices.size() - 1);
+					}
+					b.replaceWithEmptyLines();
+					continue;
+				}
+#endif
 				if(!availableLibraryNamespaces.isEmpty())
 					validateLibraryNamespaceInCode(b);
 
@@ -702,6 +875,9 @@ String Preprocessor::process()
 		}
 	}
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (graphStart) graphStart->throwError("Missing #endgraph");
+#endif
 	if (!conditionMode && !conditions.isEmpty()) 
 	{
 		ParserHelpers::CodeLocation l(code.getCharPointer() + code.length(), code.getCharPointer());

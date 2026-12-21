@@ -48,7 +48,11 @@ namespace PreprocessorTokens
 #define DECLARE_HNODE_JIT_TOKEN(name, str)  static const char* const name = str;
 
 DECLARE_HNODE_JIT_TOKEN(if_, "#if")      
-DECLARE_HNODE_JIT_TOKEN(endif_, "#endif") 
+DECLARE_HNODE_JIT_TOKEN(endif_, "#endif")
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+DECLARE_HNODE_JIT_TOKEN(graph_, "#graph")
+DECLARE_HNODE_JIT_TOKEN(endGraph_, "#endgraph")
+#endif 
 DECLARE_HNODE_JIT_TOKEN(elif_, "#elif")		
 DECLARE_HNODE_JIT_TOKEN(define_, "#define")  
 DECLARE_HNODE_JIT_TOKEN(undef_, "#undef") 
@@ -73,6 +77,15 @@ struct Preprocessor
 	Preprocessor(const String& code_);
 
 	juce::String process();
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	using Graph = scriptnode::dsl::Compiler;
+	using GraphCallback = decltype(&Graph::compile);
+	const Array<hise::UriError>& getExpansionErrors() const { return expansionErrors; }
+	void setGraphProcessorId(const String& id) { graphProcessorId = id; }
+	/** Authoring only. Preserve imports and return ordinary unwrapped source. */
+	Result expandGraphs(const ExternalPreprocessorDefinition::List& definitions, String& output,
+	                    GraphCallback compiler = Graph::compile);
+#endif
 	bool isSnexExclusive() const { return snexExclusive; }
 
 	/** Export-time source after removing authoring definitions and excluded branches. */
@@ -139,6 +152,12 @@ private:
 	
 	void addNewDefinitions(ExternalPreprocessorDefinition::List& a);
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	Array<hise::UriError> expansionErrors;
+	String graphProcessorId;
+	GraphCallback graphCallback = Graph::compile;
+	bool preserveDirectives = false;
+#endif
 	bool conditionMode = false;
 
 	SparseSet<int> deactivatedLines;

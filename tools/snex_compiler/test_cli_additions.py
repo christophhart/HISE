@@ -40,6 +40,45 @@ class CliAdditions(unittest.TestCase):
         path.write_text(data, encoding="ascii")
         return path
 
+    def test_expand_graph_preprocessor(self):
+        source = self.write("Example.snex", "// #graph\n#include <math>\n#if ENABLE\n#graph\n"
+                            "graph signal = ;\n#endgraph\n#endif\nint test() { return VALUE; }\n")
+        output = source.with_suffix(".snexpanded")
+        self.cli("expand-graph", "--input:Example.snex", "-DENABLE=0", "-DVALUE=42")
+        expanded = output.read_text()
+        self.assertIn("#include <math>", expanded)
+        self.assertIn("return 42;", expanded)
+        self.assertNotIn("graph signal", expanded)
+        self.cli("expand", "--input:Example.snex", "--output:other.snexpanded", "-DENABLE=0", "-DVALUE=42")
+        self.assertEqual(expanded, (self.root / "other.snexpanded").read_text())
+        self.assertIn("Cannot overwrite", self.cli("expand", "--input:Example.snex",
+                                                   "--output:Example.snex", fail=True))
+        # Only the active malformed graph should fail. Never replace a previous good expansion.
+        message = self.cli("expand", "--input:Example.snex", "-DENABLE=1", fail=True)
+        self.assertRegex(message, r"Line 5\(\d+\): sn_graph error:")
+        report = json.loads(self.cli("expand", "--input:Example.snex", "-DENABLE=1", "--agent", fail=True))
+        error = report["errors"][0]
+        self.assertTrue(error["filePath"].endswith("Example.snex"))
+        self.assertEqual(error["processorId"], "snex_compiler")
+        self.assertTrue(error["errorMessage"].startswith("sn_graph error:"))
+        self.assertEqual(output.read_text(), expanded)
+
+    def test_expand_graph_source_roundtrip(self):
+        self.cli("create", "--output:Node.snex", "--wrap-node")
+        self.cli("expand-graph", "--input:Node.snex")
+        (self.root / "Node.snex").unlink()
+        self.cli("compile", "--input:Node.snexpanded", "--wrap-node")
+        self.assertTrue((self.root / "Node.snob").is_file())
+
+    def test_expand_graph_boundaries(self):
+        for source, error in [("#graph\n", "Missing #endgraph"), ("#endgraph\n", "Unexpected #endgraph"),
+                              ("#graph\n#graph\n", "Nested #graph"),
+                              ("#graph\n#if 1\n#endgraph\n#endif\n", "Missing #endif"),
+                              ("#if 1\n#graph\n#endif\n#endgraph\n", "Conditional crosses")]:
+            self.write("Bad.snex", source)
+            self.assertIn(error, self.cli("expand-graph", "--input:Bad.snex", fail=True))
+            self.assertFalse((self.root / "Bad.snexpanded").exists())
+
     def test_compare_functions_and_batches(self):
         self.write("fx/a.snex", "int test(int x) { return x + AMOUNT; }")
         self.write("fx/b.snex", "double test(double x) { return x / x; }")

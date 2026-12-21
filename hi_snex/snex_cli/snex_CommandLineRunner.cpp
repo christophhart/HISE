@@ -89,6 +89,15 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		                Options::Optimizations, Options::Preprocessor, Options::Metadata })
 			d.options[o] = ArgMode::Optional;
 		break;
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
+	case Action::ExpandGraph:
+		d.modeName = "expand-graph";
+		d.modeDescription = "Preprocess graph source to a sibling .snexpanded file without compiling";
+		d.options[Options::InputFile] = ArgMode::Required;
+		d.options[Options::OutputFile] = ArgMode::Optional;
+		d.options[Options::Preprocessor] = ArgMode::Optional;
+		break;
+#endif
 	case Action::Compile:
 		d.modeName = "compile";
 		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
@@ -414,7 +423,11 @@ InvocationResult CommandLineRunner::finish(int code)
 			}
 			else
 			{
-				msg << getPrefix(m.errorType) << m.toMessageWithLocation() << "\n";
+				msg << getPrefix(m.errorType);
+				if (selectedMode.action == Action::ExpandGraph && m.hasResolvedLineAndColNumbers())
+					msg << m.uri << ": Line " << m.line << "(" << m.col << "): " << m.errorMessage << "\n";
+				else
+					msg << m.toMessageWithLocation() << "\n";
 
 				if (m.metadata.getDynamicObject() != nullptr)
 					msg << JSON::toString(m.metadata) << "\n";
@@ -674,6 +687,44 @@ int CommandLineRunner::printHelp()
 
 	return 0;
 }
+
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
+int CommandLineRunner::expandGraph()
+{
+	const auto source = getFileFromOption(Options::InputFile);
+	if (!source.existsAsFile() || source.hasFileExtension("snob"))
+		throw UriError::fail("Expected a SNEX source file: " + source.getFullPathName());
+
+	auto destination = getFileFromOption(Options::OutputFile);
+	if (destination == File())
+		destination = source.withFileExtension(".snexpanded");
+	if (destination == source)
+		throw UriError::fail("Cannot overwrite the input source");
+
+	FileInputStream stream(source);
+	if (!stream.openedOk())
+		throw UriError::fail(stream.getStatus().getErrorMessage());
+	jit::GlobalScope scope;
+	scope.setPreprocessorDefinitions(preprocessors, false);
+	jit::Preprocessor pp(stream.readEntireStreamAsString());
+	pp.setCurrentFileName(source.getFullPathName());
+	pp.setGraphProcessorId(getUriProcessorId());
+	pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
+	String expanded;
+	if (pp.expandGraphs(scope.getPreprocessorDefinitions(), expanded).failed())
+	{
+		for (const auto& error : pp.getExpansionErrors())
+			logUriError(SourceType::Compilation, error);
+		return 1;
+	}
+
+	if (!destination.replaceWithText(expanded, false, false, "\n"))
+		throw UriError::fail("Cannot write output file: " + destination.getFullPathName());
+	output->setProperty("outputFile", destination.getFullPathName());
+	logMessage("Output file: " + destination.getFullPathName());
+	return 0;
+}
+#endif
 
 int CommandLineRunner::compile()
 {
@@ -1564,6 +1615,10 @@ int CommandLineRunner::performAction()
 		case Action::Export:
 			return exportProject();
 #endif
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
+		case Action::ExpandGraph:
+			return expandGraph();
+#endif
 		case Action::Compile:
 			return compile();
 			break;
@@ -1691,6 +1746,7 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 
 	arguments = cliArgs;
 	auto mode = cliArgs[0];
+	if (mode == "expand") mode = "expand-graph";
 
 	for (const auto& m : allModes)
 	{

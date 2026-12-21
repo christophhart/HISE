@@ -1,0 +1,263 @@
+namespace scriptnode::docs
+{
+using Schema = hise::ValidatedJSON;
+using Key = Schema::MetadataItem::Key;
+
+static String argumentType(const ConfigurationArgument& a)
+{
+	String type;
+	switch (a.kind)
+	{
+	case ConfigurationArgument::Integer: type = "int"; break;
+	case ConfigurationArgument::Number: type = "int|double"; break;
+	case ConfigurationArgument::Type: return "String";
+	case ConfigurationArgument::Enum: break;
+	}
+	if (!a.symbols.isEmpty())
+		type << (type.isEmpty() ? "enum:" : "|enum:") << a.symbols.joinIntoString(",");
+	return type;
+}
+
+Result ConfigurationSignature::resolve(const var& input, NamedValueSet& values) const
+{
+	var object = input;
+	if (auto list = input.getArray())
+	{
+		if (list->size() > (int)arguments.size())
+			return Result::fail("Too many configuration arguments");
+		object = new DynamicObject();
+		for (int i = 0; i < list->size(); ++i)
+			object.getDynamicObject()->setProperty(arguments[i].id, list->getReference(i));
+	}
+
+	Schema schema({ { Key::id, "configuration" }, { Key::type, "JSON" } });
+	for (const auto& a : arguments)
+		schema.addProperty({ { Key::id, a.id.toString() }, { Key::type, argumentType(a) },
+			{ Key::optional, a.optional }, { Key::defaultValue, a.defaultValue }, { Key::description, a.help } });
+	schema = object;
+	if (!schema.wasOk())
+		return schema.getResult();
+
+	NamedValueSet result;
+	for (const auto& a : arguments)
+	{
+		auto value = object.getProperty(a.id, a.defaultValue);
+		if (!value.isVoid())
+			result.set(a.id, value);
+	}
+	values = std::move(result);
+	return Result::ok();
+}
+
+Result TargetBinding::bind(const NamedValueSet& values, const String& childType, BoundConfiguration& output) const
+{
+	if (type.isEmpty()) return Result::fail("Missing target binding");
+	if ((childIndex >= 0) != childType.isNotEmpty()) return Result::fail("Invalid child for " + type);
+
+	BoundConfiguration result;
+	auto setSlot = [&](int index, const var& value)
+	{
+		if (index >= result.templateArguments.size()) result.templateArguments.resize(index + 1);
+		result.templateArguments.set(index, value);
+	};
+	if (childIndex >= 0) setSlot(childIndex, childType);
+
+	for (const auto& entry : values)
+		if (std::none_of(arguments.begin(), arguments.end(), [&](const ArgumentBinding& b) { return b.id == entry.name; }))
+			return Result::fail(type + ": missing binding for " + entry.name.toString());
+
+	for (const auto& binding : arguments)
+	{
+		if (!values.contains(binding.id)) continue;
+		var value = values[binding.id];
+		if (binding.translations.size() != 0 && value.isString())
+		{
+			value = binding.translations[Identifier(value.toString())];
+			if (value.isVoid()) return Result::fail(type + ": unmapped " + binding.id.toString());
+		}
+		if (binding.layer == ConfigurationLayer::TemplateParameter)
+			setSlot(binding.index, value);
+		else if (binding.layer == ConfigurationLayer::BeforePrepare)
+			result.setters.push_back({ binding.layer, binding.setter, value });
+		else
+			return Result::fail(type + ": unsupported configuration layer for " + binding.id.toString());
+	}
+	for (const auto& arg : result.templateArguments)
+		if (arg.isVoid()) return Result::fail(type + ": missing interior template argument");
+	output = std::move(result);
+	return Result::ok();
+}
+
+Result ConfigurationSignature::validate(bool wrapper) const
+{
+	Array<Identifier> ids;
+	for (const auto& a : arguments)
+	{
+		if (!a.id.isValid() || ids.contains(a.id) || a.id == Identifier("child") || argumentType(a).isEmpty())
+			return Result::fail("Invalid configuration key " + a.id.toString());
+		ids.add(a.id);
+		if (!a.defaultValue.isVoid())
+		{
+			Schema check({ { Key::id, a.id.toString() }, { Key::type, argumentType(a) } });
+			check = a.defaultValue;
+			if (!a.optional || !check.wasOk())
+				return Result::fail("Invalid default for " + a.id.toString());
+		}
+	}
+
+	for (auto target : { &cpp, &snex })
+	{
+		if (target->type.isEmpty() && target->arguments.empty() && target->childIndex == -1)
+			continue; // No binding for this target.
+		if (target->type.isEmpty() || target->childIndex < -1 || wrapper != (target->childIndex >= 0))
+			return Result::fail("Invalid target or injected child slot: " + target->type);
+		Array<int> slots;
+		if (wrapper)
+			slots.add(target->childIndex);
+		Array<Identifier> bound;
+		for (const auto& b : target->arguments)
+		{
+			const int i = ids.indexOf(b.id);
+			if (i < 0 || bound.contains(b.id))
+				return Result::fail("Invalid argument binding: " + b.id.toString());
+			bound.add(b.id);
+			if (b.layer == ConfigurationLayer::TemplateParameter)
+			{
+				if (b.index < 0 || slots.contains(b.index) || b.setter.isNotEmpty())
+					return Result::fail("Invalid template slot: " + b.id.toString());
+				slots.add(b.index);
+			}
+			else if (b.index != -1 || b.setter.isEmpty())
+				return Result::fail("Invalid setter: " + b.id.toString());
+
+			if (b.translations.size() != 0)
+			{
+				for (auto symbol : arguments[i].symbols)
+					if (!b.translations.contains(Identifier(symbol)))
+						return Result::fail("Missing translation: " + symbol);
+				if (arguments[i].symbols.size() != b.translations.size())
+					return Result::fail("Unknown translation for " + b.id.toString());
+			}
+		}
+		for (int i = 0; i < slots.size(); ++i)
+			if (!slots.contains(i))
+				return Result::fail("Unbound template position " + String(i));
+	}
+	return Result::ok();
+}
+
+const Parameter* Node::findParameter(const String& id) const
+{
+	for (const auto& item : parameters)
+		if (item.info.getId() == id)
+			return &item;
+	return nullptr;
+}
+
+const Node* Catalogue::find(const String& path) const
+{
+	auto it = nodes.find(path);
+	return it == nodes.end() ? nullptr : &it->second;
+}
+
+Result Catalogue::add(Node node)
+{
+	const auto path = node.factoryPath;
+	if (path.isEmpty() || find(path))
+		return Result::fail("Invalid or duplicate node path: " + path);
+	if (auto r = node.configuration.validate(node.kind == Node::Wrapper); r.failed())
+		return Result::fail(path + ": " + r.getErrorMessage());
+	StringArray ids;
+	for (const auto& p : node.parameters)
+	{
+		auto id = p.info.getId();
+		if (id.isEmpty() || ids.contains(id))
+			return Result::fail(path + ".parameters: invalid or duplicate ID " + id);
+		ids.add(id);
+	}
+	Array<int> callbacks;
+	for (auto& c : node.callbacks)
+	{
+		if (!isPositiveAndBelow((int)c.id, (int)Callback::Count) || callbacks.contains(c.id))
+			return Result::fail(path + ".callbacks: invalid ID " + String((int)c.id));
+		callbacks.add(c.id);
+	}
+	nodes.emplace(path, std::move(node));
+	return Result::ok();
+}
+
+Result Catalogue::createBuiltin(Catalogue& output)
+{
+	Catalogue catalogue;
+	std::vector<Node> pilot;
+	auto leaf = [&](Node n) -> Node&
+	{
+		auto& c = n.configuration;
+		c.cpp.type = n.factoryPath.replace(".", "::");
+		// Voice template arguments are supplied by network code generation, not graph authors.
+		c.snex = c.cpp;
+		n.snexChannels = Node::Mono | Node::Stereo;
+		pilot.push_back(std::move(n));
+		return pilot.back();
+	};
+
+	// Only construction-safe pilot types. Never retain the callbacks from createParameters().
+	auto& reverb = leaf(Factory{"fx"}.node<fx::reverb>());
+	reverb.illegalPoly = true;
+	reverb.callbacks.push_back({ Callback::Process, "Applies reverb without mixing in the dry signal." });
+	for (auto& p : reverb.parameters)
+	{
+		if (p.info.getId() == "Damping") p.description = "High-frequency absorption in the reverb tail.";
+		if (p.info.getId() == "Size") p.description = "Room size controlling the length of the reverb tail.";
+	}
+	Factory maths{"math"};
+	leaf(maths.node<math::add<1>>());
+	leaf(maths.node<math::mul<1>>());
+	leaf(maths.node<math::clear<1>>());
+	leaf(maths.node<math::tanh<1>>());
+	leaf(Factory{"core"}.node<core::gain<1>>()).snexChannels |= Node::Dynamic;
+	auto& peak = leaf(Factory{"core"}.node<core::peak>());
+	peak.modulationOutput = peak.needsModulationWrapper = true;
+
+	auto toggle = Factory{"control"}.node<control::input_toggle<1, parameter::empty>>();
+	toggle.outsideSignalPath = toggle.modulationOutput = true;
+	for (auto& p : toggle.parameters)
+		p.unscaled = p.info.getId() == "Value1" || p.info.getId() == "Value2";
+	// No standalone target binding: this control node also requires a parameter class.
+	pilot.push_back(std::move(toggle));
+
+	auto wrapper = [&](const String& name, const String& key, bool snexBinding)
+	{
+		Node n;
+		n.factoryPath = "wrap." + name;
+		n.kind = Node::Wrapper;
+		auto& c = n.configuration;
+		c.cpp.type = "wrap::" + name;
+		c.cpp.childIndex = key.isEmpty() ? 0 : 1;
+		c.cpp.access = name == "oversample" ? TargetBinding::GetSelf : TargetBinding::ForwardToChild;
+		if (key.isNotEmpty())
+		{
+			c.arguments.push_back({ Identifier(key) });
+			c.cpp.arguments.push_back({ Identifier(key), ConfigurationLayer::TemplateParameter, 0 });
+		}
+		if (snexBinding)
+			c.snex = c.cpp;
+		pilot.push_back(std::move(n));
+	};
+	wrapper("fix", "channelCount", true);
+	wrapper("oversample", "factor", false);
+	wrapper("frame_x", {}, false);
+	Node chain;
+	chain.factoryPath = "container.chain";
+	chain.kind = Node::Container;
+	chain.configuration.cpp.type = chain.configuration.snex.type = "container::chain";
+	chain.parameterPrefix = "parameter::empty";
+	pilot.push_back(std::move(chain));
+
+	for (auto& n : pilot)
+		if (auto r = catalogue.add(std::move(n)); r.failed())
+			return r;
+	output = std::move(catalogue);
+	return Result::ok();
+}
+}

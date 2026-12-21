@@ -134,19 +134,16 @@ Set to 1 if you want the memory address to be included in the data dump string.
 
 
 #define HNODE_JIT_OPERATORS(X) \
-    X(semicolon,     ";")        X(dot,          ".")       X(comma,        ",") \
-    X(openParen,     "(")        X(closeParen,   ")")       X(openBrace,    "{")    X(closeBrace, "}") \
-    X(openBracket,   "[")        X(closeBracket, "]")       X(double_colon, "::")   X(colon,        ":")    X(question,   "?") \
-    X(typeEquals,    "===")      X(equals,       "==")      X(assign_,       "=") \
+    X(question, "?") X(typeEquals, "===") X(equals, "==") \
     X(typeNotEquals, "!==")      X(notEquals,    "!=")      X(logicalNot,   "!") \
-    X(plusEquals,    "+=")       X(plusplus,     "++")      X(plus,         "+") X(pointer_, "->") \
-    X(minusEquals,   "-=")       X(minusminus,   "--")      X(minus,        "-") \
+    X(plusEquals,    "+=")       X(plusplus,     "++") \
+    X(minusEquals,   "-=")       X(minusminus,   "--") \
     X(timesEquals,   "*=")       X(times,        "*")       X(divideEquals, "/=")   X(divide,     "/") \
     X(moduloEquals,  "%=")       X(modulo,       "%")       X(xorEquals,    "^=")   X(bitwiseXor, "^") \
     X(andEquals,     "&=")       X(logicalAnd,   "&&")      X(bitwiseAnd,   "&") \
-    X(orEquals,      "|=")       X(logicalOr,    "||")      X(bitwiseOr,    "|")  \
-     X(lessThanOrEqual,  "<=")  X(lessThan,   "<")  		X(destructor,   "~") \
-      X(greaterThanOrEqual, ">=")  X(greaterThan,  ">")	    X(syntax_tree_variable, "$") 
+    X(orEquals,      "|=")       X(logicalOr,    "||")  \
+     X(lessThanOrEqual,  "<=")  		X(destructor,   "~") \
+      X(greaterThanOrEqual, ">=")	    X(syntax_tree_variable, "$") 
 
 #define HNODE_JIT_KEYWORDS(X) \
     X(float_,      "float")      X(int_, "int")     X(double_,  "double")   X(bool_, "bool") \
@@ -157,17 +154,16 @@ Set to 1 if you want the memory address to be included in the data dump string.
 	X(auto_, "auto")			X(struct_, "struct")	\
 	X(using_, "using")		    X(static_, "static")	X(break_, "break") X(continue_, "continue")			X(namespace_, "namespace") \
 	X(template_, "template")    X(typename_, "typename") X(while_, "while") \
-	X(__internal_property, "__internal_property"); X(this_, "this"); X(operator_, "operator")
+	X(__internal_property, "__internal_property") X(this_, "this") X(operator_, "operator")
 
-namespace JitTokens
+struct JitTokens : public hise::BaseToken
 {
-#define DECLARE_HNODE_JIT_TOKEN(name, str)  static const char* const name = str;
-	HNODE_JIT_KEYWORDS(DECLARE_HNODE_JIT_TOKEN)
-		HNODE_JIT_OPERATORS(DECLARE_HNODE_JIT_TOKEN)
-		DECLARE_HNODE_JIT_TOKEN(eof, "$eof")
-	DECLARE_HNODE_JIT_TOKEN(literal, "$literal")
-	DECLARE_HNODE_JIT_TOKEN(identifier, "$identifier")
-}
+	HISE_TOKEN_VOCABULARY(HNODE_JIT_KEYWORDS, HNODE_JIT_OPERATORS)
+
+	inline static constexpr auto pointer_ = arrow;
+	inline static constexpr auto double_colon = doubleColon;
+	inline static constexpr auto bitwiseOr = pipe;
+};
 
 
 namespace snex

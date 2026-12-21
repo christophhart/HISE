@@ -24,6 +24,23 @@ When the SNEX dev extension is installed, successful Debug builds also refresh i
 Restart the language server to use the update. Zed no longer needs the compiler on PATH.
 CLI tests still use the original build output.
 
+## Graph compiler handoff (development)
+
+```sh
+snex_compiler expand --input:tools/snex_compiler/graph_tests/GraphDemo.snex -DHI_QUALITY=1
+```
+
+`expand` is shorthand for `expand-graph`. Set a breakpoint in `scriptnode::dsl::Compiler::compile` in
+`hi_dsp_library/dsl/dsl_Compiler.cpp`. Inspect `input.source` and `catalogue`. Switch the
+flag to 0 to see the other branch. The preprocessor handles directives, numeric `-D` substitutions and
+source offsets. Only active graph bodies reach this function, once per block in source order.
+
+The prototype prints network XML and reconstructed DSL in the Debug output. Inspect `network` and `code`
+after the writer and emitter respectively. Both example branches intentionally stop at
+`sn_graph error: SNEX generation not implemented` without writing a file. For ordinary SNEX or inactive blocks, expansion writes a sibling `.snexpanded` file
+(or `--output:path`) without compiling or wrapping. Keep the input stem when using `--wrap-node` later.
+The focused playground suite is `python tools/snex_playground/buildandtest.py --test:graph_foundation`.
+
 ## Compiler timing
 
 Use `--time-report` with `compile`, `run` or `process` to time the command on its calling thread.

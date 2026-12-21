@@ -1,6 +1,6 @@
 # SNEX CLI launch scenarios, C++ exporter and SnexRunner
 
-Design and implementation plan. Phases 1-6 complete. Phase 7 compiler sweep passed; native sweep pending.
+All seven phases complete. Native smoke tests and regression sweeps passed on Windows (VS 2026 Debug).
 
 ## Implementation status
 
@@ -11,8 +11,8 @@ Design and implementation plan. Phases 1-6 complete. Phase 7 compiler sweep pass
   global storage at the same addresses, reconstruct native roots and bind fresh JS callbacks. This is not a
   concurrent instance API. The interpreter borrows the same MIR storage.
 - Phase 3: URI and metadata resolution live in `snex_Input.cpp`. The embedded branch expects the generated
-  project to define `EmbeddedData::getInputs()` from `snex_EmbeddedData.h`. End-to-end embedded verification,
-  including duplicate stems and running away from the original source tree, requires the phase 5 runner.
+  project to define `EmbeddedData::getInputs()` from `snex_EmbeddedData.h`. The phase 5 runner verified
+  duplicate stems and execution after removal of the original source tree.
 - Phase 4: `run` and `process` support `--dump-cpp` on source sessions. The exporter consumes the include-scan
   source snapshot and the compiler's resolved runtime signatures. It emits `snex_objects.cpp`, a `snex2cpp::createFactory()`
   entry point and URI-derived object headers. The CLI suite checks generated text, not native execution.
@@ -26,9 +26,10 @@ Design and implementation plan. Phases 1-6 complete. Phase 7 compiler sweep pass
   Debug compiler CLI and LSP regressions passed (35 each). Maintainer verified the extended Windows Debug
   smoke test: registry, wildcard comparison, fixed native definitions and three-backend scenarios.
 - Phase 7: `tools/snex_compiler/verify_sweep.py` passed the two-input, three-scenario compiler sweep with
-  12 JIT/interpreter captures and separate process checks including SNOB. Native verification pending:
+  12 JIT/interpreter captures and separate process checks including SNOB. The maintainer ran
   `python -B tools/snex_compiler/verify_sweep.py --output "build/SnexRunner sweep" --build`.
-  This adds C++ to the matrix and verifies numerical mismatches and failure-only artifacts.
+  All 18 JIT/C++/interpreter renders passed, including state isolation, compile counts and failure handling.
+  The deliberate mismatch produced the expected diagnostics and eight failure-only artifacts.
 - Compatibility checks run during source compilation and SNOB authoring. Format 8 stores neither the original
   creation context nor the pragma. Reloading a prepared artifact still uses the unrestricted compiler; carrying
   the policy through runtime specialization remains open pending a SNOB format decision.

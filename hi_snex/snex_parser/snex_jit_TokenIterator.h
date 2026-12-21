@@ -241,9 +241,19 @@ struct ParserHelpers
 	};
 	
 
-	struct TokenIterator
+	struct Vocabulary : public JitTokens
 	{
+		static double readFloat(const String& spelling, bool single)
+		{
+			return VariableStorage(single ? Types::ID::Float : Types::ID::Double, spelling).toDouble();
+		}
+	};
 
+	using Cursor = hise::TokenIterator<Vocabulary, CodeLocation>;
+
+	struct TokenIterator : public Cursor
+	{
+		using Cursor::Cursor;
 		enum AssignSideEffectType
 		{
 			Nothing = 0,
@@ -253,13 +263,8 @@ struct ParserHelpers
 			PreDecrement
 		};
 
-
-	typedef const char* TokenType;
-
-		TokenIterator(const juce::String::CharPointerType& code, const juce::String::CharPointerType& wholeProgram, int length) :
-			location(code, wholeProgram),
-			p(code),
-			endPointer(code + length)
+		TokenIterator(String::CharPointerType code, String::CharPointerType wholeProgram, int size) :
+			Cursor(code, wholeProgram, size)
 		{
 			try
 			{
@@ -271,98 +276,7 @@ struct ParserHelpers
 			}
 		}
 
-		TokenIterator(const juce::String& c) :
-			location(c.getCharPointer(), c.getCharPointer()),
-			p(c.getCharPointer()),
-			endPointer(c.getCharPointer() + c.length())
-		{
-			skip();
-		}
-
-        virtual ~TokenIterator() {};
-        
-		void seek(TokenIterator& other)
-		{
-			if (other.location.program != location.program)
-				location.throwError("Can't skip different locations");
-
-			if (location.location == other.location.location)
-				return;
-
-			hise::UriErrorLogger::SimpleProfiler seekTimer("token replay");
-			while (location.location != other.location.location && !isEOF())
-				skip();
-		}
-
-		bool seekAndReturnTrue(TokenIterator* parentToSeek)
-		{
-			if (parentToSeek == this)
-				return true;
-
-			if (parentToSeek != nullptr)
-				parentToSeek->seek(*this);
-
-			return true;
-		}
-
-		void skip()
-		{
-			skipWhitespaceAndComments();
-			location.location = p;
-			currentType = matchNextToken();
-		}
-
-		void match(TokenType expected)
-		{
-			if (currentType != expected)
-				location.throwError("Found " + getTokenName(currentType) + " when expecting " + getTokenName(expected));
-
-			skip();
-		}
-
-		void skipWithoutWhitespace()
-		{
-			location.location = p;
-			currentType = matchNextToken();
-		}
-
-		bool isEOF() const { return currentType == JitTokens::eof; }
-
-		std::pair<CodeLocation, TokenType> matchAndReturnLocationAndToken(TokenType expected)
-		{
-			return { matchAndReturnLocation(expected), expected };
-		}
-
-		CodeLocation matchAndReturnLocation(TokenType expected)
-		{
-			auto prev = location;
-			match(expected);
-			return prev;
-		}
-
-		bool matchesWithoutSkip(TokenType expected) const { return currentType == expected; }
-
-		bool matchIf(TokenType expected) { if (currentType == expected) { skip(); return true; } return false; }
-		bool matchesAny(TokenType t1, TokenType t2) const { return currentType == t1 || currentType == t2; }
-		bool matchesAny(TokenType t1, TokenType t2, TokenType t3) const { return matchesAny(t1, t2) || currentType == t3; }
-
-		CodeLocation location;
-		TokenType currentType;
-		var currentValue; // TODO make VariableStorage
-
-		String program;
-
-		String currentString;
-
 		TypeInfo currentTypeInfo;
-
-		int offset = 0;
-
-		String::CharPointerType p;
-
-		String::CharPointerType endPointer;
-		int length = -1;
-
 		TokenType currentAssignmentType;
 
 		AssignSideEffectType currentSideEffect = Nothing;
@@ -380,8 +294,6 @@ struct ParserHelpers
 				currentSideEffect = Nothing;
 		}
 
-		static bool isIdentifierStart(const juce_wchar c) noexcept { return CharacterFunctions::isLetter(c) || c == '_'; }
-		static bool isIdentifierBody(const juce_wchar c) noexcept { return CharacterFunctions::isLetterOrDigit(c) || c == '_'; }
 
 		StringArray parsePreprocessorParameterList()
 		{
@@ -442,16 +354,6 @@ struct ParserHelpers
 			return s;
 		}
 
-		void throwTokenMismatch(const char* expected)
-		{
-			String s;
-
-			s << "Parsing error: Expected: " << expected;
-			s << "Actual: " << currentType;
-
-			location.throwError(s);
-		}
-
 		bool matchIfAssignmentType()
 		{
 			TokenType assignType;
@@ -468,106 +370,6 @@ struct ParserHelpers
 			currentAssignmentType = assignType;
 
 			return assignType != JitTokens::void_;
-		}
-
-		TokenType matchNextToken()
-		{
-			if (length > 0 && p > endPointer) return JitTokens::eof;
-
-			if (isIdentifierStart(*p))
-			{
-				String::CharPointerType end(p);
-				while (isIdentifierBody(*++end)) {}
-
-				const size_t len = (size_t)(end - p);
-#define HNODE_JIT_COMPARE_KEYWORD(name, str) if (len == sizeof (str) - 1 && matchToken (JitTokens::name, len)) return JitTokens::name;
-				HNODE_JIT_KEYWORDS(HNODE_JIT_COMPARE_KEYWORD)
-
-					currentValue = String(p, end); p = end;
-				currentString = String(p, end);
-				return JitTokens::identifier;
-			}
-
-			if (p.isDigit())
-			{
-				if (parseHexLiteral() || parseFloatLiteral() || parseOctalLiteral() || parseDecimalLiteral())
-					return JitTokens::literal;
-
-				location.throwError("Syntax error in numeric constant");
-			}
-
-			if (parseStringLiteral(*p) || (*p == '.' && parseFloatLiteral()))
-				return JitTokens::literal;
-
-#define HNODE_JIT_COMPARE_OPERATOR(name, str) if (matchToken (JitTokens::name, sizeof (str) - 1)) return JitTokens::name;
-			HNODE_JIT_OPERATORS(HNODE_JIT_COMPARE_OPERATOR)
-
-				if (!p.isEmpty())
-					location.throwError("Unexpected character '" + String::charToString(*p) + "' in source");
-
-			return JitTokens::eof;
-		}
-
-		bool matchToken(TokenType name, const size_t len) noexcept
-		{
-			if (p.compareUpTo(CharPointer_ASCII(name), (int)len) != 0) return false;
-			p += (int)len;  return true;
-		}
-
-		void throwIf(TokenType name)
-		{
-			if (currentType == name)
-				throwTokenMismatch(name);
-		}
-
-		
-
-		void skipWhitespaceAndComments()
-		{
-			for (;;)
-			{
-				p = p.findEndOfWhitespace();
-
-				if (*p == '/')
-				{
-					lastComment = "";
-
-					const juce_wchar c2 = p[1];
-
-					if (c2 == '/') 
-					{ 
-						auto start = p;
-						p = CharacterFunctions::find(p, (juce_wchar) '\n'); 
-						lastComment = String(start, p);
-
-						continue;
-					}
-
-					if (c2 == '*')
-					{
-						auto start = p;
-						location.location = p;
-						p = CharacterFunctions::find(p + 2, CharPointer_ASCII("*/"));
-						if (p.isEmpty()) location.throwError("Unterminated '/*' comment");
-
-						lastComment = String(start, p);
-
-						p += 2; continue;
-					}
-				}
-
-				break;
-			}
-		}
-
-		bool parseStringLiteral(juce_wchar quoteType)
-		{
-			if (quoteType != '"' && quoteType != '\'')
-				return false;
-
-			Result r(JSON::parseQuotedString(p, currentValue));
-			if (r.failed()) location.throwError(r.getErrorMessage());
-			return true;
 		}
 
 		Identifier parseOperatorId()
@@ -611,25 +413,6 @@ struct ParserHelpers
 			return i;
 		}
 
-		bool parseHexLiteral()
-		{
-			if (*p != '0' || (p[1] != 'x' && p[1] != 'X')) return false;
-
-			String::CharPointerType t(++p);
-			int64 v = CharacterFunctions::getHexDigitValue(*++t);
-			if (v < 0) return false;
-
-			for (;;)
-			{
-				const int digit = CharacterFunctions::getHexDigitValue(*++t);
-				if (digit < 0) break;
-				v = v * 16 + digit;
-			}
-
-			currentValue = v; p = t;
-			currentString = String(v);
-			return true;
-		}
 
 		TemplateParameter::VariadicType parseVariadicDots()
 		{
@@ -687,84 +470,7 @@ struct ParserHelpers
 			}
 		}
 
-		bool parseFloatLiteral()
-		{
-			int numDigits = 0;
-			String::CharPointerType t(p);
-			while (t.isDigit()) { ++t; ++numDigits; }
-
-			const bool hasPoint = (*t == '.');
-
-			if (hasPoint)
-				while ((++t).isDigit())  ++numDigits;
-
-			if (numDigits == 0)
-				return false;
-
-			juce_wchar c = *t;
-			const bool hasExponent = (c == 'e' || c == 'E');
-
-			if (hasExponent)
-			{
-				c = *++t;
-				if (c == '+' || c == '-')  ++t;
-				if (!t.isDigit()) return false;
-				while ((++t).isDigit()) {}
-			}
-
-			if (!(hasExponent || hasPoint)) return false;
-
-			// Keep the spelling verbatim. String(number) is display text, not a source literal.
-			const bool single = *t == 'f';
-			if (single)
-				++t;
-
-			currentString = String(p, t);
-			currentValue = VariableStorage(single ? Types::ID::Float : Types::ID::Double, currentString).toDouble();
-
-			p = t;
-			return true;
-		}
-
-		bool parseOctalLiteral()
-		{
-			String::CharPointerType t(p);
-			int64 v = *t - '0';
-			if (v != 0) return false;  // first digit of octal must be 0
-
-			for (;;)
-			{
-				const int digit = (int)(*++t - '0');
-				if (isPositiveAndBelow(digit, 8))        v = v * 8 + digit;
-				else if (isPositiveAndBelow(digit, 10))  location.throwError("Decimal digit in octal constant");
-				else break;
-			}
-
-			currentValue = v;  p = t;
-			currentString = String(v);
-			return true;
-		}
-
-		String lastComment;
-
-		bool parseDecimalLiteral()
-		{
-			int64 v = 0;
-
-			for (;; ++p)
-			{
-				const int digit = (int)(*p - '0');
-				if (isPositiveAndBelow(digit, 10))  v = v * 10 + digit;
-				else break;
-			}
-
-			currentValue = v;
-			currentString = juce::String(v);
-			return true;
-		}
 	};
-
-
 };
 
 } // end namespace jit

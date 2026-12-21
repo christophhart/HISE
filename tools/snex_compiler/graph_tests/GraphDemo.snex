@@ -1,0 +1,27 @@
+#include <math>
+
+#graph
+#if HI_QUALITY
+// A oversampled chain
+graph signal = oversample<4>:(math.tanh -> math.clear);
+
+/* Syntax sketches, not yet parsed:
+using chain = control::xfader[mode:linear, outputs:2] -> core::gain[id:myGain];
+
+graph multi = frame[channels:2](chain | chain);
+
+connections xfade = xf -> ( _ | myGain.Gain );
+
+*/
+#else
+graph signal = math.tanh;
+#endif
+
+node GraphDemo
+{
+    graph: signal,
+    metadata: { fixChannels: 2 }
+};
+#endgraph
+
+

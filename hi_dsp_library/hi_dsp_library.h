@@ -72,6 +72,20 @@ END_JUCE_MODULE_DECLARATION
 #define HI_EXPORT_AS_PROJECT_DLL 0
 #endif
 
+/** Config: HISE_INCLUDE_SCRIPTNODE_METADATA
+    Include structural node metadata for authoring tools.
+*/
+#ifndef HISE_INCLUDE_SCRIPTNODE_METADATA
+#define HISE_INCLUDE_SCRIPTNODE_METADATA (USE_BACKEND && !HI_EXPORT_AS_PROJECT_DLL)
+#endif
+
+/** Config: HISE_INCLUDE_GRAPH_PREPROCESSOR
+    Enable graph source expansion. Requires structural metadata, not SNEX or editor tools.
+*/
+#ifndef HISE_INCLUDE_GRAPH_PREPROCESSOR
+#define HISE_INCLUDE_GRAPH_PREPROCESSOR HISE_INCLUDE_SCRIPTNODE_METADATA
+#endif
+
 /** Config: HISE_INCLUDE_SCRIPTNODE_DATABASE
 
 Set this to 1 to include the big base 64 database dump.
@@ -259,6 +273,13 @@ Set this to 1 if you want to embed the libraries created with this module into y
 #include "node_api/helpers/NativeNodeFunctionMap.h"
 #include "node_api/helpers/NativeBuiltinWrappers.h"
 #include "node_api/helpers/NativeBuiltinFunctionMap.h"
+
+#if HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR
+#include "node_docs/Helpers.h"
+#endif
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+#include "dsl/dsl_Compiler.h"
+#endif
 
 // Include these files in the header because the external functions won't get linked when in another object file...
 #if HI_EXPORT_DSP_LIBRARY

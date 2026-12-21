@@ -111,7 +111,7 @@ struct MultiBackendFactory::SnobCreator
 #if HISE_INCLUDE_SNOB
 		File f(cd.getUri());
 
-		if (f.getFileExtension() == ".snex" || f.getFileExtension() == ".h")
+		if (f.hasFileExtension("snex;snexpanded;h"))
 			return new snex::snob::CallableObject(cd);
 
 		if (f.getFileExtension() == ".snob")

@@ -107,6 +107,14 @@
 #include "dsp_nodes/ConvolutionNode.cpp"
 #include "dsp_nodes/DynamicsNode.cpp"
 
+#if HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR
+#include "node_docs/Helpers.cpp"
+#include "node_docs/CatalogueJSON.cpp"
+#endif
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+#include "dsl/dsl.cpp"
+#endif
+
 #if HISE_INCLUDE_SCRIPTNODE_DATABASE
 #include "dsp_library/ScriptnodeDataBase.cpp"
 #endif

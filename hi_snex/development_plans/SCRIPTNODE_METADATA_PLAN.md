@@ -1,6 +1,10 @@
 # Scriptnode metadata implementation plan
 
-Status: planned. First milestone: one native node (`fx.reverb`) documented end to end in SNEX autocomplete.
+Status: structural pilot in `hi_dsp_library/node_docs/` implemented for the parser handoff. Full extraction,
+documentation and migration remain pending. Owns milestones A and C of the [SNEX roadmap](SNEX_META_PLAN.md).
+First handover:
+a small structural catalogue for the [graph DSL prototype](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md).
+The first documentation milestone remains `fx.reverb` end to end in SNEX autocomplete.
 All paths are relative to the repository root. Proposed APIs below are illustrative C++17, not existing symbols.
 
 ## Goal and scope
@@ -27,6 +31,10 @@ DSP type + factory binding + reviewed annotations
         |-- website: structured reference fields
         `-- cppgen: qualified property lookup alongside legacy ValueTrees
 ```
+
+The graph DSL in `hi_dsp_library` consumes the structural records directly. It does not import SNEX docs,
+parse the website export or own a second builtin catalogue. Keep configuration signatures and connection facts
+usable without authored prose or `HISE_INCLUDE_SNEX_API_DOCS`.
 
 Put the model, schema, builder and builtin definitions in `hi_dsp_library/node_docs/`. `hi_snex` already includes
 `hi_dsp_library`; do not introduce a reverse dependency. Put the SNEX adapter in `hi_snex/snex_docs/` and keep
@@ -79,6 +87,113 @@ silently fix the DSP or publish an unverified claim. Missing text falls back to 
 **Exit:** serialize and reload `fx.reverb` without HISE. Reject duplicate paths, duplicate parameter IDs, unknown
 annotations and invalid callback IDs. Two builders based on the same prototype must not mutate each other.
 
+## Phase 1a - Configuration signatures and DSL handover (milestone A)
+
+Implement this alongside the subset of phase 2 needed for the pilot below. Do not wait for bulk registration,
+autocomplete, the website importer or legacy database replacement. Keep version 1 provisional through the DSL
+prototype. Review the model against real expansions before bulk authoring in milestone C.
+
+### Shared structural records
+
+- Give each configurable leaf or wrapper one owned `ConfigurationSignature`. Its ordered `ConfigurationArgument`
+  list is the public interface for positional and named syntax, completion and validation. Each argument has a
+  unique ID, kind (integer, number, enum or type), permitted values or symbols, required/default policy and help.
+  Exclude injected voice arguments. Preserve type defaults as types. All values are statically known
+  at specialization; a setter does not create an automatable parameter or a graph property.
+- Store the emitted qualified type and ordered `ArgumentBinding` entries per target, referencing public IDs.
+  Share identical bindings where possible. C++ and SNEX may implement the same key differently or lack a
+  binding. Never expose target layout through public argument order. Check voice and mode facts for consistency.
+
+| `ConfigurationLayer` | Binding payload and timing |
+|---|---|
+| `TemplateParameter` | Target template index, counting injected child slots. |
+| `Constructor` | Setter after instance construction, before wiring and public parameter defaults. |
+| `BeforePrepare` | Setter immediately before each forwarded `prepare` on the configured instance. |
+| `BeforeSetExternalData` | Setter immediately before each forwarded `setExternalData` on that instance. |
+
+- A setter binding names the method and requires a verified access path and lifecycle hook. Within a phase,
+  binding array order determines call order, never source key order. Allow a typed public-to-target value map
+  (e.g. `Soft` to the target enum `Mode::Soft`); use identity where compatible. No arbitrary code snippets.
+- Distinguish explicit expansion defaults from omitted native defaults. Omission emits no setter or trailing
+  template argument. Never guess a skipped interior template argument. Reject conflicting target positions,
+  missing value translations, invalid layer payloads and unsupported bindings rather than dropping arguments.
+- Add standalone wrapper records keyed by qualified ID, e.g. `wrap.oversample`, using the same signatures.
+  Do not invent graph factory registrations for them. A unary wrapper has exactly one `child` slot, supplied
+  by the wrapped expression, not a user argument. Record child access and exposed parameter behavior where
+  required for addressing and wiring. Unknown access is not equivalent to transparent access.
+- Represent a container's fixed prefix (including parameter policy) and ordered variadic child tail separately
+  from a unary wrapper. Keep operator spelling and precedence in the DSL, not in the catalogue.
+- Validate duplicate IDs, invalid child layouts, incompatible defaults and symbols, and inconsistent binding
+  claims at the catalogue boundary. Preserve signature order across deterministic serialization and reload.
+  Include standalone wrappers in the versioned schema. Test missing target bindings and distinct target forms.
+
+Example: `wrap.oversample` exposes only `factor: integer`. Its C++ binding places `factor` at index 0 and
+injects the child at index 1 in `wrap::oversample<4, T>`. `math.mul` takes no public voice argument.
+The network generator owns voice template injection, including whether the target requires a slot at all.
+Neither the reader nor the validator reconstructs that slot. Keep polyphonic legality separate from voice
+count and template layout. Verify actual declarations per target; this is not proof of SNEX execution.
+
+**Pilot boundary:** support template emission and one synthetic `BeforePrepare` fixture (`test.colour` in the
+DSL plan). Round-trip its public enum, mapping and ordered bindings. Reserve the other layers; the DSL must
+reject any layer it cannot emit. A configured alias reuses this signature, not a mutable instance or a new
+catalogue entry.
+
+**Future context metadata:** distinguish time-domain audio, complex spectra and magnitude/phase spectra.
+Channel counts alone cannot describe a wrapper's child domain. Record required context callbacks such as
+`setFFTInfo` and verify their forwarding through nested containers before accepting spectral compositions.
+No FFT registrations, domain inference or offline scheduling are required for the pilot.
+
+### Next iteration - Graph properties and XML bindings
+
+`scriptnode::dsl::NetworkWriter` and `NetworkReader` currently translate `fixChannels` and oversampling
+factory paths in the prototype. Move these mappings to shared bidirectional catalogue bindings after the
+syntax stabilizes. XML serializes the instantiated network ValueTree; the DSL emitter consumes only AST.
+
+Coordinate with the [graph DSL plan](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md). Extend
+`ConfigurationArgument` with string and boolean kinds. Parse quoted enum values against exact catalogue
+choices. Preserve the difference between type tokens, symbols, quoted strings, booleans and numeric values
+before projecting into `ValidatedJSON`. Positional DSP arguments must not shift when adding named properties.
+
+- Add an optional network binding alongside C++ and SNEX, not a lifecycle layer. Map public IDs to exact
+  XML identifiers and storage: node attribute, nested `Properties/Property` by `ID` and `Value`, parameter
+  value or structural configuration. Validate both directions, including defaults and applicability. Use
+  `TemplateNodeFactory::Builder::setProperty` and `setNodeProperty` as serialization references only.
+- Share instance presentation descriptors: `colour` -> `NodeColour`, `vertical` -> `IsVertical`, `folded`
+  -> `Folded`, `showParameters` -> `ShowParameters`. Leading comment text maps to `Comment`. `IsVertical`
+  is a container NodeProperty defaulting to true. Do not treat all UI values as direct attributes. Exclude
+  `Frozen` from presentation: dynamic expressions use it for `compileToSnob`. Preserve or explicitly flag
+  unsupported compilation state; never strip it as decoration.
+- Pilot `math.expr(code:"Math.abs(input) * 2.0")` as `Code` and `control.xfader(mode:"Linear", outputs:2)`
+  as `Mode` plus a structural output count. Validate available choices including `"Cosine Half"`. Verify
+  output limits, order, empty groups and target parameter eligibility. XML support does not imply SNEX
+  support. C++ expression lowering needs a generated expression class, not raw string template substitution.
+- Test unknown keys, invalid enum spelling, preserved escapes, alias instances with distinct presentation,
+  default omission and unchanged DSP bindings. Keep the network projection usable without backend factories.
+
+### Pilot coverage
+
+| Entry | Structural question |
+|---|---|
+| `fx.reverb` | Ordinary native node, parameter metadata and polyphony restrictions |
+| `math.add`, `math.mul`, `math.clear`, `math.tanh` | No public voice slot; verify generator-side voice requirements |
+| `core.peak` | Modulation output, scaling and wrapper requirement |
+| `core.gain` | Multiple target parameters, ranges and declared indices |
+| `control.input_toggle` | Control path and unscaled inputs |
+| `wrap.fix`, `wrap.oversample`, `wrap.frame_x` | `channelCount`, `factor`, child-only form and access paths |
+| `container.chain` | Parameter prefix and variadic child order |
+
+Use the same owned records and builder as production. Add split and multi signatures when testing their
+expansion; do not infer working DSP from a type declaration. Expose read-only qualified lookup to the DSL.
+The DSL projects a per-use `ValidatedJSON` argument scheme from these records, distinct from the versioned
+catalogue validation scheme. Do not share mutable evaluation state between consumers.
+
+**Handover A -> B:** round-trip the pilot, resolve both positional and named arguments for a wrapped chain,
+and trace one detector-to-parameter connection using recorded facts. No node-specific branches in the
+translator, live graph, SNEX compiler or documentation build required. Record unsupported bindings explicitly.
+
+**Return B -> C:** incorporate missing fields exposed by the DSL fixtures, rerun catalogue round trips and
+verify the `fx.reverb` autocomplete milestone before bulk migration. Continue the remaining phases below.
+
 ## Phase 2 - Implement extraction and validation rules
 
 ### Record fields and owners
@@ -88,7 +203,8 @@ annotations and invalid callback IDs. Two builders based on the same prototype m
 | `factoryPath: string` | Public registration, not the C++ type spelling. Never key by bare ID. |
 | `consumers: set` | Supported graph, compiled network and SNEX uses for the build. No planned status. |
 | `role: enum` | Authored browsing role: processor, control source, container, utility or analysis. Never dispatch on it. |
-| `bindings` | Graph voice policy, fixed channel count, SNEX voice form and supported mono/stereo/dynamic signatures. |
+| `configuration` | Ordered public arguments, allowed values and default policy from phase 1a. |
+| `bindings` | Per-target configuration layers, graph voice policy, fixed channels and SNEX voice/channel forms. |
 | `outsideSignalPath`, `isControlNode` | Infer independently from helper bases and graph binding. |
 | `processesHiseEvents` | Routing contract from actual flag or binding; not inferred from polyphony alone. |
 | `hasTail`, `suspendedOnSilence` | Optional declared traits. Missing information is not false. |
@@ -97,7 +213,7 @@ annotations and invalid callback IDs. Two builders based on the same prototype m
 | `externalData[]` | Table, SliderPack, AudioFile, FilterCoefficients and DisplayBuffer slot counts or dynamic sizing. |
 | `outputs[]` | Modulation, cable or switch outputs; names, scaling and fixed or dynamic count. |
 | `callbacks` | Shared prototype ID plus effective implementation, lifecycle requirements and node-specific help. |
-| `codegen` | Template, routing, runtime target and exporter requirements listed in phase 6. |
+| `codegen` | Routing, modulation wrapping, runtime target and exporter requirements listed in phase 6. |
 | `description`, `tags`, `seeAlso`, `warnings`, `examples` | Reviewed text and links. Keep short help usable without Markdown rendering. |
 | `variantGroup`, `parameterGroups` | Optional presentation only. Never change binding order. |
 

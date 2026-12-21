@@ -265,6 +265,7 @@ will break compatibility with older projects / presets because the tempo indexes
 #endif
 
 #include "hi_dev/UriLocation.h"
+#include "hi_dev/TokenIterator.h"
 
 #if HISE_NO_GUI_TOOLS && HISE_INCLUDE_DIAGNOSTIC_TOOLS
 #include "hi_markdown/MarkdownLink.h"

@@ -56,6 +56,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		Launch,
 		Debug,
 		Lsp,
+		ExpandGraph,
 		numActions
 	};
 
@@ -197,6 +198,9 @@ private:
 	int performScenarios(std::unique_ptr<CommandLineSession> compiler);
 	int processInstance(CommandLineSession* compiler, StockJavascriptRuntimeCallable* jsEngine);
 	int validate();
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
+	int expandGraph();
+#endif
 	int validateInternal(const File& f);
 	int create();
 

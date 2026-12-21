@@ -1,0 +1,89 @@
+# SNEX and scriptnode roadmap
+
+Status: M0 implementation, structural pilot and M1 CLI/preprocessor scaffolding in place. Next: maintainer
+implements the initial graph parser in milestone B. Track cross-project handovers here and implementation
+tasks in the linked plans. Paths are relative to this document.
+
+## Main goal
+
+Make visual scriptnode networks and handwritten SNEX equally usable source material for standalone SNOB
+processors. Share type knowledge, processing semantics and deployment infrastructure. Keep ordinary SNEX
+and C++ DLL export usable independently. The graph DSL is an optional authoring convenience, not a required
+intermediate language, runtime or artifact format.
+
+```text
+M0. Shared token iterator
+   |
+   v
+A. Metadata foundation
+   |
+   v
+B. Graph DSL prototype
+   |
+   +--> Feedback into metadata model
+   +--> X. Editable Graph DSL <-> scriptnode XML (independent follow-up)
+   |
+   v
+C. Metadata consolidation
+   |
+   v
+D. SNEX language and library hardening
+   |
+   +--> Execute DSL-generated graphs
+   |
+   v
+E. Scriptnode XML to SNOB
+   |
+   v
+F. Evaluate DSL as generator target
+```
+
+## Milestones and handovers
+
+- [x] **M0 - Shared token iterator.** [Graph DSL plan, M0](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md#m0---extract-the-shared-token-iterator).
+  Extract reusable lexical infrastructure into `hi_tools`, preserve the SNEX adapter and verify a second
+  vocabulary with lazy diagnostic locations. Independent of A; required before B's parser work.
+  Debug playground passes without CDB. CDB stops on the templated method overload stress case at
+  `snex_jit_TemplateParameter.cpp:364`; pre-refactor status of that assertion is unconfirmed.
+- [ ] **A - Metadata foundation.** [Metadata plan, phases 1 and 1a plus selected phase 2 rules](SCRIPTNODE_METADATA_PLAN.md).
+  Hand over a small, validated, reloadable catalogue with ordered configuration signatures, wrappers and enough
+  connection facts for the pilot. No live graph, compiler or bulk migration required.
+- [x] **M1 - Parser handoff.** [Debug entry point](../../tools/snex_compiler/README.md#graph-compiler-handoff-development).
+  `expand` / `expand-graph` resolves conditionals and invokes `scriptnode::dsl::Compiler`.
+- [ ] **B - Graph DSL prototype.** [Graph DSL plan](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md).
+  The minimal prototype parses an authored AST, validates against the catalogue and writes a scriptnode
+  ValueTree. This tree is the instantiated network, shared with the visual editor and downstream exporter.
+  Revisit syntax before scaling up the test suite. Return missing structural facts to A. Do not generate
+  template arguments such as `NV` in the DSL. Active blocks still lack executable SNEX output.
+- [ ] **X - Editable network conversion.** [Graph DSL plan, X](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md#x---bidirectional-network-conversion-follow-up-not-a-parser-prerequisite).
+  NetworkReader -> AST -> Emitter already reconstructs DSL for the minimal in-memory example. Extend
+  to real XML files and verify normalized network equivalence, not source equality. Preserve wiring,
+  comments and presentation. Exact source reconstruction is separate. This does not block C-F or require
+  working SNEX bindings for XML-only nodes.
+- [ ] **C - Metadata consolidation.** [Metadata plan, remaining phases](SCRIPTNODE_METADATA_PLAN.md).
+  Incorporate prototype feedback, stabilize the schema and prove `fx.reverb` autocomplete before bulk
+  coverage. Registration, website and legacy reader migration can continue alongside D. Their own release
+  gates still apply; completing all catalogue work is not a prerequisite for the first network export.
+- [ ] **D - SNEX language and library hardening.** [Network plan, phases 1-3](SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md).
+  Respect the [portable MIR artifact retirement prerequisite](SNOB_PROJECT_NODE_INTEGRATION_PLAN.md).
+  Verify inheritance, effective callbacks and persistent parameter bindings. Execute handwritten equivalents
+  of B's fixtures and verify source-free SNOB reload before implementing the shared SNEX generator.
+- [ ] **E - Scriptnode XML to SNOB.** [Network plan, phases 4-5](SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md).
+  Generate raw wrapped SNEX through `ValueTreeBuilder`. Compare supported XML, DSL and handwritten inputs
+  against the same DSP reference. Unsupported graphs must fail explicitly. Preserve C++ DLL export.
+- [ ] **F - Evaluate DSL as generator target.** Compare generated readability, diagnostics, semantic parity
+  and maintenance cost against E's direct template output. Record an explicit adopt or retain decision.
+  Retaining raw templates and keeping the DSL exclusively for authors is a successful outcome.
+
+## End-to-end acceptance
+
+```text
+Graph DSL -> AST -> NetworkWriter --+
+Network XML ------------------------+-> ValueTree -> ValueTreeBuilder -> wrapped SNEX --+
+Handwritten SNEX -----------------------------------------------------------------------+-> SNEX compiler -> SNOB
+```
+
+For equivalent supported graphs, compare the public interface, sample output, automation timing, events,
+state and reset behavior. Reload without original sources, XML, a project DLL or a live `DspNetwork`.
+Host-provided external assets still use declared slots. Registration and successful translation alone do
+not establish DSP parity.

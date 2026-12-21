@@ -151,8 +151,8 @@ int CommandLineRunner::exportProject()
 	{
 		options[Options::InputFile] = uri;
 		const auto file = getFile(uri);
-		if (!file.hasFileExtension("snex;h"))
-			throw UriError::fail("Expected .snex or .h input: " + uri);
+		if (!file.hasFileExtension("snex;snexpanded;h"))
+			throw UriError::fail("Expected .snex, .snexpanded or .h input: " + uri);
 		const auto source = input::readFile(file);
 		if (!source.first || source.second.trim().isEmpty())
 			throw UriError::fail("Missing or empty SNEX input: " + uri);

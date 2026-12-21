@@ -179,6 +179,9 @@ using String = juce::String;
 #include "unit_test/snex_jit_SnexComplexTests.cpp"
 
 #include "unit_test/snex_jit_DiagnosticsParserTest.cpp"
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+#include "unit_test/snex_GraphFoundationTests.cpp"
+#endif
 #endif
 #include "api/SnexApi.cpp"
 
@@ -230,6 +233,9 @@ SnexUnitTestRunner::SnexUnitTestRunner(const StringArray& optimizations)
 
 	allTests.add(new CppExporterTest());
 	allTests.add(new DiagnosticsParserTest());
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	allTests.add(new jit::GraphFoundationTests());
+#endif
 	allTests.add(new IndexUnitTests());
 	allTests.add(new SnexFileUnitTests());
 	allTests.add(new SnexBasicTests());
