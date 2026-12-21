@@ -44,6 +44,7 @@ Substitute one of these files in `graph_tests/` in the command above to inspect 
 - `Feedback.snex`: frame processing and a routing send connected to a receive.
 - `ScopedFeedback.snex`: two delay lines, cross-instance feedback, matched gain and a numeric midpoint.
 - `ExternalSlots.snex`: local control IDs, public table indices and shared filter data.
+- `ParameterRecords.snex`: inherited target ranges, scalar overrides, matched fan-out and descending ranges.
 
 Reprocess the reconstructed DSL between `#graph` and `#endgraph` to compare XML and canonical text.
 See the [DSL plan](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md) for prototype limits.

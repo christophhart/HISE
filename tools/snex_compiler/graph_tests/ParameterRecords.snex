@@ -1,0 +1,17 @@
+#graph
+.cutoff { Frequency[Range:120 .. 1000 .. 12000, Unit:hz]; };
+using Filter = filters.svf[.cutoff, Frequency:440];
+@left { Frequency[Interval:0.5, DefaultValue:800]; };
+
+network ParameterRecords
+{
+    Graph:(Filter[@left, Frequency:500] | Filter[@right, Frequency[Interval:0.5, DefaultValue:800]])
+        -> core.gain[@level, Gain[Range:0 .. -18, Interval:0.1, DefaultValue:-6]];
+    Parameters:
+    {
+        Cutoff <=> (@left.Frequency, @right.Frequency);
+        Level <=> @level.Gain;
+        Reverse[Range:1 .. 0.25 .. 0, Value:0.5];
+    };
+};
+#endgraph

@@ -49,8 +49,41 @@ private:
 		throw TokenLocation::Error{ offset, message };
 	}
 
+	void resolveParameters(Node& node) const
+	{
+		const auto* record = catalogue.find(node.path);
+		for (const auto& p : node.properties)
+			if (!p.fields.empty() && (!record || !record->findParameter(p.key)))
+				fail(p.offset, "Unknown parameter " + node.path + "." + p.key);
+		if (!record) return;
+		for (const auto& parameter : record->parameters)
+		{
+			const auto& info = parameter.info;
+			auto& row = node.parameters.emplace_back();
+			row.name = info.getId();
+			row.range = info.toRange();
+			row.unscaled = parameter.unscaled;
+			row.defaultValue = row.value = info.defaultValue;
+			if (const auto* p = GraphAST::find(node.properties, row.name))
+			{
+				row.offset = p->offset;
+				if (p->fields.empty())
+				{
+					row.hasValue = true;
+					row.value = number(p->value, p->offset);
+				}
+				else
+				{
+					row.properties = p->fields;
+					applyFields(row, true);
+				}
+			}
+		}
+	}
+
 	void index(Node& node)
 	{
+		resolveParameters(node);
 		if (node.internalKey.isNotEmpty()) internal[node.internalKey] = &node;
 		if (node.explicitId)
 		{
@@ -112,7 +145,7 @@ private:
 		else for (auto& stage : outputs.front()) source.outputs.front().push_back(std::move(stage));
 	}
 
-	const docs::Parameter& bindInput(Stage& stage)
+	const Row& bindInput(Stage& stage)
 	{
 		auto name = stage.path;
 		stage.parameter = "Value";
@@ -122,8 +155,7 @@ private:
 			name = name.upToLastOccurrenceOf(".", false, false);
 		}
 		auto& target = resolve(stage.scope, name, stage.offset);
-		const auto* record = catalogue.find(target.path);
-		const auto* param = record ? record->findParameter(stage.parameter) : nullptr;
+		const auto* param = target.parameter(stage.parameter);
 		const auto endpoint = "@" + name + "." + stage.parameter;
 		if (!param) fail(stage.offset, "Unknown parameter " + endpoint);
 		if (!target.automated.addIfNotAlreadyThere(stage.parameter)) fail(stage.offset, "Already connected: " + endpoint);
@@ -157,16 +189,22 @@ private:
 				if (target.unscaled) fail(stage.offset, "Cannot match an unscaled parameter");
 				if (first)
 				{
-					row.range = target.info.toRange();
-					row.defaultValue = target.info.defaultValue;
+					row.range = target.range;
+					row.defaultValue = target.defaultValue;
 					first = false;
 				}
-				else if (!RangeHelpers::equalsWithError(row.range, target.info.toRange(), 0.001))
+				else if (!RangeHelpers::equalsWithError(row.range, target.range, 0.001))
 					fail(stage.offset, "Incompatible target ranges");
-				else if (!defaults && row.defaultValue != target.info.defaultValue)
+				else if (!defaults && row.defaultValue != target.defaultValue)
 					fail(stage.offset, "Specify DefaultValue for different target defaults");
 			}
 		}
+		applyFields(row, false);
+	}
+
+	static void applyFields(Row& row, bool existing)
+	{
+		const auto* defaults = GraphAST::find(row.properties, "DefaultValue");
 		auto& rng = row.range.rng;
 		for (const auto& p : row.properties)
 		{
@@ -184,7 +222,16 @@ private:
 				if (!values || (values->size() != 2 && values->size() != 3)) fail(p.offset, "Expected two or three bounds");
 				rng.start = number(values->getFirst(), p.offset);
 				rng.end = number(values->getLast(), p.offset);
-				if (rng.start >= rng.end) fail(p.offset, "Expected increasing bounds");
+				if (rng.start == rng.end) fail(p.offset, "Expected distinct range bounds");
+				rng.skew = 1.0;
+				if (rng.start > rng.end)
+				{
+					if (GraphAST::find(row.properties, "Inverted"))
+						fail(p.offset, "Descending Range already specifies inversion");
+					std::swap(rng.start, rng.end);
+					row.range.inv = true;
+				}
+				else if (!GraphAST::find(row.properties, "Inverted")) row.range.inv = false;
 				if (values->size() == 3)
 				{
 					const auto mid = number((*values)[1], p.offset);
@@ -200,16 +247,22 @@ private:
 			else if (p.key == "Interval")
 			{
 				rng.interval = number(p.value, p.offset);
-				if (rng.interval <= 0) fail(p.offset, "Interval must be positive");
+				if (rng.interval < 0 || (!existing && rng.interval == 0))
+					fail(p.offset, existing ? "Interval cannot be negative" : "Interval must be positive");
 			}
 			else fail(p.offset, "Unsupported parameter property: " + p.key);
 		}
-		if (!row.matchRange) row.defaultValue = rng.start;
+		row.range.checkIfIdentity();
+		if (!existing && !row.matchRange) row.defaultValue = rng.start;
 		if (defaults) row.defaultValue = number(defaults->value, defaults->offset);
 		const auto* value = GraphAST::find(row.properties, "Value");
+		row.hasValue = value != nullptr;
 		row.value = value ? number(value->value, value->offset) : row.defaultValue;
-		for (auto v : { row.value, row.defaultValue })
-			if (v < rng.start || v > rng.end) fail(row.offset, "Parameter value outside range: " + row.name);
+		// Narrowing a target range need not rewrite its factory default or locked scalar value.
+		if ((!existing || defaults) && (row.defaultValue < rng.start || row.defaultValue > rng.end))
+			fail(row.offset, "Parameter default outside range: " + row.name);
+		if (!existing && (row.value < rng.start || row.value > rng.end))
+			fail(row.offset, "Parameter value outside range: " + row.name);
 	}
 
 	void bindData(const GraphAST& ast, Row& row)

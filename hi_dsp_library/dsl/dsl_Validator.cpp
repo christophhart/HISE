@@ -24,6 +24,9 @@ private:
 		{
 			if (p.kind == GraphAST::Property::Import && !ast.classes.count(p.key.substring(1)))
 				errors.push_back({ p.offset, "Unknown property class: " + p.key });
+			for (const auto& field : p.fields)
+				if (!field.fields.empty() || field.collection || field.kind == GraphAST::Property::Import)
+					errors.push_back({ field.offset, "Expected a scalar parameter field" });
 			if (p.collection)
 				for (const auto& row : *p.collection)
 				{

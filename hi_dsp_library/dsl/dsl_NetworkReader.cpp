@@ -100,22 +100,25 @@ private:
 		if (modulation.getNumChildren()) node.outputs.push_back(targets(modulation));
 		for (auto p : tree.getChildWithName(PropertyIds::Parameters))
 		{
-			const auto name = p[PropertyIds::ID].toString();
+			auto& row = root ? ast.rows.emplace_back() : node.parameters.emplace_back();
+			row.name = p[PropertyIds::ID].toString();
+			row.range = RangeHelpers::getDoubleRange(p);
+			// The runtime reader clamps intervals to 1. Preserve the editable XML value here.
+			row.range.rng.interval = p.getProperty(PropertyIds::StepSize, row.range.rng.interval);
+			row.range.checkIfIdentity();
+			const auto converter = p[PropertyIds::TextToValueConverter].toString();
+			row.unit = NetworkHelpers::converter(converter, true);
+			if (root && converter.isNotEmpty() && converter != "Undefined" && row.unit.isEmpty())
+				errors.push_back({ 0, "Unsupported converter: " + converter });
+			row.defaultValue = p.getProperty(PropertyIds::DefaultValue, row.range.rng.start);
+			row.hasValue = p.hasProperty(PropertyIds::Value);
+			row.value = p.getProperty(PropertyIds::Value, row.defaultValue);
 			if (root)
 			{
-				auto& row = ast.rows.emplace_back();
-				row.name = name;
-				row.range = RangeHelpers::getDoubleRange(p);
-				const auto converter = p[PropertyIds::TextToValueConverter].toString();
-				row.unit = NetworkHelpers::converter(converter, true);
-				if (converter.isNotEmpty() && converter != "Undefined" && row.unit.isEmpty())
-					errors.push_back({ 0, "Unsupported converter: " + converter });
-				row.defaultValue = p.getProperty(PropertyIds::DefaultValue, row.range.rng.start);
-				row.value = p.getProperty(PropertyIds::Value, row.defaultValue);
 				auto cables = p.getChildWithName(PropertyIds::Connections);
 				if (cables.getNumChildren()) row.outputs.push_back(targets(cables));
 			}
-			else if (p.hasProperty(PropertyIds::Value)) node.properties.push_back({ name, p[PropertyIds::Value] });
+			else if ((bool)p[PropertyIds::Automated]) node.automated.add(row.name);
 		}
 		readData(tree, ast, node.id);
 		for (auto child : tree.getChildWithName(PropertyIds::Nodes)) node.children.push_back(readNode(child, ast));

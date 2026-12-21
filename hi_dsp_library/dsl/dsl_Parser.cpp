@@ -120,15 +120,19 @@ private:
 				item.key = identifier();
 				if (item.key == "ID" || item.key == "FactoryPath")
 					location.throwError("Use @id and the node type, not " + item.key);
-				match(T::colon);
-				if (root && item.key == "Graph")
+				if (!matchIf(T::colon))
+				{
+					parseProperties(item.fields, true);
+					if (item.fields.empty()) location.throwError("Expected parameter fields");
+				}
+				else if (root && item.key == "Graph")
 				{
 					if (ast.graph.path.isNotEmpty()) location.throwError("Duplicate Graph property");
 					ast.graph = parseExpression();
 					match(T::semicolon);
 					continue;
 				}
-				if (item.key == "Parameters" || item.key == "Connections" || item.key == "ExternalData")
+				else if (item.key == "Parameters" || item.key == "Connections" || item.key == "ExternalData")
 					parseCollection(item);
 				else if (item.key == "Range")
 				{

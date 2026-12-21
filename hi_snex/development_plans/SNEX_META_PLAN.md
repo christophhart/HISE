@@ -71,6 +71,9 @@ F. Evaluate DSL as generator target
   gates still apply; completing all catalogue work is not a prerequisite for the first network export.
 - [ ] **D - SNEX language and library hardening.** [Network plan, phases 1-3](SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md).
   Respect the [portable MIR artifact retirement prerequisite](SNOB_PROJECT_NODE_INTEGRATION_PLAN.md).
+  Start [offline interpreter probes](SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md#d---offline-interpreter-probes)
+  on handwritten containers. Reuse blink breakpoints to inspect intermediate audio without changing the
+  DSL, editable network or production code. This is a debugging aid, not an export prerequisite.
   Verify inheritance, effective callbacks and persistent parameter bindings. Execute handwritten equivalents
   of B's fixtures and verify source-free SNOB reload before implementing the shared SNEX generator.
 - [ ] **E - Scriptnode XML to SNOB.** [Network plan, phases 4-5](SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md).

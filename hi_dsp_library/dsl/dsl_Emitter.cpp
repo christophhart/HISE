@@ -57,14 +57,13 @@ private:
 		auto number = [](double d) { return JSON::toString(var(d), true, 17); };
 		if (!row.matchRange)
 		{
-			if (r.start != 0 || r.end != 1 || r.skew != 1)
+			if (r.start != 0 || r.end != 1 || r.skew != 1 || row.range.inv)
 			{
-				String range = "Range:" + number(r.start) + " .. ";
+				String range = "Range:" + number(row.range.inv ? r.end : r.start) + " .. ";
 				if (r.skew != 1) range << number(r.convertFrom0to1(0.5)) << " .. ";
-				fields.add(range + number(r.end));
+				fields.add(range + number(row.range.inv ? r.start : r.end));
 			}
 			if (r.interval > 0) fields.add("Interval:" + number(r.interval));
-			if (row.range.inv) fields.add("Inverted:true");
 		}
 		if (row.unit.isNotEmpty()) fields.add("Unit:" + row.unit);
 		if (row.matchRange || row.defaultValue != r.start) fields.add("DefaultValue:" + number(row.defaultValue));
@@ -76,11 +75,23 @@ private:
 	{
 		String value;
 		if (p.key == "ID") return "@" + p.value.toString();
+		if (!p.fields.empty())
+		{
+			StringArray fields;
+			for (const auto& field : p.fields) fields.add(property(field));
+			return p.key + brackets(fields);
+		}
+		if (p.key == "Range" && p.value.isArray())
+		{
+			StringArray bounds;
+			for (const auto& v : *p.value.getArray()) bounds.add(JSON::toString(v, true, 17));
+			return "Range:" + bounds.joinIntoString(" .. ");
+		}
 		if (p.key == "NodeColour")
 			value = "0x" + String::toHexString((int)p.value).toUpperCase().paddedLeft('0', 8);
 		else if (p.kind == GraphAST::Property::Symbol || (p.key == "Mode" && p.value.toString() == "Linear"))
 			value = p.value.toString();
-		else value = JSON::toString(p.value, true);
+		else value = JSON::toString(p.value, true, 17);
 		return p.key + ":" + value;
 	}
 

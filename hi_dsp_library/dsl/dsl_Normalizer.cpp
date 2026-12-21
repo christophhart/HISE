@@ -89,6 +89,35 @@ struct Normalizer : public PassBase
 	}
 
 private:
+	// A scalar and a record address the same parameter. Apply the cascade per field, so
+	// specializing Value does not discard an inherited Range, Unit or DefaultValue.
+	static void merge(Properties& dest, Property p, bool selector = false)
+	{
+		const auto* old = GraphAST::find(dest, p.key);
+		if (!p.fields.empty())
+			for (auto& field : p.fields) field.inlineOverride = p.inlineOverride;
+		if (old && (!old->fields.empty() || !p.fields.empty()))
+		{
+			auto fields = [](const Property& item)
+			{
+				if (!item.fields.empty()) return item.fields;
+				auto value = item;
+				value.key = "Value";
+				return Properties{ value };
+			};
+			auto combined = fields(*old);
+			for (const auto& field : fields(p))
+			{
+				const auto* previous = GraphAST::find(combined, field.key);
+				if (!selector || !previous || !previous->inlineOverride) GraphAST::set(combined, field);
+			}
+			p.fields = std::move(combined);
+			p.value = var();
+		}
+		else if (selector && old && old->inlineOverride) return;
+		GraphAST::set(dest, p);
+	}
+
 	// Merge class imports first, regardless of where they appear among direct assignments.
 	void apply(const Properties& source, Properties& dest, const String& path, bool direct = true,
 	           std::vector<Row>* rows = nullptr)
@@ -121,8 +150,10 @@ private:
 			}
 			if (p.key == argument && factorAssigned) throw TokenLocation::Error{ p.offset, "Duplicate " + argument };
 			factorAssigned |= p.key == argument;
+			if (!p.fields.empty() && path.isEmpty())
+				throw TokenLocation::Error{ p.offset, "Parameter records require a node" };
 			p.inlineOverride = direct;
-			GraphAST::set(dest, p);
+			merge(dest, p);
 		}
 	}
 
@@ -178,7 +209,11 @@ private:
 			{
 				node.innerScope = inner;
 				node.prototypeName = e.path;
-				for (auto& p : node.properties) p.inlineOverride = false;
+				for (auto& p : node.properties)
+				{
+					p.inlineOverride = false;
+					for (auto& field : p.fields) field.inlineOverride = false;
+				}
 			}
 		}
 		else if (e.isContainer())
@@ -252,11 +287,7 @@ private:
 		{
 			Properties props;
 			apply(it->second, props, node.path);
-			for (const auto& p : props)
-			{
-				const auto* existing = GraphAST::find(node.properties, p.key);
-				if (!existing || !existing->inlineOverride) GraphAST::set(node.properties, p);
-			}
+			for (const auto& p : props) merge(node.properties, p, true);
 		}
 		if (node.prototypeName.isNotEmpty() && !GraphAST::find(node.properties, "Name"))
 			node.properties.push_back({ "Name", node.prototypeName, node.offset });

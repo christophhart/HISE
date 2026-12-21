@@ -148,19 +148,19 @@ private:
 			for (const auto& parameter : record->parameters)
 			{
 				const auto& info = parameter.info;
-				const auto* p = GraphAST::find(e.properties, info.getId());
-				if (p && !(p->value.isDouble() || p->value.isInt() || p->value.isInt64()))
-					errors.push_back({ p->offset, "Expected numeric parameter " + p->key });
+				const auto& resolved = *e.parameter(info.getId());
 				ValueTree item(PropertyIds::Parameter);
 				item.setProperty(PropertyIds::ID, info.getId(), nullptr);
-				item.setProperty(PropertyIds::DefaultValue, info.defaultValue, nullptr);
+				item.setProperty(PropertyIds::DefaultValue, resolved.defaultValue, nullptr);
 				if (e.automated.contains(info.getId())) item.setProperty(PropertyIds::Automated, true, nullptr);
-				if (p || !e.automated.contains(info.getId()))
-					item.setProperty(PropertyIds::Value, p ? (double)p->value : (double)info.defaultValue, nullptr);
-				if (info.textConverter != parameter::pod::Undefined)
+				if (resolved.hasValue || !e.automated.contains(info.getId()))
+					item.setProperty(PropertyIds::Value, resolved.value, nullptr);
+				if (resolved.unit.isNotEmpty())
+					item.setProperty(PropertyIds::TextToValueConverter, NetworkHelpers::converter(resolved.unit), nullptr);
+				else if (info.textConverter != parameter::pod::Undefined)
 					item.setProperty(PropertyIds::TextToValueConverter,
 						parameter::pod::getTextValueConverterNames()[(int)info.textConverter], nullptr);
-				RangeHelpers::storeDoubleRange(item, info.toRange(), nullptr);
+				RangeHelpers::storeDoubleRange(item, resolved.range, nullptr);
 				parameters.addChild(item, -1, nullptr);
 			}
 		}

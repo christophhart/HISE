@@ -17,6 +17,7 @@ struct Simplifier : public PassBase
 			mark(row.outputs);
 			if (row.kind == GraphAST::Row::Parameter) simplifyParameter(row);
 		}
+		instances.clear();
 		simplifyNode(ast.graph, true);
 		inlineControls(ast);
 		for (auto& child : ast.graph.children) extractInstances(ast, child);
@@ -34,7 +35,7 @@ private:
 
 	void collect(const GraphAST::Expression& node)
 	{
-		paths[node.id] = node.path;
+		instances[node.id] = &node;
 		mark(node.outputs);
 		for (const auto& child : node.children) collect(child);
 	}
@@ -44,10 +45,12 @@ private:
 		if (row.outputs.empty()) return;
 		for (const auto& stage : row.outputs.front())
 		{
-			auto it = paths.find(stage.path);
-			const auto* record = it == paths.end() ? nullptr : catalogue.find(it->second);
+			auto it = instances.find(stage.path);
+			if (it == instances.end()) return;
+			const auto* record = catalogue.find(it->second->path);
 			const auto* p = record ? record->findParameter(stage.parameter) : nullptr;
-			if (!p || p->unscaled || !(p->info.toRange() == row.range)) return;
+			const auto* target = it->second->parameter(stage.parameter);
+			if (!p || p->unscaled || !target || !(target->range == row.range)) return;
 		}
 		row.matchRange = true;
 	}
@@ -96,6 +99,35 @@ private:
 		ast = std::move(candidate);
 	}
 
+	void simplifyTarget(GraphAST::Expression& node, const GraphAST::Row& row, const docs::Parameter& parameter)
+	{
+		const auto& info = parameter.info;
+		const auto original = info.toRange();
+		const auto& r = row.range.rng;
+		GraphAST::Property prop;
+		prop.key = row.name;
+		if (r.start != original.rng.start || r.end != original.rng.end || r.skew != original.rng.skew
+		    || row.range.inv != original.inv)
+		{
+			Array<var> values;
+			values.add(row.range.inv ? r.end : r.start);
+			if (r.skew != 1) values.add(r.convertFrom0to1(0.5));
+			values.add(row.range.inv ? r.start : r.end);
+			prop.fields.push_back({ "Range", var(values) });
+		}
+		if (r.interval != original.rng.interval) prop.fields.push_back({ "Interval", r.interval });
+		if (row.unit.isNotEmpty() && NetworkHelpers::converter(row.unit)
+		    != parameter::pod::getTextValueConverterNames()[(int)info.textConverter])
+			prop.fields.push_back({ "Unit", row.unit, 0, GraphAST::Property::Symbol });
+		if (row.defaultValue != info.defaultValue) prop.fields.push_back({ "DefaultValue", row.defaultValue });
+		if (row.hasValue && (row.value != row.defaultValue || node.automated.contains(row.name)))
+		{
+			if (prop.fields.empty()) prop.value = row.value;
+			else prop.fields.push_back({ "Value", row.value });
+		}
+		if (!prop.fields.empty() || !prop.value.isVoid()) node.properties.push_back(std::move(prop));
+	}
+
 	void simplifyNode(GraphAST::Expression& node, bool root)
 	{
 		if (!root)
@@ -116,13 +148,15 @@ private:
 			if (p.key == "Name") return node.id == p.value.toString();
 			if (node.path == "control.xfader" && p.key == "NumParameters")
 				return !node.outputs.empty() && (int)p.value == (int)node.outputs.size();
-			if (record)
-				if (const auto* parameter = record->findParameter(p.key))
-					return (double)p.value == (double)parameter->info.defaultValue;
 			return false;
 		};
 		auto& list = node.properties;
 		list.erase(std::remove_if(list.begin(), list.end(), redundant), list.end());
+		for (const auto& row : node.parameters)
+		{
+			if (auto p = record ? record->findParameter(row.name) : nullptr) simplifyTarget(node, row, *p);
+			else errors.push_back({ 0, "Unknown parameter " + node.path + "." + row.name });
+		}
 		for (auto& child : node.children) simplifyNode(child, false);
 	}
 
@@ -141,7 +175,7 @@ private:
 	}
 
 	StringArray referenced;
-	std::map<String, String> paths;
+	std::map<String, const GraphAST::Expression*> instances;
 	IdAllocator ids;
 	const docs::Catalogue& catalogue;
 };

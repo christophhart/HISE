@@ -101,6 +101,35 @@ The following are observations from Windows x64 Debug CLI probes at O3, not clai
   old workbench glue are not the deployment model. Audit remaining users before removing them. Preserve
   `TemplateClassBuilder`, high-level inliners, the builder formats and reusable DSP libraries during cleanup.
 
+## D - Offline interpreter probes
+
+Start alongside phases 1-3 on handwritten SNEX containers, before DSL code generation. Test numerical
+and algorithmic correctness, not realtime performance. Reuse the interpreter debugger and existing CLI
+input runner. No probe nodes, DSL debug syntax, separate trace runtime or changes to XML, MIR or SNOB.
+This work does not gate export.
+
+- [ ] Enable blink-only hits in `snex_interpreter/snex_Engine.cpp`. `setResolvedBreakpoints()` and the
+      runtime hit check currently require `breakOnHit`. Support `blinkOnHit` without suspending, changing
+      stepping state or suppressing repeated hits. Preserve ordinary breaks and combined break/blink behavior.
+      Reuse `UriBreakpoint::Owner::sendUriBreakpointEvent()` in `hi_tools/hi_dev/UriLocation.cpp`.
+      Its `Blink` path requires a registered matching breakpoint. Verify repeated delivery to a CLI listener.
+- [ ] Opt in at interpreter compilation only. At `ContainerNodeBuilder::Helpers::defaultForwardInliner()`
+      and `TemplateClassBuilder::VariadicHelpers::callEachMember()`, identify each expanded child `process`
+      call and arrange a probe immediately after it. Use the already evaluated argument; do not repeat calls
+      or argument side effects. Keep the shared helper's other uses (constructors, parameter fan-out) untouched.
+      Distinguish generated sites even when they share one source location. Start with child index paths and
+      types; retain source locations for display. Later associate paths with network IDs during generation.
+- [ ] Attach the site, call sequence, buffer dimensions and captured values to `UriError` metadata. Copy
+      samples before the next child mutates the buffer. Offline allocation is fine. Reuse the typed inspection
+      behind `Engine::dumpAtDebugLocation()` for state where useful, without requiring an interactive stop.
+      Have the CLI listener collect a simple per-child report; no separate event transport.
+
+First check: run a handwritten serial add (+0.25), multiply (2), clear chain on two silent stereo blocks.
+Expect 0.25, 0.5 and 0 in order on both blocks, no suspension, and identical final audio with probes off.
+Then consider nested paths, actual `prepare` specs, `processFrame`, and parameter writes. Use the existing
+HSC Phase 3 trace evidence in `tools/api generator/scriptnode_enrichment/hsc/phase3/` for selected examples,
+not as a requirement to reproduce the entire live HISE trace system.
+
 ## Phase 1 - Template inheritance
 
 Primary files: `snex_parser/snex_jit_ClassParser.cpp`, `snex_jit/snex_jit_OperationsTemplates.*`,

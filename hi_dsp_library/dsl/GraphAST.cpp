@@ -16,6 +16,7 @@ struct GraphAST
 		Kind kind = Literal;
 		bool inlineOverride = false;
 		std::shared_ptr<std::vector<Row>> collection;
+		std::vector<Property> fields;
 	};
 
 	using Properties = std::vector<Property>;
@@ -46,6 +47,7 @@ struct GraphAST
 		Properties properties;
 		Outputs outputs;
 		String unit;
+		bool hasValue = false, unscaled = false;
 		InvertableParameterRange range;
 		double defaultValue = 0, value = 0;
 	};
@@ -63,6 +65,14 @@ struct GraphAST
 		int scope = 0, innerScope = -1;
 		Outputs outputs;
 		StringArray automated;
+		std::vector<Row> parameters;
+
+		const Row* parameter(const String& name) const
+		{
+			for (const auto& p : parameters)
+				if (p.name == name) return &p;
+			return nullptr;
+		}
 
 		String stem() const { return path.fromLastOccurrenceOf(".", false, false); }
 		bool isContainer() const { return path.startsWith("container."); }

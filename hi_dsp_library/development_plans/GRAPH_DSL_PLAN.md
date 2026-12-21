@@ -123,7 +123,8 @@ declaration := 'using' id '=' expression ';'
               | 'define' '@' id '=' expression ';'
               | ('network' id | '.' id | '@' id) body ';'
 body        := '{' (property ';')* '}'
-property    := '.' id | id ':' value
+property    := '.' id | id ':' value | id '[' field (',' field)* ']'
+field       := id ':' value
 attributes  := '[' item (',' item)* ']'
 item        := '@' id | property
 expression  := split ('|' split)*
@@ -245,7 +246,7 @@ network Example
 
 - Collections are properties, including on eligible fragments. `Parameters` entries declare public
   parameters with optional attributes and wiring. `Range:-100 .. -12 .. 0` uses the middle value at
-  normalized 0.5, not a default. Require finite increasing bounds, strictly interior midpoint, positive
+  normalized 0.5, not a default. Require finite distinct bounds, strictly interior midpoint, positive
   `Interval` and valid defaults. `Range:"Off" .. "Auto" .. "On"` means distinct ordered choices indexed
   from 0, step 1. Do not mix strings and numbers. Preserve literal kinds; support `Unit` via existing text
   converters (`db`, `hz`, `ms`, `tempo`, `pan`, `percent`, `st`; verify Semitones dispatch first). Keep
@@ -281,6 +282,35 @@ network Example
   `Index` = public slot. Support scoped targets and fan-out. Reject unknown types, conflicting owners,
   invalid indices and count mismatches. Reverse group by type and public index. Distinguish embedded,
   unbound and public resources. Compare forwarding and disconnects against `ComplexDataBuilder`.
+
+## B4 - Parameter records and container inventory
+
+Implemented pilot: `Frequency[Range:120 .. 1000 .. 12000, Interval:0.5, Value:440]` customizes an
+existing node parameter, including via `.class` and `@id`. `Gain:-6` is shorthand for `Gain[Value:-6]`.
+Cascade individual fields. Resolve instance ranges and defaults before linking `<=>`, including fan-out.
+Two bounds request a linear range. Omitted interval retains the factory step; `Interval:0` clears it on a
+target. Use `Range:0 .. -18` for descending bounds or `Range:-18 .. 0, Inverted:true`, not both.
+Use sorted bounds and the inversion flag internally, then the existing swapped scriptnode XML bounds.
+Do not change runtime range handling. Test [ParameterRecords](../../tools/snex_compiler/graph_tests/ParameterRecords.snex).
+
+Inventory: `NodeContainer.cpp` registers 28 `container.*` factories. `NodeContainerTypes.h` distinguishes
+three `ParallelNode` types from the serial implementations. Group by authored child relationship:
+
+- Serial sequence: `chain`.
+- Parallel children: `split` (sum), `multi` (channel partition), `branch` (select by Index).
+- Serial context: `modchain`, `midichain`, `no_midi`, `offline`, `soft_bypass`, `sidechain`, `repitch`.
+- Frame: `frame1_block`, `frame2_block`, `framex_block`.
+- Block: `fix8_block`, `fix16_block`, `fix32_block`, `fix64_block`, `fix128_block`, `fix256_block`,
+  `fix_blockx`, `dynamic_blocksize`.
+- Oversampling: `oversample2x`, `oversample4x`, `oversample8x`, `oversample16x`, `oversample`.
+- Special case: `clone` authors one prototype, then replicates it in serial, parallel or copy mode.
+
+Design follow-up, not implemented: choose a branch operator, empty passthrough chain spelling, aliases for
+spaced parameter IDs and co-located nested parameter declarations. Preserve the empty chain in XML;
+`ValueTreeBuilder` supplies `core::empty` at export. Named source outputs should use ordered catalogue
+labels (`CustomNodeProperties::addModOutput`), not input parameter names. Envelope output 1 is Gate even
+though the node can also have a Gate input. Keep template operand insertion separate from prototype reuse.
+Use the HSC examples as topology references, not a requirement for website-level cosmetics in normal DSL.
 
 ## X - Bidirectional network conversion (follow-up, not a parser prerequisite)
 
