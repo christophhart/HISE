@@ -1,0 +1,17 @@
+#graph
+template DryWet<T>
+{
+    ShowParameters:true;
+    Parameters:{ DryWet => @dry_wet_mixer; };
+    Graph:
+        (control.xfader[@dry_wet_mixer, Folded:true] => (@dry_gain.Gain | @wet_gain.Gain)
+            -> core.gain[@dry_gain, Folded:true])[@dry_path]
+        +
+        (T -> core.gain[@wet_gain, Folded:true])[@wet_path];
+};
+
+network dry_wet
+{
+    Graph:DryWet<math.mul[@dummy, Comment:"Add the wet DSP processing here..."]>;
+};
+#endgraph

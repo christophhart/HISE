@@ -953,7 +953,7 @@ void Preprocessor::parseDefinition(TextBlock& b)
 struct GraphMacroVocabulary : public hise::BaseToken
 {
 	static constexpr bool hasRangeOperator = true;
-	inline static constexpr Entry operators[] = { { "@", 1 }, { "..", 2 }, { "=>", 2 }, { "<=>", 3 } };
+	inline static constexpr Entry operators[] = { { "@", 1 }, { "..", 2 }, { "=>", 2 }, { "<=>", 3 }, { "?", 1 } };
 };
 
 struct GraphMacroCursor : public hise::TokenIterator<GraphMacroVocabulary, ParserHelpers::CodeLocation>

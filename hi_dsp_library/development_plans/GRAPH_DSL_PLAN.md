@@ -19,10 +19,12 @@ to byte-stable DSL. Neither a new runtime nor an additional deployment format is
   routing and indexed external data. The [manual fixtures](../../tools/snex_compiler/graph_tests/) exercise
   both reference networks, cross-instance feedback and shared resources. Link after node placement and ID
   allocation. The reverse path emits physical IDs and source-owned cables, not the original prototypes.
-  Follow-ups: choice labels, semitone formatting, nested collection ownership, processing-context validation,
+  Follow-ups: choice labels, semitone formatting, processing-context validation,
   embedded data, broader factory coverage and dynamic bindings. Unsupported features should report a
   diagnostic rather than vanish. The examples below specify the target language, not a claim that the
   prototype can compile them all. Do not freeze the syntax in a comprehensive suite yet.
+- B4 pilot: braced components, nested parameters and connections, `template` arguments and 15 builtin
+  recipe checks. See [B4](#b4---reusable-network-components).
 - X: real XML file conversion, authoring provenance, canonical style and editor round trips. Downstream SNEX
   generation and execution are separate D/E milestones. Do not require a SNEX binding merely to read XML.
 
@@ -112,27 +114,31 @@ network GraphDemo
 
 ## Grammar and identity
 
-Only `using`, `define` and `network` are reserved. No `graph`, `node`, `metadata`, `properties`,
+Only `using`, `define`, `template` and `network` are reserved. No `graph`, `node`, `metadata`, `properties`,
 `parameters`, `connections`, `connection` or `external_data` declaration keywords. Capitalized collection
 keys are contextual properties. Use exact scriptnode names, including `NodeColour`, `IsVertical`, `Folded`,
 `ShowParameters`, `Name`, `CompileChannelAmount` and `AllowCompilation`. Keep real IDs case sensitive.
 
 ```text
 block       := declaration*                         // exactly one network
-declaration := 'using' id '=' expression ';'
-              | 'define' '@' id '=' expression ';'
+binding     := '=' expression | body
+declaration := 'using' id binding ';'
+              | 'define' '@' id binding ';'
+              | 'template' id '<' id (',' id)* '>' binding ';'
               | ('network' id | '.' id | '@' id) body ';'
 body        := '{' (property ';')* '}'
 property    := '.' id | id ':' value | id '[' field (',' field)* ']'
 field       := id ':' value
 attributes  := '[' item (',' item)* ']'
 item        := '@' id | property
-expression  := split ('|' split)*
+expression  := multi ('?' multi)*
+multi       := split ('|' split)*
 split       := chain ('+' chain)*
 chain       := term ('->' term)*
 term        := '(' expression ')' attributes? | path positional? attributes? (':' term)?
 path        := id ('.' id)*
-positional  := '<' literal (',' literal)* '>'
+positional  := '<' argument (',' argument)* '>'
+argument    := literal | expression | cable
 ```
 
 `Graph:` takes an expression. `Parameters:`, `Connections:` and `ExternalData:` take their own braced
@@ -162,7 +168,8 @@ network Saturator
 - `define @id` creates one addressable instance, not a template. A processing node requires exactly one
   placement; references in cables do not place additional copies. Reject unapplied wrappers and abstract
   pipelines as singular instances. Eligible control instances can later be placed automatically.
-- `->` creates a serial chain, `+` splits and sums, `|` partitions channels. Stack prefix wrappers right to
+- In decreasing precedence: `->` chains, `+` splits and sums, `|` partitions channels, `?` selects one
+  branch. `empty` creates a real zero-child passthrough chain, not silence. Stack prefix wrappers right to
   left; `A -> oversample<4>:B -> C` wraps B only. Flatten runs of equal operators, not explicitly named
   subgraphs. `define @dry = core.gain[@gain];` materializes a chain for `dry` containing `gain`. An existing
   anonymous chain can take the outer identity. Preserve single-child containers during ordinary conversion.
@@ -283,7 +290,47 @@ network Example
   invalid indices and count mismatches. Reverse group by type and public index. Distinguish embedded,
   unbound and public resources. Compare forwarding and disconnects against `ComplexDataBuilder`.
 
-## B4 - Parameter records and container inventory
+## B4 - Reusable network components
+
+1. Normalize unique whitespace-free parameter spellings, keep exact IDs in XML. `empty` is an editable
+   passthrough chain. `?` selects one branch (lowest audio precedence). Resolve named modulation sources
+   by slot and special `Bypassed` targets without inventing parameter records.
+2. Braced `using` and `define` attach collections and properties to the expression's root container.
+   Materialize a chain for a leaf that needs its own interface. Keep nested parameter ownership and wiring.
+3. `template Name<T, Target>` accepts both binding forms. Treat arguments as caller-scoped prototype
+   bindings, not text substitution. Each occurrence expands independently; concrete instances retain
+   placement checks. Accept audio and cable arguments, nested calls and forward references. Reject wrong
+   arity, recursion and incompatible uses. No scalar formals, defaults, variadics or library imports yet.
+4. Extend the pilot catalogue and container projections per the metadata plan. No runtime changes.
+5. Compare the 15 builtin registrations in StaticNodeWrappers.cpp (mid_side, dry_wet, feedback_delay,
+   bipolar_mod, freq_split2-5, softbypass_switch2-8) against DSL fixtures. Compare topology, parameters,
+   ordered links and canonical round trips, ignoring random colours. Defer provenance and execution.
+
+Implemented and checked against the builtin C++ recipes (not a live HISE run). See the
+[fixtures](../../tools/snex_compiler/graph_tests/templates/) and
+[Debug verification instructions](../../tools/snex_compiler/README.md#graph-compiler-handoff-development).
+For the factory's unconnected bipolar output, the baseline recipe ends at `control.pma`. The additional
+`TemplateComposition.snex` demonstrates the complete `BipolarMod<Generator, Target>` version.
+
+```cpp
+template Twice<T> = T -> T;
+template Modulate<G, Target> = modchain:(G -> core.peak => Target);
+using Filter
+{
+    Graph:Twice<filters.one_pole>;
+};
+network Example
+{
+    Graph:Modulate<core.ramp, (@a, @b)> -> (math.mul[@a] + math.mul[@b]) -> Filter;
+};
+```
+
+`@env.Gate` on the source side resolves a named output, not the Gate input. The ordered XML switch slots
+remain authoritative. For existing inputs use `@life.KillVoice` to address `Kill Voice`. New parameters
+with spaces can preserve a literal XML ID via `Band1[ID:"Band 1", Range:20 .. 1000 .. 20000]`; the ID
+must normalize to the declaration spelling. This is not a display name or arbitrary alias.
+
+### Parameter records and container inventory
 
 Implemented pilot: `Frequency[Range:120 .. 1000 .. 12000, Interval:0.5, Value:440]` customizes an
 existing node parameter, including via `.class` and `@id`. `Gain:-6` is shorthand for `Gain[Value:-6]`.
@@ -305,8 +352,7 @@ three `ParallelNode` types from the serial implementations. Group by authored ch
 - Oversampling: `oversample2x`, `oversample4x`, `oversample8x`, `oversample16x`, `oversample`.
 - Special case: `clone` authors one prototype, then replicates it in serial, parallel or copy mode.
 
-Design follow-up, not implemented: choose a branch operator, empty passthrough chain spelling, aliases for
-spaced parameter IDs and co-located nested parameter declarations. Preserve the empty chain in XML;
+Preserve the empty chain in XML;
 `ValueTreeBuilder` supplies `core::empty` at export. Named source outputs should use ordered catalogue
 labels (`CustomNodeProperties::addModOutput`), not input parameter names. Envelope output 1 is Gate even
 though the node can also have a Gate input. Keep template operand insertion separate from prototype reuse.

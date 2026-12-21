@@ -1,7 +1,7 @@
 #include "GraphAST.cpp"
+#include "NetworkHelpers.cpp"
 #include "dsl_Parser.cpp"
 #include "dsl_Validator.cpp"
-#include "NetworkHelpers.cpp"
 #include "dsl_Linker.cpp"
 #include "dsl_Normalizer.cpp"
 #include "dsl_NetworkWriter.cpp"

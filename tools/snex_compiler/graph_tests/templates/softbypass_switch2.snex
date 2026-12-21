@@ -1,0 +1,17 @@
+#graph
+template SoftBypassSwitch2<A, B>
+{
+    ShowParameters:true;
+    Parameters:{ Switch[Range:0 .. 1, Interval:1] => @switcher; };
+    Graph:
+        control.xfader[@switcher, Mode:Switch] => (@sb1.Bypassed | @sb2.Bypassed) ->
+        chain[@sb_container, IsVertical:false]:(
+            soft_bypass[@sb1]:A -> soft_bypass[@sb2]:B
+        );
+};
+
+network softbypass_switch2
+{
+    Graph:SoftBypassSwitch2<math.mul, math.mul>;
+};
+#endgraph

@@ -191,6 +191,11 @@ struct GraphFoundationTests : public FilterableUnitTest
 				&& bound.setters[0].value.toString() == "Mode::Soft" && bound.setters[1].method == "setAmount");
 			expect(record->configuration.snex.bind(named, "core::gain<NV>", bound).failed());
 			expect(record->configuration.resolve(JSON::parse("[0.25,\"Bad\",2]"), positional).failed());
+			auto envelope = loaded.find("envelope.ahdsr");
+			expect(envelope && envelope->findParameter("Gate") && envelope->outputNames.size() == 2
+				&& envelope->outputNames[0] == "CV" && envelope->outputNames[1] == "Gate");
+			auto crossover = loaded.find("jdsp.jlinkwitzriley");
+			expect(crossover && crossover->findParameter("Frequency") && crossover->findParameter("Type"));
 			auto peak = loaded.find("core.peak");
 			auto mul = loaded.find("math.mul");
 			expect(peak && peak->modulationOutput && peak->needsModulationWrapper);

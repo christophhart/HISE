@@ -1,0 +1,23 @@
+#graph
+template BipolarMod<Generator>
+{
+    ShowParameters:true;
+    Parameters:
+    {
+        Value => @pma;
+        Intensity => @bipolar.Scale;
+    };
+    Graph:modchain:(
+        chain[@mod_signal, Comment:"Create a signal between 0...1 here"]:Generator ->
+        math.sig2mod[@sig2mod, Folded:true] ->
+        core.peak[@peak, Folded:true] => @bipolar ->
+        control.bipolar[@bipolar, Folded:true] => @pma.Add ->
+        control.pma[@pma, Comment:"Connect this to the target knob"]
+    );
+};
+
+network bipolar_mod
+{
+    Graph:BipolarMod<core.ramp[@dummy, PeriodTime:1000, Folded:true]>;
+};
+#endgraph

@@ -17,7 +17,16 @@ struct NetworkWriter : public PassBase
 			if (NetworkHelpers::isPresentation(p.key)) writeProperty(root, p);
 			else network.setProperty(Identifier(p.key), p.value, nullptr);
 		}
-		for (const auto& row : ast.rows)
+		writeRows(root.getChildWithName(PropertyIds::Parameters), ast.rows, ast.graph);
+		network.addChild(root, -1, nullptr);
+		processed = true;
+		return network;
+	}
+
+private:
+	void writeRows(ValueTree parameters, const std::vector<GraphAST::Row>& rows, const GraphAST::Expression& owner)
+	{
+		for (const auto& row : rows)
 		{
 			if (row.kind == GraphAST::Row::External) writeData(row);
 			if (row.kind != GraphAST::Row::Parameter) continue;
@@ -31,14 +40,11 @@ struct NetworkWriter : public PassBase
 			ValueTree cables(PropertyIds::Connections);
 			if (!row.outputs.empty()) writeTargets(cables, row.outputs.front());
 			parameter.addChild(cables, -1, nullptr);
-			root.getChildWithName(PropertyIds::Parameters).addChild(parameter, -1, nullptr);
+			if (owner.automated.contains(row.name)) parameter.setProperty(PropertyIds::Automated, true, nullptr);
+			parameters.addChild(parameter, -1, nullptr);
 		}
-		network.addChild(root, -1, nullptr);
-		processed = true;
-		return network;
 	}
 
-private:
 	static void writeTargets(ValueTree& tree, const std::vector<GraphAST::Stage>& slot)
 	{
 		for (const auto& stage : slot)
@@ -86,7 +92,9 @@ private:
 		ValueTree node(PropertyIds::Node);
 		const auto factory = NetworkHelpers::factoryPath(e);
 		nodesById[e.id] = node;
-		if (factory.isEmpty() && e.path == "wrap.frame")
+		if (factory.isEmpty() && e.path == "wrap.fix_block")
+			errors.push_back({ e.offset, "Expected fixed BlockSize 8, 16, 32, 64, 128 or 256" });
+		else if (factory.isEmpty() && e.path == "wrap.frame")
 			errors.push_back({ e.offset, "Expected frame<1> or frame<2>" });
 		else if (factory.isEmpty())
 		{
@@ -101,6 +109,7 @@ private:
 		{
 			if (p.key == "Factor" && e.path == "wrap.oversample") continue;
 			if (p.key == "Channels" && e.path == "wrap.frame") continue;
+			if (p.key == "BlockSize" && e.path == "wrap.fix_block") continue;
 			if (record && record->findParameter(p.key)) continue;
 			if (NetworkHelpers::isNodeProperty(e.path, p.key)) writeProperty(node, p, true);
 			else if (NetworkHelpers::isPresentation(p.key)) writeProperty(node, p);
@@ -115,7 +124,7 @@ private:
 				for (auto& target : e.outputs.front()) receivers.add(target.path);
 				writeProperty(node, { "Connection", receivers.joinIntoString(";") }, true);
 			}
-			else if (e.path == "control.xfader")
+			else if (e.path == "control.xfader" || (record && !record->outputNames.isEmpty()))
 			{
 				ValueTree switches(PropertyIds::SwitchTargets);
 				for (const auto& slot : e.outputs)
@@ -135,7 +144,7 @@ private:
 			}
 		}
 
-		if (!e.children.empty())
+		if (!e.children.empty() || e.path == "container.chain")
 		{
 			ValueTree nodes(PropertyIds::Nodes);
 			for (const auto& child : e.children) nodes.addChild(createNode(child), -1, nullptr);
@@ -164,6 +173,7 @@ private:
 				parameters.addChild(item, -1, nullptr);
 			}
 		}
+		writeRows(parameters, e.rows, e);
 		node.addChild(parameters, -1, nullptr);
 		return node;
 	}

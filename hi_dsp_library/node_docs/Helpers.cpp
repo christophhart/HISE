@@ -175,6 +175,10 @@ Result Catalogue::add(Node node)
 			return Result::fail(path + ".parameters: invalid or duplicate ID " + id);
 		ids.add(id);
 	}
+	StringArray outputs;
+	for (const auto& label : node.outputNames)
+		if (!node.modulationOutput || label.isEmpty() || !outputs.addIfNotAlreadyThere(label))
+			return Result::fail(path + ": invalid modulation output " + label);
 	for (const auto& slot : node.externalSlots)
 	{
 		bool known = false;
@@ -245,8 +249,32 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		info.ok = true;
 		return n.parameters.back();
 	};
+	// Template factory dependencies. These records describe editable networks, not SNEX bindings.
+	for (auto id : { "routing.ms_encode", "routing.ms_decode" }) networkNode(id);
+	pilot.push_back(Factory{"math"}.node<math::sig2mod<1>>());
+	pilot.push_back(Factory{"core"}.node<core::ramp<1>>());
+	pilot.push_back(Factory{"core"}.node<core::oscillator<1>>());
+	pilot.push_back(Factory{"jdsp"}.node<jdsp::jlinkwitzriley>("Linkwitz-Riley crossover filter"));
+	pilot.back().externalSlots["Filters"] = 1;
+	for (auto n : { Factory{"control"}.node<control::bipolar<1, parameter::empty>>(),
+	                Factory{"control"}.node<control::pma<1, parameter::empty>>() })
+	{
+		n.outsideSignalPath = n.modulationOutput = true;
+		pilot.push_back(std::move(n));
+	}
+	// Keep the shared label registry alive across construction and lookup in the standalone tools.
+	cppgen::CustomNodeProperties registry;
+	using EnvelopeOutputs = parameter::list<parameter::empty, parameter::empty>;
+	pilot.push_back(Factory{"envelope"}.node<envelope::ahdsr<1, EnvelopeOutputs>>());
+	pilot.back().modulationOutput = true;
+	pilot.back().outputNames = cppgen::CustomNodeProperties::getModOutputs("ahdsr");
+	pilot.push_back(Factory{"envelope"}.node<envelope::voice_manager>());
+	auto& branch = networkNode("container.branch");
+	branch.kind = Node::Container;
+	input(branch, "Index", { 0, 10, 1 }, 0);
 	networkNode("routing.send");
-	input(networkNode("routing.receive"), "Feedback", { 0, 1 }, 0).info.textConverter = parameter::pod::NormalizedPercentage;
+	input(networkNode("routing.receive"), "Feedback", { 0, 1 }, 0).info.textConverter =
+		parameter::pod::NormalizedPercentage;
 	for (auto id : { "xfader", "cable_expr", "cable_table", "cable_pack", "bang", "smoothed_parameter" })
 	{
 		auto& n = networkNode(String("control.") + id);

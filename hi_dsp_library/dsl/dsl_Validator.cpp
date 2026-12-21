@@ -11,7 +11,13 @@ struct Validator : public PassBase
 	{
 		for (const auto& entry : ast.classes) validateProperties(entry.second);
 		for (const auto& entry : ast.selectors) validateProperties(entry.second);
-		for (const auto& entry : ast.declarations) validateExpression(entry.second.expression);
+		for (const auto& entry : ast.declarations)
+		{
+			formals = entry.second.formals;
+			validateProperties(entry.second.properties);
+			validateExpression(entry.second.expression);
+		}
+		formals.clear();
 		validateProperties(ast.properties);
 		validateExpression(ast.graph);
 		processed = true;
@@ -42,16 +48,30 @@ private:
 			for (const auto& stage : slot)
 			{
 				validateProperties(stage.properties);
+				if (!stage.reference) validateArguments(stage.path, stage.arguments, stage.offset);
 				validateOutputs(stage.next);
 			}
+	}
+
+	void validateArguments(const String& path, const std::vector<GraphAST::Expression>& args, int offset)
+	{
+		auto it = ast.declarations.find(path);
+		const auto count = it == ast.declarations.end() || formals.contains(path) ? 0 : it->second.formals.size();
+		if ((int)args.size() != count)
+			errors.push_back({ offset, path + " expects " + String(count) + " expression arguments" });
+		for (const auto& arg : args) validateExpression(arg);
 	}
 
 	void validateExpression(const GraphAST::Expression& e)
 	{
 		validateProperties(e.properties);
 		validateOutputs(e.outputs);
-		if (!ast.declarations.count(e.path) && e.path != "chain" && e.path != "container.chain"
-		    && e.path != "frame" && e.path != "offline"
+		if (e.cableArgument) return;
+		validateArguments(e.path, e.arguments, e.offset);
+		if (!formals.contains(e.path) && !ast.declarations.count(e.path) && e.path != "chain"
+		    && e.path != "container.chain"
+		    && e.path != "frame" && e.path != "offline" && e.path != "empty"
+		    && e.path != "fix_block" && e.path != "modchain" && e.path != "soft_bypass"
 		    && e.path != "container.multi" && e.path != "container.split")
 		{
 			const auto path = e.path.containsChar('.') ? e.path : "wrap." + e.path;
@@ -62,6 +82,7 @@ private:
 		for (const auto& child : e.children) validateExpression(child);
 	}
 
+	StringArray formals;
 	const GraphAST& ast;
 	const docs::Catalogue& catalogue;
 };

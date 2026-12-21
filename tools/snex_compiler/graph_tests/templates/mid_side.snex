@@ -1,0 +1,11 @@
+#graph
+template MidSide<Mid, Side> =
+    routing.ms_decode[@decoder] ->
+    (chain[@mid_chain]:Mid | chain[@side_chain]:Side)[@ms_splitter] ->
+    routing.ms_encode[@encoder];
+
+network mid_side
+{
+    Graph:MidSide<math.mul[@mid_gain], math.mul[@side_gain]>;
+};
+#endgraph

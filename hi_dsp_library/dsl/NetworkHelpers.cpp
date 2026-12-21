@@ -33,12 +33,29 @@ struct NetworkHelpers
 
 	static bool isNodeProperty(const String& path, const String& key)
 	{
-		return key == "IsVertical" || (path == "control.xfader" && (key == "Mode" || key == "NumParameters"))
+		return key == "IsVertical" || (path == "container.soft_bypass" && key == "SmoothingTime")
+		    || (path == "control.xfader" && (key == "Mode" || key == "NumParameters"))
 		    || (path == "control.cable_expr" && (key == "Code" || key == "Debug"));
+	}
+
+	static String spelling(const String& id) { return id.removeCharacters(" \t\r\n"); }
+
+	static bool serial(const String& path)
+	{
+		return path == "container.chain" || path == "container.modchain" || path == "container.soft_bypass"
+		    || path == "container.offline" || path.startsWith("wrap.");
 	}
 
 	static String factoryPath(const GraphAST::Expression& node)
 	{
+		if (node.path == "wrap.fix_block")
+		{
+			if (auto p = GraphAST::find(node.properties, "BlockSize"))
+				for (int size : { 8, 16, 32, 64, 128, 256 })
+					if ((p->value.isInt() || p->value.isInt64()) && (int64)p->value == size)
+						return "container.fix" + String(size) + "_block";
+			return {};
+		}
 		if (node.path == "wrap.frame")
 		{
 			if (auto p = GraphAST::find(node.properties, "Channels"))
@@ -59,8 +76,15 @@ struct NetworkHelpers
 	{
 		node.path = path;
 		if (!path.startsWith("container.")) return path.containsChar('.');
-		if (path == "container.chain" || path == "container.multi" || path == "container.split"
-		    || path == "container.offline") return true;
+		if (serial(path) || path == "container.multi" || path == "container.split" || path == "container.branch")
+			return true;
+		for (int size : { 8, 16, 32, 64, 128, 256 })
+		{
+			if (path != "container.fix" + String(size) + "_block") continue;
+			node.path = "wrap.fix_block";
+			node.properties.push_back({ "BlockSize", size });
+			return true;
+		}
 		if (path == "container.frame1_block" || path == "container.frame2_block")
 		{
 			node.path = "wrap.frame";

@@ -31,7 +31,7 @@ struct Emitter : public PassBase
 					code << ":" << newLine << "    {" << newLine;
 					started = true;
 				}
-				code << "        " << row.name;
+				code << "        " << NetworkHelpers::spelling(row.name);
 				if (kind == GraphAST::Row::External) code << "[" << row.publicIndex << "]";
 				else code << parameterFields(row);
 				if (!row.outputs.empty()) code << (row.matchRange ? " <=> " : " => ") << cable(row.outputs);
@@ -53,6 +53,7 @@ private:
 	static String parameterFields(const GraphAST::Row& row)
 	{
 		StringArray fields;
+		if (NetworkHelpers::spelling(row.name) != row.name) fields.add("ID:" + JSON::toString(var(row.name), true));
 		const auto& r = row.range.rng;
 		auto number = [](double d) { return JSON::toString(var(d), true, 17); };
 		if (!row.matchRange)
@@ -108,7 +109,8 @@ private:
 				{
 					text << "@" << stage.path;
 					if (stage.localIndex >= 0) text << "[" << stage.localIndex << "]";
-					else if (stage.parameter.isNotEmpty() && stage.parameter != "Value") text << "." << stage.parameter;
+					else if (stage.parameter.isNotEmpty() && stage.parameter != "Value")
+						text << "." << NetworkHelpers::spelling(stage.parameter);
 				}
 				else
 				{
@@ -138,9 +140,22 @@ private:
 		StringArray fields;
 		if (e.explicitId) fields.add("@" + e.id);
 		for (const auto& p : e.properties) fields.add(property(p));
+		if (!e.rows.empty())
+		{
+			String parameters = "Parameters:{ ";
+			for (const auto& row : e.rows)
+			{
+				parameters << NetworkHelpers::spelling(row.name) << parameterFields(row);
+				if (!row.outputs.empty()) parameters << (row.matchRange ? " <=> " : " => ") << cable(row.outputs);
+				parameters << "; ";
+			}
+			fields.add(parameters + "}");
+		}
 		const auto props = brackets(fields);
-		if (e.path == "container.chain" || e.path == "container.offline" || e.path.startsWith("wrap."))
+		if (e.path == "container.chain" && e.children.empty()) return "empty" + props;
+		if (NetworkHelpers::serial(e.path))
 			return e.stem() + props + ":(" + join(e, " -> ") + ")";
+		if (e.path == "container.branch") return "(" + join(e, " ? ") + ")" + props;
 		if (e.isContainer())
 			return "(" + join(e, e.path == "container.multi" ? " | " : " + ") + ")" + props;
 		auto text = e.path + props;

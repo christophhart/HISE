@@ -1,0 +1,29 @@
+#graph
+using LP = jdsp.jlinkwitzriley[Type:0, Folded:true];
+using HP = jdsp.jlinkwitzriley[Type:1, Folded:true];
+using AP = jdsp.jlinkwitzriley[Type:2, Folded:true];
+
+template FrequencySplit4<A, B, C, D>
+{
+    ShowParameters:true;
+    Parameters:
+    {
+        Band1[ID:"Band 1", Range:20 .. 1000 .. 20000, Value:38.211003104670084] =>
+            (@lr1_1.Frequency, @lr2_1.Frequency, @lr3_1.Frequency, @lr4_1.Frequency);
+        Band2[ID:"Band 2", Range:20 .. 1000 .. 20000, Value:391.2814714605185] =>
+            (@lr1_2.Frequency, @lr2_2.Frequency, @lr3_2.Frequency, @lr4_2.Frequency);
+        Band3[ID:"Band 3", Range:20 .. 1000 .. 20000, Value:2185.88443359679] =>
+            (@lr1_3.Frequency, @lr2_3.Frequency, @lr3_3.Frequency, @lr4_3.Frequency);
+    };
+    Graph:
+        (LP[@lr1_1] -> AP[@lr1_2] -> AP[@lr1_3] -> A)[@band1] +
+        (HP[@lr2_1] -> LP[@lr2_2] -> AP[@lr2_3] -> B)[@band2] +
+        (AP[@lr3_1] -> HP[@lr3_2] -> LP[@lr3_3] -> C)[@band3] +
+        (AP[@lr4_1] -> AP[@lr4_2] -> HP[@lr4_3] -> D)[@band4];
+};
+
+network freq_split4
+{
+    Graph:FrequencySplit4<math.mul[@dummy1], math.mul[@dummy2], math.mul[@dummy3], math.mul[@dummy4]>;
+};
+#endgraph

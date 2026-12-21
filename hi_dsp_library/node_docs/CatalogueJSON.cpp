@@ -26,6 +26,7 @@ static V makeSchema()
 	field(n, "kind", "int");
 	field(n, "snexChannels", "int");
 	field(n, "parameterPrefix", "String");
+	field(n, "outputNames", "Array[String]", true);
 	for (auto id : { "modulationOutput", "needsModulationWrapper", "illegalPoly", "outsideSignalPath" })
 		field(n, id, "int");
 	auto slots = list(n, "externalSlots");
@@ -148,7 +149,7 @@ var Catalogue::toJSON() const
 			{ "description", n.description }, { "parameters", params }, { "callbacks", callbacks },
 			{ "configuration", config }, { "cpp", encode(n.configuration.cpp) }, { "snex", encode(n.configuration.snex) },
 			{ "parameterPrefix", n.parameterPrefix }, { "modulationOutput", n.modulationOutput },
-			{ "externalSlots", slots },
+			{ "externalSlots", slots }, { "outputNames", var(n.outputNames) },
 			{ "needsModulationWrapper", n.needsModulationWrapper }, { "illegalPoly", n.illegalPoly },
 			{ "outsideSignalPath", n.outsideSignalPath }, { "snexChannels", n.snexChannels } }));
 	}
@@ -173,6 +174,8 @@ Result Catalogue::load(const var& data)
 		n.description = item["description"].toString();
 		n.parameterPrefix = item["parameterPrefix"].toString();
 		n.modulationOutput = item["modulationOutput"];
+		if (auto labels = item["outputNames"].getArray())
+			for (const auto& label : *labels) n.outputNames.add(label.toString());
 		n.needsModulationWrapper = item["needsModulationWrapper"];
 		n.illegalPoly = item["illegalPoly"];
 		n.outsideSignalPath = item["outsideSignalPath"];

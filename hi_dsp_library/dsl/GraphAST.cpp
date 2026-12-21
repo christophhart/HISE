@@ -21,6 +21,7 @@ struct GraphAST
 
 	using Properties = std::vector<Property>;
 
+	struct Expression;
 	struct Stage;
 	using Outputs = std::vector<std::vector<Stage>>;
 
@@ -34,6 +35,7 @@ struct GraphAST
 		int localIndex = -1;
 		Properties properties;
 		Outputs next;
+		std::vector<Expression> arguments;
 	};
 
 	struct Row
@@ -43,6 +45,7 @@ struct GraphAST
 		String name;
 		int offset = 0;
 		int publicIndex = -1;
+		int scope = 0;
 		bool matchRange = false;
 		Properties properties;
 		Outputs outputs;
@@ -58,17 +61,20 @@ struct GraphAST
 		String path;
 		int offset = 0;
 		Properties properties;
-		std::vector<Expression> children;
+		std::vector<Expression> children, arguments;
+		bool cableArgument = false;
 		String id, logicalId, prototypeName, internalKey;
 		bool explicitId = false;
 		bool serialExpression = false;
 		int scope = 0, innerScope = -1;
 		Outputs outputs;
 		StringArray automated;
-		std::vector<Row> parameters;
+		std::vector<Row> parameters, rows;
 
 		const Row* parameter(const String& name) const
 		{
+			for (const auto& p : rows)
+				if (p.kind == Row::Parameter && p.name == name) return &p;
 			for (const auto& p : parameters)
 				if (p.name == name) return &p;
 			return nullptr;
@@ -82,6 +88,7 @@ struct GraphAST
 	{
 		int parent = -1;
 		String name, prototype;
+		int caller = -1; // An argument occurrence owns its IDs but sees the caller's bindings.
 	};
 
 	struct Declaration
@@ -89,6 +96,9 @@ struct GraphAST
 		bool isInstance = false;
 		int offset = 0;
 		Expression expression;
+		Properties properties;
+		bool structured = false;
+		StringArray formals;
 	};
 
 	using PropertyBlocks = std::map<String, Properties>;

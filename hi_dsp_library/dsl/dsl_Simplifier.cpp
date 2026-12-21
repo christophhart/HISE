@@ -17,6 +17,7 @@ struct Simplifier : public PassBase
 			mark(row.outputs);
 			if (row.kind == GraphAST::Row::Parameter) simplifyParameter(row);
 		}
+		for (auto& row : nested) simplifyParameter(*row);
 		instances.clear();
 		simplifyNode(ast.graph, true);
 		inlineControls(ast);
@@ -33,11 +34,19 @@ private:
 			for (const auto& target : slot) referenced.addIfNotAlreadyThere(target.path);
 	}
 
-	void collect(const GraphAST::Expression& node)
+	void collect(GraphAST::Expression& node)
 	{
 		instances[node.id] = &node;
+		for (auto& row : node.rows)
+		{
+			mark(row.outputs);
+			nested.push_back(&row);
+		}
+		if (const auto* record = catalogue.find(node.path))
+			for (auto& row : node.parameters)
+				if (auto p = record->findParameter(row.name)) row.unscaled = p->unscaled;
 		mark(node.outputs);
-		for (const auto& child : node.children) collect(child);
+		for (auto& child : node.children) collect(child);
 	}
 
 	void simplifyParameter(GraphAST::Row& row) const
@@ -47,10 +56,8 @@ private:
 		{
 			auto it = instances.find(stage.path);
 			if (it == instances.end()) return;
-			const auto* record = catalogue.find(it->second->path);
-			const auto* p = record ? record->findParameter(stage.parameter) : nullptr;
 			const auto* target = it->second->parameter(stage.parameter);
-			if (!p || p->unscaled || !target || !(target->range == row.range)) return;
+			if (!target || target->unscaled || !(target->range == row.range)) return;
 		}
 		row.matchRange = true;
 	}
@@ -105,7 +112,7 @@ private:
 		const auto original = info.toRange();
 		const auto& r = row.range.rng;
 		GraphAST::Property prop;
-		prop.key = row.name;
+		prop.key = NetworkHelpers::spelling(row.name);
 		if (r.start != original.rng.start || r.end != original.rng.end || r.skew != original.rng.skew
 		    || row.range.inv != original.inv)
 		{
@@ -166,7 +173,8 @@ private:
 		for (auto& child : node.children) extractInstances(ast, child);
 		if (node.children.empty() || !node.explicitId) return;
 		const auto id = node.id;
-		if (id == "chain" || id == "oversample" || id == "frame" || id == "offline") return;
+		if (NetworkHelpers::serial("container." + id) || id == "oversample" || id == "frame"
+		    || id == "fix_block" || id == "empty") return;
 
 		node.explicitId = false;
 		ast.declarations.emplace(id, GraphAST::Declaration{ true, 0, std::move(node) });
@@ -174,6 +182,7 @@ private:
 		node.path = id;
 	}
 
+	std::vector<GraphAST::Row*> nested;
 	StringArray referenced;
 	std::map<String, const GraphAST::Expression*> instances;
 	IdAllocator ids;

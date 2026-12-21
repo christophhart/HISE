@@ -64,13 +64,7 @@ struct Normalizer : public PassBase
 				expand(node.outputs, offline);
 				offline.push_back(std::move(node));
 			}
-			for (auto& row : result.rows)
-			{
-				Properties fields;
-				apply(row.properties, fields, {});
-				row.properties = std::move(fields);
-				expand(row.outputs, offline);
-			}
+			expandRows(result.rows, offline);
 			place(root, offline, true);
 
 			reserve(root);
@@ -130,7 +124,7 @@ private:
 			apply(ast.classes.at(p.key.substring(1)), dest, path, false, rows);
 			active.remove(active.size() - 1);
 		}
-		const String argument = path == "wrap.frame" ? "Channels" : "Factor";
+		const String argument = path == "wrap.fix_block" ? "BlockSize" : path == "wrap.frame" ? "Channels" : "Factor";
 		bool factorAssigned = false;
 		for (auto p : source)
 		{
@@ -143,7 +137,7 @@ private:
 			}
 			if (p.kind == Property::Positional)
 			{
-				if (path != "wrap.oversample" && path != "wrap.frame")
+				if (path != "wrap.oversample" && path != "wrap.frame" && path != "wrap.fix_block")
 					throw TokenLocation::Error{ p.offset, "Unexpected positional argument" };
 				p.key = argument;
 				p.kind = Property::Literal;
@@ -160,21 +154,99 @@ private:
 	static void append(Expression& parent, Expression child)
 	{
 		// A bare serial expression supplies the children of a serial context. Keep named chains intact.
-		if (child.serialExpression && child.id.isEmpty() && child.properties.empty()
+		if (child.serialExpression && child.id.isEmpty() && child.properties.empty() && child.rows.empty()
 		    && child.prototypeName.isEmpty() && child.outputs.empty())
 			parent.children = std::move(child.children);
 		else
 			parent.children.push_back(std::move(child));
 	}
 
-	static void stamp(Outputs& outputs, int scope)
+	struct Binding
+	{
+		Expression argument;
+		int caller;
+	};
+
+	const Binding* lookup(int scope, const String& name) const
+	{
+		while (scopes[scope].caller >= 0) scope = scopes[scope].caller;
+		const auto it = bindings.find({ scope, name });
+		return it == bindings.end() ? nullptr : &it->second;
+	}
+
+	static void continueCable(Outputs& outputs, Outputs next, int offset)
+	{
+		if (next.empty()) return;
+		auto* tail = &outputs;
+		while (!tail->empty())
+		{
+			if (tail->size() != 1 || tail->front().size() != 1)
+				throw TokenLocation::Error{ offset, "Cannot continue a cable after fan-out" };
+			tail = &tail->front().front().next;
+		}
+		*tail = std::move(next);
+	}
+
+	// Substitute a formal in cable position before placement. Keep references in the caller's
+	// scope, even if a template declares a local endpoint with the same spelling.
+	void stamp(Outputs& outputs, int scope)
 	{
 		for (auto& slot : outputs)
+		{
+			std::vector<GraphAST::Stage> resolved;
 			for (auto& stage : slot)
 			{
 				stage.scope = scope;
 				stamp(stage.next, scope);
+				const auto* binding = stage.reference ? nullptr : lookup(scope, stage.path);
+				if (!binding)
+				{
+					resolved.push_back(std::move(stage));
+					continue;
+				}
+				const auto& arg = binding->argument;
+				if (!stage.properties.empty() || !arg.children.empty() || arg.isContainer())
+					throw TokenLocation::Error{ stage.offset, "Expected cable argument for " + stage.path };
+				Outputs replacement;
+				if (arg.cableArgument) replacement = arg.outputs;
+				else
+				{
+					auto& input = replacement.emplace_back().emplace_back();
+					input.reference = false;
+					input.path = arg.path;
+					input.offset = arg.offset;
+					input.properties = arg.properties;
+					input.arguments = arg.arguments;
+					input.next = arg.outputs;
+				}
+				stamp(replacement, binding->caller);
+				continueCable(replacement, std::move(stage.next), stage.offset);
+				if (replacement.size() != 1)
+				{
+					if (outputs.size() != 1 || slot.size() != 1)
+						throw TokenLocation::Error{ stage.offset, "Cannot nest output partitions" };
+					outputs = std::move(replacement);
+					return;
+				}
+				for (auto& input : replacement.front()) resolved.push_back(std::move(input));
 			}
+			slot = std::move(resolved);
+		}
+	}
+
+	void applyNode(const Properties& properties, Expression& node, int scope)
+	{
+		const auto start = node.rows.size();
+		apply(properties, node.properties, node.path, true, &node.rows);
+		for (size_t i = start; i < node.rows.size(); ++i)
+		{
+			auto& row = node.rows[i];
+			if (row.kind == Row::External) throw TokenLocation::Error{ row.offset, "ExternalData belongs on network" };
+			if (!node.isContainer() && !node.path.startsWith("wrap."))
+				throw TokenLocation::Error{ row.offset, "Collections require a container" };
+			row.scope = scope;
+			stamp(row.outputs, scope);
+		}
 	}
 
 	Expression instantiate(const Expression& e, int scope = 0, Expression* operand = nullptr)
@@ -184,10 +256,20 @@ private:
 		node.path = e.path;
 		node.scope = scope;
 		const auto declaration = ast.declarations.find(e.path);
-		if (declaration != ast.declarations.end())
+		if (auto binding = lookup(scope, e.path))
+		{
+			if (binding->argument.cableArgument || !e.children.empty())
+				throw TokenLocation::Error{ e.offset, "Expected audio expression for " + e.path };
+			const auto occurrence = (int)scopes.size();
+			scopes.push_back({ scope, {}, {}, binding->caller });
+			node = instantiate(binding->argument, occurrence, operand);
+			if (node.innerScope < 0) node.innerScope = occurrence;
+		}
+		else if (declaration != ast.declarations.end())
 		{
 			const auto& d = declaration->second;
-			if (active.contains(e.path)) throw TokenLocation::Error{ e.offset, "Cyclic reference: " + e.path };
+			// Detect recursive expansion at the same authored call, not Twice<Twice<T>>.
+			if (calls.contains(e.offset)) throw TokenLocation::Error{ e.offset, "Cyclic reference: " + e.path };
 			if (d.isInstance && !placed.addIfNotAlreadyThere(e.path))
 				throw TokenLocation::Error{ e.offset, "Duplicate placement of @" + e.path };
 			if (!e.children.empty() && (operand != nullptr || d.isInstance))
@@ -199,11 +281,27 @@ private:
 				child = instantiate(e.children.front(), scope);
 				operand = &child;
 			}
-			active.add(e.path);
+			calls.add(e.offset);
 			const int inner = d.isInstance ? 0 : (int)scopes.size();
 			if (!d.isInstance) scopes.push_back({ scope, {}, e.path });
+			if ((int)e.arguments.size() != d.formals.size())
+				throw TokenLocation::Error{ e.offset, "Wrong template arity for " + e.path };
+			for (int i = 0; i < d.formals.size(); ++i)
+				bindings.emplace(std::make_pair(inner, d.formals[i]), Binding{ e.arguments[i], scope });
 			node = instantiate(d.expression, inner, operand);
-			active.remove(active.size() - 1);
+			if (d.structured)
+			{
+				if (!node.isContainer() && !node.path.startsWith("wrap."))
+				{
+					Expression chain;
+					chain.path = "container.chain";
+					chain.scope = inner;
+					chain.children.push_back(std::move(node));
+					node = std::move(chain);
+				}
+				applyNode(d.properties, node, inner);
+			}
+			calls.removeLast();
 			if (d.isInstance) identify(node, e.path, d.offset, 0);
 			else
 			{
@@ -222,21 +320,23 @@ private:
 			node.serialExpression = e.serialExpression;
 			for (const auto& child : e.children) node.children.push_back(instantiate(child, scope));
 		}
+		else if (e.path == "empty" && !operand && e.children.empty()) node.path = "container.chain";
 		else if (e.path == "oversample" || e.path == "wrap.oversample" || e.path == "chain"
-		         || e.path == "frame" || e.path == "offline")
+		         || e.path == "frame" || e.path == "offline" || e.path == "fix_block"
+		         || e.path == "modchain" || e.path == "soft_bypass")
 		{
 			if (operand && !e.children.empty()) throw TokenLocation::Error{ e.offset, "Wrapper already applied" };
 			if (!operand && e.children.empty()) throw TokenLocation::Error{ e.offset, "Missing wrapper child" };
-			if (e.path == "frame") node.path = "wrap.frame";
-			else if (e.path == "offline") node.path = "container.offline";
-			else node.path = e.path == "chain" ? "container.chain" : "wrap.oversample";
+			if (e.path == "frame" || e.path == "fix_block") node.path = "wrap." + e.path;
+			else if (e.path.endsWith("oversample")) node.path = "wrap.oversample";
+			else node.path = "container." + e.path;
 			append(node, operand ? std::move(*operand) : instantiate(e.children.front(), scope));
 		}
 		else if (operand || !e.children.empty())
 			throw TokenLocation::Error{ e.offset, "Not a wrapper: " + e.path };
 
 		if (const auto* id = GraphAST::find(e.properties, "ID")) identify(node, id->value.toString(), id->offset, scope);
-		apply(e.properties, node.properties, node.path);
+		applyNode(e.properties, node, scope);
 		if (!e.outputs.empty())
 		{
 			if (!node.outputs.empty()) throw TokenLocation::Error{ e.offset, "Duplicate cable suffix" };
@@ -318,18 +418,13 @@ private:
 				Expression term;
 				term.path = stage.path;
 				term.properties = stage.properties;
+				term.arguments = stage.arguments;
 				term.offset = stage.offset;
 				auto node = instantiate(term, stage.scope);
 				if (!canInline(node))
 					throw TokenLocation::Error{ stage.offset, "Not an inline control node: " + stage.path };
-				auto* tail = &node.outputs;
-				while (!tail->empty())
-				{
-					if (tail->size() != 1 || tail->front().size() != 1)
-						throw TokenLocation::Error{ stage.offset, "Expected a single-output cable prototype" };
-					tail = &tail->front().front().next;
-				}
-				*tail = std::move(stage.next);
+				continueCable(node.outputs, std::move(stage.next), stage.offset);
+				stage.arguments.clear();
 				stage.next.clear();
 				stage.path = node.internalKey = "$" + String(++internalId);
 				stage.reference = true;
@@ -343,11 +438,23 @@ private:
 			}
 	}
 
+	void expandRows(std::vector<Row>& rows, Nodes& bucket)
+	{
+		for (auto& row : rows)
+		{
+			Properties fields;
+			apply(row.properties, fields, {});
+			row.properties = std::move(fields);
+			expand(row.outputs, bucket);
+		}
+	}
+
 	void place(Expression& node, Nodes& inherited, bool root = false)
 	{
 		Nodes local;
-		const bool serial = !root && (node.path == "container.chain" || node.path.startsWith("wrap."));
+		const bool serial = !root && NetworkHelpers::serial(node.path) && node.path != "container.offline";
 		auto& bucket = serial ? local : inherited;
+		expandRows(node.rows, bucket);
 		expand(node.outputs, bucket);
 		for (auto& child : node.children)
 		{
@@ -370,6 +477,8 @@ private:
 	std::map<int, StringArray> localIds;
 	int internalId = 0;
 	IdAllocator ids;
+	std::map<std::pair<int, String>, Binding> bindings;
+	Array<int> calls;
 	StringArray active, placed;
 };
 

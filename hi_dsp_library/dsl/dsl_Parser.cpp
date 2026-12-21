@@ -3,8 +3,9 @@ namespace scriptnode
 namespace dsl
 {
 
-#define SCRIPTNODE_GRAPH_KEYWORDS(X) X(using_, "using") X(define_, "define") X(network, "network")
-#define SCRIPTNODE_GRAPH_OPERATORS(X) X(at, "@") X(range, "..") X(cable, "=>") X(matchRange, "<=>")
+#define SCRIPTNODE_GRAPH_KEYWORDS(X) \
+	X(using_, "using") X(define_, "define") X(template_, "template") X(network, "network")
+#define SCRIPTNODE_GRAPH_OPERATORS(X) X(at, "@") X(range, "..") X(cable, "=>") X(matchRange, "<=>") X(branch, "?")
 
 struct GraphToken : public hise::BaseToken
 {
@@ -57,16 +58,33 @@ private:
 		const auto comment = lastComment;
 		lastComment.clear();
 
-		if (matchIf(T::using_) || matchIf(T::define_))
+		if (matchIf(T::using_) || matchIf(T::define_) || matchIf(T::template_))
 		{
 			const bool instance = keyword == T::define_;
 			if (instance) match(T::at);
 			const auto name = identifier();
 			if (ast.declarations.count(name)) location.throwError("Duplicate declaration: " + name);
-			match(T::assign_);
-			auto expression = parseExpression();
-			attachComment(expression, comment);
-			ast.declarations.emplace(name, GraphAST::Declaration{ instance, start, std::move(expression) });
+			auto& declaration = ast.declarations[name];
+			declaration.isInstance = instance;
+			declaration.offset = start;
+			if (keyword == T::template_)
+			{
+				match(T::lessThan);
+				do
+				{
+					if (!declaration.formals.addIfNotAlreadyThere(identifier()))
+						location.throwError("Duplicate template parameter");
+				} while (matchIf(T::comma));
+				match(T::greaterThan);
+			}
+			if (matchIf(T::assign_)) declaration.expression = parseExpression();
+			else
+			{
+				declaration.structured = true;
+				parseProperties(declaration.properties, false, &declaration.expression);
+				if (declaration.expression.path.isEmpty()) location.throwError("Missing Graph property");
+			}
+			attachComment(declaration.expression, comment);
 		}
 		else if (matchIf(T::dot) || matchIf(T::at))
 		{
@@ -80,11 +98,11 @@ private:
 			if (ast.id.isNotEmpty()) location.throwError("Duplicate network declaration");
 			ast.offset = start;
 			ast.id = identifier();
-			parseProperties(ast.properties, false, true);
+			parseProperties(ast.properties, false, &ast.graph);
 			if (ast.graph.path.isEmpty()) location.throwError("Missing Graph property");
 		}
 		else
-			location.throwError("Expected using, define, network, .class or @id");
+			location.throwError("Expected using, define, template, network, .class or @id");
 
 		lastComment.clear();
 		match(T::semicolon);
@@ -97,7 +115,7 @@ private:
 		node.properties.push_back({ "Comment", text.trim(), node.offset });
 	}
 
-	void parseProperties(Properties& list, bool bracket, bool root = false)
+	void parseProperties(Properties& list, bool bracket, Expression* graph = nullptr, bool parameter = false)
 	{
 		match(bracket ? T::openBracket : T::openBrace);
 		const auto end = bracket ? T::closeBracket : T::closeBrace;
@@ -110,7 +128,7 @@ private:
 				item.kind = Property::Import;
 				item.key = "." + identifier();
 			}
-			else if (bracket && matchIf(T::at))
+			else if (bracket && !parameter && matchIf(T::at))
 			{
 				item.key = "ID";
 				item.value = identifier();
@@ -118,17 +136,17 @@ private:
 			else
 			{
 				item.key = identifier();
-				if (item.key == "ID" || item.key == "FactoryPath")
+				if ((!parameter && item.key == "ID") || item.key == "FactoryPath")
 					location.throwError("Use @id and the node type, not " + item.key);
 				if (!matchIf(T::colon))
 				{
 					parseProperties(item.fields, true);
 					if (item.fields.empty()) location.throwError("Expected parameter fields");
 				}
-				else if (root && item.key == "Graph")
+				else if (graph && item.key == "Graph")
 				{
-					if (ast.graph.path.isNotEmpty()) location.throwError("Duplicate Graph property");
-					ast.graph = parseExpression();
+					if (graph->path.isNotEmpty()) location.throwError("Duplicate Graph property");
+					*graph = parseExpression();
 					match(T::semicolon);
 					continue;
 				}
@@ -190,6 +208,7 @@ private:
 		}
 		else
 		{
+			if (!stage.reference && matchIf(T::lessThan)) parseArguments(stage.arguments);
 			if (!stage.reference && currentType == T::openBracket) parseProperties(stage.properties, true);
 			if (matchIf(T::cable)) stage.next = parseCable();
 		}
@@ -251,7 +270,14 @@ private:
 			else
 			{
 				row.name = identifier();
-				if (currentType == T::openBracket) parseProperties(row.properties, true);
+				if (currentType == T::openBracket) parseProperties(row.properties, true, nullptr, true);
+				if (const auto* id = GraphAST::find(row.properties, "ID"))
+				{
+					const auto original = id->value.toString();
+					if (!id->value.isString() || NetworkHelpers::spelling(original) != row.name)
+						location.throwError("Parameter ID must match its whitespace-free spelling");
+					row.name = original;
+				}
 				row.matchRange = matchIf(T::matchRange);
 				if (row.matchRange || matchIf(T::cable)) row.outputs = parseCable();
 			}
@@ -282,18 +308,45 @@ private:
 		match(T::literal);
 	}
 
+	bool startsCableArgument() const
+	{
+		if (currentType == T::at) return true;
+		if (currentType != T::openParen) return false;
+		auto look = static_cast<const TokenIterator<T>&>(*this);
+		look.skip();
+		if (look.currentType == T::at) return true;
+		look.skipToBoundary({ T::comma, T::closeParen }, AnglePolicy::Templates);
+		return look.currentType == T::comma;
+	}
+
+	void parseArguments(std::vector<Expression>& args)
+	{
+		do
+		{
+			if (startsCableArgument())
+			{
+				auto& arg = args.emplace_back();
+				arg.offset = getOffset();
+				arg.cableArgument = true;
+				arg.outputs = parseCable();
+			}
+			else args.push_back(parseExpression());
+		} while (matchIf(T::comma));
+		match(T::greaterThan);
+	}
+
 	Expression parseExpression(int level = 0)
 	{
-		if (level == 3) return parseTerm();
-		const TokenType operators[] = { T::pipe, T::plus, T::arrow };
-		const char* paths[] = { "container.multi", "container.split", "container.chain" };
+		if (level == 4) return parseTerm();
+		const TokenType operators[] = { T::branch, T::pipe, T::plus, T::arrow };
+		const char* paths[] = { "container.branch", "container.multi", "container.split", "container.chain" };
 		auto first = parseExpression(level + 1);
 		if (currentType != operators[level]) return first;
 
 		Expression group;
 		group.offset = first.offset;
 		group.path = paths[level];
-		group.serialExpression = level == 2;
+		group.serialExpression = operators[level] == T::arrow;
 		group.children.push_back(std::move(first));
 		while (matchIf(operators[level])) group.children.push_back(parseExpression(level + 1));
 		return group;
@@ -316,15 +369,16 @@ private:
 			term.path = path();
 			if (matchIf(T::lessThan))
 			{
-				do
+				if (currentType != T::literal && currentType != T::minus) parseArguments(term.arguments);
+				else
 				{
 					Property arg;
 					arg.kind = Property::Positional;
 					arg.offset = getOffset();
 					parseValue(arg);
 					term.properties.push_back(arg);
-				} while (matchIf(T::comma));
-				match(T::greaterThan);
+					match(T::greaterThan);
+				}
 			}
 			if (currentType == T::openBracket) parseProperties(term.properties, true);
 			if (matchIf(T::colon)) term.children.push_back(parseTerm());

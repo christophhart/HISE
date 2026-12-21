@@ -100,7 +100,9 @@ private:
 		if (modulation.getNumChildren()) node.outputs.push_back(targets(modulation));
 		for (auto p : tree.getChildWithName(PropertyIds::Parameters))
 		{
-			auto& row = root ? ast.rows.emplace_back() : node.parameters.emplace_back();
+			const bool owned = root || p.getChildWithName(PropertyIds::Connections).isValid();
+			auto& rows = root ? ast.rows : owned ? node.rows : node.parameters;
+			auto& row = rows.emplace_back();
 			row.name = p[PropertyIds::ID].toString();
 			row.range = RangeHelpers::getDoubleRange(p);
 			// The runtime reader clamps intervals to 1. Preserve the editable XML value here.
@@ -113,7 +115,7 @@ private:
 			row.defaultValue = p.getProperty(PropertyIds::DefaultValue, row.range.rng.start);
 			row.hasValue = p.hasProperty(PropertyIds::Value);
 			row.value = p.getProperty(PropertyIds::Value, row.defaultValue);
-			if (root)
+			if (owned)
 			{
 				auto cables = p.getChildWithName(PropertyIds::Connections);
 				if (cables.getNumChildren()) row.outputs.push_back(targets(cables));

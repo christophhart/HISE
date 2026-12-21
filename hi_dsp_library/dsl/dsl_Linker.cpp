@@ -17,6 +17,7 @@ struct Linker
 
 	void link(GraphAST& ast)
 	{
+		bypass.unscaled = true;
 		Data::forEachType([&](auto type)
 		{
 			if (auto count = GraphAST::find(ast.properties, Data::getNumIdentifier(type).toString()))
@@ -28,16 +29,31 @@ struct Linker
 		});
 		index(ast.graph);
 		for (auto& source : pending) connect(*source.first, std::move(source.second));
+		// Resolve child interfaces before matching a parent's public controls against them.
+		bindChildren(ast.graph, ast);
+		bindRows(ast.rows, ast, ast.graph);
+	}
+
+	void bindChildren(Node& node, const GraphAST& ast)
+	{
+		for (auto& child : node.children) bindChildren(child, ast);
+		bindRows(node.rows, ast, node);
+	}
+
+	void bindRows(std::vector<Row>& rows, const GraphAST& ast, const Node& owner)
+	{
 		StringArray names;
-		for (auto& row : ast.rows)
+		for (const auto& param : owner.parameters) names.add(param.name);
+		for (auto& row : rows)
 		{
 			if (row.kind == Row::Connection)
-				connect(resolve(0, row.name, row.offset), std::move(row.outputs));
+				wire(row, row.scope);
 			else if (row.kind == Row::External)
 				bindData(ast, row);
 			else
 			{
-				if (!names.addIfNotAlreadyThere(row.name)) fail(row.offset, "Duplicate parameter: " + row.name);
+				if (!names.addIfNotAlreadyThere(NetworkHelpers::spelling(row.name)))
+					fail(row.offset, "Duplicate parameter: " + row.name);
 				bindParameter(row);
 			}
 		}
@@ -49,12 +65,29 @@ private:
 		throw TokenLocation::Error{ offset, message };
 	}
 
+	String parameterId(const docs::Node* record, const String& key, int offset) const
+	{
+		if (!record || record->findParameter(key)) return key;
+		String found;
+		for (const auto& p : record->parameters)
+		{
+			const auto id = p.info.getId();
+			if (NetworkHelpers::spelling(id) != key) continue;
+			if (found.isNotEmpty()) fail(offset, "Ambiguous parameter: " + key);
+			found = id;
+		}
+		return found.isEmpty() ? key : found;
+	}
+
 	void resolveParameters(Node& node) const
 	{
 		const auto* record = catalogue.find(node.path);
-		for (const auto& p : node.properties)
+		for (auto& p : node.properties)
+		{
+			p.key = parameterId(record, p.key, p.offset);
 			if (!p.fields.empty() && (!record || !record->findParameter(p.key)))
 				fail(p.offset, "Unknown parameter " + node.path + "." + p.key);
+		}
 		if (!record) return;
 		for (const auto& parameter : record->parameters)
 		{
@@ -102,13 +135,39 @@ private:
 		for (auto& child : node.children) index(child);
 	}
 
+	auto findSymbol(int scope, const String& name) const
+	{
+		auto it = symbols.find({ scope, name });
+		while (it == symbols.end() && scopes[scope].caller >= 0)
+		{
+			scope = scopes[scope].caller;
+			it = symbols.find({ scope, name });
+		}
+		return it;
+	}
+
 	Node& resolve(int scope, const String& name, int offset) const
 	{
 		if (auto it = internal.find(name); it != internal.end()) return *it->second;
-		auto it = symbols.find({ scope, name });
+		auto it = findSymbol(scope, name);
 		if (it == symbols.end()) fail(offset, "Unknown instance @" + name);
 		if (it->second.size() != 1) fail(offset, "Ambiguous @" + name + "; name the prototype instances");
 		return *it->second.front();
+	}
+
+	void wire(Row& row, int scope)
+	{
+		if (symbols.count({ scope, row.name }) || !row.name.containsChar('.'))
+			return connect(resolve(scope, row.name, row.offset), std::move(row.outputs));
+		auto& source = resolve(scope, row.name.upToLastOccurrenceOf(".", false, false), row.offset);
+		const auto label = row.name.fromLastOccurrenceOf(".", false, false);
+		const auto* record = catalogue.find(source.path);
+		const auto index = record ? record->outputNames.indexOf(label) : -1;
+		if (index < 0) fail(row.offset, "Unknown modulation output @" + row.name);
+		if (row.outputs.size() != 1 || row.outputs.front().empty()) fail(row.offset, "Expected one named output");
+		Outputs slots(record->outputNames.size());
+		slots[index] = std::move(row.outputs.front());
+		connect(source, std::move(slots));
 	}
 
 	void connect(Node& source, Outputs outputs)
@@ -124,6 +183,11 @@ private:
 				if (!(p->value.isInt() || p->value.isInt64()) || (int64)p->value != (int64)outputs.size())
 					fail(p->offset, "NumParameters does not match the output group");
 			GraphAST::set(source.properties, { "NumParameters", (int)outputs.size() });
+		}
+		else if (record && !record->outputNames.isEmpty())
+		{
+			if ((int)outputs.size() != record->outputNames.size())
+				fail(source.offset, "Wrong number of outputs on " + source.path);
 		}
 		else if (outputs.size() != 1 || outputs.front().empty())
 			fail(source.offset, source.path + " requires one non-empty output");
@@ -142,20 +206,31 @@ private:
 				else bindInput(stage);
 			}
 		if (source.outputs.empty()) source.outputs = std::move(outputs);
-		else for (auto& stage : outputs.front()) source.outputs.front().push_back(std::move(stage));
+		else for (size_t i = 0; i < outputs.size(); ++i)
+			for (auto& stage : outputs[i]) source.outputs[i].push_back(std::move(stage));
 	}
 
 	const Row& bindInput(Stage& stage)
 	{
 		auto name = stage.path;
 		stage.parameter = "Value";
-		if (name.containsChar('.') && !symbols.count({ stage.scope, name }))
+		if (name.containsChar('.') && findSymbol(stage.scope, name) == symbols.end())
 		{
 			stage.parameter = name.fromLastOccurrenceOf(".", false, false);
 			name = name.upToLastOccurrenceOf(".", false, false);
 		}
 		auto& target = resolve(stage.scope, name, stage.offset);
+		if (!target.parameter(stage.parameter))
+			for (const auto& row : target.rows)
+				if (row.kind == Row::Parameter && NetworkHelpers::spelling(row.name) == stage.parameter)
+					stage.parameter = row.name;
+		stage.parameter = parameterId(catalogue.find(target.path), stage.parameter, stage.offset);
 		const auto* param = target.parameter(stage.parameter);
+		if (!param && stage.parameter == "Bypassed")
+		{
+			if (!stage.next.empty()) fail(stage.offset, "Bypassed is a terminal target");
+			param = &bypass;
+		}
 		const auto endpoint = "@" + name + "." + stage.parameter;
 		if (!param) fail(stage.offset, "Unknown parameter " + endpoint);
 		if (!target.automated.addIfNotAlreadyThere(stage.parameter)) fail(stage.offset, "Already connected: " + endpoint);
@@ -287,6 +362,7 @@ private:
 		}
 	}
 
+	Row bypass; // Virtual target: no parameter record in the serialized node.
 	const docs::Catalogue& catalogue;
 	const std::vector<GraphAST::Scope>& scopes;
 	std::map<std::pair<int, String>, std::vector<Node*>> symbols;

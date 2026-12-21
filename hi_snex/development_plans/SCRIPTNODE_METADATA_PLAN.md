@@ -170,6 +170,10 @@ before projecting into `ValidatedJSON`. Positional DSP arguments must not shift 
   Infer configurable output counts from routing slots, checking explicit counts. Validate available choices including `"Cosine Half"`. Verify
   output limits, order, empty groups and target parameter eligibility. XML support does not imply SNEX
   support. C++ expression lowering needs a generated expression class, not raw string template substitution.
+- B4 pilot: retain ordered modulation labels separately from input IDs, including envelope CV/Gate.
+  Resolve exact parameter IDs first, then unique whitespace-stripped spellings. Keep original IDs in XML.
+  Model Bypassed separately from ordinary parameters. Cover ms_encode/decode, ramp, sig2mod, bipolar,
+  pma and jlinkwitzriley, plus fixed blocks, modchain, branch and soft_bypass. Do not infer SNEX support.
 - For B3 distinguish parameter modulation, routing send/receive, ordered switch outputs and typed data
   slots. Index slots by `ExternalData::getDataTypeName(t, true)`; one verified slot permits an omitted
   local index. Never derive public counts from consumers. Preserve records through catalogue JSON reload.

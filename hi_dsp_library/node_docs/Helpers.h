@@ -87,6 +87,7 @@ struct Node
 	std::vector<Parameter> parameters; // Dense order, retaining the original declared index in info.
 	std::vector<Callback> callbacks;
 	bool modulationOutput = false;
+	StringArray outputNames; // Ordered switch slots, independent of input parameter IDs.
 	bool needsModulationWrapper = false;
 	bool illegalPoly = false;
 	bool outsideSignalPath = false;
@@ -103,11 +104,11 @@ struct Factory
 {
 	String name;
 
-	template <class T> Node node() const
+	template <class T> Node node(const String& description = T::getDescription()) const
 	{
 		Node n;
 		n.factoryPath = name + "." + T::getStaticId().toString();
-		n.description = T::getDescription();
+		n.description = description;
 		T instance;
 		ParameterDataList list;
 		instance.createParameters(list);

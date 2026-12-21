@@ -1,7 +1,7 @@
 # SNEX and scriptnode roadmap
 
-Status: M0, structural pilot and M1 CLI/preprocessor scaffolding in place. B now targets the three-keyword
-network prototype and the first in-memory round trip. Track cross-project handovers here and implementation
+Status: M0, structural pilot, M1 CLI/preprocessor and B4 authoring prototype in place. All 15 builtin
+recipes have structural fixtures. Next: consolidate metadata in C; executable generation remains D/E. Track cross-project handovers here and implementation
 tasks in the linked plans. Paths are relative to this document.
 
 ## Main goal
@@ -50,7 +50,7 @@ F. Evaluate DSL as generator target
   connection facts for the pilot. No live graph, compiler or bulk migration required.
 - [x] **M1 - Parser handoff.** [Debug entry point](../../tools/snex_compiler/README.md#graph-compiler-handoff-development).
   `expand` / `expand-graph` resolves conditionals and invokes `scriptnode::dsl::Compiler`.
-- [ ] **B - Graph DSL prototype.** [Graph DSL plan](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md).
+- [x] **B - Graph DSL prototype.** [Graph DSL plan](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md).
   The minimal prototype parses an authored AST, validates against the catalogue and writes a scriptnode
   ValueTree. This tree is the instantiated network, shared with the visual editor and downstream exporter.
   `using` declares prototypes, `define @id` creates instances, `network` assembles them. Collections are
@@ -58,7 +58,10 @@ F. Evaluate DSL as generator target
   and reverse simplification separate. B3 links scoped instances, `=>` cables, `<=>` matched parameters
   and indexed external slots. Use the feedback and wet/dry networks as Debug round-trip fixtures. Defer
   dynamic specialization and broad regressions. Return missing structural facts to A. Do not generate
-  template arguments such as `NV` in the DSL. Active blocks still lack executable SNEX output.
+  template arguments such as `NV` in the DSL. B4 adds braced declarations and `template` with scoped
+  audio and cable arguments. Expansion precedes serialization. The [recipe checks](../../tools/snex_compiler/graph_tests/check_templates.py)
+  verify the 15 builtin factory variants and canonical round trips, not DSP parity. Active blocks still
+  lack executable SNEX output.
 - [ ] **X - Editable network conversion.** [Graph DSL plan, X](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md#x---bidirectional-network-conversion-follow-up-not-a-parser-prerequisite).
   Extend NetworkReader -> Simplifier -> Emitter to real XML. Preserve hierarchy, identities, wiring,
   comments and presentation. Optional `<DSL>` provenance covers only prototypes, classes and selector

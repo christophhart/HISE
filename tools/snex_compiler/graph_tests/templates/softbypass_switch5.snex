@@ -1,0 +1,20 @@
+#graph
+template SoftBypassSwitch5<A, B, C, D, E>
+{
+    ShowParameters:true;
+    Parameters:{ Switch[Range:0 .. 4, Interval:1] => @switcher; };
+    Graph:
+        control.xfader[@switcher, Mode:Switch] => (
+            @sb1.Bypassed | @sb2.Bypassed | @sb3.Bypassed | @sb4.Bypassed | @sb5.Bypassed
+        ) ->
+        chain[@sb_container, IsVertical:false]:(
+            soft_bypass[@sb1]:A -> soft_bypass[@sb2]:B -> soft_bypass[@sb3]:C ->
+            soft_bypass[@sb4]:D -> soft_bypass[@sb5]:E
+        );
+};
+
+network softbypass_switch5
+{
+    Graph:SoftBypassSwitch5<math.mul, math.mul, math.mul, math.mul, math.mul>;
+};
+#endgraph

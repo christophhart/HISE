@@ -1,0 +1,22 @@
+#graph
+using LP = jdsp.jlinkwitzriley[Type:0, Folded:true];
+using HP = jdsp.jlinkwitzriley[Type:1, Folded:true];
+
+template FrequencySplit2<Low, High>
+{
+    ShowParameters:true;
+    Parameters:
+    {
+        Band1[ID:"Band 1", Range:20 .. 1000 .. 20000, Value:187.9941165776183] =>
+            (@lr1_1.Frequency, @lr2_1.Frequency);
+    };
+    Graph:
+        (LP[@lr1_1] -> Low)[@band1] +
+        (HP[@lr2_1] -> High)[@band2];
+};
+
+network freq_split2
+{
+    Graph:FrequencySplit2<math.mul[@dummy1], math.mul[@dummy2]>;
+};
+#endgraph
