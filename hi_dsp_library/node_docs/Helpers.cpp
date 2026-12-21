@@ -1,4 +1,4 @@
-namespace scriptnode::docs
+namespace scriptnode::metadata
 {
 using Schema = hise::ValidatedJSON;
 using Key = Schema::MetadataItem::Key;
@@ -199,6 +199,19 @@ Result Catalogue::add(Node node)
 	return Result::ok();
 }
 
+StringArray Node::propertyIds() const
+{
+	if (factoryPath == "control.xfader") return { "NumParameters", "Mode" };
+	if (factoryPath == "control.cable_expr") return { "Code", "Debug" };
+	return {};
+}
+
+StringArray Node::propertyValues(const String& id) const
+{
+	if (factoryPath == "control.xfader" && id == "Mode") return faders::dynamic::getFaderModes();
+	return {};
+}
+
 Result Catalogue::createBuiltin(Catalogue& output)
 {
 	Catalogue catalogue;
@@ -217,12 +230,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	// Only construction-safe pilot types. Never retain the callbacks from createParameters().
 	auto& reverb = leaf(Factory{"fx"}.node<fx::reverb>());
 	reverb.illegalPoly = true;
-	reverb.callbacks.push_back({ Callback::Process, "Applies reverb without mixing in the dry signal." });
-	for (auto& p : reverb.parameters)
-	{
-		if (p.info.getId() == "Damping") p.description = "High-frequency absorption in the reverb tail.";
-		if (p.info.getId() == "Size") p.description = "Room size controlling the length of the reverb tail.";
-	}
+	reverb.callbacks.push_back({ Callback::Process });
 	// Network-only pilot records: no claim of standalone SNEX bindings.
 	pilot.push_back(Factory{"core"}.node<core::fix_delay>());
 	pilot.push_back(Factory{"core"}.node<core::file_player<1>>());
@@ -254,7 +262,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	pilot.push_back(Factory{"math"}.node<math::sig2mod<1>>());
 	pilot.push_back(Factory{"core"}.node<core::ramp<1>>());
 	pilot.push_back(Factory{"core"}.node<core::oscillator<1>>());
-	pilot.push_back(Factory{"jdsp"}.node<jdsp::jlinkwitzriley>("Linkwitz-Riley crossover filter"));
+	pilot.push_back(Factory{"jdsp"}.node<jdsp::jlinkwitzriley, false>());
 	pilot.back().externalSlots["Filters"] = 1;
 	for (auto n : { Factory{"control"}.node<control::bipolar<1, parameter::empty>>(),
 	                Factory{"control"}.node<control::pma<1, parameter::empty>>() })
@@ -339,8 +347,11 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	pilot.push_back(std::move(chain));
 
 	for (auto& n : pilot)
+	{
+		docs::describe(n);
 		if (auto r = catalogue.add(std::move(n)); r.failed())
 			return r;
+	}
 	output = std::move(catalogue);
 	return Result::ok();
 }

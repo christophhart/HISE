@@ -40,15 +40,19 @@ Put the model, schema, builder and builtin definitions in `hi_dsp_library/node_d
 `hi_dsp_library`; do not introduce a reverse dependency. Put the SNEX adapter in `hi_snex/snex_docs/` and keep
 backend-only graph extraction in `hi_scripting`. Include new sources through the corresponding module unity files.
 
-Add `HISE_INCLUDE_SCRIPTNODE_METADATA` in `hi_dsp_library/hi_dsp_library.h`, defaulting on for backend and
-standalone authoring tools, off for frontend and project DLL builds. Guard SNEX documentation integration with
-both this flag and `HISE_INCLUDE_SNEX_API_DOCS`. Do not tie native function registration to documentation flags.
+`HISE_INCLUDE_SCRIPTNODE_METADATA` enables the structural `scriptnode::metadata` catalogue. Enabling the
+DSL also includes that catalogue. `HISE_INCLUDE_SCRIPTNODE_DOCS` independently enables the optional
+`scriptnode::docs` descriptions and Markdown renderer. The backend and snex_compiler enable help; the
+playground exercises graph validation with help off. Frontend and project DLL builds default to neither.
+Keep authored prose in `node_docs/Documentation.cpp` or files included by it, behind the unity guard.
+The factory skips native description lookup when help is off. Preserve empty description fields for JSON
+compatibility. Never derive structural facts from prose. Keep `HISE_INCLUDE_SNEX_API_DOCS` independent.
 Keep `HISE_INCLUDE_SCRIPTNODE_DATABASE` independent during migration. No strings, catalogue construction or
 validation on the audio thread. No static registration dependent on translation unit initialization order.
 
 ## Phase 1 - Build the record and one factory
 
-1. Add `node_docs/Helpers.h` and `Helpers.cpp` in `scriptnode::docs`. Define `Node`, `Parameter`, `Callback`,
+1. Add `node_docs/Helpers.h` and `Helpers.cpp` in `scriptnode::metadata`. Define `Node`, `Parameter`, `Callback`,
    `Factory` and `Catalogue` as owned values. Use ordinary C++ data while authoring. Materialize `ValidatedJSON`
    once at the boundary, not a mutable `MetadataItem::Ptr` tree copied between fluent calls.
 2. Define one shared `ValidatedJSON` schema for `{ schemaVersion, nodes }`, initially version 1. Use `factoryPath`

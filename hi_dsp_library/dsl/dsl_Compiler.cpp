@@ -12,7 +12,7 @@ hise::UriLocation Compiler::Input::locationAt(int offset) const
 	return result;
 }
 
-Compiler::Output Compiler::compile(const Input& input, const docs::Catalogue& catalogue)
+Compiler::Output Compiler::compile(const Input& input, const metadata::Catalogue& catalogue)
 {
 	Output output;
 	auto failed = [&](const PassBase& pass)

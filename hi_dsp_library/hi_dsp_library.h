@@ -79,6 +79,17 @@ END_JUCE_MODULE_DECLARATION
 #define HISE_INCLUDE_SCRIPTNODE_METADATA (USE_BACKEND && !HI_EXPORT_AS_PROJECT_DLL)
 #endif
 
+/** Config: HISE_INCLUDE_SCRIPTNODE_DOCS
+    Include authored scriptnode help. Graph validation only needs the structural catalogue.
+*/
+#ifndef HISE_INCLUDE_SCRIPTNODE_DOCS
+#if USE_BACKEND && !HI_EXPORT_AS_PROJECT_DLL
+#define HISE_INCLUDE_SCRIPTNODE_DOCS 1
+#else
+#define HISE_INCLUDE_SCRIPTNODE_DOCS 0
+#endif
+#endif
+
 /** Config: HISE_INCLUDE_GRAPH_PREPROCESSOR
     Enable graph source expansion. Requires structural metadata, not SNEX or editor tools.
 */
@@ -276,6 +287,7 @@ Set this to 1 if you want to embed the libraries created with this module into y
 
 #if HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR
 #include "node_docs/Helpers.h"
+#include "node_docs/Documentation.h"
 #endif
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 #include "dsl/dsl_Compiler.h"

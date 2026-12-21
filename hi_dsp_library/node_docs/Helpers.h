@@ -1,6 +1,6 @@
 #pragma once
 
-namespace scriptnode::docs
+namespace scriptnode::metadata
 {
 using namespace juce;
 
@@ -98,17 +98,20 @@ struct Node
 	String parameterPrefix;
 
 	const Parameter* findParameter(const String& id) const;
+	StringArray propertyIds() const;
+	StringArray propertyValues(const String& id) const;
 };
 
 struct Factory
 {
 	String name;
 
-	template <class T> Node node(const String& description = T::getDescription()) const
+	template <class T, bool hasDescription = true> Node node() const
 	{
 		Node n;
 		n.factoryPath = name + "." + T::getStaticId().toString();
-		n.description = description;
+		if constexpr (HISE_INCLUDE_SCRIPTNODE_DOCS && hasDescription)
+			n.description = T::getDescription();
 		T instance;
 		ParameterDataList list;
 		instance.createParameters(list);
@@ -128,6 +131,7 @@ struct Catalogue
 	static Result createBuiltin(Catalogue& output);
 	Result add(Node node);
 	const Node* find(const String& path) const;
+	const auto& entries() const { return nodes; }
 	var toJSON() const;
 	Result load(const var& data);
 

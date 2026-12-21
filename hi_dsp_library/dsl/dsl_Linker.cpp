@@ -12,7 +12,7 @@ struct Linker
 	using Row = GraphAST::Row;
 	using Data = NetworkHelpers::Data;
 
-	Linker(const docs::Catalogue& records, const std::vector<GraphAST::Scope>& namespaces) :
+	Linker(const metadata::Catalogue& records, const std::vector<GraphAST::Scope>& namespaces) :
 		catalogue(records), scopes(namespaces) {}
 
 	void link(GraphAST& ast)
@@ -65,7 +65,7 @@ private:
 		throw TokenLocation::Error{ offset, message };
 	}
 
-	String parameterId(const docs::Node* record, const String& key, int offset) const
+	String parameterId(const metadata::Node* record, const String& key, int offset) const
 	{
 		if (!record || record->findParameter(key)) return key;
 		String found;
@@ -363,7 +363,7 @@ private:
 	}
 
 	Row bypass; // Virtual target: no parameter record in the serialized node.
-	const docs::Catalogue& catalogue;
+	const metadata::Catalogue& catalogue;
 	const std::vector<GraphAST::Scope>& scopes;
 	std::map<std::pair<int, String>, std::vector<Node*>> symbols;
 	std::map<String, Node*> internal;

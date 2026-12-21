@@ -21,11 +21,23 @@ struct Compiler
 	struct Output
 	{
 		String code;
-		docs::Node node;
+		metadata::Node node;
 		Array<hise::UriError> errors;
 	};
 
-	static Output compile(const Input& input, const docs::Catalogue& catalogue);
+	static Output compile(const Input& input, const metadata::Catalogue& catalogue);
+
+	/** Source-only context, available even when a graph block is unfinished or inactive. */
+	struct Cursor
+	{
+		enum Kind { Outside, Suppressed, Directive, Expression, Factory, Property, Field, Value } kind = Outside;
+		bool statementStart = false;
+		int braceDepth = 0;
+		Range<int> word;
+		String owner, key;
+	};
+
+	static Cursor cursorAt(const String& source, int index);
 };
 } // namespace dsl
 } // namespace scriptnode

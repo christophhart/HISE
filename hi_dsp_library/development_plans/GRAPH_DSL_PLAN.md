@@ -25,6 +25,8 @@ to byte-stable DSL. Neither a new runtime nor an additional deployment format is
   prototype can compile them all. Do not freeze the syntax in a comprehensive suite yet.
 - B4 pilot: braced components, nested parameters and connections, `template` arguments and 15 builtin
   recipe checks. See [B4](#b4---reusable-network-components).
+- B5: original-source cursor context for hover and basic completions in unfinished graph blocks. The
+  Zed extension has a separate C++-derived Tree-sitter grammar. Neither path invokes SNEX generation.
 - X: real XML file conversion, authoring provenance, canonical style and editor round trips. Downstream SNEX
   generation and execution are separate D/E milestones. Do not require a SNEX binding merely to read XML.
 
@@ -100,7 +102,7 @@ network GraphDemo
   `sn_graph error:` for DSL errors only, preserving URI, processor, severity and character index. Resolve
   line/column lazily at presentation. Carry spans through alias definitions and uses and later generated code.
 - Exactly one `network` per active block. The embedding adapter eventually replaces each block in source
-  order with executable SNEX and publishes its public `docs::Node` record into a translation-unit-local
+  order with executable SNEX and publishes its public `metadata::Node` record into a translation-unit-local
   catalogue. Never publish fragments or private IDs. No cross-block forward references. `--wrap-node`
   selects the filename stem, not the last block. Do not reprocess emitted code as graph source.
 - `snex_compiler expand --input:tools/snex_compiler/graph_tests/GraphDemo.snex -DHI_QUALITY=1` enters

@@ -5,7 +5,7 @@ namespace dsl
 
 struct Validator : public PassBase
 {
-	Validator(const GraphAST& source, const docs::Catalogue& records) : ast(source), catalogue(records) {}
+	Validator(const GraphAST& source, const metadata::Catalogue& records) : ast(source), catalogue(records) {}
 
 	void validate()
 	{
@@ -84,7 +84,7 @@ private:
 
 	StringArray formals;
 	const GraphAST& ast;
-	const docs::Catalogue& catalogue;
+	const metadata::Catalogue& catalogue;
 };
 
 } // namespace dsl

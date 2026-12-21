@@ -5,7 +5,7 @@ namespace dsl
 
 struct NetworkWriter : public PassBase
 {
-	explicit NetworkWriter(const docs::Catalogue& records) : catalogue(records) {}
+	explicit NetworkWriter(const metadata::Catalogue& records) : catalogue(records) {}
 
 	ValueTree createDspNetwork(const GraphAST& ast)
 	{
@@ -179,7 +179,7 @@ private:
 	}
 
 	std::map<String, ValueTree> nodesById;
-	const docs::Catalogue& catalogue;
+	const metadata::Catalogue& catalogue;
 };
 
 } // namespace dsl

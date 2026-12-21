@@ -62,6 +62,9 @@ F. Evaluate DSL as generator target
   audio and cable arguments. Expansion precedes serialization. The [recipe checks](../../tools/snex_compiler/graph_tests/check_templates.py)
   verify the 15 builtin factory variants and canonical round trips, not DSP parity. Active blocks still
   lack executable SNEX output.
+- [x] **B5 - Graph authoring pilot.** C++-derived Zed grammar, distinct instance captures, graph
+  cursor context, metadata-driven completion and optional Markdown hover. First reviewed records:
+  `control.xfader` and `fx.reverb`. Editor installation requires publishing the grammar revision.
 - [ ] **X - Editable network conversion.** [Graph DSL plan, X](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md#x---bidirectional-network-conversion-follow-up-not-a-parser-prerequisite).
   Extend NetworkReader -> Simplifier -> Emitter to real XML. Preserve hierarchy, identities, wiring,
   comments and presentation. Optional `<DSL>` provenance covers only prototypes, classes and selector

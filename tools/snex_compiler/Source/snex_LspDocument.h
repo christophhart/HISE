@@ -37,6 +37,7 @@ public:
 		bool snippets = false;
 		bool markdown = false;
 		mcl::TokenCollection::List builtins;
+		std::unique_ptr<scriptnode::metadata::Catalogue> graphCatalogue;
 	};
 
 	LspDocument(const std::string& uri, int version, const std::string& text, int channels = 2);

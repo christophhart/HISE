@@ -6,7 +6,7 @@ namespace dsl
 /** Only discard information reproducible by the pilot writer. Keep every container and its order. */
 struct Simplifier : public PassBase
 {
-	explicit Simplifier(const docs::Catalogue& records) : catalogue(records) {}
+	explicit Simplifier(const metadata::Catalogue& records) : catalogue(records) {}
 
 	void simplify(GraphAST& ast)
 	{
@@ -106,7 +106,7 @@ private:
 		ast = std::move(candidate);
 	}
 
-	void simplifyTarget(GraphAST::Expression& node, const GraphAST::Row& row, const docs::Parameter& parameter)
+	void simplifyTarget(GraphAST::Expression& node, const GraphAST::Row& row, const metadata::Parameter& parameter)
 	{
 		const auto& info = parameter.info;
 		const auto original = info.toRange();
@@ -186,7 +186,7 @@ private:
 	StringArray referenced;
 	std::map<String, const GraphAST::Expression*> instances;
 	IdAllocator ids;
-	const docs::Catalogue& catalogue;
+	const metadata::Catalogue& catalogue;
 };
 
 } // namespace dsl

@@ -36,7 +36,7 @@ struct Normalizer : public PassBase
 	using Row = GraphAST::Row;
 	using Nodes = std::vector<Expression>;
 
-	Normalizer(const GraphAST& source, const docs::Catalogue& records) : ast(source), catalogue(records) {}
+	Normalizer(const GraphAST& source, const metadata::Catalogue& records) : ast(source), catalogue(records) {}
 
 	GraphAST normalize()
 	{
@@ -472,7 +472,7 @@ private:
 	}
 
 	const GraphAST& ast;
-	const docs::Catalogue& catalogue;
+	const metadata::Catalogue& catalogue;
 	std::vector<GraphAST::Scope> scopes{ GraphAST::Scope{} };
 	std::map<int, StringArray> localIds;
 	int internalId = 0;

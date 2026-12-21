@@ -689,7 +689,7 @@ String Preprocessor::process()
 	TextBlock* graphStart = nullptr;
 	int graphDepth = 0;
 	Graph::Input input;
-	std::unique_ptr<scriptnode::docs::Catalogue> catalogue;
+	std::unique_ptr<scriptnode::metadata::Catalogue> catalogue;
 #endif
 
 	Array<bool> conditions;
@@ -725,8 +725,8 @@ String Preprocessor::process()
 			}
 			if (!catalogue)
 			{
-				catalogue = std::make_unique<scriptnode::docs::Catalogue>();
-				if (auto r = scriptnode::docs::Catalogue::createBuiltin(*catalogue); r.failed())
+				catalogue = std::make_unique<scriptnode::metadata::Catalogue>();
+				if (auto r = scriptnode::metadata::Catalogue::createBuiltin(*catalogue); r.failed())
 					b.throwError(r.getErrorMessage());
 			}
 			input.originalIndices.add(b.getCharNumber()); // EOF

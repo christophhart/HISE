@@ -35,9 +35,9 @@ snex_compiler expand --input:tools/snex_compiler/graph_tests/GraphDemo.snex -DHI
 flag to 0 to see the other branch. The preprocessor handles directives, numeric `-D` substitutions and
 source offsets. Only active graph bodies reach this function, once per block in source order.
 
-The only DSL keywords are `using` (prototype), `define @id` (one placed instance) and `network` (root).
-The example exercises class imports, instance overrides, properties, alias expansion and the audio graph.
-`Parameters`, `Connections` and `ExternalData` are network collection properties, not declarations.
+The DSL keywords are `using` (prototype), `define @id` (one instance), `template` (parameterized prototype)
+and `network` (root). The first three accept `= expression;` or a body with `Graph:` and local properties.
+`Parameters` and `Connections` belong to a network or container. Public `ExternalData` belongs to the network.
 Substitute one of these files in `graph_tests/` in the command above to inspect the linker:
 
 - `WetDry.snex`: inline offline controls, ordered switch outputs and modulation fan-out.
@@ -46,7 +46,20 @@ Substitute one of these files in `graph_tests/` in the command above to inspect 
 - `ExternalSlots.snex`: local control IDs, public table indices and shared filter data.
 - `ParameterRecords.snex`: inherited target ranges, scalar overrides, matched fan-out and descending ranges.
 
+- `TemplateComposition.snex`: nested `Twice<Twice<T>>`, scoped dry/wet instances and a caller-supplied cable.
+- `ComponentEndpoints.snex`: `empty`, `?`, named Gate output, whitespace-free IDs and a cable-only template.
+- `templates/`: one self-contained graph for each of the 15 builtin `TemplateNodeFactory` registrations.
+
 Reprocess the reconstructed DSL between `#graph` and `#endgraph` to compare XML and canonical text.
+On Windows with CDB and Debug `snex_compiler` on PATH, run:
+
+```sh
+python -B tools/snex_compiler/graph_tests/check_templates.py
+```
+
+This checks the XML against structural expectations from `StaticNodeWrappers.cpp`, then runs the emitted
+DSL through the compiler again and compares both dumps. It does not start HISE, execute DSP or require
+identical cosmetic properties to the original factory. Templates expand away before XML serialization.
 See the [DSL plan](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md) for prototype limits.
 
 The prototype prints network XML and reconstructed structural DSL in the Debug output. Inspect `parser.ast`,

@@ -1,0 +1,122 @@
+namespace scriptnode
+{
+namespace dsl
+{
+// Scan the original mixed-language buffer, not the preprocessed text. A half-typed string,
+// property or directive must not throw, and a macro expansion must never shift an edit range.
+Compiler::Cursor Compiler::cursorAt(const String& source, int index)
+{
+	Cursor result;
+	if (!source.containsChar('#')) return result;
+	auto p = source.getCharPointer();
+	int offset = 0;
+	auto advance = [&]() { ++p; ++offset; };
+	auto word = [](juce_wchar c) { return CharacterFunctions::isLetterOrDigit(c) || c == '_'; };
+	String last, previous, third;
+	std::vector<String> brackets;
+	bool active = false;
+	result.word = { index, index };
+	while (offset <= index && !p.isEmpty())
+	{
+		const auto start = p;
+		const int begin = offset;
+		const auto c = *p;
+		if (CharacterFunctions::isWhitespace(c)) { advance(); continue; }
+		if (c == '#' || (c == '/' && p[1] == '/'))
+		{
+			if (c == '#')
+			{
+				advance();
+				while (word(*p)) advance();
+				const String directive(start, p);
+				const String expected = active ? "#endgraph" : "#graph";
+				if (index <= offset && expected.startsWith(directive))
+				{
+					result.kind = Cursor::Directive;
+					result.word = { begin, offset };
+					result.key = expected;
+					return result;
+				}
+				if (directive == "#graph" || directive == "#endgraph")
+				{
+					active = directive == "#graph";
+					result.braceDepth = 0;
+					brackets.clear();
+					last = previous = third = {};
+				}
+			}
+			while (!p.isEmpty() && *p != '\n') advance();
+			if (index <= offset)
+			{
+				result.kind = active ? Cursor::Suppressed : Cursor::Outside;
+				return result;
+			}
+			continue;
+		}
+		if ((c == '/' && p[1] == '*') || c == '"' || c == '\'')
+		{
+			const bool block = c == '/';
+			advance();
+			if (block) advance();
+			bool closed = false;
+			while (!p.isEmpty())
+			{
+				if (block ? (*p == '*' && p[1] == '/') : *p == c)
+				{
+					if (block) advance();
+					advance();
+					closed = true;
+					break;
+				}
+				if (!block && *p == '\n') break;
+				if (!block && *p == '\\' && p[1] != 0) advance();
+				advance();
+			}
+			if (index < offset || (!closed && index == offset))
+			{
+				result.kind = active ? Cursor::Suppressed : Cursor::Outside;
+				return result;
+			}
+			continue;
+		}
+		if (!active) { advance(); continue; }
+		if (word(c))
+		{
+			while (word(*p)) advance();
+			if (index <= offset) { result.word = { begin, offset }; break; }
+		}
+		else
+		{
+			if (offset == index) break;
+			if (c == '{') ++result.braceDepth;
+			if (c == '}' && result.braceDepth > 0) --result.braceDepth;
+			if (c == '[') brackets.push_back(previous == "." ? third + "." + last : String());
+			if (c == ']' && !brackets.empty()) brackets.pop_back();
+			advance();
+		}
+		third = previous;
+		previous = last;
+		last = String(start, p);
+	}
+	if (!active) return result;
+	if (last == "@") result.kind = Cursor::Suppressed;
+	else if (last == ".")
+	{
+		result.kind = third == "@" ? Cursor::Suppressed : Cursor::Factory;
+		result.owner = previous;
+	}
+	else if (!brackets.empty())
+	{
+		result.owner = brackets.back();
+		result.kind = result.owner.isEmpty() ? Cursor::Field : Cursor::Property;
+		if (last == ":") { result.kind = Cursor::Value; result.key = previous; }
+	}
+	else
+	{
+		result.kind = Cursor::Expression;
+		result.statementStart = last.isEmpty() || last == ";" || last == "{";
+	}
+	return result;
+}
+} // namespace dsl
+} // namespace scriptnode

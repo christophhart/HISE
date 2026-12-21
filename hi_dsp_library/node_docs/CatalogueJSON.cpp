@@ -1,4 +1,4 @@
-namespace scriptnode::docs
+namespace scriptnode::metadata
 {
 namespace catalogue_json
 {

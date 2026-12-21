@@ -1,0 +1,21 @@
+#graph
+using Voice
+{
+    Graph:core.oscillator[@osc, FreqRatio:1.5] -> envelope.ahdsr[@env] -> envelope.voice_manager[@life];
+    Parameters:{ Ratio <=> @osc.FreqRatio; };
+    Connections:{ @env.Gate => @life.KillVoice; };
+};
+
+template Crossfade<A, B> = control.xfader[Mode:RMS] => (A | B);
+
+network ComponentEndpoints
+{
+    Graph:(empty ? Voice[@synth] -> math.mul[@level] ? math.mul[@direct])[@choice, Index:1];
+    Parameters:
+    {
+        Mode[Range:0 .. 2, Interval:1] => @choice.Index;
+        Ratio <=> @synth.Ratio;
+        Balance => Crossfade<@level, @direct>;
+    };
+};
+#endgraph

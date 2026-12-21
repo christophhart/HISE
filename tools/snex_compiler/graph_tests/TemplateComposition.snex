@@ -1,0 +1,35 @@
+PrepareSpecs ps;
+
+#graph
+template Twice<T> = T -> T;
+template FourPole<T> = Twice<Twice<T>>;
+
+template DryWet<T>
+{
+    Graph:(control.xfader[@mixer] => (@dry.Gain | @wet.Gain) -> core.gain[@dry])
+        + (T -> core.gain[@wet]);
+    Parameters:{ Mix => @mixer; };
+};
+
+using Band = DryWet<FourPole<filters.one_pole>>;
+
+template BipolarMod<Generator, Target>
+{
+    Parameters:{ Value => @pma; Intensity => @bipolar.Scale; };
+    Graph:modchain:(
+        chain:Generator -> math.sig2mod -> core.peak => @bipolar ->
+        control.bipolar[@bipolar] => @pma.Add -> control.pma[@pma] => Target
+    );
+};
+
+define @stereo
+{
+    Graph:Band[@left] | Band[@right];
+    Parameters:{ Mix <=> (@left.Mix, @right.Mix); };
+};
+
+network TemplateComposition
+{
+    Graph:BipolarMod<core.ramp, @stereo.Mix> -> stereo;
+};
+#endgraph

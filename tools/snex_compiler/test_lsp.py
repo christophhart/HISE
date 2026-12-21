@@ -300,6 +300,51 @@ class Lifecycle(unittest.TestCase):
         self.server.send(message('textDocument/' + method, id=method, params=params))
         return self.reply(method, error)
 
+    def test_graph_keywords(self):
+        self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
+        uri = 'untitled:keywords'
+        lines = ['#graph', 'using Level = core.gain;', 'template Twice<T> = T -> T;',
+                 'define @gain = Level;', 'network Example {', '    Graph:gain -> empty;',
+                 '    Parameters:{ Volume <=> @gain.Gain; };', '};', '#endgraph']
+        self.server.send(open_document(uri, 1, '\n'.join(lines)))
+        for row, name in [(0, '#graph'), (1, 'using'), (2, 'template'), (3, 'define'), (4, 'network'),
+                          (5, 'Graph'), (5, 'empty'), (6, 'Parameters'), (8, '#endgraph')]:
+            col = lines[row].index(name)
+            hover = self.navigation('hover', uri, row, col)
+            self.assertIn('### `' + name + '`', hover['contents']['value'])
+            self.assertEqual(hover['range']['end']['character'], col + len(name))
+        self.stop_documents()
+        self.start_documents()
+        for marked, name in [('#gr|', '#graph'), ('#graph\n#endg|', '#endgraph'),
+                             ('#graph\ntem|', 'template'), ('#graph\nnetwork N { Gr|', 'Graph')]:
+            item = next(i for i in self.complete_at(marked) if i['label'] == name)
+            self.assertEqual(item['textEdit']['newText'], name)
+            self.assertEqual(item['textEdit']['range']['start']['character'], 12 if name == 'Graph' else 0)
+            self.assertIn(name, item['documentation'])
+        self.stop_documents()
+
+    def test_graph_documentation(self):
+        self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
+        uri = 'untitled:graph'
+        lines = ['// #graph', '#graph', 'control.xfader[]', 'control.xfader[', '    Mode:RMS, Value:',
+                 '    // control.xfader', '    Comment:"control.xfader"', 'fx.reverb[Damping:0.5]', '#endgraph']
+        self.server.send(open_document(uri, 1, '\r\n'.join(lines)))
+        hover = self.navigation('hover', uri, 2, 10)
+        self.assertEqual(hover['range'], dict(start=dict(line=2, character=8), end=dict(line=2, character=14)))
+        text = hover['contents']['value']
+        for part in ('### control.xfader', 'Outside signal path', 'Value', 'NumParameters', 'Harmonics',
+                     'Common mistakes', 'control.branch_cable'):
+            self.assertIn(part, text)
+        self.assertIn('Fade curve', self.navigation('hover', uri, 4, 5)['contents']['value'])
+        self.assertIn('Crossfade position', self.navigation('hover', uri, 4, 16)['contents']['value'])
+        self.assertIn('absorption', self.navigation('hover', uri, 7, 12)['contents']['value'])
+        for line in (5, 6):
+            self.assertIsNone(self.navigation('hover', uri, line, lines[line].index('xfader')))
+        for line, col, expected in [(2, 8, 'xfader'), (3, 15, 'Value'), (4, 9, 'RMS')]:
+            self.server.send(completion(uri, line, col))
+            self.assertIn(expected, [i['label'] for i in self.reply(10)])
+        self.stop_documents()
+
     def test_navigation_snapshot(self):
         self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown', 'plaintext']}}})
         uri = 'file:///C%3A/Unsaved%20test.snex'

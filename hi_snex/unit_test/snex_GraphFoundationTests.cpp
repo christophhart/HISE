@@ -118,7 +118,7 @@ struct GraphFoundationTests : public FilterableUnitTest
 			pp.setCurrentFileName("test.snex");
 			String out;
 			auto result = pp.expandGraphs({}, out, [](const Preprocessor::Graph::Input& input,
-				const scriptnode::docs::Catalogue& catalogue)
+				const scriptnode::metadata::Catalogue& catalogue)
 			{
 				Preprocessor::Graph::Output output;
 				if (input.source.trim() == "first 4 after")
@@ -146,7 +146,7 @@ struct GraphFoundationTests : public FilterableUnitTest
 			 *  Scenario: Reload JSON, resolve aliases, inspect a modulation target and reject bad records.
 			 *  Expected: No shared instance state, order and indices survive, invalid loads are atomic.
 			 */
-			namespace d = scriptnode::docs;
+			namespace d = scriptnode::metadata;
 			d::Catalogue catalogue;
 			auto created = d::Catalogue::createBuiltin(catalogue);
 			expect(created.wasOk(), created.getErrorMessage());
@@ -191,6 +191,13 @@ struct GraphFoundationTests : public FilterableUnitTest
 				&& bound.setters[0].value.toString() == "Mode::Soft" && bound.setters[1].method == "setAmount");
 			expect(record->configuration.snex.bind(named, "core::gain<NV>", bound).failed());
 			expect(record->configuration.resolve(JSON::parse("[0.25,\"Bad\",2]"), positional).failed());
+			auto xfader = loaded.find("control.xfader");
+			expect(xfader && xfader->findParameter("Value") && xfader->propertyValues("Mode").contains("RMS"));
+			if (xfader)
+			{
+				expect(xfader->description.isNotEmpty() == (HISE_INCLUDE_SCRIPTNODE_DOCS != 0));
+				expect(scriptnode::docs::markdown(*xfader).isNotEmpty() == (HISE_INCLUDE_SCRIPTNODE_DOCS != 0));
+			}
 			auto envelope = loaded.find("envelope.ahdsr");
 			expect(envelope && envelope->findParameter("Gate") && envelope->outputNames.size() == 2
 				&& envelope->outputNames[0] == "CV" && envelope->outputNames[1] == "Gate");

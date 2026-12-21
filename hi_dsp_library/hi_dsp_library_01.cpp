@@ -108,6 +108,9 @@
 #include "dsp_nodes/DynamicsNode.cpp"
 
 #if HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if HISE_INCLUDE_SCRIPTNODE_DOCS
+#include "node_docs/Documentation.cpp"
+#endif
 #include "node_docs/Helpers.cpp"
 #include "node_docs/CatalogueJSON.cpp"
 #endif
