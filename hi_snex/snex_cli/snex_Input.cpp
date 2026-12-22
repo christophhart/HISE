@@ -142,8 +142,6 @@ std::pair<bool, String> CommandLineRunner::getUriContent(const String& uri) cons
 	for (const auto& item : EmbeddedData::getInputs())
 	{
 		auto source = String::fromUTF8(item.uri);
-		if (item.xml != nullptr && uri == input::sibling(source, "xml"))
-			return { true, String::fromUTF8(item.xml) };
 		if (item.javascript != nullptr && uri == input::sibling(source, "js"))
 			return { true, String::fromUTF8(item.javascript) };
 	}

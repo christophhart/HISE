@@ -232,6 +232,7 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 
 			UriErrorLogger::SimpleProfiler sp("preprocessing");
 			Preprocessor p(copy);
+			p.setCurrentFileName(memory.getLocation().uri);
 			p.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
 			p.addDefinitionsFromScope(memory.getPreprocessorDefinitions());
 			preprocessedCode = p.process();
@@ -375,6 +376,7 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 		memory.transformCode(*this, copy);
 
 		Preprocessor p(copy);
+		p.setCurrentFileName(memory.getLocation().uri);
 		p.addDefinitionsFromScope(memory.getPreprocessorDefinitions());
 		preprocessedCode = p.process();
 		snexExclusive = rawContext && p.isSnexExclusive();
@@ -460,6 +462,7 @@ snex::jit::NamespaceHandler& Compiler::parseWithoutCompilation(const juce::Strin
 	try
 	{
 		Preprocessor p(code);
+		p.setCurrentFileName(memory.getLocation().uri);
 		p.addDefinitionsFromScope(memory.getPreprocessorDefinitions());
 		preprocessedCode = p.process();
 	}
@@ -487,10 +490,14 @@ hise::UriError Compiler::validateSyntax(const String& code, const hise::UriLocat
 	{
 		auto classes = scope.addRuntimeCallables(callables);
 		Compiler validator(scope);
-		auto libraries = SnexObjectDatabase::parseIncludes(validator, numChannels, code, true);
+		auto libraries = SnexObjectDatabase::parseIncludes(validator, numChannels, code, true, nullptr, true);
 		SnexObjectDatabase::registerObjects(validator, numChannels, libraries);
 		scope.transformCode(validator, input);
 		Preprocessor pp(input);
+		pp.setCurrentFileName(scope.getLocation().uri);
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		pp.analyseGraphsOnly();
+#endif
 		pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
 		pp.addDefinitionsFromScope(scope.getPreprocessorDefinitions());
 		processed = pp.process();

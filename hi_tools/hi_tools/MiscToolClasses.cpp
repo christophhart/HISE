@@ -4026,19 +4026,16 @@ ValueToTextConverter ValueToTextConverter::createForOptions(const StringArray& o
 	return vtc;
 }
 
+#define HISE_TEXT_MODES(X) X(Frequency) X(Time) X(TempoSync) X(Pan) X(NormalizedPercentage) X(Decibel) \
+	X(Semitones) X(Seconds) X(Samples) X(Gain) X(PitchRatio) X(Cents) X(BPM) X(MidiNote) X(NormalizedMidiNote) X(Normalized)
+
 ValueToTextConverter ValueToTextConverter::createForMode(const String& modeString)
 {
 	ValueToTextConverter vtc;
 		
 #define FUNC(x) if(modeString == #x) { vtc.active = true; vtc.valueToTextFunction = ConverterFunctions::x; vtc.textToValueFunction = InverterFunctions::x; }
 
-	FUNC(Frequency);
-	FUNC(Time);
-	FUNC(TempoSync);
-	FUNC(Pan);
-	FUNC(NormalizedPercentage);
-	FUNC(Decibel);
-	FUNC(Semitones);
+	HISE_TEXT_MODES(FUNC)
 
 #undef FUNC
 
@@ -4071,11 +4068,7 @@ ValueToTextConverter ValueToTextConverter::fromString(const String& converterStr
 			vtc.itemList.removeEmptyStrings();
 
 #define FUNC(x) if(v.getProperty("function", "").toString() == #x) { vtc.valueToTextFunction = ConverterFunctions::x; vtc.textToValueFunction = InverterFunctions::x; }
-			FUNC(Frequency);
-			FUNC(Time);
-			FUNC(TempoSync);
-			FUNC(Pan);
-			FUNC(NormalizedPercentage);
+			HISE_TEXT_MODES(FUNC)
 #undef FUNC
 #else
 		// You haven't included zstd here...
@@ -4096,15 +4089,9 @@ ValueToTextConverter ValueToTextConverter::createForCustomClass(CustomConverter*
 
 StringArray ValueToTextConverter::getAvailableTextConverterModes()
 {
-	return {
-		"Frequency",
-		"Time",
-		"TempoSync",
-		"Pan",
-		"NormalizedPercentage",
-		"Decibel",
-		"Semitones"
-	};
+#define MODE_NAME(x) #x,
+	return { HISE_TEXT_MODES(MODE_NAME) };
+#undef MODE_NAME
 }
 
 String ValueToTextConverter::toString() const
@@ -4128,13 +4115,10 @@ String ValueToTextConverter::toString() const
 		
 #define FUNC(x) if(valueToTextFunction == ConverterFunctions::x) v.setProperty("function", #x, nullptr);
 
-		FUNC(Frequency);
-		FUNC(Time);
-		FUNC(TempoSync);
-		FUNC(Pan);
-		FUNC(NormalizedPercentage);
+		HISE_TEXT_MODES(FUNC)
 
 #undef FUNC
+#undef HISE_TEXT_MODES
 
 		MemoryBlock mb;
 		zstd::ZDefaultCompressor comp;

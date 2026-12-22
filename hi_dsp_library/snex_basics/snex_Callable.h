@@ -416,6 +416,7 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		int numChannels = 2;
 		std::vector<scriptnode::parameter::pod> parameters;
+		StringArray parameterUnits;
 		Context context = Context::RawFunctions;
 		StringArray optimizations;
 		var preprocessors;

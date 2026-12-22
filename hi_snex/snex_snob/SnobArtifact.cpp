@@ -327,6 +327,13 @@ struct Artifact::Helpers
 				return Result::fail("Invalid callback metadata");
 		}
 
+		// Optional tagged tail keeps existing unitless artifacts byte compatible.
+		if (!m.parameterUnits.isEmpty())
+		{
+			out.writeInt(0x54494e55); // UNIT
+			if (m.parameterUnits.size() != (int)m.parameters.size() || !writeList(out, m.parameterUnits))
+				return Result::fail("Invalid SNOB parameter units");
+		}
 		if (out.getDataSize() > Artifact::maxMetadataBytes)
 			return Result::fail("Artifact metadata exceeds its size limit");
 		encoded = out.getMemoryBlock();
@@ -403,6 +410,13 @@ struct Artifact::Helpers
 			m.callbacks.push_back(std::move(callback));
 		}
 
+		if (r.offset != size)
+		{
+			uint32_t tag;
+			if (!r.readU32(tag) || tag != 0x54494e55 || !readList(r, m.parameterUnits)
+			    || m.parameterUnits.isEmpty() || m.parameterUnits.size() != (int)m.parameters.size())
+				return false;
+		}
 		return r.offset == size && m.numChannels != 0;
 	}
 
@@ -636,6 +650,7 @@ var Artifact::Metadata::toJSON() const
 	for (const auto& p : parameters)
 		parameterIds.add(p.getId());
 	obj->setProperty("parameterIds", var(parameterIds));
+	obj->setProperty("parameterUnits", sa2var(parameterUnits));
 
 	return var(obj.get());
 }

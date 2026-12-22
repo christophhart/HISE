@@ -147,7 +147,7 @@ ValidatedJSON AudioCallbackSimulator::Event::createParameterEventsScheme(const S
 	pe.addProperty({
 		{ K::id, "ID" },
 		{ K::type, "String" },
-		{ K::description, "Parameter ID from the source XML file." },
+		{ K::description, "Parameter ID from the source #parameters block." },
 		{ K::defaultValue, exampleId },
 		{ K::optional, false }
 		});
@@ -812,7 +812,7 @@ static ValidatedJSON createListenersScheme()
 	specs.addProperty({ { K::id, "numChannels" }, { K::type, "int" }, { K::description, "Channel count" } });
 	listener("onReset", "Reports the initial node reset after onPrepare");
 	auto change = listener("onParameterChange", "Called after each scheduled parameter change");
-	change.addArgs({ { K::id, "parameterId" }, { K::type, "String" }, { K::description, "Parameter XML ID" } });
+	change.addArgs({ { K::id, "parameterId" }, { K::type, "String" }, { K::description, "Parameter ID" } });
 	change.addArgs({ { K::id, "value" }, { K::type, "double" }, { K::description, "Scheduled value" } });
 	auto dump = listener("onDumpBuffer", "Called synchronously by Console.dumpBuffer unless stripped");
 	dump.addArgs({ { K::id, "id" }, { K::type, "int" }, { K::description, "User-defined buffer identifier" } });
@@ -1295,7 +1295,7 @@ void StockJavascriptRuntimeCallable::parseTestData()
 			{
 				if (entries[i].hasProperty("Index"))
 				{
-					logError("ParameterEvents[" + String(i) + "]: Replace Index with the parameter XML ID");
+					logError("ParameterEvents[" + String(i) + "]: Replace Index with the parameter ID");
 					return;
 				}
 			}
@@ -1714,7 +1714,8 @@ void CommandLineCodeBuilder::flush()
 			for (int i = 0; i < parameters.size(); i++)
 			{
 				String cond;
-				cond << "if (P == " << String(i) << ") // " << parameters[i].first.getId();
+				const auto id = parameters[i].first.getId();
+				cond << "if (P == Parameters::" << id.removeCharacters(" \t\r\n") << ") // " << id;
 				builder << cond;
 				cppgen::StatementBlock sb(builder, true);
 				addCode(CallbackId::unknown, parameters[i].second);

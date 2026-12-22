@@ -68,6 +68,9 @@ struct Diagnostics
 		ReferenceCountedArray<ComplexType> typeList;
 		Array<UriError> errors;
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		std::vector<scriptnode::dsl::Compiler::Model> graphs;
+#endif
 		Status status = Status::Unprocessed;
 	};
 

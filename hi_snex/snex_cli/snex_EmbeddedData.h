@@ -11,7 +11,6 @@ struct EmbeddedData
 		const char* uri;
 		const char* instanceId;
 		const char* source;
-		const char* xml;
 		const char* javascript;
 		const char* definitions;
 		const char* optimizations;

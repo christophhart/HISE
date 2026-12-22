@@ -281,6 +281,15 @@ struct pod
 		NormalizedPercentage,
 		Decibel,
 		Semitones,
+		Seconds, 
+		Samples, 
+		Gain, 
+		PitchRatio, 
+		Cents, 
+		BPM, 
+		MidiNote, 
+		NormalizedMidiNote, 
+		Normalized,
 		numTextValueConverters
 	};
 

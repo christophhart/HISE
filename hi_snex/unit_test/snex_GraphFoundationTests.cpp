@@ -140,6 +140,99 @@ struct GraphFoundationTests : public FilterableUnitTest
 		}
 #endif
 
+		if (shouldRunTest("Parameter blocks"))
+		{
+			/** Setup: A file-scoped interface before its wrapped node.
+			 *  Scenario: Prepare both language targets and inspect the shared parameter metadata.
+			 *  Expected: Stable indices, snapped midpoint, correct converter and no XML input.
+			 */
+			const String code = "#parameters\nconst range Db { -100 .. -6 .. 0 $db };\n"
+				"export { Level[Db]; AttackTime[0 .. 10 $ms, ID:\"Attack Time\", DefaultValue:2]; };\n"
+				"#endparameters\ntemplate <int NV> struct Filter { SNEX_NODE(Filter);\n"
+				"template <int P> void setParameter(double v) {} };";
+			for (bool cpp : { false, true })
+			{
+				Preprocessor pp(code);
+				pp.setCurrentFileName("Filter.snex");
+				pp.emitCppParameters = cpp;
+				try
+				{
+					const auto text = pp.process();
+					expect(text.contains(cpp ? "struct Parameters" : "enum Parameters"));
+					expect(text.contains("AttackTime = 1") && text.contains("NumParameters = 2"));
+					expect(pp.getExpansionWarnings().size() == 1);
+					const auto& params = pp.parameterInterfaces["Filter"].parameters;
+					expect(params.size() == 2 && params[0].unit == scriptnode::metadata::Unit::Db
+					       && std::abs(params[0].info.defaultValue + 6.0f) < 0.001f
+					       && params[1].info.getId() == "Attack Time");
+				}
+				catch (const ParserHelpers::Error& e) { expect(false, e.errorMessage); }
+			}
+			auto note = hise::ValueToTextConverter::createForMode("NormalizedMidiNote");
+			expect(note.getTextForValue(60.0 / 127.0) == "C3" && note.getValueForText("C3") == 60.0 / 127.0);
+		}
+
+		if (shouldRunTest("Cable findings"))
+		{
+			/** Setup: A catalogue with an additional MIDI-only, non-compilable node.
+			 *  Scenario: Analyse incompatible contexts and typed fan-out without emitting a network.
+			 *  Expected: Structured proposals survive grouping and never turn into hard errors.
+			 */
+			namespace d = scriptnode::metadata;
+			using Graph = scriptnode::dsl::Compiler;
+			using F = Graph::Finding;
+			d::Catalogue catalogue;
+			expect(d::Catalogue::createBuiltin(catalogue).wasOk());
+			d::Node midi;
+			midi.factoryPath = "test.midi";
+			midi.needsMidiParent = true;
+			midi.compilation = d::Node::Support::No;
+			expect(catalogue.add(midi).wasOk());
+			auto analyse = [&](String text)
+			{
+				Graph::Input input;
+				input.source = text;
+				auto output = Graph::analyse(input, catalogue);
+				expect(output.errors.isEmpty(), output.errors.isEmpty() ? String() : output.errors[0].errorMessage);
+				return output;
+			};
+			auto model = analyse("network N { Graph:core.fix_delay[@d]; Parameters:{ Rate[$hz] => @d.DelayTime; }; };");
+			expect(model.model.cables.size() == 1 && model.model.cables[0].input == d::Unit::Hz
+			       && model.model.cables[0].expected == d::Unit::Ms && model.model.cables[0].warning.isNotEmpty());
+			Graph::Input editing;
+			editing.source = "network N { Graph:core.fix_delay[@d]; Parameters:{ Rate[$hz] => @d.DelayTime;"
+			                 " Broken => { $hz -> } => @d.FadeTime; }; };";
+			auto partial = Graph::analyse(editing, catalogue);
+			expect(!partial.errors.isEmpty() && partial.model.cables.size() == 1);
+			auto* symbol = partial.model.symbolAt(editing.source.indexOf("@d.DelayTime") + 1);
+			expect(symbol && symbol->declaration.getStart() == editing.source.indexOf("@d]") + 1);
+			auto context = analyse("network N { AllowCompilation:true; AllowPolyphonic:false; Graph:test.midi; };");
+			expect(context.findings.size() == 2 && context.findings[0].action == F::WrapMidiChain
+			       && context.findings[1].code == F::CompilationForbidden);
+			expect(analyse("network N { Graph:test.midi; };").warnings.isEmpty());
+			auto live = analyse("network N { Graph:math.expr[Code:\"input * 2\"]; };");
+			expect(live.findings.size() == 1 && live.findings[0].code == F::CompilationRequired);
+			auto groups = analyse("using Bad { Graph:core.fix_delay[@d]; Parameters:{ Rate[$hz] => @d.DelayTime; }; };"
+			                      "network N { Graph:Bad[@a] -> Bad[@b]; };");
+			expect(groups.findings.size() == 2 && groups.findings[0].argument == "Freq2Ms"
+			       && groups.warnings.size() == 2 && groups.warnings[0].callstack.size() == 1);
+			auto nested = analyse("template Ratio<T> = control.pma => T.FreqRatio; template Outer<X> = Ratio<X>;"
+			                      "network N { Graph:Outer<@player> -> core.file_player[@player]; };");
+			expect(nested.errors.isEmpty());
+			Graph::Input bad;
+			bad.source = "template Ratio<T> = control.pma => T.FreqRatio; template Outer<X> = Ratio<X>;"
+			             "network N { Graph:Outer<@d> -> core.fix_delay[@d]; };";
+			auto issue = Graph::analyse(bad, catalogue).errors;
+			expect(issue.size() == 1 && issue[0].charIndex == bad.source.indexOf("@d")
+			       && issue[0].callstack.size() == 2 && issue[0].callstack.back().first == "Ratio");
+			auto pma = analyse("network N { Graph:control.pma_unscaled[@p] => @d.DelayTime -> core.fix_delay[@d];"
+			                   "Parameters:{ Offset[$hz] => @p.Add; Value => @p; }; };");
+			expect(pma.findings.size() == 1 && pma.findings.front().target == "d");
+			auto match = analyse("network N { Graph:core.fix_delay[@d] -> math.add[@a, Unit:hz];"
+			                     "Parameters:{ Fade <=> @d.FadeTime; }; };");
+			expect(match.findings.empty());
+		}
+
 		if (shouldRunTest("Structural catalogue pilot"))
 		{
 			/** Setup: Builtins plus a fixture with mixed template and setter configuration.
@@ -323,9 +416,29 @@ struct GraphFoundationTests : public FilterableUnitTest
 			auto json = JSON::toString(documented.toJSON());
 			expect(restored.load(JSON::parse(json)).wasOk());
 			expect(JSON::toString(restored.toJSON()) == json);
+			// Setup: raw input, automatable bounds. Scenario: cross and collapse the bounds.
+			// Expected: clamped output, reversed direction and an invertible threshold.
+			scriptnode::control::multilogic::minmax2norm rangeNode;
+			rangeNode.setParameter<2>(12);
+			rangeNode.setParameter<0>(6);
+			expectEquals(rangeNode.getValue(), 0.5);
+			rangeNode.setParameter<0>(15);
+			expectEquals(rangeNode.getValue(), 1.0);
+			rangeNode.setParameter<1>(16);
+			expectEquals(rangeNode.getValue(), 0.25);
+			rangeNode.setParameter<1>(12);
+			rangeNode.setParameter<0>(12);
+			expectEquals(rangeNode.getValue(), 1.0);
+			rangeNode.setParameter<5>(1);
+			expectEquals(rangeNode.getValue(), 0.0);
 			auto retired = loaded.toJSON();
-			expect((int)retired["schemaVersion"] == 2);
-			retired.getDynamicObject()->setProperty("schemaVersion", 1);
+			expect((int)retired["schemaVersion"] == 3);
+			expect(loaded.find("core.fix_delay")->findParameter("FadeTime")->unit == d::Unit::Samples);
+			expect(loaded.find("filters.svf")->findParameter("Frequency")->unit == d::Unit::Hz);
+			expect(loaded.find("control.pma_unscaled")->unitGroup.joinIntoString(",") == "Value,Add");
+			auto converter = loaded.find("control.converter");
+			expect(converter->conversions.size() == 14 && converter->conversion(d::Unit::MidiNorm, d::Unit::Hz));
+			retired.getDynamicObject()->setProperty("schemaVersion", 2);
 			expect(loaded.load(retired).failed() && loaded.find("fx.reverb") == reverb);
 			auto bad = loaded.toJSON();
 			bad.getDynamicObject()->setProperty("unexpected", 1);

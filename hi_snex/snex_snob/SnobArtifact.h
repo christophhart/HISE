@@ -95,6 +95,7 @@ struct Artifact
 		scriptnode::StaticNodeProperties nodeProperties;
 		/** Stored as a length-prefixed scriptnode parameter::encoder block. */
 		std::vector<scriptnode::parameter::pod> parameters;
+		StringArray parameterUnits; // Optional, in parameter index order; independent of display formatting.
 
 		var toJSON() const;
 	};

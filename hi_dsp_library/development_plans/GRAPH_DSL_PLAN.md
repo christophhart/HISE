@@ -461,6 +461,9 @@ verify the inverse editor and interpreted/exported scaling. Structural round tri
 
 ## C4.5 - Clone authoring before C5
 
+Deferred until after [interactive graph development](../../hi_snex/development_plans/INTERACTIVE_GRAPH_PLAN.md).
+H0 is implemented. H1 will replace the current network declaration syntax.
+
 1. Declare logical `clone.serial<N>(T)`, `clone.parallel<N>(T)`, `clone.copy<N>(T)` mapping to
    container.clone with fixed SplitSignal. Map clone.spread/scale/harmonics/random/triangle/fixed/nyquist/
    ducker/toggle to control.clone_cable modes; clone.pack and clone.forward use their native counterparts.

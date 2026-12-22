@@ -113,6 +113,7 @@ public:
 			p.interval = 0.25f;
 			p.inverted = true;
 			p.textConverter = scriptnode::parameter::pod::Decibel;
+			m.parameterUnits.add("gain");
 			m.parameters.push_back(p);
 			expect(Artifact::write(m, raw, encoded).wasOk());
 			Artifact::Metadata decoded;
@@ -122,6 +123,7 @@ public:
 			if (decoded.parameters.empty())
 				return;
 
+			expect(decoded.parameterUnits == m.parameterUnits);
 			const auto& restored = decoded.parameters.front();
 			expectEquals(restored.getId(), p.getId());
 			expectEquals(restored.index, p.index);

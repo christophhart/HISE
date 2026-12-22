@@ -71,6 +71,8 @@ struct Compiler
 		Model model;
 	};
 
+	/** Resolve a block of type declarations without instantiating or writing a DSP network. */
+	static Output parameters(const Input& input);
 	static Output compile(const Input& input, const metadata::Catalogue& catalogue);
 	static Output analyse(const Input& input, const metadata::Catalogue& catalogue);
 

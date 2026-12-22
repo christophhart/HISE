@@ -159,7 +159,7 @@ snex_compiler export --input:Calc.snex,Node.snex --wrap-node:Node.snex --output:
   Use `--wrap-node` for all wrapped inputs or `--wrap-node:patterns` for a subset of a mixed export.
   Raw functions and complete unwrapped scriptnode callbacks use the class wrapper. Remove `#pragma snexclusive`
   before exporting a raw scratchpad. `--dump-cpp` is useful for inspecting individual generated adapters.
-- The project embeds SNEX, sibling XML and JS (or `--js:path`), definitions and optimization settings.
+- The project embeds SNEX (including parameter declarations) and JS (or `--js:path`), definitions and optimization settings.
   External audio and data are not bundled. At runtime use `--cwd` for embedded JS resources or supply
   `--js:path` to replace the script and resolve resources relative to that file.
 - Use a dedicated output folder. `.snex-export.json` tracks generated paths and content hashes. Re-exporting
@@ -225,7 +225,7 @@ It does not build or execute native C++. With `--agent`, read the `cpp` field. S
 ## Templates, definitions and named launches
 
 `create --js` writes compact SNEX and Javascript by default. Add `--verbose` for documented templates.
-Parameter automation uses the exact XML `ID` instead of `Index`; the listener receives the ID string too.
+Parameter automation uses the exact runtime `ID` instead of `Index`; the listener receives the ID string too.
 
 ```sh
 snex_compiler create --output:Player.snex --js --parameters:Gain:0.25 --verbose
@@ -236,8 +236,31 @@ Repeat `-DNAME=value` for finite integer or double constants visible to SNEX and
 accepts numbers or strings and is visible only to Javascript. Bare names mean 1. Both use `Preprocessors.NAME`
 in Javascript. Do not define the same name twice or use both prefixes for the same name. Only external `-D`
 values appear in the `preprocessors` field of `validate` output. Rebuild older SNOBs for format version 8.
-`compile` embeds the sibling XML parameter definitions in the SNOB. `validate --agent` lists their IDs in
-`parameterIds`. Processing the artifact no longer requires the XML or source.
+### Self-contained node parameters
+
+`create --parameters:Gain:1` writes a `#parameters` block in the source. Sibling parameter XML is ignored.
+Place the block at file scope, before or after the node. Omit `<Filter>` to use the filename stem.
+
+```cpp
+#parameters <Filter>
+const range Time { 0 .. 100 .. 2000 $ms };
+export
+{
+    AttackTime[Time, ID:"Attack Time", DefaultValue:20];
+    Gain[0 .. 1 $gain, DefaultValue:1];
+};
+#endparameters
+```
+
+The block targets `SNEX_NODE(Filter)`. Use `Parameters::AttackTime` (0), `Parameters::Gain` (1) and
+`Parameters::NumParameters` (2) inside the node. Wrapped nodes implement `template <int P> void
+setParameter(double value)`; unwrapped files use `void setParameter0(double value)` etc. A missing
+`DefaultValue` warns and uses the snapped normalised midpoint. Out-of-range defaults are errors.
+Local value/range constants and aliases do not escape the block. Graph wiring, `Value` and unscaled
+inputs are not supported here. Omit the block for parameterless nodes.
+
+`compile` embeds the definitions and semantic units in the SNOB. `validate --agent` lists `parameterIds`
+and `parameterUnits` in declaration order. Processing the artifact no longer requires the source.
 Ordinary definitions are fixed at export. Numeric `RUNTIME_` definitions can be overridden on load:
 
 ```sh
@@ -302,7 +325,7 @@ snex_compiler launch --input:Player.js --config:compare -DQUALITY=1 -MSAMPLE="sa
   `--`. Presence flags take booleans. Explicit CLI values override named settings, including individual definitions.
 - `--config` defaults to `default`. Supply a source or a `.js` entry point. A JS entry looks for a sibling
   `.snex` then `.h` unless `input` selects another source. `--js:path` selects metadata explicitly.
-- Resolve configuration `input` paths relative to the JS file. Each input uses its own XML and the same JS.
+- Resolve configuration `input` paths relative to the JS file. Each input uses its own parameter declarations and the same JS.
   Arrays run sequentially with independent runtimes. A failed run does not skip the rest, but the batch exits
   non-zero. Use unique output names, e.g. `--output:default` with distinct input stems. Do not share a trace path.
 - Discovery evaluates top-level Javascript with inert host methods and only CLI-supplied definitions. Do not

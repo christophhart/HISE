@@ -3152,6 +3152,19 @@ struct ValueToTextConverter
 			return String(roundToInt(v * 100.0)) + "%";
 		}
 
+		static String Seconds(double v) { return String(v) + " s"; }
+		static String Samples(double v) { return String(v) + " samples"; }
+		static String Gain(double v) { return String(v) + "x"; }
+		static String PitchRatio(double v) { return String(v) + "x"; }
+		static String Cents(double v) { return String(v) + " ct"; }
+		static String BPM(double v) { return String(v) + " BPM"; }
+		static String Normalized(double v) { return String(v, 3); }
+		static String MidiNote(double v)
+		{
+			return MidiMessage::getMidiNoteName(roundToInt(jlimit(0.0, 127.0, v)), true, true, 3);
+		}
+		static String NormalizedMidiNote(double v) { return MidiNote(v * 127.0); }
+
 		static String Semitones(double v)
 		{
 			String s;
@@ -3219,6 +3232,23 @@ struct ValueToTextConverter
 		{
 			return input.getDoubleValue() * 0.01;
 		}
+
+		static double Seconds(const String& s) { return s.getDoubleValue(); }
+		static double Samples(const String& s) { return s.getDoubleValue(); }
+		static double Gain(const String& s) { return s.getDoubleValue(); }
+		static double PitchRatio(const String& s) { return s.getDoubleValue(); }
+		static double Cents(const String& s) { return s.getDoubleValue(); }
+		static double BPM(const String& s) { return s.getDoubleValue(); }
+		static double Normalized(const String& s) { return s.getDoubleValue(); }
+		static double noteNumber(const String& input, double divisor)
+		{
+			const auto text = input.trim();
+			for (int i = 0; i < 128; ++i)
+				if (text.equalsIgnoreCase(ConverterFunctions::MidiNote(i))) return i / divisor;
+			return text.getDoubleValue();
+		}
+		static double MidiNote(const String& s) { return noteNumber(s, 1.0); }
+		static double NormalizedMidiNote(const String& s) { return noteNumber(s, 127.0); }
 
 		static double Semitones(const String& input)
 		{

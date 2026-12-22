@@ -34,11 +34,12 @@ struct Parser : public TokenIterator<GraphToken>, public PassBase
 		for (const auto& symbol : unresolved)
 			if (ast.constants.count(symbol.first))
 				errors.push_back({ symbol.second, "Declare constant before use: " + symbol.first });
-		if (errors.empty() && ast.id.isEmpty()) errors.push_back({ getOffset(), "Missing network declaration" });
+		if (errors.empty() && ast.id.isEmpty()) errors.push_back({ getOffset(), interfaceOnly ? "Missing parameter export" : "Missing network declaration" });
 		processed = true;
 	}
 
 	GraphAST ast;
+	bool interfaceOnly = false;
 
 private:
 	String identifier() { return parseIdentifier().toString(); }
@@ -80,6 +81,8 @@ private:
 		Constant body;
 		body.declaredAt = getOffset();
 		const auto type = identifier();
+		if (interfaceOnly && type != "range" && type != "value")
+			location.throwError("Only value and range constants are allowed in #parameters");
 		if (type == "value") body.kind = Constant::Value;
 		else if (type == "range") body.kind = Constant::Range;
 		else if (type == "expr") body.kind = Constant::Formula;
@@ -165,6 +168,20 @@ private:
 		const auto comment = lastComment;
 		lastComment.clear();
 
+		if (interfaceOnly && currentType == T::identifier && currentValue.toString() == "export")
+		{
+			if (ast.id.isNotEmpty()) location.throwError("Duplicate parameter export");
+			skip();
+			ast.id = "Parameters";
+			ast.graph.path = "empty";
+			Property parameters{ "Parameters", {}, start };
+			parseCollection(parameters);
+			ast.properties.push_back(std::move(parameters));
+			matchIf(T::semicolon);
+			return;
+		}
+		if (interfaceOnly && currentType != T::const_ && currentType != T::using_)
+			location.throwError("Expected const, using or export in #parameters");
 		if (matchIf(T::const_)) parseConstant();
 		else if (matchIf(T::using_) || matchIf(T::define_) || matchIf(T::template_))
 		{
@@ -207,10 +224,12 @@ private:
 						return;
 					}
 				}
+				if (interfaceOnly) location.throwError("Expected a value or range alias");
 				declaration.expression = parseExpression();
 			}
 			else
 			{
+				if (interfaceOnly) location.throwError("Expected a value or range alias");
 				declaration.structured = true;
 				parseProperties(declaration.properties, false, &declaration.expression);
 				if (declaration.expression.path.isEmpty()) location.throwError("Missing Graph property");
@@ -271,6 +290,18 @@ private:
 				item.key = "Unit";
 				item.value = identifier();
 				item.kind = Property::Symbol;
+			}
+			else if (bracket && parameter && (currentType == T::literal || currentType == T::minus
+			         || currentType == T::plus || (constant() && constant()->kind == Constant::Value)))
+			{
+				item.key = "Range";
+				item.rangeUse = std::make_shared<Transform>();
+				auto& body = item.rangeUse->body;
+				body.kind = Constant::Range;
+				body.offset = getOffset();
+				const auto begin = location.location;
+				while (!isEOF() && currentType != T::comma && currentType != T::closeBracket) skip();
+				body.content = String(begin, location.location);
 			}
 			else if (bracket && positionalRange())
 			{
@@ -474,7 +505,14 @@ private:
 						location.throwError("Parameter ID must match its whitespace-free spelling");
 					row.name = original;
 				}
-				parseArrow(row.outputs);
+				if (interfaceOnly)
+				{
+					if (currentType != T::semicolon) location.throwError("Connections are not allowed in #parameters");
+					for (const auto& field : row.properties)
+						if (field.key == "Value" || field.collection || !field.fields.empty() || field.kind == Property::Import)
+							throw TokenLocation::Error{ field.offset, "Invalid parameter attribute: " + field.key };
+				}
+				else parseArrow(row.outputs);
 			}
 			match(T::semicolon);
 		}

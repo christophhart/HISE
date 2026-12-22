@@ -12,6 +12,69 @@ hise::UriLocation Compiler::Input::locationAt(int offset) const
 	return result;
 }
 
+Compiler::Output Compiler::parameters(const Input& input)
+{
+	Output output;
+	auto failed = [&](const PassBase& pass)
+	{
+		output.errors.addArray(pass.getErrors([&](UriError& e, int offset)
+		{
+			e.fillLocation(input.locationAt(offset));
+		}));
+		return !pass.wasOk();
+	};
+	try
+	{
+		Parser parser(input.source);
+		parser.interfaceOnly = true;
+		parser.parse();
+		if (failed(parser)) return output;
+		metadata::Catalogue empty;
+		Validator validator(parser.ast, empty);
+		validator.validate();
+		if (failed(validator)) return output;
+		ModelBuilder{ input, output.model, parser.ast }.collect();
+		StringArray ids, names;
+		for (auto row : *parser.ast.properties.front().collection)
+		{
+			const auto name = NetworkHelpers::spelling(row.name);
+			if (name == "NumParameters" || !names.addIfNotAlreadyThere(name) || !ids.addIfNotAlreadyThere(row.name))
+				throw TokenLocation::Error{ row.offset, "Duplicate or reserved parameter: " + name };
+			auto& fields = row.properties;
+			fields.erase(std::remove_if(fields.begin(), fields.end(), [](const auto& p) { return p.key == "ID"; }),
+			             fields.end());
+			row.range = InvertableParameterRange(0, 1);
+			Linker::applyFields(row, false);
+			if (!GraphAST::find(fields, "DefaultValue"))
+			{
+				row.defaultValue = row.range.snapToLegalValue(row.range.convertFrom0to1(0.5, true));
+				auto warning = UriError::warn("Missing default value for parameter " + name);
+				warning.fillLocation(input.locationAt(row.offset));
+				output.warnings.add(warning);
+			}
+			metadata::Parameter p;
+			auto& info = p.info;
+			info.ok = info.setId(row.name);
+			if (!info.ok) throw TokenLocation::Error{ row.offset, "Invalid parameter ID: " + row.name };
+			info.index = (int)output.node.parameters.size();
+			info.setRange(row.range);
+			info.defaultValue = (float)row.defaultValue;
+			p.unit = row.nativeUnit;
+			const auto display = NetworkHelpers::converter(row.unit);
+			if (display.isNotEmpty())
+				info.textConverter = (parameter::pod::TextValueConverters)info.getTextValueConverterNames().indexOf(display);
+			output.node.parameters.push_back(p);
+		}
+	}
+	catch (const TokenLocation::Error& e)
+	{
+		auto error = UriError::fail(e.errorMessage);
+		error.fillLocation(input.locationAt(e.charIndex));
+		output.errors.add(error);
+	}
+	return output;
+}
+
 static Compiler::Output processGraph(const Compiler::Input& input, const metadata::Catalogue& catalogue, bool analyse)
 {
 	Compiler::Output output;

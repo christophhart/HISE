@@ -405,6 +405,7 @@ private:
 		binding.resolved = true;
 	}
 
+public:
 	static void applyFields(Row& row, bool existing)
 	{
 		const auto* defaults = GraphAST::find(row.properties, "DefaultValue");
@@ -481,6 +482,7 @@ private:
 			fail(row.offset, "Parameter value outside range: " + row.name);
 	}
 
+private:
 	void bindData(const GraphAST& ast, Row& row)
 	{
 		const auto type = NetworkHelpers::dataType(row.name);

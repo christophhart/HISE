@@ -1,4 +1,11 @@
 // A short mono render with events at the start, inside a block, at a boundary and on the last sample.
+#parameters
+export
+{
+	Gain[0 .. 1 $gain, DefaultValue:0];
+};
+#endparameters
+
 SNEX_NODE(Timeline);
 static constexpr bool isModNode() { return false; }
 static constexpr bool isPolyphonic() { return false; }

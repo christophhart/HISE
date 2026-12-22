@@ -1,5 +1,14 @@
 #include <wrap>
 
+#parameters
+export
+{
+	Position[0 .. 1, DefaultValue:0];
+	InputHop[-4 .. 4, DefaultValue:1];
+	Loop[0 .. 1, Interval:1, DefaultValue:0];
+};
+#endparameters
+
 SNEX_NODE(TransportPlayer);
 static constexpr bool isModNode() { return false; }
 static constexpr bool isPolyphonic() { return false; }

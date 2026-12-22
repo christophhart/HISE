@@ -209,7 +209,6 @@ private:
 	JavascriptSource launchSource;
 	SnexCallableObjectBase::CreateData makeCreateData(const String& uri);
 	File getProcessOutputFile(PrepareSpecs ps, const String& wildcard) const;
-	std::vector<scriptnode::parameter::pod> getParameterList(const String& uri) const;
 	std::unique_ptr<CommandLineSession> createCompiler();
 	std::unique_ptr<MetadataProviderBase> createMetadataProvider();
 	bool hasOption(Options o) const;

@@ -429,6 +429,10 @@ InvocationResult CommandLineRunner::finish(int code)
 				else
 					msg << m.toMessageWithLocation() << "\n";
 
+				if (selectedMode.action == Action::ExpandGraph)
+					for (auto i = m.callstack.rbegin(); i != m.callstack.rend(); ++i)
+						msg << "    in " << i->first << " at line " << i->second.line << "(" << i->second.col << ")\n";
+
 				if (m.metadata.getDynamicObject() != nullptr)
 					msg << JSON::toString(m.metadata) << "\n";
 			}
@@ -706,15 +710,30 @@ int CommandLineRunner::expandGraph()
 		throw UriError::fail(stream.getStatus().getErrorMessage());
 	jit::GlobalScope scope;
 	scope.setPreprocessorDefinitions(preprocessors, false);
-	jit::Preprocessor pp(stream.readEntireStreamAsString());
+	const auto graphSource = stream.readEntireStreamAsString();
+	jit::Preprocessor pp(graphSource);
 	pp.setCurrentFileName(source.getFullPathName());
 	pp.setGraphProcessorId(getUriProcessorId());
 	pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
 	String expanded;
-	if (pp.expandGraphs(scope.getPreprocessorDefinitions(), expanded).failed())
+	const auto result = pp.expandGraphs(scope.getPreprocessorDefinitions(), expanded);
+	StringArray seen;
+	auto report = [&](UriError issue)
 	{
-		for (const auto& error : pp.getExpansionErrors())
-			logUriError(SourceType::Compilation, error);
+		String key = String(issue.charIndex) + ":" + issue.errorMessage;
+		for (auto& frame : issue.callstack)
+		{
+			key << ":" << frame.second.charIndex;
+			const auto prefix = graphSource.substring(0, frame.second.charIndex);
+			frame.second.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
+			frame.second.col = prefix.length() - prefix.lastIndexOfChar('\n');
+		}
+		if (seen.addIfNotAlreadyThere(key)) logUriError(SourceType::Compilation, issue);
+	};
+	for (const auto& warning : pp.getExpansionWarnings()) report(warning);
+	if (result.failed())
+	{
+		for (const auto& error : pp.getExpansionErrors()) report(error);
 		return 1;
 	}
 
@@ -1271,14 +1290,6 @@ int CommandLineRunner::create()
 		return 1;
 	}
 
-	auto parameterFile = f.withFileExtension(".xml");
-
-	if (parameterFile.existsAsFile())
-	{
-		logError(parameterFile.getFullPathName() + " already exists");
-		return 1;
-	}
-
 	auto jsFile = f.withFileExtension(".js");
 
 	if (jsFile.existsAsFile() && hasOption(Options::RuntimeJavascript))
@@ -1306,9 +1317,11 @@ int CommandLineRunner::create()
 		auto value = p.fromFirstOccurrenceOf(":", false, false).getDoubleValue();
 
 		parameter::pod data;
-		data.setId(id);
+		data.ok = data.setId(id);
+		if (!data.ok || id.trim().isEmpty()) throw UriError::fail("Invalid parameter ID: " + id);
+		data.index = (int)parameters.size();
 		data.defaultValue = value;
-		data.setRange({ 0.0, 1.0 });
+		data.setRange({ jmin(0.0, value), jmax(1.0, value) });
 		parameters.push_back(data);
 	}
 	
@@ -1373,17 +1386,15 @@ int CommandLineRunner::create()
 		b.setDisableBody(CallbackId::processFrameDyn);
 	}
 
-	ValueTree parameterTree(PropertyIds::Parameters);
-
+	String header;
+	if (!parameters.empty()) header << "#parameters\nexport\n{\n";
 	for (const auto& pData : parameters)
 	{
-		ValueTree p(PropertyIds::Parameter);
-		p.setProperty(PropertyIds::ID, pData.getId(), nullptr);
-		p.setProperty(PropertyIds::Value, pData.defaultValue, nullptr);
-		RangeHelpers::storeDoubleRange(p, pData.toRange(), nullptr);
-		p.setProperty(PropertyIds::DefaultValue, pData.defaultValue, nullptr);
-
-		parameterTree.addChild(p, -1, nullptr);
+		const auto id = pData.getId();
+		const auto symbol = id.removeCharacters(" \t\r\n");
+		header << "\t" << symbol << "[" << pData.min << " .. " << pData.max << ", DefaultValue:" << pData.defaultValue;
+		if (id != symbol) header << ", ID:" << JSON::toString(var(id), true);
+		header << "];\n";
 		b.addParameter(pData.getId(), verbose ? "// default: " + String(pData.defaultValue) : String());
 	}
 
@@ -1415,19 +1426,23 @@ int CommandLineRunner::create()
 	auto cp = b.makeCodeProvider();
 	auto s = cp->getContent(bl.uri);
 	auto cd = makeCreateData(f.getFullPathName());
+	if (!parameters.empty())
+	{
+		s.second = header + "};\n#endparameters\n\n" + s.second;
+		cp = std::make_unique<SnexSession::RawStringProvider>(s.second, bl.uri, Identifier(cd.getInstanceId()));
+		cd.parameters = parameters;
+	}
 
 	SnexSession::Ptr validator = new SnexSession(cd, std::move(cp));
 	validator->setUseInterpreter(true);
 	validator->finaliseRuntimeCallables();
 
-	if (validator->getLastCompileResult().wasOk())
+	if (validator->getLastCompileResult().failed())
+		throw UriError::fail(validator->getLastCompileResult().getErrorMessage());
 	{
-		f.replaceWithText(s.second);
+		if (!f.replaceWithText(s.second)) throw UriError::fail("Cannot write " + bl.uri);
 		b.logMessage("Created SNEX file " + f.getFullPathName());
 		
-		auto pxml = parameterTree.createXml()->createDocument("");
-		parameterFile.replaceWithText(pxml);
-		b.logMessage("Created Parameter XML file " + parameterFile.getFullPathName());
 
 		if (createJs)
 		{
@@ -1482,8 +1497,29 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 	cd.url.second.processorId = getUriProcessorId();
 	cd.url.second.uri = uri;
 
-	if (!uri.endsWithIgnoreCase(".snob"))
-		cd.parameters = getParameterList(uri);
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (!uri.endsWithIgnoreCase(".snob") && selectedMode.action != Action::Create)
+	{
+		const auto text = getUriContent(uri).second;
+		jit::Preprocessor pp(text);
+		pp.setCurrentFileName(uri);
+		pp.setGraphProcessorId(getUriProcessorId());
+		if (auto issue = pp.readParameterInterfaces(); issue.failed()) throw issue;
+		for (auto warning : pp.getExpansionWarnings())
+		{
+			const auto prefix = text.substring(0, warning.charIndex);
+			warning.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
+			warning.col = prefix.length() - prefix.lastIndexOfChar('\n');
+			logUriError(SourceType::Compilation, warning);
+		}
+		if (auto it = pp.parameterInterfaces.find(cd.getInstanceId()); it != pp.parameterInterfaces.end())
+			for (const auto& p : it->second.parameters)
+			{
+				cd.parameters.push_back(p.info);
+				cd.parameterUnits.add(scriptnode::metadata::unitName(p.unit));
+			}
+	}
+#endif
 	cd.numChannels = getChannelCount();
 	cd.optimizations = getOptimizations();
 	cd.preprocessors = preprocessors;
@@ -1518,25 +1554,6 @@ File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wild
 	f = f.replace("{blockSize}", String(ps.blockSize));
 	f = f.replace("{oversampling}", getOption(Options::Oversampling, "1"));
 	return getFile(f);
-}
-
-std::vector<scriptnode::parameter::pod> CommandLineRunner::getParameterList(const String& uri) const
-{
-	std::vector<scriptnode::parameter::pod> parameterInfo;
-	const auto definitions = getUriContent(input::sibling(uri, "xml"));
-	if (!definitions.first)
-		return parameterInfo;
-
-	if (auto xml = XmlDocument::parse(definitions.second))
-	{
-		auto pTree = ValueTree::fromXml(*xml);
-		for (auto p : pTree)
-		{
-			parameterInfo.push_back(scriptnode::parameter::pod(p));
-		}
-	}
-
-	return parameterInfo;
 }
 
 int CommandLineRunner::perform()
@@ -1637,7 +1654,8 @@ int CommandLineRunner::performAction()
 	}
 	catch (UriError& e)
 	{
-		logError(e.errorMessage);
+		if (e.uri.isNotEmpty()) logUriError(SourceType::Compilation, e);
+		else logError(e.errorMessage);
 		return 1;
 	}
 

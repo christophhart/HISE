@@ -156,9 +156,6 @@ int CommandLineRunner::exportProject()
 		const auto source = input::readFile(file);
 		if (!source.first || source.second.trim().isEmpty())
 			throw UriError::fail("Missing or empty SNEX input: " + uri);
-		const auto xml = input::readFile(file.withFileExtension("xml"));
-		if (file.withFileExtension("xml").exists() && (!xml.first || !XmlDocument::parse(xml.second)))
-			throw UriError::fail("Invalid parameter XML for " + uri);
 		const auto js = getJavascriptSource();
 		if (!js.content.first && (hasOption(Options::RuntimeJavascript) || File(js.uri).exists()))
 			throw UriError::fail("Missing Javascript metadata: " + js.uri);
@@ -195,10 +192,9 @@ int CommandLineRunner::exportProject()
 			throw UriError::fail(uri + ": No callable entry points. Use --wrap-node for template nodes.");
 		const auto suffix = String(sessions.size());
 		const auto src = project::blob(registry, "source" + suffix, source.second);
-		const auto params = xml.first ? project::blob(registry, "xml" + suffix, xml.second) : String("nullptr");
 		const auto script = js.content.first ? project::blob(registry, "js" + suffix, js.content.second) : String("nullptr");
 		entries << "\t\t{ " << JSON::toString(var(uri), true) << ", " << JSON::toString(var(cd.getInstanceId()), true)
-		        << ", " << src << ", " << params << ", " << script << ", " << JSON::toString(var(definitions), true)
+		        << ", " << src << ", " << script << ", " << JSON::toString(var(definitions), true)
 		        << ", " << JSON::toString(var(getOption(Options::Optimizations)), true) << ", "
 		        << (wrapped ? "true" : "false") << ", " << cd.numChannels << " },\n";
 		sessions.add(session.get());

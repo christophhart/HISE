@@ -143,7 +143,8 @@ struct SnexObjectDatabase
 
 #if HISE_INCLUDE_SNEX_PREPROCESSOR
 	static LibraryBuilderBase::List parseIncludes(Compiler& c, int numChannels, const String& code,
-	                                             bool throwOnError, String* exportSource = nullptr);
+	                                             bool throwOnError, String* exportSource = nullptr,
+	                                             bool diagnosticsOnly = false);
 #endif
 	/** Resolve an ordered dependency list without scanning source. Throws UriError for unknown libraries. */
 	static LibraryBuilderBase::List resolveLibraries(Compiler& c, int numChannels, const StringArray& names);

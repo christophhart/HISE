@@ -50,6 +50,8 @@ namespace PreprocessorTokens
 DECLARE_HNODE_JIT_TOKEN(if_, "#if")      
 DECLARE_HNODE_JIT_TOKEN(endif_, "#endif")
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
+DECLARE_HNODE_JIT_TOKEN(parameters_, "#parameters")
+DECLARE_HNODE_JIT_TOKEN(endParameters_, "#endparameters")
 DECLARE_HNODE_JIT_TOKEN(graph_, "#graph")
 DECLARE_HNODE_JIT_TOKEN(endGraph_, "#endgraph")
 #endif 
@@ -81,7 +83,14 @@ struct Preprocessor
 	using Graph = scriptnode::dsl::Compiler;
 	using GraphCallback = decltype(&Graph::compile);
 	const Array<hise::UriError>& getExpansionErrors() const { return expansionErrors; }
+	const Array<hise::UriError>& getExpansionWarnings() const { return expansionWarnings; }
 	void setGraphProcessorId(const String& id) { graphProcessorId = id; }
+	std::vector<Graph::Model> graphModels;
+	/** Read authoring metadata before creating the wrapped callback transformers. */
+	hise::UriError readParameterInterfaces();
+	std::map<String, scriptnode::metadata::Node> parameterInterfaces;
+	bool emitCppParameters = false;
+	void analyseGraphsOnly() { graphCallback = Graph::analyse; }
 	/** Authoring only. Preserve imports and return ordinary unwrapped source. */
 	Result expandGraphs(const ExternalPreprocessorDefinition::List& definitions, String& output,
 	                    GraphCallback compiler = Graph::compile);
@@ -153,7 +162,7 @@ private:
 	void addNewDefinitions(ExternalPreprocessorDefinition::List& a);
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	Array<hise::UriError> expansionErrors;
+	Array<hise::UriError> expansionErrors, expansionWarnings;
 	String graphProcessorId;
 	GraphCallback graphCallback = Graph::compile;
 	bool preserveDirectives = false;
@@ -254,6 +263,9 @@ private:
 	static juce::String toString(const TextBlockList& blocks);
 
 	TextBlockList parseTextBlocks();
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	void prepareInterfaces(TextBlockList& blocks);
+#endif
 
 	void parsePragma(TextBlock& b);
 	void parseInclude(TextBlock& b);

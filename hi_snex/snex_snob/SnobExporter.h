@@ -72,7 +72,8 @@ struct Exporter
 	                    const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables = {},
 	                    const var& preprocessors = {},
 	                    const std::vector<scriptnode::parameter::pod>& parameters = {},
-	                    const String& preparedCode = {}, const StringArray& runtimeIds = {});
+	                    const String& preparedCode = {}, const StringArray& runtimeIds = {},
+	                    const StringArray& parameterUnits = {});
 };
 
 } // namespace snob

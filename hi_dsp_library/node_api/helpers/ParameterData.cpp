@@ -554,19 +554,9 @@ namespace parameter
 			return ValueToTextConverter::createForOptions(getParameterNames().toStringArray());
 		}
 
-		switch (info.textConverter)
-		{
-		case pod::Frequency: return ValueToTextConverter::createForMode("Frequency");
-		case pod::Time:		 return ValueToTextConverter::createForMode("Time");
-		case pod::TempoSync: return ValueToTextConverter::createForMode("TempoSync");
-		case pod::Pan:		 return ValueToTextConverter::createForMode("Pan");
-		case pod::NormalizedPercentage:
-			return ValueToTextConverter::createForMode("NormalizedPercentage");
-		case pod::Decibel:   return ValueToTextConverter::createForMode("Decibel");
-		case pod::Undefined:
-		case pod::numTextValueConverters:
-		default: return {};
-		}
+		if (info.textConverter == pod::Undefined || info.textConverter >= pod::numTextValueConverters)
+			return {};
+		return ValueToTextConverter::createForMode(pod::getTextValueConverterNames()[info.textConverter]);
 	}
 
 	void data::setParameterValueNames(const StringArray& valueNames)
@@ -673,17 +663,11 @@ namespace parameter
 
 	juce::StringArray pod::getTextValueConverterNames()
 	{
-		return {
-			"Undefined",
-			"Frequency",
-			"Time",
-			"TempoSync",
-			"Pan",
-			"NormalizedPercentage",
-			"Decibel",
-			"Semitones",
-			"Undefined"
-		};
+		auto names = ValueToTextConverter::getAvailableTextConverterModes();
+		names.insert(0, "Undefined");
+		jassert(names.size() == numTextValueConverters);
+		names.add("Undefined");
+		return names;
 	}
 
 	pod::pod(const ValueTree& v)

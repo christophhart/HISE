@@ -138,6 +138,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 			gs.transformCode(transformer, s.code);
 		}
 		Preprocessor authoring(s.code);
+		authoring.setCurrentFileName(cd.getUri());
 		if (auto r = authoring.prepareForSnob(gs.getPreprocessorDefinitions(), prepared); r.failed())
 			return { UriError::fromResult(r, this), MemoryBlock() };
 		snexExclusive = authoring.isSnexExclusive();
@@ -195,7 +196,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	auto ok = snex::snob::Exporter::write(c, obj, source, cd.optimizations,
 	                                                       libraryList, s.numChannels, output, runtimeCallables,
 	                                                       cd.preprocessors, cd.parameters,
-	                                                       prepared.code, prepared.runtimeIds);
+	                                                       prepared.code, prepared.runtimeIds, cd.parameterUnits);
 
 	if (ok.wasOk())
 		return { UriError::ok(), output };

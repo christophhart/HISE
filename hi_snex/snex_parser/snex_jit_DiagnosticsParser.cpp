@@ -1307,16 +1307,24 @@ Diagnostics::Report::Ptr Diagnostics::createReport(const Source& s)
 	scope.setUriClasses(nullptr, nullptr, s.baseLocation);
 	Compiler compiler(scope);
 
-	auto libraries = SnexObjectDatabase::parseIncludes(compiler, s.numChannels, s.code, false);
+	auto libraries = SnexObjectDatabase::parseIncludes(compiler, s.numChannels, s.code, false, nullptr, true);
 	Types::SnexObjectDatabase::registerObjects(compiler, s.numChannels, libraries);
 
 	// Parser errors retain pointers into the preprocessed source until the catch block.
 	String code;
+	Preprocessor pp(s.code);
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	pp.analyseGraphsOnly();
+	pp.setCurrentFileName(s.baseLocation.uri);
+	pp.setGraphProcessorId(s.baseLocation.processorId);
+#endif
 	try
 	{
-		Preprocessor pp(s.code);
 		pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
 		code = pp.process();
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		r->graphs = std::move(pp.graphModels);
+#endif
 
 		Parser parser(compiler, s.code, code);
 		auto tree = parser.parseDefinitions();
@@ -1325,6 +1333,9 @@ Diagnostics::Report::Ptr Diagnostics::createReport(const Source& s)
 		r->rootScope = tree;
 		r->typeList = compiler.getNamespaceHandler().getComplexTypeList();
 		r->errors = parser.getErrors();
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		r->errors.addArray(pp.getExpansionWarnings());
+#endif
 		r->status = Report::Status::RootTreeParsed;
 
 		return r;
@@ -1336,7 +1347,15 @@ Diagnostics::Report::Ptr Diagnostics::createReport(const Source& s)
 		ue.line = e.location.calculateLineNumber();
 		ue.charIndex = (int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location);
 		ue.col = e.location.calculateColNumber();
-		r->errors.add(ue);
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		if (!pp.graphModels.empty()) r->graphs = std::move(pp.graphModels);
+		if (!pp.getExpansionErrors().isEmpty()) r->errors.addArray(pp.getExpansionErrors());
+		else
+#endif
+			r->errors.add(ue);
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		r->errors.addArray(pp.getExpansionWarnings());
+#endif
 		r->status = Report::Status::Unprocessed;
 		return r;
 	}

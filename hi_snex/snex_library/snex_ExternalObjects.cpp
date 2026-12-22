@@ -137,12 +137,19 @@ LibraryBuilderBase::List SnexObjectDatabase::resolveLibraries(Compiler& c, int n
 
 #if HISE_INCLUDE_SNEX_PREPROCESSOR
 LibraryBuilderBase::List SnexObjectDatabase::parseIncludes(Compiler& c, int numChannels, const String& code,
-                                                          bool throwOnError, String* exportSource)
+                                                          bool throwOnError, String* exportSource, bool diagnosticsOnly)
 {
 	try
 	{
 		hise::UriErrorLogger::SimpleProfiler scan("include scanning");
 		Preprocessor pp(code);
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		if (diagnosticsOnly) pp.analyseGraphsOnly();
+		pp.emitCppParameters = exportSource != nullptr;
+		pp.setCurrentFileName(c.getGlobalScope().getLocation().uri);
+#else
+		ignoreUnused(diagnosticsOnly);
+#endif
 		pp.setIncludableLibraryNamespaces(getAvailableLibraryList());
 		pp.addDefinitionsFromScope(c.getGlobalScope().getPreprocessorDefinitions());
 		auto processed = pp.process();

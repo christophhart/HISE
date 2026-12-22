@@ -43,7 +43,8 @@ Result Exporter::write(jit::Compiler& compiler, const jit::JitObject& object, co
                                   const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables,
                                   const var& preprocessors,
                                   const std::vector<scriptnode::parameter::pod>& parameters,
-                                  const String& preparedCode, const StringArray& runtimeIds)
+                                  const String& preparedCode, const StringArray& runtimeIds,
+                                  const StringArray& parameterUnits)
 {
 	Artifact::Metadata metadata;
 	if (auto r = Runtime::describeSource(object, metadata, nullptr); r.failed())
@@ -53,6 +54,7 @@ Result Exporter::write(jit::Compiler& compiler, const jit::JitObject& object, co
 	metadata.includedLibraries = includedLibraries;
 	metadata.runtimePreprocessors = runtimeIds;
 	metadata.parameters = parameters;
+	metadata.parameterUnits = parameterUnits;
 	metadata.numChannels = (uint32)numChannels;
 	if (!preprocessors.isVoid())
 		metadata.preprocessors = preprocessors;

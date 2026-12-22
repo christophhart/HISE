@@ -86,7 +86,7 @@ var Listeners = {
   "onReset": function() {},
   /** void Listeners.onParameterChange(String parameterId, double value)
    * Called after each scheduled parameter change.
-   * @param {String} parameterId - Parameter ID from the XML file.
+   * @param {String} parameterId - Parameter ID from #parameters.
    * @param {double} value - Scheduled value.
    * @returns {void}
    */

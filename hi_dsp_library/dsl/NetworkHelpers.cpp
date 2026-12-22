@@ -14,7 +14,9 @@ struct NetworkHelpers
 		const std::pair<const char*, Pod::TextValueConverters> units[] = {
 			{ "hz", Pod::Frequency }, { "ms", Pod::Time }, { "tempo", Pod::TempoSync },
 			{ "pan", Pod::Pan }, { "percent", Pod::NormalizedPercentage }, { "db", Pod::Decibel },
-			{ "st", Pod::Semitones }
+			{ "st", Pod::Semitones }, { "seconds", Pod::Seconds }, { "samples", Pod::Samples },
+			{ "gain", Pod::Gain }, { "pitch", Pod::PitchRatio }, { "cents", Pod::Cents }, { "bpm", Pod::BPM },
+			{ "midi", Pod::MidiNote }, { "midiNorm", Pod::NormalizedMidiNote }, { "norm", Pod::Normalized }
 		};
 		auto names = Pod::getTextValueConverterNames();
 		for (const auto& unit : units)

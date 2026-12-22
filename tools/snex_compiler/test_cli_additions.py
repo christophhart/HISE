@@ -168,7 +168,7 @@ var Listeners = {onFinish:function(result) { Test.expect(Preprocessors.N != 2, "
         self.write("fx/Sub dir/Calc.snex", code)
         self.write("fx/Calc.snex", code)
         self.write("fx/Calc.js", 'var message = "hello";')
-        self.write("fx/Calc.xml", '<Parameters/>')
+        self.write("fx/Calc.xml", 'Not a parameter file; must be ignored')
         build = self.root / "build output"
         opts = ["export", "--output:build output", "--name:Sweep", "--agent", "-DAMOUNT=7", f"--hise-path:{root}"]
         args = [*opts, "--input:fx/**/*.snex"]
@@ -183,7 +183,7 @@ var Listeners = {onFinish:function(result) { Test.expect(Preprocessors.N != 2, "
             self.assertTrue((build / f.get("file")).is_file(), f.get("file"))
         registry = (build / "Source/EmbeddedData.h").read_text()
         self.assertIn("fx/Sub dir/Calc.snex", registry)
-        self.assertIn("xml0[]", registry)
+        self.assertNotIn("xml0[]", registry)
         self.assertIn("js0[]", registry)
         self.assertNotIn(str(self.root), registry)
         headers = list(build.glob("Source/Object_*.h"))
@@ -214,8 +214,8 @@ var Listeners = {onFinish:function(result) { Test.expect(Preprocessors.N != 2, "
 
     def test_mixed_export(self):
         root = Path(__file__).resolve().parents[2]
-        self.cli("create", "--output:Node.snex", "--wrap-node", "--js")
-        self.cli("create", "--output:Plain.snex", "--js")
+        self.cli("create", "--output:Node.snex", "--wrap-node", "--js", "--parameters:Gain:1")
+        self.cli("create", "--output:Plain.snex", "--js", "--parameters:Mix:0.5")
         plain = self.root / "Plain.snex"
         self.write(plain.name, plain.read_text().replace("#pragma snexclusive", ""))
         self.write("Calc.snex", "int test(int x) { return x; }")
@@ -229,6 +229,9 @@ var Listeners = {onFinish:function(result) { Test.expect(Preprocessors.N != 2, "
         self.assertEqual(sum("bindScriptnode(*this)" in h for h in headers), 2)
         self.assertEqual(sum("registerCallback<int, int>" in h for h in headers), 1)
         self.assertEqual(sum("Node<Voices> node" in h for h in headers), 1)
+        self.assertEqual(sum('struct Parameters' in h for h in headers), 2)
+        self.assertTrue(any('static constexpr int Gain = 0;' in h for h in headers))
+        self.assertTrue(any('static constexpr int Mix = 0;' in h for h in headers))
         self.assertTrue(any('cd.getUri() != "./Calc.snex"' in h for h in headers))
 
     def test_export_script_with_standins(self):
@@ -452,13 +455,40 @@ int test(int x) { return Probe.read(x); }
         self.cli("create", "--output:Plain.h", "--wrap-node", "--verbose", "--js")
         self.cli("process", "--input:Plain.h", "--wrap-node")
 
+    def test_parameter_contracts(self):
+        self.cli('create', '--output:Filter.snex', '--wrap-node', '--parameters:Gain:1')
+        source = self.root / 'Filter.snex'
+        _, body = source.read_text().split('#endparameters')
+        self.assertIn('P == Parameters::Gain', body)
+        args = ['compile', '--input:Filter.snex', '--wrap-node']
+        def block(rows, name='Filter'):
+            return f'\n#parameters <{name}>\nexport {{ {rows} }};\n#endparameters\n'
+        default = block('Gain[0 .. 10, Interval:2];')
+        source.write_text(body + default)
+        self.assertIn('Missing default value for parameter Gain', self.cli(*args))
+        for text, expected in [
+            (body + default + default, 'Duplicate #parameters'),
+            (body + block('Gain[0 .. 1];', 'Missing'), 'No SNEX_NODE'),
+            (body + block('Gain[0 .. 1, DefaultValue:2];'), 'default outside range'),
+            (body + block('Gain[0 .. 1, Value:1];'), 'Value'),
+            (body + block('NumParameters[0 .. 1];'), 'reserved'),
+            (body + block('Gain[0 .. 1] => @other;'), 'Connections'),
+            (body.replace('void setParameter(', 'void other(') + default, 'setParameter callback'),
+            (body.replace('setParameter(double', 'setParameter(float') + default, 'setParameter callback'),
+        ]:
+            source.write_text(text)
+            self.assertIn(expected, self.cli(*args, fail=True))
+        source.write_text(body.replace('Parameters::Gain', '0'))
+        self.assertIn('setParameter defined but no parameters declared', self.cli(*args))
+
     def test_parameter_ids(self):
         self.cli("create", "--output:Node.h", "--parameters:First:0,Second:0")
-        xml = self.root / "Node.xml"
-        tree = ET.parse(xml)
-        tree.getroot()[:] = list(reversed(list(tree.getroot())))
-        tree.write(xml)
+        self.assertFalse((self.root / 'Node.xml').exists())
         source = self.root / "Node.h"
+        header, body = source.read_text().split('#endparameters')
+        self.assertIn('#parameters', header)
+        source.write_text('#parameters\nexport { Second[0 .. 1, DefaultValue:0]; '
+                          'First[0 .. 1 $gain, DefaultValue:0]; };\n#endparameters' + body)
         code = source.read_text().replace("SNEX_NODE(Node);", "SNEX_NODE(Node);\ndouble level = 0.0;")
         code = code.replace("// Second", "level = newValue;")
         code = code.replace("void process(ProcessData<1>& pd)\n{",
@@ -474,7 +504,7 @@ var Listeners = {
         self.cli("compile", "--input:Node.h")
         info = json.loads(self.cli("validate", "--input:Node.snob", "--agent"))
         self.assertEqual(info["parameterIds"], ["Second", "First"])
-        xml.unlink()
+        self.assertEqual(info['parameterUnits'], ['none', 'gain'])
         source.unlink()
         self.assertIn("2 tests passed", self.cli("process", "--input:Node.snob"))
         for field, expected in [('ID:"Third"', 'Available parameters: Second, First'),
@@ -935,7 +965,7 @@ var RuntimeCallables = [{signature:Preprocessors.N == 1 ? "int Probe.get(int)" :
             self.assertIn("scenario", out)
             self.assertNotIn("Missing input", out)
 
-    def test_batch_source_xml(self):
+    def test_batch_source_parameters(self):
         for name in ["One", "Two"]:
             self.cli("create", f"--output:{name}.snex", "--parameters:Gain:0.25")
         self.write("fixtures/batch.js", '''var CommandLineConfig = {
@@ -946,8 +976,8 @@ var ParameterEvents = [{ID:"Gain", Timestamp:1, Value:0.25}];
 var Listeners = {onParameterChange: function(id, value) { Test.expectEquals(id, "Gain", "ID"); }};''')
         args = ["launch", "--input:fixtures/batch.js"]
         self.assertIn("2 passed, 0 failed", self.cli(*args))
-        xml = self.root / "Two.xml"
-        xml.write_text(xml.read_text().replace('ID="Gain"', 'ID="Mix"'))
+        source = self.root / 'Two.snex'
+        source.write_text(source.read_text().replace('Gain[', 'Mix['))
         out = self.cli(*args, fail=True)
         self.assertIn("Available parameters: Mix", out)
         self.assertIn("1 passed, 1 failed", out)

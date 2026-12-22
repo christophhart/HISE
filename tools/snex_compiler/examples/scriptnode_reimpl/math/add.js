@@ -24,7 +24,7 @@ var HiseEvents = [
 */
 var ParameterEvents = [
   {
-    // The parameter ID from the XML file. (String)
+    // The parameter ID from #parameters. (String)
     ID: "Original",
     // the sample position where the event will be injected. This is sample accurate. (int)
     Timestamp: 512,
@@ -99,7 +99,7 @@ var Listeners = {
   "onReset": function() {},
   /** void Listeners.onParameterChange(String parameterId, double value)
    * Called after each scheduled parameter change.
-   * @param {String} parameterId - Parameter ID from the XML file.
+   * @param {String} parameterId - Parameter ID from #parameters.
    * @param {double} value - Scheduled value.
    * @returns {void}
    */
