@@ -79,6 +79,11 @@ template <class Node, LibraryNodeBase::ChannelConfig CC=LibraryNodeBase::Channel
 
 		createStructType();
 		addParameterCallbacks();
+#if SNEX_HAS_NODE_DOCUMENTATION
+		if (nodeId == "fx::reverb")
+			if (auto help = snex::docs::nodes::reverb(snex::docs::DocumentationContext::Autocomplete))
+				st->setApiMetadata(help);
+#endif
 		addConstructorAndDestructor();
 	}
 

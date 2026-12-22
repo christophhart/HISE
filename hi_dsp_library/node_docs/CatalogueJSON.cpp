@@ -22,9 +22,19 @@ static V makeSchema()
 	field(root, "schemaVersion", "int");
 	auto n = list(root, "nodes");
 	field(n, "factoryPath", "String");
-	field(n, "description", "String");
+	auto properties = list(n, "properties");
+	field(properties, "id", "String");
+	field(properties, "choices", "Array[String]", true);
+	auto help = field(n, "documentation", "JSON", true);
+	for (auto id : { "summary", "traits", "warning" }) field(help, id, "String");
+	field(help, "related", "Array[String]", true);
+	auto members = list(help, "members");
+	field(members, "kind", "int");
+	field(members, "id", "String");
+	field(members, "text", "String");
 	field(n, "kind", "int");
 	field(n, "snexChannels", "int");
+	field(n, "snexInclude", "String");
 	field(n, "parameterPrefix", "String");
 	field(n, "outputNames", "Array[String]", true);
 	for (auto id : { "modulationOutput", "needsModulationWrapper", "illegalPoly", "outsideSignalPath" })
@@ -33,20 +43,19 @@ static V makeSchema()
 	field(slots, "name", "String");
 	field(slots, "count", "int");
 	auto p = list(n, "parameters");
-	for (auto id : { "id", "description", "page", "group" }) field(p, id, "String");
+	for (auto id : { "id", "page", "group" }) field(p, id, "String");
 	for (auto id : { "index", "inverted", "converter", "unscaled", "ok" }) field(p, id, "int");
 	for (auto id : { "min", "max", "step", "skew", "defaultValue" }) field(p, id, "int|double");
 	field(p, "names", "Array[String]", true);
 	auto cb = list(n, "callbacks");
 	field(cb, "id", "int");
-	field(cb, "description", "String");
 	auto a = list(n, "configuration");
 	field(a, "id", "String");
 	field(a, "kind", "int");
 	field(a, "symbols", "Array[String]", true);
 	field(a, "optional", "int");
 	field(a, "defaultValue", "int|double|String", true);
-	field(a, "help", "String");
+	field(a, "help", "String", true);
 	for (auto id : { "cpp", "snex" })
 	{
 		auto t = field(n, id, "JSON");
@@ -72,6 +81,16 @@ static var object(std::initializer_list<std::pair<Identifier, var>> fields)
 		if (!f.second.isVoid())
 			result.getDynamicObject()->setProperty(f.first, f.second);
 	return result;
+}
+
+static var encode(const Documentation& help)
+{
+	if (help.empty()) return {};
+	Array<var> members;
+	for (const auto& m : help.members)
+		members.add(object({ { "kind", (int)m.kind }, { "id", m.id }, { "text", m.text } }));
+	return object({ { "summary", help.summary }, { "traits", help.traits }, { "warning", help.warning },
+		{ "related", var(help.related) }, { "members", members } });
 }
 
 static var encode(const TargetBinding& t)
@@ -128,41 +147,46 @@ var Catalogue::toJSON() const
 	for (const auto& entry : nodes)
 	{
 		const auto& n = entry.second;
-		Array<var> params, callbacks, config, slots;
+		Array<var> params, callbacks, config, slots, properties;
+		for (const auto& p : n.properties)
+			properties.add(object({ { "id", p.id }, { "choices", var(p.choices) } }));
 		for (const auto& entry : n.externalSlots)
 			slots.add(object({ { "name", entry.first }, { "count", entry.second } }));
 		for (const auto& p : n.parameters)
 		{
 			const auto& d = p.info;
-			params.add(object({ { "id", d.getId() }, { "index", d.index }, { "description", p.description },
+			params.add(object({ { "id", d.getId() }, { "index", d.index },
 				{ "min", d.min }, { "max", d.max }, { "step", d.interval }, { "skew", d.skew },
 				{ "defaultValue", d.defaultValue }, { "inverted", d.inverted }, { "ok", d.ok },
 				{ "converter", (int)d.textConverter }, { "page", String(d.pageName) }, { "group", String(d.subGroupName) },
 				{ "names", var(p.names) }, { "unscaled", p.unscaled } }));
 		}
 		for (const auto& c : n.callbacks)
-			callbacks.add(object({ { "id", (int)c.id }, { "description", c.description } }));
+			callbacks.add(object({ { "id", (int)c.id } }));
 		for (const auto& a : n.configuration.arguments)
 			config.add(object({ { "id", a.id.toString() }, { "kind", (int)a.kind }, { "symbols", var(a.symbols) },
-				{ "optional", a.optional }, { "defaultValue", a.defaultValue }, { "help", a.help } }));
+				{ "optional", a.optional }, { "defaultValue", a.defaultValue },
+				{ "help", a.help.isEmpty() ? var() : var(a.help) } }));
 		records.add(object({ { "factoryPath", n.factoryPath }, { "kind", (int)n.kind },
-			{ "description", n.description }, { "parameters", params }, { "callbacks", callbacks },
+			{ "documentation", encode(n.documentation) }, { "properties", properties },
+			{ "parameters", params }, { "callbacks", callbacks },
 			{ "configuration", config }, { "cpp", encode(n.configuration.cpp) }, { "snex", encode(n.configuration.snex) },
 			{ "parameterPrefix", n.parameterPrefix }, { "modulationOutput", n.modulationOutput },
 			{ "externalSlots", slots }, { "outputNames", var(n.outputNames) },
 			{ "needsModulationWrapper", n.needsModulationWrapper }, { "illegalPoly", n.illegalPoly },
-			{ "outsideSignalPath", n.outsideSignalPath }, { "snexChannels", n.snexChannels } }));
+			{ "outsideSignalPath", n.outsideSignalPath }, { "snexChannels", n.snexChannels },
+			{ "snexInclude", n.snexInclude } }));
 	}
-	return object({ { "schemaVersion", 1 }, { "nodes", records } });
+	return object({ { "schemaVersion", 2 }, { "nodes", records } });
 }
 
 Result Catalogue::load(const var& data)
 {
+	if ((int)data["schemaVersion"] != 2 || !data["nodes"].isArray())
+		return Result::fail("Expected version 2 node catalogue");
 	auto schema = catalogue_json::makeSchema();
 	schema = data;
 	if (!schema.wasOk()) return schema.getResult();
-	if ((int)data["schemaVersion"] != 1 || !data["nodes"].isArray())
-		return Result::fail("Expected version 1 node catalogue");
 	Catalogue next;
 	for (const auto& item : *data["nodes"].getArray())
 	{
@@ -171,7 +195,32 @@ Result Catalogue::load(const var& data)
 		if (!isPositiveAndBelow((int)item["kind"], (int)Node::Container + 1))
 			return Result::fail(n.factoryPath + ": invalid kind");
 		n.kind = (Node::Kind)(int)item["kind"];
-		n.description = item["description"].toString();
+		if (auto properties = item["properties"].getArray())
+			for (const auto& p : *properties)
+			{
+				Node::Property property{ p["id"].toString(), {} };
+				if (auto choices = p["choices"].getArray())
+					for (const auto& choice : *choices) property.choices.add(choice.toString());
+				n.properties.push_back(std::move(property));
+			}
+		const auto& help = item["documentation"];
+		if (help.isObject())
+		{
+			auto& d = n.documentation;
+			d.summary = help["summary"].toString();
+			d.traits = help["traits"].toString();
+			d.warning = help["warning"].toString();
+			if (auto related = help["related"].getArray())
+				for (const auto& path : *related) d.related.add(path.toString());
+			if (auto members = help["members"].getArray())
+				for (const auto& m : *members)
+				{
+					int kind = m["kind"];
+					if (!isPositiveAndBelow(kind, (int)Documentation::CallbackHelp + 1))
+						return Result::fail(n.factoryPath + ": invalid documentation kind");
+					d.members.push_back({ (Documentation::Kind)kind, m["id"].toString(), m["text"].toString() });
+				}
+		}
 		n.parameterPrefix = item["parameterPrefix"].toString();
 		n.modulationOutput = item["modulationOutput"];
 		if (auto labels = item["outputNames"].getArray())
@@ -180,6 +229,7 @@ Result Catalogue::load(const var& data)
 		n.illegalPoly = item["illegalPoly"];
 		n.outsideSignalPath = item["outsideSignalPath"];
 		n.snexChannels = item["snexChannels"];
+		n.snexInclude = item["snexInclude"].toString();
 		if (auto slots = item["externalSlots"].getArray())
 			for (const auto& entry : *slots)
 				if (!n.externalSlots.emplace(entry["name"].toString(), (int)entry["count"]).second)
@@ -201,14 +251,13 @@ Result Catalogue::load(const var& data)
 				d.textConverter = (parameter::pod::TextValueConverters)(int)p["converter"];
 				d.setPageGroup(p["page"].toString(), p["group"].toString());
 				parameterData.unscaled = p["unscaled"];
-				parameterData.description = p["description"].toString();
 				if (auto names = p["names"].getArray())
 					for (auto& name : *names) parameterData.names.add(name.toString());
 				n.parameters.push_back(std::move(parameterData));
 			}
 		if (auto callbacks = item["callbacks"].getArray())
 			for (auto& c : *callbacks)
-				n.callbacks.push_back({ (Callback::Id)(int)c["id"], c["description"].toString() });
+				n.callbacks.push_back({ (Callback::Id)(int)c["id"] });
 		if (auto config = item["configuration"].getArray())
 			for (auto& a : *config)
 			{

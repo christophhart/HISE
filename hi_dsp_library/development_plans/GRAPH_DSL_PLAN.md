@@ -146,6 +146,9 @@ argument    := literal | expression | cable
 `Graph:` takes an expression. `Parameters:`, `Connections:` and `ExternalData:` take their own braced
 collections, terminated like any other property. Scalar values include signed numbers, hex integers,
 strings, booleans and symbols. Use unquoted `Mode:Linear` but quote arbitrary strings such as `Code`.
+C2 choice policy: accept `Mode:CosineHalf` and `Mode:"Cosine Half"`, retaining the exact XML string.
+For verified numeric choices accept `Type:LP` and `Type:0`, retaining numeric XML. Emit a compact
+symbol only if unambiguous. Resolve exact names before aliases.
 No ID shorthand `[gain]`, no named arguments in parentheses, no root assignment syntax. `@` avoids the
 preprocessor collision. `oversample<4>` and `oversample[Factor:4]` mean the same thing. Allow `<4>[@os]`,
 reject two assignments of the same slot at the same specialization level.
@@ -281,7 +284,9 @@ network Example
 - Select logical bindings only after connectivity is known. Unconnected dual-mode properties prefer static,
   incoming connections require dynamic. Dynamic-only fields get initial values; static-only fields reject
   cables. Map oversampling factors to exponents, block sizes to indices. Consider clone count later. Provide
-  an explicit implementation override if necessary to preserve an unconnected dynamic XML node. Do not
+  `oversample[Factor:4, Dynamic:true]:T` for unconnected dynamic XML. Omit `Dynamic` if a cable implies it.
+  C4 keeps physical literal factors but matches the native stepped exponent range with verified display
+  labels for `<=>`. No runtime scaling changes. Prove this case before generalizing to block sizes. Do not
   force static selection via angle brackets. The metadata pilot's `test.colour` is a synthetic binding
   fixture (injected child, template and ordered BeforePrepare setters), not an authorable builtin.
 - External resource counts are explicit, not inferred from child consumption. Use plural names from

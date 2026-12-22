@@ -323,6 +323,30 @@ class Lifecycle(unittest.TestCase):
             self.assertIn(name, item['documentation'])
         self.stop_documents()
 
+    def test_reverb_hover(self):
+        self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
+        uri = 'untitled:reverb'
+        self.server.send(open_document(uri, 1, '#graph\nfx.reverb[Damping:0.5, Width:0.5]\n#endgraph'))
+        def help_at(row, col):
+            return self.navigation('hover', uri, row, col)['contents']['value']
+        summary = help_at(1, 4).split('\n\n')[1]
+        self.assertIn('without mixing in the dry signal', summary)
+        damping = help_at(1, 12).split('\n\n')[1]
+        self.assertIn('absorption', damping)
+        self.assertNotIn('Stereo width', help_at(1, 24))
+        source = ('#include <fx>\nfx::reverb r;\nvoid test(ProcessData<2>& data)\n{\n'
+                  '    r.setDamping(0.5);\n    r.process(data);\n}')
+        self.server.send(change(uri, 2, source))
+        self.assertIn(summary, help_at(1, 6))
+        setter = help_at(4, 9)
+        for part in (damping, 'Range: `0 .. 1`', 'Default: `0.5`'):
+            self.assertIn(part, setter)
+        process = help_at(5, 9)
+        for channels in (1, 2):
+            self.assertIn(f'process(ProcessData<{channels}>& data)', process)
+        self.assertIn('without mixing in the dry signal', process)
+        self.stop_documents()
+
     def test_graph_documentation(self):
         self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
         uri = 'untitled:graph'
@@ -617,7 +641,24 @@ class Lifecycle(unittest.TestCase):
                     "ExternalData", "MonoSample", "StereoSample", "FFTInfo", "Math", "ranges", "Globals",
                     "ExternalFunction", "ExternalFunctionMap", "ChannelPtr", "ranges.Identity"}
         index_types = {'wrapped', 'clamped', 'unsafe', 'looped', 'normalised', 'unscaled', 'lerp', 'hermite'}
-        self.assertEqual(set(schemas), expected | {'index.' + name for name in index_types})
+        self.assertEqual(set(schemas), expected | {'index.' + name for name in index_types} | {'fx.reverb'})
+        reverb = schemas['fx.reverb']
+        self.assertEqual(reverb['x-snex-include'], 'fx')
+        self.assertEqual(reverb['x-snex-name'], 'fx::reverb')
+        imported = self.complete_at('#include <fx>\nfx::|')
+        item, = [i for i in imported if i['label'] == 'reverb']
+        self.assertEqual(item['documentation']['value'], reverb['description'])
+        self.assertNotIn('reverb', [i['label'] for i in self.complete_at('fx::|')])
+        members = self.complete_at('#include <fx>\nfx::reverb r;\nvoid test(){ r.| }')
+        methods = [i['documentation']['value'].replace('fx::reverb::', '') for i in members if i['kind'] == 2]
+        operations = [v['post'] for k, v in paths.items() if k.startswith('/fx::reverb/')]
+        self.assertEqual(len(methods), len(operations))
+        self.assertEqual(sum(op['summary'].startswith('void process(') for op in operations), 2)
+        for op in operations:
+            actual, = [text for text in methods if '`' + op['x-snex-signature'] + '`' in text]
+            self.assertIn(op['description'], actual)
+        self.assertIn('absorption', paths['/fx::reverb/setDamping']['post']['description'])
+        self.assertNotIn('Stereo width', paths['/fx::reverb/setWidth']['post']['description'])
         self.assertEqual(set(schemas["PrepareSpecs"]["properties"]), {"blockSize", "numChannels", "sampleRate"})
         self.assertIn("frame *= gain.advance();", schemas["sfloat"]["x-snex-example"])
         self.assertIn("audio thread", schemas["DataReadLock"]["x-admonitions"][0]["description"])
@@ -685,7 +726,8 @@ class Lifecycle(unittest.TestCase):
         self.assertIn('NumChannels', aliases['ChannelData']['x-snex-type'])
         # The data policy templates are suggested without their required optional <data> include.
         builtin_types = {name.replace('::', '.') for name in classes if not name.startswith('data::')}
-        self.assertEqual(builtin_types - set(aliases), set(schemas) - {'Math', 'ranges', 'Globals'})
+        # The reverb type is document-local to #include <fx>, checked above.
+        self.assertEqual(builtin_types - set(aliases), set(schemas) - {'Math', 'ranges', 'Globals', 'fx.reverb'})
         for owner, prefix, names in [('Math', 'Math.', {'PI', 'E', 'SQRT2', 'FORTYTWO'}),
                                      ('Globals', '', {'NumChannels'})]:
             constants = schemas[owner]['x-snex-constants']
@@ -787,7 +829,7 @@ class Lifecycle(unittest.TestCase):
                     check_admonitions(op, methods[method])
 
         for key, schema in schemas.items():
-            if key in ('Math', 'ranges', 'Globals') or key.startswith('index.'):
+            if key in ('Math', 'ranges', 'Globals', 'fx.reverb') or key.startswith('index.'):
                 continue
             owner = schema.get('x-snex-name', key)
             check_admonitions(schema, classes[owner])

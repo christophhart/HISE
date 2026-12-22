@@ -322,7 +322,9 @@ The preview exports `PrepareSpecs`, `HiseEvent`, `sfloat`, `sdouble`, `DataReadL
 `PolyData`, `ProcessData`, `ProcessDataDyn`, `FrameProcessor`, `OscProcessData`, `span`, `dyn`, `heap`,
 `ExternalData`, `MonoSample`, `StereoSample`, `FFTInfo`, all 121 `Math` overloads, six `ranges::` functions
 and eight `index::` templates. It also covers `ChannelPtr`, `ExternalFunctionMap`, `ExternalFunction`
-and `ranges::Identity`. Qualified schema keys use dots (`index.wrapped`); `x-snex-name` retains
+and `ranges::Identity`. The first shared scriptnode record, `fx::reverb`, adds the native class,
+setters and callbacks (including both channel overloads). Use `#include <fx>` for native completion;
+graph hover on `fx.reverb` uses the same attached help without requiring an import. Qualified schema keys use dots (`index.wrapped`); `x-snex-name` retains
 `index::wrapped`. Conditional loop fields have `x-snex-availability` and are not required.
 For overloaded functions, use `x-snex-signature` to display the declaration rather than the suffixed path.
 `x-snex-constants` contains the four numeric `Math` constants and, on `Globals`, the compile-time
@@ -344,7 +346,10 @@ with `juce::JSON::toString`. The LSP wire parser is independent. `HISE_INCLUDE_S
 omits the migrated definitions and exporter, not the methods. It defaults off for frontend and
 project DLL builds. Older inline documentation is not yet covered by this switch.
 
-`python -B tools/snex_compiler/test_stripped.py` builds an isolated Debug CLI with the switch off,
+`HISE_INCLUDE_SCRIPTNODE_DOCS` controls scriptnode help independently of structural graph metadata.
+Native node documentation requires both documentation flags. Catalogue JSON v2 is separate from OpenAPI.
+
+`python -B tools/snex_compiler/test_stripped.py` builds an isolated Debug CLI with both switches off,
 checks that the exporter and sample prose are absent, and verifies native calls, defaults and
 visibility through the language server. It does not replace the ordinary Debug executable or
 Zed server. Verified on Windows. See the [catalogue plan](api-catalogue-plan.md) and

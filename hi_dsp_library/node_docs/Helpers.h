@@ -61,19 +61,42 @@ struct ConfigurationSignature
 	Result validate(bool wrapper) const;
 };
 
+/** Exact editable values take precedence over unique whitespace-free DSL aliases. */
+struct Choices
+{
+	static int index(const StringArray& names, const String& spelling);
+	static String symbol(const StringArray& names, int index);
+};
+
 struct Parameter
 {
 	parameter::pod info;
 	StringArray names;
 	bool unscaled = false;
-	String description;
+	bool hasIndexedChoices() const;
 };
 
 struct Callback
 {
 	enum Id { Prepare, Reset, Process, ProcessFrame, HandleHiseEvent, HandleModulation, SetExternalData, Count };
 	Id id;
-	String description;
+	String name() const;
+};
+
+struct Documentation
+{
+	enum Kind { ParameterHelp, PropertyHelp, CallbackHelp };
+	struct Member
+	{
+		Kind kind;
+		String id, text;
+	};
+	String summary, traits, warning;
+	StringArray related;
+	std::vector<Member> members;
+
+	String get(Kind kind, const String& id) const;
+	bool empty() const;
 };
 
 /** Owned structural data only. No live DSP instances or parameter callbacks. */
@@ -82,8 +105,25 @@ struct Node
 	enum Kind { Leaf, Wrapper, Container };
 	String factoryPath;
 	Kind kind = Leaf;
-	String description;
+	Documentation documentation;
 	ConfigurationSignature configuration;
+	/** A nested XML Properties/Property entry. Choice indices pair XML names with native types. */
+	struct Property
+	{
+		enum Kind { Plain, Integer, Choice };
+		String id;
+		Kind kind = Plain;
+		var defaultValue;
+		int minimum = 0, maximum = 0;
+		StringArray choices, cppTypes;
+
+		Result resolve(var& value) const;
+		String cppTypeFor(const String& name) const;
+		String nameForCppType(const String& type) const;
+	};
+	String outputCountProperty;
+	bool hasSwitchOutputs() const { return outputCountProperty.isNotEmpty() || !outputNames.isEmpty(); }
+	std::vector<Property> properties;
 	std::vector<Parameter> parameters; // Dense order, retaining the original declared index in info.
 	std::vector<Callback> callbacks;
 	bool modulationOutput = false;
@@ -95,9 +135,11 @@ struct Node
 	std::map<String, int> externalSlots;
 	enum Channels { Unknown = 0, Mono = 1, Stereo = 2, Dynamic = 4 };
 	int snexChannels = Unknown;
+	String snexInclude;
 	String parameterPrefix;
 
 	const Parameter* findParameter(const String& id) const;
+	const Property* findProperty(const String& id) const;
 	StringArray propertyIds() const;
 	StringArray propertyValues(const String& id) const;
 };
@@ -111,7 +153,7 @@ struct Factory
 		Node n;
 		n.factoryPath = name + "." + T::getStaticId().toString();
 		if constexpr (HISE_INCLUDE_SCRIPTNODE_DOCS && hasDescription)
-			n.description = T::getDescription();
+			n.documentation.summary = T::getDescription();
 		T instance;
 		ParameterDataList list;
 		instance.createParameters(list);
@@ -129,6 +171,9 @@ struct Factory
 struct Catalogue
 {
 	static Result createBuiltin(Catalogue& output);
+	/** Register only this family for consumers that do not need the entire graph catalogue. */
+	Result addFx();
+	Result addControl();
 	Result add(Node node);
 	const Node* find(const String& path) const;
 	const auto& entries() const { return nodes; }

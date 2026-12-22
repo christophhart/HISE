@@ -15,7 +15,7 @@ def build_stripped(folder):
     command, executable = buildandtest.debug_build()
     output = folder / "bin"
     objects = folder / "obj"
-    define = "-DHISE_INCLUDE_SNEX_API_DOCS=0"
+    define = "-DHISE_INCLUDE_SNEX_API_DOCS=0 -DHISE_INCLUDE_SCRIPTNODE_DOCS=0"
     env = os.environ.copy()
     if sys.platform == "win32":
         command.extend([f"/p:OutDir={output}\\", f"/p:IntDir={objects}\\"])
@@ -42,6 +42,8 @@ def check_stripped(executable):
             self.assertFalse(path.exists())
             image = executable.read_bytes()
             for marker in ("--export-api", "SNEX API (preview)", "Accesses the current voice.",
+                           "High-frequency absorption in the reverb tail.", "Applies the JUCE reverb without mixing",
+                           "Distributes fade coefficients across multiple outputs", "Starts a scriptnode graph block",
                            "Reads the pending modulation value and clears the change flag.",
                            "The host passes `PrepareSpecs`", "Match a note-off to its note-on by ID",
                            "Smooth a `float` parameter", "Use this double-precision linear ramp",
@@ -68,7 +70,15 @@ def check_stripped(executable):
         def test_native_calls(self):
             self.start_documents()
             uri = "untitled:stripped-registration"
-            source = """ModValue mod;
+            source = """#include <fx>
+fx::reverb verb;
+void applyReverb(ProcessData<2>& data)
+{
+    verb.setDamping(0.5);
+    verb.process(data.as<ProcessData<1>>());
+    verb.process(data);
+}
+ModValue mod;
 PolyData<float, 2> voices;
 span<float, 4> buffer;
 dyn<float> view;

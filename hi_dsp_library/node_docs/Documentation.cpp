@@ -36,53 +36,50 @@ String graphKeyword(const String& name)
 	return {};
 }
 
-struct NodeHelp
-{
-	String summary, traits;
-	std::map<String, String> members;
-	String warning;
-	StringArray related;
-};
+using Help = metadata::Documentation;
 
-static const NodeHelp& helpFor(const String& path)
+struct Builder
 {
-	static const std::map<String, NodeHelp> help
+	Builder(metadata::Node& target, const String& id) : node(target), path(id) {}
+	Builder& summary(const String& text) { help.summary = text; return *this; }
+	Builder& parameter(const String& id, const String& text)
 	{
-		{ "control.xfader", {
-			"Distributes fade coefficients across multiple outputs based on a single crossfade position "
-			"and a selectable fade curve.", "Control node | Monophonic",
-			{
-				{ "Value", "Crossfade position." },
-				{ "NumParameters", "Number of output slots, default 2." },
-				{ "Mode", "Fade curve" }
-			},
-			"Harmonics mode can produce values above 1.0 for higher output indices.",
-			{ "control.blend", "control.branch_cable" }
-		} },
-		{ "fx.reverb", {
-			"Applies the JUCE reverb without mixing in the dry signal.", "Audio processor | Monophonic",
-			{
-				{ "Damping", "High-frequency absorption in the reverb tail." },
-				{ "Size", "Room size controlling the length of the reverb tail." },
-				{ "Width", "Stereo width of the reverb signal." }
-			}
-		} },
-		{ "jdsp.jlinkwitzriley", { "Linkwitz-Riley crossover filter." } }
-	};
-	static const NodeHelp empty;
-	auto it = help.find(path);
-	return it == help.end() ? empty : it->second;
-}
+		help.members.push_back({ Help::ParameterHelp, id, text });
+		return *this;
+	}
+	Builder& callback(const String& id, const String& text)
+	{
+		help.members.push_back({ Help::CallbackHelp, id, text });
+		return *this;
+	}
+	Result finish()
+	{
+		if (node.factoryPath != path) return Result::fail("Unexpected documentation target: " + path);
+		// Catalogue::add validates member references for both authoring and JSON reload.
+		node.documentation = std::move(help);
+		return Result::ok();
+	}
+private:
+	metadata::Node& node;
+	String path;
+	Help help;
+};
 
 void describe(metadata::Node& node)
 {
-	const auto& help = helpFor(node.factoryPath);
-	if (help.summary.isNotEmpty()) node.description = help.summary;
-	for (auto& p : node.parameters)
-		if (auto it = help.members.find(p.info.getId()); it != help.members.end()) p.description = it->second;
-	if (node.factoryPath == "fx.reverb")
-		for (auto& c : node.callbacks)
-			if (c.id == metadata::Callback::Process) c.description = "Applies reverb without mixing in the dry signal.";
+	auto& help = node.documentation;
+	if (node.factoryPath == "control.xfader")
+	{
+		help.summary = "Distributes fade coefficients across multiple outputs based on a single crossfade position "
+		               "and a selectable fade curve.";
+		help.traits = "Control node | Monophonic";
+		help.members = { { Help::ParameterHelp, "Value", "Crossfade position." },
+		                 { Help::PropertyHelp, "NumParameters", "Number of output slots, default 2." },
+		                 { Help::PropertyHelp, "Mode", "Fade curve" } };
+		help.warning = "Harmonics mode can produce values above 1.0 for higher output indices.";
+		help.related = StringArray{ "control.blend", "control.branch_cable" };
+	}
+	if (node.factoryPath == "jdsp.jlinkwitzriley") help.summary = "Linkwitz-Riley crossover filter.";
 }
 
 static String rangeText(const metadata::Parameter& p)
@@ -92,13 +89,20 @@ static String rangeText(const metadata::Parameter& p)
 	     + String(range.inv ? range.rng.start : range.rng.end);
 }
 
+String parameterDetails(const metadata::Parameter& p)
+{
+	String text;
+	text << "Range: `" << rangeText(p) << "`  \nDefault: `" << p.info.defaultValue << "`";
+	if (!p.names.isEmpty()) text << "\n\n" << p.names.joinIntoString(", ");
+	return text;
+}
+
 String markdown(const metadata::Node& node, const String& member)
 {
-	const auto& help = helpFor(node.factoryPath);
+	const auto& help = node.documentation;
 	auto property = [&](const String& key)
 	{
-		String text;
-		if (auto it = help.members.find(key); it != help.members.end()) text = it->second;
+		auto text = help.get(Help::PropertyHelp, key);
 		const auto values = node.propertyValues(key);
 		if (!values.isEmpty()) text << ": " << values.joinIntoString(", ") << ".";
 		return text;
@@ -109,15 +113,16 @@ String markdown(const metadata::Node& node, const String& member)
 		text << "." << member << "\n\n";
 		if (auto p = node.findParameter(member))
 		{
-			if (p->description.isNotEmpty()) text << p->description << "\n\n";
-			text << "Range: `" << rangeText(*p) << "`  \nDefault: `" << p->info.defaultValue << "`";
-			if (!p->names.isEmpty()) text << "\n\n" << p->names.joinIntoString(", ");
+			auto description = help.get(Help::ParameterHelp, member);
+			if (description.isNotEmpty()) text << description << "\n\n";
+			text << parameterDetails(*p);
 		}
 		else text << property(member);
 		return text;
 	}
-	if (node.description.isNotEmpty()) text << "\n\n" << node.description;
+	if (help.summary.isNotEmpty()) text << "\n\n" << help.summary;
 	StringArray traits;
+	if (node.illegalPoly) traits.add("Monophonic");
 	if (help.traits.isNotEmpty()) traits.add(help.traits);
 	if (node.outsideSignalPath) traits.add("Outside signal path");
 	if (!traits.isEmpty()) text << "\n\n" << traits.joinIntoString(" | ");
@@ -140,3 +145,5 @@ String markdown(const metadata::Node& node, const String& member)
 	return text;
 }
 }
+
+#include "docs/Fx.cpp"

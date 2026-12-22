@@ -297,7 +297,8 @@ struct PreprocessorMacroProvider : public SnexTokenProvider
 /** Register shared providers. A serialized caller can reuse built-ins between source snapshots.
     Only the fixed, two-channel default database is cached, never macros or contextual symbols. */
 void addCompletionProviders(TokenCollection& collection, std::function<UriLocationTree::Ptr()> getTree,
-                            std::function<String()> getSource, TokenCollection::List* builtinCache = nullptr);
+                            std::function<String()> getSource, TokenCollection::List* builtinCache = nullptr,
+                            const jit::Diagnostics::Report* snapshot = nullptr);
 
 #if !HISE_NO_GUI_TOOLS
 struct SnexLanguageManager : public mcl::LanguageManager,

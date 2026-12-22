@@ -337,6 +337,9 @@ Item::Ptr Helpers::createApiMetadata()
 	root->children.add(heap::create().toMetadata());
 	root->children.add(sfloat::create().toMetadata());
 	root->children.add(sdouble::create().toMetadata());
+#if SNEX_HAS_NODE_DOCUMENTATION
+	if (auto node = nodes::reverb(DocumentationContext::Catalogue)) root->children.add(node);
+#endif
 	return root;
 }
 

@@ -146,6 +146,26 @@ Result ConfigurationSignature::validate(bool wrapper) const
 	return Result::ok();
 }
 
+String Callback::name() const
+{
+	static const char* const names[] = { "prepare", "reset", "process", "processFrame", "handleHiseEvent",
+	                                     "handleModulation", "setExternalData" };
+	static_assert(std::size(names) == Count);
+	return isPositiveAndBelow((int)id, (int)Count) ? String(names[id]) : String();
+}
+
+String Documentation::get(Kind kind, const String& id) const
+{
+	for (const auto& m : members)
+		if (m.kind == kind && m.id == id) return m.text;
+	return {};
+}
+
+bool Documentation::empty() const
+{
+	return summary.isEmpty() && traits.isEmpty() && warning.isEmpty() && related.isEmpty() && members.empty();
+}
+
 const Parameter* Node::findParameter(const String& id) const
 {
 	for (const auto& item : parameters)
@@ -195,42 +215,82 @@ Result Catalogue::add(Node node)
 			return Result::fail(path + ".callbacks: invalid ID " + String((int)c.id));
 		callbacks.add(c.id);
 	}
+	StringArray properties, annotations;
+	for (const auto& p : node.properties)
+		if (p.id.isEmpty() || !properties.addIfNotAlreadyThere(p.id) || ids.contains(p.id))
+			return Result::fail(path + ": invalid or duplicate property " + p.id);
+	for (const auto& m : node.documentation.members)
+	{
+		bool known = false;
+		switch (m.kind)
+		{
+		case Documentation::ParameterHelp: known = ids.contains(m.id); break;
+		case Documentation::PropertyHelp: known = properties.contains(m.id); break;
+		case Documentation::CallbackHelp:
+			for (auto c : node.callbacks) if (c.name() == m.id) known = true;
+			break;
+		}
+		if (!known || m.text.trim().isEmpty()) return Result::fail(path + ": invalid documentation for " + m.id);
+		if (!annotations.addIfNotAlreadyThere(String((int)m.kind) + ":" + m.id))
+			return Result::fail(path + ": duplicate documentation for " + m.id);
+	}
 	nodes.emplace(path, std::move(node));
 	return Result::ok();
 }
 
 StringArray Node::propertyIds() const
 {
-	if (factoryPath == "control.xfader") return { "NumParameters", "Mode" };
-	if (factoryPath == "control.cable_expr") return { "Code", "Debug" };
-	return {};
+	StringArray result;
+	for (const auto& p : properties) result.add(p.id);
+	return result;
 }
 
 StringArray Node::propertyValues(const String& id) const
 {
-	if (factoryPath == "control.xfader" && id == "Mode") return faders::dynamic::getFaderModes();
+	for (const auto& p : properties) if (p.id == id) return p.choices;
 	return {};
 }
+
+/** Local value builder. Never keep a reference into a growing collection of registrations. */
+struct NodeBuilder
+{
+	explicit NodeBuilder(Node value) : node(std::move(value)) {}
+
+	NodeBuilder& illegalPoly() { node.illegalPoly = true; return *this; }
+
+	NodeBuilder& native(const String& library, int channels)
+	{
+		auto& c = node.configuration;
+		c.cpp.type = node.factoryPath.replace(".", "::");
+		c.snex = c.cpp;
+		node.snexInclude = library;
+		node.snexChannels = channels;
+		return *this;
+	}
+
+	NodeBuilder& callbacks(std::initializer_list<Callback::Id> ids)
+	{
+		for (auto id : ids) node.callbacks.push_back({ id });
+		return *this;
+	}
+
+	Node build() { return std::move(node); }
+
+private:
+	Node node;
+};
 
 Result Catalogue::createBuiltin(Catalogue& output)
 {
 	Catalogue catalogue;
 	std::vector<Node> pilot;
-	auto leaf = [&](Node n) -> Node&
+	auto leaf = [&](const String& library, Node n) -> Node&
 	{
-		auto& c = n.configuration;
-		c.cpp.type = n.factoryPath.replace(".", "::");
-		// Voice template arguments are supplied by network code generation, not graph authors.
-		c.snex = c.cpp;
-		n.snexChannels = Node::Mono | Node::Stereo;
-		pilot.push_back(std::move(n));
+		pilot.push_back(NodeBuilder(std::move(n)).native(library, Node::Mono | Node::Stereo).build());
 		return pilot.back();
 	};
 
-	// Only construction-safe pilot types. Never retain the callbacks from createParameters().
-	auto& reverb = leaf(Factory{"fx"}.node<fx::reverb>());
-	reverb.illegalPoly = true;
-	reverb.callbacks.push_back({ Callback::Process });
+	if (auto r = catalogue.addFx(); r.failed()) return r;
 	// Network-only pilot records: no claim of standalone SNEX bindings.
 	pilot.push_back(Factory{"core"}.node<core::fix_delay>());
 	pilot.push_back(Factory{"core"}.node<core::file_player<1>>());
@@ -289,6 +349,9 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		n.modulationOutput = true;
 		n.outsideSignalPath = n.factoryPath != "control.smoothed_parameter";
 		input(n, "Value", { 0, 1 }, 0);
+		if (n.factoryPath == "control.xfader")
+			n.properties = { { "NumParameters", {} }, { "Mode", faders::dynamic::getFaderModes() } };
+		if (n.factoryPath == "control.cable_expr") n.properties = { { "Code", {} }, { "Debug", {} } };
 		if (n.factoryPath == "control.cable_table") n.externalSlots["Tables"] = 1;
 		if (n.factoryPath == "control.cable_pack") n.externalSlots["SliderPacks"] = 1;
 		if (n.factoryPath == "control.bang")
@@ -303,12 +366,12 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		}
 	}
 	Factory maths{"math"};
-	leaf(maths.node<math::add<1>>());
-	leaf(maths.node<math::mul<1>>());
-	leaf(maths.node<math::clear<1>>());
-	leaf(maths.node<math::tanh<1>>());
-	leaf(Factory{"core"}.node<core::gain<1>>()).snexChannels |= Node::Dynamic;
-	auto& peak = leaf(Factory{"core"}.node<core::peak>());
+	leaf("math", maths.node<math::add<1>>());
+	leaf("math", maths.node<math::mul<1>>());
+	leaf("math", maths.node<math::clear<1>>());
+	leaf("math", maths.node<math::tanh<1>>());
+	leaf("core", Factory{"core"}.node<core::gain<1>>()).snexChannels |= Node::Dynamic;
+	auto& peak = leaf("core", Factory{"core"}.node<core::peak>());
 	peak.modulationOutput = peak.needsModulationWrapper = true;
 
 	auto toggle = Factory{"control"}.node<control::input_toggle<1, parameter::empty>>();

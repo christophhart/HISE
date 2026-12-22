@@ -343,9 +343,21 @@ struct CachedBuiltinProvider : public mcl::TokenCollection::Provider
 } // namespace
 
 void debug::addCompletionProviders(mcl::TokenCollection& collection, std::function<UriLocationTree::Ptr()> getTree,
-                                   std::function<String()> getSource, mcl::TokenCollection::List* builtinCache)
+                                   std::function<String()> getSource, mcl::TokenCollection::List* builtinCache,
+                                   const jit::Diagnostics::Report* snapshot)
 {
 	collection.addTokenProvider(new DiagnosticTokenProvider(std::move(getTree)));
+	// Imported node types belong to this source version, never to the session's built-in cache.
+	if (snapshot != nullptr)
+	{
+		mcl::TokenCollection::List imported;
+		for (auto type : snapshot->typeList)
+			if (auto st = dynamic_cast<StructType*>(type))
+				if (st->hasInternalProperty("IsNode") && st->apiDescription.isNotEmpty())
+					imported.add(new BuiltinSymbol(st->id.getIdentifier().toString(), st->id.getParent().toString() + "::",
+						BuiltinSymbol::CompletionItemKind::Struct, st->apiDescription));
+		if (!imported.isEmpty()) collection.addTokenProvider(new CachedBuiltinProvider(imported));
+	}
 	if (builtinCache == nullptr)
 		addBuiltinProviders(collection);
 	else

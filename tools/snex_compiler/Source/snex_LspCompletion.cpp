@@ -65,7 +65,7 @@ mcl::TokenCollection::List LspDocument::matchesAt(int line, int index, Completio
 		auto snapshot = analyse();
 		completionTokens = new mcl::TokenCollection("SNEX");
 		debug::addCompletionProviders(*completionTokens, [snapshot] { return snapshot->rootScope; },
-		                              [snapshot] { return snapshot->source.code; }, &session.builtins);
+		                              [snapshot] { return snapshot->source.code; }, &session.builtins, snapshot.get());
 		completionTokens->rebuild();
 	}
 
