@@ -34,12 +34,13 @@ struct Parser : public TokenIterator<GraphToken>, public PassBase
 		for (const auto& symbol : unresolved)
 			if (ast.constants.count(symbol.first))
 				errors.push_back({ symbol.second, "Declare constant before use: " + symbol.first });
-		if (errors.empty() && ast.id.isEmpty()) errors.push_back({ getOffset(), interfaceOnly ? "Missing parameter export" : "Missing network declaration" });
+		if (errors.empty() && ast.id.isEmpty()) errors.push_back({ getOffset(), interfaceOnly ? "Missing parameter export" : "Missing graph export" });
 		processed = true;
 	}
 
 	GraphAST ast;
 	bool interfaceOnly = false;
+	String graphId;
 
 private:
 	String identifier() { return parseIdentifier().toString(); }
@@ -168,7 +169,7 @@ private:
 		const auto comment = lastComment;
 		lastComment.clear();
 
-		if (interfaceOnly && currentType == T::identifier && currentValue.toString() == "export")
+		if (interfaceOnly && currentType == T::export_)
 		{
 			if (ast.id.isNotEmpty()) location.throwError("Duplicate parameter export");
 			skip();
@@ -182,7 +183,14 @@ private:
 		}
 		if (interfaceOnly && currentType != T::const_ && currentType != T::using_)
 			location.throwError("Expected const, using or export in #parameters");
-		if (matchIf(T::const_)) parseConstant();
+		if (matchIf(T::import_))
+		{
+			const auto at = getOffset();
+			const auto name = identifier();
+			if (!ast.imports.emplace(name, at).second)
+				throw TokenLocation::Error{ at, "Duplicate import " + name };
+		}
+		else if (matchIf(T::const_)) parseConstant();
 		else if (matchIf(T::using_) || matchIf(T::define_) || matchIf(T::template_))
 		{
 			const bool instance = keyword == T::define_;
@@ -244,17 +252,28 @@ private:
 			if (blocks.count(name)) location.throwError("Duplicate property block: " + name);
 			parseProperties(blocks[name], false);
 		}
-		else if (matchIf(T::network))
+		else if (matchIf(T::export_))
 		{
-			if (ast.id.isNotEmpty()) location.throwError("Duplicate network declaration");
+			if (ast.id.isNotEmpty()) location.throwError("Duplicate graph export");
+			if (graphId.isEmpty()) location.throwError("Missing graph ID: use #graph <Name>");
 			ast.offset = start;
-			ast.names.push_back({ currentValue.toString(), "network", {}, getOffset() });
-			ast.id = identifier();
-			parseProperties(ast.properties, false, &ast.graph);
-			if (ast.graph.path.isEmpty()) location.throwError("Missing Graph property");
+			ast.id = graphId;
+			ast.directExport = currentType != T::openBrace;
+			if (matchIf(T::at))
+			{
+				ast.exportInstance = true;
+				ast.graph.offset = getOffset();
+				ast.graph.path = path(true);
+			}
+			else if (ast.directExport) ast.graph = parseExpression();
+			else
+			{
+				parseProperties(ast.properties, false, &ast.graph);
+				if (ast.graph.path.isEmpty()) location.throwError("Missing Graph property");
+			}
 		}
 		else
-			location.throwError("Expected const, using, define, template, network, .class or @id");
+			location.throwError("Expected const, using, define, template, import, export, .class or @id");
 
 		lastComment.clear();
 		match(T::semicolon);

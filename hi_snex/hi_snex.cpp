@@ -68,6 +68,7 @@ using String = juce::String;
 #include "snex_parser/snex_jit_TypeParser.cpp"
 #if HISE_INCLUDE_SNEX_PREPROCESSOR
 #include "snex_parser/snex_jit_DiagnosticsParser.cpp"
+#include "snex_parser/snex_jit_SourceAnalysis.cpp"
 #endif
 #include "snex_parser/snex_jit_BlockParser.cpp"
 #include "snex_parser/snex_jit_ClassParser.cpp"

@@ -38,6 +38,8 @@ struct ModelBuilder
 			s.declaration = span(at, at + name.length());
 			return s;
 		};
+		for (const auto& entry : ast.imports)
+			add(-1, entry.first, "import", entry.second).factory = entry.first;
 		for (const auto& d : ast.definitions)
 		{
 			auto& s = add(-1, d.name, "prototype", d.offset);
@@ -66,7 +68,7 @@ struct ModelBuilder
 		for (const auto& n : ast.names)
 		{
 			const auto* d = owner(n.offset);
-			if (n.kind == "node" || n.kind == "parameter" || n.kind == "class" || n.kind == "network")
+			if (n.kind == "node" || n.kind == "parameter" || n.kind == "class")
 				add(d ? d->offset : -1, n.name, n.kind, n.offset, n.kind == "class" ? "." : "@").factory = n.factory;
 		}
 		for (const auto& n : ast.names)

@@ -164,6 +164,8 @@ struct GraphAST
 	PropertyBlocks classes, selectors;
 	std::map<String, Declaration> declarations;
 	String id;
+	bool directExport = false, exportInstance = false;
+	std::map<String, int> imports;
 	int offset = 0;
 	Properties properties;
 	Expression graph;

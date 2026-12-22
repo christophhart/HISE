@@ -245,6 +245,16 @@ void GlobalScope::registerCodeTransformer(CodeTransformer::Ptr ownedTransformer)
 
 void GlobalScope::transformCode(Compiler& c, String& p)
 {
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
+	const auto original = p;
+	c.prepareSource(original, p);
+#else
+	transformPreparedCode(c, p);
+#endif
+}
+
+void GlobalScope::transformPreparedCode(Compiler& c, String& p)
+{
 	for (auto t : transformers)
 		t->processCode(c, p);
 }
@@ -515,7 +525,8 @@ ExternalPreprocessorDefinition::List GlobalScope::getDefaultDefinitions()
 	{
 		ExternalPreprocessorDefinition son(ExternalPreprocessorDefinition::Type::Macro);
 		son.name = "SNEX_NODE(className)";
-		son.value = "__internal_property(\"NodeId\", className);";
+		// Preserve marker provenance until declaration discovery. ClassParser emits the normal NodeId property.
+		son.value = "__internal_property(\"SnexNodeId\", className);";
 		defaultMacros.add(son);
 	}
 

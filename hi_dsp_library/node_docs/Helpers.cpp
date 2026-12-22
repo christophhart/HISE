@@ -166,7 +166,7 @@ String Choices::symbol(const StringArray& names, int i)
 	auto text = names[i].removeCharacters(" \t\r\n");
 	if (text.isEmpty() || CharacterFunctions::isDigit(text[0]) || index(names, text) != i) return {};
 	if (!text.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")) return {};
-	for (auto reserved : { "true", "false", "using", "template", "define", "network" })
+	for (auto reserved : { "true", "false", "using", "template", "define", "import", "export" })
 		if (text == reserved) return {};
 	return text;
 }

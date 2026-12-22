@@ -311,6 +311,12 @@ public:
 	void setSymbolCode(const NamespacedIdentifier& id, const String& tokenToInsert);
 
 	Result addConstant(const NamespacedIdentifier& id, const VariableStorage& v);
+	struct EnumItem { Identifier id; int value; };
+	void addEnumValues(const NamespacedIdentifier& id, const Array<EnumItem>& items, bool scoped,
+	                   const SymbolDebugInfo& info);
+	using ParameterEnums = std::map<String, StringArray>;
+	ParameterEnums parameterEnums;
+	void registerParameterEnum(const String& owner);
 	Result setTypeInfo(const NamespacedIdentifier& id, SymbolType expectedType, const TypeInfo& t);
 
 	Result copySymbolsFromExistingNamespace(const NamespacedIdentifier& existingNamespace);

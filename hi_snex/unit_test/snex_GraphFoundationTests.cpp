@@ -108,68 +108,80 @@ struct GraphFoundationTests : public FilterableUnitTest
 		if (shouldRunTest("Resolved graph blocks"))
 		{
 			/** Setup: Two active blocks and one inactive block with invalid DSL.
-			 *  Scenario: Substitute a shorter macro, then publish the first node to the next block.
-			 *  Expected: One call per active block and correct source positions without parsing the DSL.
+			 *  Scenario: Substitute a shorter macro and collect both bodies without parsing them.
+			 *  Expected: Only active blocks are collected and original positions are retained.
 			 */
 			const String source = "#include <math>\n#if 0\n#graph\ninvalid\n#endgraph\n#endif\n"
 				"#graph\n#define FACTOR 4\n#if 0\nwrong\n#elif 1\nfirst FACTOR after\n#endif\n#endgraph\n"
-				"#graph\nsecond\n#endgraph\n";
+				"#graph <Other>\nsecond\n#endgraph\n";
 			Preprocessor pp(source);
 			pp.setCurrentFileName("test.snex");
-			String out;
-			auto result = pp.expandGraphs({}, out, [](const Preprocessor::Graph::Input& input,
-				const scriptnode::metadata::Catalogue& catalogue)
+			pp.preserveDirectives = true;
+			pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
+			const auto out = pp.process();
+			expect(pp.authoringSource.contains("#include <math>") && !out.contains("#graph") && !out.contains("#include"));
+			expect(pp.blocksFound.size() == 2);
+			if (pp.blocksFound.size() == 2)
 			{
-				Preprocessor::Graph::Output output;
-				if (input.source.trim() == "first 4 after")
-				{
-					output.node.factoryPath = "First";
-					auto loc = input.locationAt(input.source.indexOf("after"));
-					output.code = loc.uri + ":" + String(loc.charIndex);
-				}
-				else if (input.source.trim() == "second" && catalogue.find("First"))
-				{
-					output.node.factoryPath = "Second";
-					output.code = "published";
-				}
-				return output;
-			});
-			expect(result.wasOk(), result.getErrorMessage());
-			expect(out.contains("test.snex:" + String(source.indexOf("after"))));
-			expect(out.contains("#include <math>") && out.contains("published") && !out.contains("#graph"));
+				const auto& first = pp.blocksFound.front();
+				expect(first.name.isEmpty() && first.source.trim() == "first 4 after");
+				expect(first.originalIndices[first.source.indexOf("after")] == source.indexOf("after"));
+				expect(pp.blocksFound.back().name == "Other");
+			}
 		}
 #endif
 
 		if (shouldRunTest("Parameter blocks"))
 		{
 			/** Setup: A file-scoped interface before its wrapped node.
-			 *  Scenario: Prepare both language targets and inspect the shared parameter metadata.
+			 *  Scenario: Extract the block and resolve its diagnostic declaration and namespace constants.
 			 *  Expected: Stable indices, snapped midpoint, correct converter and no XML input.
 			 */
 			const String code = "#parameters\nconst range Db { -100 .. -6 .. 0 $db };\n"
 				"export { Level[Db]; AttackTime[0 .. 10 $ms, ID:\"Attack Time\", DefaultValue:2]; };\n"
 				"#endparameters\ntemplate <int NV> struct Filter { SNEX_NODE(Filter);\n"
 				"template <int P> void setParameter(double v) {} };";
-			for (bool cpp : { false, true })
-			{
-				Preprocessor pp(code);
-				pp.setCurrentFileName("Filter.snex");
-				pp.emitCppParameters = cpp;
-				try
-				{
-					const auto text = pp.process();
-					expect(text.contains(cpp ? "struct Parameters" : "enum Parameters"));
-					expect(text.contains("AttackTime = 1") && text.contains("NumParameters = 2"));
-					expect(pp.getExpansionWarnings().size() == 1);
-					const auto& params = pp.parameterInterfaces["Filter"].parameters;
-					expect(params.size() == 2 && params[0].unit == scriptnode::metadata::Unit::Db
-					       && std::abs(params[0].info.defaultValue + 6.0f) < 0.001f
-					       && params[1].info.getId() == "Attack Time");
-				}
-				catch (const ParserHelpers::Error& e) { expect(false, e.errorMessage); }
-			}
+			Preprocessor pp(code);
+			UriLocation base;
+			base.uri = "Filter.snex";
+			String processed;
+			auto report = Diagnostics::prepare({ code, base }, pp, processed);
+			expect(!processed.contains("enum Parameters") && !processed.contains("struct Parameters"));
+			for (const auto& issue : report->blockIssues) expect(issue.errorType != UriError::Error, issue.errorMessage);
+			expect(report->blockIssues.size() == 1);
+			expect(report->parameterEnums["Filter"].joinIntoString(",") == "Level,AttackTime");
+			const auto& params = report->interfaces["Filter"].parameters;
+			expect(params.size() == 2 && params[0].unit == scriptnode::metadata::Unit::Db
+			       && std::abs(params[0].info.defaultValue + 6.0f) < 0.001f
+			       && params[1].info.getId() == "Attack Time");
 			auto note = hise::ValueToTextConverter::createForMode("NormalizedMidiNote");
 			expect(note.getTextForValue(60.0 / 127.0) == "C3" && note.getValueForText("C3") == 60.0 / 127.0);
+		}
+
+		if (shouldRunTest("Graph discovery order"))
+		{
+			/** Setup: The graph precedes a wrapped node and an inactive invalid declaration.
+			 *  Scenario: Inspect two instances, an unused import and a conditional parameter row.
+			 *  Expected: One instantiated descriptor, exact static metadata and no synthetic source.
+			 */
+			Diagnostics::Source source;
+			source.baseLocation.uri = "Example.snex";
+			source.code = "#graph\nimport Filter; import Idle; export Filter -> Filter;\n#endgraph\n"
+				"#if 0\nSNEX_NODE(Filter);\n#parameters <Bad>\ninvalid\n#endparameters\n#endif\n"
+				"template <int NV> struct Idle { SNEX_NODE(Idle); };\n"
+				"template <int NV> struct Filter { SNEX_NODE(Filter); static constexpr int NumTables = 2;\n"
+				"static constexpr bool isModNode() { return true; }\n"
+				"template <int P> void setParameter(double v) {} };\n"
+				"#parameters <Filter>\n#define MAXIMUM 4\nexport { Gain[0 .. MAXIMUM $gain, DefaultValue:1]; };\n"
+				"#endparameters\n";
+			auto report = Diagnostics::createReport(source);
+			for (const auto& issue : report->blockIssues) expect(issue.errorType != UriError::Error, issue.errorMessage);
+			expect(report->blockIssues.size() == 1 && report->blockIssues[0].errorMessage == "unused import Idle");
+			auto& node = report->embeddedNodes["Filter"];
+			expect(node.externalSlots["Tables"] == 2 && node.modulationOutput);
+			expect(node.parameters.size() == 1 && node.parameters[0].info.max == 4);
+			expect(!report->graphs.empty() && report->graphs.back().graphId == "Example" &&
+			       report->graphs.back().instantiated.joinIntoString(",") == "Filter");
 		}
 
 		if (shouldRunTest("Cable findings"))
@@ -191,44 +203,47 @@ struct GraphFoundationTests : public FilterableUnitTest
 			auto analyse = [&](String text)
 			{
 				Graph::Input input;
+				input.graphId = "N";
 				input.source = text;
 				auto output = Graph::analyse(input, catalogue);
 				expect(output.errors.isEmpty(), output.errors.isEmpty() ? String() : output.errors[0].errorMessage);
 				return output;
 			};
-			auto model = analyse("network N { Graph:core.fix_delay[@d]; Parameters:{ Rate[$hz] => @d.DelayTime; }; };");
+			auto model = analyse("export { Graph:core.fix_delay[@d]; Parameters:{ Rate[$hz] => @d.DelayTime; }; };");
 			expect(model.model.cables.size() == 1 && model.model.cables[0].input == d::Unit::Hz
 			       && model.model.cables[0].expected == d::Unit::Ms && model.model.cables[0].warning.isNotEmpty());
 			Graph::Input editing;
-			editing.source = "network N { Graph:core.fix_delay[@d]; Parameters:{ Rate[$hz] => @d.DelayTime;"
+			editing.graphId = "N";
+			editing.source = "export { Graph:core.fix_delay[@d]; Parameters:{ Rate[$hz] => @d.DelayTime;"
 			                 " Broken => { $hz -> } => @d.FadeTime; }; };";
 			auto partial = Graph::analyse(editing, catalogue);
 			expect(!partial.errors.isEmpty() && partial.model.cables.size() == 1);
 			auto* symbol = partial.model.symbolAt(editing.source.indexOf("@d.DelayTime") + 1);
 			expect(symbol && symbol->declaration.getStart() == editing.source.indexOf("@d]") + 1);
-			auto context = analyse("network N { AllowCompilation:true; AllowPolyphonic:false; Graph:test.midi; };");
+			auto context = analyse("export { AllowCompilation:true; AllowPolyphonic:false; Graph:test.midi; };");
 			expect(context.findings.size() == 2 && context.findings[0].action == F::WrapMidiChain
 			       && context.findings[1].code == F::CompilationForbidden);
-			expect(analyse("network N { Graph:test.midi; };").warnings.isEmpty());
-			auto live = analyse("network N { Graph:math.expr[Code:\"input * 2\"]; };");
+			expect(analyse("export { Graph:test.midi; };").warnings.isEmpty());
+			auto live = analyse("export { Graph:math.expr[Code:\"input * 2\"]; };");
 			expect(live.findings.size() == 1 && live.findings[0].code == F::CompilationRequired);
 			auto groups = analyse("using Bad { Graph:core.fix_delay[@d]; Parameters:{ Rate[$hz] => @d.DelayTime; }; };"
-			                      "network N { Graph:Bad[@a] -> Bad[@b]; };");
+			                      "export { Graph:Bad[@a] -> Bad[@b]; };");
 			expect(groups.findings.size() == 2 && groups.findings[0].argument == "Freq2Ms"
 			       && groups.warnings.size() == 2 && groups.warnings[0].callstack.size() == 1);
 			auto nested = analyse("template Ratio<T> = control.pma => T.FreqRatio; template Outer<X> = Ratio<X>;"
-			                      "network N { Graph:Outer<@player> -> core.file_player[@player]; };");
+			                      "export { Graph:Outer<@player> -> core.file_player[@player]; };");
 			expect(nested.errors.isEmpty());
 			Graph::Input bad;
+			bad.graphId = "N";
 			bad.source = "template Ratio<T> = control.pma => T.FreqRatio; template Outer<X> = Ratio<X>;"
-			             "network N { Graph:Outer<@d> -> core.fix_delay[@d]; };";
+			             "export { Graph:Outer<@d> -> core.fix_delay[@d]; };";
 			auto issue = Graph::analyse(bad, catalogue).errors;
 			expect(issue.size() == 1 && issue[0].charIndex == bad.source.indexOf("@d")
 			       && issue[0].callstack.size() == 2 && issue[0].callstack.back().first == "Ratio");
-			auto pma = analyse("network N { Graph:control.pma_unscaled[@p] => @d.DelayTime -> core.fix_delay[@d];"
+			auto pma = analyse("export { Graph:control.pma_unscaled[@p] => @d.DelayTime -> core.fix_delay[@d];"
 			                   "Parameters:{ Offset[$hz] => @p.Add; Value => @p; }; };");
 			expect(pma.findings.size() == 1 && pma.findings.front().target == "d");
-			auto match = analyse("network N { Graph:core.fix_delay[@d] -> math.add[@a, Unit:hz];"
+			auto match = analyse("export { Graph:core.fix_delay[@d] -> math.add[@a, Unit:hz];"
 			                     "Parameters:{ Fade <=> @d.FadeTime; }; };");
 			expect(match.findings.empty());
 		}

@@ -42,7 +42,7 @@ class SnexCppConverter: public UriErrorLogger
 public:
 	SnexCppConverter(const SnexCallableObjectBase::CreateData& cd_, std::unique_ptr<SnexSession::CodeProvider>&& cp);
 
-	String createCode() const;
+	String createCode(const std::map<String, StringArray>& enums = {}) const;
 
 	std::pair<UriError, MemoryBlock> createSnob();
 	

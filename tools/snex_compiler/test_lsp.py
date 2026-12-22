@@ -303,7 +303,7 @@ class Lifecycle(unittest.TestCase):
     def test_graph_inspection(self):
         self.start_documents()
         uri = 'untitled:cables'
-        lines = ['#graph', 'const convert Period { $hz -> $ms };', 'network N {',
+        lines = ['#graph', 'const convert Period { $hz -> $ms };', 'export {',
                  ' Graph:core.fix_delay[@d] -> core.gain[@g];',
                  ' Parameters:{ Rate[$hz] => { $hz -> $ms } => (@d.DelayTime, @g.Smoothing);',
                  ' Fade[$hz] => Period => @d.FadeTime; };', '};', '#endgraph']
@@ -324,7 +324,7 @@ class Lifecycle(unittest.TestCase):
     def test_graph_raw_and_matching(self):
         self.start_documents()
         uri = 'untitled:raw'
-        lines = ['#graph', 'network N {', ' Graph:core.peak |=> (@a.Value, @b.Value) -> math.mul[@a] -> math.add[@b] -> core.gain[@g];',
+        lines = ['#graph', 'export {', ' Graph:core.peak |=> (@a.Value, @b.Value) -> math.mul[@a] -> math.add[@b] -> core.gain[@g];',
                  ' Parameters:{ Level <=> @g.Gain; };', '};', '#endgraph']
         self.server.send(open_document(uri, 1, '\n'.join(lines)))
         raw = self.navigation('hover', uri, 2, lines[2].index('|=>') + 2)['contents']['value']
@@ -343,15 +343,32 @@ class Lifecycle(unittest.TestCase):
         self.assertIn('$ms', native)
         self.assertNotIn('$db', native)
         self.assertIn('$any', labels('{ $hz -> input -> $| }'))
-        self.assertIn('DelayTime', labels('network N { Graph:core.fix_delay[@d]; Parameters:{ X => @d.|; }; };'))
+        self.assertIn('DelayTime', labels('export { Graph:core.fix_delay[@d]; Parameters:{ X => @d.|; }; };'))
         self.assertNotIn('DelayTime', labels('template T<X> = control.pma => X.|;'))
+        self.stop_documents()
+
+    def test_graph_imports(self):
+        self.start_documents()
+        helper = ('\ntemplate <int NV> struct Filter { SNEX_NODE(Filter);\n'
+                  'template <int P> void setParameter(double value) {} };\n'
+                  '#parameters <Filter>\nexport { Cutoff[20 .. 20000 $hz, DefaultValue:200]; };\n#endparameters')
+        def labels(fragment):
+            return {i['label'] for i in self.complete_at('#graph <Effect>\n' + fragment + '\n#endgraph' + helper)}
+        self.assertIn('Filter', labels('import Fi|; export empty;'))
+        self.assertIn('Cutoff', labels('import Filter; export Filter[Cu|];'))
+        self.assertIn('Cutoff', labels('import Filter; export { Graph:Filter[@f]; Parameters:{ F <=> @f.|; }; };'))
+        uri = 'untitled:imports'
+        self.server.send(open_document(uri, 1, '#graph <Effect>\nimport Filter;\nexport empty;\n#endgraph' + helper))
+        issues = self.diagnostics(uri, 1)
+        self.assertTrue(any('unused import Filter' in e['message'] and e['range']['start']['line'] == 1
+                            for e in issues), issues)
         self.stop_documents()
 
     def test_graph_related_locations(self):
         self.start_documents()
         uri = 'untitled:trace'
         lines = ['#graph', 'template Ratio<T> = control.pma => T.FreqRatio;',
-                 'template Outer<X> = Ratio<X>;', 'network N { Graph:Outer<@d> -> core.fix_delay[@d]; };', '#endgraph']
+                 'template Outer<X> = Ratio<X>;', 'export { Graph:Outer<@d> -> core.fix_delay[@d]; };', '#endgraph']
         self.server.send(open_document(uri, 1, '\n'.join(lines)))
         issue = self.diagnostics(uri, 1)[0]
         self.assertEqual([f['message'] for f in issue['relatedInformation']], ['Ratio', 'Outer'])
@@ -363,7 +380,7 @@ class Lifecycle(unittest.TestCase):
     def test_graph_unit_warning(self):
         self.start_documents()
         uri = 'untitled:units'
-        lines = ['#graph', 'network Example {', '    Graph:core.fix_delay[@d];',
+        lines = ['#graph', 'export {', '    Graph:core.fix_delay[@d];',
                  '    Parameters:{ Rate[$hz] => @d.DelayTime; };', '};', '#endgraph']
         self.server.send(open_document(uri, 1, '\n'.join(lines)))
         issues = self.diagnostics(uri, 1)
@@ -378,10 +395,10 @@ class Lifecycle(unittest.TestCase):
         self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
         uri = 'untitled:keywords'
         lines = ['#graph', 'using Level = core.gain;', 'template Twice<T> = T -> T;',
-                 'define @gain = Level;', 'network Example {', '    Graph:gain -> empty;',
+                 'define @gain = Level;', 'export {', '    Graph:gain -> empty;',
                  '    Parameters:{ Volume <=> @gain.Gain; };', '};', '#endgraph']
         self.server.send(open_document(uri, 1, '\n'.join(lines)))
-        for row, name in [(0, '#graph'), (1, 'using'), (2, 'template'), (3, 'define'), (4, 'network'),
+        for row, name in [(0, '#graph'), (1, 'using'), (2, 'template'), (3, 'define'), (4, 'export'),
                           (5, 'Graph'), (5, 'empty'), (6, 'Parameters'), (8, '#endgraph')]:
             col = lines[row].index(name)
             hover = self.navigation('hover', uri, row, col)
@@ -390,10 +407,10 @@ class Lifecycle(unittest.TestCase):
         self.stop_documents()
         self.start_documents()
         for marked, name in [('#gr|', '#graph'), ('#graph\n#endg|', '#endgraph'),
-                             ('#graph\ntem|', 'template'), ('#graph\nnetwork N { Gr|', 'Graph')]:
+                             ('#graph\ntem|', 'template'), ('#graph\nexport { Gr|', 'Graph')]:
             item = next(i for i in self.complete_at(marked) if i['label'] == name)
             self.assertEqual(item['textEdit']['newText'], name)
-            self.assertEqual(item['textEdit']['range']['start']['character'], 12 if name == 'Graph' else 0)
+            self.assertEqual(item['textEdit']['range']['start']['character'], marked.split('\n')[-1].index('Gr') if name == 'Graph' else 0)
             self.assertIn(name, item['documentation'])
         self.stop_documents()
 

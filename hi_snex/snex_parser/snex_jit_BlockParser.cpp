@@ -783,24 +783,11 @@ void BlockParser::parseEnum()
 
 	int value = 0;
 
-	struct Item
-	{
-		Identifier id;
-		int value;
-	};
-
-	Array<Item> items;
+	Array<NamespaceHandler::EnumItem> items;
 
 	match(JitTokens::openBrace);
 
 	bool expectNext = true;
-
-	enum class En
-	{
-		aas = 9
-	};
-
-	
 
 	while (!isEOF() && currentType != JitTokens::closeBrace)
 	{
@@ -819,41 +806,8 @@ void BlockParser::parseEnum()
 		expectNext = matchIf(JitTokens::comma);
 	}
 
-	auto& nh = compiler->namespaceHandler;
-
-	{
-		NamespaceHandler::ScopedNamespaceSetter sns(nh, enumId.getId());
-
-		auto currentNamespace = nh.getCurrentNamespaceIdentifier();
-
-		TypeInfo type(Types::ID::Integer, isClassEnum, false);
-
-		for (auto i : items)
-		{
-			CommentAttacher ca(*this);
-			auto idToUse = currentNamespace.getChildId(i.id);
-			nh.addSymbol(idToUse, type, NamespaceHandler::EnumValue, ca.getInfo());
-			nh.addConstant(idToUse, i.value);
-		}
-	}
-	if (!isClassEnum)
-	{
-		// now populate the parent namespace with the enum values too...
-
-		auto currentNamespace = nh.getCurrentNamespaceIdentifier();
-
-		// We'll abuse the const attribute to mark class enums so that they
-		// need to be casted to an int...
-		TypeInfo type(Types::ID::Integer, false, false);
-
-		for (auto i : items)
-		{
-			auto idToUse = currentNamespace.getChildId(i.id);
-			CommentAttacher ca(*this);
-			nh.addSymbol(idToUse, type, NamespaceHandler::EnumValue, ca.getInfo());
-			nh.addConstant(idToUse, i.value);
-		}
-	}
+	CommentAttacher comment(*this);
+	compiler->namespaceHandler.addEnumValues(enumId.getId(), items, isClassEnum, comment.getInfo());
 
 	match(JitTokens::closeBrace);
 	match(JitTokens::semicolon);

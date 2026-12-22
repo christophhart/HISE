@@ -1,0 +1,205 @@
+namespace snex
+{
+namespace jit
+{
+
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+namespace source_analysis
+{
+using Tree = hise::UriLocationTree;
+using Node = scriptnode::metadata::Node;
+
+static bool singleIntegerTemplate(Tree& scope)
+{
+	int count = 0;
+	for (auto c : scope)
+		if (c->category == Identifier("template-parameter"))
+		{
+			if (!(bool)c->data->getProperty("isIntegerParameter")) return false;
+			++count;
+		}
+	return count == 1;
+}
+
+static bool setter(Tree& fn, bool wrapped)
+{
+	if (fn.data->getProperty("typeInfo").toString() != "void" || (bool)fn.data->getProperty("isStatic"))
+		return false;
+	if (wrapped && !singleIntegerTemplate(fn)) return false;
+	int arguments = 0;
+	for (auto c : fn)
+	{
+		if (!wrapped && c->category == Identifier("template-parameter")) return false;
+		if (c->category != Identifier("parameter")) continue;
+		if (c->data->getProperty("typeInfo").toString() != "double" || (bool)c->data->getProperty("isRef"))
+			return false;
+		++arguments;
+	}
+	return arguments == 1;
+}
+
+static void describe(Tree& scope, Node& node)
+{
+	for (auto c : scope)
+	{
+		if (!(bool)c->data->getProperty("isStatic") || !(bool)c->data->getProperty("isConst")) continue;
+		const auto key = c->id.toString();
+		const auto value = c->data->getProperty("Value");
+		if (value.isVoid()) continue;
+		if (c->category == Identifier("variable"))
+		{
+			ExternalData::forEachType([&](ExternalData::DataType type)
+			{
+				if (c->id == ExternalData::getNumIdentifier(type) && (int)value > 0)
+					node.externalSlots[key.substring(3)] = (int)value;
+			});
+			continue;
+		}
+		if (c->category != Identifier("function")) continue;
+		const auto support = (bool)value ? Node::Support::Yes : Node::Support::No;
+		if (key == "getFixChannelAmount" && ((int)value == 1 || (int)value == 2)) node.snexChannels = (int)value;
+		if (key == "isModNode") node.modulationOutput = (bool)value;
+		if (key == "isPolyphonic") node.polyphonic = support;
+		if (key == "isNormalisedModulation") node.normalizedOutput = support;
+		if (key == "isProcessingHiseEvent") node.processesEvents = support;
+	}
+}
+}
+
+void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, bool expand)
+{
+	using namespace source_analysis;
+	auto issue = [&](int offset, const String& message, bool warning = false)
+	{
+		auto e = warning ? UriError::warn(message) : UriError::fail(message);
+		e.fillLocation(source.baseLocation);
+		e.charIndex = offset;
+		blockIssues.add(e);
+	};
+	std::map<String, Tree*> markers;
+	auto discover = [&](Tree& scope)
+	{
+		for (auto child : scope)
+		{
+			if (child->category != Identifier("node-marker")) continue;
+			const auto name = child->id.toString();
+			if (!markers.emplace(name, child).second) issue(child->charIndex, "Duplicate SNEX_NODE: " + name);
+		}
+	};
+	discover(*rootScope);
+	for (auto child : *rootScope) if (child->category == Identifier("struct")) discover(*child);
+
+	auto makeInput = [&](const Preprocessor::SourceBlock& block)
+	{
+		Graph::Input input;
+		input.source = block.source;
+		input.originalIndices = block.originalIndices;
+		input.origin = source.baseLocation;
+		input.origin.charIndex = block.originalIndices.getFirst();
+		input.graphId = block.name;
+		if (input.graphId.isEmpty())
+			input.graphId = source.baseLocation.uri.replaceCharacter('\\', '/').fromLastOccurrenceOf("/", false, false)
+				.upToLastOccurrenceOf(".", false, false);
+		return input;
+	};
+	auto collect = [&](Graph::Output& output)
+	{
+		if (!output.model.block.isEmpty()) graphs.push_back(std::move(output.model));
+		blockIssues.addArray(output.errors);
+		blockIssues.addArray(output.warnings);
+	};
+	StringArray declared;
+	for (const auto& block : pp.blocksFound)
+	{
+		if (!block.parameters) continue;
+		auto input = makeInput(block);
+		const auto& id = input.graphId;
+		auto location = source.baseLocation;
+		location.charIndex = block.header;
+		if (auto inner = rootScope->getInnerTree(location); inner != nullptr && inner != rootScope)
+		{
+			if (inner->charIndex < location.charIndex && (int)inner->data->getProperty("declarationEnd") > location.charIndex)
+				issue(block.header, "#parameters must be at file scope");
+		}
+		if (!declared.addIfNotAlreadyThere(id)) issue(block.header, "Duplicate #parameters for " + id);
+		else if (!markers.count(id)) issue(block.header, "No SNEX_NODE for #parameters " + id);
+		else
+		{
+			auto result = Graph::parameters(input);
+			collect(result);
+			if (result.errors.isEmpty()) interfaces.emplace(id, std::move(result.node));
+		}
+	}
+	for (const auto& entry : markers)
+	{
+		const auto& id = entry.first;
+		auto& scope = *entry.second->getParent();
+		const bool wrapped = &scope != rootScope.get();
+		const auto offset = entry.second->charIndex;
+		if (wrapped && scope.id != Identifier(id))
+		{
+			issue(offset, "SNEX_NODE must match the enclosing struct: " + scope.id.toString());
+			continue;
+		}
+		auto& node = interfaces[id];
+		StringArray setters;
+		bool hasSetter = false;
+		for (auto child : scope)
+		{
+			if (child->category != Identifier("function")) continue;
+			const auto name = child->id.toString();
+			if (wrapped ? name != "setParameter" : !name.startsWith("setParameter")) continue;
+			hasSetter = true;
+			if (setter(*child, wrapped)) setters.add(name);
+		}
+		if (node.parameters.empty() && hasSetter && !declared.contains(id))
+			issue(offset, "setParameter defined but no parameters declared", true);
+		for (const auto& p : node.parameters)
+		{
+			const auto callback = wrapped ? String("setParameter") : "setParameter" + String(p.info.index);
+			if (!setters.contains(callback))
+			{
+				issue(offset, "Node " + id + " declares parameters but has no valid " + callback + " callback");
+				break;
+			}
+			parameterEnums[wrapped ? id : String()].add(p.info.getId().removeCharacters(" \t\r\n"));
+		}
+		if (wrapped && singleIntegerTemplate(scope))
+		{
+			node.factoryPath = "project." + id;
+			describe(scope, node);
+			embeddedNodes.emplace(id, node);
+		}
+	}
+	StringArray ids;
+	std::unique_ptr<scriptnode::metadata::Catalogue> catalogue;
+	for (const auto& block : pp.blocksFound)
+	{
+		if (block.parameters) continue;
+		auto input = makeInput(block);
+		input.available = &embeddedNodes;
+		if (!ids.addIfNotAlreadyThere(input.graphId)) issue(block.header, "Duplicate graph ID: " + input.graphId);
+		if (!catalogue)
+		{
+			catalogue = std::make_unique<scriptnode::metadata::Catalogue>();
+			if (auto r = scriptnode::metadata::Catalogue::createBuiltin(*catalogue); r.failed())
+			{
+				issue(block.header, r.getErrorMessage());
+				break;
+			}
+		}
+		auto result = expand ? Graph::compile(input, *catalogue) : Graph::analyse(input, *catalogue);
+		collect(result);
+	}
+	for (auto& e : blockIssues)
+	{
+		const auto prefix = source.code.substring(0, e.charIndex);
+		e.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
+		e.col = prefix.length() - prefix.lastIndexOfChar('\n');
+	}
+	errors.addArray(blockIssues);
+}
+#endif
+
+} // namespace jit
+} // namespace snex

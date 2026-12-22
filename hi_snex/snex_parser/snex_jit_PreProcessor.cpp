@@ -235,7 +235,8 @@ void Preprocessor::TextBlock::parseBlockStart()
 				prefix = prev;
 			}
 			if (String(prefix, originalLocation).trim().isNotEmpty() ||
-				(marker != PreprocessorTokens::parameters_ && Preprocessor::stripComments(toString()).trim() != marker))
+				(marker != PreprocessorTokens::parameters_ && marker != PreprocessorTokens::graph_ &&
+			     Preprocessor::stripComments(toString()).trim() != marker))
 				throwError("Expected standalone " + String(marker));
 			blockType = marker;
 		}
@@ -469,11 +470,16 @@ Result Preprocessor::prepareForSnob(const ExternalPreprocessorDefinition::List& 
 
 		auto blocks = parseTextBlocks();
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-		prepareInterfaces(blocks);
+		bool inParameters = false;
 #endif
 		for (auto* block : blocks)
 		{
 			auto& b = *block;
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+			if (b.is(parameters_)) { inParameters = true; continue; }
+			if (b.is(endParameters_)) { inParameters = false; continue; }
+			if (inParameters) continue;
+#endif
 			const bool active = branches.empty() || branches.back().active;
 			const bool opening = b.is(if_);
 			const bool alternative = b.is(elif_) || b.is(else_);
@@ -649,242 +655,17 @@ void Preprocessor::parsePragma(TextBlock& b)
 	b.replaceWithEmptyLines();
 }
 
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR
-Result Preprocessor::expandGraphs(const ExternalPreprocessorDefinition::List& definitions, String& output,
-                                  GraphCallback compiler)
-{
-	expansionErrors.clear();
-	expansionWarnings.clear();
-	ScopedValueSetter<bool> preserve(preserveDirectives, true);
-	ScopedValueSetter<GraphCallback> callback(graphCallback, compiler);
-	addDefinitionsFromScope(definitions);
-	try
-	{
-		output = process();
-		return Result::ok();
-	}
-	catch (ParserHelpers::Error& e)
-	{
-		if (expansionErrors.isEmpty())
-		{
-			auto error = hise::UriError::fail(e.errorMessage);
-			error.charIndex = (int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location);
-			error.sourceType = hise::UriError::Compilation;
-			expansionErrors.add(error);
-		}
-		for (auto& error : expansionErrors)
-		{
-			error.uri = currentFileName;
-			error.processorId = graphProcessorId;
-			const auto prefix = code.substring(0, error.charIndex);
-			error.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
-			error.col = prefix.length() - prefix.lastIndexOfChar('\n');
-		}
-		return Result::fail(expansionErrors.getReference(0).toMessageWithLocation());
-	}
-}
-#endif
-
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR
-hise::UriError Preprocessor::readParameterInterfaces()
-{
-	try
-	{
-		auto blocks = parseTextBlocks();
-		prepareInterfaces(blocks);
-		return UriError::ok();
-	}
-	catch (const ParserHelpers::Error& e)
-	{
-		auto issue = UriError::fail(e.errorMessage);
-		issue.uri = currentFileName;
-		issue.processorId = graphProcessorId;
-		issue.line = e.location.calculateLineNumber();
-		issue.col = e.location.calculateColNumber();
-		issue.charIndex = (int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location);
-		return issue;
-	}
-}
-
-void Preprocessor::prepareInterfaces(TextBlockList& blocks)
-{
-	if (!code.contains("#parameters") && !code.contains("#endparameters") &&
-	    (!code.contains("SNEX_NODE") || !code.contains("setParameter"))) return;
-	using namespace PreprocessorTokens;
-	parameterInterfaces.clear();
-	struct Word
-	{
-		String text;
-		TextBlock* block;
-		int offset, depth;
-	};
-	std::vector<Word> words;
-	struct Declaration { String id; TextBlock* header; Graph::Input input; };
-	std::vector<Declaration> declarations;
-	int depth = 0;
-	bool graph = false, capturing = false;
-	for (auto* block : blocks)
-	{
-		auto& b = *block;
-		if (b.is(graph_)) graph = true;
-		if (b.is(endGraph_)) graph = false;
-		if (b.is(parameters_))
-		{
-			if (depth || graph || capturing) b.throwError("#parameters must be at file scope");
-			auto name = stripComments(b.toString()).trim();
-			if (name.isNotEmpty())
-			{
-				if (!name.startsWithChar('<') || !name.endsWithChar('>')) b.throwError("Expected #parameters <Node>");
-				name = name.substring(1, name.length() - 1).trim();
-				if (name.isEmpty() || !Identifier::isValidIdentifier(name)) b.throwError("Invalid parameter node ID");
-			}
-			declarations.push_back({ name, block, {} });
-			capturing = true;
-		}
-		else if (b.is(endParameters_))
-		{
-			if (!capturing || stripComments(b.toString()).trim().isNotEmpty()) b.throwError("Unexpected #endparameters");
-			capturing = false;
-		}
-		else if (capturing)
-		{
-			if (b.isPreprocessorDirective()) b.throwError("Unexpected directive in #parameters");
-			auto& input = declarations.back().input;
-			input.source = b.toString();
-			input.origin.charIndex = b.getCharNumber();
-			input.origin.uri = currentFileName;
-			input.origin.processorId = graphProcessorId;
-		}
-		else
-		{
-			if (graph || b.isPreprocessorDirective()) continue;
-			const auto text = b.toString();
-			try
-			{
-				for (ParserHelpers::TokenIterator t(text); !t.isEOF(); t.skip())
-				{
-					const String word(t.location.location, t.p);
-					if (word == "}") --depth;
-					words.push_back({ word, block, t.getOffset(), depth });
-					if (word == "{") ++depth;
-				}
-			}
-			catch (ParserHelpers::Error& e)
-			{
-				b.processError(e);
-				throw;
-			}
-			continue;
-		}
-		// Blank both markers and the DSL without shifting subsequent lines.
-		const int padding = b.is(parameters_) ? String(parameters_).length() :
-		                    b.is(endParameters_) ? String(endParameters_).length() : 0;
-		b.emitCode(String::repeatedString(" ", padding) + b.toString());
-		b.replaceWithEmptyLines();
-	}
-	if (capturing) declarations.back().header->throwError("Missing #endparameters");
-	std::map<String, int> nodes;
-	for (int i = 0; i + 3 < (int)words.size(); ++i)
-		if (words[i].text == "SNEX_NODE" && words[i + 1].text == "(" && words[i + 3].text == ")")
-			nodes[words[i + 2].text] = i;
-	for (auto& d : declarations)
-	{
-		if (d.id.isEmpty())
-		{
-			d.id = currentFileName.replaceCharacter('\\', '/').fromLastOccurrenceOf("/", false, false)
-				.upToLastOccurrenceOf(".", false, false);
-			if (currentFileName.isEmpty() && nodes.size() == 1) d.id = nodes.begin()->first;
-			if (d.id.isEmpty())
-				for (const auto& n : nodes) if (words[n.second].depth == 0) d.id = n.first;
-		}
-		if (!nodes.count(d.id)) d.header->throwError("No SNEX_NODE for #parameters " + d.id);
-		if (parameterInterfaces.count(d.id)) d.header->throwError("Duplicate #parameters for " + d.id);
-		auto result = Graph::parameters(d.input);
-		graphModels.push_back(std::move(result.model));
-		expansionWarnings.addArray(result.warnings);
-		if (!result.errors.isEmpty())
-		{
-			expansionErrors = result.errors;
-			const auto& error = result.errors.getReference(0);
-			auto start = code.getCharPointer();
-			ParserHelpers::CodeLocation(start + error.charIndex, start).throwError(error.errorMessage);
-		}
-		parameterInterfaces.emplace(d.id, std::move(result.node));
-	}
-	std::map<TextBlock*, std::map<int, String>> insertions;
-	for (const auto& entry : nodes)
-	{
-		const auto& id = entry.first;
-		const auto& marker = words[entry.second];
-		const auto found = parameterInterfaces.find(id);
-		const int count = found == parameterInterfaces.end() ? 0 : (int)found->second.parameters.size();
-		StringArray callbacks;
-		bool declared = false;
-		int first = entry.second;
-		while (first > 0 && words[first - 1].depth >= marker.depth) --first;
-		for (int i = first; i + 3 < (int)words.size() && words[i].depth >= marker.depth; ++i)
-		{
-			if (words[i].depth != marker.depth || words[i].text != "void") continue;
-			const auto& name = words[i + 1].text;
-			if (marker.depth ? name != "setParameter" : !name.startsWith("setParameter")) continue;
-			declared = true;
-			if (words[i + 2].text != "(" || words[i + 3].text != "double" || i + 5 >= (int)words.size()) continue;
-			if (words[i + 4].text != ")" && (words[i + 5].text != ")" ||
-			    !Identifier::isValidIdentifier(words[i + 4].text))) continue;
-			if (marker.depth && (i < 5 || words[i - 5].text != "template" || words[i - 4].text != "<" ||
-			    words[i - 3].text != "int" || words[i - 1].text != ">")) continue;
-			callbacks.add(name);
-		}
-		if (!count && declared)
-		{
-			auto warning = UriError::warn("setParameter defined but no parameters declared");
-			warning.uri = currentFileName;
-			warning.processorId = graphProcessorId;
-			warning.charIndex = marker.block->getCharNumber() + marker.offset;
-			expansionWarnings.add(warning);
-		}
-		if (!count) continue;
-		String declaration = emitCppParameters ? "struct Parameters { " : "enum Parameters { ";
-		for (int i = 0; i <= count; ++i)
-		{
-			String name = "NumParameters";
-			if (i < count)
-			{
-				const auto callback = marker.depth ? String("setParameter") : "setParameter" + String(i);
-				if (!callbacks.contains(callback))
-				{
-					auto start = code.getCharPointer();
-					ParserHelpers::CodeLocation(start + marker.block->getCharNumber() + marker.offset, start)
-						.throwError("Node " + id + " declares parameters but has no valid " + callback + " callback");
-				}
-				name = found->second.parameters[(size_t)i].info.getId().removeCharacters(" \t\r\n");
-			}
-			if (emitCppParameters) declaration << "static constexpr int ";
-			declaration << name << " = " << i << (emitCppParameters ? "; " : i == count ? " " : ", ");
-		}
-		insertions[marker.block][marker.offset] = declaration + "}; ";
-	}
-	for (const auto& b : insertions)
-	{
-		auto text = b.first->toString();
-		for (auto it = b.second.rbegin(); it != b.second.rend(); ++it)
-			text = text.replaceSection(it->first, 0, it->second);
-		b.first->setProcessedCode(text);
-	}
-}
-#endif
-
 String Preprocessor::process()
 {
 	snexExclusive = false;
 	auto blocks = parseTextBlocks();
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	prepareInterfaces(blocks);
+	blocksFound.clear();
+	Array<TextBlock*> directives;
 	TextBlock* graphStart = nullptr;
 	int graphDepth = 0;
-	Graph::Input input;
-	std::unique_ptr<scriptnode::metadata::Catalogue> catalogue;
+	SourceBlock input;
 #endif
 
 	Array<bool> conditions;
@@ -896,66 +677,39 @@ String Preprocessor::process()
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 		// Check structural boundaries even in skipped branches, but never compile inactive bodies.
-		if (b.is(PreprocessorTokens::graph_))
+		if (b.is(PreprocessorTokens::graph_) || b.is(PreprocessorTokens::parameters_))
 		{
-			if (graphStart != nullptr) b.throwError("Nested #graph");
+			if (graphStart) b.throwError("Nested #graph or #parameters");
 			graphStart = &b;
 			graphDepth = conditions.size();
-			input = Graph::Input();
-			input.origin.uri = currentFileName;
-			input.origin.processorId = graphProcessorId;
-			input.origin.charIndex = b.getCharNumber();
+			input = {};
+			input.parameters = b.is(PreprocessorTokens::parameters_);
+			input.header = b.getCharNumber();
+			auto name = stripComments(b.toString()).trim();
+			if (name.isNotEmpty())
+			{
+				if (!name.startsWithChar('<') || !name.endsWithChar('>')) b.throwError("Expected <Name>");
+				input.name = name.substring(1, name.length() - 1).trim();
+				if (input.name.isEmpty() || (!CharacterFunctions::isLetter(input.name[0]) && input.name[0] != '_'))
+					b.throwError("Invalid block ID");
+				for (auto c : input.name)
+					if (c != '_' && !CharacterFunctions::isLetterOrDigit(c)) b.throwError("Invalid block ID");
+			}
 			b.replaceWithEmptyLines();
 			continue;
 		}
-		if (b.is(PreprocessorTokens::endGraph_))
+		if (b.is(PreprocessorTokens::endGraph_) || b.is(PreprocessorTokens::endParameters_))
 		{
-			if (!graphStart) b.throwError("Unexpected #endgraph");
-			if (conditions.size() != graphDepth) b.throwError("Missing #endif before #endgraph");
+			if (!graphStart || input.parameters != b.is(PreprocessorTokens::endParameters_))
+				b.throwError(b.is(PreprocessorTokens::endGraph_) ? "Unexpected #endgraph" : "Unexpected #endparameters");
+			if (conditions.size() != graphDepth) b.throwError("Missing #endif before block end");
 			graphStart = nullptr;
-			if (conditionMode || conditions.contains(false))
+			if (!conditionMode && !conditions.contains(false))
 			{
-				b.replaceWithEmptyLines();
-				continue;
+				input.originalIndices.add(b.getCharNumber());
+				blocksFound.push_back(std::move(input));
 			}
-			if (!catalogue)
-			{
-				catalogue = std::make_unique<scriptnode::metadata::Catalogue>();
-				if (auto r = scriptnode::metadata::Catalogue::createBuiltin(*catalogue); r.failed())
-					b.throwError(r.getErrorMessage());
-			}
-			input.originalIndices.add(b.getCharNumber()); // EOF
-			input.origin.charIndex = input.originalIndices.getFirst();
-			Graph::Output result;
-			try
-			{
-				result = graphCallback(input, *catalogue);
-				if (!result.model.block.isEmpty()) graphModels.push_back(std::move(result.model));
-				for (auto warning : result.warnings)
-				{
-					const auto prefix = code.substring(0, warning.charIndex);
-					warning.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
-					warning.col = prefix.length() - prefix.lastIndexOfChar('\n');
-					expansionWarnings.add(warning);
-				}
-			}
-			catch (const hise::TokenLocation::Error& e)
-			{
-				const auto loc = input.locationAt(e.charIndex);
-				auto start = code.getCharPointer();
-				ParserHelpers::CodeLocation(start + loc.charIndex, start).throwError("sn_graph error: " + e.errorMessage);
-			}
-			if (!result.errors.isEmpty())
-			{
-				expansionErrors = result.errors;
-				const auto& error = result.errors.getReference(0);
-				auto start = code.getCharPointer();
-				ParserHelpers::CodeLocation(start + jlimit(0, code.length(), error.charIndex), start)
-					.throwError(error.errorMessage);
-			}
-			if (auto r = catalogue->add(std::move(result.node)); r.failed())
-				b.throwError(r.getErrorMessage());
-			b.emitCode(result.code + "\n");
+			b.replaceWithEmptyLines();
 			continue;
 		}
 		if (graphStart && conditions.size() == graphDepth &&
@@ -998,7 +752,11 @@ String Preprocessor::process()
 					b.throwError("Place #pragma snexclusive outside conditional branches");
 				parsePragma(b);
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-				if (preserveDirectives) b.emitCode("#pragma snexclusive\n");
+				if (preserveDirectives)
+				{
+					b.emitCode("#pragma snexclusive\n");
+					directives.add(&b);
+				}
 #endif
 				continue;
 			}
@@ -1016,7 +774,11 @@ String Preprocessor::process()
 			{
 				parseInclude(b);
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-				if (preserveDirectives) b.emitCode("#include" + b.toString());
+				if (preserveDirectives)
+				{
+					b.emitCode("#include" + b.toString());
+					directives.add(&b);
+				}
 #endif
 			}
 			else if (b.is(PreprocessorTokens::define_))
@@ -1081,7 +843,7 @@ String Preprocessor::process()
 	}
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	if (graphStart) graphStart->throwError("Missing #endgraph");
+	if (graphStart) graphStart->throwError(input.parameters ? "Missing #endparameters" : "Missing #endgraph");
 #endif
 	if (!conditionMode && !conditions.isEmpty()) 
 	{
@@ -1091,6 +853,13 @@ String Preprocessor::process()
 		throw e;
 	}
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (preserveDirectives)
+	{
+		authoringSource = toString(blocks);
+		for (auto* b : directives) b->replaceWithEmptyLines();
+	}
+#endif
 	return toString(blocks);
 }
 

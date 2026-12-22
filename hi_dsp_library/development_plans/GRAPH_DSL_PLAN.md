@@ -86,7 +86,7 @@ using Shape = oversample<4>:math.tanh;
 #else
 using Shape = math.tanh;
 #endif
-network GraphDemo
+export
 {
     CompileChannelAmount:2;
     Graph:Shape;
@@ -101,10 +101,10 @@ network GraphDemo
   A replacement maps to the invocation, later tokens to their original columns. Use `hise::UriError`,
   `sn_graph error:` for DSL errors only, preserving URI, processor, severity and character index. Resolve
   line/column lazily at presentation. Carry spans through alias definitions and uses and later generated code.
-- Exactly one `network` per active block. The embedding adapter eventually replaces each block in source
-  order with executable SNEX and publishes its public `metadata::Node` record into a translation-unit-local
-  catalogue. Never publish fragments or private IDs. No cross-block forward references. `--wrap-node`
-  selects the filename stem, not the last block. Do not reprocess emitted code as graph source.
+- Exactly one `export` per active block. Use the originating filename stem or `#graph <Name>`.
+  Resolve graph-local imports from the diagnostic declaration tree after preprocessing. An imported
+  wrapped SNEX_NODE may precede or follow the graph. Never publish private IDs or import another graph.
+  `--wrap-node` selects the filename stem, not the last block.
 - `snex_compiler expand --input:tools/snex_compiler/graph_tests/GraphDemo.snex -DHI_QUALITY=1` enters
   `scriptnode::dsl::Compiler::compile`. Inspect `network` and `code` in Debug; repeat with 0. Active valid
   prototypes intentionally end at `SNEX generation not implemented`, never substitute reconstructed DSL.
@@ -116,19 +116,21 @@ network GraphDemo
 
 ## Grammar and identity
 
-Only `const`, `using`, `define`, `template` and `network` are reserved. No `graph`, `node`, `metadata`, `properties`,
+Reserved words: `const`, `using`, `define`, `template`, `import`, `export`. No `graph`, `node`, `metadata`, `properties`,
 `parameters`, `connections`, `connection` or `external_data` declaration keywords. Capitalized collection
 keys are contextual properties. Use exact scriptnode names, including `NodeColour`, `IsVertical`, `Folded`,
 `ShowParameters`, `Name`, `CompileChannelAmount` and `AllowCompilation`. Keep real IDs case sensitive.
 
 ```text
-block       := declaration*                         // exactly one network
+block       := declaration*                         // exactly one export
 binding     := '=' expression | body
 declaration := 'const' ('value' | 'range' | 'operator' | 'expr') id formals? constantBody ';'
               | 'using' id binding ';'
               | 'define' '@' id binding ';'
               | 'template' id '<' id (',' id)* '>' binding ';'
-              | ('network' id | '.' id | '@' id) body ';'
+              | 'import' id ';'
+              | 'export' (body | expression | '@' id) ';'
+              | ('.' id | '@' id) body ';'
 body        := '{' (property ';')* '}'
 property    := '.' id | id ':' value | id '[' field (',' field)* ']'
 field       := id ':' value
@@ -174,7 +176,7 @@ using Gain = core.gain[.compact];
 using HQ = oversample<4>;
 define @drive = Gain;
 define @output = Gain[Gain:-12];
-network Saturator
+export
 {
     AllowCompilation:true;
     Graph:drive -> HQ:math.tanh -> output;
@@ -228,7 +230,7 @@ using PeakAdd = core.peak => @add.Value -> math.add[@add];
 using DelayLine = routing.receive[@in] -> core.fix_delay -> routing.send[@out];
 define @A = DelayLine;
 define @B = DelayLine;
-network Echo
+export
 {
     Graph:frame<2>:(A + B);
     Connections:{ @A.out => @B.in; @B.out => @A.in; };
@@ -256,7 +258,7 @@ using Curve = control.cable_table => control.bang;
         Trigger => Curve => @trigger.Value;
     };
 };
-network Example
+export
 {
     .controls;
     Graph:Signal;
@@ -339,7 +341,7 @@ using Filter
 {
     Graph:Twice<filters.one_pole>;
 };
-network Example
+export
 {
     Graph:Modulate<core.ramp, (@a, @b)> -> (math.mul[@a] + math.mul[@b]) -> Filter;
 };
@@ -462,7 +464,7 @@ verify the inverse editor and interpreted/exported scaling. Structural round tri
 ## C4.5 - Clone authoring before C5
 
 Deferred until after [interactive graph development](../../hi_snex/development_plans/INTERACTIVE_GRAPH_PLAN.md).
-H0 is implemented. H1 will replace the current network declaration syntax.
+H0 and H1 are implemented. H2 will load interpreted networks.
 
 1. Declare logical `clone.serial<N>(T)`, `clone.parallel<N>(T)`, `clone.copy<N>(T)` mapping to
    container.clone with fixed SplitSignal. Map clone.spread/scale/harmonics/random/triangle/fixed/nyquist/

@@ -357,6 +357,40 @@ juce::Result NamespaceHandler::popNamespace()
 	return Result::ok();
 }
 
+void NamespaceHandler::addEnumValues(const NamespacedIdentifier& id, const Array<EnumItem>& items,
+                                     bool scoped, const SymbolDebugInfo& info)
+{
+	auto populate = [&]()
+	{
+		const auto parent = getCurrentNamespaceIdentifier();
+		// Const marks scoped enums, which require an explicit conversion to int.
+		TypeInfo type(Types::ID::Integer, scoped, false);
+		for (const auto& item : items)
+		{
+			const auto key = parent.getChildId(item.id);
+			addSymbol(key, type, EnumValue, info);
+			addConstant(key, item.value);
+		}
+	};
+	{
+		ScopedNamespaceSetter scope(*this, id);
+		populate();
+	}
+	if (!scoped) populate();
+}
+
+void NamespaceHandler::registerParameterEnum(const String& owner)
+{
+	const auto it = parameterEnums.find(owner);
+	if (it == parameterEnums.end() || it->second.isEmpty()) return;
+	const auto id = getCurrentNamespaceIdentifier().getChildId(Identifier("Parameters"));
+	addSymbol(id, TypeInfo(Types::ID::Integer, true, false), Enum, {});
+	Array<EnumItem> values;
+	for (const auto& name : it->second) values.add({ Identifier(name), values.size() });
+	values.add({ Identifier("NumParameters"), values.size() });
+	addEnumValues(id, values, false, {});
+}
+
 snex::NamespacedIdentifier NamespaceHandler::getCurrentNamespaceIdentifier() const
 {
 	if (currentNamespace == nullptr)

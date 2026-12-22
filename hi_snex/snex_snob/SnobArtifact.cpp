@@ -280,6 +280,16 @@ struct Artifact::Helpers
 		return true;
 	}
 
+	static bool validEnum(const String& owner, const StringArray& names)
+	{
+		if (names.isEmpty() || (owner.isNotEmpty() && !Identifier::isValidIdentifier(owner))) return false;
+		std::set<String> seen;
+		for (const auto& name : names)
+			if (!Identifier::isValidIdentifier(name) || name == "NumParameters" || !seen.insert(name).second)
+				return false;
+		return true;
+	}
+
 	static Result encodeMetadata(const Artifact::Metadata& m, MemoryBlock& encoded)
 	{
 		if (!validHash(m.sourceHash) || m.numChannels == 0)
@@ -327,13 +337,14 @@ struct Artifact::Helpers
 				return Result::fail("Invalid callback metadata");
 		}
 
-		// Optional tagged tail keeps existing unitless artifacts byte compatible.
-		if (!m.parameterUnits.isEmpty())
-		{
-			out.writeInt(0x54494e55); // UNIT
-			if (m.parameterUnits.size() != (int)m.parameters.size() || !writeList(out, m.parameterUnits))
-				return Result::fail("Invalid SNOB parameter units");
-		}
+		// Format 9 always writes both counts, including for parameterless programs.
+		if ((!m.parameterUnits.isEmpty() && m.parameterUnits.size() != (int)m.parameters.size()) ||
+		    !writeList(out, m.parameterUnits)) return Result::fail("Invalid SNOB parameter units");
+		if (m.parameterEnums.size() > maxListEntries) return Result::fail("Too many parameter scopes");
+		out.writeShort((short)m.parameterEnums.size());
+		for (const auto& entry : m.parameterEnums)
+			if (!validEnum(entry.first, entry.second) || !writeString(out, entry.first) || !writeList(out, entry.second))
+				return Result::fail("Invalid parameter enum");
 		if (out.getDataSize() > Artifact::maxMetadataBytes)
 			return Result::fail("Artifact metadata exceeds its size limit");
 		encoded = out.getMemoryBlock();
@@ -410,12 +421,15 @@ struct Artifact::Helpers
 			m.callbacks.push_back(std::move(callback));
 		}
 
-		if (r.offset != size)
+		if (!readList(r, m.parameterUnits) ||
+		    (!m.parameterUnits.isEmpty() && m.parameterUnits.size() != (int)m.parameters.size())) return false;
+		if (!r.readU16(count) || count > maxListEntries) return false;
+		for (uint16_t i = 0; i < count; ++i)
 		{
-			uint32_t tag;
-			if (!r.readU32(tag) || tag != 0x54494e55 || !readList(r, m.parameterUnits)
-			    || m.parameterUnits.isEmpty() || m.parameterUnits.size() != (int)m.parameters.size())
-				return false;
+			String owner;
+			StringArray names;
+			if (!r.readString(owner) || !readList(r, names) || !validEnum(owner, names)) return false;
+			if (!m.parameterEnums.emplace(owner, std::move(names)).second) return false;
 		}
 		return r.offset == size && m.numChannels != 0;
 	}
@@ -651,6 +665,15 @@ var Artifact::Metadata::toJSON() const
 		parameterIds.add(p.getId());
 	obj->setProperty("parameterIds", var(parameterIds));
 	obj->setProperty("parameterUnits", sa2var(parameterUnits));
+	DynamicObject::Ptr enums = new DynamicObject();
+	for (const auto& entry : parameterEnums)
+	{
+		// Qualify a struct literally named global if the root also owns parameters.
+		auto key = entry.first.isEmpty() ? String("global") : entry.first;
+		if (entry.first == "global" && parameterEnums.count(String())) key = "::global";
+		enums->setProperty(Identifier(key), sa2var(entry.second));
+	}
+	obj->setProperty("parameterEnums", var(enums.get()));
 
 	return var(obj.get());
 }

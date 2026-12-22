@@ -9,9 +9,12 @@ namespace dsl
 /** One invocation per active graph block. The caller owns the per-translation-unit catalogue. */
 struct Compiler
 {
+	using Definitions = std::map<String, metadata::Node>;
 	struct Input
 	{
 		String source;
+		String graphId;
+		const Definitions* available = nullptr; // Borrowed for this call only.
 		hise::UriLocation origin;
 		Array<int> originalIndices;
 
@@ -33,6 +36,9 @@ struct Compiler
 	/** Immutable after analysis. All ranges refer to the original mixed-language document. */
 	struct Model
 	{
+		String graphId;
+		Definitions imports;
+		StringArray availableImports, instantiated;
 		struct Symbol
 		{
 			String name, kind, factory;
@@ -81,7 +87,7 @@ struct Compiler
 	{
 		enum Kind { Outside, Suppressed, Directive, Expression, Factory, Property, Field, Value,
 		            Member, UnitLiteral, Conversion, FormulaOutput } kind = Outside;
-		bool statementStart = false;
+		bool statementStart = false, parameters = false, importing = false;
 		int braceDepth = 0;
 		Range<int> word;
 		String owner, key;

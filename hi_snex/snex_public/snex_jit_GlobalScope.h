@@ -191,9 +191,11 @@ public:
 	void registerFunctionsToNamespaceHandler(NamespaceHandler& handler);
 
 	void clearCodeTransformers() { transformers.clear(); }
+	bool hasCodeTransformers() const { return !transformers.isEmpty(); }
 	void registerCodeTransformer(CodeTransformer::Ptr f);
 
 	void transformCode(Compiler& c, String& p);
+	void transformPreparedCode(Compiler& c, String& p);
 
 	bool hasFunction(const NamespacedIdentifier& id) const override;
 

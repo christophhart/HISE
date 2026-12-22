@@ -4,7 +4,7 @@ namespace dsl
 {
 
 #define SCRIPTNODE_GRAPH_KEYWORDS(X) \
-	X(using_, "using") X(define_, "define") X(template_, "template") X(network, "network") X(const_, "const")
+	X(using_, "using") X(define_, "define") X(template_, "template") X(export_, "export") X(import_, "import") X(const_, "const")
 #define SCRIPTNODE_GRAPH_OPERATORS(X) X(rawCable, "|=>") X(dollar, "$") X(at, "@") \
 	X(range, "..") X(cable, "=>") X(matchRange, "<=>") X(branch, "?") \
 	X(mul, "*") X(divide, "/") X(mod, "%") X(not_, "!") X(and_, "&") X(xor_, "^") X(tilde, "~") \

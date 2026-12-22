@@ -206,6 +206,7 @@ Result Runtime::load(const MemoryBlock& artifact, int channelCapacity,
 		compiler.setInitialStateTarget(capture);
 		auto resolved = Types::SnexObjectDatabase::resolveLibraries(compiler, channelCapacity, libraries);
 		Types::SnexObjectDatabase::registerObjects(compiler, channelCapacity, resolved);
+		compiler.getNamespaceHandler().parameterEnums = m.parameterEnums;
 		next->object = compiler.compilePreprocessedCode(specialized);
 		if (auto r = compiler.getCompileResult(); r.failed())
 			return r;

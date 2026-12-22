@@ -114,6 +114,8 @@ public:
 			p.inverted = true;
 			p.textConverter = scriptnode::parameter::pod::Decibel;
 			m.parameterUnits.add("gain");
+			m.parameterEnums["GainNode"].add("Level");
+			m.parameterEnums[""].add("Main");
 			m.parameters.push_back(p);
 			expect(Artifact::write(m, raw, encoded).wasOk());
 			Artifact::Metadata decoded;
@@ -124,6 +126,9 @@ public:
 				return;
 
 			expect(decoded.parameterUnits == m.parameterUnits);
+			expect(decoded.parameterEnums == m.parameterEnums);
+			const auto enums = decoded.toJSON()["parameterEnums"];
+			expect(enums["GainNode"][0].toString() == "Level" && enums["global"][0].toString() == "Main");
 			const auto& restored = decoded.parameters.front();
 			expectEquals(restored.getId(), p.getId());
 			expectEquals(restored.index, p.index);
@@ -195,12 +200,15 @@ public:
 			return;
 		MemoryBlock oldFormat(encoded);
 
-		static_cast<uint8*>(oldFormat.getData())[4] = 7; // retired lowered AST format
-		expect(Artifact::read(oldFormat, decoded, restored).failed());
-		auto unsupported = m;
-		unsupported.formatVersion = 7;
 		MemoryBlock rejected;
-		expect(Artifact::write(unsupported, raw, rejected).failed());
+		for (auto version : { 7, 8 })
+		{
+			static_cast<uint8*>(oldFormat.getData())[4] = (uint8)version;
+			expect(Artifact::read(oldFormat, decoded, restored).failed());
+			auto unsupported = m;
+			unsupported.formatVersion = (uint16)version;
+			expect(Artifact::write(unsupported, raw, rejected).failed());
+		}
 		MemoryBlock truncated(encoded.getData(), encoded.getSize() - 1);
 
 		expect(Artifact::read(truncated, decoded, restored).failed());

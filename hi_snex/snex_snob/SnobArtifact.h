@@ -49,7 +49,7 @@ struct Artifact
 {
 	// Bump this when the SNOB header or metadata layout changes. Native calling
 	// convention changes require a separate abiVersion bump.
-	static constexpr uint16_t FormatVersion = 8;
+	static constexpr uint16_t FormatVersion = 9;
 	static constexpr uint32_t LanguageVersion = 1;
 	static constexpr uint32_t LibraryVersion = 1;
 
@@ -95,14 +95,15 @@ struct Artifact
 		scriptnode::StaticNodeProperties nodeProperties;
 		/** Stored as a length-prefixed scriptnode parameter::encoder block. */
 		std::vector<scriptnode::parameter::pod> parameters;
-		StringArray parameterUnits; // Optional, in parameter index order; independent of display formatting.
+		StringArray parameterUnits; // Empty or in parameter index order; independent of display formatting.
+		std::map<String, StringArray> parameterEnums; // Empty key = global scope; includes helper node types.
 
 		var toJSON() const;
 	};
 
 	/** Packages an encoded program description and its metadata as a complete .snob file.
 
-	    Format 8 payloads contain the UTF-8 bytes of prepared SNEX source. This method
+	    Format 9 payloads contain the UTF-8 bytes of prepared SNEX source. This method
 	    compresses those bytes and adds a checksum so accidental changes can be detected
 	    when the file is read. It does not check the program's instructions or generate code.
 

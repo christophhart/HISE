@@ -101,6 +101,7 @@ BlockParser::StatementPtr ClassParser::parseStatement(bool mustHaveSemicolon)
 		{
 
 			Identifier id(currentValue.toString());
+			if (id == Identifier("SnexNodeId")) id = Identifier("NodeId");
 			skip();
 
 			match(JitTokens::comma);
@@ -459,6 +460,7 @@ BlockParser::StatementPtr ClassParser::parseSubclass(NamespaceHandler::Visibilit
 			compiler->namespaceHandler.copySymbolsFromExistingNamespace(b.id);
 
 		compiler->namespaceHandler.setVisiblity(defaultVisibility);
+		compiler->namespaceHandler.registerParameterEnum(classId.toString());
 
 		auto list = parseStatementList();
 
@@ -484,6 +486,7 @@ BlockParser::StatementPtr ClassParser::parseSubclass(NamespaceHandler::Visibilit
 
 
 		registerTemplateArguments(classTemplateArguments, classId);
+		compiler->namespaceHandler.registerParameterEnum(classId.toString());
 
 		StatementPtr list;
 

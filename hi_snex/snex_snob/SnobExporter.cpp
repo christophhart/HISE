@@ -55,6 +55,7 @@ Result Exporter::write(jit::Compiler& compiler, const jit::JitObject& object, co
 	metadata.runtimePreprocessors = runtimeIds;
 	metadata.parameters = parameters;
 	metadata.parameterUnits = parameterUnits;
+	metadata.parameterEnums = compiler.getNamespaceHandler().parameterEnums;
 	metadata.numChannels = (uint32)numChannels;
 	if (!preprocessors.isVoid())
 		metadata.preprocessors = preprocessors;

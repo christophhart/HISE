@@ -75,10 +75,13 @@ Compiler::Output Compiler::parameters(const Input& input)
 	return output;
 }
 
-static Compiler::Output processGraph(const Compiler::Input& input, const metadata::Catalogue& catalogue, bool analyse)
+static Compiler::Output processGraph(const Compiler::Input& input, const metadata::Catalogue& base, bool analyse)
 {
 	Compiler::Output output;
 	Parser parser(input.source);
+	parser.graphId = output.model.graphId = input.graphId;
+	if (input.available)
+		for (const auto& entry : *input.available) output.model.availableImports.add(entry.first);
 	const std::map<int, GraphAST::Trace>* origins = nullptr;
 	auto failed = [&](const PassBase& pass)
 	{
@@ -98,13 +101,38 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 
 	parser.parse();
 	ModelBuilder builder{ input, output.model, parser.ast };
-	if (failed(parser))
+	failed(parser);
+	// Never publish imported factories to sibling graphs or the shared builtin catalogue.
+	std::unique_ptr<metadata::Catalogue> local;
+	for (const auto& entry : parser.ast.imports)
+	{
+		const auto& name = entry.first;
+		auto reject = [&](String message)
+		{
+			auto error = UriError::fail("sn_graph error: " + message);
+			error.fillLocation(input.locationAt(entry.second));
+			output.errors.add(error);
+		};
+		if (parser.ast.constants.count(name) || parser.ast.declarations.count(name))
+			reject("Conflicting declaration: " + name);
+		else if (!input.available || !input.available->count(name))
+			reject("Unknown import " + name + ": expected a wrapped SNEX_NODE in this source");
+		else
+		{
+			const auto& node = input.available->at(name);
+			if (!local) local = std::make_unique<metadata::Catalogue>(base);
+			if (auto r = local->add(node); r.failed()) reject(r.getErrorMessage());
+			else output.model.imports.emplace(name, node);
+		}
+	}
+	if (!output.errors.isEmpty())
 	{
 		if (analyse) builder.collect();
 		return output;
 	}
-
+	const auto& catalogue = local ? *local : base;
 	Validator validator(parser.ast, catalogue);
+	validator.imports = &output.model.imports;
 	validator.validate();
 	if (analyse) builder.collect();
 	if (failed(validator)) return output;
@@ -115,6 +143,23 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	origins = &normalizer.origins;
 	if (failed(normalizer) && !normalizer.linked) return output;
 
+	for (const auto& entry : output.model.imports)
+	{
+		const auto& name = entry.first;
+		auto used = [&](auto& self, const GraphAST::Expression& e) -> bool
+		{
+			if (e.path == entry.second.factoryPath) return true;
+			for (const auto& child : e.children) if (self(self, child)) return true;
+			return false;
+		};
+		if (used(used, instance.graph)) output.model.instantiated.add(name);
+		else
+		{
+			auto warning = UriError::warn("unused import " + name);
+			warning.fillLocation(input.locationAt(parser.ast.imports.at(name)));
+			output.warnings.add(warning);
+		}
+	}
 	CableTypeResolver{ catalogue, output.findings }.resolve(instance, analyse ? &builder : nullptr);
 	Autofixer::report(input, output);
 	if (analyse)
@@ -138,6 +183,8 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	if (failed(simplifier)) return output;
 
 	Emitter emitter;
+	for (const auto& name : output.model.instantiated)
+		emitter.imports[output.model.imports.at(name).factoryPath] = name;
 	auto code = emitter.emitCode(reconstructed);
 	if (failed(emitter)) return output;
 	DBG(code);

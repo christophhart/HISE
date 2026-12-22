@@ -35,6 +35,21 @@ struct Linker
 		bindChildren(ast.graph, ast);
 		bindRows(ast.rows, ast, ast.graph);
 		for (auto* row : parameters) resolveMatch(*row);
+		// A directly exported leaf exposes its actual, resolved inputs. Audio chains have no implicit inputs.
+		if (ast.directExport && ast.graph.children.size() == 1)
+		{
+			auto& leaf = ast.graph.children.front();
+			for (const auto& input : leaf.parameters)
+			{
+				if (!leaf.automated.addIfNotAlreadyThere(input.name)) continue;
+				auto& row = ast.rows.emplace_back(input);
+				row.outputs.clear();
+				auto& target = row.outputs.emplace_back().emplace_back();
+				target.path = leaf.id;
+				target.parameter = input.name;
+				target.offset = input.offset;
+			}
+		}
 		if (hasArithmetic) OperatorScaling(catalogue).resolve(ast);
 		specialize(ast.graph);
 	}
@@ -493,7 +508,7 @@ private:
 			fail(row.offset, "Public slot outside declared " + countKey);
 		for (auto& target : row.outputs.front())
 		{
-			auto& node = resolve(0, target.path, target.offset);
+			auto& node = resolve(row.scope, target.path, target.offset);
 			const auto* record = catalogue.find(node.path);
 			if (!record || !record->externalSlots.count(row.name)) fail(target.offset, node.path + " has no " + row.name);
 			const int slots = record->externalSlots.at(row.name);

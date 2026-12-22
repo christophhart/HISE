@@ -149,6 +149,7 @@ public:
 	CreateData getCreateData() const { return cd; }
 	bool isSnexExclusive() const { return snexExclusive; }
 	const String& getExportSource() const { return exportSource; }
+	const auto& getParameterEnums() const { return parameterEnums; }
 	const StringArray& getUsedRuntimeSignatures() const { return usedRuntimeSignatures; }
 	const auto& getCompiledNodeProperties() const { return scriptnodeFunctions.nodeProperties; }
 
@@ -183,6 +184,7 @@ private:
 	jit::ComplexType::Ptr mainClassType;
 	bool snexExclusive = false;
 	String exportSource;
+	std::map<String, StringArray> parameterEnums;
 	StringArray usedRuntimeSignatures;
 
 	JUCE_DECLARE_WEAK_REFERENCEABLE(SnexSession);

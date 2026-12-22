@@ -410,6 +410,9 @@ public:
 					parseUsingAlias();
 				else if (currentType == JitTokens::enum_)
 					parseEnum();
+				else if (currentType == JitTokens::__internal_property ||
+				         (currentType == JitTokens::identifier && currentValue.toString() == "SNEX_NODE"))
+					parseNodeProperty();
 				else if (currentType == JitTokens::openBrace || currentType == JitTokens::closeBrace)
 					parseScope();
 				else if (parseVisibility())
@@ -521,6 +524,31 @@ private:
 		}
 
 		return tp;
+	}
+
+	void parseNodeProperty()
+	{
+		const auto start = getLocation();
+		const bool expanded = currentType == JitTokens::__internal_property;
+		skip();
+		match(JitTokens::openParen);
+		if (expanded)
+		{
+			if (currentValue.toString() != "SnexNodeId")
+			{
+				skipToStatementBoundary<ParserHelpers::Error>(nullptr, BracePolicy::Keep);
+				return;
+			}
+			skip();
+			match(JitTokens::comma);
+		}
+		const auto id = parseIdentifier();
+		match(JitTokens::closeParen);
+		matchIf(JitTokens::semicolon);
+		auto marker = new UriLocationTree(currentScope);
+		marker->category = "node-marker";
+		marker->id = id;
+		marker->fillLocation(start);
 	}
 
 	void parseEnum()
@@ -836,6 +864,22 @@ private:
 			{
 				skip();
 				currentScope = functionScope;
+				// Record only a complete literal return. Dynamic expressions remain unknown.
+				if (isStatic && type.isConst() && currentType == JitTokens::return_)
+				{
+					auto look = static_cast<const ParserHelpers::TokenIterator&>(*this);
+					look.skip();
+					var value;
+					if (look.currentType == JitTokens::true_) value = true;
+					else if (look.currentType == JitTokens::false_) value = false;
+					else if (look.currentType == JitTokens::literal) value = look.currentValue;
+					if (!value.isVoid())
+					{
+						look.skip();
+						if (look.matchIf(JitTokens::semicolon) && look.currentType == JitTokens::closeBrace)
+							functionScope->data->setProperty("Value", value);
+					}
+				}
 			}
 			else
 			{
@@ -864,8 +908,12 @@ private:
 		}
 		else
 		{
-			if (type.isConst() && isStatic && matchIf(JitTokens::assign_))
-				declaration->data->setProperty("Value", currentValue);
+			if (type.isConst() && isStatic && matchIf(JitTokens::assign_) && currentType == JitTokens::literal)
+			{
+				const auto value = currentValue;
+				skip();
+				if (currentType == JitTokens::semicolon) declaration->data->setProperty("Value", value);
+			}
 			skipToStatementBoundary(&end, BracePolicy::Keep);
 		}
 
@@ -1298,68 +1346,63 @@ UriLocationTree::Ptr Diagnostics::buildDiagnosticTree(const Source& s)
 	return r->rootScope;
 }
 
-Diagnostics::Report::Ptr Diagnostics::createReport(const Source& s)
+Diagnostics::Report::Ptr Diagnostics::inspect(const Source& s, const String& processed, const Preprocessor& pp,
+                                              bool expand)
 {
-	Report::Ptr r = new Report();
-	r->source = s;
-
+	Report::Ptr report = new Report();
+	report->source = s;
 	GlobalScope scope;
 	scope.setUriClasses(nullptr, nullptr, s.baseLocation);
 	Compiler compiler(scope);
-
-	auto libraries = SnexObjectDatabase::parseIncludes(compiler, s.numChannels, s.code, false, nullptr, true);
+	StringArray names;
+	for (const auto& lib : pp.getIncludedLibraries()) names.addIfNotAlreadyThere(lib.second.toString());
+	auto libraries = SnexObjectDatabase::resolveLibraries(compiler, s.numChannels, names);
 	Types::SnexObjectDatabase::registerObjects(compiler, s.numChannels, libraries);
-
-	// Parser errors retain pointers into the preprocessed source until the catch block.
-	String code;
-	Preprocessor pp(s.code);
+	Parser parser(compiler, s.code, processed);
+	report->rootScope = parser.parseDefinitions();
+	resolveAutoTypes(report->rootScope, s.code);
+	report->typeList = compiler.getNamespaceHandler().getComplexTypeList();
+	report->errors = parser.getErrors();
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	pp.analyseGraphsOnly();
-	pp.setCurrentFileName(s.baseLocation.uri);
-	pp.setGraphProcessorId(s.baseLocation.processorId);
+	report->resolveBlocks(pp, expand);
 #endif
+	report->status = Report::Status::RootTreeParsed;
+	return report;
+}
+
+Diagnostics::Report::Ptr Diagnostics::createReport(const Source& s)
+{
+	Preprocessor pp(s.code);
+	pp.setCurrentFileName(s.baseLocation.uri);
+	pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
+	String code;
+	return prepare(s, pp, code);
+}
+
+Diagnostics::Report::Ptr Diagnostics::prepare(const Source& s, Preprocessor& pp, String& code, bool expand)
+{
+	UriError issue = UriError::ok();
 	try
 	{
-		pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
 		code = pp.process();
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR
-		r->graphs = std::move(pp.graphModels);
-#endif
-
-		Parser parser(compiler, s.code, code);
-		auto tree = parser.parseDefinitions();
-		resolveAutoTypes(tree, s.code);
-
-		r->rootScope = tree;
-		r->typeList = compiler.getNamespaceHandler().getComplexTypeList();
-		r->errors = parser.getErrors();
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR
-		r->errors.addArray(pp.getExpansionWarnings());
-#endif
-		r->status = Report::Status::RootTreeParsed;
-
-		return r;
+		return inspect(s, code, pp, expand);
 	}
 	catch (ParserHelpers::Error& e)
 	{
-		auto ue = UriError::fail(e.errorMessage);
-		ue.fillLocation(s.baseLocation);
-		ue.line = e.location.calculateLineNumber();
-		ue.charIndex = (int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location);
-		ue.col = e.location.calculateColNumber();
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR
-		if (!pp.graphModels.empty()) r->graphs = std::move(pp.graphModels);
-		if (!pp.getExpansionErrors().isEmpty()) r->errors.addArray(pp.getExpansionErrors());
-		else
-#endif
-			r->errors.add(ue);
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR
-		r->errors.addArray(pp.getExpansionWarnings());
-#endif
-		r->status = Report::Status::Unprocessed;
-		return r;
+		issue = UriError::fail(e.errorMessage);
+		issue.fillLocation(s.baseLocation);
+		issue.line = e.location.calculateLineNumber();
+		issue.charIndex = (int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location);
+		issue.col = e.location.calculateColNumber();
 	}
-	
+	catch (const UriError& e) { issue = e; }
+	Report::Ptr report = new Report();
+	report->source = s;
+	report->errors.add(issue);
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	report->blockIssues.add(issue);
+#endif
+	return report;
 }
 
 Array<Diagnostics::Symbol> Diagnostics::resolveDiagnosticSymbols(const UriLocationTree::Ptr& tree, const UriLocation& cursor, const String& expression)

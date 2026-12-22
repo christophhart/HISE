@@ -35,9 +35,28 @@ snex_compiler expand --input:tools/snex_compiler/graph_tests/GraphDemo.snex -DHI
 flag to 0 to see the other branch. The preprocessor handles directives, numeric `-D` substitutions and
 source offsets. Only active graph bodies reach this function, once per block in source order.
 
-The DSL keywords are `using` (prototype or alias), `define @id` (one instance), `template` (parameterized
-prototype), `network` (root) and `const`. The first three accept `= expression;` or a body with `Graph:`
-and local properties. Declare constants before use:
+An anonymous `#graph` uses the source filename stem. Use `#graph <Effect>` to name it explicitly.
+Each block has one `export`. Direct export promotes the existing interface (`export Voice;`,
+`export @instance;` or `export core.oscillator -> core.gain;`). A structured export defines a new one:
+
+```cpp
+#graph <Effect>
+import Trimmer;
+export
+{
+    Graph:Trimmer[@level] -> math.tanh;
+    Parameters:{ Volume <=> @level.Level; };
+};
+#endgraph
+```
+
+`import Trimmer;` requires a same-source `template <int NV> struct Trimmer` with `SNEX_NODE(Trimmer);`.
+Declaration order relative to the graph does not matter. Imports are graph-local; unused ones warn.
+The diagnostic parser discovers node declarations before graph resolution. No graph-to-graph imports
+or execution of embedded SNOBs yet.
+
+`using` (prototype or alias), `define @id` (one instance) and `template` (parameterized prototype)
+accept `= expression;` or a body with `Graph:` and local properties. Declare constants before use:
 
 ```cpp
 const value N = 4;
@@ -56,6 +75,8 @@ with that parameter. `Multiply<Count>` becomes a math node in audio and a PMA in
 `Parameters` and `Connections` belong to a network or container. Public `ExternalData` belongs to the network.
 Substitute one of these files in `graph_tests/` in the command above to inspect the linker:
 
+- `DirectExport.snex`: promote a template interface through an alias.
+- `Imports.snex`: two instances of one embedded type, an external slot binding and matched controls.
 - `Constants.snex`: aliases, property literals, parameterized ranges and interval overrides.
 - `InlineExpressions.snex`: audio primitives, PMA scaling, normalisers and formulas.
 - `Matching.snex`: inline and named `<=>` chains inherit range, default and display unit right to left.
@@ -81,7 +102,8 @@ Substitute one of these files in `graph_tests/` in the command above to inspect 
   generation placeholder. LSP syntax analysis skips generation. Neither applies suggested edits.
 - `templates/`: one self-contained graph for each of the 15 builtin `TemplateNodeFactory` registrations.
 
-Reprocess the reconstructed DSL between `#graph` and `#endgraph` to compare XML and canonical text.
+Reprocess the reconstructed DSL between the original graph markers, retaining any SNEX node definitions,
+to compare XML and canonical text.
 On Windows with CDB and Debug `snex_compiler` on PATH, run:
 
 ```sh
@@ -235,7 +257,8 @@ snex_compiler process --input:Player.snex -DQUALITY=2 -DENABLED -MSAMPLE="sample
 Repeat `-DNAME=value` for finite integer or double constants visible to SNEX and Javascript. `-MNAME=value`
 accepts numbers or strings and is visible only to Javascript. Bare names mean 1. Both use `Preprocessors.NAME`
 in Javascript. Do not define the same name twice or use both prefixes for the same name. Only external `-D`
-values appear in the `preprocessors` field of `validate` output. Rebuild older SNOBs for format version 8.
+values appear in the `preprocessors` field of `validate` output. Rebuild older SNOBs for format version 9.
+
 ### Self-contained node parameters
 
 `create --parameters:Gain:1` writes a `#parameters` block in the source. Sibling parameter XML is ignored.
@@ -260,7 +283,11 @@ Local value/range constants and aliases do not escape the block. Graph wiring, `
 inputs are not supported here. Omit the block for parameterless nodes.
 
 `compile` embeds the definitions and semantic units in the SNOB. `validate --agent` lists `parameterIds`
-and `parameterUnits` in declaration order. Processing the artifact no longer requires the source.
+and `parameterUnits` for the main node in declaration order. `parameterEnums` maps each node type,
+including helpers, to its ordered identifiers. The array index is the enum value and the array length
+is `NumParameters`. Unwrapped parameters use `global` (a colliding struct is shown as `::global`).
+Programs without parameter enums report `{}`. Processing the artifact no longer requires the source.
+
 Ordinary definitions are fixed at export. Numeric `RUNTIME_` definitions can be overridden on load:
 
 ```sh
@@ -270,7 +297,7 @@ snex_compiler run --input:Filter.snob --function:test --args:2 -DRUNTIME_MODE=2
 ```
 
 Use comma-separated values for multiple scalar arguments, for example `--args:-2,1.5f,4.0`.
-Format 8 embeds prepared UTF-8 SNEX source, not a native layout or lowered AST. Only load trusted files.
+Format 9 embeds prepared UTF-8 SNEX source, not a native layout or lowered AST. Only load trusted files.
 SNOB consumers require `HISE_INCLUDE_SNEX=1`, `HISE_INCLUDE_SNOB=1` and the SNEX preprocessor (on by
 default). `HISE_HEADLESS_SNEX_COMPILER=1` keeps loading and local compilation but omits source export.
 

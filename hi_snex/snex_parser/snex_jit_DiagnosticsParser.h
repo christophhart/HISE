@@ -69,7 +69,12 @@ struct Diagnostics
 		Array<UriError> errors;
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-		std::vector<scriptnode::dsl::Compiler::Model> graphs;
+		using Graph = scriptnode::dsl::Compiler;
+		std::vector<Graph::Model> graphs;
+		Graph::Definitions interfaces, embeddedNodes;
+		std::map<String, StringArray> parameterEnums;
+		Array<UriError> blockIssues;
+		void resolveBlocks(const Preprocessor& pp, bool expand);
 #endif
 		Status status = Status::Unprocessed;
 	};
@@ -203,9 +208,13 @@ struct Diagnostics
 	 *  This does not compile or execute the source. A new tree is returned for each call.
 	 */
 	static Report::Ptr createReport(const Source& source);
+	static Report::Ptr prepare(const Source& source, Preprocessor& pp, String& code, bool expand = false);
 
 	/** Shortcut to ditch the error list and the type list and just return the root node. */
 	static UriLocationTree::Ptr buildDiagnosticTree(const Source& source);
+	/** Discover declarations before resolving any extracted blocks. Never run CodeTransformers here. */
+	static Report::Ptr inspect(const Source& source, const String& processed, const Preprocessor& pp,
+	                           bool expand = false);
 
 	/** Resolve visible definitions for an expression ending in an optional partial name.
 	 *  Examples: "va", "other.va", "Other::va", "Namespace::Other::va".

@@ -713,10 +713,14 @@ int CommandLineRunner::expandGraph()
 	const auto graphSource = stream.readEntireStreamAsString();
 	jit::Preprocessor pp(graphSource);
 	pp.setCurrentFileName(source.getFullPathName());
-	pp.setGraphProcessorId(getUriProcessorId());
+	pp.preserveDirectives = true;
+	pp.addDefinitionsFromScope(scope.getPreprocessorDefinitions());
 	pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
 	String expanded;
-	const auto result = pp.expandGraphs(scope.getPreprocessorDefinitions(), expanded);
+	UriLocation base;
+	base.processorId = getUriProcessorId();
+	base.uri = source.getFullPathName();
+	auto analysis = jit::Diagnostics::prepare({ graphSource, base, getChannelCount() }, pp, expanded, true);
 	StringArray seen;
 	auto report = [&](UriError issue)
 	{
@@ -730,14 +734,22 @@ int CommandLineRunner::expandGraph()
 		}
 		if (seen.addIfNotAlreadyThere(key)) logUriError(SourceType::Compilation, issue);
 	};
-	for (const auto& warning : pp.getExpansionWarnings()) report(warning);
-	if (result.failed())
+	bool failed = false;
+	for (const auto& issue : analysis->blockIssues)
 	{
-		for (const auto& error : pp.getExpansionErrors()) report(error);
-		return 1;
+		report(issue);
+		failed |= issue.errorType == UriError::Error;
 	}
+	if (failed) return 1;
 
-	if (!destination.replaceWithText(expanded, false, false, "\n"))
+	// Keep authoring metadata in .snexpanded, not synthetic SNEX declarations.
+	for (const auto& block : pp.blocksFound)
+	{
+		if (!block.parameters) continue;
+		const auto id = block.name.isEmpty() ? source.getFileNameWithoutExtension() : block.name;
+		pp.authoringSource << "\n#parameters <" << id << ">\n" << block.source << "\n#endparameters\n";
+	}
+	if (!destination.replaceWithText(pp.authoringSource, false, false, "\n"))
 		throw UriError::fail("Cannot write output file: " + destination.getFullPathName());
 	output->setProperty("outputFile", destination.getFullPathName());
 	logMessage("Output file: " + destination.getFullPathName());
@@ -1498,21 +1510,25 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 	cd.url.second.uri = uri;
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	if (!uri.endsWithIgnoreCase(".snob") && selectedMode.action != Action::Create)
+	const auto text = uri.endsWithIgnoreCase(".snob") || selectedMode.action == Action::Create
+		? String() : getUriContent(uri).second;
+	if (text.contains("#parameters") || text.contains("#endparameters") || text.contains("#graph") ||
+	    text.contains("setParameter"))
 	{
-		const auto text = getUriContent(uri).second;
 		jit::Preprocessor pp(text);
 		pp.setCurrentFileName(uri);
-		pp.setGraphProcessorId(getUriProcessorId());
-		if (auto issue = pp.readParameterInterfaces(); issue.failed()) throw issue;
-		for (auto warning : pp.getExpansionWarnings())
+		jit::GlobalScope scope;
+		scope.setPreprocessorDefinitions(preprocessors, false);
+		pp.addDefinitionsFromScope(scope.getPreprocessorDefinitions());
+		pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
+		String processed;
+		auto analysis = jit::Diagnostics::prepare({ text, cd.url.second, getChannelCount() }, pp, processed);
+		for (const auto& issue : analysis->blockIssues)
 		{
-			const auto prefix = text.substring(0, warning.charIndex);
-			warning.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
-			warning.col = prefix.length() - prefix.lastIndexOfChar('\n');
-			logUriError(SourceType::Compilation, warning);
+			if (issue.errorType == UriError::Error) throw issue;
+			logUriError(SourceType::Compilation, issue);
 		}
-		if (auto it = pp.parameterInterfaces.find(cd.getInstanceId()); it != pp.parameterInterfaces.end())
+		if (auto it = analysis->interfaces.find(cd.getInstanceId()); it != analysis->interfaces.end())
 			for (const auto& p : it->second.parameters)
 			{
 				cd.parameters.push_back(p.info);

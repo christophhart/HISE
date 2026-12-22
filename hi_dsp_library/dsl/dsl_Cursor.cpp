@@ -30,7 +30,8 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 				advance();
 				while (word(*p)) advance();
 				const String directive(start, p);
-				const String expected = active ? "#endgraph" : "#graph";
+				const String expected = active ? (result.parameters ? "#endparameters" : "#endgraph") :
+				                        (directive.startsWith("#p") ? "#parameters" : "#graph");
 				if (index <= offset && expected.startsWith(directive))
 				{
 					result.kind = Cursor::Directive;
@@ -38,9 +39,11 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 					result.key = expected;
 					return result;
 				}
-				if (directive == "#graph" || directive == "#endgraph")
+				if (directive == "#graph" || directive == "#endgraph" ||
+				    directive == "#parameters" || directive == "#endparameters")
 				{
-					active = directive == "#graph";
+					result.parameters = directive == "#parameters";
+					active = directive == "#graph" || result.parameters;
 					result.braceDepth = 0;
 					brackets.clear();
 					last = previous = third = {};
@@ -100,7 +103,7 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 			if (c == '}' && result.braceDepth > 0) --result.braceDepth;
 			if (c == '[')
 			{
-				String owner = previous == "." ? third + "." + last : String();
+				String owner = previous == "." ? third + "." + last : last;
 				if (last == "oversample") owner = "wrap.oversample";
 				brackets.push_back(owner);
 			}
@@ -127,12 +130,13 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 	else if (!brackets.empty())
 	{
 		result.owner = brackets.back();
-		result.kind = result.owner.isEmpty() ? Cursor::Field : Cursor::Property;
+		result.kind = result.parameters || !result.owner.containsChar('.') ? Cursor::Field : Cursor::Property;
 		if (last == ":") { result.kind = Cursor::Value; result.key = previous; }
 	}
 	else
 	{
 		result.kind = Cursor::Expression;
+		result.importing = last == "import";
 		result.statementStart = last.isEmpty() || last == ";" || last == "{";
 	}
 	return result;

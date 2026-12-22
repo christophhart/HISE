@@ -6,6 +6,7 @@ namespace dsl
 struct Validator : public PassBase
 {
 	Validator(GraphAST& source, const metadata::Catalogue& records) : ast(source), catalogue(records) {}
+	const Compiler::Definitions* imports = nullptr;
 
 	void validate()
 	{
@@ -47,6 +48,8 @@ struct Validator : public PassBase
 		}
 		formals.clear();
 		validateProperties(ast.properties);
+		if (ast.exportInstance && (!ast.declarations.count(ast.graph.path) || !ast.declarations.at(ast.graph.path).isInstance))
+			errors.push_back({ ast.graph.offset, "Expected a defined instance: @" + ast.graph.path });
 		validateExpression(ast.graph);
 		processed = true;
 	}
@@ -83,13 +86,25 @@ private:
 			properties.push_back({ "Interval", inheritedInterval, GraphAST::find(properties, "Range")->offset });
 	}
 
+	void resolveImport(String& name, int offset)
+	{
+		if (!imports || formals.contains(name)) return;
+		if (auto it = imports->find(name); it != imports->end()) name = it->second.factoryPath;
+		else if (name.startsWith("project."))
+			errors.push_back({ offset, "Use import " + name.substring(8) + "; and its unqualified name" });
+	}
+
 	void validateOutputs(GraphAST::Outputs& outputs)
 	{
 		for (auto& slot : outputs)
 			for (auto& stage : slot)
 			{
 				validateProperties(stage.properties);
-				if (!stage.reference) validateArguments(stage.path, stage.arguments, stage.offset);
+				if (!stage.reference)
+				{
+					resolveImport(stage.path, stage.offset);
+					validateArguments(stage.path, stage.arguments, stage.offset);
+				}
 				validateOutputs(stage.next);
 			}
 	}
@@ -108,6 +123,7 @@ private:
 		validateProperties(e.properties);
 		validateOutputs(e.outputs);
 		if (e.cableArgument || e.transform) return;
+		resolveImport(e.path, e.offset);
 		validateArguments(e.path, e.arguments, e.offset);
 		if (!formals.contains(e.path) && !ast.declarations.count(e.path) && e.path != "chain"
 		    && e.path != "container.chain"

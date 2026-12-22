@@ -42,13 +42,13 @@ class CliAdditions(unittest.TestCase):
 
     def test_expand_graph_preprocessor(self):
         source = self.write("Example.snex", "// #graph\n#include <math>\n#if ENABLE\n#graph\n"
-                            "network Example { Graph:; };\n#endgraph\n#endif\nint test() { return VALUE; }\n")
+                            "export { Graph:; };\n#endgraph\n#endif\nint test() { return VALUE; }\n")
         output = source.with_suffix(".snexpanded")
         self.cli("expand-graph", "--input:Example.snex", "-DENABLE=0", "-DVALUE=42")
         expanded = output.read_text()
         self.assertIn("#include <math>", expanded)
         self.assertIn("return 42;", expanded)
-        self.assertNotIn("network Example", expanded)
+        self.assertNotIn("export", expanded)
         self.cli("expand", "--input:Example.snex", "--output:other.snexpanded", "-DENABLE=0", "-DVALUE=42")
         self.assertEqual(expanded, (self.root / "other.snexpanded").read_text())
         self.assertIn("Cannot overwrite", self.cli("expand", "--input:Example.snex",
@@ -64,11 +64,35 @@ class CliAdditions(unittest.TestCase):
         self.assertEqual(output.read_text(), expanded)
 
     def test_expand_graph_source_roundtrip(self):
-        self.cli("create", "--output:Node.snex", "--wrap-node")
+        self.cli("create", "--output:Node.snex", "--wrap-node", "--parameters:Gain:1", "--js")
         self.cli("expand-graph", "--input:Node.snex")
         (self.root / "Node.snex").unlink()
+        expanded = self.root / "Node.snexpanded"
+        self.assertIn('#parameters <Node>', expanded.read_text())
+        self.assertNotIn('enum Parameters', expanded.read_text())
         self.cli("compile", "--input:Node.snexpanded", "--wrap-node")
-        self.assertTrue((self.root / "Node.snob").is_file())
+        expanded.unlink()
+        info = json.loads(self.cli('validate', '--input:Node.snob', '--agent'))
+        self.assertEqual(info['parameterIds'], ['Gain'])
+        self.cli('process', '--input:Node.snob')
+
+    def test_graph_scope_and_imports(self):
+        node = 'template <int NV> struct Filter { SNEX_NODE(Filter); };\n'
+        for body, helper, expected in [
+            ('import Filter; export Filter;', node, 'SNEX generation not implemented'),
+            ('import Filter; export empty;', node, 'unused import Filter'),
+            ('import Filter; export Filter;', 'SNEX_NODE(Filter);', 'Unknown import Filter'),
+            ('import Filter; export Filter;', node.replace('SNEX_NODE', 'DECLARE_NODE'), 'Unknown import Filter'),
+            ('import Filter; export Filter;', '#if 0\n' + node + '#endif\n', 'Unknown import Filter'),
+            ('export Filter;', node, 'Unknown node or reference'),
+            ('import Filter; export project.Filter;', node, 'unqualified name'),
+            ('import Filter; import Filter; export Filter;', node, 'Duplicate import'),
+            ('network Old { Graph:empty; };', '', 'Expected const'),
+            ('export empty; export empty;', '', 'Duplicate graph export'),
+            ('using X = empty;', '', 'Missing graph export'),
+        ]:
+            self.write('Effect.snex', '#graph <Effect>\n' + body + '\n#endgraph\n' + helper)
+            self.assertIn(expected, self.cli('expand', '--input:Effect.snex', fail=True))
 
     def test_expand_graph_boundaries(self):
         for source, error in [("#graph\n", "Missing #endgraph"), ("#endgraph\n", "Unexpected #endgraph"),
@@ -481,6 +505,44 @@ int test(int x) { return Probe.read(x); }
         source.write_text(body.replace('Parameters::Gain', '0'))
         self.assertIn('setParameter defined but no parameters declared', self.cli(*args))
 
+    def test_multi_node_enum_reload(self):
+        self.cli('create', '--output:MainNode.snex', '--wrap-node', '--parameters:Volume:0', '--channels:1')
+        source = self.root / 'MainNode.snex'
+        helper = '''#parameters <Trim>
+export { Bypass[0 .. 1, DefaultValue:0]; InputGain[0 .. 1 $gain, ID:"Input Gain", DefaultValue:1]; };
+#endparameters
+template <int NV> struct Trim
+{
+    SNEX_NODE(Trim);
+    float level = 0.0f;
+    template <int P> void setParameter(double value)
+    {
+        if (P == Parameters::InputGain) level = (float)value;
+    }
+    void update(double value) { setParameter<Parameters::InputGain>(value); }
+};
+'''
+        code = source.read_text().replace('SNEX_NODE(MainNode);', 'SNEX_NODE(MainNode);\nTrim<NV> trim;')
+        code = code.replace('// Volume\n\t\t{', '// Volume\n\t\t{\n\t\t\ttrim.update(newValue);')
+        self.assertIn('trim.update(newValue);', code)
+        code = code.replace('void process(ProcessData<1>& pd)\n\t{',
+                            'void process(ProcessData<1>& pd)\n\t{\n\t\tfor (auto& s : pd[0]) s = trim.level;')
+        self.assertIn('s = trim.level;', code)
+        source.write_text(helper + code)
+        self.write('MainNode.js', '''var TestSignal = {sampleRate:44100, data:[Signal.silence(32)]};
+var ParameterEvents = [{ID:"Volume", Timestamp:1, Value:0.25}];
+var Listeners = {onFinish: function(result) {
+    Test.expectEquals(result.channels[0].magnitude, 0.25, "Wrapped helper gain");
+}};''')
+        self.cli('compile', '--input:MainNode.snex', '--wrap-node', '--channels:1')
+        source.unlink()
+        args = ['--input:MainNode.snob', '--channels:1']
+        info = json.loads(self.cli('validate', *args, '--agent'))
+        self.assertEqual(info['formatVersion'], 9)
+        self.assertEqual(info['parameterIds'], ['Volume'])
+        self.assertEqual(info['parameterEnums'], {'Trim': ['Bypass', 'InputGain'], 'MainNode': ['Volume']})
+        self.assertIn('1 tests passed', self.cli('process', *args))
+
     def test_parameter_ids(self):
         self.cli("create", "--output:Node.h", "--parameters:First:0,Second:0")
         self.assertFalse((self.root / 'Node.xml').exists())
@@ -505,6 +567,7 @@ var Listeners = {
         info = json.loads(self.cli("validate", "--input:Node.snob", "--agent"))
         self.assertEqual(info["parameterIds"], ["Second", "First"])
         self.assertEqual(info['parameterUnits'], ['none', 'gain'])
+        self.assertEqual(info['parameterEnums'], {'global': ['Second', 'First']})
         source.unlink()
         self.assertIn("2 tests passed", self.cli("process", "--input:Node.snob"))
         for field, expected in [('ID:"Third"', 'Available parameters: Second, First'),
@@ -585,7 +648,7 @@ void nothing(int x) {}
         target = "--input:Dispatch.snob"
         info = json.loads(self.cli("validate", target, "--agent"))
         self.assertEqual(info["hash"], digest)
-        self.assertEqual(info["formatVersion"], 8)
+        self.assertEqual(info["formatVersion"], 9)
         self.assertIn("channel capacity mismatch", self.cli("validate", target, "--channels:1", fail=True))
         self.assertIn("Output: 12", self.cli("run", target, "--function:test"))
         self.assertIn("Output: 9", self.cli("run", target, "--function:main", "--args:-3"))
@@ -792,8 +855,9 @@ Preprocessors.VALUE = 99;''')
                 self.assertIn(f"Output: {expected}", out)
         self.cli("compile", "--input:Calc.snex", "-DENABLED", *definitions)
         info = json.loads(self.cli("validate", "--input:Calc.snob", "--agent"))
-        self.assertEqual(info["formatVersion"], 8)
+        self.assertEqual(info["formatVersion"], 9)
         self.assertEqual(info["parameterIds"], [])
+        self.assertEqual(info['parameterEnums'], {})
         self.assertEqual(info["abiVersion"], 1)
         self.assertEqual(info["preprocessors"], {"ENABLED": 1, "VALUE": 12, "EPS": 1e-5, "NEG": -2})
         self.assertIn("Output: 14", self.cli("run", "--input:Calc.snob", "--function:test", "--args:2",

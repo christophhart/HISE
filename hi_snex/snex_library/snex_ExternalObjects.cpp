@@ -137,19 +137,13 @@ LibraryBuilderBase::List SnexObjectDatabase::resolveLibraries(Compiler& c, int n
 
 #if HISE_INCLUDE_SNEX_PREPROCESSOR
 LibraryBuilderBase::List SnexObjectDatabase::parseIncludes(Compiler& c, int numChannels, const String& code,
-                                                          bool throwOnError, String* exportSource, bool diagnosticsOnly)
+                                                          bool throwOnError, String* exportSource)
 {
 	try
 	{
 		hise::UriErrorLogger::SimpleProfiler scan("include scanning");
 		Preprocessor pp(code);
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR
-		if (diagnosticsOnly) pp.analyseGraphsOnly();
-		pp.emitCppParameters = exportSource != nullptr;
 		pp.setCurrentFileName(c.getGlobalScope().getLocation().uri);
-#else
-		ignoreUnused(diagnosticsOnly);
-#endif
 		pp.setIncludableLibraryNamespaces(getAvailableLibraryList());
 		pp.addDefinitionsFromScope(c.getGlobalScope().getPreprocessorDefinitions());
 		auto processed = pp.process();
@@ -678,7 +672,7 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createCodeTransformer(const String& in
 			int processChannelConfig = 0;
 			int frameChannelConfig = 0;
 			
-			if (auto tree = Diagnostics::buildDiagnosticTree({ code, c.getGlobalScope().getLocation(), numChannels }))
+			if (auto tree = c.declarations)
 			{
 				if (auto classTree = tree->getSubTreeWithId(instanceId, true))
 				{
@@ -693,7 +687,7 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createCodeTransformer(const String& in
 				}
 			}
 
-			auto libraries = SnexObjectDatabase::parseIncludes(c, numChannels, code, false);
+			auto libraries = SnexObjectDatabase::resolveLibraries(c, numChannels, c.sourceLibraries);
 			SnexObjectDatabase::registerObjects(c, numChannels, libraries);
 
 			freeFunctions.clearQuick();
@@ -775,7 +769,7 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createStaticPropertyTransformer(const 
 			std::vector<Identifier> constexprClassMethods;
 			std::map<Identifier, int> internalProperties;
 
-			if (auto tree = Diagnostics::buildDiagnosticTree({ code, c.getGlobalScope().getLocation(), cd.numChannels }))
+			if (auto tree = c.declarations)
 			{
 				if (auto classTree = tree->getSubTreeWithId(cd.getInstanceId(), true))
 				{

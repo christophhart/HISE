@@ -58,7 +58,14 @@ struct Normalizer : public PassBase
 			root.id = root.logicalId = ast.id;
 			root.explicitId = true;
 			root.offset = ast.offset;
-			append(root, instantiate(ast.graph));
+			result.directExport = ast.directExport;
+			auto exported = instantiate(ast.graph, 0, nullptr, false, {}, ast.directExport ? &result : nullptr);
+			if (result.directExport && !exported.rows.empty())
+			{
+				result.rows = std::move(exported.rows);
+				result.directExport = false;
+			}
+			append(root, std::move(exported));
 			Nodes offline;
 			for (const auto& entry : ast.declarations)
 			{
@@ -284,15 +291,19 @@ private:
 		}
 	}
 
-	void applyNode(const Properties& properties, Expression& node, int scope, const Trace& trace)
+	void applyNode(const Properties& properties, Expression& node, int scope, const Trace& trace,
+	               GraphAST* exported = nullptr)
 	{
-		const auto start = node.rows.size();
-		apply(properties, node.properties, node.path, true, &node.rows);
-		for (size_t i = start; i < node.rows.size(); ++i)
+		auto& rows = exported ? exported->rows : node.rows;
+		const auto start = rows.size();
+		if (exported) apply(properties, exported->properties, {}, true, &rows);
+		else apply(properties, node.properties, node.path, true, &rows);
+		for (size_t i = start; i < rows.size(); ++i)
 		{
-			auto& row = node.rows[i];
-			if (row.kind == Row::External) throw TokenLocation::Error{ row.offset, "ExternalData belongs on network" };
-			if (!node.isContainer() && !node.path.startsWith("wrap."))
+			auto& row = rows[i];
+			if (!exported && row.kind == Row::External)
+				throw TokenLocation::Error{ row.offset, "ExternalData requires a public export" };
+			if (!exported && !node.isContainer() && !node.path.startsWith("wrap."))
 				throw TokenLocation::Error{ row.offset, "Collections require a container" };
 			row.scope = scope;
 			row.trace = trace;
@@ -317,7 +328,7 @@ private:
 	}
 
 	Expression instantiate(const Expression& e, int scope = 0, Expression* operand = nullptr,
-	                       bool cable = false, Trace trace = {})
+	                       bool cable = false, Trace trace = {}, GraphAST* exported = nullptr)
 	{
 		Expression node;
 		if (e.transform && e.trace.empty())
@@ -339,7 +350,7 @@ private:
 				throw TokenLocation::Error{ e.offset, "Expected audio expression for " + e.path };
 			const auto occurrence = (int)scopes.size();
 			scopes.push_back({ scope, {}, {}, binding->caller });
-			node = instantiate(binding->argument, occurrence, operand, cable, trace);
+			node = instantiate(binding->argument, occurrence, operand, cable, trace, exported);
 			if (node.innerScope < 0) node.innerScope = occurrence;
 		}
 		else if (declaration != ast.declarations.end())
@@ -367,7 +378,15 @@ private:
 				bindings.emplace(std::make_pair(inner, d.formals[i]), Binding{ e.arguments[i], scope });
 			auto nested = trace;
 			nested.emplace_back(e.path, d.offset);
-			node = instantiate(d.expression, inner, operand, cable, nested);
+			node = instantiate(d.expression, inner, operand, cable, nested, d.structured ? nullptr : exported);
+			// The outermost structured declaration owns the public interface, not an extra nested chain.
+			if (exported && d.structured)
+			{
+				exported->directExport = false;
+				applyNode(d.properties, node, inner, nested, exported);
+				calls.removeLast();
+				return node;
+			}
 			if (d.structured)
 			{
 				if (!node.isContainer() && !node.path.startsWith("wrap."))
@@ -381,6 +400,7 @@ private:
 				applyNode(d.properties, node, inner, nested);
 			}
 			calls.removeLast();
+			if (exported && !exported->directExport) return node;
 			if (d.isInstance) identify(node, e.path, d.offset, 0);
 			else
 			{

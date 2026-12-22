@@ -94,6 +94,7 @@ public:
 
 			{
 				hise::UriErrorLogger::SimpleProfiler parsing("class parsing");
+				namespaceHandler.registerParameterEnum({});
 				syntaxTree = parser.parseStatementList();
 			}
 

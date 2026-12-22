@@ -121,10 +121,13 @@ public:
 	StringArray getUsedRuntimeSignatures() const;
 	bool checksRawCpp() const { return rawContext && !snexExclusive; }
 
-	std::pair<JitObject, JitObject> compileJitAndInterpreter(const juce::String& code);
+	std::pair<JitObject, JitObject> compileJitAndInterpreter(const juce::String& code, int channels = 2);
 
 #if HISE_INCLUDE_SNEX_PREPROCESSOR
 	NamespaceHandler& parseWithoutCompilation(const juce::String& code);
+	void prepareSource(const String& source, String& processed, int channels = 2, bool diagnosticsOnly = false);
+	hise::UriLocationTree::Ptr declarations;
+	StringArray sourceLibraries;
 
 	/** Validate declarations and function bodies in a disposable compiler, without generating code. */
 	static hise::UriError validateSyntax(const String& code, const hise::UriLocation& base, int numChannels,

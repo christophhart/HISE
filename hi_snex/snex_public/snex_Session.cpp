@@ -303,7 +303,8 @@ Result SnexSession::compile(const String& sourceSnapshot)
 		return lastCompileResult;
 	}
 	
-	auto compiledObjects = compiler.compileJitAndInterpreter(sourceSnapshot);
+	auto compiledObjects = compiler.compileJitAndInterpreter(sourceSnapshot, cd.numChannels);
+	parameterEnums = compiler.getNamespaceHandler().parameterEnums;
 	snexExclusive = compiler.isSnexExclusive();
 	usedRuntimeSignatures = compiler.getUsedRuntimeSignatures();
 	lastCompileResult = compiler.getCompileResult();

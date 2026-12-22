@@ -80,20 +80,16 @@ struct Preprocessor
 
 	juce::String process();
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	using Graph = scriptnode::dsl::Compiler;
-	using GraphCallback = decltype(&Graph::compile);
-	const Array<hise::UriError>& getExpansionErrors() const { return expansionErrors; }
-	const Array<hise::UriError>& getExpansionWarnings() const { return expansionWarnings; }
-	void setGraphProcessorId(const String& id) { graphProcessorId = id; }
-	std::vector<Graph::Model> graphModels;
-	/** Read authoring metadata before creating the wrapped callback transformers. */
-	hise::UriError readParameterInterfaces();
-	std::map<String, scriptnode::metadata::Node> parameterInterfaces;
-	bool emitCppParameters = false;
-	void analyseGraphsOnly() { graphCallback = Graph::analyse; }
-	/** Authoring only. Preserve imports and return ordinary unwrapped source. */
-	Result expandGraphs(const ExternalPreprocessorDefinition::List& definitions, String& output,
-	                    GraphCallback compiler = Graph::compile);
+	struct SourceBlock
+	{
+		String name, source;
+		bool parameters = false;
+		int header = 0;
+		Array<int> originalIndices;
+	};
+	std::vector<SourceBlock> blocksFound;
+	bool preserveDirectives = false;
+	String authoringSource;
 #endif
 	bool isSnexExclusive() const { return snexExclusive; }
 
@@ -161,12 +157,6 @@ private:
 	
 	void addNewDefinitions(ExternalPreprocessorDefinition::List& a);
 
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	Array<hise::UriError> expansionErrors, expansionWarnings;
-	String graphProcessorId;
-	GraphCallback graphCallback = Graph::compile;
-	bool preserveDirectives = false;
-#endif
 	bool conditionMode = false;
 
 	SparseSet<int> deactivatedLines;
@@ -263,9 +253,6 @@ private:
 	static juce::String toString(const TextBlockList& blocks);
 
 	TextBlockList parseTextBlocks();
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	void prepareInterfaces(TextBlockList& blocks);
-#endif
 
 	void parsePragma(TextBlock& b);
 	void parseInclude(TextBlock& b);

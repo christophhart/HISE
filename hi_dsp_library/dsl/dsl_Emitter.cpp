@@ -6,9 +6,17 @@ namespace dsl
 /** Canonical structural DSL, not generated SNEX. Never invent reusable prototypes. */
 struct Emitter : public PassBase
 {
+	std::map<String, String> imports;
+	String spelling(const String& path) const
+	{
+		auto it = imports.find(path);
+		return it == imports.end() ? path : it->second;
+	}
+
 	String emitCode(const GraphAST& ast)
 	{
 		String code;
+		for (const auto& entry : imports) code << "import " << entry.second << ";" << newLine;
 		for (const auto& entry : ast.declarations)
 		{
 			const auto& d = entry.second;
@@ -16,7 +24,7 @@ struct Emitter : public PassBase
 			code << emitNode(d.expression) << ";" << newLine;
 		}
 		if (!ast.declarations.empty()) code << newLine;
-		code << "network " << ast.id << newLine << "{" << newLine;
+		code << "export" << newLine << "{" << newLine;
 		for (const auto& p : ast.properties) code << "    " << property(p) << ";" << newLine;
 		code << "    Graph:" << join(ast.graph, " -> ") << ";" << newLine;
 		for (auto kind : { GraphAST::Row::Parameter, GraphAST::Row::External })
@@ -119,7 +127,7 @@ private:
 		return " => ";
 	}
 
-	static String cable(const GraphAST::Outputs& outputs)
+	String cable(const GraphAST::Outputs& outputs) const
 	{
 		StringArray groups;
 		const bool raw = rawArrow(outputs);
@@ -142,7 +150,7 @@ private:
 					StringArray fields;
 					for (const auto& p : stage.properties) fields.add(property(p));
 					if (stage.transform) text << "{ " << stage.transform->body.content << " }";
-					else text << stage.path;
+					else text << spelling(stage.path);
 					text << brackets(fields);
 				}
 				if (!stage.next.empty()) text << arrow(stage.next) << cable(stage.next);
@@ -186,7 +194,7 @@ private:
 		if (e.path == "container.branch") return "(" + join(e, " ? ") + ")" + props;
 		if (e.isContainer())
 			return "(" + join(e, e.path == "container.multi" ? " | " : " + ") + ")" + props;
-		auto text = e.transform ? "{ " + e.transform->body.content + " }" + props : e.path + props;
+		auto text = e.transform ? "{ " + e.transform->body.content + " }" + props : spelling(e.path) + props;
 		if (!e.outputs.empty()) text << arrow(e.outputs) << cable(e.outputs);
 		return text;
 	}

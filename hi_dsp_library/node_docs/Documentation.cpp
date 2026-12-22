@@ -4,8 +4,10 @@ String graphKeyword(const String& name)
 {
 	static const std::map<String, String> help
 	{
-		{ "#graph", "Starts a scriptnode graph block inside SNEX. Declare one `network` before `#endgraph`."
-			"\n\n```cpp\n#graph\nnetwork Example { Graph:core.gain; };\n#endgraph\n```" },
+		{ "#graph", "Starts a graph named after this file or the explicit ID. Declare one `export`."
+			"\n\n```cpp\n#graph <Example>\nexport { Graph:core.gain; };\n#endgraph\n```" },
+		{ "#parameters", "Defines parameters for the filename stem or an explicit `<Node>` in this source." },
+		{ "#endparameters", "Ends a parameter block." },
 		{ "#endgraph", "Ends the current `#graph` block and resumes ordinary SNEX source." },
 		{ "using", "Names a reusable expression. Each use creates an independent instance with its own state."
 			"\n\n`using Drive = core.gain -> math.tanh;`" },
@@ -13,8 +15,9 @@ String graphKeyword(const String& name)
 			"\n\n`define @level = core.gain[Gain:-6];`" },
 		{ "template", "Declares a reusable component with audio or cable arguments. Each use of an audio "
 			"prototype creates a separate instance.\n\n`template Twice<T> = T -> T;`" },
-		{ "network", "Declares the root network and its public interface. Each graph block has exactly one."
-			"\n\n`network Drive { Graph:core.gain -> math.tanh; };`" },
+		{ "import", "Makes a wrapped SNEX_NODE from this file available by name. `import Drive;`" },
+		{ "export", "Promote an expression or instance, or declare a new public interface with a structured body."
+			"\n\n`export { Graph:core.gain -> math.tanh; };`" },
 		{ "Graph", "Defines the audio path. Use `->` for serial processing, `+` to sum parallel paths, "
 			"`|` to partition channels and `?` to select a branch.\n\n`Graph:core.gain -> math.tanh;`" },
 		{ "Parameters", "Declares public controls. `=>` connects a control; `<=>` also copies the target's "

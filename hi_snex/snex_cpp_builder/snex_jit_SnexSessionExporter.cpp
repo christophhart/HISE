@@ -207,7 +207,7 @@ Result SnexSessionExporter::generate(SnexSession& session, CppCodeCollection::It
 	SnexCppConverter converter(cd, std::make_unique<SnexSession::RawStringProvider>(session.getExportSource(), uri, name));
 	if (!wrapped)
 		out << "struct RawProgram\n{\n";
-	out << converter.createCode() << "\n";
+	out << converter.createCode(session.getParameterEnums()) << "\n";
 	if (!wrapped)
 		out << "};\n";
 

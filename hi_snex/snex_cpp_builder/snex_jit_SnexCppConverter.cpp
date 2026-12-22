@@ -41,9 +41,19 @@ SnexCppConverter::SnexCppConverter(const SnexCallableObjectBase::CreateData& cd_
   source(cp != nullptr ? cp->getContent(cd.getUri()).second : cd.getCodeFromFileUri())
 {}
 
-juce::String SnexCppConverter::createCode() const
+juce::String SnexCppConverter::createCode(const std::map<String, StringArray>& enums) const
 {
 	juce::String result;
+	auto emitParameters = [&](const String& owner)
+	{
+		const auto it = enums.find(owner);
+		if (it == enums.end()) return;
+		result << "struct Parameters { ";
+		int index = 0;
+		for (const auto& name : it->second) result << "static constexpr int " << name << " = " << index++ << "; ";
+		result << "static constexpr int NumParameters = " << index << "; };\n";
+	};
+	emitParameters({});
 	jit::ParserHelpers::TokenIterator tokens(source);
 	auto cursor = source.getCharPointer();
 
@@ -58,6 +68,12 @@ juce::String SnexCppConverter::createCode() const
 		// Their values are already in the session metadata, not part of the node's C++ body.
 		if (tokens.currentType == JitTokens::__internal_property)
 		{
+			tokens.skip();
+			if (tokens.matchIf(JitTokens::openParen) && tokens.currentValue.toString() == "SnexNodeId")
+			{
+				tokens.skip();
+				if (tokens.matchIf(JitTokens::comma)) emitParameters(tokens.currentValue.toString());
+			}
 			while (!tokens.isEOF() && tokens.currentType != JitTokens::semicolon)
 				tokens.skip();
 			cursor = tokens.p;
@@ -129,14 +145,10 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	bool snexExclusive = false;
 	String specialized;
 	StringArray libraryList;
+	NamespaceHandler::ParameterEnums enums;
 	try
 	{
 		UriErrorLogger::SimpleProfiler sp("SNOB source preparation");
-		if (!transformers.isEmpty())
-		{
-			Compiler transformer(gs);
-			gs.transformCode(transformer, s.code);
-		}
 		Preprocessor authoring(s.code);
 		authoring.setCurrentFileName(cd.getUri());
 		if (auto r = authoring.prepareForSnob(gs.getPreprocessorDefinitions(), prepared); r.failed())
@@ -144,6 +156,30 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 		snexExclusive = authoring.isSnexExclusive();
 		if (auto r = prepared.specialize(cd.preprocessors, specialized, libraryList); r.failed())
 			return { UriError::fromResult(r, this), MemoryBlock() };
+		if (!transformers.isEmpty() || s.code.contains("#parameters") || s.code.contains("#graph"))
+		{
+			Preprocessor scan(s.code);
+			scan.setCurrentFileName(cd.getUri());
+			scan.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
+			scan.addDefinitionsFromScope(gs.getPreprocessorDefinitions());
+			String processed;
+			auto report = Diagnostics::prepare(s, scan, processed, true);
+			if (!report->rootScope) return { report->errors.getFirst(), MemoryBlock() };
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+			for (const auto& issue : report->blockIssues)
+				if (issue.errorType == UriError::Error) return { issue, MemoryBlock() };
+			enums = report->parameterEnums;
+#endif
+			Compiler transformer(gs);
+			transformer.declarations = report->rootScope;
+			transformer.sourceLibraries = libraryList;
+			// Scriptnode transformers append wrappers. Preserve deferred RUNTIME_ branches in the payload.
+			const auto original = specialized;
+			gs.transformPreparedCode(transformer, specialized);
+			if (!specialized.startsWith(original))
+				return { UriError::fail("SNOB wrappers must append to the prepared source"), MemoryBlock() };
+			prepared.code << specialized.substring(original.length());
+		}
 	}
 	catch (UriError& e)
 	{
@@ -178,6 +214,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 		return { e, MemoryBlock() };
 	}
 
+	c.getNamespaceHandler().parameterEnums = std::move(enums);
 	auto obj = c.compilePreprocessedCode(specialized);
 
 	if (!c.getCompileResult().wasOk())
