@@ -1,0 +1,14 @@
+#graph
+network RawCables
+{
+	Graph:control.xfader[@xf] -> math.add[@a] -> math.add[@b] -> math.add[@c] -> math.add[@d] -> math.add[@e];
+	Parameters:
+	{
+		Raw |=> (@a, @b);
+	};
+	Connections:
+	{
+		@xf |=> (@c | _ | @d, @e);
+	};
+};
+#endgraph

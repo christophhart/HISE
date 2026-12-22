@@ -17,7 +17,12 @@ struct Validator : public PassBase
 			{
 				GraphAST::Transform use{ body };
 				Evaluator evaluator(ast, use);
-				if (body.kind == GraphAST::Constant::Formula) evaluator.formula();
+				if (body.kind == GraphAST::Constant::Convert)
+				{
+					GraphAST::Expression temporary;
+					evaluator.convert(temporary, catalogue);
+				}
+				else if (body.kind == GraphAST::Constant::Formula) evaluator.formula();
 				else if (body.kind == GraphAST::Constant::Range)
 				{
 					GraphAST::Property range;
@@ -50,11 +55,12 @@ private:
 	void validateProperties(GraphAST::Properties& properties)
 	{
 		var inheritedInterval;
+		auto inheritedUnit = metadata::Unit::None;
 		for (auto& p : properties)
 		{
 			if (p.rangeUse)
 			{
-				try { Evaluator(ast, *p.rangeUse).range(p, inheritedInterval); }
+				try { Evaluator(ast, *p.rangeUse).range(p, inheritedInterval, &inheritedUnit); }
 				catch (const TokenLocation::Error& e) { errors.push_back(e); }
 			}
 			if (!p.fields.empty()) validateProperties(p.fields);
@@ -70,6 +76,9 @@ private:
 					validateOutputs(row.outputs);
 				}
 		}
+		if (inheritedUnit != metadata::Unit::None && !GraphAST::find(properties, "Unit"))
+			properties.push_back({ "Unit", unitName(inheritedUnit), GraphAST::find(properties, "Range")->offset,
+			                       GraphAST::Property::Symbol });
 		if (!inheritedInterval.isVoid() && !GraphAST::find(properties, "Interval"))
 			properties.push_back({ "Interval", inheritedInterval, GraphAST::find(properties, "Range")->offset });
 	}

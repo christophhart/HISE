@@ -2,6 +2,7 @@
 #include "NetworkHelpers.cpp"
 #include "dsl_Tokens.cpp"
 #include "dsl_Evaluator.cpp"
+#include "dsl_Conversions.cpp"
 #include "dsl_Parser.cpp"
 #include "dsl_Cursor.cpp"
 #include "dsl_Validator.cpp"
@@ -12,4 +13,5 @@
 #include "dsl_NetworkReader.cpp"
 #include "dsl_Simplifier.cpp"
 #include "dsl_Emitter.cpp"
+#include "dsl_CableTypes.cpp"
 #include "dsl_Compiler.cpp"

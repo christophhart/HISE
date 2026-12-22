@@ -171,20 +171,47 @@ def main():
                 labels = parameter(root, 'Quality').get('TextToValueConverter')
                 assert labels and labels == parameter(nodes['unscaler2'], 'Value').get('TextToValueConverter')
                 assert '<=> @os.Factor' in dsl and '<=> @loopB' in dsl and ' => @loopA' in dsl
+            if path.stem == 'Conversions':
+                group = root.find('./Nodes/Node')
+                converter, expr, norm = ('control.' + s for s in ('converter', 'cable_expr', 'normaliser'))
+                nodes = children(group, converter, expr, converter, norm, expr, norm, 'control.minmax2norm',
+                                 converter, 'control.minmax', expr, norm)
+                rate = macro(root, 'Rate', 18000, (nodes[0], 'Value'), minimum=30)
+                assert rate.get('TextToValueConverter') == 'Frequency'
+                assert math.isclose(float(rate.get('SkewFactor')), math.log(0.5) / math.log(470 / 17970))
+                assert [prop(nodes[i], 'Mode') for i in (0, 2, 7)] == ['Freq2Ms', 'Freq2Norm', 'Midi2Freq']
+                assert prop(nodes[1], 'Code') == 'Math.min(input, (0.5))'
+                assert prop(nodes[4], 'Code') == 'input / (20000)'
+                assert float(parameter(nodes[6], 'Maximum').get('Value')) == 127
+                assert float(parameter(nodes[8], 'Maximum').get('Value')) == 18000
+                osc = root.find('./Nodes/Node[@ID="osc"]')
+                connections(parameter(root, 'Volume').find('Connections'), (osc, 'Gain'))
+            if path.stem == 'RawCables':
+                group, xf, a, b, c, d, e = children(root, 'container.offline', 'control.xfader', *(['math.add'] * 5))
+                raw, first, third = children(group, *(['control.unscaler'] * 3))
+                macro(root, 'Raw', 1, (raw, 'Value'))
+                one, empty, three = xf.findall('./SwitchTargets/SwitchTarget/Connections')
+                connections(one, (first, 'Value'))
+                connections(empty)
+                connections(three, (third, 'Value'))
+                connections(raw.find('ModulationTargets'), (a, 'Value'), (b, 'Value'))
+                connections(first.find('ModulationTargets'), (c, 'Value'))
+                connections(third.find('ModulationTargets'), (d, 'Value'), (e, 'Value'))
+                assert dsl.count('|=>') == 2
             if path.stem == 'InlineExpressions':
                 nodes = children(root, 'container.offline', 'math.add', 'math.mul', 'math.add', 'math.sub',
                                  'math.div', 'math.expr', *(['math.mul'] * 4))
                 assert prop(nodes[6], 'Code') == 'Math.tanh(input * (4))'
                 assert '{ *= 4.0 }' in dsl and '{ /= 2.0 }' in dsl and 'Interval:1.0 }' in dsl
-                pma, raw, expr, norm = ('control.' + s for s in ('pma', 'pma_unscaled', 'cable_expr', 'normaliser'))
+                pma, raw, expr, norm = ('control.' + s for s in ('pma', 'pma_unscaled', 'cable_expr', 'minmax2norm'))
                 stages = children(nodes[0], pma, pma, raw, raw, expr, norm, pma, expr, norm)
                 assert float(parameter(stages[1], 'Multiply').get('Value')) == 0.5
                 multiply = parameter(stages[2], 'Multiply')
                 assert [float(multiply.get(k)) for k in ('MinValue', 'MaxValue', 'DefaultValue', 'Value')] == [-1, 4, 1, 4]
                 assert float(parameter(stages[3], 'Add').get('MinValue')) == -2
                 assert prop(stages[4], 'Code') == 'Math.tanh(input * (2))'
-                assert float(parameter(stages[5], 'Value').get('StepSize')) == 1
-                assert float(parameter(stages[8], 'Value').get('MinValue')) == -4
+                assert float(parameter(stages[5], 'Step').get('Value')) == 1
+                assert float(parameter(stages[8], 'Minimum').get('Value')) == -4
             if path.stem == 'ChoiceBindings':
                 mix, split, ap = children(root, 'control.xfader', 'container.split', 'jdsp.jlinkwitzriley')
                 assert prop(mix, 'Mode') == 'Cosine Half' and prop(mix, 'NumParameters') == '3'
@@ -258,7 +285,40 @@ def main():
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
             assert result.returncode and error in result.stdout, (source, result.stdout)
 
+        def warnings(graph, expected):
+            invalid.write_text('#graph\nnetwork W { ' + graph + ' };\n#endgraph\n', encoding='ascii')
+            result = subprocess.run(['snex_compiler', 'expand', f'--input:{invalid}'], stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, timeout=30)
+            assert 'SNEX generation not implemented' in result.stdout, result.stdout
+            actual = [line for line in result.stdout.splitlines() if '[WARNING]' in line]
+            assert len(actual) == len(expected), result.stdout
+            for hint, line in zip(expected, actual):
+                assert hint in line, (hint, line)
+
+        warnings('Graph:core.fix_delay[@d]; Parameters:{ Rate[$hz] => @d.DelayTime; };',
+                 ['Insert { $hz -> $ms }'])
+        warnings('Graph:math.mul[@m]; Parameters:{ X => { 0 .. 12 } => { 0 .. 12 } => @m; };',
+                 ['redundant normalisation'])
+        warnings('Graph:math.mul[@m]; Parameters:{ X => { 0 .. 12 } => { 0.2 .. 0.8 } => @m; };', [])
+        warnings('Graph:core.peak => control.converter[Mode:Freq2Ms] => @d.DelayTime -> core.fix_delay[@d];', [])
+        warnings('Graph:filters.svf[@f]; Parameters:{ X => { $hz -> $ms } => @f.Frequency; };',
+                 ['expects $hz, received $ms'])
+        warnings('Graph:core.oscillator[@o]; Parameters:{ X[$pitch] => @o.Gain; };', ['expects $gain'])
+        warnings('Graph:core.oscillator[@o]; Parameters:{ X[$percent] => @o.Gain; };', [])
+        warnings('Graph:core.fix_delay[@d]; Parameters:{ Fade[$ms] => @d.FadeTime; };',
+                 ['Insert { $ms -> $samples }'])
+        warnings('Graph:control.pma_unscaled[@p] => @f.Frequency -> filters.svf[@f]; '
+                 'Parameters:{ X[$hz] => @p; Y[$ms] => @p.Add; };', ['Add expects $hz'])
+        warnings('AllowCompilation:true; Graph:core.fix_delay[@d]; '
+                 'Parameters:{ Rate[$hz] => { input * 2 } => @d.DelayTime; };', ['expects $ms, received $hz'])
+        warnings('AllowCompilation:true; Graph:core.fix_delay[@d]; '
+                 'Parameters:{ Rate[$hz] => { $hz -> input -> $any } => @d.DelayTime; };', [])
+
         for declaration, error in [
+            ('const convert Bad { $hz -> $db };', 'Invalid conversion from $hz to $db'),
+            ('const convert Bad { $any -> $ms };', '$any requires a custom expression'),
+            ('const convert Bad { $midi -> $hz };', 'Invalid conversion from $midi to $hz'),
+            ('const convert Bad { 0 .. 10 -> $hz };', 'Conversion requires a unit'),
             ('const range R = 0 .. N; const value N = 8;', 'Declare constant before use'),
             ('const value A = 4; const value B = A;', 'requires a literal'),
             ('const value A<N> = 4;', 'cannot take arguments'),
@@ -269,7 +329,7 @@ def main():
         ]:
             reject(declaration + ' network Invalid { Graph:math.mul; };', error)
         for graph, error in [
-            ('math.mul[@m]; Parameters:{ X => { 0 .. 1 } <=> @m; }', 'normaliser cannot have an outgoing <=>'),
+            ('math.mul[@m]; Parameters:{ X => control.normaliser <=> @m; }', 'normaliser cannot have an outgoing <=>'),
             ('control.unscaler[@a] -> control.unscaler[@b]; Connections:{ @a <=> @b; @b <=> @a; }',
              'Matching cycle: @a.Value <=> @b.Value <=> @a.Value'),
             ('filters.svf[@f]; Parameters:{ X[Range:0 .. 1] <=> @f.Frequency; }', 'Conflicting matched range field'),

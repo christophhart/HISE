@@ -563,7 +563,8 @@ private:
 
 	void rebuildPaths();
 
-	ObjectWithValueTree* node;
+	ObjectWithValueTree* node = nullptr;
+	bool toNormalised = false;
 	Path fullPath, valuePath;
 
 	ComboBox rangePresets;

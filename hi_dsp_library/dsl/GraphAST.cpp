@@ -25,7 +25,7 @@ struct GraphAST
 
 	struct Constant
 	{
-		enum Kind { Value, Range, Operator, Formula, Anonymous };
+		enum Kind { Value, Range, Operator, Formula, Convert, Anonymous };
 		Kind kind = Anonymous;
 		String content;
 		int offset = 0;
@@ -40,6 +40,7 @@ struct GraphAST
 	{
 		Constant body;
 		Array<var> arguments;
+		std::map<int, String> formulas;
 	};
 
 	struct Expression;
@@ -53,6 +54,7 @@ struct GraphAST
 		int offset = 0;
 		int scope = 0;
 		bool reference = true;
+		std::vector<metadata::Conversion> assertions;
 		bool matchInput = false; // Incoming edge, preserved through placement and fan-out.
 		int localIndex = -1;
 		Properties properties;
@@ -73,6 +75,7 @@ struct GraphAST
 		Properties properties;
 		Outputs outputs;
 		String unit;
+		metadata::Unit nativeUnit = metadata::Unit::None;
 		StringArray displayLabels;
 		bool hasValue = false, unscaled = false;
 		InvertableParameterRange range;
@@ -96,6 +99,8 @@ struct GraphAST
 		String xmlFactory;
 		std::shared_ptr<Transform> transform;
 		bool inferScaling = false;
+		bool typedFormula = false;
+		metadata::Unit inputUnit = metadata::Unit::None, outputUnit = metadata::Unit::None;
 		std::vector<Row> parameters, rows;
 
 		Row* parameter(const String& name)

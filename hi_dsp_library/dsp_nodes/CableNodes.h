@@ -2448,18 +2448,12 @@ namespace control
             mutable bool dirty = false;
         };
 
-		struct minmax: public pimpl::no_mod_normalisation
+		struct range_parameters
 		{
-			SN_NODE_ID("minmax");
-			SN_DESCRIPTION("Scales the input value to a modifyable range");
-
-			minmax() :
-				no_mod_normalisation(getStaticId(), {}) // no unscaled input parameters...
-			{};
             
             static constexpr bool needsProcessing() { return false; }
 
-			bool operator==(const minmax& other) const { return other.range == range && value == other.value; }
+			bool operator==(const range_parameters& other) const { return other.range == range && value == other.value; }
 
 			double getValue() const 
 			{ 
@@ -2539,6 +2533,59 @@ namespace control
 			double value = 0.0;
 			InvertableParameterRange range;
 			mutable bool dirty = false;
+		};
+
+		struct minmax : public range_parameters, public pimpl::no_mod_normalisation
+		{
+			SN_NODE_ID("minmax");
+			SN_DESCRIPTION("Scales the input value to a modifiable range");
+
+			minmax() : no_mod_normalisation(getStaticId(), {}) {}
+		};
+
+		struct minmax2norm : public range_parameters
+		{
+			SN_NODE_ID("minmax2norm");
+			SN_DESCRIPTION("Normalises a raw value using automatable bounds");
+			static constexpr bool isNormalisedModulation() { return true; }
+
+			template <typename NodeType> static void createParameters(ParameterDataList& data, NodeType& n)
+			{
+				cppgen::CustomNodeProperties::addUnscaledParameter(getStaticId(), "Value");
+				range_parameters::createParameters(data, n);
+			}
+
+			template <int P> void setParameter(double v)
+			{
+				range_parameters::setParameter<P>(v);
+				if constexpr (P == 0) return;
+				auto& r = effective;
+				r = range;
+				if (r.rng.start > r.rng.end)
+				{
+					std::swap(r.rng.start, r.rng.end);
+					r.inv = !r.inv;
+					r.checkIfIdentity();
+				}
+			}
+
+			const InvertableParameterRange& effectiveRange() const { return effective; }
+
+			static double normalise(const InvertableParameterRange& r, double input)
+			{
+				const auto lo = r.rng.start, hi = r.rng.end;
+				if (lo == hi) return (input >= lo) != r.inv ? 1.0 : 0.0;
+				return jlimit(0.0, 1.0, r.convertTo0to1(jlimit(lo, hi, input), true));
+			}
+
+			double getValue() const
+			{
+				dirty = false;
+				return normalise(effectiveRange(), value);
+			}
+
+		private:
+			InvertableParameterRange effective;
 		};
 
 		struct pma_base
@@ -2736,6 +2783,7 @@ namespace control
 	template <int NV, typename ParameterType> using pma_unscaled = multi_parameter<NV, ParameterType, multilogic::pma_unscaled>;
 	template <int NV, typename ParameterType> using bipolar = multi_parameter<NV, ParameterType, multilogic::bipolar>;
 	template <int NV, typename ParameterType> using minmax = multi_parameter<NV, ParameterType, multilogic::minmax>;
+	template <int NV, typename ParameterType> using minmax2norm = multi_parameter<NV, ParameterType, multilogic::minmax2norm>;
 	template <int NV, typename ParameterType> using logic_op = multi_parameter<NV, ParameterType, multilogic::logic_op>;
     template <int NV, typename ParameterType> using compare = multi_parameter<NV, ParameterType, multilogic::compare>;
 	template <int NV, typename ParameterType> using intensity = multi_parameter<NV, ParameterType, multilogic::intensity>;

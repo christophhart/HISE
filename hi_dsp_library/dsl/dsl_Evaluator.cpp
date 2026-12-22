@@ -50,7 +50,20 @@ struct Evaluator : TokenIterator<GraphToken>
 		return negative ? var(-(double)value) : value;
 	}
 
-	void range(Property& result, var& interval)
+	using Unit = metadata::Unit;
+
+	Unit readUnit(bool allowAny = false)
+	{
+		if (!matchIf(T::dollar) || currentType != T::identifier) fail("Expected a $unit");
+		auto name = currentValue.toString();
+		auto unit = metadata::parseUnit(name);
+		if (allowAny && name == "any") unit = Unit::None;
+		else if ((int)unit <= 0) fail("Unknown unit: $" + name);
+		skip();
+		return unit;
+	}
+
+	void range(Property& result, var& interval, Unit* unit = nullptr, bool domain = false)
 	{
 		Array<var> values;
 		do { values.add(number()); } while (matchIf(T::range));
@@ -62,6 +75,11 @@ struct Evaluator : TokenIterator<GraphToken>
 			if (values.size() == 3 && !((double)values[1] > jmin(a, b) && (double)values[1] < jmax(a, b)))
 				fail("Midpoint outside range");
 		}
+		if (currentType == T::dollar)
+		{
+			const auto u = readUnit();
+			if (unit) *unit = u;
+		}
 		if (matchIf(T::comma))
 		{
 			if (!expression.body.braced) fail("Use braces for a range with Interval");
@@ -71,7 +89,7 @@ struct Evaluator : TokenIterator<GraphToken>
 			interval = number();
 			if (!interval.isVoid() && (double)interval <= 0) fail("Range interval must be positive");
 		}
-		if (!isEOF()) fail("Unexpected token in range");
+		if (!isEOF() && !(domain && currentType == T::arrow)) fail("Unexpected token in range");
 		result.value = var(values);
 	}
 
@@ -80,8 +98,11 @@ struct Evaluator : TokenIterator<GraphToken>
 		if (expression.body.kind != Constant::Anonymous) return expression.body.kind;
 		if (matchesAny(T::addAssign, T::subAssign) || matchesAny(T::mulAssign, T::divAssign)) return Constant::Operator;
 		auto scan = static_cast<const TokenIterator<T>&>(*this);
-		scan.skipToBoundary({ T::range });
-		return scan.currentType == T::range ? Constant::Range : Constant::Formula;
+		scan.skipToBoundary({ T::arrow });
+		if (scan.currentType == T::arrow) return Constant::Convert;
+		auto ranges = static_cast<const TokenIterator<T>&>(*this);
+		ranges.skipToBoundary({ T::range });
+		return ranges.currentType == T::range ? Constant::Range : Constant::Formula;
 	}
 
 	String formula()
@@ -167,20 +188,56 @@ struct Evaluator : TokenIterator<GraphToken>
 		}
 	}
 
-	void lower(GraphAST::Expression& node, bool cable)
+	static void rangeNode(GraphAST::Expression& node, const var& bounds, const var& step, bool inverse)
+	{
+		node.path = inverse ? "control.minmax2norm" : "control.minmax";
+		const auto& values = *bounds.getArray();
+		const double a = values.getFirst(), b = values.getLast();
+		const auto lo = jmin(a, b), hi = jmax(a, b);
+		auto set = [&](const String& id, double value, double lower, double upper)
+		{
+			Property p{ id, value, node.offset };
+			if (lower < 0 || upper > 1)
+			{
+				Array<var> editable{ jmin(0.0, lower), jmax(1.0, upper) };
+				p.fields = { { "Range", var(editable), node.offset }, { "Value", value, node.offset } };
+				p.value = var();
+			}
+			node.properties.push_back(std::move(p));
+		};
+		set("Minimum", lo, lo, hi);
+		set("Maximum", hi, lo, hi);
+		if (values.size() == 3)
+		{
+			NormalisableRange<double> r(lo, hi);
+			r.setSkewForCentre((double)values[1]);
+			if (r.skew < 0.1 || r.skew > 10.0)
+				throw TokenLocation::Error{ node.offset, "Range midpoint requires Skew outside 0.1 .. 10" };
+			node.properties.push_back({ "Skew", r.skew, node.offset });
+		}
+		if (!step.isVoid()) set("Step", (double)step, 0, (double)step);
+		if (a > b) node.properties.push_back({ "Polarity", 1, node.offset });
+	}
+
+	static bool normalised(Unit u) { return u == Unit::Norm || u == Unit::MidiNorm; }
+	static bool compatible(Unit a, Unit b);
+	void convert(GraphAST::Expression& node, const metadata::Catalogue& catalogue);
+
+	void lower(GraphAST::Expression& node, bool cable, const metadata::Catalogue& catalogue)
 	{
 		switch (classify())
 		{
+		case Constant::Convert:
+			if (!cable) fail("Conversion requires a cable");
+			convert(node, catalogue);
+			break;
 		case Constant::Range:
 		{
 			if (!cable) fail("A range requires a cable or parameter context");
-			node.path = "control.normaliser";
-			Property value{ "Value", {}, node.offset }, bounds{ "Range", {}, node.offset };
+			Property bounds;
 			var step;
-			range(bounds, step);
-			value.fields.push_back(std::move(bounds));
-			if (!step.isVoid()) value.fields.push_back({ "Interval", step, node.offset });
-			node.properties.push_back(std::move(value));
+			range(bounds, step, &node.inputUnit);
+			rangeNode(node, bounds.value, step, true);
 			break;
 		}
 		case Constant::Operator: arithmetic(node, cable); break;

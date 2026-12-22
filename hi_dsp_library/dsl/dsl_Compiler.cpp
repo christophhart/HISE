@@ -12,9 +12,9 @@ hise::UriLocation Compiler::Input::locationAt(int offset) const
 	return result;
 }
 
-Compiler::Output Compiler::compile(const Input& input, const metadata::Catalogue& catalogue)
+static Compiler::Output processGraph(const Compiler::Input& input, const metadata::Catalogue& catalogue, bool analyse)
 {
-	Output output;
+	Compiler::Output output;
 	auto failed = [&](const PassBase& pass)
 	{
 		output.errors.addArray(pass.getErrors([&](int offset) { return input.locationAt(offset); }));
@@ -32,6 +32,14 @@ Compiler::Output Compiler::compile(const Input& input, const metadata::Catalogue
 	Normalizer normalizer(parser.ast, catalogue);
 	auto instance = normalizer.normalize();
 	if (failed(normalizer)) return output;
+
+	CableTypeResolver{ catalogue, output.findings }.resolve(instance);
+	Autofixer::report(input, output);
+	if (analyse)
+	{
+		output.node.factoryPath = instance.id;
+		return output;
+	}
 
 	NetworkWriter writer(catalogue);
 	auto network = writer.createDspNetwork(instance);
@@ -57,6 +65,16 @@ Compiler::Output Compiler::compile(const Input& input, const metadata::Catalogue
 	error.sourceType = UriError::Compilation;
 	output.errors.add(error);
 	return output;
+}
+
+Compiler::Output Compiler::compile(const Input& input, const metadata::Catalogue& catalogue)
+{
+	return processGraph(input, catalogue, false);
+}
+
+Compiler::Output Compiler::analyse(const Input& input, const metadata::Catalogue& catalogue)
+{
+	return processGraph(input, catalogue, true);
 }
 
 } // namespace dsl

@@ -74,6 +74,9 @@ private:
 	void simplifyParameter(GraphAST::Row& row) const
 	{
 		if (!canMatch(row, row.outputs, true)) return;
+		const auto& slot = row.outputs.front();
+		if (slot.size() == 1 && instances.at(slot.front().path)->path == "control.unscaler"
+		    && RangeHelpers::isIdentity(row.range) && row.displayLabels.isEmpty()) return;
 		row.matchRange = true;
 		for (auto& stage : row.outputs.front()) stage.matchInput = true;
 	}
@@ -106,6 +109,35 @@ private:
 	// Reconstruct only single primitives. Keep all extra configuration in explicit node form.
 	static String compact(const GraphAST::Expression& node)
 	{
+		if (node.path == "control.minmax2norm" && node.automated.size() == 1 && node.automated.contains("Value"))
+		{
+			const auto* low = node.parameter("Minimum");
+			const auto* high = node.parameter("Maximum");
+			const auto* step = node.parameter("Step");
+			const auto* skew = node.parameter("Skew");
+			const auto* polarity = node.parameter("Polarity");
+			if (!low || !high || !step || !skew || !polarity || low->value >= high->value) return {};
+			const double lo = low->value, hi = high->value;
+			for (const auto& p : node.properties)
+			{
+				if (p.key == "Minimum" || p.key == "Maximum" || p.key == "Step")
+				{
+					const auto* param = node.parameter(p.key);
+					const auto& r = param->range.rng;
+					if (param->range.inv || r.skew != 1 || r.interval != 0 || param->unit.isNotEmpty()) return {};
+					if (r.start != (param == step ? 0.0 : jmin(0.0, lo)) || r.end != jmax(1.0, param == step ? step->value : hi))
+						return {};
+					if (param->defaultValue != (param == high ? 1.0 : 0.0)) return {};
+				}
+				else if ((p.key != "Polarity" && p.key != "Skew") || !p.fields.empty()) return {};
+			}
+			if (!(low->range == high->range) || step->value < 0 || skew->value != 1.0) return {};
+			if (polarity->value != 0 && polarity->value != 1) return {};
+			auto text = JSON::toString(var(polarity->value ? hi : lo), true, 17) + " .. "
+			          + JSON::toString(var(polarity->value ? lo : hi), true, 17);
+			if (step->value > 0) text << ", Interval:" << JSON::toString(var(step->value), true, 17);
+			return text;
+		}
 		if (node.properties.size() != 1) return {};
 		const auto& p = node.properties.front();
 		auto literal = [](const var& v) { return JSON::toString(v, true, 17); };
@@ -114,17 +146,6 @@ private:
 			auto text = p.value.toString();
 			if (p.key != "Code" || text.trim() != text || text.containsAnyOf("{};\r\n")
 			    || text.contains("..") || text.contains("//") || text.substring(0, 2).endsWithChar('=')) return {};
-			return text;
-		}
-		if (node.path == "control.normaliser" && p.key == "Value")
-		{
-			const auto* range = GraphAST::find(p.fields, "Range");
-			const auto* step = GraphAST::find(p.fields, "Interval");
-			if (!range || p.fields.size() != (step ? 2 : 1)) return {};
-			StringArray bounds;
-			for (const auto& v : *range->value.getArray()) bounds.add(literal(v));
-			auto text = bounds.joinIntoString(" .. ");
-			if (step) text << ", Interval:" << literal(step->value);
 			return text;
 		}
 		if (node.path == "control.pma" || node.path == "control.pma_unscaled")
@@ -178,6 +199,7 @@ private:
 		const auto& nodes = group.children;
 		const bool compactPma = canCompactOperators(ast);
 		size_t next = 0;
+		IdAllocator adapters;
 		auto fold = [&](auto& self, GraphAST::Outputs& outputs) -> bool
 		{
 			for (auto& slot : outputs)
@@ -196,7 +218,9 @@ private:
 						stage.transform->body.content = text;
 					}
 					else stage.properties = node.properties;
-					stage.properties.push_back({ "ID", node.id });
+					if (node.path != "control.unscaler" || adapters.allocate("unscaler") != node.id
+					    || !node.properties.empty() || node.outputs.size() != 1 || node.outputs.front().empty())
+						stage.properties.push_back({ "ID", node.id });
 					stage.path = node.path;
 					stage.parameter.clear();
 					stage.next = node.outputs;
@@ -238,7 +262,8 @@ private:
 		if (r.interval != original.rng.interval) prop.fields.push_back({ "Interval", r.interval });
 		if (!row.matchRange && row.unit.isNotEmpty() && row.unit != baseline.unit)
 			prop.fields.push_back({ "Unit", row.unit, 0, GraphAST::Property::Symbol });
-		if (!row.matchRange && row.defaultValue != info.defaultValue) prop.fields.push_back({ "DefaultValue", row.defaultValue });
+		if (!row.matchRange && row.defaultValue != info.defaultValue)
+			prop.fields.push_back({ "DefaultValue", row.defaultValue });
 		if (row.hasValue && (row.value != row.defaultValue || node.automated.contains(row.name)))
 		{
 			if (prop.fields.empty()) prop.value = row.value;

@@ -74,8 +74,9 @@ private:
 		if (type == "value") body.kind = Constant::Value;
 		else if (type == "range") body.kind = Constant::Range;
 		else if (type == "expr") body.kind = Constant::Formula;
+		else if (type == "convert") body.kind = Constant::Convert;
 		else if (type == "operator") body.kind = Constant::Operator;
-		else location.throwError("Expected value, range, expr or operator after const");
+		else location.throwError("Expected value, range, expr, convert or operator after const");
 		const auto name = identifier();
 		if (ast.constants.count(name) || ast.declarations.count(name) || name == "true" || name == "false")
 			location.throwError("Invalid or duplicate constant: " + name);
@@ -89,7 +90,7 @@ private:
 			match(T::greaterThan);
 		}
 		const bool braces = currentType == T::openBrace;
-		if (!braces && (body.kind == Constant::Operator || body.kind == Constant::Formula))
+		if (!braces && body.kind != Constant::Range && body.kind != Constant::Value)
 			location.throwError("Use a braced body for const " + type);
 		if (!braces) match(T::assign_);
 		if (body.kind == Constant::Value)
@@ -117,6 +118,13 @@ private:
 			{
 				do
 				{
+					if (use.body.kind == Constant::Convert && constant() && constant()->kind == Constant::Formula)
+					{
+						auto formula = transform();
+						use.formulas[use.arguments.size()] = Evaluator(ast, formula).formula();
+						use.arguments.add(var());
+						continue;
+					}
 					Property arg;
 					parseValue(arg);
 					if (arg.kind == Property::Symbol) location.throwError("Expected a scalar argument");
@@ -219,6 +227,15 @@ private:
 		node.properties.push_back({ "Comment", text.trim(), node.offset });
 	}
 
+	bool positionalRange() const
+	{
+		if (currentType == T::openBrace) return true;
+		if (!constant() || constant()->kind != Constant::Range) return false;
+		auto look = static_cast<const TokenIterator<T>&>(*this);
+		look.skip();
+		return look.currentType != T::colon && look.currentType != T::openBracket;
+	}
+
 	void parseProperties(Properties& list, bool bracket, Expression* graph = nullptr, bool parameter = false)
 	{
 		match(bracket ? T::openBracket : T::openBrace);
@@ -227,7 +244,18 @@ private:
 		{
 			Property item;
 			item.offset = getOffset();
-			if (matchIf(T::dot))
+			if (bracket && matchIf(T::dollar))
+			{
+				item.key = "Unit";
+				item.value = identifier();
+				item.kind = Property::Symbol;
+			}
+			else if (bracket && positionalRange())
+			{
+				item.key = "Range";
+				item.rangeUse = std::make_shared<Transform>(transform());
+			}
+			else if (matchIf(T::dot))
 			{
 				item.kind = Property::Import;
 				item.key = "." + identifier();
@@ -256,7 +284,7 @@ private:
 				}
 				else if (item.key == "Parameters" || item.key == "Connections" || item.key == "ExternalData")
 					parseCollection(item);
-				else if (item.key == "Range" && constant() && constant()->kind == Constant::Range)
+				else if (item.key == "Range" && positionalRange())
 					item.rangeUse = std::make_shared<Transform>(transform());
 				else if (item.key == "Range")
 				{
@@ -324,12 +352,26 @@ private:
 
 	void parseArrow(Outputs& outputs, bool required = false)
 	{
-		const bool matching = matchIf(T::matchRange);
-		if (!matching && !required && currentType != T::cable) return;
-		if (!matching) match(T::cable);
+		const int offset = getOffset();
+		const bool raw = matchIf(T::rawCable);
+		const bool matching = !raw && matchIf(T::matchRange);
+		if (!raw && !matching && !required && currentType != T::cable) return;
+		if (!raw && !matching) match(T::cable);
 		outputs = parseCable();
 		for (auto& slot : outputs)
-			for (auto& stage : slot) stage.matchInput = matching;
+		{
+			if (raw && !slot.empty())
+			{
+				Stage adapter;
+				adapter.reference = false;
+				adapter.path = "control.unscaler";
+				adapter.offset = offset;
+				adapter.next.push_back(std::move(slot));
+				slot.clear();
+				slot.push_back(std::move(adapter));
+			}
+			else for (auto& stage : slot) stage.matchInput = matching;
+		}
 	}
 
 	Outputs parseCable(bool data = false)

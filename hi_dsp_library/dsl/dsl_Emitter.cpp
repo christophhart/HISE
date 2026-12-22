@@ -34,7 +34,7 @@ struct Emitter : public PassBase
 				code << "        " << NetworkHelpers::spelling(row.name);
 				if (kind == GraphAST::Row::External) code << "[" << row.publicIndex << "]";
 				else code << parameterFields(row);
-				if (!row.outputs.empty()) code << (row.matchRange ? " <=> " : " => ") << cable(row.outputs);
+				if (!row.outputs.empty()) code << arrow(row.outputs) << cable(row.outputs);
 				code << ";" << newLine;
 			}
 			if (started) code << "    };" << newLine;
@@ -96,8 +96,24 @@ private:
 		return p.key + ":" + value;
 	}
 
+	static bool rawArrow(const GraphAST::Outputs& outputs)
+	{
+		bool any = false;
+		for (const auto& slot : outputs)
+		{
+			if (slot.empty()) continue;
+			const auto& s = slot.front();
+			if (slot.size() != 1 || s.reference || s.matchInput || s.path != "control.unscaler"
+			    || !s.properties.empty() || s.next.size() != 1 || s.next.front().empty()
+			    || s.next.front().front().matchInput) return false;
+			any = true;
+		}
+		return any;
+	}
+
 	static const char* arrow(const GraphAST::Outputs& outputs)
 	{
+		if (rawArrow(outputs)) return " |=> ";
 		for (const auto& slot : outputs)
 			if (!slot.empty()) return slot.front().matchInput ? " <=> " : " => ";
 		return " => ";
@@ -106,8 +122,10 @@ private:
 	static String cable(const GraphAST::Outputs& outputs)
 	{
 		StringArray groups;
-		for (const auto& slot : outputs)
+		const bool raw = rawArrow(outputs);
+		for (const auto& group : outputs)
 		{
+			const auto& slot = raw && !group.empty() ? group.front().next.front() : group;
 			StringArray targets;
 			for (const auto& stage : slot)
 			{
@@ -133,7 +151,8 @@ private:
 			groups.add(targets.isEmpty() ? "_" : targets.joinIntoString(", "));
 		}
 		auto body = groups.joinIntoString(" | ");
-		if (outputs.size() == 1 && outputs.front().size() == 1) return body;
+		if (outputs.size() == 1 && outputs.front().size() == 1
+		    && (!raw || outputs.front().front().next.front().size() == 1)) return body;
 		return "(" + body + ")";
 	}
 
@@ -155,7 +174,7 @@ private:
 			for (const auto& row : e.rows)
 			{
 				parameters << NetworkHelpers::spelling(row.name) << parameterFields(row);
-				if (!row.outputs.empty()) parameters << (row.matchRange ? " <=> " : " => ") << cable(row.outputs);
+				if (!row.outputs.empty()) parameters << arrow(row.outputs) << cable(row.outputs);
 				parameters << "; ";
 			}
 			fields.add(parameters + "}");

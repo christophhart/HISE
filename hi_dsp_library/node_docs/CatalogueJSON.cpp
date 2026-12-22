@@ -26,6 +26,16 @@ static V makeSchema()
 	field(properties, "id", "String");
 	field(n, "outputCountProperty", "String", true);
 	field(n, "normalizedOutput", "int");
+	const auto units = "enum:" + unitNames().joinIntoString(",");
+	field(n, "outputUnit", units.toRawUTF8());
+	field(n, "forwardUnit", "int");
+	field(n, "compilation", "enum:either,forbidden,required");
+	field(n, "needsMidiParent", "int");
+	field(n, "unitGroup", "Array[String]", true);
+	auto conversions = list(n, "conversions");
+	field(conversions, "mode", "String");
+	field(conversions, "input", units.toRawUTF8());
+	field(conversions, "output", units.toRawUTF8());
 	field(n, "dynamicFactory", "String", true);
 	field(n, "xmlFactorParameter", "String", true);
 	field(n, "fixedFactories", "Array[String]", true);
@@ -53,6 +63,7 @@ static V makeSchema()
 	field(slots, "name", "String");
 	field(slots, "count", "int");
 	auto p = list(n, "parameters");
+	field(p, "unit", units.toRawUTF8());
 	for (auto id : { "id", "page", "group" }) field(p, id, "String");
 	for (auto id : { "index", "inverted", "converter", "unscaled", "ok" }) field(p, id, "int");
 	for (auto id : { "min", "max", "step", "skew", "defaultValue" }) field(p, id, "int|double");
@@ -157,7 +168,9 @@ var Catalogue::toJSON() const
 	for (const auto& entry : nodes)
 	{
 		const auto& n = entry.second;
-		Array<var> params, callbacks, config, slots, properties;
+		Array<var> params, callbacks, config, slots, properties, conversions;
+		for (const auto& c : n.conversions)
+			conversions.add(object({ { "mode", c.mode }, { "input", unitName(c.input) }, { "output", unitName(c.output) } }));
 		for (const auto& p : n.properties)
 			properties.add(object({ { "id", p.id }, { "kind", (int)p.kind }, { "defaultValue", p.defaultValue },
 				{ "minimum", p.minimum }, { "maximum", p.maximum }, { "choices", var(p.choices) },
@@ -171,7 +184,7 @@ var Catalogue::toJSON() const
 				{ "min", d.min }, { "max", d.max }, { "step", d.interval }, { "skew", d.skew },
 				{ "defaultValue", d.defaultValue }, { "inverted", d.inverted }, { "ok", d.ok },
 				{ "converter", (int)d.textConverter }, { "page", String(d.pageName) }, { "group", String(d.subGroupName) },
-				{ "names", var(p.names) }, { "unscaled", p.unscaled } }));
+				{ "names", var(p.names) }, { "unscaled", p.unscaled }, { "unit", unitName(p.unit) } }));
 		}
 		for (const auto& c : n.callbacks)
 			callbacks.add(object({ { "id", (int)c.id } }));
@@ -182,6 +195,11 @@ var Catalogue::toJSON() const
 		records.add(object({ { "factoryPath", n.factoryPath }, { "kind", (int)n.kind },
 			{ "documentation", encode(n.documentation) }, { "properties", properties },
 			{ "outputCountProperty", n.outputCountProperty }, { "normalizedOutput", (int)n.normalizedOutput },
+			{ "outputUnit", unitName(n.outputUnit) }, { "forwardUnit", n.forwardUnit },
+			{ "compilation", n.compilation == Node::Support::Yes ? "required" :
+			                 n.compilation == Node::Support::No ? "forbidden" : "either" },
+			{ "needsMidiParent", n.needsMidiParent },
+			{ "unitGroup", var(n.unitGroup) }, { "conversions", conversions },
 			{ "dynamicFactory", n.oversampling.dynamicFactory }, { "xmlFactorParameter", n.oversampling.xmlParameter },
 			{ "fixedFactories", var(n.oversampling.fixedFactories) },
 			{ "controlNode", (int)n.controlNode }, { "polyphonic", (int)n.polyphonic },
@@ -194,21 +212,39 @@ var Catalogue::toJSON() const
 			{ "processesAudio", (int)n.processesAudio }, { "processesEvents", (int)n.processesEvents },
 			{ "snexInclude", n.snexInclude } }));
 	}
-	return object({ { "schemaVersion", 2 }, { "nodes", records } });
+	return object({ { "schemaVersion", 3 }, { "nodes", records } });
 }
 
 Result Catalogue::load(const var& data)
 {
-	if ((int)data["schemaVersion"] != 2 || !data["nodes"].isArray())
-		return Result::fail("Expected version 2 node catalogue");
+	if ((int)data["schemaVersion"] != 3 || !data["nodes"].isArray())
+		return Result::fail("Expected version 3 node catalogue");
 	auto schema = catalogue_json::makeSchema();
 	schema = data;
 	if (!schema.wasOk()) return schema.getResult();
 	Catalogue next;
+	const auto records = schema["nodes"];
+	int nodeIndex = 0;
 	for (const auto& item : *data["nodes"].getArray())
 	{
+		const auto record = records[nodeIndex++];
 		Node n;
 		n.factoryPath = item["factoryPath"].toString();
+		n.outputUnit = (Unit)(int)record["outputUnit"];
+		n.forwardUnit = item["forwardUnit"];
+		n.needsMidiParent = item["needsMidiParent"];
+		n.compilation = (Node::Support)(int)record["compilation"];
+		if (auto group = item["unitGroup"].getArray())
+			for (const auto& id : *group) n.unitGroup.add(id.toString());
+		if (auto modes = item["conversions"].getArray())
+		{
+			const auto signatures = record["conversions"];
+			for (int i = 0; i < modes->size(); ++i)
+			{
+				const auto c = signatures[i];
+				n.conversions.push_back({ c["mode"].toString(), (Unit)(int)c["input"], (Unit)(int)c["output"] });
+			}
+		}
 		if (!isPositiveAndBelow((int)item["kind"], (int)Node::Container + 1))
 			return Result::fail(n.factoryPath + ": invalid kind");
 		n.kind = (Node::Kind)(int)item["kind"];
@@ -272,6 +308,7 @@ Result Catalogue::load(const var& data)
 			for (const auto& entry : *slots)
 				if (!n.externalSlots.emplace(entry["name"].toString(), (int)entry["count"]).second)
 					return Result::fail(n.factoryPath + ": duplicate external data type");
+		const auto parameters = record["parameters"];
 		if (auto params = item["parameters"].getArray())
 			for (auto& p : *params)
 			{
@@ -289,6 +326,7 @@ Result Catalogue::load(const var& data)
 				d.textConverter = (parameter::pod::TextValueConverters)(int)p["converter"];
 				d.setPageGroup(p["page"].toString(), p["group"].toString());
 				parameterData.unscaled = p["unscaled"];
+				parameterData.unit = (Unit)(int)parameters[(int)n.parameters.size()]["unit"];
 				if (auto names = p["names"].getArray())
 					for (auto& name : *names) parameterData.names.add(name.toString());
 				n.parameters.push_back(std::move(parameterData));

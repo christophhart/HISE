@@ -1,0 +1,251 @@
+namespace scriptnode
+{
+namespace dsl
+{
+
+// Type facts are local to the linked graph. Never change slider formatting or DSP wiring here.
+struct CableTypeResolver
+{
+	using Unit = metadata::Unit;
+	using Node = GraphAST::Expression;
+	using Stage = GraphAST::Stage;
+	using Row = GraphAST::Row;
+	using Support = metadata::Node::Support;
+	using Finding = Compiler::Finding;
+	struct Signal
+	{
+		Unit unit = Unit::None;
+		bool normalised = false;
+	};
+	struct Edge
+	{
+		const Node* source;
+		const Row* macro;
+		const Stage* stage;
+	};
+
+	const metadata::Catalogue& catalogue;
+	std::vector<Finding>& findings;
+	std::map<String, const Node*> nodes;
+	std::vector<Edge> edges;
+	std::map<const Row*, Edge> incoming;
+	std::map<const Node*, Signal> signals;
+	std::map<const Row*, Unit> units;
+	std::map<const Node*, Unit> groups;
+
+	void collect(const GraphAST::Outputs& outputs, const Node* node, const Row* row)
+	{
+		for (const auto& slot : outputs)
+			for (const auto& stage : slot)
+				if (stage.parameter.isNotEmpty()) edges.push_back({ node, row, &stage });
+	}
+
+	void index(const Node& node, bool midi, bool blocked, bool mono, bool compile)
+	{
+		nodes[node.id] = &node;
+		collect(node.outputs, &node, nullptr);
+		for (const auto& row : node.rows)
+			if (row.kind == Row::Parameter) collect(row.outputs, &node, &row);
+		midi |= node.path == "container.midichain";
+		blocked |= node.path == "container.no_midi";
+		if (const auto* record = catalogue.find(node.path))
+		{
+			if (record->needsMidiParent && (blocked || (!midi && mono)))
+			{
+				Finding f{ Finding::MissingMidiParent, Finding::WrapMidiChain, node.offset };
+				f.target = node.id;
+				f.message = node.path + " needs a MIDI processing context.";
+				if (!blocked) f.suggestion = "Wrap the node in container.midichain.";
+				else f.action = Finding::NoAction;
+				findings.push_back(f);
+			}
+			const bool required = record->compilation == Support::Yes;
+			const auto* frozen = GraphAST::find(node.properties, "Frozen");
+			const bool expression = node.path == "control.cable_expr" || node.path == "math.expr";
+			const auto* code = GraphAST::find(node.properties, "Code");
+			const bool live = !expression || (code && code->value.toString().isNotEmpty() && !(frozen && (bool)frozen->value));
+			if (live && record->compilation != Support::Unknown && required != compile)
+			{
+				Finding f{ required ? Finding::CompilationRequired : Finding::CompilationForbidden,
+				           Finding::SetCompilation, node.offset };
+				f.target = node.id;
+				f.argument = required ? "true" : "false";
+				f.message = node.path + (required ? " requires compilation." : " forbids compilation.");
+				f.suggestion = "Set AllowCompilation:" + f.argument + ".";
+				findings.push_back(f);
+			}
+		}
+		for (const auto& child : node.children) index(child, midi, blocked, mono, compile);
+	}
+
+	const Row* target(const Stage& s) const { return nodes.at(s.path)->parameter(s.parameter); }
+
+	Unit unit(const Row& row)
+	{
+		if (row.nativeUnit != Unit::None) return row.nativeUnit;
+		if (!row.matchRange) return Unit::None;
+		if (auto it = units.find(&row); it != units.end()) return it->second;
+		auto& result = units[&row];
+		for (const auto& slot : row.outputs)
+			for (const auto& s : slot)
+				if (s.matchInput && target(s))
+				{
+					const auto u = unit(*target(s));
+					if (!Evaluator::compatible(result, u))
+					{
+						Finding f{ Finding::ConflictingUnits, Finding::NoAction, row.offset };
+						f.source = row.name;
+						f.message = "Incompatible inferred units $" + unitName(result) + " and $" + unitName(u) + ".";
+						findings.push_back(f);
+						return result = Unit::None;
+					}
+					if (result == Unit::None || (result == Unit::Percent && u != Unit::None)) result = u;
+				}
+		return result;
+	}
+
+	Signal signal(const Edge& edge)
+	{
+		Signal result;
+		if (edge.macro) result.unit = unit(*edge.macro);
+		else result = output(*edge.source);
+		for (const auto& c : edge.stage->assertions) result.unit = c.output;
+		return result;
+	}
+
+	Unit group(const Node& node, const metadata::Node& record)
+	{
+		if (auto it = groups.find(&node); it != groups.end()) return it->second;
+		auto& result = groups[&node];
+		if (node.path == "control.minmax") result = node.outputUnit;
+		for (const auto& id : record.unitGroup)
+		{
+			const auto* p = node.parameter(id);
+			if (!p || result != Unit::None) continue;
+			result = unit(*p);
+			if (auto it = incoming.find(p); result == Unit::None && it != incoming.end())
+				result = signal(it->second).unit;
+		}
+		return result;
+	}
+
+	Signal output(const Node& node)
+	{
+		if (auto it = signals.find(&node); it != signals.end()) return it->second;
+		// Cache unknown before following dependencies so ordinary feedback is not recursion.
+		auto& result = signals[&node];
+		if (const auto* record = catalogue.find(node.path))
+		{
+			result.normalised = record->normalizedOutput == Support::Yes;
+			result.unit = record->outputUnit;
+			if (node.typedFormula || node.outputUnit != Unit::None) result.unit = node.outputUnit;
+			else if (record->forwardUnit) result.unit = group(node, *record);
+		}
+		return result;
+	}
+
+	void mismatch(const Edge& edge, Unit actual, Unit expected)
+	{
+		if (Evaluator::compatible(actual, expected) || Evaluator::normalised(actual)) return;
+		const auto& s = *edge.stage;
+		const auto& node = *nodes.at(s.path);
+		Finding f{ Finding::UnitMismatch, Finding::NoAction, s.offset };
+		f.source = edge.macro ? edge.macro->name : edge.source->id;
+		f.target = node.id;
+		f.parameter = s.parameter;
+		f.expected = expected;
+		f.actual = actual;
+		f.message = node.path + "." + s.parameter + " expects $" + unitName(expected)
+		          + ", received $" + unitName(actual) + ".";
+		if (auto* converter = catalogue.find("control.converter"))
+			if (auto* mode = converter->conversion(actual, expected))
+			{
+				f.action = Finding::InsertConverter;
+				f.argument = mode->mode;
+				f.suggestion = "Insert { $" + unitName(actual) + " -> $" + unitName(expected) + " }.";
+			}
+		findings.push_back(f);
+	}
+
+	void check(const Edge& edge)
+	{
+		const auto& s = *edge.stage;
+		const auto& node = *nodes.at(s.path);
+		const auto* p = target(s);
+		if (!p) return;
+		auto source = edge.macro ? Signal{ unit(*edge.macro) } : output(*edge.source);
+		for (const auto& c : s.assertions)
+		{
+			if (!source.normalised) mismatch(edge, source.unit, c.input);
+			source.unit = c.output;
+		}
+		if (source.normalised || Evaluator::normalised(source.unit))
+		{
+			if (node.path == "control.minmax2norm" && s.parameter == "Value"
+			    && !node.automated.contains("Minimum") && !node.automated.contains("Maximum"))
+			{
+				const double a = node.parameter("Minimum")->value, b = node.parameter("Maximum")->value;
+				if (jmin(a, b) < 0 || jmax(a, b) > 1)
+				{
+					Finding f{ Finding::RedundantNormalisation, Finding::NoAction, s.offset };
+					f.target = node.id;
+					f.message = "Possible redundant normalisation: input is already normalised and bounds extend outside 0..1.";
+					findings.push_back(f);
+				}
+			}
+			return;
+		}
+		if (node.path == "control.normaliser") return;
+		if (node.path == "control.pma" && s.parameter == "Value" && !node.inferScaling
+		    && source.unit != Unit::Percent && source.unit != Unit::Pitch && source.unit != Unit::Gain)
+		{
+			mismatch(edge, source.unit, Unit::Norm);
+			return;
+		}
+		auto expected = unit(*p);
+		if (const auto* record = catalogue.find(node.path))
+			if (record->unitGroup.contains(s.parameter) && !node.typedFormula)
+				expected = group(node, *record);
+		if (Evaluator::normalised(expected) && (source.unit == Unit::Percent || source.unit == Unit::Gain
+		    || source.unit == Unit::Pitch)) return;
+		mismatch(edge, source.unit, expected);
+	}
+
+	void resolve(const GraphAST& ast)
+	{
+		const auto* compilation = GraphAST::find(ast.properties, "AllowCompilation");
+		const auto* poly = GraphAST::find(ast.properties, "AllowPolyphonic");
+		index(ast.graph, false, false, poly && !(bool)poly->value, compilation && (bool)compilation->value);
+		for (const auto& row : ast.rows)
+			if (row.kind == Row::Parameter) collect(row.outputs, &ast.graph, &row);
+		for (const auto& e : edges) if (auto* p = target(*e.stage)) incoming.emplace(p, e);
+		for (const auto& e : edges) check(e);
+	}
+};
+
+/** Diagnostic only. Preserve every instance's proposal even when presentation groups warnings. */
+struct Autofixer
+{
+	static void report(const Compiler::Input& input, Compiler::Output& output)
+	{
+		std::map<std::pair<int, String>, int> counts;
+		for (const auto& f : output.findings)
+		{
+			auto text = f.message;
+			if (f.suggestion.isNotEmpty()) text << " " << f.suggestion;
+			++counts[{ f.offset, text }];
+		}
+		for (const auto& entry : counts)
+		{
+			auto text = entry.first.second;
+			if (entry.second > 1) text << " (" << entry.second << " instances)";
+			auto warning = hise::UriError::warn(text);
+			warning.sourceType = hise::UriError::Compilation;
+			warning.fillLocation(input.locationAt(entry.first.first));
+			output.warnings.add(warning);
+		}
+	}
+};
+
+} // namespace dsl
+} // namespace scriptnode

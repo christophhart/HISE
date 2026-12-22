@@ -1070,6 +1070,8 @@ void minmax_editor::timerCallback()
 void minmax_editor::initialise(ObjectWithValueTree* o)
 {
 	node = o;
+	toNormalised = o->getValueTree()[PropertyIds::FactoryPath].toString() == "control.minmax2norm";
+	rebuildPaths();
 }
 
 void minmax_editor::setRange(InvertableParameterRange newRange, const String& tc)
@@ -1085,12 +1087,15 @@ void minmax_editor::setRange(InvertableParameterRange newRange, const String& tc
 		RangeHelpers::storeDoubleRange(p1, newRange, node->getUndoManager());
 		RangeHelpers::storeDoubleRange(p2, newRange, node->getUndoManager());
 
-        p0.setProperty(PropertyIds::TextToValueConverter, "NormalizedPercentage", node->getUndoManager());
+		if (toNormalised) RangeHelpers::storeDoubleRange(p0, newRange, node->getUndoManager());
+		p0.setProperty(PropertyIds::TextToValueConverter, toNormalised ? tc : String("NormalizedPercentage"),
+		               node->getUndoManager());
         p1.setProperty(PropertyIds::TextToValueConverter, tc, node->getUndoManager());
         p2.setProperty(PropertyIds::TextToValueConverter, tc, node->getUndoManager());
 
-        p1.setProperty(PropertyIds::Value, newRange.inv ? newRange.rng.end : newRange.rng.start, node->getUndoManager());
-		p2.setProperty(PropertyIds::Value, newRange.inv ? newRange.rng.start : newRange.rng.end, node->getUndoManager());
+		const bool reverse = !toNormalised && newRange.inv;
+		p1.setProperty(PropertyIds::Value, reverse ? newRange.rng.end : newRange.rng.start, node->getUndoManager());
+		p2.setProperty(PropertyIds::Value, reverse ? newRange.rng.start : newRange.rng.end, node->getUndoManager());
 		pTree.getChild(3).setProperty(PropertyIds::Value, newRange.rng.skew, node->getUndoManager());
 		pTree.getChild(4).setProperty(PropertyIds::Value, newRange.rng.interval, node->getUndoManager());
 		pTree.getChild(5).setProperty(PropertyIds::Value, newRange.inv ? 1.0 : 0.0, node->getUndoManager());
@@ -1106,10 +1111,35 @@ void minmax_editor::rebuildPaths()
 	if (getWidth() == 0)
 		return;
 
-	multilogic::minmax lastData;
+	multilogic::minmax2norm lastData;
 	initObjectWithParameterValues<6>(lastData);
 
 	currentRange = lastData.range;
+	if (toNormalised)
+	{
+		currentRange = lastData.effectiveRange();
+		auto area = pathArea.reduced((float)UIValues::NodeMargin);
+		const auto& r = currentRange.rng;
+		for (int i = 0; i <= getWidth(); ++i)
+		{
+			const auto x = (double)i / getWidth();
+			const auto input = r.start + (r.end - r.start) * x;
+			const auto y = multilogic::minmax2norm::normalise(currentRange, input);
+			const Point<float> p(area.getX() + (float)x * area.getWidth(), area.getBottom() - (float)y * area.getHeight());
+			if (i == 0)
+			{
+				fullPath.startNewSubPath(p);
+				valuePath.startNewSubPath(p);
+			}
+			else
+			{
+				fullPath.lineTo(p);
+				if (input <= lastData.value) valuePath.lineTo(p);
+			}
+		}
+		repaint();
+		return;
+	}
 
 	
 
@@ -1197,6 +1227,7 @@ UIFactory::Data::Data()
 	registerComponent<control::logic_op_editor>("control.logic_op");
 	registerComponent<control::bipolar_editor>("control.bipolar");
 	registerComponent<control::minmax_editor>("control.minmax");
+	registerComponent<control::minmax_editor>("control.minmax2norm");
 	registerComponent<control::branch_editor>("control.branch_cable");
 }
 

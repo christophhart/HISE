@@ -135,11 +135,23 @@ private:
 				fail(p.offset, "Unknown parameter " + node.path + "." + p.key);
 		}
 		if (!record) return;
+		if (!record->conversions.empty())
+		{
+			const auto* mode = GraphAST::find(node.properties, "Mode");
+			const auto name = mode ? mode->value.toString() : record->findProperty("Mode")->defaultValue.toString();
+			if (auto* conversion = record->conversion(name))
+			{
+				node.inputUnit = conversion->input;
+				node.outputUnit = conversion->output;
+			}
+		}
 		for (const auto& parameter : record->parameters)
 		{
 			const auto& info = parameter.info;
 			auto& row = node.parameters.emplace_back();
 			NetworkHelpers::factoryInput(node, info, row);
+			row.nativeUnit = parameter.unit;
+			if (row.name == "Value" && node.inputUnit != metadata::Unit::None) row.nativeUnit = node.inputUnit;
 			if (record->oversampling.enabled() && row.name == "Factor")
 				row.displayLabels = parameter.names;
 			row.unscaled = parameter.unscaled;
@@ -367,6 +379,7 @@ private:
 				row.defaultValue = value;
 				row.displayLabels = target.displayLabels;
 				row.unit = target.unit;
+				if (binding.factory && row.nativeUnit == metadata::Unit::None) row.nativeUnit = target.nativeUnit;
 			}
 			else if (!RangeHelpers::equalsWithError(row.range, target.range, 1.0e-7))
 				fail(offset, "Incompatible target ranges");
@@ -386,6 +399,7 @@ private:
 	{
 		const auto* defaults = GraphAST::find(row.properties, "DefaultValue");
 		const auto inherited = row.range;
+		const auto inheritedDisplay = row.unit;
 		auto& rng = row.range.rng;
 		for (const auto& p : row.properties)
 		{
@@ -394,7 +408,11 @@ private:
 			{
 				if (!row.displayLabels.isEmpty()) fail(p.offset, "Cannot override matched display labels");
 				row.unit = p.value.toString();
-				if (NetworkHelpers::converter(row.unit).isEmpty()) fail(p.offset, "Unknown unit: " + row.unit);
+				const auto unit = metadata::parseUnit(row.unit);
+				if ((int)unit <= 0) fail(p.offset, "Unknown unit: " + row.unit);
+				if (!existing || row.nativeUnit == metadata::Unit::None) row.nativeUnit = unit;
+				if (NetworkHelpers::converter(row.unit).isEmpty())
+					row.unit = inheritedDisplay;
 				continue;
 			}
 			if (p.key == "Range")

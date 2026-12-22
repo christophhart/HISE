@@ -239,6 +239,29 @@ const Node* Catalogue::find(const String& path) const
 	return it == nodes.end() ? nullptr : &it->second;
 }
 
+const StringArray& unitNames()
+{
+	static const StringArray names{ "none", "norm", "hz", "ms", "seconds", "samples", "db", "gain", "percent",
+	                                "pitch", "st", "cents", "midi", "midiNorm", "bpm", "pan", "tempo" };
+	jassert(names.size() == (int)Unit::Count);
+	return names;
+}
+
+String unitName(Unit unit) { return unitNames()[(int)unit]; }
+Unit parseUnit(const String& name) { return (Unit)unitNames().indexOf(name); }
+
+const Conversion* Node::conversion(const String& mode) const
+{
+	for (const auto& c : conversions) if (c.mode == mode) return &c;
+	return nullptr;
+}
+
+const Conversion* Node::conversion(Unit input, Unit output) const
+{
+	for (const auto& c : conversions) if (c.input == input && c.output == output) return &c;
+	return nullptr;
+}
+
 Result Catalogue::add(Node node)
 {
 	const auto path = node.factoryPath;
@@ -253,6 +276,20 @@ Result Catalogue::add(Node node)
 		if (id.isEmpty() || ids.contains(id))
 			return Result::fail(path + ".parameters: invalid or duplicate ID " + id);
 		ids.add(id);
+	}
+	StringArray group;
+	for (const auto& id : node.unitGroup)
+		if (!ids.contains(id) || !group.addIfNotAlreadyThere(id)) return Result::fail(path + ": invalid unit group");
+	if (node.forwardUnit && (group.isEmpty() || node.outputUnit != Unit::None))
+		return Result::fail(path + ": invalid unit forwarding");
+	if (!node.conversions.empty())
+	{
+		const auto* mode = node.findProperty("Mode");
+		if (!mode || mode->choices.size() != (int)node.conversions.size())
+			return Result::fail(path + ": incomplete mode signatures");
+		for (const auto& c : node.conversions)
+			if (!mode->choices.contains(c.mode) || node.conversion(c.mode) != &c || node.conversion(c.input, c.output) != &c)
+				return Result::fail(path + ": invalid conversion " + c.mode);
 	}
 	StringArray outputs;
 	for (const auto& label : node.outputNames)
@@ -412,6 +449,54 @@ private:
 	Node node;
 };
 
+static void describeUnits(Node& n)
+{
+	using U = Unit;
+	using P = parameter::pod;
+	const auto& path = n.factoryPath;
+	for (auto& p : n.parameters)
+	{
+		switch (p.info.textConverter)
+		{
+		case P::Frequency: p.unit = U::Hz; break;
+		case P::Time: p.unit = U::Ms; break;
+		case P::TempoSync: p.unit = U::Tempo; break;
+		case P::Decibel: p.unit = U::Db; break;
+		case P::NormalizedPercentage: p.unit = U::Percent; break;
+		case P::Pan: p.unit = U::Pan; break;
+		case P::Semitones: p.unit = U::St; break;
+		default: break;
+		}
+		const auto id = p.info.getId();
+		if (path == "core.fix_delay" && id == "FadeTime") p.unit = U::Samples;
+		if (path == "core.oscillator" && id == "Gain") p.unit = U::Gain;
+		if ((path == "core.oscillator" && id == "Freq Ratio") || (path == "core.file_player" && id == "FreqRatio"))
+			p.unit = U::Pitch;
+		if ((path == "filters.svf" || path == "filters.one_pole") && id == "Smoothing") p.unit = U::Seconds;
+		if (path == "jdsp.jlinkwitzriley" && id == "Frequency") p.unit = U::Hz;
+		if (id == "Value" && (path == "control.minmax" || path == "control.bipolar" || path == "control.xfader"
+		    || path == "control.cable_table" || path == "control.cable_pack" || path == "control.smoothed_parameter"))
+			p.unit = U::Norm;
+	}
+	if (path == "math.expr" || path == "control.cable_expr") n.compilation = Node::Support::Yes;
+	if (n.normalizedOutput == Node::Support::Yes) n.outputUnit = U::Norm;
+	if (path == "control.pma_unscaled") n.unitGroup = StringArray{ "Value", "Add" };
+	if (path == "control.cable_expr" || path == "control.unscaler" || path == "control.bang")
+		n.unitGroup = StringArray{ "Value" };
+	if (path == "control.input_toggle") n.unitGroup = StringArray{ "Value1", "Value2" };
+	if (path == "control.minmax") n.unitGroup = StringArray{ "Minimum", "Maximum" };
+	if (path == "control.minmax2norm") n.unitGroup = StringArray{ "Value", "Minimum", "Maximum" };
+	n.forwardUnit = !n.unitGroup.isEmpty() && n.outputUnit == U::None;
+	if (path == "control.converter")
+		n.conversions = {
+			{ "Ms2Freq", U::Ms, U::Hz }, { "Freq2Ms", U::Hz, U::Ms }, { "Freq2Samples", U::Hz, U::Samples },
+			{ "Ms2Samples", U::Ms, U::Samples }, { "Samples2Ms", U::Samples, U::Ms }, { "Ms2BPM", U::Ms, U::Bpm },
+			{ "Pitch2St", U::Pitch, U::St }, { "St2Pitch", U::St, U::Pitch }, { "Pitch2Cent", U::Pitch, U::Cents },
+			{ "Cent2Pitch", U::Cents, U::Pitch }, { "Midi2Freq", U::MidiNorm, U::Hz }, { "Freq2Norm", U::Hz, U::Norm },
+			{ "Gain2dB", U::Gain, U::Db }, { "db2Gain", U::Db, U::Gain }
+		};
+}
+
 Result Catalogue::createBuiltin(Catalogue& output)
 {
 	Catalogue catalogue;
@@ -459,13 +544,16 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	for (auto n : { Factory{"control"}.node<control::bipolar<1, parameter::empty>>(),
 	                Factory{"control"}.node<control::pma<1, parameter::empty>>(),
 	                Factory{"control"}.node<control::pma_unscaled<1, parameter::empty>>(),
+	                Factory{"control"}.node<control::minmax<1, parameter::empty>>(),
+	                Factory{"control"}.node<control::minmax2norm<1, parameter::empty>>(),
 	                Factory{"control"}.node<control::normaliser<parameter::empty>>(),
 	                Factory{"control"}.node<control::unscaler<parameter::empty>>(),
 	                Factory{"control"}.node<control::random<parameter::empty>>() })
 	{
 		NodeBuilder::offlineControl(n);
 		const bool raw = n.factoryPath == "control.pma_unscaled" || n.factoryPath == "control.unscaler";
-		n.normalizedOutput = raw ? Node::Support::No : Node::Support::Yes;
+		n.normalizedOutput = raw || n.factoryPath == "control.minmax" ? Node::Support::No : Node::Support::Yes;
+		if (n.factoryPath == "control.minmax2norm") n.parameters.front().unscaled = true;
 		if (raw)
 			for (auto& p : n.parameters) p.unscaled = p.info.getId() != "Multiply";
 		pilot.push_back(std::move(n));
@@ -591,6 +679,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		if (auto r = catalogue.add(std::move(n)); r.failed())
 			return r;
 	}
+	for (auto& entry : catalogue.nodes) describeUnits(entry.second);
 	output = std::move(catalogue);
 	return Result::ok();
 }

@@ -1,0 +1,25 @@
+#graph
+const range Frequency { 30 .. 500 .. 18000 $hz };
+const range Time { 0 .. 2000 $ms };
+const convert Period { Frequency -> Time };
+const convert Hz2Ms<E> { $hz -> E -> $ms };
+const expr Clip<X> { Math.min(input, X) };
+using Limit = Clip;
+const convert Half<N> { $hz -> input / N -> $norm };
+network Conversions
+{
+	Graph:core.fix_delay[@delay] -> core.fix_delay[@second] -> filters.svf[@svf] ->
+	      math.mul[@mix] -> core.oscillator[@osc] -> math.mul[@note] -> math.add[@raw] -> math.add[@other];
+	Parameters:
+	{
+		Rate <=> Period => @delay.DelayTime;
+		Test[Frequency] => Hz2Ms<Limit<0.5>> => @second.DelayTime;
+		Cutoff[{ 20 .. 20000 }, $hz] => { $hz -> $norm } => @svf.Frequency;
+		Level[$hz] => Half<20000> => @mix;
+		Volume[$percent] => { $percent -> $gain } => @osc.Gain;
+		Midi[$midi] => { 0 .. 127 $midi -> $midiNorm } => { $midiNorm -> $hz } => @note;
+		Position => { $norm -> Frequency } => @raw;
+		Custom => { $any -> input * 0.1 -> $midiNorm } => @other;
+	};
+};
+#endgraph

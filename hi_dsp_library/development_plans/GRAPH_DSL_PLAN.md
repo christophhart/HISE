@@ -206,12 +206,13 @@ network Saturator
 ## B3 - Cable expressions, instance scopes and collections
 
 ```text
-audioTerm := term ('=>' cable)?
-cable     := stage ('=>' cable)? | '(' slot ('|' slot)* ')'
+arrow     := '=>' | '<=>'
+audioTerm := term (arrow cable)?
+cable     := stage (arrow cable)? | '(' slot ('|' slot)* ')'
 slot      := '_' | cable (',' cable)*
 stage     := '@' path | path attributes?
-parameter := id attributes? (('=>' | '<=>') cable)? ';'
-wire      := '@' path '=>' cable ';'
+parameter := id attributes? (arrow cable)? ';'
+wire      := '@' path arrow cable ';'
 resource  := type '[' index ']' '=>' (target | '(' target (',' target)* ')') ';'
 target    := '@' path ('[' index ']')?
 ```
@@ -275,13 +276,11 @@ network Example
   normalized 0.5, not a default. Require finite distinct bounds, strictly interior midpoint, positive
   `Interval` and valid defaults. `Range:"Off" .. "Auto" .. "On"` means distinct ordered choices indexed
   from 0, step 1. Do not mix strings and numbers. Preserve literal kinds; support `Unit` via existing text
-  converters (`db`, `hz`, `ms`, `tempo`, `pan`, `percent`, `st`; verify Semitones dispatch first). Keep
+  converters (`db`, `hz`, `ms`, `tempo`, `pan`, `percent`, `st`). Keep
   formatting independent of range. Distinguish current `Value` from `DefaultValue` and absent defaults.
-- Default range is 0..1. Default value is the resolved minimum unless explicitly set or copied. `<=>` only
-  starts a public parameter mapping: adopt the complete range and default of a directly connected scaled
-  parameter, allow an explicit default override, reject conflicting range properties. Fan-out requires
-  equivalent ranges and an explicit default if target defaults disagree. Ordinary runtime flow is one-way.
-  Compare `RangeHelpers`, REST `matchRange`, dynamic connections and `ValueTreeBuilder::parseParameter`.
+- Default range is 0..1. Default value is the resolved minimum unless explicitly set or copied. `<=>`
+  matches the immediate input, including unscaled inputs. See B6.4 for inheritance and conflict rules.
+  Ordinary runtime flow is one-way.
 - `Connections` contains source => pipeline statements. Omitted input means exactly `Value`, never another
   parameter. `@peak => @toggle.Value1 => @gain.Gain` drives Value1 and continues from the output of toggle.
   Resolve dotted factory, endpoint, prototype and instance paths at validation; reject genuine ambiguity.
@@ -381,11 +380,13 @@ Use the HSC examples as topology references, not a requirement for website-level
 
 ## B6 - Constants, expressions and cable semantics
 
-B6.1-B6.3 implemented. See `Constants.snex` and `InlineExpressions.snex` under `tools/snex_compiler/graph_tests`.
+B6.1-B6.5 implemented. See `Constants.snex`, `InlineExpressions.snex`, `Matching.snex`,
+`RawCables.snex` and `Conversions.snex` under
+`tools/snex_compiler/graph_tests`.
 The parser captures bodies. `dsl_Evaluator.cpp` checks typed declarations and lowers each occurrence in context.
 `dsl_OperatorScaling.cpp` chooses PMA output scaling from linked endpoints before serialization. Negative
-signal division uses reciprocal multiplication because math.div silences negative divisors. B6.4 and B6.5
-remain separate; structural round trips do not verify runtime numerical behaviour.
+signal division uses reciprocal multiplication because math.div silences negative divisors. Maintainer check:
+verify the inverse editor and interpreted/exported scaling. Structural round trips do not verify live DSP.
 
 - B6.1: `const value N = 16;` or `const value N { 16 };` is a literal only (signed numeric, string,
   boolean, hex). Reject aliases here; `using Count = N;` aliases any constant kind. Declare before use,
@@ -399,17 +400,50 @@ remain separate; structural round trips do not verify runtime numerical behaviou
   real node members take precedence. Merge fields before resolving effective parameters.
 - B6.3: `const operator Half { *= 0.5 };`, `const expr Abs { Math.abs(input) };`. No assignment form.
   Per occurrence evaluate signal/cable context after expansion. Anonymous braces classify as range,
-  compound operator or formula. Ranges in cables become control.normaliser, not audio nodes.
+  compound operator or formula. Ranges in cables become control.minmax2norm, not audio nodes.
   Resolve +=, -=, *=, /= (reject zero divisor) to existing math primitives or PMA add/multiply;
   expand editable operand bounds minimally, preserve factory defaults. No folding. Infer a single
   scaling context across adjacent cable operators from actual endpoint contracts; prefer unscaled
   when required, diagnose unknown/incompatible cases. General formulas use math.expr/control.cable_expr;
   structural checks and token-aware substitutions only. Prefer compact reverse syntax only when lossless.
-- B6.4 (separate): generalize `<=>` to consecutive edges, inherit right to left until `=>`; value flow
+- B6.4: generalize `<=>` to consecutive edges, inherit right to left until `=>`; value flow
   stays left to right. Allow unscaled targets. Reject outgoing `<=>` on a normaliser even for equal ranges.
-  Settle defaults, conflicts, cross-declaration dependencies and cycles before implementing.
-- B6.5: `|=>` inserts control.unscaler. Verify raw/scaled numerical behaviour in interpreter and export,
-  including normaliser, and extract converter mode-dependent UI ranges. Do not change runtime conversion.
+  Resolve inline and named edges identically across declarations. Reject matching cycles with a path.
+  Inherit range, default and display unit, never current Value. Clamp inherited out-of-range factory defaults.
+  Explicit range fields must agree. Explicit DefaultValue and Unit override inheritance and are required
+  for fan-out disagreements in those fields. Require compatible ranges and labels on all matched targets.
+  Share converter mode input ranges with the UI; use actual converter metadata, not parameter names.
+  `Rate <=> control.converter[Mode:Freq2Ms] => @smoother.SmoothingTime;` inherits 20..20000 Hz,
+  midpoint 1000, interval 0.1 and clamped default 20, not the final milliseconds range.
+  XML does not store arrow provenance. Reverse only infer matches that reproduce the serialized fields.
+- B6.5: four separately verified milestones before cloning. Preserve legacy runtime conversion. Structural
+  tests are not live interpreted/exported parity tests; maintainer verifies HISE and exported DSP.
+  1. Catalogue v3 (see SCRIPTNODE_METADATA_PLAN.md). Complete native units for registered nodes only.
+  2. Add control.minmax2norm mirroring minmax's six parameters and editor. Only Value is unscaled.
+     Sort crossed bounds and toggle inversion, threshold at equality (1 at or above), clamp before and
+     after existing convertTo0to1 including polarity. Bare ranges lower to these actual parameter values,
+     not legacy normaliser input ranges. Correct legacy docs: normaliser forwards a numeric position as
+     normalised modulation, not raw-domain conversion. `|=>` inserts one unscaler per occupied switch
+     slot, shared by its fan-out. Reverse only when identity, ordering, configuration and wiring survive.
+  3. Unit literals and positional attributes `Rate[{ 20 .. 20000 }, $hz]`, unit-bearing named ranges,
+     `const convert Period { Frequency -> $ms };` and anonymous conversions. One native mode per
+     conversion; source bounds configure Value, destination bounds supply unit only. Explicit range to
+     $norm/$midiNorm uses minmax2norm, inverse uses minmax, before unit lookup. $midi is raw notes;
+     Midi2Freq consumes $midiNorm. Preserve native Freq2Norm. Append normaliser to raw typed conversions
+     producing $norm/$midiNorm only, never rewrite explicit nodes. Custom `{ $hz -> input * 2 -> $ms }`
+     lowers to cable_expr. Trust annotations; $any only in custom contracts. Infer expression formals in
+     `const convert C<E> { $hz -> E -> $ms };`, accept named expr, aliases and specialised expr alongside
+     scalar arguments. Defer domain arguments. Compatible assertions erase without emitting DSP nodes.
+  4. Resolve linked cable types after operator inference. Normalised modulation can feed any slider,
+     including raw inputs. Unknown units do not warn; resume checking when units become known. Preserve
+     units through plain formulas. Percent is compatible with gain and pitch independently, not transitive.
+     Norm and midiNorm interoperate. Native units outrank display overrides. Match type-only units too;
+     conflicting inferred units warn once. Warn on known mismatches, physical raw into normalised processors
+     and repeated normalisation with known static bounds outside 0..1. Unsupported conversions are errors.
+     Share structured findings across passes. Diagnostic-only Autofixer before NetworkWriter: no source
+     or graph mutations. Include statically provable missing MIDI parent and both AllowCompilation cases.
+     Group repeated instance warnings by authored location and details. CLI and LSP show unambiguous hints;
+     defer applying fixes. Keep domain checks independent of runtime scaling.
 - B6.6: template reference member access (`Target.FreqRatio`) and editor integration. Defer namespaces,
   general parenthesized wrappers, arbitrary scalar graph template arguments and compile-time arithmetic.
 
@@ -439,8 +473,9 @@ current parameter value 0.64 and nested routing `Curve => (@mul, @gain.ResetValu
 - Preserve IDs, names, order, hierarchy, parameter state, comments, presentation, external slots and wiring.
   `Name != ID` suggests a meaningful decomposition, not proof of reuse. Use `define` for addressable
   instances. Simulate the allocator before suppressing IDs. Avoid inventing classes or common subgraphs.
-- An optional versioned `<DSL>` child after the root `<Node>` may retain only `using` expressions and
-  instance mappings, explicitly applied `.class` definitions and `@id` property groupings. Network values
+- An optional versioned `<DSL>` child after the root `<Node>` may retain `using` expressions and
+  instance mappings, explicitly applied `.class` definitions, `@id` property groupings, all structured
+  constant declarations, use-site bindings with arguments and anonymous typed conversion annotations. Network values
   always win. Apply local overrides after edits, ignore stale references and fall back to explicit structure
   if the abstraction no longer fits. No embedded source or runtime dependency. Verify editor save, cleanup,
   rename, duplication and ID remapping; metadata must not affect export, runtime or DSP change detection.

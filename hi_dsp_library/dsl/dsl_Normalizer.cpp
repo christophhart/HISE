@@ -276,8 +276,8 @@ private:
 		if (e.transform)
 		{
 			if (operand || !e.children.empty()) throw TokenLocation::Error{ e.offset, "Expression is not a wrapper" };
-			Evaluator(ast, *e.transform).lower(node, cable);
-			if (!catalogue.find(node.path)) throw TokenLocation::Error{ e.offset, "Missing node: " + node.path };
+			Evaluator(ast, *e.transform).lower(node, cable, catalogue);
+			if (node.path != "$assertUnit" && !catalogue.find(node.path)) throw TokenLocation::Error{ e.offset, "Missing node: " + node.path };
 		}
 		else if (auto binding = lookup(scope, e.path))
 		{
@@ -362,9 +362,10 @@ private:
 		applyNode(e.properties, node, scope);
 		if (!e.outputs.empty())
 		{
-			if (!node.outputs.empty()) throw TokenLocation::Error{ e.offset, "Duplicate cable suffix" };
-			node.outputs = e.outputs;
-			stamp(node.outputs, scope);
+			if (!node.outputs.empty() && !e.transform) throw TokenLocation::Error{ e.offset, "Duplicate cable suffix" };
+			auto suffix = e.outputs;
+			stamp(suffix, scope);
+			continueCable(node.outputs, std::move(suffix), e.offset);
 		}
 		return node;
 	}
@@ -426,8 +427,9 @@ private:
 	void expand(Outputs& outputs, Nodes& offline)
 	{
 		for (auto& slot : outputs)
-			for (auto& stage : slot)
+			for (size_t i = 0; i < slot.size(); ++i)
 			{
+				auto& stage = slot[i];
 				if (stage.reference)
 				{
 					expand(stage.next, offline);
@@ -445,6 +447,24 @@ private:
 				term.offset = stage.offset;
 				term.transform = stage.transform;
 				auto node = instantiate(term, stage.scope, nullptr, true);
+				if (node.path == "$assertUnit")
+				{
+					continueCable(node.outputs, std::move(stage.next), stage.offset);
+					if (node.outputs.size() != 1 || node.outputs.front().empty() || !node.properties.empty())
+						throw TokenLocation::Error{ stage.offset, "Unit assertion requires a following cable" };
+					auto& targets = node.outputs.front();
+					for (auto& target : targets)
+					{
+						target.assertions = stage.assertions;
+						target.assertions.push_back({ {}, node.inputUnit, node.outputUnit });
+						target.matchInput |= stage.matchInput;
+					}
+					expand(node.outputs, offline);
+					slot.erase(slot.begin() + i);
+					slot.insert(slot.begin() + i, targets.begin(), targets.end());
+					i += targets.size() - 1;
+					continue;
+				}
 				if (!canInline(node))
 					throw TokenLocation::Error{ stage.offset, "Not an inline control node: " + stage.path };
 				continueCable(node.outputs, std::move(stage.next), stage.offset);

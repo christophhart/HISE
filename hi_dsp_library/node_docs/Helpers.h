@@ -68,11 +68,28 @@ struct Choices
 	static String symbol(const StringArray& names, int index);
 };
 
+/** Semantic units, independent of slider formatting and cable scaling. */
+enum class Unit
+{
+	None, Norm, Hz, Ms, Seconds, Samples, Db, Gain, Percent, Pitch, St, Cents, Midi, MidiNorm, Bpm, Pan, Tempo, Count
+};
+
+const StringArray& unitNames();
+String unitName(Unit unit);
+Unit parseUnit(const String& name);
+
+struct Conversion
+{
+	String mode;
+	Unit input, output;
+};
+
 struct Parameter
 {
 	parameter::pod info;
 	StringArray names;
 	bool unscaled = false;
+	Unit unit = Unit::None;
 	bool hasIndexedChoices() const;
 };
 
@@ -133,6 +150,12 @@ struct Node
 			return -1;
 		}
 	} oversampling;
+	StringArray unitGroup; // Ordered by inference priority, not wiring order.
+	Unit outputUnit = Unit::None;
+	bool forwardUnit = false;
+	std::vector<Conversion> conversions;
+	const Conversion* conversion(const String& mode) const;
+	const Conversion* conversion(Unit input, Unit output) const;
 	String outputCountProperty;
 	bool hasSwitchOutputs() const { return outputCountProperty.isNotEmpty() || !outputNames.isEmpty(); }
 	std::vector<Property> properties;
@@ -144,6 +167,8 @@ struct Node
 	bool illegalPoly = false;
 	enum class Support { Unknown, No, Yes };
 	Support controlNode = Support::Unknown, polyphonic = Support::Unknown;
+	Support compilation = Support::Unknown; // Yes = required, No = forbidden, Unknown = unconstrained.
+	bool needsMidiParent = false;
 	Support normalizedOutput = Support::Unknown; // Independent of the input parameters' unscaled flags.
 	Support outsideSignalPath = Support::Unknown, processesAudio = Support::Unknown, processesEvents = Support::Unknown;
 

@@ -18,14 +18,27 @@ struct Compiler
 		hise::UriLocation locationAt(int offset) const;
 	};
 
+	/** A proposal describes the operation, never an edit to a possibly shared declaration. */
+	struct Finding
+	{
+		enum Code { UnitMismatch, ConflictingUnits, RedundantNormalisation, MissingMidiParent,
+		            CompilationRequired, CompilationForbidden } code;
+		enum Action { NoAction, InsertConverter, WrapMidiChain, SetCompilation } action = NoAction;
+		int offset = 0;
+		String source, target, parameter, argument, message, suggestion;
+		metadata::Unit expected = metadata::Unit::None, actual = metadata::Unit::None;
+	};
+
 	struct Output
 	{
 		String code;
 		metadata::Node node;
-		Array<hise::UriError> errors;
+		Array<hise::UriError> errors, warnings;
+		std::vector<Finding> findings;
 	};
 
 	static Output compile(const Input& input, const metadata::Catalogue& catalogue);
+	static Output analyse(const Input& input, const metadata::Catalogue& catalogue);
 
 	/** Source-only context, available even when a graph block is unfinished or inactive. */
 	struct Cursor

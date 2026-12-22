@@ -1,0 +1,27 @@
+#graph
+network Matching
+{
+	Graph:filters.svf[@svf] -> control.smoothed_parameter[@smoother] ->
+	      control.unscaler[@a] -> control.unscaler[@b] -> filters.svf[@other] ->
+	      filters.svf[@inlineTarget, Frequency:880] ->
+	      math.add[@left, Value[Range:0 .. 10, Unit:ms, DefaultValue:2]] ->
+	      math.add[@right, Value[Range:0 .. 10, Unit:hz, DefaultValue:3]] ->
+	      oversample<4>[@os]:math.tanh -> control.unscaler[@loopA] -> control.unscaler[@loopB, Range:0 .. 10];
+	Parameters:
+	{
+		Frequency <=> @svf.Frequency;
+		Rate[Interval:0.1] <=> control.converter[Mode:Freq2Ms] => @smoother.SmoothingTime;
+		Cutoff[Value:500] <=> @a;
+		Inline <=> control.unscaler <=> control.unscaler <=> @inlineTarget.Frequency;
+		Both[Range:0 .. 10, DefaultValue:4, Unit:percent] <=> (@left, @right);
+		Quality <=> control.unscaler <=> @os.Factor;
+	};
+	Connections:
+	{
+		@a <=> @b;
+		@b <=> @other.Frequency;
+		@loopA <=> @loopB;
+		@loopB => @loopA;
+	};
+};
+#endgraph
