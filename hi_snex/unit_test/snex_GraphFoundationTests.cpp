@@ -195,12 +195,70 @@ struct GraphFoundationTests : public FilterableUnitTest
 			expect(xfader && xfader->findParameter("Value") && xfader->propertyValues("Mode").contains("RMS"));
 			if (xfader)
 			{
-				expect(xfader->description.isNotEmpty() == (HISE_INCLUDE_SCRIPTNODE_DOCS != 0));
+				expect(xfader->hasSwitchOutputs() && xfader->outputCountProperty == "NumParameters");
+				expect(xfader->controlNode == d::Node::Support::Yes && xfader->polyphonic == d::Node::Support::No);
+				auto mode = xfader->findProperty("Mode");
+				expect(mode && mode->defaultValue.toString() == "Linear");
+				if (mode)
+				{
+					StringArray expected{ "switcher", "linear", "overlap", "squared", "rms", "cosine",
+					                      "cosine_half", "harmonics", "threshold" };
+					expect(mode->choices.size() == expected.size());
+					for (int i = 0; i < expected.size(); ++i)
+					{
+						auto type = "faders::" + expected[i];
+						expect(mode->cppTypeFor(mode->choices[i]) == type);
+						expect(mode->nameForCppType(type) == mode->choices[i]);
+					}
+					var choice = "CosineHalf";
+					expect(mode->resolve(choice).wasOk() && choice.toString() == "Cosine Half");
+					choice = "NotAMode";
+					expect(mode->resolve(choice).failed());
+				}
+				auto count = xfader->findProperty(xfader->outputCountProperty);
+				expect(count && count->minimum == 2 && count->maximum == 8 && (int)count->defaultValue == 2);
+				auto invalid = *xfader;
+				invalid.outputCountProperty = "Mode";
+				expect(d::Catalogue().add(invalid).failed());
+				invalid = *xfader;
+				invalid.properties.back().cppTypes.set(0, "faders::linear");
+				expect(d::Catalogue().add(invalid).failed());
+				expect(d::Choices::index({ "A B", "AB " }, "AB") == -1);
+				expect(d::Choices::index({ "A B", "AB" }, "AB") == 1);
+				expect(xfader->documentation.summary.isNotEmpty() == (HISE_INCLUDE_SCRIPTNODE_DOCS != 0));
 				expect(scriptnode::docs::markdown(*xfader).isNotEmpty() == (HISE_INCLUDE_SCRIPTNODE_DOCS != 0));
 			}
 			auto envelope = loaded.find("envelope.ahdsr");
 			expect(envelope && envelope->findParameter("Gate") && envelope->outputNames.size() == 2
 				&& envelope->outputNames[0] == "CV" && envelope->outputNames[1] == "Gate");
+			if (envelope && xfader)
+			{
+				using Support = d::Node::Support;
+				expect(envelope->controlNode == Support::Yes && envelope->polyphonic == Support::Yes);
+				expect(envelope->processesAudio == Support::Yes && envelope->processesEvents == Support::Yes);
+				expect(envelope->outsideSignalPath == Support::No && !envelope->canAutoPlace());
+				for (auto id : { d::Callback::Prepare, d::Callback::Reset, d::Callback::Process,
+				                 d::Callback::ProcessFrame, d::Callback::HandleHiseEvent })
+					expect(envelope->hasCallback(id));
+				expect(xfader->canAutoPlace());
+				auto unknown = *xfader;
+				unknown.processesEvents = Support::Unknown;
+				expect(!unknown.canAutoPlace());
+				auto invalid = *envelope;
+				invalid.callbacks.clear();
+				expect(d::Catalogue().add(invalid).failed());
+				invalid = *envelope;
+				invalid.documentation.members.push_back({ d::Documentation::OutputHelp, "Attack", "Bad output" });
+				expect(d::Catalogue().add(invalid).failed());
+				auto other = *envelope;
+				other.factoryPath = "test.ahdsr";
+				other.documentation = {};
+				other.outputNames = StringArray{ "Left", "Right" };
+				d::Catalogue isolated;
+				expect(isolated.add(*envelope).wasOk() && isolated.add(other).wasOk());
+				expect(isolated.find("envelope.ahdsr")->outputNames[1] == "Gate");
+				expect(isolated.find("test.ahdsr")->outputNames[1] == "Right");
+			}
 			auto crossover = loaded.find("jdsp.jlinkwitzriley");
 			expect(crossover && crossover->findParameter("Frequency") && crossover->findParameter("Type"));
 			auto peak = loaded.find("core.peak");
@@ -210,7 +268,18 @@ struct GraphFoundationTests : public FilterableUnitTest
 			expect(mul && mul->configuration.resolve(JSON::parse("[]"), positional).wasOk());
 			auto wrapper = loaded.find("wrap.oversample");
 			expect(wrapper && wrapper->configuration.resolve(JSON::parse("[4]"), positional).wasOk());
-			expect(wrapper && wrapper->configuration.resolve(JSON::parse(R"({"factor":4})"), named).wasOk());
+			if (wrapper)
+			{
+				const auto& os = wrapper->oversampling;
+				expect(os.dynamicFactory == "container.oversample" && os.xmlParameter == "Oversampling");
+				expect(os.exponent(4) == 2 && os.exponent(3) == -1 && os.fixedFactories[1] == "container.oversample4x");
+				auto factor = wrapper->findParameter("Factor");
+				expect(factor && factor->names == StringArray{ "None", "2x", "4x", "8x", "16x" });
+				auto invalid = *wrapper;
+				invalid.oversampling.fixedFactories.remove(0);
+				expect(d::Catalogue().add(invalid).failed());
+			}
+			expect(wrapper && wrapper->configuration.resolve(JSON::parse(R"({"Factor":4})"), named).wasOk());
 			expect(named == positional);
 			expect(wrapper && wrapper->configuration.cpp.bind(named, "math::mul<NV>", bound).wasOk());
 			expect(bound.setters.empty() && (int)bound.templateArguments[0] == 4);
@@ -224,6 +293,40 @@ struct GraphFoundationTests : public FilterableUnitTest
 				duplicate.parameters.push_back(duplicate.parameters.front());
 				expect(loaded.add(duplicate).failed());
 			}
+			using Help = d::Documentation;
+			auto reverb = loaded.find("fx.reverb");
+			expect(reverb && reverb->illegalPoly && reverb->findParameter("Width") && reverb->findParameter("Damping"));
+			if (reverb)
+			{
+				expect(reverb->snexInclude == "fx" && reverb->configuration.snex.type == "fx::reverb");
+				expect(reverb->documentation.get(Help::ParameterHelp, "Width").isEmpty());
+				expect(reverb->documentation.get(Help::ParameterHelp, "Damping").isNotEmpty()
+				       == (HISE_INCLUDE_SCRIPTNODE_DOCS != 0));
+				expect(reverb->documentation.get(Help::CallbackHelp, "process").isNotEmpty()
+				       == (HISE_INCLUDE_SCRIPTNODE_DOCS != 0));
+				expect(reverb->documentation.empty() == (HISE_INCLUDE_SCRIPTNODE_DOCS == 0));
+				auto copy = *reverb;
+				copy.documentation.members = { { Help::ParameterHelp, "Dampening", "Invalid" } };
+				expect(d::Catalogue().add(copy).failed());
+				copy.documentation.members = { { Help::CallbackHelp, "process", "A" },
+				                               { Help::CallbackHelp, "process", "B" } };
+				expect(d::Catalogue().add(copy).failed());
+			}
+			// Check optional help round trips even in the structural-only playground.
+			d::Node sample;
+			sample.factoryPath = "test.documented";
+			sample.callbacks.push_back({ d::Callback::Reset });
+			sample.documentation.summary = "Test";
+			sample.documentation.members.push_back({ Help::CallbackHelp, "reset", "Test callback" });
+			d::Catalogue documented, restored;
+			expect(documented.add(sample).wasOk());
+			auto json = JSON::toString(documented.toJSON());
+			expect(restored.load(JSON::parse(json)).wasOk());
+			expect(JSON::toString(restored.toJSON()) == json);
+			auto retired = loaded.toJSON();
+			expect((int)retired["schemaVersion"] == 2);
+			retired.getDynamicObject()->setProperty("schemaVersion", 1);
+			expect(loaded.load(retired).failed() && loaded.find("fx.reverb") == reverb);
 			auto bad = loaded.toJSON();
 			bad.getDynamicObject()->setProperty("unexpected", 1);
 			expect(loaded.load(bad).failed() && loaded.find("fx.reverb") != nullptr);

@@ -85,6 +85,23 @@ private:
 		for (auto& p : node.properties)
 		{
 			p.key = parameterId(record, p.key, p.offset);
+			if (record)
+			{
+				if (auto property = record->findProperty(p.key))
+					if (auto r = property->resolve(p.value); r.failed()) fail(p.offset, r.getErrorMessage());
+				if (auto parameter = record->findParameter(p.key); parameter && parameter->hasIndexedChoices())
+				{
+					auto resolveLabel = [&](GraphAST::Property& field)
+					{
+						if (!field.value.isString()) return;
+						auto i = metadata::Choices::index(parameter->names, field.value.toString());
+						if (i < 0) fail(field.offset, "Invalid choice for " + p.key + ": " + field.value.toString());
+						field.value = i;
+					};
+					if (p.fields.empty()) resolveLabel(p);
+					for (auto& f : p.fields) if (f.key == "Value" || f.key == "DefaultValue") resolveLabel(f);
+				}
+			}
 			if (!p.fields.empty() && (!record || !record->findParameter(p.key)))
 				fail(p.offset, "Unknown parameter " + node.path + "." + p.key);
 		}
@@ -176,13 +193,15 @@ private:
 		const bool send = source.path == "routing.send";
 		if (!send && !(record && record->modulationOutput))
 			fail(source.offset, source.path + " has no cable output");
-		if (source.path == "control.xfader")
+		if (record && record->outputCountProperty.isNotEmpty())
 		{
-			if (!source.outputs.empty()) fail(source.offset, "Duplicate xfader output group");
-			if (auto p = GraphAST::find(source.properties, "NumParameters"))
-				if (!(p->value.isInt() || p->value.isInt64()) || (int64)p->value != (int64)outputs.size())
-					fail(p->offset, "NumParameters does not match the output group");
-			GraphAST::set(source.properties, { "NumParameters", (int)outputs.size() });
+			const auto& key = record->outputCountProperty;
+			if (!source.outputs.empty()) fail(source.offset, "Duplicate output group on " + source.path);
+			var count = (int)outputs.size();
+			if (auto r = record->findProperty(key)->resolve(count); r.failed()) fail(source.offset, r.getErrorMessage());
+			if (auto p = GraphAST::find(source.properties, key))
+				if ((int64)p->value != (int64)outputs.size()) fail(p->offset, key + " does not match the output group");
+			GraphAST::set(source.properties, { key, count });
 		}
 		else if (record && !record->outputNames.isEmpty())
 		{

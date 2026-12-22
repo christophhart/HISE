@@ -146,6 +146,65 @@ Result ConfigurationSignature::validate(bool wrapper) const
 	return Result::ok();
 }
 
+int Choices::index(const StringArray& names, const String& spelling)
+{
+	const int exact = names.indexOf(spelling);
+	if (exact >= 0) return exact;
+	int result = -1;
+	for (int i = 0; i < names.size(); ++i)
+		if (names[i].removeCharacters(" \t\r\n") == spelling)
+		{
+			if (result >= 0) return -1;
+			result = i;
+		}
+	return result;
+}
+
+String Choices::symbol(const StringArray& names, int i)
+{
+	if (!isPositiveAndBelow(i, names.size())) return {};
+	auto text = names[i].removeCharacters(" \t\r\n");
+	if (text.isEmpty() || CharacterFunctions::isDigit(text[0]) || index(names, text) != i) return {};
+	if (!text.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")) return {};
+	for (auto reserved : { "true", "false", "using", "template", "define", "network" })
+		if (text == reserved) return {};
+	return text;
+}
+
+bool Parameter::hasIndexedChoices() const
+{
+	if (names.isEmpty() || info.min != 0 || info.max != names.size() - 1 || info.interval != 1) return false;
+	for (int i = 0; i < names.size(); ++i)
+		if (names[i].isEmpty() || names.indexOf(names[i]) != i) return false;
+	return true;
+}
+
+Result Node::Property::resolve(var& value) const
+{
+	if (kind == Integer && (!(value.isInt() || value.isInt64()) || (int64)value < minimum || (int64)value > maximum))
+		return Result::fail(id + " expects an integer from " + String(minimum) + " to " + String(maximum));
+	if (kind == Choice)
+	{
+		const int i = value.isString() ? Choices::index(choices, value.toString()) : -1;
+		if (i < 0)
+			return Result::fail("Invalid " + id + ": " + value.toString() + "; expected " + choices.joinIntoString(", "));
+		value = choices[i];
+	}
+	return Result::ok();
+}
+
+String Node::Property::cppTypeFor(const String& name) const
+{
+	const int i = Choices::index(choices, name);
+	return isPositiveAndBelow(i, cppTypes.size()) ? cppTypes[i] : String();
+}
+
+String Node::Property::nameForCppType(const String& type) const
+{
+	const int i = cppTypes.indexOf(type);
+	return isPositiveAndBelow(i, choices.size()) ? choices[i] : String();
+}
+
 String Callback::name() const
 {
 	static const char* const names[] = { "prepare", "reset", "process", "processFrame", "handleHiseEvent",
@@ -215,16 +274,40 @@ Result Catalogue::add(Node node)
 			return Result::fail(path + ".callbacks: invalid ID " + String((int)c.id));
 		callbacks.add(c.id);
 	}
+	if (node.processesAudio == Node::Support::Yes && !node.hasCallback(Callback::Process)
+	    && !node.hasCallback(Callback::ProcessFrame))
+		return Result::fail(path + ": missing audio processing callback");
+	if (node.processesEvents == Node::Support::Yes && !node.hasCallback(Callback::HandleHiseEvent))
+		return Result::fail(path + ": missing event callback");
 	StringArray properties, annotations;
 	for (const auto& p : node.properties)
+	{
 		if (p.id.isEmpty() || !properties.addIfNotAlreadyThere(p.id) || ids.contains(p.id))
 			return Result::fail(path + ": invalid or duplicate property " + p.id);
+		auto value = p.defaultValue;
+		const bool hasChoices = !p.choices.isEmpty();
+		if (p.resolve(value).failed() || value != p.defaultValue || (p.kind == Node::Property::Choice) != hasChoices)
+			return Result::fail(path + ": invalid property definition " + p.id);
+		if (!p.cppTypes.isEmpty() && p.cppTypes.size() != p.choices.size())
+			return Result::fail(path + ": incomplete template mapping for " + p.id);
+		for (const auto* list : { &p.choices, &p.cppTypes })
+			for (int i = 0; i < list->size(); ++i)
+				if ((*list)[i].isEmpty() || list->indexOf((*list)[i]) != i)
+					return Result::fail(path + ": invalid or duplicate choice for " + p.id);
+	}
+	if (node.outputCountProperty.isNotEmpty())
+	{
+		const auto* p = node.findProperty(node.outputCountProperty);
+		if (!node.modulationOutput || !node.outputNames.isEmpty() || !p || p->kind != Node::Property::Integer
+		    || p->minimum < 0) return Result::fail(path + ": invalid output count property " + node.outputCountProperty);
+	}
 	for (const auto& m : node.documentation.members)
 	{
 		bool known = false;
 		switch (m.kind)
 		{
 		case Documentation::ParameterHelp: known = ids.contains(m.id); break;
+		case Documentation::OutputHelp: known = outputs.contains(m.id); break;
 		case Documentation::PropertyHelp: known = properties.contains(m.id); break;
 		case Documentation::CallbackHelp:
 			for (auto c : node.callbacks) if (c.name() == m.id) known = true;
@@ -238,6 +321,12 @@ Result Catalogue::add(Node node)
 	return Result::ok();
 }
 
+const Node::Property* Node::findProperty(const String& id) const
+{
+	for (const auto& p : properties) if (p.id == id) return &p;
+	return nullptr;
+}
+
 StringArray Node::propertyIds() const
 {
 	StringArray result;
@@ -247,7 +336,7 @@ StringArray Node::propertyIds() const
 
 StringArray Node::propertyValues(const String& id) const
 {
-	for (const auto& p : properties) if (p.id == id) return p.choices;
+	if (auto p = findProperty(id)) return p->choices;
 	return {};
 }
 
@@ -271,6 +360,36 @@ struct NodeBuilder
 	NodeBuilder& callbacks(std::initializer_list<Callback::Id> ids)
 	{
 		for (auto id : ids) node.callbacks.push_back({ id });
+		return *this;
+	}
+
+	static void offlineControl(Node& n)
+	{
+		n.controlNode = n.outsideSignalPath = Node::Support::Yes;
+		n.processesAudio = n.processesEvents = Node::Support::No;
+		n.modulationOutput = true;
+	}
+
+	NodeBuilder& switchOutputs(const String& id, int minimum, int maximum, int initial)
+	{
+		node.properties.push_back({ id, Node::Property::Integer, initial, minimum, maximum });
+		node.outputCountProperty = id;
+		node.modulationOutput = true;
+		return *this;
+	}
+
+	NodeBuilder& modeProperty(const String& id, const StringArray& choices, const String& initial, const String& ns)
+	{
+		Node::Property p{ id, Node::Property::Choice, initial };
+		p.choices = choices;
+		// Match ValueTreeBuilder::addOptionalModeTemplate without depending on the exporter.
+		for (const auto& name : choices)
+		{
+			auto type = name.toLowerCase().replaceCharacter(' ', '_');
+			if (type == "switch") type = "switcher";
+			p.cppTypes.add(ns + "::" + type);
+		}
+		node.properties.push_back(std::move(p));
 		return *this;
 	}
 
@@ -327,15 +446,10 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	for (auto n : { Factory{"control"}.node<control::bipolar<1, parameter::empty>>(),
 	                Factory{"control"}.node<control::pma<1, parameter::empty>>() })
 	{
-		n.outsideSignalPath = n.modulationOutput = true;
+		NodeBuilder::offlineControl(n);
 		pilot.push_back(std::move(n));
 	}
-	// Keep the shared label registry alive across construction and lookup in the standalone tools.
-	cppgen::CustomNodeProperties registry;
-	using EnvelopeOutputs = parameter::list<parameter::empty, parameter::empty>;
-	pilot.push_back(Factory{"envelope"}.node<envelope::ahdsr<1, EnvelopeOutputs>>());
-	pilot.back().modulationOutput = true;
-	pilot.back().outputNames = cppgen::CustomNodeProperties::getModOutputs("ahdsr");
+	if (auto r = catalogue.addEnvelope(); r.failed()) return r;
 	pilot.push_back(Factory{"envelope"}.node<envelope::voice_manager>());
 	auto& branch = networkNode("container.branch");
 	branch.kind = Node::Container;
@@ -343,15 +457,14 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	networkNode("routing.send");
 	input(networkNode("routing.receive"), "Feedback", { 0, 1 }, 0).info.textConverter =
 		parameter::pod::NormalizedPercentage;
-	for (auto id : { "xfader", "cable_expr", "cable_table", "cable_pack", "bang", "smoothed_parameter" })
+	if (auto r = catalogue.addControl(); r.failed()) return r;
+	for (auto id : { "cable_expr", "cable_table", "cable_pack", "bang", "smoothed_parameter" })
 	{
 		auto& n = networkNode(String("control.") + id);
 		n.modulationOutput = true;
-		n.outsideSignalPath = n.factoryPath != "control.smoothed_parameter";
+		if (n.factoryPath != "control.smoothed_parameter") NodeBuilder::offlineControl(n);
 		input(n, "Value", { 0, 1 }, 0);
-		if (n.factoryPath == "control.xfader")
-			n.properties = { { "NumParameters", {} }, { "Mode", faders::dynamic::getFaderModes() } };
-		if (n.factoryPath == "control.cable_expr") n.properties = { { "Code", {} }, { "Debug", {} } };
+		if (n.factoryPath == "control.cable_expr") n.properties = { { "Code" }, { "Debug" } };
 		if (n.factoryPath == "control.cable_table") n.externalSlots["Tables"] = 1;
 		if (n.factoryPath == "control.cable_pack") n.externalSlots["SliderPacks"] = 1;
 		if (n.factoryPath == "control.bang")
@@ -359,7 +472,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 			n.parameters.front().unscaled = true;
 			input(n, "Bang", { 0, 1, 1 }, 0);
 		}
-		if (!n.outsideSignalPath)
+		if (n.factoryPath == "control.smoothed_parameter")
 		{
 			input(n, "SmoothingTime", { 0.1, 1000, 0.1 }, 100).info.textConverter = parameter::pod::Time;
 			input(n, "Enabled", { 0, 1, 1 }, 1).names = StringArray{ "Off", "On" };
@@ -375,7 +488,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	peak.modulationOutput = peak.needsModulationWrapper = true;
 
 	auto toggle = Factory{"control"}.node<control::input_toggle<1, parameter::empty>>();
-	toggle.outsideSignalPath = toggle.modulationOutput = true;
+	NodeBuilder::offlineControl(toggle);
 	for (auto& p : toggle.parameters)
 		p.unscaled = p.info.getId() == "Value1" || p.info.getId() == "Value2";
 	// No standalone target binding: this control node also requires a parameter class.

@@ -91,8 +91,15 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 	}
 	else if (auto node = catalogue.find(cursor.owner))
 	{
-		for (auto value : node->propertyValues(cursor.key))
-			add(value.containsChar(' ') ? value.quoted() : value, Kind::Value);
+		auto names = node->propertyValues(cursor.key);
+		for (const auto& p : node->parameters)
+			if (p.info.getId().removeCharacters(" \t\r\n") == cursor.key && p.hasIndexedChoices()) names = p.names;
+		for (int i = 0; i < names.size(); ++i)
+		{
+			auto symbol = scriptnode::metadata::Choices::symbol(names, i);
+			add(symbol.isEmpty() ? juce::JSON::toString(juce::var(names[i]), true) : symbol, Kind::Value,
+			    scriptnode::docs::markdown(*node, cursor.key));
+		}
 	}
 	return matches;
 }

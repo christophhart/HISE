@@ -111,7 +111,8 @@ private:
 			if (p.key == "Channels" && e.path == "wrap.frame") continue;
 			if (p.key == "BlockSize" && e.path == "wrap.fix_block") continue;
 			if (record && record->findParameter(p.key)) continue;
-			if (NetworkHelpers::isNodeProperty(e.path, p.key)) writeProperty(node, p, true);
+			if ((record && record->findProperty(p.key)) || NetworkHelpers::isNodeProperty(e.path, p.key))
+				writeProperty(node, p, true);
 			else if (NetworkHelpers::isPresentation(p.key)) writeProperty(node, p);
 			else errors.push_back({ p.offset, "Unsupported property " + p.key + " on " + e.path });
 		}
@@ -124,7 +125,7 @@ private:
 				for (auto& target : e.outputs.front()) receivers.add(target.path);
 				writeProperty(node, { "Connection", receivers.joinIntoString(";") }, true);
 			}
-			else if (e.path == "control.xfader" || (record && !record->outputNames.isEmpty()))
+			else if (record && record->hasSwitchOutputs())
 			{
 				ValueTree switches(PropertyIds::SwitchTargets);
 				for (const auto& slot : e.outputs)

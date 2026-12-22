@@ -54,8 +54,10 @@ template <typename ParameterType> struct envelope_base: public control::pimpl::p
 	  polyphonic_base(id_, true),
 	  id(id_)
 	{
-		cppgen::CustomNodeProperties::addModOutput(id, { "CV", "Gate" });
+		cppgen::CustomNodeProperties::addModOutput(id, modulationOutputNames());
 	}
+
+	static StringArray modulationOutputNames() { return { "CV", "Gate" }; }
 
 	virtual ~envelope_base() {};
 

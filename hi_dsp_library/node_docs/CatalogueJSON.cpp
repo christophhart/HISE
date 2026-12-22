@@ -24,7 +24,13 @@ static V makeSchema()
 	field(n, "factoryPath", "String");
 	auto properties = list(n, "properties");
 	field(properties, "id", "String");
+	field(n, "outputCountProperty", "String", true);
+	for (auto id : { "controlNode", "polyphonic", "processesAudio", "processesEvents", "outsideSignalPath" })
+		field(n, id, "int");
+	for (auto id : { "kind", "minimum", "maximum" }) field(properties, id, "int", true);
+	field(properties, "defaultValue", "int|String", true);
 	field(properties, "choices", "Array[String]", true);
+	field(properties, "cppTypes", "Array[String]", true);
 	auto help = field(n, "documentation", "JSON", true);
 	for (auto id : { "summary", "traits", "warning" }) field(help, id, "String");
 	field(help, "related", "Array[String]", true);
@@ -37,7 +43,7 @@ static V makeSchema()
 	field(n, "snexInclude", "String");
 	field(n, "parameterPrefix", "String");
 	field(n, "outputNames", "Array[String]", true);
-	for (auto id : { "modulationOutput", "needsModulationWrapper", "illegalPoly", "outsideSignalPath" })
+	for (auto id : { "modulationOutput", "needsModulationWrapper", "illegalPoly" })
 		field(n, id, "int");
 	auto slots = list(n, "externalSlots");
 	field(slots, "name", "String");
@@ -149,7 +155,9 @@ var Catalogue::toJSON() const
 		const auto& n = entry.second;
 		Array<var> params, callbacks, config, slots, properties;
 		for (const auto& p : n.properties)
-			properties.add(object({ { "id", p.id }, { "choices", var(p.choices) } }));
+			properties.add(object({ { "id", p.id }, { "kind", (int)p.kind }, { "defaultValue", p.defaultValue },
+				{ "minimum", p.minimum }, { "maximum", p.maximum }, { "choices", var(p.choices) },
+				{ "cppTypes", var(p.cppTypes) } }));
 		for (const auto& entry : n.externalSlots)
 			slots.add(object({ { "name", entry.first }, { "count", entry.second } }));
 		for (const auto& p : n.parameters)
@@ -169,12 +177,15 @@ var Catalogue::toJSON() const
 				{ "help", a.help.isEmpty() ? var() : var(a.help) } }));
 		records.add(object({ { "factoryPath", n.factoryPath }, { "kind", (int)n.kind },
 			{ "documentation", encode(n.documentation) }, { "properties", properties },
+			{ "outputCountProperty", n.outputCountProperty },
+			{ "controlNode", (int)n.controlNode }, { "polyphonic", (int)n.polyphonic },
 			{ "parameters", params }, { "callbacks", callbacks },
 			{ "configuration", config }, { "cpp", encode(n.configuration.cpp) }, { "snex", encode(n.configuration.snex) },
 			{ "parameterPrefix", n.parameterPrefix }, { "modulationOutput", n.modulationOutput },
 			{ "externalSlots", slots }, { "outputNames", var(n.outputNames) },
 			{ "needsModulationWrapper", n.needsModulationWrapper }, { "illegalPoly", n.illegalPoly },
-			{ "outsideSignalPath", n.outsideSignalPath }, { "snexChannels", n.snexChannels },
+			{ "outsideSignalPath", (int)n.outsideSignalPath }, { "snexChannels", n.snexChannels },
+			{ "processesAudio", (int)n.processesAudio }, { "processesEvents", (int)n.processesEvents },
 			{ "snexInclude", n.snexInclude } }));
 	}
 	return object({ { "schemaVersion", 2 }, { "nodes", records } });
@@ -195,10 +206,22 @@ Result Catalogue::load(const var& data)
 		if (!isPositiveAndBelow((int)item["kind"], (int)Node::Container + 1))
 			return Result::fail(n.factoryPath + ": invalid kind");
 		n.kind = (Node::Kind)(int)item["kind"];
+		n.outputCountProperty = item["outputCountProperty"].toString();
+		for (auto id : { "controlNode", "polyphonic", "processesAudio", "processesEvents", "outsideSignalPath" })
+			if (!isPositiveAndBelow((int)item[id], (int)Node::Support::Yes + 1))
+				return Result::fail(n.factoryPath + ": invalid " + id);
+		n.controlNode = (Node::Support)(int)item["controlNode"];
+		n.polyphonic = (Node::Support)(int)item["polyphonic"];
 		if (auto properties = item["properties"].getArray())
 			for (const auto& p : *properties)
 			{
-				Node::Property property{ p["id"].toString(), {} };
+				int kind = p["kind"];
+				if (!isPositiveAndBelow(kind, (int)Node::Property::Choice + 1))
+					return Result::fail(n.factoryPath + ": invalid property kind");
+				Node::Property property{ p["id"].toString(), (Node::Property::Kind)kind, p["defaultValue"],
+				                         (int)p["minimum"], (int)p["maximum"] };
+				if (auto types = p["cppTypes"].getArray())
+					for (const auto& type : *types) property.cppTypes.add(type.toString());
 				if (auto choices = p["choices"].getArray())
 					for (const auto& choice : *choices) property.choices.add(choice.toString());
 				n.properties.push_back(std::move(property));
@@ -216,7 +239,7 @@ Result Catalogue::load(const var& data)
 				for (const auto& m : *members)
 				{
 					int kind = m["kind"];
-					if (!isPositiveAndBelow(kind, (int)Documentation::CallbackHelp + 1))
+					if (!isPositiveAndBelow(kind, (int)Documentation::OutputHelp + 1))
 						return Result::fail(n.factoryPath + ": invalid documentation kind");
 					d.members.push_back({ (Documentation::Kind)kind, m["id"].toString(), m["text"].toString() });
 				}
@@ -227,7 +250,9 @@ Result Catalogue::load(const var& data)
 			for (const auto& label : *labels) n.outputNames.add(label.toString());
 		n.needsModulationWrapper = item["needsModulationWrapper"];
 		n.illegalPoly = item["illegalPoly"];
-		n.outsideSignalPath = item["outsideSignalPath"];
+		n.outsideSignalPath = (Node::Support)(int)item["outsideSignalPath"];
+		n.processesAudio = (Node::Support)(int)item["processesAudio"];
+		n.processesEvents = (Node::Support)(int)item["processesEvents"];
 		n.snexChannels = item["snexChannels"];
 		n.snexInclude = item["snexInclude"].toString();
 		if (auto slots = item["externalSlots"].getArray())

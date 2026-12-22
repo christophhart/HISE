@@ -114,6 +114,7 @@
 #include "node_docs/Helpers.cpp"
 #include "node_docs/metadata/Fx.cpp"
 #include "node_docs/metadata/Control.cpp"
+#include "node_docs/metadata/Envelope.cpp"
 #include "node_docs/CatalogueJSON.cpp"
 #endif
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR

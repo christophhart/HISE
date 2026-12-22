@@ -33,9 +33,7 @@ struct NetworkHelpers
 
 	static bool isNodeProperty(const String& path, const String& key)
 	{
-		return key == "IsVertical" || (path == "container.soft_bypass" && key == "SmoothingTime")
-		    || (path == "control.xfader" && (key == "Mode" || key == "NumParameters"))
-		    || (path == "control.cable_expr" && (key == "Code" || key == "Debug"));
+		return key == "IsVertical" || (path == "container.soft_bypass" && key == "SmoothingTime");
 	}
 
 	static String spelling(const String& id) { return id.removeCharacters(" \t\r\n"); }

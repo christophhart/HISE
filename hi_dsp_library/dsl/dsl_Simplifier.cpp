@@ -79,7 +79,7 @@ private:
 					if (next == nodes.size() || nodes[next].id != stage.path) continue;
 					const auto& node = nodes[next++];
 					const auto* record = catalogue.find(node.path);
-					if (!record || !record->outsideSignalPath || !node.children.empty() || stage.parameter != "Value")
+					if (!record || !record->canAutoPlace() || !node.children.empty() || stage.parameter != "Value")
 						return false;
 					stage.reference = false;
 					stage.properties = node.properties;
@@ -132,6 +132,21 @@ private:
 			if (prop.fields.empty()) prop.value = row.value;
 			else prop.fields.push_back({ "Value", row.value });
 		}
+		if (parameter.hasIndexedChoices())
+		{
+			auto preferLabel = [&](GraphAST::Property& field)
+			{
+				if (field.value.isVoid()) return;
+				const double value = field.value;
+				if (!(value >= 0 && value < parameter.names.size()) || value != (int)value) return;
+				auto symbol = metadata::Choices::symbol(parameter.names, (int)value);
+				if (symbol.isEmpty()) return;
+				field.kind = GraphAST::Property::Symbol;
+				field.value = symbol;
+			};
+			preferLabel(prop);
+			for (auto& f : prop.fields) if (f.key == "Value" || f.key == "DefaultValue") preferLabel(f);
+		}
 		if (!prop.fields.empty() || !prop.value.isVoid()) node.properties.push_back(std::move(prop));
 	}
 
@@ -153,12 +168,22 @@ private:
 		auto redundant = [&](const GraphAST::Property& p)
 		{
 			if (p.key == "Name") return node.id == p.value.toString();
-			if (node.path == "control.xfader" && p.key == "NumParameters")
+			if (record && record->outputCountProperty.isNotEmpty() && p.key == record->outputCountProperty)
 				return !node.outputs.empty() && (int)p.value == (int)node.outputs.size();
 			return false;
 		};
 		auto& list = node.properties;
 		list.erase(std::remove_if(list.begin(), list.end(), redundant), list.end());
+		if (record)
+			for (auto& p : list)
+				if (auto property = record->findProperty(p.key))
+				{
+					const auto& choices = property->choices;
+					auto symbol = metadata::Choices::symbol(choices, choices.indexOf(p.value.toString()));
+					if (symbol.isEmpty()) continue;
+					p.kind = GraphAST::Property::Symbol;
+					p.value = symbol;
+				}
 		for (const auto& row : node.parameters)
 		{
 			if (auto p = record ? record->findParameter(row.name) : nullptr) simplifyTarget(node, row, *p);

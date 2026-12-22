@@ -397,7 +397,7 @@ private:
 	bool canInline(const Expression& node) const
 	{
 		const auto* n = catalogue.find(node.path);
-		return n && n->outsideSignalPath;
+		return n && n->canAutoPlace();
 	}
 
 	void expand(Outputs& outputs, Nodes& offline)

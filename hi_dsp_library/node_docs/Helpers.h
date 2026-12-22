@@ -85,7 +85,7 @@ struct Callback
 
 struct Documentation
 {
-	enum Kind { ParameterHelp, PropertyHelp, CallbackHelp };
+	enum Kind { ParameterHelp, PropertyHelp, CallbackHelp, OutputHelp };
 	struct Member
 	{
 		Kind kind;
@@ -130,7 +130,21 @@ struct Node
 	StringArray outputNames; // Ordered switch slots, independent of input parameter IDs.
 	bool needsModulationWrapper = false;
 	bool illegalPoly = false;
-	bool outsideSignalPath = false;
+	enum class Support { Unknown, No, Yes };
+	Support controlNode = Support::Unknown, polyphonic = Support::Unknown;
+	Support outsideSignalPath = Support::Unknown, processesAudio = Support::Unknown, processesEvents = Support::Unknown;
+
+	bool canAutoPlace() const
+	{
+		return controlNode == Support::Yes && outsideSignalPath == Support::Yes
+		    && processesAudio == Support::No && processesEvents == Support::No;
+	}
+
+	bool hasCallback(Callback::Id id) const
+	{
+		for (auto c : callbacks) if (c.id == id) return true;
+		return false;
+	}
 	// Local capacities by plural ExternalData name, not public network slot counts.
 	std::map<String, int> externalSlots;
 	enum Channels { Unknown = 0, Mono = 1, Stereo = 2, Dynamic = 4 };
@@ -174,6 +188,7 @@ struct Catalogue
 	/** Register only this family for consumers that do not need the entire graph catalogue. */
 	Result addFx();
 	Result addControl();
+	Result addEnvelope();
 	Result add(Node node);
 	const Node* find(const String& path) const;
 	const auto& entries() const { return nodes; }

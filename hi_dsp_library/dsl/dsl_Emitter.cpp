@@ -90,7 +90,7 @@ private:
 		}
 		if (p.key == "NodeColour")
 			value = "0x" + String::toHexString((int)p.value).toUpperCase().paddedLeft('0', 8);
-		else if (p.kind == GraphAST::Property::Symbol || (p.key == "Mode" && p.value.toString() == "Linear"))
+		else if (p.kind == GraphAST::Property::Symbol)
 			value = p.value.toString();
 		else value = JSON::toString(p.value, true, 17);
 		return p.key + ":" + value;

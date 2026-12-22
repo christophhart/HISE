@@ -47,6 +47,18 @@ struct Builder
 		help.members.push_back({ Help::ParameterHelp, id, text });
 		return *this;
 	}
+	Builder& property(const String& id, const String& text)
+	{
+		help.members.push_back({ Help::PropertyHelp, id, text });
+		return *this;
+	}
+	Builder& warning(const String& text) { help.warning = text; return *this; }
+	Builder& related(const StringArray& paths) { help.related = paths; return *this; }
+	Builder& output(const String& id, const String& text)
+	{
+		help.members.push_back({ Help::OutputHelp, id, text });
+		return *this;
+	}
 	Builder& callback(const String& id, const String& text)
 	{
 		help.members.push_back({ Help::CallbackHelp, id, text });
@@ -68,17 +80,6 @@ private:
 void describe(metadata::Node& node)
 {
 	auto& help = node.documentation;
-	if (node.factoryPath == "control.xfader")
-	{
-		help.summary = "Distributes fade coefficients across multiple outputs based on a single crossfade position "
-		               "and a selectable fade curve.";
-		help.traits = "Control node | Monophonic";
-		help.members = { { Help::ParameterHelp, "Value", "Crossfade position." },
-		                 { Help::PropertyHelp, "NumParameters", "Number of output slots, default 2." },
-		                 { Help::PropertyHelp, "Mode", "Fade curve" } };
-		help.warning = "Harmonics mode can produce values above 1.0 for higher output indices.";
-		help.related = StringArray{ "control.blend", "control.branch_cable" };
-	}
 	if (node.factoryPath == "jdsp.jlinkwitzriley") help.summary = "Linkwitz-Riley crossover filter.";
 }
 
@@ -103,8 +104,13 @@ String markdown(const metadata::Node& node, const String& member)
 	auto property = [&](const String& key)
 	{
 		auto text = help.get(Help::PropertyHelp, key);
-		const auto values = node.propertyValues(key);
-		if (!values.isEmpty()) text << ": " << values.joinIntoString(", ") << ".";
+		if (auto p = node.findProperty(key))
+		{
+			if (!p->choices.isEmpty()) text << ": " << p->choices.joinIntoString(", ") << ".";
+			if (p->kind == metadata::Node::Property::Integer)
+				text << " Range: `" << p->minimum << " .. " << p->maximum << "`.";
+			if (!p->defaultValue.isVoid()) text << " Default: `" << p->defaultValue.toString() << "`.";
+		}
 		return text;
 	};
 	String text = "### " + node.factoryPath;
@@ -122,15 +128,26 @@ String markdown(const metadata::Node& node, const String& member)
 	}
 	if (help.summary.isNotEmpty()) text << "\n\n" << help.summary;
 	StringArray traits;
-	if (node.illegalPoly) traits.add("Monophonic");
+	if (node.controlNode == metadata::Node::Support::Yes) traits.add("Control node");
+	if (node.illegalPoly || node.polyphonic == metadata::Node::Support::No) traits.add("Monophonic");
 	if (help.traits.isNotEmpty()) traits.add(help.traits);
-	if (node.outsideSignalPath) traits.add("Outside signal path");
+	if (node.polyphonic == metadata::Node::Support::Yes) traits.add("Polyphonic");
+	if (node.outsideSignalPath == metadata::Node::Support::Yes) traits.add("Outside signal path");
+	if (node.processesAudio == metadata::Node::Support::Yes) traits.add("Processes audio");
+	if (node.processesEvents == metadata::Node::Support::Yes) traits.add("Handles HISE events");
 	if (!traits.isEmpty()) text << "\n\n" << traits.joinIntoString(" | ");
 	if (!node.parameters.empty())
 	{
 		text << "\n\n**Parameters**\n\n| Name | Range | Default |\n| --- | --- | --- |";
 		for (const auto& p : node.parameters)
 			text << "\n| " << p.info.getId() << " | " << rangeText(p) << " | " << p.info.defaultValue << " |";
+	}
+	if (!node.outputNames.isEmpty()) text << "\n\n**Modulation outputs**\n";
+	for (const auto& name : node.outputNames)
+	{
+		text << "\n- `" << name << "`";
+		auto detail = help.get(Help::OutputHelp, name);
+		if (detail.isNotEmpty()) text << " - " << detail;
 	}
 	const auto properties = node.propertyIds();
 	if (!properties.isEmpty()) text << "\n\n**Properties**\n";
@@ -147,3 +164,5 @@ String markdown(const metadata::Node& node, const String& member)
 }
 
 #include "docs/Fx.cpp"
+#include "docs/Control.cpp"
+#include "docs/Envelope.cpp"
