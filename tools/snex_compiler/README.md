@@ -47,6 +47,9 @@ Substitute one of these files in `graph_tests/` in the command above to inspect 
 - `ParameterRecords.snex`: inherited target ranges, scalar overrides, matched fan-out and descending ranges.
 
 - `TemplateComposition.snex`: nested `Twice<Twice<T>>`, scoped dry/wet instances and a caller-supplied cable.
+- `Oversampling.snex`: fixed and dynamic wrappers, physical factors, filter selection and matched exponent labels.
+- `EnvelopeEndpoints.snex`: Gate input and output on one envelope, with CV and Gate wired in reverse order.
+- `ChoiceBindings.snex`: compact mode aliases, numeric choice labels and a disconnected switch slot.
 - `ComponentEndpoints.snex`: `empty`, `?`, named Gate output, whitespace-free IDs and a cable-only template.
 - `templates/`: one self-contained graph for each of the 15 builtin `TemplateNodeFactory` registrations.
 

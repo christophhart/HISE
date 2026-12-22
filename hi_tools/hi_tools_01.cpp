@@ -53,6 +53,11 @@
 #include "../hi_dsp_library/hi_dsp_library.h"
 #include "hi_tools.h"
 
+// Standalone graph tools also need the native option-list converter for matched parameters.
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && JUCE_MODULE_AVAILABLE_hi_zstd && !HI_ZSTD_INCLUDED
+#include <hi_zstd/hi_zstd.h>
+#endif
+
 #if !HISE_NO_GUI_TOOLS
 #include "hi_binary_data/hi_binary_data.cpp"
 #endif

@@ -29,7 +29,8 @@ String graphKeyword(const String& name)
 		{ "fix_block", "Processes the enclosed nodes with a fixed block size. `fix_block<32>:(A -> B)`" },
 		{ "modchain", "Groups processors into a modulation chain. `modchain:(core.ramp -> core.peak)`" },
 		{ "offline", "Holds control nodes outside the audio processing path. `offline:control.xfader`" },
-		{ "oversample", "Runs the enclosed processors at a higher sample rate. `oversample<4>:math.tanh`" },
+		{ "oversample", "Runs the enclosed processors at a higher sample rate. `oversample<4>:math.tanh`"
+			"\n\nConnecting `@os.Factor` selects dynamic oversampling. Use `Dynamic:true` to keep it unconnected." },
 		{ "soft_bypass", "Smoothly switches between processed and unprocessed audio. `soft_bypass:math.tanh`" }
 	};
 	if (auto it = help.find(name); it != help.end()) return "### `" + name + "`\n\n" + it->second;
@@ -117,6 +118,11 @@ String markdown(const metadata::Node& node, const String& member)
 	if (member.isNotEmpty())
 	{
 		text << "." << member << "\n\n";
+		if (node.oversampling.enabled() && member == "Dynamic")
+			return text + "Keep dynamic oversampling without a cable. A connection to Factor implies `Dynamic:true`.";
+		if (node.oversampling.enabled() && member == "Factor")
+			return text + "Physical multiplier (2, 4, 8 or 16; default 2). Dynamic mode also accepts 1. "
+				"Matched controls use exponents 0 .. 4: " + node.findParameter(member)->names.joinIntoString(", ");
 		if (auto p = node.findParameter(member))
 		{
 			auto description = help.get(Help::ParameterHelp, member);

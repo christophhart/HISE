@@ -1,8 +1,8 @@
 # SNEX and scriptnode roadmap
 
-Status: M0, structural pilot, M1 CLI/preprocessor and B4 authoring prototype in place. All 15 builtin
-recipes have structural fixtures. Next: consolidate metadata in C; executable generation remains D/E. Track cross-project handovers here and implementation
-tasks in the linked plans. Paths are relative to this document.
+Status: M0, A, M1, B and C1-C4 implemented. All 15 builtin recipes have structural fixtures. Next: C5
+catalogue consolidation. Executable graph generation remains D/E. Track cross-project handovers here and
+implementation tasks in the linked plans. Paths are relative to this document.
 
 ## Main goal
 
@@ -72,9 +72,11 @@ F. Evaluate DSL as generator target
   recovery of the original file. This does not block C-F or require
   working SNEX bindings for XML-only nodes.
 - [ ] **C - Metadata consolidation.** [Metadata plan, remaining phases](SCRIPTNODE_METADATA_PLAN.md).
-  Incorporate prototype feedback, stabilize the schema and prove `fx.reverb` autocomplete before bulk
-  coverage. Registration, website and legacy reader migration can continue alongside D. Their own release
-  gates still apply; completing all catalogue work is not a prerequisite for the first network export.
+  C1 complete: `fx.reverb` from paired definitions through v2 JSON, graph and native SNEX tooling and API export.
+  C2 complete: `control.xfader` properties, choices and outputs. C3 complete: `envelope.ahdsr` named endpoints and capabilities.
+  C4 complete: reversible oversampling. C5: consolidate the other records and migrate reviewed website help.
+  Prove C1 before bulk coverage. Catalogue expansion can continue alongside D. The existing C++ exporter
+  remains a reference, not a migration target or release gate.
 - [ ] **D - SNEX language and library hardening.** [Network plan, phases 1-3](SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md).
   Respect the [portable MIR artifact retirement prerequisite](SNOB_PROJECT_NODE_INTEGRATION_PLAN.md).
   Start [offline interpreter probes](SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md#d---offline-interpreter-probes)

@@ -121,6 +121,18 @@ struct Node
 		String cppTypeFor(const String& name) const;
 		String nameForCppType(const String& type) const;
 	};
+	struct Oversampling
+	{
+		String dynamicFactory, xmlParameter;
+		StringArray fixedFactories; // Index = native exponent - 1. Unity is dynamic only.
+		bool enabled() const { return dynamicFactory.isNotEmpty(); }
+		int exponent(int64 factor) const
+		{
+			for (int i = 0; i <= fixedFactories.size() && i < 31; ++i)
+				if (factor == (1 << i)) return i;
+			return -1;
+		}
+	} oversampling;
 	String outputCountProperty;
 	bool hasSwitchOutputs() const { return outputCountProperty.isNotEmpty() || !outputNames.isEmpty(); }
 	std::vector<Property> properties;

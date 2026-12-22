@@ -1,0 +1,11 @@
+#graph
+using Fade = control.xfader[Mode:"Cosine Half"];
+network ChoiceBindings
+{
+    Graph:Fade[@mix] => (@low | _ | @high) ->
+        (jdsp.jlinkwitzriley[Type:LP] -> math.mul[@low]
+         + jdsp.jlinkwitzriley[Type:1] -> math.mul[@high]) ->
+        jdsp.jlinkwitzriley[Type[DefaultValue:HP, Value:AP]];
+    Parameters:{ Mix => @mix; };
+};
+#endgraph

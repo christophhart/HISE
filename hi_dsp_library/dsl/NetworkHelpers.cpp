@@ -38,6 +38,16 @@ struct NetworkHelpers
 
 	static String spelling(const String& id) { return id.removeCharacters(" \t\r\n"); }
 
+	static String optionConverter(const StringArray& labels)
+	{
+#if JUCE_MODULE_AVAILABLE_hi_zstd || HI_ZSTD_INCLUDED
+		return hise::ValueToTextConverter::createForOptions(labels).toString();
+#else
+		ignoreUnused(labels);
+		return {};
+#endif
+	}
+
 	static bool serial(const String& path)
 	{
 		return path == "container.chain" || path == "container.modchain" || path == "container.soft_bypass"
@@ -61,13 +71,7 @@ struct NetworkHelpers
 					return "container.frame" + p->value.toString() + "_block";
 			return {};
 		}
-		if (node.path != "wrap.oversample") return node.path;
-		const auto* p = GraphAST::find(node.properties, "Factor");
-		if (p == nullptr) return "container.oversample2x";
-		if (p->value.isInt() || p->value.isInt64())
-			for (int factor : { 2, 4, 8, 16 })
-				if ((int64)p->value == factor) return "container.oversample" + String(factor) + "x";
-		return {};
+		return node.xmlFactory.isEmpty() ? node.path : node.xmlFactory;
 	}
 
 	static bool readFactory(GraphAST::Expression& node, const String& path)
@@ -87,13 +91,6 @@ struct NetworkHelpers
 		{
 			node.path = "wrap.frame";
 			node.properties.push_back({ "Channels", path == "container.frame1_block" ? 1 : 2 });
-			return true;
-		}
-		for (int factor : { 2, 4, 8, 16 })
-		{
-			if (path != "container.oversample" + String(factor) + "x") continue;
-			node.path = "wrap.oversample";
-			node.properties.push_back({ "Factor", factor });
 			return true;
 		}
 		return false;

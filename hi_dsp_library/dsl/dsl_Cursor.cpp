@@ -90,7 +90,12 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 			if (offset == index) break;
 			if (c == '{') ++result.braceDepth;
 			if (c == '}' && result.braceDepth > 0) --result.braceDepth;
-			if (c == '[') brackets.push_back(previous == "." ? third + "." + last : String());
+			if (c == '[')
+			{
+				String owner = previous == "." ? third + "." + last : String();
+				if (last == "oversample") owner = "wrap.oversample";
+				brackets.push_back(owner);
+			}
 			if (c == ']' && !brackets.empty()) brackets.pop_back();
 			advance();
 		}

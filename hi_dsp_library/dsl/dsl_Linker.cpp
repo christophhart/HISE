@@ -32,6 +32,7 @@ struct Linker
 		// Resolve child interfaces before matching a parent's public controls against them.
 		bindChildren(ast.graph, ast);
 		bindRows(ast.rows, ast, ast.graph);
+		specialize(ast.graph);
 	}
 
 	void bindChildren(Node& node, const GraphAST& ast)
@@ -79,6 +80,23 @@ private:
 		return found.isEmpty() ? key : found;
 	}
 
+	// Select the physical factory only after every cable, including outer-scope automation, is bound.
+	void specialize(Node& node) const
+	{
+		for (auto& child : node.children) specialize(child);
+		const auto* record = catalogue.find(node.path);
+		if (!record || !record->oversampling.enabled()) return;
+		const auto& os = record->oversampling;
+		const auto* flag = GraphAST::find(node.properties, "Dynamic");
+		const auto* factor = node.parameter("Factor");
+		const bool automated = node.automated.contains("Factor");
+		if (flag && !flag->value.isBool()) fail(flag->offset, "Dynamic expects a boolean");
+		if (flag && !(bool)flag->value && automated) fail(flag->offset, "Automated Factor requires dynamic oversampling");
+		if (automated || (flag && (bool)flag->value)) node.xmlFactory = os.dynamicFactory;
+		else if (factor->value == 0) fail(factor->offset, "Factor 1 requires dynamic oversampling");
+		else node.xmlFactory = os.fixedFactories[(int)factor->value - 1];
+	}
+
 	void resolveParameters(Node& node) const
 	{
 		const auto* record = catalogue.find(node.path);
@@ -87,6 +105,14 @@ private:
 			p.key = parameterId(record, p.key, p.offset);
 			if (record)
 			{
+				if (record->oversampling.enabled() && p.key == "Factor")
+				{
+					const auto& v = p.value;
+					int exponent = v.isInt() || v.isInt64() ? record->oversampling.exponent((int64)v) : -1;
+					if (exponent < 0) fail(p.offset, "Expected oversampling Factor 2, 4, 8 or 16 (1 if dynamic)");
+					p.value = exponent;
+					continue;
+				}
 				if (auto property = record->findProperty(p.key))
 					if (auto r = property->resolve(p.value); r.failed()) fail(p.offset, r.getErrorMessage());
 				if (auto parameter = record->findParameter(p.key); parameter && parameter->hasIndexedChoices())
@@ -111,6 +137,8 @@ private:
 			const auto& info = parameter.info;
 			auto& row = node.parameters.emplace_back();
 			row.name = info.getId();
+			if (record->oversampling.enabled() && row.name == "Factor")
+				row.displayLabels = parameter.names;
 			row.range = info.toRange();
 			row.unscaled = parameter.unscaled;
 			row.defaultValue = row.value = info.defaultValue;
@@ -285,10 +313,13 @@ private:
 				{
 					row.range = target.range;
 					row.defaultValue = target.defaultValue;
+					row.displayLabels = target.displayLabels;
 					first = false;
 				}
 				else if (!RangeHelpers::equalsWithError(row.range, target.range, 0.001))
 					fail(stage.offset, "Incompatible target ranges");
+				else if (row.displayLabels != target.displayLabels)
+					fail(stage.offset, "Incompatible target display labels");
 				else if (!defaults && row.defaultValue != target.defaultValue)
 					fail(stage.offset, "Specify DefaultValue for different target defaults");
 			}
@@ -305,6 +336,7 @@ private:
 			if (p.key == "DefaultValue" || p.key == "Value") continue;
 			if (p.key == "Unit")
 			{
+				if (!row.displayLabels.isEmpty()) fail(p.offset, "Cannot override matched display labels");
 				row.unit = p.value.toString();
 				if (NetworkHelpers::converter(row.unit).isEmpty()) fail(p.offset, "Unknown unit: " + row.unit);
 				continue;

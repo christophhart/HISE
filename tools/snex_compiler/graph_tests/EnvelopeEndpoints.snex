@@ -1,0 +1,12 @@
+#graph
+network EnvelopeEndpoints
+{
+    Graph:envelope.ahdsr[@env] -> math.mul[@level] -> envelope.voice_manager[@life];
+    Parameters:{ Trigger <=> @env.Gate; };
+    Connections:
+    {
+        @env.Gate => @life.KillVoice;
+        @env.CV => @level;
+    };
+};
+#endgraph

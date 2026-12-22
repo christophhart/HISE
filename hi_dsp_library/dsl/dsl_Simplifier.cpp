@@ -58,6 +58,8 @@ private:
 			if (it == instances.end()) return;
 			const auto* target = it->second->parameter(stage.parameter);
 			if (!target || target->unscaled || !(target->range == row.range)) return;
+			if (stage.parameter == "Factor" && it->second->xmlFactory.isNotEmpty() && row.displayLabels.isEmpty())
+				return;
 		}
 		row.matchRange = true;
 	}
@@ -186,7 +188,15 @@ private:
 				}
 		for (const auto& row : node.parameters)
 		{
-			if (auto p = record ? record->findParameter(row.name) : nullptr) simplifyTarget(node, row, *p);
+			if (record && record->oversampling.enabled() && row.name == "Factor")
+			{
+				const bool automated = node.automated.contains(row.name);
+				if (row.value < 0 || row.value > record->oversampling.fixedFactories.size() || row.value != (int)row.value)
+					errors.push_back({ 0, "Invalid oversampling exponent" });
+				else if (row.hasValue) list.push_back({ "Factor", 1 << (int)row.value });
+				if (!automated) list.push_back({ "Dynamic", true });
+			}
+			else if (auto p = record ? record->findParameter(row.name) : nullptr) simplifyTarget(node, row, *p);
 			else errors.push_back({ 0, "Unknown parameter " + node.path + "." + row.name });
 		}
 		for (auto& child : node.children) simplifyNode(child, false);

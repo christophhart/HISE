@@ -11,6 +11,7 @@ struct NetworkWriter : public PassBase
 	{
 		ValueTree network(PropertyIds::Network);
 		network.setProperty(PropertyIds::ID, ast.id, nullptr);
+		indexBindings(ast.graph);
 		auto root = createNode(ast.graph);
 		for (const auto& p : ast.properties)
 		{
@@ -35,7 +36,13 @@ private:
 			RangeHelpers::storeDoubleRange(parameter, row.range, nullptr);
 			parameter.setProperty(PropertyIds::DefaultValue, row.defaultValue, nullptr);
 			parameter.setProperty(PropertyIds::Value, row.value, nullptr);
-			if (row.unit.isNotEmpty())
+			if (!row.displayLabels.isEmpty())
+			{
+				auto converter = NetworkHelpers::optionConverter(row.displayLabels);
+				if (converter.isEmpty()) errors.push_back({ row.offset, "Matched display labels require hi_zstd" });
+				else parameter.setProperty(PropertyIds::TextToValueConverter, converter, nullptr);
+			}
+			else if (row.unit.isNotEmpty())
 				parameter.setProperty(PropertyIds::TextToValueConverter, NetworkHelpers::converter(row.unit), nullptr);
 			ValueTree cables(PropertyIds::Connections);
 			if (!row.outputs.empty()) writeTargets(cables, row.outputs.front());
@@ -45,13 +52,24 @@ private:
 		}
 	}
 
-	static void writeTargets(ValueTree& tree, const std::vector<GraphAST::Stage>& slot)
+	std::map<String, String> factorIds;
+
+	void indexBindings(const GraphAST::Expression& node)
+	{
+		if (auto n = catalogue.find(node.path); n && n->oversampling.enabled())
+			factorIds[node.id] = n->oversampling.xmlParameter;
+		for (const auto& child : node.children) indexBindings(child);
+	}
+
+	void writeTargets(ValueTree& tree, const std::vector<GraphAST::Stage>& slot)
 	{
 		for (const auto& stage : slot)
 		{
 			ValueTree connection(PropertyIds::Connection);
 			connection.setProperty(PropertyIds::NodeId, stage.path, nullptr);
-			connection.setProperty(PropertyIds::ParameterId, stage.parameter, nullptr);
+			auto it = factorIds.find(stage.path);
+			const bool factor = it != factorIds.end() && stage.parameter == "Factor";
+			connection.setProperty(PropertyIds::ParameterId, factor ? it->second : stage.parameter, nullptr);
 			tree.addChild(connection, -1, nullptr);
 		}
 	}
@@ -96,18 +114,13 @@ private:
 			errors.push_back({ e.offset, "Expected fixed BlockSize 8, 16, 32, 64, 128 or 256" });
 		else if (factory.isEmpty() && e.path == "wrap.frame")
 			errors.push_back({ e.offset, "Expected frame<1> or frame<2>" });
-		else if (factory.isEmpty())
-		{
-			const auto* factor = GraphAST::find(e.properties, "Factor");
-			errors.push_back({ factor ? factor->offset : e.offset, "Expected oversampling Factor 2, 4, 8 or 16" });
-		}
 		node.setProperty(PropertyIds::ID, e.id, nullptr);
 		node.setProperty(PropertyIds::Name, e.id, nullptr);
 		node.setProperty(PropertyIds::FactoryPath, factory, nullptr);
 		const auto* record = catalogue.find(e.path);
 		for (const auto& p : e.properties)
 		{
-			if (p.key == "Factor" && e.path == "wrap.oversample") continue;
+			if (p.key == "Dynamic" && record && record->oversampling.enabled()) continue;
 			if (p.key == "Channels" && e.path == "wrap.frame") continue;
 			if (p.key == "BlockSize" && e.path == "wrap.fix_block") continue;
 			if (record && record->findParameter(p.key)) continue;
@@ -160,7 +173,10 @@ private:
 				const auto& info = parameter.info;
 				const auto& resolved = *e.parameter(info.getId());
 				ValueTree item(PropertyIds::Parameter);
-				item.setProperty(PropertyIds::ID, info.getId(), nullptr);
+				const auto& os = record->oversampling;
+				const bool factor = os.enabled() && info.getId() == "Factor";
+				if (factor && factory != os.dynamicFactory) continue;
+				item.setProperty(PropertyIds::ID, factor ? os.xmlParameter : info.getId(), nullptr);
 				item.setProperty(PropertyIds::DefaultValue, resolved.defaultValue, nullptr);
 				if (e.automated.contains(info.getId())) item.setProperty(PropertyIds::Automated, true, nullptr);
 				if (resolved.hasValue || !e.automated.contains(info.getId()))

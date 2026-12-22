@@ -8,6 +8,17 @@ struct NetworkReader : public PassBase
 	using Row = GraphAST::Row;
 	using Stage = GraphAST::Stage;
 
+	explicit NetworkReader(const metadata::Catalogue& catalogue)
+	{
+		for (const auto& entry : catalogue.entries())
+		{
+			const auto& n = entry.second;
+			if (!n.oversampling.enabled()) continue;
+			factories[n.oversampling.dynamicFactory] = &n;
+			for (const auto& path : n.oversampling.fixedFactories) factories[path] = &n;
+		}
+	}
+
 	GraphAST read(const ValueTree& network)
 	{
 		GraphAST ast;
@@ -17,7 +28,10 @@ struct NetworkReader : public PassBase
 		if (root[PropertyIds::FactoryPath].toString() != "container.chain" || root[PropertyIds::ID].toString() != ast.id)
 			errors.push_back({ 0, "Expected a matching network root chain" });
 		else
+		{
+			indexBindings(root);
 			ast.graph = readNode(root, ast, true);
+		}
 		processed = true;
 		return ast;
 	}
@@ -33,7 +47,28 @@ private:
 		}
 	}
 
-	static std::vector<Stage> targets(const ValueTree& tree)
+	std::map<String, const metadata::Node*> factories;
+	std::map<String, String> factorIds;
+	std::map<String, StringArray> optionConverters;
+
+	void indexBindings(const ValueTree& tree)
+	{
+		auto it = factories.find(tree[PropertyIds::FactoryPath].toString());
+		if (it != factories.end())
+		{
+			const auto& os = it->second->oversampling;
+			factorIds[tree[PropertyIds::ID].toString()] = os.xmlParameter;
+			if (it->first == os.dynamicFactory)
+			{
+				const auto& labels = it->second->findParameter("Factor")->names;
+				auto key = NetworkHelpers::optionConverter(labels);
+				if (key.isNotEmpty()) optionConverters[key] = labels;
+			}
+		}
+		for (auto child : tree.getChildWithName(PropertyIds::Nodes)) indexBindings(child);
+	}
+
+	std::vector<Stage> targets(const ValueTree& tree)
 	{
 		std::vector<Stage> slot;
 		for (auto c : tree)
@@ -41,6 +76,8 @@ private:
 			auto& stage = slot.emplace_back();
 			stage.path = c[PropertyIds::NodeId].toString();
 			stage.parameter = c[PropertyIds::ParameterId].toString();
+			auto it = factorIds.find(stage.path);
+			if (it != factorIds.end() && stage.parameter == it->second) stage.parameter = "Factor";
 		}
 		return slot;
 	}
@@ -80,7 +117,15 @@ private:
 		node.id = tree[PropertyIds::ID].toString();
 		node.explicitId = true;
 		const auto path = tree[PropertyIds::FactoryPath].toString();
-		if (!NetworkHelpers::readFactory(node, path)) errors.push_back({ 0, "Unsupported factory: " + path });
+		const auto binding = factories.find(path);
+		if (binding != factories.end())
+		{
+			node.path = binding->second->factoryPath;
+			node.xmlFactory = path;
+			const auto index = binding->second->oversampling.fixedFactories.indexOf(path);
+			if (index >= 0) node.properties.push_back({ "Factor", 1 << (index + 1) });
+		}
+		else if (!NetworkHelpers::readFactory(node, path)) errors.push_back({ 0, "Unsupported factory: " + path });
 		readAttributes(tree, node.properties);
 		for (auto p : tree.getChildWithName(PropertyIds::Properties))
 		{
@@ -104,13 +149,17 @@ private:
 			auto& rows = root ? ast.rows : owned ? node.rows : node.parameters;
 			auto& row = rows.emplace_back();
 			row.name = p[PropertyIds::ID].toString();
+			if (!owned && binding != factories.end() && row.name == binding->second->oversampling.xmlParameter)
+				row.name = "Factor";
 			row.range = RangeHelpers::getDoubleRange(p);
 			// The runtime reader clamps intervals to 1. Preserve the editable XML value here.
 			row.range.rng.interval = p.getProperty(PropertyIds::StepSize, row.range.rng.interval);
 			row.range.checkIfIdentity();
 			const auto converter = p[PropertyIds::TextToValueConverter].toString();
 			row.unit = NetworkHelpers::converter(converter, true);
-			if (root && converter.isNotEmpty() && converter != "Undefined" && row.unit.isEmpty())
+			if (auto it = optionConverters.find(converter); owned && it != optionConverters.end())
+				row.displayLabels = it->second;
+			else if (root && converter.isNotEmpty() && converter != "Undefined" && row.unit.isEmpty())
 				errors.push_back({ 0, "Unsupported converter: " + converter });
 			row.defaultValue = p.getProperty(PropertyIds::DefaultValue, row.range.rng.start);
 			row.hasValue = p.hasProperty(PropertyIds::Value);

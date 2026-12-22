@@ -347,6 +347,42 @@ class Lifecycle(unittest.TestCase):
         self.assertIn('without mixing in the dry signal', process)
         self.stop_documents()
 
+    def test_graph_choices(self):
+        self.start_documents()
+        modes = self.complete_at('#graph\ncontrol.xfader[Mode:|]')
+        self.assertEqual([i['label'] for i in modes], ['Switch', 'Linear', 'Overlap', 'Squared', 'RMS',
+                                                      'Cosine', 'CosineHalf', 'Harmonics', 'Threshold'])
+        self.assertEqual(modes[6]['textEdit']['newText'], 'CosineHalf')
+        self.assertIn('Cosine Half', modes[6]['documentation'])
+        types = self.complete_at('#graph\njdsp.jlinkwitzriley[Type:|]')
+        self.assertEqual([i['label'] for i in types], ['LP', 'HP', 'AP'])
+        self.stop_documents()
+
+    def test_oversampling_choices(self):
+        self.start_documents()
+        for field, labels in [('Factor', ['2', '4', '8', '16']), ('Dynamic', ['true']),
+                              ('FilterType', ['Polyphase', 'FIR'])]:
+            items = self.complete_at('#graph\noversample[' + field + ':|]')
+            self.assertEqual([i['label'] for i in items], labels)
+        self.stop_documents()
+
+    def test_envelope_endpoints(self):
+        self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
+        uri = 'untitled:envelope'
+        self.server.send(open_document(uri, 1, '#graph\nenvelope.ahdsr[Gate:1]\n#endgraph'))
+        node = self.navigation('hover', uri, 1, 10)['contents']['value']
+        for part in ('Polyphonic', 'Processes audio', 'Handles HISE events', 'Modulation outputs',
+                     '`CV`', '`Gate`', 'release tail'):
+            self.assertIn(part, node)
+        gate = self.navigation('hover', uri, 1, 16)['contents']['value']
+        self.assertIn('Opens or releases', gate)
+        self.assertNotIn('release tail', gate)
+        self.server.send(completion(uri, 1, 15))
+        inputs = [i['label'] for i in self.reply(10)]
+        self.assertEqual(inputs.count('Gate'), 1)
+        self.assertNotIn('CV', inputs)
+        self.stop_documents()
+
     def test_graph_documentation(self):
         self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
         uri = 'untitled:graph'

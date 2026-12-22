@@ -76,7 +76,7 @@ private:
 		{
 			const auto path = e.path.containsChar('.') ? e.path : "wrap." + e.path;
 			if (catalogue.find(path) == nullptr) errors.push_back({ e.offset, "Unknown node or reference: " + e.path });
-			else if (path.startsWith("wrap.") && path != "wrap.oversample")
+			else if (path.startsWith("wrap.") && !catalogue.find(path)->oversampling.enabled())
 				errors.push_back({ e.offset, "No network binding for " + path });
 		}
 		for (const auto& child : e.children) validateExpression(child);

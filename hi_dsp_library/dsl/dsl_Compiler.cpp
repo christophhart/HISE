@@ -39,7 +39,7 @@ Compiler::Output Compiler::compile(const Input& input, const metadata::Catalogue
 	DBG(network.createXml()->createDocument(""));
 
 	// Prototype round trip. Reconstructed DSL is not executable SNEX.
-	NetworkReader reader;
+	NetworkReader reader(catalogue);
 	auto reconstructed = reader.read(network);
 	if (failed(reader)) return output;
 

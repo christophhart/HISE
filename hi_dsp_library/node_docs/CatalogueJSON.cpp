@@ -25,6 +25,9 @@ static V makeSchema()
 	auto properties = list(n, "properties");
 	field(properties, "id", "String");
 	field(n, "outputCountProperty", "String", true);
+	field(n, "dynamicFactory", "String", true);
+	field(n, "xmlFactorParameter", "String", true);
+	field(n, "fixedFactories", "Array[String]", true);
 	for (auto id : { "controlNode", "polyphonic", "processesAudio", "processesEvents", "outsideSignalPath" })
 		field(n, id, "int");
 	for (auto id : { "kind", "minimum", "maximum" }) field(properties, id, "int", true);
@@ -178,6 +181,8 @@ var Catalogue::toJSON() const
 		records.add(object({ { "factoryPath", n.factoryPath }, { "kind", (int)n.kind },
 			{ "documentation", encode(n.documentation) }, { "properties", properties },
 			{ "outputCountProperty", n.outputCountProperty },
+			{ "dynamicFactory", n.oversampling.dynamicFactory }, { "xmlFactorParameter", n.oversampling.xmlParameter },
+			{ "fixedFactories", var(n.oversampling.fixedFactories) },
 			{ "controlNode", (int)n.controlNode }, { "polyphonic", (int)n.polyphonic },
 			{ "parameters", params }, { "callbacks", callbacks },
 			{ "configuration", config }, { "cpp", encode(n.configuration.cpp) }, { "snex", encode(n.configuration.snex) },
@@ -207,6 +212,10 @@ Result Catalogue::load(const var& data)
 			return Result::fail(n.factoryPath + ": invalid kind");
 		n.kind = (Node::Kind)(int)item["kind"];
 		n.outputCountProperty = item["outputCountProperty"].toString();
+		n.oversampling.dynamicFactory = item["dynamicFactory"].toString();
+		n.oversampling.xmlParameter = item["xmlFactorParameter"].toString();
+		if (auto paths = item["fixedFactories"].getArray())
+			for (const auto& path : *paths) n.oversampling.fixedFactories.add(path.toString());
 		for (auto id : { "controlNode", "polyphonic", "processesAudio", "processesEvents", "outsideSignalPath" })
 			if (!isPositiveAndBelow((int)item[id], (int)Node::Support::Yes + 1))
 				return Result::fail(n.factoryPath + ": invalid " + id);

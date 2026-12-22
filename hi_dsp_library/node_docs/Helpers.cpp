@@ -279,6 +279,19 @@ Result Catalogue::add(Node node)
 		return Result::fail(path + ": missing audio processing callback");
 	if (node.processesEvents == Node::Support::Yes && !node.hasCallback(Callback::HandleHiseEvent))
 		return Result::fail(path + ": missing event callback");
+	const auto& os = node.oversampling;
+	if (os.enabled() || os.xmlParameter.isNotEmpty() || !os.fixedFactories.isEmpty())
+	{
+		const auto* factor = node.findParameter("Factor");
+		if (node.kind != Node::Wrapper || !os.enabled() || os.xmlParameter.isEmpty() || !factor
+		    || !factor->hasIndexedChoices() || factor->info.defaultValue != 1 || os.fixedFactories.isEmpty()
+		    || os.fixedFactories.size() > 30 || factor->names.size() != os.fixedFactories.size() + 1)
+			return Result::fail(path + ": invalid oversampling mapping");
+		StringArray paths{ os.dynamicFactory };
+		for (const auto& factory : os.fixedFactories)
+			if (factory.isEmpty() || !paths.addIfNotAlreadyThere(factory))
+				return Result::fail(path + ": duplicate or empty oversampling factory");
+	}
 	StringArray properties, annotations;
 	for (const auto& p : node.properties)
 	{
@@ -513,7 +526,25 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		pilot.push_back(std::move(n));
 	};
 	wrapper("fix", "channelCount", true);
-	wrapper("oversample", "factor", false);
+	wrapper("oversample", "Factor", false);
+	{
+		auto& n = pilot.back();
+		n.polyphonic = Node::Support::No;
+		auto& os = n.oversampling;
+		os.dynamicFactory = "container.oversample";
+		os.xmlParameter = "Oversampling";
+		constexpr int limit = wrap::oversample_base::MaxOversamplingExponent;
+		static_assert(limit == 4, "Check registered fixed oversampling factories");
+		auto& factor = input(n, "Factor", { 0, limit, 1 }, 1);
+		factor.names.add("None");
+		for (int i = 1; i <= limit; ++i)
+		{
+			auto label = String(1 << i) + "x";
+			factor.names.add(label);
+			os.fixedFactories.add(os.dynamicFactory + label);
+		}
+		input(n, "FilterType", { 0, 1, 1 }, 0).names = StringArray{ "Polyphase", "FIR" };
+	}
 	wrapper("frame_x", {}, false);
 	Node chain;
 	chain.factoryPath = "container.chain";

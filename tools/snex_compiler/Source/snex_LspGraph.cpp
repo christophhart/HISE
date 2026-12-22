@@ -77,6 +77,7 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 				const auto id = p.info.getId();
 				add(id.removeCharacters(" \t\r\n"), Kind::Field, scriptnode::docs::markdown(*node, id));
 			}
+			if (node->oversampling.enabled()) add("Dynamic", Kind::Property, scriptnode::docs::markdown(*node, "Dynamic"));
 			for (const auto& id : node->propertyIds()) add(id, Kind::Property, scriptnode::docs::markdown(*node, id));
 		}
 		for (auto id : { "Name", "Comment", "Folded", "NodeColour", "ShowParameters", "Bypassed" }) add(id, Kind::Property);
@@ -91,6 +92,16 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 	}
 	else if (auto node = catalogue.find(cursor.owner))
 	{
+		if (node->oversampling.enabled() && (cursor.key == "Factor" || cursor.key == "Dynamic"))
+		{
+			auto help = scriptnode::docs::markdown(*node, cursor.key);
+			if (cursor.key == "Factor")
+				for (int i = 1; i <= node->oversampling.fixedFactories.size(); ++i)
+					add(juce::String(1 << i), Kind::Value, help);
+			else
+				add("true", Kind::Value, help);
+			return matches;
+		}
 		auto names = node->propertyValues(cursor.key);
 		for (const auto& p : node->parameters)
 			if (p.info.getId().removeCharacters(" \t\r\n") == cursor.key && p.hasIndexedChoices()) names = p.names;

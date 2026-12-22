@@ -50,6 +50,7 @@ struct GraphAST
 		Properties properties;
 		Outputs outputs;
 		String unit;
+		StringArray displayLabels;
 		bool hasValue = false, unscaled = false;
 		InvertableParameterRange range;
 		double defaultValue = 0, value = 0;
@@ -69,6 +70,7 @@ struct GraphAST
 		int scope = 0, innerScope = -1;
 		Outputs outputs;
 		StringArray automated;
+		String xmlFactory;
 		std::vector<Row> parameters, rows;
 
 		const Row* parameter(const String& name) const

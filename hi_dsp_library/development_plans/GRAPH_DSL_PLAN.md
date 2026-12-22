@@ -146,9 +146,22 @@ argument    := literal | expression | cable
 `Graph:` takes an expression. `Parameters:`, `Connections:` and `ExternalData:` take their own braced
 collections, terminated like any other property. Scalar values include signed numbers, hex integers,
 strings, booleans and symbols. Use unquoted `Mode:Linear` but quote arbitrary strings such as `Code`.
-C2 choice policy: accept `Mode:CosineHalf` and `Mode:"Cosine Half"`, retaining the exact XML string.
+C4 implemented: `oversample<4>` and `oversample[Factor:4]` use `container.oversample4x` unless
+`Dynamic:true` or a cable to `Factor` selects `container.oversample`. Only the latter has the physical
+`Oversampling` parameter (exponent 0..4, default 1). Factor 1 is dynamic only. `FilterType` automation
+alone does not require the dynamic factory. `<=>` matches the native range, default and step and stores
+the option labels using the existing hi_zstd-backed converter. `=>` retains the source range.
+
+C3 implemented: `@env.Gate` as a target selects the input; as a source it selects the second output
+of `envelope.ahdsr`. Named connections always use catalogue order, independent of declaration order.
+Control status alone does not permit offline placement. Both normalization and reverse simplification
+require `canAutoPlace()`; the envelope processes audio and events and must stay explicitly placed.
+
+C2 implemented: accept `Mode:CosineHalf` and `Mode:"Cosine Half"`, retaining the exact XML string.
 For verified numeric choices accept `Type:LP` and `Type:0`, retaining numeric XML. Emit a compact
-symbol only if unambiguous. Resolve exact names before aliases.
+symbol only if unambiguous. Resolve exact names before aliases. Indexed labels require a verified
+zero-based unit-stepped native range. Configurable switch output counts use the catalogue property
+bounds (`NumParameters:2..8` for `control.xfader`); disconnected slots count, comma fan-out does not.
 No ID shorthand `[gain]`, no named arguments in parentheses, no root assignment syntax. `@` avoids the
 preprocessor collision. `oversample<4>` and `oversample[Factor:4]` mean the same thing. Allow `<4>[@os]`,
 reject two assignments of the same slot at the same specialization level.

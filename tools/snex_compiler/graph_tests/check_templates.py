@@ -139,6 +139,41 @@ def main():
             if path in recipes:
                 recipe, = root.findall('./Nodes/Node')
                 check_factory(path.stem, recipe)
+            if path.stem == 'ChoiceBindings':
+                mix, split, ap = children(root, 'control.xfader', 'container.split', 'jdsp.jlinkwitzriley')
+                assert prop(mix, 'Mode') == 'Cosine Half' and prop(mix, 'NumParameters') == '3'
+                low, high = children(split, 'container.chain', 'container.chain')
+                for branch, mode in [(low, 0), (high, 1)]:
+                    filt, _ = children(branch, 'jdsp.jlinkwitzriley', 'math.mul')
+                    assert float(parameter(filt, 'Type').get('Value')) == mode
+                assert float(parameter(ap, 'Type').get('DefaultValue')) == 1
+                assert float(parameter(ap, 'Type').get('Value')) == 2
+                assert 'Mode:CosineHalf' in dsl and 'Type:HP' in dsl and 'Value:AP' in dsl
+                assert len(mix.findall('./SwitchTargets/SwitchTarget')) == 3
+                connections(mix.findall('./SwitchTargets/SwitchTarget/Connections')[1])
+            if path.stem == 'Oversampling':
+                fixed = 'container.oversample4x'
+                dynamic = 'container.oversample'
+                a, b, free, os, other, unity = children(root, fixed, fixed, dynamic, dynamic, dynamic, dynamic)
+                for node in (a, b):
+                    assert [p.get('ID') for p in node.findall('./Parameters/Parameter')] == ['FilterType']
+                assert float(parameter(b, 'FilterType').get('Value')) == 1
+                for node, exponent in [(free, 2), (os, 3), (unity, 0)]:
+                    assert float(parameter(node, 'Oversampling').get('Value')) == exponent
+                assert parameter(other, 'Oversampling').get('Value') is None
+                macro(root, 'Filter', 1, (b, 'FilterType'), step=1)
+                macro(root, 'Quality', 4, (os, 'Oversampling'), step=1)
+                macro(root, 'Amount', 1, (other, 'Oversampling'))
+                assert parameter(root, 'Quality').get('TextToValueConverter')
+                assert float(parameter(root, 'Quality').get('DefaultValue')) == 1
+                assert not parameter(root, 'Amount').get('TextToValueConverter')
+                assert dsl.count('Dynamic:true') == 2 and '<=> @os.Factor' in dsl and '=> @other.Factor' in dsl
+            if path.stem == 'EnvelopeEndpoints':
+                env, level, life = children(root, 'envelope.ahdsr', 'math.mul', 'envelope.voice_manager')
+                connections(parameter(root, 'Trigger').find('Connections'), (env, 'Gate'))
+                cv, gate = env.findall('./SwitchTargets/SwitchTarget/Connections')
+                connections(cv, (level, 'Value'))
+                connections(gate, (life, 'Kill Voice'))
             if path.stem == 'ComponentEndpoints':
                 offline, choice = children(root, 'container.offline', 'container.branch')
                 empty, serial, direct = children(choice, 'container.chain', 'container.chain', 'math.mul')
@@ -170,7 +205,28 @@ def main():
                 if before != after:
                     diff = difflib.unified_diff(before.splitlines(), after.splitlines())
                     raise AssertionError('\n'.join(diff)[:1500])
-    print('All builtin recipe checks and canonical round trips passed.')
+        invalid = Path(work) / 'Invalid.snex'
+        for graph, error in [
+            ('control.xfader[Mode:NotAMode]', 'Invalid Mode'),
+            ('control.xfader[NumParameters:9]', 'expects an integer from 2 to 8'),
+            ('control.xfader => (@a, @b) -> math.mul[@a] -> math.mul[@b]', 'expects an integer from 2 to 8'),
+            ('control.xfader[NumParameters:3] => (@a | _) -> math.mul[@a]', 'does not match the output group'),
+            ('jdsp.jlinkwitzriley[Type:Unknown]', 'Invalid choice for Type'),
+            ('oversample<3>:math.tanh', 'Expected oversampling Factor'),
+            ('oversample<1>:math.tanh', 'Factor 1 requires dynamic oversampling'),
+            ('oversample[Dynamic:1]:math.tanh', 'Dynamic expects a boolean'),
+            ('oversample[@os, Dynamic:false]:math.tanh; Parameters:{ X => @os.Factor; }',
+             'Automated Factor requires dynamic oversampling'),
+            ('offline:envelope.ahdsr', 'Not an offline control: envelope.ahdsr'),
+            ('envelope.ahdsr => @a -> math.mul[@a]', 'Wrong number of outputs on envelope.ahdsr'),
+            ('envelope.ahdsr[@e]; Connections:{ @e.Attack => @e.Gate; }', 'Unknown modulation output @e.Attack'),
+            ('envelope.ahdsr[@e]; Parameters:{ Mod => @e.CV; }', 'Unknown parameter @e.CV'),
+        ]:
+            invalid.write_text('#graph\nnetwork Invalid { Graph:' + graph + '; };\n#endgraph\n', encoding='ascii')
+            result = subprocess.run(['snex_compiler', 'expand', f'--input:{invalid}'],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
+            assert result.returncode and error in result.stdout, (graph, result.stdout)
+    print('All builtin recipe checks, canonical round trips and graph diagnostics passed.')
 
 
 if __name__ == '__main__':

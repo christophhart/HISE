@@ -1,11 +1,34 @@
 # Scriptnode metadata implementation plan
 
-Status: structural pilot in `hi_dsp_library/node_docs/` implemented for the parser handoff. Full extraction,
-documentation and migration remain pending. Owns milestones A and C of the [SNEX roadmap](SNEX_META_PLAN.md).
-First handover:
-a small structural catalogue for the [graph DSL prototype](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md).
-The first documentation milestone remains `fx.reverb` end to end in SNEX autocomplete.
-All paths are relative to the repository root. Proposed APIs below are illustrative C++17, not existing symbols.
+Status: A, B and C1-C4 complete. Next: C5. This plan owns A and C of the
+[SNEX roadmap](SNEX_META_PLAN.md). The sequence below supersedes the original phase order; the numbered
+phases further down retain extraction, migration and verification details. Paths are repository-relative.
+
+## Agreed C sequence
+
+- C1 (complete): `fx.reverb` from typed extraction and validated paired builders to catalogue v2, graph and native
+  SNEX hover/completion and standalone API export. Withhold Width prose pending DSP review. No DSP edits.
+  Gate bulk authoring on this end-to-end proof, including a docs-disabled build.
+- C2 (complete): `control.xfader` in `node_docs/{metadata,docs}/Control.cpp`. The shared list already
+  lives in `faders::dynamic::getFaderModes()` in hi_dsp_library. The v2 property records retain exact
+  XML choices, resolved C++ types (including `faders::switcher`), defaults and integer bounds. The
+  xfader editor offers 2..8 outputs; use this limit even though the DSP also dispatches index 8.
+  Infer the count from immediate output slots, including `_`. No standalone SNEX xfader binding implied.
+  Exact XML names win; accept unique compact aliases. Labelled numeric parameters accept verified names
+  (Type:LP or Type:0) for zero-based unit-stepped choices; retain numeric XML. See `ChoiceBindings.snex`.
+- C3 (complete): `envelope.ahdsr` in `node_docs/{metadata,docs}/Envelope.cpp`. The envelope base shares
+  ordered CV/Gate labels with runtime registration. The catalogue owns the qualified copy and never reads
+  the bare-ID registry. Gate input and output have distinct annotations. Lifecycle callbacks, audio and
+  event processing, control status, polyphony and signal-path placement survive JSON reload. Auto-placement
+  requires a confirmed outside-path control with neither audio nor event processing. Unknown is not false.
+  See `EnvelopeEndpoints.snex` for input/output disambiguation and fixed slot ordering.
+- C4 (complete): `wrap.oversample` selects fixed or dynamic XML after linking. The catalogue pairs
+  fixed factory paths with exponent indices, the dynamic factory and its `Oversampling` parameter ID.
+  Both forms retain `FilterType`. `Oversampling.snex` exercises both forms and matched display labels.
+  See the [DSL plan](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md).
+- C5: migrate remaining pilot exceptions to declarative contracts, then import reviewed per-family drafts
+  once. C++ owns shared help after review. Keep all existing C++ exporter readers unchanged throughout C.
+  Any exporter refactor is optional, separately approved and not a release gate.
 
 ## Goal and scope
 
@@ -29,7 +52,7 @@ DSP type + factory binding + reviewed annotations
         |-- hi_snex: SNEX class/method metadata, autocomplete and API export
         |-- hi_backend / hi_scripting: search, tooltips and graph diagnostics
         |-- website: structured reference fields
-        `-- cppgen: qualified property lookup alongside legacy ValueTrees
+        `-- target verification: compare against cppgen without changing it
 ```
 
 The graph DSL in `hi_dsp_library` consumes the structural records directly. It does not import SNEX docs,
@@ -45,8 +68,8 @@ DSL also includes that catalogue. `HISE_INCLUDE_SCRIPTNODE_DOCS` independently e
 `scriptnode::docs` descriptions and Markdown renderer. The backend and snex_compiler enable help; the
 playground exercises graph validation with help off. Frontend and project DLL builds default to neither.
 Keep authored prose in `node_docs/Documentation.cpp` or files included by it, behind the unity guard.
-The factory skips native description lookup when help is off. Preserve empty description fields for JSON
-compatibility. Never derive structural facts from prose. Keep `HISE_INCLUDE_SNEX_API_DOCS` independent.
+The factory skips native description lookup when help is off. Omit documentation from structural-only
+exports. Never derive structural facts from prose. Keep `HISE_INCLUDE_SNEX_API_DOCS` independent.
 Keep `HISE_INCLUDE_SCRIPTNODE_DATABASE` independent during migration. No strings, catalogue construction or
 validation on the audio thread. No static registration dependent on translation unit initialization order.
 
@@ -55,7 +78,7 @@ validation on the audio thread. No static registration dependent on translation 
 1. Add `node_docs/Helpers.h` and `Helpers.cpp` in `scriptnode::metadata`. Define `Node`, `Parameter`, `Callback`,
    `Factory` and `Catalogue` as owned values. Use ordinary C++ data while authoring. Materialize `ValidatedJSON`
    once at the boundary, not a mutable `MetadataItem::Ptr` tree copied between fluent calls.
-2. Define one shared `ValidatedJSON` schema for `{ schemaVersion, nodes }`, initially version 1. Use `factoryPath`
+2. Define one shared `ValidatedJSON` schema for `{ schemaVersion, nodes }`, version 2 only. Use `factoryPath`
    as the unique key, e.g. `fx.reverb`. Derive local ID and factory from that path. Sort records by path for
    deterministic output. Preserve ABI order in lists. Fail validation with the path, field and offending ID.
 3. Implement `Factory::node<T>()` using `T::getStaticId()` and `T::getDescription()` where available. Inspect
@@ -64,27 +87,15 @@ validation on the audio thread. No static registration dependent on translation 
    Constructors can register global properties; do not use that global state as the authority for a record.
 4. Provide a path-based entry for graph-only types and templates that cannot be constructed this way. Accept
    reviewed data from the backend snapshot for those entries. Never instantiate a live graph in the compiler.
-5. Add `node_docs/node_docs_Fx.cpp` and explicitly call its registration function from the catalogue builder.
-   Later mirror the other DSP families in separate files. Do not add a `createScheme()` method to every DSP class.
+5. Pair `node_docs/metadata/Fx.cpp` with `node_docs/docs/Fx.cpp`. Extract reliable facts from the type and
+   registration, specifying only missing facts and exceptions. Validate documentation targets and duplicates.
+   Use shared defaults for ordinary XML bindings. Do not add `createScheme()` to every DSP class.
 
-Target authoring syntax (the builder owns the returned values; callback prototypes are shared):
+Use value definitions, not an executable callback language. Keep summaries, warnings, related paths and
+member descriptions in the optional attached documentation. Derive displayed ranges and defaults from
+structural fields. Validate referenced members, but allow genuinely missing text during migration.
 
-```cpp
-void registerFx(Catalogue& catalogue)
-{
-	auto& factory = catalogue.factory("fx");
-	factory.add(factory.node<fx::reverb>()
-		.withConsumers({ Consumer::Graph, Consumer::CompiledNetwork, Consumer::Snex })
-		.withDescription("A Freeverb-style reverb with a fully wet output.")
-		.withCallback(Callback::Process, "Applies reverb in place without mixing in the dry signal.")
-		.withParameter("Damping", "High-frequency absorption in the reverb tail.",
-			"Higher values make high frequencies decay faster than low frequencies.")
-		.withParameter("Size", "Room size controlling the length of the reverb tail.")
-		.withWarning("Use a parallel dry path to control the wet mix."));
-}
-```
-
-This abbreviated example omits `Width` deliberately. `hi_dsp_library/dsp_nodes/FXNodes.cpp::reverb::setWidth`
+The `fx.reverb` documentation omits `Width` deliberately. `hi_dsp_library/dsp_nodes/FXNodes.cpp::reverb::setWidth`
 currently assigns `p.damping`. Keep the parameter in the extracted list, flag the mismatch for review and do not
 silently fix the DSP or publish an unverified claim. Missing text falls back to generic help during migration.
 
@@ -94,8 +105,8 @@ annotations and invalid callback IDs. Two builders based on the same prototype m
 ## Phase 1a - Configuration signatures and DSL handover (milestone A)
 
 Implement this alongside the subset of phase 2 needed for the pilot below. Do not wait for bulk registration,
-autocomplete, the website importer or legacy database replacement. Keep version 1 provisional through the DSL
-prototype. Review the model against real expansions before bulk authoring in milestone C.
+autocomplete, the website importer or legacy database replacement. The provisional v1 catalogue is retired at C1. Regenerate snapshots; do not retain a v1 reader.
+This does not change scriptnode XML, SNOB or preset formats.
 
 ### Shared structural records
 
@@ -131,7 +142,7 @@ prototype. Review the model against real expansions before bulk authoring in mil
   claims at the catalogue boundary. Preserve signature order across deterministic serialization and reload.
   Include standalone wrappers in the versioned schema. Test missing target bindings and distinct target forms.
 
-Example: `wrap.oversample` exposes only `factor: integer`. Its C++ binding places `factor` at index 0 and
+Example: `wrap.oversample` exposes `Factor: integer`. Its C++ binding places `Factor` at index 0 and
 injects the child at index 1 in `wrap::oversample<4, T>`. `math.mul` takes no public voice argument.
 The network generator owns voice template injection, including whether the target requires a slot at all.
 Neither the reader nor the validator reconstructs that slot. Keep polyphonic legality separate from voice
@@ -152,7 +163,7 @@ No FFT registrations, domain inference or offline scheduling are required for th
 The DSL uses scriptnode IDs directly (`CompileChannelAmount`, `Name`, `NodeColour`, parameter IDs).
 Keep logical fields like `Factor` and `Range` distinct from physical bindings. Move remaining prototype
 factory mappings into the catalogue. XML serializes the instantiated network; the emitter only writes DSL.
-`using`, `define` and `network` are the only declarations with keywords. `Graph`, `Parameters`,
+`using`, `define`, `template` and `network` are the only declarations with keywords. `Graph`, `Parameters`,
 `Connections` and `ExternalData` are contextual collection/expression keys, not catalogue node types.
 Authoring provenance is optional and separate from structural records and runtime bindings.
 
@@ -232,7 +243,7 @@ verify the `fx.reverb` autocomplete milestone before bulk migration. Continue th
 | `externalData[]` | Table, SliderPack, AudioFile, FilterCoefficients and DisplayBuffer slot counts or dynamic sizing. |
 | `outputs[]` | Modulation, cable or switch outputs; names, scaling and fixed or dynamic count. |
 | `callbacks` | Shared prototype ID plus effective implementation, lifecycle requirements and node-specific help. |
-| `codegen` | Routing, modulation wrapping, runtime target and exporter requirements listed in phase 6. |
+| `codegen` | Routing, modulation wrapping, runtime target and exporter requirements in the post-C reference. |
 | `description`, `tags`, `seeAlso`, `warnings`, `examples` | Reviewed text and links. Keep short help usable without Markdown rendering. |
 | `variantGroup`, `parameterGroups` | Optional presentation only. Never change binding order. |
 
@@ -294,16 +305,16 @@ real prepare override. Check `dynamics.envelope_follower` has no event processin
 
 ## Phase 3 - Prove SNEX autocomplete before bulk migration
 
-1. Add a projection in `hi_snex/snex_docs/` using existing `Class`, `Method` and `DocumentationContext` from
-   `Helpers.h`. Use the same definitions for catalogue and autocomplete. Attach class metadata to the registered
-   `StructType` and use `FunctionData` documentation for the actual callback and setter overloads.
-2. In `hi_snex/snex_library/snex_jit_NodeLibrary.cpp`, look up the record by qualified path. Extend `addMethod`
-   after `ScriptnodeCallbacks::getPrototype` and before member insertion. In `addParameterCallbacks`, replace
-   generic setter text when a verified match exists. Preserve fallback help and all function pointers, MIR
-   labels and channel-specific argument types. Expose only methods that the binding actually provides.
-3. Add focused catalogue and autocomplete checks using the existing SNEX documentation test patterns in
-   `hi_snex/unit_test/snex_jit_DiagnosticsParserTest.cpp` and `tools/snex_compiler/test_lsp.py`. Verify a real
-   import of `fx::reverb`, completion on `obj.process` and `obj.setDamping`, and the standalone API export.
+1. `hi_snex/snex_docs/snex_docs_NodeLibrary.cpp` projects the same C1 definitions into `Class` and
+   `Method` for OpenAPI and completion. The explicit `snexInclude` identifies the import. Native setters
+   are matched by exact ID and actual registration, not by position. The pilot covers mono/stereo reverb.
+2. `hi_snex/snex_library/snex_jit_NodeLibrary.cpp` attaches the definition with `StructType::setApiMetadata`
+   after registering callbacks and setters. This checks native overload signatures and preserves fallback
+   help, function pointers and MIR labels. Imported class tokens are per-document, never session builtins.
+3. `snex_GraphFoundationTests.cpp` exercises v2 round trips with and without help, rejection of v1 and
+   invalid annotations. `tools/snex_compiler/test_lsp.py` compares graph and native hover and all ten native
+   overloads against OpenAPI. `test_stripped.py` checks the binary without either docs layer. The playground
+   `regression/fx_reverb_process_overloads.h` exercises both process overloads without scriptnode help.
 
 **Exit:** mono and stereo `process` show the wet-only behaviour and retain distinct signatures. Damping help
 shows the correct native range and default. With docs disabled the same source compiles and executes unchanged.
@@ -348,9 +359,9 @@ Migration baselines, not hardcoded release counts:
   supply a versioned serialized record via a negotiated DLL interface. Copy bytes to host storage before unloading,
   validate on the host and fall back for older DLLs. Never pass JUCE objects or heap ownership across the boundary.
 
-## Phase 6 - Migrate codegen without losing graph data
+## Optional post-C reference - codegen parity
 
-Start in `hi_dsp_library/node_api/helpers/node_ids.h` (`CustomNodeProperties` and `NodeDatabase`) and
+Do not change the running exporter as part of this plan. Only if separately commissioned, start in `hi_dsp_library/node_api/helpers/node_ids.h` (`CustomNodeProperties` and `NodeDatabase`) and
 `hi_snex/snex_cpp_builder/snex_jit_ValueTreeBuilder.{h,cpp}`. Implement qualified lookup alongside legacy access.
 `getIdFromValueTree` currently discards the factory; do not seed canonical records from global bare-ID lookups.
 
