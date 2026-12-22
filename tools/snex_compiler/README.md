@@ -58,6 +58,8 @@ Substitute one of these files in `graph_tests/` in the command above to inspect 
 
 - `Constants.snex`: aliases, property literals, parameterized ranges and interval overrides.
 - `InlineExpressions.snex`: audio primitives, PMA scaling, normalisers and formulas.
+- `Matching.snex`: inline and named `<=>` chains inherit range, default and display unit right to left.
+  `=>` stops inheritance. `Value` is independent. A `Freq2Ms` converter exposes its Hz input, not its ms output.
 - `WetDry.snex`: inline offline controls, ordered switch outputs and modulation fan-out.
 - `Feedback.snex`: frame processing and a routing send connected to a receive.
 - `ScopedFeedback.snex`: two delay lines, cross-instance feedback, matched gain and a numeric midpoint.

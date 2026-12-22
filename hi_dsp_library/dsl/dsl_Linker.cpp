@@ -29,9 +29,10 @@ struct Linker
 		});
 		index(ast.graph);
 		for (auto& source : pending) connect(*source.first, std::move(source.second));
-		// Resolve child interfaces before matching a parent's public controls against them.
+		// Bind every declaration before following matching edges, including cross-scope connections.
 		bindChildren(ast.graph, ast);
 		bindRows(ast.rows, ast, ast.graph);
+		for (auto* row : parameters) resolveMatch(*row);
 		if (hasArithmetic) OperatorScaling(catalogue).resolve(ast);
 		specialize(ast.graph);
 	}
@@ -56,6 +57,7 @@ struct Linker
 			{
 				if (!names.addIfNotAlreadyThere(NetworkHelpers::spelling(row.name)))
 					fail(row.offset, "Duplicate parameter: " + row.name);
+				registerParameter(row, owner.id, false);
 				bindParameter(row);
 			}
 		}
@@ -137,10 +139,9 @@ private:
 		{
 			const auto& info = parameter.info;
 			auto& row = node.parameters.emplace_back();
-			row.name = info.getId();
+			NetworkHelpers::factoryInput(node, info, row);
 			if (record->oversampling.enabled() && row.name == "Factor")
 				row.displayLabels = parameter.names;
-			row.range = info.toRange();
 			row.unscaled = parameter.unscaled;
 			row.defaultValue = row.value = info.defaultValue;
 			if (const auto* p = GraphAST::find(node.properties, row.name))
@@ -151,11 +152,7 @@ private:
 					row.hasValue = true;
 					row.value = number(p->value, p->offset);
 				}
-				else
-				{
-					row.properties = p->fields;
-					applyFields(row, true);
-				}
+				else row.properties = p->fields;
 			}
 		}
 	}
@@ -164,6 +161,7 @@ private:
 	{
 		hasArithmetic |= node.inferScaling;
 		resolveParameters(node);
+		for (auto& row : node.parameters) registerParameter(row, node.id, true);
 		if (node.internalKey.isNotEmpty()) internal[node.internalKey] = &node;
 		if (node.explicitId)
 		{
@@ -244,7 +242,15 @@ private:
 		for (auto& slot : outputs)
 			for (auto& stage : slot)
 			{
-				if (send)
+				if (stage.matchInput)
+				{
+					if (source.path == "control.normaliser")
+						fail(stage.offset, "A normaliser cannot have an outgoing <=>");
+					auto* input = source.parameter("Value");
+					if (send || !input) fail(stage.offset, "<=> requires a Value input on " + source.path);
+					addMatch(*input, bindInput(stage), stage.offset);
+				}
+				else if (send)
 				{
 					auto& receiver = resolve(stage.scope, stage.path, stage.offset);
 					if (receiver.path != "routing.receive" || !stage.next.empty())
@@ -259,7 +265,7 @@ private:
 			for (auto& stage : outputs[i]) source.outputs[i].push_back(std::move(stage));
 	}
 
-	const Row& bindInput(Stage& stage)
+	Row& bindInput(Stage& stage)
 	{
 		auto name = stage.path;
 		stage.parameter = "Value";
@@ -274,7 +280,7 @@ private:
 				if (row.kind == Row::Parameter && NetworkHelpers::spelling(row.name) == stage.parameter)
 					stage.parameter = row.name;
 		stage.parameter = parameterId(catalogue.find(target.path), stage.parameter, stage.offset);
-		const auto* param = target.parameter(stage.parameter);
+		auto* param = target.parameter(stage.parameter);
 		if (!param && stage.parameter == "Bypassed")
 		{
 			if (!stage.next.empty()) fail(stage.offset, "Bypassed is a terminal target");
@@ -297,41 +303,89 @@ private:
 
 	void bindParameter(Row& row)
 	{
-		const auto* defaults = GraphAST::find(row.properties, "DefaultValue");
 		row.range = InvertableParameterRange(0, 1);
 		if (!row.outputs.empty())
 		{
 			if (row.outputs.size() != 1 || row.outputs.front().empty())
 				fail(row.offset, "A public parameter has one output");
-			bool first = true;
 			for (auto& stage : row.outputs.front())
 			{
-				if (row.matchRange && (!stage.next.empty() || stage.path.startsWithChar('$')))
-					fail(stage.offset, "<=> requires a direct parameter target");
-				const auto& target = bindInput(stage);
-				if (!row.matchRange) continue;
-				if (target.unscaled) fail(stage.offset, "Cannot match an unscaled parameter");
-				if (first)
-				{
-					row.range = target.range;
-					row.defaultValue = target.defaultValue;
-					row.displayLabels = target.displayLabels;
-					first = false;
-				}
-				else if (!RangeHelpers::equalsWithError(row.range, target.range, 0.001))
-					fail(stage.offset, "Incompatible target ranges");
-				else if (row.displayLabels != target.displayLabels)
-					fail(stage.offset, "Incompatible target display labels");
-				else if (!defaults && row.defaultValue != target.defaultValue)
-					fail(stage.offset, "Specify DefaultValue for different target defaults");
+				auto& target = bindInput(stage);
+				if (stage.matchInput) addMatch(row, target, stage.offset);
 			}
 		}
-		applyFields(row, false);
+	}
+
+	struct Binding
+	{
+		String path;
+		bool factory = false, resolved = false;
+		std::vector<std::pair<Row*, int>> targets;
+	};
+
+	std::map<Row*, Binding> bindings;
+	std::vector<Row*> parameters, visiting;
+
+	void registerParameter(Row& row, const String& owner, bool factory)
+	{
+		auto& binding = bindings[&row];
+		binding.path = "@" + owner + "." + row.name;
+		binding.factory = factory;
+		parameters.push_back(&row);
+	}
+
+	void addMatch(Row& source, Row& target, int offset)
+	{
+		if (&target == &bypass) fail(offset, "Cannot match virtual Bypassed input");
+		bindings[&source].targets.emplace_back(&target, offset);
+	}
+
+	void resolveMatch(Row& row)
+	{
+		auto& binding = bindings.at(&row);
+		if (binding.resolved) return;
+		visiting.push_back(&row);
+		for (const auto& edge : binding.targets)
+		{
+			auto& target = *edge.first;
+			const int offset = edge.second;
+			auto cycle = std::find(visiting.begin(), visiting.end(), &target);
+			if (cycle != visiting.end())
+			{
+				StringArray path;
+				for (; cycle != visiting.end(); ++cycle) path.add(bindings.at(*cycle).path);
+				path.add(bindings.at(&target).path);
+				fail(offset, "Matching cycle: " + path.joinIntoString(" <=> "));
+			}
+			resolveMatch(target);
+			const auto& r = target.range.rng;
+			const auto value = jlimit(r.start, r.end, target.defaultValue);
+			if (!row.matchRange)
+			{
+				row.matchRange = true;
+				row.range = target.range;
+				row.defaultValue = value;
+				row.displayLabels = target.displayLabels;
+				row.unit = target.unit;
+			}
+			else if (!RangeHelpers::equalsWithError(row.range, target.range, 1.0e-7))
+				fail(offset, "Incompatible target ranges");
+			else if (row.displayLabels != target.displayLabels)
+				fail(offset, "Incompatible target display labels");
+			else if (row.defaultValue != value && !GraphAST::find(row.properties, "DefaultValue"))
+				fail(offset, "Specify DefaultValue for different target defaults");
+			else if (row.unit != target.unit && !GraphAST::find(row.properties, "Unit"))
+				fail(offset, "Specify Unit for different target units");
+		}
+		if (!binding.factory || !row.properties.empty() || row.matchRange) applyFields(row, binding.factory);
+		visiting.pop_back();
+		binding.resolved = true;
 	}
 
 	static void applyFields(Row& row, bool existing)
 	{
 		const auto* defaults = GraphAST::find(row.properties, "DefaultValue");
+		const auto inherited = row.range;
 		auto& rng = row.range.rng;
 		for (const auto& p : row.properties)
 		{
@@ -343,7 +397,6 @@ private:
 				if (NetworkHelpers::converter(row.unit).isEmpty()) fail(p.offset, "Unknown unit: " + row.unit);
 				continue;
 			}
-			if (row.matchRange) fail(p.offset, "Cannot override matched range: " + p.key);
 			if (p.key == "Range")
 			{
 				auto values = p.value.getArray();
@@ -375,17 +428,24 @@ private:
 			else if (p.key == "Interval")
 			{
 				rng.interval = number(p.value, p.offset);
-				if (rng.interval < 0 || (!existing && rng.interval == 0))
+				if (rng.interval < 0 || (!existing && !row.matchRange && rng.interval == 0))
 					fail(p.offset, existing ? "Interval cannot be negative" : "Interval must be positive");
 			}
 			else fail(p.offset, "Unsupported parameter property: " + p.key);
+			if (row.matchRange && !RangeHelpers::equalsWithError(inherited, row.range, 1.0e-7))
+				fail(p.offset, "Conflicting matched range field: " + p.key);
 		}
+		if (row.matchRange) row.range = inherited;
 		row.range.checkIfIdentity();
 		if (!existing && !row.matchRange) row.defaultValue = rng.start;
 		if (defaults) row.defaultValue = number(defaults->value, defaults->offset);
 		const auto* value = GraphAST::find(row.properties, "Value");
-		row.hasValue = value != nullptr;
-		row.value = value ? number(value->value, value->offset) : row.defaultValue;
+		if (value)
+		{
+			row.hasValue = true;
+			row.value = number(value->value, value->offset);
+		}
+		else if (!row.hasValue) row.value = row.defaultValue;
 		// Narrowing a target range need not rewrite its factory default or locked scalar value.
 		if ((!existing || defaults) && (row.defaultValue < rng.start || row.defaultValue > rng.end))
 			fail(row.offset, "Parameter default outside range: " + row.name);

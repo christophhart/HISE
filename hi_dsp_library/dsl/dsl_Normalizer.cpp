@@ -234,6 +234,8 @@ private:
 					input.arguments = arg.arguments;
 					input.next = arg.outputs;
 				}
+				for (auto& group : replacement)
+					for (auto& input : group) input.matchInput = stage.matchInput;
 				stamp(replacement, binding->caller);
 				continueCable(replacement, std::move(stage.next), stage.offset);
 				if (replacement.size() != 1)

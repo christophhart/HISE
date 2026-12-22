@@ -206,6 +206,34 @@ struct dynamic
 
 	}
 
+	/** Input domain shared by the graph compiler and the mode selector. */
+	static NormalisableRange<double> inputRange(Mode m)
+	{
+		auto centred = [](NormalisableRange<double> range, double centre)
+		{
+			range.setSkewForCentre(centre);
+			return range;
+		};
+		switch (m)
+		{
+		case Mode::Ms2Freq:
+		case Mode::Ms2Samples: return { 0.0, 1000.0, 1.0 };
+		case Mode::Freq2Ms:
+		case Mode::Freq2Samples: return centred({ 20.0, 20000.0, 0.1 }, 1000.0);
+		case Mode::Samples2Ms: return { 0.0, 44100.0, 1.0 };
+		case Mode::Pitch2St:
+		case Mode::Pitch2Cent: return centred({ 0.5, 2.0 }, 1.0);
+		case Mode::Ms2BPM: return { 0.0, 2000.0, 1.0 };
+		case Mode::St2Pitch: return { -12.0, 12.0, 1.0 };
+		case Mode::Cent2Pitch: return { -100.0, 100.0 };
+		case Mode::Midi2Freq: return { 0.0, 127.0, 1.0 };
+		case Mode::Freq2Norm: return { 0.0, 20000.0 };
+		case Mode::Gain2dB: return { 0.0, 1.0 };
+		case Mode::dB2Gain: return centred({ -100.0, 0.0, 0.1 }, -12.0);
+		default: return {};
+		}
+	}
+
 	static StringArray getConverterNames()
 	{
 		return { "Ms2Freq", "Freq2Ms", "Freq2Samples", "Ms2Samples", "Samples2Ms", "Ms2BPM",

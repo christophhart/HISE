@@ -317,9 +317,19 @@ private:
 		{
 			if (!stage.reference && matchIf(T::lessThan)) parseArguments(stage.arguments);
 			if (!stage.reference && currentType == T::openBracket) parseProperties(stage.properties, true);
-			if (matchIf(T::cable)) stage.next = parseCable();
+			parseArrow(stage.next);
 		}
 		return stage;
+	}
+
+	void parseArrow(Outputs& outputs, bool required = false)
+	{
+		const bool matching = matchIf(T::matchRange);
+		if (!matching && !required && currentType != T::cable) return;
+		if (!matching) match(T::cable);
+		outputs = parseCable();
+		for (auto& slot : outputs)
+			for (auto& stage : slot) stage.matchInput = matching;
 	}
 
 	Outputs parseCable(bool data = false)
@@ -371,8 +381,7 @@ private:
 				row.kind = Row::Connection;
 				match(T::at);
 				row.name = path();
-				match(T::cable);
-				row.outputs = parseCable();
+				parseArrow(row.outputs, true);
 			}
 			else
 			{
@@ -385,8 +394,7 @@ private:
 						location.throwError("Parameter ID must match its whitespace-free spelling");
 					row.name = original;
 				}
-				row.matchRange = matchIf(T::matchRange);
-				if (row.matchRange || matchIf(T::cable)) row.outputs = parseCable();
+				parseArrow(row.outputs);
 			}
 			match(T::semicolon);
 		}
@@ -502,7 +510,7 @@ private:
 			if (currentType == T::openBracket) parseProperties(term.properties, true);
 			if (matchIf(T::colon)) term.children.push_back(parseTerm());
 		}
-		if (matchIf(T::cable)) term.outputs = parseCable();
+		parseArrow(term.outputs);
 		attachComment(term, comment);
 		return term;
 	}

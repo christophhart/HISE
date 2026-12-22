@@ -96,6 +96,13 @@ private:
 		return p.key + ":" + value;
 	}
 
+	static const char* arrow(const GraphAST::Outputs& outputs)
+	{
+		for (const auto& slot : outputs)
+			if (!slot.empty()) return slot.front().matchInput ? " <=> " : " => ";
+		return " => ";
+	}
+
 	static String cable(const GraphAST::Outputs& outputs)
 	{
 		StringArray groups;
@@ -120,7 +127,7 @@ private:
 					else text << stage.path;
 					text << brackets(fields);
 				}
-				if (!stage.next.empty()) text << " => " << cable(stage.next);
+				if (!stage.next.empty()) text << arrow(stage.next) << cable(stage.next);
 				targets.add(text);
 			}
 			groups.add(targets.isEmpty() ? "_" : targets.joinIntoString(", "));
@@ -161,7 +168,7 @@ private:
 		if (e.isContainer())
 			return "(" + join(e, e.path == "container.multi" ? " | " : " + ") + ")" + props;
 		auto text = e.transform ? "{ " + e.transform->body.content + " }" + props : e.path + props;
-		if (!e.outputs.empty()) text << " => " << cable(e.outputs);
+		if (!e.outputs.empty()) text << arrow(e.outputs) << cable(e.outputs);
 		return text;
 	}
 };

@@ -459,12 +459,9 @@ converter_editor::converter_editor(mothernode* p, PooledUIUpdater* updater) :
 	setLayout(PreferredLayout::PreferBetween);
 }
 
-void converter_editor::setRange(NormalisableRange<double> nr, double center /*= -90.0*/)
+void converter_editor::setRange(NormalisableRange<double> nr)
 {
 	auto p = node->getValueTree().getChildWithName(PropertyIds::Parameters).getChild(0);
-
-	if (center != -90.0)
-		nr.setSkewForCentre(center);
 
 	InvertableParameterRange r;
 	r.rng = nr;
@@ -533,24 +530,8 @@ void converter_editor::comboBoxChanged(ComboBox* b)
 {
 	auto m = (Mode)data.getConverterNames().indexOf(b->getText());
 
-	switch (m)
-	{
-	case Mode::Ms2Freq: setRange({ 0.0, 1000.0, 1.0 }); break;
-	case Mode::Freq2Ms: setRange({ 20.0, 20000.0, 0.1 }, 1000.0); break;
-	case Mode::Freq2Samples: setRange({ 20.0, 20000.0, 0.1 }, 1000.0); break;
-	case Mode::Ms2Samples:  setRange({ 0.0, 1000.0, 1.0 }); break;
-	case Mode::Samples2Ms:  setRange({ 0.0, 44100.0, 1.0 }); break;
-	case Mode::Pitch2St:  setRange({ 0.5, 2.0 }, 1.0); break;
-	case Mode::Ms2BPM:    setRange({ 0.0, 2000.0, 1.0 }); break;
-	case Mode::St2Pitch:  setRange({ -12.0, 12.0, 1.0 }); break;
-	case Mode::Pitch2Cent: setRange({ 0.5, 2.0 }, 1.0); break;
-	case Mode::Cent2Pitch: setRange({ -100.0, 100.0, 0.0 }); break;
-	case Mode::Midi2Freq:  setRange({ 0, 127.0, 1.0 }); break;
-	case Mode::Freq2Norm:  setRange({ 0.0, 20000.0 }); break;
-	case Mode::Gain2dB: setRange({ 0.0, 1.0, 0.0 }); break;
-	case Mode::dB2Gain: setRange({ -100.0, 0.0, 0.1 }, -12.0); break;
-	default: break;
-	}
+	if (m >= Mode::Ms2Freq && m < Mode::numModes)
+		setRange(data.inputRange(m));
 
 	repaint();
 }

@@ -53,6 +53,7 @@ struct GraphAST
 		int offset = 0;
 		int scope = 0;
 		bool reference = true;
+		bool matchInput = false; // Incoming edge, preserved through placement and fan-out.
 		int localIndex = -1;
 		Properties properties;
 		Outputs next;
@@ -96,6 +97,11 @@ struct GraphAST
 		std::shared_ptr<Transform> transform;
 		bool inferScaling = false;
 		std::vector<Row> parameters, rows;
+
+		Row* parameter(const String& name)
+		{
+			return const_cast<Row*>(static_cast<const Expression&>(*this).parameter(name));
+		}
 
 		const Row* parameter(const String& name) const
 		{

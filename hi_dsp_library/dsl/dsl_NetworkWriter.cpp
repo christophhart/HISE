@@ -25,6 +25,18 @@ struct NetworkWriter : public PassBase
 	}
 
 private:
+	void writeDisplay(ValueTree item, const GraphAST::Row& row)
+	{
+		if (!row.displayLabels.isEmpty())
+		{
+			auto converter = NetworkHelpers::optionConverter(row.displayLabels);
+			if (converter.isEmpty()) errors.push_back({ row.offset, "Matched display labels require hi_zstd" });
+			else item.setProperty(PropertyIds::TextToValueConverter, converter, nullptr);
+		}
+		else if (row.unit.isNotEmpty())
+			item.setProperty(PropertyIds::TextToValueConverter, NetworkHelpers::converter(row.unit), nullptr);
+	}
+
 	void writeRows(ValueTree parameters, const std::vector<GraphAST::Row>& rows, const GraphAST::Expression& owner)
 	{
 		for (const auto& row : rows)
@@ -36,14 +48,7 @@ private:
 			RangeHelpers::storeDoubleRange(parameter, row.range, nullptr);
 			parameter.setProperty(PropertyIds::DefaultValue, row.defaultValue, nullptr);
 			parameter.setProperty(PropertyIds::Value, row.value, nullptr);
-			if (!row.displayLabels.isEmpty())
-			{
-				auto converter = NetworkHelpers::optionConverter(row.displayLabels);
-				if (converter.isEmpty()) errors.push_back({ row.offset, "Matched display labels require hi_zstd" });
-				else parameter.setProperty(PropertyIds::TextToValueConverter, converter, nullptr);
-			}
-			else if (row.unit.isNotEmpty())
-				parameter.setProperty(PropertyIds::TextToValueConverter, NetworkHelpers::converter(row.unit), nullptr);
+			writeDisplay(parameter, row);
 			ValueTree cables(PropertyIds::Connections);
 			if (!row.outputs.empty()) writeTargets(cables, row.outputs.front());
 			parameter.addChild(cables, -1, nullptr);
@@ -181,11 +186,7 @@ private:
 				if (e.automated.contains(info.getId())) item.setProperty(PropertyIds::Automated, true, nullptr);
 				if (resolved.hasValue || !e.automated.contains(info.getId()))
 					item.setProperty(PropertyIds::Value, resolved.value, nullptr);
-				if (resolved.unit.isNotEmpty())
-					item.setProperty(PropertyIds::TextToValueConverter, NetworkHelpers::converter(resolved.unit), nullptr);
-				else if (info.textConverter != parameter::pod::Undefined)
-					item.setProperty(PropertyIds::TextToValueConverter,
-						parameter::pod::getTextValueConverterNames()[(int)info.textConverter], nullptr);
+				if (!factor) writeDisplay(item, resolved);
 				RangeHelpers::storeDoubleRange(item, resolved.range, nullptr);
 				parameters.addChild(item, -1, nullptr);
 			}

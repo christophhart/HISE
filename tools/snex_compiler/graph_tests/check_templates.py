@@ -149,6 +149,28 @@ def main():
                 macro(root, 'Note', 127, (note, 'Value'), step=1)
                 assert float(parameter(gain, 'Gain').get('Value')) == -6
                 assert 'const ' not in dsl and 'Bipolar' not in dsl
+            if path.stem == 'Matching':
+                nodes = {n.get('ID'): n for n in root.iter('Node')}
+                reference = parameter(nodes['svf'], 'Frequency')
+                fields = ('MinValue', 'MaxValue', 'StepSize', 'SkewFactor', 'DefaultValue', 'TextToValueConverter')
+                assert reference.get('TextToValueConverter') == 'Frequency'
+                for p in ([parameter(root, key) for key in ('Frequency', 'Cutoff', 'Inline')] +
+                          [parameter(nodes[key], 'Value') for key in ('a', 'b', 'unscaler', 'unscaler1')]):
+                    assert all(p.get(k) == reference.get(k) for k in fields), p.attrib
+                assert float(parameter(root, 'Cutoff').get('Value')) == 500
+                assert float(parameter(root, 'Inline').get('Value')) == 1000
+                assert float(parameter(nodes['inlineTarget'], 'Frequency').get('Value')) == 880
+                rate = macro(root, 'Rate', 20000, (nodes['converter'], 'Value'), minimum=20, step=0.1)
+                assert math.isclose(float(rate.get('SkewFactor')), math.log(0.5) / math.log(980 / 19980))
+                assert float(rate.get('DefaultValue')) == 20 and rate.get('TextToValueConverter') == 'Frequency'
+                assert parameter(nodes['smoother'], 'SmoothingTime').get('TextToValueConverter') == 'Time'
+                both = macro(root, 'Both', 10, (nodes['left'], 'Value'), (nodes['right'], 'Value'))
+                assert float(both.get('DefaultValue')) == 4 and both.get('TextToValueConverter') == 'NormalizedPercentage'
+                assert '<=> control.converter[Mode:Freq2Ms' in dsl and '=> @smoother.SmoothingTime' in dsl
+                assert '<=> @b' in dsl and '<=> @other.Frequency' in dsl and dsl.count('<=> control.unscaler') == 3
+                labels = parameter(root, 'Quality').get('TextToValueConverter')
+                assert labels and labels == parameter(nodes['unscaler2'], 'Value').get('TextToValueConverter')
+                assert '<=> @os.Factor' in dsl and '<=> @loopB' in dsl and ' => @loopA' in dsl
             if path.stem == 'InlineExpressions':
                 nodes = children(root, 'container.offline', 'math.add', 'math.mul', 'math.add', 'math.sub',
                                  'math.div', 'math.expr', *(['math.mul'] * 4))
@@ -247,6 +269,17 @@ def main():
         ]:
             reject(declaration + ' network Invalid { Graph:math.mul; };', error)
         for graph, error in [
+            ('math.mul[@m]; Parameters:{ X => { 0 .. 1 } <=> @m; }', 'normaliser cannot have an outgoing <=>'),
+            ('control.unscaler[@a] -> control.unscaler[@b]; Connections:{ @a <=> @b; @b <=> @a; }',
+             'Matching cycle: @a.Value <=> @b.Value <=> @a.Value'),
+            ('filters.svf[@f]; Parameters:{ X[Range:0 .. 1] <=> @f.Frequency; }', 'Conflicting matched range field'),
+            ('filters.svf[@f]; Parameters:{ X <=> control.unscaler[Interval:1] <=> @f.Frequency; }',
+             'Conflicting matched range field: Interval'),
+            ('filters.svf[@f]; Parameters:{ X <=> (@f.Frequency, @f.Q); }', 'Incompatible target ranges'),
+            ('math.add[@a, Unit:ms] -> math.add[@b, Unit:hz]; Parameters:{ X <=> (@a, @b); }',
+             'Specify Unit for different target units'),
+            ('math.add[@a, DefaultValue:0.1] -> math.add[@b, DefaultValue:0.2]; Parameters:{ X <=> (@a, @b); }',
+             'Specify DefaultValue for different target defaults'),
             ('{ 0 .. 12 }', 'requires a cable or parameter context'),
             ('core.oscillator[Range:0 .. 1]', 'has no Value parameter'),
             ('{ Math.abs(input }', 'Unclosed expression delimiter'),

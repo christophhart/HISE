@@ -157,7 +157,7 @@ private:
 			row.range.checkIfIdentity();
 			const auto converter = p[PropertyIds::TextToValueConverter].toString();
 			row.unit = NetworkHelpers::converter(converter, true);
-			if (auto it = optionConverters.find(converter); owned && it != optionConverters.end())
+			if (auto it = optionConverters.find(converter); it != optionConverters.end())
 				row.displayLabels = it->second;
 			else if (root && converter.isNotEmpty() && converter != "Undefined" && row.unit.isEmpty())
 				errors.push_back({ 0, "Unsupported converter: " + converter });

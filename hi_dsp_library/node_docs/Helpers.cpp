@@ -470,6 +470,16 @@ Result Catalogue::createBuiltin(Catalogue& output)
 			for (auto& p : n.parameters) p.unscaled = p.info.getId() != "Multiply";
 		pilot.push_back(std::move(n));
 	}
+	{
+		const auto modes = conversion_logic::dynamic::getConverterNames();
+		using Converter = control::converter<parameter::empty, conversion_logic::ms2freq>;
+		auto converter = Factory{"control"}.node<Converter>();
+		NodeBuilder::offlineControl(converter);
+		converter.normalizedOutput = Node::Support::No;
+		converter.parameters.front().unscaled = true;
+		pilot.push_back(NodeBuilder(std::move(converter))
+			.modeProperty("Mode", modes, modes[0], "conversion_logic").build());
+	}
 	if (auto r = catalogue.addEnvelope(); r.failed()) return r;
 	pilot.push_back(Factory{"envelope"}.node<envelope::voice_manager>());
 	auto& branch = networkNode("container.branch");

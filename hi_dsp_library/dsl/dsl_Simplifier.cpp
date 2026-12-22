@@ -18,6 +18,7 @@ struct Simplifier : public PassBase
 			if (row.kind == GraphAST::Row::Parameter) simplifyParameter(row);
 		}
 		for (auto& row : nested) simplifyParameter(*row);
+		for (auto& entry : instances) simplifyControl(*entry.second);
 		instances.clear();
 		simplifyNode(ast.graph, true);
 		inlineControls(ast);
@@ -49,19 +50,57 @@ private:
 		for (auto& child : node.children) collect(child);
 	}
 
-	void simplifyParameter(GraphAST::Row& row) const
+	bool canMatch(const GraphAST::Row& row, const GraphAST::Outputs& outputs, bool allowOverrides) const
 	{
-		if (row.outputs.empty()) return;
-		for (const auto& stage : row.outputs.front())
+		if (outputs.size() != 1 || outputs.front().empty()) return false;
+		for (const auto& stage : outputs.front())
 		{
 			auto it = instances.find(stage.path);
-			if (it == instances.end()) return;
+			if (it == instances.end()) return false;
 			const auto* target = it->second->parameter(stage.parameter);
-			if (!target || target->unscaled || !(target->range == row.range)) return;
-			if (stage.parameter == "Factor" && it->second->xmlFactory.isNotEmpty() && row.displayLabels.isEmpty())
-				return;
+			if (!target || !(target->range == row.range)) return false;
+			if (row.unit != target->unit && (!allowOverrides || row.unit.isEmpty())) return false;
+			const auto& r = target->range.rng;
+			if (!allowOverrides && jlimit(r.start, r.end, target->defaultValue) != row.defaultValue) return false;
+			if (stage.parameter == "Factor" && it->second->xmlFactory.isNotEmpty())
+			{
+				if (row.displayLabels.isEmpty()) return false;
+			}
+			else if (row.displayLabels != target->displayLabels) return false;
 		}
+		return true;
+	}
+
+	void simplifyParameter(GraphAST::Row& row) const
+	{
+		if (!canMatch(row, row.outputs, true)) return;
 		row.matchRange = true;
+		for (auto& stage : row.outputs.front()) stage.matchInput = true;
+	}
+
+	// XML has no arrow provenance. Only infer a control match if it saves explicit metadata,
+	// reproduces every inherited field and cannot turn an ordinary feedback loop into a matching cycle.
+	void simplifyControl(GraphAST::Expression& node)
+	{
+		if (node.path == "control.normaliser" || node.outputs.empty()) return;
+		auto* input = node.parameter("Value");
+		const auto* record = catalogue.find(node.path);
+		const auto* factory = record ? record->findParameter("Value") : nullptr;
+		if (!input || !factory || (input->range == factory->info.toRange() && input->displayLabels.isEmpty())) return;
+		if (!canMatch(*input, node.outputs, false)) return;
+		StringArray visited;
+		auto reachesSource = [&](auto& self, const GraphAST::Expression& current) -> bool
+		{
+			if (!visited.addIfNotAlreadyThere(current.id)) return false;
+			for (const auto& slot : current.outputs)
+				for (const auto& stage : slot)
+					if (stage.parameter == "Value" && (&current == &node || stage.matchInput))
+						if (stage.path == node.id || self(self, *instances.at(stage.path))) return true;
+			return false;
+		};
+		if (reachesSource(reachesSource, node)) return;
+		input->matchRange = true;
+		for (auto& stage : node.outputs.front()) stage.matchInput = true;
 	}
 
 	// Reconstruct only single primitives. Keep all extra configuration in explicit node form.
@@ -169,9 +208,7 @@ private:
 		for (auto& row : candidate.rows)
 		{
 			if (row.kind != GraphAST::Row::Parameter) continue;
-			const auto before = next;
 			if (!fold(fold, row.outputs)) return;
-			if (before != next) row.matchRange = false;
 		}
 		for (size_t i = 1; i < children.size(); ++i)
 			if (!fold(fold, candidate.graph.children[i].outputs)) return;
@@ -183,7 +220,9 @@ private:
 	void simplifyTarget(GraphAST::Expression& node, const GraphAST::Row& row, const metadata::Parameter& parameter)
 	{
 		const auto& info = parameter.info;
-		const auto original = info.toRange();
+		GraphAST::Row baseline;
+		NetworkHelpers::factoryInput(node, info, baseline);
+		const auto& original = row.matchRange ? row.range : baseline.range;
 		const auto& r = row.range.rng;
 		GraphAST::Property prop;
 		prop.key = NetworkHelpers::spelling(row.name);
@@ -197,10 +236,9 @@ private:
 			prop.fields.push_back({ "Range", var(values) });
 		}
 		if (r.interval != original.rng.interval) prop.fields.push_back({ "Interval", r.interval });
-		if (row.unit.isNotEmpty() && NetworkHelpers::converter(row.unit)
-		    != parameter::pod::getTextValueConverterNames()[(int)info.textConverter])
+		if (!row.matchRange && row.unit.isNotEmpty() && row.unit != baseline.unit)
 			prop.fields.push_back({ "Unit", row.unit, 0, GraphAST::Property::Symbol });
-		if (row.defaultValue != info.defaultValue) prop.fields.push_back({ "DefaultValue", row.defaultValue });
+		if (!row.matchRange && row.defaultValue != info.defaultValue) prop.fields.push_back({ "DefaultValue", row.defaultValue });
 		if (row.hasValue && (row.value != row.defaultValue || node.automated.contains(row.name)))
 		{
 			if (prop.fields.empty()) prop.value = row.value;
@@ -301,7 +339,7 @@ private:
 
 	std::vector<GraphAST::Row*> nested;
 	StringArray referenced;
-	std::map<String, const GraphAST::Expression*> instances;
+	std::map<String, GraphAST::Expression*> instances;
 	IdAllocator ids;
 	const metadata::Catalogue& catalogue;
 };

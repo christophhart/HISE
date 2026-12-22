@@ -462,7 +462,7 @@ struct converter_editor : public ScriptnodeExtraComponent<mothernode>,
 
 	converter_editor(mothernode* p, PooledUIUpdater* updater);
 
-	void setRange(NormalisableRange<double> nr, double center = -90.0);
+	void setRange(NormalisableRange<double> nr);
 	void paint(Graphics& g) override;
 	void comboBoxChanged(ComboBox* b);
 	void initialise(ObjectWithValueTree* o);

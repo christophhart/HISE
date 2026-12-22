@@ -13,7 +13,8 @@ struct NetworkHelpers
 		using Pod = parameter::pod;
 		const std::pair<const char*, Pod::TextValueConverters> units[] = {
 			{ "hz", Pod::Frequency }, { "ms", Pod::Time }, { "tempo", Pod::TempoSync },
-			{ "pan", Pod::Pan }, { "percent", Pod::NormalizedPercentage }, { "db", Pod::Decibel }
+			{ "pan", Pod::Pan }, { "percent", Pod::NormalizedPercentage }, { "db", Pod::Decibel },
+			{ "st", Pod::Semitones }
 		};
 		auto names = Pod::getTextValueConverterNames();
 		for (const auto& unit : units)
@@ -22,6 +23,35 @@ struct NetworkHelpers
 			if (!reverse && name == unit.first) return names[unit.second];
 		}
 		return {};
+	}
+
+	static void factoryInput(const GraphAST::Expression& node, const parameter::pod& info, GraphAST::Row& row)
+	{
+		row.name = info.getId();
+		row.range = info.toRange();
+		if (info.textConverter != parameter::pod::Undefined)
+			row.unit = converter(parameter::pod::getTextValueConverterNames()[(int)info.textConverter], true);
+		if (node.path != "control.converter" || row.name != "Value") return;
+		using Logic = conversion_logic::dynamic;
+		using Mode = Logic::Mode;
+		const auto* mode = GraphAST::find(node.properties, "Mode");
+		const int index = mode ? Logic::getConverterNames().indexOf(mode->value.toString()) : 0;
+		if (index < 0) return;
+		const auto m = (Mode)index;
+		row.range.rng = Logic::inputRange(m);
+		row.range.checkIfIdentity();
+		switch (m)
+		{
+		case Mode::Freq2Ms:
+		case Mode::Freq2Samples:
+		case Mode::Freq2Norm: row.unit = "hz"; break;
+		case Mode::Ms2Freq:
+		case Mode::Ms2Samples:
+		case Mode::Ms2BPM: row.unit = "ms"; break;
+		case Mode::dB2Gain: row.unit = "db"; break;
+		case Mode::St2Pitch: row.unit = "st"; break;
+		default: break;
+		}
 	}
 
 	static Data::DataType dataType(const String& plural)
