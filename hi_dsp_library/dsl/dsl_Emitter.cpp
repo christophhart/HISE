@@ -116,7 +116,9 @@ private:
 				{
 					StringArray fields;
 					for (const auto& p : stage.properties) fields.add(property(p));
-					text << stage.path << brackets(fields);
+					if (stage.transform) text << "{ " << stage.transform->body.content << " }";
+					else text << stage.path;
+					text << brackets(fields);
 				}
 				if (!stage.next.empty()) text << " => " << cable(stage.next);
 				targets.add(text);
@@ -158,7 +160,7 @@ private:
 		if (e.path == "container.branch") return "(" + join(e, " ? ") + ")" + props;
 		if (e.isContainer())
 			return "(" + join(e, e.path == "container.multi" ? " | " : " + ") + ")" + props;
-		auto text = e.path + props;
+		auto text = e.transform ? "{ " + e.transform->body.content + " }" + props : e.path + props;
 		if (!e.outputs.empty()) text << " => " << cable(e.outputs);
 		return text;
 	}

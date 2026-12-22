@@ -116,7 +116,7 @@ network GraphDemo
 
 ## Grammar and identity
 
-Only `using`, `define`, `template` and `network` are reserved. No `graph`, `node`, `metadata`, `properties`,
+Only `const`, `using`, `define`, `template` and `network` are reserved. No `graph`, `node`, `metadata`, `properties`,
 `parameters`, `connections`, `connection` or `external_data` declaration keywords. Capitalized collection
 keys are contextual properties. Use exact scriptnode names, including `NodeColour`, `IsVertical`, `Folded`,
 `ShowParameters`, `Name`, `CompileChannelAmount` and `AllowCompilation`. Keep real IDs case sensitive.
@@ -124,7 +124,8 @@ keys are contextual properties. Use exact scriptnode names, including `NodeColou
 ```text
 block       := declaration*                         // exactly one network
 binding     := '=' expression | body
-declaration := 'using' id binding ';'
+declaration := 'const' ('value' | 'range' | 'operator' | 'expr') id formals? constantBody ';'
+              | 'using' id binding ';'
               | 'define' '@' id binding ';'
               | 'template' id '<' id (',' id)* '>' binding ';'
               | ('network' id | '.' id | '@' id) body ';'
@@ -377,6 +378,55 @@ Preserve the empty chain in XML;
 labels (`CustomNodeProperties::addModOutput`), not input parameter names. Envelope output 1 is Gate even
 though the node can also have a Gate input. Keep template operand insertion separate from prototype reuse.
 Use the HSC examples as topology references, not a requirement for website-level cosmetics in normal DSL.
+
+## B6 - Constants, expressions and cable semantics
+
+B6.1-B6.3 implemented. See `Constants.snex` and `InlineExpressions.snex` under `tools/snex_compiler/graph_tests`.
+The parser captures bodies. `dsl_Evaluator.cpp` checks typed declarations and lowers each occurrence in context.
+`dsl_OperatorScaling.cpp` chooses PMA output scaling from linked endpoints before serialization. Negative
+signal division uses reciprocal multiplication because math.div silences negative divisors. B6.4 and B6.5
+remain separate; structural round trips do not verify runtime numerical behaviour.
+
+- B6.1: `const value N = 16;` or `const value N { 16 };` is a literal only (signed numeric, string,
+  boolean, hex). Reject aliases here; `using Count = N;` aliases any constant kind. Declare before use,
+  graph-local, case sensitive. Substitute compatible literal positions, not arbitrary source text.
+  Capture balanced expression bodies and original locations without parsing a second math language.
+- B6.2: `const range R = 0 .. N;`, `const range Midi { 0 .. 127, Interval:1 };` and
+  `const range Bipolar<X> = -X .. X;`. Optional positive interval; explicit parameter interval wins.
+  Bounds, midpoint and inversion use existing rules. Scalar formals on range, operator and expr only;
+  literal arguments or earlier immediate constants, no computed constants or typed delegation.
+  `Range:R` projects into parameter records. Only nodes with Value accept its fields directly;
+  real node members take precedence. Merge fields before resolving effective parameters.
+- B6.3: `const operator Half { *= 0.5 };`, `const expr Abs { Math.abs(input) };`. No assignment form.
+  Per occurrence evaluate signal/cable context after expansion. Anonymous braces classify as range,
+  compound operator or formula. Ranges in cables become control.normaliser, not audio nodes.
+  Resolve +=, -=, *=, /= (reject zero divisor) to existing math primitives or PMA add/multiply;
+  expand editable operand bounds minimally, preserve factory defaults. No folding. Infer a single
+  scaling context across adjacent cable operators from actual endpoint contracts; prefer unscaled
+  when required, diagnose unknown/incompatible cases. General formulas use math.expr/control.cable_expr;
+  structural checks and token-aware substitutions only. Prefer compact reverse syntax only when lossless.
+- B6.4 (separate): generalize `<=>` to consecutive edges, inherit right to left until `=>`; value flow
+  stays left to right. Allow unscaled targets. Reject outgoing `<=>` on a normaliser even for equal ranges.
+  Settle defaults, conflicts, cross-declaration dependencies and cycles before implementing.
+- B6.5: `|=>` inserts control.unscaler. Verify raw/scaled numerical behaviour in interpreter and export,
+  including normaliser, and extract converter mode-dependent UI ranges. Do not change runtime conversion.
+- B6.6: template reference member access (`Target.FreqRatio`) and editor integration. Defer namespaces,
+  general parenthesized wrappers, arbitrary scalar graph template arguments and compile-time arithmetic.
+
+## C4.5 - Clone authoring before C5
+
+1. Declare logical `clone.serial<N>(T)`, `clone.parallel<N>(T)`, `clone.copy<N>(T)` mapping to
+   container.clone with fixed SplitSignal. Map clone.spread/scale/harmonics/random/triangle/fixed/nyquist/
+   ducker/toggle to control.clone_cable modes; clone.pack and clone.forward use their native counterparts.
+   Distinguish event, Gamma, external data and active-count capabilities (notably Toggle and Ducker).
+2. Capacity N differs from NumClones. Always create a parameterless chain per clone. Preserve an authored
+   module inside it. Forward a single child's public parameters, require explicit ID paths for multiple
+   children. Apply assignments and ranges before replication. Remap IDs and internal wires per copy.
+3. Inject implicit broadcast via clone.forward; explicit distribution/pack. Verify scaling, macro targets
+   and cross-boundary rules. Synchronize dependent counts and ranges, respecting exporter target order.
+4. Check count limits/defaults, nesting, shared external data, cross-bank fan-out and divergent XML before
+   defining policy. Reverse only proven replicated structures. Preserve exporter and runtime behaviour.
+   `tools/snex_compiler/graph_tests/clone.snex` is an exploratory scratchpad, not an acceptance fixture.
 
 ## X - Bidirectional network conversion (follow-up, not a parser prerequisite)
 

@@ -144,6 +144,7 @@ struct Node
 	bool illegalPoly = false;
 	enum class Support { Unknown, No, Yes };
 	Support controlNode = Support::Unknown, polyphonic = Support::Unknown;
+	Support normalizedOutput = Support::Unknown; // Independent of the input parameters' unscaled flags.
 	Support outsideSignalPath = Support::Unknown, processesAudio = Support::Unknown, processesEvents = Support::Unknown;
 
 	bool canAutoPlace() const

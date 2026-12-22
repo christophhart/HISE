@@ -1,0 +1,23 @@
+#graph
+const value BASE = 4;
+using FACTOR = BASE;
+const value COLOUR { 0xFF123456 };
+const value TITLE = "Headroom";
+const value VISIBLE = true;
+const value LEVEL = -6.0;
+const range MIDI { 0 .. 127, Interval:1 };
+using Notes = MIDI;
+const range Bipolar<N> = -N .. N;
+const range Freq = 20 .. 1000 .. 20000;
+network Constants
+{
+    Graph:oversample<FACTOR>:math.mul[@gain, Range:Bipolar<BASE>, DefaultValue:1, Value:2, Name:TITLE,
+                                 NodeColour:COLOUR, ShowParameters:VISIBLE] ->
+          math.add[@note, Interval:0, Range:Notes] -> core.gain[Gain:LEVEL];
+    Parameters:
+    {
+        Note[Range:MIDI] => @note;
+        Frequency[Range:Freq, DefaultValue:1000];
+    };
+};
+#endgraph

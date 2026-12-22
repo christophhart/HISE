@@ -1,0 +1,21 @@
+#graph
+const value NUM = 4;
+const operator Amplify { *= NUM };
+const operator Offset<X> { += X };
+const expr Sat<G> { Math.tanh(input * G) };
+const range MIDI { 0 .. 127, Interval:1 };
+using Louder = Amplify;
+using Saturate = Sat;
+network InlineExpressions
+{
+    Graph:math.add -> Louder -> Offset<0.25> -> { -= 0.125 } -> { /= 2 } -> Saturate<NUM> ->
+          math.mul[@a] -> math.mul[@b] -> math.mul[@c] -> math.mul[@d];
+    Parameters:
+    {
+        A => Offset<0.5> => { /= 2 } => @a;
+        B => Amplify => { -= 2 } => Sat<2> => @b;
+        C => MIDI => { *= 0.5 } => @c;
+        D => { Math.abs(input - 1.0) } => { -NUM .. NUM } => @d;
+    };
+};
+#endgraph

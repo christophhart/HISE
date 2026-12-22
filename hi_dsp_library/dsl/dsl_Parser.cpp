@@ -3,19 +3,6 @@ namespace scriptnode
 namespace dsl
 {
 
-#define SCRIPTNODE_GRAPH_KEYWORDS(X) \
-	X(using_, "using") X(define_, "define") X(template_, "template") X(network, "network")
-#define SCRIPTNODE_GRAPH_OPERATORS(X) X(at, "@") X(range, "..") X(cable, "=>") X(matchRange, "<=>") X(branch, "?")
-
-struct GraphToken : public hise::BaseToken
-{
-	static constexpr bool hasRangeOperator = true;
-	HISE_TOKEN_VOCABULARY(SCRIPTNODE_GRAPH_KEYWORDS, SCRIPTNODE_GRAPH_OPERATORS)
-};
-
-#undef SCRIPTNODE_GRAPH_KEYWORDS
-#undef SCRIPTNODE_GRAPH_OPERATORS
-
 struct Parser : public TokenIterator<GraphToken>, public PassBase
 {
 	using T = GraphToken;
@@ -42,6 +29,9 @@ struct Parser : public TokenIterator<GraphToken>, public PassBase
 				skipToStatementBoundary();
 			}
 		}
+		for (const auto& symbol : unresolved)
+			if (ast.constants.count(symbol.first))
+				errors.push_back({ symbol.second, "Declare constant before use: " + symbol.first });
 		if (errors.empty() && ast.id.isEmpty()) errors.push_back({ getOffset(), "Missing network declaration" });
 		processed = true;
 	}
@@ -51,6 +41,101 @@ struct Parser : public TokenIterator<GraphToken>, public PassBase
 private:
 	String identifier() { return parseIdentifier().toString(); }
 
+	std::map<String, int> unresolved;
+	using Constant = GraphAST::Constant;
+	using Transform = GraphAST::Transform;
+
+	const Constant* constant() const
+	{
+		if (currentType != T::identifier) return nullptr;
+		auto it = ast.constants.find(currentValue.toString());
+		return it == ast.constants.end() ? nullptr : &it->second;
+	}
+
+	void capture(Constant& body, bool braces)
+	{
+		const auto start = braces ? p : location.location;
+		body.braced = braces;
+		body.offset = getOffset() + (braces ? 1 : 0);
+		if (braces) match(T::openBrace);
+		const auto end = braces ? T::closeBrace : T::semicolon;
+		skipToBoundary({ end });
+		if (currentType != end) location.throwError("Unterminated constant or inline expression");
+		body.content = String(start, location.location);
+		if (body.content.trim().isEmpty()) location.throwError("Empty expression");
+		if (braces) skip();
+	}
+
+	void parseConstant()
+	{
+		Constant body;
+		body.declaredAt = getOffset();
+		const auto type = identifier();
+		if (type == "value") body.kind = Constant::Value;
+		else if (type == "range") body.kind = Constant::Range;
+		else if (type == "expr") body.kind = Constant::Formula;
+		else if (type == "operator") body.kind = Constant::Operator;
+		else location.throwError("Expected value, range, expr or operator after const");
+		const auto name = identifier();
+		if (ast.constants.count(name) || ast.declarations.count(name) || name == "true" || name == "false")
+			location.throwError("Invalid or duplicate constant: " + name);
+		if (matchIf(T::lessThan))
+		{
+			if (body.kind == Constant::Value) location.throwError("const value cannot take arguments");
+			do
+			{
+				if (!body.formals.addIfNotAlreadyThere(identifier())) location.throwError("Duplicate scalar argument");
+			} while (matchIf(T::comma));
+			match(T::greaterThan);
+		}
+		const bool braces = currentType == T::openBrace;
+		if (!braces && (body.kind == Constant::Operator || body.kind == Constant::Formula))
+			location.throwError("Use a braced body for const " + type);
+		if (!braces) match(T::assign_);
+		if (body.kind == Constant::Value)
+		{
+			if (braces) skip();
+			body.offset = getOffset();
+			Property item;
+			parseValue(item, true);
+			body.literal = item.value;
+			if (braces) match(T::closeBrace);
+		}
+		else capture(body, braces);
+		ast.constants.emplace(name, std::move(body));
+	}
+
+	Transform transform()
+	{
+		Transform use;
+		if (currentType == T::openBrace) capture(use.body, true);
+		else
+		{
+			use.body = *constant();
+			const auto name = identifier();
+			if (matchIf(T::lessThan))
+			{
+				do
+				{
+					Property arg;
+					parseValue(arg);
+					if (arg.kind == Property::Symbol) location.throwError("Expected a scalar argument");
+					use.arguments.add(arg.value);
+				} while (matchIf(T::comma));
+				match(T::greaterThan);
+			}
+			if (use.arguments.size() != use.body.formals.size())
+				location.throwError(name + " expects " + String(use.body.formals.size()) + " scalar arguments");
+		}
+		return use;
+	}
+
+	template <class Term> void parseTransform(Term& term)
+	{
+		term.path = "$transform";
+		term.transform = std::make_shared<Transform>(transform());
+	}
+
 	void parseDeclaration()
 	{
 		const int start = getOffset();
@@ -58,12 +143,13 @@ private:
 		const auto comment = lastComment;
 		lastComment.clear();
 
-		if (matchIf(T::using_) || matchIf(T::define_) || matchIf(T::template_))
+		if (matchIf(T::const_)) parseConstant();
+		else if (matchIf(T::using_) || matchIf(T::define_) || matchIf(T::template_))
 		{
 			const bool instance = keyword == T::define_;
 			if (instance) match(T::at);
 			const auto name = identifier();
-			if (ast.declarations.count(name)) location.throwError("Duplicate declaration: " + name);
+			if (ast.declarations.count(name) || ast.constants.count(name)) location.throwError("Duplicate declaration: " + name);
 			auto& declaration = ast.declarations[name];
 			declaration.isInstance = instance;
 			declaration.offset = start;
@@ -77,7 +163,25 @@ private:
 				} while (matchIf(T::comma));
 				match(T::greaterThan);
 			}
-			if (matchIf(T::assign_)) declaration.expression = parseExpression();
+			if (matchIf(T::assign_))
+			{
+				if (keyword == T::using_ && constant())
+				{
+					auto look = static_cast<const TokenIterator<T>&>(*this);
+					look.skip();
+					if (look.currentType == T::semicolon)
+					{
+						auto alias = *constant();
+						alias.declaredAt = start;
+						ast.constants.emplace(name, std::move(alias));
+						ast.declarations.erase(name);
+						skip();
+						match(T::semicolon);
+						return;
+					}
+				}
+				declaration.expression = parseExpression();
+			}
 			else
 			{
 				declaration.structured = true;
@@ -102,7 +206,7 @@ private:
 			if (ast.graph.path.isEmpty()) location.throwError("Missing Graph property");
 		}
 		else
-			location.throwError("Expected using, define, template, network, .class or @id");
+			location.throwError("Expected const, using, define, template, network, .class or @id");
 
 		lastComment.clear();
 		match(T::semicolon);
@@ -152,6 +256,8 @@ private:
 				}
 				else if (item.key == "Parameters" || item.key == "Connections" || item.key == "ExternalData")
 					parseCollection(item);
+				else if (item.key == "Range" && constant() && constant()->kind == Constant::Range)
+					item.rangeUse = std::make_shared<Transform>(transform());
 				else if (item.key == "Range")
 				{
 					Array<var> values;
@@ -186,11 +292,11 @@ private:
 	int parseIndex()
 	{
 		match(T::openBracket);
-		if (currentType != T::literal || !(currentValue.isInt() || currentValue.isInt64())
-		    || (int64)currentValue < 0 || (int64)currentValue > 0x7fffffff)
+		Property slot;
+		parseValue(slot);
+		if (!(slot.value.isInt() || slot.value.isInt64()) || (int64)slot.value < 0 || (int64)slot.value > 0x7fffffff)
 			location.throwError("Expected a non-negative integer slot index");
-		const int index = currentValue;
-		skip();
+		const int index = slot.value;
 		match(T::closeBracket);
 		return index;
 	}
@@ -201,7 +307,8 @@ private:
 		stage.offset = getOffset();
 		stage.reference = matchIf(T::at);
 		if (data && !stage.reference) location.throwError("Expected @instance for external data");
-		stage.path = path();
+		if (!stage.reference && (constant() || currentType == T::openBrace)) parseTransform(stage);
+		else stage.path = path();
 		if (data)
 		{
 			if (currentType == T::openBracket) stage.localIndex = parseIndex();
@@ -285,27 +392,37 @@ private:
 		}
 	}
 
-	void parseValue(Property& item)
+	void parseValue(Property& item, bool literalOnly = false)
 	{
-		if (currentType == T::identifier)
+		const bool negative = matchIf(T::minus);
+		const bool sign = negative || matchIf(T::plus);
+		if (currentType == T::identifier && !literalOnly && constant())
 		{
+			if (constant()->kind != Constant::Value) location.throwError("Expected a value constant");
+			item.value = constant()->literal;
+			skip();
+		}
+		else if (currentType == T::identifier)
+		{
+			const int symbolOffset = getOffset();
 			const auto symbol = identifier();
 			if (symbol == "true" || symbol == "false") item.value = symbol == "true";
 			else
 			{
+				if (literalOnly) location.throwError("const value requires a literal; use using for aliases");
+				unresolved.emplace(symbol, symbolOffset);
 				item.value = symbol;
 				if (item.kind != Property::Positional) item.kind = Property::Symbol;
 			}
-			return;
 		}
-		const bool negative = matchIf(T::minus);
-		item.value = currentValue;
-		if (negative)
+		else
 		{
-			if (item.value.isString()) location.throwError("Expected a number after '-'");
-			item.value = -(double)item.value;
+			item.value = currentValue;
+			match(T::literal);
 		}
-		match(T::literal);
+		if (sign && !(item.value.isInt() || item.value.isInt64() || item.value.isDouble()))
+			location.throwError("Expected a signed number");
+		if (negative) item.value = -(double)item.value;
 	}
 
 	bool startsCableArgument() const
@@ -366,10 +483,12 @@ private:
 		}
 		else
 		{
-			term.path = path();
+			if (constant() || currentType == T::openBrace) parseTransform(term);
+			else term.path = path();
 			if (matchIf(T::lessThan))
 			{
-				if (currentType != T::literal && currentType != T::minus) parseArguments(term.arguments);
+				if (currentType != T::literal && currentType != T::minus && currentType != T::plus
+				    && !(constant() && constant()->kind == Constant::Value)) parseArguments(term.arguments);
 				else
 				{
 					Property arg;

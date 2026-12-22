@@ -1,0 +1,22 @@
+namespace scriptnode
+{
+namespace dsl
+{
+
+#define SCRIPTNODE_GRAPH_KEYWORDS(X) \
+	X(using_, "using") X(define_, "define") X(template_, "template") X(network, "network") X(const_, "const")
+#define SCRIPTNODE_GRAPH_OPERATORS(X) X(at, "@") X(range, "..") X(cable, "=>") X(matchRange, "<=>") X(branch, "?") \
+	X(mul, "*") X(divide, "/") X(mod, "%") X(not_, "!") X(and_, "&") X(xor_, "^") X(tilde, "~") \
+	X(addAssign, "+=") X(subAssign, "-=") X(mulAssign, "*=") X(divAssign, "/=")
+
+struct GraphToken : public hise::BaseToken
+{
+	static constexpr bool hasRangeOperator = true;
+	HISE_TOKEN_VOCABULARY(SCRIPTNODE_GRAPH_KEYWORDS, SCRIPTNODE_GRAPH_OPERATORS)
+};
+
+#undef SCRIPTNODE_GRAPH_KEYWORDS
+#undef SCRIPTNODE_GRAPH_OPERATORS
+
+} // namespace dsl
+} // namespace scriptnode

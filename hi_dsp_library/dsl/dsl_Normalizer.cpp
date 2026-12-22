@@ -126,6 +126,8 @@ private:
 		}
 		const String argument = path == "wrap.fix_block" ? "BlockSize" : path == "wrap.frame" ? "Channels" : "Factor";
 		bool factorAssigned = false;
+		const auto* record = catalogue.find(path);
+		const auto* value = GraphAST::find(source, "Value");
 		for (auto p : source)
 		{
 			if (p.kind == Property::Import || p.key == "ID") continue;
@@ -146,6 +148,18 @@ private:
 			factorAssigned |= p.key == argument;
 			if (!p.fields.empty() && path.isEmpty())
 				throw TokenLocation::Error{ p.offset, "Parameter records require a node" };
+			if (record && !record->findParameter(p.key) && !record->findProperty(p.key)
+			    && (p.key == "Range" || p.key == "Interval" || p.key == "DefaultValue"
+			        || p.key == "Unit" || p.key == "Inverted"))
+			{
+				if (!record->findParameter("Value"))
+					throw TokenLocation::Error{ p.offset, path + " has no Value parameter for " + p.key };
+				if (value && GraphAST::find(value->fields, p.key))
+					throw TokenLocation::Error{ p.offset, "Duplicate Value field: " + p.key };
+				Property wrapper{ "Value", {}, p.offset };
+				wrapper.fields.push_back(std::move(p));
+				p = std::move(wrapper);
+			}
 			p.inlineOverride = direct;
 			merge(dest, p);
 		}
@@ -214,6 +228,7 @@ private:
 					auto& input = replacement.emplace_back().emplace_back();
 					input.reference = false;
 					input.path = arg.path;
+					input.transform = arg.transform;
 					input.offset = arg.offset;
 					input.properties = arg.properties;
 					input.arguments = arg.arguments;
@@ -249,20 +264,26 @@ private:
 		}
 	}
 
-	Expression instantiate(const Expression& e, int scope = 0, Expression* operand = nullptr)
+	Expression instantiate(const Expression& e, int scope = 0, Expression* operand = nullptr, bool cable = false)
 	{
 		Expression node;
 		node.offset = e.offset;
 		node.path = e.path;
 		node.scope = scope;
 		const auto declaration = ast.declarations.find(e.path);
-		if (auto binding = lookup(scope, e.path))
+		if (e.transform)
+		{
+			if (operand || !e.children.empty()) throw TokenLocation::Error{ e.offset, "Expression is not a wrapper" };
+			Evaluator(ast, *e.transform).lower(node, cable);
+			if (!catalogue.find(node.path)) throw TokenLocation::Error{ e.offset, "Missing node: " + node.path };
+		}
+		else if (auto binding = lookup(scope, e.path))
 		{
 			if (binding->argument.cableArgument || !e.children.empty())
 				throw TokenLocation::Error{ e.offset, "Expected audio expression for " + e.path };
 			const auto occurrence = (int)scopes.size();
 			scopes.push_back({ scope, {}, {}, binding->caller });
-			node = instantiate(binding->argument, occurrence, operand);
+			node = instantiate(binding->argument, occurrence, operand, cable);
 			if (node.innerScope < 0) node.innerScope = occurrence;
 		}
 		else if (declaration != ast.declarations.end())
@@ -288,7 +309,7 @@ private:
 				throw TokenLocation::Error{ e.offset, "Wrong template arity for " + e.path };
 			for (int i = 0; i < d.formals.size(); ++i)
 				bindings.emplace(std::make_pair(inner, d.formals[i]), Binding{ e.arguments[i], scope });
-			node = instantiate(d.expression, inner, operand);
+			node = instantiate(d.expression, inner, operand, cable);
 			if (d.structured)
 			{
 				if (!node.isContainer() && !node.path.startsWith("wrap."))
@@ -420,10 +441,12 @@ private:
 				term.properties = stage.properties;
 				term.arguments = stage.arguments;
 				term.offset = stage.offset;
-				auto node = instantiate(term, stage.scope);
+				term.transform = stage.transform;
+				auto node = instantiate(term, stage.scope, nullptr, true);
 				if (!canInline(node))
 					throw TokenLocation::Error{ stage.offset, "Not an inline control node: " + stage.path };
 				continueCable(node.outputs, std::move(stage.next), stage.offset);
+				stage.transform.reset();
 				stage.arguments.clear();
 				stage.next.clear();
 				stage.path = node.internalKey = "$" + String(++internalId);

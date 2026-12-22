@@ -7,6 +7,7 @@ namespace dsl
 struct GraphAST
 {
 	struct Row;
+	struct Transform;
 	struct Property
 	{
 		enum Kind { Literal, Symbol, Import, Positional, Collection };
@@ -17,9 +18,29 @@ struct GraphAST
 		bool inlineOverride = false;
 		std::shared_ptr<std::vector<Row>> collection;
 		std::vector<Property> fields;
+		std::shared_ptr<Transform> rangeUse;
 	};
 
 	using Properties = std::vector<Property>;
+
+	struct Constant
+	{
+		enum Kind { Value, Range, Operator, Formula, Anonymous };
+		Kind kind = Anonymous;
+		String content;
+		int offset = 0;
+		StringArray formals;
+		var literal;
+		int declaredAt = 0;
+		bool braced = false;
+	};
+	std::map<String, Constant> constants;
+
+	struct Transform
+	{
+		Constant body;
+		Array<var> arguments;
+	};
 
 	struct Expression;
 	struct Stage;
@@ -36,6 +57,7 @@ struct GraphAST
 		Properties properties;
 		Outputs next;
 		std::vector<Expression> arguments;
+		std::shared_ptr<Transform> transform;
 	};
 
 	struct Row
@@ -71,6 +93,8 @@ struct GraphAST
 		Outputs outputs;
 		StringArray automated;
 		String xmlFactory;
+		std::shared_ptr<Transform> transform;
+		bool inferScaling = false;
 		std::vector<Row> parameters, rows;
 
 		const Row* parameter(const String& name) const

@@ -32,6 +32,7 @@ struct Linker
 		// Resolve child interfaces before matching a parent's public controls against them.
 		bindChildren(ast.graph, ast);
 		bindRows(ast.rows, ast, ast.graph);
+		if (hasArithmetic) OperatorScaling(catalogue).resolve(ast);
 		specialize(ast.graph);
 	}
 
@@ -161,6 +162,7 @@ private:
 
 	void index(Node& node)
 	{
+		hasArithmetic |= node.inferScaling;
 		resolveParameters(node);
 		if (node.internalKey.isNotEmpty()) internal[node.internalKey] = &node;
 		if (node.explicitId)
@@ -417,6 +419,7 @@ private:
 	const metadata::Catalogue& catalogue;
 	const std::vector<GraphAST::Scope>& scopes;
 	std::map<std::pair<int, String>, std::vector<Node*>> symbols;
+	bool hasArithmetic = false;
 	std::map<String, Node*> internal;
 	std::vector<std::pair<Node*, Outputs>> pending;
 	StringArray receivers, owners;

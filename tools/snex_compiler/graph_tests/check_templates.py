@@ -139,6 +139,30 @@ def main():
             if path in recipes:
                 recipe, = root.findall('./Nodes/Node')
                 check_factory(path.stem, recipe)
+            if path.stem == 'Constants':
+                os, note, gain = children(root, 'container.oversample4x', 'math.add', 'core.gain')
+                mul, = children(os, 'math.mul')
+                assert mul.get('Name') == 'Headroom' and mul.get('ShowParameters') == '1'
+                value = parameter(mul, 'Value')
+                assert [float(value.get(k)) for k in ('MinValue', 'MaxValue', 'Value')] == [-4, 4, 2]
+                assert float(parameter(note, 'Value').get('StepSize', '0')) == 0
+                macro(root, 'Note', 127, (note, 'Value'), step=1)
+                assert float(parameter(gain, 'Gain').get('Value')) == -6
+                assert 'const ' not in dsl and 'Bipolar' not in dsl
+            if path.stem == 'InlineExpressions':
+                nodes = children(root, 'container.offline', 'math.add', 'math.mul', 'math.add', 'math.sub',
+                                 'math.div', 'math.expr', *(['math.mul'] * 4))
+                assert prop(nodes[6], 'Code') == 'Math.tanh(input * (4))'
+                assert '{ *= 4.0 }' in dsl and '{ /= 2.0 }' in dsl and 'Interval:1.0 }' in dsl
+                pma, raw, expr, norm = ('control.' + s for s in ('pma', 'pma_unscaled', 'cable_expr', 'normaliser'))
+                stages = children(nodes[0], pma, pma, raw, raw, expr, norm, pma, expr, norm)
+                assert float(parameter(stages[1], 'Multiply').get('Value')) == 0.5
+                multiply = parameter(stages[2], 'Multiply')
+                assert [float(multiply.get(k)) for k in ('MinValue', 'MaxValue', 'DefaultValue', 'Value')] == [-1, 4, 1, 4]
+                assert float(parameter(stages[3], 'Add').get('MinValue')) == -2
+                assert prop(stages[4], 'Code') == 'Math.tanh(input * (2))'
+                assert float(parameter(stages[5], 'Value').get('StepSize')) == 1
+                assert float(parameter(stages[8], 'Value').get('MinValue')) == -4
             if path.stem == 'ChoiceBindings':
                 mix, split, ap = children(root, 'control.xfader', 'container.split', 'jdsp.jlinkwitzriley')
                 assert prop(mix, 'Mode') == 'Cosine Half' and prop(mix, 'NumParameters') == '3'
@@ -206,7 +230,28 @@ def main():
                     diff = difflib.unified_diff(before.splitlines(), after.splitlines())
                     raise AssertionError('\n'.join(diff)[:1500])
         invalid = Path(work) / 'Invalid.snex'
+        def reject(source, error):
+            invalid.write_text('#graph\n' + source + '\n#endgraph\n', encoding='ascii')
+            result = subprocess.run(['snex_compiler', 'expand', f'--input:{invalid}'],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
+            assert result.returncode and error in result.stdout, (source, result.stdout)
+
+        for declaration, error in [
+            ('const range R = 0 .. N; const value N = 8;', 'Declare constant before use'),
+            ('const value A = 4; const value B = A;', 'requires a literal'),
+            ('const value A<N> = 4;', 'cannot take arguments'),
+            ('const range R { 0 .. 10, Interval:0 };', 'interval must be positive'),
+            ('const expr F = input;', 'Use a braced body'),
+            ('const operator F { /= 0 };', 'Division by zero'),
+            ('const operator F { *= 1 + 2 };', 'single arithmetic operand'),
+        ]:
+            reject(declaration + ' network Invalid { Graph:math.mul; };', error)
         for graph, error in [
+            ('{ 0 .. 12 }', 'requires a cable or parameter context'),
+            ('core.oscillator[Range:0 .. 1]', 'has no Value parameter'),
+            ('{ Math.abs(input }', 'Unclosed expression delimiter'),
+            ('math.mul[@m] -> control.unscaler[@u]; Parameters:{ X => { *= 2 } => (@m, @u); }',
+             'Mixed arithmetic target scaling'),
             ('control.xfader[Mode:NotAMode]', 'Invalid Mode'),
             ('control.xfader[NumParameters:9]', 'expects an integer from 2 to 8'),
             ('control.xfader => (@a, @b) -> math.mul[@a] -> math.mul[@b]', 'expects an integer from 2 to 8'),
@@ -222,10 +267,7 @@ def main():
             ('envelope.ahdsr[@e]; Connections:{ @e.Attack => @e.Gate; }', 'Unknown modulation output @e.Attack'),
             ('envelope.ahdsr[@e]; Parameters:{ Mod => @e.CV; }', 'Unknown parameter @e.CV'),
         ]:
-            invalid.write_text('#graph\nnetwork Invalid { Graph:' + graph + '; };\n#endgraph\n', encoding='ascii')
-            result = subprocess.run(['snex_compiler', 'expand', f'--input:{invalid}'],
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
-            assert result.returncode and error in result.stdout, (graph, result.stdout)
+            reject('network Invalid { Graph:' + graph + '; };', error)
     print('All builtin recipe checks, canonical round trips and graph diagnostics passed.')
 
 

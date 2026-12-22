@@ -16,6 +16,7 @@ Result Catalogue::addEnvelope()
 	node.processesAudio = Support::Yes;
 	node.processesEvents = Envelope::isProcessingHiseEvent() ? Support::Yes : Support::No;
 	node.modulationOutput = true;
+	node.normalizedOutput = Support::Yes;
 	node.outputNames = Envelope::modulationOutputNames();
 	if (auto r = docs::describeEnvelope(node); r.failed()) return r;
 	return add(std::move(node));

@@ -5,13 +5,36 @@ namespace dsl
 
 struct Validator : public PassBase
 {
-	Validator(const GraphAST& source, const metadata::Catalogue& records) : ast(source), catalogue(records) {}
+	Validator(GraphAST& source, const metadata::Catalogue& records) : ast(source), catalogue(records) {}
 
 	void validate()
 	{
-		for (const auto& entry : ast.classes) validateProperties(entry.second);
-		for (const auto& entry : ast.selectors) validateProperties(entry.second);
-		for (const auto& entry : ast.declarations)
+		for (const auto& entry : ast.constants)
+		{
+			const auto& body = entry.second;
+			if (body.kind == GraphAST::Constant::Value || body.declaredAt > body.offset) continue;
+			try
+			{
+				GraphAST::Transform use{ body };
+				Evaluator evaluator(ast, use);
+				if (body.kind == GraphAST::Constant::Formula) evaluator.formula();
+				else if (body.kind == GraphAST::Constant::Range)
+				{
+					GraphAST::Property range;
+					var step;
+					evaluator.range(range, step);
+				}
+				else
+				{
+					GraphAST::Expression temporary;
+					evaluator.arithmetic(temporary, true);
+				}
+			}
+			catch (const TokenLocation::Error& e) { errors.push_back(e); }
+		}
+		for (auto& entry : ast.classes) validateProperties(entry.second);
+		for (auto& entry : ast.selectors) validateProperties(entry.second);
+		for (auto& entry : ast.declarations)
 		{
 			formals = entry.second.formals;
 			validateProperties(entry.second.properties);
@@ -24,28 +47,37 @@ struct Validator : public PassBase
 	}
 
 private:
-	void validateProperties(const GraphAST::Properties& properties)
+	void validateProperties(GraphAST::Properties& properties)
 	{
-		for (const auto& p : properties)
+		var inheritedInterval;
+		for (auto& p : properties)
 		{
+			if (p.rangeUse)
+			{
+				try { Evaluator(ast, *p.rangeUse).range(p, inheritedInterval); }
+				catch (const TokenLocation::Error& e) { errors.push_back(e); }
+			}
+			if (!p.fields.empty()) validateProperties(p.fields);
 			if (p.kind == GraphAST::Property::Import && !ast.classes.count(p.key.substring(1)))
 				errors.push_back({ p.offset, "Unknown property class: " + p.key });
 			for (const auto& field : p.fields)
 				if (!field.fields.empty() || field.collection || field.kind == GraphAST::Property::Import)
 					errors.push_back({ field.offset, "Expected a scalar parameter field" });
 			if (p.collection)
-				for (const auto& row : *p.collection)
+				for (auto& row : *p.collection)
 				{
 					validateProperties(row.properties);
 					validateOutputs(row.outputs);
 				}
 		}
+		if (!inheritedInterval.isVoid() && !GraphAST::find(properties, "Interval"))
+			properties.push_back({ "Interval", inheritedInterval, GraphAST::find(properties, "Range")->offset });
 	}
 
-	void validateOutputs(const GraphAST::Outputs& outputs)
+	void validateOutputs(GraphAST::Outputs& outputs)
 	{
-		for (const auto& slot : outputs)
-			for (const auto& stage : slot)
+		for (auto& slot : outputs)
+			for (auto& stage : slot)
 			{
 				validateProperties(stage.properties);
 				if (!stage.reference) validateArguments(stage.path, stage.arguments, stage.offset);
@@ -53,20 +85,20 @@ private:
 			}
 	}
 
-	void validateArguments(const String& path, const std::vector<GraphAST::Expression>& args, int offset)
+	void validateArguments(const String& path, std::vector<GraphAST::Expression>& args, int offset)
 	{
 		auto it = ast.declarations.find(path);
 		const auto count = it == ast.declarations.end() || formals.contains(path) ? 0 : it->second.formals.size();
 		if ((int)args.size() != count)
 			errors.push_back({ offset, path + " expects " + String(count) + " expression arguments" });
-		for (const auto& arg : args) validateExpression(arg);
+		for (auto& arg : args) validateExpression(arg);
 	}
 
-	void validateExpression(const GraphAST::Expression& e)
+	void validateExpression(GraphAST::Expression& e)
 	{
 		validateProperties(e.properties);
 		validateOutputs(e.outputs);
-		if (e.cableArgument) return;
+		if (e.cableArgument || e.transform) return;
 		validateArguments(e.path, e.arguments, e.offset);
 		if (!formals.contains(e.path) && !ast.declarations.count(e.path) && e.path != "chain"
 		    && e.path != "container.chain"
@@ -79,11 +111,11 @@ private:
 			else if (path.startsWith("wrap.") && !catalogue.find(path)->oversampling.enabled())
 				errors.push_back({ e.offset, "No network binding for " + path });
 		}
-		for (const auto& child : e.children) validateExpression(child);
+		for (auto& child : e.children) validateExpression(child);
 	}
 
 	StringArray formals;
-	const GraphAST& ast;
+	GraphAST& ast;
 	const metadata::Catalogue& catalogue;
 };
 

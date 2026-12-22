@@ -457,9 +457,17 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	pilot.push_back(Factory{"jdsp"}.node<jdsp::jlinkwitzriley, false>());
 	pilot.back().externalSlots["Filters"] = 1;
 	for (auto n : { Factory{"control"}.node<control::bipolar<1, parameter::empty>>(),
-	                Factory{"control"}.node<control::pma<1, parameter::empty>>() })
+	                Factory{"control"}.node<control::pma<1, parameter::empty>>(),
+	                Factory{"control"}.node<control::pma_unscaled<1, parameter::empty>>(),
+	                Factory{"control"}.node<control::normaliser<parameter::empty>>(),
+	                Factory{"control"}.node<control::unscaler<parameter::empty>>(),
+	                Factory{"control"}.node<control::random<parameter::empty>>() })
 	{
 		NodeBuilder::offlineControl(n);
+		const bool raw = n.factoryPath == "control.pma_unscaled" || n.factoryPath == "control.unscaler";
+		n.normalizedOutput = raw ? Node::Support::No : Node::Support::Yes;
+		if (raw)
+			for (auto& p : n.parameters) p.unscaled = p.info.getId() != "Multiply";
 		pilot.push_back(std::move(n));
 	}
 	if (auto r = catalogue.addEnvelope(); r.failed()) return r;
@@ -477,12 +485,19 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		n.modulationOutput = true;
 		if (n.factoryPath != "control.smoothed_parameter") NodeBuilder::offlineControl(n);
 		input(n, "Value", { 0, 1 }, 0);
-		if (n.factoryPath == "control.cable_expr") n.properties = { { "Code" }, { "Debug" } };
+		n.normalizedOutput = Node::Support::Yes;
+		if (n.factoryPath == "control.cable_expr")
+		{
+			n.properties = { { "Code" }, { "Debug" } };
+			n.parameters.front().unscaled = true;
+			n.normalizedOutput = Node::Support::No;
+		}
 		if (n.factoryPath == "control.cable_table") n.externalSlots["Tables"] = 1;
 		if (n.factoryPath == "control.cable_pack") n.externalSlots["SliderPacks"] = 1;
 		if (n.factoryPath == "control.bang")
 		{
 			n.parameters.front().unscaled = true;
+			n.normalizedOutput = Node::Support::No;
 			input(n, "Bang", { 0, 1, 1 }, 0);
 		}
 		if (n.factoryPath == "control.smoothed_parameter")
@@ -491,7 +506,12 @@ Result Catalogue::createBuiltin(Catalogue& output)
 			input(n, "Enabled", { 0, 1, 1 }, 1).names = StringArray{ "Off", "On" };
 		}
 	}
+	auto& expression = networkNode("math.expr");
+	expression.properties = { { "Code" }, { "Debug" } };
+	input(expression, "Value", { 0, 1 }, 1);
 	Factory maths{"math"};
+	pilot.push_back(maths.node<math::sub<1>>());
+	pilot.push_back(maths.node<math::div<1>>());
 	leaf("math", maths.node<math::add<1>>());
 	leaf("math", maths.node<math::mul<1>>());
 	leaf("math", maths.node<math::clear<1>>());
@@ -499,9 +519,11 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	leaf("core", Factory{"core"}.node<core::gain<1>>()).snexChannels |= Node::Dynamic;
 	auto& peak = leaf("core", Factory{"core"}.node<core::peak>());
 	peak.modulationOutput = peak.needsModulationWrapper = true;
+	peak.normalizedOutput = Node::Support::Yes;
 
 	auto toggle = Factory{"control"}.node<control::input_toggle<1, parameter::empty>>();
 	NodeBuilder::offlineControl(toggle);
+	toggle.normalizedOutput = Node::Support::No;
 	for (auto& p : toggle.parameters)
 		p.unscaled = p.info.getId() == "Value1" || p.info.getId() == "Value2";
 	// No standalone target binding: this control node also requires a parameter class.

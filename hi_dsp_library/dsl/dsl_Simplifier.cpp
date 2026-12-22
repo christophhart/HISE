@@ -64,6 +64,71 @@ private:
 		row.matchRange = true;
 	}
 
+	// Reconstruct only single primitives. Keep all extra configuration in explicit node form.
+	static String compact(const GraphAST::Expression& node)
+	{
+		if (node.properties.size() != 1) return {};
+		const auto& p = node.properties.front();
+		auto literal = [](const var& v) { return JSON::toString(v, true, 17); };
+		if (node.path == "math.expr" || node.path == "control.cable_expr")
+		{
+			auto text = p.value.toString();
+			if (p.key != "Code" || text.trim() != text || text.containsAnyOf("{};\r\n")
+			    || text.contains("..") || text.contains("//") || text.substring(0, 2).endsWithChar('=')) return {};
+			return text;
+		}
+		if (node.path == "control.normaliser" && p.key == "Value")
+		{
+			const auto* range = GraphAST::find(p.fields, "Range");
+			const auto* step = GraphAST::find(p.fields, "Interval");
+			if (!range || p.fields.size() != (step ? 2 : 1)) return {};
+			StringArray bounds;
+			for (const auto& v : *range->value.getArray()) bounds.add(literal(v));
+			auto text = bounds.joinIntoString(" .. ");
+			if (step) text << ", Interval:" << literal(step->value);
+			return text;
+		}
+		if (node.path == "control.pma" || node.path == "control.pma_unscaled")
+		{
+			if (p.key != "Add" && p.key != "Multiply") return {};
+			const auto* row = node.parameter(p.key);
+			if (!row || !row->hasValue || node.automated.contains(p.key)) return {};
+			const auto v = row->value;
+			if (row->range.rng.start != jmin(-1.0, v) || row->range.rng.end != jmax(1.0, v)) return {};
+			if (!p.fields.empty() && (p.fields.size() != 2 || !GraphAST::find(p.fields, "Range")
+			    || !GraphAST::find(p.fields, "Value") || row->range.inv || row->range.rng.skew != 1)) return {};
+			return String(p.key == "Add" ? "+= " : "*= ") + literal(v);
+		}
+		if (p.key != "Value" || !p.fields.empty() || !p.value.isDouble()) return {};
+		if (node.path == "math.add") return "+= " + literal(p.value);
+		if (node.path == "math.sub") return "-= " + literal(p.value);
+		if (node.path == "math.mul") return "*= " + literal(p.value);
+		if (node.path == "math.div" && (double)p.value > 0) return "/= " + literal(p.value);
+		return {};
+	}
+
+	// A PMA can only be abbreviated if re-inferring the entire chain preserves its clipping behaviour.
+	bool canCompactOperators(const GraphAST& ast) const
+	{
+		auto trial = ast;
+		auto& group = trial.graph.children.front();
+		bool any = false;
+		for (auto& node : group.children)
+		{
+			if (node.path != "control.pma" && node.path != "control.pma_unscaled") continue;
+			if (compact(node).isEmpty()) continue;
+			any = node.inferScaling = true;
+			node.path = "control.pma";
+		}
+		if (!any) return false;
+		try { OperatorScaling(catalogue).resolve(trial); }
+		catch (const TokenLocation::Error&) { return false; }
+		const auto& original = ast.graph.children.front().children;
+		for (size_t i = 0; i < original.size(); ++i)
+			if (group.children[i].path != original[i].path) return false;
+		return true;
+	}
+
 	// Only fold a generated offline prefix when all stages are reached once in placement order.
 	void inlineControls(GraphAST& ast) const
 	{
@@ -72,6 +137,7 @@ private:
 		const auto& group = children.front();
 		if (group.explicitId || !group.properties.empty()) return;
 		const auto& nodes = group.children;
+		const bool compactPma = canCompactOperators(ast);
 		size_t next = 0;
 		auto fold = [&](auto& self, GraphAST::Outputs& outputs) -> bool
 		{
@@ -84,7 +150,13 @@ private:
 					if (!record || !record->canAutoPlace() || !node.children.empty() || stage.parameter != "Value")
 						return false;
 					stage.reference = false;
-					stage.properties = node.properties;
+					const auto text = compact(node);
+					if (text.isNotEmpty() && (compactPma || !node.path.startsWith("control.pma")))
+					{
+						stage.transform = std::make_shared<GraphAST::Transform>();
+						stage.transform->body.content = text;
+					}
+					else stage.properties = node.properties;
 					stage.properties.push_back({ "ID", node.id });
 					stage.path = node.path;
 					stage.parameter.clear();
@@ -198,6 +270,16 @@ private:
 			}
 			else if (auto p = record ? record->findParameter(row.name) : nullptr) simplifyTarget(node, row, *p);
 			else errors.push_back({ 0, "Unknown parameter " + node.path + "." + row.name });
+		}
+		if (!node.explicitId && node.path.startsWith("math."))
+		{
+			auto text = compact(node);
+			if (text.isNotEmpty())
+			{
+				node.transform = std::make_shared<GraphAST::Transform>();
+				node.transform->body.content = text;
+				list.clear();
+			}
 		}
 		for (auto& child : node.children) simplifyNode(child, false);
 	}

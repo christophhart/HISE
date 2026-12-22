@@ -35,11 +35,29 @@ snex_compiler expand --input:tools/snex_compiler/graph_tests/GraphDemo.snex -DHI
 flag to 0 to see the other branch. The preprocessor handles directives, numeric `-D` substitutions and
 source offsets. Only active graph bodies reach this function, once per block in source order.
 
-The DSL keywords are `using` (prototype), `define @id` (one instance), `template` (parameterized prototype)
-and `network` (root). The first three accept `= expression;` or a body with `Graph:` and local properties.
+The DSL keywords are `using` (prototype or alias), `define @id` (one instance), `template` (parameterized
+prototype), `network` (root) and `const`. The first three accept `= expression;` or a body with `Graph:`
+and local properties. Declare constants before use:
+
+```cpp
+const value N = 4;
+using Count = N;
+const range MIDI { 0 .. 127, Interval:1 };
+const range Bipolar<X> = -X .. X;
+const operator Multiply<G> { *= G };
+const expr Sat<G> { Math.tanh(input * G) };
+```
+
+Only literal values are allowed in `const value`. Operators and formulas require braces. Use `Range:MIDI`
+in a parameter record or `=> MIDI =>` for a normaliser. `Value` fields can be written directly on nodes
+with that parameter. `Multiply<Count>` becomes a math node in audio and a PMA in a cable. Anonymous
+`{ *= 4 }` and `{ Math.abs(input) }` work too. Formula checks are structural, not SNEX compilation.
+
 `Parameters` and `Connections` belong to a network or container. Public `ExternalData` belongs to the network.
 Substitute one of these files in `graph_tests/` in the command above to inspect the linker:
 
+- `Constants.snex`: aliases, property literals, parameterized ranges and interval overrides.
+- `InlineExpressions.snex`: audio primitives, PMA scaling, normalisers and formulas.
 - `WetDry.snex`: inline offline controls, ordered switch outputs and modulation fan-out.
 - `Feedback.snex`: frame processing and a routing send connected to a receive.
 - `ScopedFeedback.snex`: two delay lines, cross-instance feedback, matched gain and a numeric midpoint.

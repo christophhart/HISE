@@ -10,6 +10,7 @@ Result Catalogue::addControl()
 		.build();
 	static_assert(std::is_base_of_v<control::pimpl::no_processing, Fader>);
 	NodeBuilder::offlineControl(node);
+	node.normalizedOutput = Node::Support::Yes;
 	node.polyphonic = Node::Support::No;
 	if (auto r = docs::describeControl(node); r.failed()) return r;
 	return add(std::move(node));
