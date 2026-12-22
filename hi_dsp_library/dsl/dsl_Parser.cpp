@@ -21,7 +21,9 @@ struct Parser : public TokenIterator<GraphToken>, public PassBase
 		{
 			try
 			{
+				const auto count = ast.definitions.size();
 				parseDeclaration();
+				if (ast.definitions.size() > count) ast.definitions.back().end = getOffset();
 			}
 			catch (const TokenLocation::Error& e)
 			{
@@ -62,6 +64,13 @@ private:
 		skipToBoundary({ end });
 		if (currentType != end) location.throwError("Unterminated constant or inline expression");
 		body.content = String(start, location.location);
+		auto tokens = TokenIterator<T>(body.content);
+		while (!tokens.isEOF())
+		{
+			if (tokens.currentType == T::identifier)
+				ast.names.push_back({ tokens.currentValue.toString(), "", {}, body.offset + tokens.getOffset() });
+			tokens.skip();
+		}
 		if (body.content.trim().isEmpty()) location.throwError("Empty expression");
 		if (braces) skip();
 	}
@@ -77,7 +86,10 @@ private:
 		else if (type == "convert") body.kind = Constant::Convert;
 		else if (type == "operator") body.kind = Constant::Operator;
 		else location.throwError("Expected value, range, expr, convert or operator after const");
+		const auto at = getOffset();
 		const auto name = identifier();
+		ast.definitions.push_back({ name, at });
+		body.trace.emplace_back(name, at);
 		if (ast.constants.count(name) || ast.declarations.count(name) || name == "true" || name == "false")
 			location.throwError("Invalid or duplicate constant: " + name);
 		if (matchIf(T::lessThan))
@@ -85,6 +97,7 @@ private:
 			if (body.kind == Constant::Value) location.throwError("const value cannot take arguments");
 			do
 			{
+				ast.definitions.back().formals[currentValue.toString()] = getOffset();
 				if (!body.formals.addIfNotAlreadyThere(identifier())) location.throwError("Duplicate scalar argument");
 			} while (matchIf(T::comma));
 			match(T::greaterThan);
@@ -112,6 +125,7 @@ private:
 		if (currentType == T::openBrace) capture(use.body, true);
 		else
 		{
+			ast.names.push_back({ currentValue.toString(), "", {}, getOffset() });
 			use.body = *constant();
 			const auto name = identifier();
 			if (matchIf(T::lessThan))
@@ -156,16 +170,19 @@ private:
 		{
 			const bool instance = keyword == T::define_;
 			if (instance) match(T::at);
+			const auto at = getOffset();
 			const auto name = identifier();
+			ast.definitions.push_back({ name, at });
 			if (ast.declarations.count(name) || ast.constants.count(name)) location.throwError("Duplicate declaration: " + name);
 			auto& declaration = ast.declarations[name];
 			declaration.isInstance = instance;
-			declaration.offset = start;
+			declaration.offset = at;
 			if (keyword == T::template_)
 			{
 				match(T::lessThan);
 				do
 				{
+					ast.definitions.back().formals[currentValue.toString()] = getOffset();
 					if (!declaration.formals.addIfNotAlreadyThere(identifier()))
 						location.throwError("Duplicate template parameter");
 				} while (matchIf(T::comma));
@@ -179,8 +196,10 @@ private:
 					look.skip();
 					if (look.currentType == T::semicolon)
 					{
+						ast.names.push_back({ currentValue.toString(), "", {}, getOffset() });
 						auto alias = *constant();
 						alias.declaredAt = start;
+						alias.trace.insert(alias.trace.begin(), { name, at });
 						ast.constants.emplace(name, std::move(alias));
 						ast.declarations.erase(name);
 						skip();
@@ -200,6 +219,7 @@ private:
 		}
 		else if (matchIf(T::dot) || matchIf(T::at))
 		{
+			ast.names.push_back({ currentValue.toString(), keyword == T::dot ? "class" : "@", {}, getOffset() });
 			auto& blocks = keyword == T::dot ? ast.classes : ast.selectors;
 			const auto name = identifier();
 			if (blocks.count(name)) location.throwError("Duplicate property block: " + name);
@@ -209,6 +229,7 @@ private:
 		{
 			if (ast.id.isNotEmpty()) location.throwError("Duplicate network declaration");
 			ast.offset = start;
+			ast.names.push_back({ currentValue.toString(), "network", {}, getOffset() });
 			ast.id = identifier();
 			parseProperties(ast.properties, false, &ast.graph);
 			if (ast.graph.path.isEmpty()) location.throwError("Missing Graph property");
@@ -236,7 +257,8 @@ private:
 		return look.currentType != T::colon && look.currentType != T::openBracket;
 	}
 
-	void parseProperties(Properties& list, bool bracket, Expression* graph = nullptr, bool parameter = false)
+	void parseProperties(Properties& list, bool bracket, Expression* graph = nullptr,
+	                     bool parameter = false, String factory = {})
 	{
 		match(bracket ? T::openBracket : T::openBrace);
 		const auto end = bracket ? T::closeBracket : T::closeBrace;
@@ -257,11 +279,13 @@ private:
 			}
 			else if (matchIf(T::dot))
 			{
+				ast.names.push_back({ currentValue.toString(), ".", {}, getOffset() });
 				item.kind = Property::Import;
 				item.key = "." + identifier();
 			}
 			else if (bracket && !parameter && matchIf(T::at))
 			{
+				ast.names.push_back({ currentValue.toString(), "node", factory, getOffset() });
 				item.key = "ID";
 				item.value = identifier();
 			}
@@ -310,10 +334,15 @@ private:
 		match(end);
 	}
 
-	String path()
+	String path(bool reference = false)
 	{
+		ast.names.push_back({ currentValue.toString(), reference ? "@" : "", {}, getOffset() });
 		auto result = identifier();
-		while (matchIf(T::dot)) result << "." << identifier();
+		while (matchIf(T::dot))
+		{
+			if (reference) ast.names.push_back({ currentValue.toString(), "member", result, getOffset() });
+			result << "." << identifier();
+		}
 		return result;
 	}
 
@@ -336,7 +365,8 @@ private:
 		stage.reference = matchIf(T::at);
 		if (data && !stage.reference) location.throwError("Expected @instance for external data");
 		if (!stage.reference && (constant() || currentType == T::openBrace)) parseTransform(stage);
-		else stage.path = path();
+		else stage.path = path(stage.reference);
+		stage.end = getOffset();
 		if (data)
 		{
 			if (currentType == T::openBracket) stage.localIndex = parseIndex();
@@ -344,7 +374,7 @@ private:
 		else
 		{
 			if (!stage.reference && matchIf(T::lessThan)) parseArguments(stage.arguments);
-			if (!stage.reference && currentType == T::openBracket) parseProperties(stage.properties, true);
+			if (!stage.reference && currentType == T::openBracket) parseProperties(stage.properties, true, nullptr, false, stage.path);
 			parseArrow(stage.next);
 		}
 		return stage;
@@ -365,12 +395,17 @@ private:
 				Stage adapter;
 				adapter.reference = false;
 				adapter.path = "control.unscaler";
-				adapter.offset = offset;
+				adapter.offset = adapter.arrow = offset;
+				for (auto& target : slot) target.arrow = offset;
 				adapter.next.push_back(std::move(slot));
 				slot.clear();
 				slot.push_back(std::move(adapter));
 			}
-			else for (auto& stage : slot) stage.matchInput = matching;
+			else for (auto& stage : slot)
+			{
+				stage.arrow = offset;
+				stage.matchInput = matching;
+			}
 		}
 	}
 
@@ -421,12 +456,15 @@ private:
 			else if (item.key == "Connections")
 			{
 				row.kind = Row::Connection;
-				match(T::at);
-				row.name = path();
+				row.formalSource = !matchIf(T::at);
+				if (row.formalSource && (ast.definitions.empty() || ast.definitions.back().end != 0
+				    || !ast.definitions.back().formals.count(currentValue.toString()))) match(T::at);
+				row.name = path(!row.formalSource);
 				parseArrow(row.outputs, true);
 			}
 			else
 			{
+				ast.names.push_back({ currentValue.toString(), "parameter", {}, getOffset() });
 				row.name = identifier();
 				if (currentType == T::openBracket) parseProperties(row.properties, true, nullptr, true);
 				if (const auto* id = GraphAST::find(row.properties, "ID"))
@@ -449,6 +487,7 @@ private:
 		if (currentType == T::identifier && !literalOnly && constant())
 		{
 			if (constant()->kind != Constant::Value) location.throwError("Expected a value constant");
+			ast.names.push_back({ currentValue.toString(), "", {}, getOffset() });
 			item.value = constant()->literal;
 			skip();
 		}
@@ -478,6 +517,13 @@ private:
 	bool startsCableArgument() const
 	{
 		if (currentType == T::at) return true;
+		if (currentType == T::identifier && !ast.definitions.empty() && !ast.definitions.back().end
+		    && ast.definitions.back().formals.count(currentValue.toString()))
+		{
+			auto next = static_cast<const TokenIterator<T>&>(*this);
+			next.skip();
+			return next.currentType == T::dot;
+		}
 		if (currentType != T::openParen) return false;
 		auto look = static_cast<const TokenIterator<T>&>(*this);
 		look.skip();
@@ -549,7 +595,7 @@ private:
 					match(T::greaterThan);
 				}
 			}
-			if (currentType == T::openBracket) parseProperties(term.properties, true);
+			if (currentType == T::openBracket) parseProperties(term.properties, true, nullptr, false, term.path);
 			if (matchIf(T::colon)) term.children.push_back(parseTerm());
 		}
 		parseArrow(term.outputs);

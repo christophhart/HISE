@@ -12,8 +12,10 @@ struct Linker
 	using Row = GraphAST::Row;
 	using Data = NetworkHelpers::Data;
 
-	Linker(const metadata::Catalogue& records, const std::vector<GraphAST::Scope>& namespaces) :
-		catalogue(records), scopes(namespaces) {}
+	Linker(const metadata::Catalogue& records, const std::vector<GraphAST::Scope>& namespaces,
+	       GraphAST::Trace& trace) : catalogue(records), scopes(namespaces), activeTrace(trace) {}
+
+	GraphAST::Trace& activeTrace;
 
 	void link(GraphAST& ast)
 	{
@@ -49,6 +51,7 @@ struct Linker
 		for (const auto& param : owner.parameters) names.add(param.name);
 		for (auto& row : rows)
 		{
+			activeTrace = row.trace;
 			if (row.kind == Row::Connection)
 				wire(row, row.scope);
 			else if (row.kind == Row::External)
@@ -149,6 +152,7 @@ private:
 		{
 			const auto& info = parameter.info;
 			auto& row = node.parameters.emplace_back();
+			row.trace = node.trace;
 			NetworkHelpers::factoryInput(node, info, row);
 			row.nativeUnit = parameter.unit;
 			if (row.name == "Value" && node.inputUnit != metadata::Unit::None) row.nativeUnit = node.inputUnit;
@@ -171,6 +175,7 @@ private:
 
 	void index(Node& node)
 	{
+		activeTrace = node.trace;
 		hasArithmetic |= node.inferScaling;
 		resolveParameters(node);
 		for (auto& row : node.parameters) registerParameter(row, node.id, true);
@@ -229,6 +234,7 @@ private:
 
 	void connect(Node& source, Outputs outputs)
 	{
+		activeTrace = source.trace;
 		const auto* record = catalogue.find(source.path);
 		const bool send = source.path == "routing.send";
 		if (!send && !(record && record->modulationOutput))
@@ -279,9 +285,12 @@ private:
 
 	Row& bindInput(Stage& stage)
 	{
+		activeTrace = stage.trace;
+		if (stage.requiredNode.isNotEmpty() && findSymbol(stage.scope, stage.requiredNode) == symbols.end())
+			fail(stage.offset, "Member access requires a node reference: @" + stage.requiredNode);
 		auto name = stage.path;
 		stage.parameter = "Value";
-		if (name.containsChar('.') && findSymbol(stage.scope, name) == symbols.end())
+		if (stage.requiredNode.isNotEmpty() || (name.containsChar('.') && findSymbol(stage.scope, name) == symbols.end()))
 		{
 			stage.parameter = name.fromLastOccurrenceOf(".", false, false);
 			name = name.upToLastOccurrenceOf(".", false, false);
@@ -354,6 +363,7 @@ private:
 
 	void resolveMatch(Row& row)
 	{
+		activeTrace = row.trace;
 		auto& binding = bindings.at(&row);
 		if (binding.resolved) return;
 		visiting.push_back(&row);

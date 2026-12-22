@@ -26,7 +26,40 @@ struct Compiler
 		enum Action { NoAction, InsertConverter, WrapMidiChain, SetCompilation } action = NoAction;
 		int offset = 0;
 		String source, target, parameter, argument, message, suggestion;
+		std::vector<std::pair<String, int>> trace;
 		metadata::Unit expected = metadata::Unit::None, actual = metadata::Unit::None;
+	};
+
+	/** Immutable after analysis. All ranges refer to the original mixed-language document. */
+	struct Model
+	{
+		struct Symbol
+		{
+			String name, kind, factory;
+			Range<int> declaration;
+			std::vector<Range<int>> uses;
+			metadata::Unit unit = metadata::Unit::None;
+		};
+		struct Cable
+		{
+			Range<int> arrow, endpoint, conversion;
+			String source, target, origin, mode, warning, sourceRange, targetRange;
+			metadata::Unit input, expected, output;
+			bool normalised, unscaled, raw, matching;
+			double defaultValue;
+		};
+		Range<int> block;
+		std::vector<Symbol> symbols;
+		std::vector<Cable> cables;
+		const Symbol* symbolAt(int index) const
+		{
+			for (const auto& symbol : symbols)
+			{
+				if (symbol.declaration.contains(index)) return &symbol;
+				for (auto use : symbol.uses) if (use.contains(index)) return &symbol;
+			}
+			return nullptr;
+		}
 	};
 
 	struct Output
@@ -35,6 +68,7 @@ struct Compiler
 		metadata::Node node;
 		Array<hise::UriError> errors, warnings;
 		std::vector<Finding> findings;
+		Model model;
 	};
 
 	static Output compile(const Input& input, const metadata::Catalogue& catalogue);
@@ -43,7 +77,8 @@ struct Compiler
 	/** Source-only context, available even when a graph block is unfinished or inactive. */
 	struct Cursor
 	{
-		enum Kind { Outside, Suppressed, Directive, Expression, Factory, Property, Field, Value } kind = Outside;
+		enum Kind { Outside, Suppressed, Directive, Expression, Factory, Property, Field, Value,
+		            Member, UnitLiteral, Conversion, FormulaOutput } kind = Outside;
 		bool statementStart = false;
 		int braceDepth = 0;
 		Range<int> word;

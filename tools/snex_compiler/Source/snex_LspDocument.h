@@ -48,6 +48,7 @@ public:
 	Json diagnostics(bool clear) const;
 	Json complete(int line, int index, CompletionSession& session, bool colonTrigger);
 
+	Json references(int index, bool includeDeclaration);
 	Json navigate(int line, int index, CompletionSession& session, bool definition, bool markdown);
 	Json symbols(bool hierarchical);
 

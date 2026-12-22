@@ -9,7 +9,8 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 	Cursor result;
 	if (!source.containsChar('#')) return result;
 	auto p = source.getCharPointer();
-	int offset = 0;
+	int offset = 0, arrows = 0;
+	String domain;
 	auto advance = [&]() { ++p; ++offset; };
 	auto word = [](juce_wchar c) { return CharacterFunctions::isLetterOrDigit(c) || c == '_'; };
 	String last, previous, third;
@@ -88,6 +89,13 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 		else
 		{
 			if (offset == index) break;
+			if (c == '{' || c == '}' || c == ';') arrows = 0;
+			if (c == '-' && p[1] == '>')
+			{
+				if (arrows || previous == "$" || previous == "{" || last == ">")
+					if (arrows++ == 0) domain = last;
+				advance();
+			}
 			if (c == '{') ++result.braceDepth;
 			if (c == '}' && result.braceDepth > 0) --result.braceDepth;
 			if (c == '[')
@@ -104,10 +112,16 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 		last = String(start, p);
 	}
 	if (!active) return result;
-	if (last == "@") result.kind = Cursor::Suppressed;
+	if (last == "$" || (last == "->" && arrows && (third == "$" || arrows > 1 || third == "{")))
+	{
+		result.kind = arrows == 0 ? Cursor::UnitLiteral : arrows == 1 ? Cursor::Conversion : Cursor::FormulaOutput;
+		result.owner = domain;
+		if (last == "$") result.word.setStart(result.word.getStart() - 1);
+	}
+	else if (last == "@") result.kind = Cursor::Suppressed;
 	else if (last == ".")
 	{
-		result.kind = third == "@" ? Cursor::Suppressed : Cursor::Factory;
+		result.kind = third == "@" ? Cursor::Member : Cursor::Factory;
 		result.owner = previous;
 	}
 	else if (!brackets.empty())

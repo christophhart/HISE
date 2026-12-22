@@ -6,7 +6,7 @@ namespace dsl
 {
 struct PassBase
 {
-	using ErrorBuilder = std::function<UriLocation(int)>;
+	using ErrorBuilder = std::function<void(UriError&, int)>;
 
 	Array<UriError> getErrors(const ErrorBuilder& f) const
 	{
@@ -15,7 +15,7 @@ struct PassBase
 		for (const auto& e : errors)
 		{
 			auto error = UriError::fail("sn_graph error: " + e.errorMessage);
-			error.fillLocation(f(e.charIndex));
+			f(error, e.charIndex);
 			error.sourceType = UriError::SourceType::Compilation;
 			list.add(error);
 		}

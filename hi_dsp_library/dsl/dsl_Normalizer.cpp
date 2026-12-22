@@ -38,6 +38,12 @@ struct Normalizer : public PassBase
 
 	Normalizer(const GraphAST& source, const metadata::Catalogue& records) : ast(source), catalogue(records) {}
 
+	using Trace = GraphAST::Trace;
+	std::map<int, Trace> origins;
+	Trace activeTrace;
+	bool recoverCables = false, linked = false;
+	std::vector<TokenLocation::Error> recovered;
+
 	GraphAST normalize()
 	{
 		GraphAST result;
@@ -46,6 +52,7 @@ struct Normalizer : public PassBase
 		try
 		{
 			apply(ast.properties, result.properties, {}, true, &result.rows);
+			for (auto& row : result.rows) stamp(row.outputs, 0);
 			auto& root = result.graph;
 			root.path = "container.chain";
 			root.id = root.logicalId = ast.id;
@@ -72,12 +79,18 @@ struct Normalizer : public PassBase
 				if (!ids.reserved.contains(selector.first))
 					errors.push_back({ ast.offset, "Unknown explicit instance @" + selector.first });
 			allocate(root);
-			if (errors.empty()) Linker(catalogue, scopes).link(result);
+			if (errors.empty())
+			{
+				Linker(catalogue, scopes, activeTrace).link(result);
+				linked = true;
+			}
 		}
 		catch (const TokenLocation::Error& e)
 		{
+			if (!activeTrace.empty()) origins[e.charIndex] = activeTrace;
 			errors.push_back(e);
 		}
+		errors.insert(errors.end(), recovered.begin(), recovered.end());
 		processed = true;
 		return result;
 	}
@@ -203,7 +216,7 @@ private:
 
 	// Substitute a formal in cable position before placement. Keep references in the caller's
 	// scope, even if a template declares a local endpoint with the same spelling.
-	void stamp(Outputs& outputs, int scope)
+	void stamp(Outputs& outputs, int scope, const Trace& trace = {})
 	{
 		for (auto& slot : outputs)
 		{
@@ -211,8 +224,13 @@ private:
 			for (auto& stage : slot)
 			{
 				stage.scope = scope;
-				stamp(stage.next, scope);
-				const auto* binding = stage.reference ? nullptr : lookup(scope, stage.path);
+				stage.trace = trace;
+				if (stage.transform)
+					for (const auto& frame : stage.transform->body.trace) stage.trace.push_back(frame);
+				stamp(stage.next, scope, trace);
+				activeTrace = stage.trace;
+				const auto base = stage.path.upToFirstOccurrenceOf(".", false, false);
+				const auto* binding = stage.reference ? nullptr : lookup(scope, base);
 				if (!binding)
 				{
 					resolved.push_back(std::move(stage));
@@ -235,8 +253,23 @@ private:
 					input.next = arg.outputs;
 				}
 				for (auto& group : replacement)
-					for (auto& input : group) input.matchInput = stage.matchInput;
-				stamp(replacement, binding->caller);
+					for (auto& input : group)
+					{
+						input.matchInput = stage.matchInput;
+						input.arrow = stage.arrow;
+					}
+				stamp(replacement, binding->caller, trace);
+				if (stage.path != base)
+				{
+					activeTrace = trace;
+					if (replacement.size() != 1 || replacement.front().size() != 1)
+						throw TokenLocation::Error{ arg.offset, "Member access requires a node reference" };
+					auto& input = replacement.front().front();
+					if (!input.reference || !input.next.empty() || input.requiredNode.isNotEmpty())
+						throw TokenLocation::Error{ input.offset, "Member access requires a node reference" };
+					input.requiredNode = input.path;
+					input.path += stage.path.substring(base.length());
+				}
 				continueCable(replacement, std::move(stage.next), stage.offset);
 				if (replacement.size() != 1)
 				{
@@ -251,7 +284,7 @@ private:
 		}
 	}
 
-	void applyNode(const Properties& properties, Expression& node, int scope)
+	void applyNode(const Properties& properties, Expression& node, int scope, const Trace& trace)
 	{
 		const auto start = node.rows.size();
 		apply(properties, node.properties, node.path, true, &node.rows);
@@ -262,13 +295,34 @@ private:
 			if (!node.isContainer() && !node.path.startsWith("wrap."))
 				throw TokenLocation::Error{ row.offset, "Collections require a container" };
 			row.scope = scope;
-			stamp(row.outputs, scope);
+			row.trace = trace;
+			if (row.formalSource)
+			{
+				Outputs source(1);
+				auto& formal = source.front().emplace_back();
+				formal.reference = false;
+				formal.path = row.name;
+				formal.offset = row.offset;
+				stamp(source, scope, trace);
+				if (source.size() != 1 || source.front().size() != 1 || !source.front().front().reference
+				    || !source.front().front().next.empty())
+					throw TokenLocation::Error{ row.offset, "Expected a source reference" };
+				const auto& ref = source.front().front();
+				row.name = ref.path;
+				row.scope = ref.scope;
+				row.offset = ref.offset;
+			}
+			stamp(row.outputs, scope, trace);
 		}
 	}
 
-	Expression instantiate(const Expression& e, int scope = 0, Expression* operand = nullptr, bool cable = false)
+	Expression instantiate(const Expression& e, int scope = 0, Expression* operand = nullptr,
+	                       bool cable = false, Trace trace = {})
 	{
 		Expression node;
+		if (e.transform && e.trace.empty())
+			for (const auto& frame : e.transform->body.trace) trace.push_back(frame);
+		activeTrace = node.trace = trace;
 		node.offset = e.offset;
 		node.path = e.path;
 		node.scope = scope;
@@ -285,7 +339,7 @@ private:
 				throw TokenLocation::Error{ e.offset, "Expected audio expression for " + e.path };
 			const auto occurrence = (int)scopes.size();
 			scopes.push_back({ scope, {}, {}, binding->caller });
-			node = instantiate(binding->argument, occurrence, operand, cable);
+			node = instantiate(binding->argument, occurrence, operand, cable, trace);
 			if (node.innerScope < 0) node.innerScope = occurrence;
 		}
 		else if (declaration != ast.declarations.end())
@@ -301,7 +355,7 @@ private:
 			Expression child;
 			if (!e.children.empty())
 			{
-				child = instantiate(e.children.front(), scope);
+				child = instantiate(e.children.front(), scope, nullptr, false, trace);
 				operand = &child;
 			}
 			calls.add(e.offset);
@@ -311,7 +365,9 @@ private:
 				throw TokenLocation::Error{ e.offset, "Wrong template arity for " + e.path };
 			for (int i = 0; i < d.formals.size(); ++i)
 				bindings.emplace(std::make_pair(inner, d.formals[i]), Binding{ e.arguments[i], scope });
-			node = instantiate(d.expression, inner, operand, cable);
+			auto nested = trace;
+			nested.emplace_back(e.path, d.offset);
+			node = instantiate(d.expression, inner, operand, cable, nested);
 			if (d.structured)
 			{
 				if (!node.isContainer() && !node.path.startsWith("wrap."))
@@ -322,7 +378,7 @@ private:
 					chain.children.push_back(std::move(node));
 					node = std::move(chain);
 				}
-				applyNode(d.properties, node, inner);
+				applyNode(d.properties, node, inner, nested);
 			}
 			calls.removeLast();
 			if (d.isInstance) identify(node, e.path, d.offset, 0);
@@ -341,7 +397,7 @@ private:
 		{
 			if (operand || e.children.empty()) throw TokenLocation::Error{ e.offset, "Invalid container operand" };
 			node.serialExpression = e.serialExpression;
-			for (const auto& child : e.children) node.children.push_back(instantiate(child, scope));
+			for (const auto& child : e.children) node.children.push_back(instantiate(child, scope, nullptr, false, trace));
 		}
 		else if (e.path == "empty" && !operand && e.children.empty()) node.path = "container.chain";
 		else if (e.path == "oversample" || e.path == "wrap.oversample" || e.path == "chain"
@@ -353,18 +409,19 @@ private:
 			if (e.path == "frame" || e.path == "fix_block") node.path = "wrap." + e.path;
 			else if (e.path.endsWith("oversample")) node.path = "wrap.oversample";
 			else node.path = "container." + e.path;
-			append(node, operand ? std::move(*operand) : instantiate(e.children.front(), scope));
+			append(node, operand ? std::move(*operand) : instantiate(e.children.front(), scope, nullptr, false, trace));
 		}
 		else if (operand || !e.children.empty())
 			throw TokenLocation::Error{ e.offset, "Not a wrapper: " + e.path };
 
 		if (const auto* id = GraphAST::find(e.properties, "ID")) identify(node, id->value.toString(), id->offset, scope);
-		applyNode(e.properties, node, scope);
+		activeTrace = trace;
+		applyNode(e.properties, node, scope, trace);
 		if (!e.outputs.empty())
 		{
 			if (!node.outputs.empty() && !e.transform) throw TokenLocation::Error{ e.offset, "Duplicate cable suffix" };
 			auto suffix = e.outputs;
-			stamp(suffix, scope);
+			stamp(suffix, scope, trace);
 			continueCable(node.outputs, std::move(suffix), e.offset);
 		}
 		return node;
@@ -446,7 +503,8 @@ private:
 				term.arguments = stage.arguments;
 				term.offset = stage.offset;
 				term.transform = stage.transform;
-				auto node = instantiate(term, stage.scope, nullptr, true);
+				term.trace = stage.trace;
+				auto node = instantiate(term, stage.scope, nullptr, true, stage.trace);
 				if (node.path == "$assertUnit")
 				{
 					continueCable(node.outputs, std::move(stage.next), stage.offset);
@@ -490,7 +548,17 @@ private:
 			Properties fields;
 			apply(row.properties, fields, {});
 			row.properties = std::move(fields);
-			expand(row.outputs, bucket);
+			const auto checkpoint = bucket.size();
+			try { expand(row.outputs, bucket); }
+			catch (const TokenLocation::Error& e)
+			{
+				// Only inspect unaffected rows. No invented signal may cross the broken cable.
+				if (!recoverCables || row.kind != Row::Parameter || !calls.isEmpty()) throw;
+				bucket.resize(checkpoint);
+				row.outputs.clear();
+				origins[e.charIndex] = activeTrace;
+				recovered.push_back(e);
+			}
 		}
 	}
 

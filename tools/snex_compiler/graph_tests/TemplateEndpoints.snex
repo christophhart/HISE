@@ -1,0 +1,17 @@
+#graph
+template Ratio<Target> = control.pma => Target.FreqRatio;
+template Forward<T> = Ratio<T>;
+template Send<Endpoint> = control.pma => Endpoint;
+template Select<T> = Send<T.FreqRatio>;
+template Wire<Source, Target>
+{
+	Graph:math.add;
+	Connections:{ Source => Target.FreqRatio; };
+};
+network TemplateEndpoints
+{
+	Graph:Forward<@first> -> core.file_player[@first] ->
+	      Select<@second> -> core.file_player[@second] ->
+	      core.peak[@meter] -> Wire<@meter, @third> -> core.file_player[@third];
+};
+#endgraph

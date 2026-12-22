@@ -71,6 +71,14 @@ Substitute one of these files in `graph_tests/` in the command above to inspect 
 - `EnvelopeEndpoints.snex`: Gate input and output on one envelope, with CV and Gate wired in reverse order.
 - `ChoiceBindings.snex`: compact mode aliases, numeric choice labels and a disconnected switch slot.
 - `ComponentEndpoints.snex`: `empty`, `?`, named Gate output, whitespace-free IDs and a cable-only template.
+- `TemplateEndpoints.snex`: pass a node as `Ratio<@player>` to select `Target.FreqRatio` inside
+  the template. Bare formals can still accept already selected endpoints. Expansion diagnostics carry
+  declaration locations in the CLI callstack and LSP related information.
+- `RawCables.snex`: `|=>` shares an unscaler per occupied output slot. `{ 0 .. 12 }` uses
+  `control.minmax2norm`, not the legacy normalised pass-through.
+- `Conversions.snex`: typed ranges, `{ $hz -> $ms }`, formula contracts and expression arguments.
+  Known unit mismatches produce warnings, not implicit conversions. The CLI reports them before the
+  generation placeholder. LSP syntax analysis skips generation. Neither applies suggested edits.
 - `templates/`: one self-contained graph for each of the 15 builtin `TemplateNodeFactory` registrations.
 
 Reprocess the reconstructed DSL between `#graph` and `#endgraph` to compare XML and canonical text.
@@ -396,6 +404,12 @@ Lookup supports locals, simple receivers and qualified names, not arbitrary chai
 
 Hover uses the full, case-sensitive identifier under the pointer and shows signatures and available
 completion documentation. Go-to-definition targets declarations in the open snapshot, not files on disk.
+Graph navigation also supports find-all-references. Hover concrete `=>`, `<=>` and `|=>` operators to inspect
+units, scaling, known ranges, provenance and fan-out. Conversion completion uses catalogue signatures.
+There is no speculative instantiation of generic templates or numerical interval propagation.
+Restart the Zed language server after the Debug build. Highlighting separately requires committing the
+regenerated `tree-sitter-snex/src` in the external extensions checkout, pinning that revision in
+`zed-snex/extension.toml` and reinstalling the dev extension.
 Overloaded calls can return several declarations. Built-ins have documentation but no source location.
 A macro expansion that changes columns can prevent navigation: projected names must match the source.
 Document symbols include nested declarations, with a flat list for clients without hierarchy support.

@@ -35,8 +35,69 @@ int outlineKind(const hise::UriLocationTree& node)
 }
 }
 
+LspDocument::Json LspDocument::references(int index, bool includeDeclaration)
+{
+	Json matches = Json::array();
+	for (const auto& model : analyse()->graphs)
+		if (auto* symbol = model.symbolAt(index))
+		{
+			auto add = [&](juce::Range<int> range)
+			{
+				matches.push_back({ { "uri", uri }, { "range", lspRange(range) } });
+			};
+			if (includeDeclaration) add(symbol->declaration);
+			for (auto range : symbol->uses) add(range);
+			return matches;
+		}
+	return nullptr;
+}
+
 LspDocument::Json LspDocument::navigate(int line, int index, CompletionSession& session, bool definition, bool markdown)
 {
+	for (const auto& model : analyse()->graphs)
+	{
+		if (!model.block.contains(index)) continue;
+		if (definition)
+		{
+			if (const auto* s = model.symbolAt(index))
+				return { { "uri", uri }, { "range", lspRange(s->declaration) } };
+			break;
+		}
+		using Unit = scriptnode::metadata::Unit;
+		auto unit = [](Unit u) { return u == Unit::None ? juce::String("unknown") : "$" + unitName(u); };
+		juce::Range<int> range;
+		juce::String info;
+		for (const auto& c : model.cables)
+		{
+			if (c.conversion.contains(index))
+			{
+				range = c.conversion;
+				info << c.mode << "\nInput: " << unit(c.expected) << "\nOutput: " << unit(c.output);
+				break;
+			}
+			if (!c.arrow.contains(index) && !c.endpoint.contains(index)) continue;
+			if (info.isEmpty())
+			{
+				range = c.arrow.contains(index) ? c.arrow : c.endpoint;
+				info << "Source: " << c.source << "\nUnit: " << unit(c.input)
+				     << "\nDomain: " << (c.normalised ? "Normalised" : "Raw");
+				if (c.sourceRange.isNotEmpty()) info << "\nRange: " << c.sourceRange;
+				if (c.origin != c.source) info << "\nInferred from: " << c.origin;
+				if (c.raw) info << "\nAdapter: control.unscaler -> Raw";
+			}
+			info << "\nTarget: " << c.target << "  " << unit(c.expected)
+			     << (c.unscaled ? "  Unscaled" : "  Scaled input") << " (" << c.targetRange << ")";
+			if (!c.unscaled && (c.raw || !c.normalised)) info << "\nScaling: bypassed by raw source";
+			if (c.matching) info << "\nInherited from " << c.target << ": default " << c.defaultValue;
+			if (c.warning.isNotEmpty()) info << "\nWarning: " << c.warning;
+		}
+		if (info.isNotEmpty())
+		{
+			if (markdown) info = "```text\n" + info + "\n```";
+			return { { "contents", { { "kind", markdown ? "markdown" : "plaintext" }, { "value", info.toStdString() } } },
+			         { "range", lspRange(range) } };
+		}
+	}
 	mcl::CompletionContext context;
 	const auto candidates = matchesAt(line, index, session, context, true, false);
 	const auto input = context.previousExpression + context.input;

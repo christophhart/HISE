@@ -93,8 +93,9 @@ LanguageServer::Json LanguageServer::dispatch(const Json& body)
 		Json capabilities = { { "positionEncoding", "utf-16" }, { "textDocumentSync", std::move(sync) } };
 		capabilities["hoverProvider"] = true;
 		capabilities["definitionProvider"] = true;
+		capabilities["referencesProvider"] = true;
 		capabilities["documentSymbolProvider"] = true;
-		capabilities["completionProvider"] = { { "triggerCharacters", { ".", ":" } } };
+		capabilities["completionProvider"] = { { "triggerCharacters", { ".", ":", "$", ">" } } };
 		return result(id, { { "capabilities", std::move(capabilities) },
 		                    { "serverInfo", { { "name", "snex_compiler" } } } });
 	}
@@ -107,7 +108,8 @@ LanguageServer::Json LanguageServer::dispatch(const Json& body)
 	}
 
 	if (method == "textDocument/completion" || method == "textDocument/hover"
-		|| method == "textDocument/definition" || method == "textDocument/documentSymbol")
+		|| method == "textDocument/definition" || method == "textDocument/documentSymbol"
+		|| method == "textDocument/references")
 	{
 		if (!body.contains("params"))
 			return error(id, -32602, "Missing document parameters");
@@ -142,6 +144,11 @@ LanguageServer::Json LanguageServer::documentRequest(const Json& id, const Json&
 	if (index < 0)
 		return error(id, -32602, "Invalid UTF-16 position");
 
+	if (method == "textDocument/references")
+	{
+		const Json::json_pointer include("/context/includeDeclaration");
+		return result(id, doc.references(index, params.contains(include) && params.at(include) == true));
+	}
 	if (method != "textDocument/completion")
 		return result(id, doc.navigate(row, index, completionSession, method == "textDocument/definition", markdownHover));
 

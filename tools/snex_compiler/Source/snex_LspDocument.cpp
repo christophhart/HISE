@@ -168,6 +168,7 @@ LspDocument::Json LspDocument::diagnostics(bool clear) const
 		auto issues = report->errors;
 		if (validation.has_value() && validation->failed())
 			issues.add(*validation);
+		juce::StringArray seen;
 		for (const auto& issue : issues)
 		{
 			int severity;
@@ -180,9 +181,17 @@ LspDocument::Json LspDocument::diagnostics(bool clear) const
 			default: continue;
 			}
 			const auto range = positions.tokenRange(issue);
-			items.push_back({ { "range", lspRange(range) },
-			                  { "severity", severity }, { "source", "snex" },
-			                  { "message", issue.errorMessage.toStdString() } });
+			Json item = { { "range", lspRange(range) }, { "severity", severity }, { "source", "snex" },
+			              { "message", issue.errorMessage.toStdString() } };
+			juce::String key;
+			key << issue.charIndex << ":" << severity << ":" << issue.errorMessage;
+			for (auto it = issue.callstack.rbegin(); it != issue.callstack.rend(); ++it)
+			{
+				key << ":" << it->second.charIndex;
+				Json location = { { "uri", uri }, { "range", lspRange(positions.tokenRange(it->second)) } };
+				item["relatedInformation"].push_back({ { "location", location }, { "message", it->first.toStdString() } });
+			}
+			if (seen.addIfNotAlreadyThere(key)) items.push_back(std::move(item));
 		}
 	}
 	return { { "jsonrpc", "2.0" }, { "method", "textDocument/publishDiagnostics" },

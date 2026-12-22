@@ -52,7 +52,12 @@ mcl::TokenCollection::List LspDocument::matchesAt(int line, int index, Completio
 	const juce::String text(start, start + row.getLength());
 	const auto graph = scriptnode::dsl::Compiler::cursorAt(source.code, index);
 	if (graph.kind != scriptnode::dsl::Compiler::Cursor::Outside)
-		return graphMatches(graph, session, context, text, row.getStart(), index, exact);
+	{
+		const scriptnode::dsl::Compiler::Model* model = nullptr;
+		for (const auto& candidate : analyse()->graphs)
+			if (candidate.block.contains(index)) model = &candidate;
+		return graphMatches(graph, session, context, text, row.getStart(), index, exact, model);
+	}
 	if (colonTrigger && (column < 2 || text.substring(column - 2, column) != "::"))
 		return {};
 

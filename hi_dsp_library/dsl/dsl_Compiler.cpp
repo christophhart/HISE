@@ -15,25 +15,44 @@ hise::UriLocation Compiler::Input::locationAt(int offset) const
 static Compiler::Output processGraph(const Compiler::Input& input, const metadata::Catalogue& catalogue, bool analyse)
 {
 	Compiler::Output output;
+	Parser parser(input.source);
+	const std::map<int, GraphAST::Trace>* origins = nullptr;
 	auto failed = [&](const PassBase& pass)
 	{
-		output.errors.addArray(pass.getErrors([&](int offset) { return input.locationAt(offset); }));
+		output.errors.addArray(pass.getErrors([&](UriError& error, int offset)
+		{
+			error.fillLocation(input.locationAt(offset));
+			if (origins && origins->count(offset))
+				for (const auto& frame : origins->at(offset))
+					error.callstack.emplace_back(frame.first, input.locationAt(frame.second));
+			if (error.callstack.empty())
+				for (const auto& d : parser.ast.definitions)
+					if (offset >= d.offset && offset < d.end)
+						error.callstack.emplace_back(d.name, input.locationAt(d.offset));
+		}));
 		return !pass.wasOk();
 	};
 
-	Parser parser(input.source);
 	parser.parse();
-	if (failed(parser)) return output;
+	ModelBuilder builder{ input, output.model, parser.ast };
+	if (failed(parser))
+	{
+		if (analyse) builder.collect();
+		return output;
+	}
 
 	Validator validator(parser.ast, catalogue);
 	validator.validate();
+	if (analyse) builder.collect();
 	if (failed(validator)) return output;
 
 	Normalizer normalizer(parser.ast, catalogue);
+	normalizer.recoverCables = analyse;
 	auto instance = normalizer.normalize();
-	if (failed(normalizer)) return output;
+	origins = &normalizer.origins;
+	if (failed(normalizer) && !normalizer.linked) return output;
 
-	CableTypeResolver{ catalogue, output.findings }.resolve(instance);
+	CableTypeResolver{ catalogue, output.findings }.resolve(instance, analyse ? &builder : nullptr);
 	Autofixer::report(input, output);
 	if (analyse)
 	{

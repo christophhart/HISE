@@ -6,6 +6,21 @@ namespace dsl
 // Value-owned expressions: specializing a prototype must never modify another occurrence.
 struct GraphAST
 {
+	using Trace = std::vector<std::pair<String, int>>;
+	struct Definition
+	{
+		String name;
+		int offset = 0, end = 0;
+		std::map<String, int> formals;
+	};
+	std::vector<Definition> definitions;
+	struct Name
+	{
+		String name, kind, factory;
+		int offset;
+	};
+	std::vector<Name> names;
+
 	struct Row;
 	struct Transform;
 	struct Property
@@ -33,6 +48,8 @@ struct GraphAST
 		var literal;
 		int declaredAt = 0;
 		bool braced = false;
+		metadata::Unit rangeUnit = metadata::Unit::None;
+		Trace trace;
 	};
 	std::map<String, Constant> constants;
 
@@ -50,7 +67,9 @@ struct GraphAST
 	// The outer list preserves output slots, the inner list preserves ordered fan-out.
 	struct Stage
 	{
-		String path, parameter;
+		String path, parameter, requiredNode;
+		Trace trace;
+		int arrow = -1, end = -1;
 		int offset = 0;
 		int scope = 0;
 		bool reference = true;
@@ -71,6 +90,8 @@ struct GraphAST
 		int offset = 0;
 		int publicIndex = -1;
 		int scope = 0;
+		bool formalSource = false;
+		Trace trace;
 		bool matchRange = false;
 		Properties properties;
 		Outputs outputs;
@@ -90,6 +111,7 @@ struct GraphAST
 		Properties properties;
 		std::vector<Expression> children, arguments;
 		bool cableArgument = false;
+		Trace trace;
 		String id, logicalId, prototypeName, internalKey;
 		bool explicitId = false;
 		bool serialExpression = false;

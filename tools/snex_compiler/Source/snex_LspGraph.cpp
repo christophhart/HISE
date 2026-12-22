@@ -5,7 +5,7 @@ namespace
 // Return ordinary editor tokens so hover and completion share lookup, docs and replacement ranges.
 mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor& cursor,
 	LspDocument::CompletionSession& session, mcl::CompletionContext& context,
-	const juce::String& line, int start, int index, bool exact)
+	const juce::String& line, int start, int index, bool exact, const scriptnode::dsl::Compiler::Model* model)
 {
 	using Cursor = scriptnode::dsl::Compiler::Cursor;
 	using Token = mcl::TokenCollection::Token;
@@ -36,7 +36,7 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 	if (cursor.statementStart)
 	{
 		if (cursor.braceDepth == 0)
-			for (auto name : { "using", "define", "template", "network" }) keyword(name);
+			for (auto name : { "using", "define", "template", "network", "const" }) keyword(name);
 		else if (cursor.braceDepth == 1)
 			for (auto name : { "Graph", "Parameters", "Connections", "ExternalData" }) keyword(name);
 	}
@@ -47,6 +47,47 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 		session.graphCatalogue = std::move(records);
 	}
 	const auto& catalogue = *session.graphCatalogue;
+	if (cursor.kind == Cursor::Member)
+	{
+		if (!model) return matches;
+		const auto* target = model->symbolAt(cursor.word.getStart() - cursor.owner.length() - 1);
+		if (!target || target->kind != "node") return matches;
+		if (auto* node = catalogue.find(target->factory))
+			for (const auto& p : node->parameters)
+			{
+				const auto id = p.info.getId();
+				add(id.removeCharacters(" \t\r\n"), Kind::Field, scriptnode::docs::markdown(*node, id));
+			}
+		return matches;
+	}
+	if (cursor.kind == Cursor::UnitLiteral || cursor.kind == Cursor::Conversion || cursor.kind == Cursor::FormulaOutput)
+	{
+		using namespace scriptnode::metadata;
+		if (cursor.kind != Cursor::Conversion)
+		{
+			for (auto name : unitNames()) if (name != "none") add("$" + name, Kind::Value);
+			add("$any", Kind::Value);
+			return matches;
+		}
+		auto from = parseUnit(cursor.owner);
+		const auto* converter = catalogue.find("control.converter");
+		if (model)
+			for (const auto& symbol : model->symbols)
+				if (symbol.kind == "range" && symbol.name == cursor.owner)
+				{
+					from = symbol.unit;
+					add("$norm", Kind::Value);
+					add("$midiNorm", Kind::Value);
+				}
+		if (converter)
+			for (const auto& mode : converter->conversions)
+				if (mode.input == from) add("$" + unitName(mode.output), Kind::Value, mode.mode);
+		if (model && converter)
+			for (const auto& s : model->symbols)
+				if (s.kind == "range" && (from == Unit::Norm || from == Unit::MidiNorm || converter->conversion(from, s.unit)))
+					add(s.name, Kind::Value);
+		return matches;
+	}
 	if (cursor.kind == Cursor::Expression || cursor.kind == Cursor::Factory)
 	{
 		juce::String last;
@@ -88,7 +129,7 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 	}
 	else if (cursor.key == "Unit")
 	{
-		for (auto id : { "hz", "ms", "tempo", "pan", "percent", "db" }) add(id, Kind::Value);
+		for (auto id : scriptnode::metadata::unitNames()) if (id != "none") add(id, Kind::Value);
 	}
 	else if (auto node = catalogue.find(cursor.owner))
 	{

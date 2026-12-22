@@ -380,8 +380,8 @@ Use the HSC examples as topology references, not a requirement for website-level
 
 ## B6 - Constants, expressions and cable semantics
 
-B6.1-B6.5 implemented. See `Constants.snex`, `InlineExpressions.snex`, `Matching.snex`,
-`RawCables.snex` and `Conversions.snex` under
+B6.1-B6.6 implemented. See `Constants.snex`, `InlineExpressions.snex`, `Matching.snex`,
+`RawCables.snex`, `Conversions.snex` and `TemplateEndpoints.snex` under
 `tools/snex_compiler/graph_tests`.
 The parser captures bodies. `dsl_Evaluator.cpp` checks typed declarations and lowers each occurrence in context.
 `dsl_OperatorScaling.cpp` chooses PMA output scaling from linked endpoints before serialization. Negative
@@ -442,10 +442,22 @@ verify the inverse editor and interpreted/exported scaling. Structural round tri
      and repeated normalisation with known static bounds outside 0..1. Unsupported conversions are errors.
      Share structured findings across passes. Diagnostic-only Autofixer before NetworkWriter: no source
      or graph mutations. Include statically provable missing MIDI parent and both AllowCompilation cases.
-     Group repeated instance warnings by authored location and details. CLI and LSP show unambiguous hints;
+     Deduplicate repeated warnings at the consumer, not in the compiler. CLI and LSP show unambiguous hints;
      defer applying fixes. Keep domain checks independent of runtime scaling.
-- B6.6: template reference member access (`Target.FreqRatio`) and editor integration. Defer namespaces,
-  general parenthesized wrappers, arbitrary scalar graph template arguments and compile-time arithmetic.
+- B6.6: template endpoints and read-only editor integration. Verified with the Debug SNEX tools,
+  graph round trips and local Tree-sitter parses and capture queries. Zed installation still needs
+  the grammar revision pinned in the external extensions repository and a live editor check.
+  1. `Target.FreqRatio` requires a caller node reference, not a selected endpoint. Allow bare uses
+     alongside member selection, forwarding through nested calls and the same positions as concrete
+     members. Carry declaration IDs and locations in UriError callstacks for errors and warnings from
+     templates, using, define and constants. Keep all diagnostics until presentation.
+  2. Share current-document symbol bindings and linked cable facts with editor tooling. Recover useful
+     facts from incomplete input; no stale results, speculative template inference or interval arithmetic.
+  3. Hover endpoints, conversions and arrows (units, runtime scaling, declared/inherited ranges,
+     provenance, raw adapters, fan-out and warnings). Complete native conversions from signatures and
+     custom outputs including $any. Navigate definitions and references, including formals. No rename.
+  4. Refresh C++-derived Zed grammar and captures through B6.6. Test editor behaviour and regressions.
+  Defer namespaces, general parenthesized wrappers, scalar graph arguments and compile-time arithmetic.
 
 ## C4.5 - Clone authoring before C5
 

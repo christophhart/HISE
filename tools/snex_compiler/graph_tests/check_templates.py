@@ -260,6 +260,10 @@ def main():
                 connections(gate, (life, 'Kill Voice'))
                 xf, = children(offline, 'control.xfader')
                 switches(xf, [(level, 'Value'), (direct, 'Value')])
+            if path.stem == 'TemplateEndpoints':
+                links = root.findall('.//ModulationTargets/Connection')
+                assert [(c.get('NodeId'), c.get('ParameterId')) for c in links] == [
+                    (node, 'FreqRatio') for node in ('first', 'second', 'third')]
             if path.stem == 'TemplateComposition':
                 assert len(root.findall('.//Node[@FactoryPath="filters.one_pole"]')) == 8
                 mod, stereo = children(root, 'container.modchain', 'container.multi')

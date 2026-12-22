@@ -9,9 +9,9 @@ struct Validator : public PassBase
 
 	void validate()
 	{
-		for (const auto& entry : ast.constants)
+		for (auto& entry : ast.constants)
 		{
-			const auto& body = entry.second;
+			auto& body = entry.second;
 			if (body.kind == GraphAST::Constant::Value || body.declaredAt > body.offset) continue;
 			try
 			{
@@ -27,7 +27,7 @@ struct Validator : public PassBase
 				{
 					GraphAST::Property range;
 					var step;
-					evaluator.range(range, step);
+					evaluator.range(range, step, &body.rangeUnit);
 				}
 				else
 				{

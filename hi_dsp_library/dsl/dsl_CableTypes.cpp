@@ -54,6 +54,7 @@ struct CableTypeResolver
 			{
 				Finding f{ Finding::MissingMidiParent, Finding::WrapMidiChain, node.offset };
 				f.target = node.id;
+				f.trace = node.trace;
 				f.message = node.path + " needs a MIDI processing context.";
 				if (!blocked) f.suggestion = "Wrap the node in container.midichain.";
 				else f.action = Finding::NoAction;
@@ -69,6 +70,7 @@ struct CableTypeResolver
 				Finding f{ required ? Finding::CompilationRequired : Finding::CompilationForbidden,
 				           Finding::SetCompilation, node.offset };
 				f.target = node.id;
+				f.trace = node.trace;
 				f.argument = required ? "true" : "false";
 				f.message = node.path + (required ? " requires compilation." : " forbids compilation.");
 				f.suggestion = "Set AllowCompilation:" + f.argument + ".";
@@ -94,6 +96,7 @@ struct CableTypeResolver
 					if (!Evaluator::compatible(result, u))
 					{
 						Finding f{ Finding::ConflictingUnits, Finding::NoAction, row.offset };
+						f.trace = row.trace;
 						f.source = row.name;
 						f.message = "Incompatible inferred units $" + unitName(result) + " and $" + unitName(u) + ".";
 						findings.push_back(f);
@@ -153,6 +156,7 @@ struct CableTypeResolver
 		f.source = edge.macro ? edge.macro->name : edge.source->id;
 		f.target = node.id;
 		f.parameter = s.parameter;
+		f.trace = s.trace;
 		f.expected = expected;
 		f.actual = actual;
 		f.message = node.path + "." + s.parameter + " expects $" + unitName(expected)
@@ -189,6 +193,7 @@ struct CableTypeResolver
 				{
 					Finding f{ Finding::RedundantNormalisation, Finding::NoAction, s.offset };
 					f.target = node.id;
+					f.trace = s.trace;
 					f.message = "Possible redundant normalisation: input is already normalised and bounds extend outside 0..1.";
 					findings.push_back(f);
 				}
@@ -211,7 +216,81 @@ struct CableTypeResolver
 		mismatch(edge, source.unit, expected);
 	}
 
-	void resolve(const GraphAST& ast)
+	String provenance(const Edge& edge, std::set<const Row*>& seen)
+	{
+		if (edge.macro)
+		{
+			if (!seen.insert(edge.macro).second) return {};
+			String label = edge.macro->name;
+			if (edge.macro->matchRange)
+				for (const auto& slot : edge.macro->outputs)
+					for (const auto& s : slot)
+						if (s.matchInput && target(s) && unit(*target(s)) == unit(*edge.macro))
+							return label + " <- @" + s.path + "." + s.parameter;
+			return label;
+		}
+		const auto& n = *edge.source;
+		String label = "@" + n.id;
+		if (auto* record = catalogue.find(n.path); record && record->forwardUnit && !n.typedFormula)
+			for (const auto& name : record->unitGroup)
+			{
+				auto* p = n.parameter(name);
+				if (!p || !seen.insert(p).second) continue;
+				if (unit(*p) != Unit::None) return label + "." + name;
+				if (auto it = incoming.find(p); it != incoming.end() && signal(it->second).unit != Unit::None)
+					return label + "." + name + " <- " + provenance(it->second, seen);
+			}
+		return label;
+	}
+
+	void inspect(const Edge& edge, ModelBuilder& builder, size_t before)
+	{
+		const auto& s = *edge.stage;
+		const auto* p = target(s);
+		if (!p) return;
+		const auto& node = *nodes.at(s.path);
+		if (node.path == "control.unscaler" && s.arrow == s.offset) return;
+		auto& c = builder.model.cables.emplace_back();
+		if (s.arrow >= 0 && !builder.owner(s.arrow)) c.arrow = builder.span(s.arrow, s.arrow + (s.matchInput ? 3 : 2));
+		if (s.end > s.offset)
+		{
+			const auto text = builder.input.source.substring(s.offset, s.end).trimEnd();
+			const auto range = builder.span(s.offset, s.offset + text.length());
+			if (text.startsWithChar('@')) c.endpoint = range;
+			else if (text.startsWithChar('{') || node.inputUnit != Unit::None) c.conversion = range;
+		}
+		const Edge* authored = &edge;
+		c.raw = !edge.macro && edge.source->path == "control.unscaler" && edge.source->offset == s.arrow;
+		if (c.raw)
+			if (auto it = incoming.find(edge.source->parameter("Value")); it != incoming.end()) authored = &it->second;
+		const auto src = signal(*authored);
+		c.input = src.unit;
+		c.normalised = authored->macro ? Evaluator::normalised(src.unit) : src.normalised;
+		c.unscaled = p->unscaled;
+		c.expected = unit(*p);
+		if (auto* record = catalogue.find(node.path); record && record->unitGroup.contains(s.parameter)
+		    && !node.typedFormula) c.expected = group(node, *record);
+		c.output = output(node).unit;
+		c.matching = s.matchInput;
+		if (c.raw && !c.arrow.isEmpty()) c.arrow = builder.span(s.arrow, s.arrow + 3);
+		c.source = authored->macro ? authored->macro->name : "@" + authored->source->id;
+		c.target = "@" + node.id + "." + s.parameter;
+		std::set<const Row*> seen;
+		c.origin = provenance(*authored, seen);
+		auto bounds = [](const Row& row)
+		{
+			const auto& r = row.range;
+			return String(r.inv ? r.rng.end : r.rng.start) + " .. " + String(r.inv ? r.rng.start : r.rng.end);
+		};
+		if (authored->macro) c.sourceRange = bounds(*authored->macro);
+		c.targetRange = bounds(*p);
+		c.defaultValue = p->defaultValue;
+		c.mode = node.path;
+		if (const auto* mode = GraphAST::find(node.properties, "Mode")) c.mode << ": " << mode->value.toString();
+		for (auto i = before; i < findings.size(); ++i) c.warning << findings[i].message << " " << findings[i].suggestion;
+	}
+
+	void resolve(const GraphAST& ast, ModelBuilder* builder)
 	{
 		const auto* compilation = GraphAST::find(ast.properties, "AllowCompilation");
 		const auto* poly = GraphAST::find(ast.properties, "AllowPolyphonic");
@@ -219,7 +298,12 @@ struct CableTypeResolver
 		for (const auto& row : ast.rows)
 			if (row.kind == Row::Parameter) collect(row.outputs, &ast.graph, &row);
 		for (const auto& e : edges) if (auto* p = target(*e.stage)) incoming.emplace(p, e);
-		for (const auto& e : edges) check(e);
+		for (const auto& e : edges)
+		{
+			const auto before = findings.size();
+			check(e);
+			if (builder && !builder->owner(e.stage->offset)) inspect(e, *builder, before);
+		}
 	}
 };
 
@@ -228,20 +312,16 @@ struct Autofixer
 {
 	static void report(const Compiler::Input& input, Compiler::Output& output)
 	{
-		std::map<std::pair<int, String>, int> counts;
 		for (const auto& f : output.findings)
 		{
 			auto text = f.message;
 			if (f.suggestion.isNotEmpty()) text << " " << f.suggestion;
-			++counts[{ f.offset, text }];
-		}
-		for (const auto& entry : counts)
-		{
-			auto text = entry.first.second;
-			if (entry.second > 1) text << " (" << entry.second << " instances)";
+
 			auto warning = hise::UriError::warn(text);
 			warning.sourceType = hise::UriError::Compilation;
-			warning.fillLocation(input.locationAt(entry.first.first));
+			warning.fillLocation(input.locationAt(f.offset));
+			for (const auto& frame : f.trace)
+				warning.callstack.emplace_back(frame.first, input.locationAt(frame.second));
 			output.warnings.add(warning);
 		}
 	}

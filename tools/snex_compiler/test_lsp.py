@@ -153,7 +153,7 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(capabilities["positionEncoding"], "utf-16")
         for capability in ('hoverProvider', 'definitionProvider', 'documentSymbolProvider'):
             self.assertIs(capabilities[capability], True)
-        self.assertEqual(capabilities["completionProvider"]["triggerCharacters"], [".", ":"])
+        self.assertEqual(capabilities["completionProvider"]["triggerCharacters"], [".", ":", "$", ">"])
         self.assertEqual(capabilities["textDocumentSync"], {"openClose": True, "change": 1,
                                                              "save": {"includeText": False}})
         self.assertEqual(result["serverInfo"]["name"], "snex_compiler")
@@ -299,6 +299,80 @@ class Lifecycle(unittest.TestCase):
             params['position'] = dict(line=line, character=column)
         self.server.send(message('textDocument/' + method, id=method, params=params))
         return self.reply(method, error)
+
+    def test_graph_inspection(self):
+        self.start_documents()
+        uri = 'untitled:cables'
+        lines = ['#graph', 'const convert Period { $hz -> $ms };', 'network N {',
+                 ' Graph:core.fix_delay[@d] -> core.gain[@g];',
+                 ' Parameters:{ Rate[$hz] => { $hz -> $ms } => (@d.DelayTime, @g.Smoothing);',
+                 ' Fade[$hz] => Period => @d.FadeTime; };', '};', '#endgraph']
+        self.server.send(open_document(uri, 1, '\n'.join(lines)))
+        def hover(col):
+            return self.navigation('hover', uri, 4, col)['contents']['value']
+        self.assertIn('Freq2Ms', hover(lines[4].index('$ms')))
+        fan = hover(lines[4].rindex('=>'))
+        for text in ('$ms', '@d.DelayTime', '@g.Smoothing'):
+            self.assertIn(text, fan)
+        self.assertIn('Scaled input', hover(lines[4].index('DelayTime')))
+        target = self.navigation('definition', uri, 5, lines[5].index('Period'))
+        self.assertEqual(target['range']['start'], {'line': 1, 'character': lines[1].index('Period')})
+        refs = self.navigation('references', uri, 3, lines[3].index('@d') + 1)
+        self.assertEqual([r['range']['start']['line'] for r in refs], [4, 5])
+        self.stop_documents()
+
+    def test_graph_raw_and_matching(self):
+        self.start_documents()
+        uri = 'untitled:raw'
+        lines = ['#graph', 'network N {', ' Graph:core.peak |=> (@a.Value, @b.Value) -> math.mul[@a] -> math.add[@b] -> core.gain[@g];',
+                 ' Parameters:{ Level <=> @g.Gain; };', '};', '#endgraph']
+        self.server.send(open_document(uri, 1, '\n'.join(lines)))
+        raw = self.navigation('hover', uri, 2, lines[2].index('|=>') + 2)['contents']['value']
+        for text in ('control.unscaler', '@a.Value', '@b.Value'):
+            self.assertIn(text, raw)
+        match = self.navigation('hover', uri, 3, lines[3].index('<=>'))['contents']['value']
+        for text in ('Inherited from @g.Gain', 'default', '$db'):
+            self.assertIn(text, match)
+        self.stop_documents()
+
+    def test_graph_domains(self):
+        self.start_documents()
+        def labels(fragment):
+            return {i['label'] for i in self.complete_at('#graph\n' + fragment + '\n#endgraph')}
+        native = labels('{ $hz -> | }')
+        self.assertIn('$ms', native)
+        self.assertNotIn('$db', native)
+        self.assertIn('$any', labels('{ $hz -> input -> $| }'))
+        self.assertIn('DelayTime', labels('network N { Graph:core.fix_delay[@d]; Parameters:{ X => @d.|; }; };'))
+        self.assertNotIn('DelayTime', labels('template T<X> = control.pma => X.|;'))
+        self.stop_documents()
+
+    def test_graph_related_locations(self):
+        self.start_documents()
+        uri = 'untitled:trace'
+        lines = ['#graph', 'template Ratio<T> = control.pma => T.FreqRatio;',
+                 'template Outer<X> = Ratio<X>;', 'network N { Graph:Outer<@d> -> core.fix_delay[@d]; };', '#endgraph']
+        self.server.send(open_document(uri, 1, '\n'.join(lines)))
+        issue = self.diagnostics(uri, 1)[0]
+        self.assertEqual([f['message'] for f in issue['relatedInformation']], ['Ratio', 'Outer'])
+        self.assertEqual(issue['range']['start']['line'], 3)
+        formal = self.navigation('definition', uri, 1, lines[1].index('T.'))
+        self.assertEqual(formal['range']['start']['character'], lines[1].index('<T') + 1)
+        self.stop_documents()
+
+    def test_graph_unit_warning(self):
+        self.start_documents()
+        uri = 'untitled:units'
+        lines = ['#graph', 'network Example {', '    Graph:core.fix_delay[@d];',
+                 '    Parameters:{ Rate[$hz] => @d.DelayTime; };', '};', '#endgraph']
+        self.server.send(open_document(uri, 1, '\n'.join(lines)))
+        issues = self.diagnostics(uri, 1)
+        self.assertFalse(any(d['severity'] == 1 for d in issues), issues)
+        hints = [d for d in issues if 'Insert { $hz -> $ms }' in d['message']]
+        self.assertEqual(len(hints), 1, issues)
+        self.assertEqual(hints[0]['severity'], 2)
+        self.assertEqual(hints[0]['range']['start'], {'line': 3, 'character': lines[3].index('@d')})
+        self.stop_documents()
 
     def test_graph_keywords(self):
         self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})

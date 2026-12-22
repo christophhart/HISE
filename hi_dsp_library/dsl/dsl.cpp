@@ -1,3 +1,4 @@
+#include <set>
 #include "GraphAST.cpp"
 #include "NetworkHelpers.cpp"
 #include "dsl_Tokens.cpp"
@@ -13,5 +14,6 @@
 #include "dsl_NetworkReader.cpp"
 #include "dsl_Simplifier.cpp"
 #include "dsl_Emitter.cpp"
+#include "dsl_Model.cpp"
 #include "dsl_CableTypes.cpp"
 #include "dsl_Compiler.cpp"
