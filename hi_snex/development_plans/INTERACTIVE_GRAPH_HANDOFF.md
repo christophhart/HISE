@@ -1,8 +1,8 @@
-# Session handoff - after X1
+# Session handoff - after X2 implementation
 
 Read `CLAUDE.md` and `INTERACTIVE_GRAPH_PLAN.md` first. This supersedes the older B6.3 handoff in
-`tmp_graph_check/`. Resume at **X2**, not clone authoring or a redesign of the XML emitter. The user
-agreed to the placement rules; no X2 code yet. Keep changes small, experimental and independently
+`tmp_graph_check/`. Next: **live X2 verification**, not clone authoring or a redesign of the XML emitter.
+Keep changes small, experimental and independently
 verified. Ask one semantic question at a time if a new decision matters.
 
 ## Moving machines
@@ -32,8 +32,8 @@ export
 ```
 
 Open the external `.snex` editor beside scriptnode, press F5, then move Drive's Gain and Smoothing.
-Gain edits the alias. Smoothing currently adds `Drive[Smoothing:...]` in Graph. X2 should put it beside
-Gain in the declaration for this case. Try the acceptance matrix in the plan plus nesting and undo.
+Gain edits the alias. X2 should insert Smoothing beside Gain in the declaration for this case.
+Try the acceptance matrix in the plan plus nesting and undo.
 The user confirmed live F5, diagnostics, Locked, class/alias/template literal edits, diff highlights and
 X1 interaction. The editor follows replacements naturally; don't add forced caret navigation.
 
@@ -44,12 +44,10 @@ X1 interaction. The editor follows replacements naturally; don't add forced care
   editor callback caused a cold-start reconnection bug. Keep clearing in processor compilation.
   `BackendSnexObjectFactory` already reuses sessions and restores watchers. Don't register twice.
 - In `hi_dsp_library/dsl`, `dsl_Parser.cpp` captures literals and `GraphAST::Invocation` spans.
-  `dsl_Normalizer.cpp::instantiate()` overwrites `node.invocation` with the outer call. This is correct
-  for moves but loses insertion candidates. Retain the candidate path separately before merging; don't
-  replace the move span. Count shared sites across expansions, not just remaining candidate fields.
-  `dsl_NetworkWriter.cpp::bindAnnotation()` currently skips fields already present in `e.properties`;
-  watch this for shared literal overrides. `isPresentation()` is a serialization helper, not necessarily
-  the exact grouping policy (e.g. Bypassed). Avoid treating generated Name/Folded as authored.
+  `dsl_Normalizer.cpp::instantiate()` keeps the outer move span and a separate `node.sites` path.
+  Classify original fields including class imports, not generated Name/Folded. Bypassed belongs to DSP.
+  `dsl_NetworkWriter.cpp::indexBindings()` counts expansions independently of effective literal uses.
+  `bindAnnotation()` selects unique sites by group and only shadows shared literals at the outer call.
 - `dsl_SourceMap.cpp` uses ValueTree identity, immutable character offsets and the previous generated
   snapshot as the three-way merge base. Never reset that base to the manually edited document. The
   line merge can conflict on unrelated edits to one line. The editor diff baseline is the last save,
@@ -60,6 +58,11 @@ X1 interaction. The editor follows replacements naturally; don't add forced care
   in the expected generation placeholder; `networkOnly` bypasses it. H3 runtime imports are not wired.
 
 ## Verification
+
+X2 macOS Debug: 13 graph foundation and 87 SNEX integration cases passed (graph included).
+The full playground reported 2524 failed assertions outside graph tests. The sorted SNEX FAIL lines
+were identical with HISE_DSL_EXPERIMENTAL=0. Restored the normal Debug build afterward.
+Zed uses an independent Release copy. The compiler Debug build script auto-deploys over it by default.
 
 Last X1 run: 964 playground (12 graph foundation), 48 LSP and 34 XML/canonical round trips. Earlier
 format-9 CLI run: 41 tests. Stripped build (3) and Tree-sitter (37) were earlier checkpoints, not X1.

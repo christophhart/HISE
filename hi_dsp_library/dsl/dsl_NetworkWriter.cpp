@@ -58,10 +58,46 @@ struct NetworkWriter : public PassBase
 		sourceMap->chains.push_back(std::move(chain));
 	}
 
+	std::map<int, int> siteUses, literalUses;
+
 	void bindAnnotation(ValueTree node, const GraphAST::Expression& e, const metadata::Node* record)
 	{
-		const auto& site = e.invocation;
-		if (site.insert <= 0) return;
+		using Site = GraphAST::Invocation;
+		const Site *fallback = nullptr, *dsp = nullptr, *presentation = nullptr;
+		for (const auto& site : e.sites)
+		{
+			if (site.insert <= 0 || siteUses[site.insert] != 1) continue;
+			fallback = &site;
+			if (site.dsp) dsp = &site;
+			if (site.presentation) presentation = &site;
+		}
+		if (!fallback) return;
+		if (!dsp) dsp = fallback;
+		if (!presentation) presentation = fallback;
+
+		for (const auto& site : e.sites)
+		{
+			if (&site != dsp && &site != presentation && &site != fallback) continue;
+			auto accepts = [&](const String& key)
+			{
+				if (auto p = GraphAST::find(e.properties, key))
+				{
+					// Only shadow shared literals at the outer call. A direct field here would
+					// be a duplicate; an imported class field can safely be overridden.
+					if (&site != fallback || &site != &e.sites.back() || site.directKeys.contains(key)) return false;
+					if (!p->fields.empty()) p = GraphAST::find(p->fields, "Value");
+					return p && !p->literalRange.isEmpty() && literalUses[p->literalRange.getStart()] > 1;
+				}
+				return &site == (NetworkHelpers::isPresentationEdit(key) ? presentation : dsp);
+			};
+			bindSite(node, site, e, record, accepts);
+		}
+	}
+
+	template <typename Accepts>
+	void bindSite(ValueTree node, const GraphAST::Invocation& site, const GraphAST::Expression& e,
+	              const metadata::Node* record, Accepts accepts)
+	{
 		const auto previous = input->locationAt(site.insert - 1).charIndex;
 		const auto offset = site.bracket ? input->locationAt(site.insert).charIndex : previous + 1;
 		if (!site.bracket && input->locationAt(site.insert).charIndex != offset) return;
@@ -70,17 +106,17 @@ struct NetworkWriter : public PassBase
 		a.offset = offset;
 		a.bracket = site.bracket;
 		for (auto key : { "Name", "Comment", "Folded", "NodeColour", "Bypassed", "ShowParameters", "Locked" })
-			if (!GraphAST::find(e.properties, key)) a.fields.push_back({ node, Identifier(key), key });
-		if (!GraphAST::find(e.properties, "IsVertical")) a.nested.add("IsVertical");
+			if (accepts(key)) a.fields.push_back({ node, Identifier(key), key });
+		if (accepts("IsVertical")) a.nested.add("IsVertical");
 		if (!record) return;
 		for (const auto& prop : record->properties)
-			if (!GraphAST::find(e.properties, prop.id) && prop.id != record->outputCountProperty)
+			if (prop.id != record->outputCountProperty && accepts(prop.id))
 				a.nested.addIfNotAlreadyThere(prop.id);
 		const auto parameters = node.getChildWithName(PropertyIds::Parameters);
 		for (const auto& param : record->parameters)
 		{
 			const auto id = param.info.getId();
-			if (param.hasIndexedChoices() || e.automated.contains(id) || GraphAST::find(e.properties, id)) continue;
+			if (param.hasIndexedChoices() || e.automated.contains(id) || !accepts(id)) continue;
 			if (record->oversampling.enabled() && id == "Factor") continue;
 			auto target = parameters.getChildWithProperty(PropertyIds::ID, id);
 			const auto name = NetworkHelpers::spelling(id);
@@ -148,6 +184,18 @@ private:
 
 	void indexBindings(const GraphAST::Expression& node)
 	{
+#if HISE_DSL_EXPERIMENTAL
+		if (sourceMap)
+		{
+			// Count every expansion, even when a local override hides every inherited field.
+			for (const auto& site : node.sites) ++siteUses[site.insert];
+			for (const auto& p : node.properties)
+			{
+				const auto* value = p.fields.empty() ? &p : GraphAST::find(p.fields, "Value");
+				if (value && !value->literalRange.isEmpty()) ++literalUses[value->literalRange.getStart()];
+			}
+		}
+#endif
 		if (auto n = catalogue.find(node.path); n && n->oversampling.enabled())
 			factorIds[node.id] = n->oversampling.xmlParameter;
 		for (const auto& child : node.children) indexBindings(child);

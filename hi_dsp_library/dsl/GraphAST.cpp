@@ -70,6 +70,8 @@ struct GraphAST
 		Range<int> range;
 		int insert = -1;
 		bool bracket = false;
+		bool dsp = false, presentation = false;
+		StringArray directKeys;
 	};
 #endif
 	struct Expression;
@@ -137,6 +139,7 @@ struct GraphAST
 		std::shared_ptr<Transform> transform;
 #if HISE_DSL_EXPERIMENTAL
 		Invocation invocation;
+		std::vector<Invocation> sites; // Definition first, outermost invocation last.
 #endif
 		String operatorTitle;
 		bool inferScaling = false;

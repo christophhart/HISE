@@ -6,7 +6,7 @@ The DSL owns topology and abstractions. Use the visual editor to tune by ear. Pr
 patches over reconstructing the file from XML. Partial coverage is acceptable; wrong edits are not.
 
 Status: H0/H1 implemented. H2 and the H4 editor loop work experimentally for builtin graphs.
-X0/X1 are live prototypes. Next: X2 insertion policy below. H3 and C4.5 remain deferred.
+X0/X1 are live prototypes. X2 is implemented and awaiting live verification. H3 and C4.5 remain deferred.
 
 ## H0 - Self-contained SNEX interfaces (implemented)
 
@@ -107,7 +107,7 @@ untouched and report via DBG. F5 establishes a new baseline and discards pending
 - The editor highlights added, modified and removed lines against the last save. Errors take priority.
   Unmapped edits remain visual only. No extra XML provenance, automatic save or recompile on an edit.
 
-## X2 - Choose the insertion site by configuration group (agreed, not implemented)
+## X2 - Choose the insertion site by configuration group (experimental)
 
 Keep definition, insertion and move locations distinct. Retain the authored configuration sites along
 expansion, not just the outer invocation. Classify authored fields before applying defaults or merging.

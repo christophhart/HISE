@@ -285,6 +285,96 @@ struct GraphFoundationTests : public FilterableUnitTest
 			expectEquals(doc.getAllContent(), originalOrder);
 		}
 
+		if (shouldRunTest("Graph configuration sites"))
+		{
+			/** Setup: Single, nested and shared aliases with independent DSP and presentation fields.
+			 *  Scenario: Tune the first node, undo, move the invocation and restore the original values.
+			 *  Expected: Only unique sites change, with shared literals overridden at the edited call.
+			 */
+			using Graph = scriptnode::dsl::Compiler;
+			scriptnode::metadata::Catalogue catalogue;
+			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+			Graph::Input input;
+			input.graphId = "Sites";
+			input.networkOnly = true;
+			const String drive = "using Drive = core.gain[Gain:6];\n";
+			const String tuned = "using Drive = core.gain[Gain:6, Smoothing:23];\n";
+			auto check = [&](String source, String expected, bool colour = false, bool gain = false)
+			{
+				input.source = source;
+				auto result = Graph::compile(input, catalogue);
+				for (const auto& issue : result.errors) expect(false, issue.errorMessage + ": " + source);
+				if (!result.network.isValid()) return;
+				auto& map = result.sourceMap;
+				map.initialise(source);
+				CodeDocument doc;
+				doc.replaceAllContent(source);
+				auto nodes = result.network.getChild(0).getChildWithName("Nodes");
+				auto node = nodes.getChild(0);
+				auto params = node.getChildWithName("Parameters");
+				auto smoothing = params.getChildWithProperty("ID", "Smoothing");
+				auto level = params.getChildWithProperty("ID", "Gain");
+				const auto initial = smoothing["Value"];
+				const auto initialGain = level["Value"];
+				auto set = [&](ValueTree tree, Identifier key, var value)
+				{
+					tree.setProperty(key, value, nullptr);
+					expect(map.record(tree, key), source);
+				};
+				set(smoothing, "Value", 23.0);
+				if (colour) set(node, "NodeColour", (int64)0xff112233);
+				if (gain) set(level, "Value", -3.0);
+				expect(map.apply(doc).wasOk());
+				expectEquals(doc.getAllContent(), expected);
+				input.source = doc.getAllContent();
+				expect(Graph::compile(input, catalogue).errors.isEmpty(), input.source);
+				doc.undo();
+				expectEquals(doc.getAllContent(), source);
+				doc.redo();
+				nodes.moveChild(0, 1, nullptr);
+				expect(map.recordOrder(nodes) && map.apply(doc).wasOk());
+				auto prefix = expected.upToFirstOccurrenceOf("export ", true, false);
+				auto terms = expected.substring(prefix.length()).dropLastCharacters(1);
+				expectEquals(doc.getAllContent(), prefix + terms.fromFirstOccurrenceOf(" -> ", false, false)
+				             + " -> " + terms.upToFirstOccurrenceOf(" -> ", false, false) + ";");
+				nodes.moveChild(1, 0, nullptr);
+				expect(map.recordOrder(nodes));
+				set(smoothing, "Value", initial);
+				if (gain) set(level, "Value", initialGain);
+				if (colour)
+				{
+					node.removeProperty("NodeColour", nullptr);
+					expect(map.record(node, "NodeColour"));
+				}
+				expect(map.apply(doc).wasOk());
+				expectEquals(doc.getAllContent(), source);
+			};
+			for (String call : { "Drive", "Drive[@input]" })
+			{
+				const auto graph = "export " + call + " -> math.mul;";
+				check(drive + graph, tuned + graph);
+			}
+			check(drive + "export Drive[Folded:true] -> math.mul;",
+			      tuned + "export Drive[Folded:true, NodeColour:0xFF112233] -> math.mul;", true);
+			check(drive + "export Drive[Gain:12] -> math.mul;",
+			      drive + "export Drive[Gain:12, Smoothing:23] -> math.mul;");
+			check(drive + "export Drive -> Drive;",
+			      drive + "export Drive[Gain:-3, Smoothing:23] -> Drive;", false, true);
+			check(drive + "export Drive -> Drive[Gain:12];",
+			      drive + "export Drive[Smoothing:23] -> Drive[Gain:12];");
+			check(drive + "using Hot = Drive[Bypassed:true];\nexport Hot -> math.mul;",
+			      drive + "using Hot = Drive[Bypassed:true, Smoothing:23];\nexport Hot -> math.mul;");
+			check(".level { Gain:6; };\nusing Drive = core.gain[.level];\nexport Drive -> math.mul;",
+			      ".level { Gain:-3; };\nusing Drive = core.gain[.level, Smoothing:23];\nexport Drive -> math.mul;",
+			      false, true);
+			check("using Drive = core.gain[Folded:true];\nexport Drive -> math.mul;",
+			      "using Drive = core.gain[Folded:true, NodeColour:0xFF112233];\nexport Drive[Smoothing:23] -> math.mul;",
+			      true);
+			check(".level { Gain:6; };\nexport core.gain[.level] -> core.gain[.level];",
+			      ".level { Gain:6; };\nexport core.gain[.level, Gain:-3, Smoothing:23] -> core.gain[.level];",
+			      false, true);
+		}
+
 		if (shouldRunTest("Nested graph source moves"))
 		{
 			/** Setup: A nested serial chain, a template call and an independent cable expression.

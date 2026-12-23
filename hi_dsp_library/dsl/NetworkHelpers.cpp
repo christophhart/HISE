@@ -139,6 +139,14 @@ struct NetworkHelpers
 		return isPresentation(key) ? PropertyTarget::Attribute : PropertyTarget::Unsupported;
 	}
 
+#if HISE_DSL_EXPERIMENTAL
+	static bool isPresentationEdit(const String& key)
+	{
+		// Bypass is serialized as an attribute but changes the sound.
+		return key != "Bypassed" && isPresentation(key);
+	}
+#endif
+
 	static bool isPresentation(const String& key)
 	{
 		return key == "Name" || key == "Comment" || key == "NodeColour" || key == "ShowParameters"

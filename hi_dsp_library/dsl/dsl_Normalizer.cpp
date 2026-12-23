@@ -327,6 +327,24 @@ private:
 		}
 	}
 
+#if HISE_DSL_EXPERIMENTAL
+	void classifySite(GraphAST::Invocation& site, const Properties& authored, bool direct = true) const
+	{
+		for (const auto& p : authored)
+		{
+			if (p.key == "ID" || p.collection) continue;
+			if (p.kind == Property::Import)
+			{
+				classifySite(site, ast.classes.at(p.key.substring(1)), false);
+				continue;
+			}
+			if (direct) site.directKeys.add(p.key);
+			if (NetworkHelpers::isPresentationEdit(p.key)) site.presentation = true;
+			else site.dsp = true;
+		}
+	}
+#endif
+
 	Expression instantiate(const Expression& e, int scope = 0, Expression* operand = nullptr,
 	                       bool cable = false, Trace trace = {}, GraphAST* exported = nullptr)
 	{
@@ -434,13 +452,19 @@ private:
 		else if (operand || !e.children.empty())
 			throw TokenLocation::Error{ e.offset, "Not a wrapper: " + e.path };
 
-#if HISE_DSL_EXPERIMENTAL
-		// A move or a new override belongs at the call site, not in the expanded definition.
-		if (!e.invocation.range.isEmpty()) node.invocation = e.invocation;
-#endif
 		if (const auto* id = GraphAST::find(e.properties, "ID")) identify(node, id->value.toString(), id->offset, scope);
 		activeTrace = trace;
 		applyNode(e.properties, node, scope, trace);
+#if HISE_DSL_EXPERIMENTAL
+		// Moves use the outer span. For insertions inspect only the original, unmerged fields
+		// after applyNode has validated class imports (including cycles).
+		if (!e.invocation.range.isEmpty())
+		{
+			node.invocation = e.invocation;
+			auto& site = node.sites.emplace_back(e.invocation);
+			classifySite(site, e.properties);
+		}
+#endif
 		if (!e.outputs.empty())
 		{
 			if (!node.outputs.empty() && !e.transform) throw TokenLocation::Error{ e.offset, "Duplicate cable suffix" };
