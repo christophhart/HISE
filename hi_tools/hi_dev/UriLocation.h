@@ -171,7 +171,7 @@ struct UriError : public UriLocation
 	static UriError fail(const String& error);
 	static UriError info(const String& message);
 	static UriError warn(const String& message);
-	static UriError reset(UriLocation& baseLocation);
+	static UriError reset(const UriLocation& baseLocation);
 	static UriError fromResult(const Result& r, Owner* owner);
 	static UriError profile(const UriLocation::WithExpression& profileData, double time, const std::vector<UriLocation::WithExpression>& callstack)
 	{

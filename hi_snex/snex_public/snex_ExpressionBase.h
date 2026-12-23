@@ -55,7 +55,7 @@ struct ExpressionBase : public ReferenceCountedObject
 	virtual bool isValid() const = 0;
 	virtual Types::ID getFloatType() const = 0;
 
-	void process(dyn<float>& data, float value) const;
+	void process(dyn<float> data, float value) const;
 
 	/** Evaluates the expression with a value input. */
 	float getFloatValueWithInput(float input, float value) const;

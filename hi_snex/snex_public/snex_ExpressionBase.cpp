@@ -62,7 +62,7 @@ String ExpressionBase::wrapInFunctionCall(const String& expressionCode, Types::I
 	return code;
 }
 
-void ExpressionBase::process(dyn<float>& data, float value) const
+void ExpressionBase::process(dyn<float> data, float value) const
 {
 	if (isValid() && getFloatType() == Types::ID::Float)
 	{

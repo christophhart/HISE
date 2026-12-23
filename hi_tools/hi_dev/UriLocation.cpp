@@ -380,7 +380,7 @@ UriError UriError::warn(const String& message)
 	return e;
 }
 
-UriError UriError::reset(UriLocation& baseLocation)
+UriError UriError::reset(const UriLocation& baseLocation)
 {
 	UriError e;
 	e.errorMessage = "reset";
