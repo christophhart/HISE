@@ -621,7 +621,8 @@ namespace dll
 	/** Project DLL indices are stable. Project-local SNOB entries follow the DLL range. */
 	struct ProjectNodeFactory : public FactoryBase
 	{
-		explicit ProjectNodeFactory(ProjectDll::Ptr dll_, SnobCollection::Ptr snobs = nullptr);
+		explicit ProjectNodeFactory(ProjectDll::Ptr dll_, SnobCollection::Ptr snobs = nullptr,
+		                            SnobCollection::Ptr local = nullptr);
 
 		int getNumDllNodes() const { return numDllNodes; }
 		String getInitError() const { return initError; }
@@ -647,7 +648,7 @@ namespace dll
 		const SnobCollection::Entry* getSnob(int index) const;
 
 		ProjectDll::Ptr projectDll;
-		SnobCollection::Ptr collection;
+		SnobCollection::Ptr collection, localCollection;
 		int numDllNodes = 0;
 		Array<const SnobCollection::Entry*> snobNodes;
 		mutable String initError;

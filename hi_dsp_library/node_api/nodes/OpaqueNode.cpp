@@ -363,18 +363,35 @@ void StaticLibraryHostFactory::clearError() const
 }
 
 #if USE_BACKEND
-ProjectNodeFactory::ProjectNodeFactory(ProjectDll::Ptr dll_, SnobCollection::Ptr snobs) :
-	projectDll(dll_), collection(snobs), numDllNodes(dll_ != nullptr ? dll_->getNumNodes() : 0)
+ProjectNodeFactory::ProjectNodeFactory(ProjectDll::Ptr dll_, SnobCollection::Ptr snobs, SnobCollection::Ptr local) :
+	projectDll(dll_), collection(snobs), localCollection(local), numDllNodes(dll_ != nullptr ? dll_->getNumNodes() : 0)
 {
-	if (collection == nullptr || collection->entries.empty())
+	if (localCollection == nullptr && (collection == nullptr || collection->entries.empty()))
 		return;
 
 	StringArray ids;
 	for (int i = 0; i < numDllNodes; ++i)
 		ids.add(projectDll->getNodeId(i));
 
+	// Keep DLL indices stable. Local imports shadow disk artifacts only in this factory.
+	StringArray localIds;
+	if (localCollection != nullptr)
+	{
+		for (const auto& entry : localCollection->entries)
+		{
+			if (ids.contains(entry.id))
+			{
+				initError = "Local SNOB conflicts with DLL node: " + entry.id;
+				return;
+			}
+			snobNodes.add(&entry);
+			localIds.add(entry.id);
+		}
+	}
+	if (collection == nullptr) return;
 	for (const auto& entry : collection->entries)
 	{
+		if (localIds.contains(entry.id)) continue;
 		if (ids.contains(entry.id))
 		{
 			Logger::writeToLog("Ignoring duplicate project node: " + entry.id + ".snob");

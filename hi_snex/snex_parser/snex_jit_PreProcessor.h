@@ -88,6 +88,8 @@ struct Preprocessor
 		Array<int> originalIndices;
 	};
 	std::vector<SourceBlock> blocksFound;
+	/** After process(), blank graph blocks without moving SNEX declarations or removing #parameters. */
+	String sourceWithoutGraphs() const;
 	bool preserveDirectives = false;
 	String authoringSource;
 #endif
@@ -143,6 +145,9 @@ struct Preprocessor
 	void setIncludableLibraryNamespaces(const Array<Identifier>& ids) { availableLibraryNamespaces = ids; }
 
 private:
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	std::vector<Range<int>> graphRanges;
+#endif
 
 	SnexCallableObjectBase::RuntimeCallableList availableRuntimeMethods;
 	SnexCallableObjectBase::RuntimeCallableList usedRuntimeMethods;

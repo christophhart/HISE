@@ -184,6 +184,89 @@ struct GraphFoundationTests : public FilterableUnitTest
 			       report->graphs.back().instantiated.joinIntoString(",") == "Filter");
 		}
 
+#if HISE_INCLUDE_SNOB && !HISE_HEADLESS_SNEX_COMPILER && HISE_INCLUDE_SNEX_PREPROCESSOR
+		if (shouldRunTest("Network-local graph imports"))
+		{
+			/** Setup: Two instances of a wrapped node in a mono graph with an inactive second graph.
+			 *  Scenario: Mask the graph regions and compile the selected type directly to SNOB bytes.
+			 *  Expected: Original offsets, one imported type and its channel count, parameter and enum survive.
+			 */
+			using Graph = scriptnode::dsl::Compiler;
+			Diagnostics::Source source;
+			source.numChannels = 1;
+			source.baseLocation.uri = "LocalGraph.snex";
+			source.code = R"snex(#graph
+import Trimmer;
+export Trimmer[Level:0.25] -> Trimmer[Level:0.75];
+#endgraph
+#if 0
+#graph <Hidden>
+invalid
+#endgraph
+#endif
+struct Helper { float level = 1.0f; };
+template <int NV> struct Trimmer
+{
+	SNEX_NODE(Trimmer);
+	Helper gain;
+	template <int P> void setParameter(double v) { if (P == Parameters::Level) gain.level = (float)v; }
+	void prepare(PrepareSpecs ps) {}
+	void reset() {}
+	void handleHiseEvent(HiseEvent& e) {}
+	void setExternalData(const ExternalData& data, int index) {}
+	template <typename T> void processFrame(T& data) { for (auto& sample: data) sample *= gain.level; }
+	template <typename T> void process(T& data) { for (auto ch: data) data.toChannelData(ch) *= gain.level; }
+};
+#parameters <Trimmer>
+export { Level[0 .. 2 $gain, DefaultValue:1]; };
+#endparameters
+)snex";
+			Preprocessor pp(source.code);
+			String processed;
+			auto analysis = Diagnostics::prepare(source, pp, processed);
+			for (const auto& issue : analysis->blockIssues) expect(false, issue.errorMessage);
+			if (pp.blocksFound.empty()) return;
+			const auto masked = pp.sourceWithoutGraphs();
+			expect(!masked.contains("#graph") && !masked.contains("#endgraph"));
+			expectEquals(masked.length(), source.code.length());
+			expectEquals(masked.indexOf("struct Helper"), source.code.indexOf("struct Helper"));
+			expectEquals(masked.indexOf("#parameters"), source.code.indexOf("#parameters"));
+			scriptnode::metadata::Catalogue catalogue;
+			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+			Graph::Input input;
+			input.source = pp.blocksFound.front().source;
+			input.graphId = "LocalGraph";
+			input.available = &analysis->embeddedNodes;
+			input.networkOnly = true;
+			auto output = Graph::compile(input, catalogue);
+			for (const auto& issue : output.errors) expect(false, issue.errorMessage);
+			expectEquals(output.model.instantiated.joinIntoString(","), String("Trimmer"));
+			if (!output.network.isValid() || output.model.instantiated.isEmpty()) return;
+			auto nodes = output.network.getChild(0).getChildWithName("Nodes");
+			expectEquals(nodes.getNumChildren(), 2);
+			for (auto node : nodes) expectEquals(node["FactoryPath"].toString(), String("project.Trimmer"));
+			SnexCallableObjectBase::CreateData cd;
+			cd.url = { "Trimmer", source.baseLocation };
+			cd.numChannels = source.numChannels;
+			const auto& descriptor = output.model.imports.at("Trimmer");
+			auto [result, bytes] = cppgen::SnexCppConverter::createGraphSnob(cd, masked, descriptor);
+			expect(result.wasOk(), result.toMessageWithLocation());
+			if (!result.wasOk()) return;
+			snob::Artifact::Metadata metadata;
+			MemoryBlock payload;
+			expect(snob::Artifact::read(bytes, metadata, payload).wasOk());
+			expectEquals((int)metadata.numChannels, 1);
+			expect(metadata.parameters.size() == 1 && metadata.parameters.front().getId() == "Level");
+			expectEquals(metadata.parameterUnits.joinIntoString(","), String("gain"));
+			expectEquals(metadata.parameterEnums["Trimmer"].joinIntoString(","), String("Level"));
+			cd.context = SnexCallableObjectBase::CreateData::Context::ScriptnodeCallbacks;
+			SnexCallableObjectBase::Ptr object = new snob::CallableObject(cd, bytes);
+			object->finaliseRuntimeCallables();
+			const auto loaded = object->getLastCompileResult();
+			expect(loaded.wasOk(), loaded.getErrorMessage());
+		}
+#endif
+
 		if (shouldRunTest("Interpreted graph output"))
 		{
 			/** Setup: A builtin gain graph with a matched volume control.

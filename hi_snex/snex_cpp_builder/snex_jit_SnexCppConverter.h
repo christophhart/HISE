@@ -45,6 +45,11 @@ public:
 	String createCode(const std::map<String, StringArray>& enums = {}) const;
 
 	std::pair<UriError, MemoryBlock> createSnob();
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNOB
+	/** Compile one imported type from a mixed source with its graph blocks masked. */
+	static std::pair<UriError, MemoryBlock> createGraphSnob(SnexCallableObjectBase::CreateData cd,
+	                                                       const String& source, const scriptnode::metadata::Node& node);
+#endif
 	
 
 	String getUriProcessorId() const override { return cd.getProcessorId(); }

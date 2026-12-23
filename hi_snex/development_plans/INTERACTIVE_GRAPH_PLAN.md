@@ -6,7 +6,8 @@ The DSL owns topology and abstractions. Use the visual editor to tune by ear. Pr
 patches over reconstructing the file from XML. Partial coverage is acceptable; wrong edits are not.
 
 Status: H0/H1 implemented. H2 and the H4 editor loop work experimentally for builtin graphs.
-X0/X1 are live prototypes. X2 is implemented and awaiting live verification. H3 and C4.5 remain deferred.
+X0-X2 are live-verified prototypes. H3 is implemented experimentally and awaiting live verification.
+C4.5 remains deferred.
 
 ## H0 - Self-contained SNEX interfaces (implemented)
 
@@ -79,8 +80,8 @@ export
   Leave UriError sourceType unset until logging. Forward compilation errors to the editor session.
 - `Locked:true` hides a container's children. Anonymous arithmetic operators default to folded with
   compact titles such as `+0.2`. Explicit presentation settings win.
-- Before production: unify loading with Diagnostics::prepare, including preprocessing failures, warnings,
-  graph selection and imports. Verify audio suspension, ownership, failure silence and non-DSL paths.
+- H3 uses Diagnostics::prepare for preprocessing failures, block warnings and import discovery.
+  Before production verify audio suspension, ownership, failure silence and non-DSL paths.
   The prototype is not a production lifecycle or persistence policy.
 
 ## X0 - Experimental live source edits
@@ -132,10 +133,19 @@ Acceptance examples for `using Drive = core.gain[Gain:6];`:
 | `Drive[Gain:12] -> math.mul` | Beside the local Gain override |
 | `Drive -> Drive` | Only on the edited invocation, never in the shared declaration |
 
+## H3 - Network-local imports (experimental)
+
+- Use the owning processor's routed channel count before building the network. For Script FX this is
+  the number of connected source channels, not the matrix capacity. Press F5 after routing changes.
+- Mask graph blocks without moving SNEX declarations. Compile the whole remaining source once per
+  instantiated wrapped type, using its instance ID, parameter interface and helper classes.
+- Pass an immutable in-memory SNOB snapshot to the network's ProjectNodeFactory. Share definitions,
+  not instance state. Local entries shadow disk SNOBs only in that network. Reject DLL ID conflicts.
+  Preserve local entries on DLL reload. No project registration, disk cache or export support.
+- macOS Debug: 88 playground integration cases passed, including mono compilation and SNOB reload.
+  The backend factory test and live audio verification remain with the maintainer.
+
 ## Interactive follow-up
-- H3: Suppress graph as inactive source retaining positions. Compile whole source once per instantiated
-  type with that instance ID; keep helper classes. Register in-memory SNOB entries project-wide via
-  snapshots. Share compiled definitions, not instance state. No disk cache or collision policy yet.
 - H4: Harden the experimental editor loop above; keep per-type SNOB compilation sessions opaque.
 - H5: Share semantic tooling with the embedded editor. Full XML conversion, arbitrary topology edits
   and serialized provenance are separate, lower-priority work, not prerequisites for tuning.

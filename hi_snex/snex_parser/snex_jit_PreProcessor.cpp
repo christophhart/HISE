@@ -304,6 +304,22 @@ Preprocessor::Preprocessor(const juce::String& code_) :
 
 }
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+String Preprocessor::sourceWithoutGraphs() const
+{
+	String result;
+	int offset = 0;
+	for (const auto& range : graphRanges)
+	{
+		result << code.substring(offset, range.getStart());
+		for (auto c : code.substring(range.getStart(), range.getEnd()))
+			result << (c == '\r' || c == '\n' ? (char)c : ' ');
+		offset = range.getEnd();
+	}
+	return result + code.substring(offset);
+}
+#endif
+
 String Preprocessor::stripComments(const String& source)
 {
 	// Keep token separation and line numbers. Quoted paths and escaped quotes are not comments.
@@ -662,6 +678,7 @@ String Preprocessor::process()
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	blocksFound.clear();
+	graphRanges.clear();
 	Array<TextBlock*> directives;
 	TextBlock* graphStart = nullptr;
 	int graphDepth = 0;
@@ -703,6 +720,9 @@ String Preprocessor::process()
 			if (!graphStart || input.parameters != b.is(PreprocessorTokens::endParameters_))
 				b.throwError(b.is(PreprocessorTokens::endGraph_) ? "Unexpected #endgraph" : "Unexpected #endparameters");
 			if (conditions.size() != graphDepth) b.throwError("Missing #endif before block end");
+			// Also mask inactive graphs: SNOB preparation can defer runtime branches.
+			if (!input.parameters)
+				graphRanges.emplace_back(input.header, b.getCharNumber() + String(PreprocessorTokens::endGraph_).length());
 			graphStart = nullptr;
 			if (!conditionMode && !conditions.contains(false))
 			{

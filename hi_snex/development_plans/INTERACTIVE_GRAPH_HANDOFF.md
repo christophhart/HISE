@@ -1,9 +1,8 @@
-# Session handoff - after X2 implementation
+# Session handoff - after H3 implementation
 
 Read `CLAUDE.md` and `INTERACTIVE_GRAPH_PLAN.md` first. This supersedes the older B6.3 handoff in
-`tmp_graph_check/`. Next: **live X2 verification**, not clone authoring or a redesign of the XML emitter.
-Keep changes small, experimental and independently
-verified. Ask one semantic question at a time if a new decision matters.
+`tmp_graph_check/`. X2 was live-verified. Next: **live H3 verification** in Script FX.
+Keep changes small, experimental and independently verified. Ask one semantic question at a time if a new decision matters.
 
 ## Moving machines
 
@@ -16,7 +15,16 @@ verified. Ask one semantic question at a time if a new decision matters.
 - Rebuild Debug SNEX tools on the new machine. Regenerate pre-format-9 SNOBs. The maintainer builds
   HISE and tests live; no agent HISE builds, HISE tests, Git or delegation without explicit permission.
 
-## Fast reproduction
+## H3 reproduction
+
+Use `tools/snex_compiler/graph_tests/Imports.snex` as `DspNetworks/Networks/Imports.snex` and call
+`Engine.createDspNetwork("Imports")`. Check both Trimmer instances, parameter routing, F5 and audio.
+For independent tuning, remove the Parameters row and set different Level values on the instances.
+The network owns local SNOBs, not the global DLL manager. Recompile with F5 after routing changes.
+Local SNOBs shadow disk SNOBs; DLL name collisions are errors. Run the backend Project SNOB factory
+unit tests in HISE. Agent verification: 88 playground integration cases passed, including SNOB reload.
+
+## X2 reproduction
 
 Use `Engine.createDspNetwork("DriveTest")` in Script FX and `DspNetworks/Networks/DriveTest.snex`:
 
@@ -52,10 +60,9 @@ X1 interaction. The editor follows replacements naturally; don't add forced care
   snapshot as the three-way merge base. Never reset that base to the manually edited document. The
   line merge can conflict on unrelated edits to one line. The editor diff baseline is the last save,
   not the merge base. Wait for 300 ms debounce before F5; pending updates can be discarded.
-- Known prototype failure: a spare `#endgraph` throws from raw `pp.process()` in DspNetwork.cpp.
-  This was not the `math.expr` warning. Eventually reuse `Diagnostics::prepare()` rather than adding
-  another parser. `UriError::sourceType` must stay None until `logUriError()`. CLI `expand` still ends
-  in the expected generation placeholder; `networkOnly` bypasses it. H3 runtime imports are not wired.
+- The loader now uses `Diagnostics::prepare()` instead of raw `pp.process()`. Check a spare `#endgraph`
+  in the editor. `UriError::sourceType` must stay None until `logUriError()`. CLI `expand` still ends
+  in the expected generation placeholder; `networkOnly` bypasses it.
 
 ## Verification
 
