@@ -469,23 +469,10 @@ void SnexSession::updateBreakpointChecksUnderLock()
 	if (currentInterpreter == nullptr)
 		return;
 
-	bool hasExecutableBreakpoint = false;
-
-	if (isUsingInterpreter() && getThreadRunner(false) != nullptr)
-	{
-		for (const auto& bp : requestedBreakpoints)
-		{
-			if (bp.enabled && bp.breakOnHit && bp.expression == "true" &&
-				currentInterpreter->resolveBreakpoint(bp) != nullptr)
-			{
-				hasExecutableBreakpoint = true;
-				break;
-			}
-		}
-	}
-
-	currentInterpreter->queueBreakpointUpdate(isUsingInterpreter() ? requestedBreakpoints : Array<hise::UriBreakpoint>());
-	currentInterpreter->setBreakpointChecksEnabled(hasExecutableBreakpoint);
+	const bool active = isUsingInterpreter() && getThreadRunner(false) != nullptr;
+	const Array<hise::UriBreakpoint> empty;
+	const bool hasTargets = currentInterpreter->queueBreakpointUpdate(active ? requestedBreakpoints : empty);
+	currentInterpreter->setBreakpointChecksEnabled(hasTargets);
 }
 
 #endif

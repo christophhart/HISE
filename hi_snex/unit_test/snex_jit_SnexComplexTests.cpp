@@ -417,6 +417,7 @@ void SnexComplexTests::testSessionBreakpoints()
 			{
 				++hits;
 				lastMessage = event.errorMessage;
+				if (onHit) onHit(event);
 				if (auto* engine = owner->getExecutor())
 					engine->setNextBreakpointAction(UriBreakpoint::NextBreakpointAction::Resume);
 			}
@@ -430,13 +431,20 @@ void SnexComplexTests::testSessionBreakpoints()
 				dynamic_cast<SnexSession*>(o)->setUseInterpreter(backend == "interpreter");
 			}
 
+			std::function<void(const UriError&)> onHit;
 			int hits = 0;
 			String lastMessage;
 		} executor;
 
 		session->setThreadRunner(&executor);
 		session->setUseInterpreter(true);
-		expectEquals(session->getObject()["test"].call<int>(4), 6);
+		auto test = session->getObject()["test"];
+		int audioResult = 0;
+		{
+			juce::AudioThreadGuard guard;
+			audioResult = test.call<int>(4);
+		}
+		expectEquals(audioResult, 6);
 		expectEquals(executor.hits, 1);
 		session->removeUriBreakpoint(breakpoint, sendNotificationSync);
 		expectEquals(session->getObject()["test"].call<int>(4), 6);
@@ -473,6 +481,51 @@ void SnexComplexTests::testSessionBreakpoints()
 			expectEquals(executor.lastMessage, String("Breakpoint hit"));
 		}
 
+		/** Setup: Two objects share a method, with a padded member and a shadowed root variable.
+		 *  Scenario: Inspect both receivers at the same return statement.
+		 *  Expected: Evaluation and dumping agree with the live receiver and lexical locals.
+		 */
+		session->removeUriBreakpoint(breakpoint, sendNotificationSync);
+		const String members = R"snex(
+int local = 99;
+struct Meter
+{
+	int tag = 0;
+	double level = 0.0;
+	int read(int input)
+	{
+		level = (double)input;
+		int local = input + 1;
+		return local;
+	}
+};
+Meter a;
+Meter b;
+int test(int x) { return a.read(x) + b.read(x + 10); }
+)snex";
+		sessionCode.setValue(members);
+		auto result = session->compileFromSource();
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.wasOk())
+		{
+			breakpointDocument.replaceAllContent(members);
+			breakpoint.fillLocation(CodeDocument::Position(breakpointDocument, members.indexOf("return local")));
+			expect(session->addUriBreakpoint(breakpoint, sendNotificationSync).first == UriBreakpoint::Owner::AttachState::OK);
+			Array<int> levels;
+			executor.onHit = [&](const UriError& event)
+			{
+				auto* e = dynamic_cast<interpreter::Engine*>(session->getExecutor());
+				const auto input = (int)e->evaluateOnBreakpoint({ "input", event });
+				levels.add((int)e->evaluateOnBreakpoint({ "level", event }));
+				expectEquals((int)e->evaluateOnBreakpoint({ "local", event }), input + 1);
+				auto dump = e->dumpAtDebugLocation().metadata;
+				expectEquals((int)dump["level"], input);
+				expectEquals((int)dump["local"], input + 1);
+			};
+			expectEquals(session->getObject()["test"].call<int>(3), 18);
+			expectEquals(levels.size(), 2);
+			expect(levels.contains(3) && levels.contains(13));
+		}
 		session->setThreadRunner(nullptr);
 	}
 	else

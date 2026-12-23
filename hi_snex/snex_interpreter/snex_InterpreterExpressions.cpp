@@ -206,7 +206,7 @@ protected:
 		if (resolvedFunction.isDebugCall)
 		{
 			auto location = Helpers::createUriLocation(locationBuilder, astNode);
-			s->engine->setCurrentDebugLocation(location);
+			s->engine->setCurrentDebugLocation(location, this);
 		}
 	}
 

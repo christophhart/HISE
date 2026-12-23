@@ -113,8 +113,8 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 	// Set and read the next action on the execution worker, not on the UI thread.
 	void setNextBreakpointAction(UriBreakpoint::Owner::NextBreakpointAction action) override;
 	const Statement* resolveBreakpoint(const UriBreakpoint& bp) const;
-	// Attachment changes publish a snapshot; only the execution thread updates the resolved map.
-	void queueBreakpointUpdate(const Array<UriBreakpoint>& requested);
+	// Resolve on the publishing thread. The execution thread only swaps complete snapshots.
+	bool queueBreakpointUpdate(const Array<UriBreakpoint>& requested);
 	void refreshBreakpointsAtFunctionEntry();
 	// Returns true only when execution actually paused, allowing a move to be checked after that pause.
 	bool beforeStatement(Statement* statement, const UriLocation& location);
@@ -138,8 +138,9 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 
 	static bool useIndexShortcut() { return useIndex; }
 
-	void setCurrentDebugLocation(const UriLocation& location)
+	void setCurrentDebugLocation(const UriLocation& location, Statement* call)
 	{
+		debugCall = call;
 		debugLocation = location;
 	}
 
@@ -151,8 +152,9 @@ private:
 	RootStorage getNativeRootStorage(const Identifier& id) const override;
 
 	UriLocation debugLocation;
+	Statement* debugCall = nullptr;
+	static var inspectStatement(Statement& statement, const Identifier& name);
 
-	void setResolvedBreakpoints(const Array<UriBreakpoint>& requested);
 	void onFunctionExit(const FunctionFrame& frame);
 	void attachBreakpointCallstack(UriError& event) const;
 	static bool isWithinStatement(const Statement* statement, const Statement* ancestor);
@@ -186,7 +188,7 @@ private:
 	std::atomic<uint64_t> moveFrameId { 0 };
 	std::atomic<uint64_t> pausedFrameId { 0 };
 	std::atomic<const Statement*> pausedFunction { nullptr };
-	std::atomic<const Statement*> pausedStatement { nullptr };
+	std::atomic<Statement*> pausedStatement { nullptr };
 	const Statement* skipMovedCheckpoint = nullptr;
 	const Statement* forcedMoveBranch = nullptr;
 	std::atomic<unsigned int> breakpointCheckFlags { 0 };
@@ -195,9 +197,11 @@ private:
 	uint64_t stepTargetFrameId = 0;
 	bool stepOutReady = false;
 	juce::CriticalSection pendingBreakpointLock;
-	Array<UriBreakpoint> pendingBreakpoints;
+	Array<UriLocationTree*> functionsAt(const UriLocation& location) const;
+	Array<const Statement*> resolveBreakpointTargets(const UriBreakpoint& bp) const;
+	using BreakpointMap = std::unordered_map<const Statement*, UriBreakpoint>;
+	BreakpointMap pendingBreakpoints, resolvedBreakpoints;
 	std::atomic<bool> breakpointUpdatePending { false };
-	std::unordered_map<const Statement*, UriBreakpoint> resolvedBreakpoints;
 
 	jit::GlobalScope& globalScope;
 

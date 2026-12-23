@@ -1,8 +1,8 @@
-# Session handoff - after H3.2 implementation
+# Session handoff - after D2-D4 implementation
 
 Read `CLAUDE.md` and `INTERACTIVE_GRAPH_PLAN.md` first. This supersedes the older B6.3 handoff in
-`tmp_graph_check/`. X2 and H3 through H3.2 were live-verified. After the refactor check inactive graph highlighting,
-read-only step/resume shortcuts and F5 instance reconnection in Script FX.
+`tmp_graph_check/`. X2, H3 through H3.2, the root debug toggle and inactive graph highlighting were live-verified.
+Next: check D2-D4 together in Script FX.
 Keep changes small, experimental and independently verified. Ask one semantic question at a time if a new decision matters.
 
 ## Moving machines
@@ -23,7 +23,18 @@ Enable parent debugging, open the right node's virtual editor from its header an
 Change Volume, which drives both Level parameters. Expect the scripting thread to pause, only the right node to highlight,
 and the overlay to disappear on resume. Check undo, source edits, F5 and disabling debug again.
 The 14 graph foundation and 88 integration cases passed; they do not compile the HISE UI changes.
-D2-D4 are separate: audio entry updates, template breakpoints and live member inspection are still open.
+
+## D2-D4 reproduction
+
+With audio running, add a breakpoint in the right instance's generic process body. Inspect level and
+incoming data, remove the breakpoint while paused and resume without F5. Check mono and stereo. For
+independent values remove Volume routing and set a different Level on each Trimmer. In setParameter
+inspect level before and after stepping over the assignment. Check Console.dump() where available.
+
+Focused macOS Debug tests passed: graph foundation (14), SNEX integration (88, includes graph),
+SnexSession breakpoint resolution, stepping and instruction moves. The broader snex_complex_tests
+run failed in heap, literal precision, MIR callback, global layout inspection and buffer callback tests.
+These are outside the focused checks; no clean baseline for this specific run was established.
 
 ## H3.1 reproduction
 

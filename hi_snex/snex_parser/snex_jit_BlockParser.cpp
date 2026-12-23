@@ -1412,17 +1412,20 @@ BlockParser::ExprPtr BlockParser::parseCall(ExprPtr p)
 					}
 				}
 
-				templateParameters = TemplateParameter::ListOps::mergeWithCallParameters(to.argList, templateParameters, originalList, callParameters, r);
-
-				if (!templateParameters.isEmpty())
+				// A non-template overload can share this name and take more arguments.
+				// Leave it for overload resolution rather than deducing an incompatible template.
+				if (callParameters.size() == originalList.size())
 				{
-					templateParameters = TemplateParameter::ListOps::merge(to.argList, templateParameters, r);
-					location.test(r);
+					auto deduced = TemplateParameter::ListOps::mergeWithCallParameters(
+						to.argList, templateParameters, originalList, callParameters, r);
 
-					f->function.templateParameters = templateParameters;
-
-					compiler->namespaceHandler.createTemplateFunction(fId, templateParameters, r);
-					location.test(r);
+					if (!deduced.isEmpty())
+					{
+						f->function.templateParameters = TemplateParameter::ListOps::merge(to.argList, deduced, r);
+						location.test(r);
+						compiler->namespaceHandler.createTemplateFunction(fId, f->function.templateParameters, r);
+						location.test(r);
+					}
 				}
 			}
 		}

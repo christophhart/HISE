@@ -229,27 +229,38 @@ Engine::~Engine()
 
 const Statement* Engine::resolveBreakpoint(const UriBreakpoint& bp) const
 {
-	if (locationTree == nullptr || bp.charIndex < 0 ||
-		!locationTree->sameUriAndProcessorId(bp))
-		return nullptr;
+	return resolveBreakpointTargets(bp).getFirst();
+}
 
-	auto node = locationTree->getInnerTree(bp);
+Array<UriLocationTree*> Engine::functionsAt(const UriLocation& location) const
+{
+	Array<UriLocationTree*> functions;
+	if (locationTree == nullptr || location.charIndex < 0 || !locationTree->sameUriAndProcessorId(location))
+		return functions;
 
-	while (node != nullptr && node->category != Identifier("Function"))
-		node = node->getParent();
+	auto collect = [&](auto&& self, UriLocationTree& node) -> void
+	{
+		if (node.category == Identifier("Function"))
+		{
+			if (node.containsLocation(location)) functions.add(&node);
+			return;
+		}
+		for (auto child : node)
+			self(self, *child);
+	};
+	collect(collect, *locationTree);
+	return functions;
+}
 
-	if (node == nullptr || !node->containsLocation(bp))
-		return nullptr;
+Array<const Statement*> Engine::resolveBreakpointTargets(const UriBreakpoint& bp) const
+{
+	Array<const Statement*> targets;
 
-	auto* function = dynamic_cast<Statement*>(node->data->getProperty("statement").getObject());
-
-	if (function == nullptr)
-		return nullptr;
-
-	const Statement* best = nullptr;
-	int bestDistance = std::numeric_limits<int>::max();
-
-	std::function<void(Statement*)> visit = [&](Statement* statement)
+	// Specializations have overlapping source ranges but distinct executable statements.
+	// Select the nearest source position once, not a later fallback in a discarded branch.
+	int bestIndex = std::numeric_limits<int>::max();
+	const Statement* candidate = nullptr;
+	auto visit = [&](auto&& self, Statement* statement, const UriLocationTree& node) -> void
 	{
 		if (statement->getTyped<nodes::InlinedFunction>())
 			return;
@@ -260,21 +271,35 @@ const Statement* Engine::resolveBreakpoint(const UriBreakpoint& bp) const
 			{
 				auto location = statement->locationBuilder->createLocation((int)child->astNode[AstIds::charIndex]);
 
-				if (node->containsLocation(location) && location.charIndex >= bp.charIndex &&
-					location.charIndex - bp.charIndex < bestDistance)
+				if (!node.containsLocation(location) || location.charIndex < bp.charIndex ||
+					location.charIndex > bestIndex)
+					continue;
+
+				if (location.charIndex < bestIndex)
 				{
-					best = child;
-					bestDistance = location.charIndex - bp.charIndex;
+					targets.clear();
+					bestIndex = location.charIndex;
 				}
+				else if (candidate != nullptr)
+					continue;
+				candidate = child;
 			}
 		}
 
 		for (auto child : statement->childStatements)
-			visit(child);
+			self(self, child, node);
 	};
 
-	visit(function);
-	return best;
+	for (auto* node : functionsAt(bp))
+	{
+		if (auto* fn = dynamic_cast<Statement*>(node->data->getProperty("statement").getObject()))
+		{
+			candidate = nullptr;
+			visit(visit, fn, *node);
+			if (candidate != nullptr) targets.add(candidate);
+		}
+	}
+	return targets;
 }
 
 bool Engine::isWithinStatement(const Statement* statement, const Statement* ancestor)
@@ -295,12 +320,9 @@ UriLocation Engine::moveInstructionPointer(const UriBreakpoint& newLocation)
 
 	auto* function = pausedFunction.load(std::memory_order_relaxed);
 	auto* checkpoint = pausedStatement.load(std::memory_order_relaxed);
-	auto node = locationTree->getInnerTree(newLocation);
-
-	while (node != nullptr && node->category != Identifier("Function"))
-		node = node->getParent();
-
-	if (node == nullptr || node->data->getProperty("statement").getObject() != function)
+	auto functions = functionsAt(newLocation);
+	if (std::none_of(functions.begin(), functions.end(), [function](const UriLocationTree* node)
+		{ return node->data->getProperty("statement").getObject() == function; }))
 		return {};
 
 	const MoveTarget* best = nullptr;
@@ -528,84 +550,54 @@ void Engine::attachBreakpointCallstack(UriError& event) const
 	appendFrame(appendFrame, currentFrame);
 }
 
-void Engine::queueBreakpointUpdate(const Array<UriBreakpoint>& requested)
-{
-	const juce::ScopedLock lock(pendingBreakpointLock);
-	pendingBreakpoints = requested;
-	breakpointUpdatePending.store(true, std::memory_order_release);
-}
-
 UriError Engine::dumpAtDebugLocation()
 {
 	auto info = UriError::info("data dump");
-	info.fillLocation(debugLocation);
-	info.metadata;
-
-	DynamicObject::Ptr obj = new DynamicObject();
-
-	if (auto innerTree = locationTree->getInnerTree(debugLocation))
+	auto* statement = debugCall;
+	if (pausedFrameId.load(std::memory_order_acquire) != 0)
 	{
-		if (auto st = dynamic_cast<Statement*>(innerTree->data->getProperty("statement").getObject()))
-		{
-			auto scope = DefinitionBase::findNextParentScope(*st);
-
-			while (scope != nullptr)
-			{
-				for (auto s : scope->getSymbols())
-				{
-					if (auto rr = scope->resolveDataPointer(s.id))
-					{
-						obj->setProperty(s.id.getIdentifier(), rr.type.readAsVar(rr.getDataPointer()));
-					}
-				}
-
-				for (auto ref : scope->references)
-				{
-					obj->setProperty(ref.id, ref.type.readAsVar(ref.address.readAsPointer().getDataPointer()));
-				}
-
-				scope = scope->parent;
-			}
-		}
-
-		innerTree = innerTree->getParent();
+		statement = pausedStatement.load(std::memory_order_relaxed);
+		info.fillLocation(statement->locationBuilder->createLocation((int)statement->astNode[AstIds::charIndex]));
 	}
-
-	info.metadata = var(obj.get());
+	else
+		info.fillLocation(debugLocation);
+	if (statement != nullptr)
+		info.metadata = inspectStatement(*statement, {});
 	return info;
 }
 
-void Engine::setResolvedBreakpoints(const Array<UriBreakpoint>& requested)
+bool Engine::queueBreakpointUpdate(const Array<UriBreakpoint>& requested)
 {
-	resolvedBreakpoints.clear();
+	BreakpointMap next;
 
 	for (const auto& bp : requested)
 	{
-		if (bp.expression != "true" || !bp.breakOnHit)
+		if (!bp.enabled || bp.expression != "true" || !bp.breakOnHit)
 			continue;
 
-		if (auto* statement = resolveBreakpoint(bp))
-			resolvedBreakpoints.emplace(statement, bp);
+		for (auto* statement : resolveBreakpointTargets(bp))
+			next.emplace(statement, bp);
 	}
+
+	const bool hasTargets = !next.empty();
+	const juce::ScopedLock lock(pendingBreakpointLock);
+	pendingBreakpoints.swap(next);
+	breakpointUpdatePending.store(true, std::memory_order_release);
+	return hasTargets;
 }
 
 void Engine::refreshBreakpointsAtFunctionEntry()
 {
-	if (!hasBreakpointChecks() || !breakpointUpdatePending.load(std::memory_order_acquire) ||
-		juce::AudioThreadGuard::isAudioThread())
+	if (!hasBreakpointChecks() || !breakpointUpdatePending.load(std::memory_order_acquire))
 		return;
 
-	Array<UriBreakpoint> requested;
-	{
-		const juce::ScopedLock lock(pendingBreakpointLock);
-		if (!breakpointUpdatePending.load(std::memory_order_relaxed))
-			return;
+	const juce::ScopedTryLock lock(pendingBreakpointLock);
+	if (!lock.isLocked() || !breakpointUpdatePending.load(std::memory_order_relaxed))
+		return;
 
-		requested.swapWith(pendingBreakpoints);
-		breakpointUpdatePending.store(false, std::memory_order_release);
-	}
-
-	setResolvedBreakpoints(requested);
+	// Leave the retired map for the next publisher to destroy, including on audio entry.
+	resolvedBreakpoints.swap(pendingBreakpoints);
+	breakpointUpdatePending.store(false, std::memory_order_release);
 }
 
 bool Engine::beforeStatement(Statement* statement, const UriLocation& location)
@@ -875,35 +867,87 @@ ValueTree Engine::getDataLayout(int dataIndex) const
 	return layout;
 }
 
-var Engine::evaluateOnBreakpoint(const UriLocation::WithExpression& expression)
-{ 
-	if (auto innerTree = locationTree->getInnerTree(expression.second))
+var Engine::inspectStatement(Statement& statement, const Identifier& name)
+{
+	// An empty name enumerates the same bindings for Console.dump(). Inner scopes win.
+	DynamicObject::Ptr values = new DynamicObject();
+	auto wanted = [&](const Identifier& id)
 	{
-		while (innerTree != nullptr)
+		return (!name.isValid() || name == id) && !values->hasProperty(id);
+	};
+	auto members = [&](jit::StructType& type, void* instance)
+	{
+		if (instance == nullptr) return;
+		for (int i = 0; i < type.getNumMembers(); ++i)
 		{
-			if (auto st = dynamic_cast<Statement*>(innerTree->data->getProperty("statement").getObject()))
+			auto id = type.getMemberName(i);
+			if (!wanted(id)) continue;
+			Scope::ResolvedReference member;
+			member.type = type.getMemberTypeInfo(id);
+			member.immediateLocation = { instance, type.getMemberOffset(id) };
+			values->setProperty(id, member.type.readAsVar(member.getDataPointer()));
+		}
+	};
+
+	auto scope = DefinitionBase::findNextParentScope(statement);
+	void* receiver = nullptr;
+	while (scope != nullptr)
+	{
+		jit::StructType* classType = nullptr;
+		if (scope->scopeType == Scope::ScopeType::Class)
+		{
+			for (auto* p = &statement; p != nullptr; p = p->parent.get())
 			{
-				auto scope = DefinitionBase::findNextParentScope(*st);
-				auto id = expression.first;
-
-				while (scope != nullptr)
+				if (auto* c = p->getTyped<nodes::ClassStatement>())
 				{
-					auto scopedId = scope->id.getChildId(id);
-
-					if (auto rr = scope->resolveDataPointer(scopedId))
-					{
-						return rr.type.readAsVar(rr.getDataPointer());
-					}
-
-					scope = scope->parent;
+					if (c->statementScope != scope) continue;
+					classType = c->classType;
+					members(*classType, receiver);
+					break;
 				}
 			}
-
-			innerTree = innerTree->getParent();
+			receiver = nullptr;
 		}
-	}
 
-	return var(); 
+		// references includes both owned symbols and live reference arguments. Class storage
+		// describes the layout only; never use its placeholder bytes for instance members.
+		for (const auto& ref : scope->references)
+		{
+			if (!wanted(ref.id) || (classType && classType->hasMember(ref.id))) continue;
+			if (ref.address.first == nullptr) continue;
+			auto address = ref.address.readAsPointer().getDataPointer();
+			values->setProperty(ref.id, ref.type.readAsVar(address));
+		}
+
+		if (scope->scopeType == Scope::ScopeType::Function || scope->scopeType == Scope::ScopeType::InlinedFunction)
+		{
+			auto self = scope->resolveDataPointer(scope->id.getChildId("this"));
+			if (self && self.getLValueCopy().first != nullptr)
+			{
+				if (scope->scopeType == Scope::ScopeType::Function)
+					receiver = *static_cast<void**>(self.getDataPointer());
+				else if (self.type.isComplexType())
+					if (auto* type = dynamic_cast<jit::StructType*>(self.type.getComplexType().get()))
+						members(*type, self.read().getDataPointer());
+			}
+		}
+		scope = scope->parent;
+	}
+	return name.isValid() ? values->getProperty(name) : var(values.get());
+}
+
+var Engine::evaluateOnBreakpoint(const UriLocation::WithExpression& expression)
+{
+	if (expression.first.isEmpty()) return {};
+	const Identifier name(expression.first);
+	if (pausedFrameId.load(std::memory_order_acquire) != 0)
+		if (auto* paused = pausedStatement.load(std::memory_order_relaxed))
+			return inspectStatement(*paused, name);
+
+	for (auto node = locationTree->getInnerTree(expression.second); node != nullptr; node = node->getParent())
+		if (auto* st = dynamic_cast<Statement*>(node->data->getProperty("statement").getObject()))
+			return inspectStatement(*st, name);
+	return {};
 }
 
 

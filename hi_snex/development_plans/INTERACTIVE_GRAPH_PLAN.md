@@ -6,7 +6,7 @@ The DSL owns topology and abstractions. Use the visual editor to tune by ear. Pr
 patches over reconstructing the file from XML. Partial coverage is acceptable; wrong edits are not.
 
 Status: H0/H1 implemented. H2 and the H4 editor loop work experimentally for builtin graphs.
-X0-X2 and H3 through H3.2 were live-verified. The session and graph masking refactor awaits UI review.
+X0-X2 and H3 through H3.2 were live-verified. D2-D4 await combined live review.
 C4.5 remains deferred.
 
 ## H0 - Self-contained SNEX interfaces (implemented)
@@ -167,8 +167,15 @@ Acceptance examples for `using Drive = core.gain[Gain:6];`:
   the DSP callback as HiPriorityCallbackExecution. Leave the global UI breakpoint safeguard intact.
 - Project node workspace buttons open the imported struct in the origin or its virtual debug document.
   Standalone disk SNOBs need a matching watched SNEX session; the artifact has no editable source path.
-- Separate debugger follow-ups: pending breakpoint updates on audio entry (D2), resolving all template
-  specializations (D3), and inspecting live instance members rather than class scope storage (D4).
+
+## D2-D4 - Interpreter debugger (general, not graph-specific)
+
+- Publish resolved breakpoint snapshots. Function entry and resume try to swap maps without waiting,
+  leaving retired storage for the publisher. No breakpoint resolution on the audio thread.
+- Attach one source position to all concrete functions with that executable position. Instruction
+  moves still require a matching active function and frame.
+- Inspect the paused statement or actual debug call. Resolve fields through the live receiver and
+  concrete layout. Do not copy instance bytes into class scope or overwrite nearer lexical bindings.
 
 ## Interactive follow-up
 - H4: Harden the experimental editor loop above; keep per-type SNOB compilation sessions opaque.

@@ -217,7 +217,11 @@ template <int NV> struct Trimmer
 	void handleHiseEvent(HiseEvent& e) {}
 	void setExternalData(const ExternalData& data, int index) {}
 	template <typename T> void processFrame(T& data) { for (auto& sample: data) sample *= gain.level; }
-	template <typename T> void process(T& data) { for (auto ch: data) data.toChannelData(ch) *= gain.level; }
+	template <typename T> void process(T& data)
+	{
+		float multiplier = gain.level;
+		for (auto ch: data) data.toChannelData(ch) *= multiplier;
+	}
 };
 #parameters <Trimmer>
 export { Level[0 .. 2 $gain, DefaultValue:1]; };
@@ -317,6 +321,49 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 				expectWithinAbsoluteError(frame[0], interpret ? 0.25f : 0.75f, 0.0001f);
 			}
 			session->removeBackendSelectionListener(&listener);
+
+			/** Setup: A single breakpoint on a generic process callback.
+			 *  Scenario: Invoke the mono, stereo and dynamic specializations in turn.
+			 *  Expected: Each enters the same source statement exactly once.
+			 */
+			struct Runner : UriBreakpoint::ThreadRunner
+			{
+				void pauseAtBreakpoint(UriBreakpoint::Owner* owner, const UriError& event) override
+				{
+					++hits;
+					auto gain = owner->getExecutor()->evaluateOnBreakpoint({ "gain", event });
+					levels.add((float)gain["level"]);
+					owner->getExecutor()->setNextBreakpointAction(UriBreakpoint::NextBreakpointAction::Resume);
+				}
+				void resumeBreakpoint(UriBreakpoint::Owner*, UriBreakpoint::NextBreakpointAction) override {}
+				void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const UriLocation::WithExpression&,
+				                                const UriBreakpoint::BreakpointEvaluator&) override {}
+				void toggleBackend(UriBreakpoint::Owner*, const String&) override {}
+				int hits = 0;
+				Array<float> levels;
+			} runner;
+			session->setThreadRunner(&runner);
+			UriBreakpoint bp;
+			bp.fillLocation(session->getBaseLocation());
+			bp.charIndex = masked.indexOf("float multiplier");
+			auto attached = session->addUriBreakpoint(bp, sendNotificationSync);
+			expect(attached.first == UriBreakpoint::Owner::AttachState::OK);
+			float samples[2][4] = {};
+			float* channels[] = { samples[0], samples[1] };
+			Types::ProcessData<1> mono(channels, 4);
+			Types::ProcessData<2> stereo(channels, 4);
+			Types::ProcessDataDyn dynamic(channels, 4, 2);
+			listener.wrapper.process(mono);
+			expectEquals(runner.hits, 1);
+			listener.wrapper.process(stereo);
+			expectEquals(runner.hits, 2);
+			listener.wrapper.process(dynamic);
+			expectEquals(runner.hits, 3);
+			for (auto level : runner.levels) expectWithinAbsoluteError(level, 0.25f, 0.0001f);
+			session->removeUriBreakpoint(bp, sendNotificationSync);
+			listener.wrapper.process(stereo);
+			expectEquals(runner.hits, 3);
+			session->setThreadRunner(nullptr);
 #endif
 		}
 #endif

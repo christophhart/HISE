@@ -6,7 +6,11 @@ namespace snex
 // Extract directly into the target type: going through double can misround a float near a midpoint.
 template <typename T> static T parseDecimalLiteral(const var& value)
 {
-	std::istringstream input(value.toString().toStdString());
+	auto text = value.toString().toStdString();
+	// The C++ suffix is not part of the numeric input accepted by libc++ stream extraction.
+	if (!text.empty() && (text.back() == 'f' || text.back() == 'F'))
+		text.pop_back();
+	std::istringstream input(text);
 	input.imbue(std::locale::classic());
 	T result = 0;
 	input >> result;
