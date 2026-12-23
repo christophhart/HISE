@@ -43,7 +43,8 @@ namespace dll
 /** Registers project networks, DLL nodes and standalone SNOB nodes. */
 struct BackendHostFactory : public scriptnode::NodeFactory
 {
-	BackendHostFactory(DspNetwork* n, dll::ProjectDll::Ptr dll, SnobCollection::Ptr snobs);
+	BackendHostFactory(DspNetwork* n, dll::ProjectDll::Ptr dll, SnobCollection::Ptr snobs,
+	                   SnobCollection::Ptr local = nullptr);
 
 	Identifier getId() const override
 	{

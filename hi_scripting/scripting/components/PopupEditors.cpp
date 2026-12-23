@@ -679,12 +679,21 @@ bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c
 		}
 	}
 	
-	if (activeEditor != nullptr)
+	auto anchor = static_cast<Component*>(activeEditor);
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	// A project node can open the first editor before any code tab has focus.
+	if (!anchor && c && l.uri.isNotEmpty())
 	{
-		if (activeEditor->editor.gotoLocation(l))
+		if (auto jp = dynamic_cast<JavascriptProcessor*>(owner))
+			if (jp->getSnexSession(l) != nullptr) anchor = c;
+	}
+#endif
+	if (anchor != nullptr)
+	{
+		if (activeEditor && activeEditor->editor.gotoLocation(l))
 			return true;
 
-		auto brw = activeEditor->findParentComponentOfClass<ComponentWithBackendConnection>();
+		auto brw = anchor->findParentComponentOfClass<ComponentWithBackendConnection>();
 
 		FloatingTile* root = nullptr;
 
@@ -696,9 +705,10 @@ bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c
 		{
 			FloatingTabComponent* codeTabs = nullptr;
 
-			if (auto ptile = activeEditor->findParentComponentOfClass<FloatingTile>())
+			if (activeEditor != nullptr)
 			{
-				codeTabs = ptile->findParentTileWithType<FloatingTabComponent>();
+				if (auto ptile = activeEditor->findParentComponentOfClass<FloatingTile>())
+					codeTabs = ptile->findParentTileWithType<FloatingTabComponent>();
 			}
 
 			if (codeTabs == nullptr)
@@ -761,6 +771,16 @@ bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c
 
 					auto connectionId = l.toLocationString(UriLocation::UriFormat::ConnectionId);
 					auto index = indexList.indexOf(connectionId);
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+					// Virtual documents have display titles, not filesystem connection IDs.
+					if (auto jp = dynamic_cast<JavascriptProcessor*>(p))
+					{
+						auto sessions = jp->getGraphDebugSessions();
+						for (int i = 0; i < sessions.size(); ++i)
+							if (sessions[i]->getBaseLocation().sameUriAndProcessorId(l))
+								index = jp->getNumSnippets() + p->getMainController()->getNumExternalScriptFiles() + i;
+					}
+#endif
 
 					if (index != -1)
 					{

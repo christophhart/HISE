@@ -46,6 +46,9 @@ public:
 
 	std::pair<UriError, MemoryBlock> createSnob();
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNOB
+#if HISE_DSL_EXPERIMENTAL
+	static void prepareGraphNode(SnexCallableObjectBase::CreateData& cd, const scriptnode::metadata::Node& node);
+#endif
 	/** Compile one imported type from a mixed source with its graph blocks masked. */
 	static std::pair<UriError, MemoryBlock> createGraphSnob(SnexCallableObjectBase::CreateData cd,
 	                                                       const String& source, const scriptnode::metadata::Node& node);

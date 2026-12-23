@@ -1,7 +1,8 @@
-# Session handoff - after H3 implementation
+# Session handoff - after H3.2 implementation
 
 Read `CLAUDE.md` and `INTERACTIVE_GRAPH_PLAN.md` first. This supersedes the older B6.3 handoff in
-`tmp_graph_check/`. X2 was live-verified. Next: **live H3 verification** in Script FX.
+`tmp_graph_check/`. X2 and H3 through H3.2 were live-verified. After the refactor check inactive graph highlighting,
+read-only step/resume shortcuts and F5 instance reconnection in Script FX.
 Keep changes small, experimental and independently verified. Ask one semantic question at a time if a new decision matters.
 
 ## Moving machines
@@ -14,6 +15,24 @@ Keep changes small, experimental and independently verified. Ask one semantic qu
   captures are local only. Transfer those separately if needed. No permission to commit or repin again.
 - Rebuild Debug SNEX tools on the new machine. Regenerate pre-format-9 SNOBs. The maintainer builds
   HISE and tests live; no agent HISE builds, HISE tests, Git or delegation without explicit permission.
+
+## H3.2 reproduction
+
+Use Imports below. Open a Trimmer workspace button before enabling debug and check the struct location.
+Enable parent debugging, open the right node's virtual editor from its header and break in setParameter.
+Change Volume, which drives both Level parameters. Expect the scripting thread to pause, only the right node to highlight,
+and the overlay to disappear on resume. Check undo, source edits, F5 and disabling debug again.
+The 14 graph foundation and 88 integration cases passed; they do not compile the HISE UI changes.
+D2-D4 are separate: audio entry updates, template breakpoints and live member inspection are still open.
+
+## H3.1 reproduction
+
+With the Imports example below, enable the graph editor debug button. Check both read-only Trimmer
+entries in the Code Editor dropdown. Set a breakpoint on just one instance, step and resume. Toggle
+its backend repeatedly while checking parameter changes and modulation. F5 on the parent recreates
+sessions; turning off graph debugging should remove both entries and restore normal SNOB execution.
+The prototype is gated by HISE_DSL_EXPERIMENTAL. No OpaqueNode interface changes or extra parameter
+indirection: GraphDebugNode rebuilds bindings in the synchronous backend selection listener.
 
 ## H3 reproduction
 

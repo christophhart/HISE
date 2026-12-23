@@ -268,6 +268,34 @@ juce::Path DspNetworkPathFactory::createPath(const String& url) const
 	return p;
 }
 
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+// Resume events carry no URI, so keep one listener per instance rather than matching by file.
+struct DspNetworkGraph::GraphBreakpoint final : public UriBreakpoint::Owner::UriBreakpointListener
+{
+	GraphBreakpoint(DspNetworkGraph& g, JavascriptProcessor::GraphDebugSession* session) :
+		graph(g), node(session->node), location(session->getBaseLocation())
+	{
+		setOwner(session);
+	}
+
+	~GraphBreakpoint() override { setOwner(nullptr); }
+
+	bool matchesUriLocation(const UriLocation& l) const override { return location.sameUriAndProcessorId(l); }
+
+	void onUriBreakpointEvent(const UriBreakpoint&, const UriError& event) override
+	{
+		if (event.errorType == UriError::Blink) return;
+		paused.store(!event.wasOk());
+		SafeAsyncCall::repaint(&graph);
+	}
+
+	DspNetworkGraph& graph;
+	NodeBase::Ptr node;
+	UriLocation location;
+	std::atomic<bool> paused { false };
+};
+#endif
+
 DspNetworkGraph::DspNetworkGraph(DspNetwork* n) :
 	network(n),
 	dataReference(n->getValueTree()),
@@ -334,6 +362,9 @@ DspNetworkGraph::DspNetworkGraph(DspNetwork* n) :
 
 DspNetworkGraph::~DspNetworkGraph()
 {
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	graphBreakpoints.clear();
+#endif
 	if (network != nullptr)
 		network->removeSelectionListener(this);
 
@@ -394,6 +425,18 @@ void DspNetworkGraph::handleAsyncUpdate()
 
 void DspNetworkGraph::rebuildNodes()
 {
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	graphBreakpoints.clear();
+	if (network->isGraphDebugging())
+	{
+		if (auto jp = dynamic_cast<JavascriptProcessor*>(network->getParentHolder()))
+		{
+			for (auto session : jp->getGraphDebugSessions())
+				if (session->node != nullptr && session->node->getRootNetwork() == network.get())
+					graphBreakpoints.add(new GraphBreakpoint(*this, session));
+		}
+	}
+#endif
 	ScopedValueSetter<bool> svs(dynamic_cast<NodeContainer*>(getCurrentRootNode())->forceNoLock, true);
 	addAndMakeVisible(root = dynamic_cast<NodeComponent*>(getCurrentRootNode()->createComponent()));
 
@@ -695,6 +738,21 @@ void drawBlockrateForCable(Graphics& g, Point<float> midPoint, Colour cableColou
 
 void DspNetworkGraph::paintOverChildren(Graphics& g)
 {
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	for (auto bp : graphBreakpoints)
+	{
+		if (!bp->paused.load() || bp->node == nullptr) continue;
+		if (auto component = getComponent(bp->node))
+		{
+			const auto bounds = getLocalArea(component, component->getLocalBounds()).toFloat().reduced(1.0f);
+			const auto colour = Colour(HISE_BREAKPOINT_COLOUR);
+			g.setColour(colour.withAlpha(0.15f));
+			g.fillRoundedRectangle(bounds, 4.0f);
+			g.setColour(colour.withAlpha(0.8f));
+			g.drawRoundedRectangle(bounds, 4.0f, 1.5f);
+		}
+	}
+#endif
 	if(!isShowingRootNode())
 	{
 		auto b = getLocalBounds().removeFromTop(UIValues::ZoomOffset).toFloat();

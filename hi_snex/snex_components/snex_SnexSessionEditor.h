@@ -73,6 +73,10 @@ private:
 	void updateCallstackSelector(const UriError& e);
 
 	void compile();
+	bool handleDebugKeyPress(const KeyPress& key);
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+	using SessionType = SnexSession::SessionType;
+#endif
 	void onError(const hise::UriError& error, int numOccurrences) override;
 	void onClear(hise::UriErrorLogger::SourceType sourceType) override;
 	void onLocationTree(hise::UriLocationTree::Ptr tree) override;

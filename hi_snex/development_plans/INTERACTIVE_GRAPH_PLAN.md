@@ -6,7 +6,7 @@ The DSL owns topology and abstractions. Use the visual editor to tune by ear. Pr
 patches over reconstructing the file from XML. Partial coverage is acceptable; wrong edits are not.
 
 Status: H0/H1 implemented. H2 and the H4 editor loop work experimentally for builtin graphs.
-X0-X2 are live-verified prototypes. H3 is implemented experimentally and awaiting live verification.
+X0-X2 and H3 through H3.2 were live-verified. The session and graph masking refactor awaits UI review.
 C4.5 remains deferred.
 
 ## H0 - Self-contained SNEX interfaces (implemented)
@@ -144,6 +144,31 @@ Acceptance examples for `using Drive = core.gain[Gain:6];`:
   Preserve local entries on DLL reload. No project registration, disk cache or export support.
 - macOS Debug: 88 playground integration cases passed, including mono compilation and SNOB reload.
   The backend factory test and live audio verification remain with the maintainer.
+
+## H3.1 - Debuggable graph instances (HISE_DSL_EXPERIMENTAL)
+
+- The original graph session keeps the debug toggle across F5. Off uses H3. On recompiles with a
+  separate wrapped SnexSession for each placement, starting in interpreter mode. No shared DSP state.
+- Register the virtual sessions with the JavascriptProcessor when initialise() supplies the node ID.
+  Read-only documents retain graph bodies inside offset-preserving #if 0 blocks. No child F5 saves.
+  SessionType controls editor behavior. F5 matches graph path, type and node ID, not display text.
+- Each child has its own breakpoints and interpreter/MIR toggle. GraphDebugNode listens synchronously
+  inside the existing killVoicesAndCall and rebinds the opaque parameter list and dynamic targets.
+- Rebuilds remove old sessions. An open child editor follows the matching replacement, or returns to
+  the parent when debugging is disabled. Breakpoints on recreated children are not persisted.
+- Check the Imports fixture with both Trimmer instances, independent breakpoints, modulation and
+  repeated backend switches. The playground exercises callback refresh; live UI tests require HISE.
+
+## H3.2 - Debug-aware network graph (HISE_DSL_EXPERIMENTAL)
+
+- Reuse the parent debug toggle's F5 path. Keep debug mode on the compiled network, not the panel.
+- Listen to each instance separately. Highlight the paused node in the graph and clear it on resume.
+- Message-thread parameter ValueTree edits keep undo and source sync on the UI thread. Queue only
+  the DSP callback as HiPriorityCallbackExecution. Leave the global UI breakpoint safeguard intact.
+- Project node workspace buttons open the imported struct in the origin or its virtual debug document.
+  Standalone disk SNOBs need a matching watched SNEX session; the artifact has no editable source path.
+- Separate debugger follow-ups: pending breakpoint updates on audio entry (D2), resolving all template
+  specializations (D3), and inspecting live instance members rather than class scope storage (D4).
 
 ## Interactive follow-up
 - H4: Harden the experimental editor loop above; keep per-type SNOB compilation sessions opaque.

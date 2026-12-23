@@ -762,6 +762,32 @@ public:
 	
 	SnexCallableObjectBase::Factory* getSnexFactoryReference() { return snexFactory.get(); }
 
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	struct GraphDebugSession final : public SnexSession
+	{
+		GraphDebugSession(const CreateData& data, const String& source, std::shared_ptr<scriptnode::PolyHandler> voices);
+		void initialise(scriptnode::ObjectWithValueTree* object) override;
+		const scriptnode::StaticNodeProperties& properties() const { return scriptnodeFunctions.nodeProperties; }
+		CodeDocument& getDocument();
+
+		bool matchesInstance(const GraphDebugSession& other) const
+		{
+			return graphPath == other.graphPath && nodeId == other.nodeId &&
+			       cd.getInstanceId() == other.cd.getInstanceId();
+		}
+
+		const String graphPath;
+		String nodeId;
+		scriptnode::NodeBase::Ptr node;
+		std::shared_ptr<scriptnode::PolyHandler> voiceState;
+		std::unique_ptr<CodeDocument> document;
+	};
+
+	ReferenceCountedArray<GraphDebugSession> getGraphDebugSessions() const;
+	void removeGraphDebugSession(GraphDebugSession* session);
+	void clearGraphDebugSessions();
+#endif
+
 	void addSnexSession(SnexSession::Ptr session);
 
 	SnexSession::Ptr getFirstSnexSession(const File& f);
@@ -819,6 +845,10 @@ private:
 	void initialiseCompileTimeCallables();
 
 	ReferenceCountedArray<SnexSession> snexSessions;
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	mutable CriticalSection graphSessionLock;
+	ReferenceCountedArray<GraphDebugSession> graphDebugSessions;
+#endif
 
 	std::unique_ptr<SnexCallableObjectBase::Factory> snexFactory;
 

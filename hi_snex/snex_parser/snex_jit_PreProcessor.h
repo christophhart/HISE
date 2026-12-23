@@ -88,7 +88,7 @@ struct Preprocessor
 		Array<int> originalIndices;
 	};
 	std::vector<SourceBlock> blocksFound;
-	/** After process(), blank graph blocks without moving SNEX declarations or removing #parameters. */
+	/** After process(), disable graph bodies with #if 0 while preserving offsets and #parameters. */
 	String sourceWithoutGraphs() const;
 	bool preserveDirectives = false;
 	String authoringSource;

@@ -196,7 +196,9 @@ struct GraphFoundationTests : public FilterableUnitTest
 			source.numChannels = 1;
 			source.baseLocation.uri = "LocalGraph.snex";
 			source.code = R"snex(#graph
+#if 1
 import Trimmer;
+#endif
 export Trimmer[Level:0.25] -> Trimmer[Level:0.75];
 #endgraph
 #if 0
@@ -228,8 +230,19 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			if (pp.blocksFound.empty()) return;
 			const auto masked = pp.sourceWithoutGraphs();
 			expect(!masked.contains("#graph") && !masked.contains("#endgraph"));
+			expect(masked.startsWith("#if 0 \n#if 1\nimport Trimmer;\n#endif"));
+			expect(masked.contains("\ninvalid\n#endif   \n#endif"));
+			expect(!masked.contains("<Hidden>"));
+			expectEquals(masked.indexOf("invalid"), source.code.indexOf("invalid"));
+			expectEquals(masked.indexOf("export Trimmer"), source.code.indexOf("export Trimmer"));
 			expectEquals(masked.length(), source.code.length());
 			expectEquals(masked.indexOf("struct Helper"), source.code.indexOf("struct Helper"));
+			Preprocessor snapshot(masked);
+			const auto inactive = snapshot.getDeactivatedLines();
+			const auto lines = StringArray::fromLines(masked);
+			expect(inactive.contains(lines.indexOf("import Trimmer;")));
+			expect(inactive.contains(lines.indexOf("invalid")));
+			expect(!inactive.contains(lines.indexOf("template <int NV> struct Trimmer")));
 			expectEquals(masked.indexOf("#parameters"), source.code.indexOf("#parameters"));
 			scriptnode::metadata::Catalogue catalogue;
 			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
@@ -264,6 +277,47 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			object->finaliseRuntimeCallables();
 			const auto loaded = object->getLastCompileResult();
 			expect(loaded.wasOk(), loaded.getErrorMessage());
+#if HISE_DSL_EXPERIMENTAL && SNEX_INTERPRETER_BACKEND
+			/** Setup: The same masked source compiled as a debuggable instance.
+			 *  Scenario: Rebuild the node's parameter callback synchronously after each backend switch.
+			 *  Expected: The existing binding drives the selected backend in both directions.
+			 */
+			cd.url.second.processorId = "ScriptFX/LocalGraph";
+			cd.url.second.uri = "LocalGraph.snex/debug.snex";
+			cppgen::SnexCppConverter::prepareGraphNode(cd, descriptor);
+			auto provider = std::make_unique<SnexSession::RawStringProvider>(masked, cd.getUri(), Identifier("Trimmer"));
+			SnexSession::Ptr session = new SnexSession(cd, std::move(provider));
+			session->getGlobalScope().getPolyHandler()->setEnabled(false);
+			session->setUseInterpreter(true);
+			auto compiled = session->compile(masked);
+			expect(compiled.wasOk(), compiled.getErrorMessage());
+			if (compiled.failed()) return;
+			struct Listener : public SnexSession::BackendSelectionListener
+			{
+				void onBackendSelection(bool) override
+				{
+					scriptnode::ParameterDataList list;
+					wrapper.createParameters(list);
+					if (list.size() == 1) binding.referTo(list[0].callback.getObjectPtr(), list[0].callback.getFunction());
+				}
+				scriptnode::SnexCallableObjectNode wrapper;
+				scriptnode::parameter::dynamic binding;
+			} listener;
+			listener.wrapper.setObject(session.get());
+			session->addBackendSelectionListener(&listener);
+			listener.onBackendSelection(true);
+			for (bool interpret : { true, false, true })
+			{
+				session->setUseInterpreter(interpret);
+				expect(listener.binding.getFunction() != nullptr);
+				if (!listener.binding.getFunction()) break;
+				listener.binding.call(interpret ? 0.25 : 0.75);
+				span<float, 1> frame = { 1.0f };
+				listener.wrapper.processFrame(frame);
+				expectWithinAbsoluteError(frame[0], interpret ? 0.25f : 0.75f, 0.0001f);
+			}
+			session->removeBackendSelectionListener(&listener);
+#endif
 		}
 #endif
 

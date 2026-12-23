@@ -346,16 +346,23 @@ struct ProjectSnobNode final : public scriptnode::SnexCallableObjectNode
 
 Result addProjectSnob(const File& file, std::vector<scriptnode::dll::SnobCollection::Entry>& entries)
 {
-	const auto id = file.getFileNameWithoutExtension();
-	if (!Identifier::isValidIdentifier(id))
-		return Result::fail("Invalid project node ID");
-
 	MemoryBlock bytes;
 	FileInputStream stream(file);
 	if (!stream.openedOk())
 		return stream.getStatus();
 	if (auto r = snex::snob::Artifact::readStream(stream, bytes); r.failed())
 		return r;
+
+	return BackendDllManager::addProjectSnob(file.getFileNameWithoutExtension(), file.getFullPathName(),
+	                                         std::move(bytes), entries);
+}
+}
+
+Result BackendDllManager::addProjectSnob(const String& id, const String& path, MemoryBlock bytes,
+                                         std::vector<scriptnode::dll::SnobCollection::Entry>& entries)
+{
+	if (!Identifier::isValidIdentifier(id))
+		return Result::fail("Invalid project node ID");
 
 	snex::snob::Artifact::Metadata metadata;
 	MemoryBlock payload;
@@ -387,7 +394,6 @@ Result addProjectSnob(const File& file, std::vector<scriptnode::dll::SnobCollect
 
 	const auto channels = (int)metadata.numChannels;
 	const auto hash = SHA256(bytes.getData(), bytes.getSize()).toHexString().hashCode();
-	const auto path = file.getFullPathName();
 	const auto properties = metadata.nodeProperties;
 	auto create = [bytes = std::move(bytes), id, path, channels, properties](scriptnode::OpaqueNode& node, bool poly)
 	{
@@ -412,7 +418,6 @@ Result addProjectSnob(const File& file, std::vector<scriptnode::dll::SnobCollect
 
 	entries.push_back({ id, properties, hash, std::move(create) });
 	return Result::ok();
-}
 }
 
 void BackendDllManager::loadProjectSnobs(const File& root)
@@ -449,7 +454,7 @@ void BackendDllManager::loadProjectSnobs(const File& root)
 	for (const auto& file : files)
 	{
 		auto id = file.getFileNameWithoutExtension();
-		auto r = reserved.contains(id) ? Result::fail("Duplicate project node ID") : addProjectSnob(file, entries);
+		auto r = reserved.contains(id) ? Result::fail("Duplicate project node ID") : hise::addProjectSnob(file, entries);
 		if (r.failed())
 			mc->writeToConsole(file.getFileName() + ": " + r.getErrorMessage(), 1, nullptr);
 		else

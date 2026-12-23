@@ -96,6 +96,17 @@ Component* CodeEditorPanel::createContentComponent(int index)
 	else
 	{
 		auto externalIndex = index - numSnippets;
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+		ReferenceCountedObjectPtr<JavascriptProcessor::GraphDebugSession> debug;
+		const int debugIndex = externalIndex - getMainController()->getNumExternalScriptFiles();
+		if (ef == nullptr && debugIndex >= 0)
+		{
+			debug = p->getGraphDebugSessions()[debugIndex];
+			if (debug == nullptr) return nullptr;
+			// Use the parent for panel restoration only. Never register the virtual URI as a file.
+			ef = getMainController()->getExternalScriptFile(File(debug->graphPath), false);
+		}
+#endif
 
 		if(ef == nullptr && isPositiveAndBelow(externalIndex, getProcessor()->getMainController()->getNumExternalScriptFiles()))
 			ef = getProcessor()->getMainController()->getExternalScriptFile(externalIndex);
@@ -113,9 +124,19 @@ Component* CodeEditorPanel::createContentComponent(int index)
 			{
 				auto jp = dynamic_cast<JavascriptProcessor*>(getProcessor());
 
-				if (auto s = jp->getFirstSnexSession(f))
+				auto s = jp->getFirstSnexSession(f);
+				auto* document = &ef->getFileDocument();
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+				if (debug != nullptr)
 				{
-					auto se = new snex::ui::SnexSessionEditor(s, ef->getFileDocument(), f);
+					s = debug.get();
+					document = &debug->getDocument();
+					f = File();
+				}
+#endif
+				if (s != nullptr)
+				{
+					auto se = new snex::ui::SnexSessionEditor(s, *document, f);
 					auto jtp = &getMainController()->getJavascriptThreadPool();
 
 					se->getEditor().loadSettings(PopupIncludeEditor::getPropertyFile());
@@ -242,8 +263,32 @@ var CodeEditorPanel::toDynamicObject() const
 
 void CodeEditorPanel::scriptWasCompiled(JavascriptProcessor *processor)
 {
-	if (getProcessor() == dynamic_cast<Processor*>(processor))
-		refreshIndexList();
+	if (getProcessor() != dynamic_cast<Processor*>(processor)) return;
+	refreshIndexList();
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (auto editor = getContent<snex::ui::SnexSessionEditor>())
+	{
+		if (auto old = dynamic_cast<JavascriptProcessor::GraphDebugSession*>(editor->session.get()))
+		{
+			// Reopen a matching replacement, or return to its graph when debugging was disabled.
+			auto sessions = processor->getGraphDebugSessions();
+			const auto count = getMainController()->getNumExternalScriptFiles();
+			for (int i = 0; i < sessions.size(); ++i)
+			{
+				if (sessions[i]->matchesInstance(*old))
+				{
+					scriptPath.clear();
+					setConnectionIndex(processor->getNumSnippets() + count + i);
+					refreshContent();
+					return;
+				}
+			}
+			scriptPath = old->graphPath;
+			setConnectionIndex(0);
+			refreshContent();
+		}
+	}
+#endif
 }
 
 void CodeEditorPanel::mouseDown(const MouseEvent& e)
@@ -311,11 +356,28 @@ void CodeEditorPanel::fillIndexList(StringArray& indexList)
 			loc.uri = ef->getFile().getFullPathName();
 			indexList.add(loc.toLocationString(UriLocation::UriFormat::ConnectionId));
 		}
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+		for (auto session : p->getGraphDebugSessions()) indexList.add(session->displayName);
+#endif
 	}
 }
 
 void CodeEditorPanel::gotoLocation(Processor* p, const UriLocation& loc)
 {
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (auto jp = dynamic_cast<JavascriptProcessor*>(p))
+	{
+		auto sessions = jp->getGraphDebugSessions();
+		for (int i = 0; i < sessions.size(); ++i)
+		{
+			if (!sessions[i]->getBaseLocation().sameUriAndProcessorId(loc)) continue;
+			scriptPath.clear();
+			changeContentWithUndo(jp->getNumSnippets() + getMainController()->getNumExternalScriptFiles() + i);
+			if (auto se = getContent<snex::ui::SnexSessionEditor>()) se->getEditor().editor.gotoLocation(loc);
+			return;
+		}
+	}
+#endif
 	auto uriType = loc.getUriType();
 
 	if (uriType == UriLocation::UriType::onInit)

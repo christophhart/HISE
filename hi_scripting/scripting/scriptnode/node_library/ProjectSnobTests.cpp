@@ -150,6 +150,30 @@ void processFrame(span<float, 1>& frame) { frame[0] = (float)level + (float)rece
 		b.processFrame(frame);
 		expectWithinAbsoluteError(frame[0], 0.0f, 0.001f);
 		second.deinitOpaqueNode(&b);
+
+		/** Setup: A local SNOB and a disk snapshot with the same ID plus another disk node.
+		 *  Scenario: Construct one factory with the local overlay and another without it.
+		 *  Expected: Only the first shadows the duplicate and keeps the local bytes alive.
+		 */
+		beginTest("Network-local SNOB shadows only the matching disk entry");
+		std::vector<SnobCollection::Entry> localEntries;
+		auto loaded = BackendDllManager::addProjectSnob(id, cd.getUri(), std::move(bytes), localEntries);
+		expect(loaded.wasOk(), loaded.getErrorMessage());
+		if (loaded.failed()) return;
+		const int localHash = localEntries.front().hash;
+		const int diskHash = localHash ^ 1;
+		SnobCollection::Ptr disk = new SnobCollection({ { id, {}, diskHash, {} }, { "Other", {}, 0, {} } });
+		SnobCollection::Ptr local = new SnobCollection(std::move(localEntries));
+		ProjectNodeFactory overlay(nullptr, disk, local), sibling(nullptr, disk);
+		local = nullptr;
+		expectEquals(overlay.getNumNodes(), 2);
+		expectEquals(overlay.getId(0), id);
+		expectEquals(overlay.getHash(0), localHash);
+		expectEquals(overlay.getId(1), String("Other"));
+		expectEquals(sibling.getHash(0), diskHash);
+		OpaqueNode embedded;
+		if (overlay.initOpaqueNode(&embedded, 0, false)) overlay.deinitOpaqueNode(&embedded);
+		else expect(false, overlay.getInitError());
 	}
 };
 

@@ -178,6 +178,9 @@ public:
 		HiseShapeButton powerButton;
 		HiseShapeButton deleteButton;
 		HiseShapeButton parameterButton;
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+		std::unique_ptr<HiseShapeButton> sourceButton, graphDebugButton;
+#endif
 
 		TextButton autofixButton;
 

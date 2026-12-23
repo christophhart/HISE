@@ -312,8 +312,13 @@ String Preprocessor::sourceWithoutGraphs() const
 	for (const auto& range : graphRanges)
 	{
 		result << code.substring(offset, range.getStart());
-		for (auto c : code.substring(range.getStart(), range.getEnd()))
-			result << (c == '\r' || c == '\n' ? (char)c : ' ');
+		// Keep the body visible as inactive code. Pad both directives (including any <Name>)
+		// so the virtual document and the original have identical character offsets.
+		const auto start = range.getStart();
+		const auto body = code.indexOfAnyOf("\r\n", start);
+		const auto end = range.getEnd() - String(PreprocessorTokens::endGraph_).length();
+		result << String("#if 0").paddedRight(' ', body - start)
+		       << code.substring(body, end) << String("#endif").paddedRight(' ', range.getEnd() - end);
 		offset = range.getEnd();
 	}
 	return result + code.substring(offset);

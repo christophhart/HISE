@@ -1078,6 +1078,32 @@ void Parameter::setDynamicParameter(parameter::dynamic_base::Ptr ownedNew)
 	}
 }
 
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+bool Parameter::deferGraphDebugValue(double value)
+{
+	// Keep the ValueTree, undo and graph source edits on the message thread. Only the DSP
+	// callback needs a suspendable thread, including when a macro drives the debug instance.
+	auto network = parent->getRootNetwork();
+	if (!network || !network->isGraphDebugging()) return false;
+	auto mm = MessageManager::getInstanceWithoutCreating();
+	if (!mm || !mm->isThisTheMessageThread()) return false;
+	auto jp = dynamic_cast<JavascriptProcessor*>(network->getParentHolder());
+	if (!jp) return false;
+
+	auto& pool = getScriptProcessor()->getMainController_()->getJavascriptThreadPool();
+	pool.addJob(JavascriptThreadPool::Task::HiPriorityCallbackExecution, jp,
+		[parameter = WeakReference<Parameter>(this), node = NodeBase::Ptr(parent), value](JavascriptProcessor* owner)
+		{
+			// A queued drag may outlive its node or the network that was retired on F5.
+			auto current = owner->getActiveNetwork();
+			if (parameter && node && current && current == node->getRootNetwork() && current->isGraphDebugging())
+				parameter->setValueAsync(value);
+			return UriError::ok();
+		});
+	return true;
+}
+#endif
+
 void Parameter::setValueAsync(double newValue)
 {
 	if (dynamicParameter != nullptr)

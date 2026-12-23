@@ -603,6 +603,8 @@ public:
 
 	void connectionChanged() override;
 
+	int getNumRoutedChannels() const { return channelIndexes.size(); }
+
 	ProcessorEditorBody *createEditor(ProcessorEditor *parentEditor)  override;
 
 	SnippetDocument *getSnippet(int c) override;

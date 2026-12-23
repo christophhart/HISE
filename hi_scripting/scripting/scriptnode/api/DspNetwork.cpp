@@ -101,7 +101,81 @@ struct DspNetwork::GraphSourceSynchroniser : public ValueTree::Listener,
 	std::atomic<bool> active { true };
 	uint32 lastChange = 0;
 	bool pending = false;
+	bool debugInstances = false;
+	std::map<String, UriLocation> declarations;
 };
+
+bool DspNetwork::isGraphDebugging() const
+{
+	return graphSource && graphSource->debugInstances && graphSource->active.load();
+}
+
+void DspNetwork::setGraphDebugging(bool enabled)
+{
+	if (!graphSource || !graphSource->active.load()) return;
+	auto jp = dynamic_cast<JavascriptProcessor*>(getParentHolder());
+	if (!jp) return;
+
+	// The origin session survives the rebuild, even when its editor isn't open.
+	auto session = jp->getFirstSnexSession(graphSource->file->getFile());
+	if (!session || session->getSessionType() != snex::SnexSession::SessionType::ScriptnodeGraph) return;
+	session->setUseInterpreter(enabled);
+	graphSource->file->saveFile();
+	getScriptProcessor()->getMainController_()->getJavascriptThreadPool().addJob(
+		JavascriptThreadPool::Task::Compilation, jp, [](JavascriptProcessor* processor)
+		{
+			processor->compileScript();
+			return UriError::ok();
+		});
+}
+
+UriLocation DspNetwork::getProjectNodeSource(NodeBase* node)
+{
+	const auto path = node->getValueTree()[PropertyIds::FactoryPath].toString();
+	if (!path.startsWith("project.")) return {};
+	auto jp = dynamic_cast<JavascriptProcessor*>(getParentHolder());
+	if (!jp) return {};
+
+	if (graphSource)
+	{
+		auto it = graphSource->declarations.find(path);
+		if (it != graphSource->declarations.end())
+		{
+			if (!isGraphDebugging()) return it->second;
+			for (auto session : jp->getGraphDebugSessions())
+			{
+				if (session->node.get() != node) continue;
+				auto location = session->getBaseLocation();
+				location.charIndex = it->second.charIndex;
+				return location;
+			}
+			return {};
+		}
+	}
+
+	// A disk SNOB alone has no editable source path. Never guess a source for a DLL node.
+	auto backend = dynamic_cast<BackendProcessor*>(getScriptProcessor()->getMainController_());
+	auto snobs = backend ? backend->dllManager->getSnobs() : nullptr;
+	if (!snobs || std::none_of(snobs->entries.begin(), snobs->entries.end(),
+	                         [&](const auto& entry) { return "project." + entry.id == path; }))
+		return {};
+
+	for (int i = 0; i < jp->getNumWatchedFiles(); ++i)
+	{
+		auto file = jp->getWatchedFile(i);
+		if (file.hasFileExtension("snex") && "project." + file.getFileNameWithoutExtension() == path)
+		{
+			if (auto session = jp->getFirstSnexSession(file))
+			{
+				if (session->getSessionType() != snex::SnexSession::SessionType::Default) continue;
+				auto location = session->getBaseLocation();
+				location.charIndex = 0;
+				return location;
+			}
+		}
+	}
+	return {};
+}
 #endif
 
 struct DspNetwork::Wrapper
@@ -122,7 +196,12 @@ struct DspNetwork::Wrapper
 	//API_VOID_METHOD_WRAPPER_3(DspNetwork, injectAfter);
 };
 
-DspNetwork::DspNetwork(hise::ProcessorWithScriptingContent* p, ValueTree data_, bool poly, ExternalDataHolder* dataHolder_) :
+DspNetwork::DspNetwork(hise::ProcessorWithScriptingContent* p, ValueTree data_, bool poly,
+                       ExternalDataHolder* dataHolder_
+#if USE_BACKEND
+                       , dll::SnobCollection::Ptr local
+#endif
+                       ) :
 	ConstScriptingObject(p, 2),
 	ControlledObject(p->getMainController_()),
 	data(data_),
@@ -202,6 +281,7 @@ DspNetwork::DspNetwork(hise::ProcessorWithScriptingContent* p, ValueTree data_, 
 	ownedFactories.add(new jdsp::Factory(this));
 
 #if USE_BACKEND
+	localSnobs = local;
 	if (auto ah = dynamic_cast<Holder*>(p))
 	{
 		auto mc = getScriptProcessor()->getMainController_();
@@ -209,7 +289,7 @@ DspNetwork::DspNetwork(hise::ProcessorWithScriptingContent* p, ValueTree data_, 
 		{
 			auto backend = dynamic_cast<BackendProcessor*>(mc);
 			auto snobs = backend != nullptr ? backend->dllManager->getSnobs() : nullptr;
-			ownedFactories.add(new dll::BackendHostFactory(this, ah->projectDll, snobs));
+			ownedFactories.add(new dll::BackendHostFactory(this, ah->projectDll, snobs, localSnobs));
 		}
 	}
 
@@ -722,6 +802,17 @@ void DspNetwork::onDllReload(const std::pair<dll::ProjectDll*, dll::ProjectDll*>
 #if USE_BACKEND
 	SimpleReadWriteLock::ScopedWriteLock sl(getConnectionLock());
 
+	// Keep the previous factory alive if a newly loaded DLL would replace an embedded node.
+	if (localSnobs != nullptr)
+	{
+		auto error = dll::ProjectNodeFactory(update.second, nullptr, localSnobs).getInitError();
+		if (error.isNotEmpty())
+		{
+			getScriptProcessor()->getMainController_()->writeToConsole(error, 1, nullptr);
+			return;
+		}
+	}
+
 	ScopedPointer<NodeFactory> toBeDeleted;
 
 	for(auto f: ownedFactories)
@@ -740,7 +831,7 @@ void DspNetwork::onDllReload(const std::pair<dll::ProjectDll*, dll::ProjectDll*>
 	nodeFactories.removeAllInstancesOf(toBeDeleted.get());
 	auto backend = dynamic_cast<BackendProcessor*>(getScriptProcessor()->getMainController_());
 	auto snobs = backend != nullptr ? backend->dllManager->getSnobs() : nullptr;
-	auto replacement = new dll::BackendHostFactory(this, update.second, snobs);
+	auto replacement = new dll::BackendHostFactory(this, update.second, snobs, localSnobs);
 	ownedFactories.add(replacement);
 	nodeFactories.add(replacement);
 
@@ -1646,6 +1737,9 @@ bool DspNetwork::Holder::isPolyphonic() const
 
 void DspNetwork::Holder::clearAllNetworks()
 {
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (auto jp = dynamic_cast<JavascriptProcessor*>(this)) jp->clearGraphDebugSessions();
+#endif
 	ReferenceCountedArray<DspNetwork> oldNetworks;
 
 	{
@@ -1797,6 +1891,132 @@ void DspNetwork::Holder::unload()
 #endif
 }
 
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+// Match the channel counts passed to setNumChannels() by the owning script processors.
+static int getGraphChannelCount(JavascriptProcessor* processor)
+{
+	if (auto fx = dynamic_cast<JavascriptMasterEffect*>(processor)) return fx->getNumRoutedChannels();
+	if (auto synth = dynamic_cast<JavascriptSynthesiser*>(processor)) return synth->getMatrix().getNumSourceChannels();
+	if (auto poly = dynamic_cast<JavascriptPolyphonicEffect*>(processor))
+		if (auto parent = dynamic_cast<RoutableProcessor*>(poly->getParentProcessor(true, false)))
+			return parent->getMatrix().getNumSourceChannels();
+	if (dynamic_cast<JavascriptTimeVariantModulator*>(processor) || dynamic_cast<JavascriptEnvelopeModulator*>(processor))
+		return 1;
+	return 0;
+}
+
+#if HISE_INCLUDE_SNOB && SNEX_INTERPRETER_BACKEND
+struct GraphDebugNode final : public SnexCallableObjectNode, public snex::SnexSession::BackendSelectionListener
+{
+	using Session = JavascriptProcessor::GraphDebugSession;
+	using SessionPtr = ReferenceCountedObjectPtr<Session>;
+
+	GraphDebugNode(Session* s, OpaqueNode& target) : session(s), opaque(target)
+	{
+		setObject(s);
+		session->addBackendSelectionListener(this);
+	}
+
+	~GraphDebugNode() override
+	{
+		session->removeBackendSelectionListener(this);
+		if (auto jp = dynamic_cast<JavascriptProcessor*>(session->getParent()))
+			jp->removeGraphDebugSession(session);
+	}
+
+	void onBackendSelection(bool) override
+	{
+		// Synchronous inside JavascriptThreadPool::toggleBackend's killVoicesAndCall.
+		// refreshCallables replaced the parameter storage. Keep the existing modulation targets.
+		if (auto n = session->node.get())
+		{
+			ParameterDataList parameters;
+			createParameters(parameters);
+			opaque.fillParameterList(parameters);
+			for (auto& p : parameters)
+			{
+				if (auto parameter = n->getParameterFromName(p.info.getId()))
+				{
+					auto binding = parameter->getDynamicParameter();
+					binding->obj = p.callback.getObjectPtr();
+					binding->f = p.callback.getFunction();
+				}
+			}
+		}
+	}
+
+	static UriError addEntry(snex::SnexCallableObjectBase::CreateData data, const String& source,
+	                         const metadata::Node& descriptor, std::vector<dll::SnobCollection::Entry>& entries)
+	{
+		snex::cppgen::SnexCppConverter::prepareGraphNode(data, descriptor);
+		const bool poly = data.isPolyphonic();
+		data.polyHandler = nullptr; // The compiler's temporary voice handler cannot outlive this call.
+		auto compile = [data, source, poly]() -> SessionPtr
+		{
+			// The URI is only an editor/debug identity. The real node ID arrives in initialise().
+			auto uri = data.getUri() + "/" + Uuid().toString() + ".snex";
+			SessionPtr s = new Session(data.withUri(uri), source, std::make_shared<PolyHandler>(poly));
+			s->compile(source);
+			return s;
+		};
+
+		// Compile the first instance now to obtain the factory metadata and report source errors
+		// before constructing the network. Subsequent placements must not share DSP state.
+		auto first = compile();
+		if (first->getLastResult().failed()) return UriError::fail(first->getLastResult().getErrorMessage());
+		auto create = [first, compile](OpaqueNode& node, bool) mutable
+		{
+			auto s = first != nullptr ? std::exchange(first, SessionPtr()) : compile();
+			if (s->getLastResult().failed()) return s->getLastResult();
+			std::unique_ptr<SnexCallableObjectNode> wrapper = std::make_unique<GraphDebugNode>(s.get(), node);
+			node.create(std::move(wrapper));
+			return Result::ok();
+		};
+		entries.push_back({ data.getInstanceId(), first->properties(), source.hashCode(), std::move(create) });
+		return UriError::ok();
+	}
+
+	Session* session; // Owned by CallWrapper::obj.
+	OpaqueNode& opaque;
+};
+#endif
+
+static UriError compileGraphImports(const dsl::Compiler::Model& model, const snex::jit::Preprocessor& pp,
+                                    const snex::SnexCallableObjectBase::CreateData& cd, DspNetwork::Holder& holder,
+                                    bool debugInstances, dll::SnobCollection::Ptr& local)
+{
+#if HISE_INCLUDE_SNOB
+	const auto source = pp.sourceWithoutGraphs();
+	std::vector<dll::SnobCollection::Entry> entries;
+	PolyHandler voices(holder.isPolyphonic());
+	for (const auto& name : model.instantiated)
+	{
+		auto node = cd.withInstanceId(name).withPolyHandler(&voices);
+		if (debugInstances)
+		{
+#if SNEX_INTERPRETER_BACKEND
+			auto result = GraphDebugNode::addEntry(node, source, model.imports.at(name), entries);
+			if (!result.wasOk()) return result;
+			continue;
+#else
+			return UriError::fail("SNEX interpreter backend unavailable");
+#endif
+		}
+		auto [result, bytes] = snex::cppgen::SnexCppConverter::createGraphSnob(node, source, model.imports.at(name));
+		if (!result.wasOk()) return result;
+		auto added = BackendDllManager::addProjectSnob(name, cd.getUri(), std::move(bytes), entries);
+		if (added.failed()) return UriError::fail(name + ": " + added.getErrorMessage());
+	}
+
+	local = new dll::SnobCollection(std::move(entries));
+	auto error = dll::ProjectNodeFactory(holder.projectDll, nullptr, local).getInitError();
+	return error.isEmpty() ? UriError::ok() : UriError::fail(error);
+#else
+	return UriError::fail("Graph imports require HISE_INCLUDE_SNOB");
+#endif
+}
+#endif
+
 DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 {
 	auto asScriptProcessor = dynamic_cast<ProcessorWithScriptingContent*>(this);
@@ -1822,7 +2042,7 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 		{
 			auto factory = jp->getSnexFactoryReference();
 
-			SnexCallableObjectBase::CreateData cd;
+			snex::SnexCallableObjectBase::CreateData cd;
 			cd.owner = jp;
 			auto instanceId = snex::Types::Helpers::getValidCppVariableName(id);
 			UriLocation baseLocation;
@@ -1836,26 +2056,24 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 			baseLocation = baseLocation.withSubId(instanceId);
 
 			cd.url = { instanceId, baseLocation };
-			
-
-
-			// @H2?? I have the session, I have registered it as external file so 
-			// I can edit it. I now need:
-			// 1. the text block describing the graph
-			// 2. compile it and convert it to a ValueTree
-			// 3. load that valuetree as DspNetwork
+			const int channels = getGraphChannelCount(jp);
+			if (channels > 0) cd.numChannels = channels;
 
 			// The factory reuses the editor session and restores its watcher after shadow parsing.
 			auto object = factory->create(cd);
 			auto* session = dynamic_cast<snex::SnexSession*>(object.get());
 			if (session == nullptr) return nullptr;
+			session->setSessionType(snex::SnexSession::SessionType::ScriptnodeGraph);
 
 			auto ef = mc->getExternalScriptFile(f, true);
 			session->errorProvider.clearUriErrors(UriError::Compilation);
 			auto report = [&](UriError issue)
 			{
+				const int offset = jmax(0, issue.charIndex);
 				if (issue.uri.isEmpty()) issue.fillLocation(baseLocation);
-				issue.fillLocation(CodeDocument::Position(ef->getFileDocument(), jmax(0, issue.charIndex)));
+				if (issue.uri == baseLocation.uri)
+					issue.fillLocation(CodeDocument::Position(ef->getFileDocument(), offset));
+				issue.sourceType = UriError::SourceType::None;
 				session->errorProvider.logUriError(UriError::Compilation, issue);
 			};
 
@@ -1863,13 +2081,19 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 
 			snex::jit::GlobalScope scope;
 			snex::jit::Preprocessor pp(code);
-
-			
 			pp.setCurrentFileName(f.getFullPathName());
 			pp.addDefinitionsFromScope(scope.getPreprocessorDefinitions());
 			pp.setIncludableLibraryNamespaces(snex::Types::SnexObjectDatabase::getAvailableLibraryList());
 
-			pp.process();
+			String processed;
+			auto analysis = snex::jit::Diagnostics::prepare({ code, baseLocation, cd.numChannels }, pp, processed);
+			bool failed = !analysis->rootScope;
+			for (const auto& issue : analysis->blockIssues)
+			{
+				report(issue);
+				failed |= issue.errorType == UriError::Error;
+			}
+			if (failed) return nullptr;
 
 			for (const auto& block : pp.blocksFound)
 			{
@@ -1887,6 +2111,7 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 					input.origin = cd.url.second;
 					input.originalIndices = block.originalIndices;
 
+					input.available = &analysis->embeddedNodes;
 					input.networkOnly = true;
 
 					scriptnode::metadata::Catalogue cat;
@@ -1900,15 +2125,42 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 					for (const auto& error : output.errors) report(error);
 					if (!output.errors.isEmpty()) return nullptr;
 
-					this->clearAllNetworks();
+					dll::SnobCollection::Ptr local;
+					if (!output.model.instantiated.isEmpty())
+					{
+						if (channels <= 0 || mc->isFlakyThreadingAllowed())
+						{
+							report(UriError::fail(channels <= 0 ? "Graph imports require connected channels"
+							                                   : "Project node factory unavailable"));
+							return nullptr;
+						}
+						auto result = compileGraphImports(output.model, pp, cd, *this, session->isUsingInterpreter(), local);
+						if (!result.wasOk())
+						{
+							report(result);
+							return nullptr;
+						}
+					}
 
-					auto newNetwork = new DspNetwork(asScriptProcessor, output.network, isPolyphonic());
+					this->clearAllNetworks();
+					auto newNetwork = new DspNetwork(asScriptProcessor, output.network, isPolyphonic(), nullptr, local);
 
 					if (vk != nullptr)
 						newNetwork->setVoiceKiller(vk);
 
 					newNetwork->graphSource = std::make_shared<GraphSourceSynchroniser>(
 						newNetwork->getValueTree(), ef, code, std::move(output.sourceMap));
+					auto& source = *newNetwork->graphSource;
+					source.debugInstances = session->isUsingInterpreter();
+					for (auto child : *analysis->rootScope)
+					{
+						const auto name = child->id.toString();
+						if (child->category != Identifier("struct") || !output.model.instantiated.contains(name))
+							continue;
+						auto location = baseLocation;
+						location.charIndex = child->charIndex;
+						source.declarations.emplace("project." + name, location);
+					}
 					networks.add(newNetwork);
 
 					setActiveNetwork(newNetwork);
@@ -1917,6 +2169,7 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 				}
 			}
 
+			report(UriError::fail("Missing #graph for " + id));
 			return nullptr;
 		}
 	}

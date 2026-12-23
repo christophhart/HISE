@@ -1752,9 +1752,10 @@ namespace dll
 
 
 
-BackendHostFactory::BackendHostFactory(DspNetwork* n, ProjectDll::Ptr dll, SnobCollection::Ptr snobs) :
+BackendHostFactory::BackendHostFactory(DspNetwork* n, ProjectDll::Ptr dll, SnobCollection::Ptr snobs,
+                                       SnobCollection::Ptr local) :
 	NodeFactory(n),
-	projectFactory(dll, snobs)
+	projectFactory(dll, snobs, local)
 {
 	auto mc = n->getScriptProcessor()->getMainController_();
 	auto networks = BackendDllManager::getNetworkFiles(mc, false);

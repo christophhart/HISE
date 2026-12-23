@@ -270,7 +270,12 @@ public:
 		JUCE_DECLARE_WEAK_REFERENCEABLE(Holder);
 	};
 
-	DspNetwork(ProcessorWithScriptingContent* p, ValueTree data, bool isPolyphonic, ExternalDataHolder* dataHolder=nullptr);
+	DspNetwork(ProcessorWithScriptingContent* p, ValueTree data, bool isPolyphonic,
+	           ExternalDataHolder* dataHolder = nullptr
+#if USE_BACKEND
+	           , dll::SnobCollection::Ptr local = nullptr
+#endif
+	);
 	~DspNetwork();
 
 	
@@ -510,6 +515,12 @@ public:
 	void process(AudioSampleBuffer& b, HiseEventBuffer* e);
 
 	bool isPolyphonic() const { return isPoly; }
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	bool hasGraphSource() const { return graphSource != nullptr; }
+	bool isGraphDebugging() const;
+	void setGraphDebugging(bool enabled);
+	UriLocation getProjectNodeSource(NodeBase* node);
+#endif
 
 	bool hasTail() const;
 
@@ -866,6 +877,9 @@ private:
 
     valuetree::RecursiveTypedChildListener sortListener;
 
+#if USE_BACKEND
+	dll::SnobCollection::Ptr localSnobs;
+#endif
 #if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	struct GraphSourceSynchroniser;
 	std::shared_ptr<GraphSourceSynchroniser> graphSource;

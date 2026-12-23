@@ -136,36 +136,10 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 		}
 	});
 
-	editor.editor.addKeyPressFunction([this](const KeyPress& k)
-	{
-		if (TopLevelWindowWithKeyMappings::matches(&getEditor(), k, TextEditorShortcuts::breakpoint_step_into))
-		{
-			session->resumeExecution(UriBreakpoint::Owner::NextBreakpointAction::StepInto);
-			return true;
-		}
-		if (TopLevelWindowWithKeyMappings::matches(&getEditor(), k, TextEditorShortcuts::breakpoint_step_out))
-		{
-			session->resumeExecution(UriBreakpoint::Owner::NextBreakpointAction::StepOut);
-			return true;
-		}
-		if (TopLevelWindowWithKeyMappings::matches(&getEditor(), k, TextEditorShortcuts::breakpoint_step_resume))
-		{
-			session->resumeExecution(UriBreakpoint::Owner::NextBreakpointAction::Resume);
-			return true;
-		}
-		if (TopLevelWindowWithKeyMappings::matches(&getEditor(), k, TextEditorShortcuts::breakpoint_step_over))
-		{
-			session->resumeExecution(UriBreakpoint::Owner::NextBreakpointAction::StepOver);
-			return true;
-		}
-		if (TopLevelWindowWithKeyMappings::matches(&getEditor(), k, TextEditorShortcuts::breakpoint_resume))
-		{
-			session->resumeExecution(UriBreakpoint::Owner::NextBreakpointAction::Resume);
-			return true;
-		}
-
-		return false;
-	});
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+	if (session->getSessionType() != SessionType::DebugInstance)
+#endif
+		editor.editor.addKeyPressFunction([this](const KeyPress& key) { return handleDebugKeyPress(key); });
 
 	session->errorProvider.addListener(this, true);
 	
@@ -185,11 +159,18 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	scheme.set("Bracket", Colour(0xFFDDDDDD));
 	scheme.set("Punctuation", Colour(0xFFBBBBBB));
 	scheme.set("Preprocessor Text", Colour(0xFFBBBB88));
+	// MCL uses the JavascriptTokeniser index for inactive text even with a C++ tokeniser.
+	scheme.set("Scoped Statement", Colour(0xFFDDDDDD));
 	scheme.set("Deactivated", Colour(0xFF777777));
 	codeEditor.colourScheme = scheme;
 	codeEditor.setShowNavigation(false);
 	codeEditor.getGutterComponent().setOwner(session.get());
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+	codeEditor.setEnableBreakpoint(session->getSessionType() != SessionType::ScriptnodeGraph &&
+	                               session->isUsingInterpreter());
+#else
 	codeEditor.setEnableBreakpoint(session->isUsingInterpreter());
+#endif
 	session->addUriBreakpointListener(this);
 
 	addAndMakeVisible(editor);
@@ -211,8 +192,30 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	fileButton.onClick = [this]() { if (onSelectFile) onSelectFile(); };
 	compileButton.onClick = [this]() { compile(); };
 
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+	if (session->getSessionType() == SessionType::DebugInstance)
+	{
+		editor.setReadOnly(true);
+		// The instance snapshot never changes, so publish its inactive ranges once on load.
+		jit::Preprocessor pp(document.getAllContent());
+		codeEditor.setDeactivatedLines(pp.getDeactivatedLines());
+		compileButton.setEnabled(false);
+		fileButton.setEnabled(false);
+	}
+	if (session->getSessionType() == SessionType::ScriptnodeGraph)
+		interpreterButton.setTooltip("Recompile with debuggable graph instances");
+#endif
 	interpreterButton.onClick = [this]()
 	{
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+		if (session->getSessionType() == SessionType::ScriptnodeGraph)
+		{
+			// The parent has no DSP callbacks. Save and rebuild via the same path as F5.
+			session->setUseInterpreter(interpreterButton.getToggleState());
+			compile();
+			return;
+		}
+#endif
 		if (auto th = session->getThreadRunner())
 			th->toggleBackend(session.get(), interpreterButton.getToggleState() ? "interpreter" : "jit");
 		else
@@ -258,6 +261,9 @@ void SnexSessionEditor::setSourceFile(const File& file)
 	hise::UriLocation location;
 	location.processorId = session->getUriProcessorId();
 	location.uri = file.existsAsFile() ? file.getFullPathName() : String("UnsavedTest.h");
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+	if (session->getSessionType() == SessionType::DebugInstance) location = session->getBaseLocation();
+#endif
 	editor.editor.getTextDocument().setBaseLocation(location);
 
 	if (auto* manager = dynamic_cast<snex::debug::SnexLanguageManager*>(editor.editor.getLanguageManager()))
@@ -304,6 +310,9 @@ void SnexSessionEditor::updateCallstackSelector(const UriError& e)
 
 void SnexSessionEditor::compile()
 {
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+	if (session->getSessionType() == SessionType::DebugInstance) return;
+#endif
 	const auto snapshot = document.getAllContent();
 	const bool saved = session->getCodeProvider().saveCode(snapshot);
 #if HISE_DSL_EXPERIMENTAL
@@ -319,8 +328,32 @@ void SnexSessionEditor::compile()
 		onCompileRequested(snapshot);
 }
 
+bool SnexSessionEditor::handleDebugKeyPress(const KeyPress& key)
+{
+	using Action = UriBreakpoint::Owner::NextBreakpointAction;
+	using Keys = TopLevelWindowWithKeyMappings;
+	if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_step_into))
+		session->resumeExecution(Action::StepInto);
+	else if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_step_out))
+		session->resumeExecution(Action::StepOut);
+	else if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_step_resume))
+		session->resumeExecution(Action::Resume);
+	else if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_step_over))
+		session->resumeExecution(Action::StepOver);
+	else if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_resume))
+		session->resumeExecution(Action::Resume);
+	else
+		return false;
+
+	return true;
+}
+
 bool SnexSessionEditor::keyPressed(const KeyPress& key)
 {
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+	// Read-only editors pass shortcuts to the parent instead of invoking key callbacks.
+	if (session->getSessionType() == SessionType::DebugInstance && handleDebugKeyPress(key)) return true;
+#endif
 	if (key.getKeyCode() == KeyPress::F5Key && !key.getModifiers().isShiftDown())
 	{
 		compile();
@@ -335,6 +368,13 @@ void SnexSessionEditor::onBackendSelection(bool useInterpreter)
 	SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
 		[useInterpreter](SnexSessionEditor& e)
 		{
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+			if (e.session->getSessionType() == SessionType::ScriptnodeGraph)
+			{
+				e.interpreterButton.setToggleStateAndUpdateIcon(useInterpreter, true);
+				return;
+			}
+#endif
 			if (!useInterpreter)
 			{
 				e.session->clearBreakpoints(sendNotificationAsync);
@@ -434,7 +474,11 @@ void SnexSessionEditor::paint(Graphics& g)
 
 	String text;
 	text << session->getBaseLocation().processorId;
-	text << " : " << session->getBaseLocation().uri;
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+	if (session->displayName.isNotEmpty()) text << " : " << session->displayName;
+	else
+#endif
+		text << " : " << session->getBaseLocation().uri;
 	
 	g.drawText(text, topbar.toFloat(), Justification::left);
 }

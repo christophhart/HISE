@@ -920,11 +920,75 @@ WeakCallbackHolder::CallableObject::StrictnessLevel JavascriptProcessor::getStri
 	return SL::Unset;
 }
 
+#if HISE_DSL_EXPERIMENTAL && HISE_INCLUDE_GRAPH_PREPROCESSOR
+JavascriptProcessor::GraphDebugSession::GraphDebugSession(const CreateData& data, const String& source,
+                                                          std::shared_ptr<scriptnode::PolyHandler> voices) :
+	SnexSession(data.withPolyHandler(voices.get()),
+	            std::make_unique<RawStringProvider>(source, data.getUri(), Identifier(data.getInstanceId()))),
+	graphPath(data.getUri().upToLastOccurrenceOf("/", false, false)), voiceState(std::move(voices))
+{
+	setSessionType(SessionType::DebugInstance);
+	getGlobalScope().getPolyHandler()->setEnabled(voiceState->isEnabled());
+	setUseInterpreter(true);
+}
+
+void JavascriptProcessor::GraphDebugSession::initialise(scriptnode::ObjectWithValueTree* object)
+{
+	// The factory knows the type, but the actual graph ID arrives only at node initialisation.
+	if (node != nullptr) return;
+	node = dynamic_cast<scriptnode::NodeBase*>(object);
+	if (node == nullptr) return;
+	nodeId = node->getId();
+	displayName = cd.getInstanceId() + ".snex (@" + nodeId + " - Debug instance)";
+	if (auto jp = dynamic_cast<JavascriptProcessor*>(cd.owner)) jp->addSnexSession(this);
+}
+
+CodeDocument& JavascriptProcessor::GraphDebugSession::getDocument()
+{
+	jassert(MessageManager::getInstance()->isThisTheMessageThread());
+	if (!document)
+	{
+		document = std::make_unique<CodeDocument>();
+		document->replaceAllContent(getCodeProvider().getContent(cd.getUri()).second);
+		document->clearUndoHistory();
+	}
+	return *document;
+}
+
+ReferenceCountedArray<JavascriptProcessor::GraphDebugSession> JavascriptProcessor::getGraphDebugSessions() const
+{
+	const ScopedLock sl(graphSessionLock);
+	return graphDebugSessions;
+}
+
+void JavascriptProcessor::removeGraphDebugSession(GraphDebugSession* session)
+{
+	const ScopedLock sl(graphSessionLock);
+	session->setParent(nullptr);
+	graphDebugSessions.removeObject(session);
+}
+
+void JavascriptProcessor::clearGraphDebugSessions()
+{
+	const ScopedLock sl(graphSessionLock);
+	for (auto session : graphDebugSessions) session->setParent(nullptr);
+	graphDebugSessions.clear();
+}
+#endif
+
 void JavascriptProcessor::addSnexSession(SnexSession::Ptr session)
 {
 	auto p = dynamic_cast<Processor*>(this);
 	session->setThreadRunner(&p->getMainController()->getJavascriptThreadPool());
 	session->setParent(this);
+#if HISE_DSL_EXPERIMENTAL && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (auto instance = dynamic_cast<GraphDebugSession*>(session.get()))
+	{
+		const ScopedLock sl(graphSessionLock);
+		graphDebugSessions.add(instance);
+		return;
+	}
+#endif
 	snexSessions.add(session);
 }
 
@@ -944,6 +1008,10 @@ SnexSession::Ptr JavascriptProcessor::getSnexSession(const UriLocation& baseLoca
 	jassert(baseLocation.processorId.isNotEmpty());
 	jassert(baseLocation.uri.isNotEmpty());
 
+#if HISE_DSL_EXPERIMENTAL && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	for (auto s : getGraphDebugSessions())
+		if (s->getBaseLocation().sameUriAndProcessorId(baseLocation)) return s;
+#endif
 	for (auto s : snexSessions)
 	{
 		if (s->getBaseLocation().sameUriAndProcessorId(baseLocation))
@@ -1019,6 +1087,9 @@ JavascriptProcessor::JavascriptProcessor(MainController *mc) :
 
 JavascriptProcessor::~JavascriptProcessor()
 {
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	clearGraphDebugSessions();
+#endif
 	deleteAllPopups();
 	scriptEngine = nullptr;
 }

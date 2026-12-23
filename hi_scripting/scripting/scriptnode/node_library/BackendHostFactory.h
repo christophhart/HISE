@@ -265,6 +265,10 @@ struct BackendDllManager : public ReferenceCountedObject,
 
 	scriptnode::dll::ProjectDll::Ptr projectDll;
 	scriptnode::dll::SnobCollection::Ptr getSnobs() const { return snobs; }
+#if HISE_INCLUDE_SNOB
+	static Result addProjectSnob(const String& id, const String& path, MemoryBlock bytes,
+	                             std::vector<scriptnode::dll::SnobCollection::Entry>& entries);
+#endif
 
 	LambdaBroadcaster<std::pair<scriptnode::dll::ProjectDll*, scriptnode::dll::ProjectDll*>> reloadBroadcaster;
 

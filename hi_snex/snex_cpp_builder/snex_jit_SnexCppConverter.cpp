@@ -105,9 +105,11 @@ void SnexCppConverter::setRuntimeCallables(const SnexCallableObjectBase::Runtime
 }
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNOB
-std::pair<UriError, MemoryBlock> SnexCppConverter::createGraphSnob(SnexCallableObjectBase::CreateData cd,
-                                                                 const String& source,
-                                                                 const scriptnode::metadata::Node& node)
+#if HISE_DSL_EXPERIMENTAL
+void SnexCppConverter::prepareGraphNode(SnexCallableObjectBase::CreateData& cd, const scriptnode::metadata::Node& node)
+#else
+static void prepareGraphNode(SnexCallableObjectBase::CreateData& cd, const scriptnode::metadata::Node& node)
+#endif
 {
 	cd.context = SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
 	cd.parameters.clear();
@@ -117,6 +119,13 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createGraphSnob(SnexCallableO
 		cd.parameters.push_back(parameter.info);
 		cd.parameterUnits.add(scriptnode::metadata::unitName(parameter.unit));
 	}
+}
+
+std::pair<UriError, MemoryBlock> SnexCppConverter::createGraphSnob(SnexCallableObjectBase::CreateData cd,
+                                                                 const String& source,
+                                                                 const scriptnode::metadata::Node& node)
+{
+	prepareGraphNode(cd, node);
 	auto provider = std::make_unique<SnexSession::RawStringProvider>(source, cd.getUri(), Identifier(cd.getInstanceId()));
 	SnexCppConverter converter(cd, std::move(provider));
 	return converter.createSnob();

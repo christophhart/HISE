@@ -105,6 +105,23 @@ NodeComponent::Header::Header(NodeComponent& parent_) :
 	parameterButton.setToggleModeWithColourChange(true);
 	parameterButton.setToggleStateAndUpdateIcon(parent.dataReference[PropertyIds::ShowParameters]);
 	parameterButton.setVisible(isContainer);
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	auto network = parent.node->getRootNetwork();
+	if (isRootHeader() && network->hasGraphSource())
+	{
+		graphDebugButton = std::make_unique<HiseShapeButton>("debug", this, f);
+		graphDebugButton->setToggleModeWithColourChange(true);
+		graphDebugButton->setToggleStateAndUpdateIcon(network->isGraphDebugging(), true);
+		graphDebugButton->setTooltip("Recompile with debuggable graph instances");
+		addAndMakeVisible(*graphDebugButton);
+	}
+	else if (!isContainer && network->getProjectNodeSource(parent.node.get()))
+	{
+		sourceButton = std::make_unique<HiseShapeButton>("workspace", this, f);
+		sourceButton->setTooltip("Open SNEX source");
+		addAndMakeVisible(*sourceButton);
+	}
+#endif
 
 	if(isContainer)
 	{
@@ -122,6 +139,21 @@ NodeComponent::Header::Header(NodeComponent& parent_) :
 
 void NodeComponent::Header::buttonClicked(Button* b)
 {
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (b == graphDebugButton.get())
+	{
+		parent.node->getRootNetwork()->setGraphDebugging(b->getToggleState());
+		return;
+	}
+	if (b == sourceButton.get())
+	{
+		auto network = parent.node->getRootNetwork();
+		if (auto location = network->getProjectNodeSource(parent.node.get()))
+			PopupIncludeEditor::gotoUriLocation(dynamic_cast<JavascriptProcessor*>(network->getParentHolder()),
+			                                    this, location);
+		return;
+	}
+#endif
 	if (b == &powerButton)
 	{
 		parent.node->setValueTreeProperty(PropertyIds::Bypassed, !b->getToggleState());
@@ -174,7 +206,13 @@ void NodeComponent::Header::resized()
 
 	powerButton.setBounds(b.removeFromLeft(getHeight()).reduced(3));
 	parameterButton.setBounds(b.removeFromLeft(getHeight()).reduced(3));
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (sourceButton) sourceButton->setBounds(parameterButton.getBounds());
+#endif
 	deleteButton.setBounds(b.removeFromRight(getHeight()).reduced(3));
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (graphDebugButton) graphDebugButton->setBounds(deleteButton.getBounds());
+#endif
 	powerButton.setVisible(!parent.isRoot());
 
 	deleteButton.setVisible(!parent.isRoot());
@@ -335,6 +373,9 @@ void NodeComponent::Header::paint(Graphics& g)
 
 	if(parameterButton.isVisible())
 		leftMargin += textArea.getHeight();
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (sourceButton) leftMargin += textArea.getHeight();
+#endif
 
 	auto ar = getLocalBounds().toFloat();
 	ar.removeFromRight(ar.getHeight());
@@ -1022,6 +1063,9 @@ juce::Path NodeComponentFactory::createPath(const String& id) const
 	LOAD_EPATH_IF_URL("drag", ColumnIcons::targetIcon);
 	LOAD_EPATH_IF_URL("next", ColumnIcons::nextIcon);
 	LOAD_EPATH_IF_URL("workspace", ColumnIcons::openWorkspaceIcon);
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	LOAD_PATH_IF_URL("debug", snex::jit::SnexIcons::bugIcon);
+#endif
 
 	if (url.startsWith("fix"))
 		p.loadPathFromData(ScriptnodeIcons::fixIcon, ScriptnodeIcons::fixIcon_Size);
