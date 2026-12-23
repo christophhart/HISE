@@ -1,0 +1,251 @@
+#if 0
+<Network ID="script_fx" Version="0.0.0">
+    <Node FactoryPath="container.chain" ID="script_fx" Bypassed="0" Name="script_fx">
+    <Nodes>
+        <Node ID="random" FactoryPath="control.random" Bypassed="0" Name="random">
+        <ModulationTargets>
+            <Connection NodeId="clone_cable" ParameterId="Value"/>
+        </ModulationTargets>
+        <Parameters>
+            <Parameter MinValue="0.0" MaxValue="1.0" ID="Value" Value="0.076" DefaultValue="0.0"/>
+        </Parameters>
+        </Node>
+        <Node ID="clone_cable" FactoryPath="control.clone_cable" Bypassed="0"
+            Name="clone_cable">
+        <Properties>
+            <Property ID="Mode" Value="Spread"/>
+        </Properties>
+        <ModulationTargets>
+            <Connection NodeId="oscillator" ParameterId="Freq Ratio"/>
+        </ModulationTargets>
+        <Parameters>
+            <Parameter MinValue="1.0" MaxValue="16.0" StepSize="1.0" ID="NumClones"
+                        Value="4.0" DefaultValue="1.0"/>
+            <Parameter MinValue="0.0" MaxValue="1.0" ID="Value" Automated="1"/>
+            <Parameter MinValue="0.0" MaxValue="1.0" ID="Gamma" Value="0.0"/>
+        </Parameters>
+        </Node>
+        <Node ID="clone" FactoryPath="container.clone" Bypassed="0" Name="clone"
+            ShowClones="1" ShowParameters="1">
+        <Properties>
+            <Property ID="IsVertical" Value="0"/>
+        </Properties>
+        <Nodes>
+            <Node ID="clone_child" FactoryPath="container.chain" Bypassed="0" Name="clone_child"
+                NodeColour="4287927444">
+            <Nodes>
+                <Node ID="oscillator" FactoryPath="core.oscillator" Bypassed="0" Name="oscillator">
+                <ComplexData>
+                    <DisplayBuffers>
+                    <DisplayBuffer Index="-1"/>
+                    </DisplayBuffers>
+                </ComplexData>
+                <Parameters>
+                    <Parameter MinValue="0.0" MaxValue="4.0" StepSize="1.0" ID="Mode" Value="0.0"/>
+                    <Parameter MinValue="20.0" MaxValue="20000.0" StepSize="0.1000000014901161"
+                                SkewFactor="0.2299045622348785" ID="Frequency" TextToValueConverter="Frequency"
+                                Value="220.0"/>
+                    <Parameter MinValue="1.0" MaxValue="16.0" StepSize="1.0" ID="Freq Ratio"
+                                DefaultValue="1.0" Automated="1"/>
+                    <Parameter MinValue="0.0" MaxValue="1.0" StepSize="1.0" ID="Gate" Value="1.0"/>
+                    <Parameter MinValue="0.0" MaxValue="1.0" ID="Phase" TextToValueConverter="NormalizedPercentage"
+                                Value="0.0"/>
+                    <Parameter MinValue="0.0" MaxValue="1.0" ID="Gain" Value="0.05199999999999994"
+                                DefaultValue="1.0"/>
+                </Parameters>
+                </Node>
+            </Nodes>
+            <Parameters/>
+            </Node>
+            <Node ID="clone_child1" FactoryPath="container.chain" Bypassed="0"
+                Name="clone_child" NodeColour="4287927444">
+            <Nodes>
+                <Node ID="oscillator1" FactoryPath="core.oscillator" Bypassed="0" Name="oscillator">
+                <ComplexData>
+                    <DisplayBuffers>
+                    <DisplayBuffer Index="-1"/>
+                    </DisplayBuffers>
+                </ComplexData>
+                <Parameters>
+                    <Parameter MinValue="0.0" MaxValue="4.0" StepSize="1.0" ID="Mode" Value="0.0"/>
+                    <Parameter MinValue="20.0" MaxValue="20000.0" StepSize="0.1000000014901161"
+                                SkewFactor="0.2299045622348785" ID="Frequency" TextToValueConverter="Frequency"
+                                Value="220.0"/>
+                    <Parameter MinValue="1.0" MaxValue="16.0" StepSize="1.0" ID="Freq Ratio"
+                                DefaultValue="1.0" Automated="1"/>
+                    <Parameter MinValue="0.0" MaxValue="1.0" StepSize="1.0" ID="Gate" Value="1.0"/>
+                    <Parameter MinValue="0.0" MaxValue="1.0" ID="Phase" TextToValueConverter="NormalizedPercentage"
+                                Value="0.0"/>
+                    <Parameter MinValue="0.0" MaxValue="1.0" ID="Gain" Value="0.05199999999999994"
+                                DefaultValue="1.0"/>
+                </Parameters>
+                </Node>
+            </Nodes>
+            <Parameters/>
+            </Node>
+            <Node ID="clone_child2" FactoryPath="container.chain" Bypassed="0"
+                Name="clone_child" NodeColour="4287927444">
+            <Nodes>
+                <Node ID="oscillator2" FactoryPath="core.oscillator" Bypassed="0" Name="oscillator">
+                <ComplexData>
+                    <DisplayBuffers>
+                    <DisplayBuffer Index="-1"/>
+                    </DisplayBuffers>
+                </ComplexData>
+                <Parameters>
+                    <Parameter MinValue="0.0" MaxValue="4.0" StepSize="1.0" ID="Mode" Value="0.0"/>
+                    <Parameter MinValue="20.0" MaxValue="20000.0" StepSize="0.1000000014901161"
+                                SkewFactor="0.2299045622348785" ID="Frequency" TextToValueConverter="Frequency"
+                                Value="220.0"/>
+                    <Parameter MinValue="1.0" MaxValue="16.0" StepSize="1.0" ID="Freq Ratio"
+                                DefaultValue="1.0" Automated="1"/>
+                    <Parameter MinValue="0.0" MaxValue="1.0" StepSize="1.0" ID="Gate" Value="1.0"/>
+                    <Parameter MinValue="0.0" MaxValue="1.0" ID="Phase" TextToValueConverter="NormalizedPercentage"
+                                Value="0.0"/>
+                    <Parameter MinValue="0.0" MaxValue="1.0" ID="Gain" Value="0.05199999999999994"
+                                DefaultValue="1.0"/>
+                </Parameters>
+                </Node>
+            </Nodes>
+            <Parameters/>
+            </Node>
+            <Node ID="clone_child3" FactoryPath="container.chain" Bypassed="0"
+                Name="clone_child" NodeColour="4287927444">
+            <Nodes>
+                <Node ID="oscillator3" FactoryPath="core.oscillator" Bypassed="0" Name="oscillator">
+                <ComplexData>
+                    <DisplayBuffers>
+                    <DisplayBuffer Index="-1"/>
+                    </DisplayBuffers>
+                </ComplexData>
+                <Parameters>
+                    <Parameter MinValue="0.0" MaxValue="4.0" StepSize="1.0" ID="Mode" Value="0.0"/>
+                    <Parameter MinValue="20.0" MaxValue="20000.0" StepSize="0.1000000014901161"
+                                SkewFactor="0.2299045622348785" ID="Frequency" TextToValueConverter="Frequency"
+                                Value="220.0"/>
+                    <Parameter MinValue="1.0" MaxValue="16.0" StepSize="1.0" ID="Freq Ratio"
+                                DefaultValue="1.0" Automated="1"/>
+                    <Parameter MinValue="0.0" MaxValue="1.0" StepSize="1.0" ID="Gate" Value="1.0"/>
+                    <Parameter MinValue="0.0" MaxValue="1.0" ID="Phase" TextToValueConverter="NormalizedPercentage"
+                                Value="0.0"/>
+                    <Parameter MinValue="0.0" MaxValue="1.0" ID="Gain" Value="0.05199999999999994"
+                                DefaultValue="1.0"/>
+                </Parameters>
+                </Node>
+            </Nodes>
+            <Parameters/>
+            </Node>
+        </Nodes>
+        <Parameters>
+            <Parameter MinValue="1.0" MaxValue="4" StepSize="1.0" ID="NumClones" Value="2.0"
+                        DefaultValue="1.0"/>
+            <Parameter MinValue="0.0" MaxValue="2.0" StepSize="1.0" ID="SplitSignal"
+                        Value="2.0"/>
+        </Parameters>
+        </Node>
+        <Node ID="mul" FactoryPath="math.mul" Bypassed="0" Name="mul">
+        <Parameters>
+            <Parameter MinValue="0.0" MaxValue="1.0" ID="Value" Value="0.02" DefaultValue="1.0"/>
+        </Parameters>
+        </Node>
+    </Nodes>
+    <Parameters/>
+    </Node>
+</Network>
+#endif
+
+#graph
+
+// sidecar 1: namespace support
+namespace details
+{
+using harmonic = core.oscillator[Mode:Sine, FreqRatio[Range:0 .. 16, interval: 1.0]];	
+}
+
+template HarmonicSetter<Target> = control.converter[Mode:Norm2Freq] => control.clone_cable[Mode:Spread, Gamma:0.3] => Target.FreqRatio;
+define @OscillatorBank = clone<16>(details::harmonic[@harm]);
+
+network AdditiveSynth
+{
+	Graph: @OscillatorBank;
+	Parameters: 
+	{
+		Delta: <=> HarmonicSetter<@OscillatorBank.harm>();
+		NumHarmonics: <=> @OscillatorBank.NumClones;
+	}	
+};
+
+
+// Create a complex oscillator with some internal dsp graph
+using myOscillator
+{
+    Graph: (core.oscillator[@sine, Mode:Sine] -> math.add[@dc, Value:-2] -> core.oscillator[@triangle, Mode:Triangle]);
+    Parameters:
+    {
+        Ratio <=> (@sine + @triangle + (control.cable_expr[Code:"Math.random(input)"] => @dc));
+    }
+};
+
+using myOscillator2
+{
+    Graph: (core.oscillator[@saw, Mode:Saw] -> math.sub[@dc, Value:-2] -> core.oscillator[@noise, Mode:Noise]);
+    Parameters:
+    {
+        Ratio <=> (@saw + (control.cable_expr[Code:"Math.random(input)"] => @dc));
+    }
+};
+
+network Bank
+{
+	Graph: clone.copy<16>(myOscillator)[@bank];
+
+	// just plugin another module, the parameter connection stays the same as long as it defines
+	// a input interface
+	//Graph: clone.copy<16>(myOscillator2)[@bank];
+	Parameters:
+	{
+		Ratio <=> @bank.Ratio;
+	}
+};
+
+// Sidecar 2: inplace math expressions with auto resolving to math node objects or expr nodes
+// removes noise & the weird expression string
+using myMathChain = core.oscillator[@int] -> math.add[Value: 0.2] -> math.mul(Value: 0.1) -> math.sig2mod;
+using myMathChain = core.oscillator[@int] -> { += 0.2 } -> { *= 0.1 } -> math.sig2mod;
+using myMathChain = core.oscillator[@int] -> math.expr[Code:"Math.abs(input - 1.0"];
+using myMathChain = core.oscillator[@int] -> { Math.abs(input - 1.0) }
+
+// works with cables too (note how the pma node could power a similar syntax for +=, -=, *=, /=. 
+// It should be aware of the scaling context though to check whether to use pma or pma_unscaled my gut feeling is:
+// - look at the previous and next control node, if either of them is unscaled, use pma_unscaled)
+// - I would also not introduce an expression that folds back to a pma with both add and mul set, just default to cable_expr
+// for combined operators
+using myCable = control.random => control.pma[Add:0.2] => control.cable_expr[Code: "Math.abs(input - 1.0)"] => control.converter<ms2freq>;
+using myCable = control.random => { += 0.2 } => { Math.abs(input - 1.0) } => control.converter<ms2freq>;
+
+// Let's use these names, chain, split, copy might be confusing with the container processing types
+clone.serial<5>   // use for filter banks
+clone.parallel<9> // use for chorus
+clone.copy<12>    // use for oscillators
+
+network X
+{
+	Parameters: 
+	{
+		Frequency <=> control.converter[Mode:Freq2Time] => Smoother.Time;
+		Frequency2 <=> 
+	};
+}
+
+#endgraph
+
+const cable tempo;
+
+template temposync<T> = control.tempo_sync =>  ;
+
+
+
+using TempoTargets = ( @ramp.PeriodTime, { *= 3 } => @ramp2.PeriodTime );
+
+
+export network temposync<TempoTargets> -> core.ramp[@ramp] -> core.ramp[@ramp2];

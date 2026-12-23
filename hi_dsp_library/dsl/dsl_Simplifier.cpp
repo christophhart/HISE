@@ -138,13 +138,20 @@ private:
 			if (step->value > 0) text << ", Interval:" << JSON::toString(var(step->value), true, 17);
 			return text;
 		}
-		if (node.properties.size() != 1) return {};
-		const auto& p = node.properties.front();
+		// Reconstruct arithmetic shorthand only when its presentation survives re-expansion.
+		const auto* name = GraphAST::find(node.properties, "Name");
+		const auto* folded = GraphAST::find(node.properties, "Folded");
+		const bool decorated = name && folded && node.properties.size() == 3;
+		if (!decorated && node.properties.size() != 1) return {};
+		const auto operand = std::find_if(node.properties.begin(), node.properties.end(),
+			[](const auto& prop) { return prop.key != "Name" && prop.key != "Folded"; });
+		if (operand == node.properties.end()) return {};
+		const auto& p = *operand;
 		auto literal = [](const var& v) { return JSON::toString(v, true, 17); };
 		if (node.path == "math.expr" || node.path == "control.cable_expr")
 		{
 			auto text = p.value.toString();
-			if (p.key != "Code" || text.trim() != text || text.containsAnyOf("{};\r\n")
+			if (decorated || p.key != "Code" || text.trim() != text || text.containsAnyOf("{};\r\n")
 			    || text.contains("..") || text.contains("//") || text.substring(0, 2).endsWithChar('=')) return {};
 			return text;
 		}
@@ -159,12 +166,16 @@ private:
 			    || !GraphAST::find(p.fields, "Value") || row->range.inv || row->range.rng.skew != 1)) return {};
 			return String(p.key == "Add" ? "+= " : "*= ") + literal(v);
 		}
-		if (p.key != "Value" || !p.fields.empty() || !p.value.isDouble()) return {};
-		if (node.path == "math.add") return "+= " + literal(p.value);
-		if (node.path == "math.sub") return "-= " + literal(p.value);
-		if (node.path == "math.mul") return "*= " + literal(p.value);
-		if (node.path == "math.div" && (double)p.value > 0) return "/= " + literal(p.value);
-		return {};
+		if (!decorated || !(bool)folded->value || p.key != "Value" || !p.fields.empty() || !p.value.isDouble())
+			return {};
+		String symbol;
+		if (node.path == "math.add") symbol = "+";
+		else if (node.path == "math.sub") symbol = "-";
+		else if (node.path == "math.mul") symbol = "*";
+		else if (node.path == "math.div" && (double)p.value > 0) symbol = "/";
+		else return {};
+		if (name->value.toString() != symbol + String((double)p.value)) return {};
+		return symbol + "= " + literal(p.value);
 	}
 
 	// A PMA can only be abbreviated if re-inferring the entire chain preserves its clipping behaviour.
@@ -216,6 +227,9 @@ private:
 					{
 						stage.transform = std::make_shared<GraphAST::Transform>();
 						stage.transform->body.content = text;
+						// Inline controls keep their generated ID, so preserve the title and fold state explicitly.
+						for (const auto& p : node.properties)
+							if (p.key == "Name" || p.key == "Folded") stage.properties.push_back(p);
 					}
 					else stage.properties = node.properties;
 					if (node.path != "control.unscaler" || adapters.allocate("unscaler") != node.id

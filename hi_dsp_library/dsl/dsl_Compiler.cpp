@@ -169,8 +169,17 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	}
 
 	NetworkWriter writer(catalogue);
+#if HISE_DSL_EXPERIMENTAL
+	if (input.networkOnly)
+	{
+		writer.input = &input;
+		writer.sourceMap = &output.sourceMap;
+	}
+#endif
 	auto network = writer.createDspNetwork(instance);
 	if (failed(writer)) return output;
+	output.network = network;
+	if (input.networkOnly) return output;
 	DBG(network.createXml()->createDocument(""));
 
 	// Prototype round trip. Reconstructed DSL is not executable SNEX.
@@ -191,7 +200,6 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 
 	auto error = UriError::fail("sn_graph error: SNEX generation not implemented");
 	error.fillLocation(input.locationAt(instance.offset));
-	error.sourceType = UriError::Compilation;
 	output.errors.add(error);
 	return output;
 }

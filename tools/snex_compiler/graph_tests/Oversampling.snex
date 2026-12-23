@@ -1,6 +1,6 @@
 #graph
 using HQ = oversample<4>;
-network Oversampling
+export
 {
     Graph:HQ:math.tanh -> oversample[@fixed, Factor:4, FilterType:FIR]:math.tanh ->
           oversample[Factor:4, Dynamic:true]:math.tanh ->

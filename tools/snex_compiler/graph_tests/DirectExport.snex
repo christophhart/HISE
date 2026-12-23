@@ -1,0 +1,12 @@
+#graph <DirectExport>
+
+template Voice<T>
+{
+    Graph:T -> core.gain[@level];
+    Parameters:{ Volume <=> @level.Gain; };
+};
+
+using Instrument = Voice<core.oscillator>;
+export Instrument;
+
+#endgraph

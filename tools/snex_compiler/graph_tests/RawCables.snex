@@ -1,5 +1,5 @@
 #graph
-network RawCables
+export
 {
 	Graph:control.xfader[@xf] -> math.add[@a] -> math.add[@b] -> math.add[@c] -> math.add[@d] -> math.add[@e];
 	Parameters:

@@ -6,7 +6,7 @@ const convert Hz2Ms<E> { $hz -> E -> $ms };
 const expr Clip<X> { Math.min(input, X) };
 using Limit = Clip;
 const convert Half<N> { $hz -> input / N -> $norm };
-network Conversions
+export
 {
 	Graph:core.fix_delay[@delay] -> core.fix_delay[@second] -> filters.svf[@svf] ->
 	      math.mul[@mix] -> core.oscillator[@osc] -> math.mul[@note] -> math.add[@raw] -> math.add[@other];

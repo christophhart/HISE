@@ -16,7 +16,7 @@ template BipolarMod<Generator>
     );
 };
 
-network bipolar_mod
+export
 {
     Graph:BipolarMod<core.ramp[@dummy, PeriodTime:1000, Folded:true]>;
 };

@@ -7,6 +7,89 @@ struct NetworkWriter : public PassBase
 {
 	explicit NetworkWriter(const metadata::Catalogue& records) : catalogue(records) {}
 
+#if HISE_DSL_EXPERIMENTAL
+	const Compiler::Input* input = nullptr;
+	Compiler::SourceMap* sourceMap = nullptr;
+
+	void bindLiteral(ValueTree target, const Identifier& key, const GraphAST::Property* p,
+	                 const GraphAST::Trace& trace)
+	{
+		if (!sourceMap || !p || p->literalRange.isEmpty()) return;
+		const int start = p->literalRange.getStart();
+		auto location = input->locationAt(start);
+		const auto literal = input->source.substring(start, p->literalRange.getEnd());
+		// Never edit expanded macros, symbolic choices, or comments within a signed literal.
+		if (!p->formulaBody && (literal.containsAnyOf("/\r\n") ||
+		    (literal.startsWithChar('"') && !p->value.isString()))) return;
+		for (int i = 1; i < p->literalRange.getLength(); ++i)
+			if (input->locationAt(start + i).charIndex != location.charIndex + i) return;
+		auto& b = sourceMap->bindings.emplace_back();
+		b.target = target;
+		b.property = key;
+		b.literal = literal;
+		b.formulaBody = p->formulaBody;
+		b.range = Range<int>::withStartAndLength(location.charIndex, p->literalRange.getLength());
+		for (const auto& frame : trace)
+			b.definitionStack.emplace_back(frame.first, input->locationAt(frame.second));
+		b.definitionStack.emplace_back(p->key, location);
+	}
+
+	void bindChain(ValueTree nodes, const GraphAST::Expression& parent)
+	{
+		if (parent.children.size() < 2 || !NetworkHelpers::serial(parent.path)) return;
+		Compiler::SourceMap::Chain chain;
+		chain.nodes = nodes;
+		// Inline modulation can add a synthetic offline prefix. It must remain in place.
+		const auto& first = parent.children.front();
+		const int prefix = first.path == "container.offline" && first.invocation.range.isEmpty() ? 1 : 0;
+		if (prefix && parent.children.size() < 3) return;
+		if (prefix) chain.offlinePrefix = nodes.getChild(0);
+		for (int i = prefix; i < (int)parent.children.size(); ++i)
+		{
+			const auto range = parent.children[i].invocation.range;
+			if (range.isEmpty()) return;
+			const auto start = input->locationAt(range.getStart()).charIndex;
+			const auto text = input->source.substring(range.getStart(), range.getEnd());
+			if (text.contains("//") || text.contains("/*")) return;
+			const int index = (int)chain.terms.size();
+			chain.terms.push_back({ nodes.getChild(i), Range<int>::withStartAndLength(start, range.getLength()), text });
+			chain.order.push_back(index);
+		}
+		sourceMap->chains.push_back(std::move(chain));
+	}
+
+	void bindAnnotation(ValueTree node, const GraphAST::Expression& e, const metadata::Node* record)
+	{
+		const auto& site = e.invocation;
+		if (site.insert <= 0) return;
+		const auto previous = input->locationAt(site.insert - 1).charIndex;
+		const auto offset = site.bracket ? input->locationAt(site.insert).charIndex : previous + 1;
+		if (!site.bracket && input->locationAt(site.insert).charIndex != offset) return;
+		auto& a = sourceMap->annotations.emplace_back();
+		a.node = node;
+		a.offset = offset;
+		a.bracket = site.bracket;
+		for (auto key : { "Name", "Comment", "Folded", "NodeColour", "Bypassed", "ShowParameters", "Locked" })
+			if (!GraphAST::find(e.properties, key)) a.fields.push_back({ node, Identifier(key), key });
+		if (!GraphAST::find(e.properties, "IsVertical")) a.nested.add("IsVertical");
+		if (!record) return;
+		for (const auto& prop : record->properties)
+			if (!GraphAST::find(e.properties, prop.id) && prop.id != record->outputCountProperty)
+				a.nested.addIfNotAlreadyThere(prop.id);
+		const auto parameters = node.getChildWithName(PropertyIds::Parameters);
+		for (const auto& param : record->parameters)
+		{
+			const auto id = param.info.getId();
+			if (param.hasIndexedChoices() || e.automated.contains(id) || GraphAST::find(e.properties, id)) continue;
+			if (record->oversampling.enabled() && id == "Factor") continue;
+			auto target = parameters.getChildWithProperty(PropertyIds::ID, id);
+			const auto name = NetworkHelpers::spelling(id);
+			if (target.isValid() && Identifier::isValidIdentifier(name))
+				a.fields.push_back({ target, PropertyIds::Value, name });
+		}
+	}
+#endif
+
 	ValueTree createDspNetwork(const GraphAST& ast)
 	{
 		ValueTree network(PropertyIds::Network);
@@ -48,6 +131,10 @@ private:
 			RangeHelpers::storeDoubleRange(parameter, row.range, nullptr);
 			parameter.setProperty(PropertyIds::DefaultValue, row.defaultValue, nullptr);
 			parameter.setProperty(PropertyIds::Value, row.value, nullptr);
+#if HISE_DSL_EXPERIMENTAL
+			for (auto key : { PropertyIds::Value, PropertyIds::DefaultValue })
+				bindLiteral(parameter, key, GraphAST::find(row.properties, key.toString()), row.trace);
+#endif
 			writeDisplay(parameter, row);
 			ValueTree cables(PropertyIds::Connections);
 			if (!row.outputs.empty()) writeTargets(cables, row.outputs.front());
@@ -97,7 +184,8 @@ private:
 		}
 	}
 
-	static void writeProperty(ValueTree& tree, const GraphAST::Property& p, bool nested = false)
+	void writeProperty(ValueTree& tree, const GraphAST::Property& p, bool nested = false,
+	                   const GraphAST::Trace& trace = {})
 	{
 		if (nested || p.key == "IsVertical")
 		{
@@ -106,8 +194,17 @@ private:
 			item.setProperty(PropertyIds::ID, p.key, nullptr);
 			item.setProperty(PropertyIds::Value, p.value, nullptr);
 			properties.addChild(item, -1, nullptr);
+#if HISE_DSL_EXPERIMENTAL
+			bindLiteral(item, PropertyIds::Value, &p, trace);
+#endif
 		}
-		else tree.setProperty(Identifier(p.key), p.value, nullptr);
+		else
+		{
+			tree.setProperty(Identifier(p.key), p.value, nullptr);
+#if HISE_DSL_EXPERIMENTAL
+			bindLiteral(tree, Identifier(p.key), &p, trace);
+#endif
+		}
 	}
 
 	ValueTree createNode(const GraphAST::Expression& e)
@@ -115,24 +212,18 @@ private:
 		ValueTree node(PropertyIds::Node);
 		const auto factory = NetworkHelpers::factoryPath(e);
 		nodesById[e.id] = node;
-		if (factory.isEmpty() && e.path == "wrap.fix_block")
-			errors.push_back({ e.offset, "Expected fixed BlockSize 8, 16, 32, 64, 128 or 256" });
-		else if (factory.isEmpty() && e.path == "wrap.frame")
-			errors.push_back({ e.offset, "Expected frame<1> or frame<2>" });
+		jassert(factory.isNotEmpty());
 		node.setProperty(PropertyIds::ID, e.id, nullptr);
 		node.setProperty(PropertyIds::Name, e.id, nullptr);
 		node.setProperty(PropertyIds::FactoryPath, factory, nullptr);
 		const auto* record = catalogue.find(e.path);
 		for (const auto& p : e.properties)
 		{
-			if (p.key == "Dynamic" && record && record->oversampling.enabled()) continue;
-			if (p.key == "Channels" && e.path == "wrap.frame") continue;
-			if (p.key == "BlockSize" && e.path == "wrap.fix_block") continue;
-			if (record && record->findParameter(p.key)) continue;
-			if ((record && record->findProperty(p.key)) || NetworkHelpers::isNodeProperty(e.path, p.key))
-				writeProperty(node, p, true);
-			else if (NetworkHelpers::isPresentation(p.key)) writeProperty(node, p);
-			else errors.push_back({ p.offset, "Unsupported property " + p.key + " on " + e.path });
+			using Target = NetworkHelpers::PropertyTarget;
+			const auto target = NetworkHelpers::propertyTarget(e.path, record, p.key);
+			jassert(target != Target::Unsupported);
+			if (target == Target::Nested || target == Target::Attribute)
+				writeProperty(node, p, target == Target::Nested, e.trace);
 		}
 
 		if (!e.outputs.empty())
@@ -167,6 +258,9 @@ private:
 		{
 			ValueTree nodes(PropertyIds::Nodes);
 			for (const auto& child : e.children) nodes.addChild(createNode(child), -1, nullptr);
+#if HISE_DSL_EXPERIMENTAL
+			if (sourceMap) bindChain(nodes, e);
+#endif
 			node.addChild(nodes, -1, nullptr);
 		}
 
@@ -186,6 +280,17 @@ private:
 				if (e.automated.contains(info.getId())) item.setProperty(PropertyIds::Automated, true, nullptr);
 				if (resolved.hasValue || !e.automated.contains(info.getId()))
 					item.setProperty(PropertyIds::Value, resolved.value, nullptr);
+#if HISE_DSL_EXPERIMENTAL
+				if (sourceMap && !factor && !parameter.hasIndexedChoices())
+				{
+					if (auto p = GraphAST::find(e.properties, info.getId()))
+					{
+						const auto* value = p->fields.empty() ? p : GraphAST::find(p->fields, "Value");
+						bindLiteral(item, PropertyIds::Value, value, e.trace);
+						bindLiteral(item, PropertyIds::DefaultValue, GraphAST::find(p->fields, "DefaultValue"), e.trace);
+					}
+				}
+#endif
 				if (!factor) writeDisplay(item, resolved);
 				RangeHelpers::storeDoubleRange(item, resolved.range, nullptr);
 				parameters.addChild(item, -1, nullptr);
@@ -193,6 +298,9 @@ private:
 		}
 		writeRows(parameters, e.rows, e);
 		node.addChild(parameters, -1, nullptr);
+#if HISE_DSL_EXPERIMENTAL
+		if (sourceMap) bindAnnotation(node, e, record);
+#endif
 		return node;
 	}
 

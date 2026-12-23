@@ -151,7 +151,13 @@ private:
 			}
 			if (!p.fields.empty() && (!record || !record->findParameter(p.key)))
 				fail(p.offset, "Unknown parameter " + node.path + "." + p.key);
+			if (NetworkHelpers::propertyTarget(node.path, record, p.key) == NetworkHelpers::PropertyTarget::Unsupported)
+				fail(p.offset, "Unsupported property " + p.key + " on " + node.path);
 		}
+		if (node.path == "wrap.fix_block" && NetworkHelpers::factoryPath(node).isEmpty())
+			fail(node.offset, "Expected fixed BlockSize 8, 16, 32, 64, 128 or 256");
+		if (node.path == "wrap.frame" && NetworkHelpers::factoryPath(node).isEmpty())
+			fail(node.offset, "Expected frame<1> or frame<2>");
 		if (!record) return;
 		if (!record->conversions.empty())
 		{

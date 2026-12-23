@@ -17,6 +17,7 @@ struct Compiler
 		const Definitions* available = nullptr; // Borrowed for this call only.
 		hise::UriLocation origin;
 		Array<int> originalIndices;
+		bool networkOnly = false; // Stop after writing the interpreted network.
 
 		hise::UriLocation locationAt(int offset) const;
 	};
@@ -68,9 +69,75 @@ struct Compiler
 		}
 	};
 
+#if HISE_DSL_EXPERIMENTAL
+	/** Definition and invocation ranges in the original document, independent of subsequent edits. */
+	struct SourceMap
+	{
+		struct Binding
+		{
+			ValueTree target;
+			Identifier property;
+			Range<int> range;
+			String literal;
+			hise::UriLocation::Callstack definitionStack;
+			var initial;
+			String replacement;
+			bool formulaBody = false;
+		};
+
+		struct Field
+		{
+			ValueTree target;
+			Identifier property;
+			String name, replacement;
+			var initial;
+		};
+
+		struct Annotation
+		{
+			int offset = 0;
+			bool bracket = false;
+			StringArray nested;
+			ValueTree node;
+			std::vector<Field> fields;
+		};
+
+		struct Term
+		{
+			ValueTree node;
+			Range<int> range;
+			String text;
+		};
+
+		struct Chain
+		{
+			ValueTree nodes, offlinePrefix;
+			std::vector<Term> terms;
+			std::vector<int> order;
+		};
+
+		std::vector<Binding> bindings;
+		std::vector<Annotation> annotations;
+		std::vector<Chain> chains;
+#if !HISE_NO_GUI_TOOLS
+		void initialise(const String& source);
+		bool record(const ValueTree& tree, const Identifier& property);
+		bool recordOrder(const ValueTree& nodes);
+		Result apply(CodeDocument& document);
+
+	private:
+		String compiled, previous;
+#endif
+	};
+#endif
+
 	struct Output
 	{
 		String code;
+		ValueTree network;
+#if HISE_DSL_EXPERIMENTAL
+		SourceMap sourceMap;
+#endif
 		metadata::Node node;
 		Array<hise::UriError> errors, warnings;
 		std::vector<Finding> findings;

@@ -3,7 +3,7 @@ template FeedbackLoop<T> = fix_block<32>:(
     routing.receive[@fb_out, Feedback:0.4] -> T -> routing.send[@fb_in] => @fb_out
 );
 
-network feedback_delay
+export
 {
     Graph:FeedbackLoop<core.fix_delay[@delay]>;
 };

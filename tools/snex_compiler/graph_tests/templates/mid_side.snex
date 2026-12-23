@@ -4,7 +4,7 @@ template MidSide<Mid, Side> =
     (chain[@mid_chain]:Mid | chain[@side_chain]:Side)[@ms_splitter] ->
     routing.ms_encode[@encoder];
 
-network mid_side
+export
 {
     Graph:MidSide<math.mul[@mid_gain], math.mul[@side_gain]>;
 };

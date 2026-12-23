@@ -94,6 +94,8 @@ struct BackendDllManager : public ReferenceCountedObject,
 
 	static Array<File> getNetworkFiles(MainController* mc, bool includeNoCompilers = true);
 
+	static Array<File> getNetworkSnexFiles(MainController* mc);
+
 	static Array<File> getNeuralNetworkFiles(MainController* mc);
 
 	static Array<File> getThirdPartyFiles(MainController* mc, bool getSrcDirectory);

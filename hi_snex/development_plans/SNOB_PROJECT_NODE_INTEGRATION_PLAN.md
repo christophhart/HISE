@@ -7,7 +7,14 @@ Next: [MIR instance pointers and reusable compiled programs](MIR_INSTANCE_POINTE
 Status: Project node loading passed the maintainer's initial smoke test. Mixed external data fixes implemented.
 The Debug compiler build and three focused CLI tests (`test_parameter_ids`, `test_definitions_and_snob`,
 `test_snob_mixed_external_data`) passed. The CLI test covers all five data types in one source-free SNOB.
-Update: format 8 source payload implemented and tested in the Debug CLI. Phases 1-8 describe the format 7
+Current: format 9 only. Recompile all older artifacts. ABI, language and library versions remain 1.
+The prepared source payload is unchanged. After the callback list, metadata always contains the
+parameter unit list and a uint16 scope count followed by (owner string, ordered identifier list)
+pairs. Empty owner means global scope. Both counts are present even when zero. No tagged tails.
+Restore all scopes before parsing. `validate --agent` exposes these as `parameterEnums`.
+Verified with 960 playground and 41 CLI cases, including source-free multi-node parameter dispatch.
+
+Historical update: format 8 source payload implemented and tested in the Debug CLI. Phases 1-8 describe the format 7
 baseline. Windows x64 Debug/Release cross-loading passed. The maintainer's `Project SNOB factory` run,
 cross-platform checks, live host integration and fixture regeneration remain pending.
 
@@ -308,7 +315,7 @@ no compatibility reader. Keep project discovery, node ownership and metadata-onl
   These measurements are not timings of HISE's bundled zstd 1.3.5.
 - Limitations: define macros outside deferred branches. Qualified and ambiguous identifiers are preserved.
   Parameter metadata is immutable header data; every specialization must bind the same public signatures.
-  Format 8 is the only supported artifact format. Regenerate older files from authoring source.
+  Format 8 was superseded by format 9. Regenerate older files from authoring source.
 
 ## Retirement - MIR as the only native SNEX backend
 
@@ -382,7 +389,7 @@ Detailed implementation: [MIR instance pointers and reusable compiled programs](
 
 - [ ] Refresh Release and headless baselines after the compiler optimizations and backend cleanup. Measure
       cold load, repeated loads, peak and retained memory, binary size and DSP throughput.
-- [ ] Separate shared machine code from instance-relative storage. Preserve the format 8 public interface,
+- [ ] Separate shared machine code from instance-relative storage. Preserve the format 9 public interface,
       independent native lifetimes, ordinary JIT behavior and sequential CLI scenarios.
 - [ ] Prove simultaneous independent execution and safe teardown before caching. Active host runtime callables
       prohibit cache lookup, publication and additional instances. Never extend a script API object's lifetime

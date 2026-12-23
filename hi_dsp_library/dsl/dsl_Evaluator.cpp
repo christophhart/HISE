@@ -157,6 +157,9 @@ struct Evaluator : TokenIterator<GraphToken>
 		if (operandValue.isVoid()) return;
 		double value = operandValue;
 		if (op == T::divAssign && value == 0) fail("Division by zero");
+		// Capture the authored operation before cable scaling or reciprocal lowering.
+		const auto symbol = op == T::addAssign ? "+" : op == T::subAssign ? "-" : op == T::mulAssign ? "*" : "/";
+		node.operatorTitle = String(symbol) + String(value);
 		if (cable)
 		{
 			node.path = "control.pma";
@@ -244,6 +247,21 @@ struct Evaluator : TokenIterator<GraphToken>
 		case Constant::Formula:
 			node.path = cable ? "control.cable_expr" : "math.expr";
 			node.properties.push_back({ "Code", formula(), node.offset });
+#if HISE_DSL_EXPERIMENTAL
+			// Only expose an exact, unsubstituted formula. Leave braces and padding in the document.
+			if (expression.body.braced && expression.body.formals.isEmpty())
+			{
+				auto& code = node.properties.back();
+				const auto& text = expression.body.content;
+				const auto trimmed = text.trim();
+				if (trimmed == code.value.toString() && !trimmed.contains("//") && !trimmed.contains("/*"))
+				{
+					code.literalRange = Range<int>::withStartAndLength(expression.body.offset + text.indexOf(trimmed),
+					                                               trimmed.length());
+					code.formulaBody = true;
+				}
+			}
+#endif
 			break;
 		default: fail("A value constant cannot be used as a processing stage");
 		}

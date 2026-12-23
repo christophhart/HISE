@@ -9,7 +9,7 @@ const range MIDI { 0 .. 127, Interval:1 };
 using Notes = MIDI;
 const range Bipolar<N> = -N .. N;
 const range Freq = 20 .. 1000 .. 20000;
-network Constants
+export
 {
     Graph:oversample<FACTOR>:math.mul[@gain, Range:Bipolar<BASE>, DefaultValue:1, Value:2, Name:TITLE,
                                  NodeColour:COLOUR, ShowParameters:VISIBLE] ->

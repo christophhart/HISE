@@ -295,7 +295,7 @@ private:
 		return look.currentType != T::colon && look.currentType != T::openBracket;
 	}
 
-	void parseProperties(Properties& list, bool bracket, Expression* graph = nullptr,
+	int parseProperties(Properties& list, bool bracket, Expression* graph = nullptr,
 	                     bool parameter = false, String factory = {})
 	{
 		match(bracket ? T::openBracket : T::openBrace);
@@ -381,8 +381,21 @@ private:
 			if (!bracket) match(T::semicolon);
 			else if (!matchIf(T::comma)) break;
 		}
+		const int close = getOffset();
 		match(end);
+		return close;
 	}
+
+#if HISE_DSL_EXPERIMENTAL
+	void captureInvocation(GraphAST::Invocation& site, int start, int close)
+	{
+		auto text = program.substring(start, getOffset()).trimEnd();
+		site.range = Range<int>::withStartAndLength(start, text.length());
+		site.bracket = close >= 0;
+		site.insert = site.bracket ? close : site.range.getEnd();
+		if (text.contains("//") || text.contains("/*")) site.insert = -1;
+	}
+#endif
 
 	String path(bool reference = false)
 	{
@@ -424,7 +437,14 @@ private:
 		else
 		{
 			if (!stage.reference && matchIf(T::lessThan)) parseArguments(stage.arguments);
-			if (!stage.reference && currentType == T::openBracket) parseProperties(stage.properties, true, nullptr, false, stage.path);
+			if (!stage.reference)
+			{
+				[[maybe_unused]] const int close = currentType == T::openBracket
+					? parseProperties(stage.properties, true, nullptr, false, stage.path) : -1;
+#if HISE_DSL_EXPERIMENTAL
+				captureInvocation(stage.invocation, stage.offset, close);
+#endif
+			}
 			parseArrow(stage.next);
 		}
 		return stage;
@@ -539,8 +559,17 @@ private:
 
 	void parseValue(Property& item, bool literalOnly = false)
 	{
+#if HISE_DSL_EXPERIMENTAL
+		const int start = getOffset();
+#endif
 		const bool negative = matchIf(T::minus);
 		const bool sign = negative || matchIf(T::plus);
+#if HISE_DSL_EXPERIMENTAL
+		// Capture the token end before skip() eats any comments or whitespace.
+		if (currentType == T::literal || (currentType == T::identifier &&
+		    (currentValue.toString() == "true" || currentValue.toString() == "false")))
+			item.literalRange = { start, getOffset() + (int)CharacterFunctions::lengthUpTo(location.location, p) };
+#endif
 		if (currentType == T::identifier && !literalOnly && constant())
 		{
 			if (constant()->kind != Constant::Value) location.throwError("Expected a value constant");
@@ -626,13 +655,19 @@ private:
 	{
 		Expression term;
 		term.offset = getOffset();
+#if HISE_DSL_EXPERIMENTAL
+		const int start = term.offset;
+#endif
 		const auto comment = lastComment;
 		lastComment.clear();
 		if (matchIf(T::openParen))
 		{
 			term = parseExpression();
 			match(T::closeParen);
-			if (currentType == T::openBracket) parseProperties(term.properties, true);
+			[[maybe_unused]] const int close = currentType == T::openBracket ? parseProperties(term.properties, true) : -1;
+#if HISE_DSL_EXPERIMENTAL
+			captureInvocation(term.invocation, start, close);
+#endif
 		}
 		else
 		{
@@ -652,10 +687,17 @@ private:
 					match(T::greaterThan);
 				}
 			}
-			if (currentType == T::openBracket) parseProperties(term.properties, true, nullptr, false, term.path);
+			[[maybe_unused]] const int close = currentType == T::openBracket
+				? parseProperties(term.properties, true, nullptr, false, term.path) : -1;
+#if HISE_DSL_EXPERIMENTAL
+			captureInvocation(term.invocation, start, close);
+#endif
 			if (matchIf(T::colon)) term.children.push_back(parseTerm());
 		}
 		parseArrow(term.outputs);
+#if HISE_DSL_EXPERIMENTAL
+		term.invocation.range.setEnd(start + program.substring(start, getOffset()).trimEnd().length());
+#endif
 		attachComment(term, comment);
 		return term;
 	}

@@ -142,7 +142,7 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 			if (node->oversampling.enabled()) add("Dynamic", Kind::Property, scriptnode::docs::markdown(*node, "Dynamic"));
 			for (const auto& id : node->propertyIds()) add(id, Kind::Property, scriptnode::docs::markdown(*node, id));
 		}
-		for (auto id : { "Name", "Comment", "Folded", "NodeColour", "ShowParameters", "Bypassed" }) add(id, Kind::Property);
+		for (auto id : { "Name", "Comment", "Folded", "Locked", "NodeColour", "ShowParameters", "Bypassed" }) add(id, Kind::Property);
 	}
 	else if (cursor.kind == Cursor::Field)
 	{

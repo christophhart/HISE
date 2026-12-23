@@ -19,7 +19,7 @@ template FrequencySplit3<Low, Mid, High>
         (AP[@lr3_1] -> HP[@lr3_2] -> High)[@band3];
 };
 
-network freq_split3
+export
 {
     Graph:FrequencySplit3<math.mul[@dummy1], math.mul[@dummy2], math.mul[@dummy3]>;
 };

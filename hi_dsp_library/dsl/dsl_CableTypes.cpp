@@ -318,7 +318,6 @@ struct Autofixer
 			if (f.suggestion.isNotEmpty()) text << " " << f.suggestion;
 
 			auto warning = hise::UriError::warn(text);
-			warning.sourceType = hise::UriError::Compilation;
 			warning.fillLocation(input.locationAt(f.offset));
 			for (const auto& frame : f.trace)
 				warning.callstack.emplace_back(frame.first, input.locationAt(frame.second));

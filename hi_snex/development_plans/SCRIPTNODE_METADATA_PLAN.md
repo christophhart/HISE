@@ -1,6 +1,6 @@
 # Scriptnode metadata implementation plan
 
-Status: A, B and C1-C4 complete. Next: C5. This plan owns A and C of the
+Status: A, B and C1-C4 complete. B6.1-B6.6 implemented. [Interactive graph development](INTERACTIVE_GRAPH_PLAN.md) precedes C4.5 and C5. This plan owns A and C of the
 [SNEX roadmap](SNEX_META_PLAN.md). The sequence below supersedes the original phase order; the numbered
 phases further down retain extraction, migration and verification details. Paths are repository-relative.
 
@@ -25,7 +25,19 @@ phases further down retain extraction, migration and verification details. Paths
 - C4 (complete): `wrap.oversample` selects fixed or dynamic XML after linking. The catalogue pairs
   fixed factory paths with exponent indices, the dynamic factory and its `Oversampling` parameter ID.
   Both forms retain `FilterType`. `Oversampling.snex` exercises both forms and matched display labels.
-  See the [DSL plan](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md).
+  See the [DSL plan](GRAPH_DSL_PLAN.md).
+- B6/C4.5: see the [DSL plan](GRAPH_DSL_PLAN.md). Model modulation
+  output scaling separately from input scaling, mode-dependent ranges, logical factories sharing physical
+  IDs, structural multiplicity, forwarded interfaces and clone-aware connection contracts. Do not treat
+  unknown scaling as normalized. B6.4 registers control.converter as an offline control with unscaled
+  input and output. The DSL and editor use conversion_logic::dynamic::inputRange for mode-specific bounds.
+- B6.6: expose v3 signatures, native units and scaling through the shared DSL semantic model.
+  Do not duplicate converter tables or infer numerical output intervals in editor clients.
+- B6.5.1: v3 only. Required ValidatedJSON enum unit on every parameter, none for unitless. Derive from
+  factory formatters and review exceptions against enrichment and C++ for current catalogue only. One
+  output rule per node (fixed, forward or none), mode signatures and ordered shared-unit input group.
+  First known member wins; warn on incompatible later members. PMA: Value/Add, not Multiply. Range nodes:
+  raw signal and bounds, not Step. Keep compatibility policy in the DSL. Review new nodes at registration.
 - C5: migrate remaining pilot exceptions to declarative contracts, then import reviewed per-family drafts
   once. C++ owns shared help after review. Keep all existing C++ exporter readers unchanged throughout C.
   Any exporter refactor is optional, separately approved and not a release gate.
@@ -78,7 +90,7 @@ validation on the audio thread. No static registration dependent on translation 
 1. Add `node_docs/Helpers.h` and `Helpers.cpp` in `scriptnode::metadata`. Define `Node`, `Parameter`, `Callback`,
    `Factory` and `Catalogue` as owned values. Use ordinary C++ data while authoring. Materialize `ValidatedJSON`
    once at the boundary, not a mutable `MetadataItem::Ptr` tree copied between fluent calls.
-2. Define one shared `ValidatedJSON` schema for `{ schemaVersion, nodes }`, version 2 only. Use `factoryPath`
+2. Define one shared `ValidatedJSON` schema for `{ schemaVersion, nodes }`, version 3 only. Use `factoryPath`
    as the unique key, e.g. `fx.reverb`. Derive local ID and factory from that path. Sort records by path for
    deterministic output. Preserve ABI order in lists. Fail validation with the path, field and offending ID.
 3. Implement `Factory::node<T>()` using `T::getStaticId()` and `T::getDescription()` where available. Inspect
@@ -166,8 +178,10 @@ factory mappings into the catalogue. XML serializes the instantiated network; th
 `using`, `define`, `template` and `network` are the only declarations with keywords. `Graph`, `Parameters`,
 `Connections` and `ExternalData` are contextual collection/expression keys, not catalogue node types.
 Authoring provenance is optional and separate from structural records and runtime bindings.
+[Interactive X0-X2](INTERACTIVE_GRAPH_PLAN.md) keeps literal and invocation ranges in a transient
+per-compilation source map. Do not add editor write-back state to catalogue records or SNOB metadata.
 
-Coordinate with the [graph DSL plan](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md). Extend
+Coordinate with the [graph DSL plan](GRAPH_DSL_PLAN.md). Extend
 `ConfigurationArgument` with string and boolean kinds. Match enum symbols and quoted names against exact catalogue
 choices. Preserve the difference between type tokens, symbols, quoted strings, booleans and numeric values
 before projecting into `ValidatedJSON`. Positional DSP arguments must not shift when adding named properties.
@@ -311,7 +325,7 @@ real prepare override. Check `dynamics.envelope_follower` has no event processin
 2. `hi_snex/snex_library/snex_jit_NodeLibrary.cpp` attaches the definition with `StructType::setApiMetadata`
    after registering callbacks and setters. This checks native overload signatures and preserves fallback
    help, function pointers and MIR labels. Imported class tokens are per-document, never session builtins.
-3. `snex_GraphFoundationTests.cpp` exercises v2 round trips with and without help, rejection of v1 and
+3. `snex_GraphFoundationTests.cpp` exercises v3 round trips with and without help, rejection of v2 and
    invalid annotations. `tools/snex_compiler/test_lsp.py` compares graph and native hover and all ten native
    overloads against OpenAPI. `test_stripped.py` checks the binary without either docs layer. The playground
    `regression/fx_reverb_process_overloads.h` exercises both process overloads without scriptnode help.

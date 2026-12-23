@@ -16,7 +16,6 @@ struct PassBase
 		{
 			auto error = UriError::fail("sn_graph error: " + e.errorMessage);
 			f(error, e.charIndex);
-			error.sourceType = UriError::SourceType::Compilation;
 			list.add(error);
 		}
 

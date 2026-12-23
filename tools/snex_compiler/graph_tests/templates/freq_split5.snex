@@ -25,7 +25,7 @@ template FrequencySplit5<A, B, C, D, E>
         (AP[@lr5_1] -> AP[@lr5_2] -> AP[@lr5_3] -> HP[@lr5_4] -> E)[@band5];
 };
 
-network freq_split5
+export
 {
     Graph:FrequencySplit5<math.mul[@dummy1], math.mul[@dummy2], math.mul[@dummy3],
                           math.mul[@dummy4], math.mul[@dummy5]>;

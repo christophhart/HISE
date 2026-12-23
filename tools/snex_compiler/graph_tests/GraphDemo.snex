@@ -1,4 +1,14 @@
-#include <math>
+
+#include <fx>
+
+fx::reverb r;
+
+void process(ProcessData<2>& data)
+{
+    r.setDamping(0.5);
+    r.process(data);
+}
+
 
 #graph
 .level { NodeColour:0xFFB1B259; };

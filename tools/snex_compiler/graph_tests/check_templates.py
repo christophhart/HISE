@@ -22,7 +22,7 @@ def expand(path):
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
     log = result.stdout
     xml = re.search(r'<Network .*?</Network>', log, re.S)
-    dsl = re.search(r'^(?:define @|network ).*?^};', log, re.M | re.S)
+    dsl = re.search(r'^(?:import |define @|export\b).*?^};', log, re.M | re.S)
     assert 'Assertion failure' not in log and 'SNEX generation not implemented' in log, log[-1200:]
     assert xml and dsl, log[-1200:]
     return xml[0], dsl[0]
@@ -199,13 +199,18 @@ def main():
                 connections(third.find('ModulationTargets'), (d, 'Value'), (e, 'Value'))
                 assert dsl.count('|=>') == 2
             if path.stem == 'InlineExpressions':
+                assert root.get('Locked') == '1'
                 nodes = children(root, 'container.offline', 'math.add', 'math.mul', 'math.add', 'math.sub',
                                  'math.div', 'math.expr', *(['math.mul'] * 4))
                 assert prop(nodes[6], 'Code') == 'Math.tanh(input * (4))'
+                assert nodes[4].get('Folded') == '1' and nodes[4].get('Name') == '-0.125'
+                assert nodes[5].get('Folded') == '1' and nodes[5].get('Name') == '/2'
                 assert '{ *= 4.0 }' in dsl and '{ /= 2.0 }' in dsl and 'Interval:1.0 }' in dsl
                 pma, raw, expr, norm = ('control.' + s for s in ('pma', 'pma_unscaled', 'cable_expr', 'minmax2norm'))
                 stages = children(nodes[0], pma, pma, raw, raw, expr, norm, pma, expr, norm)
                 assert float(parameter(stages[1], 'Multiply').get('Value')) == 0.5
+                assert stages[1].get('Folded') == '1' and stages[1].get('Name') == '/2'
+                assert stages[6].get('Folded') == '1' and stages[6].get('Name') == '*0.5'
                 multiply = parameter(stages[2], 'Multiply')
                 assert [float(multiply.get(k)) for k in ('MinValue', 'MaxValue', 'DefaultValue', 'Value')] == [-1, 4, 1, 4]
                 assert float(parameter(stages[3], 'Add').get('MinValue')) == -2
@@ -264,6 +269,14 @@ def main():
                 links = root.findall('.//ModulationTargets/Connection')
                 assert [(c.get('NodeId'), c.get('ParameterId')) for c in links] == [
                     (node, 'FreqRatio') for node in ('first', 'second', 'third')]
+            if path.stem == 'Imports':
+                assert dsl.startswith('import Trimmer;') and 'project.' not in dsl
+                left, right = children(root, 'project.Trimmer', 'project.Trimmer')
+                macro(root, 'Volume', 2, (left, 'Level'), (right, 'Level'))
+                assert parameter(root, 'Volume').get('TextToValueConverter') == 'Gain'
+            if path.stem == 'DirectExport':
+                _, gain = children(root, 'core.oscillator', 'core.gain')
+                connections(parameter(root, 'Volume').find('Connections'), (gain, 'Gain'))
             if path.stem == 'TemplateComposition':
                 assert len(root.findall('.//Node[@FactoryPath="filters.one_pole"]')) == 8
                 mod, stereo = children(root, 'container.modchain', 'container.multi')
@@ -277,7 +290,8 @@ def main():
                     _, wet_gain = children(wet, 'container.chain', 'core.gain')
                     switches(xf, [(dry_gain, 'Gain'), (wet_gain, 'Gain')])
             canonical = Path(work) / path.name
-            canonical.write_text('#graph\n' + dsl + '\n#endgraph\n', encoding='ascii')
+            suffix = path.read_text().split('#endgraph', 1)[1] if path.stem == 'Imports' else '\n'
+            canonical.write_text('#graph\n' + dsl + '\n#endgraph' + suffix, encoding='ascii')
             for before, after in zip((xml, dsl), expand(canonical)):
                 if before != after:
                     diff = difflib.unified_diff(before.splitlines(), after.splitlines())
@@ -290,7 +304,7 @@ def main():
             assert result.returncode and error in result.stdout, (source, result.stdout)
 
         def warnings(graph, expected):
-            invalid.write_text('#graph\nnetwork W { ' + graph + ' };\n#endgraph\n', encoding='ascii')
+            invalid.write_text('#graph\nexport { ' + graph + ' };\n#endgraph\n', encoding='ascii')
             result = subprocess.run(['snex_compiler', 'expand', f'--input:{invalid}'], stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True, timeout=30)
             assert 'SNEX generation not implemented' in result.stdout, result.stdout
@@ -331,7 +345,7 @@ def main():
             ('const operator F { /= 0 };', 'Division by zero'),
             ('const operator F { *= 1 + 2 };', 'single arithmetic operand'),
         ]:
-            reject(declaration + ' network Invalid { Graph:math.mul; };', error)
+            reject(declaration + ' export { Graph:math.mul; };', error)
         for graph, error in [
             ('math.mul[@m]; Parameters:{ X => control.normaliser <=> @m; }', 'normaliser cannot have an outgoing <=>'),
             ('control.unscaler[@a] -> control.unscaler[@b]; Connections:{ @a <=> @b; @b <=> @a; }',
@@ -364,7 +378,7 @@ def main():
             ('envelope.ahdsr[@e]; Connections:{ @e.Attack => @e.Gate; }', 'Unknown modulation output @e.Attack'),
             ('envelope.ahdsr[@e]; Parameters:{ Mod => @e.CV; }', 'Unknown parameter @e.CV'),
         ]:
-            reject('network Invalid { Graph:' + graph + '; };', error)
+            reject('export { Graph:' + graph + '; };', error)
     print('All builtin recipe checks, canonical round trips and graph diagnostics passed.')
 
 

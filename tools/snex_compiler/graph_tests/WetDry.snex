@@ -5,7 +5,7 @@ using Curve = control.cable_expr[Code:"Math.abs(-.5 + input) * 2.0"];
 define @chain = (fx.reverb -> math.mul[@mul, .level])[Name:"wet"];
 define @dry = core.gain[@gain, .level];
 
-network WetDry
+export
 {
     AllowCompilation:true;
     ShowParameters:true;

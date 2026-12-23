@@ -105,7 +105,11 @@ Component* CodeEditorPanel::createContentComponent(int index)
 			auto f = ef->getFile();
 			scriptPath = f.getFullPathName();
 
+#if HISE_DSL_EXPERIMENTAL
+			if (f.hasFileExtension(".h;.snex"))
+#else
 			if (f.getFileExtension() == ".h")
+#endif
 			{
 				auto jp = dynamic_cast<JavascriptProcessor*>(getProcessor());
 
@@ -140,15 +144,24 @@ Component* CodeEditorPanel::createContentComponent(int index)
 
 					se->onCompileRequested = [ef, jp, s, jtp](const String& code)
 					{
+
+						
 						jtp->addJob(JavascriptThreadPool::Task::Compilation, jp, [s, code](JavascriptProcessor* jp)
 						{
+#if HISE_DSL_EXPERIMENTAL
+							
+							jp->compileScript();
+							return UriError::ok();
+#else
 							auto ok = s->compile(code);
 
 							if (!ok.wasOk())
 								return UriError::fail("compilation failed");
 							else
 								return UriError::ok();
+#endif
 						});
+
 					};
 
 					se->addMouseListener(this, true);

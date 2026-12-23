@@ -1,4 +1,5 @@
 #graph
+
 template DryWet<T>
 {
     ShowParameters:true;
@@ -10,7 +11,7 @@ template DryWet<T>
         (T -> core.gain[@wet_gain, Folded:true])[@wet_path];
 };
 
-network dry_wet
+export
 {
     Graph:DryWet<math.mul[@dummy, Comment:"Add the wet DSP processing here..."]>;
 };

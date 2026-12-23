@@ -2668,6 +2668,16 @@ bool DspNetworkGraph::Actions::zoomFit(DspNetworkGraph& g)
 	return true;
 }
 
+#if HISE_DSL_EXPERIMENTAL
+void NetworkPanel::scriptWasCompiled(JavascriptProcessor* jp)
+{
+	if (jp == dynamic_cast<JavascriptProcessor*>(getProcessor()))
+	{
+		refreshContent();
+	}
+}
+#endif
+
 juce::Identifier NetworkPanel::getProcessorTypeId() const
 {
 	return JavascriptProcessor::getConnectorId();

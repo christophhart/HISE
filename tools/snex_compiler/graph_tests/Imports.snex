@@ -1,0 +1,38 @@
+#graph
+import Trimmer;
+export
+{
+    Graph:Trimmer[@left] -> Trimmer[@right];
+    Parameters:{ Volume <=> (@left.Level, @right.Level); };
+    NumTables:1;
+    ExternalData:{ Tables[0] => @left; };
+};
+#endgraph
+
+template <int NV> struct Trimmer
+{
+    SNEX_NODE(Trimmer);
+    static constexpr int NumTables = 1;
+    static constexpr bool isPolyphonic() { return false; }
+    float level = 1.0f;
+    template <int P> void setParameter(double value)
+    {
+        if (P == Parameters::Level) level = (float)value;
+    }
+    void prepare(PrepareSpecs ps) {}
+    void reset() {}
+    void setExternalData(const ExternalData& data, int index) {}
+    void handleHiseEvent(HiseEvent& e) {}
+    template <typename T> void processFrame(T& data)
+    {
+        for (auto& sample: data) sample *= level;
+    }
+    template <typename T> void process(T& data)
+    {
+        for (auto channel: data) data.toChannelData(channel) *= level;
+    }
+};
+
+#parameters <Trimmer>
+export { Level[0 .. 2 $gain, DefaultValue:1]; };
+#endparameters

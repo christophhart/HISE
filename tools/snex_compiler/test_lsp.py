@@ -364,6 +364,17 @@ class Lifecycle(unittest.TestCase):
                             for e in issues), issues)
         self.stop_documents()
 
+    def test_graph_container_properties(self):
+        self.start_documents()
+        uri = 'untitled:properties'
+        line = 'export chain[Locked:true, UnknownFlag:true]:(core.gain -> math.add);'
+        self.server.send(open_document(uri, 1, '#graph <Effect>\n' + line + '\n#endgraph'))
+        issues = self.diagnostics(uri, 1)
+        self.assertEqual(len(issues), 1, issues)
+        self.assertIn('Unsupported property UnknownFlag on container.chain', issues[0]['message'])
+        self.assertEqual(issues[0]['range']['start'], {'line': 1, 'character': line.index('UnknownFlag')})
+        self.stop_documents()
+
     def test_graph_related_locations(self):
         self.start_documents()
         uri = 'untitled:trace'

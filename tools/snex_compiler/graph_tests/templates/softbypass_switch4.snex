@@ -14,7 +14,7 @@ template SoftBypassSwitch4<A, B, C, D>
 };
 
 
-network softbypass_switch4
+export
 {
     Graph:SoftBypassSwitch4<math.mul, math.mul, math.mul, math.mul>;
 };

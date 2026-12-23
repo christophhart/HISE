@@ -1,5 +1,5 @@
 #graph
-network Matching
+export
 {
 	Graph:filters.svf[@svf] -> control.smoothed_parameter[@smoother] ->
 	      control.unscaler[@a] -> control.unscaler[@b] -> filters.svf[@other] ->

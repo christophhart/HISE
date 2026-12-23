@@ -38,10 +38,28 @@ using namespace juce;
 using namespace hise;
 
 struct NetworkPanel : public PanelWithProcessorConnection
+#if HISE_DSL_EXPERIMENTAL
+					  , public GlobalScriptCompileListener
+#endif
 {
 	NetworkPanel(FloatingTile* parent) :
 		PanelWithProcessorConnection(parent)
-	{};
+	{
+#if HISE_DSL_EXPERIMENTAL
+		getMainController()->addScriptListener(this);
+#endif
+	};
+
+	~NetworkPanel()
+	{
+#if HISE_DSL_EXPERIMENTAL
+		getMainController()->removeScriptListener(this);
+#endif
+	}
+
+#if HISE_DSL_EXPERIMENTAL
+	virtual void scriptWasCompiled(JavascriptProcessor* jp) override;
+#endif
 
     void paint(Graphics& g) override
     {

@@ -1,3 +1,4 @@
+#include "BackendHostFactory.h"
 /*  ===========================================================================
 *
 *   This file is part of HISE.
@@ -190,6 +191,15 @@ juce::Array<juce::File> BackendDllManager::getNetworkFiles(MainController* mc, b
 	}
 
 	return files;
+}
+
+Array<File> BackendDllManager::getNetworkSnexFiles(MainController* mc)
+{
+	if (!mc->getCurrentFileHandler().getRootFolder().isDirectory())
+		return {};
+
+	auto networkDirectory = getSubFolder(mc, FolderSubType::Networks);
+	return networkDirectory.findChildFiles(File::findFiles, false, "*.snex");
 }
 
 juce::Array<juce::File> BackendDllManager::getNeuralNetworkFiles(MainController* mc)

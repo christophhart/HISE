@@ -1,7 +1,7 @@
 #graph
 using Band = core.peak => control.cable_table[@curve] => @level -> math.mul[@level];
 
-network ExternalSlots
+export
 {
     NumAudioFiles:1;
     NumTables:2;

@@ -3,7 +3,7 @@ using DelayLine = routing.receive[@in] -> core.fix_delay[@delay] -> core.gain[@l
 define @A = DelayLine;
 define @B = DelayLine;
 
-network ScopedFeedback
+export
 {
     Graph:frame<2>:(A + B);
     Parameters:

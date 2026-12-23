@@ -8,7 +8,7 @@ using Voice
 
 template Crossfade<A, B> = control.xfader[Mode:RMS] => (A | B);
 
-network ComponentEndpoints
+export
 {
     Graph:(empty ? Voice[@synth] -> math.mul[@level] ? math.mul[@direct])[@choice, Index:1];
     Parameters:

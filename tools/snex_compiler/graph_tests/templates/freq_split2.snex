@@ -15,7 +15,7 @@ template FrequencySplit2<Low, High>
         (HP[@lr2_1] -> High)[@band2];
 };
 
-network freq_split2
+export
 {
     Graph:FrequencySplit2<math.mul[@dummy1], math.mul[@dummy2]>;
 };

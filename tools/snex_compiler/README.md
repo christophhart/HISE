@@ -113,7 +113,7 @@ python -B tools/snex_compiler/graph_tests/check_templates.py
 This checks the XML against structural expectations from `StaticNodeWrappers.cpp`, then runs the emitted
 DSL through the compiler again and compares both dumps. It does not start HISE, execute DSP or require
 identical cosmetic properties to the original factory. Templates expand away before XML serialization.
-See the [DSL plan](../../hi_dsp_library/development_plans/GRAPH_DSL_PLAN.md) for prototype limits.
+See the [DSL plan](../../hi_snex/development_plans/GRAPH_DSL_PLAN.md) for prototype limits.
 
 The prototype prints network XML and reconstructed structural DSL in the Debug output. Inspect `parser.ast`,
 `instance`, `network`, `reconstructed` and `code` in order. Both example branches intentionally stop at

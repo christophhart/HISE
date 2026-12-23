@@ -17,3 +17,6 @@
 #include "dsl_Model.cpp"
 #include "dsl_CableTypes.cpp"
 #include "dsl_Compiler.cpp"
+#if HISE_DSL_EXPERIMENTAL && !HISE_NO_GUI_TOOLS
+#include "dsl_SourceMap.cpp"
+#endif

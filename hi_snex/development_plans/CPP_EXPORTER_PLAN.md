@@ -30,7 +30,7 @@ All seven phases complete. Native smoke tests and regression sweeps passed on Wi
   `python -B tools/snex_compiler/verify_sweep.py --output "build/SnexRunner sweep" --build`.
   All 18 JIT/C++/interpreter renders passed, including state isolation, compile counts and failure handling.
   The deliberate mismatch produced the expected diagnostics and eight failure-only artifacts.
-- Compatibility checks run during source compilation and SNOB authoring. Format 8 stores neither the original
+- Compatibility checks run during source compilation and SNOB authoring. Format 9 stores neither the original
   creation context nor the pragma. Reloading a prepared artifact still uses the unrestricted compiler; carrying
   the policy through runtime specialization remains open pending a SNOB format decision.
 

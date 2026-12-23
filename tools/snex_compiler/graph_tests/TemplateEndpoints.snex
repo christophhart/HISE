@@ -8,7 +8,7 @@ template Wire<Source, Target>
 	Graph:math.add;
 	Connections:{ Source => Target.FreqRatio; };
 };
-network TemplateEndpoints
+export
 {
 	Graph:Forward<@first> -> core.file_player[@first] ->
 	      Select<@second> -> core.file_player[@second] ->

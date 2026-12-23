@@ -14,7 +14,7 @@ template SoftBypassSwitch8<A, B, C, D, E, F, G, H>
         );
 };
 
-network softbypass_switch8
+export
 {
     Graph:SoftBypassSwitch8<math.mul, math.mul, math.mul, math.mul, math.mul, math.mul, math.mul, math.mul>;
 };

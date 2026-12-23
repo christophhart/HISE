@@ -10,7 +10,7 @@ template SoftBypassSwitch3<A, B, C>
         );
 };
 
-network softbypass_switch3
+export
 {
     Graph:SoftBypassSwitch3<math.mul, math.mul, math.mul>;
 };

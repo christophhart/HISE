@@ -3,7 +3,7 @@
 using Filter = filters.svf[.cutoff, Frequency:440];
 @left { Frequency[Interval:0.5, DefaultValue:800]; };
 
-network ParameterRecords
+export
 {
     Graph:(Filter[@left, Frequency:500] | Filter[@right, Frequency[Interval:0.5, DefaultValue:800]])
         -> core.gain[@level, Gain[Range:0 .. -18, Interval:0.1, DefaultValue:-6]];

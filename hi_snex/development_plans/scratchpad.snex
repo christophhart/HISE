@@ -1,0 +1,213 @@
+/** NEXT IDEA: HIGH_LEVEL SNEX INTEGRATION & PUBLIC INTERFACE SYNTAX. 
+
+The goal of this proposal is to create a low-effort shortcut to be able to work with the 
+DSL language & SNEX in the HISE IDE.
+
+It is deliberately not a suggestion for the final publication format and doesn't respect naming collisions
+or file architecture smells for now - the idea is to get this running ASAP to be able to haptically 
+work with the language inside HISE.
+
+The following file is a SNEX file with a custom node defined in SNEX and a graph that attempts to use that.
+
+We then take a look at how the consumers (SNEX and HiseScript will ) handle that file with.
+My working theory is that we can implement a full roundtrip can be implemented with the current codebase 
+state without requiring the SNEX compiler to parse the output!
+
+*/
+
+#parameters <custom_node>
+export 
+{
+	Gain[0 .. 2 $percentage];
+};
+#endparameters
+
+template <int NV> struct custom_node
+{
+	static constexpr int NumAudioFiles = 0; // whatever, node conventions.
+	
+	SNEX_NODE(custom_node);
+	
+    void process(ProcessData<2>& d)
+    {
+    	d[0][0] = Math.random();
+    }
+
+    float gain = 0.0f;
+    
+    template <int P> void setParameter(double value)
+    {
+    	gain = (float)value;
+    }
+    
+    void reset() {}; // all callbacks
+};
+
+#graph <my_graph> 
+
+// Imports the SNEX node from the surrounding SNEX source code!
+// TODO: what does the network need to know about the node? My gut feeling is that we can get away with a
+// simple diagnostic pass over the SNEX code and extract the metadata header that also powers the SNOB format
+import custom_node;
+
+define @root = core.oscillator -> custom_node;
+
+// PUBLIC INTERFACE
+// Here I'd like to add a breaking change and move away from the network my_graph { Graph: ... } syntax
+// instead we introduce a new keyword: export!
+// the syntax is `export subtype expression;`
+
+// subtype network defines which graph is the root network (old Graph: expression);
+export {
+
+	NumDisplayBuffers: 1;
+    isProcessingHiseEvent: true;
+    isVertical: true;
+    NodeColour: 0xFF004499;
+    
+	Graph: @root;
+
+	Parameters: {
+		Range[0 .. 12] <=> @root.FreqRatio;
+	};
+
+	ExternalData: {
+		DisplayBuffer[0] => @root[0]
+	};
+}
+
+// done with the graph, now it gets interesting.
+#endgraph
+
+// # SNEX [Sneak preview: we defer this entirely until we get to the stage.]
+// implicit usage in SNEX: the code transformer will generate this code:
+my_graph<NV> instance;
+void process(...) { instance.process(...); };
+
+// => if #graph without ID is used the class name defaults to the filename so it follows the same convention
+// => if explicit #graph ID is used it must either match or can be used for explicit usage inside SNEX:
+// explicit usage in SNEX (always created as voice-templated struct)
+using MyGraphType = my_graph<NV>;
+MyGraphType obj;
+obj.process(data);
+
+// we'll also follow the library node convention and create a Parameters enum.
+obj.setParameter<MyGraphType::Parameters::Range>(4.0);
+
+// # HiseScript
+// This is the thing I'd like to implement ASAP.
+
+// loads either a test.xml file or a test.snex file from DspNetworks/Networks 
+// Let's assume this file content is at my_graph.snex
+const var dsp = Engine.createDspNetwork("my_graph") 
+
+/* Loading a snex file does:
+1. Search for the #graph definition with the filename (same resolving concept as SNEX)
+2. Parse that thing and create a XML network. Load that into the DSP network as if it would be a normal DSP network.
+3. If the network does not reference a SNEX node defined in the same file, then we're done and can enjoy testing
+   the actual network in the HISE DspNetwork interpreter.
+
+Now for the custom_node it gets interesting - with a little bit of cleverness we can achieve a super nice UX without waiting
+for the entire SNEX => scriptnode => C++ export pipeline to be finished:
+
+1. We already now which nodes we need to import from SNEX because of the import statement (and subsequent usage of project.custom_node).
+2. Identify fully defined snex node definitions (A good metric would be a template class with a SNEX_NODE(id) macro).
+3. Compile the SNEX code to a SNOB object. Now comes the trick: the instance ID of the SNOB will just be set to the struct name requested by the import
+   and we noop the #graph block so that SNEX compiles. The resolution & code transformer will then create a SNEX object that treats this node
+   like the main instance of that object!
+4. Register that SNOB to the project DLL! This effectively shortcuts the necessity of writing it to a file!
+5. Now comes the part where all comes together: the scriptnode DspNetwork factory stumbles across a `project.custom_node` object
+   and creates it using the ProjectFactory without any extra plumbing!
+
+With this trick we basically get a fully working workflow from end to end:
+
+1. Create a Script FX
+2. Create a dummy test.snex file using snex_compiler create in the Networks folder
+3. Add Engine.createDspNetwork("test");
+4. Edit the test.snex file in the internal HISE editor (I'm assuming we backfill all the nice things of the external LSP server to the mcl::TextEditor in HISE too)
+   which should be fairly trivial since the architectures should be closely aligned.
+5. Press F5 to recompile the SNEX file. This reloads the network, compiles custom classes in the file to seperate .snobs, and hotloads them again in the interpreted network!
+
+If we manage to establish this workflow I can really dive into using the language and how it feels to use it. 
+This will be very insightful in eg. how much we need the XML -> DSL process to be preserving etc.
+I can also imagine that this will lead to a complete retirement of the core.snex_node system as we have a much
+more natural way to combine these now.
+*/
+
+
+
+// sidecar 1: being able to import other node definitions like this:
+// Looks for a file named my_custom_node2.snex in all suitable directories (tbd)
+// then just includes it like a C preprocessor include.
+// but defer to later, let's move on...
+#include <my_custom_node2>
+
+// Sidecar 2: Code organisation
+// similar to #parameters, another preprocessor that changes how
+// the DSL is used. Instead of a single export statement
+// we allow multiple export statements that define the public API.
+#lib <mylib>
+// #lib without ID -> same rule: take filename.
+namespace presets 
+{
+.something
+{
+	Gain: -6 $db;
+}
+
+using Osc = core.oscillator
+	
+} // namespace Presets
+
+export presets::.something;
+export presets::Osc;
+
+//shorthand:
+export Presets::*;
+#endlib
+
+// usage later:
+#graph
+import mylib;         // import everything
+import mylib.presets; // just the namespace
+
+export {
+	Graph: presets::osc;
+};
+
+using something
+{
+	Locked: true;
+	Graph: core.peak => add1.Value -> core.gain -> math.add[@add1];
+	Parameters: 
+	{
+		
+	};
+}  
+
+export {
+	Graph: something -> (something | something);
+}
+
+template drywet<T>
+{
+	Graph: core.gain |
+}
+
+
+#endif
+
+
+
+/** Workflow ideas
+
+- all "anonymous" operators { += 0.2 } should be folded by default
+- 
+
+
+
+
+
+
+
+*/

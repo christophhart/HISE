@@ -61,6 +61,40 @@ void SnexSessionEditor::ButtonLaf::drawButtonText(Graphics& g, TextButton& b, bo
 	g.drawText(b.getButtonText(), b.getLocalBounds().toFloat(), Justification::centred);
 }
 
+#if HISE_DSL_EXPERIMENTAL
+struct SnexSessionEditor::DiffHighlighter : public mcl::CoallescatedCodeDocumentListener, private juce::Timer
+{
+	DiffHighlighter(mcl::TextEditor& editor_, CodeDocument& doc, const String& saved) :
+		CoallescatedCodeDocumentListener(doc), editor(editor_), baseline(saved)
+	{
+		refresh();
+	}
+
+	void codeChanged(bool, int, int) override { startTimer(100); }
+	void timerCallback() override { refresh(); }
+
+	void refresh()
+	{
+		stopTimer();
+		// DiffLines and Errors are exclusive modes. Keep compilation errors visible.
+		const auto text = lambdaDoc.getAllContent();
+		if (text == baseline || editor.getFirstError() != nullptr)
+		{
+			editor.setDiffLines({});
+			editor.setLineHighlightMode(mcl::TextEditor::LineHighlightMode::Errors);
+			return;
+		}
+
+		LineDiff::HashedDiff diff(StringArray::fromLines(baseline), StringArray::fromLines(text));
+		editor.setDiffLines(LineDiff::Change::createChangeMap(diff.createHunks()));
+		editor.rebuildDiagnosticLines();
+	}
+
+	mcl::TextEditor& editor;
+	String baseline;
+};
+#endif
+
 SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocument& document_, const File& f) :
 	session(session_),
 	document(document_),
@@ -213,6 +247,14 @@ SnexSessionEditor::~SnexSessionEditor()
 void SnexSessionEditor::setSourceFile(const File& file)
 {
 	editedFile = file;
+#if HISE_DSL_EXPERIMENTAL
+	diffHighlighter.reset();
+	if (file.hasFileExtension(".snex"))
+		diffHighlighter = std::make_unique<DiffHighlighter>(editor.editor, document,
+			file.existsAsFile() ? file.loadFileAsString() : document.getAllContent());
+	else
+		editor.editor.setLineHighlightMode(mcl::TextEditor::LineHighlightMode::Errors);
+#endif
 	hise::UriLocation location;
 	location.processorId = session->getUriProcessorId();
 	location.uri = file.existsAsFile() ? file.getFullPathName() : String("UnsavedTest.h");
@@ -262,10 +304,19 @@ void SnexSessionEditor::updateCallstackSelector(const UriError& e)
 
 void SnexSessionEditor::compile()
 {
-	session->getCodeProvider().saveCode(document.getAllContent());
-
+	const auto snapshot = document.getAllContent();
+	const bool saved = session->getCodeProvider().saveCode(snapshot);
+#if HISE_DSL_EXPERIMENTAL
+	if (saved && diffHighlighter)
+	{
+		diffHighlighter->baseline = snapshot;
+		diffHighlighter->refresh();
+	}
+#else
+	ignoreUnused(saved);
+#endif
 	if (onCompileRequested)
-		onCompileRequested(document.getAllContent());
+		onCompileRequested(snapshot);
 }
 
 bool SnexSessionEditor::keyPressed(const KeyPress& key)
@@ -343,8 +394,15 @@ void SnexSessionEditor::onError(const UriError& error, int numOccurrences)
 	SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
 	[error](SnexSessionEditor& sessionEditor)
 	{
-		if (sessionEditor.editor.editor.matchesUriLocation(error))
-			sessionEditor.editor.editor.addUriError(error);
+		auto& text = sessionEditor.editor.editor;
+		if (text.matchesUriLocation(error))
+		{
+			text.addUriError(error);
+#if HISE_DSL_EXPERIMENTAL
+			if (sessionEditor.diffHighlighter && error.errorType == UriError::Error)
+				text.setLineHighlightMode(mcl::TextEditor::LineHighlightMode::Errors);
+#endif
+		}
 	});
 }
 
@@ -354,6 +412,9 @@ void SnexSessionEditor::onClear(UriErrorLogger::SourceType sourceType)
 		[sourceType](SnexSessionEditor& sessionEditor)
 		{
 			sessionEditor.editor.editor.clearWarningsAndErrors(sourceType);
+#if HISE_DSL_EXPERIMENTAL
+			if (sessionEditor.diffHighlighter) sessionEditor.diffHighlighter->refresh();
+#endif
 		});
 }
 

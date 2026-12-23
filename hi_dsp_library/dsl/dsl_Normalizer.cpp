@@ -434,6 +434,10 @@ private:
 		else if (operand || !e.children.empty())
 			throw TokenLocation::Error{ e.offset, "Not a wrapper: " + e.path };
 
+#if HISE_DSL_EXPERIMENTAL
+		// A move or a new override belongs at the call site, not in the expanded definition.
+		if (!e.invocation.range.isEmpty()) node.invocation = e.invocation;
+#endif
 		if (const auto* id = GraphAST::find(e.properties, "ID")) identify(node, id->value.toString(), id->offset, scope);
 		activeTrace = trace;
 		applyNode(e.properties, node, scope, trace);
@@ -492,6 +496,13 @@ private:
 		}
 		if (node.prototypeName.isNotEmpty() && !GraphAST::find(node.properties, "Name"))
 			node.properties.push_back({ "Name", node.prototypeName, node.offset });
+		if (!node.explicitId && node.operatorTitle.isNotEmpty())
+		{
+			if (!GraphAST::find(node.properties, "Name"))
+				node.properties.push_back({ "Name", node.operatorTitle, node.offset });
+			if (!GraphAST::find(node.properties, "Folded"))
+				node.properties.push_back({ "Folded", true, node.offset });
+		}
 		for (auto& child : node.children) allocate(child);
 	}
 
@@ -523,6 +534,9 @@ private:
 				term.arguments = stage.arguments;
 				term.offset = stage.offset;
 				term.transform = stage.transform;
+#if HISE_DSL_EXPERIMENTAL
+				term.invocation = stage.invocation;
+#endif
 				term.trace = stage.trace;
 				auto node = instantiate(term, stage.scope, nullptr, true, stage.trace);
 				if (node.path == "$assertUnit")

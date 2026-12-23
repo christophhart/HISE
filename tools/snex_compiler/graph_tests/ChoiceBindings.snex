@@ -1,6 +1,6 @@
 #graph
 using Fade = control.xfader[Mode:"Cosine Half"];
-network ChoiceBindings
+export
 {
     Graph:Fade[@mix] => (@low | _ | @high) ->
         (jdsp.jlinkwitzriley[Type:LP] -> math.mul[@low]

@@ -1,5 +1,5 @@
 #graph
-network Feedback
+export
 {
     AllowCompilation:true;
     ShowParameters:true;

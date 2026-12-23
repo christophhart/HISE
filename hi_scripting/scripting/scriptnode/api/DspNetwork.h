@@ -866,6 +866,11 @@ private:
 
     valuetree::RecursiveTypedChildListener sortListener;
 
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	struct GraphSourceSynchroniser;
+	std::shared_ptr<GraphSourceSynchroniser> graphSource;
+#endif
+
 	WeakReference<Holder> parentHolder;
 
 	ValueTree data;

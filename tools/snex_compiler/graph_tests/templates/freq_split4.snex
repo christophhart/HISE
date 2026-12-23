@@ -22,7 +22,7 @@ template FrequencySplit4<A, B, C, D>
         (AP[@lr4_1] -> AP[@lr4_2] -> HP[@lr4_3] -> D)[@band4];
 };
 
-network freq_split4
+export
 {
     Graph:FrequencySplit4<math.mul[@dummy1], math.mul[@dummy2], math.mul[@dummy3], math.mul[@dummy4]>;
 };

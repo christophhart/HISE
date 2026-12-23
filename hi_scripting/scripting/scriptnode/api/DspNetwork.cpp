@@ -36,6 +36,74 @@ using namespace juce;
 using namespace hise;
 
 
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+// The network can be retired on the scripting thread while a delayed GUI edit is pending.
+struct DspNetwork::GraphSourceSynchroniser : public ValueTree::Listener,
+                                          public std::enable_shared_from_this<GraphSourceSynchroniser>
+{
+	GraphSourceSynchroniser(ValueTree network, ExternalScriptFile::Ptr file_, const String& code,
+	                        dsl::Compiler::SourceMap bindings) :
+		root(network), file(file_), map(std::move(bindings))
+	{
+		map.initialise(code);
+		root.addListener(this);
+	}
+
+	~GraphSourceSynchroniser() override { root.removeListener(this); }
+
+	bool isEditorChange() const
+	{
+		// Never schedule work from DSP or script callbacks.
+		auto* mm = MessageManager::getInstanceWithoutCreating();
+		return active && mm && mm->isThisTheMessageThread();
+	}
+
+	void valueTreePropertyChanged(ValueTree& tree, const Identifier& property) override
+	{
+		if (isEditorChange() && map.record(tree, property)) changed();
+	}
+
+	void valueTreeChildAdded(ValueTree& parent, ValueTree&) override { checkOrder(parent); }
+	void valueTreeChildRemoved(ValueTree& parent, ValueTree&, int) override { checkOrder(parent); }
+	void valueTreeChildOrderChanged(ValueTree& parent, int, int) override { checkOrder(parent); }
+
+	void checkOrder(const ValueTree& parent)
+	{
+		if (isEditorChange() && parent.hasType(PropertyIds::Nodes) && map.recordOrder(parent)) changed();
+	}
+
+	void changed()
+	{
+		lastChange = Time::getMillisecondCounter();
+		if (!pending) schedule(300);
+	}
+
+	void schedule(int delay)
+	{
+		pending = true;
+		Timer::callAfterDelay(delay, [weak = weak_from_this()]
+		{
+			if (auto self = weak.lock())
+			{
+				if (!self->active) return;
+				const auto elapsed = Time::getMillisecondCounter() - self->lastChange;
+				if (elapsed < 300) return self->schedule(300 - (int)elapsed);
+				self->pending = false;
+				if (auto r = self->map.apply(self->file->getFileDocument()); r.failed())
+					DBG(r.getErrorMessage());
+			}
+		});
+	}
+
+	ValueTree root;
+	ExternalScriptFile::Ptr file;
+	dsl::Compiler::SourceMap map;
+	std::atomic<bool> active { true };
+	uint32 lastChange = 0;
+	bool pending = false;
+};
+#endif
+
 struct DspNetwork::Wrapper
 {
 	API_VOID_METHOD_WRAPPER_1(DspNetwork, processBlock);
@@ -243,6 +311,10 @@ DspNetwork::DspNetwork(hise::ProcessorWithScriptingContent* p, ValueTree data_, 
 
 DspNetwork::~DspNetwork()
 {
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (graphSource) graphSource->active = false;
+	graphSource.reset();
+#endif
 	dynamicParameterProperties.shutdown();
 
 	stopTimer();
@@ -1579,6 +1651,10 @@ void DspNetwork::Holder::clearAllNetworks()
 	{
 		SimpleReadWriteLock::ScopedWriteLock l(getNetworkLock());
 		std::swap(networks, oldNetworks);
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+		for (auto* network : oldNetworks)
+			if (network->graphSource) network->graphSource->active = false;
+#endif
 		networks.clear();
 		activeNetwork = nullptr;
 	}
@@ -1733,6 +1809,119 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 			return n;
 		}
 	}
+
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+
+	auto jp = dynamic_cast<JavascriptProcessor*>(this);
+
+	auto mc = asScriptProcessor->getMainController_();
+
+	for (auto f : BackendDllManager::getNetworkSnexFiles(mc))
+	{
+		if (f.getFileNameWithoutExtension() == id)
+		{
+			auto factory = jp->getSnexFactoryReference();
+
+			SnexCallableObjectBase::CreateData cd;
+			cd.owner = jp;
+			auto instanceId = snex::Types::Helpers::getValidCppVariableName(id);
+			UriLocation baseLocation;
+			baseLocation.uri = f.getFullPathName();
+
+			auto networkFolder = BackendDllManager::getSubFolder(mc, BackendDllManager::FolderSubType::Networks);
+
+			cd.rootDirectory = networkFolder;
+
+			baseLocation.processorId = jp->getUriProcessorId();
+			baseLocation = baseLocation.withSubId(instanceId);
+
+			cd.url = { instanceId, baseLocation };
+			
+
+
+			// @H2?? I have the session, I have registered it as external file so 
+			// I can edit it. I now need:
+			// 1. the text block describing the graph
+			// 2. compile it and convert it to a ValueTree
+			// 3. load that valuetree as DspNetwork
+
+			// The factory reuses the editor session and restores its watcher after shadow parsing.
+			auto object = factory->create(cd);
+			auto* session = dynamic_cast<snex::SnexSession*>(object.get());
+			if (session == nullptr) return nullptr;
+
+			auto ef = mc->getExternalScriptFile(f, true);
+			session->errorProvider.clearUriErrors(UriError::Compilation);
+			auto report = [&](UriError issue)
+			{
+				if (issue.uri.isEmpty()) issue.fillLocation(baseLocation);
+				issue.fillLocation(CodeDocument::Position(ef->getFileDocument(), jmax(0, issue.charIndex)));
+				session->errorProvider.logUriError(UriError::Compilation, issue);
+			};
+
+			auto code = ef->getFileDocument().getAllContent();
+
+			snex::jit::GlobalScope scope;
+			snex::jit::Preprocessor pp(code);
+
+			
+			pp.setCurrentFileName(f.getFullPathName());
+			pp.addDefinitionsFromScope(scope.getPreprocessorDefinitions());
+			pp.setIncludableLibraryNamespaces(snex::Types::SnexObjectDatabase::getAvailableLibraryList());
+
+			pp.process();
+
+			for (const auto& block : pp.blocksFound)
+			{
+				if (block.parameters)
+					continue;
+
+				auto graphId = block.name.isEmpty() ? f.getFileNameWithoutExtension() : block.name;
+
+				if (graphId == id)
+				{
+					using C = scriptnode::dsl::Compiler;
+					C::Input input;
+					input.graphId = graphId;
+					input.source = block.source;
+					input.origin = cd.url.second;
+					input.originalIndices = block.originalIndices;
+
+					input.networkOnly = true;
+
+					scriptnode::metadata::Catalogue cat;
+					if (auto r = scriptnode::metadata::Catalogue::createBuiltin(cat); r.failed())
+					{
+						report(UriError::fail(r.getErrorMessage()));
+						return nullptr;
+					}
+
+					auto output = C::compile(input, cat);
+					for (const auto& error : output.errors) report(error);
+					if (!output.errors.isEmpty()) return nullptr;
+
+					this->clearAllNetworks();
+
+					auto newNetwork = new DspNetwork(asScriptProcessor, output.network, isPolyphonic());
+
+					if (vk != nullptr)
+						newNetwork->setVoiceKiller(vk);
+
+					newNetwork->graphSource = std::make_shared<GraphSourceSynchroniser>(
+						newNetwork->getValueTree(), ef, code, std::move(output.sourceMap));
+					networks.add(newNetwork);
+
+					setActiveNetwork(newNetwork);
+
+					return newNetwork;
+				}
+			}
+
+			return nullptr;
+		}
+	}
+
+#endif
 
 	ValueTree v(scriptnode::PropertyIds::Network);
 	v.setProperty(scriptnode::PropertyIds::ID, id, nullptr);

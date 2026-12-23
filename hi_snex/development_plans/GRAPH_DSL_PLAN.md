@@ -1,8 +1,8 @@
 # Declarative scriptnode graph DSL
 
-Milestones B and X of the [SNEX roadmap](../../hi_snex/development_plans/SNEX_META_PLAN.md).
-Input: [structural metadata, phase 1a](../../hi_snex/development_plans/SCRIPTNODE_METADATA_PLAN.md).
-Deployment: [network to SNOB](../../hi_snex/development_plans/SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md).
+Milestones B and X of the [SNEX roadmap](SNEX_META_PLAN.md).
+Input: [structural metadata, phase 1a](SCRIPTNODE_METADATA_PLAN.md).
+Deployment: [network to SNOB](SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md).
 
 The DSL and the visual editor are complementary views of one scriptnode network. Switching views must
 preserve DSP, editable hierarchy, public interface and intentional authoring abstractions where available.
@@ -27,8 +27,9 @@ to byte-stable DSL. Neither a new runtime nor an additional deployment format is
   recipe checks. See [B4](#b4---reusable-network-components).
 - B5: original-source cursor context for hover and basic completions in unfinished graph blocks. The
   Zed extension has a separate C++-derived Tree-sitter grammar. Neither path invokes SNEX generation.
-- X: real XML file conversion, authoring provenance, canonical style and editor round trips. Downstream SNEX
-  generation and execution are separate D/E milestones. Do not require a SNEX binding merely to read XML.
+- X0/X1: experimental incremental write-back against the original DSL. X2: configuration-aware insertion.
+  Full XML file conversion is separate and deferred. Downstream SNEX generation and execution remain
+  D/E milestones. Do not require a SNEX binding merely to read XML.
 
 ## Pass boundaries
 
@@ -119,7 +120,9 @@ export
 Reserved words: `const`, `using`, `define`, `template`, `import`, `export`. No `graph`, `node`, `metadata`, `properties`,
 `parameters`, `connections`, `connection` or `external_data` declaration keywords. Capitalized collection
 keys are contextual properties. Use exact scriptnode names, including `NodeColour`, `IsVertical`, `Folded`,
-`ShowParameters`, `Name`, `CompileChannelAmount` and `AllowCompilation`. Keep real IDs case sensitive.
+`Locked`, `ShowParameters`, `Name`, `CompileChannelAmount` and `AllowCompilation`. Keep real IDs case sensitive.
+`Locked:true` hides a container's children behind its public interface. Anonymous arithmetic shorthand
+such as `{ += 0.2 }` defaults to `Folded:true` and `Name:"+0.2"`; explicit presentation takes precedence.
 
 ```text
 block       := declaration*                         // exactly one export
@@ -463,8 +466,8 @@ verify the inverse editor and interpreted/exported scaling. Structural round tri
 
 ## C4.5 - Clone authoring before C5
 
-Deferred until after [interactive graph development](../../hi_snex/development_plans/INTERACTIVE_GRAPH_PLAN.md).
-H0 and H1 are implemented. H2 will load interpreted networks.
+Deferred until after [interactive graph development](INTERACTIVE_GRAPH_PLAN.md).
+H0/H1 are implemented. H2/H4 and X0/X1 work experimentally. Next: X2 property placement.
 
 1. Declare logical `clone.serial<N>(T)`, `clone.parallel<N>(T)`, `clone.copy<N>(T)` mapping to
    container.clone with fixed SplitSignal. Map clone.spread/scale/harmonics/random/triangle/fixed/nyquist/
@@ -481,6 +484,12 @@ H0 and H1 are implemented. H2 will load interpreted networks.
 
 ## X - Bidirectional network conversion (follow-up, not a parser prerequisite)
 
+For a live source-backed network, use the [interactive X0-X2 plan](INTERACTIVE_GRAPH_PLAN.md).
+Existing values follow effective definitions. Moves follow invocation spans. Missing annotations should
+follow authored configuration by group, never changing another instance. Keep the source map transient.
+Do not use the canonical emitter to rewrite the user's file after a visual edit.
+
+The following is deferred offline conversion work, not the live editing architecture.
 The first in-memory round trip belongs to B. Later add `snex_compiler convert` between DSL and XML.
 Define root selection, preserve mixed files and reject unsupported states instead of silently dropping them.
 Test the maintainer's `script_fx` fixture: offline xfader and cable expression, wet reverb/mul and dry

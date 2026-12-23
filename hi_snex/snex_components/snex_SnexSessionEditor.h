@@ -81,6 +81,10 @@ private:
 	juce::CodeDocument& document;
 	mcl::TextDocument textDocument;
 	mcl::FullEditor editor;
+#if HISE_DSL_EXPERIMENTAL
+	struct DiffHighlighter;
+	std::unique_ptr<DiffHighlighter> diffHighlighter;
+#endif
 	snex::jit::SnexPathFactory factory;
 	hise::HiseShapeButton fileButton { "snex", nullptr, factory };
 	hise::HiseShapeButton interpreterButton { "debug", nullptr, factory };

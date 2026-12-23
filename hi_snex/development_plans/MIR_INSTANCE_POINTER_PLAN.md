@@ -4,7 +4,7 @@ Status: Proposed. No implementation yet.
 
 The [SNOB project node integration plan](SNOB_PROJECT_NODE_INTEGRATION_PLAN.md) is the main project
 roadmap. This plan covers its reusable MIR program and in-memory caching milestone. The compiler change
-applies to ordinary SNEX JIT compilation as well as format 8 SNOB consumption.
+applies to ordinary SNEX JIT compilation as well as format 9 SNOB consumption.
 
 ## Goal and acceptance criteria
 
@@ -12,7 +12,7 @@ Compile a SNEX program once, then construct multiple live DSP instances with the
 independent mutable state. A cache hit skips frontend compilation, MIR lowering, linking and code generation.
 A cache miss must still produce a fully functional, independently owned instance.
 
-- Keep the SNEX language, public function signatures, format 8, O3 optimizations, interpreter, native import
+- Keep the SNEX language, public function signatures, format 9, O3 optimizations, interpreter, native import
   conventions, `OpaqueNode` layout and project DLL ABI unchanged. No changes to the bundled MIR library.
 - Use one generated calling convention, including for non-shareable programs. Do not switch global storage,
   use thread-local instance selection or generate per-instance trampolines.
@@ -55,7 +55,7 @@ separate from argument numbering. Initially pass `_instance_` even to stateless 
 
 ## Phase 0 - Baseline and call-site inventory
 
-- [ ] Record current Debug suite results and retain representative pre-change format 8 artifacts and WAVs.
+- [ ] Record current Debug suite results and retain representative pre-change format 9 artifacts and WAVs.
       Request current maintainer Release timings. Do not use the historical StretchPlayer load time as a
       baseline for the recently optimized compiler.
 - [ ] Trace raw entry points, unchecked calls, generated function addresses passed to native code, external
@@ -78,7 +78,7 @@ separate from argument numbering. Initially pass `_instance_` even to stateless 
       calls in `snex_library/snex_CallbackCollection.cpp`. Prefer existing object-aware call helpers.
 - [ ] Keep raw MIR input separate: do not infer a hidden argument or shareability for arbitrary untyped MIR.
 
-Exit: Existing JIT and SNOB suites pass, including old format 8 artifacts, overloads, mixed scalar arguments,
+Exit: Existing JIT and SNOB suites pass, including pre-change format 9 artifacts, overloads, mixed scalar arguments,
 member calls and native imports. The public signature of `float process(float)` remains `float(float)`.
 
 ## Phase 2 - Move mutable globals into instance storage

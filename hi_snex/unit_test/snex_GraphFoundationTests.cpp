@@ -184,6 +184,255 @@ struct GraphFoundationTests : public FilterableUnitTest
 			       report->graphs.back().instantiated.joinIntoString(",") == "Filter");
 		}
 
+		if (shouldRunTest("Interpreted graph output"))
+		{
+			/** Setup: A builtin gain graph with a matched volume control.
+			 *  Scenario: Compile to an interpreted network, then compile an invalid graph.
+			 *  Expected: Only the valid graph returns a tree, without requesting SNEX generation.
+			 */
+			using Graph = scriptnode::dsl::Compiler;
+			scriptnode::metadata::Catalogue catalogue;
+			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+			Graph::Input input;
+			input.graphId = "MyEffect";
+			input.source = "export { Graph:core.gain[@gain]; Parameters:{ Volume <=> @gain.Gain; }; };";
+			input.networkOnly = true;
+			auto result = Graph::compile(input, catalogue);
+			expect(result.errors.isEmpty());
+			expect(result.network.hasType("Network") && result.network["ID"].toString() == input.graphId);
+			auto params = result.network.getChild(0).getChildWithName("Parameters");
+			expect(params.getChild(0)["ID"].toString() == "Volume");
+			input.source = "export chain[UnknownFlag:true]:(core.gain -> math.add);";
+			auto unsupported = Graph::analyse(input, catalogue);
+			expect(!unsupported.errors.isEmpty() && unsupported.errors[0].charIndex == input.source.indexOf("UnknownFlag")
+			       && unsupported.errors[0].errorMessage.contains("Unsupported property UnknownFlag on container.chain"));
+			input.source = "export chain[Locked:true]:({ += 0.2 } -> { *= 2 }[Name:\"Trim\", Folded:false]);";
+			expect(Graph::analyse(input, catalogue).errors.isEmpty());
+			auto locked = Graph::compile(input, catalogue);
+			expect(locked.errors.isEmpty());
+			auto chain = locked.network.getChild(0).getChildWithName("Nodes").getChild(0);
+			expect((bool)chain["Locked"]);
+			auto nodes = chain.getChildWithName("Nodes");
+			expect((bool)nodes.getChild(0)["Folded"] && nodes.getChild(0)["Name"].toString() == "+0.2");
+			expect(!(bool)nodes.getChild(1)["Folded"] && nodes.getChild(1)["Name"].toString() == "Trim");
+			input.source = "export MissingNode;";
+			auto invalid = Graph::compile(input, catalogue);
+			expect(!invalid.errors.isEmpty() && !invalid.network.isValid());
+			for (const auto& error : invalid.errors)
+				expect(error.sourceType == hise::UriError::SourceType::None);
+		}
+
+#if HISE_DSL_EXPERIMENTAL && !HISE_NO_GUI_TOOLS && HISE_INCLUDE_SNEX_PREPROCESSOR
+		if (shouldRunTest("Graph annotations and expressions"))
+		{
+			/** Setup: Two invocations of a prototype, one bare node and a formula in a chain.
+			 *  Scenario: Insert local overrides, change an expression and undo a missing property.
+			 *  Expected: One attribute list per call, no changes to the shared prototype or braces.
+			 */
+			using Graph = scriptnode::dsl::Compiler;
+			scriptnode::metadata::Catalogue catalogue;
+			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+			Graph::Input input;
+			input.graphId = "WriteBack";
+			input.networkOnly = true;
+			input.source = "using X = math.mul;\nexport X -> X[@b] -> core.gain -> { Math.abs(input) };";
+			auto result = Graph::compile(input, catalogue);
+			expect(result.errors.isEmpty());
+			if (!result.network.isValid()) return;
+			auto& map = result.sourceMap;
+			map.initialise(input.source);
+			CodeDocument doc;
+			doc.replaceAllContent(input.source);
+			auto nodes = result.network.getChild(0).getChildWithName("Nodes");
+			auto change = [&](ValueTree tree, Identifier key, var value)
+			{
+				tree.setProperty(key, value, nullptr);
+				expect(map.record(tree, key), "Missing annotation for " + key.toString());
+			};
+			auto a = nodes.getChild(0);
+			auto b = nodes.getChild(1);
+			auto gain = nodes.getChild(2).getChildWithName("Parameters").getChildWithProperty("ID", "Gain");
+			auto formula = nodes.getChild(3).getChildWithName("Properties").getChildWithProperty("ID", "Code");
+			change(a, "Folded", true);
+			change(a, "NodeColour", (int64)0xff112233);
+			change(b.getChildWithName("Parameters").getChildWithProperty("ID", "Value"), "Value", 0.125);
+			change(gain, "Value", -12.5);
+			change(formula, "Value", "Math.sin(input / 2)");
+			expect(map.apply(doc).wasOk());
+			const String expected = "using X = math.mul;\nexport X[Folded:true, NodeColour:0xFF112233] -> "
+			                        "X[@b, Value:0.125] -> core.gain[Gain:-12.5] -> { Math.sin(input / 2) };";
+			expectEquals(doc.getAllContent(), expected);
+			input.source = doc.getAllContent();
+			expect(Graph::compile(input, catalogue).errors.isEmpty());
+			a.removeProperty("Folded", nullptr);
+			expect(map.record(a, "Folded"));
+			expect(map.apply(doc).wasOk());
+			const auto originalOrder = expected.replace("Folded:true, ", "");
+			expectEquals(doc.getAllContent(), originalOrder);
+			nodes.moveChild(3, 0, nullptr);
+			expect(map.recordOrder(nodes));
+			expect(map.apply(doc).wasOk());
+			input.source = doc.getAllContent();
+			expectEquals(input.source, String("using X = math.mul;\nexport ({ Math.sin(input / 2) }) -> "
+			                                  "X[NodeColour:0xFF112233] -> X[@b, Value:0.125] -> core.gain[Gain:-12.5];"));
+			expect(Graph::compile(input, catalogue).errors.isEmpty());
+			auto moved = nodes.getChild(0);
+			nodes.removeChild(moved, nullptr);
+			expect(!map.recordOrder(nodes));
+			nodes.addChild(moved, -1, nullptr);
+			expect(map.recordOrder(nodes));
+			expect(map.apply(doc).wasOk());
+			expectEquals(doc.getAllContent(), originalOrder);
+		}
+
+		if (shouldRunTest("Nested graph source moves"))
+		{
+			/** Setup: A nested serial chain, a template call and an independent cable expression.
+			 *  Scenario: Move both chains while editing a scalar; separately update the control formula.
+			 *  Expected: Invocation spelling, arrow layout, updated values and cable braces survive.
+			 */
+			using Graph = scriptnode::dsl::Compiler;
+			scriptnode::metadata::Catalogue catalogue;
+			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+			Graph::Input input;
+			input.graphId = "Nested";
+			input.networkOnly = true;
+			const String preamble = "template Wrap<T> = T;\nexport { Graph:\n    ";
+			input.source = preamble + "chain[@c]:(core.gain[Gain:-6] -> math.add) ->\n    Wrap<math.mul>; };";
+			auto result = Graph::compile(input, catalogue);
+			expect(result.errors.isEmpty());
+			if (!result.network.isValid()) return;
+			CodeDocument doc;
+			doc.replaceAllContent(input.source);
+			auto& map = result.sourceMap;
+			map.initialise(input.source);
+			auto outer = result.network.getChild(0).getChildWithName("Nodes");
+			auto inner = outer.getChild(0).getChildWithName("Nodes");
+			auto gain = inner.getChild(0).getChildWithName("Parameters").getChildWithProperty("ID", "Gain");
+			outer.moveChild(0, 1, nullptr);
+			inner.moveChild(0, 1, nullptr);
+			expect(map.recordOrder(outer) && map.recordOrder(inner));
+			expect(map.apply(doc).wasOk());
+			gain.setProperty("Value", -12.25, nullptr);
+			expect(map.record(gain, "Value") && map.apply(doc).wasOk());
+			expectEquals(doc.getAllContent(), preamble + "Wrap<math.mul> ->\n    chain[@c]:(math.add -> core.gain[Gain:-12.25]); };");
+			input.source = doc.getAllContent();
+			expect(Graph::compile(input, catalogue).errors.isEmpty());
+
+			input.source = "export { Graph:math.mul[@m] -> core.gain; Parameters:{ X => { Math.abs(input) } => @m; }; };";
+			auto cable = Graph::compile(input, catalogue);
+			expect(cable.errors.isEmpty());
+			doc.replaceAllContent(input.source);
+			cable.sourceMap.initialise(input.source);
+			auto children = cable.network.getChild(0).getChildWithName("Nodes");
+			auto group = children.getChild(0);
+			auto expression = group.getChildWithName("Nodes").getChild(0);
+			auto code = expression.getChildWithName("Properties").getChildWithProperty("ID", "Code");
+			expect(code.isValid());
+			if (!code.isValid()) return;
+			code.setProperty("Value", "input * input", nullptr);
+			expect(cable.sourceMap.record(code, "Value") && cable.sourceMap.apply(doc).wasOk());
+			const auto updated = input.source.replace("Math.abs(input)", "input * input");
+			expectEquals(doc.getAllContent(), updated);
+			children.moveChild(2, 1, nullptr);
+			expect(cable.sourceMap.recordOrder(children) && cable.sourceMap.apply(doc).wasOk());
+			expectEquals(doc.getAllContent(), updated.replace("math.mul[@m] -> core.gain", "core.gain -> math.mul[@m]"));
+			children.moveChild(0, 1, nullptr);
+			expect(!cable.sourceMap.recordOrder(children));
+			code.setProperty("Value", "input; }", nullptr);
+			expect(!cable.sourceMap.record(code, "Value"));
+		}
+
+		if (shouldRunTest("Live graph source edits"))
+		{
+			/** Setup: A macro, two shared nodes and directly editable literals in an external document.
+			 *  Scenario: Edit the tree and the document independently, undo, then conflict on a line.
+			 *  Expected: Only unique literals change, original formatting returns on undo, and conflicts are safe.
+			 */
+			using Graph = scriptnode::dsl::Compiler;
+			const String code = "// source\n#graph\n#define FACTOR 4\nusing Quiet = core.gain[Gain:-20];\n"
+				"export {\n    Graph:Quiet -> Quiet -> math.mul[Value:FACTOR] ->\n"
+				"        core.gain[@g, Gain:-6.00 /* dB */, Folded:false, NodeColour:0xFF112233] ->\n"
+				"        math.mul[Value:0.5];\n};\n#endgraph\n";
+			Preprocessor pp(code);
+			pp.process();
+			expect(pp.blocksFound.size() == 1);
+			if (pp.blocksFound.empty()) return;
+			Graph::Input input;
+			input.source = pp.blocksFound.front().source;
+			input.originalIndices = pp.blocksFound.front().originalIndices;
+			input.graphId = "Live";
+			input.networkOnly = true;
+			scriptnode::metadata::Catalogue catalogue;
+			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+			auto result = Graph::compile(input, catalogue);
+			for (const auto& issue : result.errors) expect(false, issue.errorMessage);
+			if (!result.network.isValid()) return;
+			auto& map = result.sourceMap;
+			map.initialise(code);
+			expectEquals((int)map.bindings.size(), 4);
+			for (const auto& b : map.bindings)
+				expect(!b.definitionStack.empty() && b.definitionStack.back().second.charIndex == b.range.getStart());
+
+			CodeDocument document;
+			document.replaceAllContent(code);
+			auto nodes = result.network.getChild(0).getChildWithName("Nodes");
+			auto gain = nodes.getChildWithProperty("ID", "g");
+			auto param = gain.getChildWithName("Parameters").getChildWithProperty("ID", "Gain");
+			const auto initialColour = gain["NodeColour"];
+			auto change = [&](ValueTree tree, Identifier key, var value)
+			{
+				tree.setProperty(key, value, nullptr);
+				expect(map.record(tree, key), "Missing binding for " + key.toString());
+			};
+			change(param, "Value", -12.5);
+			change(gain, "Folded", true);
+			change(gain, "NodeColour", (int64)0xff050505);
+			auto first = code.replace("-6.00", "-12.5").replace("false", "true").replace("FF112233", "FF050505");
+			expect(map.apply(document).wasOk());
+			expectEquals(document.getAllContent(), first);
+			LineDiff::HashedDiff highlights(StringArray::fromLines(code), StringArray::fromLines(document.getAllContent()));
+			auto lines = LineDiff::Change::createChangeMap(highlights.createHunks());
+			expect(lines.size() == 1 && lines[7] == LineDiff::ChangeType::Modified);
+			document.undo();
+			expectEquals(document.getAllContent(), code);
+			document.redo();
+			document.insertText(0, "// manual\n");
+			change(param, "Value", -3.25);
+			expect(map.apply(document).wasOk());
+			expectEquals(document.getAllContent(), "// manual\n" + first.replace("-12.5", "-3.25"));
+			change(param, "Value", -6.0);
+			change(gain, "Folded", false);
+			change(gain, "NodeColour", initialColour);
+			expect(map.apply(document).wasOk());
+			expectEquals(document.getAllContent(), "// manual\n" + code);
+			const auto manual = code.replace("-6.00", "-1.0");
+			document.replaceAllContent(manual);
+			change(param, "Value", -9.0);
+			expect(map.apply(document).failed());
+			expectEquals(document.getAllContent(), manual);
+
+			// A failed merge must not advance the baseline. Reverting the conflict allows a retry.
+			document.replaceAllContent(code);
+			expect(map.apply(document).wasOk());
+			expect(document.getAllContent().contains("Gain:-9"));
+			input.source = "export {\r\n Graph:core.gain[Gain[Value:-4, DefaultValue:-6]];\r\n};\r\n";
+			input.originalIndices.clear();
+			auto fields = Graph::compile(input, catalogue);
+			expect(fields.errors.isEmpty());
+			auto& nested = fields.sourceMap;
+			nested.initialise(input.source);
+			expectEquals((int)nested.bindings.size(), 2);
+			if (nested.bindings.size() != 2) return;
+			auto target = nested.bindings.front().target;
+			target.setProperty("Value", -3.5, nullptr);
+			expect(nested.record(target, "Value"));
+			document.replaceAllContent("// note\r\n" + input.source);
+			expect(nested.apply(document).wasOk());
+			expectEquals(document.getAllContent(), "// note\r\n" + input.source.replace("Value:-4", "Value:-3.5"));
+		}
+#endif
+
 		if (shouldRunTest("Cable findings"))
 		{
 			/** Setup: A catalogue with an additional MIDI-only, non-compilable node.
@@ -230,6 +479,8 @@ struct GraphFoundationTests : public FilterableUnitTest
 			                      "export { Graph:Bad[@a] -> Bad[@b]; };");
 			expect(groups.findings.size() == 2 && groups.findings[0].argument == "Freq2Ms"
 			       && groups.warnings.size() == 2 && groups.warnings[0].callstack.size() == 1);
+			for (const auto& warning : groups.warnings)
+				expect(warning.sourceType == hise::UriError::SourceType::None);
 			auto nested = analyse("template Ratio<T> = control.pma => T.FreqRatio; template Outer<X> = Ratio<X>;"
 			                      "export { Graph:Outer<@player> -> core.file_player[@player]; };");
 			expect(nested.errors.isEmpty());

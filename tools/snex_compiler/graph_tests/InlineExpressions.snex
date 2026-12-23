@@ -6,8 +6,9 @@ const expr Sat<G> { Math.tanh(input * G) };
 const range MIDI { 0 .. 127, Interval:1 };
 using Louder = Amplify;
 using Saturate = Sat;
-network InlineExpressions
+export
 {
+    Locked:true;
     Graph:math.add -> Louder -> Offset<0.25> -> { -= 0.125 } -> { /= 2 } -> Saturate<NUM> ->
           math.mul[@a] -> math.mul[@b] -> math.mul[@c] -> math.mul[@d];
     Parameters:

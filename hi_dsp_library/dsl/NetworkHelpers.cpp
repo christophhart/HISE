@@ -128,10 +128,21 @@ struct NetworkHelpers
 		return false;
 	}
 
+	enum class PropertyTarget { Consumed, Nested, Attribute, Unsupported };
+
+	static PropertyTarget propertyTarget(const String& path, const metadata::Node* record, const String& key)
+	{
+		if ((key == "Dynamic" && record && record->oversampling.enabled()) ||
+		    (key == "Channels" && path == "wrap.frame") || (key == "BlockSize" && path == "wrap.fix_block") ||
+		    (record && record->findParameter(key))) return PropertyTarget::Consumed;
+		if ((record && record->findProperty(key)) || isNodeProperty(path, key)) return PropertyTarget::Nested;
+		return isPresentation(key) ? PropertyTarget::Attribute : PropertyTarget::Unsupported;
+	}
+
 	static bool isPresentation(const String& key)
 	{
 		return key == "Name" || key == "Comment" || key == "NodeColour" || key == "ShowParameters"
-		    || key == "Folded" || key == "Bypassed" || key == "IsVertical";
+		    || key == "Folded" || key == "Locked" || key == "Bypassed" || key == "IsVertical";
 	}
 };
 

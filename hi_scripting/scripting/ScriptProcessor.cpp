@@ -1158,6 +1158,10 @@ UriError JavascriptProcessor::compileInternal()
 	auto mc = dynamic_cast<Processor*>(this)->getMainController();
 	LockHelpers::freeToGo(mc);
 
+#if HISE_DSL_EXPERIMENTAL
+	clearAllNetworks();
+#endif
+
 	errorProvider.currentBlinkEvents.clear();
 	errorProvider.currentBreakpoint = {};
 	errorProvider.clearUriErrors(UriError::SourceType::All, sendNotificationAsync);
