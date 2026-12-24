@@ -1,8 +1,41 @@
 # Scriptnode network to SNOB
 
-Status: planned. Start after the portable MIR artifact retirement described in
-[SNOB project node integration](SNOB_PROJECT_NODE_INTEGRATION_PLAN.md). This is a separate project.
-Do not wait for full scriptnode library coverage before starting the converter.
+Status: D0 is the next [roadmap](SNEX_META_PLAN.md) feature sprint. The portable MIR transport retirement
+in [SNOB project node integration](SNOB_PROJECT_NODE_INTEGRATION_PLAN.md#retirement---portable-mir-transport)
+is implemented; keep outstanding maintainer configuration and cross-platform checks visible. Do not wait for
+full library coverage, editor polish, J or C5 before starting the converter.
+
+## D/E sprint rules
+
+- Optimize for the shortest working path through D0 and E. Use one representative end-to-end fixture and
+  focused checks for the behaviour being added. Defer speculative edge cases, exhaustive test matrices and
+  broad abstractions. Keep the existing acceptance checks; do not silently accept known incorrect DSP.
+- Guard exceptionally hacky temporary constructs with `HISE_DSL_EXPERIMENTAL` so the R review can find
+  every one. Add a short comment stating the limitation and what should replace it. Preserve a safe
+  disabled path and all real feature and target guards. Do not blanket-guard ordinary implementation work.
+- Existing defects are not prototype shortcuts. Reproduce the issue, fix the root cause in the owning
+  subsystem and add a focused regression test now, including for the SNEX compiler issues below. Keep
+  general fixes and their tests independent of the experimental guard. Do not defer correctness, realtime
+  safety, ownership or ABI obligations to R.
+
+## D0 - Whole-network execution proof
+
+Prove one network can run as one standalone JIT-compiled SNOB. Recompiling individual imported nodes with
+separate instance IDs remains useful for debugging, but does not prove composition or deployment.
+
+1. Pick a small serial reference graph, ideally gain -> tanh -> gain with independent Drive and Volume
+   controls. Verify support first; substitute supported equivalents if needed. Record the network ValueTree
+   and reference output. Use the same input, channel layout, initial state and automation for every path.
+2. Recheck the known gaps below on a handwritten wrapped SNEX equivalent. Address only the D blockers
+   needed to demonstrate real parameter bindings and execution. Do not ship dummy parameter libraries.
+3. Compile and reload a single source-based SNOB without the original source files, XML, project DLL or a
+   live DspNetwork. Compare mono/stereo samples, defaults, control independence, automation timing across
+   blocks and reset behaviour. Record failures and numerical tolerances; compilation alone is not success.
+4. Carry that same fixture into E through ValueTreeBuilder. Repeat the checks on generated output. Report
+   handwritten and generated results separately: the former proves execution, not the exporter.
+
+Use the proof to prioritize remaining D/E work and reassess the editor UX. No clone coverage, new artifact
+format, production UI or full catalogue required. Keep the existing DLL export path intact.
 
 ## Goal
 

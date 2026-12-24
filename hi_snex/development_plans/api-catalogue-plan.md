@@ -18,6 +18,19 @@ Follow the [SNEX API documentation guide](../../guidelines/style/snex-api-docume
 for class descriptions, member and method help, and example selection. Review each root class
 for usage context during migration, even if its current description passes coverage checks.
 
+## J-C authoring migration
+
+Follow the [Javadoc plan](JAVADOC_PLAN.md) after J-A. Keep fluent declarations as the public interface.
+Migrate reviewed prose to marked `@class`, `@method`, `@field` and `@namespace` comments beside the actual
+implementation or registration. Attach generated help by public identity during finalization, preferring
+exact overloads to shared method help. Explicit fluent fields override extracted help. Keep programmatic
+vector metadata, nested warning examples and `snex_docs_NodeLibrary.cpp`'s scriptnode projection intact.
+
+Snapshot `--export-api` and completion/hover before migration. Compare a generic class, overloads and `heap`
+before widening coverage. Preserve existing OpenAPI operation IDs, signatures, template defaults, examples,
+ordered admonitions, availability and docs-off behaviour. Hizywizard JSON contains prose only; keep the
+existing enriched OpenAPI exporter. User-defined SNEX docs follow in J-B. HiseScript is out of scope.
+
 ## Design decisions
 
 - Use `ValidatedJSON::MetadataItem` for documentation. Keep `FunctionData` and

@@ -1,9 +1,33 @@
-# Session handoff - H5.3 graph completion
+# Session handoff - D0 whole-network execution proof
 
 Read `CLAUDE.md` and `INTERACTIVE_GRAPH_PLAN.md` first. This supersedes the older B6.3 handoff in
 `tmp_graph_check/`. X2, H3 through H3.2, the root debug toggle and inactive graph highlighting were live-verified.
-D2-D4 were live-verified. Next: check H5.3 graph completion in the embedded Script FX editor.
-Keep changes small, experimental and independently verified. Ask one semantic question at a time if a new decision matters.
+D2-D4 were live-verified. H5.3 graph completion received live review. Keep changes small and independently verified.
+
+## Next: D0, then D/E
+
+Read the [D/E sprint rules](SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md#de-sprint-rules), D0 proof and known gaps,
+plus the [roadmap](SNEX_META_PLAN.md). Keep new feature tests lean. Mark exceptional temporary hacks with
+`HISE_DSL_EXPERIMENTAL` for R. Fix existing defects properly with focused regression tests immediately.
+Start by checking the smallest handwritten network with real parameter bindings against a reference network.
+Prove one standalone SNOB, then reuse the fixture for generated output. Per-instance recompilation is not the
+final deployment path. Reassess H5 and the editor UX once whole-network execution works.
+
+## After D/E: R - prototype review
+
+Follow the [review gate](SNEX_META_PLAN.md#r---prototype-review-and-experimental-guard-retirement) before
+production hardening. Review guarded and unguarded prototype changes against the working exporter. Target
+retirement of `HISE_DSL_EXPERIMENTAL` then, not during D0. Keep genuine target and feature guards.
+
+## Parked: J-A, then J-C, then J-B
+
+The [Javadoc plan](JAVADOC_PLAN.md) preserves the completed interview. Resume only for production hardening
+before C5. Do not start Hizywizard, HiseScript changes or bulk migration in the feature sprint.
+
+Keep the existing plain graph descriptions and const examples working. `dsl_Parser.cpp` captures comments,
+`dsl_Model.cpp` exposes them and `snex_GraphCompletion.cpp` supplies shared candidates. Structured public
+parameter help, recursive direct-match inheritance and user SNEX docs are J-B, not current behaviour.
+Remaining H5 parity, navigation and reference work does not block D0.
 
 ## Moving machines
 
@@ -25,7 +49,9 @@ Keep changes small, experimental and independently verified. Ask one semantic qu
 - Graph matching moved from tools/snex_compiler/Source/snex_LspGraph.cpp to
   hi_snex/snex_components/snex_GraphCompletion.cpp. Both frontends reuse the graph cursor and matches.
   The GUI obtains its report from SnexSessionEditor, not a second compilation or timer.
-- macOS Debug: 971 playground cases and 48 LSP tests passed. Zed Release unchanged. To avoid
+- Also try `@fu` for `define @funky`, `.myCl` for a property class, a scoped template argument and `const `.
+  Bare placements are rejected. Verify leading `//` help on a `using` alias and no `.true` after a lone dot.
+- Pre-J macOS Debug: 973 playground cases and 50 LSP tests passed. Zed Release unchanged. To avoid
   auto-deployment, from tools/snex_compiler use the build script's Debug command directly:
   `python3 -B -c 'import buildandtest as b; raise SystemExit(b.run(b.debug_build()[0], False))'`.
 

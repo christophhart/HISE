@@ -4,7 +4,10 @@ Status: M0, A, M1, B through B6.6 and C1-C4 implemented. All 15 builtin recipes 
 B6.6: reference members, callstacks, shared semantic model and LSP inspection/navigation. Zed grammar
 sources and captures verified locally; pin the new committed grammar revision before reinstalling.
 H0/H1 implemented. H2/H4 builtin graph loading and F5, plus X0/X1 live write-back, work experimentally.
-Next: [X2 configuration-aware insertion](INTERACTIVE_GRAPH_PLAN.md) before H3 and C4.5.
+X2, H3-H3.2 and D2-D4 live-verified. H5.3 graph completion reviewed; structured help belongs to J.
+Next: [D0 - whole-network execution proof](SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md#d0---whole-network-execution-proof).
+Prioritize D/E as a feature sprint. R reviews the prototype before production hardening. Park J until
+R is complete, before C5. C4.5 remains deferred.
 B6.5 editor and runtime/export parity still need maintainer verification.
 Executable graph generation remains D/E. Track cross-project handovers here and
 implementation tasks in the linked plans. Paths are relative to this document.
@@ -29,18 +32,21 @@ B. Graph DSL prototype
    +--> X. Editable Graph DSL <-> scriptnode XML (independent follow-up)
    |
    v
-C. Metadata consolidation
+C1-C4. Pilot metadata
    |
    v
-D. SNEX language and library hardening
-   |
-   +--> Execute DSL-generated graphs
+D0. Whole-network execution proof
    |
    v
-E. Scriptnode XML to SNOB
+D/E. SNEX hardening and first XML to SNOB exporter
+   |
+   +--> F. Evaluate DSL as generator target
    |
    v
-F. Evaluate DSL as generator target
+R. Prototype review and experimental guard retirement
+   |
+   v
+Production hardening: J-A -> J-C -> J-B -> C5 (also respect C4.5 prerequisites)
 ```
 
 ## Milestones and handovers
@@ -71,9 +77,13 @@ F. Evaluate DSL as generator target
   cursor context, metadata-driven completion and optional Markdown hover. First reviewed records:
   `control.xfader` and `fx.reverb`. Editor installation requires publishing the grammar revision.
 - [ ] **H and incremental X - Interactive authoring.** [Interactive plan](INTERACTIVE_GRAPH_PLAN.md).
-  Keep source authoritative; use transient bindings to patch literals, annotations, expressions and
-  serial sibling order. Next resolve missing properties at the right abstraction level. Embedded
-  SNOB execution and production hardening remain separate from this UX experiment.
+  Reassess editor UX after whole-network JIT execution. Per-instance recompilation is a debugging aid,
+  not deployment of a compiled network. Keep source authoritative; use transient bindings to patch literals, annotations, expressions and
+  serial sibling order. X2 chooses authored configuration sites. Production hardening remains separate.
+- [ ] **J - Shared documentation (parked).** [Javadoc plan and acceptance gates](JAVADOC_PLAN.md).
+  J-A: JSON-first parser, UriError diagnostics, ValidatedJSON and ValueTree projection. J-C: Hizywizard,
+  Zstd resources, automatic binding and builtin migration. J-B: live graph and SNEX documentation for H5.
+  Preserve structural registrations and OpenAPI parity. Do not change HiseScript during J.
 - [ ] **X - Offline XML conversion (deprioritized).** [Graph DSL plan, X](GRAPH_DSL_PLAN.md#x---bidirectional-network-conversion-follow-up-not-a-parser-prerequisite).
   Extend NetworkReader -> Simplifier -> Emitter to real XML. Preserve hierarchy, identities, wiring,
   comments and presentation. Optional `<DSL>` provenance covers prototypes, classes, selector groups,
@@ -87,9 +97,12 @@ F. Evaluate DSL as generator target
   B6.1-B6.4 complete: typed constants, reusable ranges, context-dependent transformations and matching
   chains (range, default and unit). B6.5 complete: catalogue v3, inverse ranges, typed conversions and
   diagnostic-only suggestions in CLI and LSP. B6.6 implemented. H takes priority before C4.5 clones.
-  C5: consolidate the other records and migrate reviewed website help.
+  C5: after J and the existing graph prerequisites, consolidate remaining structural records and migrate
+  reviewed website help once into source comments. J-C pilots are not the bulk C5 migration.
   Prove C1 before bulk coverage. Catalogue expansion can continue alongside D. The existing C++ exporter
   remains a reference, not a migration target or release gate.
+- [ ] **D0 - Whole-network execution proof (next).** Use one small graph and one standalone SNOB.
+  Start with a handwritten equivalent, then generate it from the network. Do not gate on H5 polish, J or C5.
 - [ ] **D - SNEX language and library hardening.** [Network plan, phases 1-3](SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md).
   Respect the [portable MIR artifact retirement prerequisite](SNOB_PROJECT_NODE_INTEGRATION_PLAN.md).
   Start [offline interpreter probes](SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md#d---offline-interpreter-probes)
@@ -103,6 +116,33 @@ F. Evaluate DSL as generator target
 - [ ] **F - Evaluate DSL as generator target.** Compare generated readability, diagnostics, semantic parity
   and maintenance cost against E's direct template output. Record an explicit adopt or retain decision.
   Retaining raw templates and keeping the DSL exclusively for authors is a successful outcome.
+
+## R - Prototype review and experimental guard retirement
+
+- [ ] **Entry:** D/E has demonstrated generated whole-network execution and standalone reload. Review the
+  actual authoring, debugging and deployment workflows with the maintainer before starting J, bulk C5 or
+  production editor hardening. Do not assume the temporary per-instance execution path is still necessary
+  or that whole-network JIT replaces all of its debugging capabilities.
+- [ ] **Inventory:** review the entire prototype, not only guarded code. Trace DSL parsing, normalization,
+  metadata, XML and source edits, imports, sessions, interpreter/MIR debugging, graph UI, shared MCL/LSP
+  tooling, code generation, SNOB loading and tests. Include changes in shared infrastructure, build settings,
+  obsolete fallback branches and test-only workarounds. Use the milestone plans and fixtures as a checklist.
+- [ ] **Review before cleanup:** record findings by severity with path, evidence, user-visible behaviour,
+  risks, disposition (keep, simplify, replace or delete) and verification for each subsystem. Check ownership
+  across F5, teardown and queued callbacks, realtime safety, debugger isolation, source/undo correctness,
+  semantic duplication, diagnostic recovery, target dependencies, ABI and DSP parity. Agree on removals with
+  the maintainer before editing. Distinguish useful behaviour from the workaround that first enabled it.
+- [ ] **Retire `HISE_DSL_EXPERIMENTAL`:** classify both sides of each conditional. Delete rejected experiments
+  and redundant alternatives; integrate retained behaviour behind only the real feature and target guards
+  (including `HISE_INCLUDE_GRAPH_PREPROCESSOR`, `USE_BACKEND` and GUI guards where appropriate). Do not
+  simply enable every branch or rename the switch. Remove its definition, overrides and obsolete test matrix
+  when the last use is resolved. Preserve tests of retained behaviour outside the experimental guard.
+- [ ] **Exit:** land small independently verified cleanup batches. Compare against pre-cleanup baselines for
+  D/E execution, graph round trips, editor/debug workflows, ordinary SNEX, LSP and non-DSL paths. Include
+  maintainer verification of backend, frontend and project DLL builds and feature-disabled configurations.
+  Record dispositions, test evidence and residual risks. Require no unexplained prototype paths or remaining
+  switch dependencies; if retirement is blocked, document the precise blocker and obtain explicit agreement
+  before carrying it into hardening. Update active plans and handoffs to reflect the retained architecture.
 
 ## End-to-end acceptance
 

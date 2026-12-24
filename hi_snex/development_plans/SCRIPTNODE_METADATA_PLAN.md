@@ -4,6 +4,18 @@ Status: A, B and C1-C4 complete. B6.1-B6.6 implemented. [Interactive graph devel
 [SNEX roadmap](SNEX_META_PLAN.md). The sequence below supersedes the original phase order; the numbered
 phases further down retain extraction, migration and verification details. Paths are repository-relative.
 
+## J handover before C5
+
+The [Javadoc plan](JAVADOC_PLAN.md) owns the new prose authoring path (J-A -> J-C -> J-B). J-C uses
+`fx.reverb`, `control.xfader` and `envelope.ahdsr` as parity pilots before bulk migration. Extract marked
+`/** @node factory.id ... */` comments beside the implementation or registration. Attach generated help
+by public factory path during finalization. Fluent scalar overrides win. Keep exceptional structured help
+and all typed structural builders. Preserve the independent scriptnode and SNEX documentation guards.
+
+The embedded Zstd resource is documentation only, not a second node catalogue. Account for short and long
+help, ordered warnings/hints, examples, tags and related links in catalogue round trips. Review the catalogue
+wire version independently of the embedded documentation version. Keep v3 checks until an explicit transition.
+
 ## Agreed C sequence
 
 - C1 (complete): `fx.reverb` from typed extraction and validated paired builders to catalogue v2, graph and native
@@ -79,7 +91,8 @@ backend-only graph extraction in `hi_scripting`. Include new sources through the
 DSL also includes that catalogue. `HISE_INCLUDE_SCRIPTNODE_DOCS` independently enables the optional
 `scriptnode::docs` descriptions and Markdown renderer. The backend and snex_compiler enable help; the
 playground exercises graph validation with help off. Frontend and project DLL builds default to neither.
-Keep authored prose in `node_docs/Documentation.cpp` or files included by it, behind the unity guard.
+Keep generated prose resources and fluent exceptions behind the docs unity guard in `node_docs/`.
+Source comments can live beside DSP declarations; never include generated prose in structural-only files.
 The factory skips native description lookup when help is off. Omit documentation from structural-only
 exports. Never derive structural facts from prose. Keep `HISE_INCLUDE_SNEX_API_DOCS` independent.
 Keep `HISE_INCLUDE_SCRIPTNODE_DATABASE` independent during migration. No strings, catalogue construction or
@@ -344,9 +357,13 @@ Use `tools/api generator/scriptnode_enrichment/` as migration input, never a bui
 2. Import short help from `glossary.parameters.<id>.desc`, long help from `parameter-table` groups, then reviewed
    descriptions, tags, related links and common mistakes. Escape strings and normalize to ASCII. Use `exploration/`
    for source evidence. Keep tutorials, graphs, CPU estimates, screenshots and `llmRef` website-side.
-3. Generate reviewable per-family builder definitions. Do not import preliminary booleans, ranges, ABI order,
-   defaults or guessed mode choices as facts. Report added, removed and unmatched nodes against live registrations.
-   After review, the C++ records own the shared fields. Export those fields to the website, not back into the importer.
+3. Generate reviewable per-family drafts of `@node` source comments, not a parallel set of prose builders.
+   Preserve short vs extended descriptions, exact member names and distinct input/output kinds. Route reviewed
+   common mistakes to appropriate admonitions. Do not import preliminary booleans, ranges, ABI order, defaults
+   or guessed mode choices as facts. Report added, removed and unmatched nodes against live registrations.
+4. Review the comments beside the implementations, run Hizywizard and check deterministic resource generation.
+   Compare resolved catalogue help with the reviewed input. C++ source comments and explicit fluent exceptions
+   now own shared prose. Export enriched fields to the website; do not feed generated data into the importer.
 
 Migration baselines, not hardcoded release counts:
 

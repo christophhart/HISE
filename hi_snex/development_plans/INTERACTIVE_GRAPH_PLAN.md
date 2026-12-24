@@ -6,7 +6,9 @@ The DSL owns topology and abstractions. Use the visual editor to tune by ear. Pr
 patches over reconstructing the file from XML. Partial coverage is acceptable; wrong edits are not.
 
 Status: H0/H1 implemented. H2 and the H4 editor loop work experimentally for builtin graphs.
-X0-X2, H3 through H3.2 and D2-D4 were live-verified. H5.3 graph completion awaits live review.
+X0-X2, H3 through H3.2 and D2-D4 were live-verified. H5.3 graph completion received live review.
+Next: [D0 and the D/E feature sprint](SCRIPTNODE_NETWORK_TO_SNOB_PLAN.md). Reassess the editor UX after
+whole-network SNOB execution. [J](JAVADOC_PLAN.md) is parked until production hardening before C5.
 C4.5 remains deferred.
 
 ## H0 - Self-contained SNEX interfaces (implemented)
@@ -186,7 +188,13 @@ Acceptance examples for `using Drive = core.gain[Gain:6];`:
   and embedded editor. LanguageManager supplies edit boundaries. An exclusive contextual provider
   replaces all other tokens including cached and document tokens. Keep graph choice order intact.
   The editor retains the diagnostic report. Reuse receiver offsets only when edits stay in the word.
-- Next: verify graph popup behaviour and ordinary SNEX parity, then hover, navigation and references.
+- H5.3 now includes `define` references (place declared instances as `@name`), aliases, scoped formals,
+  property classes, constants, const-kind help, scheme colours and plain declaration comments.
+- H5.3/H5.4: [J-B](JAVADOC_PLAN.md) adds structured SNEX and graph help after J-A and J-C. Bind public
+  parameter descriptions to user graph members. An explicit `@param` wins; otherwise inherit recursively
+  from the first direct `<=>` target, never across transforms or ordinary cables. Reuse UriError and the
+  existing report for non-blocking warnings. No HiseScript changes or new analysis lifecycle.
+- Keep ordinary SNEX parity review, remaining hover work, navigation, references and polish on the H5 list.
 
 ## Interactive follow-up
 - H4: Harden the experimental editor loop above; keep per-type SNOB compilation sessions opaque.
