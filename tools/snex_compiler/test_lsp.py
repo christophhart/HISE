@@ -856,6 +856,7 @@ class Lifecycle(unittest.TestCase):
         for op in operations:
             actual, = [text for text in methods if '`' + op['x-snex-signature'] + '`' in text]
             self.assertIn(op['description'], actual)
+        self.assertIn('template <int P> void setParameter(double value)', [op['x-snex-signature'] for op in operations])
         self.assertIn('absorption', paths['/fx::reverb/setDamping']['post']['description'])
         self.assertNotIn('Stereo width', paths['/fx::reverb/setWidth']['post']['description'])
         self.assertEqual(set(schemas["PrepareSpecs"]["properties"]), {"blockSize", "numChannels", "sampleRate"})

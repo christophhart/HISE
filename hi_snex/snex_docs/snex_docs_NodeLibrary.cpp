@@ -46,6 +46,10 @@ static Class project(const Node& node, const scriptnode::NativeNodeInfo& native)
 		default: jassertfalse; break;
 		}
 	}
+	if (!native.parameters.empty())
+		add(Method("setParameter").withDescription("Sets a node parameter by its declared index.")
+			.withIntTemplateParameter("P", "Compile-time parameter index, not the position in the parameter list.")
+			.withArgument("double", "value", "New parameter value in the node's native range"));
 	for (const auto& parameter : native.parameters)
 	{
 		// Only exact verified IDs in this pilot. Never match setters by position.

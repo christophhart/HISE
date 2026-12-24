@@ -47,10 +47,9 @@ struct OpenAPI : hise::ValidatedJSON::OpenAPI
 		auto group = Helpers::find(owner, "$templateParameters");
 		if (group == nullptr) return;
 		juce::Array<juce::var> parameters;
-		text << "\n\n**Template parameters**\n";
+		Helpers::appendTemplateHelp(text, *group);
 		for (auto p : group->children)
 		{
-			text << "\n- " << Helpers::parameterHelp(*p);
 			auto parameter = object({ { "name", p->id.toString() }, { "type", p->typeString },
 				{ "description", p->description } });
 			if (p->typeString == "typename...") parameter.getDynamicObject()->setProperty("variadic", true);

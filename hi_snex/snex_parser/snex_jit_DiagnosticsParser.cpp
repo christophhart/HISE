@@ -310,7 +310,16 @@ struct Diagnostics::Helpers
 			Array<FunctionData> matches;
 			functions->addMatchingFunctions(matches, id);
 			for (const auto& f : matches)
-				symbols.add({ nullptr, f.returnType, name, f.getSignature({}, false), true, f.getDocumentation(true) });
+			{
+				auto signature = f.getSignature({}, false);
+#if HISE_INCLUDE_SNEX_API_DOCS
+				// A template declaration has no concrete argument yet. Do not display its placeholder as <0>.
+				if (!f.templateParameters.isEmpty() && f.documentation != nullptr &&
+				    docs::Helpers::find(*f.documentation, "$templateParameters"))
+					signature = docs::Helpers::methodSignature(*f.documentation);
+#endif
+				symbols.add({ nullptr, f.returnType, name, signature, true, f.getDocumentation(true) });
+			}
 		}
 	}
 

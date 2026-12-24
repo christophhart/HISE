@@ -21,6 +21,7 @@ struct Helpers
 	static void appendField(Item& parent, const Field& field);
 	static const Item* find(const Item& parent, const juce::Identifier& id);
 	static juce::String parameterHelp(const Item& parameter);
+	static void appendTemplateHelp(juce::String& text, const Item& group);
 	static juce::String classHelp(const Item& type);
 	static void appendAdmonitions(juce::String& text, const Item& owner, bool includeExamples);
 	static juce::String methodSignature(const Item& method);

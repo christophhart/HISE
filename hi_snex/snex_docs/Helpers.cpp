@@ -237,6 +237,13 @@ const Item* Helpers::find(const Item& parent, const juce::Identifier& id)
 	return nullptr;
 }
 
+void Helpers::appendTemplateHelp(String& text, const Item& group)
+{
+	text << "\n\n**Template parameters**\n";
+	for (auto p : group.children)
+		text << "\n- " << parameterHelp(*p);
+}
+
 String Helpers::parameterHelp(const Item& parameter)
 {
 	auto text = parameter.getQuotedId() + ": " + parameter.description;

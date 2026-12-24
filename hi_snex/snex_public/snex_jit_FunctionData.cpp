@@ -340,17 +340,16 @@ String FunctionData::getDocumentation(bool includeExample) const
 	String result = description;
 	if (documentation != nullptr)
 	{
+#if HISE_INCLUDE_SNEX_API_DOCS
+		if (auto group = docs::Helpers::find(*documentation, "$templateParameters"))
+			docs::Helpers::appendTemplateHelp(result, *group);
+#endif
 		String returns;
 		for (auto field : documentation->children)
 		{
 #if HISE_INCLUDE_SNEX_API_DOCS
-			if (field->id == Identifier("$availability")) continue;
-			if (field->id == Identifier("$templateParameters"))
-			{
-				for (auto p : field->children)
-					result << "\n- " << docs::Helpers::parameterHelp(*p);
+			if (field->id == Identifier("$availability") || field->id == Identifier("$templateParameters"))
 				continue;
-			}
 #endif
 			if (field->id == Identifier("$returnType"))
 				returns = field->description;
