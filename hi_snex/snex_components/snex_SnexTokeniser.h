@@ -29,6 +29,14 @@ struct SnexTokeniser final : public CPlusPlusCodeTokeniser, private CodeDocument
 		return SnexLanguageManager::createColourScheme();
 	}
 
+	static bool isGraphKeyword(const String& name)
+	{
+		if (name == "true" || name == "false") return true;
+		for (auto keyword : Graph::keywords)
+			if (keyword.text != nullptr && name == keyword.text) return true;
+		return false;
+	}
+
 	int readNextToken(Iterator& source) override
 	{
 		if (dirty) rebuildBlocks();
@@ -65,13 +73,10 @@ struct SnexTokeniser final : public CPlusPlusCodeTokeniser, private CodeDocument
 		{
 			auto start = source;
 			auto name = readName(source);
-			if (name == "true" || name == "false") return tokenType_keyword;
-			for (auto keyword : Graph::keywords)
-				if (keyword.text != nullptr && name == keyword.text) return tokenType_keyword;
-
-			if (constantKinds.contains(start.getPosition()) &&
-			    (name == "value" || name == "operator" || name == "expr" || name == "range" || name == "convert"))
-				return secondaryKeyword;
+			if (isGraphKeyword(name)) return tokenType_keyword;
+			if (constantKinds.contains(start.getPosition()))
+				for (auto type : Graph::constantTypes)
+					if (name == type) return secondaryKeyword;
 
 			if (source.peekNextChar() == '.')
 			{

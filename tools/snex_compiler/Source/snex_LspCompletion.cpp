@@ -1,6 +1,6 @@
 #include "snex_LspDocument.h"
 #include <set>
-#include "snex_LspGraph.cpp"
+
 
 namespace snex::cli
 {
@@ -50,18 +50,12 @@ mcl::TokenCollection::List LspDocument::matchesAt(int line, int index, Completio
 	const auto begin = source.code.getCharPointer();
 	const auto start = begin + row.getStart();
 	const juce::String text(start, start + row.getLength());
-	const auto graph = scriptnode::dsl::Compiler::cursorAt(source.code, index);
-	if (graph.kind != scriptnode::dsl::Compiler::Cursor::Outside)
-	{
-		const scriptnode::dsl::Compiler::Model* model = nullptr;
-		for (const auto& candidate : analyse()->graphs)
-			if (candidate.block.contains(index)) model = &candidate;
-		return graphMatches(graph, session, context, text, row.getStart(), index, exact, model);
-	}
+	context = session.graphCompletion.parse(source.code, text, row.getStart(), index, exact);
+	if (session.graphCompletion.active())
+		return session.graphCompletion.matches(analyse().get());
 	if (colonTrigger && (column < 2 || text.substring(column - 2, column) != "::"))
 		return {};
 
-	context = mcl::CompletionContext::parse(text, column, mcl::CompletionContext::inComment(begin, start));
 	if (context.isComment || (exact && !context.replacementRange.contains(column)))
 		return {};
 

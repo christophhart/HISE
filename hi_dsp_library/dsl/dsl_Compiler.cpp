@@ -28,12 +28,17 @@ Compiler::Output Compiler::parameters(const Input& input)
 		Parser parser(input.source);
 		parser.interfaceOnly = true;
 		parser.parse();
-		if (failed(parser)) return output;
+		ModelBuilder builder{ input, output.model, parser.ast };
+		if (failed(parser))
+		{
+			builder.collect();
+			return output;
+		}
 		metadata::Catalogue empty;
 		Validator validator(parser.ast, empty);
 		validator.validate();
+		builder.collect();
 		if (failed(validator)) return output;
-		ModelBuilder{ input, output.model, parser.ast }.collect();
 		StringArray ids, names;
 		for (auto row : *parser.ast.properties.front().collection)
 		{

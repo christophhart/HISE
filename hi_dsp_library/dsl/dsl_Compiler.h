@@ -42,8 +42,10 @@ struct Compiler
 		StringArray availableImports, instantiated;
 		struct Symbol
 		{
-			String name, kind, factory;
+			String name, kind, factory, description;
 			Range<int> declaration;
+			Range<int> formalScope;
+			bool definedInstance = false;
 			std::vector<Range<int>> uses;
 			metadata::Unit unit = metadata::Unit::None;
 		};
@@ -153,7 +155,7 @@ struct Compiler
 	struct Cursor
 	{
 		enum Kind { Outside, Suppressed, Directive, Expression, Factory, Property, Field, Value,
-		            Member, UnitLiteral, Conversion, FormulaOutput } kind = Outside;
+		            Member, UnitLiteral, Conversion, FormulaOutput, Instance, PropertyClass, ConstantType } kind = Outside;
 		bool statementStart = false, parameters = false, importing = false;
 		int braceDepth = 0;
 		Range<int> word;

@@ -168,7 +168,8 @@ public:
 
 		void addTokens(mcl::TokenCollection::List& tokens) override;
 
-		void addTokensWithContext(mcl::TokenCollection::List& tokens, const UriLocation& location, const String& prevExpression) override;
+		ContextResult addTokensWithContext(mcl::TokenCollection::List& tokens, const UriLocation& location,
+		                                   const String& prevExpression) override;
 
         static void precompileCallback(TokenProvider& p, bool unused);
 

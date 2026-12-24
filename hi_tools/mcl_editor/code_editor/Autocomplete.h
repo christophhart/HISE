@@ -28,6 +28,7 @@ struct CompletionContext
 	String input, previousExpression;
 	Range<int> replacementRange;
 	bool isComment = false;
+	bool triggerCompletion = false;
 };
 
 
@@ -56,6 +57,7 @@ public:
 			Variable = 6,
 			Class = 7,
 			Property = 10,
+			Unit = 11,
 			Value = 12,
 			Constant = 21,
 			File =	17,
@@ -126,6 +128,8 @@ public:
 
 		/** The base colour for displaying the entry. */
 		Colour c = Colours::white;
+		/** Optional syntax colour for both the label and the accent bar, resolved at paint time. */
+		int syntaxColourId = -1;
 
 		/** The priority of the token. Tokens with higher priority will show up first in the token list. */
 		int priority = 0;
@@ -144,16 +148,17 @@ public:
 
 	static List filter(const List& candidates, const String& input, const String& receiver, int lineNumber);
 
-	TokenCollection::List getTokens(const UriLocation& location, const String& previousTokens) const
+	struct QueryResult
 	{
-		List l;
+		List tokens;
+		bool exclusive = false;
+	};
 
-		for (auto p : tokenProviders)
-			p->addTokensWithContext(l, location, previousTokens);
+	QueryResult query(const UriLocation& location, const String& previousTokens) const;
 
-		appendCachedTokens(l);
-
-		return l;
+	List getTokens(const UriLocation& location, const String& previousTokens) const
+	{
+		return query(location, previousTokens).tokens;
 	}
 
 	/** Supplies cached tokens at rebuild time and context-dependent tokens at query time. */
@@ -175,7 +180,11 @@ public:
 		/** This is called synchronously just before the autocomplete opens and lets the editor add context based items
 			using the line number and token start. 
 		*/
-		virtual void addTokensWithContext(List& tokens, const UriLocation& location, const String& previousExpression) {};
+		enum class ContextResult { Continue, Exclusive };
+		virtual ContextResult addTokensWithContext(List&, const UriLocation&, const String&)
+		{
+			return ContextResult::Continue;
+		}
 
 		WeakReference<TokenCollection> assignedCollection;
 	};
@@ -413,6 +422,7 @@ public:
 		void mouseUp(const MouseEvent& e) override;
 
 		AttributedString createDisplayText() const;
+		Colour getItemColour() const;
 
 		void paint(Graphics& g) override;
 
@@ -422,7 +432,7 @@ public:
 		String input;
 	};
 
-	Autocomplete(TokenCollection::Ptr tokenCollection_, const String& input, const String& previousToken, int lineNumber, int charIndex, TextEditor* editor_);
+	Autocomplete(const AutocompleteTokenData& data, TokenCollection::QueryResult& result, TextEditor* editor_);
 
 	~Autocomplete();
 
@@ -449,7 +459,7 @@ public:
 
 	bool isSingleMatch() const;
 
-	void setInput(const String& input, const String& previousToken, int lineNumber);
+	void setInput(const AutocompleteTokenData& data, TokenCollection::QueryResult* result);
 
 	int getRowHeight() const;
 
@@ -472,7 +482,7 @@ public:
 
 	TokenCollection::List currentList;
 
-	TokenCollection::Ptr tokenCollection;
+	bool exclusive = false;
 	ScrollBar scrollbar;
 	ScrollbarFader fader;
 	bool allowPopup = false;

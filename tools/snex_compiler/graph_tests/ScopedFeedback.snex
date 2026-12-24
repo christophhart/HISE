@@ -5,7 +5,7 @@ define @B = DelayLine;
 
 export
 {
-    Graph:frame<2>:(A + B);
+    Graph:frame<2>:(@A + @B);
     Parameters:
     {
         Level[Unit:db] <=> (@A.level.Gain, @B.level.Gain);

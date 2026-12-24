@@ -13,6 +13,12 @@ namespace mcl
 {
 using namespace juce;
 
+CompletionContext LanguageManager::parseAutocompleteContext(const CodeDocument& doc,
+                                                             const CodeDocument::Position& position) const
+{
+	return CompletionContext::parse(doc.getLine(position.getLineNumber()), position.getIndexInLine());
+}
+
 LanguageManager::~LanguageManager()
 {}
 

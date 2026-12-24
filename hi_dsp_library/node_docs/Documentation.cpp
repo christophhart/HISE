@@ -9,9 +9,26 @@ String graphKeyword(const String& name)
 		{ "#parameters", "Defines parameters for the filename stem or an explicit `<Node>` in this source." },
 		{ "#endparameters", "Ends a parameter block." },
 		{ "#endgraph", "Ends the current `#graph` block and resumes ordinary SNEX source." },
+		{ "const", "Names a `value`, `range`, `expr`, `convert` or `operator`. Declare it before its first use." },
+		{ "value", "Names a number, string or boolean for reuse in properties and arguments."
+			"\n\n```cpp\nconst value LEVEL = -6;\nusing Quiet = core.gain[Gain:LEVEL];\n```" },
+		{ "range", "Names a parameter range. Two numbers set the endpoints; a third allows a skewed midpoint."
+			"\n\n```cpp\nconst range Freq { 20 .. 1000 .. 20000 $hz };\n"
+			"Parameters:{ Cutoff[Freq] => @filter.Frequency; };\n```" },
+		{ "expr", "Transforms each incoming value with a formula. `input` is the current value. "
+			"Use the name in a cable, supplying any arguments in angle brackets."
+			"\n\n```cpp\nconst expr Sat<G> { Math.tanh(input * G) };\n"
+			"Parameters:{ Drive => Sat<2> => @target; };\n```" },
+		{ "convert", "Names a conversion between units or ranges. Insert it between a source and a target "
+			"to convert the incoming value, for example from frequency to period."
+			"\n\n```cpp\nconst convert Hz2Ms { $hz -> $ms };\n"
+			"Parameters:{ Rate[$hz] => Hz2Ms => @delay.DelayTime; };\n```" },
+		{ "operator", "Applies a single arithmetic operation to the incoming value in a cable."
+			"\n\n```cpp\nconst operator Offset<X> { += X };\n"
+			"Parameters:{ Level => Offset<2> => @target; };\n```" },
 		{ "using", "Names a reusable expression. Each use creates an independent instance with its own state."
 			"\n\n`using Drive = core.gain -> math.tanh;`" },
-		{ "define", "Names one concrete instance. Place it by name in `Graph` and use `@id` in cables."
+		{ "define", "Names one concrete instance. Use `@id` both to place it in `Graph` and to reference it in cables."
 			"\n\n`define @level = core.gain[Gain:-6];`" },
 		{ "template", "Declares a reusable component with audio or cable arguments. Each use of an audio "
 			"prototype creates a separate instance.\n\n`template Twice<T> = T -> T;`" },

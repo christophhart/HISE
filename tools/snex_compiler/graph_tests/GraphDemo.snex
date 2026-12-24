@@ -23,9 +23,8 @@ define @shape = HQ:(math.tanh -> math.clear);
 define @shape = math.tanh;
 #endif
 
-network GraphDemo
+export
 {
-    CompileChannelAmount:2;
-    Graph:drive -> shape -> Gain[@output, Gain:-6];
+    Graph:@drive -> @shape -> Gain[@output, Gain:-6];
 };
 #endgraph

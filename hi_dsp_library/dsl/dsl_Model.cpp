@@ -24,6 +24,19 @@ struct ModelBuilder
 		return nullptr;
 	}
 
+	static String commentText(const String& raw)
+	{
+		// TokenIterator retains the opening delimiter but not the closing one.
+		if (!raw.startsWith("/**")) return raw.substring(2).trim();
+		auto lines = StringArray::fromLines(raw.substring(3));
+		for (auto& line : lines)
+		{
+			line = line.trimStart();
+			if (line.startsWithChar('*')) line = line.substring(1).trimStart();
+		}
+		return lines.joinIntoString("\n").trim();
+	}
+
 	void collect()
 	{
 		model.block = { input.locationAt(0).charIndex, input.locationAt(input.source.length()).charIndex };
@@ -36,6 +49,8 @@ struct ModelBuilder
 			s.name = name;
 			s.kind = kind;
 			s.declaration = span(at, at + name.length());
+			if (auto it = ast.declarationComments.find(at); it != ast.declarationComments.end())
+				s.description = commentText(it->second);
 			return s;
 		};
 		for (const auto& entry : ast.imports)
@@ -60,10 +75,12 @@ struct ModelBuilder
 				if (decl->second.isInstance)
 				{
 					s.kind = "node";
+					s.definedInstance = true;
 					bindings[{ -1, "@" + d.name }] = model.symbols.size() - 1;
 				}
 			}
-			for (const auto& formal : d.formals) add(d.offset, formal.first, "formal", formal.second);
+			for (const auto& formal : d.formals)
+				add(d.offset, formal.first, "formal", formal.second).formalScope = span(d.offset, d.end);
 		}
 		for (const auto& n : ast.names)
 		{

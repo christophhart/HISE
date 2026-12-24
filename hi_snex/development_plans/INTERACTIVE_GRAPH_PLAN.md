@@ -6,7 +6,7 @@ The DSL owns topology and abstractions. Use the visual editor to tune by ear. Pr
 patches over reconstructing the file from XML. Partial coverage is acceptable; wrong edits are not.
 
 Status: H0/H1 implemented. H2 and the H4 editor loop work experimentally for builtin graphs.
-X0-X2 and H3 through H3.2 were live-verified. D2-D4 await combined live review.
+X0-X2, H3 through H3.2 and D2-D4 were live-verified. H5.3 graph completion awaits live review.
 C4.5 remains deferred.
 
 ## H0 - Self-contained SNEX interfaces (implemented)
@@ -177,7 +177,17 @@ Acceptance examples for `using Drive = core.gain[Gain:6];`:
 - Inspect the paused statement or actual debug call. Resolve fields through the live receiver and
   concrete layout. Do not copy instance bytes into class scope or overwrite nearer lexical bindings.
 
+## H5 - Embedded editor parity
+
+- H5.0/H5.2: Reuse the editor's live diagnostic pass. F5 remains the DSP compilation boundary.
+- H5.1: Contextual GraphToken highlighting, metadata and class colours, SNEX-only operator ligatures
+  and nested folding for complete graph and parameter blocks. Skip hidden rows even at EOF.
+- H5.3: GraphCompletion in hi_snex owns cursor parsing and candidate generation for both the LSP
+  and embedded editor. LanguageManager supplies edit boundaries. An exclusive contextual provider
+  replaces all other tokens including cached and document tokens. Keep graph choice order intact.
+  The editor retains the diagnostic report. Reuse receiver offsets only when edits stay in the word.
+- Next: verify graph popup behaviour and ordinary SNEX parity, then hover, navigation and references.
+
 ## Interactive follow-up
 - H4: Harden the experimental editor loop above; keep per-type SNOB compilation sessions opaque.
-- H5: Share semantic tooling with the embedded editor. Full XML conversion, arbitrary topology edits
-  and serialized provenance are separate, lower-priority work, not prerequisites for tuning.
+- Full XML conversion, arbitrary topology edits and serialized provenance are separate, lower-priority work.

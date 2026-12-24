@@ -182,7 +182,7 @@ define @output = Gain[Gain:-12];
 export
 {
     AllowCompilation:true;
-    Graph:drive -> HQ:math.tanh -> output;
+    Graph:@drive -> HQ:math.tanh -> @output;
 };
 ```
 
@@ -190,7 +190,7 @@ export
   pipeline. Repeated references instantiate independently. A later specialization can override inherited
   properties. A prototype name is not an endpoint. Reject cycles and ambiguous names.
 - `define @id` creates one addressable instance, not a template. A processing node requires exactly one
-  placement; references in cables do not place additional copies. Reject unapplied wrappers and abstract
+  placement written `@id`; references in cables do not place additional copies. Reject unapplied wrappers and abstract
   pipelines as singular instances. Eligible control instances can later be placed automatically.
 - In decreasing precedence: `->` chains, `+` splits and sums, `|` partitions channels, `?` selects one
   branch. `empty` creates a real zero-child passthrough chain, not silence. Stack prefix wrappers right to
@@ -235,7 +235,7 @@ define @A = DelayLine;
 define @B = DelayLine;
 export
 {
-    Graph:frame<2>:(A + B);
+    Graph:frame<2>:(@A + @B);
     Connections:{ @A.out => @B.in; @B.out => @A.in; };
 };
 ```

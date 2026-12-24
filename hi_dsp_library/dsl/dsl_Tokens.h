@@ -1,3 +1,5 @@
+#pragma once
+
 namespace scriptnode
 {
 namespace dsl
@@ -13,6 +15,7 @@ namespace dsl
 struct GraphToken : public hise::BaseToken
 {
 	static constexpr bool hasRangeOperator = true;
+	inline static constexpr const char* constantTypes[] = { "value", "convert", "range", "expr", "operator" };
 	HISE_TOKEN_VOCABULARY(SCRIPTNODE_GRAPH_KEYWORDS, SCRIPTNODE_GRAPH_OPERATORS)
 };
 

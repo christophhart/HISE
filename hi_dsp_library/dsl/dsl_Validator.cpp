@@ -48,8 +48,6 @@ struct Validator : public PassBase
 		}
 		formals.clear();
 		validateProperties(ast.properties);
-		if (ast.exportInstance && (!ast.declarations.count(ast.graph.path) || !ast.declarations.at(ast.graph.path).isInstance))
-			errors.push_back({ ast.graph.offset, "Expected a defined instance: @" + ast.graph.path });
 		validateExpression(ast.graph);
 		processed = true;
 	}
@@ -123,6 +121,15 @@ private:
 		validateProperties(e.properties);
 		validateOutputs(e.outputs);
 		if (e.cableArgument || e.transform) return;
+		const auto declaration = ast.declarations.find(e.path);
+		const bool instance = declaration != ast.declarations.end() && declaration->second.isInstance;
+		if (e.instanceReference && !instance)
+		{
+			errors.push_back({ e.offset, "Expected a defined instance: @" + e.path });
+			return;
+		}
+		if (instance && !e.instanceReference && !formals.contains(e.path))
+			errors.push_back({ e.offset, "Use @" + e.path + " for an existing instance" });
 		resolveImport(e.path, e.offset);
 		validateArguments(e.path, e.arguments, e.offset);
 		if (!formals.contains(e.path) && !ast.declarations.count(e.path) && e.path != "chain"

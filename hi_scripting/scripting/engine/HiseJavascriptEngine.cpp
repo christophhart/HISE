@@ -2368,7 +2368,8 @@ void HiseJavascriptEngine::TokenProvider::addTokens(mcl::TokenCollection::List& 
 #endif
 }
 
-void HiseJavascriptEngine::TokenProvider::addTokensWithContext(mcl::TokenCollection::List& tokens, const UriLocation& location, const String& prevExpression)
+mcl::TokenCollection::Provider::ContextResult HiseJavascriptEngine::TokenProvider::addTokensWithContext(
+	mcl::TokenCollection::List& tokens, const UriLocation& location, const String& prevExpression)
 {
 	if(jp != nullptr && jp->getScriptEngine() != nullptr)
 		jp->getScriptEngine()->addTokensWithContext(tokens, location, prevExpression);
@@ -2376,6 +2377,7 @@ void HiseJavascriptEngine::TokenProvider::addTokensWithContext(mcl::TokenCollect
 	{
 		jassertfalse;
 	}
+	return ContextResult::Continue;
 }
 
 void HiseJavascriptEngine::TokenProvider::precompileCallback(TokenProvider& p, bool unused)

@@ -153,7 +153,7 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(capabilities["positionEncoding"], "utf-16")
         for capability in ('hoverProvider', 'definitionProvider', 'documentSymbolProvider'):
             self.assertIs(capabilities[capability], True)
-        self.assertEqual(capabilities["completionProvider"]["triggerCharacters"], [".", ":", "$", ">"])
+        self.assertEqual(capabilities["completionProvider"]["triggerCharacters"], [".", ":", "$", ">", "@"])
         self.assertEqual(capabilities["textDocumentSync"], {"openClose": True, "change": 1,
                                                              "save": {"includeText": False}})
         self.assertEqual(result["serverInfo"]["name"], "snex_compiler")
@@ -335,6 +335,63 @@ class Lifecycle(unittest.TestCase):
             self.assertIn(text, match)
         self.stop_documents()
 
+    def test_graph_completion_comments(self):
+        self.start_documents()
+        prefix = '#graph <Main>\n// Fold this node\n.myclass { Folded: true; };\n'
+        classes = self.complete_at(prefix + '.|\n#endgraph', '.')
+        self.assertEqual([item['label'] for item in classes], ['.myclass'])
+        self.assertEqual(classes[0]['documentation'], 'Fold this node')
+        prefix += ('// this is my doc\nusing something = core.gain;\n'
+                   '/** One instance.\n * Keep its state.\n */\ndefine @funky = something;\n'
+                   '// Double the input\nconst operator Twice { *= 2 };\n'
+                   '// A pair\ntemplate Pair<T> = T -> T;\nusing Silent = math.clear;\n')
+        for fragment, label, expected in [('som', 'something', 'this is my doc'),
+                                          ('@fu', '@funky', 'One instance.\nKeep its state.'),
+                                          ('Twi', 'Twice', 'Double the input'), ('Pai', 'Pair', 'A pair'),
+                                          ('Sil', 'Silent', '')]:
+            items = self.complete_at(prefix + 'export ' + fragment + '|;\n#endgraph')
+            item = next(i for i in items if i['label'] == label)
+            self.assertEqual(item.get('documentation', ''), expected, label)
+        for item in self.complete_at(prefix + 'const |\n#endgraph'):
+            self.assertIn('const ' + item['label'] + ' ', item['documentation'])
+            if item['label'] == 'expr':
+                self.assertIn('Sat<2>', item['documentation'])
+        self.stop_documents()
+
+    def test_graph_declaration_completion(self):
+        self.start_documents()
+        prefix = ('#graph <Main>\n.myClass { Folded:true; };\nusing MyGain = core.gain;\n'
+                  'define @funky = MyGain;\nconst convert hz2ms { $hz -> $ms };\n'
+                  'const expr Clip { Math.tanh(input) };\nconst operator Boost { *= 2 };\n'
+                  'const value LEVEL = 2;\nconst range Bounds = 0 .. 10;\n')
+
+        def items(fragment, trigger=None):
+            return self.complete_at(prefix + fragment + '\n#endgraph', trigger)
+
+        def labels(fragment):
+            return [item['label'] for item in items(fragment)]
+
+        for fragment, trigger, name, word in [('export @fu|typo;', '@', '@funky', '@futypo'),
+                                               ('export MyGain[.myCl|];', '.', '.myClass', '.myCl')]:
+            item, = items(fragment, trigger)
+            self.assertEqual(item['textEdit']['newText'], name)
+            start = fragment.index(trigger)
+            edit = item['textEdit']['range']
+            self.assertEqual((edit['start']['character'], edit['end']['character']), (start, start + len(word)))
+        self.assertIn('MyGain', labels('export MyG|;'))
+        self.assertIn('Source', labels('template Pass<Source> = Sou|; export empty;'))
+        self.assertNotIn('Source', labels('template Pass<Source> = Source; export Sou|;'))
+        self.assertNotIn('Source', labels('template Pass<Source> = ; export Sou|;'))
+        self.assertEqual(labels('const |'), ['value', 'convert', 'range', 'expr', 'operator'])
+        self.assertEqual([i['label'] for i in self.complete_at('#parameters <Filter>\nconst |\n#endparameters')],
+                         ['value', 'range'])
+        for fragment, name in [('export core.peak => hz2|;', 'hz2ms'), ('export Cl|;', 'Clip'),
+                               ('export Boo|;', 'Boost'), ('export core.gain[Gain:LEV|];', 'LEVEL'),
+                               ('export { Parameters:{ X[Range:Bou|]; }; };', 'Bounds')]:
+            self.assertIn(name, labels(fragment))
+        self.assertNotIn('@funky', labels('export @funky;\n#endgraph\n#graph <Other>\nexport @fu|;'))
+        self.stop_documents()
+
     def test_graph_domains(self):
         self.start_documents()
         def labels(fragment):
@@ -406,9 +463,13 @@ class Lifecycle(unittest.TestCase):
         self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
         uri = 'untitled:keywords'
         lines = ['#graph', 'using Level = core.gain;', 'template Twice<T> = T -> T;',
-                 'define @gain = Level;', 'export {', '    Graph:gain -> empty;',
+                 'define @gain = Level;', 'export {', '    Graph:@gain -> empty;',
                  '    Parameters:{ Volume <=> @gain.Gain; };', '};', '#endgraph']
         self.server.send(open_document(uri, 1, '\n'.join(lines)))
+        target = self.navigation('definition', uri, 5, lines[5].index('gain'))
+        self.assertEqual(target['range']['start'], {'line': 3, 'character': lines[3].index('gain')})
+        refs = self.navigation('references', uri, 3, lines[3].index('gain'))
+        self.assertEqual([r['range']['start']['line'] for r in refs], [5, 6])
         for row, name in [(0, '#graph'), (1, 'using'), (2, 'template'), (3, 'define'), (4, 'export'),
                           (5, 'Graph'), (5, 'empty'), (6, 'Parameters'), (8, '#endgraph')]:
             col = lines[row].index(name)

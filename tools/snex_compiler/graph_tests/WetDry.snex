@@ -9,7 +9,7 @@ export
 {
     AllowCompilation:true;
     ShowParameters:true;
-    Graph:chain + dry;
+    Graph:@chain + @dry;
     Parameters:
     {
         Parameter[Value:0.64] => control.xfader[Mode:Linear] => (

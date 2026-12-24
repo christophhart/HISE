@@ -58,6 +58,7 @@ struct AutocompleteTokenData
 	String input;
 	int lineNumber = 0;
 	bool isCommentLine = false;
+	bool triggerCompletion = false;
 	Point<int> autocompletePosition;
 	Selection autocompleteSelection;
 };
@@ -497,7 +498,7 @@ public:
 
 	bool matchesLocation(const UriLocation& l) const;
 
-	AutocompleteTokenData createAutocompleteData(Point<int> lineAndCol) const;
+	AutocompleteTokenData createAutocompleteData(Point<int> lineAndCol, const LanguageManager* manager = nullptr) const;
 
 private:
 

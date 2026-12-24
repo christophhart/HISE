@@ -95,7 +95,7 @@ LanguageServer::Json LanguageServer::dispatch(const Json& body)
 		capabilities["definitionProvider"] = true;
 		capabilities["referencesProvider"] = true;
 		capabilities["documentSymbolProvider"] = true;
-		capabilities["completionProvider"] = { { "triggerCharacters", { ".", ":", "$", ">" } } };
+		capabilities["completionProvider"] = { { "triggerCharacters", { ".", ":", "$", ">", "@" } } };
 		return result(id, { { "capabilities", std::move(capabilities) },
 		                    { "serverInfo", { { "name", "snex_compiler" } } } });
 	}

@@ -115,6 +115,20 @@ CompletionContext CompletionContext::parse(const String& line, int column, bool 
 	return result;
 }
 
+TokenCollection::QueryResult TokenCollection::query(const UriLocation& location, const String& previousTokens) const
+{
+	QueryResult result;
+	for (auto* provider : tokenProviders)
+	{
+		List local;
+		if (provider->addTokensWithContext(local, location, previousTokens) == Provider::ContextResult::Exclusive)
+			return { std::move(local), true };
+		result.tokens.addArray(local);
+	}
+	appendCachedTokens(result.tokens);
+	return result;
+}
+
 TokenCollection::List TokenCollection::filter(const List& candidates, const String& input,
                                              const String& receiver, int lineNumber)
 {
@@ -141,6 +155,17 @@ void Autocomplete::Item::mouseUp(const MouseEvent& e)
 	editor->closeAutocomplete(true, token->getCodeToInsert(input), token->getSelectionRangeAfterInsert(input));
 }
 
+Colour Autocomplete::Item::getItemColour() const
+{
+	const auto id = token->syntaxColourId;
+	if (id < 0) return token->c;
+	auto* popup = findParentComponentOfClass<Autocomplete>();
+	auto* editor = popup != nullptr ? popup->editor.get() : nullptr;
+	if (editor != nullptr && isPositiveAndBelow(id, editor->colourScheme.types.size()))
+		return editor->colourScheme.types[id].colour;
+	return token->c;
+}
+
 juce::AttributedString Autocomplete::Item::createDisplayText() const
 {
 	AttributedString s;
@@ -159,9 +184,10 @@ juce::AttributedString Autocomplete::Item::createDisplayText() const
 
 	auto bf = nf.boldened();
 
-	s.append(before, nf, Colours::white.withAlpha(0.7f));
-	s.append(between, bf, Colours::white.withAlpha(1.0f));
-	s.append(after, nf, Colours::white.withAlpha(0.7f));
+	const auto colour = token->syntaxColourId >= 0 ? getItemColour() : Colours::white;
+	s.append(before, nf, colour.withMultipliedAlpha(0.7f));
+	s.append(between, bf, colour);
+	s.append(after, nf, colour.withMultipliedAlpha(0.7f));
 
 	return s;
 }
@@ -210,7 +236,7 @@ void Autocomplete::Item::paint(Graphics& g)
 
 	
 
-	g.setColour(token->c);
+	g.setColour(getItemColour());
 	g.fillRect(bar);
 	
 	tBounds.removeFromLeft(3);
@@ -221,21 +247,14 @@ void Autocomplete::Item::paint(Graphics& g)
 
 
 
-Autocomplete::Autocomplete(TokenCollection::Ptr tokenCollection_, const String& input, const String& previousToken, int lineNumber, int charIndex, TextEditor* editor_) :
-	tokenCollection(tokenCollection_),
+Autocomplete::Autocomplete(const AutocompleteTokenData& data, TokenCollection::QueryResult& result, TextEditor* editor_) :
 	scrollbar(true),
 	shadow(DropShadow(Colours::black.withAlpha(0.7f), 5, Point<int>())),
 	editor(editor_)
 {
-	auto loc = editor->getLanguageManager()->createUriLocation(CodeDocument::Position(editor->getDocument(), charIndex));
-
-	currentList = tokenCollection->getTokens(loc, previousToken);
-
-	SimpleDocumentTokenProvider::addTokensStatic(currentList, editor->docRef);
-
 	addAndMakeVisible(scrollbar);
 	fader.addScrollBarToAnimate(scrollbar);
-	setInput(input, previousToken, lineNumber);
+	setInput(data, &result);
 	scrollbar.addListener(this);
 }
 
@@ -297,8 +316,17 @@ void Autocomplete::cancel()
 	MessageManager::callAsync(f);
 }
 
-void Autocomplete::setInput(const String& input, const String& previousToken, int lineNumber)
+void Autocomplete::setInput(const AutocompleteTokenData& data, TokenCollection::QueryResult* result)
 {
+	if (result != nullptr)
+	{
+		exclusive = result->exclusive;
+		currentList = std::move(result->tokens);
+		if (!exclusive) SimpleDocumentTokenProvider::addTokensStatic(currentList, editor->docRef);
+	}
+
+	const auto& input = data.input;
+	const auto& previousToken = data.tokenBefore;
 	if (editor->includeDotInAutocomplete)
 		currentInput = previousToken + input;
 	else
@@ -309,7 +337,8 @@ void Autocomplete::setInput(const String& input, const String& previousToken, in
 
 	viewIndex = 0;
 
-	auto matches = TokenCollection::filter(currentList, input, previousToken, lineNumber);
+	// Exclusive providers already matched the prefix and may specify an ordered choice list.
+	auto matches = exclusive ? currentList : TokenCollection::filter(currentList, input, previousToken, data.lineNumber);
 
 	for(auto t: matches)
 	{

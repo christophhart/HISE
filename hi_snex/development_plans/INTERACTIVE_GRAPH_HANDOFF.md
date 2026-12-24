@@ -1,8 +1,8 @@
-# Session handoff - after D2-D4 implementation
+# Session handoff - H5.3 graph completion
 
 Read `CLAUDE.md` and `INTERACTIVE_GRAPH_PLAN.md` first. This supersedes the older B6.3 handoff in
 `tmp_graph_check/`. X2, H3 through H3.2, the root debug toggle and inactive graph highlighting were live-verified.
-Next: check D2-D4 together in Script FX.
+D2-D4 were live-verified. Next: check H5.3 graph completion in the embedded Script FX editor.
 Keep changes small, experimental and independently verified. Ask one semantic question at a time if a new decision matters.
 
 ## Moving machines
@@ -15,6 +15,19 @@ Keep changes small, experimental and independently verified. Ask one semantic qu
   captures are local only. Transfer those separately if needed. No permission to commit or repin again.
 - Rebuild Debug SNEX tools on the new machine. Regenerate pre-format-9 SNOBs. The maintainer builds
   HISE and tests live; no agent HISE builds, HISE tests, Git or delegation without explicit permission.
+
+## H5.3 reproduction
+
+- Try `core.`, `core.gain[`, `control.xfader[Mode:` and `$hz ->` in a graph. Check the ordered
+  choices contain no document words or unrelated SNEX tokens. Try an unknown factory for an empty list.
+- In Imports, complete `import Tri`, `Trimmer[Le` and `@right.`. Continue typing while the popup is
+  open. Test replacing a word in the middle, undo and an ordinary SNEX receiver outside the block.
+- Graph matching moved from tools/snex_compiler/Source/snex_LspGraph.cpp to
+  hi_snex/snex_components/snex_GraphCompletion.cpp. Both frontends reuse the graph cursor and matches.
+  The GUI obtains its report from SnexSessionEditor, not a second compilation or timer.
+- macOS Debug: 971 playground cases and 48 LSP tests passed. Zed Release unchanged. To avoid
+  auto-deployment, from tools/snex_compiler use the build script's Debug command directly:
+  `python3 -B -c 'import buildandtest as b; raise SystemExit(b.run(b.debug_build()[0], False))'`.
 
 ## H3.2 reproduction
 
@@ -32,9 +45,7 @@ independent values remove Volume routing and set a different Level on each Trimm
 inspect level before and after stepping over the assignment. Check Console.dump() where available.
 
 Focused macOS Debug tests passed: graph foundation (14), SNEX integration (88, includes graph),
-SnexSession breakpoint resolution, stepping and instruction moves. The broader snex_complex_tests
-run failed in heap, literal precision, MIR callback, global layout inspection and buffer callback tests.
-These are outside the focused checks; no clean baseline for this specific run was established.
+SnexSession breakpoint resolution, stepping and instruction moves. The later float suffix and template arity fixes restored a green full suite.
 
 ## H3.1 reproduction
 

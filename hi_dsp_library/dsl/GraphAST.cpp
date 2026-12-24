@@ -14,6 +14,7 @@ struct GraphAST
 		std::map<String, int> formals;
 	};
 	std::vector<Definition> definitions;
+	std::map<int, String> declarationComments;
 	struct Name
 	{
 		String name, kind, factory;
@@ -128,6 +129,7 @@ struct GraphAST
 		Properties properties;
 		std::vector<Expression> children, arguments;
 		bool cableArgument = false;
+		bool instanceReference = false;
 		Trace trace;
 		String id, logicalId, prototypeName, internalKey;
 		bool explicitId = false;
@@ -186,7 +188,7 @@ struct GraphAST
 	PropertyBlocks classes, selectors;
 	std::map<String, Declaration> declarations;
 	String id;
-	bool directExport = false, exportInstance = false;
+	bool directExport = false;
 	std::map<String, int> imports;
 	int offset = 0;
 	Properties properties;

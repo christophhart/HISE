@@ -56,7 +56,9 @@ The diagnostic parser discovers node declarations before graph resolution. No gr
 or execution of embedded SNOBs yet.
 
 `using` (prototype or alias), `define @id` (one instance) and `template` (parameterized prototype)
-accept `= expression;` or a body with `Graph:` and local properties. Declare constants before use:
+accept `= expression;` or a body with `Graph:` and local properties. Place a defined instance exactly
+once using `@id` (for example `define @level = core.gain; export @level -> math.clear;`). Bare names
+invoke prototypes, not instances. Declare constants before use:
 
 ```cpp
 const value N = 4;

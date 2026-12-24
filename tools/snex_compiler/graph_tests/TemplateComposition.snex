@@ -28,11 +28,12 @@ define @stereo
     Parameters:{ Mix <=> (@left.Mix, @right.Mix); };
 };
 
-network TemplateComposition
+export
 {
-    Graph:BipolarMod<core.ramp, @stereo.Mix> -> stereo;
+    Graph:BipolarMod<core.ramp, @stereo.Mix> -> @stereo;
 };
 
+/* Earlier constant syntax experiments:
 const var NUM_HARMONICS { 12 };
 const var NUM_HARMONICS = 12; // allow, easy to parse & read
 
@@ -44,6 +45,7 @@ const range LFO = 0 .. NUM_HARMONICS;
 
 const n adder { *= 2 };
 // const operator adder = *= 2; nope, enforce bracket definition, looks weird
+*/
 
 #endgraph
 

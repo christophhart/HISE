@@ -188,6 +188,7 @@ private:
 			fields.add(parameters + "}");
 		}
 		const auto props = brackets(fields);
+		if (e.instanceReference) return "@" + e.path + props;
 		if (e.path == "container.chain" && e.children.empty()) return "empty" + props;
 		if (NetworkHelpers::serial(e.path))
 			return e.stem() + props + ":(" + join(e, " -> ") + ")";

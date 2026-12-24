@@ -444,12 +444,13 @@ struct DiagnosticTokenProvider : public mcl::TokenCollection::Provider
 
 	void addTokens(mcl::TokenCollection::List&) override {}
 
-	void addTokensWithContext(mcl::TokenCollection::List& tokens, const UriLocation& location,
+	ContextResult addTokensWithContext(mcl::TokenCollection::List& tokens, const UriLocation& location,
 		const String& previousExpression) override
 	{
 		for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(
 			getTree(), location, previousExpression))
 			tokens.add(new DiagnosticCompletionToken(symbol));
+		return ContextResult::Continue;
 	}
 
 	std::function<UriLocationTree::Ptr()> getTree;
@@ -504,8 +505,55 @@ void debug::addCompletionProviders(mcl::TokenCollection& collection, std::functi
 }
 
 #if !HISE_NO_GUI_TOOLS
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+mcl::CompletionContext debug::SnexLanguageManager::parseAutocompleteContext(const CodeDocument& document,
+                                                                          const CodeDocument::Position& pos) const
+{
+	const auto index = pos.getPosition();
+	return graphCompletion.parse(document.getAllContent(), document.getLine(pos.getLineNumber()),
+	                             index - pos.getIndexInLine(), index);
+}
+
+namespace
+{
+struct GraphTokenProvider : public mcl::TokenCollection::Provider
+{
+	explicit GraphTokenProvider(debug::SnexLanguageManager& owner) : manager(owner) {}
+	void addTokens(mcl::TokenCollection::List&) override {}
+
+	ContextResult addTokensWithContext(mcl::TokenCollection::List& tokens, const UriLocation&, const String&) override
+	{
+		if (!manager.graphCompletion.active()) return ContextResult::Continue;
+		tokens = manager.graphCompletion.matches(manager.diagnosticReport.get());
+		for (auto* token : tokens) token->syntaxColourId = colourId(*token);
+		return ContextResult::Exclusive;
+	}
+
+	static int colourId(const mcl::TokenCollection::Token& token)
+	{
+		using Kind = mcl::TokenCollection::Token::CompletionItemKind;
+		using T = debug::SnexTokeniser;
+		const auto& name = token.tokenContent;
+		if (name.startsWithChar('@')) return T::graphId;
+		if (name.startsWithChar('.')) return T::graphClass;
+		if (name.startsWithChar('$') || token.kind == Kind::Unit) return T::graphUnit;
+		if (name.startsWithChar('#')) return T::tokenType_preprocessor;
+		if (T::isGraphKeyword(name)) return T::tokenType_keyword;
+		if (token.kind == Kind::Keyword || token.kind == Kind::Class || token.kind == Kind::Namespace ||
+		    token.kind == Kind::Property || token.kind == Kind::Field) return T::secondaryKeyword;
+		return T::tokenType_identifier;
+	}
+
+	debug::SnexLanguageManager& manager;
+};
+}
+#endif
+
 void debug::SnexLanguageManager::addTokenProviders(mcl::TokenCollection* t)
 {
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+	t->addTokenProvider(new GraphTokenProvider(*this));
+#endif
 	addCompletionProviders(*t, [this] { return diagnosticTree; }, [&source = doc] { return source.getAllContent(); });
 }
 #endif

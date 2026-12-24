@@ -524,6 +524,7 @@ private:
 		{};
 
 		void timerCallback() override;
+		void flushForCompletion();
 
 		void trigger()
 		{

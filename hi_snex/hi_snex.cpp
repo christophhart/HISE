@@ -198,6 +198,9 @@ using String = juce::String;
 
 #if !HISE_HEADLESS_SNEX_COMPILER
 #if HISE_INCLUDE_DIAGNOSTIC_TOOLS || !HISE_NO_GUI_TOOLS
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+#include "snex_components/snex_GraphCompletion.cpp"
+#endif
 #include "snex_components/snex_DebugTools.cpp"
 #endif
 

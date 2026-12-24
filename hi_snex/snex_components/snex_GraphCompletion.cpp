@@ -1,24 +1,64 @@
-namespace snex::cli
+#include "../../hi_dsp_library/dsl/dsl_Tokens.h"
+
+namespace snex::debug
 {
-namespace
+mcl::CompletionContext GraphCompletion::parse(const String& code, const String& line, int start, int index, bool exactMatch)
 {
-// Return ordinary editor tokens so hover and completion share lookup, docs and replacement ranges.
-mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor& cursor,
-	LspDocument::CompletionSession& session, mcl::CompletionContext& context,
-	const juce::String& line, int start, int index, bool exact, const scriptnode::dsl::Compiler::Model* model)
+	cursor = Graph::cursorAt(code, index);
+	if (!active())
+	{
+		auto begin = code.getCharPointer();
+		return mcl::CompletionContext::parse(line, index - start, mcl::CompletionContext::inComment(begin, begin + start));
+	}
+
+	source = code;
+	exact = exactMatch;
+	mcl::CompletionContext context;
+	if (cursor.kind == Graph::Cursor::Suppressed || (exact && !cursor.word.contains(index)))
+	{
+		cursor.kind = Graph::Cursor::Suppressed;
+		context.isComment = true;
+		return context;
+	}
+	context.replacementRange = cursor.word - start;
+	input = line.substring(context.replacementRange.getStart(), exact ? context.replacementRange.getEnd() : index - start);
+	context.input = input;
+	context.triggerCompletion = (index > start && String(".[:$>@").containsChar(line[index - start - 1])) ||
+	                            (cursor.kind == Graph::Cursor::ConstantType && input.isEmpty());
+	return context;
+}
+
+mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Report* report) const
 {
-	using Cursor = scriptnode::dsl::Compiler::Cursor;
+	using Cursor = Graph::Cursor;
 	using Token = mcl::TokenCollection::Token;
 	using Kind = Token::CompletionItemKind;
 	using Catalogue = scriptnode::metadata::Catalogue;
 	mcl::TokenCollection::List matches;
-	if (cursor.kind == Cursor::Suppressed || (exact && !cursor.word.contains(index))) return matches;
-	context.replacementRange = cursor.word - start;
-	context.input = line.substring(context.replacementRange.getStart(),
-		exact ? context.replacementRange.getEnd() : index - start);
+	if (!active() || cursor.kind == Cursor::Suppressed) return matches;
+	// MCL defers diagnostics while the popup is open. Editing only the current word leaves
+	// the receiver offsets and declarations used by this query intact.
+	auto compatible = [&](const String& previous)
+	{
+		if (previous == source) return true;
+		const int start = cursor.word.getStart();
+		const int oldEnd = previous.length() - (source.length() - cursor.word.getEnd());
+		if (oldEnd < start || !previous.startsWith(source.substring(0, start)) ||
+		    !previous.endsWith(source.substring(cursor.word.getEnd()))) return false;
+		int first = start;
+		if (start < oldEnd && previous[start] == source[start] && String("$#@.").containsChar(previous[start]))
+			++first;
+		for (auto c : previous.substring(first, oldEnd))
+			if (!CharacterFunctions::isLetterOrDigit(c) && c != '_') return false;
+		return true;
+	};
+	const Graph::Model* model = nullptr;
+	if (report != nullptr && compatible(report->source.code))
+		for (const auto& candidate : report->graphs)
+			if (candidate.block.contains(cursor.word.getStart())) model = &candidate;
 	auto add = [&](const juce::String& name, Kind kind, const juce::String& description = {})
 	{
-		if (exact ? name != context.input : !name.startsWithIgnoreCase(context.input)) return;
+		if (exact ? name != input : !name.startsWithIgnoreCase(input)) return;
 		auto token = new Token(name);
 		token->kind = kind;
 		token->markdownDescription = description;
@@ -31,6 +71,25 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 	if (cursor.kind == Cursor::Directive)
 	{
 		keyword(cursor.key);
+		return matches;
+	}
+	if (cursor.kind == Cursor::ConstantType)
+	{
+		for (auto type : scriptnode::dsl::GraphToken::constantTypes)
+			if (!cursor.parameters || String(type) == "value" || String(type) == "range") keyword(type);
+		return matches;
+	}
+	if (cursor.kind == Cursor::Instance || cursor.kind == Cursor::PropertyClass)
+	{
+		if (!model) return matches;
+		for (const auto& symbol : model->symbols)
+		{
+			if (symbol.declaration.intersects(cursor.word)) continue;
+			if (cursor.kind == Cursor::Instance && symbol.definedInstance)
+				add("@" + symbol.name, Kind::Variable, symbol.description);
+			if (cursor.kind == Cursor::PropertyClass && symbol.kind == "class")
+				add("." + symbol.name, Kind::Class, symbol.description);
+		}
 		return matches;
 	}
 	if (cursor.importing)
@@ -50,19 +109,33 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 		else if (cursor.braceDepth == 1)
 			for (auto name : { "Graph", "Parameters", "Connections", "ExternalData" }) keyword(name);
 	}
-	if (!session.graphCatalogue)
+	// Keep named values out of empty choice lists. A typed prefix can still select a constant.
+	if (model && (cursor.kind == Cursor::Expression || (cursor.kind == Cursor::Value && input.isNotEmpty())))
+	{
+		const int at = cursor.word.getStart();
+		for (const auto& symbol : model->symbols)
+		{
+			if (symbol.declaration.contains(at)) continue;
+			if (symbol.kind == "formal" && symbol.formalScope.contains(at) && symbol.declaration.getEnd() <= at)
+				add(symbol.name, Kind::TypeParameter);
+			else if (symbol.kind == "prototype" && cursor.kind == Cursor::Expression)
+				add(symbol.name, Kind::TypeDefinition, symbol.description);
+			else if ((symbol.kind == "constant" || symbol.kind == "range") && symbol.declaration.getEnd() <= at)
+				add(symbol.name, Kind::Constant, symbol.description);
+		}
+	}
+	if (!catalogue)
 	{
 		auto records = std::make_unique<Catalogue>();
 		if (Catalogue::createBuiltin(*records).failed()) return matches;
-		session.graphCatalogue = std::move(records);
+		catalogue = std::move(records);
 	}
-	const auto& catalogue = *session.graphCatalogue;
 	auto findNode = [&](const juce::String& name) -> const scriptnode::metadata::Node*
 	{
 		if (model)
 			for (const auto& entry : model->imports)
 				if (entry.first == name || entry.second.factoryPath == name) return &entry.second;
-		return catalogue.find(name);
+		return catalogue->find(name);
 	};
 	if (cursor.kind == Cursor::Member)
 	{
@@ -87,7 +160,7 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 			return matches;
 		}
 		auto from = parseUnit(cursor.owner);
-		const auto* converter = catalogue.find("control.converter");
+		const auto* converter = catalogue->find("control.converter");
 		if (model)
 			for (const auto& symbol : model->symbols)
 				if (symbol.kind == "range" && symbol.name == cursor.owner)
@@ -102,7 +175,7 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 		if (model && converter)
 			for (const auto& s : model->symbols)
 				if (s.kind == "range" && (from == Unit::Norm || from == Unit::MidiNorm || converter->conversion(from, s.unit)))
-					add(s.name, Kind::Value);
+					add(s.name, Kind::Value, s.description);
 		return matches;
 	}
 	if (cursor.kind == Cursor::Expression || cursor.kind == Cursor::Factory)
@@ -112,7 +185,7 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 			for (const auto& entry : model->imports)
 				add(entry.first, Kind::Class, scriptnode::docs::markdown(entry.second));
 		juce::String last;
-		for (const auto& entry : catalogue.entries())
+		for (const auto& entry : catalogue->entries())
 		{
 			const auto& node = entry.second;
 			if (node.kind != scriptnode::metadata::Node::Leaf) continue;
@@ -151,7 +224,7 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 	}
 	else if (cursor.key == "Unit")
 	{
-		for (auto id : scriptnode::metadata::unitNames()) if (id != "none") add(id, Kind::Value);
+		for (auto id : scriptnode::metadata::unitNames()) if (id != "none") add(id, Kind::Unit);
 	}
 	else if (auto node = findNode(cursor.owner))
 	{
@@ -176,6 +249,5 @@ mcl::TokenCollection::List graphMatches(const scriptnode::dsl::Compiler::Cursor&
 		}
 	}
 	return matches;
-}
 }
 }

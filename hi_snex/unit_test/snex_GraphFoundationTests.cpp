@@ -16,6 +16,125 @@ struct GraphFoundationTests : public FilterableUnitTest
 	void runTest() override
 	{
 #if !HISE_NO_GUI_TOOLS && HISE_DSL_EXPERIMENTAL
+		if (shouldRunTest("Embedded graph completion"))
+		{
+			/** Setup: A real SNEX collection with cached and contextual noise before its graph provider.
+			 *  Scenario: Query partial expressions, including a member edited while diagnostics are deferred.
+			 *  Expected: Exact graph lists and replacement spans, then ordinary SNEX providers outside the block.
+			 */
+			using Collection = mcl::TokenCollection;
+			struct Noise : Collection::Provider
+			{
+				void addTokens(Collection::List& list) override { list.add(new Collection::Token("cachedNoise")); }
+				ContextResult addTokensWithContext(Collection::List& list, const UriLocation&, const String&) override
+				{
+					list.add(new Collection::Token("contextNoise"));
+					return ContextResult::Continue;
+				}
+			};
+			GlobalScope scope;
+			CodeDocument doc;
+			snex::debug::SnexLanguageManager manager(doc, scope);
+			manager.baseLocation.uri = "Completion.snex";
+			Collection tokens(mcl::LanguageIds::SNEX);
+			tokens.addTokenProvider(new Noise());
+			manager.addTokenProviders(&tokens);
+			tokens.rebuild();
+			auto query = [&](String code, String replacement, bool exclusive = true, bool analyse = false)
+			{
+				const int index = code.indexOfChar('|');
+				code = code.removeCharacters("|");
+				doc.replaceAllContent(code);
+				if (analyse)
+				{
+					manager.setReport(Diagnostics::createReport({ code, manager.baseLocation, 2 }));
+					if (exclusive) expect(!manager.diagnosticReport->graphs.empty(), "Missing graph model");
+				}
+				mcl::TextDocument text(doc);
+				CodeDocument::Position pos(doc, index);
+				auto data = text.createAutocompleteData({ pos.getLineNumber(), pos.getIndexInLine() }, &manager);
+				expectEquals(text.getSelectionContent(data.autocompleteSelection), replacement, code);
+				if (exclusive && replacement.isEmpty()) expect(data.triggerCompletion, code);
+				auto result = tokens.query(manager.createUriLocation(pos), data.tokenBefore);
+				expect(result.exclusive == exclusive, code);
+				StringArray names;
+				for (auto* t : result.tokens) names.add(t->getCodeToInsert(data.input));
+				expect(names.contains("contextNoise") != exclusive, code);
+				expect(names.contains("cachedNoise") != exclusive, code);
+				return names;
+			};
+			expect(query("#gra|", "#gra").contains("#graph"));
+			expect(query("#graph\nexport core.|", {}).contains("gain"));
+			expect(query("#graph\nexport core.ga|inTypo;", "gainTypo").contains("gain"));
+			expect(query("#graph\nexport core.gain[|]", {}).contains("Smoothing"));
+			expect(query("#graph\nexport unknown.|", {}).isEmpty());
+			expectEquals(query("#graph\ncontrol.xfader[Mode:|]", {}).joinIntoString(","),
+			             String("Switch,Linear,Overlap,Squared,RMS,Cosine,CosineHalf,Harmonics,Threshold"));
+			expect(query("#parameters <Test>\nexport { Rate[$h|z]; };", "$hz").contains("$hz"));
+			const String before = "#graph\nexport { Graph:core.fix_delay[@d]; Parameters:{ X => @d.";
+			const String after = "|; }; };\n#endgraph";
+			expect(query(before + after, {}, true, true).contains("DelayTime"));
+			expect(query(before + "Del" + after, "Del").contains("DelayTime"));
+			expect(query("// shifted\n" + before + "Del" + after, "Del").isEmpty());
+			const String helper = "\ntemplate <int NV> struct Filter { SNEX_NODE(Filter);\n"
+			                      "template <int P> void setParameter(double value) {} };\n"
+			                      "#parameters <Filter>\nexport { Cutoff[20 .. 20000 $hz]; };\n#endparameters";
+			expect(query("#graph\nimport Fi|; export empty;\n#endgraph" + helper, "Fi", true, true).contains("Filter"));
+			expect(query("#graph\nimport Filter; export Filter[Cu|];\n#endgraph" + helper,
+			             "Cu", true, true).contains("Cutoff"));
+			auto conversions = query("#graph\n{ $hz ->| }\n#endgraph", {});
+			expect(conversions.contains("$ms") && !conversions.contains("$db"));
+			query("int ordinary|;", "ordinary", false, true);
+		}
+		if (shouldRunTest("Graph declaration completion and colours"))
+		{
+			/** Setup: Named graph declarations and a template in the embedded editor.
+			 *  Scenario: Query at partial identifiers, including @ and . replacements.
+			 *  Expected: Visible names only, with the same scheme indices as the tokeniser.
+			 */
+			using T = snex::debug::SnexTokeniser;
+			GlobalScope scope;
+			CodeDocument doc;
+			snex::debug::SnexLanguageManager manager(doc, scope);
+			manager.baseLocation.uri = "Names.snex";
+			mcl::TokenCollection tokens(mcl::LanguageIds::SNEX);
+			manager.addTokenProviders(&tokens);
+			const String declarations = "#graph\n.level { NodeColour:0xff112233; };\nusing Drive = core.gain;\n"
+			                            "define @funky = Drive;\nconst convert hz2ms { $hz -> $ms };\n";
+			auto check = [&](String fragment, String expected, int colour, String replacement)
+			{
+				auto code = declarations + fragment + "\n#endgraph";
+				const int index = code.indexOfChar('|');
+				code = code.removeCharacters("|");
+				doc.replaceAllContent(code);
+				manager.setReport(Diagnostics::createReport({ code, manager.baseLocation, 2 }));
+				mcl::TextDocument text(doc);
+				CodeDocument::Position pos(doc, index);
+				auto data = text.createAutocompleteData({ pos.getLineNumber(), pos.getIndexInLine() }, &manager);
+				expectEquals(text.getSelectionContent(data.autocompleteSelection), replacement, fragment);
+				if (replacement.isEmpty()) expect(data.triggerCompletion, fragment);
+				auto result = tokens.query(manager.createUriLocation(pos), data.tokenBefore);
+				expect(result.exclusive, fragment);
+				for (auto* token : result.tokens)
+					if (token->getCodeToInsert(data.input) == expected)
+					{
+						expectEquals(token->syntaxColourId, colour, fragment);
+						return;
+					}
+				expect(colour == -1, "Missing " + expected + " in " + fragment);
+			};
+			check("export @fu|nkTypo;", "@funky", T::graphId, "@funkTypo");
+			check("export core.gain[.le|];", ".level", T::graphClass, ".le");
+			check("export Dr|;", "Drive", T::tokenType_identifier, "Dr");
+			check("template Mix<Signal> = Si|; export @funky;", "Signal", T::tokenType_identifier, "Si");
+			check("template Mix<Signal> = Signal; export Si|;", "Signal", -1, "Si");
+			check("export control.pma => hz2|;", "hz2ms", T::tokenType_identifier, "hz2");
+			check("const |", "operator", T::secondaryKeyword, "");
+			check("export { Par| };", "Parameters", T::secondaryKeyword, "Par");
+			check("export core.ga|;", "gain", T::secondaryKeyword, "ga");
+			check("export core.gain[Sm|];", "Smoothing", T::secondaryKeyword, "Sm");
+			check("export { Parameters:{ Rate[$h|]; }; };", "$hz", T::graphUnit, "$h");
+		}
 		if (shouldRunTest("Embedded DSL folding"))
 		{
 			/** Setup: Named graph and parameter blocks, a nested brace and ordinary SNEX.
@@ -546,6 +665,42 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 #endif
 		}
 #endif
+
+		if (shouldRunTest("Explicit graph instance placement"))
+		{
+			/** Setup: Named instances, an alias and a template with an audio argument.
+			 *  Scenario: Place instances in nested expressions, exports and template arguments.
+			 *  Expected: Only @id places an instance. A bare prototype still creates a fresh node.
+			 */
+			using Graph = scriptnode::dsl::Compiler;
+			scriptnode::metadata::Catalogue catalogue;
+			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+			Graph::Input input;
+			input.graphId = "Explicit";
+			input.networkOnly = true;
+			auto check = [&](String source, String error = {})
+			{
+				input.source = source;
+				auto result = Graph::compile(input, catalogue);
+				expect(result.network.isValid() == error.isEmpty(), source);
+				const auto message = result.errors.isEmpty() ? String() : result.errors[0].errorMessage;
+				expect(error.isEmpty() ? result.errors.isEmpty() : message.contains(error), source + ": " + message);
+			};
+			const String def = "define @funky = core.gain; ";
+			check(def + "define @something = @funky -> math.clear; export @something;");
+			check(def + "export @funky -> math.clear;");
+			check(def + "export { Graph:@funky; Parameters:{ Level <=> @funky.Gain; }; };");
+			check("define @something = @funky -> math.clear; " + def + "export @something;");
+			check(def + "template Pass<T> = T; export Pass<@funky>;");
+			check(def + "template Pass<T> = T; export Pass<@funky -> math.clear>;");
+			check(def + "using Gain = core.gain; export Gain -> @funky -> Gain;");
+			check(def + "export funky;", "Use @funky");
+			check(def + "define @something = funky -> math.clear; export @something;", "Use @funky");
+			check(def + "export { Graph:funky; };", "Use @funky");
+			check(def + "export @funky -> @funky;", "Duplicate placement of @funky");
+			check("using Gain = core.gain; export @Gain;", "Expected a defined instance: @Gain");
+			check("export math.clear -> @missing;", "Expected a defined instance: @missing");
+		}
 
 		if (shouldRunTest("Interpreted graph output"))
 		{

@@ -32,6 +32,8 @@ namespace LanguageIds
 
 #undef DECLARE_ID
 
+struct CompletionContext;
+
 /** This object will manage different properties of languages:
 
     - code tokeniser & colour scheme
@@ -46,6 +48,10 @@ public:
     virtual ~LanguageManager();;
     
     virtual CodeTokeniser* createCodeTokeniser() = 0;
+
+	/** Parse the filter input and line-relative edit range for this caret. */
+	virtual CompletionContext parseAutocompleteContext(const CodeDocument& doc,
+	                                                   const CodeDocument::Position& position) const;
 
 	/** Return paint-only substitutions for a syntax colour, longest matches first. */
 	using Ligatures = Array<GlyphArrangementArray::Ligature>;

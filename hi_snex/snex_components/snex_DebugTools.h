@@ -294,6 +294,23 @@ struct PreprocessorMacroProvider : public SnexTokenProvider
 	std::function<String()> getSource;
 };
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+/** Per-editor or serialized LSP session. Parse once, then use the same cursor for lookup and edits. */
+struct GraphCompletion
+{
+	using Graph = scriptnode::dsl::Compiler;
+	mcl::CompletionContext parse(const String& code, const String& line, int start, int index, bool exact = false);
+	bool active() const { return cursor.kind != Graph::Cursor::Outside; }
+	TokenCollection::List matches(const jit::Diagnostics::Report* report) const;
+
+private:
+	Graph::Cursor cursor;
+	String source, input;
+	bool exact = false;
+	mutable std::unique_ptr<scriptnode::metadata::Catalogue> catalogue;
+};
+#endif
+
 /** Register shared providers. A serialized caller can reuse built-ins between source snapshots.
     Only the fixed, two-channel default database is cached, never macros or contextual symbols. */
 void addCompletionProviders(TokenCollection& collection, std::function<UriLocationTree::Ptr()> getTree,
@@ -315,6 +332,21 @@ struct SnexLanguageManager : public mcl::LanguageManager,
 	UriLocationTree::Ptr scopeTree;
 	UriLocationTree::Ptr diagnosticTree;
 	UriLocation baseLocation;
+
+	void setReport(jit::Diagnostics::Report::Ptr report)
+	{
+		diagnosticTree = report != nullptr ? report->rootScope : nullptr;
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+		diagnosticReport = report;
+#endif
+	}
+
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+	jit::Diagnostics::Report::Ptr diagnosticReport;
+	mutable GraphCompletion graphCompletion;
+	mcl::CompletionContext parseAutocompleteContext(const CodeDocument& document,
+	                                               const CodeDocument::Position& position) const override;
+#endif
 
 	UriLocation createUriLocation(const CodeDocument::Position& position) const override
 	{

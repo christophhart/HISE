@@ -121,7 +121,20 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 		result.owner = domain;
 		if (last == "$") result.word.setStart(result.word.getStart() - 1);
 	}
-	else if (last == "@") result.kind = Cursor::Suppressed;
+	else if (last == "const") result.kind = Cursor::ConstantType;
+	else if (last == "@")
+	{
+		// An ID in a declaration or annotation introduces a new name, not a placement.
+		result.kind = previous == "define" || !brackets.empty() ? Cursor::Suppressed : Cursor::Instance;
+		if (result.word.getStart() > 0 && source[result.word.getStart() - 1] == '@')
+			result.word.setStart(result.word.getStart() - 1);
+	}
+	else if (last == "." && (previous.isEmpty() || previous == "[" || previous == "," || previous == ";" || previous == "{"))
+	{
+		result.kind = Cursor::PropertyClass;
+		if (result.word.getStart() > 0 && source[result.word.getStart() - 1] == '.')
+			result.word.setStart(result.word.getStart() - 1);
+	}
 	else if (last == ".")
 	{
 		result.kind = third == "@" ? Cursor::Member : Cursor::Factory;

@@ -73,6 +73,7 @@ struct Normalizer : public PassBase
 				Expression ref;
 				ref.offset = entry.second.offset;
 				ref.path = entry.first;
+				ref.instanceReference = true;
 				auto node = instantiate(ref);
 				if (!canInline(node)) throw TokenLocation::Error{ ref.offset, "Unplaced instance @" + entry.first };
 				expand(node.outputs, offline);
@@ -362,13 +363,29 @@ private:
 			Evaluator(ast, *e.transform).lower(node, cable, catalogue);
 			if (node.path != "$assertUnit" && !catalogue.find(node.path)) throw TokenLocation::Error{ e.offset, "Missing node: " + node.path };
 		}
-		else if (auto binding = lookup(scope, e.path))
+		else if (auto binding = e.instanceReference ? nullptr : lookup(scope, e.path))
 		{
-			if (binding->argument.cableArgument || !e.children.empty())
-				throw TokenLocation::Error{ e.offset, "Expected audio expression for " + e.path };
+			const auto& arg = binding->argument;
+			if (!e.children.empty()) throw TokenLocation::Error{ e.offset, "Expected audio expression for " + e.path };
 			const auto occurrence = (int)scopes.size();
 			scopes.push_back({ scope, {}, {}, binding->caller });
-			node = instantiate(binding->argument, occurrence, operand, cable, trace, exported);
+			if (arg.cableArgument)
+			{
+				// A lone @id template argument can name a cable endpoint or an audio placement.
+				// Only the use of the formal determines which one is intended.
+				if (arg.outputs.size() != 1 || arg.outputs.front().size() != 1)
+					throw TokenLocation::Error{ e.offset, "Expected audio expression for " + e.path };
+				const auto& stage = arg.outputs.front().front();
+				auto it = ast.declarations.find(stage.path);
+				if (!stage.reference || !stage.next.empty() || it == ast.declarations.end() || !it->second.isInstance)
+					throw TokenLocation::Error{ e.offset, "Expected audio expression for " + e.path };
+				Expression placement;
+				placement.path = stage.path;
+				placement.offset = stage.offset;
+				placement.instanceReference = true;
+				node = instantiate(placement, occurrence, operand, cable, trace, exported);
+			}
+			else node = instantiate(arg, occurrence, operand, cable, trace, exported);
 			if (node.innerScope < 0) node.innerScope = occurrence;
 		}
 		else if (declaration != ast.declarations.end())

@@ -374,6 +374,7 @@ private:
 		ast.declarations.emplace(id, GraphAST::Declaration{ true, 0, std::move(node) });
 		node = GraphAST::Expression{};
 		node.path = id;
+		node.instanceReference = true;
 	}
 
 	std::vector<GraphAST::Row*> nested;

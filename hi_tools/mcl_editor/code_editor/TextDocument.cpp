@@ -2008,11 +2008,13 @@ bool TextDocument::matchesLocation(const UriLocation& l) const
 	return baseLocation.sameUriAndProcessorId(l);
 }
 
-AutocompleteTokenData TextDocument::createAutocompleteData(Point<int> lineAndCol) const
+AutocompleteTokenData TextDocument::createAutocompleteData(Point<int> lineAndCol, const LanguageManager* manager) const
 {
 	AutocompleteTokenData data;
-
-	const auto context = CompletionContext::parse(doc.getLine(lineAndCol.x), lineAndCol.y);
+	const CodeDocument::Position position(doc, lineAndCol.x, lineAndCol.y);
+	const auto context = manager != nullptr ? manager->parseAutocompleteContext(doc, position)
+	                                        : CompletionContext::parse(doc.getLine(lineAndCol.x), lineAndCol.y);
+	data.triggerCompletion = context.triggerCompletion;
 	data.isCommentLine = context.isComment;
 	if (data.isCommentLine)
 		return data;
@@ -2023,7 +2025,7 @@ AutocompleteTokenData TextDocument::createAutocompleteData(Point<int> lineAndCol
 	data.autocompletePosition = { data.lineNumber, range.getStart() };
 	data.input = context.input;
 	data.tokenBefore = context.previousExpression;
-	data.charIndex = CodeDocument::Position(doc, data.lineNumber, lineAndCol.y).getPosition();
+	data.charIndex = position.getPosition();
 	return data;
 }
 

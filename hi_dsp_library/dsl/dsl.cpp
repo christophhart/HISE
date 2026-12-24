@@ -1,7 +1,7 @@
 #include <set>
 #include "GraphAST.cpp"
 #include "NetworkHelpers.cpp"
-#include "dsl_Tokens.cpp"
+#include "dsl_Tokens.h"
 #include "dsl_Evaluator.cpp"
 #include "dsl_Conversions.cpp"
 #include "dsl_Parser.cpp"

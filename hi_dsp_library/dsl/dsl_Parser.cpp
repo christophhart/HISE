@@ -19,17 +19,18 @@ struct Parser : public TokenIterator<GraphToken>, public PassBase
 	{
 		while (!isEOF())
 		{
+			const auto count = ast.definitions.size();
 			try
 			{
-				const auto count = ast.definitions.size();
 				parseDeclaration();
-				if (ast.definitions.size() > count) ast.definitions.back().end = getOffset();
 			}
 			catch (const TokenLocation::Error& e)
 			{
 				errors.push_back(e);
 				skipToStatementBoundary();
 			}
+			// A recovered declaration must not leak its formals into the next statement.
+			if (ast.definitions.size() > count) ast.definitions.back().end = getOffset();
 		}
 		for (const auto& symbol : unresolved)
 			if (ast.constants.count(symbol.first))
@@ -77,7 +78,7 @@ private:
 		if (braces) skip();
 	}
 
-	void parseConstant()
+	void parseConstant(const String& comment)
 	{
 		Constant body;
 		body.declaredAt = getOffset();
@@ -93,6 +94,7 @@ private:
 		const auto at = getOffset();
 		const auto name = identifier();
 		ast.definitions.push_back({ name, at });
+		if (comment.isNotEmpty()) ast.declarationComments.emplace(at, comment);
 		body.trace.emplace_back(name, at);
 		if (ast.constants.count(name) || ast.declarations.count(name) || name == "true" || name == "false")
 			location.throwError("Invalid or duplicate constant: " + name);
@@ -190,7 +192,7 @@ private:
 			if (!ast.imports.emplace(name, at).second)
 				throw TokenLocation::Error{ at, "Duplicate import " + name };
 		}
-		else if (matchIf(T::const_)) parseConstant();
+		else if (matchIf(T::const_)) parseConstant(comment);
 		else if (matchIf(T::using_) || matchIf(T::define_) || matchIf(T::template_))
 		{
 			const bool instance = keyword == T::define_;
@@ -198,6 +200,7 @@ private:
 			const auto at = getOffset();
 			const auto name = identifier();
 			ast.definitions.push_back({ name, at });
+			if (comment.isNotEmpty()) ast.declarationComments.emplace(at, comment);
 			if (ast.declarations.count(name) || ast.constants.count(name)) location.throwError("Duplicate declaration: " + name);
 			auto& declaration = ast.declarations[name];
 			declaration.isInstance = instance;
@@ -246,9 +249,12 @@ private:
 		}
 		else if (matchIf(T::dot) || matchIf(T::at))
 		{
-			ast.names.push_back({ currentValue.toString(), keyword == T::dot ? "class" : "@", {}, getOffset() });
-			auto& blocks = keyword == T::dot ? ast.classes : ast.selectors;
+			const auto at = getOffset();
 			const auto name = identifier();
+			// A lone dot has no identifier yet. Never publish the previous token's value.
+			ast.names.push_back({ name, keyword == T::dot ? "class" : "@", {}, at });
+			if (comment.isNotEmpty() && keyword == T::dot) ast.declarationComments.emplace(at, comment);
+			auto& blocks = keyword == T::dot ? ast.classes : ast.selectors;
 			if (blocks.count(name)) location.throwError("Duplicate property block: " + name);
 			parseProperties(blocks[name], false);
 		}
@@ -259,13 +265,7 @@ private:
 			ast.offset = start;
 			ast.id = graphId;
 			ast.directExport = currentType != T::openBrace;
-			if (matchIf(T::at))
-			{
-				ast.exportInstance = true;
-				ast.graph.offset = getOffset();
-				ast.graph.path = path(true);
-			}
-			else if (ast.directExport) ast.graph = parseExpression();
+			if (ast.directExport) ast.graph = parseExpression();
 			else
 			{
 				parseProperties(ast.properties, false, &ast.graph);
@@ -602,7 +602,14 @@ private:
 
 	bool startsCableArgument() const
 	{
-		if (currentType == T::at) return true;
+		if (currentType == T::at)
+		{
+			auto look = static_cast<const TokenIterator<T>&>(*this);
+			look.skip();
+			look.skip();
+			return look.currentType == T::dot || look.currentType == T::cable || look.currentType == T::rawCable
+			    || look.currentType == T::matchRange || look.currentType == T::comma || look.currentType == T::greaterThan;
+		}
 		if (currentType == T::identifier && !ast.definitions.empty() && !ast.definitions.back().end
 		    && ast.definitions.back().formals.count(currentValue.toString()))
 		{
@@ -613,7 +620,11 @@ private:
 		if (currentType != T::openParen) return false;
 		auto look = static_cast<const TokenIterator<T>&>(*this);
 		look.skip();
-		if (look.currentType == T::at) return true;
+		if (look.currentType == T::at)
+		{
+			look.skipToBoundary({ T::arrow, T::plus, T::branch, T::comma, T::pipe, T::closeParen }, AnglePolicy::Templates);
+			return look.currentType != T::arrow && look.currentType != T::plus && look.currentType != T::branch;
+		}
 		look.skipToBoundary({ T::comma, T::closeParen }, AnglePolicy::Templates);
 		return look.currentType == T::comma;
 	}
@@ -671,7 +682,12 @@ private:
 		}
 		else
 		{
-			if (constant() || currentType == T::openBrace) parseTransform(term);
+			if (matchIf(T::at))
+			{
+				term.instanceReference = true;
+				term.path = path(true);
+			}
+			else if (constant() || currentType == T::openBrace) parseTransform(term);
 			else term.path = path();
 			if (matchIf(T::lessThan))
 			{

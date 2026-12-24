@@ -1441,7 +1441,7 @@ void TextEditor::updateAutocomplete(bool forceShow /*= false*/)
 	AutocompleteTokenData data;
 	
 	// Reuse the editor's TextDocument; REST uses the same extraction with a temporary one.
-	data = document.createAutocompleteData(o);
+	data = document.createAutocompleteData(o, getLanguageManager());
 
 	if (data.isCommentLine)
 	{
@@ -1463,31 +1463,36 @@ void TextEditor::updateAutocomplete(bool forceShow /*= false*/)
 	if(tokenCollection != nullptr)
 		tokenCollection->updateIfSync();
 
-	bool hasContextEntries = false;
-	if (currentAutoComplete == nullptr && tokenCollection != nullptr && languageManager != nullptr &&
-		languageManager->getLanguageId() == LanguageIds::SNEX && hasKeyboardFocus(true))
+	const bool trigger = forceShow || data.triggerCompletion || hasDotAndNotFloat || hasScopeOperator;
+	const bool opening = currentAutoComplete == nullptr;
+	const bool snex = languageManager != nullptr && languageManager->getLanguageId() == LanguageIds::SNEX;
+	TokenCollection::QueryResult result;
+	bool queried = false;
+	auto query = [&]()
 	{
-		// Finish a pending SNEX scan before deciding whether a new popup has entries.
-		if (diagnosticsTimer.isTimerRunning() &&
-			(forceShow || data.input.isNotEmpty() || hasDotAndNotFloat || hasScopeOperator))
-			diagnosticsTimer.timerCallback();
+		auto loc = languageManager->createUriLocation(CodeDocument::Position(getDocument(), data.charIndex));
+		result = tokenCollection->query(loc, data.tokenBefore);
+		queried = true;
+	};
 
-		if (data.input.isNotEmpty())
-		{
-			auto loc = languageManager->createUriLocation(CodeDocument::Position(getDocument(), data.charIndex));
-			for (auto token : tokenCollection->getTokens(loc, data.tokenBefore))
-			{
-				if (token->matches(data.input, data.tokenBefore, data.lineNumber))
-				{
-					hasContextEntries = true;
-					break;
-				}
-			}
-		}
+	bool show = trigger;
+	if (tokenCollection != nullptr && languageManager != nullptr && hasKeyboardFocus(true) &&
+		(trigger || data.input.isNotEmpty()) && ((snex && opening) || data.triggerCompletion ||
+		                                        (!opening && currentAutoComplete->exclusive)))
+	{
+		if (snex && (opening || data.triggerCompletion) && diagnosticsTimer.isTimerRunning())
+			diagnosticsTimer.flushForCompletion();
+		query();
+		if (result.exclusive)
+			show = !result.tokens.isEmpty();
+		else if (!show)
+			for (auto token : result.tokens)
+				if (token->matches(data.input, data.tokenBefore, data.lineNumber)) { show = true; break; }
 	}
+	else if (!show && data.input.isNotEmpty() && tokenCollection != nullptr)
+		show = tokenCollection->hasEntries(data.input, data.tokenBefore, data.lineNumber);
 
-	if (forceShow || hasContextEntries || ((data.input.isNotEmpty() && tokenCollection != nullptr &&
-		tokenCollection->hasEntries(data.input, data.tokenBefore, data.lineNumber)) || hasDotAndNotFloat || hasScopeOperator))
+	if (show)
 	{
 		if (!hasKeyboardFocus(true))
 		{
@@ -1496,10 +1501,12 @@ void TextEditor::updateAutocomplete(bool forceShow /*= false*/)
 		}
 
 		if (currentAutoComplete != nullptr)
-			currentAutoComplete->setInput(data.input, data.tokenBefore, data.lineNumber);
-		else if(tokenCollection != nullptr)
+			currentAutoComplete->setInput(data, queried ? &result : nullptr);
+		else if (tokenCollection != nullptr && languageManager != nullptr)
 		{
-			parent->addAndMakeVisible(currentAutoComplete = new Autocomplete(tokenCollection, data.input, data.tokenBefore, data.lineNumber, data.charIndex, this));
+			if (!queried) query();
+			if (result.exclusive && result.tokens.isEmpty()) return;
+			parent->addAndMakeVisible(currentAutoComplete = new Autocomplete(data, result, this));
 			addKeyListener(currentAutoComplete);
 		}
 
@@ -3817,12 +3824,12 @@ void mcl::TextEditor::renderTextUsingGlyphArrangement(juce::Graphics& g)
 
 void TextEditor::LiveDiagnosticsTimer::timerCallback()
 {
-	if (parent.getDocument().getNumLines() == 0)
-		return;
-    
-	if (parent.currentAutoComplete != nullptr)
-		return;
+	if (parent.currentAutoComplete == nullptr) flushForCompletion();
+}
 
+void TextEditor::LiveDiagnosticsTimer::flushForCompletion()
+{
+	if (parent.getDocument().getNumLines() == 0) return;
 	jassert(diagnosticsFunction);
 	diagnosticsFunction(true);
 
