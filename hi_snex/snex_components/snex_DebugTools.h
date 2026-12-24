@@ -387,10 +387,11 @@ struct SnexLanguageManager : public mcl::LanguageManager,
 		return !debugValues.isEmpty();
 	}
 
-	CodeTokeniser* createCodeTokeniser() override
-	{
-		return new CPlusPlusCodeTokeniser();
-	}
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+	const Ligatures* getLigatures(int token) const override;
+#endif
+	static CodeEditorComponent::ColourScheme createColourScheme();
+	CodeTokeniser* createCodeTokeniser() override;
 
 	void processBookmarkTitle(juce::String& bookmarkTitle) override
 	{

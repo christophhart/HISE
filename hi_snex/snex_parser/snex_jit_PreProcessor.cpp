@@ -684,6 +684,9 @@ String Preprocessor::process()
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	blocksFound.clear();
 	graphRanges.clear();
+#if HISE_DSL_EXPERIMENTAL
+	dslBlockLines.clear();
+#endif
 	Array<TextBlock*> directives;
 	TextBlock* graphStart = nullptr;
 	int graphDepth = 0;
@@ -725,6 +728,10 @@ String Preprocessor::process()
 			if (!graphStart || input.parameters != b.is(PreprocessorTokens::endParameters_))
 				b.throwError(b.is(PreprocessorTokens::endGraph_) ? "Unexpected #endgraph" : "Unexpected #endparameters");
 			if (conditions.size() != graphDepth) b.throwError("Missing #endif before block end");
+#if HISE_DSL_EXPERIMENTAL
+			if (conditionMode)
+				dslBlockLines.add({ graphStart->getLineRange().getStart(), b.getLineRange().getStart() + 1 });
+#endif
 			// Also mask inactive graphs: SNOB preparation can defer runtime branches.
 			if (!input.parameters)
 				graphRanges.emplace_back(input.header, b.getCharNumber() + String(PreprocessorTokens::endGraph_).length());

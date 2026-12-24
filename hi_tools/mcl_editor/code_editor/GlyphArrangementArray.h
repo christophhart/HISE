@@ -53,11 +53,26 @@ public:
 	int getToken(int row, int col, int defaultIfOutOfBounds) const;
 	void clearTokens(int index);
 	void applyTokens(int index, Selection zone);
+	/** Paint-only substitutions. Each outline uses one unit per column and one unit of font height. */
+	struct Ligature
+	{
+		String text;
+		Path outline;
+	};
+
+	struct LigatureRun
+	{
+		const Array<Ligature>& shapes;
+		Path path;
+		int append(GlyphArrangement& source, const Array<int>& tokens, int index, float baseline,
+		           Range<float> visibleRange);
+	};
+
 	juce::GlyphArrangement getGlyphs(int index,
 		float baseline,
 		int token,
 		Range<float> visibleRange,
-		bool withTrailingSpace = false) const;
+		bool withTrailingSpace = false, LigatureRun* run = nullptr) const;
 
 	struct Entry : public ReferenceCountedObject
 	{

@@ -121,22 +121,7 @@ SnexPlayground::SnexPlayground(ui::WorkbenchData* data, bool isTestMode) :
 		
 	}
 
-	CodeEditorComponent::ColourScheme scheme;
-
-	scheme.set("Error", Colour(0xffFF8888));
-	scheme.set("Comment", Colour(0xFF88CC88));
-	scheme.set("Keyword", Colour(0xFFBBBBFF));
-	scheme.set("Operator", Colour(0xFFBBBBBB));
-	scheme.set("Identifier", Colour(0xFFDDDDDD));
-	scheme.set("Integer", Colour(0xFFFFBBBB));
-	scheme.set("Float", Colour(0xFFFFBBBB));
-	scheme.set("String", Colour(0xFFFF0000));
-	scheme.set("Bracket", Colour(0xFFDDDDDD));
-	scheme.set("Punctuation", Colour(0xFFBBBBBB));
-	scheme.set("Preprocessor Text", Colour(0xFFBBBB88));
-	scheme.set("Deactivated", Colour(0xFF777777));
-
-	ed.colourScheme = scheme;
+	ed.colourScheme = debug::SnexLanguageManager::createColourScheme();
 	ed.setShowNavigation(false);
 
 	addAndMakeVisible(assembly);

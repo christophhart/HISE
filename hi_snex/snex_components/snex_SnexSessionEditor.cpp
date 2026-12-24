@@ -147,22 +147,7 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	auto& codeEditor = editor.editor;
 	codeEditor.setPopupLookAndFeel(new PopupLookAndFeel());
 
-	CodeEditorComponent::ColourScheme scheme;
-	scheme.set("Error", Colour(0xFFFF8888));
-	scheme.set("Comment", Colour(0xFF88CC88));
-	scheme.set("Keyword", Colour(0xFFBBBBFF));
-	scheme.set("Operator", Colour(0xFFBBBBBB));
-	scheme.set("Identifier", Colour(0xFFDDDDDD));
-	scheme.set("Integer", Colour(0xFFFFBBBB));
-	scheme.set("Float", Colour(0xFFFFBBBB));
-	scheme.set("String", Colour(0xFFFF0000));
-	scheme.set("Bracket", Colour(0xFFDDDDDD));
-	scheme.set("Punctuation", Colour(0xFFBBBBBB));
-	scheme.set("Preprocessor Text", Colour(0xFFBBBB88));
-	// MCL uses the JavascriptTokeniser index for inactive text even with a C++ tokeniser.
-	scheme.set("Scoped Statement", Colour(0xFFDDDDDD));
-	scheme.set("Deactivated", Colour(0xFF777777));
-	codeEditor.colourScheme = scheme;
+	codeEditor.colourScheme = debug::SnexLanguageManager::createColourScheme();
 	codeEditor.setShowNavigation(false);
 	codeEditor.getGutterComponent().setOwner(session.get());
 #if HISE_DSL_EXPERIMENTAL && USE_BACKEND

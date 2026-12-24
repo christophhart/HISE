@@ -363,13 +363,17 @@ public:
 	/** Return a glyph arrangement for the given row. If token != -1, then
 	 only glyphs with that token are returned.
 	 */
-	juce::GlyphArrangement getGlyphsForRow(int row, Range<float> visibleRange, int token = -1, bool withTrailingSpace = false) const;
+	using LigatureRun = GlyphArrangementArray::LigatureRun;
+	juce::GlyphArrangement getGlyphsForRow(int row, Range<float> visibleRange, int token = -1,
+	                                     bool withTrailingSpace = false, LigatureRun* run = nullptr) const;
 
 	/** Return all glyphs whose bounding boxes intersect the given area. This method
 		may be generous (including glyphs that don't intersect). If token != -1, then
 		only glyphs with that token mask are returned.
 	 */
-	juce::GlyphArrangement findGlyphsIntersecting(juce::Rectangle<float> area, int token = -1) const;
+	juce::GlyphArrangement findGlyphsIntersecting(juce::Rectangle<float> area, int token = -1,
+	                                             LigatureRun* run = nullptr) const;
+	void drawGlyphs(Graphics& g, Rectangle<float> area, int token, const LanguageManager* manager) const;
 
 	void drawWhitespaceRectangles(int row, Graphics& g);
 

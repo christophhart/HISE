@@ -88,6 +88,10 @@ struct Preprocessor
 		Array<int> originalIndices;
 	};
 	std::vector<SourceBlock> blocksFound;
+#if HISE_DSL_EXPERIMENTAL
+	/** Complete DSL blocks including both directives, populated by getDeactivatedLines(). */
+	Array<Range<int>> dslBlockLines;
+#endif
 	/** After process(), disable graph bodies with #if 0 while preserving offsets and #parameters. */
 	String sourceWithoutGraphs() const;
 	bool preserveDirectives = false;

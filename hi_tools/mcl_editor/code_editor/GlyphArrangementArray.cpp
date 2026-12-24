@@ -328,11 +328,42 @@ void mcl::GlyphArrangementArray::applyTokens(int index, Selection zone)
 	entry->tokensAreDirty = false;
 }
 
+int GlyphArrangementArray::LigatureRun::append(GlyphArrangement& source, const Array<int>& tokens,
+                                              int index, float baseline, Range<float> visibleRange)
+{
+	const auto& first = source.getGlyph(index);
+	for (const auto& shape : shapes)
+	{
+		if (shape.text[0] != first.getCharacter()) continue;
+		const int length = shape.text.length();
+		if (length < 2 || index + length > jmin(source.getNumGlyphs(), tokens.size())) continue;
+
+		int i = 1;
+		for (; i < length; ++i)
+		{
+			const auto& next = source.getGlyph(index + i);
+			if (tokens[index + i] != tokens[index] || next.getCharacter() != shape.text[i] ||
+			    next.getBaselineY() != first.getBaselineY()) break;
+		}
+		if (i != length) continue;
+
+		auto box = first.getBounds().translated(TEXT_INDENT, baseline);
+		box.setRight(source.getGlyph(index + length - 1).getRight() + TEXT_INDENT);
+		if (visibleRange.isEmpty() || visibleRange.intersects({ box.getX(), box.getRight() }))
+		{
+			auto scale = AffineTransform::scale(box.getWidth() / length, box.getHeight());
+			path.addPath(shape.outline, scale.translated(box.getX(), box.getY()));
+		}
+		return length;
+	}
+	return 0;
+}
+
 GlyphArrangement mcl::GlyphArrangementArray::getGlyphs(int index,
 	float baseline,
 	int token,
 	Range<float> visibleRange,
-	bool withTrailingSpace) const
+	bool withTrailingSpace, LigatureRun* run) const
 {
 	if (!isPositiveAndBelow(index, lines.size()))
 	{
@@ -354,6 +385,16 @@ GlyphArrangement mcl::GlyphArrangementArray::getGlyphs(int index,
 	{
 		if (token == -1 || entry->tokens[n] == token)
 		{
+			// Match on the original row before clipping. Never modify the cached layout used for editing.
+			if (run != nullptr)
+			{
+				if (auto count = run->append(glyphSource, entry->tokens, n, baseline, visibleRange))
+				{
+					n += count - 1;
+					continue;
+				}
+			}
+
 			auto glyph = glyphSource.getGlyph(n);
 
 #if JUCE_WINDOWS

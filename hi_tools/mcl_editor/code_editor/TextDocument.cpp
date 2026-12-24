@@ -287,7 +287,8 @@ Rectangle<float> mcl::TextDocument::getGlyphBounds(Point<int> index, GlyphArrang
 	return getBoundsOnRow(index.x, Range<int>(first, first + 1), m).getRectangle(0);
 }
 
-GlyphArrangement mcl::TextDocument::getGlyphsForRow(int row, Range<float> visibleRange, int token, bool withTrailingSpace) const
+GlyphArrangement mcl::TextDocument::getGlyphsForRow(int row, Range<float> visibleRange, int token,
+                                                    bool withTrailingSpace, LigatureRun* run) const
 {
 	lines.lines[row]->ensureReadyToPaint(lines.font);
 
@@ -295,10 +296,22 @@ GlyphArrangement mcl::TextDocument::getGlyphsForRow(int row, Range<float> visibl
 		getVerticalPosition(row, Metric::baseline),
 		token,
 		visibleRange,
-		withTrailingSpace);
+		withTrailingSpace, run);
 }
 
-GlyphArrangement mcl::TextDocument::findGlyphsIntersecting(Rectangle<float> area, int token) const
+void TextDocument::drawGlyphs(Graphics& g, Rectangle<float> area, int token, const LanguageManager* manager) const
+{
+	if (auto* shapes = manager != nullptr ? manager->getLigatures(token) : nullptr)
+	{
+		LigatureRun run { *shapes, {} };
+		findGlyphsIntersecting(area, token, &run).draw(g);
+		g.fillPath(run.path);
+	}
+	else
+		findGlyphsIntersecting(area, token).draw(g);
+}
+
+GlyphArrangement mcl::TextDocument::findGlyphsIntersecting(Rectangle<float> area, int token, LigatureRun* run) const
 {
 	auto range = getRangeOfRowsIntersecting(area);
 	auto rows = Array<RowData>();
@@ -318,7 +331,7 @@ GlyphArrangement mcl::TextDocument::findGlyphsIntersecting(Rectangle<float> area
 			if (token != -1 && !lines.containsToken(n, token))
 				continue;
 
-			auto l = getGlyphsForRow(n, visibleRange, token);
+			auto l = getGlyphsForRow(n, visibleRange, token, false, run);
 
 			glyphs.addGlyphArrangement(std::move(l));
 		}
@@ -640,21 +653,27 @@ bool TextDocument::navigateUpDown(juce::Point<int>& index, bool down) const
 			// is wrapped), so in this case we just jump to the next line...
 			auto isLastCharacter = newIndex.y >= getNumColumns(newIndex.x);
 
-			if (sameLine && !isLastCharacter)
+			if (sameLine && !isLastCharacter && !foldManager.isFolded(index.x))
 			{
+				if (newIndex == index) return false;
 				index = newIndex;
 				return true;
 			}
 		}
+
+		// Skip hidden rows without entering them. A fold can extend through EOF.
+		const int step = down ? 1 : -1;
+		int nextRow = index.x + step;
+		while (isPositiveAndBelow(nextRow, getNumRows()) && foldManager.isFolded(nextRow))
+			nextRow += step;
+		if (!isPositiveAndBelow(nextRow, getNumRows())) return false;
 
 		if (columnTryingToMaintain != -1)
 			index.y = columnTryingToMaintain;
 		else
 			columnTryingToMaintain = getColumnIndexAccountingTabs(index);
 
-		
-
-		auto upIntoLineBreak = !down && getNumLinesForRow(index.x - 1) > 1;
+		auto upIntoLineBreak = !down && getNumLinesForRow(nextRow) > 1;
 
 		if (upIntoLineBreak)
 		{
@@ -663,17 +682,17 @@ bool TextDocument::navigateUpDown(juce::Point<int>& index, bool down) const
 
 			b = b.translated(0.0f, -1.0f * getRowHeight());
 
-			index = findIndexNearestPosition(b.getBottomLeft());
-			return true;
+			auto target = findIndexNearestPosition(b.getBottomLeft());
+			if (target.x == nextRow)
+			{
+				index = target;
+				return true;
+			}
 		}
-		else
-		{
-			index.x += down ? 1 : -1;
-			index.x = jlimit(0, getNumRows()-1, index.x);
-			index.y = jmin(index.y, getNumColumns(index.x));
 
-			applyTabsToPosition(index, columnTryingToMaintain);
-		}
+		index.x = nextRow;
+		index.y = jmin(index.y, getNumColumns(index.x));
+		applyTabsToPosition(index, columnTryingToMaintain);
 
 		return true;
 	}
@@ -749,31 +768,15 @@ void mcl::TextDocument::navigate(juce::Point<int>& i, Target target, Direction d
 	switch (direction)
 	{
 	case Direction::forwardRow:
-		advance = [this](Point<int>& i) 
+		advance = [this](Point<int>& i)
 		{
-            auto lastX = i.x;
-			auto ok = navigateUpDown(i, true); 
-
-            if(i.x == lastX)
-                return false;
-            
-			while (foldManager.isFolded(i.x))
-				ok = navigateUpDown(i, true);
-
-			return ok;
+			const int lastRow = i.x;
+			return navigateUpDown(i, true) && i.x != lastRow;
 		};
 		get = [this](Point<int> i) { return getCharacter(i); };
 		break;
 	case Direction::backwardRow:
-		advance = [this](Point<int>& i) 
-		{ 
-			auto ok = navigateUpDown(i, false);
-
-			while (foldManager.isFolded(i.x))
-				ok = navigateUpDown(i, false);
-
-			return ok;
-		};
+		advance = [this](Point<int>& i) { return navigateUpDown(i, false); };
 		get = [this](Point<int> i) { navigateLeftRight(i, false); return getCharacter(i); };
 		break;
 	case Direction::forwardCol:

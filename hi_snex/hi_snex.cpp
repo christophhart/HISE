@@ -164,6 +164,10 @@ using String = juce::String;
 #include "snex_core/snex_jit_FunctionScope.h"
 #include "snex_core/snex_jit_BaseCompiler.h"
 
+#if !HISE_HEADLESS_SNEX_COMPILER && !HISE_NO_GUI_TOOLS && HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+#include "snex_components/snex_SnexTokeniser.h"
+#endif
+
 #if HI_RUN_UNIT_TESTS && !HISE_HEADLESS_SNEX_COMPILER
 #include "unit_test/snex_jit_UnitTestCase.cpp"
 #include "unit_test/snex_jit_IndexTest.cpp"

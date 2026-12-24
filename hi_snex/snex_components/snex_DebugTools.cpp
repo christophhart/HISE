@@ -236,6 +236,114 @@ void debug::TemplateProvider::addTokens(mcl::TokenCollection::List& tokens)
 }
 
 #if !HISE_NO_GUI_TOOLS
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+const debug::SnexLanguageManager::Ligatures* debug::SnexLanguageManager::getLigatures(int token) const
+{
+	if (token != SnexTokeniser::graphConnection && token != CPlusPlusCodeTokeniser::tokenType_operator)
+		return nullptr;
+
+	// Draw once on a 10 x 18 grid per character, then normalise to MCL's actual font cells.
+	static const Ligatures shapes = []
+	{
+		Ligatures result;
+		Path strokes;
+		auto line = [&](float x1, float y1, float x2, float y2)
+		{
+			strokes.startNewSubPath(x1, y1);
+			strokes.lineTo(x2, y2);
+		};
+		auto add = [&](const char* text, float scale = 1.0f)
+		{
+			Path outline;
+			PathStrokeType(1.35f, PathStrokeType::curved, PathStrokeType::rounded)
+				.createStrokedPath(outline, strokes);
+			const auto centre = outline.getBounds().getCentre();
+			outline.applyTransform(AffineTransform::scale(scale, scale, centre.x, centre.y)
+			                       .scaled(0.1f, 1.0f / 18.0f));
+			result.add({ text, std::move(outline) });
+			strokes.clear();
+		};
+		auto head = [&](float tip, float inset)
+		{
+			line(tip + inset, 5.5f, tip, 10.0f);
+			strokes.lineTo(tip + inset, 14.5f);
+		};
+		auto rails = [&](float start, float end)
+		{
+			line(start, 8.5f, end, 8.5f);
+			line(start, 11.5f, end, 11.5f);
+		};
+
+		head(2, 5);
+		head(28, -5);
+		rails(4, 26);
+		add("<=>");
+		line(4, 5.5f, 4, 14.5f);
+		rails(4, 26);
+		head(28, -5);
+		add("|=>");
+		line(2, 10, 18, 10);
+		head(18, -5);
+		add("->");
+		rails(2, 16);
+		head(18, -5);
+		add("=>");
+		rails(3, 17);
+		line(7, 15, 13, 5);
+		constexpr float comparisonScale = 0.9f;
+		add("!=", comparisonScale);
+		rails(2, 18);
+		add("==", comparisonScale);
+		for (bool less : { true, false })
+		{
+			float tip = less ? 4 : 16;
+			line(20 - tip, 5, tip, 8.5f);
+			strokes.lineTo(20 - tip, 12);
+			line(4, 15, 16, 15);
+			add(less ? "<=" : ">=", comparisonScale);
+		}
+		return result;
+	}();
+	return &shapes;
+}
+#endif
+
+CodeEditorComponent::ColourScheme debug::SnexLanguageManager::createColourScheme()
+{
+	CodeEditorComponent::ColourScheme scheme;
+	scheme.set("Error", Colour(0xFFFF8888));
+	scheme.set("Comment", Colour(0xFF88CC88));
+	scheme.set("Keyword", Colour(0xFFBBBBFF));
+	scheme.set("Operator", Colour(0xFFBBBBBB));
+	scheme.set("Identifier", Colour(0xFFDDDDDD));
+	scheme.set("Integer", Colour(0xFFFFBBBB));
+	scheme.set("Float", Colour(0xFFFFBBBB));
+	scheme.set("String", Colour(0xFFFF0000));
+	scheme.set("Bracket", Colour(0xFFDDDDDD));
+	scheme.set("Punctuation", Colour(0xFFBBBBBB));
+	scheme.set("Preprocessor Text", Colour(0xFFBBBB88));
+	// MCL uses the JavascriptTokeniser index for inactive text even with a C++ tokeniser.
+	scheme.set("Scoped Statement", Colour(0xFFDDDDDD));
+	scheme.set("Deactivated", Colour(0xFF777777));
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+	scheme.set("Graph ID", Colour(0xffb6ce96));
+	scheme.set("Graph Unit", Colour(0xffda8fdc));
+	scheme.set("Graph Connection", Colour(0xFFEEEEEE));//Colour(0xFF8FCAE2));
+	scheme.set("Secondary Keyword", Colour(0xFFBDD9EA));
+	scheme.set("Graph Class", Colour(0xFFE6BA8E));
+#endif
+	return scheme;
+}
+
+CodeTokeniser* debug::SnexLanguageManager::createCodeTokeniser()
+{
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+	return new SnexTokeniser(doc);
+#else
+	return new CPlusPlusCodeTokeniser();
+#endif
+}
+
 mcl::FoldableLineRange::List debug::SnexLanguageManager::createLineRange(const CodeDocument& doc)
 {
 	auto lineRanges = LanguageManager::createLineRange(doc);
@@ -250,6 +358,27 @@ mcl::FoldableLineRange::List debug::SnexLanguageManager::createLineRange(const C
 		lineRanges.add(new mcl::FoldableLineRange(doc, { r.getStart() - 2, r.getEnd() }));
 	}
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+	for (auto lines : p.dslBlockLines)
+	{
+		// MCL's constructor takes the last included line, unlike Range<int>.
+		using Fold = mcl::FoldableLineRange;
+		Fold::Ptr block = new Fold(doc, { lines.getStart(), lines.getEnd() - 1 });
+		int insertAt = lineRanges.size();
+		for (int i = lineRanges.size(); --i >= 0;)
+		{
+			auto child = lineRanges[i];
+			auto range = child->getLineRange();
+			if (range.getStart() < lines.getStart()) continue;
+			insertAt = i;
+			if (!lines.contains(range)) continue;
+			child->parent = block.get();
+			block->children.insert(0, child);
+			lineRanges.remove(i);
+		}
+		lineRanges.insert(insertAt, block);
+	}
+#endif
 	return lineRanges;
 }
 #endif

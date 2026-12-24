@@ -1114,13 +1114,13 @@ void mcl::CodeMap::HoverPreview::paint(Graphics& g)
 	g.setColour(Colours::black);
 
 
-	if (auto colourScheme = parent.getColourScheme())
+	if (auto* editor = parent.findParentComponentOfClass<FullEditor>())
 	{
-		for (int i = 0; i < colourScheme->types.size(); i++)
+		const auto& colours = editor->editor.colourScheme.types;
+		for (int i = 0; i < colours.size(); i++)
 		{
-			g.setColour(colourScheme->types[i].colour);
-			auto glyphs = document.findGlyphsIntersecting(displayBounds, i);
-			glyphs.draw(g);
+			g.setColour(colours[i].colour);
+			document.drawGlyphs(g, displayBounds, i, editor->editor.getLanguageManager());
 		}
 	}
 

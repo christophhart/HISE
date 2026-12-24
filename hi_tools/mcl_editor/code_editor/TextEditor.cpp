@@ -3804,7 +3804,7 @@ void mcl::TextEditor::renderTextUsingGlyphArrangement(juce::Graphics& g)
         for (int n = 0; n < colourScheme.types.size(); ++n)
         {
 			g.setColour (colourScheme.types[n].colour);
-            document.findGlyphsIntersecting (g.getClipBounds().toFloat(), n).draw (g);
+            document.drawGlyphs(g, g.getClipBounds().toFloat(), n, getLanguageManager());
         }
     }
     else

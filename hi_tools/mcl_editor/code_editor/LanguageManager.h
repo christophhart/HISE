@@ -47,6 +47,10 @@ public:
     
     virtual CodeTokeniser* createCodeTokeniser() = 0;
 
+	/** Return paint-only substitutions for a syntax colour, longest matches first. */
+	using Ligatures = Array<GlyphArrangementArray::Ligature>;
+	virtual const Ligatures* getLigatures(int token) const { return nullptr; }
+
     virtual FoldableLineRange::List createLineRange(const juce::CodeDocument& doc);
 
     struct InplaceDebugValue: public ReferenceCountedObject

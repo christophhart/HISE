@@ -15,6 +15,185 @@ struct GraphFoundationTests : public FilterableUnitTest
 
 	void runTest() override
 	{
+#if !HISE_NO_GUI_TOOLS && HISE_DSL_EXPERIMENTAL
+		if (shouldRunTest("Embedded DSL folding"))
+		{
+			/** Setup: Named graph and parameter blocks, a nested brace and ordinary SNEX.
+			 *  Scenario: Collapse and reopen the graph while its child is folded.
+			 *  Expected: Both directives belong to each fold and adjacent SNEX stays visible.
+			 */
+			GlobalScope scope;
+			CodeDocument doc;
+			doc.replaceAllContent("// #graph\n#graph <Test>\nexport {\n Graph:core.gain;\n};\n#endgraph\n"
+			                      "int x;\n#parameters <Gain>\nexport { Level[$gain]; };\n#endparameters\n"
+			                      "int f() {\n return x;\n}\n");
+			snex::debug::SnexLanguageManager manager(doc, scope);
+			mcl::FoldableLineRange::Holder holder(doc);
+			holder.setRanges(manager.createLineRange(doc));
+			expect(holder.getRangeWithStartAtLine(0) == nullptr);
+			expect(holder.getRangeWithStartAtLine(10) != nullptr);
+			holder.toggleFoldState(2);
+			holder.toggleFoldState(1);
+			expect(holder.isFolded(2) && holder.isFolded(5) && !holder.isFolded(6));
+			holder.toggleFoldState(1);
+			expect(!holder.isFolded(2) && holder.isFolded(3) && !holder.isFolded(5));
+			holder.toggleFoldState(7);
+			expect(holder.isFolded(8) && holder.isFolded(9) && !holder.isFolded(10));
+		}
+		if (shouldRunTest("Navigate folded graph at EOF"))
+		{
+			/** Setup: Two folded blocks, the last ending without a trailing newline.
+			 *  Scenario: Move down across the first fold, down again at EOF, then back up.
+			 *  Expected: The caret visits only visible headers and stays put at EOF.
+			 */
+			using Document = mcl::TextDocument;
+			GlobalScope scope;
+			CodeDocument doc;
+			doc.replaceAllContent("#parameters <Gain>\nexport {};\n#endparameters\n#graph\nexport empty;\n#endgraph");
+			snex::debug::SnexLanguageManager manager(doc, scope);
+			Document text(doc);
+			auto& folds = text.getFoldableLineRangeHolder();
+			folds.setRanges(manager.createLineRange(doc));
+			folds.toggleFoldState(0);
+			folds.toggleFoldState(3);
+			expect(folds.isFolded(doc.getNumLines() - 1));
+			Point<int> caret(0, 2);
+			text.navigate(caret, Document::Target::character, Document::Direction::forwardRow);
+			expect(caret == Point<int>(3, 2));
+			text.navigate(caret, Document::Target::character, Document::Direction::forwardRow);
+			expect(caret == Point<int>(3, 2));
+			text.navigate(caret, Document::Target::character, Document::Direction::backwardRow);
+			expect(caret == Point<int>(0, 2));
+		}
+		if (shouldRunTest("SNEX operator ligatures"))
+		{
+			/** Setup: A syntax-coloured MCL row and the SNEX language manager.
+			 *  Scenario: Paint operators, clip an arrow and split it across styles and baselines.
+			 *  Expected: Paths replace complete operators without changing the editable glyphs.
+			 */
+			using T = snex::debug::SnexTokeniser;
+			using Rows = mcl::GlyphArrangementArray;
+			GlobalScope scope;
+			CodeDocument doc;
+			snex::debug::SnexLanguageManager manager(doc, scope);
+			expect(manager.getLigatures(T::tokenType_comment) == nullptr);
+			expect(manager.getLigatures(T::tokenType_string) == nullptr);
+			for (auto text : { "->", "=>", "|=>", "<=>", "!=", "==", "<=", ">=" })
+			{
+				const int token = String(text).endsWithChar('>') ? (int)T::graphConnection : (int)T::tokenType_operator;
+				auto* shapes = manager.getLigatures(token);
+				expect(shapes != nullptr);
+				if (shapes == nullptr) continue;
+				Rows rows;
+				rows.set(0, text);
+				auto entry = rows.lines[0];
+				entry->ensureReadyToPaint(Font(18.0f));
+				for (auto& style : entry->tokens) style = token;
+				Rows::LigatureRun run { *shapes, {} };
+				expectEquals(rows.getGlyphs(0, 20, token, {}, false, &run).getNumGlyphs(), 0, text);
+				expect(!run.path.isEmpty(), text);
+				if (String(text) == "==" || String(text) == "->")
+				{
+					const float width = entry->glyphs.getGlyph(1).getRight() - entry->glyphs.getGlyph(0).getLeft();
+					const float scale = String(text) == "==" ? 0.9f : 1.0f;
+					expectWithinAbsoluteError(run.path.getBounds().getWidth() / width, scale * 17.35f / 20, 0.01f);
+				}
+				expectEquals(rows.getGlyphs(0, 20, token, {}).getNumGlyphs(), String(text).length(), text);
+				if (String(text) != "<=>") continue;
+				auto bounds = run.path.getBounds();
+				Rows::LigatureRun clipped { *shapes, {} };
+				rows.getGlyphs(0, 20, token, { bounds.getRight() - 1, bounds.getRight() }, false, &clipped);
+				expect(clipped.path.getBounds() == bounds);
+				entry->tokens.set(1, T::tokenType_comment);
+				expectEquals(run.append(entry->glyphs, entry->tokens, 0, 20, {}), 0);
+				entry->tokens.set(1, token);
+				entry->glyphs.getGlyph(1).moveBy(0, 18);
+				expectEquals(run.append(entry->glyphs, entry->tokens, 0, 20, {}), 0);
+			}
+		}
+		if (shouldRunTest("Embedded graph highlighting"))
+		{
+			/** Setup: Mixed SNEX, graph and parameter blocks in a live document.
+			 *  Scenario: Start painting inside blocks, jump backwards and edit a directive.
+			 *  Expected: DSL colours cover entire tokens, including expressions, only in DSL bodies.
+			 */
+			using T = snex::debug::SnexTokeniser;
+			CodeDocument doc;
+			doc.replaceAllContent("/*\n#graph\n*/\nint x;\n  #graph <Effect>\n"
+			                      "import Filter;\n@left.Level |=> { int } -> math.add\n#endgraph\nfloat y;\n"
+			                      "#parameters <Filter>\nexport { Level[-60..1 $gain]; };\n#endparameters\n");
+			T tokeniser(doc);
+			auto scheme = tokeniser.getDefaultColourScheme();
+			expectEquals(scheme.types[T::graphId].name, String("Graph ID"));
+			expectEquals(scheme.types[T::graphUnit].name, String("Graph Unit"));
+			expectEquals(scheme.types[T::graphConnection].name, String("Graph Connection"));
+			expectEquals(scheme.types[T::secondaryKeyword].name, String("Secondary Keyword"));
+			expectEquals(scheme.types[T::graphClass].name, String("Graph Class"));
+			auto check = [&](int line, String token, int expected)
+			{
+				CodeDocument::Iterator it(CodeDocument::Position(doc, line, doc.getLine(line).indexOf(token)));
+				auto start = it.getPosition();
+				expectEquals(tokeniser.readNextToken(it), expected, token);
+				expectEquals(it.getPosition() - start, token.length(), token);
+			};
+			check(10, "$gain", T::graphUnit);
+			check(10, "-60", T::tokenType_integer);
+			check(10, "..", T::tokenType_operator);
+			check(8, "float", T::tokenType_keyword);
+			check(6, "@left", T::graphId);
+			check(6, "|=>", T::graphConnection);
+			check(6, "->", T::graphConnection);
+			check(6, "int", T::tokenType_identifier);
+			check(5, "import", T::tokenType_keyword);
+			check(3, "int", T::tokenType_keyword);
+			doc.deleteSection(CodeDocument::Position(doc, 4, 2).getPosition(),
+			                  CodeDocument::Position(doc, 4, 8).getPosition());
+			check(6, "int", T::tokenType_keyword);
+			doc.insertText(CodeDocument::Position(doc, 4, 2).getPosition(), "#graph");
+			check(6, "int", T::tokenType_identifier);
+			doc.replaceAllContent("#graph\n| ? => <=> +=\n#endgraph\nptr->value;");
+			for (auto op : { "|", "?", "=>", "<=>" }) check(1, op, T::graphConnection);
+			check(1, "+=", T::tokenType_operator);
+			check(3, "-", T::tokenType_operator); // JUCE reads the two characters separately.
+			doc.replaceAllContent("#graph\n@unfinished");
+			check(1, "@unfinished", T::graphId);
+			doc.replaceAllContent("int NumDisplayTables; int NumDisplayBuffers; int Graph;\n#graph\n"
+			                      ".level { NodeColour:0xff112233; };\nconst value LEVEL = 1;\n"
+			                      "const operator Add { += LEVEL };\nconst expr Clip { Math.abs(input) };\n"
+			                      "export { Graph: core.gain[@left, /* style */ .level] -> other.unknown;\n"
+			                      "Parameters:{ Pitch <=> @somenode.FreqRatio; }; };\n#endgraph");
+			check(7, "FreqRatio", T::secondaryKeyword);
+			check(7, "@somenode", T::graphId);
+			check(7, ".", T::tokenType_punctuation);
+			check(7, "Parameters", T::secondaryKeyword);
+			check(6, "Graph", T::secondaryKeyword);
+			check(6, "core.gain", T::secondaryKeyword);
+			check(6, "other", T::tokenType_identifier);
+			check(6, "unknown", T::tokenType_identifier);
+			check(6, ".level", T::graphClass);
+			check(5, "expr", T::secondaryKeyword);
+			check(4, "operator", T::secondaryKeyword);
+			check(3, "value", T::secondaryKeyword);
+			check(2, "NodeColour", T::secondaryKeyword);
+			check(2, ".level", T::graphClass);
+			check(0, "Graph", T::tokenType_identifier);
+			check(0, "NumDisplayTables", T::secondaryKeyword);
+			check(0, "NumDisplayBuffers", T::secondaryKeyword);
+			doc.replaceAllContent("#graph\nexport core.gain[Folded:true, Bypassed:false];\n#endgraph");
+			check(1, "true", T::tokenType_keyword);
+			check(1, "false", T::tokenType_keyword);
+			doc.replaceAllContent("SNEX_NODE(MyNode);\nExternalData data; PrepareSpecs specs; ProcessData<2> block;\n"
+			                      "span<float, 2> samples; ExternalDataWrapper custom;");
+			check(0, "SNEX_NODE", T::secondaryKeyword);
+			check(0, "MyNode", T::tokenType_identifier);
+			check(1, "ExternalData", T::secondaryKeyword);
+			check(1, "PrepareSpecs", T::secondaryKeyword);
+			check(1, "ProcessData", T::secondaryKeyword);
+			check(2, "span", T::secondaryKeyword);
+			check(2, "float", T::tokenType_keyword);
+			check(2, "ExternalDataWrapper", T::tokenType_identifier);
+		}
+#endif
 		if (shouldRunTest("Shared token vocabulary"))
 		{
 			/** Setup: A second vocabulary extends a common operator.
