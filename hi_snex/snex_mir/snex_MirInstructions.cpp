@@ -1792,7 +1792,8 @@ struct InstructionParsers
 		if ((bool)state.currentTree["IsPointerMember"])
 		{
 			auto& rm = state.registerManager;
-			auto base = rm.getOperandForChild(0, RegisterType::Pointer);
+			// MIR memory operands require a register even for a directly named global.
+			auto base = rm.loadIntoRegister(0, RegisterType::Pointer);
 			auto offset = state[InstructionPropertyIds::Offset];
 			rm.registerCurrentTextOperand("i64:" + offset + "(" + base + ")", MIR_T_P, RegisterType::Value);
 			return Result::ok();

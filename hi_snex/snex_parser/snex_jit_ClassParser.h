@@ -46,6 +46,7 @@ public:
 	virtual ~ClassParser() {};
 
 	TemplateParameter::List templateArguments;
+	NamespacedIdentifier enclosingTemplate;
 
 	void registerTemplateArguments(TemplateParameter::List& templateList, const NamespacedIdentifier& scopeId);
 

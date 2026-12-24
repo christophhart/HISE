@@ -118,7 +118,9 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 
 					auto specialFunctionType = (FunctionClass::SpecialSymbols)classData->getSpecialFunctionType();
 
-					if (specialFunctionType == FunctionClass::Constructor || specialFunctionType == FunctionClass::Destructor)
+					// Default constructor bodies are separate lifecycle steps. Their callers already
+					// construct bases and members in declaration order, including for stack objects.
+					if (specialFunctionType == FunctionClass::Constructor && !classData->args.isEmpty())
 					{
 						if (auto cs = dynamic_cast<ClassScope*>(scope))
 						{
@@ -132,33 +134,14 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 
 									for (auto& m : baseSpecialFunctions)
 									{
-										// We need to change the parent ID to the derived class
-										//auto specialFunctionId = st->id.getChildId(m.id.getIdentifier());
-
-										//auto fc = new FunctionCall(location, nullptr, { specialFunctionId, m.returnType }, {});
-
 										auto fc = new FunctionCall(location, nullptr, {m.id, m.returnType}, {});
 										fc->setObjectExpression(new ThisPointer(location, TypeInfo(st, false, true)));
 
 										l.add(fc);
 									}
 
-									if (specialFunctionType == FunctionClass::Constructor)
-									{
-										for (int i = l.size() - 1; i >= 0; i--)
-											statements->addStatement(l[i], true);
-									}
-
-#if 0
-									if (specialFunctionType == FunctionClass::Destructor)
-									{
-										for (int i = l.size() - 1; i >= 0; i--)
-										{
-											Symbol s(NamespacedIdentifier("this"), TypeInfo(cs->typePtr.get()));
-											StatementWithControlFlowEffectBase::addDestructorToAllChildStatements(statements, s);
-										}
-									}
-#endif
+									for (int i = l.size() - 1; i >= 0; i--)
+										statements->addStatement(l[i], true);
 								}
 							}
 						}

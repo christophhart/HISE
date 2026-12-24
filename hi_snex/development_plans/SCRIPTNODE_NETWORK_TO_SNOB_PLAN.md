@@ -11,10 +11,22 @@ The playground now passes ordinary, fixed and dependent template bases plus `tem
 (inherited `setParameter<P>` and `get<I>` on two specializations). `template_native_chain.h` and
 `template_native_chain_block.h` use the real `<parameter>` include, `parameter::empty` and an inherited
 `container::chain` of `math::add<NV>` and `math::mul<NV>`. They check named setters through child references,
-implicit and explicit receivers, frame processing and stereo block processing. Last macOS Debug run:
-14 inheritance fixtures and 979 total playground cases passed. These supersede the corresponding historical
-probe failures below. Native indexed setters, persistent connections, wrapped callback discovery and standalone
-SNOB execution are not proven by these fixtures.
+implicit and explicit receivers, frame processing and stereo block processing. These supersede the corresponding
+historical probe failures below.
+
+`template_plain_parameter.h` now binds `parameter::plain` to a native child from a handwritten template
+constructor. Two instances retain independent targets across frame calls. Native indexed setters resolve by
+registered index. `template_root_constructor.h` covers distinct specializations and stack construction.
+
+For default construction the compiler emits a lifetime schedule: bases, owned members, then handwritten
+bodies. Native placement hooks run directly in C++, not through MIR. The backend resolves each body against
+its concrete receiver. Successful steps unwind in reverse order. `native-root-lifetime` exercises failure
+partway through a nested object, shared MIR/interpreter storage and explicit instance replay. This does not
+provide general exception unwinding through MIR for arbitrary calls inside a handwritten body. Parameterized
+root constructors are outside this slice.
+
+Last macOS Debug run: 16 inheritance fixtures on each backend, 983 playground cases and 50 LSP tests passed.
+`parameter::list`, inherited wrapped callback discovery and standalone network SNOB execution remain open.
 
 ## D/E sprint rules
 

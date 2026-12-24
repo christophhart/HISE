@@ -572,7 +572,8 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 
 	virtual ~FunctionCollectionBase() { jassert(liveRoots.isEmpty()); }
 
-	/** Placement hooks for opaque native members in backend-owned global storage. */
+	/** One ordered lifetime step. Native hooks run directly in C++; SNEX bodies are resolved
+	    against the linked backend using the concrete receiver and lexical method IDs. */
 	struct NativeRoot
 	{
 		Identifier id;
@@ -580,6 +581,8 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 		size_t size = 0;
 		void (*construct)(void*) = nullptr;
 		void (*destruct)(void*) = nullptr;
+		String receiver;
+		NamespacedIdentifier constructorId, destructorId;
 	};
 
 	/** Optional initial storage for sequential, offline instances of one linked program.
@@ -647,13 +650,15 @@ protected:
 	static NamespacedIdentifier getMainId();
 	// Native placement needs local storage even when the backend cannot lend its roots.
 	virtual RootStorage getNativeRootStorage(const Identifier& id) const { return getRootStorage(id); }
+	virtual FunctionData resolveLifecycleBody(const String&, const NamespacedIdentifier&) { return {}; }
 	void destroyNativeRoots();
 
 private:
 	struct LiveRoot
 	{
 		void* address;
-		void (*destruct)(void*);
+		void* function;
+		void* context;
 	};
 	Array<LiveRoot> liveRoots;
 };

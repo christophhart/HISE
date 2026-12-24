@@ -601,6 +601,35 @@ snex::jit::BlockParser::StatementPtr BlockParser::addConstructorToComplexTypeDef
 			}
 				
 			
+			// Use the global lifetime order for default SNEX constructors, but emit ordinary
+			// calls for stack storage. Library-only types retain their custom inliners.
+			if (cf.args.isEmpty() && n->getSubExpr(0) == nullptr && n->initValues == nullptr)
+			{
+				Operations::Statement::List steps;
+				bool hasBody = false;
+				auto append = [&](ComplexType& type, size_t offset)
+				{
+					FunctionClass::Ptr functions = type.getFunctionClass();
+					auto ctor = functions->getSpecialFunction(FunctionClass::Constructor);
+					auto step = new Operations::FunctionCall(location, nullptr, { ctor.id, ctor.returnType }, {});
+					auto root = new Operations::VariableReference(location, Symbol(id, currentTypeInfo));
+					step->setObjectExpression(new Operations::MemoryReference(location, root,
+					                                                          TypeInfo(&type, false, true), (int)offset));
+					steps.add(step);
+					return false;
+				};
+				StructType::visitLifetime(currentTypeInfo, append, [&](StructType& type, size_t offset)
+				{
+					hasBody |= type.hasConstructorBody;
+					return type.hasConstructorBody && append(type, offset);
+				});
+				if (hasBody)
+				{
+					for (auto step : steps) ab->addStatement(step);
+					continue;
+				}
+			}
+
 			auto call = new Operations::FunctionCall(location, nullptr, Symbol(cf.id, TypeInfo(Types::ID::Void)), {});
 			auto obj = new Operations::VariableReference(location, Symbol(id, TypeInfo(currentTypeInfo)));
 

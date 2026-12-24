@@ -150,6 +150,7 @@ struct Engine: public snex::jit::FunctionCollectionBase,
 
 private:
 	RootStorage getNativeRootStorage(const Identifier& id) const override;
+	jit::FunctionData resolveLifecycleBody(const String& receiver, const jit::NamespacedIdentifier& id) override;
 
 	UriLocation debugLocation;
 	Statement* debugCall = nullptr;

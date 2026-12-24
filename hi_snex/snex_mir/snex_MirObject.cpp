@@ -84,6 +84,18 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 
 	FunctionData getFunction(const NamespacedIdentifier& functionId) override;
 
+	FunctionData resolveLifecycleBody(const String& receiver, const NamespacedIdentifier& id) override
+	{
+		LoweringFunction body;
+		body.id = id;
+		body.returnType = LoweringType(Types::ID::Void);
+		auto label = body.toMirLabel(NamespacedIdentifier::fromString(receiver));
+		FunctionData result;
+		if (auto it = lifecycleFunctions.find(label); it != lifecycleFunctions.end())
+			result.function = it->second;
+		return result;
+	}
+
 	virtual VariableStorage getVariable(const Identifier& id) const override
 	{
 		for (auto& a : dataIds)
@@ -189,6 +201,7 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 	HashMap<String, size_t> dataSizes;
 
 	std::map<String, FunctionData> functionMap;
+	std::map<String, void*> lifecycleFunctions;
 	std::map<String, LoweringFunction> rootFunctions;
 
 	ValueTree globalData;
@@ -599,6 +612,9 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 
 						//fd.numBytes = main_func->u.func. u.func->num_bytes;
 
+						// Preserve the full signature for void bodies taking only a receiver.
+						if (x->nres == 0 && x->nargs == 1 && String(x->vars->varr[0].name) == "_this_")
+							getFunctionClass()->lifecycleFunctions.emplace(String(x->name), fd.function);
 						getFunctionClass()->functionMap.emplace(s, fd);
 					}
                 }

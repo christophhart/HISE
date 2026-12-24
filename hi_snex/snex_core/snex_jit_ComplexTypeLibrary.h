@@ -686,6 +686,13 @@ struct StructType : public ComplexType,
 	using OpaqueVisitor = std::function<bool(ComplexType&, size_t)>;
 	static bool visitOpaqueMembers(const TypeInfo& type, const OpaqueVisitor& visit, size_t offset = 0);
 
+	/** Compiler-side lifetime order: bases, owned members, then the enclosing SNEX body. */
+	using BodyVisitor = std::function<bool(StructType&, size_t)>;
+	static bool visitLifetime(const TypeInfo& type, const OpaqueVisitor& native, const BodyVisitor& body,
+	                          size_t offset = 0);
+	bool hasConstructorBody = false;
+	bool hasDestructorBody = false;
+
 	void setSizeFromObjectSize(size_t size)
 	{
 		externalyDefinedSize = size;

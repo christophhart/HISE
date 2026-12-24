@@ -16,7 +16,7 @@ END_TEST_DATA
 
 template <int NV> struct Network: public container::chain<parameter::plain<math::add<NV>, 0>, math::add<NV>>
 {
-	void bind()
+	Network()
 	{
 		auto& target = this->get<0>();
 		this->getParameter<0>().connect<0>(target);
@@ -25,13 +25,12 @@ template <int NV> struct Network: public container::chain<parameter::plain<math:
 
 Network<1> first;
 Network<1> second;
+parameter::plain<math::add<1>, 0> unbound;
 
 int main(int input)
 {
-	// An update before binding must not dereference the null target.
-	first.setParameter<0>(99.0);
-	first.bind();
-	second.bind();
+	// A separate unbound parameter must not dereference its null target.
+	unbound.call(99.0);
 	first.setParameter<0>(3.0);
 	second.setParameter<0>(5.0);
 	span<float, 2> data = { 0.0f };

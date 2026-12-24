@@ -7,6 +7,7 @@ struct Trace
 	int attempts = 0, destroyed = 0, payloads = 0, failAt = 0;
 	bool valid = true;
 	juce::Array<void*> live;
+	juce::String events;
 };
 
 static thread_local Trace* trace = nullptr;
@@ -23,6 +24,7 @@ struct Owner
 
 	Owner()
 	{
+		trace->events << "+";
 		if (++trace->attempts == trace->failAt)
 			throw juce::String("Native owner initialisation failed");
 		trace->valid &= !trace->live.contains(this);
@@ -31,6 +33,7 @@ struct Owner
 
 	static void destroy(void* address)
 	{
+		trace->events << "-";
 		++trace->destroyed;
 		trace->valid &= trace->live.getLast() == address;
 		if (trace->live.contains(address))
@@ -65,6 +68,7 @@ static void registerOwner(jit::Compiler& compiler)
 	    (void*)+[](void* p) { new (p) Owner(); });
 	add(FunctionClass::getSpecialSymbol(st->id, FunctionClass::Destructor), Types::ID::Void, (void*)Owner::destroy);
 	add("serial", Types::ID::Integer, (void*)Owner::serial);
+	add("record", Types::ID::Void, (void*)+[](void* p) { trace->events << Owner::serial(p); });
 	st->setSizeFromObjectSize(sizeof(Owner));
 	compiler.registerExternalComplexType(st);
 }
@@ -80,6 +84,94 @@ void SnexFFTTest::testNativeRootLifetime()
 		return;
 
 	using namespace native_root_test;
+
+	/** Setup: Two native owners with handwritten child and parent lifecycle bodies.
+	 *  Scenario: Construct normally or fail during placement of the second owner.
+	 *  Expected: Only completed objects run destructor bodies, before their members are destroyed.
+	 */
+	for (bool interpret : { false, true })
+	{
+		for (bool fail : { false, true })
+		{
+			Trace log;
+			log.failAt = fail ? 2 : 0;
+			juce::ScopedValueSetter<Trace*> active(trace, &log);
+			jit::GlobalScope scope;
+			jit::Compiler compiler(scope);
+			compiler.setUseInterpreter(interpret);
+			registerOwner(compiler);
+			{
+				auto obj = compiler.compileJitObject(R"(
+					struct Child
+					{
+						NativeOwner a;
+						Child() { a.record(); }
+						~Child() { a.record(); }
+					};
+					struct Parent
+					{
+						Child child;
+						NativeOwner b;
+						Parent() { b.record(); }
+						~Parent() { b.record(); }
+					};
+					Parent parent;
+					int check(int unused) { return parent.b.serial(); }
+				)");
+				expect((bool)obj == !fail, compiler.getCompileResult().getErrorMessage());
+				if (fail) expect(compiler.getCompileResult().getErrorMessage().contains("Native owner initialisation failed"));
+				else expectEquals(log.events, String("+1+2"));
+			}
+			expectEquals(log.events, String(fail ? "+1+1-" : "+1+22-1-"));
+			expect(log.valid && log.live.isEmpty() && log.payloads == 0);
+		}
+	}
+
+	/** Setup: A templated base and derived object sharing storage between MIR and the interpreter.
+	 *  Scenario: End and replay the same linked program, then release it.
+	 *  Expected: One placement per instance, base body before derived, reverse teardown with live receivers.
+	 */
+	{
+		Trace log;
+		juce::ScopedValueSetter<Trace*> active(trace, &log);
+		{
+			jit::GlobalScope scope;
+			jit::Compiler compiler(scope);
+			registerOwner(compiler);
+			jit::FunctionCollectionBase::InitialState initial;
+			compiler.setInitialStateTarget(&initial);
+			auto objects = compiler.compileJitAndInterpreter(R"(
+				template <int N> struct Base
+				{
+					NativeOwner a;
+					Base() { a.record(); }
+					~Base() { a.record(); }
+				};
+				template <int N> struct Derived: public Base<N>
+				{
+					NativeOwner b;
+					Derived() { b.record(); }
+					~Derived() { b.record(); }
+				};
+				Derived<1> parent;
+				int check(int unused) { return parent.b.serial(); }
+			)");
+			expect(objects.first && objects.second, compiler.getCompileResult().getErrorMessage());
+			if (objects.first && objects.second)
+			{
+				expectEquals(log.events, String("+1+2"));
+				expectEquals(objects.first["check"].call<int>(0), 2);
+				initial.endInstance();
+				expectEquals(log.events, String("+1+22-1-"));
+				auto replay = initial.beginInstance();
+				expect(replay.wasOk(), replay.getErrorMessage());
+				if (replay.wasOk()) expectEquals(objects.second["check"].call<int>(0), 2);
+			}
+		}
+		expectEquals(log.events, String("+1+22-1-+1+22-1-"));
+		expect(log.valid && log.live.isEmpty() && log.payloads == 0);
+	}
+
 	const juce::String code = R"(
 		struct Parent { int tag = 42; NativeOwner member; };
 		template <typename T> struct Wrapper { T obj; NativeOwner handle; };

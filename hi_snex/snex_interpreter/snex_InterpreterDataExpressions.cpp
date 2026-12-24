@@ -439,13 +439,16 @@ struct ClassStatement : public Statement,
 		return Result::ok();
 	}
 
-	FunctionData* resolveFunctionCall(const FunctionData& fd, const StructType* receiverType)
+	FunctionData* resolveFunctionCall(const FunctionData& fd, const StructType* receiverType,
+	                                  const String* receiverName = nullptr)
 	{
 		if (!classType->id.isParentOf(fd.id))
 			return nullptr;
 
 		// Template instances share a lexical function ID but own different compiled bodies.
 		if (receiverType != nullptr && classType->id == receiverType->id && classType != receiverType)
+			return nullptr;
+		if (receiverName != nullptr && classType->id == fd.id.getParent() && classType->toString() != *receiverName)
 			return nullptr;
 
 		for (auto cs : childStatements[0]->childStatements)
@@ -468,7 +471,7 @@ struct ClassStatement : public Statement,
 			}
 			else if (auto subClass = cs->getTyped<ClassStatement>())
 			{
-				if (auto f = subClass->resolveFunctionCall(fd, receiverType))
+				if (auto f = subClass->resolveFunctionCall(fd, receiverType, receiverName))
 					return f;
 			}
 			else if (auto td = cs->getTyped<TemplateDefinition>())
@@ -477,7 +480,7 @@ struct ClassStatement : public Statement,
 				{
 					if (auto subClass = instance->getTyped<ClassStatement>())
 					{
-						if (auto f = subClass->resolveFunctionCall(fd, receiverType))
+						if (auto f = subClass->resolveFunctionCall(fd, receiverType, receiverName))
 							return f;
 					}
 				}

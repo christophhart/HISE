@@ -27,12 +27,13 @@ A cache miss must still produce a fully functional, independently owned instance
 JitObject / snob::Runtime A             JitObject / snob::Runtime B
     MirFunctionCollection A                 MirFunctionCollection B
     aligned instance storage A              aligned instance storage B
-    live native roots A                     live native roots B
+    live teardown stack A                   live teardown stack B
                  |                                  |
                  +-------- mir::CompiledProgram ----+
                            MIR context and modules
                            generated functions and typed root index
-                           layout, initial bytes and native root hooks
+                           layout and constructor-free initial bytes
+                           initialization schedule and lifecycle functions
                            immutable metadata and shareability decision
 ```
 
@@ -60,6 +61,9 @@ separate from argument numbering. Initially pass `_instance_` even to stateless 
       baseline for the recently optimized compiler.
 - [ ] Trace raw entry points, unchecked calls, generated function addresses passed to native code, external
       receivers, pointer immediates and global initializers. Include JIT, SNOB, CLI, workbench and test callers.
+      Trace `scheduleRootLifetime()` in `snex_core/snex_jit_BaseScope.cpp` through `resolveLifecycleBody()`,
+      constructor invocation, failure cleanup, normal teardown and `InitialState` replay. Record the current
+      `native-root-lifetime`, `template_root_constructor.h` and `template_plain_parameter.h` results.
 - [ ] Capture ordinary MIR dumps for scalar, nested member, native call and complex return examples. Include
       a no-inlining configuration so optimizations cannot conceal missing instance propagation.
 
@@ -76,6 +80,12 @@ separate from argument numbering. Initially pass `_instance_` even to stateless 
 - [ ] Replace raw `Runtime::findFunction()` results with bound object/function pairs. Migrate scalar dispatch,
       expressions, scriptnode callbacks, parameter setters, CLI and direct test invocations. Audit unchecked
       calls in `snex_library/snex_CallbackCollection.cpp`. Prefer existing object-aware call helpers.
+- [ ] Update lifecycle function registration and `MirFunctionCollection::resolveLifecycleBody()` in
+      `snex_mir/snex_MirObject.cpp`. The current lookup indexes void bodies taking only `_this_`. Match
+      generated default constructor and destructor bodies with `_instance_, _this_` instead, retaining the
+      concrete specialization and full MIR label. Bind `_instance_` as `FunctionData::object` and pass the
+      adjusted receiver as `_this_` for both construction and teardown. Native placement and destruction
+      hooks still take just the storage address. Preserve the interpreter's existing context convention.
 - [ ] Keep raw MIR input separate: do not infer a hidden argument or shareability for arbitrary untyped MIR.
 
 Exit: Existing JIT and SNOB suites pass, including pre-change format 9 artifacts, overloads, mixed scalar arguments,
@@ -91,10 +101,15 @@ member calls and native imports. The public signature of `float process(float)` 
       constants in shared storage only when their lifetime and immutability are established.
 - [ ] Lower global references to `_instance_ + offset` through the existing register manager. Handle scalar
       loads/stores, address-taking, references, by-value copies, spans, nested members and inlined bodies.
+      For `MemoryReference` with `IsPointerMember`, materialize the base in a register before addressing
+      the member, even for a direct global. Preserve full-width pointer loads, stores and null comparisons.
+      Only the root address calculation changes; the member offset remains relative to its receiver.
 - [ ] Resolve `getVariablePtr()`, root storage, debugger inspection and native initialization against the same
       aligned instance block. Keep a valid non-null receiver even when there are no mutable globals.
 - [ ] Audit initial references and pointers. Recreate instance-relative links against the new base. Reject
       sharing when provenance cannot be established; never leave a dangling compiler-owned pointer.
+      In particular, keep `parameter::plain` targets null in the initial bytes. Run constructor wiring against
+      each instance's final storage. Never copy a bound target from the first instance into another.
 
 Exit: One instance per compilation still passes all existing tests. No mutable SNEX global relies on a
 context-owned MIR data address. Check large and nonuniform initializers, padding, alignment and heap storage.
@@ -104,12 +119,21 @@ context-owned MIR data address. Check large and nonuniform initializers, padding
 - [ ] Extract `mir::CompiledProgram` from `MirFunctionCollection` in `snex_mir/snex_MirObject.{h,cpp}`.
       Finish all module linking and code generation before publishing immutable program data. Do not append
       modules or change host bindings on a published program.
-- [ ] Add an explicit instantiation path that allocates aligned storage, initializes it, runs native root hooks
-      and binds functions to that instance. Keep the existing compile-and-create-first-instance path.
+- [ ] Retain the compiler-generated initialization schedule on `CompiledProgram`. Despite its name, each
+      `FunctionCollectionBase::NativeRoot` can describe a native placement hook or a handwritten SNEX body.
+      Keep root identity, relative offset, size, stable native hooks and unbound lifecycle identities shared.
+      Preserve the order from `StructType::visitLifetime()` (bases, owned members, enclosing body). Do not
+      rediscover leaves at instantiation or invoke implicit child constructors a second time.
+- [ ] Add an explicit instantiation path that allocates aligned storage, restores initial bytes, binds lifecycle
+      functions to that instance and executes the schedule before exposing callbacks. Keep the existing
+      compile-and-create-first-instance path. A borrowing interpreter must not replay the owner's schedule.
 - [ ] Reuse `FunctionCollectionBase::initialiseNativeRoots()` and `destroyNativeRoots()` in
       `snex_core/snex_jit_JitCompiledFunctionClass.cpp`. Store initial bytes by offset, not by original address.
-      On failure destroy only successfully constructed roots in reverse order. Release storage before the
-      program, and keep code and required bindings alive throughout destruction.
+      Keep `liveRoots`, resolved receiver addresses and bound teardown contexts on each collection. Invoke
+      native placement directly from C++ so exceptions need not unwind through MIR. Arm each destructor only
+      after its step succeeds. On failure unwind completed steps in reverse order, including SNEX destructor
+      bodies, without touching other instances. Keep storage, code and bindings alive through teardown, then
+      release storage before the program.
 - [ ] Preserve the sequential scenario workflow in `snex_cli/snex_Scenarios.cpp`. Its `InitialState` currently
       resets fixed addresses. Reuse the new layout without confusing sequential reset with simultaneous sharing.
 - [ ] Initially allow additional instances only for audited self-contained programs. Keep the cache disabled.
@@ -117,6 +141,14 @@ context-owned MIR data address. Check large and nonuniform initializers, padding
 First acceptance test: compile `int counter = 0; int increment() { return ++counter; }` once. Create A and B.
 Assert identical function addresses, different object addresses and results A=1, A=2, B=1. Destroy the compiler
 and A, then verify B=2. Repeat in reverse destruction order and with a native object and independent heaps.
+
+Second acceptance test: adapt `tools/snex_playground/test_files/inheritance/template_plain_parameter.h`.
+The existing fixture has two globals in one program instance; that alone does not demonstrate sharing.
+Create two simultaneous instances of one compiled program. Expose separate setter and frame calls so the
+host can interleave them. Set A to 3 and B to 5, process zero frames and expect 3 and 5 respectively.
+Change only A to 12 and verify B still returns 5. Destroy A and the compiler, then update and process B.
+Repeat with reversed destruction order and with and without inlining. Extend `native-root-lifetime` to fail
+partway through B's construction while A is live; verify only B's completed steps unwind and A still works.
 
 ## Phase 4 - Enforce shareability and callback lifetime
 

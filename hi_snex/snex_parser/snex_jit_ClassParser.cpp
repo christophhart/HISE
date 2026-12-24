@@ -180,7 +180,28 @@ BlockParser::StatementPtr ClassParser::parseStatement(bool mustHaveSemicolon)
 		return parseSubclass(NamespaceHandler::Visibility::Private);
 	}
 
-	if (matchIf(JitTokens::destructor))
+	const bool destructor = matchIf(JitTokens::destructor);
+	// The injected class name is not a concrete type until specialization.
+	if (enclosingTemplate.isValid() && currentType == JitTokens::identifier &&
+	    currentValue.toString() == enclosingTemplate.getIdentifier().toString() &&
+	    compiler->namespaceHandler.getCurrentNamespaceIdentifier() == enclosingTemplate)
+	{
+		ParserHelpers::TokenIterator next(*this);
+		next.skip();
+		if (next.currentType == JitTokens::openParen)
+		{
+			match(JitTokens::identifier);
+			match(JitTokens::openParen);
+			auto kind = destructor ? FunctionClass::Destructor : FunctionClass::Constructor;
+			auto id = enclosingTemplate.getChildId(FunctionClass::getSpecialSymbol(enclosingTemplate, kind));
+			currentTypeInfo = TypeInfo(Types::ID::Void);
+			currentTypeIsConstexpr = false;
+			CommentAttacher ca(*this);
+			compiler->namespaceHandler.addSymbol(id, currentTypeInfo, NamespaceHandler::Function, ca.getInfo());
+			return matchIfSemicolonAndReturn(parseFunction({ id, currentTypeInfo }));
+		}
+	}
+	if (destructor)
 	{
 		matchType(templateArguments);
 		return parseComplexTypeDefinition(true);
@@ -509,6 +530,7 @@ BlockParser::StatementPtr ClassParser::parseSubclass(NamespaceHandler::Visibilit
 		{
 			NamespaceHandler::ScopedVisibilityState vs(compiler->namespaceHandler);
 			compiler->namespaceHandler.setVisiblity(defaultVisibility);
+			ScopedValueSetter<NamespacedIdentifier> current(enclosingTemplate, classId);
 			list = ca.withComment(parseStatementList());
 		}
 

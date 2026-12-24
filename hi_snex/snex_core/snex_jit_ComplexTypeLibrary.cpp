@@ -864,6 +864,12 @@ Result StructType::canBeHeapElement(const TypeInfo& type, bool checkDefaults, co
 
 bool StructType::visitOpaqueMembers(const TypeInfo& type, const OpaqueVisitor& visit, size_t offset)
 {
+	return visitLifetime(type, visit, {}, offset);
+}
+
+bool StructType::visitLifetime(const TypeInfo& type, const OpaqueVisitor& visit, const BodyVisitor& body,
+                              size_t offset)
+{
 	if (auto dyn = type.getTypedIfComplexType<DynType>())
 		return dyn->ownsStorage() && visit(*dyn, offset);
 
@@ -872,20 +878,35 @@ bool StructType::visitOpaqueMembers(const TypeInfo& type, const OpaqueVisitor& v
 		if (st->externalyDefinedSize != 0)
 			return visit(*st, offset);
 
-		for (auto m : st->memberData)
+		// Layout flattens base members. Visit each base once, not its flattened copies as well.
+		int firstMember = 0;
+		if (body)
 		{
-			if (m->typeInfo.isComplexType() && !m->typeInfo.isRef()
-			    && visitOpaqueMembers(m->typeInfo, visit, offset + m->offset + m->padding))
+			for (auto b : st->baseClasses)
+			{
+				auto base = b->baseClass.get();
+				auto start = base->getNumMembers() == 0 ? 0 : st->getMemberOffset(b->memberOffset);
+				if (visitLifetime(TypeInfo(base), visit, body, offset + start)) return true;
+				firstMember += base->getNumMembers();
+			}
+		}
+		for (int i = firstMember; i < st->memberData.size(); ++i)
+		{
+			auto m = st->memberData[i];
+			if (m->typeInfo.isComplexType() && !m->typeInfo.isRef() &&
+			    visitLifetime(m->typeInfo, visit, body, offset + m->offset + m->padding))
 				return true;
 		}
+		return body && (st->hasConstructorBody || st->hasDestructorBody) && body(*st, offset);
 	}
 	else if (auto span = type.getTypedIfComplexType<SpanType>())
 	{
 		auto element = span->getElementType();
-		if (element.isComplexType() && element.getComplexType()->hasConstructor())
+		if (element.isComplexType() && (element.getComplexType()->hasConstructor() ||
+		                                (body && element.getComplexType()->hasDestructor())))
 		{
 			for (int i = 0; i < span->getNumElements(); ++i)
-				if (visitOpaqueMembers(element, visit, offset + i * span->getElementSize()))
+				if (visitLifetime(element, visit, body, offset + i * span->getElementSize()))
 					return true;
 		}
 	}

@@ -696,6 +696,17 @@ jit::FunctionData Engine::resolveInterpretedFunctionCall(const jit::FunctionData
 	return {};
 }
 
+jit::FunctionData Engine::resolveLifecycleBody(const String& receiver, const jit::NamespacedIdentifier& id)
+{
+	jit::FunctionData body;
+	body.id = id;
+	body.returnType = Types::ID::Void;
+	for (auto c : rootClassDefinitions)
+		if (auto f = c->getTyped<nodes::ClassStatement>()->resolveFunctionCall(body, nullptr, &receiver))
+			return *f;
+	return {};
+}
+
 jit::FunctionData Engine::getFunction(const jit::NamespacedIdentifier& functionId)
 {
 	for (const auto& f : rootFunctions)

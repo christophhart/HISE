@@ -355,13 +355,12 @@ juce::Result RootClassData::callRootDestructors()
 	return result;
 }
 
-// MIR and the interpreter initialise globals from bytes, not from this temporary
-// compiler scope. Defer owning native leaves until their final addresses exist.
-static Result collectNativeRoots(Array<FunctionCollectionBase::NativeRoot>& roots, const Identifier& id,
+// Compile the lifetime order here. Both backends replay it against final instance storage.
+static Result scheduleRootLifetime(Array<FunctionCollectionBase::NativeRoot>& roots, const Identifier& id,
                                  const TypeInfo& type)
 {
 	auto result = Result::ok();
-	StructType::visitOpaqueMembers(type, [&](ComplexType& st, size_t offset)
+	StructType::visitLifetime(type, [&](ComplexType& st, size_t offset)
 	{
 		FunctionClass::Ptr fc = st.getFunctionClass();
 		auto ctor = fc->getSpecialFunction(FunctionClass::Constructor);
@@ -374,7 +373,20 @@ static Result collectNativeRoots(Array<FunctionCollectionBase::NativeRoot>& root
 
 		using Hook = void (*)(void*);
 		roots.add({ id, offset, st.getRequiredByteSize(), reinterpret_cast<Hook>(ctor.function),
-		            reinterpret_cast<Hook>(dtor.function) });
+		            reinterpret_cast<Hook>(dtor.function), {}, {}, {} });
+		return false;
+	}, [&](StructType& st, size_t offset)
+	{
+		FunctionCollectionBase::NativeRoot step;
+		step.id = id;
+		step.offset = offset;
+		step.size = st.getRequiredByteSize();
+		step.receiver = st.toString();
+		if (st.hasConstructorBody)
+			step.constructorId = st.id.getChildId(FunctionClass::getSpecialSymbol(st.id, FunctionClass::Constructor));
+		if (st.hasDestructorBody)
+			step.destructorId = st.id.getChildId(FunctionClass::getSpecialSymbol(st.id, FunctionClass::Destructor));
+		roots.add(step);
 		return false;
 	});
 	return result;
@@ -395,7 +407,7 @@ juce::Result RootClassData::callRootConstructors(Array<FunctionCollectionBase::N
 				if (deferred != nullptr && !ts.s.typeInfo.isRef())
 				{
 					auto count = deferred->size();
-					r = collectNativeRoots(*deferred, ts.s.id.getIdentifier(), ts.s.typeInfo);
+					r = scheduleRootLifetime(*deferred, ts.s.id.getIdentifier(), ts.s.typeInfo);
 					if (r.failed())
 						return r;
 					if (count != deferred->size())

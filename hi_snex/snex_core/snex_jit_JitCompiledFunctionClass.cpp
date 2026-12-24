@@ -107,8 +107,26 @@ Result FunctionCollectionBase::initialiseNativeRoots(const Array<NativeRoot>& ro
 				throw String("Invalid storage for native root " + root.id.toString());
 
 			auto address = static_cast<uint8*>(storage.address) + root.offset;
-			root.construct(address);
-			liveRoots.add({ address, root.destruct });
+			if (root.construct != nullptr)
+			{
+				root.construct(address);
+				liveRoots.add({ address, reinterpret_cast<void*>(root.destruct), nullptr });
+				continue;
+			}
+
+			auto resolve = [&](const NamespacedIdentifier& id)
+			{
+				auto f = resolveLifecycleBody(root.receiver, id);
+				if (f.function == nullptr) throw String("Missing lifecycle body: " + id.toString());
+				return f;
+			};
+
+			// Resolve teardown first. A failing constructor must not arm its own destructor.
+			FunctionData destructor;
+			if (root.destructorId.isValid()) destructor = resolve(root.destructorId);
+			if (root.constructorId.isValid()) resolve(root.constructorId).callVoid(address);
+			// Even a constructor-only step marks the instance active until endInstance().
+			liveRoots.add({ address, destructor.function, destructor.object });
 		}
 	}
 	catch (const String& error)
@@ -119,7 +137,7 @@ Result FunctionCollectionBase::initialiseNativeRoots(const Array<NativeRoot>& ro
 	catch (...)
 	{
 		destroyNativeRoots();
-		return Result::fail("Native root construction failed");
+		return Result::fail("Root construction failed");
 	}
 	return Result::ok();
 }
@@ -129,7 +147,20 @@ void FunctionCollectionBase::destroyNativeRoots()
 	while (!liveRoots.isEmpty())
 	{
 		auto root = liveRoots.removeAndReturn(liveRoots.size() - 1);
-		root.destruct(root.address);
+		if (root.function == nullptr) continue;
+		try
+		{
+			FunctionData destructor;
+			destructor.function = root.function;
+			destructor.object = root.context;
+			destructor.callVoid(root.address);
+		}
+		catch (...)
+		{
+			// Teardown also runs from backend destructors. A failing interpreter body must not
+			// skip cleanup of the remaining native owners or mask the original construction error.
+			DBG("SNEX root destructor failed");
+		}
 	}
 }
 

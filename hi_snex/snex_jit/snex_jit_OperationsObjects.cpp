@@ -112,6 +112,12 @@ void Operations::ClassStatement::createMembersAndFinalise(NamespaceHandler& hand
 				if (f->data.realtimeSafety == nullptr)
 					f->data.initialiseRealtimeSafety();
 
+				// Only source bodies participate here. Synthesized member forwarding is already scheduled.
+				if (f->data.args.isEmpty())
+				{
+					cType->hasConstructorBody |= FunctionClass::isConstructor(f->data.id);
+					cType->hasDestructorBody |= FunctionClass::isDestructor(f->data.id);
+				}
 				cType->addJitCompiledMemberFunction(f->data);
 			}
 		}
