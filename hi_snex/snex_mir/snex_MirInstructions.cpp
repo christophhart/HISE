@@ -448,13 +448,16 @@ struct InstructionParsers
 
 			l.instruction = TypeConverters::MirTypeAndToken2InstructionText(t, opType);
 
-			l.addChildAsValueOperand(1);
-
-			if (opType == "=")
-				l.addChildAsValueOperand(0);
+			if (opType == "=" && (bool)state.currentTree.getChild(1)["IsPointerMember"])
+			{
+				// Store the address, not the first scalar at that address.
+				l.addOperands({ 1, 0 }, { RegisterType::Raw, RegisterType::Pointer });
+			}
 			else
 			{
 				l.addChildAsValueOperand(1);
+				if (opType != "=")
+					l.addChildAsValueOperand(1);
 				l.addChildAsValueOperand(0);
 			}
 
@@ -500,8 +503,13 @@ struct InstructionParsers
 		l.instruction = TypeConverters::MirTypeAndToken2InstructionText(type, opType);
 
 		l.addSelfAsValueOperand();
-		l.addChildAsValueOperand(0);
-		l.addChildAsValueOperand(1);
+		if ((opType == "==" || opType == "!=") && type == MIR_T_P && rm.getTypeForChild(1) == MIR_T_P)
+			l.addOperands({ 0, 1 }, { RegisterType::Pointer, RegisterType::Pointer });
+		else
+		{
+			l.addChildAsValueOperand(0);
+			l.addChildAsValueOperand(1);
+		}
 		l.flush();
 
 		return Result::ok();
@@ -1778,6 +1786,17 @@ struct InstructionParsers
 		auto& state = *state_;
 
 		state.processChildTree(0);
+
+		// A pointer member is a full-width memory operand for both reads and writes.
+		// An embedded object instead evaluates to the address of the member itself.
+		if ((bool)state.currentTree["IsPointerMember"])
+		{
+			auto& rm = state.registerManager;
+			auto base = rm.getOperandForChild(0, RegisterType::Pointer);
+			auto offset = state[InstructionPropertyIds::Offset];
+			rm.registerCurrentTextOperand("i64:" + offset + "(" + base + ")", MIR_T_P, RegisterType::Value);
+			return Result::ok();
+		}
 
 		TextLine l(&state, "mov");
 		l.addSelfOperand<void*>(true); l.addChildAsPointerOperand(0);

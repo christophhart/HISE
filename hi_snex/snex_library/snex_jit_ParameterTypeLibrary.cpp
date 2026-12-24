@@ -81,40 +81,45 @@ void ParameterBuilder::Helpers::initSingleParameterStruct(const TemplateObject::
 		auto id = resolver.st->getTemplateInstanceId();
 		id.id = id.id.getChildId("setParameter");
 
-		cd.handler->createTemplateFunction(id, { ip[1] }, *cd.r);
+		// User templates need instantiation; native nodes already expose a typed setter inliner.
+		if (cd.handler->isTemplateFunction(id))
+			cd.handler->createTemplateFunction(id, { ip[1] }, *cd.r);
+		else
+		{
+			FunctionClass::Ptr fc = resolver.st->getFunctionClass();
+			if (!fc->hasFunction(id.id))
+				*cd.r = Result::fail("Missing setParameter on " + resolver.st->toString());
+		}
+		if (cd.r->failed()) return;
 
-		// Don't use the actual type, but a opaque pointer
-		// or the initialisation will try to init the pointer with
-		// the default values of the target class...
+		// The parameter borrows the node rather than constructing a second instance.
 		st->addMember("target", TypeInfo(Types::ID::Pointer, true), "Target node bound by `connect()`.");
-		st->setDefaultValue("target", InitialiserList::makeSingleList(VariableStorage(nullptr, 8)));
+		st->setDefaultValue("target", InitialiserList::makeSingleList(VariableStorage(nullptr, sizeof(void*))));
 	}
+	else
+		*cd.r = resolver.getResult();
+}
 
-	
+static Operations::MemoryReference* parameterTarget(SyntaxTreeInlineData* d)
+{
+	auto st = d->object->getTypeInfo().getTypedComplexType<StructType>();
+	return new Operations::MemoryReference(d->location, d->object, st->getMemberTypeInfo("target"),
+	                                       (int)st->getMemberOffset("target"));
 }
 
 snex::jit::Operations::Statement::Ptr ParameterBuilder::Helpers::createSetParameterCall(ComplexType::Ptr targetType, int parameterIndex, SyntaxTreeInlineData* d, Operations::Statement::Ptr input)
 {
-	StatementList exprArgs;
-	exprArgs.add(input);
-
-	if (auto newCall = TemplateClassBuilder::Helpers::createFunctionCall(targetType, d, "setParameter", exprArgs))
-	{
-		using namespace Operations;
-
-		// We have to manually dereference the member pointer here...
-		auto obj = new MemoryReference(d->location, d->object, TypeInfo(targetType, false, true), 0);
-		auto ptr = new PointerAccess(d->location, obj);
-
-		auto asFunction = as<FunctionCall>(newCall);
-
-		asFunction->function.templateParameters.getReference(0).constant = parameterIndex;
-		asFunction->setObjectExpression(ptr);
-
-		return newCall;
-	}
-
-	return nullptr;
+	using namespace Operations;
+	FunctionClass::Ptr fc = targetType->getFunctionClass();
+	auto id = fc->getClassName().getChildId("setParameter");
+	auto call = new FunctionCall(d->location, nullptr, { id, TypeInfo(Types::ID::Void) },
+	                             { TemplateParameter(parameterIndex) });
+	auto target = parameterTarget(d);
+	call->setObjectExpression(new MemoryReference(d->location, target, TypeInfo(targetType, false, true), 0));
+	call->addArgument(input);
+	auto nullPointer = new Immediate(d->location, VariableStorage(nullptr, sizeof(void*)));
+	auto connected = new Compare(d->location, target->clone(d->location), nullPointer, JitTokens::notEquals);
+	return new IfStatement(d->location, connected, call, nullptr);
 }
 
 snex::jit::FunctionData ParameterBuilder::Helpers::connectFunction(StructType* st)
@@ -130,8 +135,18 @@ snex::jit::FunctionData ParameterBuilder::Helpers::connectFunction(StructType* s
 		cFunc.id = st->id.getChildId("connect");
 		cFunc.returnType = TypeInfo(Types::ID::Void, false, false);
 		cFunc.templateParameters.add(TemplateParameter(cFunc.id.getChildId("Index"), 0, false));
-		cFunc.addArgs("target", TypeInfo(Types::ID::Dynamic));
+		cFunc.addArgs("target", id.getRefType());
 		cFunc.document("Binds the parameter to a node.", { { "target", "Node to receive updates" } });
+		cFunc.inliner = Inliner::createHighLevelInliner(cFunc.id, [](InlineData* b)
+		{
+			auto d = b->toSyntaxTreeData();
+			if (d->templateParameters.size() != 1 || !d->templateParameters[0].constantDefined ||
+			    d->templateParameters[0].constant != 0)
+				return Result::fail("Single parameter connections require connect<0>");
+			d->target = new Operations::Assignment(d->location, parameterTarget(d), JitTokens::assign_,
+			                                       d->args[0], false);
+			return Result::ok();
+		});
 
 	}
 

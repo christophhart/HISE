@@ -669,6 +669,11 @@ struct Statement::OpFunctions
 
 			auto opType = t.getType();
 							
+			if (opType == Types::ID::Pointer)
+			{
+				if (opMode == Ops::EQ_) return opFunction<Types::ID::Pointer, Ops::EQ_>;
+				if (opMode == Ops::NEQ) return opFunction<Types::ID::Pointer, Ops::NEQ>;
+			}
 			if (opType == Types::ID::Integer) { switch (opMode) { ALL_CASES(Integer); INTEGER_CASES(Integer); }}
 			if (opType == Types::ID::Double) { switch (opMode) { ALL_CASES(Double); }}
 			if (opType == Types::ID::Float)  { switch (opMode) { ALL_CASES(Float);  }}

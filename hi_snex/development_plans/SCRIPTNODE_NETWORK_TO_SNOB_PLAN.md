@@ -5,6 +5,17 @@ in [SNOB project node integration](SNOB_PROJECT_NODE_INTEGRATION_PLAN.md#retirem
 is implemented; keep outstanding maintainer configuration and cross-platform checks visible. Do not wait for
 full library coverage, editor polish, J or C5 before starting the converter.
 
+## D0.1 progress - handwritten inheritance
+
+The playground now passes ordinary, fixed and dependent template bases plus `template_base_methods.h`
+(inherited `setParameter<P>` and `get<I>` on two specializations). `template_native_chain.h` and
+`template_native_chain_block.h` use the real `<parameter>` include, `parameter::empty` and an inherited
+`container::chain` of `math::add<NV>` and `math::mul<NV>`. They check named setters through child references,
+implicit and explicit receivers, frame processing and stereo block processing. Last macOS Debug run:
+14 inheritance fixtures and 979 total playground cases passed. These supersede the corresponding historical
+probe failures below. Native indexed setters, persistent connections, wrapped callback discovery and standalone
+SNOB execution are not proven by these fixtures.
+
 ## D/E sprint rules
 
 - Optimize for the shortest working path through D0 and E. Use one representative end-to-end fixture and
@@ -168,7 +179,7 @@ not as a requirement to reproduce the entire live HISE trace system.
 Primary files: `snex_parser/snex_jit_ClassParser.cpp`, `snex_jit/snex_jit_OperationsTemplates.*`,
 `snex_jit/snex_jit_OperationsFunction.cpp`, `snex_core/snex_jit_ComplexTypeLibrary.*`.
 
-- [ ] Add failing minimal cases first: ordinary base, fixed template base, dependent base using `NV`,
+- [x] Add failing minimal cases first: ordinary base, fixed template base, dependent base using `NV`,
       inherited `get<I>()` and `setParameter<P>()`, and two instantiations with different constants.
 - [ ] Make class template arguments visible while parsing base types. Preserve symbolic base arguments
       until specialization. Resolve each base in the concrete instance's namespace, without mutating
@@ -213,8 +224,8 @@ Primary files: `snex_library/snex_jit_{Parameter,Container,Wrapper}TypeLibrary.*
 `snex_library/snex_jit_NodeLibrary.cpp`, `snex_library/snex_ExternalObjects.cpp`, and
 `hi_dsp_library/node_api/helpers/{NativeNodeFunctionMap,parameter}.*`.
 
-- [ ] Register the parameter library through the normal include and resolved-library paths. Define
-      dependencies for container and wrapper use. Restore `parameter::empty` first, then `plain` and `list`.
+- [x] Register the parameter library through the normal include and resolved-library paths. Verify `parameter::empty`.
+- [ ] Define dependencies for container and wrapper use. Verify `plain` and `list`.
 - [ ] Expose `setParameter<P>(double)` alongside named native setters. Resolve the constant index to the
       registered setter. Verify actual parameter indices against `createParameters()`; do not assume the
       vector position is the index for sparse or reordered parameters. Reject invalid indices and types.

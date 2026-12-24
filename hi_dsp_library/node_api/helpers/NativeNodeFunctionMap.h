@@ -50,6 +50,7 @@ struct NativeNodeInfo
 	{
 		String name;
 		void* function = nullptr;
+		int index = -1; // Declared setter index, not the position in createParameters().
 	};
 
 	/** Returns a registered callback by its suffix, eg. "reset_v", or nullptr if it is absent.

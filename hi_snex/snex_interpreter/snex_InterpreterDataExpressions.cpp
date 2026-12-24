@@ -546,6 +546,9 @@ struct MemoryReference : public Expression
 		type(Helpers::getType(f, v, AstIds::MemberType)),
 		df(OpFunctions::Data::getFunctionPtr(type))
 	{
+		if (type.isNativePointer())
+			df.first = OpFunctions::Data::readPointerValue;
+
 		if (offset == 0)
 		{
 			auto source = dotParent->getTypeInfo().getTypedIfComplexType<StructType>();

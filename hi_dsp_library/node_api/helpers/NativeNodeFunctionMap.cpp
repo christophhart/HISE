@@ -102,7 +102,7 @@ struct NativeNodeFunctionMap::Helpers
 			auto name = Types::Helpers::getValidCppVariableName(parameter.info.getId());
 			auto pointer = (void*)parameter.callback.getFunction();
 
-			info.parameters.push_back({name, pointer});
+			info.parameters.push_back({ name, pointer, parameter.info.index });
 			add("set" + name.removeCharacters("& ") + "_vd", pointer);
 		}
 

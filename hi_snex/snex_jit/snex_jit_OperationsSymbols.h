@@ -427,6 +427,8 @@ struct Operations::MemoryReference : public Expression
 		v.setProperty("ObjectType", getSubExpr(0)->getTypeInfo().toString(), nullptr);
 		v.setProperty("MemberType", type.toString(), nullptr);
 		v.setProperty("Offset", offsetInBytes, nullptr);
+		if (type.isNativePointer())
+			v.setProperty("IsPointerMember", true, nullptr);
 		return v;
 	}
 

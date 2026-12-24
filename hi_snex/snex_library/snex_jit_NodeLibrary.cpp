@@ -37,6 +37,41 @@ using namespace scriptnode;
 
 struct LibraryNodeBase
 {
+	// Resolve the declared parameter index at compile time. The resulting call uses the same
+	// native binding as an explicit named setter, including its existing MIR label.
+	static void addIndexedSetter(StructType* st, const NativeNodeInfo* info)
+	{
+		FunctionData setter;
+		setter.id = st->id.getChildId("setParameter");
+		setter.returnType = TypeInfo(Types::ID::Void);
+		setter.addArgs("value", TypeInfo(Types::ID::Double));
+		setter.templateParameters.add(TemplateParameter(setter.id.getChildId("P"), 0, false));
+		setter.inliner = Inliner::createHighLevelInliner(setter.id, [st, info](InlineData* b)
+		{
+			auto d = b->toSyntaxTreeData();
+			if (d->templateParameters.size() != 1 || !d->templateParameters[0].constantDefined)
+				return Result::fail("Expected a constant parameter index");
+
+			const int index = d->templateParameters[0].constant;
+			const NativeNodeInfo::Parameter* target = nullptr;
+			for (const auto& parameter : info->parameters)
+			{
+				if (index < 0 || parameter.index != index) continue;
+				if (target != nullptr) return Result::fail("Ambiguous parameter index " + String(index));
+				target = &parameter;
+			}
+
+			if (target == nullptr) return Result::fail("Invalid parameter index " + String(index));
+			auto id = st->id.getChildId("set" + target->name);
+			auto call = new Operations::FunctionCall(d->location, nullptr, { id, TypeInfo(Types::ID::Void) }, {});
+			call->setObjectExpression(d->object);
+			call->addArgument(d->args[0]);
+			d->target = call;
+			return Result::ok();
+		});
+		st->addJitCompiledMemberFunction(setter);
+	}
+
 	// This config flag defines which channel data types will be constructed
 	enum class ChannelConfig
 	{
@@ -173,6 +208,8 @@ private:
 
 	void addParameterCallbacks()
 	{
+		if (!nodeInfo->parameters.empty()) addIndexedSetter(st, nodeInfo);
+
 		for (const auto& parameter : nodeInfo->parameters)
 		{
 			FunctionData f;
