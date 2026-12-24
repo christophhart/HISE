@@ -423,6 +423,13 @@ BlockParser::StatementPtr ClassParser::parseSubclass(NamespaceHandler::Visibilit
 	auto classId = sp.currentNamespacedIdentifier;
 
 	Array<TemplateInstance> baseClasses;
+	auto classTemplateArguments = templateArguments;
+
+	if (!classTemplateArguments.isEmpty())
+	{
+		NamespaceHandler::ScopedNamespaceSetter sns(compiler->namespaceHandler, classId);
+		registerTemplateArguments(classTemplateArguments, classId);
+	}
 
 	if (matchIf(JitTokens::colon))
 	{
@@ -437,7 +444,17 @@ BlockParser::StatementPtr ClassParser::parseSubclass(NamespaceHandler::Visibilit
 			TemplateParameter::List tp;
 
 			if (currentType == JitTokens::lessThan)
-				tp = parseTemplateParameters(false);
+			{
+				if (classTemplateArguments.isEmpty())
+					tp = parseTemplateParameters(false);
+				else
+				{
+					// Parse NV in Base<NV> as a symbolic argument, not a constant expression.
+					NamespaceHandler::ScopedNamespaceSetter sns(compiler->namespaceHandler, classId);
+					TypeParser parser(*this, compiler->namespaceHandler, classTemplateArguments);
+					tp = parser.matchTemplateArguments();
+				}
+			}
 
 			baseClasses.add({ sp.currentNamespacedIdentifier, tp });
 			matchIf(JitTokens::comma);
@@ -472,20 +489,17 @@ BlockParser::StatementPtr ClassParser::parseSubclass(NamespaceHandler::Visibilit
 		StatementPtr cs = new Operations::ClassStatement(location, p, list, baseClasses);
 		cs->setCloseLocation(list->closeCharIndex);
 
-		Operations::as<Operations::ClassStatement>(cs)->createMembersAndFinalise();
+		Operations::as<Operations::ClassStatement>(cs)->createMembersAndFinalise(compiler->namespaceHandler);
 
 		return matchSemicolonAndReturn(cs, true);
 	}
 	else
 	{
-		auto classTemplateArguments = templateArguments;
-
-
-
 		NamespaceHandler::ScopedNamespaceSetter sns(compiler->namespaceHandler, classId);
 
+		for (const auto& b : baseClasses)
+			compiler->namespaceHandler.copySymbolsFromExistingNamespace(b.id);
 
-		registerTemplateArguments(classTemplateArguments, classId);
 		compiler->namespaceHandler.registerParameterEnum(classId.toString());
 
 		StatementPtr list;
@@ -503,7 +517,7 @@ BlockParser::StatementPtr ClassParser::parseSubclass(NamespaceHandler::Visibilit
 
 		TemplateInstance cId(classId, compiler->namespaceHandler.getCurrentTemplateParameters());
 
-		auto tcs = new Operations::TemplateDefinition(location, cId, compiler->namespaceHandler, list);
+		auto tcs = new Operations::TemplateDefinition(location, cId, compiler->namespaceHandler, list, baseClasses);
 
 		TemplateObject tc(cId);
 		tc.makeClassType = std::bind(&Operations::TemplateDefinition::createTemplate, tcs, std::placeholders::_1);

@@ -730,7 +730,8 @@ snex::jit::ComplexType::Ptr NamespaceHandler::createTemplateInstantiation(const 
 
 	for (const auto& p : tp)
 	{
-		if (p.type.isTemplateType())
+		// A dependent child such as math::add<NV> also defers construction of its container.
+		if (p.type.isTemplateType() || p.type.getTypedIfComplexType<TemplatedComplexType>() != nullptr)
 		{
 			createTemplatedComplexType = true;
 			break;

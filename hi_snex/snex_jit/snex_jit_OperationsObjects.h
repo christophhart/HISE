@@ -49,9 +49,9 @@ struct Operations::ClassStatement : public Statement,
 		classType = nullptr;
 	}
 
-	Result addBaseClasses();
+	void addBaseClasses(NamespaceHandler& handler);
 
-	void createMembersAndFinalise();
+	void createMembersAndFinalise(NamespaceHandler& handler);
 
 	Statement::Ptr clone(ParserHelpers::CodeLocation l) const override
 	{

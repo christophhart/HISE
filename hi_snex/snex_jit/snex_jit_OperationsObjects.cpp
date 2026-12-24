@@ -75,48 +75,32 @@ Operations::ClassStatement::ClassStatement(Location l, ComplexType::Ptr classTyp
 	}, IterationType::AllChildStatements);
 }
 
-juce::Result Operations::ClassStatement::addBaseClasses()
+void Operations::ClassStatement::addBaseClasses(NamespaceHandler& handler)
 {
-	for (auto c : baseClasses)
+	for (const auto& c : baseClasses)
 	{
-		auto compiler = getChildStatement(0)->currentCompiler;
+		auto r = Result::ok();
+		auto base = c.tp.isEmpty() ? handler.getComplexType(c.id)
+		                           : handler.createTemplateInstantiation({ c.id, {} }, c.tp, r);
+		location.test(r);
+		if (base == nullptr) location.throwError("Can't resolve base class " + c.toString());
 
-		jassert(compiler != nullptr);
-
-		if (c.tp.isEmpty())
-		{
-			jassert(compiler != nullptr);
-
-			auto st = dynamic_cast<StructType*>(compiler->namespaceHandler.getComplexType(c.id).get());
-
-			if (st == nullptr)
-				location.throwError("Can't resolve base class " + c.toString());
-
-			baseClassTypes.add(st);
-
-			getStructType()->addBaseClass(st);
-		}
-		else
-		{
-			auto r = Result::ok();
-			auto tId = TemplateInstance(c.id, {});
-			auto st = compiler->namespaceHandler.createTemplateInstantiation(tId, c.tp, r);
-
-			baseClassTypes.add(st);
-
-			location.test(r);
-			getStructType()->addBaseClass(dynamic_cast<StructType*>(st.get()));
-		}
+		// Resolve dependent bases before computing the derived layout, just like member types.
+		TypeInfo type(base);
+		TemplateParameterResolver resolver(getStructType()->getTemplateInstanceParameters());
+		location.test(resolver.processType(type));
+		auto st = type.getTypedIfComplexType<StructType>();
+		if (st == nullptr) location.throwError("Can't resolve base class " + c.toString());
+		baseClassTypes.add(st);
+		getStructType()->addBaseClass(st);
 	}
-
-	return Result::ok();
 }
 
-void Operations::ClassStatement::createMembersAndFinalise()
+void Operations::ClassStatement::createMembersAndFinalise(NamespaceHandler& handler)
 {
 	auto cType = getStructType();
 
-	addBaseClasses();
+	addBaseClasses(handler);
 
 	forEachRecursive([cType, this](Ptr p)
 	{

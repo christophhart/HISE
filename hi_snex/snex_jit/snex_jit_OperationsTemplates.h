@@ -44,9 +44,11 @@ struct Operations::TemplateDefinition : public Statement,
 {
 	SET_EXPRESSION_ID(TemplateDefinition);
 
-	TemplateDefinition(Location l, const TemplateInstance& classId, NamespaceHandler& handler_, Statement::Ptr statements_) :
+	TemplateDefinition(Location l, const TemplateInstance& classId, NamespaceHandler& handler_,
+	                   Statement::Ptr statements_, const Array<TemplateInstance>& bases) :
 		Statement(l),
 		templateClassId(classId),
+		baseClasses(bases),
 		statements(statements_),
 		handler(handler_)
 	{
@@ -84,7 +86,7 @@ struct Operations::TemplateDefinition : public Statement,
 	Statement::Ptr clone(Location l) const override
 	{
 		auto cs = statements->clone(l);
-		auto s = new TemplateDefinition(l, templateClassId, handler, cs);
+		auto s = new TemplateDefinition(l, templateClassId, handler, cs, baseClasses);
 		s->closeCharIndex = closeCharIndex;
 		clones.add(s);
 		return s;
@@ -103,6 +105,7 @@ struct Operations::TemplateDefinition : public Statement,
 	ComplexType::Ptr createTemplate(const TemplateObject::ConstructData& d);
 
 	TemplateInstance templateClassId;
+	const Array<TemplateInstance> baseClasses;
 	NamespaceHandler& handler;
 	Statement::Ptr statements;
 	mutable List clones;

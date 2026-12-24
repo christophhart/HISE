@@ -1020,6 +1020,11 @@ void Operations::FunctionCall::inlineAndSetType(BaseCompiler* compiler, const Fu
 		SyntaxTreeInlineData d(this, path, f);
 		d.object = getObjectExpression();
 
+		// An expanded call no longer has a BaseMemberFunction node to adjust its receiver.
+		// Inliners also need the base specialization's own template arguments and layout.
+		if (callType == BaseMemberFunction && baseClass != nullptr)
+			d.object = new MemoryReference(location, d.object, TypeInfo(baseClass, false, true), baseOffset);
+
 		for (int i = 0; i < getNumArguments(); i++)
 			d.args.add(getArgument(i));
 

@@ -78,6 +78,13 @@ bool TypeParser::matchIfType()
 	return false;
 }
 
+Array<TemplateParameter> TypeParser::matchTemplateArguments()
+{
+	auto parameters = parseTemplateParameters();
+	other.seek(*this);
+	return parameters;
+}
+
 juce::Array<snex::jit::TemplateParameter> TypeParser::parseTemplateParameters()
 {
 	Array<TemplateParameter> parameters;

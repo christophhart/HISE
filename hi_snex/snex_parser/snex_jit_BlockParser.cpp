@@ -1219,6 +1219,17 @@ BlockParser::ExprPtr BlockParser::parseCall(ExprPtr p)
 		Array<FunctionData> matches;
 		vfc->addMatchingFunctions(matches, mId);
 
+		// Inherited native templates need their return-type inliner before parsing chained calls.
+		if (matches.isEmpty())
+		{
+			if (auto st = dynamic_cast<StructType*>(ct))
+			{
+				int offset = 0;
+				ComplexType::Ptr base;
+				st->findMatchesFromBaseClasses(matches, mId, offset, base);
+			}
+		}
+
 		auto f = matches.getFirst();
 
 
@@ -1457,6 +1468,23 @@ BlockParser::ExprPtr BlockParser::parsePostSymbol()
 
 
 
+bool BlockParser::isInheritedTemplateMethod(StructType& st, NamespacedIdentifier name) const
+{
+	const auto method = st.id.getChildId(name.getIdentifier());
+	if (compiler->namespaceHandler.resolve(name).wasOk() && name != method) return false;
+
+	FunctionClass::Ptr fc = st.getFunctionClass();
+	if (fc->hasFunction(method)) return false;
+
+	Array<FunctionData> matches;
+	int offset = 0;
+	ComplexType::Ptr base;
+	st.findMatchesFromBaseClasses(matches, method, offset, base);
+	for (const auto& f : matches)
+		if (!f.templateParameters.isEmpty()) return true;
+	return false;
+}
+
 BlockParser::ExprPtr BlockParser::parseReference(bool mustBeResolvedAtCompileTime)
 {
 	hise::UriErrorLogger::SimpleProfiler parseReferenceTimer("parse reference");
@@ -1486,6 +1514,19 @@ BlockParser::ExprPtr BlockParser::parseReference(bool mustBeResolvedAtCompileTim
 		auto classId = NamespacedIdentifier(Identifier(currentValue.toString()));
 		auto next = ParserHelpers::TokenIterator(*this);
 		next.skip();
+
+		// Native base methods need not have a namespace symbol. Resolve an inherited template
+		// against the concrete receiver before treating '<' as a comparison.
+		if (mustBeResolvedAtCompileTime && next.currentType == JitTokens::lessThan && currentScope != nullptr)
+		{
+			auto fs = currentScope->getParentScopeOfType<FunctionScope>();
+			auto st = fs != nullptr ? dynamic_cast<StructType*>(fs->getClassType().get()) : nullptr;
+			if (st != nullptr && isInheritedTemplateMethod(*st, classId))
+			{
+				auto member = parseReference(false);
+				return new Operations::DotOperator(varLocation, parseThis(), member);
+			}
+		}
 
 		StructType* staticType = nullptr;
 

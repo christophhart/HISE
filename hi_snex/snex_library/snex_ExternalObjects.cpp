@@ -67,6 +67,7 @@ static LibraryBuilderBase::List resolveSnexLibraries(Compiler& c, int numChannel
 	all.add(new CoreNodeLibrary(c, numChannels));
 	all.add(new FxNodeLibrary(c, numChannels));
 	all.add(new DataLibraryBuilder(c, numChannels));
+	all.add(new ParameterLibraryBuilder(c, numChannels));
 	all.add(new ContainerLibraryBuilder(c, numChannels));
 	all.add(new WrapLibraryBuilder(c, numChannels));
 	all.add(new SampleAnalysisLibraryBuilder(c, numChannels));
@@ -177,6 +178,7 @@ Array<Identifier> SnexObjectDatabase::getAvailableLibraryList()
 	idList.add(Identifier("core")); //CoreNodeLibrary(c, numChannels));
 	idList.add(Identifier("fx")); //FxNodeLibrary(c, numChannels));
 	idList.add(Identifier("data")); //DataLibraryBuilder(c, numChannels));
+	idList.add(Identifier("parameter"));
 	idList.add(Identifier("container")); //ContainerLibraryBuilder(c, numChannels));
 	idList.add(Identifier("wrap")); //WrapLibraryBuilder(c, numChannels));
 	idList.add(Identifier("sample_analysis"));

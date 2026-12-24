@@ -493,7 +493,15 @@ snex::jit::ComplexType::Ptr TemplatedComplexType::createTemplatedInstance(const 
 
 	for (const auto& p : d.tp)
 	{
-		if (p.type.isTemplateType())
+		if (auto child = p.type.getTypedIfComplexType<TemplatedComplexType>())
+		{
+			auto concrete = child->createTemplatedInstance(suppliedTemplateParameters, r);
+			if (r.failed()) return nullptr;
+			auto resolved = p;
+			resolved.type = TypeInfo(concrete, p.type.isConst(), p.type.isRef());
+			instanceParameters.add(resolved);
+		}
+		else if (p.type.isTemplateType())
 		{
 			for (const auto& sp : suppliedTemplateParameters)
 			{

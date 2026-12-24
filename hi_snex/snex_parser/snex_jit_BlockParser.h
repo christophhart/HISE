@@ -278,6 +278,7 @@ public:
 	ExprPtr parseSubscript(ExprPtr p);
 	ExprPtr parseCall(ExprPtr p);
 	ExprPtr parsePostSymbol();
+	bool isInheritedTemplateMethod(StructType& st, NamespacedIdentifier name) const;
 	ExprPtr parseReference(bool mustBeValidRootSymbol=true);
 	ExprPtr parseLiteral(bool isNegative = false);
 

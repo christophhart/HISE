@@ -74,7 +74,7 @@ snex::jit::ComplexType::Ptr Operations::TemplateDefinition::createTemplate(const
 
 	statements->cloneChildren(cb);
 
-	auto c = new ClassStatement(statements->location, p, cb, {});
+	auto c = new ClassStatement(statements->location, p, cb, baseClasses);
 	c->setCloseLocation(statements->closeCharIndex);
 
 	addStatement(c);
@@ -107,7 +107,7 @@ snex::jit::ComplexType::Ptr Operations::TemplateDefinition::createTemplate(const
 		return false;
 	}, IterationType::AllChildStatements);
 
-	c->createMembersAndFinalise();
+	c->createMembersAndFinalise(handler);
 
 	if (currentCompiler != nullptr)
 	{
