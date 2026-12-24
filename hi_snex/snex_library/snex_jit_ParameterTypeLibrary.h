@@ -56,34 +56,9 @@ struct ParameterBuilder : public TemplateClassBuilder
 
 		static bool isParameterClass(const TypeInfo& type);
 
-		static void forwardToListElements(StructType* parent, const TemplateParameter::List& list, StructType** parameterType, int& index)
-		{
-			index = 0;
-			*parameterType = dynamic_cast<StructType*>(TemplateClassBuilder::Helpers::getSubTypeFromTemplate(parent, index).get());
-
-			if ((*parameterType)->id.getIdentifier() == Identifier("list"))
-			{
-				index = list[0].constant;
-				*parameterType = dynamic_cast<StructType*>(TemplateClassBuilder::Helpers::getSubTypeFromTemplate(*parameterType, index).get());
-			}
-		}
-
-		static int getParameterListOffset(StructType* container, int index)
-		{
-			auto parameterType = dynamic_cast<StructType*>(TemplateClassBuilder::Helpers::getSubTypeFromTemplate(container, 0).get());
-
-			jassert(isParameterClass(TypeInfo(parameterType)));
-
-			if (parameterType->id.getIdentifier() == Identifier("list"))
-			{
-				return (int)parameterType->getMemberOffset(index);
-			}
-			else
-			{
-				jassert(index == 0);
-				return 0;
-			}
-		}
+		/** Shared indexed access for containers (getParameter/setParameter) and lists (get/call). */
+		static FunctionData getParameterFunction(StructType* st);
+		static FunctionData setParameterFunction(StructType* st);
 	};
 
 	void setConnectFunction(const FunctionBuilder& f = Helpers::connectFunction)

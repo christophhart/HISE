@@ -25,8 +25,11 @@ partway through a nested object, shared MIR/interpreter storage and explicit ins
 provide general exception unwinding through MIR for arbitrary calls inside a handwritten body. Parameterized
 root constructors are outside this slice.
 
-Last macOS Debug run: 16 inheritance fixtures on each backend, 983 playground cases and 50 LSP tests passed.
-`parameter::list`, inherited wrapped callback discovery and standalone network SNOB execution remain open.
+`template_parameter_list.h` binds two controls to distinct `math::add` children separated by a multiplier.
+Container and list access share checked compile-time index resolution. Direct `list.call<P>()`, invalid
+indices and the two-control frame fixture pass on both backends. Last macOS Debug run: 988 playground cases
+passed. The 50 LSP tests last passed before the list changes. Inherited wrapped callback discovery and
+standalone network SNOB execution remain open.
 
 ## D/E sprint rules
 

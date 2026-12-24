@@ -98,8 +98,8 @@ ContainerNodeBuilder::ContainerNodeBuilder(Compiler& c, const Identifier& id, in
 
 	addInitFunction(TemplateClassBuilder::VariadicHelpers::initVariadicMembers<1>);
 	
-	addFunction(Helpers::getParameterFunction);
-	addFunction(Helpers::setParameterFunction);
+	addFunction(ParameterBuilder::Helpers::getParameterFunction);
+	addFunction(ParameterBuilder::Helpers::setParameterFunction);
 	addFunction(Helpers::constructorFunction);
 
 	addPostFunctionBuilderInitFunction(TemplateClassBuilder::Helpers::redirectProcessCallbacksToFixChannel);
@@ -213,88 +213,6 @@ juce::Identifier ContainerNodeBuilder::Helpers::getFunctionIdFromInlineData(Inli
 {
 	auto d = b->toSyntaxTreeData();
 	return Operations::as<Operations::FunctionCall>(d->expression)->function.id.id;
-}
-
-snex::jit::FunctionData ContainerNodeBuilder::Helpers::getParameterFunction(StructType* st)
-{
-	FunctionData gf;
-	gf.id = st->id.getChildId("getParameter");
-	gf.returnType = TypeInfo(Types::ID::Dynamic);
-	gf.document("Accesses a parameter by template index.", { { "$returnType", "Reference to the parameter" } });
-	gf.templateParameters.add(TemplateParameter(gf.id.getChildId("Index"), 0, false));
-
-	gf.inliner = Inliner::createHighLevelInliner(gf.id, [st](InlineData* b)
-		{
-			auto d = b->toSyntaxTreeData();
-
-			int index;
-			StructType* parameterType;
-
-			ParameterBuilder::Helpers::forwardToListElements(st, d->templateParameters, &parameterType, index);
-
-			int offset = ParameterBuilder::Helpers::getParameterListOffset(st, index);
-
-			jassert(ParameterBuilder::Helpers::isParameterClass(TypeInfo(parameterType, false, true)));
-
-
-
-			d->target = new Operations::MemoryReference(d->location, d->object, TypeInfo(parameterType, false, true), offset);
-
-			return Result::ok();
-		});
-
-	gf.inliner->returnTypeFunction = [st](InlineData* b)
-	{
-		auto rt = dynamic_cast<ReturnTypeInlineData*>(b);
-
-		int index;
-		StructType* parameterType;
-
-		ParameterBuilder::Helpers::forwardToListElements(st, rt->templateParameters, &parameterType, index);
-
-		jassert(ParameterBuilder::Helpers::isParameterClass(TypeInfo(parameterType, false, true)));
-
-		rt->f.returnType = TypeInfo(parameterType, false, true);
-		return Result::ok();
-	};
-
-	return gf;
-}
-
-snex::jit::FunctionData ContainerNodeBuilder::Helpers::setParameterFunction(StructType* st)
-{
-	FunctionData sf;
-	sf.id = st->id.getChildId("setParameter");
-	sf.returnType = TypeInfo(Types::ID::Void, false, false);
-	sf.addArgs("value", TypeInfo(Types::ID::Double));
-	sf.document("Updates the selected container parameter.", { { "value", "New parameter value" } });
-	sf.templateParameters.add(TemplateParameter(sf.id.getChildId("P"), 0, false));
-
-	sf.inliner = Inliner::createHighLevelInliner(sf.id, [st](InlineData* b)
-		{
-			auto d = b->toSyntaxTreeData();
-
-			int index;
-			StructType* parameterType;
-
-			ParameterBuilder::Helpers::forwardToListElements(st, d->templateParameters, &parameterType, index);
-
-			int offset = ParameterBuilder::Helpers::getParameterListOffset(st, index);
-
-			jassert(ParameterBuilder::Helpers::isParameterClass(TypeInfo(parameterType, false, true)));
-
-			auto newCall = TemplateClassBuilder::Helpers::createFunctionCall(parameterType, d, "call", d->args);
-
-			auto obj = new Operations::MemoryReference(d->location, d->object, TypeInfo(parameterType, false, true), offset);
-
-			dynamic_cast<Operations::FunctionCall*>(newCall.get())->setObjectExpression(obj);
-
-			d->target = newCall;
-
-			return Result::ok();
-		});
-
-	return sf;
 }
 
 

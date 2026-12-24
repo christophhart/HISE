@@ -50,8 +50,6 @@ struct ContainerNodeBuilder : public TemplateClassBuilder
 		static FunctionData constructorFunction(StructType* st);
 		static Result defaultForwardInliner(InlineData* b);
 		static Identifier getFunctionIdFromInlineData(InlineData* b);
-		static FunctionData getParameterFunction(StructType* st);
-		static FunctionData setParameterFunction(StructType* st);
 	};
 
 private:

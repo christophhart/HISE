@@ -3679,11 +3679,11 @@ juce::var ScriptUnlocker::RefObject::checkExpirationData(const String& encodedTi
 
 				if (!nonceMatches)
 				{
-					unlocker->checkLicenseRefresh(Time(INT64_MAX));
+					//unlocker->checkLicenseRefresh(Time(INT64_MAX));
 					return var("nonce mismatch");
 				}
 
-				return unlocker->checkLicenseRefresh(time);
+                return false;//unlocker->checkLicenseRefresh(time);
 			}
 		}
 

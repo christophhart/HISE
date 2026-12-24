@@ -61,7 +61,6 @@ snex::jit::FunctionData ParameterBuilder::Helpers::createCallPrototype(StructTyp
 	FunctionData pFunc;
 
 	pFunc.id = st->id.getChildId("call");
-	//pFunc.templateParameters.add(TemplateParameter(pFunc.id.getChildId("P_"), 0, false));
 	pFunc.addArgs("value", TypeInfo(Types::ID::Double, false, false));
 	pFunc.returnType = TypeInfo(Types::ID::Void, false, false);
 	pFunc.document("Sends a parameter update to the connected target.", { { "value", "New input value" } });
@@ -155,7 +154,98 @@ snex::jit::FunctionData ParameterBuilder::Helpers::connectFunction(StructType* s
 
 bool ParameterBuilder::Helpers::isParameterClass(const TypeInfo& type)
 {
-	return type.getTypedComplexType<StructType>()->id.getParent() == NamespacedIdentifier("parameter");
+	auto st = type.getTypedIfComplexType<StructType>();
+	return st != nullptr && st->id.getParent() == NamespacedIdentifier("parameter");
+}
+
+static bool isParameterList(StructType* st)
+{
+	return st->id == NamespacedIdentifier::fromString("parameter::list");
+}
+
+static Result resolveParameter(StructType* owner, const TemplateParameter::List& args,
+                               StructType*& parameter, int& offset)
+{
+	if (args.size() != 1 || !args[0].constantDefined)
+		return Result::fail("Expected a constant parameter index");
+
+	const int index = args[0].constant;
+	const bool directList = isParameterList(owner);
+	auto group = directList ? owner : owner->getMemberTypeInfo("parameters").getTypedIfComplexType<StructType>();
+	if (group == nullptr) return Result::fail("Expected a parameter class");
+
+	const bool list = isParameterList(group);
+	const int count = list ? group->getNumMembers() : (group->id.getIdentifier() == Identifier("empty") ? 0 : 1);
+	if (!isPositiveAndBelow(index, count))
+		return Result::fail("Invalid container parameter index " + String(index));
+
+	offset = directList ? 0 : (int)owner->getMemberOffset("parameters");
+	parameter = group;
+	if (list)
+	{
+		auto member = group->getMemberTypeInfo(group->getMemberName(index));
+		if (!ParameterBuilder::Helpers::isParameterClass(member))
+			return Result::fail("Expected a parameter class at index " + String(index));
+		parameter = member.getTypedComplexType<StructType>();
+		offset += (int)group->getMemberOffset(index);
+	}
+	return Result::ok();
+}
+
+FunctionData ParameterBuilder::Helpers::getParameterFunction(StructType* st)
+{
+	FunctionData f;
+	f.id = st->id.getChildId(isParameterList(st) ? "get" : "getParameter");
+	f.returnType = TypeInfo(Types::ID::Dynamic);
+	f.document("Accesses a parameter by template index.", { { "$returnType", "Reference to the parameter" } });
+	f.templateParameters.add(TemplateParameter(f.id.getChildId("Index"), 0, false));
+	f.inliner = Inliner::createHighLevelInliner(f.id, [st](InlineData* b)
+	{
+		auto d = b->toSyntaxTreeData();
+		int offset;
+		StructType* parameter;
+		auto r = resolveParameter(st, d->templateParameters, parameter, offset);
+		if (r.wasOk())
+			d->target = new Operations::MemoryReference(d->location, d->object, TypeInfo(parameter, false, true), offset);
+		return r;
+	});
+	f.inliner->returnTypeFunction = [st](InlineData* b)
+	{
+		auto rt = dynamic_cast<ReturnTypeInlineData*>(b);
+		int offset;
+		StructType* parameter;
+		auto r = resolveParameter(st, rt->templateParameters, parameter, offset);
+		if (r.wasOk()) rt->f.returnType = TypeInfo(parameter, false, true);
+		return r;
+	};
+	return f;
+}
+
+FunctionData ParameterBuilder::Helpers::setParameterFunction(StructType* st)
+{
+	FunctionData f;
+	f.id = st->id.getChildId(isParameterList(st) ? "call" : "setParameter");
+	f.returnType = TypeInfo(Types::ID::Void);
+	f.addArgs("value", TypeInfo(Types::ID::Double));
+	f.document("Updates the selected parameter.", { { "value", "New parameter value" } });
+	f.templateParameters.add(TemplateParameter(f.id.getChildId("P"), 0, false));
+	f.inliner = Inliner::createHighLevelInliner(f.id, [st](InlineData* b)
+	{
+		auto d = b->toSyntaxTreeData();
+		StructType* parameter;
+		int offset;
+		auto r = resolveParameter(st, d->templateParameters, parameter, offset);
+		if (r.failed()) return r;
+
+		auto call = TemplateClassBuilder::Helpers::createFunctionCall(parameter, d, "call", d->args);
+		auto target = Operations::as<Operations::FunctionCall>(call);
+		if (target == nullptr) return Result::fail("Missing parameter call");
+		target->setObjectExpression(new Operations::MemoryReference(d->location, d->object,
+		                                                            TypeInfo(parameter, false, true), offset));
+		d->target = call;
+		return Result::ok();
+	});
+	return f;
 }
 
 }
@@ -346,24 +436,9 @@ Result ParameterLibraryBuilder::registerTypes()
 	ParameterBuilder listP(c, "list");
 
 	listP.addVariadicTypeTemplateParameter("Parameters");
-	listP.addFunction(TemplateClassBuilder::VariadicHelpers::getFunction);
 	listP.setInitialiseStructFunction(TemplateClassBuilder::VariadicHelpers::initVariadicMembers<0>);
-	listP.addFunction([](StructType* st)
-		{
-			return PH::createCallPrototype(st, [st](InlineData* b)
-				{
-					auto d = b->toSyntaxTreeData();
-
-					auto value = d->templateParameters.getFirst().constant;
-					auto targetType = TCH::getSubTypeFromTemplate(st, value);
-					auto newCall = TCH::createFunctionCall(targetType, d, "call", d->args);
-					TCH::addChildObjectPtr(newCall, d, st, value);
-
-					d->target = newCall;
-
-					return Result::ok();
-				});
-		});
+	listP.addFunction(PH::getParameterFunction);
+	listP.addFunction(PH::setParameterFunction);
 	listP.flush();
 
 	return Result::ok();
