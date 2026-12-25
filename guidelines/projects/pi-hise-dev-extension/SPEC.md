@@ -177,3 +177,13 @@ reject stale repairs. Cleanup does not advance the general sync cursor.
 - M16: Keep /cleanup manually triggered only, never automatic after /sync. Supersede the in-session audit with separate workers for investigation and agreed corrections and verification. Report concise results in chat. Check unsynced activity locally without a model call and exit with a warning if dirty; /cleanup --force audits saved documents anyway.
 
 - Project: Extend the dependency graph beyond project and proposal targets with informational maintains and references relationships to repository-relative files. Support project or milestone scope and multiple maintainers. Surface responsibilities on pickup and roadmap, flag potentially missing updates during sync and audit missing or stale references during cleanup. Do not gate execution or automatically rewrite technical documentation.
+
+- Project: Allow any active project to propose shared graph changes between any registered projects, superseding the active-project endpoint restriction. Retain maintainer confirmation, endpoint validation and cycle detection.
+
+- Project: Allow direct edit and write operations globally on other projects' managed Markdown, including PLAN.md. This supersedes the prohibition on cross-project plan edits and the ownership-based restriction on direct document writes.
+
+- M16: Ordinary /sync must stage all attributable current implementation slice changes alongside project documents, superseding document-only staging when no delivery checkpoint occurred.
+
+- M14: Normalize proposal names missing the .md suffix instead of rejecting extensionless proposal references.
+
+- M14: Stream the /propose draft during generation for review before saving. Replace the full-document confirmation dialog with a short filename-only write confirmation.

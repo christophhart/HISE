@@ -649,3 +649,13 @@ are unavailable outside Plan mode without blocking general graph inspection in M
 - archive: Implemented maintains and references file relationships in pickup, roadmap, sync, cleanup and project conversations. Loading and diff checks passed; interactive verification remains pending.
 
 - archive: Updated project initialization validation to allow balanced and nested code fences and descriptive subheadings, report the offending field and line, and protect milestone structure and interview records. Loading and diff checks passed.
+
+- archive: Enabled graph edits between other projects with graph-wide endpoint and cycle validation and concurrent edit protection. Extension loading and diff checks passed; live graph registration remains unverified.
+
+- archive: Removed cross-project Markdown editing prohibitions and retained advisory guidance to reread targets and preserve concurrent work. Direct edits bypass ownership locks; North Star protection and project-scoped /sync remain intact. Loading and diff checks passed.
+
+- archive: Fixed /sync to stage the current implementation slice without a delivery checkpoint while preserving attribution safeguards. Loading and diff checks passed. Verify actual staging after /reload and /sync in D0; eight journal edits across seven files matched the working copies.
+
+- archive: Added proposal filename normalization to /propose, /project --from and dependency references, preserving existing .md suffixes. Interactive retry remains outstanding.
+
+- archive: Implemented streaming formatted Markdown for /propose, PgUp/PgDn review, a persistent preview during filename selection and a short write confirmation. Loading and diff checks passed; interactive verification remains outstanding.

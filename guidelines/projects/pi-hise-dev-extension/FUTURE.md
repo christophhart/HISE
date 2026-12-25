@@ -44,6 +44,8 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 
 - M16: Restored all 12 SNEX project North Stars from NORTH_STAR_REVIEW.md under a one-time exception, including five two-sentence versions. Verified 12 exact matches with no other fields changed.
 
+- M16: snex-migration owns live graph registration and the local trial-retirement prerequisite on graph. The extension update left the graph and migration plans untouched.
+
 ## Intake - Unapproved
 
 - M16: Preserve explicitly authored North Stars verbatim during project initialization. The snex and snex-network-to-snob trials both regenerated supplied wording; an extension fix remains outstanding.
