@@ -3,7 +3,7 @@ import { lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { TextDecoder } from "node:util";
 import { fileURLToPath } from "node:url";
-import { capture, northStar, planWithPurpose, proposals } from "./src/proposals";
+import { capture, northStar, planWithPurpose, proposalKey, proposals } from "./src/proposals";
 import { registerCleanup, promotion } from "./src/links";
 import { browse } from "./src/browser";
 import { withProgress, type Progress } from "./src/working";
@@ -441,7 +441,7 @@ export default function hiseProjects(pi: ExtensionAPI) {
 				const [input, ...files] = args.trim().split(/\s+--from\s+/);
 				const name = projectId(input || existing || "");
 				if (files.length && (existing || files.length !== 1)) throw new Error("Use /project name --from file.md in a fresh session.");
-				const key = files.length ? `proposal:${files[0]}` : undefined;
+				const key = files.length ? proposalKey(files[0]) : undefined;
 				const proposal = key ? proposals(root).get(key) : undefined;
 				if (key && (!proposal?.purpose || proposal.promoted)) throw new Error("Choose an open proposal with a purpose from /cleanup.");
 				if (proposal && !await ctx.ui.confirm(`Draft ${name} from ${files[0]}?`, proposal.text)) return;

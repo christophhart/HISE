@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isProposal, proposalFile } from "./proposals";
+import { isProposal, proposalKey } from "./proposals";
 import { projectId, projectPath } from "./projects";
 
 export type Relation = {
@@ -57,7 +57,7 @@ export function documentIssue(root: string, path: string) {
 
 export function relation(input: unknown): Relation {
 	if (!input || typeof input !== "object") throw new Error("Expected a relationship.");
-	const r = input as Relation;
+	const r = { ...input } as Relation;
 	const allowed = ["type", "from", "to", "reason", "description"];
 	if (r.type === "extends") allowed.push("after", "before");
 	if ((!documentLink(r) && !["requires", "delegates", "extends", "related"].includes(r.type))
@@ -80,8 +80,9 @@ export function relation(input: unknown): Relation {
 	const projects = [r.from, r.to].map((value, index) => {
 		if (typeof value !== "string") throw new Error("Missing graph endpoint.");
 		if (isProposal(value) && (r.type === "related" || (index === 1 && hard))) {
-			proposalFile(value);
-			return value;
+			const key = proposalKey(value);
+			r[index === 0 ? "from" : "to"] = key;
+			return key;
 		}
 		const parts = value.split("#");
 		if (hard ? parts.length !== 2 || !milestoneId.test(parts[1]) : parts.length !== 1) {

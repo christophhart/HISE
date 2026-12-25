@@ -21,7 +21,8 @@ Bring HISE's SNEX language tools and debugging experience to external editors su
 - [ ] L5 - Hover, definitions, document symbols and graph queries
   Status: implemented
   Interview: pending
-- [ ] G1 - Maintainer acceptance of standalone LSP in live Zed
+- [x] G1 - Maintainer acceptance of standalone LSP in live Zed
+  Status: accepted
   Interview: pending
 - [ ] D1 - Standalone DAP adapter and interpreter launch
   Requires: #G1

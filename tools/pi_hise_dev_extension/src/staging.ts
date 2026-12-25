@@ -127,6 +127,26 @@ function expected(tool: string, input: Record<string, unknown>, before: string |
 	return text;
 }
 
+export function activeBatch(ctx: ExtensionContext, owner: Project) {
+	for (const entry of ctx.sessionManager.getBranch().reverse()) {
+		if (entry.type !== "custom" || entry.customType !== "hise-active-batch") continue;
+		const data = entry.data as { project?: string; ids: string[]; slice?: string };
+		if ((data.project ?? owner.name) === owner.name) return data;
+	}
+}
+
+export function pendingSlice(ctx: ExtensionContext, owner: Project) {
+	const slice = activeBatch(ctx, owner)?.slice;
+	if (!slice) return "";
+	// The latest record without a path closes the slice until another observed edit.
+	for (const entry of ctx.sessionManager.getBranch().reverse()) {
+		if (entry.type !== "custom" || entry.customType !== marker) continue;
+		const data = entry.data as Evidence;
+		if (data.dir === owner.dir && data.slice === slice) return data.path ? slice : "";
+	}
+	return "";
+}
+
 export function checkpointSubject(verb: string, project: string, ids: string[], summary: string) {
 	const prefix = [verb, project, ...new Set(ids)].join(" ");
 	const sentence = summary.trim().split(/[.!?](?:\s|$)/, 1)[0].replace(/^implemented\s+/i, "");
@@ -185,7 +205,7 @@ export function staging(pi: ExtensionAPI, root: string) {
 		} catch (error) { evidence.problem = String(error); }
 		pending.set(id, { evidence, expected: result, owner });
 	}
-	function finish(ctx: ExtensionContext, owner: Project, slice: string, title: string, docs: Change[] = [], delivery = false) {
+	function finish(ctx: ExtensionContext, owner: Project, slice: string, title: string, docs: Change[] = [], retryOnFailure = false) {
 		let retry = false;
 		const skipped: string[] = [];
 		try {
@@ -235,7 +255,7 @@ export function staging(pi: ExtensionAPI, root: string) {
 						patches.set(name, { text, oid, change });
 					}
 				} catch (error) {
-					if (delivery && /index\.lock|unable to lock|could not lock|timed out|ETIMEDOUT/i.test(String(error))) {
+					if (retryOnFailure && /index\.lock|unable to lock|could not lock|timed out|ETIMEDOUT/i.test(String(error))) {
 						throw error;
 					}
 					skipped.push(`${change.path}: ${error}`);
@@ -265,9 +285,9 @@ export function staging(pi: ExtensionAPI, root: string) {
 				...skipped.map(s => `Manual review: ${s}`), ...(paths.length ? [`${label}:\n${suggestion}${body.replace(/[^ -~\n]/g, " ")}`] : [])
 			].join("\n"), skipped.length ? "warning" : "info");
 		} catch (error) {
-			if (delivery) {
+			if (retryOnFailure) {
 				retry = true;
-				throw new Error(`Checkpoint failed: ${error}. Edits retained. Retry delivery, not implementation.`);
+				throw new Error(`Staging failed: ${error}. Slice retained. Retry /sync or delivery; review documents manually.`);
 			}
 			ctx.ui.notify(`Check staging manually: ${error}\n${skipped.join("\n")}`, "warning");
 		} finally {

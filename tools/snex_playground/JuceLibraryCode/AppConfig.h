@@ -77,11 +77,16 @@
  //#define HI_EXPORT_AS_PROJECT_DLL 0
 #endif
 
-#ifndef HISE_INCLUDE_SCRIPTNODE_METADATA
- #define HISE_INCLUDE_SCRIPTNODE_METADATA 1
+#ifndef    HISE_INCLUDE_SCRIPTNODE_METADATA
+ #define   HISE_INCLUDE_SCRIPTNODE_METADATA 1
 #endif
-#ifndef HISE_INCLUDE_GRAPH_PREPROCESSOR
- #define HISE_INCLUDE_GRAPH_PREPROCESSOR 1
+
+#ifndef    HISE_INCLUDE_SCRIPTNODE_DOCS
+ //#define HISE_INCLUDE_SCRIPTNODE_DOCS 0
+#endif
+
+#ifndef    HISE_INCLUDE_GRAPH_PREPROCESSOR
+ #define   HISE_INCLUDE_GRAPH_PREPROCESSOR 1
 #endif
 
 #ifndef    HISE_INCLUDE_SCRIPTNODE_DATABASE
@@ -137,10 +142,6 @@
 //==============================================================================
 // hi_snex flags:
 
-#ifndef    SNEX_ENABLE_SIMD
- //#define SNEX_ENABLE_SIMD 0
-#endif
-
 #ifndef    HISE_INCLUDE_SNEX
  #define   HISE_INCLUDE_SNEX 1
 #endif
@@ -157,11 +158,19 @@
  //#define SNEX_INCLUDE_MEMORY_ADDRESS_IN_DUMP 0
 #endif
 
+#ifndef    HISE_INCLUDE_SNEX_API_DOCS
+ //#define HISE_INCLUDE_SNEX_API_DOCS 1
+#endif
+
 //==============================================================================
 // hi_tools flags:
 
 #ifndef    HISE_NO_GUI_TOOLS
  #define   HISE_NO_GUI_TOOLS 0
+#endif
+
+#ifndef    HISE_INCLUDE_DIAGNOSTIC_TOOLS
+ //#define HISE_INCLUDE_DIAGNOSTIC_TOOLS 1
 #endif
 
 #ifndef    HISE_USE_NEW_CODE_EDITOR

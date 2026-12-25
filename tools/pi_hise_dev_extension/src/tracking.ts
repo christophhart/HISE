@@ -5,7 +5,7 @@ import { lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from
 import { join, relative, resolve, sep } from "node:path";
 import { pendingRefinement, prepareMilestoneAction, refinementStart, type registerSync } from "./sync";
 import { dependencyAdvice, registerDependencies } from "./dependencies";
-import { checkpointSubject } from "./staging";
+import { activeBatch, checkpointSubject } from "./staging";
 import type { openProject } from "./projects";
 import { loadRoadmap, type Item } from "./roadmap";
 import { configFile, storage } from "./storage";
@@ -57,10 +57,8 @@ export function registerTracking(pi: ExtensionAPI, root: string, project: () => 
 		recorded = false;
 		slice = randomUUID();
 		if (!owner) return;
-		const entry = ctx.sessionManager.getBranch().reverse().find(e => e.type === "custom"
-			&& e.customType === "hise-active-batch" && ((e.data as { project?: string }).project ?? owner.name) === owner.name);
-		if (entry?.type === "custom") {
-			const data = entry.data as { ids: string[]; slice?: string };
+		const data = activeBatch(ctx, owner);
+		if (data) {
 			active = data.ids ?? [];
 			slice = data.slice || slice;
 			recorded = !!data.slice;

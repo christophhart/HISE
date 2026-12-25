@@ -14,26 +14,6 @@
 - Intended document relationships are not yet registered. Maintain [tools/snex_compiler/README.md](../../../tools/snex_compiler/README.md) for network XML commands, generated-source inspection and diagnostics as they land, and [guidelines/snex/runtime.md](../../snex/runtime.md) for wrapped network creation, callback binding and lifetime changes, not unrelated session behavior.
 - Register references to [guidelines/snex/snob-format.md](../../snex/snob-format.md) for artifact compatibility, [guidelines/snex/graph-pipeline.md](../../snex/graph-pipeline.md) for tree semantics, [guidelines/snex/graph-dsl.md](../../snex/graph-dsl.md) for authored fixtures and [tools/snex_playground/README.md](../../../tools/snex_playground/README.md) for regression workflows.
 
-## D0 - Prove handwritten network execution and standalone deployment
-
-- Start with one controlled experiment. Capture the reference network ValueTree and render, preferably serial gain -> tanh -> gain with independent Drive and Volume. Confirm actual support and document any equivalent substitute. `tools/snex_compiler/graph_tests/GraphDemo.snex` has fixed gains in its non-HQ branch and is not a complete fixture.
-- Obtain an interpreted HISE render from the maintainer or a captured reference. Keep the interpreted runner out of the SNOB consumer.
-- Write equivalent wrapped SNEX with real constructor-bound parameters. Use only the D fixes needed for this fixture; no dummy parameter namespace or simulated setter path. Compile at O3, reload one artifact in a fresh process without the originals, and render.
-- Record the handwritten result, exact comparison schedule, failures and tolerances separately from the later generated result. Hand off this proof for editor UX reassessment.
-- Use Phases 1-3 for fixes throughout the experiment. Do not wait for the full D matrix, optional probes, wide library coverage or E.
-
-### Acceptance
-
-- Match inputs, channel layout, initial state and block partitions between reference and handwritten renders.
-- Compare public interface, mono/stereo samples, defaults, independent controls, automation across block boundaries, events, callback order, state and reset. Require exact results where appropriate and document other tolerances.
-- Establish the handwritten source-free O3 proof independently of generation.
-
-- Sync progress: archive - [History](HISTORY.md#d0---prove-handwritten-network-execution-and-standalone-deployment)
-
-- Sync progress: Handwritten DriveVolume O3 compilation passed in both voice modes and exported Drive and Volume correctly. 21 playground graph tests and 5 focused CLI tests passed. Reference audio comparison, automation, reset and fresh-process source-free SNOB reload remain unverified.
-
-- Sync progress: implemented - [History](HISTORY.md#d0---prove-handwritten-network-execution-and-standalone-deployment)
-
 ## D0.1 - Establish inherited chains, constructor bindings and resolved callback discovery
 
 - Distinguish the existing narrow checkpoint from outstanding verification: the wrapped CLI test validates only the final poly artifact after source deletion, compares callbacks and properties rather than audio, and does not establish the D0 deployment proof. Broader coverage remains in Phases 1-3.

@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { checkpointSubject, staging } from "./staging";
+import { checkpointSubject, pendingSlice, staging } from "./staging";
 import { withWorking } from "./working";
 import { createHash, randomUUID } from "node:crypto";
 import { linkSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
@@ -476,9 +476,12 @@ export function registerSync(pi: ExtensionAPI, root: string, project: () => Proj
 			evidence.set(entry.id, `${msg.role}: ${text.slice(-budget)}`);
 			budget -= text.length;
 		}
+		// Slice evidence can predate the discussion cursor, including after a document-only sync.
+		const slice = refinement ?? pendingSlice(ctx, owner);
+		const implementation = !!slice && !refinement;
 		if (!evidence.size) {
 			if (refinement) pi.appendEntry(refinementEnd, { project: owner.name, start: refinement });
-			if (refinement) stage.finish(ctx, owner, refinement, `Refine ${owner.name}`);
+			if (slice) stage.finish(ctx, owner, slice, `${refinement ? "Refine" : "Update"} ${owner.name}`, [], implementation);
 			ctx.ui.notify("No new discussion to sync.", "info");
 			return;
 		}
@@ -547,8 +550,8 @@ and unrelated activity. Return [] if none. Advisory only: never generate edits t
 			if (preview.length) publish(pi, root, owner, { before, after, cursor, refinement, graph, confirmedSpec: specChanged });
 			else pi.appendEntry(refinement ? refinementEnd : checkpoint, { project: owner.name, cursor, start: refinement });
 			// Confirmation covers the whole published delta, not just implementation notes.
-			let stageDocs = needsConfirmation || (!!refinement && edited);
-			if (!refinement && !needsConfirmation && preview.length) {
+			let stageDocs = needsConfirmation || (!!refinement && edited) || (implementation && !!preview.length);
+			if (!refinement && !stageDocs && preview.length) {
 				// Preserve automatic staging for routine progress on delivered milestones.
 				const delivered = new Set<string>();
 				for (const entry of ctx.sessionManager.getBranch()) {
@@ -558,12 +561,13 @@ and unrelated activity. Return [] if none. Advisory only: never generate edits t
 				}
 				stageDocs = preview.every(c => c.kind === "progress" && delivered.has(c.id));
 			}
-			if (refinement || stageDocs) {
+			if (slice || stageDocs) {
 				const ids = preview.map(c => c.id).filter(id => id !== "Refinements");
-				const title = checkpointSubject(refinement ? "Refined" : "Documented", owner.name, ids, preview[0]?.text ?? "");
+				const verb = refinement ? "Refined" : implementation ? "Updated" : "Documented";
+				const title = checkpointSubject(verb, owner.name, ids, preview[0]?.text ?? "");
 				const changes = stageDocs ? documentChanges(owner, before, after) : [];
 				if (needsConfirmation && graph.before !== graph.after) changes.push({ path: graphPath(root), ...graph });
-				stage.finish(ctx, owner, refinement ?? "", title, changes);
+				stage.finish(ctx, owner, slice, title, changes, implementation);
 			}
 			if (reminders.size) ctx.ui.notify(`Check maintained documentation: ${[...reminders].join(", ")}`, "info");
 			ctx.ui.notify(preview.length ? `Synced ${syncSummary(preview)}.`

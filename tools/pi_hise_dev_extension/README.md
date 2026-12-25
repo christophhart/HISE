@@ -104,8 +104,9 @@ existing project use `/north-star` to draft one or `/north-star <sentence>` to
 supply wording. Revisions require an explicit request and confirmation. Scope
 advice should flag drift and significantly simpler alternatives, not block work.
 
-- `/propose [focus]` drafts from a project or ordinary conversation. Check the
-  filename and full text before confirming. Existing files are never overwritten.
+- `/propose [focus]` streams a Markdown draft from a project or ordinary conversation.
+  Use PgUp/PgDn to review it during generation or at the filename and write prompts.
+  The `.md` suffix is optional. Existing files are never overwritten.
   Handwritten Markdown files in the configured proposals folder work too.
 - `/cleanup` checks proposals, unlinked ideas, graph errors and possible connections
   from names and Markdown links. Mentions and `related` links are informational.
@@ -287,8 +288,11 @@ cancellation or failure.
 
 ## Implementation staging
 
-Delivery checkpoints stage attributable changes. Confirming a sync stages the
-whole published document delta, including SPEC.md, follow-ups and graph edits.
+`/sync` stages pending attributable edits from the current implementation slice
+alongside any documents it publishes. It can checkpoint edits even with no new
+discussion or document changes. This does not deliver or accept a milestone.
+Delivery also stages pending edits. Confirming a sync stages the whole published
+document delta, including SPEC.md, follow-ups and graph edits.
 Refinement and acceptance checkpoints also stage attributable changes. There
 is no commit, push or automatic unstaging.
 

@@ -5,7 +5,7 @@ import { lstatSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { graphPath, parseGraph, readGraph, touches } from "./graph";
 import { graphChanges, validateGraphChange } from "./graphChanges";
 import { replace } from "./links";
-import { firstSentence, proposalFile, proposals } from "./proposals";
+import { firstSentence, proposalFile, proposalKey, proposals } from "./proposals";
 import { lockGraph, type openProject } from "./projects";
 import { loadRoadmap, state } from "./roadmap";
 import { plainDirectory, storage } from "./storage";
@@ -88,11 +88,10 @@ export function registerDependencies(pi: ExtensionAPI, root: string, guard: (ctx
 			const result = graphChanges(graph, JSON.stringify({ graphChanges: operations }),
 				new Map([[request.id, `user: ${prompt}`]]));
 			const proposal = args.proposal;
-			const key = proposal && `proposal:${proposal.name}.md`;
+			const key = proposal && proposalKey(proposal.name);
 			const text = proposal ? `# ${proposal.name}\n\n${proposal.northStar}\n` : "";
 			const folder = storage(root).proposalRoot;
 			if (proposal && key) {
-				proposalFile(key);
 				if (!proposal.name.trim() || !proposal.northStar.trim() || firstSentence(text) !== proposal.northStar
 					|| proposals(root).has(key) || !parseGraph(result.graph).some(e => e.to === key && e.type === "requires")) {
 					throw new Error("Expected a new proposal with a one-sentence North Star and matching blocker.");

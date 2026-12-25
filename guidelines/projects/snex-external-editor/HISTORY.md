@@ -41,4 +41,6 @@ The failing chain fixture uses `sample_analysis::processor<FFT> analyser;`. Scan
 
 ## G1 - Maintainer acceptance of standalone LSP in live Zed
 
-The maintainer confirmed highlighting, `#error`, strict function-body diagnostics and live completion. The earlier embedded-editor check and Windows pipe results do not establish live insertion parity, popup rendering or macOS results. G1 is the remaining Milestone 1 acceptance gate, not an analyzer milestone.
+The maintainer confirmed highlighting, `#error`, strict function-body diagnostics and live completion. The earlier embedded-editor check and Windows pipe results do not establish live insertion parity, popup rendering or macOS results.
+
+- accepted: The maintainer signed off standalone LSP in Zed, reporting that it works great. This opens DAP work. No new platform, server or grammar revision, or case-by-case results were reported.

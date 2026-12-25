@@ -20,6 +20,23 @@ D0.1 established narrower compiler and wrapper behavior, not a matched gain/tanh
 
 - implemented: Handwritten proof delivered for maintainer review. Mid-stream reset and smoothing, MIDI forwarding with nonzero release velocity, generic mono/stereo callbacks and source-free O3 reload passed. Reported 993 playground and 8 focused CLI passes. Maintainer acceptance remains pending.
 
+- accepted: Maintainer signed off handwritten standalone network execution and deployment. Generated network proof remains M5.
+
+- Start with one controlled experiment. Capture the reference network ValueTree and render, preferably serial gain -> tanh -> gain with independent Drive and Volume. Confirm actual support and document any equivalent substitute. `tools/snex_compiler/graph_tests/GraphDemo.snex` has fixed gains in its non-HQ branch and is not a complete fixture.
+- Obtain an interpreted HISE render from the maintainer or a captured reference. Keep the interpreted runner out of the SNOB consumer.
+- Write equivalent wrapped SNEX with real constructor-bound parameters. Use only the D fixes needed for this fixture; no dummy parameter namespace or simulated setter path. Compile at O3, reload one artifact in a fresh process without the originals, and render.
+- Record the handwritten result, exact comparison schedule, failures and tolerances separately from the later generated result. Hand off this proof for editor UX reassessment.
+- Use Phases 1-3 for fixes throughout the experiment. Do not wait for the full D matrix, optional probes, wide library coverage or E.
+
+### Acceptance
+
+- Match inputs, channel layout, initial state and block partitions between reference and handwritten renders.
+- Compare public interface, mono/stereo samples, defaults, independent controls, automation across block boundaries, events, callback order, state and reset. Require exact results where appropriate and document other tolerances.
+- Establish the handwritten source-free O3 proof independently of generation.
+
+
+- Sync progress: Handwritten DriveVolume O3 compilation passed in both voice modes and exported Drive and Volume correctly. 21 playground graph tests and 5 focused CLI tests passed. Reference audio comparison, automation, reset and fresh-process source-free SNOB reload remain unverified.
+
 ## D0.1 - Establish inherited chains, constructor bindings and resolved callback discovery
 
 - Earlier Windows x64 Debug CLI O3 probes ran serial/nested chains, `get<I>()`, named setters, mixed native/SNEX children and basic `wrap::fix` and `wrap::frame` with a temporary `parameter::empty` stub. Ordinary derived lookup worked; template lookup failed even with a plain base, and `NV` failed in bases but worked in members. D0.1 superseded those failures, missing registration and text-based discovery.
