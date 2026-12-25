@@ -1,0 +1,135 @@
+# SNEX compilation and instance lifetime
+
+Developer-internal. Use this to decide who owns code, state and callbacks. For commands and scenario file
+syntax use the [compiler guide](../../tools/snex_compiler/README.md).
+
+## Pick the execution path
+
+| Input | What executes | What to keep distinct |
+| --- | --- | --- |
+| Source in a dual-backend session | MIR JIT or interpreter | Two execution engines, one set of roots |
+| SNOB v9 | Locally compiled prepared source | Shared artifact bytes, separate runtime objects |
+| Native C++ export | Generated factory and compiled adapter | Adapter owns instance state |
+| Graph authoring | A linked network, optionally interpreted | Not proof of generated whole-network DSP |
+
+A [SNOB](snob-format.md) needs no original source files at runtime, but it is not portable MIR or a machine
+code cache. A [graph](graph-pipeline.md) can contain individually compiled nodes without being one compiled
+network. Legacy `SnexSource` nodes still load SNEX source through the workbench path; do not assume every
+live node is a `SnexSession` or that it has a corresponding artifact.
+
+## From source to a callable
+
+1. [SnexSession](../../hi_snex/snex_public/snex_Session.cpp) obtains content from its provider. Keep the
+   source URI separate from the instance identity. Two objects can share a document without sharing DSP
+   state, paused execution or breakpoint ownership.
+2. `compile` sets the creation context, scans includes and registers libraries for the channel capacity.
+   The include scan captures export source before SNEX-only transformers inject root callbacks. Do not copy
+   those generated entry points into a native class.
+3. [Compiler::compileJitAndInterpreter](../../hi_snex/snex_public/snex_jit_JitCompiler.cpp) prepares source,
+   builds a location map, compiles the AST with deferred native roots and lowers it to MIR. The interpreter
+   borrows root addresses and retains the owning MIR collection. Native roots are initialized once for the
+   pair. This ownership rule is specific to the paired path.
+4. On success the session refreshes callables and notifies listeners. `setUseInterpreter` refreshes bindings
+   and breakpoint checks; it does not reconstruct the processor. Rebinding and recompilation differ: before
+   replacing live state, wake paused execution and use the host's suspension path. Do not retain function
+   pointers into a replaced collection. A diagnostics snapshot is not the executing debugger's state.
+
+### Root ownership and failure cases
+
+[MirFunctionCollection::getRootStorage](../../hi_snex/snex_mir/snex_MirObject.cpp) exposes separate linked
+symbols, not one relocatable buffer. Changing `dataItems` after linking cannot redirect generated accesses.
+[Interpreter Scope](../../hi_snex/snex_interpreter/snex_InterpreterScope.cpp) checks address, type name,
+size and alignment for each root before resolution. A bad mapping fails compilation. Borrowing is not the
+`isExternal` flag on a reference variable. The interpreter-only path still owns aligned storage.
+
+In `hi_snex/unit_test/snex_jit_SnexComplexTests.cpp`, `testSharedRootStorage` checks address identity and
+mutations across engines (16, then 22), rejects borrowing from an interpreter-only engine and keeps the old
+interpreter alive across compiler reset and recompilation (24, counter 13). `testZeroRootStorage` guards
+zero initialization. These are lifetime checks, not a guarantee of persistence across a new compile.
+
+For default construction, bases precede owned members, then handwritten constructor bodies run. Native
+placement hooks run in C++; successful construction steps unwind in reverse order. This is not general
+exception unwinding through arbitrary MIR calls. See the
+[lifetime and inherited callback fixtures](../../hi_snex/unit_test/snex_jit_SnexComplexTests.cpp).
+
+## Creation context and export
+
+- Raw functions and root scriptnode callbacks become members of a generated native adapter. This explains
+  restrictions on namespace definitions and implicit access to non-static root members from nested types or
+  static functions. `#pragma snexclusive` opts a raw source out of those compatibility checks, not ordinary
+  language diagnostics. The [native exporter](../../hi_snex/snex_cpp_builder/snex_jit_SnexSessionExporter.cpp)
+  rejects marked sources. Do not assume v9 reload restores the original creation context or opt-out.
+- Wrapped nodes keep processor state in `template <int NV> struct NodeName`. Voice specialization (`NV`)
+  is independent of audio channel count. Match the resolved signature, not just the callback name. Block
+  processing can use `ProcessData<1>`, `ProcessData<2>` or `ProcessDataDyn`; frame processing can use
+  `span<float, 1>`, `span<float, 2>` or `dyn<float>`.
+  See [SNOB callback dispatch](../../hi_snex/snex_snob/SnobCallableObject.cpp).
+
+### Generated callback traps
+
+`GlobalScope::registerCodeTransformer` owns transformations applied to a copy, not the editor document.
+`FreeFunctionAnnotator` wrappers must agree on one root type and ID. Do not rediscover a callback in an
+already appended wrapper, comment or unrelated class. Rebuild compiler-local `FunctionData` on recompilation.
+`ScriptnodeCallbacks::createCodeTransformer` selects compatible signatures. For generated `processN` and
+`processFrameN` wrappers, let `instance.process(data)` deduce overload or template arguments. In contrast,
+`instance.setParameter<P>(value)` needs an explicit index because the argument cannot identify P.
+
+Select compatible wrappers outside the render loop. Reject out-of-capacity counts rather than calling a
+wrong signature. `testSessionChannelSwitch` expects mono JIT then stereo interpreter then stereo JIT to
+produce 1, 3, 5 without incrementing `Compiler::compileCount`. `testSessionRetainsTransformers` checks the
+channel mask after recompilation. These are session fixtures, not a mandate to replace legacy node loaders.
+[FunctionData](../../hi_snex/snex_public/snex_jit_FunctionData.h) `callUnchecked` and `callVoidUnchecked`
+do not insert the bound receiver. Check the trampoline ABI, including references and block views. Do not
+let `UriError` escape through an audio callback or assume native host pointers are interpreter-sandboxed.
+
+## Three different kinds of reset
+
+- A DSP `reset()` is processor behavior, not a way to restore every global or host binding.
+- [Sequential CLI scenarios](../../hi_snex/snex_cli/snex_Scenarios.cpp) check runtime signatures, debug and
+  realtime flags, then forward calls to the current receivers. After teardown,
+  [InitialState](../../hi_snex/snex_core/snex_jit_JitCompiledFunctionClass.cpp)
+  restores global bytes at their original addresses and reconstructs native roots. Native adapters are
+  discarded between scenarios. This does not support two simultaneous instances on that storage.
+- Concurrent processors require independent mutable state. Sharing source text or immutable artifact data
+  does not authorize sharing a live callback receiver or switching a single global storage image between voices.
+
+## Native export and differential tests
+
+The C++ runner is independent of whole-network SNOB generation. Preserve these invariants when changing
+shared compiler or dispatch code. See the [compiler guide](../../tools/snex_compiler/README.md) for usage.
+
+- `SnexSessionExporter::createCppCode` names entries by full URI hash and checks collisions. Never reduce
+  inputs to stems. Two `Filter.snex` files in different directories need distinct objects and renders. Wildcards
+  expand deterministically. Embedded lookup cannot fall back to disk. External JS replaces rather than merges;
+  its resources resolve against its own directory, embedded resources against the working directory.
+- Native adapters own bindings. `HardcodedSnexObject::buildIndexes` must resolve exact overloads and fail on
+  missing methods, not retain index -1. `ScopedRuntimeContext<true>` restores the previous receiver after
+  nested entry; the false specialization touches no TLS. This dispatch mechanism is not MIR instance sharing.
+- `NoDebugCalls` acts at JIT compile or native export, not on interpreter callbacks. Only stripped void debug
+  calls use `SN_RUNTIME_NOOP_VOID_0` through `_3`; omit them from dense dispatch indices. C++ arguments can
+  still be evaluated, so keep them side-effect-free. Runtime definitions cannot change compiled C++ settings.
+- Failed generation must preserve the prior export and unrelated files. Failed native builds should leave
+  generated sources for inspection and the last working executable intact. Test changed and unchanged files,
+  stale owned outputs, unrelated collisions and paths with spaces independently.
+- Compare identical schedules with fresh mutable state per input, scenario and backend. The first backend is
+  the reference. The runner's default absolute tolerance is `1e-6`, zero means exact. Reject non-finite values
+  and shape differences. Record maximum and RMS error and first mismatch, not just peaks. Keep difference
+  renders distinct across scenarios. Execution timings exclude compilation. Different debug-call counts are
+  allowed; failed assertions are not. Native runner verification is separate from stand-in CLI tests.
+
+## Backend project nodes
+
+[BackendDllManager](../../hi_scripting/scripting/scriptnode/node_library/BackendHostFactory.cpp) scans
+`DspNetworks/SnobFiles/*.snob` in sorted order when the project root changes, not on every file edit. The
+filename stem supplies the `project.<id>` suffix. Network and third-party names are reserved. Standalone
+entries require a valid ID and `process`, reject host callback dependencies and require a compatible
+`setExternalData` callback for declared slots. Each creation allocates a wrapper and loads its own object.
+
+[ProjectNodeFactory](../../hi_dsp_library/node_api/nodes/OpaqueNode.cpp) keeps DLL indices stable. Local
+imports follow the DLL and shadow disk entries only in that factory. A local/DLL collision is an error;
+a disk/DLL duplicate is skipped. Do not persist a factory index as a portable identity.
+
+Tables, slider packs, audio files, filters and display buffers have separate counts. External data callback
+indices are local to the type: two tables and one pack mean `Table 0`, `Table 1`, `SliderPack 0`. A flat
+holder offset is not the callback index. Metadata validation alone does not demonstrate host editing,
+replacement, persistence or delivery in exported plugins.

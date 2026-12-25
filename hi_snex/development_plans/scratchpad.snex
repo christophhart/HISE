@@ -1,213 +1,199 @@
-/** NEXT IDEA: HIGH_LEVEL SNEX INTEGRATION & PUBLIC INTERFACE SYNTAX. 
 
-The goal of this proposal is to create a low-effort shortcut to be able to work with the 
-DSL language & SNEX in the HISE IDE.
+#graph
 
-It is deliberately not a suggestion for the final publication format and doesn't respect naming collisions
-or file architecture smells for now - the idea is to get this running ASAP to be able to haptically 
-work with the language inside HISE.
-
-The following file is a SNEX file with a custom node defined in SNEX and a graph that attempts to use that.
-
-We then take a look at how the consumers (SNEX and HiseScript will ) handle that file with.
-My working theory is that we can implement a full roundtrip can be implemented with the current codebase 
-state without requiring the SNEX compiler to parse the output!
-
+/** A simple hello world graph
+*   @param Gain The gain in decibels.
 */
-
-#parameters <custom_node>
-export 
+define @helloworld
 {
-	Gain[0 .. 2 $percentage];
-};
-#endparameters
+	Graph: core.gain[@gain];
 
-template <int NV> struct custom_node
-{
-	static constexpr int NumAudioFiles = 0; // whatever, node conventions.
-	
-	SNEX_NODE(custom_node);
-	
-    void process(ProcessData<2>& d)
-    {
-    	d[0][0] = Math.random();
-    }
-
-    float gain = 0.0f;
-    
-    template <int P> void setParameter(double value)
-    {
-    	gain = (float)value;
-    }
-    
-    void reset() {}; // all callbacks
+	Parameters:
+	{
+	  Gain <=> @gain.Gain;	
+	};
 };
 
-#graph <my_graph> 
-
-// Imports the SNEX node from the surrounding SNEX source code!
-// TODO: what does the network need to know about the node? My gut feeling is that we can get away with a
-// simple diagnostic pass over the SNEX code and extract the metadata header that also powers the SNOB format
-import custom_node;
-
-define @root = core.oscillator -> custom_node;
-
-// PUBLIC INTERFACE
-// Here I'd like to add a breaking change and move away from the network my_graph { Graph: ... } syntax
-// instead we introduce a new keyword: export!
-// the syntax is `export subtype expression;`
-
-// subtype network defines which graph is the root network (old Graph: expression);
-export {
-
-	NumDisplayBuffers: 1;
-    isProcessingHiseEvent: true;
-    isVertical: true;
-    NodeColour: 0xFF004499;
-    
-	Graph: @root;
-
-	Parameters: {
-		Range[0 .. 12] <=> @root.FreqRatio;
-	};
-
-	ExternalData: {
-		DisplayBuffer[0] => @root[0]
-	};
-}
-
-// done with the graph, now it gets interesting.
+// Set it as main "entry point" => becomes the root network
+export @helloworld;
 #endgraph
 
-// # SNEX [Sneak preview: we defer this entirely until we get to the stage.]
-// implicit usage in SNEX: the code transformer will generate this code:
-my_graph<NV> instance;
-void process(...) { instance.process(...); };
+/** 
 
-// => if #graph without ID is used the class name defaults to the filename so it follows the same convention
-// => if explicit #graph ID is used it must either match or can be used for explicit usage inside SNEX:
-// explicit usage in SNEX (always created as voice-templated struct)
-using MyGraphType = my_graph<NV>;
-MyGraphType obj;
-obj.process(data);
 
-// we'll also follow the library node convention and create a Parameters enum.
-obj.setParameter<MyGraphType::Parameters::Range>(4.0);
 
-// # HiseScript
-// This is the thing I'd like to implement ASAP.
+UX Feedback round
 
-// loads either a test.xml file or a test.snex file from DspNetworks/Networks 
-// Let's assume this file content is at my_graph.snex
-const var dsp = Engine.createDspNetwork("my_graph") 
+- any container parameter defined => ShowParameters: true should be implicitely set, otherwise it doesn't show them
+  User can explicitely override this but the default should show the parameters.
+- editing ranges currently doesn't feed back to the editor => possible without too much effort?
+- each parameter chain should get its own offline container with IsVertical: false.
+- the rule to autofold anonymous {+= 0.5 } nodes should only apply to signal nodes. 
+  cable connection nodes must stay unfolded so that the cable stays visible
+- There should be the ability of assigning a colour to a parameter: Gain[NodeColour:0xFF00FF00] <=> { += 0.5} <=> { $db -> gain }. 
+  This should cause every node in the connection chain to take on this colour (as long as no colour has been set).
+  The target node should not take on the colour as there are usual multiple parameters connecting to a single node which would then
+  be inconsistent.  
+Ideas:
 
-/* Loading a snex file does:
-1. Search for the #graph definition with the filename (same resolving concept as SNEX)
-2. Parse that thing and create a XML network. Load that into the DSP network as if it would be a normal DSP network.
-3. If the network does not reference a SNEX node defined in the same file, then we're done and can enjoy testing
-   the actual network in the HISE DspNetwork interpreter.
+- Let's brainstorm other CSS constructs and whether they are meaningful / useful to pull in for
+  property selectors. The main use cases for these are temporary setters that can be quickly added
+  / removed during development.
+  
+  - `*` applies to all Nodes. eg: `* { Folded: true; }`. 
+  - `!@id` => inverted. eg: `!@myGain { NodeColour: 0xFF222222; };` - dims other nodes
+  - all children: `@mychain children { NodeColour: 0xFF440044; }` - colours all child nodes
+                  `@mychain children { IsVertical: false; } - makes sure that all child containers are flipped
+                  => this should include an "eligibility" filter before applying so only containers are processed
+                     and eg. a core.gain child is skipped
+  - 
+  
+- I'd like to brainstorm another application of the debug button in the "origin graph" code editor. Ideally we can combine it with the existing
+  network trace functionality and print inplace debug values for parameter values etc.
+  Please research: 
+  - the tracing system for dsp networks (especially the parameter value traces)
+  - the InplaceDebugValues
+  - whether it would make sense to inject a #define DEBUG to the entire SNEX compile chain when this button is pressed. 
+    This could be used to spike certain parameters / nodes and flag them for introspection using a 
+    `#if DEBUG .debug { somethingToSpike; } #else .debug {}; #endif` convention.
 
-Now for the custom_node it gets interesting - with a little bit of cleverness we can achieve a super nice UX without waiting
-for the entire SNEX => scriptnode => C++ export pipeline to be finished:
 
-1. We already now which nodes we need to import from SNEX because of the import statement (and subsequent usage of project.custom_node).
-2. Identify fully defined snex node definitions (A good metric would be a template class with a SNEX_NODE(id) macro).
-3. Compile the SNEX code to a SNOB object. Now comes the trick: the instance ID of the SNOB will just be set to the struct name requested by the import
-   and we noop the #graph block so that SNEX compiles. The resolution & code transformer will then create a SNEX object that treats this node
-   like the main instance of that object!
-4. Register that SNOB to the project DLL! This effectively shortcuts the necessity of writing it to a file!
-5. Now comes the part where all comes together: the scriptnode DspNetwork factory stumbles across a `project.custom_node` object
-   and creates it using the ProjectFactory without any extra plumbing!
+BEGIN_SIDECAR 1: control.branch DSL integration ====================================================
 
-With this trick we basically get a fully working workflow from end to end:
+control.branch should escalate to a language construct the same way container.branch does using the
+`?` operator. There's an interesting opportunity to great a nice branching system by combining it
+with the control.input_toggle. Let's say you want to have a cable and another parameter that
+controls whether an additional multiplier is used (there are solutions for this very problem that
+are simpler, but let's use it for getting the idea across). Combining a control.branch & control input
+to great a fully encapsulated branch would require:
 
-1. Create a Script FX
-2. Create a dummy test.snex file using snex_compiler create in the Networks folder
-3. Add Engine.createDspNetwork("test");
-4. Edit the test.snex file in the internal HISE editor (I'm assuming we backfill all the nice things of the external LSP server to the mcl::TextEditor in HISE too)
-   which should be fairly trivial since the architectures should be closely aligned.
-5. Press F5 to recompile the SNEX file. This reloads the network, compiles custom classes in the file to seperate .snobs, and hotloads them again in the interpreted network!
+using NoMultiply = { input }; // noop
+using Multiply = { *= 2.0 };
+define @BranchOpen = control.branch_cable;
+define @BranchClose = control.input_toggle;
 
-If we manage to establish this workflow I can really dive into using the language and how it feels to use it. 
-This will be very insightful in eg. how much we need the XML -> DSL process to be preserving etc.
-I can also imagine that this will lead to a complete retirement of the core.snex_node system as we have a much
-more natural way to combine these now.
+ParameterToMultiply => @BranchOpen => ( NoMultiply => @BranchClose.Input1 | Multiply => @BranchClose.Input2 ) => @someTarget.Gain
+BranchParameter <=> (@BranchOpen.Index, @BranchOpen.Index);
+
+That's a lot of typing for what is basically `if(Index == 1) value *= 2`;
+
+What I would propose is to fold that entire construct into this lean syntax:
+
+define @branch = NoMultiply ? Multiply;
+ParameterToMultiply <=> @branch => @someTarget.Gain;
+BranchParameter <=> @branch.Index;
+
+The DSL compiler creates the plumbing behind the scenes:
+- create a container.offline node with a Index parameter
+- add a control.branch_cable
+- insert the cable nodes in a separate container.offline child
+- add a control.input_toggle at the end
+- connect the Index parameter from the offline parent to both branch and toggle node
+- the two chains sitting in another chain with IsVertical=true makes it easy to track visually
+  so I would copy that construct.
+
+This is a XML of a branch construct that I've put together in scriptnode itself.
+Note:
+- usage of the Locked=1 and the locked_mod node at the end makes it a completely
+    opaque node for the surrounding network with the ability to go in there and inspect
+    the actual plumbing if required
+- the input_toggle node is currently hardwired to 2 branches so it breaks apart if the
+  control.cable_branch has more than 2 branches. We can easily solve that by templating it
+  in C++ to a control::input_toggle<N=2> and then register control.input_toggle3 ... 8 to match
+  the available range of the branch_cable node
+- I've already added an optimization shortcut: an empty branch (something ? _) can directly wire
+  the cable_branch to the input_toggle and bypass any noop connection
+- I haven't bothered about "unscaled-correctness" but the DSL compiler should have enough context to
+  know whether to insert a locked_mod_unscaled or not at the end. Also the Value input should be
+  denormalised with a `unscaler` if a unscaled connection is requested.
+
+<Node ID="offline" FactoryPath="container.offline" Bypassed="0" Name="offline"
+    ShowParameters="1" Locked="1">
+<Nodes>
+    <Node ID="branch_cable" FactoryPath="control.branch_cable" Bypassed="0"
+        Name="branch_cable">
+    <Properties>
+        <Property ID="NumParameters" Value="2"/>
+    </Properties>
+    <SwitchTargets>
+        <SwitchTarget>
+        <Connections>
+            <Connection NodeId="unscaler" ParameterId="Value"/>
+        </Connections>
+        </SwitchTarget>
+        <SwitchTarget>
+        <Connections>
+            <Connection NodeId="input_toggle" ParameterId="Value2"/>
+        </Connections>
+        </SwitchTarget>
+    </SwitchTargets>
+    <Parameters>
+        <Parameter MinValue="0.0" MaxValue="1" StepSize="1.0" ID="Index" Automated="1"/>
+        <Parameter MinValue="0.0" MaxValue="1.0" ID="Value" Automated="1"/>
+    </Parameters>
+    </Node>
+    <Node ID="chain" FactoryPath="container.chain" Bypassed="0" Name="chain">
+    <Properties>
+        <Property ID="IsVertical" Value="0"/>
+    </Properties>
+    <Nodes>
+        <Node ID="chain1" FactoryPath="container.chain" Bypassed="0" Name="chain">
+        <Nodes>
+            <Node ID="unscaler" FactoryPath="control.unscaler" Bypassed="0" Name="unscaler">
+            <ModulationTargets>
+                <Connection NodeId="input_toggle" ParameterId="Value1"/>
+            </ModulationTargets>
+            <Parameters>
+                <Parameter MinValue="0.0" MaxValue="1.0" ID="Value" Automated="1"/>
+            </Parameters>
+            </Node>
+        </Nodes>
+        <Parameters/>
+        </Node>
+        <Node ID="chain2" FactoryPath="container.chain" Bypassed="0" Name="chain">
+        <Nodes/>
+        <Parameters/>
+        </Node>
+    </Nodes>
+    <Parameters/>
+    </Node>
+    <Node ID="input_toggle" FactoryPath="control.input_toggle" Bypassed="0"
+        Name="input_toggle">
+    <ModulationTargets>
+        <Connection NodeId="locked_mod" ParameterId="Value"/>
+    </ModulationTargets>
+    <Parameters>
+        <Parameter MinValue="0.0" MaxValue="1.0" StepSize="1.0" ID="Input" Automated="1"/>
+        <Parameter MinValue="0.0" MaxValue="1.0" ID="Value1" Automated="1"/>
+        <Parameter MinValue="0.0" MaxValue="1.0" ID="Value2" Automated="1"/>
+    </Parameters>
+    </Node>
+    <Node ID="locked_mod" FactoryPath="control.locked_mod" Bypassed="0"
+        Name="locked_mod">
+    <Parameters>
+        <Parameter MinValue="0.0" MaxValue="1.0" ID="Value" Automated="1"/>
+    </Parameters>
+    </Node>
+</Nodes>
+<Parameters>
+    <Parameter ID="Index" MinValue="0.0" MaxValue="1.0" StepSize="1" ModColour="0"
+                ExternalModulation="Disabled" DefaultValue="" Value="1.0">
+    <Connections>
+        <Connection NodeId="branch_cable" ParameterId="Index"/>
+        <Connection NodeId="input_toggle" ParameterId="Input"/>
+    </Connections>
+    </Parameter>
+    <Parameter ID="Value" MinValue="0.0" MaxValue="1.0" ModColour="0" ExternalModulation="Disabled"
+                DefaultValue="" Value="0.7226701965332032">
+    <Connections>
+        <Connection NodeId="branch_cable" ParameterId="Value"/>
+    </Connections>
+    </Parameter>
+</Parameters>
+</Node>
+
+END SIDECAR 1 =================================================================================
+
 */
 
 
-
-// sidecar 1: being able to import other node definitions like this:
-// Looks for a file named my_custom_node2.snex in all suitable directories (tbd)
-// then just includes it like a C preprocessor include.
-// but defer to later, let's move on...
-#include <my_custom_node2>
-
-// Sidecar 2: Code organisation
-// similar to #parameters, another preprocessor that changes how
-// the DSL is used. Instead of a single export statement
-// we allow multiple export statements that define the public API.
-#lib <mylib>
-// #lib without ID -> same rule: take filename.
-namespace presets 
-{
-.something
-{
-	Gain: -6 $db;
-}
-
-using Osc = core.oscillator
-	
-} // namespace Presets
-
-export presets::.something;
-export presets::Osc;
-
-//shorthand:
-export Presets::*;
-#endlib
-
-// usage later:
-#graph
-import mylib;         // import everything
-import mylib.presets; // just the namespace
-
-export {
-	Graph: presets::osc;
-};
-
-using something
-{
-	Locked: true;
-	Graph: core.peak => add1.Value -> core.gain -> math.add[@add1];
-	Parameters: 
-	{
-		
-	};
-}  
-
-export {
-	Graph: something -> (something | something);
-}
-
-template drywet<T>
-{
-	Graph: core.gain |
-}
-
-
-#endif
-
-
-
-/** Workflow ideas
-
-- all "anonymous" operators { += 0.2 } should be folded by default
-- 
-
-
-
-
-
-
-
-*/

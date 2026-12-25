@@ -26,7 +26,24 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 
 - Sync progress: archive - [History](HISTORY.md#m16---optional-project-tracking-and-conversational-cleanup)
 
+- Sync progress: The SNEX inventory trial initially rejected four agent calls because the session retained the old extension. The initial /cleanup was interpreted as ordinary text and did not exercise the extension command.
+
+- Sync progress: All four research agents launched on retry and the SNEX inventory landed. The maintainer reported no further permission issues.
+
+- Sync progress: The maintainer reported all project initializations went through after the snex-javadoc validator fix.
+
 ## Follow-ups - Unapproved
 
 - M14: The snex-migration project was initialized from a curated informal Markdown package. Review found all stated decisions preserved across eight descriptive milestones. Additional local prerequisites remain suggestions, not agreed changes.
 - M16: Staging report verbosity is deferred. No change to the reporting UI is planned for this trial.
+
+- M16: snex-migration inventory was committed and archived, but all four project documents remained untracked after acceptance. Investigate staging attribution.
+
+
+- M16: snex-migration recorded North Star reconciliation and delegated orchestrator roadmap checks. The graph milestone will address routing and documentation responsibilities after project initialization.
+
+- M16: Restored all 12 SNEX project North Stars from NORTH_STAR_REVIEW.md under a one-time exception, including five two-sentence versions. Verified 12 exact matches with no other fields changed.
+
+## Intake - Unapproved
+
+- M16: Preserve explicitly authored North Stars verbatim during project initialization. The snex and snex-network-to-snob trials both regenerated supplied wording; an extension fix remains outstanding.

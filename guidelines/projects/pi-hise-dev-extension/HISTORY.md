@@ -643,3 +643,9 @@ are unavailable outside Plan mode without blocking general graph inspection in M
 - archive: Replaced the cleanup menu with automatic structural checks and a read-only conversational audit. Report material inconsistencies before bookkeeping and useful links. Apply agreed structural repairs together with apply_cleanup after checking that the scan is current. The first conversational audit identified stale workflow requirements and outdated project priorities. The maintainer agreed to reconcile the documents while leaving M16 open and Git staging untouched.
 
 - archive: Applied agreed cleanup corrections to PLAN.md, SPEC.md, FUTURE.md and HISTORY.md. Diff checks passed. The North Star, dependency graph and Git staging were unchanged.
+
+- archive: Implemented the local cleanup dirty check, --force override and separate investigation and correction workers. Loading and diff checks passed; interactive verification remains pending.
+
+- archive: Implemented maintains and references file relationships in pickup, roadmap, sync, cleanup and project conversations. Loading and diff checks passed; interactive verification remains pending.
+
+- archive: Updated project initialization validation to allow balanced and nested code fences and descriptive subheadings, report the offending field and line, and protect milestone structure and interview records. Loading and diff checks passed.

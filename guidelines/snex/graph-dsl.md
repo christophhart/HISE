@@ -1,0 +1,182 @@
+# SNEX graph DSL
+
+Developer-internal. A `#graph` block describes a scriptnode network, not a SNEX function.
+The preprocessor selects active code
+(including `#if` branches). The graph ID defaults to the filename stem; `#graph <Name>` overrides it.
+Use exactly one `export` per block. Names are case sensitive. End declarations, body properties and rows
+with `;`. Separate bracket attributes with commas. See the [parser](../../hi_dsp_library/dsl/dsl_Parser.cpp)
+and [source fixtures](../../tools/snex_compiler/graph_tests/). Examples below include fragments.
+
+```cpp
+#graph <Drive>
+.level { NodeColour:0xFFB1B259; };
+@drive { Gain:6; Smoothing:10; };
+using Gain = core.gain[.level];
+using HQ = oversample<4>;
+define @drive = Gain;
+export
+{
+    Graph:@drive -> HQ:math.tanh -> Gain[@output, Gain:-6];
+    Parameters:{ Volume <=> @output.Gain; };
+};
+#endgraph
+```
+
+## Composition and identity
+
+Audio operators, tightest first:
+
+- `A -> B`: serial chain. `A + B`: process in parallel and sum.
+- `A | B`: partition channels between children. `A ? B`: select one branch by zero-based `Index`.
+- Group and configure a result: `(empty ? math.mul ? math.add)[@choice, Index:1]`.
+  `empty` is a zero-child passthrough chain, not silence.
+
+`wrapper:term` binds before audio operators and nests right to left. Use `HQ:(A -> B)` to wrap both.
+Short forms: `chain`, `modchain`, `offline`, `soft_bypass`, `frame<2>` (`Channels`: 1 or 2),
+`fix_block<32>` (`BlockSize`: 8, 16, 32, 64, 128 or 256) and `oversample<4>` (`Factor`: 2, 4, 8 or 16).
+`oversample[Factor:4, Dynamic:true]:math.tanh` forces dynamic operation. Wiring `@os.Factor` also selects
+it; wiring `FilterType` alone does not. Factor 1 requires dynamic mode. The runtime control uses exponents
+0..4, not literal factors. See [Oversampling](../../tools/snex_compiler/graph_tests/Oversampling.snex).
+
+- `using` names a reusable expression, wrapper or pipeline. Each use creates fresh nodes, not a shared endpoint.
+- `define @id` creates one instance. Place a processing instance exactly once as `@id` in the audio graph.
+  Cable references do not place copies. `core.gain[@level]` assigns an ID at the point of use.
+- IDs inside reusable expressions are local. Name occurrences to disambiguate `@left.level.Gain` and
+  `@right.level.Gain`. Forward endpoint references work. Do not rely on generated XML IDs.
+- `using`, `define` and `template` accept `= expression;` or `{ Graph:...; ... };` with an owned interface.
+  `export Voice;` or `export @voice;` promotes that interface. `export { Graph:Voice; };` adds an outer one.
+
+```cpp
+template Twice<T> = T -> T;
+template FourPole<T> = Twice<Twice<T>>;
+template Ratio<Target> = control.pma => Target.FreqRatio;
+using Voice
+{
+    Graph:core.file_player[@player] -> FourPole<filters.svf>;
+    Parameters:{ RatioControl <=> @player.FreqRatio; };
+};
+```
+
+Graph template arguments bind in the caller: audio expressions, endpoints and cable groups such as
+`(@a, @b)`. Pass a node (`Ratio<@first>`) for member selection, not an already selected parameter.
+Formals can also source `Connections` rows. See
+[TemplateEndpoints](../../tools/snex_compiler/graph_tests/TemplateEndpoints.snex)
+and [component recipes](../../tools/snex_compiler/graph_tests/templates/).
+
+## Properties, classes and parameters
+
+Use `.level` to import a property class in brackets or `.level;` in a body. `@drive { ... };` configures
+an authored ID; it does not create it. Precedence, low to high: catalogue defaults, inherited settings,
+classes left to right, ID selector, inline settings. Parameter fields merge individually. Duplicate direct
+keys fail; collection rows concatenate and are checked together.
+
+- Use catalogue names. `Gain:-6` means `Gain[Value:-6]`. Choices accept exact strings (`Mode:"Cosine Half"`),
+  unambiguous symbols (`Mode:CosineHalf`) and verified indices (`Type:LP` or `Type:0`). Quote free text.
+- Node fields include `Name`, `Comment`, `NodeColour`, `ShowParameters`, `Folded`, `IsVertical`, `Bypassed`
+  and `Locked` (hide children). A leading comment can supply `Comment`. `AllowCompilation` is a network setting.
+- `Parameters:{ Level[Range:-18 .. 0, DefaultValue:-6] => @gain.Gain; };` declares a public control.
+  Wiring is optional. `Band1[ID:"Band 1"]` preserves spaces; the whitespace-free spelling must match.
+- `Frequency[Range:120 .. 1000 .. 12000, Interval:0.5, Value:440]` customizes an existing input.
+  On nodes with `Value`, range fields can be given directly unless a real member takes precedence.
+- Two distinct bounds give a linear range. An interior third point (the middle number) sets the value at
+  normalized 0.5, not the default. Use `Range:0 .. -18` or `Range:-18 .. 0, Inverted:true`, not both.
+  `Interval` is a positive step; omit to keep the factory step or use `Interval:0` to clear it on a target.
+- Unmatched graph controls default to `0 .. 1`, `DefaultValue` to the minimum and current `Value` to the
+  default. See [ParameterRecords](../../tools/snex_compiler/graph_tests/ParameterRecords.snex).
+
+## Cables
+
+```cpp
+Graph:control.xfader[@xf] -> math.add[@a] -> math.add[@b] -> math.add[@c];
+Parameters:{ Mix => @xf; };
+Connections:{ @xf |=> (@a | _ | @b, @c); };
+```
+
+Cables bind to a term before audio composition: `core.peak => @level -> math.mul[@level]`.
+All arrows carry values left to right. Only one source may drive an input.
+
+- `=>` keeps the source range. `@level` as an input means `@level.Value`. A pipeline continues from the
+  receiving node's output. Bare stages instantiate fresh controls; only auto-placeable stages can run
+  inline offline. Place processing stages such as smoothers explicitly in `Graph`.
+- `<=>` matches the immediate input's range, step, labels, default and unit, never current `Value`.
+  Matching propagates right to left through consecutive matches, stopping at `=>`. Explicit ranges must
+  agree. Matched targets must agree on ranges and labels. Resolve differing fan-out defaults or units with
+  `DefaultValue` or `Unit`. Matching cycles and outgoing matches from a normaliser fail.
+- `|=>` inserts `control.unscaler` for raw values, one per occupied output shared by its fan-out.
+- `(@a, @b)` fans out one output. `(@a | _ | @b, @c)` routes three ordered outputs, skipping the second.
+  Slots, not targets, determine configurable `NumParameters`. Each target can continue a pipeline.
+- `@env.Gate` can be a named output or an input depending on direction. `@sb.Bypassed` is a special target.
+  Connect a routing send to a receiver directly: `@A.out => @B.in;`
+  (see [ScopedFeedback](../../tools/snex_compiler/graph_tests/ScopedFeedback.snex)).
+
+## Constants, expressions and units
+
+```cpp
+const value BASE = 4;
+using FACTOR = BASE;
+const range Bipolar<N> = -N .. N;
+const range Frequency { 30 .. 500 .. 18000 $hz };
+const operator Offset<X> { += X };
+const expr Sat<G> { Math.tanh(input * G) };
+const range Time { 0 .. 2000 $ms };
+const convert Period { Frequency -> Time };
+const convert Hz2Ms<E> { $hz -> E -> $ms };
+```
+
+Declare constants before use. `using` aliases any kind. `value` takes one literal (signed number, hex,
+string or boolean). Only `value` and `range` allow either `=` or braces. Other kinds require braces.
+Scalar arguments are literals or earlier values (`Bipolar<BASE>`). Conversions also accept named or
+specialized expressions. A range can include a step: `const range MIDI { 0 .. 127, Interval:1 };`.
+
+- `Offset<0.25> -> { /= 2 } -> Sat<BASE>` operates on audio. `A => { *= 0.5 } => @a;` operates on a cable.
+  `+=`, `-=`, `*=`, `/=` lower to math nodes or cable PMA stages. Zero divisors fail. Formulas use `input`
+  and lower to `math.expr` or `control.cable_expr`. A cable range (`=> MIDI =>`) normalizes via `control.minmax2norm`.
+  Anonymous operators such as `{ += 0.2 }` appear folded with a compact label (`+0.2`) unless styled explicitly.
+- `Rate[Frequency]`, `Rate[30 .. 500 .. 18000 $hz]`, `Rate[{ 30 .. 500 .. 18000 }, $hz]` and explicit
+  `Range:` / `Unit:hz` fields describe controls. Units do not themselves convert values or change bounds.
+- Units: `norm`, `hz`, `ms`, `seconds`, `samples`, `db`, `gain`, `percent`, `pitch`, `st`, `cents`, `midi`,
+  `midiNorm`, `bpm`, `pan`, `tempo`. Native units take precedence over display overrides for checking.
+- `Rate <=> Period => @delay.DelayTime;` selects a native conversion. Explicit bounds to `$norm` or
+  `$midiNorm` normalize; the inverse expands to the given range. For native unit conversion the source
+  bounds configure the input; destination bounds supply only the unit. Raw MIDI notes need normalization before
+  MIDI-to-frequency: `=> { 0 .. 127 $midi -> $midiNorm } => { $midiNorm -> $hz } => @note`.
+  Custom contracts (`{ $any -> input * 0.1 -> $midiNorm }`) trust annotations. `$any` is custom-only.
+  Normalized modulation can drive any slider. `norm` and `midiNorm` interoperate. `percent` is compatible
+  with `gain` and `pitch` separately, not transitively. Known mismatches warn; unsupported conversions fail.
+  A compatible unit assertion adds no processing. Raw typed conversions producing `$norm` or `$midiNorm`
+  append a normaliser; writing an explicit converter node does not. Warnings include conflicting inferred units,
+  raw physical quantities entering normalized processors and double normalization beyond `0 .. 1`.
+  Suggestions never edit the graph. See [Conversions](../../tools/snex_compiler/graph_tests/Conversions.snex).
+
+## Imports and external data
+
+`import Trimmer;` makes a wrapped `SNEX_NODE(Trimmer)` from the same source available in this block as
+`Trimmer[@left]`. Declare its interface separately, not inside `#graph`:
+
+```cpp
+#parameters <Trimmer>
+export { Level[0 .. 2 $gain, DefaultValue:1]; };
+#endparameters
+```
+
+Declaration order sets `Parameters::Level` etc. Only value/range constants, aliases and one parameter
+export are allowed. No wiring or current `Value`. Missing defaults warn and use the snapped midpoint.
+See [Imports](../../tools/snex_compiler/graph_tests/Imports.snex) for the wrapped setter and slot declaration.
+
+```cpp
+NumAudioFiles:1;
+NumFilters:1;
+ExternalData:{ AudioFiles[0] => @player[0]; Filters[0] => (@hp, @lp); };
+```
+
+Declare public counts explicitly: `Num` plus `Tables`, `SliderPacks`, `AudioFiles`, `Filters` or `DisplayBuffers`.
+Indices are zero-based. The public index is mandatory; omit the local index only for one known slot of that
+kind. Fan-out and scoped targets work; each local slot has one owner.
+See [ExternalSlots](../../tools/snex_compiler/graph_tests/ExternalSlots.snex).
+
+## Limits and proposals
+
+- Current limits: catalogue-backed factories and properties only. No cross-file or graph imports, recursive
+  expansion, scalar graph formals, computed constants or arbitrary string choice ranges. Interpreted loading
+  and editor write-back are experimental, not language guarantees.
+- Proposals only: namespaces, clone banks and clone distribution. `clone.snex` is a scratchpad, not syntax.

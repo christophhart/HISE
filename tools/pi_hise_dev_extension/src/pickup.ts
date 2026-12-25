@@ -89,7 +89,8 @@ export function pickup(root: string, owner: Project, window: number) {
 	}
 	const targets = active ? [active, ...open.filter(item => item !== active)] : open;
 	if (active) include("Active milestone", `${active.id}: ${active.title}\n${active.fields.Requires ?? ""}`);
-	include("Cross-project relationships", group.links.join("\n"));
+	include("Relationships (maintains: keep current with behavior changes; references: consult on demand)",
+		group.links.join("\n"));
 	include("SPEC.md", contracts);
 	if (active) include(`FUTURE.md#${active.id}`, scope(active.id));
 	const references = group.items.flatMap(item => [...item.requires, ...(item.delegate ? [item.delegate] : [])]

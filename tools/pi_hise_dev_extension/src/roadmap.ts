@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parsePlan, section, type Milestone } from "./documents";
 import { isProposal, proposals } from "./proposals";
 import { projectId, projectPath } from "./projects";
-import { edgeKey, endpoint, parseGraph, readGraph, touches, type Relation } from "./graph";
+import { documentIssue, documentLink, edgeKey, endpoint, parseGraph, readGraph, touches, type Relation } from "./graph";
 
 export interface Item extends Milestone {
 	key: string;
@@ -35,7 +35,8 @@ function readDocument(root: string, project: string, file: string) {
 	return readFileSync(path, "utf8");
 }
 
-export function loadRoadmap(root: string, name: string, proposedPlan?: string, graph = readGraph(root)): Group {
+export function loadRoadmap(root: string, name: string, proposedPlan?: string, graph = readGraph(root),
+	allProjects = !name): Group {
 	const edges = parseGraph(graph);
 	const errors: string[] = [];
 	const groups = new Map<string, Group>();
@@ -56,23 +57,24 @@ export function loadRoadmap(root: string, name: string, proposedPlan?: string, g
 	}
 
 	const top: Group = name ? load(projectId(name)) : { name, items: [], children: [], links: [], issues: [], errors };
-	if (!name) {
+	if (allProjects) {
 		for (const entry of readdirSync(projectPath(root, ""), { withFileTypes: true })) {
 			if (!entry.isDirectory()) continue;
 			try { load(projectId(entry.name)); } catch { continue; }
 		}
 	}
-	// Only load connected plans for a project view, never other projects' specifications.
+	// Project views follow connected plans. Shared graph edits can also affect disconnected endpoints.
 	const relevant = new Set<Relation>();
 	const loadEndpoint = (key: string) => { if (!isProposal(key)) load(endpoint(key)); };
 	for (const edge of edges) {
-		if (name && !touches(edge, name)) continue;
+		if (!allProjects && !touches(edge, name)) continue;
 		relevant.add(edge);
-		loadEndpoint(edge.from); loadEndpoint(edge.to);
+		loadEndpoint(edge.from);
+		if (!documentLink(edge)) loadEndpoint(edge.to);
 	}
 	for (const group of groups.values()) {
 		for (const edge of edges) {
-			if (endpoint(edge.from) !== group.name || !edge.from.includes("#")) continue;
+			if (documentLink(edge) || endpoint(edge.from) !== group.name || !edge.from.includes("#")) continue;
 			relevant.add(edge);
 			loadEndpoint(edge.to);
 		}
@@ -105,7 +107,11 @@ export function loadRoadmap(root: string, name: string, proposedPlan?: string, g
 		const target = nodes.get(edge.to);
 		let problem = seen.has(key) ? "Duplicate link" : "";
 		seen.add(key);
-		if (isProposal(edge.to) || isProposal(edge.from)) {
+		if (documentLink(edge)) {
+			if (groups.get(endpoint(edge.from))?.issues.length) problem = "Missing project";
+			else if (edge.from.includes("#") && !source) problem = "Missing milestone";
+			else problem ||= documentIssue(root, edge.to);
+		} else if (isProposal(edge.to) || isProposal(edge.from)) {
 			for (const ref of [edge.from, edge.to]) {
 				if (isProposal(ref)) {
 					const entry = catalog?.get(ref);
@@ -133,7 +139,7 @@ export function loadRoadmap(root: string, name: string, proposedPlan?: string, g
 		if (problem) {
 			const message = `${problem}: ${key}`;
 			errors.push(message);
-			if (source) fail(source, message);
+			if (source && !documentLink(edge)) fail(source, message);
 			for (const g of groups.values()) if (touches(edge, g.name)) g.links.push(`! ${message}`);
 		}
 	}
@@ -172,7 +178,7 @@ export function loadRoadmap(root: string, name: string, proposedPlan?: string, g
 		resolve(item);
 		if (item.invalid) errors.push(`${item.key}: ${item.issues.join("; ")}`);
 	}
-	const inverse = { requires: "unlocks", delegates: "implements", extends: "extended by", related: "related" };
+	const inverse: Partial<Record<Relation["type"], string>> = { requires: "unlocks", delegates: "implements", extends: "extended by", related: "related" };
 	for (const edge of relevant) {
 		let note = edge.reason ? ` - ${edge.reason}` : "";
 		if (edge.description) note += `\n${edge.description.replace(/\r\n?/g, "\n")}`;
@@ -183,6 +189,14 @@ export function loadRoadmap(root: string, name: string, proposedPlan?: string, g
 			const started = owner && /^(in-progress|started|implementing|implemented)$/i.test(owner.fields.Status ?? "");
 			const phase = last?.complete ? "closed" : !first?.complete ? "upcoming" : started ? "open! later milestone started" : "open";
 			note = ` (${edge.after} -> ${edge.before}: ${phase})` + note;
+		}
+		if (documentLink(edge)) {
+			const group = groups.get(endpoint(edge.from))!;
+			const line = `${edge.from} ${edge.type} ${edge.to}${note}`;
+			group.links.push(line);
+			if (edge.from.includes("#")) nodes.get(edge.from)?.links.push(line);
+			else for (const item of group.items) item.links.push(line);
+			continue;
 		}
 		for (const reverse of [false, true]) {
 			const [here, there] = reverse ? [edge.to, edge.from] : [edge.from, edge.to];

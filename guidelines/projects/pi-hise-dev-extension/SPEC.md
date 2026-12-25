@@ -170,3 +170,10 @@ first, then bookkeeping and useful optional links. Omit incidental mentions.
 Propose corrections with evidence. Apply only agreed repairs after a maintainer
 reply. Validate structural repair IDs and graph targets against the current scan;
 reject stale repairs. Cleanup does not advance the general sync cursor.
+
+
+## Refinements - Contract updates
+
+- M16: Keep /cleanup manually triggered only, never automatic after /sync. Supersede the in-session audit with separate workers for investigation and agreed corrections and verification. Report concise results in chat. Check unsynced activity locally without a model call and exit with a warning if dirty; /cleanup --force audits saved documents anyway.
+
+- Project: Extend the dependency graph beyond project and proposal targets with informational maintains and references relationships to repository-relative files. Support project or milestone scope and multiple maintainers. Surface responsibilities on pickup and roadmap, flag potentially missing updates during sync and audit missing or stale references during cleanup. Do not gate execution or automatically rewrite technical documentation.

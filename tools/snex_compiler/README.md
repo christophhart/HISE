@@ -430,7 +430,8 @@ omits the migrated definitions and exporter, not the methods. It defaults off fo
 project DLL builds. Older inline documentation is not yet covered by this switch.
 
 `HISE_INCLUDE_SCRIPTNODE_DOCS` controls scriptnode help independently of structural graph metadata.
-Native node documentation requires both documentation flags. Catalogue JSON v2 is separate from OpenAPI.
+Native node documentation requires both documentation flags. The structural node catalogue uses JSON
+schema version 3 and rejects other versions. Its version is independent of OpenAPI.
 
 `python -B tools/snex_compiler/test_stripped.py` builds an isolated Debug CLI with both switches off,
 checks that the exporter and sample prose are absent, and verifies native calls, defaults and

@@ -1,0 +1,12 @@
+# Standing requirements - snex
+
+## Established requirements
+
+- `snex` is a peer of implementation projects, not their parent. It owns priority, cross-cutting decisions, integration reviews and release gates. Implementation backlogs and cleanup changes remain with their owners. Delegate directly; a proxy has no separate approval. Priority is not a global queue. Do not defer existing correctness or safety defects until R.
+- Supported visual and handwritten processors must run as one standalone SNOB with the same public interface and DSP behavior. Ordinary SNEX and native C++ DLL export remain independent paths. The graph DSL is optional authoring syntax, not the deployment format.
+- Graph DSL passes through the authored model and `NetworkWriter`; network XML joins the pipeline at `ValueTree`. The graph path produces wrapped SNEX, which joins handwritten SNEX at the compiler for SNOB production.
+- A v9 SNOB contains prepared source for local compilation. Standalone loading requires no original source files, XML, project DLL or live `DspNetwork`. The host still supplies declared assets. Loading individual nodes for debugging is not whole-network execution. Portable MIR transport is retired; native MIR is not.
+- For every supported equivalence claim record fixture, build, channels, voices, block schedule, input, automation, events and assets. Compare interface, defaults, samples, timing, modulation, state and reset with stated tolerances. Unsupported networks must fail explicitly.
+- Distinguish handwritten from generated, implementation from observed results, and maintainer verification from acceptance. A v8 exchange or Windows native runner smoke test is not a v9 cross-platform result.
+- Preserve clone capacity versus active count and broadcast checks. Clone scratch is not an acceptance fixture. Offline canonical XML conversion is optional and does not block compilation.
+- Preserve legacy source loading, compilation, execution and export without mandatory conversion to SNOB or `SnexSession`. Keep shared tools and the standalone playground. Existing callable bindings do not imply general reference transfer or named schemas.

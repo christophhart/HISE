@@ -21,6 +21,23 @@ All results are reported by documents, not rerun or source-verified. Q labels id
   verified v9 contract once; link CLI usage and production policy separately. Exact encoding, bounds and loader
   rejection rules need confirmation. Substantial new specification research is not extraction.
 
+## Shared destinations for project packages
+
+Use the [developer index](../../../guidelines/snex/README.md) from `snex`. When staging packages, link the
+relevant contracts below with paths relative to each draft. Keep verification and ownership in the projects.
+
+- `snex-graph-dsl`: maintain the [language reference](../../../guidelines/snex/graph-dsl.md) with feature
+  changes. Share the [pipeline](../../../guidelines/snex/graph-pipeline.md) with `snex-interactive-graph`
+  and `snex-scriptnode-metadata` (B, H, C).
+- `snex-network-to-snob` and `snex-snob-project-integration`: [v9 format](../../../guidelines/snex/snob-format.md)
+  and [runtime](../../../guidelines/snex/runtime.md) (N, S9, E7). Use the runtime for `snex-mir-instance-pointers`
+  and `snex-workbench-retirement` (I, W); distinguish present behavior from proposed changes.
+- `snex-hisescript-interop`: [callables](../../../guidelines/snex/callables.md) (FFI). Retain per-consumer
+  evidence and design alternatives separately.
+- `snex-external-editor`: [compiler guide](../../../tools/snex_compiler/README.md) and pipeline (LSP, H).
+  `snex-api-catalogue` and `snex-javadoc`: [authoring guide](../../../guidelines/style/snex-api-documentation.md)
+  and compiler guide (A, J). Do not document the proposed J pipeline as current behavior.
+
 ## Direction and network execution
 
 ### M - P/SNEX_META_PLAN.md (~3k)

@@ -1,0 +1,42 @@
+# snex-javadoc
+
+North Star: The work on the different metadata models surfaced the requirement of a Javadoc style comment parser and this project implements this in a reusable model that can also be used by HISE developers to provide the same inbuilt autocomplete facilities for client-written code.
+
+Turn Javadoc-style comments into shared inline help for user code and built-in SNEX and scriptnode APIs.
+
+## Milestones
+
+- [ ] J-A.1 - Generic ValidatedJSON projection
+  Interview: pending
+- [ ] J-A.2 - Shared Javadoc language and diagnostics
+  Interview: pending
+- [ ] J-A.3 - Foundation exit fixtures
+  Requires: #J-A.1, #J-A.2
+  Interview: pending
+- [ ] J-C.1 - Hizywizard discovery, generated resources and lifecycle
+  Requires: #J-A.3
+  Interview: pending
+- [ ] J-C.2 - Automatic builtin identity resolution and attachment
+  Requires: #J-C.1
+  Interview: pending
+- [ ] J-C.3 - SNEX builtin comparison pilot
+  Requires: #J-C.2
+  Interview: pending
+- [ ] J-C.4 - Scriptnode rich-help comparison pilot
+  Requires: #J-C.2
+  Interview: pending
+- [ ] J-C.5 - Reviewed SNEX prose rollout and compatibility gate
+  Requires: #J-C.3, #J-C.4
+  Interview: pending
+- [ ] J-B.1 - Live graph declaration capture
+  Requires: #J-C.5
+  Interview: pending
+- [ ] J-B.2 - Live public-parameter help inheritance
+  Requires: #J-B.1
+  Interview: pending
+- [ ] J-B.3 - Live SNEX symbol binding and provider integration
+  Requires: #J-C.5
+  Interview: pending
+- [ ] J-B.4 - Debounced diagnostics and live UI acceptance
+  Requires: #J-B.2, #J-B.3
+  Interview: pending

@@ -4,7 +4,7 @@ import { isProposal, proposalFile } from "./proposals";
 import { projectId, projectPath } from "./projects";
 
 export type Relation = {
-	type: "requires" | "delegates" | "extends" | "related";
+	type: "requires" | "delegates" | "extends" | "related" | "maintains" | "references";
 	from: string; to: string; reason?: string; description?: string; after?: string; before?: string;
 };
 export const graphPath = (root: string) => join(projectPath(root, ""), "dependencies.json");
@@ -35,16 +35,46 @@ export function readGraph(root: string) {
 	return readFileSync(path, "utf8");
 }
 export const milestoneId = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+export function documentLink(edge: Relation) {
+	return edge.type === "maintains" || edge.type === "references";
+}
+
+// Document targets are repository paths, never project or proposal identifiers.
+// A moved file is a diagnostic, not a reason to invalidate the owning milestone.
+export function documentIssue(root: string, path: string) {
+	let current = root;
+	const parts = path.split("/");
+	try {
+		for (const [i, part] of parts.entries()) {
+			current = join(current, part);
+			const stat = lstatSync(current, { throwIfNoEntry: false });
+			if (!stat) return "Missing document";
+			if (i === parts.length - 1 ? !stat.isFile() : !stat.isDirectory()) return "Unsafe document path";
+		}
+	} catch { return "Inaccessible document"; }
+	return "";
+}
+
 export function relation(input: unknown): Relation {
 	if (!input || typeof input !== "object") throw new Error("Expected a relationship.");
 	const r = input as Relation;
 	const allowed = ["type", "from", "to", "reason", "description"];
 	if (r.type === "extends") allowed.push("after", "before");
-	if (!["requires", "delegates", "extends", "related"].includes(r.type)
+	if ((!documentLink(r) && !["requires", "delegates", "extends", "related"].includes(r.type))
 		|| Object.keys(r).some(k => !allowed.includes(k))
 		|| (r.description !== undefined && (typeof r.description !== "string" || /[^\t\n\r -~]/.test(r.description)))
 		|| (r.reason !== undefined && (typeof r.reason !== "string" || /[^ -~]/.test(r.reason) || r.reason.length > 500))) {
 		throw new Error("Invalid relationship type, fields or reason.");
+	}
+	if (documentLink(r)) {
+		if (typeof r.from !== "string" || typeof r.to !== "string") throw new Error("Missing document endpoint.");
+		const [project, id, ...extra] = r.from.split("#");
+		projectId(project);
+		if (extra.length || (id !== undefined && !milestoneId.test(id))) throw new Error(`Invalid owner: ${r.from}`);
+		if (/[^ -~]|[\\:#]/.test(r.to) || r.to.split("/").some(p => !p || p.startsWith(".") || p.trim() !== p)) {
+			throw new Error(`Expected a repository-relative document path: ${r.to}`);
+		}
+		return r;
 	}
 	const hard = r.type === "requires" || r.type === "delegates";
 	const projects = [r.from, r.to].map((value, index) => {
@@ -77,4 +107,5 @@ export function parseGraph(text: string): Relation[] {
 	return graph.relations.map(relation);
 }
 export const endpoint = (key: string) => key.split("#")[0];
-export const touches = (edge: Relation, name: string) => endpoint(edge.from) === name || endpoint(edge.to) === name;
+export const touches = (edge: Relation, name: string) => endpoint(edge.from) === name
+	|| (!documentLink(edge) && endpoint(edge.to) === name);

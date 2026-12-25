@@ -160,7 +160,10 @@ outstanding work and decide what to do next. Store cross-project edges once in
     {"type":"delegates","from":"snex#D0","to":"deployment#D0"},
     {"type":"requires","from":"snex#R","to":"metadata#C4"},
     {"type":"extends","from":"optimizer","to":"snex","after":"D0","before":"R"},
-    {"type":"related","from":"deployment","to":"metadata"}
+    {"type":"related","from":"deployment","to":"metadata"},
+    {"type":"maintains","from":"snex-graph-dsl","to":"guidelines/snex/graph-dsl.md",
+     "reason":"Update syntax, examples and corresponding fixtures when adding language features."},
+    {"type":"references","from":"snex-interactive-graph#H","to":"guidelines/snex/graph-dsl.md"}
   ]
 }
 ```
@@ -168,14 +171,44 @@ outstanding work and decide what to do next. Store cross-project edges once in
 Describe a dependency directly, for example: "Record that alpha#emit needs
 beta#types because the lowering pass needs resolved types." The assistant can
 inspect projects and proposals with `project_dependencies`, then preview additions,
-removals or replacements in one confirmation. Only relationships touching the
-attached project can change. Optional `description` holds Markdown shared by both
-endpoints in the roadmap and pickup. Existing `reason` remains valid. No other
-plan is edited. Only the declaring project can add a proxy marker. Reverse views
-are derived. Optional `after` and `before` fields describe a suggested window.
+removals or replacements in one confirmation. Any attached project can coordinate
+shared relationships between other projects. Inspection defaults to the attached
+project's links; use `all: true` to see the entire graph. Same-project prerequisites
+stay in the owning PLAN.md. Optional `description` holds Markdown shared by both
+endpoints in the roadmap and pickup. Existing `reason` remains valid. Publishing
+relationships does not edit plans. Proxy markers belong in the declaring project's
+PLAN.md. Reverse views are derived. Optional `after` and `before` fields describe a suggested window.
 Graph publication validates relationships, uses a short shared lock and checks
 for concurrent edits. Resolve missing targets, duplicate IDs and cycles before
 publishing changes.
+
+On request, `edit` and `write` can update any project's managed Markdown, including
+PLAN.md, without switching sessions. Read the current file first and prefer targeted
+edits: direct writes do not acquire the target project's lock or participate in
+`/sync` or automatic implementation staging. Use `/north-star` for North Star changes.
+
+### Shared documentation
+
+Use `maintains` for documents to update when behavior changes and `references`
+for documents to consult. Declare links from an existing project or `project#id`
+to a repository-relative file, using forward slashes and no symlinks, hidden
+segments or traversal. Multiple projects can maintain the same file. Give a
+short `reason` describing which changes matter. For example, in the owning
+project ask: "Record that this project maintains guidelines/snex/graph-dsl.md
+when syntax changes, and references guidelines/snex/graph-pipeline.md."
+
+- `/pickup` and ordinary conversations receive paths and responsibilities,
+  not document bodies. `/roadmap` shows project and milestone links.
+- `/sync` uses the existing reconciliation request and observed edit paths to
+  suggest relevant maintained documents that may still need updating. It does
+  not rewrite them. A `references` edge does not imply a maintenance duty.
+- `/cleanup` checks missing or unsafe paths and asks the audit worker to compare
+  linked documents with implementation evidence. Fix external content in the
+  responsible project, not through automatic project document repairs.
+- Check with two projects sharing one file: a missing target should appear in
+  diagnostics without changing either milestone's completion or prerequisites.
+  Restore the file or replace the edge. Verify that a milestone-specific link
+  appears only on that milestone and in the project overview.
 
 If no owner exists, ask for a minimal proposal (name and one North Star sentence).
 A `requires` edge can target `proposal:Name.md` directly without a local proxy.
@@ -272,19 +305,24 @@ copyable subject for the full staged set. A staging failure does not undo work.
 
 ## Cleanup
 
-`/cleanup` runs a structural scan and starts a read-only audit in chat, without
-an upfront menu. With a project open the assistant compares PLAN, FUTURE,
-HISTORY and SPEC with recent decisions and implementation evidence. Without
-an attached project it checks only graph and proposal links.
+`/cleanup` is manual. `/sync` never launches an audit. With a project attached,
+cleanup first checks local activity since the sync cursor, including pending
+refinements. Even casual discussion can count. A warning exits without a model
+call. Use `/sync` first or `/cleanup --force` to audit saved state anyway.
+The flag bypasses only the discussion check, not publication recovery or locks.
 
-Expect material inconsistencies first, then bookkeeping and useful optional
-links. Incidental mentions need no action. Delivery is not acceptance.
-Reply in chat with the corrections you want, for example "Apply 2 and 3,
-leave the dependency alone." The assistant batches agreed structural repairs
-with `apply_cleanup` and uses normal project tools for other agreed changes.
-The report is session-local; if the documents or graph change, regenerate it
-before applying structural repairs. Cleanup does not advance the `/sync` cursor.
-`/pickup` flags likely drift without requiring a cleanup.
+A local structural scan and a separate read-only Pi-Bolt worker check saved
+PLAN, FUTURE, HISTORY and SPEC against implementation evidence. Without an
+attached project only graph and proposal links are audited. Workers use the
+current model via `pi-bolt` on PATH, without saved sessions, MCP or extensions.
+No main-session transcript is copied. Only the concise report returns to chat.
+
+Reply with the repair numbers to apply. Delivery is not acceptance. Unnumbered
+findings need discussion. `apply_cleanup` delegates agreed prose corrections to
+a separate worker and combines them with deterministic structural repairs. The
+owner validates exact replacements and publishes the batch. Stale reports must
+be regenerated. Cleanup never advances the `/sync` cursor. `/pickup` can flag
+likely drift but does not run cleanup.
 
 ## Sync and pickup
 

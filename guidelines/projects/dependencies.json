@@ -1,4 +1,399 @@
 {
   "version": 1,
-  "relations": []
+  "relations": [
+    {
+      "type": "requires",
+      "from": "snex#R",
+      "to": "snex-network-to-snob#M5",
+      "description": "Review R needs generated standalone execution and reload evidence, not compilation alone."
+    },
+    {
+      "type": "requires",
+      "from": "snex#F.decision",
+      "to": "snex-network-to-snob#F",
+      "description": "Compare the measured generator alternatives before deciding. F does not gate R."
+    },
+    {
+      "type": "requires",
+      "from": "snex-javadoc#J-A.1",
+      "to": "snex#R",
+      "description": "Start the foundation projection after prototype review."
+    },
+    {
+      "type": "requires",
+      "from": "snex-javadoc#J-A.2",
+      "to": "snex#R",
+      "description": "Recheck editor assumptions after R before implementing the parser."
+    },
+    {
+      "type": "requires",
+      "from": "snex-scriptnode-metadata#C5",
+      "to": "snex-javadoc#J-B.4",
+      "description": "Bulk migration needs accepted live help binding."
+    },
+    {
+      "type": "requires",
+      "from": "snex-scriptnode-metadata#C5",
+      "to": "snex-graph-dsl#C4.5",
+      "description": "Resolve clone semantics before library-wide metadata migration."
+    },
+    {
+      "type": "related",
+      "from": "snex-network-to-snob",
+      "to": "snex-graph-dsl",
+      "description": "XML and DSL output converge on a validated ValueTree. Compare equivalent fixtures without blocking XML compilation on DSL changes."
+    },
+    {
+      "type": "maintains",
+      "from": "snex",
+      "to": "guidelines/snex/README.md",
+      "description": "Keep the domain index and authoritative destinations current."
+    },
+    {
+      "type": "references",
+      "from": "snex",
+      "to": "guidelines/snex/runtime.md"
+    },
+    {
+      "type": "references",
+      "from": "snex",
+      "to": "guidelines/snex/snob-format.md"
+    },
+    {
+      "type": "references",
+      "from": "snex",
+      "to": "guidelines/snex/graph-pipeline.md"
+    },
+    {
+      "type": "maintains",
+      "from": "snex-network-to-snob",
+      "to": "tools/snex_compiler/README.md",
+      "description": "Network XML commands, generated source inspection and diagnostics as implemented."
+    },
+    {
+      "type": "maintains",
+      "from": "snex-network-to-snob",
+      "to": "guidelines/snex/runtime.md",
+      "description": "Wrapped network creation, callback binding and lifetime."
+    },
+    {
+      "type": "references",
+      "from": "snex-network-to-snob",
+      "to": "guidelines/snex/snob-format.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-network-to-snob",
+      "to": "guidelines/snex/graph-pipeline.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-network-to-snob",
+      "to": "guidelines/snex/graph-dsl.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-network-to-snob",
+      "to": "tools/snex_playground/README.md"
+    },
+    {
+      "type": "maintains",
+      "from": "snex-snob-project-integration",
+      "to": "guidelines/snex/snob-format.md",
+      "description": "Wire format, compatibility and loading rules."
+    },
+    {
+      "type": "maintains",
+      "from": "snex-snob-project-integration",
+      "to": "guidelines/snex/runtime.md",
+      "description": "Backend factory and host delivery behavior."
+    },
+    {
+      "type": "references",
+      "from": "snex-snob-project-integration",
+      "to": "guidelines/snex/callables.md"
+    },
+    {
+      "type": "maintains",
+      "from": "snex-mir-instance-pointers",
+      "to": "guidelines/snex/runtime.md",
+      "description": "Instance ownership, isolation and program reuse."
+    },
+    {
+      "type": "references",
+      "from": "snex-mir-instance-pointers",
+      "to": "guidelines/snex/snob-format.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-mir-instance-pointers",
+      "to": "guidelines/snex/callables.md"
+    },
+    {
+      "type": "maintains",
+      "from": "snex-graph-dsl",
+      "to": "guidelines/snex/graph-dsl.md",
+      "description": "Update syntax and examples together whenever the language changes."
+    },
+    {
+      "type": "maintains",
+      "from": "snex-graph-dsl",
+      "to": "guidelines/snex/graph-pipeline.md",
+      "description": "Graph compiler passes and structural conversion."
+    },
+    {
+      "type": "references",
+      "from": "snex-graph-dsl",
+      "to": "guidelines/snex/snob-format.md"
+    },
+    {
+      "type": "maintains",
+      "from": "snex-interactive-graph",
+      "to": "guidelines/snex/graph-pipeline.md",
+      "description": "Live synchronization, editing and host debugging."
+    },
+    {
+      "type": "references",
+      "from": "snex-interactive-graph",
+      "to": "guidelines/snex/graph-dsl.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-interactive-graph",
+      "to": "guidelines/snex/runtime.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-interactive-graph",
+      "to": "guidelines/snex/snob-format.md"
+    },
+    {
+      "type": "maintains",
+      "from": "snex-scriptnode-metadata",
+      "to": "guidelines/snex/graph-pipeline.md",
+      "description": "Structural catalogue, extraction and metadata contracts."
+    },
+    {
+      "type": "references",
+      "from": "snex-scriptnode-metadata",
+      "to": "guidelines/snex/graph-dsl.md"
+    },
+    {
+      "type": "maintains",
+      "from": "snex-javadoc",
+      "to": "guidelines/style/snex-api-documentation.md",
+      "description": "Coordinate authoring changes with the API catalogue when the prose pipeline changes."
+    },
+    {
+      "type": "references",
+      "from": "snex-javadoc",
+      "to": "tools/snex_compiler/README.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-javadoc",
+      "to": "guidelines/snex/graph-pipeline.md"
+    },
+    {
+      "type": "maintains",
+      "from": "snex-api-catalogue",
+      "to": "tools/snex_compiler/README.md",
+      "description": "API collection, export and validation commands."
+    },
+    {
+      "type": "maintains",
+      "from": "snex-api-catalogue",
+      "to": "guidelines/style/snex-api-documentation.md",
+      "description": "Registration coverage, parity and review rules in coordination with Javadoc."
+    },
+    {
+      "type": "references",
+      "from": "snex-api-catalogue",
+      "to": "guidelines/snex/graph-pipeline.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-api-catalogue",
+      "to": "guidelines/development/snex-heap.md"
+    },
+    {
+      "type": "maintains",
+      "from": "snex-external-editor",
+      "to": "tools/snex_compiler/README.md",
+      "description": "External editor setup, protocol capabilities and limitations."
+    },
+    {
+      "type": "references",
+      "from": "snex-external-editor",
+      "to": "guidelines/snex/runtime.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-external-editor",
+      "to": "guidelines/snex/graph-pipeline.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-external-editor",
+      "to": "guidelines/snex/graph-dsl.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-external-editor",
+      "to": "guidelines/style/snex-api-documentation.md"
+    },
+    {
+      "type": "maintains",
+      "from": "snex-workbench-retirement",
+      "to": "guidelines/snex/runtime.md",
+      "description": "Legacy source loading and execution retained after editor retirement."
+    },
+    {
+      "type": "references",
+      "from": "snex-workbench-retirement",
+      "to": "guidelines/snex/graph-pipeline.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-workbench-retirement",
+      "to": "guidelines/development/threading-system.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-workbench-retirement",
+      "to": "tools/snex_playground/README.md"
+    },
+    {
+      "type": "maintains",
+      "from": "snex-hisescript-interop",
+      "to": "guidelines/snex/callables.md",
+      "description": "Verified bindings, consumer restrictions and buffer ownership."
+    },
+    {
+      "type": "references",
+      "from": "snex-hisescript-interop",
+      "to": "guidelines/snex/runtime.md"
+    },
+    {
+      "type": "references",
+      "from": "snex-hisescript-interop",
+      "to": "guidelines/development/HiseScriptSnex.md",
+      "description": "Historical design rationale only, not current API availability."
+    },
+    {
+      "type": "references",
+      "from": "snex-hisescript-interop",
+      "to": "guidelines/development/threading-system.md"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#D0",
+      "to": "snex-network-to-snob#D0"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#E.generate",
+      "to": "snex-network-to-snob#M4"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#E.proof",
+      "to": "snex-network-to-snob#M5"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#F.evaluate",
+      "to": "snex-network-to-snob#F"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#J-A",
+      "to": "snex-javadoc#J-A.3"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#J-C",
+      "to": "snex-javadoc#J-C.5"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#J-B",
+      "to": "snex-javadoc#J-B.4"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#C5",
+      "to": "snex-scriptnode-metadata#C5"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#MIR.baseline",
+      "to": "snex-mir-instance-pointers#M0"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#MIR.reuse",
+      "to": "snex-mir-instance-pointers#M6"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#B.host",
+      "to": "snex-snob-project-integration#M8"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#B.replace",
+      "to": "snex-snob-project-integration#B.replacement"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#C.trust",
+      "to": "snex-snob-project-integration#C"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#D.frontend",
+      "to": "snex-snob-project-integration#D"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#B6.5",
+      "to": "snex-graph-dsl#B6.5"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#H4",
+      "to": "snex-interactive-graph#H4"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#C4.5",
+      "to": "snex-graph-dsl#C4.5"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#G1",
+      "to": "snex-external-editor#G1"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#DAP",
+      "to": "snex-external-editor#D1"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#W.baseline",
+      "to": "snex-workbench-retirement#compatibility-baseline"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#FFI",
+      "to": "snex-hisescript-interop#bridge-lifetime"
+    },
+    {
+      "type": "delegates",
+      "from": "snex#API",
+      "to": "snex-api-catalogue#3.4"
+    }
+  ]
 }

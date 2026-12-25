@@ -4,7 +4,7 @@ import { withWorking } from "./working";
 import { createHash, randomUUID } from "node:crypto";
 import { linkSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { markdownLines, parsePlan, section, sectionRange } from "./documents";
 import { northStar } from "./proposals";
 import { graphPath, parseGraph, readGraph, touches } from "./graph";
@@ -30,6 +30,35 @@ export function pendingRefinement(ctx: ExtensionContext, project: string) {
 		&& !(marker.data as { meta?: boolean }).meta ? { id: marker.id } : undefined;
 }
 const checkpoint = "hise-sync-v1";
+
+/** Local activity check only. Match the discussion and refinement boundaries of /sync. */
+export function hasUnsyncedActivity(ctx: ExtensionContext, project: string) {
+	if (pendingRefinement(ctx, project)) return true;
+	const branch = ctx.sessionManager.getBranch();
+	const last = [...branch].reverse().find(e => e.type === "custom" && e.customType === checkpoint
+		&& (e.data as { project?: string })?.project === project);
+	const cursor = last?.type === "custom" ? (last.data as { cursor: string }).cursor : undefined;
+	let skipUntil: string | undefined;
+	for (const entry of [...branch].reverse()) {
+		if (entry.id === cursor) break;
+		if (skipUntil) {
+			if (entry.id === skipUntil) skipUntil = undefined;
+			continue;
+		}
+		if (entry.type === "custom" && entry.customType === refinementEnd) {
+			const marker = entry.data as { project: string; start: string };
+			if (marker.project === project && branch.some(e => e.id === marker.start)) skipUntil = marker.start;
+		}
+		if (entry.type === "compaction") return true;
+		if (entry.type !== "message") continue;
+		const msg = entry.message;
+		if (msg.role !== "user" && msg.role !== "assistant") continue;
+		const text = (typeof msg.content === "string" ? msg.content
+			: msg.content.map(b => b.type === "text" ? b.text : "").join(" ")).trim();
+		if (text && (msg.role === "user" || text !== "OK")) return true;
+	}
+	return false;
+}
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
 export function snapshot(owner: Project): Docs {
@@ -126,7 +155,8 @@ function publishLocked(pi: ExtensionAPI, root: string, owner: Project, journal?:
 export function publishCleanup(pi: ExtensionAPI, root: string, owner: Project, before: Docs, after: Docs,
 	graph: { before: string; after: string }) {
 	if (JSON.stringify(snapshot(owner)) !== JSON.stringify(before)) throw new Error("Documents changed. Retry /cleanup.");
-	publish(pi, root, owner, { before, after, graph, cleanup: true, cursor: "" });
+	publish(pi, root, owner, { before, after, graph, cleanup: true, cursor: "",
+		confirmedSpec: before["SPEC.md"] !== after["SPEC.md"] });
 }
 
 function append(doc: string, id: string, title: string, text: string) {
@@ -155,6 +185,10 @@ function planStatus(plan: string, id: string, status: string) {
 	if (status === "accepted") lines[row] = lines[row].replace("[ ]", "[x]");
 	lines.splice(field < 0 ? row + 1 : field, field < 0 ? 0 : 1, `  Status: ${status}`);
 	return lines.join(plan.includes("\r\n") ? "\r\n" : "\n");
+}
+
+function syncResponse(response: string) {
+	return JSON.parse(response.trim().replace(/^```(?:json)?\s*\n([\s\S]+)\n```$/i, "$1"));
 }
 
 const contractInstruction = `For a standing requirement explicitly agreed by the maintainer, add a change of kind
@@ -190,7 +224,7 @@ outstanding checks. Also reconcile standing requirements even if there are no op
 ${contractInstruction}`;
 
 function propose(root: string, owner: Project, before: Docs, response: string, evidence: Map<string, string>) {
-	const parsed = JSON.parse(response.trim().replace(/^```(?:json)?\s*\n([\s\S]+)\n```$/i, "$1"));
+	const parsed = syncResponse(response);
 	if (!Array.isArray(parsed.changes) || parsed.changes.length > 60) throw new Error("Invalid sync response.");
 	const items = loadRoadmap(root, owner.name).items;
 	let plan = before["PLAN.md"]!;
@@ -307,7 +341,7 @@ support its note. All generated text must be concise, printable single-line ASCI
 
 function proposeRefinement(root: string, owner: Project, before: Docs, response: string,
 	evidence: Map<string, string>, edited: boolean) {
-	const data = JSON.parse(response.trim().replace(/^```(?:json)?\s*\n([\s\S]+)\n```$/i, "$1"));
+	const data = syncResponse(response);
 	if (!Array.isArray(data.changes) || data.changes.length > 30) throw new Error("Invalid refinement response.");
 	const after = { ...before };
 	const preview: SyncChange[] = [];
@@ -389,6 +423,7 @@ export function registerSync(pi: ExtensionAPI, root: string, project: () => Proj
 		let budget = refinement ? Infinity : 64000;
 		let skipUntil: string | undefined;
 		const successful = new Set<string>();
+		const modified = new Set<string>();
 		let edited = false;
 		for (const entry of branch.reverse()) {
 			if (entry.id === (refinement ?? previous) || budget <= 0) break;
@@ -419,14 +454,20 @@ export function registerSync(pi: ExtensionAPI, root: string, project: () => Proj
 			}
 			if (entry.type !== "message") continue;
 			const msg = entry.message;
-			if (refinement && msg.role === "toolResult" && !msg.isError) {
-				successful.add(msg.toolCallId);
-				if (msg.toolName === "edit" || msg.toolName === "write") edited = true;
-				if (msg.toolName === "interview_step") {
+			if (msg.role === "toolResult" && !msg.isError) {
+				if (msg.toolName === "edit" || msg.toolName === "write") {
+					successful.add(msg.toolCallId);
+					if (refinement) edited = true;
+				}
+				if (refinement && msg.toolName === "interview_step") {
 					evidence.set(entry.id, `clarification: ${msg.content.map(b => b.type === "text" ? b.text : "").join(" ")}`);
 				}
 			}
 			if (msg.role !== "user" && msg.role !== "assistant") continue;
+			if (msg.role === "assistant") for (const block of msg.content) {
+				if (block.type !== "toolCall" || !successful.has(block.id) || typeof block.arguments.path !== "string") continue;
+				modified.add(relative(root, resolve(root, block.arguments.path)).split(sep).join("/"));
+			}
 			const text = typeof msg.content === "string" ? msg.content : msg.content
 				.map(b => b.type === "text" ? b.text : refinement && b.type === "toolCall"
 					&& successful.has(b.id) && ["edit", "write"].includes(b.name)
@@ -451,14 +492,19 @@ export function registerSync(pi: ExtensionAPI, root: string, project: () => Proj
 			const docs = { ...before, "HISTORY.md": before["HISTORY.md"]?.slice(-16000) ?? null };
 			const graphBefore = readGraph(root);
 			const relations = parseGraph(graphBefore).filter(edge => touches(edge, owner.name));
+			const maintained = relations.filter(edge => edge.type === "maintains" && !modified.has(edge.to));
+			const documentAdvice = maintained.length ? `\nAlso return documentChecks: an array of maintained paths from
+relations where this discussion or modified paths indicate relevant implemented behavior changed, but the document
+may need updating. Respect project#milestone scope and reason. Exclude references, already updated files, planning
+and unrelated activity. Return [] if none. Advisory only: never generate edits to external documents.` : "";
 			const model = ctx.model;
 			const discussion = [...evidence].reverse();
 			const requestDraft = async () => {
 				const content = JSON.stringify({ project: owner.name, relations, alreadyRecorded: [...handled],
-					docs, discussion });
+					docs, discussion, modified: maintained.length ? [...modified] : undefined });
 				if (content.length > model.contextWindow * 2) throw new Error("Sync input too large. Narrow the plan.");
 				const result = await ctx.modelRegistry.streamSimple(model, {
-					systemPrompt: refinement ? refinementInstruction : `${instruction}\n${graphInstruction}`,
+					systemPrompt: (refinement ? refinementInstruction : `${instruction}\n${graphInstruction}`) + documentAdvice,
 					messages: [{ role: "user", content, timestamp: Date.now() }] },
 					{ signal: controller.signal, maxTokens: 6000 }).result();
 				if (controller.signal.aborted) throw new Error("Sync cancelled or timed out.");
@@ -471,7 +517,7 @@ export function registerSync(pi: ExtensionAPI, root: string, project: () => Proj
 			const text = await withWorking(ctx, controller, "Working: reconciling project documents...", requestDraft);
 			const reconcile = (response: string) => {
 				const changes = refinement ? { graph: graphBefore, preview: [] }
-					: graphChanges(owner.name, graphBefore, response, evidence, graphHandled);
+					: graphChanges(graphBefore, response, evidence, graphHandled);
 				const proposal = refinement ? proposeRefinement(root, owner, before, response, evidence, edited)
 					: propose(root, owner, before, response, evidence);
 				if (northStar(before["PLAN.md"]!) !== northStar(proposal.after["PLAN.md"]!)) {
@@ -483,6 +529,9 @@ export function registerSync(pi: ExtensionAPI, root: string, project: () => Proj
 					confirm: proposal.confirm || changes.preview.length > 0 };
 			};
 			const { preview, confirm, after, graph } = reconcile(text);
+			const checks = maintained.length ? syncResponse(text).documentChecks : undefined;
+			const reminders = new Set(maintained.filter(edge => Array.isArray(checks) && checks.includes(edge.to))
+				.map(edge => edge.to));
 			// The drafting deadline must not expire while the maintainer reads the preview.
 			clearTimeout(timer);
 			const specChanged = after["SPEC.md"] !== before["SPEC.md"];
@@ -516,6 +565,7 @@ export function registerSync(pi: ExtensionAPI, root: string, project: () => Proj
 				if (needsConfirmation && graph.before !== graph.after) changes.push({ path: graphPath(root), ...graph });
 				stage.finish(ctx, owner, refinement ?? "", title, changes);
 			}
+			if (reminders.size) ctx.ui.notify(`Check maintained documentation: ${[...reminders].join(", ")}`, "info");
 			ctx.ui.notify(preview.length ? `Synced ${syncSummary(preview)}.`
 				: "No new facts.", "info");
 		} finally { clearTimeout(timer); pending = undefined; }

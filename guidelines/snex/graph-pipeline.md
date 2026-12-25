@@ -1,0 +1,104 @@
+# SNEX graph implementation contracts
+
+Developer-internal. For authoring syntax see the [graph DSL reference](graph-dsl.md).
+The graph compiler produces an instantiated scriptnode network (`ValueTree`). XML serializes that tree.
+Neither the tree nor reconstructed graph text is executable SNEX. Keep authoring work off the audio thread.
+
+## Ownership and pass order
+
+- SNEX preprocessing selects active blocks and preserves original offsets. `Diagnostics::Report::resolveBlocks`
+  associates declarations, parameter interfaces and graph imports before code transformation. Do not execute
+  arbitrary bodies to discover interfaces. Imports resolve wrapped same-source SNEX nodes, not other graphs.
+- [The DSP module](../../hi_dsp_library/hi_dsp_library.h) exposes `scriptnode::dsl::Compiler` under
+  `HISE_INCLUDE_GRAPH_PREPROCESSOR`. Keep AST and pass implementations private to the
+  [DSL unity build](../../hi_dsp_library/dsl/dsl.cpp). Depend on JUCE, hi_tools and metadata, not hi_snex,
+  live networks, controllers or UI. The caller supplies source locations, available imports and catalogue.
+- [Compiler](../../hi_dsp_library/dsl/dsl_Compiler.cpp) parses authored expressions, references and offsets.
+  Validate declarations, eligibility and property contracts against a catalogue extended locally for imports.
+  Normalize into fresh instances, never mutate prototypes. Apply overrides, place nodes and allocate physical
+  IDs before resolving scoped endpoints. Link source-owned cables and specialize logical factories per instance.
+- Resolve cable types after operator scaling. `Autofixer::report` reports findings before writing; it does not
+  edit the graph or source. Retain expansion frames and diagnostics; deduplicate for presentation only.
+  `analyse()` recovers partial semantic facts and stops before serialization. `compile()` with `networkOnly`
+  stops after `NetworkWriter`. The longer prototype path round-trips the tree then reports missing SNEX generation.
+
+## Structural catalogue
+
+`HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR` includes structure. Keep optional
+`HISE_INCLUDE_SCRIPTNODE_DOCS` help independent of SNEX API docs and the legacy scriptnode database.
+Removing prose must not change signatures, placement, conversion or validation. Do not infer structure from help.
+
+- Build explicitly on the authoring thread. [Factory::node<T>](../../hi_dsp_library/node_docs/Helpers.h)
+  constructs a temporary safe type, calls `createParameters`, copies parameter PODs and choice names, then
+  stable-sorts by `info.index`. Dense position is the resulting vector offset; `info.index` remains the
+  declared index. Preserve both across reload. Do not assume either is the native setter or enum binding:
+  check sparse, reordered and modulation-remapped dispatch before exposing numeric calls.
+- [Registration](../../hi_dsp_library/node_docs/Helpers.cpp) supplies effective wrapper, voice, channel,
+  processing, output and configuration facts. Key by qualified public `factoryPath`, not bare ID or C++ type.
+  Keep declared defaults separate from current values, input IDs from ordered output labels, and local external
+  data indices from public network slots. Never derive public counts from consumers.
+- [CatalogueJSON](../../hi_dsp_library/node_docs/CatalogueJSON.cpp) validates `{ schemaVersion, nodes }`,
+  v3 only. Require a native unit enum per parameter (`none` if unitless), output rule, applicable mode
+  signatures and ordered shared-unit groups. Keep compatibility policy in the DSL. Unknown support is not
+  false: auto-place only confirmed outside-path controls with neither audio nor event processing.
+
+### Scaling and pilot constraints
+
+Input `unscaled`, output `normalizedOutput`, physical unit and display formatting are separate facts.
+Unknown scaling is not normalized. Infer adjacent operators from actual endpoints; diagnose unresolved or
+incompatible requirements. Matching propagates range, default and display unit upstream, not current value;
+flow remains downstream. Ordinary edges stop inheritance. Reject match cycles and incompatible fan-out.
+
+Use shared converter mode ranges. A raw range lowers to `control.minmax2norm` (only Value unscaled), not
+legacy `normaliser`, which forwards a numeric position as normalized modulation. Raw adapters are shared
+per occupied switch slot, not per target. In [type resolution](../../hi_dsp_library/dsl/dsl_CableTypes.cpp),
+native units outrank display overrides. Unknown units suspend checks; known mismatches warn, unsupported
+conversions fail. Do not change runtime scaling to silence a domain warning.
+
+Registration pilots, not full factory coverage:
+
+- `fx.reverb`: withhold Width help pending review of `setWidth` writing damping. Do not fix DSP in metadata.
+- `control.xfader`: count immediate slots including holes, 2..8. Preserve XML mode names and C++ mappings.
+- `envelope.ahdsr`: ordered CV/Gate outputs; Gate input and output are distinct endpoints.
+- `wrap.oversample`: link before choosing fixed or dynamic factory. Reverse factor/exponent mappings and
+  preserve `FilterType` and the dynamic `Oversampling` parameter.
+
+## Structural reconstruction and editor analysis
+
+`NetworkReader` projects supported physical trees to explicit instances. `Simplifier` may recover shorthand
+only when IDs, order, hierarchy, state and wiring survive. `Emitter` formats canonical DSL, not original
+prototypes or arrow provenance. Diagnose unsupported states rather than dropping them. Structural stability
+is not DSP parity. Never use canonical emission for live write-back.
+
+[GraphCompletion](../../hi_snex/snex_components/snex_GraphCompletion.cpp) shares cursor and candidate logic
+between LSP and the embedded editor. Use current-document diagnostics and linked facts even for incomplete
+input. Preserve choice order and original offsets. The editor owns replacement spans; exclusive graph results
+replace cached/general tokens. Reuse receiver offsets only within the edited word. Analysis must not rebuild DSP.
+
+## Experimental backend only
+
+[Host integration](../../hi_scripting/scripting/scriptnode/api/DspNetwork.cpp) requires `USE_BACKEND`,
+`HISE_INCLUDE_GRAPH_PREPROCESSOR` and `HISE_DSL_EXPERIMENTAL`. A matching network `.snex` takes priority
+over XML; require matching graph identity. Failure does not select XML or a last-good network. Keep the parent
+editor session for broken source. F5 saves even invalid text and recompiles the owning Script FX; processor
+compilation, not the key handler, replaces the interpreted network.
+
+- Use routed source channels. Compile instantiated imports once per type into network-local immutable SNOBs;
+  share definitions, not state. Local entries shadow disk entries only here; reject DLL collisions. Debug mode
+  instead creates a read-only interpreter session per placement. Rebind callbacks under voice suspension.
+  Keep UI edits and undo on the message thread; queue only the DSP callback while debugging.
+- [Writer bindings](../../hi_dsp_library/dsl/dsl_NetworkWriter.cpp) are transient. Edit unambiguous effective
+  literals or direct formula bodies. Insert missing fields at the most specific unique authored site for DSP
+  or presentation separately; ID alone does not count. Fall back to a safe local invocation or skip. Move
+  invocation spans only for same-parent serial permutations of original identities; keep offline prefixes fixed.
+- After 300 ms of message-thread edit inactivity, [SourceMap](../../hi_dsp_library/dsl/dsl_SourceMap.cpp)
+  regenerates against the compiled snapshot. Three-way merge previous generated text, new generated text and
+  current document. Apply minimal edits in one undo transaction. Conflicts preserve document and baseline.
+  Unmapped edits stay visual. No automatic save or compile; F5 resets the baseline and drops pending edits.
+
+## Open verification
+
+[Foundation fixtures](../../hi_snex/unit_test/snex_GraphFoundationTests.cpp) cover catalogue and graph
+contracts, not live editor behavior or interpreted/exported audio equivalence. Still separate: bulk metadata
+migration, clone authoring, arbitrary XML conversion and topology edits, generated standalone reload, live
+scaling comparisons, failure silence and repeated debug switches. Do not infer production readiness from pilots.

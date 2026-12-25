@@ -80,12 +80,18 @@ function text(value: unknown, singleLine = false): string {
 	return value.trim();
 }
 
-function draftBody(value: unknown) {
+function draftBody(value: unknown, field: string) {
 	const body = text(value).replace(/\r\n?/g, "\n");
-	if (/^ {0,3}(?:#{1,6}\s|`{3,}|~{3,}|- \[[ xX]\]|<!-- end interview progress -->)/m.test(body)) {
-		throw new Error("Expected draft paragraphs or lists, not document structure.");
+	const lines = body.split("\n");
+	// The extra line is visible only if the field ends outside a fenced example.
+	// Use the same scanner as sectionRange so code cannot hide the next milestone.
+	for (const { line, index } of markdownLines([...lines, ""])) {
+		if (index === lines.length) return body;
+		if (/^ {0,3}(?:#{1,2}(?:\s|$)|### (?:Interview progress|Acceptance)\s*$|- \[[ xX]\]|<!-- end interview progress -->)/.test(line)) {
+			throw new Error(`${field}, line ${index + 1}: reserved document structure: ${line.slice(0, 100)}`);
+		}
 	}
-	return body;
+	throw new Error(`${field}: unclosed code fence at end of field (line ${lines.length}).`);
 }
 
 function checkFields(value: unknown, keys: string[], location = "project draft") {
@@ -206,13 +212,14 @@ export function documents(base: string, project: string, response: string, sourc
 			if (!["open", "implemented", "completed", "superseded", "abandoned"].includes(state)) {
 				throw new Error(`Unknown draft state for ${id}`);
 			}
-			const body = `## ${heading}\n\n${draftBody(item.work)}`;
+			const work = draftBody(item.work, `${id}.work`);
+			const body = `## ${heading}\n\n${work}`;
 			if (state !== "completed" && item.evidence !== undefined) throw new Error(`Unexpected evidence for ${id}`);
 			if (state === "open" || state === "implemented") {
 				const status = state === "implemented" ? "\n  Status: implemented" : "";
 				milestones.push(`- [ ] ${heading}${status}${requires}\n  Interview: pending`);
-				if (item.history !== undefined) history.set(id, `## ${heading}\n\n${draftBody(item.history)}`);
-				const checks = item.acceptance === undefined ? "" : `\n\n### Acceptance\n\n${draftBody(item.acceptance)}`;
+				if (item.history !== undefined) history.set(id, `## ${heading}\n\n${draftBody(item.history, `${id}.history`)}`);
+				const checks = item.acceptance === undefined ? "" : `\n\n### Acceptance\n\n${draftBody(item.acceptance, `${id}.acceptance`)}`;
 				sections.set(id, body + checks);
 				continue;
 			}
@@ -223,7 +230,7 @@ export function documents(base: string, project: string, response: string, sourc
 				if (!completionEvidence(sources, quote, id, item.phase, phases)) {
 					milestones.push(`- [ ] ${heading}${requires}\n  Interview: pending`);
 					sections.set(id, `## ${heading}\n\nReview required: historical completion could not be confirmed.`
-						+ `\n\n${draftBody(item.work)}`);
+						+ `\n\n${work}`);
 					continue;
 				}
 				milestones.push(`- [x] ${heading}${requires}`);
@@ -238,13 +245,13 @@ export function documents(base: string, project: string, response: string, sourc
 	const fields: Record<string, string> = {
 		project, objective: empty ? "<!-- Objective -->" : text(data.objective, true),
 		milestones: milestones.join("\n") || "<!-- - [ ] M1 - Title -->",
-		sections: [data.review === undefined ? "" : `### Initialization review\n\n${draftBody(data.review)}`,
-			data.followUp === undefined ? "" : `### Outstanding notes\n\n${draftBody(data.followUp)}`,
+		sections: [data.review === undefined ? "" : `### Initialization review\n\n${draftBody(data.review, "review")}`,
+			data.followUp === undefined ? "" : `### Outstanding notes\n\n${draftBody(data.followUp, "followUp")}`,
 			...sections.values()].filter(Boolean).join("\n\n") || (empty
 				? "<!-- Add milestone steps and acceptance criteria here. -->" : "No outstanding milestones."),
 		contracts: [
-			data.contracts === undefined ? "" : `## Established requirements\n\n${draftBody(data.contracts)}`,
-			data.proposed === undefined ? "" : `## Proposed requirements (not approved)\n\n${draftBody(data.proposed)}`,
+			data.contracts === undefined ? "" : `## Established requirements\n\n${draftBody(data.contracts, "contracts")}`,
+			data.proposed === undefined ? "" : `## Proposed requirements (not approved)\n\n${draftBody(data.proposed, "proposed")}`,
 		].filter(Boolean).join("\n\n"),
 	};
 	function render(file: string) {
@@ -254,7 +261,7 @@ export function documents(base: string, project: string, response: string, sourc
 	const draft: Draft = { "PLAN.md": render("PLAN.md"), "FUTURE.md": render("FUTURE.md") };
 	if (fields.contracts) draft["SPEC.md"] = render("SPEC.md");
 	if (data.history !== undefined || history.size) {
-		const extra = data.history === undefined ? "" : `### Source-reported history\n\n${draftBody(data.history)}`;
+		const extra = data.history === undefined ? "" : `### Source-reported history\n\n${draftBody(data.history, "history")}`;
 		draft["HISTORY.md"] = [`# History - ${project}`, extra, ...history.values()].filter(Boolean).join("\n\n") + "\n";
 	}
 	const parsed = parsePlan(draft["PLAN.md"]);

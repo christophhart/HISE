@@ -1,0 +1,34 @@
+# Outstanding work - snex
+
+### Outstanding notes
+
+- First priority: `snex-network-to-snob` D0 captures one reference and a handwritten standalone render using only the D hardening needed for proof. D phases 1-3 cover language, callbacks and persistent bindings. Prove handwritten reload for selected supported fixtures before the shared generator. E phases 4-5 cover eligibility, generation and CLI verification; generate the same network and repeat the proof. Compare XML, DSL and handwritten forms against one reference. D0 does not wait for E, broad library coverage, clones, MIR sharing, editor polish, J or C5.
+- `snex-javadoc` parks J until R, then owns J-A parser and projection, J-C generated prose, builtin migration and parity pilots, then J-B live help. No parallel HiseScript rewrite. The three scriptnode pilots are not C5.
+- `snex-scriptnode-metadata` owns C5 bulk consolidation, which needs the J sequence, C1 proof including docs-off, B6 and C4.5. Pilot expansion can run alongside D. Hold Width help for DSP review. The C++ exporter is a reference, not a migration or release gate.
+- `snex-mir-instance-pointers` owns production A: ordinary JIT and SNOB instance isolation before live program caching, with cold/warm cost measurements. Sequential scenario reset is not simultaneous isolation.
+- `snex-snob-project-integration` owns production B loading, specialization and safe replacement, C trust and distribution, and D frontend embedding. Existing factory/slot checks can proceed independently. Program reuse needs A; opt-in runtime configuration needs safe replacement. Delivery needs relevant loading and authorization contracts. Do not gate this entire stream on XML generation or vice versa.
+- `snex-graph-dsl` owns outstanding B6 scaling checks, deferred C4.5 clone authoring and offline X. `snex-interactive-graph` owns H0-H5, live X0-X2 and general interpreter D2-D4 evidence. Reconcile live host checks and record the specific interactive evidence handed to C4.5 without requiring all editor polish. Production editor hardening waits for R. H owns the editor experience, J-B the structured help binding, and metadata the underlying factory facts.
+- `snex-external-editor` combines LSP L1-L5 and standalone DAP D1-D3. Live Zed verification and explicit maintainer G1 acceptance of LSP precede DAP. Graph debugger checks cannot satisfy G1. External grammar publication, revision pinning and reinstall remain a handover, not local extension work.
+- `snex-workbench-retirement` owns retirement of dedicated code editing and debugging UX and consumer checks before removal. `snex-hisescript-interop` owns callable bindings, buffer lifetime and consumer safety checks, with no dependency on a legacy session rewrite.
+- `snex-api-catalogue` owns registration coverage, validation, OpenAPI and publishing. Strict mode and optional coverage are separate. Coordinate snapshots with J-C; publishing does not block G1.
+- Intended document relationships after initialization, not existing graph entries or execution gates: record each once when the owner exists, using repository-relative paths. `maintains` [guidelines/snex/README.md](../../snex/README.md) for the domain index and authoritative destinations, leaving technical details with their maintainers. `references` [guidelines/snex/runtime.md](../../snex/runtime.md) for execution boundaries, [guidelines/snex/snob-format.md](../../snex/snob-format.md) for release compatibility and [guidelines/snex/graph-pipeline.md](../../snex/graph-pipeline.md) for R and handovers.
+
+## R - Prototype review and experimental guard retirement
+
+- Enter after `snex-network-to-snob` E provides generated standalone execution and reload evidence, not compilation alone. Review authoring, debugging and deployment workflows with the maintainer and establish baselines before cleanup. Decide which per-instance paths justify their cost; whole-network JIT does not establish individual debugging capability.
+- Inspect guarded and unguarded DSL and normalization, metadata, source/XML edits, imports, session ownership, debugger, graph UI, MCL/LSP, code generation, loading, tests, shared code, target settings and obsolete fallbacks. Start at `hi_dsp_library/dsl/dsl_Compiler.cpp`, `hi_scripting/scripting/scriptnode/api/DspNetwork.cpp` and `hi_snex/snex_snob/SnobRuntime.cpp`.
+- Check F5 teardown and queued callbacks, realtime safety, debugger isolation, undo, diagnostic recovery, duplicated semantics, ABI and DSP parity.
+- Agree dispositions before removal. Record severity, location, evidence, observable behavior, owner, risk, keep/simplify/replace/delete decision and verification for each finding. Separate useful behavior from its original workaround. Keep cleanup changes with their subsystem owners.
+- Coordinate small owner-verified cleanup batches and compare them against baselines. Update handovers to reflect the result.
+
+### Acceptance
+
+- Classify both sides of every `HISE_DSL_EXPERIMENTAL` branch, including test workarounds, with no unexplained paths. Retain genuine `HISE_INCLUDE_GRAPH_PREPROCESSOR`, `USE_BACKEND` and GUI guards, not a renamed or always-on experimental switch.
+- After the last use, remove the definition, overrides and obsolete matrix; preserve tests of retained paths.
+- Require ordinary SNEX, graph round trips, editor/debug, LSP, D/E and non-DSL comparisons, plus maintainer backend, frontend, DLL and disabled-feature checks.
+- Document residual risks. Any remaining switch dependency requires a specific blocker and explicit agreement before hardening.
+
+## F.decision - Decide whether to retain direct templates or adopt a DSL target
+
+- Once E is measurable, review the F evaluation owned by `snex-network-to-snob`. Compare direct templates with a DSL target on readability, diagnostics, parity and maintenance.
+- Make the cross-project decision. Retaining templates is valid; F does not gate R.

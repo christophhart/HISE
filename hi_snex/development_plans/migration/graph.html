@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SNEX / Dependency map</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0f14;--line:#25303b;--ink:#eef3f8;--dim:#9cabbc;--green:#73e6ba;
+--requires:#ffab75;--related:#c19bff;--maintains:#66e6ba;--references:#79bafa;--delegates:#ffd663}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif}
+main{max-width:1530px;margin:auto;padding:26px 4vw}button,input{font:inherit;color:inherit}
+button,.upload,input{border:1px solid #33414f;border-radius:8px;background:#141d26;padding:8px 13px}
+button,.upload{cursor:pointer}button:hover,.upload:hover{background:#202d39}button:focus-visible,input:focus-visible,
+.upload:focus-within{outline:2px solid var(--green)}header,nav,.row,.foot{display:flex;align-items:center;gap:10px;
+flex-wrap:wrap}header,.foot,.row{justify-content:space-between}b,code,.micro,.chip,small{font:12px ui-monospace,
+SFMono-Regular,Consolas,monospace}.micro{letter-spacing:1.6px;text-transform:uppercase;color:var(--dim)}
+.brand{display:flex;align-items:center;gap:10px;color:var(--green)}h1{font-size:clamp(24px,3vw,38px);
+letter-spacing:-1.6px;margin:6px 0 0;font-weight:600}h2{font-size:22px;letter-spacing:-.6px;line-height:1.2;
+margin:14px 0 8px}p{color:var(--dim);margin:7px 0 15px}.upload{position:relative;font-size:13px}
+.upload input{opacity:0;position:absolute;inset:0;width:100%;cursor:pointer}nav{margin:18px 0 14px;gap:7px}
+.chip{display:flex;align-items:center;gap:8px;padding:10px 12px;color:var(--c);border-color:color-mix(in srgb,
+var(--c) 36%,#151f27);background:color-mix(in srgb,var(--c) 7%,#10171d)}.chip[aria-pressed=false]{opacity:.47;
+background:transparent;border-color:var(--line)}.swatch{width:20px;border-top:2px solid currentColor}
+.search{margin-left:auto;min-width:0;width:210px;padding:7px 12px}#reset{font-size:13px;padding:8px 12px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 302px;gap:14px}.card{border:1px solid var(--line);
+border-radius:14px;background:#10171f;overflow:hidden}.canvas{overflow:auto;background-color:#0f151c;
+background-image:radial-gradient(#25303b 0.7px,transparent .8px);background-size:18px 18px}
+#map{display:block;width:100%;min-width:765px}.node{cursor:pointer;outline:none;transition:opacity .13s}
+.node rect{fill:#151f29;stroke:#33414e}.node:hover rect,.node:focus-visible rect,.node.active rect{
+stroke:var(--green);stroke-width:1.7;fill:#1a3033}.node.active text{fill:white}.link{fill:none;transition:opacity .13s}
+text{font:500 14px system-ui;fill:#e2eaf2}.doc text{font:13px ui-monospace,monospace}.label{font:12px monospace;
+letter-spacing:2px;fill:#94a9bb}.node .number{font:12px monospace;fill:#a1b5c7}.panel{padding:21px;
+max-height:840px;overflow:auto}#detail{overflow-wrap:anywhere}.stats{display:grid;grid-template-columns:repeat(3,1fr);
+gap:10px;padding:12px 0 20px;border-bottom:1px solid var(--line)}.stats span{color:var(--dim);font-size:12px}
+.stats strong{display:block;color:white;font-size:26px;font-weight:500;letter-spacing:-1px}.panel code{color:var(--dim)}
+.group{margin:20px 0 6px;font-weight:600;font-size:13px}.item{display:block;text-align:left;width:100%;padding:10px 0;
+background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;font-size:13px}
+.item small{display:block;line-height:1.45;color:var(--dim);margin-top:4px}.foot{color:var(--dim);margin-top:14px;
+font-size:12px}.foot code{font-size:11px}#msg{color:var(--requires)}.hint{color:var(--green)}
+@media(max-width:1120px){.layout{grid-template-columns:1fr}.panel{max-height:none}.stats{max-width:340px}
+.search{margin-left:0}main{padding:18px 2vw}}@media(max-width:680px){main{padding:14px}.search{flex:1}}
+</style>
+</head>
+<body>
+<main>
+<header><div><div class="micro brand"><svg width="33" height="22" viewBox="0 0 33 22" aria-hidden="true">
+<path d="M1 11h5l3-7 5 15 5-18 4 15 3-5h6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+HISE / SNEX</div><h1>Dependency map</h1></div>
+<div class="row"><span class="micro" id="origin">Embedded snapshot</span>
+<label class="upload">Load dependencies.json<input type="file" id="file" accept=".json,application/json"></label></div>
+</header>
+<nav aria-label="Relationship filters"><input class="search" type="search" id="search" placeholder="Find project or file..."
+aria-label="Find project or file"><button id="reset">Reset</button></nav>
+<div id="msg" role="status"></div>
+<div class="layout"><section class="card canvas" aria-label="Relationship diagram">
+<svg id="map" role="group" aria-label="SNEX project and document connections"></svg></section>
+<aside class="card panel"><div class="micro">SNEX landscape</div><div class="stats" id="stats"></div>
+<div id="detail" aria-live="polite"></div></aside></div>
+<div class="foot"><span id="count"></span><code>guidelines/projects/dependencies.json</code>
+<span>Local only / no network requests</span></div>
+</main>
+<script>
+'use strict';
+const $=s=>document.querySelector(s), map=$('#map'), detail=$('#detail'), search=$('#search');
+const projects=['snex-network-to-snob','snex','snex-javadoc','snex-scriptnode-metadata','snex-graph-dsl',
+ 'snex-interactive-graph','snex-external-editor','snex-api-catalogue','snex-snob-project-integration',
+ 'snex-mir-instance-pointers','snex-hisescript-interop','snex-workbench-retirement'];
+const docs=['tools/snex_compiler/README.md','guidelines/snex/README.md','guidelines/style/snex-api-documentation.md',
+ 'guidelines/snex/graph-pipeline.md','guidelines/snex/graph-dsl.md','guidelines/snex/snob-format.md',
+ 'guidelines/development/snex-heap.md','guidelines/snex/runtime.md','guidelines/snex/callables.md',
+ 'guidelines/development/HiseScriptSnex.md','guidelines/development/threading-system.md',
+ 'tools/snex_playground/README.md'];
+const snapshot=[];
+// Source project index, maintained documents and consulted documents.
+const ownership=[[[0,7],[5,3,4,11]],[[1],[7,5,3]],[[2],[0,3]],[[3],[4]],[[4,3],[5]],[[3],[4,7,5]],
+ [[0],[7,3,4,2]],[[0,2],[3,6]],[[5,7],[8]],[[7],[5,8]],[[8],[7,9,10]],[[7],[3,10,11]]];
+ownership.forEach((sets,p)=>sets.forEach((ids,i)=>ids.forEach(d=>snapshot.push({
+ type:i?'references':'maintains',from:projects[p],to:docs[d]}))));
+const gates=[[1,'R',0,'M5'],[1,'F.decision',0,'F'],[2,'J-A.1',1,'R'],[2,'J-A.2',1,'R'],
+ [3,'C5',2,'J-B.4'],[3,'C5',4,'C4.5']];
+for(const [a,i,b,j] of gates)snapshot.push({type:'requires',from:projects[a]+'#'+i,to:projects[b]+'#'+j});
+snapshot.push({type:'related',from:projects[0],to:projects[4]});
+const types={requires:'Requires',related:'Related',maintains:'Maintains',references:'References',delegates:'Delegates'};
+const color=t=>getComputedStyle(document.documentElement).getPropertyValue('--'+t).trim();
+const project=id=>id.split('#')[0], short=id=>id.includes('/')?id.split('/').slice(-2).join('/'):id;
+const text=(tag,content,cls='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=content;return e};
+function svg(tag,attrs,parent=map,content){let e=document.createElementNS('http://www.w3.org/2000/svg',tag);
+ for(let [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(content!=null)e.textContent=content;
+ parent.append(e);return e}
+let edges=[],nodes=[],active=new Set(),pinned='',hover='',links=[],boxes=[],buttons={};
+function load(data){
+ if(!Array.isArray(data))throw Error('Expected a relations array.');
+ let next=[];
+ for(let r of data){if(!r||typeof r.from!=='string'||typeof r.to!=='string'||!Object.hasOwn(types,r.type))continue;
+ let a=project(r.from),b=project(r.to),doc=['maintains','references'].includes(r.type);
+ if(!projects.includes(a)||(!doc&&!projects.includes(b)))continue;
+ next.push({...r,a,b:doc?r.to:b,doc});}
+ if(!next.length)throw Error('No supported SNEX relationships found.');
+ edges=next;nodes=[];links=[];boxes=[];buttons={};map.replaceChildren();active=new Set(edges.map(e=>e.type));
+ let files=docs.filter(d=>edges.some(e=>e.doc&&e.b===d));
+ for(let e of edges)if(e.doc&&!files.includes(e.b))files.push(e.b);
+ const H=64+Math.max(projects.length,files.length)*56;map.setAttribute('viewBox',`0 0 940 ${H}`);
+ const defs=svg('defs',{});document.querySelectorAll('.chip').forEach(e=>e.remove());
+ for(let t of Object.keys(types))if(active.has(t)){
+  let b=text('button',types[t]+' '+edges.filter(e=>e.type===t).length,'chip');b.style.setProperty('--c',color(t));
+  let line=text('span','','swatch');if(t==='related'||t==='references')line.style.borderTopStyle='dashed';
+  b.prepend(line);b.onclick=()=>{if(active.has(t))active.delete(t);else active.add(t);refresh()};
+  search.before(b);buttons[t]=b;
+  let m=svg('marker',{id:'head-'+t,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:6,markerHeight:6,
+   orient:'auto-start-reverse'},defs);svg('path',{d:'M0 0L10 5L0 10Z',fill:color(t)},m);
+ }
+ for(let [list,x,w,title] of [[projects,104,300,'01   PROJECTS'],[files,640,280,'02   DOCUMENTS']]){
+  svg('text',{x,y:31,class:'label'},map,title);
+  list.forEach((id,i)=>nodes.push({id,x,w,y:67+i*(H-64)/list.length,doc:list===files}));
+ }
+ const lookup=new Map(nodes.map(n=>[n.id,n]));let arcs=0;
+ for(let e of edges){let a=lookup.get(e.a),b=lookup.get(e.b),t=e.type;
+  const offset=(n)=>{let group=edges.filter(v=>v.doc===e.doc&&(v.a===n.id||v.b===n.id));
+   return (group.indexOf(e)-(group.length-1)/2)*Math.min(7,32/group.length)};
+  const y=a.y+offset(a),z=b.y+offset(b),bend=82-((arcs++)%5)*13;
+  let d=e.doc?`M404 ${y} C510 ${y} 534 ${z} 639 ${z}`:
+   `M104 ${y} C${bend} ${y} ${bend} ${y} ${bend} ${(y+z)/2} S${bend} ${z} 103 ${z}`;
+  let path=svg('path',{d,class:'link',stroke:color(t),'stroke-width':t==='references'?1.5:2.1,
+   'stroke-dasharray':t==='references'?'4 5':t==='related'?'6 4':'none',
+   'marker-end':t==='related'?'none':`url(#head-${t})`});
+  svg('title',{},path,`${e.from} ${t} ${e.to}`);links.push({e,path});
+ }
+ for(let n of nodes){let g=svg('g',{class:'node'+(n.doc?' doc':''),role:'button',tabindex:0,
+   'aria-label':n.id,transform:`translate(${n.x} ${n.y})`});
+  svg('rect',{x:0,y:-20,width:n.w,height:40,rx:8},g);svg('title',{},g,n.id);
+  svg('circle',{cx:15,cy:0,r:3.5,fill:n.doc?'#8ebdf5':'#6fe2b8'},g);
+  let name=short(n.id);if(name.length>28)name=name.slice(0,25)+'...';
+  svg('text',{x:26,y:5},g,name);let count=svg('text',{x:n.w-13,y:4,class:'number','text-anchor':'end'},g);
+  g.onmouseenter=()=>{hover=n.id;refresh()};g.onmouseleave=()=>{hover='';refresh()};
+  g.onclick=()=>select(n.id);g.onkeydown=ev=>{if(['Enter',' '].includes(ev.key)){ev.preventDefault();select(n.id)}};
+  boxes.push({n,g,count});
+ }
+ $('#stats').replaceChildren();for(let [x,k] of [[projects.length,'Projects'],[files.length,'Documents'],[edges.length,'Links']]){
+ let el=text('span',k);el.prepend(text('strong',x));$('#stats').append(el)}reset();
+}
+function select(id){pinned=pinned===id?'':id;hover='';search.value='';refresh()}
+function reset(){pinned=hover=search.value='';active=new Set(edges.map(e=>e.type));refresh()}
+function refresh(){
+ for(let [t,b] of Object.entries(buttons))b.setAttribute('aria-pressed',String(active.has(t)));
+ const q=search.value.trim().toLowerCase(),id=pinned||hover;
+ const hit=e=>id?e.a===id||e.b===id:!q||[e.from,e.to].some(x=>x.toLowerCase().includes(q));
+ const filtered=edges.filter(e=>active.has(e.type)),visible=filtered.filter(hit);
+ const near=new Set(visible.flatMap(e=>[e.a,e.b]));
+ for(let {e,path} of links){let lit=visible.includes(e);path.style.opacity=lit?(id||q?1:e.doc?(e.type==='references'?.42:.8):1):0;
+  path.style.pointerEvents=lit?'stroke':'none'}
+ for(let {n,g,count} of boxes){g.classList.toggle('active',n.id===id);g.setAttribute('aria-pressed',String(n.id===pinned));
+  g.style.opacity=near.has(n.id)||n.id===id||(q&&n.id.toLowerCase().includes(q))?1:.24;
+  count.textContent=filtered.filter(e=>e.a===n.id||e.b===n.id).length}
+ $('#count').textContent=`${visible.length} of ${edges.length} relationships shown`;
+ detail.replaceChildren();detail.append(text('h2',id?short(id):q?'Search results':'Explore the graph'));
+ if(id){detail.append(text('code',id),text('p',pinned?'Pinned. Click again or press Esc to clear.':'Click to pin this selection.','hint'))}
+ else if(!q)detail.append(text('p','Select a project or file to isolate its connections. Toggle the filters above to hide link types.'),
+ text('p','Orange arrows point from a dependent milestone to its prerequisite. Dashed purple links are not blockers.'));
+ const shown=id||q?visible:visible.filter(e=>!e.doc);
+ if(!visible.length)detail.append(text('p','No matching links. Try Reset.'));
+ for(let t of Object.keys(types)){
+  let group=shown.filter(e=>e.type===t);if(!group.length)continue;
+  let label=text('div',types[t]+' / '+group.length,'group');label.style.color=color(t);detail.append(label);
+  for(let e of group){let dest=e.b===id?e.a:e.b;
+   let b=text('button',e.doc&&id?short(dest):e.from+' '+(t==='related'?'<->':'->')+' '+e.to,'item');
+   if(e.doc&&id)b.append(text('small',e.a===id?e.to:t==='maintains'?'Maintains this file':'Consults this file'));
+   if(id&&e.description)b.append(text('small',e.description));b.onclick=()=>select(dest);detail.append(b)}
+ }
+ if(!id&&!q&&!shown.length&&visible.length)detail.append(text('p','Select a file to see who maintains or consults it.'));
+}
+search.oninput=()=>{pinned=hover='';refresh()};$('#reset').onclick=reset;
+window.addEventListener('keydown',e=>{if(e.key==='Escape')reset()});
+$('#file').onchange=async e=>{let f=e.target.files[0];if(!f)return;
+ try{load(JSON.parse(await f.text()).relations);$('#origin').textContent=f.name;$('#msg').textContent=''}
+ catch(err){$('#msg').textContent='Cannot load graph: '+err.message}e.target.value=''};
+load(snapshot);
+</script>
+</body>
+</html>
