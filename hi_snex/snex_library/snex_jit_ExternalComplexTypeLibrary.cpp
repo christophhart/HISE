@@ -272,7 +272,39 @@ snex::jit::ComplexType::Ptr EventWrapper::createComplexType(Compiler& c, const I
 	obj->addExternalMemberFunction("setVelocity", Wrapper::setVelocity);
 	obj->addExternalMemberFunction("setNoteNumber", Wrapper::setNoteNumber);
 	obj->addExternalMemberFunction("getTimeStamp", Wrapper::getTimeStamp);
+	obj->addExternalMemberFunction("getTimestamp", Wrapper::getTimestamp);
+	obj->addExternalMemberFunction("setTimestamp", Wrapper::setTimestamp);
+	obj->addExternalMemberFunction("delayEvent", Wrapper::delayEvent);
+	obj->addExternalMemberFunction("getStartOffset", Wrapper::getStartOffset);
+	obj->addExternalMemberFunction("setStartOffset", Wrapper::setStartOffset);
 	obj->addExternalMemberFunction("isNoteOn", Wrapper::isNoteOn);
+	obj->addExternalMemberFunction("isNoteOff", Wrapper::isNoteOff);
+	obj->addExternalMemberFunction("setType", Wrapper::setType);
+	obj->addExternalMemberFunction("ignoreEvent", Wrapper::ignoreEvent);
+	obj->addExternalMemberFunction("isArtificial", Wrapper::isArtificial);
+	obj->addExternalMemberFunction("isProgramChange", Wrapper::isProgramChange);
+	obj->addExternalMemberFunction("getProgramChangeNumber", Wrapper::getProgramChangeNumber);
+	obj->addExternalMemberFunction("isController", Wrapper::isController);
+	obj->addExternalMemberFunction("getControllerNumber", Wrapper::getControllerNumber);
+	obj->addExternalMemberFunction("setControllerNumber", Wrapper::setControllerNumber);
+	obj->addExternalMemberFunction("getControllerValue", Wrapper::getControllerValue);
+	obj->addExternalMemberFunction("setControllerValue", Wrapper::setControllerValue);
+	obj->addExternalMemberFunction("isMonophonicAfterTouch", Wrapper::isMonophonicAfterTouch);
+	obj->addExternalMemberFunction("getMonophonicAftertouchPressure", Wrapper::getMonophonicAftertouchPressure);
+	obj->addExternalMemberFunction("setMonophonicAfterTouchPressure", Wrapper::setMonophonicAfterTouchPressure);
+	obj->addExternalMemberFunction("isPolyAftertouch", Wrapper::isPolyAftertouch);
+	obj->addExternalMemberFunction("getPolyAfterTouchNoteNumber", Wrapper::getPolyAfterTouchNoteNumber);
+	obj->addExternalMemberFunction("getPolyAfterTouchPressureValue", Wrapper::getPolyAfterTouchPressureValue);
+	obj->addExternalMemberFunction("setPolyAfterTouchNoteNumberAndPressureValue",
+		Wrapper::setPolyAfterTouchNoteNumberAndPressureValue);
+	obj->addExternalMemberFunction("getGain", Wrapper::getGain);
+	obj->addExternalMemberFunction("setGain", Wrapper::setGain);
+	obj->addExternalMemberFunction("getTransposeAmount", Wrapper::getTransposeAmount);
+	obj->addExternalMemberFunction("setTransposeAmount", Wrapper::setTransposeAmount);
+	obj->addExternalMemberFunction("getCoarseDetune", Wrapper::getCoarseDetune);
+	obj->addExternalMemberFunction("setCoarseDetune", Wrapper::setCoarseDetune);
+	obj->addExternalMemberFunction("getFineDetune", Wrapper::getFineDetune);
+	obj->addExternalMemberFunction("setFineDetune", Wrapper::setFineDetune);
 	obj->addExternalMemberFunction("getFrequency", Wrapper::getFrequency);
 	obj->addExternalMemberFunction("isEmpty", Wrapper::isEmpty);
 	obj->addExternalMemberFunction("getEventId", Wrapper::getEventId);
@@ -1007,6 +1039,36 @@ juce::Result InbuiltTypeLibraryBuilder::registerTypes()
 	REGISTER_ORIGINAL_CPP_CLASS(c, PrepareSpecsJIT, PrepareSpecs);
 	REGISTER_ORIGINAL_CPP_CLASS(c, FFTInfoJIT, FFTInfo);
 	REGISTER_ORIGINAL_CPP_CLASS(c, EventWrapper, HiseEvent);
+	{
+		auto& handler = c.getNamespaceHandler();
+		const NamespacedIdentifier event("HiseEvent");
+		NamespaceHandler::ScopedNamespaceSetter scope(handler, event);
+		auto add = [&](const Identifier& name, int value)
+		{
+			auto key = event.getChildId(name);
+			handler.addSymbol(key, TypeInfo(ID::Integer), NamespaceHandler::EnumValue, {});
+			handler.addConstant(key, value);
+		};
+
+#define SNEX_EVENT_TYPE(name) add(#name, (int)HiseEvent::Type::name)
+		SNEX_EVENT_TYPE(Empty);
+		SNEX_EVENT_TYPE(NoteOn);
+		SNEX_EVENT_TYPE(NoteOff);
+		SNEX_EVENT_TYPE(Controller);
+		SNEX_EVENT_TYPE(PitchBend);
+		SNEX_EVENT_TYPE(Aftertouch);
+		SNEX_EVENT_TYPE(AllNotesOff);
+		SNEX_EVENT_TYPE(SongPosition);
+		SNEX_EVENT_TYPE(MidiStart);
+		SNEX_EVENT_TYPE(MidiStop);
+		SNEX_EVENT_TYPE(VolumeFade);
+		SNEX_EVENT_TYPE(PitchFade);
+		SNEX_EVENT_TYPE(TimerEvent);
+		SNEX_EVENT_TYPE(ProgramChange);
+#undef SNEX_EVENT_TYPE
+		add("PitchWheelCCNumber", HiseEvent::PitchWheelCCNumber);
+		add("AfterTouchCCNumber", HiseEvent::AfterTouchCCNumber);
+	}
 
 	REGISTER_ORIGINAL_CPP_CLASS(c, SampleDataJIT, MonoSample);
 	REGISTER_ORIGINAL_CPP_CLASS(c, SampleDataJIT, StereoSample);

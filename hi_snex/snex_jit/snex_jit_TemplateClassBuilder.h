@@ -125,7 +125,8 @@ struct TemplateClassBuilder
 		static ComplexType::Ptr getSubTypeFromTemplate(StructType* st, int index);
 
 		/** Helper function that creates the function data for the given member function. */
-		static FunctionData getFunctionFromTargetClass(ComplexType::Ptr targetType, const Identifier& id);
+		static FunctionData getFunctionFromTargetClass(ComplexType::Ptr targetType, const Identifier& id,
+		                                               const TypeInfo::List& arguments);
 
 		/** Call this when you are messing with the channel amount.
 

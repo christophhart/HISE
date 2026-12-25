@@ -241,19 +241,7 @@ void Operations::InternalProperty::process(BaseCompiler* compiler, BaseScope* sc
 		{
 			if (auto st = cs->getStructType())
 			{
-				if (id == jit::WrapIds::IsNode)
-				{
-					FunctionClass::Ptr fc = st->getFunctionClass();
-
-					auto hasParameterFunction = fc->hasFunction(st->id.getChildId("setParameter"));
-
-					if (!hasParameterFunction)
-					{
-						String s;
-						s << st->toString() << "::setParameter not defined";
-						location.throwError(s);
-					}
-				}
+				// Only declared parameters and actual indexed calls require a setter.
 				if (id == scriptnode::PropertyIds::NodeId)
 				{
 					if (st->id.getIdentifier( ).toString() != "metadata")

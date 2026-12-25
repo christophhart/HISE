@@ -41,8 +41,10 @@ using namespace hise;
 /** Fixed native callbacks for the SNEX HiseEvent type. */
 struct NativeHiseEventWrappers
 {
-#define NATIVE_EVENT_GET(R, N) static R N(void* obj) { return static_cast<HiseEvent*>(obj)->N(); }
-#define NATIVE_EVENT_SET(N) static void N(void* obj, int value) { static_cast<HiseEvent*>(obj)->N(value); }
+#define NATIVE_EVENT_READ(R, N, F) static R N(void* obj) { return static_cast<HiseEvent*>(obj)->F(); }
+#define NATIVE_EVENT_WRITE(N, F) static void N(void* obj, int value) { static_cast<HiseEvent*>(obj)->F(value); }
+#define NATIVE_EVENT_GET(R, N) NATIVE_EVENT_READ(R, N, N)
+#define NATIVE_EVENT_SET(N) NATIVE_EVENT_WRITE(N, N)
 	NATIVE_EVENT_GET(int, getNoteNumber)
 	NATIVE_EVENT_GET(int, getVelocity)
 	NATIVE_EVENT_GET(int, getChannel)
@@ -55,8 +57,85 @@ struct NativeHiseEventWrappers
 	NATIVE_EVENT_GET(int, isEmpty)
 	NATIVE_EVENT_GET(void, clear)
 	NATIVE_EVENT_GET(int, getEventId)
+	NATIVE_EVENT_GET(int, isNoteOff)
+	NATIVE_EVENT_GET(int, isArtificial)
+	NATIVE_EVENT_GET(int, isProgramChange)
+	NATIVE_EVENT_GET(int, getControllerNumber)
+	NATIVE_EVENT_GET(int, getGain)
+	NATIVE_EVENT_SET(setGain)
+	NATIVE_EVENT_GET(int, getTransposeAmount)
+	NATIVE_EVENT_SET(setTransposeAmount)
+	NATIVE_EVENT_GET(int, getCoarseDetune)
+	NATIVE_EVENT_SET(setCoarseDetune)
+	NATIVE_EVENT_GET(int, getFineDetune)
+	NATIVE_EVENT_SET(setFineDetune)
+	NATIVE_EVENT_GET(int, getStartOffset)
+	NATIVE_EVENT_SET(setStartOffset)
+	NATIVE_EVENT_SET(ignoreEvent)
+	NATIVE_EVENT_READ(int, getTimestamp, getTimeStamp)
+	NATIVE_EVENT_WRITE(setTimestamp, setTimeStamp)
+	NATIVE_EVENT_WRITE(delayEvent, addToTimeStamp)
+	NATIVE_EVENT_READ(int, isMonophonicAfterTouch, isChannelPressure)
+	NATIVE_EVENT_READ(int, getMonophonicAftertouchPressure, getChannelPressureValue)
+	NATIVE_EVENT_WRITE(setMonophonicAfterTouchPressure, setChannelPressureValue)
+	NATIVE_EVENT_READ(int, isPolyAftertouch, isAftertouch)
+	NATIVE_EVENT_READ(int, getPolyAfterTouchNoteNumber, getAfterTouchNumber)
+	NATIVE_EVENT_READ(int, getPolyAfterTouchPressureValue, getAfterTouchValue)
 #undef NATIVE_EVENT_SET
 #undef NATIVE_EVENT_GET
+#undef NATIVE_EVENT_WRITE
+#undef NATIVE_EVENT_READ
+
+	static void setType(void* obj, int type)
+	{
+		if (isPositiveAndBelow(type, (int)HiseEvent::Type::numTypes))
+			static_cast<HiseEvent*>(obj)->setType((HiseEvent::Type)type);
+	}
+
+	static int getProgramChangeNumber(void* obj)
+	{
+		auto e = static_cast<HiseEvent*>(obj);
+		return e->isProgramChange() ? e->getProgramChangeNumber() : -1;
+	}
+
+	static int isController(void* obj)
+	{
+		auto e = static_cast<HiseEvent*>(obj);
+		return e->isController() || e->isPitchWheel() || e->isAftertouch();
+	}
+
+	static void setControllerNumber(void* obj, int number)
+	{
+		auto e = static_cast<HiseEvent*>(obj);
+
+		if (number == HiseEvent::AfterTouchCCNumber)
+			e->setType(HiseEvent::Type::Aftertouch);
+		else if (number == HiseEvent::PitchWheelCCNumber)
+			e->setType(HiseEvent::Type::PitchBend);
+		else
+			e->setControllerNumber(number);
+	}
+
+	static int getControllerValue(void* obj)
+	{
+		auto e = static_cast<HiseEvent*>(obj);
+		return e->isPitchWheel() ? e->getPitchWheelValue() : e->getControllerValue();
+	}
+
+	static void setControllerValue(void* obj, int value)
+	{
+		auto e = static_cast<HiseEvent*>(obj);
+
+		if (e->isPitchWheel())
+			e->setPitchWheelValue(value);
+		else
+			e->setControllerValue(value);
+	}
+
+	static void setPolyAfterTouchNoteNumberAndPressureValue(void* obj, int noteNumber, int pressure)
+	{
+		static_cast<HiseEvent*>(obj)->setAfterTouchValue(noteNumber, pressure);
+	}
 };
 
 } // namespace scriptnode

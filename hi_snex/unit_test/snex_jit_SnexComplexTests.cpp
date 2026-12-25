@@ -3331,6 +3331,140 @@ void SnexComplexTests::testMirBlockReturn()
 
 void SnexComplexTests::testGeneratedChannelWrappers()
 {
+	/** Setup: A wrapped gain/tanh/gain chain with an event-sensitive final child.
+	 *  Scenario: Reset mid-ramp, change both bound controls, then send a note pair.
+	 *  Expected: Both backends restart smoothing from unity and deliver events once, in order.
+	 */
+	if (shouldRunTest("DriveVolume reset and MIDI"))
+	{
+		GlobalScope scope;
+		scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("Network", 1, 2));
+		scope.registerCodeTransformer(ScriptnodeCallbacks::createParameterTransformer("Network", 1, 2));
+		Compiler compiler(scope);
+		auto objects = compiler.compileJitAndInterpreter(R"(
+#include <core>
+#include <math>
+#include <parameter>
+#include <container>
+	struct Listener
+	{
+		SNEX_NODE(Listener);
+		int history = 0;
+		void prepare(PrepareSpecs ps) {}
+		void reset() { history = 0; }
+		void handleHiseEvent(HiseEvent& e)
+		{
+			if (e.getNoteNumber() == 60)
+			{
+				if (e.isNoteOn() && e.getVelocity() == 96) history = history * 10 + 1;
+				if (e.isNoteOff() && e.getVelocity() == 47) history = history * 10 + 2;
+			}
+		}
+		template <int C> void processFrame(span<float, C>& f) { f[0] += (float)history; }
+		template <int C> void process(ProcessData<C>& d) { d[0][0] += (float)history; }
+	};
+	template <int NV> struct Network: public container::chain<
+		parameter::list<parameter::plain<core::gain<NV>, 0>, parameter::plain<core::gain<NV>, 0>>,
+		core::gain<NV>, math::tanh<NV>, core::gain<NV>, Listener>
+	{
+		Network()
+		{
+			getParameter<0>().connect<0>(get<0>());
+			getParameter<1>().connect<0>(get<2>());
+			get<0>().setParameter<1>(10.0);
+			get<0>().setParameter<2>(0.0);
+			get<1>().setParameter<0>(1.0);
+			get<2>().setParameter<1>(10.0);
+			get<2>().setParameter<2>(0.0);
+		}
+	};
+)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		using FC = SnexCallableObjectBase::FunctionCollection;
+		using Prototypes = scriptnode::SnexCallableObjectNode::prototypes;
+
+		for (auto obj : { &objects.first, &objects.second })
+		{
+			expect(bool(*obj));
+			if (!*obj)
+				continue;
+
+			FC callbacks;
+			auto result = obj->initialiseScriptnodeFunctions(callbacks);
+			expect(result.wasOk(), result.getErrorMessage());
+			auto frame = callbacks.functions[(int)FC::CallbackSlot::processFrame2];
+			expect(frame.second != nullptr);
+			if (frame.second == nullptr)
+				continue;
+
+			PrepareSpecs ps;
+			ps.sampleRate = 48000.0;
+			ps.blockSize = 64;
+			ps.numChannels = 2;
+			ps.voiceIndex = scope.getPolyHandler();
+			(*obj)["setParameter0"].callVoid(6.0);
+			(*obj)["setParameter1"].callVoid(-6.0);
+			(*obj)["prepare"].callVoid(&ps);
+			(*obj)["reset"].callVoid();
+
+			auto render = [&]()
+			{
+				span<float, 2> data = { 0.25f, -0.5f };
+				if (frame.first != nullptr)
+					((Prototypes::processFrame2_obj)frame.second)(frame.first, &data);
+				else
+					((Prototypes::processFrame2)frame.second)(&data);
+				return data[0];
+			};
+
+			for (int i = 0; i < 240; ++i)
+				render();
+
+			(*obj)["reset"].callVoid();
+			for (int i = 0; i <= 480; ++i)
+			{
+				auto pre = 1.0 + (Decibels::decibelsToGain(6.0) - 1.0) * i / 480.0;
+				auto post = 1.0 + (Decibels::decibelsToGain(-6.0) - 1.0) * i / 480.0;
+				expectWithinAbsoluteError(render(), (float)(std::tanh(0.25 * pre) * post), 0.00002f);
+			}
+
+			(*obj)["setParameter0"].callVoid(12.0);
+			(*obj)["setParameter1"].callVoid(-12.0);
+			for (int i = 0; i < 480; ++i)
+				render();
+
+			const auto drive = Decibels::decibelsToGain(12.0);
+			const float dry = (float)(std::tanh(0.25 * drive) / drive);
+			expectWithinAbsoluteError(render(), dry, 0.00002f);
+			HiseEvent on(HiseEvent::Type::NoteOn, 60, 96, 1);
+			HiseEvent off(HiseEvent::Type::NoteOff, 60, 47, 1);
+			(*obj)["handleHiseEvent"].callVoid(&on);
+			expectWithinAbsoluteError(render(), dry + 1.0f, 0.00002f);
+			(*obj)["handleHiseEvent"].callVoid(&off);
+			expectWithinAbsoluteError(render(), dry + 12.0f, 0.00002f);
+
+			auto block = callbacks.functions[(int)FC::CallbackSlot::process2];
+			expect(block.second != nullptr);
+			if (block.second == nullptr)
+				continue;
+
+			float left[] = { 0.25f, 0.25f };
+			float right[] = { -0.25f, -0.25f };
+			float* channels[] = { left, right };
+			Types::ProcessData<2> data(channels, 2);
+			if (block.first != nullptr)
+				((Prototypes::process2_obj)block.second)(block.first, &data);
+			else
+				((Prototypes::process2)block.second)(&data);
+
+			expectWithinAbsoluteError(left[0], dry + 12.0f, 0.00002f);
+			expectWithinAbsoluteError(left[1], dry, 0.00002f);
+			expectWithinAbsoluteError(right[0], -dry, 0.00002f);
+			(*obj)["reset"].callVoid();
+			expectWithinAbsoluteError(render(), std::tanh(0.25f), 0.00002f);
+		}
+	}
+
 	/** Setup: A wrapped network inherits its entire processing interface from a native chain.
 	 *  Scenario: Compile one shared instance and process a frame on each backend.
 	 *  Expected: Inherited callbacks are bound, while unrelated methods are not exported.

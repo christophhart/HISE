@@ -1480,7 +1480,20 @@ struct InstructionParsers
 				}
 			}
 
+			// Native int returns only define the low 32 bits. MIR compares and promotes the
+			// full register, so sign-extend at the ABI boundary just as for incoming int arguments.
+			const bool nativeInt = sig.returnType.getType() == Types::ID::Integer && !sig.returnType.isRef() &&
+				(state.input.isExternalFunction(fullSig) || state.input.isExternalFunction(sig.plainSignature));
+			const auto result = nativeInt ? l.operands[2] : String();
 			l.flush();
+
+			if (nativeInt)
+			{
+				TextLine ext(&state, "ext32");
+				ext.operands.add(result);
+				ext.operands.add(result);
+				ext.flush();
+			}
 
 			if (externalReturnPointer.isNotEmpty())
 				rm.emitMultiLineCopy(externalReturnBlock, externalReturnPointer,

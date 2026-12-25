@@ -152,7 +152,9 @@ public:
 			lastResult = Result::fail(m);
 		}
 
-		return newScope.release();
+		// Only executable compilation transfers ownership. A failed declaration pass has no caller
+		// to take the scope, just like a successful declaration pass above.
+		return mode == Mode::Compile ? newScope.release() : nullptr;
 	}
 
 	FrontendFunctionCollection* compileAndGetScope(const juce::String& code, Mode mode = Mode::Compile)

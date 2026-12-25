@@ -65,6 +65,19 @@ exception unwinding through arbitrary MIR calls. See the
   `span<float, 1>`, `span<float, 2>` or `dyn<float>`.
   See [SNOB callback dispatch](../../hi_snex/snex_snob/SnobCallableObject.cpp).
 
+### Container children and events
+
+`SNEX_NODE` and the compatibility spelling `DECLARE_NODE` mark a struct for container composition and
+parameter discovery. A child without declared parameters does not need a setter. Without a fixed channel
+count on the first child, the chain keeps its channel overloads. Synthesized child calls deduce template
+arguments from the actual block or frame, not the last specialization used by another call.
+
+`HiseEvent` exposes the event-local HiseScript MessageHolder operations with integer flags and type
+constants such as `HiseEvent::NoteOff`. Test the event type rather than inferring it from velocity.
+`ignoreEvent` sets the flag only; `delayEvent` adjusts the timestamp, not a host scheduler. Artificial ID
+allocation, MIDI output, host callbacks and HiseScript object/string operations are not standalone methods.
+Both aftertouch predicates use the same native event type. Invalid `setType` values leave the event unchanged.
+
 ### Generated callback traps
 
 `GlobalScope::registerCodeTransformer` owns transformations applied to a copy, not the editor document.
@@ -77,6 +90,11 @@ For a wrapped `#parameters` node with no local setter, source analysis checks pu
 declaration-only `NodeName<1>` specialization after collecting parameter enums. A local `setParameter`
 hides inherited setters. The wrapper compiles the indexed calls for the requested voice count; declaration
 inspection alone does not prove that the indices or constructor bindings work.
+
+The CLI acts as the host: after binding external data, it applies each public parameter default once
+before `SnexCallableObjectNode::prepare` calls prepare and reset. Scheduled writes follow reset. The
+SNOB stores declarations, not live values or target pointers. Other hosts supply their own initial values.
+See the [handwritten deployment check](../../tools/snex_compiler/README.md#handwritten-drivevolume-deployment-check).
 
 Select compatible wrappers outside the render loop. Reject out-of-capacity counts rather than calling a
 wrong signature. `testSessionChannelSwitch` expects mono JIT then stereo interpreter then stereo JIT to

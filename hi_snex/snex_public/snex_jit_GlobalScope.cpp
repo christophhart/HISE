@@ -507,12 +507,16 @@ ExternalPreprocessorDefinition::List GlobalScope::getDefaultDefinitions()
 	ExternalPreprocessorDefinition::List defaultMacros;
 
 	{
-		ExternalPreprocessorDefinition declareNode(ExternalPreprocessorDefinition::Type::Macro);
-		declareNode.name = "DECLARE_NODE(className)";
-		declareNode.value = "__internal_property(\"IsNode\", 1); __internal_property(\"NodeId\", className);";
-		declareNode.description = "Use this macro inside a class to make it a valid node. The `className` must be the exact same ID as the class and you need to define a `template <int P> void setParameter(double v)` method.  ";
+		ExternalPreprocessorDefinition node(ExternalPreprocessorDefinition::Type::Macro);
+		node.name = "SNEX_NODE(className)";
+		// Keep marker provenance for parameter discovery and flag the type for container lookup.
+		node.value = "__internal_property(\"SnexNodeId\", className); __internal_property(\"IsNode\", 1);";
+		node.description = "Declare a node using its struct name. Parameterless nodes need no setter.";
+		defaultMacros.add(node);
 
-		defaultMacros.add(declareNode);
+		node.name = "DECLARE_NODE(className)";
+		node.description = "Compatibility spelling of SNEX_NODE(className).";
+		defaultMacros.add(node);
 	}
 
 	{
@@ -522,13 +526,6 @@ ExternalPreprocessorDefinition::List GlobalScope::getDefaultDefinitions()
 		defaultMacros.add(son);
 	}
 
-	{
-		ExternalPreprocessorDefinition son(ExternalPreprocessorDefinition::Type::Macro);
-		son.name = "SNEX_NODE(className)";
-		// Preserve marker provenance until declaration discovery. ClassParser emits the normal NodeId property.
-		son.value = "__internal_property(\"SnexNodeId\", className);";
-		defaultMacros.add(son);
-	}
 
 	{
 		

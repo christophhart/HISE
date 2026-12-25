@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import math
+import struct
 import os
 import sys
 from pathlib import Path
@@ -32,6 +34,10 @@ class CliAdditions(unittest.TestCase):
         message = f"{args}\n{result.stdout}\n{result.stderr}"
         self.assertEqual(result.returncode != 0, fail, message)
         self.assertNotIn("Assertion failure", result.stderr, message)
+        # The macOS Debug JUCE banner is not part of an agent's JSON error response.
+        if (fail and '--agent' in args and result.stderr.strip().startswith('JUCE v')
+                and len(result.stderr.splitlines()) == 1):
+            return result.stdout
         return result.stdout + result.stderr if fail else result.stdout
 
     def write(self, name, data):
@@ -82,6 +88,64 @@ template <int NV> struct Base { template <int P> void setParameter(float value) 
 template <int NV> struct DriveVolume: public Base<NV> { SNEX_NODE(DriveVolume); };
 ''')
         self.assertIn('no valid setParameter callback', self.cli(*args, fail=True))
+
+    def test_drive_volume_deployment(self):
+        fixture = Path(__file__).parent / 'graph_tests/handwritten/DriveVolume.snex'
+        source = self.write(fixture.name, fixture.read_text(encoding='ascii'))
+        self.write('DriveVolume.js', '''var TestSignal = {file:"input.wav"};
+var ParameterEvents = [{ID:"Drive", Timestamp:641, Value:12}, {ID:"Volume", Timestamp:1280, Value:-12}];
+var HiseEvents = [{Type:"NoteOn", Number:60, Value:96, Timestamp:1280},
+                  {Type:"NoteOff", Number:60, Value:0, Timestamp:1537}];
+var order = "";
+var Listeners = {
+    onPrepare: function(specs) { order = order + "prepare,"; },
+    onReset: function() { order = order + "reset,"; },
+    onParameterChange: function(id, value) { order = order + id + ","; },
+    onFinish: function(result) { Test.expectEquals(order, "prepare,reset,Drive,Volume,", "callback order"); }
+};
+''')
+        frames = 2049
+        inputs = [(8192, -16384), (-4096, 1024), (0, 4096), (16384, -8192)]
+
+        def render(channels, backend, block, *options):
+            with wave.open(str(self.root / 'input.wav'), 'wb') as audio:
+                audio.setparams((channels, 2, 48000, 0, 'NONE', ''))
+                audio.writeframes(b''.join(struct.pack('<' + 'h' * channels, *inputs[i % 4][:channels])
+                                           for i in range(frames)))
+            path = 'DriveVolume.snob' if backend == 'snob' else source.name
+            output = f'{backend}-{channels}-{block}.wav'
+            self.cli('process', '--input:' + path, '--backend:' + backend, '--block-size:' + str(block),
+                     '--output:' + output, *options)
+            with wave.open(str(self.root / output), 'rb') as audio:
+                self.assertEqual(audio.getparams()[:4], (channels, 3, 48000, frames))
+                data = audio.readframes(frames)
+            return [int.from_bytes(data[i:i+3], 'little', signed=True) / 8388608
+                    for i in range(0, len(data), 3)]
+
+        options = ['--wrap-node', '--optimizations:O3']
+        original = {n: render(n, 'jit', 64, *options) for n in (1, 2)}
+        for n in (1, 2):
+            self.assertEqual(render(n, 'debug', 64, *options), original[n])
+        self.cli('compile', '--input:' + source.name, *options)
+        source.unlink()
+        for n in (1, 2):
+            for block in (1, 64, 128):
+                self.assertEqual(render(n, 'snob', block), original[n])
+
+            # Independent gain model: reset to unity, then linear amplitude ramps over 10 ms.
+            def ramp(i, change, first, second):
+                start, end = 1.0, 10 ** (first / 20)
+                if i >= change:
+                    i, start, end = i - change, end, 10 ** (second / 20)
+                return start + (end - start) * min(i / 480, 1.0)
+
+            for i in range(frames):
+                pre = ramp(i, 641, 6, 12)
+                post = ramp(i, 1280, -6, -12)
+                for ch in range(n):
+                    expected = math.tanh(inputs[i % 4][ch] / 32768 * pre) * post
+                    self.assertAlmostEqual(original[n][i*n + ch], expected, delta=0.00002,
+                                           msg=f'{n} channels, frame {i}, channel {ch}')
 
     def test_wrapped_inherited_properties(self):
         self.write('Derived.snex', '''template <int NV> struct Base
@@ -699,6 +763,17 @@ int test(int x)
 """, encoding="utf-8")
         self.assertIn("Output: 21", self.cli("run", "--input:Macros.snex", "--function:test", "--args:4",
                                             "--backend:jit"))
+
+    def test_generic_chain_and_events_reload(self):
+        fixtures = Path(__file__).resolve().parents[1] / 'snex_playground/test_files/regression'
+        for name, argument, expected in [('chain_generic_channels', 12, 1221), ('event_message_holder', 60, 1)]:
+            code = (fixtures / (name + '.h')).read_text(encoding='ascii')
+            for marker in (['SNEX_NODE', 'DECLARE_NODE'] if name == 'chain_generic_channels' else ['SNEX_NODE']):
+                source = self.write(name + '.snex', code.replace('SNEX_NODE', marker))
+                self.cli('compile', '--input:' + source.name, '--optimizations:O3')
+                source.unlink()
+                output = self.cli('run', '--input:' + name + '.snob', '--function:main', f'--args:{argument}')
+                self.assertRegex(output, rf'Output: {expected}\b')
 
     def test_snob_scalar_dispatch(self):
         source = self.write("Dispatch.snex", """int test() { return 12; }

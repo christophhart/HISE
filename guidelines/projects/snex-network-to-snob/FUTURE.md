@@ -32,6 +32,8 @@
 
 - Sync progress: Handwritten DriveVolume O3 compilation passed in both voice modes and exported Drive and Volume correctly. 21 playground graph tests and 5 focused CLI tests passed. Reference audio comparison, automation, reset and fresh-process source-free SNOB reload remain unverified.
 
+- Sync progress: implemented - [History](HISTORY.md#d0---prove-handwritten-network-execution-and-standalone-deployment)
+
 ## D0.1 - Establish inherited chains, constructor bindings and resolved callback discovery
 
 - Distinguish the existing narrow checkpoint from outstanding verification: the wrapped CLI test validates only the final poly artifact after source deletion, compares callbacks and properties rather than audio, and does not establish the D0 deployment proof. Broader coverage remains in Phases 1-3.
@@ -85,6 +87,8 @@
 - Check callback ABI and compare representative DLL output before and after the shared builder change without changing DLL eligibility.
 - Reject unverified semantics and unsupported embedded resources with actionable diagnostics; never silently skip, reorder or publish partial output.
 
+- Sync progress: ValueTreeBuilder accepts an output format argument but hardcodes CppDynamicLibrary internally. Proper target selection remains to be restored before SNEX generation.
+
 ## M5 - E: Deliver network CLI commands and generated differential proof
 
 - Implement network handling in `hi_snex/snex_cli/snex_CommandLineRunner.cpp` and `hi_snex/snex_cli/snex_CommandLineHelpers.cpp`, not the old tool source path. Support normal and explicit output names, O3, structured diagnostics, eligibility/compile validation, fixture rendering and an opt-in generated-source dump.
@@ -127,3 +131,8 @@
 
 - Use the measured E comparison from M5 as the baseline. Compare direct templates and a DSL target on readability, diagnostics, semantic parity and maintenance.
 - Supply evidence to `snex` for the decision. Retaining templates is valid; F does not block R.
+
+
+## Follow-ups - Unapproved
+
+- D0: The maintainer saved the sample-accurate offline hise-cli sequence extension as a separate proposal.

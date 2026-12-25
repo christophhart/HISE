@@ -395,12 +395,20 @@ TemplateParameter::List TemplateParameter::ListOps::mergeWithCallParameters(cons
 
 			auto pt = cp.getTypedIfComplexType<ComplexTypeWithTemplateParameters>();
 
-			jassert(pt != nullptr);
+			if (pt == nullptr)
+			{
+				r = Result::fail("Cannot deduce template arguments from " + cp.toString());
+				return {};
+			}
 
 			auto fArgTemplates = ctd->getTemplateInstanceParameters();
 			auto fParTemplates = pt->getTemplateInstanceParameters();
 
-			jassert(fArgTemplates.size() == fParTemplates.size());
+			if (fArgTemplates.size() != fParTemplates.size())
+			{
+				r = Result::fail("Template argument count mismatch for " + cp.toString());
+				return {};
+			}
 
 			for (int i = 0; i < fArgTemplates.size(); i++)
 			{

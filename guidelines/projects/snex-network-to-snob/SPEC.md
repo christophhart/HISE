@@ -15,3 +15,10 @@
 - Fail closed on unverified semantics. Initially reject split, clone, Faust, embedded SNEX, unbound third-party nodes, global cables, host runtime targets and unsupported containers, routes, wrappers or data modes. Assume no host connection callback. Embedded SNEX would require closed source dependencies and safe namespacing. Keep complex infrastructure such as convolution tail rendering in C++; clone and host-specific integrations can remain unsupported.
 - Use only permitted Debug compiler and playground workflows. HISE builds/tests, Release builds and live host acceptance belong to the maintainer. Do not infer platform exchange, project integration or Release acceptance from CLI results.
 - Optional offline probes must not introduce probe nodes, DSL syntax, a separate trace runtime, XML, MIR or SNOB changes. Opt in only at interpreter compilation. Avoid duplicate side effects, constructor probes and fan-out probes. Offline allocation is permitted for these probes only.
+
+
+## Refinements - Contract updates
+
+- M2: Unify handwritten node declarations around SNEX_NODE for wrapped roots and container children, retaining DECLARE_NODE compatibility as needed. Parameterless nodes must not require a setter. This supersedes separate marker requirements and unconditional setter checks. Provide HiseEvent parity with the HiseScripting API, including isNoteOff().
+
+- D0: Fix compiler friction exposed by milestone tests rather than adapting fixtures to pass. In particular, channel-generic child callbacks must work without explicit mono/stereo overload workarounds. This supersedes using workaround-based passing fixtures as evidence.

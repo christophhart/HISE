@@ -56,15 +56,47 @@ void NativeBuiltinFunctionMap::registerStandardFunctions()
 
 	add("HiseEvent_clear_v", (void*)NativeHiseEventWrappers::clear);
 	add("HiseEvent_getChannel_i", (void*)NativeHiseEventWrappers::getChannel);
+	add("HiseEvent_delayEvent_vi", (void*)NativeHiseEventWrappers::delayEvent);
+	add("HiseEvent_getCoarseDetune_i", (void*)NativeHiseEventWrappers::getCoarseDetune);
+	add("HiseEvent_getControllerNumber_i", (void*)NativeHiseEventWrappers::getControllerNumber);
+	add("HiseEvent_getControllerValue_i", (void*)NativeHiseEventWrappers::getControllerValue);
 	add("HiseEvent_getEventId_i", (void*)NativeHiseEventWrappers::getEventId);
+	add("HiseEvent_getFineDetune_i", (void*)NativeHiseEventWrappers::getFineDetune);
 	add("HiseEvent_getFrequency_d", (void*)NativeHiseEventWrappers::getFrequency);
+	add("HiseEvent_getGain_i", (void*)NativeHiseEventWrappers::getGain);
+	add("HiseEvent_getMonophonicAftertouchPressure_i", (void*)NativeHiseEventWrappers::getMonophonicAftertouchPressure);
 	add("HiseEvent_getNoteNumber_i", (void*)NativeHiseEventWrappers::getNoteNumber);
+	add("HiseEvent_getPolyAfterTouchNoteNumber_i", (void*)NativeHiseEventWrappers::getPolyAfterTouchNoteNumber);
+	add("HiseEvent_getPolyAfterTouchPressureValue_i", (void*)NativeHiseEventWrappers::getPolyAfterTouchPressureValue);
+	add("HiseEvent_getProgramChangeNumber_i", (void*)NativeHiseEventWrappers::getProgramChangeNumber);
+	add("HiseEvent_getStartOffset_i", (void*)NativeHiseEventWrappers::getStartOffset);
 	add("HiseEvent_getTimeStamp_i", (void*)NativeHiseEventWrappers::getTimeStamp);
+	add("HiseEvent_getTimestamp_i", (void*)NativeHiseEventWrappers::getTimestamp);
+	add("HiseEvent_getTransposeAmount_i", (void*)NativeHiseEventWrappers::getTransposeAmount);
 	add("HiseEvent_getVelocity_i", (void*)NativeHiseEventWrappers::getVelocity);
+	add("HiseEvent_ignoreEvent_vi", (void*)NativeHiseEventWrappers::ignoreEvent);
+	add("HiseEvent_isArtificial_i", (void*)NativeHiseEventWrappers::isArtificial);
+	add("HiseEvent_isController_i", (void*)NativeHiseEventWrappers::isController);
 	add("HiseEvent_isEmpty_i", (void*)NativeHiseEventWrappers::isEmpty);
+	add("HiseEvent_isMonophonicAfterTouch_i", (void*)NativeHiseEventWrappers::isMonophonicAfterTouch);
+	add("HiseEvent_isNoteOff_i", (void*)NativeHiseEventWrappers::isNoteOff);
 	add("HiseEvent_isNoteOn_i", (void*)NativeHiseEventWrappers::isNoteOn);
+	add("HiseEvent_isPolyAftertouch_i", (void*)NativeHiseEventWrappers::isPolyAftertouch);
+	add("HiseEvent_isProgramChange_i", (void*)NativeHiseEventWrappers::isProgramChange);
 	add("HiseEvent_setChannel_vi", (void*)NativeHiseEventWrappers::setChannel);
+	add("HiseEvent_setCoarseDetune_vi", (void*)NativeHiseEventWrappers::setCoarseDetune);
+	add("HiseEvent_setControllerNumber_vi", (void*)NativeHiseEventWrappers::setControllerNumber);
+	add("HiseEvent_setControllerValue_vi", (void*)NativeHiseEventWrappers::setControllerValue);
+	add("HiseEvent_setFineDetune_vi", (void*)NativeHiseEventWrappers::setFineDetune);
+	add("HiseEvent_setGain_vi", (void*)NativeHiseEventWrappers::setGain);
+	add("HiseEvent_setMonophonicAfterTouchPressure_vi", (void*)NativeHiseEventWrappers::setMonophonicAfterTouchPressure);
 	add("HiseEvent_setNoteNumber_vi", (void*)NativeHiseEventWrappers::setNoteNumber);
+	add("HiseEvent_setPolyAfterTouchNoteNumberAndPressureValue_vii",
+		(void*)NativeHiseEventWrappers::setPolyAfterTouchNoteNumberAndPressureValue);
+	add("HiseEvent_setStartOffset_vi", (void*)NativeHiseEventWrappers::setStartOffset);
+	add("HiseEvent_setTimestamp_vi", (void*)NativeHiseEventWrappers::setTimestamp);
+	add("HiseEvent_setTransposeAmount_vi", (void*)NativeHiseEventWrappers::setTransposeAmount);
+	add("HiseEvent_setType_vi", (void*)NativeHiseEventWrappers::setType);
 	add("HiseEvent_setVelocity_vi", (void*)NativeHiseEventWrappers::setVelocity);
 
 #define REGISTER_RAMP(name, type, code)                                                                                \

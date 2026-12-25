@@ -239,29 +239,43 @@ snex::jit::TemplateClassBuilder::StatementPtr TemplateClassBuilder::Helpers::cre
 	}
 
 	jassert(converterType != nullptr);
-	auto f = getFunctionFromTargetClass(converterType, functionId);
+	TypeInfo::List actual;
+	for (auto arg : originalArgs)
+		actual.add(arg->getTypeInfo());
 
+	auto f = getFunctionFromTargetClass(converterType, functionId, actual);
 	TemplateParameter::List tpToUse;
 
+	// Synthesized calls bypass BlockParser. Deduce from the child declaration, not a previously
+	// instantiated overload: the same child may receive both mono and stereo calls in one unit.
 	if (TemplateParameter::ListOps::isArgument(f.templateParameters))
 	{
 		auto r = Result::ok();
-		tpToUse = TemplateParameter::ListOps::merge(f.templateParameters, d->templateParameters, r);
-
-		if (d->templateParameters.isEmpty() && !r.wasOk())
+		auto args = d->templateParameters;
+		if (args.isEmpty() && !actual.isEmpty() && f.args.size() == actual.size())
 		{
-			// It might be possible that it's trying to call a template without the specification...
-			auto cb = ScriptnodeCallbacks::getCallbackId(f.id);
+			TypeInfo::List formal;
+			for (const auto& arg : f.args)
+				formal.add(arg.typeInfo);
 
-			if (cb == ScriptnodeCallbacks::ProcessFrameFunction)
-			{
-
-			}
+			args = TemplateParameter::ListOps::mergeWithCallParameters(f.templateParameters, {}, formal, actual, r);
+			d->location.test(r);
 		}
 
+		tpToUse = TemplateParameter::ListOps::merge(f.templateParameters, args, r);
 		d->location.test(r);
+
+		if (auto st = dynamic_cast<StructType*>(converterType.get()))
+		{
+			auto& handler = d->expression->currentCompiler->namespaceHandler;
+			TemplateInstance id(f.id, st->getTemplateInstanceParameters());
+			if (handler.isTemplateFunction(id))
+			{
+				handler.createTemplateFunction(id, tpToUse, r);
+				d->location.test(r);
+			}
+		}
 	}
-		
 	else
 		tpToUse = f.templateParameters;
 
@@ -285,7 +299,9 @@ ComplexType::Ptr TemplateClassBuilder::Helpers::getSubTypeFromTemplate(StructTyp
 	return st->getTemplateInstanceParameters()[index].type.getComplexType();
 }
 
-snex::jit::FunctionData TemplateClassBuilder::Helpers::getFunctionFromTargetClass(ComplexType::Ptr targetType, const Identifier& id)
+FunctionData TemplateClassBuilder::Helpers::getFunctionFromTargetClass(ComplexType::Ptr targetType,
+                                                                       const Identifier& id,
+                                                                       const TypeInfo::List& arguments)
 {
 	FunctionClass::Ptr fc = targetType->getFunctionClass();
 	auto fId = fc->getClassName().getChildId(id);
@@ -294,14 +310,15 @@ snex::jit::FunctionData TemplateClassBuilder::Helpers::getFunctionFromTargetClas
 
 	fc->addMatchingFunctions(matches, fId);
 
-	// Prefer instantiated functions over their template definitions
-	for (auto m : matches)
-	{
-		if (!TemplateParameter::ListOps::isArgument(m.templateParameters))
+	for (const auto& m : matches)
+		if (m.templateParameters.isEmpty() && m.matchesArgumentTypes(arguments))
 			return m;
-	}
 
-	return matches.getFirst();
+	for (const auto& m : matches)
+		if (TemplateParameter::ListOps::isArgument(m.templateParameters) && m.args.size() == arguments.size())
+			return m;
+
+	return matches.isEmpty() ? FunctionData() : matches.getFirst();
 	
 }
 

@@ -7,6 +7,7 @@ Compile visual or DSL-authored scriptnode networks into standalone JIT-compiled 
 ## Milestones
 
 - [ ] D0 - Prove handwritten network execution and standalone deployment
+  Status: implemented
   Interview: pending
 - [ ] D0.1 - Establish inherited chains, constructor bindings and resolved callback discovery
   Status: implemented

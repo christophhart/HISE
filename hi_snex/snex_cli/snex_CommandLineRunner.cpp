@@ -1142,6 +1142,14 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 				}
 			});
 
+			// Simulate the host's initial writes before prepare resets the node. Timestamp-zero
+			// automation then overrides these values without synthesizing JS parameter events.
+			{
+				PolyHandler::ScopedAllVoiceSetter allVoices(polyHandler);
+				for (auto& parameter : parameters)
+					parameter.init();
+			}
+
 			node.prepare(ps);
 			jsEngine->notifyPrepared(ps, osFactor);
 		}

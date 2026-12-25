@@ -12,6 +12,14 @@ D0.1 established narrower compiler and wrapper behavior, not a matched gain/tanh
 
 - archive: Created tools/snex_compiler/graph_tests/DriveVolume.snex and handwritten/DriveVolume.snex using native core::gain, math::tanh and core::gain with constructor-bound controls. Drive ranges from -24 to +24 dB (default +6), Volume from -24 to 0 dB (default -6), with 10 ms smoothing. Reference XML structure and connections were verified.
 
+- archive: Fixed CLI application of declared parameter defaults before preparation and compiler scope leakage after failed declaration parsing. Both JIT and SNOB initially produced identical but incorrect unity-gain startup audio. All 11 focused CLI regressions passed.
+
+- archive: Handwritten DriveVolume passed O3 JIT, SNEX interpreter and fresh-process source-free SNOB rendering for mono and stereo at block sizes 1, 64 and 128. Independent automation, defaults, smoothing, initial reset, listener order and mathematical reference checks passed. The comparison schedule is documented in tools/snex_compiler/README.md.
+
+- archive: Interpreted HISE DriveVolume matched standalone O3 SNOB within tolerance across 2049 mono and 4098 stereo samples. Maximum errors were 1.04e-7 and 1.15e-7 respectively. Used DspNetwork.processBlock() with sample-accurate splitting because createTest() returned empty buffers. This comparison did not verify MIDI delivery.
+
+- implemented: Handwritten proof delivered for maintainer review. Mid-stream reset and smoothing, MIDI forwarding with nonzero release velocity, generic mono/stereo callbacks and source-free O3 reload passed. Reported 993 playground and 8 focused CLI passes. Maintainer acceptance remains pending.
+
 ## D0.1 - Establish inherited chains, constructor bindings and resolved callback discovery
 
 - Earlier Windows x64 Debug CLI O3 probes ran serial/nested chains, `get<I>()`, named setters, mixed native/SNEX children and basic `wrap::fix` and `wrap::frame` with a temporary `parameter::empty` stub. Ordinary derived lookup worked; template lookup failed even with a plain base, and `NV` failed in bases but worked in members. D0.1 superseded those failures, missing registration and text-based discovery.
@@ -33,3 +41,7 @@ The old split probe used the same serial inliner as chain and returned 0.125 ins
 ## M2 - D: Verify effective wrapped callbacks and properties
 
 - archive: Fixed parameter validation in snex_jit_SourceAnalysis.cpp to discover inherited setters through declaration-only specialization. Added regression/inherited_parameter_callback.h; reproduced the missing setter on the interpreter before the fix and passed on interpreter and MIR afterward. Invalid setter signatures remain rejected. Updated compiler README and runtime documentation.
+
+- archive: Unified SNEX_NODE and DECLARE_NODE with compatibility retained, removed mandatory setters for parameterless nodes, and fixed generic child channel handling and callback template deduction and instantiation. Generic mono/stereo callbacks passed without explicit overloads.
+
+- archive: Registered native isNoteOff(), added 31 event-local methods and event constants, and fixed MIR sign extension for negative native integer returns exposed by getGain(). Host-dependent HiseScript operations remain excluded from standalone bindings.

@@ -250,6 +250,31 @@ It does not build or execute native C++. With `--agent`, read the `cpp` field. S
 
 `create --js` writes compact SNEX and Javascript by default. Add `--verbose` for documented templates.
 Parameter automation uses the exact runtime `ID` instead of `Index`; the listener receives the ID string too.
+The CLI writes declared defaults before prepare/reset. Only scheduled changes notify `onParameterChange`;
+a timestamp-zero event overrides the default before the first sample.
+
+### Event callbacks
+
+Use `e.isNoteOff()` to identify a release even when its velocity is nonzero. `e.getTimestamp()` and
+`e.getTimeStamp()` both return a sample offset. Use `e.setType(HiseEvent::Controller)` for an ordinary
+CC. Like HiseScript MessageHolder, controller numbers 128 and 129 select pitch bend and aftertouch;
+pitch bend values use all 14 bits. See the [event example](../snex_playground/test_files/regression/event_message_holder.h).
+
+### Handwritten DriveVolume deployment check
+
+From `tools/snex_compiler`, run `python3 -B -m unittest test_cli_additions.CliAdditions.test_drive_volume_deployment`.
+The test uses the [handwritten chain](graph_tests/handwritten/DriveVolume.snex), not generated SNEX.
+It compares mono and stereo O3 JIT and SNEX interpreter renders at block size 64 with fresh processes
+loading the same source-free SNOB at block sizes 1 (frames), 64 and 128. Compare 24-bit PCM samples
+exactly across runs and allow 0.00002 absolute error against the double-precision gain/tanh model for
+float ramp accumulation and output quantization.
+
+For an independent interpreted HISE capture use [the reference graph](graph_tests/DriveVolume.snex),
+48 kHz, 2049 frames, 64-sample blocks split at events. Repeat signed 16-bit stereo pairs `(8192,-16384)`,
+`(-4096,1024)`, `(0,4096)`, `(16384,-8192)`; use the left channel for mono. Start with Drive +6 dB,
+Volume -6 dB, reset both gains to unity and smooth for 10 ms. At zero-based frame 641 set Drive to +12 dB;
+at 1280 set Volume to -12 dB then send note 60 on (velocity 96); at 1537 send note 60 off (velocity 0).
+The CLI test checks initial reset and listener order, not a second reset during processing or HISE parity.
 
 ```sh
 snex_compiler create --output:Player.snex --js --parameters:Gain:0.25 --verbose
@@ -277,7 +302,13 @@ export
 #endparameters
 ```
 
-The block targets `SNEX_NODE(Filter)`. Use `Parameters::AttackTime` (0), `Parameters::Gain` (1) and
+The block targets `SNEX_NODE(Filter)`. This marker also makes a handwritten struct usable as a container
+child. `DECLARE_NODE` is a compatibility spelling. Parameterless children need no `setParameter` method.
+A chain can start with a channel-generic child: the compiler deduces `C` separately for each call to
+`process(ProcessData<C>&)` and `processFrame(span<float, C>&)`. See the
+[mono/stereo example](../snex_playground/test_files/regression/chain_generic_channels.h).
+
+Use `Parameters::AttackTime` (0), `Parameters::Gain` (1) and
 `Parameters::NumParameters` (2) inside the node. Wrapped nodes can declare or publicly inherit
 `template <int P> void setParameter(double value)`. See [DriveVolume](graph_tests/handwritten/DriveVolume.snex)
 for constructor-bound chain parameters. Unwrapped files use `void setParameter0(double value)` etc. A missing

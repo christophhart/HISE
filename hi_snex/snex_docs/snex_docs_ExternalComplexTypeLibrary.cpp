@@ -256,6 +256,41 @@ inline auto getTimeStamp()
 		.withReturnType("int", "Sample offset from the block start. Zero means the first sample.");
 }
 
+inline auto getTimestamp()
+{
+	return Method("getTimestamp")
+		.withDescription("HiseScript spelling of `getTimeStamp()`.")
+		.withReturnType("int", "Sample offset from the block start.");
+}
+
+inline auto setTimestamp()
+{
+	return Method("setTimestamp")
+		.withDescription("Replaces the event timestamp without reordering the event buffer.")
+		.withArgument("int", "samples", "Non-negative sample offset from the block start.");
+}
+
+inline auto delayEvent()
+{
+	return Method("delayEvent")
+		.withDescription("Adds to the stored timestamp. This does not schedule another callback.")
+		.withArgument("int", "samples", "Relative delay in samples. Negative shifts stop at zero.");
+}
+
+inline auto getStartOffset()
+{
+	return Method("getStartOffset")
+		.withDescription("Reads the playback start offset, independent of the event timestamp.")
+		.withReturnType("int", "Start offset in samples.");
+}
+
+inline auto setStartOffset()
+{
+	return Method("setStartOffset")
+		.withDescription("Sets the playback start offset without changing the timestamp.")
+		.withArgument("int", "samples", "Start offset from 0 to 65535 samples.");
+}
+
 inline auto isNoteOn()
 {
 	return Method("isNoteOn")
@@ -267,6 +302,191 @@ inline auto isNoteOn()
 				if (e.isNoteOn())
 					e.setVelocity(100);
 			})cpp");
+}
+
+inline auto isNoteOff()
+{
+	return Method("isNoteOff")
+		.withDescription("Tests for an explicit note-off, not just the absence of a note-on.")
+		.withReturnType("int", "1 for a note-off event, otherwise 0.");
+}
+
+inline auto setType()
+{
+	return Method("setType")
+		.withDescription("Changes only the type. Invalid types leave the event unchanged.")
+		.withArgument("int", "type", "0 Empty, 1 NoteOn, 2 NoteOff, 3 Controller, 4 PitchBend, 5 Aftertouch, "
+			"6 AllNotesOff, 7 SongPosition, 8 MidiStart, 9 MidiStop, 10 VolumeFade, 11 PitchFade, "
+			"12 TimerEvent, 13 ProgramChange.");
+}
+
+inline auto ignoreEvent()
+{
+	return Method("ignoreEvent")
+		.withDescription("Changes the ignored flag without clearing the event.")
+		.withArgument("int", "ignore", "Pass 1 to mark the event ignored or 0 to clear the flag.");
+}
+
+inline auto isArtificial()
+{
+	return Method("isArtificial")
+		.withDescription("Checks the event's artificial flag.")
+		.withReturnType("int", "1 if marked artificial, otherwise 0.");
+}
+
+inline auto isProgramChange()
+{
+	return Method("isProgramChange")
+		.withDescription("Checks for a MIDI program change.")
+		.withReturnType("int", "1 for a program change, otherwise 0.");
+}
+
+inline auto getProgramChangeNumber()
+{
+	return Method("getProgramChangeNumber")
+		.withDescription("Reads the program number without changing the active program.")
+		.withReturnType("int", "Program from 0 to 127, or -1 for other event types.");
+}
+
+inline auto isController()
+{
+	return Method("isController")
+		.withDescription("Includes pitch wheel and aftertouch messages, as in HiseScript.")
+		.withReturnType("int", "1 for a CC, pitch wheel or aftertouch event, otherwise 0.");
+}
+
+inline auto getControllerNumber()
+{
+	return Method("getControllerNumber")
+		.withDescription("Identifies the controller after `isController()` returns 1.")
+		.withReturnType("int", "CC from 0 to 127, 128 for pitch wheel or 129 for aftertouch.");
+}
+
+inline auto setControllerNumber()
+{
+	return Method("setControllerNumber")
+		.withDescription("Ordinary CC numbers change only the number. Use `setType(3)` to select a CC event.")
+		.withArgument("int", "number", "CC from 0 to 127, or select pitch wheel (128) or aftertouch (129).");
+}
+
+inline auto getControllerValue()
+{
+	return Method("getControllerValue")
+		.withDescription("Reads both MIDI data bytes for the pitch wheel.")
+		.withReturnType("int", "0 to 127 for CC and aftertouch, or 0 to 16383 for pitch wheel (centre 8192).");
+}
+
+inline auto setControllerValue()
+{
+	return Method("setControllerValue")
+		.withDescription("Set the controller type first so pitch wheel values use both data bytes.")
+		.withArgument("int", "value", "0 to 127 for CC and aftertouch, or 0 to 16383 for pitch wheel.");
+}
+
+inline auto isMonophonicAfterTouch()
+{
+	return Method("isMonophonicAfterTouch")
+		.withDescription("HISE stores channel and polyphonic pressure under the same aftertouch type.")
+		.withReturnType("int", "1 for aftertouch, otherwise 0.");
+}
+
+inline auto getMonophonicAftertouchPressure()
+{
+	return Method("getMonophonicAftertouchPressure")
+		.withDescription("Reads the channel pressure value.")
+		.withReturnType("int", "MIDI pressure from 0 to 127.");
+}
+
+inline auto setMonophonicAfterTouchPressure()
+{
+	return Method("setMonophonicAfterTouchPressure")
+		.withDescription("Writes channel pressure without changing the event type.")
+		.withArgument("int", "pressure", "MIDI pressure from 0 to 127.");
+}
+
+inline auto isPolyAftertouch()
+{
+	return Method("isPolyAftertouch")
+		.withDescription("Tests the same aftertouch type as `isMonophonicAfterTouch()`.")
+		.withReturnType("int", "1 for aftertouch, otherwise 0.");
+}
+
+inline auto getPolyAfterTouchNoteNumber()
+{
+	return Method("getPolyAfterTouchNoteNumber")
+		.withDescription("Reads the key associated with polyphonic pressure.")
+		.withReturnType("int", "MIDI note number from 0 to 127.");
+}
+
+inline auto getPolyAfterTouchPressureValue()
+{
+	return Method("getPolyAfterTouchPressureValue")
+		.withDescription("Reads the pressure on the key returned by `getPolyAfterTouchNoteNumber()`.")
+		.withReturnType("int", "MIDI pressure from 0 to 127.");
+}
+
+inline auto setPolyAfterTouchNoteNumberAndPressureValue()
+{
+	return Method("setPolyAfterTouchNoteNumberAndPressureValue")
+		.withDescription("Writes both polyphonic pressure fields without changing the event type.")
+		.withArgument("int", "noteNumber", "MIDI note number from 0 to 127.")
+		.withArgument("int", "pressure", "MIDI pressure from 0 to 127.");
+}
+
+inline auto getGain()
+{
+	return Method("getGain")
+		.withDescription("Reads the event gain, independent of note velocity.")
+		.withReturnType("int", "Gain in decibels.");
+}
+
+inline auto setGain()
+{
+	return Method("setGain")
+		.withDescription("Sets event gain without changing velocity.")
+		.withArgument("int", "decibels", "Gain in dB, clamped to -100 through 36.");
+}
+
+inline auto getTransposeAmount()
+{
+	return Method("getTransposeAmount")
+		.withDescription("Reads the note transposition separately from the stored note number.")
+		.withReturnType("int", "Signed transposition in semitones.");
+}
+
+inline auto setTransposeAmount()
+{
+	return Method("setTransposeAmount")
+		.withDescription("Transposes the note without replacing the stored note number.")
+		.withArgument("int", "semitones", "Signed transposition in semitones.");
+}
+
+inline auto getCoarseDetune()
+{
+	return Method("getCoarseDetune")
+		.withDescription("Reads the coarse tuning component of the event pitch.")
+		.withReturnType("int", "Signed offset in semitones.");
+}
+
+inline auto setCoarseDetune()
+{
+	return Method("setCoarseDetune")
+		.withDescription("Sets coarse tuning independently of fine tuning.")
+		.withArgument("int", "semitones", "Signed offset in semitones.");
+}
+
+inline auto getFineDetune()
+{
+	return Method("getFineDetune")
+		.withDescription("Reads the fine tuning component of the event pitch.")
+		.withReturnType("int", "Signed offset in cents.");
+}
+
+inline auto setFineDetune()
+{
+	return Method("setFineDetune")
+		.withDescription("Sets fine tuning independently of coarse tuning.")
+		.withArgument("int", "cents", "Signed offset in cents. 100 cents equals one semitone.");
 }
 
 inline auto getFrequency()
@@ -308,7 +528,38 @@ inline auto create()
 		.withMethod(setVelocity())
 		.withMethod(setNoteNumber())
 		.withMethod(getTimeStamp())
+		.withMethod(getTimestamp())
+		.withMethod(setTimestamp())
+		.withMethod(delayEvent())
+		.withMethod(getStartOffset())
+		.withMethod(setStartOffset())
 		.withMethod(isNoteOn())
+		.withMethod(isNoteOff())
+		.withMethod(setType())
+		.withMethod(ignoreEvent())
+		.withMethod(isArtificial())
+		.withMethod(isProgramChange())
+		.withMethod(getProgramChangeNumber())
+		.withMethod(isController())
+		.withMethod(getControllerNumber())
+		.withMethod(setControllerNumber())
+		.withMethod(getControllerValue())
+		.withMethod(setControllerValue())
+		.withMethod(isMonophonicAfterTouch())
+		.withMethod(getMonophonicAftertouchPressure())
+		.withMethod(setMonophonicAfterTouchPressure())
+		.withMethod(isPolyAftertouch())
+		.withMethod(getPolyAfterTouchNoteNumber())
+		.withMethod(getPolyAfterTouchPressureValue())
+		.withMethod(setPolyAfterTouchNoteNumberAndPressureValue())
+		.withMethod(getGain())
+		.withMethod(setGain())
+		.withMethod(getTransposeAmount())
+		.withMethod(setTransposeAmount())
+		.withMethod(getCoarseDetune())
+		.withMethod(setCoarseDetune())
+		.withMethod(getFineDetune())
+		.withMethod(setFineDetune())
 		.withMethod(getFrequency())
 		.withMethod(isEmpty())
 		.withMethod(getEventId())

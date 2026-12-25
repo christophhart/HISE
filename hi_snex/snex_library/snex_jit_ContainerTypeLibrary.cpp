@@ -52,7 +52,7 @@ ContainerNodeBuilder::ContainerNodeBuilder(Compiler& c, const Identifier& id, in
 	{
 		auto pType = TemplateClassBuilder::Helpers::getSubTypeFromTemplate(st, 0);
 
-		// Check that every element has DECLARE_NODE defined
+		// Native nodes and SNEX_NODE declarations both supply IsNode.
 		for (int i = 1; i < cd.tp.size(); i++)
 		{
 			auto type = cd.tp[i].type.getTypedComplexType<StructType>();
@@ -67,22 +67,10 @@ ContainerNodeBuilder::ContainerNodeBuilder(Compiler& c, const Identifier& id, in
 			}
 		}
 
-		// Check that the first element has NumChannels defined
-		if (auto firstChainElement = cd.tp[1].type.getTypedComplexType<StructType>())
-		{
-			if (!firstChainElement->hasInternalProperty("NumChannels"))
-			{
-				String s;
-
-				s << firstChainElement->toString();
-				s << "::NumChannels is not defined";
-
-				*cd.r = Result::fail(s);
-				return;
-			}
-
-			st->setInternalProperty("NumChannels", firstChainElement->getInternalProperty("NumChannels", 0));
-		}
+		// A handwritten node need not fix a channel count. Keep the chain overloads in that
+		// case and resolve each child's callback against the actual block or frame type.
+		auto first = cd.tp[1].type.getTypedComplexType<StructType>();
+		st->setInternalProperty(WrapIds::NumChannels, first->getInternalProperty(WrapIds::NumChannels, 0));
 
 		st->setInternalProperty(WrapIds::IsNode, 1);
 
