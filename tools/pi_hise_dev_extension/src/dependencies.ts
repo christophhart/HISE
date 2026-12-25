@@ -54,7 +54,7 @@ export function registerDependencies(pi: ExtensionAPI, root: string, guard: (ctx
 	let confirming = false;
 	pi.registerTool({
 		name: "project_dependencies", label: "Project dependencies",
-		description: "Plan or Meta: omit changes to inspect milestones, blockers, proposals and wrap-up state. "
+		description: "Omit changes to inspect milestones, blockers, proposals and wrap-up state. "
 			+ "Preview one batch touching this project. Remove then add to change. Use project#id or proposal:Name.md for hard targets. "
 			+ "For a new blocker set proposal.name (no extension), northStar and a requires edge to proposal:Name.md.",
 		parameters: Type.Object({

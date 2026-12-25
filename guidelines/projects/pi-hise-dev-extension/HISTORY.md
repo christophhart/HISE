@@ -616,3 +616,28 @@ preserve the current work, switching never grants approval, and transition tools
 are unavailable outside Plan mode without blocking general graph inspection in Meta.
 
 - Sync progress: Verify that conversational acceptance followed by a request for the next step produces an appropriate suggestion.
+
+
+## M16 - Optional project tracking and conversational cleanup
+
+- implemented: The initial delivery addressed inconsistent approval context and tool permissions during the SNEX inventory. Maintainer feedback then replaced the approval model entirely with optional project tracking. Extension loading and diff checks passed. Delivery is not acceptance; the SNEX inventory trial and interactive verification remain outstanding.
+
+- archive: Removed extension permission enforcement, shell whitelists, subagent restrictions, mandatory interviews, reviews, approvals and workflow modes. Dependencies are advisory. Retained optional interviews, project management, synchronization, staging and context management. Interactive verification remains pending.
+
+- archive: Removed approval receipts and the /meta, /free, /bypass, /approve and /review commands.
+
+- archive: Retired /plan. Use /sync to reconcile refinements and all outstanding discussion.
+
+- archive: /refine bookmarks a feedback round for separate reconciliation, successful edit evidence and attributable staging. It grants no permissions or additional documentation capabilities.
+
+- archive: Merged graph initialization into /project-setup and retired /graph-init. Setup preserves existing files and warns about missing graphs in populated project directories.
+
+- archive: Removed /defer while retaining tabbed and conversational question deferral.
+
+- archive: Replaced /links with /cleanup. The first version offered a repair menu and optional conversational audit. /pickup flags inconsistencies without blocking work.
+
+- archive: /sync can propose SPEC.md changes without /refine, including project-wide decisions and changes affecting archived milestones. Publication requires conversation evidence and confirmation. Loading and diff checks passed.
+
+- archive: Implemented staging of all attributable confirmed sync changes and removed the mixed-scope warning. Loading and diff checks passed. Previously unstaged changes remain untouched.
+
+- archive: Replaced the cleanup menu with automatic structural checks and a read-only conversational audit. Report material inconsistencies before bookkeeping and useful links. Apply agreed structural repairs together with apply_cleanup after checking that the scan is current. The first conversational audit identified stale workflow requirements and outdated project priorities. The maintainer agreed to reconcile the documents while leaving M16 open and Git staging untouched.

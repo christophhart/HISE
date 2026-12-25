@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parsePlan, section, type Milestone } from "./documents";
 import { isProposal, proposals } from "./proposals";
-import { projectId, projectPath, receiptPath } from "./projects";
+import { projectId, projectPath } from "./projects";
 import { edgeKey, endpoint, parseGraph, readGraph, touches, type Relation } from "./graph";
 
 export interface Item extends Milestone {
@@ -164,11 +164,8 @@ export function loadRoadmap(root: string, name: string, proposedPlan?: string, g
 		}
 		stack.pop();
 		const checked = item.delegate ? item.delegate.complete : item.checked;
-		if (checked && item.blocked.length) {
-			item.issues.push("Checked with unmet prerequisites");
-			item.invalid = true;
-		}
-		item.complete = checked && !item.invalid && item.blocked.length === 0;
+		if (checked && item.blocked.length) item.issues.push("Checked with unmet prerequisites");
+		item.complete = checked && !item.invalid;
 		resolved.add(item);
 	}
 	for (const item of nodes.values()) {
@@ -183,9 +180,7 @@ export function loadRoadmap(root: string, name: string, proposedPlan?: string, g
 			const first = nodes.get(`${edge.to}#${edge.after}`);
 			const last = nodes.get(`${edge.to}#${edge.before}`);
 			const owner = last?.delegate ?? last;
-			const started = owner && (/^(in-progress|started|implementing|implemented)$/i.test(owner.fields.Status ?? "")
-				|| lstatSync(receiptPath(projectPath(root, owner.project), owner.id, "approval"),
-					{ throwIfNoEntry: false })?.isFile());
+			const started = owner && /^(in-progress|started|implementing|implemented)$/i.test(owner.fields.Status ?? "");
 			const phase = last?.complete ? "closed" : !first?.complete ? "upcoming" : started ? "open! later milestone started" : "open";
 			note = ` (${edge.after} -> ${edge.before}: ${phase})` + note;
 		}

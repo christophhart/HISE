@@ -40,6 +40,47 @@ class CliAdditions(unittest.TestCase):
         path.write_text(data, encoding="ascii")
         return path
 
+    def test_wrapped_inherited_chain(self):
+        source = self.write('Network.snex', '''#include <math>
+#include <parameter>
+#include <container>
+
+template <int NV> struct Network: public container::chain<parameter::empty, math::add<NV>> {};
+''')
+        for poly in (False, True):
+            flags = ['--poly'] if poly else []
+            report = json.loads(self.cli('compile', '--input:Network.snex', '--wrap-node',
+                                         '--optimizations:O3', '--agent', *flags))
+            self.assertEqual(report['nodeProperties']['isPolyphonic'], poly)
+            self.assertEqual([f['id'] for f in report['functions']].count('reset'), 1)
+            for callback in ('process', 'processFrame'):
+                self.assertEqual([f['id'] for f in report['functions']].count(callback), 2)
+        source.unlink()
+        loaded = json.loads(self.cli('validate', '--input:Network.snob', '--agent', '--poly'))
+        self.assertEqual(loaded['functions'], report['functions'])
+        self.assertEqual(loaded['nodeProperties'], report['nodeProperties'])
+
+    def test_wrapped_inherited_properties(self):
+        self.write('Derived.snex', '''template <int NV> struct Base
+{
+    static constexpr bool hasTail() { return false; }
+    static constexpr int NumTables = 2;
+    void prepare(PrepareSpecs ps) {}
+    void reset() {}
+    void handleHiseEvent(HiseEvent& e) {}
+    template <int C> void process(ProcessData<C>& d) {}
+    template <int C> void processFrame(span<float, C>& f) {}
+};
+template <int NV> struct Derived: public Base<NV>
+{
+    void reset() {}
+};
+''')
+        report = json.loads(self.cli('compile', '--input:Derived.snex', '--wrap-node', '--agent'))
+        self.assertFalse(report['nodeProperties']['hasTail'])
+        self.assertEqual(report['nodeProperties']['NumTables'], 2)
+        self.assertEqual([f['id'] for f in report['functions']].count('reset'), 1)
+
     def test_expand_graph_preprocessor(self):
         source = self.write("Example.snex", "// #graph\n#include <math>\n#if ENABLE\n#graph\n"
                             "export { Graph:; };\n#endgraph\n#endif\nint test() { return VALUE; }\n")

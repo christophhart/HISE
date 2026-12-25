@@ -1,12 +1,13 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { lstatSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import type { openProject } from "./projects";
 
-// Keep evidence in the local session branch, never in the project's shared documents.
+// Keep evidence in the local branch and mirror unfinished implementation slices
+// in private runtime storage for pickup. Never publish pre-edit contents.
 const marker = "hise-stage-v1";
 const limit = 2 * 1024 * 1024;
 type Project = ReturnType<typeof openProject>;
@@ -134,7 +135,25 @@ export function checkpointSubject(verb: string, project: string, ids: string[], 
 }
 
 export function staging(pi: ExtensionAPI, root: string) {
-	const pending = new Map<string, { evidence: Evidence; expected: string }>();
+	const pending = new Map<string, { evidence: Evidence; expected: string; owner: Project }>();
+	function journal(owner: Project, slice: string) {
+		return join(owner.local, `stage-${digest(slice)}.json`);
+	}
+	function savedEvidence(owner: Project, slice: string): Evidence[] {
+		const file = journal(owner, slice);
+		if (!slice || !lstatSync(file, { throwIfNoEntry: false })?.isFile()) return [];
+		const records: Evidence[] = JSON.parse(readFileSync(file, "utf8"));
+		if (!records.every(e => e.dir === owner.dir && e.slice === slice && typeof e.path === "string")) {
+			throw new Error("Invalid staging checkpoint");
+		}
+		return records;
+	}
+	function paths(owner: Project, slice: string) {
+		return [...new Set(savedEvidence(owner, slice).map(e => relative(root, e.path).split(sep).join("/")))];
+	}
+	function restore(owner: Project, slice: string) {
+		for (const evidence of savedEvidence(owner, slice)) pi.appendEntry(marker, evidence);
+	}
 	pi.on("agent_end", () => pending.clear());
 	pi.on("session_shutdown", () => pending.clear());
 	pi.on("tool_result", event => {
@@ -146,6 +165,13 @@ export function staging(pi: ExtensionAPI, root: string) {
 			if (disk(evidence.path) !== expected) evidence.problem = "Result differs from requested edit";
 		} catch (error) { evidence.problem = String(error); }
 		pi.appendEntry(marker, evidence);
+		if (/^[a-f0-9-]{36}$/.test(evidence.slice)) {
+			const file = journal(saved.owner, evidence.slice);
+			const temp = `${file}.${randomUUID()}`;
+			const records = savedEvidence(saved.owner, evidence.slice);
+			writeFileSync(temp, JSON.stringify([...records, evidence]), { flag: "wx", mode: 0o600 });
+			renameSync(temp, file);
+		}
 	});
 	function watch(owner: Project, slice: string, id: string, path: string, tool: string, input: Record<string, unknown>) {
 		const evidence: Evidence = { dir: owner.dir, slice, path, index: "", before: null, after: "" };
@@ -157,9 +183,10 @@ export function staging(pi: ExtensionAPI, root: string) {
 			evidence.after = digest(result);
 			evidence.index = indexEntry(root, name);
 		} catch (error) { evidence.problem = String(error); }
-		pending.set(id, { evidence, expected: result });
+		pending.set(id, { evidence, expected: result, owner });
 	}
-	function finish(ctx: ExtensionContext, owner: Project, slice: string, title: string, docs: Change[] = []) {
+	function finish(ctx: ExtensionContext, owner: Project, slice: string, title: string, docs: Change[] = [], delivery = false) {
+		let retry = false;
 		const skipped: string[] = [];
 		try {
 			if (!ctx.isProjectTrusted() || realpathSync(ctx.cwd) !== root) throw new Error("Untrusted repository");
@@ -207,7 +234,12 @@ export function staging(pi: ExtensionAPI, root: string) {
 						git(root, ["apply", "--cached", "--whitespace=nowarn", "--check", "-"], text);
 						patches.set(name, { text, oid, change });
 					}
-				} catch (error) { skipped.push(`${change.path}: ${error}`); }
+				} catch (error) {
+					if (delivery && /index\.lock|unable to lock|could not lock|timed out|ETIMEDOUT/i.test(String(error))) {
+						throw error;
+					}
+					skipped.push(`${change.path}: ${error}`);
+				}
 			}
 			if (patches.size) {
 				const input = [...patches.values()].map(p => p.text).join("");
@@ -233,10 +265,17 @@ export function staging(pi: ExtensionAPI, root: string) {
 				...skipped.map(s => `Manual review: ${s}`), ...(paths.length ? [`${label}:\n${suggestion}${body.replace(/[^ -~\n]/g, " ")}`] : [])
 			].join("\n"), skipped.length ? "warning" : "info");
 		} catch (error) {
+			if (delivery) {
+				retry = true;
+				throw new Error(`Checkpoint failed: ${error}. Edits retained. Retry delivery, not implementation.`);
+			}
 			ctx.ui.notify(`Check staging manually: ${error}\n${skipped.join("\n")}`, "warning");
 		} finally {
-			if (slice) pi.appendEntry(marker, { dir: owner.dir, slice });
+			if (slice && !retry) {
+				pi.appendEntry(marker, { dir: owner.dir, slice });
+				rmSync(journal(owner, slice), { force: true });
+			}
 		}
 	}
-	return { watch, finish };
+	return { watch, finish, restore, paths };
 }

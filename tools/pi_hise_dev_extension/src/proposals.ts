@@ -112,5 +112,5 @@ export async function capture(pi: ExtensionAPI, ctx: ExtensionContext, root: str
 	check();
 	if (leaf !== ctx.sessionManager.getLeafId() || storage(root).proposalRoot !== proposalRoot) throw new Error("Session or storage changed.");
 	writeFileSync(join(plainDirectory(root, proposalRoot, true), file), text + "\n", { flag: "wx" });
-	ctx.ui.notify(`Saved ${proposalRoot}/${file}. Use /links to connect it.`, "info");
+	ctx.ui.notify(`Saved ${proposalRoot}/${file}. Use /cleanup to connect it.`, "info");
 }

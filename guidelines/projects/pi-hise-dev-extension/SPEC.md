@@ -1,20 +1,22 @@
 # HISE development extension - standing requirements
 
-Draft for maintainer review. [PLAN.md](PLAN.md) tracks approval and delivery;
-[FUTURE.md](FUTURE.md) contains outstanding decisions and acceptance checks.
-These requirements do not grant implementation permission.
+[PLAN.md](PLAN.md) tracks implementation and acceptance. [FUTURE.md](FUTURE.md)
+contains outstanding decisions and checks. Historical designs are in HISTORY.md.
 
 ## Scope and storage
 
 A standalone TypeScript extension in `tools/pi_hise_dev_extension/`, without a
-Pi-Bolt fork or external database. Respect repository instructions in every mode.
+Pi-Bolt fork or external database. Repository instructions always apply.
+`/project-setup` initializes hise-dev.json and the dependency graph without
+replacing existing files. Warn rather than create an empty graph in a populated
+project directory.
 Project knowledge lives under `<projectRoot>/<name>/`, with a configurable
 repository-relative root suitable for version control. Keep local session state
 separate from durable project knowledge. Projects have unique flat names and independent ownership. Coordination
 projects are ordinary projects, with no parent or child semantics.
 `/project` and `/pickup` bind the session to a project and set its initial display
-name. `/name` changes only the display name. Never infer project identity, document
-paths or gate state from a session title. Only one session may actively manage a
+name. `/name` changes only the display name. Never infer project identity or document
+paths from a session title. Only one session may actively manage a
 project at a time. A second session must not silently take over or write project
 documents. Each project has one HANDOFF.md. Release ownership on session exit,
 not on `/handoff`. The current session retains ownership across the context reset.
@@ -45,16 +47,17 @@ Store each relationship once and derive its reciprocal view. Resolve exact
 project and milestone IDs across both sources. Ordinary Markdown links are not
 dependencies.
 
-- Requires / unlocks: a hard prerequisite. Completion unblocks work but does not
-  approve, implement or verify it.
+- Requires / unlocks: report unmet prerequisites on the roadmap. These are
+  advisory and never restrict execution or prevent recording actual progress.
 - Delegates / implements: a local proxy declares a deliverable owned by another
   project's milestone or represented by a proposal requiring preparation.
   Resolve status and completion dynamically from the implementation owner once
-  formalized. The proxy has no independent interview, approval or implementation state.
+  formalized. The proxy has no independent interview or implementation state.
 - Proposals: keep informal Markdown in a dedicated folder. Require a North Star,
   which may be the first sentence, without imposing a fixed document structure.
   Support loose graph connections for discovery without creating hard gates.
-  Preparing a proposal for implementation is part of pursuing its proxy deliverable.
+  Promotion preserves the original as immutable project-local PROPOSAL.md with
+  a historical notice. Current requirements live in PLAN.md and SPEC.md.
 - Optional extension: an integration window after one milestone and before
   another, without blocking the host project.
 - Related projects: informational context only.
@@ -66,37 +69,33 @@ progression but does not create hard prerequisites.
 Distinguish priority, deferred work, supersession, implementation and maintainer
 acceptance. Flag ambiguous targets and contradictions instead of guessing.
 
-## Interview and authorization
+## Optional interviews and tracking
 
-`/project` or `/pickup` opts a session into the implementation gate. Ordinary
-sessions remain outside it. In managed sessions, implementation requires a
-reviewed milestone with satisfied hard prerequisites. A direct maintainer instruction
-can authorize one or multiple reviewed milestones, including explicit sub-milestones;
-`/approve` is an alternative. Proceed without repeated confirmations within that
-scope. Pause on specification conflicts, material scope changes or substantial
-architectural changes. Unapproved implementation remains blocked unless
-the maintainer invokes `/bypass` for the next user request and its associated
-tool calls only. Restore normal enforcement on completion, failure or cancellation.
-A bypass does not grant milestone approval or override repository rules.
+Follow direct maintainer requests. The extension does not require interviews,
+reviews, approval receipts, workflow modes or milestone tracking before work.
+It does not impose per-call permissions on ordinary tools, shell or delegation.
+Document validation, ownership and publication safeguards are independent of
+how the work was done.
 
-- Batch independent questions in a tabbed terminal questionnaire. Cache drafts in
-  FUTURE.md and resume locally. Use one question at a time in conversational mode.
-  Do not proactively inspect source or research. Accept direct answers without
-  redundant investigation.
-- `/research` authorizes read-only investigation of the pending question only.
-  Return concise evidence, a recommendation if useful, and the same question.
-- Persist answers incrementally. Challenge contradictions. Deferred questions
-  remain open. No implementation while interviewing, researching or reviewing.
-- States: pending, in-progress, review, approved, stale. Missing is not approved.
-  Review summarizes scope, decisions, acceptance criteria and remaining issues.
-- Only the maintainer may authorize implementation. A document edit, generated
-  message, successful sync, pickup or tool result is never proof of approval.
-- Material changes or new conflicts pause affected work and reopen the relevant
-  questions. Routine progress should not invalidate unrelated approvals.
-- Enforce a workflow gate through Pi extension hooks, not an OS sandbox. Limit
-  planning writes to authorized documents. Block unapproved execution through
-  managed tools and shell hooks. Independent processes and direct I/O by other
-  extensions are outside the enforcement boundary.
+- `/interview [id]` offers tabbed questions. Add `informal` for numbered chat
+  questions, mixed answers, clarifications and a progress tracker. Defer in the
+  questionnaire or in chat. `/research` investigates a pending question;
+  `/interview-pause` suspends the discussion. Keep drafts local and record
+  decisions, unresolved questions and summaries in FUTURE.md.
+- Preserve confirmed decisions and retire superseded questions. A summary is
+  not a prerequisite for implementation. Ask only about material uncertainty.
+- Starting a milestone or batch records focus. Delivery checkpoints stage
+  attributable edits but never imply acceptance. Accept and archive on clear
+  maintainer sign-off. Confirm ambiguous selections, batch acceptance and
+  reopening. Never reopen work merely because feedback was requested.
+
+## Project initialization
+
+Explicitly confirmed `/readanddump` imports may exceed the normal 64K-character
+initialization budget. Show the filename and estimated token count, warn of
+context overflow and leave history unchanged on cancellation. Respect the
+model's output allowance and remaining context. Report truncation, preserve
+explicit project state and flag detectable information loss for review.
 
 ## Context management
 
@@ -125,13 +124,21 @@ Cache preservation is a goal, not a guarantee of provider cache hits.
 
 ## Sync, handoff and pickup
 
-`/sync` reconciles current work with the owning documents. Move finished details
-into HISTORY, retain remaining requirements in FUTURE and update PLAN only from
-acceptance evidence. Distinguish abandoned work from completion. Keep durable
-contracts available. Flag conflicts outside the workstream. Preserve existing
-unrelated edits and avoid duplicate records. Do not reset context or write HANDOFF.
+`/sync` reconciles recent discussion with the owning documents. Record progress
+and implementation separately from acceptance. Archive retired scope in HISTORY
+and retain outstanding work in FUTURE. Avoid duplicates. Do not reset context
+or write HANDOFF. Confirmed maintainer decisions can update SPEC.md, including
+project-wide rules and changes affecting archived milestones. Preview contract
+changes with their supporting user messages before publication.
 
-`/handoff` requires an explicitly named, valid project. Sync first. Use the current
+`/refine` optionally bookmarks a feedback round. The next sync reconciles that
+round with successful edit evidence and stages attributable refinement work,
+then handles earlier discussion separately. A bookmark is not required for
+contract changes. Stage all attributable document and graph deltas from a
+confirmed sync regardless of category. Preserve unrelated edits, flag ambiguous
+hunks and never automatically commit, push or unstage.
+
+`/handoff` requires a valid attached project. Sync first unless `--no-sync` is requested. Use the current
 model and cached conversation where possible; avoid immediate pre-compression
 unless needed for fit. Target 500-1500 tokens: current position, next action,
 working knowledge, unresolved issues and links, not copied specifications.
@@ -142,41 +149,24 @@ instructions and tools. Failure must not silently discard working context.
 `/pickup` restores a named workstream using the handoff, local plan, active future
 work, relevant contracts, graph context and referenced milestone status. Aim for
 5-10K project tokens where feasible. Load history and unrelated documents only
-on demand. Restore the interview position; revalidate authorization separately.
+on demand. Restore relevant decisions and unfinished work. Flag possible drift
+without requiring an interview or cleanup.
 
 ## Project transitions
 
-Suggest next steps conversationally without a `/next` command. Enforce Plan-only
-access to internal transition inspection and switching tools. General graph
-inspection remains available in Meta mode. A confirmed switch syncs the departing
-project, transfers relevant findings through a handoff and restores the destination
-in a fresh session. Switching never grants implementation permission.
+Suggest next steps conversationally using the roadmap and dependency graph.
+The maintainer switches projects manually with `/pickup` in a fresh session.
+Never switch automatically or force ownership transfer. Suggest `/sync` or
+`/handoff` only when specific decisions or continuation context are at risk.
 
-Do not persist a navigation route. Ask when several destinations are possible.
-When acceptance is outstanding, offer distinct choices in one confirmation preview:
-accept and switch, switch without accepting where allowed, or stay. Reject a
-transfer if the destination is owned by another session or cannot be restored.
-Never force ownership transfer.
+## Cleanup
 
+`/cleanup` runs structural checks and starts a read-only conversational audit
+without a menu. Check the attached project's documents against recent decisions,
+implementation evidence and delivery checkpoints. Without an attached project,
+limit the audit to proposals and graph links. Report material inconsistencies
+first, then bookkeeping and useful optional links. Omit incidental mentions.
 
-## Refinements - Contract updates
-
-- M3: In Meta mode, explicit /interview supersedes automatic milestone questionnaires. Summarize decisions, clarify only unresolved questions and return to discussion without granting approval.
-
-- M3: Supersede automatic return to chat after a completed milestone interview with a Yes/No approval prompt when all questions are resolved and prerequisites are satisfied. Yes authorizes and starts implementation immediately; No retains the review and returns to chat. Meta and Refine questionnaires are unchanged.
-
-- M7: Clear conversational sign-off on the current deliverable supersedes separate confirmation for acceptance and archival. Confirm ambiguous targets or reopening proposals. Do not retroactively accept existing milestones.
-
-- M7: For batch acceptance, one confirmation covering all selected milestones supersedes confirmation-free conversational sign-off. Validate the entire batch before accepting and archiving it together.
-
-- M10: Explicitly confirmed /readanddump imports supersede the 64K-character initialization cap. Show the filename and estimated token count before confirmation, warn of context overflow and leave history unchanged on cancellation. The provider context limit still applies.
-
-- M10: The selected model's maximum output allowance, constrained by remaining context, supersedes the fixed 6000-token /project output cap. Truncation errors report actual usage and the requested limit.
-
-- M10: Structural validity, preservation of explicit project state and reporting detectable information loss supersede semantic equivalence across models. Synthesis remains subject to maintainer review.
-
-- M14: Supersede retaining promoted proposals in place with an immutable project-local PROPOSAL.md. Preserve the original content beneath a historical notice stating that implementation may change and PLAN.md and SPEC.md govern current requirements.
-
-- M12: Conversational review supersedes mandatory /review. Record agreed decisions, retire superseded questions and refresh missing or stale reviews automatically. Keep unresolved decisions open and implementation authorization separate.
-
-- M12: Optional /interview M12 informal supersedes the one-question-at-a-time rule for informal interviews. Present numbered questions together, accept mixed replies, track unresolved and deferred items locally, and start review when the round is complete. Tabbed interviews remain the default.
+Propose corrections with evidence. Apply only agreed repairs after a maintainer
+reply. Validate structural repair IDs and graph targets against the current scan;
+reject stale repairs. Cleanup does not advance the general sync cursor.

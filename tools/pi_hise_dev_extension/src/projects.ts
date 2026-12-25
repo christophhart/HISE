@@ -1,9 +1,9 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
 	linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync,
 	rmdirSync, unlinkSync, writeFileSync,
 } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { plainDirectory, runtime, storage } from "./storage";
 
@@ -85,11 +85,6 @@ function acquire(lock: string, session: string) {
 		throw error;
 	}
 	return marker;
-}
-
-export function receiptPath(dir: string, id: string, kind: "review" | "approval" | "diagnostic") {
-	const hash = (value: string) => createHash("sha256").update(value).digest("hex");
-	return join(homedir(), ".pi", "hise-authorization", hash(dir), `${hash(id)}.${kind}`);
 }
 
 export function lockGraph(root: string, name: string) {
@@ -207,7 +202,7 @@ export function openProject(root: string, name: string, session: string, create:
 	function saveInterview(before: ReturnType<typeof interviewSnapshot>, plan: string, future: string) {
 		const now = interviewSnapshot();
 		if (before.plan !== now.plan || before.future !== now.future || before.contracts !== now.contracts) {
-			throw new Error("Project changed. Resume with /interview before answering again.");
+			throw new Error("Project changed; interview answers were not overwritten.");
 		}
 		// FUTURE is authoritative. If the PLAN mirror fails, resuming repairs it.
 		for (const [file, text, previous] of [["FUTURE.md", future, before.future], ["PLAN.md", plan, before.plan]]) {

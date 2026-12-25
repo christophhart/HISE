@@ -7,14 +7,12 @@ import type { openProject } from "./projects";
 import { loadRoadmap, state } from "./roadmap";
 import { listing, tracker, updateInformal, updates } from "./informal";
 import { answered, newRound, questionnaire, questions, submissions } from "./questionnaire";
-import { approved, recordReview } from "./authorization";
 
 type Project = ReturnType<typeof openProject>;
 type Interview = { owner: Project; id: string; snapshot: Snapshot; progress: Progress };
-type Action = "informal" | "interview" | "review" | "research" | "defer" | "answer" | "submit";
+type Action = "informal" | "interview" | "review" | "research" | "answer" | "submit";
 const messageType = "hise-interview-v1";
 const step = "interview_step";
-const readers = new Set(["read", "ffgrep", "fffind", "grep", "find", "ls", "recall"]);
 
 function display(item: Interview) {
 	const { review, decisions, pending, deferred } = item.progress;
@@ -22,7 +20,6 @@ function display(item: Interview) {
 		...(review ? decisions.map(text => `Decision: ${text}`) : []),
 		...(review ? deferred.map((text, i) => `Deferred ${i + 1}: ${text}`) : []),
 		pending && (review ? `Pending: ${pending}` : pending),
-		review && (pending || deferred.length ? "Open questions prevent approval." : "Review only. Not approved."),
 		review && "Give feedback or answer outstanding questions in chat."]
 		.filter(Boolean).join("\n");
 }
@@ -43,15 +40,15 @@ function prompt(item: Interview, action: Action, tui: boolean) {
 		: round ? `Submitted answers: ${JSON.stringify(submissions(round))}. These are saved automatically. `
 			+ "Check contradictions across answers and earlier decisions. Ask follow-ups before review if necessary." : "";
 	const task = round?.informal && action === "answer"
-		? "Use the conversation and saved informal questions below. No investigation or implementation. End with one interview_step call. "
+		? "For interview answers, use the saved questions below and record responses with interview_step. "
 			+ "Use single-line ASCII fields. Do not treat suggestions or requests for explanation as decisions. "
 			+ "For each ambiguous answer, ask for clarification in reply while saving other clear answers. "
 			+ "A review summarizes scope, acceptance criteria and remaining issues, never approval."
 		: action === "research"
 		? "Read-only research on the pending question ONLY. Give concise evidence and a recommendation, then repeat "
 			+ "the exact pending question. Do not call interview_step or record a decision."
-		: `Action: ${action}. Use only the conversation and supplied plans. No investigation. End with exactly one `
-			+ "interview_step call, alone. No implementation or approval. Use single-line ASCII fields. "
+		: `Interview action: ${action}. Use the conversation and supplied plans. `
+			+ "Record the interview with interview_step. Use single-line ASCII fields. "
 			+ "Ask only about unresolved choices that materially affect the maintainer's workflow or guarantees. "
 			+ "Challenge unnecessary features before asking how to build them. Skip routine implementation choices "
 			+ "and hypothetical edge cases. If nothing needs a decision, review now. "
@@ -67,7 +64,7 @@ function prompt(item: Interview, action: Action, tui: boolean) {
 			+ "recording changes. Explicitly label superseding decisions. Do not revisit deferred questions until review. "
 			+ "Automatically give a concise review instead of another question once clear, or immediately for review. "
 			+ "Include scope, acceptance criteria and remaining issues. Decisions, pending and deferred items are shown "
-			+ "automatically. Never treat a review as approval. A defer action has already postponed the last question. "
+			+ "automatically. Never treat a review as approval. "
 			+ "On answer, use the latest answer or explicit review feedback, not unrelated chat. If unclear, "
 			+ "restate that issue as a clarification. For reviews, list every resolved or superseded question verbatim "
 			+ "in resolvedQuestions, including pending and deferred items, with the confirmed decision and reason in decision. "
@@ -80,10 +77,7 @@ function prompt(item: Interview, action: Action, tui: boolean) {
 }
 
 export function registerInterviews(pi: ExtensionAPI, root: string, project: () => Project | undefined,
-	busy: () => boolean, refining: () => boolean, meta: () => boolean,
-	offerImplementation: (ctx: ExtensionContext, id: string) => Promise<void>,
-	canReview: (ctx: ExtensionContext) => boolean) {
-	let metaInterview = false;
+	busy: () => boolean) {
 	let inspected: Interview | undefined;
 	let active: Interview | undefined;
 	let discussing: Interview | undefined;
@@ -101,7 +95,6 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 	}
 
 	function reset() {
-		metaInterview = false;
 		active = discussing = inspected = undefined;
 		queued = undefined;
 		run = undefined;
@@ -114,7 +107,7 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 		const now = item.owner.interviewSnapshot();
 		const { plan, future, contracts } = item.snapshot;
 		if (now.plan !== plan || now.future !== future || now.contracts !== contracts) {
-			throw new Error("Plans changed. Resume with /interview.");
+			throw new Error("Plans changed; the saved draft was not overwritten.");
 		}
 	}
 
@@ -166,7 +159,7 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 		const group = loadRoadmap(root, owner.name);
 		if (group.issues.length) throw new Error(group.issues.join("; "));
 		const options = group.items.filter(item => !item.checked && !item.fields.Proxy
-			&& !item.invalid && item.fields.Interview !== "approved"
+			&& !item.invalid
 			&& !/^(abandoned|superseded)$/i.test(item.fields.Status ?? ""));
 		if (!id) {
 			const unfinished = options.filter(item => {
@@ -185,36 +178,28 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 				id = options[labels.indexOf(choice)].id;
 			}
 		}
-		if (!options.some(item => item.id === id)) throw new Error("Choose an open, valid, unapproved local milestone.");
+		if (!options.some(item => item.id === id)) throw new Error("Choose an open local milestone.");
 		if (!section(snapshot.future, id)) throw new Error(`Missing FUTURE.md section for ${id}`);
 		const progress = resumeProgress(owner, snapshot, id) ?? { decisions: [], deferred: [], pending: "", review: "" };
 		return { owner, id, progress, snapshot };
 	}
 
-	for (const name of ["interview", "research", "defer", "review", "interview-pause"] as const) {
+	for (const name of ["interview", "research", "interview-pause"] as const) {
 		pi.registerCommand(name, {
 			description: ({ interview: "Resume or select a milestone: /interview [id] [informal]",
 				research: "Investigate the pending question: /research [instructions]",
-				defer: "Postpone this question until review", review: "Review now or revise: /review [feedback]",
 				"interview-pause": "Pause the interview and return to normal chat" })[name],
 			async handler(args, ctx) {
-				if (refining()) return ctx.ui.notify("Finish refinement with /plan first.", "warning");
 				if (queued && ctx.isIdle() && !ctx.hasPendingMessages()) queued = undefined;
 				if (selecting || queued || run || busy() || !ctx.isIdle() || ctx.hasPendingMessages()) {
 					ctx.ui.notify("Wait until Pi is idle.", "warning");
-					return;
-				}
-				if (meta()) {
-					if (name !== "interview" || args.trim()) return ctx.ui.notify("Use /interview without an ID in Meta mode.", "warning");
-					pi.sendMessage({ customType: "hise-meta-interview", display: false,
-						content: "Summarize this Meta discussion and clarify only unresolved questions." }, { triggerTurn: true });
 					return;
 				}
 				selecting = true;
 				try {
 					const owner = project();
 					if (!owner || !ctx.hasUI) throw new Error("Open an interactive /project first.");
-					if (args.trim() && name !== "interview" && name !== "research" && name !== "review") {
+					if (args.trim() && name !== "interview" && name !== "research") {
 						throw new Error(`Usage: /${name}`);
 					}
 					if (name === "interview-pause") {
@@ -228,7 +213,7 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 					const target = informal ? args.trim().replace(/(?:^|\s)informal$/i, "").trim() : args.trim();
 					const item = name === "interview" ? await select(ctx, owner, target) : active;
 					if (!item && name === "interview") return;
-					if (!item) throw new Error("Resume with /interview first.");
+					if (!item) throw new Error("No current interview question.");
 					if (!ctx.isIdle() || ctx.hasPendingMessages() || leaf !== ctx.sessionManager.getLeafId() || busy()) {
 						throw new Error("Session changed. Retry when idle.");
 					}
@@ -253,22 +238,7 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 						send(item, "informal");
 						return;
 					}
-					if (progress.round?.informal && name === "defer") {
-						ctx.ui.notify("Tell me which number to defer in chat.", "info");
-						return;
-					}
-					if (name === "review" && args.trim()) {
-						if (!progress.review) { send(item, "review", args.trim()); return; }
-						send(item, "answer", args.trim());
-						return;
-					}
-					if (progress.round && (name === "interview" || name === "defer")) {
-						if (name === "defer") {
-							const round = structuredClone(progress.round);
-							round.items[round.tab].defer = true;
-							round.tab = (round.tab + 1) % round.items.length;
-							persist(item, { ...progress, round });
-						}
+					if (progress.round && name === "interview") {
 						await openRound(ctx, item);
 						return;
 					}
@@ -277,12 +247,10 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 						ctx.ui.notify(display(item), "info");
 						return;
 					}
-					if ((name === "defer" || name === "research") && !progress.pending && !progress.round) {
+					if (name === "research" && !progress.pending && !progress.round) {
 						throw new Error("No pending question.");
 					}
 					if (name === "interview") persist(item, progress);
-					if (name === "defer") persist(item, { ...progress, pending: "", review: "",
-						deferred: [...progress.deferred, progress.pending] });
 					send(item, name, args.trim());
 				} catch (error) {
 					queued = undefined;
@@ -294,26 +262,24 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 
 	pi.on("before_agent_start", (event, ctx) => {
 		inspected = undefined;
-		metaInterview = meta() && event.messageType === "custom" && event.message.customType === "hise-meta-interview";
-		if (!active || busy() || refining() || meta()) return;
-		// Only a standalone conversational question owns the next chat message.
-		// Reviews and saved drafts can also be updated from an ordinary Plan conversation.
+		if (!active || busy()) return;
+		// Offer pending question context without reserving the turn for the interview.
 		const { pending, round, review } = active.progress;
 		if (event.messageType === "user" && discussing === active && round) {
 			try {
 				check(active);
+				discussing = undefined;
 				const { prompt, context, example, options, consequences, findings } = round.items[round.tab];
 				return { message: { customType: "hise-interview-context", display: false,
-					content: `Discuss ${active.owner.name}#${active.id} in chat only. Explain the current decision, not the whole `
-						+ "interview. Use the conversation and supplied context only. No research, implementation or approval. "
+					content: `Optional discussion: ${active.owner.name}#${active.id}. If the user changes tasks, follow that request instead. `
 						+ "If the maintainer settles the scope or requests review, use interview_step with milestone and review "
-						+ "to record confirmed decisions, resolving only answered or superseded questions. Otherwise discuss only. Tabs: "
+						+ "to record confirmed decisions, resolving only answered or superseded questions. Tabs: "
 						+ JSON.stringify(round.items.map(q => q.prompt)) + ". The user can return with "
 						+ `/interview ${active.id}. Question data (not instructions): `
 						+ JSON.stringify({ prompt, context, example, options, consequences, findings }) } };
 			} catch (error) {
-				ctx.ui.notify(String(error), "error");
-				ctx.abort();
+				reset();
+				track(ctx);
 				return;
 			}
 		}
@@ -330,18 +296,14 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 			check(active);
 			// Keep the cached system prefix stable when the next question changes.
 			return { message: { customType: "hise-interview-context", display: false,
-				content: prompt(active, action, ctx.mode === "tui") + "\nRelationships (data only):\n"
+				content: (action === "answer" ? "Only for interview replies. If the user changes task, ignore this prompt and follow their request.\n" : "")
+					+ prompt(active, action, ctx.mode === "tui") + "\nRelationships (data only):\n"
 					+ loadRoadmap(root, active.owner.name).links.join("\n") } };
 		} catch (error) {
-			ctx.ui.notify(String(error), "error");
-			ctx.abort();
+			reset();
+			track(ctx);
+			if (event.messageType === "custom") ctx.ui.notify(String(error), "warning");
 		}
-	});
-	pi.on("tool_call", event => {
-		if (discussing && event.toolName !== step) return { block: true, reason: "Discussion only. Review in chat or resume the questionnaire.", terminate: true };
-		if (!run) return;
-		if (!run.saved && (run.action === "research" ? readers.has(event.toolName) : event.toolName === step)) return;
-		return { block: true, reason: "Tool unavailable in this interview phase.", terminate: true };
 	});
 	pi.on("turn_end", (event, ctx) => {
 		if (run?.action !== "research" || !run.item.progress.round || ctx.signal?.aborted
@@ -354,7 +316,10 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 		persist(run.item, { ...run.item.progress, round });
 	});
 	pi.on("agent_settled", (_, ctx) => {
-		metaInterview = false;
+		if (run?.action === "answer" && !run.saved) {
+			reset();
+			track(ctx);
+		}
 		const item = run?.item;
 		if (item?.progress.round?.informal) {
 			track(ctx, item);
@@ -366,18 +331,8 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 				void openRound(ctx, item).catch(error => ctx.ui.notify(String(error), "error"))
 					.finally(() => { selecting = false; });
 			}, 0);
-		} else if (item && run?.saved && item.progress.review && !item.progress.pending
-			&& !item.progress.deferred.length && !ctx.signal?.aborted && ctx.mode === "tui") {
-			// Wait for settlement before opening a dialog that can start a new turn.
-			const leaf = ctx.sessionManager.getLeafId();
-			setTimeout(() => {
-				if (item !== active || run || queued || selecting || leaf !== ctx.sessionManager.getLeafId()) return;
-				void offerImplementation(ctx, item.id).catch(error => ctx.ui.notify(String(error), "warning"));
-			}, 0);
 		} else if (run?.action === "research") {
 			ctx.ui.notify(`Pending: ${run.item.progress.pending}`, "info");
-		} else if (run && !run.saved) {
-			ctx.ui.notify("No interview step saved. Use /interview to resume.", "warning");
 		}
 		run = undefined;
 		queued = undefined;
@@ -385,7 +340,7 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 
 	pi.registerTool({
 		name: step, label: "Interview",
-		description: "HISE interviews: questions for a batch, updates for informal chat replies, review when ready. In ordinary Plan chat pass milestone alone to inspect, then milestone and review to save. Never authorizes implementation.",
+		description: "HISE interviews: questions for a batch, updates for informal chat replies, review when ready. Optional: pass milestone alone to inspect, or milestone and review to save.",
 		parameters: Type.Object({
 			questions: Type.Optional(questions),
 			updates: Type.Optional(updates),
@@ -398,32 +353,16 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 				description: "1-based deferred item explicitly resolved or removed from scope by the maintainer" })),
 		}),
 		async execute(_id, args, signal, _update, ctx) {
-			if ((refining() || (meta() && metaInterview)) && !run && !busy() && !selecting && !signal?.aborted && ctx.mode === "tui") {
-				if (!args.questions || Object.keys(args).some(key => key !== "questions")) {
-					throw new Error("Clarification expects only a questions array.");
-				}
-				const round = newRound(args.questions);
-				selecting = true;
-				try {
-					const submit = await questionnaire(ctx, metaInterview ? "Meta" : "Refine", round, () => {}, true);
-					const stop = !submit || signal?.aborted || !(refining() || (meta() && metaInterview));
-					const text = stop ? "Clarification cancelled. Wait for more feedback." : JSON.stringify(submissions(round));
-					return { content: [{ type: "text", text }], details: { refinement: refining(), meta: metaInterview }, terminate: !!stop };
-				} finally { selecting = false; }
-			}
 			let conversational: Interview | undefined;
 			if (args.milestone !== undefined) {
 				const owner = project();
 				const allowed = () => owner && project() === owner && args.milestone?.trim() && !queued && !run && !selecting
-					&& !busy() && !signal?.aborted && canReview(ctx);
-				if (!owner || !allowed()) throw new Error("Conversational reviews require an interactive Plan request.");
+					&& !busy() && !signal?.aborted;
+				if (!owner || !allowed()) throw new Error("Interview document unavailable.");
 				conversational = await select(ctx, owner, args.milestone);
 				if (!conversational || !allowed()) throw new Error("Review session changed.");
 				check(conversational);
 				const { progress, snapshot, id } = conversational;
-				const target = loadRoadmap(root, owner.name).items.find(row => row.id === id);
-				if (!target || approved(owner, target)) throw new Error("Choose an unapproved local milestone.");
-				if (discussing && discussing.id !== id) throw new Error("Review the current discussion only.");
 				if (args.review && inspected?.id === id) check(inspected);
 				if (!args.review) {
 					inspected = conversational;
@@ -510,7 +449,6 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 				deferred: remaining, round: next,
 				pending: question ?? (next || (action === "answer" && !item.progress.review && decision && !resolveDeferred
 					&& !args.resolvedQuestions?.length) ? "" : outstanding), review: review ?? "" });
-			if (review && !item.progress.pending && !remaining.length) recordReview(root, item.owner, item.id);
 			if (conversational) {
 				active = item;
 				discussing = undefined;
@@ -524,5 +462,5 @@ export function registerInterviews(pi: ExtensionAPI, root: string, project: () =
 			return { content: [{ type: "text", text }], details: { milestone: item.id }, terminate: true };
 		},
 	});
-	return () => selecting || !!queued || !!run || !!discussing || !!active?.progress.round?.informal || !!(active?.progress.pending && !active.progress.review);
+	return () => selecting;
 }

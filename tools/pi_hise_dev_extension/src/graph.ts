@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isProposal, proposalFile } from "./proposals";
 import { projectId, projectPath } from "./projects";
@@ -9,14 +9,29 @@ export type Relation = {
 };
 export const graphPath = (root: string) => join(projectPath(root, ""), "dependencies.json");
 export const emptyGraph = '{\n  "version": 1,\n  "relations": []\n}\n';
-export function initializeGraph(root: string) {
-	projectPath(root, "", true);
-	writeFileSync(graphPath(root), emptyGraph, { flag: "wx" });
+// The project root has already passed storage path validation. Never replace a
+// missing graph with an empty one when the directory contains project data.
+export function graphSetup(root: string, projectRoot: string) {
+	const dir = join(root, projectRoot);
+	if (!lstatSync(dir, { throwIfNoEntry: false })) return "new";
+	const stat = lstatSync(join(dir, "dependencies.json"), { throwIfNoEntry: false });
+	if (stat) {
+		if (!stat.isFile() || stat.nlink !== 1) throw new Error("Unsafe dependencies.json. No changes made.");
+		return "existing";
+	}
+	return readdirSync(dir).length ? "missing" : "new";
+}
+export function initializeGraph(root: string, projectRoot: string) {
+	const dir = projectPath(root, "", true);
+	if (dir !== join(root, projectRoot) || graphSetup(root, projectRoot) !== "new") {
+		throw new Error("Project storage changed. No graph created. Retry /project-setup.");
+	}
+	writeFileSync(join(dir, "dependencies.json"), emptyGraph, { flag: "wx" });
 }
 export function readGraph(root: string) {
 	const path = graphPath(root);
 	const stat = lstatSync(path, { throwIfNoEntry: false });
-	if (!stat?.isFile() || stat.nlink !== 1) throw new Error("Missing or unsafe dependencies.json. Restore it or run /graph-init for first setup.");
+	if (!stat?.isFile() || stat.nlink !== 1) throw new Error("Missing or unsafe dependencies.json. Restore it or run /project-setup for first setup.");
 	return readFileSync(path, "utf8");
 }
 export const milestoneId = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;

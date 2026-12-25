@@ -1,7 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
 import { documentStamp } from "./pickup";
-import { pendingRefinement } from "./sync";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkpointType, planCompression, createPressureGuard } from "./compression";
@@ -85,9 +84,6 @@ export function registerMaintenance(pi: ExtensionAPI, base: string, project: () 
 		}
 		const owner = project();
 		if (kind === "handoff" && !owner) throw new Error("Bind a named project with /project <name> first.");
-		if (kind === "handoff" && owner && pendingRefinement(ctx, owner.name)?.meta) {
-			throw new Error("Finish Meta mode with /plan before handoff.");
-		}
 		const plan = kind === "compress" ? planCompression(ctx) : undefined;
 		if (plan && (!plan.edits.length || !plan.through)) {
 			ctx.ui.notify(`Nothing eligible to compress.\n${plan.report}`, "info");

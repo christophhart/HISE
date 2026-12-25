@@ -6,16 +6,14 @@ Build a repository-local Pi-Bolt extension for named workstreams, maintainer-led
 planning and long coding sessions. Keep project knowledge in portable Markdown.
 Implementation location: `tools/pi_hise_dev_extension/`.
 
-Read [SPEC.md](SPEC.md) for standing rules and [FUTURE.md](FUTURE.md) for the
-current interview, deliverables and acceptance checks. The documents describe
-intent, not available commands. M0 feasibility findings accepted. The maintainer
-authorized the combined implementation sprint through M9. This does not mark
-any new work accepted or create local approval records.
+See [SPEC.md](SPEC.md) for current behavior, [FUTURE.md](FUTURE.md) for open
+checks and [HISTORY.md](HISTORY.md) for earlier designs and delivery evidence.
 
 ## Current priority
 
-Trial the integrated M4, M7, M8 and M9 workflow. See README checks 15-18.
-M10 remains outside this sprint.
+Verify M16 against the SNEX migration inventory. Check that direct requests
+work without workflow prompts and that sync and cleanup keep the documents
+current. M0-M15 are historical milestones, not a list of active features.
 
 ## Milestones
 
@@ -67,12 +65,9 @@ M10 remains outside this sprint.
   Status: accepted
   Interview: review
 
-Order is a proposed sequence, not a dependency graph. Add hard prerequisites only
-when agreed. A checked box means acceptance is complete, not merely implemented.
+- [ ] M16 - Optional project tracking and conversational cleanup
+  Status: implemented
+  Interview: review
 
-## Bootstrap
-
-Use `/interview` for batched questionnaires. Store answers under the relevant
-milestone in FUTURE.md or update SPEC.md for durable decisions. Research only
-on explicit request. A direct maintainer implementation instruction can authorize
-a batch of reviewed milestones. Approval never implies acceptance.
+Milestone order and dependencies guide planning, not tool access. A checked
+box records maintainer acceptance, not merely implementation.
