@@ -641,3 +641,5 @@ are unavailable outside Plan mode without blocking general graph inspection in M
 - archive: Implemented staging of all attributable confirmed sync changes and removed the mixed-scope warning. Loading and diff checks passed. Previously unstaged changes remain untouched.
 
 - archive: Replaced the cleanup menu with automatic structural checks and a read-only conversational audit. Report material inconsistencies before bookkeeping and useful links. Apply agreed structural repairs together with apply_cleanup after checking that the scan is current. The first conversational audit identified stale workflow requirements and outdated project priorities. The maintainer agreed to reconcile the documents while leaving M16 open and Git staging untouched.
+
+- archive: Applied agreed cleanup corrections to PLAN.md, SPEC.md, FUTURE.md and HISTORY.md. Diff checks passed. The North Star, dependency graph and Git staging were unchanged.

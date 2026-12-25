@@ -1,5 +1,32 @@
 # SNEX-callable HiseScript API inventory
 
+This project tries to publish all DSP-related API methods from HiseScript to SNEX. The goal is to extend the way you can interact with HISE from within SNEX without redesigning a new API or violating the boundaries to JIT compilation / C++ compilation.
+
+## Example
+
+```javascript
+function onTimer()
+{
+  // call a custom method in SNEX
+  snexObj.onTimerCallback(Message.getTimestamp());
+}
+
+// SNEX
+void onTimerCallback(int timestamp)
+{
+  // play a note
+  Synth.playNote(64, 127);
+
+  // stop the arpeggiator if no key is present
+  if(Synth.getNumPressedKeys() == 0)
+    Synth.stopTimer();
+}
+```
+
+This example shows how a arpeggiator could be implemented in SNEX with the bulk of the logic being implemented in SNEX and just calling back to HiseScript API for interacting / controlling the HISE event dispatch.
+
+The rest of the document is the result of a preliminary inventory of all API classes and their usefulness in SNEX. The actual work would be to expose them to SNEX optionally with a good metadata scheme for nice autocompletion.
+
 This is a candidate inventory, not an instruction to annotate every listed
 method. Review both the API wrapper and its implementation before adding
 `ADD_CALLABLE_SIGNATURE(name, "return(arg,...)")`. Existing SNEX signatures

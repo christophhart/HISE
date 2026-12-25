@@ -22,6 +22,10 @@ See [PLAN.md](PLAN.md) for status and [SPEC.md](SPEC.md) for current requirement
 
 Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-project-tracking-and-conversational-cleanup).
 
+- Sync progress: Cleanup found authorization.ts still staged in its previous form while tracking.ts and cleanup.ts were untracked. The staged snapshot did not match the working extension.
+
+- Sync progress: archive - [History](HISTORY.md#m16---optional-project-tracking-and-conversational-cleanup)
+
 ## Follow-ups - Unapproved
 
 - M14: The snex-migration project was initialized from a curated informal Markdown package. Review found all stated decisions preserved across eight descriptive milestones. Additional local prerequisites remain suggestions, not agreed changes.
