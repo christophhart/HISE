@@ -1215,30 +1215,20 @@ BlockParser::ExprPtr BlockParser::parseCall(ExprPtr p)
 	{
 		if (auto tc = dynamic_cast<TemplatedComplexType*>(ct))
 		{
-			auto ctp = compiler->namespaceHandler.getCurrentTemplateParameters();
-
-			auto tp = tc->getTemplateInstanceParameters();
-
-			for (auto& a : tp)
-			{
-				auto idToUse = a.type.getTemplateId();
-
-				for (auto t : ctp)
-				{
-					if (t.argumentId == idToUse)
-					{
-						a = t;
-					}
-				}
-			}
-
-			TemplateParameter::ListOps::isParameter(tp);
-
+			// Resolve the dependent receiver against the enclosing specialization, not its own
+			// unresolved arguments. The template resolver handles both type and integer arguments.
+			auto parameters = compiler->namespaceHandler.getCurrentTemplateParameters();
 			auto r = Result::ok();
-
-			ct = compiler->namespaceHandler.registerComplexTypeOrReturnExisting(tc->createTemplatedInstance(tp, r)).get();
-
+			if (currentScope != nullptr)
+			{
+				if (auto fs = currentScope->getParentScopeOfType<FunctionScope>())
+					if (auto owner = dynamic_cast<StructType*>(fs->getClassType().get()))
+						for (const auto& parameter : owner->getTemplateInstanceParameters())
+							parameters.addIfNotAlreadyThere(parameter);
+			}
+			auto concrete = tc->createTemplatedInstance(parameters, r);
 			location.test(r);
+			ct = compiler->namespaceHandler.registerComplexTypeOrReturnExisting(concrete).get();
 		}
 
 		FunctionClass::Ptr vfc = ct->getFunctionClass();

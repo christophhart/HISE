@@ -614,6 +614,10 @@ Result AudioCallbackSimulator::addExternalData(const NamedValueSet& properties, 
 		if (entries[idx] != nullptr)
 			return Result::fail(prefix + "Duplicate slot " + String(idx));
 
+		// The headless CLI starts without a message manager. Display buffer properties require
+		// one at construction; the CLI entry point already drains and releases it on shutdown.
+		if (dt == ExternalData::DataType::DisplayBuffer)
+			MessageManager::getInstance();
 		ComplexDataUIBase::Ptr ptr = ExternalData::create(dt);
 		if (ptr == nullptr)
 			return Result::fail(prefix + "Unsupported data type");

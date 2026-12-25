@@ -953,8 +953,6 @@ int CommandLineRunner::performRun()
 
 int CommandLineRunner::performProcess()
 {
-	polyHandler.setEnabled(hasOption(Options::Polyphonic));
-
 	auto compiler = createCompiler();
 
 	if (compiler == nullptr)
@@ -1540,6 +1538,8 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 	cd.optimizations = getOptimizations();
 	cd.preprocessors = preprocessors;
 	cd.rootDirectory = getFile("");
+	// Compile and process must select the same voice specialization before wrapping.
+	polyHandler.setEnabled(hasOption(Options::Polyphonic));
 	cd.polyHandler = &polyHandler;
 
 	cd.context = SnexCallableObjectBase::CreateData::Context::RawFunctions;

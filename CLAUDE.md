@@ -12,7 +12,7 @@ HISE (Hart Instruments Sampling Engine) is a cross-platform C++17 audio framewor
 
 HISE uses **Projucer** (JUCE's project tool) to generate IDE projects from `.jucer` files. There is no CMake build at the project level.
 
-**IMPORTANT: Never build HISE yourself. Do not use Git unless explicitly instructed to do so. Two scoped test exceptions are permitted: (1) when working on `tools/snex_playground`, use the script described in `tools/snex_playground/README.md` to compile and run its test suite; (2) when working on `tools/snex_compiler/examples`, invoke the debug build of `snex_compiler` on PATH to compile, process, and test SNEX examples as described in `tools/snex_compiler/examples/Readme.md`.**
+**IMPORTANT: Never build HISE yourself. Read-only Git inspection is allowed in any session. Only the HISE project extension may automatically stage attributable local changes at implementation, refinement and related document checkpoints. All other Git writes require explicit maintainer instructions. Never commit or push without separate explicit approval for that action. Existing mode and shell restrictions still apply. Two scoped test exceptions are permitted: (1) when working on `tools/snex_playground`, use the script described in `tools/snex_playground/README.md` to compile and run its test suite; (2) when working on `tools/snex_compiler/examples`, invoke the debug build of `snex_compiler` on PATH to compile, process, and test SNEX examples as described in `tools/snex_compiler/examples/Readme.md`.**
 
 When working on tools/snex_compiler, the agent may build the Debug configuration of snex_compiler (which then lands in PATH) and run focused CLI regression tests using the documented build script. Release builds remain maintainer-only.
 

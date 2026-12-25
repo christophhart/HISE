@@ -184,7 +184,8 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 		snexExclusive = authoring.isSnexExclusive();
 		if (auto r = prepared.specialize(cd.preprocessors, specialized, libraryList); r.failed())
 			return { UriError::fromResult(r, this), MemoryBlock() };
-		if (!transformers.isEmpty() || s.code.contains("#parameters") || s.code.contains("#graph"))
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		if (s.code.contains("#parameters") || s.code.contains("#graph"))
 		{
 			Preprocessor scan(s.code);
 			scan.setCurrentFileName(cd.getUri());
@@ -193,13 +194,15 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 			String processed;
 			auto report = Diagnostics::prepare(s, scan, processed, true);
 			if (!report->rootScope) return { report->errors.getFirst(), MemoryBlock() };
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 			for (const auto& issue : report->blockIssues)
 				if (issue.errorType == UriError::Error) return { issue, MemoryBlock() };
 			enums = report->parameterEnums;
+		}
 #endif
+		if (!transformers.isEmpty())
+		{
 			Compiler transformer(gs);
-			transformer.declarations = report->rootScope;
+			transformer.getNamespaceHandler().parameterEnums = enums;
 			transformer.sourceLibraries = libraryList;
 			// Scriptnode transformers append wrappers. Preserve deferred RUNTIME_ branches in the payload.
 			const auto original = specialized;

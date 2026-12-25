@@ -3331,6 +3331,50 @@ void SnexComplexTests::testMirBlockReturn()
 
 void SnexComplexTests::testGeneratedChannelWrappers()
 {
+	/** Setup: A wrapped network inherits its entire processing interface from a native chain.
+	 *  Scenario: Compile one shared instance and process a frame on each backend.
+	 *  Expected: Inherited callbacks are bound, while unrelated methods are not exported.
+	 */
+	if (shouldRunTest("Channel wrappers: inherited native chain"))
+	{
+		GlobalScope scope;
+		scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("Network", 1, 2));
+		scope.registerCodeTransformer(ScriptnodeCallbacks::createParameterTransformer("Network", 1, 1));
+		Compiler compiler(scope);
+		auto objects = compiler.compileJitAndInterpreter(R"(
+#include <math>
+#include <parameter>
+#include <container>
+	template <int NV> struct Network: public container::chain<parameter::plain<math::add<NV>, 0>, math::add<NV>>
+	{
+		Network() { getParameter<0>().connect<0>(get<0>()); }
+	};
+	struct Unrelated { int handleModulation(double& value) { return 0; } };
+)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		using FC = SnexCallableObjectBase::FunctionCollection;
+		using Prototypes = scriptnode::SnexCallableObjectNode::prototypes;
+		for (auto obj : { &objects.first, &objects.second })
+		{
+			if (!*obj) continue;
+			FC callbacks;
+			auto result = obj->initialiseScriptnodeFunctions(callbacks);
+			expect(result.wasOk(), result.getErrorMessage());
+			auto frame = callbacks.functions[(int)FC::CallbackSlot::processFrame2];
+			expect(frame.second != nullptr);
+			if (frame.second == nullptr) continue;
+			const float amount = obj == &objects.first ? 3.0f : 5.0f;
+			(*obj)["setParameter0"].callVoid((double)amount);
+			span<float, 2> data = { 1.0f, 2.0f };
+			if (frame.first != nullptr)
+				((Prototypes::processFrame2_obj)frame.second)(frame.first, &data);
+			else
+				((Prototypes::processFrame2)frame.second)(&data);
+			expectEquals(data[0], 1.0f + amount);
+			expectEquals(data[1], 2.0f + amount);
+		}
+	}
+
 	for (bool useTemplates : { false, true })
 	{
 		using CM = scriptnode::StaticNodeProperties::ChannelMask;

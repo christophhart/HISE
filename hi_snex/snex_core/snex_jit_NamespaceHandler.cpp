@@ -592,7 +592,10 @@ Result NamespaceHandler::copySymbolsFromExistingNamespace(const NamespacedIdenti
 	{
 		for (auto a : e->aliases)
 		{
-			currentNamespace->addSymbol(currentId.getChildId(a.id.getIdentifier()), a.type, a.symbolType, a.visibility, a.debugInfo);
+			auto id = currentId.getChildId(a.id.getIdentifier());
+			currentNamespace->addSymbol(id, a.type, a.symbolType, a.visibility, a.debugInfo);
+			if (isConstantSymbol(a.symbolType) && !a.constantValue.isVoid())
+				addConstant(id, a.constantValue);
 		}
 	}
 	else

@@ -134,6 +134,13 @@ struct ScriptnodeCallbacks
 	static Array<FunctionData> getAllPrototypes(Compiler* c, int numChannels);
 
 	static jit::FunctionData getPrototype(Compiler* c, ID id, int numChannels);
+
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
+private:
+	enum class WrapMode { Callbacks, Properties, Both };
+	static CodeTransformer::Ptr createWrapper(const String& instanceTypeId, int numVoices, int numChannels,
+	                                          const Array<ID>& allowedCallbacks, WrapMode mode);
+#endif
 };
 
 

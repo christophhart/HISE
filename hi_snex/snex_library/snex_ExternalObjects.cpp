@@ -605,90 +605,83 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createParameterTransformer(const Strin
 CodeTransformer::Ptr ScriptnodeCallbacks::createCodeTransformer(const String& instanceTypeId, int numVoices, int numChannels,
 	const Array<ID>& allowedCallbacks)
 {
+	return createWrapper(instanceTypeId, numVoices, numChannels, allowedCallbacks, WrapMode::Callbacks);
+}
+
+CodeTransformer::Ptr ScriptnodeCallbacks::createWrapper(const String& instanceTypeId, int numVoices, int numChannels,
+                                                      const Array<ID>& allowedCallbacks, WrapMode mode)
+{
 	struct CallbackTransformer : public FreeFunctionAnnotator
 	{
 		CallbackTransformer(const String& instanceTypeId, int numVoices_, int numChannels_,
-			const Array<ID>& allowedCallbacks_):
+			const Array<ID>& allowedCallbacks_, WrapMode mode_):
+		  mode(mode_),
 		  numChannels(numChannels_),
 		  allowedCallbacks(allowedCallbacks_),
-		  instanceId(instanceTypeId)
+		  classId(NamespacedIdentifier::fromString(instanceTypeId)),
+		  numVoices(numVoices_)
 		{
 			instanceTypeString = instanceTypeId + "<" + String(numVoices_) + ">";
 		}
 
-		static LibraryNodeBase::ChannelConfig getChannelConfig(UriLocationTree::Ptr pf)
+		static Array<FunctionData> methods(StructType& receiver, const Identifier& name)
 		{
-			if (auto firstParameter = pf->getChild(0))
+			auto id = receiver.id.getChildId(name);
+			FunctionClass::Ptr functions = receiver.getFunctionClass();
+			Array<FunctionData> matches;
+			functions->addMatchingFunctions(matches, id);
+			if (matches.isEmpty())
 			{
-				if (firstParameter->category == Identifier("template-parameter"))
-				{
-					auto isInt = (bool)firstParameter->data->getProperty("isIntegerParameter");
-
-					if (isInt)
-						return LibraryNodeBase::ChannelConfig::StereoMono;
-					else
-						return LibraryNodeBase::ChannelConfig::All;
-				}
-
-				auto ptr = dynamic_cast<ComplexType*>(firstParameter->data->getProperty("typeInfo").getObject());
-
-				if (auto sp = dynamic_cast<SpanType*>(ptr))
-				{
-					auto numElements = sp->getNumElements();
-
-					if (numElements == 1)
-						return LibraryNodeBase::ChannelConfig::Mono;
-					if (numElements == 2)
-						return LibraryNodeBase::ChannelConfig::Stereo;
-					
-					return LibraryNodeBase::ChannelConfig::Dynamic;
-				}
-
-				if (auto dyn = dynamic_cast<DynType*>(ptr))
-					return LibraryNodeBase::ChannelConfig::Dynamic;
-				
-				if (auto st = dynamic_cast<StructType*>(ptr))
-				{
-					if (st->id.id == Identifier("ProcessDataDyn"))
-						return LibraryNodeBase::ChannelConfig::Dynamic;
-
-					if (st->id.id == Identifier("ProcessData"))
-					{
-						auto nc = st->getTemplateInstanceParameters()[0].constant;
-
-						if (nc == 1)
-							return LibraryNodeBase::ChannelConfig::Mono;
-						if (nc == 2)
-							return LibraryNodeBase::ChannelConfig::Stereo;
-
-						return LibraryNodeBase::ChannelConfig::Dynamic;
-					}
-				}
+				int offset = 0;
+				ComplexType::Ptr base;
+				receiver.findMatchesFromBaseClasses(matches, id, offset, base);
 			}
-
-			return LibraryNodeBase::ChannelConfig::Dynamic;
+			return matches;
 		}
 
-		void processCode(Compiler& c, String& code)
+		static bool supports(StructType& receiver, const FunctionData& prototype, int channels)
 		{
-			int processChannelConfig = 0;
-			int frameChannelConfig = 0;
-			
-			if (auto tree = c.declarations)
+			for (const auto& method : methods(receiver, prototype.id.getIdentifier()))
 			{
-				if (auto classTree = tree->getSubTreeWithId(instanceId, true))
+				if (method.templateParameters.isEmpty())
 				{
-					for (auto c : *classTree)
-					{
-						if (c->id == Identifier("process"))
-							processChannelConfig |= (int)getChannelConfig(c);
-
-						if (c->id == Identifier("processFrame"))
-							frameChannelConfig |= (int)getChannelConfig(c);
-					}
+					if (method.matchesArgumentTypes(prototype)) return true;
+					continue;
 				}
-			}
+				if (channels == 0 || method.templateParameters.size() != 1 || method.args.size() != 1 ||
+				    method.returnType != prototype.returnType) continue;
 
+				auto argument = method.args[0].typeInfo;
+				if (argument.isTemplateType()) return true;
+				if (channels < 0) continue;
+				auto count = TemplateParameter(channels).withId(method.templateParameters[0].argumentId);
+				TemplateParameter::List arguments { count };
+				Operations::TemplateParameterResolver resolver(arguments);
+				if (resolver.processType(argument).wasOk() && argument == prototype.args[0].typeInfo)
+					return true;
+			}
+			return false;
+		}
+
+		void processCode(Compiler& c, String& code) override
+		{
+			// Resolve the actual voice specialization without compiling bodies or running constructors.
+			Compiler inspection(c.getGlobalScope());
+			inspection.getNamespaceHandler().parameterEnums = c.getNamespaceHandler().parameterEnums;
+			auto imports = SnexObjectDatabase::resolveLibraries(inspection, numChannels, c.sourceLibraries);
+			SnexObjectDatabase::registerObjects(inspection, numChannels, imports);
+			auto r = inspection.parsePreparedDeclarations(code);
+			if (r.failed()) throw UriError::fail(r.getErrorMessage());
+			auto type = inspection.getComplexType(classId, { TemplateParameter(numVoices) });
+			auto receiver = dynamic_cast<StructType*>(type.get());
+			if (receiver == nullptr) throw UriError::fail("Cannot resolve wrapped node " + instanceTypeString);
+
+			if (mode != WrapMode::Properties) appendCallbacks(c, inspection, *receiver, code);
+			if (mode != WrapMode::Callbacks) appendProperties(inspection, *receiver, code);
+		}
+
+		void appendCallbacks(Compiler& c, Compiler& inspection, StructType& receiver, String& code)
+		{
 			auto libraries = SnexObjectDatabase::resolveLibraries(c, numChannels, c.sourceLibraries);
 			SnexObjectDatabase::registerObjects(c, numChannels, libraries);
 
@@ -701,66 +694,21 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createCodeTransformer(const String& in
 				if (!allowedCallbacks.isEmpty() && !allowedCallbacks.contains(id))
 					continue;
 
-				auto fData = getPrototype(&c, id, numChannels);
-				auto sigStart = fData.getSignature().upToFirstOccurrenceOf("(", true, true);
-
-				if (!code.contains(sigStart))
-					continue;
-
+				if (id == OptionalOffset) continue;
 				if (id == ProcessFrameFunction || id == ProcessFunction)
 				{
-					auto mask = id == ProcessFrameFunction ? frameChannelConfig : processChannelConfig;
-
-					if (mask & (int)LibraryNodeBase::ChannelConfig::Mono)
-					{
-						TemplateExpandData td;
-						td.function = getPrototype(&c, id, 1);
-						td.includeTemplateParameter = false;
-						td.templateConstants = { 1 };
-						templatedFunctions.add(td);
-					}
-
-					if (mask & (int)LibraryNodeBase::ChannelConfig::Stereo)
-					{
-						TemplateExpandData td;
-						td.function = getPrototype(&c, id, 2);
-						td.includeTemplateParameter = false;
-						td.templateConstants = { 2 };
-						templatedFunctions.add(td);
-					}
-
-					if (mask & (int)LibraryNodeBase::ChannelConfig::Dynamic)
-					{
-						fData = getPrototype(&c, id, -1);
-						freeFunctions.add(fData);
-					}
+					for (int channels : { 1, 2, -1 })
+						if (supports(receiver, getPrototype(&inspection, id, channels), channels))
+							freeFunctions.add(getPrototype(&c, id, channels));
 				}
-				else
-				{
-					freeFunctions.add(fData);
-				}
+				else if (supports(receiver, getPrototype(&inspection, id, numChannels), 0))
+					freeFunctions.add(getPrototype(&c, id, numChannels));
 			}
 
 			FreeFunctionAnnotator::processCode(c, code);
 		}
 
-		String instanceId;
-		const int numChannels;
-		const Array<ID> allowedCallbacks;
-	};
-
-	return new CallbackTransformer(instanceTypeId, numVoices, numChannels, allowedCallbacks);
-}
-
-CodeTransformer::Ptr ScriptnodeCallbacks::createStaticPropertyTransformer(const SnexCallableObjectBase::CreateData& cd)
-{
-	struct StaticNodePropertyTransformer : public CodeTransformer
-	{
-		StaticNodePropertyTransformer(const SnexCallableObjectBase::CreateData& cd_):
-		  cd(cd_)
-		{}
-
-		void processCode(Compiler& c, String& code) override
+		void appendProperties(Compiler& inspection, StructType& receiver, String& code) const
 		{
 			using namespace cppgen;
 
@@ -768,45 +716,11 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createStaticPropertyTransformer(const 
 
 			builder.addComment("Static node properties", Base::CommentType::FillTo80Light);
 
-			std::vector<Identifier> constexprClassMethods;
-			std::map<Identifier, int> internalProperties;
-
-			if (auto tree = c.declarations)
-			{
-				if (auto classTree = tree->getSubTreeWithId(cd.getInstanceId(), true))
-				{
-					for (auto c : *classTree)
-					{
-						auto isConstExpr = [](UriLocationTree& t)
-						{
-							return t.data->getProperty("isConst") &&
-							 	   t.data->getProperty("isStatic") &&
-								   (t.data->getProperty("typeInfo").toString() == "int");
-						};
-
-						if (c->category == Identifier("function") && isConstExpr(*c))
-						{
-							constexprClassMethods.push_back(c->id);
-						}
-
-						if (c->category == Identifier("variable") && isConstExpr(*c))
-						{
-							internalProperties[c->id] = (int)c->data->getProperty("Value");
-						}
-					}
-				}
-			}
-
-			auto numVoices = cd.isPolyphonic() ? NUM_POLYPHONIC_VOICES : 1;
-
-			String classId;
-			classId << cd.getInstanceId() + "<" + String(numVoices) << ">";
-
 			{
 				builder << "static constexpr bool isPolyphonic()";
 				cppgen::StatementBlock sb(builder);
 				String body;
-				body << "return " << (cd.isPolyphonic() ? "true" : "false") << ";";
+				body << "return " << (numVoices > 1 ? "true" : "false") << ";";
 				builder << body;
 			}
 
@@ -828,24 +742,29 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createStaticPropertyTransformer(const 
 				builder << body;
 			};
 
-			for (const auto& id : constexprClassMethods)
+			for (auto name : { "isModNode", "hasTail", "isSuspendedOnSilence", "getFixChannelAmount",
+			                   "isProcessingHiseEvent", "isNormalisedModulation" })
 			{
-				if(id == Identifier("isModNode")) emitConstExprFunction(id);
-				if(id == Identifier("hasTail")) emitConstExprFunction(id);
-				if(id == Identifier("isSuspendedOnSilence")) emitConstExprFunction(id);
-				if(id == Identifier("getFixChannelAmount")) emitConstExprFunction(id);
-				if(id == Identifier("isProcessingHiseEvent")) emitConstExprFunction(id);
-				if(id == Identifier("isNormalisedModulation")) emitConstExprFunction(id);
+				for (const auto& m : methods(receiver, name))
+				{
+					if (m.args.isEmpty() && m.returnType.isStatic() && m.returnType.isConst() &&
+					    m.returnType.getType() == Types::ID::Integer)
+					{
+						emitConstExprFunction(name);
+						break;
+					}
+				}
 			}
 
 			ExternalData::forEachType([&](ExternalData::DataType dt)
 			{
 				auto id = ExternalData::getNumIdentifier(dt);
 
-				if (internalProperties.find(id) != internalProperties.end())
+				auto value = inspection.getNamespaceHandler().getConstantValue(classId.getChildId(id));
+				if (value.getType() == Types::ID::Integer)
 				{
 					String def;
-					def << "static constexpr int " << id << " = " << classId << "::" << id << ";";
+					def << "static constexpr int " << id << " = " << instanceTypeString << "::" << id << ";";
 					builder << def;
 				}
 			});
@@ -853,10 +772,20 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createStaticPropertyTransformer(const 
 			code << builder.toString();
 		}
 
-		const SnexCallableObjectBase::CreateData cd;
+		const WrapMode mode;
+		const int numChannels;
+		const Array<ID> allowedCallbacks;
+		const NamespacedIdentifier classId;
+		const int numVoices;
 	};
 
-	return new StaticNodePropertyTransformer(cd);
+	return new CallbackTransformer(instanceTypeId, numVoices, numChannels, allowedCallbacks, mode);
+}
+
+CodeTransformer::Ptr ScriptnodeCallbacks::createStaticPropertyTransformer(const SnexCallableObjectBase::CreateData& cd)
+{
+	return createWrapper(cd.getInstanceId(), cd.isPolyphonic() ? NUM_POLYPHONIC_VOICES : 1,
+	                     cd.numChannels, {}, WrapMode::Properties);
 }
 
 CodeTransformer::List ScriptnodeCallbacks::createCodeTransformers(const SnexCallableObjectBase::CreateData& cd)
@@ -870,12 +799,10 @@ CodeTransformer::List ScriptnodeCallbacks::createCodeTransformers(const SnexCall
 
 		auto numVoices = cd.isPolyphonic() ? NUM_POLYPHONIC_VOICES : 1;
 
-		transformers.add(ScriptnodeCallbacks::createCodeTransformer(instanceId, numVoices, numChannels));
+		transformers.add(createWrapper(instanceId, numVoices, numChannels, {}, WrapMode::Both));
 
 		if (!cd.parameters.empty())
 			transformers.add(ScriptnodeCallbacks::createParameterTransformer(instanceId, numVoices, cd.parameters.size()));
-
-		transformers.add(createStaticPropertyTransformer(cd));
 
 	}
 

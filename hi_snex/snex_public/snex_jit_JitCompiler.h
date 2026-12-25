@@ -125,8 +125,9 @@ public:
 
 #if HISE_INCLUDE_SNEX_PREPROCESSOR
 	NamespaceHandler& parseWithoutCompilation(const juce::String& code);
+	/** Inspect already preprocessed declarations without recursively invoking code transformers. */
+	Result parsePreparedDeclarations(const String& code);
 	void prepareSource(const String& source, String& processed, int channels = 2, bool diagnosticsOnly = false);
-	hise::UriLocationTree::Ptr declarations;
 	StringArray sourceLibraries;
 
 	/** Validate declarations and function bodies in a disposable compiler, without generating code. */

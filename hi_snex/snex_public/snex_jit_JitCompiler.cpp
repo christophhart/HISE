@@ -446,23 +446,19 @@ void Compiler::prepareSource(const String& source, String& processed, int channe
 	pp.addDefinitionsFromScope(memory.getPreprocessorDefinitions());
 	processed = pp.process();
 	snexExclusive = rawContext && pp.isSnexExclusive();
-	declarations = nullptr;
 	sourceLibraries.clear();
 	for (const auto& lib : pp.getIncludedLibraries()) sourceLibraries.addIfNotAlreadyThere(lib.second.toString());
-	bool inspect = memory.hasCodeTransformers();
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	inspect |= !pp.blocksFound.empty();
-#endif
 	getNamespaceHandler().parameterEnums.clear();
-	if (inspect)
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (!pp.blocksFound.empty())
 	{
 		auto report = Diagnostics::inspect({ source, memory.getLocation(), channels }, processed, pp, !diagnosticsOnly);
-		declarations = report->rootScope;
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 		for (const auto& e : report->blockIssues) if (e.errorType == UriError::Error) throw e;
 		getNamespaceHandler().parameterEnums = report->parameterEnums;
-#endif
 	}
+#else
+	ignoreUnused(channels, diagnosticsOnly);
+#endif
 	sp.flush();
 	UriErrorLogger::SimpleProfiler transform("code transformation");
 	memory.transformPreparedCode(*this, processed);
@@ -480,9 +476,15 @@ snex::jit::NamespaceHandler& Compiler::parseWithoutCompilation(const juce::Strin
 		return compiler->namespaceHandler;
 	}
 
-	compiler->compileAndGetScope(preprocessedCode, ClassCompiler::Mode::Declarations);
-
+	parsePreparedDeclarations(preprocessedCode);
 	return compiler->namespaceHandler;
+}
+
+Result Compiler::parsePreparedDeclarations(const String& code)
+{
+	preprocessedCode = code;
+	compiler->compileAndGetScope(preprocessedCode, ClassCompiler::Mode::Declarations);
+	return compiler->getLastResult();
 }
 
 hise::UriError Compiler::validateSyntax(const String& code, const hise::UriLocation& base, int numChannels,
