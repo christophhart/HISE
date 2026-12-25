@@ -10,6 +10,8 @@
 
 D0.1 established narrower compiler and wrapper behavior, not a matched gain/tanh/gain deployment result.
 
+- archive: Created tools/snex_compiler/graph_tests/DriveVolume.snex and handwritten/DriveVolume.snex using native core::gain, math::tanh and core::gain with constructor-bound controls. Drive ranges from -24 to +24 dB (default +6), Volume from -24 to 0 dB (default -6), with 10 ms smoothing. Reference XML structure and connections were verified.
+
 ## D0.1 - Establish inherited chains, constructor bindings and resolved callback discovery
 
 - Earlier Windows x64 Debug CLI O3 probes ran serial/nested chains, `get<I>()`, named setters, mixed native/SNEX children and basic `wrap::fix` and `wrap::frame` with a temporary `parameter::empty` stub. Ordinary derived lookup worked; template lookup failed even with a plain base, and `NV` failed in bases but worked in members. D0.1 superseded those failures, missing registration and text-based discovery.
@@ -26,3 +28,8 @@ The existing JIT `wrap::node` alias is not the desired implementation. `hi_dsp_l
 ## D.library-parity - Independently verify and extend DSP library parity
 
 The old split probe used the same serial inliner as chain and returned 0.125 instead of the expected parallel 0.25. This discrepancy is independent of inheritance progress.
+
+
+## M2 - D: Verify effective wrapped callbacks and properties
+
+- archive: Fixed parameter validation in snex_jit_SourceAnalysis.cpp to discover inherited setters through declaration-only specialization. Added regression/inherited_parameter_callback.h; reproduced the missing setter on the interpreter before the fix and passed on interpreter and MIR afterward. Invalid setter signatures remain rejected. Updated compiler README and runtime documentation.

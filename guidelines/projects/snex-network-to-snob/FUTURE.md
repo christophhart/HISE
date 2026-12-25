@@ -28,6 +28,10 @@
 - Compare public interface, mono/stereo samples, defaults, independent controls, automation across block boundaries, events, callback order, state and reset. Require exact results where appropriate and document other tolerances.
 - Establish the handwritten source-free O3 proof independently of generation.
 
+- Sync progress: archive - [History](HISTORY.md#d0---prove-handwritten-network-execution-and-standalone-deployment)
+
+- Sync progress: Handwritten DriveVolume O3 compilation passed in both voice modes and exported Drive and Volume correctly. 21 playground graph tests and 5 focused CLI tests passed. Reference audio comparison, automation, reset and fresh-process source-free SNOB reload remain unverified.
+
 ## D0.1 - Establish inherited chains, constructor bindings and resolved callback discovery
 
 - Distinguish the existing narrow checkpoint from outstanding verification: the wrapped CLI test validates only the final poly artifact after source deletion, compares callbacks and properties rather than audio, and does not establish the D0 deployment proof. Broader coverage remains in Phases 1-3.
@@ -52,6 +56,8 @@
 
 - Test overrides, omissions, wrapped and raw inputs, `--wrap-node`, `--poly`, ABI and reload.
 - Verify `process` / `processFrame` pairs, absence of phantom or duplicate callbacks, specialization interface invariance and realtime checks.
+
+- Sync progress: archive - [History](HISTORY.md#m2---d-verify-effective-wrapped-callbacks-and-properties)
 
 ## M3 - D: Verify persistent parameter bindings and stereo automation
 

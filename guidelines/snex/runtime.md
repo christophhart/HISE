@@ -73,6 +73,10 @@ already appended wrapper, comment or unrelated class. Rebuild compiler-local `Fu
 `ScriptnodeCallbacks::createCodeTransformer` selects compatible signatures. For generated `processN` and
 `processFrameN` wrappers, let `instance.process(data)` deduce overload or template arguments. In contrast,
 `instance.setParameter<P>(value)` needs an explicit index because the argument cannot identify P.
+For a wrapped `#parameters` node with no local setter, source analysis checks public base methods on a
+declaration-only `NodeName<1>` specialization after collecting parameter enums. A local `setParameter`
+hides inherited setters. The wrapper compiles the indexed calls for the requested voice count; declaration
+inspection alone does not prove that the indices or constructor bindings work.
 
 Select compatible wrappers outside the render loop. Reject out-of-capacity counts rather than calling a
 wrong signature. `testSessionChannelSwitch` expects mono JIT then stereo interpreter then stereo JIT to

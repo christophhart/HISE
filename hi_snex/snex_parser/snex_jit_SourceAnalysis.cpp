@@ -38,6 +38,30 @@ static bool setter(Tree& fn, bool wrapped)
 	return arguments == 1;
 }
 
+static bool hasInheritedSetter(Compiler& compiler, const String& id)
+{
+	auto type = compiler.getComplexType(NamespacedIdentifier::fromString(id), { TemplateParameter(1) });
+	auto receiver = dynamic_cast<StructType*>(type.get());
+	if (receiver == nullptr)
+		return false;
+
+	Array<FunctionData> methods;
+	ComplexType::Ptr base;
+	int offset = 0;
+	receiver->findMatchesFromBaseClasses(methods, receiver->id.getChildId("setParameter"), offset, base);
+
+	for (const auto& method : methods)
+	{
+		if (method.templateParameters.size() == 1 &&
+		    method.templateParameters[0].t == TemplateParameter::IntegerTemplateArgument &&
+		    method.returnType == TypeInfo(Types::ID::Void) && method.args.size() == 1 &&
+		    method.args[0].typeInfo == TypeInfo(Types::ID::Double) && !method.args[0].typeInfo.isRef())
+			return true;
+	}
+
+	return false;
+}
+
 static void describe(Tree& scope, Node& node)
 {
 	for (auto c : scope)
@@ -66,7 +90,7 @@ static void describe(Tree& scope, Node& node)
 }
 }
 
-void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, bool expand)
+void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& processed, bool expand)
 {
 	using namespace source_analysis;
 	auto issue = [&](int offset, const String& message, bool warning = false)
@@ -130,6 +154,7 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, bool expand)
 			if (result.errors.isEmpty()) interfaces.emplace(id, std::move(result.node));
 		}
 	}
+	StringArray inheritedSetters;
 	for (const auto& entry : markers)
 	{
 		const auto& id = entry.first;
@@ -154,10 +179,14 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, bool expand)
 		}
 		if (node.parameters.empty() && hasSetter && !declared.contains(id))
 			issue(offset, "setParameter defined but no parameters declared", true);
+		if (wrapped && !hasSetter && !node.parameters.empty() && singleIntegerTemplate(scope) &&
+		    scope.data->getProperty("publicBases").toString().isNotEmpty())
+			inheritedSetters.add(id);
+
 		for (const auto& p : node.parameters)
 		{
 			const auto callback = wrapped ? String("setParameter") : "setParameter" + String(p.info.index);
-			if (!setters.contains(callback))
+			if (!setters.contains(callback) && !inheritedSetters.contains(id))
 			{
 				issue(offset, "Node " + id + " declares parameters but has no valid " + callback + " callback");
 				break;
@@ -171,6 +200,28 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, bool expand)
 			embeddedNodes.emplace(id, node);
 		}
 	}
+	// Native base methods are absent from the source tree. Wait for all parameter enums before
+	// inspecting declarations. The wrapper still compiles each indexed call for its actual NV.
+	if (!inheritedSetters.isEmpty())
+	{
+		GlobalScope scope;
+		scope.setUriClasses(nullptr, nullptr, source.baseLocation);
+		Compiler inspection(scope);
+		inspection.getNamespaceHandler().parameterEnums = parameterEnums;
+		StringArray names;
+		for (const auto& lib : pp.getIncludedLibraries())
+			names.addIfNotAlreadyThere(lib.second.toString());
+
+		auto libraries = SnexObjectDatabase::resolveLibraries(inspection, source.numChannels, names);
+		SnexObjectDatabase::registerObjects(inspection, source.numChannels, libraries);
+		auto result = inspection.parsePreparedDeclarations(processed);
+		for (const auto& id : inheritedSetters)
+		{
+			if (result.failed() || !hasInheritedSetter(inspection, id))
+				issue(markers.at(id)->charIndex, "Node " + id + " declares parameters but has no valid setParameter callback");
+		}
+	}
+
 	StringArray ids;
 	std::unique_ptr<scriptnode::metadata::Catalogue> catalogue;
 	for (const auto& block : pp.blocksFound)

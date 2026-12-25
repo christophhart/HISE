@@ -74,7 +74,7 @@ struct Diagnostics
 		Graph::Definitions interfaces, embeddedNodes;
 		std::map<String, StringArray> parameterEnums;
 		Array<UriError> blockIssues;
-		void resolveBlocks(const Preprocessor& pp, bool expand);
+		void resolveBlocks(const Preprocessor& pp, const String& processed, bool expand);
 #endif
 		Status status = Status::Unprocessed;
 	};

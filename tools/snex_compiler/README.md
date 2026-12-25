@@ -278,8 +278,9 @@ export
 ```
 
 The block targets `SNEX_NODE(Filter)`. Use `Parameters::AttackTime` (0), `Parameters::Gain` (1) and
-`Parameters::NumParameters` (2) inside the node. Wrapped nodes implement `template <int P> void
-setParameter(double value)`; unwrapped files use `void setParameter0(double value)` etc. A missing
+`Parameters::NumParameters` (2) inside the node. Wrapped nodes can declare or publicly inherit
+`template <int P> void setParameter(double value)`. See [DriveVolume](graph_tests/handwritten/DriveVolume.snex)
+for constructor-bound chain parameters. Unwrapped files use `void setParameter0(double value)` etc. A missing
 `DefaultValue` warns and uses the snapped normalised midpoint. Out-of-range defaults are errors.
 Local value/range constants and aliases do not escape the block. Graph wiring, `Value` and unscaled
 inputs are not supported here. Omit the block for parameterless nodes.

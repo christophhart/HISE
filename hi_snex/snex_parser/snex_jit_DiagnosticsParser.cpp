@@ -1373,7 +1373,7 @@ Diagnostics::Report::Ptr Diagnostics::inspect(const Source& s, const String& pro
 	report->typeList = compiler.getNamespaceHandler().getComplexTypeList();
 	report->errors = parser.getErrors();
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	report->resolveBlocks(pp, expand);
+	report->resolveBlocks(pp, processed, expand);
 #endif
 	report->status = Report::Status::RootTreeParsed;
 	return report;

@@ -60,6 +60,29 @@ template <int NV> struct Network: public container::chain<parameter::empty, math
         self.assertEqual(loaded['functions'], report['functions'])
         self.assertEqual(loaded['nodeProperties'], report['nodeProperties'])
 
+    def test_wrapped_inherited_parameters(self):
+        fixture = Path(__file__).parent / 'graph_tests/handwritten/DriveVolume.snex'
+        source = self.write(fixture.name, fixture.read_text(encoding='ascii'))
+        args = ['compile', '--input:DriveVolume.snex', '--wrap-node', '--optimizations:O3', '--agent']
+        for flags in ([], ['--poly']):
+            report = json.loads(self.cli(*args, *flags))
+            self.assertEqual(report['parameterIds'], ['Drive', 'Volume'])
+            setters = [f['id'] for f in report['functions'] if f['id'].startswith('setParameter')]
+            self.assertEqual(setters, ['setParameter0', 'setParameter1'])
+
+        # A local declaration hides the base setter even if its signature is wrong.
+        source.write_text(source.read_text().replace('DriveVolume()',
+                          'template <int P> void setParameter(float value) {}\n\tDriveVolume()'))
+        self.assertIn('no valid setParameter callback', self.cli(*args, fail=True))
+
+        source.write_text('''#parameters <DriveVolume>
+export { Drive[0 .. 1, DefaultValue:0]; };
+#endparameters
+template <int NV> struct Base { template <int P> void setParameter(float value) {} };
+template <int NV> struct DriveVolume: public Base<NV> { SNEX_NODE(DriveVolume); };
+''')
+        self.assertIn('no valid setParameter callback', self.cli(*args, fail=True))
+
     def test_wrapped_inherited_properties(self):
         self.write('Derived.snex', '''template <int NV> struct Base
 {

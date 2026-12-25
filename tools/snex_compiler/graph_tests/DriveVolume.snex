@@ -1,0 +1,13 @@
+#graph
+export
+{
+	Graph:core.gain[@pre, Gain[Range:-24 .. 24, Interval:0, Value:6], Smoothing:10]
+		-> math.tanh[@shape, Value:1]
+		-> core.gain[@post, Gain[Range:-24 .. 0, Interval:0, Value:-6], Smoothing:10];
+	Parameters:
+	{
+		Drive[DefaultValue:6] <=> @pre.Gain;
+		Volume[DefaultValue:-6] <=> @post.Gain;
+	};
+};
+#endgraph

@@ -1,0 +1,26 @@
+#include <core>
+#include <math>
+#include <parameter>
+#include <container>
+
+#parameters <DriveVolume>
+export { Drive[-24 .. 24 $db, DefaultValue:6]; Volume[-24 .. 0 $db, DefaultValue:-6]; };
+#endparameters
+
+template <int NV> struct DriveVolume: public container::chain<
+	parameter::list<parameter::plain<core::gain<NV>, 0>, parameter::plain<core::gain<NV>, 0>>,
+	core::gain<NV>, math::tanh<NV>, core::gain<NV>>
+{
+	SNEX_NODE(DriveVolume);
+
+	DriveVolume()
+	{
+		getParameter<0>().connect<0>(get<0>());
+		getParameter<1>().connect<0>(get<2>());
+		get<0>().setParameter<1>(10.0);
+		get<0>().setParameter<2>(0.0);
+		get<1>().setParameter<0>(1.0);
+		get<2>().setParameter<1>(10.0);
+		get<2>().setParameter<2>(0.0);
+	}
+};
