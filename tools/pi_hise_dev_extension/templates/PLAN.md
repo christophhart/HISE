@@ -1,0 +1,7 @@
+# {{project}}
+
+{{objective}}
+
+## Milestones
+
+{{milestones}}

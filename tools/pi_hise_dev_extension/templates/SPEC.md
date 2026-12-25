@@ -1,0 +1,3 @@
+# Standing requirements - {{project}}
+
+{{contracts}}
