@@ -243,6 +243,26 @@ namespace hise { using namespace juce;
 		                              this);
 	}
 
+	void MatrixPeakMeter::InternalComp::lookAndFeelChanged()
+	{
+		updateOpaqueness();
+	}
+
+	void MatrixPeakMeter::InternalComp::parentHierarchyChanged()
+	{
+		// The look and feel can also be inherited from the parent
+		updateOpaqueness();
+	}
+
+	void MatrixPeakMeter::InternalComp::updateOpaqueness()
+	{
+		// A custom look and feel might not fill the entire background, so the
+		// parent components must be painted behind the meter.
+		const bool hasCustomLaf = dynamic_cast<LookAndFeelMethods*>(&getLookAndFeel()) != nullptr;
+
+		setOpaque(!hasCustomLaf && findColour(bgColour).isOpaque());
+	}
+
 	MatrixPeakMeter::MatrixPeakMeter(FloatingTile* parent):
 		PanelWithProcessorConnection(parent)
 	{
@@ -383,8 +403,7 @@ namespace hise { using namespace juce;
 			ni->setColour(maxPeakColour, findPanelColour(PanelColourId::textColour));
 			ni->setColour(overPeakColour, findPanelColour(PanelColourId::itemColour3));
             
-			if(ni->findColour(bgColour).isOpaque())
-				ni->setOpaque(true);
+			ni->updateOpaqueness();
             
 			ni->skewFactor = skewFactor;
 			ni->segmentSize = segmentSize;
