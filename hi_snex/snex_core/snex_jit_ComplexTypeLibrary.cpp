@@ -1061,6 +1061,8 @@ void StructType::setApiMetadata(FunctionData::DocItem::Ptr metadata)
 {
 	jassert(metadata->id == id.getIdentifier() || metadata->id.toString() == id.toString());
 	apiDescription = docs::Helpers::classHelp(*metadata);
+	isImportedApiType = docs::Helpers::find(*metadata, "$include") != nullptr &&
+	                    docs::Helpers::find(*metadata, "$templateParameters") == nullptr;
 	ApiDeclarationChecks checks;
 	for (auto& f : memberFunctions) checks.candidates.add(&f);
 

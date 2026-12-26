@@ -594,6 +594,7 @@ struct StructType : public ComplexType,
 	void registerTemplateMethod(NamespaceHandler& handler, const TemplateObject& method);
 	void addTemplateSpecialisation(FunctionData& method);
 #if HISE_INCLUDE_SNEX_API_DOCS
+	bool isImportedApiType = false;
 	/** Directly registered methods have no concrete FunctionData until the first call. */
 	Array<TemplateObject> apiTemplateMethods;
 	/** Bind the public contract after registering the native layout and methods. */

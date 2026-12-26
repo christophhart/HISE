@@ -63,6 +63,9 @@ def check_stripped(executable):
                            "Radians in half a cycle", "Channel count configured at compile time",
                            "One borrowed sample block per configured channel", "Bind a reference to a host callback",
                            "The host supplies this opaque table", "Iterating over a processing block yields",
+                           "Zero-based host slot to forward.", "Drive several targets from one control.",
+                           "Bind controls in the constructor: parameter slots", "Apply custom settings when the node",
+                           "Modify incoming audio in the frequency domain", "Advances the cursor without resizing.",
                            "Use this range when a parameter already receives normalised values"):
                 for encoding in ("ascii", "utf-16le"):
                     self.assertTrue(marker.encode(encoding) not in image, marker)
@@ -71,6 +74,15 @@ def check_stripped(executable):
             self.start_documents()
             uri = "untitled:stripped-registration"
             source = """#include <fx>
+#include <parameter>
+#include <data>
+#include <sample_analysis>
+parameter::empty unusedControl;
+data::external::table<0> slot;
+void advance(AnalysisWriter<float, 0, 0>& writer)
+{
+    writer.flushElements();
+}
 fx::reverb verb;
 void applyReverb(ProcessData<2>& data)
 {

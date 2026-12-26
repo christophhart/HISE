@@ -212,10 +212,12 @@ Result ContainerLibraryBuilder::registerTypes()
 	ContainerNodeBuilder chain(c, "chain", numChannels);
 	chain.setDescription("Processes all nodes serially");
 
+	SET_SNEX_DOCS(&chain, container::chain);
 	chain.flush();
 
 	ContainerNodeBuilder split(c, "split", numChannels);
 	split.setDescription("Copies the signal, processes all nodes parallel and sums up the processed signal at the end");
+	SET_SNEX_DOCS(&split, container::split);
 	split.flush();
 
 	return Result::ok();

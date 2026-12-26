@@ -393,7 +393,7 @@ snex::jit::FunctionData TemplateClassBuilder::VariadicHelpers::getFunction(Struc
 	getF.document("Selects a child using a zero-based template index.",
 		{ { "$returnType", "Reference to the selected child object" } });
 
-	getF.templateParameters.add(TemplateParameter(getF.id.getChildId("Index")));
+	getF.templateParameters.add(TemplateParameter(getF.id.getChildId("Index"), 0, false));
 
 	getF.inliner = Inliner::createHighLevelInliner(getF.id, [st](InlineData* b)
 	{

@@ -1,3 +1,35 @@
+namespace snex::docs::DataPolicy
+{
+inline auto create(bool embedded, ::snex::ExternalData::DataType kind)
+{
+	auto resource = ::snex::ExternalData::getDataTypeName(kind).toLowerCase();
+	auto name = (embedded ? "data::embedded::" : "data::external::") + resource;
+	auto policy = Class(name).withInclude("data");
+
+	if (embedded)
+	{
+		policy = policy.withDescription("Stores the " + resource + " resource in each instance, not a host slot.")
+			.withExample("#include <data>\nvoid clearFirst(" + name +
+			             "<span<float, 2>>& local) { local.embeddedData[0] = 0.0f; }")
+			.withTypeTemplateParameter("DataClass", "Storage type used to construct the resource descriptor.")
+			.withMember("DataClass", "embeddedData", "Resource storage owned by this policy instance.");
+	}
+	else
+	{
+		policy = policy.withDescription("Routes one host " + resource + " slot to a node and ignores other slots.")
+			.withExample("#include <data>\nusing SecondSlot = " + name + "<1>;\nSecondSlot resource;")
+			.withIntTemplateParameter("Index", "Zero-based host slot to forward.");
+	}
+
+	return policy.withMethod(Method("setExternalData")
+		.withDescription(embedded ? "Passes a descriptor for embeddedData to slot zero of the target."
+		                          : "Forwards the matching descriptor to slot zero of the target.")
+		.withArgument("auto&", "obj", "Target node providing setExternalData.")
+		.withArgument("const ExternalData&", "data", embedded ? "Ignored host descriptor." : "Host descriptor.")
+		.withArgument("int", "index", embedded ? "Ignored host slot." : "Incoming host slot to compare with Index."));
+}
+} // namespace snex::docs::DataPolicy
+
 namespace snex::docs::PolyData
 {
 inline auto prepare()

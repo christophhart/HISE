@@ -130,6 +130,9 @@ using String = juce::String;
 #include "snex_docs/snex_docs_ExternalComplexTypeLibrary.cpp"
 #include "snex_docs/snex_docs_ExternalObjects.cpp"
 #include "snex_docs/snex_docs_IndexLibrary.cpp"
+#include "snex_docs/snex_docs_ParameterContainer.cpp"
+#include "snex_docs/snex_docs_Wrappers.cpp"
+#include "snex_docs/snex_docs_SampleAnalysis.cpp"
 #if HISE_INCLUDE_SCRIPTNODE_DOCS && (HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR)
 #define SNEX_HAS_NODE_DOCUMENTATION 1
 #include "snex_docs/snex_docs_NodeLibrary.cpp"

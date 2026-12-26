@@ -32,7 +32,8 @@ Portable MIR results in older library notes are historical. Use the SNOB page fo
 ## Tools, editor and API documentation
 
 - [Compiler guide](../../tools/snex_compiler/README.md) - CLI, graph expansion, runner comparisons, source
-  parameters, launch scenarios, API export and LSP setup. For structural catalogue versions use the pipeline
+  parameters, launch scenarios, [API export and optional library includes](../../tools/snex_compiler/README.md#export-the-api-catalogue-preview)
+  and LSP setup. For structural catalogue versions use the pipeline
   page, not older v2 references. For the API writing guide use the direct link below.
 - [Compiler examples](../../tools/snex_compiler/examples/Readme.md) - audio oracles, timelines and profiling.
 - [Playground guide](../../tools/snex_playground/README.md) - backend comparisons, focused regressions and

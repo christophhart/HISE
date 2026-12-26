@@ -21,13 +21,17 @@ Provide one complete, accurate, documented SNEX API reference for internal and e
 - [ ] 3.3 - A:3.3 - Index template registration coverage
   Status: implemented
   Interview: pending
-- [ ] 3.4 - A:3.4 - Cover optional data policies
+- [x] 3.4 - A:3.4 - Cover optional data policies
+  Status: accepted
   Interview: pending
-- [ ] 3.5 - A:3.5 - Cover parameters and containers
+- [x] 3.5 - A:3.5 - Cover parameters and containers
+  Status: accepted
   Interview: pending
-- [ ] 3.6 - A:3.6 - Cover wrapper templates
+- [x] 3.6 - A:3.6 - Cover wrapper templates
+  Status: accepted
   Interview: pending
-- [ ] 3.7 - A:3.7 - Cover FFT wrappers and sample analysis
+- [x] 3.7 - A:3.7 - Cover FFT wrappers and sample analysis
+  Status: accepted
   Interview: pending
 - [ ] 3.8 - A:3.8 - Project shared native node records into API documentation
   Interview: pending

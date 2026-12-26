@@ -458,6 +458,14 @@ template <Mode M> static void registerWrapper(Compiler& c, int numChannels, cons
 	addCallback(ScriptnodeCallbacks::ProcessFunction, -1);
 	for (int i = 1; i <= numChannels; ++i)
 		addCallback(ScriptnodeCallbacks::ProcessFunction, i);
+	if constexpr (M == Mode::Inplace)
+		SET_SNEX_DOCS(&fft, wrappers::FFT);
+	else if constexpr (M == Mode::Analysis)
+		SET_SNEX_DOCS(&fft, wrappers::Analyser);
+	else if constexpr (M == Mode::Synthesis)
+		SET_SNEX_DOCS(&fft, wrappers::Synthesiser);
+	else if constexpr (M == Mode::ExternalData)
+		SET_SNEX_DOCS(&fft, wrappers::Player);
 	fft.flush();
 	registerEnums<M>(c.getNamespaceHandler(), wrapper);
 }
@@ -469,6 +477,7 @@ static void registerFFT(Compiler& c, int numChannels)
 	sample->addBaseClass(dynamic_cast<StructType*>(stereo.get()));
 	sample->addMember("sampleRate", TypeInfo(ID::Double));
 	sample->finaliseExternalDefinition();
+	SET_SNEX_DOCS(sample, wrappers::CurrentSample);
 	jassert(sample->getRequiredByteSize() == sizeof(Player::CurrentSample));
 	jassert(sample->getMemberOffset("sampleRate") == sizeof(snex::StereoSample));
 	c.registerExternalComplexType(sample);

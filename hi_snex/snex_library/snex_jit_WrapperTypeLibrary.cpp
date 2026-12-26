@@ -672,6 +672,7 @@ Result WrapLibraryBuilder::registerTypes()
 		init.addInitFunction(createDefaultInitialiser);
 		init.addFunction(createInitConstructor);
 
+		SET_SNEX_DOCS(&init, wrappers::Init);
 		init.flush();
 
 		WrapBuilder data(c, "data", numChannels, WrapBuilder::GetSelfAsObject);
@@ -757,12 +758,14 @@ Result WrapLibraryBuilder::registerTypes()
 			return se;
 		});
 
+		SET_SNEX_DOCS(&data, wrappers::Data);
 		data.flush();
 
 	}
 
 	WrapBuilder event(c, "event", numChannels, WrapBuilder::ForwardToObj);
 	event.mapToExternalTemplateFunction(ScriptnodeCallbacks::ProcessFunction, { ScriptnodeCallbacks::HandleEventFunction });
+	SET_SNEX_DOCS(&event, wrappers::Event);
 	event.flush();
 
 	WrapBuilder os(c, "fix", "NumChannels", numChannels, WrapBuilder::ForwardToObj);
@@ -772,12 +775,14 @@ Result WrapLibraryBuilder::registerTypes()
 	os.setInlinerForCallback(ScriptnodeCallbacks::ProcessFunction, {}, Inliner::HighLevel, Callbacks::fix::process);
 	os.setInlinerForCallback(ScriptnodeCallbacks::ProcessFrameFunction, {}, Inliner::HighLevel, Callbacks::fix::processFrame);
 	
+	SET_SNEX_DOCS(&os, wrappers::Fix);
 	os.flush();
 
 	WrapBuilder fb(c, "fix_block", "BlockSize", numChannels, WrapBuilder::ForwardToObj);
 	jit::fft_binding::addSourceForwarding(c, fb);
 	fb.mapToExternalTemplateFunction(ScriptnodeCallbacks::PrepareFunction, {});
 	fb.mapToExternalTemplateFunction(ScriptnodeCallbacks::ProcessFunction, {});
+	SET_SNEX_DOCS(&fb, wrappers::FixBlock);
 	fb.flush();
 
 
@@ -789,6 +794,7 @@ Result WrapLibraryBuilder::registerTypes()
 	frame.setInlinerForCallback(ScriptnodeCallbacks::ProcessFunction, {}, Inliner::HighLevel, Callbacks::frame::process);
 	frame.mapToExternalTemplateFunction(ScriptnodeCallbacks::PrepareFunction, {});
 
+	SET_SNEX_DOCS(&frame, wrappers::Frame);
 	frame.flush();
 
 	
@@ -811,6 +817,7 @@ Result WrapLibraryBuilder::registerTypes()
 	mod.setInlinerForCallback(ScriptnodeCallbacks::ProcessFunction, {},Inliner::HighLevel, Callbacks::mod::process);
 	mod.setInlinerForCallback(ScriptnodeCallbacks::ProcessFrameFunction, {}, Inliner::HighLevel, Callbacks::mod::processFrame);
 
+	SET_SNEX_DOCS(&mod, wrappers::Mod);
 	mod.flush();
 
 
@@ -860,6 +867,7 @@ Result WrapLibraryBuilder::registerTypes()
 		return c;
 	});
 
+	SET_SNEX_DOCS(&nWrapper, wrappers::Node);
 	nWrapper.flush();
 
 	registerCoreTemplates();
@@ -893,6 +901,7 @@ void WrapLibraryBuilder::registerCoreTemplates()
 	coreMidi.setInlinerForCallback(ScriptnodeCallbacks::PrepareFunction, {}, Inliner::HighLevel, Callbacks::core_midi::prepare);
 	coreMidi.setInlinerForCallback(ScriptnodeCallbacks::HandleEventFunction, {}, Inliner::HighLevel, Callbacks::core_midi::handleHiseEvent);
 
+	SET_SNEX_DOCS(&coreMidi, wrappers::Midi);
 	coreMidi.flush();
 
 }

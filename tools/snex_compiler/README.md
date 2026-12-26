@@ -442,6 +442,26 @@ setters and callbacks (including both channel overloads). Use `#include <fx>` fo
 graph hover on `fx.reverb` uses the same attached help without requiring an import. Qualified schema keys use dots (`index.wrapped`); `x-snex-name` retains
 `index::wrapped`. Conditional loop fields have `x-snex-availability` and are not required.
 For overloaded functions, use `x-snex-signature` to display the declaration rather than the suffixed path.
+
+The preview also exports optional data policies, parameter connections, containers, wrappers, FFT controls
+and sample analysis. Check `x-snex-include` rather than inferring the library from the type name.
+For example, `wrap::fft_analyser` comes from `<wrap>`, not `<sample_analysis>`. `core::midi` needs
+both `<wrap>` for registration and `<core>` for the namespace. Data policies appear in completion even
+before `<data>` is included, but strict compilation requires it. Other optional templates follow the
+current document's imports. The catalogue shows mono and stereo fixed callbacks; actual overloads depend
+on the compiler channel count. Segmented analysis methods require `Segmented` set to 1.
+
+```cpp
+#include <data>
+#include <sample_analysis>
+
+data::external::table<0> firstTable;
+int segmentCount(AnalysisReader<float, 0, 1>& reader)
+{
+    return reader.getNumSegments();
+}
+```
+
 `x-snex-constants` contains the four numeric `Math` constants and, on `Globals`, the compile-time
 `NumChannels` constant. `Globals` also lists the five built-in type aliases under `x-snex-aliases`.
 Use these global names without a prefix. Context-dependent values are not fixed by the exporter.

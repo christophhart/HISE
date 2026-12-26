@@ -770,7 +770,8 @@ class Lifecycle(unittest.TestCase):
                 self.assertNotRegex(signature, r"\b(?:Param|arg|a)\d+\b")
                 self.assertNotIn("$returnType", doc)
                 collect_examples(body)
-                self.assertEqual("`returns`: " in body, not signature.startswith("> `void "), signature)
+                is_void = re.match(r'^> `(?:template <[^>]+> )?void ', signature)
+                self.assertEqual("`returns`: " in body, is_void is None, signature)
                 for name in re.findall(r"\$\{\d+:[^}]*\s(\w+)\}", method["textEdit"]["newText"]):
                     self.assertIn(f"`{name}`: ", body, signature)
             return methods
@@ -806,6 +807,110 @@ class Lifecycle(unittest.TestCase):
             self.assertEqual(self.diagnostics(uri, version), [], source)
         self.stop_documents()
 
+    def check_optional_catalogue(self, schemas, paths, builtins):
+        groups = {
+            'data': {f'data::{policy}::{resource}' for policy in ('embedded', 'external')
+                     for resource in ('table', 'sliderpack', 'audiofile', 'filter', 'displaybuffer')},
+            'parameter': {'parameter::' + name for name in
+                          ('empty', 'plain', 'expression', 'from0To1', 'to0To1', 'chain', 'list')},
+            'container': {'container::chain', 'container::split'},
+            'wrap': {'FFTCurrentSample', 'core::midi', 'wrap::init', 'wrap::data', 'wrap::event', 'wrap::fix',
+                     'wrap::fix_block', 'wrap::frame', 'wrap::mod', 'wrap::node', 'wrap::fft', 'wrap::fft_player',
+                     'wrap::fft_analyser', 'wrap::fft_synthesiser'},
+            'sample_analysis': {'AnalysisReader', 'AnalysisWriter', 'AnalysisPass', 'sample_analysis::Reader',
+                                'sample_analysis::processor'},
+        }
+        optional = {'sample_analysis'}
+        examples = set()
+        for library, owners in groups.items():
+            prefix = f'#include <{library}>\n'
+            imported = {i['label']: i['documentation']['value'] for i in self.complete_at(prefix + '|')
+                        if i['kind'] in (7, 22)}
+            # Policy templates are suggested without <data>, but strict compilation still needs the import.
+            self.assertEqual(set(imported) - set(builtins), set() if library == 'data' else owners)
+            for owner in owners:
+                key = owner.replace('::', '.')
+                optional.add(key)
+                schema = schemas[key]
+                self.assertEqual(schema['x-snex-include'], library)
+                self.assertEqual(schema.get('x-snex-name', key), owner)
+                help_text = imported[owner]
+                self.assertIn(schema['description'].split('\n')[0], help_text)
+                self.assertIn(prefix.strip(), help_text)
+                for param in schema.get('x-snex-template-parameters', []):
+                    self.assertTrue(param['description'], owner)
+                    self.assertIn(param['description'], help_text)
+                if 'x-snex-example' in schema:
+                    examples.add(schema['x-snex-example'])
+                for path, operation in paths.items():
+                    if not path.startswith('/' + owner + '/'):
+                        continue
+                    method = operation['post']
+                    self.assertTrue(method['description'], path)
+                    if 'requestBody' in method:
+                        args = method['requestBody']['content']['application/json']['schema']['properties']
+                        for arg in args.values():
+                            self.assertTrue(arg['description'], path)
+
+        constants = schemas['sample_analysis']['x-snex-constants']
+        live = self.complete_at('#include <sample_analysis>\nsample_analysis::|')
+        self.assertEqual({i['label'] for i in live if i['kind'] == 21}, set(constants))
+        self.assertEqual(self.complete_at('sample_analysis::|'), [])
+        for owner, names in [('container.chain', ['ParameterClass', 'ProcessorTypes']),
+                             ('sample_analysis.processor', ['Analysers'])]:
+            params = schemas[owner]['x-snex-template-parameters']
+            self.assertEqual([p['name'] for p in params], names)
+            self.assertEqual([p['name'] for p in params if p.get('variadic')], names[-1:])
+        for method, name in [('get', 'Index'), ('getParameter', 'Index'), ('setParameter', 'P')]:
+            param, = paths['/container::chain/' + method]['post']['x-snex-template-parameters']
+            self.assertEqual((param['name'], param['type']), (name, 'int'))
+        advance = paths['/AnalysisWriter/flushElements']['post']['requestBody']
+        self.assertEqual(advance['content']['application/json']['schema']['properties']['count']['default'], 1)
+
+        # Match concrete editor members to the exported declarations, including overloaded controls.
+        fixtures = [
+            ('#include <data>', 'data::external::table<0>', 'setExternalData'),
+            ('#include <data>', 'data::embedded::table<span<float, 2>>', 'setExternalData'),
+            ('#include <parameter>\n#include <math>', 'parameter::plain<math::add<1>, 0>', 'call'),
+            ('#include <container>\n#include <math>\n#include <parameter>',
+             'container::chain<parameter::empty, math::add<1>>', 'reset'),
+            ('#include <wrap>\n#include <core>\nstruct Meter {};', 'core::midi<Meter>', 'reset'),
+            ('#include <wrap>\nstruct Meter {};', 'wrap::fix<2, Meter>', 'reset'),
+        ]
+        for fft in ('fft', 'fft_analyser', 'fft_synthesiser', 'fft_player'):
+            fixtures.append(('#include <wrap>\nstruct Meter {};', f'wrap::{fft}<Meter>', 'reset'))
+        for prefix, receiver, member in fixtures:
+            owner = receiver.split('<')[0]
+            source = f'{prefix}\nvoid test({receiver}& obj) {{ obj.|{member}(); }}'
+            live = [i['documentation']['value'] for i in self.complete_at(source) if i['kind'] == 2]
+            for path, operation in paths.items():
+                if not path.startswith('/' + owner + '/'):
+                    continue
+                op = operation['post']
+                if 'x-snex-availability' in op and 'setExternalData' in path:
+                    continue  # Meter has no source callback.
+                self.assertTrue(any(op['description'].split('\n')[0] in text for text in live), path)
+
+        # Compare each concrete branch, not the union of segmented and non-segmented members.
+        for owner in ('AnalysisReader', 'AnalysisWriter'):
+            for segmented in (0, 1):
+                source = f'#include <sample_analysis>\nvoid test({owner}<float, 0, {segmented}>& obj)'
+                items = self.complete_at(source + ' { obj.|getData(); }')
+                methods = [i['documentation']['value'] for i in items if i['kind'] == 2]
+                expected = [v['post'] for k, v in paths.items() if k.startswith('/' + owner + '/')
+                            and (segmented or 'x-snex-availability' not in v['post'])]
+                self.assertEqual(len(methods), len(expected), owner)
+                for op in expected:
+                    self.assertTrue(any(op['description'].split('\n')[0] in text for text in methods), op['summary'])
+
+        uri = 'untitled:optional-api'
+        self.server.send(open_document(uri, 1, 'data::external::table<0> slot;') + save(uri))
+        self.assertIn('#include <data>', self.diagnostics(uri, 1)[0]['message'])
+        for version, source in enumerate(sorted(examples), 2):
+            self.server.send(change(uri, version, source) + save(uri))
+            self.assertEqual(self.diagnostics(uri, version), [], source)
+        return optional
+
     def test_openapi_matches_completion(self):
         # Export before starting a server. Neither a source document nor a compiler session is required.
         with tempfile.TemporaryDirectory() as folder:
@@ -840,7 +945,8 @@ class Lifecycle(unittest.TestCase):
                     "ExternalData", "MonoSample", "StereoSample", "FFTInfo", "Math", "ranges", "Globals",
                     "ExternalFunction", "ExternalFunctionMap", "ChannelPtr", "ranges.Identity"}
         index_types = {'wrapped', 'clamped', 'unsafe', 'looped', 'normalised', 'unscaled', 'lerp', 'hermite'}
-        self.assertEqual(set(schemas), expected | {'index.' + name for name in index_types} | {'fx.reverb'})
+        optional = self.check_optional_catalogue(schemas, paths, classes)
+        self.assertEqual(set(schemas), expected | {'index.' + name for name in index_types} | {'fx.reverb'} | optional)
         reverb = schemas['fx.reverb']
         self.assertEqual(reverb['x-snex-include'], 'fx')
         self.assertEqual(reverb['x-snex-name'], 'fx::reverb')
@@ -927,7 +1033,7 @@ class Lifecycle(unittest.TestCase):
         # The data policy templates are suggested without their required optional <data> include.
         builtin_types = {name.replace('::', '.') for name in classes if not name.startswith('data::')}
         # The reverb type is document-local to #include <fx>, checked above.
-        self.assertEqual(builtin_types - set(aliases), set(schemas) - {'Math', 'ranges', 'Globals', 'fx.reverb'})
+        self.assertEqual(builtin_types - set(aliases), set(schemas) - optional - {'Math', 'ranges', 'Globals', 'fx.reverb'})
         for owner, prefix, names in [('Math', 'Math.', {'PI', 'E', 'SQRT2', 'FORTYTWO'}),
                                      ('Globals', '', {'NumChannels'})]:
             constants = schemas[owner]['x-snex-constants']
@@ -1029,7 +1135,7 @@ class Lifecycle(unittest.TestCase):
                     check_admonitions(op, methods[method])
 
         for key, schema in schemas.items():
-            if key in ('Math', 'ranges', 'Globals', 'fx.reverb') or key.startswith('index.'):
+            if key in optional or key in ('Math', 'ranges', 'Globals', 'fx.reverb') or key.startswith('index.'):
                 continue
             owner = schema.get('x-snex-name', key)
             check_admonitions(schema, classes[owner])

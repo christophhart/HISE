@@ -180,12 +180,14 @@ struct TemplateProvider : public SnexTokenProvider
 	struct TemplateToken : public TokenCollection::Token
 	{
 		TemplateToken(const TemplateObject& s):
-			Token(getTokenString(s))
+			TemplateToken(getTokenString(s), s.description) {}
+
+		TemplateToken(const String& label, const String& help) : Token(label)
 		{
 			priority = 120;
 
 			kind = CompletionItemKind::Class;
-			markdownDescription = s.description;
+			markdownDescription = help;
 
 			c = FourColourScheme::getColour(FourColourScheme::Classes);
 		};

@@ -66,6 +66,11 @@ struct Diagnostics
 		Source source;
 		UriLocationTree::Ptr rootScope;
 		ReferenceCountedArray<ComplexType> typeList;
+		StringArray importedLibraries;
+#if HISE_INCLUDE_SNEX_API_DOCS
+		// Copy only presentation data. Template factories capture the temporary compiler.
+		Array<std::pair<String, String>> importedTemplates;
+#endif
 		Array<UriError> errors;
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR

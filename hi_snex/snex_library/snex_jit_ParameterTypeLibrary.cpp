@@ -269,6 +269,7 @@ Result ParameterLibraryBuilder::registerTypes()
 		});
 
 	empty->addJitCompiledMemberFunction(emptyCallFunction);
+	SET_SNEX_DOCS(empty, parameter::empty);
 	empty->finaliseAlignment();
 
 	c.getNamespaceHandler().registerComplexTypeOrReturnExisting(empty);
@@ -301,6 +302,7 @@ Result ParameterLibraryBuilder::registerTypes()
 				});
 		});
 
+	SET_SNEX_DOCS(&plain, parameter::plain);
 	plain.flush();
 
 	auto expr = PH::createWithTP(c, "expression");
@@ -323,6 +325,7 @@ Result ParameterLibraryBuilder::registerTypes()
 					return r;
 				});
 		});
+	SET_SNEX_DOCS(&expr, parameter::expression);
 	expr.flush();
 
 	auto from0To1 = PH::createWithTP(c, "from0To1");
@@ -350,6 +353,7 @@ Result ParameterLibraryBuilder::registerTypes()
 					return r;
 				});
 		});
+	SET_SNEX_DOCS(&from0To1, parameter::from0To1);
 	from0To1.flush();
 
 	auto to0To1 = PH::createWithTP(c, "to0To1");
@@ -374,6 +378,7 @@ Result ParameterLibraryBuilder::registerTypes()
 					return Result::ok();
 				});
 		});
+	SET_SNEX_DOCS(&to0To1, parameter::to0To1);
 	to0To1.flush();
 
 	ParameterBuilder chainP(c, "chain");
@@ -431,6 +436,7 @@ Result ParameterLibraryBuilder::registerTypes()
 			return Result::ok();
 		});
 	});
+	SET_SNEX_DOCS(&chainP, parameter::chain);
 	chainP.flush();
 
 	ParameterBuilder listP(c, "list");
@@ -439,6 +445,7 @@ Result ParameterLibraryBuilder::registerTypes()
 	listP.setInitialiseStructFunction(TemplateClassBuilder::VariadicHelpers::initVariadicMembers<0>);
 	listP.addFunction(PH::getParameterFunction);
 	listP.addFunction(PH::setParameterFunction);
+	SET_SNEX_DOCS(&listP, parameter::list);
 	listP.flush();
 
 	return Result::ok();

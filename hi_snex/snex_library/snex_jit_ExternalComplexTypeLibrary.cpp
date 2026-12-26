@@ -452,6 +452,9 @@ struct ExternalDataTemplateBuilder: public TemplateClassBuilder
 		else
 			addIntTemplateParameter("Index");
 
+#if HISE_INCLUDE_SNEX_API_DOCS
+		setApiMetadata(docs::DataPolicy::create(isEmbedded, d).toMetadata(docs::DocumentationContext::Autocomplete));
+#endif
 		setInitialiseStructFunction([d, isEmbedded](const TemplateObject::ConstructData& data, StructType* st)
 		{
 			ExternalData::forEachType([st, d](ExternalData::DataType t)

@@ -477,15 +477,33 @@ void debug::addCompletionProviders(mcl::TokenCollection& collection, std::functi
                                    const jit::Diagnostics::Report* snapshot)
 {
 	collection.addTokenProvider(new DiagnosticTokenProvider(std::move(getTree)));
-	// Imported node types belong to this source version, never to the session's built-in cache.
+	// Imported types belong to this source version, never to the session's built-in cache.
 	if (snapshot != nullptr)
 	{
 		mcl::TokenCollection::List imported;
+#if HISE_INCLUDE_SNEX_API_DOCS
+		for (const auto& t : snapshot->importedTemplates)
+			imported.add(new TemplateProvider::TemplateToken(t.first, t.second));
+		if (snapshot->importedLibraries.contains("sample_analysis"))
+			BuiltinSymbol::addSymbols(imported, docs::sample_analysis::create(), "sample_analysis::");
+#endif
 		for (auto type : snapshot->typeList)
-			if (auto st = dynamic_cast<StructType*>(type))
-				if (st->hasInternalProperty("IsNode") && st->apiDescription.isNotEmpty())
-					imported.add(new BuiltinSymbol(st->id.getIdentifier().toString(), st->id.getParent().toString() + "::",
-						BuiltinSymbol::CompletionItemKind::Struct, st->apiDescription));
+		{
+			auto st = dynamic_cast<StructType*>(type);
+			if (st == nullptr || st->apiDescription.isEmpty()) continue;
+			if (!st->hasInternalProperty("IsNode"))
+			{
+#if HISE_INCLUDE_SNEX_API_DOCS
+				if (!st->isImportedApiType) continue;
+				imported.add(new ExternalTypeProvider::ExternalTypeToken(st->id.toString(), st->apiDescription));
+				if (!st->id.getParent().isValid()) continue;
+#else
+				continue;
+#endif
+			}
+			imported.add(new BuiltinSymbol(st->id.getIdentifier().toString(), st->id.getParent().toString() + "::",
+				BuiltinSymbol::CompletionItemKind::Struct, st->apiDescription));
+		}
 		if (!imported.isEmpty()) collection.addTokenProvider(new CachedBuiltinProvider(imported));
 	}
 	if (builtinCache == nullptr)

@@ -1363,10 +1363,24 @@ Diagnostics::Report::Ptr Diagnostics::inspect(const Source& s, const String& pro
 	GlobalScope scope;
 	scope.setUriClasses(nullptr, nullptr, s.baseLocation);
 	Compiler compiler(scope);
-	StringArray names;
+	auto& names = report->importedLibraries;
 	for (const auto& lib : pp.getIncludedLibraries()) names.addIfNotAlreadyThere(lib.second.toString());
 	auto libraries = SnexObjectDatabase::resolveLibraries(compiler, s.numChannels, names);
 	Types::SnexObjectDatabase::registerObjects(compiler, s.numChannels, libraries);
+#if HISE_INCLUDE_SNEX_API_DOCS
+	// Data policies are already suggested by the built-in provider even before #include <data>.
+	if (!names.isEmpty())
+	{
+		for (const auto& t : compiler.getNamespaceHandler().getTemplateClassTypes())
+		{
+			if (t.apiMetadata == nullptr) continue;
+			auto lib = docs::Helpers::find(*t.apiMetadata, "$include");
+			if (lib == nullptr || lib->defaultValue.toString() == "data") continue;
+			auto label = t.id.toString() + TemplateParameter::ListOps::toString(t.argList, true);
+			report->importedTemplates.add(std::make_pair(label, t.description));
+		}
+	}
+#endif
 	Parser parser(compiler, s.code, processed);
 	report->rootScope = parser.parseDefinitions();
 	resolveAutoTypes(report->rootScope, s.code);

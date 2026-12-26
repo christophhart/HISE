@@ -35,6 +35,33 @@ Builtin batch 2 covers ProcessData, ProcessDataDyn, FrameProcessor and OscProces
 
 Builtin batch 6 covers eight index templates in `hi_snex/snex_docs/snex_docs_IndexLibrary.cpp`. Native registrations are in `hi_snex/snex_library/snex_jit_IndexLibrary.cpp`.
 
+## 3.4 - A:3.4 - Cover optional data policies
+
+Shared definitions cover both policies for five resource types. Completion suggests them before `<data>`;
+strict diagnostics still require the include. Imported template help stays local to the document snapshot.
+
+## 3.5 - A:3.5 - Cover parameters and containers
+
+`snex_ExternalObjects.cpp` now registers `ParameterLibraryBuilder` and lists `<parameter>` independently
+of `<container>`. Seven parameter and two container roots share editor and export definitions. The variadic
+`get<Index>()` declaration now uses the integer parameter consumed by its inliner.
+
+## 3.6 - A:3.6 - Cover wrapper templates
+
+Nine wrapper definitions include `core::midi`, which needs `<wrap>` for registration and `<core>` for use.
+Fixed callbacks describe mono and stereo, not all higher channel specialisations.
+
+## 3.7 - A:3.7 - Cover FFT wrappers and sample analysis
+
+Four FFT wrappers and `FFTCurrentSample` use `<wrap>`. Six sample analysis entries include the storage
+constants, reader and writer branches, pass, processor and reader alias. Dynamic native analysers are not enumerated.
+
+For 3.4-3.7 together, the macOS Debug export contained 73 schemas including `fx.reverb` (39 new entries).
+`test_lsp.py` passed 50 tests, `test_stripped.py` passed 3 and the playground passed 175 `snex_complex_tests`.
+
+- accepted: The maintainer reported that the expanded catalogue works great and signed off 3.4-3.7
+  together. No separate per-editor results were reported. Native node projection remains with 3.8.
+
 ## 3.8 - A:3.8 - Project shared native node records into API documentation
 
 `hi_snex/hi_snex.cpp` adds `fx::reverb` with both API and scriptnode docs plus metadata or graph preprocessing. This demonstrates integration, not full node coverage.

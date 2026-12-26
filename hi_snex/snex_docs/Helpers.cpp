@@ -344,6 +344,14 @@ Item::Ptr Helpers::createApiMetadata()
 	root->children.add(heap::create().toMetadata());
 	root->children.add(sfloat::create().toMetadata());
 	root->children.add(sdouble::create().toMetadata());
+	::snex::ExternalData::forEachType([&](auto kind)
+	{
+		root->children.add(DataPolicy::create(false, kind).toMetadata());
+		root->children.add(DataPolicy::create(true, kind).toMetadata());
+	});
+	addParameterContainerDocs(*root);
+	addWrapperDocs(*root);
+	addSampleAnalysisDocs(*root);
 #if SNEX_HAS_NODE_DOCUMENTATION
 	if (auto node = nodes::reverb(DocumentationContext::Catalogue)) root->children.add(node);
 #endif

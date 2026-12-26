@@ -74,28 +74,21 @@ struct SampleAnalysisHelpers
 				TypeInfo(st->getMemberComplexType("elements"), false, true), (int)st->getMemberOffset("elements"));
 			return Result::ok();
 		});
-		data.document("Accesses all analysis elements.",
-			{ { "$returnType", writer ? "Writable element storage" : "View of the stored results" } });
 		st->addJitCompiledMemberFunction(data);
 
-		auto add = [&](const char* name, TypeInfo result, void* target, const char* summary,
-		               FunctionData::DocPairs fields = {})
+		auto add = [&](const char* name, TypeInfo result, void* target)
 		{
-			auto f = method(st, name, result, target);
-			f.document(summary, fields);
-			st->addExternalMemberFunction(f);
+			st->addExternalMemberFunction(method(st, name, result, target));
 		};
 		if (writer)
 		{
 			auto advance = method(st, "flushElements", ID::Void, (void*)Writer::advance);
 			advance.addArgs("count", TypeInfo(ID::Integer));
 			advance.setDefaultParameter("count", VariableStorage(1));
-			advance.document("Advances the write cursor.", { { "count", "Elements written, default 1" } });
 			st->addExternalMemberFunction(advance);
-			add("flushAnalysis", ID::Void, (void*)Writer::request, "Requests publication of the analysis results.");
-			add("fail", ID::Void, (void*)Writer::fail, "Marks the current analysis pass as failed.");
-			add("currentSlot", TypeInfo(range, false, true), (void*)Writer::current,
-			    "Locates the write cursor.", { { "$returnType", "Writable view at the current slot" } });
+			add("flushAnalysis", ID::Void, (void*)Writer::request);
+			add("fail", ID::Void, (void*)Writer::fail);
+			add("currentSlot", TypeInfo(range, false, true), (void*)Writer::current);
 			auto current = method(st, "getCurrentElement", element.withModifiers(false, true));
 			current.inliner = Inliner::createHighLevelInliner(current.id, [](InlineData* b)
 			{
@@ -103,18 +96,14 @@ struct SampleAnalysisHelpers
 				code << "return this->currentSlot()[0];";
 				return SyntaxTreeInlineParser(b, {}, code).flush();
 			});
-			current.document("Accesses the next element to write. Call `flushElements()` after writing.",
-				{ { "$returnType", "Reference to the current element" } });
 			st->addJitCompiledMemberFunction(current);
 			if (segmented)
 			{
 				auto allocate = method(st, "setNumSegments", ID::Void, (void*)Writer::allocate);
 				allocate.addArgs("count", TypeInfo(ID::Integer));
 				allocate.markRealtimeUnsafe();
-				allocate.document("Allocates segment boundaries outside the audio thread.",
-					{ { "count", "Number of segments" } });
 				st->addExternalMemberFunction(allocate);
-				add("flushSegment", ID::Void, (void*)Writer::segment, "Closes the segment at the write cursor.");
+				add("flushSegment", ID::Void, (void*)Writer::segment);
 			}
 		}
 		else
@@ -125,20 +114,14 @@ struct SampleAnalysisHelpers
 				auto refer = method(st, "referTo", ID::Void, ptr);
 				auto type = c.getComplexType(NamespacedIdentifier(mono ? "MonoSample" : "StereoSample"));
 				refer.addArgs("sample", TypeInfo(type, true, true));
-				refer.document("Selects the sample's analysis data. Check `isValid()` before reading.",
-					{ { "sample", "Sample selected from the external resource" } });
 				st->addExternalMemberFunction(refer);
 			}
-			add("isValid", ID::Integer, (void*)Reader::isValid, "Checks for compatible analysis data.",
-			    { { "$returnType", "1 if the reader is bound to valid data, otherwise 0" } });
+			add("isValid", ID::Integer, (void*)Reader::isValid);
 			if (segmented)
 			{
-				add("getNumSegments", ID::Integer, (void*)Reader::size, "Reads the segmentation layout.",
-				    { { "$returnType", "Number of available segments" } });
+				add("getNumSegments", ID::Integer, (void*)Reader::size);
 				auto segment = method(st, "getSegment", TypeInfo(range, false, true), (void*)Reader::segment);
 				segment.addArgs("index", TypeInfo(ID::Integer));
-				segment.document("Selects a segment without copying.",
-					{ { "$returnType", "View of its elements" }, { "index", "Zero-based segment number" } });
 				st->addExternalMemberFunction(segment);
 			}
 		}
@@ -150,6 +133,10 @@ struct SampleAnalysisHelpers
 		builder.addTypeTemplateParameter("ElementType");
 		builder.addIntTemplateParameter("Index");
 		builder.addIntTemplateParameter("Segmented");
+		if (writer)
+			SET_SNEX_DOCS(&builder, AnalysisWriter);
+		else
+			SET_SNEX_DOCS(&builder, AnalysisReader);
 		builder.addInitFunction([&c, writer](const Data& d, StructType* st)
 		{
 			if (!d.expectTemplateParameterAmount(3))
@@ -260,6 +247,7 @@ struct SampleAnalysisHelpers
 		add("block", ref("ProcessDataDyn"), (void*)Pass::process);
 		st->setInternalProperty("UseMirLabels", true);
 		st->setSizeFromObjectSize(sizeof(Pass));
+		SET_SNEX_DOCS(st, AnalysisPass);
 		c.registerExternalComplexType(st);
 	}
 
@@ -317,6 +305,7 @@ struct SampleAnalysisHelpers
 		using Helpers = TemplateClassBuilder::VariadicHelpers;
 		TemplateClassBuilder builder(c, parent.getChildId("processor"));
 		builder.addVariadicTypeTemplateParameter("Analysers");
+		SET_SNEX_DOCS(&builder, sample_analysis::processor);
 		builder.addFunction(Helpers::getFunction);
 		builder.addInitFunction([](const Data& d, StructType* st)
 		{
@@ -510,6 +499,7 @@ Result SampleAnalysisLibraryBuilder::registerTypes()
 		*d.r = Result::fail("Reader requires a completed analyser");
 		return nullptr;
 	};
+	SET_SNEX_DOCS(&reader, sample_analysis::Reader);
 	c.addTemplateClass(reader);
 	return Result::ok();
 }
