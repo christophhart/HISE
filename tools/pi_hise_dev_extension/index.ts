@@ -18,7 +18,7 @@ import { registerTracking } from "./src/tracking";
 import { pendingRefinement, registerSync, recoveryPending } from "./src/sync";
 import { documentStamp, pickup } from "./src/pickup";
 import { createHash } from "node:crypto";
-import { documents, roadmap } from "./src/documents";
+import { documents, parsePlan, roadmap } from "./src/documents";
 import { referenceWarnings, relocateLinks } from "./src/draftReferences";
 import { openProject, projectCompletions, projectId } from "./src/projects";
 
@@ -108,7 +108,7 @@ async function draftProject(pi: ExtensionAPI, ctx: ExtensionContext, name: strin
 	const { signal } = controller;
 	const branch = ctx.sessionManager.getLeafId();
 	const { text, sources } = source ? { text: source, sources: [source] } : discussion(ctx);
-	if (!text) return documents(base, name, "{}");
+	if (!text) return { draft: documents(base, name, "{}"), warning: "" };
 	const model = ctx.model;
 	if (!model) throw new Error("Select a model to draft from this discussion.");
 	await progress.advance(1);
@@ -163,7 +163,15 @@ async function draftProject(pi: ExtensionAPI, ctx: ExtensionContext, name: strin
 	const ambiguous = relocateLinks(`${storage(root).projectRoot}/${name}`, sources, draft);
 	if (ambiguous.length) ctx.ui.notify(`Multiple source directories; review links: ${ambiguous.join(", ")}`, "warning");
 	if (warnings.length) ctx.ui.notify(`Review references not found verbatim in draft:\n${warnings.join("\n")}`, "warning");
-	return draft;
+	let warning = "";
+	if (!parsePlan(draft["PLAN.md"]).length) {
+		const review = /(?:^|\n)### Initialization review\s+([^\n]+)/.exec(draft["FUTURE.md"])?.[1];
+		const reason = review ? `Draft review: ${review.slice(0, 400)}${review.length > 400 ? "..." : ""}`
+			: "The source may describe work owned elsewhere or lack a clear local objective.";
+		warning = `No local milestones were generated. ${reason}\n\n`
+			+ "Cancel to clarify ownership or scope and retry /project, or continue with an empty roadmap.";
+	}
+	return { draft, warning };
 }
 
 export default function hiseProjects(pi: ExtensionAPI) {
@@ -457,8 +465,10 @@ export default function hiseProjects(pi: ExtensionAPI) {
 				const current = project.readPlan(!existing);
 				let preview: string;
 				if (current === undefined) {
-					const draft = await withProgress(ctx, controller, `Initializing ${name}`, draftStages.slice(0, 5),
-						progress => draftProject(pi, ctx, name, controller, progress, source));
+					const { draft, warning } = await withProgress(ctx, controller, `Initializing ${name}`,
+						draftStages.slice(0, 5), progress => draftProject(pi, ctx, name, controller, progress, source));
+					if (warning && !await ctx.ui.confirm(`Create ${name} without milestones?`, warning,
+						{ signal: controller.signal })) return;
 					const supplied = proposal?.purpose ?? (!ctx.sessionManager.buildSessionProjection().messages.length
 						? await ctx.ui.input("Project purpose and benefit") : "");
 					if (supplied === undefined) return;

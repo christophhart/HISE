@@ -87,7 +87,9 @@ project per session. The command displays a roadmap, then stops.
   directories are flagged rather than guessed. This costs model usage. Review
   documents before sharing them; conversation text can contain sensitive data.
 - An empty conversation uses templates without a request. The model can also
-  return an empty object for insufficient context. Provider or validation errors
+  return an empty object for insufficient context. If a generated draft has no
+  milestones, `/project` asks before creating the project. Cancel to clarify
+  ownership or scope and retry in the same session. Provider or validation errors
   are reported, not silently turned into a successful empty project. Drafting
   allows up to 10 minutes; Escape cancels the terminal spinner. After a timeout,
   retry with the same name in the same session without repeating `/readanddump`.
