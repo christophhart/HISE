@@ -1317,6 +1317,7 @@ FileBrowser::~FileBrowser()
 	saveOpennessState();
 
 	stopTimer();
+	includeTreeView->deleteRootItem();
 	fileTreeComponent->removeListener(this);
 
 	if (rootWindow != nullptr)
@@ -2098,6 +2099,8 @@ void FileBrowser::rebuildIncludeTree()
 	auto nr = new IncludeTreeRootItem(mc, searchTerm);
 	nr->setLinesDrawnForSubItems(false);
 	
+	// TreeView borrows its root. Each subtree retains the previous diagnostic snapshot.
+	includeTreeView->deleteRootItem();
 	includeTreeView->setRootItem(nr);
 
 	if (opennessState != nullptr)

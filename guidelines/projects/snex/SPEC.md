@@ -10,3 +10,8 @@
 - Distinguish handwritten from generated, implementation from observed results, and maintainer verification from acceptance. A v8 exchange or Windows native runner smoke test is not a v9 cross-platform result.
 - Preserve clone capacity versus active count and broadcast checks. Clone scratch is not an acceptance fixture. Offline canonical XML conversion is optional and does not block compilation.
 - Preserve legacy source loading, compilation, execution and export without mandatory conversion to SNOB or `SnexSession`. Keep shared tools and the standalone playground. Existing callable bindings do not imply general reference transfer or named schemas.
+
+
+## Refinements - Contract updates
+
+- Project: On macOS, the SNEX compiler and playground build scripts must pass an explicit xcodebuild -jobs limit from HISE_BUILD_JOBS or, secondarily, the user's Xcode concurrency preference. Fall back to automatic scheduling if neither is valid. This replaces unconditional automatic scheduling on macOS; Windows remains unchanged.

@@ -526,6 +526,8 @@ BreakpointDebugTooltip::Content::Content(BreakpointDebugTooltip& parent, UriBrea
 
 BreakpointDebugTooltip::Content::~Content()
 {
+	if (complexViewer != nullptr)
+		complexViewer->deleteRootItem();
 	owner->removeUriBreakpointListener(this);
 }
 
@@ -625,6 +627,7 @@ void BreakpointDebugTooltip::Content::onEvaluation()
 
 			auto state = complexViewer->getOpennessState(true);
 
+			complexViewer->deleteRootItem();
 			complexViewer->setRootItem(new VarTreeViewItem(this, evaluatedValue, data.text));
 
 			if (state != nullptr)

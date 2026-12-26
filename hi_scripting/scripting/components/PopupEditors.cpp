@@ -778,7 +778,7 @@ bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c
 						auto sessions = jp->getGraphDebugSessions();
 						for (int i = 0; i < sessions.size(); ++i)
 							if (sessions[i]->getBaseLocation().sameUriAndProcessorId(l))
-								index = jp->getNumSnippets() + p->getMainController()->getNumExternalScriptFiles() + i;
+								index = indexList.size() - sessions.size() + i;
 					}
 #endif
 

@@ -81,7 +81,9 @@ replace cached/general tokens. Reuse receiver offsets only within the edited wor
 `HISE_INCLUDE_GRAPH_PREPROCESSOR` and `HISE_DSL_EXPERIMENTAL`. A matching network `.snex` takes priority
 over XML; require matching graph identity. Failure does not select XML or a last-good network. Keep the parent
 editor session for broken source. F5 saves even invalid text and recompiles the owning Script FX; processor
-compilation, not the key handler, replaces the interpreted network.
+compilation, not the key handler, replaces the interpreted network. The code editor lists `.snex` files
+watched by the selected processor, followed by its virtual debug sessions. For example, a file watched
+only by a Script FX should not appear in the Interface processor's selector.
 
 - Use routed source channels. Compile instantiated imports once per type into network-local immutable SNOBs;
   share definitions, not state. Local entries shadow disk entries only here; reject DLL collisions. Debug mode

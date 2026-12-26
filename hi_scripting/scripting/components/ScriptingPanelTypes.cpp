@@ -49,6 +49,21 @@ CodeEditorPanel::~CodeEditorPanel()
 }
 
 
+// Keep the selector, navigation and virtual debug document offsets in the same index space.
+static Array<ExternalScriptFile::Ptr> getEditorScriptFiles(MainController* mc, JavascriptProcessor* processor)
+{
+	Array<ExternalScriptFile::Ptr> files;
+	for (int i = 0; i < mc->getNumExternalScriptFiles(); ++i)
+	{
+		auto file = mc->getExternalScriptFile(i);
+		if (file == nullptr) continue;
+		if (file->getFile().hasFileExtension("snex") && !processor->watchesScriptFile(file.get()))
+			continue;
+		files.add(file);
+	}
+	return files;
+}
+
 Component* CodeEditorPanel::createContentComponent(int index)
 {
 	if (auto pe = getContent<PopupIncludeEditor>())
@@ -95,10 +110,11 @@ Component* CodeEditorPanel::createContentComponent(int index)
 	}
 	else
 	{
+		const auto files = getEditorScriptFiles(getMainController(), p);
 		auto externalIndex = index - numSnippets;
 #if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 		ReferenceCountedObjectPtr<JavascriptProcessor::GraphDebugSession> debug;
-		const int debugIndex = externalIndex - getMainController()->getNumExternalScriptFiles();
+		const int debugIndex = externalIndex - files.size();
 		if (ef == nullptr && debugIndex >= 0)
 		{
 			debug = p->getGraphDebugSessions()[debugIndex];
@@ -108,8 +124,8 @@ Component* CodeEditorPanel::createContentComponent(int index)
 		}
 #endif
 
-		if(ef == nullptr && isPositiveAndBelow(externalIndex, getProcessor()->getMainController()->getNumExternalScriptFiles()))
-			ef = getProcessor()->getMainController()->getExternalScriptFile(externalIndex);
+		if (ef == nullptr && isPositiveAndBelow(externalIndex, files.size()))
+			ef = files[externalIndex];
 
 		if (ef != nullptr)
 		{
@@ -272,7 +288,7 @@ void CodeEditorPanel::scriptWasCompiled(JavascriptProcessor *processor)
 		{
 			// Reopen a matching replacement, or return to its graph when debugging was disabled.
 			auto sessions = processor->getGraphDebugSessions();
-			const auto count = getMainController()->getNumExternalScriptFiles();
+			const auto count = getEditorScriptFiles(getMainController(), processor).size();
 			for (int i = 0; i < sessions.size(); ++i)
 			{
 				if (sessions[i]->matchesInstance(*old))
@@ -347,10 +363,8 @@ void CodeEditorPanel::fillIndexList(StringArray& indexList)
 			indexList.add(p->getSnippet(i)->getCallbackName().toString());
 		}
 
-		for (int i = 0; i < getMainController()->getNumExternalScriptFiles(); i++)
+		for (auto ef : getEditorScriptFiles(getMainController(), p))
 		{
-			auto ef = getMainController()->getExternalScriptFile(i);
-			
 			UriLocation loc;
 			loc.processorId = p->getUriProcessorId();
 			loc.uri = ef->getFile().getFullPathName();
@@ -372,7 +386,8 @@ void CodeEditorPanel::gotoLocation(Processor* p, const UriLocation& loc)
 		{
 			if (!sessions[i]->getBaseLocation().sameUriAndProcessorId(loc)) continue;
 			scriptPath.clear();
-			changeContentWithUndo(jp->getNumSnippets() + getMainController()->getNumExternalScriptFiles() + i);
+			const auto count = getEditorScriptFiles(getMainController(), jp).size();
+			changeContentWithUndo(jp->getNumSnippets() + count + i);
 			if (auto se = getContent<snex::ui::SnexSessionEditor>()) se->getEditor().editor.gotoLocation(loc);
 			return;
 		}
@@ -404,11 +419,10 @@ void CodeEditorPanel::gotoLocation(Processor* p, const UriLocation& loc)
 
 		int fileIndex = -1;
 
-		for (int i = 0; i < jp->getNumWatchedFiles(); i++)
+		const auto files = getEditorScriptFiles(getMainController(), jp);
+		for (int i = 0; i < files.size(); ++i)
 		{
-			auto f = jp->getWatchedFile(i);
-
-			if (loc.matchesFile(f))
+			if (loc.matchesFile(files[i]->getFile()))
 			{
 				fileIndex = i;
 				break;

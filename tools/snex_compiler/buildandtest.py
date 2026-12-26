@@ -10,6 +10,11 @@ import sys
 import tempfile
 
 
+if sys.platform == "darwin":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from snex_build_jobs import xcode_job_args
+
+
 COMPILER = Path(__file__).resolve().parent
 EXAMPLES = COMPILER / "examples"
 BUILDS = COMPILER / "Builds"
@@ -47,7 +52,7 @@ def debug_build():
         xcodebuild = shutil.which("xcodebuild")
         if not xcodebuild:
             raise RuntimeError("xcodebuild not found. Select an Xcode installation with xcode-select.")
-        command = [xcodebuild, "-project", str(project), "-target", "snex_compiler - ConsoleApp",
+        command = [xcodebuild, *xcode_job_args(), "-project", str(project), "-target", "snex_compiler - ConsoleApp",
                    "-configuration", "Debug", "-quiet", f"CONFIGURATION_BUILD_DIR={executable.parent}", "build"]
     else:
         raise RuntimeError("Supported platforms are Windows and macOS.")

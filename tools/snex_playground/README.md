@@ -112,6 +112,11 @@ inside `Builds/MacOSX/build/Debug/snex_playground.app`. CDB is Windows-only;
 `--no-cdb` is accepted on macOS but has no additional effect. Direct runs report
 process failures and captured output, not debugger stack traces.
 
+On macOS, the script passes `-jobs N` to `xcodebuild` using `HISE_BUILD_JOBS` first, then the Xcode
+preference `IDEBuildOperationMaxNumberOfConcurrentCompileTasks`. If neither is a positive integer,
+Xcode schedules automatically. The limit applies per build, not across simultaneous builds.
+For example: `HISE_BUILD_JOBS=4 python3 tools/snex_playground/buildandtest.py --build-only`.
+
 To compile without running the unit tests (for example, before running a focused snippet), use:
 
 ```text

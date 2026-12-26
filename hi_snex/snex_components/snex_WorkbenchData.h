@@ -1134,7 +1134,8 @@ public:
 
 	void setUseFileAsContentSource(const String& processorId, const File& f)
 	{
-		codeProvider = new DefaultCodeProvider(this, processorId, f);
+		fileCodeProvider = new DefaultCodeProvider(this, processorId, f);
+		codeProvider = fileCodeProvider.get();
 	}
 
 	bool setCode(const String& s, NotificationType recompileOnOk)
@@ -1262,6 +1263,8 @@ private:
 
 	WeakReference<Holder> holder;
 
+	// Only the file fallback is created here. Other providers belong to the caller.
+	ScopedPointer<DefaultCodeProvider> fileCodeProvider;
 	WeakReference<CodeProvider> codeProvider;
 	ScopedPointer<CompileHandler> compileHandler;
 	TestData currentTestData;

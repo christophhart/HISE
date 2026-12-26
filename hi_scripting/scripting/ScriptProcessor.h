@@ -283,6 +283,8 @@ public:
 
 	int getNumWatchedFiles() const noexcept;
 
+	bool watchesScriptFile(const ExternalScriptFile* file) const noexcept { return watchers.contains(file); }
+
 	File getWatchedFile(int index) const;
 
 	bool isEmbeddedSnippetFile(int index) const;

@@ -5,6 +5,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+if sys.platform == "darwin":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from snex_build_jobs import xcode_job_args
+
 ROOT = Path(__file__).resolve().parents[2]
 PLAYGROUND_DIR = ROOT / "tools" / "snex_playground"
 SOLUTION = PLAYGROUND_DIR / "Builds" / "VisualStudio2026" / "snex_playground.sln"
@@ -175,7 +179,7 @@ def main():
             print("xcodebuild was not found. Select an Xcode installation with xcode-select.", file=sys.stderr)
             return 2
         build_command = [
-            xcodebuild, "-project", str(project), "-target", "snex_playground - App",
+            xcodebuild, *xcode_job_args(), "-project", str(project), "-target", "snex_playground - App",
             "-configuration", "Debug", "-quiet", f"CONFIGURATION_BUILD_DIR={MAC_BUILD_DIR}", "build",
         ]
     else:

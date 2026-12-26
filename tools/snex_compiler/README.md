@@ -17,6 +17,11 @@ build HISE, or select a Release configuration.
 - macOS: Xcode with `xcodebuild` available. The script builds the `snex_compiler - ConsoleApp`
   target in `Builds/MacOSX/snex_compiler.xcodeproj`. Output: `Builds/MacOSX/build/Debug/snex_compiler`.
 
+On macOS, the script passes `-jobs N` to `xcodebuild` using `HISE_BUILD_JOBS` first, then the Xcode
+preference `IDEBuildOperationMaxNumberOfConcurrentCompileTasks`. If neither is a positive integer,
+Xcode schedules automatically. The limit applies per build, not across simultaneous builds.
+For example: `HISE_BUILD_JOBS=4 python3 tools/snex_compiler/buildandtest.py --build-only`.
+
 If the project is missing, resave `tools/snex_compiler/snex_compiler.jucer` in Projucer first.
 
 When the SNEX dev extension is installed, successful Debug builds also refresh its private
