@@ -625,6 +625,23 @@ ExternalPreprocessorDefinition::List GlobalScope::getDefaultDefinitions()
 		defaultMacros.add(dprs);
 	}
 
+	// Match range.h: invert the normalised side, not the physical value or the step direction.
+	auto addInvertedRange = [&](String suffix, String functionSuffix, String extra)
+	{
+		ExternalPreprocessorDefinition macro(ExternalPreprocessorDefinition::Type::Macro);
+		auto argument = extra.isEmpty() ? String() : ", " + extra;
+		macro.name = "DECLARE_PARAMETER_RANGE" + suffix + "_INV(name, minValue, maxValue" + argument + ")";
+		macro.value = "struct name { MIN_MAX(minValue, maxValue) "
+			"static double to0To1(double input) { return 1.0 - ranges::to0To1" + functionSuffix
+			+ "(min, max" + argument + ", input); } "
+			"static double from0To1(double input) { return ranges::from0To1" + functionSuffix
+			+ "(min, max" + argument + ", 1.0 - input); } };";
+		defaultMacros.add(macro);
+	};
+	addInvertedRange({}, {}, {});
+	addInvertedRange("_SKEW", "Skew", "skewValue");
+	addInvertedRange("_STEP", "Step", "stepValue");
+
 	ExternalPreprocessorDefinition npv(ExternalPreprocessorDefinition::Type::Definition);
 	npv.name = "NUM_POLYPHONIC_VOICES";
 	npv.value = String(1);

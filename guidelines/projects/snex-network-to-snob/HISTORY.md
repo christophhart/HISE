@@ -70,6 +70,34 @@ The existing JIT `wrap::node` alias is not the desired implementation. `hi_dsp_l
 
 - archive: Fixed LSP inherited setter discovery by supplying standard compiler preprocessor definitions. Generated and handwritten DriveVolume reported no diagnostics; missing setters remain rejected. 51 LSP tests, 998 playground tests and the inherited parameter CLI regression passed.
 
+- accepted: Maintainer signed off M4. Generated alias adoption next; standalone reload proof remains M5.
+
+### Interview progress
+- Review: Guard JIT emission explicitly; preserve non-JIT behavior, with no legacy JIT compatibility obligation. Discuss unguarded C++ exporter impacts first. Capture permanent byte-exact DLL baselines and rejection behavior before edits. M4 uses an explicit allowlist, DriveVolume, nested chains, range conversions and public fan-out. M4.1 adds single and multiple modulation outputs, xfader template parsing and one external math.table LUT before M5.
+<!-- end interview progress -->
+
+
+- Start in `hi_snex/snex_cpp_builder/snex_jit_ValueTreeBuilder.cpp` (`rebuild`, `getGlueCode`), alongside `snex_jit_CppBuilder.*` and `snex_jit_SnexCppConverter.*`. Audit `CustomNodeProperties`, backend-only providers and headless availability of node properties, channels, voices and ranges. Account for builder use in `hi_snex/snex_components/snex_WorkbenchData.cpp` before cleanup.
+- Validate schema, root, IDs, paths and connections. Preflight every node, wrapper and connection against bindings and verified semantics. Collect network path, node ID, factory ID and reason per failure.
+- Share traversal, type declarations, connection paths, ranges, defaults, channel calculations and slots with C++ export. Emit deterministic includes, nested types and legal SNEX methods in child order, constructor wiring and only necessary overrides.
+- Carry the D0 fixture into generation. The illustrative target uses `<container>`, `<parameter>`, `<wrap>` and `<math>` with `template <int NV> struct MyNetwork: public container::chain<parameter::plain<math::add<NV>, 0>, wrap::fix<2, math::add<NV>>, math::mul<NV>>`. In `MyNetwork()`, obtain `auto& add = this->get<0>();` and `auto& multiply = this->get<1>();`, then emit `this->getParameter<0>().connect<0>(add);` and `multiply.setParameter<0>(0.5);`. This is not a passing fixture.
+- Pass parameter PODs and node properties directly, preserving order, IDs, ranges, defaults, channels, tail, events, modulation and slots.
+
+### Acceptance
+
+- Check callback ABI and compare representative DLL output before and after the shared builder change without changing DLL eligibility.
+- Reject unverified semantics and unsupported embedded resources with actionable diagnostics; never silently skip, reorder or publish partial output.
+
+- Before builder edits retain byte-exact DLL headers for DriveVolume and a nested ranged chain, plus a stable rejection case. Backend verification stays with the maintainer. Only opt in for `Format::JitCompiledInstance`; no legacy JIT compatibility required. Discuss any unguarded C++ exporter impact before implementation.
+- Use an explicit allowlist until the metadata scheme matures. Cover nested chains, independent target ranges and public fan-out. Reject split, modulation and data modes not yet verified.
+
+
+- Sync progress: Maintainer confirmed the inherited setter diagnostic fix works in Zed.
+
+- Signed off: DriveVolume and NestedRanges pass on both backends, including five fan-out positions with normalised and non-normalised sources. Fixed chain dispatch and dependent type identity. Added inverted range macros. 1002 playground tests passed; both fixtures clean in LSP, NestedRanges compiled at O3. XML supports linear ranges only. Standalone deployment and reload remain M5 checks.
+
+- Sync progress: Headless voice specialization remains a concern: eligible leaves currently receive NV unconditionally, and the playground DLL baseline lacks the fully initialized production node property registry.
+
 ## D.library-parity - Independently verify and extend DSP library parity
 
 The old split probe used the same serial inliner as chain and returned 0.125 instead of the expected parallel 0.25. This discrepancy is independent of inheritance progress.

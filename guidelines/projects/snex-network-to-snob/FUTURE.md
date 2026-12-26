@@ -54,36 +54,16 @@
 - Reject unsupported conversions rather than defaulting to identity.
 - D exit: handwritten nested access and real stereo automation survive source-free O3 reload.
 
-## M4 - E: Validate network eligibility and generate wrapped SNEX
+## M4.alias - Support templated using declarations and adopt generated aliases
 
-### Interview progress
-- Review: Guard JIT emission explicitly; preserve non-JIT behavior, with no legacy JIT compatibility obligation. Discuss unguarded C++ exporter impacts first. Capture permanent byte-exact DLL baselines and rejection behavior before edits. M4 uses an explicit allowlist, DriveVolume, nested chains, range conversions and public fan-out. M4.1 adds single and multiple modulation outputs, xfader template parsing and one external math.table LUT before M5.
-<!-- end interview progress -->
-
-
-- Start in `hi_snex/snex_cpp_builder/snex_jit_ValueTreeBuilder.cpp` (`rebuild`, `getGlueCode`), alongside `snex_jit_CppBuilder.*` and `snex_jit_SnexCppConverter.*`. Audit `CustomNodeProperties`, backend-only providers and headless availability of node properties, channels, voices and ranges. Account for builder use in `hi_snex/snex_components/snex_WorkbenchData.cpp` before cleanup.
-- Validate schema, root, IDs, paths and connections. Preflight every node, wrapper and connection against bindings and verified semantics. Collect network path, node ID, factory ID and reason per failure.
-- Share traversal, type declarations, connection paths, ranges, defaults, channel calculations and slots with C++ export. Emit deterministic includes, nested types and legal SNEX methods in child order, constructor wiring and only necessary overrides.
-- Carry the D0 fixture into generation. The illustrative target uses `<container>`, `<parameter>`, `<wrap>` and `<math>` with `template <int NV> struct MyNetwork: public container::chain<parameter::plain<math::add<NV>, 0>, wrap::fix<2, math::add<NV>>, math::mul<NV>>`. In `MyNetwork()`, obtain `auto& add = this->get<0>();` and `auto& multiply = this->get<1>();`, then emit `this->getParameter<0>().connect<0>(add);` and `multiply.setParameter<0>(0.5);`. This is not a passing fixture.
-- Pass parameter PODs and node properties directly, preserving order, IDs, ranges, defaults, channels, tail, events, modulation and slots.
+- Use the [maintainer proposal](../../proposals/snex-template-using-alias.md) for coverage and open questions. Audit actual C++ generator uses before deciding the supported subset.
+- Reproduce `template <int X> using Y = core::gain<X>; Y<1> gain;` on both backends. Inspect ClassParser and BlockParser. Preserve the underlying type's identity and defer dependent resolution until specialization, without textual substitution.
 
 ### Acceptance
 
-- Check callback ABI and compare representative DLL output before and after the shared builder change without changing DLL eligibility.
-- Reject unverified semantics and unsupported embedded resources with actionable diagnostics; never silently skip, reorder or publish partial output.
+- Verify concrete aliases, distinct specializations, composition, inheritance and invalid arguments. Reuse UsingTemplate for DriveVolume and NestedRanges. Preserve channel constraints, wiring, callback and audio checks, refresh inspection dumps and compare byte-exact DLL baselines. Discuss unguarded C++ exporter impacts first.
 
-- Before builder edits retain byte-exact DLL headers for DriveVolume and a nested ranged chain, plus a stable rejection case. Backend verification stays with the maintainer. Only opt in for `Format::JitCompiledInstance`; no legacy JIT compatibility required. Discuss any unguarded C++ exporter impact before implementation.
-- Use an explicit allowlist until the metadata scheme matures. Cover nested chains, independent target ranges and public fan-out. Reject split, modulation and data modes not yet verified.
-
-- Sync progress: archive - [History](HISTORY.md#m4---e-validate-network-eligibility-and-generate-wrapped-snex)
-
-- Sync progress: Maintainer confirmed the inherited setter diagnostic fix works in Zed.
-
-- Sync progress: DriveVolume parity pass is complete. NestedRanges JIT generation, range conversions, public fan-out and remaining eligibility coverage are outstanding. Generated standalone deployment and reload remain M5 checks.
-
-- Sync progress: Headless voice specialization remains a concern: eligible leaves currently receive NV unconditionally, and the playground DLL baseline lacks the fully initialized production node property registry.
-
-- Sync progress: Maintainer saved the templated using declarations follow-up as a separate proposal. It remains proposed, not an approved milestone.
+- Sync progress: Templated aliases are the last identified language limitation preventing structural parity for DriveVolume and NestedRanges. Investigate removing JIT-specific flushIfNot() exceptions and restoring shared type declaration and deduplication.
 
 ## M4.1 - E: Generate modulation connections and external table forwarding
 
@@ -142,9 +122,9 @@
 
 ## Follow-ups - Unapproved
 
-### Proposed M4.alias - Support templated using declarations before M4.1
+### Template alias proposal history
 
-- Proposed order: M4 -> M4.alias -> M4.1. Keep M4 on its current path. Before adding multi-output wiring, let SNEX reuse the named template structure of the C++ generator instead of inlining increasingly large base types because of a parser limitation.
+- Promoted to M4.alias before M4.1 to avoid inlining increasingly large types.
 - Reproduced on MIR and the interpreter: with `#include <core>`, `template <int X> using Y = core::gain<X>; Y<1> gain;` fails with `X can't be resolved`. The concrete `using Y = core::gain<1>; Y gain;` succeeds. The equivalent DriveVolume base alias fails to resolve `NV`.
 - Start with integer template parameters used by the generator. Inspect `ClassParser::parseStatement` and `BlockParser::parseUsingAlias`; defer dependent type resolution until specialization and preserve the underlying type's identity. No general C++ template expansion project or textual substitution.
 - Acceptance: preserve the concrete control, exercise distinct specializations and invalid arguments, and compile the original idiom on both backends. Generate a named `DriveVolume` chain base using `UsingTemplate` where possible. Retain `wrap::fix`, parameter wiring, callback and smoothing checks, refresh the inspection dump and verify byte-identical DLL baselines. Discuss any unguarded C++ exporter impact first.

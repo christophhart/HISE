@@ -72,8 +72,16 @@ Pass the root `Node` with its `Network` parent attached to `ValueTreeBuilder` us
 The file-scope `#parameters <NodeId>` block is the public interface. Use normal source analysis to
 populate the wrapped creation context and resolve `Parameters::Name` in declaration order. There is
 no separate builder-supplied parameter vector. On failure check `r`; no partial source is returned.
-The initial profile covers flat chains of `core.gain` and `math.tanh` with direct, matching-range
-public bindings. Nested chains, converted ranges, fan-out, modulation and data slots are not yet enabled.
+The current profile covers `core.gain` and `math.tanh` in flat or nested non-empty chains. Root
+parameters can target multiple leaves across container boundaries, with matching or converted linear
+ranges. Nested local parameter interfaces, inverted or nonlinear XML ranges, modulation and data slots
+remain outside this profile.
+
+For scaled fan-out, `parameter::chain` normalises the public value once. Each `parameter::from0To1`
+then maps it to the target range. `connect<I>` selects branch I and binds that branch's local
+`connect<0>`. The shared generator emits `DECLARE_PARAMETER_RANGE` for linear conversion. Handwritten
+SNEX also supports `_STEP` and `_SKEW` variants and the `_INV` suffix on all three. Inversion acts
+on the normalised side of the conversion, as in C++ `range.h`.
 
 **Container invariant:** The first processor must supply a compile-time channel count. C++ reads
 `FirstElementType::NumChannels` in `Helpers::getNumChannelsOfFirstElement()`. Both generators use

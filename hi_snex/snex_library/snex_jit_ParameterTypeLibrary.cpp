@@ -402,11 +402,16 @@ Result ParameterLibraryBuilder::registerTypes()
 			cFunc.inliner = Inliner::createHighLevelInliner(cFunc.id, [st](InlineData* b)
 				{
 					auto d = b->toSyntaxTreeData();
+					if (d->templateParameters.size() != 1 || !d->templateParameters[0].constantDefined)
+						return Result::fail("Expected a constant chain connection index");
 
+					const int parameterIndex = d->templateParameters[0].constant;
+					if (!isPositiveAndBelow(parameterIndex, st->getNumMembers()))
+						return Result::fail("Invalid chain connection index " + String(parameterIndex));
 
-
-					int parameterIndex = d->templateParameters.getFirst().constant;
+					// As in parameter::chain, Index selects the child, then its local connect<0> binds the target.
 					auto targetType = TCH::getSubTypeFromTemplate(st, parameterIndex + 1);
+					ScopedValueSetter<int> localIndex(d->templateParameters.getReference(0).constant, 0);
 					auto newCall = TCH::createFunctionCall(targetType, d, "connect", d->args);
 					TCH::addChildObjectPtr(newCall, d, st, parameterIndex);
 

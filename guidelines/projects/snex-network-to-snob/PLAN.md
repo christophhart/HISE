@@ -18,11 +18,15 @@ Compile visual or DSL-authored scriptnode networks into standalone JIT-compiled 
   Interview: pending
 - [ ] M3 - D: Verify persistent parameter bindings and stereo automation
   Interview: pending
-- [ ] M4 - E: Validate network eligibility and generate wrapped SNEX
+- [x] M4 - E: Validate network eligibility and generate wrapped SNEX
+  Status: accepted
   Requires: #D0
   Interview: review
-- [ ] M4.1 - E: Generate modulation connections and external table forwarding
+- [ ] M4.alias - Support templated using declarations and adopt generated aliases
   Requires: #M4
+  Interview: pending
+- [ ] M4.1 - E: Generate modulation connections and external table forwarding
+  Requires: #M4.alias
   Interview: pending
 - [ ] M5 - E: Deliver network CLI commands and generated differential proof
   Requires: #D0, #M4.1

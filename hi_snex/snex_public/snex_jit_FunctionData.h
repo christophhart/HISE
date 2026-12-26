@@ -835,6 +835,26 @@ struct TemplatedComplexType : public ComplexType,
 
 	bool forEach(const TypeFunction&, Ptr, void*) { return false; }
 
+	// The display name omits dependent arguments. Interning by name alone can replace an
+	// outer chain by its inner chain, or merge two ranges bound to different targets.
+	bool matchesOtherType(const ComplexType& other) const override
+	{
+		auto rhs = dynamic_cast<const TemplatedComplexType*>(&other);
+		if (rhs == nullptr || !(c.id == rhs->c.id) || d.tp.size() != rhs->d.tp.size())
+			return false;
+
+		for (int i = 0; i < d.tp.size(); ++i)
+		{
+			const auto& a = d.tp.getReference(i);
+			const auto& b = rhs->d.tp.getReference(i);
+			if (a.argumentId != b.argumentId || a.variadic != b.variadic || a != b
+				|| a.type.getTemplateId() != b.type.getTemplateId()
+				|| a.type.isConst() != b.type.isConst() || a.type.isRef() != b.type.isRef())
+				return false;
+		}
+		return true;
+	}
+
 	juce::String toStringInternal() const override
 	{
 		return "template " + c.id.toString();

@@ -327,16 +327,22 @@ Result ValueTreeBuilder::validateJitNetwork() const
 		checkFields(node, node, { "ID", "FactoryPath", "Bypassed" });
 		if (node.getProperty(PropertyIds::Bypassed, 0).toString() != "0")
 			reject(node, "Bypass is not supported");
+		const bool chain = node[PropertyIds::FactoryPath].toString() == "container.chain";
 		for (auto child : node)
-			if (child != node.getChildWithName(PropertyIds::Parameters) && child != children)
+			if (child != node.getChildWithName(PropertyIds::Parameters)
+				&& !(chain && child == node.getChildWithName(PropertyIds::Nodes)))
 				reject(node, "Unsupported node section: " + child.getType().toString());
 	};
 	checkNode(v);
 
 	StringArray ids;
 	ids.add(rootId);
+	Array<ValueTree> nodes;
 	for (auto child : children)
+		nodes.add(child);
+	for (int i = 0; i < nodes.size(); ++i)
 	{
+		auto child = nodes[i];
 		checkNode(child);
 		auto id = child[PropertyIds::ID].toString();
 		if (!child.hasType(PropertyIds::Node) || !validName(id) || ids.contains(id))
@@ -347,6 +353,16 @@ Result ValueTreeBuilder::validateJitNetwork() const
 		ids.add(id);
 
 		const auto factory = child[PropertyIds::FactoryPath].toString();
+		if (factory == "container.chain")
+		{
+			auto nested = child.getChildWithName(PropertyIds::Nodes);
+			if (nested.getNumChildren() == 0 || child.getChildWithName(PropertyIds::Parameters).getNumChildren() != 0)
+				reject(child, "Expected a non-empty inner chain with no local parameters");
+			for (auto n : nested)
+				nodes.add(n);
+			continue;
+		}
+
 		StringArray names;
 		if (factory == "core.gain")
 			names = { "Gain", "Smoothing", "ResetValue" };
@@ -394,26 +410,30 @@ Result ValueTreeBuilder::validateJitNetwork() const
 				reject(v, "Invalid range or default for " + name);
 		}
 		publicIds.add(name);
-		if (p.getNumChildren() != 1 || connections.getNumChildren() != 1)
+		if (p.getNumChildren() != 1 || connections.getNumChildren() == 0)
 		{
-			reject(v, "Expected one direct connection for " + name);
+			reject(v, "Expected at least one connection for " + name);
 			continue;
 		}
-		auto c = connections.getChild(0);
-		checkFields(v, c, { "NodeId", "ParameterId" });
-		auto target = children.getChildWithProperty(PropertyIds::ID, c[PropertyIds::NodeId]);
-		auto list = target.getChildWithName(PropertyIds::Parameters);
-		auto dest = list.getChildWithProperty(PropertyIds::ID, c[PropertyIds::ParameterId]);
-		auto key = c[PropertyIds::NodeId].toString() + "." + c[PropertyIds::ParameterId].toString();
-		if (!c.hasType(PropertyIds::Connection) || !dest.isValid() || targets.contains(key)
-			|| c.getNumChildren() != 0 || c[PropertyIds::Expression].toString().isNotEmpty())
-			reject(v, "Invalid or unsupported connection: " + name + " -> " + key);
-		else if (!dest.hasType(PropertyIds::Parameter))
-			reject(target, "Invalid target parameter: " + key);
-		else if (!RangeHelpers::isEqual(RangeHelpers::getDoubleRange(p), RangeHelpers::getDoubleRange(dest))
-			|| RangeHelpers::getDoubleRange(dest).inv)
-			reject(target, "Range conversion not supported for " + key);
-		targets.add(key);
+		for (auto c : connections)
+		{
+			checkFields(v, c, { "NodeId", "ParameterId" });
+			auto nodeId = c[PropertyIds::NodeId].toString();
+			auto parameterId = c[PropertyIds::ParameterId].toString();
+			auto key = nodeId + "." + parameterId;
+			if (!c.hasType(PropertyIds::Connection) || c.getNumChildren() != 0 || targets.contains(key)
+				|| nodeId == rootId || !ids.contains(nodeId) || parameterId.isEmpty())
+			{
+				reject(v, "Invalid or unsupported connection: " + name + " -> " + key);
+				continue;
+			}
+			auto dest = ValueTreeIterator::getTargetParameterTree(c);
+			if (!dest.hasType(PropertyIds::Parameter))
+				reject(v, "Invalid target parameter: " + key);
+			else if (RangeHelpers::getDoubleRange(dest).inv)
+				reject(v, "Unsupported inverted target: " + key);
+			targets.add(key);
+		}
 	}
 	return errors.isEmpty() ? Result::ok() : Result::fail(errors.joinIntoString("\n"));
 }
@@ -1133,7 +1153,8 @@ Node::Ptr ValueTreeBuilder::parseContainer(Node::Ptr u)
 		}
 #endif
 
-		u->flushIfNot();
+		if (outputFormat != Format::JitCompiledInstance)
+			u->flushIfNot();
 
 	}
 
@@ -1642,7 +1663,8 @@ PooledParameter::Ptr ValueTreeBuilder::parseParameter(const ValueTree& p, Connec
 
 		addIfNotEmptyLine();
 
-		ch->flushIfNot();
+		if (outputFormat != Format::JitCompiledInstance)
+			ch->flushIfNot();
 		addEmptyLine();
 
 		return addParameterAndReturn(ch);
@@ -2020,7 +2042,8 @@ snex::cppgen::PooledParameter::Ptr ValueTreeBuilder::createParameterFromConnecti
 
 			*up << r->id.toExpression();
 
-			up->flushIfNot();
+			if (outputFormat != Format::JitCompiledInstance)
+				up->flushIfNot();
 			addEmptyLine();
 
 			return addParameterAndReturn(up);

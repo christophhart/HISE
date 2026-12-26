@@ -265,7 +265,7 @@ Use `e.isNoteOff()` to identify a release even when its velocity is nonzero. `e.
 CC. Like HiseScript MessageHolder, controller numbers 128 and 129 select pitch bend and aftertouch;
 pitch bend values use all 14 bits. See the [event example](../snex_playground/test_files/regression/event_message_holder.h).
 
-### Generated DriveVolume builder check (development)
+### Generated network builder checks (development)
 
 The [network fixture](../snex_playground/network_fixtures/DriveVolume.xml) exercises the internal
 `ValueTreeBuilder` JIT path, not CLI network XML input. From the repository root run
@@ -277,7 +277,13 @@ constructor defaults reference `Parameters::Drive` and `Parameters::Volume`. The
 the same indices in `instance::Parameters` as `static constexpr int` constants. Tests compare parsed
 parameter metadata with the XML and check initialization without host setters. They also cover
 mono and stereo generation, wrapped stereo compilation on both backends, gain
-smoothing, explicit `HasTail` and `SuspendOnSilence` overrides, rejected inputs and DLL header comparisons. It does not test generated SNOB export or source-free reload.
+smoothing, explicit `HasTail` and `SuspendOnSilence` overrides, rejected inputs and DLL header comparisons.
+
+[NestedRanges.xml](../snex_playground/network_fixtures/NestedRanges.xml) exercises fan-out across a
+nested chain. Compare [generated SNEX](../snex_playground/network_fixtures/NestedRanges.snex) with
+[DLL output](../snex_playground/network_fixtures/NestedRanges.h). The public `Amount` maps 0..1 to
+-24..24 dB before `tanh` and -24..0 dB afterward. The same test repeats with a -10..10 source range.
+The builder checks do not test generated SNOB export or source-free reload.
 
 ### Handwritten DriveVolume deployment check
 

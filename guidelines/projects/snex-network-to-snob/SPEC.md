@@ -34,3 +34,5 @@
 - M4: Initialize public defaults in generated constructors without relying on host setters. Use explicitly qualified Parameters::Name indices for public connections and defaults on both targets, superseding numeric public indices and host-only initialization.
 
 - M4: Generate a C++ Parameters struct with static constexpr int indices. This explicitly permits the corresponding DLL golden header changes, superseding byte-exact preservation of the prior headers for this change only.
+
+- M4: Reuse the C++ range declaration emitter and DECLARE_PARAMETER_RANGE macro family in SNEX, including inverted linear, skew and step variants. Match C++ fan-out semantics by selecting child I and binding its local connect<0>(), superseding propagation of the parent connection index. Nonlinear and inverted XML generation remain unverified.

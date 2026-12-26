@@ -1191,6 +1191,111 @@ void SnexComplexTests::testValueTreeCodeBuilder()
 			scope.registerCodeTransformer(t);
 	};
 
+	// Temporary M4 inspection dumps. Keep the actual compiler input beside each DLL fixture.
+	auto dumpNetwork = [this](const File& folder, const String& name, const String& code)
+	{
+		auto dump = folder.getChildFile(name + ".snex");
+		MemoryBlock previous;
+		auto bytes = code.toRawUTF8();
+		auto size = code.getNumBytesAsUTF8();
+		if (!dump.loadFileAsData(previous) || !previous.matches(bytes, size))
+			expect(dump.replaceWithData(bytes, size), dump.getFullPathName());
+	};
+
+	/** Setup: One normalised control feeds two gain ranges across an inner gain/tanh chain.
+	 *  Scenario: Compile on both backends and render after each 10 ms ramp settles.
+	 *  Expected: The constructor sets Amount=0.5 and both branches track subsequent changes.
+	 */
+	if (shouldRunTest("Network generated NestedRanges"))
+	{
+		using Builder = cppgen::ValueTreeBuilder;
+		auto folder = JitFileTestCase::getTestFileDirectory().getSiblingFile("network_fixtures");
+		auto xml = XmlDocument::parse(folder.getChildFile("NestedRanges.xml"));
+		expect(xml != nullptr);
+		if (xml == nullptr)
+			return;
+		auto network = ValueTree::fromXml(*xml);
+		Builder builder(network.getChild(0), Builder::Format::JitCompiledInstance);
+		auto result = builder.createJitCode();
+		expect(result.r.wasOk(), result.r.getErrorMessage());
+		if (result.r.failed())
+			return;
+		dumpNetwork(folder, "NestedRanges", result.code);
+		auto compact = result.code.removeCharacters(" \t\r\n");
+		expect(compact.contains("wrap::fix<2,container::chain<parameter::empty,wrap::fix<2,core::gain<NV>>"));
+		expect(compact.contains("DECLARE_PARAMETER_RANGE(Amount_0Range,-24.0,24.0)"));
+		expect(compact.contains("DECLARE_PARAMETER_RANGE(Amount_1Range,-24.0,0.0)"));
+		// The paired backends share native roots. Recompile so the previous automation sweep
+		// cannot overwrite the constructor default before the other backend observes it.
+		auto checkSweep = [&](const Builder::JitBuildResult& generated, bool interpreter, double min, double max)
+		{
+			GlobalScope scope;
+			registerNetwork(scope, generated, network);
+			Compiler compiler(scope);
+			auto objects = compiler.compileJitAndInterpreter(generated.code);
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			auto obj = interpreter ? &objects.first : &objects.second;
+			expect(bool(*obj));
+			if (!*obj)
+				return;
+			SnexCallableObjectBase::FunctionCollection callbacks;
+			auto status = obj->initialiseScriptnodeFunctions(callbacks);
+			expect(status.wasOk(), status.getErrorMessage());
+			using Slot = SnexCallableObjectBase::FunctionCollection::CallbackSlot;
+			using Prototypes = scriptnode::SnexCallableObjectNode::prototypes;
+			auto frame = callbacks.functions[(int)Slot::processFrame2];
+			auto setter = (*obj)["setParameter0"];
+			expect(frame.second != nullptr && setter.isValid());
+			if (status.failed() || !setter.isValid() || frame.second == nullptr)
+				return;
+			PrepareSpecs ps;
+			ps.sampleRate = 48000.0;
+			ps.blockSize = 64;
+			ps.numChannels = 2;
+			ps.voiceIndex = scope.getPolyHandler();
+			(*obj)["prepare"].callVoid(&ps);
+			(*obj)["reset"].callVoid();
+			for (double amount : { 0.5, 0.0, 0.25, 0.75, 1.0 })
+			{
+				if (amount != 0.5)
+					setter.callVoid(min + (max - min) * amount);
+				const auto pre = Decibels::decibelsToGain(-24.0 + 48.0 * amount);
+				const auto post = Decibels::decibelsToGain(-24.0 + 24.0 * amount);
+				for (int i = 0; i <= 480; ++i)
+				{
+					span<float, 2> data = { 0.25f, -0.5f };
+					if (frame.first != nullptr)
+						((Prototypes::processFrame2_obj)frame.second)(frame.first, &data);
+					else
+						((Prototypes::processFrame2)frame.second)(&data);
+					if (i == 480)
+					{
+						expectWithinAbsoluteError(data[0], (float)(std::tanh(0.25 * pre) * post), 0.00002f);
+						expectWithinAbsoluteError(data[1], (float)(std::tanh(-0.5 * pre) * post), 0.00002f);
+					}
+				}
+			}
+		};
+		for (bool interpreter : { true, false })
+			checkSweep(result, interpreter, 0.0, 1.0);
+
+		// With a non-normalised source, the shared chain must normalise once before fan-out.
+		auto amount = network.getChild(0).getChildWithName("Parameters").getChild(0);
+		amount.setProperty("MinValue", -10.0, nullptr);
+		amount.setProperty("MaxValue", 10.0, nullptr);
+		amount.setProperty("Value", 0.0, nullptr);
+		auto scaled = builder.createJitCode();
+		expect(scaled.r.wasOk(), scaled.r.getErrorMessage());
+		if (scaled.r.wasOk())
+			for (bool interpreter : { true, false })
+				checkSweep(scaled, interpreter, -10.0, 10.0);
+
+		auto inner = network.getChild(0).getChildWithName("Nodes").getChild(0);
+		inner.getChildWithName("Nodes").getChild(0).setProperty("ID", "post", nullptr);
+		auto duplicate = builder.createJitCode();
+		expect(duplicate.r.failed() && duplicate.code.isEmpty() && duplicate.r.getErrorMessage().contains("duplicate"));
+	}
+
 	/** Setup: Load DriveVolume with its network parent and request JIT output.
 	 *  Scenario: Compile the generated source through the wrapped-node transformers.
 	 *  Expected: Both backends bind the inherited callbacks and two parameter setters.
@@ -1210,13 +1315,7 @@ void SnexComplexTests::testValueTreeCodeBuilder()
 		expect(result.r.wasOk(), result.r.getErrorMessage());
 		if (result.r.failed())
 			return;
-		// Temporary M4 inspection dump. Keep the actual compiler input beside the DLL fixture.
-		auto dump = folder.getChildFile("DriveVolume.snex");
-		MemoryBlock previous;
-		auto bytes = result.code.toRawUTF8();
-		auto size = result.code.getNumBytesAsUTF8();
-		if (!dump.loadFileAsData(previous) || !previous.matches(bytes, size))
-			expect(dump.replaceWithData(bytes, size), dump.getFullPathName());
+		dumpNetwork(folder, "DriveVolume", result.code);
 
 		expectEquals(result.channels, 2);
 		expect(result.code.contains("#parameters <DriveVolume>"), "Missing public interface");
