@@ -1397,6 +1397,10 @@ Diagnostics::Report::Ptr Diagnostics::createReport(const Source& s)
 {
 	Preprocessor pp(s.code);
 	pp.setCurrentFileName(s.baseLocation.uri);
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
+	// Inherited setter discovery parses declarations, so node markers must expand as in prepareSource().
+	pp.addDefinitionsFromScope(GlobalScope::getDefaultDefinitions());
+#endif
 	pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
 	String code;
 	return prepare(s, pp, code);

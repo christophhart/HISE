@@ -1149,6 +1149,235 @@ void SnexComplexTests::testValueTreeCodeBuilder()
 		expectEquals(base.toString(), String("routing::public_mod_target"));
 	}
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	auto registerNetwork = [this](GlobalScope& scope, const cppgen::ValueTreeBuilder::JitBuildResult& result,
+	                              const ValueTree& network)
+	{
+		using CreateData = SnexCallableObjectBase::CreateData;
+		auto id = network["ID"].toString();
+		auto cd = CreateData().withInstanceId(id).withContext(CreateData::Context::WrappedTemplateNode);
+		UriLocation location;
+		location.uri = id + ".snex";
+		Preprocessor pp(result.code);
+		pp.setCurrentFileName(location.uri);
+		pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
+		pp.addDefinitionsFromScope(scope.getPreprocessorDefinitions());
+		String processed;
+		auto report = Diagnostics::prepare({ result.code, location, result.channels }, pp, processed, true);
+		for (const auto& issue : report->blockIssues)
+			expect(issue.errorType != UriError::Error, issue.errorMessage);
+
+		// Only source analysis supplies the interface. The original XML is the independent oracle.
+		for (const auto& p : report->interfaces[id].parameters)
+			cd.parameters.push_back(p.info);
+		auto original = network.getChild(0).getChildWithName("Parameters");
+		expectEquals((int)cd.parameters.size(), original.getNumChildren());
+		for (int i = 0; i < jmin((int)cd.parameters.size(), original.getNumChildren()); ++i)
+		{
+			const auto& actual = cd.parameters[(size_t)i];
+			const scriptnode::parameter::pod expected(original.getChild(i));
+			expectEquals(report->parameterEnums[id][i], expected.getId());
+			expectEquals(String(actual.pageName), String(expected.pageName));
+			expectEquals(String(actual.subGroupName), String(expected.subGroupName));
+			expectEquals(actual.getId(), expected.getId());
+			expect(actual.ok && actual.index == expected.index && actual.defaultValue == expected.defaultValue);
+			expect(actual.min == expected.min && actual.max == expected.max && actual.skew == expected.skew);
+			expect(actual.interval == expected.interval && actual.inverted == expected.inverted
+				&& actual.textConverter == expected.textConverter);
+		}
+		cd.numChannels = result.channels;
+		auto transformers = ScriptnodeCallbacks::createCodeTransformers(cd);
+		for (auto t : transformers)
+			scope.registerCodeTransformer(t);
+	};
+
+	/** Setup: Load DriveVolume with its network parent and request JIT output.
+	 *  Scenario: Compile the generated source through the wrapped-node transformers.
+	 *  Expected: Both backends bind the inherited callbacks and two parameter setters.
+	 */
+	if (shouldRunTest("Network generated DriveVolume"))
+	{
+		using Builder = cppgen::ValueTreeBuilder;
+		auto folder = JitFileTestCase::getTestFileDirectory().getSiblingFile("network_fixtures");
+		auto xml = XmlDocument::parse(folder.getChildFile("DriveVolume.xml"));
+		expect(xml != nullptr);
+		if (xml == nullptr)
+			return;
+
+		auto network = ValueTree::fromXml(*xml);
+		Builder builder(network.getChild(0), Builder::Format::JitCompiledInstance);
+		auto result = builder.createJitCode();
+		expect(result.r.wasOk(), result.r.getErrorMessage());
+		if (result.r.failed())
+			return;
+		// Temporary M4 inspection dump. Keep the actual compiler input beside the DLL fixture.
+		auto dump = folder.getChildFile("DriveVolume.snex");
+		MemoryBlock previous;
+		auto bytes = result.code.toRawUTF8();
+		auto size = result.code.getNumBytesAsUTF8();
+		if (!dump.loadFileAsData(previous) || !previous.matches(bytes, size))
+			expect(dump.replaceWithData(bytes, size), dump.getFullPathName());
+
+		expectEquals(result.channels, 2);
+		expect(result.code.contains("#parameters <DriveVolume>"), "Missing public interface");
+		expect(result.code.contains("getParameter<Parameters::Drive>()"), "Expected symbolic connection");
+		expect(result.code.contains("setParameter<Parameters::Volume>"), "Expected symbolic constructor default");
+		expect(result.code.contains("auto& pre = this->get<0>()"), "Missing named first child");
+		expect(result.code.contains("Drive -> pre::Gain") && result.code.contains("pre::Gain is automated"));
+		// The first processor must establish the container width even outside a wrapped callback.
+		auto compact = result.code.removeCharacters(" \t\r\n");
+		expect(compact.contains(",wrap::fix<2,core::gain<NV>>,math::tanh<NV>,core::gain<NV>>"),
+			"Expected fixed stereo first child, followed by generic processors");
+		GlobalScope scope;
+		registerNetwork(scope, result, network);
+		Compiler compiler(scope);
+		auto objects = compiler.compileJitAndInterpreter(result.code);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage() + "\n" + result.code);
+		for (auto obj : { &objects.first, &objects.second })
+		{
+			expect(bool(*obj));
+			if (!*obj)
+				continue;
+
+			SnexCallableObjectBase::FunctionCollection callbacks;
+			auto status = obj->initialiseScriptnodeFunctions(callbacks);
+			expect(status.wasOk(), status.getErrorMessage());
+			expect(callbacks.nodeProperties.hasTail && !callbacks.nodeProperties.isSuspendedOnSilence);
+			using Slot = SnexCallableObjectBase::FunctionCollection::CallbackSlot;
+			using Prototypes = scriptnode::SnexCallableObjectNode::prototypes;
+			auto frame = callbacks.functions[(int)Slot::processFrame2];
+			expect(frame.second != nullptr && callbacks.functions[(int)Slot::process2].second != nullptr);
+			auto setters = (*obj)["setParameter0"].isValid() && (*obj)["setParameter1"].isValid();
+			expect(setters);
+			if (status.failed() || !setters || frame.second == nullptr)
+				continue;
+
+			PrepareSpecs ps;
+			ps.sampleRate = 48000.0;
+			ps.blockSize = 64;
+			ps.numChannels = result.channels;
+			ps.voiceIndex = scope.getPolyHandler();
+			// No host setters: the constructor must also initialise a standalone child instance.
+			(*obj)["prepare"].callVoid(&ps);
+			(*obj)["reset"].callVoid();
+			for (int i = 0; i <= 480; ++i)
+			{
+				span<float, 2> data = { 0.25f, -0.5f };
+				if (frame.first != nullptr)
+					((Prototypes::processFrame2_obj)frame.second)(frame.first, &data);
+				else
+					((Prototypes::processFrame2)frame.second)(&data);
+				if (i == 0 || i == 240 || i == 480)
+				{
+					auto pre = 1.0 + (Decibels::decibelsToGain(6.0) - 1.0) * i / 480.0;
+					auto post = 1.0 + (Decibels::decibelsToGain(-6.0) - 1.0) * i / 480.0;
+					expectWithinAbsoluteError(data[0], (float)(std::tanh(0.25 * pre) * post), 0.00002f);
+					expectWithinAbsoluteError(data[1], (float)(std::tanh(-0.5 * pre) * post), 0.00002f);
+				}
+			}
+		}
+	}
+
+	/** Setup: Override both network properties with the opposite of their fallback values.
+	 *  Scenario: Compile the generated wrapper and resolve its callable interface.
+	 *  Expected: Both backends discover the explicit tail and silence methods.
+	 */
+	if (shouldRunTest("Network static properties"))
+	{
+		using Builder = cppgen::ValueTreeBuilder;
+		auto folder = JitFileTestCase::getTestFileDirectory().getSiblingFile("network_fixtures");
+		auto xml = XmlDocument::parse(folder.getChildFile("DriveVolume.xml"));
+		expect(xml != nullptr);
+		if (xml == nullptr)
+			return;
+		auto network = ValueTree::fromXml(*xml);
+		network.setProperty("HasTail", "0", nullptr);
+		network.setProperty("SuspendOnSilence", "1", nullptr);
+		// Check that source analysis follows declaration order and preserves fractional defaults.
+		auto parameters = network.getChild(0).getChildWithName("Parameters");
+		parameters.moveChild(1, 0, nullptr);
+		parameters.getChild(0).setProperty("ID", "OutputLevel", nullptr);
+		parameters.getChild(0).setProperty("Value", -3.125, nullptr);
+		Builder builder(network.getChild(0), Builder::Format::JitCompiledInstance);
+		auto result = builder.createJitCode();
+		expect(result.r.wasOk(), result.r.getErrorMessage());
+		if (result.r.wasOk())
+		{
+			expect(result.code.contains("hasTail() { return false; }"), "Tail emission");
+			expect(result.code.contains("isSuspendedOnSilence() { return true; }"), "Silence emission");
+			GlobalScope scope;
+			registerNetwork(scope, result, network);
+			Compiler compiler(scope);
+			auto objects = compiler.compileJitAndInterpreter(result.code);
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			for (auto obj : { &objects.first, &objects.second })
+			{
+				expect(bool(*obj));
+				if (!*obj)
+					continue;
+				SnexCallableObjectBase::FunctionCollection callbacks;
+				auto status = obj->initialiseScriptnodeFunctions(callbacks);
+				expect(status.wasOk(), status.getErrorMessage());
+				expect(!callbacks.nodeProperties.hasTail, "Expected hasTail=false");
+				expect(callbacks.nodeProperties.isSuspendedOnSilence, "Expected isSuspendedOnSilence=true");
+			}
+		}
+	}
+
+	/** Setup: Mutate a supported network after one successful build.
+	 *  Scenario: Repeat generation, then break a target and introduce unsupported node features.
+	 *  Expected: Deterministic output, then actionable errors and no partial source or interface.
+	 */
+	if (shouldRunTest("Network JIT eligibility"))
+	{
+		using Builder = cppgen::ValueTreeBuilder;
+		auto folder = JitFileTestCase::getTestFileDirectory().getSiblingFile("network_fixtures");
+		auto xml = XmlDocument::parse(folder.getChildFile("DriveVolume.xml"));
+		expect(xml != nullptr);
+		if (xml == nullptr)
+			return;
+		auto network = ValueTree::fromXml(*xml);
+		auto root = network.getChild(0);
+		Builder builder(root, Builder::Format::JitCompiledInstance);
+		auto first = builder.createJitCode();
+		expect(first.r.wasOk() && first.code.isNotEmpty());
+		expectEquals(builder.createJitCode().code, first.code);
+
+		auto mono = network.createCopy();
+		mono.setProperty("CompileChannelAmount", 1, nullptr);
+		Builder monoBuilder(mono.getChild(0), Builder::Format::JitCompiledInstance);
+		auto one = monoBuilder.createJitCode();
+		expect(one.r.wasOk() && one.channels == 1, one.r.getErrorMessage());
+		expect(one.code.removeCharacters(" \t\r\n").contains(",wrap::fix<1,core::gain<NV>>,math::tanh<NV>"));
+
+		auto control = root.getChildWithName("Parameters").getChild(0);
+		for (String id : { "NumParameters", "Parameters", "Volume", "bad-name" })
+		{
+			control.setProperty("ID", id, nullptr);
+			auto rejected = builder.createJitCode();
+			expect(rejected.r.failed() && rejected.code.isEmpty() && rejected.r.getErrorMessage().contains(id));
+		}
+		control.setProperty("ID", "Drive", nullptr);
+		control.setProperty("Value", 25, nullptr);
+		expect(builder.createJitCode().r.failed(), "Out-of-range public default");
+		control.setProperty("Value", 6, nullptr);
+
+		auto nodes = root.getChildWithName("Nodes");
+		nodes.getChild(1).setProperty("FactoryPath", "math.table", nullptr);
+		nodes.getChild(2).setProperty("Bypassed", 1, nullptr);
+		network.setProperty("HasTail", "invalid", nullptr);
+		auto params = root.getChildWithName("Parameters");
+		params.getChild(0).getChild(0).getChild(0).setProperty("NodeId", "missing", nullptr);
+		auto failed = builder.createJitCode();
+		auto error = failed.r.getErrorMessage();
+		expect(failed.r.failed() && failed.code.isEmpty() && failed.channels == 0);
+		expect(error.contains("DriveVolume/shape (math.table)") && error.contains("missing.Gain"), error);
+		expect(error.contains("DriveVolume/post (core.gain): Bypass"), error);
+		expect(error.contains("Expected boolean value for HasTail"), error);
+	}
+
+#endif
+
 	/** Setup: Two chains and an embedded SNEX node without a class.
 	 *  Scenario: Generate DLL headers with the network parent still attached.
 	 *  Expected: Exact header bytes for both chains and the original rejection for the missing class.
@@ -1180,6 +1409,53 @@ void SnexComplexTests::testValueTreeCodeBuilder()
 		MemoryBlock expected;
 		expect(header.loadFileAsData(expected), header.getFullPathName());
 		expect(expected.matches(result.code.toRawUTF8(), result.code.getNumBytesAsUTF8()), name);
+
+		if (name == "DriveVolume")
+		{
+			/** Setup: Reuse the two public targets with IDs that cannot be used verbatim in C++.
+			 *  Scenario: Collide after sanitising, then use a reserved member and a C++ keyword.
+			 *  Expected: Unique constants agree with both connections and defaults; XML IDs are unchanged.
+			 */
+			auto root = network.getChild(0);
+			auto params = root.getChildWithName("Parameters");
+			auto checkNames = [&](String first, String second, String firstSymbol, String secondSymbol)
+			{
+				params.getChild(0).setProperty("ID", first, nullptr);
+				params.getChild(1).setProperty("ID", second, nullptr);
+				Builder renamed(root, Builder::Format::CppDynamicLibrary);
+				auto output = renamed.createCppCode();
+				expect(output.r.wasOk(), output.r.getErrorMessage());
+				expect(output.code.contains("static constexpr int " + firstSymbol + " = 0;"));
+				expect(output.code.contains("static constexpr int " + secondSymbol + " = 1;"));
+				expect(output.code.contains("getParameterT(Parameters::" + firstSymbol + ").connectT(0, pre)"));
+				expect(output.code.contains("setParameterT(Parameters::" + secondSymbol + ", -6.0)"));
+				expectEquals(params.getChild(0)["ID"].toString(), first);
+				expectEquals(params.getChild(1)["ID"].toString(), second);
+			};
+			checkNames("Input Gain", "InputGain", "InputGain", "InputGain2");
+			checkNames("NumParameters", "class", "Parameter0", "Parameter1");
+		}
+		else if (name == "NestedRanges")
+		{
+			/** Setup: Give the inner chain its own parameter at index zero.
+			 *  Scenario: Move the first Amount connection from the root to the inner chain.
+			 *  Expected: Only the root uses Parameters::Amount; the inner connection stays local.
+			 */
+			auto root = network.getChild(0);
+			auto inner = root.getChildWithName("Nodes").getChild(0);
+			auto params = root.getChildWithName("Parameters");
+			auto local = params.createCopy();
+			local.getChild(0).setProperty("ID", "Local", nullptr);
+			local.getChild(0).getChildWithName("Connections").removeChild(1, nullptr);
+			params.getChild(0).getChildWithName("Connections").removeChild(0, nullptr);
+			inner.addChild(local, -1, nullptr);
+			Builder nested(root, Builder::Format::CppDynamicLibrary);
+			auto output = nested.createCppCode();
+			expect(output.r.wasOk(), output.r.getErrorMessage());
+			expect(output.code.contains("this->getParameterT(Parameters::Amount).connectT(0, post)"));
+			expect(output.code.contains("inner.getParameterT(0).connectT(0, pre)"));
+			expect(!output.code.contains("Parameters::Local"));
+		}
 	}
 }
 

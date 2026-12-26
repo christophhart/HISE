@@ -159,14 +159,7 @@ GlobalScope::GlobalScope() :
 	blockType->setAlias(NamespacedIdentifier("block"));
 
 #if HISE_INCLUDE_SNEX_PREPROCESSOR
-	auto l = getDefaultDefinitions();
-	
-	ExternalPreprocessorDefinition npv(ExternalPreprocessorDefinition::Type::Definition);
-	npv.name = "NUM_POLYPHONIC_VOICES";
-	npv.value = String(1);
-	l.add(npv);
-
-	setPreprocessorDefinitions(l);
+	setPreprocessorDefinitions(getDefaultDefinitions());
 #endif
 
 	addNoInliner("prepare");
@@ -631,6 +624,11 @@ ExternalPreprocessorDefinition::List GlobalScope::getDefaultDefinitions()
 
 		defaultMacros.add(dprs);
 	}
+
+	ExternalPreprocessorDefinition npv(ExternalPreprocessorDefinition::Type::Definition);
+	npv.name = "NUM_POLYPHONIC_VOICES";
+	npv.value = String(1);
+	defaultMacros.add(npv);
 
 	return defaultMacros;
 }

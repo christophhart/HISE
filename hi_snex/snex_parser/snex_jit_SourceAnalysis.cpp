@@ -215,10 +215,17 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 		auto libraries = SnexObjectDatabase::resolveLibraries(inspection, source.numChannels, names);
 		SnexObjectDatabase::registerObjects(inspection, source.numChannels, libraries);
 		auto result = inspection.parsePreparedDeclarations(processed);
-		for (const auto& id : inheritedSetters)
+		if (result.failed())
 		{
-			if (result.failed() || !hasInheritedSetter(inspection, id))
-				issue(markers.at(id)->charIndex, "Node " + id + " declares parameters but has no valid setParameter callback");
+			// One declaration error can prevent inspection of every node in the file.
+			issue(markers.at(inheritedSetters[0])->charIndex,
+			      "Cannot inspect inherited setParameter: " + result.getErrorMessage());
+		}
+		else
+		{
+			for (const auto& id : inheritedSetters)
+				if (!hasInheritedSetter(inspection, id))
+					issue(markers.at(id)->charIndex, "Node " + id + " declares parameters but has no valid setParameter callback");
 		}
 	}
 
