@@ -663,6 +663,37 @@ are unavailable outside Plan mode without blocking general graph inspection in M
 
 - archive: Fixed /sync invalid milestone targeting by supplying eligible IDs, retrying once on invalid targets and reporting specific validation errors. Simulated responses passed against both SNEX projects; live retry after /reload remains outstanding.
 
+- accepted: Optional project tracking and conversational cleanup
+
+### Interview progress
+- Decision: Remove workflow enforcement rather than improving approval gates. Keep structured project documents, optional interviews, synchronization, staging and context management.
+- Decision: Keep /refine as a bookmark. Use /sync with or without it. Fold link checks into /cleanup and present the audit in chat without a menu.
+- Review: Implementation is complete. Verify the simplified workflow in practice before maintainer acceptance. No outstanding scope questions.
+<!-- end interview progress -->
+
+### Verification remaining
+
+- Trial `/pickup snex-migration` and a direct inventory request. Check that the
+  saved scope is available without a repeat interview, approval or per-tool
+  prompts from the extension. The trial is not a dependency or acceptance record.
+- Verify `/sync` with and without a `/refine` bookmark. Confirm proposed SPEC.md
+  changes and check that mixed document updates stage only attributable changes.
+- Check that `/cleanup` presents material findings first and applies only agreed
+  repairs. Verify stale findings cannot overwrite newer edits.
+
+Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-project-tracking-and-conversational-cleanup).
+
+- Sync progress: Cleanup found authorization.ts still staged in its previous form while tracking.ts and cleanup.ts were untracked. The staged snapshot did not match the working extension.
+
+
+- Sync progress: The SNEX inventory trial initially rejected four agent calls because the session retained the old extension. The initial /cleanup was interpreted as ordinary text and did not exercise the extension command.
+
+- Sync progress: All four research agents launched on retry and the SNEX inventory landed. The maintainer reported no further permission issues.
+
+- Sync progress: The maintainer reported all project initializations went through after the snex-javadoc validator fix.
+
+- Sync progress: Automatic staging captured only part of the M17 and M18 implementation. Several files remained unstaged at delivery; final implementation staging remains unverified.
+
 ## M17 - Proactive shell output compression and extended recall
 
 - accepted: Maintainer accepted proactive shell compression and extended recall (M17) and native WAV listening with gzip snapshots (M18). Live checks covered parallel shell previews, resumed regex recall, Codex tool audio, replay without the source and missing cache fallback.

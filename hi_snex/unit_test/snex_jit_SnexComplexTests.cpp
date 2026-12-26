@@ -1130,12 +1130,56 @@ void SnexComplexTests::testCodeTransformers()
 
 void SnexComplexTests::testValueTreeCodeBuilder()
 {
-	File f = JitFileTestCase::getTestFileDirectory().getChildFile("node.xml");
-
-	if (auto xml = XmlDocument::parse(f))
+	/** Setup: Qualified and unqualified names with the same leaf.
+	 *  Scenario: Compare components of a parsed name and a child built incrementally.
+	 *  Expected: Parent matching is immediate, leaf matching ignores scope and full equality retains it.
+	 */
+	if (shouldRunTest("Network identifier comparisons"))
 	{
-		auto v = ValueTree::fromXml(*xml);
-		cppgen::ValueTreeBuilder b(v, cppgen::ValueTreeBuilder::Format::TestCaseFile);
+		auto base = NamespacedIdentifier::fromString("routing::public_mod_target");
+		auto nested = NamespacedIdentifier::fromString("outer::routing").getChildId("public_mod_target");
+		NamespacedIdentifier leaf("public_mod_target");
+		expect(base.hasIdentifier(leaf.getIdentifier()));
+		expect(!base.hasIdentifier("routing"));
+		expect(base.hasParentId("routing"));
+		expect(nested.hasParentId("routing"));
+		expect(!nested.hasParentId("outer"));
+		expect(!leaf.hasParentId("routing"));
+		expect(base != nested && base != leaf);
+		expectEquals(base.toString(), String("routing::public_mod_target"));
+	}
+
+	/** Setup: Two chains and an embedded SNEX node without a class.
+	 *  Scenario: Generate DLL headers with the network parent still attached.
+	 *  Expected: Exact header bytes for both chains and the original rejection for the missing class.
+	 */
+	if (!shouldRunTest("Network DLL baselines"))
+		return;
+
+	using Builder = cppgen::ValueTreeBuilder;
+	auto folder = JitFileTestCase::getTestFileDirectory().getSiblingFile("network_fixtures");
+
+	for (String name : { "DriveVolume", "NestedRanges", "MissingClass" })
+	{
+		auto xml = XmlDocument::parse(folder.getChildFile(name + ".xml"));
+		expect(xml != nullptr, name);
+		if (xml == nullptr)
+			continue;
+
+		auto network = ValueTree::fromXml(*xml);
+		Builder builder(network.getChild(0), Builder::Format::CppDynamicLibrary);
+		auto result = builder.createCppCode();
+		if (name == "MissingClass")
+		{
+			expectEquals(result.r.getErrorMessage(), String("No class specified"));
+			continue;
+		}
+
+		expect(result.r.wasOk(), name + ": " + result.r.getErrorMessage());
+		auto header = folder.getChildFile(name + ".h");
+		MemoryBlock expected;
+		expect(header.loadFileAsData(expected), header.getFullPathName());
+		expect(expected.matches(result.code.toRawUTF8(), result.code.getNumBytesAsUTF8()), name);
 	}
 }
 

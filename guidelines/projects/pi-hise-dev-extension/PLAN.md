@@ -65,8 +65,8 @@ current. M0-M15 are historical milestones, not a list of active features.
   Status: accepted
   Interview: review
 
-- [ ] M16 - Optional project tracking and conversational cleanup
-  Status: implemented
+- [x] M16 - Optional project tracking and conversational cleanup
+  Status: accepted
   Interview: review
 
 - [x] M17 - Proactive shell output compression and extended recall

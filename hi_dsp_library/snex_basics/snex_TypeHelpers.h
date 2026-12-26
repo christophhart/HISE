@@ -180,6 +180,20 @@ struct NamespacedIdentifier
 		return id;
 	}
 
+	/** Compare a single leaf, never a qualified path. Use operator== for full paths. */
+	bool hasIdentifier(const Identifier& other) const
+	{
+		assertValidComparison(other);
+		return id == other;
+	}
+
+	/** Compare the immediate parent component, not the entire enclosing path. */
+	bool hasParentId(const Identifier& other) const
+	{
+		assertValidComparison(other);
+		return !namespaces.isEmpty() && namespaces.getLast() == other;
+	}
+
 	bool isParentOf(const NamespacedIdentifier& other) const
 	{
 		auto otherName = other.toString();
@@ -305,6 +319,19 @@ struct NamespacedIdentifier
 		SNEX_TYPEDEBUG(debugName = toString().toStdString());
 	}
 
+private:
+	void assertValidComparison(const Identifier& other) const
+	{
+		jassert(!other.toString().contains("::"));
+		jassert(!id.toString().contains("::"));
+#if JUCE_DEBUG
+		for (const auto& parent : namespaces)
+			jassert(!parent.toString().contains("::"));
+#endif
+		ignoreUnused(other);
+	}
+
+public:
 	Result pop()
 	{
 		if (id.isNull())

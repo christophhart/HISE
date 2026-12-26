@@ -48,7 +48,7 @@ namespace FactoryIds
 
 	static bool isContainer(const NamespacedIdentifier& id)
 	{
-		return id.getParent().getIdentifier() == container;
+		return id.hasParentId(container);
 	}
 
 	static bool isClone(const NamespacedIdentifier& id)
@@ -321,7 +321,7 @@ String ValueTreeBuilder::getGlueCode(ValueTreeBuilder::FormatGlueCode c)
                 if(c.getType() == PropertyIds::Node)
                 {
                     auto id = ValueTreeIterator::getNodeFactoryPath(c);
-                    if(id.getParent().getIdentifier() == Identifier("project"))
+                    if (id.hasParentId("project"))
                     {
                         auto f = File::getSpecialLocation(File::SpecialLocationType::userDesktopDirectory);
                         
@@ -592,7 +592,7 @@ Node::Ptr ValueTreeBuilder::parseRoutingNode(Node::Ptr u)
     jassert(u->nodeTree.isValid());
 	auto np = getNodePath(u->nodeTree);
 
-	if (np.getIdentifier() == Identifier("matrix"))
+	if (np.hasIdentifier("matrix"))
 	{
 		auto mid = getNodeId(u->nodeTree).getIdentifier().toString();
 
@@ -2134,10 +2134,10 @@ snex::NamespacedIdentifier ValueTreeIterator::getNodeFactoryPath(const ValueTree
 
 	if (FactoryIds::isContainer(fId))
 	{
-		auto isSplit = fId.id.toString() == "split";
-		auto isMulti = fId.id.toString() == "multi";
-		auto isClone = fId.id.toString() == "clone";
-		auto isBranch = fId.id.toString() == "branch";
+		auto isSplit = fId.hasIdentifier("split");
+		auto isMulti = fId.hasIdentifier("multi");
+		auto isClone = fId.hasIdentifier("clone");
+		auto isBranch = fId.hasIdentifier("branch");
 
 		if (!isSplit && !isMulti && !isClone && !isBranch)
 		{
@@ -2210,8 +2210,12 @@ bool ValueTreeIterator::isContainerWithFixedParameters(const ValueTree& nodeTree
 	};
 
 	auto s = nodeTree[scriptnode::PropertyIds::FactoryPath].toString().replace(".", "::");
-	auto id = NamespacedIdentifier::fromString(s).id;
-	return fixContainers.contains(id);
+	auto path = NamespacedIdentifier::fromString(s);
+	for (const auto& id : fixContainers)
+		if (path.hasIdentifier(id))
+			return true;
+
+	return false;
 }
 
 bool ValueTreeIterator::hasChildNodeWithProperty(const ValueTree& nodeTree, Identifier propId)
@@ -2246,7 +2250,8 @@ snex::cppgen::Node::Ptr ValueTreeBuilder::RootContainerBuilder::parse()
 
 	Array<DefinitionBase*> baseClasses = { &base };
 
-	auto routing_public_mod = UsingTemplate(parent, "unused", NamespacedIdentifier("routing::public_mod_target"));
+	auto routing_public_mod = UsingTemplate(parent, "unused",
+		NamespacedIdentifier::fromString("routing::public_mod_target"));
 
 	auto hasPublicMod = root->hasProperty(PropertyIds::IsPublicMod, true);
 
@@ -2650,7 +2655,7 @@ void ValueTreeBuilder::RootContainerBuilder::addParameterConnections()
 
 					for (auto nv : stackVariables)
 					{
-						if (nv->scopedId.getIdentifier() == targetId)
+						if (nv->scopedId.hasIdentifier(targetId))
 						{
 							def << nv->toExpression();
 

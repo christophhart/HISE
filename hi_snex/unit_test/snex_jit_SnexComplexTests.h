@@ -47,6 +47,7 @@ public:
 	{
 		runInterpreterSafetyTests();
 		testParser();
+		testValueTreeCodeBuilder();
 		testMirExternalFunctionObjects();
 		testRealtimeSafety();
 		testRealtimeBinding();
