@@ -265,10 +265,48 @@ Use `e.isNoteOff()` to identify a release even when its velocity is nonzero. `e.
 CC. Like HiseScript MessageHolder, controller numbers 128 and 129 select pitch bend and aftertouch;
 pitch bend values use all 14 bits. See the [event example](../snex_playground/test_files/regression/event_message_holder.h).
 
+### Compile a scriptnode network (prototype)
+
+Copy [DriveVolume.xml](../snex_playground/network_fixtures/DriveVolume.xml) to a scratch directory.
+With the Debug compiler on PATH, run from that directory:
+
+```sh
+snex_compiler validate --input:DriveVolume.xml --agent
+snex_compiler compile --input:DriveVolume.xml --optimizations:O3 --dump-source:Inspect.snex
+snex_compiler validate --input:DriveVolume.snob --agent
+```
+
+`validate` on XML generates, compiles and checks the artifact in memory without writing a SNOB.
+`compile` writes a sibling `.snob` unless you pass `--output:Other.snob`. The XML root ID selects the
+wrapped node even if the filename differs. No `--wrap-node` is required. `--dump-source:path.snex`
+writes the generated source for inspection on all three commands with XML input. Use a separate path:
+the dump replaces its destination and is not required for compilation or reload. Compiler line numbers
+refer to this generated source, not XML lines. `--agent` reports structured errors or artifact metadata.
+
+For a stereo test, save this as `DriveVolume.js` next to the files:
+
+```js
+var TestSignal = {sampleRate:48000, data:[[0.25, 0, -0.5], [-0.5, 0, 0.25]]};
+```
+
+```sh
+snex_compiler process --input:DriveVolume.xml --backend:jit --optimizations:O3 --output:source.wav
+snex_compiler process --input:DriveVolume.snob --output:reloaded.wav
+```
+
+The second render needs the test signal but neither the XML nor the source dump. Use `--backend:debug`
+on XML to run the SNEX interpreter. Match the signal width to `CompileChannelAmount` (1 or 2, default 2).
+Conflicting `--channels` on compile/validate and `--poly` on network XML are rejected. Only the
+[verified chain profile](../../guidelines/snex/runtime.md#generated-wrapped-networks-development)
+is supported. Parameter XML is not a network. Unsupported nodes, connections and data modes fail
+rather than silently disappearing. This does not compile arbitrary `#graph` blocks.
+
+From `tools/snex_compiler`, run `python3 -B -m unittest test_cli_additions.CliAdditions -k xml_`.
+The deployment tests remove XML and dumps before fresh-process SNOB inspection and rendering.
+
 ### Generated network builder checks (development)
 
-The [network fixture](../snex_playground/network_fixtures/DriveVolume.xml) exercises the internal
-`ValueTreeBuilder` JIT path, not CLI network XML input. From the repository root run
+From the repository root run
 `python3 tools/snex_playground/buildandtest.py --test:snex_complex_tests --solo:network`.
 Compare the [generated source](../snex_playground/network_fixtures/DriveVolume.snex) with the
 [DLL header](../snex_playground/network_fixtures/DriveVolume.h). Both fix the first child's channel
@@ -290,7 +328,8 @@ for the language cases.
 nested chain. Compare [generated SNEX](../snex_playground/network_fixtures/NestedRanges.snex) with
 [DLL output](../snex_playground/network_fixtures/NestedRanges.h). The public `Amount` maps 0..1 to
 -24..24 dB before `tanh` and -24..0 dB afterward. The same test repeats with a -10..10 source range.
-The builder checks do not test generated SNOB export or source-free reload.
+The playground also loads two independent DriveVolume instances from the same generated SNOB bytes
+and interleaves their frames with different gain settings. The CLI tests above cover source-free reload.
 
 ### Handwritten DriveVolume deployment check
 

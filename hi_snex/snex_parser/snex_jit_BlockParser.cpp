@@ -750,7 +750,16 @@ TemplateInstance BlockParser::getTemplateInstanceFromParent(ExprPtr p, Namespace
 
 			if (auto st = parentType.getTypedIfComplexType<StructType>())
 			{
+				const auto receiverId = id;
 				parentInstanceParameters = st->getTemplateInstanceParametersForFunction(id);
+				if (id != receiverId)
+				{
+					// An unspecialized local template is registered in the namespace before it
+					// appears in the function class. It hides the same name on the base.
+					TemplateInstance local(receiverId, st->getTemplateInstanceParameters());
+					if (compiler->namespaceHandler.isTemplateFunction(local) && local.id == receiverId)
+						return local;
+				}
 			}
 		}
 	}

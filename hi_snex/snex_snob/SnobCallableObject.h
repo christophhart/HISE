@@ -43,7 +43,7 @@ struct CallableObject : public SnexCallableObjectBase
 
 #if !HISE_HEADLESS_SNEX_COMPILER
 	/** Source export waits for the host to register its runtime callables. */
-	explicit CallableObject(const CreateData& cd);
+	explicit CallableObject(const CreateData& cd, std::unique_ptr<SnexSession::CodeProvider> source = nullptr);
 #endif
 
 	void finaliseRuntimeCallables() override;
@@ -64,6 +64,9 @@ private:
 
 	CallableObject(const CreateData& cd, const MemoryBlock& mb,
 	               std::pair<Result, Artifact::Metadata> parsed);
+#if !HISE_HEADLESS_SNEX_COMPILER
+	std::unique_ptr<SnexSession::CodeProvider> sourceProvider;
+#endif
 	MemoryBlock snobData;
 	Runtime instance;
 };

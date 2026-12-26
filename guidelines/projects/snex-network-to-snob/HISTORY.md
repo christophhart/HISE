@@ -129,3 +129,28 @@ The old split probe used the same serial inliner as chain and returned 0.125 ins
 - Verify concrete aliases, distinct specializations, composition, inheritance and invalid arguments. Reuse UsingTemplate for DriveVolume and NestedRanges. Preserve channel constraints, wiring, callback and audio checks, refresh inspection dumps and compare byte-exact DLL baselines. Discuss unguarded C++ exporter impacts first.
 
 - Sync progress: Templated aliases are the last identified language limitation preventing structural parity for DriveVolume and NestedRanges. Investigate removing JIT-specific flushIfNot() exceptions and restoring shared type declaration and deduplication.
+
+
+## M5 - E: Deliver network CLI commands and generated differential proof
+
+- accepted: Maintainer signed off the generated XML-to-SNOB deployment proof. See reference/m5-review.md for results, limitations and the handover to R.
+
+- Implement network handling in `hi_snex/snex_cli/snex_CommandLineRunner.cpp` and `hi_snex/snex_cli/snex_CommandLineHelpers.cpp`, not the old tool source path. Support normal and explicit output names, O3, structured diagnostics, eligibility/compile validation, fixture rendering and an opt-in generated-source dump.
+- Distinguish network XML from sibling parameter XML. Preserve ordinary source, sidecar and SNOB handling; never consume the network as its own parameter sidecar. Inspection must not require original XML.
+- Exercise `compile`, `validate` for eligibility and compiler diagnostics, and `process` for rendering in `tools/snex_compiler/test_cli_additions.py`.
+- Repeat D0 with generated output and record it as a separate result. Cover NestedRanges, repeated types, public fan-out, equivalent DSL trees where supported and negative fixtures. Mixed native/handwritten sources are exploratory, not a reason to expand M4 eligibility.
+- Investigation idea for mixed sources, not an XML acceptance requirement: when the original source is available, replace only the selected `#graph` block with generated wrapped SNEX and its resolved network `#parameters`. Preserve custom nodes, their own `#parameters`, helpers, includes and comments verbatim where safe. Check preprocessing, owner IDs, ordering and closed dependencies before relying on this. Compare `snex-graph-dsl#M1` and `#B.offline` for source preservation.
+- Record ordinary project SNOB use, Debug/Release and platform exchange separately from CLI checks. Hand the generated comparison and residual risks to `snex` for R.
+
+### Acceptance
+
+- M5 is the next prototype step after M4.alias. Require generated DriveVolume and NestedRanges, not handwritten substitutes. Check public metadata, O3 MIR and interpreter execution and unchanged DLL baselines. Reject modulation and external Table networks until M4.1; their positive standalone proofs move with them.
+- Include a negative fixture for each rejected feature and each interface mismatch. Assert an actionable diagnostic and no partial artifact for every case.
+- Compare samples, not peaks, using the same D0 mono/stereo partitions, automation events, defaults, timing, smoothing, state and reset. Do not infer MIDI or host-asset coverage.
+- Separate regression oracle, not an expansion of accepted XML factories: 513 stereo samples of silence, Amount event at sample 128. At `v = 0.25`, serial add(v) then multiply(2*v) yields 0.125; parallel branches should sum to 0.25. Assert the transition sample. Reject split until block and frame semantics are verified.
+- Delete original XML and sources, reload in a fresh process and verify independent simultaneous instances. Check voice isolation where supported; record unresolved headless voice specialization explicitly for R, not as proven polyphony. Sequential scenario restoration in `hi_snex/snex_cli/snex_Scenarios.cpp` is neither DSP reset nor proof of simultaneous isolation.
+
+
+## M1 - D: Harden simple public non-virtual inheritance
+
+- archive: Fixed base template arguments contaminating derived specialization identity and inherited template lookup taking precedence over a derived setParameter declaration. The previously failing serial processing regression passed.

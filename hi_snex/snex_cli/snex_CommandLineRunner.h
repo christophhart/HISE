@@ -90,6 +90,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		WrappedInputs,
 		DumpMir,
 		DumpAst,
+		DumpSource,
 		DumpCpp,
 		Parameters,
 		WorkingDirectory,
@@ -203,6 +204,9 @@ private:
 	int expandGraph();
 #endif
 	int validateInternal(const File& f);
+	int validateArtifact(const MemoryBlock& bytes, const File& destination = {});
+	void prepareNetworkInput();
+	String networkSource, networkId;
 	int create();
 
 	String getInputUri() const;

@@ -40,7 +40,14 @@ using namespace hise;
 
 struct MultiBackendFactory::SessionCreator
 {
-	template <bool UseInterpreter> static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd)
+	using CreateData = SnexCallableObjectBase::CreateData;
+
+	static std::unique_ptr<SnexSession::CodeProvider> fromString(const CreateData& cd, const String& source)
+	{
+		return std::make_unique<SnexSession::RawStringProvider>(source, cd.getUri(), Identifier(cd.getInstanceId()));
+	}
+
+	static SnexCallableObjectBase::Ptr create(const CreateData& cd, const String& source, bool useInterpreter)
 	{
 #if HISE_INCLUDE_SNEX
 		std::unique_ptr<SnexSession::CodeProvider> cp;
@@ -48,34 +55,20 @@ struct MultiBackendFactory::SessionCreator
 		const auto* input = cli::EmbeddedData::find(cd.getUri());
 		if (input == nullptr)
 			return nullptr;
-		cp.reset(new SnexSession::RawStringProvider(String::fromUTF8(input->source), cd.getUri(),
-		                                           Identifier(cd.getInstanceId())));
+		cp = fromString(cd, String::fromUTF8(input->source));
 #else
-		cp.reset(new SnexSession::FileCodeProvider(File(cd.getUri())));
+		if (source.isNotEmpty())
+			cp = fromString(cd, source);
+		else
+			cp.reset(new SnexSession::FileCodeProvider(File(cd.getUri())));
 #endif
 		auto session = new SnexSession(cd, std::move(cp));
-		session->setUseInterpreter(UseInterpreter);
+		session->setUseInterpreter(useInterpreter);
 
 		return session;
 #else
 		return nullptr;
 #endif
-	}
-};
-
-struct MultiBackendFactory::InterpreterCreator
-{
-	static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd)
-	{
-		return SessionCreator::create<true>(cd);
-	}
-};
-
-struct MultiBackendFactory::JitCreator
-{
-	static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd)
-	{
-		return SessionCreator::create<false>(cd);
 	}
 };
 
@@ -106,9 +99,12 @@ struct MultiBackendFactory::ErrorReporter
 
 struct MultiBackendFactory::SnobCreator
 {
-	static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd)
+	static SnexCallableObjectBase::Ptr create(const SnexCallableObjectBase::CreateData& cd, const String& source)
 	{
 #if HISE_INCLUDE_SNOB
+		if (source.isNotEmpty())
+			return new snex::snob::CallableObject(cd, SessionCreator::fromString(cd, source));
+
 		File f(cd.getUri());
 
 		if (f.hasFileExtension("snex;snexpanded;h"))
@@ -129,16 +125,17 @@ struct MultiBackendFactory::SnobCreator
 void MultiBackendFactory::registerTypes()
 {
 #if HISE_INCLUDE_SNEX
-	if (getFactoryId() == Identifier("jit"))
-		registerType<JitCreator>();
-
-	if (getFactoryId() == Identifier("debug") || getFactoryId() == Identifier("interpreter"))
-		registerType<InterpreterCreator>();
+	const bool debug = getFactoryId() == Identifier("debug") || getFactoryId() == Identifier("interpreter");
+	if (debug || getFactoryId() == Identifier("jit"))
+		items.push_back([source = sourceOverride, debug](const auto& cd)
+		{
+			return SessionCreator::create(cd, source, debug);
+		});
 #endif
 
 #if HISE_INCLUDE_SNOB
 	if (getFactoryId() == Identifier("snob"))
-		registerType<SnobCreator>();
+		items.push_back([source = sourceOverride](const auto& cd) { return SnobCreator::create(cd, source); });
 #endif
 
 	registerType<ErrorReporter>();

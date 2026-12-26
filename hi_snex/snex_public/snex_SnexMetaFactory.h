@@ -40,9 +40,11 @@ struct MultiBackendFactory : public SnexCallableObjectBase::Factory
 	MultiBackendFactory() = default;
 	void registerTypes() override;
 
-	void setBackend(const Identifier& backend)
+	/** Optionally compile in-memory source while retaining the original URI and instance ID. */
+	void setBackend(const Identifier& backend, const String& source = {})
 	{
 		selectedBackend = backend;
+		sourceOverride = source;
 		rebuild();
 	}
 
@@ -64,9 +66,8 @@ struct MultiBackendFactory : public SnexCallableObjectBase::Factory
 
 private:
 
+	String sourceOverride;
 	struct SessionCreator;
-	struct JitCreator;
-	struct InterpreterCreator;
 	struct SnobCreator;
 	struct ErrorReporter;
 };

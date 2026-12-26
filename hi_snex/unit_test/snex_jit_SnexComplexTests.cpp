@@ -1150,8 +1150,8 @@ void SnexComplexTests::testValueTreeCodeBuilder()
 	}
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	auto registerNetwork = [this](GlobalScope& scope, const cppgen::ValueTreeBuilder::JitBuildResult& result,
-	                              const ValueTree& network)
+	using NetworkSource = cppgen::ValueTreeBuilder::JitBuildResult;
+	auto getNetworkData = [this](GlobalScope& scope, const NetworkSource& result, const ValueTree& network)
 	{
 		using CreateData = SnexCallableObjectBase::CreateData;
 		auto id = network["ID"].toString();
@@ -1186,6 +1186,12 @@ void SnexComplexTests::testValueTreeCodeBuilder()
 				&& actual.textConverter == expected.textConverter);
 		}
 		cd.numChannels = result.channels;
+		return cd;
+	};
+
+	auto registerNetwork = [&](GlobalScope& scope, const NetworkSource& result, const ValueTree& network)
+	{
+		auto cd = getNetworkData(scope, result, network);
 		auto transformers = ScriptnodeCallbacks::createCodeTransformers(cd);
 		for (auto t : transformers)
 			scope.registerCodeTransformer(t);
@@ -1382,6 +1388,112 @@ void SnexComplexTests::testValueTreeCodeBuilder()
 			}
 		}
 	}
+
+#if HISE_INCLUDE_SNOB
+	/** Setup: Export the generated DriveVolume network once and load two live nodes from the same bytes.
+	 *  Scenario: Set different gains and alternate stereo frames throughout both 10 ms ramps.
+	 *  Expected: Each node advances only its own ramps and reaches its own tanh and volume response.
+	 */
+	if (shouldRunTest("Network generated DriveVolume independent SNOB instances"))
+	{
+		using Builder = cppgen::ValueTreeBuilder;
+		auto folder = JitFileTestCase::getTestFileDirectory().getSiblingFile("network_fixtures");
+		auto xml = XmlDocument::parse(folder.getChildFile("DriveVolume.xml"));
+
+		expect(xml != nullptr);
+		if (xml == nullptr)
+			return;
+
+		auto network = ValueTree::fromXml(*xml);
+		Builder builder(network.getChild(0), Builder::Format::JitCompiledInstance);
+		auto result = builder.createJitCode();
+
+		expect(result.r.wasOk(), result.r.getErrorMessage());
+		if (result.r.failed())
+			return;
+
+		GlobalScope scope;
+		auto cd = getNetworkData(scope, result, network);
+		auto provider = std::make_unique<SnexSession::RawStringProvider>(result.code, cd.getUri(),
+		                                                               Identifier(cd.getInstanceId()));
+		cppgen::SnexCppConverter exporter(cd, std::move(provider));
+		auto [status, bytes] = exporter.createSnob();
+
+		expect(status.wasOk(), status.toMessageWithLocation());
+		if (!status.wasOk())
+			return;
+
+		PrepareSpecs ps;
+		ps.sampleRate = 48000.0;
+		ps.blockSize = 64;
+		ps.numChannels = result.channels;
+		ps.voiceIndex = scope.getPolyHandler();
+		const auto expected = cd.parameters;
+		cd.parameters.clear(); // Only the artifact can supply the reloaded public interface.
+		if (expected.size() != 2)
+			return;
+
+		scriptnode::OpaqueNode nodes[2];
+		const double drive[] = { 12.0, -6.0 };
+		const double volume[] = { -3.0, -12.0 };
+
+		for (int n = 0; n < 2; ++n)
+		{
+			SnexCallableObjectBase::Ptr obj = new snex::snob::CallableObject(cd, bytes);
+			obj->finaliseRuntimeCallables();
+			auto loaded = obj->getLastCompileResult();
+
+			expect(loaded.wasOk(), loaded.getErrorMessage());
+			if (loaded.failed())
+				return;
+
+			auto wrapper = std::make_unique<scriptnode::SnexCallableObjectNode>();
+			scriptnode::ParameterDataList parameters;
+
+			wrapper->setObject(obj);
+			nodes[n].create(std::move(wrapper));
+			nodes[n].prepare(ps);
+			nodes[n].reset();
+			nodes[n].createParameters(parameters);
+			expectEquals(parameters.size(), 2);
+			if (parameters.size() != 2)
+				return;
+
+			for (int p = 0; p < 2; ++p)
+			{
+				const auto& info = parameters[p].info;
+				const auto& original = expected[(size_t)p];
+				expectEquals(info.getId(), original.getId());
+				expect(info.index == original.index && info.defaultValue == original.defaultValue);
+				expect(info.min == original.min && info.max == original.max && info.skew == original.skew);
+				expect(info.interval == original.interval && info.inverted == original.inverted);
+			}
+
+			parameters[0].callback.call(drive[n]);
+			parameters[1].callback.call(volume[n]);
+		}
+
+		for (int i = 0; i <= 480; ++i)
+		{
+			for (int n = 0; n < 2; ++n)
+			{
+				span<float, 2> data = { 0.25f, -0.5f };
+
+				nodes[n].processFrame(data);
+
+				if (i == 0 || i == 240 || i == 480)
+				{
+					auto pre = 1.0 + (Decibels::decibelsToGain(drive[n]) - 1.0) * i / 480.0;
+					auto post = 1.0 + (Decibels::decibelsToGain(volume[n]) - 1.0) * i / 480.0;
+					auto label = "Instance " + String(n) + " frame " + String(i);
+
+					expectWithinAbsoluteError(data[0], (float)(std::tanh(0.25 * pre) * post), 0.00002f, label);
+					expectWithinAbsoluteError(data[1], (float)(std::tanh(-0.5 * pre) * post), 0.00002f, label);
+				}
+			}
+		}
+	}
+#endif
 
 	/** Setup: Override both network properties with the opposite of their fallback values.
 	 *  Scenario: Compile the generated wrapper and resolve its callable interface.

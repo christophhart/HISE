@@ -63,7 +63,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		break;
 	case Action::Validate:
 		d.modeName = "validate";
-		d.modeDescription = "Validates a .snob file against the current scheme";
+		d.modeDescription = "Validate a SNOB or compile and check network XML without writing a SNOB";
 		d.options[Options::InputFile] = ArgMode::Required;
 		d.options[Options::ChannelCount] = ArgMode::Optional;
 		d.options[Options::Optimizations] = ArgMode::Optional;
@@ -101,7 +101,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 	case Action::Compile:
 		d.modeName = "compile";
 		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
-		d.modeDescription = "Compiles a .snex file to a .snob file";
+		d.modeDescription = "Compile SNEX or network XML to a SNOB";
 		d.options[Options::InputFile] = ArgMode::Required;
 		d.options[Options::OutputFile] = ArgMode::Optional;
 		d.options[Options::Polyphonic] = ArgMode::Optional;
@@ -152,7 +152,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		break;
 	case Action::Process:
 		d.modeName = "process";
-		d.modeDescription = "Simulates a DSP processing context. Requires a SNEX file with fully defined scriptnode callbacks";
+		d.modeDescription = "Process SNEX, network XML or a SNOB using scriptnode callbacks";
 		d.options[Options::InputFile] = ArgMode::Required;
 		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
 		d.options[Options::OutputFile] = ArgMode::Optional;
@@ -168,6 +168,11 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::Oversampling] = ArgMode::Optional;
 		break;
 	}
+
+#if !SNEX_CLI_EMBEDDED && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (a == Action::Compile || a == Action::Validate || a == Action::Process)
+		d.options[Options::DumpSource] = ArgMode::Optional;
+#endif
 
 	if (a == Action::Run || a == Action::Process)
 		d.options[Options::FailFast] = ArgMode::Optional;
@@ -350,6 +355,8 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 		return OptionData(o, "--dump-mir", "Print regenerated MIR text.").withDefinedMeansTrue();
 	case Options::DumpCpp:
 		return OptionData(o, "--dump-cpp", "Show generated native C++ for a source session.").withDefinedMeansTrue();
+	case Options::DumpSource:
+		return { o, "--dump-source:{file}", "Write generated network source to a .snex file" };
 	case Options::DumpAst:
 		return OptionData(o, "--dump-ast", "Print the lowered AST as XML.").withDefinedMeansTrue();
 	case Options::Trace:
@@ -770,8 +777,6 @@ int CommandLineRunner::compile()
 		return 1;
 	}
 
-	auto outputFile = getFileWithFallbackFromInputFile(Options::OutputFile, ".snob");
-
 	logMessage("Compiling " + inputFile.getFullPathName());
 	options[Options::Backend] = "snob";
 
@@ -809,20 +814,14 @@ int CommandLineRunner::compile()
 	if (auto snobObject = dynamic_cast<snex::snob::CallableObject*>(c->selectedBackend.get()))
 	{
 		auto data = snobObject->getSnobData();
-		if (!outputFile.replaceWithData(data.getData(), data.getSize()))
-		{
-			logError("Cannot write output file: " + outputFile.getFullPathName());
-			return 1;
-		}
-
-		logMessage("Output file: " + outputFile.getFullPathName() + " - wrote " + String(data.getSize()) + " bytes");
-
 		snobObject->setDumpTargets(nullptr, nullptr);
 
 		SimpleProfiler validation("SNOB validation");
-		auto validationResult = validateInternal(outputFile);
+		const auto destination = selectedMode.action == Action::Compile
+			? getFileWithFallbackFromInputFile(Options::OutputFile, ".snob") : File();
+		auto validationResult = validateArtifact(data, destination);
 		validation.flush();
-		if (validationResult != 0)
+		if (validationResult != 0 || selectedMode.action == Action::Validate)
 			return validationResult;
 
 		if (hasOption(Options::Agent))
@@ -1093,6 +1092,12 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 		
 
 		auto numChannels = ps.numChannels;
+		if (networkSource.isNotEmpty() && numChannels != getChannelCount())
+		{
+			logError("Test signal channel count conflicts with network CompileChannelAmount");
+			return 1;
+		}
+
 		auto channelMask = node.getWrappedObject().getChannelConfigMask();
 		
 		auto hasMono = (channelMask & 1) != 0;
@@ -1273,6 +1278,9 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 
 int CommandLineRunner::validate()
 {
+	if (networkSource.isNotEmpty())
+		return compile();
+
 	auto inputFile = getFileFromOption(Options::InputFile);
 
 	return validateInternal(inputFile);
@@ -1283,29 +1291,39 @@ int CommandLineRunner::validateInternal(const File& f)
 	MemoryBlock mb;
 
 	if (f.loadFileAsData(mb))
+		return validateArtifact(mb);
+
+	logError("Cannot read SNOB: " + f.getFullPathName());
+	return 1;
+}
+
+int CommandLineRunner::validateArtifact(const MemoryBlock& bytes, const File& destination)
+{
+	snex::snob::Artifact::Metadata metadata;
+	auto result = snex::snob::Runtime::validate(bytes, getChannelCount(), &metadata);
+	if (result.failed())
 	{
-		snex::snob::Artifact::Metadata metadata;
-		auto ok = snex::snob::Runtime::validate(mb, getChannelCount(), &metadata);
-
-		if (!ok.wasOk())
-		{
-			logError(ok.getErrorMessage());
-			return 1;
-		}
-
-		auto obj = metadata.toJSON();
-
-		if (hasOption(Options::Agent))
-			output = obj.getDynamicObject();
-		else
-			logMessage(JSON::toString(obj, false));
-	}
-	else
-	{
-		logError("Cannot read SNOB: " + f.getFullPathName());
+		logError(result.getErrorMessage());
 		return 1;
 	}
 
+	// Publish only validated bytes, before replacing the agent log with artifact metadata.
+	if (destination != File())
+	{
+		if (!destination.replaceWithData(bytes.getData(), bytes.getSize()))
+		{
+			logError("Cannot write output file: " + destination.getFullPathName());
+			return 1;
+		}
+
+		logMessage("Output file: " + destination.getFullPathName() + " - wrote " + String(bytes.getSize()) + " bytes");
+	}
+
+	auto obj = metadata.toJSON();
+	if (hasOption(Options::Agent))
+		output = obj.getDynamicObject();
+	else
+		logMessage(JSON::toString(obj, false));
 	return 0;
 }
 
@@ -1526,13 +1544,13 @@ int CommandLineRunner::create()
 SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const String& uri)
 {
 	SnexCallableObjectBase::CreateData cd;
-	cd.url.first = input::instanceId(uri);
+	cd.url.first = networkSource.isNotEmpty() ? networkId : input::instanceId(uri);
 	cd.url.second.processorId = getUriProcessorId();
 	cd.url.second.uri = uri;
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	const auto text = uri.endsWithIgnoreCase(".snob") || selectedMode.action == Action::Create
-		? String() : getUriContent(uri).second;
+		? String() : (networkSource.isNotEmpty() ? networkSource : getUriContent(uri).second);
 	if (text.contains("#parameters") || text.contains("#endparameters") || text.contains("#graph") ||
 	    text.contains("setParameter"))
 	{
@@ -1570,7 +1588,7 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 	if (selectedMode.action == Action::Process || selectedMode.action == Action::Create)
 		cd.context = SnexCallableObjectBase::CreateData::Context::ScriptnodeCallbacks;
 
-	if (hasOption(Options::WrapNodeClass))
+	if (networkSource.isNotEmpty() || hasOption(Options::WrapNodeClass))
 		cd.context = SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
 
 	cd.owner = this;
@@ -1641,6 +1659,9 @@ int CommandLineRunner::performAction()
 			}
 			return executeCommands(commands, {}, selectedMode.modeName);
 		}
+		if (action == Action::Compile || action == Action::Validate || action == Action::Process)
+			prepareNetworkInput();
+
 		switch (action)
 		{
 #if SNEX_CLI_EMBEDDED
@@ -1733,7 +1754,7 @@ std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 	auto cd = makeCreateData(getInputUri());
 
 	MultiBackendFactory f;
-	f.setBackend(getBackend());
+	f.setBackend(getBackend(), networkSource);
 	SnexCallableObjectBase::Ptr ptr;
 #if SNEX_CLI_EMBEDDED
 	if (getBackend() == Identifier("cpp"))
@@ -1930,7 +1951,7 @@ File CommandLineRunner::getFileWithFallbackFromInputFile(Options o, const String
 	if (realFile == File())
 	{
 		auto f = getFileFromOption(Options::InputFile);
-		return f.getSiblingFile(f.getFileNameWithoutExtension()).withFileExtension(fileExtension);
+		return f.withFileExtension(fileExtension);
 	}
 
 	return realFile;	

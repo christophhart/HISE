@@ -89,9 +89,7 @@ template <int NV> struct DriveVolume: public Base<NV> { SNEX_NODE(DriveVolume); 
 ''')
         self.assertIn('no valid setParameter callback', self.cli(*args, fail=True))
 
-    def test_drive_volume_deployment(self):
-        fixture = Path(__file__).parent / 'graph_tests/handwritten/DriveVolume.snex'
-        source = self.write(fixture.name, fixture.read_text(encoding='ascii'))
+    def drive_volume_script(self):
         self.write('DriveVolume.js', '''var TestSignal = {file:"input.wav"};
 var ParameterEvents = [{ID:"Drive", Timestamp:641, Value:12}, {ID:"Volume", Timestamp:1280, Value:-12}];
 var HiseEvents = [{Type:"NoteOn", Number:60, Value:96, Timestamp:1280},
@@ -104,48 +102,235 @@ var Listeners = {
     onFinish: function(result) { Test.expectEquals(order, "prepare,reset,Drive,Volume,", "callback order"); }
 };
 ''')
-        frames = 2049
-        inputs = [(8192, -16384), (-4096, 1024), (0, 4096), (16384, -8192)]
 
-        def render(channels, backend, block, *options):
-            with wave.open(str(self.root / 'input.wav'), 'wb') as audio:
-                audio.setparams((channels, 2, 48000, 0, 'NONE', ''))
-                audio.writeframes(b''.join(struct.pack('<' + 'h' * channels, *inputs[i % 4][:channels])
-                                           for i in range(frames)))
-            path = 'DriveVolume.snob' if backend == 'snob' else source.name
-            output = f'{backend}-{channels}-{block}.wav'
-            self.cli('process', '--input:' + path, '--backend:' + backend, '--block-size:' + str(block),
-                     '--output:' + output, *options)
-            with wave.open(str(self.root / output), 'rb') as audio:
-                self.assertEqual(audio.getparams()[:4], (channels, 3, 48000, frames))
-                data = audio.readframes(frames)
-            return [int.from_bytes(data[i:i+3], 'little', signed=True) / 8388608
-                    for i in range(0, len(data), 3)]
+    frames = 2049
+    inputs = [(8192, -16384), (-4096, 1024), (0, 4096), (16384, -8192)]
 
+    def render_chain(self, path, channels, backend, block, *options):
+        with wave.open(str(self.root / 'input.wav'), 'wb') as audio:
+            audio.setparams((channels, 2, 48000, 0, 'NONE', ''))
+            audio.writeframes(b''.join(struct.pack('<' + 'h' * channels, *self.inputs[i % 4][:channels])
+                                       for i in range(self.frames)))
+        output = self.root / f'{backend}-{channels}-{block}.wav'
+        output.unlink(missing_ok=True)
+        self.cli('process', '--input:' + path, '--backend:' + backend, '--block-size:' + str(block),
+                 '--output:' + output.name, *options)
+        with wave.open(str(output), 'rb') as audio:
+            self.assertEqual(audio.getparams()[:4], (channels, 3, 48000, self.frames))
+            data = audio.readframes(self.frames)
+        return [int.from_bytes(data[i:i+3], 'little', signed=True) / 8388608
+                for i in range(0, len(data), 3)]
+
+    def check_chain_samples(self, samples, channels, gains):
+        # Reset to unity, then linear amplitude ramps over 10 ms. Changes are at least 480 samples apart.
+        start = (1.0, 1.0)
+        for i in range(self.frames):
+            if i in gains:
+                if i:
+                    start = target
+                target = tuple(10 ** (db / 20) for db in gains[i])
+                change = i
+            fraction = min((i - change) / 480, 1.0)
+            pre, post = (a + (b - a) * fraction for a, b in zip(start, target))
+            for ch in range(channels):
+                expected = math.tanh(self.inputs[i % 4][ch] / 32768 * pre) * post
+                self.assertAlmostEqual(samples[i * channels + ch], expected, delta=0.00002,
+                                       msg=f'{channels} channels, frame {i}, channel {ch}')
+
+    # Timestamp 641 aligns to the standard 8-sample raster.
+    drive_gains = {0: (6, -6), 640: (12, -6), 1280: (12, -12)}
+
+    def test_drive_volume_deployment(self):
+        fixture = Path(__file__).parent / 'graph_tests/handwritten/DriveVolume.snex'
+        source = self.write(fixture.name, fixture.read_text(encoding='ascii'))
+        self.drive_volume_script()
         options = ['--wrap-node', '--optimizations:O3']
-        original = {n: render(n, 'jit', 64, *options) for n in (1, 2)}
+        original = {n: self.render_chain(source.name, n, 'jit', 64, *options) for n in (1, 2)}
         for n in (1, 2):
-            self.assertEqual(render(n, 'debug', 64, *options), original[n])
+            self.assertEqual(self.render_chain(source.name, n, 'debug', 64, *options), original[n])
         self.cli('compile', '--input:' + source.name, *options)
         source.unlink()
         for n in (1, 2):
             for block in (1, 64, 128):
-                self.assertEqual(render(n, 'snob', block), original[n])
+                self.assertEqual(self.render_chain('DriveVolume.snob', n, 'snob', block), original[n])
+            self.check_chain_samples(original[n], n, self.drive_gains)
 
-            # Independent gain model: reset to unity, then linear amplitude ramps over 10 ms.
-            def ramp(i, change, first, second):
-                start, end = 1.0, 10 ** (first / 20)
-                if i >= change:
-                    i, start, end = i - change, end, 10 ** (second / 20)
-                return start + (end - start) * min(i / 480, 1.0)
+    def network_xml(self, name):
+        folder = Path(__file__).resolve().parents[1] / 'snex_playground/network_fixtures'
+        return (folder / (name + '.xml')).read_text(encoding='ascii')
 
-            for i in range(frames):
-                pre = ramp(i, 640, 6, 12)  # 641 aligns to the standard 8-sample raster.
-                post = ramp(i, 1280, -6, -12)
-                for ch in range(n):
-                    expected = math.tanh(inputs[i % 4][ch] / 32768 * pre) * post
-                    self.assertAlmostEqual(original[n][i*n + ch], expected, delta=0.00002,
-                                           msg=f'{n} channels, frame {i}, channel {ch}')
+    def check_xml_deployment(self, name, channels, ids, gains):
+        xml = ET.fromstring(self.network_xml(name))
+        xml.set('CompileChannelAmount', str(channels))
+        source = self.write(name + '.xml', ET.tostring(xml, encoding='unicode'))
+        artifact = source.with_suffix('.snob')
+        dump = self.root / 'generated source.snex'
+        options = ['--optimizations:O3', '--dump-source:' + dump.name]
+        # Neither --wrap-node nor --channels: use the network root and CompileChannelAmount.
+        args = ['--input:' + source.name, '--agent', *options]
+        checked = json.loads(self.cli('validate', *args))
+        self.assertFalse(artifact.exists())
+        code = dump.read_text(encoding='ascii')
+        self.assertIn(f'#parameters <{name}>', code)
+        self.assertIn(f'SNEX_NODE({name})', code)
+        self.assertIn(f'wrap::fix<{channels},', ''.join(code.split()))
+        dump.unlink()
+        report = json.loads(self.cli('compile', *args))
+        self.assertTrue(artifact.is_file())
+        self.assertEqual(dump.read_text(encoding='ascii'), code)
+        dump.unlink()
+        self.assertEqual(report['numChannels'], channels)
+        self.assertEqual(report['parameterIds'], ids)
+        self.assertEqual(report['parameterEnums'], {name: ids})
+        self.assertEqual(report['parameterUnits'], ['none'] * len(ids))
+        self.assertTrue(report['nodeProperties']['hasTail'])
+        self.assertFalse(report['nodeProperties']['isSuspendedOnSilence'])
+        callbacks = [f['id'] for f in report['functions']]
+        for callback in ('prepare', 'reset', 'process', 'processFrame'):
+            self.assertIn(callback, callbacks)
+        self.assertEqual([f for f in callbacks if f.startswith('setParameter')],
+                         [f'setParameter{i}' for i in range(len(ids))])
+
+        original = self.render_chain(source.name, channels, 'jit', 64, *options)
+        self.check_chain_samples(original, channels, gains)
+        self.assertEqual(dump.read_text(encoding='ascii'), code)
+        dump.unlink()
+        self.assertEqual(self.render_chain(source.name, channels, 'debug', 64, *options), original)
+        dump.unlink()
+        source.unlink()
+        self.assertFalse(list(self.root.glob('*.snex')))
+        capacity = f'--channels:{channels}'
+        loaded = json.loads(self.cli('validate', '--input:' + artifact.name, capacity, '--agent'))
+        for field in ('numChannels', 'parameterIds', 'parameterEnums', 'parameterUnits', 'nodeProperties', 'functions'):
+            self.assertEqual(checked[field], report[field], field)
+            self.assertEqual(loaded[field], report[field], field)
+        for block in (1, 64, 128):
+            self.assertEqual(self.render_chain(artifact.name, channels, 'snob', block, capacity), original)
+        artifact.unlink()
+        return original
+
+    def test_xml_drive_volume_deployment(self):
+        self.drive_volume_script()
+        for channels in (1, 2):
+            with self.subTest(channels=channels):
+                samples = self.check_xml_deployment('DriveVolume', channels, ['Drive', 'Volume'], self.drive_gains)
+                fixture = Path(__file__).parent / 'graph_tests/handwritten/DriveVolume.snex'
+                reference = self.write(fixture.name, fixture.read_text(encoding='ascii'))
+                self.assertEqual(self.render_chain(reference.name, channels, 'jit', 64,
+                                                   '--wrap-node', '--optimizations:O3'), samples)
+                reference.unlink()
+
+    def test_xml_nested_ranges_deployment(self):
+        self.write('NestedRanges.js', '''var TestSignal = {file:"input.wav"};
+var ParameterEvents = [{ID:"Amount", Timestamp:641, Value:0.75}, {ID:"Amount", Timestamp:1280, Value:0.25}];
+''')
+        # Fan out the same normalised control to [-24, 24] and [-24, 0] dB respectively.
+        gains = {i: (-24 + 48 * x, -24 + 24 * x) for i, x in [(0, 0.5), (640, 0.75), (1280, 0.25)]}
+        self.check_xml_deployment('NestedRanges', 2, ['Amount'], gains)
+
+    def test_xml_renamed_input_and_output(self):
+        source = self.write('Renamed.xml', self.network_xml('DriveVolume'))
+        dump = self.root / 'Inspect.snex'
+        report = json.loads(self.cli('compile', '--input:' + source.name, '--output:Explicit.snob',
+                                     '--dump-source:' + dump.name, '--optimizations:O3', '--agent'))
+        self.assertEqual(report['parameterEnums'], {'DriveVolume': ['Drive', 'Volume']})
+        self.assertIn('SNEX_NODE(DriveVolume)', dump.read_text(encoding='ascii'))
+        self.assertEqual(list(self.root.glob('*.snob')), [self.root / 'Explicit.snob'])
+        source.unlink()
+        dump.unlink()
+        loaded = json.loads(self.cli('validate', '--input:Explicit.snob', '--agent'))
+        self.assertEqual(loaded['parameterEnums'], report['parameterEnums'])
+
+    def test_serial_amount_transition(self):
+        # Independent serial oracle, not an extension of the network XML allowlist.
+        source = self.write('Serial.snex', '''#include <math>
+#include <parameter>
+#include <container>
+#parameters <Serial>
+export { Amount[0 .. 1, DefaultValue:0]; };
+#endparameters
+template <int NV> struct Serial: public container::chain<parameter::empty, math::add<NV>, math::mul<NV>>
+{
+    SNEX_NODE(Serial);
+    template <int P> void setParameter(double v)
+    {
+        get<0>().setParameter<0>(v);
+        get<1>().setParameter<0>(2.0 * v);
+    }
+};
+''')
+        self.write('Serial.js', '''var TestSignal = {sampleRate:48000, data:[Signal.silence(513), Signal.silence(513)]};
+var ParameterEvents = [{ID:"Amount", Timestamp:128, Value:0.25}];
+''')
+        flags = ['--wrap-node', '--optimizations:O3']
+        self.cli('compile', '--input:' + source.name, *flags)
+        for backend, block in (('debug', 64), ('jit', 64), ('snob', 1), ('snob', 64)):
+            if backend == 'snob':
+                source.unlink(missing_ok=True)
+                flags = []
+            target = f'serial-{backend}-{block}.wav'
+            path = 'Serial.snob' if backend == 'snob' else source.name
+            self.cli('process', '--input:' + path, '--backend:' + backend, f'--block-size:{block}',
+                     '--output:' + target, *flags)
+            with wave.open(str(self.root / target), 'rb') as audio:
+                self.assertEqual(audio.getparams()[:4], (2, 3, 48000, 513))
+                # 0.125 serial, not the 0.25 sum of parallel branches.
+                self.assertEqual(audio.readframes(513), bytes(128 * 6) + (1 << 20).to_bytes(3, 'little') * (385 * 2))
+
+    def test_xml_network_boundaries(self):
+        source = self.write('Effect.v1.xml', self.network_xml('DriveVolume'))
+        self.write('Effect.v1.js', 'var TestSignal = {sampleRate:48000, data:[Signal.silence(64)]};')
+        for mode, option, expected in [('compile', '--channels:1', 'CompileChannelAmount'),
+                                       ('process', '--output:bad.wav', 'CompileChannelAmount'),
+                                       ('compile', '--output:' + source.name, 'overwrite'),
+                                       ('validate', '--dump-source:bad.xml', '.snex'),
+                                       ('compile', '--poly', 'Polyphonic')]:
+            with self.subTest(mode=mode, option=option):
+                result = self.cli(mode, '--input:' + source.name, option, '--agent', fail=True)
+                self.assertIn(expected, result)
+                self.assertFalse(list(self.root.glob('*.snob')))
+                self.assertFalse(list(self.root.glob('*.wav')))
+        self.assertEqual(source.read_text(), self.network_xml('DriveVolume'))
+        self.cli('compile', '--input:' + source.name)
+        artifact = source.with_suffix('.snob')
+        before = artifact.read_bytes()
+        # Valid XML and structural IDs, but a reserved SNEX type cannot name a wrapped node.
+        source.write_text(self.network_xml('DriveVolume').replace('DriveVolume', 'int'))
+        for mode in ('validate', 'compile'):
+            failure = json.loads(self.cli(mode, '--input:' + source.name, '--agent', fail=True))
+            self.assertTrue(failure['errors'])
+            self.assertEqual(artifact.read_bytes(), before)
+
+    def test_xml_network_errors(self):
+        xml = self.network_xml('DriveVolume')
+        self.write('Bad.js', 'var TestSignal = {sampleRate:48000, data:[Signal.silence(64), Signal.silence(64)]};')
+        cases = [
+            ('<Parameters/>', 'Network'),
+            ('<Network>', 'XML'),
+            (self.network_xml('MissingClass'), 'core.snex_node'),
+            (xml.replace('container.chain', 'container.split'), 'container.chain'),
+            (xml.replace('math.tanh', 'math.table'), 'math.table'),
+            (xml.replace('math.tanh', 'control.xfader'), 'control.xfader'),
+            (xml.replace('</Nodes>', '</Nodes><ModulationTargets/>'), 'ModulationTargets'),
+            (xml.replace('ID="post"', 'ID="post" Bypassed="1"'), 'Bypass'),
+            (xml.replace('CompileChannelAmount="2"', 'CompileChannelAmount="4"'), 'mono or stereo'),
+            (xml.replace('ID="Drive"', 'ID="Volume"'), 'Invalid public parameter: Volume'),
+            (xml.replace('Value="6"', 'Value="25"'), 'Invalid range or default for Drive'),
+            (xml.replace('ID="Drive"', 'ID="Drive" SkewFactor="2"'), 'SkewFactor'),
+            (xml.replace('NodeId="pre"', 'NodeId="missing"'), 'missing.Gain'),
+            (xml.replace('ParameterId="Gain"', 'ParameterId="Unknown"'), 'pre.Unknown'),
+        ]
+        for text, expected in cases:
+            self.write('Bad.xml', text)
+            for mode in ('validate', 'compile', 'process'):
+                with self.subTest(mode=mode, expected=expected):
+                    flags = ['--output:Bad.wav'] if mode == 'process' else []
+                    report = json.loads(self.cli(mode, '--input:Bad.xml', '--dump-source:Bad.snex',
+                                                 '--agent', *flags, fail=True))
+                    messages = '\n'.join(e['errorMessage'] for e in report['errors'])
+                    self.assertIn(expected.lower(), messages.lower())
+                    for suffix in ('*.snob', '*.snex', '*.wav'):
+                        self.assertFalse(list(self.root.glob(suffix)), suffix)
 
     def test_wrapped_inherited_properties(self):
         self.write('Derived.snex', '''template <int NV> struct Base

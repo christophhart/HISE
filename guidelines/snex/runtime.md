@@ -67,6 +67,18 @@ exception unwinding through arbitrary MIR calls. See the
 
 ### Generated wrapped networks (development)
 
+The [Debug CLI](../../tools/snex_compiler/README.md#compile-a-scriptnode-network-prototype) accepts
+network XML for `compile`, `validate` and `process`. `prepareNetworkInput()` reads the XML once.
+The original URI locates diagnostics and sibling JS, the declared root ID selects the wrapped type and
+parameter owner, and `CompileChannelAmount` supplies the width. Use mono or stereo; XML voice
+specialization is not verified and `--poly` is rejected. XML does not pass through the DSL parser.
+
+`MultiBackendFactory` can supply generated source through `SnexSession::RawStringProvider` while
+retaining normal callback registration. Source export defers conversion until runtime signatures are
+available. Validation checks the resulting bytes before publication. Reload uses the ordinary SNOB
+runtime, not the XML, source dump or a live network. Each instance constructs and binds its own children;
+the playground alternates two live instances from the same bytes and checks their independent gain ramps.
+
 Pass the root `Node` with its `Network` parent attached to `ValueTreeBuilder` using
 `Format::JitCompiledInstance`. `createJitCode()` returns source and channel count on success.
 The file-scope `#parameters <NodeId>` block is the public interface. Use normal source analysis to

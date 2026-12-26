@@ -1470,11 +1470,14 @@ void StructType::finaliseAlignment()
 		return;
 
 
+	// Base arguments participate in member layout, not the derived specialization's
+	// identity. Appending them to templateParameters breaks its registered method keys.
+	auto layoutParameters = templateParameters;
 	int baseIndex = 0;
 
 	for (auto b : baseClasses)
 	{
-		templateParameters.addArray(b->baseClass->templateParameters);
+		layoutParameters.addArray(b->baseClass->templateParameters);
 
 		jassert(b->baseClass->isFinalised());
 
@@ -1490,7 +1493,7 @@ void StructType::finaliseAlignment()
 	{
 		if (auto tcd = m->typeInfo.getTypedIfComplexType<TemplatedComplexType>())
 		{
-			Operations::TemplateParameterResolver resolver(templateParameters);
+			Operations::TemplateParameterResolver resolver(layoutParameters);
 
 			auto r = resolver.processType(m->typeInfo);
 		}

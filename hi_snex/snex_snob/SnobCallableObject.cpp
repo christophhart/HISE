@@ -171,7 +171,8 @@ CallableObject::CallableObject(const CreateData& cd_, const MemoryBlock& mb,
 }
 
 #if !HISE_HEADLESS_SNEX_COMPILER
-CallableObject::CallableObject(const CreateData& cd_) : SnexCallableObjectBase(cd_)
+CallableObject::CallableObject(const CreateData& cd_, std::unique_ptr<SnexSession::CodeProvider> source) :
+	SnexCallableObjectBase(cd_), sourceProvider(std::move(source))
 {
 	lastCompileResult = Result::ok();
 }
@@ -186,7 +187,7 @@ void CallableObject::finaliseRuntimeCallables()
 	// Source export needs host signatures during name resolution.
 	if (snobData.getSize() == 0)
 	{
-		cppgen::SnexCppConverter exporter(cd, nullptr);
+		cppgen::SnexCppConverter exporter(cd, std::move(sourceProvider));
 		exporter.setRuntimeCallables(runtimeCallables);
 		auto [result, data] = exporter.createSnob();
 		if (!result.wasOk())

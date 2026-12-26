@@ -124,6 +124,50 @@ static std::pair<bool, String> readFile(const File& file)
 }
 }
 
+void CommandLineRunner::prepareNetworkInput()
+{
+#if !SNEX_CLI_EMBEDDED && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	const auto file = getFileFromOption(Options::InputFile);
+	if (file.hasFileExtension("xml"))
+	{
+		// Parse the network once. Keep its file URI for diagnostics and JS lookup, but use
+		// the declared root ID for wrapping and #parameters, even when the file is renamed.
+		XmlDocument document(file);
+		auto xml = document.getDocumentElement();
+		if (xml == nullptr)
+			throw UriError::fail(file.getFullPathName() + ": Invalid XML: " + document.getLastParseError());
+		if (!xml->hasTagName("Network") || xml->getNumChildElements() != 1)
+			throw UriError::fail(file.getFullPathName() + ": Expected a Network XML document with one root node");
+		if (hasOption(Options::Polyphonic))
+			throw UriError::fail("Polyphonic network XML specialization is not supported");
+
+		const auto tree = ValueTree::fromXml(*xml);
+		using Builder = cppgen::ValueTreeBuilder;
+		Builder builder(tree.getChild(0), Builder::Format::JitCompiledInstance);
+		auto generated = builder.createJitCode();
+		if (generated.r.failed())
+			throw UriError::fail(file.getFullPathName() + ": " + generated.r.getErrorMessage());
+		if (hasOption(Options::ChannelCount) && getOption(Options::ChannelCount) != String(generated.channels))
+			throw UriError::fail("Channel count conflicts with network CompileChannelAmount");
+
+		options[Options::ChannelCount] = String(generated.channels);
+		networkId = tree["ID"].toString();
+		networkSource = generated.code;
+		if (hasOption(Options::OutputFile) && getFileFromOption(Options::OutputFile) == file)
+			throw UriError::fail("Cannot overwrite the network XML input");
+	}
+#endif
+	if (hasOption(Options::DumpSource))
+	{
+		const auto dump = getFileFromOption(Options::DumpSource);
+		if (networkSource.isEmpty() || !dump.hasFileExtension("snex"))
+			throw UriError::fail("--dump-source requires network XML input and a .snex destination");
+		if ((hasOption(Options::OutputFile) && dump == getFileFromOption(Options::OutputFile)) ||
+		    !dump.replaceWithText(networkSource))
+			throw UriError::fail("Cannot write generated source: " + dump.getFullPathName());
+	}
+}
+
 String CommandLineRunner::getInputUri() const
 {
 #if SNEX_CLI_EMBEDDED
