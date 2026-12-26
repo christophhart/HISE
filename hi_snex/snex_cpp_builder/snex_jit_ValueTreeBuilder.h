@@ -566,7 +566,7 @@ struct ValueTreeBuilder: public Base
 	ValueTreeBuilder(const ValueTree& data, Format outputFormatToUse) :
 		Base(Base::OutputType::AddTabs),
 		v(data),
-		outputFormat(Format::CppDynamicLibrary),
+		outputFormat(outputFormatToUse == Format::JitCompiledInstance ? outputFormatToUse : Format::CppDynamicLibrary),
 		r(Result::ok()),
 		rootChannelAmount(getRootChannelAmount(v)),
 		numChannelsToCompile(rootChannelAmount),
@@ -576,7 +576,7 @@ struct ValueTreeBuilder: public Base
 			numChannelsToCompile = 2;
 
 		// The channel amount will not work otherwise...
-		jassert(v.getParent().isValid());
+		jassert(outputFormat == Format::JitCompiledInstance || v.getParent().isValid());
 		setHeaderForFormat();
 	}
 
@@ -592,12 +592,22 @@ struct ValueTreeBuilder: public Base
 		{
 			br.code = getCurrentCode();
 		}
-		else
+		else if (outputFormat != Format::JitCompiledInstance)
 			br.code = wrongNodeCode;
 		br.faustClassIds = faustClassIds;
 
 		return br;
 	}
+
+	struct JitBuildResult
+	{
+		Result r = Result::ok();
+		String code;
+		int channels = 0;
+	};
+
+	/** Generate wrapped source with its public interface declared in #parameters. */
+	JitBuildResult createJitCode();
 
 	void setCodeProvider(CodeProvider* p)
 	{
@@ -689,6 +699,8 @@ private:
 		pooledExpressions.clear();
 	}
 
+	Result validateJitNetwork() const;
+	void emitJitParameters();
 	void rebuild();
 
 	Result r;
@@ -710,6 +722,9 @@ private:
 		PooledStackVariable::Ptr getChildNodeAsStackVariable(const String& nodeId);
 
 		void addMetadata();
+		void addParameterIndices();
+		String parameterIndex(const ValueTree& parameter) const;
+		StringArray publicParameterNames;
 
 		void addParameterConnections();
 

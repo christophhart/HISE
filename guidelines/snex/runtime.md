@@ -65,6 +65,41 @@ exception unwinding through arbitrary MIR calls. See the
   `span<float, 1>`, `span<float, 2>` or `dyn<float>`.
   See [SNOB callback dispatch](../../hi_snex/snex_snob/SnobCallableObject.cpp).
 
+### Generated wrapped networks (development)
+
+Pass the root `Node` with its `Network` parent attached to `ValueTreeBuilder` using
+`Format::JitCompiledInstance`. `createJitCode()` returns source and channel count on success.
+The file-scope `#parameters <NodeId>` block is the public interface. Use normal source analysis to
+populate the wrapped creation context and resolve `Parameters::Name` in declaration order. There is
+no separate builder-supplied parameter vector. On failure check `r`; no partial source is returned.
+The initial profile covers flat chains of `core.gain` and `math.tanh` with direct, matching-range
+public bindings. Nested chains, converted ranges, fan-out, modulation and data slots are not yet enabled.
+
+**Container invariant:** The first processor must supply a compile-time channel count. C++ reads
+`FirstElementType::NumChannels` in `Helpers::getNumChannelsOfFirstElement()`. Both generators use
+`parseFixChannel()` to emit `wrap::fix<C, FirstChild>` with the local container width. Apply this
+rule at each nesting level. A host specializing generic callbacks for `C` channels does not establish
+that the container type itself carries that width.
+
+The generator shares parameter type selection, named child references, wiring and child defaults with
+C++ export. Both use `Parameters::Name` for root parameter connections and defaults. The DLL exporter
+emits a nested `struct Parameters` with zero-based `static constexpr int` members and `NumParameters`.
+It sanitises display names for those members, uses `Parameter<index>` (for example `Parameter0`) for
+reserved or unusable names and adds numeric suffixes for collisions. This does not rename metadata IDs.
+Nested container connections and child setters retain their own numeric indices. Dependent types stay
+inline in SNEX until template aliases can be specialized. Network
+`HasTail` and `SuspendOnSilence` become `static constexpr bool hasTail()` and
+`static constexpr bool isSuspendedOnSilence()` respectively (defaults true and false). These are methods,
+not integer fields. Register `ScriptnodeCallbacks::createCodeTransformers(cd)` with `WrappedTemplateNode`
+context to discover static properties as well as callbacks and setters. The singular `createCodeTransformer()`
+only adds callbacks and can leave the host reporting fallback values.
+
+The constructor connects targets, sets unconnected child defaults, then applies each public default
+using `this->setParameter<Parameters::Name>(value)`. This initializes embedded instances without host
+intervention. A top-level host can still apply its own parameter state through the wrapped setters.
+The playground DriveVolume test checks the constructor without host setters on MIR and the interpreter
+and compares source-derived parameter metadata against the original ValueTree.
+
 ### Container children and events
 
 `SNEX_NODE` and the compatibility spelling `DECLARE_NODE` mark a struct for container composition and

@@ -1,0 +1,31 @@
+<Network ID="DriveVolume" CompileChannelAmount="2">
+  <Node ID="DriveVolume" FactoryPath="container.chain">
+    <Nodes>
+      <Node ID="pre" FactoryPath="core.gain">
+        <Parameters>
+          <Parameter ID="Gain" MinValue="-24" MaxValue="24" Automated="1"/>
+          <Parameter ID="Smoothing" Value="10"/>
+          <Parameter ID="ResetValue" Value="0"/>
+        </Parameters>
+      </Node>
+      <Node ID="shape" FactoryPath="math.tanh">
+        <Parameters><Parameter ID="Value" Value="1"/></Parameters>
+      </Node>
+      <Node ID="post" FactoryPath="core.gain">
+        <Parameters>
+          <Parameter ID="Gain" MinValue="-24" MaxValue="0" Automated="1"/>
+          <Parameter ID="Smoothing" Value="10"/>
+          <Parameter ID="ResetValue" Value="0"/>
+        </Parameters>
+      </Node>
+    </Nodes>
+    <Parameters>
+      <Parameter ID="Drive" MinValue="-24" MaxValue="24" Value="6">
+        <Connections><Connection NodeId="pre" ParameterId="Gain"/></Connections>
+      </Parameter>
+      <Parameter ID="Volume" MinValue="-24" MaxValue="0" Value="-6">
+        <Connections><Connection NodeId="post" ParameterId="Gain"/></Connections>
+      </Parameter>
+    </Parameters>
+  </Node>
+</Network>

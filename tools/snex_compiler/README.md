@@ -265,6 +265,20 @@ Use `e.isNoteOff()` to identify a release even when its velocity is nonzero. `e.
 CC. Like HiseScript MessageHolder, controller numbers 128 and 129 select pitch bend and aftertouch;
 pitch bend values use all 14 bits. See the [event example](../snex_playground/test_files/regression/event_message_holder.h).
 
+### Generated DriveVolume builder check (development)
+
+The [network fixture](../snex_playground/network_fixtures/DriveVolume.xml) exercises the internal
+`ValueTreeBuilder` JIT path, not CLI network XML input. From the repository root run
+`python3 tools/snex_playground/buildandtest.py --test:snex_complex_tests --solo:network`.
+Compare the [generated source](../snex_playground/network_fixtures/DriveVolume.snex) with the
+[DLL header](../snex_playground/network_fixtures/DriveVolume.h). Both fix the first child's channel
+count. The generated `#parameters <DriveVolume>` block defines the public interface; connections and
+constructor defaults reference `Parameters::Drive` and `Parameters::Volume`. The DLL header declares
+the same indices in `instance::Parameters` as `static constexpr int` constants. Tests compare parsed
+parameter metadata with the XML and check initialization without host setters. They also cover
+mono and stereo generation, wrapped stereo compilation on both backends, gain
+smoothing, explicit `HasTail` and `SuspendOnSilence` overrides, rejected inputs and DLL header comparisons. It does not test generated SNOB export or source-free reload.
+
 ### Handwritten DriveVolume deployment check
 
 From `tools/snex_compiler`, run `python3 -B -m unittest test_cli_additions.CliAdditions.test_drive_volume_deployment`.
@@ -517,6 +531,9 @@ completion documentation. Go-to-definition targets declarations in the open snap
 Graph navigation also supports find-all-references. Hover concrete `=>`, `<=>` and `|=>` operators to inspect
 units, scaling, known ranges, provenance and fan-out. Conversion completion uses catalogue signatures.
 There is no speculative instantiation of generic templates or numerical interval propagation.
+Diagnostics expand the compiler's standard node markers before checking inherited parameter setters.
+If declaration inspection fails, the diagnostic includes the underlying error rather than reporting a missing setter.
+
 Restart the Zed language server after the Debug build. Highlighting separately requires committing the
 regenerated `tree-sitter-snex/src` in the external extensions checkout, pinning that revision in
 `zed-snex/extension.toml` and reinstalling the dev extension.

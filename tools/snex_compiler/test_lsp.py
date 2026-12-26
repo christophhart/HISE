@@ -185,6 +185,32 @@ class Lifecycle(unittest.TestCase):
         self.reply(0)
         self.finish()
 
+    def test_inherited_parameter_diagnostics(self):
+        self.start_documents()
+        tools = Path(__file__).resolve().parents[1]
+        for path in (tools / 'snex_playground/network_fixtures/DriveVolume.snex',
+                     tools / 'snex_compiler/graph_tests/handwritten/DriveVolume.snex'):
+            with self.subTest(path=path):
+                self.server.send(open_document(path.as_uri(), 1, path.read_text()))
+                self.assertEqual(self.diagnostics(path.as_uri(), 1), [])
+
+        source = '''#parameters <Child>
+export { Level[0 .. 1, DefaultValue:0]; };
+#endparameters
+template <int NV> struct Base {};
+template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
+'''
+        uri = 'file:///Child.snex'
+        self.server.send(open_document(uri, 1, source))
+        issues = self.diagnostics(uri, 1)
+        self.assertIn('no valid setParameter callback', issues[0]['message'])
+
+        self.server.send(change(uri, 2, source.replace('public Base<NV>', 'public UnknownBase<NV>')))
+        issue, = self.diagnostics(uri, 2)
+        self.assertIn('UnknownBase', issue['message'])
+        self.assertNotIn('no valid setParameter callback', issue['message'])
+        self.stop_documents()
+
     def test_full_sync_and_repair(self):
         self.start_documents()
         uri = "file:///C%3A/SNEX%20tests/a%23b.snex"

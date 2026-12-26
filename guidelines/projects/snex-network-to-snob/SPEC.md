@@ -22,3 +22,15 @@
 - M2: Unify handwritten node declarations around SNEX_NODE for wrapped roots and container children, retaining DECLARE_NODE compatibility as needed. Parameterless nodes must not require a setter. This supersedes separate marker requirements and unconditional setter checks. Provide HiseEvent parity with the HiseScripting API, including isNoteOff().
 
 - D0: Fix compiler friction exposed by milestone tests rather than adapting fixtures to pass. In particular, channel-generic child callbacks must work without explicit mono/stereo overload workarounds. This supersedes using workaround-based passing fixtures as evidence.
+
+- M4: Use hasIdentifier() and hasParentId() for ValueTreeBuilder component comparisons, checking operands and stored components. Retain toString() for qualified names and operator== for structural identity. This supersedes raw component comparisons and the FactoryIds::matches() approach.
+
+- M4: Every container's first child must have a compile-time-derivable channel count. Use the shared parseFixChannel() path and wrap::fix where needed, superseding reliance on callback specialization alone.
+
+- M4: Use the C++ exporter as the architectural reference, not just handwritten D0 parity. Restore expressible shared structure and narrow format branches to required boilerplate and final emission wherever possible. D0 behavioral parity remains required.
+
+- M4: Generate authoritative, self-contained #parameters declarations through ordinary SNEX source analysis and verify lossless metadata round-tripping. This supersedes direct parameter POD handoff from the network generator.
+
+- M4: Initialize public defaults in generated constructors without relying on host setters. Use explicitly qualified Parameters::Name indices for public connections and defaults on both targets, superseding numeric public indices and host-only initialization.
+
+- M4: Generate a C++ Parameters struct with static constexpr int indices. This explicitly permits the corresponding DLL golden header changes, superseding byte-exact preservation of the prior headers for this change only.

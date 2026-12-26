@@ -234,12 +234,239 @@ bool ValueTreeBuilder::addNumVoicesTemplate(Node::Ptr n)
 	return false;
 }
 
+ValueTreeBuilder::JitBuildResult ValueTreeBuilder::createJitCode()
+{
+	JitBuildResult result;
+	if (outputFormat != Format::JitCompiledInstance)
+	{
+		result.r = Result::fail("Expected JitCompiledInstance");
+		return result;
+	}
+
+	rebuild();
+	result.r = r;
+	if (r.wasOk())
+	{
+		result.code = getCurrentCode();
+		result.channels = rootChannelAmount;
+	}
+	return result;
+}
+
+Result ValueTreeBuilder::validateJitNetwork() const
+{
+	using namespace scriptnode;
+	const auto network = v.getParent();
+	const auto rootId = v[PropertyIds::ID].toString();
+	StringArray errors;
+	auto reject = [&](const ValueTree& node, const String& reason)
+	{
+		errors.add(network[PropertyIds::ID].toString() + "/" + node[PropertyIds::ID].toString()
+			+ " (" + node[PropertyIds::FactoryPath].toString() + "): " + reason);
+	};
+
+	auto validName = [](const String& name)
+	{
+		return name.isNotEmpty() && !CharacterFunctions::isDigit(name[0])
+			&& name.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_");
+	};
+
+	if (!network.hasType(PropertyIds::Network) || network.getNumChildren() != 1 || !v.hasType(PropertyIds::Node)
+		|| !validName(rootId) || network[PropertyIds::ID].toString() != rootId
+		|| v[PropertyIds::FactoryPath].toString() != "container.chain")
+	{
+		reject(v, "Expected Network with one matching container.chain root");
+		return Result::fail(errors.joinIntoString("\n"));
+	}
+
+	// This initial profile only accepts fields whose semantics are represented in the output.
+	auto checkFields = [&](const ValueTree& node, const ValueTree& tree, const StringArray& allowed)
+	{
+		for (int i = 0; i < tree.getNumProperties(); ++i)
+		{
+			auto key = tree.getPropertyName(i).toString();
+			if (!allowed.contains(key))
+				reject(node, "Unsupported " + tree.getType().toString() + " property: " + key);
+		}
+	};
+	auto checkParameter = [&](const ValueTree& node, const ValueTree& p)
+	{
+		checkFields(node, p, { "ID", "Value", "MinValue", "MaxValue", "Automated" });
+		for (Identifier key : { PropertyIds::Value, PropertyIds::MinValue, PropertyIds::MaxValue })
+		{
+			if (!p.hasProperty(key))
+				continue;
+			auto text = p[key].toString().trim();
+			auto cursor = text.getCharPointer();
+			auto value = CharacterFunctions::readDoubleValue(cursor);
+			if (!text.containsAnyOf("0123456789") || !cursor.isEmpty() || !std::isfinite((float)value))
+				reject(node, "Invalid " + key.toString() + " for " + p[PropertyIds::ID].toString());
+		}
+		if ((double)p.getProperty(PropertyIds::MinValue, 0.0) >= (double)p.getProperty(PropertyIds::MaxValue, 1.0))
+			reject(node, "Expected increasing range for " + p[PropertyIds::ID].toString());
+	};
+
+	checkFields(v, network, { "ID", "CompileChannelAmount", "HasTail", "SuspendOnSilence" });
+	for (Identifier key : { PropertyIds::HasTail, PropertyIds::SuspendOnSilence })
+	{
+		auto flag = network.getProperty(key, 0).toString();
+		if (flag != "0" && flag != "1" && flag != "true" && flag != "false")
+			reject(v, "Expected boolean value for " + key.toString());
+	}
+	auto channels = network.getProperty(PropertyIds::CompileChannelAmount, 2).toString();
+	if (channels != "1" && channels != "2")
+		reject(v, "Expected mono or stereo channel count");
+
+	const auto children = v.getChildWithName(PropertyIds::Nodes);
+	const auto parameters = v.getChildWithName(PropertyIds::Parameters);
+	if (children.getNumChildren() == 0 || parameters.getNumChildren() == 0)
+		reject(v, "Expected children and public parameters");
+
+	auto checkNode = [&](const ValueTree& node)
+	{
+		checkFields(node, node, { "ID", "FactoryPath", "Bypassed" });
+		if (node.getProperty(PropertyIds::Bypassed, 0).toString() != "0")
+			reject(node, "Bypass is not supported");
+		for (auto child : node)
+			if (child != node.getChildWithName(PropertyIds::Parameters) && child != children)
+				reject(node, "Unsupported node section: " + child.getType().toString());
+	};
+	checkNode(v);
+
+	StringArray ids;
+	ids.add(rootId);
+	for (auto child : children)
+	{
+		checkNode(child);
+		auto id = child[PropertyIds::ID].toString();
+		if (!child.hasType(PropertyIds::Node) || !validName(id) || ids.contains(id))
+		{
+			reject(child, "Invalid or duplicate node ID");
+			continue;
+		}
+		ids.add(id);
+
+		const auto factory = child[PropertyIds::FactoryPath].toString();
+		StringArray names;
+		if (factory == "core.gain")
+			names = { "Gain", "Smoothing", "ResetValue" };
+		else if (factory == "math.tanh")
+			names.add("Value");
+		else
+		{
+			reject(child, "Unsupported JIT factory");
+			continue;
+		}
+
+		auto list = child.getChildWithName(PropertyIds::Parameters);
+		if (list.getNumChildren() != names.size())
+		{
+			reject(child, "Unexpected parameter count");
+			continue;
+		}
+		for (auto p : list)
+		{
+			checkParameter(child, p);
+			if (!p.hasType(PropertyIds::Parameter) || p[PropertyIds::ID].toString() != names[list.indexOf(p)]
+				|| p.getNumChildren() != 0)
+				reject(child, "Invalid parameter or unexpected parameter order");
+			else if (!ValueTreeIterator::isAutomated(p) && (!p.hasProperty(PropertyIds::Value)
+				|| (bool)p[PropertyIds::Automated]))
+				reject(child, "Missing default or automation source: " + p[PropertyIds::ID].toString());
+		}
+	}
+
+	StringArray publicIds, targets;
+	for (auto p : parameters)
+	{
+		auto name = p[PropertyIds::ID].toString();
+		auto connections = p.getChildWithName(PropertyIds::Connections);
+		checkParameter(v, p);
+		if (!p.hasType(PropertyIds::Parameter) || !validName(name) || publicIds.contains(name)
+			|| name == "NumParameters" || name == "Parameters"
+			|| name.length() >= parameter::pod::MaxParameterNameLength || (bool)p[PropertyIds::Automated]
+			|| !p.hasProperty(PropertyIds::Value))
+			reject(v, "Invalid public parameter: " + name);
+		else
+		{
+			const parameter::pod info(p);
+			if (!info.ok || !(info.min < info.max) || info.defaultValue < info.min || info.defaultValue > info.max)
+				reject(v, "Invalid range or default for " + name);
+		}
+		publicIds.add(name);
+		if (p.getNumChildren() != 1 || connections.getNumChildren() != 1)
+		{
+			reject(v, "Expected one direct connection for " + name);
+			continue;
+		}
+		auto c = connections.getChild(0);
+		checkFields(v, c, { "NodeId", "ParameterId" });
+		auto target = children.getChildWithProperty(PropertyIds::ID, c[PropertyIds::NodeId]);
+		auto list = target.getChildWithName(PropertyIds::Parameters);
+		auto dest = list.getChildWithProperty(PropertyIds::ID, c[PropertyIds::ParameterId]);
+		auto key = c[PropertyIds::NodeId].toString() + "." + c[PropertyIds::ParameterId].toString();
+		if (!c.hasType(PropertyIds::Connection) || !dest.isValid() || targets.contains(key)
+			|| c.getNumChildren() != 0 || c[PropertyIds::Expression].toString().isNotEmpty())
+			reject(v, "Invalid or unsupported connection: " + name + " -> " + key);
+		else if (!dest.hasType(PropertyIds::Parameter))
+			reject(target, "Invalid target parameter: " + key);
+		else if (!RangeHelpers::isEqual(RangeHelpers::getDoubleRange(p), RangeHelpers::getDoubleRange(dest))
+			|| RangeHelpers::getDoubleRange(dest).inv)
+			reject(target, "Range conversion not supported for " + key);
+		targets.add(key);
+	}
+	return errors.isEmpty() ? Result::ok() : Result::fail(errors.joinIntoString("\n"));
+}
+
+void ValueTreeBuilder::emitJitParameters()
+{
+	addEmptyLine();
+	*this << ("#parameters <" + v[PropertyIds::ID].toString() + ">");
+	*this << "export";
+	{
+		StatementBlock block(*this, true);
+		for (auto p : v.getChildWithName(PropertyIds::Parameters))
+		{
+			String line;
+			line << p[PropertyIds::ID].toString() << "["
+				 << Types::Helpers::getCppValueString(p.getProperty(PropertyIds::MinValue, 0), Types::ID::Double)
+				 << " .. "
+				 << Types::Helpers::getCppValueString(p.getProperty(PropertyIds::MaxValue, 1), Types::ID::Double)
+				 << ", DefaultValue:" << Types::Helpers::getCppValueString(p[PropertyIds::Value], Types::ID::Double)
+				 << "];";
+			*this << line;
+		}
+	}
+	*this << "#endparameters";
+	addEmptyLine();
+}
+
 void ValueTreeBuilder::rebuild()
 {
 	clear();
 
 	try
 	{
+		if (outputFormat == Format::JitCompiledInstance)
+		{
+			r = validateJitNetwork();
+			if (r.failed())
+				return;
+
+			*this << "#include <core>";
+			*this << "#include <math>";
+			*this << "#include <parameter>";
+			*this << "#include <container>";
+			*this << "#include <wrap>";
+			emitJitParameters();
+			// Keep the internal scope for pooled node lookups, without emitting a C++ namespace.
+			pushScope(getGlueCode(FormatGlueCode::WrappedNamespace));
+			addComment("Node & Parameter type declarations", Base::CommentType::FillTo80);
+			pooledTypeDefinitions.add(parseNode(v));
+			popScope();
+			return;
+		}
+
 		//Sanitizers::setChannelAmount(v);
 		
 		if (ValueTreeIterator::hasChildNodeWithProperty(v, PropertyIds::IsPolyphonic))
@@ -285,26 +512,8 @@ String ValueTreeBuilder::getGlueCode(ValueTreeBuilder::FormatGlueCode c)
 		}
 	}
 
-	if(outputFormat == Format::JitCompiledInstance)
-	{
-		switch (c)
-		{
-			case FormatGlueCode::WrappedNamespace: return "impl";
-			case FormatGlueCode::PublicDefinition:
-			{
-				UsingTemplate instance(*this, v[PropertyIds::ID].toString(), NamespacedIdentifier::fromString("wrap::node"));
-
-				instance << *pooledTypeDefinitions.getLast();
-
-				if (!instance.templateArguments.isEmpty())
-					addComment("polyphonic template declaration", Base::CommentType::RawWithNewLine);
-
-				instance.flushIfNot();
-				return {};
-			}
-			case FormatGlueCode::MainInstanceClass: return getNodeId(v).getIdentifier().toString();
-		}
-	}
+	if (outputFormat == Format::JitCompiledInstance)
+		return c == FormatGlueCode::WrappedNamespace ? "impl" : String();
 
 	if (outputFormat == Format::CppDynamicLibrary)
 	{
@@ -456,6 +665,16 @@ Node::Ptr ValueTreeBuilder::parseNode(const ValueTree& n)
 	auto typeId = getNodeId(n);
 
 	Node::Ptr newNode = createNode(n, typeId.getIdentifier(), getNodePath(n).toString());
+
+	if (outputFormat == Format::JitCompiledInstance)
+	{
+		if (FactoryIds::isContainer(getNodePath(n)))
+			return parseContainer(newNode);
+
+		// Both allowlisted leaf bindings take NV. The DLL property registry is not populated headlessly.
+		newNode->addTemplateIntegerArgument("NV", true);
+		return newNode;
+	}
 
 	if (newNode->hasProperty(PropertyIds::UncompileableNode, false))
 	{
@@ -1138,6 +1357,7 @@ void ValueTreeBuilder::parseContainerChildren(Node::Ptr container)
 
 		auto numToUse = -1;
 
+		// Both targets derive a container's compile-time channel count from its first processor.
 		if (c.getParent().indexOf(c) == 0 || isMulti)
             numToUse = numChannelsToCompile;
 		
@@ -1169,6 +1389,9 @@ void ValueTreeBuilder::parseContainerChildren(Node::Ptr container)
 
 void ValueTreeBuilder::parseContainerParameters(Node::Ptr c)
 {
+	// Keep dependent types inline until SNEX can specialize template aliases.
+	const bool inlineTypes = outputFormat == Format::JitCompiledInstance;
+
 	if(ValueTreeIterator::isContainerWithFixedParameters(c->nodeTree))
 	{
 		*c << "parameter::empty";
@@ -1180,7 +1403,8 @@ void ValueTreeBuilder::parseContainerParameters(Node::Ptr c)
 	auto pTree = c->nodeTree.getChildWithName(PropertyIds::Parameters);
 	auto numParameters = pTree.getNumChildren();
 
-	Namespace n(*this, c->scopedId.getIdentifier().toString() + "_parameters", !ValueTreeIterator::hasRealParameters(c->nodeTree));
+	Namespace n(*this, c->scopedId.getIdentifier().toString() + "_parameters",
+		inlineTypes || !ValueTreeIterator::hasRealParameters(c->nodeTree));
 
 	if(numParameters == 0)
 		*c << "parameter::empty";
@@ -1207,11 +1431,13 @@ void ValueTreeBuilder::parseContainerParameters(Node::Ptr c)
 
 		for (auto p : parameterList)
 		{
-			p->flushIfNot();
+			if (!inlineTypes)
+				p->flushIfNot();
 			*l << *p;
 		}
 
-		l->flushIfNot();
+		if (!inlineTypes)
+			l->flushIfNot();
 		n.flushIfNot();
 		*c << *l;
 	}
@@ -2231,14 +2457,17 @@ bool ValueTreeIterator::hasChildNodeWithProperty(const ValueTree& nodeTree, Iden
 
 snex::cppgen::Node::Ptr ValueTreeBuilder::RootContainerBuilder::parse()
 {
-	parent.addNumVoicesTemplate(root);
-
-    root->scopedId = root->scopedId.getParent().getChildId(root->scopedId.getIdentifier().toString() + "_");
-    root->flushIfNot();
-    parent.addEmptyLine();
-
-
-	nodeClassId = Identifier(parent.getGlueCode(FormatGlueCode::MainInstanceClass));
+	const bool isJit = outputFormat == Format::JitCompiledInstance;
+	if (isJit)
+		nodeClassId = Identifier(root->nodeTree[PropertyIds::ID].toString());
+	else
+	{
+		parent.addNumVoicesTemplate(root);
+		root->scopedId = root->scopedId.getParent().getChildId(root->scopedId.getIdentifier().toString() + "_");
+		root->flushIfNot();
+		parent.addEmptyLine();
+		nodeClassId = Identifier(parent.getGlueCode(FormatGlueCode::MainInstanceClass));
+	}
 	parent.addComment("Root node initialiser class", Base::CommentType::FillTo80);
 
 	auto base = UsingTemplate(parent, "unused", root->scopedId);
@@ -2248,19 +2477,24 @@ snex::cppgen::Node::Ptr ValueTreeBuilder::RootContainerBuilder::parse()
 	if (hasPolyData)
 		base.addTemplateIntegerArgument("NV", true);
 
-	Array<DefinitionBase*> baseClasses = { &base };
+	Array<DefinitionBase*> baseClasses = { isJit ? root.get() : &base };
 
 	auto routing_public_mod = UsingTemplate(parent, "unused",
 		NamespacedIdentifier::fromString("routing::public_mod_target"));
 
-	auto hasPublicMod = root->hasProperty(PropertyIds::IsPublicMod, true);
+	auto hasPublicMod = !isJit && root->hasProperty(PropertyIds::IsPublicMod, true);
 
 	if (hasPublicMod)
 		baseClasses.add(&routing_public_mod);
 
 	Struct s(parent, nodeClassId, baseClasses, root->templateArguments);
 
-	addMetadata();
+	if (isJit)
+		parent << ("SNEX_NODE(" + nodeClassId.toString() + ");");
+	else
+		addMetadata();
+
+	addParameterIndices();
 
 	{
 		String f;
@@ -2310,13 +2544,13 @@ snex::cppgen::Node::Ptr ValueTreeBuilder::RootContainerBuilder::parse()
 			}
 		}
 
-		if (hasPolyData)
+		if (!isJit && hasPolyData)
 		{
 			parent.addEmptyLine();
 			parent << "static constexpr bool isPolyphonic() { return NV > 1; };";
 		}
 
-		if (root->hasProperty(PropertyIds::IsProcessingHiseEvent))
+		if (!isJit && root->hasProperty(PropertyIds::IsProcessingHiseEvent))
 		{
 			parent.addEmptyLine();
 			parent << "static constexpr bool isProcessingHiseEvent() { return true; };";
@@ -2420,6 +2654,8 @@ snex::cppgen::Node::Ptr ValueTreeBuilder::RootContainerBuilder::parse()
 	
 
 	s.flushIfNot();
+	if (isJit)
+		return root;
 
 	auto n = parent.createNode(root->nodeTree, nodeClassId, s.scopedId.toString());
 
@@ -2430,6 +2666,61 @@ snex::cppgen::Node::Ptr ValueTreeBuilder::RootContainerBuilder::parse()
 }
 
 
+
+void ValueTreeBuilder::RootContainerBuilder::addParameterIndices()
+{
+	const auto parameters = root->nodeTree.getChildWithName(PropertyIds::Parameters);
+	if (parameters.getNumChildren() == 0)
+		return;
+
+	// SNEX declares these names through #parameters. DLL IDs can be display strings, so only
+	// sanitise the generated C++ member names, never the ID stored in the parameter metadata.
+	const bool isJit = outputFormat == Format::JitCompiledInstance;
+	for (auto p : parameters)
+	{
+		auto name = p[PropertyIds::ID].toString();
+		if (!isJit)
+		{
+			static const StringArray reserved = StringArray::fromTokens(
+				"Parameters NumParameters NV alignas alignof and and_eq asm auto bitand bitor bool break case catch "
+				"char char16_t char32_t class compl const constexpr const_cast continue decltype default delete do "
+				"double dynamic_cast else enum explicit export extern false float for friend goto if inline int long "
+				"mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected public register "
+				"reinterpret_cast return short signed sizeof static static_assert static_cast struct switch template "
+				"this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile "
+				"wchar_t while xor xor_eq concept requires consteval constinit co_await co_return co_yield char8_t",
+				" ", "");
+			name = StringHelpers::makeValidCppName(name);
+			if (name.isEmpty() || !name.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
+				|| name.contains("__") || name.startsWithChar('_') || reserved.contains(name))
+				name = "Parameter" + String(publicParameterNames.size());
+
+			const auto base = name;
+			for (int suffix = 2; publicParameterNames.contains(name); ++suffix)
+				name = base + String(suffix);
+		}
+		publicParameterNames.add(name);
+	}
+
+	if (!isJit)
+	{
+		parent << "struct Parameters";
+		StatementBlock block(parent, true);
+		for (int i = 0; i < publicParameterNames.size(); ++i)
+			parent << ("static constexpr int " + publicParameterNames[i] + " = " + String(i) + ";");
+		parent << ("static constexpr int NumParameters = " + String(publicParameterNames.size()) + ";");
+	}
+}
+
+String ValueTreeBuilder::RootContainerBuilder::parameterIndex(const ValueTree& parameter) const
+{
+	const auto index = ValueTreeIterator::getIndexInParent(parameter);
+	// Nested containers have their own parameter lists, not the root's public interface.
+	if (parameter.getParent() != root->nodeTree.getChildWithName(PropertyIds::Parameters))
+		return String(index);
+
+	return "Parameters::" + publicParameterNames[index];
+}
 
 void ValueTreeBuilder::RootContainerBuilder::addDefaultParameters()
 {
@@ -2483,9 +2774,11 @@ void ValueTreeBuilder::RootContainerBuilder::addDefaultParameters()
 
 			String v;
             
-            v << sv->toExpression();
-            v << ".setParameterT(";
-            v << pTree.indexOf(p) << ", ";
+			v << sv->toExpression();
+			if (outputFormat == Format::JitCompiledInstance)
+				v << ".setParameter<" << pTree.indexOf(p) << ">(";
+			else
+				v << ".setParameterT(" << pTree.indexOf(p) << ", ";
 			v << Types::Helpers::getCppValueString(p[PropertyIds::Value], Types::ID::Double);
 			v << ");";
 			parent << v;
@@ -2501,10 +2794,14 @@ void ValueTreeBuilder::RootContainerBuilder::addDefaultParameters()
 		parent.addEmptyLine();
 	}
 
+	// Embedded networks have no host to apply their defaults. Bind all targets first.
 	for (auto p : root->nodeTree.getChildWithName(PropertyIds::Parameters))
 	{
 		String l;
-		l << "this->setParameterT(" << ValueTreeIterator::getIndexInParent(p) << ", ";
+		if (outputFormat == Format::JitCompiledInstance)
+			l << "this->setParameter<" << parameterIndex(p) << ">(";
+		else
+			l << "this->setParameterT(" << parameterIndex(p) << ", ";
 		l << Helpers::getCppValueString(p[PropertyIds::Value], Types::ID::Double) << ");";
 		parent << l;
 	}
@@ -2533,7 +2830,10 @@ PooledStackVariable::Ptr ValueTreeBuilder::RootContainerBuilder::getChildNodeAsS
 
 	for (auto i : path)
 	{
-		*e << "getT(" << i << ")";
+		if (outputFormat == Format::JitCompiledInstance)
+			*e << "get<" << i << ">()";
+		else
+			*e << "getT(" << i << ")";
 
 		if (++index != path.size())
 			*e << JitTokens::dot;
@@ -2634,7 +2934,10 @@ void ValueTreeBuilder::RootContainerBuilder::addParameterConnections()
 					pv << ".";
 				}
 
-				pv << "getParameterT(" << ValueTreeIterator::getIndexInParent(p) << ")";
+				if (outputFormat == Format::JitCompiledInstance)
+					pv << "getParameter<" << parameterIndex(p) << ">()";
+				else
+					pv << "getParameterT(" << parameterIndex(p) << ")";
 
 				auto cTree = p.getChildWithName(PropertyIds::Connections);
 
@@ -2649,7 +2952,10 @@ void ValueTreeBuilder::RootContainerBuilder::addParameterConnections()
 					
 					auto cIndex = ValueTreeIterator::getIndexInParent(c_);
 
-					def << pv.toExpression() << ".connectT(" << cIndex << ", ";
+					if (outputFormat == Format::JitCompiledInstance)
+						def << pv.toExpression() << ".connect<" << cIndex << ">(";
+					else
+						def << pv.toExpression() << ".connectT(" << cIndex << ", ";
 
 					bool found = false;
 
@@ -2666,6 +2972,13 @@ void ValueTreeBuilder::RootContainerBuilder::addParameterConnections()
 
 					if (!found)
 					{
+						if (outputFormat == Format::JitCompiledInstance)
+						{
+							Error e;
+							e.v = c_;
+							e.errorMessage = "Missing JIT target: " + targetId.toString();
+							throw e;
+						}
 						jassertfalse;
 
 						auto e = getChildNodeAsStackVariable(c_);
@@ -2858,7 +3171,6 @@ void ValueTreeBuilder::RootContainerBuilder::createStackVariablesForChildNodes()
                 return false;
             
 			auto sv = getChildNodeAsStackVariable(childNode);
-			
 			sv->flushIfNot();
 
 			auto type = parent.getNode(childNode, false);

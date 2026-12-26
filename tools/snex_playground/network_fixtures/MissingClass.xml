@@ -1,0 +1,5 @@
+<Network ID="MissingClass" CompileChannelAmount="2">
+  <Node ID="MissingClass" FactoryPath="container.chain">
+    <Nodes><Node ID="custom" FactoryPath="core.snex_node"/></Nodes>
+  </Node>
+</Network>

@@ -75,6 +75,16 @@
 - Before builder edits retain byte-exact DLL headers for DriveVolume and a nested ranged chain, plus a stable rejection case. Backend verification stays with the maintainer. Only opt in for `Format::JitCompiledInstance`; no legacy JIT compatibility required. Discuss any unguarded C++ exporter impact before implementation.
 - Use an explicit allowlist until the metadata scheme matures. Cover nested chains, independent target ranges and public fan-out. Reject split, modulation and data modes not yet verified.
 
+- Sync progress: archive - [History](HISTORY.md#m4---e-validate-network-eligibility-and-generate-wrapped-snex)
+
+- Sync progress: Maintainer confirmed the inherited setter diagnostic fix works in Zed.
+
+- Sync progress: DriveVolume parity pass is complete. NestedRanges JIT generation, range conversions, public fan-out and remaining eligibility coverage are outstanding. Generated standalone deployment and reload remain M5 checks.
+
+- Sync progress: Headless voice specialization remains a concern: eligible leaves currently receive NV unconditionally, and the playground DLL baseline lacks the fully initialized production node property registry.
+
+- Sync progress: Maintainer saved the templated using declarations follow-up as a separate proposal. It remains proposed, not an approved milestone.
+
 ## M4.1 - E: Generate modulation connections and external table forwarding
 
 - Retain M4 exporter safeguards. Cover single-output modulation, independently ranged fan-out, nested connections and multiple outputs with empty slots retaining their indices.
@@ -91,6 +101,7 @@
 - Distinguish network XML from sibling parameter XML. Preserve ordinary source, sidecar and SNOB handling; never consume the network as its own parameter sidecar. Inspection must not require original XML.
 - Exercise `compile`, `validate` for eligibility and compiler diagnostics, and `process` for rendering in `tools/snex_compiler/test_cli_additions.py`.
 - Repeat D0 with generated output and record it as a separate result. Include equivalent DSL trees where supported, nested chains, repeated types, fan-out, mixed native/handwritten cases and negative fixtures.
+- Investigation idea for mixed sources, not an XML acceptance requirement: when the original source is available, replace only the selected `#graph` block with generated wrapped SNEX and its resolved network `#parameters`. Preserve custom nodes, their own `#parameters`, helpers, includes and comments verbatim where safe. Check preprocessing, owner IDs, ordering and closed dependencies before relying on this. Compare `snex-graph-dsl#M1` and `#B.offline` for source preservation.
 - Record ordinary project SNOB use, Debug/Release and platform exchange separately from CLI checks. Hand the generated comparison and residual risks to `snex` for R.
 
 ### Acceptance
@@ -130,5 +141,12 @@
 
 
 ## Follow-ups - Unapproved
+
+### Proposed M4.alias - Support templated using declarations before M4.1
+
+- Proposed order: M4 -> M4.alias -> M4.1. Keep M4 on its current path. Before adding multi-output wiring, let SNEX reuse the named template structure of the C++ generator instead of inlining increasingly large base types because of a parser limitation.
+- Reproduced on MIR and the interpreter: with `#include <core>`, `template <int X> using Y = core::gain<X>; Y<1> gain;` fails with `X can't be resolved`. The concrete `using Y = core::gain<1>; Y gain;` succeeds. The equivalent DriveVolume base alias fails to resolve `NV`.
+- Start with integer template parameters used by the generator. Inspect `ClassParser::parseStatement` and `BlockParser::parseUsingAlias`; defer dependent type resolution until specialization and preserve the underlying type's identity. No general C++ template expansion project or textual substitution.
+- Acceptance: preserve the concrete control, exercise distinct specializations and invalid arguments, and compile the original idiom on both backends. Generate a named `DriveVolume` chain base using `UsingTemplate` where possible. Retain `wrap::fix`, parameter wiring, callback and smoothing checks, refresh the inspection dump and verify byte-identical DLL baselines. Discuss any unguarded C++ exporter impact first.
 
 - D0: The maintainer saved the sample-accurate offline hise-cli sequence extension as a separate proposal.

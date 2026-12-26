@@ -1,0 +1,35 @@
+<Network ID="NestedRanges" CompileChannelAmount="2">
+  <Node ID="NestedRanges" FactoryPath="container.chain">
+    <Nodes>
+      <Node ID="inner" FactoryPath="container.chain">
+        <Nodes>
+          <Node ID="pre" FactoryPath="core.gain">
+            <Parameters>
+              <Parameter ID="Gain" MinValue="-24" MaxValue="24" Automated="1"/>
+              <Parameter ID="Smoothing" Value="10"/>
+              <Parameter ID="ResetValue" Value="0"/>
+            </Parameters>
+          </Node>
+          <Node ID="shape" FactoryPath="math.tanh">
+            <Parameters><Parameter ID="Value" Value="1"/></Parameters>
+          </Node>
+        </Nodes>
+      </Node>
+      <Node ID="post" FactoryPath="core.gain">
+        <Parameters>
+          <Parameter ID="Gain" MinValue="-24" MaxValue="0" Automated="1"/>
+          <Parameter ID="Smoothing" Value="10"/>
+          <Parameter ID="ResetValue" Value="0"/>
+        </Parameters>
+      </Node>
+    </Nodes>
+    <Parameters>
+      <Parameter ID="Amount" MinValue="0" MaxValue="1" Value="0.5">
+        <Connections>
+          <Connection NodeId="pre" ParameterId="Gain"/>
+          <Connection NodeId="post" ParameterId="Gain"/>
+        </Connections>
+      </Parameter>
+    </Parameters>
+  </Node>
+</Network>

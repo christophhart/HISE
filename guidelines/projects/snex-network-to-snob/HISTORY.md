@@ -50,6 +50,26 @@ D0.1 established narrower compiler and wrapper behavior, not a matched gain/tanh
 
 The existing JIT `wrap::node` alias is not the desired implementation. `hi_dsp_library/dsl/dsl_Compiler.cpp` can yield a network, but its longer path still reports missing SNEX generation. Neither establishes a completed exporter.
 
+- archive: Captured permanent DriveVolume and NestedRanges DLL headers and MissingClass rejection fixtures in tools/snex_playground/network_fixtures/.
+
+- archive: Added checked NamespacedIdentifier leaf and parent comparisons, migrated ValueTreeBuilder component comparisons and corrected routing::public_mod_target construction with fromString(). Direct id access elsewhere remains unchecked.
+
+- archive: Removed FactoryIds::matches() and restored full-name and structural comparisons. All 995 playground tests passed, including byte-exact DLL regressions.
+
+- archive: Implemented guarded JitCompiledInstance generation for DriveVolume with eligibility diagnostics, parameter wiring, child defaults, channel metadata and inherited callbacks. MIR and interpreter execution, stereo smoothing, invalid network rejection and DLL regressions passed.
+
+- archive: Restored shared parseFixChannel() generation and wrap::fix for DriveVolume. Mono and stereo regressions cover channel specialization and parameter access through the wrapper. Documented the invariant in runtime.md.
+
+- archive: Restored automatic DriveVolume.snex inspection dumps when generated output changes.
+
+- archive: Shared parameter construction, root and constructor emission, named child references, explicit this-> access, connection resolution, defaults, comments and static properties with C++ generation. Non-default tail and silence properties passed on both backends using production transformers.
+
+- archive: Replaced separate parameter POD handoff with generated #parameters and symbolic connections and constructor defaults. Both backends passed without host setters. Reordered parameters, fractional defaults and invalid or reserved identifiers were checked.
+
+- archive: Added C++ Parameters constants and shared qualified root parameter expressions. Child setters and nested connections retain numeric indices. Updated DLL golden headers; 998 playground tests passed including collisions and nested index isolation. Production DLL compilation remains unverified.
+
+- archive: Fixed LSP inherited setter discovery by supplying standard compiler preprocessor definitions. Generated and handwritten DriveVolume reported no diagnostics; missing setters remain rejected. 51 LSP tests, 998 playground tests and the inherited parameter CLI regression passed.
+
 ## D.library-parity - Independently verify and extend DSP library parity
 
 The old split probe used the same serial inliner as chain and returned 0.125 instead of the expected parallel 0.25. This discrepancy is independent of inheritance progress.
