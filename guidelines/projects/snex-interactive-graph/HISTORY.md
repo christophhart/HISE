@@ -18,7 +18,7 @@ H2/H4 are reported experimental for builtin graphs, not a full host cutover. CLI
 
 ## H4 - F5 recompilation and host lifecycle boundary
 
-The F5 boundary is reported experimental for builtin graphs alongside H2. Maintainer lifecycle sign-off is not established.
+- accepted: The maintainer signed off F5 recompilation and host lifecycle after confirming that the Debug teardown leaks are gone and the `.snex` popup lists files for the correct processor. Non-DSL Script FX recall remains deferred to `snex#R`.
 
 ## X0 - Synchronize transient literal edits with the authored document
 

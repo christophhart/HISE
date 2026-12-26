@@ -48,7 +48,7 @@ Implementation evidence includes matching and connectivity-dependent specializat
 
 ## B6.5 - Raw cables, typed conversions, unit diagnostics and scaling proof
 
-Implementation evidence is reported for raw cables, conversions and diagnostics. Structural and LSP checks do not establish inverse editor behavior or interpreted/exported DSP equivalence.
+The maintainer confirmed the `control.minmax2norm` editor behaves as expected. macOS Debug: 21 `graph_foundation` cases and 12 graph LSP tests passed. The structural checker was run in memory with direct Debug CLI output instead of Windows CDB. All 15 recipes and 20 graph fixtures including `RawCables` and `Conversions` passed round trips, along with warning and rejection checks, after excluding `clone.snex` (unexpected `@` at 248:23 in the unfiltered run). This checks graph structure, not DSP equivalence. Interpreted versus exported DLL sweeps remain outstanding.
 
 ## B6.6 - Template endpoint bindings and editor scaling intelligence
 

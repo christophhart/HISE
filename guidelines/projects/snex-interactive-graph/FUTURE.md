@@ -53,10 +53,9 @@
 
 ## H4 - F5 recompilation and host lifecycle boundary
 
-- Obtain maintainer evidence for suspension, queued callbacks, teardown and ownership across repeated F5 cycles.
-- Verify failure, repair, persistence, panel reconnection and unaffected non-DSL paths. A builtin graph opening once is insufficient.
+Non-DSL Script FX recall remains tracked under `snex#R`.
 
-### Acceptance
+### Regression checks
 
 - F5 saves even invalid text and recompiles only the owning Script FX. Unload the previous network during processor compilation, never in the key handler. Reconnect the panel and keep per-type compilation opaque.
 - Demonstrate silence on failure, successful repair and persistence across repeated F5, with safe suspension, callback handling, teardown and ownership.

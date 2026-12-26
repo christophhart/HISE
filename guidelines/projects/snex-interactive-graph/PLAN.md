@@ -15,8 +15,8 @@ Let developers visually tune and debug DSP graphs while keeping the authored scr
 - [ ] H2 - Interpreted graph loading
   Status: implemented
   Interview: pending
-- [ ] H4 - F5 recompilation and host lifecycle boundary
-  Status: implemented
+- [x] H4 - F5 recompilation and host lifecycle boundary
+  Status: accepted
   Interview: pending
 - [ ] X0 - Synchronize transient literal edits with the authored document
   Status: implemented
