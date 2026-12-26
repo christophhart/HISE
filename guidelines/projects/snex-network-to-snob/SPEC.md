@@ -36,3 +36,5 @@
 - M4: Generate a C++ Parameters struct with static constexpr int indices. This explicitly permits the corresponding DLL golden header changes, superseding byte-exact preservation of the prior headers for this change only.
 
 - M4: Reuse the C++ range declaration emitter and DECLARE_PARAMETER_RANGE macro family in SNEX, including inverted linear, skew and step variants. Match C++ fan-out semantics by selecting child I and binding its local connect<0>(), superseding propagation of the parent connection index. Nonlinear and inverted XML generation remain unverified.
+
+- M4.alias: Support fixed-arity int and typename template aliases with mixed, repeated and reordered forwarding. Resolve scoped dependent targets by structural substitution and ordinary instantiation, preserving canonical type identity. Support global and nested namespaces, qualified references and struct-local aliases capturing enclosing parameters when manageable. Restore shared UsingTemplate emission, formatting, deduplication and namespace hierarchy while retaining the public SNEX root, superseding JIT-specific inline type workarounds.

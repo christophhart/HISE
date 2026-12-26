@@ -267,7 +267,7 @@ LightweightDiagnostics::FunctionInfo LightweightDiagnostics::FunctionInfo::withA
 
 
 
-#define USE_JSON_FOR_VALIDATORS 1
+#define USE_JSON_FOR_VALIDATORS 0
 
 #if USE_JSON_FOR_VALIDATORS
 

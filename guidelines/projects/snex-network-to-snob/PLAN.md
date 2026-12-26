@@ -22,7 +22,8 @@ Compile visual or DSL-authored scriptnode networks into standalone JIT-compiled 
   Status: accepted
   Requires: #D0
   Interview: review
-- [ ] M4.alias - Support templated using declarations and adopt generated aliases
+- [x] M4.alias - Support templated using declarations and adopt generated aliases
+  Status: accepted
   Requires: #M4
   Interview: review
 - [ ] M4.1 - E: Generate modulation connections and external table forwarding
