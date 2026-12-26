@@ -14,6 +14,7 @@ import wave
 import xml.etree.ElementTree as ET
 
 from buildandtest import debug_build
+from graph_tests.roundtrip import compare_networks, convert, roundtrip
 
 
 class CliAdditions(unittest.TestCase):
@@ -453,6 +454,61 @@ template <int NV> struct Derived: public Base<NV>
                           .replace('DefaultValue="0" Value="0.25"', 'DefaultValue="0.1" Value="0.25"'))
         for field in ('Mode:RMS', 'HasTail:false', 'Interval:0.1001', 'Damping:0.51', 'DefaultValue:0.1'):
             self.assertIn(field, changed)
+
+    def test_convert_graph(self):
+        graph = '#graph\nexport { Graph:math.mul; };\n#endgraph\n'
+        named = graph.replace('#graph', '#graph <Named>')
+        source = self.write('Original.snex', graph)
+        args = ['convert', '--input:Original.snex']
+        target = source.with_suffix('.xml')
+        xml = self.cli(*args, '--stdout', '--agent')
+        self.assertEqual(ET.fromstring(xml).get('ID'), 'Original')
+        self.assertFalse(target.exists())
+        self.cli(*args)
+        self.assertEqual(target.read_text(), xml)
+        self.cli(*args, '--output:other.xml')
+        self.assertEqual((self.root / 'other.xml').read_text(), xml)
+        source.write_text('#if ENABLE\n' + graph + '#endif\n' + named)
+        self.assertIn('--force', self.cli(*args, '-DENABLE=0', fail=True))
+        self.assertEqual(target.read_text(), xml)
+        self.cli(*args, '-DENABLE=0', '--force')
+        self.assertEqual(ET.parse(target).getroot().get('ID'), 'Named')
+        before = target.read_bytes()
+        for text, error in ((graph + named, 'Multiple active'), ('// empty', 'No active'),
+                            (graph.replace('math.mul', ''), 'sn_graph error')):
+            source.write_text(text)
+            report = json.loads(self.cli(*args, '--force', '--agent', fail=True))
+            self.assertIn(error, report['errors'][0]['errorMessage'])
+            result = subprocess.run([self.exe, *args, '--stdout'], cwd=self.root, capture_output=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b'')
+            self.assertIn(error.encode(), result.stderr)
+            self.assertEqual(target.read_bytes(), before)
+        source.write_text(graph)
+        self.write('wrong.txt', graph)
+        for name, output in [('Original.snex', 'Original.snex'), ('Original.xml', 'bad.xml'),
+                             ('wrong.txt', 'Original.xml'), ('Original.snex', 'bad.txt')]:
+            self.cli('convert', '--input:' + name, '--output:' + output, '--force', fail=True)
+        self.cli(*args, '--output:Original.xml', '--stdout', '--force', fail=True)
+        self.assertEqual(source.read_text(), graph)
+        self.assertEqual(target.read_bytes(), before)
+
+    def test_convert_structural_roundtrip(self):
+        fixtures = Path(__file__).resolve().parent / 'graph_tests'
+        for name in ('ExternalSlots', 'WetDry', 'Matching'):
+            with self.subTest(name=name):
+                xml = convert(self.exe, fixtures / (name + '.snex'))
+                source = roundtrip(self.exe, xml)
+                if name == 'WetDry':
+                    self.assertIsNotNone(ET.fromstring(xml).find('.//Property[@ID="Mode"][@Value="Linear"]'))
+                    self.assertNotIn('Mode:Linear', source)
+                if name == 'Matching':
+                    tree = ET.fromstring(xml)
+                    links = tree.findall('./Node/Parameters/Parameter[@ID="Both"]/Connections/Connection')
+                    self.assertEqual([link.get('NodeId') for link in links], ['left', 'right'])
+                    links[1].set('NodeId', 'left')
+                    with self.assertRaisesRegex(AssertionError, 'NodeId'):
+                        compare_networks(xml, ET.tostring(tree))
 
     def test_expand_graph_preprocessor(self):
         source = self.write("Example.snex", "// #graph\n#include <math>\n#if ENABLE\n#graph\n"

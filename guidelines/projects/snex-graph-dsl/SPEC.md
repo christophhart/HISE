@@ -15,3 +15,16 @@
 ## Proposed requirements (not approved)
 
 - Deferred C4.5 is authoring-only, with no runtime change.
+
+
+## Refinements - Contract updates
+
+- B.offline: Keep same-stem .snex export and F5 reload while caching is temporarily disabled. Leave production caching and network resolution to milestone R; this supersedes the assumption that cached instances currently prevent reload.
+
+- B.offline: Use JUCE file APIs for conversion output, including temporary-file replacement, instead of std::filesystem.
+
+- B.offline: Offer Compile to DSL on every network root, including networks loaded from DSL. This supersedes the visual-source-only safeguard during inspection; retain overwrite confirmation.
+
+- B.offline: Omit reproducible network, node and parameter defaults using available metadata and tolerant numeric comparisons instead of emitting redundant overrides. Extend coverage as metadata becomes available without waiting for C5.
+
+- B.roundtrip: Extend snex_compiler convert to support graph DSL to network XML as well as XML to DSL, inferring direction from the input extension. This supersedes B.offline's one-way CLI restriction; reverse conversion remains CLI-only.

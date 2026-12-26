@@ -229,12 +229,22 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 		}
 	}
 
+	int graphCount = 0;
+	if (source.singleNetwork)
+	{
+		for (const auto& block : pp.blocksFound)
+			if (!block.parameters && ++graphCount == 2)
+				issue(block.header, "Multiple active #graph blocks; expected exactly one");
+		if (graphCount == 0) issue(0, "No active #graph block");
+	}
+
 	StringArray ids;
 	std::unique_ptr<scriptnode::metadata::Catalogue> catalogue;
 	for (const auto& block : pp.blocksFound)
 	{
-		if (block.parameters) continue;
+		if (block.parameters || (source.singleNetwork && graphCount != 1)) continue;
 		auto input = makeInput(block);
+		input.networkOnly = source.singleNetwork;
 		input.available = &embeddedNodes;
 		if (!ids.addIfNotAlreadyThere(input.graphId)) issue(block.header, "Duplicate graph ID: " + input.graphId);
 		if (!catalogue)
@@ -246,7 +256,9 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 				break;
 			}
 		}
-		auto result = expand ? Graph::compile(input, *catalogue) : Graph::analyse(input, *catalogue);
+		auto result = (expand || input.networkOnly) ? Graph::compile(input, *catalogue)
+		                                           : Graph::analyse(input, *catalogue);
+		if (input.networkOnly) network = result.network;
 		collect(result);
 	}
 	for (auto& e : blockIssues)

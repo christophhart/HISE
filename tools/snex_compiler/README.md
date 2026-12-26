@@ -29,17 +29,21 @@ When the SNEX dev extension is installed, successful Debug builds also refresh i
 Restart the language server to use the update. Zed no longer needs the compiler on PATH.
 CLI tests still use the original build output.
 
-## Inspect a network as graph DSL
+## Convert between graph DSL and network XML
 
 ```text
 snex_compiler convert --input:MyNetwork.xml
 snex_compiler convert --input:MyNetwork.xml --output:Test.snex
 snex_compiler convert --input:MyNetwork.xml --stdout
 snex_compiler convert --input:MyNetwork.xml --output:Test.snex --force --agent
+snex_compiler convert --input:Test.snex --output:Reconstructed.xml
+snex_compiler convert --input:Test.snex --stdout
 ```
 
-`convert` writes a sibling `.snex` by default. `--output` changes the destination, not the graph ID.
-Existing files require `--force`. `--stdout` writes only graph source, never a file; do not combine it
+`convert` defaults to a sibling with the opposite extension. Explicit output must use that extension.
+For `.snex`, exactly one `#graph` must be active after preprocessing (use `-DNAME=1` to select branches).
+The network ID comes from the graph name or, for anonymous graphs, the input file stem, never the output path.
+Existing files require `--force`. `--stdout` writes only the converted document, never a file; do not combine it
 with `--output`. Diagnostics for `--stdout` go to stderr. `--agent` requests JSON diagnostics. Failures
 return nonzero and leave existing output intact. This is a validated snapshot of supported XML, not a
 source recovery tool. Use `compile` for network deployment, `--dump-source` for generated templates,
@@ -125,18 +129,16 @@ Substitute one of these files in `graph_tests/` in the command above to inspect 
   generation placeholder. LSP syntax analysis skips generation. Neither applies suggested edits.
 - `templates/`: one self-contained graph for each of the 15 builtin `TemplateNodeFactory` registrations.
 
-Reprocess the reconstructed DSL between the original graph markers, retaining any SNEX node definitions,
-to compare XML and canonical text.
-On Windows with CDB and Debug `snex_compiler` on PATH, run:
+With Debug `snex_compiler` on PATH, run:
 
 ```sh
 python -B tools/snex_compiler/graph_tests/check_templates.py
 ```
 
 This checks the XML against structural expectations from `StaticNodeWrappers.cpp`, then runs the emitted
-DSL through the compiler again and compares both dumps. It does not start HISE, execute DSP or require
-identical cosmetic properties to the original factory. Templates expand away before XML serialization.
-See the [DSL plan](../../hi_snex/development_plans/GRAPH_DSL_PLAN.md) for prototype limits.
+DSL through `convert` again and compares parsed network trees, not source text or audio. Templates expand
+away before serialization. `Imports.snex` is checked only in the forward direction because XML does not
+carry embedded SNEX declarations. The clone draft is not yet a supported fixture.
 
 The prototype prints network XML and reconstructed structural DSL in the Debug output. Inspect `parser.ast`,
 `instance`, `network`, `reconstructed` and `code` in order. Both example branches intentionally stop at

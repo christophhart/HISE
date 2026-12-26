@@ -48,3 +48,7 @@ Enable developers and agents to compose reusable scriptnode networks in a concis
 - [x] B.offline - B:X - Inspect a visual network as graph DSL
   Status: accepted
   Interview: pending
+- [x] B.roundtrip - Convert graph DSL to network XML and test both directions
+  Status: accepted
+  Requires: #B.offline
+  Interview: pending

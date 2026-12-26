@@ -127,3 +127,26 @@ snex_compiler convert --input:MyNetwork.xml --output:Test.snex --agent
 - Exercise default and explicit CLI output, clean stdout, agent diagnostics, overwrite refusal and force, invalid input and UI cancellation. Compare UI and CLI results for the same network. Verify failures do not clobber existing files.
 
 - Check that repeated inspection after a UI edit reflects the change without modifying the network. For supported inputs, compile the emitted DSL and compare the public interface, parameter wiring, external data slots and DSP behavior with the original network. Use `script_fx` to exercise wet/dry routing and xfader connections. No byte-identical round trip or source reconstruction is required.
+
+
+## B.roundtrip - Convert graph DSL to network XML and test both directions
+
+- accepted: Maintainer verified the bidirectional CLI conversion and explicitly signed off.
+
+- Follow up accepted B.offline before R without adding a review gate. Extend `snex_compiler convert`, not `expand` or `compile`. Infer direction from the input extension and require the opposite extension for an explicit output. No direction flags, new command or UI changes.
+
+```sh
+snex_compiler convert --input:Original.xml --output:Snapshot.snex
+snex_compiler convert --input:Snapshot.snex --output:Reconstructed.xml
+snex_compiler convert --input:Snapshot.snex --stdout
+```
+
+- Preserve XML-to-DSL behavior. For `.snex`, reuse existing preprocessing and graph resolution, compile the active graph in `networkOnly` mode and serialize its network ValueTree to XML. Preserve explicit graph IDs and use the input stem for anonymous graphs, never the output stem. For the initial single-network command, diagnose missing or ambiguous active graphs rather than silently selecting one.
+- Default to a sibling with the opposite extension. Preserve `--force` protection, JUCE temporary-file replacement, `--agent` diagnostics and nonzero failure exits. `--stdout` produces only the converted document, with diagnostics on stderr and no file writes; reject `--output` with `--stdout`. Never overwrite the input or clobber an existing output on failure.
+- Keep `expand` for preprocessing and `compile` for deployment. No debug-log scraping, template generation, XML authoring provenance or requirement to recover original DSL abstractions. Update CLI help and `tools/snex_compiler/README.md` examples with implementation.
+
+### Acceptance
+
+- Extend `tools/snex_compiler/test_cli_additions.py` with both directions, default and explicit paths, graph identity, clean stdout, overwrite protection, invalid extension pairs, malformed input and missing/ambiguous graphs.
+- Add a reusable cross-platform XML -> DSL -> XML helper using temporary paths and real CLI outputs. Exercise representative supported fixtures, including metadata-driven default omission and parameter fan-out. Compare parsed network structure, public parameters, ranges, ordered connections and external slots. Normalize only known equivalent defaults and numeric representations; demonstrate a meaningful wiring change fails comparison.
+- Use this path for applicable graph fixture checks instead of extracting XML from debugger logs. Keep preprocessing-specific tests separate. No byte-identical source requirement. Structural agreement is not DSP proof; offline audio replay remains optional and separate.

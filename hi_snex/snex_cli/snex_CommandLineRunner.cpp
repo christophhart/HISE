@@ -87,9 +87,9 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && !SNEX_CLI_EMBEDDED
 	case Action::Convert:
 		d.modeName = "convert";
-		d.modeDescription = "Convert a network XML snapshot to graph DSL (default: sibling .snex)";
+		d.modeDescription = "Convert .xml to graph DSL or .snex to network XML (default: sibling file)";
 		d.options[Options::InputFile] = ArgMode::Required;
-		for (auto o : { Options::OutputFile, Options::Stdout, Options::Force })
+		for (auto o : { Options::OutputFile, Options::Stdout, Options::Force, Options::Preprocessor })
 			d.options[o] = ArgMode::Optional;
 		break;
 #endif
@@ -286,12 +286,12 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 		return { o, "--input:{filePath}", "The absolute or relative file path to the input file" };
 #endif
 	case Options::Stdout:
-		return OptionData(o, "--stdout", "Print only DSL; send diagnostics to stderr").withDefinedMeansTrue();
+		return OptionData(o, "--stdout", "Print only the converted document; send diagnostics to stderr").withDefinedMeansTrue();
 	case Options::Force:
 		return OptionData(o, "--force", "Replace an existing conversion output").withDefinedMeansTrue();
 	case Options::OutputFile:
 		if (a == Action::Convert)
-			return { o, "--output:{filePath}", "Destination for graph DSL instead of the sibling .snex" };
+			return { o, "--output:{filePath}", "Opposite extension to input (.xml or .snex)" };
 		if (a == Action::Export)
 			return { o, "--output:{directory}", "Generated project directory" };
 		if (a == Action::Compare)
@@ -721,18 +721,35 @@ int CommandLineRunner::convertNetwork()
 		throw UriError::fail("Use either --stdout or --output, not both");
 
 	const auto input = getFileFromOption(Options::InputFile);
-	if (!input.existsAsFile() || !input.hasFileExtension("xml"))
-		throw UriError::fail("Expected a network XML file: " + input.getFullPathName());
+	const bool toXml = input.hasFileExtension("snex");
+	if (!input.existsAsFile() || (!toXml && !input.hasFileExtension("xml")))
+		throw UriError::fail("Expected a .xml or .snex file: " + input.getFullPathName());
 
-	XmlDocument document(input);
-	auto xml = document.getDocumentElement();
-	if (xml == nullptr)
-		throw UriError::fail(input.getFullPathName() + ": " + document.getLastParseError());
+	const String extension = toXml ? ".xml" : ".snex";
+	const auto destination = getFileWithFallbackFromInputFile(Options::OutputFile, extension);
+	if (!destination.hasFileExtension(extension))
+		throw UriError::fail("Expected output extension " + extension);
 
 	String source;
-	auto result = scriptnode::dsl::Compiler::convert(ValueTree::fromXml(*xml), source);
-	if (result.failed())
-		throw UriError::fail(input.getFullPathName() + ": " + result.getErrorMessage());
+	if (toXml)
+	{
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
+		if (!prepareGraphFile(input, source, true)) return 1;
+#else
+		throw UriError::fail("SNEX preprocessing is disabled");
+#endif
+	}
+	else
+	{
+		XmlDocument document(input);
+		auto xml = document.getDocumentElement();
+		if (xml == nullptr)
+			throw UriError::fail(input.getFullPathName() + ": " + document.getLastParseError());
+
+		auto result = scriptnode::dsl::Compiler::convert(ValueTree::fromXml(*xml), source);
+		if (result.failed())
+			throw UriError::fail(input.getFullPathName() + ": " + result.getErrorMessage());
+	}
 
 	if (hasOption(Options::Stdout))
 	{
@@ -740,7 +757,6 @@ int CommandLineRunner::convertNetwork()
 		return 0;
 	}
 
-	const auto destination = getFileWithFallbackFromInputFile(Options::OutputFile, ".snex");
 	const auto path = destination.getFullPathName();
 	if (destination.isDirectory())
 		throw UriError::fail("Invalid output file: " + path);
@@ -748,7 +764,7 @@ int CommandLineRunner::convertNetwork()
 	{
 		const auto inputId = input.getFileIdentifier();
 		if (destination == input || (inputId != 0 && destination.getFileIdentifier() == inputId))
-			throw UriError::fail("Cannot overwrite the input XML: " + path);
+			throw UriError::fail("Cannot overwrite the input file: " + path);
 		if (!hasOption(Options::Force))
 			throw UriError::fail("Output already exists (use --force to replace): " + path);
 	}
@@ -785,6 +801,17 @@ int CommandLineRunner::expandGraph()
 	if (destination == source)
 		throw UriError::fail("Cannot overwrite the input source");
 
+	String text;
+	if (!prepareGraphFile(source, text, false)) return 1;
+	if (!destination.replaceWithText(text, false, false, "\n"))
+		throw UriError::fail("Cannot write output file: " + destination.getFullPathName());
+	output->setProperty("outputFile", destination.getFullPathName());
+	logMessage("Output file: " + destination.getFullPathName());
+	return 0;
+}
+
+bool CommandLineRunner::prepareGraphFile(const File& source, String& text, bool singleNetwork)
+{
 	FileInputStream stream(source);
 	if (!stream.openedOk())
 		throw UriError::fail(stream.getStatus().getErrorMessage());
@@ -793,14 +820,15 @@ int CommandLineRunner::expandGraph()
 	const auto graphSource = stream.readEntireStreamAsString();
 	jit::Preprocessor pp(graphSource);
 	pp.setCurrentFileName(source.getFullPathName());
-	pp.preserveDirectives = true;
+	pp.preserveDirectives = !singleNetwork;
 	pp.addDefinitionsFromScope(scope.getPreprocessorDefinitions());
 	pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
 	String expanded;
 	UriLocation base;
 	base.processorId = getUriProcessorId();
 	base.uri = source.getFullPathName();
-	auto analysis = jit::Diagnostics::prepare({ graphSource, base, getChannelCount() }, pp, expanded, true);
+	auto analysis = jit::Diagnostics::prepare({ graphSource, base, getChannelCount(), singleNetwork },
+	                                          pp, expanded, !singleNetwork);
 	StringArray seen;
 	auto report = [&](UriError issue)
 	{
@@ -820,7 +848,13 @@ int CommandLineRunner::expandGraph()
 		report(issue);
 		failed |= issue.errorType == UriError::Error;
 	}
-	if (failed) return 1;
+	if (failed) return false;
+	if (singleNetwork)
+	{
+		if (!analysis->network.isValid()) throw UriError::fail("Graph produced no network");
+		text = analysis->network.createXml()->toString();
+		return true;
+	}
 
 	// Keep authoring metadata in .snexpanded, not synthetic SNEX declarations.
 	for (const auto& block : pp.blocksFound)
@@ -829,11 +863,8 @@ int CommandLineRunner::expandGraph()
 		const auto id = block.name.isEmpty() ? source.getFileNameWithoutExtension() : block.name;
 		pp.authoringSource << "\n#parameters <" << id << ">\n" << block.source << "\n#endparameters\n";
 	}
-	if (!destination.replaceWithText(pp.authoringSource, false, false, "\n"))
-		throw UriError::fail("Cannot write output file: " + destination.getFullPathName());
-	output->setProperty("outputFile", destination.getFullPathName());
-	logMessage("Output file: " + destination.getFullPathName());
-	return 0;
+	text = pp.authoringSource;
+	return true;
 }
 #endif
 

@@ -45,6 +45,7 @@ struct Diagnostics
 		String code;
 		UriLocation baseLocation;
 		int numChannels = 2;
+		bool singleNetwork = false;
 	};
 
 	struct Report: public ReferenceCountedObject
@@ -76,6 +77,7 @@ struct Diagnostics
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 		using Graph = scriptnode::dsl::Compiler;
 		std::vector<Graph::Model> graphs;
+		ValueTree network;
 		Graph::Definitions interfaces, embeddedNodes;
 		std::map<String, StringArray> parameterEnums;
 		Array<UriError> blockIssues;

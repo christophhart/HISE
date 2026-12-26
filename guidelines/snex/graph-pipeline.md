@@ -72,7 +72,10 @@ is not DSP parity. Reserve emission for inspection and one-time migration, not l
 Keep authoring bindings transient. Network XML does not need extra metadata to reconstruct DSL source.
 
 `scriptnode::dsl::Compiler::convert` accepts a complete Network snapshot. The root-only backend action
-copies the live tree regardless of whether it came from XML or DSL; `snex_compiler convert` reads XML.
+copies the live tree regardless of whether it came from XML or DSL; `snex_compiler convert` reads XML
+for this direction. With `.snex` input the CLI instead preprocesses and resolves exactly one active graph,
+then serializes the `networkOnly` result directly. This stops at NetworkWriter, before reverse conversion
+or deployment. The explicit graph name or anonymous input stem supplies the network ID.
 The reader checks snapshot structure, restores XML attribute types and omits editor bookmarks.
 After simplification and emission the converter compiles the body with `networkOnly` using the builtin
 catalogue before returning a named `#graph` block. Embedded payloads and missing factory metadata

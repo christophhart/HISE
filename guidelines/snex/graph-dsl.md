@@ -14,6 +14,7 @@ visual graph, including unsaved graph edits, to
 `const var d = Engine.createDspNetwork("Drive");`. Paste it into the Script FX and recompile with F5.
 The same-ID `.snex` takes priority over XML. Confirm before replacing a file; export does not update an
 open editor buffer. For inspection without writing a file, use `snex_compiler convert --input:Drive.xml --stdout`.
+To inspect the network XML of a single active graph, use `snex_compiler convert --input:Drive.snex --stdout`.
 The snapshot describes instances and connections, not the original templates or source expressions.
 It omits known defaults: for example, `control.xfader[Mode:Linear]` becomes `control.xfader`, but
 `control.xfader[Mode:RMS]` keeps its mode. Explicit `AllowPolyphonic` stays because omission inherits
