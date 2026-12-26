@@ -61,9 +61,8 @@ public:
 
 	enum class MenuActions
 	{
-		ExportAsCpp = 1,
-		ExportAsCppProject,
-		ExportAsSnippet,
+		CompileToDsl = 1,
+		ExportAsSnippet = 3,
 		ExportAsTemplate,
 		CreateScreenShot,
 		EditProperties,
@@ -313,6 +312,10 @@ public:
 	Colour getHeaderColour() const;
 
 	static void drawTopBodyGradient(Graphics& g, Rectangle<float> b, float alpha=0.1f, float height=15.0f);
+
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	bool canCompileToDsl() const;
+#endif
 
 	bool isRoot() const;
 	bool isFolded() const;

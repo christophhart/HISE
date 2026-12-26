@@ -45,5 +45,6 @@ Enable developers and agents to compose reusable scriptnode networks in a concis
 - [ ] C4.5 - Deferred clone authoring
   Requires: #B6.5
   Interview: pending
-- [ ] B.offline - B:X - Optional offline conversion
+- [x] B.offline - B:X - Inspect a visual network as graph DSL
+  Status: accepted
   Interview: pending

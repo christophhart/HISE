@@ -6,7 +6,8 @@ namespace dsl
 /** Only discard information reproducible by the pilot writer. Keep every container and its order. */
 struct Simplifier : public PassBase
 {
-	explicit Simplifier(const metadata::Catalogue& records) : catalogue(records) {}
+	explicit Simplifier(const metadata::Catalogue& records, bool snapshot = false)
+		: catalogue(records), omitDefaults(snapshot) {}
 
 	void simplify(GraphAST& ast)
 	{
@@ -78,6 +79,7 @@ private:
 		if (slot.size() == 1 && instances.at(slot.front().path)->path == "control.unscaler"
 		    && RangeHelpers::isIdentity(row.range) && row.displayLabels.isEmpty()) return;
 		row.matchRange = true;
+		row.inheritDefault = omitDefaults && canMatch(row, row.outputs, false);
 		for (auto& stage : row.outputs.front()) stage.matchInput = true;
 	}
 
@@ -255,6 +257,16 @@ private:
 		ast = std::move(candidate);
 	}
 
+	// XML can spell a float as either a short decimal or its expanded double representation.
+	// Compare at factory precision only for float defaults, never with a fixed absolute tolerance.
+	bool matchesDefault(double value, double baseline) const
+	{
+		if (value == baseline) return true;
+		if (!omitDefaults || !std::isfinite(value) || !std::isfinite(baseline)) return false;
+		if (baseline != 0.0 && (double)(float)baseline == baseline && (float)value == (float)baseline) return true;
+		return std::abs(value - baseline) <= std::abs(baseline) * 8.0 * std::numeric_limits<double>::epsilon();
+	}
+
 	void simplifyTarget(GraphAST::Expression& node, const GraphAST::Row& row, const metadata::Parameter& parameter)
 	{
 		const auto& info = parameter.info;
@@ -264,8 +276,8 @@ private:
 		const auto& r = row.range.rng;
 		GraphAST::Property prop;
 		prop.key = NetworkHelpers::spelling(row.name);
-		if (r.start != original.rng.start || r.end != original.rng.end || r.skew != original.rng.skew
-		    || row.range.inv != original.inv)
+		if (!matchesDefault(r.start, original.rng.start) || !matchesDefault(r.end, original.rng.end)
+		    || !matchesDefault(r.skew, original.rng.skew) || row.range.inv != original.inv)
 		{
 			Array<var> values;
 			values.add(row.range.inv ? r.end : r.start);
@@ -273,12 +285,13 @@ private:
 			values.add(row.range.inv ? r.start : r.end);
 			prop.fields.push_back({ "Range", var(values) });
 		}
-		if (r.interval != original.rng.interval) prop.fields.push_back({ "Interval", r.interval });
+		if (!matchesDefault(r.interval, original.rng.interval)) prop.fields.push_back({ "Interval", r.interval });
 		if (!row.matchRange && row.unit.isNotEmpty() && row.unit != baseline.unit)
 			prop.fields.push_back({ "Unit", row.unit, 0, GraphAST::Property::Symbol });
-		if (!row.matchRange && row.defaultValue != info.defaultValue)
-			prop.fields.push_back({ "DefaultValue", row.defaultValue });
-		if (row.hasValue && (row.value != row.defaultValue || node.automated.contains(row.name)))
+		const bool factoryDefault = !row.matchRange && matchesDefault(row.defaultValue, info.defaultValue);
+		if (!row.matchRange && !factoryDefault) prop.fields.push_back({ "DefaultValue", row.defaultValue });
+		const bool atDefault = factoryDefault ? matchesDefault(row.value, info.defaultValue) : row.value == row.defaultValue;
+		if (row.hasValue && (!atDefault || node.automated.contains(row.name)))
 		{
 			if (prop.fields.empty()) prop.value = row.value;
 			else prop.fields.push_back({ "Value", row.value });
@@ -319,9 +332,18 @@ private:
 		auto redundant = [&](const GraphAST::Property& p)
 		{
 			if (p.key == "Name") return node.id == p.value.toString();
-			if (record && record->outputCountProperty.isNotEmpty() && p.key == record->outputCountProperty)
-				return !node.outputs.empty() && (int)p.value == (int)node.outputs.size();
-			return false;
+			if (!record) return false;
+			if (p.key == record->outputCountProperty && !node.outputs.empty())
+				return (int)p.value == (int)node.outputs.size();
+			const auto* property = omitDefaults ? record->findProperty(p.key) : nullptr;
+			if (!property || property->defaultValue.isVoid()) return false;
+			const auto& baseline = property->defaultValue;
+			if (!baseline.isDouble()) return p.value.toString() == baseline.toString();
+			if (!p.value.isString()) return matchesDefault(p.value, baseline);
+			const auto text = p.value.toString();
+			auto cursor = text.getCharPointer();
+			const auto number = CharacterFunctions::readDoubleValue(cursor);
+			return text.isNotEmpty() && cursor.isEmpty() && matchesDefault(number, baseline);
 		};
 		auto& list = node.properties;
 		list.erase(std::remove_if(list.begin(), list.end(), redundant), list.end());
@@ -382,6 +404,7 @@ private:
 	std::map<String, GraphAST::Expression*> instances;
 	IdAllocator ids;
 	const metadata::Catalogue& catalogue;
+	const bool omitDefaults;
 };
 
 } // namespace dsl

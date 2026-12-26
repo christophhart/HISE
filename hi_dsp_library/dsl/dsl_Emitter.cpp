@@ -75,7 +75,8 @@ private:
 			if (r.interval > 0) fields.add("Interval:" + number(r.interval));
 		}
 		if (row.unit.isNotEmpty()) fields.add("Unit:" + row.unit);
-		if (row.matchRange || row.defaultValue != r.start) fields.add("DefaultValue:" + number(row.defaultValue));
+		if (row.matchRange ? !row.inheritDefault : row.defaultValue != r.start)
+			fields.add("DefaultValue:" + number(row.defaultValue));
 		if (row.value != row.defaultValue) fields.add("Value:" + number(row.value));
 		return brackets(fields);
 	}

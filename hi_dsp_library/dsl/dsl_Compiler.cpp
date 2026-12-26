@@ -209,6 +209,37 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	return output;
 }
 
+Result Compiler::convert(const ValueTree& network, String& source)
+{
+	Input input;
+	input.graphId = network[PropertyIds::ID].toString();
+	if (!network.hasType(PropertyIds::Network)) return Result::fail("Expected a Network element");
+	if (input.graphId.isEmpty() || CharacterFunctions::isDigit(input.graphId[0])
+	    || !input.graphId.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"))
+		return Result::fail("Expected a valid graph ID: " + input.graphId);
+
+	metadata::Catalogue catalogue;
+	if (auto r = metadata::Catalogue::createBuiltin(catalogue); r.failed()) return r;
+	auto failure = [](const PassBase& pass)
+	{
+		return Result::fail(pass.getErrors([](UriError&, int) {}).getFirst().errorMessage);
+	};
+	NetworkReader reader(catalogue);
+	auto ast = reader.read(network, true);
+	if (!reader.wasOk()) return failure(reader);
+	Simplifier simplifier(catalogue, true);
+	simplifier.simplify(ast);
+	if (!simplifier.wasOk()) return failure(simplifier);
+	Emitter emitter;
+	input.source = emitter.emitCode(ast);
+	if (!emitter.wasOk()) return failure(emitter);
+	input.networkOnly = true;
+	auto output = compile(input, catalogue);
+	if (!output.errors.isEmpty()) return Result::fail(output.errors.getFirst().errorMessage);
+	source = "#graph <" + input.graphId + ">\n" + input.source + "#endgraph\n";
+	return Result::ok();
+}
+
 Compiler::Output Compiler::compile(const Input& input, const metadata::Catalogue& catalogue)
 {
 	return processGraph(input, catalogue, false);

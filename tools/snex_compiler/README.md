@@ -29,6 +29,22 @@ When the SNEX dev extension is installed, successful Debug builds also refresh i
 Restart the language server to use the update. Zed no longer needs the compiler on PATH.
 CLI tests still use the original build output.
 
+## Inspect a network as graph DSL
+
+```text
+snex_compiler convert --input:MyNetwork.xml
+snex_compiler convert --input:MyNetwork.xml --output:Test.snex
+snex_compiler convert --input:MyNetwork.xml --stdout
+snex_compiler convert --input:MyNetwork.xml --output:Test.snex --force --agent
+```
+
+`convert` writes a sibling `.snex` by default. `--output` changes the destination, not the graph ID.
+Existing files require `--force`. `--stdout` writes only graph source, never a file; do not combine it
+with `--output`. Diagnostics for `--stdout` go to stderr. `--agent` requests JSON diagnostics. Failures
+return nonzero and leave existing output intact. This is a validated snapshot of supported XML, not a
+source recovery tool. Use `compile` for network deployment, `--dump-source` for generated templates,
+and `expand` for preprocessing existing source.
+
 ## Graph compiler handoff (development)
 
 ```sh

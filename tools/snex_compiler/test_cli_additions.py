@@ -353,6 +353,107 @@ template <int NV> struct Derived: public Base<NV>
         self.assertEqual(report['nodeProperties']['NumTables'], 2)
         self.assertEqual([f['id'] for f in report['functions']].count('reset'), 1)
 
+    def test_convert_snapshot(self):
+        xml = self.write('visual.xml', '''<Network ID="script_fx" NumTables="1">
+  <Node ID="script_fx" FactoryPath="container.chain" Bypassed="0">
+    <Nodes>
+      <Node ID="xf" FactoryPath="control.xfader">
+        <Properties><Property ID="Mode" Value="Linear"/></Properties>
+        <SwitchTargets>
+          <SwitchTarget><Connections><Connection NodeId="wet" ParameterId="Value"/></Connections></SwitchTarget>
+          <SwitchTarget><Connections><Connection NodeId="dry" ParameterId="Value"/></Connections></SwitchTarget>
+        </SwitchTargets>
+      </Node>
+      <Node ID="split" FactoryPath="container.split"><Nodes>
+        <Node ID="wet" FactoryPath="math.mul"/>
+        <Node ID="dry" FactoryPath="math.mul"/>
+      </Nodes></Node>
+      <Node ID="curve" FactoryPath="control.cable_table">
+        <ComplexData><Tables><Table Index="0"/></Tables></ComplexData>
+      </Node>
+    </Nodes>
+    <Parameters><Parameter ID="Mix" DefaultValue="0" Value="0.25"><Connections>
+      <Connection NodeId="xf" ParameterId="Value"/>
+    </Connections></Parameter></Parameters>
+  </Node>
+  <Bookmarks/>
+</Network>''')
+        before = xml.read_bytes()
+        args = ['convert', '--input:visual.xml']
+        source = self.cli(*args, '--stdout')
+        target = xml.with_suffix('.snex')
+        self.assertFalse(target.exists())
+        self.assertTrue(source.startswith('#graph <script_fx>\n'))
+        self.assertTrue(source.rstrip().endswith('#endgraph'))
+        for part in ('Mix[Value:0.25] => @xf', '(@wet | @dry)', 'Tables[0] => @curve[0]', 'NumTables:1'):
+            self.assertIn(part, source)
+        self.cli(*args)
+        self.assertEqual(target.read_text(), source)
+        self.assertIn('SNEX generation not implemented', self.cli('expand', '--input:visual.snex', fail=True))
+        target.write_text('keep')
+        report = json.loads(self.cli(*args, '--agent', fail=True))
+        self.assertIn('--force', report['errors'][0]['errorMessage'])
+        self.assertEqual(target.read_text(), 'keep')
+        self.cli(*args, '--force')
+        self.assertEqual(target.read_text(), source)
+        other = self.root / 'other file.snex'
+        self.cli(*args, '--output:' + other.name, '--agent')
+        self.assertEqual(other.read_text(), source)
+        self.cli(*args, '--output:visual.xml', '--force', fail=True)
+        self.assertEqual(xml.read_bytes(), before)
+        xml.write_bytes(before.replace(b'0.25', b'0.75'))
+        self.assertIn('Value:0.75', self.cli(*args, '--stdout'))
+        for bad in (b'<Network', b'<Other/>', before.replace(b'Index="0"', b'Index="-1" Data="embedded"'),
+                    before.replace(b'NodeId="wet"', b'NodeId="missing"')):
+            xml.write_bytes(bad)
+            self.assertTrue(json.loads(self.cli(*args, '--force', '--agent', fail=True))['errors'])
+            self.assertEqual(target.read_text(), source)
+            result = subprocess.run([self.exe, *args, '--stdout'], cwd=self.root, capture_output=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b'')
+            self.assertTrue(result.stderr)
+
+    def test_convert_snapshot_defaults(self):
+        network = '''<Network ID="Defaults" AllowCompilation="0" HasTail="1" SuspendOnSilence="0"
+                     ModulationBlockSize="0" CompileChannelAmount="2" AllowPolyphonic="0">
+  <Node ID="Defaults" FactoryPath="container.chain" ShowParameters="0" Locked="0">
+    <Properties><Property ID="IsVertical" Value="1"/></Properties>
+    <Nodes>
+      <Node ID="xf" FactoryPath="control.xfader">
+        <Properties><Property ID="Mode" Value="Linear"/></Properties>
+        <Parameters><Parameter ID="Value" Automated="1" DefaultValue="0"/></Parameters>
+      </Node>
+      <Node ID="reverb" FactoryPath="fx.reverb">
+        <Parameters><Parameter ID="Damping" Value="0.5"/></Parameters>
+      </Node>
+      <Node ID="gain" FactoryPath="core.gain">
+        <Parameters><Parameter ID="Smoothing" Value="20" MinValue="0" MaxValue="1000"
+                     SkewFactor="0.3010300099849701" StepSize="0.1"/></Parameters>
+      </Node>
+    </Nodes>
+    <Parameters><Parameter ID="Mix" DefaultValue="0" Value="0.25"><Connections>
+      <Connection NodeId="xf" ParameterId="Value"/>
+    </Connections></Parameter></Parameters>
+  </Node>
+</Network>'''
+        def convert(text):
+            self.write('Defaults.xml', text)
+            return self.cli('convert', '--input:Defaults.xml', '--stdout')
+
+        source = convert(network)
+        for field in ('AllowCompilation', 'HasTail', 'SuspendOnSilence', 'ModulationBlockSize',
+                      'CompileChannelAmount', 'ShowParameters', 'Locked', 'IsVertical', 'Mode:',
+                      'Damping', 'Smoothing', 'DefaultValue'):
+            self.assertNotIn(field, source)
+        self.assertIn('AllowPolyphonic:false', source)
+        self.assertIn('Mix[Value:0.25] <=> @xf', source)
+        changed = convert(network.replace('Linear', 'RMS').replace('HasTail="1"', 'HasTail="0"')
+                          .replace('StepSize="0.1"', 'StepSize="0.1001"')
+                          .replace('Value="0.5"', 'DefaultValue="0.5" Value="0.51"')
+                          .replace('DefaultValue="0" Value="0.25"', 'DefaultValue="0.1" Value="0.25"'))
+        for field in ('Mode:RMS', 'HasTail:false', 'Interval:0.1001', 'Damping:0.51', 'DefaultValue:0.1'):
+            self.assertIn(field, changed)
+
     def test_expand_graph_preprocessor(self):
         source = self.write("Example.snex", "// #graph\n#include <math>\n#if ENABLE\n#graph\n"
                             "export { Graph:; };\n#endgraph\n#endif\nint test() { return VALUE; }\n")

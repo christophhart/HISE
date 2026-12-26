@@ -7,6 +7,18 @@ Use exactly one `export` per block. Names are case sensitive. End declarations, 
 with `;`. Separate bracket attributes with commas. See the [parser](../../hi_dsp_library/dsl/dsl_Parser.cpp)
 and [source fixtures](../../tools/snex_compiler/graph_tests/). Examples below include fragments.
 
+To inspect a network in the experimental backend, right-click its root and choose
+**Export Node > Compile to DSL**. This also works on networks loaded from DSL. It saves the current
+visual graph, including unsaved graph edits, to
+`DspNetworks/Networks/<root_id>.snex` and copies a call such as
+`const var d = Engine.createDspNetwork("Drive");`. Paste it into the Script FX and recompile with F5.
+The same-ID `.snex` takes priority over XML. Confirm before replacing a file; export does not update an
+open editor buffer. For inspection without writing a file, use `snex_compiler convert --input:Drive.xml --stdout`.
+The snapshot describes instances and connections, not the original templates or source expressions.
+It omits known defaults: for example, `control.xfader[Mode:Linear]` becomes `control.xfader`, but
+`control.xfader[Mode:RMS]` keeps its mode. Explicit `AllowPolyphonic` stays because omission inherits
+the host's polyphony.
+
 ```cpp
 #graph <Drive>
 .level { NodeColour:0xFFB1B259; };

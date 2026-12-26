@@ -111,6 +111,7 @@ struct GraphAST
 		bool formalSource = false;
 		Trace trace;
 		bool matchRange = false;
+		bool inheritDefault = false; // Snapshot emission: all matching targets supply this default.
 		Properties properties;
 		Outputs outputs;
 		String unit;

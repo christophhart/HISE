@@ -57,6 +57,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		Debug,
 		Lsp,
 		ExpandGraph,
+		Convert,
 		numActions
 	};
 
@@ -103,6 +104,8 @@ struct CommandLineRunner : public UriErrorLogger,
 		ListConfigs,
 		FailFast,
 		TimeReport,
+		Stdout,
+		Force,
 		numOptions
 	};
 
@@ -200,6 +203,9 @@ private:
 	int performScenarios(std::unique_ptr<CommandLineSession> compiler);
 	int processInstance(CommandLineSession* compiler, StockJavascriptRuntimeCallable* jsEngine);
 	int validate();
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && !SNEX_CLI_EMBEDDED
+	int convertNetwork();
+#endif
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
 	int expandGraph();
 #endif

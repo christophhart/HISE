@@ -676,9 +676,70 @@ void NodeComponent::fillContextMenu(PopupMenu& m)
 	m.addItem((int)MenuActions::SurroundWithMSDecoder, "ms_encode / ms_decode");
 }
 
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+bool NodeComponent::canCompileToDsl() const
+{
+	// isRoot() also accepts a subtree currently displayed as the graph root.
+	auto network = node->getRootNetwork();
+	return network != nullptr && network->getRootNode() == node.get();
+}
+
+static void compileNetworkToDsl(NodeBase& root)
+{
+	auto fail = [](const String& message)
+	{
+		PresetHandler::showMessageWindow("Compile to DSL", message, PresetHandler::IconType::Error);
+	};
+
+	String source;
+	auto snapshot = root.getRootNetwork()->getValueTree().createCopy();
+	auto result = scriptnode::dsl::Compiler::convert(snapshot, source);
+
+	if (result.failed())
+		return fail(result.getErrorMessage());
+
+	auto mc = root.getScriptProcessor()->getMainController_();
+	auto folder = BackendDllManager::getSubFolder(mc, BackendDllManager::FolderSubType::Networks);
+	if (!folder.isDirectory())
+		return fail("Cannot access the project's DspNetworks/Networks folder.");
+
+	auto id = root.getId();
+	if (id.isEmpty() || File::createLegalFileName(id) != id)
+		return fail("Invalid network filename: " + id);
+
+	auto target = folder.getChildFile(id + ".snex");
+	if (target.exists() && !PresetHandler::showYesNoWindow("Compile to DSL",
+		"Replace " + target.getFullPathName() + "?", PresetHandler::IconType::Question))
+		return;
+
+	// Check the buffered write before replacing an existing source file.
+	TemporaryFile temp(target);
+	{
+		FileOutputStream stream(temp.getFile());
+		if (!stream.openedOk() || !stream.write(source.toRawUTF8(), source.getNumBytesAsUTF8()))
+			return fail("Cannot write " + target.getFullPathName());
+
+		stream.flush();
+		if (stream.getStatus().failed())
+			return fail(stream.getStatus().getErrorMessage());
+	}
+
+	if (!temp.overwriteTargetFileWithTemporary())
+		return fail("Cannot save " + target.getFullPathName());
+
+	auto stem = target.getFileNameWithoutExtension();
+	SystemClipboard::copyTextToClipboard("const var d = Engine.createDspNetwork(\"" + stem + "\");");
+	PresetHandler::showMessageWindow("Compile to DSL", "Saved " + target.getFileName() + " and copied the script call.");
+}
+#endif
+
 void NodeComponent::handlePopupMenuResult(int result)
 {
 #if USE_BACKEND
+#if HISE_DSL_EXPERIMENTAL && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (result == (int)MenuActions::CompileToDsl && canCompileToDsl())
+		return compileNetworkToDsl(*node);
+#endif
 	if (result == (int)MenuActions::CreateScreenShot)
 	{
 		auto mc = node->getScriptProcessor()->getMainController_();

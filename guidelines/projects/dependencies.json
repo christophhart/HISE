@@ -9,12 +9,6 @@
     },
     {
       "type": "requires",
-      "from": "snex#F.decision",
-      "to": "snex-network-to-snob#F",
-      "description": "Compare the measured generator alternatives before deciding. F does not gate R."
-    },
-    {
-      "type": "requires",
       "from": "snex-javadoc#J-A.1",
       "to": "snex#R",
       "description": "Start the foundation projection after prototype review."
@@ -299,11 +293,6 @@
       "type": "delegates",
       "from": "snex#E.proof",
       "to": "snex-network-to-snob#M5"
-    },
-    {
-      "type": "delegates",
-      "from": "snex#F.evaluate",
-      "to": "snex-network-to-snob#F"
     },
     {
       "type": "delegates",

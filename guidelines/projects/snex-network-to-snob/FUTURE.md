@@ -89,12 +89,6 @@
 
 - Check split with variable block lengths, resets, events and no rendering allocations. Verify parallel summation against the Phase 5 regression oracle.
 
-## F - Compare direct template generation with a DSL target
-
-- Use the measured E comparison from M5 as the baseline. Compare direct templates and a DSL target on readability, diagnostics, semantic parity and maintenance.
-- Supply evidence to `snex` for the decision. Retaining templates is valid; F does not block R.
-
-
 ## Follow-ups - Unapproved
 
 ### Template alias proposal history

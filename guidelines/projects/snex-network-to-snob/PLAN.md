@@ -37,6 +37,3 @@ Compile visual or DSL-authored scriptnode networks into standalone JIT-compiled 
   Interview: pending
 - [ ] D.library-parity - Independently verify and extend DSP library parity
   Interview: pending
-- [ ] F - Compare direct template generation with a DSL target
-  Requires: #M5
-  Interview: pending

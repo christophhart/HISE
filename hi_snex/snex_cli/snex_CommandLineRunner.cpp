@@ -31,11 +31,6 @@
 */
 
 
-namespace hise
-{
-
-}
-
 namespace snex {
 namespace cli {
 using namespace juce;
@@ -89,6 +84,15 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		                Options::Optimizations, Options::Preprocessor, Options::Metadata })
 			d.options[o] = ArgMode::Optional;
 		break;
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && !SNEX_CLI_EMBEDDED
+	case Action::Convert:
+		d.modeName = "convert";
+		d.modeDescription = "Convert a network XML snapshot to graph DSL (default: sibling .snex)";
+		d.options[Options::InputFile] = ArgMode::Required;
+		for (auto o : { Options::OutputFile, Options::Stdout, Options::Force })
+			d.options[o] = ArgMode::Optional;
+		break;
+#endif
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
 	case Action::ExpandGraph:
 		d.modeName = "expand-graph";
@@ -281,7 +285,13 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 #else
 		return { o, "--input:{filePath}", "The absolute or relative file path to the input file" };
 #endif
+	case Options::Stdout:
+		return OptionData(o, "--stdout", "Print only DSL; send diagnostics to stderr").withDefinedMeansTrue();
+	case Options::Force:
+		return OptionData(o, "--force", "Replace an existing conversion output").withDefinedMeansTrue();
 	case Options::OutputFile:
+		if (a == Action::Convert)
+			return { o, "--output:{filePath}", "Destination for graph DSL instead of the sibling .snex" };
 		if (a == Action::Export)
 			return { o, "--output:{directory}", "Generated project directory" };
 		if (a == Action::Compare)
@@ -401,9 +411,11 @@ void CommandLineRunner::resetReport()
 
 InvocationResult CommandLineRunner::finish(int code)
 {
+	auto& diagnostics = selectedMode.action == Action::Convert && hasOption(Options::Stdout)
+	                  ? errorOutput : consoleOutput;
 	if (hasOption(Options::Agent))
 	{
-		consoleOutput = JSON::toString(var(output.get()));
+		diagnostics = JSON::toString(var(output.get()));
 	}
 	else
 	{
@@ -448,7 +460,7 @@ InvocationResult CommandLineRunner::finish(int code)
 			}
 		}
 
-		consoleOutput << msg;
+		diagnostics << msg;
 	}
 	return { code, var(output.get()), consoleOutput, errorOutput };
 }
@@ -701,6 +713,64 @@ int CommandLineRunner::printHelp()
 
 	return 0;
 }
+
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && !SNEX_CLI_EMBEDDED
+int CommandLineRunner::convertNetwork()
+{
+	if (hasOption(Options::Stdout) && hasOption(Options::OutputFile))
+		throw UriError::fail("Use either --stdout or --output, not both");
+
+	const auto input = getFileFromOption(Options::InputFile);
+	if (!input.existsAsFile() || !input.hasFileExtension("xml"))
+		throw UriError::fail("Expected a network XML file: " + input.getFullPathName());
+
+	XmlDocument document(input);
+	auto xml = document.getDocumentElement();
+	if (xml == nullptr)
+		throw UriError::fail(input.getFullPathName() + ": " + document.getLastParseError());
+
+	String source;
+	auto result = scriptnode::dsl::Compiler::convert(ValueTree::fromXml(*xml), source);
+	if (result.failed())
+		throw UriError::fail(input.getFullPathName() + ": " + result.getErrorMessage());
+
+	if (hasOption(Options::Stdout))
+	{
+		consoleOutput = source;
+		return 0;
+	}
+
+	const auto destination = getFileWithFallbackFromInputFile(Options::OutputFile, ".snex");
+	const auto path = destination.getFullPathName();
+	if (destination.isDirectory())
+		throw UriError::fail("Invalid output file: " + path);
+	if (destination.existsAsFile())
+	{
+		const auto inputId = input.getFileIdentifier();
+		if (destination == input || (inputId != 0 && destination.getFileIdentifier() == inputId))
+			throw UriError::fail("Cannot overwrite the input XML: " + path);
+		if (!hasOption(Options::Force))
+			throw UriError::fail("Output already exists (use --force to replace): " + path);
+	}
+
+	TemporaryFile temp(destination);
+	{
+		FileOutputStream stream(temp.getFile());
+		if (!stream.openedOk() || !stream.write(source.toRawUTF8(), source.getNumBytesAsUTF8()))
+			throw UriError::fail("Cannot write output file: " + path);
+		stream.flush();
+		if (stream.getStatus().failed())
+			throw UriError::fail("Cannot flush output file: " + path);
+	}
+
+	if (!temp.overwriteTargetFileWithTemporary())
+		throw UriError::fail("Cannot save output file: " + path);
+
+	output->setProperty("outputFile", path);
+	logMessage("Output file: " + path);
+	return 0;
+}
+#endif
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
 int CommandLineRunner::expandGraph()
@@ -1692,6 +1762,10 @@ int CommandLineRunner::performAction()
 		case Action::Export:
 			return exportProject();
 #endif
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR && !SNEX_CLI_EMBEDDED
+		case Action::Convert:
+			return convertNetwork();
+#endif
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
 		case Action::ExpandGraph:
 			return expandGraph();
@@ -1855,7 +1929,9 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 				break; // Validate overrides against the selected target command later.
 
 			matched = true;
-			if (selectedMode.action == Action::Compare && target == selectedMode.options.end())
+			if (selectedMode.action == Action::Convert && target == selectedMode.options.end())
+				logError("Unsupported convert option: " + ca);
+			else if (selectedMode.action == Action::Compare && target == selectedMode.options.end())
 				logError("Unsupported compare option: " + ca);
 			else if (selectedMode.action == Action::Export && target == selectedMode.options.end())
 				logError("Unsupported export option: " + ca);
@@ -1867,7 +1943,7 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 					logError(result.getErrorMessage());
 			}
 			else if (!o.definedMeansTrue && (ca == o.name || ((selectedMode.action == Action::Export ||
-			         selectedMode.action == Action::Compare) &&
+			         selectedMode.action == Action::Compare || selectedMode.action == Action::Convert) &&
 			         !definition && ca.fromFirstOccurrenceOf(":", false, false).isEmpty())))
 				logError("Missing argument for " + o.name);
 			else
@@ -1877,6 +1953,8 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 				target->second = ArgMode::Resolved;
 			break;
 		}
+		if (!matched && selectedMode.action == Action::Convert)
+			logError("Unknown convert option: " + ca);
 		if (!matched && selectedMode.action == Action::Compare)
 			logError("Unknown compare option: " + ca);
 		if (!matched && selectedMode.action == Action::Export)

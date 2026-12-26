@@ -167,8 +167,10 @@ void NodePopupEditor::buttonClicked(Button* b)
 #endif
 
 			m.addSectionHeader("Export Node");
-			m.addItem((int)NodeComponent::MenuActions::ExportAsCpp, "Export as custom CPP class");
-			m.addItem((int)NodeComponent::MenuActions::ExportAsCppProject, "Export as project CPP class");
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+			if (tmp->canCompileToDsl())
+				m.addItem((int)NodeComponent::MenuActions::CompileToDsl, "Compile to DSL");
+#endif
 			m.addItem((int)NodeComponent::MenuActions::ExportAsSnippet, "Export as Base64 snippet");
 			m.addItem((int)NodeComponent::MenuActions::ExportAsTemplate, "Export as template");
 			m.addItem((int)NodeComponent::MenuActions::CreateScreenShot, "Create screenshot");

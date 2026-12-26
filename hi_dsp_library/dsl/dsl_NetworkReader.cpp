@@ -19,9 +19,81 @@ struct NetworkReader : public PassBase
 		}
 	}
 
-	GraphAST read(const ValueTree& network)
+	// Unlike writer output, editor snapshots can contain state this structural reader cannot represent.
+	Result checkSnapshot(const ValueTree& network) const
+	{
+		int roots = 0;
+		for (auto child : network)
+		{
+			if (child.hasType(PropertyIds::Bookmarks)) continue; // Editor navigation, not graph state.
+			if (!child.hasType(PropertyIds::Node))
+				return Result::fail("Unsupported network section: " + child.getType().toString());
+			++roots;
+		}
+		if (roots != 1) return Result::fail("Expected one root Node");
+		StringArray ids;
+		auto check = [&](auto& self, const ValueTree& node) -> Result
+		{
+			const auto id = node[PropertyIds::ID].toString();
+			if (!node.hasType(PropertyIds::Node) || id.isEmpty() || !ids.addIfNotAlreadyThere(id))
+				return Result::fail("Missing or duplicate Node ID: " + id);
+			StringArray sections;
+			for (auto section : node)
+			{
+				auto key = section.getType().toString();
+				if (!sections.addIfNotAlreadyThere(key)) return Result::fail(id + ": duplicate " + key);
+				if (section.hasType(PropertyIds::Nodes))
+				{
+					for (auto child : section)
+						if (auto r = self(self, child); r.failed()) return r;
+				}
+				else if (section.hasType(PropertyIds::ComplexData))
+				{
+					for (auto list : section)
+						for (auto slot : list)
+							if (slot.getNumChildren() || !slot.hasProperty(PropertyIds::Index)
+							    || slot.getNumProperties() != 1 || (int)slot[PropertyIds::Index] < -1)
+								return Result::fail(id + ": unsupported embedded " + list.getType().toString());
+				}
+				else if (section.hasType(PropertyIds::Parameters))
+				{
+					StringArray names;
+					for (auto p : section)
+					{
+						auto name = p[PropertyIds::ID].toString();
+						if (!p.hasType(PropertyIds::Parameter) || name.isEmpty() || !names.addIfNotAlreadyThere(name)
+						    || (bool)p[PropertyIds::AutomatedExternal] || p[PropertyIds::Expression].toString().isNotEmpty()
+						    || p.getNumChildren() > int(p.getChildWithName(PropertyIds::Connections).isValid()))
+							return Result::fail(id + ": unsupported or duplicate parameter " + name);
+					}
+				}
+				else if (section.hasType(PropertyIds::SwitchTargets))
+				{
+					for (auto slot : section)
+						if (!slot.hasType(PropertyIds::SwitchTarget)
+						    || slot.getNumChildren() > int(slot.getChildWithName(PropertyIds::Connections).isValid()))
+							return Result::fail(id + ": unsupported switch target");
+				}
+				else if (!section.hasType(PropertyIds::Properties) && !section.hasType(PropertyIds::ModulationTargets))
+					return Result::fail(id + ": unsupported section " + key);
+			}
+			return Result::ok();
+		};
+		return check(check, network.getChildWithName(PropertyIds::Node));
+	}
+
+	GraphAST read(const ValueTree& network, bool snapshot = false)
 	{
 		GraphAST ast;
+		if (snapshot)
+		{
+			if (auto r = checkSnapshot(network); r.failed())
+			{
+				errors.push_back({ 0, r.getErrorMessage() });
+				return ast;
+			}
+			readingSnapshot = true;
+		}
 		ast.id = network[PropertyIds::ID].toString();
 		readAttributes(network, ast.properties);
 		auto root = network.getChildWithName(PropertyIds::Node);
@@ -37,13 +109,43 @@ struct NetworkReader : public PassBase
 	}
 
 private:
-	static void readAttributes(const ValueTree& tree, GraphAST::Properties& properties)
+	bool readingSnapshot = false;
+
+	void readAttributes(const ValueTree& tree, GraphAST::Properties& properties)
 	{
 		for (int i = 0; i < tree.getNumProperties(); ++i)
 		{
 			const auto key = tree.getPropertyName(i);
-			if (key != PropertyIds::ID && key != PropertyIds::FactoryPath)
-				properties.push_back({ key.toString(), tree[key] });
+			if (key == PropertyIds::ID || key == PropertyIds::FactoryPath) continue;
+			// XML attributes arrive as strings, whereas live editor properties are typed.
+			auto value = tree[key];
+			if (!readingSnapshot)
+			{
+				properties.push_back({ key.toString(), value });
+				continue;
+			}
+			auto baseline = PropertyIds::Helpers::getDefaultValue(key);
+			if (baseline.isBool() || key == PropertyIds::Bypassed || key == PropertyIds::ShowParameters
+			    || key == PropertyIds::Locked || key == PropertyIds::IsVertical) value = (bool)value;
+			else if (baseline.isInt()) value = (int)value;
+			else if (tree.hasType(PropertyIds::Network) && value.isString())
+			{
+				NetworkHelpers::Data::forEachType([&](auto type)
+				{
+					if (key != NetworkHelpers::Data::getNumIdentifier(type)) return;
+					const auto text = value.toString();
+					if (String(text.getLargeIntValue()) == text) value = text.getLargeIntValue();
+				});
+			}
+			// Omitted polyphony inherits the host, not the static false used by the XML stripper.
+			if (tree.hasType(PropertyIds::Network) && key != PropertyIds::AllowPolyphonic
+			    && !baseline.isVoid() && value == baseline) continue;
+			// Live editor nodes materialize these defaults even when the XML omits them.
+			if (((key == PropertyIds::Bypassed || key == PropertyIds::ShowParameters || key == PropertyIds::Locked)
+			     && !(bool)value)
+			    || ((key == PropertyIds::Comment || key == PropertyIds::Folded || key == PropertyIds::NodeColour)
+			        && value == baseline)) continue;
+			properties.push_back({ key.toString(), value });
 		}
 	}
 
@@ -73,6 +175,12 @@ private:
 		std::vector<Stage> slot;
 		for (auto c : tree)
 		{
+			if ((!c.hasType(PropertyIds::Connection) && !c.hasType(PropertyIds::ModulationTarget))
+			    || c[PropertyIds::NodeId].toString().isEmpty() || c[PropertyIds::ParameterId].toString().isEmpty()
+			    || c[PropertyIds::Expression].toString().isNotEmpty()
+			    || c.getProperty("Converter", "Identity").toString() != "Identity"
+			    || c.getProperty("OpType", "SetValue").toString() != "SetValue" || c.getNumChildren())
+				errors.push_back({ 0, "Unsupported connection to " + c[PropertyIds::NodeId].toString() });
 			auto& stage = slot.emplace_back();
 			stage.path = c[PropertyIds::NodeId].toString();
 			stage.parameter = c[PropertyIds::ParameterId].toString();
@@ -137,6 +245,11 @@ private:
 				if (!ids.isEmpty()) node.outputs.emplace_back();
 				for (const auto& id : ids) node.outputs.front().emplace_back().path = id;
 			}
+			else if (readingSnapshot && key == "IsVertical" && path.startsWith("container."))
+			{
+				// NodeContainer and the visual XML saver both default to vertical layout.
+				if (!(bool)p[PropertyIds::Value]) node.properties.push_back({ key, false });
+			}
 			else node.properties.push_back({ key, p[PropertyIds::Value] });
 		}
 		for (auto slot : tree.getChildWithName(PropertyIds::SwitchTargets))
@@ -161,8 +274,10 @@ private:
 				row.displayLabels = it->second;
 			else if (root && converter.isNotEmpty() && converter != "Undefined" && row.unit.isEmpty())
 				errors.push_back({ 0, "Unsupported converter: " + converter });
-			row.defaultValue = p.getProperty(PropertyIds::DefaultValue, row.range.rng.start);
+			// PatchAutosaver strips DefaultValue when equal to Value. Mirror ParameterSlider on reload.
 			row.hasValue = p.hasProperty(PropertyIds::Value);
+			const auto fallback = readingSnapshot && row.hasValue ? (double)p[PropertyIds::Value] : row.range.rng.start;
+			row.defaultValue = p.getProperty(PropertyIds::DefaultValue, fallback);
 			row.value = p.getProperty(PropertyIds::Value, row.defaultValue);
 			if (owned)
 			{

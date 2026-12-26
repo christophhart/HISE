@@ -68,7 +68,22 @@ Registration pilots, not full factory coverage:
 `NetworkReader` projects supported physical trees to explicit instances. `Simplifier` may recover shorthand
 only when IDs, order, hierarchy, state and wiring survive. `Emitter` formats canonical DSL, not original
 prototypes or arrow provenance. Diagnose unsupported states rather than dropping them. Structural stability
-is not DSP parity. Never use canonical emission for live write-back.
+is not DSP parity. Reserve emission for inspection and one-time migration, not live write-back or deployment.
+Keep authoring bindings transient. Network XML does not need extra metadata to reconstruct DSL source.
+
+`scriptnode::dsl::Compiler::convert` accepts a complete Network snapshot. The root-only backend action
+copies the live tree regardless of whether it came from XML or DSL; `snex_compiler convert` reads XML.
+The reader checks snapshot structure, restores XML attribute types and omits editor bookmarks.
+After simplification and emission the converter compiles the body with `networkOnly` using the builtin
+catalogue before returning a named `#graph` block. Embedded payloads and missing factory metadata
+are conversion errors. UI, clipboard, file replacement and reporting
+belong to callers. Neither XML compilation nor interactive editing requires reverse conversion support.
+
+For snapshots, use `PropertyIds::Helpers` for network defaults except host-dependent `AllowPolyphonic`.
+Restore a stripped parameter default from `Value` as the visual editor does. The simplifier compares
+node properties and inputs against catalogue defaults, tolerating XML rounding at factory precision.
+Keep unrecognized settings explicit for validation. A matched parameter can omit `DefaultValue` when
+all its targets supply that default. Keep these omissions separate from the structural debug roundtrip.
 
 [GraphCompletion](../../hi_snex/snex_components/snex_GraphCompletion.cpp) shares cursor and candidate logic
 between LSP and the embedded editor. Use current-document diagnostics and linked facts even for incomplete

@@ -92,3 +92,38 @@ Verify the sink first with a known nonzero constant above unity. The linear prob
 ## B6.6 - Template endpoint bindings and editor scaling intelligence
 
 Implementation evidence includes local C++-derived Tree-sitter parses and capture queries. These do not verify external grammar publication, Zed revision pin, reinstall or live behavior.
+
+
+## B.offline - B:X - Inspect a visual network as graph DSL
+
+- accepted: Maintainer signed off the UI and CLI snapshot converter with metadata-driven default omission. Structural reconstruction remains the scope. Defer control relocation, idiomatic cable reconstruction and abstraction discovery to separate refactoring work with DSP equivalence as the priority.
+
+- Prioritize a small read-only snapshot before R. Build a network in the UI, emit readable DSL on demand and inspect how its constructs translate. Record awkward syntax and unsupported cases for review rather than expanding the language in this milestone.
+- Share one headless conversion function in `hi_dsp_library` between the backend and `snex_compiler`. Take a network ValueTree snapshot through `NetworkReader -> Simplifier -> dsl::Emitter`, wrap in `#graph` / `#endgraph` and validate before publication. Return complete editable source or actionable diagnostics. Reject unsupported behavior rather than silently dropping it. Keep file I/O, clipboard, UI and CLI reporting outside the converter.
+- Prefer explicit structure. Do not store authoring metadata in XML or reconstruct aliases, classes, templates, expressions or grouping from provenance. A snapshot does not change source ownership.
+- Compilation and interactive editing do not depend on migration coverage. New DSL features need no reverse mapping by default.
+
+### Backend - Compile to DSL
+
+- In the right-click property popup's Export Node menu (`hi_scripting/scripting/scriptnode/ui/PropertyEditor.cpp`), remove Export as custom CPP class and Export as project CPP class. Keep Base64 snippet, template and screenshot. Add `Compile to DSL` on the network root only. No subtree export. See `NodeComponent.cpp` for dispatch.
+- Snapshot the current network including unsaved edits, not the XML on disk. Save to `DspNetworks/Networks/<root_id>.snex` alongside the XML. Confirm before replacing any existing `.snex`. Do not modify the XML, live tree or open editor buffer.
+- Only after a successful write, copy `const var d = Engine.createDspNetwork("<root_id>");` to the clipboard using the actual filename stem without extension. Show a short success notification. On cancellation or failure preserve the previous file and clipboard; report errors.
+
+### CLI - XML to graph DSL
+
+```text
+snex_compiler convert --input:MyNetwork.xml
+snex_compiler convert --input:MyNetwork.xml --output:Test.snex
+snex_compiler convert --input:MyNetwork.xml --stdout
+snex_compiler convert --input:MyNetwork.xml --output:Test.snex --agent
+```
+
+- Default to a sibling `.snex` with the input stem. `--output:path` overrides it. Require `--force` to replace an existing output. `--stdout` emits only DSL without writing a file; keep diagnostics off that stream. Support `--agent` for machine-readable diagnostics and return nonzero on failure.
+- One conversion direction only. Keep `compile`, `--dump-source` (generated templates) and `expand` distinct. Document examples in `tools/snex_compiler/README.md` alongside implementation.
+
+### Acceptance
+
+- Verify the root-only menu and paste the copied statement into the script editor, then recompile. Confirm the generated `.snex` actually loads despite the same-ID XML and cached network. Check `DspNetwork::Holder::getOrCreate()` in `hi_scripting/scripting/scriptnode/api/DspNetwork.cpp`: it checks existing instances before file lookup. Do not count reuse of the original network as success.
+- Exercise default and explicit CLI output, clean stdout, agent diagnostics, overwrite refusal and force, invalid input and UI cancellation. Compare UI and CLI results for the same network. Verify failures do not clobber existing files.
+
+- Check that repeated inspection after a UI edit reflects the change without modifying the network. For supported inputs, compile the emitted DSL and compare the public interface, parameter wiring, external data slots and DSP behavior with the original network. Use `script_fx` to exercise wet/dry routing and xfader connections. No byte-identical round trip or source reconstruction is required.

@@ -148,6 +148,8 @@ struct Compiler
 
 	/** Resolve a block of type declarations without instantiating or writing a DSP network. */
 	static Output parameters(const Input& input);
+	/** Publish editable graph source only after the snapshot recompiles as a network. */
+	static Result convert(const ValueTree& network, String& source);
 	static Output compile(const Input& input, const metadata::Catalogue& catalogue);
 	static Output analyse(const Input& input, const metadata::Catalogue& catalogue);
 

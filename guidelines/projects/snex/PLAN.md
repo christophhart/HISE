@@ -14,10 +14,6 @@ Make visual scriptnode and handwritten SNEX equally reliable ways to build, debu
   Proxy: true
 - [ ] R - Prototype review and experimental guard retirement
   Interview: pending
-- [ ] F.evaluate - Compare direct generation with a DSL target
-  Proxy: true
-- [ ] F.decision - Decide whether to retain direct templates or adopt a DSL target
-  Interview: pending
 - [ ] J-A - Verify Javadoc foundation fixtures
   Proxy: true
 - [ ] J-C - Verify builtin documentation compatibility
