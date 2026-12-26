@@ -69,9 +69,11 @@ current. M0-M15 are historical milestones, not a list of active features.
   Status: implemented
   Interview: review
 
-- [ ] M17 - Proactive shell output compression and extended recall
+- [x] M17 - Proactive shell output compression and extended recall
+  Status: accepted
   Interview: review
-- [ ] M18 - Native audio input with listen
+- [x] M18 - Native audio input with listen
+  Status: accepted
   Interview: review
 
 Milestone order and dependencies guide planning, not tool access. A checked

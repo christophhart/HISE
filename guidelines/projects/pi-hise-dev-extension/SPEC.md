@@ -187,3 +187,17 @@ reject stale repairs. Cleanup does not advance the general sync cursor.
 - M14: Normalize proposal names missing the .md suffix instead of rejecting extensionless proposal references.
 
 - M14: Stream the /propose draft during generation for review before saving. Replace the full-document confirmation dialog with a short filename-only write confirmation.
+
+- Project: General-purpose extension capabilities must work without an attached project, including compression, compression status, recall and native listening.
+
+- M17: Supplement retrospective compression with proactive archival of successful bash results at 1,200 estimated tokens or more before model exposure. Retain the last five lines capped at 200 tokens, counts and a recall ID. Preserve failures, smaller results, other tools and the existing 80% retrospective threshold. Avoid command classifiers and double compression.
+
+- M17: Preserve complete truncated shell output up to 2 MB; otherwise retain Pi's returned text and file reference and mark the archive partial. Keep recall at 8,192 characters by default with a 50,000-character maximum. Supersede literal-only search with literal matching by default and optional regex matching.
+
+- M18: Provide native TypeScript listen through the active provider without Python or separate inference. Deliver labeled mono channels with preserved relative levels, default stereo LR or selectable MS, and region metadata in samples and time. Source sample rate is metadata only, superseding playback override proposals.
+
+- M18: Follow image attachment lifecycle conventions for audio: preserve original recordings across source changes and session replay, exclude them from retrospective compression and recall, and respect context removal. Supersede transient or compressible audio handling.
+
+- M18: Limit each selected region to 120 seconds of WAV audio, support arbitrary numbered channels alongside LR/MS and require no extra transmission confirmation. Unsupported providers receive metadata only with an explicit no-audio notice recommending Astra.
+
+- M18: Supersede inline session audio storage with external content-addressed gzip-compressed WAV snapshots. Keep only metadata and attachment references in session logs, without a FLAC dependency.

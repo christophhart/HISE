@@ -20,9 +20,12 @@ Compile visual or DSL-authored scriptnode networks into standalone JIT-compiled 
   Interview: pending
 - [ ] M4 - E: Validate network eligibility and generate wrapped SNEX
   Requires: #D0
+  Interview: review
+- [ ] M4.1 - E: Generate modulation connections and external table forwarding
+  Requires: #M4
   Interview: pending
 - [ ] M5 - E: Deliver network CLI commands and generated differential proof
-  Requires: #D0, #M4
+  Requires: #D0, #M4.1
   Interview: pending
 - [ ] D.probes - D: Optional offline handwritten probe scenarios and CLI reports
   Interview: pending

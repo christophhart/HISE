@@ -56,6 +56,11 @@
 
 ## M4 - E: Validate network eligibility and generate wrapped SNEX
 
+### Interview progress
+- Review: Guard JIT emission explicitly; preserve non-JIT behavior, with no legacy JIT compatibility obligation. Discuss unguarded C++ exporter impacts first. Capture permanent byte-exact DLL baselines and rejection behavior before edits. M4 uses an explicit allowlist, DriveVolume, nested chains, range conversions and public fan-out. M4.1 adds single and multiple modulation outputs, xfader template parsing and one external math.table LUT before M5.
+<!-- end interview progress -->
+
+
 - Start in `hi_snex/snex_cpp_builder/snex_jit_ValueTreeBuilder.cpp` (`rebuild`, `getGlueCode`), alongside `snex_jit_CppBuilder.*` and `snex_jit_SnexCppConverter.*`. Audit `CustomNodeProperties`, backend-only providers and headless availability of node properties, channels, voices and ranges. Account for builder use in `hi_snex/snex_components/snex_WorkbenchData.cpp` before cleanup.
 - Validate schema, root, IDs, paths and connections. Preflight every node, wrapper and connection against bindings and verified semantics. Collect network path, node ID, factory ID and reason per failure.
 - Share traversal, type declarations, connection paths, ranges, defaults, channel calculations and slots with C++ export. Emit deterministic includes, nested types and legal SNEX methods in child order, constructor wiring and only necessary overrides.
@@ -67,7 +72,18 @@
 - Check callback ABI and compare representative DLL output before and after the shared builder change without changing DLL eligibility.
 - Reject unverified semantics and unsupported embedded resources with actionable diagnostics; never silently skip, reorder or publish partial output.
 
-- Sync progress: ValueTreeBuilder accepts an output format argument but hardcodes CppDynamicLibrary internally. Proper target selection remains to be restored before SNEX generation.
+- Before builder edits retain byte-exact DLL headers for DriveVolume and a nested ranged chain, plus a stable rejection case. Backend verification stays with the maintainer. Only opt in for `Format::JitCompiledInstance`; no legacy JIT compatibility required. Discuss any unguarded C++ exporter impact before implementation.
+- Use an explicit allowlist until the metadata scheme matures. Cover nested chains, independent target ranges and public fan-out. Reject split, modulation and data modes not yet verified.
+
+## M4.1 - E: Generate modulation connections and external table forwarding
+
+- Retain M4 exporter safeguards. Cover single-output modulation, independently ranged fan-out, nested connections and multiple outputs with empty slots retaining their indices.
+- Exercise `control::xfader<fader_logic::linear, parameter::list<...>>` with multiple targets on one output. Reproduce parser defects with the idiomatic template and fix them at source.
+- Expose and forward one external Table to `math.table` as a waveshaper LUT. Leave full data coverage to production work.
+
+### Acceptance
+
+- Compile generated cases and check wiring, template specialization and table callback/slot identity. Repeat DLL baselines. M5 verifies generated standalone behavior with a known LUT and modulation fixtures.
 
 ## M5 - E: Deliver network CLI commands and generated differential proof
 
@@ -79,7 +95,7 @@
 
 ### Acceptance
 
-- CLI preparation can overlap generation. M5 acceptance requires M4 generated output for the D0 fixture, not a handwritten substitute.
+- CLI preparation can overlap generation. M5 acceptance requires M4 generated output for the D0 fixture and M4.1 modulation and table cases, not handwritten substitutes.
 - Include a negative fixture for each rejected feature and each interface mismatch. Assert an actionable diagnostic and no partial artifact for every case.
 - Compare samples, not peaks, using the same D0 block partitions, events, automation, external data, defaults, timing, modulation, state and reset.
 - Regression oracle: 513 stereo samples of silence, Amount event at sample 128. At `v = 0.25`, serial add(v) then multiply(2*v) yields 0.125; parallel branches should sum to 0.25. Assert the transition sample. Reject split until block and frame semantics are verified.

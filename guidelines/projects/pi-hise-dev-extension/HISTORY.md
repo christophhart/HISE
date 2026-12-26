@@ -659,3 +659,74 @@ are unavailable outside Plan mode without blocking general graph inspection in M
 - archive: Added proposal filename normalization to /propose, /project --from and dependency references, preserving existing .md suffixes. Interactive retry remains outstanding.
 
 - archive: Implemented streaming formatted Markdown for /propose, PgUp/PgDn review, a persistent preview during filename selection and a short write confirmation. Loading and diff checks passed; interactive verification remains outstanding.
+
+
+- archive: Fixed /sync invalid milestone targeting by supplying eligible IDs, retrying once on invalid targets and reporting specific validation errors. Simulated responses passed against both SNEX projects; live retry after /reload remains outstanding.
+
+## M17 - Proactive shell output compression and extended recall
+
+- accepted: Maintainer accepted proactive shell compression and extended recall (M17) and native WAV listening with gzip snapshots (M18). Live checks covered parallel shell previews, resumed regex recall, Codex tool audio, replay without the source and missing cache fallback.
+
+
+### Interview progress
+- Decision: When Pi has already truncated a successful shell result, how much should recall preserve in the session? -> Full output up to 2 MB; otherwise keep Pi's returned text and file reference
+- Decision: How much should a plain recall call return by default? -> Keep 8,192 characters by default; allow up to 50,000 on request
+- Decision: Should recall's grep match literal text only, or also support regular expressions? -> Literal by default with an explicit regex option; Supersedes the initial literal-only preference: grep matches literal text by default and regex: true enables common patterns such as FAILED|ERROR without a full grep interface.
+- Review: M17: Archive successful bash results of at least 1,200 estimated tokens before first model exposure, with or without a project. Show success, counts, recall ID and up to five trailing lines capped at 200 estimated tokens. Preserve full output up to 2 MB when available; otherwise mark partial and retain Pi's text and file reference. Recall defaults to 8,192 characters, allows up to 50,000, and searches literally unless regex: true. Verify exact branch-scoped recall across reload and handoff, old archives, pagination, bounded regex execution, concurrent calls, threshold boundaries and safe archive failure. Small results, failures, other tools and the 80% retrospective threshold stay unchanged. No double compression or extra model calls. No open scope questions; implementation and verification remain.
+<!-- end interview progress -->
+
+
+### Agreed scope
+
+- Work with or without a project. Before the model first sees a successful
+  `bash` result of at least 1,200 estimated tokens, archive the original and
+  return success status, the last five lines capped at 200 estimated tokens,
+  approximate token and line counts, and a stable `recall` entry ID.
+- Keep small outputs, failures and other tools unchanged. No model calls,
+  command classifiers or new bash parameters. Do not compress archive stubs
+  twice. Preserve the existing retrospective 80% pressure threshold.
+- Extend branch-scoped `recall` with optional `limit` and `grep` alongside
+  `entryId` and `offset`. Keep old archives readable. Allow a large diff to be
+  retrieved in one call within a safe bound, or search without loading it all.
+
+### Verification and open details
+
+- Decide how much of Pi's already truncated output to preserve, how to bound
+  retrieval and how to search. Never silently claim a partial archive is complete.
+- Check threshold boundaries, long lines, diagnostics, simultaneous calls,
+  archive failure, branch isolation, reload, handoff and retrospective compression.
+  Verify the original output does not enter the initial model request.
+
+## M18 - Native audio input with listen
+
+- accepted: Maintainer accepted proactive shell compression and extended recall (M17) and native WAV listening with gzip snapshots (M18). Live checks covered parallel shell previews, resumed regex recall, Codex tool audio, replay without the source and missing cache fallback.
+
+### Interview progress
+- Decision: Use a 120-second maximum per selected region, WAV only, automatic stereo LR or selectable MS and arbitrary numbered channels. No extra confirmation. Unsupported providers receive metadata only with an explicit no-audio notice recommending Astra. Supersede inline session storage: keep content-addressed, gzip-compressed WAV snapshots externally and only metadata and references in the session. This avoids base64 session growth and a FLAC dependency.
+- Review: Provide native listen via the active provider, not an extra model call, with sample rate as metadata only. Verify tool audio delivery, channel extraction, relative levels, region handling, replay from the external cache after source changes, and explicit fallback for missing attachments or unsupported models. No open scope questions.
+<!-- end interview progress -->
+
+
+### Agreed scope
+
+- Provide `listen` without requiring an attached project. Accept a WAV `path`,
+  optional `start` and `duration` in ms, s or samples, and optional `channels`
+  (LR, MS, L, R, M or S). Default to one mono clip or separate L/R clips.
+  Derive M = (L + R) / 2 and S = (L - R) / 2. Preserve relative levels.
+- Label each mono attachment and report source sample rate, bit depth, channel
+  count and region boundaries and duration in samples and ms. Sample rate is
+  metadata only. No playback override, analysis prompt or prescribed workflow.
+- Use TypeScript and the active provider request, without Python, a subprocess,
+  separate credentials or another inference call. Match image tool results:
+  preserve the original snapshot across file changes and session replay, skip
+  retrospective text compression and recall, and respect context removal.
+
+### Verification and open details
+
+- The standalone experiments in `tools/audio_benchmark.py` and
+  `tools/audio_repair.py` demonstrated inline user audio through Pi-Bolt's
+  Codex login, not native tool results. First verify `input_audio` inside
+  `function_call_output` on that endpoint via `before_provider_request`.
+- Check attachment identity across multiple calls, retries, incremental requests,
+  reload, compaction and handoff. Verify token accounting, unsupported provider
+  behavior, WAV formats, region bounds and payload limits before rollout.
