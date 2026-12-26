@@ -901,6 +901,20 @@ protected:
 	/** Call this after creating the Event buffer content and it will prepare all internal buffers. */
 	void initAfterFillingEventBuffer();
 
+	/** A pre-resolved synchronous write. The target owns any all-voice scope and returns false if invalidated. */
+	struct ParameterEvent
+	{
+		int timestamp;
+		std::function<bool()> apply;
+	};
+
+	/** Start a fixed-length render. Supply resolved events in stable raster order, independently of MIDI. */
+	Result initAfterFillingEventBuffer(int numSamples, std::vector<ParameterEvent> automation);
+
+	/** Called under the audio lock after warmup and before releasing the suspended engine, respectively. */
+	virtual bool beginOfflineReplay() { return true; }
+	virtual void endOfflineReplay() {}
+
 	Array<VariantBuffer::Ptr> channels;
 	OwnedArray<HiseEventBuffer> eventBuffers;
 	
@@ -912,6 +926,7 @@ private:
 	static constexpr int NumThrowAwayBuffers = 128;
 
 	int thisNumThrowAway = 0;
+	std::vector<ParameterEvent> parameterEvents;
 
 	void cleanup();
 	void run() override;

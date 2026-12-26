@@ -1723,6 +1723,42 @@ curl -X POST http://localhost:1900/api/ui/apply \
 
 ---
 
+### GET /api/testing/processing_specs
+
+Query the active HISE chain before running `snex_compiler process --export-metadata`. The response contains
+`SampleRate`, `BlockSize`, `NumChannels` and `EventRaster`, in addition to the standard envelope. These are
+expectations, not overrides. An unprepared context returns 503.
+
+### POST /api/testing/render
+
+Replay an evaluated compiler sidecar through the offline HISE engine. This is separate from `/api/testing/sequence`.
+The request waits for the render worker. Use an absolute WAV path in an existing directory. Example for a matching
+44100 Hz stereo context with 512-frame blocks and an 8-sample raster:
+
+```json
+{
+  "processorId": "ProbeFX",
+  "output": "/tmp/probe.wav",
+  "metadata": {
+    "SampleRate": 44100, "BlockSize": 512, "NumChannels": 2, "EventRaster": 8, "NumSamples": 529,
+    "ParameterEvents": [{"ID": "Value", "Timestamp": 0, "Value": 20}],
+    "HiseEvents": []
+  }
+}
+```
+
+Both event lists are optional. Supply ordered, already aligned absolute sample offsets in `[0, NumSamples)`.
+Bare parameter IDs use `processorId`; qualified IDs use `Processor.Parameter`. Writes precede MIDI at equal offsets.
+MIDI accepts NoteOn, NoteOff and Controller with Number, Value, optional Channel and TransposeAmount. One render
+accepts fewer than `HISE_EVENT_BUFFER_SIZE` MIDI events and at most 65536 parameter events. Input is silence.
+The padded audio allocation is capped at 128 MiB. Output is trimmed to `NumSamples` per channel and written as
+unclipped float32. A failed render does not publish its temporary file. The 30 second worker timeout requests
+cancellation and waits for audio cleanup before returning 504.
+
+The success response reports `output`, `metadata` and `processorId`. The renderer processes the current chain;
+`processorId` supplies a default parameter target, not a render scope. The caller is responsible for configuring
+and verifying the processing backend and comparing the WAV against independent expected values.
+
 ### POST /api/testing/sequence
 
 Inject MIDI messages and test events into HISE with precise timing. Non-blocking by default: queues messages and returns immediately. A background `HighResolutionTimer` dispatches events at the correct timestamps with sub-ms precision. Notes automatically send note-off after their `duration` to prevent stuck notes.

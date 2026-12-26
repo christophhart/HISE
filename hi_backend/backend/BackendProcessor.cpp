@@ -451,6 +451,10 @@ RestServer::Response BackendProcessor::onAsyncRequest(RestServer::AsyncRequest::
 
 	case RestHelpers::ApiRoute::TestingSequence:
 		return RestHelpers::handleTestingSequence(active, req);
+	case RestHelpers::ApiRoute::TestingProcessingSpecs:
+		return RestHelpers::handleProcessingSpecs(active, req);
+	case RestHelpers::ApiRoute::TestingRender:
+		return RestHelpers::handleOfflineRender(active, req);
 
 	case RestHelpers::ApiRoute::DspList:
 		return RestHelpers::handleDspList(active, req);

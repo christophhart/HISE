@@ -190,6 +190,7 @@ public:
         testTestingSequenceRepl();
         testTestingSequenceSetAttribute();
         testTestingSequenceTestSignal();
+		testOfflineReplay();
 
         testDspList();
         testDspInit();
@@ -6862,8 +6863,92 @@ private:
         return ctx->parseJson(response);
     }
 
-    var postDspProbeWhileProcessing(const var& body, int maxPumpMs = 1000)
-    {
+	void testOfflineReplay()
+	{
+		/** Setup: A prepared chain and a temporary WAV destination.
+		 *  Scenario: Query live specs, reject invalid schedules, then render without a MIDI end marker.
+		 *  Expected: Failed requests write nothing. The valid render preserves the exact frame count.
+		 */
+		beginTest("GET /api/testing/processing_specs and POST /api/testing/render");
+		ctx->reset();
+		ctx->compile("Content.makeFrontInterface(600, 400);\n"
+		             "const var ReplayKnob = Content.addKnob('ReplayKnob', 0, 0);");
+		ctx->bp->prepareToPlay(44100.0, 512);
+		auto specs = ctx->parseJson(ctx->httpGet("/api/testing/processing_specs"));
+		expect((bool)specs["success"]);
+		expectEquals((int)specs["BlockSize"], 512);
+		expectEquals((int)specs["EventRaster"], (int)HISE_EVENT_RASTER);
+		expect((double)specs["SampleRate"] == 44100.0);
+
+		TemporaryFile temp(String(".wav"));
+		DynamicObject::Ptr data = new DynamicObject();
+		for (auto key : { "SampleRate", "BlockSize", "NumChannels", "EventRaster" })
+			data->setProperty(key, specs[key]);
+		data->setProperty("NumSamples", 529);
+		DynamicObject::Ptr body = new DynamicObject();
+		body->setProperty("metadata", var(data.get()));
+		body->setProperty("output", temp.getFile().getFullPathName());
+		auto reject = [&]()
+		{
+			auto response = ctx->httpPost("/api/testing/render", JSON::toString(var(body.get())));
+			auto result = ctx->parseJson(response);
+			expect(result.isObject() && !(bool)result["success"]);
+			expect(!temp.getFile().exists());
+		};
+		data->setProperty("BlockSize", 256);
+		reject();
+		data->setProperty("BlockSize", 512);
+		data->setProperty("HiseEvents", JSON::parse(R"([{"Type":"NoteOn","Timestamp":529,"Number":60,"Value":96}])"));
+		reject();
+		data->setProperty("HiseEvents", Array<var>());
+		data->setProperty("ParameterEvents", JSON::parse(R"([{"ID":"Interface.Missing","Timestamp":0,"Value":1}])"));
+		reject();
+		data->setProperty("ParameterEvents", Array<var>());
+		auto result = postWhileProcessing("/api/testing/render", var(body.get()), 5000);
+		expect((bool)result["success"], JSON::toString(result));
+		if (auto stream = temp.getFile().createInputStream())
+		{
+			WavAudioFormat wav;
+			std::unique_ptr<AudioFormatReader> reader(wav.createReaderFor(stream.release(), true));
+			expect(reader != nullptr && reader->lengthInSamples == 529 && reader->bitsPerSample == 32
+			       && reader->usesFloatingPointData && reader->numChannels == (unsigned int)(int)specs["NumChannels"]);
+		}
+		else
+			expect(false, "Missing offline render");
+
+		/** Setup: The same chain with a named interface parameter.
+		 *  Scenario: Split a block at a same-tick double write and MIDI event, then write on a block boundary.
+		 *  Expected: The render succeeds and the processor's original value is restored.
+		 */
+		beginTest("Offline render - mixed MIDI and parameter scheduling");
+		auto* p = ProcessorHelpers::getFirstProcessorWithName(ctx->bp->getMainSynthChain(), "Interface");
+		if (p == nullptr || p->getNumParameters() == 0)
+		{
+			expect(false, "Missing ReplayKnob");
+			return;
+		}
+		const float before = p->getAttribute(0);
+		body->setProperty("processorId", "Interface");
+		data->setProperty("ParameterEvents", JSON::parse(R"([
+			{"ID":"ReplayKnob","Timestamp":0,"Value":0.25},
+			{"ID":"ReplayKnob","Timestamp":80,"Value":0.5},
+			{"ID":"Interface.ReplayKnob","Timestamp":80,"Value":0.75},
+			{"ID":"ReplayKnob","Timestamp":512,"Value":1}])"));
+		data->setProperty("HiseEvents", JSON::parse(R"([
+			{"Type":"NoteOn","Timestamp":80,"Number":60,"Value":96},
+			{"Type":"NoteOff","Timestamp":520,"Number":60,"Value":0}])"));
+		result = postWhileProcessing("/api/testing/render", var(body.get()), 5000);
+		expect((bool)result["success"], JSON::toString(result));
+		expectEquals(p->getAttribute(0), before);
+	}
+
+	var postDspProbeWhileProcessing(const var& body, int maxPumpMs = 1000)
+	{
+		return postWhileProcessing("/api/dsp/probe", body, maxPumpMs);
+	}
+
+	var postWhileProcessing(const String& endpoint, const var& body, int maxPumpMs)
+	{
         auto stopProcessing = std::make_shared<std::atomic<bool>>(false);
 
         Thread::launch([this, stopProcessing, maxPumpMs]()
@@ -6879,7 +6964,7 @@ private:
             }
         });
 
-        auto response = ctx->httpPost("/api/dsp/probe", JSON::toString(body));
+        auto response = ctx->httpPost(endpoint, JSON::toString(body));
         stopProcessing->store(true);
         return ctx->parseJson(response);
     }
