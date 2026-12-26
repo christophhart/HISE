@@ -12,6 +12,7 @@ import { graphSetup, initializeGraph, readGraph } from "./src/graph";
 import { loadRoadmap } from "./src/roadmap";
 import { registerMaintenance } from "./src/maintenance";
 import { registerRecall } from "./src/recall";
+import { registerListen } from "./src/listen";
 import { registerInterviews } from "./src/interview";
 import { registerTracking } from "./src/tracking";
 import { pendingRefinement, registerSync, recoveryPending } from "./src/sync";
@@ -203,6 +204,7 @@ export default function hiseProjects(pi: ExtensionAPI) {
 	pi.on("session_start", (_, ctx) => restore(ctx));
 	pi.on("session_tree", (_, ctx) => restore(ctx));
 	registerRecall(pi);
+	registerListen(pi);
 	let interviewing = () => false;
 	let maintaining = () => false;
 	const syncing = registerSync(pi, root, () => active, () => !!pending || maintaining() || interviewing(), status);

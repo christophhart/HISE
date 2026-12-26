@@ -4,6 +4,28 @@ Open Pi-Bolt from the trusted HISE repository root. `.pi/extensions/hise-dev.ts`
 loads `index.ts` automatically. Use `/reload` in an existing session. No package
 installation, HISE build or separate TypeScript compilation is required.
 
+## Listening to WAV files
+
+`listen` is a model tool, available without a project. It sends the selected
+recording to GPT-6.3 Astra on OpenAI or Codex as part of the tool response,
+without a separate prompt or confirmation. Other models receive metadata only.
+
+Example: `listen({path: "render.wav", start: "200ms", duration: "1.5s", channels: "MS"})`.
+Use `ms`, `s` or `samples` for regions. Omit duration for the rest of the file
+(up to 120 seconds). The input must be RIFF WAV, PCM16/24/32 or float32/64.
+Mono passes through as one clip. Stereo defaults to separate L and R clips;
+select L, R, LR, M, S, MS or comma-separated 1-based indices like `1,3`.
+Select channels explicitly above stereo. Mid and side are (L+R)/2 and (L-R)/2.
+The tool sends mono PCM16 at source rate with shared attenuation for float
+peaks above full scale. Use shorter regions if transfer limits are reached.
+
+Session entries reference gzip-compressed WAV snapshots by content hash under
+`.pi/hise-state/audio/` in the workspace. Treat this local cache as sensitive.
+Moving a session without the cache or deleting cached files leaves metadata,
+not playable history. Removing the source file does not erase the snapshot.
+Only active tool results are attached. Newer results take priority if the
+combined clips would exceed the 60 MiB request budget. Omitted audio is labeled.
+
 ## /readanddump @path
 
 In a fresh session, run these as two separate commands:
@@ -374,6 +396,20 @@ reload may retry. The frozen boundary persists. A notification confirms the
 checkpoint and reports estimates, not measured provider savings. At 85% or more
 remaining usage, expect a warning. Manual commands bypass the cooldown.
 
+## Proactive shell compression
+
+Before the first model request following a successful top-level `bash` call,
+archive output of at least 1,200 estimated tokens in local session history.
+The model gets a success marker, recall ID, approximate size and last five lines
+(up to 800 characters). Small results, errors and other tools pass through.
+No attached project, command classifier or model request is needed. The 80%
+retrospective policy does not compress these markers again.
+
+For truncated results the extension attempts to snapshot Pi's temporary output
+up to 2 MiB. This may retain sensitive text beyond Pi's visible excerpt. If the
+file is too large or unavailable, the marker identifies a partial archive and
+includes the temporary path when available. Recall never reopens that path.
+
 ## Historical recall
 
 `recall` is a model tool, not a slash command. Ask for the historical output
@@ -382,8 +418,11 @@ history on the active branch, including committed archives before a same-branch
 handoff. It does not rerun tools, read current files or undo compression. IDs
 without a matching committed archive, or with multiple context edits, fail closed.
 
-Each call returns up to 8192 UTF-16 code units plus a header. Supply `entryId`
-and use the returned `nextOffset` as `offset` for another page. Multiple text
+Each call returns 8192 UTF-16 code units by default, plus a header. Set `limit`
+up to 50000. Supply `entryId` and use `nextOffset` as `offset` for another page.
+Optional `grep` filters lines by case-sensitive substring. Set `regex: true` for
+JavaScript Unicode patterns (256 characters, one-second search timeout). Offsets
+refer to filtered text; repeat the same search on subsequent pages. Multiple text
 blocks and archived calls are JSON arrays. Only archived calls from a parallel
 batch are included. Recalled pages consume context like other tool output.
 

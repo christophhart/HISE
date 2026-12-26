@@ -70,9 +70,11 @@ type Edit = {
 };
 
 // Deliberately exclude signatures, usage records and result details from estimates.
-function tokens(value: unknown): number {
+export function tokens(value: unknown): number {
 	return Math.ceil((typeof value === "string" ? value : JSON.stringify(value) ?? "").length / 4);
 }
+
+export const bashArchivePrefix = "[Successful bash output archived; recall entryId: ";
 
 export function planCompression(ctx: ExtensionContext) {
 	const { entries } = ctx.sessionManager.buildSessionProjection();
@@ -104,6 +106,13 @@ export function planCompression(ctx: ExtensionContext) {
 					else protectedTokens += tokens(block.type === "text" ? block.text : block.thinking);
 				}
 			} else if ("content" in msg) {
+				// Provider injection happens after Pi computes the local projection.
+				if (msg.role === "toolResult" && msg.toolName === "listen") {
+					const audio = (msg.details as { audio?: { seconds: number; clips: unknown[] } })?.audio;
+					if (audio && Number.isFinite(audio.seconds) && Array.isArray(audio.clips)) {
+						protectedTokens += Math.ceil(audio.seconds * audio.clips.length * 10);
+					}
+				}
 				if (typeof msg.content === "string") protectedTokens += tokens(msg.content);
 				else if (Array.isArray(msg.content)) {
 					for (const b of msg.content) protectedTokens += b.type === "text" ? tokens(b.text) : 1200;
@@ -135,6 +144,9 @@ export function planCompression(ctx: ExtensionContext) {
 			const result = results[callIndex++];
 			const msg = result.messages[0];
 			if (msg.role !== "toolResult" || msg.isError) return block;
+			// Proactive bash previews can exceed minimumSaving. Keep the original recall ID.
+			if (block.name === "bash" && msg.content[0]?.type === "text"
+				&& msg.content[0].text.startsWith(bashArchivePrefix)) return block;
 			const id = result.sourceEntry.id;
 			if (["read", "bash", "ffgrep", "fffind", "grep", "find", "ls", "edit", "write"].includes(block.name)
 				&& msg.content.every(b => b.type === "text")) {

@@ -219,9 +219,19 @@ Kinds: progress (routine notes only), archive (finished implementation detail, e
 (implementation finished with verification pending), accepted (explicit maintainer acceptance only), abandoned,
 superseded (include replacement ID), intake (new unapproved requirements), external (other workstream findings,
 link owner if known). For accepted/abandoned/superseded use a user source only. Never resurrect historical tasks.
-Use local open IDs for the above kinds. Do not duplicate recorded facts. Preserve uncertainty and explicitly flag
+For the above kinds use ONLY IDs in openLocalIds. A Proxy: true row is delegated, not local work, even if
+unchecked. Never record its status here. Skip already recorded or external-only facts. Record a new local
+implication only against an affected open local milestone, never an unrelated one. Do not duplicate recorded
+facts. Preserve uncertainty and explicitly flag
 outstanding checks. Also reconcile standing requirements even if there are no open milestones.
 ${contractInstruction}`;
+
+class InvalidSyncTarget extends Error {}
+
+function openLocal(item: Item, future: string) {
+	return !item.checked && !item.fields.Proxy && !item.invalid
+		&& !/^(abandoned|superseded)$/i.test(item.fields.Status ?? "") && !!section(future, item.id);
+}
 
 function propose(root: string, owner: Project, before: Docs, response: string, evidence: Map<string, string>) {
 	const parsed = syncResponse(response);
@@ -241,10 +251,13 @@ function propose(root: string, owner: Project, before: Docs, response: string, e
 		}
 		const item = items.find(row => row.id === id);
 		const evidenceText = evidence.get(source);
-		if (!item || item.checked || item.fields.Proxy || item.invalid || !evidenceText
-			|| /^(abandoned|superseded)$/i.test(item.fields.Status ?? "") || !section(future, id)
-			|| typeof text !== "string" || !text.trim() || /[^ -~]/.test(text) || text.length > 1500) {
-			throw new Error(`Invalid sync change for ${id}. No writes.`);
+		if (!item || !openLocal(item, future)) {
+			const reason = item?.fields.Proxy ? "delegated proxy" : item?.checked ? "already accepted" : "not open locally";
+			throw new InvalidSyncTarget(`Cannot sync ${kind} for ${id}: ${reason}. No writes.`);
+		}
+		if (!evidenceText) throw new Error(`Missing discussion evidence for ${id}. No writes.`);
+		if (typeof text !== "string" || !text.trim() || /[^ -~]/.test(text) || text.length > 1500) {
+			throw new Error(`Invalid sync text for ${id}: expected 1-1500 printable ASCII characters. No writes.`);
 		}
 		const prev = [plan, future, history];
 		if (kind === "progress") future = append(future, id, item.title, `- Sync progress: ${text}`);
@@ -502,8 +515,10 @@ may need updating. Respect project#milestone scope and reason. Exclude reference
 and unrelated activity. Return [] if none. Advisory only: never generate edits to external documents.` : "";
 			const model = ctx.model;
 			const discussion = [...evidence].reverse();
-			const requestDraft = async () => {
-				const content = JSON.stringify({ project: owner.name, relations, alreadyRecorded: [...handled],
+			const openLocalIds = refinement ? undefined : loadRoadmap(root, owner.name, before["PLAN.md"]!, graphBefore)
+				.items.filter(item => openLocal(item, before["FUTURE.md"]!)).map(item => item.id);
+			const requestDraft = async (retry?: string) => {
+				const content = JSON.stringify({ project: owner.name, openLocalIds, retry, relations, alreadyRecorded: [...handled],
 					docs, discussion, modified: maintained.length ? [...modified] : undefined });
 				if (content.length > model.contextWindow * 2) throw new Error("Sync input too large. Narrow the plan.");
 				const result = await ctx.modelRegistry.streamSimple(model, {
@@ -517,7 +532,6 @@ and unrelated activity. Return [] if none. Advisory only: never generate edits t
 				if (result.stopReason !== "stop") throw new Error(result.errorMessage || "Sync interrupted.");
 				return result.content.map(b => b.type === "text" ? b.text : "").join("");
 			};
-			const text = await withWorking(ctx, controller, "Working: reconciling project documents...", requestDraft);
 			const reconcile = (response: string) => {
 				const changes = refinement ? { graph: graphBefore, preview: [] }
 					: graphChanges(graphBefore, response, evidence, graphHandled);
@@ -531,7 +545,16 @@ and unrelated activity. Return [] if none. Advisory only: never generate edits t
 				return { ...proposal, graph, preview: [...proposal.preview, ...changes.preview],
 					confirm: proposal.confirm || changes.preview.length > 0 };
 			};
-			const { preview, confirm, after, graph } = reconcile(text);
+			const { text, preview, confirm, after, graph } = await withWorking(ctx, controller,
+				"Working: reconciling project documents...", async () => {
+					const text = await requestDraft();
+					try { return { text, ...reconcile(text) }; }
+					catch (error) {
+						if (!(error instanceof InvalidSyncTarget)) throw error;
+						const corrected = await requestDraft(`${error.message} Redraft using only eligible local targets.`);
+						return { text: corrected, ...reconcile(corrected) };
+					}
+				});
 			const checks = maintained.length ? syncResponse(text).documentChecks : undefined;
 			const reminders = new Set(maintained.filter(edge => Array.isArray(checks) && checks.includes(edge.to))
 				.map(edge => edge.to));
