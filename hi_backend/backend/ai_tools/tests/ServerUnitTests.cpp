@@ -4614,6 +4614,33 @@ private:
         expectNoBuilderError(redoJson);
         expectBuilderProcessorAttribute("MySineRenamed", "SaturationAmount", 0.25f);
 
+		/** Setup: The existing SineSynth has a Gain range of [0, 1].
+		 *  Scenario: Set both endpoints and values just outside them.
+		 *  Expected: Both endpoints succeed and neither invalid write changes the gain.
+		 */
+		beginTest("POST /api/builder/apply inclusive parameter bounds");
+		auto setGain = [&](double value)
+		{
+			NamedValueSet gain;
+			gain.set("Gain", value);
+			Array<var> changes;
+			changes.add(makeSetAttributesOp("MySineRenamed", gain));
+			return postBuilderOps(changes);
+		};
+
+		for (double endpoint : { 0.0, 1.0 })
+		{
+			auto result = setGain(endpoint);
+			expectNoBuilderError(result);
+			expectBuilderProcessorAttribute("MySineRenamed", "Gain", (float)endpoint);
+		}
+
+		for (double outside : { -0.0005, 1.0005 })
+		{
+			auto result = setGain(outside);
+			expectErrorMessageContains(result, "outside range");
+			expectBuilderProcessorAttribute("MySineRenamed", "Gain", 1.0f);
+		}
     }
 
     void testBuilderSetListAttribute()
@@ -7983,7 +8010,7 @@ private:
     {
         /** Setup: Network with a container
          *  Scenario: Create a dynamic parameter on the container
-         *  Expected: Parameter appears in tree with correct range
+         *  Expected: Parameter appears in the tree with the correct range and in the processor's cached slots
          */
         beginTest("POST /api/dsp/apply - create_parameter");
 
@@ -8013,12 +8040,19 @@ private:
         }
         expect(found, "Should find MyParam in root parameters");
 
+		auto* fx = ProcessorHelpers::getFirstProcessorWithName(ctx->mc->getMainSynthChain(), "DspTestFX");
+		expect(fx != nullptr && fx->getParameterIndexForIdentifier(Identifier("MyParam")) == 0,
+		       "The first root parameter must be addressable immediately through the processor");
+
         // ExternalModulation must be stored on the root parameter ValueTree so
         // ParameterProperties can register the corresponding extra mod slot.
         ops.clear();
         ops.add(makeDspCreateParameterOp("test_network", "ModDepth", 0.0, 1.0, 0.5, 0.0, "Combined"));
         json = postDspOps(ops);
         expectDspSuccess(json);
+
+		expect(fx != nullptr && fx->getParameterIndexForIdentifier(Identifier("ModDepth")) == 1,
+		       "The processor's cached slots must include the newly added second parameter");
 
         auto modTree = getDspTree("DspTestFX", true);
         auto modParams = modTree[RestApiIds::result][RestApiIds::parameters];

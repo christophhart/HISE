@@ -25,6 +25,17 @@
 - implemented: Renderer extensions implemented. HISE Debug rebuild and runtime verification of scheduling, lifecycle and existing consumers remain outstanding.
 
 
+- accepted: Maintainer accepted following Debug rebuild and live sample-exact waveform verification. Legacy consumer regression checks not independently run.
+
+- Follow DebugRenderer. Keep existing consumers and MIDI dispatch intact. Allow explicit frame count with empty event lists. Split at parameter boundaries and call `processor->setAttribute(index, value, dontSendNotification)` before rendering the next chunk. Check warmup, reset, trimming and cancellation.
+- The module owns voice context. `Processor::setAttribute()` calls `setInternalAttribute()` before editor notification. For forwarded Script FX parameters, `Parameter::setValueAsync()` in `NodeBase.cpp` calls DSP synchronously under `DspNetwork::NoVoiceSetter`. `HardcodedSwappableEffect::setHardcodedAttribute()` uses `ScopedAllVoiceSetter` for direct callbacks. Do not duplicate these guards in the renderer. M5 checks polyphonic behavior.
+
+
+
+- Sync progress: Audible waveform verification found zero sample mismatches across both channels for automation at samples 504, 512 and 536, equal-timestamp last-write ordering, a partial final block and MIDI delayed by 504 samples. Repeated renders were bit-identical.
+
+- Sync progress: Regression checks of existing offline rendering consumers remain outstanding.
+
 ## M3 - Expose processing specs and offline replay over REST
 
 - archive: Added GET /api/testing/processing_specs and POST /api/testing/render, plus REST unit tests for validation, exact duration, combined MIDI and parameter scheduling, and parameter restoration.
@@ -38,3 +49,29 @@
 - archive: Removed MessageManagerLock and its failure check from OfflineRender.cpp after the HISE lock hierarchy assertion, without replacement synchronization.
 
 - archive: Fixed shared HiseEvent::createFromJSON() controller deserialization to use controller setters rather than note setters. The previous lock assertion was resolved.
+
+
+- accepted: Maintainer accepted following live REST and CLI verification including assertion fixes, state restoration, errors and unclipped output. Maintainer unit test results not reported.
+
+- Validate M1 metadata against live specs, resolve parameter targets and invoke M2 on the current chain. Report structured errors and unclipped float WAV results. Reject unsupported event types rather than silently dropping them.
+
+
+
+- Sync progress: All 10 live REST cases passed, covering automation, combined MIDI, repeatability, timestamp and metadata rejection, unknown parameters, single-frame and exact-block renders. Successful outputs had correct stereo float32 dimensions and master gain was restored.
+
+- Sync progress: Verified qualified parameter binding, master and synth gain restoration and unclipped float32 output with peak 1.31768. Removed the temporary ReplayProbe fixture and confirmed the original builder tree was restored byte-for-byte.
+
+- Sync progress: Both REST endpoints were verified live and both Debug assertion fixes retested. Maintainer-run unit tests remain outstanding.
+
+## M4 - Integrate offline replay in hise-cli
+
+- accepted: Maintainer signed off hise-cli 0.9.5 after live CLI verification.
+
+- Query specs and submit metadata to M3. Prefer snex_compiler process conventions, not sequence mode. Decide command syntax here. Preserve JSON and agent reporting.
+
+
+## M5 - Verify deterministic roundtrips and polyphonic automation
+
+- accepted: Maintainer signed off M5 and project completion. Both stereo VoiceReplay renders matched the compiler reference byte-for-byte, including overlapping voices, simultaneous automation and partial final block. Reproduction documented in tools/snex_compiler/examples/Readme.md. Scaling and DLL comparisons remain with snex-graph-dsl#B6.5.
+
+- Query HISE specs, generate a matching reference and replay via M4. Compare every sample, repeat runs and test partial blocks, simultaneous events and mixed MIDI/automation. Verify that automation reaches both active and newly started voices. A reproducible snex_compiler-to-HISE roundtrip completes this project.

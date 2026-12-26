@@ -68,6 +68,41 @@ event dispatch and simulator overhead, followed by its `chunk` rows measuring on
 are absolute sample offsets. Do not sum host and chunk times. Timeline produces three hosts and five chunks.
 Frame mode (`--block-size:1`) measures batches of up to 512 frames. Use Debug to check trace structure only.
 
+## Polyphonic offline replay
+
+Use an empty HISE chain with unity master gain and no existing DefaultEnvelope. Run from the repository root.
+Check `hise-cli hise specs --agent` first: this example requires stereo, 48000 Hz, block size 512 and raster 8.
+The reference sums linear per-note envelopes. At 0.01 ms the attack and release each span one raster.
+
+```sh
+(
+set -e
+out=$(mktemp -d)
+echo "$out"
+snex_compiler process --input:tools/snex_compiler/examples/simulator/VoiceReplay.snex --backend:jit \
+  --block-size:512 --output:"$out/ref.wav" --export-metadata
+hise-cli builder add --type ScriptSynth --id M5Voices --agent
+trap 'hise-cli builder remove --module M5Voices --agent' EXIT
+hise-cli builder set --module M5Voices --network M5VoiceProbe --agent
+hise-cli dsp add --module M5Voices --type math.add --id dc --agent
+hise-cli dsp create_parameter --module M5Voices --container M5VoiceProbe --id Level --range 0,1 --default 0 --agent
+hise-cli dsp connect --module M5Voices --source M5VoiceProbe --source-param Level --target dc --param Value --agent
+hise-cli builder set --module M5Voices --param Level --value 0.125 --agent
+hise-cli builder set --module DefaultEnvelope --param Attack --value 0.01 --agent
+hise-cli builder set --module DefaultEnvelope --param Release --value 0.01 --agent
+hise-cli builder set --module M5Voices --param Gain --value 1 --agent
+for pass in 1 2; do
+  hise-cli hise render --input "$out/ref.json" --output "$out/pass$pass.wav" --processor-id M5Voices --agent
+  cmp "$out/ref.wav" "$out/pass$pass.wav"
+done
+hise-cli builder get --module M5Voices --param Level --agent
+)
+```
+
+Both comparisons should be byte-identical and Level should return to 0.125. The second voice starts at frame 512
+with two simultaneous Level writes. Both voices reach 0.5 each at 520, then change together at 536 and 1024.
+Only the second voice remains at 1544. The last Level change at 2056 falls in the partial final block.
+
 ## Simulator timeline
 
 ```sh

@@ -1,0 +1,74 @@
+// Stereo reference for a ScriptSynth with one math.add per voice and a linear SimpleEnvelope.
+#parameters
+export
+{
+	Level[0 .. 1, DefaultValue:0];
+};
+#endparameters
+
+SNEX_NODE(VoiceReplay);
+static constexpr bool isModNode() { return false; }
+static constexpr bool isPolyphonic() { return false; }
+static constexpr bool hasTail() { return false; }
+static constexpr bool isSuspendedOnSilence() { return false; }
+static constexpr bool isProcessingHiseEvent() { return true; }
+static constexpr bool isNormalisedModulation() { return false; }
+static constexpr int getFixChannelAmount() { return 2; }
+
+float level = 0.0f;
+int notes = 0;
+float sum = 0.0f;
+float step = 0.0f;
+int remaining = 0;
+
+void setExternalData(const ExternalData& ed, int index) {}
+void prepare(PrepareSpecs ps) {}
+void reset()
+{
+	notes = 0;
+	sum = 0.0f;
+	remaining = 0;
+}
+
+void setParameter0(double value) { level = (float)value; }
+
+void handleHiseEvent(HiseEvent& e)
+{
+	if (e.isNoteOn())
+		notes++;
+	if (e.isNoteOff())
+		notes--;
+
+	// At 48 kHz with 0.01 ms attack/release HISE interpolates over one 8-sample raster.
+	step = ((float)notes - sum) * 0.125f;
+	remaining = 8;
+}
+
+float nextSample()
+{
+	float output = level * sum;
+	if (remaining > 0)
+	{
+		sum += step;
+		remaining--;
+	}
+	return output;
+}
+
+void processFrame(span<float, 2>& frame)
+{
+	frame[0] = nextSample();
+	frame[1] = frame[0];
+}
+
+void process(ProcessData<2>& data)
+{
+	auto right = data[1];
+	int i = 0;
+	for (auto& sample : data[0])
+	{
+		sample = nextSample();
+		right[i] = sample;
+		i++;
+	}
+}

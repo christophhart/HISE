@@ -9,13 +9,15 @@ Replay resolved test metadata through HISE's standard offline renderer, independ
 - [x] M1 - Export resolved snex_compiler metadata and align events
   Status: accepted
   Interview: pending
-- [ ] M2 - Extend AudioRendererBase with duration and parameter scheduling
-  Status: implemented
+- [x] M2 - Extend AudioRendererBase with duration and parameter scheduling
+  Status: accepted
   Interview: pending
-- [ ] M3 - Expose processing specs and offline replay over REST
-  Status: implemented
+- [x] M3 - Expose processing specs and offline replay over REST
+  Status: accepted
   Interview: pending
-- [ ] M4 - Integrate offline replay in hise-cli
+- [x] M4 - Integrate offline replay in hise-cli
+  Status: accepted
   Interview: pending
-- [ ] M5 - Verify deterministic roundtrips and polyphonic automation
+- [x] M5 - Verify deterministic roundtrips and polyphonic automation
+  Status: accepted
   Interview: pending

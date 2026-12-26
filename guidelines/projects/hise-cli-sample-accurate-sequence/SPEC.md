@@ -30,3 +30,5 @@
 ## Refinements - Contract updates
 
 - M3: Rely on existing REST request serialization for processor binding. Do not add a MessageManagerLock or replacement synchronization for hypothetical concurrent IDE edits. This supersedes the blanket requirement to prevent concurrent changes during binding.
+
+- M4: Use hise-cli hise specs and hise-cli hise render --input <metadata.json> --output <output.wav> --processor-id <id>, with --agent for machine-readable reporting. This supersedes the earlier deferral of command placement and flag syntax.
