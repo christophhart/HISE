@@ -1222,7 +1222,10 @@ void SnexComplexTests::testValueTreeCodeBuilder()
 			return;
 		dumpNetwork(folder, "NestedRanges", result.code);
 		auto compact = result.code.removeCharacters(" \t\r\n");
-		expect(compact.contains("wrap::fix<2,container::chain<parameter::empty,wrap::fix<2,core::gain<NV>>"));
+		expect(compact.contains("usinginner_t=container::chain<parameter::empty,wrap::fix<2,core::gain<NV>>"));
+		expect(compact.contains("wrap::fix<2,inner_t<NV>>"));
+		expect(compact.contains("structNestedRanges:publicNestedRanges_impl::NestedRanges_t_<NV>"));
+		expect(compact.contains("NestedRanges_t_parameters::Amount<NV>"));
 		expect(compact.contains("DECLARE_PARAMETER_RANGE(Amount_0Range,-24.0,24.0)"));
 		expect(compact.contains("DECLARE_PARAMETER_RANGE(Amount_1Range,-24.0,0.0)"));
 		// The paired backends share native roots. Recompile so the previous automation sweep
@@ -1319,6 +1322,9 @@ void SnexComplexTests::testValueTreeCodeBuilder()
 
 		expectEquals(result.channels, 2);
 		expect(result.code.contains("#parameters <DriveVolume>"), "Missing public interface");
+		expect(result.code.contains("using Volume = Drive<NV>;"));
+		expect(result.code.contains("DriveVolume_t_parameters::DriveVolume_t_plist<NV>"));
+		expect(result.code.contains("struct DriveVolume: public DriveVolume_impl::DriveVolume_t_<NV>"));
 		expect(result.code.contains("getParameter<Parameters::Drive>()"), "Expected symbolic connection");
 		expect(result.code.contains("setParameter<Parameters::Volume>"), "Expected symbolic constructor default");
 		expect(result.code.contains("auto& pre = this->get<0>()"), "Missing named first child");
@@ -3750,6 +3756,104 @@ void SnexComplexTests::testMirBlockReturn()
 
 void SnexComplexTests::testGeneratedChannelWrappers()
 {
+	/** Setup: A dependent gain alias and a concrete alias for the same target.
+	 *  Scenario: Pass the specialized object to a function accepting the concrete type.
+	 *  Expected: Both backends accept the reference without a conversion or wrapper.
+	 */
+	if (shouldRunTest("Template alias gain"))
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		Types::LibraryBuilderBase::List libraries;
+		libraries.add(new Types::CoreNodeLibrary(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+		auto objects = compiler.compileJitAndInterpreter(R"(
+#include <core>
+template <int X> using Y = core::gain<X>;
+Y<1> gain;
+using Mono = core::gain<1>;
+int accept(Mono& g) { return 12; }
+int test() { return accept(gain); }
+)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+
+		for (auto obj : { &objects.first, &objects.second })
+		{
+			expect(bool(*obj));
+
+			if (*obj)
+				expectEquals((*obj)["test"].call<int>(), 12);
+		}
+	}
+
+	/** Setup: Nested aliases forward, reorder and repeat arguments into the same class template.
+	 *  Scenario: Specialize a derived class twice and use a member alias capturing an outer argument.
+	 *  Expected: The specialized bases retain their own values and inherited methods on both backends.
+	 */
+	if (shouldRunTest("Template alias composition"))
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		auto objects = compiler.compileJitAndInterpreter(R"(
+template <int A, typename T, int B, int C> struct Values
+{
+	T value = 2;
+	int read() { return A * 100 + B * 10 + C + (int)value; }
+};
+namespace Types
+{
+	namespace Inner
+	{
+		template <typename T, int X, int Y> using Pair = Values<Y, T, X, Y>;
+	}
+	template <int X> using Base = Inner::Pair<int, 0, X>;
+}
+template <int N> struct Derived: public Types::Base<N> {};
+template <int N> struct Holder
+{
+	template <int M> using Local = Types::Inner::Pair<int, M, N>;
+	Local<3> child;
+};
+Derived<1> first;
+Derived<4> second;
+Holder<2> holder;
+int test() { return first.read() + second.read() + holder.child.read(); }
+)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+
+		for (auto obj : { &objects.first, &objects.second })
+		{
+			expect(bool(*obj));
+
+			if (*obj)
+				expectEquals((*obj)["test"].call<int>(), 743);
+		}
+	}
+
+	/** Setup: A fixed-arity alias with a type and an integer.
+	 *  Scenario: Supply the wrong number or kind of arguments, or access an escaped formal.
+	 *  Expected: Each declaration fails with a diagnostic before execution.
+	 */
+	if (shouldRunTest("Template alias diagnostics"))
+	{
+		for (String use : { "A<int> x;", "A<int, 1, 2> x;", "A<1, 2> x;", "A<int, float> x;",
+		                    "A<int, N> x;", "template <int X> using Loop = Loop<X>;",
+		                    "template <int X> using A = Item<int, X>;",
+		                    "template <int X> using Bad = A<X, 1>;",
+		                    "template <typename X> using Bad = A<int, X>;",
+		                    "template <int X, int X> using Bad = A<int, X>;",
+		                    "template <int X = 1> using Bad = A<int, X>;",
+		                    "template <int X> using Bad = Missing<X>;" })
+		{
+			GlobalScope scope;
+			Compiler compiler(scope);
+			auto source = "template <typename T, int X> struct Item { int x = 0; };\n"
+			              "template <typename T, int N> using A = Item<T, N>;\n" + use;
+			compiler.compileJitAndInterpreter(source);
+			expect(compiler.getCompileResult().failed(), use);
+		}
+	}
+
 	/** Setup: A wrapped gain/tanh/gain chain with an event-sensitive final child.
 	 *  Scenario: Reset mid-ramp, change both bound controls, then send a note pair.
 	 *  Expected: Both backends restart smoothing from unity and deliver events once, in order.

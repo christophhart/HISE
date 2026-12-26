@@ -94,8 +94,11 @@ C++ export. Both use `Parameters::Name` for root parameter connections and defau
 emits a nested `struct Parameters` with zero-based `static constexpr int` members and `NumParameters`.
 It sanitises display names for those members, uses `Parameter<index>` (for example `Parameter0`) for
 reserved or unusable names and adds numeric suffixes for collisions. This does not rename metadata IDs.
-Nested container connections and child setters retain their own numeric indices. Dependent types stay
-inline in SNEX until template aliases can be specialized. Network
+Nested container connections and child setters retain their own numeric indices. Generated SNEX uses
+`template <int NV> using` declarations for dependent parameters, nested containers and the root chain.
+The aliases live in `<Network>_impl` and its parameter namespace. The public wrapped struct stays at
+file scope and inherits the specialized chain. Alias substitution resolves to the underlying type,
+so the alias itself adds no storage or callback layer. Network
 `HasTail` and `SuspendOnSilence` become `static constexpr bool hasTail()` and
 `static constexpr bool isSuspendedOnSilence()` respectively (defaults true and false). These are methods,
 not integer fields. Register `ScriptnodeCallbacks::createCodeTransformers(cd)` with `WrappedTemplateNode`

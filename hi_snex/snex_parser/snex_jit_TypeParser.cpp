@@ -232,10 +232,18 @@ bool TypeParser::matchIfTypeInternal()
 
 			Result r = Result::ok();
 
-			auto s = namespaceHandler.createTemplateInstantiation({ nId, {} }, tp, r);
-			location.test(r);
+			if (auto alias = namespaceHandler.getTemplateAlias(nId))
+			{
+				currentTypeInfo = alias->instantiate(namespaceHandler, tp, r);
+				location.test(r);
+			}
+			else
+			{
+				auto s = namespaceHandler.createTemplateInstantiation({ nId, {} }, tp, r);
+				location.test(r);
+				currentTypeInfo = TypeInfo(s);
+			}
 
-			currentTypeInfo = TypeInfo(s);
 			parseSubType();
 			return true;
 		}

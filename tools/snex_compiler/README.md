@@ -279,6 +279,13 @@ parameter metadata with the XML and check initialization without host setters. T
 mono and stereo generation, wrapped stereo compilation on both backends, gain
 smoothing, explicit `HasTail` and `SuspendOnSilence` overrides, rejected inputs and DLL header comparisons.
 
+Generated SNEX shares the DLL generator's named type declarations. For example, `Volume<NV>` forwards
+`Drive<NV>` and the public `DriveVolume` struct inherits `DriveVolume_impl::DriveVolume_t_<NV>`.
+A template alias can mix fixed numbers of `int` and `typename` parameters. Its target can reorder or
+repeat them, or refer to enclosing struct template parameters. Defaults and parameter packs are not
+supported on aliases. Run `python3 tools/snex_playground/buildandtest.py --test:snex_complex_tests --solo:template-alias`
+for the language cases.
+
 [NestedRanges.xml](../snex_playground/network_fixtures/NestedRanges.xml) exercises fan-out across a
 nested chain. Compare [generated SNEX](../snex_playground/network_fixtures/NestedRanges.snex) with
 [DLL output](../snex_playground/network_fixtures/NestedRanges.h). The public `Amount` maps 0..1 to

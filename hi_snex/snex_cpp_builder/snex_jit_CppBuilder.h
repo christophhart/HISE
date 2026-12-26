@@ -174,6 +174,13 @@ public:
 		currentNamespace = currentNamespace.getParent();
 	}
 
+	/** Start an independent output document without referring to previously emitted aliases. */
+	void clearDefinitions()
+	{
+		existingDefinitions.clear();
+		numSavedTemplates = 0;
+	}
+
 	virtual void clear()
 	{
 		currentNamespace = {};

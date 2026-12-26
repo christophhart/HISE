@@ -12,39 +12,69 @@ export
 };
 #endparameters
 
-// ==============================| Node & Parameter type declarations |==============================
+namespace NestedRanges_impl
+{
+// ======================| Node & Parameter type declarations |======================
 
-DECLARE_PARAMETER_RANGE(Amount_0Range, 
-                        -24.0, 
+template <int NV>
+using inner_t = container::chain<parameter::empty,
+                                 wrap::fix<2, core::gain<NV>>,
+                                 math::tanh<NV>>;
+
+namespace NestedRanges_t_parameters
+{
+DECLARE_PARAMETER_RANGE(Amount_0Range,
+                        -24.0,
                         24.0);
 
-DECLARE_PARAMETER_RANGE(Amount_1Range, 
-                        -24.0, 
+template <int NV>
+using Amount_0 = parameter::from0To1<core::gain<NV>,
+                                     0,
+                                     Amount_0Range>;
+
+DECLARE_PARAMETER_RANGE(Amount_1Range,
+                        -24.0,
                         0.0);
 
-// =================================| Root node initialiser class |=================================
+template <int NV>
+using Amount_1 = parameter::from0To1<core::gain<NV>,
+                                     0,
+                                     Amount_1Range>;
 
-template <int NV> struct NestedRanges: public container::chain<parameter::chain<ranges::Identity, parameter::from0To1<core::gain<NV>, 0, Amount_0Range>, parameter::from0To1<core::gain<NV>, 0, Amount_1Range>>, 
-                                                               wrap::fix<2, container::chain<parameter::empty, wrap::fix<2, core::gain<NV>>, math::tanh<NV>>>, 
-                                                               core::gain<NV>>
+template <int NV>
+using Amount = parameter::chain<ranges::Identity,
+                                Amount_0<NV>,
+                                Amount_1<NV>>;
+
+}
+
+template <int NV>
+using NestedRanges_t_ = container::chain<NestedRanges_t_parameters::Amount<NV>,
+                                         wrap::fix<2, inner_t<NV>>,
+                                         core::gain<NV>>;
+}
+
+// =========================| Root node initialiser class |=========================
+
+template <int NV> struct NestedRanges: public NestedRanges_impl::NestedRanges_t_<NV>
 {
 	SNEX_NODE(NestedRanges);
 	NestedRanges()
 	{
-		// Node References -------------------------------------------------------------------------
+		// Node References ---------------------------------------------------------
 		
-		auto& inner = this->get<0>();          // container::chain<parameter::empty, wrap::fix<2, core::gain<NV>>, math::tanh<NV>>
+		auto& inner = this->get<0>();          // NestedRanges_impl::inner_t<NV>
 		auto& pre = this->get<0>().get<0>();   // core::gain<NV>
 		auto& shape = this->get<0>().get<1>(); // math::tanh<NV>
 		auto& post = this->get<1>();           // core::gain<NV>
 		
-		// Parameter Connections -------------------------------------------------------------------
+		// Parameter Connections ---------------------------------------------------
 		
 		auto& Amount_p = this->getParameter<Parameters::Amount>();
 		Amount_p.connect<0>(pre);  // Amount -> pre::Gain
 		Amount_p.connect<1>(post); // Amount -> post::Gain
 		
-		// Default Values --------------------------------------------------------------------------
+		// Default Values ----------------------------------------------------------
 		
 		;                          // pre::Gain is automated
 		pre.setParameter<1>(10.0); // core::gain::Smoothing

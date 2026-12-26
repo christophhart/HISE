@@ -247,7 +247,8 @@ ValueTreeBuilder::JitBuildResult ValueTreeBuilder::createJitCode()
 	result.r = r;
 	if (r.wasOk())
 	{
-		result.code = getCurrentCode();
+		// The shared C++ formatter keeps a space after commas at template line breaks.
+		result.code = getCurrentCode().replace(", \n", ",\n");
 		result.channels = rootChannelAmount;
 	}
 	return result;
@@ -469,6 +470,8 @@ void ValueTreeBuilder::rebuild()
 	{
 		if (outputFormat == Format::JitCompiledInstance)
 		{
+			// A second render must not deduplicate against aliases in the previous source document.
+			clearDefinitions();
 			r = validateJitNetwork();
 			if (r.failed())
 				return;
@@ -479,11 +482,15 @@ void ValueTreeBuilder::rebuild()
 			*this << "#include <container>";
 			*this << "#include <wrap>";
 			emitJitParameters();
-			// Keep the internal scope for pooled node lookups, without emitting a C++ namespace.
-			pushScope(getGlueCode(FormatGlueCode::WrappedNamespace));
+			Namespace impl(*this, getGlueCode(FormatGlueCode::WrappedNamespace), false);
 			addComment("Node & Parameter type declarations", Base::CommentType::FillTo80);
-			pooledTypeDefinitions.add(parseNode(v));
-			popScope();
+			auto root = parseNode(v);
+			root->scopedId = root->scopedId.getParent().getChildId(root->scopedId.getIdentifier().toString() + "_");
+			root->flushIfNot();
+			impl.flushIfNot();
+
+			// The wrapped node transformers look up the public root outside the helper namespace.
+			pooledTypeDefinitions.add(parseRootContainer(root));
 			return;
 		}
 
@@ -533,7 +540,7 @@ String ValueTreeBuilder::getGlueCode(ValueTreeBuilder::FormatGlueCode c)
 	}
 
 	if (outputFormat == Format::JitCompiledInstance)
-		return c == FormatGlueCode::WrappedNamespace ? "impl" : String();
+		return c == FormatGlueCode::WrappedNamespace ? v[PropertyIds::ID].toString() + "_impl" : String();
 
 	if (outputFormat == Format::CppDynamicLibrary)
 	{
@@ -1069,7 +1076,7 @@ Node::Ptr ValueTreeBuilder::parseContainer(Node::Ptr u)
 		auto needsInitialisation = u->isRootNode();
 		
 		if (needsInitialisation)
-			return parseRootContainer(u);
+			return outputFormat == Format::JitCompiledInstance ? u : parseRootContainer(u);
 
 		auto useSpecialWrapper = !(bool)u->nodeTree[PropertyIds::Bypassed];
 
@@ -1153,8 +1160,7 @@ Node::Ptr ValueTreeBuilder::parseContainer(Node::Ptr u)
 		}
 #endif
 
-		if (outputFormat != Format::JitCompiledInstance)
-			u->flushIfNot();
+		u->flushIfNot();
 
 	}
 
@@ -1410,9 +1416,6 @@ void ValueTreeBuilder::parseContainerChildren(Node::Ptr container)
 
 void ValueTreeBuilder::parseContainerParameters(Node::Ptr c)
 {
-	// Keep dependent types inline until SNEX can specialize template aliases.
-	const bool inlineTypes = outputFormat == Format::JitCompiledInstance;
-
 	if(ValueTreeIterator::isContainerWithFixedParameters(c->nodeTree))
 	{
 		*c << "parameter::empty";
@@ -1425,7 +1428,7 @@ void ValueTreeBuilder::parseContainerParameters(Node::Ptr c)
 	auto numParameters = pTree.getNumChildren();
 
 	Namespace n(*this, c->scopedId.getIdentifier().toString() + "_parameters",
-		inlineTypes || !ValueTreeIterator::hasRealParameters(c->nodeTree));
+		!ValueTreeIterator::hasRealParameters(c->nodeTree));
 
 	if(numParameters == 0)
 		*c << "parameter::empty";
@@ -1452,13 +1455,11 @@ void ValueTreeBuilder::parseContainerParameters(Node::Ptr c)
 
 		for (auto p : parameterList)
 		{
-			if (!inlineTypes)
-				p->flushIfNot();
+			p->flushIfNot();
 			*l << *p;
 		}
 
-		if (!inlineTypes)
-			l->flushIfNot();
+		l->flushIfNot();
 		n.flushIfNot();
 		*c << *l;
 	}
@@ -1663,8 +1664,7 @@ PooledParameter::Ptr ValueTreeBuilder::parseParameter(const ValueTree& p, Connec
 
 		addIfNotEmptyLine();
 
-		if (outputFormat != Format::JitCompiledInstance)
-			ch->flushIfNot();
+		ch->flushIfNot();
 		addEmptyLine();
 
 		return addParameterAndReturn(ch);
@@ -2042,8 +2042,7 @@ snex::cppgen::PooledParameter::Ptr ValueTreeBuilder::createParameterFromConnecti
 
 			*up << r->id.toExpression();
 
-			if (outputFormat != Format::JitCompiledInstance)
-				up->flushIfNot();
+			up->flushIfNot();
 			addEmptyLine();
 
 			return addParameterAndReturn(up);
@@ -2500,7 +2499,7 @@ snex::cppgen::Node::Ptr ValueTreeBuilder::RootContainerBuilder::parse()
 	if (hasPolyData)
 		base.addTemplateIntegerArgument("NV", true);
 
-	Array<DefinitionBase*> baseClasses = { isJit ? root.get() : &base };
+	Array<DefinitionBase*> baseClasses = { &base };
 
 	auto routing_public_mod = UsingTemplate(parent, "unused",
 		NamespacedIdentifier::fromString("routing::public_mod_target"));

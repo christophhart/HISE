@@ -166,7 +166,44 @@ BlockParser::StatementPtr ClassParser::parseStatement(bool mustHaveSemicolon)
 
 	if (matchIf(JitTokens::using_))
 	{
-		parseUsingAlias();
+		if (templateArguments.isEmpty())
+			parseUsingAlias();
+		else
+		{
+			auto& handler = compiler->namespaceHandler;
+			SymbolParser parser(*this, handler);
+			parser.parseNamespacedIdentifier<NamespaceResolver::MustBeNew>();
+			auto id = parser.currentNamespacedIdentifier;
+
+			if (handler.getSymbolType(id) != NamespaceHandler::Unknown)
+				location.throwError("Conflicting alias declaration: " + id.toString());
+
+			match(JitTokens::assign_);
+			Array<NamespacedIdentifier> names;
+
+			for (const auto& p : templateArguments)
+			{
+				if (!names.addIfNotAlreadyThere(p.argumentId))
+					location.throwError("Duplicate alias parameter: " + p.argumentId.toString());
+
+				if (p.isVariadic() || p.constantDefined || p.type.isValid())
+					location.throwError("Alias template parameters must be fixed and have no defaults");
+			}
+
+			{
+				NamespaceHandler::ScopedNamespaceSetter scope(handler, id);
+				registerTemplateArguments(templateArguments, id);
+
+				if (!matchIfType(templateArguments))
+					location.throwError("Expected target type for alias " + id.toString());
+
+				match(JitTokens::semicolon);
+			}
+
+			handler.addSymbol(id, {}, NamespaceHandler::UsingAlias, {});
+			handler.addTemplateAlias({ id, templateArguments, currentTypeInfo });
+		}
+
 		return new Operations::Noop(location);
 	}
 

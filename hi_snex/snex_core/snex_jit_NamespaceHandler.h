@@ -363,6 +363,23 @@ public:
 	/** Doesn't check the template parameters, just for the parser to decide whether it should parse template arguments. */
 	bool isTemplateClassId(NamespacedIdentifier& classId) const;
 
+	/** A parsed alias target with declaration-scoped placeholders, not a new complex type. */
+	struct TemplateAlias
+	{
+		/** Substitute arguments in target order, leaving enclosing template parameters dependent. */
+		TypeInfo instantiate(NamespaceHandler& handler, const TemplateParameter::List& args, Result& r) const;
+
+		NamespacedIdentifier id;
+		TemplateParameter::List parameters;
+		TypeInfo target;
+	};
+
+	/** Register a checked alias after parsing its entire target. */
+	void addTemplateAlias(const TemplateAlias& alias) { templateAliases.add(alias); }
+
+	/** Look up a resolved alias name. The pointer is valid until another alias is registered. */
+	const TemplateAlias* getTemplateAlias(const NamespacedIdentifier& id) const;
+
 	Array<jit::TemplateObject> getTemplateClassTypes() const;
 
 	ComplexType::Ptr createTemplateInstantiation(const TemplateInstance& id, const Array<TemplateParameter>& tp, juce::Result& r);
@@ -448,6 +465,7 @@ private:
 
 	ReferenceCountedArray<ComplexType> complexTypes;
 
+	Array<TemplateAlias> templateAliases;
 	Array<TemplateObject> templateClassIds;
 	Array<TemplateObject> templateFunctionIds;
 

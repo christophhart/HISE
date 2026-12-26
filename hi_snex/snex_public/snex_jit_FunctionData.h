@@ -806,6 +806,9 @@ struct TemplatedComplexType : public ComplexType,
 
 	}
 
+	/** Return the original template name for structural substitution in an alias target. */
+	const NamespacedIdentifier& getTemplateClassId() const { return c.id.id; }
+
 	ComplexType::Ptr createTemplatedInstance(const TemplateParameter::List& suppliedTemplateParameters, juce::Result& r);
 
 	size_t getRequiredByteSize() const override { return 0; }

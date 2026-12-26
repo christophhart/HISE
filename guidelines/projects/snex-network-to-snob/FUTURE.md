@@ -56,7 +56,12 @@
 
 ## M4.alias - Support templated using declarations and adopt generated aliases
 
-- Use the [maintainer proposal](../../proposals/snex-template-using-alias.md) for coverage and open questions. Audit actual C++ generator uses before deciding the supported subset.
+### Interview progress
+- Review: Maintainer answers 1B, 2A, 3B (conditional), 4A. Support fixed-arity int and typename lists with mixed, repeated and reordered forwarding. Parse scoped dependent targets and substitute structurally into normal target instantiation, preserving canonical identity. Support global and nested namespace declarations and qualified references. Include struct-local template aliases capturing enclosing parameters if manageable using the same machinery; flag substantial extra scope before proceeding. Function-block template declarations were not part of Q3. Restore shared UsingTemplate emission, formatting, deduplication and helper namespaces while keeping the public wrapped SNEX root and byte-exact DLL output. No defaults, packs or dependent arithmetic required. Start with failing regressions, then verify both backends, diagnostics, fixture dumps and DLL baselines.
+<!-- end interview progress -->
+
+
+- Use the [maintainer proposal](reference/template-using-alias.md) for coverage and open questions. Audit actual C++ generator uses before deciding the supported subset.
 - Reproduce `template <int X> using Y = core::gain<X>; Y<1> gain;` on both backends. Inspect ClassParser and BlockParser. Preserve the underlying type's identity and defer dependent resolution until specialization, without textual substitution.
 
 ### Acceptance

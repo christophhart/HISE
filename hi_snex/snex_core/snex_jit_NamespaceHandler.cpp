@@ -157,6 +157,7 @@ juce::String NamespaceHandler::Alias::toString() const
 
 NamespaceHandler::~NamespaceHandler()
 {
+	templateAliases.clear();
 	templateClassIds.clear();
 	templateFunctionIds.clear();
 	jassert(currentTemplateParameters.isEmpty());
@@ -696,9 +697,86 @@ bool NamespaceHandler::isTemplateClass(TemplateInstance& classId) const
 	return false;
 }
 
+const NamespaceHandler::TemplateAlias* NamespaceHandler::getTemplateAlias(const NamespacedIdentifier& id) const
+{
+	for (const auto& alias : templateAliases)
+		if (alias.id == id)
+			return &alias;
+
+	return nullptr;
+}
+
+TypeInfo NamespaceHandler::TemplateAlias::instantiate(NamespaceHandler& handler,
+	const TemplateParameter::List& args, Result& r) const
+{
+	if (args.size() != parameters.size())
+	{
+		r = Result::fail(id.toString() + ": expected " + String(parameters.size()) + " template arguments");
+		return {};
+	}
+
+	for (int i = 0; i < parameters.size(); ++i)
+	{
+		const auto& formal = parameters.getReference(i);
+		const auto& arg = args.getReference(i);
+		auto placeholder = arg.type.getTemplateId();
+		const bool integer = arg.t == TemplateParameter::ConstantInteger
+			|| (arg.type.isTemplateType() && handler.isTemplateConstantArgument(placeholder));
+
+		if (integer != (formal.t == TemplateParameter::IntegerTemplateArgument))
+		{
+			r = Result::fail(formal.argumentId.toString() + (integer ? ": expected type" : ": expected integer"));
+			return {};
+		}
+	}
+
+	// Walk the target, not the formal list: a placeholder may be repeated, reordered or unused.
+	// Never instantiate a factory directly: an enclosing template may still supply a placeholder.
+	auto substitute = [&](auto& self, TemplateParameter value) -> TemplateParameter
+	{
+		if (value.type.isTemplateType())
+		{
+			for (int i = 0; i < parameters.size(); ++i)
+				if (parameters.getReference(i).argumentId == value.type.getTemplateId())
+					return args.getReference(i);
+		}
+		else if (auto t = value.type.getTypedIfComplexType<TemplatedComplexType>())
+		{
+			auto children = t->getTemplateInstanceParameters();
+
+			for (auto& child : children)
+			{
+				child = self(self, child);
+
+				if (r.failed())
+					return {};
+			}
+
+			auto result = handler.createTemplateInstantiation({ t->getTemplateClassId(), {} }, children, r);
+
+			if (r.failed() || result == nullptr)
+			{
+				if (r.wasOk())
+					r = Result::fail("Cannot instantiate " + t->getTemplateClassId().toString());
+
+				return {};
+			}
+
+			value.type = TypeInfo(result, value.type.isConst(), value.type.isRef());
+		}
+
+		return value;
+	};
+
+	return substitute(substitute, TemplateParameter(target)).type;
+}
+
 bool NamespaceHandler::isTemplateClassId(NamespacedIdentifier& classId) const
 {
 	resolve(classId, true);
+
+	if (getTemplateAlias(classId) != nullptr)
+		return true;
 
 	for (auto& t : templateClassIds)
 	{
@@ -721,6 +799,16 @@ snex::jit::ComplexType::Ptr NamespaceHandler::createTemplateInstantiation(const 
 	hise::UriErrorLogger::SimpleProfiler profile("instantiate template class");
 	// This is only used for template functions (for now???)
 	jassert(id.tp.isEmpty());
+
+	if (auto alias = getTemplateAlias(id.id))
+	{
+		auto target = alias->instantiate(*this, tp, r);
+
+		if (r.wasOk() && !target.isComplexType())
+			r = Result::fail(id.id.toString() + ": expected a complex type");
+
+		return r.failed() ? nullptr : target.getComplexType();
+	}
 
 	auto copy = TemplateInstance(id);
 
