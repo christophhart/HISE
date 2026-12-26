@@ -36,8 +36,8 @@ Enable developers and agents to compose reusable scriptnode networks in a concis
 - [ ] B6.4 - Range matching and connected oversampling specialization
   Status: implemented
   Interview: pending
-- [ ] B6.5 - Raw cables, typed conversions, unit diagnostics and scaling proof
-  Status: implemented
+- [x] B6.5 - Raw cables, typed conversions, unit diagnostics and scaling proof
+  Status: accepted
   Interview: pending
 - [ ] B6.6 - Template endpoint bindings and editor scaling intelligence
   Status: implemented

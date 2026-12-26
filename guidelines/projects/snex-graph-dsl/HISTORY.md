@@ -50,6 +50,45 @@ Implementation evidence includes matching and connectivity-dependent specializat
 
 The maintainer confirmed the `control.minmax2norm` editor behaves as expected. macOS Debug: 21 `graph_foundation` cases and 12 graph LSP tests passed. The structural checker was run in memory with direct Debug CLI output instead of Windows CDB. All 15 recipes and 20 graph fixtures including `RawCables` and `Conversions` passed round trips, along with warning and rejection checks, after excluding `clone.snex` (unexpected `@` at 248:23 in the unfiltered run). This checks graph structure, not DSP equivalence. Interpreted versus exported DLL sweeps remain outstanding.
 
+- accepted: Maintainer signed off after 21/21 scaling fixtures passed on ScriptFX and the matching rebuilt DemoProject_debug.dylib via HardcodedMasterFX. All 42 native renders were byte-identical to their interpreted counterparts, repeatable and exact against independent expected values (max absolute and RMS error 0). Verified XML hashes, DLL identity and 48 kHz stereo replay with 512-sample blocks, raster 8 and 2065 samples. Used Half<20000.0>; the mixed numeric promotion defect in Half<20000> was reproduced independently in SNEX JIT and interpreter and is tracked separately, not fixed here.
+
+- Start with the outstanding B6 scaling checks. Keep the four `RawCables.snex` and `Conversions.snex` checks distinct: catalogue contracts, raw normalization, typed conversion lowering and post-scaling unit diagnostics.
+- Verify catalogue pilots and v2 rejection at `hi_dsp_library/node_docs/CatalogueJSON.cpp:215-221` and foundation tests `1110-1153,1308-1319`.
+- Check `dsl_Evaluator.cpp:196` and shared structured findings at `dsl_Compiler.cpp:168-185`.
+- Obtain maintainer comparison of inverse editor behavior and interpreted versus exported DSP for the scaling cases. Record input sweeps, expected and observed values, endpoints and tolerances.
+
+### Acceptance
+
+- Use catalogue v3, not v2. Require native units for registered nodes only.
+- Bare ranges configure `control.minmax2norm` parameters, not legacy normaliser input ranges. Mirror minmax's six controls and editor; only Value is raw. Sort crossed bounds and toggle inversion. Clamp before and after `convertTo0to1`, including polarity. Equal bounds give 1 at or above and 0 below. Legacy normaliser forwards numeric position as normalized modulation, not raw-domain conversion.
+- `@xf |=> (@c | _ | @d, @e)` requires two `control.unscaler` nodes, one shared by d/e. Reverse only when identity, order, configuration and wiring survive.
+- Explicit ranges to `$norm` or `$midiNorm` use minmax2norm; inverse uses minmax before unit lookup. Otherwise select one native mode. Source bounds configure Value; destination bounds supply unit only. Preserve Freq2Norm. `$midi` is raw notes; Midi2Freq consumes `$midiNorm`.
+- Append normaliser only to raw typed conversions producing `$norm` or `$midiNorm`; never rewrite explicit nodes. Compatible assertions emit no DSP. Custom contracts lower to `control.cable_expr`; trust annotations and allow `$any` only here. Check `Hz2Ms<Limit<0.5>>` for inferred expression formals, aliases and specialization alongside scalar arguments. No domain arguments.
+- Check units after scaling without changing runtime conversion. Native beats display. Check type-only units, resume after unknowns and preserve units through plain formulas. Normalized modulation can drive any slider, including raw. Norm and midiNorm interoperate; percent matches gain and pitch independently, not transitively.
+- Warn on known mismatches, conflicting inferred units, physical raw into normalized processors and repeated normalization with static bounds outside 0..1. Unsupported conversions fail.
+- Autofixer suggests only before NetworkWriter, including provably missing MIDI parent and both AllowCompilation cases. No source or graph edits. Retain all diagnostics; deduplicate warnings and show unambiguous hints in CLI/LSP at presentation.
+- Maintainer-recorded editor and DSP comparisons are required; structural and LSP checks alone do not close scaling proof.
+
+### B6.5 offline scaling evidence
+
+Use the deterministic replay workflow from `hise-cli-sample-accurate-sequence#M5`. Editor and structural checks have passed; B6.5 owns the DSP comparisons and maintainer review before C4.5.
+
+- Verify backend identity in the external test runner, not the renderer. Establish the active processor and network, saved fixture revision and matching loaded project DLL build. Reject missing or stale exports and silent fallback. Use a known nonzero probe to detect skipped processing.
+- Trace the interpreted path from `DspNetwork::Holder::getActiveNetwork()` and `DspNetwork::processBlock()` in `hi_scripting/scripting/scriptnode/api/DspNetwork.cpp`. Separately trace the loaded project DLL's actual processing and parameter dispatch; calling `processBlock()` twice does not prove native execution.
+- Build independently observable probes of the authored graph and its actual lowering from `tools/snex_compiler/graph_tests/RawCables.snex` and `Conversions.snex`, rather than using composite-chain output. Feed silence into `math.add` with the observed value as the addend, or DC 1 into `math.mul`. Use an identity sink without smoothing, remapping or clipping unless mapping is under test; isolate branches in separate renders as needed. Declare an input range wide enough for clamp tests.
+- Build a small external runner to replay each fixture against both backends. Save the fixture revision, sequence, render settings, backend evidence, expected and observed endpoints, maximum absolute and RMS error, failure count, and first failing channel/sample with values. Report results to the maintainer for `snex-graph-dsl#B6.5` review.
+
+Verify the sink first with a known nonzero constant above unity. The linear probe uses Script FX `ProbeFX`, network `RangeProbe`, and unsmoothed public parameter `Value`. For an illustrative queried block size of 64, render 273 frames of silence with requested offsets `[0, 64, 81, 128, 192, 240, 256]` and values `[0, 20, 65, 110, 155, 200, 250]`. Replay the same resolved metadata for interpreted and DLL runs. Adapt boundary probes and duration to the actual block size.
+
+- Linear `20 .. 200` normalization yields `0, 0, 0.25, 0.5, 0.75, 1, 1` from each event until the next. Frame 81 tests off-grid scheduling. With the standard 8-sample raster and HISE's nearest-grid alignment, the effective offset is 80: in `[64,128)`, expect 16 frames at `Value` 20, then 48 at 65. The final block contributes 17 output frames.
+- Inverse and skew: inversion gives `1 - y`; crossed bounds toggle direction; a non-central declared midpoint maps to 0.5. Check endpoints and clipping in both directions. Equal bounds give 0 below the bound and 1 at and above it; repeat inverted.
+- Raw `|=>` versus scaled `=>`: drive 0, 0.5 and 1 into a non-identity target range. Raw preserves the numbers; scaled uses the declared mapping. Compare bare range normalization with explicit `control.minmax2norm` and legacy `control.normaliser` passthrough.
+- Xfader sparse fan-out: retain the empty middle output and sweep all three slots. Observe `c`, `d`, and `e` separately; the last two follow the third output, not the second. Retain the structural check for two xfader unscalers.
+- Native typed conversions: 100/1000 Hz yield 10/1 ms; `Freq2Norm` maps 10000 Hz to 0.5. Raw notes 69/81 through `0 .. 127` to `$midiNorm` and then `Midi2Freq` yield 440/880 Hz.
+- Reverse and custom conversions: normalized 0/0.5/1 to `30 .. 500 .. 18000 $hz` yields 30/500/18000. Test `Half<20000>` at 10000 and the specialized `Limit<0.5>` expression. Compatible assertions add no extra scaling.
+- Check every channel against independent expected values and compare interpreted and DLL renders sample by sample. Start with `abs(actual - expected) <= 1e-6 + 1e-6 * abs(expected)` and record justified fixture-specific exceptions. No time alignment or discarded transition samples.
+- Include a same-sample double write, a block boundary, an off-grid event and a short final block. Repeat a render to detect retained state and exercise both backend orders. Missing DLL and unknown parameter must fail, not produce plausible audio.
+
 ## B6.6 - Template endpoint bindings and editor scaling intelligence
 
 Implementation evidence includes local C++-derived Tree-sitter parses and capture queries. These do not verify external grammar publication, Zed revision pin, reinstall or live behavior.
