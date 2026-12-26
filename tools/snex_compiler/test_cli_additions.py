@@ -140,7 +140,7 @@ var Listeners = {
                 return start + (end - start) * min(i / 480, 1.0)
 
             for i in range(frames):
-                pre = ramp(i, 641, 6, 12)
+                pre = ramp(i, 640, 6, 12)  # 641 aligns to the standard 8-sample raster.
                 post = ramp(i, 1280, -6, -12)
                 for ch in range(n):
                     expected = math.tanh(inputs[i % 4][ch] / 32768 * pre) * post
@@ -670,6 +670,31 @@ var Listeners = {onFinish: function(result) {
         self.assertEqual(info['parameterIds'], ['Volume'])
         self.assertEqual(info['parameterEnums'], {'Trim': ['Bypass', 'InputGain'], 'MainNode': ['Volume']})
         self.assertIn('1 tests passed', self.cli('process', *args))
+
+    def test_replay_metadata(self):
+        self.cli('create', '--output:Probe.h', '--parameters:Gain:0')
+        self.write('Probe.js', '''var TestSignal = {sampleRate:48000, data:[Signal.silence(23)]};
+var ParameterEvents = [{ID:"Gain", Timestamp:12, Value:0.5}, {ID:"Gain", Timestamp:5, Value:0.25},
+                       {ID:"Gain", Timestamp:22, Value:0.75}];
+var HiseEvents = [{Type:"NoteOn", Number:60, Channel:2, Value:96, Timestamp:9, TransposeAmount:-1},
+                  {Type:"NoteOff", Number:60, Channel:2, Value:0, Timestamp:15}];''')
+        args = ['process', '--input:Probe.h', '--block-size:16', '--export-metadata']
+        self.assertIn('--output', self.cli(*args, fail=True))
+        self.cli(*args, '--output:probe.wav')
+        data = json.loads((self.root / 'probe.json').read_text())
+        self.assertEqual([data[k] for k in ('SampleRate', 'BlockSize', 'NumChannels', 'NumSamples', 'EventRaster')],
+                         [48000, 16, 1, 23, 8])
+        self.assertEqual(data['ParameterEvents'], [{'ID': 'Gain', 'Timestamp': t, 'Value': v}
+                                                   for t, v in [(8, 0.5), (8, 0.25), (16, 0.75)]])
+        self.assertEqual(data['HiseEvents'], [
+            {'Type': 'NoteOn', 'Number': 60, 'Channel': 2, 'Value': 96, 'Timestamp': 8, 'TransposeAmount': -1},
+            {'Type': 'NoteOff', 'Number': 60, 'Channel': 2, 'Value': 0, 'Timestamp': 16, 'TransposeAmount': 0}])
+        self.write('Probe.js', 'var TestSignal = {sampleRate:48000, data:[[2.5, -1.5]]};')
+        self.cli(*args, '--output:empty.wav')
+        data = json.loads((self.root / 'empty.json').read_text())
+        self.assertEqual((data['ParameterEvents'], data['HiseEvents']), ([], []))
+        audio = (self.root / 'empty.wav').read_bytes()
+        self.assertEqual(struct.unpack_from('<ff', audio, audio.index(b'data') + 8), (2.5, -1.5))
 
     def test_parameter_ids(self):
         self.cli("create", "--output:Node.h", "--parameters:First:0,Second:0")

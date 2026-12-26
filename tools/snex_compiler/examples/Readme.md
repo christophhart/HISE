@@ -31,12 +31,12 @@ The Javascript reference uses absolute sample positions, not the simulator's cal
 | Host sample | Action |
 |---:|---|
 | 0 | Start at source centre zero at half speed (input hop 32) |
-| 173 | Seek to 413 with pending overlap |
-| 339 | Retrigger from zero with MIDI note-on |
-| 501 | Enable looping and seek to 967 at double speed, crossing the forward seam |
-| 865 | Seek to 91 and reverse across the start of the loop |
-| 1221 | Freeze at 277 |
-| 1581 | Resume one-shot playback at 759, then check 64 samples of silence |
+| 176 | Seek to 413 with pending overlap |
+| 336 | Retrigger from zero with MIDI note-on |
+| 504 | Enable looping and seek to 967 at double speed, crossing the forward seam |
+| 864 | Seek to 91 and reverse across the start of the loop |
+| 1224 | Freeze at 277 |
+| 1584 | Resume one-shot playback at 759, then check the silent tail |
 
 The position selects the window centre. Reverse and freeze move or hold that centre, not individual samples.
 At O0 the probe checks the audible cursor, frame indices, child reset, signed deltas, unwrapped origins,
@@ -76,6 +76,6 @@ snex_compiler process --input:tools/snex_compiler/examples/simulator/Timeline.sn
 snex_compiler process --input:tools/snex_compiler/examples/simulator/Timeline.snex --backend:jit --optimizations:O3 --block-size:64
 ```
 
-Debug and JIT O0 should run SNEX assertions named by `enum unit_tests` and capture `Console.dumpBuffer` snapshots. JIT O3 should strip both, while Javascript assertions and lifecycle listeners still check the output. The fixture checks a 48 kHz mono render, sparse audio files at independent rates, a Javascript callback, one MIDI note and fractional automation at precise sample positions. The output has 131 samples: 0.25 for samples 0-22, 0.5 for 23-63, 0.75 for 64-129 and 1.0 for sample 130. Add `--output:default` to inspect the WAV.
+Debug and JIT O0 should run SNEX assertions named by `enum unit_tests` and capture `Console.dumpBuffer` snapshots. JIT O3 should strip both, while Javascript assertions and lifecycle listeners still check the output. The fixture checks a 48 kHz mono render, sparse audio files at independent rates, a Javascript callback, one MIDI note and fractional automation at precise sample positions. The output has 131 samples: 0.25 for samples 0-23, 0.5 for 24-63, 0.75 for 64-127 and 1.0 for 128-130. Add `--output:default` to inspect the WAV.
 
-`fruity-loops` draws a new raster-aligned size between 16 and 400 for each host block. Its default seed is 1. `HiseEvents` and `ParameterEvents` are independent optional arrays. Their timestamps are absolute sample offsets. The simulator merges both lists and splits host blocks at event boundaries. At equal timestamps, parameter changes run before MIDI events, preserving declaration order within each list. Parameter entries use `ID`, `Timestamp` and `Value` without a `Type` field, for example `{ ID: "Gain", Timestamp: 64, Value: 0.75 }`. Use the runtime ID from `#parameters`, not an index. `Listeners.onParameterChange(parameterId, value)` receives the same string. File paths in `TestSignal` and `ExternalData` are relative to the metadata file unless absolute.
+`fruity-loops` draws a new raster-aligned size between 16 and 400 for each host block. Its default seed is 1. `HiseEvents` and `ParameterEvents` are independent optional arrays. Their timestamps are absolute sample offsets. In-range events align to the nearest `HISE_EVENT_RASTER` tick before sorting (ties down, never past the last frame). The simulator merges both lists and splits host blocks at effective event boundaries. At equal timestamps, parameter changes run before MIDI events, preserving declaration order within each list. Parameter entries use `ID`, `Timestamp` and `Value` without a `Type` field, for example `{ ID: "Gain", Timestamp: 64, Value: 0.75 }`. Use the runtime ID from `#parameters`, not an index. `Listeners.onParameterChange(parameterId, value)` receives the same string. File paths in `TestSignal` and `ExternalData` are relative to the metadata file unless absolute.

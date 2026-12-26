@@ -58,13 +58,14 @@ function segment(start, speed, loop, length) {
         expectedRight.push(r / 4);
     }
 }
-segment(0, 0.5, false, 173);
-segment(413, 1, false, 166);
-segment(0, 1, false, 162);    // MIDI retrigger
-segment(967, 2, true, 364);   // forward seam
-segment(91, -1, true, 356);   // reverse seam
-segment(277, 0, true, 360);   // freeze
-segment(759, 1, false, 329);  // one-shot tail and silence
+// Effective boundaries for the standard 8-sample HISE event raster.
+segment(0, 0.5, false, 176);
+segment(413, 1, false, 336 - 176);
+segment(0, 1, false, 504 - 336);     // MIDI retrigger
+segment(967, 2, true, 864 - 504);    // forward seam
+segment(91, -1, true, 1224 - 864);   // reverse seam
+segment(277, 0, true, 1584 - 1224);  // freeze
+segment(759, 1, false, 1910 - 1584); // one-shot tail and silence
 
 var actualPositions = [];
 var actualDeltas = [];
