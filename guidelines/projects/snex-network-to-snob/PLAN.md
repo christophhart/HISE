@@ -26,11 +26,11 @@ Compile visual or DSL-authored scriptnode networks into standalone JIT-compiled 
   Status: accepted
   Requires: #M4
   Interview: review
-- [ ] M4.1 - E: Generate modulation connections and external table forwarding
-  Requires: #M4.alias
-  Interview: pending
 - [ ] M5 - E: Deliver network CLI commands and generated differential proof
-  Requires: #D0, #M4.1
+  Requires: #D0, #M4.alias
+  Interview: pending
+- [ ] M4.1 - Generate modulation connections and external table forwarding after R
+  Requires: #M4.alias
   Interview: pending
 - [ ] D.probes - D: Optional offline handwritten probe scenarios and CLI reports
   Interview: pending

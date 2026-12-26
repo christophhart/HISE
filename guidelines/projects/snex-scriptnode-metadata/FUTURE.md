@@ -5,7 +5,7 @@
 - External C5 bulk-authoring handovers: `snex-javadoc` through J-B after `snex` review R, and `snex-graph-dsl` through deferred C4.5 including the agreed interactive handover. J-C proves prose attachment on C1-C3, not bulk import. The DSL owner handles B6 scaling comparisons, clone capacity vs active count, forwarding and broadcast legality. All editor polish is not a prerequisite. See [roadmap](../../../hi_snex/development_plans/migration/drafts/snex.md) and [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
 - Future document relationships: maintain [guidelines/snex/graph-pipeline.md](../../snex/graph-pipeline.md) for metadata; reference [guidelines/snex/graph-dsl.md](../../snex/graph-dsl.md) for consumer syntax.
 - Spectral domains and `setFFTInfo` forwarding are future context, not pilot requirements. Width prose awaits separate DSP review.
-- `ValueTreeBuilder` parity and opt-in third-party DLL records require separate approval and are outside C5. `hi_dsp_library/node_api/helpers/node_ids.h` (`CustomNodeProperties`, `NodeDatabase`) and `hi_snex/snex_cpp_builder/snex_jit_ValueTreeBuilder.{h,cpp}` are compatibility references. `getIdFromValueTree` drops the factory; never seed qualified facts from it. Compare serialized content, not byte counts, and generated C++ for routing, modes, voice layout and unscaled inputs.
+- C4.1 owns scoped headless `ValueTreeBuilder` integration outside C5. General DLL exporter migration and opt-in third-party DLL records still require separate approval. `hi_dsp_library/node_api/helpers/node_ids.h` (`CustomNodeProperties`, `NodeDatabase`) and `hi_snex/snex_cpp_builder/snex_jit_ValueTreeBuilder.{h,cpp}` are compatibility references. `getIdFromValueTree` drops the factory; never seed qualified facts from it. Compare serialized content, not byte counts, and generated C++ for routing, modes, voice layout and unscaled inputs.
 - Legacy distinctions: `IsPolyphonic` vs `TemplateArgumentIsPolyphonic` means direct vs nested voice slots. `UseUnnormalisedModulation` mixes output and input IDs (snapshot four true, 12 arrays). `HasModeTemplateArgument` uses `setModeNamespace`, not `addModOutput` names. `HasFixedParameters` means container layout, not channels. Keep `IsCloneCableNode`, `IsRoutingNode`, `IsPublicMod`, `UseRingBuffer`, `NeedsModConfig` and fixed/dynamic runtime targets distinct. `IsOptionalSnexNode` means embedded script, not import eligibility. Network `AllowCompilation` differs from `UncompileableNode` (snapshot `analyse.specs`, `routing.global_send`, `routing.global_receive`).
 - `DspNetwork::createAllNodesOnce` captures default ValueTrees and option converters. Copied trees feed `hi_backend/backend/ai_tools/RestServerUndoManager*.cpp`. Cold export equivalence without node warm-up would not prove tree replacement; children, defaults, connections and overrides must round-trip too.
 - No DLL change is commissioned. Any separately approved boundary would require negotiated versioned bytes copied to the host before unload, host validation and older-DLL fallback, with no JUCE objects or heap ownership crossing the boundary.
@@ -63,6 +63,16 @@
 ### Acceptance
 
 - Preserve both projection directions and distinguish fixed factor/exponent from dynamic `Oversampling`. XML correspondence is not evidence of DSP equivalence.
+
+## C4.1 - Supply qualified headless metadata to ValueTreeBuilder after R
+
+- After `snex#R`, reassess the catalogue and exporter against [M4.1 research](../snex-network-to-snob/reference/m4-1-research.md). Reuse A and C2, not a second registry. This targeted consumer does not require the C5 bulk migration.
+- Supply qualified property resolution for `container.chain`, `wrap.fix`, `core.gain`, `math.tanh`, `core.peak`, `control.xfader` and `math.table`. Fill missing facts, including Table slot declaration and target-specific argument order. Distinguish graph declarations from executable bindings. M4.1 owns SNEX execution, generation of new connections and deployment proof.
+- Review the query boundary before implementation. Preserve existing DLL behavior; discuss any unguarded exporter change first. No wholesale legacy registry or third-party DLL replacement here.
+
+### Acceptance
+
+- Prove cold headless lookup without runtime node registration or UI help. Compare projected wrapper, control, scaling, voice, mode, switch count and resource decisions to native references, including unknown facts and qualified ID collisions. Check both tools and preserve byte-identical DLL goldens.
 
 ## C5 - Library-wide extraction, one-time migration and consumer coverage
 

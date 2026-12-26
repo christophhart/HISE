@@ -54,32 +54,33 @@
 - Reject unsupported conversions rather than defaulting to identity.
 - D exit: handwritten nested access and real stereo automation survive source-free O3 reload.
 
-## M4.1 - E: Generate modulation connections and external table forwarding
-
-- Retain M4 exporter safeguards. Cover single-output modulation, independently ranged fan-out, nested connections and multiple outputs with empty slots retaining their indices.
-- Exercise `control::xfader<fader_logic::linear, parameter::list<...>>` with multiple targets on one output. Reproduce parser defects with the idiomatic template and fix them at source.
-- Expose and forward one external Table to `math.table` as a waveshaper LUT. Leave full data coverage to production work.
-
-### Acceptance
-
-- Compile generated cases and check wiring, template specialization and table callback/slot identity. Repeat DLL baselines. M5 verifies generated standalone behavior with a known LUT and modulation fixtures.
-
 ## M5 - E: Deliver network CLI commands and generated differential proof
 
 - Implement network handling in `hi_snex/snex_cli/snex_CommandLineRunner.cpp` and `hi_snex/snex_cli/snex_CommandLineHelpers.cpp`, not the old tool source path. Support normal and explicit output names, O3, structured diagnostics, eligibility/compile validation, fixture rendering and an opt-in generated-source dump.
 - Distinguish network XML from sibling parameter XML. Preserve ordinary source, sidecar and SNOB handling; never consume the network as its own parameter sidecar. Inspection must not require original XML.
 - Exercise `compile`, `validate` for eligibility and compiler diagnostics, and `process` for rendering in `tools/snex_compiler/test_cli_additions.py`.
-- Repeat D0 with generated output and record it as a separate result. Include equivalent DSL trees where supported, nested chains, repeated types, fan-out, mixed native/handwritten cases and negative fixtures.
+- Repeat D0 with generated output and record it as a separate result. Cover NestedRanges, repeated types, public fan-out, equivalent DSL trees where supported and negative fixtures. Mixed native/handwritten sources are exploratory, not a reason to expand M4 eligibility.
 - Investigation idea for mixed sources, not an XML acceptance requirement: when the original source is available, replace only the selected `#graph` block with generated wrapped SNEX and its resolved network `#parameters`. Preserve custom nodes, their own `#parameters`, helpers, includes and comments verbatim where safe. Check preprocessing, owner IDs, ordering and closed dependencies before relying on this. Compare `snex-graph-dsl#M1` and `#B.offline` for source preservation.
 - Record ordinary project SNOB use, Debug/Release and platform exchange separately from CLI checks. Hand the generated comparison and residual risks to `snex` for R.
 
 ### Acceptance
 
-- CLI preparation can overlap generation. M5 acceptance requires M4 generated output for the D0 fixture and M4.1 modulation and table cases, not handwritten substitutes.
+- M5 is the next prototype step after M4.alias. Require generated DriveVolume and NestedRanges, not handwritten substitutes. Check public metadata, O3 MIR and interpreter execution and unchanged DLL baselines. Reject modulation and external Table networks until M4.1; their positive standalone proofs move with them.
 - Include a negative fixture for each rejected feature and each interface mismatch. Assert an actionable diagnostic and no partial artifact for every case.
-- Compare samples, not peaks, using the same D0 block partitions, events, automation, external data, defaults, timing, modulation, state and reset.
-- Regression oracle: 513 stereo samples of silence, Amount event at sample 128. At `v = 0.25`, serial add(v) then multiply(2*v) yields 0.125; parallel branches should sum to 0.25. Assert the transition sample. Reject split until block and frame semantics are verified.
-- Delete temporary input files, reload in a fresh process and verify independent instances and voice isolation. Sequential scenario restoration in `hi_snex/snex_cli/snex_Scenarios.cpp` is neither DSP reset nor proof of simultaneous isolation.
+- Compare samples, not peaks, using the same D0 mono/stereo partitions, automation events, defaults, timing, smoothing, state and reset. Do not infer MIDI or host-asset coverage.
+- Separate regression oracle, not an expansion of accepted XML factories: 513 stereo samples of silence, Amount event at sample 128. At `v = 0.25`, serial add(v) then multiply(2*v) yields 0.125; parallel branches should sum to 0.25. Assert the transition sample. Reject split until block and frame semantics are verified.
+- Delete original XML and sources, reload in a fresh process and verify independent simultaneous instances. Check voice isolation where supported; record unresolved headless voice specialization explicitly for R, not as proven polyphony. Sequential scenario restoration in `hi_snex/snex_cli/snex_Scenarios.cpp` is neither DSP reset nor proof of simultaneous isolation.
+
+## M4.1 - Generate modulation connections and external table forwarding after R
+
+- Deferred coverage, not an entry criterion for R. Start with the [research and proposed regressions](reference/m4-1-research.md). After `snex#R` and `snex-scriptnode-metadata#C4.1`, recheck changed facts and resolve fixture and signature choices in the interview. Do not repeat the entire survey.
+- Retain M4 exporter safeguards. Cover single-output modulation, independently ranged fan-out, nested connections and multiple outputs with empty slots retaining their indices. Exercise linear xfader with multiple targets on one output. Prefer native template order if confirmed; reproduce compiler defects before fixes, never work around them.
+- Expose one external Table to `math.table` as a waveshaper LUT. Preserve host ownership. Leave other data modes out of scope.
+
+### Acceptance
+
+- Compile generated cases, inspect dumps, check wiring, specialization and callback/slot identity, repeat DLL baselines and reject unsupported configurations without partial artifacts.
+- Own the deferred standalone proof: use M5's CLI and differential harness for generated modulation fixtures and a known nonidentity LUT. Delete inputs, reload in a fresh process, supply assets only through declared slots and compare samples, timing, automation, reset and independent instances on MIR and interpreter against references. No handwritten substitute or compile-only sign-off.
 
 ## D.probes - D: Optional offline handwritten probe scenarios and CLI reports
 

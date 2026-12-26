@@ -407,6 +407,24 @@
       "to": "hise-cli-sample-accurate-sequence#M5",
       "reason": "B6.5 consumes the verified replay workflow and owns the scaling and DLL comparisons.",
       "description": "M5 provides deterministic snex_compiler-to-HISE roundtrips. B6.5 owns scaling fixtures, independent expected values, interpreted and matching native DLL identity and maintainer review before C4.5."
+    },
+    {
+      "type": "requires",
+      "from": "snex-network-to-snob#M4.1",
+      "to": "snex#R",
+      "description": "Review the M5 standalone proof before expanding the exporter. Reevaluate the saved M4.1 research against review decisions and landed metadata."
+    },
+    {
+      "type": "requires",
+      "from": "snex-network-to-snob#M4.1",
+      "to": "snex-scriptnode-metadata#C4.1",
+      "description": "Consume qualified headless generator facts for peak modulation, xfader modes and switch slots, voices, scaling and external Table routing without runtime registry warm-up. Executable bindings and standalone proof stay with M4.1."
+    },
+    {
+      "type": "requires",
+      "from": "snex-scriptnode-metadata#C4.1",
+      "to": "snex#R",
+      "description": "Review the prototype before changing ValueTreeBuilder property resolution. Keep this scoped integration independent of bulk C5 migration and preserve DLL output."
     }
   ]
 }

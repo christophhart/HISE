@@ -21,6 +21,9 @@ Provide one reliable, qualified metadata catalogue for the entire scriptnode lib
 - [ ] C4 - wrap.oversample reversible network pilot
   Status: implemented
   Interview: pending
+- [ ] C4.1 - Supply qualified headless metadata to ValueTreeBuilder after R
+  Requires: #A, #C2
+  Interview: pending
 - [ ] C5 - Library-wide extraction, one-time migration and consumer coverage
   Requires: #C1
   Interview: pending

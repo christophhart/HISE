@@ -3363,7 +3363,7 @@ Node::Ptr ValueTreeBuilder::ComplexDataBuilder::parseEmbeddedDataNode(ExternalDa
 	{
 		auto n = parseSingleDisplayBufferNode(false);
 
-		Node::Ptr wn = new Node(parent, n->scopedId.id, NamespacedIdentifier("wrap::no_data"));
+		Node::Ptr wn = new Node(parent, n->scopedId.id, NamespacedIdentifier::fromString("wrap::no_data"));
 		wn->nodeTree = n->nodeTree;
 		*wn << *n;
 
@@ -3373,7 +3373,7 @@ Node::Ptr ValueTreeBuilder::ComplexDataBuilder::parseEmbeddedDataNode(ExternalDa
 		return wn;
 	}
 
-	Node::Ptr wn = new Node(parent, n->scopedId.id, NamespacedIdentifier("wrap::data"));
+	Node::Ptr wn = new Node(parent, n->scopedId.id, NamespacedIdentifier::fromString("wrap::data"));
 	wn->nodeTree = n->nodeTree;
 	NamespacedIdentifier edId = NamespacedIdentifier::fromString("data::embedded");
 	edId = edId.getChildId(ExternalData::getDataTypeName(t).toLowerCase());
@@ -3495,7 +3495,7 @@ Node::Ptr ValueTreeBuilder::ComplexDataBuilder::parseExternalDataNode(ExternalDa
     
     
     
-	Node::Ptr wn = new Node(parent, n->scopedId.id, NamespacedIdentifier("wrap::data"));
+	Node::Ptr wn = new Node(parent, n->scopedId.id, NamespacedIdentifier::fromString("wrap::data"));
     
 	wn->nodeTree = n->nodeTree;
 	NamespacedIdentifier edId = NamespacedIdentifier::fromString("data::external");
@@ -3561,7 +3561,7 @@ Node::Ptr ValueTreeBuilder::ComplexDataBuilder::parseMatrixDataNode()
 
     parent.checkUnflushed(n);
     
-	Node::Ptr wn = new Node(parent, n->scopedId.id, NamespacedIdentifier("wrap::data"));
+	Node::Ptr wn = new Node(parent, n->scopedId.id, NamespacedIdentifier::fromString("wrap::data"));
 	wn->nodeTree = n->nodeTree;
 	NamespacedIdentifier edId = NamespacedIdentifier::fromString("data::matrix");
 	
