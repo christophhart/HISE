@@ -6706,6 +6706,220 @@
                 }
             }
         },
+        "/api/testing/processing_specs": {
+            "get": {
+                "tags": [
+                    "testing"
+                ],
+                "summary": "Query the active offline rendering context",
+                "description": "",
+                "operationId": "testing_processing_specs",
+                "responses": {
+                    "200": {
+                        "description": "Successful response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "description": "Whether the request completed successfully"
+                                        },
+                                        "apiVersion": {
+                                            "type": "string",
+                                            "description": "REST API contract version (semver). Bumped when the envelope or any route contract changes - clients should compare against the version they were built for.",
+                                            "example": "0.15.0"
+                                        },
+                                        "SampleRate": {
+                                            "type": "number",
+                                            "description": "Hz"
+                                        },
+                                        "BlockSize": {
+                                            "type": "integer",
+                                            "description": "Host block length"
+                                        },
+                                        "NumChannels": {
+                                            "type": "integer",
+                                            "description": "Output channels"
+                                        },
+                                        "EventRaster": {
+                                            "type": "integer",
+                                            "description": "Scheduling grid in samples"
+                                        },
+                                        "logs": {
+                                            "type": "array",
+                                            "description": "Console.print() output captured during request processing",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "errors": {
+                                            "type": "array",
+                                            "description": "Script errors captured during request processing",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "errorMessage": {
+                                                        "type": "string",
+                                                        "description": "The error message"
+                                                    },
+                                                    "callstack": {
+                                                        "type": "array",
+                                                        "description": "Call stack frames (e.g. \"myFunction() at Scripts/main.js:15:8\")",
+                                                        "items": {
+                                                            "type": "string"
+                                                        }
+                                                    }
+                                                },
+                                                "required": [
+                                                    "errorMessage",
+                                                    "callstack"
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "apiVersion",
+                                        "logs",
+                                        "errors"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service unavailable"
+                    }
+                }
+            }
+        },
+        "/api/testing/render": {
+            "post": {
+                "tags": [
+                    "testing"
+                ],
+                "summary": "Replay resolved MIDI and parameter metadata through the active HISE chain",
+                "description": "",
+                "operationId": "testing_render",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "metadata": {
+                                        "type": "object",
+                                        "description": "Resolved snex_compiler sidecar"
+                                    },
+                                    "output": {
+                                        "type": "string",
+                                        "description": "Absolute WAV destination"
+                                    },
+                                    "processorId": {
+                                        "type": "string",
+                                        "description": "Default parameter target"
+                                    }
+                                },
+                                "required": [
+                                    "metadata",
+                                    "output"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "description": "Whether the request completed successfully"
+                                        },
+                                        "apiVersion": {
+                                            "type": "string",
+                                            "description": "REST API contract version (semver). Bumped when the envelope or any route contract changes - clients should compare against the version they were built for.",
+                                            "example": "0.15.0"
+                                        },
+                                        "output": {
+                                            "type": "string",
+                                            "description": "Written WAV path"
+                                        },
+                                        "metadata": {
+                                            "type": "object",
+                                            "description": "Applied render metadata"
+                                        },
+                                        "processorId": {
+                                            "type": "string",
+                                            "description": "Default processor ID"
+                                        },
+                                        "logs": {
+                                            "type": "array",
+                                            "description": "Console.print() output captured during request processing",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "errors": {
+                                            "type": "array",
+                                            "description": "Script errors captured during request processing",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "errorMessage": {
+                                                        "type": "string",
+                                                        "description": "The error message"
+                                                    },
+                                                    "callstack": {
+                                                        "type": "array",
+                                                        "description": "Call stack frames (e.g. \"myFunction() at Scripts/main.js:15:8\")",
+                                                        "items": {
+                                                            "type": "string"
+                                                        }
+                                                    }
+                                                },
+                                                "required": [
+                                                    "errorMessage",
+                                                    "callstack"
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "apiVersion",
+                                        "logs",
+                                        "errors"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad request - invalid or missing parameters"
+                    },
+                    "409": {
+                        "description": "Conflict - operation conflicts with current state"
+                    },
+                    "500": {
+                        "description": "Internal server error"
+                    },
+                    "503": {
+                        "description": "Service unavailable"
+                    },
+                    "504": {
+                        "description": "Error"
+                    }
+                }
+            }
+        },
         "/api/dsp/list": {
             "get": {
                 "tags": [

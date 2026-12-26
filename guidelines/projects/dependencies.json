@@ -396,16 +396,17 @@
       "to": "snex-api-catalogue#3.4"
     },
     {
-      "type": "requires",
-      "from": "snex-graph-dsl#B6.5",
-      "to": "hise-cli-sample-accurate-sequence#isolated-network-render",
-      "description": "B6.5 sign-off needs sample-accurate scaling sweeps against independent expected values on both the interpreted network and its matching native project DLL. Editor and structural checks already passed. Review the renderer's evidence in B6.5 before unlocking C4.5."
-    },
-    {
       "type": "related",
       "from": "snex-network-to-snob",
       "to": "hise-cli-sample-accurate-sequence",
       "description": "M5 can reuse deterministic interpreted reference renders where applicable. The D0 reference method remains available; generated standalone execution and reload proof remain separate."
+    },
+    {
+      "type": "requires",
+      "from": "snex-graph-dsl#B6.5",
+      "to": "hise-cli-sample-accurate-sequence#M5",
+      "reason": "B6.5 consumes the verified replay workflow and owns the scaling and DLL comparisons.",
+      "description": "M5 provides deterministic snex_compiler-to-HISE roundtrips. B6.5 owns scaling fixtures, independent expected values, interpreted and matching native DLL identity and maintainer review before C4.5."
     }
   ]
 }

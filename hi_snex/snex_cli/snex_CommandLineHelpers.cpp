@@ -359,16 +359,90 @@ void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function
 	}
 }
 
-void AudioCallbackSimulator::writeOutputSignal(const File& outputFile, bool jsonOutput, double oversampleFactor)
+var AudioCallbackSimulator::createReplayMetadata() const
+{
+	DynamicObject::Ptr data = new DynamicObject();
+	data->setProperty("SampleRate", sampleRate);
+	data->setProperty("BlockSize", blockSize);
+	data->setProperty("NumChannels", testSignal.getNumChannels());
+	data->setProperty("NumSamples", testSignal.getNumSamples());
+	data->setProperty("EventRaster", HISE_EVENT_RASTER);
+
+	Array<var> parameters, midi;
+	for (const auto& event : events)
+	{
+		if (event.getTimestamp() >= testSignal.getNumSamples())
+			break;
+
+		DynamicObject::Ptr item = new DynamicObject();
+		item->setProperty("Timestamp", event.getTimestamp());
+		if (event.isParameterEvent())
+		{
+			item->setProperty("ID", event.parameter.id);
+			item->setProperty("Value", event.parameter.value);
+			parameters.add(var(item.get()));
+		}
+		else
+		{
+			const auto& e = event.hiseEvent;
+			item->setProperty("Type", e.getTypeAsString());
+			item->setProperty("Channel", e.getChannel());
+			item->setProperty("Number", e.getNoteNumber());
+			item->setProperty("Value", e.getControllerValue());
+			item->setProperty("TransposeAmount", e.getTransposeAmount());
+			midi.add(var(item.get()));
+		}
+	}
+	data->setProperty("ParameterEvents", var(parameters));
+	data->setProperty("HiseEvents", var(midi));
+	return var(data.get());
+}
+
+Result AudioCallbackSimulator::writeOutputSignal(const File& outputFile, bool jsonOutput,
+                                                double oversampleFactor, bool exportMetadata)
 {
 	if (!outputFile.getParentDirectory().isDirectory())
 		 outputFile.getParentDirectory().createDirectory();
 
 	auto realFile = outputFile.getNonexistentSibling();
 
-	hlac::CompressionHelpers::dump(testSignal, realFile.getFullPathName(), sampleRate, 24);
-
 	auto result = createResult(oversampleFactor, false);
+	if (exportMetadata)
+	{
+		if (!realFile.hasFileExtension("wav"))
+			return Result::fail("--export-metadata requires a WAV output");
+
+		const auto sidecar = realFile.withFileExtension("json");
+		if (sidecar.exists())
+			return Result::fail("Metadata destination already exists: " + sidecar.getFullPathName());
+
+		TemporaryFile audio(realFile);
+		{
+			WavAudioFormat wav;
+			auto stream = audio.getFile().createOutputStream();
+			if (!stream || !stream->openedOk())
+				return Result::fail("Cannot open WAV: " + realFile.getFullPathName());
+
+			std::unique_ptr<AudioFormatWriter> writer(wav.createWriterFor(stream.get(), sampleRate,
+			                                         testSignal.getNumChannels(), 32, {}, 0));
+			if (!writer)
+				return Result::fail("Cannot create float WAV writer");
+			stream.release();
+			if (!writer->writeFromAudioSampleBuffer(testSignal, 0, testSignal.getNumSamples()) || !writer->flush())
+				return Result::fail("Cannot write WAV: " + realFile.getFullPathName());
+		}
+		if (!audio.overwriteTargetFileWithTemporary())
+			return Result::fail("Cannot publish WAV: " + realFile.getFullPathName());
+		if (!sidecar.replaceWithText(JSON::toString(createReplayMetadata(), false, 17)))
+		{
+			realFile.deleteFile();
+			return Result::fail("Cannot write metadata: " + sidecar.getFullPathName());
+		}
+		result.getDynamicObject()->setProperty("metadataFile", sidecar.getFullPathName());
+	}
+	else
+		hlac::CompressionHelpers::dump(testSignal, realFile.getFullPathName(), sampleRate, 24);
+
 	result.getDynamicObject()->setProperty("outputFile", realFile.getFullPathName());
 
 	if (jsonOutput)
@@ -379,6 +453,7 @@ void AudioCallbackSimulator::writeOutputSignal(const File& outputFile, bool json
 	}
 	else
 		logMessage("processed signal properties: \n" + JSON::toString(result));
+	return Result::ok();
 }
 
 var AudioCallbackSimulator::createResult(double oversampleFactor, bool includeAudio) const
@@ -1321,6 +1396,20 @@ void StockJavascriptRuntimeCallable::parseTestData()
 			if (auto result = AudioCallbackSimulator::Event::appendEvents(mv, eventList); result.failed())
 				logError(result.getErrorMessage());
 		}
+	}
+
+	// Align before sorting so events landing on the same tick retain declaration order.
+	const int length = testSignal.getNumSamples();
+	for (auto& event : eventList)
+	{
+		if (event.getTimestamp() >= length)
+			continue; // Outside the render, as before. Never round these into the signal.
+
+		auto& timing = event.hiseEvent;
+		timing.setTimeStamp(event.getTimestamp());
+		timing.alignToRaster<HISE_EVENT_RASTER>(length);
+		if (event.isParameterEvent())
+			event.parameter.timestamp = timing.getTimeStamp();
 	}
 
 	// Apply automation before MIDI at the same sample, independent of Javascript declaration order.

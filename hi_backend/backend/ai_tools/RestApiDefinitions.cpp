@@ -1435,6 +1435,37 @@ struct RestApiEndpoints
 	}
 
 	// ========================================================================
+	// Offline integration tests use host specs, never device configuration overrides.
+	static void testingProcessingSpecs(Array<RouteMetadata>& m)
+	{
+		m.add(RouteMetadata(ApiRoute::TestingProcessingSpecs, "api/testing/processing_specs")
+			.withMethod(RestServer::Method::Get)
+			.withCategory("testing")
+			.withSummary("Query the active offline rendering context")
+			.withReturns("Processing specs in snex_compiler sidecar units")
+			.withResponseField(RouteParameter("SampleRate", "Hz").withType(ParamType::Float))
+			.withResponseField(RouteParameter("BlockSize", "Host block length").withType(ParamType::Int))
+			.withResponseField(RouteParameter("NumChannels", "Output channels").withType(ParamType::Int))
+			.withResponseField(RouteParameter("EventRaster", "Scheduling grid in samples").withType(ParamType::Int))
+			.withErrorCodes({ 503 }));
+	}
+
+	static void testingRender(Array<RouteMetadata>& m)
+	{
+		m.add(RouteMetadata(ApiRoute::TestingRender, "api/testing/render")
+			.withMethod(RestServer::Method::Post)
+			.withCategory("testing")
+			.withSummary("Replay resolved MIDI and parameter metadata through the active HISE chain")
+			.withReturns("Float32 WAV path, effective specs, events and default processor ID")
+			.withBodyParam(RouteParameter("metadata", "Resolved snex_compiler sidecar").withType(ParamType::Object))
+			.withBodyParam(RouteParameter("output", "Absolute WAV destination"))
+			.withBodyParam(RouteParameter("processorId", "Default parameter target").asOptional())
+			.withResponseField(RouteParameter("output", "Written WAV path"))
+			.withResponseField(RouteParameter("metadata", "Applied render metadata").withType(ParamType::Object))
+			.withResponseField(RouteParameter("processorId", "Default processor ID"))
+			.withErrorCodes({ 400, 409, 500, 503, 504 }));
+	}
+
 	// DSP (scriptnode) endpoints
 	// ========================================================================
 
@@ -2393,6 +2424,8 @@ const Array<RestHelpers::RouteMetadata>& RestHelpers::getRouteMetadata()
 			RestApiEndpoints::uiTree(m);
 			RestApiEndpoints::uiApply(m);
 			RestApiEndpoints::testingSequence(m);
+			RestApiEndpoints::testingProcessingSpecs(m);
+			RestApiEndpoints::testingRender(m);
 			RestApiEndpoints::dspList(m);
 			RestApiEndpoints::dspInit(m);
 			RestApiEndpoints::dspTree(m);

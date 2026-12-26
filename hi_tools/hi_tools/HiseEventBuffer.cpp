@@ -284,8 +284,18 @@ HiseEvent HiseEvent::createFromJSON(const var& jsonObject)
 	};
 
 	e.setChannel(v2mv("Channel", 1));
-	e.setNoteNumber(v2mv("Number", 64));
-	e.setVelocity(v2mv("Value", 127));
+
+	if (e.isController())
+	{
+		e.setControllerNumber(v2mv("Number", 64));
+		e.setControllerValue(v2mv("Value", 127));
+	}
+	else
+	{
+		e.setNoteNumber(v2mv("Number", 64));
+		e.setVelocity(v2mv("Value", 127));
+	}
+
 	e.setTimeStamp((int)jsonObject["Timestamp"]);
 	e.setEventId((int)jsonObject["EventId"]);
 	e.ignoreEvent((bool)jsonObject["Ignored"]);

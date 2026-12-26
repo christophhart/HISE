@@ -132,7 +132,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.action = a;
 		d.modeName = "compare";
 		d.modeDescription = "Compare audio or numeric --function results against the first backend";
-		for (auto o : { Options::Backend, Options::Trace, Options::DumpCpp })
+		for (auto o : { Options::Backend, Options::Trace, Options::DumpCpp, Options::ExportMetadata })
 			d.options.erase(o);
 		for (auto o : { Options::Backends, Options::Tolerance, Options::NoOutput, Options::Function,
 		                Options::Arguments, Options::ChannelCount })
@@ -161,6 +161,7 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::Polyphonic] = ArgMode::Optional;
 		d.options[Options::Optimizations] = ArgMode::Optional;
 		d.options[Options::Profile] = ArgMode::Optional;
+		d.options[Options::ExportMetadata] = ArgMode::Optional;
 		d.options[Options::BlockSize] = ArgMode::Optional;
 		d.options[Options::Seed] = ArgMode::Optional;
 		d.options[Options::Trace] = ArgMode::Optional;
@@ -255,6 +256,8 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 		                                                 : "Ordered backends (default jit,debug)" };
 	case Options::Tolerance:
 		return { o, "--tolerance:{number}", "Absolute tolerance (default 1e-6; use 0 for exact equality)" };
+	case Options::ExportMetadata:
+		return OptionData(o, "--export-metadata", "Write replay JSON beside a float32 --output WAV").withDefinedMeansTrue();
 	case Options::NoOutput:
 		return OptionData(o, "--no-output", "Suppress all comparison WAV files").withDefinedMeansTrue();
 	case Options::Backend:
@@ -1060,6 +1063,13 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 		}
 		cb->setSeed(seed.getLargeIntValue());
 
+		const bool exportMetadata = hasOption(Options::ExportMetadata);
+		if (exportMetadata && (!hasOption(Options::OutputFile) || blockSize == -1))
+		{
+			logError("--export-metadata requires --output and a fixed block size");
+			return 1;
+		}
+
 		if (blockSize == 1 && osFactor != 1)
 		{
 			logError("frame-processing is not available with oversampling");
@@ -1238,7 +1248,12 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 		{
 			SimpleProfiler wf("writing files");
 			auto targetFile = getProcessOutputFile(ps, getOption(Options::OutputFile, "default"));
-			cb->writeOutputSignal(targetFile, hasOption(Options::Agent), osFactor);
+			auto result = cb->writeOutputSignal(targetFile, hasOption(Options::Agent), osFactor, exportMetadata);
+			if (result.failed())
+			{
+				logError(result.getErrorMessage());
+				errorCode = 1;
+			}
 		}
 
 		node.getWrappedObject().setObject(nullptr);

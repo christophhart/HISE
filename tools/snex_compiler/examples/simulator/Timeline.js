@@ -63,7 +63,7 @@ var Listeners = {
         Test.expectAlmostEquals(result.channels[0].magnitude, 1, 0.00001, "Peak level");
         var expected = [];
         for (var i = 0; i < 131; ++i)
-            expected.push(i < 23 ? 0.25 : (i < 64 ? 0.5 : (i < 130 ? 0.75 : 1)));
+            expected.push(i < 24 ? 0.25 : (i < 64 ? 0.5 : (i < 128 ? 0.75 : 1)));
         Test.expectSignalEquals(result.data[0], expected, 0.00001, "Rendered timeline");
         if (result.debugCallsEnabled)
             Test.expectSignalEquals(dumped, expected, 0.00001, "Borrowed signal snapshots");

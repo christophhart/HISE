@@ -6214,48 +6214,50 @@ RestServer::Response RestHelpers::handleDspInit(MainController* mc,
 
 	bool existsAlready = xmlFile.existsAsFile();
 
-	auto network = holder->getOrCreate(networkName);
-	if (network == nullptr)
-		return req->fail(500, "Failed to create network " + networkName);
-
-	auto p = dynamic_cast<Processor*>(holder);
-
-	p->prepareToPlay(p->getSampleRate(), p->getLargestBlockSize());
-
-	auto tree = network->getValueTree();
-	auto rootNode = tree.getChild(0); // First child is the root container node
-
-	// dsp/init may run off the message thread, so omit optional live-node bounds here.
-	var treeJson = buildDspNodeTree(nullptr, rootNode, false, true);
-
-	if (auto brw = dynamic_cast<BackendProcessor*>(mc)->currentRootWindow)
+	auto init = [req, networkName, mode, xmlFile, existsAlready](Processor* p)
 	{
-		MessageManager::callAsync([brw, p]()
+		auto network = dynamic_cast<DspNetwork::Holder*>(p)->getOrCreate(networkName);
+		if (network == nullptr)
 		{
-			brw->gotoIfWorkspace(p);
+			req->fail(500, "Failed to create network " + networkName);
+			return SafeFunctionCall::OK;
+		}
+
+		p->prepareToPlay(p->getSampleRate(), p->getLargestBlockSize());
+
+		// Omit live-node bounds off the message thread.
+		auto rootNode = network->getValueTree().getChild(0);
+		var treeJson = buildDspNodeTree(nullptr, rootNode, false, true);
+
+		SafeAsyncCall::callAsyncIfNotOnMessageThread<Processor>(*p, [](Processor& processor)
+		{
+			if (auto brw = dynamic_cast<BackendProcessor*>(processor.getMainController())->currentRootWindow)
+				brw->gotoIfWorkspace(&processor);
 		});
-	}
 
-	DynamicObject::Ptr result = new DynamicObject();
-	result->setProperty(RestApiIds::success, true);
-	result->setProperty(RestApiIds::result, treeJson);
+		DynamicObject::Ptr result = new DynamicObject();
+		result->setProperty(RestApiIds::success, true);
+		result->setProperty(RestApiIds::result, treeJson);
 
-	if(mode == "auto")
-		result->setProperty(RestApiIds::filePath, filePath);
+		if (mode == "auto")
+			result->setProperty(RestApiIds::filePath, xmlFile.getFullPathName());
 
-	Array<var> logs;
+		Array<var> logs;
+		result->setProperty(RestApiIds::source, existsAlready ? "loaded" : "created");
 
-	result->setProperty(RestApiIds::source, existsAlready ? "loaded" : "created");
+		if (existsAlready)
+			logs.add("Loaded network from XML " + xmlFile.getFileName());
+		else
+			logs.add("Created new network");
 
-	if (existsAlready)
-		logs.add("Loaded network from XML " + xmlFile.getFileName());
-	else
-		logs.add("Created new network");
+		result->setProperty(RestApiIds::logs, logs);
+		result->setProperty(RestApiIds::errors, Array<var>());
+		req->complete(RestServer::Response::ok(var(result.get())));
+		return SafeFunctionCall::OK;
+	};
 
-	result->setProperty(RestApiIds::logs, logs);
-	result->setProperty(RestApiIds::errors, Array<var>());
-
-	req->complete(RestServer::Response::ok(var(result.get())));
+	mc->getKillStateHandler().killVoicesAndCall(dynamic_cast<Processor*>(holder), init,
+		MainController::KillStateHandler::TargetThread::SampleLoadingThread);
 	return req->waitForResponse();
 }
 

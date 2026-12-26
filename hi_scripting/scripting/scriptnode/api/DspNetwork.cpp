@@ -2376,14 +2376,13 @@ hise::ProcessorMetadata DspNetwork::Holder::withDynamicParametersFromNetwork(con
 
 	if (auto an = getActiveNetwork())
 	{
-		auto rn = an->getRootNode();
+		// The root parameter listener can refresh processor slots before NodeContainer updates its live list.
+		auto parameters = an->getRootNode()->getValueTree().getChildWithName(PropertyIds::Parameters);
 
-		for (int i = 0; i < rn->getNumParameters(); i++)
+		for (int i = 0; i < parameters.getNumChildren(); ++i)
 		{
-			NodeBase::Parameter* p = rn->getParameterFromIndex(i);
-
 			parameter::data pd;
-			pd.info = parameter::pod(p->data);
+			pd.info = parameter::pod(parameters.getChild(i));
 			md = md.withDynamicParameter(pd);
 		}
 

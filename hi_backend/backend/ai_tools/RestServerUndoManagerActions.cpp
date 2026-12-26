@@ -1193,7 +1193,7 @@ struct set_attributes : public ActionBase
 					else
 						value = (double)jsonParameter.value;
 
-					if (p.range.getRange().contains(value - 0.001))
+					if (value >= p.range.rng.start && value <= p.range.rng.end)
 					{
 						newValues[p.id] = (float)value;
 						oldValues[p.id] = 0.0f; // tbd

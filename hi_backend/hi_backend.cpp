@@ -89,6 +89,7 @@
 
 #include "backend/ai_tools/RestApiDefinitions.cpp"
 #include "backend/ai_tools/RestHelpers.cpp"
+#include "backend/ai_tools/OfflineRender.cpp"
 #include "backend/ai_tools/LspRest.cpp"
 #include "backend/ai_tools/DapRest.cpp"
 

@@ -1608,61 +1608,68 @@ void AudioRendererBase::initAfterFillingEventBuffer()
 {
 	if (!eventBuffers.isEmpty() && !eventBuffers.getLast()->isEmpty())
 	{
-		if ((bufferSize = getMainController()->getMainSynthChain()->getLargestBlockSize()) != 0)
-		{
-			auto numSamplesTill80Ms = getMainController()->getMainSynthChain()->getSampleRate() * 0.08;
-			auto numBuffersTill80Ms = roundToInt(numSamplesTill80Ms / (double)bufferSize);
-
-			thisNumThrowAway = jlimit(12, NumThrowAwayBuffers, numBuffersTill80Ms);
-
-			auto& lb = *eventBuffers.getLast();
-			numSamplesToRender = (int)lb.getEvent(lb.getNumUsed() - 1).getTimeStamp();
-
-			// we'll trim it later
-			numActualSamples = numSamplesToRender;
-
-			auto leftOver = numSamplesToRender % bufferSize;
-
-			if (leftOver != 0)
-			{
-				// pad to blocksize
-				numSamplesToRender += (bufferSize - leftOver);
-			}
-
-			numChannelsToRender = getMainController()->getMainSynthChain()->getMatrix().getNumSourceChannels();
-
-			for(auto events: eventBuffers)
-			{
-				//events->subtractFromTimeStamps(-bufferSize * thisNumThrowAway);
-				events->alignEventsToRaster<HISE_EVENT_RASTER>(numSamplesToRender);
-			}
-			
-			for (int i = 0; i < numChannelsToRender; i++)
-				channels.add(new VariantBuffer(numSamplesToRender));
-
-			ThreadStarters::startHigh(this);
-
-		}
+		auto& last = *eventBuffers.getLast();
+		initAfterFillingEventBuffer(last.getEvent(last.getNumUsed() - 1).getTimeStamp(), {});
 	}
+}
+
+Result AudioRendererBase::initAfterFillingEventBuffer(int numSamples, std::vector<ParameterEvent> automation)
+{
+	if (isThreadRunning() || numSamples <= 0)
+		return Result::fail("Expected an idle renderer and a positive frame count");
+
+	auto* chain = getMainController()->getMainSynthChain();
+	bufferSize = chain->getLargestBlockSize();
+	numChannelsToRender = chain->getMatrix().getNumSourceChannels();
+	if (bufferSize <= 0 || chain->getSampleRate() <= 0.0 || numChannelsToRender <= 0
+	    || numChannelsToRender > NUM_MAX_CHANNELS)
+		return Result::fail("Invalid render context");
+
+	int previous = 0;
+	for (const auto& event : automation)
+	{
+		if (!event.apply || event.timestamp < previous || event.timestamp >= numSamples
+		    || event.timestamp % HISE_EVENT_RASTER != 0 || bufferSize % HISE_EVENT_RASTER != 0)
+			return Result::fail("Invalid render automation or incompatible event raster");
+		previous = event.timestamp;
+	}
+
+	const int padding = (bufferSize - numSamples % bufferSize) % bufferSize;
+	if (numSamples > (std::numeric_limits<int>::max)() - padding)
+		return Result::fail("Render length exceeds buffer capacity");
+
+	parameterEvents = std::move(automation);
+	thisNumThrowAway = jlimit(12, NumThrowAwayBuffers, roundToInt(chain->getSampleRate() * 0.08 / bufferSize));
+	numActualSamples = numSamples;
+	numSamplesToRender = numSamples + padding;
+	for (auto events : eventBuffers)
+		events->alignEventsToRaster<HISE_EVENT_RASTER>(numSamplesToRender);
+
+	for (int i = 0; i < numChannelsToRender; ++i)
+		channels.add(new VariantBuffer(numSamplesToRender));
+
+	ThreadStarters::startHigh(this);
+	return Result::ok();
 }
 
 void AudioRendererBase::cleanup()
 {
-	getMainController()->getKillStateHandler().setCurrentExportThread(nullptr);
 	channels.clear();
+	parameterEvents.clear();
 	memset(splitData, 0, sizeof(float*) * NUM_MAX_CHANNELS);
 	eventBuffers.clear();
 }
 
 void AudioRendererBase::run()
 {
-	if (!renderAudio())
+	auto& active = getMainController()->offlineRenderActive;
+	if (!active.exchange(true))
 	{
-		cleanup();
-		return;
+		const bool succeeded = renderAudio();
+		active = false;
+		if (succeeded)
+			callUpdateCallback(true, 1.0);
 	}
-		
-	callUpdateCallback(true, 1.0);
 	cleanup();
 }
 
@@ -1688,7 +1695,10 @@ bool AudioRendererBase::renderAudio()
 
 	getMainController()->getKillStateHandler().setCurrentExportThread(getCurrentThreadId());
 	
-	dynamic_cast<AudioProcessor*>(getMainController())->setNonRealtime(true);
+	auto* processor = dynamic_cast<AudioProcessor*>(getMainController());
+	const bool wasNonRealtime = processor->isNonRealtime();
+	bool completed = false;
+	processor->setNonRealtime(true);
 	getMainController()->getSampleManager().handleNonRealtimeState();
 
 	if(sendArtificialTransportMessages)
@@ -1697,21 +1707,44 @@ bool AudioRendererBase::renderAudio()
 	{
 		LockHelpers::SafeLock sl(getMainController(), LockHelpers::Type::AudioLock);
 
+		// Device changes during suspension must not let us process with stale buffer dimensions.
+		auto* chain = getMainController()->getMainSynthChain();
+		const bool sameShape = bufferSize == chain->getLargestBlockSize()
+		                    && numChannelsToRender == chain->getMatrix().getNumSourceChannels();
 		int numTodo = numSamplesToRender;
 		int pos = 0;
 
 		int numThrowAway = thisNumThrowAway;
+		auto next = parameterEvents.cbegin();
+		bool replayStarted = false;
 
 		AudioSampleBuffer nirvana(numChannelsToRender, bufferSize);
 
 		auto startTime = Time::getMillisecondCounter();
 
-		while (numTodo > 0)
+		while (sameShape && numTodo > 0 && !threadShouldExit())
 		{
-			if (threadShouldExit())
-				return false;
+			// Resume at the original host boundary after each split, not a fresh full block.
+			int numThisTime = jmin(bufferSize - pos % bufferSize, numTodo);
+			if (numThrowAway == 0)
+			{
+				if (!replayStarted)
+				{
+					replayStarted = true;
+					if (!beginOfflineReplay())
+						break;
+				}
 
-			int numThisTime = jmin<int>(bufferSize, numTodo);
+				bool valid = true;
+				while (valid && next != parameterEvents.cend() && next->timestamp == pos)
+					valid = (next++)->apply();
+
+				if (!valid)
+					break; // Target invalidated. Restore realtime state before reporting failure.
+
+				if (next != parameterEvents.cend())
+					numThisTime = jmin(numThisTime, next->timestamp - pos);
+			}
 
 			AudioSampleBuffer ab = getChunk(pos, numThisTime);
 			MidiBuffer mb;
@@ -1742,9 +1775,6 @@ bool AudioRendererBase::renderAudio()
 			if (numThrowAway > 0)
 			{
 				--numThrowAway;
-
-				//for(auto events: eventBuffers)
-				//	events->subtractFromTimeStamps(numThisTime);
 			}
 			else
 			{
@@ -1763,12 +1793,14 @@ bool AudioRendererBase::renderAudio()
 			}
 		}
 
+		completed = numTodo == 0 && !threadShouldExit();
 		MidiBuffer emptyBuffer;
 
-		for (int i = 0; i < 50; i++)
-		{
-			dynamic_cast<AudioProcessor*>(getMainController())->processBlock(nirvana, emptyBuffer);
-		}
+		for (int i = 0; completed && !threadShouldExit() && i < 50; i++)
+			processor->processBlock(nirvana, emptyBuffer);
+
+		if (replayStarted)
+			endOfflineReplay();
 	}
 
 	for (int i = 0; i < numChannelsToRender; i++)
@@ -1781,9 +1813,9 @@ bool AudioRendererBase::renderAudio()
 		getMainController()->sendArtificialTransportMessage(false);
 
 	getMainController()->getKillStateHandler().setCurrentExportThread(nullptr);
-	dynamic_cast<AudioProcessor*>(getMainController())->setNonRealtime(false);
+	processor->setNonRealtime(wasNonRealtime);
 	getMainController()->getSampleManager().handleNonRealtimeState();
-	return true;
+	return completed && !threadShouldExit();
 }
 
 AudioSampleBuffer AudioRendererBase::getChunk(int startSample, int numSamples)

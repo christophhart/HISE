@@ -425,6 +425,18 @@ snex_compiler launch --input:Player.js --config:compare -DQUALITY=1 -MSAMPLE="sa
   depend on generated signal contents or config-only values to construct `CommandLineConfig`. Actual runs
   evaluate the file again with all definitions and working host methods. `--list-configs` prints JSON only.
 
+### Export a replay reference
+
+```sh
+snex_compiler process --input:Probe.snex --block-size:256 --output:reference.wav --export-metadata
+```
+
+With a fixed block size, `--export-metadata` writes a float32 WAV instead of the usual 24-bit PCM and a JSON
+sidecar with the actual WAV stem. The output report includes `metadataFile`. The sidecar contains `SampleRate`,
+`BlockSize`, `NumChannels`, `NumSamples`, `EventRaster`, `ParameterEvents` and `HiseEvents`. It describes the
+host context and scheduled events, not the input audio or JS. Supply identical input separately. Random block
+sizes cannot be replayed from a single block size. Use the running HISE context for integration references.
+
 ### Compile once, process several scenarios
 
 A `process` or audio `compare` configuration can generate its `scenarios` array during discovery. Put this in the

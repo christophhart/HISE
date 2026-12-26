@@ -113,7 +113,8 @@ struct AudioCallbackSimulator : public ProcessorBase,
 	bool resolveParameters(const scriptnode::ParameterDataList& parameters);
 
 	var createResult(double oversampleFactor, bool includeAudio) const;
-	void writeOutputSignal(const File& outputFile, bool jsonOutput, double overSampleFactor);
+	var createReplayMetadata() const;
+	Result writeOutputSignal(const File& outputFile, bool jsonOutput, double overSampleFactor, bool exportMetadata);
 
 	void setEnableProfiling(bool shouldBeEnabled, const File& trace);
 	void setEvents(const Array<Event>& eventList);

@@ -31,12 +31,12 @@ The Javascript reference uses absolute sample positions, not the simulator's cal
 | Host sample | Action |
 |---:|---|
 | 0 | Start at source centre zero at half speed (input hop 32) |
-| 173 | Seek to 413 with pending overlap |
-| 339 | Retrigger from zero with MIDI note-on |
-| 501 | Enable looping and seek to 967 at double speed, crossing the forward seam |
-| 865 | Seek to 91 and reverse across the start of the loop |
-| 1221 | Freeze at 277 |
-| 1581 | Resume one-shot playback at 759, then check 64 samples of silence |
+| 176 | Seek to 413 with pending overlap |
+| 336 | Retrigger from zero with MIDI note-on |
+| 504 | Enable looping and seek to 967 at double speed, crossing the forward seam |
+| 864 | Seek to 91 and reverse across the start of the loop |
+| 1224 | Freeze at 277 |
+| 1584 | Resume one-shot playback at 759, then check the silent tail |
 
 The position selects the window centre. Reverse and freeze move or hold that centre, not individual samples.
 At O0 the probe checks the audible cursor, frame indices, child reset, signed deltas, unwrapped origins,
@@ -68,6 +68,41 @@ event dispatch and simulator overhead, followed by its `chunk` rows measuring on
 are absolute sample offsets. Do not sum host and chunk times. Timeline produces three hosts and five chunks.
 Frame mode (`--block-size:1`) measures batches of up to 512 frames. Use Debug to check trace structure only.
 
+## Polyphonic offline replay
+
+Use an empty HISE chain with unity master gain and no existing DefaultEnvelope. Run from the repository root.
+Check `hise-cli hise specs --agent` first: this example requires stereo, 48000 Hz, block size 512 and raster 8.
+The reference sums linear per-note envelopes. At 0.01 ms the attack and release each span one raster.
+
+```sh
+(
+set -e
+out=$(mktemp -d)
+echo "$out"
+snex_compiler process --input:tools/snex_compiler/examples/simulator/VoiceReplay.snex --backend:jit \
+  --block-size:512 --output:"$out/ref.wav" --export-metadata
+hise-cli builder add --type ScriptSynth --id M5Voices --agent
+trap 'hise-cli builder remove --module M5Voices --agent' EXIT
+hise-cli builder set --module M5Voices --network M5VoiceProbe --agent
+hise-cli dsp add --module M5Voices --type math.add --id dc --agent
+hise-cli dsp create_parameter --module M5Voices --container M5VoiceProbe --id Level --range 0,1 --default 0 --agent
+hise-cli dsp connect --module M5Voices --source M5VoiceProbe --source-param Level --target dc --param Value --agent
+hise-cli builder set --module M5Voices --param Level --value 0.125 --agent
+hise-cli builder set --module DefaultEnvelope --param Attack --value 0.01 --agent
+hise-cli builder set --module DefaultEnvelope --param Release --value 0.01 --agent
+hise-cli builder set --module M5Voices --param Gain --value 1 --agent
+for pass in 1 2; do
+  hise-cli hise render --input "$out/ref.json" --output "$out/pass$pass.wav" --processor-id M5Voices --agent
+  cmp "$out/ref.wav" "$out/pass$pass.wav"
+done
+hise-cli builder get --module M5Voices --param Level --agent
+)
+```
+
+Both comparisons should be byte-identical and Level should return to 0.125. The second voice starts at frame 512
+with two simultaneous Level writes. Both voices reach 0.5 each at 520, then change together at 536 and 1024.
+Only the second voice remains at 1544. The last Level change at 2056 falls in the partial final block.
+
 ## Simulator timeline
 
 ```sh
@@ -76,6 +111,6 @@ snex_compiler process --input:tools/snex_compiler/examples/simulator/Timeline.sn
 snex_compiler process --input:tools/snex_compiler/examples/simulator/Timeline.snex --backend:jit --optimizations:O3 --block-size:64
 ```
 
-Debug and JIT O0 should run SNEX assertions named by `enum unit_tests` and capture `Console.dumpBuffer` snapshots. JIT O3 should strip both, while Javascript assertions and lifecycle listeners still check the output. The fixture checks a 48 kHz mono render, sparse audio files at independent rates, a Javascript callback, one MIDI note and fractional automation at precise sample positions. The output has 131 samples: 0.25 for samples 0-22, 0.5 for 23-63, 0.75 for 64-129 and 1.0 for sample 130. Add `--output:default` to inspect the WAV.
+Debug and JIT O0 should run SNEX assertions named by `enum unit_tests` and capture `Console.dumpBuffer` snapshots. JIT O3 should strip both, while Javascript assertions and lifecycle listeners still check the output. The fixture checks a 48 kHz mono render, sparse audio files at independent rates, a Javascript callback, one MIDI note and fractional automation at precise sample positions. The output has 131 samples: 0.25 for samples 0-23, 0.5 for 24-63, 0.75 for 64-127 and 1.0 for 128-130. Add `--output:default` to inspect the WAV.
 
-`fruity-loops` draws a new raster-aligned size between 16 and 400 for each host block. Its default seed is 1. `HiseEvents` and `ParameterEvents` are independent optional arrays. Their timestamps are absolute sample offsets. The simulator merges both lists and splits host blocks at event boundaries. At equal timestamps, parameter changes run before MIDI events, preserving declaration order within each list. Parameter entries use `ID`, `Timestamp` and `Value` without a `Type` field, for example `{ ID: "Gain", Timestamp: 64, Value: 0.75 }`. Use the runtime ID from `#parameters`, not an index. `Listeners.onParameterChange(parameterId, value)` receives the same string. File paths in `TestSignal` and `ExternalData` are relative to the metadata file unless absolute.
+`fruity-loops` draws a new raster-aligned size between 16 and 400 for each host block. Its default seed is 1. `HiseEvents` and `ParameterEvents` are independent optional arrays. Their timestamps are absolute sample offsets. In-range events align to the nearest `HISE_EVENT_RASTER` tick before sorting (ties down, never past the last frame). The simulator merges both lists and splits host blocks at effective event boundaries. At equal timestamps, parameter changes run before MIDI events, preserving declaration order within each list. Parameter entries use `ID`, `Timestamp` and `Value` without a `Type` field, for example `{ ID: "Gain", Timestamp: 64, Value: 0.75 }`. Use the runtime ID from `#parameters`, not an index. `Listeners.onParameterChange(parameterId, value)` receives the same string. File paths in `TestSignal` and `ExternalData` are relative to the metadata file unless absolute.

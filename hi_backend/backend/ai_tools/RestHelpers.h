@@ -91,6 +91,8 @@ struct RestHelpers
         UITree,                 ///< GET  /api/ui/tree - Get UI component tree hierarchy
         UIApply,                ///< POST /api/ui/apply - Apply operations to UI component tree
         TestingSequence,        ///< POST /api/testing/sequence - Run timed test sequence (MIDI, attributes, REPL, signals)
+        TestingProcessingSpecs, ///< GET  /api/testing/processing_specs
+        TestingRender,          ///< POST /api/testing/render
         DspList,                ///< GET  /api/dsp/list - List available DspNetwork names
         DspInit,                ///< POST /api/dsp/init - Create/load a DspNetwork
 		DspTree,                ///< GET  /api/dsp/tree - Get scriptnode network hierarchy
@@ -1114,6 +1116,9 @@ struct RestHelpers
     /** Handler for POST /api/testing/sequence - Run timed test sequence */
     static RestServer::Response handleTestingSequence(BackendProcessor* bp,
                                                        RestServer::AsyncRequest::Ptr req);
+
+	static RestServer::Response handleProcessingSpecs(BackendProcessor* bp, RestServer::AsyncRequest::Ptr req);
+	static RestServer::Response handleOfflineRender(BackendProcessor* bp, RestServer::AsyncRequest::Ptr req);
 
     /** Handler for GET /api/dsp/list - List available DspNetwork names */
     static RestServer::Response handleDspList(MainController* mc,

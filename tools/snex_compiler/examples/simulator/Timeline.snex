@@ -70,9 +70,9 @@ void process(ProcessData<1>& data)
 	for (auto& sample : channel)
 	{
 		double expected = 0.25;
-		if (position >= 23) expected = 0.5;
+		if (position >= 24) expected = 0.5;
 		if (position >= 64) expected = 0.75;
-		if (position == 130) expected = 1.0;
+		if (position >= 128) expected = 1.0;
 		Console.expect(gain == expected, unit_tests::SampleGain);
 		sample = (float)gain;
 		position++;
