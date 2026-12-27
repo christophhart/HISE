@@ -106,3 +106,16 @@ Keep `registerTestTypes` until `routing::global_cable` is available in SNEX. As 
 - An equivalent handwritten network can implement the same callback directly.
 
 - Sync progress: M4 is now active with no external blockers. Implementation and verification remain pending.
+
+
+## M5 - Add synthetic global cable providers to standalone simulation
+
+- accepted: Maintainer signed off on standalone global cable simulation and verification.
+
+- Extend `AudioCallbackSimulator` in `hi_snex/snex_cli/snex_CommandLineRunner.cpp` with a lightweight `source_base` cable provider.
+- Provide a cable ID hash, connected target list, current value, value broadcasting and send-back handling.
+- Exercise the native global cable through the standalone runtime target protocol.
+
+### Acceptance
+
+- Standalone simulation demonstrates bidirectional communication, recursion protection, fan-out and disconnection without running HISE.

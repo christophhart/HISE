@@ -1238,9 +1238,24 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 			return 1;
 		}
 		
+		// Install cleanup before registration: even a partial setup must release borrowed sources.
+		struct DisconnectCables
+		{
+			AudioCallbackSimulator& simulator;
+			scriptnode::SnexCallableObjectNode* target;
+			void disconnect()
+			{
+				if (target != nullptr)
+					simulator.connectCables(*target, false);
+				target = nullptr;
+			}
+			~DisconnectCables() { disconnect(); }
+		} cables { *cb, &node.getWrappedObject() };
+
 		try
 		{
 			SimpleProfiler sp("loading external data & prepare");
+			cb->connectCables(node.getWrappedObject(), true);
 
 			ExternalData::forEachType([&](ExternalData::DataType dt)
 			{
@@ -1269,9 +1284,12 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 			node.prepare(ps);
 			jsEngine->notifyPrepared(ps, osFactor);
 		}
-		catch (const scriptnode::Error&)
+		catch (const scriptnode::Error& e)
 		{
-			logError("scriptnode error");
+			if (e.error == scriptnode::Error::NoGlobalCable)
+				logError("Missing global cable with hash " + String(e.expected));
+			else
+				logError("scriptnode error");
 			return 1;
 		}
 		
@@ -1279,8 +1297,8 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 		{
 			if (e.isParameterEvent())
 			{
-				parameters[e.parameter.parameterIndex].callback.call(e.parameter.value);
-				jsEngine->callListener("onParameterChange", { e.parameter.id, e.parameter.value });
+				parameters[e.change.targetIndex].callback.call(e.change.value);
+				jsEngine->callListener("onParameterChange", { e.change.id, e.change.value });
 			}
 			else
 				node.handleHiseEvent(e.hiseEvent);
@@ -1362,6 +1380,7 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 			}
 		}
 
+		cables.disconnect();
 		node.getWrappedObject().setObject(nullptr);
  		bool debugCallsEnabled = !getOptimizations().contains(OptimizationIds::NoDebugCalls);
 		if (auto* session = dynamic_cast<SnexSession*>(compiler->selectedBackend.get()))
@@ -1604,7 +1623,9 @@ int CommandLineRunner::create()
 			const auto scheme = StockJavascriptRuntimeCallable::registerMetadataScheme(channelMask == CM::MonoMask, id);
 			for (const auto& mt : scheme)
 			{
-				if (mt.getRootId() == Identifier("ParameterEvents") && parameters.empty())
+				if (mt.getRootId() == Identifier("GlobalCableEvents"))
+					jsContent << "var GlobalCableEvents = [];\n";
+				else if (mt.getRootId() == Identifier("ParameterEvents") && parameters.empty())
 					jsContent << "var ParameterEvents = [];\n";
 				else
 					jsContent << mt.toHelpString(verbose) << "\n";

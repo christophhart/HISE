@@ -103,6 +103,19 @@ Both comparisons should be byte-identical and Level should return to 0.125. The 
 with two simultaneous Level writes. Both voices reach 0.5 each at 520, then change together at 536 and 1024.
 Only the second voice remains at 1544. The last Level change at 2056 falls in the partial final block.
 
+## Global cable simulation
+
+```sh
+snex_compiler process --input:tools/snex_compiler/examples/simulator/CableTimeline.snex --wrap-node --backend:debug --block-size:64
+snex_compiler process --input:tools/snex_compiler/examples/simulator/CableTimeline.snex --wrap-node --backend:jit --block-size:fruity-loops --seed:42
+snex_compiler process --input:tools/snex_compiler/examples/simulator/CableTimeline.snex --wrap-node --backend:snob --block-size:64
+```
+
+`RuntimeTargets.GlobalCables` maps cable IDs to initial values delivered before prepare. Root `GlobalCableEvents`
+entries use `ID`, `Timestamp` and `Value`. Event-only cables start at zero. At each raster tick, parameter changes
+run first, then cable broadcasts, then MIDI. The fixture checks immediate send-back without self-feedback at 24,
+fan-out and MIDI ordering at 64, and independent cable B at 96. Omitting B's event should fail prepare with hash 66.
+
 ## Simulator timeline
 
 ```sh

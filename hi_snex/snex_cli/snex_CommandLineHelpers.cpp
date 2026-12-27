@@ -128,26 +128,28 @@ ValidatedJSON AudioCallbackSimulator::Event::createHiseEventsScheme()
 	return av;
 }
 
-ValidatedJSON AudioCallbackSimulator::Event::createParameterEventsScheme(const String& exampleId)
+ValidatedJSON AudioCallbackSimulator::Event::createValueEventsScheme(const String& exampleId, Kind kind)
 {
 	using K = ValidatedJSON::MetadataItem::Key;
+	const bool cable = kind == Kind::GlobalCable;
 	ValidatedJSON av({
-		{ K::id, "ParameterEvents" },
+		{ K::id, cable ? "GlobalCableEvents" : "ParameterEvents" },
 		{ K::optional, true },
 		{ K::type, "Array[JSON]" },
-		{ K::description, "Parameter changes, in declaration order before MIDI events at the same sample" }
+		{ K::description, cable ? "Cable changes after parameters and before MIDI at the same tick"
+		                        : "Parameter changes before cables and MIDI at the same tick" }
 	});
 
 	auto pe = av.addProperty({
-		{ K::id, "ParameterEvent" },
+		{ K::id, cable ? "GlobalCableEvent" : "ParameterEvent" },
 		{ K::type, "JSON" },
-		{ K::description, "A parameter change at an absolute sample position" }
+		{ K::description, "A value change at an absolute sample position" }
 	});
 
 	pe.addProperty({
 		{ K::id, "ID" },
 		{ K::type, "String" },
-		{ K::description, "Parameter ID from the source #parameters block." },
+		{ K::description, cable ? "Cable ID; undeclared cables start at zero." : "Parameter ID from #parameters." },
 		{ K::defaultValue, exampleId },
 		{ K::optional, false }
 		});
@@ -182,6 +184,7 @@ static bool isMetadataInteger(const var& value, int minimum, int maximum)
 Result AudioCallbackSimulator::Event::appendEvents(const ValidatedJSON& list, Array<Event>& eventList)
 {
 	const bool parameters = list.getRootId() == Identifier("ParameterEvents");
+	const bool cable = list.getRootId() == Identifier("GlobalCableEvents");
 	for (int i = 0; i < list.size(); ++i)
 	{
 		const auto prefix = list.getRootId().toString() + "[" + String(i) + "]: ";
@@ -197,11 +200,12 @@ Result AudioCallbackSimulator::Event::appendEvents(const ValidatedJSON& list, Ar
 		if (!(value.isInt() || value.isInt64() || value.isDouble()) || !std::isfinite((double)value))
 			return Result::fail(prefix + "Expected a numeric Value");
 
-		if (parameters)
+		if (parameters || cable)
 		{
 			if (!obj["ID"].isString() || obj["ID"].toString().trim().isEmpty())
-				return Result::fail(prefix + "Expected a non-empty parameter ID");
-			eventList.add(Event(ParameterEvent{ obj["ID"].toString(), i, -1, (int)timestamp, (double)value }));
+				return Result::fail(prefix + (cable ? "Expected a non-empty cable ID" : "Expected a non-empty parameter ID"));
+			eventList.add(Event(cable ? Kind::GlobalCable : Kind::Parameter,
+				ValueEvent{ obj["ID"].toString(), i, -1, (int)timestamp, (double)value }));
 		}
 		else
 		{
@@ -329,10 +333,13 @@ void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function
 			if (count > 0)
 				processChunk(count);
 
-			if (event.isParameterEvent())
+			if (event.kind != Event::Kind::Midi)
 			{
 				PolyHandler::ScopedAllVoiceSetter svs(*polyHandler);
-				eventFunction(event);
+				if (event.kind == Event::Kind::GlobalCable)
+					cables[event.change.targetIndex]->broadcast(event.change.value);
+				else
+					eventFunction(event);
 			}
 			else
 			{
@@ -368,7 +375,7 @@ var AudioCallbackSimulator::createReplayMetadata() const
 	data->setProperty("NumSamples", testSignal.getNumSamples());
 	data->setProperty("EventRaster", HISE_EVENT_RASTER);
 
-	Array<var> parameters, midi;
+	Array<var> parameters, midi, cableEvents;
 	for (const auto& event : events)
 	{
 		if (event.getTimestamp() >= testSignal.getNumSamples())
@@ -376,11 +383,11 @@ var AudioCallbackSimulator::createReplayMetadata() const
 
 		DynamicObject::Ptr item = new DynamicObject();
 		item->setProperty("Timestamp", event.getTimestamp());
-		if (event.isParameterEvent())
+		if (event.kind != Event::Kind::Midi)
 		{
-			item->setProperty("ID", event.parameter.id);
-			item->setProperty("Value", event.parameter.value);
-			parameters.add(var(item.get()));
+			item->setProperty("ID", event.change.id);
+			item->setProperty("Value", event.change.value);
+			(event.isParameterEvent() ? parameters : cableEvents).add(var(item.get()));
 		}
 		else
 		{
@@ -392,6 +399,15 @@ var AudioCallbackSimulator::createReplayMetadata() const
 			item->setProperty("TransposeAmount", e.getTransposeAmount());
 			midi.add(var(item.get()));
 		}
+	}
+	if (!cables.isEmpty())
+	{
+		DynamicObject::Ptr initial = new DynamicObject(), providers = new DynamicObject();
+		for (auto cable : cables)
+			initial->setProperty(Identifier(cable->id), cable->initial);
+		providers->setProperty("GlobalCables", var(initial.get()));
+		data->setProperty("RuntimeTargets", var(providers.get()));
+		data->setProperty("GlobalCableEvents", var(cableEvents));
 	}
 	data->setProperty("ParameterEvents", var(parameters));
 	data->setProperty("HiseEvents", var(midi));
@@ -526,12 +542,12 @@ bool AudioCallbackSimulator::resolveParameters(const scriptnode::ParameterDataLi
 		if (!event.isParameterEvent())
 			continue;
 
-		auto& p = event.parameter;
-		p.parameterIndex = ids.indexOf(p.id);
-		if (p.parameterIndex < 0 || ids.indexOf(p.id, false, p.parameterIndex + 1) >= 0)
+		auto& p = event.change;
+		p.targetIndex = ids.indexOf(p.id);
+		if (p.targetIndex < 0 || ids.indexOf(p.id, false, p.targetIndex + 1) >= 0)
 		{
 			logError("ParameterEvents[" + String(p.eventIndex) + "]: " +
-			         (p.parameterIndex < 0 ? "Unknown" : "Ambiguous") + " parameter ID " + p.id.quoted() +
+			         (p.targetIndex < 0 ? "Unknown" : "Ambiguous") + " parameter ID " + p.id.quoted() +
 			         ". Available parameters: " + ids.joinIntoString(", "));
 			return false;
 		}
@@ -559,9 +575,82 @@ void AudioCallbackSimulator::bumpChannelPointers(int processedBlockSize)
 		channelPtrs[i] += processedBlockSize;
 }
 
-void AudioCallbackSimulator::setEvents(const Array<Event>& eventList)
+runtime_target::connection AudioCallbackSimulator::Cable::createConnection() const
+{
+	using namespace runtime_target;
+	auto c = source_base::createConnection();
+	c.connectFunction = [](source_base* source, target_base* target)
+	{
+		auto& cable = *static_cast<Cable*>(source);
+		auto receiver = dynamic_cast<typed_target<double>*>(target);
+		if (receiver == nullptr || !cable.targets.addIfNotAlreadyThere(receiver))
+			return false;
+		receiver->onValue(cable.current);
+		return true;
+	};
+	c.disconnectFunction = [](source_base* source, target_base* target)
+	{
+		auto& list = static_cast<Cable*>(source)->targets;
+		auto index = list.indexOf(dynamic_cast<typed_target<double>*>(target));
+		if (index < 0) return false;
+		list.remove(index);
+		return true;
+	};
+	c.sendBackFunction = reinterpret_cast<void*>(+[](source_base* source, double value)
+	{
+		static_cast<Cable*>(source)->broadcast(value);
+	});
+	return c;
+}
+
+void AudioCallbackSimulator::Cable::broadcast(double value)
+{
+	current = value;
+	for (auto target : targets)
+		target->onValue(value); // Native senders suppress their own feedback.
+}
+
+void AudioCallbackSimulator::connectCables(scriptnode::SnexCallableObjectNode& node, bool add)
+{
+	for (auto cable : cables)
+	{
+		node.connectToRuntimeTarget(add, cable->createConnection());
+		jassert(add || cable->targets.isEmpty());
+	}
+}
+
+Result AudioCallbackSimulator::setEvents(const Array<Event>& eventList, const var& runtimeTargets)
 {
 	events = eventList;
+	auto ensureCable = [&](const String& id, double initial)
+	{
+		for (int i = 0; i < cables.size(); ++i)
+			if (cables[i]->getRuntimeHash() == id.hashCode())
+				return cables[i]->id == id ? i : -1;
+		cables.add(new Cable(id, initial));
+		return cables.size() - 1;
+	};
+	if (auto declarations = runtimeTargets["GlobalCables"].getDynamicObject())
+	{
+		for (const auto& entry : declarations->getProperties())
+		{
+			auto id = entry.name.toString();
+			if (id.trim().isEmpty() || !std::isfinite((double)entry.value))
+				return Result::fail("Invalid RuntimeTargets.GlobalCables entry: " + id);
+			if (ensureCable(id, (double)entry.value) < 0)
+				return Result::fail("Global cable hash collision: " + id);
+		}
+	}
+	for (auto& event : events)
+	{
+		if (event.kind != Event::Kind::GlobalCable)
+			continue;
+		auto& p = event.change;
+		p.targetIndex = ensureCable(p.id, 0.0);
+		if (p.targetIndex < 0)
+			return Result::fail("Global cable hash collision: " + p.id);
+	}
+	return Result::ok();
 }
 
 void AudioCallbackSimulator::setEventFunction(const std::function<void(Event)>& f)
@@ -835,8 +924,10 @@ AudioCallbackSimulator::Ptr StockJavascriptRuntimeCallable::createAudioCallbackS
 	if (testSignal.getNumSamples() > 0)
 	{
 		currentSimulator = new AudioCallbackSimulator(logger, fileUri, testSignal, sampleRate);
-		currentSimulator->setEvents(eventList);
-		auto result = currentSimulator->addExternalData(engine.getRootObjectProperties(), resourceRoot);
+		const auto& properties = engine.getRootObjectProperties();
+		auto result = currentSimulator->setEvents(eventList, properties["RuntimeTargets"]);
+		if (result.wasOk())
+			result = currentSimulator->addExternalData(properties, resourceRoot);
 		if (result.wasOk())
 			return currentSimulator;
 		logError(result.getErrorMessage());
@@ -1000,7 +1091,14 @@ Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerMetadataScheme(bool
 	});
 
 	metadataScheme.add(AudioCallbackSimulator::Event::createHiseEventsScheme());
-	metadataScheme.add(AudioCallbackSimulator::Event::createParameterEventsScheme(exampleId));
+	using Event = AudioCallbackSimulator::Event;
+	metadataScheme.add(Event::createValueEventsScheme(exampleId, Event::Kind::Parameter));
+	metadataScheme.add(Event::createValueEventsScheme("Volume", Event::Kind::GlobalCable));
+	ValidatedJSON targets({ { K::id, "RuntimeTargets" }, { K::type, "JSON" }, { K::optional, true },
+		{ K::description, "Runtime providers connected before prepare" } });
+	targets.addProperty({ { K::id, "GlobalCables" }, { K::type, "JSON" }, { K::optional, true },
+		{ K::description, "Cable IDs mapped to numeric initial values, e.g. { Volume: 0.5 }" } });
+	metadataScheme.add(targets);
 	metadataScheme.add(runtimeCallable);
 	metadataScheme.add(testSignal);
 	metadataScheme.add(AudioCallbackSimulator::createExternalDataScheme());
@@ -1379,6 +1477,14 @@ void StockJavascriptRuntimeCallable::parseTestData()
 				}
 			}
 		}
+		if (id == Identifier("RuntimeTargets"))
+		{
+			// The dictionary keys are authored cable IDs, not fixed schema fields.
+			using K = ValidatedJSON::MetadataItem::Key;
+			if (auto dict = rv[id]["GlobalCables"].getDynamicObject())
+				for (const auto& entry : dict->getProperties())
+					mv["GlobalCables"].addProperty({ { K::id, entry.name.toString() }, { K::type, "int|double" } });
+		}
 		auto ok = mv.evaluate(rv);
 		if (ok.failed())
 		{
@@ -1391,7 +1497,7 @@ void StockJavascriptRuntimeCallable::parseTestData()
 			parseTestSignal(mv);
 		else if (id == Identifier("RuntimeCallables"))
 			parseRuntimeCallables(rv[id]);
-		else if (id == Identifier("HiseEvents") || id == Identifier("ParameterEvents"))
+		else if (id == Identifier("HiseEvents") || id == Identifier("ParameterEvents") || id == Identifier("GlobalCableEvents"))
 		{
 			if (auto result = AudioCallbackSimulator::Event::appendEvents(mv, eventList); result.failed())
 				logError(result.getErrorMessage());
@@ -1408,11 +1514,11 @@ void StockJavascriptRuntimeCallable::parseTestData()
 		auto& timing = event.hiseEvent;
 		timing.setTimeStamp(event.getTimestamp());
 		timing.alignToRaster<HISE_EVENT_RASTER>(length);
-		if (event.isParameterEvent())
-			event.parameter.timestamp = timing.getTimeStamp();
+		if (event.kind != AudioCallbackSimulator::Event::Kind::Midi)
+			event.change.timestamp = timing.getTimeStamp();
 	}
 
-	// Apply automation before MIDI at the same sample, independent of Javascript declaration order.
+	// Parameters, cable broadcasts, then MIDI, independent of Javascript root declaration order.
 	using Event = AudioCallbackSimulator::Event;
 	if (eventList.size() > 1)
 	{
@@ -1420,7 +1526,7 @@ void StockJavascriptRuntimeCallable::parseTestData()
 		{
 			if (a.getTimestamp() != b.getTimestamp())
 				return a.getTimestamp() < b.getTimestamp();
-			return a.isParameterEvent() && !b.isParameterEvent();
+			return a.kind < b.kind;
 		});
 	}
 }

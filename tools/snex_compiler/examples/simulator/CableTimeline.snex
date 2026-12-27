@@ -1,0 +1,77 @@
+#include <math>
+#include <parameter>
+#include <routing>
+
+#parameters
+export
+{
+	Send[0 .. 1, DefaultValue:0];
+};
+#endparameters
+
+// A and B have JUCE string hashes 65 and 66. Only A has an explicit initial value.
+template <int NV> struct CableTimeline
+{
+	SNEX_NODE(CableTimeline);
+	math::mul<1> left;
+	math::mul<1> right;
+	math::mul<1> other;
+	routing::global_cable<SN_RUNTIME_TARGET(65), parameter::plain<math::mul<1>, 0>> sender;
+	routing::global_cable<SN_RUNTIME_TARGET(65), parameter::plain<math::mul<1>, 0>> receiver;
+	routing::global_cable<SN_RUNTIME_TARGET(66), parameter::plain<math::mul<1>, 0>> implicitCable;
+	bool ready = false;
+	float atNote = 0.0f;
+
+	CableTimeline()
+	{
+		sender.getParameter().connect<0>(left);
+		receiver.getParameter().connect<0>(right);
+		implicitCable.getParameter().connect<0>(other);
+	}
+
+	void connectToRuntimeTarget(bool add, const runtime_target::connection& c)
+	{
+		sender.connectToRuntimeTarget(add, c);
+		receiver.connectToRuntimeTarget(add, c);
+		implicitCable.connectToRuntimeTarget(add, c);
+	}
+
+	void prepare(PrepareSpecs ps)
+	{
+		sender.prepare(ps);
+		receiver.prepare(ps);
+		implicitCable.prepare(ps);
+		ready = true;
+	}
+
+	void reset() {}
+	template <int P> void setParameter(double value)
+	{
+		if (ready) sender.setParameter<0>(value);
+	}
+
+	void handleHiseEvent(HiseEvent& e)
+	{
+		span<float, 1> x = { 1.0f };
+		right.processFrame(x);
+		atNote = x[0];
+	}
+
+	float readValue()
+	{
+		span<float, 1> a = { 1.0f };
+		span<float, 1> b = { 1.0f };
+		span<float, 1> c = { 1.0f };
+		left.processFrame(a);
+		right.processFrame(b);
+		other.processFrame(c);
+		return a[0] + b[0] + c[0] + atNote;
+	}
+
+	void process(ProcessData<1>& data)
+	{
+		auto channel = data[0];
+		for (auto& sample : channel) sample = readValue();
+	}
+	void processFrame(span<float, 1>& frame) { frame[0] = readValue(); }
+};

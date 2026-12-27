@@ -115,30 +115,31 @@ void connectToRuntimeTarget(
 }
 ```
 
-### Standalone simulation design
-Extend `AudioCallbackSimulator` with lightweight synthetic providers instead of reproducing HISE resource managers or adding dependencies on `hi_core` or `hi_scripting`. Reuse existing test signals rather than implementing LFOs, envelopes or modulation chains. Illustrative configuration only:
+## Approved standalone simulation contract (M5 and M6)
+
+Extend `AudioCallbackSimulator` with lightweight synthetic providers, not HISE resource managers or dependencies on `hi_core` or `hi_scripting`. Provider declarations live under one optional `RuntimeTargets` object. All members are optional. Events remain separate root arrays.
 
 ```javascript
-var RuntimeTargets =
-{
-    GlobalModulators:
-    [
-        {
-            index: 0,
-            signal: Signal.sine(48000, 0.9, 0.8, 0, 48000)
-        }
-    ],
-
-    ExtraModulators:
-    [
-        {
-            index: 0,
-            signal: Signal.fromArray(myCustomEnvelope)
-        }
-    ]
+var RuntimeTargets = {
+    GlobalCables: { Volume: 0.5 },
+    GlobalModulators: [{ index: 0, signal: Signal.mod(Signal.sine(48000, 2, 0.5, 0, 48000)) }],
+    ExtraModulators: [{ index: 0, signal: Signal.mod(myExtraMod) }],
+    PitchModulation: Signal.mod(myPitchMod)
 };
+var GlobalCableEvents = [{ ID: "Volume", Timestamp: 4096, Value: 0.8 }];
 ```
 
+### M5 - Global cables
+
+- Create one provider per string ID in `RuntimeTargets.GlobalCables` or root `GlobalCableEvents`. Use the compiled cable ID hash. Dictionary values initialize providers, including send-only cables. Event-only IDs start at zero.
+- Register before prepare and deliver the current value synchronously. A timestamp-zero event is not an initial value. Broadcast scheduled values and native send-back synchronously to subscribers; preserve native feedback suppression. Disconnect before destruction, including failures.
+- Reuse the existing absolute sample scheduler, raster alignment and splitting. At a shared tick apply ParameterEvents, GlobalCableEvents, then HiseEvents, stable within each group. Send-back is never queued.
+
+### M6 - Time-variant modulation only
+
+- `GlobalModulators` and `ExtraModulators` are arrays of `{ index, signal }` slots. `PitchModulation` is a single signal. Supply native `modulation::SignalSource` using the existing target types and hashes. Native nodes own interpretation and interpolation.
+- `Signal.mod(input)` selects audio samples 0, N, 2N, ... with N = `HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR`. Direct control-rate buffers are equally valid. No implicit downsampling. Before rendering require exactly `ceil(TestSignal length / N)` samples per modulation buffer, including partial final intervals and short renders.
+- Use `SourceType::TimeVariant` only. No scalar constants, voice-start values, voice management, retriggering or envelope resets. Preserve absolute control-rate phase across variable blocks and event subdivisions. Verify direct and converted buffers, invalid lengths and partial intervals.
 
 ## Refinements - Contract updates
 

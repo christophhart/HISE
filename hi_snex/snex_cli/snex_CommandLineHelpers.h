@@ -61,41 +61,33 @@ struct AudioCallbackSimulator : public ProcessorBase,
 								public ReferenceCountedObject,
 								public ExternalDataHolder
 {
-	struct ParameterEvent
+	struct ValueEvent
 	{
 		String id;
 		int eventIndex = -1;
-		int parameterIndex = -1;
+		int targetIndex = -1;
 		int timestamp = 0;
 		double value = 0;
 	};
 
 	struct Event
 	{
-		Event() :
-		  parameter(ParameterEvent()),
-		  hiseEvent(HiseEvent())
-		{}
-
-		explicit Event(ParameterEvent p) :
-		  parameter(p),
-		  hiseEvent(HiseEvent())
-		{};
-
-		explicit Event(HiseEvent e) :
-		  parameter(ParameterEvent()),
-		  hiseEvent(e)
-		{}
+		// Declaration order is the dispatch order at a shared raster tick.
+		enum class Kind { Parameter, GlobalCable, Midi };
+		Kind kind = Kind::Midi;
+		Event() = default;
+		Event(Kind k, ValueEvent p) : kind(k), change(p) {}
+		explicit Event(HiseEvent e) : hiseEvent(e) {}
 
 		static ValidatedJSON createHiseEventsScheme();
-		static ValidatedJSON createParameterEventsScheme(const String& exampleId);
+		static ValidatedJSON createValueEventsScheme(const String& exampleId, Kind kind);
 		static Result appendEvents(const ValidatedJSON& list, Array<Event>& events);
 
-		ParameterEvent parameter;
+		ValueEvent change;
 		HiseEvent hiseEvent;
 
-		bool isParameterEvent() const { return parameter.id.isNotEmpty(); }
-		int getTimestamp() const { return isParameterEvent() ? this->parameter.timestamp : this->hiseEvent.getTimeStamp(); }
+		bool isParameterEvent() const { return kind == Kind::Parameter; }
+		int getTimestamp() const { return kind == Kind::Midi ? hiseEvent.getTimeStamp() : change.timestamp; }
 	};
 
 	using Ptr = ReferenceCountedObjectPtr<AudioCallbackSimulator>;
@@ -117,7 +109,8 @@ struct AudioCallbackSimulator : public ProcessorBase,
 	Result writeOutputSignal(const File& outputFile, bool jsonOutput, double overSampleFactor, bool exportMetadata);
 
 	void setEnableProfiling(bool shouldBeEnabled, const File& trace);
-	void setEvents(const Array<Event>& eventList);
+	Result setEvents(const Array<Event>& eventList, const var& runtimeTargets);
+	void connectCables(scriptnode::SnexCallableObjectNode& node, bool add);
 
 	void setEventFunction(const std::function<void(Event)>& f);
 	void setPolyHandler(PolyHandler* p);
@@ -134,6 +127,22 @@ struct AudioCallbackSimulator : public ProcessorBase,
 	bool removeDataObject(ExternalData::DataType t, int index) override { return false; };
 
 private:
+
+	struct Cable : runtime_target::source_base
+	{
+		Cable(const String& name, double value) : id(name), initial(value), current(value) {}
+		int getRuntimeHash() const override { return id.hashCode(); }
+		runtime_target::RuntimeTarget getType() const override { return runtime_target::RuntimeTarget::GlobalCable; }
+		runtime_target::connection createConnection() const override;
+		void broadcast(double value);
+
+		const String id;
+		const double initial;
+		double current;
+		Array<runtime_target::typed_target<double>*> targets;
+	};
+
+	OwnedArray<Cable> cables;
 
 	struct CommandLineDataProvider : public MultiChannelAudioBuffer::DataProvider
 	{

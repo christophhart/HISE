@@ -15,22 +15,12 @@
 - Comprehensive modulation coverage, polyphonic lifecycle behaviour and real neural network integration are possible extensions beyond the representative architectural proof.
 - A `Macro` target enum entry exists, but no active consumer has been identified.
 
-## M5 - Add synthetic global cable providers to standalone simulation
-
-- Extend `AudioCallbackSimulator` in `hi_snex/snex_cli/snex_CommandLineRunner.cpp` with a lightweight `source_base` cable provider.
-- Provide a cable ID hash, connected target list, current value, value broadcasting and send-back handling.
-- Exercise the native global cable through the standalone runtime target protocol.
-
-### Acceptance
-
-- Standalone simulation demonstrates bidirectional communication, recursion protection, fan-out and disconnection without running HISE.
-
 ## M6 - Supply signal-based modulation targets in standalone simulation
 
 - Extend `AudioCallbackSimulator` with a minimal synthetic provider that supplies successive control-rate buffers through `modulation::SignalSource`, referenced in `hi_dsp_library/node_api/helpers/modulation.h`.
 - Support global modulation and external modulation chains through shared provider infrastructure with different target hashes and slot configurations.
-- Determine fixture configuration syntax and how to represent per-event values, polyphonic voice state and envelope resets.
-- Evaluate selecting every Nth sample on the absolute signal timeline as the initial downsampling strategy.
+- Implement the approved M6 contract in SPEC.md: time-variant control-rate buffers only, no voice-dependent sources. Use RuntimeTargets.GlobalModulators, ExtraModulators and PitchModulation.
+- Add Signal.mod(input) selecting every Nth sample from zero. Validate all control-rate lengths against ceil(render length / N) before rendering. Preserve absolute phase across subdivisions.
 
 ### Acceptance
 

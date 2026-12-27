@@ -16,7 +16,8 @@ North Star: SNEX code can connect to the same objects in HISE as scriptnode / co
 - [x] M4 - Generate explicit runtime target forwarding for SNEX networks
   Status: accepted
   Interview: pending
-- [ ] M5 - Add synthetic global cable providers to standalone simulation
+- [x] M5 - Add synthetic global cable providers to standalone simulation
+  Status: accepted
   Interview: pending
 - [ ] M6 - Supply signal-based modulation targets in standalone simulation
   Interview: pending
