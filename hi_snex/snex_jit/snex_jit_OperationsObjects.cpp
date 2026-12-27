@@ -91,6 +91,8 @@ void Operations::ClassStatement::addBaseClasses(NamespaceHandler& handler)
 		location.test(resolver.processType(type));
 		auto st = type.getTypedIfComplexType<StructType>();
 		if (st == nullptr) location.throwError("Can't resolve base class " + c.toString());
+		if (st->isReferenceOnly())
+			location.throwError("Cannot inherit from a reference-only type");
 		baseClassTypes.add(st);
 		getStructType()->addBaseClass(st);
 	}

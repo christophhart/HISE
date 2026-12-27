@@ -2,8 +2,8 @@
 
 ### Current roadmap
 
-- Before R: prioritize [B.offline](../snex-graph-dsl/FUTURE.md) as a small, read-only snapshot of a visual network as graph DSL. Use representative UI-built examples to identify awkward syntax and missing constructs for review. This is a scheduling preference, not a new gate for R.
-- R - prototype review and experimental guard retirement - is ready. `snex-network-to-snob` D0, M4, M4.alias and M5 are accepted. The [M5 review](../snex-network-to-snob/reference/m5-review.md) records execution and source-free reload for supported XML fixtures, not library-wide coverage or live-host acceptance.
+- Before R: [snex-runtime-targets](../snex-runtime-targets/FUTURE.md) M8 must demonstrate runtime connections in handwritten and generated networks, including SNOB reload and real HISE teardown. Use the accepted graph DSL snapshot and round-trip tools (B.offline and B.roundtrip) for fixture preparation where useful.
+- Deployment baseline: `snex-network-to-snob` D0, M4, M4.alias and M5 are accepted. The [M5 review](../snex-network-to-snob/reference/m5-review.md) records execution and source-free reload for supported XML fixtures, not library-wide coverage or live-host acceptance.
 - Ready in parallel: `snex-graph-dsl` C4.5 clone authoring after [B6.5 sign-off](../snex-graph-dsl/HISTORY.md) (21/21 scaling fixtures, 42 exact native/interpreted render comparisons). The mixed numeric promotion defect remains separate.
 - After R: `snex-scriptnode-metadata` C4.1 also needs A and C2 acceptance before supplying qualified headless metadata to ValueTreeBuilder. `snex-network-to-snob` M4.1 waits for R and C4.1 before expanding modulation and external table forwarding. Neither expansion was required for M5.
 
@@ -20,7 +20,7 @@
 
 ## R - Prototype review and experimental guard retirement
 
-- The M5 entry requirement is met. Use the accepted standalone execution and reload results as the deployment baseline. Review authoring, debugging and deployment workflows with the maintainer and establish baselines before cleanup. Decide which per-instance paths justify their cost; whole-network JIT does not establish individual debugging capability.
+- The M5 entry requirement is met. Review it alongside `snex-runtime-targets#M8` once accepted, including per-instance ownership, replacement and disconnection. Review authoring, debugging and deployment workflows with the maintainer and establish baselines before cleanup. Decide which per-instance paths justify their cost; whole-network JIT does not establish individual debugging capability.
 - Inspect guarded and unguarded DSL and normalization, metadata, source/XML edits, imports, session ownership, debugger, graph UI, MCL/LSP, code generation, loading, tests, shared code, target settings and obsolete fallbacks. Start at `hi_dsp_library/dsl/dsl_Compiler.cpp`, `hi_scripting/scripting/scriptnode/api/DspNetwork.cpp` and `hi_snex/snex_snob/SnobRuntime.cpp`.
 - Review `dsl::Emitter` and any XML fields used only to reconstruct DSL source. Keep inspection and migration separate from deployment and live write-back. Preserve runtime properties and live source mappings.
 - Check F5 teardown and queued callbacks, realtime safety, debugger isolation, undo, diagnostic recovery, duplicated semantics, ABI and DSP parity.

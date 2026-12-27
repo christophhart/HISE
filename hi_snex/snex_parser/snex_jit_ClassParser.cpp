@@ -371,6 +371,9 @@ BlockParser::StatementPtr ClassParser::parseFunction(const Symbol& s)
 			matchType(templateArguments);
 
 			auto s = parseNewSymbol(NamespaceHandler::Variable);
+			if (s.typeInfo.isReferenceOnly() && (!s.typeInfo.isConst() || !s.typeInfo.isRef()))
+				location.throwError("Reference-only parameters require a const reference");
+
 			fData.args.add(s);
 			auto argumentId = s.id.id;
 
@@ -378,6 +381,9 @@ BlockParser::StatementPtr ClassParser::parseFunction(const Symbol& s)
 
 			if (matchIf(JitTokens::assign_))
 			{
+				if (s.typeInfo.isReferenceOnly())
+					location.throwError("Reference-only parameters cannot have defaults");
+
 				auto defaultExpression = parseExpression();
 
 				if (defaultExpression->isConstExpr())

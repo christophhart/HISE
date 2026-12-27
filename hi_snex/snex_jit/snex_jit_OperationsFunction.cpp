@@ -43,8 +43,16 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 	COMPILER_PASS(BaseCompiler::FunctionTemplateParsing)
 	{
 		hise::UriErrorLogger::SimpleProfiler setup("function scope setup");
+		bool hasBorrowedParameter = false;
 		for (const auto& arg : data.args)
 		{
+			if (arg.typeInfo.isReferenceOnly())
+			{
+				hasBorrowedParameter = true;
+				if (!arg.typeInfo.isConst() || !arg.typeInfo.isRef())
+					location.throwError("Reference-only parameters require a const reference");
+			}
+
 			if (!arg.typeInfo.isRef() && arg.typeInfo.containsOpaqueStorage())
 				location.throwError("Cannot pass " + arg.typeInfo.toString()
 				                    + " by value: contains native storage. Use a reference instead");
@@ -207,6 +215,9 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 		}
 
 		// Check after return type deduction so auto and explicit returns follow the same policy.
+		if (data.returnType.isReferenceOnly())
+			location.throwError("Cannot return a reference-only type");
+
 		if (!data.returnType.isRef() && data.returnType.containsOpaqueStorage())
 			location.throwError("Cannot return " + data.returnType.toString()
 			                    + " by value: contains native storage. Use a reference instead");
@@ -216,6 +227,29 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 			hise::UriErrorLogger::SimpleProfiler resolve("resolve function template parameters");
 			TemplateParameterResolver resolver(collectParametersFromParentClass(this, data.templateParameters));
 			resolver.process(statements);
+		}
+
+		// Check the authored use before optimisations can discard an unused alias or expression.
+		if (hasBorrowedParameter)
+		{
+			statements->forEachRecursive([](Ptr s)
+			{
+				if (auto ref = as<VariableReference>(s))
+				{
+					if (!ref->getTypeInfo().isReferenceOnly())
+						return false;
+
+					if (auto call = dynamic_cast<FunctionCall*>(ref->parent.get()))
+					{
+						for (int i = 0; i < call->getNumArguments(); ++i)
+							if (call->getArgument(i) == ref)
+								return false;
+					}
+
+					ref->location.throwError("Reference-only parameters can only be forwarded directly");
+				}
+				return false;
+			}, IterationType::NoChildInlineFunctionBlocks);
 		}
 	}
 
@@ -608,6 +642,7 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 		{
 			if (!function.canBeInlined())
 			{
+				checkBorrowedArguments(function);
 				recordRealtimeDependency(function);
 				jassert(function.isResolved());
 				return;	
@@ -876,6 +911,9 @@ bool Operations::FunctionCall::tryToResolveType(BaseCompiler* compiler)
 			if (auto cType = compiler->namespaceHandler.getComplexType(function.id))
 			{
 				// might be a constructor with the syntax auto obj = MyObject(...);
+				if (TypeInfo(cType).isReferenceOnly())
+					location.throwError("Cannot construct a reference-only type");
+
 				fc = cType->getFunctionClass();
 
 				function.id = function.id.getChildId(function.id.getIdentifier());
@@ -962,8 +1000,24 @@ void Operations::FunctionCall::recordRealtimeDependency(const FunctionData& call
 	}
 }
 
+void Operations::FunctionCall::checkBorrowedArguments(const FunctionData& f)
+{
+	for (int i = 0; i < getNumArguments(); ++i)
+	{
+		const auto actual = getArgument(i)->getTypeInfo();
+		const auto formal = i < f.args.size() ? f.args.getReference(i).typeInfo : TypeInfo();
+		if (!actual.isReferenceOnly() && !formal.isReferenceOnly())
+			continue;
+
+		if (!formal.isConst() || !formal.isRef() || !actual.isReferenceOnly() || !formal.isReferenceOnly()
+		    || formal.getComplexType() != actual.getComplexType())
+			throwError("Reference-only arguments require a matching const reference parameter");
+	}
+}
+
 void Operations::FunctionCall::inlineAndSetType(BaseCompiler* compiler, const FunctionData& f)
 {
+	checkBorrowedArguments(f);
 	if (f.runtimeSignature.isNotEmpty())
 		compiler->usedRuntimeSignatures.addIfNotAlreadyThere(f.runtimeSignature);
 

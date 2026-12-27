@@ -291,6 +291,14 @@ bool TypeInfo::isComplexType() const
 	return typePtr != nullptr || weakPtr != nullptr;
 }
 
+bool TypeInfo::isReferenceOnly() const
+{
+	if (auto st = getTypedIfComplexType<StructType>())
+		return st->isReferenceOnly();
+
+	return false;
+}
+
 bool TypeInfo::containsOpaqueStorage() const
 {
 	return isComplexType() && StructType::visitOpaqueMembers(*this, [](ComplexType&, size_t) { return true; });

@@ -99,6 +99,7 @@ public:
 		testStaticAssertChecks();
 		testDistinctSpanAlignments();
 		testRemainingStaticAssertChecks();
+		testReferenceOnlyConnection();
 		testCodeTransformers();
 	}
 
@@ -118,6 +119,7 @@ public:
 	void testDistinctSpanAlignments();
 	void testRemainingStaticAssertChecks();
 	void testExternalFunctionCalls();
+	void testReferenceOnlyConnection();
 	void testCodeTransformers();
 	void testValueTreeCodeBuilder();
 	void testMirExternalFunctionObjects();

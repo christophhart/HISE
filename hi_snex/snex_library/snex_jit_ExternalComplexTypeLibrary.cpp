@@ -1076,6 +1076,10 @@ juce::Result InbuiltTypeLibraryBuilder::registerTypes()
 	REGISTER_ORIGINAL_CPP_CLASS(c, SampleDataJIT, MonoSample);
 	REGISTER_ORIGINAL_CPP_CLASS(c, SampleDataJIT, StereoSample);
 
+	auto connection = new StructType(NamespacedIdentifier::fromString("runtime_target::connection"));
+	connection->setReferenceOnly<hise::runtime_target::connection>();
+	c.registerExternalComplexType(connection);
+
 	REGISTER_ORIGINAL_CPP_CLASS(c, ExternalDataJIT, ExternalData);
 	REGISTER_ORIGINAL_CPP_CLASS(c, DataReadLockJIT, DataReadLock);
 

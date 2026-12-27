@@ -942,6 +942,94 @@ void SnexComplexTests::testExternalFunctionCalls()
 
 }
 
+/** Setup: Register only built-ins and a native receiver on both backends.
+ *  Scenario: Forward a connection through a helper and try invalid uses in separate programs.
+ *  Expected: The receiver sees the original object and no borrowed value can escape.
+ */
+void SnexComplexTests::testReferenceOnlyConnection()
+{
+	using Connection = hise::runtime_target::connection;
+	struct Receiver
+	{
+		static void receive(void* object, void* value)
+		{
+			static_cast<Receiver*>(object)->received = value;
+		}
+
+		int tag = 0;
+		void* received = nullptr;
+	};
+
+	for (bool interpreter : { true, false })
+	{
+		if (!shouldRunTest(interpreter ? "reference-only-connection-interpreter" : "reference-only-connection-mir"))
+			continue;
+
+		GlobalScope scope;
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(interpreter);
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+		auto id = NamespacedIdentifier::fromString("runtime_target::connection");
+		auto type = compiler.getNamespaceHandler().getComplexType(id);
+		expect(type != nullptr);
+		if (type == nullptr)
+			continue;
+
+		expect(type->getRequiredByteSize() == sizeof(Connection));
+		expect(type->getRequiredAlignment() == alignof(Connection));
+
+		Receiver receiver;
+		auto st = CREATE_SNEX_STRUCT(Receiver);
+		st->setInternalProperty("UseMirLabels", true);
+		ADD_SNEX_STRUCT_MEMBER(st, receiver, tag);
+		FunctionData receive;
+		receive.id = st->id.getChildId("receive");
+		receive.returnType = TypeInfo(Types::ID::Void);
+		receive.addArgs("value", TypeInfo(type, true, true));
+		st->addJitCompiledMemberFunction(receive);
+		st->injectMemberFunctionPointer(receive, (void*)Receiver::receive);
+		compiler.registerExternalComplexType(st);
+
+		auto object = compiler.compileJitObject(R"(
+			void forward(Receiver& r, const runtime_target::connection& c) { r.receive(c); }
+			void test(Receiver& r, const runtime_target::connection& c) { forward(r, c); }
+		)");
+		expect(compiler.getCompileResult().wasOk() && object, compiler.getCompileResult().getErrorMessage());
+		if (object)
+		{
+			Connection connection;
+			object["test"].callVoid(&receiver, &connection);
+			expect(receiver.received == &connection, "Native connection address changed");
+		}
+
+		for (auto source : {
+			"C stored;", "struct Holder { C member; };", "span<C, 2> data;",
+			"using Borrowed = C; Borrowed stored;", "struct Derived: public C {};",
+			"void test(const C& c = 0) {}", "int test(const C& c) { return (int)c; }",
+			"void test(const C& c) { c; }", "void test(const C& c) { if (c) return; }",
+			"void sink(const C& c) {} void test() { sink(C()); }",
+			"void sink(const C& c) {} void test() { sink(0); }",
+			"void test(const C& c) { const auto& alias = c; }",
+			"void test(C c) {}", "void test(C& c) {}", "void test(const C& c) { C local; }",
+			"void test(const C& c) { auto copy = c; }", "void test(const C& c) { auto& alias = c; }",
+			"void test(const C& c) { const C& alias = c; }", "const C& test(const C& c) { return c; }",
+			"auto test(const C& c) { return c; }", "void test(const C& c) { c.getHash(); }",
+			"void test(const C& c) { auto f = c.connectFunction; }", "void test(const C& c) { c = c; }" })
+		{
+			GlobalScope invalidScope;
+			Compiler invalid(invalidScope);
+			invalid.setUseInterpreter(interpreter);
+			Types::SnexObjectDatabase::registerObjects(invalid, 2, {});
+			auto code = String(source).replace("C", "runtime_target::connection");
+			invalid.compileJitObject(code);
+			auto result = invalid.getCompileResult();
+			expect(result.failed(), code);
+			if (code.contains("connection()"))
+				expect(result.getErrorMessage().contains("reference-only"), result.getErrorMessage());
+		}
+	}
+}
+
 void SnexComplexTests::testCodeTransformers()
 {
 	if (!shouldRunTest("test code transformers"))

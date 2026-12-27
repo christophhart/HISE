@@ -265,6 +265,7 @@ struct Operations::FunctionCall : public Expression
 	/** Record the selected callee before the call can be replaced by an inline expression. */
 	void recordRealtimeDependency(const FunctionData& callee);
 
+	void checkBorrowedArguments(const FunctionData& f);
 	void inlineAndSetType(BaseCompiler* compiler, const FunctionData& f);
 
 

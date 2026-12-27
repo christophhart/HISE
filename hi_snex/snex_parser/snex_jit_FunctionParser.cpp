@@ -204,6 +204,9 @@ snex::jit::BlockParser::StatementPtr CodeParser::parseVariableDefinition()
 		}
 	}
 
+	if (s.typeInfo.isReferenceOnly())
+		varLocation.throwError("Cannot store or alias a reference-only parameter");
+
 	if (compiler->namespaceHandler.getSymbolType(s.id) != NamespaceHandler::Unknown)
 		location.throwError("Duplicate symbol " + s.toString());
 	

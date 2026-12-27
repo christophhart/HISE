@@ -464,6 +464,9 @@ snex::jit::BlockParser::StatementPtr BlockParser::parseComplexTypeDefinition(boo
 
 	auto typePtr = getCurrentComplexType();
 
+	if (currentTypeInfo.isReferenceOnly())
+		location.throwError("Reference-only types are only allowed as const reference parameters");
+
 	if (mustBeDestructor)
 		currentTypeInfo = TypeInfo(Types::ID::Void);
 

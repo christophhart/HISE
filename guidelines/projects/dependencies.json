@@ -414,6 +414,36 @@
       "from": "snex-scriptnode-metadata#C4.1",
       "to": "snex#R",
       "description": "Review the prototype before changing ValueTreeBuilder property resolution. Keep this scoped integration independent of bulk C5 migration and preserve DLL output."
+    },
+    {
+      "type": "requires",
+      "from": "snex#R",
+      "to": "snex-runtime-targets#M8",
+      "description": "Review the handwritten and generated runtime target proof across the interpreter, MIR, reloaded SNOB and live HISE, including replacement and teardown."
+    },
+    {
+      "type": "requires",
+      "from": "snex-runtime-targets#M4",
+      "to": "snex-network-to-snob#M5",
+      "description": "Extend the verified XML-to-SNOB generation and reload path with explicit nested runtime target forwarding."
+    },
+    {
+      "type": "related",
+      "from": "snex-snob-project-integration",
+      "to": "snex-runtime-targets",
+      "description": "snex-snob-project-integration#M8 can reuse snex-runtime-targets#M8 connection and teardown evidence without gating independent host checks."
+    },
+    {
+      "type": "related",
+      "from": "snex-mir-instance-pointers",
+      "to": "snex-runtime-targets",
+      "description": "Keep borrowed connections and subscriptions instance-local when separating or reusing compiled programs."
+    },
+    {
+      "type": "related",
+      "from": "snex-scriptnode-metadata",
+      "to": "snex-runtime-targets",
+      "description": "Coordinate snex-scriptnode-metadata#C4.1 with snex-runtime-targets#M4 on minimal pre-R target classification. M4 must not wait for C4.1, which requires R."
     }
   ]
 }

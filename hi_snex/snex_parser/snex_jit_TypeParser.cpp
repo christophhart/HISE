@@ -99,6 +99,9 @@ juce::Array<snex::jit::TemplateParameter> TypeParser::parseTemplateParameters()
 		{
 
 
+			if (tp.currentTypeInfo.isReferenceOnly())
+				location.throwError("Reference-only types cannot be template arguments");
+
 			TemplateParameter p(tp.currentTypeInfo);
 
 

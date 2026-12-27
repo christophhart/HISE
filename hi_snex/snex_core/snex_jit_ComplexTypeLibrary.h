@@ -676,6 +676,17 @@ struct StructType : public ComplexType,
 		setSizeFromObjectSize(sizeof(T));
 	}
 
+	/** Register opaque native storage borrowed only for the duration of a call. */
+	template <typename T> void setReferenceOnly()
+	{
+		jassert(memberData.isEmpty());
+		isExternalDefinition = true;
+		externalyDefinedSize = sizeof(T);
+		borrowedAlignment = alignof(T);
+	}
+
+	bool isReferenceOnly() const { return borrowedAlignment != 0; }
+
 	/** Native records and published analysis results must not retain borrowed pointers. */
 	enum class HeapLayout { Snex, Numeric };
 
@@ -747,6 +758,7 @@ private:
 	NamedValueSet internalProperties;
 	std::function<var(void*)> customDumpFunction;
 	size_t externalyDefinedSize = 0;
+	size_t borrowedAlignment = 0;
 	TemplateParameter::List templateParameters;
 	Array<FunctionData> memberFunctions;
 
