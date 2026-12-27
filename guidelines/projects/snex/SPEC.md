@@ -18,8 +18,80 @@
 
 - Project: Keep SNEX a subset of C++ and minimize syntax drift. Prefer safe, non-breaking C++ API simplifications where they accommodate existing SNEX capabilities. Allow narrowly scoped macro shortcuts that preserve valid C++ source rather than requiring the registration layer alone to accommodate every C++ construct.
 
-- R: SNOB publication and reuse use ExposeSnobToProject independently from AllowCompilation; project-generated SNOBs are rebuilt on plugin export, while third-party source-free SNOBs are validated and packaged. This supersedes earlier SnobFiles-directory and implicit publication rules.
+- R: Use a shared workspace with an authored .snex editor when present and a live graph or frozen controller. Support reversible freezing for visual and DSL graphs. Graphless SNEX uses the controller directly. Hide generated source from normal HISE editing.
 
-- R: SNOB discovery uses project Networks and DspNetworks/ThirdParty, with third-party artifacts allowed to require script callables but rejected by hardcoded modules when incompatible. This supersedes location-based callable restrictions.
+- R: Use SNOB for optimized DSP execution in development and deployment, including graphless SNEX and optimized custom instances. This replaces production .snexpanded artifacts and direct session MIR execution for DSP, not MIR itself. Development source dumps remain optional. Discover project SNOBs in DspNetworks/Networks instead of SnobFiles.
 
-- Project: The host-overridable SNOB collection contract supplies instance IDs, SNOB bytes and metadata; required artifact or metadata changes require a SNOB version bump. This supersedes hardcoded project-library registration assumptions.
+- R: Keep script-dependent processors in a scripting context. Hardcoded modules support compatible standalone processors. Exclude automatic Script FX to Hardcoded conversion from the initial feature set.
+
+- R: Persist graph execution mode in processor state across project reloads. New networks and legacy projects without a stored preference default to live mode.
+
+- R: The frozen controller should resemble the Hardcoded interface, exposing root parameters, external data, modulation connections and the graph freeze control.
+
+- R: Freeze and unfreeze preserve public processor state, including parameter values, automation connections and external data assignments. Internal DSP state may reset.
+
+- R: A failed freeze keeps the working processor running. Failed F5 compilation stops processing rather than retaining the last successful processor.
+
+- R: Freeze captures the running graph ValueTree and last successfully compiled custom node source, leaving pending text edits and compilation diffs untouched. Graphless SNEX backend changes recompile the latest source.
+
+- R: Switching an individual graph instance's execution backend uses its last compiled source. F5 applies pending source edits without changing graph mode.
+
+- R: Plugin export defaults to As Saved, with export-only Force Frozen and Force Live overrides. Do not change saved modes or apply overrides to graphless SNEX. Unsupported forced freezing fails export. This replaces the proposed warning-based policy.
+
+- R: Keep SNOB publication independent of execution caching. Rebuild required project-owned SNOBs from authoritative source on plugin export rather than trusting existing artifacts.
+
+- R: Use ExposeSnobToProject for opt-in SNOB visibility in both Hardcoded selectors and project.* reuse, superseding Hardcoded-only exposure. Keep DLL discovery independent.
+
+- R: For matching published SNOB and DLL representations, prefer the DLL only when AllowCompilation is true and the DLL node exists. Otherwise use the SNOB. Source files alone do not create SNOB selector entries.
+
+- R: Support source-free third-party SNOB distribution from day one. Validate and package prebuilt artifacts without rebuilding them from project source. Keep third-party artifacts separate from project-owned Networks files.
+
+- R: Third-party SNOBs may require script-dependent runtime callables through a script-owned project node. Reject incompatible Hardcoded loads with an error rather than requiring all third-party processors to be self-contained.
+
+- R: Keep third-party and project-owned nodes in project.*. Reject duplicate IDs across owners explicitly; DLL/SNOB priority applies only to representations of the same network.
+
+- R: Provide Export as SNOB alongside Compile to DSL in the existing popup, independently of freezing and project visibility.
+
+- R: ProjectLibraryBuilder consumes a host-provided opaque node factory for DLL and SNOB nodes, not a SNOB-specific collection. Keep HISE processor knowledge, folder discovery and publication policy outside the builder.
+
+- R: Declare referenced project.* dependencies in SNOB metadata for pre-compilation missing-node diagnostics and plugin export collection rather than embedding dependencies in parent artifacts.
+
+- R: Identify project node dependencies by node ID alone, without interface hashes or additional dependency versioning.
+
+- R: Retire dsl::Compiler networkOnly and the obsolete prototype round trip. analyse produces the semantic model, compile produces the network ValueTree and source mappings, and convert produces readable DSL. ValueTreeBuilder owns SNEX generation.
+
+- R: Keep DSL-generated graph trees in memory rather than routinely writing XML. Detached visual edits persist across reload only when explicitly saved as XML.
+
+- R: Use flat reverse conversion as the structural correctness baseline. Optional authored conversion may infer abstractions and rearrange topology, including eligible offline cable placement, while preserving signal behavior and the public interface.
+
+- R: Preserve effective node IDs during reverse conversion. Explicit IDs may be omitted only when anonymous allocation reproduces them exactly.
+
+- R: SNEX F5 recompiles the owning script processor through its existing compilation lifecycle so runtime callables refresh and onInit runs again. Do not isolate SNEX F5 from processor recompilation.
+
+- R: Refresh runtime callables through processor recompilation notifications to affected SNOB instances only, independently of network reconstruction. Initial refresh may use the existing full finalisation operation.
+
+- R: Apply one ownership rule on reload and recompilation: existing XML owns the graph and is retained; SNEX alone rebuilds the network and discards unsaved detached edits; neither file preserves legacy behavior. Warn when XML overrides DSL and offer XML discard. This supersedes detached compilation blocking, mandatory conflict resolution and unconditional network destruction.
+
+- R: Retain processor-managed source and graph debug sessions. Reuse source sessions across compilation, recreate instance sessions with the graph, and keep weak node references so editors cannot retain obsolete DSP instances.
+
+- R: Retain debounced visual-to-source synchronization. Failed or unsupported edits detach the graph, and F5 flushes pending synchronization before compilation.
+
+- R: Keep graph and code editor undo histories independent. Graph undo synchronizes resulting source changes; editor undo changes source only until F5.
+
+- R: Conflicting visual edits leave the source untouched. Suspend automatic synchronization while detached. Discard removes only unsynchronized visual edits and rebuilds from current source, preserving successful synchronization and pending manual edits rather than reverting to the last compiled snapshot.
+
+- R: Require confirmation and an XML save before freezing an unsaved detached network. Cancel instead of freezing without a persistent authoritative source.
+
+- R: The graph source debug button and graph freeze control share one state: debug means live graph, otherwise frozen SNOB. Unfreezing does not enable interpretation for every node. Graphless and individual node debugging switch between interpreter and SNOB. Freezing closes instance editors and returns to authored source.
+
+- R: Keep node double-click for folding. The node debug button toggles interpretation and opens its instance editor. Retain read-only instance snapshots with navigation to editable source.
+
+- R: Instance dropdown selection navigates without changing the execution backend.
+
+- R: Keep graph breakpoints per instance only, never on the declarative graph source. Preserve debugging selections and resolvable breakpoints across F5 and freeze cycles within the session, not across project reloads.
+
+- R: Share syntax and semantic diagnostics, completion, hover, definition navigation and graph language queries between embedded and external editors. HISE consumes language services directly without an internal LSP server and retains live runtime integration.
+
+- R: Typing triggers debounced background analysis and inline diagnostics without recompiling DSP, rebuilding networks or interrupting execution. F5 remains the authoritative compilation action.
+
+- R: External DAP initially supports standalone snex_compiler execution with test signals and simulated events only. Live processor debugging, runtime callables and graph context remain in HISE; external attachment to running HISE is excluded initially.
