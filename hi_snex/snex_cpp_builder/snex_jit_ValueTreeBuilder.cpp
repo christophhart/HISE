@@ -254,6 +254,19 @@ ValueTreeBuilder::JitBuildResult ValueTreeBuilder::createJitCode()
 	return result;
 }
 
+// The headless profile only exposes registered SNEX bindings. None currently use a dynamic indexer.
+enum class JitTarget { None, FixedCable, FixedModulation };
+
+static JitTarget getJitTarget(const ValueTree& node)
+{
+	const auto path = node[PropertyIds::FactoryPath].toString();
+	if (path == "routing.global_cable")
+		return JitTarget::FixedCable;
+	if (path == "core.global_mod" || path == "core.extra_mod" || path == "core.pitch_mod")
+		return JitTarget::FixedModulation;
+	return JitTarget::None;
+}
+
 Result ValueTreeBuilder::validateJitNetwork() const
 {
 	using namespace scriptnode;
@@ -329,8 +342,20 @@ Result ValueTreeBuilder::validateJitNetwork() const
 		if (node.getProperty(PropertyIds::Bypassed, 0).toString() != "0")
 			reject(node, "Bypass is not supported");
 		const bool chain = node[PropertyIds::FactoryPath].toString() == "container.chain";
+		const bool cable = getJitTarget(node) == JitTarget::FixedCable;
+		if (cable)
+		{
+			auto properties = node.getChildWithName(PropertyIds::Properties);
+			auto connection = properties.getChild(0);
+			if (properties.getNumChildren() != 1 || !connection.hasType(PropertyIds::Property)
+				|| ValueTreeIterator::getNodeProperty(node, PropertyIds::Connection).toString().isEmpty())
+				reject(node, "Expected a global cable Connection ID");
+			checkFields(node, connection, { "ID", "Value", "Public" });
+		}
 		for (auto child : node)
 			if (child != node.getChildWithName(PropertyIds::Parameters)
+				&& !(cable && (child == node.getChildWithName(PropertyIds::Properties)
+					|| child == node.getChildWithName(PropertyIds::ModulationTargets)))
 				&& !(chain && child == node.getChildWithName(PropertyIds::Nodes)))
 				reject(node, "Unsupported node section: " + child.getType().toString());
 	};
@@ -367,8 +392,14 @@ Result ValueTreeBuilder::validateJitNetwork() const
 		StringArray names;
 		if (factory == "core.gain")
 			names = { "Gain", "Smoothing", "ResetValue" };
-		else if (factory == "math.tanh")
+		else if (factory == "math.tanh" || getJitTarget(child) == JitTarget::FixedCable)
 			names.add("Value");
+		else if (factory == "core.global_mod")
+			names = { "Index", "Value", "ProcessSignal", "Mode", "Intensity" };
+		else if (factory == "core.extra_mod")
+			names = { "Index", "ProcessSignal" };
+		else if (factory == "core.pitch_mod")
+			names.add("ProcessSignal");
 		else
 		{
 			reject(child, "Unsupported JIT factory");
@@ -394,6 +425,33 @@ Result ValueTreeBuilder::validateJitNetwork() const
 	}
 
 	StringArray publicIds, targets;
+	auto checkConnection = [&](const ValueTree& node, const ValueTree& c, const String& name)
+	{
+		const bool cable = node != v;
+		checkFields(node, c, { "NodeId", "ParameterId" });
+		auto nodeId = c[PropertyIds::NodeId].toString();
+		auto parameterId = c[PropertyIds::ParameterId].toString();
+		auto key = nodeId + "." + parameterId;
+		if (!c.hasType(cable ? PropertyIds::ModulationTarget : PropertyIds::Connection)
+			|| c.getNumChildren() != 0 || targets.contains(key) || nodeId == rootId
+			|| !ids.contains(nodeId) || parameterId.isEmpty())
+		{
+			reject(node, "Invalid or unsupported connection: " + name + " -> " + key);
+			return;
+		}
+		auto dest = ValueTreeIterator::getTargetParameterTree(c);
+		if (!dest.hasType(PropertyIds::Parameter))
+			reject(node, "Invalid target parameter: " + key);
+		else if (RangeHelpers::getDoubleRange(dest).inv)
+			reject(node, "Unsupported inverted target: " + key);
+		else if (cable && getJitTarget(dest.getParent().getParent()) == JitTarget::FixedCable)
+			reject(node, "Unsupported cable-to-cable connection: " + key);
+		targets.add(key);
+	};
+	for (auto node : nodes)
+		for (auto c : node.getChildWithName(PropertyIds::ModulationTargets))
+			checkConnection(node, c, node[PropertyIds::ID].toString());
+
 	for (auto p : parameters)
 	{
 		auto name = p[PropertyIds::ID].toString();
@@ -417,24 +475,7 @@ Result ValueTreeBuilder::validateJitNetwork() const
 			continue;
 		}
 		for (auto c : connections)
-		{
-			checkFields(v, c, { "NodeId", "ParameterId" });
-			auto nodeId = c[PropertyIds::NodeId].toString();
-			auto parameterId = c[PropertyIds::ParameterId].toString();
-			auto key = nodeId + "." + parameterId;
-			if (!c.hasType(PropertyIds::Connection) || c.getNumChildren() != 0 || targets.contains(key)
-				|| nodeId == rootId || !ids.contains(nodeId) || parameterId.isEmpty())
-			{
-				reject(v, "Invalid or unsupported connection: " + name + " -> " + key);
-				continue;
-			}
-			auto dest = ValueTreeIterator::getTargetParameterTree(c);
-			if (!dest.hasType(PropertyIds::Parameter))
-				reject(v, "Invalid target parameter: " + key);
-			else if (RangeHelpers::getDoubleRange(dest).inv)
-				reject(v, "Unsupported inverted target: " + key);
-			targets.add(key);
-		}
+			checkConnection(v, c, name);
 	}
 	return errors.isEmpty() ? Result::ok() : Result::fail(errors.joinIntoString("\n"));
 }
@@ -477,6 +518,8 @@ void ValueTreeBuilder::rebuild()
 				return;
 
 			*this << "#include <core>";
+			if (ValueTreeIterator::forEach(v, [](ValueTree& n) { return getJitTarget(n) == JitTarget::FixedCable; }))
+				*this << "#include <routing>";
 			*this << "#include <math>";
 			*this << "#include <parameter>";
 			*this << "#include <container>";
@@ -698,7 +741,21 @@ Node::Ptr ValueTreeBuilder::parseNode(const ValueTree& n)
 		if (FactoryIds::isContainer(getNodePath(n)))
 			return parseContainer(newNode);
 
-		// Both allowlisted leaf bindings take NV. The DLL property registry is not populated headlessly.
+		if (getJitTarget(n) == JitTarget::FixedCable)
+		{
+			*newNode << ("SN_RUNTIME_TARGET(" + String(ValueTreeIterator::getFixRuntimeHash(n)) + ")");
+			if (n.getChildWithName(PropertyIds::ModulationTargets).getNumChildren() == 0)
+				*newNode << "parameter::empty";
+			else
+			{
+				auto mod = parseParameter(n, Connection::CableType::Modulation);
+				mod->flushIfLong();
+				*newNode << *mod;
+			}
+			return newNode;
+		}
+
+		// The native modulation bindings already own their fixed indexers.
 		newNode->addTemplateIntegerArgument("NV", true);
 		return newNode;
 	}
@@ -2612,7 +2669,8 @@ snex::cppgen::Node::Ptr ValueTreeBuilder::RootContainerBuilder::parse()
             {
                 if (childNode.getType() == PropertyIds::Node)
                 {
-                    if (ValueTreeIterator::isRuntimeTargetNode(childNode))
+                    if (isJit ? getJitTarget(childNode) != JitTarget::None
+                              : ValueTreeIterator::isRuntimeTargetNode(childNode))
                     {
                         auto sv = getChildNodeAsStackVariable(childNode);
 
@@ -3100,8 +3158,6 @@ void ValueTreeBuilder::RootContainerBuilder::addModConnection(ValueTree& t, Node
 
 	String def;
 
-	auto needsModWrapper = ValueTreeIterator::needsModulationWrapper(m->nodeTree);
-
 	def << ms->toExpression();
 
 	if (pIndex != -1)
@@ -3112,13 +3168,16 @@ void ValueTreeBuilder::RootContainerBuilder::addModConnection(ValueTree& t, Node
 	}
 	else
 	{
-		if (!needsModWrapper)
+		if (outputFormat != Format::JitCompiledInstance && !ValueTreeIterator::needsModulationWrapper(m->nodeTree))
 			def << ".getWrappedObject()";
 
 		def << ".getParameter()";
 	}
 
-	def << ".connectT(" << ValueTreeIterator::getIndexInParent(t) << ", ";
+	if (outputFormat == Format::JitCompiledInstance)
+		def << ".connect<" << ValueTreeIterator::getIndexInParent(t) << ">(";
+	else
+		def << ".connectT(" << ValueTreeIterator::getIndexInParent(t) << ", ";
 	auto targetId = cn.n->nodeTree[PropertyIds::ID].toString();
 	auto mt = getChildNodeAsStackVariable(cn.n->nodeTree);
 
@@ -3283,13 +3342,11 @@ bool ValueTreeBuilder::RootContainerBuilder::hasComplexTypes() const
 
 bool ValueTreeBuilder::RootContainerBuilder::hasRuntimeTargets() const
 {
-    return ValueTreeIterator::forEach(root->nodeTree, [](ValueTree& v)
-    {
-        if(ValueTreeIterator::isRuntimeTargetNode(v))
-            return true;
-
-        return false;
-    });
+	return ValueTreeIterator::forEach(root->nodeTree, [this](ValueTree& v)
+	{
+		return outputFormat == Format::JitCompiledInstance ? getJitTarget(v) != JitTarget::None
+			: ValueTreeIterator::isRuntimeTargetNode(v);
+	});
 }
 
 PooledStackVariable::PooledStackVariable(Base& p, const ValueTree& nodeTree_) :

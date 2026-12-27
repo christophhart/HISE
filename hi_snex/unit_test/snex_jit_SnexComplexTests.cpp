@@ -1072,9 +1072,14 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 			return true;
 		}
 	};
-	for (auto callback : { "valid", "missing", "wrongSignature" })
+	StringArray cases { "valid", "missing", "wrongSignature" };
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	cases.add("generated");
+#endif
+	for (auto callback : cases)
 	{
-		const bool enabled = String(callback) == "valid";
+		const bool generated = callback == "generated";
+		const bool enabled = generated || callback == "valid";
 		String source = R"(
 			#include <wrap>
 			#include <routing>
@@ -1125,6 +1130,32 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 		)" : String(callback) == "missing" ? "" : "void connectToRuntimeTarget(int add, double value) {}");
 		auto cd = createSessionData("Network", "Network.snex");
 		cd.context = SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		/** Setup: XML with a nested receiver, a public sender and all three modulation consumers.
+		 *  Scenario: Compile generated code through the same pipeline as the handwritten network.
+		 *  Expected: Both cable IDs and all modulation providers select distinct placements.
+		 */
+		if (generated)
+		{
+			using Builder = cppgen::ValueTreeBuilder;
+			auto folder = JitFileTestCase::getTestFileDirectory().getSiblingFile("network_fixtures");
+			auto xml = XmlDocument::parse(folder.getChildFile("RuntimeTargets.xml"));
+			expect(xml != nullptr);
+			if (!xml) return;
+			auto network = ValueTree::fromXml(*xml);
+			auto root = network.getChild(0);
+			Builder builder(root, Builder::Format::JitCompiledInstance);
+			auto result = builder.createJitCode();
+			expect(result.r.wasOk(), result.r.getErrorMessage());
+			if (result.r.failed()) return;
+			source = result.code;
+			cd.parameters.emplace_back(root.getChildWithName("Parameters").getChild(0));
+			auto sender = root.getChildWithName("Nodes").getChildWithProperty("ID", "sender");
+			sender.getChildWithName("Properties").getChild(0).removeProperty("Value", nullptr);
+			Builder invalid(root, Builder::Format::JitCompiledInstance);
+			expect(invalid.createJitCode().r.getErrorMessage().contains("Connection ID"));
+		}
+#endif
 		auto provider = [&]()
 		{
 			return std::make_unique<SnexSession::RawStringProvider>(source, cd.getUri(), Identifier("Network"));
@@ -1133,7 +1164,8 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 		{
 			auto wrapper = std::make_unique<scriptnode::SnexCallableObjectNode>();
 			wrapper->setObject(obj);
-			expect(wrapper->getScriptnodeFunctions()->parameterFunctions.empty(), backend + " private callbacks");
+			expectEquals((int)wrapper->getScriptnodeFunctions()->parameterFunctions.size(), generated ? 1 : 0,
+				backend + " private callbacks");
 			scriptnode::SnexCallableObjectNode second;
 			second.setObject(other);
 			using Slot = scriptnode::SnexCallableObjectNode::CallbackSlot;
@@ -1151,9 +1183,20 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 			c.connectFunction = Source::add;
 			c.disconnectFunction = Source::remove;
 			c.sendBackFunction = (void*)Source::send;
+			if (generated) source.hash = String("VolumeCable").hashCode();
 			node.connectToRuntimeTarget(true, c);
-			expectEquals(source.targets.size(), enabled ? 2 : 0, backend);
-			if (source.targets.size() == 2)
+			expectEquals(source.targets.size(), generated ? 1 : enabled ? 2 : 0, backend);
+			if (generated && source.targets.size() == 1)
+			{
+				span<float, 2> data = { 1.0f, 1.0f };
+				node.processFrame(data);
+				expectWithinAbsoluteError(data[0], std::tanh(0.25f), 0.00001f, backend + " generated immediate");
+				source.targets[0]->onValue(0.75);
+				data[0] = 1.0f;
+				node.processFrame(data);
+				expectWithinAbsoluteError(data[0], std::tanh(0.75f), 0.00001f, backend + " generated delivery");
+			}
+			if (!generated && source.targets.size() == 2)
 			{
 				span<float, 2> data = { 0.0f, 0.0f };
 				node.processFrame(data);
@@ -1178,13 +1221,13 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 			}
 			node.connectToRuntimeTarget(false, c);
 			expect(source.targets.isEmpty(), backend + " disconnect");
-			source.hash = 789;
+			source.hash = generated ? String("Other").hashCode() : 789;
 			node.connectToRuntimeTarget(true, c);
 			expectEquals(source.targets.size(), enabled ? 1 : 0, backend + " empty");
 			node.connectToRuntimeTarget(false, c);
 			expect(source.targets.isEmpty(), backend + " empty disconnect");
-			expectEquals(*forwards, enabled ? 18 : 0, backend + " original connection address");
-			if (enabled)
+			expectEquals(*forwards, generated ? 8 : enabled ? 18 : 0, backend + " original connection address");
+			if (enabled && !generated)
 			{
 				// Without a voice context, even a missing mandatory cable has no error recipient.
 				node.prepare({ 48000.0, 64, 2 });

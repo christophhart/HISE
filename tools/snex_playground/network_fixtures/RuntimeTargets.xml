@@ -1,0 +1,44 @@
+<Network ID="Network" CompileChannelAmount="2">
+  <Node ID="Network" FactoryPath="container.chain">
+    <Nodes>
+      <Node ID="inner" FactoryPath="container.chain">
+        <Nodes>
+          <Node ID="sub" FactoryPath="container.chain">
+            <Nodes>
+              <Node ID="receiver" FactoryPath="routing.global_cable">
+                <Properties><Property ID="Connection" Value="VolumeCable"/></Properties>
+                <Parameters><Parameter ID="Value" Value="0"/></Parameters>
+                <ModulationTargets><ModulationTarget NodeId="shape" ParameterId="Value"/></ModulationTargets>
+              </Node>
+              <Node ID="pitch" FactoryPath="core.pitch_mod">
+                <Parameters><Parameter ID="ProcessSignal" Value="0"/></Parameters>
+              </Node>
+            </Nodes>
+          </Node>
+          <Node ID="extra" FactoryPath="core.extra_mod">
+            <Parameters><Parameter ID="Index" Value="0"/><Parameter ID="ProcessSignal" Value="0"/></Parameters>
+          </Node>
+        </Nodes>
+      </Node>
+      <Node ID="shape" FactoryPath="math.tanh">
+        <Parameters><Parameter ID="Value" Automated="1"/></Parameters>
+      </Node>
+      <Node ID="sender" FactoryPath="routing.global_cable">
+        <Properties><Property ID="Connection" Value="Other"/></Properties>
+        <Parameters><Parameter ID="Value" Automated="1"/></Parameters>
+      </Node>
+      <Node ID="globalMod" FactoryPath="core.global_mod">
+        <Parameters>
+          <Parameter ID="Index" Value="0"/><Parameter ID="Value" Value="1"/>
+          <Parameter ID="ProcessSignal" Value="0"/><Parameter ID="Mode" Value="0"/>
+          <Parameter ID="Intensity" Value="1"/>
+        </Parameters>
+      </Node>
+    </Nodes>
+    <Parameters>
+      <Parameter ID="Amount" Value="0.5">
+        <Connections><Connection NodeId="sender" ParameterId="Value"/></Connections>
+      </Parameter>
+    </Parameters>
+  </Node>
+</Network>

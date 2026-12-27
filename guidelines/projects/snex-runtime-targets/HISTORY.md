@@ -89,3 +89,20 @@ Keep `registerTestTypes` until `routing::global_cable` is available in SNEX. As 
 - The M2 dispatch fixture uses the real global cable without `registerTestTypes`. Retain add/remove, address identity, and absent or incompatible callback coverage across Interpreter, MIR and reloaded SNOB.
 
 - Sync progress: The M1 native receiver required UseMirLabels to resolve typed MIR imports. Check this setting when registering native cable adapters.
+
+
+## M4 - Generate explicit runtime target forwarding for SNEX networks
+
+- accepted: Maintainer signed off after reviewing C++ path isolation. Full Debug playground passed 1009 tests. No SNOB format change required.
+
+- Reuse runtime target classification, resource hash resolution, nested node access paths and callback generation in `hi_snex/snex_cpp_builder/snex_jit_ValueTreeBuilder.cpp`.
+- Determine the minimum headless metadata needed to expose equivalents of `PropertyIds::IsFixRuntimeTarget` and `PropertyIds::IsDynamicRuntimeTarget` without depending on HISE node registration.
+- Resolve the relationship with `snex-scriptnode-metadata#C4.1` before relying on broader headless metadata availability.
+- Generate explicit calls to interested nodes using the existing C++ callback signature.
+
+### Acceptance
+
+- Generated SNEX supports nested target nodes and forwards both connection and disconnection using the resolved node access paths.
+- An equivalent handwritten network can implement the same callback directly.
+
+- Sync progress: M4 is now active with no external blockers. Implementation and verification remain pending.

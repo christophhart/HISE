@@ -145,3 +145,5 @@ var RuntimeTargets =
 - M1: Register `runtime_target::connection` as a built-in alongside `ExternalData`. The protocol needs no separate include. Keep callback recognition (M2) and `SN_RUNTIME_TARGET(hash)` (M3) independent of optional consumer libraries. Consumer nodes stay in their respective libraries.
 
 - M1: Enforce borrowed native connections with a reusable opt-in referenceOnly property. Allow only const-reference parameters and direct forwarding, excluding local aliases. This narrows the existing const-reference rule and rules out connection-specific compiler checks. M1 verifies misuse rejection and Interpreter/MIR pointer identity; M2 verifies complete callback dispatch and SNOB reload.
+
+- M4: A breaking SNOB version bump is permitted if required for a clean implementation.

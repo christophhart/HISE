@@ -15,20 +15,6 @@
 - Comprehensive modulation coverage, polyphonic lifecycle behaviour and real neural network integration are possible extensions beyond the representative architectural proof.
 - A `Macro` target enum entry exists, but no active consumer has been identified.
 
-## M4 - Generate explicit runtime target forwarding for SNEX networks
-
-- Reuse runtime target classification, resource hash resolution, nested node access paths and callback generation in `hi_snex/snex_cpp_builder/snex_jit_ValueTreeBuilder.cpp`.
-- Determine the minimum headless metadata needed to expose equivalents of `PropertyIds::IsFixRuntimeTarget` and `PropertyIds::IsDynamicRuntimeTarget` without depending on HISE node registration.
-- Resolve the relationship with `snex-scriptnode-metadata#C4.1` before relying on broader headless metadata availability.
-- Generate explicit calls to interested nodes using the existing C++ callback signature.
-
-### Acceptance
-
-- Generated SNEX supports nested target nodes and forwards both connection and disconnection using the resolved node access paths.
-- An equivalent handwritten network can implement the same callback directly.
-
-- Sync progress: M4 is now active with no external blockers. Implementation and verification remain pending.
-
 ## M5 - Add synthetic global cable providers to standalone simulation
 
 - Extend `AudioCallbackSimulator` in `hi_snex/snex_cli/snex_CommandLineRunner.cpp` with a lightweight `source_base` cable provider.
