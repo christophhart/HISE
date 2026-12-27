@@ -15,3 +15,11 @@
 ## Refinements - Contract updates
 
 - Project: On macOS, the SNEX compiler and playground build scripts must pass an explicit xcodebuild -jobs limit from HISE_BUILD_JOBS or, secondarily, the user's Xcode concurrency preference. Fall back to automatic scheduling if neither is valid. This replaces unconditional automatic scheduling on macOS; Windows remains unchanged.
+
+- Project: Keep SNEX a subset of C++ and minimize syntax drift. Prefer safe, non-breaking C++ API simplifications where they accommodate existing SNEX capabilities. Allow narrowly scoped macro shortcuts that preserve valid C++ source rather than requiring the registration layer alone to accommodate every C++ construct.
+
+- R: SNOB publication and reuse use ExposeSnobToProject independently from AllowCompilation; project-generated SNOBs are rebuilt on plugin export, while third-party source-free SNOBs are validated and packaged. This supersedes earlier SnobFiles-directory and implicit publication rules.
+
+- R: SNOB discovery uses project Networks and DspNetworks/ThirdParty, with third-party artifacts allowed to require script callables but rejected by hardcoded modules when incompatible. This supersedes location-based callable restrictions.
+
+- Project: The host-overridable SNOB collection contract supplies instance IDs, SNOB bytes and metadata; required artifact or metadata changes require a SNOB version bump. This supersedes hardcoded project-library registration assumptions.

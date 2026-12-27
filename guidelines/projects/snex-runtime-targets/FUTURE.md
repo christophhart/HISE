@@ -15,20 +15,13 @@
 - Comprehensive modulation coverage, polyphonic lifecycle behaviour and real neural network integration are possible extensions beyond the representative architectural proof.
 - A `Macro` target enum entry exists, but no active consumer has been identified.
 
-## M2 - Integrate optional runtime target callbacks across SNEX execution backends
-
-- Add `connectToRuntimeTarget` recognition and a `FunctionCollection` callback slot in the callable infrastructure referenced by `hi_dsp_library/snex_basics/snex_Callable.h`.
-- Bind the callback for the Interpreter and MIR, and discover it after SNOB loading.
-- Determine whether existing callable metadata supports SNOB discovery without an artifact format change.
-- Implement SNEX forwarding through `wrap::node`, `SnexCallableObjectNode` and `OpaqueNode`, following the existing `setExternalData` infrastructure.
-- Use `hi_dsp_library/node_api/nodes/OpaqueNode.h` and `hi_dsp_library/node_api/nodes/OpaqueNode.cpp` as the native binding and SNEX integration references.
-
-### Acceptance
-
-- The optional callback dispatches from `OpaqueNode` through `SnexCallableObjectNode` and `FunctionCollection` to native library nodes under the Interpreter, MIR and reloaded SNOB.
-- Networks without the callback retain the existing optional native node convention.
-
 ## M3 - Represent fixed resource hashes and register native runtime target consumers
+
+### Interview progress
+- Decision: Prove the internal parameter::snex cable bridge first across Interpreter, MIR and reloaded SNOB. Exercise immediate registration delivery to two nested placements of the same type with distinct receivers before expanding coverage. Register core.global_mod, core.extra_mod and core.pitch_mod in M3 to cover both modulation target types and all three resource identifiers. Gate and matrix nodes are outside M3.
+- Review: First prove synchronous, placement-specific cable delivery and clean disconnection across all three backends, including fresh instance-local bindings after SNOB reload. Keep internal callbacks separate from public parameters and preserve explicit forwarding. Use SN_RUNTIME_TARGET(hash) with mandatory fixed semantics. Replace the M2 probe and remove the test hook as soon as the real cable is registered. Then cover core.global_mod, core.extra_mod and core.pitch_mod. The typed binder and hash storage are implementation hypotheses to verify, not established ABI decisions.
+<!-- end interview progress -->
+
 
 - Introduce the shared `SN_RUNTIME_TARGET(hash)` declaration mechanism, referencing `hi_snex/snex_public/snex_jit_GlobalScope.cpp` and `hi_dsp_library/dsp_nodes/RoutingNodes.h`.
 - Resolve the SNEX expansion and determine whether `hi_snex/snex_library/snex_jit_ParameterTypeLibrary.cpp` can extract the constant hash without additional compiler functionality.
@@ -53,6 +46,8 @@ Keep `registerTestTypes` until `routing::global_cable` is available in SNEX. As 
 - Global cable declarations support both `parameter::empty` and a nonempty parameter chain such as `parameter::plain<math::mul<1>, 0>`.
 
 - The M2 dispatch fixture uses the real global cable without `registerTestTypes`. Retain add/remove, address identity, and absent or incompatible callback coverage across Interpreter, MIR and reloaded SNOB.
+
+- Sync progress: The M1 native receiver required UseMirLabels to resolve typed MIR imports. Check this setting when registering native cable adapters.
 
 ## M4 - Generate explicit runtime target forwarding for SNEX networks
 
