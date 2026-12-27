@@ -751,6 +751,12 @@ BackendProcessor::~BackendProcessor()
 	getSampleManager().getProjectHandler().removeListener(this);
 	getExpansionHandler().removeListener(this);
 
+	// Processor-local providers reject enumeration once shutdown starts. Detach while
+	// both the processors and their providers are still available.
+	Processor::Iterator<RuntimeTargetHolder> holders(getMainSynthChain(), false);
+	while (auto holder = holders.getNextProcessor())
+		holder->disconnectRuntimeTargets(dynamic_cast<Processor*>(holder));
+
 	deletePendingFlag = true;
 
 	clearPreset(dontSendNotification);

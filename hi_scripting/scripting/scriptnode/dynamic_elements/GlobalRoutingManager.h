@@ -204,22 +204,7 @@ struct GlobalRoutingManager: public ReferenceCountedObject
 			auto c = dynamic_cast<Cable*>(sb);
 			auto tt = dynamic_cast<TargetType*>(target);
 
-            auto& rt = c->initRuntimeTarget();
-            
-            if(Add)
-            {
-                auto ok = rt.runtimeTargets.addIfNotAlreadyThere(tt);
-
-				if(ok && c->lastData.getSize() > 0)
-				{
-					tt->onData(c->lastData.getData(), c->lastData.getSize());
-				}
-
-				return ok;
-            }
-            else
-                return rt.runtimeTargets.removeAllInstancesOf(tt) != 0;
-
+			return c != nullptr && tt != nullptr && c->runtimeTarget.connect(*c, tt, Add);
         }
         
         runtime_target::connection createConnection() const override
@@ -235,7 +220,7 @@ struct GlobalRoutingManager: public ReferenceCountedObject
         }
         
 		bool cleanup() final override;
-		bool isConnected() const final override { return !targets.isEmpty(); }
+		bool isConnected() const final override { return !targets.isEmpty() || runtimeTarget.hasReceivers(); }
 
 		bool containsTarget(CableTargetBase* n) const;
 
@@ -245,25 +230,18 @@ struct GlobalRoutingManager: public ReferenceCountedObject
         void sendData(CableTargetBase* source, void* data, size_t numBytes);
 
         void sendValue(CableTargetBase* source, double v);
-		double getLastValue() const { return lastValue; }
+		double getLastValue() const { return lastValue.load(); }
 
 		MemoryBlock lastData;
-		double lastValue = 0.0;
+		std::atomic<double> lastValue { 0.0 };
 		CableTargetBase::List targets;
         
         struct RuntimeTarget: public CableTargetBase
         {
-            void sendValue(double v) override
-            {
-                for(auto t: runtimeTargets)
-                    t->onValue(v);
-            }
-
-			void sendData(const void* data, size_t numBytes) override
-            {
-	            for(auto t: runtimeTargets)
-					t->onData(data, numBytes);
-            }
+			bool connect(Cable& cable, TargetType* target, bool add);
+			void sendValue(double v) override;
+			void sendData(const void* data, size_t numBytes) override;
+			bool hasReceivers() const noexcept { return count.load() != 0; }
 
             Path getTargetIcon() const override
             {
@@ -282,25 +260,33 @@ struct GlobalRoutingManager: public ReferenceCountedObject
             
             void selectCallback(Component* rootEditor) {};
 
-            String getTargetId() const { return "RuntimeTargets (" + String(runtimeTargets.size()) + ")"; }
+			String getTargetId() const override { return "RuntimeTargets (" + String(count.load()) + ")"; }
 
-            
-            Array<TargetType*> runtimeTargets;
-            
-        };
-        
-        RuntimeTarget& initRuntimeTarget()
-        {
-            if(runtimeTarget == nullptr)
-            {
-                runtimeTarget = new RuntimeTarget();
-                addTarget(runtimeTarget);
-            }
-            
-            return *runtimeTarget;
-        }
-        
-        ScopedPointer<RuntimeTarget> runtimeTarget;
+		private:
+			friend struct Cable;
+			void sendDataLocked(const void* data, size_t numBytes);
+
+			// Recursive for synchronous send-back. Only control-thread registration and
+			// teardown may wait; dispatch never waits for another cable's callbacks.
+			CriticalSection callbackLock;
+
+			template <typename Callback> void dispatchLocked(Callback callback)
+			{
+				// Nested disconnects clear their slot without invalidating this traversal.
+				const ScopedValueSetter<bool> scope(dispatching, true);
+
+				for (int i = 0, end = runtimeTargets.size(); i < end; ++i)
+					if (auto target = runtimeTargets.getUnchecked(i))
+						callback(target);
+			}
+
+			bool dispatching = false;
+			std::atomic<int> count { 0 };
+			Array<TargetType*> runtimeTargets;
+		};
+
+		// Never mutate the ordinary target array on first runtime registration.
+		mutable RuntimeTarget runtimeTarget;
 
 	};
 

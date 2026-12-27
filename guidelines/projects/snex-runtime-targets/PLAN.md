@@ -22,7 +22,8 @@ North Star: SNEX code can connect to the same objects in HISE as scriptnode / co
 - [x] M6 - Supply signal-based modulation targets in standalone simulation
   Status: accepted
   Interview: pending
-- [ ] M7 - Integrate instance-local runtime connections with HISE lifecycle management
-  Interview: pending
+- [x] M7 - Integrate instance-local runtime connections with HISE lifecycle management
+  Status: accepted
+  Interview: review
 - [ ] M8 - Verify runtime target integration across handwritten, generated and deployed networks
   Interview: pending

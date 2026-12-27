@@ -404,8 +404,8 @@ public:
 	/** Call this in every derived destructor. */
 	void shutdown()
 	{
-		mc_->removeTempoListener(&tempoSyncer);
 		shutdownCalled = true;
+		mc_->removeTempoListener(&tempoSyncer);
 		effectUpdater.shutdown();
 
 		listeners.clear();
@@ -421,6 +421,7 @@ public:
 		audioFiles.clear();
 		filterData.clear();
 		sliderPacks.clear();
+		displayBuffers.clear();
 		modProperties.reset();
 	}
 
@@ -530,6 +531,15 @@ protected:
 
 	float* getParameterPtr(int index) const;
 	virtual Result prepareOpaqueNode(OpaqueNode* n);
+	Result prepareForPlayback(OpaqueNode* n);
+	void reprepareOpaqueNode();
+	void reportPrepareFailure(const String& error);
+	void failSnob(const String& id, const String& error, OpaqueNode* connectedCandidate = nullptr);
+
+	bool canProcessNode() const
+	{
+		return opaqueNode != nullptr && channelCountMatches && (!opaqueNode->ownsSnexNode() || snobPrepared);
+	}
 
 	template <typename T> T* getOrCreate(ReferenceCountedArray<T>& list, int index)
 	{
@@ -569,6 +579,8 @@ protected:
 	ScopedPointer<scriptnode::OpaqueNode> opaqueNode;
 	ScopedPointer<scriptnode::dll::FactoryBase> factory;
 
+	bool snobPrepared = false;
+	bool snobFailed = false;
 	bool channelCountMatches = false;
 	int channelIndexes[NUM_MAX_CHANNELS];
 	int numChannelsToRender = 0;

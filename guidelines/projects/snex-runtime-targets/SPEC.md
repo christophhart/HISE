@@ -148,3 +148,11 @@ var GlobalCableEvents = [{ ID: "Volume", Timestamp: 4096, Value: 0.8 }];
 - M1: Enforce borrowed native connections with a reusable opt-in referenceOnly property. Allow only const-reference parameters and direct forwarding, excluding local aliases. This narrows the existing const-reference rule and rules out connection-specific compiler checks. M1 verifies misuse rejection and Interpreter/MIR pointer identity; M2 verifies complete callback dispatch and SNOB reload.
 
 - M4: A breaking SNOB version bump is permitted if required for a clean implementation.
+
+- M7: Cover interactive graph sessions, project SNOB placements and hardcoded SNOB modules. Exclude the legacy core.snex_node Workbench path.
+
+- M7: The shared native cable provider must synchronously replay lastValue to each newly registered C++ or SNEX receiver before binary data. Duplicate registrations receive nothing. This supersedes adapter-only initial numeric delivery.
+
+- M7: Fail closed on replacement compilation, SNOB loading or preparation failure. Report immediately, disconnect previous and candidate instances and stop affected network processing until a valid replacement is supplied. This supersedes retaining or restoring the previous working instance.
+
+- M7: Treat Interpreter/MIR switching as a lifecycle transition under voice suspension. Disconnect the old backend before switching, refresh callables, rebind parameters, reconnect runtime targets and prepare before resuming. Inactive backends must retain no subscriptions. This supersedes switching before disconnection.

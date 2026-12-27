@@ -102,8 +102,9 @@ public:
     {
         if(auto sl = SimpleReadWriteLock::ScopedTryReadLock(lock))
         {
-            if(auto on = opaqueNode.get())
+            if (canProcessNode())
             {
+                auto on = opaqueNode.get();
                 using RD = ModulatorChain::ExtraModulatorRuntimeTargetSource::RenderData<OpaqueNode>;
                 auto ch = static_cast<float**>(alloca(numChannelsToRender * sizeof(float*)));
                 setupChannelData(ch, b, 0);

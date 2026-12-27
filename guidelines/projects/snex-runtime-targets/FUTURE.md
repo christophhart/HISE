@@ -15,22 +15,6 @@
 - Comprehensive modulation coverage, polyphonic lifecycle behaviour and real neural network integration are possible extensions beyond the representative architectural proof.
 - A `Macro` target enum entry exists, but no active consumer has been identified.
 
-## M7 - Integrate instance-local runtime connections with HISE lifecycle management
-
-- Integrate host resource enumeration and connection lifecycle handling using `hi_core/hi_core/MainController.cpp` and `hi_core/hi_modules/hardcoded/HardcodedModuleBase.cpp` as references.
-- Apply the existing hardcoded module lifecycle ordering to SNEX instance creation, replacement, preparation and destruction.
-- Determine how failed replacement preserves or restores existing connections.
-- Preserve SNOB validation against unbound process-local dependencies.
-
-### Acceptance
-
-- A real HISE connection supports clean replacement and teardown without stale subscribers or invalid connections.
-- A replacement source with the same hash is connected only after explicit disconnection of the previous source.
-- Fixed targets receive required connections before preparation, and registration-time value delivery reaches initialized nodes.
-- Independent and reloaded instances receive fresh connections without sharing live connection state.
-
-- Sync progress: M7 is next with no reported external blockers. Implementation and verification remain pending.
-
 ## M8 - Verify runtime target integration across handwritten, generated and deployed networks
 
 - Assemble representative equivalent network fixtures using the existing XML/DSL conversion infrastructure where applicable.

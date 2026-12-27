@@ -158,7 +158,7 @@ void HardcodedMasterFX::voicesKilled()
 {
 	SimpleReadWriteLock::ScopedReadLock sl(lock);
 
-	if (opaqueNode != nullptr)
+	if (canProcessNode())
 		opaqueNode->reset();
 }
 
@@ -204,16 +204,12 @@ void HardcodedMasterFX::prepareToPlay(double sampleRate, int samplesPerBlock)
 
 	if(numSlots != getNumChildProcessors())
 	{
-		errorBroadcaster.sendMessage(sendNotificationAsync, "NUM_HARDCODED_FX_MODS has changed. Reload this effect.");
-		channelCountMatches = false;
+		reportPrepareFailure("NUM_HARDCODED_FX_MODS has changed. Reload this effect.");
 		return ;
 	}
 #endif
 
-	SimpleReadWriteLock::ScopedReadLock sl(lock);
-
-	auto ok = prepareOpaqueNode(opaqueNode.get());
-	errorBroadcaster.sendMessage(sendNotificationAsync, ok.getErrorMessage());
+	reprepareOpaqueNode();
 
 	extraMods.prepareToPlay(sampleRate, samplesPerBlock);
 }
@@ -245,7 +241,7 @@ void HardcodedMasterFX::applyEffect(AudioSampleBuffer &b, int startSample, int n
     
 	masterState.currentlySuspended = false;
 
-	if(on != nullptr && channelCountMatches)
+	if (canProcessNode())
 	{
 		using RD = ModulatorChain::ExtraModulatorRuntimeTargetSource::RenderData<OpaqueNode>;
 		auto ch = static_cast<float**>(alloca(numChannelsToRender * sizeof(float*)));
@@ -416,17 +412,13 @@ void HardcodedPolyphonicFX::prepareToPlay(double sampleRate, int samplesPerBlock
 
 	if(numMods != modChains.size())
 	{
-		errorBroadcaster.sendMessage(sendNotificationAsync, "NUM_HARDCODED_POLY_FX_MODS has changed. Reload this effect");
-		channelCountMatches = false;
+		reportPrepareFailure("NUM_HARDCODED_POLY_FX_MODS has changed. Reload this effect");
 		return;
 	}
 #endif
 
 	VoiceEffectProcessor::prepareToPlay(sampleRate, samplesPerBlock);
-	SimpleReadWriteLock::ScopedReadLock sl(lock);
-	auto ok = prepareOpaqueNode(opaqueNode.get());
-
-	errorBroadcaster.sendMessage(sendNotificationAsync, ok.getErrorMessage());
+	reprepareOpaqueNode();
 
 	extraModSources.prepareToPlay(sampleRate, samplesPerBlock);
 }
@@ -437,7 +429,7 @@ void HardcodedPolyphonicFX::startVoice(int voiceIndex, const HiseEvent& e)
 
 	VoiceEffectProcessor::startVoice(voiceIndex, e);
 
-	if (opaqueNode != nullptr)
+	if (canProcessNode())
 	{
 		voiceStack.startVoice(*opaqueNode, polyHandler, voiceIndex, e);
 	}
@@ -453,7 +445,7 @@ void HardcodedPolyphonicFX::applyEffect(int voiceIndex, AudioSampleBuffer &b, in
 
 	auto on = opaqueNode.get();
 
-	if(on != nullptr)
+	if (canProcessNode())
 	{
 		using RD = ModulatorChain::ExtraModulatorRuntimeTargetSource::RenderData<OpaqueNode>;
 
@@ -494,7 +486,7 @@ void HardcodedPolyphonicFX::renderInactiveMods(AudioSampleBuffer& b, int startSa
     {
         auto on = opaqueNode.get();
 
-        if(on != nullptr && channelCountMatches)
+        if (canProcessNode())
         {
             using RD = ModulatorChain::ExtraModulatorRuntimeTargetSource::RenderData<OpaqueNode>;
             auto ch = static_cast<float**>(alloca(numChannelsToRender * sizeof(float*)));
@@ -537,7 +529,7 @@ void HardcodedPolyphonicFX::handleHiseEvent(const HiseEvent& m)
 	if(m.isNoteOn())
 		return;
         
-	if (opaqueNode != nullptr)
+	if (canProcessNode())
 		voiceStack.handleHiseEvent(*opaqueNode, polyHandler, m);
 }
 
@@ -639,10 +631,10 @@ void HardcodedTimeVariantModulator::calculateBlock(int startSample, int numSampl
 {
     SimpleReadWriteLock::ScopedReadLock sl(lock);
 
-    if(opaqueNode != nullptr && channelCountMatches)
-    {
-		auto* modData = internalBuffer.getWritePointer(0, startSample);
-        FloatVectorOperations::clear(modData, numSamples);
+	auto* modData = internalBuffer.getWritePointer(0, startSample);
+	FloatVectorOperations::clear(modData, numSamples);
+	if (canProcessNode())
+	{
         
         ProcessDataDyn d(&modData, numSamples, 1);
         opaqueNode->process(d);
@@ -652,7 +644,7 @@ void HardcodedTimeVariantModulator::calculateBlock(int startSample, int numSampl
 void HardcodedTimeVariantModulator::handleHiseEvent(const hise::HiseEvent &m)
 {
     HiseEvent copy(m);
-    if (opaqueNode != nullptr)
+    if (canProcessNode())
         opaqueNode->handleHiseEvent(copy);
 }
 
@@ -660,10 +652,7 @@ void HardcodedTimeVariantModulator::prepareToPlay(double sampleRate, int samples
 {
     TimeVariantModulator::prepareToPlay(sampleRate, samplesPerBlock);
     
-    SimpleReadWriteLock::ScopedReadLock sl(lock);
-    auto ok = prepareOpaqueNode(opaqueNode.get());
-
-	errorBroadcaster.sendMessage(sendNotificationAsync, ok.getErrorMessage());
+	reprepareOpaqueNode();
 }
 
 hise::ProcessorEditorBody *HardcodedTimeVariantModulator::createEditor(hise::ProcessorEditor *parentEditor)
@@ -828,11 +817,7 @@ int HardcodedEnvelopeModulator::getNumActiveVoices() const
 void HardcodedEnvelopeModulator::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
 	EnvelopeModulator::prepareToPlay(sampleRate, samplesPerBlock);
-
-	SimpleReadWriteLock::ScopedReadLock sl(lock);
-	auto ok = prepareOpaqueNode(opaqueNode.get());
-
-	errorBroadcaster.sendMessage(sendNotificationAsync, ok.getErrorMessage());
+	reprepareOpaqueNode();
 }
 
 Result HardcodedEnvelopeModulator::prepareOpaqueNode(scriptnode::OpaqueNode* n)
@@ -859,7 +844,7 @@ Result HardcodedEnvelopeModulator::prepareOpaqueNode(scriptnode::OpaqueNode* n)
 
 float HardcodedEnvelopeModulator::startVoice(int voiceIndex)
 {
-	if(opaqueNode != nullptr && channelCountMatches)
+	if (canProcessNode())
 	{
 		voiceStack.startVoice(*opaqueNode, polyHandler, voiceIndex, nextEvent);
 
@@ -891,12 +876,11 @@ void HardcodedEnvelopeModulator::calculateBlock(int startSample, int numSamples)
 {
 	SimpleReadWriteLock::ScopedReadLock sl(lock);
 
-	if(opaqueNode != nullptr && channelCountMatches)
+	auto* modData = internalBuffer.getWritePointer(0, startSample);
+	FloatVectorOperations::clear(modData, numSamples);
+	if (canProcessNode())
 	{
 		PolyHandler::ScopedVoiceSetter svs(polyHandler, polyManager.getCurrentVoice());
-
-		auto* modData = internalBuffer.getWritePointer(0, startSample);
-		FloatVectorOperations::clear(modData, numSamples);
         
 		ProcessDataDyn d(&modData, numSamples, 1);
 		opaqueNode->process(d);
@@ -906,7 +890,7 @@ void HardcodedEnvelopeModulator::calculateBlock(int startSample, int numSamples)
 void HardcodedEnvelopeModulator::handleHiseEvent(const HiseEvent& m)
 {
 	nextEvent = m;
-	if(opaqueNode != nullptr)
+	if (canProcessNode())
 	{
 		voiceStack.handleHiseEvent(*opaqueNode, polyHandler, m);
 	}
@@ -928,8 +912,11 @@ HardcodedSynthesiser::Voice::Voice(HardcodedSynthesiser* p):
 
 void HardcodedSynthesiser::Voice::calculateBlock(int startSample, int numSamples)
 {
-	if(!synth->channelCountMatches)
+	if (!synth->canProcessNode())
+	{
+		voiceBuffer.clear(startSample, numSamples);
 		return;
+	}
 
 	if (auto on = synth->opaqueNode.get())
 	{
@@ -1036,9 +1023,7 @@ void HardcodedSynthesiser::connectionChanged()
 
 	if(getSampleRate() > 0 && opaqueNode != nullptr)
 	{
-		auto ok = prepareOpaqueNode(opaqueNode);
-
-		errorBroadcaster.sendMessage(sendNotificationAsync, ok.getErrorMessage());
+		reprepareOpaqueNode();
 
 		for(auto v: voices)
 			static_cast<ModulatorSynthVoice*>(v)->prepareToPlay(getSampleRate(), getLargestBlockSize());
@@ -1052,15 +1037,15 @@ void HardcodedSynthesiser::preHiseEventCallback(HiseEvent& e)
 	if (e.isNoteOn())
 		return; // will be handled by preStartVoice
 
-	if (auto n = opaqueNode.get())
-		voiceData.handleHiseEvent(*n, polyHandler, e);
+	if (canProcessNode())
+		voiceData.handleHiseEvent(*opaqueNode, polyHandler, e);
 }
 
 void HardcodedSynthesiser::preStartVoice(int voiceIndex, const HiseEvent& e)
 {
 	ModulatorSynth::preStartVoice(voiceIndex, e);
 
-	if (opaqueNode != nullptr)
+	if (canProcessNode())
 		static_cast<Voice*>(getVoice(voiceIndex))->setVoiceStartDataForNextRenderCallback();
 }
 
@@ -1073,17 +1058,13 @@ void HardcodedSynthesiser::prepareToPlay(double sampleRate, int samplesPerBlock)
 
 	if(numMods != (modChains.size() - 2))
 	{
-		errorBroadcaster.sendMessage(sendNotificationAsync, "NUM_HARDCODED_SYNTH_MODS has changed. Reload this synth");
-		channelCountMatches = false;
+		reportPrepareFailure("NUM_HARDCODED_SYNTH_MODS has changed. Reload this synth");
 		return;
 	}
 #endif
 
 	
-	SimpleReadWriteLock::ScopedReadLock sl(HardcodedSwappableEffect::lock);
-	auto ok = prepareOpaqueNode(opaqueNode.get());
-
-	errorBroadcaster.sendMessage(sendNotificationAsync, ok.getErrorMessage());
+	reprepareOpaqueNode();
 
 	extraModSources.prepareToPlay(sampleRate, samplesPerBlock);
 }

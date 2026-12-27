@@ -1785,7 +1785,9 @@ BackendHostFactory::BackendHostFactory(DspNetwork* n, ProjectDll::Ptr dll, SnobC
 			if (error.isEmpty())
 				error = "Cannot initialise project node " + projectFactory.getId(index);
 			p->getScriptProcessor()->getMainController_()->writeToConsole(error, 1, nullptr);
-			return new UncompiledNode(p, v);
+			auto missing = new UncompiledNode(p, v);
+			p->getExceptionHandler().addCustomError(missing, Error::InitialisationError, error);
+			return missing;
 		};
 		monoNodes.add(item);
 	};

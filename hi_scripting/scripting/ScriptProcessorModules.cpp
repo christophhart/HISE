@@ -1472,7 +1472,7 @@ void JavascriptTimeVariantModulator::handleHiseEvent(const HiseEvent &m)
 	if (auto n = getActiveNetwork())
 	{
 		HiseEvent c(m);
-		n->getRootNode()->handleHiseEvent(c);
+		n->handleHiseEvent(c);
 	}
 
 	currentMidiMessage->setHiseEvent(m);

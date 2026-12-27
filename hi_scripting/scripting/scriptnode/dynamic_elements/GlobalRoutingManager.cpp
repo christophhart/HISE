@@ -269,7 +269,7 @@ struct GlobalRoutingManager::DebugComponent : public Component,
 			g.drawRoundedRectangle(valueArea, valueArea.getHeight() / 2.0f, 1.0f);
 
 			valueArea = valueArea.reduced(3.0f);
-			valueArea = valueArea.removeFromLeft(jmax<float>(valueArea.getHeight(), valueArea.getWidth() * c->lastValue));
+			valueArea = valueArea.removeFromLeft(jmax<float>(valueArea.getHeight(), valueArea.getWidth() * c->getLastValue()));
 
 			g.fillRoundedRectangle(valueArea, valueArea.getHeight() / 2.0f);
 		}
@@ -1432,7 +1432,7 @@ void GlobalCableNode::updateConnection(Identifier id, var newValue)
 		{
 			currentCable = dynamic_cast<GlobalRoutingManager::Cable*>(globalRoutingManager->getSlotBase(s, SlotTypeId).get());
 
-			if (currentCable->targets.isEmpty())
+			if (!currentCable->isConnected())
 			{
 				currentCable->lastValue = lastValue;
 			}
@@ -1682,7 +1682,7 @@ bool GlobalRoutingManager::Cable::cleanup()
 			targets.remove(i--);
 	}
 
-	return targets.isEmpty();
+	return !isConnected();
 }
 
 
@@ -1694,7 +1694,67 @@ scriptnode::routing::GlobalRoutingManager::SelectableTargetBase::List GlobalRout
 	for (auto t : targets)
 		l.add(t.get());
 
+	if (runtimeTarget.hasReceivers())
+		l.add(&runtimeTarget);
+
 	return l;
+}
+
+bool GlobalRoutingManager::Cable::RuntimeTarget::connect(Cable& cable, TargetType* target, bool add)
+{
+	const ScopedLock sl(callbackLock);
+	const int index = runtimeTargets.indexOf(target);
+
+	if (!add)
+	{
+		if (index < 0)
+			return false;
+
+		runtimeTargets.set(index, nullptr);
+		--count;
+		return true;
+	}
+
+	if (index >= 0)
+		return false;
+
+	if (!dispatching)
+		runtimeTargets.removeAllInstancesOf(nullptr);
+
+	const int slot = runtimeTargets.size();
+	runtimeTargets.add(target);
+	++count;
+
+	// Keep the replay buffer valid even if onValue sends new data back into this cable.
+	const ScopedValueSetter<bool> scope(dispatching, true);
+	const MemoryBlock replay(cable.lastData);
+	target->onValue(cable.getLastValue());
+
+	if (runtimeTargets.getUnchecked(slot) == target && replay.getSize() != 0)
+		target->onData(replay.getData(), replay.getSize());
+
+	return runtimeTargets.getUnchecked(slot) == target;
+}
+
+void GlobalRoutingManager::Cable::RuntimeTarget::sendValue(double v)
+{
+	const ScopedTryLock sl(callbackLock);
+
+	if (sl.isLocked())
+		dispatchLocked([v](TargetType* target) { target->onValue(v); });
+}
+
+void GlobalRoutingManager::Cable::RuntimeTarget::sendData(const void* data, size_t numBytes)
+{
+	const ScopedTryLock sl(callbackLock);
+
+	if (sl.isLocked())
+		sendDataLocked(data, numBytes);
+}
+
+void GlobalRoutingManager::Cable::RuntimeTarget::sendDataLocked(const void* data, size_t numBytes)
+{
+	dispatchLocked([data, numBytes](TargetType* target) { target->onData(data, numBytes); });
 }
 
 void GlobalRoutingManager::Cable::sendDataStatic(source_base* sb, void* data, size_t numBytes)
@@ -1710,12 +1770,20 @@ bool GlobalRoutingManager::Cable::containsTarget(CableTargetBase* n) const
 
 void GlobalRoutingManager::Cable::addTarget(CableTargetBase* n)
 {
+	MemoryBlock replay;
+	double value;
+	{
+		const ScopedLock dataLock(runtimeTarget.callbackLock);
+		replay = lastData;
+		value = getLastValue();
+	}
+
 	SimpleReadWriteLock::ScopedWriteLock sl(lock);
 	targets.addIfNotAlreadyThere(n);
-	n->sendValue(lastValue);
+	n->sendValue(value);
 
-	if(lastData.getSize() > 0)
-		n->sendData(lastData.getData(), lastData.getSize());
+	if (replay.getSize() > 0)
+		n->sendData(replay.getData(), replay.getSize());
 }
 
 void GlobalRoutingManager::Cable::removeTarget(CableTargetBase* n)
@@ -1726,7 +1794,19 @@ void GlobalRoutingManager::Cable::removeTarget(CableTargetBase* n)
 
 void GlobalRoutingManager::Cable::sendData(CableTargetBase* source, void* data, size_t numBytes)
 {
-	lastData.replaceAll(data, numBytes);
+	{
+		const ScopedTryLock sl(runtimeTarget.callbackLock);
+
+		if (sl.isLocked())
+		{
+			// Variable-size binary caching remains a non-audio-thread operation.
+			// On contention skip both the cache write and runtime delivery.
+			lastData.replaceAll(data, numBytes);
+
+			if (source != &runtimeTarget)
+				runtimeTarget.sendDataLocked(data, numBytes);
+		}
+	}
 
 	for (auto t : targets)
 	{
@@ -1739,16 +1819,114 @@ void GlobalRoutingManager::Cable::sendData(CableTargetBase* source, void* data, 
 
 void GlobalRoutingManager::Cable::sendValue(CableTargetBase* source, double v)
 {
-	lastValue = jlimit(0.0, 1.0, v);
+	const auto value = jlimit(0.0, 1.0, v);
+
+	// Concurrent sends may miss runtime delivery during another callback or teardown.
+	// Always publish the scalar so a later registration still replays the latest value.
+	lastValue.store(value);
+
+	if (source != &runtimeTarget && runtimeTarget.hasReceivers())
+		runtimeTarget.sendValue(value);
 
 	for (auto t : targets)
 	{
 		if (t == source)
 			continue;
 
-		t->sendValue(lastValue);
+		t->sendValue(value);
 	}
 }
+
+#if HI_RUN_UNIT_TESTS
+struct RuntimeCableTests : public juce::UnitTest
+{
+	using Cable = GlobalRoutingManager::Cable;
+
+	RuntimeCableTests() : UnitTest("Runtime cable registration", "scriptnode") {}
+
+	struct Receiver : public Cable::TargetType
+	{
+		void onValue(double v) override
+		{
+			value = v;
+			++values;
+
+			if (callback)
+				callback();
+		}
+
+		void onData(const void* data, size_t size) override
+		{
+			if (values == 1 && size == 1 && *static_cast<const char*>(data) == 'x')
+				++payloads;
+		}
+
+		std::function<void()> callback;
+		double value = -1.0;
+		int values = 0, payloads = 0;
+	};
+
+	void runTest() override
+	{
+		/** Setup: A cable with a cached scalar and payload.
+		 *  Scenario: Register two receivers and repeat the first registration.
+		 *  Expected: Each receives exactly one scalar before the payload.
+		 */
+		beginTest("Replay only to a newly registered receiver");
+		Cable cable("test");
+		Receiver a, b;
+		char payload = 'x';
+		cable.sendValue(nullptr, 0.75);
+		cable.sendData(nullptr, &payload, 1);
+		expect(Cable::connectStatic<true>(&cable, &a));
+		expect(!Cable::connectStatic<true>(&cable, &a));
+		expect(Cable::connectStatic<true>(&cable, &b));
+
+		for (auto r : { &a, &b })
+			expect(r->values == 1 && r->value == 0.75 && r->payloads == 1);
+
+		/** Setup: Two active receivers.
+		 *  Scenario: The first disconnects the second and sends back synchronously.
+		 *  Expected: Neither nested nor outer traversal reaches the detached receiver.
+		 */
+		beginTest("Nested send and disconnect");
+		a.callback = [&]()
+		{
+			if (a.values == 2)
+			{
+				expect(Cable::connectStatic<false>(&cable, &b));
+				cable.sendValue(nullptr, 0.25);
+			}
+		};
+		cable.sendValue(nullptr, 0.5);
+		expect(a.values == 3 && a.value == 0.25 && b.values == 1);
+		/** Setup: A runtime callback is in flight on another thread.
+		 *  Scenario: Publish a contended scalar, then release and detach the receiver.
+		 *  Expected: Live delivery skips the busy receiver, but registration sees the new scalar.
+		 */
+		beginTest("Contended scalar remains available for replay");
+		WaitableEvent entered, release;
+		a.callback = [&]()
+		{
+			entered.signal();
+			release.wait(3000);
+		};
+		std::thread sender([&]() { cable.sendValue(nullptr, 0.125); });
+		expect(entered.wait(3000));
+		cable.sendValue(nullptr, 0.875);
+		release.signal();
+		expect(Cable::connectStatic<false>(&cable, &a));
+		sender.join();
+		expect(a.values == 4);
+		expect(Cable::connectStatic<true>(&cable, &b));
+		expect(b.value == 0.875);
+		expect(Cable::connectStatic<false>(&cable, &b));
+		expect(cable.cleanup());
+	}
+};
+
+static RuntimeCableTests runtimeCableTests;
+#endif
 
 GlobalRoutingManager::Signal::Signal(const String& id_) :
 	SlotBase(id_, SlotType::Signal),

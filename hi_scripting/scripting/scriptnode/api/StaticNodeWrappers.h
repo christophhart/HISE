@@ -87,6 +87,7 @@ struct OpaqueNodeDataHolder: public data::base,
 	OpaqueNodeDataHolder(OpaqueNode& n, NodeBase* pn);
 
 	~OpaqueNodeDataHolder();
+	void resendExternalData();
 
 	void forceRebuild(ExternalData::DataType dt, int index) override
 	{
@@ -215,11 +216,8 @@ public:
 
 	virtual ~InterpretedNodeBase() 
 	{
-		if(runtimeTargetMaster != nullptr)
-		{
-			runtimeTargetMaster->connectToRuntimeTargets(obj.getWrappedObject(), false);
-			runtimeTargetMaster = nullptr;
-		}
+		disconnectRuntimeTargets();
+		opaqueDataHolder = nullptr;
 
 		if (nodeFactory != nullptr)
 		{
@@ -227,7 +225,37 @@ public:
 		}
 	};
 
-	Processor* runtimeTargetMaster = nullptr;
+	void disconnectRuntimeTargets()
+	{
+		// The derived wrapper is already gone during base destruction. Use the original host.
+		if (auto p = runtimeTargetMaster.get())
+		{
+			runtimeTargetMaster = nullptr;
+			p->connectToRuntimeTargets(obj.getWrappedObject(), false);
+		}
+	}
+
+	void setRuntimeTargetsConnected(bool shouldConnect)
+	{
+		if (!shouldConnect)
+		{
+			disconnectRuntimeTargets();
+			return;
+		}
+
+		auto& node = obj.getWrappedObject();
+		auto p = dynamic_cast<Processor*>(asWrapperNode()->getScriptProcessor());
+		if (p == nullptr || runtimeTargetMaster.get() == p)
+			return;
+
+		disconnectRuntimeTargets();
+		runtimeTargetMaster = p;
+		p->connectToRuntimeTargets(node, true);
+
+		// A backend switch changes the receiver, not the editor or its data listeners.
+		if (node.ownsSnexNode() && opaqueDataHolder != nullptr)
+			opaqueDataHolder->resendExternalData();
+	}
 	
 	InterpretedNodeBase() = default;
 
@@ -254,11 +282,8 @@ public:
 
 		auto hasRuntimeTargets = cppgen::CustomNodeProperties::isRuntimeTarget<T>();
 
-		if(hasRuntimeTargets)
-		{
-			runtimeTargetMaster = dynamic_cast<Processor*>(asWrapperNode()->getScriptProcessor());
-			runtimeTargetMaster->connectToRuntimeTargets(obj.getWrappedObject(), true);
-		}
+		if (hasRuntimeTargets)
+			setRuntimeTargetsConnected(true);
 	}
 
 	ExternalDataHolder* setOpaqueDataEditor(bool addDragger)
@@ -306,8 +331,8 @@ public:
 
 		if (nodeFactory != nullptr)
 		{
-			auto p = dynamic_cast<Processor*>(asWrapperNode()->getScriptProcessor());
-			p->connectToRuntimeTargets(*on, false);
+			disconnectRuntimeTargets();
+			opaqueDataHolder = nullptr;
 			nodeFactory->deinitOpaqueNode(on);
 			nodeFactory = nullptr;
 		}
@@ -363,11 +388,9 @@ public:
 
 		this->obj.initialise(asWrapperNode());
 
-		setOpaqueDataEditor(addDragger);
-		
 		postInit();
-		auto p = dynamic_cast<Processor*>(asWrapperNode()->getScriptProcessor());
-		p->connectToRuntimeTargets(obj.getWrappedObject(), true);
+		setRuntimeTargetsConnected(true);
+		setOpaqueDataEditor(addDragger);
 		return true;
 	}
 
@@ -413,6 +436,7 @@ private:
 	} reloadData;
 #endif
 
+	WeakReference<Processor> runtimeTargetMaster;
 	ScopedPointer<OpaqueNodeDataHolder> opaqueDataHolder;
 
 	WrapperNode* asWrapperNode()
@@ -441,11 +465,7 @@ public:
 
 	void connectToRuntimeTarget(bool shouldConnect) override
 	{
-		auto p = dynamic_cast<Processor*>(getScriptProcessor());
-		p->connectToRuntimeTargets(obj.getWrappedObject(), shouldConnect);
-
-		if(!shouldConnect)
-			runtimeTargetMaster = nullptr;
+		setRuntimeTargetsConnected(shouldConnect);
 	}
 
     template <typename T, typename ComponentType, bool AddDataOffsetToUIPtr, bool UseNodeBaseAsUI> static NodeBase* createNode(DspNetwork* n, ValueTree d) 
@@ -516,11 +536,7 @@ public:
 
 	void connectToRuntimeTarget(bool shouldConnect) override
 	{
-		auto p = dynamic_cast<Processor*>(getScriptProcessor());
-		p->connectToRuntimeTargets(obj.getWrappedObject(), shouldConnect);
-
-		if(!shouldConnect)
-			runtimeTargetMaster = nullptr;
+		setRuntimeTargetsConnected(shouldConnect);
 	}
 
 	bool isProcessingHiseEvent() const override
@@ -626,11 +642,7 @@ struct InterpretedCableNode : public ModulationSourceNode,
 
 	void connectToRuntimeTarget(bool shouldConnect) override
 	{
-		auto p = dynamic_cast<Processor*>(getScriptProcessor());
-		p->connectToRuntimeTargets(obj.getWrappedObject(), shouldConnect);
-
-		if(!shouldConnect)
-			runtimeTargetMaster = nullptr;
+		setRuntimeTargetsConnected(shouldConnect);
 	}
 
 	String getNodeDescription() const override { return obj.getWrappedObject().getDescription(); }

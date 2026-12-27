@@ -1221,6 +1221,30 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 			}
 			node.connectToRuntimeTarget(false, c);
 			expect(source.targets.isEmpty(), backend + " disconnect");
+
+			/** Setup: A new provider with the same hash as the disconnected source.
+			 *  Scenario: Reconnect the live instance and broadcast from both providers.
+			 *  Expected: Only the replacement can drive it, and teardown leaves both empty.
+			 */
+			if (enabled)
+			{
+				Source replacement;
+				replacement.hash = source.hash;
+				auto next = replacement.createConnection();
+				next.connectFunction = Source::add;
+				next.disconnectFunction = Source::remove;
+				next.sendBackFunction = (void*)Source::send;
+				node.connectToRuntimeTarget(true, next);
+				expectEquals(replacement.targets.size(), generated ? 1 : 2, backend + " same hash");
+				Source::send(&replacement, 0.625);
+				Source::send(&source, 0.125);
+				span<float, 2> data = { 1.0f, 1.0f };
+				node.processFrame(data);
+				expectWithinAbsoluteError(data[0], generated ? std::tanh(0.625f) : 0.625f, 0.00001f, backend);
+				node.connectToRuntimeTarget(false, next);
+				expect(replacement.targets.isEmpty() && source.targets.isEmpty(), backend + " replacement teardown");
+			}
+
 			source.hash = generated ? String("Other").hashCode() : 789;
 			node.connectToRuntimeTarget(true, c);
 			expectEquals(source.targets.size(), enabled ? 1 : 0, backend + " empty");
@@ -1305,6 +1329,40 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 			session->setUseInterpreter(false);
 			other->setUseInterpreter(false);
 			verify(session, other, "MIR");
+
+			/** Setup: One opaque placement backed by a live dual-backend session.
+			 *  Scenario: Detach before switching and replay the cable after each switch.
+			 *  Expected: Only the selected backend receives values, including on return to MIR.
+			 */
+			if (callback == "valid")
+			{
+				Source cable;
+				auto c = cable.createConnection();
+				c.connectFunction = Source::add;
+				c.disconnectFunction = Source::remove;
+				c.sendBackFunction = (void*)Source::send;
+				auto wrapper = std::make_unique<scriptnode::SnexCallableObjectNode>();
+				wrapper->setObject(session);
+				scriptnode::OpaqueNode node;
+				node.create(std::move(wrapper));
+				for (bool interpret : { false, true, false })
+				{
+					session->setUseInterpreter(interpret);
+					node.connectToRuntimeTarget(true, c);
+					expectEquals(cable.targets.size(), 2, "active backend only");
+					PrepareSpecs ps;
+					ps.sampleRate = 48000.0;
+					ps.numChannels = 2;
+					ps.blockSize = 64;
+					node.prepare(ps);
+					span<float, 2> frame = { 1.0f, 1.0f };
+					node.processFrame(frame);
+					expect(frame[0] == 0.25f && frame[1] == 0.5f, "fresh initial values");
+					Source::send(&cable, 0.875);
+					node.connectToRuntimeTarget(false, c);
+					expect(cable.targets.isEmpty(), "disconnect before backend switch");
+				}
+			}
 		}
 #if HISE_INCLUDE_SNOB
 		cppgen::SnexCppConverter exporter(cd, provider());

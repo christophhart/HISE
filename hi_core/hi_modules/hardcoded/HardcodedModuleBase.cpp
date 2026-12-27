@@ -60,7 +60,7 @@ public:
 
 		addAndMakeVisible(selector);
 
-		selector.setText(getEffect()->currentEffect, dontSendNotification);
+		selector.setText(getEffect()->snobFailed ? String("No network") : getEffect()->currentEffect, dontSendNotification);
 		rebuildParameters();
 
 	};
@@ -89,9 +89,17 @@ public:
 
 	void onEffectChange()
 	{
-		if (!getEffect()->setEffect(selector.getText(), true))
-			selector.setText(getEffect()->currentEffect, dontSendNotification);
-		repaint();
+		auto p = getProcessor();
+		auto replace = [id = selector.getText()](Processor* processor)
+		{
+			auto fx = dynamic_cast<HardcodedSwappableEffect*>(processor);
+			if (!fx->setEffect(id, true) && fx->opaqueNode != nullptr)
+				fx->effectUpdater.sendMessage(sendNotificationAsync, fx->currentEffect, false, fx->numParameters);
+			return SafeFunctionCall::OK;
+		};
+
+		p->getMainController()->getKillStateHandler().killVoicesAndCall(p, replace,
+			MainController::KillStateHandler::TargetThread::SampleLoadingThread);
 	}
 
 	String getErrorMessage()
@@ -572,7 +580,7 @@ void HardcodedSwappableEffect::preallocateUnloadedParameters(Array<Identifier> u
 bool HardcodedSwappableEffect::hasLoadedButUncompiledEffect() const
 {
 #if USE_BACKEND
-	return currentEffect.isNotEmpty() && (factory == nullptr || factory->getNumNodes() == 0);
+	return !snobFailed && currentEffect.isNotEmpty() && (factory == nullptr || factory->getNumNodes() == 0);
 #else
 		return false;
 #endif
@@ -609,13 +617,19 @@ void HardcodedSwappableEffect::disconnectRuntimeTargets(Processor* p)
 
 bool HardcodedSwappableEffect::setEffect(const String& factoryId, bool /*unused*/)
 {
-	if (factoryId == currentEffect)
+	if (factoryId == currentEffect && opaqueNode != nullptr)
 		return true;
 
 	auto idx = getModuleList().indexOf(factoryId);
 	ScopedPointer<OpaqueNode> newNode;
 
-	// A failed artifact load must leave the current callbacks, listeners and runtime targets intact.
+	if (idx == -1 && factoryId.isNotEmpty() && factoryId != "No network" &&
+		(snobFailed || (opaqueNode != nullptr && opaqueNode->ownsSnexNode())))
+	{
+		failSnob(factoryId, "Cannot find project node " + factoryId);
+		return false;
+	}
+
 	if (idx != -1)
 	{
 		newNode = new OpaqueNode();
@@ -624,18 +638,40 @@ bool HardcodedSwappableEffect::setEffect(const String& factoryId, bool /*unused*
 			String error;
 #if USE_BACKEND
 			if (auto project = dynamic_cast<scriptnode::dll::ProjectNodeFactory*>(factory.get()))
+			{
 				error = project->getInitError();
+				if (idx >= project->getNumDllNodes())
+				{
+					failSnob(factoryId, error);
+					return false;
+				}
+			}
 #endif
 			if (error.isEmpty())
 				error = "Cannot initialise project node " + factoryId;
 			errorBroadcaster.sendMessage(sendNotificationAsync, error);
 			return false;
 		}
+
+		if (newNode->ownsSnexNode())
+		{
+			auto illegalIds = getIllegalParameterIds();
+			for (const auto& p : OpaqueNode::ParameterIterator(*newNode))
+			{
+				auto id = p.info.getId();
+				if (illegalIds.contains(id))
+				{
+					failSnob(factoryId, String("Reserved parameter ID in network: ") + id);
+					return false;
+				}
+			}
+		}
 	}
 
 	disconnectRuntimeTargets(&asProcessor());
 	listeners.clear();
-
+	snobFailed = false;
+	snobPrepared = false;
 	modProperties.reset();
 
 	if (idx != -1)
@@ -661,7 +697,12 @@ bool HardcodedSwappableEffect::setEffect(const String& factoryId, bool /*unused*
 			}
 		});
 
-		auto ok = prepareOpaqueNode(newNode);
+		auto ok = prepareForPlayback(newNode);
+		if (ok.failed() && newNode->ownsSnexNode())
+		{
+			failSnob(factoryId, ok.getErrorMessage(), newNode);
+			return false;
+		}
 
 		errorBroadcaster.sendMessage(sendNotificationAsync, ok.getErrorMessage());
 
@@ -730,6 +771,13 @@ bool HardcodedSwappableEffect::setEffect(const String& factoryId, bool /*unused*
 		{
 			SimpleReadWriteLock::ScopedWriteLock sl(lock);
 			std::swap(newNode, opaqueNode);
+			if (newNode != nullptr && newNode->ownsSnexNode())
+			{
+				channelCountMatches = false;
+				numParameters = 0;
+				parameterRanges.clear();
+				asProcessor().updateParameterSlots();
+			}
 		}
 	}
 
@@ -748,6 +796,12 @@ bool HardcodedSwappableEffect::swap(HotswappableProcessor* other)
 	if (auto otherFX = dynamic_cast<HardcodedSwappableEffect*>(other))
 	{
 		if (otherFX->isPolyphonic() != isPolyphonic())
+			return false;
+
+		// SNOB preparation, runtime targets and data bindings belong to the original host.
+		// Reject before moving any state, including the selected ID of a failed placement.
+		if (snobFailed || otherFX->snobFailed || (opaqueNode != nullptr && opaqueNode->ownsSnexNode()) ||
+			(otherFX->opaqueNode != nullptr && otherFX->opaqueNode->ownsSnexNode()))
 			return false;
 
 #if USE_BACKEND
@@ -1113,7 +1167,7 @@ bool HardcodedSwappableEffect::processHardcoded(AudioSampleBuffer& b, HiseEventB
 {
 	if (opaqueNode != nullptr)
 	{
-		if (!channelCountMatches)
+		if (!canProcessNode())
 			return false;
 
 		auto d = (float**)alloca(sizeof(float*) * numChannelsToRender);
@@ -1137,8 +1191,8 @@ bool HardcodedSwappableEffect::processHardcoded(AudioSampleBuffer& b, HiseEventB
 
 void HardcodedSwappableEffect::renderData(ProcessDataDyn& data)
 {
-	jassert(opaqueNode != nullptr);
-	opaqueNode->process(data);
+	if (canProcessNode())
+		opaqueNode->process(data);
 }
 
 bool HardcodedSwappableEffect::hasHardcodedTail() const
@@ -1157,6 +1211,91 @@ float* HardcodedSwappableEffect::getParameterPtr(int index) const
 		return static_cast<float*>(lastParameters.getObjectPtr()) + index;
 	return
 		nullptr;
+}
+
+void HardcodedSwappableEffect::failSnob(const String& id, const String& error, OpaqueNode* connectedCandidate)
+{
+	// Replacement and preparation run with voices suspended. Never upgrade a reader lock here.
+	SimpleReadWriteLock::ScopedWriteLock sl(lock);
+	channelCountMatches = false;
+	snobPrepared = false;
+	snobFailed = true;
+	listeners.clear();
+
+	// The previous node was disconnected before the candidate received its external data.
+	if (connectedCandidate != nullptr)
+	{
+		asProcessor().connectToRuntimeTargets(*connectedCandidate, false);
+		factory->deinitOpaqueNode(connectedCandidate);
+	}
+	else
+		disconnectRuntimeTargets(&asProcessor());
+
+	if (opaqueNode != nullptr)
+	{
+		factory->deinitOpaqueNode(opaqueNode);
+		opaqueNode = nullptr;
+	}
+
+	currentEffect = id;
+	hash = -1;
+	numParameters = 0;
+	parameterRanges.clear();
+	unloadedParameters.clear();
+	modProperties.reset();
+	asProcessor().updateParameterSlots();
+	effectUpdater.sendMessage(sendNotificationAsync, "No network", true, 0);
+	errorBroadcaster.sendMessage(sendNotificationAsync, error.isNotEmpty() ? error : "Cannot load SNOB " + id);
+}
+
+Result HardcodedSwappableEffect::prepareForPlayback(OpaqueNode* n)
+{
+	if (n == nullptr || !n->ownsSnexNode())
+		return prepareOpaqueNode(n);
+
+	snobPrepared = false;
+	if (asProcessor().getSampleRate() <= 0.0 || asProcessor().getLargestBlockSize() <= 0)
+		return Result::ok(); // Defer processing until the host supplies valid specs.
+
+	try
+	{
+		auto result = prepareOpaqueNode(n);
+		snobPrepared = result.wasOk();
+		return result;
+	}
+	catch (const scriptnode::Error& e)
+	{
+#if USE_BACKEND
+		return Result::fail(ScriptnodeExceptionHandler::getErrorMessage(e));
+#else
+		ignoreUnused(e);
+		return Result::fail("SNOB preparation failed");
+#endif
+	}
+}
+
+void HardcodedSwappableEffect::reprepareOpaqueNode()
+{
+	SimpleReadWriteLock::ScopedWriteLock sl(lock);
+	if (opaqueNode == nullptr)
+		return;
+
+	auto result = prepareForPlayback(opaqueNode);
+	if (result.failed() && opaqueNode->ownsSnexNode())
+		failSnob(currentEffect, result.getErrorMessage());
+	else
+		errorBroadcaster.sendMessage(sendNotificationAsync, result.getErrorMessage());
+}
+
+void HardcodedSwappableEffect::reportPrepareFailure(const String& error)
+{
+	if (opaqueNode != nullptr && opaqueNode->ownsSnexNode())
+		failSnob(currentEffect, error);
+	else
+	{
+		channelCountMatches = false;
+		errorBroadcaster.sendMessage(sendNotificationAsync, error);
+	}
 }
 
 Result HardcodedSwappableEffect::prepareOpaqueNode(OpaqueNode* n)
@@ -1218,9 +1357,13 @@ int HardcodedSwappableEffect::getNumDataObjects(ExternalData::DataType t) const
 void HardcodedSwappableEffect::onDllReload(HardcodedSwappableEffect& fx, const std::pair<scriptnode::dll::ProjectDll*,
 	scriptnode::dll::ProjectDll*>& update)
 {
+	if (fx.shutdownCalled)
+		return;
+
 	auto manager = dynamic_cast<BackendProcessor*>(fx.mc_)->dllManager;
 	auto replacement = std::make_unique<scriptnode::dll::ProjectNodeFactory>(update.second, manager->getSnobs());
-	if (fx.opaqueNode != nullptr && fx.opaqueNode->ownsSnexNode())
+	// A DLL-only reload does not replace the project SNOB snapshot or retry a failed placement.
+	if (fx.snobFailed || (fx.opaqueNode != nullptr && fx.opaqueNode->ownsSnexNode()))
 	{
 		fx.factory = replacement.release();
 		return;
@@ -1236,7 +1379,8 @@ void HardcodedSwappableEffect::onDllReload(HardcodedSwappableEffect& fx, const s
 
 	fx.setEffect("", true);
 	fx.factory = replacement.release();
-	fx.setEffect(thisId, true);
+	if (!fx.setEffect(thisId, true))
+		return;
 
 	debugToConsole(dynamic_cast<Processor*>(&fx), "Reloading FX " + thisId);
 
@@ -1272,10 +1416,9 @@ juce::StringArray HardcodedSwappableEffect::getModuleList() const
 var HardcodedSwappableEffect::getParameterProperties() const
 {
     Array<var> list;
-    
+	SimpleReadWriteLock::ScopedReadLock sl(lock);
     if(opaqueNode != nullptr)
     {
-		SimpleReadWriteLock::ScopedReadLock sl(lock);
 
 		for (const auto& p : OpaqueNode::ParameterIterator(*opaqueNode))
 		{

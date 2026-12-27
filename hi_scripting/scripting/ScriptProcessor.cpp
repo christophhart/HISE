@@ -1367,6 +1367,10 @@ UriError JavascriptProcessor::compileInternal()
 				}
 
 				lastCompileWasOK = false;
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+				// onInit may already have constructed (and connected) a replacement graph.
+				for (auto network : networks) network->stopGraph();
+#endif
 
 				scriptEngine->rebuildDebugInformation();
 				return lastResult;
@@ -2917,7 +2921,19 @@ void JavascriptThreadPool::toggleBackend(UriBreakpoint::Owner* owner, const Stri
 		[safeOwner, useInterpreter](Processor*)
 		{
 			if (auto* session = safeOwner.get())
+			{
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+				if (auto graph = dynamic_cast<JavascriptProcessor::GraphDebugSession*>(session))
+				{
+					if (graph->getParent() != nullptr)
+						if (auto node = graph->node.get())
+							if (auto network = node->getRootNetwork())
+								network->switchGraphBackend(*node, *graph, useInterpreter);
+					return SafeFunctionCall::OK;
+				}
+#endif
 				session->setUseInterpreter(useInterpreter);
+			}
 
 			return SafeFunctionCall::OK;
 		}, MainController::KillStateHandler::TargetThread::ScriptingThread);

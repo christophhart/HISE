@@ -135,3 +135,27 @@ Keep `registerTestTypes` until `routing::global_cable` is available in SNEX. As 
 - Existing audio-rate test signals supply modulation data at `hostSampleRate * oversampling / HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR`.
 - Buffer positions remain aligned with audio processing across variable block sizes and event subdivisions.
 - Native modulation nodes interpret and apply the supplied signal.
+
+
+## M7 - Integrate instance-local runtime connections with HISE lifecycle management
+
+- accepted: Maintainer accepted after live HISE 4.9.7 Demo Project verification. Temporary M7Check Script FX and M7Probe graph verified 0.375 initial delivery, live updates, two receivers in series, recompilation, missing mandatory hash 2349136 stopping processing, and successful recovery. Interpreter -> MIR -> Interpreter preserved current values 0.875 and 0.65625 before further events. Maintainer observed RuntimeTargets (1) after switches and none after unload; post-unload cable send succeeded. Temporary probe removed. Debug playground passed 1009 tests. HISE unit-test flag not enabled. Broader modulation and deployment proof remains for M8.
+
+### Interview progress
+- Review: M7 interview decisions so far: Cover interactive graph sessions, project SNOB placements and hardcoded SNOB modules, not legacy Workbench core.snex_node. Replay lastValue synchronously to each newly added shared native cable receiver before binary data, never on duplicate add. Fail closed on replacement compilation, SNOB loading or preparation errors: report immediately, disconnect old and candidate instances, stop affected network processing until a valid replacement; no rollback. Treat Interpreter/MIR switches as lifecycle transitions under existing voice suspension: disconnect while the old backend is selected, switch and refresh callables, rebind parameters, connect the selected backend, supply external data and prepare before resuming. Inactive backends must not retain subscriptions. Implementation not yet authorized.
+<!-- end interview progress -->
+
+
+- Integrate host resource enumeration and connection lifecycle handling using `hi_core/hi_core/MainController.cpp` and `hi_core/hi_modules/hardcoded/HardcodedModuleBase.cpp` as references.
+- Apply the existing hardcoded module lifecycle ordering to SNEX instance creation, replacement, preparation and destruction.
+- Determine how failed replacement preserves or restores existing connections.
+- Preserve SNOB validation against unbound process-local dependencies.
+
+### Acceptance
+
+- A real HISE connection supports clean replacement and teardown without stale subscribers or invalid connections.
+- A replacement source with the same hash is connected only after explicit disconnection of the previous source.
+- Fixed targets receive required connections before preparation, and registration-time value delivery reaches initialized nodes.
+- Independent and reloaded instances receive fresh connections without sharing live connection state.
+
+- Sync progress: M7 is next with no reported external blockers. Implementation and verification remain pending.

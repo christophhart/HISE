@@ -110,6 +110,97 @@ bool DspNetwork::isGraphDebugging() const
 	return graphSource && graphSource->debugInstances && graphSource->active.load();
 }
 
+void DspNetwork::stopGraph()
+{
+	if (graphSource) stopNetwork();
+}
+
+void DspNetwork::switchGraphBackend(NodeBase& node, snex::SnexSession& session, bool useInterpreter)
+{
+	// JavascriptThreadPool has suspended voices. An editor may still own a retired session.
+	SimpleReadWriteLock::ScopedWriteLock sl(getConnectionLock());
+	if (!isGraphDebugging() || exceptionHandler.networkStopped || !nodes.contains(&node) ||
+		session.isUsingInterpreter() == useInterpreter)
+		return;
+
+	initialised = false;
+	try
+	{
+		node.connectToRuntimeTarget(false);
+		// The editor can retain these bindings even when refresh fails and destroys their storage.
+		for (int i = 0; i < node.getNumParameters(); ++i)
+		{
+			if (auto binding = node.getParameterFromIndex(i)->getDynamicParameter())
+			{
+				binding->obj = nullptr;
+				binding->f = nullptr;
+			}
+		}
+		session.setUseInterpreter(useInterpreter); // Refresh callables, then synchronously rebind parameters.
+		if (session.getLastResult().failed())
+			exceptionHandler.addCustomError(&node, Error::CompileFail, session.getLastResult().getErrorMessage());
+
+		if (exceptionHandler.isOk())
+			node.connectToRuntimeTarget(true); // Also supplies the existing external data to the new backend.
+
+		if (exceptionHandler.isOk() && currentSpecs)
+		{
+			prepareGraph(); // Already adjusted for the network's block size and processing rate.
+			return;
+		}
+
+		if (exceptionHandler.isOk())
+			exceptionHandler.addCustomError(&node, Error::InitialisationError, "Missing graph preparation specs");
+	}
+	catch (const Error& e)
+	{
+		exceptionHandler.addError(&node, e);
+	}
+	catch (const String& message)
+	{
+		exceptionHandler.addCustomError(&node, Error::InitialisationError, message);
+	}
+	catch (...)
+	{
+		exceptionHandler.addCustomError(&node, Error::InitialisationError, "Graph backend switch failed");
+	}
+	stopGraph();
+}
+
+void DspNetwork::prepareGraph()
+{
+	initialised = false;
+	auto rootNode = getRootNode();
+	try
+	{
+		if (rootNode && exceptionHandler.isOk())
+		{
+			runPostInitFunctions();
+			if (exceptionHandler.isOk()) rootNode->prepare(currentSpecs);
+			if (exceptionHandler.isOk()) runPostInitFunctions();
+			if (exceptionHandler.isOk()) rootNode->reset();
+			if (exceptionHandler.isOk())
+			{
+				initialised = true;
+				return;
+			}
+		}
+	}
+	catch (const Error& e)
+	{
+		exceptionHandler.addError(rootNode, e);
+	}
+	catch (const String& message)
+	{
+		exceptionHandler.addCustomError(rootNode, Error::InitialisationError, message);
+	}
+	catch (...)
+	{
+		exceptionHandler.addCustomError(rootNode, Error::InitialisationError, "Graph preparation failed");
+	}
+	stopGraph();
+}
+
 void DspNetwork::setGraphDebugging(bool enabled)
 {
 	if (!graphSource || !graphSource->active.load()) return;
@@ -391,6 +482,7 @@ DspNetwork::DspNetwork(hise::ProcessorWithScriptingContent* p, ValueTree data_, 
 
 DspNetwork::~DspNetwork()
 {
+	disconnectNodes();
 #if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	if (graphSource) graphSource->active = false;
 	graphSource.reset();
@@ -860,9 +952,23 @@ NodeBase::List DspNetwork::getListOfNodesWithPath(const NamespacedIdentifier& id
 	return list;
 }
 
+void DspNetwork::disconnectNodes()
+{
+	for (auto node : nodes)
+		node->connectToRuntimeTarget(false);
+}
+
+void DspNetwork::stopNetwork()
+{
+	exceptionHandler.networkStopped = true;
+	initialised = false;
+	disconnectNodes();
+}
+
 void DspNetwork::reset()
 {
 	SimpleReadWriteLock::ScopedWriteLock sl(getConnectionLock());
+	if (exceptionHandler.networkStopped) return;
 
 	if (auto rn = getRootNode())
 		rn->reset();
@@ -870,6 +976,10 @@ void DspNetwork::reset()
 
 void DspNetwork::handleHiseEvent(HiseEvent& e)
 {
+	if (exceptionHandler.networkStopped) return;
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (graphSource && (!initialised || !exceptionHandler.isOk())) return;
+#endif
 	getRootNode()->handleHiseEvent(e);
 }
 
@@ -923,7 +1033,18 @@ void DspNetwork::setForwardControlsToParameters(bool shouldForward)
 
 void DspNetwork::prepareToPlay(double sampleRate, double blockSize)
 {
-	runPostInitFunctions();
+	if (exceptionHandler.networkStopped) return;
+	// NodeContainer clears each child's diagnostics before prepare. A failed factory
+	// placeholder has no implementation to prepare, so it cannot recover that way.
+	if (exceptionHandler.hasFailedProjectNode())
+	{
+		stopNetwork();
+		return;
+	}
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (!graphSource)
+#endif
+		runPostInitFunctions();
 
 	if (sampleRate > 0.0)
 	{
@@ -938,6 +1059,15 @@ void DspNetwork::prepareToPlay(double sampleRate, double blockSize)
 			currentSpecs.sampleRate = sampleRate;
 			currentSpecs.blockSize = (int)blockSize;
 
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+			if (graphSource)
+			{
+				currentSpecs.voiceIndex = getPolyHandler();
+				if (currentSpecs.numChannels > 0) prepareGraph();
+				else initialised = false;
+				return;
+			}
+#endif
             if(currentSpecs.numChannels == 0)
                 return;
             
@@ -946,6 +1076,11 @@ void DspNetwork::prepareToPlay(double sampleRate, double blockSize)
 				currentSpecs.voiceIndex = getPolyHandler();
 
 				getRootNode()->prepare(currentSpecs);
+				if (exceptionHandler.hasFailedProjectNode())
+				{
+					stopNetwork();
+					return;
+				}
 				runPostInitFunctions();
 				getRootNode()->reset();
 			}
@@ -1158,6 +1293,7 @@ bool DspNetwork::deleteIfUnused(String id)
 		{
 			if (!isInSignalPath(n))
 			{
+				n->connectToRuntimeTarget(false);
 				nodes.removeObject(n);
 				return true;
 			}
@@ -1745,11 +1881,14 @@ void DspNetwork::Holder::clearAllNetworks()
 	{
 		SimpleReadWriteLock::ScopedWriteLock l(getNetworkLock());
 		std::swap(networks, oldNetworks);
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 		for (auto* network : oldNetworks)
+		{
+#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 			if (network->graphSource) network->graphSource->active = false;
 #endif
-		networks.clear();
+			// External script and editor references can keep any placement alive.
+			network->stopNetwork();
+		}
 		activeNetwork = nullptr;
 	}
 }
@@ -1797,6 +1936,7 @@ void DspNetwork::Holder::connectRuntimeTargets(Processor*)
 {
 	if(auto n = getActiveNetwork())
 	{
+		if (!n->getExceptionHandler().isOk()) return;
 		for(auto node: n->nodes)
 		{
 			node->connectToRuntimeTarget(true);
@@ -1806,13 +1946,8 @@ void DspNetwork::Holder::connectRuntimeTargets(Processor*)
 
 void DspNetwork::Holder::disconnectRuntimeTargets(Processor*)
 {
-	if(auto n = getActiveNetwork())
-	{
-		for(auto node: n->nodes)
-		{
-			node->connectToRuntimeTarget(false);
-		}
-	}
+	for (auto network : networks)
+		network->disconnectNodes();
 }
 
 ExternalDataHolder* DspNetwork::Holder::getExternalDataHolder()
@@ -1879,7 +2014,7 @@ void DspNetwork::Holder::unload()
 #if USE_BACKEND
     auto& manager = dynamic_cast<BackendProcessor*>(dynamic_cast<ControlledObject*>(this)->getMainController())->workbenches;
     manager.setCurrentWorkbench(nullptr, false);
-    networks.clear();
+    clearAllNetworks();
     setActiveNetwork(nullptr);
 
 	if(auto extra = dynamic_cast<JavascriptProcessor*>(this)->getExtraModulationHandler())
@@ -1930,17 +2065,22 @@ struct GraphDebugNode final : public SnexCallableObjectNode, public snex::SnexSe
 		// refreshCallables replaced the parameter storage. Keep the existing modulation targets.
 		if (auto n = session->node.get())
 		{
+			if (session->getLastResult().failed()) return;
 			ParameterDataList parameters;
 			createParameters(parameters);
+			if (parameters.size() != n->getNumParameters())
+				throw String("Graph parameter count changed during backend switch");
 			opaque.fillParameterList(parameters);
 			for (auto& p : parameters)
 			{
-				if (auto parameter = n->getParameterFromName(p.info.getId()))
-				{
-					auto binding = parameter->getDynamicParameter();
-					binding->obj = p.callback.getObjectPtr();
-					binding->f = p.callback.getFunction();
-				}
+				auto parameter = n->getParameterFromName(p.info.getId());
+				if (!parameter || !parameter->getDynamicParameter() || !p.callback.getFunction())
+					throw String("Cannot rebind graph parameter ") + p.info.getId();
+
+				auto binding = parameter->getDynamicParameter();
+				binding->obj = p.callback.getObjectPtr();
+				binding->f = p.callback.getFunction();
+				binding->call(parameter->getValue());
 			}
 		}
 	}
@@ -2040,6 +2180,8 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 	{
 		if (f.getFileNameWithoutExtension() == id)
 		{
+			// Retire the previous graph before any source, import or factory failure can return.
+			clearAllNetworks();
 			auto factory = jp->getSnexFactoryReference();
 
 			snex::SnexCallableObjectBase::CreateData cd;
@@ -2142,7 +2284,6 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 						}
 					}
 
-					this->clearAllNetworks();
 					auto newNetwork = new DspNetwork(asScriptProcessor, output.network, isPolyphonic(), nullptr, local);
 
 					if (vk != nullptr)
@@ -2161,6 +2302,8 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 						location.charIndex = child->charIndex;
 						source.declarations.emplace("project." + name, location);
 					}
+					// A failed factory may have installed a placeholder alongside live sibling nodes.
+					if (!newNetwork->getExceptionHandler().isOk()) newNetwork->stopGraph();
 					networks.add(newNetwork);
 
 					setActiveNetwork(newNetwork);
@@ -2853,7 +2996,24 @@ String ScriptnodeExceptionHandler::Item::toString(const String& customErrorMessa
 
 bool ScriptnodeExceptionHandler::isOk() const noexcept
 {
-	return items.isEmpty();
+	return !networkStopped && items.isEmpty();
+}
+
+bool ScriptnodeExceptionHandler::hasFailedProjectNode() const
+{
+#if USE_BACKEND
+	for (const auto& item : items)
+	{
+		auto node = item.node.get();
+		if (item.error.error == Error::InitialisationError && dynamic_cast<UncompiledNode*>(node))
+			return true;
+		if (auto n = dynamic_cast<InterpretedNode*>(node))
+			if (n->getWrapperType().getWrappedObject().ownsSnexNode()) return true;
+		if (auto n = dynamic_cast<InterpretedModNode*>(node))
+			if (n->getWrapperType().getWrappedObject().ownsSnexNode()) return true;
+	}
+#endif
+	return false;
 }
 
 void ScriptnodeExceptionHandler::addCustomError(NodeBase* n, Error::ErrorCode c, const String& errorMessage)

@@ -92,6 +92,8 @@ void InterpretedNode::prepare(PrepareSpecs specs)
 	}
 	catch (Error& s)
 	{
+		if (obj.getWrappedObject().ownsSnexNode())
+			disconnectRuntimeTargets();
 		exceptionHandler.addError(this, s);
 	}
 
@@ -191,6 +193,8 @@ void InterpretedModNode::prepare(PrepareSpecs specs)
 	}
 	catch (Error& s)
 	{
+		if (obj.getWrappedObject().ownsSnexNode())
+			disconnectRuntimeTargets();
 		exceptionHandler.addError(this, s);
 	}
 }
@@ -283,6 +287,12 @@ OpaqueNodeDataHolder::OpaqueNodeDataHolder(OpaqueNode& n, NodeBase* pn) :
 	// The flattened position in data is only for holder lookups, never for DSP callbacks.
 	for (auto d : data)
 		d->initialise(parentNode);
+}
+
+void OpaqueNodeDataHolder::resendExternalData()
+{
+	for (auto d : data)
+		d->updateExternalData();
 }
 
 OpaqueNodeDataHolder::~OpaqueNodeDataHolder()

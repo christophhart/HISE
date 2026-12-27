@@ -133,6 +133,12 @@ private:
 
 	bool autofixInternal(NodeBase* n, Error::ErrorCode code);
 
+	friend class DspNetwork;
+	// Some processors call the root directly after checking isOk(). A cleared diagnostic
+	// must not make a retired or partially initialised network runnable again.
+	bool networkStopped = false;
+	bool hasFailedProjectNode() const;
+
 	String customErrorMessage;
 	Array<Item> items;
 };
@@ -519,6 +525,8 @@ public:
 	bool hasGraphSource() const { return graphSource != nullptr; }
 	bool isGraphDebugging() const;
 	void setGraphDebugging(bool enabled);
+	void switchGraphBackend(NodeBase& node, snex::SnexSession& session, bool useInterpreter);
+	void stopGraph();
 	UriLocation getProjectNodeSource(NodeBase* node);
 #endif
 
@@ -827,6 +835,8 @@ private:
 	double originalSampleRate = 0.0;
 
 	ScriptnodeExceptionHandler exceptionHandler;
+	void disconnectNodes();
+	void stopNetwork();
 
 #if USE_BACKEND
 	bool enableUndo = true;
@@ -883,6 +893,7 @@ private:
 #if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	struct GraphSourceSynchroniser;
 	std::shared_ptr<GraphSourceSynchroniser> graphSource;
+	void prepareGraph();
 #endif
 
 	WeakReference<Holder> parentHolder;
