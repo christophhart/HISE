@@ -28,11 +28,13 @@ namespace cli {
 */
 struct TestSignalGenerator
 {
-	static hise::ValidatedJSON create();
+	static hise::ValidatedJSON create(int oversampling = 1);
+	static int controlLength(int hostSamples, int oversampling);
 	static juce::var defaultSignal();
 
 private:
 	static juce::var toArray(const juce::var::NativeFunctionArgs& args);
+	static juce::var mod(const juce::var::NativeFunctionArgs& args, int oversampling);
 	static juce::var fromArray(const juce::var::NativeFunctionArgs& args);
 	static juce::var silence(const juce::var::NativeFunctionArgs& args);
 	static juce::var impulse(const juce::var::NativeFunctionArgs& args);

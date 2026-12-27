@@ -15,19 +15,6 @@
 - Comprehensive modulation coverage, polyphonic lifecycle behaviour and real neural network integration are possible extensions beyond the representative architectural proof.
 - A `Macro` target enum entry exists, but no active consumer has been identified.
 
-## M6 - Supply signal-based modulation targets in standalone simulation
-
-- Extend `AudioCallbackSimulator` with a minimal synthetic provider that supplies successive control-rate buffers through `modulation::SignalSource`, referenced in `hi_dsp_library/node_api/helpers/modulation.h`.
-- Support global modulation and external modulation chains through shared provider infrastructure with different target hashes and slot configurations.
-- Implement the approved M6 contract in SPEC.md: time-variant control-rate buffers only, no voice-dependent sources. Use RuntimeTargets.GlobalModulators, ExtraModulators and PitchModulation.
-- Add Signal.mod(input) selecting every Nth sample from zero. Validate all control-rate lengths against ceil(render length / N) before rendering. Preserve absolute phase across subdivisions.
-
-### Acceptance
-
-- Existing audio-rate test signals supply modulation data at `sampleRate / HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR`.
-- Buffer positions remain aligned with audio processing across variable block sizes and event subdivisions.
-- Native modulation nodes interpret and apply the supplied signal.
-
 ## M7 - Integrate instance-local runtime connections with HISE lifecycle management
 
 - Integrate host resource enumeration and connection lifecycle handling using `hi_core/hi_core/MainController.cpp` and `hi_core/hi_modules/hardcoded/HardcodedModuleBase.cpp` as references.
@@ -41,6 +28,8 @@
 - A replacement source with the same hash is connected only after explicit disconnection of the previous source.
 - Fixed targets receive required connections before preparation, and registration-time value delivery reaches initialized nodes.
 - Independent and reloaded instances receive fresh connections without sharing live connection state.
+
+- Sync progress: M7 is next with no reported external blockers. Implementation and verification remain pending.
 
 ## M8 - Verify runtime target integration across handwritten, generated and deployed networks
 

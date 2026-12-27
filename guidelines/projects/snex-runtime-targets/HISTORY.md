@@ -119,3 +119,19 @@ Keep `registerTestTypes` until `routing::global_cable` is available in SNEX. As 
 ### Acceptance
 
 - Standalone simulation demonstrates bidirectional communication, recursion protection, fan-out and disconnection without running HISE.
+
+
+## M6 - Supply signal-based modulation targets in standalone simulation
+
+- accepted: Maintainer signed off on standalone time-variant modulation simulation including 1x through 16x oversampling.
+
+- Extend `AudioCallbackSimulator` with a minimal synthetic provider that supplies successive control-rate buffers through `modulation::SignalSource`, referenced in `hi_dsp_library/node_api/helpers/modulation.h`.
+- Support global modulation and external modulation chains through shared provider infrastructure with different target hashes and slot configurations.
+- Implement the approved M6 contract in SPEC.md: time-variant control-rate buffers only, no voice-dependent sources. Use RuntimeTargets.GlobalModulators, ExtraModulators and PitchModulation.
+- Add Signal.mod(input) sampling from zero at the DSP control rate. Validate lengths against ceil(host render length * oversampling / N) before rendering. Preserve absolute phase across subdivisions.
+
+### Acceptance
+
+- Existing audio-rate test signals supply modulation data at `hostSampleRate * oversampling / HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR`.
+- Buffer positions remain aligned with audio processing across variable block sizes and event subdivisions.
+- Native modulation nodes interpret and apply the supplied signal.

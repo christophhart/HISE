@@ -103,6 +103,27 @@ Both comparisons should be byte-identical and Level should return to 0.125. The 
 with two simultaneous Level writes. Both voices reach 0.5 each at 520, then change together at 536 and 1024.
 Only the second voice remains at 1544. The last Level change at 2056 falls in the partial final block.
 
+## Time-variant modulation simulation
+
+```sh
+snex_compiler process --input:tools/snex_compiler/examples/simulator/ModTimeline.snex --wrap-node --backend:debug --block-size:64
+snex_compiler process --input:tools/snex_compiler/examples/simulator/ModTimeline.snex --wrap-node --backend:jit --block-size:fruity-loops --seed:42
+snex_compiler process --input:tools/snex_compiler/examples/simulator/ModTimeline.snex --wrap-node --backend:snob --block-size:1
+```
+
+`RuntimeTargets.GlobalModulators` and `ExtraModulators` take arrays of `{ index, signal }` with unique zero-based
+indices. `PitchModulation` takes one signal. Supply control-rate buffers directly or call `Signal.mod(input)`
+to sample the host input at positions `i * N / F` where N is `HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR` and F
+is the CLI oversampling factor. Fractional positions use linear interpolation and hold the final sample at the
+right edge. Each signal must have `ceil(TestSignal length * F / N)` samples. Only time-variant data is supported.
+The default fixture assumes N = 8 and F = 1. It checks a slot change, note-on and a partial final interval.
+For oversampled processing, use the alternate fixture (F = 1, 2, 4, 8 or 16):
+
+```sh
+snex_compiler process --input:tools/snex_compiler/examples/simulator/ModTimeline.snex --wrap-node \
+    --js:tools/snex_compiler/examples/simulator/ModOversampling.js --backend:jit --oversample:16 --block-size:64
+```
+
 ## Global cable simulation
 
 ```sh

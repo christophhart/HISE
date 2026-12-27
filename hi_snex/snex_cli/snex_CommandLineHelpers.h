@@ -93,10 +93,10 @@ struct AudioCallbackSimulator : public ProcessorBase,
 	using Ptr = ReferenceCountedObjectPtr<AudioCallbackSimulator>;
 	
 	AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_,
-	                       const AudioSampleBuffer& testSignal_, double sampleRate_);
+	                       const AudioSampleBuffer& testSignal_, double sampleRate_, int oversampling_);
 	String getMessagePrefix() const override { return "audio-process"; }
 
-	PrepareSpecs getPrepareSpecs(int maxBlockSize) const; 
+	PrepareSpecs getPrepareSpecs(int maxBlockSize);
 	void forEachBlock(int requestedSize, const std::function<void(ProcessDataDyn&)>& audioCallback);
 	void setSeed(int64 seed) { random.setSeed(seed); }
 	const AudioSampleBuffer& getSignal() const { return testSignal; }
@@ -110,7 +110,8 @@ struct AudioCallbackSimulator : public ProcessorBase,
 
 	void setEnableProfiling(bool shouldBeEnabled, const File& trace);
 	Result setEvents(const Array<Event>& eventList, const var& runtimeTargets);
-	void connectCables(scriptnode::SnexCallableObjectNode& node, bool add);
+	bool hasModulation() const { return !modulators.isEmpty(); }
+	void connectRuntimeTargets(scriptnode::SnexCallableObjectNode& node, bool add);
 
 	void setEventFunction(const std::function<void(Event)>& f);
 	void setPolyHandler(PolyHandler* p);
@@ -143,6 +144,33 @@ private:
 	};
 
 	OwnedArray<Cable> cables;
+
+	struct Modulator : runtime_target::source_base
+	{
+		using Signal = scriptnode::modulation::SignalSource;
+		using Target = runtime_target::typed_target<Signal>;
+
+		struct Slot : scriptnode::modulation::Host
+		{
+			VariantBuffer::Ptr timeline;
+			std::vector<float> window;
+			int count = 0;
+		};
+
+		explicit Modulator(int hash_) : hash(hash_) {}
+		int getRuntimeHash() const override { return hash; }
+		runtime_target::RuntimeTarget getType() const override;
+		runtime_target::connection createConnection() const override;
+		void loadWindow(int start, int length, int oversampling);
+
+		const int hash;
+		Signal signal {};
+		OwnedArray<Slot> slots;
+		Array<Target*> targets;
+	};
+
+	Result addModulation(const var& targets);
+	OwnedArray<Modulator> modulators;
 
 	struct CommandLineDataProvider : public MultiChannelAudioBuffer::DataProvider
 	{
@@ -191,6 +219,7 @@ private:
 
 	AudioSampleBuffer testSignal;
 	const double sampleRate;
+	const int oversampling;
 
 	File traceFile;
 	bool enableProfiling = true;
@@ -226,12 +255,13 @@ struct StockJavascriptRuntimeCallable : public ProcessorBase,
 
 	StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_,
 	                               const File& root, const String& code,
-	                               std::map<int, String> names, const var& definitions);
+	                               std::map<int, String> names, const var& definitions, int oversampling_ = 1);
 	~StockJavascriptRuntimeCallable() {
 		logTestReport();
 	}
 
 	AudioCallbackSimulator::Ptr createAudioCallbackSimulator();
+	int getOversamplingFactor() const { return oversampling; }
 
 	void notifyPrepared(const PrepareSpecs& specs, int factor);
 	void callListener(const Identifier& name, std::initializer_list<var> args);
@@ -270,6 +300,7 @@ private:
 	void logTestFail(const String& description, const String& message);
 
 	const File resourceRoot;
+	const int oversampling;
 	AudioFormatManager formats;
 	std::vector<std::pair<File, VariantBuffer::Ptr>> pendingWavs;
 

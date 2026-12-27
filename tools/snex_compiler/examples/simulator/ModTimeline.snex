@@ -1,0 +1,64 @@
+#include <core>
+
+#parameters
+export
+{
+	Slot[0 .. 2, Interval:1, DefaultValue:0];
+};
+#endparameters
+
+template <int NV> struct ModTimeline
+{
+	SNEX_NODE(ModTimeline);
+	core::global_mod<NV> globalMod;
+	core::extra_mod<NV> extraMod;
+	core::pitch_mod<NV> pitchMod;
+
+	void connectToRuntimeTarget(bool add, const runtime_target::connection& c)
+	{
+		globalMod.connectToRuntimeTarget(add, c);
+		extraMod.connectToRuntimeTarget(add, c);
+		pitchMod.connectToRuntimeTarget(add, c);
+	}
+
+	template <int P> void setParameter(double value) { globalMod.setIndex(value); }
+
+	void prepare(PrepareSpecs ps)
+	{
+		globalMod.setProcessSignal(1.0);
+		globalMod.setMode(4.0);
+		extraMod.setIndex(1.0);
+		extraMod.setProcessSignal(1.0);
+		pitchMod.setProcessSignal(1.0);
+		globalMod.prepare(ps);
+		extraMod.prepare(ps);
+		pitchMod.prepare(ps);
+	}
+
+	void reset()
+	{
+		globalMod.reset();
+		extraMod.reset();
+		pitchMod.reset();
+	}
+	void handleHiseEvent(HiseEvent& e) { pitchMod.handleHiseEvent(e); }
+
+	void process(ProcessData<2>& data)
+	{
+		auto a = data[0];
+		auto b = data[1];
+		globalMod.process(data);
+		for (int i = 0; i < data.getNumSamples(); i++) b[i] = a[i];
+		extraMod.process(data);
+		for (int j = 0; j < data.getNumSamples(); j++) b[j] += a[j];
+		pitchMod.process(data);
+	}
+	void processFrame(span<float, 2>& frame)
+	{
+		globalMod.processFrame(frame);
+		frame[1] = frame[0];
+		extraMod.processFrame(frame);
+		frame[1] += frame[0];
+		pitchMod.processFrame(frame);
+	}
+};

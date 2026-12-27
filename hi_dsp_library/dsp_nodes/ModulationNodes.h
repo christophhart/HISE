@@ -277,23 +277,16 @@ public:
 
 	template <typename PD> void process(PD& data)
 	{
-		if constexpr (PD::hasCompileTimeSize())
+		// The vector expander only handles complete control intervals. Use the same native
+		// frame ramp for short or unaligned blocks, including the final one-sample tail.
+		if (ok && (data.getNumSamples() == 1 || (sr == SignalRatio::AudioRate && config.shouldProcessSignal()
+			&& (data.getNumSamples() % HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR != 0
+				|| state.get().controlRateSubIndex != 0))))
 		{
-			if(data.getNumSamples() == 1)
-			{
-				constexpr static int NumChannels = PD::getNumFixedChannels();
-
-				span<float, NumChannels> frameData;
-
-				if(config.shouldProcessSignal())
-				{
-					for(int i = 0; i < NumChannels; i++)
-						frameData[i] = data.getRawChannelPointers()[i][0];
-				}
-
-				this->processFrame(frameData);
-				return;
-			}
+			auto samples = data.getRawChannelPointers()[0];
+			for (int i = 0; i < data.getNumSamples(); ++i, ++samples)
+				processFrame(samples);
+			return;
 		}
 
 		if(ok)

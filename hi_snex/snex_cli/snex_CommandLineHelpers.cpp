@@ -250,13 +250,14 @@ File AudioCallbackSimulator::CommandLineDataProvider::getRootDirectory()
 }
 
 AudioCallbackSimulator::AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_,
-                                               const AudioSampleBuffer& testSignal_, double sampleRate_) :
+                                               const AudioSampleBuffer& testSignal_, double sampleRate_, int oversampling_) :
 	ProcessorBase(logger_, fileUri_),
 	testSignal(testSignal_),
-	sampleRate(sampleRate_)
+	sampleRate(sampleRate_),
+	oversampling(oversampling_)
 {}
 
-PrepareSpecs AudioCallbackSimulator::getPrepareSpecs(int maxBlockSize) const
+PrepareSpecs AudioCallbackSimulator::getPrepareSpecs(int maxBlockSize)
 {
 	if (maxBlockSize == -1)
 		maxBlockSize = 400;
@@ -264,8 +265,9 @@ PrepareSpecs AudioCallbackSimulator::getPrepareSpecs(int maxBlockSize) const
 	PrepareSpecs ps;
 	ps.sampleRate = sampleRate;
 	ps.numChannels = testSignal.getNumChannels();
+	blockSize = maxBlockSize;
 	ps.blockSize = maxBlockSize;
-	ps.voiceIndex = const_cast<PolyHandler*>(polyHandler);
+	ps.voiceIndex = polyHandler;
 
 	return ps;
 }
@@ -273,7 +275,7 @@ PrepareSpecs AudioCallbackSimulator::getPrepareSpecs(int maxBlockSize) const
 void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function<void(ProcessDataDyn&)>& audioCallback)
 {
 	const int length = testSignal.getNumSamples();
-	blockSize = getPrepareSpecs(requestedSize).blockSize;
+	jassert(blockSize > 0);
 	int nextEvent = 0;
 	int chunks = 0;
 	double total = 0.0, peak = 0.0;
@@ -304,6 +306,8 @@ void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function
 
 		auto processChunk = [&](int num)
 		{
+			for (auto provider : modulators)
+				provider->loadWindow(processPosition, num, oversampling);
 			auto pd = getNextBlock(num);
 
 			const double start = enableProfiling ? Time::getMillisecondCounterHiRes() : 0.0;
@@ -332,6 +336,11 @@ void AudioCallbackSimulator::forEachBlock(int requestedSize, const std::function
 			const auto count = event.getTimestamp() - processPosition;
 			if (count > 0)
 				processChunk(count);
+
+			// Note-on reads the first control sample synchronously, before the next process call.
+			if (event.kind == Event::Kind::Midi && event.hiseEvent.isNoteOn())
+				for (auto provider : modulators)
+					provider->loadWindow(processPosition, 1, oversampling);
 
 			if (event.kind != Event::Kind::Midi)
 			{
@@ -400,15 +409,44 @@ var AudioCallbackSimulator::createReplayMetadata() const
 			midi.add(var(item.get()));
 		}
 	}
+	DynamicObject::Ptr providers = new DynamicObject();
 	if (!cables.isEmpty())
 	{
-		DynamicObject::Ptr initial = new DynamicObject(), providers = new DynamicObject();
+		DynamicObject::Ptr initial = new DynamicObject();
 		for (auto cable : cables)
 			initial->setProperty(Identifier(cable->id), cable->initial);
 		providers->setProperty("GlobalCables", var(initial.get()));
-		data->setProperty("RuntimeTargets", var(providers.get()));
 		data->setProperty("GlobalCableEvents", var(cableEvents));
 	}
+	for (auto provider : modulators)
+	{
+		const bool pitch = provider->hash == scriptnode::modulation::config::PitchModulation;
+		Array<var> entries;
+		int index = -1;
+		for (const auto& query : provider->signal.modValueFunctions)
+		{
+			++index;
+			if (query.first == nullptr) continue;
+			auto& timeline = *static_cast<Modulator::Slot*>(query.first)->timeline;
+			Array<var> samples;
+			samples.ensureStorageAllocated(timeline.size);
+			for (int i = 0; i < timeline.size; ++i)
+				samples.add((double)timeline.begin()[i]);
+			if (pitch)
+				providers->setProperty("PitchModulation", var(std::move(samples)));
+			else
+			{
+				DynamicObject::Ptr entry = new DynamicObject();
+				entry->setProperty("index", index);
+				entry->setProperty("signal", var(std::move(samples)));
+				entries.add(var(entry.get()));
+			}
+		}
+		if (!pitch)
+			providers->setProperty(provider->hash == 1 ? "GlobalModulators" : "ExtraModulators", var(std::move(entries)));
+	}
+	if (hasModulation() || !cables.isEmpty())
+		data->setProperty("RuntimeTargets", var(providers.get()));
 	data->setProperty("ParameterEvents", var(parameters));
 	data->setProperty("HiseEvents", var(midi));
 	return var(data.get());
@@ -610,8 +648,123 @@ void AudioCallbackSimulator::Cable::broadcast(double value)
 		target->onValue(value); // Native senders suppress their own feedback.
 }
 
-void AudioCallbackSimulator::connectCables(scriptnode::SnexCallableObjectNode& node, bool add)
+runtime_target::RuntimeTarget AudioCallbackSimulator::Modulator::getType() const
 {
+	return hash == 1 ? runtime_target::RuntimeTarget::GlobalModulator
+	                 : runtime_target::RuntimeTarget::ExternalModulatorChain;
+}
+
+runtime_target::connection AudioCallbackSimulator::Modulator::createConnection() const
+{
+	using namespace runtime_target;
+	auto c = source_base::createConnection();
+	c.connectFunction = [](source_base* source, target_base* target)
+	{
+		auto& m = *static_cast<Modulator*>(source);
+		auto receiver = dynamic_cast<Target*>(target);
+		if (!receiver || !m.targets.addIfNotAlreadyThere(receiver))
+			return false;
+		receiver->onValue(m.signal);
+		return true;
+	};
+	c.disconnectFunction = [](source_base* source, target_base* target)
+	{
+		auto& m = *static_cast<Modulator*>(source);
+		auto receiver = dynamic_cast<Target*>(target);
+		if (!receiver || !m.targets.contains(receiver))
+			return false;
+		m.targets.removeFirstMatchingValue(receiver);
+		receiver->onValue({});
+		return true;
+	};
+	return c;
+}
+
+void AudioCallbackSimulator::Modulator::loadWindow(int start, int length, int oversampling)
+{
+	constexpr int factor = HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
+	// Native nodes cache EventData pointers and wrap their cursor at *thisBlockSize.
+	// For a raster that can split a control interval, keep the full continuous timeline instead.
+	if (HISE_EVENT_RASTER * oversampling % factor == 0)
+	{
+		const auto offset = (int64)start * oversampling / factor;
+		const int count = TestSignalGenerator::controlLength(length, oversampling);
+		for (auto slot : slots)
+		{
+			slot->count = count;
+			jassert(count <= (int)slot->window.size() && offset + count <= slot->timeline->size);
+			FloatVectorOperations::copy(slot->window.data(), slot->timeline->begin() + offset, count);
+		}
+	}
+}
+
+Result AudioCallbackSimulator::addModulation(const var& targets)
+{
+	using namespace scriptnode::modulation;
+	using K = ValidatedJSON::MetadataItem::Key;
+	constexpr int factor = HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
+	const int expected = TestSignalGenerator::controlLength(testSignal.getNumSamples(), oversampling);
+	for (auto id : { "GlobalModulators", "ExtraModulators", "PitchModulation" })
+	{
+		const auto& entries = targets[id];
+		const bool pitch = String(id) == "PitchModulation";
+		if (!targets.hasProperty(id) || (!pitch && entries.size() == 0))
+			continue;
+
+		const int hash = pitch ? config::PitchModulation : String(id) == "ExtraModulators" ? config::CustomOffset : 1;
+		auto provider = modulators.add(new Modulator(hash));
+		provider->signal.sampleRate_cr = sampleRate * oversampling / factor;
+		for (int i = 0; i < (pitch ? 1 : entries.size()); ++i)
+		{
+			auto prefix = String("RuntimeTargets.") + id + (pitch ? String() : "[" + String(i) + "]");
+			const var index = pitch ? var(0) : entries[i]["index"];
+			if (!isMetadataInteger(index, 0, NumMaxModulationSources - 1))
+				return Result::fail(prefix + ": Invalid modulation index");
+			auto& query = provider->signal.modValueFunctions[(int)index];
+			if (query.first != nullptr)
+				return Result::fail(prefix + ": Duplicate modulation index " + index.toString());
+
+			ValidatedJSON buffer({ { K::id, "signal" }, { K::type, "Signal" } });
+			buffer = pitch ? entries : entries[i]["signal"];
+			if (!buffer.wasOk()) return Result::fail(prefix + ": Expected a control-rate signal");
+			auto slot = provider->slots.add(new Modulator::Slot());
+			slot->timeline = buffer.getBuffer();
+			slot->count = slot->timeline->size;
+			if (slot->count != expected)
+				return Result::fail(prefix + ": Expected " + String(expected)
+					+ " control samples, got " + String(slot->count));
+			query.first = slot;
+			query.second = [](Host* host, const HiseEvent&, bool)
+			{
+				auto& s = *static_cast<Modulator::Slot*>(host);
+				EventData data;
+				data.type = SourceType::TimeVariant;
+				data.signal = s.window.empty() ? s.timeline->begin() : s.window.data();
+				data.thisBlockSize = &s.count;
+				return data;
+			};
+		}
+	}
+	return Result::ok();
+}
+
+void AudioCallbackSimulator::connectRuntimeTargets(scriptnode::SnexCallableObjectNode& node, bool add)
+{
+	for (auto provider : modulators)
+	{
+		if (add)
+		{
+			constexpr int factor = HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
+			const int size = jmin(testSignal.getNumSamples(), blockSize == 1 ? 512 : blockSize);
+			provider->signal.numSamples_cr = TestSignalGenerator::controlLength(size, oversampling);
+			if (HISE_EVENT_RASTER * oversampling % factor == 0)
+				for (auto slot : provider->slots)
+					slot->window.resize((size_t)provider->signal.numSamples_cr);
+			provider->loadWindow(0, size, oversampling);
+		}
+		node.connectToRuntimeTarget(add, provider->createConnection());
+		jassert(add || provider->targets.isEmpty());
+	}
 	for (auto cable : cables)
 	{
 		node.connectToRuntimeTarget(add, cable->createConnection());
@@ -650,7 +803,7 @@ Result AudioCallbackSimulator::setEvents(const Array<Event>& eventList, const va
 		if (p.targetIndex < 0)
 			return Result::fail("Global cable hash collision: " + p.id);
 	}
-	return Result::ok();
+	return addModulation(runtimeTargets);
 }
 
 void AudioCallbackSimulator::setEventFunction(const std::function<void(Event)>& f)
@@ -870,9 +1023,10 @@ static const char exportedCallables[] =
 
 StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_,
                                                              const File& root, const String& code,
-                                                             std::map<int, String> names, const var& definitions) :
+                                                             std::map<int, String> names, const var& definitions, int oversampling_) :
 	ProcessorBase(logger_, fileUri_),
 	resourceRoot(root),
+	oversampling(oversampling_),
 	lastResult(Result::ok()),
 	testNamesFromEnum(std::move(names))
 {
@@ -923,7 +1077,7 @@ AudioCallbackSimulator::Ptr StockJavascriptRuntimeCallable::createAudioCallbackS
 
 	if (testSignal.getNumSamples() > 0)
 	{
-		currentSimulator = new AudioCallbackSimulator(logger, fileUri, testSignal, sampleRate);
+		currentSimulator = new AudioCallbackSimulator(logger, fileUri, testSignal, sampleRate, oversampling);
 		const auto& properties = engine.getRootObjectProperties();
 		auto result = currentSimulator->setEvents(eventList, properties["RuntimeTargets"]);
 		if (result.wasOk())
@@ -1098,6 +1252,16 @@ Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerMetadataScheme(bool
 		{ K::description, "Runtime providers connected before prepare" } });
 	targets.addProperty({ { K::id, "GlobalCables" }, { K::type, "JSON" }, { K::optional, true },
 		{ K::description, "Cable IDs mapped to numeric initial values, e.g. { Volume: 0.5 }" } });
+	for (auto name : { "GlobalModulators", "ExtraModulators" })
+	{
+		auto list = targets.addProperty({ { K::id, name }, { K::type, "Array[JSON]" }, { K::optional, true },
+			{ K::description, "Time-variant control-rate modulation slots" } });
+		auto slot = list.addProperty({ { K::id, "Modulator" }, { K::type, "JSON" } });
+		slot.addProperty({ { K::id, "index" }, { K::type, "int" }, { K::description, "Zero-based slot" } });
+		slot.addProperty({ { K::id, "signal" }, { K::type, "Signal" }, { K::description, "Control-rate signal" } });
+	}
+	targets.addProperty({ { K::id, "PitchModulation" }, { K::type, "Signal" }, { K::optional, true },
+		{ K::description, "Control-rate pitch signal" } });
 	metadataScheme.add(targets);
 	metadataScheme.add(runtimeCallable);
 	metadataScheme.add(testSignal);
@@ -1449,7 +1613,7 @@ Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerJavascriptApi(Stock
 		expose("void Console.dump()", dump);
 		expose("void Console.dumpBuffer(int, block)", buffer);
 	}
-	return { TestSignalGenerator::create(), test, files, console, host };
+	return { TestSignalGenerator::create(runtime != nullptr ? runtime->oversampling : 1), test, files, console, host };
 }
 
 void StockJavascriptRuntimeCallable::parseTestData()

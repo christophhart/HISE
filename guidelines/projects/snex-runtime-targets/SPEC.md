@@ -138,7 +138,7 @@ var GlobalCableEvents = [{ ID: "Volume", Timestamp: 4096, Value: 0.8 }];
 ### M6 - Time-variant modulation only
 
 - `GlobalModulators` and `ExtraModulators` are arrays of `{ index, signal }` slots. `PitchModulation` is a single signal. Supply native `modulation::SignalSource` using the existing target types and hashes. Native nodes own interpretation and interpolation.
-- `Signal.mod(input)` selects audio samples 0, N, 2N, ... with N = `HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR`. Direct control-rate buffers are equally valid. No implicit downsampling. Before rendering require exactly `ceil(TestSignal length / N)` samples per modulation buffer, including partial final intervals and short renders.
+- `Signal.mod(input)` samples the host timeline at positions `i * N / F`, starting at zero, with N = `HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR` and F = CLI oversampling factor (default 1). Interpolate fractional positions linearly and hold the final input sample at the right edge. Direct control-rate buffers are equally valid, without implicit resampling. Require exactly `ceil(TestSignal length * F / N)` samples per buffer before rendering, including partial intervals and short renders. The provider rate is `hostSampleRate * F / N`.
 - Use `SourceType::TimeVariant` only. No scalar constants, voice-start values, voice management, retriggering or envelope resets. Preserve absolute control-rate phase across variable blocks and event subdivisions. Verify direct and converted buffers, invalid lengths and partial intervals.
 
 ## Refinements - Contract updates

@@ -1128,13 +1128,7 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 
 		scriptnode::wrap::oversample<-1, scriptnode::SnexCallableObjectNode> node;
 
-		auto osFactor = jlimit(1, 16, getOption(Options::Oversampling, "1").getIntValue());
-
-		if (!isPowerOfTwo(osFactor))
-		{
-			logError("--oversample factor must be power of two");
-			return 1;
-		}
+		const int osFactor = jsEngine->getOversamplingFactor();
 
 		node.setOversamplingFactor(std::log2(osFactor));
 		node.getWrappedObject().setObject(compiler->selectedBackend);
@@ -1239,23 +1233,23 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 		}
 		
 		// Install cleanup before registration: even a partial setup must release borrowed sources.
-		struct DisconnectCables
+		struct DisconnectTargets
 		{
 			AudioCallbackSimulator& simulator;
 			scriptnode::SnexCallableObjectNode* target;
 			void disconnect()
 			{
 				if (target != nullptr)
-					simulator.connectCables(*target, false);
+					simulator.connectRuntimeTargets(*target, false);
 				target = nullptr;
 			}
-			~DisconnectCables() { disconnect(); }
-		} cables { *cb, &node.getWrappedObject() };
+			~DisconnectTargets() { disconnect(); }
+		} targets { *cb, &node.getWrappedObject() };
 
 		try
 		{
 			SimpleProfiler sp("loading external data & prepare");
-			cb->connectCables(node.getWrappedObject(), true);
+			cb->connectRuntimeTargets(node.getWrappedObject(), true);
 
 			ExternalData::forEachType([&](ExternalData::DataType dt)
 			{
@@ -1380,7 +1374,7 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 			}
 		}
 
-		cables.disconnect();
+		targets.disconnect();
 		node.getWrappedObject().setObject(nullptr);
  		bool debugCallsEnabled = !getOptimizations().contains(OptimizationIds::NoDebugCalls);
 		if (auto* session = dynamic_cast<SnexSession*>(compiler->selectedBackend.get()))
@@ -1921,8 +1915,11 @@ std::unique_ptr<MetadataProviderBase> CommandLineRunner::createMetadataProvider(
 		UriLocation uri;
 		uri.processorId = getUriProcessorId();
 		uri.uri = source.uri;
+		const int factor = jlimit(1, 16, getOption(Options::Oversampling, "1").getIntValue());
+		if (!isPowerOfTwo(factor))
+			throw UriError::fail("--oversample factor must be power of two");
 		auto engine = new StockJavascriptRuntimeCallable(uri, *this, source.resourceRoot, source.content.second,
-		                                                  getTestNamesFromEnum(), javascriptDefinitions());
+		                                                  getTestNamesFromEnum(), javascriptDefinitions(), factor);
 		engine->setIsPolyphonic(hasOption(Options::Polyphonic));
 
 		metadata.reset(engine);

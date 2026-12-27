@@ -62,7 +62,7 @@ void frequency(double value, double sr)
 }
 } // namespace
 
-hise::ValidatedJSON TestSignalGenerator::create()
+hise::ValidatedJSON TestSignalGenerator::create(int oversampling)
 {
 	using Schema = hise::ValidatedJSON;
 	using K = Schema::MetadataItem::Key;
@@ -91,6 +91,11 @@ hise::ValidatedJSON TestSignalGenerator::create()
 	auto gain = [&](Schema& f) { scalar(f, "amplitude", "Amplitude from -1 to 1", 1.0); };
 	auto rate = [&](Schema& f) { scalar(f, "sampleRate", "Generator sample rate in Hz", 44100.0); };
 
+	auto control = method("mod", [oversampling](const var::NativeFunctionArgs& args)
+	{
+		return mod(args, oversampling);
+	}, "Resample a host signal at the DSP control rate, including --oversample");
+	control.addArgs({ { K::id, "input" }, { K::type, "Signal" }, { K::description, "Audio-rate signal" } });
 	auto array = method("toArray", toArray, "Snapshot a signal into an independent array", "Array[double]");
 	array.addArgs({ { K::id, "buffer" }, { K::type, "Signal" }, { K::description, "Live input signal" } });
 	auto buffer = method("fromArray", fromArray, "Copy numeric samples into an owned float buffer");
@@ -151,6 +156,35 @@ var TestSignalGenerator::defaultSignal()
 	s.add(new VariantBuffer(44100));
 	s.add(new VariantBuffer(44100));
 	return s;
+}
+
+int TestSignalGenerator::controlLength(int hostSamples, int oversampling)
+{
+	constexpr int factor = HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
+	const auto count = ((int64)hostSamples * oversampling + factor - 1) / factor;
+	if (count > std::numeric_limits<int>::max())
+		throw String("Control signal too long");
+	return (int)count;
+}
+
+var TestSignalGenerator::mod(const var::NativeFunctionArgs& args, int oversampling)
+{
+	constexpr int factor = HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
+	auto* input = args.arguments[0].getBuffer();
+	const int count = controlLength(input->size, oversampling);
+	var result(new VariantBuffer(count));
+	auto* output = result.getBuffer()->begin();
+	const auto* samples = input->begin();
+	for (int i = 0; i < count; ++i)
+	{
+		const auto position = (int64)i * factor;
+		const int index = (int)(position / oversampling);
+		const auto fraction = (float)(position % oversampling) / (float)oversampling;
+		output[i] = samples[index];
+		if (fraction != 0.0f && index + 1 < input->size)
+			output[i] += fraction * (samples[index + 1] - samples[index]);
+	}
+	return result;
 }
 
 var TestSignalGenerator::toArray(const var::NativeFunctionArgs& args)
