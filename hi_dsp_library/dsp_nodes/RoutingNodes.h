@@ -1360,6 +1360,8 @@ template <int N, typename SubType, bool HasSendChannels> struct static_matrix
 	static constexpr int getNumChannels() { return N; }
 };
 
+#define SN_RUNTIME_TARGET(hash) runtime_target::indexers::fix_hash<hash>
+
 #ifndef SN_GLOBAL_CABLE
 #define SN_GLOBAL_CABLE(hash) routing::global_cable<runtime_target::indexers::fix_hash<hash>, parameter::empty>
 #endif

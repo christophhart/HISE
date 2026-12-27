@@ -62,7 +62,8 @@ Result Runtime::describeSource(const jit::JitObject& object, Artifact::Metadata&
 				continue;
 			const auto id = function.id.getIdentifier().toString();
 			if (function.unsafeCallPath.isNotEmpty() && (id == "process" || id == "processFrame" ||
-			    id == "handleHiseEvent" || id == "handleModulation" || id == "reset" || id.startsWith("setParameter")))
+			    id == "handleHiseEvent" || id == "handleModulation" || id == "reset" || id.startsWith("setParameter") ||
+			    SnexCallableObjectBase::FunctionCollection::isCableFunction(id)))
 				return Result::fail("SNOB callback " + id + " must be realtime-safe: " + function.unsafeCallPath);
 			using Signatures = SignatureHelpers;
 			auto abi = Signatures::getAbiSignature(function);

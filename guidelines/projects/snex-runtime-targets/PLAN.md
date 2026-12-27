@@ -10,7 +10,8 @@ North Star: SNEX code can connect to the same objects in HISE as scriptnode / co
 - [x] M2 - Integrate optional runtime target callbacks across SNEX execution backends
   Status: accepted
   Interview: pending
-- [ ] M3 - Represent fixed resource hashes and register native runtime target consumers
+- [x] M3 - Represent fixed resource hashes and register native runtime target consumers
+  Status: accepted
   Interview: review
 - [ ] M4 - Generate explicit runtime target forwarding for SNEX networks
   Interview: pending

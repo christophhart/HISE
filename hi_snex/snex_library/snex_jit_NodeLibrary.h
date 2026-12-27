@@ -36,6 +36,13 @@ namespace snex {
 namespace Types {
 using namespace juce;
 
+struct RoutingNodeLibrary : public LibraryBuilderBase
+{
+	using LibraryBuilderBase::LibraryBuilderBase;
+	Identifier getFactoryId() const override { RETURN_STATIC_IDENTIFIER("routing"); }
+	Result registerTypes() override;
+};
+
 struct CoreNodeLibrary : public LibraryBuilderBase
 {
 	CoreNodeLibrary(Compiler& c_, int numChannels_) :

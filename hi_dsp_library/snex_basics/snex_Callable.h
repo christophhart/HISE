@@ -371,6 +371,21 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		std::array<std::pair<void*, void*>, (int)CallbackSlot::numCallbacks> functions;
 		std::vector<ParameterCall> parameterFunctions;
+
+		static bool isCableFunction(const String& name)
+		{
+			return name.startsWith("snexCableValue") || name.startsWith("snexCableBind");
+		}
+
+		struct CablePlacement
+		{
+			ParameterCall value { -1, nullptr, nullptr };
+			ParameterCall binder { -1, nullptr, nullptr };
+		};
+		std::map<int, CablePlacement> cablePlacements;
+		Result cableStatus = Result::ok();
+		void addCableFunction(const String& name, void* receiver, void* function, bool valid);
+		Result bindCables() const;
 		scriptnode::StaticNodeProperties nodeProperties;
 
 		bool isEmpty() const;

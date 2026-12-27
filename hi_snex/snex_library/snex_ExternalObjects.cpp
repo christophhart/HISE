@@ -36,10 +36,6 @@ namespace Types {
 using namespace juce;
 
 
-#if HI_RUN_UNIT_TESTS && !HISE_HEADLESS_SNEX_COMPILER
-static thread_local void (*registerTestTypes)(Compiler&) = nullptr;
-#endif
-
 void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels, const LibraryBuilderBase::List& libraries)
 {
 	if (c.snexLibraryChannelCount != -1)
@@ -50,12 +46,6 @@ void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels, const Lib
 
 	InbuiltTypeLibraryBuilder iBuilder(c, numChannels);
 	iBuilder.registerTypes();
-
-#if HI_RUN_UNIT_TESTS && !HISE_HEADLESS_SNEX_COMPILER
-	// Inspection and SNOB reload construct independent compilers. Install scoped test types in both.
-	if (registerTestTypes != nullptr)
-		registerTestTypes(c);
-#endif
 
 	IndexLibrary indexBuilder(c, numChannels);
 	indexBuilder.registerTypes();
@@ -75,6 +65,7 @@ static LibraryBuilderBase::List resolveSnexLibraries(Compiler& c, int numChannel
 
 	all.add(new MathNodeLibrary(c, numChannels));
 	all.add(new CoreNodeLibrary(c, numChannels));
+	all.add(new RoutingNodeLibrary(c, numChannels));
 	all.add(new FxNodeLibrary(c, numChannels));
 	all.add(new DataLibraryBuilder(c, numChannels));
 	all.add(new ParameterLibraryBuilder(c, numChannels));
@@ -186,6 +177,7 @@ Array<Identifier> SnexObjectDatabase::getAvailableLibraryList()
 
 	idList.add(Identifier("math")); //MathNodeLibrary(c, numChannels));
 	idList.add(Identifier("core")); //CoreNodeLibrary(c, numChannels));
+	idList.add(Identifier("routing"));
 	idList.add(Identifier("fx")); //FxNodeLibrary(c, numChannels));
 	idList.add(Identifier("data")); //DataLibraryBuilder(c, numChannels));
 	idList.add(Identifier("parameter"));
@@ -719,6 +711,34 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createWrapper(const String& instanceTy
 			}
 
 			FreeFunctionAnnotator::processCode(c, code);
+			if (c.sourceLibraries.contains("routing"))
+			{
+				int placement = 0;
+				appendCableBindings(receiver, instanceId.toString(), code, placement);
+			}
+		}
+
+		static void appendCableBindings(StructType& type, const String& path, String& code, int& placement)
+		{
+			// Resolved member names include inherited and wrapped storage. Walk owned placements,
+			// not template arguments or borrowed destinations. Connection forwarding stays explicit.
+			if (type.id.toString() == "routing::global_cable")
+			{
+				auto parameter = type.getMemberComplexType("parameters");
+				if (!parameter || parameter->getActualTypeString() == "parameter::empty") return;
+				auto suffix = String(placement++);
+				code << "\nvoid snexCableValue" << suffix << "(double v) { " << path << ".getParameter().call(v); }\n";
+				code << "void snexCableBind" << suffix << "(const CableBinding& b) { " << path << ".endpoint.bind(b); }\n";
+				return;
+			}
+			for (int i = 0; i < type.getNumMembers(); ++i)
+			{
+				auto name = type.getMemberName(i);
+				auto member = type.getMemberTypeInfo(name);
+				if (!member.isRef())
+					if (auto child = member.getTypedIfComplexType<StructType>())
+						appendCableBindings(*child, path + "." + name.toString(), code, placement);
+			}
 		}
 
 		void appendProperties(Compiler& inspection, StructType& receiver, String& code) const

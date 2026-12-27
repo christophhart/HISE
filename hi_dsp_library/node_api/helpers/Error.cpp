@@ -31,6 +31,23 @@
  */
 
 
+void snex::Types::PolyHandler::reportError(const scriptnode::Error& error) noexcept
+{
+	if (prepareError != nullptr && prepareError->isOk())
+		*prepareError = error;
+}
+
+void snex::Types::PrepareSpecs::reportError(int type, int expected, int actual) const noexcept
+{
+	if (voiceIndex == nullptr) return;
+
+	scriptnode::Error error;
+	error.error = type;
+	error.expected = expected;
+	error.actual = actual;
+	voiceIndex->reportError(error);
+}
+
 namespace scriptnode
 {
 void Error::throwError(ErrorCode code, int expected_ /*= 0*/, int actual_ /*= 0*/)

@@ -35,6 +35,31 @@ namespace scriptnode
 using namespace juce;
 using namespace hise;
 
+#if HI_RUN_UNIT_TESTS
+struct TracedConnection : runtime_target::connection
+{
+	mutable int forwards = 0;
+};
+
+std::unique_ptr<runtime_target::connection> NativeRuntimeCable::createTracedConnection(const int*& forwards)
+{
+	auto c = std::make_unique<TracedConnection>();
+	forwards = &c->forwards;
+	return c;
+}
+#endif
+
+void NativeRuntimeCable::connect(void* p, int add, const runtime_target::connection* c, int hash)
+{
+#if HI_RUN_UNIT_TESTS
+	// Only the original borrowed object can update the caller's counter, not a copy.
+	if (auto traced = dynamic_cast<const TracedConnection*>(c)) ++traced->forwards;
+#endif
+	auto& cable = *static_cast<Cable*>(p);
+	cable.getIndex().hash = hash;
+	cable.connectToRuntimeTarget(add != 0, *c);
+}
+
 void NativeBuiltinFunctionMap::registerStandardFunctions()
 {
 	const auto add = [this](const String& label, void* pointer)
@@ -43,6 +68,13 @@ void NativeBuiltinFunctionMap::registerStandardFunctions()
 
 		jassert(result.second || result.first->second == pointer);
 	};
+
+	add("RuntimeCable_RuntimeCable_v", (void*)NativeRuntimeCable::construct);
+	add("RuntimeCable__destRuntimeCable_v", (void*)NativeRuntimeCable::destroy);
+	add("RuntimeCable_bind_vp_CableBinding", (void*)NativeRuntimeCable::bind);
+	add("RuntimeCable_setValue_vd", (void*)NativeRuntimeCable::setValue);
+	add("RuntimeCable_prepare_vp_PrepareSpecs_i", (void*)NativeRuntimeCable::prepare);
+	add("RuntimeCable_connectToRuntimeTarget_vip_runtime_target_connection_i", (void*)NativeRuntimeCable::connect);
 
 	add("DataReadLock_DataReadLock_vpi", (void*)NativeDataReadLock::Wrappers::constructor);
 	add("DataReadLock_DataReadLock_vp_ExternalData_i", (void*)NativeDataReadLock::Wrappers::constructor);

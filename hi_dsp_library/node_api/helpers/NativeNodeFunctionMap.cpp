@@ -63,12 +63,26 @@ struct NativeNodeFunctionMap::Helpers
 			jassert(result.second || result.first->second == pointer);
 		};
 
-		add("prepare_vp_PrepareSpecs", (void*)static_wrappers<T>::prepare);
+		if constexpr (prototypes::check::connectToRuntimeTarget<T>::value)
+			add("prepare_vp_PrepareSpecs", (void*)+[](void* p, PrepareSpecs* ps)
+			{
+				prepareTarget(*static_cast<T*>(p), *ps);
+			});
+		else
+			add("prepare_vp_PrepareSpecs", (void*)static_wrappers<T>::prepare);
 		add("handleHiseEvent_vp_HiseEvent", (void*)static_wrappers<T>::handleHiseEvent);
 		add("reset_v", (void*)static_wrappers<T>::reset);
 
 		if constexpr (prototypes::check::setExternalData<T>::value)
 			add("setExternalData_vp_ExternalData_i", (void*)static_wrappers<T>::setExternalData);
+
+		if constexpr (prototypes::check::connectToRuntimeTarget<T>::value)
+		{
+			add("connectToRuntimeTarget_vip_runtime_target_connection", (void*)+[](void* p, int add, void* c)
+			{
+				static_cast<T*>(p)->connectToRuntimeTarget(add != 0, *static_cast<const runtime_target::connection*>(c));
+			});
+		}
 
 		if constexpr (prototypes::check::handleModulation<T>::value)
 			add("handleModulation_id", (void*)static_wrappers<T>::handleModulation);
@@ -162,6 +176,16 @@ struct NativeNodeFunctionMap::Helpers
 		               return getCachedNativeNodeInfo<factory::node, channels>(#factory, 0);                           \
 	               });
 
+			result.emplace("core::global_mod<1>", []() -> const NativeNodeInfo&
+			{
+				return getCachedNativeNodeInfo<GlobalMod<1>, StereoMono>("core", 1);
+			});
+			result.emplace("core::global_mod<" + String(NUM_POLYPHONIC_VOICES) + ">", []() -> const NativeNodeInfo&
+			{
+				return getCachedNativeNodeInfo<GlobalMod<NUM_POLYPHONIC_VOICES>, StereoMono>("core", NUM_POLYPHONIC_VOICES);
+			});
+			REGISTER_NATIVE_POLY(core, extra_mod, StereoMono)
+			REGISTER_NATIVE_POLY(core, pitch_mod, StereoMono)
 			REGISTER_NATIVE_POLY(core, gain, All)
 			REGISTER_NATIVE_POLY(core, oscillator, NativeNodeFunctionMap::Mono)
 			REGISTER_NATIVE_MONO(core, peak, StereoMono)

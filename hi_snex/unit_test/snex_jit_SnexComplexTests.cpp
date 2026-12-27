@@ -1039,64 +1039,87 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 	if (!shouldRunTest("runtime-target-dispatch"))
 		return;
 
-	struct TargetProbe
+	using namespace hise::runtime_target;
+	/** Setup: Two inherited chains with equal cable types, an empty wrapped cable and three modulation nodes.
+	 *  Scenario: Offer borrowed connections to independent instances and deliver during registration.
+	 *  Expected: Exact addresses, synchronous placement-local values, matching providers and no stale targets.
+	 */
+	struct Source : source_base
 	{
-		int tag = 0;
-		static void receive(void*, int add, void* connection)
+		int getRuntimeHash() const override { return hash; }
+		RuntimeTarget getType() const override { return RuntimeTarget::GlobalCable; }
+		int hash = 123456;
+		Array<typed_target<double>*> targets;
+		static void send(source_base* s, double value)
 		{
-			auto& state = current();
-			state.flags = state.flags * 10 + (add == 1 ? 1 : add == 0 ? 2 : 3);
-			state.sameAddress &= connection == state.expected;
+			for (auto t : static_cast<Source*>(s)->targets) t->onValue(value);
 		}
-
-		struct State
+		static bool add(source_base* s, target_base* t)
 		{
-			int flags = 0;
-			const void* expected = nullptr;
-			bool sameAddress = true;
-		};
-
-		static State& current()
-		{
-			static thread_local State state;
-			return state;
+			auto& list = static_cast<Source*>(s)->targets;
+			auto target = dynamic_cast<typed_target<double>*>(t);
+			if (!target || list.contains(target)) return false;
+			list.add(target);
+			target->onValue(0.25 * list.size());
+			return true;
 		}
-
-		static void install(Compiler& compiler)
+		static bool remove(source_base* s, target_base* t)
 		{
-			TargetProbe probe;
-			auto st = CREATE_SNEX_STRUCT(TargetProbe);
-			st->setInternalProperty("UseMirLabels", true);
-			st->setInternalProperty(WrapIds::NumChannels, 2);
-			ADD_SNEX_STRUCT_MEMBER(st, probe, tag);
-			auto f = ScriptnodeCallbacks::getPrototype(&compiler, ScriptnodeCallbacks::ConnectToRuntimeTarget, 2);
-			f.id = st->id.getChildId("connectToRuntimeTarget");
-			st->addJitCompiledMemberFunction(f);
-			st->injectMemberFunctionPointer(f, (void*)TargetProbe::receive);
-			compiler.registerExternalComplexType(st);
+			auto& list = static_cast<Source*>(s)->targets;
+			auto target = dynamic_cast<typed_target<double>*>(t);
+			if (!list.contains(target)) return false;
+			list.removeFirstMatchingValue(target);
+			return true;
 		}
 	};
-
-	ScopedValueSetter<decltype(Types::registerTestTypes)> install(Types::registerTestTypes, TargetProbe::install);
 	for (auto callback : { "valid", "missing", "wrongSignature" })
 	{
 		const bool enabled = String(callback) == "valid";
 		String source = R"(
 			#include <wrap>
+			#include <routing>
+			#include <core>
+			#include <math>
+			#include <parameter>
+			#include <container>
+			struct Pair: public container::chain<parameter::empty, math::mul<1>,
+				routing::global_cable<SN_RUNTIME_TARGET(123456), parameter::plain<math::mul<1>, 0>>>
+			{
+				Pair() { get<1>().getParameter().connect<0>(get<0>()); }
+			};
 			template <int NV> struct Network
 			{
-				wrap::node<TargetProbe> child;
+				Pair left;
+				Pair right;
+				core::global_mod<NV> globalMod;
+				core::extra_mod<NV> extraMod;
+				core::pitch_mod<NV> pitchMod;
+				wrap::node<routing::global_cable<SN_RUNTIME_TARGET(789), parameter::empty>> child;
 				void reset() {}
-				void prepare(PrepareSpecs ps) {}
+				void prepare(PrepareSpecs ps) { left.get<1>().prepare(ps); }
 				void handleHiseEvent(HiseEvent& e) {}
 				template <int C> void process(ProcessData<C>& d) {}
-				template <int C> void processFrame(span<float, C>& d) {}
+				void processFrame(span<float, 2>& d)
+				{
+					if (d[0] < 0.0f) left.get<1>().setParameter<0>(0.125);
+					span<float, 1> a = { 1.0f };
+					span<float, 1> b = { 1.0f };
+					left.get<0>().processFrame(a);
+					right.get<0>().processFrame(b);
+					d[0] = a[0];
+					d[1] = b[0];
+				}
 				CALLBACK
 			};
 		)";
 		source = source.replace("CALLBACK", enabled ? R"(
 			void connectToRuntimeTarget(bool add, const runtime_target::connection& c)
 			{
+				left.get<1>().connectToRuntimeTarget(add, c);
+				right.get<1>().connectToRuntimeTarget(add, c);
+				globalMod.connectToRuntimeTarget(add, c);
+				extraMod.connectToRuntimeTarget(add, c);
+				pitchMod.connectToRuntimeTarget(add, c);
 				child.connectToRuntimeTarget(add, c);
 			}
 		)" : String(callback) == "missing" ? "" : "void connectToRuntimeTarget(int add, double value) {}");
@@ -1106,10 +1129,13 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 		{
 			return std::make_unique<SnexSession::RawStringProvider>(source, cd.getUri(), Identifier("Network"));
 		};
-		auto verify = [&](SnexCallableObjectBase::Ptr obj, String backend)
+		auto verify = [&](SnexCallableObjectBase::Ptr obj, SnexCallableObjectBase::Ptr other, String backend)
 		{
 			auto wrapper = std::make_unique<scriptnode::SnexCallableObjectNode>();
 			wrapper->setObject(obj);
+			expect(wrapper->getScriptnodeFunctions()->parameterFunctions.empty(), backend + " private callbacks");
+			scriptnode::SnexCallableObjectNode second;
+			second.setObject(other);
 			using Slot = scriptnode::SnexCallableObjectNode::CallbackSlot;
 			auto slot = wrapper->getScriptnodeCallback(Slot::connectToRuntimeTarget);
 			expect((slot.second != nullptr) == enabled, backend + " callback discovery: " + callback);
@@ -1117,14 +1143,108 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 				expect((slot.first != nullptr) == (backend == "Interpreter"), backend + " receiver ABI");
 			scriptnode::OpaqueNode node;
 			node.create(std::move(wrapper));
-			hise::runtime_target::connection c;
-			auto& state = TargetProbe::current();
-			state = { 0, &c, true };
+			Source source;
+			const int* forwards = nullptr;
+			auto trace = scriptnode::NativeRuntimeCable::createTracedConnection(forwards);
+			auto& c = *trace;
+			c = source.createConnection();
+			c.connectFunction = Source::add;
+			c.disconnectFunction = Source::remove;
+			c.sendBackFunction = (void*)Source::send;
 			node.connectToRuntimeTarget(true, c);
+			expectEquals(source.targets.size(), enabled ? 2 : 0, backend);
+			if (source.targets.size() == 2)
+			{
+				span<float, 2> data = { 0.0f, 0.0f };
+				node.processFrame(data);
+				expect(data[0] == 0.25f && data[1] == 0.5f, backend + " immediate");
+				PrepareSpecs ps;
+				ps.sampleRate = 48000.0;
+				ps.numChannels = 2;
+				ps.blockSize = 64;
+				node.prepare(ps);
+				second.connectToRuntimeTarget(true, c);
+				expectEquals(source.targets.size(), 4, backend + " two instances");
+				source.targets[1]->onValue(0.75);
+				node.processFrame(data);
+				expect(data[0] == 0.25f && data[1] == 0.75f, backend + " placement");
+				second.processFrame(data);
+				expect(data[0] == 0.75f && data[1] == 1.0f, backend + " isolated receiver");
+				second.connectToRuntimeTarget(false, c);
+				expectEquals(source.targets.size(), 2, backend + " independent detach");
+				data[0] = -1.0f;
+				node.processFrame(data);
+				expect(data[0] == 0.25f && data[1] == 0.125f, backend + " send and suppress self feedback");
+			}
 			node.connectToRuntimeTarget(false, c);
-			expectEquals(state.flags, enabled ? 12 : 0, backend);
-			expect(state.sameAddress, backend + " connection address");
-			state = {};
+			expect(source.targets.isEmpty(), backend + " disconnect");
+			source.hash = 789;
+			node.connectToRuntimeTarget(true, c);
+			expectEquals(source.targets.size(), enabled ? 1 : 0, backend + " empty");
+			node.connectToRuntimeTarget(false, c);
+			expect(source.targets.isEmpty(), backend + " empty disconnect");
+			expectEquals(*forwards, enabled ? 18 : 0, backend + " original connection address");
+			if (enabled)
+			{
+				// Without a voice context, even a missing mandatory cable has no error recipient.
+				node.prepare({ 48000.0, 64, 2 });
+				PolyHandler mono(false);
+				PrepareSpecs monoSpecs { 48000.0, 64, 2, &mono };
+				scriptnode::Error outer;
+				PolyHandler::ScopedPrepareError outerScope(&mono, outer);
+				bool mandatory = false;
+				try
+				{
+					node.prepare(monoSpecs);
+				}
+				catch (const scriptnode::Error& e)
+				{
+					mandatory = e.error == scriptnode::Error::NoGlobalCable && e.expected == 123456;
+				}
+				expect(mandatory, backend + " mandatory fixed connection");
+				expect(outer.isOk(), backend + " nested prepare isolation");
+				monoSpecs.reportError(scriptnode::Error::ChannelMismatch, 2, 1);
+				monoSpecs.reportError(scriptnode::Error::IllegalBlockSize, 64, 0);
+				expect(outer.error == scriptnode::Error::ChannelMismatch && outer.expected == 2 && outer.actual == 1,
+				       backend + " restored outer destination retains first error");
+			}
+
+			struct ModSource : source_base
+			{
+				int getRuntimeHash() const override { return hash; }
+				RuntimeTarget getType() const override { return type; }
+				RuntimeTarget type = RuntimeTarget::GlobalModulator;
+				int hash = 1;
+				target_base* target = nullptr;
+			} mod;
+			auto mc = mod.createConnection();
+			mc.connectFunction = [](source_base* s, target_base* t)
+			{
+				auto& m = *static_cast<ModSource*>(s);
+				if (m.target != nullptr) return false;
+				m.target = t;
+				return true;
+			};
+			mc.disconnectFunction = [](source_base* s, target_base* t)
+			{
+				auto& m = *static_cast<ModSource*>(s);
+				if (m.target != t) return false;
+				m.target = nullptr;
+				return true;
+			};
+			using namespace scriptnode::modulation::config;
+			Array<target_base*> seen;
+			for (int hash : { 1, CustomOffset, PitchModulation })
+			{
+				mod.hash = hash;
+				mod.type = hash == 1 ? RuntimeTarget::GlobalModulator : RuntimeTarget::ExternalModulatorChain;
+				node.connectToRuntimeTarget(true, mc);
+				expect((mod.target != nullptr) == enabled, backend + " modulation " + String(hash));
+				if (mod.target) seen.addIfNotAlreadyThere(mod.target);
+				node.connectToRuntimeTarget(false, mc);
+				expect(mod.target == nullptr, backend + " modulation disconnect");
+			}
+			expectEquals(seen.size(), enabled ? 3 : 0, backend + " distinct modulation targets");
 		};
 
 		SnexSession::Ptr session = new SnexSession(cd, provider());
@@ -1133,9 +1253,15 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 		if (result.wasOk())
 		{
 			session->setUseInterpreter(true);
-			verify(session, "Interpreter");
+			SnexSession::Ptr other = new SnexSession(cd, provider());
+			auto second = other->compileFromSource();
+			expect(second.wasOk(), second.getErrorMessage());
+			if (second.failed()) continue;
+			other->setUseInterpreter(true);
+			verify(session, other, "Interpreter");
 			session->setUseInterpreter(false);
-			verify(session, "MIR");
+			other->setUseInterpreter(false);
+			verify(session, other, "MIR");
 		}
 #if HISE_INCLUDE_SNOB
 		cppgen::SnexCppConverter exporter(cd, provider());
@@ -1147,8 +1273,11 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 		loaded->finaliseRuntimeCallables();
 		auto load = loaded->getLastCompileResult();
 		expect(load.wasOk(), load.getErrorMessage());
-		if (load.wasOk())
-			verify(loaded, "SNOB");
+		SnexCallableObjectBase::Ptr other = new snex::snob::CallableObject(cd, bytes);
+		other->finaliseRuntimeCallables();
+		auto second = other->getLastCompileResult();
+		expect(second.wasOk(), second.getErrorMessage());
+		if (load.wasOk() && second.wasOk()) verify(loaded, other, "SNOB");
 #endif
 	}
 }
@@ -5347,9 +5476,7 @@ void SnexComplexTests::testNativeNodeFunctionMapParity()
 
 	for (const auto& entry : compiler.getFunctionMap())
 	{
-		if (!entry.label.startsWith("core_gain_") &&
-			!entry.label.startsWith("core_oscillator_") &&
-			!entry.label.startsWith("core_peak_") &&
+		if (!entry.label.startsWith("core_") &&
 			!entry.label.startsWith("math_") &&
 			!entry.label.startsWith("fx_"))
 			continue;
@@ -5486,6 +5613,7 @@ void SnexComplexTests::testNativeBuiltinFunctionMapParity()
 	GlobalScope memory;
 	Compiler compiler(memory);
 	LibraryBuilderBase::List libraries;
+	libraries.add(new RoutingNodeLibrary(compiler, 2));
 	Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
 
 	scriptnode::NativeBuiltinFunctionMap nativeMap;
@@ -5500,7 +5628,7 @@ void SnexComplexTests::testNativeBuiltinFunctionMapParity()
 			!entry.label.startsWith("sdouble_") && !entry.label.startsWith("ExternalData_") &&
 			!entry.label.startsWith("MonoSample_") && !entry.label.startsWith("StereoSample_") &&
 			!entry.label.startsWith("ProcessDataDyn_") && !entry.label.startsWith("ExternalFunction_") &&
-			!entry.label.startsWith("Math_"))
+			!entry.label.startsWith("RuntimeCable_") && !entry.label.startsWith("Math_"))
 			continue;
 
 		auto inserted = expected.emplace(entry.label, entry.function);

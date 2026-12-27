@@ -539,6 +539,13 @@ ExternalPreprocessorDefinition::List GlobalScope::getDefaultDefinitions()
 	}
 
 	{
+		ExternalPreprocessorDefinition target(ExternalPreprocessorDefinition::Type::Macro);
+		target.name = "SN_RUNTIME_TARGET(hash)";
+		target.value = "runtime_target::fixed<hash>";
+		defaultMacros.add(target);
+	}
+
+	{
 		// #define SNEX_METADATA_ID(dsp1_t);
 		ExternalPreprocessorDefinition declareId(ExternalPreprocessorDefinition::Type::Macro);
 		declareId.name = "SNEX_METADATA_ID(className)";

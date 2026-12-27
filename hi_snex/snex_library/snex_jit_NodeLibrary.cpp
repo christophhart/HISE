@@ -186,6 +186,9 @@ private:
 		if constexpr (scriptnode::prototypes::check::setExternalData<Node>::value)
 			addMethod(ScriptnodeCallbacks::SetExternalDataFunction, "setExternalData_vp_ExternalData_i");
 
+		if constexpr (scriptnode::prototypes::check::connectToRuntimeTarget<Node>::value)
+			addMethod(ScriptnodeCallbacks::ConnectToRuntimeTarget, "connectToRuntimeTarget_vip_runtime_target_connection");
+
 		if constexpr (scriptnode::prototypes::check::handleModulation<Node>::value)
 			addMethod(ScriptnodeCallbacks::HandleModulation, "handleModulation_id");
 
@@ -344,8 +347,144 @@ juce::Result MathNodeLibrary::registerTypes()
 	return Result::ok();
 }
 
+juce::Result RoutingNodeLibrary::registerTypes()
+{
+	// Keep native object lifetime and import labels independent of both template arguments.
+	// The SNEX wrapper owns the authored parameter and supplies its fixed hash as an immediate.
+	using Native = scriptnode::NativeRuntimeCable;
+	using CB = ScriptnodeCallbacks;
+	auto binding = new StructType(NamespacedIdentifier("CableBinding"));
+	binding->setReferenceOnly<Native::Call>();
+	c.registerExternalComplexType(binding);
+	auto endpoint = new StructType(NamespacedIdentifier("RuntimeCable"));
+	endpoint->setInternalProperty("UseMirLabels", true);
+	auto install = [endpoint](FunctionData f, void* pointer)
+	{
+		f.id = endpoint->id.getChildId(f.id.getIdentifier());
+		endpoint->addJitCompiledMemberFunction(f);
+		endpoint->injectMemberFunctionPointer(f, pointer);
+	};
+	for (auto symbol : { FunctionClass::Constructor, FunctionClass::Destructor })
+	{
+		FunctionData f;
+		f.id = endpoint->id.getChildId(FunctionClass::getSpecialSymbol(endpoint->id, symbol));
+		f.returnType = TypeInfo(Types::ID::Void);
+		install(f, symbol == FunctionClass::Constructor ? (void*)Native::construct : (void*)Native::destroy);
+	}
+	FunctionData bind;
+	bind.id = NamespacedIdentifier("bind");
+	bind.returnType = TypeInfo(Types::ID::Void);
+	bind.addArgs("binding", TypeInfo(binding, true, true));
+	install(bind, (void*)Native::bind);
+	FunctionData value;
+	value.id = NamespacedIdentifier("setValue");
+	value.returnType = TypeInfo(Types::ID::Void);
+	value.addArgs("value", TypeInfo(Types::ID::Double));
+	install(value, (void*)Native::setValue);
+	for (auto id : { CB::PrepareFunction, CB::ConnectToRuntimeTarget })
+	{
+		auto f = CB::getPrototype(&c, id, numChannels);
+		f.addArgs("hash", TypeInfo(Types::ID::Integer));
+		install(f, id == CB::PrepareFunction ? (void*)Native::prepare : (void*)Native::connect);
+	}
+	endpoint->setSizeFromObjectSize(sizeof(Native::Cable));
+	c.registerExternalComplexType(endpoint);
+
+	TemplateClassBuilder cable(c, getLibraryNamespace().getChildId("global_cable"));
+	cable.addTypeTemplateParameter("Index");
+	cable.addTypeTemplateParameter("Parameter");
+	cable.setInitialiseStructFunction([endpoint, channels = numChannels](const auto& cd, StructType* st)
+	{
+		if (!cd.expectIsComplexType(0) || !cd.expectIsComplexType(1)) return;
+		auto index = cd.tp[0].type.template getTypedIfComplexType<StructType>();
+		if (index == nullptr || index->id.toString() != "runtime_target::fixed" ||
+		    !ParameterBuilder::Helpers::isParameterClass(cd.tp[1].type))
+		{
+			*cd.r = Result::fail("Expected SN_RUNTIME_TARGET(hash) and a parameter class");
+			return;
+		}
+		st->setInternalProperty(WrapIds::IsNode, 1);
+		st->setInternalProperty(WrapIds::GetSelfAsObject, true);
+		st->setInternalProperty(WrapIds::NumChannels, channels);
+		st->setInternalProperty("CableHash", index->getTemplateInstanceParameters()[0].constant);
+		st->addMember("endpoint", TypeInfo(endpoint));
+		st->addMember("parameters", cd.tp[1].type);
+	});
+	cable.addFunction([](StructType* st)
+	{
+		FunctionData f;
+		f.id = st->id.getChildId("getParameter");
+		f.returnType = TypeInfo(st->getMemberComplexType("parameters"), false, true);
+		f.inliner = Inliner::createHighLevelInliner(f.id, [st, type = f.returnType](InlineData* b)
+		{
+			auto d = b->toSyntaxTreeData();
+			d->target = new Operations::MemoryReference(d->location, d->object, type,
+			                                            (int)st->getMemberOffset("parameters"));
+			return Result::ok();
+		});
+		return f;
+	});
+	auto forward = [&cable, endpoint](FunctionData prototype, bool hash, bool noop)
+	{
+		cable.addFunction([=](StructType* st)
+		{
+			auto f = prototype;
+			f.id = st->id.getChildId(f.id.getIdentifier());
+			f.inliner = Inliner::createHighLevelInliner(f.id, [=](InlineData* b)
+			{
+				auto d = b->toSyntaxTreeData();
+				if (noop)
+				{
+					d->target = new Operations::Noop(d->location);
+					return Result::ok();
+				}
+				auto name = prototype.id.getIdentifier();
+				if (name == Identifier("setParameter"))
+				{
+					if (d->templateParameters.size() != 1 || !d->templateParameters[0].constantDefined ||
+					    d->templateParameters[0].constant != 0)
+						return Result::fail("global_cable only has parameter 0 (Value)");
+					name = "setValue";
+				}
+				auto id = endpoint->id.getChildId(name);
+				auto call = new Operations::FunctionCall(d->location, nullptr, { id, TypeInfo(Types::ID::Void) }, {});
+				auto offset = (int)st->getMemberOffset("endpoint");
+				call->setObjectExpression(new Operations::MemoryReference(d->location, d->object,
+				                                                        TypeInfo(endpoint, false, true), offset));
+				for (auto a : d->args) call->addArgument(a);
+				if (hash)
+				{
+					int index = st->getInternalProperty("CableHash", -1);
+					call->addArgument(new Operations::Immediate(d->location, VariableStorage(index)));
+				}
+				d->target = call;
+				return Result::ok();
+			});
+			return f;
+		});
+	};
+	forward(value, false, false);
+	value.id = NamespacedIdentifier("setParameter");
+	value.templateParameters.add(TemplateParameter(value.id.getChildId("P"), 0, false));
+	forward(value, false, false);
+	for (auto id : { CB::PrepareFunction, CB::ConnectToRuntimeTarget, CB::ResetFunction, CB::HandleEventFunction })
+	{
+		bool hashed = id == CB::PrepareFunction || id == CB::ConnectToRuntimeTarget;
+		forward(CB::getPrototype(&c, id, numChannels), hashed, !hashed);
+	}
+	for (int channels : { 1, 2 })
+		for (auto id : { CB::ProcessFunction, CB::ProcessFrameFunction })
+			forward(CB::getPrototype(&c, id, channels), false, true);
+	cable.flush();
+	return Result::ok();
+}
+
 juce::Result CoreNodeLibrary::registerTypes()
 {
+	LibraryNodeBase::registerPolyNodeTemplate<NativeNodeFunctionMap::GlobalMod<1>,
+		NativeNodeFunctionMap::GlobalMod<NUM_POLYPHONIC_VOICES>>(&c, "core::global_mod", numChannels);
+	SN_REGISTER_POLY_LIBRARY_NODE(core::extra_mod);
+	SN_REGISTER_POLY_LIBRARY_NODE(core::pitch_mod);
 	SN_REGISTER_POLY_NODE_CHANNEL(core::gain, LibraryNodeBase::ChannelConfig::All);
 	SN_REGISTER_POLY_NODE_CHANNEL(core::oscillator, LibraryNodeBase::ChannelConfig::Mono);
 	SN_REGISTER_MONO_LIBRARY_NODE(core::peak);

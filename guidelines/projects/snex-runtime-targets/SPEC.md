@@ -2,6 +2,9 @@
 
 ## Established requirements
 
+### Prepare error handling
+Do not use static thread-local state. Stop and discuss any apparent need for it with the maintainer. Native target wrappers catch `scriptnode::Error` and call `PrepareSpecs::reportError(type, expected, actual)` rather than unwinding through generated MIR frames. A supplied `PolyHandler` reports the first error to the scoped C++ prepare caller even when polyphony is disabled. A null `voiceIndex` means no reporting. Nested synchronous preparations restore the previous destination. Preparations sharing a handler must be serialized.
+
 ### Existing runtime target protocol
 The protocol is defined in `hi_tools/hi_tools/runtime_target.h` and `hi_tools/hi_tools/runtime_target.cpp`. The host offers connections to a network; nodes do not request resources from the host. A host-owned `source_base` provides a service, a `connection` borrows a live source pointer and supplies registration, unregistration and bidirectional communication functions, and a node-owned `indexable_target` matches target type and integer resource hash.
 

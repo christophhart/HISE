@@ -105,6 +105,8 @@
     @endcode
 */
 
+namespace scriptnode { struct Error; }
+
 namespace snex {
 using namespace juce;
 
@@ -803,6 +805,28 @@ struct PolyHandler
 		return vr.get();
 	}
 
+	/** Collect the first native error during a synchronous prepare, including for mono networks. */
+	struct ScopedPrepareError
+	{
+		ScopedPrepareError(PolyHandler* handler, scriptnode::Error& destination) noexcept :
+			owner(handler), previous(handler != nullptr ? handler->prepareError : nullptr)
+		{
+			if (owner != nullptr) owner->prepareError = &destination;
+		}
+
+		~ScopedPrepareError()
+		{
+			if (owner != nullptr) owner->prepareError = previous;
+		}
+
+	private:
+		PolyHandler* owner;
+		scriptnode::Error* previous;
+		JUCE_DECLARE_NON_COPYABLE(ScopedPrepareError)
+	};
+
+	void reportError(const scriptnode::Error& error) noexcept;
+
 	void setTempoSyncer(DllBoundaryTempoSyncer* newTempoSyncer) { tempoSyncer = newTempoSyncer; }
 
 	DllBoundaryTempoSyncer* getTempoSyncer() { return tempoSyncer; }
@@ -814,6 +838,7 @@ private:
 	int enabled;									   // 12 byte offset
 	WeakReference<VoiceResetter> vr = nullptr;		   // 16 byte offset
 	DllBoundaryTempoSyncer* tempoSyncer = nullptr;
+	scriptnode::Error* prepareError = nullptr;
 };
 
 
@@ -1003,6 +1028,9 @@ struct PrepareSpecs
 
 	/** A pointer to the voice index (see PolyData template). */
 	PolyHandler* voiceIndex = nullptr;
+
+	/** Report a native prepare failure if the caller supplied a voice context. */
+	void reportError(int type, int expected, int actual) const noexcept;
 };
 
 

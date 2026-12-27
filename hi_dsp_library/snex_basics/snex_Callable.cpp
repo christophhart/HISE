@@ -721,6 +721,38 @@ SnexCallableObjectBase::FunctionCollection::ChannelMask SnexCallableObjectBase::
 	return nodeProperties.channelMaskFromDefinedCallbacks;
 }
 
+void SnexCallableObjectBase::FunctionCollection::addCableFunction(const String& name, void* receiver,
+                                                                  void* function, bool valid)
+{
+	const bool bind = name.startsWith("snexCableBind");
+	const int index = name.getTrailingIntValue();
+	auto& placement = cablePlacements[index];
+	auto& call = bind ? placement.binder : placement.value;
+	if (!valid || !function || call.f || name != String(bind ? "snexCableBind" : "snexCableValue") + String(index))
+		cableStatus = Result::fail("Invalid internal cable callback: " + name);
+	else
+		call = { index, receiver, function };
+}
+
+Result SnexCallableObjectBase::FunctionCollection::bindCables() const
+{
+	if (cableStatus.failed()) return cableStatus;
+	for (const auto& entry : cablePlacements)
+		if (!entry.second.binder.f || !entry.second.value.f)
+			return Result::fail("Incomplete cable binding " + String(entry.first));
+
+	for (const auto& entry : cablePlacements)
+	{
+		const auto& binder = entry.second.binder;
+		const auto* value = &entry.second.value;
+		if (binder.obj)
+			reinterpret_cast<void(*)(void*, const ParameterCall*)>(binder.f)(binder.obj, value);
+		else
+			reinterpret_cast<void(*)(const ParameterCall*)>(binder.f)(value);
+	}
+	return Result::ok();
+}
+
 void SnexCallableObjectBase::FunctionCollection::initialise()
 {
 	if (nodeProperties.initialised)
@@ -755,6 +787,8 @@ void SnexCallableObjectBase::FunctionCollection::clear()
 		f = { nullptr, nullptr };
 
 	parameterFunctions.clear();
+	cablePlacements.clear();
+	cableStatus = Result::ok();
 
 	nodeProperties.clearRuntimeProperties();
 }

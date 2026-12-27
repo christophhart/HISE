@@ -88,6 +88,23 @@ struct NativeNodeInfo
 */
 struct NativeNodeFunctionMap
 {
+	// Report native failures without unwinding through generated MIR frames.
+	template <typename T> static void prepareTarget(T& target, PrepareSpecs ps)
+	{
+		try
+		{
+			target.prepare(ps);
+		}
+		catch (const Error& e)
+		{
+			ps.reportError(e.error, e.expected, e.actual);
+		}
+	}
+
+	// Like extra_mod and pitch_mod, the SNEX global modulator has one fixed provider.
+	template <int NV> using GlobalMod = core::global_mod<NV, runtime_target::indexers::fix_hash<1>,
+	                                                    modulation::config::dynamic>;
+
 	enum Channel : int
 	{
 		Mono = 1,
@@ -247,10 +264,13 @@ struct SnexCallableObjectNode : public mothernode,
 
 		if (auto func = f.second)
 		{
-			if(auto obj = f.first)
+			Error error;
+			PolyHandler::ScopedPrepareError scope(ps.voiceIndex, error);
+			if (auto obj = f.first)
 				prototypes::call1_obj<CallbackSlot::prepare, PrepareSpecs>(obj, func, ps);
 			else
 				prototypes::call1<CallbackSlot::prepare, PrepareSpecs>(func, ps);
+			if (!error.isOk()) throw error;
 		}
 
 		reset();

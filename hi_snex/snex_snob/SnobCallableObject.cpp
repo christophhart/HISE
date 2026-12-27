@@ -216,7 +216,7 @@ void CallableObject::finaliseRuntimeCallables()
 
 	for (auto m : mt->functions)
 	{
-		if (m.abiSignature.isEmpty() || m.abiSignature.containsChar('*'))
+		if (FunctionCollection::isCableFunction(m.id) || m.abiSignature.isEmpty() || m.abiSignature.containsChar('*'))
 			continue;
 
 		if (auto sig = Callable::parseSignature(m.abiSignature))
@@ -279,6 +279,13 @@ Result CallableObject::initialiseScriptnodeFunctions()
 
 		for (auto m : mt->functions)
 		{
+			if (FC::isCableFunction(m.id))
+			{
+				auto signature = m.id.startsWith("snexCableBind") ? "void(CableBinding*)" : "void(double)";
+				newCollection.addCableFunction(m.id, nullptr, instance.findFunction(m.id, m.abiSignature),
+				                                m.abiSignature == signature);
+				continue;
+			}
 			const auto parameterIndex = FC::ParameterCall::getParameterCallbackIndex(m.id);
 
 			if (parameterIndex != -1)
@@ -308,6 +315,7 @@ Result CallableObject::initialiseScriptnodeFunctions()
 				return Result::fail("Expected one SNOB parameter callback for " + p.getId());
 		}
 
+		if (auto r = newCollection.bindCables(); r.failed()) return r;
 		newCollection.nodeProperties = mt->nodeProperties;
 		newCollection.initialise();
 		auto result = newCollection.getReport();

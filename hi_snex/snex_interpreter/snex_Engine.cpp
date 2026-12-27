@@ -668,7 +668,8 @@ Array<jit::NamespacedIdentifier> Engine::getFunctionIds() const
 
 	for (const auto& f : rootFunctions)
 	{
-		ids.add(f->getTyped<nodes::Function>()->fData.id);
+		const auto& id = f->getTyped<nodes::Function>()->fData.id;
+		if (!SnexCallableObjectBase::FunctionCollection::isCableFunction(id.toString())) ids.add(id);
 	}
 
 	return ids;
@@ -782,7 +783,18 @@ void Engine::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionColle
 		const auto& f = rf->getTyped<nodes::Function>()->fData;
 		auto firstArgs = f.args.isEmpty() ? String() : f.args[0].typeInfo.toString();
 
-		auto pIndex = ScriptnodeCallbacks::getParameterCallbackIndex(f.id.id.toString());
+		auto name = f.id.id.toString();
+		if (fc.isCableFunction(name))
+		{
+			bool bind = name.startsWith("snexCableBind");
+			bool valid = f.args.size() == 1 && f.returnType.getType() == Types::ID::Void &&
+			             (bind ? firstArgs == "const CableBinding&" : firstArgs == "double");
+			fc.addCableFunction(name, f.object, f.function, valid);
+			if (safety && safety->unsafeParameter.isEmpty())
+				safety->unsafeParameter = rf->astNode["UnsafeCallPath"].toString();
+			continue;
+		}
+		auto pIndex = ScriptnodeCallbacks::getParameterCallbackIndex(name);
 
 		if (pIndex != -1)
 		{

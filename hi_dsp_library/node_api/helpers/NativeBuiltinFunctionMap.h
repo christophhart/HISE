@@ -37,6 +37,53 @@ namespace scriptnode
 using namespace juce;
 using namespace hise;
 
+struct NativeRuntimeCable
+{
+	using Call = ::snex::SnexCallableObjectBase::FunctionCollection::ParameterCall;
+
+	struct FixedIndex
+	{
+		static constexpr bool mustBeConnected() { return true; }
+		int getIndex() const { return hash; }
+		int hash = -1;
+	};
+
+	struct Parameter
+	{
+		Call callback { -1, nullptr, nullptr };
+		bool isConnected() const { return callback.f != nullptr; }
+		void call(double value)
+		{
+			if (callback.obj != nullptr)
+				Call::callWrapped(&callback, value);
+			else
+				Call::callRawPtr(callback.f, value);
+		}
+	};
+
+	using Cable = routing::global_cable<FixedIndex, Parameter>;
+	static void construct(void* p) { new (p) Cable(); }
+	static void destroy(void* p)
+	{
+		auto cable = static_cast<Cable*>(p);
+		cable->disconnect();
+		cable->getParameter().callback = { -1, nullptr, nullptr };
+		cable->~Cable();
+	}
+	static void bind(void* p, const Call* call) { static_cast<Cable*>(p)->getParameter().callback = *call; }
+	static void setValue(void* p, double value) { static_cast<Cable*>(p)->setValue(value); }
+	static void prepare(void* p, PrepareSpecs* ps, int hash)
+	{
+		auto& cable = *static_cast<Cable*>(p);
+		cable.getIndex().hash = hash;
+		NativeNodeFunctionMap::prepareTarget(cable, *ps);
+	}
+	static void connect(void* p, int add, const runtime_target::connection* c, int hash);
+#if HI_RUN_UNIT_TESTS
+	static std::unique_ptr<runtime_target::connection> createTracedConnection(const int*& forwards);
+#endif
+};
+
 /** Maps generated function names to the application's built-in C++ functions.
 
     This covers Math functions and wrappers for types such as HiseEvent and ramps;

@@ -343,6 +343,7 @@ Result JitObject::initialiseScriptnodeFunctions(SnexCallableObjectBase::Function
 	if (safety.unsafeParameter.isNotEmpty())
 		return Result::fail("Parameter callbacks must be realtime-safe. Unsafe call chain: " + safety.unsafeParameter);
 
+	if (auto r = newFunctions.bindCables(); r.failed()) return r;
 	newFunctions.initialise();
 
 	if ((bool)newFunctions)

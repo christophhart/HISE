@@ -152,7 +152,10 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 
 	Array<NamespacedIdentifier> getFunctionIds() const override
 	{
-		return allFunctions;
+		Array<NamespacedIdentifier> ids;
+		for (const auto& id : allFunctions)
+			if (!SnexCallableObjectBase::FunctionCollection::isCableFunction(id.toString())) ids.add(id);
+		return ids;
 	}
 
 	virtual Array<jit::Symbol> getAllVariables() const
@@ -256,7 +259,16 @@ void MirFunctionCollection::initialiseScriptnodeFunctions(SnexCallableObjectBase
 				unsafePath = descriptor.unsafeCallPath;
 				const auto type = descriptor.complexArgumentTypes.isEmpty()
 				                      ? String() : descriptor.complexArgumentTypes[0].removeCharacters(" ");
-				if (method == "prepare" && type == "PrepareSpecs") c = CB::prepare;
+				if (fc.isCableFunction(method))
+				{
+					bool bind = method.startsWith("snexCableBind");
+					bool valid = descriptor.returnType.getType() == Types::ID::Void && descriptor.args.size() == 1 &&
+					             (bind ? type == "CableBinding" : descriptor.args[0].typeInfo.getType() == Types::ID::Double &&
+					              !descriptor.args[0].typeInfo.isRef());
+					fc.addCableFunction(method, f.second.object, f.second.function, valid);
+					if (safety && safety->unsafeParameter.isEmpty()) safety->unsafeParameter = unsafePath;
+				}
+				else if (method == "prepare" && type == "PrepareSpecs") c = CB::prepare;
 				else if (method == "handleHiseEvent" && type == "HiseEvent") c = CB::handleHiseEvent;
 				else if (method == "handleModulation" && descriptor.args.size() == 1 &&
 				         descriptor.args[0].typeInfo.getType() == Types::ID::Double &&

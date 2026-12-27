@@ -1080,6 +1080,10 @@ juce::Result InbuiltTypeLibraryBuilder::registerTypes()
 	connection->setReferenceOnly<hise::runtime_target::connection>();
 	c.registerExternalComplexType(connection);
 
+	TemplateClassBuilder fixed(c, NamespacedIdentifier::fromString("runtime_target::fixed"));
+	fixed.addIntTemplateParameter("Hash");
+	fixed.flush();
+
 	REGISTER_ORIGINAL_CPP_CLASS(c, ExternalDataJIT, ExternalData);
 	REGISTER_ORIGINAL_CPP_CLASS(c, DataReadLockJIT, DataReadLock);
 
