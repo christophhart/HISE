@@ -152,6 +152,7 @@ void SnexNodeTests::testOpaqueNode()
 	expectEquals(v, 900.0, "handleMod works");
 	ExternalData ed;
 	on.setExternalData(ed, 0);
+	on.connectToRuntimeTarget(true, hise::runtime_target::connection());
 	ParameterDataList data;
 	on.createParameters(data);
 	data[0].callback.call(9000.0);
@@ -161,6 +162,7 @@ void SnexNodeTests::testOpaqueNode()
 	nb.expectLogged(String((int)CallbackId::processFrame2));
 	nb.expectLogged(String((int)CallbackId::handleHiseEvent));
 	nb.expectLogged(String((int)CallbackId::setExternalData));
+	nb.expectLogged(String((int)CallbackId::connectToRuntimeTarget));
 	nb.expectLogged(String((int)CallbackId::handleModulation));
 	nb.expectLogged("9000.0");
 

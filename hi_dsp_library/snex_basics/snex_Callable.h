@@ -327,6 +327,7 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 			processDyn,
 			setExternalData,
 			handleModulation,
+			connectToRuntimeTarget,
 			numCallbacks
 		};
 
@@ -681,6 +682,15 @@ protected:
 			SN_BIND_ENTRY(handleModulation, Wrappers::handleModulation);
 		if constexpr (prototypes::check::setExternalData<T>::value)
 			SN_BIND_ENTRY(setExternalData, Wrappers::setExternalData);
+		if constexpr (prototypes::check::connectToRuntimeTarget<T>::value)
+		{
+			fc.functions[(int)CB::connectToRuntimeTarget] = { &adapter, (void*)+[](void* obj, int add, void* c)
+			{
+				auto& a = *static_cast<Adapter*>(obj);
+				ScopedRuntimeContext<Adapter::RequiresRuntimeContext> context(a);
+				a.node.connectToRuntimeTarget(add != 0, *static_cast<const runtime_target::connection*>(c));
+			} };
+		}
 		if constexpr (prototypes::check::processFrameWithArgs<T, span<float, 1>>::value)
 			SN_BIND_ENTRY(processFrame1, Wrappers::template processFrame<span<float, 1>>);
 		if constexpr (prototypes::check::processFrameWithArgs<T, span<float, 2>>::value)

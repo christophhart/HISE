@@ -15,3 +15,23 @@ The source reports missing SNEX runtime target integration, not completed implem
 ## M2 - Integrate optional runtime target callbacks across SNEX execution backends
 
 The SNEX-backed `OpaqueNode` implementation currently leaves `connectRuntimeFunc = nullptr;`. Native `OpaqueNode` already conditionally binds the callback when provided by the concrete node.
+
+
+## M1 - Register the opaque native runtime connection type
+
+- accepted: Register the opaque native runtime connection type
+
+### Interview progress
+- Decision: Maintainer selected AAA in chat. Restrict borrowed references to const-reference parameters and direct forwarding, without local aliases. Enforce using a reusable opt-in referenceOnly native type property. Verify misuse rejection and Interpreter/MIR pointer identity in M1; complete host dispatch and SNOB reload in M2.
+- Review: Register runtime_target::connection as an opaque native type with matching ABI. Implement a reusable referenceOnly property checked before backend lowering, including inferred types. Permit only const-reference parameters and direct forwarding, including to helpers. Reject local aliases, construction, copies, storage, returns and inspection. Verify invalid-use diagnostics and same-address forwarding in Interpreter and MIR. M2 covers OpaqueNode dispatch and reloaded SNOB.
+<!-- end interview progress -->
+
+
+- Register `runtime_target::connection` as an opaque native complex type in `hi_snex/snex_library/snex_ExternalObjects.cpp`, using `ExternalData` as a registration precedent.
+- Determine how to enforce reference-only usage across all execution backends while preserving native ABI, size and alignment where required.
+- Establish whether pointer identity can be preserved throughout the complete callback path.
+
+### Acceptance
+
+- SNEX can receive and forward the native connection as a const reference at the same address.
+- Construction, copying, member access, function pointer inspection and persistent storage are unavailable.

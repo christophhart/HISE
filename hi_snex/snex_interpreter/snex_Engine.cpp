@@ -795,6 +795,8 @@ void Engine::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionColle
 			auto cb = ScriptnodeCallbacks::getCallbackId(f.id);
 
 			auto c = sid2fc(cb, firstArgs);
+			if (cb == SID::ConnectToRuntimeTarget && ScriptnodeCallbacks::isRuntimeTargetCallback(f))
+				c = FC::connectToRuntimeTarget;
 
 			if (c != FC::unknown)
 			{

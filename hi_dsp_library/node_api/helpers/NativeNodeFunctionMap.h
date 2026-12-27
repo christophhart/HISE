@@ -332,6 +332,20 @@ struct SnexCallableObjectNode : public mothernode,
 		}
 	}
 
+	void connectToRuntimeTarget(bool add, const runtime_target::connection& c)
+	{
+		auto f = getScriptnodeCallback(CallbackSlot::connectToRuntimeTarget);
+		if (auto func = f.second)
+		{
+			// SNEX lowers bool to int and borrowed complex references to pointer registers.
+			auto ptr = const_cast<runtime_target::connection*>(&c);
+			if (auto obj = f.first)
+				reinterpret_cast<void(*)(void*, int, void*)>(func)(obj, add, ptr);
+			else
+				reinterpret_cast<void(*)(int, void*)>(func)(add, ptr);
+		}
+	}
+
 	void setExternalData(const ExternalData& ed, int index)
 	{
 		auto f = getScriptnodeCallback(CallbackSlot::setExternalData);

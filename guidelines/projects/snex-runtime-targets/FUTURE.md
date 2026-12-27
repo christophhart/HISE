@@ -15,23 +15,6 @@
 - Comprehensive modulation coverage, polyphonic lifecycle behaviour and real neural network integration are possible extensions beyond the representative architectural proof.
 - A `Macro` target enum entry exists, but no active consumer has been identified.
 
-## M1 - Register the opaque native runtime connection type
-
-### Interview progress
-- Decision: Maintainer selected AAA in chat. Restrict borrowed references to const-reference parameters and direct forwarding, without local aliases. Enforce using a reusable opt-in referenceOnly native type property. Verify misuse rejection and Interpreter/MIR pointer identity in M1; complete host dispatch and SNOB reload in M2.
-- Review: Register runtime_target::connection as an opaque native type with matching ABI. Implement a reusable referenceOnly property checked before backend lowering, including inferred types. Permit only const-reference parameters and direct forwarding, including to helpers. Reject local aliases, construction, copies, storage, returns and inspection. Verify invalid-use diagnostics and same-address forwarding in Interpreter and MIR. M2 covers OpaqueNode dispatch and reloaded SNOB.
-<!-- end interview progress -->
-
-
-- Register `runtime_target::connection` as an opaque native complex type in `hi_snex/snex_library/snex_ExternalObjects.cpp`, using `ExternalData` as a registration precedent.
-- Determine how to enforce reference-only usage across all execution backends while preserving native ABI, size and alignment where required.
-- Establish whether pointer identity can be preserved throughout the complete callback path.
-
-### Acceptance
-
-- SNEX can receive and forward the native connection as a const reference at the same address.
-- Construction, copying, member access, function pointer inspection and persistent storage are unavailable.
-
 ## M2 - Integrate optional runtime target callbacks across SNEX execution backends
 
 - Add `connectToRuntimeTarget` recognition and a `FunctionCollection` callback slot in the callable infrastructure referenced by `hi_dsp_library/snex_basics/snex_Callable.h`.
@@ -53,6 +36,10 @@
 - Register the relevant native consumers, including the global cable and modulation nodes needed for the architectural proof.
 - Verify the internal `parameter::snex` dispatch design in SPEC.md with two nested placements of the same type, distinct receivers, immediate delivery during registration and clean disconnection.
 
+### M3 sidecar - retire the M2 test hook
+
+Keep `registerTestTypes` until `routing::global_cable` is available in SNEX. As soon as it is registered, replace `TargetProbe` in `SnexComplexTests::testRuntimeTargetDispatch` with the real cable and a minimal test source. Remove the thread-local hook and its invocation from `snex_ExternalObjects.cpp` and the scoped installer from the test. Do not wait for M5 simulation.
+
 ### M3 probe - source findings
 
 - `snex_ExternalObjects.cpp` already resolves a concrete `StructType` in `CallbackTransformer`. Reuse that inspection pass. `VariadicHelpers::getFunction` in `snex_jit_TemplateClassBuilder.cpp` resolves each `get<I>()` using the variadic member ID and `WrapBuilder::InnerData`. Build a small placement visitor around that logic; verify inherited chains and wrapper stopping rules. Diagnostics `UriLocationTree` can carry type information but is not needed to reconstruct the hierarchy. No general compiler extension identified for traversal.
@@ -64,6 +51,8 @@
 - Different logical template declarations can retain distinct resource identities without requiring a separately compiled native C++ specialization for every hash.
 - Fixed targets retain mandatory connection semantics.
 - Global cable declarations support both `parameter::empty` and a nonempty parameter chain such as `parameter::plain<math::mul<1>, 0>`.
+
+- The M2 dispatch fixture uses the real global cable without `registerTestTypes`. Retain add/remove, address identity, and absent or incompatible callback coverage across Interpreter, MIR and reloaded SNOB.
 
 ## M4 - Generate explicit runtime target forwarding for SNEX networks
 

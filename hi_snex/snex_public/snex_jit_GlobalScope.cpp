@@ -164,6 +164,7 @@ GlobalScope::GlobalScope() :
 
 	addNoInliner("prepare");
 	addNoInliner("setExternalData");
+	addNoInliner("connectToRuntimeTarget");
 
 	jassert(scopeType == BaseScope::Global);
 

@@ -271,6 +271,8 @@ Result CallableObject::initialiseScriptnodeFunctions()
 				return FC::CallbackSlot::handleModulation;
 			if (f.id == "setExternalData" && f.abiSignature == "void(ExternalData*,int)")
 				return FC::CallbackSlot::setExternalData;
+			if (f.id == "connectToRuntimeTarget" && f.abiSignature == "void(int,runtime_target::connection*)")
+				return FC::CallbackSlot::connectToRuntimeTarget;
 
 			return FC::CallbackSlot::unknown;
 		};

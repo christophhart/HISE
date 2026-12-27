@@ -1782,6 +1782,9 @@ void CommandLineCodeBuilder::flush()
 	{
 		auto id = (CallbackId)i;
 
+		if (id == CallbackId::connectToRuntimeTarget && functionBodies.find(id) == functionBodies.end())
+			continue;
+
 		if (functionBodies[id] == "omit")
 			continue;
 
@@ -1835,7 +1838,7 @@ void CommandLineCodeBuilder::flush()
 
 bool CommandLineCodeBuilder::isOptional(CallbackId id)
 {
-	return id == CallbackId::setExternalData ||
+	return id == CallbackId::setExternalData || id == CallbackId::connectToRuntimeTarget ||
 		id == CallbackId::handleModulation;
 }
 
@@ -1854,6 +1857,8 @@ String CommandLineCodeBuilder::getPrototype(CallbackId id)
 	case CallbackId::processFrame2:	  return "void processFrame(span<float, 2>& fd)";
 	case CallbackId::processFrameDyn: return "void processFrame(dyn<float>& fd)";
 	case CallbackId::setExternalData: return "void setExternalData(const ExternalData& ed, int index)";
+	case CallbackId::connectToRuntimeTarget:
+		return "void connectToRuntimeTarget(bool add, const runtime_target::connection& c)";
 	}
 }
 

@@ -100,6 +100,7 @@ public:
 		testDistinctSpanAlignments();
 		testRemainingStaticAssertChecks();
 		testReferenceOnlyConnection();
+		testRuntimeTargetDispatch();
 		testCodeTransformers();
 	}
 
@@ -120,6 +121,7 @@ public:
 	void testRemainingStaticAssertChecks();
 	void testExternalFunctionCalls();
 	void testReferenceOnlyConnection();
+	void testRuntimeTargetDispatch();
 	void testCodeTransformers();
 	void testValueTreeCodeBuilder();
 	void testMirExternalFunctionObjects();

@@ -332,7 +332,8 @@ Result JitObject::initialiseScriptnodeFunctions(SnexCallableObjectBase::Function
 	for (int i = 0; i < (int)Slot::numCallbacks; ++i)
 	{
 		auto slot = static_cast<Slot>(i);
-		if (slot == Slot::prepare || slot == Slot::setExternalData || safety.paths[i].isEmpty())
+		if (slot == Slot::prepare || slot == Slot::setExternalData || slot == Slot::connectToRuntimeTarget
+		    || safety.paths[i].isEmpty())
 			continue;
 
 		return Result::fail("Callback " + FC::getCallbackSignatureList({ slot }) +

@@ -36,6 +36,10 @@ namespace Types {
 using namespace juce;
 
 
+#if HI_RUN_UNIT_TESTS && !HISE_HEADLESS_SNEX_COMPILER
+static thread_local void (*registerTestTypes)(Compiler&) = nullptr;
+#endif
+
 void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels, const LibraryBuilderBase::List& libraries)
 {
 	if (c.snexLibraryChannelCount != -1)
@@ -46,6 +50,12 @@ void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels, const Lib
 
 	InbuiltTypeLibraryBuilder iBuilder(c, numChannels);
 	iBuilder.registerTypes();
+
+#if HI_RUN_UNIT_TESTS && !HISE_HEADLESS_SNEX_COMPILER
+	// Inspection and SNOB reload construct independent compilers. Install scoped test types in both.
+	if (registerTestTypes != nullptr)
+		registerTestTypes(c);
+#endif
 
 	IndexLibrary indexBuilder(c, numChannels);
 	indexBuilder.registerTypes();
@@ -574,6 +584,21 @@ ComplexType::Ptr ExternalFunctionJIT::createComplexType(Compiler& c, const Ident
 
 
 
+static Array<FunctionData> getCallbackMethods(StructType& receiver, const Identifier& name)
+{
+	auto id = receiver.id.getChildId(name);
+	FunctionClass::Ptr functions = receiver.getFunctionClass();
+	Array<FunctionData> matches;
+	functions->addMatchingFunctions(matches, id);
+	if (matches.isEmpty())
+	{
+		int offset = 0;
+		ComplexType::Ptr base;
+		receiver.findMatchesFromBaseClasses(matches, id, offset, base);
+	}
+	return matches;
+}
+
 #if HISE_INCLUDE_SNEX_PREPROCESSOR
 CodeTransformer::Ptr ScriptnodeCallbacks::createParameterTransformer(const String& instanceTypeId, int numVoices, int numParameters)
 {
@@ -624,24 +649,12 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createWrapper(const String& instanceTy
 			instanceTypeString = instanceTypeId + "<" + String(numVoices_) + ">";
 		}
 
-		static Array<FunctionData> methods(StructType& receiver, const Identifier& name)
-		{
-			auto id = receiver.id.getChildId(name);
-			FunctionClass::Ptr functions = receiver.getFunctionClass();
-			Array<FunctionData> matches;
-			functions->addMatchingFunctions(matches, id);
-			if (matches.isEmpty())
-			{
-				int offset = 0;
-				ComplexType::Ptr base;
-				receiver.findMatchesFromBaseClasses(matches, id, offset, base);
-			}
-			return matches;
-		}
-
 		static bool supports(StructType& receiver, const FunctionData& prototype, int channels)
 		{
-			for (const auto& method : methods(receiver, prototype.id.getIdentifier()))
+			if (prototype.id.getIdentifier() == Identifier("connectToRuntimeTarget"))
+				return ScriptnodeCallbacks::hasRuntimeTargetCallback(receiver);
+
+			for (const auto& method : getCallbackMethods(receiver, prototype.id.getIdentifier()))
 			{
 				if (method.templateParameters.isEmpty())
 				{
@@ -745,7 +758,7 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createWrapper(const String& instanceTy
 			for (auto name : { "isModNode", "hasTail", "isSuspendedOnSilence", "getFixChannelAmount",
 			                   "isProcessingHiseEvent", "isNormalisedModulation" })
 			{
-				for (const auto& m : methods(receiver, name))
+				for (const auto& m : getCallbackMethods(receiver, name))
 				{
 					if (m.args.isEmpty() && m.returnType.isStatic() && m.returnType.isConst() &&
 					    m.returnType.getType() == Types::ID::Integer)
@@ -816,6 +829,25 @@ int ScriptnodeCallbacks::getParameterCallbackIndex(const String& fname)
 	return SnexCallableObjectBase::FunctionCollection::ParameterCall::getParameterCallbackIndex(fname);
 }
 
+bool ScriptnodeCallbacks::isRuntimeTargetCallback(const FunctionData& f)
+{
+	if (f.returnType.getType() != Types::ID::Void || f.args.size() != 2 || !f.templateParameters.isEmpty())
+		return false;
+
+	const auto& flag = f.args.getReference(0).typeInfo;
+	const auto& connection = f.args.getReference(1).typeInfo;
+	return flag.getType() == Types::ID::Integer && !flag.isRef() && connection.isConst() && connection.isRef()
+	    && connection.isComplexType() && connection.getComplexType()->getActualTypeString() == "runtime_target::connection";
+}
+
+bool ScriptnodeCallbacks::hasRuntimeTargetCallback(StructType& receiver)
+{
+	for (const auto& method : getCallbackMethods(receiver, "connectToRuntimeTarget"))
+		if (isRuntimeTargetCallback(method))
+			return true;
+	return false;
+}
+
 ScriptnodeCallbacks::ID ScriptnodeCallbacks::getCallbackId(const NamespacedIdentifier& p)
 {
 	// This must be handled extra because the enum is behind the numFunctions value
@@ -825,6 +857,9 @@ ScriptnodeCallbacks::ID ScriptnodeCallbacks::getCallbackId(const NamespacedIdent
 
 	if (p.getIdentifier() == Identifier("setExternalData"))
 		return ScriptnodeCallbacks::ID::SetExternalDataFunction;
+
+	if (p.getIdentifier() == Identifier("connectToRuntimeTarget"))
+		return ScriptnodeCallbacks::ID::ConnectToRuntimeTarget;
 
 	if(p.getIdentifier() == Identifier("getPlotValue"))
 		return ScriptnodeCallbacks::ID::GetPlotValue;
@@ -982,6 +1017,21 @@ snex::jit::FunctionData ScriptnodeCallbacks::getPrototype(Compiler* c, ID id, in
 			{ { "$returnType", "Response at the requested frequency" },
 			  { "getMagnitude", "Nonzero for magnitude, zero for phase" },
 			  { "freqNormalised", "Normalised frequency" } });
+		break;
+	}
+	case ConnectToRuntimeTarget:
+	{
+		f.id = NamespacedIdentifier("connectToRuntimeTarget");
+		f.returnType = Types::ID::Void;
+		nid = NamespacedIdentifier::fromString("runtime_target::connection");
+		if (c != nullptr)
+			p = c->getComplexType(nid);
+		else
+			p = new StructType(nid);
+		f.addArgs("addConnection", Types::ID::Integer);
+		f.addArgs("connection", TypeInfo(p, true, true));
+		f.document("Connects or disconnects a host-owned runtime target.",
+			{ { "addConnection", "Nonzero to connect" }, { "connection", "Borrowed host connection" } });
 		break;
 	}
 	case SetExternalDataFunction:

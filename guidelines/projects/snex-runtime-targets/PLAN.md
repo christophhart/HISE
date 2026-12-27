@@ -4,7 +4,8 @@ North Star: SNEX code can connect to the same objects in HISE as scriptnode / co
 
 ## Milestones
 
-- [ ] M1 - Register the opaque native runtime connection type
+- [x] M1 - Register the opaque native runtime connection type
+  Status: accepted
   Interview: review
 - [ ] M2 - Integrate optional runtime target callbacks across SNEX execution backends
   Interview: pending

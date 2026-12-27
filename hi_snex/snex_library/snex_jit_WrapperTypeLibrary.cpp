@@ -829,6 +829,12 @@ Result WrapLibraryBuilder::registerTypes()
 
 		if (id.resolve())
 		{
+			if (ScriptnodeCallbacks::hasRuntimeTargetCallback(*id.st))
+			{
+				auto cb = ScriptnodeCallbacks::ConnectToRuntimeTarget;
+				st->addWrappedMemberMethod("obj", ScriptnodeCallbacks::getPrototype(st->getCompiler(), cb, 2));
+			}
+
 			auto metaClass = id.st->id.getChildId("metadata");
 
 			if (auto mc = dynamic_cast<StructType*>(d.handler->getComplexType(metaClass).get()))

@@ -264,6 +264,12 @@ void MirFunctionCollection::initialiseScriptnodeFunctions(SnexCallableObjectBase
 				else if (method == "setExternalData" && type == "ExternalData" &&
 				         descriptor.args.size() == 2 &&
 				         descriptor.args[1].typeInfo.getType() == Types::ID::Integer) c = CB::setExternalData;
+				else if (method == "connectToRuntimeTarget" && descriptor.args.size() == 2 &&
+				         descriptor.returnType.getType() == Types::ID::Void &&
+				         descriptor.args[0].typeInfo.getType() == Types::ID::Integer &&
+				         !descriptor.args[0].typeInfo.isRef() && descriptor.complexArgumentTypes.size() == 2 &&
+				         descriptor.complexArgumentTypes[1] == "runtime_target::connection")
+					c = CB::connectToRuntimeTarget;
 				else if (method == "process" && descriptor.args.size() == 1)
 				{
 					if (type == "ProcessData<1>") c = CB::process1;

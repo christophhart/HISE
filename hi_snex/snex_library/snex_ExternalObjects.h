@@ -110,6 +110,7 @@ struct ScriptnodeCallbacks
 		HandleModulation,
 		SetExternalDataFunction,
 		GetPlotValue,
+		ConnectToRuntimeTarget,
 		numTotalFunctions
 	};
 
@@ -128,6 +129,8 @@ struct ScriptnodeCallbacks
 	static int getParameterCallbackIndex(const String& p);
 
 	static ID getCallbackId(const NamespacedIdentifier& p);
+	static bool isRuntimeTargetCallback(const jit::FunctionData& f);
+	static bool hasRuntimeTargetCallback(jit::StructType& receiver);
 
 	static Array<NamespacedIdentifier> getIds(const NamespacedIdentifier& p);
 

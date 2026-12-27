@@ -57,14 +57,16 @@ void OpaqueNode::create(std::unique_ptr<SnexCallableObjectNode>&& wrapper)
 	if (node == nullptr)
 		return;
 
+	connectRuntimeFunc = nullptr;
 	if (auto fc = node->getScriptnodeFunctions())
 	{
 		properties = fc->nodeProperties;
+		if (fc->functions[(int)SnexCallableObjectNode::CallbackSlot::connectToRuntimeTarget].second)
+			connectRuntimeFunc = prototypes::static_wrappers<SnexCallableObjectNode>::connectToRuntimeTarget;
 	}
 
 	resolvedObjectPtr = node;
 	destructFunc = deleteSnexNode;
-	connectRuntimeFunc = nullptr;
 
 	prepareFunc = prototypes::static_wrappers<SnexCallableObjectNode>::prepare;
 	resetFunc = prototypes::static_wrappers<SnexCallableObjectNode>::reset;

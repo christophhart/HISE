@@ -338,7 +338,7 @@ private:
 
 		static bool isOptional(CallbackId id)
 		{
-			return id == CallbackId::setExternalData ||
+			return id == CallbackId::setExternalData || id == CallbackId::connectToRuntimeTarget ||
 				id == CallbackId::handleModulation;
 		}
 
@@ -357,6 +357,8 @@ private:
 			case CallbackId::processFrame2:	  return "void processFrame(span<float, 2>& fd)";
 			case CallbackId::processFrameDyn: return "void processFrame(dyn<float>& fd)";
 			case CallbackId::setExternalData: return "void setExternalData(const ExternalData& ed, int index)";
+			case CallbackId::connectToRuntimeTarget:
+				return "void connectToRuntimeTarget(bool add, const runtime_target::connection& c)";
 			}
 		}
 

@@ -1030,6 +1030,129 @@ void SnexComplexTests::testReferenceOnlyConnection()
 	}
 }
 
+/** Setup: Compile a wrapped network with a native probe, then reload the same source from SNOB.
+ *  Scenario: Offer and remove a connection via OpaqueNode, also checking an absent callback.
+ *  Expected: The receiver sees both flags and the original address, or no calls when omitted.
+ */
+void SnexComplexTests::testRuntimeTargetDispatch()
+{
+	if (!shouldRunTest("runtime-target-dispatch"))
+		return;
+
+	struct TargetProbe
+	{
+		int tag = 0;
+		static void receive(void*, int add, void* connection)
+		{
+			auto& state = current();
+			state.flags = state.flags * 10 + (add == 1 ? 1 : add == 0 ? 2 : 3);
+			state.sameAddress &= connection == state.expected;
+		}
+
+		struct State
+		{
+			int flags = 0;
+			const void* expected = nullptr;
+			bool sameAddress = true;
+		};
+
+		static State& current()
+		{
+			static thread_local State state;
+			return state;
+		}
+
+		static void install(Compiler& compiler)
+		{
+			TargetProbe probe;
+			auto st = CREATE_SNEX_STRUCT(TargetProbe);
+			st->setInternalProperty("UseMirLabels", true);
+			st->setInternalProperty(WrapIds::NumChannels, 2);
+			ADD_SNEX_STRUCT_MEMBER(st, probe, tag);
+			auto f = ScriptnodeCallbacks::getPrototype(&compiler, ScriptnodeCallbacks::ConnectToRuntimeTarget, 2);
+			f.id = st->id.getChildId("connectToRuntimeTarget");
+			st->addJitCompiledMemberFunction(f);
+			st->injectMemberFunctionPointer(f, (void*)TargetProbe::receive);
+			compiler.registerExternalComplexType(st);
+		}
+	};
+
+	ScopedValueSetter<decltype(Types::registerTestTypes)> install(Types::registerTestTypes, TargetProbe::install);
+	for (auto callback : { "valid", "missing", "wrongSignature" })
+	{
+		const bool enabled = String(callback) == "valid";
+		String source = R"(
+			#include <wrap>
+			template <int NV> struct Network
+			{
+				wrap::node<TargetProbe> child;
+				void reset() {}
+				void prepare(PrepareSpecs ps) {}
+				void handleHiseEvent(HiseEvent& e) {}
+				template <int C> void process(ProcessData<C>& d) {}
+				template <int C> void processFrame(span<float, C>& d) {}
+				CALLBACK
+			};
+		)";
+		source = source.replace("CALLBACK", enabled ? R"(
+			void connectToRuntimeTarget(bool add, const runtime_target::connection& c)
+			{
+				child.connectToRuntimeTarget(add, c);
+			}
+		)" : String(callback) == "missing" ? "" : "void connectToRuntimeTarget(int add, double value) {}");
+		auto cd = createSessionData("Network", "Network.snex");
+		cd.context = SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
+		auto provider = [&]()
+		{
+			return std::make_unique<SnexSession::RawStringProvider>(source, cd.getUri(), Identifier("Network"));
+		};
+		auto verify = [&](SnexCallableObjectBase::Ptr obj, String backend)
+		{
+			auto wrapper = std::make_unique<scriptnode::SnexCallableObjectNode>();
+			wrapper->setObject(obj);
+			using Slot = scriptnode::SnexCallableObjectNode::CallbackSlot;
+			auto slot = wrapper->getScriptnodeCallback(Slot::connectToRuntimeTarget);
+			expect((slot.second != nullptr) == enabled, backend + " callback discovery: " + callback);
+			if (enabled)
+				expect((slot.first != nullptr) == (backend == "Interpreter"), backend + " receiver ABI");
+			scriptnode::OpaqueNode node;
+			node.create(std::move(wrapper));
+			hise::runtime_target::connection c;
+			auto& state = TargetProbe::current();
+			state = { 0, &c, true };
+			node.connectToRuntimeTarget(true, c);
+			node.connectToRuntimeTarget(false, c);
+			expectEquals(state.flags, enabled ? 12 : 0, backend);
+			expect(state.sameAddress, backend + " connection address");
+			state = {};
+		};
+
+		SnexSession::Ptr session = new SnexSession(cd, provider());
+		auto result = session->compileFromSource();
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.wasOk())
+		{
+			session->setUseInterpreter(true);
+			verify(session, "Interpreter");
+			session->setUseInterpreter(false);
+			verify(session, "MIR");
+		}
+#if HISE_INCLUDE_SNOB
+		cppgen::SnexCppConverter exporter(cd, provider());
+		auto [status, bytes] = exporter.createSnob();
+		expect(status.wasOk(), status.toMessageWithLocation());
+		if (!status.wasOk())
+			continue;
+		SnexCallableObjectBase::Ptr loaded = new snex::snob::CallableObject(cd, bytes);
+		loaded->finaliseRuntimeCallables();
+		auto load = loaded->getLastCompileResult();
+		expect(load.wasOk(), load.getErrorMessage());
+		if (load.wasOk())
+			verify(loaded, "SNOB");
+#endif
+	}
+}
+
 void SnexComplexTests::testCodeTransformers()
 {
 	if (!shouldRunTest("test code transformers"))

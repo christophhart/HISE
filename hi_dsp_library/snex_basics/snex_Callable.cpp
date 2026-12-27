@@ -701,6 +701,8 @@ String SnexCallableObjectBase::FunctionCollection::getCallbackSignatureList(cons
 			case CallbackSlot::processFrameDyn: return "void processFrame(dyn<float>&)";
 			case CallbackSlot::setExternalData: return "void setExternalData(ExternalData*,int)";
 			case CallbackSlot::handleModulation: return "int handleModulation(double*)";
+			case CallbackSlot::connectToRuntimeTarget:
+				return "void connectToRuntimeTarget(int,runtime_target::connection*)";
 		}
 
 		return String();
