@@ -159,3 +159,54 @@ Keep `registerTestTypes` until `routing::global_cable` is available in SNEX. As 
 - Independent and reloaded instances receive fresh connections without sharing live connection state.
 
 - Sync progress: M7 is next with no reported external blockers. Implementation and verification remain pending.
+
+
+## M8 - Verify runtime target integration across handwritten, generated and deployed networks
+
+- accepted: Maintainer signed off on live HISE verification of generated and hardcoded SNOB cable delivery, replacement and teardown, global and processor-local modulation, and reused standalone evidence. CLI feedback tracked independently in hise-cli-test-feedback.md.
+
+- Assemble representative equivalent network fixtures using the existing XML/DSL conversion infrastructure where applicable.
+- Exercise the integration across standalone simulation and HISE deployment, using offline replay to verify behavioural equivalence.
+- Document the architectural implications for the SNEX prototype review and experimental guard retirement (`R`).
+
+### Acceptance
+
+- Cover a handwritten SNEX network containing a global cable and an equivalent generated network with nested target nodes.
+- Cover a synthetic cable provider in `snex_compiler` and a minimal signal-based modulation provider.
+- Exercise Interpreter, MIR and reloaded SNOB execution.
+- Demonstrate a real HISE connection with clean replacement and teardown.
+
+### M8 verification record
+
+Live HISE 4.9.7, Demo Project, hise-cli 0.9.5, 48 kHz stereo, 512 samples. Temporary probes removed.
+
+- Reused M1-M7 evidence, not a fresh suite run. `runtime-target-dispatch` exercises handwritten and
+  nested generated (`RuntimeTargets.xml`) consumers through Interpreter, MIR and reloaded SNOB,
+  including initial values, updates, isolated bindings, explicit same-hash replacement and detach.
+  M5/M6 `CableTimeline` and `ModTimeline` cover synthetic providers. M7 covers interactive cable gain,
+  backend switches, failed preparation, recovery and unload. Equivalence is by observable target
+  behaviour and each fixture's expected transfer function, not identical audio from different DSP.
+- Compiled temporary M8Cable XML to an O3 SNOB and validated it. The nested M8Gain receiver drives
+  math.tanh; Send drives M8Send. In a project placement, a unit impulse produced 0.3584 at 0.375
+  and 0.7039 at 0.875. Two serial instances produced 0.5483 at 0.875 and 0.2270 at 0.5. After one
+  removal the survivor produced 0.3584 at 0.375. Send reached 0.625. Maintainer observed one connection
+  per cable after removing one placement and zero after host removal. Post-unload writes succeeded.
+- HardcodedMasterFX loaded the same artifact. Offline sine renders at 0.75, 0.375 and 0.875 matched
+  tanh(dry * value) within 1.5e-8 per sample. Send reached 0.6875. Deselect/reselect gave 1/0/1
+  connections per cable. This tests consumer reload, not processor replacement or source identity.
+- Handwritten Script FX probes multiplied the right reference channel by the native modulation signal
+  on the left. With a global LFO at 20 Hz, MIR and Interpreter renders matched after the first eight
+  samples; repeated Interpreter renders also varied within that first control interval.
+- A first pitch probe reusing the global graph filename passed its input through the modulation node
+  unchanged. Cause unconfirmed. A freshly named M8Pitch graph on the sine synth tracked 7 and 20 Hz
+  pitch LFO settings, returned unity at zero intensity and resumed modulation on restoration.
+- Extra slot 0 used a Combined root parameter and a manually added LFO. Bypass gave 0.75; enabled
+  gave 0.4763 to 0.7498. After a UI adjustment bypass gave 0.504875 and enabled gave 0.3206 to 0.5048.
+  Builder writes did not change the measured base and DSP queries still reported 0.75 after the UI
+  edit. Treat control readback separately from audio verification; root cause not established.
+
+For snex#R: the deployed artifact reused native providers without storing live bindings. Preserve
+explicit forwarding, host-owned connection lifetimes, disconnect-before-replace and scoped prepare
+errors when reviewing guard retirement. Standalone time-variant simulation does not establish voice or
+host-chain semantics. No guard was retired here. Deployment evidence is reusable by
+snex-snob-project-integration#M8; general processor replacement remains separate.
