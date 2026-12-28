@@ -223,3 +223,9 @@ reject stale repairs. Cleanup does not advance the general sync cursor.
 - M20: Replace mandatory retrospective editing and individual correction confirmations with one final completion summary and confirmation. Retain optional detailed review, editing, completion without corrections and cancellation.
 
 - M20: Include a minimal usage example in POSTMORTEM.md when applicable, demonstrating only the completed project's own deliverables rather than downstream functionality. Explicit outstanding questions take precedence over inferred resolution; a named milestone alone does not establish an agreed acceptance boundary.
+
+- M22: Keep V1 within the extension workstream as a read-only dashboard in tools/pi_hise_dev_extension/dashboard/. Reuse extension storage and roadmap logic without requiring Pi or HISE. Support browsing, filtering, filesystem refresh and copyable pickup commands, with no repository writes or live session actions.
+
+- M22: Serve on localhost and validate one repository at a time through hise-dev.json. Accept browser-entered paths and remember recent roots locally. Show a compact project sidebar and graph with double-click milestone drill-down retaining external connections. Include delegated outcomes in project progress but deduplicate implementation owners in repository totals. Browse managed Markdown, proposals, clearly distinguished local handoffs and explicitly referenced repository Markdown. Follow guidelines/style/cpp-ui.md first, using Material dark mode principles for gaps.
+
+- M22: Lay out prerequisites left of consumers. Show project names, progress bars, milestone counts and blocker counts. Display requirements and delegation by default with informational links opt-in. Provide a collapsible tabbed right inspector expandable to full screen and full-text search across accessible Markdown grouped by project and document. Support standalone npm launch and Pi /dashboard, reusing an existing server when possible.

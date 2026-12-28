@@ -1,0 +1,70 @@
+:root {
+	font: 14px/1.4 "Segoe UI", Arial, sans-serif;
+	color-scheme: dark;
+	--accent: #90ffb1;
+	--line: 1px solid #0008;
+	--panel: #333;
+	color: #fffc;
+	accent-color: var(--accent);
+}
+* { box-sizing: border-box; }
+#root, .center, aside { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#root { height: 100dvh; }
+main, header, nav, form, .actions, footer { display: flex; gap: 8px; align-items: center; }
+main { flex: 1; align-items: stretch; min-height: 0; gap: 0; }
+header, nav, footer { padding: 4px 8px; border-bottom: var(--line); background: linear-gradient(#393939, #303030); }
+header { min-height: 44px; font-weight: bold; }
+header > b { font-size: 19px; letter-spacing: 1px; color: var(--accent); }
+header > strong { flex: 1; overflow-wrap: anywhere; }
+form { margin: 0 auto; width: min(60%, 680px); }
+form input, .center, .scroll, .canvas { flex: 1; min-width: 0; min-height: 0; }
+nav { flex-wrap: wrap; }
+nav label { margin-left: auto; }
+footer { min-height: 28px; border-top: var(--line); font-size: 12px; color: #fffa; }
+button, input, select { font: inherit; color: inherit; border: var(--line); border-radius: 4px; padding: 4px 8px; }
+input, select { background: #232323; }
+select { width: 100%; margin: 8px 0; }
+button { cursor: pointer; background: linear-gradient(#444, #373737); overflow-wrap: anywhere; }
+button:hover, .row:hover { background: #494949; color: white; }
+button[aria-pressed=true], button:active { color: var(--accent); background: #222; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sidebar { width: clamp(200px, 19vw, 290px); border-right: var(--line); padding: 8px 0 0; }
+.sidebar input { margin: 0 8px; }
+.scroll { overflow: auto; padding: 8px; overflow-wrap: anywhere; }
+.inspector { width: clamp(340px, 32vw, 580px); border-left: var(--line); background: var(--panel); }
+.inspector.full { position: fixed; inset: 0; width: 100%; z-index: 20; }
+.inspector.full .scroll { width: min(100%, 980px); margin: auto; }
+.inspector .scroll { padding: 16px; }
+.actions { margin: 12px 0; }
+.overview { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 8px; align-content: start; }
+.overview .row { padding: 16px; border: var(--line); border-radius: 6px; background: #383838; }
+.overview .row:hover { background: #444; }
+.row { width: 100%; border: none; border-bottom: var(--line); background: transparent; text-align: left; padding: 8px 4px; }
+.row small, .card small { display: block; }
+small { color: #fffa; font-size: 12px; }
+h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; margin: 12px 0 6px; }
+h2 { font-size: 18px; }
+.track { display: flex; height: 7px; background: #181818; border: 1px solid #fff4; margin: 5px 0 3px; border-radius: 3px; overflow: hidden; }
+.track i { background: linear-gradient(#7db962, #4e8e35); }
+.track .implemented { background: #8cc6ff; }
+.canvas { position: relative; background: #232323; }
+.canvas .react-flow { --xy-background-color: #232323; }
+.card { height: 100%; padding: 8px 12px; background: linear-gradient(#414141, #333); border: var(--line); border-radius: 6px; box-shadow: 0 3px 7px #0005; }
+.card strong, .card small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.card:not(:has(.track)) strong { white-space: normal; max-height: 56px; overflow-wrap: anywhere; }
+.card.selected { outline: 2px solid var(--accent); }
+.card.reference { border: 1px dashed #aaa; }
+.card .react-flow__handle { background: #aaa; width: 9px; height: 9px; }
+.blocked small, small.blocked, [role=alert] { color: #ffba00; }
+.complete small, small.complete, a { color: var(--accent); }
+[role=alert] { border-left: 4px solid #bb3434; padding: 8px; max-height: 25vh; overflow: auto; }
+article { border-bottom: var(--line); padding: 12px 0; }
+.markdown { line-height: 1.6; }
+.markdown pre, code { background: #242424; padding: 2px; }
+.markdown pre { padding: 8px; overflow: auto; }
+.markdown table { border-collapse: collapse; }
+.markdown td, .markdown th { padding: 4px 8px; border: var(--line); }
+@media (max-width: 900px) {
+	.inspector { position: fixed; right: 0; top: 0; bottom: 0; max-width: 100%; z-index: 10; }
+	header > small { display: none; }
+}

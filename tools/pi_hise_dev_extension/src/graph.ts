@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isProposal, proposalKey } from "./proposals";
+import { isProposal, proposalKey } from "./proposalCatalog";
 import { projectId, projectPath } from "./projects";
 
 export type Relation = {

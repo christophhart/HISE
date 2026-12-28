@@ -2,6 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { TextDecoder } from "node:util";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { capture, northStar, planWithPurpose, proposalKey, proposals } from "./src/proposals";
 import { registerCleanup, promotion } from "./src/links";
@@ -430,6 +431,32 @@ export default function hiseProjects(pi: ExtensionAPI) {
 				if (owner && owner !== active) owner.release();
 				ctx.ui.notify(`Pickup: ${String(error)}`, "error");
 			}
+		},
+	});
+
+	pi.registerCommand("dashboard", {
+		description: "Open the read-only local project dashboard",
+		async handler(_args, ctx) {
+			const cwd = join(base, "dashboard");
+			if (!["node_modules/tsx", "dist/index.html"].every(path => lstatSync(join(cwd, path), { throwIfNoEntry: false }))) {
+				ctx.ui.notify(`Run npm ci and npm run build in ${cwd} first.`, "warning");
+				return;
+			}
+			const child = spawn("node", ["--import", "tsx", "server.ts", "--pi", "--root", root], {
+				cwd, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+			});
+			let errors = "";
+			child.stderr.on("data", chunk => { errors += chunk; });
+			child.once("error", error => ctx.ui.notify(error.message, "error"));
+			child.once("exit", code => {
+				if (code) ctx.ui.notify(errors.trim() || `Dashboard exited with code ${code}`, "error");
+			});
+			child.stdout.once("data", chunk => {
+				ctx.ui.notify(`Dashboard: ${String(chunk).trim()}`, "info");
+				child.stdout.destroy();
+				child.stderr.destroy();
+				child.unref();
+			});
 		},
 	});
 

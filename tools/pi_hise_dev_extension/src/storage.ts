@@ -49,7 +49,11 @@ export function storage(root: string) {
 	return validateStorage(root, JSON.parse(readFileSync(path, "utf8")));
 }
 
-export function runtime(root: string) {
+export function runtimePath(root: string) {
 	const key = createHash("sha256").update(storage(root).projectRoot).digest("hex");
-	return plainDirectory(root, `.pi/hise-state/${key}`, true);
+	return `.pi/hise-state/${key}`;
+}
+
+export function runtime(root: string) {
+	return plainDirectory(root, runtimePath(root), true);
 }

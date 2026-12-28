@@ -947,3 +947,50 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 - Interrupt after expensive generation and during review, resume after reload without
   repeating completed input, and verify explicit discard, stale-input protection,
   cancellation, successful cleanup and separation across projects and workflows.
+
+
+## M22 - Read-only web dashboard for projects, milestones and dependencies
+
+### Implementation reflection
+
+#### Discoveries
+
+- Roadmap loading indirectly pulled in Pi's terminal UI via proposal helpers. Splitting out the read-only catalogue lets the browser server reuse the extension's graph and status logic without Pi.
+
+#### Friction
+
+- The repository ignores nested .gitignore files, so dashboard dependency and build exclusions were added at the root.
+
+#### Dogfooding friction
+
+- The delivery checkpoint was recorded but left the dashboard implementation files unstaged, requiring manual inclusion in the commit. Cause not established.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer considers V1 good enough and will provide feedback after use. Verified root .gitignore excludes dashboard node_modules and dist while keeping source and package-lock.json visible.
+
+### Interview progress
+- Decision: Use a left-to-right graph from prerequisites to consumers. Compact project nodes show name, progress bar, milestone counts and blocker count. Show requirements and delegation by default; informational links are opt-in. Provide a collapsible tabbed right inspector expandable to full screen. Search all accessible Markdown by full text, grouping results by project and document. Launch via standalone npm command or Pi /dashboard, reusing an existing server when possible.
+- Review: Build a read-only localhost dashboard under tools/pi_hise_dev_extension/dashboard/ using shared storage and roadmap logic. Support standalone npm launch and Pi /dashboard. Select one repository by path via hise-dev.json, remember recent roots locally and refresh on file changes. Use HISE styling with Material dark mode for gaps. Pair a compact sidebar with a left-to-right project graph; double-click for focused milestones with external connections. Show progress and blockers, default to requirements and delegation, and count delegated outcomes locally without duplicating implementation owners in repository totals. Provide a full-screen-capable tabbed inspector, grouped full-text search across accessible Markdown and copyable pickup commands. No repository writes or live session actions.
+<!-- end interview progress -->
+
+
+Keep V1 within the extension workstream. Browse projects and Markdown, explore
+milestone dependencies and blockers, search and filter, refresh on filesystem
+changes and copy pickup commands. No repository writes or live Pi session actions.
+Keep the app in tools/pi_hise_dev_extension/dashboard/ and reuse the extension's
+storage and roadmap logic without requiring HISE or an active Pi session.
+
+### Confirmed interview decisions
+
+- Enter a repository folder path in the browser and remember recent roots locally.
+  Serve on localhost. Validate one active root at a time via its hise-dev.json.
+- Open with a compact project sidebar beside the graph. Double-click a project
+  to focus its milestone graph, retaining external connections and a way back.
+- Include delegated outcomes in project progress. Count each implementation owner
+  once in repository totals, keeping implementation distinct from acceptance.
+- Render managed project Markdown, proposals, clearly labeled local handoff notes
+  and explicitly referenced Markdown within the selected repository only.
+- Follow [HISE UI conventions](../../style/cpp-ui.md) first. Use Material dark
+  mode principles only where the guide is silent. Translate the HISE palette,
+  compact typography, spacing, icon controls and progress bars to web components.

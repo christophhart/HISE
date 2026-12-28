@@ -11,10 +11,8 @@ checks and [HISTORY.md](HISTORY.md) for earlier designs and delivery evidence.
 
 ## Current priority
 
-Capture implementation lessons while the working context is fresh (M19),
-then use them to review and close projects under maintainer control (M20).
-Preserve completed workflow steps across errors and interruptions (M21).
-M0-M18 are complete.
+Visualize project dependencies and milestone progress in a read-only local dashboard (M22).
+M0-M21 are complete.
 
 ## Milestones
 
@@ -87,6 +85,10 @@ M0-M18 are complete.
 - [x] M21 - Persistent workflow recovery
   Status: accepted
   Interview: pending
+
+- [x] M22 - Read-only web dashboard for projects, milestones and dependencies
+  Status: accepted
+  Interview: review
 
 Milestone order and dependencies guide planning, not tool access. A checked
 box records maintainer acceptance, not merely implementation.

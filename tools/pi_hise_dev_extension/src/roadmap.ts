@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parsePlan, section, type Milestone } from "./documents";
-import { isProposal, proposals } from "./proposals";
+import { isProposal, proposals } from "./proposalCatalog";
 import { projectStatus } from "./lifecycle";
 import { projectId, projectPath } from "./projects";
 import { documentIssue, documentLink, edgeKey, endpoint, parseGraph, readGraph, touches, type Relation } from "./graph";

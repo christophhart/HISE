@@ -4,6 +4,52 @@ Open Pi-Bolt from the trusted HISE repository root. `.pi/extensions/hise-dev.ts`
 loads `index.ts` automatically. Use `/reload` in an existing session. No package
 installation, HISE build or separate TypeScript compilation is required.
 
+## /dashboard - optional local project viewer
+
+The viewer is a separate Node.js application, not a dependency of the Pi extension.
+Use Node 22.13+ and npm. From the HISE repository root:
+
+```sh
+cd tools/pi_hise_dev_extension/dashboard
+npm ci
+npm run build
+npm run dashboard
+```
+
+Run `npm run dashboard -- --root "D:/Development/OtherProject"` to open a different
+repository. Add `--no-open` to print the URL without launching a browser. Rebuild
+when the client changes. After setup, `/reload` in Pi registers `/dashboard`.
+It opens the HISE root without requiring an attached project. Both launchers
+reuse a running dashboard on 127.0.0.1:41873. Stop the standalone server with
+Ctrl+C. A server started by Pi exits after 30 minutes without dashboard requests.
+
+Use only on a trusted local machine with trusted repositories. The server is
+loopback-only, not a multi-user access boundary. Do not expose or proxy the port.
+Enter an absolute local folder containing hise-dev.json and press Open. Recent
+paths are stored in browser local storage. No HISE binary, Pi session or model
+is needed. No project locks are acquired or project files written.
+
+- Click a node to inspect it. Double-click a project for its milestone graph.
+  Prerequisites and implementation owners appear to the left of consumers.
+  Enable informational links for related projects, extensions and documents.
+- The sidebar filters projects. Project counts include delegated outcomes;
+  repository counts exclude proxies. Built means implemented, not accepted.
+- Search scans accessible Markdown, including proposals, linked Markdown and
+  local handoffs. Handoffs are continuation notes, not project authority.
+  Expand the inspector for longer documents. Copy /pickup does not run it.
+- The browser checks for changes every three seconds. On refresh failure the
+  previous snapshot stays visible with a warning until the repository recovers.
+
+### Manual dashboard checks
+
+Compare the SNEX graph against `/roadmap snex`, including a delegated milestone
+and a blocked consumer. Check the inspector, full-text search, progress totals
+and the return to project view. Open another configured root, then an invalid
+one. Verify that only the selected repository's documents appear. Change a
+plan externally and check refresh. Launch `/dashboard` while the standalone
+server is running and confirm reuse. Check that viewing an unused project does
+not initialize its private state or change any managed files.
+
 ## Listening to WAV files
 
 `listen` is a model tool, available without a project. It sends the selected
