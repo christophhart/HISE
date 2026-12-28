@@ -546,6 +546,9 @@ directory or accepts an explicit binary path as its next argument. It requires a
 SNEX API docs, scriptnode metadata and scriptnode docs enabled. The tests inject a resource locally
 into the real builders, not the production catalogues. They cover overload inheritance, explicit
 call order, diagnostics, callback projection, structural facts and scriptnode JSON reload.
+A separate production round trip checks `fx.reverb`, `control.xfader` and `envelope.ahdsr` against
+registered facts and generated help. Regenerate that resource with `hizywizard tools/hizywizard/Scriptnode.hizy`
+before rebuilding when changing the pilot comments.
 
 For export parity, run `snex_compiler --export-api` to different files before and after the change
 and compare their bytes separately. Synthetic test prose must never appear in either export.
@@ -606,7 +609,8 @@ project DLL builds. Older inline documentation is not yet covered by this switch
 
 `HISE_INCLUDE_SCRIPTNODE_DOCS` controls scriptnode help independently of structural graph metadata.
 Native node documentation requires both documentation flags. The structural node catalogue uses JSON
-schema version 3 and rejects other versions. Its version is independent of OpenAPI.
+schema version 4 with structured documentation. Regenerate older snapshots: v2 and v3 are rejected.
+Its version is independent of OpenAPI.
 
 `python -B tools/snex_compiler/test_stripped.py` builds an isolated Debug CLI with both switches off,
 checks that the exporter and sample prose are absent, and verifies native calls, defaults and

@@ -1301,14 +1301,17 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			rangeNode.setParameter<5>(1);
 			expectEquals(rangeNode.getValue(), 0.0);
 			auto retired = loaded.toJSON();
-			expect((int)retired["schemaVersion"] == 3);
+			expect((int)retired["schemaVersion"] == 4);
 			expect(loaded.find("core.fix_delay")->findParameter("FadeTime")->unit == d::Unit::Samples);
 			expect(loaded.find("filters.svf")->findParameter("Frequency")->unit == d::Unit::Hz);
 			expect(loaded.find("control.pma_unscaled")->unitGroup.joinIntoString(",") == "Value,Add");
 			auto converter = loaded.find("control.converter");
 			expect(converter->conversions.size() == 14 && converter->conversion(d::Unit::MidiNorm, d::Unit::Hz));
-			retired.getDynamicObject()->setProperty("schemaVersion", 2);
-			expect(loaded.load(retired).failed() && loaded.find("fx.reverb") == reverb);
+			for (int version : { 2, 3 })
+			{
+				retired.getDynamicObject()->setProperty("schemaVersion", version);
+				expect(loaded.load(retired).failed() && loaded.find("fx.reverb") == reverb);
+			}
 			auto bad = loaded.toJSON();
 			bad.getDynamicObject()->setProperty("unexpected", 1);
 			expect(loaded.load(bad).failed() && loaded.find("fx.reverb") != nullptr);

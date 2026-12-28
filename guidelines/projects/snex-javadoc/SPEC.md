@@ -43,7 +43,7 @@
 
 ### Comparison and live binding (decisions 13 and 7)
 
-- Migrate only reviewed prose under comparison. Preserve DSP, ABI, callables, frontend/DLL defaults and legacy readers. No prose in stripped builds. Review v3 contract changes separately.
+- Migrate only reviewed prose under comparison. Preserve DSP, ABI, callables, frontend/DLL defaults and legacy readers. No prose in stripped builds. Following separate J-C.4 review, the structural scriptnode JSON catalogue is v4 only. Reject v2 and v3; regenerate old snapshots. This exception does not change OpenAPI or the compressed documentation resource format.
 - Live identity comes from declaration capture, not extraction directives or rescanning. Explicit parameter documentation wins; otherwise recursively inherit only the first direct matched target on a linked public interface. Stop at transformations, ordinary `=>` and raw links. Never change range/default/unit matching.
 - Use existing symbol metadata, reports and providers. MCL and LSP stay thin; no new timer or server. Keep graph guards and ordinary SNEX fallback. F5 remains explicit DSP compilation.
 

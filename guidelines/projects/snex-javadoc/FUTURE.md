@@ -7,33 +7,6 @@
 - The original interactive handoff is missing. Reconcile H5 directly with the `snex-interactive-graph` editor owner; embedded editor behavior stays with H5. See [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
 - Coordinate future maintenance of [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) with `snex-api-catalogue` for authoring changes after migration.
 
-## J-C.3 - SNEX builtin comparison pilot
-
-Snapshot OpenAPI with the API owner before changes. Pilot a generic class, overloads and `heap` nested fluent examples. Compare structured exports, completion, hover, generic/concrete signatures, IDs, backend availability, ordered titled admonitions and docs-off behavior.
-
-Use [tools/snex_compiler/README.md](../../../tools/snex_compiler/README.md) for export parity checks and `tools/snex_compiler/test_lsp.py:741-846` for preview coverage. Record deliberate differences and verification gaps for maintainer pilot review.
-
-### Acceptance
-
-- Compare byte-identical repeat exports, base schemas plus reverb, signatures, examples, selected completions and example diagnostics without execution.
-- Account for differences in the pilot's structured help and API behavior, including docs-off configurations.
-
-- Sync progress: implemented - [History](HISTORY.md#j-c.3---snex-builtin-comparison-pilot)
-
-- Sync progress: Maintainer confirmed compilation. Docs-off configuration verification and explicit pilot sign-off remain outstanding.
-
-## J-C.4 - Scriptnode rich-help comparison pilot
-
-Compare `fx.reverb` process overloads, `control.xfader` choices, `envelope.ahdsr` Gate kinds and shared callbacks. Extend `metadata::Documentation`, the renderer and `CatalogueJSON.cpp` for rich-help round trips.
-
-Under `hi_dsp_library/`, start at `node_docs/docs/Fx.cpp` and `node_docs/metadata/{Control,Envelope}.cpp`. Withhold Width prose pending DSP review. Review changes to the v3 contract separately and record pilot differences for the maintainer.
-
-### Acceptance
-
-- Preserve `hi_dsp_library/node_docs/CatalogueJSON.cpp:215-221` v3 validation.
-- Preserve the pilots and v2 rejection in `hi_snex/unit_test/snex_GraphFoundationTests.cpp:1110-1153,1308-1319`.
-- Compare rich-help round trips for the named pilot cases without changing structural facts.
-
 ## J-C.5 - Reviewed SNEX prose rollout and compatibility gate
 
 After maintainer review of both J-C.3 and J-C.4, migrate remaining reviewed SNEX prose beside implementation or registration. Preserve `snex_docs_NodeLibrary.cpp`, programmatic exceptions and fallback. Verify legacy readers before removing text.

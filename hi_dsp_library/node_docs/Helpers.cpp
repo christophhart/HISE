@@ -216,13 +216,15 @@ String Callback::name() const
 String Documentation::get(Kind kind, const String& id) const
 {
 	for (const auto& m : members)
-		if (m.kind == kind && m.id == id) return m.text;
+		if (m.kind == kind && m.id == id)
+			return m.details.isEmpty() ? m.text : m.text + "\n\n" + m.details;
 	return {};
 }
 
 bool Documentation::empty() const
 {
-	return summary.isEmpty() && traits.isEmpty() && warning.isEmpty() && related.isEmpty() && members.empty();
+	return summary.isEmpty() && details.isEmpty() && returns.isEmpty() && related.isEmpty()
+	    && members.empty() && tags.isEmpty() && notes.isEmpty() && examples.isEmpty();
 }
 
 const Parameter* Node::findParameter(const String& id) const
@@ -282,7 +284,8 @@ Result Catalogue::add(Node node, const hise::javadoc::Resource& source)
 		Help help;
 		help.apply(doc);
 		if (target.summary.isEmpty()) target.summary = help.description;
-		if (target.traits.isEmpty()) target.traits = help.details;
+		if (target.details.isEmpty()) target.details = help.details;
+		if (target.returns.isEmpty()) target.returns = help.returns;
 		for (const auto& member : help.members)
 		{
 			Documentation::Kind kind;
@@ -291,19 +294,24 @@ Result Catalogue::add(Node node, const hise::javadoc::Resource& source)
 			else if (member.kind == "callback") kind = Documentation::CallbackHelp;
 			else if (member.kind == "output") kind = Documentation::OutputHelp;
 			else return Result::fail(node.factoryPath + ": unknown @" + member.kind + " " + member.id);
-			if (target.get(kind, member.id).isEmpty())
-				target.members.push_back({ kind, member.id, Help::paragraphs(member.description, member.details) });
+			auto match = std::find_if(target.members.begin(), target.members.end(), [&](const auto& m)
+			{
+				return m.kind == kind && m.id == member.id;
+			});
+			if (match == target.members.end())
+				target.members.push_back({ kind, member.id, member.description, member.details });
+			else
+			{
+				if (match->text.isEmpty()) match->text = member.description;
+				if (match->details.isEmpty()) match->details = member.details;
+			}
 		}
-		String warnings;
-		for (const auto& note : help.notes)
-		{
-			auto text = note.title.isEmpty() ? note.body : note.title + ": " + note.body;
-			if (note.kind == "warning") warnings = Help::paragraphs(warnings, text);
-			else target.traits = Help::paragraphs(target.traits, text);
-		}
-		target.warning = Help::paragraphs(warnings, target.warning);
-		for (const auto& snippet : help.examples)
-			target.traits = Help::paragraphs(target.traits, "```" + snippet.language + "\n" + snippet.code + "\n```");
+		help.notes.addArray(target.notes);
+		help.examples.addArray(target.examples);
+		target.notes = std::move(help.notes);
+		target.examples = std::move(help.examples);
+		for (auto tag : target.tags) help.tags.addIfNotAlreadyThere(tag);
+		target.tags = help.tags;
 		for (auto link : target.related) help.links.addIfNotAlreadyThere(link);
 		target.related = help.links;
 	}

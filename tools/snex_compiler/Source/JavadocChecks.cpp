@@ -99,7 +99,7 @@ static int testJavadoc(const juce::File& fixture)
 	if (!gain) return 1;
 	const auto& help = gain->documentation;
 	using Help = md::Documentation;
-	check("scriptnode/parameter_attachment", help.summary == "Applies gain." && help.warning == "Avoid clipping."
+	check("scriptnode/parameter_attachment", help.summary == "Applies gain."
 	      && help.get(Help::ParameterHelp, "Gain") == "Gain in decibels."
 	      && help.get(Help::OutputHelp, "Gain") == "Output signal.");
 	auto* param = gain->findParameter("Gain");
@@ -115,8 +115,26 @@ static int testJavadoc(const juce::File& fixture)
 	check("scriptnode/real_overloads", processes.joinIntoString(";")
 	      == "void process(ProcessData<1>& data);void process(ProcessData<2>& data)");
 	md::Catalogue restored;
-	check("scriptnode/reload", restored.load(catalogue.toJSON()).wasOk() && restored.find("test.gain")
-	      && restored.find("test.gain")->documentation.warning == "Avoid clipping.");
+	const auto wire = JSON::toString(catalogue.toJSON());
+	check("scriptnode/reload", restored.load(JSON::parse(wire)).wasOk() && restored.find("test.gain")
+	      && JSON::toString(restored.toJSON()) == wire);
+	auto copy = restored.find("test.gain");
+	if (!copy) return 1;
+	const auto& rich = copy->documentation;
+	check("scriptnode/structured_records", rich.details == "Operates in place." && rich.notes.size() == 2
+	      && rich.notes[0].kind == "warning" && rich.notes[0].body == "Avoid clipping."
+	      && rich.notes[1].kind == "hint" && rich.notes[1].title == "Level"
+	      && rich.examples.size() == 1 && rich.examples[0].code == "test.gain[Gain:0]"
+	      && rich.tags.joinIntoString(",") == "gain,level");
+	auto malformed = JSON::parse(wire);
+	auto note = malformed["nodes"][0]["documentation"]["admonitions"][0];
+	if (!note.isObject()) return 1;
+	note.getDynamicObject()->setProperty("kind", "unknown");
+	check("scriptnode/invalid_admonition", restored.load(malformed).failed() && restored.find("test.gain") == copy);
+	const auto rendered = scriptnode::docs::markdown(*copy);
+	check("scriptnode/rich_help", rendered.contains("Operates in place.") && rendered.contains("Avoid clipping.")
+	      && rendered.contains("Level: Start at unity.") && rendered.contains("test.gain[Gain:0]")
+	      && rendered.contains("gain, level") && !rendered.contains(" | Operates in place."));
 	node.documentation.members.push_back({ Help::ParameterHelp, "Gain", "Explicit." });
 	md::Catalogue explicitHelp;
 	check("scriptnode/override", explicitHelp.add(node, source).wasOk()
@@ -131,6 +149,52 @@ static int testJavadoc(const juce::File& fixture)
 	node.factoryPath = "test.undocumented";
 	check("scriptnode/missing_help", catalogue.add(node, source).wasOk());
 	check("scriptnode/resolved_link", catalogue.validateJavadocLinks(source).wasOk());
+	/** Setup: The three production scriptnode documentation pilots.
+	 *  Scenario: Round-trip through JSON text, then try retired catalogue versions.
+	 *  Expected: Keep authored help, generated choices and overloads, and reject v2 and v3 atomically.
+	 */
+	md::Catalogue pilots, loaded;
+	if (auto r = md::Catalogue::createBuiltin(pilots); r.failed())
+	{
+		std::cerr << r.getErrorMessage() << std::endl;
+		return 1;
+	}
+	const auto snapshot = JSON::toString(pilots.toJSON());
+	check("pilot/v4_round_trip", (int)pilots.toJSON()["schemaVersion"] == 4
+	      && loaded.load(JSON::parse(snapshot)).wasOk()
+	      && JSON::toString(loaded.toJSON()) == snapshot);
+	auto reverb = loaded.find("fx.reverb");
+	auto fader = loaded.find("control.xfader");
+	auto envelope = loaded.find("envelope.ahdsr");
+	if (!reverb || !fader || !envelope) return 1;
+	auto retired = JSON::parse(snapshot);
+	for (int version : { 2, 3 })
+	{
+		retired.getDynamicObject()->setProperty("schemaVersion", version);
+		check(version == 2 ? "pilot/v2_rejection" : "pilot/v3_rejection",
+		      loaded.load(retired).failed() && loaded.find("fx.reverb") == reverb);
+	}
+	check("pilot/width", reverb->findParameter("Width")
+	      && reverb->documentation.get(Help::ParameterHelp, "Width").isEmpty());
+	auto projected = docs::nodes::project(*reverb, scriptnode::NativeNodeInfo{}).toMetadata();
+	StringArray signatures;
+	for (auto field : projected->children)
+		if (field->id.toString() == "process") signatures.add(Helpers::methodSignature(*field));
+	check("pilot/process", signatures == processes && text(*projected, "process")
+	      == "Applies reverb in place without mixing in the dry signal.");
+	check("pilot/choices", scriptnode::docs::markdown(*fader, "Mode").contains(
+	      "Fade curve: Switch, Linear, Overlap, Squared, RMS, Cosine, Cosine Half, Harmonics, Threshold. "
+	      "Default: `Linear`."));
+	check("pilot/warning", fader->documentation.notes.size() == 1
+	      && fader->documentation.notes[0].kind == "warning"
+	      && scriptnode::docs::markdown(*fader).contains("Harmonics mode can produce values above 1.0"));
+	const auto& env = envelope->documentation;
+	check("pilot/gate", env.get(Help::ParameterHelp, "Gate")
+	      == "Opens or releases the envelope. Note events can also drive this input."
+	      && env.get(Help::OutputHelp, "Gate")
+	      == "Reports envelope activity, including the release tail. Connect to `@life.KillVoice`.");
+	check("pilot/shared_callback", text(*projected, "prepare") == "Configures the node before processing."
+	      && env.get(Help::CallbackHelp, "prepare") == "Updates envelope timing for the sample rate.");
 	std::cout << count - failures << "/" << count << " passed\n";
 	return failures ? 1 : 0;
 }

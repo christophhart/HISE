@@ -39,7 +39,10 @@ Removing prose must not change signatures, placement, conversion or validation. 
   Keep declared defaults separate from current values, input IDs from ordered output labels, and local external
   data indices from public network slots. Never derive public counts from consumers.
 - [CatalogueJSON](../../hi_dsp_library/node_docs/CatalogueJSON.cpp) validates `{ schemaVersion, nodes }`,
-  v3 only. Require a native unit enum per parameter (`none` if unitless), output rule, applicable mode
+  v4 only. Regenerate v2/v3 snapshots; neither is accepted. Optional `documentation` stores structured
+  [help](../style/snex-api-documentation.md) without changing structural facts. Reload validates the
+  bound records without merging generated prose again.
+  Require a native unit enum per parameter (`none` if unitless), output rule, applicable mode
   signatures and ordered shared-unit groups. Keep compatibility policy in the DSL. Unknown support is not
   false: auto-place only confirmed outside-path controls with neither audio nor event processing.
 

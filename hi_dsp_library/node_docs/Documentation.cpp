@@ -73,7 +73,11 @@ struct Builder
 		help.members.push_back({ Help::PropertyHelp, id, text });
 		return *this;
 	}
-	Builder& warning(const String& text) { help.warning = text; return *this; }
+	Builder& warning(const String& text)
+	{
+		help.notes.add({ "warning", {}, text });
+		return *this;
+	}
 	Builder& related(const StringArray& paths) { help.related = paths; return *this; }
 	Builder& output(const String& id, const String& text)
 	{
@@ -153,10 +157,10 @@ String markdown(const metadata::Node& node, const String& member)
 		return text;
 	}
 	if (help.summary.isNotEmpty()) text << "\n\n" << help.summary;
+	if (help.details.isNotEmpty()) text << "\n\n" << help.details;
 	StringArray traits;
 	if (node.controlNode == metadata::Node::Support::Yes) traits.add("Control node");
 	if (node.illegalPoly || node.polyphonic == metadata::Node::Support::No) traits.add("Monophonic");
-	if (help.traits.isNotEmpty()) traits.add(help.traits);
 	if (node.polyphonic == metadata::Node::Support::Yes) traits.add("Polyphonic");
 	if (node.outsideSignalPath == metadata::Node::Support::Yes) traits.add("Outside signal path");
 	if (node.processesAudio == metadata::Node::Support::Yes) traits.add("Processes audio");
@@ -183,7 +187,16 @@ String markdown(const metadata::Node& node, const String& member)
 		auto detail = property(key);
 		if (detail.isNotEmpty()) text << " - " << detail;
 	}
-	if (help.warning.isNotEmpty()) text << "\n\n**Common mistakes**\n\n" << help.warning;
+	if (help.returns.isNotEmpty()) text << "\n\n**Returns:** " << help.returns;
+	for (const auto& note : help.notes)
+	{
+		text << (note.kind == "warning" ? "\n\n**Common mistakes**\n\n" : "\n\n**Hint**\n\n");
+		if (note.title.isNotEmpty()) text << note.title << ": ";
+		text << note.body;
+	}
+	for (const auto& example : help.examples)
+		text << "\n\n```" << example.language << "\n" << example.code << "\n```";
+	if (!help.tags.isEmpty()) text << "\n\n**Tags:** " << help.tags.joinIntoString(", ");
 	if (!help.related.isEmpty()) text << "\n\n**See also:** `" << help.related.joinIntoString("`, `") << "`";
 	return text;
 }

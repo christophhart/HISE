@@ -22,9 +22,47 @@ Under `tools/snex_compiler/`, `Source/Main.cpp:86-89` guards dispatch; `Source/s
 
 - implemented: Migrated eight records covering PolyData, three Math.abs overloads and heap. Hizywizard 14/14, integration 24/24 and LSP 10/10 passed. All 15 completion and 5 hover comparisons matched. Byte-identical OpenAPI preserved 75 schemas and 535 operation IDs. Docs-off guards inspected but compilation remains unverified.
 
+- accepted: Maintainer signed off and confirmed HISE compilation. Documentation-disabled compilation was not separately confirmed.
+
+Snapshot OpenAPI with the API owner before changes. Pilot a generic class, overloads and `heap` nested fluent examples. Compare structured exports, completion, hover, generic/concrete signatures, IDs, backend availability, ordered titled admonitions and docs-off behavior.
+
+Use [tools/snex_compiler/README.md](../../../tools/snex_compiler/README.md) for export parity checks and `tools/snex_compiler/test_lsp.py:741-846` for preview coverage. Record deliberate differences and verification gaps for maintainer pilot review.
+
+### Acceptance
+
+- Compare byte-identical repeat exports, base schemas plus reverb, signatures, examples, selected completions and example diagnostics without execution.
+- Account for differences in the pilot's structured help and API behavior, including docs-off configurations.
+
+
+- Sync progress: Maintainer confirmed compilation. Docs-off configuration verification and explicit pilot sign-off remain outstanding.
+
 ## J-C.4 - Scriptnode rich-help comparison pilot
 
+### Implementation reflection
+
+#### Discoveries
+
+- The graph compiler and editor use in-memory registrations. No in-tree production loader of serialized v3 catalogues was found. External snapshots require regeneration.
+
+#### Deviations
+
+- After separate review the maintainer chose v4-only over preserving v3. Related paths outside the registered pilot catalogue remain fluent to avoid invalid generated links.
+
+<!-- end implementation reflection -->
+
 `hi_dsp_library/dsp_nodes/FXNodes.cpp:93-96` assigns damping in `reverb::setWidth`, motivating the hold on Width prose.
+
+- accepted: Maintainer signed off the scriptnode rich-help pilot and v4-only catalogue. HISE build and unit test results were not separately reported.
+
+Compare `fx.reverb` process overloads, `control.xfader` choices, `envelope.ahdsr` Gate kinds and shared callbacks. Extend `metadata::Documentation`, the renderer and `CatalogueJSON.cpp` for rich-help round trips.
+
+Under `hi_dsp_library/`, start at `node_docs/docs/Fx.cpp` and `node_docs/metadata/{Control,Envelope}.cpp`. Withhold Width prose pending DSP review. The maintainer approved the v4-only cut after separate contract review. Record pilot differences for the maintainer.
+
+### Acceptance
+
+- Use strict v4 validation in `hi_dsp_library/node_docs/CatalogueJSON.cpp` without a compatibility reader or dual export.
+- Preserve the pilots and reject both v2 and v3 atomically in `hi_snex/unit_test/snex_GraphFoundationTests.cpp`.
+- Compare rich-help round trips for the named pilot cases without changing structural facts.
 
 ## J-C.5 - Reviewed SNEX prose rollout and compatibility gate
 

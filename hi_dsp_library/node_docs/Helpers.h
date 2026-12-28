@@ -109,10 +109,12 @@ struct Documentation
 	struct Member
 	{
 		Kind kind;
-		String id, text;
+		String id, text, details;
 	};
-	String summary, traits, warning;
-	StringArray related;
+	String summary, details, returns;
+	StringArray related, tags;
+	Array<hise::javadoc::Documentation::Admonition> notes;
+	Array<hise::javadoc::Documentation::Example> examples;
 	std::vector<Member> members;
 
 	String get(Kind kind, const String& id) const;

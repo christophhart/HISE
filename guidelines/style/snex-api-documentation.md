@@ -93,6 +93,15 @@ it, not its position. Keep specialized fluent hints such as `withVectorMath` and
 The scriptnode catalogue validates parameter, property, output and callback IDs separately, then
 checks generated links after all families register. See the [Debug binding checks](../../tools/snex_compiler/README.md#builtin-javadoc-binding-checks).
 
+For scriptnode examples, see the [pilot blocks](../../hi_dsp_library/node_docs/docs/). Regenerate with
+`hizywizard tools/hizywizard/Scriptnode.hizy`. Use `@callback process:` once for the registered overloads.
+Keep `@param Gate:` distinct from `@output Gate:` and leave choice lists and defaults to registration.
+The pilot keeps related paths outside the registered catalogue fluent rather than adding unresolved `@see` links.
+
+Scriptnode catalogue v4 keeps node details, returns, tags, related paths, ordered admonitions (kind, title,
+body), examples (language, code) and member details separate. The renderer formats these records after
+binding or reload. Do not put rendered Markdown sections or generated traits in the summary.
+
 ### Comment syntax
 
 The shared `hi_tools` parser receives the comment without the discovery marker. An unmarked comment

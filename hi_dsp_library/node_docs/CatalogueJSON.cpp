@@ -4,6 +4,7 @@ namespace catalogue_json
 {
 using V = hise::ValidatedJSON;
 using K = V::MetadataItem::Key;
+static constexpr int kVersion = 4;
 
 static V field(V& parent, const char* id, const char* type, bool optional = false)
 {
@@ -46,12 +47,21 @@ static V makeSchema()
 	field(properties, "choices", "Array[String]", true);
 	field(properties, "cppTypes", "Array[String]", true);
 	auto help = field(n, "documentation", "JSON", true);
-	for (auto id : { "summary", "traits", "warning" }) field(help, id, "String");
+	for (auto id : { "summary", "details", "returns" }) field(help, id, "String");
+	field(help, "tags", "Array[String]", true);
+	auto notes = list(help, "admonitions");
+	field(notes, "kind", "enum:hint,warning");
+	field(notes, "title", "String");
+	field(notes, "body", "String");
+	auto examples = list(help, "examples");
+	field(examples, "language", "String");
+	field(examples, "code", "String");
 	field(help, "related", "Array[String]", true);
 	auto members = list(help, "members");
 	field(members, "kind", "int");
 	field(members, "id", "String");
 	field(members, "text", "String");
+	field(members, "details", "String");
 	field(n, "kind", "int");
 	field(n, "snexChannels", "int");
 	field(n, "snexInclude", "String");
@@ -107,10 +117,15 @@ static var object(std::initializer_list<std::pair<Identifier, var>> fields)
 static var encode(const Documentation& help)
 {
 	if (help.empty()) return {};
-	Array<var> members;
+	Array<var> members, notes, examples;
 	for (const auto& m : help.members)
-		members.add(object({ { "kind", (int)m.kind }, { "id", m.id }, { "text", m.text } }));
-	return object({ { "summary", help.summary }, { "traits", help.traits }, { "warning", help.warning },
+		members.add(object({ { "kind", (int)m.kind }, { "id", m.id }, { "text", m.text }, { "details", m.details } }));
+	for (const auto& note : help.notes)
+		notes.add(object({ { "kind", note.kind }, { "title", note.title }, { "body", note.body } }));
+	for (const auto& example : help.examples)
+		examples.add(object({ { "language", example.language }, { "code", example.code } }));
+	return object({ { "summary", help.summary }, { "details", help.details }, { "returns", help.returns },
+		{ "tags", var(help.tags) }, { "admonitions", notes }, { "examples", examples },
 		{ "related", var(help.related) }, { "members", members } });
 }
 
@@ -212,13 +227,13 @@ var Catalogue::toJSON() const
 			{ "processesAudio", (int)n.processesAudio }, { "processesEvents", (int)n.processesEvents },
 			{ "snexInclude", n.snexInclude } }));
 	}
-	return object({ { "schemaVersion", 3 }, { "nodes", records } });
+	return object({ { "schemaVersion", catalogue_json::kVersion }, { "nodes", records } });
 }
 
 Result Catalogue::load(const var& data)
 {
-	if ((int)data["schemaVersion"] != 3 || !data["nodes"].isArray())
-		return Result::fail("Expected version 3 node catalogue");
+	if ((int)data["schemaVersion"] != catalogue_json::kVersion || !data["nodes"].isArray())
+		return Result::fail("Expected version " + String(catalogue_json::kVersion) + " node catalogue");
 	auto schema = catalogue_json::makeSchema();
 	schema = data;
 	if (!schema.wasOk()) return schema.getResult();
@@ -280,8 +295,16 @@ Result Catalogue::load(const var& data)
 		{
 			auto& d = n.documentation;
 			d.summary = help["summary"].toString();
-			d.traits = help["traits"].toString();
-			d.warning = help["warning"].toString();
+			d.details = help["details"].toString();
+			d.returns = help["returns"].toString();
+			if (auto tags = help["tags"].getArray())
+				for (const auto& tag : *tags) d.tags.add(tag.toString());
+			if (auto notes = help["admonitions"].getArray())
+				for (const auto& note : *notes)
+					d.notes.add({ note["kind"].toString(), note["title"].toString(), note["body"].toString() });
+			if (auto examples = help["examples"].getArray())
+				for (const auto& example : *examples)
+					d.examples.add({ example["code"].toString(), example["language"].toString() });
 			if (auto related = help["related"].getArray())
 				for (const auto& path : *related) d.related.add(path.toString());
 			if (auto members = help["members"].getArray())
@@ -290,7 +313,8 @@ Result Catalogue::load(const var& data)
 					int kind = m["kind"];
 					if (!isPositiveAndBelow(kind, (int)Documentation::OutputHelp + 1))
 						return Result::fail(n.factoryPath + ": invalid documentation kind");
-					d.members.push_back({ (Documentation::Kind)kind, m["id"].toString(), m["text"].toString() });
+					d.members.push_back({ (Documentation::Kind)kind, m["id"].toString(),
+					                      m["text"].toString(), m["details"].toString() });
 				}
 		}
 		n.parameterPrefix = item["parameterPrefix"].toString();

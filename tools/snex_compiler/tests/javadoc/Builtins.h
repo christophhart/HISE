@@ -22,10 +22,15 @@
  */
 /** @node test.gain
  *  Applies gain.
+ *
+ *  Operates in place.
  *  @param Gain: Gain in decibels.
  *  @output Gain: Output signal.
  *  @callback prepare: Initialise gain.
  *  @warning Avoid clipping.
+ *  @hint Level: Start at unity.
+ *  @tags gain, level
+ *  @example `test.gain[Gain:0]`
  */
 /** @node test.forward
  *  @see test.undocumented
