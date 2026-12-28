@@ -64,3 +64,7 @@ PATH="$PWD/Builds/MacOSX/build/Debug:$PATH" python3 -B test_lsp.py
 ## Refinements - Contract updates
 
 - J-A.1: Refine decision 9: support only named object and record-array roots, using the root schema ID as the tree type and the element schema ID as each record's required child type. Reject mixed storage shapes before evaluation while allowing primitive alternatives. Leave shared validation unchanged. These rules settle previously unspecified projection choices.
+
+- J-A.2: Refine decisions 1-4 and 8: use one ordered members collection keyed by kind and exact ID. Only description and details attach to members; rich tags belong to the declaration. Keep the first duplicate and warn at the later occurrence. These rules settle previously unspecified representation, scope and recovery choices.
+
+- J-A.3: Bring the standalone Hizywizard skeleton forward from J-C.1 to J-A.3 and use it instead of a temporary SNEX harness. Write runtime-loaded JSON fixtures first for parsing, diagnostics, schema validation and binary round trips. Retain focused C++ checks for native-only cases. Reuse the runner for discovery and generation in J-C.1.

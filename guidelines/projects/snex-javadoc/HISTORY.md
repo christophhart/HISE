@@ -57,3 +57,32 @@ Implement transactional projection using actual input presence and actual array 
 - Publish targets only after successful validation; unsupported values must fail explicitly without changing targets.
 - Preserve explicit defaults, primitive types, enum spellings, hierarchy and array ordering through binary ValueTree round trips.
 - Exercise the projection fixtures in J-A.3.
+
+
+## J-A.2 - Shared Javadoc language and diagnostics
+
+### Implementation reflection
+
+#### Discoveries
+
+- UriError stores a start position rather than a full token range. Report findings pair it with half-open spans; an optional mapper resolves both original boundaries without embedding locations in serialized help.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off on the parser, schema, typed view and diagnostics. Runtime verification remains with J-A.3.
+
+### Interview progress
+- Decision: Confirmed 1A, 2A, 3A: shared member schema, declaration-level rich tags, first-wins recovery to keep existing help stable.
+- Review: Use one ordered members collection keyed by kind and exact ID. Only description and details attach to members. Rich tags belong to the declaration. First duplicate wins with a warning at the later occurrence.
+<!-- end interview progress -->
+
+
+Implement decisions 1-4 and 8 in `hi_tools`: `JavadocParser`, shared keys and source spans, a separate shape schema and the typed `Documentation` view over projected trees.
+
+Implement paragraph and tag parsing, named annotations, ordered admonitions, example delimiters, source-location preservation and recoverable `UriError` findings. Pin the shared keys in J-A rather than deriving them from illustrative JSON. Keep the foundation independent of consumers, editors and builtin registration.
+
+### Acceptance
+
+- Return recoverable entries with precise original offending tag/name spans for unknown tags, malformed names, duplicates and invalid examples.
+- Preserve Markdown, relative indentation, distinct annotation kinds, example bodies and optional fence languages.
+- Exercise the language and recovery fixtures in J-A.3.

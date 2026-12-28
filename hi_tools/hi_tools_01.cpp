@@ -87,6 +87,7 @@
 #include "hi_tools/runtime_target.cpp"
 
 #include "hi_dev/UriLocation.cpp"
+#include "hi_tools/JavadocParser.cpp"
 
 #if HISE_NO_GUI_TOOLS && HISE_INCLUDE_DIAGNOSTIC_TOOLS
 #include "hi_markdown/MarkdownLink.cpp"

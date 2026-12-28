@@ -33,6 +33,46 @@ Keep shared builder implementations and static `snex::docs::Helpers` methods in
   The macro is a no-op without docs. Never guard callable registration. Check parity between
   exported and live signatures. The catalogue does not run the compiler.
 
+## Structured comments (parser only)
+
+`hi_tools` can parse a single `/** ... */` comment. This does not yet attach comments to
+registrations or live symbols. Keep using the fluent definitions above for published help.
+
+````cpp
+/** Applies gain with smoothing.
+ *
+ *  The gain is specified in decibels.
+ *  @param Gain: The gain in decibels.
+ *  @details Negative values attenuate the signal.
+ *  @hint Set smoothing to zero for immediate changes.
+ *  @warning Headroom: Positive gain may cause clipping.
+ *  @example `core.gain[Gain:-6]`
+ *  @example
+ *  ```snex
+ *  define @gain = core.gain;
+ *  @gain { Folded:true; };
+ *  export @gain;
+ *  ```
+ *  @see math.mul
+ *  @tags gain, volume, attenuation
+ */
+````
+
+- The first paragraph is short help (`@brief`); later paragraphs are details. `@description`
+  and `@details` both introduce details. Preserve Markdown. Start each tag on its own logical
+  line. Indentation does not change scope. Plain `//` and `/* ... */` comments are literal prose.
+- Use `@param` for arguments, template parameters and public parameters, `@member` for fields,
+  `@property` for non-automatable properties, `@output` for modulation outputs and `@callback`
+  for callback help. Put a colon after the entire exact ID, e.g. `@param Freq Ratio: text`.
+  Do not add a type. `@param Gate:` and `@output Gate:` are distinct. Repeating the same kind
+  and ID warns at the second name and keeps the first entry.
+- Only short help and details belong to a member. `@returns`, `@hint`, `@warning`, `@example`,
+  `@see` and `@tags` describe the declaration, even immediately after a member. Repeat `@see`
+  for multiple targets. Separate search terms with commas.
+- Hints and warnings retain their order. A title ends at a first-line colon followed by whitespace,
+  not at `::` or `://`. Use single backticks for inline examples and triple fences for multiline
+  code. A fence language is optional. Lines starting with `@` inside a fence are code.
+
 ## Templates, includes and overloads
 
 Use the qualified SNEX name for the class, not its C++ wrapper name. Specify the bare library

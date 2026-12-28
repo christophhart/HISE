@@ -7,23 +7,15 @@
 - The original interactive handoff is missing. Reconcile H5 directly with the `snex-interactive-graph` editor owner; embedded editor behavior stays with H5. See [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
 - Coordinate future maintenance of [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) with `snex-api-catalogue` for authoring changes after migration.
 
-## J-A.2 - Shared Javadoc language and diagnostics
-
-Implement decisions 1-4 and 8 in `hi_tools`: `JavadocParser`, shared keys and source spans, a separate shape schema and the typed `Documentation` view over projected trees.
-
-Implement paragraph and tag parsing, named annotations, ordered admonitions, example delimiters, source-location preservation and recoverable `UriError` findings. Pin the shared keys in J-A rather than deriving them from illustrative JSON. Keep the foundation independent of consumers, editors and builtin registration.
-
-### Acceptance
-
-- Return recoverable entries with precise original offending tag/name spans for unknown tags, malformed names, duplicates and invalid examples.
-- Preserve Markdown, relative indentation, distinct annotation kinds, example bodies and optional fence languages.
-- Exercise the language and recovery fixtures in J-A.3.
-
 ## J-A.3 - Foundation exit fixtures
 
 Requires the projection (J-A.1) and parser (J-A.2). Neither alone proves a round trip.
 
-Pin schema and JSON -> tree -> JSON fixtures before generation. Add guarded unity test sources alongside ValidatedJSON coverage, not header registration. Expose focused tests through an allowed SNEX target as needed, without editor or builtin registration dependencies.
+Bring the standalone JUCE console skeleton in `tools/hizywizard/` forward from J-C.1. Coordinate maintainer-owned Projucer setup and builds. Use this runner rather than a temporary SNEX harness. No editor, builtin registration, discovery or generation dependencies.
+
+Write external fixtures first under `tools/hizywizard/tests/parser/`. Each JSON file supplies `input` lines, `expected` structured data and `warnings` with original line and token expectations. `hizywizard --test` runs all suites; `hizywizard --test:parser` selects parser fixtures. Load cases at runtime so fixture edits need no rebuild. Compare parsed data and diagnostics, validate the schema and check JSON -> ValueTree -> binary -> ValueTree -> JSON equality. Report failing cases and exit nonzero on failure.
+
+Keep focused C++ checks for native functions, buffers, evaluator reentry, exact JUCE var types and other cases JSON cannot represent. Use guarded unity sources for HISE unit tests, never header registration.
 
 Exercise this structured body in J-A; prepend `@node core.gain` as the first meaningful content for J-C:
 
@@ -56,7 +48,7 @@ Exercise this structured body in J-A; prepend `@node core.gain` as the first mea
 
 Requires the J-A.3 foundation exit fixtures before generating builtin resources.
 
-Implement decisions 10-12. Coordinate maintainer-owned Projucer setup for the standalone JUCE console `tools/hizywizard/`. Create separate SNEX and scriptnode Hizyfiles sharing the parser, schema, UriError and Zstd.
+Implement decisions 10-12 in the `tools/hizywizard/` console established in J-A.3. Reuse its fixture runner for discovery and generation checks. Create separate SNEX and scriptnode Hizyfiles sharing the parser, schema, UriError and Zstd.
 
 Implement configuration parsing, marked-block discovery, diagnostics, deterministic output selection by extension and validation/check modes. Resolve `ROOT_DIR` relative to the config. Support `INPUT` files/directories, wildcards, patterns, recursion, exclusions, document types, namespace, output, comments, `=` and `+=`.
 
