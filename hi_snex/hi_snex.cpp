@@ -184,6 +184,7 @@ using String = juce::String;
 #include "unit_test/snex_jit_SnexFFTTest.h"
 #include "unit_test/snex_jit_SnexFFTTest.cpp"
 #include "unit_test/snex_jit_NativeRootLifetimeTest.cpp"
+#include "unit_test/snex_OperatorParityTests.cpp"
 
 #include "unit_test/snex_jit_SnexBasicTests.h"
 #include "unit_test/snex_jit_SnexBasicTests.cpp"
@@ -255,6 +256,7 @@ SnexUnitTestRunner::SnexUnitTestRunner(const StringArray& optimizations)
 	allTests.add(new IndexUnitTests());
 	allTests.add(new SnexFileUnitTests());
 	allTests.add(new SnexBasicTests());
+	allTests.add(new jit::OperatorParityTests());
 	allTests.add(new SnexComplexTests());
 	allTests.add(new SnexNodeTests());
 	allTests.add(new SnexFFTTest());

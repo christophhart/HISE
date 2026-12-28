@@ -11,6 +11,8 @@ Align SNEX operator precedence, implicit conversions and arithmetic evaluation w
 - Preserve existing conversion warnings where applicable to the corrected conversions. Exclude undefined behavior and document any floating-point tolerances.
 - Record useful rejected constructs for a separate follow-up after parity, implemented on both sides together. For example, `span<float, 4> data; data *= 0.5;` must be rejected while `data *= 0.5f;` must compile.
 
+- Boolean deduction exception: reject `auto` initializers that would deduce C++ bool rather than silently store int. Recommend explicit `int` for numeric storage. Local deduction happens in the parser, before folding; the existing value and runtime type IDs do not distinguish bool from int. Do not introduce a new runtime type for this.
+
 ## Stop and discuss
 
 - Stop before introducing any static thread-local state, including in tests or temporary workarounds.
