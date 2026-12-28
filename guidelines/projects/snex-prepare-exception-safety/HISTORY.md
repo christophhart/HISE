@@ -111,6 +111,7 @@ The proposal is recorded in `guidelines/proposals/snex-prepare-exception-safety.
 #### Discoveries
 
 - The generated FFT wrapper emitted child preparation unconditionally after engine rebuild. It now checks that the engine produced fresh spectral specs, and structural edits keep a scoped detector through generated child callbacks.
+- An independent throw-site sweep found two missed Faust preparation errors, OldFaustVersion and IllegalFaustChannelCount. Because Faust shares validation between preparation and JIT compilation, the refinement separated validation from error delivery, using PrepareSpecs during preparation while retaining locally caught JIT diagnostics. Runtime verification still requires a Faust-enabled HISE build.
 
 #### Follow-ups
 
@@ -135,3 +136,8 @@ Source-level investigation found that almost all explicit throw sites in `hi_dsp
 - Exercise each migrated error category and a valid configuration. Compare native and SNEX diagnostics where both paths exist.
 - Reproduce missing mandatory cable `NoGlobalCable` without wrapper catches across Interpreter, MIR and reloaded SNOB. Recheck sibling collection, dependent work and recovery with migrated nodes.
 - Account for remaining throw sites and verify no preparation validation exception can cross a generated frame.
+
+
+## _lifecycle - Project transitions
+
+- 2026-12-28: Active -> Completed
