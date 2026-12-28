@@ -416,7 +416,7 @@ The last milestone acceptance suggests `/complete`; it never closes a project.
 Use these commands in the attached project's idle terminal:
 
 - `/complete` reviews the saved project and asks before marking it Completed.
-  Run `/sync` first for recent discussion. Resolve delegated or invalid milestones
+  Run `/sync` first to record decisions. Resolve delegated or invalid milestones
   with their owners. For remaining local milestones either cancel and handle them
   individually (including transfer or a proposal), or explicitly abandon the
   listed scope with a reason. Closing never accepts unfinished work.
@@ -430,6 +430,17 @@ project IDs, milestone acceptance and dependency resolution do not depend on
 visibility. `/pickup --all ` and `/project --all ` include inactive projects in
 completion. An explicit name still works. `/roadmap --all`, `/cleanup --all` and
 `project_dependencies` with `all: true` include inactive projects too.
+
+To steer the retrospective, accept the last milestone, run `/sync`, discuss what
+was difficult or surprising, then run `/complete`. When drafting a retrospective,
+you can include recent discussion, use saved evidence without it, or cancel.
+Including it sends up to 16000 characters of the latest user and assistant text
+since this project's last sync on the current branch to both the research worker
+and report writer. Tool calls, tool results, compaction summaries and completed
+refinements are excluded. Without a sync checkpoint, no chat is supplied.
+Your questions guide research and emphasis, not project decisions. This does not
+run `/sync` or advance its cursor. Changing the included discussion refreshes
+research and the report when resuming a draft.
 
 The default closure review uses a read-only Pi-Bolt worker to investigate source
 and fixtures, check related projects for completed handovers and identify owners.

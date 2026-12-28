@@ -35,15 +35,17 @@ export function pendingRefinement(ctx: ExtensionContext, project: string) {
 }
 const checkpoint = "hise-sync-v1";
 
-/** Local activity check only. Match the discussion and refinement boundaries of /sync. */
-export function hasUnsyncedActivity(ctx: ExtensionContext, project: string) {
-	if (pendingRefinement(ctx, project)) return true;
-	const branch = ctx.sessionManager.getBranch();
-	const last = [...branch].reverse().find(e => e.type === "custom" && e.customType === checkpoint
+/** Newest first. Compactions count as activity but can summarize pre-sync messages. */
+function* discussionEntries(ctx: ExtensionContext, project: string, retrospective: boolean) {
+	const branch = [...ctx.sessionManager.getBranch()].reverse();
+	const last = branch.find(e => e.type === "custom" && e.customType === checkpoint
 		&& (e.data as { project?: string })?.project === project);
-	const cursor = last?.type === "custom" ? (last.data as { cursor: string }).cursor : undefined;
+	// Never offer a whole session when no project checkpoint exists. For retrospective
+	// consent, stop at the checkpoint itself even if its evidence cursor is older.
+	if (retrospective && !last) return;
+	const cursor = retrospective ? last?.id : last?.type === "custom" ? (last.data as { cursor: string }).cursor : undefined;
 	let skipUntil: string | undefined;
-	for (const entry of [...branch].reverse()) {
+	for (const entry of branch) {
 		if (entry.id === cursor) break;
 		if (skipUntil) {
 			if (entry.id === skipUntil) skipUntil = undefined;
@@ -53,15 +55,33 @@ export function hasUnsyncedActivity(ctx: ExtensionContext, project: string) {
 			const marker = entry.data as { project: string; start: string };
 			if (marker.project === project && branch.some(e => e.id === marker.start)) skipUntil = marker.start;
 		}
-		if (entry.type === "compaction") return true;
+		if (entry.type === "compaction") yield undefined;
 		if (entry.type !== "message") continue;
 		const msg = entry.message;
 		if (msg.role !== "user" && msg.role !== "assistant") continue;
 		const text = (typeof msg.content === "string" ? msg.content
 			: msg.content.map(b => b.type === "text" ? b.text : "").join(" ")).trim();
-		if (text && (msg.role === "user" || text !== "OK")) return true;
+		if (text && (msg.role === "user" || text !== "OK")) yield { role: msg.role, text };
 	}
-	return false;
+}
+
+export function hasUnsyncedActivity(ctx: ExtensionContext, project: string) {
+	return !!pendingRefinement(ctx, project) || !discussionEntries(ctx, project, false).next().done;
+}
+
+export function retrospectiveDiscussion(ctx: ExtensionContext, project: string) {
+	const turns: string[] = [];
+	let budget = 16000;
+	for (const turn of discussionEntries(ctx, project, true)) {
+		if (!turn) continue;
+		const prefix = `${turn.role}: `;
+		if (budget <= prefix.length + 4) break;
+		const text = turn.text.length + prefix.length <= budget ? turn.text
+			: "... " + turn.text.slice(-(budget - prefix.length - 4));
+		turns.push(prefix + text);
+		budget -= prefix.length + text.length + 1;
+	}
+	return turns.reverse().join("\n");
 }
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -557,6 +577,8 @@ export function registerSync(pi: ExtensionAPI, root: string, project: () => Proj
 		const implementation = !!slice && !refinement;
 		if (!evidence.size) {
 			if (refinement) pi.appendEntry(refinementEnd, { project: owner.name, start: refinement });
+			// An explicit first /sync can establish a retrospective boundary even in an empty session.
+			else if (!last) pi.appendEntry(checkpoint, { project: owner.name, cursor: ctx.sessionManager.getLeafId() });
 			if (slice) stage.finish(ctx, owner, slice, `${refinement ? "Refine" : "Update"} ${owner.name}`, [], implementation);
 			ctx.ui.notify("No new discussion to sync.", "info");
 			return;
