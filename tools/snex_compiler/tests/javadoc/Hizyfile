@@ -1,0 +1,5 @@
+ROOT_DIR = .
+INPUT = Builtins.h
+DOCUMENT_TYPES = class namespace field method node
+OUTPUT_FILE = ../../Builds/JavadocFixture.bin
+WARN_AS_ERROR = YES

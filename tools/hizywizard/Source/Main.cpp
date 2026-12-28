@@ -1,6 +1,6 @@
 #include "../JuceLibraryCode/JuceHeader.h"
 #include <iostream>
-#include "../../../hi_tools/hi_tools/JavadocResource.h"
+#include "../../../hi_tools/hi_tools/JavadocBinding.h"
 
 namespace hise
 {
@@ -168,6 +168,7 @@ static Result runParser(const File& file, ValidatedJSON& schema)
 #include "Discovery.cpp"
 #include "Generate.cpp"
 #include "NativeChecks.cpp"
+#include "BindingChecks.cpp"
 #include "IntegrationChecks.cpp"
 
 static File findTests()
@@ -193,11 +194,12 @@ static File findTests()
 static int run(const String& command)
 {
 	auto selected = [&](const String& suite) { return command == "--test" || command == "--test:" + suite; };
-	if (!selected("parser") && !selected("native") && !selected("discovery") && !selected("generation"))
+	if (!selected("parser") && !selected("native") && !selected("discovery") && !selected("generation")
+	    && !selected("binding"))
 	{
 		std::cerr << "Usage: hizywizard -g | Hizyfile [--output:path] [--validate | --check]\n"
 		             "       hizywizard --test | --test:parser | --test:native"
-		             " | --test:discovery | --test:generation\n";
+		             " | --test:discovery | --test:generation | --test:binding\n";
 		return 2;
 	}
 
@@ -230,6 +232,7 @@ static int run(const String& command)
 		for (const auto& file : files)
 			record(file.getRelativePathFrom(tests), runParser(file, schema));
 	}
+	if (selected("binding")) record("binding", runBinding());
 	if (selected("native"))
 		record("native", runNative());
 

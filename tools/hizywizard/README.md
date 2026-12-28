@@ -17,7 +17,7 @@ python tools/hizywizard/buildandtest.py --verbose
 
 The wrapper locates MSBuild via `vswhere` or PATH and incrementally builds Debug x64. It stops on
 build failure. Use `--no-build` for fixture-only edits, not after changing C++. `--suite` accepts
-`parser`, `native`, `discovery` or `generation`. The default output shows timing, suite counts and
+`parser`, `native`, `discovery`, `generation` or `binding`. The default output shows timing, suite counts and
 bounded failure details. Full output goes to ignored `Builds/logs/build.log` and `Builds/logs/test.log`
 under this project. Each step overwrites its own log. `--verbose` also prints the logs to the console.
 Python is optional and is not required by the executable.
@@ -60,9 +60,14 @@ hizywizard --test:parser
 hizywizard --test:native
 hizywizard --test:discovery
 hizywizard --test:generation
+hizywizard --test:binding
 ```
 
-`--test` runs all four suites. The parser suite finds `tests/parser` from the working directory or the
+`--test` runs all five suites. Binding checks cover field inheritance, exact member keys, overload
+spelling and stable collection merging without a compiler or catalogue. For the real builders, see
+[snex_compiler](../snex_compiler/README.md#builtin-javadoc-binding-checks).
+
+The parser suite finds `tests/parser` from the working directory or the
 executable's project ancestors. It loads JSON files recursively in sorted order. Exit status is 0 for
 success, 1 for failed checks and 2 for invalid usage or missing fixtures.
 

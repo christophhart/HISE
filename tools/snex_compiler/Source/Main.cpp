@@ -41,6 +41,9 @@
 #include "snex_LspNavigation.cpp"
 #include "snex_LanguageServer.cpp"
 #include "snex_ApiExport.cpp"
+#if JUCE_DEBUG && HISE_INCLUDE_SNEX_API_DOCS && HISE_INCLUDE_SCRIPTNODE_DOCS && HISE_INCLUDE_SCRIPTNODE_METADATA
+#include "JavadocChecks.cpp"
+#endif
 #include "../../../hi_snex/snex_cli/snex_Cli.cpp"
 
 using namespace juce;
@@ -84,6 +87,13 @@ int main(int argc, char* argv[])
 	}
 
 #if HISE_INCLUDE_SNEX_API_DOCS
+#if JUCE_DEBUG && HISE_INCLUDE_SCRIPTNODE_DOCS && HISE_INCLUDE_SCRIPTNODE_METADATA
+	if (tokens[0] == "--test-javadoc" && tokens.size() <= 2)
+	{
+		auto path = tokens.size() == 2 ? tokens[1] : String("tools/snex_compiler/Builds/JavadocFixture.bin");
+		return snex::cli::testJavadoc(File::getCurrentWorkingDirectory().getChildFile(path));
+	}
+#endif
 	if (!tokens.isEmpty() && tokens[0] == "--export-api")
 		return snex::cli::ApiExport::run(tokens);
 #endif

@@ -1,4 +1,7 @@
 #pragma once
+#if HISE_INCLUDE_SCRIPTNODE_DOCS
+#include "../../hi_tools/hi_tools/JavadocBinding.h"
+#endif
 
 namespace scriptnode::metadata
 {
@@ -123,6 +126,9 @@ struct Node
 	String factoryPath;
 	Kind kind = Leaf;
 	Documentation documentation;
+#if HISE_INCLUDE_SCRIPTNODE_DOCS
+	String fallbackSummary;
+#endif
 	ConfigurationSignature configuration;
 	/** A nested XML Properties/Property entry. Choice indices pair XML names with native types. */
 	struct Property
@@ -204,8 +210,9 @@ struct Factory
 	{
 		Node n;
 		n.factoryPath = name + "." + T::getStaticId().toString();
-		if constexpr (HISE_INCLUDE_SCRIPTNODE_DOCS && hasDescription)
-			n.documentation.summary = T::getDescription();
+#if HISE_INCLUDE_SCRIPTNODE_DOCS
+		if constexpr (hasDescription) n.fallbackSummary = T::getDescription();
+#endif
 		T instance;
 		ParameterDataList list;
 		instance.createParameters(list);
@@ -228,12 +235,18 @@ struct Catalogue
 	Result addControl();
 	Result addEnvelope();
 	Result add(Node node);
+#if HISE_INCLUDE_SCRIPTNODE_DOCS
+	Result add(Node node, const hise::javadoc::Resource& source);
+	/** Check generated links after all families have registered, not while adding a single node. */
+	Result validateJavadocLinks(const hise::javadoc::Resource& source) const;
+#endif
 	const Node* find(const String& path) const;
 	const auto& entries() const { return nodes; }
 	var toJSON() const;
 	Result load(const var& data);
 
 private:
+	Result addValidated(Node node);
 	std::map<String, Node> nodes;
 };
 }

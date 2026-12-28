@@ -1,4 +1,5 @@
 #pragma once
+#include "../../hi_tools/hi_tools/JavadocBinding.h"
 
 namespace snex::docs
 {
@@ -24,6 +25,14 @@ struct Helpers
 	static void appendTemplateHelp(juce::String& text, const Item& group);
 	static juce::String classHelp(const Item& type);
 	static void appendAdmonitions(juce::String& text, const Item& owner, bool includeExamples);
+	/** The exporter and documentation lookup must traverse identical registered types. */
+	template <typename Visitor> static void visitTypes(const Item& method, Visitor visit)
+	{
+		if (auto group = find(method, "$templateParameters"))
+			for (auto p : group->children) visit(p->typeString, true);
+		for (auto field : method.children)
+			if (!field->id.toString().startsWithChar('$')) visit(field->typeString, false);
+	}
 	static juce::String methodSignature(const Item& method);
 	static juce::String normaliseExample(const juce::String& code);
 };
@@ -68,6 +77,7 @@ using Hint = AdmonitionBuilder<Item::DataType::Hint>;
 /** Shared fluent operations preserve the concrete builder type and declaration order. */
 template <typename Derived> struct Declaration
 {
+	Derived withJavadoc(const juce::String& comment) const;
 	Derived withDescription(const juce::String& text) const;
 	Derived withExample(const juce::String& code) const;
 	Derived withWarning(const juce::String& text) const;
@@ -82,7 +92,12 @@ template <typename Derived> struct Declaration
 protected:
 	explicit Declaration(const juce::String& id) : name(id) {}
 	void appendMetadata(Item& parent, DocumentationContext context) const;
-	juce::String name, description, example;
+	friend struct Class;
+	juce::Result finish(Item& item, hise::javadoc::Binding help, const hise::javadoc::Resource& source,
+	                    const Item& owner) const;
+	juce::String name;
+	hise::javadoc::Binding explicitHelp;
+	juce::Result parseResult = juce::Result::ok();
 	std::vector<Admonition> admonitions;
 
 private:
@@ -122,6 +137,8 @@ private:
 #else
 	static constexpr bool usesIPP = false;
 #endif
+	friend struct Class;
+	Item::Ptr buildMetadata(DocumentationContext context) const;
 	void addBackend(const juce::String& id, const juce::String& library, bool selected);
 	juce::String availability;
 	Field result;
@@ -131,6 +148,8 @@ private:
 struct Class : Declaration<Class>
 {
 	explicit Class(const juce::String& id) : Declaration(id) {}
+	juce::Result bindMetadata(Item::Ptr& output, const hise::javadoc::Resource& source,
+	                          DocumentationContext context = DocumentationContext::Catalogue) const;
 	Class withInclude(const juce::String& library) const;
 	Class withMember(const juce::String& type, const juce::String& id, const juce::String& help,
 	                 const juce::String& availability = {}) const;
@@ -142,8 +161,15 @@ struct Class : Declaration<Class>
 	Item::Ptr toMetadata(DocumentationContext context = DocumentationContext::Catalogue) const;
 
 private:
+	Item::Ptr buildMetadata(DocumentationContext context) const;
 	juce::String libraryId;
 	std::vector<Field> members, constants, aliases;
 	std::vector<Method> methods;
 };
+#if HISE_INCLUDE_SCRIPTNODE_DOCS && (HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR)
+namespace nodes
+{
+Class project(const scriptnode::metadata::Node& node, const scriptnode::NativeNodeInfo& native);
+}
+#endif
 } // namespace snex::docs

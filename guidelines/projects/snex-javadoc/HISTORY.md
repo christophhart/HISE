@@ -190,3 +190,33 @@ Implement compressed resources and lazy loading modeled on `ApiHelpers::getApiTr
 - Exercise disabled branches, false markers, path handling, duplicate rejection, file/line reporting and `WARN_AS_ERROR`. Missing optional factories in a particular build must not invalidate extraction.
 - Verify deterministic regeneration independent of timestamps, absolute paths and filesystem order. `--validate` never writes; `--check` fails on missing or stale output without rewriting.
 - Test failed decompression, invalid trees, duplicate keys and wrong integer resource versions. Incompatible data must produce regeneration diagnostics before any index is published.
+
+
+## J-C.2 - Automatic builtin identity resolution and attachment
+
+### Implementation reflection
+
+#### Discoveries
+
+- Byte parity caught swapped example code/language and a punctuation difference from bypassing MetadataItem::parse. Added a fluent/inline example regression test and restored the existing metadata normalization path.
+- Resolving scriptnode @see during individual node insertion rejected forward references to undocumented nodes. Validate generated links after all families register; tests cover both missing and later registered targets.
+
+#### Friction
+
+- Windows Git autocrlf made both regenerated C++ resources fail byte checks after checkout. Scoped eol=lf to the two generated files and verified both with --check.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer confirmed HISE builds and requested sign-off. Hizywizard 14/14 and Debug snex_compiler integration 24/24 passed. Generated resource checks passed and repeat OpenAPI exports matched the pre-change baseline byte for byte.
+
+Requires J-C.1 resources. Both comparison pilots (J-C.3 and J-C.4) need this attachment path, not each other.
+
+Implement decisions 5-6. Resolve marked C++ block identities against registrations at binding time. Reuse `OpenAPI.h::overloadSuffix` type traversal without changing operation IDs.
+
+Bind at finalization in `hi_snex/snex_docs/Helpers.{h,cpp}` and `hi_dsp_library/node_docs/`, independently of builder order. Implement the shared merge path, including any `withJavadoc()` convenience, and binder diagnostics for unknown members, ambiguity and unresolved `@see`.
+
+### Acceptance
+
+- Resolve exact overloads before shared methods and fallback; preserve type distinctions and diagnose ambiguity.
+- Explicit fluent scalars win silently; comments fill gaps. Append collections stably and deduplicate tags and links.
+- Preserve `withVectorMath`, exceptional nested help, typed builders, real overloads, generated facts and native availability when combining shared and node callback text.

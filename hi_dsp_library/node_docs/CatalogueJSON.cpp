@@ -353,7 +353,8 @@ Result Catalogue::load(const var& data)
 			return Result::fail(n.factoryPath + ": " + r.getErrorMessage());
 		if (auto r = catalogue_json::decode(item["snex"], n.configuration.snex); r.failed())
 			return Result::fail(n.factoryPath + ": " + r.getErrorMessage());
-		if (auto r = next.add(std::move(n)); r.failed()) return r;
+		// Serialized documentation has already been bound. Do not append generated collections twice.
+		if (auto r = next.addValidated(std::move(n)); r.failed()) return r;
 	}
 	*this = std::move(next);
 	return Result::ok();

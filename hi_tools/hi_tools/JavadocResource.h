@@ -3,6 +3,7 @@
 // Opt in only at resource consumers, not in the general hi_tools module header.
 #include "../../hi_zstd/hi_zstd.h"
 #include <map>
+#include <set>
 
 namespace hise::javadoc
 {
@@ -20,7 +21,38 @@ public:
 		return it == index.end() ? nullptr : &it->second;
 	}
 
+	/** Keep whitespace between words (eg. unsigned int), but not around punctuation. */
+	static String signatureKey(const String& spelling)
+	{
+		String key;
+		bool space = false;
+		auto word = [](juce_wchar c) { return CharacterFunctions::isLetterOrDigit(c) || c == '_'; };
+		for (auto c : spelling)
+		{
+			if (CharacterFunctions::isWhitespace(c)) { space = true; continue; }
+			if (space && word(c) && word(key.getLastCharacter())) key << ' ';
+			key << c;
+			space = false;
+		}
+		return key;
+	}
+
+	Result resolveMethod(const String& signature, const Documentation*& doc) const
+	{
+		doc = nullptr;
+		if (methods.empty()) return Result::ok();
+		auto it = methods.find(signatureKey(signature));
+		if (it == methods.end()) return Result::ok();
+		if (it->second.isEmpty()) return Result::fail("Ambiguous @method " + signature);
+		doc = find("method", it->second);
+		return Result::ok();
+	}
+
+	bool containsTarget(const String& id) const { return targets.count(id) != 0; }
+
 private:
+	std::map<String, String> methods;
+	std::set<String> targets;
 	using Index = std::map<std::pair<String, String>, Documentation>;
 	Index index;
 	const Result result;
@@ -59,6 +91,14 @@ private:
 			if (auto r = schema.readValueTree(checked, doc); r.failed()) return invalid(r.getErrorMessage());
 			if (!pending.emplace(std::make_pair(kind, id), Documentation(doc)).second)
 				return invalid("duplicate " + kind + " " + id);
+		}
+		for (const auto& pair : pending)
+		{
+			const auto& id = pair.first.second;
+			targets.insert(id);
+			if (pair.first.first != "method") continue;
+			auto inserted = methods.emplace(signatureKey(id), id);
+			if (!inserted.second) inserted.first->second.clear();
 		}
 		index.swap(pending);
 		return Result::ok();

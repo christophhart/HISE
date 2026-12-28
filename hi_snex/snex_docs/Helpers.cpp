@@ -3,10 +3,28 @@ namespace snex::docs
 using juce::String;
 using Key = Item::Key;
 
+template <typename D> D Declaration<D>::withJavadoc(const String& comment) const
+{
+	auto copy = static_cast<const D&>(*this);
+	hise::javadoc::Binding parsed;
+	if (auto r = parsed.apply(comment); r.failed())
+	{
+		copy.parseResult = r;
+		return copy;
+	}
+	// Keep typed hints, nested examples and backend-specific filtering on the original path.
+	for (const auto& note : parsed.notes)
+		copy.admonitions.push_back({ note.kind == "hint" ? Item::DataType::Hint : Item::DataType::Warning,
+		                              note.title, note.body });
+	parsed.notes.clear();
+	copy.explicitHelp.merge(parsed);
+	return copy;
+}
+
 template <typename D> D Declaration<D>::withDescription(const String& text) const
 {
 	auto copy = static_cast<const D&>(*this);
-	copy.description = text.trim();
+	copy.explicitHelp.description = text.trim();
 	return copy;
 }
 
@@ -33,7 +51,7 @@ String Helpers::normaliseExample(const String& code)
 template <typename D> D Declaration<D>::withExample(const String& code) const
 {
 	auto copy = static_cast<const D&>(*this);
-	copy.example = Helpers::normaliseExample(code);
+	copy.explicitHelp.examples.add({ Helpers::normaliseExample(code), "cpp" });
 	return copy;
 }
 
@@ -41,6 +59,7 @@ template <typename D> D Declaration<D>::withTypeTemplateParameter(const String& 
 {
 	auto copy = static_cast<const D&>(*this);
 	copy.parameters.push_back({ "typename", id, help });
+	copy.explicitHelp.setMember("param", id, help);
 	return copy;
 }
 
@@ -48,6 +67,7 @@ template <typename D> D Declaration<D>::withVariadicTypeTemplateParameter(const 
 {
 	auto copy = static_cast<const D&>(*this);
 	copy.parameters.push_back({ "typename...", id, help });
+	copy.explicitHelp.setMember("param", id, help);
 	return copy;
 }
 
@@ -55,6 +75,7 @@ template <typename D> D Declaration<D>::withIntTemplateParameter(const String& i
 {
 	auto copy = static_cast<const D&>(*this);
 	copy.parameters.push_back({ "int", id, help });
+	copy.explicitHelp.setMember("param", id, help);
 	return copy;
 }
 
@@ -112,6 +133,7 @@ Method Method::withReturnType(const String& type, const String& help) const
 {
 	auto copy = *this;
 	copy.result = { type, "$returnType", help };
+	if (help.isNotEmpty()) copy.explicitHelp.returns = help;
 	return copy;
 }
 
@@ -119,6 +141,7 @@ Method Method::withArgument(const String& type, const String& id, const String& 
 {
 	auto copy = *this;
 	copy.arguments.push_back({ type, id, help, defaultValue });
+	copy.explicitHelp.setMember("param", id, help);
 	return copy;
 }
 
@@ -139,10 +162,22 @@ void Method::addBackend(const String& id, const String& library, bool selected)
 
 Item::Ptr Method::toMetadata(DocumentationContext context) const
 {
-	auto text = description;
+	// Standalone methods have no owner for automatic lookup, but still accept explicit prose.
+	auto item = buildMetadata(context);
+	if (auto r = finish(*item, {}, javadoc::getResource(), *item); r.failed())
+	{
+		juce::Logger::writeToLog(r.getErrorMessage());
+		return buildMetadata(context);
+	}
+	return item;
+}
+
+Item::Ptr Method::buildMetadata(DocumentationContext context) const
+{
+	auto text = explicitHelp.description;
 	if (availability.isNotEmpty()) text << "\n\n" << availability;
 	auto item = hise::ValidatedJSON::create({ { Key::id, name }, { Key::type, "function" },
-		{ Key::description, text }, { Key::example, example } });
+		{ Key::description, text }, { Key::example, explicitHelp.exampleCode() } });
 	if (result.type.isNotEmpty())
 		Helpers::appendField(*item, result);
 	for (const auto& arg : arguments)
@@ -165,6 +200,7 @@ Class Class::withMember(const String& type, const String& id, const String& help
 {
 	auto copy = *this;
 	copy.members.push_back({ type, id, help, {}, availability.trim() });
+	copy.explicitHelp.setMember("member", id, help);
 	return copy;
 }
 
@@ -194,10 +230,10 @@ Class Class::withMethod(const Method& method) &&
 	return std::move(*this);
 }
 
-Item::Ptr Class::toMetadata(DocumentationContext context) const
+Item::Ptr Class::buildMetadata(DocumentationContext context) const
 {
 	auto item = hise::ValidatedJSON::create({ { Key::id, name }, { Key::type, "JSON" },
-		{ Key::description, description }, { Key::example, example } });
+		{ Key::description, explicitHelp.description }, { Key::example, explicitHelp.exampleCode() } });
 	appendMetadata(*item, context);
 	if (libraryId.isNotEmpty())
 		item->addProperty({ { Key::id, "$include" }, { Key::defaultValue, libraryId } });
@@ -215,9 +251,11 @@ Item::Ptr Class::toMetadata(DocumentationContext context) const
 	for (const auto& member : members)
 		Helpers::appendField(*item, member);
 	for (const auto& method : methods)
-		item->children.add(method.toMetadata(context));
+		item->children.add(method.buildMetadata(context));
 	return item;
 }
+
+#include "JavadocBinder.cpp"
 
 void Helpers::appendField(Item& parent, const Field& field)
 {

@@ -15,7 +15,7 @@ VS = ROOT / 'Builds' / 'VisualStudio2026'
 SOLUTION = VS / 'hizywizard.sln'
 EXE = VS / 'x64' / 'Debug' / 'ConsoleApp' / 'hizywizard.exe'
 LOGS = ROOT / 'Builds' / 'logs'
-SUITES = ('parser', 'native', 'discovery', 'generation')
+SUITES = ('parser', 'native', 'discovery', 'generation', 'binding')
 
 
 def find_msbuild():

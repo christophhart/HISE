@@ -264,6 +264,67 @@ const Conversion* Node::conversion(Unit input, Unit output) const
 
 Result Catalogue::add(Node node)
 {
+#if HISE_INCLUDE_SCRIPTNODE_DOCS
+	return add(std::move(node), docs::javadoc::getResource());
+#else
+	return addValidated(std::move(node));
+#endif
+}
+
+#if HISE_INCLUDE_SCRIPTNODE_DOCS
+Result Catalogue::add(Node node, const hise::javadoc::Resource& source)
+{
+	if (source.status().failed()) return source.status();
+	using Help = hise::javadoc::Binding;
+	auto& target = node.documentation;
+	if (auto* doc = source.find("node", node.factoryPath))
+	{
+		Help help;
+		help.apply(doc);
+		if (target.summary.isEmpty()) target.summary = help.description;
+		if (target.traits.isEmpty()) target.traits = help.details;
+		for (const auto& member : help.members)
+		{
+			Documentation::Kind kind;
+			if (member.kind == "param") kind = Documentation::ParameterHelp;
+			else if (member.kind == "property") kind = Documentation::PropertyHelp;
+			else if (member.kind == "callback") kind = Documentation::CallbackHelp;
+			else if (member.kind == "output") kind = Documentation::OutputHelp;
+			else return Result::fail(node.factoryPath + ": unknown @" + member.kind + " " + member.id);
+			if (target.get(kind, member.id).isEmpty())
+				target.members.push_back({ kind, member.id, Help::paragraphs(member.description, member.details) });
+		}
+		String warnings;
+		for (const auto& note : help.notes)
+		{
+			auto text = note.title.isEmpty() ? note.body : note.title + ": " + note.body;
+			if (note.kind == "warning") warnings = Help::paragraphs(warnings, text);
+			else target.traits = Help::paragraphs(target.traits, text);
+		}
+		target.warning = Help::paragraphs(warnings, target.warning);
+		for (const auto& snippet : help.examples)
+			target.traits = Help::paragraphs(target.traits, "```" + snippet.language + "\n" + snippet.code + "\n```");
+		for (auto link : target.related) help.links.addIfNotAlreadyThere(link);
+		target.related = help.links;
+	}
+	if (target.summary.isEmpty()) target.summary = node.fallbackSummary;
+	return addValidated(std::move(node));
+}
+
+Result Catalogue::validateJavadocLinks(const hise::javadoc::Resource& source) const
+{
+	if (source.status().failed()) return source.status();
+	for (const auto& entry : nodes)
+		if (auto* doc = source.find("node", entry.first))
+			for (auto link : doc->getSeeAlso())
+				if (!find(link) && !source.containsTarget(link))
+					return Result::fail(entry.first + ": unresolved @see " + link);
+	return Result::ok();
+}
+#endif
+
+Result Catalogue::addValidated(Node node)
+{
 	const auto path = node.factoryPath;
 	if (path.isEmpty() || find(path))
 		return Result::fail("Invalid or duplicate node path: " + path);
@@ -679,6 +740,9 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		if (auto r = catalogue.add(std::move(n)); r.failed())
 			return r;
 	}
+#if HISE_INCLUDE_SCRIPTNODE_DOCS
+	if (auto r = catalogue.validateJavadocLinks(docs::javadoc::getResource()); r.failed()) return r;
+#endif
 	for (auto& entry : catalogue.nodes) describeUnits(entry.second);
 	output = std::move(catalogue);
 	return Result::ok();

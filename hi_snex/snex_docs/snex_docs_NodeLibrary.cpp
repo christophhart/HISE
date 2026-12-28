@@ -7,7 +7,7 @@ using Help = scriptnode::metadata::Documentation;
 
 // Catalogue generation has no Compiler. At import, StructType::setApiMetadata checks each
 // declaration against the actual overloads already registered by LibraryNode.
-static Class project(const Node& node, const scriptnode::NativeNodeInfo& native)
+Class project(const Node& node, const scriptnode::NativeNodeInfo& native)
 {
 	const auto& help = node.documentation;
 	auto owner = Class(node.configuration.snex.type)
@@ -34,11 +34,11 @@ static Class project(const Node& node, const scriptnode::NativeNodeInfo& native)
 			}
 			break;
 		case Callback::Prepare:
-			add(method.withDescription("Configures the node before processing.")
+			add(method.withDescription(hise::javadoc::Binding::paragraphs("Configures the node before processing.", text))
 				.withArgument("PrepareSpecs", "specs", "Audio and voice settings"));
 			break;
 		case Callback::Reset:
-			add(method.withDescription("Clears the node's processing state."));
+			add(method.withDescription(hise::javadoc::Binding::paragraphs("Clears the node's processing state.", text)));
 			break;
 		case Callback::HandleHiseEvent:
 			add(method.withArgument("HiseEvent&", "e", "Incoming event"));

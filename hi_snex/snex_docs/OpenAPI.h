@@ -35,10 +35,10 @@ struct OpenAPI : hise::ValidatedJSON::OpenAPI
 	{
 		// Stable across registration order, prose edits, defaults and argument renames.
 		juce::String key;
-		if (auto group = Helpers::find(method, "$templateParameters"))
-			for (auto p : group->children) key << "<" << p->typeString << ">";
-		for (auto field : method.children)
-			if (!field->id.toString().startsWithChar('$')) key << "(" << field->typeString << ")";
+		Helpers::visitTypes(method, [&](const juce::String& type, bool isTemplate)
+		{
+			key << (isTemplate ? "<" : "(") << type << (isTemplate ? ">" : ")");
+		});
 		return "-" + juce::String::toHexString(key.hashCode64());
 	}
 

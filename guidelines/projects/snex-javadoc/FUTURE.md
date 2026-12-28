@@ -7,20 +7,6 @@
 - The original interactive handoff is missing. Reconcile H5 directly with the `snex-interactive-graph` editor owner; embedded editor behavior stays with H5. See [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
 - Coordinate future maintenance of [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) with `snex-api-catalogue` for authoring changes after migration.
 
-## J-C.2 - Automatic builtin identity resolution and attachment
-
-Requires J-C.1 resources. Both comparison pilots (J-C.3 and J-C.4) need this attachment path, not each other.
-
-Implement decisions 5-6. Resolve marked C++ block identities against registrations at binding time. Reuse `OpenAPI.h::overloadSuffix` type traversal without changing operation IDs.
-
-Bind at finalization in `hi_snex/snex_docs/Helpers.{h,cpp}` and `hi_dsp_library/node_docs/`, independently of builder order. Implement the shared merge path, including any `withJavadoc()` convenience, and binder diagnostics for unknown members, ambiguity and unresolved `@see`.
-
-### Acceptance
-
-- Resolve exact overloads before shared methods and fallback; preserve type distinctions and diagnose ambiguity.
-- Explicit fluent scalars win silently; comments fill gaps. Append collections stably and deduplicate tags and links.
-- Preserve `withVectorMath`, exceptional nested help, typed builders, real overloads, generated facts and native availability when combining shared and node callback text.
-
 ## J-C.3 - SNEX builtin comparison pilot
 
 Snapshot OpenAPI with the API owner before changes. Pilot a generic class, overloads and `heap` nested fluent examples. Compare structured exports, completion, hover, generic/concrete signatures, IDs, backend availability, ordered titled admonitions and docs-off behavior.

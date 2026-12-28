@@ -529,6 +529,27 @@ snex_compiler launch --input:Gain.js --config:sweep --output:captures/{input}-{s
 
 After a Debug build, run `python -B tools/snex_compiler/test_cli_additions.py -v` from the repository root.
 
+## Builtin Javadoc binding checks
+
+From the repository root with both Debug tools on PATH:
+
+```sh
+python tools/hizywizard/buildandtest.py --suite binding
+hizywizard tools/snex_compiler/tests/javadoc/Hizyfile
+python tools/snex_compiler/buildandtest.py --build-only
+snex_compiler --test-javadoc
+```
+
+`tests/javadoc/Builtins.h` is scanned, never compiled. Regenerate the fixture after editing it.
+`--test-javadoc` reads `tools/snex_compiler/Builds/JavadocFixture.bin` relative to the working
+directory or accepts an explicit binary path as its next argument. It requires a Debug CLI with
+SNEX API docs, scriptnode metadata and scriptnode docs enabled. The tests inject a resource locally
+into the real builders, not the production catalogues. They cover overload inheritance, explicit
+call order, diagnostics, callback projection, structural facts and scriptnode JSON reload.
+
+For export parity, run `snex_compiler --export-api` to different files before and after the change
+and compare their bytes separately. Synthetic test prose must never appear in either export.
+
 ## Export the API catalogue (preview)
 
 ```sh

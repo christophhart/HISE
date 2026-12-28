@@ -36,8 +36,8 @@ Keep shared builder implementations and static `snex::docs::Helpers` methods in
 ## Structured comments and builtin discovery
 
 [Hizywizard](../../tools/hizywizard/README.md) extracts explicitly marked C++ blocks into separate
-SNEX and scriptnode resources. Extraction does not yet attach comments to registrations or live
-symbols. Keep using the fluent definitions above for published help.
+SNEX and scriptnode resources. Builtin metadata builders look up those resources at finalization.
+Existing fluent definitions remain authoritative. This does not bind comments on user-written code.
 
 ```cpp
 /** @method Math.abs(float)
@@ -50,6 +50,34 @@ Put the marker and exact public identity alone on the first meaningful line. Use
 (overload) or `@node core.gain`. The scanner does not infer a target from the following declaration.
 Both sides of preprocessor branches are scanned, so define each kind and identity only once. The
 builtin configs treat parser warnings as errors. Run `--validate` before regenerating the resources.
+
+### Attachment and overrides
+
+Treat discovered prose as the first builder call. Shared method help supplies defaults. An exact
+`@method` overload overrides only the fields it supplies, including individual parameter descriptions.
+Match registered types, including qualifiers, and use exact public parameter IDs. `@field` can refine
+an individual `@member`. Missing help uses existing fallback text; prose never adds a callable or
+changes its types, defaults, ranges, units or availability.
+
+SNEX `Class` and `Method` accept explicit `withJavadoc()` calls without a discovery marker. Explicit
+calls run in source order. The last supplied scalar wins; examples, hints and warnings append in
+order. Tags and links keep their first occurrence. For example:
+
+```cpp
+auto add = Method("add")
+    .withArgument("float", "a", "Earlier.")
+    .withJavadoc(R"(/** @param a: Inline.
+                     *  @param b: Inline.
+                     */)")
+    .withArgument("float", "b", "Later.");
+```
+
+This produces `Inline.` for `a` and `Later.` for `b`. Declare each argument once; `@param` describes
+it, not its position. Keep specialized fluent hints such as `withVectorMath` and nested examples.
+The scriptnode catalogue validates parameter, property, output and callback IDs separately, then
+checks generated links after all families register. See the [Debug binding checks](../../tools/snex_compiler/README.md#builtin-javadoc-binding-checks).
+
+### Comment syntax
 
 The shared `hi_tools` parser receives the comment without the discovery marker. An unmarked comment
 like this one can be parsed directly but is ignored by builtin discovery:

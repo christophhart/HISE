@@ -20,7 +20,8 @@ Turn Javadoc-style comments into shared inline help for user code and built-in S
   Status: accepted
   Requires: #J-A.3
   Interview: pending
-- [ ] J-C.2 - Automatic builtin identity resolution and attachment
+- [x] J-C.2 - Automatic builtin identity resolution and attachment
+  Status: accepted
   Requires: #J-C.1
   Interview: pending
 - [ ] J-C.3 - SNEX builtin comparison pilot
