@@ -201,3 +201,11 @@ reject stale repairs. Cleanup does not advance the general sync cursor.
 - M18: Limit each selected region to 120 seconds of WAV audio, support arbitrary numbered channels alongside LR/MS and require no extra transmission confirmation. Unsupported providers receive metadata only with an explicit no-audio notice recommending Astra.
 
 - M18: Supersede inline session audio storage with external content-addressed gzip-compressed WAV snapshots. Keep only metadata and attachment references in session logs, without a FLAC dependency.
+
+- M1: Supersede silent publication of empty generated roadmaps from substantial source material. Warn the maintainer, show the draft's explanation when available and require confirmation before publication. Preserve normal initialization and intentional blank projects.
+
+- M19: Capture informal and incremental reflections directly in milestone HISTORY.md during /sync, delivery, refinement and acceptance without separate confirmation. Use optional categories, review HISE tool friction independently of implementation success and include a concise delivery reflection. Use qualitative hindsight instead of initial complexity estimates. Observations do not establish decisions or tasks.
+
+- M20: Track Active, Paused, Completed and Abandoned project states independently of milestone acceptance. Suggest /complete after final acceptance, explicitly resolve outstanding milestones and require maintainer-controlled closure and reopening. Hide completed projects from routine discovery with opt-in visibility while preserving direct access and dependency identities.
+
+- M20: Generate a skippable retrospective by default using reflections, project documents, proposals, Git messages, document history and selective diffs and statistics. Suggest canonical commit messages after staging without enforcement. Preserve adopted proposals as immutable local references, extending new-project promotion to existing milestones. Limit completion corrections to confirmed project-local documents and preserve prior retrospectives across reopening.

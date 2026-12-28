@@ -11,9 +11,9 @@ checks and [HISTORY.md](HISTORY.md) for earlier designs and delivery evidence.
 
 ## Current priority
 
-Verify M16 against the SNEX migration inventory. Check that direct requests
-work without workflow prompts and that sync and cleanup keep the documents
-current. M0-M15 are historical milestones, not a list of active features.
+Capture implementation lessons while the working context is fresh (M19),
+then use them to review and close projects under maintainer control (M20).
+M0-M18 are complete.
 
 ## Milestones
 
@@ -74,6 +74,13 @@ current. M0-M15 are historical milestones, not a list of active features.
   Interview: review
 - [x] M18 - Native audio input with listen
   Status: accepted
+  Interview: review
+
+- [ ] M19 - Milestone reflections
+  Status: implemented
+  Interview: review
+- [ ] M20 - Project completion and retrospective
+  Requires: #M19
   Interview: review
 
 Milestone order and dependencies guide planning, not tool access. A checked

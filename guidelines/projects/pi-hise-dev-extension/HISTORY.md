@@ -262,6 +262,14 @@ must not be resurrected. Never fabricate verification or rewrite the handoff.
 
 ## M9 - Pickup and session restoration
 
+### Implementation reflection
+
+#### Dogfooding friction
+
+- Resuming snex-graph-dsl failed because a running Pi-Bolt process retained the project lock despite no apparent active user. A stale attachment after a session switch was suspected but not confirmed. Terminating the process cleared the lock.
+
+<!-- end implementation reflection -->
+
 - implemented: /pickup with bounded context restoration and approval revalidation is implemented. Runtime verification remains outstanding.
 
 
@@ -328,6 +336,14 @@ windows, informational links and roadmap order do not impose hard gates.
 
 
 ## M1 - Project identity, document format and initialization
+
+### Implementation reflection
+
+#### Discoveries
+
+- A dumped proposal assigned its work to an existing project. Initialization respected that ownership, but historical-material validation allowed a generated roadmap with zero milestones. The same initialization route had worked with standalone migration packages.
+
+<!-- end implementation reflection -->
 
 - accepted: Maintainer accepts the implemented M1-M9 baseline. Full regression coverage remains outstanding, including automatic compression under pressure, historical recall, authorization invalidation, sync recovery and handoff/pickup edge cases.
 
@@ -620,6 +636,14 @@ are unavailable outside Plan mode without blocking general graph inspection in M
 
 ## M16 - Optional project tracking and conversational cleanup
 
+### Implementation reflection
+
+#### Dogfooding friction
+
+- SNEX /sync rejected an invented contract target because eligible contract IDs were not supplied and contract validation bypassed the progress retry. Explicit targets and a single retry resolved the reported failure.
+
+<!-- end implementation reflection -->
+
 - implemented: The initial delivery addressed inconsistent approval context and tool permissions during the SNEX inventory. Maintainer feedback then replaced the approval model entirely with optional project tracking. Extension loading and diff checks passed. Delivery is not acceptance; the SNEX inventory trial and interactive verification remain outstanding.
 
 - archive: Removed extension permission enforcement, shell whitelists, subagent restrictions, mandatory interviews, reviews, approvals and workflow modes. Dependencies are advisory. Retained optional interviews, project management, synchronization, staging and context management. Interactive verification remains pending.
@@ -761,3 +785,32 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 - Check attachment identity across multiple calls, retries, incremental requests,
   reload, compaction and handoff. Verify token accounting, unsupported provider
   behavior, WAV formats, region bounds and payload limits before rollout.
+
+
+## M19 - Milestone reflections
+
+### Implementation reflection
+
+#### Complexity
+
+- Existing synchronization infrastructure was sufficient. The difficult part was preserving observations through acceptance and reopening without converting historical reflections into outstanding tasks.
+
+#### Dogfooding friction
+
+- Automatic delivery staging captured only tracking.ts, leaving three implementation files unstaged. The recurring staging issue remains unexplained.
+
+<!-- end implementation reflection -->
+
+- implemented: Implemented and delivered reflection capture through /sync, delivery, acceptance and refinement, including separate dogfooding observations. Mocked lifecycle checks and fresh Pi-Bolt extension loading passed. Live verification after /reload and maintainer acceptance remain outstanding.
+
+
+## M20 - Project completion and retrospective
+
+### Implementation reflection
+
+#### Discoveries
+
+- The legacy retrospective investigation recovered all nine relevant commits through project document history, including singular-name variants and an unnamed documentation commit. Selective diffs exposed integration breadth missing from milestone descriptions, while a verification-heavy milestone had no production changes. Churn alone did not represent difficulty.
+- The legacy review found accepted milestones alongside unresolved implementation hypotheses, stale verification notes and an adopted proposal still in the backlog. Historical progress did not reliably describe the final delivered state.
+
+<!-- end implementation reflection -->

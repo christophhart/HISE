@@ -310,6 +310,24 @@ contract additions to SPEC.md. Routine fixes get a concise HISTORY.md entry.
 Confirm proposed contract changes before publication. Retry `/sync` after
 cancellation or failure.
 
+### Milestone reflections
+
+At delivery the assistant briefly summarizes material lessons. `project_action`
+can include `reflections` with `deliver` or `accept`, each with a selected local
+milestone `id`, `category` and concise `text`. `/sync` also picks up informal
+observations from discussion and refinement, including late feedback on accepted
+milestones. Mention the milestone when attribution could be ambiguous. No tracker,
+extra command or separate approval is needed. Observations go directly into the
+milestone's HISTORY.md section, not into outstanding work or standing requirements.
+
+Optional headings: Friction, Dogfooding friction, Deviations, Dead ends, Discoveries,
+Complexity (qualitative only) and Follow-ups. Omit empty categories. The assistant
+reviews HISE tools separately from the implementation. For example, struggling with
+hise-cli syntax and switching to curl matters even if the request succeeded. Choosing
+REST deliberately is not evidence of a problem. Describe intent, obstacle, fallback
+and impact when known; keep uncertain causes explicit. `/sync` uses discussion, not
+raw shell transcripts, so report these detours while the context is fresh.
+
 ## Implementation staging
 
 `/sync` stages pending attributable edits from the current implementation slice

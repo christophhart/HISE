@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { checkpointSubject, pendingSlice, staging } from "./staging";
+import { activeBatch, checkpointSubject, pendingSlice, staging } from "./staging";
+import { recordReflection, reflectionInstruction, withoutReflection, type Reflection } from "./reflections";
 import { withWorking } from "./working";
 import { createHash, randomUUID } from "node:crypto";
 import { linkSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
@@ -305,8 +306,40 @@ function propose(root: string, owner: Project, before: Docs, response: string, e
 	return { preview, confirm, after: { ...after, "PLAN.md": plan, "FUTURE.md": future, "HISTORY.md": history } };
 }
 
+function applyReflections(owner: Project, docs: Docs, items: Item[], entries: Reflection[],
+	evidence?: Map<string, string>): SyncChange[] {
+	if (!Array.isArray(entries) || entries.length > 30) throw new Error("Invalid milestone reflections.");
+	const changes: SyncChange[] = [];
+	for (const entry of entries) {
+		const item = items.find(row => row.id === entry.id && contractLocal(row));
+		if (!item) throw new InvalidSyncTarget(`Invalid reflection target: ${entry.id}. Use reflectionIds.`);
+		if (evidence && (!entry.source || !evidence.has(entry.source))) {
+			throw new Error(`Missing reflection evidence for ${entry.id}.`);
+		}
+		const history = docs["HISTORY.md"] ?? `# ${owner.name} history\n`;
+		const updated = recordReflection(history, item.title, entry);
+		if (updated === history) continue;
+		docs["HISTORY.md"] = updated;
+		changes.push({ id: item.id, kind: "reflection", text: `${entry.category}: ${entry.text}` });
+	}
+	return changes;
+}
+
+export function deliverReflections(pi: ExtensionAPI, root: string, owner: Project, targets: Item[], entries: Reflection[]) {
+	if (!entries.length) return [];
+	const before = snapshot(owner);
+	const after = { ...before };
+	const changes = applyReflections(owner, after, targets, entries);
+	if (!changes.length) return [];
+	const ids = new Set(changes.map(change => change.id));
+	publish(pi, root, owner, { before, after, cursor: "",
+		actions: [...ids].map(id => ({ id, kind: "reflection" })) });
+	return documentChanges(owner, before, after);
+}
+
 export function prepareMilestoneAction(pi: ExtensionAPI, ctx: ExtensionContext, root: string, owner: Project,
-	ids: string[], kind: "accepted" | "reopened", note: string, user: string, cursor: string) {
+	ids: string[], kind: "accepted" | "reopened", note: string, user: string, cursor: string,
+	reflections: Reflection[] = []) {
 	if (!ids.length || (kind === "reopened" && ids.length !== 1)) throw new Error("Invalid action selection.");
 	const before = snapshot(owner);
 	const graph = readGraph(root);
@@ -327,7 +360,7 @@ export function prepareMilestoneAction(pi: ExtensionAPI, ctx: ExtensionContext, 
 			&& (e.data as { id: string }).id === id && (e.data as { kind: string }).kind === "accepted");
 		const archived = prior?.type === "custom" ? (prior.data as { saved?: string }).saved : undefined;
 		const history = before["HISTORY.md"] ?? `# ${owner.name} history\n`;
-		const work = archived ?? section(history, id);
+		const work = archived ?? withoutReflection(section(history, id), id);
 		if (!saved && !work) throw new Error(`No archived scope for ${id}. No requirements found in project history.`);
 		const future = before["FUTURE.md"]!;
 		const newline = future.includes("\r\n") ? "\r\n" : "\n";
@@ -337,6 +370,7 @@ export function prepareMilestoneAction(pi: ExtensionAPI, ctx: ExtensionContext, 
 	} else {
 		const response = JSON.stringify({ changes: ids.map(id => ({ id, kind, text: note, source: cursor })) });
 		after = propose(root, owner, before, response, new Map([[cursor, `user: ${user}`]])).after;
+		applyReflections(owner, after, targets.map(target => target.item), reflections);
 	}
 	validateGraphChange(root, owner.name, graph, graph, after["PLAN.md"]!);
 	return () => {
@@ -522,14 +556,17 @@ and unrelated activity. Return [] if none. Advisory only: never generate edits t
 			const discussion = [...evidence].reverse();
 			const items = loadRoadmap(root, owner.name, before["PLAN.md"]!, graphBefore).items;
 			const openLocalIds = items.filter(item => openLocal(item, before["FUTURE.md"]!)).map(item => item.id);
-			const contractTargetIds = ["Project", ...items.filter(contractLocal).map(item => item.id)];
+			const reflectionIds = items.filter(contractLocal).map(item => item.id);
+			const contractTargetIds = ["Project", ...reflectionIds];
+			const activeIds = activeBatch(ctx, owner)?.ids;
 			const requestDraft = async (retry?: string) => {
-				const content = JSON.stringify({ project: owner.name, openLocalIds, contractTargetIds,
+				const content = JSON.stringify({ project: owner.name, openLocalIds, contractTargetIds, reflectionIds, activeIds,
 					retry, relations, alreadyRecorded: [...handled],
 					docs, discussion, modified: maintained.length ? [...modified] : undefined });
 				if (content.length > model.contextWindow * 2) throw new Error("Sync input too large. Narrow the plan.");
 				const result = await ctx.modelRegistry.streamSimple(model, {
-					systemPrompt: (refinement ? refinementInstruction : `${instruction}\n${graphInstruction}`) + documentAdvice,
+					systemPrompt: (refinement ? refinementInstruction : `${instruction}\n${graphInstruction}`)
+						+ `\n${reflectionInstruction}` + documentAdvice,
 					messages: [{ role: "user", content, timestamp: Date.now() }] },
 					{ signal: controller.signal, maxTokens: 6000 }).result();
 				if (controller.signal.aborted) throw new Error("Sync cancelled or timed out.");
@@ -544,6 +581,8 @@ and unrelated activity. Return [] if none. Advisory only: never generate edits t
 					: graphChanges(graphBefore, response, evidence, graphHandled);
 				const proposal = refinement ? proposeRefinement(root, owner, before, response, evidence, edited)
 					: propose(root, owner, before, response, evidence);
+				proposal.preview.push(...applyReflections(owner, proposal.after, items,
+					syncResponse(response).reflections ?? [], evidence));
 				if (northStar(before["PLAN.md"]!) !== northStar(proposal.after["PLAN.md"]!)) {
 					throw new Error("Preserve the North Star. Use /north-star for explicit revisions.");
 				}
@@ -589,7 +628,7 @@ and unrelated activity. Return [] if none. Advisory only: never generate edits t
 					const data = entry.data as { dir: string; id: string };
 					if (data.dir === owner.dir) delivered.add(data.id);
 				}
-				stageDocs = preview.every(c => c.kind === "progress" && delivered.has(c.id));
+				stageDocs = preview.every(c => (c.kind === "progress" || c.kind === "reflection") && delivered.has(c.id));
 			}
 			if (slice || stageDocs) {
 				const ids = preview.map(c => c.id).filter(id => id !== "Refinements");
