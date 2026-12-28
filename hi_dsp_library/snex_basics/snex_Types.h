@@ -105,7 +105,7 @@
     @endcode
 */
 
-namespace scriptnode { struct Error; }
+namespace scriptnode { struct Error; struct PrepareErrors; }
 
 namespace snex {
 using namespace juce;
@@ -805,22 +805,11 @@ struct PolyHandler
 		return vr.get();
 	}
 
-	/** Collect the first error per synchronous prepare and forward it to the parent on exit.
-	 *  Callers must serialize preparation per handler. Same-thread nesting is supported.
-	 */
-	struct ScopedPrepareError
-	{
-		ScopedPrepareError(PolyHandler* handler, scriptnode::Error& destination) noexcept;
-		~ScopedPrepareError() noexcept;
-
-	private:
-		PolyHandler* owner;
-		scriptnode::Error* previous = nullptr;
-		JUCE_DECLARE_NON_COPYABLE(ScopedPrepareError)
-	};
+	/** The outermost synchronous scope owns the collector. Serialize preparation per handler. */
+	struct ScopedPrepareError;
 
 	void reportError(const scriptnode::Error& error) noexcept;
-	bool hasPrepareError() const noexcept;
+	int getNumPrepareErrors() const noexcept;
 
 #if JUCE_DEBUG
 	bool canPrepareOnCurrentThread() const noexcept
@@ -841,7 +830,7 @@ private:
 	int enabled;									   // 12 byte offset
 	WeakReference<VoiceResetter> vr = nullptr;		   // 16 byte offset
 	DllBoundaryTempoSyncer* tempoSyncer = nullptr;
-	scriptnode::Error* prepareError = nullptr;
+	scriptnode::PrepareErrors* prepareErrors = nullptr;
 #if JUCE_DEBUG
 	std::atomic<void*> prepareThread { nullptr };
 #endif
@@ -1039,7 +1028,7 @@ struct PrepareSpecs
 	void reportError(int type, int expected, int actual) const noexcept;
 
 	/** True if the active preparation scope has recorded a failure. */
-	bool hasError() const noexcept { return voiceIndex != nullptr && voiceIndex->hasPrepareError(); }
+	bool hasError() const noexcept { return voiceIndex != nullptr && voiceIndex->getNumPrepareErrors() != 0; }
 };
 
 

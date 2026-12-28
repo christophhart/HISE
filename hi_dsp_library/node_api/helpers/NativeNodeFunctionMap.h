@@ -258,19 +258,32 @@ struct SnexCallableObjectNode : public mothernode,
 		return definedCallbacks;
 	}
 
+private:
+	bool prepareFailed = false;
+
+public:
 	void prepare(PrepareSpecs ps)
 	{
 		auto f = getScriptnodeCallback(CallbackSlot::prepare);
+		prepareFailed = false;
 
 		if (auto func = f.second)
 		{
-			Error error;
-			PolyHandler::ScopedPrepareError scope(ps.voiceIndex, error);
+			PolyHandler::ScopedPrepareError scope(ps.voiceIndex);
+			ScopedErrorDetector detector(ps);
 			if (auto obj = f.first)
 				prototypes::call1_obj<CallbackSlot::prepare, PrepareSpecs>(obj, func, ps);
 			else
 				prototypes::call1<CallbackSlot::prepare, PrepareSpecs>(func, ps);
-			if (!error.isOk()) throw error;
+
+			if (!detector.isOk())
+			{
+				prepareFailed = true;
+				// Only the native host may throw, after returning from generated code.
+				if (scope.isOutermost())
+					throw scope.getErrors()[0];
+				return;
+			}
 		}
 
 		reset();
@@ -306,6 +319,9 @@ struct SnexCallableObjectNode : public mothernode,
 
 	void reset()
 	{
+		if (prepareFailed)
+			return;
+
 		auto f = getScriptnodeCallback(CallbackSlot::reset);
 
 		if (auto func = f.second)
@@ -319,6 +335,9 @@ struct SnexCallableObjectNode : public mothernode,
 
 	template <typename PD> void process(PD& data)
 	{
+		if (prepareFailed)
+			return;
+
 		static constexpr CallbackSlot CB = prototypes::getFromProcessData<PD>();
 
 		if constexpr (CB == CallbackSlot::processDyn)
@@ -381,6 +400,9 @@ struct SnexCallableObjectNode : public mothernode,
 
 	template <typename FD> void processFrame(FD& data)
 	{
+		if (prepareFailed)
+			return;
+
 		static constexpr CallbackSlot CB = prototypes::getFromProcessData<FD>();
 
 		if constexpr (CB == CallbackSlot::processFrameDyn)

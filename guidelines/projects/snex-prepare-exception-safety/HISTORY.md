@@ -52,6 +52,29 @@ The proposal is recorded in `guidelines/proposals/snex-prepare-exception-safety.
 
 ## M2 - Propagate nested SNEX failures and prevent processing
 
+### Implementation reflection
+
+#### Discoveries
+
+- OpaqueNode::prepare also reset unconditionally after child preparation. Guarded it alongside duplicate.h. The CLI already returns on the outer host error before processing.
+
+#### Deviations
+
+- Used two missing mandatory cables for cross-backend nested failure coverage. Extracted shared cable validation early to remove the SNEX cable catch path without changing native host throws. Callback-specific validation remains with snex-compiler-usability#M2.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off shared collection, dependent work checks and SNEX host failure handling.
+
+- Establish destination ownership for standalone SNEX, `snex_compiler` and `AudioCallbackSimulator`. Collect failures from independent siblings, skip dependent work on failed children and keep the failed instance out of processing.
+- Exercise the contract needed by `snex-compiler-usability#M2` with a nested mismatch fixture. Callback discovery, signature validation and diagnostic wording belong to that consumer.
+
+### Acceptance
+
+- Across Interpreter, MIR and reloaded SNOB, the fixture reports through `PrepareSpecs` without a catch wrapper. The host receives the original type, expected and actual values.
+- A later independent sibling can also report a failure. Processing does not run after failure, and a valid retry succeeds.
+- Store the first 16 diagnostics in order. Verify that the total count and child-local detection continue beyond capacity.
+
 ## M3 - Preserve native host diagnostics and recovery
 
 ## M4 - Migrate native validation and remove SNEX catch wrappers

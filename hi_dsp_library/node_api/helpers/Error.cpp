@@ -31,8 +31,7 @@
  */
 
 
-snex::Types::PolyHandler::ScopedPrepareError::ScopedPrepareError(PolyHandler* handler,
-	scriptnode::Error& destination) noexcept : owner(handler)
+snex::Types::PolyHandler::ScopedPrepareError::ScopedPrepareError(PolyHandler* handler) noexcept : owner(handler)
 {
 	if (owner == nullptr)
 		return;
@@ -49,41 +48,36 @@ snex::Types::PolyHandler::ScopedPrepareError::ScopedPrepareError(PolyHandler* ha
 	}
 #endif
 
-	previous = owner->prepareError;
-	if (previous != &destination)
-		destination = {};
-	owner->prepareError = &destination;
+	if (owner->prepareErrors == nullptr)
+		owner->prepareErrors = &storage;
+	else
+		active = owner->prepareErrors;
 }
 
 snex::Types::PolyHandler::ScopedPrepareError::~ScopedPrepareError() noexcept
 {
-	if (owner == nullptr)
+	if (owner == nullptr || !isOutermost())
 		return;
 
 #if JUCE_DEBUG
 	jassert(owner->prepareThread.load() == juce::Thread::getCurrentThreadId());
 #endif
-	auto child = owner->prepareError;
-	owner->prepareError = previous;
-	if (previous != nullptr && !child->isOk())
-		owner->reportError(*child);
-
+	owner->prepareErrors = nullptr;
 #if JUCE_DEBUG
-	if (previous == nullptr)
-		owner->prepareThread = nullptr;
+	owner->prepareThread = nullptr;
 #endif
 }
 
-bool snex::Types::PolyHandler::hasPrepareError() const noexcept
+int snex::Types::PolyHandler::getNumPrepareErrors() const noexcept
 {
 #if JUCE_DEBUG
 	if (!canPrepareOnCurrentThread())
 	{
 		jassertfalse;
-		return false;
+		return 0;
 	}
 #endif
-	return prepareError != nullptr && !prepareError->isOk();
+	return prepareErrors != nullptr ? prepareErrors->getNumErrors() : 0;
 }
 
 void snex::Types::PolyHandler::reportError(const scriptnode::Error& error) noexcept
@@ -96,8 +90,8 @@ void snex::Types::PolyHandler::reportError(const scriptnode::Error& error) noexc
 		return;
 	}
 #endif
-	if (prepareError != nullptr && prepareError->isOk())
-		*prepareError = error;
+	if (prepareErrors != nullptr && !error.isOk())
+		prepareErrors->add(error);
 }
 
 void snex::Types::PrepareSpecs::reportError(int type, int expected, int actual) const noexcept

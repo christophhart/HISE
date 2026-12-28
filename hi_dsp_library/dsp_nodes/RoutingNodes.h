@@ -1177,18 +1177,23 @@ public runtime_target::indexable_target<IndexType, runtime_target::RuntimeTarget
     
     static constexpr bool isPolyphonic() { return false; }
     
+	/** Share validation with SNEX while native hosts still expect a thrown error. */
+	scriptnode::Error getPrepareError(PrepareSpecs ps)
+	{
+		scriptnode::Error e;
+		if (ps && IndexType::mustBeConnected() && !this->isConnected())
+		{
+			e.error = scriptnode::Error::NoGlobalCable;
+			e.expected = this->index.getIndex();
+		}
+		return e;
+	}
+
 	void prepare(PrepareSpecs ps)
 	{
-		if(ps)
-		{
-			if(IndexType::mustBeConnected() && !this->isConnected())
-			{
-				scriptnode::Error e;
-				e.error = scriptnode::Error::NoGlobalCable;
-				e.expected = this->index.getIndex();
-				throw e;
-			}
-		}
+		auto e = getPrepareError(ps);
+		if (!e.isOk())
+			throw e;
 	}
 
     void onValue(double c) override

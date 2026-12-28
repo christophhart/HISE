@@ -1036,20 +1036,19 @@ void SnexComplexTests::testReferenceOnlyConnection()
  */
 void SnexComplexTests::testRuntimeTargetDispatch()
 {
-	/** Setup: Independent mono and poly handlers with nested preparation destinations.
-	 *  Scenario: Fail a child twice, fail another child, then retry with the same storage.
-	 *  Expected: First failures survive scope exit, independent handlers and retries stay clean.
+	/** Setup: Mono and poly handlers with nested preparation scopes.
+	 *  Scenario: Report nested failures, overflow the collector and retry.
+	 *  Expected: Ordered diagnostics, uncapped detection and clean retries.
 	 */
 	if (shouldRunTest("scoped-prepare-errors"))
 	{
 		using Error = scriptnode::Error;
 		using Scope = PolyHandler::ScopedPrepareError;
 		PrepareSpecs ps { 48000.0, 64, 2 };
-		Error outer, inner;
 		{
-			Scope empty(nullptr, outer);
+			Scope empty(nullptr);
 			ps.reportError(Error::ChannelMismatch, 2, 1);
-			expect(!ps.hasError() && outer.isOk());
+			expect(!ps.hasError() && empty.getErrors().getNumErrors() == 0);
 		}
 
 		for (bool enabled : { false, true })
@@ -1062,7 +1061,9 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 			expect(!ps.hasError());
 #endif
 			{
-				Scope parent(&handler, outer);
+				Scope parent(&handler);
+				const auto& errors = parent.getErrors();
+				expect(parent.isOutermost() && !ps.hasError());
 #if JUCE_DEBUG
 				bool sameAllowed = true, independentAllowed = false;
 				std::thread other([&]()
@@ -1075,23 +1076,28 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 				expect(!sameAllowed && independentAllowed && handler.canPrepareOnCurrentThread());
 #endif
 				{
-					Scope child(&handler, inner);
+					Scope child(&handler);
+					expect(!child.isOutermost() && &child.getErrors() == &errors);
 					ps.reportError(Error::ChannelMismatch, 2, 1);
 					ps.reportError(Error::IllegalBlockSize, 64, 0);
-					expect(ps.hasError() && outer.isOk() && inner.error == Error::ChannelMismatch);
 				}
-				expect(ps.hasError() && outer.error == Error::ChannelMismatch);
+				expectEquals(errors.getNumErrors(), 2);
+				expect(errors[0].error == Error::ChannelMismatch && errors[0].expected == 2 && errors[0].actual == 1);
+				expect(errors[1].error == Error::IllegalBlockSize);
+				for (int i = 2; i < 20; ++i)
 				{
-					Scope child(&handler, inner);
-					expect(!ps.hasError());
-					ps.reportError(Error::IllegalBlockSize, 64, 0);
+					scriptnode::ScopedErrorDetector detector(ps);
+					expect(detector.isOk() && ps.hasError());
+					ps.reportError(Error::ChannelMismatch, i, 1);
+					expect(!detector.isOk());
 				}
-				expect(inner.error == Error::IllegalBlockSize && outer.error == Error::ChannelMismatch);
-				expect(outer.expected == 2 && outer.actual == 1);
+				expectEquals(errors.getNumErrors(), 20);
+				expectEquals(errors.getNumStored(), 16);
+				expectEquals(errors[15].expected, 15);
 			}
 			expect(!ps.hasError());
-			Scope retry(&handler, outer);
-			expect(!ps.hasError() && outer.isOk());
+			Scope retry(&handler);
+			expect(!ps.hasError() && retry.getErrors().getNumStored() == 0);
 		}
 	}
 
@@ -1160,7 +1166,7 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 				core::pitch_mod<NV> pitchMod;
 				wrap::node<routing::global_cable<SN_RUNTIME_TARGET(789), parameter::empty>> child;
 				void reset() {}
-				void prepare(PrepareSpecs ps) { left.get<1>().prepare(ps); }
+				void prepare(PrepareSpecs ps) { left.get<1>().prepare(ps); right.get<1>().prepare(ps); }
 				void handleHiseEvent(HiseEvent& e) {}
 				template <int C> void process(ProcessData<C>& d) {}
 				void processFrame(span<float, 2>& d)
@@ -1316,8 +1322,22 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 				node.prepare({ 48000.0, 64, 2 });
 				PolyHandler mono(false);
 				PrepareSpecs monoSpecs { 48000.0, 64, 2, &mono };
-				scriptnode::Error outer;
-				PolyHandler::ScopedPrepareError outerScope(&mono, outer);
+				/** Setup: Two missing mandatory siblings inside one generated callback.
+				 *  Scenario: Prepare nested, retry at the host, then reconnect and prepare successfully.
+				 *  Expected: Both failures reach the collector, only the host throws, and processing recovers.
+				 */
+				{
+					PolyHandler::ScopedPrepareError outerScope(&mono);
+					node.prepare(monoSpecs);
+					const auto& errors = outerScope.getErrors();
+					expectEquals(errors.getNumErrors(), 2, backend + " independent siblings");
+					for (int i = 0; i < errors.getNumStored(); ++i)
+						expect(errors[i].error == scriptnode::Error::NoGlobalCable && errors[i].expected == 123456
+						       && errors[i].actual == 0, backend + " nested cable diagnostic");
+				}
+				span<float, 2> blocked = { 7.0f, 9.0f };
+				node.processFrame(blocked);
+				expect(blocked[0] == 7.0f && blocked[1] == 9.0f, backend + " nested failure blocks processing");
 				bool mandatory = false;
 				try
 				{
@@ -1328,12 +1348,18 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 					mandatory = e.error == scriptnode::Error::NoGlobalCable && e.expected == 123456;
 				}
 				expect(mandatory, backend + " mandatory fixed connection");
-				expect(monoSpecs.hasError() && outer.error == scriptnode::Error::NoGlobalCable
-				       && outer.expected == 123456, backend + " nested prepare forwarding");
-				monoSpecs.reportError(scriptnode::Error::ChannelMismatch, 2, 1);
-				monoSpecs.reportError(scriptnode::Error::IllegalBlockSize, 64, 0);
-				expect(outer.error == scriptnode::Error::NoGlobalCable && outer.expected == 123456,
-				       backend + " restored outer destination retains first error");
+				node.processFrame(blocked);
+				expect(blocked[0] == 7.0f && blocked[1] == 9.0f, backend + " host failure blocks processing");
+				source.hash = 123456;
+				node.connectToRuntimeTarget(true, c);
+				{
+					PolyHandler::ScopedPrepareError retry(&mono);
+					node.prepare(monoSpecs);
+					expect(!monoSpecs.hasError(), backend + " clean retry");
+				}
+				node.processFrame(blocked);
+				expect(blocked[0] != 7.0f && blocked[1] != 9.0f, backend + " successful retry");
+				node.connectToRuntimeTarget(false, c);
 			}
 
 			struct ModSource : source_base

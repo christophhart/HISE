@@ -12,16 +12,6 @@
 - This project is independent of `snex-runtime-targets` M3, whose runtime target consumers are already protected by the wrapper-based workaround. There is no immediate technical dependency.
 - Resolution before `snex#R`, particularly before retiring experimental guards, is recommended sequencing rather than an established dependency.
 
-## M2 - Propagate nested SNEX failures and prevent processing
-
-- Establish destination ownership for standalone SNEX, `snex_compiler` and `AudioCallbackSimulator`. Stop enclosing preparation after a child fails and keep the failed instance out of processing.
-- Exercise the contract needed by `snex-compiler-usability#M2` with a nested mismatch fixture. Callback discovery, signature validation and diagnostic wording belong to that consumer.
-
-### Acceptance
-
-- Across Interpreter, MIR and reloaded SNOB, the fixture reports through `PrepareSpecs` without a catch wrapper. The host receives the original type, expected and actual values.
-- A later sibling is not prepared, processing does not run after failure, and a valid retry succeeds.
-
 ## M3 - Preserve native host diagnostics and recovery
 
 - Establish ownership and propagation boundaries for interpreted DspNetworks, compiled C++ networks, project DLLs and direct native callers. Decide how to support callers that currently catch errors without unwinding through generated code.
@@ -29,7 +19,7 @@
 
 ### Acceptance
 
-- Trace a nested failure through each host path with a destination. Verify that preparation stops, processing stays disabled and a corrected preparation restores operation.
+- Trace a nested failure through each host path with a destination. Verify that dependent work stops, processing stays disabled and a corrected preparation restores operation.
 - HISE attributes the original diagnostic to the responsible node in both polyphonic and monophonic networks, including ScriptFX. Direct callers without a handler retain the documented silent behavior.
 
 ## M4 - Migrate native validation and remove SNEX catch wrappers
@@ -40,5 +30,5 @@
 ### Acceptance
 
 - Exercise each migrated error category and a valid configuration. Compare native and SNEX diagnostics where both paths exist.
-- Reproduce missing mandatory cable `NoGlobalCable` without wrapper catches across Interpreter, MIR and reloaded SNOB. Recheck nested abort and recovery with migrated nodes.
+- Reproduce missing mandatory cable `NoGlobalCable` without wrapper catches across Interpreter, MIR and reloaded SNOB. Recheck sibling collection, dependent work and recovery with migrated nodes.
 - Account for remaining throw sites and verify no preparation validation exception can cross a generated frame.

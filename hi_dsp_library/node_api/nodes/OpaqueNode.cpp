@@ -147,8 +147,10 @@ void OpaqueNode::prepare(PrepareSpecs ps)
 {
 	if (prepareFunc)
 	{
+		ScopedErrorDetector detector(ps);
 		prepareFunc(getObjectPtr(), &ps);
-		resetFunc(getObjectPtr());
+		if (detector.isOk())
+			resetFunc(getObjectPtr());
 	}
 }
 

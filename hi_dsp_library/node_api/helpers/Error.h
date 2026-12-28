@@ -104,6 +104,45 @@ struct Error: public ErrorC
     static void throwError(ErrorCode code, int expected_ = 0, int actual_ = 0);
 };
 
+/** Ordered diagnostics for one preparation. Count every failure even after storage fills. */
+struct PrepareErrors
+{
+	static constexpr int kCapacity = 16;
+
+	void add(const Error& error) noexcept
+	{
+		if (total < kCapacity)
+			diagnostics[total] = error;
+		++total;
+	}
+
+	int getNumErrors() const noexcept { return total; }
+	int getNumStored() const noexcept { return jmin(total, kCapacity); }
+	const Error& operator[](int index) const noexcept
+	{
+		jassert(isPositiveAndBelow(index, getNumStored()));
+		return diagnostics[index];
+	}
+
+private:
+	Error diagnostics[kCapacity];
+	int total = 0;
+};
+
+/** Check only the work since construction, within the same active preparation scope. */
+struct ScopedErrorDetector
+{
+	explicit ScopedErrorDetector(const snex::Types::PrepareSpecs& ps) noexcept :
+		handler(ps.voiceIndex), initialCount(getCount()) {}
+
+	bool isOk() const noexcept { return initialCount == getCount(); }
+
+private:
+	int getCount() const noexcept { return handler != nullptr ? handler->getNumPrepareErrors() : 0; }
+	const snex::Types::PolyHandler* handler;
+	const int initialCount;
+};
+
 #if !THROW_SCRIPTNODE_ERRORS
 struct DynamicLibraryErrorStorage
 {
@@ -112,3 +151,18 @@ struct DynamicLibraryErrorStorage
 #endif
 
 }
+
+struct snex::Types::PolyHandler::ScopedPrepareError
+{
+	explicit ScopedPrepareError(PolyHandler* handler) noexcept;
+	~ScopedPrepareError() noexcept;
+
+	bool isOutermost() const noexcept { return active == &storage; }
+	const scriptnode::PrepareErrors& getErrors() const noexcept { return *active; }
+
+private:
+	PolyHandler* owner;
+	scriptnode::PrepareErrors storage;
+	scriptnode::PrepareErrors* active = &storage;
+	JUCE_DECLARE_NON_COPYABLE(ScopedPrepareError)
+};
