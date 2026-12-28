@@ -7,23 +7,6 @@
 - The original interactive handoff is missing. Reconcile H5 directly with the `snex-interactive-graph` editor owner; embedded editor behavior stays with H5. See [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
 - Coordinate future maintenance of [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) with `snex-api-catalogue` for authoring changes after migration.
 
-## J-A.1 - Generic ValidatedJSON projection
-
-Implement decision 9 in `hi_tools/hi_tools/ValidatedJSON.{h,cpp}`. Add schema-checked conversions in both directions:
-
-```cpp
-Result writeValueTree(ValueTree& target, const var& inputData);
-Result readValueTree(var& target, const ValueTree& inputData);
-```
-
-Implement transactional projection using actual input presence and actual array items alongside reused metadata. Respect `ScopedEvaluator` lifetimes and reentry. Include implementations through module unity sources.
-
-### Acceptance
-
-- Publish targets only after successful validation; unsupported values must fail explicitly without changing targets.
-- Preserve explicit defaults, primitive types, enum spellings, hierarchy and array ordering through binary ValueTree round trips.
-- Exercise the projection fixtures in J-A.3.
-
 ## J-A.2 - Shared Javadoc language and diagnostics
 
 Implement decisions 1-4 and 8 in `hi_tools`: `JavadocParser`, shared keys and source spans, a separate shape schema and the typed `Documentation` view over projected trees.
@@ -204,3 +187,8 @@ Publish precise warnings through debounced diagnostics. Compare embedded and LSP
 - Compare nested and multiple matches, transformations, unresolved symbols, overloads, malformed comments and documented versus undocumented declarations.
 - Edits refresh without stale help, unrelated candidates, compilation failures or F5. F5 remains explicit DSP compilation.
 - Require live UI review.
+
+
+## Follow-ups - Unapproved
+
+- J-A.2: SNEX prototype review R is reported complete. Rechecking editor assumptions remains outstanding before parser implementation.

@@ -59,3 +59,8 @@ PATH="$PWD/Builds/MacOSX/build/Debug:$PATH" python3 -B test_lsp.py
 ```
 
 - Record results, deliberate differences, gaps and outstanding maintainer checks at each handover. Documentation alone does not close implementation.
+
+
+## Refinements - Contract updates
+
+- J-A.1: Refine decision 9: support only named object and record-array roots, using the root schema ID as the tree type and the element schema ID as each record's required child type. Reject mixed storage shapes before evaluation while allowing primitive alternatives. Leave shared validation unchanged. These rules settle previously unspecified projection choices.

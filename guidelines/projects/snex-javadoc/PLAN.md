@@ -6,8 +6,9 @@ Turn Javadoc-style comments into shared inline help for user code and built-in S
 
 ## Milestones
 
-- [ ] J-A.1 - Generic ValidatedJSON projection
-  Interview: pending
+- [x] J-A.1 - Generic ValidatedJSON projection
+  Status: accepted
+  Interview: review
 - [ ] J-A.2 - Shared Javadoc language and diagnostics
   Interview: pending
 - [ ] J-A.3 - Foundation exit fixtures

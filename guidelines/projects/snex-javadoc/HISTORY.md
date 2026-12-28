@@ -19,3 +19,41 @@ Under `tools/snex_compiler/`, `Source/Main.cpp:86-89` guards dispatch; `Source/s
 ## J-C.5 - Reviewed SNEX prose rollout and compatibility gate
 
 `tools/snex_compiler/test_stripped.py:31-68` checks command rejection and selected strings, not full stripping.
+
+
+## J-A.1 - Generic ValidatedJSON projection
+
+### Implementation reflection
+
+#### Discoveries
+
+- Array evaluation reuses one element schema. Projection walks actual rows instead of evaluatedValue and clones primitive arrays to avoid sharing mutable storage.
+
+#### Dogfooding friction
+
+- The initial interview batch returned No writable interview step. Asked in chat instead and saved the confirmed decisions via milestone review, losing structured question entry.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off on the generic projection. Binary round-trip fixtures remain scheduled for J-A.3.
+
+### Interview progress
+- Decision: Confirmed 1B, 2A, 3A. Named object and record-array roots map directly to trees without synthetic wrapper properties. Element schema IDs provide readable, verifiable record types. Reject mixed storage shapes in projection before evaluation to avoid unsafe dispatch without changing shared validation.
+- Review: Support named object and record-array roots only. Use the root schema ID as the tree type and each record's element schema ID as its required child type. Reject mixed storage shapes before evaluation, retaining primitive alternatives and leaving existing validator behavior unchanged. Preserve decision 9 transactional and binary round-trip requirements; exercise fixtures in J-A.3.
+<!-- end interview progress -->
+
+
+Implement decision 9 in `hi_tools/hi_tools/ValidatedJSON.{h,cpp}`. Add schema-checked conversions in both directions:
+
+```cpp
+Result writeValueTree(ValueTree& target, const var& inputData);
+Result readValueTree(var& target, const ValueTree& inputData);
+```
+
+Implement transactional projection using actual input presence and actual array items alongside reused metadata. Respect `ScopedEvaluator` lifetimes and reentry. Include implementations through module unity sources.
+
+### Acceptance
+
+- Publish targets only after successful validation; unsupported values must fail explicitly without changing targets.
+- Preserve explicit defaults, primitive types, enum spellings, hierarchy and array ordering through binary ValueTree round trips.
+- Exercise the projection fixtures in J-A.3.

@@ -4,6 +4,27 @@ North Star: Enable HISE developers to build, debug and deploy high-performance D
 
 Make visual scriptnode and handwritten SNEX equally reliable ways to build, debug and deploy high-performance DSP processors in HISE, with equivalent public interfaces and DSP behavior in a standalone SNOB.
 
+## Post-R priority: documented native node coverage
+
+This is the preferred work order across projects, not a new dependency chain. Implementation and acceptance
+stay with the owning projects. The goal is to test real networks in HISE without stopping for missing metadata.
+
+1. Start with `snex-javadoc`: establish the shared language and extraction (J-A), then verify builtin SNEX and
+   scriptnode documentation attachment (J-C). Keep structural facts usable without documentation.
+2. Settle the authoring scheme against the existing `snex-scriptnode-metadata` pilots. Use
+   `snex-api-catalogue#3.8` to check that the same native records can supply API documentation before bulk work.
+3. Inventory the native library, register and document nodes in batches, and adapt the scheme for real exceptions.
+   Account for C5's existing prerequisites: C1 acceptance, live documentation (J-B.4) and clone authoring (C4.5).
+4. Check coverage against the inventory, not just registered entries. For each applicable node verify DSL use
+   and handwritten SNEX compilation and execution, plus help in HISE, LSP and the exported API. Automate missing
+   registration and documentation checks. Record exclusions by context and reason. API presence alone is not proof.
+5. With coverage established, migrate remaining `ValueTreeBuilder` property lookups to the qualified catalogue
+   without requiring live graph construction. Preserve native DLL output and verify SNEX generation. The smaller
+   C4.1 integration can still proceed independently of C5 to unblock `snex-network-to-snob#M4.1`.
+6. Audit remaining consumers of `cppgen::CustomNodeProperties` and `ScriptnodeDataBase.cpp`. Retire each only
+   when its consumers have migrated and equivalent behavior is verified.
+7. Return to intensive language testing and refinement in HISE using real visual and handwritten processors.
+
 ## Milestones
 
 - [ ] D0 - Prove handwritten standalone network execution

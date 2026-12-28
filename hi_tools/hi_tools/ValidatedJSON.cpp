@@ -744,6 +744,242 @@ Result ValidatedJSON::evaluate(const NamedValueSet& rootObject)
 	return getResult();
 }
 
+struct ValidatedJSON::TreeProjection
+{
+	using Type = MetadataItem::DataType;
+
+	static bool isTree(const MetadataItem& item)
+	{
+		return item.matchesType(Type::Nested)
+		    || (item.matchesType(Type::Array) && item.matchesElementType(Type::Nested));
+	}
+
+	static bool isPrimitiveList(const std::vector<Type>& types)
+	{
+		for (auto t : types)
+			if (t != Type::Integer && t != Type::Double && t != Type::String && t != Type::Enum)
+				return false;
+
+		return !types.empty();
+	}
+
+	// Check the entire schema before evaluation, including branches absent from this input.
+	static Result checkSchema(const MetadataItem& item)
+	{
+		const auto name = item.id.toString();
+		if (item.id.isNull())
+			return Result::fail("Missing ValueTree schema ID");
+
+		if (item.matchesType(Type::Array))
+		{
+			if (item.allowedTypes.size() != 1)
+				return Result::fail(name + ": mixed array and non-array types");
+
+			if (item.matchesElementType(Type::Nested))
+			{
+				if (item.allowedElementTypes.size() != 1 || item.children.size() != 1
+				    || !item.children[0]->matchesType(Type::Nested))
+					return Result::fail(name + ": expected one JSON element schema");
+
+				return checkSchema(*item.children[0]);
+			}
+
+			if (!isPrimitiveList(item.allowedElementTypes) || !item.children.isEmpty())
+				return Result::fail(name + ": unsupported array element schema");
+		}
+		else if (item.allowedTypes.size() == 1 && item.matchesType(Type::Nested))
+		{
+			Array<Identifier> ids;
+			for (auto* field : item.children)
+			{
+				if (ids.contains(field->id))
+					return Result::fail(name + ": duplicate field " + field->id.toString());
+
+				ids.add(field->id);
+				if (auto r = checkSchema(*field); r.failed())
+					return r;
+			}
+		}
+		else if (!isPrimitiveList(item.allowedTypes) || !item.children.isEmpty())
+			return Result::fail(name + ": unsupported or mixed ValueTree types");
+
+		return Result::ok();
+	}
+
+	static bool isPrimitive(const var& v)
+	{
+		return v.isBool() || v.isInt() || v.isInt64() || v.isDouble() || v.isString();
+	}
+
+	static bool canCopyProperty(const MetadataItem& field, const var& value)
+	{
+		if (!field.matchesType(Type::Array))
+			return isPrimitive(value);
+
+		if (auto* values = value.getArray())
+		{
+			for (const auto& v : *values)
+				if (!isPrimitive(v))
+					return false;
+
+			return true;
+		}
+
+		return false;
+	}
+
+	// The element schema is reused. Its evaluatedValue cannot represent every row.
+	static Result write(const MetadataItem& item, const var& value, ValueTree& tree)
+	{
+		if (item.matchesType(Type::Array))
+		{
+			auto* rows = value.getArray();
+			if (rows == nullptr)
+				return Result::fail(item.id.toString() + ": expected record array");
+
+			for (const auto& row : *rows)
+			{
+				ValueTree child(item.children[0]->id);
+				if (auto r = write(*item.children[0], row, child); r.failed())
+					return r;
+				tree.appendChild(child, nullptr);
+			}
+			return Result::ok();
+		}
+
+		auto* object = value.getDynamicObject();
+		if (object == nullptr)
+			return Result::fail(item.id.toString() + ": expected object");
+
+		for (auto* field : item.children)
+		{
+			auto* v = object->getProperties().getVarPointer(field->id);
+			if (v == nullptr)
+				continue;
+
+			if (isTree(*field))
+			{
+				ValueTree child(field->id);
+				if (auto r = write(*field, *v, child); r.failed())
+					return r;
+				tree.appendChild(child, nullptr);
+			}
+			else if (canCopyProperty(*field, *v))
+				tree.setProperty(field->id, v->clone(), nullptr);
+			else
+				return Result::fail(field->id.toString() + ": unsupported property value");
+		}
+
+		return Result::ok();
+	}
+
+	static Result read(const MetadataItem& item, const ValueTree& tree, var& value)
+	{
+		if (!tree.hasType(item.id))
+			return Result::fail("Expected tree type " + item.id.toString());
+
+		if (item.matchesType(Type::Array))
+		{
+			if (tree.getNumProperties() != 0)
+				return Result::fail(item.id.toString() + ": unexpected properties on record array");
+
+			Array<var> rows;
+			for (const auto child : tree)
+			{
+				var row;
+				if (auto r = read(*item.children[0], child, row); r.failed())
+					return r;
+				rows.add(row);
+			}
+			value = var(rows);
+			return Result::ok();
+		}
+
+		DynamicObject::Ptr object = new DynamicObject();
+		for (auto* field : item.children)
+		{
+			if (isTree(*field))
+			{
+				auto child = tree.getChildWithName(field->id);
+				if (!child.isValid())
+					continue;
+
+				var nested;
+				if (auto r = read(*field, child, nested); r.failed())
+					return r;
+				object->setProperty(field->id, nested);
+			}
+			else if (auto* v = tree.getPropertyPointer(field->id))
+			{
+				if (!canCopyProperty(*field, *v))
+					return Result::fail(field->id.toString() + ": unsupported property value");
+
+				object->setProperty(field->id, v->clone());
+			}
+		}
+
+		// Each unique field consumes exactly one property or child, never both.
+		if (object->getProperties().size() != tree.getNumProperties() + tree.getNumChildren())
+			return Result::fail(item.id.toString() + ": unknown, misplaced or duplicate field");
+
+		value = var(object.get());
+		return Result::ok();
+	}
+
+	template <typename Callback> static Result run(ValidatedJSON& schema, Callback project)
+	{
+		try
+		{
+			ScopedEvaluator cleanup(schema);
+			if (schema.data == nullptr || !isTree(*schema.data))
+				return Result::fail("Expected a JSON or Array[JSON] root");
+
+			if (auto r = checkSchema(*schema.data); r.failed())
+				return r;
+
+			return project(*schema.data);
+		}
+		catch (const Error& e)
+		{
+			return Result::fail(e.getErrorMessage());
+		}
+	}
+};
+
+Result ValidatedJSON::writeValueTree(ValueTree& target, const var& inputData)
+{
+	return TreeProjection::run(*this, [&](const MetadataItem& root)
+	{
+		*this = inputData;
+		if (auto r = getResult(); r.failed())
+			return r;
+
+		ValueTree tree(root.id);
+		if (auto r = TreeProjection::write(root, inputData, tree); r.failed())
+			return r;
+
+		target = tree;
+		return Result::ok();
+	});
+}
+
+Result ValidatedJSON::readValueTree(var& target, const ValueTree& inputData)
+{
+	return TreeProjection::run(*this, [&](const MetadataItem& root)
+	{
+		var value;
+		if (auto r = TreeProjection::read(root, inputData, value); r.failed())
+			return r;
+
+		*this = value;
+		if (auto r = getResult(); r.failed())
+			return r;
+
+		target = value;
+		return Result::ok();
+	});
+}
+
 ValidatedJSON::ScopedEvaluator::ScopedEvaluator(ValidatedJSON& schema_) :
 	schema(schema_)
 {

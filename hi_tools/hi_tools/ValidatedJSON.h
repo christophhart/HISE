@@ -230,6 +230,18 @@ struct ValidatedJSON
 
 	Result evaluate(const NamedValueSet& rootObject);
 
+	/** Projects a named JSON object or Array[JSON] into a new tree, replacing target only on success.
+	    Scalars and primitive arrays are properties. Objects and record arrays are named children;
+	    each record uses its element schema ID. Mixed storage shapes are unsupported.
+	    Both conversions use ScopedEvaluator and require exclusive use of the schema during the call.
+	*/
+	Result writeValueTree(ValueTree& target, const var& inputData);
+
+	/** Reconstructs and validates the actual fields, without filling absent defaults. Use binary
+	    ValueTree serialization to preserve property types. On failure target remains unchanged.
+	*/
+	Result readValueTree(var& target, const ValueTree& inputData);
+
 	/** Clears evaluated values on scope exit. Throws Error on same-thread reentry through
 	    the same metadata root, including aliases. Does not provide thread synchronisation.
 	    The referenced wrapper must stay alive and bound to that root for the entire scope.
@@ -366,6 +378,7 @@ struct ValidatedJSON
 	}
 
 private:
+	struct TreeProjection;
 	String getSignature() const;
 	bool isValidFunction() const;
 
