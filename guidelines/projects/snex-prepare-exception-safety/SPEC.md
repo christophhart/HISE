@@ -23,3 +23,10 @@ return;
 ```
 
 Possible control-flow and compatibility mechanisms include exposing pending error state through the preparation context so enclosing operations can stop explicitly, and rethrowing a captured error at a safe native C++ boundary. Neither mechanism is established.
+
+
+## Refinements - Contract updates
+
+- M1: Each PolyHandler permits one preparing thread at a time, with synchronous nesting and parallel preparation on independent handlers allowed. Callers must enforce this invariant; concurrent-writer detection is Debug-only, with no release-time synchronization.
+
+- M1: Keep the first failure per destination and expose it through read-only PrepareSpecs::hasError(). Nested scope exit forwards the child failure without overwriting an earlier parent failure, superseding nested error isolation. Reporting through a valid handler without a destination asserts in Debug and otherwise does nothing.

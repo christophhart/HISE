@@ -31,8 +31,71 @@
  */
 
 
+snex::Types::PolyHandler::ScopedPrepareError::ScopedPrepareError(PolyHandler* handler,
+	scriptnode::Error& destination) noexcept : owner(handler)
+{
+	if (owner == nullptr)
+		return;
+
+#if JUCE_DEBUG
+	// Claim before reading the non-atomic destination. Only the outermost scope releases it.
+	void* expected = nullptr;
+	auto current = juce::Thread::getCurrentThreadId();
+	if (!owner->prepareThread.compare_exchange_strong(expected, current) && expected != current)
+	{
+		jassertfalse;
+		owner = nullptr;
+		return;
+	}
+#endif
+
+	previous = owner->prepareError;
+	if (previous != &destination)
+		destination = {};
+	owner->prepareError = &destination;
+}
+
+snex::Types::PolyHandler::ScopedPrepareError::~ScopedPrepareError() noexcept
+{
+	if (owner == nullptr)
+		return;
+
+#if JUCE_DEBUG
+	jassert(owner->prepareThread.load() == juce::Thread::getCurrentThreadId());
+#endif
+	auto child = owner->prepareError;
+	owner->prepareError = previous;
+	if (previous != nullptr && !child->isOk())
+		owner->reportError(*child);
+
+#if JUCE_DEBUG
+	if (previous == nullptr)
+		owner->prepareThread = nullptr;
+#endif
+}
+
+bool snex::Types::PolyHandler::hasPrepareError() const noexcept
+{
+#if JUCE_DEBUG
+	if (!canPrepareOnCurrentThread())
+	{
+		jassertfalse;
+		return false;
+	}
+#endif
+	return prepareError != nullptr && !prepareError->isOk();
+}
+
 void snex::Types::PolyHandler::reportError(const scriptnode::Error& error) noexcept
 {
+#if JUCE_DEBUG
+	if (prepareThread.load() != juce::Thread::getCurrentThreadId())
+	{
+		// A valid handler requires an active destination on this thread.
+		jassertfalse;
+		return;
+	}
+#endif
 	if (prepareError != nullptr && prepareError->isOk())
 		*prepareError = error;
 }

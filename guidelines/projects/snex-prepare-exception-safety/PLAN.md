@@ -6,8 +6,9 @@ Replace exception-based error propagation during scriptnode prepare() with expli
 
 ## Milestones
 
-- [ ] M1 - Define and test scoped PrepareSpecs error reporting
-  Interview: pending
+- [x] M1 - Define and test scoped PrepareSpecs error reporting
+  Status: accepted
+  Interview: review
 - [ ] M2 - Propagate nested SNEX failures and prevent processing
   Interview: pending
 - [ ] M3 - Preserve native host diagnostics and recovery

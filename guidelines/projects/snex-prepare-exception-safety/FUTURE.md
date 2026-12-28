@@ -12,16 +12,6 @@
 - This project is independent of `snex-runtime-targets` M3, whose runtime target consumers are already protected by the wrapper-based workaround. There is no immediate technical dependency.
 - Resolution before `snex#R`, particularly before retiring experimental guards, is recommended sequencing rather than an established dependency.
 
-## M1 - Define and test scoped PrepareSpecs error reporting
-
-- Build on the existing `PolyHandler` transport. Decide error precedence, behavior without an installed destination and whether concurrent preparations may share a handler.
-- Define how callers detect failure and how nested scopes pass failures to their owner while restoring the previous destination.
-
-### Acceptance
-
-- Focused tests cover multiple reports, nested scopes, missing destinations and enabled, disabled and null handlers. A fresh preparation starts clean.
-- Document and verify the chosen concurrency policy without static thread-local state or a `PrepareSpecs` ABI change.
-
 ## M2 - Propagate nested SNEX failures and prevent processing
 
 - Establish destination ownership for standalone SNEX, `snex_compiler` and `AudioCallbackSimulator`. Stop enclosing preparation after a child fails and keep the failed instance out of processing.

@@ -805,27 +805,30 @@ struct PolyHandler
 		return vr.get();
 	}
 
-	/** Collect the first native error during a synchronous prepare, including for mono networks. */
+	/** Collect the first error per synchronous prepare and forward it to the parent on exit.
+	 *  Callers must serialize preparation per handler. Same-thread nesting is supported.
+	 */
 	struct ScopedPrepareError
 	{
-		ScopedPrepareError(PolyHandler* handler, scriptnode::Error& destination) noexcept :
-			owner(handler), previous(handler != nullptr ? handler->prepareError : nullptr)
-		{
-			if (owner != nullptr) owner->prepareError = &destination;
-		}
-
-		~ScopedPrepareError()
-		{
-			if (owner != nullptr) owner->prepareError = previous;
-		}
+		ScopedPrepareError(PolyHandler* handler, scriptnode::Error& destination) noexcept;
+		~ScopedPrepareError() noexcept;
 
 	private:
 		PolyHandler* owner;
-		scriptnode::Error* previous;
+		scriptnode::Error* previous = nullptr;
 		JUCE_DECLARE_NON_COPYABLE(ScopedPrepareError)
 	};
 
 	void reportError(const scriptnode::Error& error) noexcept;
+	bool hasPrepareError() const noexcept;
+
+#if JUCE_DEBUG
+	bool canPrepareOnCurrentThread() const noexcept
+	{
+		auto writer = prepareThread.load();
+		return writer == nullptr || writer == Thread::getCurrentThreadId();
+	}
+#endif
 
 	void setTempoSyncer(DllBoundaryTempoSyncer* newTempoSyncer) { tempoSyncer = newTempoSyncer; }
 
@@ -839,6 +842,9 @@ private:
 	WeakReference<VoiceResetter> vr = nullptr;		   // 16 byte offset
 	DllBoundaryTempoSyncer* tempoSyncer = nullptr;
 	scriptnode::Error* prepareError = nullptr;
+#if JUCE_DEBUG
+	std::atomic<void*> prepareThread { nullptr };
+#endif
 };
 
 
@@ -1031,6 +1037,9 @@ struct PrepareSpecs
 
 	/** Report a native prepare failure if the caller supplied a voice context. */
 	void reportError(int type, int expected, int actual) const noexcept;
+
+	/** True if the active preparation scope has recorded a failure. */
+	bool hasError() const noexcept { return voiceIndex != nullptr && voiceIndex->hasPrepareError(); }
 };
 
 

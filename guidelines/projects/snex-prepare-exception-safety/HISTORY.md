@@ -18,6 +18,38 @@ The proposal is recorded in `guidelines/proposals/snex-prepare-exception-safety.
 
 ## M1 - Define and test scoped PrepareSpecs error reporting
 
+### Implementation reflection
+
+#### Discoveries
+
+- The runtime-target regression explicitly required nested isolation. It now verifies forwarding during host exception unwinding while retaining the original cable diagnostic across backends.
+- SimpleReadWriteLock assumes rather than enforces a single writer. HardcodedSwappableEffect prepares replacements before acquiring its module lock, and some graph edits bypass DspNetwork::prepareToPlay(). Existing locks therefore do not establish preparation serialization, although no concurrent preparation was demonstrated in a supported workflow.
+
+#### Dogfooding friction
+
+- After opening M1 scope, interview_step rejected the question batch as no writable step. Used a regular questionnaire and saved the review separately, so individual answers needed manual consolidation.
+
+#### Follow-ups
+
+- M2 should revisit first-error storage and sibling abort in favor of collecting independent failures. Dependent operations such as obj.reset() in duplicate.h need a child-specific success check under either policy.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off M1 as delivered, including Debug-only single-writer diagnostics. Multiple-error collection is a follow-up for M2, not part of this implementation.
+
+### Interview progress
+- Review: Keep the first failure per destination. Restore the parent destination on nested scope exit and automatically forward the child failure without overwriting an earlier parent error. Provide a read-only PrepareSpecs::hasError() query. A valid handler without a destination asserts on report in Debug and otherwise ignores it; a null handler remains a silent no-op. Require a single preparing thread per PolyHandler, allow synchronous nesting and parallel preparations on independent handlers, and detect violations in Debug only. This is a caller invariant, not a guarantee of existing module locks. No release-time synchronization, static thread-local state or PrepareSpecs ABI change. Test scoped reporting, nesting, fresh retries, handler availability and single-writer diagnostics.
+<!-- end interview progress -->
+
+
+- Build on the existing `PolyHandler` transport. Decide error precedence, behavior without an installed destination and whether concurrent preparations may share a handler.
+- Define how callers detect failure and how nested scopes pass failures to their owner while restoring the previous destination.
+
+### Acceptance
+
+- Focused tests cover multiple reports, nested scopes, missing destinations and enabled, disabled and null handlers. A fresh preparation starts clean.
+- Document and verify the chosen concurrency policy without static thread-local state or a `PrepareSpecs` ABI change.
+
 ## M2 - Propagate nested SNEX failures and prevent processing
 
 ## M3 - Preserve native host diagnostics and recovery

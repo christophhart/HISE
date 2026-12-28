@@ -1036,6 +1036,65 @@ void SnexComplexTests::testReferenceOnlyConnection()
  */
 void SnexComplexTests::testRuntimeTargetDispatch()
 {
+	/** Setup: Independent mono and poly handlers with nested preparation destinations.
+	 *  Scenario: Fail a child twice, fail another child, then retry with the same storage.
+	 *  Expected: First failures survive scope exit, independent handlers and retries stay clean.
+	 */
+	if (shouldRunTest("scoped-prepare-errors"))
+	{
+		using Error = scriptnode::Error;
+		using Scope = PolyHandler::ScopedPrepareError;
+		PrepareSpecs ps { 48000.0, 64, 2 };
+		Error outer, inner;
+		{
+			Scope empty(nullptr, outer);
+			ps.reportError(Error::ChannelMismatch, 2, 1);
+			expect(!ps.hasError() && outer.isOk());
+		}
+
+		for (bool enabled : { false, true })
+		{
+			PolyHandler handler(enabled);
+			ps.voiceIndex = &handler;
+			expect(!ps.hasError());
+#if !JUCE_DEBUG
+			ps.reportError(Error::IllegalBlockSize, 64, 0);
+			expect(!ps.hasError());
+#endif
+			{
+				Scope parent(&handler, outer);
+#if JUCE_DEBUG
+				bool sameAllowed = true, independentAllowed = false;
+				std::thread other([&]()
+				{
+					PolyHandler independent(enabled);
+					sameAllowed = handler.canPrepareOnCurrentThread();
+					independentAllowed = independent.canPrepareOnCurrentThread();
+				});
+				other.join();
+				expect(!sameAllowed && independentAllowed && handler.canPrepareOnCurrentThread());
+#endif
+				{
+					Scope child(&handler, inner);
+					ps.reportError(Error::ChannelMismatch, 2, 1);
+					ps.reportError(Error::IllegalBlockSize, 64, 0);
+					expect(ps.hasError() && outer.isOk() && inner.error == Error::ChannelMismatch);
+				}
+				expect(ps.hasError() && outer.error == Error::ChannelMismatch);
+				{
+					Scope child(&handler, inner);
+					expect(!ps.hasError());
+					ps.reportError(Error::IllegalBlockSize, 64, 0);
+				}
+				expect(inner.error == Error::IllegalBlockSize && outer.error == Error::ChannelMismatch);
+				expect(outer.expected == 2 && outer.actual == 1);
+			}
+			expect(!ps.hasError());
+			Scope retry(&handler, outer);
+			expect(!ps.hasError() && outer.isOk());
+		}
+	}
+
 	if (!shouldRunTest("runtime-target-dispatch"))
 		return;
 
@@ -1269,10 +1328,11 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 					mandatory = e.error == scriptnode::Error::NoGlobalCable && e.expected == 123456;
 				}
 				expect(mandatory, backend + " mandatory fixed connection");
-				expect(outer.isOk(), backend + " nested prepare isolation");
+				expect(monoSpecs.hasError() && outer.error == scriptnode::Error::NoGlobalCable
+				       && outer.expected == 123456, backend + " nested prepare forwarding");
 				monoSpecs.reportError(scriptnode::Error::ChannelMismatch, 2, 1);
 				monoSpecs.reportError(scriptnode::Error::IllegalBlockSize, 64, 0);
-				expect(outer.error == scriptnode::Error::ChannelMismatch && outer.expected == 2 && outer.actual == 1,
+				expect(outer.error == scriptnode::Error::NoGlobalCable && outer.expected == 123456,
 				       backend + " restored outer destination retains first error");
 			}
 
