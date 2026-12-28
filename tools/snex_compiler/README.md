@@ -140,9 +140,9 @@ DSL through `convert` again and compares parsed network trees, not source text o
 away before serialization. `Imports.snex` is checked only in the forward direction because XML does not
 carry embedded SNEX declarations. The clone draft is not yet a supported fixture.
 
-The prototype prints network XML and reconstructed structural DSL in the Debug output. Inspect `parser.ast`,
-`instance`, `network`, `reconstructed` and `code` in order. Both example branches intentionally stop at
-`sn_graph error: SNEX generation not implemented` without writing a file. For ordinary SNEX or inactive
+Use `convert` to inspect the network XML or explicitly convert XML back to structural DSL. Normal graph
+compilation returns a network tree and source mappings, not executable SNEX. For active graphs, `expand`
+reports `sn_graph error: SNEX generation not implemented` without writing a file. For ordinary SNEX or inactive
 blocks, expansion writes a sibling `.snexpanded` file
 (or `--output:path`) without compiling or wrapping. Keep the input stem when using `--wrap-node` later.
 The focused playground suite is `python tools/snex_playground/buildandtest.py --test:graph_foundation`.
@@ -272,6 +272,7 @@ It does not build or execute native C++. With `--agent`, read the `cpp` field. S
 ## Templates, definitions and named launches
 
 `create --js` writes compact SNEX and Javascript by default. Add `--verbose` for documented templates.
+Both start with `var RuntimeTargets = {};` so no modulation providers are required by the generated example.
 Parameter automation uses the exact runtime `ID` instead of `Index`; the listener receives the ID string too.
 The CLI writes declared defaults before prepare/reset. Only scheduled changes notify `onParameterChange`;
 a timestamp-zero event overrides the default before the first sample.

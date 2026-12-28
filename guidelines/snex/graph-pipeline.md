@@ -19,8 +19,9 @@ Neither the tree nor reconstructed graph text is executable SNEX. Keep authoring
   IDs before resolving scoped endpoints. Link source-owned cables and specialize logical factories per instance.
 - Resolve cable types after operator scaling. `Autofixer::report` reports findings before writing; it does not
   edit the graph or source. Retain expansion frames and diagnostics; deduplicate for presentation only.
-  `analyse()` recovers partial semantic facts and stops before serialization. `compile()` with `networkOnly`
-  stops after `NetworkWriter`. The longer prototype path round-trips the tree then reports missing SNEX generation.
+  `analyse()` recovers partial semantic facts and stops before serialization. `compile()` returns the network
+  tree and source mappings after `NetworkWriter`. Only `convert()` reads a tree back into DSL. Source analysis
+  rejects executable expansion of active graphs until SNEX generation is connected.
 
 ## Structural catalogue
 
@@ -76,10 +77,10 @@ Graph builds include source map data independently of the experimental live load
 `scriptnode::dsl::Compiler::convert` accepts a complete Network snapshot. The root-only backend action
 copies the live tree regardless of whether it came from XML or DSL; `snex_compiler convert` reads XML
 for this direction. With `.snex` input the CLI instead preprocesses and resolves exactly one active graph,
-then serializes the `networkOnly` result directly. This stops at NetworkWriter, before reverse conversion
+then serializes the compiled tree directly. This stops at NetworkWriter, before reverse conversion
 or deployment. The explicit graph name or anonymous input stem supplies the network ID.
 The reader checks snapshot structure, restores XML attribute types and omits editor bookmarks.
-After simplification and emission the converter compiles the body with `networkOnly` using the builtin
+After simplification and emission the converter recompiles the body using the builtin
 catalogue before returning a named `#graph` block. Embedded payloads and missing factory metadata
 are conversion errors. UI, clipboard, file replacement and reporting
 belong to callers. Neither XML compilation nor interactive editing requires reverse conversion support.

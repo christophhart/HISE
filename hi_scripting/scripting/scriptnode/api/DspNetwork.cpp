@@ -2254,7 +2254,6 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 					input.originalIndices = block.originalIndices;
 
 					input.available = &analysis->embeddedNodes;
-					input.networkOnly = true;
 
 					scriptnode::metadata::Catalogue cat;
 					if (auto r = scriptnode::metadata::Catalogue::createBuiltin(cat); r.failed())

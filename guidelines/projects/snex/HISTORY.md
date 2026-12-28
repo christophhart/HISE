@@ -14,3 +14,5 @@
 ## R - Prototype review and experimental guard retirement
 
 - archive: First cleanup batch removed 30 of 120 experimental conditional groups, promoted DSL source mapping and write-back support, and preserved GUI and headless guards. Static comparison against the enabled baseline passed; builds and runtime tests remain outstanding.
+
+- archive: Second cleanup batch removed networkOnly and the prototype reverse-compilation round trip. compile() now returns the network tree and source mappings directly, preserving explicit DSL conversion and executable-generation diagnostics. Fixed two CLI regressions. Debug CLI build, eight focused tests, structural round trips and graph diagnostics passed. Graph lifecycle and legacy Script FX recall checks remain outstanding.

@@ -174,36 +174,11 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	}
 
 	NetworkWriter writer(catalogue);
-	if (input.networkOnly)
-	{
-		writer.input = &input;
-		writer.sourceMap = &output.sourceMap;
-	}
+	writer.input = &input;
+	writer.sourceMap = &output.sourceMap;
 	auto network = writer.createDspNetwork(instance);
 	if (failed(writer)) return output;
 	output.network = network;
-	if (input.networkOnly) return output;
-	DBG(network.createXml()->createDocument(""));
-
-	// Prototype round trip. Reconstructed DSL is not executable SNEX.
-	NetworkReader reader(catalogue);
-	auto reconstructed = reader.read(network);
-	if (failed(reader)) return output;
-
-	Simplifier simplifier(catalogue);
-	simplifier.simplify(reconstructed);
-	if (failed(simplifier)) return output;
-
-	Emitter emitter;
-	for (const auto& name : output.model.instantiated)
-		emitter.imports[output.model.imports.at(name).factoryPath] = name;
-	auto code = emitter.emitCode(reconstructed);
-	if (failed(emitter)) return output;
-	DBG(code);
-
-	auto error = UriError::fail("sn_graph error: SNEX generation not implemented");
-	error.fillLocation(input.locationAt(instance.offset));
-	output.errors.add(error);
 	return output;
 }
 
@@ -231,7 +206,6 @@ Result Compiler::convert(const ValueTree& network, String& source)
 	Emitter emitter;
 	input.source = emitter.emitCode(ast);
 	if (!emitter.wasOk()) return failure(emitter);
-	input.networkOnly = true;
 	auto output = compile(input, catalogue);
 	if (!output.errors.isEmpty()) return Result::fail(output.errors.getFirst().errorMessage);
 	source = "#graph <" + input.graphId + ">\n" + input.source + "#endgraph\n";

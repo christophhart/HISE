@@ -552,7 +552,6 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			input.source = pp.blocksFound.front().source;
 			input.graphId = "LocalGraph";
 			input.available = &analysis->embeddedNodes;
-			input.networkOnly = true;
 			auto output = Graph::compile(input, catalogue);
 			for (const auto& issue : output.errors) expect(false, issue.errorMessage);
 			expectEquals(output.model.instantiated.joinIntoString(","), String("Trimmer"));
@@ -677,7 +676,6 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
 			Graph::Input input;
 			input.graphId = "Explicit";
-			input.networkOnly = true;
 			auto check = [&](String source, String error = {})
 			{
 				input.source = source;
@@ -705,8 +703,8 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 		if (shouldRunTest("Interpreted graph output"))
 		{
 			/** Setup: A builtin gain graph with a matched volume control.
-			 *  Scenario: Compile to an interpreted network, then compile an invalid graph.
-			 *  Expected: Only the valid graph returns a tree, without requesting SNEX generation.
+			 *  Scenario: Analyse and compile the same input, then compile an invalid graph.
+			 *  Expected: Only successful compilation returns a tree; analysis stops before serialization.
 			 */
 			using Graph = scriptnode::dsl::Compiler;
 			scriptnode::metadata::Catalogue catalogue;
@@ -714,7 +712,8 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			Graph::Input input;
 			input.graphId = "MyEffect";
 			input.source = "export { Graph:core.gain[@gain]; Parameters:{ Volume <=> @gain.Gain; }; };";
-			input.networkOnly = true;
+			auto analysis = Graph::analyse(input, catalogue);
+			expect(analysis.errors.isEmpty() && !analysis.network.isValid());
 			auto result = Graph::compile(input, catalogue);
 			expect(result.errors.isEmpty());
 			expect(result.network.hasType("Network") && result.network["ID"].toString() == input.graphId);
@@ -752,7 +751,6 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
 			Graph::Input input;
 			input.graphId = "WriteBack";
-			input.networkOnly = true;
 			input.source = "using X = math.mul;\nexport X -> X[@b] -> core.gain -> { Math.abs(input) };";
 			auto result = Graph::compile(input, catalogue);
 			expect(result.errors.isEmpty());
@@ -814,7 +812,6 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
 			Graph::Input input;
 			input.graphId = "Sites";
-			input.networkOnly = true;
 			const String drive = "using Drive = core.gain[Gain:6];\n";
 			const String tuned = "using Drive = core.gain[Gain:6, Smoothing:23];\n";
 			auto check = [&](String source, String expected, bool colour = false, bool gain = false)
@@ -904,7 +901,6 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
 			Graph::Input input;
 			input.graphId = "Nested";
-			input.networkOnly = true;
 			const String preamble = "template Wrap<T> = T;\nexport { Graph:\n    ";
 			input.source = preamble + "chain[@c]:(core.gain[Gain:-6] -> math.add) ->\n    Wrap<math.mul>; };";
 			auto result = Graph::compile(input, catalogue);
@@ -970,7 +966,6 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			input.source = pp.blocksFound.front().source;
 			input.originalIndices = pp.blocksFound.front().originalIndices;
 			input.graphId = "Live";
-			input.networkOnly = true;
 			scriptnode::metadata::Catalogue catalogue;
 			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
 			auto result = Graph::compile(input, catalogue);

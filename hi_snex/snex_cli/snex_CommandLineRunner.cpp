@@ -1619,6 +1619,8 @@ int CommandLineRunner::create()
 			{
 				if (mt.getRootId() == Identifier("GlobalCableEvents"))
 					jsContent << "var GlobalCableEvents = [];\n";
+				else if (mt.getRootId() == Identifier("RuntimeTargets"))
+					jsContent << "var RuntimeTargets = {};\n";
 				else if (mt.getRootId() == Identifier("ParameterEvents") && parameters.empty())
 					jsContent << "var ParameterEvents = [];\n";
 				else

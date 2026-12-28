@@ -17,7 +17,6 @@ struct Compiler
 		const Definitions* available = nullptr; // Borrowed for this call only.
 		hise::UriLocation origin;
 		Array<int> originalIndices;
-		bool networkOnly = false; // Stop after writing the interpreted network.
 
 		hise::UriLocation locationAt(int offset) const;
 	};
@@ -133,7 +132,6 @@ struct Compiler
 
 	struct Output
 	{
-		String code;
 		ValueTree network;
 		SourceMap sourceMap;
 		metadata::Node node;
@@ -146,7 +144,9 @@ struct Compiler
 	static Output parameters(const Input& input);
 	/** Publish editable graph source only after the snapshot recompiles as a network. */
 	static Result convert(const ValueTree& network, String& source);
+	/** Build the network tree and source mappings, not executable SNEX. */
 	static Output compile(const Input& input, const metadata::Catalogue& catalogue);
+	/** Resolve semantic facts without writing a network. */
 	static Output analyse(const Input& input, const metadata::Catalogue& catalogue);
 
 	/** Source-only context, available even when a graph block is unfinished or inactive. */

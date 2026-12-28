@@ -552,7 +552,7 @@ template <int NV> struct Derived: public Base<NV>
             ('import Filter; export Filter;', node, 'SNEX generation not implemented'),
             ('import Filter; export empty;', node, 'unused import Filter'),
             ('import Filter; export Filter;', 'SNEX_NODE(Filter);', 'Unknown import Filter'),
-            ('import Filter; export Filter;', node.replace('SNEX_NODE', 'DECLARE_NODE'), 'Unknown import Filter'),
+            ('import Filter; export Filter;', node.replace('SNEX_NODE', 'DECLARE_NODE'), 'SNEX generation not implemented'),
             ('import Filter; export Filter;', '#if 0\n' + node + '#endif\n', 'Unknown import Filter'),
             ('export Filter;', node, 'Unknown node or reference'),
             ('import Filter; export project.Filter;', node, 'unqualified name'),

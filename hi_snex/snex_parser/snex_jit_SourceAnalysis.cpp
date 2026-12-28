@@ -244,7 +244,6 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 	{
 		if (block.parameters || (source.singleNetwork && graphCount != 1)) continue;
 		auto input = makeInput(block);
-		input.networkOnly = source.singleNetwork;
 		input.available = &embeddedNodes;
 		if (!ids.addIfNotAlreadyThere(input.graphId)) issue(block.header, "Duplicate graph ID: " + input.graphId);
 		if (!catalogue)
@@ -256,9 +255,15 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 				break;
 			}
 		}
-		auto result = (expand || input.networkOnly) ? Graph::compile(input, *catalogue)
-		                                           : Graph::analyse(input, *catalogue);
-		if (input.networkOnly) network = result.network;
+		auto result = (expand || source.singleNetwork) ? Graph::compile(input, *catalogue)
+		                                               : Graph::analyse(input, *catalogue);
+		if (source.singleNetwork)
+			network = result.network;
+		else if (expand && result.errors.isEmpty())
+		{
+			// Never pass graph-stripped source to the JIT in place of executable graph code.
+			issue(block.header, "sn_graph error: SNEX generation not implemented");
+		}
 		collect(result);
 	}
 	for (auto& e : blockIssues)
