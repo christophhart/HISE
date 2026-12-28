@@ -1,0 +1,16 @@
+# snex-compiler-usability
+
+North Star: Using the snex_compiler should be as frictionless as possible. This project tries to remove all emerging friction-points that arise during development.
+
+## Milestones
+
+- [ ] M1 - Callback discovery
+  Interview: pending
+- [ ] M2 - Callback diagnostics and deployment validation
+  Interview: pending
+- [ ] M3 - Optional project context and resource resolution
+  Interview: pending
+- [ ] M4 - Project node discovery and factory integration
+  Interview: pending
+- [ ] M5 - Project-aware language services
+  Interview: pending
