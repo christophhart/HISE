@@ -46,6 +46,12 @@ template <class Engine> struct EngineState final : Engine
 			{
 				writer.emplace(s.callbacks);
 				s.changed = false;
+				// Structural setters can reprepare the inlined child after the native setter returns.
+				if (writing == 2 && s.spectralSpecs.voiceIndex != nullptr)
+				{
+					prepareScope.emplace(s.spectralSpecs.voiceIndex);
+					detector.emplace(s.spectralSpecs);
+				}
 			}
 			else
 				reader.emplace(s.callbacks);
@@ -125,6 +131,8 @@ template <class Engine> struct EngineState final : Engine
 
 		State* state = nullptr;
 		std::optional<Lock::ScopedMultiWriteLock> writer;
+		std::optional<snex::Types::PolyHandler::ScopedPrepareError> prepareScope;
+		std::optional<scriptnode::ScopedErrorDetector> detector;
 		std::optional<Lock::ScopedTryReadLock> reader;
 		// Release the provider before the outer configuration guard.
 		std::conditional_t<isPlayer, std::optional<scriptnode::DataTryReadLock>, bool> provider {};
@@ -179,6 +187,7 @@ template <class Engine> struct NativeSession
 	static void destruct(void* p) { static_cast<Session*>(p)->~Session(); }
 	static int next(Session* p, ProcessDataDyn* d) { return p->next(*d); }
 	static int reset(Session* p) { return p->reset(); }
+	static int childPrepared(Session* p) { return !p->detector || p->detector->isOk(); }
 	static ProcessDataDyn* spectrum(Session* p) { return &*p->spectrum; }
 	static int handleEvent(Session* p, HiseEvent* e) { return p->handleEvent(*e); }
 	static int beginPlayback(Session* p) { return p->beginPlayback(); }

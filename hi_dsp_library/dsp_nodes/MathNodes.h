@@ -886,11 +886,8 @@ public:
         {
             if(!initialisedCorrectly)
             {
-				scriptnode::Error e;
-				e.error = scriptnode::Error::NoNeuralNetwork;
-				e.expected = this->index.getIndex();
-				e.actual = 0;
-				throw e;
+				ps.reportError(scriptnode::Error::NoNeuralNetwork, this->index.getIndex(), 0);
+				return;
             }
         }
 

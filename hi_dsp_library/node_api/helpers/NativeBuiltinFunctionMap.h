@@ -76,9 +76,7 @@ struct NativeRuntimeCable
 	{
 		auto& cable = *static_cast<Cable*>(p);
 		cable.getIndex().hash = hash;
-		auto e = cable.getPrepareError(*ps);
-		if (!e.isOk())
-			ps->reportError(e.error, e.expected, e.actual);
+		cable.prepare(*ps);
 	}
 	static void connect(void* p, int add, const runtime_target::connection* c, int hash);
 #if HI_RUN_UNIT_TESTS

@@ -44,19 +44,28 @@ void RealFFT::inverse(int c) noexcept
 	plan->performRealOnlyInverseTransform(time());
 }
 
-template <class Value> void Processor::changeSetting(Value& setting, Value value)
+template <class Value> void Processor::changeSetting(Value& setting, Value value, int bit, bool valid)
 {
 	// Like dynamic oversampling, a structural edit prepares the child synchronously.
 	// AudioThreadGuard is diagnostic only; callers must not modulate these controls.
 	jassert(!juce::AudioThreadGuard::isAudioThread());
 
 	SimpleReadWriteLock::ScopedMultiWriteLock write(configurationLock);
-	if (setting == value)
+	if (!valid)
+	{
+		invalidSettings |= bit;
 		return;
+	}
 
+	invalidSettings &= ~bit;
+	pendingChange |= setting != value;
 	setting = value;
-	if (originalSpecs)
+	if (originalSpecs && pendingChange && invalidSettings == 0)
+	{
+		// Runtime edits can prepare the child outside a host preparation scope.
+		snex::Types::PolyHandler::ScopedPrepareError scope(originalSpecs.voiceIndex);
 		rebuild(originalSpecs, true);
+	}
 }
 
 void Processor::setOverlap(double value)
@@ -67,57 +76,77 @@ void Processor::setOverlap(double value)
 
 void Processor::setFFTSize(double index)
 {
-	if (index >= 0 && index <= (int)FFTSize::S16384 && index == std::floor(index))
-		changeSetting(order, firstOrder + static_cast<int>(index));
-	else
-		Error::throwError(Error::IllegalBlockSize);
+	const bool valid = index >= 0 && index <= (int)FFTSize::S16384 && index == std::floor(index);
+	changeSetting(order, valid ? firstOrder + static_cast<int>(index) : 0, SizeBit, valid);
 }
 
 void Processor::setDataFormat(double index)
 {
-	if (index >= 0 && index <= (int)DataFormat::NormalisedMagPhase && index == std::floor(index))
-		changeSetting(requestedFormat, static_cast<DataFormat>((int)index));
-	else
-		Error::throwError(Error::IllegalBlockSize);
+	const bool valid = index >= 0 && index <= (int)DataFormat::NormalisedMagPhase && index == std::floor(index);
+	changeSetting(requestedFormat, valid ? static_cast<DataFormat>((int)index) : DataFormat::Complex, FormatBit, valid);
 }
 
 void Processor::setWindowType(double value)
 {
-	if (value >= 0 && value < WindowType::numWindowType && value == std::floor(value))
-		changeSetting(windowType, static_cast<WindowType>((int)value));
-	else
-		Error::throwError(Error::IllegalBlockSize);
+	const bool valid = value >= 0 && value < WindowType::numWindowType && value == std::floor(value);
+	changeSetting(windowType, valid ? static_cast<WindowType>((int)value) : WindowType::Hann, WindowBit, valid);
 }
 
 void Processor::rebuild(PrepareSpecs ps, bool reconfiguring)
 {
+	if (invalidSettings != 0)
+	{
+		for (auto bit : { SizeBit, FormatBit, WindowBit })
+			if ((invalidSettings & bit) != 0)
+				ps.reportError(Error::IllegalBlockSize, 0, 0);
+		return;
+	}
+
 	if (ps.numChannels < 1 || ps.numChannels > NUM_MAX_CHANNELS / 2)
-		Error::throwError(Error::ChannelMismatch, NUM_MAX_CHANNELS / 2, ps.numChannels);
+	{
+		ps.reportError(Error::ChannelMismatch, NUM_MAX_CHANNELS / 2, ps.numChannels);
+		return;
+	}
 	if (mode == ProcessingMode::ExternalData && ps.numChannels > 2)
-		Error::throwError(Error::ChannelMismatch, 2, ps.numChannels);
+	{
+		ps.reportError(Error::ChannelMismatch, 2, ps.numChannels);
+		return;
+	}
 
 	const bool scale = ((int)requestedFormat & 2) != 0;
 	const int n = getFFTSize();
 	const int hop = getHopSize();
-	if (!prepareWindows(n, hop, scale))
+	Windows windows;
+	if (!prepareWindows(windows, n, hop, scale))
 	{
 		// Presets can set window and overlap in either order. Keep the last working
 		// plan during an invalid intermediate combination, but reject invalid setup.
-		if (reconfiguring)
-			return;
-		Error::throwError(Error::IllegalBlockSize, n, hop);
+		if (!reconfiguring)
+			ps.reportError(Error::IllegalBlockSize, n, hop);
+		return;
 	}
 
-	channels = 0;
-	latency = 0;
+	// Do not replace the live windows or transform until the child accepts the new dimensions.
+	const auto spectral = ps.withNumChannels(ps.numChannels * 2).withBlockSize(n / 2 + 1, false);
+	ScopedErrorDetector detector(ps);
+	prepareChild(spectral);
+	if (!detector.isOk())
+		return;
+
+	analysis.swapWith(windows.analysis);
+	synthesis.swapWith(windows.synthesis);
+	weightTable.swapWith(windows.weightTable);
+	maxOutputHop = windows.maxOutputHop;
+	minimumWeight = windows.minimumWeight;
+	if (!needsHostInput())
+		weights.allocate(n, true);
 	normalise = scale;
 	polar = ((int)requestedFormat & 1) != 0;
 	transform.prepare(order, ps.numChannels);
 	input.setSize(mode == ProcessingMode::Synthesis ? 0 : ps.numChannels, n);
 	output.setSize(mode == ProcessingMode::Analysis ? 0 : ps.numChannels, n);
 	info = { n, transform.getNumBins(), hop, 0, ps.sampleRate };
-	const auto spectral = ps.withNumChannels(ps.numChannels * 2).withBlockSize(info.numBins, false);
-	prepareChild(spectral);
+	pendingChange = false;
 	if (reconfiguring)
 		resetChild();
 	channels = ps.numChannels;
@@ -126,7 +155,7 @@ void Processor::rebuild(PrepareSpecs ps, bool reconfiguring)
 	latency = mode == ProcessingMode::Inplace ? n : 0;
 }
 
-bool Processor::prepareWindows(int n, int hop, bool scale)
+bool Processor::prepareWindows(Windows& windows, int n, int hop, bool scale)
 {
 	const bool generator = mode == ProcessingMode::Synthesis;
 	juce::HeapBlock<float> window(n);
@@ -143,7 +172,7 @@ bool Processor::prepareWindows(int n, int hop, bool scale)
 
 	if (mode == ProcessingMode::Analysis)
 	{
-		analysis.swapWith(window);
+		windows.analysis.swapWith(window);
 		return true;
 	}
 
@@ -173,12 +202,11 @@ bool Processor::prepareWindows(int n, int hop, bool scale)
 		if (hop > longest)
 			return false;
 
-		maxOutputHop = longest;
-		minimumWeight = (float)minWeight;
-		weightTable.swapWith(table);
-		weights.allocate(n, true);
-		analysis.swapWith(window);
-		synthesis.swapWith(inverseWindow);
+		windows.maxOutputHop = longest;
+		windows.minimumWeight = (float)minWeight;
+		windows.weightTable.swapWith(table);
+		windows.analysis.swapWith(window);
+		windows.synthesis.swapWith(inverseWindow);
 		return true;
 	}
 
@@ -194,8 +222,8 @@ bool Processor::prepareWindows(int n, int hop, bool scale)
 			inverseWindow[i] = (float)(window[i] / weight);
 	}
 
-	analysis.swapWith(window);
-	synthesis.swapWith(inverseWindow);
+	windows.analysis.swapWith(window);
+	windows.synthesis.swapWith(inverseWindow);
 	return true;
 }
 

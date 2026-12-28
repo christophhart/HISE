@@ -448,8 +448,23 @@ void SnexFFTTest::testSnexFFTIntegration()
 	juce::String code = "#include <wrap>\n";
 	code << fft_integration::source << R"(
 		Chain node;
+		int validate(PrepareSpecs& ps, int step)
+		{
+			auto& fft = node.getObject();
+			if (step == 0)
+			{
+				fft.setFFTSize(-1.0);
+				fft.setDataFormat(0.5);
+				fft.setWindowType(999.0);
+			}
+			if (step == 1) fft.setFFTSize(1.0);
+			if (step == 2) fft.setWindowType(3.0);
+			node.prepare(ps);
+			return node.getWrappedObject().prepares;
+		}
 		int init(PrepareSpecs& ps)
 		{
+			node.getObject().setDataFormat(3.0);
 			node.getObject().setParameter<FFT::Parameters::FFTSize>(FFT::FFTSize::S64);
 			node.prepare(ps);
 			node.reset();
@@ -482,7 +497,20 @@ void SnexFFTTest::testSnexFFTIntegration()
 	using FFT = fft_integration::FFT;
 	fft_integration::Chain native;
 	auto& fft = native.getObject();
-	Types::PrepareSpecs ps { 44100.0, 257, 2 };
+	Types::PolyHandler mono(false);
+	Types::PrepareSpecs ps { 44100.0, 257, 2, &mono };
+	/** Setup: The generated FFT has no valid plan yet.
+	 *  Scenario: Reject three settings, repeat prepare and correct each independently.
+	 *  Expected: Only outstanding errors are reported and no stale child prepare is emitted.
+	 */
+	for (int step : { 0, -1, 1, 2 })
+	{
+		Types::PolyHandler::ScopedPrepareError errors(&mono);
+		expectEquals(obj["validate"].call<int>(&ps, step), 0);
+		expectEquals(errors.getErrors().getNumErrors(), 3 - jmax(0, step));
+		for (int i = 0; i < errors.getErrors().getNumStored(); ++i)
+			expect(errors.getErrors()[i].error == scriptnode::Error::IllegalBlockSize);
+	}
 	fft.setParameter<FFT::Parameters::FFTSize>(FFT::FFTSize::S64);
 	native.prepare(ps);
 	native.reset();

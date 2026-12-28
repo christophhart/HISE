@@ -274,20 +274,16 @@ template <int NV> struct faust_jit_node: public faust_jit_node_base
 	{
 		WrapperNode::prepare(specs);
 
-		try
-		{
-			getRootNetwork()->getExceptionHandler().removeError(this, Error::ErrorCode::IllegalFaustChannelCount);
+		lastSpecs = specs;
+		ScopedErrorDetector detector(specs);
+		hise::SimpleReadWriteLock::ScopedReadLock sl(getFaustCompileLock());
+		faust->prepare(specs);
+		if (!detector.isOk())
+			return;
 
-			lastSpecs = specs;
-			hise::SimpleReadWriteLock::ScopedReadLock sl(getFaustCompileLock());
-			faust->prepare(specs);
-
-			getRootNetwork()->checkAllowCompilationFlag(this, true);
-		}
-		catch (scriptnode::Error& e)
-		{
-			getRootNetwork()->getExceptionHandler().addError(this, e);
-		}
+		// A previous JIT setup may have failed before the host supplied matching channels.
+		getRootNetwork()->getExceptionHandler().removeError(this, Error::IllegalFaustChannelCount);
+		getRootNetwork()->checkAllowCompilationFlag(this, true);
 	}
 
 	bool isUsingNormalisation() const override

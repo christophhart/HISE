@@ -106,15 +106,20 @@ public:
 
 	void prepare(snex::Types::PrepareSpecs ps) override
 	{
+		ScopedErrorDetector detector(ps);
 		config.prepare(ps);
+		if (!detector.isOk())
+			return;
 
 		lastSpecs = ps;
 		checkSignalRatio();
 
-		if(sr == SignalRatio::Incompatible)
-			scriptnode::Error::throwError(Error::SampleRateMismatch, 
-									      signal.sampleRate_cr * HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR, 
-									      lastSpecs.sampleRate);
+		if (sr == SignalRatio::Incompatible)
+		{
+			ps.reportError(Error::SampleRateMismatch,
+			               (int)(signal.sampleRate_cr * HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR), (int)ps.sampleRate);
+			return;
+		}
 
 		state.prepare(ps);
 
@@ -767,8 +772,11 @@ template <int NV> struct matrix_mod:
 	void prepare(PrepareSpecs ps) override
 	{
 		lastSpecs = ps;
+		ScopedErrorDetector detector(ps);
 		sourceMod.prepare(ps);
 		auxMod.prepare(ps);
+		if (!detector.isOk())
+			return;
 
 		if(sourceBuffer.size() < lastSpecs.blockSize)
 			sourceBuffer.setSize(ps.blockSize);

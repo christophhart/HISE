@@ -9,7 +9,7 @@
 - No C++ exception may escape a native function called from SNEX. Adding `noexcept` alone is not a solution.
 - The existing `PrepareSpecs::reportError(int type, int expected, int actual)` transport constructs a `scriptnode::Error` containing `type`, `expected` and `actual`, and forwards it to `voiceIndex->reportError(e)` when the handler is non-null.
 
-## Proposed requirements (not approved)
+## Native preparation validation
 
 Use a common source-level error-reporting mechanism for native C++ and SNEX consumers rather than backend-specific exception wrappers. The primary scope is validation and configuration failures originating during `prepare()`.
 
@@ -22,6 +22,11 @@ ps.reportError(Error::ChannelMismatch, expected, actual);
 return;
 ```
 
+## Exception boundaries and deferred FFT validation
+
+- Use the ordinary native prepare entry for SNEX runtime targets, including mandatory global cables. Do not rely on a catch outside generated frames. `Error::throwError()` remains available for legacy native callers; the outer SNEX host compatibility throw and the defensive project DLL catches serve different boundaries.
+- Invalid FFT size, window and format indices leave the last valid values intact. Each explicit prepare reports one `IllegalBlockSize` per outstanding setting before preparing the child. A valid setter clears only its own flag, even if the value is unchanged. Intermediate window/overlap combinations during live edits retain the last working plan.
+- The remaining `DspHelpers::validate()` throws belong to native routing connection checks with local catches, not generated prepare callbacks. Deprecation handling also catches its own native error. The optional multiple-writer throw in `snex_ExternalData.h` is disabled and belongs to data attachment. `snex_Math.h` block-size exceptions are arithmetic checks, not preparation validators. This audit covers explicit preparation validation, not arbitrary exceptions from third-party code or allocation failures.
 
 ## Refinements - Contract updates
 

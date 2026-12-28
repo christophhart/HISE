@@ -51,9 +51,9 @@ struct DspHelpers
 
 	using ParameterCallback = std::function<void(double)>;
 
-	static void setErrorIfFrameProcessing(const PrepareSpecs& ps);
+	static bool setErrorIfFrameProcessing(const PrepareSpecs& ps);
 
-	static void setErrorIfNotOriginalSamplerate(const PrepareSpecs& ps, NodeBase* n);
+	static bool setErrorIfNotOriginalSamplerate(const PrepareSpecs& ps, NodeBase* n);
 
 	/** Returns a ParameterCallback with the given range. */
 
@@ -65,7 +65,6 @@ struct DspHelpers
 
 	static void validate(PrepareSpecs sp, PrepareSpecs rp);
 
-	static void throwIfFrame(PrepareSpecs ps);
 
 	template <typename ProcessDataType> forcedinline static double findPeak(const ProcessDataType& data)
 	{

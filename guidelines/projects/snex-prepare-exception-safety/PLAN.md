@@ -15,5 +15,6 @@ Replace exception-based error propagation during scriptnode prepare() with expli
 - [x] M3 - Preserve native host diagnostics and recovery
   Status: accepted
   Interview: review
-- [ ] M4 - Migrate native validation and remove SNEX catch wrappers
-  Interview: pending
+- [x] M4 - Migrate native validation and remove SNEX catch wrappers
+  Status: accepted
+  Interview: review

@@ -364,7 +364,7 @@ struct public_mod
 	{
 		// This is beyond ugly, but somebody has tucked a mod value to the temposyncer...
 
-		if (ptr == nullptr)
+		if (ptr == nullptr && ps.voiceIndex != nullptr && ps.voiceIndex->getTempoSyncer() != nullptr)
 			ptr = ps.voiceIndex->getTempoSyncer()->publicModValue;
 	}
 
@@ -404,7 +404,23 @@ struct NoCheck
 	SN_EMPTY_PREPARE;
 };
 
-template <int NV, typename CheckClass=NoCheck> struct event_data_reader: 
+template <typename CheckClass> hise::AdditionalEventStorage* prepareEventStorage(PrepareSpecs ps, CheckClass& check)
+{
+	ScopedErrorDetector detector(ps);
+	check.prepare(ps);
+	if (!detector.isOk())
+		return nullptr;
+
+	auto syncer = ps.voiceIndex != nullptr ? ps.voiceIndex->getTempoSyncer() : nullptr;
+	if (syncer == nullptr || syncer->additionalEventStorage == nullptr)
+	{
+		ps.reportError(Error::NoGlobalManager, 0, 0);
+		return nullptr;
+	}
+	return syncer->additionalEventStorage;
+}
+
+template <int NV, typename CheckClass=NoCheck> struct event_data_reader:
 	public mothernode,
 	public polyphonic_base
 {
@@ -442,13 +458,9 @@ template <int NV, typename CheckClass=NoCheck> struct event_data_reader:
 
 	void prepare(PrepareSpecs ps)
 	{
-		checkClass.prepare(ps);
-
-		eventStorage = ps.voiceIndex->getTempoSyncer()->additionalEventStorage;
-		currentEventId.prepare(ps);
-
-		if(eventStorage == nullptr)
-			Error::throwError(Error::NoGlobalManager);
+		eventStorage = prepareEventStorage(ps, checkClass);
+		if (eventStorage != nullptr)
+			currentEventId.prepare(ps);
 	}
 
 	constexpr bool isProcessingHiseEvent() const { return true; }
@@ -571,13 +583,9 @@ template <int NV, typename CheckClass=NoCheck> struct event_data_writer:
 
 	void prepare(PrepareSpecs ps)
 	{
-		checkClass.prepare(ps);
-
-		eventStorage = ps.voiceIndex->getTempoSyncer()->additionalEventStorage;
-		currentEventId.prepare(ps);
-
-		if(eventStorage == nullptr)
-			Error::throwError(Error::NoGlobalManager);
+		eventStorage = prepareEventStorage(ps, checkClass);
+		if (eventStorage != nullptr)
+			currentEventId.prepare(ps);
 	}
 
 	void handleHiseEvent(HiseEvent& e)
@@ -1177,23 +1185,10 @@ public runtime_target::indexable_target<IndexType, runtime_target::RuntimeTarget
     
     static constexpr bool isPolyphonic() { return false; }
     
-	/** Share validation with SNEX while native hosts still expect a thrown error. */
-	scriptnode::Error getPrepareError(PrepareSpecs ps)
-	{
-		scriptnode::Error e;
-		if (ps && IndexType::mustBeConnected() && !this->isConnected())
-		{
-			e.error = scriptnode::Error::NoGlobalCable;
-			e.expected = this->index.getIndex();
-		}
-		return e;
-	}
-
 	void prepare(PrepareSpecs ps)
 	{
-		auto e = getPrepareError(ps);
-		if (!e.isOk())
-			throw e;
+		if (ps && IndexType::mustBeConnected() && !this->isConnected())
+			ps.reportError(Error::NoGlobalCable, this->index.getIndex(), 0);
 	}
 
     void onValue(double c) override

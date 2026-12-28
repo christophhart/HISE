@@ -88,19 +88,6 @@ struct NativeNodeInfo
 */
 struct NativeNodeFunctionMap
 {
-	// Report native failures without unwinding through generated MIR frames.
-	template <typename T> static void prepareTarget(T& target, PrepareSpecs ps)
-	{
-		try
-		{
-			target.prepare(ps);
-		}
-		catch (const Error& e)
-		{
-			ps.reportError(e.error, e.expected, e.actual);
-		}
-	}
-
 	// Like extra_mod and pitch_mod, the SNEX global modulator has one fixed provider.
 	template <int NV> using GlobalMod = core::global_mod<NV, runtime_target::indexers::fix_hash<1>,
 	                                                    modulation::config::dynamic>;

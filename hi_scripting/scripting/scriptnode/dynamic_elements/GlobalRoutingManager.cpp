@@ -1102,7 +1102,8 @@ void GlobalRoutingNodeBase::initParameters()
 
 void GlobalRoutingNodeBase::prepare(PrepareSpecs specs)
 {
-	DspHelpers::throwIfFrame(specs);
+	if (DspHelpers::setErrorIfFrameProcessing(specs))
+		return;
 
 	lastSpecs = specs;
 

@@ -3635,17 +3635,10 @@ bool ScriptnodeExceptionHandler::isInMidiProcessingContext(NodeBase* b)
 	return isInMidiChain;
 }
 
-void ScriptnodeExceptionHandler::validateMidiProcessingContext(NodeBase* b)
+void ScriptnodeExceptionHandler::validateMidiProcessingContext(NodeBase* b, const PrepareSpecs& ps)
 {
-	if (b != nullptr)
-	{
-		if (!isInMidiProcessingContext(b))
-		{
-			Error e;
-			e.error = Error::NoMatchingParent;
-			throw e;
-		}
-	}
+	if (b != nullptr && !isInMidiProcessingContext(b))
+		ps.reportError(Error::NoMatchingParent, 0, 0);
 }
 
 

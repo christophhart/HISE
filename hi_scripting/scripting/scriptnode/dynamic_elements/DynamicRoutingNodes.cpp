@@ -169,7 +169,7 @@ struct ProcessingCheck
 
 	void prepare(PrepareSpecs ps)
 	{
-		ScriptnodeExceptionHandler::validateMidiProcessingContext(b);
+		ScriptnodeExceptionHandler::validateMidiProcessingContext(b, ps);
 	}
 
 	NodeBase* b;

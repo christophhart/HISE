@@ -44,8 +44,7 @@ dynamic::dynamic() :
 
 void dynamic::prepare(PrepareSpecs ps)
 {
-    if(parentNode != nullptr)
-        ScriptnodeExceptionHandler::validateMidiProcessingContext(parentNode);
+	ScriptnodeExceptionHandler::validateMidiProcessingContext(parentNode, ps);
 }
 
 

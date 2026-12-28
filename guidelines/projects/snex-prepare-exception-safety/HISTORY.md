@@ -106,4 +106,32 @@ The proposal is recorded in `guidelines/proposals/snex-prepare-exception-safety.
 
 ## M4 - Migrate native validation and remove SNEX catch wrappers
 
+### Implementation reflection
+
+#### Discoveries
+
+- The generated FFT wrapper emitted child preparation unconditionally after engine rebuild. It now checks that the engine produced fresh spectral specs, and structural edits keep a scoped detector through generated child callbacks.
+
+#### Follow-ups
+
+- Run the HISE WrapperTests FFT preparation cases and verify MIDI-parent, convolution and Faust diagnostics in a maintainer build. The playground does not exercise all host-only paths.
+
+<!-- end implementation reflection -->
+
 Source-level investigation found that almost all explicit throw sites in `hi_dsp_library` belong to preparation-time validation. The original native throw sites remain unchanged despite the existing runtime target workaround.
+
+- accepted: Maintainer signed off native validator migration, SNEX wrapper cleanup and deferred FFT validation. Debug playground passed 1012 cases; HISE-only checks not run by the agent.
+
+### Interview progress
+- Review: Migrate native prepare validators to report through PrepareSpecs and return locally. Guard dependent operations, keep independent siblings running, and remove redundant SNEX catch wrappers only after migrating their sources. Retain the defensive third-party DLL boundary and Error::throwError for compatibility. For FFT size, data format and window type, track invalid input in a local per-setting bitmask under the configuration lock. Retain the last valid configuration without throwing. A valid setter clears only its own bit even when the value is unchanged. At each explicit prepare, report outstanding invalid settings and return before rebuilding until corrected. Preserve the existing last-working-plan behavior for transient runtime reconfiguration. Test invalid settings, independent corrections, retries and native/SNEX failure paths.
+<!-- end interview progress -->
+
+
+- Audit preparation paths and replace throws at their source with reporting and immediate return. Cover runtime targets, sample rate, block size, channel count and mono/poly restrictions.
+- Remove runtime target catch wrappers only after migrating their underlying validators. Distinguish unrelated setter throws from failures reachable during preparation.
+
+### Acceptance
+
+- Exercise each migrated error category and a valid configuration. Compare native and SNEX diagnostics where both paths exist.
+- Reproduce missing mandatory cable `NoGlobalCable` without wrapper catches across Interpreter, MIR and reloaded SNOB. Recheck sibling collection, dependent work and recovery with migrated nodes.
+- Account for remaining throw sites and verify no preparation validation exception can cross a generated frame.

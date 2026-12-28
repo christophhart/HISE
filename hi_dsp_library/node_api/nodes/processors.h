@@ -726,7 +726,7 @@ struct oversample_base
 
 		if (oversamplingFactor > 1 && ps.voiceIndex != nullptr && ps.voiceIndex->isEnabled())
 		{
-			scriptnode::Error::throwError(Error::IllegalPolyphony);
+			ps.reportError(Error::IllegalPolyphony, 0, 0);
 			return;
 		}
         
@@ -736,10 +736,12 @@ struct oversample_base
 		ps.sampleRate *= (double)oversamplingFactor;
 		ps.blockSize *= oversamplingFactor;
 
+		ScopedErrorDetector detector(ps);
 		if (prepareFunc)
 			prepareFunc(pObj, &ps);
-		
-        rebuildOversampler();
+
+		if (detector.isOk())
+			rebuildOversampler();
 	}
 
 	int getOverSamplingFactor() const
@@ -1654,7 +1656,7 @@ template <typename T> struct illegal_poly: public scriptnode::data::base,
 
 	void prepare(PrepareSpecs ps)
 	{
-		Error::throwError(Error::IllegalPolyphony);
+		ps.reportError(Error::IllegalPolyphony, 0, 0);
 	}
 
     void setExternalData(const ExternalData& d, int index) override
@@ -1772,7 +1774,8 @@ template <class T> struct node : public scriptnode::data::base
 	{
 		if (ps.numChannels != NumChannels)
 		{
-			Error::throwError(Error::ChannelMismatch, NumChannels, ps.numChannels);
+			ps.reportError(Error::ChannelMismatch, NumChannels, ps.numChannels);
+			return;
 		}
 
 		obj.prepare(ps);

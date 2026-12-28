@@ -1115,7 +1115,7 @@ namespace control
 		{
 			if (ps.voiceIndex == nullptr || !ps.voiceIndex->isEnabled())
 			{
-				scriptnode::Error::throwError(Error::IllegalMonophony);
+				ps.reportError(Error::IllegalMonophony, 0, 0);
 				return;
 			}
 		}

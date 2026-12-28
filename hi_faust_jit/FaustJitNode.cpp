@@ -295,7 +295,9 @@ void faust_jit_node_base::reinitFaustWrapper()
         
 		getRootNetwork()->getExceptionHandler().removeError(this);
 		
-		faust::FaustVersionChecker::checkFaustVersion();
+		auto versionError = faust::FaustVersionChecker::getVersionError();
+		if (!versionError.isOk())
+			throw versionError;
 
 		std::string error_msg;
 		bool success = setupFaust(getFaustLibraryPaths(), error_msg);

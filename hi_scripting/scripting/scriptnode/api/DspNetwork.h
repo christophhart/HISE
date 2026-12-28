@@ -110,7 +110,7 @@ public:
 
 	static bool isInMidiProcessingContext(NodeBase* b);
 
-	static void validateMidiProcessingContext(NodeBase* b);
+	static void validateMidiProcessingContext(NodeBase* b, const PrepareSpecs& ps);
 
 	bool isOk() const noexcept;
 

@@ -276,7 +276,8 @@ void ModulationChainNode::prepare(PrepareSpecs ps)
 
 	ps.numChannels = 1;
 
-	DspHelpers::setErrorIfNotOriginalSamplerate(ps, this);
+	if (DspHelpers::setErrorIfNotOriginalSamplerate(ps, this))
+		return;
 
 	NodeBase::prepare(ps);
 	NodeContainer::prepareNodes(ps);
@@ -324,8 +325,8 @@ OversampleNode<OversampleFactor>::OversampleNode(DspNetwork* network, ValueTree 
 template <int OversampleFactor>
 void OversampleNode<OversampleFactor>::prepare(PrepareSpecs ps)
 {
-	DspHelpers::setErrorIfFrameProcessing(ps);
-	DspHelpers::setErrorIfNotOriginalSamplerate(ps, this);
+	if (DspHelpers::setErrorIfFrameProcessing(ps) || DspHelpers::setErrorIfNotOriginalSamplerate(ps, this))
+		return;
 
 	NodeBase::prepare(ps);
 	lastVoiceIndex = ps.voiceIndex;
@@ -555,7 +556,10 @@ void MultiChannelNode::prepare(PrepareSpecs ps)
 	auto numChannels = ps.numChannels;
 
 	if (numNodes > numChannels)
-		Error::throwError(Error::TooManyChildNodes, numChannels, numNodes);
+	{
+		ps.reportError(Error::TooManyChildNodes, numChannels, numNodes);
+		return;
+	}
 
 	int numPerChildren = jmax(1,  numNodes > 0 ? numChannels / numNodes : 0);
 	
@@ -941,8 +945,8 @@ void MidiChainNode::process(ProcessDataDyn& data) noexcept
 
 void MidiChainNode::prepare(PrepareSpecs ps)
 {
-	DspHelpers::setErrorIfFrameProcessing(ps);
-	DspHelpers::setErrorIfNotOriginalSamplerate(ps, this);
+	if (DspHelpers::setErrorIfFrameProcessing(ps) || DspHelpers::setErrorIfNotOriginalSamplerate(ps, this))
+		return;
 
 	NodeBase::prepare(ps);
 	prepareNodes(ps);

@@ -1152,6 +1152,55 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 		}
 	}
 
+	/** Setup: Native modulation, event and voice nodes using the SNEX preparation context.
+	 *  Scenario: Prepare incompatible siblings, then retry with a valid rate and polyphony.
+	 *  Expected: Independent failures preserve their diagnostics and do not poison a retry.
+	 */
+	if (shouldRunTest("native-prepare-validation"))
+	{
+		using Error = scriptnode::Error;
+		PolyHandler mono(false), poly(true);
+		PrepareSpecs ps { 48000.0, 64, 2, &mono };
+		scriptnode::NativeNodeFunctionMap::GlobalMod<1> mod;
+		scriptnode::modulation::SignalSource source {};
+		source.sampleRate_cr = 1000.0;
+		mod.onValue(source);
+		scriptnode::routing::event_data_reader<1> reader;
+		scriptnode::control::voice_bang<scriptnode::parameter::empty> voice;
+		{
+			PolyHandler::ScopedPrepareError scope(&mono);
+			mod.prepare(ps);
+			reader.prepare(ps);
+			voice.prepare(ps);
+			const auto& errors = scope.getErrors();
+			expectEquals(errors.getNumErrors(), 3);
+			if (errors.getNumStored() == 3)
+			{
+				expect(errors[0].error == Error::SampleRateMismatch && errors[0].actual == 48000);
+				expect(errors[0].expected == 1000 * HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR);
+				expect(errors[1].error == Error::NoGlobalManager);
+				expect(errors[2].error == Error::IllegalMonophony);
+			}
+		}
+		ps.voiceIndex = &poly;
+		ps.sampleRate = source.sampleRate_cr * HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
+		scriptnode::wrap::oversample<2, scriptnode::math::mul<1>> oversampled;
+		{
+			PolyHandler::ScopedPrepareError retry(&poly);
+			mod.prepare(ps);
+			voice.prepare(ps);
+			expect(!ps.hasError());
+			oversampled.prepare(ps);
+			expectEquals(retry.getErrors().getNumErrors(), 1);
+			if (ps.hasError())
+				expect(retry.getErrors()[0].error == Error::IllegalPolyphony);
+		}
+		ps.voiceIndex = &mono;
+		PolyHandler::ScopedPrepareError valid(&mono);
+		oversampled.prepare(ps);
+		expect(!ps.hasError());
+	}
+
 	if (!shouldRunTest("runtime-target-dispatch"))
 		return;
 
