@@ -519,6 +519,9 @@ public:
 		/** Loads an image into the pool. You can use a wildcard to load multiple images at once. */
 		void loadImageIntoPool(const String& id);
 
+		/** Checks if the image reference can be resolved without loading the image or logging a message if it's missing. */
+		bool imageExists(String imageReference);
+
 		/** Removes all entries from the samplemap pool */
 		void clearSampleMapPool();
 

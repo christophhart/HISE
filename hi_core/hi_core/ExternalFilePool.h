@@ -285,7 +285,7 @@ struct PoolHelpers
         String reference;
         File f;
         Identifier id;
-        Mode m;
+        Mode m = Invalid;
         
         int64 hashCode;
         
