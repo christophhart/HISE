@@ -30,3 +30,7 @@ return;
 - M1: Reporting through a valid handler without a destination asserts in Debug and otherwise does nothing.
 - M2: Replace M1's first-error forwarding with one shared collector. Store the first 16 diagnostics in order and count all reports. `PrepareSpecs::hasError()` reflects the entire scope. Use `ScopedErrorDetector` to check for new errors before dependent work, even beyond capacity. Independent siblings may continue.
 - M2: Nested SNEX calls report without throwing. Only the outer native host may throw the first diagnostic after generated code returns. A failed instance must not process until a successful retry.
+
+- M3: Native hosts report the first stored preparation diagnostic per failing node, attributed to the nearest visible node or compiled wrapper. Guard dependent resets and prevent processing until successful reprepare.
+
+- M3: Retain defensive DLL prepare catches for third-party nodes. Forward scriptnode::Error with original values and map unknown exceptions to InitialisationError through PrepareSpecs::reportError. The host-owned collector replaces legacy DLL error storage and polling. Bump DllUpdateCounter from 13 to 14 and require DLL re-export.

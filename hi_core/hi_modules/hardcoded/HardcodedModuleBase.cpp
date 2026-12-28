@@ -671,7 +671,6 @@ bool HardcodedSwappableEffect::setEffect(const String& factoryId, bool /*unused*
 	disconnectRuntimeTargets(&asProcessor());
 	listeners.clear();
 	snobFailed = false;
-	snobPrepared = false;
 	modProperties.reset();
 
 	if (idx != -1)
@@ -716,6 +715,7 @@ bool HardcodedSwappableEffect::setEffect(const String& factoryId, bool /*unused*
 			}
 
 			std::swap(newNode, opaqueNode);
+			nodePrepared = ok.wasOk() && asProcessor().getSampleRate() > 0.0 && asProcessor().getLargestBlockSize() > 0;
 
 			numParameters = opaqueNode->numParameters;
 
@@ -829,6 +829,7 @@ bool HardcodedSwappableEffect::swap(HotswappableProcessor* other)
 			SimpleReadWriteLock::ScopedWriteLock sl2(otherFX->lock);
 
 			std::swap(opaqueNode, otherFX->opaqueNode);
+			nodePrepared = otherFX->nodePrepared = false;
 		}
 		
 		ap.updateParameterSlots();
@@ -1218,7 +1219,7 @@ void HardcodedSwappableEffect::failSnob(const String& id, const String& error, O
 	// Replacement and preparation run with voices suspended. Never upgrade a reader lock here.
 	SimpleReadWriteLock::ScopedWriteLock sl(lock);
 	channelCountMatches = false;
-	snobPrepared = false;
+	nodePrepared = false;
 	snobFailed = true;
 	listeners.clear();
 
@@ -1250,28 +1251,28 @@ void HardcodedSwappableEffect::failSnob(const String& id, const String& error, O
 
 Result HardcodedSwappableEffect::prepareForPlayback(OpaqueNode* n)
 {
-	if (n == nullptr || !n->ownsSnexNode())
-		return prepareOpaqueNode(n);
-
-	snobPrepared = false;
-	if (asProcessor().getSampleRate() <= 0.0 || asProcessor().getLargestBlockSize() <= 0)
+	if (n == nullptr || asProcessor().getSampleRate() <= 0.0 || asProcessor().getLargestBlockSize() <= 0)
 		return Result::ok(); // Defer processing until the host supplies valid specs.
 
+	PolyHandler::ScopedPrepareError scope(&polyHandler);
+	PolyHandler::ScopedPrepareError::ScopedNode node(scope);
 	try
 	{
 		auto result = prepareOpaqueNode(n);
-		snobPrepared = result.wasOk();
-		return result;
+		if (node.first.isOk())
+			return result;
 	}
 	catch (const scriptnode::Error& e)
 	{
-#if USE_BACKEND
-		return Result::fail(ScriptnodeExceptionHandler::getErrorMessage(e));
-#else
-		ignoreUnused(e);
-		return Result::fail("SNOB preparation failed");
-#endif
+		// Native validators still throw until their source-level migration.
+		polyHandler.reportError(e);
 	}
+
+#if USE_BACKEND
+	return Result::fail(ScriptnodeExceptionHandler::getErrorMessage(node.first));
+#else
+	return Result::fail("Network preparation failed: " + String(node.first.error));
+#endif
 }
 
 void HardcodedSwappableEffect::reprepareOpaqueNode()
@@ -1281,6 +1282,7 @@ void HardcodedSwappableEffect::reprepareOpaqueNode()
 		return;
 
 	auto result = prepareForPlayback(opaqueNode);
+	nodePrepared = result.wasOk() && asProcessor().getSampleRate() > 0.0 && asProcessor().getLargestBlockSize() > 0;
 	if (result.failed() && opaqueNode->ownsSnexNode())
 		failSnob(currentEffect, result.getErrorMessage());
 	else
@@ -1308,27 +1310,12 @@ Result HardcodedSwappableEffect::prepareOpaqueNode(OpaqueNode* n)
 
 	if (n != nullptr && asProcessor().getSampleRate() > 0.0 && asProcessor().getLargestBlockSize() > 0)
 	{
-#if USE_BACKEND
-		if (!n->ownsSnexNode())
-			factory->clearError();
-#endif
-
 		PrepareSpecs ps;
 		ps.numChannels = numChannelsToRender;
 		ps.blockSize = modProperties.getBlockSize(asProcessor().getLargestBlockSize());
 		ps.sampleRate = asProcessor().getSampleRate();
 		ps.voiceIndex = &polyHandler;
-		n->prepare(ps);
-		n->reset();
-
-#if USE_BACKEND
-		if (!n->ownsSnexNode())
-		{
-			auto e = factory->getError();
-			if (e.error != Error::OK)
-				return Result::fail(ScriptnodeExceptionHandler::getErrorMessage(e));
-		}
-#endif
+		n->prepare(ps); // OpaqueNode resets only after successful preparation.
 	}
 
 	return Result::ok();

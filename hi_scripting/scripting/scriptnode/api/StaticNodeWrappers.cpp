@@ -82,22 +82,8 @@ void InterpretedNode::reset()
 
 void InterpretedNode::prepare(PrepareSpecs specs)
 {
-	auto& exceptionHandler = getRootNetwork()->getExceptionHandler();
-
-	exceptionHandler.removeError(this);
-
-	try
-	{
-		this->obj.prepare(specs);
-	}
-	catch (Error& s)
-	{
-		if (obj.getWrappedObject().ownsSnexNode())
-			disconnectRuntimeTargets();
-		exceptionHandler.addError(this, s);
-	}
-
-	NodeBase::prepare(specs);
+	if (prepareWrappedNode(specs))
+		NodeBase::prepare(specs);
 }
 
 void InterpretedNode::processFrame(NodeBase::FrameType& data)
@@ -182,21 +168,8 @@ bool InterpretedModNode::isPolyphonic() const
 
 void InterpretedModNode::prepare(PrepareSpecs specs)
 {
-	auto& exceptionHandler = getRootNetwork()->getExceptionHandler();
-
-	exceptionHandler.removeError(this);
-
-	try
-	{
-		ModulationSourceNode::prepare(specs);
-		this->obj.prepare(specs);
-	}
-	catch (Error& s)
-	{
-		if (obj.getWrappedObject().ownsSnexNode())
-			disconnectRuntimeTargets();
-		exceptionHandler.addError(this, s);
-	}
+	ModulationSourceNode::prepare(specs);
+	prepareWrappedNode(specs);
 }
 
 void InterpretedModNode::processFrame(NodeBase::FrameType& data)
@@ -248,20 +221,8 @@ scriptnode::parameter::dynamic_base_holder* InterpretedCableNode::getParameterHo
 
 void InterpretedCableNode::prepare(PrepareSpecs ps)
 {
-	auto& exceptionHandler = getRootNetwork()->getExceptionHandler();
-
-	exceptionHandler.removeError(this);
-
-	try
-	{
-		this->obj.prepare(ps);
+	if (prepareWrappedNode(ps))
 		ModulationSourceNode::prepare(ps);
-		
-	}
-	catch (Error& s)
-	{
-		exceptionHandler.addError(this, s);
-	}
 }
 
 void OpaqueNodeDataHolder::setExternalData(const snex::ExternalData& d, int index)

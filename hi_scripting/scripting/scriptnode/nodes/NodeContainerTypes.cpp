@@ -351,9 +351,8 @@ void OversampleNode<OversampleFactor>::setBypassed(bool shouldBeBypassed)
 	ps.numChannels = getCurrentChannelAmount();
 	ps.voiceIndex = lastVoiceIndex;
 
-	prepare(ps);
-
-	getRootNetwork()->runPostInitFunctions();
+	if (this->prepareWithDiagnostics(ps))
+		getRootNetwork()->runPostInitFunctions();
 }
 
 template <int OversampleFactor>
@@ -490,8 +489,8 @@ void FixedBlockNode<B>::setBypassed(bool shouldBeBypassed)
 	ps.numChannels = getCurrentChannelAmount();
 	ps.voiceIndex = lastVoiceIndex;
 
-	prepare(ps);
-	getRootNetwork()->runPostInitFunctions();
+	if (this->prepareWithDiagnostics(ps))
+		getRootNetwork()->runPostInitFunctions();
 }
 
 template <int B>
@@ -555,8 +554,6 @@ void MultiChannelNode::prepare(PrepareSpecs ps)
 	auto numNodes = this->nodes.size();
 	auto numChannels = ps.numChannels;
 
-	getRootNetwork()->getExceptionHandler().removeError(this);
-
 	if (numNodes > numChannels)
 		Error::throwError(Error::TooManyChildNodes, numChannels, numNodes);
 
@@ -584,7 +581,7 @@ void MultiChannelNode::prepare(PrepareSpecs ps)
 		ps.numChannels = numChannelsThisTime;
 
 		injector.prepare(ps);
-		nodes[i]->prepare(ps);
+		nodes[i]->prepareWithDiagnostics(ps);
 
 		channelRanges[i] = { startChannel, endChannel };
 		channelIndex += numChannelsThisTime;
@@ -829,9 +826,8 @@ void SingleSampleBlockX::setBypassed(bool shouldBeBypassed)
 	ps.numChannels = getCurrentChannelAmount();
 	ps.voiceIndex = lastVoiceIndex;
 
-	prepare(ps);
-
-	getRootNetwork()->runPostInitFunctions();
+	if (prepareWithDiagnostics(ps))
+		getRootNetwork()->runPostInitFunctions();
 }
 
 void SingleSampleBlockX::prepare(PrepareSpecs ps)
@@ -1757,9 +1753,8 @@ void FixedBlockXNode::setBypassed(bool shouldBeBypassed)
 	ps.numChannels = getCurrentChannelAmount();
 	ps.voiceIndex = lastVoiceIndex;
 
-	prepare(ps);
-
-	getRootNetwork()->runPostInitFunctions();
+	if (prepareWithDiagnostics(ps))
+		getRootNetwork()->runPostInitFunctions();
 }
 
 DynamicBlockSizeNode::DynamicBlockSizeNode(DspNetwork* network, ValueTree d):
@@ -1780,8 +1775,8 @@ void DynamicBlockSizeNode::setBlockSize(double s)
 	{
 		SimpleReadWriteLock::ScopedWriteLock sl(getRootNetwork()->getConnectionLock());
 		blockSize = obj.getBlockSize();
-		prepare(lastSpecs);
-		getRootNetwork()->runPostInitFunctions();
+		if (prepareWithDiagnostics(lastSpecs))
+			getRootNetwork()->runPostInitFunctions();
 	}
 }
 

@@ -117,8 +117,5 @@ void Error::throwError(ErrorCode code, int expected_ /*= 0*/, int actual_ /*= 0*
 	throw e;
 }
 
-#if !THROW_SCRIPTNODE_ERRORS
-Error DynamicLibraryErrorStorage::currentError = Error();
-#endif
 
 }

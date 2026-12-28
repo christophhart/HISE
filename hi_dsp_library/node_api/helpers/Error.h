@@ -111,6 +111,8 @@ struct PrepareErrors
 
 	void add(const Error& error) noexcept
 	{
+		if (firstForNode != nullptr && firstForNode->isOk())
+			*firstForNode = error;
 		if (total < kCapacity)
 			diagnostics[total] = error;
 		++total;
@@ -125,6 +127,8 @@ struct PrepareErrors
 	}
 
 private:
+	friend struct snex::Types::PolyHandler::ScopedPrepareError;
+	Error* firstForNode = nullptr;
 	Error diagnostics[kCapacity];
 	int total = 0;
 };
@@ -143,19 +147,22 @@ private:
 	const int initialCount;
 };
 
-#if !THROW_SCRIPTNODE_ERRORS
-struct DynamicLibraryErrorStorage
-{
-	static Error currentError;
-};
-#endif
-
 }
 
 struct snex::Types::PolyHandler::ScopedPrepareError
 {
 	explicit ScopedPrepareError(PolyHandler* handler) noexcept;
 	~ScopedPrepareError() noexcept;
+
+	/** Only visible host nodes install a destination. Opaque descendants inherit it. */
+	struct ScopedNode
+	{
+		explicit ScopedNode(ScopedPrepareError& scope) : target(scope.active->firstForNode, &first) {}
+		scriptnode::Error first;
+
+	private:
+		juce::ScopedValueSetter<scriptnode::Error*> target;
+	};
 
 	bool isOutermost() const noexcept { return active == &storage; }
 	const scriptnode::PrepareErrors& getErrors() const noexcept { return *active; }

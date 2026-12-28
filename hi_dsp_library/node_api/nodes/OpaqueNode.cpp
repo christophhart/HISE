@@ -344,28 +344,6 @@ int StaticLibraryHostFactory::getNumDataObjects(int index, int dataTypeAsInt) co
 	return items[index].numDataObjects[dataTypeAsInt];
 }
 
-Error StaticLibraryHostFactory::getError() const
-{
-#if THROW_SCRIPTNODE_ERRORS
-	// must never happen - a static library factory either
-	// resides in the dynamic library and thus THROW_SCRIPTNODE_ERRORS==0
-	// or it will be in the compiled project and never ask this question
-	jassertfalse;
-	return {};
-#else
-	return DynamicLibraryErrorStorage::currentError;
-#endif
-}
-
-void StaticLibraryHostFactory::clearError() const
-{
-#if THROW_SCRIPTNODE_ERRORS
-	jassertfalse;
-#else
-	DynamicLibraryErrorStorage::currentError = {};
-#endif
-}
-
 #if USE_BACKEND
 ProjectNodeFactory::ProjectNodeFactory(ProjectDll::Ptr dll_, SnobCollection::Ptr snobs, SnobCollection::Ptr local) :
 	projectDll(dll_), collection(snobs), localCollection(local), numDllNodes(dll_ != nullptr ? dll_->getNumNodes() : 0)
@@ -480,28 +458,6 @@ bool ProjectNodeFactory::isThirdPartyNode(int index) const
 	return isPositiveAndBelow(index, numDllNodes) && projectDll->isThirdPartyNode(index);
 }
 
-void ProjectNodeFactory::clearError() const
-{
-	initError.clear();
-	if (projectDll != nullptr)
-		projectDll->clearError();
-}
-
-Error ProjectNodeFactory::getError() const
-{
-	if (initError.isNotEmpty())
-	{
-		Error e;
-		e.error = Error::InitialisationError;
-		return e;
-	}
-
-	if (projectDll != nullptr)
-		return projectDll->getError();
-
-	return {};
-}
-
 void ProjectNodeFactory::deinitOpaqueNode(scriptnode::OpaqueNode* n)
 {
 	// Never send a host-allocated wrapper across the project DLL heap boundary.
@@ -534,8 +490,6 @@ String ProjectDll::getFuncName(ExportedFunction f)
 	case ExportedFunction::InitOpaqueNode:		 return "initOpaqueNode";
 	case ExportedFunction::DeInitOpaqueNode:	 return "deInitOpaqueNode";
 	case ExportedFunction::GetNumDataObjects:	 return "getNumDataObjects";
-	case ExportedFunction::GetError:			 return "getError";
-	case ExportedFunction::ClearError:			 return "clearError";
 	case ExportedFunction::IsThirdPartyNode:	 return "isThirdPartyNode";
 	case ExportedFunction::GetDLLVersionCounter: return "getDllVersionCounter";
 	case ExportedFunction::GetNumNeuralModels: return "getNumNeuralModels";
@@ -620,20 +574,6 @@ void ProjectDll::deInitOpaqueNode(OpaqueNode* n)
 {
 	if (*this)
 		DLL_FUNCTION(DeInitOpaqueNode)(n);
-}
-
-void ProjectDll::clearError() const
-{
-	if (*this)
-		DLL_FUNCTION(ClearError)();
-}
-
-Error ProjectDll::getError() const
-{
-	if (*this)
-		return DLL_FUNCTION(GetError)();
-
-	return {};
 }
 
 int ProjectDll::getHash(int index) const

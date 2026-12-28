@@ -314,21 +314,31 @@ namespace prototypes
 		static T* create(void* obj) { return new (obj)T(); };
 		static void destruct(void* obj) { static_cast<T*>(obj)->~T(); }
 
-		static void prepare(void* obj, PrepareSpecs* ps) 
-		{ 
+		static void prepare(void* obj, PrepareSpecs* ps)
+		{
 #if THROW_SCRIPTNODE_ERRORS
 			static_cast<T*>(obj)->prepare(*ps);
 #else
+			prepareForDll(obj, ps);
+#endif
+		}
+
+		static void prepareForDll(void* obj, PrepareSpecs* ps) noexcept
+		{
 			try
 			{
 				static_cast<T*>(obj)->prepare(*ps);
 			}
-			catch (scriptnode::Error& e)
+			catch (const scriptnode::Error& e)
 			{
-				DynamicLibraryErrorStorage::currentError = e;
+				ps->reportError(e.error, e.expected, e.actual);
 			}
-#endif
-		};
+			catch (...)
+			{
+				// Third-party nodes must not unwind across the project DLL boundary.
+				ps->reportError(scriptnode::Error::InitialisationError, 0, 0);
+			}
+		}
 
 		template <typename PD> static void process(void* obj, PD* data) { static_cast<T*>(obj)->process(*data); }
 		template <typename PD> static void process_ref(void* obj, PD& data) { static_cast<T*>(obj)->process(data); }

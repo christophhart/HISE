@@ -408,6 +408,20 @@ protected:
 
 	WrapperType obj;
 
+	bool prepareWrappedNode(PrepareSpecs ps)
+	{
+		const bool isSnob = obj.getWrappedObject().ownsSnexNode();
+		if (isSnob && retryRuntimeTargets)
+			setRuntimeTargetsConnected(true);
+
+		ScopedErrorDetector detector(ps);
+		obj.prepare(ps);
+		retryRuntimeTargets = isSnob && !detector.isOk();
+		if (retryRuntimeTargets)
+			disconnectRuntimeTargets();
+		return detector.isOk();
+	}
+
 	dll::FactoryBase* nodeFactory = nullptr;
 
 	void* getObjectPtrFromWrapper()
@@ -437,6 +451,7 @@ private:
 #endif
 
 	WeakReference<Processor> runtimeTargetMaster;
+	bool retryRuntimeTargets = false;
 	ScopedPointer<OpaqueNodeDataHolder> opaqueDataHolder;
 
 	WrapperNode* asWrapperNode()

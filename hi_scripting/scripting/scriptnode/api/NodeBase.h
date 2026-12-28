@@ -306,6 +306,9 @@ public:
 
 	virtual void prepare(PrepareSpecs specs);
 
+	/** Host entry point. Returns false if this node or a descendant reported a failure. */
+	bool prepareWithDiagnostics(PrepareSpecs specs);
+
 	Identifier getObjectName() const final override;;
 
 	virtual void processFrame(FrameType& data) = 0;

@@ -77,6 +77,33 @@ The proposal is recorded in `guidelines/proposals/snex-prepare-exception-safety.
 
 ## M3 - Preserve native host diagnostics and recovery
 
+### Implementation reflection
+
+#### Discoveries
+
+- Local graph edits and oversampling parameter setters can trigger preparation outside DspNetwork::prepareToPlay. They need scopes at their own entry points, not only at the network root.
+
+#### Follow-ups
+
+- Verify version 13 rejection and version 14 loading, nested node attribution in ScriptFX and polyphonic HISE, and processing recovery after correcting a failed preparation in a maintainer build. The playground exercised the DLL catch helper, not a loaded DLL.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off native host diagnostics, recovery and DLL error transport. Live HISE and loaded DLL checks were not run by the agent.
+
+### Interview progress
+- Review: Show the first stored preparation error per failing node, attributed to the nearest visible node or compiled wrapper/module. Preserve unrelated diagnostics and resume processing only after successful reprepare. Guard dependent resets. Bump ProjectDll::DllUpdateCounter from 13 to 14 and require rebuilt DLLs. Retain the defensive catch inside the DLL prepare wrapper for third-party nodes: forward scriptnode::Error through PrepareSpecs::reportError with its original values, and map other exceptions to InitialisationError. Replace legacy DLL preparation error storage and host polling with the shared collector. Null handlers retain silent reporting. The DLL catch is not a fallback for exceptions crossing generated SNEX frames.
+<!-- end interview progress -->
+
+
+- Establish ownership and propagation boundaries for interpreted DspNetworks, compiled C++ networks, project DLLs and direct native callers. Decide how to support callers that currently catch errors without unwinding through generated code.
+- Integrate failure handling into native containers and existing HISE network error presentation before changing shared validation sites.
+
+### Acceptance
+
+- Trace a nested failure through each host path with a destination. Verify that dependent work stops, processing stays disabled and a corrected preparation restores operation.
+- HISE attributes the original diagnostic to the responsible node in both polyphonic and monophonic networks, including ScriptFX. Direct callers without a handler retain the documented silent behavior.
+
 ## M4 - Migrate native validation and remove SNEX catch wrappers
 
 Source-level investigation found that almost all explicit throw sites in `hi_dsp_library` belong to preparation-time validation. The original native throw sites remain unchanged despite the existing runtime target workaround.

@@ -1249,24 +1249,8 @@ void NodeContainer::prepareNodes(PrepareSpecs ps)
 
 	for (auto n : nodes)
 	{
-		if (n == nullptr)
-			continue;
-
-		
-
-		auto& eHandler = asNode()->getRootNetwork()->getExceptionHandler();
-
-		eHandler.removeError(n);
-
-		try
-		{
-			n->prepare(ps);
+		if (n != nullptr && n->prepareWithDiagnostics(ps))
 			n->reset();
-		}
-		catch (Error& e)
-		{
-			eHandler.addError(n, e);
-		}
 	}
 }
 
@@ -1388,7 +1372,7 @@ void NodeContainer::updateChannels(ValueTree v, Identifier id)
 				ps.sampleRate = originalSampleRate;
 				ps.voiceIndex = lastVoiceIndex;
 
-				asNode()->prepare(ps);
+				asNode()->prepareWithDiagnostics(ps);
 			}
 		}
 		else if (v.getParent() == getNodeTree())
@@ -1408,7 +1392,7 @@ void NodeContainer::updateChannels(ValueTree v, Identifier id)
 				ps.sampleRate = originalSampleRate;
 				ps.voiceIndex = lastVoiceIndex;
 
-				asNode()->prepare(ps);
+				asNode()->prepareWithDiagnostics(ps);
 			}
 		}
 	}

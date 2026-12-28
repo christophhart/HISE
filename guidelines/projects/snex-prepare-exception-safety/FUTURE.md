@@ -12,16 +12,6 @@
 - This project is independent of `snex-runtime-targets` M3, whose runtime target consumers are already protected by the wrapper-based workaround. There is no immediate technical dependency.
 - Resolution before `snex#R`, particularly before retiring experimental guards, is recommended sequencing rather than an established dependency.
 
-## M3 - Preserve native host diagnostics and recovery
-
-- Establish ownership and propagation boundaries for interpreted DspNetworks, compiled C++ networks, project DLLs and direct native callers. Decide how to support callers that currently catch errors without unwinding through generated code.
-- Integrate failure handling into native containers and existing HISE network error presentation before changing shared validation sites.
-
-### Acceptance
-
-- Trace a nested failure through each host path with a destination. Verify that dependent work stops, processing stays disabled and a corrected preparation restores operation.
-- HISE attributes the original diagnostic to the responsible node in both polyphonic and monophonic networks, including ScriptFX. Direct callers without a handler retain the documented silent behavior.
-
 ## M4 - Migrate native validation and remove SNEX catch wrappers
 
 - Audit preparation paths and replace throws at their source with reporting and immediate return. Cover runtime targets, sample rate, block size, channel count and mono/poly restrictions.

@@ -140,10 +140,10 @@ void DspNetwork::switchGraphBackend(NodeBase& node, snex::SnexSession& session, 
 		if (session.getLastResult().failed())
 			exceptionHandler.addCustomError(&node, Error::CompileFail, session.getLastResult().getErrorMessage());
 
-		if (exceptionHandler.isOk())
+		if (exceptionHandler.canRetryPreparation())
 			node.connectToRuntimeTarget(true); // Also supplies the existing external data to the new backend.
 
-		if (exceptionHandler.isOk() && currentSpecs)
+		if (exceptionHandler.canRetryPreparation() && currentSpecs)
 		{
 			prepareGraph(); // Already adjusted for the network's block size and processing rate.
 			return;
@@ -173,10 +173,11 @@ void DspNetwork::prepareGraph()
 	auto rootNode = getRootNode();
 	try
 	{
-		if (rootNode && exceptionHandler.isOk())
+		if (rootNode && exceptionHandler.canRetryPreparation())
 		{
-			runPostInitFunctions();
-			if (exceptionHandler.isOk()) rootNode->prepare(currentSpecs);
+			if (exceptionHandler.isOk()) runPostInitFunctions();
+			if (exceptionHandler.canRetryPreparation())
+				exceptionHandler.needsRootPrepare = !rootNode->prepareWithDiagnostics(currentSpecs);
 			if (exceptionHandler.isOk()) runPostInitFunctions();
 			if (exceptionHandler.isOk()) rootNode->reset();
 			if (exceptionHandler.isOk())
@@ -198,7 +199,9 @@ void DspNetwork::prepareGraph()
 	{
 		exceptionHandler.addCustomError(rootNode, Error::InitialisationError, "Graph preparation failed");
 	}
-	stopGraph();
+	// A validation failure can recover on reprepare. Do not retire a live graph for it.
+	if (!rootNode || !exceptionHandler.canRetryPreparation())
+		stopGraph();
 }
 
 void DspNetwork::setGraphDebugging(bool enabled)
@@ -961,7 +964,7 @@ void DspNetwork::stopNetwork()
 void DspNetwork::reset()
 {
 	SimpleReadWriteLock::ScopedWriteLock sl(getConnectionLock());
-	if (exceptionHandler.networkStopped) return;
+	if (!exceptionHandler.isOk()) return;
 
 	if (auto rn = getRootNode())
 		rn->reset();
@@ -969,9 +972,9 @@ void DspNetwork::reset()
 
 void DspNetwork::handleHiseEvent(HiseEvent& e)
 {
-	if (exceptionHandler.networkStopped) return;
+	if (!exceptionHandler.isOk()) return;
 #if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
-	if (graphSource && (!initialised || !exceptionHandler.isOk())) return;
+	if (graphSource && !initialised) return;
 #endif
 	getRootNode()->handleHiseEvent(e);
 }
@@ -1027,8 +1030,7 @@ void DspNetwork::setForwardControlsToParameters(bool shouldForward)
 void DspNetwork::prepareToPlay(double sampleRate, double blockSize)
 {
 	if (exceptionHandler.networkStopped) return;
-	// NodeContainer clears each child's diagnostics before prepare. A failed factory
-	// placeholder has no implementation to prepare, so it cannot recover that way.
+	// A failed factory placeholder has no implementation to prepare, so it cannot recover that way.
 	if (exceptionHandler.hasFailedProjectNode())
 	{
 		stopNetwork();
@@ -1068,14 +1070,21 @@ void DspNetwork::prepareToPlay(double sampleRate, double blockSize)
 			{
 				currentSpecs.voiceIndex = getPolyHandler();
 
-				getRootNode()->prepare(currentSpecs);
+				exceptionHandler.needsRootPrepare = !rootNode->prepareWithDiagnostics(currentSpecs);
 				if (exceptionHandler.hasFailedProjectNode())
 				{
 					stopNetwork();
 					return;
 				}
+				if (!exceptionHandler.isOk())
+				{
+					initialised = false;
+					return;
+				}
 				runPostInitFunctions();
-				getRootNode()->reset();
+				if (!exceptionHandler.isOk())
+					return;
+				rootNode->reset();
 			}
             
             initialised = true;
@@ -1431,15 +1440,8 @@ NodeBase* DspNetwork::createFromValueTree(bool createPolyIfAvailable, ValueTree 
 
 		if (newNode != nullptr)
 		{
-            try
-            {
-			    if(originalSampleRate > 0.0)
-				    newNode->prepare(currentSpecs);
-            }
-            catch(Error& e)
-            {
-                getExceptionHandler().addError(newNode, e);
-            }
+			if (originalSampleRate > 0.0)
+				newNode->prepareWithDiagnostics(currentSpecs);
 
 			if (currentNodeHolder == nullptr)
 			{
@@ -3069,7 +3071,7 @@ bool ScriptnodeExceptionHandler::Item::operator==(const Item& other) const
 	return node.get() == other.node.get();
 }
 
-String ScriptnodeExceptionHandler::Item::toString(const String& customErrorMessage) const
+String ScriptnodeExceptionHandler::Item::toString() const
 {
 	if (node == nullptr || error.error == Error::OK)
 		return {};
@@ -3088,7 +3090,16 @@ String ScriptnodeExceptionHandler::Item::toString(const String& customErrorMessa
 
 bool ScriptnodeExceptionHandler::isOk() const noexcept
 {
-	return !networkStopped && items.isEmpty();
+	return !networkStopped && !needsRootPrepare && items.isEmpty();
+}
+
+bool ScriptnodeExceptionHandler::canRetryPreparation() const
+{
+	for (const auto& item : items)
+		if (!item.preparation)
+			return false;
+
+	return !networkStopped;
 }
 
 bool ScriptnodeExceptionHandler::hasFailedProjectNode() const
@@ -3096,6 +3107,9 @@ bool ScriptnodeExceptionHandler::hasFailedProjectNode() const
 #if USE_BACKEND
 	for (const auto& item : items)
 	{
+		if (item.preparation)
+			continue;
+
 		auto node = item.node.get();
 		if (item.error.error == Error::InitialisationError && dynamic_cast<UncompiledNode*>(node))
 			return true;
@@ -3115,40 +3129,74 @@ void ScriptnodeExceptionHandler::addCustomError(NodeBase* n, Error::ErrorCode c,
 	addError(n, e, errorMessage);
 }
 
-void ScriptnodeExceptionHandler::addError(NodeBase* n, Error e, const String& errorMessage)
+void ScriptnodeExceptionHandler::updatePrepareError(NodeBase* n, Error error)
 {
-	customErrorMessage = errorMessage;
+	// Never clear compile, routing or other independent diagnostics during a retry.
+	for (int i = 0; i < items.size(); ++i)
+	{
+		const auto& item = items.getReference(i);
+		if (item.node != n || !item.preparation)
+			continue;
 
+		if (item.error.error == error.error && item.error.expected == error.expected
+			&& item.error.actual == error.actual)
+			return;
+
+		items.remove(i);
+		if (error.isOk())
+		{
+			refreshNodeDiagnostic(n);
+			auto last = items.getLast();
+			errorBroadcaster.sendMessage(sendNotificationAsync, last.node, last.error);
+		}
+		break;
+	}
+
+	if (!error.isOk())
+		addError(n, error, {}, true);
+}
+
+void ScriptnodeExceptionHandler::addError(NodeBase* n, Error e, const String& errorMessage, bool preparation)
+{
 	for (auto& i : items)
 	{
-		if (i.node == n)
+		if (i.node == n && i.preparation == preparation)
 		{
 			i.error = e;
+			i.customErrorMessage = errorMessage;
+			refreshNodeDiagnostic(n);
 			return;
 		}
 	}
 
-	items.add({ n, e });
+	items.add({ n, e, errorMessage, preparation });
 
-	auto ue = UriError::fail(errorMessage.isEmpty() ? getErrorMessage(e) : errorMessage);
-	ue.fillLocation(n->getLocation());
-
-	auto jp = dynamic_cast<JavascriptProcessor*>(n->getScriptProcessor());
-	jp->errorProvider.logUriError(UriError::SourceType::Scriptnode, ue);
-
+	refreshNodeDiagnostic(n);
 	errorBroadcaster.sendMessage(sendNotificationAsync, n, e);
+}
+
+void ScriptnodeExceptionHandler::refreshNodeDiagnostic(NodeBase* n) const
+{
+	if (auto jp = dynamic_cast<JavascriptProcessor*>(n->getScriptProcessor()))
+	{
+		auto location = n->getLocation();
+		for (const auto& item : items)
+		{
+			if (item.node != n)
+				continue;
+
+			auto message = item.customErrorMessage;
+			auto ue = UriError::fail(message.isEmpty() ? getErrorMessage(item.error) : message);
+			ue.fillLocation(location);
+			jp->errorProvider.logUriError(UriError::SourceType::Scriptnode, ue);
+			return;
+		}
+		jp->errorProvider.logUriError(UriError::SourceType::Scriptnode, UriError::reset(location));
+	}
 }
 
 void ScriptnodeExceptionHandler::removeError(NodeBase* n, Error::ErrorCode errorToRemove)
 {
-	if (n != nullptr)
-	{
-		auto jp = dynamic_cast<JavascriptProcessor*>(n->getScriptProcessor());
-		jp->errorProvider.logUriError(UriError::SourceType::Scriptnode, UriError::reset(n->getLocation()));
-	}
-
-	customErrorMessage = {};
-
 	bool didSomething = false;
 
 	for (int i = 0; i < items.size(); i++)
@@ -3173,6 +3221,9 @@ void ScriptnodeExceptionHandler::removeError(NodeBase* n, Error::ErrorCode error
 			didSomething = true;
 		}
 	}
+
+	if (n != nullptr)
+		refreshNodeDiagnostic(n);
 
 	auto lastItem = items.getLast();
 
@@ -3224,7 +3275,7 @@ bool ScriptnodeExceptionHandler::autofixFirstError(String& fixedNodeId, String& 
 			continue;
 
 		fixedNodeId = node->getCurrentId();
-		beforeError = item.toString(customErrorMessage);
+		beforeError = item.toString();
 		autofix(node);
 		afterError = getErrorMessage(nullptr);
 		return true;
@@ -3292,7 +3343,7 @@ String ScriptnodeExceptionHandler::getErrorMessage(const NodeBase* n) const
 	{
 		if (i.node == n || n == nullptr)
 		{
-			return i.toString(customErrorMessage);
+			return i.toString();
 		}
 	}
 

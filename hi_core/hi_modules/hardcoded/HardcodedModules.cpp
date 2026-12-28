@@ -707,17 +707,7 @@ Result HardcodedTimeVariantModulator::prepareOpaqueNode(scriptnode::OpaqueNode *
         ps.blockSize = asProcessor().getLargestBlockSize() / HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
         ps.sampleRate = asProcessor().getSampleRate() / (double)HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
         ps.voiceIndex = &polyHandler;
-        n->prepare(ps);
-        n->reset();
-
-#if USE_BACKEND
-		if (!n->ownsSnexNode())
-		{
-			auto e = factory->getError();
-			if (e.error != Error::OK)
-				return Result::fail(ScriptnodeExceptionHandler::getErrorMessage(e));
-		}
-#endif
+		n->prepare(ps);
     }
 
 	return Result::ok();
@@ -836,7 +826,6 @@ Result HardcodedEnvelopeModulator::prepareOpaqueNode(scriptnode::OpaqueNode* n)
 		ps.sampleRate = asProcessor().getSampleRate() / (double)HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
 		ps.voiceIndex = &polyHandler;
 		n->prepare(ps);
-		n->reset();
 	}
 
 	return Result::ok();

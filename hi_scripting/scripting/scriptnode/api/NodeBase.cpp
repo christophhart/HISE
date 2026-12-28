@@ -134,6 +134,12 @@ NodeBase::~NodeBase()
 	parameters.clear();
 }
 
+bool NodeBase::prepareWithDiagnostics(PrepareSpecs specs)
+{
+	auto& handler = getRootNetwork()->getExceptionHandler();
+	return handler.runPreparation(this, specs, [&]() { prepare(specs); });
+}
+
 void NodeBase::prepare(PrepareSpecs specs)
 {
 	if(lastSpecs.numChannels == 0)

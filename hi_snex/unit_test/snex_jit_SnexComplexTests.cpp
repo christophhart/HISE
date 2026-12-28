@@ -1101,6 +1101,57 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 		}
 	}
 
+	/** Setup: A visible container with an opaque third-party child using the DLL prepare boundary.
+	 *  Scenario: Throw a typed and an unknown exception, then report a parent error and retry.
+	 *  Expected: No exception escapes, each visible node retains its first error, and retry starts clean.
+	 */
+	if (shouldRunTest("native-prepare-diagnostics"))
+	{
+		using Error = scriptnode::Error;
+		using Scope = PolyHandler::ScopedPrepareError;
+		struct ThirdParty
+		{
+			void prepare(PrepareSpecs ps)
+			{
+				if (ps.numChannels != 2)
+					Error::throwError(Error::ChannelMismatch, 2, ps.numChannels);
+				if (ps.blockSize == 0)
+					throw 42;
+			}
+		} child;
+		using Boundary = scriptnode::prototypes::static_wrappers<ThirdParty>;
+
+		for (bool enabled : { false, true })
+		{
+			PolyHandler handler(enabled);
+			PrepareSpecs ps { 48000.0, 64, 1, &handler };
+			{
+				Scope root(&handler);
+				Scope::ScopedNode parent(root);
+				{
+					Scope nested(&handler);
+					Scope::ScopedNode visible(nested);
+					Boundary::prepareForDll(&child, &ps);
+					ps.numChannels = 2;
+					ps.blockSize = 0;
+					Boundary::prepareForDll(&child, &ps);
+					expect(visible.first.error == Error::ChannelMismatch);
+					expect(visible.first.expected == 2 && visible.first.actual == 1);
+				}
+				expect(parent.first.isOk() && ps.hasError());
+				expectEquals(root.getErrors().getNumErrors(), 2);
+				expect(root.getErrors()[1].error == Error::InitialisationError);
+				ps.reportError(Error::IllegalBlockSize, 64, 0);
+				expect(parent.first.error == Error::IllegalBlockSize);
+			}
+			Scope retry(&handler);
+			Scope::ScopedNode visible(retry);
+			ps.blockSize = 64;
+			Boundary::prepareForDll(&child, &ps);
+			expect(visible.first.isOk() && !ps.hasError());
+		}
+	}
+
 	if (!shouldRunTest("runtime-target-dispatch"))
 		return;
 
