@@ -88,3 +88,18 @@ For `input / 20000` with `double input = 10000.0`, the interpreter and JIT both 
 - O3 alone lost the unselected ternary arm's conversion type and rewrote division by three using rounded reciprocals. Exact comparisons reproduced both defects on both backends.
 
 <!-- end implementation reflection -->
+
+
+## G - Run regression suites, reconcile changed expectations and verify the B6.5 Half<20000> DSP case against native C++
+
+### Implementation reflection
+
+#### Discoveries
+
+- Inlining removed the last call but left x30 allocated as a temporary. Guarding MIR's AArch64 leaf frame omission with the used-register bitmap fixed the baseline nested-loop crash. Retain the guard when updating vendored MIR.
+
+#### Deviations
+
+- Recreated B6.5 in the playground using emitted cable code and native math.mul stereo samples. This verifies the integer divisor without a deployed DLL or ScriptFX render.
+
+<!-- end implementation reflection -->

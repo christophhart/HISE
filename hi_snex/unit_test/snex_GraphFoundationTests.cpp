@@ -947,6 +947,56 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expect(!cable.sourceMap.record(code, "Value"));
 		}
 
+		if (shouldRunTest("Half integer conversion parity"))
+		{
+			/** Setup: B6.5 graph with an integer template divisor feeding math.mul.
+			 *  Scenario: Compile the emitted cable expression on each backend at O0 and O3.
+			 *  Expected: Exact agreement with native C++ for the control and resulting stereo samples.
+			 */
+			using Graph = scriptnode::dsl::Compiler;
+			Graph::Input input;
+			input.graphId = "HalfParity";
+			input.source = "const convert Half<N> { $hz -> input / N -> $norm };\n"
+			               "export { Graph:math.mul[@mix]; Parameters:{ Level[$hz] => Half<20000> => @mix; }; };";
+			scriptnode::metadata::Catalogue catalogue;
+			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+			auto result = Graph::compile(input, catalogue);
+			for (const auto& issue : result.errors) expect(false, issue.errorMessage);
+			auto nodes = result.network.getChild(0).getChildWithName("Nodes");
+			auto offline = nodes.getChildWithProperty("FactoryPath", "container.offline").getChildWithName("Nodes");
+			auto cable = offline.getChildWithProperty("FactoryPath", "control.cable_expr");
+			auto code = cable.getChildWithName("Properties").getChildWithProperty("ID", "Code")["Value"].toString();
+			expectEquals(code.removeCharacters(" ()"), String("input/20000"));
+			if (code.isEmpty()) return;
+
+			for (bool interpret : { true, false })
+			{
+				for (bool optimized : { false, true })
+				{
+					GlobalScope scope;
+					if (optimized)
+						for (auto pass : OptimizationIds::Helpers::getAllIds())
+							scope.addOptimization(pass);
+					Compiler compiler(scope);
+					compiler.setUseInterpreter(interpret);
+					auto object = compiler.compileJitObject("double calc(double input) { return " + code + "; }");
+					auto status = compiler.getCompileResult();
+					expect(status.wasOk(), status.getErrorMessage());
+					if (status.failed()) continue;
+					for (double frequency : { 0.0, 10000.0, 20000.0 })
+					{
+						const auto expected = frequency / 20000;
+						const auto actual = object["calc"].call<double>(frequency);
+						expectEquals(actual, expected);
+						span<float, 2> frame = { 0.75f, -0.5f };
+						scriptnode::math::Operations::mul::opSingle(frame, float(actual));
+						expectEquals(frame[0], float(0.75 * expected));
+						expectEquals(frame[1], float(-0.5 * expected));
+					}
+				}
+			}
+		}
+
 		if (shouldRunTest("Live graph source edits"))
 		{
 			/** Setup: A macro, two shared nodes and directly editable literals in an external document.
