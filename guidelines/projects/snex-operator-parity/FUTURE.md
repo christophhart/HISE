@@ -1,6 +1,8 @@
 # Outstanding work - snex-operator-parity
 
-### Initialization review
+### Initialization review (historical, superseded by PLAN.md)
+
+The original proposal below was split into A-G. The execution contract in PLAN.md resolves the design questions, and VERIFICATION.md records the scope of the graph test.
 
 - The proposal supplies no numbered phases, stable milestone IDs or agreed execution breakdown. The local scope is represented as one generated milestone; separate audit, implementation and verification milestones have not been established.
 - Which C++ language version defines compatibility where standards differ?
@@ -9,9 +11,9 @@
 
 ### Outstanding notes
 
-The external B6.5 native DLL comparison remains outstanding. The anticipated interpreted-versus-native discrepancy has not yet been measured directly. The original DSP fixtures, rendered WAVs and comparison reports were reported as retained.
+The graph DSL project accepted B6.5 after native DLL comparisons using the double-divisor workaround. SNEX G verified the recreated integer-divisor case against host C++ without a deployed DLL or ScriptFX render. A deployed comparison of that corrected case remains unverified. The original temporary assets were absent at audit.
 
-## operator-parity - Implement and verify C++-compatible SNEX expression semantics
+### Original proposal - Implement and verify C++-compatible SNEX expression semantics
 
 ### Audit expression semantics
 - Check whether the parser implements C++ precedence and associativity for every supported operator, including interactions between arithmetic, unary, comparison, logical, bitwise, conditional and assignment operators. No precedence defect has been established yet.

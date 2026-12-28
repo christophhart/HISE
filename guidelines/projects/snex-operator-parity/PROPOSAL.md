@@ -1,3 +1,8 @@
+> Original proposal - read-only historical reference.
+> The actual implementation is subject to change. Consult PLAN.md and SPEC.md for current requirements.
+> Do not update this snapshot during implementation. Compare it with HISTORY.md at completion.
+> Original location for resolving relative links: guidelines/proposals/snex-operator-cpp-parity.md
+
 # C++-Compatible Operator Precedence and Type Promotion in SNEX
 
 Align SNEX operator precedence, implicit type conversions and arithmetic evaluation with C++ so that interpreted, JIT-compiled and exported native code produce identical results for supported expressions.

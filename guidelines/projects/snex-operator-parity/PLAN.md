@@ -1,5 +1,7 @@
 # snex-operator-parity
 
+Project status: Completed
+
 North Star: SNEX developers can rely on supported expressions to produce the same results as C++ across interpreted, JIT-compiled, and exported native code.
 
 Align SNEX operator precedence, implicit conversions and arithmetic evaluation with C++ so interpreted, JIT-compiled and exported native code produce identical results for supported expressions.
@@ -23,17 +25,24 @@ Align SNEX operator precedence, implicit conversions and arithmetic evaluation w
 
 ## Milestones
 
-- [ ] A - Audit supported operators, precedence, conversion paths, overloads and checkAndSetType callers; inventory discrepancies
+- [x] A - Audit supported operators, precedence, conversion paths, overloads and checkAndSetType callers; inventory discrepancies
+  Status: accepted
   Interview: pending
-- [ ] B - Build native C++ differential tests for acceptance, rejection, types and values against interpreter and JIT at O0 and O3
+- [x] B - Build native C++ differential tests for acceptance, rejection, types and values against interpreter and JIT at O0 and O3
+  Status: accepted
   Interview: pending
-- [ ] C - Verify precedence and associativity across supported operators and correct confirmed parser discrepancies
+- [x] C - Verify precedence and associativity across supported operators and correct confirmed parser discrepancies
+  Status: accepted
   Interview: pending
-- [ ] D - Resolve numeric literals, unary promotions and binary arithmetic locally before destination conversion; preserve integer division
+- [x] D - Resolve numeric literals, unary promotions and binary arithmetic locally before destination conversion; preserve integer division
+  Status: accepted
   Interview: pending
-- [ ] E - Align assignments, arguments, returns, casts, comparisons, conditionals, logical and bitwise operations, shifts and SNEX-specific overloads
+- [x] E - Align assignments, arguments, returns, casts, comparisons, conditionals, logical and bitwise operations, shifts and SNEX-specific overloads
+  Status: accepted
   Interview: pending
-- [ ] F - Verify and correct constant folding, compile-time evaluation and optimizer behavior across both backends
+- [x] F - Verify and correct constant folding, compile-time evaluation and optimizer behavior across both backends
+  Status: accepted
   Interview: pending
-- [ ] G - Run regression suites, reconcile changed expectations and verify the B6.5 Half<20000> DSP case against native C++
+- [x] G - Run regression suites, reconcile changed expectations and verify the B6.5 Half<20000> DSP case against native C++
+  Status: accepted
   Interview: pending

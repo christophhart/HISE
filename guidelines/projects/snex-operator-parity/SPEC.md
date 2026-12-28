@@ -18,9 +18,11 @@
 - Operator-specific conversion rules take precedence over generic numeric promotion.
 
 ### Possible implementation
-A shared type resolution mechanism could determine operand legality, required operand types, conversions before evaluation and the resulting expression type for each operation. Arithmetic operators could share common rules while assignments, comparisons, shifts and other operators retain specialized behavior. Numeric ranking alone is insufficient for complete C++ semantics; complex types and overloaded operators require separate consideration.
+The implementation shares numeric ranking through `TypeInfo::commonNumericType()`. Supported operators retain their own legality, conversion and overload rules. Native complex-type and overload behavior remains the reference; shifts are outside the existing grammar.
 
 
 ## Refinements - Contract updates
 
 - Project: Freeze existing native C++ behavior, including SNEX-specific types and overloads, as the reference for acceptance, rejection, expression types and results. SNEX must reject constructs rejected by native C++ rather than changing native operators or adding features. Defer useful rejected constructs to a follow-up implementing them on both sides together. This supersedes the unresolved conversion policy for complex types and overloaded operators.
+
+- Project: Explicitly stage milestone-attributable files as necessary and commit each completed milestone locally, leaving unrelated changes untouched. This supersedes the proposed staging-only delivery rule. No push or merge is authorized.
