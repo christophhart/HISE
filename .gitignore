@@ -154,6 +154,8 @@ tools/snex_playground/cdb_unittest.log
 tools/snex_playground/__pycache__/
 
 # Minimal runner local output (also ignored by its local, untracked .gitignore).
+tools/hizywizard/Builds/
+tools/hizywizard/JuceLibraryCode/
 tools/snex_compiler/Builds/
 tools/snex_compiler/JuceLibraryCode/
 dtools/snex_compiler/__pycache__/

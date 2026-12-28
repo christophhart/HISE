@@ -7,43 +7,6 @@
 - The original interactive handoff is missing. Reconcile H5 directly with the `snex-interactive-graph` editor owner; embedded editor behavior stays with H5. See [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
 - Coordinate future maintenance of [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) with `snex-api-catalogue` for authoring changes after migration.
 
-## J-A.3 - Foundation exit fixtures
-
-Requires the projection (J-A.1) and parser (J-A.2). Neither alone proves a round trip.
-
-Bring the standalone JUCE console skeleton in `tools/hizywizard/` forward from J-C.1. Coordinate maintainer-owned Projucer setup and builds. Use this runner rather than a temporary SNEX harness. No editor, builtin registration, discovery or generation dependencies.
-
-Write external fixtures first under `tools/hizywizard/tests/parser/`. Each JSON file supplies `input` lines, `expected` structured data and `warnings` with original line and token expectations. `hizywizard --test` runs all suites; `hizywizard --test:parser` selects parser fixtures. Load cases at runtime so fixture edits need no rebuild. Compare parsed data and diagnostics, validate the schema and check JSON -> ValueTree -> binary -> ValueTree -> JSON equality. Report failing cases and exit nonzero on failure.
-
-Keep focused C++ checks for native functions, buffers, evaluator reentry, exact JUCE var types and other cases JSON cannot represent. Use guarded unity sources for HISE unit tests, never header registration.
-
-Exercise this structured body in J-A; prepend `@node core.gain` as the first meaningful content for J-C:
-
-````cpp
-/** @brief Applies a gain factor with smoothing.
- *  @description The gain is specified in decibels.
- *  @param Gain: The gain in decibels.
- *  @hint Set smoothing to zero for immediate changes.
- *  @warning Headroom: Positive gain may cause clipping.
- *  @example `core.gain[Gain:-6]`
- *  @example
- *  ```snex
- *  define @gain = core.gain;
- *  @gain { Folded:true; };
- *  export @gain;
- *  ```
- *  @see math.mul
- *  @tags gain, volume, attenuation
- */
-````
-
-### Acceptance
-
-- Cover missing versus explicit defaults, primitive and nested record arrays, absent/empty/singleton collections, repeated evaluations, malformed trees and unsupported functions/buffers with unchanged targets.
-- Check mixed paragraph styles, names with spaces, URLs, titled warnings, fenced `@warning`, multiple examples, distinct Gate kinds, plain comments and error spans.
-- After projection and readback, `Gain` retains its description; the untitled hint precedes the warning titled `Headroom`; both code bodies survive, only the second with language `snex`. Treat `@gain` as code.
-- Verify `::` and `://` do not create false titles. Inject malformed tags before valid entries and verify recovery and original spans.
-
 ## J-C.1 - Hizywizard discovery, generated resources and lifecycle
 
 Requires the J-A.3 foundation exit fixtures before generating builtin resources.

@@ -1,0 +1,32 @@
+{
+    "input": [
+        "/** First **paragraph**",
+        " * wraps here.",
+        " *",
+        " * More `details`.",
+        " * @member Source: First line.",
+        " *",
+        " * Second paragraph.",
+        " * @hint See https://example.com/",
+        " * @warning Use Math::abs here.",
+        " * @example",
+        " * ```",
+        " * if (active)",
+        " *     @warning is code",
+        " * ```",
+        " * @returns A sample.",
+        " */"
+    ],
+    "expected": {
+        "description":"First **paragraph**\nwraps here.",
+        "details":"More `details`.",
+        "members":[{"kind":"member", "id":"Source", "description":"First line.", "details":"Second paragraph."}],
+        "admonitions":[
+            {"kind":"hint", "body":"See https://example.com/"},
+            {"kind":"warning", "body":"Use Math::abs here."}
+        ],
+        "examples":[{"code":"if (active)\n    @warning is code"}],
+        "returns":"A sample."
+    },
+    "warnings": []
+}

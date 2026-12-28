@@ -1,0 +1,5 @@
+{
+    "input": ["/* Plain text.", " * @unknown is literal.", " */"],
+    "expected": {"description":"Plain text.\n@unknown is literal."},
+    "warnings": []
+}

@@ -1,0 +1,35 @@
+{
+    "input": [
+        "/** @brief Applies a gain factor with smoothing.",
+        " *  @description The gain is specified in decibels.",
+        " *  @param Gain: The gain in decibels.",
+        " *  @hint Set smoothing to zero for immediate changes.",
+        " *  @warning Headroom: Positive gain may cause clipping.",
+        " *  @example `core.gain[Gain:-6]`",
+        " *  @example",
+        " *  ```snex",
+        " *  define @gain = core.gain;",
+        " *  @gain { Folded:true; };",
+        " *  export @gain;",
+        " *  ```",
+        " *  @see math.mul",
+        " *  @tags gain, volume, attenuation",
+        " */"
+    ],
+    "expected": {
+        "description": "Applies a gain factor with smoothing.",
+        "details": "The gain is specified in decibels.",
+        "members": [{"kind":"param", "id":"Gain", "description":"The gain in decibels."}],
+        "admonitions": [
+            {"kind":"hint", "body":"Set smoothing to zero for immediate changes."},
+            {"kind":"warning", "title":"Headroom", "body":"Positive gain may cause clipping."}
+        ],
+        "examples": [
+            {"code":"core.gain[Gain:-6]"},
+            {"language":"snex", "code":"define @gain = core.gain;\n@gain { Folded:true; };\nexport @gain;"}
+        ],
+        "see": ["math.mul"],
+        "tags": ["gain", "volume", "attenuation"]
+    },
+    "warnings": []
+}

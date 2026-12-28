@@ -12,7 +12,8 @@ Turn Javadoc-style comments into shared inline help for user code and built-in S
 - [x] J-A.2 - Shared Javadoc language and diagnostics
   Status: accepted
   Interview: review
-- [ ] J-A.3 - Foundation exit fixtures
+- [x] J-A.3 - Foundation exit fixtures
+  Status: accepted
   Requires: #J-A.1, #J-A.2
   Interview: pending
 - [ ] J-C.1 - Hizywizard discovery, generated resources and lifecycle

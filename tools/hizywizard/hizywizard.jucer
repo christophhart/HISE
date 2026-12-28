@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<JUCERPROJECT id="HzWz01" name="hizywizard" projectType="consoleapp" cppLanguageStandard="17"
+              version="1.0.0" bundleIdentifier="com.hise.hizywizard" jucerFormatVersion="1"
+              defines="HI_RUN_UNIT_TESTS=0" displaySplashScreen="0" reportAppUsage="0">
+  <MAINGROUP id="HzMain" name="hizywizard">
+    <GROUP id="HzSrc1" name="Source">
+      <FILE id="HzCpp1" name="Main.cpp" compile="1" resource="0" file="Source/Main.cpp" />
+      <FILE id="HzCpp2" name="NativeChecks.cpp" compile="0" resource="0" file="Source/NativeChecks.cpp" />
+    </GROUP>
+  </MAINGROUP>
+  <EXPORTFORMATS>
+    <XCODE_MAC targetFolder="Builds/MacOSX">
+      <CONFIGURATIONS>
+        <CONFIGURATION name="Debug" isDebug="1" targetName="hizywizard" />
+        <CONFIGURATION name="Release" isDebug="0" targetName="hizywizard" />
+      </CONFIGURATIONS>
+      <MODULEPATHS>
+        <MODULEPATH id="hi_dsp_library" path="../../" />
+        <MODULEPATH id="hi_lac" path="../../" />
+        <MODULEPATH id="hi_tools" path="../../" />
+        <MODULEPATH id="hi_zstd" path="../../" />
+        <MODULEPATH id="juce_audio_basics" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_audio_devices" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_audio_formats" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_audio_processors" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_core" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_cryptography" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_data_structures" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_dsp" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_events" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_graphics" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_gui_basics" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_gui_extra" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_product_unlocking" path="../../JUCE/modules" />
+      </MODULEPATHS>
+    </XCODE_MAC>
+    <LINUX_MAKE targetFolder="Builds/LinuxMakefile">
+      <CONFIGURATIONS>
+        <CONFIGURATION name="Debug" isDebug="1" targetName="hizywizard" />
+        <CONFIGURATION name="Release" isDebug="0" targetName="hizywizard" />
+      </CONFIGURATIONS>
+      <MODULEPATHS>
+        <MODULEPATH id="hi_dsp_library" path="../../" />
+        <MODULEPATH id="hi_lac" path="../../" />
+        <MODULEPATH id="hi_tools" path="../../" />
+        <MODULEPATH id="hi_zstd" path="../../" />
+        <MODULEPATH id="juce_audio_basics" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_audio_devices" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_audio_formats" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_audio_processors" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_core" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_cryptography" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_data_structures" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_dsp" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_events" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_graphics" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_gui_basics" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_gui_extra" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_product_unlocking" path="../../JUCE/modules" />
+      </MODULEPATHS>
+    </LINUX_MAKE>
+    <VS2026 targetFolder="Builds/VisualStudio2026" extraCompilerFlags="/bigobj">
+      <CONFIGURATIONS>
+        <CONFIGURATION name="Debug" isDebug="1" targetName="hizywizard" />
+        <CONFIGURATION name="Release" isDebug="0" targetName="hizywizard" />
+      </CONFIGURATIONS>
+      <MODULEPATHS>
+        <MODULEPATH id="hi_dsp_library" path="../../" />
+        <MODULEPATH id="hi_lac" path="../../" />
+        <MODULEPATH id="hi_tools" path="../../" />
+        <MODULEPATH id="hi_zstd" path="../../" />
+        <MODULEPATH id="juce_audio_basics" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_audio_devices" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_audio_formats" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_audio_processors" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_core" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_cryptography" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_data_structures" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_dsp" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_events" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_graphics" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_gui_basics" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_gui_extra" path="../../JUCE/modules" />
+        <MODULEPATH id="juce_product_unlocking" path="../../JUCE/modules" />
+      </MODULEPATHS>
+    </VS2026>
+  </EXPORTFORMATS>
+  <MODULES>
+    <MODULE id="hi_dsp_library" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="hi_lac" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="hi_tools" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="hi_zstd" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_devices" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_formats" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_processors" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_core" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_cryptography" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_data_structures" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_dsp" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_events" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_graphics" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_gui_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_gui_extra" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_product_unlocking" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+  </MODULES>
+  <JUCEOPTIONS JUCE_LOAD_CURL_SYMBOLS_LAZILY="0" HI_EXPORT_DSP_LIBRARY="0" HISE_INCLUDE_RLOTTIE="0"
+               SNEX_STANDALONE_PLAYGROUND="0" HISE_INCLUDE_SNEX="0" HISE_INCLUDE_RT_NEURAL="0"
+               HISE_INCLUDE_SNOB="0" HISE_NO_GUI_TOOLS="1" HISE_INCLUDE_DIAGNOSTIC_TOOLS="0"
+               HISE_INCLUDE_SCRIPTNODE_DATABASE="0" HISE_INCLUDE_SCRIPTNODE_METADATA="0"
+               HISE_INCLUDE_SCRIPTNODE_DOCS="0" HISE_INCLUDE_GRAPH_PREPROCESSOR="0"
+               JUCE_WASAPI="0" JUCE_DIRECTSOUND="0" JUCE_ALSA="0" JUCE_USE_ANDROID_OBOE="0"
+               JUCE_USE_FLAC="1" JUCE_USE_OGGVORBIS="0" JUCE_USE_CURL="0" JUCE_USE_DIRECTWRITE="0"
+               JUCE_WEB_BROWSER="0" />
+</JUCERPROJECT>

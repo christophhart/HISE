@@ -1,0 +1,31 @@
+{
+    "input": [
+        "/** Envelope.",
+        " * @tparam Bad: Not supported.",
+        " * @param Missing Colon",
+        " * @param Gate: Opens the envelope.",
+        " * @param Gate: Duplicate.",
+        " * @details Do not attach this to the first Gate.",
+        " * @example missing delimiters",
+        " * @output Gate: Gate signal.",
+        " * @param Freq Ratio: Frequency ratio.",
+        " * @example ```cpp",
+        " * @warning This is code.",
+        " */"
+    ],
+    "expected": {
+        "description": "Envelope.",
+        "members": [
+            {"kind":"param", "id":"Gate", "description":"Opens the envelope."},
+            {"kind":"output", "id":"Gate", "description":"Gate signal."},
+            {"kind":"param", "id":"Freq Ratio", "description":"Frequency ratio."}
+        ]
+    },
+    "warnings": [
+        {"line":2, "token":"@tparam"},
+        {"line":3, "token":"Missing Colon"},
+        {"line":5, "token":"Gate"},
+        {"line":7, "token":"@example"},
+        {"line":10, "token":"@example"}
+    ]
+}

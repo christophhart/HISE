@@ -86,3 +86,55 @@ Implement paragraph and tag parsing, named annotations, ordered admonitions, exa
 - Return recoverable entries with precise original offending tag/name spans for unknown tags, malformed names, duplicates and invalid examples.
 - Preserve Markdown, relative indentation, distinct annotation kinds, example bodies and optional fence languages.
 - Exercise the language and recovery fixtures in J-A.3.
+
+
+## J-A.3 - Foundation exit fixtures
+
+### Implementation reflection
+
+#### Discoveries
+
+- The standalone runner verified both parser fixtures and native projection checks without a SNEX harness. JSON cases load at runtime, so new cases need no rebuild.
+
+#### Friction
+
+- The first Hizywizard build exposed untracked binaries and generated IDE files. Reusing the snex_compiler ignore rules kept generated artifacts out of version control.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off after the Windows Hizywizard build and 5/5 passing checks.
+
+Requires the projection (J-A.1) and parser (J-A.2). Neither alone proves a round trip.
+
+Bring the standalone JUCE console skeleton in `tools/hizywizard/` forward from J-C.1. Coordinate maintainer-owned Projucer setup and builds. Use this runner rather than a temporary SNEX harness. No editor, builtin registration, discovery or generation dependencies.
+
+Write external fixtures first under `tools/hizywizard/tests/parser/`. Each JSON file supplies `input` lines, `expected` structured data and `warnings` with original line and token expectations. `hizywizard --test` runs all suites; `hizywizard --test:parser` selects parser fixtures. Load cases at runtime so fixture edits need no rebuild. Compare parsed data and diagnostics, validate the schema and check JSON -> ValueTree -> binary -> ValueTree -> JSON equality. Report failing cases and exit nonzero on failure.
+
+Keep focused C++ checks for native functions, buffers, evaluator reentry, exact JUCE var types and other cases JSON cannot represent. Use guarded unity sources for HISE unit tests, never header registration.
+
+Exercise this structured body in J-A; prepend `@node core.gain` as the first meaningful content for J-C:
+
+````cpp
+/** @brief Applies a gain factor with smoothing.
+ *  @description The gain is specified in decibels.
+ *  @param Gain: The gain in decibels.
+ *  @hint Set smoothing to zero for immediate changes.
+ *  @warning Headroom: Positive gain may cause clipping.
+ *  @example `core.gain[Gain:-6]`
+ *  @example
+ *  ```snex
+ *  define @gain = core.gain;
+ *  @gain { Folded:true; };
+ *  export @gain;
+ *  ```
+ *  @see math.mul
+ *  @tags gain, volume, attenuation
+ */
+````
+
+### Acceptance
+
+- Cover missing versus explicit defaults, primitive and nested record arrays, absent/empty/singleton collections, repeated evaluations, malformed trees and unsupported functions/buffers with unchanged targets.
+- Check mixed paragraph styles, names with spaces, URLs, titled warnings, fenced `@warning`, multiple examples, distinct Gate kinds, plain comments and error spans.
+- After projection and readback, `Gain` retains its description; the untitled hint precedes the warning titled `Headroom`; both code bodies survive, only the second with language `snex`. Treat `@gain` as code.
+- Verify `::` and `://` do not create false titles. Inject malformed tags before valid entries and verify recovery and original spans.
