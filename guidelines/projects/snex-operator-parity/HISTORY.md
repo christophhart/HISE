@@ -1,0 +1,37 @@
+# History - snex-operator-parity
+
+### Source-reported history
+
+Source: `guidelines/proposals/snex-operator-cpp-parity.md`.
+
+The external `snex-graph-dsl` B6.5 typed conversions and scaling verification passed 20 of 21 interpreted graph probes. The failing `Half<20000>` expression exposed the SNEX arithmetic bug independently of DSL template substitution. B6.5 is a direct consumer of the correction, not a local milestone.
+
+## operator-parity - Implement and verify C++-compatible SNEX expression semantics
+
+The reported root cause is `Expression::checkAndSetType()` in `hi_snex/snex_jit/snex_jit_OperationsBase.cpp:226`:
+
+```cpp
+for (int i = offset; i < getNumChildStatements(); i++)
+{
+    auto thisType = getChildStatement(i)->getTypeInfo();
+    if (thisType.isComplexType())
+        continue;
+
+    exprType = thisType;
+}
+```
+
+The last native operand determines the expression type, and both operands are subsequently cast to that type. Because this occurs during type checking, both execution backends are affected independently of optimization level.
+
+For `input / 20000` with `double input = 10000.0`, the interpreter and JIT both returned `0.0` at O0 and O3 instead of the expected C++ result `0.5`. With `double x = 0.5`, SNEX returned `1.0` for `x + 1` but `1.5` for `1 + x`, whereas C++ expects `1.5` for both.
+
+
+## A - Audit supported operators, precedence, conversion paths, overloads and checkAndSetType callers; inventory discrepancies
+
+### Implementation reflection
+
+#### Discoveries
+
+- Native span scalar compound arithmetic uses a templated operand and an exact element-type check, not an implicitly converting scalar parameter. Mismatched scalar types fall through to the span-to-span implementation, explaining why ordinary numeric conversion rules cannot determine overload acceptance.
+
+<!-- end implementation reflection -->
