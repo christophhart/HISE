@@ -55,6 +55,12 @@ The reader requires exact metadata consumption.
    including whitespace and line endings. Not recomputed from the prepared payload.
 7. `list<string> optimizations`, then `list<string> includedLibraries`.
 8. `list<(string id, string abiSignature)> functions`. MIR names and register signatures are local only.
+   In v9 the optional `connectToRuntimeTarget` callback uses `void(int,runtime_target::connection*)`.
+   The [loader](../../hi_snex/snex_snob/SnobCallableObject.cpp) handles internal per-placement
+   `snexCableBindN` (`void(CableBinding*)`) and `snexCableValueN` (`void(double)`) records before public
+   parameter setters. The delivery function shares the setter signature, not its parameter index or role.
+   Each instance resolves its own functions and binds its cables again. No live host connection, binding or
+   function address is serialized. These are existing v9 records, not additional fields.
 9. `list<(u8 isDebugCall, string id, string signature)> callbacks`. Flag is 0 or 1; ID is `Class::method`.
 10. `list<string> parameterUnits`: empty or one per parameter in index order.
 11. `list<(string owner, list<string> names)> parameterEnums`: unique scopes, including helper types.

@@ -84,16 +84,38 @@ Pass the root `Node` with its `Network` parent attached to `ValueTreeBuilder` us
 The file-scope `#parameters <NodeId>` block is the public interface. Use normal source analysis to
 populate the wrapped creation context and resolve `Parameters::Name` in declaration order. There is
 no separate builder-supplied parameter vector. On failure check `r`; no partial source is returned.
-The current profile covers `core.gain` and `math.tanh` in flat or nested non-empty chains. Root
-parameters can target multiple leaves across container boundaries, with matching or converted linear
-ranges. Nested local parameter interfaces, inverted or nonlinear XML ranges, modulation and data slots
-remain outside this profile.
+The [JIT exporter](../../hi_snex/snex_cpp_builder/snex_jit_ValueTreeBuilder.cpp) accepts `core.gain`,
+`math.tanh`, fixed `routing.global_cable` targets, `core.global_mod`, `core.extra_mod` and `core.pitch_mod`
+in supported flat or nested non-empty chains. Root parameters can target multiple leaves across container
+boundaries with matching or converted linear ranges. Runtime target consumers do not imply support for
+arbitrary modulation wiring or external data slots. Nested local parameter interfaces and inverted or
+nonlinear XML ranges remain outside this profile.
 
 For scaled fan-out, `parameter::chain` normalises the public value once. Each `parameter::from0To1`
 then maps it to the target range. `connect<I>` selects branch I and binds that branch's local
 `connect<0>`. The shared generator emits `DECLARE_PARAMETER_RANGE` for linear conversion. Handwritten
 SNEX also supports `_STEP` and `_SKEW` variants and the `_INV` suffix on all three. Inversion acts
 on the normalised side of the conversion, as in C++ `range.h`.
+
+**Runtime targets.** Handwritten and generated roots explicitly forward `connectToRuntimeTarget` to
+consumers on both connect and disconnect. The host supplies the opaque `runtime_target::connection` by
+reference. Each instance binds afresh, including after SNOB reload. Disconnect before replacement or
+teardown. A fixed hash identifies a resource; it is not a live connection.
+
+The [simulator workflows](../../tools/snex_compiler/examples/Readme.md) use `snex_compiler process`
+with `--wrap-node` and `--backend:debug`, `--backend:jit` or `--backend:snob`:
+
+- [CableTimeline.snex](../../tools/snex_compiler/examples/simulator/CableTimeline.snex) initializes
+  `RuntimeTargets.GlobalCables` before prepare. Root `GlobalCableEvents` broadcast after parameter
+  changes and before MIDI at each raster tick.
+- [ModTimeline.snex](../../tools/snex_compiler/examples/simulator/ModTimeline.snex) uses indexed global
+  and extra modulators and a pitch signal. Only time-variant control buffers are simulated. For oversampling,
+  pass [ModOversampling.js](../../tools/snex_compiler/examples/simulator/ModOversampling.js) via `--js:`
+  and set `--oversample:` to 1, 2, 4, 8 or 16.
+
+Synthetic providers test delivery and timing, not HISE ownership. [M8](../projects/snex-runtime-targets/HISTORY.md)
+separately records representative live connection, isolation and teardown checks, not general processor
+replacement or exhaustive modulation coverage.
 
 **Container invariant:** The first processor must supply a compile-time channel count. C++ reads
 `FirstElementType::NumChannels` in `Helpers::getNumChannelsOfFirstElement()`. Both generators use

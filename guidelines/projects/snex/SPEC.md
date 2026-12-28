@@ -2,7 +2,7 @@
 
 ## Established requirements
 
-- `snex` is a peer of implementation projects, not their parent. It owns priority, cross-cutting decisions, integration reviews and release gates. Implementation backlogs and cleanup changes remain with their owners. Delegate directly; a proxy has no separate approval. Priority is not a global queue. Do not defer existing correctness or safety defects until R.
+- `snex` is a peer of implementation projects, not their parent. It owns priority, cross-cutting decisions, integration reviews and release gates. Implementation backlogs and cleanup changes remain with their owners. Delegate directly; a proxy has no separate approval. Priority is not a global queue. Address correctness and safety defects promptly.
 - Supported visual and handwritten processors must run as one standalone SNOB with the same public interface and DSP behavior. Ordinary SNEX and native C++ DLL export remain independent paths. The graph DSL is optional authoring syntax, not the deployment format.
 - Graph DSL passes through the authored model and `NetworkWriter`; network XML joins the pipeline at `ValueTree`. Retain direct template generation from the network tree. Wrapped SNEX joins handwritten SNEX at the compiler for SNOB production. The maintainer retired F without a comparative implementation: emitting DSL only to rebuild the tree adds a round trip that source-preserving interactive editing does not need.
 - A v9 SNOB contains prepared source for local compilation. Standalone loading requires no original source files, XML, project DLL or live `DspNetwork`. The host still supplies declared assets. Loading individual nodes for debugging is not whole-network execution. Portable MIR transport is retired; native MIR is not.
@@ -13,6 +13,8 @@
 
 
 ## Refinements - Contract updates
+
+- Runtime targets: handwritten and generated networks explicitly forward `connectToRuntimeTarget` for both connection and disconnection. Each instance, including a reloaded SNOB, receives fresh bindings from its host. Disconnect before replacing or destroying the instance. Scope preparation errors to the affected instance and preparation attempt. Never serialize live connections or share their mutable bindings across instances. See [R6](reference/r5-r7-review.md).
 
 - Project: On macOS, the SNEX compiler and playground build scripts must pass an explicit xcodebuild -jobs limit from HISE_BUILD_JOBS or, secondarily, the user's Xcode concurrency preference. Fall back to automatic scheduling if neither is valid. This replaces unconditional automatic scheduling on macOS; Windows remains unchanged.
 

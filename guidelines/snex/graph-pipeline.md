@@ -128,6 +128,15 @@ only by a Script FX should not appear in the Interface processor's selector.
 ## Open verification
 
 [Foundation fixtures](../../hi_snex/unit_test/snex_GraphFoundationTests.cpp) cover catalogue and graph
-contracts, not live editor behavior or interpreted/exported audio equivalence. Still separate: bulk metadata
-migration, clone authoring, arbitrary XML conversion and topology edits, generated standalone reload, live
-scaling comparisons, failure silence and repeated debug switches. Do not infer production readiness from pilots.
+contracts, not live editor behavior or interpreted/exported audio equivalence. Two separate checks establish
+narrower results:
+
+- [M5](../projects/snex-network-to-snob/reference/m5-review.md) demonstrated generated standalone execution
+  and SNOB reload without the original source for supported XML fixtures. It did not establish direct
+  graph DSL deployment or arbitrary XML support.
+- [B6.5](../projects/snex-graph-dsl/HISTORY.md) verified 21 scaling fixtures in Script FX and the matching
+  native DLL through HardcodedMasterFX. All 42 native renders matched interpreted audio byte for byte and
+  the independent expected values exactly. The mixed numeric promotion defect remains separate.
+
+Broader deployment and scaling coverage, bulk metadata migration, clone authoring, arbitrary topology edits,
+failure silence and repeated debug switches are not established by those results.

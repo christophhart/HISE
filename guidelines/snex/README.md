@@ -9,8 +9,10 @@ current code, not a feature roadmap or a record of acceptance. No project manage
   page with the corresponding fixtures when adding language features; keep proposed syntax out of examples.
 - [Graph pipeline and scriptnode metadata](graph-pipeline.md) - what owns each fact, how source becomes a
   network, and where structural round trips differ from live editing.
-- [Graph fixtures](../../tools/snex_compiler/graph_tests/) - concrete inputs for the compiler. See the
-  compiler guide below for running structural comparisons. They are not audio equivalence tests.
+- [Graph fixtures](../../tools/snex_compiler/graph_tests/) - the maintained
+  [structural checker](../../tools/snex_compiler/graph_tests/check_templates.py) checks template recipes
+  and top-level `.snex` fixtures, excluding `clone.snex`, a scratchpad pending clone authoring. Structural
+  round trips do not establish audio equivalence.
 
 ## Compiler, runtime and deployment
 

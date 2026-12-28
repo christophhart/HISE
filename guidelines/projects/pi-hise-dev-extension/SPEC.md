@@ -209,3 +209,17 @@ reject stale repairs. Cleanup does not advance the general sync cursor.
 - M20: Track Active, Paused, Completed and Abandoned project states independently of milestone acceptance. Suggest /complete after final acceptance, explicitly resolve outstanding milestones and require maintainer-controlled closure and reopening. Hide completed projects from routine discovery with opt-in visibility while preserving direct access and dependency identities.
 
 - M20: Generate a skippable retrospective by default using reflections, project documents, proposals, Git messages, document history and selective diffs and statistics. Suggest canonical commit messages after staging without enforcement. Preserve adopted proposals as immutable local references, extending new-project promotion to existing milestones. Limit completion corrections to confirmed project-local documents and preserve prior retrospectives across reopening.
+
+- M21: Supersede in-memory-only workflow progress with persistent private local checkpoints independent of session identity. Save completed steps, raw model responses before validation, individual answers and reviewed edits. Preserve drafts across interruption, errors and Escape. Offer resume, restart or discard on command entry and a /drafts inventory. Reuse matching work, refresh stale inputs before publication, retain confirmation safeguards and remove published drafts.
+
+- M19: Supersede qualitative hindsight complexity assessments in milestone reflections and retrospectives. Omit complexity categories, estimates, ratings, expected-versus-actual comparisons and churn statistics. Record unexpected difficulty as friction and architectural insights as discoveries. Use Git history for implementation evidence only.
+
+- M20: Supersede retrospective synthesis from a fixed evidence package alone with independent read-only implementation research. Verify unresolved claims against sources and Git history, check related records for completed handovers, attribute follow-ups to implementation owners and offer separate archival of open originating proposals.
+
+- M20: Keep retrospectives scoped to project completion rather than introducing a mid-project review mode.
+
+- M20: Include HANDOFF.md as supplementary retrospective research evidence instead of excluding it. Independently verify otherwise undocumented findings and never treat the handoff as authoritative project state.
+
+- M20: Replace mandatory retrospective editing and individual correction confirmations with one final completion summary and confirmation. Retain optional detailed review, editing, completion without corrections and cancellation.
+
+- M20: Include a minimal usage example in POSTMORTEM.md when applicable, demonstrating only the completed project's own deliverables rather than downstream functionality. Explicit outstanding questions take precedence over inferred resolution; a named milestone alone does not establish an agreed acceptance boundary.

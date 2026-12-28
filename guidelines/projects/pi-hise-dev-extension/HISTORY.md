@@ -803,6 +803,7 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 #### Discoveries
 
 - Reopening from archived history without a session snapshot needs to exclude the reflection block so observations do not become outstanding work.
+- A pending /sync in a project predating reflection capture recovered two informal tooling observations against their historical milestones. Both subsequently appeared in the completion retrospective without requiring the original milestones to be reopened.
 
 <!-- end implementation reflection -->
 
@@ -862,6 +863,7 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 - An extension-only commit changed repository HEAD during the runtime retrospective, blocking publication despite unchanged evidence. The preserved M21 draft reproduced the failure and verified resume through final confirmation without model calls.
 - Mandatory line-by-line confirmations encouraged blindly accepting routine documentation edits. A single summary shows affected files and retains optional detailed review, editing and a no-corrections path.
 - The migration retrospective included a downstream compiler recipe and treated a named milestone as proof of a settled acceptance boundary. Both research and synthesis prompts now distinguish ownership from references and explicit decisions from roadmap entries.
+- Completion staging omitted newly created documents across independent trials. The runtime-targets retrospective and follow-up proposal, sample-accurate retrospective and archived proposal, and migration retrospective remained untracked despite tracked project edits being staged. Reviewing only staged changes would omit these artifacts.
 
 <!-- end implementation reflection -->
 
@@ -920,6 +922,10 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 #### Complexity
 
 - A workflow's saved work and its permission to publish have different lifetimes. Sync needs matching branch evidence; handoff needs a fresh verified maintenance turn even when its generated summary survives.
+
+#### Dogfooding friction
+
+- Automatic delivery staging omitted the new workflow.ts implementation file, requiring manual inspection before committing.
 
 <!-- end implementation reflection -->
 

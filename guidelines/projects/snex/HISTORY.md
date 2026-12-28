@@ -10,6 +10,13 @@
 - `snex-external-editor` LSP protocol passes and earlier maintainer diagnostics/completion checks do not establish G1.
 - `snex-workbench-retirement` supersedes the proposed live cutover. `snex-hisescript-interop` has an existing binding subset. The `snex-api-catalogue` preview exists.
 
+Subsequent owner records supersede the earlier status above:
+
+- [H4 accepted](../snex-interactive-graph/HISTORY.md): the maintainer confirmed the Debug teardown leaks were gone and the SNEX selector listed the correct processor's files. Non-DSL Script FX recall was deferred to R. This does not verify the later F5 revision or final live recall behavior.
+- [G1 accepted](../snex-external-editor/HISTORY.md): live standalone Zed LSP sign-off opened DAP work. No new platform, revision or case-by-case evidence was recorded. Grammar publication and standalone debugger verification are separate.
+- [API catalogue 3.4-3.7 accepted](../snex-api-catalogue/HISTORY.md): optional data policies, parameters, containers, wrappers, FFT and sample analysis. This does not cover shared native records, strict export or publishing.
+- Implemented: the macOS compiler and playground scripts share [build-job resolution](../../../tools/snex_build_jobs.py). A positive `HISE_BUILD_JOBS` takes precedence over Xcode's `IDEBuildOperationMaxNumberOfConcurrentCompileTasks`; without a valid limit, Xcode schedules automatically. Windows is unchanged. No separate acceptance is recorded.
+
 
 ## R - Prototype review and experimental guard retirement
 
@@ -23,7 +30,7 @@
 
 - archive: The queued editor F5 callback now captures only the resolved graph File instead of retaining the session and source string. Removed the obsolete direct session compilation fallback.
 
-- implemented: Cleanup completed with genuine build guards preserved and two LSP documentation regressions resolved. Playground: 1009 passed; LSP: 51 passed; focused CLI: 27 passed, 1 skipped; graph round trips passed. HISE builds remain unverified and maintainer sign-off is outstanding.
+- implemented: Cleanup completed with genuine build guards preserved and two LSP documentation regressions resolved. Playground: 1009 passed; LSP: 51 passed; focused CLI: 27 passed, 1 skipped; graph round trips passed. The skip was independent zstd inspection requiring Python 3.14. These checks preceded the final F5 change.
 
 - archive: Restored the original compileScript() signature and removed the file-specific compilation argument. Builds and UX tests remain outstanding for this change.
 
@@ -35,6 +42,9 @@
 - [R4 - Debugger, graph UI and language services](reference/r4-editor-debugger.md) covers debug controls, breakpoint isolation, shared diagnostics and standalone DAP.
 
 - [R5-R7 - Execution, runtime targets and guard retirement](reference/r5-r7-review.md) records the agreed decisions, M5 and M8 evidence limits, cleanup owners and checks. Both prerequisites are complete. The switch is removed; see the checkpoint for automated results and outstanding build coverage. UX verification is deferred until real use.
+
+**Historical review checklist (not outstanding work).** The acceptance record above supersedes the original criteria below. HISE backend, frontend, project DLL and disabled-feature builds remain unverified. Live UX checks are deferred until real use.
+
 - Inspect guarded and unguarded DSL and normalization, metadata, source/XML edits, imports, session ownership, debugger, graph UI, MCL/LSP, code generation, loading, tests, shared code, target settings and obsolete fallbacks. Start at `hi_dsp_library/dsl/dsl_Compiler.cpp`, `hi_scripting/scripting/scriptnode/api/DspNetwork.cpp` and `hi_snex/snex_snob/SnobRuntime.cpp`.
 - Review `dsl::Emitter` and any XML fields used only to reconstruct DSL source. Keep inspection and migration separate from deployment and live write-back. Preserve runtime properties and live source mappings.
 - Check F5 teardown and queued callbacks, realtime safety, debugger isolation, undo, diagnostic recovery, duplicated semantics, ABI and DSP parity.
@@ -43,6 +53,8 @@
 - Coordinate small owner-verified cleanup batches and compare them against baselines. Update handovers to reflect the result.
 
 ### Acceptance
+
+Historical criteria, not a request to reopen R:
 
 - Classify both sides of every `HISE_DSL_EXPERIMENTAL` branch, including test workarounds, with no unexplained paths. Retain genuine `HISE_INCLUDE_GRAPH_PREPROCESSOR`, `USE_BACKEND` and GUI guards, not a renamed or always-on experimental switch.
 - After the last use, remove the definition, overrides and obsolete matrix; preserve tests of retained paths.
