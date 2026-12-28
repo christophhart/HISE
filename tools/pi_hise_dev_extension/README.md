@@ -258,6 +258,14 @@ PLAN.md, without switching sessions. Read the current file first and prefer targ
 edits: direct writes do not acquire the target project's lock or participate in
 `/sync` or automatic implementation staging. Use `/north-star` for North Star changes.
 
+When splitting or renaming milestones, edit both PLAN.md and FUTURE.md. Give each
+open local row a matching `## ID - Title` section and redistribute scope, acceptance
+criteria and interview records. Ask before assigning ambiguous material. Successful
+`edit` and `write` results flag missing and orphaned IDs while the two files are out
+of step. These checks are advisory, not an atomic two-file save. `/cleanup` lists
+mismatches directly for the attached project. Acceptance of a milestone with no
+matching section reports the mismatches without archiving any part of the batch.
+
 ### Shared documentation
 
 Use `maintains` for documents to update when behavior changes and `references`

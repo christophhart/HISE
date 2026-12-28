@@ -642,6 +642,7 @@ are unavailable outside Plan mode without blocking general graph inspection in M
 
 - SNEX /sync rejected an invented contract target because eligible contract IDs were not supplied and contract validation bypassed the progress retry. Explicit targets and a single retry resolved the reported failure.
 - During SNEX cleanup, the structural guard rejected ordinary Markdown link bullets in HISTORY.md as milestone checkboxes, blocking the entire repair batch and prompting manual edits. Narrowing the guard to actual checkbox syntax allowed the original history changes while retaining milestone protection. All 10 structural protection checks passed.
+- Acceptance rejected milestones listed as open in PLAN.md because FUTURE.md retained the original unsplit milestone ID. Matching the section IDs to PLAN.md was necessary before sign-off.
 
 <!-- end implementation reflection -->
 
@@ -865,6 +866,7 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 - Mandatory line-by-line confirmations encouraged blindly accepting routine documentation edits. A single summary shows affected files and retains optional detailed review, editing and a no-corrections path.
 - The migration retrospective included a downstream compiler recipe and treated a named milestone as proof of a settled acceptance boundary. Both research and synthesis prompts now distinguish ownership from references and explicit decisions from roadmap entries.
 - Completion staging omitted newly created documents across independent trials. The runtime-targets retrospective and follow-up proposal, sample-accurate retrospective and archived proposal, and migration retrospective remained untracked despite tracked project edits being staged. Reviewing only staged changes would omit these artifacts.
+- On another branch, /complete offered saved documents only after a post-sync interview. An older extension version was suspected but not confirmed. Appending an interview summary to HANDOFF.md provided a workaround without cherry-picking the extension change.
 
 <!-- end implementation reflection -->
 

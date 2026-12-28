@@ -8,7 +8,8 @@ import { categories } from "./reflections";
 import { completionHint } from "./lifecycle";
 import { dependencyAdvice, registerDependencies } from "./dependencies";
 import { activeBatch, checkpointSubject } from "./staging";
-import type { openProject } from "./projects";
+import { projectPath, type openProject } from "./projects";
+import { futureIssues, parsePlan } from "./documents";
 import { loadRoadmap, type Item } from "./roadmap";
 import { configFile, storage } from "./storage";
 
@@ -103,7 +104,9 @@ export function registerTracking(pi: ExtensionAPI, root: string, project: () => 
 			+ "tool usability: report confusing syntax, rejected valid inputs and forced fallbacks (e.g. hise-cli to curl) "
 			+ "even if successful. Give intent, obstacle, workaround and impact, not raw logs. Skip deliberate alternatives, "
 			+ "duplicates and empty categories. Observations are not decisions. Only accept or reopen on "
-			+ "maintainer instruction. " + (refining ? "Refinement is being recorded for the next /sync. " : "")
+			+ "maintainer instruction. When splitting or renaming milestones, update PLAN.md and FUTURE.md together. "
+			+ "Redistribute scope, criteria and interview records without loss; verify exact IDs before finishing. "
+			+ (refining ? "Refinement is being recorded for the next /sync. " : "")
 			+ dependencyAdvice };
 	});
 	// Observe parent edits for attributable staging. Failure to capture evidence never blocks the edit.
@@ -121,6 +124,25 @@ export function registerTracking(pi: ExtensionAPI, root: string, project: () => 
 			if (!refinement && !recorded) save(owner);
 			stage.watch(owner, refinement?.id ?? slice, event.toolCallId, path, event.toolName, input);
 		} catch (error) { ctx.ui.notify(`No staging evidence: ${error}`, "warning"); }
+	});
+	// A split can require two ordinary edits. Flag the intermediate mismatch to the agent
+	// without blocking the second edit or inventing a mapping for the old scope.
+	pi.on("tool_result", event => {
+		if (event.isError || (event.toolName !== "edit" && event.toolName !== "write")) return;
+		const { path } = event.input as Record<string, unknown>;
+		if (typeof path !== "string" || !/(?:^|[\\/])(?:PLAN|FUTURE)\.md$/.test(path)) return;
+		try {
+			const parts = relative(projectPath(root, ""), resolve(root, path)).split(sep);
+			if (parts.length !== 2) return;
+			const dir = projectPath(root, parts[0]);
+			const plan = join(dir, "PLAN.md"), future = join(dir, "FUTURE.md");
+			if (![plan, future].every(file => lstatSync(file, { throwIfNoEntry: false })?.isFile())) return;
+			const issues = futureIssues(parsePlan(readFileSync(plan, "utf8")), readFileSync(future, "utf8"));
+			if (!issues.length) return;
+			const text = [`${parts[0]}: milestone IDs currently disagree. Check both files before finishing.`,
+				...issues, "Preserve existing scope and interview records. Ask if the mapping is unclear."].join("\n");
+			return { content: [...event.content, { type: "text" as const, text }], structuredContent: event.structuredContent };
+		} catch { /* Optional check only; never turn a successful edit into a failed tool call. */ }
 	});
 	registerDependencies(pi, root, ownerFor);
 	pi.registerTool({

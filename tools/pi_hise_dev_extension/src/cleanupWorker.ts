@@ -46,7 +46,7 @@ export async function investigate(pi: ExtensionAPI, ctx: ExtensionContext, contr
 		+ "external documents without a file field. Never draft changes to linked files or infer ownership. "
 		: "Audit graph and proposal links only; no project is attached. ";
 	const prompt = scope + "Never infer acceptance. Structural repairs are already listed "
-		+ "separately. Do not duplicate candidates or incidental mentions. Return an array (empty if clean) of concrete "
+		+ "separately. Do not duplicate structural findings, candidates or incidental mentions. Return an array (empty if clean) of concrete "
 		+ "findings, material issues first. Each object has summary (one concise line with evidence), correction "
 		+ "(specific proposed fix), and file (one existing project Markdown filename, only if safely repairable). "
 		+ "Omit file for decisions, status changes, graph edits and external issues. At most 15 findings, ASCII. "

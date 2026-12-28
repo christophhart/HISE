@@ -69,6 +69,30 @@ export function parsePlan(plan: string): Milestone[] {
 	return [...items.values()];
 }
 
+export function needsFutureSection(item: Milestone) {
+	return !item.checked && !item.fields.Proxy && !/^(abandoned|superseded)$/i.test(item.fields.Status ?? "");
+}
+
+/** Match open local rows by exact ID. Never infer which child owns an old section's contents. */
+export function futureIssues(items: Milestone[], future: string) {
+	const ids = new Set(items.map(item => item.id));
+	const headings = new Set<string>();
+	const orphans = new Set<string>();
+	for (const { line } of markdownLines(future.split(/\r?\n/))) {
+		const match = /^##\s+(\S+)(.*)$/.exec(line);
+		if (!match) continue;
+		const [, id, tail] = match;
+		headings.add(id);
+		if (!ids.has(id) && idPattern.test(id) && /^\s+-\s+/.test(tail)
+			&& !["Follow-ups", "Intake", "Refinements"].includes(id)) orphans.add(id);
+	}
+	const missing = items.filter(item => needsFutureSection(item) && !headings.has(item.id));
+	return [
+		...missing.map(({ id }) => `${id}: missing FUTURE.md section for open PLAN.md milestone (expected '## ${id} - Title').`),
+		...[...orphans].map(id => `${id}: orphan FUTURE.md section without a matching PLAN.md milestone.`),
+	];
+}
+
 export function roadmap(plan: string): string {
 	return parsePlan(plan).map(item => `[${item.checked ? "x" : " "}] ${item.id} - ${item.title}`
 		.replace(/[\x00-\x1f\x7f-\x9f]/g, " ")).join("\n") || "No milestones yet. Add them to PLAN.md.";

@@ -130,7 +130,7 @@ function audit(root: string, ctx: ExtensionContext, all: boolean, owner?: Owner)
 	const rescan = () => scan(root, all, owner?.name);
 	const { edges, issues, report, stamp } = rescan();
 	const before = owner && cleanupSnapshot(owner);
-	let local: ReturnType<typeof documentRepairs> = { report: [], repairs: [] };
+	let local: ReturnType<typeof documentRepairs> = { report: [], repairs: [], structural: [] };
 	if (owner && before) {
 		try { local = documentRepairs(before, owner.dir, ctx); }
 		catch (error) { report.push(`Document scan: ${error}`); }
@@ -151,7 +151,7 @@ function audit(root: string, ctx: ExtensionContext, all: boolean, owner?: Owner)
 		if (issue) warnings.push(`${issue}: ${describe(edge)}`);
 		return !issue;
 	});
-	const findings = { documents: local.report, graph: report, candidates, mentions, linkedDocuments };
+	const findings = { documents: local.report, structural: local.structural, graph: report, candidates, mentions, linkedDocuments };
 	const linked = () => documents.map(edge => documentIssue(root, edge.to)
 		|| createHash("sha256").update(readFileSync(join(root, edge.to))).digest("hex"));
 	const hashes = linked();
@@ -264,6 +264,7 @@ export function registerCleanup(pi: ExtensionAPI, root: string, project: () => O
 		const token = randomUUID();
 		const applicable = findings.filter(row => row.file && result.before?.[row.file]);
 		const lines = result.warnings.map(issue => `- Review: ${issue}. Restore or update the graph link.`);
+		lines.push(...result.findings.structural.map(issue => `- Review: ${issue}`));
 		lines.push(...findings.map(row => applicable.includes(row)
 			? `${applicable.indexOf(row) + 1}. ${row.file}: ${row.summary} ${row.correction}`
 			: `- Review: ${row.summary} ${row.correction}`));

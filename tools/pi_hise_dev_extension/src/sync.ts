@@ -7,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { linkSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
-import { markdownLines, parsePlan, section, sectionRange } from "./documents";
+import { futureIssues, markdownLines, needsFutureSection, parsePlan, section, sectionRange } from "./documents";
 import { northStar } from "./proposals";
 import { completionHint } from "./lifecycle";
 import { graphPath, parseGraph, readGraph, touches } from "./graph";
@@ -262,8 +262,7 @@ ${contractInstruction}`;
 class InvalidSyncTarget extends Error {}
 
 function openLocal(item: Item, future: string) {
-	return !item.checked && !item.fields.Proxy && !item.invalid
-		&& !/^(abandoned|superseded)$/i.test(item.fields.Status ?? "") && !!section(future, item.id);
+	return !item.invalid && needsFutureSection(item) && !!section(future, item.id);
 }
 
 function propose(root: string, owner: Project, before: Docs, response: string, evidence: Map<string, string>) {
@@ -285,6 +284,11 @@ function propose(root: string, owner: Project, before: Docs, response: string, e
 		const item = items.find(row => row.id === id);
 		const evidenceText = evidence.get(source);
 		if (!item || !openLocal(item, future)) {
+			if (item && !item.invalid && needsFutureSection(item) && !section(before["FUTURE.md"]!, id)) {
+				throw new InvalidSyncTarget([`Cannot record ${kind} for ${id}: PLAN.md and FUTURE.md disagree. No writes.`,
+					...futureIssues(items, before["FUTURE.md"]!),
+					"For a split, redistribute the original scope under the new IDs before retrying."].join("\n"));
+			}
 			const reason = item?.fields.Proxy ? "delegated proxy" : item?.checked ? "already accepted" : "not open locally";
 			throw new InvalidSyncTarget(`Cannot sync ${kind} for ${id}: ${reason}. No writes.`);
 		}

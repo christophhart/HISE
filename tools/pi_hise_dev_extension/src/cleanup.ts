@@ -1,5 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { markdownLines, parsePlan, section, sectionRange } from "./documents";
+import { futureIssues, markdownLines, parsePlan, section, sectionRange } from "./documents";
 import { progressFor } from "./interviewState";
 import type { Docs } from "./sync";
 
@@ -72,7 +72,6 @@ export function documentRepairs(docs: Docs, dir: string, ctx: ExtensionContext) 
 				else if (!archived) report.push(`${id}: no archived scope in HISTORY.md.`);
 				continue;
 			}
-			if (!scope) report.push(`${id}: open milestone has no FUTURE.md section.`);
 			if (status !== "accepted" && (delivered.has(id) || status === "implemented")) {
 				report.push(`${id}: delivery or implementation recorded; check whether acceptance is outstanding.`);
 			}
@@ -85,11 +84,5 @@ export function documentRepairs(docs: Docs, dir: string, ctx: ExtensionContext) 
 			}
 		} catch (error) { report.push(`${id}: ${error}`); }
 	}
-	for (const { line } of markdownLines(future.split(/\r?\n/))) {
-		const id = /^## (\S+) - /.exec(line)?.[1];
-		if (id && !items.has(id) && !["Follow-ups", "Intake", "Refinements"].includes(id)) {
-			report.push(`${id}: FUTURE.md section without a matching plan entry.`);
-		}
-	}
-	return { report, repairs };
+	return { report, repairs, structural: futureIssues([...items.values()], future) };
 }
