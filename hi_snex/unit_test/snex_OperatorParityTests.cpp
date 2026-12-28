@@ -85,6 +85,12 @@ struct OperatorParityTests : public FilterableUnitTest
 				SNEX_PARITY(x > 0.0 ? 0.5 : 1);
 				SNEX_PARITY(x < 0.0 ? 1 : 0.5);
 				SNEX_PARITY(+(x < 0.0));
+				SNEX_PARITY((true ? 1 : 0.5) / 2);
+				SNEX_PARITY((false ? 0.5 : 1) / 2);
+				SNEX_PARITY(x / 3.0);
+				SNEX_PARITY((float)x / 3.0f);
+				SNEX_PARITY(x / 3.0f);
+				SNEX_PARITY(16777216.0f == 16777217 ? 1 : 0);
 #undef SNEX_PARITY
 
 				for (String expr : { "x < 1", "!x", "x && 2", "true", "x ? false : x == 0" })
@@ -146,6 +152,8 @@ struct OperatorParityTests : public FilterableUnitTest
 				reject("span<float, 4> a = { 1.0f }; a *= 0.5; return x;", "span element type");
 				reject("x %= 1.5; return x;", "integer operands");
 				reject("return x % 1.5;", "integer operands");
+				reject("return 5 % 1.5;", "integer operands");
+				statement("static const double a = 1 / 2.0; return a;", 0.5);
 
 				if (shouldRunTest("argument conversion " + mode))
 				{

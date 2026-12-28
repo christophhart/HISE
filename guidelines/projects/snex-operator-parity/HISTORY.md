@@ -77,3 +77,14 @@ For `input / 20000` with `double input = 10000.0`, the interpreter and JIT both 
 - Lazy logical lowering initially retained a dead call in the O0 realtime dependency graph. Handling literal short circuits before dependency collection restored the realtime safety test.
 
 <!-- end implementation reflection -->
+
+
+## F - Verify and correct constant folding, compile-time evaluation and optimizer behavior across both backends
+
+### Implementation reflection
+
+#### Discoveries
+
+- O3 alone lost the unselected ternary arm's conversion type and rewrote division by three using rounded reciprocals. Exact comparisons reproduced both defects on both backends.
+
+<!-- end implementation reflection -->
