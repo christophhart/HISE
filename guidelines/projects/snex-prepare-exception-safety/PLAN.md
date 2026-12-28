@@ -1,0 +1,16 @@
+# snex-prepare-exception-safety
+
+North Star: Make sure that runtime error detection in prepare calls are safe to occur in all execution contexts including JIT compiled code. Introduce a non-throwing way of reporting initialisation errors.
+
+Replace exception-based error propagation during scriptnode prepare() with explicit reporting through PrepareSpecs, making native nodes safe to call from generated SNEX code while preserving host-side diagnostics.
+
+## Milestones
+
+- [ ] M1 - Define and test scoped PrepareSpecs error reporting
+  Interview: pending
+- [ ] M2 - Propagate nested SNEX failures and prevent processing
+  Interview: pending
+- [ ] M3 - Preserve native host diagnostics and recovery
+  Interview: pending
+- [ ] M4 - Migrate native validation and remove SNEX catch wrappers
+  Interview: pending
