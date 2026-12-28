@@ -236,7 +236,7 @@ void debug::TemplateProvider::addTokens(mcl::TokenCollection::List& tokens)
 }
 
 #if !HISE_NO_GUI_TOOLS
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 const debug::SnexLanguageManager::Ligatures* debug::SnexLanguageManager::getLigatures(int token) const
 {
 	if (token != SnexTokeniser::graphConnection && token != CPlusPlusCodeTokeniser::tokenType_operator)
@@ -325,7 +325,7 @@ CodeEditorComponent::ColourScheme debug::SnexLanguageManager::createColourScheme
 	// MCL uses the JavascriptTokeniser index for inactive text even with a C++ tokeniser.
 	scheme.set("Scoped Statement", Colour(0xFFDDDDDD));
 	scheme.set("Deactivated", Colour(0xFF777777));
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	scheme.set("Graph ID", Colour(0xffb6ce96));
 	scheme.set("Graph Unit", Colour(0xffda8fdc));
 	scheme.set("Graph Connection", Colour(0xFFEEEEEE));//Colour(0xFF8FCAE2));
@@ -337,7 +337,7 @@ CodeEditorComponent::ColourScheme debug::SnexLanguageManager::createColourScheme
 
 CodeTokeniser* debug::SnexLanguageManager::createCodeTokeniser()
 {
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	return new SnexTokeniser(doc);
 #else
 	return new CPlusPlusCodeTokeniser();
@@ -358,7 +358,7 @@ mcl::FoldableLineRange::List debug::SnexLanguageManager::createLineRange(const C
 		lineRanges.add(new mcl::FoldableLineRange(doc, { r.getStart() - 2, r.getEnd() }));
 	}
 
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	for (auto lines : p.dslBlockLines)
 	{
 		// MCL's constructor takes the last included line, unlike Range<int>.
@@ -523,7 +523,7 @@ void debug::addCompletionProviders(mcl::TokenCollection& collection, std::functi
 }
 
 #if !HISE_NO_GUI_TOOLS
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 mcl::CompletionContext debug::SnexLanguageManager::parseAutocompleteContext(const CodeDocument& document,
                                                                           const CodeDocument::Position& pos) const
 {
@@ -569,7 +569,7 @@ struct GraphTokenProvider : public mcl::TokenCollection::Provider
 
 void debug::SnexLanguageManager::addTokenProviders(mcl::TokenCollection* t)
 {
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	t->addTokenProvider(new GraphTokenProvider(*this));
 #endif
 	addCompletionProviders(*t, [this] { return diagnosticTree; }, [&source = doc] { return source.getAllContent(); });

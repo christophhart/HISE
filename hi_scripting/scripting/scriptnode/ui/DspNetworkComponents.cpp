@@ -268,7 +268,7 @@ juce::Path DspNetworkPathFactory::createPath(const String& url) const
 	return p;
 }
 
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 // Resume events carry no URI, so keep one listener per instance rather than matching by file.
 struct DspNetworkGraph::GraphBreakpoint final : public UriBreakpoint::Owner::UriBreakpointListener
 {
@@ -362,7 +362,7 @@ DspNetworkGraph::DspNetworkGraph(DspNetwork* n) :
 
 DspNetworkGraph::~DspNetworkGraph()
 {
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	graphBreakpoints.clear();
 #endif
 	if (network != nullptr)
@@ -425,7 +425,7 @@ void DspNetworkGraph::handleAsyncUpdate()
 
 void DspNetworkGraph::rebuildNodes()
 {
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	graphBreakpoints.clear();
 	if (network->isGraphDebugging())
 	{
@@ -738,7 +738,7 @@ void drawBlockrateForCable(Graphics& g, Point<float> midPoint, Colour cableColou
 
 void DspNetworkGraph::paintOverChildren(Graphics& g)
 {
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	for (auto bp : graphBreakpoints)
 	{
 		if (!bp->paused.load() || bp->node == nullptr) continue;
@@ -2726,7 +2726,6 @@ bool DspNetworkGraph::Actions::zoomFit(DspNetworkGraph& g)
 	return true;
 }
 
-#if HISE_DSL_EXPERIMENTAL
 void NetworkPanel::scriptWasCompiled(JavascriptProcessor* jp)
 {
 	if (jp == dynamic_cast<JavascriptProcessor*>(getProcessor()))
@@ -2734,7 +2733,6 @@ void NetworkPanel::scriptWasCompiled(JavascriptProcessor* jp)
 		refreshContent();
 	}
 }
-#endif
 
 juce::Identifier NetworkPanel::getProcessorTypeId() const
 {

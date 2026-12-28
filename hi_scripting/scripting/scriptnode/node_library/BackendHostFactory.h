@@ -94,7 +94,16 @@ struct BackendDllManager : public ReferenceCountedObject,
 
 	static Array<File> getNetworkFiles(MainController* mc, bool includeNoCompilers = true);
 
-	static Array<File> getNetworkSnexFiles(MainController* mc);
+	struct NetworkSource
+	{
+		File xml, snex;
+
+		bool usesGraph() const { return xml == File() && snex != File(); }
+		bool overridesGraph() const { return xml != File() && snex != File(); }
+	};
+
+	/** One entry per network ID. XML owns the graph when both files exist. */
+	static std::map<String, NetworkSource> getNetworkSources(MainController* mc);
 
 	static Array<File> getNeuralNetworkFiles(MainController* mc);
 

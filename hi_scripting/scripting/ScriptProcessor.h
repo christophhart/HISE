@@ -563,6 +563,7 @@ public:
 	virtual void fileChanged() override;
 
 	void compileScript(const ResultFunction& f = ResultFunction());
+	void compileFromF5(const ResultFunction& f = ResultFunction());
 
 	struct ErrorProvider : public ApiProviderBase,
 						   public UriErrorLogger,
@@ -764,7 +765,7 @@ public:
 	
 	SnexCallableObjectBase::Factory* getSnexFactoryReference() { return snexFactory.get(); }
 
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	struct GraphDebugSession final : public SnexSession
 	{
 		GraphDebugSession(const CreateData& data, const String& source, std::shared_ptr<scriptnode::PolyHandler> voices);
@@ -829,7 +830,8 @@ protected:
 
 	UriError lastResult;
 
-	virtual UriError compileInternal();
+	void scheduleCompilation(const ResultFunction& f, bool rebuildGraphs);
+	virtual UriError compileInternal(bool rebuildGraphs);
 
 	String connectedFileReference;
 
@@ -847,7 +849,7 @@ private:
 	void initialiseCompileTimeCallables();
 
 	ReferenceCountedArray<SnexSession> snexSessions;
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	mutable CriticalSection graphSessionLock;
 	ReferenceCountedArray<GraphDebugSession> graphDebugSessions;
 #endif

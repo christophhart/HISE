@@ -167,7 +167,7 @@ void NodePopupEditor::buttonClicked(Button* b)
 #endif
 
 			m.addSectionHeader("Export Node");
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 			if (tmp->canCompileToDsl())
 				m.addItem((int)NodeComponent::MenuActions::CompileToDsl, "Compile to DSL");
 #endif

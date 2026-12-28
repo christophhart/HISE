@@ -328,6 +328,8 @@ Item::Ptr Helpers::createApiMetadata()
 	root->children.add(PrepareSpecs::create().toMetadata());
 	root->children.add(ProcessData::create().toMetadata());
 	root->children.add(ProcessDataDyn::create().toMetadata());
+	root->children.add(RuntimeTargetConnection::create().toMetadata());
+	root->children.add(RuntimeTargetFixed::create().toMetadata());
 	root->children.add(StereoSample::create().toMetadata());
 	root->children.add(index::clamped::create().toMetadata());
 	root->children.add(index::wrapped::create().toMetadata());

@@ -16,3 +16,37 @@
 - archive: First cleanup batch removed 30 of 120 experimental conditional groups, promoted DSL source mapping and write-back support, and preserved GUI and headless guards. Static comparison against the enabled baseline passed; builds and runtime tests remain outstanding.
 
 - archive: Second cleanup batch removed networkOnly and the prototype reverse-compilation round trip. compile() now returns the network tree and source mappings directly, preserving explicit DSL conversion and executable-generation diagnostics. Fixed two CLI regressions. Debug CLI build, eight focused tests, structural round trips and graph diagnostics passed. Graph lifecycle and legacy Script FX recall checks remain outstanding.
+
+- archive: Unified XML and SNEX network discovery with duplicate suppression. Loading a graph preserves unrelated networks, and failed SNEX compilation no longer falls back to embedded snapshots. Static checks passed; live verification remains deferred.
+
+- archive: Removed pendingGraphId and automatic selection recovery. Dropdown-selected networks no longer require Engine.createDspNetwork(). The final lifecycle change was not live-tested.
+
+- archive: The queued editor F5 callback now captures only the resolved graph File instead of retaining the session and source string. Removed the obsolete direct session compilation fallback.
+
+- implemented: Cleanup completed with genuine build guards preserved and two LSP documentation regressions resolved. Playground: 1009 passed; LSP: 51 passed; focused CLI: 27 passed, 1 skipped; graph round trips passed. HISE builds remain unverified and maintainer sign-off is outstanding.
+
+- archive: Restored the original compileScript() signature and removed the file-specific compilation argument. Builds and UX tests remain outstanding for this change.
+
+- accepted: Maintainer accepted R with the final F5 rule: rebuild all SNEX-backed networks with existing source files on F5 from either editor; preserve networks otherwise. Automated regression evidence predates the final F5 revision. Host builds unverified; UX testing deferred until real use.
+
+- [R1 - Agreed UX and deployment model](reference/r1-ux.md) is the target for subsequent review passes, not implementation evidence.
+- [R2 - DSL compilation, XML ownership and reverse conversion](reference/r2-graph-pipeline.md) records the compiler boundary, detached graph rules and XML audit for R3.
+- [R3 - Interactive graph lifecycle](reference/r3-interactive-graph.md) covers recall, callable refresh, session ownership, source synchronization and undo.
+- [R4 - Debugger, graph UI and language services](reference/r4-editor-debugger.md) covers debug controls, breakpoint isolation, shared diagnostics and standalone DAP.
+
+- [R5-R7 - Execution, runtime targets and guard retirement](reference/r5-r7-review.md) records the agreed decisions, M5 and M8 evidence limits, cleanup owners and checks. Both prerequisites are complete. The switch is removed; see the checkpoint for automated results and outstanding build coverage. UX verification is deferred until real use.
+- Inspect guarded and unguarded DSL and normalization, metadata, source/XML edits, imports, session ownership, debugger, graph UI, MCL/LSP, code generation, loading, tests, shared code, target settings and obsolete fallbacks. Start at `hi_dsp_library/dsl/dsl_Compiler.cpp`, `hi_scripting/scripting/scriptnode/api/DspNetwork.cpp` and `hi_snex/snex_snob/SnobRuntime.cpp`.
+- Review `dsl::Emitter` and any XML fields used only to reconstruct DSL source. Keep inspection and migration separate from deployment and live write-back. Preserve runtime properties and live source mappings.
+- Check F5 teardown and queued callbacks, realtime safety, debugger isolation, undo, diagnostic recovery, duplicated semantics, ABI and DSP parity.
+- H4 recall: F5 from either editor rebuilds all loaded SNEX-backed networks with existing source files before onInit. Other compilation preserves networks. Live retesting is deferred.
+- Agree dispositions before removal. Record severity, location, evidence, observable behavior, owner, risk, keep/simplify/replace/delete decision and verification for each finding. Separate useful behavior from its original workaround. Keep cleanup changes with their subsystem owners.
+- Coordinate small owner-verified cleanup batches and compare them against baselines. Update handovers to reflect the result.
+
+### Acceptance
+
+- Classify both sides of every `HISE_DSL_EXPERIMENTAL` branch, including test workarounds, with no unexplained paths. Retain genuine `HISE_INCLUDE_GRAPH_PREPROCESSOR`, `USE_BACKEND` and GUI guards, not a renamed or always-on experimental switch.
+- After the last use, remove the definition, overrides and obsolete matrix; preserve tests of retained paths.
+- Require ordinary SNEX, graph round trips, editor/debug, LSP, D/E and non-DSL comparisons, plus maintainer backend, frontend, DLL and disabled-feature checks.
+- Document residual risks. Any remaining switch dependency requires a specific blocker and explicit agreement before hardening.
+
+- Sync progress: R7 reviewed 120 experimental conditional groups across 36 files, including seven explicit alternative branches. Removed blanket teardown from both script compilation and graph selection.

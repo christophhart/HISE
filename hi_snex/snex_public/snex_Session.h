@@ -97,7 +97,7 @@ public:
 
 	void setUseInterpreter(bool shouldUseInterpreter);
 	bool isUsingInterpreter() const { return useInterpreter; }
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+#if USE_BACKEND
 	enum class SessionType { Default, ScriptnodeGraph, DebugInstance };
 
 	SessionType getSessionType() const { return sessionType; }
@@ -165,7 +165,7 @@ protected:
 
 private:
 
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+#if USE_BACKEND
 	SessionType sessionType = SessionType::Default;
 #endif
 	bool runtimeCallablesFinalised = false;

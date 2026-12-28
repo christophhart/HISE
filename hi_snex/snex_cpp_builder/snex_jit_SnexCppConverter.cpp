@@ -105,11 +105,7 @@ void SnexCppConverter::setRuntimeCallables(const SnexCallableObjectBase::Runtime
 }
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNOB
-#if HISE_DSL_EXPERIMENTAL
 void SnexCppConverter::prepareGraphNode(SnexCallableObjectBase::CreateData& cd, const scriptnode::metadata::Node& node)
-#else
-static void prepareGraphNode(SnexCallableObjectBase::CreateData& cd, const scriptnode::metadata::Node& node)
-#endif
 {
 	cd.context = SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
 	cd.parameters.clear();

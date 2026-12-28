@@ -192,14 +192,14 @@ public:
 	StringArray valueNames;
 	NodeBase* parent;
 
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	bool deferGraphDebugValue(double value);
 #endif
 
 	void updateFromValueTree(Identifier id, var newValue)
 	{
 		jassert(id == PropertyIds::Value);
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 		if (deferGraphDebugValue((double)newValue)) return;
 #endif
 		setValueAsync((double)newValue);

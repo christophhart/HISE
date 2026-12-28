@@ -162,10 +162,6 @@ Set this to 1 if you want to embed the libraries created with this module into y
 #define HISE_INCLUDE_SCRIPTNODE_UI 0
 #endif
 
-#ifndef HISE_DSL_EXPERIMENTAL
-#define HISE_DSL_EXPERIMENTAL 1
-#endif
-
 // Include the basic structures from SNEX
 
 #if HISE_INCLUDE_SCRIPTNODE_DATABASE

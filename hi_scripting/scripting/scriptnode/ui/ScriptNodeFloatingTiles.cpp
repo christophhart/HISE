@@ -208,20 +208,11 @@ struct Selector : public Component,
 
 		selector.addListener(this);
 
-#if HISE_DSL_EXPERIMENTAL
-		auto files = BackendDllManager::getNetworkSnexFiles(getMainController());
-#else
-		auto files = BackendDllManager::getNetworkFiles(getMainController(), true);
-#endif
-
 		int index = 1;
-
 		selector.setLookAndFeel(&slaf);
 
-		for (auto f : files)
-		{
-			selector.addItem(f.getFileNameWithoutExtension(), index++);
-		}
+		for (const auto& entry : BackendDllManager::getNetworkSources(getMainController()))
+			selector.addItem(entry.first, index++);
 
 		newButton.onClick = [this]()
 		{

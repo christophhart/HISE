@@ -51,7 +51,7 @@ public:
 	~SnexSessionEditor() override;
 
 	std::function<void()> onSelectFile;
-	std::function<void(const juce::String& sourceSnapshot)> onCompileRequested;
+	std::function<void(const juce::String& sourceSnapshot, bool fromF5)> onCompileRequested;
 	const snex::SnexSession::Ptr session;
 	void setSourceFile(const juce::File& file);
 	juce::File getSourceFile() const { return editedFile; }
@@ -72,9 +72,9 @@ private:
 
 	void updateCallstackSelector(const UriError& e);
 
-	void compile();
+	void compile(bool fromF5 = false);
 	bool handleDebugKeyPress(const KeyPress& key);
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+#if USE_BACKEND
 	using SessionType = SnexSession::SessionType;
 #endif
 	void onError(const hise::UriError& error, int numOccurrences) override;
@@ -85,10 +85,8 @@ private:
 	juce::CodeDocument& document;
 	mcl::TextDocument textDocument;
 	mcl::FullEditor editor;
-#if HISE_DSL_EXPERIMENTAL
 	struct DiffHighlighter;
 	std::unique_ptr<DiffHighlighter> diffHighlighter;
-#endif
 	snex::jit::SnexPathFactory factory;
 	hise::HiseShapeButton fileButton { "snex", nullptr, factory };
 	hise::HiseShapeButton interpreterButton { "debug", nullptr, factory };

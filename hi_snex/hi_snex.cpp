@@ -167,7 +167,7 @@ using String = juce::String;
 #include "snex_core/snex_jit_FunctionScope.h"
 #include "snex_core/snex_jit_BaseCompiler.h"
 
-#if !HISE_HEADLESS_SNEX_COMPILER && !HISE_NO_GUI_TOOLS && HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+#if !HISE_HEADLESS_SNEX_COMPILER && !HISE_NO_GUI_TOOLS && HISE_INCLUDE_GRAPH_PREPROCESSOR
 #include "snex_components/snex_SnexTokeniser.h"
 #endif
 

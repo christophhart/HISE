@@ -1078,7 +1078,7 @@ void Parameter::setDynamicParameter(parameter::dynamic_base::Ptr ownedNew)
 	}
 }
 
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 bool Parameter::deferGraphDebugValue(double value)
 {
 	// Keep the ValueTree, undo and graph source edits on the message thread. Only the DSP

@@ -974,6 +974,27 @@ inline auto create()
 }
 } // namespace snex::docs::ChannelPtr
 
+namespace snex::docs::RuntimeTargetConnection
+{
+inline auto create()
+{
+	return Class("runtime_target::connection")
+		.withDescription("The host supplies this opaque connection by const reference to `connectToRuntimeTarget`. "
+			"Forward it to child nodes for both connection and disconnection. Do not retain the reference.");
+}
+} // namespace snex::docs::RuntimeTargetConnection
+
+namespace snex::docs::RuntimeTargetFixed
+{
+inline auto create()
+{
+	return Class("runtime_target::fixed")
+		.withDescription("Select a runtime resource by its compile-time hash. The host supplies the live "
+			"resource when it connects the node.")
+		.withIntTemplateParameter("Hash", "Hash of the resource to match.");
+}
+} // namespace snex::docs::RuntimeTargetFixed
+
 namespace snex::docs::ExternalFunctionMap
 {
 inline auto create()

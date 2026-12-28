@@ -11,9 +11,11 @@ To inspect a network in the experimental backend, right-click its root and choos
 **Export Node > Compile to DSL**. This also works on networks loaded from DSL. It saves the current
 visual graph, including unsaved graph edits, to
 `DspNetworks/Networks/<root_id>.snex` and copies a call such as
-`const var d = Engine.createDspNetwork("Drive");`. Paste it into the Script FX and recompile with F5.
-The same-ID `.snex` takes priority over XML. Confirm before replacing a file; export does not update an
-open editor buffer. For inspection without writing a file, use `snex_compiler convert --input:Drive.xml --stdout`.
+`const var d = Engine.createDspNetwork("Drive");`. Choose `Drive` from the network dropdown and press F5.
+The script call is optional; use it in `onInit` to select a network explicitly or get a script reference.
+If `Drive.xml` also exists, XML still owns the network. To use the DSL instead, back up the XML outside
+`DspNetworks/Networks`, remove the override and press F5. Confirm before replacing a file; export does
+not update an open editor buffer. For inspection without writing a file, use `snex_compiler convert --input:Drive.xml --stdout`.
 To inspect the network XML of a single active graph, use `snex_compiler convert --input:Drive.snex --stdout`.
 The snapshot describes instances and connections, not the original templates or source expressions.
 It omits known defaults: for example, `control.xfader[Mode:Linear]` becomes `control.xfader`, but

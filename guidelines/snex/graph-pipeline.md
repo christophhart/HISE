@@ -71,7 +71,7 @@ only when IDs, order, hierarchy, state and wiring survive. `Emitter` formats can
 prototypes or arrow provenance. Diagnose unsupported states rather than dropping them. Structural stability
 is not DSP parity. Reserve emission for inspection and one-time migration, not live write-back or deployment.
 Keep authoring bindings transient. Network XML does not need extra metadata to reconstruct DSL source.
-Graph builds include source map data independently of the experimental live loader. Only GUI builds include
+Graph builds include source map data independently of the backend live loader. Only GUI builds include
 `CodeDocument` write-back. Headless consumers can inspect the same source ranges without editor dependencies.
 
 `scriptnode::dsl::Compiler::convert` accepts a complete Network snapshot. The root-only backend action
@@ -96,13 +96,19 @@ between LSP and the embedded editor. Use current-document diagnostics and linked
 input. Preserve choice order and original offsets. The editor owns replacement spans; exclusive graph results
 replace cached/general tokens. Reuse receiver offsets only within the edited word. Analysis must not rebuild DSP.
 
-## Experimental backend only
+## Backend graph loading
 
-[Host integration](../../hi_scripting/scripting/scriptnode/api/DspNetwork.cpp) requires `USE_BACKEND`,
-`HISE_INCLUDE_GRAPH_PREPROCESSOR` and `HISE_DSL_EXPERIMENTAL`. A matching network `.snex` takes priority
-over XML; require matching graph identity. Failure does not select XML or a last-good network. Keep the parent
-editor session for broken source. F5 saves even invalid text and recompiles the owning Script FX; processor
-compilation, not the key handler, replaces the interpreted network. The code editor lists `.snex` files
+[Host integration](../../hi_scripting/scripting/scriptnode/api/DspNetwork.cpp) requires `USE_BACKEND` and
+`HISE_INCLUDE_GRAPH_PREPROCESSOR`. The network selector merges XML and `.snex`
+by file stem. XML takes priority, including when a graph snapshot was embedded in a preset. With only `.snex`,
+the selected ID must match the graph. A broken graph does not fall back to the snapshot or an empty
+network. Keep the parent editor session for broken source.
+
+F5 in either editor recompiles the owning processor. After API setup and before `onInit`, rebuild all its
+loaded SNEX-backed networks whose `.snex` files still exist. Disconnect retired targets and invalidate
+pending edits. Preserve XML and embedded networks, even if a same-ID SNEX file appears. Non-F5 compilation
+does not replace networks. Neither dropdown selection nor project recall requires `Engine.createDspNetwork()`.
+The code editor lists `.snex` files
 watched by the selected processor, followed by its virtual debug sessions. For example, a file watched
 only by a Script FX should not appear in the Interface processor's selector.
 

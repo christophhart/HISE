@@ -56,6 +56,7 @@ struct EditorBottomBar : public Component,
 	void comboBoxChanged(ComboBox* cb) override;
 
 	void recompile();
+	void startCompilation();
 
 	void clearError(UriError::SourceType s);
 
@@ -300,7 +301,7 @@ private:
 
     void addButtonAndCompileLabel();
 	void refreshAfterCompilation(const UriError& e);
-	void compileInternal();
+	void compileInternal(bool fromF5 = false);
 
     bool unreferencedExternalFile = false;
     

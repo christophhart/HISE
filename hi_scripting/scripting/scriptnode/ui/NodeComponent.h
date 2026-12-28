@@ -177,7 +177,7 @@ public:
 		HiseShapeButton powerButton;
 		HiseShapeButton deleteButton;
 		HiseShapeButton parameterButton;
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 		std::unique_ptr<HiseShapeButton> sourceButton, graphDebugButton;
 #endif
 
@@ -313,7 +313,7 @@ public:
 
 	static void drawTopBodyGradient(Graphics& g, Rectangle<float> b, float alpha=0.1f, float height=15.0f);
 
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	bool canCompileToDsl() const;
 #endif
 

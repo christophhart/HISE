@@ -10,7 +10,7 @@
 ### Outstanding notes
 
 - For live reconciliation record fixture, host, routing, debug mode, steps and observed result.
-- Reassess UX after `snex-network-to-snob` D0. Production hardening follows the `snex` R review; review `HISE_DSL_EXPERIMENTAL` with R. See [architecture](../../../hi_snex/development_plans/migration/ARCHITECTURE.md) and [H](../../../hi_snex/development_plans/migration_payload/INTERACTIVE_GRAPH_PLAN.md).
+- The `snex` R cleanup retired the experimental switch. Defer UX reassessment until real use. See [architecture](../../../hi_snex/development_plans/migration/ARCHITECTURE.md) and [H](../../../hi_snex/development_plans/migration_payload/INTERACTIVE_GRAPH_PLAN.md).
 - Before `snex-graph-dsl` C4.5, agree which interactive results justify clone authoring and hand over those specific checks and gaps without requiring all H5 polish. Keep live mappings transient. Optional one-time XML migration belongs to [B.offline](../snex-graph-dsl/FUTURE.md), not the interactive editor.
 - Tree-sitter publication and pin updates require separate authorization and belong with `snex-external-editor`.
 - H5.3/H5.4 structured binding belongs to `snex-javadoc` J-B after J-A/J-C. Bind public parameter descriptions to user graph members. Explicit `@param` wins; otherwise recurse through the first direct `<=>` target only, never transforms or ordinary cables. Reuse the report and UriError for non-blocking warnings. No HiseScript changes or new analysis lifecycle.
@@ -41,13 +41,13 @@
 
 ## H2 - Interpreted graph loading
 
-- Reconcile experimental builtin graph loading with host playback scenarios under `USE_BACKEND`, `HISE_INCLUDE_GRAPH_PREPROCESSOR` and `HISE_DSL_EXPERIMENTAL`.
+- Reconcile builtin graph loading with host playback scenarios under `USE_BACKEND` and `HISE_INCLUDE_GRAPH_PREPROCESSOR`.
 - Trace `hi_scripting/scripting/scriptnode/api/DspNetwork.cpp:1909-2018,2124-2164` and `hi_scripting/scripting/ScriptProcessor.cpp:924-943,979-982` for host loading and shared-pool graph sessions. Distinguish legacy `hi_scripting/scripting/scriptnode/snex_nodes/SnexSource.h:688-724` attaching WorkbenchData.
 - Check external source registration, session reuse, property and wrapper argument linking, warnings, imports and broken-source diagnostics.
 
 ### Acceptance
 
-- `Engine.createDspNetwork(id)` prefers `DspNetworks/Networks/id.snex` over XML and requires a matching ID. Failure must not fall back to XML or last-known-good playback.
+- XML takes precedence. Without XML, `DspNetworks/Networks/id.snex` requires a matching graph ID. A failed graph compile must not fall back to stale playback. Dropdown selection needs no script call.
 - Register the external source even when broken. Reuse one `SnexSessionEditor` session. Link properties and wrapper arguments consistently with analysis. Use `Diagnostics::prepare` and forward errors to the session, leaving UriError sourceType unset until logging.
 - Check `Locked:true` hides children and anonymous `{ += 0.2 }` folds as `+0.2` unless explicitly overridden.
 
@@ -57,7 +57,7 @@ Non-DSL Script FX recall remains tracked under `snex#R`.
 
 ### Regression checks
 
-- F5 saves even invalid text and recompiles only the owning Script FX. Unload the previous network during processor compilation, never in the key handler. Reconnect the panel and keep per-type compilation opaque.
+- F5 from either editor recompiles the owning Script FX. Replace all loaded SNEX-backed networks with existing source files before onInit. Preserve networks on non-F5 compilation.
 - Demonstrate silence on failure, successful repair and persistence across repeated F5, with safe suspension, callback handling, teardown and ownership.
 
 ## X0 - Synchronize transient literal edits with the authored document

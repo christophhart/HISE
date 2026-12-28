@@ -226,6 +226,11 @@ public:
 
 		void clearAllNetworks();
 
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+		/** Rebuild the processor's SNEX-backed networks on F5 under voice suspension. */
+		void recompileGraphs();
+#endif
+
 		void setActiveNetwork(DspNetwork* n);
 
 		ScriptParameterHandler* getCurrentNetworkParameterHandler(const ScriptParameterHandler* contentHandler) const;
@@ -268,6 +273,9 @@ public:
 
 		ExternalDataHolder* dataHolder = nullptr;
 
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+		StringArray failedGraphIds; // Retry failed dropdown graphs on F5 without retaining stale DSP.
+#endif
 		WeakReference<DspNetwork> debuggedNetwork;
 		WeakReference<DspNetwork> activeNetwork;
 
@@ -521,7 +529,7 @@ public:
 	void process(AudioSampleBuffer& b, HiseEventBuffer* e);
 
 	bool isPolyphonic() const { return isPoly; }
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	bool hasGraphSource() const { return graphSource != nullptr; }
 	bool isGraphDebugging() const;
 	void setGraphDebugging(bool enabled);
@@ -890,7 +898,7 @@ private:
 #if USE_BACKEND
 	dll::SnobCollection::Ptr localSnobs;
 #endif
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	struct GraphSourceSynchroniser;
 	std::shared_ptr<GraphSourceSynchroniser> graphSource;
 	void prepareGraph();

@@ -112,7 +112,7 @@ Component* CodeEditorPanel::createContentComponent(int index)
 	{
 		const auto files = getEditorScriptFiles(getMainController(), p);
 		auto externalIndex = index - numSnippets;
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 		ReferenceCountedObjectPtr<JavascriptProcessor::GraphDebugSession> debug;
 		const int debugIndex = externalIndex - files.size();
 		if (ef == nullptr && debugIndex >= 0)
@@ -132,17 +132,13 @@ Component* CodeEditorPanel::createContentComponent(int index)
 			auto f = ef->getFile();
 			scriptPath = f.getFullPathName();
 
-#if HISE_DSL_EXPERIMENTAL
 			if (f.hasFileExtension(".h;.snex"))
-#else
-			if (f.getFileExtension() == ".h")
-#endif
 			{
 				auto jp = dynamic_cast<JavascriptProcessor*>(getProcessor());
 
 				auto s = jp->getFirstSnexSession(f);
 				auto* document = &ef->getFileDocument();
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 				if (debug != nullptr)
 				{
 					s = debug.get();
@@ -179,24 +175,13 @@ Component* CodeEditorPanel::createContentComponent(int index)
 					if (scaleFactor != -1.0f)
 						textEditor.setScaleFactor(scaleFactor);
 
-					se->onCompileRequested = [ef, jp, s, jtp](const String& code)
+					se->onCompileRequested = [jp, jtp](const String&, bool fromF5)
 					{
-
-						
-						jtp->addJob(JavascriptThreadPool::Task::Compilation, jp, [s, code](JavascriptProcessor* jp)
+						jtp->addJob(JavascriptThreadPool::Task::Compilation, jp, [fromF5](JavascriptProcessor* owner)
 						{
-#if HISE_DSL_EXPERIMENTAL
-							
-							jp->compileScript();
+							if (fromF5) owner->compileFromF5();
+							else owner->compileScript();
 							return UriError::ok();
-#else
-							auto ok = s->compile(code);
-
-							if (!ok.wasOk())
-								return UriError::fail("compilation failed");
-							else
-								return UriError::ok();
-#endif
 						});
 
 					};
@@ -281,7 +266,7 @@ void CodeEditorPanel::scriptWasCompiled(JavascriptProcessor *processor)
 {
 	if (getProcessor() != dynamic_cast<Processor*>(processor)) return;
 	refreshIndexList();
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	if (auto editor = getContent<snex::ui::SnexSessionEditor>())
 	{
 		if (auto old = dynamic_cast<JavascriptProcessor::GraphDebugSession*>(editor->session.get()))
@@ -370,7 +355,7 @@ void CodeEditorPanel::fillIndexList(StringArray& indexList)
 			loc.uri = ef->getFile().getFullPathName();
 			indexList.add(loc.toLocationString(UriLocation::UriFormat::ConnectionId));
 		}
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 		for (auto session : p->getGraphDebugSessions()) indexList.add(session->displayName);
 #endif
 	}
@@ -378,7 +363,7 @@ void CodeEditorPanel::fillIndexList(StringArray& indexList)
 
 void CodeEditorPanel::gotoLocation(Processor* p, const UriLocation& loc)
 {
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	if (auto jp = dynamic_cast<JavascriptProcessor*>(p))
 	{
 		auto sessions = jp->getGraphDebugSessions();

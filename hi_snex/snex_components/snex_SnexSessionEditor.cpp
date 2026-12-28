@@ -61,7 +61,6 @@ void SnexSessionEditor::ButtonLaf::drawButtonText(Graphics& g, TextButton& b, bo
 	g.drawText(b.getButtonText(), b.getLocalBounds().toFloat(), Justification::centred);
 }
 
-#if HISE_DSL_EXPERIMENTAL
 struct SnexSessionEditor::DiffHighlighter : public mcl::CoallescatedCodeDocumentListener, private juce::Timer
 {
 	DiffHighlighter(mcl::TextEditor& editor_, CodeDocument& doc, const String& saved) :
@@ -93,7 +92,6 @@ struct SnexSessionEditor::DiffHighlighter : public mcl::CoallescatedCodeDocument
 	mcl::TextEditor& editor;
 	String baseline;
 };
-#endif
 
 SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocument& document_, const File& f) :
 	session(session_),
@@ -136,7 +134,7 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 		}
 	});
 
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+#if USE_BACKEND
 	if (session->getSessionType() != SessionType::DebugInstance)
 #endif
 		editor.editor.addKeyPressFunction([this](const KeyPress& key) { return handleDebugKeyPress(key); });
@@ -150,7 +148,7 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	codeEditor.colourScheme = debug::SnexLanguageManager::createColourScheme();
 	codeEditor.setShowNavigation(false);
 	codeEditor.getGutterComponent().setOwner(session.get());
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+#if USE_BACKEND
 	codeEditor.setEnableBreakpoint(session->getSessionType() != SessionType::ScriptnodeGraph &&
 	                               session->isUsingInterpreter());
 #else
@@ -177,7 +175,7 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	fileButton.onClick = [this]() { if (onSelectFile) onSelectFile(); };
 	compileButton.onClick = [this]() { compile(); };
 
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+#if USE_BACKEND
 	if (session->getSessionType() == SessionType::DebugInstance)
 	{
 		editor.setReadOnly(true);
@@ -192,7 +190,7 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 #endif
 	interpreterButton.onClick = [this]()
 	{
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+#if USE_BACKEND
 		if (session->getSessionType() == SessionType::ScriptnodeGraph)
 		{
 			// The parent has no DSP callbacks. Save and rebuild via the same path as F5.
@@ -235,18 +233,16 @@ SnexSessionEditor::~SnexSessionEditor()
 void SnexSessionEditor::setSourceFile(const File& file)
 {
 	editedFile = file;
-#if HISE_DSL_EXPERIMENTAL
 	diffHighlighter.reset();
 	if (file.hasFileExtension(".snex"))
 		diffHighlighter = std::make_unique<DiffHighlighter>(editor.editor, document,
 			file.existsAsFile() ? file.loadFileAsString() : document.getAllContent());
 	else
 		editor.editor.setLineHighlightMode(mcl::TextEditor::LineHighlightMode::Errors);
-#endif
 	hise::UriLocation location;
 	location.processorId = session->getUriProcessorId();
 	location.uri = file.existsAsFile() ? file.getFullPathName() : String("UnsavedTest.h");
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+#if USE_BACKEND
 	if (session->getSessionType() == SessionType::DebugInstance) location = session->getBaseLocation();
 #endif
 	editor.editor.getTextDocument().setBaseLocation(location);
@@ -293,24 +289,20 @@ void SnexSessionEditor::updateCallstackSelector(const UriError& e)
 	callstackSelector.setSelectedId(callstack.size(), dontSendNotification);
 }
 
-void SnexSessionEditor::compile()
+void SnexSessionEditor::compile(bool fromF5)
 {
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+#if USE_BACKEND
 	if (session->getSessionType() == SessionType::DebugInstance) return;
 #endif
 	const auto snapshot = document.getAllContent();
 	const bool saved = session->getCodeProvider().saveCode(snapshot);
-#if HISE_DSL_EXPERIMENTAL
 	if (saved && diffHighlighter)
 	{
 		diffHighlighter->baseline = snapshot;
 		diffHighlighter->refresh();
 	}
-#else
-	ignoreUnused(saved);
-#endif
 	if (onCompileRequested)
-		onCompileRequested(snapshot);
+		onCompileRequested(snapshot, fromF5);
 }
 
 bool SnexSessionEditor::handleDebugKeyPress(const KeyPress& key)
@@ -335,13 +327,13 @@ bool SnexSessionEditor::handleDebugKeyPress(const KeyPress& key)
 
 bool SnexSessionEditor::keyPressed(const KeyPress& key)
 {
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+#if USE_BACKEND
 	// Read-only editors pass shortcuts to the parent instead of invoking key callbacks.
 	if (session->getSessionType() == SessionType::DebugInstance && handleDebugKeyPress(key)) return true;
 #endif
 	if (key.getKeyCode() == KeyPress::F5Key && !key.getModifiers().isShiftDown())
 	{
-		compile();
+		compile(true);
 		return true;
 	}
 
@@ -353,7 +345,7 @@ void SnexSessionEditor::onBackendSelection(bool useInterpreter)
 	SafeAsyncCall::callAsyncIfNotOnMessageThread<SnexSessionEditor>(*this,
 		[useInterpreter](SnexSessionEditor& e)
 		{
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+#if USE_BACKEND
 			if (e.session->getSessionType() == SessionType::ScriptnodeGraph)
 			{
 				e.interpreterButton.setToggleStateAndUpdateIcon(useInterpreter, true);
@@ -423,10 +415,8 @@ void SnexSessionEditor::onError(const UriError& error, int numOccurrences)
 		if (text.matchesUriLocation(error))
 		{
 			text.addUriError(error);
-#if HISE_DSL_EXPERIMENTAL
 			if (sessionEditor.diffHighlighter && error.errorType == UriError::Error)
 				text.setLineHighlightMode(mcl::TextEditor::LineHighlightMode::Errors);
-#endif
 		}
 	});
 }
@@ -437,9 +427,7 @@ void SnexSessionEditor::onClear(UriErrorLogger::SourceType sourceType)
 		[sourceType](SnexSessionEditor& sessionEditor)
 		{
 			sessionEditor.editor.editor.clearWarningsAndErrors(sourceType);
-#if HISE_DSL_EXPERIMENTAL
 			if (sessionEditor.diffHighlighter) sessionEditor.diffHighlighter->refresh();
-#endif
 		});
 }
 
@@ -459,7 +447,7 @@ void SnexSessionEditor::paint(Graphics& g)
 
 	String text;
 	text << session->getBaseLocation().processorId;
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND
+#if USE_BACKEND
 	if (session->displayName.isNotEmpty()) text << " : " << session->displayName;
 	else
 #endif

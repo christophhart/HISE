@@ -437,7 +437,7 @@ void PopupIncludeEditor::addButtonAndCompileLabel()
 {
 	addAndMakeVisible(bottomBar = new EditorBottomBar(jp.get()));
     
-	bottomBar->setCompileFunction(BIND_MEMBER_FUNCTION_0(PopupIncludeEditor::compileInternal));
+	bottomBar->setCompileFunction([this]() { compileInternal(); });
 
 	setSize(800, 800);
 }
@@ -586,7 +586,8 @@ bool PopupIncludeEditor::keyPressed(const KeyPress& key)
 {
 	if (key.isKeyCode(KeyPress::F5Key) && !key.getModifiers().isShiftDown())
 	{
-		bottomBar->recompile();
+		bottomBar->startCompilation();
+		compileInternal(true);
 		return true;
 	}
     
@@ -680,7 +681,7 @@ bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c
 	}
 	
 	auto anchor = static_cast<Component*>(activeEditor);
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	// A project node can open the first editor before any code tab has focus.
 	if (!anchor && c && l.uri.isNotEmpty())
 	{
@@ -771,7 +772,7 @@ bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c
 
 					auto connectionId = l.toLocationString(UriLocation::UriFormat::ConnectionId);
 					auto index = indexList.indexOf(connectionId);
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 					// Virtual documents have display titles, not filesystem connection IDs.
 					if (auto jp = dynamic_cast<JavascriptProcessor*>(p))
 					{
@@ -892,7 +893,7 @@ File PopupIncludeEditor::getFile() const
 	return externalFile != nullptr ? externalFile->getFile() : File();
 }
 
-void PopupIncludeEditor::compileInternal()
+void PopupIncludeEditor::compileInternal(bool fromF5)
 {
 	auto mc = dynamic_cast<Processor*>(getScriptProcessor())->getMainController();
 	mc->saveAllExternalFiles();
@@ -969,7 +970,8 @@ void PopupIncludeEditor::compileInternal()
 	            safeP->refreshAfterCompilation(r);
 	    };
 	    
-		jp->compileScript(f);
+		if (fromF5) jp->compileFromF5(f);
+		else jp->compileScript(f);
 	}
 
     
@@ -1315,9 +1317,14 @@ void EditorBottomBar::comboBoxChanged(ComboBox* cb)
 	}
 }
 
-void EditorBottomBar::recompile()
+void EditorBottomBar::startCompilation()
 {
 	resultLabel->startCompilation();
+}
+
+void EditorBottomBar::recompile()
+{
+	startCompilation();
 	compileFunction();
 }
 

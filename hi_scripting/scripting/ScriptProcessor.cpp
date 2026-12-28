@@ -920,7 +920,7 @@ WeakCallbackHolder::CallableObject::StrictnessLevel JavascriptProcessor::getStri
 	return SL::Unset;
 }
 
-#if HISE_DSL_EXPERIMENTAL && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 JavascriptProcessor::GraphDebugSession::GraphDebugSession(const CreateData& data, const String& source,
                                                           std::shared_ptr<scriptnode::PolyHandler> voices) :
 	SnexSession(data.withPolyHandler(voices.get()),
@@ -981,7 +981,7 @@ void JavascriptProcessor::addSnexSession(SnexSession::Ptr session)
 	auto p = dynamic_cast<Processor*>(this);
 	session->setThreadRunner(&p->getMainController()->getJavascriptThreadPool());
 	session->setParent(this);
-#if HISE_DSL_EXPERIMENTAL && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	if (auto instance = dynamic_cast<GraphDebugSession*>(session.get()))
 	{
 		const ScopedLock sl(graphSessionLock);
@@ -1008,7 +1008,7 @@ SnexSession::Ptr JavascriptProcessor::getSnexSession(const UriLocation& baseLoca
 	jassert(baseLocation.processorId.isNotEmpty());
 	jassert(baseLocation.uri.isNotEmpty());
 
-#if HISE_DSL_EXPERIMENTAL && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	for (auto s : getGraphDebugSessions())
 		if (s->getBaseLocation().sameUriAndProcessorId(baseLocation)) return s;
 #endif
@@ -1087,7 +1087,7 @@ JavascriptProcessor::JavascriptProcessor(MainController *mc) :
 
 JavascriptProcessor::~JavascriptProcessor()
 {
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	clearGraphDebugSessions();
 #endif
 	deleteAllPopups();
@@ -1222,16 +1222,12 @@ void JavascriptProcessor::clearExternalWindows()
 	}
 }
 
-UriError JavascriptProcessor::compileInternal()
+UriError JavascriptProcessor::compileInternal(bool rebuildGraphs)
 {
 	compileProfile.setPrefix(dynamic_cast<Processor*>(this)->getId() + ".");
 
 	auto mc = dynamic_cast<Processor*>(this)->getMainController();
 	LockHelpers::freeToGo(mc);
-
-#if HISE_DSL_EXPERIMENTAL
-	clearAllNetworks();
-#endif
 
 	errorProvider.currentBlinkEvents.clear();
 	errorProvider.currentBreakpoint = {};
@@ -1307,6 +1303,12 @@ UriError JavascriptProcessor::compileInternal()
 
 	thisAsScriptBaseProcessor->allowObjectConstructors = true;
 
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (rebuildGraphs) recompileGraphs();
+#else
+	ignoreUnused(rebuildGraphs);
+#endif
+
 	const static Identifier onInit("onInit");
 
 #if HISE_INCLUDE_PROFILING_TOOLKIT
@@ -1367,9 +1369,10 @@ UriError JavascriptProcessor::compileInternal()
 				}
 
 				lastCompileWasOK = false;
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
-				// onInit may already have constructed (and connected) a replacement graph.
-				for (auto network : networks) network->stopGraph();
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+				if (rebuildGraphs)
+					for (auto network : networks)
+						if (network->hasGraphSource()) network->stopGraph();
 #endif
 
 				scriptEngine->rebuildDebugInformation();
@@ -1492,7 +1495,17 @@ void JavascriptProcessor::initialiseEngine()
 	engineInitialised = true;
 }
 
-void JavascriptProcessor::compileScript(const ResultFunction& rf /*= ResultFunction()*/)
+void JavascriptProcessor::compileScript(const ResultFunction& rf)
+{
+	scheduleCompilation(rf, false);
+}
+
+void JavascriptProcessor::compileFromF5(const ResultFunction& rf)
+{
+	scheduleCompilation(rf, true);
+}
+
+void JavascriptProcessor::scheduleCompilation(const ResultFunction& rf, bool rebuildGraphs)
 {
 	bool stopAfterCompilation = false;
 
@@ -1507,11 +1520,11 @@ void JavascriptProcessor::compileScript(const ResultFunction& rf /*= ResultFunct
 
 	clearCallableObjects();
     
-	auto f = [rf, stopAfterCompilation](Processor* p)
+	auto f = [rf, stopAfterCompilation, rebuildGraphs](Processor* p)
 	{
 		auto jp = dynamic_cast<JavascriptProcessor*>(p);
 
-		auto result = jp->compileInternal();
+		auto result = jp->compileInternal(rebuildGraphs);
 
 		auto postCompile = [result, rf, stopAfterCompilation](Dispatchable* obj)
 		{
@@ -2922,7 +2935,7 @@ void JavascriptThreadPool::toggleBackend(UriBreakpoint::Owner* owner, const Stri
 		{
 			if (auto* session = safeOwner.get())
 			{
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 				if (auto graph = dynamic_cast<JavascriptProcessor::GraphDebugSession*>(session))
 				{
 					if (graph->getParent() != nullptr)

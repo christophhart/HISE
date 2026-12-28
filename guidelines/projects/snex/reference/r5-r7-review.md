@@ -85,8 +85,41 @@ backend, GUI, headless, interpreter, SNOB or preprocessor conditions. Locations 
 - Medium, network-to-SNOB: `snex_jit_SnexCppConverter.cpp:108` and header - retain shared static member instead
   of file-local duplicate under graph/SNOB support. Verify local imports and D/E render/reload comparisons.
 
+### Cleanup checkpoints (not acceptance)
+
+- Source mapping: removed experimental gates in the DSL and write-back tests. Enabled-source comparison
+  matched apart from redundant attributes. GUI and headless boundaries remain.
+- Compiler: removed `networkOnly` and the prototype reverse path. Debug CLI build, eight graph/conversion
+  tests and `graph_tests/check_templates.py` passed. Executable graph expansion still fails explicitly.
+- Lifecycle: F5 from either editor rebuilds all processor-owned SNEX graphs with existing source files
+  before `onInit`. No F5 means no invalidation. The graph debug toggle sets the mode for the next F5.
+  Shared XML-first discovery feeds selection, restoration and graph creation. Retained SNOB script-callable
+  refresh and per-placement debug restoration remain separate work.
+
+UX checks deferred at maintainer request until real use. The following are historical scenarios, not
+current sign-off requests. F5 means either editor:
+
+1. Save and reopen a Script FX with a legacy embedded network and another with XML only. Check audio,
+   parameters and unsaved visual changes across F5. Check XML-only behavior with graph support disabled.
+2. Select two different IDs in one processor. Retain the XML sibling while loading and recompiling the
+   SNEX graph. Check old graph target subscriptions disappear and queued edits cannot patch its replacement.
+3. Give one ID visibly different XML and SNEX implementations. Check one selector entry and XML audio on
+   reload and F5. Add XML while SNEX is live and save the preset before F5; verify the override is unchanged.
+4. Remove XML and press F5. Check SNEX audio, then introduce a graph error. Verify no stale audio, empty
+   graph or embedded fallback. Fix and retry; repeat after project reload and inspect target counts.
+5. Regression reported during live checks: dropdown-only SNEX disappeared on F5. With empty `onInit`,
+   select a SNEX graph, change a gain in source and press F5 twice. Check the new gain, error recovery,
+   save/reload and unload. Select a different network in `onInit` and verify it wins without a second build.
+
 ### Final gate - snex
 
-High: remove `hi_dsp_library.h:165-167` last. No tracked build overrides found in the initial inventory.
-Recheck settings, obsolete matrix and remaining references. Compare against enabled baselines in small batches;
-require maintainer backend, frontend, DLL and disabled-feature checks. Record residual risks before acceptance.
+Removed the final branches and definition. No tracked source, build setting or test matrix references remain.
+Kept actual target and feature conditions and their fallbacks. No new UX design is required for this cleanup.
+
+- macOS Debug playground: 1009 passed. Debug CLI: 27 focused graph, conversion, deployment and SNOB checks
+  passed; independent zstd payload inspection skipped (requires Python 3.14). Builtin recipes, structural
+  round trips and graph diagnostics passed.
+- LSP: 51 passed after adding missing `runtime_target::connection` and `runtime_target::fixed` documentation
+  to completion and compiler-free metadata. The tests still require parity with OpenAPI.
+- HISE backend, frontend, project DLL and disabled-feature builds were not run by the agent. The final host
+  changes have no live verification. These results do not establish host build or DSP lifecycle parity.

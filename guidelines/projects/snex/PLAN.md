@@ -12,7 +12,8 @@ Make visual scriptnode and handwritten SNEX equally reliable ways to build, debu
   Proxy: true
 - [ ] E.proof - Verify generated networks against standalone output
   Proxy: true
-- [ ] R - Prototype review and experimental guard retirement
+- [x] R - Prototype review and experimental guard retirement
+  Status: accepted
   Interview: pending
 - [ ] J-A - Verify Javadoc foundation fixtures
   Proxy: true

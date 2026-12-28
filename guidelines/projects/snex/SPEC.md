@@ -70,7 +70,7 @@
 
 - R: Refresh runtime callables through processor recompilation notifications to affected SNOB instances only, independently of network reconstruction. Initial refresh may use the existing full finalisation operation.
 
-- R: Apply one ownership rule on reload and recompilation: existing XML owns the graph and is retained; SNEX alone rebuilds the network and discards unsaved detached edits; neither file preserves legacy behavior. Warn when XML overrides DSL and offer XML discard. This supersedes detached compilation blocking, mandatory conflict resolution and unconditional network destruction.
+- R: F5 from either editor rebuilds all processor-owned SNEX-backed networks with existing source files before onInit. Preserve all other networks. Non-F5 compilation retains networks. XML wins on load. Dropdown selection needs no script call. Warn when XML overrides DSL.
 
 - R: Retain processor-managed source and graph debug sessions. Reuse source sessions across compilation, recreate instance sessions with the graph, and keep weak node references so editors cannot retain obsolete DSP instances.
 

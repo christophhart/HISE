@@ -338,12 +338,12 @@ struct SnexLanguageManager : public mcl::LanguageManager,
 	void setReport(jit::Diagnostics::Report::Ptr report)
 	{
 		diagnosticTree = report != nullptr ? report->rootScope : nullptr;
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 		diagnosticReport = report;
 #endif
 	}
 
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	jit::Diagnostics::Report::Ptr diagnosticReport;
 	mutable GraphCompletion graphCompletion;
 	mcl::CompletionContext parseAutocompleteContext(const CodeDocument& document,
@@ -421,7 +421,7 @@ struct SnexLanguageManager : public mcl::LanguageManager,
 		return !debugValues.isEmpty();
 	}
 
-#if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_DSL_EXPERIMENTAL
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	const Ligatures* getLigatures(int token) const override;
 #endif
 	static CodeEditorComponent::ColourScheme createColourScheme();

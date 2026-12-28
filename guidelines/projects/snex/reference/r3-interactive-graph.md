@@ -7,14 +7,11 @@ Agreed design for review R, not implementation or acceptance evidence. Refines t
 
 SNEX F5 recompiles the owning Script FX through the existing HiseScript compilation path. Reuse its
 voice suspension and compilation scheduling, refresh script bindings and rerun `onInit`, including any
-network post-processing. Do not introduce a separate SNEX rebuild scheduler.
+network post-processing. F5 in either editor rebuilds all loaded SNEX-sourced networks of the processor
+with an existing `.snex` file after API setup and before `onInit`. Non-F5 compilation leaves networks alone.
+Do not infer SNEX ownership from a matching filename alone. Dropdown selection needs no script call.
 
-[JavascriptProcessor::compileInternal](../../../../hi_scripting/scripting/ScriptProcessor.cpp) currently
-calls `clearAllNetworks()` unconditionally under `HISE_DSL_EXPERIMENTAL`. This is a suspected cause of
-the H4 legacy recall defect, not a confirmed diagnosis. Replace blanket teardown on compilation with
-per-network invalidation. Use the same source precedence on reload and F5:
-
-| Matching files | Initial load | Recompilation |
+| Matching files | Initial load | Explicit graph rebuild |
 |---|---|---|
 | XML, with or without SNEX | Load XML | Keep the network. XML owns the graph. |
 | SNEX only | Load authored source | Destroy and rebuild from current source in the selected mode. |

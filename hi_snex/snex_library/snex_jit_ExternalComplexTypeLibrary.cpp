@@ -1078,10 +1078,12 @@ juce::Result InbuiltTypeLibraryBuilder::registerTypes()
 
 	auto connection = new StructType(NamespacedIdentifier::fromString("runtime_target::connection"));
 	connection->setReferenceOnly<hise::runtime_target::connection>();
+	SET_SNEX_DOCS(connection, RuntimeTargetConnection);
 	c.registerExternalComplexType(connection);
 
 	TemplateClassBuilder fixed(c, NamespacedIdentifier::fromString("runtime_target::fixed"));
 	fixed.addIntTemplateParameter("Hash");
+	SET_SNEX_DOCS(&fixed, RuntimeTargetFixed);
 	fixed.flush();
 
 	REGISTER_ORIGINAL_CPP_CLASS(c, ExternalDataJIT, ExternalData);

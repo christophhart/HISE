@@ -15,7 +15,7 @@ struct GraphFoundationTests : public FilterableUnitTest
 
 	void runTest() override
 	{
-#if !HISE_NO_GUI_TOOLS && HISE_DSL_EXPERIMENTAL
+#if !HISE_NO_GUI_TOOLS
 		if (shouldRunTest("Embedded graph completion"))
 		{
 			/** Setup: A real SNEX collection with cached and contextual noise before its graph provider.
@@ -578,7 +578,7 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			object->finaliseRuntimeCallables();
 			const auto loaded = object->getLastCompileResult();
 			expect(loaded.wasOk(), loaded.getErrorMessage());
-#if HISE_DSL_EXPERIMENTAL && SNEX_INTERPRETER_BACKEND
+#if SNEX_INTERPRETER_BACKEND
 			/** Setup: The same masked source compiled as a debuggable instance.
 			 *  Scenario: Rebuild the node's parameter callback synchronously after each backend switch.
 			 *  Expected: The existing binding drives the selected backend in both directions.

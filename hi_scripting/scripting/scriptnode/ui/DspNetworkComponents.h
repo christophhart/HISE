@@ -1132,7 +1132,7 @@ public:
 	ScopedPointer<NodeComponent> currentlyDraggedComponent;
 
 	ReferenceCountedObjectPtr<DspNetwork> network;
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	struct GraphBreakpoint;
 	OwnedArray<GraphBreakpoint> graphBreakpoints;
 #endif

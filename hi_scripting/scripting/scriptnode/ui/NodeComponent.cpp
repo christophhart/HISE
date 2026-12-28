@@ -105,7 +105,7 @@ NodeComponent::Header::Header(NodeComponent& parent_) :
 	parameterButton.setToggleModeWithColourChange(true);
 	parameterButton.setToggleStateAndUpdateIcon(parent.dataReference[PropertyIds::ShowParameters]);
 	parameterButton.setVisible(isContainer);
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	auto network = parent.node->getRootNetwork();
 	if (isRootHeader() && network->hasGraphSource())
 	{
@@ -139,7 +139,7 @@ NodeComponent::Header::Header(NodeComponent& parent_) :
 
 void NodeComponent::Header::buttonClicked(Button* b)
 {
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	if (b == graphDebugButton.get())
 	{
 		parent.node->getRootNetwork()->setGraphDebugging(b->getToggleState());
@@ -206,11 +206,11 @@ void NodeComponent::Header::resized()
 
 	powerButton.setBounds(b.removeFromLeft(getHeight()).reduced(3));
 	parameterButton.setBounds(b.removeFromLeft(getHeight()).reduced(3));
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	if (sourceButton) sourceButton->setBounds(parameterButton.getBounds());
 #endif
 	deleteButton.setBounds(b.removeFromRight(getHeight()).reduced(3));
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	if (graphDebugButton) graphDebugButton->setBounds(deleteButton.getBounds());
 #endif
 	powerButton.setVisible(!parent.isRoot());
@@ -373,7 +373,7 @@ void NodeComponent::Header::paint(Graphics& g)
 
 	if(parameterButton.isVisible())
 		leftMargin += textArea.getHeight();
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	if (sourceButton) leftMargin += textArea.getHeight();
 #endif
 
@@ -676,7 +676,7 @@ void NodeComponent::fillContextMenu(PopupMenu& m)
 	m.addItem((int)MenuActions::SurroundWithMSDecoder, "ms_encode / ms_decode");
 }
 
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 bool NodeComponent::canCompileToDsl() const
 {
 	// isRoot() also accepts a subtree currently displayed as the graph root.
@@ -729,14 +729,17 @@ static void compileNetworkToDsl(NodeBase& root)
 
 	auto stem = target.getFileNameWithoutExtension();
 	SystemClipboard::copyTextToClipboard("const var d = Engine.createDspNetwork(\"" + stem + "\");");
-	PresetHandler::showMessageWindow("Compile to DSL", "Saved " + target.getFileName() + " and copied the script call.");
+	auto message = "Saved " + target.getFileName() + " and copied the script call.";
+	if (target.withFileExtension(".xml").existsAsFile())
+		message << "\nXML overrides the graph definition. Discard XML to resume DSL editing.";
+	PresetHandler::showMessageWindow("Compile to DSL", message);
 }
 #endif
 
 void NodeComponent::handlePopupMenuResult(int result)
 {
 #if USE_BACKEND
-#if HISE_DSL_EXPERIMENTAL && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	if (result == (int)MenuActions::CompileToDsl && canCompileToDsl())
 		return compileNetworkToDsl(*node);
 #endif
@@ -1124,7 +1127,7 @@ juce::Path NodeComponentFactory::createPath(const String& id) const
 	LOAD_EPATH_IF_URL("drag", ColumnIcons::targetIcon);
 	LOAD_EPATH_IF_URL("next", ColumnIcons::nextIcon);
 	LOAD_EPATH_IF_URL("workspace", ColumnIcons::openWorkspaceIcon);
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	LOAD_PATH_IF_URL("debug", snex::jit::SnexIcons::bugIcon);
 #endif
 

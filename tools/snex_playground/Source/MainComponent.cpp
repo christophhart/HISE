@@ -57,7 +57,7 @@ MainComponent::MainComponent()
 	taskRunner = std::make_unique<PlaygroundTaskRunner>(session, *sourceProvider, *testController);
 	sessionEditor = std::make_unique<snex::ui::SnexSessionEditor>(session, sourceProvider->getDocument(), File());
 	sessionEditor->onSelectFile = [this]() { selectFile(); };
-	sessionEditor->onCompileRequested = [this](const String& snapshot) { taskRunner->compile(snapshot); };
+	sessionEditor->onCompileRequested = [this](const String& snapshot, bool) { taskRunner->compile(snapshot); };
 	addAndMakeVisible(*sessionEditor);
 	context.attachTo(*sessionEditor);
 	setSize(1024, 768);

@@ -969,7 +969,8 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         expected = {"PrepareSpecs", "HiseEvent", "DataReadLock", "sfloat", "sdouble", "ModValue", "PolyData",
                     "ProcessData", "ProcessDataDyn", "FrameProcessor", "OscProcessData", "span", "dyn", "heap",
                     "ExternalData", "MonoSample", "StereoSample", "FFTInfo", "Math", "ranges", "Globals",
-                    "ExternalFunction", "ExternalFunctionMap", "ChannelPtr", "ranges.Identity"}
+                    "ExternalFunction", "ExternalFunctionMap", "ChannelPtr", "ranges.Identity",
+                    "runtime_target.connection", "runtime_target.fixed"}
         index_types = {'wrapped', 'clamped', 'unsafe', 'looped', 'normalised', 'unscaled', 'lerp', 'hermite'}
         optional = self.check_optional_catalogue(schemas, paths, classes)
         self.assertEqual(set(schemas), expected | {'index.' + name for name in index_types} | {'fx.reverb'} | optional)

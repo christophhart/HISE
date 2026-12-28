@@ -193,13 +193,21 @@ juce::Array<juce::File> BackendDllManager::getNetworkFiles(MainController* mc, b
 	return files;
 }
 
-Array<File> BackendDllManager::getNetworkSnexFiles(MainController* mc)
+std::map<String, BackendDllManager::NetworkSource> BackendDllManager::getNetworkSources(MainController* mc)
 {
-	if (!mc->getCurrentFileHandler().getRootFolder().isDirectory())
-		return {};
+	std::map<String, NetworkSource> sources;
+	for (const auto& file : getNetworkFiles(mc))
+		sources[file.getFileNameWithoutExtension()].xml = file;
 
-	auto networkDirectory = getSubFolder(mc, FolderSubType::Networks);
-	return networkDirectory.findChildFiles(File::findFiles, false, "*.snex");
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (mc->getCurrentFileHandler().getRootFolder().isDirectory())
+	{
+		auto folder = getSubFolder(mc, FolderSubType::Networks);
+		for (const auto& file : folder.findChildFiles(File::findFiles, false, "*.snex"))
+			sources[file.getFileNameWithoutExtension()].snex = file;
+	}
+#endif
+	return sources;
 }
 
 juce::Array<juce::File> BackendDllManager::getNeuralNetworkFiles(MainController* mc)

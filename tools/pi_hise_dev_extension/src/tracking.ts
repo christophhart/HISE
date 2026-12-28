@@ -3,7 +3,8 @@ import { Type } from "typebox";
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
-import { pendingRefinement, prepareMilestoneAction, refinementStart, type registerSync } from "./sync";
+import { deliverReflections, pendingRefinement, prepareMilestoneAction, refinementStart, type registerSync } from "./sync";
+import { categories } from "./reflections";
 import { dependencyAdvice, registerDependencies } from "./dependencies";
 import { activeBatch, checkpointSubject } from "./staging";
 import type { openProject } from "./projects";
@@ -95,7 +96,12 @@ export function registerTracking(pi: ExtensionAPI, root: string, project: () => 
 		const refining = pendingRefinement(ctx, owner.name);
 		return { systemPrompt: event.systemPrompt + "\nProject tracking is optional. Follow direct requests without "
 			+ "requiring an interview, review, approval or tracking action. Dependencies are advisory. "
-			+ "Use project_action deliver at completed milestone checkpoints for staging. Only accept or reopen on "
+			+ "Use project_action deliver at completed milestone checkpoints for staging. Include new, concise reflections "
+			+ "there and briefly in the delivery summary, or on acceptance for outstanding observations. During work "
+			+ "and refinement mention material friction in chat for /sync, naming the milestone. Separately assess HISE "
+			+ "tool usability: report confusing syntax, rejected valid inputs and forced fallbacks (e.g. hise-cli to curl) "
+			+ "even if successful. Give intent, obstacle, workaround and impact, not raw logs. Skip deliberate alternatives, "
+			+ "duplicates and empty categories. Observations are not decisions. Only accept or reopen on "
 			+ "maintainer instruction. " + (refining ? "Refinement is being recorded for the next /sync. " : "")
 			+ dependencyAdvice };
 	});
@@ -124,6 +130,11 @@ export function registerTracking(pi: ExtensionAPI, root: string, project: () => 
 				Type.Literal("reopen"), Type.Literal("suggest_transition")]),
 			id: Type.Optional(Type.String()), uncertain: Type.Optional(Type.Boolean()),
 			note: Type.Optional(Type.String({ maxLength: 1000, pattern: "^[ -~]+$" })),
+			reflections: Type.Optional(Type.Array(Type.Object({
+				id: Type.String({ description: "Selected local milestone ID" }),
+				category: Type.Union(categories.map(label => Type.Literal(label))),
+				text: Type.String({ minLength: 1, maxLength: 800, pattern: "^[ -~]+$" }),
+			}), { maxItems: 30, description: "New observations only, for deliver or accept. No estimates or approvals." })),
 		}),
 		async execute(_id, args, signal, _update, ctx) {
 			const owner = ownerFor(ctx);
@@ -145,7 +156,8 @@ export function registerTracking(pi: ExtensionAPI, root: string, project: () => 
 			}
 			if (args.action === "deliver") {
 				const title = checkpointSubject("Implemented", owner.name, ids, args.note || targets[0].title);
-				stage.finish(ctx, owner, slice, title, [], true);
+				const docs = deliverReflections(pi, root, owner, targets, args.reflections ?? []);
+				stage.finish(ctx, owner, slice, title, docs, true);
 				for (const id of ids) pi.appendEntry("hise-delivered", { dir: owner.dir, id });
 				return reply(`${label}: delivery checkpoint. Not accepted.`);
 			}
@@ -155,7 +167,8 @@ export function registerTracking(pi: ExtensionAPI, root: string, project: () => 
 			const user = typeof content === "string" ? content : content.map(b => b.type === "text" ? b.text : "").join("");
 			const reopen = args.action === "reopen";
 			const note = args.note || targets.map(i => i.title).join(", ");
-			const apply = prepareMilestoneAction(pi, ctx, root, owner, ids, reopen ? "reopened" : "accepted", note, user, entry.id);
+			const apply = prepareMilestoneAction(pi, ctx, root, owner, ids, reopen ? "reopened" : "accepted",
+				note, user, entry.id, args.reflections);
 			if ((args.uncertain || ids.length > 1 || reopen) && !await ctx.ui.confirm(
 				`${reopen ? "Reopen" : "Accept and archive"} ${label}?`, note)) return reply("No changes applied.");
 			if (signal?.aborted || owner !== ownerFor(ctx)) throw new Error("Session changed.");

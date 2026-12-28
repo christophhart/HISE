@@ -36,7 +36,7 @@ using namespace juce;
 using namespace hise;
 
 
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 // The network can be retired on the scripting thread while a delayed GUI edit is pending.
 struct DspNetwork::GraphSourceSynchroniser : public ValueTree::Listener,
                                           public std::enable_shared_from_this<GraphSourceSynchroniser>
@@ -207,17 +207,10 @@ void DspNetwork::setGraphDebugging(bool enabled)
 	auto jp = dynamic_cast<JavascriptProcessor*>(getParentHolder());
 	if (!jp) return;
 
-	// The origin session survives the rebuild, even when its editor isn't open.
+	// Set the mode for the next F5 without replacing the running graph.
 	auto session = jp->getFirstSnexSession(graphSource->file->getFile());
 	if (!session || session->getSessionType() != snex::SnexSession::SessionType::ScriptnodeGraph) return;
 	session->setUseInterpreter(enabled);
-	graphSource->file->saveFile();
-	getScriptProcessor()->getMainController_()->getJavascriptThreadPool().addJob(
-		JavascriptThreadPool::Task::Compilation, jp, [](JavascriptProcessor* processor)
-		{
-			processor->compileScript();
-			return UriError::ok();
-		});
 }
 
 UriLocation DspNetwork::getProjectNodeSource(NodeBase* node)
@@ -483,7 +476,7 @@ DspNetwork::DspNetwork(hise::ProcessorWithScriptingContent* p, ValueTree data_, 
 DspNetwork::~DspNetwork()
 {
 	disconnectNodes();
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	if (graphSource) graphSource->active = false;
 	graphSource.reset();
 #endif
@@ -977,7 +970,7 @@ void DspNetwork::reset()
 void DspNetwork::handleHiseEvent(HiseEvent& e)
 {
 	if (exceptionHandler.networkStopped) return;
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	if (graphSource && (!initialised || !exceptionHandler.isOk())) return;
 #endif
 	getRootNode()->handleHiseEvent(e);
@@ -1041,7 +1034,7 @@ void DspNetwork::prepareToPlay(double sampleRate, double blockSize)
 		stopNetwork();
 		return;
 	}
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	if (!graphSource)
 #endif
 		runPostInitFunctions();
@@ -1059,7 +1052,7 @@ void DspNetwork::prepareToPlay(double sampleRate, double blockSize)
 			currentSpecs.sampleRate = sampleRate;
 			currentSpecs.blockSize = (int)blockSize;
 
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 			if (graphSource)
 			{
 				currentSpecs.voiceIndex = getPolyHandler();
@@ -1873,7 +1866,8 @@ bool DspNetwork::Holder::isPolyphonic() const
 
 void DspNetwork::Holder::clearAllNetworks()
 {
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	failedGraphIds.clear();
 	if (auto jp = dynamic_cast<JavascriptProcessor*>(this)) jp->clearGraphDebugSessions();
 #endif
 	ReferenceCountedArray<DspNetwork> oldNetworks;
@@ -1883,15 +1877,86 @@ void DspNetwork::Holder::clearAllNetworks()
 		std::swap(networks, oldNetworks);
 		for (auto* network : oldNetworks)
 		{
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 			if (network->graphSource) network->graphSource->active = false;
 #endif
 			// External script and editor references can keep any placement alive.
 			network->stopNetwork();
 		}
 		activeNetwork = nullptr;
+		debuggedNetwork = nullptr;
 	}
 }
+
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+void DspNetwork::Holder::recompileGraphs()
+{
+	auto* jp = dynamic_cast<JavascriptProcessor*>(this);
+	if (jp == nullptr || (networks.isEmpty() && failedGraphIds.isEmpty())) return;
+
+	const auto sources = BackendDllManager::getNetworkSources(dynamic_cast<Processor*>(this)->getMainController());
+	StringArray ids;
+	ids.swapWith(failedGraphIds);
+	auto* active = getActiveNetwork();
+	auto* debugged = getDebuggedNetwork();
+	// Keep the failed active graph first so a retry cannot select an unrelated sibling.
+	String activeId;
+	if (active != nullptr) activeId = active->getId();
+	else if (debugged == nullptr && !ids.isEmpty()) activeId = ids[0];
+	const auto debuggedId = debugged != nullptr ? debugged->getId() : String();
+
+	// File discovery alone never invalidates an embedded or XML network.
+	ReferenceCountedArray<DspNetwork> retired;
+	for (auto* network : networks)
+	{
+		if (!network->hasGraphSource()) continue;
+		const auto source = sources.find(network->getId());
+		if (source == sources.end() || source->second.snex == File()) continue;
+		ids.addIfNotAlreadyThere(network->getId());
+		retired.add(network);
+	}
+	if (ids.isEmpty()) return;
+
+	for (auto* session : jp->getGraphDebugSessions())
+		if (auto node = session->node.get())
+			if (retired.contains(node->getRootNetwork())) jp->removeGraphDebugSession(session);
+
+	{
+		SimpleReadWriteLock::ScopedWriteLock sl(getNetworkLock());
+		for (auto* network : retired)
+		{
+			if (network == active) activeNetwork = nullptr;
+			if (network == debugged) debuggedNetwork = nullptr;
+			network->graphSource->active = false;
+			network->stopNetwork();
+			networks.removeObject(network);
+		}
+	}
+
+	// getOrCreate selects its result. Restore the original selection before running onInit.
+	for (const auto& id : ids)
+	{
+		const auto source = sources.find(id);
+		if (source == sources.end() || source->second.snex == File())
+			continue;
+		if (getOrCreate(id) == nullptr)
+		{
+			if (id == activeId) failedGraphIds.insert(0, id);
+			else failedGraphIds.add(id);
+		}
+	}
+	if (activeId.isNotEmpty() || debuggedId.isNotEmpty())
+	{
+		DspNetwork* selected = nullptr;
+		for (auto* network : networks)
+		{
+			if (network->getId() == activeId) selected = network;
+			if (network->getId() == debuggedId) debuggedNetwork = network;
+		}
+		setActiveNetwork(selected);
+	}
+}
+#endif
 
 void DspNetwork::Holder::setActiveNetwork(DspNetwork* n)
 {
@@ -2026,7 +2091,7 @@ void DspNetwork::Holder::unload()
 #endif
 }
 
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 // Match the channel counts passed to setNumChannels() by the owning script processors.
 static int getGraphChannelCount(JavascriptProcessor* processor)
 {
@@ -2170,18 +2235,24 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 		}
 	}
 
-#if HISE_DSL_EXPERIMENTAL && USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
-
-	auto jp = dynamic_cast<JavascriptProcessor*>(this);
-
+#if USE_BACKEND
 	auto mc = asScriptProcessor->getMainController_();
-
-	for (auto f : BackendDllManager::getNetworkSnexFiles(mc))
+	const auto files = BackendDllManager::getNetworkSources(mc)[id];
+	if (files.overridesGraph())
 	{
-		if (f.getFileNameWithoutExtension() == id)
+		debugToConsole(dynamic_cast<Processor*>(this),
+		               id + ": XML overrides the graph definition. Discard XML to resume DSL editing.");
+	}
+#endif
+
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (auto jp = dynamic_cast<JavascriptProcessor*>(this))
+	{
+		if (files.usesGraph())
 		{
-			// Retire the previous graph before any source, import or factory failure can return.
-			clearAllNetworks();
+			// A failed selection must not leave another network playing in its place.
+			setActiveNetwork(nullptr);
+			const auto& f = files.snex;
 			auto factory = jp->getSnexFactoryReference();
 
 			snex::SnexCallableObjectBase::CreateData cd;
@@ -2328,17 +2399,17 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 	v.addChild(s, -1, nullptr);
 
 #if USE_BACKEND
-	for (auto f : BackendDllManager::getNetworkFiles(asScriptProcessor->getMainController_()))
+	if (files.xml != File())
 	{
-		if (f.getFileNameWithoutExtension() == id)
+		auto xml = XmlDocument::parse(files.xml);
+		if (xml == nullptr)
 		{
-			auto xml = XmlDocument::parse(f);
-
-			if(xml->getTagName() != "empty")
-				v = ValueTree::fromXml(*xml);
-
-			break;
+			setActiveNetwork(nullptr);
+			debugToConsole(dynamic_cast<Processor*>(this), "Cannot parse network " + files.xml.getFileName());
+			return nullptr;
 		}
+		if (xml->getTagName() != "empty")
+			v = ValueTree::fromXml(*xml);
 	}
 #endif
 
@@ -2456,8 +2527,13 @@ void DspNetwork::Holder::saveNetworks(ValueTree& d) const
 
                 auto nf = f.getChildFile(c[PropertyIds::ID].toString()).withFileExtension("xml");
 
-                if (nf.existsAsFile())
-                {
+				bool saveToXml = nf.existsAsFile();
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+				// An override created since the last F5 is not owned by the live source graph.
+				if (n->hasGraphSource()) saveToXml = false;
+#endif
+				if (saveToXml)
+				{
                     auto xml = c.createXml();
                     nf.replaceWithText(xml->createDocument(""));
 
@@ -2483,8 +2559,25 @@ void DspNetwork::Holder::restoreNetworks(const ValueTree& d)
 	{
 		clearAllNetworks();
 
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+		std::map<String, BackendDllManager::NetworkSource> sources;
+		if (dynamic_cast<JavascriptProcessor*>(this) != nullptr)
+			sources = BackendDllManager::getNetworkSources(dynamic_cast<Processor*>(this)->getMainController());
+#endif
 		for (auto c : v)
 		{
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+			const auto source = sources.find(c[PropertyIds::ID].toString());
+			if (source != sources.end())
+			{
+				// Restore file-backed graphs without relying on an onInit script reference.
+				if (source->second.snex != File())
+				{
+					getOrCreate(source->first);
+					continue;
+				}
+			}
+#endif
 			if (c.getNumChildren() == 0)
 			{
 				auto nid = c[PropertyIds::ID].toString();
