@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -13,7 +13,7 @@ import { loadRoadmap } from "./roadmap";
 import { documentRepairs } from "./cleanup";
 import { snapshot as cleanupSnapshot, hasUnsyncedActivity, publishCleanup } from "./sync";
 import { draftRepairs, investigate, type Finding } from "./cleanupWorker";
-import { withWorking } from "./working";
+import { openWorkflow, type WorkflowDraft } from "./workflow";
 
 export function replace(path: string, before: string, after: string) {
 	const temp = `${path}.${randomUUID()}`;
@@ -151,13 +151,20 @@ function audit(root: string, ctx: ExtensionContext, all: boolean, owner?: Owner)
 		if (issue) warnings.push(`${issue}: ${describe(edge)}`);
 		return !issue;
 	});
-	return { rescan, stamp, before, repairs, warnings,
-		findings: { documents: local.report, graph: report, candidates, mentions, linkedDocuments } };
+	const findings = { documents: local.report, graph: report, candidates, mentions, linkedDocuments };
+	const linked = () => documents.map(edge => documentIssue(root, edge.to)
+		|| createHash("sha256").update(readFileSync(join(root, edge.to))).digest("hex"));
+	const hashes = linked();
+	const input = { all, stamp, before, findings, hashes };
+	const unchanged = (current = rescan()) => current.stamp === stamp && JSON.stringify(linked()) === JSON.stringify(hashes)
+		&& (!owner || JSON.stringify(cleanupSnapshot(owner)) === JSON.stringify(before));
+	return { rescan, stamp, before, repairs, warnings, findings, input, unchanged };
 }
 
 export function registerCleanup(pi: ExtensionAPI, root: string, project: () => Owner | undefined,
 	check: (ctx: ExtensionContext) => void) {
-	let pending: { audit: ReturnType<typeof audit>; owner?: Owner; token: string; findings: Finding[] } | undefined;
+	let pending: { audit: ReturnType<typeof audit>; owner?: Owner; token: string; findings: Finding[];
+		draft: WorkflowDraft } | undefined;
 	const clear = () => { pending = undefined; };
 	pi.on("session_shutdown", clear);
 	pi.on("session_tree", clear);
@@ -170,15 +177,16 @@ export function registerCleanup(pi: ExtensionAPI, root: string, project: () => O
 			check(ctx);
 			const owner = project();
 			if (!pending || pending.owner !== owner || signal?.aborted) throw new Error("No current cleanup report.");
-			const { audit: saved, token, findings } = pending;
+			const { audit: saved, token, findings, draft } = pending;
 			const branch = ctx.sessionManager.getBranch();
 			const start = branch.findIndex(e => e.type === "custom_message" && e.customType === "hise-cleanup-review"
 				&& (e.details as { token?: string })?.token === token);
 			if (start < 0 || !branch.slice(start + 1).some(e => e.type === "message" && e.message.role === "user")) {
 				throw new Error("Present the findings first and wait for the maintainer's choice.");
 			}
-			const { graph, edges, stamp } = saved.rescan();
-			if (stamp !== saved.stamp) throw new Error("Documents or graph changed. Refresh with /cleanup.");
+			const current = saved.rescan();
+			const { graph, edges } = current;
+			if (!saved.unchanged(current)) throw new Error("Documents or graph changed. Refresh with /cleanup.");
 			const after = saved.before && { ...saved.before };
 			const applied = new Set<number>();
 			const selected: Finding[] = [];
@@ -210,25 +218,28 @@ export function registerCleanup(pi: ExtensionAPI, root: string, project: () => O
 				}
 			}
 			if (selected.length && owner && after) {
-				await draftRepairs(pi, ctx, signal, owner.dir, selected, after);
+				await draftRepairs(pi, ctx, signal, owner.dir, selected, after, draft, saved.input);
 				check(ctx);
-				if (signal?.aborted || pending?.token !== token || owner !== project() || saved.rescan().stamp !== stamp) {
+				if (signal?.aborted || pending?.token !== token || owner !== project() || !saved.unchanged()) {
 					throw new Error("Cleanup interrupted or project changed. No changes applied.");
 				}
 				documentsChanged = true;
 			}
 			const next = graphChanged ? serialize(edges) : graph;
 			validate(root, graph, next);
+			// A report can outlive a discard in /drafts, even for worker-free repairs.
+			draft.save();
 			if (documentsChanged && owner && saved.before && after) {
 				publishCleanup(pi, root, owner, saved.before, after, { before: graph, after: next });
 			} else {
 				const release = lockGraph(root, "cleanup");
 				try {
-					if (saved.rescan().stamp !== stamp) throw new Error("Scan changed. Run /cleanup again.");
+					if (!saved.unchanged()) throw new Error("Scan changed. Run /cleanup again.");
 					replace(graphPath(root), graph, next);
 				} finally { release(); }
 			}
 			clear();
+			draft.finish();
 			return { content: [{ type: "text" as const, text: `Applied cleanup repairs: ${[...applied].join(", ")}` }], details: {} };
 		},
 	});
@@ -242,10 +253,12 @@ export function registerCleanup(pi: ExtensionAPI, root: string, project: () => O
 		}
 		clear();
 		const result = audit(root, ctx, flags.includes("--all"), owner);
-		const findings = await withWorking(ctx, controller, "Auditing saved project documents...", () =>
-			investigate(pi, ctx, controller.signal, owner?.dir, result.findings));
+		const draft = await openWorkflow(ctx, root, "cleanup", owner?.name ?? "", result.input, controller.signal);
+		if (!draft) return;
 		recheck();
-		if (result.rescan().stamp !== result.stamp || (owner && JSON.stringify(cleanupSnapshot(owner)) !== JSON.stringify(result.before))) {
+		const findings = await investigate(pi, ctx, controller, owner?.dir, result.findings, draft, result.input);
+		recheck();
+		if (!result.unchanged()) {
 			throw new Error("Project changed during audit. Retry /cleanup.");
 		}
 		const token = randomUUID();
@@ -257,16 +270,20 @@ export function registerCleanup(pi: ExtensionAPI, root: string, project: () => O
 		for (const row of result.findings.candidates) {
 			lines.push(`${applicable.length + row.id}. ${row.label}${row.targets ? ` Targets: ${row.targets.join(", ")}` : ""}`);
 		}
-		if (!lines.length) return ctx.ui.notify("Cleanup: no material issues found.", "info");
-		pending = { audit: result, owner, token, findings: applicable };
+		if (!lines.length) {
+			draft.finish();
+			return ctx.ui.notify("Cleanup: no material issues found.", "info");
+		}
 		pi.sendMessage({ customType: "hise-cleanup-review", display: true, details: { token },
 			content: ["Cleanup findings (saved state only; no changes made):", ...lines,
 				"Reply with the repair numbers to apply. Unnumbered findings need discussion."].join("\n") });
+		if (applicable.length || result.repairs.length) pending = { audit: result, owner, token, findings: applicable, draft };
+		else draft.finish();
 	};
 }
 
 export async function promotion(ctx: ExtensionContext, root: string, owner: ReturnType<typeof openProject>,
-	key: string, source: { path: string; text: string }, plan: string) {
+	key: string, source: { path: string; text: string }, plan: string, draft?: WorkflowDraft) {
 	const graph = readGraph(root);
 	const edges = parseGraph(graph);
 	const targets = parsePlan(plan).filter(item => !item.fields.Proxy);
@@ -277,8 +294,10 @@ export async function promotion(ctx: ExtensionContext, root: string, owner: Retu
 		if (edge.type === "delegates" || edge.type === "requires") {
 			if (!targets.length) throw new Error("No destination milestone. Revise the proposal before promotion.");
 			const labels = targets.map(item => `${item.id} - ${item.title}`);
-			const selected = await ctx.ui.select(`Which milestone delivers ${edge.from}?`, labels);
-			if (!selected) throw new Error("Promotion cancelled.");
+			const choose = () => ctx.ui.select(`Which milestone delivers ${edge.from}?`, labels);
+			const selected = draft ? await draft.step(`promotion-${edges.indexOf(edge)}`,
+				{ graph, plan, key, owner: owner.name }, choose) : await choose();
+			if (!selected || !labels.includes(selected)) throw new Error("Promotion cancelled.");
 			edge.to = `${owner.name}#${targets[labels.indexOf(selected)].id}`;
 		} else if (edge.from === key) edge.from = owner.name;
 		else edge.to = owner.name;

@@ -17,7 +17,7 @@ See [PLAN.md](PLAN.md) for status and [SPEC.md](SPEC.md) for current requirement
 - Review outstanding work, dependencies, stale requirements, proposal disposition and
   knowledge worth transferring to maintained documents. Preview changes before publication.
 - Offer `POSTMORTEM.md` and a short evidence-driven interview. Compare original intent,
-  delivered outcomes, scope changes, friction, complexity, verification and remaining gaps.
+  delivered outcomes, scope changes, friction, verification and remaining gaps.
   Use reflections, project documents, original proposals and available Git evidence.
 - Define project and milestone attribution and suggest commit messages. Include document
   history and handle aliases and mixed commits without assuming ownership or effort.
@@ -27,7 +27,11 @@ See [PLAN.md](PLAN.md) for status and [SPEC.md](SPEC.md) for current requirement
   during closure. Allow discovery of inactive projects on request.
 - Generate the retrospective by default but allow skipping it. Preserve earlier records
   across reopening and subsequent completion. Synthesize tool friction separately.
-- Use commit messages and project document history plus selective diffs and statistics.
+- Use commit messages and project document history plus selective diffs. Research unresolved
+  claims against implementation sources and check handovers against related project records.
+  Attribute follow-ups to the implementation owner, not the consumer. Offer separate archival
+  of an open originating proposal. Supersede M19's complexity category: no estimates, ratings,
+  complexity assessments or churn statistics. Preserve earlier historical observations.
   Suggest canonical messages after staging; no hook, clipboard command or automatic commit.
 - Preserve adopted proposals as immutable local references. Reuse new-project promotion;
   cover adoption into existing milestones without overwriting an earlier proposal.
@@ -40,6 +44,24 @@ See [PLAN.md](PLAN.md) for status and [SPEC.md](SPEC.md) for current requirement
   estimates, singular and plural commit names, and a documentation-only verification milestone.
 - Verify cancellation, explicit completion, default filtering, direct access, dependency
   resolution and reopening without loss of earlier records. Support projects without Git.
+
+## M21 - Persistent workflow recovery
+
+- Never require repeated successful work because a later step failed. Keep private,
+  atomic local checkpoints under .pi/hise-state, independent of session identity.
+- Offer resume, explicit restart or discard on command entry and a /drafts inventory.
+  Escape, reload and failures preserve progress. Remove drafts on publication.
+- Prioritize /complete, /project, /propose and /sync. Review existing /interview state,
+  /cleanup, /handoff and /north-star for the same recovery guarantees.
+- Preserve generated responses before validation, individual answers, reviewed content
+  and corrections. Reuse matching steps, repair invalid outputs, and detect changed
+  inputs before publication. Keep the existing journal and maintainer confirmations.
+
+### Acceptance
+
+- Interrupt after expensive generation and during review, resume after reload without
+  repeating completed input, and verify explicit discard, stale-input protection,
+  cancellation, successful cleanup and separation across projects and workflows.
 
 ## Follow-ups - Unapproved
 

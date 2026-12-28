@@ -2,6 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { activeBatch, checkpointSubject, pendingSlice, staging } from "./staging";
 import { recordReflection, reflectionInstruction, withoutReflection, type Reflection } from "./reflections";
 import { withWorking } from "./working";
+import { openWorkflow } from "./workflow";
 import { createHash, randomUUID } from "node:crypto";
 import { linkSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -565,7 +566,6 @@ export function registerSync(pi: ExtensionAPI, root: string, project: () => Proj
 		let leaf = ctx.sessionManager.getLeafId();
 		const controller = new AbortController();
 		pending = controller;
-		const timer = setTimeout(() => controller.abort(), 90000);
 		try {
 			const docs = { ...before, "HISTORY.md": before["HISTORY.md"]?.slice(-16000) ?? null };
 			const graphBefore = readGraph(root);
@@ -582,22 +582,40 @@ and unrelated activity. Return [] if none. Advisory only: never generate edits t
 			const reflectionIds = items.filter(contractLocal).map(item => item.id);
 			const contractTargetIds = ["Project", ...reflectionIds];
 			const activeIds = activeBatch(ctx, owner)?.ids;
-			const requestDraft = async (retry?: string) => {
-				const content = JSON.stringify({ project: owner.name, openLocalIds, contractTargetIds, reflectionIds, activeIds,
-					retry, relations, alreadyRecorded: [...handled],
-					docs, discussion, modified: maintained.length ? [...modified] : undefined });
-				if (content.length > model.contextWindow * 2) throw new Error("Sync input too large. Narrow the plan.");
-				const result = await ctx.modelRegistry.streamSimple(model, {
-					systemPrompt: (refinement ? refinementInstruction : `${instruction}\n${graphInstruction}`)
-						+ `\n${reflectionInstruction}` + documentAdvice,
-					messages: [{ role: "user", content, timestamp: Date.now() }] },
-					{ signal: controller.signal, maxTokens: 6000 }).result();
+			const systemPrompt = (refinement ? refinementInstruction : `${instruction}\n${graphInstruction}`)
+				+ `\n${reflectionInstruction}` + documentAdvice;
+			const request = { project: owner.name, openLocalIds, contractTargetIds, reflectionIds, activeIds,
+				relations, alreadyRecorded: [...handled], docs, discussion, modified: maintained.length ? [...modified] : undefined };
+			// Usage entries change the leaf, not the evidence. Never resume a saved cursor or confirmation.
+			const input = { before, graphBefore, previous, refinement, edited, slice, systemPrompt, request };
+			const draft = await openWorkflow(ctx, root, refinement ? "refine" : "sync", owner.name, input, controller.signal);
+			if (!draft) throw new Error("Sync cancelled. No changes applied.");
+			const checkCurrent = () => {
 				if (controller.signal.aborted) throw new Error("Sync cancelled or timed out.");
-				if (leaf !== ctx.sessionManager.getLeafId() || owner !== project()) throw new Error("Session changed.");
-				pi.appendUsage({ kind: "hise-sync", provider: result.provider, model: result.model, usage: result.usage });
-				leaf = ctx.sessionManager.getLeafId();
-				if (result.stopReason !== "stop") throw new Error(result.errorMessage || "Sync interrupted.");
-				return result.content.map(b => b.type === "text" ? b.text : "").join("");
+				if (leaf !== ctx.sessionManager.getLeafId() || owner !== project() || !ctx.isIdle() || ctx.hasPendingMessages()
+					|| JSON.stringify(snapshot(owner)) !== JSON.stringify(before) || readGraph(root) !== graphBefore) {
+					throw new Error("Session or documents changed. Retry /sync.");
+				}
+			};
+			const requestDraft = async (key: string, retry?: string) => {
+				checkCurrent();
+				return draft.step(key, { input, retry }, () => withWorking(ctx, controller,
+					"Working: reconciling project documents...", async () => {
+						const content = JSON.stringify({ ...request, retry });
+						if (content.length > model.contextWindow * 2) throw new Error("Sync input too large. Narrow the plan.");
+						// Only provider time counts, never time spent reviewing or repairing a draft.
+						const timer = setTimeout(() => controller.abort(), 90000);
+						try {
+							const result = await ctx.modelRegistry.streamSimple(model, {
+								systemPrompt, messages: [{ role: "user", content, timestamp: Date.now() }] },
+								{ signal: controller.signal, maxTokens: 6000 }).result();
+							checkCurrent();
+							pi.appendUsage({ kind: "hise-sync", provider: result.provider, model: result.model, usage: result.usage });
+							leaf = ctx.sessionManager.getLeafId();
+							if (result.stopReason !== "stop") throw new Error(result.errorMessage || "Sync interrupted.");
+							return result.content.map(b => b.type === "text" ? b.text : "").join("");
+						} finally { clearTimeout(timer); }
+					}));
 			};
 			const reconcile = (response: string) => {
 				const changes = refinement ? { graph: graphBefore, preview: [] }
@@ -614,33 +632,37 @@ and unrelated activity. Return [] if none. Advisory only: never generate edits t
 				return { ...proposal, graph, preview: [...proposal.preview, ...changes.preview],
 					confirm: proposal.confirm || changes.preview.length > 0 };
 			};
-			const { text, preview, confirm, after, graph } = await withWorking(ctx, controller,
-				"Working: reconciling project documents...", async () => {
-					const text = await requestDraft();
-					try { return { text, ...reconcile(text) }; }
-					catch (error) {
-						if (!(error instanceof InvalidSyncTarget)) throw error;
-						const corrected = await requestDraft(`${error.message} Redraft using only eligible local targets.`);
-						return { text: corrected, ...reconcile(corrected) };
+			let key = "response";
+			let text = await requestDraft(key);
+			let proposal: ReturnType<typeof reconcile>;
+			for (;;) {
+				checkCurrent();
+				try { proposal = reconcile(text); break; }
+				catch (error) {
+					if (key === "response" && error instanceof InvalidSyncTarget) {
+						key = "retry";
+						text = await requestDraft(key, `${error.message} Redraft using only eligible local targets.`);
+						continue;
 					}
-				});
+					const repaired = await draft.repair(ctx, key, text, error);
+					if (repaired === undefined) throw new Error("Sync cancelled. No changes applied.");
+					text = repaired;
+				}
+			}
+			const { preview, confirm, after, graph } = proposal;
 			const checks = maintained.length ? syncResponse(text).documentChecks : undefined;
 			const reminders = new Set(maintained.filter(edge => Array.isArray(checks) && checks.includes(edge.to))
 				.map(edge => edge.to));
-			// The drafting deadline must not expire while the maintainer reads the preview.
-			clearTimeout(timer);
 			const specChanged = after["SPEC.md"] !== before["SPEC.md"];
 			const needsConfirmation = confirm || specChanged;
 			if (needsConfirmation && !await confirmSync(ctx, preview)) {
 				throw new Error("Sync cancelled. No changes applied.");
 			}
-			if (controller.signal.aborted || owner !== project() || leaf !== ctx.sessionManager.getLeafId()
-				|| !ctx.isIdle() || ctx.hasPendingMessages()
-				|| JSON.stringify(snapshot(owner)) !== JSON.stringify(before)) {
-				throw new Error("Session or documents changed. Retry /sync.");
-			}
+			checkCurrent();
+			draft.save();
 			if (preview.length) publish(pi, root, owner, { before, after, cursor, refinement, graph, confirmedSpec: specChanged });
 			else pi.appendEntry(refinement ? refinementEnd : checkpoint, { project: owner.name, cursor, start: refinement });
+			draft.finish();
 			// Confirmation covers the whole published delta, not just implementation notes.
 			let stageDocs = needsConfirmation || (!!refinement && edited) || (implementation && !!preview.length);
 			if (!refinement && !stageDocs && preview.length) {
@@ -666,7 +688,7 @@ and unrelated activity. Return [] if none. Advisory only: never generate edits t
 				? completionHint(after["PLAN.md"]!, loadRoadmap(root, owner.name).items) : "";
 			ctx.ui.notify(preview.length ? `Synced ${syncSummary(preview)}.${hint}`
 				: "No new facts.", "info");
-		} finally { clearTimeout(timer); pending = undefined; }
+		} finally { pending = undefined; }
 	}
 	pi.registerCommand("sync", { description: "Reconcile the current project documents", async handler(args, ctx) {
 		try {

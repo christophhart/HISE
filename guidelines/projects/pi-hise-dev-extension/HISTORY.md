@@ -855,4 +855,24 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 
 - Filtering project lists is separate from resolving project identities. A hidden completed owner still has to resolve an active project's proxy and remain valid during cleanup.
 
+#### Dogfooding friction
+
+- During live /complete the maintainer was asked to recover implementation details and decide another project's scope. The editor then rejected the entire retrospective for an unidentified non-printable or non-ASCII character. Retrying previously meant repeating the interview; review now normalizes text in place.
+- The runtime targets trial treated a gap in its evidence sample as future research and attributed M3 work to a consumer. The new review checks sources and related records before suggesting follow-ups.
+
+<!-- end implementation reflection -->
+
+
+## M21 - Persistent workflow recovery
+
+### Implementation reflection
+
+#### Discoveries
+
+- A raw model response is a useful checkpoint even when parsing fails. In the proposal fixture, repairing it and resuming in a different session reused the filename and avoided a second generation.
+
+#### Complexity
+
+- A workflow's saved work and its permission to publish have different lifetimes. Sync needs matching branch evidence; handoff needs a fresh verified maintenance turn even when its generated summary survives.
+
 <!-- end implementation reflection -->

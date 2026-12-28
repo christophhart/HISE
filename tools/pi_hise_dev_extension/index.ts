@@ -16,6 +16,7 @@ import { registerListen } from "./src/listen";
 import { registerInterviews } from "./src/interview";
 import { registerTracking } from "./src/tracking";
 import { complete } from "./src/complete";
+import { openWorkflow, registerDrafts } from "./src/workflow";
 import { registerAdoption } from "./src/adopt";
 import { pendingRefinement, registerSync, recoveryPending } from "./src/sync";
 import { documentStamp, pickup } from "./src/pickup";
@@ -106,11 +107,9 @@ function draftDetail(json: string) {
 }
 
 async function draftProject(pi: ExtensionAPI, ctx: ExtensionContext, name: string, controller: AbortController,
-	progress: Progress, source?: string) {
+	progress: Progress, text: string) {
 	const { signal } = controller;
 	const branch = ctx.sessionManager.getLeafId();
-	const { text, sources } = source ? { text: source, sources: [source] } : discussion(ctx);
-	if (!text) return { draft: documents(base, name, "{}"), warning: "" };
 	const model = ctx.model;
 	if (!model) throw new Error("Select a model to draft from this discussion.");
 	await progress.advance(1);
@@ -145,18 +144,17 @@ async function draftProject(pi: ExtensionAPI, ctx: ExtensionContext, name: strin
 		throw new Error("Conversation changed during drafting. Retry /project.");
 	}
 	pi.appendUsage({ kind: "hise-project", provider: result.provider, model: result.model, usage: result.usage });
-	const leaf = ctx.sessionManager.getLeafId();
 	if (result.stopReason === "length") {
 		throw new Error(`Draft truncated: ${result.usage.output} output tokens reported, ${progress.limit} requested. `
 			+ "No documents written. Retry with a larger output budget or a smaller source.");
 	}
 	if (result.stopReason !== "stop") throw new Error(result.errorMessage || `Draft stopped: ${result.stopReason}`);
-	const json = result.content.map(block => block.type === "text" ? block.text : "").join("");
-	progress.detail = "";
-	await progress.advance(3);
+	return result.content.map(block => block.type === "text" ? block.text : "").join("");
+}
+
+function validateProject(ctx: ExtensionContext, name: string, json: string, { text, sources }: ReturnType<typeof discussion>) {
 	const draft = documents(base, name, json, sources);
-	await progress.advance(4);
-	if (leaf !== ctx.sessionManager.getLeafId()) throw new Error("Conversation changed during validation.");
+	if (!text) return { draft, warning: "" };
 	if (draft["FUTURE.md"].includes("Review required: historical completion")) {
 		ctx.ui.notify("Unconfirmed historical completion left unchecked. Review FUTURE.md.", "warning");
 	}
@@ -229,6 +227,10 @@ export default function hiseProjects(pi: ExtensionAPI) {
 	});
 	pi.on("session_shutdown", release);
 
+	registerDrafts(pi, root, ctx => {
+		checkRoot(ctx);
+		if (busy() || !ctx.hasUI || !ctx.isIdle() || interviewing()) throw new Error("Use /drafts in an idle session.");
+	});
 	registerAdoption(pi, root, () => active, () => busy() || interviewing());
 	for (const command of ["north-star", "propose", "cleanup", "complete"] as const) {
 		pi.registerCommand(command, {
@@ -254,16 +256,23 @@ export default function hiseProjects(pi: ExtensionAPI) {
 				try {
 					check();
 					if (command === "cleanup") return await cleanup(ctx, args, controller, check);
-					if (command === "propose") return await capture(pi, ctx, root, discussion(ctx).text, args.trim(), check);
+					if (command === "propose") return await capture(pi, ctx, root, discussion(ctx).text, args.trim(),
+						check, owner?.name, controller);
 					if (!owner) throw new Error("Open a project first.");
 					if (command === "complete") {
 						return await complete(pi, ctx, root, owner, args.trim(), controller, check, syncing.stage);
 					}
 					const before = owner.interviewSnapshot();
-					const plan = await planWithPurpose(pi, ctx, before.plan, args.trim());
+					const draft = await openWorkflow(ctx, root, command, owner.name, before, controller.signal);
+					if (!draft) return;
+					const supplied = args.trim() || draft.get<string>("explicit") || "";
+					if (supplied) draft.set("explicit", supplied);
+					const plan = await planWithPurpose(pi, ctx, before.plan, supplied, draft, controller);
 					if (!plan) return;
 					check();
+					draft.save();
 					owner.saveInterview(before, plan, before.future);
+					draft.finish();
 					ctx.ui.notify("North Star saved in PLAN.md.", "info");
 				} catch (error) { ctx.ui.notify(String(error), "error"); }
 				finally { if (pending === controller) pending = undefined; }
@@ -454,8 +463,7 @@ export default function hiseProjects(pi: ExtensionAPI) {
 			}
 			const controller = new AbortController();
 			pending = controller;
-			// Large imports can take minutes even when the provider is streaming normally.
-			const timer = setTimeout(() => controller.abort("draft-timeout"), draftTimeoutMinutes * 60_000);
+			let timer: ReturnType<typeof setTimeout> | undefined;
 			try {
 				checkRoot(ctx);
 				const existing = boundName(ctx);
@@ -476,24 +484,47 @@ export default function hiseProjects(pi: ExtensionAPI) {
 				const current = project.readPlan(!existing);
 				let preview: string;
 				if (current === undefined) {
-					const { draft, warning } = await withProgress(ctx, controller, `Initializing ${name}`,
-						draftStages.slice(0, 5), progress => draftProject(pi, ctx, name, controller, progress, source));
+					const currentInput = source ? { text: source, sources: [source] } : discussion(ctx);
+					const workflow = await openWorkflow(ctx, root, "project", name, { key, currentInput }, controller.signal);
+					if (!workflow) return;
+					const material = source ? currentInput : await workflow.source(ctx, currentInput);
+					if (!material) return;
+					let raw = await workflow.step("initialization", { key, material }, async () => {
+						if (!material.text) return "{}";
+						timer = setTimeout(() => controller.abort("draft-timeout"), draftTimeoutMinutes * 60_000);
+						try {
+							return await withProgress(ctx, controller, `Initializing ${name}`, draftStages.slice(0, 3),
+								progress => draftProject(pi, ctx, name, controller, progress, material.text));
+						} finally { clearTimeout(timer); }
+					});
+					let validated;
+					for (;;) {
+						try { validated = validateProject(ctx, name, raw, material); break; }
+						catch (error) {
+							const repaired = await workflow.repair(ctx, "initialization", raw, error);
+							if (repaired === undefined) return;
+							raw = repaired;
+						}
+					}
+					const { draft, warning } = validated;
 					if (warning && !await ctx.ui.confirm(`Create ${name} without milestones?`, warning,
 						{ signal: controller.signal })) return;
-					const supplied = proposal?.purpose ?? (!ctx.sessionManager.buildSessionProjection().messages.length
-						? await ctx.ui.input("Project purpose and benefit") : "");
+					const supplied = proposal?.purpose ?? (!material.text
+						? await workflow.step("input", name, () => ctx.ui.input("Project purpose and benefit")) : "");
 					if (supplied === undefined) return;
-					const plan = await planWithPurpose(pi, ctx, draft["PLAN.md"], supplied);
+					const plan = await planWithPurpose(pi, ctx, draft["PLAN.md"], supplied, workflow, controller);
 					if (!plan) return;
 					draft["PLAN.md"] = plan;
 					preview = roadmap(plan);
 					const leaf = ctx.sessionManager.getLeafId();
-					const publish = key && proposal ? await promotion(ctx, root, project, key, proposal, plan) : undefined;
+					const publish = key && proposal ? await promotion(ctx, root, project, key, proposal, plan, workflow) : undefined;
 					checkRoot(ctx);
 					if (pending !== controller || controller.signal.aborted || !ctx.isIdle() || ctx.hasPendingMessages()
 						|| ctx.sessionManager.getLeafId() !== leaf) throw new Error("Session changed while drafting.");
+					workflow.save();
 					if (publish) publish(draft);
 					else project.initialize(draft);
+					workflow.finish();
 				} else {
 					if (key) throw new Error("Promotion requires a new project name.");
 					preview = roadmap(current);

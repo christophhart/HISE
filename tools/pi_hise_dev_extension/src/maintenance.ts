@@ -2,7 +2,10 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { randomUUID } from "node:crypto";
 import { documentStamp } from "./pickup";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { readGraph } from "./graph";
+import { recoveryPending, snapshot } from "./sync";
+import { openWorkflow, type WorkflowDraft } from "./workflow";
 import { checkpointType, planCompression, createPressureGuard } from "./compression";
 import type { openProject } from "./projects";
 
@@ -20,7 +23,23 @@ type Operation = {
 	finishFile?: (committed: boolean) => void;
 } & ({ kind: "compress"; plan: ReturnType<typeof planCompression> }
 	| { kind: "handoff"; project: Project; synced: boolean; stamp: string;
+		draft: WorkflowDraft; input: string; unchanged: () => boolean;
 		publish: ReturnType<Project["prepareHandoff"]> });
+
+// A failed maintenance turn adds a private prompt and its answer, not new discussion.
+function discussionLeaf(ctx: ExtensionContext) {
+	const branch = ctx.sessionManager.getBranch().filter(entry => entry.type !== "model_change"
+		&& entry.type !== "thinking_level_change" && !(entry.type === "message" && entry.message.role === "system"));
+	while (branch.length) {
+		const answer = branch[branch.length - 1];
+		const prompt = branch[branch.length - 2];
+		if (prompt?.type !== "custom_message" || prompt.customType !== maintenance
+			|| answer.type !== "message" || answer.message.role !== "assistant"
+			|| answer.message.content.some(block => block.type === "toolCall")) return answer.id;
+		branch.length -= 2;
+	}
+	return null;
+}
 
 function summaryFor({ name, dir }: Project, text: string, synced: boolean, stamp: string) {
 	const body = text.trim().replace(/\r\n/g, "\n");
@@ -65,7 +84,10 @@ export function registerMaintenance(pi: ExtensionAPI, base: string, project: () 
 			return entry.type === "compaction" && entry.id === entry.firstKeptEntryId
 				&& (entry.details as { id?: string })?.id === op.id && entry.summary === op.summary;
 		});
-		try { op.finishFile?.(committed); }
+		try {
+			op.finishFile?.(committed);
+			if (committed && op.kind === "handoff" && op.finishFile) op.draft.finish();
+		}
 		catch (error) { ctx.ui.notify(`Handoff recovery needed: ${String(error)}`, "error"); }
 		if (!committed) {
 			const prefix = op.kind === "handoff" && op.synced ? "Sync retained. " : "";
@@ -93,21 +115,57 @@ export function registerMaintenance(pi: ExtensionAPI, base: string, project: () 
 		if (!ctx.model || usage?.tokens == null || usage.contextWindow - usage.tokens < (plan ? 2048 : 8192)) {
 			throw new Error("Unknown or insufficient context headroom for a maintenance turn.");
 		}
-		const publish = kind === "handoff" ? owner!.prepareHandoff() : undefined;
-		if (synced) {
-			await sync(ctx);
-			if (owner !== project() || current || !ctx.isIdle() || ctx.hasPendingMessages()) {
-				throw new Error("Sync finished but session changed. Retry /handoff.");
-			}
-		}
 		const info = { id: randomUUID(), session: ctx.sessionManager.getSessionId(),
 			leaf: ctx.sessionManager.getLeafId(), started: false };
-		const op: Operation = plan ? { ...info, kind: "compress", plan }
-			: { ...info, kind: "handoff", project: owner!, publish: publish!, synced, stamp: documentStamp(owner!) };
-		const content = op.kind === "compress"
-			? "Context maintenance only. Call no tools. Reply with exactly OK and nothing else."
-			: `Project: ${op.project.name}\nPlans: ${synced ? "sync completed" : "NOT synced"}.\n`
+		let op: Operation;
+		let content = "Context maintenance only. Call no tools. Reply with exactly OK and nothing else.";
+		if (plan) op = { ...info, kind: "compress", plan };
+		else {
+			if (!owner) throw new Error("Project changed. Retry /handoff.");
+			const publish = owner.prepareHandoff();
+			const root = resolve(base, "../..");
+			const prompt = `Project: ${owner.name}\nPlans: ${synced ? "sync completed" : "NOT synced"}.\n`
 				+ readFileSync(join(base, "prompts/handoff.md"), "utf8");
+			const saved = () => JSON.stringify([snapshot(owner), readGraph(root)]);
+			const fingerprint = () => JSON.stringify([prompt, discussionLeaf(ctx), saved()]);
+			let input = fingerprint();
+			const check = () => {
+				if (owner !== project() || current || initializing() || !ctx.isIdle() || ctx.hasPendingMessages()
+					|| info.session !== ctx.sessionManager.getSessionId() || info.leaf !== ctx.sessionManager.getLeafId()
+					|| fingerprint() !== input) throw new Error("Session or documents changed. Retry /handoff.");
+			};
+			const draft = await openWorkflow(ctx, root, "handoff", owner.name, input);
+			if (!draft) return;
+			check();
+			// Sync is already published, never replay a pending preview or approval.
+			if (synced && (recoveryPending(owner)
+				|| await draft.step<boolean | undefined>("synced", input, async () => undefined) !== true)) {
+				check();
+				await sync(ctx);
+				info.leaf = ctx.sessionManager.getLeafId();
+				input = fingerprint();
+				check();
+				draft.set("synced", true, input);
+			}
+			const stamp = documentStamp(owner);
+			let raw = await draft.step<string | undefined>("summary", input, async () => undefined);
+			let summary: string | undefined;
+			if (raw === undefined) content = prompt;
+			else {
+				// Pi still needs a fresh verified turn to commit a compaction.
+				while (true) {
+					try { summary = summaryFor(owner, raw, synced, stamp); break; }
+					catch (error) {
+						raw = await draft.repair(ctx, "summary", raw, error);
+						if (raw === undefined) return;
+					}
+				}
+			}
+			check();
+			const before = saved();
+			op = { ...info, kind: "handoff", project: owner, publish, synced, stamp, draft, input, summary,
+				unchanged: () => saved() === before && (!synced || !recoveryPending(owner)) };
+		}
 		current = op;
 		op.timer = setTimeout(() => {
 			if (current !== op) return;
@@ -200,7 +258,14 @@ export function registerMaintenance(pi: ExtensionAPI, base: string, project: () 
 		const text = msg.content.map(block => block.type === "text" ? block.text : "").join("").trim();
 		op.answerId = answer.id;
 		if (op.kind === "handoff") {
-			try { op.summary = summaryFor(op.project, text, op.synced, op.stamp); }
+			if (op.summary) {
+				if (text !== "OK") op.failure = "Unexpected maintenance response. No reset requested.";
+				return;
+			}
+			try {
+				op.draft.set("summary", text, op.input);
+				op.summary = summaryFor(op.project, text, op.synced, op.stamp);
+			}
 			catch (error) { op.failure = String(error); }
 			return;
 		}
@@ -220,13 +285,14 @@ export function registerMaintenance(pi: ExtensionAPI, base: string, project: () 
 	pi.on("agent_before_settle", (event, ctx) => {
 		const op = current;
 		if (op?.kind !== "handoff" || !op.summary || op.failure || op.finishFile) return;
-		if (project() !== op.project || ctx.sessionManager.getLeafId() !== op.answerId || ctx.hasPendingMessages()
+		if (!op.answerId || project() !== op.project || ctx.sessionManager.getLeafId() !== op.answerId || ctx.hasPendingMessages()
 			|| event.entries.length || event.continue || event.context.pendingMessages.length || ctx.signal?.aborted) {
 			op.failure = "Session changed. Handoff cancelled.";
 			return;
 		}
 		try {
-			if (documentStamp(op.project) !== op.stamp) throw new Error("Plans changed. Retry handoff.");
+			if (documentStamp(op.project) !== op.stamp || !op.unchanged()) throw new Error("Plans changed. Retry handoff.");
+			op.draft.save();
 			op.finishFile = op.publish(op.summary);
 		}
 		catch (error) { op.failure = String(error); return; }

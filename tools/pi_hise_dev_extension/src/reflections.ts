@@ -1,14 +1,15 @@
 import { sectionRange } from "./documents";
 
 export const categories = ["Friction", "Dogfooding friction", "Deviations", "Dead ends", "Discoveries",
-	"Complexity", "Follow-ups"] as const;
+	"Follow-ups"] as const;
 export type Reflection = { id: string; category: string; text: string; source?: string };
 
 export const reflectionInstruction = `Optionally include a top-level reflections array alongside changes:
 [{"id":"<reflectionIds entry>","category":"Friction","text":"...","source":"discussion entry ID"}].
 Use only reflectionIds (including accepted milestones) with clear local attribution. Capture new observations
 from informal friction discussions, delivery and refinement even without status changes. Categories exactly:
-${categories.join(", ")}. Complexity is qualitative only; explain why an approach changed.
+${categories.join(", ")}. Record unexpected obstacles under Friction, reusable insights under Discoveries.
+Explain why an approach changed. Do not assess complexity or estimate effort.
 Review HISE tools separately: a confusing CLI, rejected valid input or forced workaround is Dogfooding friction
 even if the task succeeded. Describe tool, intent, obstacle, fallback and impact when known. An intentional
 alternative alone is not friction. Distinguish suspected causes from observations. Skip examples, hypothetical

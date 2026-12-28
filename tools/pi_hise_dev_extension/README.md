@@ -321,12 +321,48 @@ extra command or separate approval is needed. Observations go directly into the
 milestone's HISTORY.md section, not into outstanding work or standing requirements.
 
 Optional headings: Friction, Dogfooding friction, Deviations, Dead ends, Discoveries,
-Complexity (qualitative only) and Follow-ups. Omit empty categories. The assistant
+and Follow-ups. Record unexpected obstacles under Friction and architectural
+lessons under Discoveries. Do not assess complexity. Omit empty categories. The assistant
 reviews HISE tools separately from the implementation. For example, struggling with
 hise-cli syntax and switching to curl matters even if the request succeeded. Choosing
 REST deliberately is not evidence of a problem. Describe intent, obstacle, fallback
 and impact when known; keep uncertain causes explicit. `/sync` uses discussion, not
 raw shell transcripts, so report these detours while the context is fresh.
+
+## Recovering unfinished workflows
+
+Rerun the same command with the same project and options. Choose Resume to reuse
+completed steps, Start over to replace them or Discard draft to stop and remove
+it. Escape suspends the workflow. `/drafts` lists local drafts across projects
+and lets you explicitly discard one. It does not attach or switch projects.
+
+- `/complete` remembers evidence, the response, submitted answers (including
+  skipped questions), reviewed text and individual correction choices. Final
+  publication always asks again. A changed report can recover prior edits for
+  manual review. Earlier drafts from before this feature cannot be recovered.
+- `/project` and `/propose` can reuse saved discussion in another session. For
+  proposal promotion, repeat the original `--from` argument. `/north-star` and
+  initialization retain generated purpose text but still require confirmation.
+- `/sync` and `/refine` reuse drafts only against matching discussion evidence,
+  documents and graph. Return to the original branch for session-bound evidence.
+  `/cleanup` can recover its audit and worker responses. Reconfirm repair IDs;
+  start over if implementation files changed outside the scanned documents.
+- `/handoff` can reuse the summary on the same discussion lineage but needs a
+  fresh verified maintenance turn to reset context. `/interview` continues to use
+  its own per-milestone drafts and `/interview` resume command.
+
+Completed model responses are saved before parsing. On validation failure, edit
+that response, retain it for a later retry, or regenerate just the invalid step.
+Matching steps are reused on refresh; changed inputs can require fresh generation.
+Streaming tokens and unsubmitted keystrokes are not checkpoints. Existing publication
+journals remain separate: recover an interrupted publication with `/sync` first.
+
+Drafts are private local JSON under `.pi/hise-state/<storage-key>/workflows/`,
+not project documents. They can contain source discussion, code excerpts, model
+responses and manual edits. Keep `.pi/` out of version control. One outstanding
+draft per command and project (or unbound scope) is retained until publication
+or explicit discard. If interrupted after publication, check the published files
+before discarding a leftover draft.
 
 ## Project completion
 
@@ -349,16 +385,23 @@ visibility. `/pickup --all ` and `/project --all ` include inactive projects in
 completion. An explicit name still works. `/roadmap --all`, `/cleanup --all` and
 `project_dependencies` with `all: true` include inactive projects too.
 
-The default closure review sends the selected model the project records, linked
-proposal material, relationships and a limited sample of committed Git subjects,
-statistics and implementation excerpts. Skip the retrospective to avoid this
-request. A missing repository or missing reflections are fine. Document-path
-history supplements canonical commit subjects; mixed commits and churn do not
-prove attribution or effort. Answer optional questions, review/edit the report,
+The default closure review uses a read-only Pi-Bolt worker to investigate source
+and fixtures, check related projects for completed handovers and identify owners.
+The selected model receives its findings, project documents, proposal material,
+relationships and sampled Git subjects, paths and implementation excerpts. Skip
+retrospective generation to avoid both requests. Missing Git or reflections are
+fine. Document-path history supplements canonical commit subjects. Mixed commits
+do not prove attribution. Research is checkpointed; start over to refresh changes
+to uncommitted source outside the project records. Answer optional questions, review/edit the report,
 and confirm any individual corrections to project prose. No external documents
 are updated. Final confirmation publishes status, history and the reviewed
 POSTMORTEM.md entry together using the recovery journal. Follow-up proposal
 creation is a separate optional action after publication.
+
+After closure, `/complete` separately offers to archive an open same-name proposal
+or one identified by a `Source:` line. For an already closed project, use
+`/adopt --origin <filename>` to move it to PROPOSAL.md after confirmation. This
+never overwrites an existing snapshot. Review and stage this move separately.
 
 Use `/adopt [milestone [proposal filename]]` for an existing local milestone.
 Review the new PLAN.md link and graph changes before moving the backlog proposal

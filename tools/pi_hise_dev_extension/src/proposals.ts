@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { markdownLines } from "./documents";
 import { plainDirectory, storage } from "./storage";
 import { withWorking } from "./working";
+import { openWorkflow, type WorkflowDraft } from "./workflow";
 
 export const proposalPrefix = "proposal:";
 export const isProposal = (key: string) => key.startsWith(proposalPrefix);
@@ -67,7 +68,22 @@ export function proposals(root: string) {
 }
 
 export async function generate(pi: ExtensionAPI, ctx: ExtensionContext, task: string, content: string,
-	preview?: (text: string) => void, controller = new AbortController()) {
+	preview?: (text: string) => void, controller = new AbortController(), jsonResponse = false,
+	draft?: WorkflowDraft, key = "response") {
+	const run = () => generateText(pi, ctx, task, content, preview, controller);
+	let text = draft ? await draft.step(key, { task, content }, run) : await run();
+	while (!jsonResponse && (!text || /[^\n -~]/.test(text))) {
+		const error = new Error("Expected a printable ASCII draft.");
+		if (!draft) throw error;
+		const repaired = await draft.repair(ctx, key, text, error);
+		if (repaired === undefined) throw new Error("Draft suspended.");
+		text = repaired.trim();
+	}
+	return text;
+}
+
+async function generateText(pi: ExtensionAPI, ctx: ExtensionContext, task: string, content: string,
+	preview: ((text: string) => void) | undefined, controller: AbortController) {
 	const model = ctx.model;
 	if (!model || !content.trim()) throw new Error("Select a model and provide some discussion first.");
 	const leaf = ctx.sessionManager.getLeafId();
@@ -93,17 +109,21 @@ export async function generate(pi: ExtensionAPI, ctx: ExtensionContext, task: st
 		throw new Error("Draft interrupted or session changed. Nothing saved.");
 	}
 	pi.appendUsage({ kind: "hise-draft", provider: result.provider, model: result.model, usage: result.usage });
-	const text = result.content.map(b => b.type === "text" ? b.text : "").join("").trim();
-	if (!text || /[^\n -~]/.test(text)) throw new Error("Expected a printable ASCII draft.");
-	return text;
+	return result.content.map(b => b.type === "text" ? b.text : "").join("").trim();
 }
 
-export async function planWithPurpose(pi: ExtensionAPI, ctx: ExtensionContext, plan: string, supplied = "") {
+export async function planWithPurpose(pi: ExtensionAPI, ctx: ExtensionContext, plan: string, supplied = "",
+	draft?: WorkflowDraft, controller?: AbortController) {
 	const old = northStar(plan);
-	const sentence = supplied || await generate(pi, ctx,
-		"Return only one sentence describing why this project exists, who benefits and how. Not an implementation objective.", plan);
-	if (!sentence.trim() || /[^ -~]/.test(sentence) || firstSentence(sentence) !== sentence) {
-		throw new Error("Expected one printable ASCII sentence describing the project's benefit.");
+	const task = "Return only one sentence describing why this project exists, who benefits and how. Not an implementation objective.";
+	let sentence = supplied ? (draft ? await draft.step("purpose", supplied, async () => supplied) : supplied)
+		: await generate(pi, ctx, task, plan, undefined, controller, false, draft, "purpose");
+	while (!sentence.trim() || /[^ -~]/.test(sentence) || firstSentence(sentence) !== sentence) {
+		const error = new Error("Expected one printable ASCII sentence describing the project's benefit.");
+		if (!draft) throw error;
+		const repaired = await draft.repair(ctx, "purpose", sentence, error);
+		if (repaired === undefined) return;
+		sentence = repaired.trim();
 	}
 	if (!await ctx.ui.confirm("Save this North Star?", (old ? `Current: ${old}\n\n` : "") + sentence)) return;
 	const lines = plan.split(/\r?\n/);
@@ -158,30 +178,51 @@ function proposalPreview(ctx: ExtensionContext) {
 }
 
 export async function capture(pi: ExtensionAPI, ctx: ExtensionContext, root: string, discussion: string,
-	focus: string, check: () => void) {
+	focus: string, check: () => void, scope = "", controller = new AbortController()) {
+	const draft = await openWorkflow(ctx, root, "propose", scope, { discussion, focus }, controller.signal);
+	if (!draft) return;
+	const input = await draft.source(ctx, { discussion, focus });
+	if (!input) return;
+	check();
 	const preview = proposalPreview(ctx);
-	try { await draftProposal(pi, ctx, root, discussion, focus, check, preview.update); }
+	try { await draftProposal(pi, ctx, root, input.discussion, input.focus, check, preview.update, draft, controller); }
 	finally { preview.close(); }
 }
 
 async function draftProposal(pi: ExtensionAPI, ctx: ExtensionContext, root: string, discussion: string,
-	focus: string, check: () => void, preview: (text: string) => void) {
+	focus: string, check: () => void, preview: (text: string) => void, draft: WorkflowDraft, controller: AbortController) {
 	const { proposalRoot } = storage(root);
-	const text = await generate(pi, ctx, "Capture the current idea as standalone Markdown, not a project plan. "
+	let text = await generate(pi, ctx, "Capture the current idea as standalone Markdown, not a project plan. "
+		+ "For a retrospective follow-up, attribute shipped work to implementingProject and its evidenced milestone, "
+		+ "not a downstream review, consumer or prerequisite. Omit uncertain IDs. Name a documentation destination "
+		+ "for knowledge transfer and separate observed details from required guarantees. "
 		+ "Start with a short # Title then one sentence stating its purpose and benefit. Preserve technical context, "
 		+ "rationale and open questions. Separate possibilities from decisions. Return only Markdown without outer fences.",
-		discussion ? JSON.stringify({ discussion, focus }) : focus, preview);
+		discussion ? JSON.stringify({ discussion, focus }) : focus, preview, controller, false, draft);
+	while (!/^# (.+)$/m.test(text) || !firstSentence(text) || text.includes("<!-- hise-promoted:") || /[^\n -~]/.test(text)) {
+		const repaired = await draft.repair(ctx, "response", text, "Expected ASCII Markdown with title and purpose, no promotion marker.");
+		if (repaired === undefined) return;
+		text = repaired.trim();
+	}
 	preview(text);
-	const title = /^# (.+)$/m.exec(text)?.[1];
-	if (!title || !firstSentence(text) || text.includes("<!-- hise-promoted:")) throw new Error("Missing title or purpose, or invalid promotion marker.");
+	const title = /^# (.+)$/m.exec(text)![1];
 	const suggested = `${title.replace(/[^a-zA-Z0-9 _-]/g, "").trim()}.md`;
-	const input = await ctx.ui.input("Proposal filename (Enter to use suggestion)", suggested);
-	if (input === undefined) return;
-	const file = proposalFile(proposalKey(input.trim() || suggested));
+	let file: string;
+	for (;;) {
+		const input = await draft.step<string | undefined>("filename", text, () => ctx.ui.input("Proposal filename (Enter to use suggestion)", suggested));
+		if (input === undefined) return;
+		try {
+			file = proposalFile(proposalKey(input.trim() || suggested));
+			if (!lstatSync(join(root, proposalRoot, file), { throwIfNoEntry: false })) break;
+			throw new Error("Proposal already exists. Choose another filename.");
+		} catch (error) { draft.forget("filename"); ctx.ui.notify(String(error), "warning"); }
+	}
 	const leaf = ctx.sessionManager.getLeafId();
 	if (!await ctx.ui.confirm(`Write file ${proposalRoot}/${file}?`, "")) return;
 	check();
 	if (leaf !== ctx.sessionManager.getLeafId() || storage(root).proposalRoot !== proposalRoot) throw new Error("Session or storage changed.");
+	draft.save();
 	writeFileSync(join(plainDirectory(root, proposalRoot, true), file), text + "\n", { flag: "wx" });
+	draft.finish();
 	ctx.ui.notify(`Saved ${proposalRoot}/${file}. Use /cleanup to connect it.`, "info");
 }

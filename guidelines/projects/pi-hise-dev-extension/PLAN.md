@@ -13,6 +13,7 @@ checks and [HISTORY.md](HISTORY.md) for earlier designs and delivery evidence.
 
 Capture implementation lessons while the working context is fresh (M19),
 then use them to review and close projects under maintainer control (M20).
+Preserve completed workflow steps across errors and interruptions (M21).
 M0-M18 are complete.
 
 ## Milestones
@@ -82,6 +83,8 @@ M0-M18 are complete.
 - [ ] M20 - Project completion and retrospective
   Requires: #M19
   Interview: review
+- [ ] M21 - Persistent workflow recovery
+  Interview: pending
 
 Milestone order and dependencies guide planning, not tool access. A checked
 box records maintainer acceptance, not merely implementation.

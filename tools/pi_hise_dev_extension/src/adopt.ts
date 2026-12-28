@@ -19,15 +19,18 @@ function verify(path: string, text: string) {
 	}
 }
 
-function prepare(root: string, owner: Owner, plan: string, id: string, key: string,
+export function prepareAdoption(root: string, owner: Owner, plan: string, id: string | undefined, key: string,
 	source: { path: string; text: string }) {
-	const dir = join(owner.dir, "reference");
-	if (lstatSync(dir, { throwIfNoEntry: false })) plainDirectory(owner.dir, "reference");
+	const dir = id ? join(owner.dir, "reference") : owner.dir;
+	if (id && lstatSync(dir, { throwIfNoEntry: false })) plainDirectory(owner.dir, "reference");
 	let number = 1;
-	let file: string;
-	do { file = `proposal-${id}-${number++}.md`; }
-	while (lstatSync(join(dir, file), { throwIfNoEntry: false }) || plan.includes(`reference/${file}`));
+	let file = "PROPOSAL.md";
+	if (id) {
+		do { file = `proposal-${id}-${number++}.md`; }
+		while (lstatSync(join(dir, file), { throwIfNoEntry: false }) || plan.includes(`reference/${file}`));
+	}
 	const path = join(dir, file);
+	if (lstatSync(path, { throwIfNoEntry: false })) throw new Error("Project already has a proposal snapshot.");
 	const origin = relative(root, source.path).split(sep).join("/");
 	const notice = ["> Original proposal - read-only historical reference.",
 		"> The actual implementation is subject to change. Consult PLAN.md and SPEC.md for current requirements.",
@@ -37,8 +40,8 @@ function prepare(root: string, owner: Owner, plan: string, id: string, key: stri
 	const link = `  Proposal: [Original proposal ${number - 1}](reference/${file})`;
 	const lines = plan.split("\n");
 	const row = [...markdownLines(lines)].find(({ line }) => /^- \[[ xX]\] (\S+) - /.exec(line)?.[1] === id);
-	if (!row) throw new Error(`Missing milestone: ${id}`);
-	lines.splice(row.index + 1, 0, link + (row.line.endsWith("\r") ? "\r" : ""));
+	if (id && !row) throw new Error(`Missing milestone: ${id}`);
+	if (id && row) lines.splice(row.index + 1, 0, link + (row.line.endsWith("\r") ? "\r" : ""));
 	const updated = lines.join("\n");
 	const planPath = join(owner.dir, "PLAN.md");
 	const graph = readGraph(root);
@@ -51,7 +54,10 @@ function prepare(root: string, owner: Owner, plan: string, id: string, key: stri
 		}
 		if (edge.from !== key && edge.to !== key) continue;
 		const before = `${edge.from} ${edge.type} ${edge.to}`;
-		if (edge.type === "requires" || edge.type === "delegates") edge.to = `${owner.name}#${id}`;
+		if (edge.type === "requires" || edge.type === "delegates") {
+			if (!id) throw new Error(`Choose a milestone with /adopt for ${before}.`);
+			edge.to = `${owner.name}#${id}`;
+		}
 		else if (edge.from === key) edge.from = owner.name;
 		else edge.to = owner.name;
 		if (destinations.has(edgeKey(edge))) throw new Error(`Resolve duplicate relationship before adoption: ${before}`);
@@ -72,8 +78,8 @@ function prepare(root: string, owner: Owner, plan: string, id: string, key: stri
 		if (errors.length) throw new Error(errors.join("; "));
 	}
 	check();
-	const preview = [`Move ${origin} to ${owner.name}/reference/${file} and remove the backlog copy.`,
-		`PLAN.md: ${row.line.trim()}`, link, ...changes,
+	const preview = [`Move ${origin} to ${relative(root, path)} and remove the backlog copy.`,
+		...(id && row ? [`PLAN.md: ${row.line.trim()}`, link] : []), ...changes,
 		"Other Markdown links will not be rewritten. Run /cleanup to check them.", snapshot].join("\n");
 	function publish() {
 		const release = lockGraph(root, owner.name);
@@ -84,12 +90,12 @@ function prepare(root: string, owner: Owner, plan: string, id: string, key: stri
 				mkdirSync(dir);
 				undo.push(() => rmdirSync(dir));
 			}
-			plainDirectory(owner.dir, "reference");
+			if (id) plainDirectory(owner.dir, "reference");
 			const fd = openSync(path, "wx", 0o444);
 			try {
 				const created = fstatSync(fd);
 				undo.push(() => {
-					plainDirectory(owner.dir, "reference");
+					if (id) plainDirectory(owner.dir, "reference");
 					const now = lstatSync(path);
 					if (created.ino !== now.ino || created.dev !== now.dev || !now.isFile()
 						|| !Buffer.from(snapshot).subarray(0, now.size).equals(readFileSync(path))) {
@@ -99,14 +105,16 @@ function prepare(root: string, owner: Owner, plan: string, id: string, key: stri
 				});
 				writeFileSync(fd, snapshot);
 			} finally { closeSync(fd); }
-			replace(planPath, plan, updated);
-			undo.push(() => replace(planPath, updated, plan));
+			if (id) {
+				replace(planPath, plan, updated);
+				undo.push(() => replace(planPath, updated, plan));
+			}
 			if (after !== graph) {
 				replace(graphPath(root), graph, after);
 				undo.push(() => replace(graphPath(root), after, graph));
 			}
 			owner.readPlan();
-			plainDirectory(owner.dir, "reference");
+			if (id) plainDirectory(owner.dir, "reference");
 			verify(path, snapshot);
 			verify(planPath, updated);
 			verify(graphPath(root), after);
@@ -128,7 +136,7 @@ export function registerAdoption(pi: ExtensionAPI, root: string,
 	project: () => ReturnType<typeof openProject> | undefined, busy: () => boolean): void {
 	let running = false;
 	pi.registerCommand("adopt", {
-		description: "Move a backlog proposal into a local milestone: /adopt [milestone [proposal filename]]",
+		description: "Archive a proposal: /adopt [milestone|--origin] [proposal filename]",
 		async handler(args, ctx) {
 			if (running) return ctx.ui.notify("Adoption already in progress.", "warning");
 			running = true;
@@ -145,14 +153,14 @@ export function registerAdoption(pi: ExtensionAPI, root: string,
 				guard();
 				const plan = owner.readPlan()!;
 				const items = parsePlan(plan).filter(item => !item.fields.Proxy);
-				if (!items.length) throw new Error("No local milestones.");
 				const [id, ...rest] = args.trim().split(/\s+/);
+				if (!items.length && id !== "--origin") throw new Error("No local milestones.");
 				const labels = items.map(item => `${item.id} - ${item.title}`);
 				const selection = id || await ctx.ui.select("Adopt into which milestone?", labels);
 				if (!selection) return;
 				guard();
 				const item = id ? items.find(entry => entry.id === id) : items[labels.indexOf(selection)];
-				if (!item) throw new Error(`Expected a local milestone: ${selection}`);
+				if (!item && id !== "--origin") throw new Error(`Expected a local milestone: ${selection}`);
 				const catalog = proposals(root);
 				const keys = [...catalog].filter(([, p]) => p.purpose && !p.promoted).map(([key]) => key);
 				if (!keys.length) throw new Error("No eligible backlog proposals.");
@@ -162,11 +170,12 @@ export function registerAdoption(pi: ExtensionAPI, root: string,
 				guard();
 				const source = catalog.get(key);
 				if (!source?.purpose || source.promoted) throw new Error(`Missing, incomplete or promoted: ${key}`);
-				const action = prepare(root, owner, plan, item.id, key, source);
-				if (!await ctx.ui.confirm(`Adopt ${key} into ${owner.name}#${item.id}?`, action.preview)) return;
+				const action = prepareAdoption(root, owner, plan, item?.id, key, source);
+				const destination = item ? `${owner.name}#${item.id}` : owner.name;
+				if (!await ctx.ui.confirm(`Adopt ${key} into ${destination}?`, action.preview)) return;
 				guard();
 				action.publish();
-				ctx.ui.notify(`Adopted ${key} into ${owner.name}#${item.id}.`, "info");
+				ctx.ui.notify(`Adopted ${key} into ${destination}.`, "info");
 			} catch (error) { ctx.ui.notify(String(error), "error"); }
 			finally { running = false; }
 		},
