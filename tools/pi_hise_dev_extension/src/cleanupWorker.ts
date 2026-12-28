@@ -88,7 +88,9 @@ function validateRepairs(edits: unknown, findings: Finding[], after: Docs) {
 			throw new Error(`Ambiguous or stale ${file} correction. No changes applied.`);
 		}
 		const updated = text.replace(oldText, () => newText);
-		const structure = (doc: string) => doc.split(/\r?\n/).filter(line => /^(?:#|North Star:|  (?:Status|Interview|Requires|Proxy):|- \[)/.test(line)).join("\n");
+		// Match parsePlan's checkbox syntax, not ordinary Markdown link bullets.
+		const structure = (doc: string) => doc.split(/\r?\n/).filter(line =>
+			/^(?:#|North Star:|  (?:Status|Interview|Requires|Proxy):|- \[[ xX]\])/.test(line)).join("\n");
 		if (structure(text) !== structure(updated) || (file === "PLAN.md"
 			&& JSON.stringify(parsePlan(text)) !== JSON.stringify(parsePlan(updated)))) {
 			throw new Error(`Unexpected structural change in ${file}. No changes applied.`);

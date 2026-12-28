@@ -641,6 +641,7 @@ are unavailable outside Plan mode without blocking general graph inspection in M
 #### Dogfooding friction
 
 - SNEX /sync rejected an invented contract target because eligible contract IDs were not supplied and contract validation bypassed the progress retry. Explicit targets and a single retry resolved the reported failure.
+- During SNEX cleanup, the structural guard rejected ordinary Markdown link bullets in HISTORY.md as milestone checkboxes, blocking the entire repair batch and prompting manual edits. Narrowing the guard to actual checkbox syntax allowed the original history changes while retaining milestone protection. All 10 structural protection checks passed.
 
 <!-- end implementation reflection -->
 
