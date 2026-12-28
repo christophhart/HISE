@@ -1,0 +1,6 @@
+PROJECT_NAME = Strict
+ROOT_DIR = .
+INPUT = Broken.h
+DOCUMENT_TYPES = node
+OUTPUT_FILE = Documentation.json
+WARN_AS_ERROR = YES

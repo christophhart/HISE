@@ -1,0 +1,6 @@
+PROJECT_NAME = Duplicates
+ROOT_DIR = .
+INPUT = First.h Second.h
+DOCUMENT_TYPES = node
+OUTPUT_FILE = Documentation.json
+WARN_AS_ERROR = NO

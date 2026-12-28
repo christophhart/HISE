@@ -1,0 +1,9 @@
+PROJECT_NAME = SNEX
+ROOT_DIR = ../..
+INPUT = hi_snex/snex_library hi_snex/snex_core hi_dsp_library/snex_basics
+FILE_PATTERNS = *.h *.hpp *.cpp
+RECURSIVE = YES
+DOCUMENT_TYPES = class namespace field method
+OUTPUT_FILE = hi_snex/snex_docs/generated/Documentation.cpp
+NAMESPACE = snex::docs::javadoc
+WARN_AS_ERROR = YES

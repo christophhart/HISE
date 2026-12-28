@@ -1,0 +1,6 @@
+PROJECT_NAME = Disabled
+ROOT_DIR = .
+INPUT = Options.h
+DOCUMENT_TYPES = node
+OUTPUT_FILE = Documentation.json
+WARN_AS_ERROR = YES

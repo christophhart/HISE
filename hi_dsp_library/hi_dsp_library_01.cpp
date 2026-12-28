@@ -109,6 +109,18 @@
 
 #if HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR
 #if HISE_INCLUDE_SCRIPTNODE_DOCS
+#include "../hi_tools/hi_tools/JavadocResource.h"
+#include "node_docs/generated/Documentation.cpp"
+
+namespace scriptnode::docs::javadoc
+{
+const hise::javadoc::Resource& getResource()
+{
+	static const hise::javadoc::Resource resource(juce::MemoryBlock(data, size));
+	return resource;
+}
+}
+
 #include "node_docs/Documentation.cpp"
 #endif
 #include "node_docs/Helpers.cpp"

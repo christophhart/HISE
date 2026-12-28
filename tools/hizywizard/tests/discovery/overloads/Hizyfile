@@ -1,0 +1,6 @@
+PROJECT_NAME = Methods
+ROOT_DIR = .
+INPUT = Math.h
+DOCUMENT_TYPES = method
+OUTPUT_FILE = Documentation.json
+WARN_AS_ERROR = YES

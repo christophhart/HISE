@@ -1,0 +1,6 @@
+PROJECT_NAME = Basic
+ROOT_DIR = .
+INPUT = Gain.h
+DOCUMENT_TYPES = node
+OUTPUT_FILE = Documentation.json
+WARN_AS_ERROR = YES

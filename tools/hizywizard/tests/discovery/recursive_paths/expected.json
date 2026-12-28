@@ -1,0 +1,6 @@
+{
+    "entries": [
+        {"kind":"node", "id":"core.gain", "documentation":{"description":"Wildcard input."}},
+        {"kind":"node", "id":"core.level", "documentation":{"description":"Nested input."}}
+    ]
+}

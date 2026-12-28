@@ -1,0 +1,7 @@
+PROJECT_NAME = Generation
+ROOT_DIR = .
+INPUT = Level.h Gain.h
+DOCUMENT_TYPES = node
+OUTPUT_FILE = Documentation.json
+NAMESPACE = fixture::docs
+WARN_AS_ERROR = YES

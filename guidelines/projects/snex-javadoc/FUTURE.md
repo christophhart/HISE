@@ -7,39 +7,6 @@
 - The original interactive handoff is missing. Reconcile H5 directly with the `snex-interactive-graph` editor owner; embedded editor behavior stays with H5. See [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
 - Coordinate future maintenance of [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) with `snex-api-catalogue` for authoring changes after migration.
 
-## J-C.1 - Hizywizard discovery, generated resources and lifecycle
-
-Requires the J-A.3 foundation exit fixtures before generating builtin resources.
-
-Implement decisions 10-12 in the `tools/hizywizard/` console established in J-A.3. Reuse its fixture runner for discovery and generation checks. Create separate SNEX and scriptnode Hizyfiles sharing the parser, schema, UriError and Zstd.
-
-Implement configuration parsing, marked-block discovery, diagnostics, deterministic output selection by extension and validation/check modes. Resolve `ROOT_DIR` relative to the config. Support `INPUT` files/directories, wildcards, patterns, recursion, exclusions, document types, namespace, output, comments, `=` and `+=`.
-
-Example Hizyfile at repo root; adjust `ROOT_DIR` for configs under `tools/hizywizard/`:
-
-```ini
-PROJECT_NAME = Scriptnode
-ROOT_DIR = ./
-INPUT = hi_dsp_library/dsp_nodes \
-        hi_dsp_library/node_api
-FILE_PATTERNS = *.h *.hpp *.cpp
-RECURSIVE = YES
-EXCLUDE = hi_dsp_library/dsp_nodes/experimental
-DOCUMENT_TYPES = node
-OUTPUT_FILE = hi_dsp_library/node_docs/generated/Documentation.cpp
-NAMESPACE = scriptnode::docs::javadoc
-WARN_AS_ERROR = YES
-```
-
-Implement compressed resources and lazy loading modeled on `ApiHelpers::getApiTree()` in `hi_scripting/scripting/api/ScriptingApiObjects.cpp`. Ship generated sources via guarded unity includes. Arrange maintainer build verification.
-
-### Acceptance
-
-- Check `hizywizard -g`, `hizywizard Hizyfile` and `hizywizard Hizyfile --output:Documentation.json` from different working directories with suitable config paths.
-- Exercise disabled branches, false markers, path handling, duplicate rejection, file/line reporting and `WARN_AS_ERROR`. Missing optional factories in a particular build must not invalidate extraction.
-- Verify deterministic regeneration independent of timestamps, absolute paths and filesystem order. `--validate` never writes; `--check` fails on missing or stale output without rewriting.
-- Test failed decompression, invalid trees, duplicate keys and wrong integer resource versions. Incompatible data must produce regeneration diagnostics before any index is published.
-
 ## J-C.2 - Automatic builtin identity resolution and attachment
 
 Requires J-C.1 resources. Both comparison pilots (J-C.3 and J-C.4) need this attachment path, not each other.

@@ -1,5 +1,6 @@
 #include "../JuceLibraryCode/JuceHeader.h"
 #include <iostream>
+#include "../../../hi_tools/hi_tools/JavadocResource.h"
 
 namespace hise
 {
@@ -164,7 +165,10 @@ static Result runParser(const File& file, ValidatedJSON& schema)
 	return Result::ok();
 }
 
+#include "Discovery.cpp"
+#include "Generate.cpp"
 #include "NativeChecks.cpp"
+#include "IntegrationChecks.cpp"
 
 static File findTests()
 {
@@ -188,9 +192,12 @@ static File findTests()
 
 static int run(const String& command)
 {
-	if (command != "--test" && command != "--test:parser" && command != "--test:native")
+	auto selected = [&](const String& suite) { return command == "--test" || command == "--test:" + suite; };
+	if (!selected("parser") && !selected("native") && !selected("discovery") && !selected("generation"))
 	{
-		std::cerr << "Usage: hizywizard --test | --test:parser | --test:native\n";
+		std::cerr << "Usage: hizywizard -g | Hizyfile [--output:path] [--validate | --check]\n"
+		             "       hizywizard --test | --test:parser | --test:native"
+		             " | --test:discovery | --test:generation\n";
 		return 2;
 	}
 
@@ -207,9 +214,9 @@ static int run(const String& command)
 			std::cout << "PASS " << name << std::endl;
 	};
 
-	if (command != "--test:native")
+	const auto tests = findTests();
+	if (selected("parser"))
 	{
-		auto tests = findTests();
 		Array<File> files;
 		if (tests.isDirectory())
 			tests.getChildFile("parser").findChildFiles(files, File::findFiles, true, "*.json");
@@ -223,8 +230,26 @@ static int run(const String& command)
 		for (const auto& file : files)
 			record(file.getRelativePathFrom(tests), runParser(file, schema));
 	}
-	if (command != "--test:parser")
+	if (selected("native"))
 		record("native", runNative());
+
+	for (const String suite : { "discovery", "generation" })
+	{
+		if (!selected(suite))
+			continue;
+
+		Array<File> cases;
+		if (tests.isDirectory())
+			tests.getChildFile(suite).findChildFiles(cases, File::findDirectories, false);
+		if (cases.isEmpty())
+		{
+			std::cerr << "No " << suite << " fixtures found.\n";
+			return 2;
+		}
+		cases.sort();
+		for (const auto& source : cases)
+			record(source.getRelativePathFrom(tests), runIntegration(source, suite == "generation"));
+	}
 
 	std::cout << total - failed << "/" << total << " passed" << std::endl;
 	return failed == 0 ? 0 : 1;
@@ -234,5 +259,9 @@ static int run(const String& command)
 
 int main(int argc, char* argv[])
 {
-	return hise::hizywizard::run(argc == 2 ? juce::String::fromUTF8(argv[1]) : juce::String());
+	juce::StringArray args;
+	for (int i = 1; i < argc; ++i) args.add(juce::String::fromUTF8(argv[i]));
+	if (args[0] == "-g" || (args.size() && !args[0].startsWithChar('-')))
+		return hise::hizywizard::production(args);
+	return hise::hizywizard::run(args.size() == 1 ? args[0] : juce::String());
 }

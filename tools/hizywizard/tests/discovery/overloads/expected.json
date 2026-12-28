@@ -1,0 +1,7 @@
+{
+    "entries": [
+        {"kind":"method", "id":"Math.abs", "documentation":{"description":"Shared help."}},
+        {"kind":"method", "id":"Math.abs(double)", "documentation":{"description":"Double overload."}},
+        {"kind":"method", "id":"Math.abs(float)", "documentation":{"description":"Float overload."}}
+    ]
+}

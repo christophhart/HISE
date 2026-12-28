@@ -1,0 +1,13 @@
+{
+    "entries": [
+        {
+            "kind": "node",
+            "id": "core.gain",
+            "documentation": {
+                "description": "Applies a gain factor.",
+                "members": [{"kind":"param", "id":"Gain", "description":"Gain in decibels."}],
+                "admonitions": [{"kind":"warning", "body":"Positive gain may cause clipping."}]
+            }
+        }
+    ]
+}

@@ -1,0 +1,10 @@
+PROJECT_NAME = Scriptnode
+ROOT_DIR = ../..
+INPUT = hi_dsp_library/dsp_nodes hi_dsp_library/node_api
+FILE_PATTERNS = *.h *.hpp *.cpp
+RECURSIVE = YES
+EXCLUDE = hi_dsp_library/dsp_nodes/experimental
+DOCUMENT_TYPES = node
+OUTPUT_FILE = hi_dsp_library/node_docs/generated/Documentation.cpp
+NAMESPACE = scriptnode::docs::javadoc
+WARN_AS_ERROR = YES

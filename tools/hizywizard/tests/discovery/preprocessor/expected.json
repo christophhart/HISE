@@ -1,0 +1,6 @@
+{
+    "entries": [
+        {"kind":"node", "id":"core.always", "documentation":{"description":"No declaration needed."}},
+        {"kind":"node", "id":"core.optional", "documentation":{"description":"Available in some builds."}}
+    ]
+}

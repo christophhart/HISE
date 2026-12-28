@@ -1,0 +1,12 @@
+# All paths below are relative to the project root, not the invocation directory.
+PROJECT_NAME = Paths
+ROOT_DIR = ./source
+INPUT = nodes
+INPUT += extra/*.hpp
+FILE_PATTERNS = *.h \
+                *.hpp
+RECURSIVE = YES
+EXCLUDE = nodes/experimental
+DOCUMENT_TYPES = node
+OUTPUT_FILE = Documentation.json
+WARN_AS_ERROR = YES

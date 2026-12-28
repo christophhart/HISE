@@ -1,0 +1,6 @@
+PROJECT_NAME = Lexical
+ROOT_DIR = .
+INPUT = Strings.cpp
+DOCUMENT_TYPES = node
+OUTPUT_FILE = Documentation.json
+WARN_AS_ERROR = YES

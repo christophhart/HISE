@@ -1,0 +1,8 @@
+{
+    "entries": [
+        {"kind":"node", "id":"core.gain",
+         "documentation":{"description":"Gain help.", "tags":["volume","attenuation"]}},
+        {"kind":"node", "id":"core.level", "documentation":{"description":"Level help."}}
+    ],
+    "xmlContains": ["volume", "attenuation", "core.gain", "core.level"]
+}

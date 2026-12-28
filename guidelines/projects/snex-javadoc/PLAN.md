@@ -16,7 +16,8 @@ Turn Javadoc-style comments into shared inline help for user code and built-in S
   Status: accepted
   Requires: #J-A.1, #J-A.2
   Interview: pending
-- [ ] J-C.1 - Hizywizard discovery, generated resources and lifecycle
+- [x] J-C.1 - Hizywizard discovery, generated resources and lifecycle
+  Status: accepted
   Requires: #J-A.3
   Interview: pending
 - [ ] J-C.2 - Automatic builtin identity resolution and attachment

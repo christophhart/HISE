@@ -77,6 +77,18 @@ using String = juce::String;
 #include "snex_core/snex_jit_NamespaceHandler.cpp"
 
 #if HISE_INCLUDE_SNEX_API_DOCS
+#include "../hi_tools/hi_tools/JavadocResource.h"
+#include "snex_docs/generated/Documentation.cpp"
+
+namespace snex::docs::javadoc
+{
+const hise::javadoc::Resource& getResource()
+{
+	static const hise::javadoc::Resource resource(juce::MemoryBlock(data, size));
+	return resource;
+}
+}
+
 #include "snex_docs/snex_docs_ComplexTypeLibrary.cpp"
 #include "snex_docs/snex_docs_ApiClasses.cpp"
 #endif

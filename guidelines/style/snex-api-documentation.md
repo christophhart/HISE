@@ -33,10 +33,26 @@ Keep shared builder implementations and static `snex::docs::Helpers` methods in
   The macro is a no-op without docs. Never guard callable registration. Check parity between
   exported and live signatures. The catalogue does not run the compiler.
 
-## Structured comments (parser only)
+## Structured comments and builtin discovery
 
-`hi_tools` can parse a single `/** ... */` comment. This does not yet attach comments to
-registrations or live symbols. Keep using the fluent definitions above for published help.
+[Hizywizard](../../tools/hizywizard/README.md) extracts explicitly marked C++ blocks into separate
+SNEX and scriptnode resources. Extraction does not yet attach comments to registrations or live
+symbols. Keep using the fluent definitions above for published help.
+
+```cpp
+/** @method Math.abs(float)
+ *  Returns the absolute value of a float.
+ */
+```
+
+Put the marker and exact public identity alone on the first meaningful line. Use `@class PolyData`,
+`@namespace Math`, `@field PrepareSpecs.sampleRate`, `@method Math.abs` (shared), `@method Math.abs(float)`
+(overload) or `@node core.gain`. The scanner does not infer a target from the following declaration.
+Both sides of preprocessor branches are scanned, so define each kind and identity only once. The
+builtin configs treat parser warnings as errors. Run `--validate` before regenerating the resources.
+
+The shared `hi_tools` parser receives the comment without the discovery marker. An unmarked comment
+like this one can be parsed directly but is ignored by builtin discovery:
 
 ````cpp
 /** Applies gain with smoothing.

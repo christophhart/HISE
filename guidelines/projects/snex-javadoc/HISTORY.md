@@ -138,3 +138,55 @@ Exercise this structured body in J-A; prepend `@node core.gain` as the first mea
 - Check mixed paragraph styles, names with spaces, URLs, titled warnings, fenced `@warning`, multiple examples, distinct Gate kinds, plain comments and error spans.
 - After projection and readback, `Gain` retains its description; the untitled hint precedes the warning titled `Headroom`; both code bodies survive, only the second with language `snex`. Treat `@gain` as code.
 - Verify `::` and `://` do not create false titles. Inject malformed tags before valid entries and verify recovery and original spans.
+
+
+## J-C.1 - Hizywizard discovery, generated resources and lifecycle
+
+### Implementation reflection
+
+#### Friction
+
+- The session retained the original CLAUDE.md restrictions after build permissions were updated on disk. A handoff was requested so the next session could pick up the new permissions and run the TDD cycle.
+
+#### Discoveries
+
+- JUCE accepted a truncated ValueTree inside a valid Zstd frame. The loader now verifies canonical reserialization before publishing the index; the generation suite covers this regression.
+
+<!-- end implementation reflection -->
+
+- archive: Added eight CLI integration fixtures covering extraction, false positives, disabled branches, duplicate identities, overloads, recursive paths and exclusions, warning promotion and deterministic generation. Fixture structure checks passed; the expected 5/13 red baseline remains unverified. Production CLI implementation is pending.
+
+- archive: Added tools/hizywizard/buildandtest.py with incremental Debug builds, suite selection, --no-build, quiet summaries and full logs. Updated CLAUDE.md and README. Argument handling verified; actual build and test execution remains pending.
+
+- accepted: Maintainer confirmed HISE builds correctly and requested sign-off. Hizywizard Debug passed 13/13 tests and both generated catalogue checks passed.
+
+Requires the J-A.3 foundation exit fixtures before generating builtin resources.
+
+Implement decisions 10-12 in the `tools/hizywizard/` console established in J-A.3. Reuse its fixture runner for discovery and generation checks. Create separate SNEX and scriptnode Hizyfiles sharing the parser, schema, UriError and Zstd.
+
+Implement configuration parsing, marked-block discovery, diagnostics, deterministic output selection by extension and validation/check modes. Resolve `ROOT_DIR` relative to the config. Support `INPUT` files/directories, wildcards, patterns, recursion, exclusions, document types, namespace, output, comments, `=` and `+=`.
+
+Example Hizyfile at repo root; adjust `ROOT_DIR` for configs under `tools/hizywizard/`:
+
+```ini
+PROJECT_NAME = Scriptnode
+ROOT_DIR = ./
+INPUT = hi_dsp_library/dsp_nodes \
+        hi_dsp_library/node_api
+FILE_PATTERNS = *.h *.hpp *.cpp
+RECURSIVE = YES
+EXCLUDE = hi_dsp_library/dsp_nodes/experimental
+DOCUMENT_TYPES = node
+OUTPUT_FILE = hi_dsp_library/node_docs/generated/Documentation.cpp
+NAMESPACE = scriptnode::docs::javadoc
+WARN_AS_ERROR = YES
+```
+
+Implement compressed resources and lazy loading modeled on `ApiHelpers::getApiTree()` in `hi_scripting/scripting/api/ScriptingApiObjects.cpp`. Ship generated sources via guarded unity includes. Arrange maintainer build verification.
+
+### Acceptance
+
+- Check `hizywizard -g`, `hizywizard Hizyfile` and `hizywizard Hizyfile --output:Documentation.json` from different working directories with suitable config paths.
+- Exercise disabled branches, false markers, path handling, duplicate rejection, file/line reporting and `WARN_AS_ERROR`. Missing optional factories in a particular build must not invalidate extraction.
+- Verify deterministic regeneration independent of timestamps, absolute paths and filesystem order. `--validate` never writes; `--check` fails on missing or stale output without rewriting.
+- Test failed decompression, invalid trees, duplicate keys and wrong integer resource versions. Incompatible data must produce regeneration diagnostics before any index is published.

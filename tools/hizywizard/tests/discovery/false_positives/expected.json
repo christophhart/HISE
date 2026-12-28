@@ -1,0 +1,5 @@
+{
+    "entries": [
+        {"kind":"node", "id":"core.real", "documentation":{"description":"Real documentation."}}
+    ]
+}

@@ -49,7 +49,7 @@
 
 ### Build and verification authority
 
-- Maintainer owns Projucer, Hizywizard builds until separately approved, HISE, stripped configurations and live acceptance. Follow `CLAUDE.md`; no agent HISE builds or unit tests. Preserve the deployed Release Zed executable and maintainer scratch `tools/snex_compiler/graph_tests/clone.snex`.
+- Agents may build Hizywizard Debug with MSBuild from the existing solution and run all Hizywizard suites autonomously for TDD. Maintainer owns Projucer changes and regeneration, Release builds, HISE, stripped configurations and live acceptance. Follow `CLAUDE.md`; no agent HISE builds or unit tests. Preserve the deployed Release Zed executable and maintainer scratch `tools/snex_compiler/graph_tests/clone.snex`.
 - For permitted playground work use `python3 tools/snex_playground/buildandtest.py --no-cdb` from the root.
 - For permitted macOS Debug compiler work from `tools/snex_compiler/`, bypass default deployment:
 
@@ -68,3 +68,5 @@ PATH="$PWD/Builds/MacOSX/build/Debug:$PATH" python3 -B test_lsp.py
 - J-A.2: Refine decisions 1-4 and 8: use one ordered members collection keyed by kind and exact ID. Only description and details attach to members; rich tags belong to the declaration. Keep the first duplicate and warn at the later occurrence. These rules settle previously unspecified representation, scope and recovery choices.
 
 - J-A.3: Bring the standalone Hizywizard skeleton forward from J-C.1 to J-A.3 and use it instead of a temporary SNEX harness. Write runtime-loaded JSON fixtures first for parsing, diagnostics, schema validation and binary round trips. Retain focused C++ checks for native-only cases. Reuse the runner for discovery and generation in J-C.1.
+
+- J-C.1: Use a development-only Python buildandtest.py wrapper for Hizywizard Debug TDD, with concise diagnostics, full logs and optional suite selection or build skipping. This refines the build workflow without adding a Python dependency to Hizywizard itself or changing build authority.
