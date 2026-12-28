@@ -77,11 +77,12 @@ It does not impose per-call permissions on ordinary tools, shell or delegation.
 Document validation, ownership and publication safeguards are independent of
 how the work was done.
 
-- `/interview [id]` offers tabbed questions. Add `informal` for numbered chat
-  questions, mixed answers, clarifications and a progress tracker. Defer in the
-  questionnaire or in chat. `/research` investigates a pending question;
-  `/interview-pause` suspends the discussion. Keep drafts local and record
-  decisions, unresolved questions and summaries in FUTURE.md.
+- `/interview [id]` uses the optional `ask_user_question` tool for simple choices.
+  Use ordinary chat for complex questions, tool failures or missing tools. Add
+  `informal` to force chat. Ask for research in the conversation;
+  `/interview-pause` suspends the discussion. The agent edits PLAN.md interview
+  state and FUTURE.md decisions, unresolved questions and summaries directly.
+  Resume from Markdown, never treating unsubmitted local drafts as decisions.
 - Preserve confirmed decisions and retire superseded questions. A summary is
   not a prerequisite for implementation. Ask only about material uncertainty.
 - Starting a milestone or batch records focus. Delivery checkpoints stage
@@ -131,10 +132,9 @@ or write HANDOFF. Confirmed maintainer decisions can update SPEC.md, including
 project-wide rules and changes affecting archived milestones. Preview contract
 changes with their supporting user messages before publication.
 
-`/refine` optionally bookmarks a feedback round. The next sync reconciles that
-round with successful edit evidence and stages attributable refinement work,
-then handles earlier discussion separately. A bookmark is not required for
-contract changes. Stage all attributable document and graph deltas from a
+Handle implementation feedback in ordinary chat and reconcile it with `/sync`.
+Finish existing scoped refinement bookmarks on upgrade. Stage all attributable
+document and graph deltas from a
 confirmed sync regardless of category. Preserve unrelated edits, flag ambiguous
 hunks and never automatically commit, push or unstage.
 
@@ -155,6 +155,8 @@ without requiring an interview or cleanup.
 ## Project transitions
 
 Suggest next steps conversationally using the roadmap and dependency graph.
+`/roadmap` prints a compact Markdown overview without a model request. Use
+`/dashboard` for interactive exploration and graph views.
 The maintainer switches projects manually with `/pickup` in a fresh session.
 Never switch automatically or force ownership transfer. Suggest `/sync` or
 `/handoff` only when specific decisions or continuation context are at risk.
@@ -210,7 +212,7 @@ reject stale repairs. Cleanup does not advance the general sync cursor.
 
 - M20: Generate a skippable retrospective by default using reflections, project documents, proposals, Git messages, document history and selective diffs and statistics. Suggest canonical commit messages after staging without enforcement. Preserve adopted proposals as immutable local references, extending new-project promotion to existing milestones. Limit completion corrections to confirmed project-local documents and preserve prior retrospectives across reopening.
 
-- M21: Supersede in-memory-only workflow progress with persistent private local checkpoints independent of session identity. Save completed steps, raw model responses before validation, individual answers and reviewed edits. Preserve drafts across interruption, errors and Escape. Offer resume, restart or discard on command entry and a /drafts inventory. Reuse matching work, refresh stale inputs before publication, retain confirmation safeguards and remove published drafts.
+- M21: Supersede in-memory-only workflow progress with persistent private local checkpoints independent of session identity. Save completed steps, raw model responses before validation, individual answers and reviewed edits. Preserve drafts across interruption, errors and Escape. Offer resume, restart or discard on command entry without a separate inventory. Reuse matching work, refresh stale inputs before publication, retain confirmation safeguards and remove published drafts.
 
 - M19: Supersede qualitative hindsight complexity assessments in milestone reflections and retrospectives. Omit complexity categories, estimates, ratings, expected-versus-actual comparisons and churn statistics. Record unexpected difficulty as friction and architectural insights as discoveries. Use Git history for implementation evidence only.
 

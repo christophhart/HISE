@@ -123,6 +123,14 @@ SessionManager.appendCompaction and _commitBoundaryDrafts.
 
 ## M3 - Interview, review and on-demand research
 
+### Implementation reflection
+
+#### Dogfooding friction
+
+- The maintainer reported that the built-in interview tool never worked reliably and installed ask_user_question as a replacement. No specific failure cause was established.
+
+<!-- end implementation reflection -->
+
 - archive: Questionnaire supports Tab/Shift+Tab navigation, arrow keys, Space selection, Enter submission and automatic draft saving.
 
 - archive: Recommendations use an asterisk beside the checkbox. Reviews now return to normal chat instead of treating subsequent messages as answers; /review <feedback> requests revisions.
@@ -921,6 +929,7 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 #### Discoveries
 
 - A raw model response is a useful checkpoint even when parsing fails. In the proposal fixture, repairing it and resuming in a different session reused the filename and avoided a second generation.
+- The maintainer reported that automatic workflow recovery had saved work several times despite having no intention of using the explicit drafts inventory.
 
 #### Complexity
 
