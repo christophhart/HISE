@@ -346,6 +346,17 @@ struct InstructionParsers
 		return Result::ok();
 	}
 
+	static String numericConversion(MIR_type_t source, MIR_type_t target)
+	{
+		if (source == MIR_T_I64 && target == MIR_T_F) return "i2f";
+		if (source == MIR_T_F && target == MIR_T_I64) return "f2i";
+		if (source == MIR_T_I64 && target == MIR_T_D) return "i2d";
+		if (source == MIR_T_D && target == MIR_T_I64) return "d2i";
+		if (source == MIR_T_D && target == MIR_T_F) return "d2f";
+		if (source == MIR_T_F && target == MIR_T_D) return "f2d";
+		return {};
+	}
+
 	static Result Cast(State* state_)
 	{
 		auto& state = *state_;
@@ -354,19 +365,8 @@ struct InstructionParsers
 		auto source = state.input.getType(state[InstructionPropertyIds::Source]).getMirType();
 		auto target = state.input.getType(state[InstructionPropertyIds::Target]).getMirType();
 
-		String x;
-
-		if (source == MIR_T_I64 && target == MIR_T_F)	   x = "I2F";
-		else if (source == MIR_T_F && target == MIR_T_I64) x = "F2I";
-		else if (source == MIR_T_I64 && target == MIR_T_D) x = "I2D";
-		else if (source == MIR_T_D && target == MIR_T_I64) x = "D2I";
-		else if (source == MIR_T_D && target == MIR_T_F)   x = "D2F";
-		else if (source == MIR_T_F && target == MIR_T_D)   x = "F2D";
-
-		TextLine line(&state);
-
+		TextLine line(&state, numericConversion(source, target));
 		line.addAnonymousReg(target, RegisterType::Value);
-		line.instruction = x.toLowerCase();
 		line.addSelfAsValueOperand();
 		line.addChildAsValueOperand(0);
 		line.flush();
@@ -444,7 +444,28 @@ struct InstructionParsers
                 }
 			}
 
-			//l.addAnonymousReg(state, t, State::RegisterType::Value);
+			const auto destination = rm.getTypeForChild(1);
+			if (opType != "=" && t != destination)
+			{
+				// Evaluate the lvalue once, then compute in the promoted RHS type.
+				TextLine promote(&state, numericConversion(destination, t));
+				auto temp = promote.addAnonymousReg(t, RegisterType::Value, false);
+				promote.operands.add(temp);
+				promote.addChildAsValueOperand(1);
+				promote.flush();
+
+				TextLine operation(&state, TypeConverters::MirTypeAndToken2InstructionText(t, opType));
+				operation.operands.add(temp);
+				operation.operands.add(temp);
+				operation.addChildAsValueOperand(0);
+				operation.flush();
+
+				l.instruction = numericConversion(t, destination);
+				l.addChildAsValueOperand(1);
+				l.operands.add(temp);
+				l.flush();
+				return Result::ok();
+			}
 
 			l.instruction = TypeConverters::MirTypeAndToken2InstructionText(t, opType);
 
@@ -720,17 +741,18 @@ struct InstructionParsers
 		auto isPre = state[InstructionPropertyIds::IsPre] == "1";
 		auto isDec = state[InstructionPropertyIds::IsDec] == "1";
 
+		auto type = state.registerManager.getTypeForChild(0);
 		TextLine mov_l(&state);
-		mov_l.addAnonymousReg(MIR_T_I64, RegisterType::Value);
-		mov_l.instruction = "mov";
+		mov_l.addAnonymousReg(type, RegisterType::Value);
+		mov_l.instruction = TypeConverters::MirTypeAndToken2InstructionText(type, "=");
 		mov_l.addSelfAsValueOperand();
 		mov_l.addChildAsValueOperand(0);
 
 		TextLine add_l(&state);
-		add_l.instruction = "add";
+		add_l.instruction = TypeConverters::MirTypeAndToken2InstructionText(type, "+");
 		add_l.addChildAsValueOperand(0);
 		add_l.addChildAsValueOperand(0);
-		add_l.addImmOperand(VariableStorage(isDec ? -1 : 1));
+		add_l.addImmOperand(VariableStorage(TypeConverters::MirType2TypeId(type), isDec ? -1.0 : 1.0));
 
 		if (isPre)
 		{

@@ -62,3 +62,18 @@ For `input / 20000` with `double input = 10000.0`, the interpreter and JIT both 
 - 48 distinct expression/backend/optimization cases failed before the numeric fix. Parser-time deduction, pre-symbol folding and ordinary type checking all need the same common type.
 
 <!-- end implementation reflection -->
+
+
+## E - Align assignments, arguments, returns, casts, comparisons, conditionals, logical and bitwise operations, shifts and SNEX-specific overloads
+
+### Implementation reflection
+
+#### Discoveries
+
+- Local auto deduction runs before type checking. Diagnosing boolean initializers there avoids adding a runtime bool type. Mixed compound updates can use the existing typed interpreter arithmetic and store, but MIR needs an explicit promoted temporary.
+
+#### Friction
+
+- Lazy logical lowering initially retained a dead call in the O0 realtime dependency graph. Handling literal short circuits before dependency collection restored the realtime safety test.
+
+<!-- end implementation reflection -->

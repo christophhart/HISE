@@ -281,7 +281,6 @@ struct Operations::FunctionCall : public Expression
 
 	bool resolveWithParameters(Array<TypeInfo> t);
 
-	void convertNumericTypes(Array<TypeInfo>& t);
 
 	CallType callType = Unresolved;
 	Array<FunctionData> possibleMatches;

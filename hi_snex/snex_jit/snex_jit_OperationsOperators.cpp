@@ -182,6 +182,19 @@ void Operations::Assignment::process(BaseCompiler* compiler, BaseScope* scope)
 		if (replaceIfOverloaded(getSubExpr(1), l, FunctionClass::AssignOverload))
 			return;
 
+		auto common = TypeInfo::commonNumericType(targetType.getType(), assignedType.getType());
+		if (assignmentType != JitTokens::assign_ && common != Types::Dynamic)
+		{
+			if (assignmentType == JitTokens::modulo && common != Types::Integer)
+				throwError("Remainder requires integer operands");
+
+			// The target stays an lvalue. Only narrow the result when writing it back.
+			setTypeForChild(0, TypeInfo(common));
+			if (common != targetType.getType())
+				logWarning("Implicit cast, possible loss of data");
+			return;
+		}
+
 		checkAndSetType(0, getSubExpr(1)->getTypeInfo());
 	}
 
@@ -317,6 +330,9 @@ void Operations::BinaryOp::process(BaseCompiler* compiler, BaseScope* scope)
 			}
 		}
 
+		if (op == JitTokens::modulo && getType() != Types::Integer)
+			throwError("Remainder requires integer operands");
+
 		checkAndSetType(0, {});
 	}
 
@@ -356,7 +372,14 @@ void Operations::VectorOp::process(BaseCompiler* compiler, BaseScope* scope)
 			location.throwError("Cannot copy-assign a span containing native storage. Use a reference instead");
 
 		if (!BlockParser::isVectorOp(opType, getSubExpr(0)))
+		{
+			if (auto span = getSubExpr(1)->getTypeInfo().getTypedIfComplexType<SpanType>())
+			{
+				if (getSubExpr(0)->getType() != span->getElementType().getType())
+					throwError("Scalar operand must match the span element type");
+			}
 			setTypeForChild(0, TypeInfo(Types::ID::Float));
+		}
 	}
 
 }
@@ -381,8 +404,10 @@ void Operations::Increment::process(BaseCompiler* compiler, BaseScope* scope)
 		if (dynamic_cast<Increment*>(getSubExpr(0).get()) != nullptr)
 			throwError("Can't combine incrementors");
 
-		if (compiler->getRegisterType(getSubExpr(0)->getTypeInfo()) != Types::ID::Integer)
-			throwError("Can't increment non integer variables.");
+		auto operand = getSubExpr(0)->getTypeInfo();
+		auto type = compiler->getRegisterType(operand);
+		if (operand.isConst() || TypeInfo::commonNumericType(type, Types::Integer) == Types::Dynamic)
+			throwError("Increment requires a mutable numeric variable");
 	}
 
 }
@@ -620,9 +645,11 @@ void Operations::Compare::process(BaseCompiler* compiler, BaseScope* scope)
 
 		if (l->getType() != r->getType())
 		{
-			Ptr implicitCast = new Operations::Cast(location, getSubExpr(1), l->getType());
-			logWarning("Implicit cast to int for comparison");
-			replaceChildStatement(1, implicitCast);
+			auto common = TypeInfo::commonNumericType(l->getType(), r->getType());
+			if (common != Types::Dynamic)
+				checkAndSetType(0, TypeInfo(common));
+			else
+				setTypeForChild(1, l->getTypeInfo());
 		}
 	}
 

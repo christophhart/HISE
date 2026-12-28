@@ -285,8 +285,9 @@ public:
 		if (type.isInvalid() && getNumChildStatements() == 3)
 		{
 			auto t = getSubExpr(1)->getTypeInfo();
-			if (!t.isComplexType() && t == getSubExpr(2)->getTypeInfo())
-				return t;
+			auto common = TypeInfo::commonNumericType(t.getType(), getSubExpr(2)->getType());
+			if (common != Types::Dynamic)
+				return TypeInfo(common);
 		}
 
 		return type;

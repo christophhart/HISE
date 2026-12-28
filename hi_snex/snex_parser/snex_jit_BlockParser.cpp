@@ -879,6 +879,35 @@ Operations::Expression::Ptr BlockParser::parseExpression()
 	return parseTernaryOperator();
 }
 
+// Retain the source distinction only until auto deduction. Both literals lower to integer storage.
+struct BooleanLiteral : Operations::Immediate
+{
+	using Immediate::Immediate;
+};
+
+bool BlockParser::deducesBool(ExprPtr expr)
+{
+	using namespace Operations;
+	if (as<Compare>(expr) || as<LogicalNot>(expr) || as<BooleanLiteral>(expr))
+		return true;
+	if (auto binary = as<BinaryOp>(expr))
+		return binary->isLogicOp();
+	if (auto ternary = as<TernaryOp>(expr))
+		return deducesBool(ternary->getSubExpr(1)) && deducesBool(ternary->getSubExpr(2));
+	return false;
+}
+
+BlockParser::ExprPtr BlockParser::contextualBool(ExprPtr expr)
+{
+	if (auto literal = as<Operations::Immediate>(expr))
+		return new BooleanLiteral(expr->location, int(literal->v.toDouble() != 0.0));
+	if (deducesBool(expr))
+		return expr;
+
+	auto loc = expr->location;
+	return new Operations::Compare(loc, expr, new Operations::Immediate(loc, 0), JitTokens::notEquals);
+}
+
 BlockParser::ExprPtr BlockParser::parseTernaryOperator()
 {
 	ExprPtr condition = parseLogicalOr();
@@ -888,7 +917,7 @@ BlockParser::ExprPtr BlockParser::parseTernaryOperator()
 		ExprPtr trueBranch = parseExpression();
 		match(JitTokens::colon);
 		ExprPtr falseBranch = parseExpression();
-		return new Operations::TernaryOp(location, condition, trueBranch, falseBranch);
+		return new Operations::TernaryOp(location, contextualBool(condition), trueBranch, falseBranch);
 	}
 
 	return condition;
@@ -902,7 +931,11 @@ BlockParser::ExprPtr BlockParser::parseLogicalOr()
 	while (currentType == JitTokens::logicalOr)
 	{
 		auto op = matchAndReturnLocationAndToken(currentType);
-		left = new Operations::BinaryOp(op, left, parseLogicalAnd());
+		// Parse both operands, but keep unreachable calls out of the realtime dependency graph at O0.
+		left = contextualBool(left);
+		auto right = contextualBool(parseLogicalAnd());
+		if (!left->isConstExpr() || left->getConstExprValue().toInt() == 0)
+			left = new Operations::TernaryOp(op.first, left, new BooleanLiteral(op.first, 1), right);
 	}
 
 	return left;
@@ -915,7 +948,10 @@ BlockParser::ExprPtr BlockParser::parseLogicalAnd()
 	while (currentType == JitTokens::logicalAnd)
 	{
 		auto op = matchAndReturnLocationAndToken(currentType);
-		left = new Operations::BinaryOp(op, left, parseEquality());
+		left = contextualBool(left);
+		auto right = contextualBool(parseEquality());
+		if (!left->isConstExpr() || left->getConstExprValue().toInt() != 0)
+			left = new Operations::TernaryOp(op.first, left, right, new BooleanLiteral(op.first, 0));
 	}
 
 	return left;
@@ -1055,20 +1091,23 @@ BlockParser::ExprPtr BlockParser::parseUnary()
 	}
 	else if (matchIf(JitTokens::true_))
 	{
-		return new Operations::Immediate(location, 1);
+		return new BooleanLiteral(location, 1);
 	}
 	else if (matchIf(JitTokens::false_))
 	{
-		return new Operations::Immediate(location, 0);
+		return new BooleanLiteral(location, 0);
 	}
 	else if (matchIf(JitTokens::plus))
 	{
-		return parseTerm();
+		auto term = parseTerm();
+		if (deducesBool(term))
+			return new Operations::Cast(location, term, Types::Integer);
+		return term;
 	}
 	else if (currentType == JitTokens::logicalNot)
 	{
 		auto op = matchAndReturnLocation(JitTokens::logicalNot);
-		return new Operations::LogicalNot(op, parseTerm());
+		return new Operations::LogicalNot(op, contextualBool(parseTerm()));
 	}
 	else
 	{

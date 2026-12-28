@@ -195,6 +195,9 @@ snex::jit::BlockParser::StatementPtr CodeParser::parseVariableDefinition()
     
 	if (s.typeInfo.isDynamic())
 	{
+		if (deducesBool(expr))
+			varLocation.throwError("auto would deduce bool in C++; declare an explicit int instead");
+
 		if (expr->tryToResolveType(compiler))
 		{
 			bool isConst = s.isConst();
@@ -276,7 +279,7 @@ snex::jit::BlockParser::StatementPtr CodeParser::parseLoopStatement()
 
 	auto iv = new Operations::VariableReference(location, iteratorSymbol);
 	StatementPtr initAssignment = new Operations::Assignment(location, iv, JitTokens::assign_, initValue, true);
-	auto condition = parseExpression();
+	auto condition = contextualBool(parseExpression());
 	match(JitTokens::semicolon);
 	auto postOp = parseStatement(false);
 	match(JitTokens::closeParen);
@@ -291,7 +294,7 @@ snex::jit::BlockParser::StatementPtr CodeParser::parseWhileLoop()
 
 	match(JitTokens::openParen);
 
-	ExprPtr cond = parseExpression();
+	ExprPtr cond = contextualBool(parseExpression());
 
 	match(JitTokens::closeParen);
 
@@ -305,7 +308,7 @@ snex::jit::BlockParser::StatementPtr CodeParser::parseIfStatement()
 	auto loc = matchAndReturnLocation(JitTokens::if_);
 	match(JitTokens::openParen);
 
-	ExprPtr cond = parseExpression();
+	ExprPtr cond = contextualBool(parseExpression());
 
 	match(JitTokens::closeParen);
 
