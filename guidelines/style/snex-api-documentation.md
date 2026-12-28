@@ -1,7 +1,7 @@
 # Writing SNEX API documentation
 
 Write for someone in the middle of implementing a node. The same registration feeds a small
-completion popup, the API catalogue and, eventually, hover. Put the most useful information
+completion popup, the API catalogue and hover. Put the most useful information
 first so the entry works even when the reader sees only the first two lines.
 
 ## Where to author documentation
@@ -9,7 +9,9 @@ first so the entry works even when the reader sees only the first two lines.
 Mirror `hi_snex/snex_library/snex_jit_<Library>.cpp` with
 `hi_snex/snex_docs/snex_docs_<Library>.cpp`. For `snex_ExternalObjects.cpp` use
 `snex_docs_ExternalObjects.cpp`. Search for `namespace snex::docs::PolyData`
-in `hi_snex/snex_docs/snex_docs_ExternalComplexTypeLibrary.cpp` for the reference layout.
+in `hi_snex/snex_docs/snex_docs_ExternalComplexTypeLibrary.cpp` for the typed registration.
+The corresponding prose is beside `PolyData` in `hi_dsp_library/snex_basics/snex_Types.h`.
+Use `""` for help supplied by the resource; keep argument types, names and defaults in the builder.
 Keep shared builder implementations and static `snex::docs::Helpers` methods in
 `hi_snex/snex_docs/Helpers.cpp`, with declarations in `Helpers.h`.
 
@@ -50,6 +52,20 @@ Put the marker and exact public identity alone on the first meaningful line. Use
 (overload) or `@node core.gain`. The scanner does not infer a target from the following declaration.
 Both sides of preprocessor branches are scanned, so define each kind and identity only once. The
 builtin configs treat parser warnings as errors. Run `--validate` before regenerating the resources.
+
+### Builtin pilot examples
+
+- `PolyData` uses `@class` for template help and a fenced example. The exact method marker
+  `@method PolyData.getVoiceIndexForData(const ElementType&)` uses the registered generic type,
+  not a particular specialization such as `float`.
+- `@method Math.abs` in `hi_snex/snex_library/snex_jit_ApiClasses.h` supplies one description,
+  argument and return value for all three registered numeric overloads.
+- `heap` in `hi_dsp_library/snex_basics/snex_ArrayTypes.h` supplies the first titled warning.
+  The remaining warnings stay fluent in `snex_docs_ComplexTypeLibrary.cpp` to preserve their order
+  and nested positive and negative examples.
+
+After editing a marked block, regenerate with `hizywizard tools/hizywizard/Snex.hizy` before rebuilding.
+Review the exported API and run `Lifecycle.test_builtin_javadoc_pilot` in `tools/snex_compiler/test_lsp.py`.
 
 ### Attachment and overrides
 

@@ -8,9 +8,19 @@ Source: `hi_snex/development_plans/migration/drafts/snex-javadoc.md`. Context: [
 
 ## J-C.3 - SNEX builtin comparison pilot
 
+### Implementation reflection
+
+#### Discoveries
+
+- Moving only the first heap warning preserved the ordering of interleaved nested good/bad examples. The mixed generated/fluent path produced identical hover, completion and OpenAPI data.
+
+<!-- end implementation reflection -->
+
 Preview evidence reported 33 entries, 249 operations and 56 fields, not a fixed acceptance gate. `hi_snex/snex_docs/Helpers.cpp:311-356` builds 33 base records; `hi_snex/hi_snex.cpp:128-138` adds reverb with both docs flags and either metadata or graph preprocessing.
 
 Under `tools/snex_compiler/`, `Source/Main.cpp:86-89` guards dispatch; `Source/snex_ApiExport.cpp:8-24` takes command and output path only, not `--strict`. Existing `test_lsp.py:741-846` coverage is preview parity, not full optional-library, viewer or strict validation. See [Q5 preview evidence](../../../hi_snex/development_plans/migration/CLAIM_RESEARCH.md).
+
+- implemented: Migrated eight records covering PolyData, three Math.abs overloads and heap. Hizywizard 14/14, integration 24/24 and LSP 10/10 passed. All 15 completion and 5 hover comparisons matched. Byte-identical OpenAPI preserved 75 schemas and 535 operation IDs. Docs-off guards inspected but compilation remains unverified.
 
 ## J-C.4 - Scriptnode rich-help comparison pilot
 

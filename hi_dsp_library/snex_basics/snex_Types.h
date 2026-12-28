@@ -1123,6 +1123,35 @@ struct PrepareSpecs
      using mono_class = my_class<1>;
     @endcode
 */
+/** @class PolyData
+ *  Use `PolyData` for state that changes independently per voice, such as gain. Call `prepare()` with the node's `PrepareSpecs` before using `get()` to access the active voice.
+ *  @param ElementType: The type stored independently for each voice.
+ *  @param NumVoices: Forward the node's `NV` template parameter.
+ *  @example
+ *  ```cpp
+ *  template <int NV> struct myClass
+ *  {
+ *  	PolyData<float, NV> gainValues;
+ *  };
+ *  ```
+ */
+/** @method PolyData.prepare
+ *  Connects the array to the host voice index.
+ *  @param specs: Node preparation settings.
+ */
+/** @method PolyData.size
+ *  Counts voices in the current iteration context.
+ *  @returns One during single-voice processing, otherwise the voice count.
+ */
+/** @method PolyData.get
+ *  Accesses the current voice.
+ *  @returns Reference to its stored data.
+ */
+/** @method PolyData.getVoiceIndexForData(const ElementType&)
+ *  Locates an element in the voice array.
+ *  @param data: Reference to a stored voice element.
+ *  @returns Zero-based voice index.
+ */
 template <typename T, int NumVoices> struct PolyData
 {
 	PolyData(T initValue)

@@ -185,8 +185,7 @@ inline auto scalarMethods(const Class& type, const juce::String& t)
 	return type
 		.withMethod(compare("min", "The smaller value."))
 		.withMethod(compare("max", "The larger value."))
-		.withMethod(Method("abs").withDescription("Remove the sign without changing the numeric type.")
-			.withReturnType(t, "Absolute value.").withArgument(t, "input", "Signed value."))
+		.withMethod(Method("abs").withReturnType(t, "").withArgument(t, "input", ""))
 		.withMethod(interval(t, "range", "Clamp a value to an inclusive interval.", "Value limited to the bounds.",
 			"Value to clamp.", "Minimum.", "Maximum, at least as large as the minimum."))
 		.withMethod(Method("fmod").withDescription("Compute the signed remainder after division.")

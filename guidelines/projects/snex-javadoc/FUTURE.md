@@ -18,6 +18,10 @@ Use [tools/snex_compiler/README.md](../../../tools/snex_compiler/README.md) for 
 - Compare byte-identical repeat exports, base schemas plus reverb, signatures, examples, selected completions and example diagnostics without execution.
 - Account for differences in the pilot's structured help and API behavior, including docs-off configurations.
 
+- Sync progress: implemented - [History](HISTORY.md#j-c.3---snex-builtin-comparison-pilot)
+
+- Sync progress: Maintainer confirmed compilation. Docs-off configuration verification and explicit pilot sign-off remain outstanding.
+
 ## J-C.4 - Scriptnode rich-help comparison pilot
 
 Compare `fx.reverb` process overloads, `control.xfader` choices, `envelope.ahdsr` Gate kinds and shared callbacks. Extend `metadata::Documentation`, the renderer and `CatalogueJSON.cpp` for rich-help round trips.

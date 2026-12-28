@@ -739,6 +739,36 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         self.assertEqual({i["detail"] for i in items}, {"add(int a)", "add(float x)"})
         self.stop_documents()
 
+    def test_builtin_javadoc_pilot(self):
+        self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
+        uri = 'untitled:builtin-javadoc'
+        lines = ['PolyData<float, 2> voices;', 'heap<float> scratch;',
+                 'float test(float x) { return Math.abs(x) + voices.get() + scratch.size(); }']
+        self.server.send(open_document(uri, 1, '\n'.join(lines)))
+
+        def hover(row, token):
+            value = self.navigation('hover', uri, row, lines[row].index(token))
+            return value['contents']['value']
+
+        poly = hover(0, 'PolyData')
+        self.assertIn('`ElementType`: The type stored independently for each voice.', poly)
+        self.assertIn('PolyData<float, NV> gainValues;', poly)
+        self.assertIn('float& PolyData::get()', hover(2, 'get'))
+        math = hover(2, 'abs')
+        for scalar in ('int', 'float', 'double'):
+            self.assertIn(f'{scalar} Math.abs({scalar} input)', math)
+        self.assertEqual(math.count('`input`: Signed value.'), 3)
+        self.assertEqual(math.count('`returns`: Absolute value.'), 3)
+        heap = hover(1, 'heap')
+        headings = ['Realtime safety', 'Element defaults', 'Element layout', 'Borrowed views']
+        positions = [heap.index('Warning: ' + title) for title in headings]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn('float gain = 1.0f;', heap)
+        self.assertIn('float gain = 0.0f;', heap)
+        self.assertIn('Number of elements, not bytes.', hover(2, 'size'))
+        self.assertEqual(self.diagnostics(uri, 1), [])
+        self.stop_documents()
+
     def test_builtin_member_documentation(self):
         settings = {"documentationFormat": ["markdown"]}
         self.start_documents({"textDocument": {"completion": {"completionItem": settings}}})

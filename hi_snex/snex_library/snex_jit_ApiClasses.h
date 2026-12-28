@@ -45,6 +45,11 @@ using namespace juce;
 #define HNODE_JIT_ADD_C_FUNCTION_3(rt, ptr, argType1, argType2, argType3, name) addFunction(new FunctionData(FunctionData::template create<rt, argType1, argType2, argType3>(name, static_cast<rt(*)(argType1, argType2, argType3)>(ptr))));
 
 
+/** @method Math.abs
+ *  Remove the sign without changing the numeric type.
+ *  @param input: Signed value.
+ *  @returns Absolute value.
+ */
 class MathFunctions : public FunctionClass
 {
 public:

@@ -897,6 +897,15 @@ static_assert(sizeof(HeapStorage) == sizeof(dyn<float>));
 static_assert(offsetof(HeapStorage, size_) == offsetof(dyn<float>, size_));
 static_assert(offsetof(HeapStorage, data) == offsetof(dyn<float>, data));
 
+/** @class heap
+ *  An owning array. Declare it as a member or global, not a local.
+ *  @param DataType: Use `int`, `float`, `double`, borrowed `dyn` or `block` views, fixed spans or plain structs of these types.
+ *  @warning Realtime safety: Never call `setSize()` or `makeCopyOf()` on the audio thread. Allocate in `prepare()` and use `copyFrom()` or `copyTo()` in `process()`.
+ */
+/** @method heap.size
+ *  Check the allocated length before copying a block into the heap.
+ *  @returns Number of elements, not bytes. A new heap starts at zero.
+ */
 template <typename T> struct heap
 {
 	static constexpr ArrayID ArrayType = Types::ArrayID::HeapType;

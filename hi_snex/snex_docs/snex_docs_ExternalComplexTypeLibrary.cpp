@@ -34,45 +34,30 @@ namespace snex::docs::PolyData
 {
 inline auto prepare()
 {
-	return Method("prepare")
-		.withDescription("Connects the array to the host voice index.")
-		.withArgument("PrepareSpecs", "specs", "Node preparation settings.");
+	return Method("prepare").withArgument("PrepareSpecs", "specs", "");
 }
 
 inline auto size()
 {
-	return Method("size")
-		.withDescription("Counts voices in the current iteration context.")
-		.withReturnType("int", "One during single-voice processing, otherwise the voice count.");
+	return Method("size").withReturnType("int", "");
 }
 
 inline auto get()
 {
-	return Method("get")
-		.withDescription("Accesses the current voice.")
-		.withReturnType("ElementType&", "Reference to its stored data.");
+	return Method("get").withReturnType("ElementType&", "");
 }
 
 inline auto getVoiceIndexForData()
 {
-	return Method("getVoiceIndexForData")
-		.withDescription("Locates an element in the voice array.")
-		.withReturnType("int", "Zero-based voice index.")
-		.withArgument("const ElementType&", "data", "Reference to a stored voice element.");
+	return Method("getVoiceIndexForData").withReturnType("int", "")
+		.withArgument("const ElementType&", "data", "");
 }
 
 inline auto create()
 {
 	return Class("PolyData")
-		.withDescription("Use `PolyData` for state that changes independently per voice, such as gain. "
-			"Call `prepare()` with the node's `PrepareSpecs` before using `get()` to access the active voice.")
-		.withTypeTemplateParameter("ElementType", "The type stored independently for each voice.")
-		.withIntTemplateParameter("NumVoices", "Forward the node's `NV` template parameter.")
-		.withExample(R"cpp(
-			template <int NV> struct myClass
-			{
-				PolyData<float, NV> gainValues;
-			};)cpp")
+		.withTypeTemplateParameter("ElementType", "")
+		.withIntTemplateParameter("NumVoices", "")
 		.withMethod(prepare())
 		.withMethod(size())
 		.withMethod(get())

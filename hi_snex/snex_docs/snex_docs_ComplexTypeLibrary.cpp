@@ -77,9 +77,7 @@ namespace snex::docs::heap
 {
 inline auto size()
 {
-	return Method("size")
-		.withDescription("Check the allocated length before copying a block into the heap.")
-		.withReturnType("int", "Number of elements, not bytes. A new heap starts at zero.");
+	return Method("size").withReturnType("int", "");
 }
 
 inline auto isEmpty()
@@ -129,11 +127,8 @@ inline auto copyTo()
 inline auto create()
 {
 	return Class("heap")
-		.withDescription("An owning array. Declare it as a member or global, not a local.")
-		.withTypeTemplateParameter("DataType", "Use `int`, `float`, `double`, borrowed `dyn` or `block` views, "
-			"fixed spans or plain structs of these types.")
-		.withWarning(Warning("Realtime safety").withDescription("Never call `setSize()` or `makeCopyOf()` on "
-			"the audio thread. Allocate in `prepare()` and use `copyFrom()` or `copyTo()` in `process()`."))
+		.withTypeTemplateParameter("DataType", "")
+		// Nested positive and negative examples remain attached to their individual warnings.
 		.withWarning(Warning("Element defaults")
 			.withDescription("All member defaults must be zero, including nested fields. "
 				"Set nonzero values after `setSize()` instead.")

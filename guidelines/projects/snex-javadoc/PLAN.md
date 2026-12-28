@@ -25,6 +25,7 @@ Turn Javadoc-style comments into shared inline help for user code and built-in S
   Requires: #J-C.1
   Interview: pending
 - [ ] J-C.3 - SNEX builtin comparison pilot
+  Status: implemented
   Requires: #J-C.2
   Interview: pending
 - [ ] J-C.4 - Scriptnode rich-help comparison pilot
