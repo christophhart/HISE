@@ -676,8 +676,8 @@ void TableEditor::mouseDrag(const MouseEvent &e)
 
 	if(dragProperties.allowSwap)
 	{
-		x = jmin(x, (int)a.getWidth() - 1);
-		x = jmax(x, 1);
+		x = jmin(x, (int)a.getRight() - 1);
+		x = jmax(x, (int)a.getX() + 1);
 	}
 	else
 	{
