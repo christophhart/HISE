@@ -3,14 +3,14 @@
 ### Initialization review
 
 - The source is an architectural proposal without a numbered execution roadmap or explicit milestone boundaries. The generated milestones group its identifiable local deliverables; their ordering does not establish hard prerequisites.
-- Ownership of the headless metadata catalogue changes relative to `snex-scriptnode-metadata#C4.1` is unresolved. The local scope covers SNEX generation and identifying the necessary metadata contract, not assuming delivery of the external catalogue.
-- The precise scope of native consumer registration beyond the global cable and minimal modulation proof is unspecified. Real neural network integration is deferred, and standalone neural emulation is explicitly excluded.
+- M4 implemented local classification for four fixed consumers. `snex-scriptnode-metadata#C4.1` owns broader qualified property resolution; migration of these four classifications is not an established commitment.
+- M3 registered `routing.global_cable`, `core.global_mod`, `core.extra_mod` and `core.pitch_mod`. Gate and matrix consumers were outside M3. Real neural network integration is deferred, and standalone neural emulation is explicitly excluded.
 
 ### Outstanding notes
 
-- M3 source-level feasibility probe recorded below and in SPEC.md. No execution proof yet; keep milestone order.
-- M4 builds on accepted `snex-network-to-snob#M5`. Coordinate the minimum classification with `snex-scriptnode-metadata#C4.1` without waiting for it: C4.1 follows R.
-- `snex#R` requires M8 acceptance. Share the evidence with `snex-snob-project-integration#M8` and coordinate per-instance state with `snex-mir-instance-pointers`; neither is a prerequisite.
-- Optional synthetic cable extensions include binary payloads, automation and outgoing value capture.
+- M3 established mandatory fixed selection and synchronous placement-specific cable delivery. The retained dispatch fixture covers Interpreter, MIR and reloaded SNOB.
+- M4 extended accepted `snex-network-to-snob#M5` with explicit nested forwarding and a narrow headless classification independent of the broader metadata catalogue.
+- Accepted `snex#R` consumed M8 evidence. Deployment observations remain reusable by `snex-snob-project-integration#M8`; production host acceptance and `snex-mir-instance-pointers` shared-program work remain independent.
+- Scheduled cable automation is implemented through `GlobalCableEvents`. Optional synthetic cable extensions include binary payloads and dedicated outgoing value capture.
 - Comprehensive modulation coverage, polyphonic lifecycle behaviour and real neural network integration are possible extensions beyond the representative architectural proof.
 - A `Macro` target enum entry exists, but no active consumer has been identified.

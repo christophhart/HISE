@@ -78,7 +78,7 @@ using CutoffCable = routing::global_cable<
 - Pair each callable with its own live adapter after construction and before registration can deliver a value. Keep the binding valid through disconnection, then invalidate it before releasing instance storage or code. Never serialize live bindings. Verify the same safety checks as public setters, including reentrancy and realtime safety.
 
 ### Native specialization strategy
-A possible SNEX expansion is a registered compile-time hash descriptor. The enclosing registration would extract the hash and initialize a shared native implementation with an internal stored-hash indexer, avoiding arbitrary uncompiled native specializations. The representation and storage strategy remain undecided.
+M3 implemented the descriptor strategy using `runtime_target::fixed<hash>` in SNEX and a shared native `FixedIndex` with mandatory connection semantics. These internal representation choices are not public ABI guarantees.
 
 ```cpp
 struct stored_hash
@@ -98,7 +98,7 @@ struct stored_hash
 ```
 
 ### Explicit forwarding and metadata
-Handwritten SNEX would implement the callback directly. Generated SNEX would reuse `ValueTreeBuilder` rather than introduce separate discovery. The headless metadata catalogue would expose equivalents of `PropertyIds::IsFixRuntimeTarget` and `PropertyIds::IsDynamicRuntimeTarget` independently of HISE node registration.
+Handwritten SNEX implements the callback directly. M4 reused `ValueTreeBuilder` for generated forwarding with local classification of the four supported fixed consumers. General headless fixed/dynamic property resolution remains a separate proposal.
 
 ```cpp
 void connectToRuntimeTarget(

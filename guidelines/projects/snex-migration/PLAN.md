@@ -1,5 +1,7 @@
 # snex-migration
 
+Project status: Completed
+
 Migrate SNEX development knowledge into independently usable projects, a validated coordination graph and discoverable developer-internal documentation while preserving decisions, implementation knowledge, verification gaps and the disposition of legacy material.
 
 ## Milestones

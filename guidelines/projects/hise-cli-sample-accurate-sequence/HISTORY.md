@@ -75,3 +75,8 @@
 - accepted: Maintainer signed off M5 and project completion. Both stereo VoiceReplay renders matched the compiler reference byte-for-byte, including overlapping voices, simultaneous automation and partial final block. Reproduction documented in tools/snex_compiler/examples/Readme.md. Scaling and DLL comparisons remain with snex-graph-dsl#B6.5.
 
 - Query HISE specs, generate a matching reference and replay via M4. Compare every sample, repeat runs and test partial blocks, simultaneous events and mixed MIDI/automation. Verify that automation reaches both active and newly started voices. A reproducible snex_compiler-to-HISE roundtrip completes this project.
+
+
+## _lifecycle - Project transitions
+
+- 2026-12-28: Active -> Completed

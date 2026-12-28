@@ -210,3 +210,8 @@ explicit forwarding, host-owned connection lifetimes, disconnect-before-replace 
 errors when reviewing guard retirement. Standalone time-variant simulation does not establish voice or
 host-chain semantics. No guard was retired here. Deployment evidence is reusable by
 snex-snob-project-integration#M8; general processor replacement remains separate.
+
+
+## _lifecycle - Project transitions
+
+- 2026-12-28: Active -> Completed

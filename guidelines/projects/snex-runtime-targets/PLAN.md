@@ -1,5 +1,7 @@
 # snex-runtime-targets
 
+Project status: Completed
+
 North Star: SNEX code can connect to the same objects in HISE as scriptnode / compiled C++ and allows usage of global cables, HISE modulation sources and other runtime targets. 
 
 ## Milestones

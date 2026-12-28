@@ -108,6 +108,14 @@ The working brief is `hi_snex/development_plans/migration/SNEX_MIGRATION.md`. Th
 
 ## initialize - Initialize reviewed projects and reconcile generated results
 
+### Implementation reflection
+
+#### Dogfooding friction
+
+- The project extension allowed cross-project dependency registration but initially prohibited editing other projects' plans, requiring four separate project sessions for prerequisite and proxy reconciliation. Re-enabling cross-project document editing allowed the work to be completed from the migration session.
+
+<!-- end implementation reflection -->
+
 - archive: Resolved 10 cleanup findings: six project documentation repairs, two obsolete paths in SNEX_MIGRATION.md, updated architecture boundaries and packages, and compiler README catalogue schema v3. Corrected paths and schema version were checked against the repository.
 
 - archive: All 12 projects were initialized and audited against their reviewed drafts. All 48 project documents were present, 133 links resolved, and the audit found no missing descriptions or incorrect acceptances among 103 milestones.
@@ -153,6 +161,14 @@ The working brief is `hi_snex/development_plans/migration/SNEX_MIGRATION.md`. Th
 
 ## graph - Connect and validate the cross-project dependency graph
 
+### Implementation reflection
+
+#### Dogfooding friction
+
+- The roadmap had no partial implementation state. Initialization appeared open and graph work appeared blocked despite substantial completed work, prompting the maintainer to question whether implementation had occurred.
+
+<!-- end implementation reflection -->
+
 - archive: Created hi_snex/development_plans/migration/graph.html, a standalone interactive viewer for 12 projects, 12 documents and 52 relationships. Supports filtering, search, connection inspection and reloading dependencies.json. All 52 relationships were reported verified against the current graph.
 
 - accepted: Maintainer sign-off on 74 relationships, including 22 direct delegations. Live dependency inspection verified routing and current states. Interactive UI and an actual owner status transition were not independently observed.
@@ -189,3 +205,8 @@ The working brief is `hi_snex/development_plans/migration/SNEX_MIGRATION.md`. Th
 - Reviewed projects and the graph can guide real development, and shared knowledge is discoverable outside Pi.
 - Unresolved issues are accounted for, skipped ideas remain recoverable, affected links have verified destinations, and final dispositions are recorded.
 - Closure does not require completion of the underlying SNEX product roadmap.
+
+
+## _lifecycle - Project transitions
+
+- 2026-12-28: Active -> Completed

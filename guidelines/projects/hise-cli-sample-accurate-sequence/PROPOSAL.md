@@ -1,3 +1,8 @@
+> Original proposal - read-only historical reference.
+> The actual implementation is subject to change. Consult PLAN.md and SPEC.md for current requirements.
+> Do not update this snapshot during implementation. Compare it with HISTORY.md at completion.
+> Original location for resolving relative links: guidelines/proposals/hise-cli-sample-accurate-sequence.md
+
 # Sample-Accurate Offline Sequences for hise-cli
 
 Extend the existing `hise-cli` sequence mode with deterministic, sample-accurate offline rendering, enabling automated DSP regression testing and reproducible audio comparisons without introducing another testing API.
