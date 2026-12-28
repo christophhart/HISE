@@ -69,7 +69,12 @@ struct Operations::BinaryOp : public Expression
 
 	TypeInfo getTypeInfo() const override
 	{
-		return getSubExpr(0)->getTypeInfo();
+		if (isLogicOp())
+			return TypeInfo(Types::Integer);
+
+		auto left = getSubExpr(0)->getTypeInfo();
+		auto common = TypeInfo::commonNumericType(left.getType(), getSubExpr(1)->getType());
+		return common == Types::Dynamic ? left : TypeInfo(common);
 	}
 
 	void process(BaseCompiler* compiler, BaseScope* scope) override;

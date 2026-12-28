@@ -236,7 +236,8 @@ TypeInfo Operations::Expression::checkAndSetType(int offset, TypeInfo expectedTy
 			if (thisType.isComplexType())
 				continue;
 
-			exprType = thisType;
+			auto common = TypeInfo::commonNumericType(exprType.getType(), thisType.getType());
+			exprType = common == Types::Dynamic ? thisType : TypeInfo(common);
 		}
 	}
 
@@ -328,7 +329,9 @@ TypeInfo Operations::Expression::setTypeForChild(int childIndex, TypeInfo expect
 		
 			
 
-		e->logWarning("Implicit cast, possible loss of data");
+		if (expectedType.getType() != Types::Double ||
+			TypeInfo::commonNumericType(thisType.getType(), Types::Double) == Types::Dynamic)
+			e->logWarning("Implicit cast, possible loss of data");
 
 		if (e->isConstExpr())
 		{

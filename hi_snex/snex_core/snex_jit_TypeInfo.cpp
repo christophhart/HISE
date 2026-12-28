@@ -248,6 +248,22 @@ snex::Types::ID TypeInfo::getRegisterType(bool allowSmallObjectOptimisation) con
 	return getType();
 }
 
+Types::ID TypeInfo::commonNumericType(Types::ID left, Types::ID right) noexcept
+{
+	auto isNumber = [](Types::ID t)
+	{
+		return t == Types::Integer || t == Types::Float || t == Types::Double;
+	};
+
+	if (!isNumber(left) || !isNumber(right))
+		return Types::Dynamic;
+	if (left == Types::Double || right == Types::Double)
+		return Types::Double;
+	if (left == Types::Float || right == Types::Float)
+		return Types::Float;
+	return Types::Integer;
+}
+
 snex::Types::ID TypeInfo::getType() const noexcept
 {
 	if (isComplexType())

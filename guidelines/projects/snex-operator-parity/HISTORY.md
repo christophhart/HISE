@@ -51,3 +51,14 @@ For `input / 20000` with `double input = 10000.0`, the interpreter and JIT both 
 - Ternary return values passed but all 12 ternary mutation witnesses failed before providing the common branch type at parser-time deduction.
 
 <!-- end implementation reflection -->
+
+
+## D - Resolve numeric literals, unary promotions and binary arithmetic locally before destination conversion; preserve integer division
+
+### Implementation reflection
+
+#### Discoveries
+
+- 48 distinct expression/backend/optimization cases failed before the numeric fix. Parser-time deduction, pre-symbol folding and ordinary type checking all need the same common type.
+
+<!-- end implementation reflection -->

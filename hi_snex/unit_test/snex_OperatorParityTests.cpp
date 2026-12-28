@@ -55,6 +55,20 @@ struct OperatorParityTests : public FilterableUnitTest
 				const double x = 10000.0;
 #define SNEX_PARITY(expr) numeric(#expr, (expr))
 				SNEX_PARITY(x / 20000.0);
+				SNEX_PARITY(x / 20000);
+				SNEX_PARITY(5000 / x);
+				SNEX_PARITY((float)x / 20000);
+				SNEX_PARITY(5000 / (float)x);
+				SNEX_PARITY(x + 0.125f);
+				SNEX_PARITY(0.125f + x);
+				SNEX_PARITY(1 / 2 * 3.0);
+				SNEX_PARITY(1 * 3.0 / 2);
+				SNEX_PARITY(1 / 2.0);
+				SNEX_PARITY(10000.0 / 20000);
+				SNEX_PARITY(0.5 + 1);
+				SNEX_PARITY(1 + 0.5);
+				SNEX_PARITY(16777217 - 16777216.0f);
+				SNEX_PARITY(-(x / 20000));
 				SNEX_PARITY(1 / 2);
 				SNEX_PARITY(1.0f / 2.0f);
 				SNEX_PARITY(2 + 3 * 4);

@@ -415,6 +415,16 @@ snex::jit::ConstExprEvaluator::ExprPtr ConstExprEvaluator::evalBinaryOp(ExprPtr 
 		VariableStorage leftValue = left->getConstExprValue();
 		VariableStorage rightValue = right->getConstExprValue();
 
+		// Pre-symbol folding runs before implicit casts are inserted by TypeCheck.
+		auto common = TypeInfo::commonNumericType(leftValue.getType(), rightValue.getType());
+		if (common != Types::Dynamic)
+		{
+			if (leftValue.getType() != common)
+				leftValue = VariableStorage(common, leftValue.toDouble());
+			if (rightValue.getType() != common)
+				rightValue = VariableStorage(common, rightValue.toDouble());
+		}
+
 #define REPLACE_WITH_CONST_OP(x) if (op == JitTokens::x) result = VOps::x(leftValue, rightValue);
 
 		REPLACE_WITH_CONST_OP(plus);
