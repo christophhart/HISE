@@ -40,3 +40,14 @@ For `input / 20000` with `double input = 10000.0`, the interpreter and JIT both 
 - Original /tmp/b65.mmhdtw assets absent. G needs a recreated integer divisor case; graph DSL acceptance used a double divisor.
 
 <!-- end implementation reflection -->
+
+
+## C - Verify precedence and associativity across supported operators and correct confirmed parser discrepancies
+
+### Implementation reflection
+
+#### Discoveries
+
+- Ternary return values passed but all 12 ternary mutation witnesses failed before providing the common branch type at parser-time deduction.
+
+<!-- end implementation reflection -->

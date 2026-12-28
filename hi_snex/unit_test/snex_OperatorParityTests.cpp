@@ -57,6 +57,16 @@ struct OperatorParityTests : public FilterableUnitTest
 				SNEX_PARITY(x / 20000.0);
 				SNEX_PARITY(1 / 2);
 				SNEX_PARITY(1.0f / 2.0f);
+				SNEX_PARITY(2 + 3 * 4);
+				SNEX_PARITY((2 + 3) * 4);
+				SNEX_PARITY(10 - 3 - 2);
+				SNEX_PARITY(12 / 3 * 2);
+				SNEX_PARITY(17 % 5 * 3);
+				SNEX_PARITY(-x * 2.0 + 1.0);
+				SNEX_PARITY((int)x / 3 + 1);
+				SNEX_PARITY(x > 0.0 ? 2 : 1 ? 3 : 4);
+				SNEX_PARITY(x > 0.0 || x < 0.0 && x == 0.0 ? 1 : 2);
+				SNEX_PARITY(2 == 3 < 4 ? 1 : 2);
 #undef SNEX_PARITY
 
 				if (shouldRunTest("const assignment " + mode))
