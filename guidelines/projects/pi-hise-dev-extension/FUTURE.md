@@ -2,40 +2,6 @@
 
 See [PLAN.md](PLAN.md) for status and [SPEC.md](SPEC.md) for current requirements.
 
-## M19 - Milestone reflections
-
-### Interview progress
-- Decision: 1C, 2A, 3B, 4A, 5D, 6 not applicable, 7B. Review HISE tool friction independently of implementation success.
-- Review: Capture informal and incremental observations during sync, at delivery and through refinement and acceptance. Write directly to milestone HISTORY.md without separate confirmation and deduplicate. Use optional headings for Friction, Deviations, Dead ends, Discoveries, Complexity (qualitative only, no estimates), Follow-ups and Dogfooding friction. Distinguish tool usability from implementation difficulty, including successful workarounds. Surface concise observations at delivery, never as approved decisions or automatic proposals. Verify both reported tool examples and intentional alternatives.
-<!-- end interview progress -->
-
-
-- Assess complexity qualitatively in hindsight. No initial estimates or rating scale.
-- Recognize informal discussions of implementation friction during `/sync`. Reflect at
-  delivery and retain later discoveries during refinement and acceptance. Keep tracking
-  optional and avoid a mandatory questionnaire or an extra command.
-- Preserve concise milestone reflections in `HISTORY.md`: unexpected difficulty, deviations
-  and reasons, discarded approaches, discoveries, complexity and possible follow-ups.
-  Omit empty categories. Distinguish observations from maintainer decisions.
-- Write observations directly to milestone history before acceptance, without separate
-  confirmation. Include a short reflection in the conversational delivery summary.
-- Review HISE tool usability separately under an optional Dogfooding friction heading.
-  Notice unexpected retries, confusing diagnostics, unnecessary constraints and abandoned
-  tool paths even when the workaround succeeded and the milestone was unaffected. Capture
-  the intended task, tool, observed obstacle, workaround and impact. Distinguish evidence
-  from suspected causes; do not infer a defect from an intentional alternative alone.
-
-### Acceptance
-
-- An informal friction discussion survives sync, delivery, refinement and acceptance
-  without duplication or becoming an approved requirement, task or proposal.
-- A straightforward milestone needs no invented reflection or estimate.
-- Recognize hise-cli syntax friction followed by direct REST via curl, and snex_compiler
-  rejecting otherwise valid code without processFrame(). Do not flag intentional REST use
-  as tool failure. Neither case automatically creates a proposal.
-
-- Sync progress: implemented - [History](HISTORY.md#m19---milestone-reflections)
-
 ## M20 - Project completion and retrospective
 
 ### Interview progress

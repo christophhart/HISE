@@ -798,11 +798,48 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 #### Dogfooding friction
 
 - Automatic delivery staging captured only tracking.ts, leaving three implementation files unstaged. The recurring staging issue remains unexplained.
+- The delivery checkpoint staged only tracking.ts; sync.ts, reflections.ts and README.md were left unstaged. Manual Git status inspection exposed the incomplete checkpoint. Cause not established.
+
+#### Discoveries
+
+- Reopening from archived history without a session snapshot needs to exclude the reflection block so observations do not become outstanding work.
 
 <!-- end implementation reflection -->
 
 - implemented: Implemented and delivered reflection capture through /sync, delivery, acceptance and refinement, including separate dogfooding observations. Mocked lifecycle checks and fresh Pi-Bolt extension loading passed. Live verification after /reload and maintainer acceptance remain outstanding.
 
+
+- accepted: Maintainer accepted milestone reflections. Mocked lifecycle checks and fresh Pi-Bolt extension loading passed.
+
+### Interview progress
+- Decision: 1C, 2A, 3B, 4A, 5D, 6 not applicable, 7B. Review HISE tool friction independently of implementation success.
+- Review: Capture informal and incremental observations during sync, at delivery and through refinement and acceptance. Write directly to milestone HISTORY.md without separate confirmation and deduplicate. Use optional headings for Friction, Deviations, Dead ends, Discoveries, Complexity (qualitative only, no estimates), Follow-ups and Dogfooding friction. Distinguish tool usability from implementation difficulty, including successful workarounds. Surface concise observations at delivery, never as approved decisions or automatic proposals. Verify both reported tool examples and intentional alternatives.
+<!-- end interview progress -->
+
+
+- Assess complexity qualitatively in hindsight. No initial estimates or rating scale.
+- Recognize informal discussions of implementation friction during `/sync`. Reflect at
+  delivery and retain later discoveries during refinement and acceptance. Keep tracking
+  optional and avoid a mandatory questionnaire or an extra command.
+- Preserve concise milestone reflections in `HISTORY.md`: unexpected difficulty, deviations
+  and reasons, discarded approaches, discoveries, complexity and possible follow-ups.
+  Omit empty categories. Distinguish observations from maintainer decisions.
+- Write observations directly to milestone history before acceptance, without separate
+  confirmation. Include a short reflection in the conversational delivery summary.
+- Review HISE tool usability separately under an optional Dogfooding friction heading.
+  Notice unexpected retries, confusing diagnostics, unnecessary constraints and abandoned
+  tool paths even when the workaround succeeded and the milestone was unaffected. Capture
+  the intended task, tool, observed obstacle, workaround and impact. Distinguish evidence
+  from suspected causes; do not infer a defect from an intentional alternative alone.
+
+### Acceptance
+
+- An informal friction discussion survives sync, delivery, refinement and acceptance
+  without duplication or becoming an approved requirement, task or proposal.
+- A straightforward milestone needs no invented reflection or estimate.
+- Recognize hise-cli syntax friction followed by direct REST via curl, and snex_compiler
+  rejecting otherwise valid code without processFrame(). Do not flag intentional REST use
+  as tool failure. Neither case automatically creates a proposal.
 
 ## M20 - Project completion and retrospective
 

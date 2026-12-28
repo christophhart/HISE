@@ -76,8 +76,8 @@ M0-M18 are complete.
   Status: accepted
   Interview: review
 
-- [ ] M19 - Milestone reflections
-  Status: implemented
+- [x] M19 - Milestone reflections
+  Status: accepted
   Interview: review
 - [ ] M20 - Project completion and retrospective
   Requires: #M19
