@@ -23,7 +23,8 @@ const completionFiles = ["HISTORY.md", "FUTURE.md", "SPEC.md", "POSTMORTEM.md", 
 type MilestoneAction = { id: string; kind: string; saved?: string };
 type Journal = { before: Docs; after: Docs; cursor: string; completion?: boolean; refinement?: string; cleanup?: boolean; confirmedSpec?: boolean;
 	graph?: { before: string; after: string }; action?: MilestoneAction; actions?: MilestoneAction[] };
-export const refinementStart = "hise-refine-start";
+// Only pre-upgrade sessions can have a scoped refinement. Finish their saved workflow on /sync.
+const refinementStart = "hise-refine-start";
 const refinementEnd = "hise-refine-end";
 
 export function pendingRefinement(ctx: ExtensionContext, project: string) {
@@ -559,7 +560,7 @@ export function registerSync(pi: ExtensionAPI, root: string, project: () => Proj
 					successful.add(msg.toolCallId);
 					if (refinement) edited = true;
 				}
-				if (refinement && msg.toolName === "interview_step") {
+				if (refinement && msg.toolName === "ask_user_question") {
 					evidence.set(entry.id, `clarification: ${msg.content.map(b => b.type === "text" ? b.text : "").join(" ")}`);
 				}
 			}

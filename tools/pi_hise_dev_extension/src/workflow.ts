@@ -1,6 +1,6 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createHash, randomUUID } from "node:crypto";
-import { lstatSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { plainDirectory, runtime } from "./storage";
 
@@ -125,30 +125,4 @@ export async function openWorkflow(ctx: ExtensionContext, root: string, command:
 	const draft = new WorkflowDraft(root, path, state, existing?.raw, signal);
 	draft.save();
 	return draft;
-}
-
-export function registerDrafts(pi: ExtensionAPI, root: string, check: (ctx: ExtensionContext) => void) {
-	pi.registerCommand("drafts", {
-		description: "Inspect suspended project workflows or discard a draft. Rerun its command to resume.",
-		async handler(_args, ctx) {
-			try {
-				check(ctx);
-				const dir = directory(root);
-				const drafts = readdirSync(dir).filter(name => /^[a-f0-9]{64}\.json$/.test(name)).map(name => {
-					const path = join(dir, name);
-					return { path, ...read(path)! };
-				});
-				if (!drafts.length) return ctx.ui.notify("No suspended workflows.", "info");
-				const labels = drafts.map(d => label(d.state));
-				const choice = await ctx.ui.select("Workflow drafts (rerun the original command to resume)", labels);
-				if (!choice) return;
-				const { path, state, raw } = drafts[labels.indexOf(choice)];
-				const steps = Object.keys(state.steps).join(", ");
-				if (await ctx.ui.confirm("Discard this workflow?", `${choice}\nSaved steps: ${steps || "none"}`)) {
-					check(ctx);
-					new WorkflowDraft(root, path, state, raw).finish();
-				}
-			} catch (error) { ctx.ui.notify(String(error), "error"); }
-		},
-	});
 }

@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { parsePlan, section, type Milestone } from "./documents";
+import { parsePlan, type Milestone } from "./documents";
 import { isProposal, proposals } from "./proposalCatalog";
 import { projectStatus } from "./lifecycle";
 import { projectId, projectPath } from "./projects";
@@ -225,94 +225,28 @@ export function state(item: Item): string {
 	return item.fields.Status ?? "open";
 }
 
-// Join hard-wrapped prose without folding headings, list items or code into it.
-function paragraphs(lines: string[]) {
-	const blocks: string[] = [];
-	let prose = "";
-	let fence = "";
-	for (const line of lines) {
-		const marker = /^\s*(```+|~~~+)/.exec(line)?.[1];
-		if (fence || marker || !line.trim() || /^(?:#{1,6} |\s*(?:[-*+] |\d+[.)] )|    |[>|])/.test(line)) {
-			if (prose) blocks.push(prose);
-			prose = "";
-			if (marker && (!fence || marker.startsWith(fence))) fence = fence ? "" : marker;
-			if (line.trim() || fence || blocks[blocks.length - 1]) blocks.push(line);
-		} else prose = prose ? `${prose} ${line.trim()}` : line.trim();
+export function roadmapSummary(group: Group, all: boolean) {
+	const clip = (value: string) => {
+		const line = value.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim();
+		return line.length > 140 ? line.slice(0, 137) + "..." : line;
+	};
+	const progress = (g: Group) => `${g.items.filter(i => i.complete).length}/${g.items.length} complete`;
+	if (!group.name) {
+		const groups = group.children.filter(g => all || g.status === "Active");
+		const rows = groups.map(g => `- **${g.name}** (${g.status}): ${progress(g)}`
+			+ (g.issues.length || g.items.some(i => i.invalid) ? " - check plan" : ""));
+		return ["## Project roadmap", "", ...(rows.length ? rows : ["No matching projects."])].join("\n");
 	}
-	if (prose) blocks.push(prose);
-	return blocks;
-}
-
-export function details(root: string, selected: Item): string[][] {
-	const lines: string[] = [];
-	const seen = new Set<Item>();
-	let item = selected;
-	while (!seen.has(item)) {
-		seen.add(item);
-		if (item !== selected) lines.push(`Delegated to ${item.key} - ${item.title}`);
-		const archived = item.checked || /^(abandoned|superseded)$/i.test(item.fields.Status ?? "");
-		if (item.proposal) {
-			const entry = proposals(root).get(item.proposal);
-			return [[...lines, `Status: ${state(item)}`, item.proposal, ...item.issues, ...item.links,
-				`Draft in a fresh session: /project <name> --from ${item.proposal.slice(9)}`],
-				entry?.text.split(/\r?\n/) ?? [], []];
-		}
-		lines.push(`Status: ${state(item)} | Interview: ${item.fields.Interview ?? (archived ? "n/a" : "pending")}`);
-		if (item.fields.Status && item.fields.Status !== state(item)) lines.push(`Plan status: ${item.fields.Status}`);
-		if (item.blocked.length) lines.push(`! Blocked by: ${item.blocked.join(", ")}`);
-		if (item.delegate) lines.push(`Proxy for ${item.delegate.key}`);
-		if (item.requires.length) lines.push(`Requires: ${item.requires.map(dep => `${dep.key} (${state(dep)})`).join(", ")}`);
-		if (item.fields.See) lines.push(`See: ${item.fields.See}`);
-		lines.push(...item.issues.map(issue => `! ${issue}`), "");
-		if (!item.delegate) break;
-		item = item.delegate;
-		if (seen.has(item)) return [lines];
+	const open = group.items.filter(i => !i.complete && !/^(abandoned|superseded)$/i.test(i.fields.Status ?? ""));
+	const lines = [`## ${group.name} (${group.status})`, "", progress(group), ""];
+	for (const issue of group.issues.slice(0, 2)) lines.push(`- Check: ${clip(issue)}`);
+	for (const item of open.slice(0, 6)) {
+		const note = item.issues[0] || (item.blocked.length ? `needs ${item.blocked.join(", ")}`
+			: item.delegate?.key || item.proposal || state(item));
+		lines.push(`- **${item.id}** ${clip(item.title)} - ${clip(note)}`);
 	}
-	const retired = /^(abandoned|superseded)$/i.test(item.fields.Status ?? "");
-	const file = item.complete || retired ? "HISTORY.md" : "FUTURE.md";
-	const spec: string[] = [];
-	const activity: string[] = [];
-	let review = "";
-	try {
-		const doc = readDocument(root, item.project, file);
-		const body = doc && section(doc, item.id);
-		if (!body) return [[...lines, `! Missing ${file} section for ${item.id}.`]];
-		let interview = false;
-		let fence = "";
-		for (const line of body.split("\n").slice(1)) {
-			const marker = /^\s*(```+|~~~+)/.exec(line)?.[1];
-			if (fence || marker) {
-				if (marker && (!fence || marker.startsWith(fence))) fence = fence ? "" : marker;
-				spec.push(line);
-				continue;
-			}
-			if (line === "### Interview progress") { interview = true; continue; }
-			if (line === "<!-- end interview progress -->") { interview = false; continue; }
-			if (line.startsWith("- Questionnaire:")) activity.push("Questionnaire draft saved.");
-			else if (interview && line.startsWith("- Review: ")) review = line.slice(10);
-			else if (interview || /^- (Sync progress|archive|implemented|accepted|superseded|abandoned):/.test(line)) {
-				activity.push(line.replace(/^- (Decision|Sync progress): /, "- "), "");
-			} else spec.push(line);
-		}
-	} catch (error) { return [[...lines, `! ${String(error)}`]]; }
-	const blocks = paragraphs(spec);
-	const acceptance = /^(?:#{3,6}\s+)?(?:\*\*)?Acceptance(?: criteria| checks)?(?:\*\*)?(?::|$)\s*/i;
-	const start = blocks.findIndex(line => acceptance.test(line));
-	const scope = blocks.slice(0, start < 0 ? undefined : start).find(line => line && !line.startsWith("#")) || review;
-	if (scope) lines.push("### Scope", scope.length > 360 ? `${scope.slice(0, 357).trimEnd()}...` : scope, "");
-	const checks: string[] = [];
-	if (start >= 0) {
-		const first = blocks[start].replace(acceptance, "");
-		if (first) checks.push(first);
-		for (const line of blocks.slice(start + 1)) {
-			if (line.startsWith("#") || (!line && checks.length && !blocks[start].startsWith("#"))) break;
-			if (line) checks.push(line);
-		}
-	}
-	const fallback = /\bAcceptance(?: criteria| checks)?:\s*(.+)/i.exec(review)?.[1];
-	if (!checks.length && fallback) checks.push(fallback);
-	lines.push("### Acceptance", ...(checks.length ? checks : ["No separate acceptance checks recorded."]));
-	if (review) blocks.push("", "### Interview review", review);
-	if (!blocks.length) blocks.push("No separate specification recorded. See Activity.");
-	return [lines, [`${item.project}/${file}`, "", ...blocks], activity.length ? activity : ["No activity recorded."]];
+	if (open.length > 6) lines.push(`- ${open.length - 6} more open milestones`);
+	if (!open.length && !group.issues.length) lines.push("No open milestones.");
+	for (const link of group.links.slice(0, 3)) lines.push(`- ${clip(link)}`);
+	return lines.join("\n");
 }

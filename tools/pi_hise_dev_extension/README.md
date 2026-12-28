@@ -42,7 +42,7 @@ is needed. No project locks are acquired or project files written.
 
 ### Manual dashboard checks
 
-Compare the SNEX graph against `/roadmap snex`, including a delegated milestone
+Compare the SNEX graph against the project documents, including a delegated milestone
 and a blocked consumer. Check the inspector, full-text search, progress totals
 and the return to project view. Open another configured root, then an invalid
 one. Verify that only the selected repository's documents appear. Change a
@@ -193,20 +193,12 @@ advice should flag drift and significantly simpler alternatives, not block work.
 
 ## /roadmap [name]
 
-Open the interactive terminal browser for a workstream, e.g. `/roadmap snex`.
-Without a name it starts at the bound project, or all projects when unbound.
-It takes no ownership lock, writes no files and makes no model requests. Reopen
-for a fresh plan snapshot. The `reference/` folder is reserved for supporting material.
-
-- Up/Down and Page Up/Down move. Enter toggles a project or opens a milestone.
-  Right expands or descends. Left collapses or goes to the parent. Esc returns
-  from details or closes the tree. Scroll longer details with the same keys.
-- Counts are completed/total milestones declared in that plan, not recursive
-  totals. `!` flags a diagnostic. Open the row for the full explanation.
-- Select a milestone to load its owner's `## ID - Title` section from FUTURE.md
-  or, when complete, HISTORY.md. The next level-one or level-two heading ends it.
-- Use `/roadmap --graph` to expand peer projects and see incoming and outgoing
-  arrows. Right expands a proxy inline. Enter opens details; Tab reaches Relationships.
+Print a brief Markdown snapshot in chat without a model request or ownership
+lock. `/roadmap snex` shows the project's progress, up to six outstanding
+milestones with status or blockers, and a few relationships. Counts are for
+that plan, including delegated outcomes, not recursive totals. Without a name
+it shows the attached project or, when unbound, one line per active project.
+`/roadmap --all` lists all projects. Use `/dashboard` for graphs and details.
 
 Example `PLAN.md` entries (one indented line per field):
 
@@ -303,40 +295,17 @@ checks and unresolved questions. You can also discuss the work directly in chat.
 - `/interview` resumes the active unfinished interview or a single unfinished
   milestone. Otherwise it opens a picker. `/interview M3` targets an ID directly.
   Use the owning project for delegated work.
-- In the TUI a new questionnaire opens automatically. Tab/Shift+Tab change
-  questions, Up/Down move, Space toggles a choice or opens Custom / comment.
-  Enter finishes editing text. Space on Defer postpones a question instead of
-  submitting its selections. Tab markers: `-` unanswered, `x` answered, `D` deferred.
-  PgUp/PgDn scroll long questions. Decision briefs explain the problem,
-  show an example and describe the practical consequences of each option.
-  Press R to reveal or hide advice and its reasoning without selecting anything.
-- In a milestone questionnaire, D saves the draft and opens discussion of the
-  current tab. Ask follow-ups in chat, then use `/interview` to return to the
-  same tab. Chat does not submit unconfirmed questionnaire selections.
-- Enter outside the text field submits all answers together, or takes you to the
-  first unanswered question. Expect another round or a summary. Escape saves and
-  minimizes to normal chat. `/interview` reopens the cached draft locally.
-- Drafts autosave after 400ms idle under `.pi/hise-state/`, alongside local
-  ownership locks and HANDOFF.md. FUTURE.md retains open prompts, decisions,
-  deferred issues and the summary. A changed snapshot invalidates local draft
-  resumption.
-- After Escape, `/research [instructions]` investigates the selected tab and
-  reopens the questionnaire with a research excerpt.
-- `/interview-pause` returns to ordinary chat without losing saved progress.
-  After reload or tree navigation resume the tabs with `/interview`. Project
-  documents are shared across branches, not rewound by session navigation.
-
-For a single numbered chat post instead of tabs, use `/interview M12 informal`
-with an open milestone ID. Options use letters; recommendations appear inline.
-Reply with e.g. `1A, 2B, 3 - explain again, 4 - defer`. The assistant interprets
-free text and saves clear answers. The tracker shows `[x]` answered, `[ ]` open,
-`[-]` deferred. Ask "what questions remain?" for the unresolved list with original
-numbers. `/interview-pause` leaves the chat interview; `/interview M12` resumes
-the local draft if the plans still match.
-
-New questions, research and summaries use normal model turns. Inspect the saved
-decisions, especially after short or contradictory answers. An interrupted turn
-may have already saved its step.
+- For simple choices the assistant uses the optional `ask_user_question` tool
+  when active. Complex or open-ended decisions, unavailable tools and tool errors
+  fall back to ordinary chat. `/interview M12 informal` forces chat. Dismissing
+  the picker leaves the question open; it does not confirm an answer.
+- Ask for research directly in chat. `/interview-pause` stops adding interview
+  context to chat.
+- The assistant edits PLAN.md and FUTURE.md directly. Review these changes:
+  edits are not an atomic save. FUTURE.md records pending and deferred questions,
+  decisions and the review; PLAN.md tracks `Interview: in-progress` or `review`.
+  A review is not acceptance. Resume from saved Markdown after a reload or tree
+  change. Unsubmitted selections in old local questionnaire drafts are not imported.
 
 ## Milestone tracking and refinement
 
@@ -352,17 +321,10 @@ The assistant uses `project_action` to inspect and record progress:
 - `reopen` restores archived work at your request. Suggestions about the next
   milestone do not switch projects.
 
-`/refine [feedback]` opens a scope for project document updates. For example,
-`/refine Make the recommendations bold` starts with inline feedback. Continue in
-chat. Repeating `/refine` does not reset the beginning of the discussion.
-
-Use `/sync` to finish the refinement and reconcile earlier unsynced work.
-The refinement pass uses only discussion, answers and successful edit paths
-since `/refine`. The broader sync skips that discussion to avoid duplicates.
-Check the inferred targets, outstanding implications in FUTURE.md and proposed
-contract additions to SPEC.md. Routine fixes get a concise HISTORY.md entry.
-Confirm proposed contract changes before publication. Retry `/sync` after
-cancellation or failure.
+Give implementation feedback in chat and use `/sync` to reconcile it with
+other recent work. Check the milestone targets and proposed SPEC.md changes
+before confirming. `/sync` also finishes any scoped refinement left pending
+by a previous version.
 
 ### Milestone reflections
 
@@ -387,8 +349,7 @@ raw shell transcripts, so report these detours while the context is fresh.
 
 Rerun the same command with the same project and options. Choose Resume to reuse
 completed steps, Start over to replace them or Discard draft to stop and remove
-it. Escape suspends the workflow. `/drafts` lists local drafts across projects
-and lets you explicitly discard one. It does not attach or switch projects.
+it. Escape suspends the workflow. Recovery is offered automatically on re-entry.
 
 - `/complete` remembers evidence, the response, submitted answers (including
   skipped questions), reviewed text and individual correction choices. Final
@@ -397,13 +358,13 @@ and lets you explicitly discard one. It does not attach or switch projects.
 - `/project` and `/propose` can reuse saved discussion in another session. For
   proposal promotion, repeat the original `--from` argument. `/north-star` and
   initialization retain generated purpose text but still require confirmation.
-- `/sync` and `/refine` reuse drafts only against matching discussion evidence,
+- `/sync` reuses drafts only against matching discussion evidence,
   documents and graph. Return to the original branch for session-bound evidence.
   `/cleanup` can recover its audit and worker responses. Reconfirm repair IDs;
   start over if implementation files changed outside the scanned documents.
 - `/handoff` can reuse the summary on the same discussion lineage but needs a
-  fresh verified maintenance turn to reset context. `/interview` continues to use
-  its own per-milestone drafts and `/interview` resume command.
+  fresh verified maintenance turn to reset context. `/interview` resumes from
+  the milestone's saved Markdown.
 
 Completed model responses are saved before parsing. On validation failure, edit
 that response, retain it for a later retry, or regenerate just the invalid step.
@@ -491,7 +452,7 @@ alongside any documents it publishes. It can checkpoint edits even with no new
 discussion or document changes. This does not deliver or accept a milestone.
 Delivery also stages pending edits. Confirming a sync stages the whole published
 document delta, including SPEC.md, follow-ups and graph edits.
-Refinement and acceptance checkpoints also stage attributable changes. There
+Acceptance checkpoints also stage attributable changes. There
 is no commit, push or automatic unstaging.
 
 The extension records the pre-edit text and index blob ID in local session entries
@@ -535,7 +496,7 @@ of recent user/assistant text or the latest summary, not raw tool logs. It inclu
 PLAN, FUTURE, SPEC and up to 16K characters of recent history. Check the preview:
 model judgments are not independent verification. Routine notes apply directly.
 Status changes, archives, intake and external follow-ups require confirmation.
-Ordinary `/sync` can also create or update SPEC.md without a `/refine` bookmark.
+`/sync` can also create or update SPEC.md.
 Standing requirements need a supporting user message and appear in the preview
 with their source. Confirmed changes append superseding rules under Contract
 updates, including project-wide decisions and changes to archived milestones.
@@ -555,7 +516,7 @@ before another session can own it. Missing, older unstamped and mismatched
 handoffs are skipped. The document stamp checks freshness, not authenticity.
 Review the local focus, dependencies and omitted sections before continuing.
 The 5-10K target is estimated from characters, not a token guarantee.
-Use `/interview ID` to resume a draft. History is loaded only on demand.
+Use `/interview ID` to resume from saved project documents. History is loaded only on demand.
 
 ## Automatic compression (early trial)
 

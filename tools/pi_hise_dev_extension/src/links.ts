@@ -227,7 +227,7 @@ export function registerCleanup(pi: ExtensionAPI, root: string, project: () => O
 			}
 			const next = graphChanged ? serialize(edges) : graph;
 			validate(root, graph, next);
-			// A report can outlive a discard in /drafts, even for worker-free repairs.
+			// A report can outlive its workflow draft, even for worker-free repairs.
 			draft.save();
 			if (documentsChanged && owner && saved.before && after) {
 				publishCleanup(pi, root, owner, saved.before, after, { before: graph, after: next });

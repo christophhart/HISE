@@ -6,18 +6,17 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { capture, northStar, planWithPurpose, proposalKey, proposals } from "./src/proposals";
 import { registerCleanup, promotion } from "./src/links";
-import { browse } from "./src/browser";
 import { withProgress, type Progress } from "./src/working";
 import { configFile, defaults, storage, validateStorage } from "./src/storage";
 import { graphSetup, initializeGraph, readGraph } from "./src/graph";
-import { loadRoadmap } from "./src/roadmap";
+import { loadRoadmap, roadmapSummary } from "./src/roadmap";
 import { registerMaintenance } from "./src/maintenance";
 import { registerRecall } from "./src/recall";
 import { registerListen } from "./src/listen";
 import { registerInterviews } from "./src/interview";
 import { registerTracking } from "./src/tracking";
 import { complete } from "./src/complete";
-import { openWorkflow, registerDrafts } from "./src/workflow";
+import { openWorkflow } from "./src/workflow";
 import { registerAdoption } from "./src/adopt";
 import { pendingRefinement, registerSync, recoveryPending } from "./src/sync";
 import { documentStamp, pickup } from "./src/pickup";
@@ -220,7 +219,7 @@ export default function hiseProjects(pi: ExtensionAPI) {
 	maintaining = registerMaintenance(pi, base, () => active, () => !!pending || syncing.running(), syncing.sync);
 	const busy = () => !!pending || maintaining() || syncing.running() || (!!active && recoveryPending(active));
 	interviewing = registerInterviews(pi, root, () => active, busy);
-	const restoreTracking = registerTracking(pi, root, () => active, boundName, status, syncing.stage);
+	const restoreTracking = registerTracking(pi, root, () => active, boundName, syncing.stage);
 	const cleanup = registerCleanup(pi, root, () => active, ctx => {
 		checkRoot(ctx);
 		if (busy() || boundName(ctx) !== active?.name) throw new Error("Project changed or publication in progress.");
@@ -228,10 +227,6 @@ export default function hiseProjects(pi: ExtensionAPI) {
 	});
 	pi.on("session_shutdown", release);
 
-	registerDrafts(pi, root, ctx => {
-		checkRoot(ctx);
-		if (busy() || !ctx.hasUI || !ctx.isIdle() || interviewing()) throw new Error("Use /drafts in an idle session.");
-	});
 	registerAdoption(pi, root, () => active, () => busy() || interviewing());
 	for (const command of ["north-star", "propose", "cleanup", "complete"] as const) {
 		pi.registerCommand(command, {
@@ -461,18 +456,19 @@ export default function hiseProjects(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("roadmap", {
-		description: "Browse project milestones or the repository graph: /roadmap [name|--graph] [--all]",
+		description: "Print a short Markdown overview: /roadmap [name] [--all]",
 		async handler(args, ctx) {
-			if (ctx.mode !== "tui") {
-				ctx.ui.notify("/roadmap requires the interactive terminal.", "error");
-				return;
-			}
 			try {
 				checkRoot(ctx);
-				const tokens = args.trim().split(/\s+/);
+				const tokens = args.trim().split(/\s+/).filter(Boolean);
 				const all = tokens.includes("--all");
-				const name = tokens.filter(token => token !== "--all").join(" ");
-				await browse(ctx, root, name === "--graph" || (all && !name) ? "" : name || boundName(ctx) || "", all);
+				const names = tokens.filter(token => token !== "--all");
+				if (names.length > 1 || names[0]?.startsWith("-")) {
+					throw new Error("Use /roadmap [name] [--all]. For graphs use /dashboard.");
+				}
+				const name = names[0] ?? (all ? "" : boundName(ctx) ?? "");
+				const content = roadmapSummary(loadRoadmap(root, name), all);
+				pi.sendMessage({ customType: "hise-roadmap", content, display: true }, { triggerTurn: false });
 			} catch (error) {
 				ctx.ui.notify(`Roadmap: ${String(error)}`, "error");
 			}

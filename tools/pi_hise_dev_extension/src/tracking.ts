@@ -3,7 +3,7 @@ import { Type } from "typebox";
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
-import { deliverReflections, pendingRefinement, prepareMilestoneAction, refinementStart, type registerSync } from "./sync";
+import { deliverReflections, pendingRefinement, prepareMilestoneAction, type registerSync } from "./sync";
 import { categories } from "./reflections";
 import { completionHint } from "./lifecycle";
 import { dependencyAdvice, registerDependencies } from "./dependencies";
@@ -32,7 +32,7 @@ function selection(items: Item[], input: string) {
 
 /** Project bookkeeping only. Never intercept execution or request permission for a tool call. */
 export function registerTracking(pi: ExtensionAPI, root: string, project: () => Project | undefined,
-	bound: (ctx: ExtensionContext) => string | undefined, status: (ctx: ExtensionContext) => void,
+	bound: (ctx: ExtensionContext) => string | undefined,
 	stage: ReturnType<typeof registerSync>["stage"]) {
 	let active: string[] = [];
 	let slice: string = randomUUID();
@@ -83,15 +83,6 @@ export function registerTracking(pi: ExtensionAPI, root: string, project: () => 
 	}
 	pi.on("session_start", (_, ctx) => restore(ctx));
 	pi.on("session_tree", (_, ctx) => restore(ctx));
-	pi.registerCommand("refine", {
-		description: "Start a scoped project update: /refine [feedback]",
-		async handler(args, ctx) {
-			const owner = ownerFor(ctx);
-			if (!pendingRefinement(ctx, owner.name)) pi.appendEntry(refinementStart, { project: owner.name });
-			status(ctx);
-			if (args.trim()) pi.sendUserMessage(args.trim());
-		},
-	});
 	pi.on("before_agent_start", (event, ctx) => {
 		const owner = project();
 		if (!owner || event.messageType !== "user") return;
