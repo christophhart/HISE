@@ -354,6 +354,8 @@ Rectangle<float> ApiHelpers::getRectangleFromVar(const var &data, Result *r/*=nu
 	}
 	else if(auto ro = dynamic_cast<RectangleDynamicObject*>(data.getDynamicObject()))
 	{
+		if (r != nullptr) *r = Result::ok();
+
 		return ro->getRectangle().toFloat();
 	}
 	else
@@ -385,6 +387,8 @@ Rectangle<int> ApiHelpers::getIntRectangleFromVar(const var &data, Result* r/*=n
 	}
 	else if (auto ro = dynamic_cast<RectangleDynamicObject*>(data.getDynamicObject()))
 	{
+		if (r != nullptr) *r = Result::ok();
+
 		return ro->getRectangle().toNearestInt();
 	}
 	else
