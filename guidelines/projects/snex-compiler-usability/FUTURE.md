@@ -16,32 +16,19 @@
 - SNEX R4 is the related debugger, editor, graph UI and LSP integration effort.
 - Automatic generation of missing callbacks was mentioned as an alternative to validation changes, but introduces additional semantics and may be unnecessary.
 
-## M1 - Callback discovery
-
-- Separate processing capability discovery from execution-context validation in `snex_Callable.cpp`.
-- Represent block and frame processing capabilities independently for each channel count.
-- Allow CLI block processing when `process` is available and CLI frame processing when `processFrame` is available, without requiring the unused callback.
-- Evaluate independent capability flags and an execution-mode-aware channel validation function.
-- Determine whether `FunctionCollection` can expose these capabilities without changing existing consumers.
-- Resolve the CLI leniency policy and behavior when block and frame callbacks declare different channel counts.
-
-### Acceptance
-
-- A stereo block-processing experiment can run with only `void process(ProcessData<2>& data)`.
-- A stereo frame-processing experiment can run with only `void processFrame(span<float, 2>& data)`.
-- Preserve the observed `wrap::mod` smoke-test behavior for two consecutive 64-sample blocks: input `0.5` produces `0.25`, and input `0.25` produces `0.0625`, across Interpreter, MIR JIT and reloaded SNOB.
-
 ## M2 - Callback diagnostics and deployment validation
 
 - Replace generic channel configuration failures with diagnostics identifying the exact required callback signature and available processing callbacks.
 - Distinguish missing processing callbacks, incompatible channel counts, incorrect signatures, unsupported execution modes and incomplete deployment contracts where possible.
-- Establish where strict deployable-node validation should live without weakening the native node contract.
-- Determine whether incomplete callback pairs in SNOB artifacts may execute offline while failing deployment validation.
-- Establish whether missing declarations can be distinguished from incompatible signatures across all backends.
+- Validate required capabilities at prepare time. Reject malformed reserved callback signatures at compile time, even when unused.
+- Reuse the reference-only infrastructure for `ProcessData<N>` and `ProcessDataDyn`. Allow mutable and const references and member access without weakening opaque forwarding restrictions for `runtime_target::connection`.
+- Audit SNEX-exposed API methods across the codebase, including parameter and return types. Check whether borrowing is intrinsic to the type or specific to a method before recommending a type-wide restriction.
 
 ### Acceptance
 
-- Deployable scriptnode nodes continue to require both processing callbacks.
+- Document audit coverage, candidate methods and types, recommended policies, rationale and compatibility risks for existing callers. Separate recommendations from migrations.
+- Verify that by-value ProcessData parameters fail while reference-based helpers work and opaque connection restrictions remain intact.
+- A nested preparation mismatch reaches the host through exception-safe `PrepareSpecs` reporting without a try/catch fallback and prevents processing across Interpreter, MIR and reloaded SNOB.
 - A missing required stereo frame callback produces an actionable diagnostic identifying the expected signature and the available block callback, for example:
 
 ```text
@@ -51,6 +38,10 @@ Missing required stereo frame-processing callback:
 Available processing callbacks:
     void process(ProcessData<2>& data)
 ```
+
+- Sync progress: Design interview concluded. Implementation remains blocked on exception-safe preparation reporting.
+
+- Sync progress: UndefinedMask can mean unknown legacy capabilities or known absence of audio callbacks. Review this distinction when implementing preparation-time validation.
 
 ## M3 - Optional project context and resource resolution
 

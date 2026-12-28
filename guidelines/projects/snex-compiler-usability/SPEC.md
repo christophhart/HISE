@@ -30,3 +30,9 @@
 - M1: Compilation and SNOB serialization permit zero, one or both audio callbacks. Preserve independent block, frame and cable capabilities in metadata. Missing audio callbacks do not establish cable compatibility; nodes may support both audio and cable usage. This supersedes mandatory callback pairs for SNOB artifacts.
 
 - M2: Context-dependent validation extends through deployment, superseding the requirement that every deployable node provide both process and processFrame. HardcodedFXModule requires only matching block processing. A frame-processing network context must report a scriptnode error if the required frame callback is unavailable. The error-reporting mechanism remains open.
+
+- M2: Callback mismatches must use exception-safe PrepareSpecs reporting without a try/catch fallback. This resolves the previously open error-reporting mechanism.
+
+- M2: Reject malformed reserved callback signatures at compile time regardless of usage, rather than deferring signature errors until the callback is required.
+
+- M2: Generalise the existing ReferenceOnly infrastructure into distinct reference-only and borrowed-opaque policies. ProcessData<N> and ProcessDataDyn require references, permit mutable and const references and member access, and prohibit local value construction. Preserve const-only opaque forwarding for runtime_target::connection. This replaces a single uniform restriction policy.

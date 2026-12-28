@@ -412,6 +412,17 @@ including helpers, to its ordered identifiers. The array index is the enum value
 is `NumParameters`. Unwrapped parameters use `global` (a colliding struct is shown as `::global`).
 Programs without parameter enums report `{}`. Processing the artifact no longer requires the source.
 
+### Processing callbacks
+
+`process --block-size:1` uses `processFrame`; larger blocks use `process`. A node may implement
+one, both or neither audio callback. The selected callback must support the test signal's channel
+count. An exact mono or stereo overload takes precedence over a dynamic overload. Frame processing
+supports mono and stereo signals only. The CLI does not synthesize missing callbacks.
+
+`compile --agent` and `validate --agent` report `blockChannelMask` and `frameChannelMask` from
+the SNOB's typed exports. Each mask combines mono (1), stereo (2) and dynamic (4); zero means no
+callback for that mode. Cable bindings remain separate exports, not inferred from these masks.
+
 Ordinary definitions are fixed at export. Numeric `RUNTIME_` definitions can be overridden on load:
 
 ```sh

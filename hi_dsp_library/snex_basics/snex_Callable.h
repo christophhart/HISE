@@ -331,6 +331,13 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 			numCallbacks
 		};
 
+		struct ProcessingChannels
+		{
+			void add(CallbackSlot slot);
+			ChannelMask block = ChannelMask::UndefinedMask;
+			ChannelMask frame = ChannelMask::UndefinedMask;
+		};
+
 		FunctionCollection();
 
 		operator bool() const
@@ -344,24 +351,14 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 			if (!defaultCallbacks)
 				return false;
 
-			if (nodeProperties.channelMaskFromDefinedCallbacks == ChannelMask::UndefinedMask)
-				return false;
-
-			if (nodeProperties.getFixChannelAmount != -1)
-			{
-				auto fc = nodeProperties.getFixChannelAmount;
-				auto cm = nodeProperties.channelMaskFromDefinedCallbacks;
-
-				if (!scriptnode::StaticNodeProperties::isChannelMatch(fc, cm))
-					return false;
-			}
-
-			return true;
+			return matchesFixedChannels();
 		}
 
 		static String getCallbackSignatureList(const std::vector<CallbackSlot>& cb);
 
+		/** Legacy consumers require paired callbacks. Dispatch uses the individual masks. */
 		ChannelMask getChannelConfig() const;
+		ProcessingChannels getProcessingChannels() const { return channels; }
 
 		void initialise();
 
@@ -391,8 +388,8 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		bool isEmpty() const;
 
 	private:
-
-		
+		bool matchesFixedChannels() const;
+		ProcessingChannels channels;
 	};
 
 	/** This is passed to any static SnexCallableObjectBase::Ptr T::create() function. */
@@ -536,6 +533,8 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		bool checkIfStale(int index) const;
 
 		FunctionCollection::ChannelMask getChannelConfigMask() const;
+		FunctionCollection::ChannelMask getBlockChannels() const;
+		FunctionCollection::ChannelMask getFrameChannels() const;
 		std::pair<void*, void*> getScriptnodeCallback(FunctionCollection::CallbackSlot cb) const;
 		const FunctionCollection::ParameterCall* getScriptnodeParameterCallback(int parameterIndex) const;
 		bool getIndexAndNumArgsForSnexFunction(const Identifier& id, int& index, int& numArgs) const;

@@ -4,7 +4,8 @@ North Star: Using the snex_compiler should be as frictionless as possible. This 
 
 ## Milestones
 
-- [ ] M1 - Callback discovery
+- [x] M1 - Callback discovery
+  Status: accepted
   Interview: pending
 - [ ] M2 - Callback diagnostics and deployment validation
   Interview: pending

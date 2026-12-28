@@ -47,6 +47,103 @@ class CliAdditions(unittest.TestCase):
         path.write_text(data, encoding="ascii")
         return path
 
+    def test_processing_capabilities(self):
+        self.frames = 8
+        self.write('Probe.js', 'var TestSignal = {file:"input.wav"};')
+        stereo = 'void processFrame(span<float, 2>& f) { f[0] = 0.25f; f[1] = 0.5f; }'
+        mono = 'void processFrame(span<float, 1>& f) { f[0] = 0.25f; }'
+        block = 'void process(ProcessData<2>& d) { d[0][0] = 0.5f; }'
+        dynamic = 'void process(ProcessDataDyn& d) { d[0][0] = 0.5f; }'
+        dynamic_frame = 'void processFrame(dyn<float>& f) { f[0] = 0.25f; }'
+        self.write('Stereo.js', 'var TestSignal = {sampleRate:48000, data:[Signal.silence(64), Signal.silence(64)]};')
+        cases = [(stereo, (0, 2), 2, 1), (block, (2, 0), 2, 64), (block + mono, (2, 1), 1, 1),
+                 (dynamic + mono, (4, 1), 2, 64), (dynamic_frame, (0, 4), 2, 1), ('', (0, 0), 2, 64)]
+        for body, masks, channels, size in cases:
+            with self.subTest(masks=masks):
+                self.write('Probe.snex', 'template <int NV> struct Probe { void prepare(PrepareSpecs ps) {} '
+                           'void reset() {} ' + body + ' };')
+                for command, path, flags in [('compile', 'Probe.snex', ['--wrap-node']),
+                                             ('validate', 'Probe.snob', [])]:
+                    report = json.loads(self.cli(command, '--input:' + path, '--agent', *flags))
+                    self.assertEqual((report['blockChannelMask'], report['frameChannelMask']), masks)
+                for backend in ('debug', 'jit', 'snob'):
+                    path = 'Probe.snob' if backend == 'snob' else 'Probe.snex'
+                    flags = [] if backend == 'snob' else ['--wrap-node']
+                    if any(masks):
+                        samples = self.render_chain(path, channels, backend, size, *flags)
+                        self.assertAlmostEqual(samples[0], 0.5 if size == 64 else 0.25, delta=0.00001)
+                        if masks == (0, 2):
+                            self.assertAlmostEqual(samples[1], 0.5, delta=0.00001)
+                    for mask, invalid_size in zip(masks, (64, 1)):
+                        if not (mask & 6):  # Neither stereo nor dynamic.
+                            result = self.cli('process', '--input:' + path, '--backend:' + backend, '--js:Stereo.js',
+                                              '--block-size:' + str(invalid_size), *flags, fail=True)
+                            self.assertIn("channels don't match test signal", result)
+
+    def test_fixed_channels_constrain_dynamic_callback(self):
+        self.write('Fixed.snex', '''template <int NV> struct Fixed
+{
+    static constexpr int getFixChannelAmount() { return 1; }
+    void prepare(PrepareSpecs ps) {}
+    void reset() {}
+    void process(ProcessDataDyn& d) {}
+};''')
+        self.write('Fixed.js', 'var TestSignal = {sampleRate:48000, data:[Signal.silence(64), Signal.silence(64)]};')
+        self.cli('compile', '--input:Fixed.snex', '--wrap-node')
+        for backend in ('debug', 'jit', 'snob'):
+            path = 'Fixed.snob' if backend == 'snob' else 'Fixed.snex'
+            flags = [] if backend == 'snob' else ['--wrap-node']
+            result = self.cli('process', '--input:' + path, '--backend:' + backend, *flags, fail=True)
+            self.assertIn('conflicts with getFixChannelAmount(): 1', result)
+
+    def test_cable_without_audio_callbacks(self):
+        self.write('Cable.snex', '''#include <math>
+#include <parameter>
+#include <routing>
+template <int NV> struct Cable
+{
+    math::mul<1> target;
+    routing::global_cable<SN_RUNTIME_TARGET(65), parameter::plain<math::mul<1>, 0>> cable;
+    Cable() { cable.getParameter().connect<0>(target); }
+    void connectToRuntimeTarget(bool add, const runtime_target::connection& c)
+    {
+        cable.connectToRuntimeTarget(add, c);
+    }
+    void prepare(PrepareSpecs ps) { cable.prepare(ps); }
+    void reset() {}
+};''')
+        report = json.loads(self.cli('compile', '--input:Cable.snex', '--wrap-node', '--agent'))
+        loaded = json.loads(self.cli('validate', '--input:Cable.snob', '--agent'))
+        self.assertEqual(loaded['functions'], report['functions'])
+        self.assertEqual((loaded['blockChannelMask'], loaded['frameChannelMask']), (0, 0))
+        self.assertTrue({'snexCableBind0', 'snexCableValue0', 'connectToRuntimeTarget'}.issubset(
+            f['id'] for f in loaded['functions']))
+
+    def test_block_only_modulation(self):
+        self.write('Meter.snex', '''#include <math>
+#include <parameter>
+#include <core>
+#include <wrap>
+template <int NV> struct Meter
+{
+    wrap::mod<parameter::plain<math::mul<1>, 0>, core::peak> meter;
+    math::mul<1> mul;
+    Meter() { meter.getParameter().connect<0>(mul); }
+    void prepare(PrepareSpecs ps) { meter.prepare(ps); mul.prepare(ps); }
+    void reset() { meter.reset(); mul.reset(); }
+    void process(ProcessData<2>& d) { meter.process(d); mul.process(d); }
+};''')
+        self.write('Meter.js', 'var TestSignal = {file:"input.wav"};')
+        self.frames = 128
+        self.inputs = [(16384, 16384)] * 64 + [(8192, 8192)] * 64
+        self.cli('compile', '--input:Meter.snex', '--wrap-node')
+        for backend in ('debug', 'jit', 'snob'):
+            path = 'Meter.snob' if backend == 'snob' else 'Meter.snex'
+            flags = [] if backend == 'snob' else ['--wrap-node']
+            samples = self.render_chain(path, 2, backend, 64, *flags)
+            for i, sample in enumerate(samples):
+                self.assertAlmostEqual(sample, 0.25 if i < 128 else 0.0625, delta=0.00001)
+
     def test_wrapped_inherited_chain(self):
         source = self.write('Network.snex', '''#include <math>
 #include <parameter>
@@ -110,7 +207,7 @@ var Listeners = {
     def render_chain(self, path, channels, backend, block, *options):
         with wave.open(str(self.root / 'input.wav'), 'wb') as audio:
             audio.setparams((channels, 2, 48000, 0, 'NONE', ''))
-            audio.writeframes(b''.join(struct.pack('<' + 'h' * channels, *self.inputs[i % 4][:channels])
+            audio.writeframes(b''.join(struct.pack('<' + 'h' * channels, *self.inputs[i % len(self.inputs)][:channels])
                                        for i in range(self.frames)))
         output = self.root / f'{backend}-{channels}-{block}.wav'
         output.unlink(missing_ok=True)

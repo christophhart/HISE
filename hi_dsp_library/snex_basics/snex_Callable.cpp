@@ -592,6 +592,16 @@ SnexCallableObjectBase::FunctionCollection::ChannelMask SnexCallableObjectBase::
 	return obj->scriptnodeFunctions.getChannelConfig();
 }
 
+auto SnexCallableObjectBase::CallWrapper::getBlockChannels() const -> FunctionCollection::ChannelMask
+{
+	return obj->scriptnodeFunctions.getProcessingChannels().block;
+}
+
+auto SnexCallableObjectBase::CallWrapper::getFrameChannels() const -> FunctionCollection::ChannelMask
+{
+	return obj->scriptnodeFunctions.getProcessingChannels().frame;
+}
+
 std::pair<void*, void*> SnexCallableObjectBase::CallWrapper::getScriptnodeCallback(FunctionCollection::CallbackSlot cb) const
 {
 	return obj->scriptnodeFunctions.functions[(int)cb];
@@ -753,30 +763,38 @@ Result SnexCallableObjectBase::FunctionCollection::bindCables() const
 	return Result::ok();
 }
 
+void SnexCallableObjectBase::FunctionCollection::ProcessingChannels::add(CallbackSlot slot)
+{
+	switch (slot)
+	{
+		case CallbackSlot::process1:        block = ChannelMask(block | ChannelMask::MonoMask); break;
+		case CallbackSlot::process2:        block = ChannelMask(block | ChannelMask::StereoMask); break;
+		case CallbackSlot::processDyn:      block = ChannelMask(block | ChannelMask::DynamicMask); break;
+		case CallbackSlot::processFrame1:   frame = ChannelMask(frame | ChannelMask::MonoMask); break;
+		case CallbackSlot::processFrame2:   frame = ChannelMask(frame | ChannelMask::StereoMask); break;
+		case CallbackSlot::processFrameDyn: frame = ChannelMask(frame | ChannelMask::DynamicMask); break;
+		default: break;
+	}
+}
+
+bool SnexCallableObjectBase::FunctionCollection::matchesFixedChannels() const
+{
+	const auto fixed = nodeProperties.getFixChannelAmount;
+	const auto available = ChannelMask(channels.block | channels.frame);
+	return fixed == -1 || scriptnode::StaticNodeProperties::isChannelMatch(fixed, available);
+}
+
 void SnexCallableObjectBase::FunctionCollection::initialise()
 {
 	if (nodeProperties.initialised)
 		return;
 
-	auto monoDefined = functions[(int)CallbackSlot::process1].second != nullptr &&
-		functions[(int)CallbackSlot::processFrame1].second != nullptr;
-	auto stereoDefined = functions[(int)CallbackSlot::process2].second != nullptr &&
-		functions[(int)CallbackSlot::processFrame2].second != nullptr;
-	auto dynDefined = functions[(int)CallbackSlot::processDyn].second != nullptr &&
-		functions[(int)CallbackSlot::processFrameDyn].second != nullptr;
+	channels = {};
+	for (int i = 0; i < (int)CallbackSlot::numCallbacks; ++i)
+		if (functions[i].second != nullptr)
+			channels.add(static_cast<CallbackSlot>(i));
 
-	int mask = 0;
-
-	if (monoDefined)
-		mask |= ChannelMask::MonoMask;
-
-	if (stereoDefined)
-		mask |= ChannelMask::StereoMask;
-
-	if (dynDefined)
-		mask |= ChannelMask::DynamicMask;
-
-	nodeProperties.channelMaskFromDefinedCallbacks = (ChannelMask)mask;
+	nodeProperties.channelMaskFromDefinedCallbacks = ChannelMask(channels.block & channels.frame);
 	nodeProperties.ok = (bool)*this;
 	nodeProperties.initialised = true;
 }
@@ -790,6 +808,7 @@ void SnexCallableObjectBase::FunctionCollection::clear()
 	cablePlacements.clear();
 	cableStatus = Result::ok();
 
+	channels = {};
 	nodeProperties.clearRuntimeProperties();
 }
 
@@ -798,13 +817,7 @@ Result SnexCallableObjectBase::FunctionCollection::getReport() const
 	if (nodeProperties.ok)
 		return Result::ok();
 
-	if (nodeProperties.channelMaskFromDefinedCallbacks == ChannelMask::UndefinedMask)
-		return Result::fail("no process / processFrame callback channel config found");
-
-	auto fc = nodeProperties.getFixChannelAmount;
-	auto cm = nodeProperties.channelMaskFromDefinedCallbacks;
-
-	if (fc != -1 && !scriptnode::StaticNodeProperties::isChannelMatch(fc, cm))
+	if (!matchesFixedChannels())
 		return Result::fail("process callbacks doesn't match getFixChannelAmount() value");
 
 	String msg;

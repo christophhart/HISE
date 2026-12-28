@@ -62,6 +62,8 @@ struct Artifact
 	*/
 	struct ExportedFunction
 	{
+		Types::SnexCallableObjectBase::FunctionCollection::CallbackSlot processingSlot() const;
+
 		String id;
 		String mirSignature;
 		String abiSignature;
@@ -81,6 +83,9 @@ struct Artifact
 
 	struct Metadata
 	{
+		/** Derived from typed exports without loading or running the program. */
+		Types::SnexCallableObjectBase::FunctionCollection::ProcessingChannels getProcessingChannels() const;
+
 		var preprocessors { new DynamicObject() };
 		String sourceHash;
 		StringArray optimizations;

@@ -626,6 +626,34 @@ bool Artifact::matchesPreprocessor(const MemoryBlock& input, const Identifier& i
 	return matchesPreprocessor(stream, id, value);
 }
 
+auto Artifact::ExportedFunction::processingSlot() const
+	-> Types::SnexCallableObjectBase::FunctionCollection::CallbackSlot
+{
+	using Slot = Types::SnexCallableObjectBase::FunctionCollection::CallbackSlot;
+	if (id == "process")
+	{
+		if (abiSignature == "void(ProcessData<1>*)") return Slot::process1;
+		if (abiSignature == "void(ProcessData<2>*)") return Slot::process2;
+		if (abiSignature == "void(ProcessDataDyn*)") return Slot::processDyn;
+	}
+	else if (id == "processFrame")
+	{
+		if (abiSignature == "void(span<float, 1>*)") return Slot::processFrame1;
+		if (abiSignature == "void(span<float, 2>*)") return Slot::processFrame2;
+		if (abiSignature == "void(dyn<float>*)") return Slot::processFrameDyn;
+	}
+	return Slot::unknown;
+}
+
+auto Artifact::Metadata::getProcessingChannels() const
+	-> Types::SnexCallableObjectBase::FunctionCollection::ProcessingChannels
+{
+	Types::SnexCallableObjectBase::FunctionCollection::ProcessingChannels channels;
+	for (const auto& f : functions)
+		channels.add(f.processingSlot());
+	return channels;
+}
+
 var Artifact::Metadata::toJSON() const
 {
 	auto auto2var = [](const auto& x) -> var
@@ -658,6 +686,9 @@ var Artifact::Metadata::toJSON() const
 
 	obj->setProperty("callbacks", auto2var(callbacks));
 
+	const auto channels = getProcessingChannels();
+	obj->setProperty("blockChannelMask", (int)channels.block);
+	obj->setProperty("frameChannelMask", (int)channels.frame);
 	obj->setProperty("functions", auto2var(functions));
 	obj->setProperty("nodeProperties", nodeProperties.toJSON());
 	Array<var> parameterIds;

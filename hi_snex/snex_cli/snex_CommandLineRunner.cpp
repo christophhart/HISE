@@ -1193,7 +1193,15 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 			return 1;
 		}
 
-		auto channelMask = node.getWrappedObject().getChannelConfigMask();
+		const auto& wrapped = node.getWrappedObject();
+		const auto fixed = wrapped.getScriptnodeFunctions()->nodeProperties.getFixChannelAmount;
+		if (fixed != -1 && fixed != numChannels)
+		{
+			logError("Test signal channel count conflicts with getFixChannelAmount(): " + String(fixed));
+			return 1;
+		}
+
+		const auto channelMask = blockSize == 1 ? wrapped.getFrameChannels() : wrapped.getBlockChannels();
 		
 		auto hasMono = (channelMask & 1) != 0;
 		auto hasStereo = (channelMask & 2) != 0;
@@ -1228,7 +1236,9 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 
 			defined = defined.upToLastOccurrenceOf(", ", false, false);
 
-			cb->logError("processing callback channels don't match test signal. Available: " + defined);
+			const String callback = blockSize == 1 ? "processFrame" : "process";
+			cb->logError(callback + " channels don't match test signal. Available: "
+			             + (defined.isEmpty() ? String("none") : defined));
 			return 1;
 		}
 		

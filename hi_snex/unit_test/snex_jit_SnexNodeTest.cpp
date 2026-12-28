@@ -402,18 +402,15 @@ void snex::SnexNodeTests::testStaticChannelProperties()
 		{ false, false, false, false, false, false, false });
 
 	testConfig("no callbacks with -1 fix channels", 
-		"no process / processFrame callback channel config found", 
-		noCallbacks, -1, CM::UndefinedMask,
+		{}, noCallbacks, -1, CM::UndefinedMask,
 		{ false, false, false, false, false, false, false });
 
 	testConfig("no callbacks with 1 fix channels", 
-		"no process / processFrame callback channel config found", 
-		noCallbacks, 1, CM::UndefinedMask,
+		{}, noCallbacks, 1, CM::UndefinedMask,
 		{ false, false, false, false, false, false, false });
 
 	testConfig("no callbacks with 2 fix channels", 
-		"no process / processFrame callback channel config found", 
-		noCallbacks, 2, CM::UndefinedMask,
+		{}, noCallbacks, 2, CM::UndefinedMask,
 		{ false, false, false, false, false, false, false });
 }
 

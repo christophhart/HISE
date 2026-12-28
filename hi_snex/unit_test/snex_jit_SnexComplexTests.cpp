@@ -4713,23 +4713,15 @@ int test() { return first.read() + second.read() + holder.child.read(); }
 		FC jitCallbacks, interpreterCallbacks;
 		auto jitResult = objects.second.initialiseScriptnodeFunctions(jitCallbacks);
 		auto interpreterResult = objects.first.initialiseScriptnodeFunctions(interpreterCallbacks);
-		if (test.mask != 0)
-		{
-			expect(jitResult.wasOk(), jitResult.getErrorMessage());
-			expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
-		}
-		else
-		{
-			expect(jitResult.failed());
-			expect(interpreterResult.failed());
-		}
+		expect(jitResult.wasOk(), jitResult.getErrorMessage());
+		expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
 		expectEquals(jitCallbacks.getChannelConfig(), test.mask, "MIR channel mask");
 		expectEquals(interpreterCallbacks.getChannelConfig(), test.mask, "interpreter channel mask");
 	}
 
 	/** Setup: Each process signature paired with every processFrame signature.
 	*  Scenario: Compile the full fixed/dynamic/template channel-mask cross product.
-	*  Expected: JIT and interpreter expose exactly the intersection of the two masks.
+	*  Expected: Both backends preserve each mask and expose their intersection to legacy callers.
 	*/
 	struct ChannelFamily
 	{
@@ -4783,15 +4775,12 @@ int test() { return first.read() + second.read() + holder.child.read(); }
 			auto jitResult = objects.second.initialiseScriptnodeFunctions(jitCallbacks);
 			auto interpreterResult = objects.first.initialiseScriptnodeFunctions(interpreterCallbacks);
 			const int expectedMask = processFamily.mask & frameFamily.mask;
-			if (expectedMask != 0)
+			expect(jitResult.wasOk(), jitResult.getErrorMessage());
+			expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
+			for (auto channels : { jitCallbacks.getProcessingChannels(), interpreterCallbacks.getProcessingChannels() })
 			{
-				expect(jitResult.wasOk(), jitResult.getErrorMessage());
-				expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
-			}
-			else if (processFamily.mask != 0 || frameFamily.mask != 0)
-			{
-				expect(jitResult.failed(), "MIR rejects unmatched callbacks");
-				expect(interpreterResult.failed(), "interpreter rejects unmatched callbacks");
+				expectEquals((int)channels.block, processFamily.mask, "block channels");
+				expectEquals((int)channels.frame, frameFamily.mask, "frame channels");
 			}
 			expectEquals((int)jitCallbacks.getChannelConfig(), expectedMask, "MIR channel mask");
 			expectEquals((int)interpreterCallbacks.getChannelConfig(), expectedMask, "interpreter channel mask");
