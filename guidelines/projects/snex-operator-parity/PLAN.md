@@ -11,6 +11,14 @@ Align SNEX operator precedence, implicit conversions and arithmetic evaluation w
 - Preserve existing conversion warnings where applicable to the corrected conversions. Exclude undefined behavior and document any floating-point tolerances.
 - Record useful rejected constructs for a separate follow-up after parity, implemented on both sides together. For example, `span<float, 4> data; data *= 0.5;` must be rejected while `data *= 0.5f;` must compile.
 
+## Stop and discuss
+
+- Stop before introducing any static thread-local state, including in tests or temporary workarounds.
+- Stop before changing a central API to pass a flag or equivalent mode through unrelated layers for a local exception (for example, `compileAndGetScope(bool retainOriginalOperators)`). Explain where the decision belongs and why it cannot be made there. Do not wait for three attempts.
+- Stop for an ambiguous native contract, required native changes, a fundamental compiler redesign, unexplained regressions, verification dead ends, conflicting edits or permission limits.
+- Stop after three materially different approaches fail on the same underlying issue, not after routine debugging iterations. Continue independent work only where unaffected.
+- Do not weaken tests or omit failing cases. Document findings, deliver each completed milestone for staging and commit only its attributable changes locally. No push or merge.
+
 ## Milestones
 
 - [ ] A - Audit supported operators, precedence, conversion paths, overloads and checkAndSetType callers; inventory discrepancies

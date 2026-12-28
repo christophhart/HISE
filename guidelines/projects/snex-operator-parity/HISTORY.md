@@ -33,5 +33,10 @@ For `input / 20000` with `double input = 10000.0`, the interpreter and JIT both 
 #### Discoveries
 
 - Native span scalar compound arithmetic uses a templated operand and an exact element-type check, not an implicitly converting scalar parameter. Mismatched scalar types fall through to the span-to-span implementation, explaining why ordinary numeric conversion rules cannot determine overload acceptance.
+- Comparison results map to int throughout SNEX. Auto reassignment makes the missing C++ bool distinction observable; settle semantic representation before B's type oracle.
+
+#### Follow-ups
+
+- Original /tmp/b65.mmhdtw assets absent. G needs a recreated integer divisor case; graph DSL acceptance used a double divisor.
 
 <!-- end implementation reflection -->
