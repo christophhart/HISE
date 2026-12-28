@@ -859,9 +859,55 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 
 - During live /complete the maintainer was asked to recover implementation details and decide another project's scope. The editor then rejected the entire retrospective for an unidentified non-printable or non-ASCII character. Retrying previously meant repeating the interview; review now normalizes text in place.
 - The runtime targets trial treated a gap in its evidence sample as future research and attributed M3 work to a consumer. The new review checks sources and related records before suggesting follow-ups.
+- An extension-only commit changed repository HEAD during the runtime retrospective, blocking publication despite unchanged evidence. The preserved M21 draft reproduced the failure and verified resume through final confirmation without model calls.
+- Mandatory line-by-line confirmations encouraged blindly accepting routine documentation edits. A single summary shows affected files and retains optional detailed review, editing and a no-corrections path.
+- The migration retrospective included a downstream compiler recipe and treated a named milestone as proof of a settled acceptance boundary. Both research and synthesis prompts now distinguish ownership from references and explicit decisions from roadmap entries.
 
 <!-- end implementation reflection -->
 
+
+- accepted: Maintainer accepted project completion and retrospectives after the runtime targets, sample-accurate replay and SNEX migration trials and final refinements.
+
+### Interview progress
+- Decision: 8C, 9B, 10B, 11B, 12B, 13C, 14B, 15B, 16B, 17B.
+- Review: Use Active, Paused, Completed and Abandoned. Suggest /complete after final acceptance. Resolve remaining milestones explicitly, filter routine discovery with opt-in visibility and preserve graph identity. Offer a skippable retrospective by default, drawing on milestone reflections, proposal references, project documents, Git messages, document history and selective diffs. Review tool friction separately. Suggest commit messages after staging. Preserve adopted proposals locally, including adoption into existing milestones. Preview only project-local document corrections. Preserve previous retrospectives when reopening.
+<!-- end interview progress -->
+
+
+- Add `/complete` and explicit maintainer-controlled reopening. Distinguish milestone
+  acceptance from project status. Preserve existing paths, history and dependency identities.
+- Hide completed work from routine discovery including `/pickup` and `/project` suggestions.
+  Keep explicit lookup and relevant graph context. Review roadmap and cleanup defaults.
+- Review outstanding work, dependencies, stale requirements, proposal disposition and
+  knowledge worth transferring to maintained documents. Preview changes before publication.
+- Offer `POSTMORTEM.md` and a short evidence-driven interview. Compare original intent,
+  delivered outcomes, scope changes, friction, verification and remaining gaps.
+  Use reflections, project documents, original proposals and available Git evidence.
+- Define project and milestone attribution and suggest commit messages. Include document
+  history and handle aliases and mixed commits without assuming ownership or effort.
+  Keep follow-up proposal extraction optional and subject to maintainer selection.
+- Support Active (default), Paused, Completed and Abandoned. Suggest `/complete` after
+  final acceptance; never close automatically. Explicitly resolve outstanding milestones
+  during closure. Allow discovery of inactive projects on request.
+- Generate the retrospective by default but allow skipping it. Preserve earlier records
+  across reopening and subsequent completion. Synthesize tool friction separately.
+- Use commit messages and project document history plus selective diffs. Research unresolved
+  claims against implementation sources and check handovers against related project records.
+  Attribute follow-ups to the implementation owner, not the consumer. Offer separate archival
+  of an open originating proposal. Supersede M19's complexity category: no estimates, ratings,
+  complexity assessments or churn statistics. Preserve earlier historical observations.
+  Suggest canonical messages after staging; no hook, clipboard command or automatic commit.
+- Preserve adopted proposals as immutable local references. Reuse new-project promotion;
+  cover adoption into existing milestones without overwriting an earlier proposal.
+- Limit reconciliation to proposed project document corrections for confirmation. Do not
+  generate external documentation updates as part of completion.
+
+### Acceptance
+
+- Trial with `snex-runtime-targets` as a read-only legacy case: no reflections or original
+  estimates, singular and plural commit names, and a documentation-only verification milestone.
+- Verify cancellation, explicit completion, default filtering, direct access, dependency
+  resolution and reopening without loss of earlier records. Support projects without Git.
 
 ## M21 - Persistent workflow recovery
 
@@ -876,3 +922,21 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 - A workflow's saved work and its permission to publish have different lifetimes. Sync needs matching branch evidence; handoff needs a fresh verified maintenance turn even when its generated summary survives.
 
 <!-- end implementation reflection -->
+
+- accepted: Maintainer accepted persistent workflow recovery following successful live recovery of the interrupted runtime-targets completion.
+
+- Never require repeated successful work because a later step failed. Keep private,
+  atomic local checkpoints under .pi/hise-state, independent of session identity.
+- Offer resume, explicit restart or discard on command entry and a /drafts inventory.
+  Escape, reload and failures preserve progress. Remove drafts on publication.
+- Prioritize /complete, /project, /propose and /sync. Review existing /interview state,
+  /cleanup, /handoff and /north-star for the same recovery guarantees.
+- Preserve generated responses before validation, individual answers, reviewed content
+  and corrections. Reuse matching steps, repair invalid outputs, and detect changed
+  inputs before publication. Keep the existing journal and maintainer confirmations.
+
+### Acceptance
+
+- Interrupt after expensive generation and during review, resume after reload without
+  repeating completed input, and verify explicit discard, stale-input protection,
+  cancellation, successful cleanup and separation across projects and workflows.

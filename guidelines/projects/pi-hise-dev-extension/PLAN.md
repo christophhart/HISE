@@ -80,10 +80,12 @@ M0-M18 are complete.
 - [x] M19 - Milestone reflections
   Status: accepted
   Interview: review
-- [ ] M20 - Project completion and retrospective
+- [x] M20 - Project completion and retrospective
+  Status: accepted
   Requires: #M19
   Interview: review
-- [ ] M21 - Persistent workflow recovery
+- [x] M21 - Persistent workflow recovery
+  Status: accepted
   Interview: pending
 
 Milestone order and dependencies guide planning, not tool access. A checked

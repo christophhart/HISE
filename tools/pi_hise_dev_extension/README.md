@@ -387,15 +387,26 @@ completion. An explicit name still works. `/roadmap --all`, `/cleanup --all` and
 
 The default closure review uses a read-only Pi-Bolt worker to investigate source
 and fixtures, check related projects for completed handovers and identify owners.
+Fresh research includes a bounded excerpt from the last local HANDOFF.md, if
+available. It supplies leads only: corroborate findings independently and ignore
+its status and next actions. Resuming a previously reviewed draft does not add
+new evidence from that file retroactively. Unrelated Git commits trigger a local
+sample check, not a new interview or model request.
 The selected model receives its findings, project documents, proposal material,
 relationships and sampled Git subjects, paths and implementation excerpts. Skip
 retrospective generation to avoid both requests. Missing Git or reflections are
 fine. Document-path history supplements canonical commit subjects. Mixed commits
 do not prove attribution. Research is checkpointed; start over to refresh changes
-to uncommitted source outside the project records. Answer optional questions, review/edit the report,
-and confirm any individual corrections to project prose. No external documents
-are updated. Final confirmation publishes status, history and the reviewed
-POSTMORTEM.md entry together using the recovery journal. Follow-up proposal
+to uncommitted source outside the project records. Where applicable, the report
+includes a minimal usage example from a repository fixture or documented recipe,
+with prerequisites, source and expected result.
+
+After optional questions the final menu summarizes status, milestone counts and
+validated corrections by file. Confirm once to publish, read or edit the report,
+review individual corrections, close without corrections, or cancel. Manual edits
+and individual choices survive suspension. No external documents are updated.
+Confirmation publishes status, history and the POSTMORTEM.md entry together using
+the recovery journal. Follow-up proposal
 creation is a separate optional action after publication.
 
 After closure, `/complete` separately offers to archive an open same-name proposal
