@@ -35,7 +35,7 @@ function validate(root: string, before: string, after: string) {
 	if (problems.length) throw new Error(problems.join("; "));
 }
 
-function scan(root: string) {
+function scan(root: string, all: boolean, owner?: string) {
 	const graph = readGraph(root);
 	const edges = parseGraph(graph);
 	const catalog = proposals(root);
@@ -56,7 +56,12 @@ function scan(root: string) {
 		});
 	}
 	for (const p of catalog.values()) checkReferences(p.path, p.text);
-	for (const { value } of projectCompletions(root, "") ?? []) {
+	// Resolve every endpoint, but omit inactive documents, mention suggestions and repair targets by default.
+	const group = loadRoadmap(root, "", undefined, graph);
+	const hidden = new Set(group.children.filter(g => !all && g.name !== owner && g.status !== "Active").map(g => g.name));
+	const projects = (projectCompletions(root, "", true) ?? []).map(row => row.value);
+	for (const value of projects) {
+		if (hidden.has(value)) continue;
 		const dir = projectPath(root, value);
 		const text = documentNames.map(file => {
 			const path = join(dir, file);
@@ -66,17 +71,17 @@ function scan(root: string) {
 		});
 		docs.set(value, text.join("\n"));
 	}
-	const projects = [...docs.keys()];
-	const group = loadRoadmap(root, "", undefined, graph);
-	const items = group.children.flatMap(g => g.items).filter(i => docs.has(i.project));
+	const items = group.children.flatMap(g => g.items).filter(i => projects.includes(i.project));
 	const milestones = items.map(i => i.key);
 	const proxies = items.filter(i => i.fields.Proxy).map(i => i.key);
 	const owners = milestones.filter(key => !proxies.includes(key));
 	const entities = [...projects, ...available];
+	const visible = (key: string) => !hidden.has(endpoint(key));
+	const suggestions = entities.filter(visible);
 	const issues: { label: string; index: number; side: "from" | "to"; choices: string[]; edge: Relation }[] = [];
 	function inspect(edge: Relation, index: number, side: "from" | "to", choices: string[]) {
-		if (choices.includes(edge[side])) return;
-		issues.push({ label: `Replace ${side}: ${describe(edge)}`, edge, index, side, choices });
+		if (choices.includes(edge[side]) || !visible(edge.from)) return;
+		issues.push({ label: `Replace ${side}: ${describe(edge)}`, edge, index, side, choices: choices.filter(visible) });
 	}
 	edges.forEach((edge, index) => {
 		const { type } = edge;
@@ -86,9 +91,9 @@ function scan(root: string) {
 		inspect(edge, index, "to", type === "delegates" ? [...owners, ...available] : type === "requires" ? [...milestones, ...available]
 			: type === "related" ? entities : projects);
 	});
-	for (const from of proxies) {
+	for (const from of proxies.filter(visible)) {
 		if (!edges.some(e => e.type === "delegates" && e.from === from)) {
-			issues.push({ label: `Bind proxy ${from}`, index: -1, side: "to", choices: [...owners, ...available],
+			issues.push({ label: `Bind proxy ${from}`, index: -1, side: "to", choices: [...owners.filter(visible), ...available],
 				edge: { type: "delegates", from, to: "" } });
 		}
 	}
@@ -99,14 +104,14 @@ function scan(root: string) {
 		report.push(...related.map(describe));
 		if (available.includes(key)) {
 			docs.set(key, p.text);
-			if (!related.length && entities.length > 1) issues.push({ label: `Connect ${key} (informational)`,
-				index: -1, side: "to", choices: entities, edge: { type: "related", from: key, to: "" } });
+			if (!related.length && suggestions.length > 1) issues.push({ label: `Connect ${key} (informational)`,
+				index: -1, side: "to", choices: suggestions, edge: { type: "related", from: key, to: "" } });
 		}
 	}
 	const known = new Set(edges.map(edgeKey));
 	for (const [from, text] of docs) {
 		const prose = [...markdownLines(text.split(/\r?\n/))].map(row => row.line).join("\n").replace(/%20/gi, " ");
-		for (const to of entities) {
+		for (const to of suggestions) {
 			if (to === from) continue;
 			const edge: Relation = { type: "related", from, to };
 			const name = isProposal(to) ? proposalFile(to).slice(0, -3) : to;
@@ -121,8 +126,9 @@ function scan(root: string) {
 
 type Owner = ReturnType<typeof openProject>;
 
-function audit(root: string, ctx: ExtensionContext, owner?: Owner) {
-	const { edges, issues, report, stamp } = scan(root);
+function audit(root: string, ctx: ExtensionContext, all: boolean, owner?: Owner) {
+	const rescan = () => scan(root, all, owner?.name);
+	const { edges, issues, report, stamp } = rescan();
 	const before = owner && cleanupSnapshot(owner);
 	let local: ReturnType<typeof documentRepairs> = { report: [], repairs: [] };
 	if (owner && before) {
@@ -145,7 +151,7 @@ function audit(root: string, ctx: ExtensionContext, owner?: Owner) {
 		if (issue) warnings.push(`${issue}: ${describe(edge)}`);
 		return !issue;
 	});
-	return { stamp, before, repairs, warnings,
+	return { rescan, stamp, before, repairs, warnings,
 		findings: { documents: local.report, graph: report, candidates, mentions, linkedDocuments } };
 }
 
@@ -171,7 +177,7 @@ export function registerCleanup(pi: ExtensionAPI, root: string, project: () => O
 			if (start < 0 || !branch.slice(start + 1).some(e => e.type === "message" && e.message.role === "user")) {
 				throw new Error("Present the findings first and wait for the maintainer's choice.");
 			}
-			const { graph, edges, stamp } = scan(root);
+			const { graph, edges, stamp } = saved.rescan();
 			if (stamp !== saved.stamp) throw new Error("Documents or graph changed. Refresh with /cleanup.");
 			const after = saved.before && { ...saved.before };
 			const applied = new Set<number>();
@@ -206,7 +212,7 @@ export function registerCleanup(pi: ExtensionAPI, root: string, project: () => O
 			if (selected.length && owner && after) {
 				await draftRepairs(pi, ctx, signal, owner.dir, selected, after);
 				check(ctx);
-				if (signal?.aborted || pending?.token !== token || owner !== project() || scan(root).stamp !== stamp) {
+				if (signal?.aborted || pending?.token !== token || owner !== project() || saved.rescan().stamp !== stamp) {
 					throw new Error("Cleanup interrupted or project changed. No changes applied.");
 				}
 				documentsChanged = true;
@@ -218,7 +224,7 @@ export function registerCleanup(pi: ExtensionAPI, root: string, project: () => O
 			} else {
 				const release = lockGraph(root, "cleanup");
 				try {
-					if (scan(root).stamp !== stamp) throw new Error("Scan changed. Run /cleanup again.");
+					if (saved.rescan().stamp !== stamp) throw new Error("Scan changed. Run /cleanup again.");
 					replace(graphPath(root), graph, next);
 				} finally { release(); }
 			}
@@ -227,19 +233,19 @@ export function registerCleanup(pi: ExtensionAPI, root: string, project: () => O
 		},
 	});
 	return async (ctx: ExtensionContext, args: string, controller: AbortController, recheck: () => void) => {
-		const flag = args.trim();
-		if (flag && flag !== "--force") throw new Error("Usage: /cleanup [--force]");
+		const flags = args.trim().split(/\s+/).filter(Boolean);
+		if (flags.some(flag => flag !== "--force" && flag !== "--all")) throw new Error("Usage: /cleanup [--force] [--all]");
 		const owner = project();
-		if (owner && !flag && hasUnsyncedActivity(ctx, owner.name)) {
+		if (owner && !flags.includes("--force") && hasUnsyncedActivity(ctx, owner.name)) {
 			ctx.ui.notify("Unsynced activity. Run /sync first or /cleanup --force to audit saved documents only.", "warning");
 			return;
 		}
 		clear();
-		const result = audit(root, ctx, owner);
+		const result = audit(root, ctx, flags.includes("--all"), owner);
 		const findings = await withWorking(ctx, controller, "Auditing saved project documents...", () =>
 			investigate(pi, ctx, controller.signal, owner?.dir, result.findings));
 		recheck();
-		if (scan(root).stamp !== result.stamp || (owner && JSON.stringify(cleanupSnapshot(owner)) !== JSON.stringify(result.before))) {
+		if (result.rescan().stamp !== result.stamp || (owner && JSON.stringify(cleanupSnapshot(owner)) !== JSON.stringify(result.before))) {
 			throw new Error("Project changed during audit. Retry /cleanup.");
 		}
 		const token = randomUUID();

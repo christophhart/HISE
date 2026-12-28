@@ -66,11 +66,10 @@ export function proposals(root: string) {
 	return result;
 }
 
-async function generate(pi: ExtensionAPI, ctx: ExtensionContext, task: string, content: string,
-	preview?: (text: string) => void) {
+export async function generate(pi: ExtensionAPI, ctx: ExtensionContext, task: string, content: string,
+	preview?: (text: string) => void, controller = new AbortController()) {
 	const model = ctx.model;
 	if (!model || !content.trim()) throw new Error("Select a model and provide some discussion first.");
-	const controller = new AbortController();
 	const leaf = ctx.sessionManager.getLeafId();
 	const maxTokens = Math.min(6000, model.maxTokens, model.contextWindow - Math.ceil((content.length + task.length) / 4) - 256);
 	if (maxTokens < 1) throw new Error("Insufficient context for this draft.");

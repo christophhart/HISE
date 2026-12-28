@@ -148,10 +148,11 @@ export function pendingSlice(ctx: ExtensionContext, owner: Project) {
 }
 
 export function checkpointSubject(verb: string, project: string, ids: string[], summary: string) {
-	const prefix = [verb, project, ...new Set(ids)].join(" ");
+	const milestones = [...new Set(ids)];
+	const prefix = milestones.length ? `${project}#${milestones.join(",")}` : project;
 	const sentence = summary.trim().split(/[.!?](?:\s|$)/, 1)[0].replace(/^implemented\s+/i, "");
 	const detail = sentence.length > 86 ? sentence.slice(0, 83).replace(/\s+\S*$/, "") + "..." : sentence;
-	return detail ? `${prefix}: ${detail}` : prefix;
+	return `${prefix}: ${detail || verb}`;
 }
 
 export function staging(pi: ExtensionAPI, root: string) {
@@ -276,13 +277,16 @@ export function staging(pi: ExtensionAPI, root: string) {
 			const paths = names();
 			const other = paths.filter(p => previous.has(p) || !patches.has(p));
 			const areas = [...new Set(other.map(p => p.includes("/") ? p.split("/")[0] : basename(p)))];
-			const suggestion = title.replace(/[^ -~]/g, " ");
+			// Slice-only syncs supply a verb and project but no document summary.
+			const batch = slice && !title.includes(":") ? activeBatch(ctx, owner) : undefined;
+			const subject = title.includes(":") ? title : checkpointSubject(title.split(" ")[0], owner.name,
+				batch && batch.slice === slice ? batch.ids : [], "");
+			const suggestion = subject.replace(/[^ -~]/g, " ");
 			const body = areas.length ? `\n\nAlso staged: ${areas.slice(0, 4).join(", ")}`
 				+ (areas.length > 4 ? ` and ${areas.length - 4} more areas` : "") : "";
-			const label = patches.size ? "Suggested commit" : "Checkpoint subject only - no new changes staged; verify scope";
 			ctx.ui.notify([`Staged this checkpoint: ${[...patches.keys()].join(", ") || "none"}`,
 				`Previously staged:\n${prior || "(none)"}`, `Entire staged set:\n${total || "(empty)"}`,
-				...skipped.map(s => `Manual review: ${s}`), ...(paths.length ? [`${label}:\n${suggestion}${body.replace(/[^ -~\n]/g, " ")}`] : [])
+				...skipped.map(s => `Manual review: ${s}`), ...(patches.size && paths.length ? [`Suggested commit:\n${suggestion}${body.replace(/[^ -~\n]/g, " ")}`] : [])
 			].join("\n"), skipped.length ? "warning" : "info");
 		} catch (error) {
 			if (retryOnFailure) {

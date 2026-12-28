@@ -9,7 +9,7 @@ function plain(line: string) {
 	return line.replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
 }
 
-export async function browse(ctx: ExtensionContext, root: string, name: string) {
+export async function browse(ctx: ExtensionContext, root: string, name: string, all = false) {
 	const tree = loadRoadmap(root, name);
 	const expanded = new Set([tree]);
 	const proxies = new Set<Item>();
@@ -37,7 +37,9 @@ export async function browse(ctx: ExtensionContext, root: string, name: string) 
 					rows.push({ group, depth: depth + 1, item });
 					if (item.delegate && proxies.has(item)) rows.push({ group, depth: depth + 2, item: item.delegate });
 				}
-				for (const child of group.children) visit(child, depth + 1);
+				for (const child of group.children) {
+					if (all || child.status === "Active") visit(child, depth + 1);
+				}
 			}
 			visit(tree, 0);
 		}
@@ -56,10 +58,11 @@ export async function browse(ctx: ExtensionContext, root: string, name: string) 
 			} else if (link) text = link.split("\n", 1)[0];
 			else if (problem) text = `! ${problem}`;
 			else {
-				const label = depth ? group.name.split("/").pop() : group.name || "All projects";
+				const label = group.name || (all ? "All projects" : "Active projects (--all to include inactive)");
+				const status = group.status === "Active" ? "" : ` (${group.status})`;
 				const count = group.items.filter(item => item.complete).length;
 				const progress = group.items.length ? `  ${count}/${group.items.length}` : "";
-				text = `${expanded.has(group) ? "[-]" : "[+]"} ${label}${progress}${group.issues.length ? " !" : ""}`;
+				text = `${expanded.has(group) ? "[-]" : "[+]"} ${label}${status}${progress}${group.issues.length ? " !" : ""}`;
 			}
 			const color = selected ? "accent" : problem || item?.issues.length ? "error" : !item ? "muted"
 				: item.complete ? "success" : item.blocked.length ? "warning" : "text";

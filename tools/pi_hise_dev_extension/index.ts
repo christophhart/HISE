@@ -15,6 +15,8 @@ import { registerRecall } from "./src/recall";
 import { registerListen } from "./src/listen";
 import { registerInterviews } from "./src/interview";
 import { registerTracking } from "./src/tracking";
+import { complete } from "./src/complete";
+import { registerAdoption } from "./src/adopt";
 import { pendingRefinement, registerSync, recoveryPending } from "./src/sync";
 import { documentStamp, pickup } from "./src/pickup";
 import { createHash } from "node:crypto";
@@ -227,10 +229,12 @@ export default function hiseProjects(pi: ExtensionAPI) {
 	});
 	pi.on("session_shutdown", release);
 
-	for (const command of ["north-star", "propose", "cleanup"] as const) {
+	registerAdoption(pi, root, () => active, () => busy() || interviewing());
+	for (const command of ["north-star", "propose", "cleanup", "complete"] as const) {
 		pi.registerCommand(command, {
 			description: command === "north-star" ? "Preview the project purpose: /north-star [sentence]"
-				: command === "cleanup" ? "Audit saved documents and links: /cleanup [--force]"
+				: command === "cleanup" ? "Audit saved documents and links: /cleanup [--force] [--all]"
+				: command === "complete" ? "Review and close this project: /complete [pause|reopen|abandon]"
 				: "Preview a Markdown proposal from discussion: /propose [focus]",
 			async handler(args, ctx) {
 				const owner = active;
@@ -252,6 +256,9 @@ export default function hiseProjects(pi: ExtensionAPI) {
 					if (command === "cleanup") return await cleanup(ctx, args, controller, check);
 					if (command === "propose") return await capture(pi, ctx, root, discussion(ctx).text, args.trim(), check);
 					if (!owner) throw new Error("Open a project first.");
+					if (command === "complete") {
+						return await complete(pi, ctx, root, owner, args.trim(), controller, check, syncing.stage);
+					}
 					const before = owner.interviewSnapshot();
 					const plan = await planWithPurpose(pi, ctx, before.plan, args.trim());
 					if (!plan) return;
@@ -379,13 +386,13 @@ export default function hiseProjects(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("pickup", {
-		description: "Restore a named project without the old transcript: /pickup <name>",
+		description: "Restore a named project without the old transcript: /pickup [--all] <name>",
 		getArgumentCompletions: prefix => projectCompletions(root, prefix.trimStart()),
 		async handler(args, ctx) {
 			let owner: Project | undefined;
 			try {
 				checkRoot(ctx);
-				const name = projectId(args.trim());
+				const name = projectId(args.trim().replace(/^--all(?:\s+|$)/, ""));
 				if (ctx.mode !== "tui" || busy() || interviewing() || !ctx.isIdle() || ctx.hasPendingMessages()) {
 					throw new Error("Pickup requires an idle terminal session.");
 				}
@@ -418,7 +425,7 @@ export default function hiseProjects(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("roadmap", {
-		description: "Browse project milestones or the repository graph: /roadmap [name|--graph]",
+		description: "Browse project milestones or the repository graph: /roadmap [name|--graph] [--all]",
 		async handler(args, ctx) {
 			if (ctx.mode !== "tui") {
 				ctx.ui.notify("/roadmap requires the interactive terminal.", "error");
@@ -426,7 +433,10 @@ export default function hiseProjects(pi: ExtensionAPI) {
 			}
 			try {
 				checkRoot(ctx);
-				await browse(ctx, root, args.trim() === "--graph" ? "" : args.trim() || boundName(ctx) || "");
+				const tokens = args.trim().split(/\s+/);
+				const all = tokens.includes("--all");
+				const name = tokens.filter(token => token !== "--all").join(" ");
+				await browse(ctx, root, name === "--graph" || (all && !name) ? "" : name || boundName(ctx) || "", all);
 			} catch (error) {
 				ctx.ui.notify(`Roadmap: ${String(error)}`, "error");
 			}
@@ -434,7 +444,8 @@ export default function hiseProjects(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("project", {
-		description: "Create or reopen a HISE workstream: /project snex-deployment",
+		description: "Create or open a HISE workstream: /project [--all] snex-deployment",
+		getArgumentCompletions: prefix => projectCompletions(root, prefix.trimStart()),
 		async handler(args, ctx) {
 			if (!ctx.hasUI) throw new Error("/project requires an interactive session.");
 			if (pending || maintaining() || syncing.running() || !ctx.isIdle() || ctx.hasPendingMessages()) {
@@ -448,7 +459,7 @@ export default function hiseProjects(pi: ExtensionAPI) {
 			try {
 				checkRoot(ctx);
 				const existing = boundName(ctx);
-				const [input, ...files] = args.trim().split(/\s+--from\s+/);
+				const [input, ...files] = args.trim().replace(/^--all(?:\s+|$)/, "").split(/\s+--from\s+/);
 				const name = projectId(input || existing || "");
 				if (files.length && (existing || files.length !== 1)) throw new Error("Use /project name --from file.md in a fresh session.");
 				const key = files.length ? proposalKey(files[0]) : undefined;

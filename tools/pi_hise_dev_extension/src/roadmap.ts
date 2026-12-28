@@ -2,6 +2,7 @@ import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parsePlan, section, type Milestone } from "./documents";
 import { isProposal, proposals } from "./proposals";
+import { projectStatus } from "./lifecycle";
 import { projectId, projectPath } from "./projects";
 import { documentIssue, documentLink, edgeKey, endpoint, parseGraph, readGraph, touches, type Relation } from "./graph";
 
@@ -20,6 +21,7 @@ export interface Item extends Milestone {
 
 export interface Group {
 	name: string;
+	status: ReturnType<typeof projectStatus>;
 	items: Item[];
 	children: Group[];
 	links: string[];
@@ -43,10 +45,11 @@ export function loadRoadmap(root: string, name: string, proposedPlan?: string, g
 	function load(path: string): Group {
 		const known = groups.get(path);
 		if (known) return known;
-		const group: Group = { name: path, items: [], children: [], issues: [], links: [], errors };
+		const group: Group = { name: path, status: "Active", items: [], children: [], issues: [], links: [], errors };
 		groups.set(path, group);
 		try {
 			const plan = path === name && proposedPlan !== undefined ? proposedPlan : readDocument(root, path, "PLAN.md");
+			if (plan) group.status = projectStatus(plan);
 			if (!plan) group.issues.push("Missing PLAN.md");
 			else group.items = parsePlan(plan).map(item => ({
 				...item, key: `${path}#${item.id}`, project: path,
@@ -56,7 +59,7 @@ export function loadRoadmap(root: string, name: string, proposedPlan?: string, g
 		return group;
 	}
 
-	const top: Group = name ? load(projectId(name)) : { name, items: [], children: [], links: [], issues: [], errors };
+	const top: Group = name ? load(projectId(name)) : { name, status: "Active", items: [], children: [], links: [], issues: [], errors };
 	if (allProjects) {
 		for (const entry of readdirSync(projectPath(root, ""), { withFileTypes: true })) {
 			if (!entry.isDirectory()) continue;

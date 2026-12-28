@@ -328,6 +328,43 @@ REST deliberately is not evidence of a problem. Describe intent, obstacle, fallb
 and impact when known; keep uncertain causes explicit. `/sync` uses discussion, not
 raw shell transcripts, so report these detours while the context is fresh.
 
+## Project completion
+
+The last milestone acceptance suggests `/complete`; it never closes a project.
+Use these commands in the attached project's idle terminal:
+
+- `/complete` reviews the saved project and asks before marking it Completed.
+  Run `/sync` first for recent discussion. Resolve delegated or invalid milestones
+  with their owners. For remaining local milestones either cancel and handle them
+  individually (including transfer or a proposal), or explicitly abandon the
+  listed scope with a reason. Closing never accepts unfinished work.
+- `/complete pause` hides an inactive project without retiring work.
+- `/complete abandon` records why the project stopped, leaving milestones intact.
+- `/complete reopen` makes an inactive project Active again. This does not reopen
+  individual milestones. Prior retrospectives and transition history are retained.
+
+`Project status:` in the PLAN.md header defaults to Active when missing. Paths,
+project IDs, milestone acceptance and dependency resolution do not depend on
+visibility. `/pickup --all ` and `/project --all ` include inactive projects in
+completion. An explicit name still works. `/roadmap --all`, `/cleanup --all` and
+`project_dependencies` with `all: true` include inactive projects too.
+
+The default closure review sends the selected model the project records, linked
+proposal material, relationships and a limited sample of committed Git subjects,
+statistics and implementation excerpts. Skip the retrospective to avoid this
+request. A missing repository or missing reflections are fine. Document-path
+history supplements canonical commit subjects; mixed commits and churn do not
+prove attribution or effort. Answer optional questions, review/edit the report,
+and confirm any individual corrections to project prose. No external documents
+are updated. Final confirmation publishes status, history and the reviewed
+POSTMORTEM.md entry together using the recovery journal. Follow-up proposal
+creation is a separate optional action after publication.
+
+Use `/adopt [milestone [proposal filename]]` for an existing local milestone.
+Review the new PLAN.md link and graph changes before moving the backlog proposal
+into a numbered read-only `reference/` snapshot. As with new-project promotion,
+check other Markdown links with `/cleanup` afterwards.
+
 ## Implementation staging
 
 `/sync` stages pending attributable edits from the current implementation slice
@@ -347,7 +384,8 @@ ambiguous contexts, pre-existing untracked files, binary/large files, unsupporte
 paths and content conversions. Shell and delegated changes need manual staging.
 Inspect any skipped or ambiguous hunks before committing. The report
 shows this checkpoint, the previous staged summary, the resulting total and a
-copyable subject for the full staged set. A staging failure does not undo work.
+suggested subject such as `project#M1,M2: Summary` for the checkpoint. Review
+other staged changes separately. A staging failure does not undo work.
 
 ## Cleanup
 

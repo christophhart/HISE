@@ -5,6 +5,7 @@ import {
 } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { projectStatus } from "./lifecycle";
 import { plainDirectory, runtime, storage } from "./storage";
 
 export const documentNames = ["PLAN.md", "FUTURE.md", "SPEC.md", "HISTORY.md"] as const;
@@ -31,14 +32,17 @@ export function projectPath(root: string, name: string, create = false) {
 	return plainDirectory(root, name ? `${projectRoot}/${projectId(name)}` : projectRoot, create);
 }
 
-export function projectCompletions(root: string, prefix: string) {
+export function projectCompletions(root: string, prefix: string, all = false) {
+	const flagged = /^--all(?:\s|$)/.test(prefix);
+	if (flagged) prefix = prefix.slice(5).trimStart();
 	const names: string[] = [];
 	function visit(name: string) {
 		try {
-			const entries = readdirSync(projectPath(root, name), { withFileTypes: true });
+			const dir = projectPath(root, name);
+			const entries = readdirSync(dir, { withFileTypes: true });
 			if (name && name.startsWith(prefix) && ["PLAN.md", "FUTURE.md"].every(file =>
 				entries.some(entry => entry.name === file && entry.isFile()))) {
-				names.push(name);
+				if (all || flagged || projectStatus(readFileSync(join(dir, "PLAN.md"), "utf8")) === "Active") names.push(name);
 			}
 			if (name) return;
 			for (const entry of entries) {
@@ -49,7 +53,7 @@ export function projectCompletions(root: string, prefix: string) {
 		}
 	}
 	visit("");
-	return names.length ? names.sort().map(value => ({ value, label: value })) : null;
+	return names.length ? names.sort().map(label => ({ value: flagged ? `--all ${label}` : label, label })) : null;
 }
 
 function confirmedDead(file: string): boolean {

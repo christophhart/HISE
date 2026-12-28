@@ -849,5 +849,10 @@ Loading and diff checks passed. See [M16 history](HISTORY.md#m16---optional-proj
 
 - The legacy retrospective investigation recovered all nine relevant commits through project document history, including singular-name variants and an unnamed documentation commit. Selective diffs exposed integration breadth missing from milestone descriptions, while a verification-heavy milestone had no production changes. Churn alone did not represent difficulty.
 - The legacy review found accepted milestones alongside unresolved implementation hypotheses, stale verification notes and an adopted proposal still in the backlog. Historical progress did not reliably describe the final delivered state.
+- Document-path history recovered both snex-runtime-target and snex-runtime-targets subjects plus the mixed documentation commit. M8's documentation-only evidence illustrates why churn cannot stand in for verification effort.
+
+#### Complexity
+
+- Filtering project lists is separate from resolving project identities. A hidden completed owner still has to resolve an active project's proxy and remain valid during cleanup.
 
 <!-- end implementation reflection -->

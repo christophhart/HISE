@@ -43,7 +43,8 @@ function overview(ctx: ExtensionContext, root: string, owner: Project, all: bool
 	const handoff = join(owner.local, "HANDOFF.md");
 	const stat = lstatSync(handoff, { throwIfNoEntry: false });
 	return JSON.stringify({ project: owner.name, relationships: edges, errors,
-		projects: groups.map(group => ({ name: group.name, issues: group.issues,
+		projects: groups.filter(group => all || group.name === owner.name || group.status === "Active")
+			.map(group => ({ name: group.name, status: group.status, issues: group.issues,
 			items: group.items.map(i => ({ key: i.key, title: i.title, state: state(i), blocked: i.blocked,
 				owner: i.delegate?.key ?? i.proposal, issues: i.issues })) })),
 		proposals: [...proposals(root)].map(([key, p]) => ({ key, purpose: p.purpose, promoted: p.promoted })),
@@ -57,7 +58,7 @@ export function registerDependencies(pi: ExtensionAPI, root: string, guard: (ctx
 	pi.registerTool({
 		name: "project_dependencies", label: "Project dependencies",
 		description: "Omit changes to inspect milestones, blockers, proposals and wrap-up state. "
-			+ "Use all:true to inspect all relationships. Preview one batch across any projects. Remove then add to change. "
+			+ "Use all:true to include inactive projects and all relationships. Preview one batch across any projects. Remove then add to change. "
 			+ "Use project#id or proposal:Name.md for hard targets. "
 			+ "Use maintains or references from project or project#id to a repository-relative document path. "
 			+ "For a new blocker set proposal.name (no extension), northStar and a requires edge to proposal:Name.md.",

@@ -5,6 +5,7 @@ import { lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from
 import { join, relative, resolve, sep } from "node:path";
 import { deliverReflections, pendingRefinement, prepareMilestoneAction, refinementStart, type registerSync } from "./sync";
 import { categories } from "./reflections";
+import { completionHint } from "./lifecycle";
 import { dependencyAdvice, registerDependencies } from "./dependencies";
 import { activeBatch, checkpointSubject } from "./staging";
 import type { openProject } from "./projects";
@@ -176,7 +177,8 @@ export function registerTracking(pi: ExtensionAPI, root: string, project: () => 
 			if (!reopen) stage.finish(ctx, owner, "", checkpointSubject("Implemented", owner.name, ids, note), docs);
 			active = active.filter(id => !ids.includes(id));
 			save(owner);
-			return reply(`${label} ${reopen ? "reopened" : "accepted and archived"}.`);
+			const hint = reopen ? "" : completionHint(owner.readPlan()!, loadRoadmap(root, owner.name).items);
+			return reply(`${label} ${reopen ? "reopened" : "accepted and archived"}.${hint}`);
 		},
 	});
 	return pickup;

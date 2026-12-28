@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { markdownLines, parsePlan, section, sectionRange } from "./documents";
 import { northStar } from "./proposals";
+import { completionHint } from "./lifecycle";
 import { graphPath, parseGraph, readGraph, touches } from "./graph";
 import { graphChanges, graphInstruction, validateGraphChange } from "./graphChanges";
 import { lockGraph, type openProject } from "./projects";
@@ -16,9 +17,10 @@ import { confirmSync, syncSummary, type SyncChange } from "./syncReview";
 
 type Project = ReturnType<typeof openProject>;
 const files = ["HISTORY.md", "FUTURE.md", "PLAN.md", "SPEC.md"] as const;
-export type Docs = Record<typeof files[number], string | null>;
+export type Docs = Record<typeof files[number], string | null> & { "POSTMORTEM.md"?: string | null };
+const completionFiles = ["HISTORY.md", "FUTURE.md", "SPEC.md", "POSTMORTEM.md", "PLAN.md"] as const;
 type MilestoneAction = { id: string; kind: string; saved?: string };
-type Journal = { before: Docs; after: Docs; cursor: string; refinement?: string; cleanup?: boolean; confirmedSpec?: boolean;
+type Journal = { before: Docs; after: Docs; cursor: string; completion?: boolean; refinement?: string; cleanup?: boolean; confirmedSpec?: boolean;
 	graph?: { before: string; after: string }; action?: MilestoneAction; actions?: MilestoneAction[] };
 export const refinementStart = "hise-refine-start";
 const refinementEnd = "hise-refine-end";
@@ -62,11 +64,13 @@ export function hasUnsyncedActivity(ctx: ExtensionContext, project: string) {
 }
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
-export function snapshot(owner: Project): Docs {
+export function snapshot(owner: Project, completion = false): Docs {
 	owner.readPlan();
-	return Object.fromEntries(files.map(file => {
+	return Object.fromEntries((completion ? completionFiles : files).map(file => {
 		const path = join(owner.dir, file);
-		return [file, lstatSync(path, { throwIfNoEntry: false }) ? readFileSync(path, "utf8") : null];
+		const stat = lstatSync(path, { throwIfNoEntry: false });
+		if (stat && !stat.isFile()) throw new Error(`Unsafe project document: ${file}`);
+		return [file, stat ? readFileSync(path, "utf8") : null];
 	})) as Docs;
 }
 
@@ -103,17 +107,18 @@ function publishLocked(pi: ExtensionAPI, root: string, owner: Project, journal?:
 		writeFileSync(temp, JSON.stringify(journal), { flag: "wx", mode: 0o600 });
 		try { linkSync(temp, path); } finally { unlinkSync(temp); }
 	} else journal = JSON.parse(readFileSync(path, "utf8")) as Journal;
-	const { before, after, cursor } = journal;
+	const { before, after, cursor, completion } = journal;
+	const targets = completion ? completionFiles : files;
 	function verify() {
-		const current = snapshot(owner);
-		for (const file of files) {
+		const current = snapshot(owner, completion);
+		for (const file of targets) {
 			if (current[file] !== before[file] && current[file] !== after[file]) {
 				throw new Error(`Concurrent edit to ${file}. Reconcile before retrying /sync. Journal: ${path}`);
 			}
 		}
 		return current;
 	}
-	for (const file of files) {
+	for (const file of targets) {
 		const current = verify();
 		if (current[file] === after[file]) continue;
 		const text = after[file];
@@ -140,10 +145,11 @@ function publishLocked(pi: ExtensionAPI, root: string, owner: Project, journal?:
 		} finally { if (lstatSync(temp, { throwIfNoEntry: false })) unlinkSync(temp); }
 	}
 	const final = verify();
-	if (files.some(file => final[file] !== after[file])) throw new Error("Incomplete sync. Retry /sync.");
+	if (targets.some(file => final[file] !== after[file])) throw new Error("Incomplete sync. Retry /sync.");
 	// A targeted action must not advance the general /sync cursor past unrelated discussion.
 	const actions = journal.actions ?? (journal.action ? [journal.action] : []);
-	if (journal.cleanup) pi.appendEntry("hise-cleanup", { project: owner.name });
+	if (completion) pi.appendEntry("hise-project-transition", { project: owner.name });
+	else if (journal.cleanup) pi.appendEntry("hise-cleanup", { project: owner.name });
 	else if (actions.length) {
 		for (const action of actions) pi.appendEntry("hise-milestone-action", { ...action, cursor, project: owner.name });
 	} else pi.appendEntry(journal.refinement ? refinementEnd : checkpoint,
@@ -429,6 +435,23 @@ function proposeRefinement(root: string, owner: Project, before: Docs, response:
 	return { preview, after, confirm: false };
 }
 
+export function publishCompletion(pi: ExtensionAPI, root: string, owner: Project, before: Docs, after: Docs, graph: string) {
+	if (JSON.stringify(snapshot(owner, true)) !== JSON.stringify(before)) throw new Error("Project changed. Retry /complete.");
+	publish(pi, root, owner, { before, after, graph: { before: graph, after: graph }, completion: true,
+		cursor: "", confirmedSpec: before["SPEC.md"] !== after["SPEC.md"] });
+	const changes = documentChanges(owner, before, after);
+	const text = after["POSTMORTEM.md"];
+	if (text && text !== before["POSTMORTEM.md"]) {
+		changes.push({ path: join(owner.dir, "POSTMORTEM.md"), before: before["POSTMORTEM.md"] ?? null, after: text });
+	}
+	return changes;
+}
+
+export function retireRemaining(root: string, owner: Project, before: Docs, ids: string[], reason: string) {
+	const changes = ids.map(id => ({ id, kind: "abandoned", text: reason, source: "closure" }));
+	return propose(root, owner, before, JSON.stringify({ changes }), new Map([["closure", `user: ${reason}`]])).after;
+}
+
 function documentChanges(owner: Project, before: Docs, after: Docs) {
 	return files.flatMap(file => {
 		const text = after[file];
@@ -639,7 +662,9 @@ and unrelated activity. Return [] if none. Advisory only: never generate edits t
 				stage.finish(ctx, owner, slice, title, changes, implementation);
 			}
 			if (reminders.size) ctx.ui.notify(`Check maintained documentation: ${[...reminders].join(", ")}`, "info");
-			ctx.ui.notify(preview.length ? `Synced ${syncSummary(preview)}.`
+			const hint = preview.some(change => change.kind === "accepted")
+				? completionHint(after["PLAN.md"]!, loadRoadmap(root, owner.name).items) : "";
+			ctx.ui.notify(preview.length ? `Synced ${syncSummary(preview)}.${hint}`
 				: "No new facts.", "info");
 		} finally { clearTimeout(timer); pending = undefined; }
 	}
