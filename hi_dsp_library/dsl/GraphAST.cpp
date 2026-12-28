@@ -35,10 +35,8 @@ struct GraphAST
 		std::shared_ptr<std::vector<Row>> collection;
 		std::vector<Property> fields;
 		std::shared_ptr<Transform> rangeUse;
-#if HISE_DSL_EXPERIMENTAL
 		Range<int> literalRange;
 		bool formulaBody = false;
-#endif
 	};
 
 	using Properties = std::vector<Property>;
@@ -65,7 +63,6 @@ struct GraphAST
 		std::map<int, String> formulas;
 	};
 
-#if HISE_DSL_EXPERIMENTAL
 	struct Invocation
 	{
 		Range<int> range;
@@ -74,7 +71,6 @@ struct GraphAST
 		bool dsp = false, presentation = false;
 		StringArray directKeys;
 	};
-#endif
 	struct Expression;
 	struct Stage;
 	using Outputs = std::vector<std::vector<Stage>>;
@@ -83,9 +79,7 @@ struct GraphAST
 	struct Stage
 	{
 		String path, parameter, requiredNode;
-#if HISE_DSL_EXPERIMENTAL
 		Invocation invocation;
-#endif
 		Trace trace;
 		int arrow = -1, end = -1;
 		int offset = 0;
@@ -140,10 +134,8 @@ struct GraphAST
 		StringArray automated;
 		String xmlFactory;
 		std::shared_ptr<Transform> transform;
-#if HISE_DSL_EXPERIMENTAL
 		Invocation invocation;
 		std::vector<Invocation> sites; // Definition first, outermost invocation last.
-#endif
 		String operatorTitle;
 		bool inferScaling = false;
 		bool typedFormula = false;

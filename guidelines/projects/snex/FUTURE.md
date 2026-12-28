@@ -25,7 +25,7 @@
 - [R3 - Interactive graph lifecycle](reference/r3-interactive-graph.md) covers recall, callable refresh, session ownership, source synchronization and undo.
 - [R4 - Debugger, graph UI and language services](reference/r4-editor-debugger.md) covers debug controls, breakpoint isolation, shared diagnostics and standalone DAP.
 
-- The M5 entry requirement is met. Review it alongside `snex-runtime-targets#M8` once accepted, including per-instance ownership, replacement and disconnection. Review authoring, debugging and deployment workflows with the maintainer and establish baselines before cleanup. Decide which per-instance paths justify their cost; whole-network JIT does not establish individual debugging capability.
+- [R5-R7 - Execution, runtime targets and guard retirement](reference/r5-r7-review.md) records the agreed decisions, M5 and M8 evidence limits, cleanup owners and checks. Both prerequisites are complete. Guard retirement and regression verification remain open.
 - Inspect guarded and unguarded DSL and normalization, metadata, source/XML edits, imports, session ownership, debugger, graph UI, MCL/LSP, code generation, loading, tests, shared code, target settings and obsolete fallbacks. Start at `hi_dsp_library/dsl/dsl_Compiler.cpp`, `hi_scripting/scripting/scriptnode/api/DspNetwork.cpp` and `hi_snex/snex_snob/SnobRuntime.cpp`.
 - Review `dsl::Emitter` and any XML fields used only to reconstruct DSL source. Keep inspection and migration separate from deployment and live write-back. Preserve runtime properties and live source mappings.
 - Check F5 teardown and queued callbacks, realtime safety, debugger isolation, undo, diagnostic recovery, duplicated semantics, ABI and DSP parity.
@@ -39,3 +39,7 @@
 - After the last use, remove the definition, overrides and obsolete matrix; preserve tests of retained paths.
 - Require ordinary SNEX, graph round trips, editor/debug, LSP, D/E and non-DSL comparisons, plus maintainer backend, frontend, DLL and disabled-feature checks.
 - Document residual risks. Any remaining switch dependency requires a specific blocker and explicit agreement before hardening.
+
+- Sync progress: R7 reviewed 120 experimental conditional groups across 36 files, including seven explicit alternative branches. DspNetwork::Holder::getOrCreate() also clears unrelated networks when loading a SNEX graph. Both blanket teardown sites need selective invalidation and recall verification.
+
+- Sync progress: archive - [History](HISTORY.md#r---prototype-review-and-experimental-guard-retirement)

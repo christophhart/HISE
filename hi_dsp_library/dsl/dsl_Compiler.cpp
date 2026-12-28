@@ -174,13 +174,11 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	}
 
 	NetworkWriter writer(catalogue);
-#if HISE_DSL_EXPERIMENTAL
 	if (input.networkOnly)
 	{
 		writer.input = &input;
 		writer.sourceMap = &output.sourceMap;
 	}
-#endif
 	auto network = writer.createDspNetwork(instance);
 	if (failed(writer)) return output;
 	output.network = network;

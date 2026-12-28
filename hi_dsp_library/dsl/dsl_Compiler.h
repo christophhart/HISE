@@ -71,7 +71,6 @@ struct Compiler
 		}
 	};
 
-#if HISE_DSL_EXPERIMENTAL
 	/** Definition and invocation ranges in the original document, independent of subsequent edits. */
 	struct SourceMap
 	{
@@ -131,15 +130,12 @@ struct Compiler
 		String compiled, previous;
 #endif
 	};
-#endif
 
 	struct Output
 	{
 		String code;
 		ValueTree network;
-#if HISE_DSL_EXPERIMENTAL
 		SourceMap sourceMap;
-#endif
 		metadata::Node node;
 		Array<hise::UriError> errors, warnings;
 		std::vector<Finding> findings;

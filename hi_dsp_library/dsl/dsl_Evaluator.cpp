@@ -247,7 +247,6 @@ struct Evaluator : TokenIterator<GraphToken>
 		case Constant::Formula:
 			node.path = cable ? "control.cable_expr" : "math.expr";
 			node.properties.push_back({ "Code", formula(), node.offset });
-#if HISE_DSL_EXPERIMENTAL
 			// Only expose an exact, unsubstituted formula. Leave braces and padding in the document.
 			if (expression.body.braced && expression.body.formals.isEmpty())
 			{
@@ -261,7 +260,6 @@ struct Evaluator : TokenIterator<GraphToken>
 					code.formulaBody = true;
 				}
 			}
-#endif
 			break;
 		default: fail("A value constant cannot be used as a processing stage");
 		}

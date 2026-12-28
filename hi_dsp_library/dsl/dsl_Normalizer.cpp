@@ -328,7 +328,6 @@ private:
 		}
 	}
 
-#if HISE_DSL_EXPERIMENTAL
 	void classifySite(GraphAST::Invocation& site, const Properties& authored, bool direct = true) const
 	{
 		for (const auto& p : authored)
@@ -344,7 +343,6 @@ private:
 			else site.dsp = true;
 		}
 	}
-#endif
 
 	Expression instantiate(const Expression& e, int scope = 0, Expression* operand = nullptr,
 	                       bool cable = false, Trace trace = {}, GraphAST* exported = nullptr)
@@ -472,7 +470,6 @@ private:
 		if (const auto* id = GraphAST::find(e.properties, "ID")) identify(node, id->value.toString(), id->offset, scope);
 		activeTrace = trace;
 		applyNode(e.properties, node, scope, trace);
-#if HISE_DSL_EXPERIMENTAL
 		// Moves use the outer span. For insertions inspect only the original, unmerged fields
 		// after applyNode has validated class imports (including cycles).
 		if (!e.invocation.range.isEmpty())
@@ -481,7 +478,6 @@ private:
 			auto& site = node.sites.emplace_back(e.invocation);
 			classifySite(site, e.properties);
 		}
-#endif
 		if (!e.outputs.empty())
 		{
 			if (!node.outputs.empty() && !e.transform) throw TokenLocation::Error{ e.offset, "Duplicate cable suffix" };
@@ -575,9 +571,7 @@ private:
 				term.arguments = stage.arguments;
 				term.offset = stage.offset;
 				term.transform = stage.transform;
-#if HISE_DSL_EXPERIMENTAL
 				term.invocation = stage.invocation;
-#endif
 				term.trace = stage.trace;
 				auto node = instantiate(term, stage.scope, nullptr, true, stage.trace);
 				if (node.path == "$assertUnit")

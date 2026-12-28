@@ -114,7 +114,7 @@ v9 already records these dependencies. A processor with project dependencies nee
 
 ## Remaining review questions
 
-- When should a public SNOB refresh during live editing? Automatic publication on every F5 was not settled.
+- [R5](r5-r7-review.md) settled refresh: explicit Update project SNOB, not F5.
 - Verify factory metadata, callback binding, instance lifetime and dependency format compatibility with
   `snex-snob-project-integration`. Keep distribution trust and compatibility with that project's C milestone.
 - Verify the live graph and frozen player against the same interface and DSP baselines before retiring paths.

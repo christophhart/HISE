@@ -7,7 +7,6 @@ struct NetworkWriter : public PassBase
 {
 	explicit NetworkWriter(const metadata::Catalogue& records) : catalogue(records) {}
 
-#if HISE_DSL_EXPERIMENTAL
 	const Compiler::Input* input = nullptr;
 	Compiler::SourceMap* sourceMap = nullptr;
 
@@ -124,7 +123,6 @@ struct NetworkWriter : public PassBase
 				a.fields.push_back({ target, PropertyIds::Value, name });
 		}
 	}
-#endif
 
 	ValueTree createDspNetwork(const GraphAST& ast)
 	{
@@ -167,10 +165,8 @@ private:
 			RangeHelpers::storeDoubleRange(parameter, row.range, nullptr);
 			parameter.setProperty(PropertyIds::DefaultValue, row.defaultValue, nullptr);
 			parameter.setProperty(PropertyIds::Value, row.value, nullptr);
-#if HISE_DSL_EXPERIMENTAL
 			for (auto key : { PropertyIds::Value, PropertyIds::DefaultValue })
 				bindLiteral(parameter, key, GraphAST::find(row.properties, key.toString()), row.trace);
-#endif
 			writeDisplay(parameter, row);
 			ValueTree cables(PropertyIds::Connections);
 			if (!row.outputs.empty()) writeTargets(cables, row.outputs.front());
@@ -184,7 +180,6 @@ private:
 
 	void indexBindings(const GraphAST::Expression& node)
 	{
-#if HISE_DSL_EXPERIMENTAL
 		if (sourceMap)
 		{
 			// Count every expansion, even when a local override hides every inherited field.
@@ -195,7 +190,6 @@ private:
 				if (value && !value->literalRange.isEmpty()) ++literalUses[value->literalRange.getStart()];
 			}
 		}
-#endif
 		if (auto n = catalogue.find(node.path); n && n->oversampling.enabled())
 			factorIds[node.id] = n->oversampling.xmlParameter;
 		for (const auto& child : node.children) indexBindings(child);
@@ -242,16 +236,12 @@ private:
 			item.setProperty(PropertyIds::ID, p.key, nullptr);
 			item.setProperty(PropertyIds::Value, p.value, nullptr);
 			properties.addChild(item, -1, nullptr);
-#if HISE_DSL_EXPERIMENTAL
 			bindLiteral(item, PropertyIds::Value, &p, trace);
-#endif
 		}
 		else
 		{
 			tree.setProperty(Identifier(p.key), p.value, nullptr);
-#if HISE_DSL_EXPERIMENTAL
 			bindLiteral(tree, Identifier(p.key), &p, trace);
-#endif
 		}
 	}
 
@@ -306,9 +296,7 @@ private:
 		{
 			ValueTree nodes(PropertyIds::Nodes);
 			for (const auto& child : e.children) nodes.addChild(createNode(child), -1, nullptr);
-#if HISE_DSL_EXPERIMENTAL
 			if (sourceMap) bindChain(nodes, e);
-#endif
 			node.addChild(nodes, -1, nullptr);
 		}
 
@@ -328,7 +316,6 @@ private:
 				if (e.automated.contains(info.getId())) item.setProperty(PropertyIds::Automated, true, nullptr);
 				if (resolved.hasValue || !e.automated.contains(info.getId()))
 					item.setProperty(PropertyIds::Value, resolved.value, nullptr);
-#if HISE_DSL_EXPERIMENTAL
 				if (sourceMap && !factor && !parameter.hasIndexedChoices())
 				{
 					if (auto p = GraphAST::find(e.properties, info.getId()))
@@ -338,7 +325,6 @@ private:
 						bindLiteral(item, PropertyIds::DefaultValue, GraphAST::find(p->fields, "DefaultValue"), e.trace);
 					}
 				}
-#endif
 				if (!factor) writeDisplay(item, resolved);
 				RangeHelpers::storeDoubleRange(item, resolved.range, nullptr);
 				parameters.addChild(item, -1, nullptr);
@@ -346,9 +332,7 @@ private:
 		}
 		writeRows(parameters, e.rows, e);
 		node.addChild(parameters, -1, nullptr);
-#if HISE_DSL_EXPERIMENTAL
 		if (sourceMap) bindAnnotation(node, e, record);
-#endif
 		return node;
 	}
 

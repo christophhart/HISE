@@ -9,3 +9,8 @@
 - `snex-interactive-graph` H0/H1 are implemented; H2/H4 are experimental. Live X and H3/debugger reports do not itemize every host scenario. H5.3 completion was reviewed, not all H5 parity.
 - `snex-external-editor` LSP protocol passes and earlier maintainer diagnostics/completion checks do not establish G1.
 - `snex-workbench-retirement` supersedes the proposed live cutover. `snex-hisescript-interop` has an existing binding subset. The `snex-api-catalogue` preview exists.
+
+
+## R - Prototype review and experimental guard retirement
+
+- archive: First cleanup batch removed 30 of 120 experimental conditional groups, promoted DSL source mapping and write-back support, and preserved GUI and headless guards. Static comparison against the enabled baseline passed; builds and runtime tests remain outstanding.

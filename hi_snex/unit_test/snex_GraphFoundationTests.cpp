@@ -740,7 +740,7 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 				expect(error.sourceType == hise::UriError::SourceType::None);
 		}
 
-#if HISE_DSL_EXPERIMENTAL && !HISE_NO_GUI_TOOLS && HISE_INCLUDE_SNEX_PREPROCESSOR
+#if !HISE_NO_GUI_TOOLS && HISE_INCLUDE_SNEX_PREPROCESSOR
 		if (shouldRunTest("Graph annotations and expressions"))
 		{
 			/** Setup: Two invocations of a prototype, one bare node and a formula in a chain.

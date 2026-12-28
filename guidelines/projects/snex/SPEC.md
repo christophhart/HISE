@@ -95,3 +95,17 @@
 - R: Typing triggers debounced background analysis and inline diagnostics without recompiling DSP, rebuilding networks or interrupting execution. F5 remains the authoritative compilation action.
 
 - R: External DAP initially supports standalone snex_compiler execution with test signals and simulated events only. Live processor debugging, runtime callables and graph context remain in HISE; external attachment to running HISE is excluded initially.
+
+- R: Retain direct MIR in SnexSession for now to preserve existing tests, CLI workflows and non-DSP consumers. This supersedes proposed wholesale removal, not the SNOB requirement for optimized production DSP.
+
+- R: Use OpaqueNode as the shared execution boundary for frozen Script FX, optimized custom nodes and Hardcoded modules, independent of DLL or SNOB backing.
+
+- R: Preserve ProjectNodeFactory for DLL, network-local custom and project-wide SNOB nodes. Local imports shadow disk SNOBs within their network and reject DLL collisions. Only frozen network roots need direct private construction, superseding a separate custom-node construction path.
+
+- R: F5 recompiles locally without updating exposed project SNOBs. Explicit project SNOB updates notify dependent consumers, replacing automatic propagation during editing.
+
+- R: Validate explicit project SNOB replacements before updating external consumers. Preserve the last working artifact and running consumers on failure, unlike fail-fast direct authoring.
+
+- R: Frozen graph compilation preserves local custom node definitions and replaces the #graph block with generated SNEX referencing those types directly. Only external project nodes use opaque factory references by ID.
+
+- R: R covers prototype cleanup, experimental guard retirement and regression verification. Full implementation of the R1-R6 design belongs to subsequent milestones and is not required for R acceptance.

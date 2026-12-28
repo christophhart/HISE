@@ -70,6 +70,8 @@ only when IDs, order, hierarchy, state and wiring survive. `Emitter` formats can
 prototypes or arrow provenance. Diagnose unsupported states rather than dropping them. Structural stability
 is not DSP parity. Reserve emission for inspection and one-time migration, not live write-back or deployment.
 Keep authoring bindings transient. Network XML does not need extra metadata to reconstruct DSL source.
+Graph builds include source map data independently of the experimental live loader. Only GUI builds include
+`CodeDocument` write-back. Headless consumers can inspect the same source ranges without editor dependencies.
 
 `scriptnode::dsl::Compiler::convert` accepts a complete Network snapshot. The root-only backend action
 copies the live tree regardless of whether it came from XML or DSL; `snex_compiler convert` reads XML
