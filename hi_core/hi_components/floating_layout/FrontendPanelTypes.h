@@ -79,6 +79,11 @@ public:
         void timerCallback() override;
         void setChannelIndexes(const Array<int> channels);
         void paint(Graphics& g) override;
+        void lookAndFeelChanged() override;
+        void parentHierarchyChanged() override;
+
+        /** Only opaque if the default renderer fills the background with an opaque colour. */
+        void updateOpaqueness();
 
         LookAndFeelMethods fallback;
         bool getSource = true;
