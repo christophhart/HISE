@@ -82,6 +82,29 @@ is mono; its `_poly.snob` sibling is polyphonic. An explicit `--output` sets the
 `validate` reads the exact file named. Publishing a wrapped node without `--poly` retires its previous
 polyphonic sibling. Unrecognized `_poly` files are not silently overwritten or deleted.
 
+### Build settings and dependency compilation
+
+`create --js` generates a top-level literal. Keep the declaration independent of Javascript expressions:
+
+```js
+var BuildConfig = {
+    NumChannels: 2,
+    Optimizations: "O2",
+    Preprocessors: {},
+    Polyphonic: false
+};
+```
+
+Explicit `--channels`, `--optimizations` and numeric `-D` values override the node's settings. Omitted
+fields and individual definition keys inherit from the parent, then compiler defaults. Definitions are
+available to normal metadata code as `Preprocessors.NAME`. `-M` remains metadata-only. `Polyphonic`
+controls this node's publication, not that of its dependencies. Wrapping is not a BuildConfig option.
+
+When a required project node is missing or stale, the compiler resolves its children first and builds
+from project source. No initial manual publication is necessary. A failed rebuild stops the operation;
+the previous artifact stays on disk but is not used as a fallback. Resolve conflicting inherited settings
+on a shared dependency by declaring them in that dependency's BuildConfig. ThirdParty is read-only.
+
 ### Using a project node
 
 With project context active, `project::Filter<NV>` selects the wrapped `Filter.snob` from the top level

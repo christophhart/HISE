@@ -1848,7 +1848,10 @@ void CommandLineRunner::resolveBuildConfig(const BuildSettings& parent, const St
 	}
 	const auto source = getJavascriptSource();
 	buildConfig = BuildConfig::resolve(source.content.second, buildOverrides, parent);
-	if (dependency.isEmpty() && !buildConfig.declared)
+	// The SNOB exporter serializes an empty pass list as O0, unlike a JIT session. Make the
+	// resolved project default explicit so a direct publication stays fresh when used as a child.
+	const bool publishing = project.active() && selectedMode.action == Action::Compile;
+	if (dependency.isEmpty() && !buildConfig.declared && !publishing)
 		return;
 	if (!buildConfig.declared && dependency.isNotEmpty())
 		logMessage(dependency + ": no BuildConfig; inheriting parent settings");
@@ -1857,43 +1860,12 @@ void CommandLineRunner::resolveBuildConfig(const BuildSettings& parent, const St
 	for (const auto& entry : metadataDefinitions.getDynamicObject()->getProperties())
 		if (preprocessors.hasProperty(entry.name))
 			throw UriError::fail("Conflicting metadata definition: " + entry.name.toString());
-	if (buildConfig.declared || dependency.isNotEmpty())
-	{
+	if (buildConfig.declared || dependency.isNotEmpty() || hasOption(Options::ChannelCount))
 		options[Options::ChannelCount] = String(settings.channels);
-		options[Options::Optimizations] = settings.optimizations;
-		if (buildConfig.polyphonic && selectedMode.action == Action::Compile)
-			options[Options::Polyphonic] = {};
-	}
+	options[Options::Optimizations] = settings.optimizations;
+	if (buildConfig.polyphonic && selectedMode.action == Action::Compile)
+		options[Options::Polyphonic] = {};
 }
-
-#if !SNEX_CLI_EMBEDDED
-void CommandLineRunner::resolveProjectInputs()
-{
-	const auto file = getFileFromOption(Options::InputFile);
-	const auto id = file.getFileNameWithoutExtension();
-	if (file.hasFileExtension("snob"))
-	{
-		MemoryBlock bytes;
-		snob::Artifact::Metadata metadata;
-		if (file.loadFileAsData(bytes) && snob::Artifact::readMetadata(bytes, metadata).wasOk())
-			project.inventory->resolve(id, metadata.projectDependencies, metadata.nodeProperties.isPolyphonic);
-		return;
-	}
-	const auto text = networkSource.isNotEmpty() ? networkSource : getUriContent(getInputUri()).second;
-	if (!text.contains("project")) return;
-	jit::GlobalScope scope;
-	scope.setPreprocessorDefinitions(preprocessors);
-	jit::Preprocessor source(text);
-	source.setCurrentFileName(getInputUri());
-	jit::Preprocessor::PreparedSource prepared;
-	if (auto r = source.prepareForSnob(scope.getPreprocessorDefinitions(), prepared); r.failed())
-		throw UriError::fail(r.getErrorMessage());
-	const auto direct = jit::Preprocessor(prepared.code).projectNodeIds();
-	project.inventory->resolve(id, direct, hasOption(Options::Polyphonic));
-	if (selectedMode.action == Action::Compile && hasOption(Options::Polyphonic))
-		project.inventory->resolve(id, direct, false);
-}
-#endif
 
 int CommandLineRunner::performAction()
 {
@@ -1941,7 +1913,10 @@ int CommandLineRunner::performAction()
 			prepareNetworkInput();
 #if !SNEX_CLI_EMBEDDED
 		if (project.inventory && (action == Action::Compile || action == Action::Process || action == Action::Run))
+		{
+			buildConfig.settings.channels = getChannelCount();
 			resolveProjectInputs();
+		}
 #endif
 
 		switch (action)
@@ -2345,26 +2320,8 @@ std::map<int, String> CommandLineRunner::getTestNamesFromEnum() const
 
 StringArray CommandLineRunner::getOptimizations() const
 {
-	auto s = getOption(Options::Optimizations, "");
-
-	StringArray sa;
-
-	if (s.isEmpty())
-		return {};
-
-	if (s.trim() == "O0")
-		return {};
-
-	if (s.trim() == "O1")
-		sa = OptimizationIds::Helpers::getDefaultIds();
-	else if (s.trim() == "O2" || s.trim() == "O3")
-		sa = OptimizationIds::Helpers::getAllIds();
-	else
-	{
-		sa = StringArray::fromTokens(s.unquoted(), ",", "");
-		sa.removeDuplicates(false);
-		sa.removeEmptyStrings();
-	}
+	auto sa = BuildSettings::passes(getOption(Options::Optimizations));
+	if (sa.isEmpty()) return {};
 
 	if (isDebugBackend() && sa.contains(OptimizationIds::NoDebugCalls))
 	{

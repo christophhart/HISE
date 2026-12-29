@@ -11,6 +11,7 @@ struct BuildSettings
 
 	juce::var toJSON() const;
 	juce::String key() const;
+	static juce::StringArray passes(const juce::String& level);
 };
 
 struct BuildConfig
@@ -18,6 +19,7 @@ struct BuildConfig
 	BuildSettings settings;
 	bool polyphonic = false;
 	bool declared = false;
+	bool declaresPolyphonic = false;
 
 	static juce::String javascript();
 	static BuildConfig resolve(const juce::String& script, const juce::var& overrides,

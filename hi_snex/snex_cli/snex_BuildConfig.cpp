@@ -20,6 +20,18 @@ var BuildSettings::toJSON() const
 	return result;
 }
 
+StringArray BuildSettings::passes(const String& level)
+{
+	const auto s = level.trim();
+	if (s.isEmpty() || s == "O0") return {};
+	if (s == "O1") return OptimizationIds::Helpers::getDefaultIds();
+	if (s == "O2" || s == "O3") return OptimizationIds::Helpers::getAllIds();
+	auto result = StringArray::fromTokens(s.unquoted(), ",", "");
+	result.removeDuplicates(false);
+	result.removeEmptyStrings();
+	return result;
+}
+
 String BuildSettings::key() const
 {
 	return JSON::toString(toJSON(), true, 17);
@@ -115,6 +127,7 @@ BuildConfig BuildConfig::resolve(const String& script, const var& overrides, con
 	result.settings.definitions = parent.definitions.clone();
 	auto node = script.contains("BuildConfig") ? BuildLiteral { script.getCharPointer() }.read() : var();
 	result.declared = !node.isVoid();
+	result.declaresPolyphonic = node.hasProperty("Polyphonic");
 	for (auto layer : { node, overrides })
 	{
 		if (layer.isVoid()) continue;

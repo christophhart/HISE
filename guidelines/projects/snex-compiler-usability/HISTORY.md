@@ -302,6 +302,20 @@ The shared M4 interview chose the native factory's mono fallback model without s
 
 ## M4.6 - Automatic dependency compilation and freshness detection
 
+### Implementation reflection
+
+#### Discoveries
+
+- The JIT interprets empty passes as defaults, while the SNOB exporter serializes an empty list as O0. Explicitly apply the resolved O2 default for project publication to avoid rebuilding a direct publication immediately when consumed.
+- Plan before publication to catch conflicting diamond routes. Preserve an existing pair when Polyphonic is omitted, without inheriting the parent preference. An explicit false retires the sibling on successful rebuild.
+
+<!-- end implementation reflection -->
+
+#### Verification
+
+- Debug build and 26 focused tests passed. Exercised clean builds, unchanged reuse, source and setting
+  changes, diamond conflicts and resolution, ThirdParty immutability and preservation on failure.
+
 The shared M4 interview applies the same build policy to missing and stale project-owned dependencies.
 
 ## M4.7 - Project CLI command and inspection filters

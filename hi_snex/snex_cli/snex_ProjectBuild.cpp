@@ -1,0 +1,237 @@
+#if !SNEX_CLI_EMBEDDED
+namespace snex::cli
+{
+File projectSource(const ProjectContext& project, const String& id)
+{
+	if (!project.active() || !isDefinitionName(id) || id.endsWithIgnoreCase("_poly")) return {};
+	for (auto extension : { ".snex", ".snexpanded", ".xml" })
+	{
+		const auto file = project.resolve(id + extension, ProjectContext::Resource::Network);
+		if (file.existsAsFile()) return file;
+	}
+	return {};
+}
+
+BuildConfig inspectBuildConfig(const ProjectContext& project, const File& source)
+{
+	if (source == File()) return {};
+	// Match getJavascriptSource() without executing the metadata script or creating a compiler.
+	auto script = source.withFileExtension("js");
+	if (!script.existsAsFile() && project.active())
+		script = project.resolve(script.getFileName(), ProjectContext::Resource::Metadata);
+	const auto text = input::readFile(script).second;
+	auto config = BuildConfig::resolve(text, {}, {});
+	if (project.inventory)
+	{
+		const auto found = project.inventory->nodes.find(source.getFileNameWithoutExtension());
+		if (!config.declaresPolyphonic && found != project.inventory->nodes.end() && found->second.poly != File())
+			config.polyphonic = true;
+	}
+	return config;
+}
+
+namespace projectBuild
+{
+// SNOB stores the expanded pass list rather than the CLI optimization level.
+String passList(const String& level)
+{
+	return BuildSettings::passes(level).joinIntoString(",");
+}
+
+BuildSettings storedSettings(const var& metadata)
+{
+	BuildSettings settings;
+	settings.channels = (int)metadata["numChannels"];
+	settings.definitions = metadata["preprocessors"];
+	StringArray passes;
+	if (auto* list = metadata["optimizations"].getArray())
+		for (const auto& pass : *list) passes.add(pass.toString());
+	if (passes.isEmpty()) settings.optimizations = "O0";
+	else if (passes == OptimizationIds::Helpers::getDefaultIds()) settings.optimizations = "O1";
+	else if (passes != OptimizationIds::Helpers::getAllIds()) settings.optimizations = passes.joinIntoString(",");
+	return settings;
+}
+}
+
+StringArray rebuildReasons(const ProjectInventory::Node& node, const File& source, const BuildConfig& config)
+{
+	StringArray reasons;
+	if (node.thirdParty || node.error.isNotEmpty() || !source.existsAsFile()) return reasons;
+
+	auto expected = config.settings;
+	expected.optimizations = projectBuild::passList(expected.optimizations);
+	const auto key = expected.key();
+	auto check = [&](const File& file, const var& metadata, const String& variant)
+	{
+		if (!file.existsAsFile())
+		{
+			reasons.add("Missing " + variant + " SNOB");
+			return;
+		}
+		if (source.getLastModificationTime() > file.getLastModificationTime())
+			reasons.add("Source newer than " + variant + " SNOB");
+		auto stored = projectBuild::storedSettings(metadata);
+		stored.optimizations = projectBuild::passList(stored.optimizations);
+		if (!stored.definitions.isObject() || stored.key() != key)
+			reasons.add("Changed " + variant + " build settings");
+	};
+	check(node.mono, node.metadata, "mono");
+	if (config.polyphonic)
+		check(node.poly, node.polyMetadata, "poly");
+	else if (node.poly != File())
+		reasons.add("Obsolete poly SNOB");
+	return reasons;
+}
+
+/** Plan the complete closure before publishing anything. A second route can still expose a
+    conflict, and publication refreshes the inventory, invalidating all its node references. */
+struct CommandLineRunner::ProjectBuild
+{
+	explicit ProjectBuild(CommandLineRunner& runner) : root(runner), inventory(*runner.project.inventory) {}
+
+	CommandLineRunner& root;
+	ProjectInventory& inventory;
+	BuildRequests requests;
+	StringArray path;
+	struct Job
+	{
+		String id;
+		StringArray reasons;
+		std::unique_ptr<CommandLineRunner> child;
+	};
+	std::vector<Job> jobs;
+
+	StringArray sourceInputs(const CommandLineRunner& runner) const
+	{
+		const auto text = runner.networkSource.isNotEmpty() ? runner.networkSource
+		                                                   : runner.getUriContent(runner.getInputUri()).second;
+		if (!text.contains("project")) return {};
+		jit::GlobalScope scope;
+		scope.setPreprocessorDefinitions(runner.preprocessors);
+		jit::Preprocessor source(text);
+		source.setCurrentFileName(runner.getInputUri());
+		jit::Preprocessor::PreparedSource prepared;
+		if (auto r = source.prepareForSnob(scope.getPreprocessorDefinitions(), prepared); r.failed())
+			throw UriError::fail(path.joinIntoString(" -> ") + ": " + r.getErrorMessage());
+		return jit::Preprocessor(prepared.code).projectNodeIds();
+	}
+
+	void visit(const StringArray& ids, bool voices, const BuildSettings& parent)
+	{
+		for (const auto& id : ids)
+		{
+			if (path.contains(id))
+				throw UriError::fail("Project dependency cycle: " + path.joinIntoString(" -> ") + " -> " + id);
+			path.add(id);
+			dependency(id, voices, parent);
+			path.remove(path.size() - 1);
+		}
+	}
+
+	void dependency(const String& id, bool voices, const BuildSettings& parent)
+	{
+		const auto found = inventory.nodes.find(id);
+		ProjectInventory::Node missing;
+		const auto& node = found == inventory.nodes.end() ? missing : found->second;
+		if (node.error.isNotEmpty()) throw UriError::fail(node.error + ": " + path.joinIntoString(" -> "));
+		const auto source = node.thirdParty ? File() : projectSource(root.project, id);
+		if (source == File())
+		{
+			if (found == inventory.nodes.end())
+				throw UriError::fail("Missing project dependency: " + path.joinIntoString(" -> "));
+			// An immutable binary supplies its own settings, not the consumer's defaults.
+			const bool poly = voices && node.poly != File();
+			const auto settings = projectBuild::storedSettings(poly ? node.polyMetadata : node.metadata);
+			if (requests.request(id + (poly ? "_poly" : ""), settings))
+				visit(node.dependencies(poly), poly, settings);
+			return;
+		}
+
+		auto child = std::make_unique<CommandLineRunner>(root.getFile(""), &root.project);
+		if (child->parse({ "compile", "--input:" + source.getFullPathName() }) != 0)
+			fail(*child, id);
+		child->buildOverrides = root.buildOverrides;
+		child->resolveBuildConfig(parent, id);
+		auto& config = child->buildConfig;
+		if (!config.declaresPolyphonic && node.poly != File())
+		{
+			config.polyphonic = true;
+			child->options[Options::Polyphonic] = {};
+		}
+		if (source.hasFileExtension("snex;snexpanded")) child->options[Options::WrapNodeClass] = {};
+		auto reasons = rebuildReasons(node, source, config);
+		const bool rebuild = !reasons.isEmpty();
+		const bool poly = voices && config.polyphonic;
+		// A paired publication always produces both variants, even for a mono consumer.
+		if (!requests.request(id + (!rebuild && poly ? "_poly" : ""), config.settings)) return;
+		if (!config.declared) root.logMessage(id + ": no BuildConfig; inheriting parent settings");
+		if (!rebuild)
+		{
+			visit(node.dependencies(poly), poly, config.settings);
+			return;
+		}
+
+		child->prepareNetworkInput();
+		const auto direct = sourceInputs(*child);
+		visit(direct, false, config.settings);
+		if (config.polyphonic)
+		{
+			requests.request(id + "_poly", config.settings);
+			visit(direct, true, config.settings);
+		}
+		jobs.push_back({ id, reasons, std::move(child) });
+	}
+
+	void fail(const CommandLineRunner& child, const String& id)
+	{
+		for (const auto& issue : child.messages)
+			if (issue.errorType == UriError::Error || issue.errorType == UriError::Warning)
+				root.logUriError(issue.sourceType, issue);
+		throw UriError::fail("Failed to build project." + id);
+	}
+
+	void run()
+	{
+		const auto file = root.getFileFromOption(Options::InputFile);
+		auto id = file.getFileNameWithoutExtension();
+		if (file.hasFileExtension("snob"))
+		{
+			MemoryBlock bytes;
+			snob::Artifact::Metadata metadata;
+			if (!file.loadFileAsData(bytes)) throw UriError::fail("Cannot read " + file.getFullPathName());
+			if (auto r = snob::Artifact::readMetadata(bytes, metadata); r.failed())
+				throw UriError::fail(r.getErrorMessage());
+			if (id.endsWithIgnoreCase("_poly")) id = id.dropLastCharacters(5);
+			path.add(id);
+			visit(metadata.projectDependencies, metadata.nodeProperties.isPolyphonic,
+			      projectBuild::storedSettings(metadata.toJSON()));
+		}
+		else
+		{
+			path.add(id);
+			const auto direct = sourceInputs(root);
+			const bool poly = root.hasOption(Options::Polyphonic);
+			visit(direct, poly, root.buildConfig.settings);
+			if (poly && root.selectedMode.action == Action::Compile) visit(direct, false, root.buildConfig.settings);
+		}
+
+		for (const auto& job : jobs)
+		{
+			root.logMessage("Building project." + job.id + ": " + job.reasons.joinIntoString(", "));
+			if (job.child->compile() != 0 || job.child->errorCode != 0) fail(*job.child, job.id);
+			inventory.refresh();
+			const auto found = inventory.nodes.find(job.id);
+			if (found == inventory.nodes.end())
+				throw UriError::fail("No reusable SNOB published for project." + job.id);
+			if (found->second.error.isNotEmpty())
+				throw UriError::fail("project." + job.id + ": " + found->second.error);
+		}
+	}
+};
+
+void CommandLineRunner::resolveProjectInputs()
+{
+	ProjectBuild(*this).run();
+}
+}
+#endif

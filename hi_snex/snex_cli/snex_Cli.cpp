@@ -15,6 +15,7 @@
 #if !SNEX_CLI_EMBEDDED
 #include "snex_ProjectInventory.cpp"
 #include "snex_ProjectProvider.cpp"
+#include "snex_ProjectBuild.cpp"
 #endif
 #include "snex_Scenarios.cpp"
 #include "snex_Compare.cpp"
