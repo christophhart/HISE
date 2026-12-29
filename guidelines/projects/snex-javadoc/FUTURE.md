@@ -7,19 +7,6 @@
 - The original interactive handoff is missing. Reconcile H5 directly with the `snex-interactive-graph` editor owner; embedded editor behavior stays with H5. See [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
 - Coordinate future maintenance of [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) with `snex-api-catalogue` for authoring changes after migration.
 
-## J-B.4 - Debounced diagnostics and live UI acceptance
-
-Requires both graph help inheritance (J-B.2) and SNEX provider integration (J-B.3).
-
-Publish precise warnings through debounced diagnostics. Compare embedded and LSP results and obtain maintainer live UI review. Record outstanding maintainer checks and deliberate differences at handover.
-
-### Acceptance
-
-- Compare nested and multiple matches, transformations, unresolved symbols, overloads, malformed comments and documented versus undocumented declarations.
-- Edits refresh without stale help, unrelated candidates, compilation failures or F5. F5 remains explicit DSP compilation.
-- Require live UI review.
-
-
 ## Follow-ups - Unapproved
 
 - J-A.2: SNEX prototype review R is reported complete. Rechecking editor assumptions remains outstanding before parser implementation.

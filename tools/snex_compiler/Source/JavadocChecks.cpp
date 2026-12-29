@@ -254,6 +254,11 @@ static int testJavadoc(const juce::File& fixture)
 		"/** Public.\r\n * @param sample: Signal.\r\n * @unknown text\r\n */\r\n"
 		"float adjust(float sample) { return sample; }";
 	auto liveReport = jit::Diagnostics::createReport({ live, {} });
+	check("live/editor_warning", liveReport->documentationWarnings.size() == 1
+	      && liveReport->documentationWarnings[0].sourceType == hise::UriError::None
+	      && liveReport->documentationWarnings[0].errorType == hise::UriError::Warning
+	      && liveReport->documentationWarnings[0].highlightLength == 8
+	      && liveReport->documentationWarnings[0].charIndex == live.indexOf("@unknown"));
 	check("live/declaration", liveReport->errors.isEmpty() && liveReport->documentation.size() == 1
 	      && liveReport->documentation.front().declaration->id.toString() == "adjust");
 	if (liveReport->documentation.size() == 1)
@@ -291,6 +296,11 @@ static int testJavadoc(const juce::File& fixture)
 				if (item->category == Identifier("call") && item->charIndex == mixed.indexOf("Math.abs"))
 					++annotatedCalls;
 	check("live/graph_after_function", mixedReport->graphs.size() == 1 && checkedCalls == 1 && annotatedCalls == 1);
+	check("live/graph_warning", mixedReport->errors.isEmpty() && mixedReport->blockIssues.isEmpty()
+	      && mixedReport->documentationWarnings.size() == 1
+	      && mixedReport->documentationWarnings[0].sourceType == hise::UriError::None
+	      && mixedReport->documentationWarnings[0].charIndex == mixed.indexOf("Value A")
+	      && mixedReport->documentationWarnings[0].highlightLength == String("Value A custom value.").length());
 #endif
 	const auto snapshot = JSON::toString(pilots.toJSON());
 	check("pilot/v4_round_trip", (int)pilots.toJSON()["schemaVersion"] == 4

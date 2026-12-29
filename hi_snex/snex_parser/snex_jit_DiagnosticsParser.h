@@ -80,6 +80,8 @@ struct Diagnostics
 		};
 		std::vector<DocumentedDeclaration> documentation;
 #endif
+		// Only editor diagnostics consume these. Compilation checks use errors and blockIssues.
+		Array<UriError> documentationWarnings;
 		Array<UriError> errors;
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR

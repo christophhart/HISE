@@ -128,9 +128,9 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 			session->errorProvider.clearUriErrors(UriError::SourceType::Diagnostics);
 
 			for (auto e : report->errors)
-			{
 				session->errorProvider.logUriError(UriError::SourceType::Diagnostics, e);
-			}
+			for (auto e : report->documentationWarnings)
+				session->errorProvider.logUriError(UriError::SourceType::Diagnostics, e);
 		}
 	});
 

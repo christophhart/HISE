@@ -109,6 +109,24 @@ parameter ID, including any spaces. Remove `@param Volume:` to inherit the help 
 Only the first directly matched `<=>` target supplies help, recursively through public inputs.
 Ordinary `=>`, raw `|=>` and transformed cables do not forward documentation.
 
+### Live documentation warnings
+
+The embedded editor and the SNEX language server publish documentation warnings after the normal
+edit delay, without F5. They do not prevent compilation. For example:
+
+```cpp
+/** Adds a constant.
+ *  @param Value A custom value.
+ */
+define @noise = math.add;
+```
+
+Inside a graph, change the second line to `@param Value: A custom value.` to clear the warning.
+Use exact member names. Unknown tags, duplicate entries, malformed examples and unresolved or
+ambiguous names are reported at the offending tag or name. `@see` can refer to a visible SNEX
+symbol, a documented builtin, or, inside a graph, a graph symbol or factory path. HTTP and HTTPS
+links are not checked. An undocumented declaration does not itself produce a warning.
+
 ### Builtin discovery markers
 
 ```cpp

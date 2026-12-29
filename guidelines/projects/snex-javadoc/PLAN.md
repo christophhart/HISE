@@ -48,6 +48,7 @@ Turn Javadoc-style comments into shared inline help for user code and built-in S
   Status: accepted
   Requires: #J-C.5
   Interview: pending
-- [ ] J-B.4 - Debounced diagnostics and live UI acceptance
+- [x] J-B.4 - Debounced diagnostics and live UI acceptance
+  Status: accepted
   Requires: #J-B.2, #J-B.3
   Interview: pending

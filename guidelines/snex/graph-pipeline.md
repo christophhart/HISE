@@ -79,8 +79,11 @@ rebind declarations. Node `Comment` properties keep their existing precedence an
 
 `ModelBuilder` maps comment ranges and structured annotations through `Input::locationAt` just like
 declaration ranges. For `/** ... */`, the symbol keeps
-the shared parser report and exposes its summary as the description. Findings stay in that report,
-not graph errors. No source rescan, discovery marker or network generation is needed for analysis.
+the shared parser report and exposes its summary as the description. Live diagnostics combine its
+findings with name checks against graph symbols and catalogue entries. `documentationWarnings`
+keeps these apart from `errors` and `blockIssues`. Both editors use the original source span,
+falling back to token highlighting for issues without an explicit length. No source rescan,
+discovery marker or network generation is needed for analysis.
 
 ### Public input help
 

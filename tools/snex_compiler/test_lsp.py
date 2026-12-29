@@ -750,6 +750,62 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         self.assertIn("getNoteNumber()", [m["textEdit"]["newText"] for m in methods])
         self.stop_documents()
 
+    def test_javadoc_graph_edits(self):
+        self.start_documents()
+        uri = 'untitled:Noise.snex'
+        code = ('int main() { return 1; }\r\n#graph\r\n/** Noise.\r\n    @param Value A custom value.\r\n*/\r\n'
+                'define @noise = math.add;\r\nexport { Graph: @noise; Parameters: { Dudel <=> @noise.Value; }; };'
+                '\r\n#endgraph')
+        self.server.send(open_document(uri, 1, code))
+        warning, = self.diagnostics(uri, 1)
+        self.assertEqual(warning['severity'], 2)
+        self.assertEqual(warning['message'], 'Expected @param name: text')
+        self.assertEqual(warning['range'], dict(start=dict(line=3, character=11), end=dict(line=3, character=32)))
+        fixed = code.replace('Value A', 'Value: A')
+        self.server.send(change(uri, 2, fixed))
+        self.assertEqual(self.diagnostics(uri, 2), [])
+        self.server.send(change(uri, 3, fixed.replace('Value:', 'Unknown Input:')))
+        warning, = self.diagnostics(uri, 3)
+        self.assertEqual(warning['message'], 'Unknown @param Unknown Input')
+        self.assertEqual(warning['range']['end'], dict(line=3, character=24))
+        self.server.send(change(uri, 4, code.replace('/**', '/*')))
+        self.assertEqual(self.diagnostics(uri, 4), [])
+        self.stop_documents()
+
+    def test_javadoc_snex_warnings(self):
+        self.start_documents()
+        uri = 'untitled:help.snex'
+        code = ('/** Shape.\n * @member missing: Unknown.\n */\nstruct Shape { int x = 1; };\n'
+                '/** Scale.\n * @param x: Signal.\n * @param x: Duplicate.\n * @param wrong: Wrong.\n'
+                ' * @see Shape.x\n * @see missingLink\n * @see Math.abs\n * @see https://example.com\n'
+                ' * @example missingTicks\n * @bogus text\n */\nfloat scale(float x) { return x; }')
+        self.server.send(open_document(uri, 1, code))
+        issues = self.diagnostics(uri, 1)
+        spans = []
+        for issue in issues:
+            self.assertEqual(issue['severity'], 2, issue)
+            start, end = issue['range']['start'], issue['range']['end']
+            spans.append((start['line'], code.splitlines()[start['line']][start['character']:end['character']]))
+        self.assertCountEqual(spans, [(1, 'missing'), (6, 'x'), (7, 'wrong'), (9, 'missingLink'),
+                                      (12, '@example'), (13, '@bogus')])
+        self.server.send(change(uri, 2, code.replace('return x;', 'return unresolved;')))
+        mixed = self.diagnostics(uri, 2)
+        self.assertTrue(any(i['severity'] == 1 for i in mixed), mixed)
+        self.assertTrue(any(i['severity'] == 2 for i in mixed), mixed)
+        self.stop_documents()
+
+    def test_javadoc_overloaded_link(self):
+        self.start_documents()
+        uri = 'untitled:overloads.snex'
+        code = ('/** @param i: Int. */ int alter(int i) { return i; }\n'
+                '/** @param f: Float. */ float alter(float f) { return f; }\n'
+                '/** @see alter */ int main() { return 1; }')
+        self.server.send(open_document(uri, 1, code))
+        issue, = self.diagnostics(uri, 1)
+        self.assertEqual(issue['severity'], 2)
+        self.assertEqual(issue['message'], 'Ambiguous @see alter')
+        self.stop_documents()
+
     def test_live_snex_documentation(self):
         self.start_documents()
         code = ('/** Custom stage.\n * @member amount: Linear multiplier.\n * @member gain: Old.\n */\n'

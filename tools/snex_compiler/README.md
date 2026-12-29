@@ -556,6 +556,8 @@ for the corresponding completion and hover checks.
 With the SNEX preprocessor enabled, `--test-javadoc` also checks live declaration identity and
 original tag spans. Run `python -B tools/snex_compiler/test_lsp.py -k live_snex` for user-written
 classes, fields, methods, overloaded functions and mixed graph/SNEX edits.
+Run `python -B tools/snex_compiler/test_lsp.py -k javadoc` for precise warning ranges, edits
+and validation. Live documentation warnings use LSP severity 2 and do not block compilation.
 
 For export parity, run `snex_compiler --export-api` to different files before and after the change
 and compare their bytes separately. Synthetic test prose must never appear in either export.

@@ -202,6 +202,7 @@ struct UriError : public UriLocation
 	SourceType sourceType = SourceType::None;
 
 	String errorMessage;
+	int highlightLength = 0; // Original source characters; zero keeps token-based highlighting.
 	var metadata;
 	UriLocation::Callstack callstack;
 };

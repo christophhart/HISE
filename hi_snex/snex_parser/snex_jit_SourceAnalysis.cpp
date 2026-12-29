@@ -9,6 +9,56 @@ namespace source_analysis
 using Tree = hise::UriLocationTree;
 using Node = scriptnode::metadata::Node;
 
+static void checkGraphDocumentation(Diagnostics::Report& report, const scriptnode::metadata::Catalogue* catalogue)
+{
+	for (const auto& graph : report.graphs)
+	{
+		auto factory = [&](const String& name) -> const Node*
+		{
+			auto it = graph.imports.find(name);
+			if (it != graph.imports.end()) return &it->second;
+			return catalogue ? catalogue->find(name) : nullptr;
+		};
+		for (const auto& symbol : graph.symbols)
+		{
+			if (!symbol.documentation) continue;
+			auto* owner = &symbol;
+			std::set<const Diagnostics::Report::Graph::Model::Symbol*> seen;
+			while (owner->factory.isNotEmpty() && seen.insert(owner).second)
+			{
+				auto alias = std::find_if(graph.symbols.begin(), graph.symbols.end(), [&](const auto& s)
+				{
+					return s.kind == "prototype" && s.name == owner->factory;
+				});
+				if (alias == graph.symbols.end()) break;
+				owner = &*alias;
+			}
+			const auto* node = factory(owner->factory);
+			live_docs::validate(report, *symbol.documentation, [&](const hise::JavadocParser::Annotation& a) -> int
+			{
+				if (a.tag == "see")
+				{
+					if (factory(a.name) || a.name == graph.graphId) return 1;
+					int matches = 0;
+					for (const auto& s : graph.symbols)
+						if (s.name == a.name || (s.kind == "node" && "@" + s.name == a.name)) ++matches;
+					return matches;
+				}
+				if (a.tag == "param" && (symbol.parameterIds.contains(a.name) || owner->parameterIds.contains(a.name)))
+					return 1;
+				if (!node) return 0;
+				if (a.tag == "param") return node->findParameter(a.name) != nullptr;
+				if (a.tag == "property") return node->findProperty(a.name) != nullptr;
+				if (a.tag == "output") return node->outputNames.contains(a.name);
+				if (a.tag == "callback")
+					for (auto c : node->callbacks)
+						if (c.name() == a.name) return 1;
+				return 0;
+			});
+		}
+	}
+}
+
 static bool singleIntegerTemplate(Tree& scope)
 {
 	int count = 0;
@@ -266,6 +316,7 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 		}
 		collect(result);
 	}
+	if (!expand) source_analysis::checkGraphDocumentation(*this, catalogue.get());
 	for (auto& e : blockIssues)
 	{
 		const auto prefix = source.code.substring(0, e.charIndex);

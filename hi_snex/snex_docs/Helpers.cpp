@@ -275,6 +275,11 @@ const Item* Helpers::find(const Item& parent, const juce::Identifier& id)
 	return nullptr;
 }
 
+bool Helpers::hasDocumentationTarget(const String& name)
+{
+	return javadoc::getResource().containsTarget(name);
+}
+
 void Helpers::appendTemplateHelp(String& text, const Item& group)
 {
 	text << "\n\n**Template parameters**\n";

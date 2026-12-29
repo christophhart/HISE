@@ -51,6 +51,7 @@ struct Compiler
 			Range<int> formalScope;
 			bool definedInstance = false;
 			std::vector<PublicParameter> publicParameters;
+			StringArray parameterIds; // Canonical public and formal names, including unplaced prototypes.
 			std::vector<Range<int>> uses;
 			metadata::Unit unit = metadata::Unit::None;
 		};

@@ -382,6 +382,42 @@ struct Diagnostics::Helpers
 };
 
 
+#if HISE_INCLUDE_SNEX_API_DOCS || HISE_INCLUDE_GRAPH_PREPROCESSOR
+namespace live_docs
+{
+using Parser = hise::JavadocParser;
+
+// Keep the parser's original ranges, including multi-word IDs, separate from compiler errors.
+template <class Resolve>
+void validate(Diagnostics::Report& report, const Parser::Report& comment, Resolve resolve)
+{
+	auto warn = [&](const Parser::Span& span, const String& message)
+	{
+		auto error = UriError::warn(message);
+		// UriErrorLogger assigns the source type when the editor publishes this snapshot.
+		error.fillLocation(span.start);
+		error.highlightLength = jmax(1, span.end.charIndex - span.start.charIndex);
+		report.documentationWarnings.add(error);
+	};
+	std::set<int> invalid;
+	for (const auto& finding : comment.findings)
+	{
+		warn(finding.span, finding.warning.errorMessage);
+		invalid.insert(finding.span.start.charIndex);
+	}
+	for (const auto& a : comment.annotations)
+	{
+		if (a.name.isEmpty() || invalid.count(a.nameSpan.start.charIndex)) continue;
+		if (a.tag == "see" && (a.name.startsWith("https://") || a.name.startsWith("http://"))) continue;
+		const auto count = resolve(a);
+		if (count == 1) continue;
+		String why = count > 1 ? "Ambiguous" : (a.tag == "see" ? "Unresolved" : "Unknown");
+		warn(a.nameSpan, why + " @" + a.tag + " " + a.name);
+	}
+}
+}
+#endif
+
 /** Definition-only scan, modeled on HiseJavascriptEngine::RootObject::IncludeParser. */
 class Diagnostics::Parser : private ParserHelpers::TokenIterator
 {
@@ -490,21 +526,49 @@ private:
 	String commentText;
 	int commentOffset = -1;
 
-	static UriLocationTree* findDocumentedMember(UriLocationTree& node,
-	                                             const hise::javadoc::Documentation::Member& member)
+	static UriLocationTree* findDocumentedMember(UriLocationTree& node, const String& kind,
+	                                              const String& name, bool& ambiguous)
 	{
 		UriLocationTree* target = nullptr;
 		for (auto child : node)
 		{
-			if (child->id.toString() != member.id) continue;
+			if (child->id.toString() != name) continue;
 			const bool field = node.category == Identifier("struct") && child->category == Identifier("variable");
 			const bool param = child->category == Identifier("template-parameter")
 				|| child->category == Identifier("parameter");
-			if (!(field && member.kind == "member") && !(param && member.kind == "param")) continue;
-			if (target) return nullptr; // Ambiguous identity: never bind by declaration order.
+			if (!(field && kind == "member") && !(param && kind == "param")) continue;
+			if (target)
+			{
+				ambiguous = true;
+				return nullptr;
+			}
 			target = child;
 		}
 		return target;
+	}
+
+	int resolveLink(UriLocationTree& owner, const String& name) const
+	{
+		const auto parts = StringArray::fromTokens(name.replace("::", "."), ".", "");
+		if (parts.isEmpty()) return 0;
+		for (auto* scope = &owner; scope; scope = scope->getParent().get())
+		{
+			auto* current = scope;
+			for (const auto& part : parts)
+			{
+				UriLocationTree* match = nullptr;
+				for (auto child : *current)
+					if (child->id.toString() == part)
+					{
+						if (match) return 2;
+						match = child;
+					}
+				current = match;
+				if (!current) break;
+			}
+			if (current) return 1;
+		}
+		return docs::Helpers::hasDocumentationTarget(name) ? 1 : 0;
 	}
 
 	void bindDocumentation()
@@ -515,13 +579,21 @@ private:
 		for (auto it = report.documentation.rbegin(); it != report.documentation.rend(); ++it)
 		{
 			auto& node = *it->declaration;
+			live_docs::validate(report, it->comment, [&](const hise::JavadocParser::Annotation& a)
+			{
+				if (a.tag == "see") return resolveLink(node, a.name);
+				bool ambiguous = false;
+				if (findDocumentedMember(node, a.tag, a.name, ambiguous)) return 1;
+				return ambiguous ? 2 : 0;
+			});
 			ValueTree tree;
 			if (schema.writeValueTree(tree, it->comment.data).failed()) continue;
 			Documentation doc(tree);
 			auto text = Binding::paragraphs(doc.getDescription(), doc.getDetails());
 			for (const auto& member : doc.getMembers())
 			{
-				auto* target = findDocumentedMember(node, member);
+				bool ambiguous = false;
+				auto* target = findDocumentedMember(node, member.kind, member.id, ambiguous);
 				if (!target) continue;
 				const auto prose = Binding::paragraphs(member.description, member.details);
 				if (!target->data->hasProperty("documentation")) target->data->setProperty("documentation", prose);

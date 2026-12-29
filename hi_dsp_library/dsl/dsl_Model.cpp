@@ -110,6 +110,7 @@ struct ModelBuilder
 				if (row.kind == Row::Parameter)
 				{
 					const auto name = NetworkHelpers::spelling(row.name);
+					receiver->parameterIds.addIfNotAlreadyThere(row.name);
 					receiver->publicParameters.push_back({ name, help(receiver, &row) });
 				}
 		};
@@ -170,6 +171,18 @@ struct ModelBuilder
 					s.definedInstance = true;
 					bindings[{ -1, "@" + d.name }] = model.symbols.size() - 1;
 				}
+			}
+			if (s.documentation)
+			{
+				for (const auto& formal : d.formals) s.parameterIds.add(formal.first);
+				if (auto it = ast.declarations.find(d.name); it != ast.declarations.end())
+					for (const auto& p : it->second.properties)
+						if (p.key == "Parameters" && p.collection)
+							for (const auto& row : *p.collection)
+							{
+								const auto* id = GraphAST::find(row.properties, "ID");
+								s.parameterIds.add(id ? id->value.toString() : row.name);
+							}
 			}
 			for (const auto& formal : d.formals)
 				add(d.offset, formal.first, "formal", formal.second).formalScope = span(d.offset, d.end);

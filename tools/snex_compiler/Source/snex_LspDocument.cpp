@@ -166,6 +166,7 @@ LspDocument::Json LspDocument::diagnostics(bool clear) const
 	if (!clear && report != nullptr)
 	{
 		auto issues = report->errors;
+		issues.addArray(report->documentationWarnings);
 		if (validation.has_value() && validation->failed())
 			issues.add(*validation);
 		juce::StringArray seen;
@@ -180,7 +181,9 @@ LspDocument::Json LspDocument::diagnostics(bool clear) const
 			case hise::UriError::Hint:    severity = 4; break;
 			default: continue;
 			}
-			const auto range = positions.tokenRange(issue);
+			const auto range = issue.highlightLength > 0
+				? juce::Range<int>::withStartAndLength(issue.charIndex, issue.highlightLength)
+				: positions.tokenRange(issue);
 			Json item = { { "range", lspRange(range) }, { "severity", severity }, { "source", "snex" },
 			              { "message", issue.errorMessage.toStdString() } };
 			juce::String key;

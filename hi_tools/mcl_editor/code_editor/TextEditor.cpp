@@ -1258,11 +1258,16 @@ TextEditor::Error::Error(TextDocument& doc_, const UriError& location):
 	Point<int> s(location.line - 1, location.col-1);
 	auto e = s;
 
-	document.navigate(s, TextDocument::Target::cppToken, TextDocument::Direction::backwardCol);
-	document.navigate(e, TextDocument::Target::cppToken, TextDocument::Direction::forwardCol);
+	if (location.highlightLength > 0)
+		e.y += location.highlightLength;
+	else
+	{
+		document.navigate(s, TextDocument::Target::cppToken, TextDocument::Direction::backwardCol);
+		document.navigate(e, TextDocument::Target::cppToken, TextDocument::Direction::forwardCol);
 
-	if (s == e)
-		e.y += 1;
+		if (s == e)
+			e.y += 1;
+	}
 
 	start = CodeDocument::Position(document.getCodeDocument(), s.x, s.y);
 	end = CodeDocument::Position(document.getCodeDocument(), e.x, e.y);
