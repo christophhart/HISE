@@ -8824,6 +8824,15 @@ static int combine_substitute (gen_ctx_t gen_ctx, bb_insn_t *bb_insn_ref, long *
     var = VARR_POP (MIR_reg_t, insn_vars);
     if ((def_insn = get_uptodate_def_insn (gen_ctx, var)) == NULL) continue;
     if (!move_code_p (def_insn->code)) continue;
+    /* A store can use the same register as its value and address.  Substitution
+       only rewrites direct uses, so deleting the definition would break the address. */
+    for (i = 0; i < nops; i++) {
+      op_ref = &insn->ops[i];
+      if (op_ref->mode == MIR_OP_VAR_MEM
+          && (op_ref->u.var_mem.base == var || op_ref->u.var_mem.index == var))
+        break;
+    }
+    if (i != nops) continue;
     insn_var_change_p = FALSE;
     for (i = 0; i < nops; i++) { /* Change all var occurences: */
       op_ref = &insn->ops[i];

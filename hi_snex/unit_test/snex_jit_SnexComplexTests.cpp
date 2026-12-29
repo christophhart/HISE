@@ -5813,7 +5813,7 @@ void SnexComplexTests::testNativeNodeOverloadLabels()
 
 void SnexComplexTests::testNativeNodeFunctionMapParity()
 {
-	/** Setup: Register core, math, and fx nodes with the compiler and lightweight native map.
+	/** Setup: Resolve every native node family through the compiler's library registry.
 	*  Scenario: Compare every registered node label and pointer identity in both maps.
 	*  Expected: Every node-owned entry appears exactly once with the same pointer.
 	*/
@@ -5822,10 +5822,11 @@ void SnexComplexTests::testNativeNodeFunctionMapParity()
 
 	GlobalScope memory;
 	Compiler compiler(memory);
-	LibraryBuilderBase::List libraries;
-	libraries.add(new CoreNodeLibrary(compiler, 2));
-	libraries.add(new MathNodeLibrary(compiler, 2));
-	libraries.add(new FxNodeLibrary(compiler, 2));
+	StringArray families;
+	for (const auto& id : scriptnode::NativeNodeFunctionMap::getRegisteredNodeIds())
+		families.addIfNotAlreadyThere(id.upToFirstOccurrenceOf("::", false, false));
+
+	auto libraries = Types::SnexObjectDatabase::resolveLibraries(compiler, 2, families);
 	Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
 
 	scriptnode::NativeNodeFunctionMap nativeMap;
@@ -5835,9 +5836,7 @@ void SnexComplexTests::testNativeNodeFunctionMapParity()
 
 	for (const auto& entry : compiler.getFunctionMap())
 	{
-		if (!entry.label.startsWith("core_") &&
-			!entry.label.startsWith("math_") &&
-			!entry.label.startsWith("fx_"))
+		if (!families.contains(entry.label.upToFirstOccurrenceOf("_", false, false)))
 			continue;
 
 		auto inserted = expected.emplace(entry.label, entry.function);
@@ -5997,10 +5996,21 @@ void SnexComplexTests::testNativeBuiltinFunctionMapParity()
 
 	expect(expected.size() > 100, "Missing fixed Math or complex-type functions in compiler map");
 
+	// Routing registers both the RuntimeCable builtin and DSP nodes owned by the node map.
+	scriptnode::NativeNodeFunctionMap nodes;
+	nodes.registerStandardNodes();
 	StringArray unclassified;
 	for (const auto& entry : compiler.getFunctionMap())
-		if (expected.find(entry.label) == expected.end() && !entry.label.startsWith("Console_"))
+	{
+		if (expected.find(entry.label) != expected.end() || entry.label.startsWith("Console_"))
+			continue;
+
+		auto node = nodes.getEntries().find(entry.label);
+		if (node == nodes.getEntries().end())
 			unclassified.addIfNotAlreadyThere(entry.label);
+		else
+			expect(node->second == entry.function, "Wrong native pointer: " + entry.label);
+	}
 	expect(unclassified.isEmpty(), "Unclassified builtin labels: " + unclassified.joinIntoString(", "));
 
 	for (const auto& entry : expected)

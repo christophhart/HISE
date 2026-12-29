@@ -172,6 +172,20 @@ tools\snex_playground\buildandtest.bat
 
 The batch file is a thin launcher for the Python script.
 
+## MIR and DLL regression checks
+
+When updating vendored MIR, retain the `combine_substitute` address-use guard in `mir-gen.c`
+unless upstream handles the same case. The valid runtime target callback on Windows x64 can
+produce a store whose value register also supplies the address. Run these focused checks:
+
+```text
+python tools/snex_playground/buildandtest.py --no-cdb --test:snex_complex_tests --solo:runtime-target-dispatch
+python tools/snex_playground/buildandtest.py --no-cdb --test:snex_complex_tests --solo:baselines
+```
+
+The DLL fixtures compare exact bytes with generated LF output. Keep the header checkout rule
+in `network_fixtures/.gitattributes` even on Windows.
+
 ## Standalone editor worker prototype
 
 The standalone editor snapshots the source on the message thread and submits compilation to a dedicated worker. Compilation replaces queued tests and wakes a worker paused before test execution. The selected JIT or interpreter object is tested on the same worker. Use "Pause next test" to park that worker before the next test, and "Resume" to continue; submitting another compile also wakes it. In interpreter mode, click the gutter to attach a breakpoint; a hit pauses the worker before the statement. Hover over a simple variable to inspect its value, or press "Resume" to continue. Conditional and blink-only breakpoints, stepping, and instruction-pointer moves are not implemented yet. Executing native calls cannot be interrupted until the next interpreter statement checkpoint. These controls do not affect the command-line test runner or HISE callbacks.
