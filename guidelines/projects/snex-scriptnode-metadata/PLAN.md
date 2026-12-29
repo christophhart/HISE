@@ -24,7 +24,8 @@ Provide one reliable, qualified metadata catalogue for the entire scriptnode lib
 - [ ] C4.1 - Supply qualified headless metadata to ValueTreeBuilder after R
   Requires: #A, #C2
   Interview: pending
-- [ ] C5.1 - Review the schema and inventory native factories
+- [x] C5.1 - Review the schema and inventory native factories
+  Status: accepted
   Requires: #C1
   Interview: pending
 - [ ] C5.2 - Extract structural traits and verify legacy property parity

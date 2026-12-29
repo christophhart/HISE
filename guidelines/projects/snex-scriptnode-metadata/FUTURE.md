@@ -20,15 +20,6 @@
 
 - Prove cold headless lookup without runtime node registration or UI help. Compare projected wrapper, control, scaling, voice, mode, switch count and resource decisions to native references, including unknown facts and qualified ID collisions. Check both tools and preserve byte-identical DLL goldens.
 
-## C5.1 - Review the schema and inventory native factories
-
-- Reconcile C1 end-to-end evidence and the accepted Javadoc handover. Review the four pilots with `snex-api-catalogue#3.8` as a consumer. Keep optional help separate from structural facts.
-- Build the inventory from native factories, not existing catalogue entries. Track qualified path, effective wrapper, guards, voice support, DSL, both SNEX registration paths and help coverage. Distinguish missing, unknown and explicitly unsupported with reasons. Include clone-related facts without designing clone syntax.
-
-### Acceptance
-
-- Reconcile factory totals by family with a reproducible inventory. Document missing fields, extraction sources, exceptions and a shared record example for the API projection before bulk edits.
-
 ## C5.2 - Extract structural traits and verify legacy property parity
 
 - Replace remaining pilot exceptions with declarative contracts. Compare every relevant `CustomNodeProperties` lookup against qualified records, including `IsCloneCableNode`. Report collisions and undocumented discrepancies rather than copying bare IDs.
@@ -52,6 +43,9 @@
 
 ## C5.4 - Migrate native help and verify API projection
 
+- Author `/** @node factory.id ... */` at the public definition: above the concrete class or its template declaration, or above each public `using` alias for a shared implementation. For macro-generated aliases put the comment immediately before each invocation (e.g. `DEFINE_OP_NODE(mul);` and `DEFINE_MONO_OP_NODE(abs);` in `dsp_nodes/MathNodes.h`). Use the explicit qualified tag, not macro expansion or the generic class name. Move the three existing help pilots out of dedicated prose files too.
+- Move reviewed `SN_DESCRIPTION` text into the source summary. Migrate dependent `getDescription()` readers, including the extraction fallback, before removing `SN_DESCRIPTION` from migrated builtins. Preserve project and third-party compatibility and docs-off builds. Keep website prose import one-time; regenerate downstream help from source. Update the C5.1 inventory help scan to cover the configured Hizywizard inputs, not just `node_docs/docs`.
+
 - For Phases 4/5, join `base/scriptnodeList.json`, `preliminary/<factory>.<id>.json` and `output/<factory>/<id>.md` under `tools/api generator/scriptnode_enrichment/` by exact path/member. Parse frontmatter and embedded YAML. Report added, removed and unmatched IDs against live registrations.
 - Draft ASCII `@node` comments per family from glossary short text, parameter tables, tags, links and reviewed mistakes. Use `glossary.parameters.<id>.desc` vs `parameter-table` groups for short vs extended text. Preserve exact endpoint kinds, convert reviewed mistakes to admonitions and consult `exploration/` for evidence. Review beside source, regenerate with Hizywizard and compare resolved help, preserving fluent exceptions.
 - Reconcile the migration baselines against current C++ IDs and YAML. Review polyphony discrepancies, event routing for `dynamics.envelope_follower`, placement for `routing.global_cable`, output discrepancies and `dynamics.updown_comp.RMS`.
@@ -59,6 +53,7 @@
 
 ### Acceptance
 
+- Verify Hizywizard discovers class, template, alias and both math macro forms by path exactly once. Check regenerated pilot help, no duplicate builtin descriptions and no dependency on prose with docs disabled.
 - Verify resolved help in HISE, LSP and the API projection against the inventory. Check the migration and regeneration cases under C5; retain reviewed exceptions such as reverb Width.
 
 ## C5 - Library-wide extraction, one-time migration and consumer coverage

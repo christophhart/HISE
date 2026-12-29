@@ -98,3 +98,27 @@ Migration baselines are for review, not quotas:
 - 194 paths including 15 templates; 392 parameters on 152 paths. Base/preliminary ID sets match but 21 orders differ. Initial scan: 347 short, 390 long, 392 combined.
 - 11 base/preliminary poly differences (ten mono math operations and `core.snex_node`); 13 website vs preliminary.
 - 23 output differences: seven switches lack `ModulationTargets`; 16 clone/pack/dynamics cases have that child but no preliminary output. `dynamics.updown_comp.RMS` is declared and base 1, preliminary 0. Historical 32-name totals are not the registration coverage criterion.
+
+
+## C5.1 - Review the schema and inventory native factories
+
+### Implementation reflection
+
+#### Discoveries
+
+- Both SNEX node paths have 34 macro registrations plus explicit core.global_mod. Voice and channel declarations match on all 35; only 11 also have direct catalogue records.
+
+#### Follow-ups
+
+- C5.2 should verify source ID mappings and effective wrapper policies against runtime registrations before bulk publication. A source scan cannot establish actual callback dispatch or standalone eligibility.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off the factory inventory and schema review. Source Javadoc and public alias placement recorded for C5.4.
+
+- Reconcile C1 end-to-end evidence and the accepted Javadoc handover. Review the four pilots with `snex-api-catalogue#3.8` as a consumer. Keep optional help separate from structural facts.
+- Build the inventory from native factories, not existing catalogue entries. Track qualified path, effective wrapper, guards, voice support, DSL, both SNEX registration paths and help coverage. Distinguish missing, unknown and explicitly unsupported with reasons. Include clone-related facts without designing clone syntax.
+
+### Acceptance
+
+- Reconcile factory totals by family with a reproducible inventory. Document missing fields, extraction sources, exceptions and a shared record example for the API projection before bulk edits.
