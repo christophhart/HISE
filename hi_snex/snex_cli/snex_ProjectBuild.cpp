@@ -12,32 +12,8 @@ File projectSource(const ProjectContext& project, const String& id)
 	return {};
 }
 
-BuildConfig inspectBuildConfig(const ProjectContext& project, const File& source)
-{
-	if (source == File()) return {};
-	// Match getJavascriptSource() without executing the metadata script or creating a compiler.
-	auto script = source.withFileExtension("js");
-	if (!script.existsAsFile() && project.active())
-		script = project.resolve(script.getFileName(), ProjectContext::Resource::Metadata);
-	const auto text = input::readFile(script).second;
-	auto config = BuildConfig::resolve(text, {}, {});
-	if (project.inventory)
-	{
-		const auto found = project.inventory->nodes.find(source.getFileNameWithoutExtension());
-		if (!config.declaresPolyphonic && found != project.inventory->nodes.end() && found->second.poly != File())
-			config.polyphonic = true;
-	}
-	return config;
-}
-
 namespace projectBuild
 {
-// SNOB stores the expanded pass list rather than the CLI optimization level.
-String passList(const String& level)
-{
-	return BuildSettings::passes(level).joinIntoString(",");
-}
-
 BuildSettings storedSettings(const var& metadata)
 {
 	BuildSettings settings;
@@ -53,14 +29,33 @@ BuildSettings storedSettings(const var& metadata)
 }
 }
 
+BuildConfig inspectBuildConfig(const ProjectContext& project, const File& source)
+{
+	const auto id = source.getFileNameWithoutExtension();
+	const auto& inventory = *project.inventory;
+	const auto text = input::readFile(input::metadataFile(project, source)).second;
+	BuildConfig config;
+	BuildRequests requests;
+	// Use the last published parents as evidence for inheritance. Inspection never builds a parent.
+	const auto parents = inventory.dependents(id);
+	if (parents.isEmpty()) config = BuildConfig::resolve(text, {}, {});
+	for (const auto& parent : parents)
+	{
+		const auto& node = inventory.nodes.at(parent);
+		const auto& metadata = node.dependencies(false).contains(id) ? node.metadata : node.polyMetadata;
+		config = BuildConfig::resolve(text, {}, projectBuild::storedSettings(metadata));
+		requests.request(id, config.settings);
+	}
+	if (!config.declaresPolyphonic) config.polyphonic = inventory.nodes.at(id).poly != File();
+	return config;
+}
+
 StringArray rebuildReasons(const ProjectInventory::Node& node, const File& source, const BuildConfig& config)
 {
 	StringArray reasons;
 	if (node.thirdParty || node.error.isNotEmpty() || !source.existsAsFile()) return reasons;
 
-	auto expected = config.settings;
-	expected.optimizations = projectBuild::passList(expected.optimizations);
-	const auto key = expected.key();
+	const auto key = config.settings.key();
 	auto check = [&](const File& file, const var& metadata, const String& variant)
 	{
 		if (!file.existsAsFile())
@@ -71,7 +66,6 @@ StringArray rebuildReasons(const ProjectInventory::Node& node, const File& sourc
 		if (source.getLastModificationTime() > file.getLastModificationTime())
 			reasons.add("Source newer than " + variant + " SNOB");
 		auto stored = projectBuild::storedSettings(metadata);
-		stored.optimizations = projectBuild::passList(stored.optimizations);
 		if (!stored.definitions.isObject() || stored.key() != key)
 			reasons.add("Changed " + variant + " build settings");
 	};
@@ -105,7 +99,7 @@ struct CommandLineRunner::ProjectBuild
 	{
 		const auto text = runner.networkSource.isNotEmpty() ? runner.networkSource
 		                                                   : runner.getUriContent(runner.getInputUri()).second;
-		if (!text.contains("project")) return {};
+		if (!text.contains("project") && !text.contains("#graph")) return {};
 		jit::GlobalScope scope;
 		scope.setPreprocessorDefinitions(runner.preprocessors);
 		jit::Preprocessor source(text);
@@ -151,7 +145,14 @@ struct CommandLineRunner::ProjectBuild
 		if (child->parse({ "compile", "--input:" + source.getFullPathName() }) != 0)
 			fail(*child, id);
 		child->buildOverrides = root.buildOverrides;
-		child->resolveBuildConfig(parent, id);
+		try
+		{
+			child->resolveBuildConfig(parent, id);
+		}
+		catch (const UriError& error)
+		{
+			throw UriError::fail(path.joinIntoString(" -> ") + ": " + error.errorMessage);
+		}
 		auto& config = child->buildConfig;
 		if (!config.declaresPolyphonic && node.poly != File())
 		{
@@ -198,7 +199,8 @@ struct CommandLineRunner::ProjectBuild
 		{
 			MemoryBlock bytes;
 			snob::Artifact::Metadata metadata;
-			if (!file.loadFileAsData(bytes)) throw UriError::fail("Cannot read " + file.getFullPathName());
+			if (auto r = input::readArtifact(file, bytes); r.failed())
+				throw UriError::fail(file.getFullPathName() + ": " + r.getErrorMessage());
 			if (auto r = snob::Artifact::readMetadata(bytes, metadata); r.failed())
 				throw UriError::fail(r.getErrorMessage());
 			if (id.endsWithIgnoreCase("_poly")) id = id.dropLastCharacters(5);

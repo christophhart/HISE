@@ -8,7 +8,9 @@ static bool matches(const ProjectInventory::Node& node, const File& networks, co
 {
 	if (pattern.isEmpty() || node.id.matchesWildcard(pattern, true)) return true;
 
-	for (const auto& file : { node.mono, node.poly })
+	Array<File> files { node.mono, node.poly };
+	files.addArray(node.conflicts);
+	for (const auto& file : files)
 	{
 		if (file == File()) continue;
 		auto path = file.getRelativePathFrom(networks).replaceCharacter('\\', '/');
@@ -140,7 +142,7 @@ int CommandLineRunner::inspectProject()
 				if (source.existsAsFile())
 				{
 					const auto config = inspectBuildConfig(project, source);
-					reasons = rebuildReasons(node, source, config);
+					if (status || outdatedOnly) reasons = rebuildReasons(node, source, config);
 					if (settings)
 					{
 						effective = config.settings.toJSON();
@@ -203,6 +205,12 @@ int CommandLineRunner::inspectProject()
 		{
 			section("monoPath", node.mono.getFullPathName());
 			if (poly) section("polyPath", node.poly.getFullPathName());
+			if (!node.conflicts.isEmpty())
+			{
+				StringArray paths;
+				for (const auto& file : node.conflicts) paths.add(file.getFullPathName());
+				section("conflictingPaths", var(paths));
+			}
 			if (source.existsAsFile()) section("sourcePath", source.getFullPathName());
 			section("compatible", node.error.isEmpty());
 		}

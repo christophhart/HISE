@@ -787,7 +787,12 @@ void SnexCallableObjectBase::FunctionCollection::initialise()
 		if (functions[i].second != nullptr)
 			channels.add(static_cast<CallbackSlot>(i));
 
-	nodeProperties.channelMaskFromDefinedCallbacks = ChannelMask(channels.block & channels.frame);
+	// Dynamic callbacks accept either fixed channel count, not just other dynamic callbacks.
+	auto supported = [](ChannelMask mask)
+	{
+		return (mask & ChannelMask::DynamicMask) != 0 ? ChannelMask::AllMask : mask;
+	};
+	nodeProperties.channelMaskFromDefinedCallbacks = ChannelMask(supported(channels.block) & supported(channels.frame));
 	nodeProperties.ok = (bool)*this;
 	nodeProperties.initialised = true;
 }

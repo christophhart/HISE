@@ -74,10 +74,10 @@ Combine the following flags, optionally with `--agent` for JSON (`project` and `
 |---|---|
 | `--public-interface` | Parameters, external data, callbacks, channel support, polyphony and modulation |
 | `--dependencies` | Direct and reverse IDs, host requirements, missing dependencies and cycle diagnostics |
-| `--compile-settings` | Stored settings and effective settings for direct source compilation |
+| `--compile-settings` | Stored and resolved settings, using published parents for inherited values |
 | `--status` | Paths, compatibility, diagnostics, freshness, rebuild reasons and cache statistics |
 | `--verbose` | All four categories |
-| `--filter:<glob>` | Match an ID or DspNetworks-relative path with optional `.snob` extension |
+| `--filter:<glob>` | Match an ID or DspNetworks-relative path case-insensitively, with optional `.snob` extension |
 | `--outdated` | Only nodes needing a rebuild |
 | `--errors` | Only nodes with diagnostics |
 
@@ -107,7 +107,9 @@ snex_compiler validate --input:'{PROJECT_FOLDER}Filter_poly.snob'
 is mono; its `_poly.snob` sibling is polyphonic. An explicit `--output` sets the mono destination. The
 `_poly` suffix is reserved. The compile report and optional dumps describe the requested polyphonic variant.
 `validate` reads the exact file named. Publishing a wrapped node without `--poly` retires its previous
-polyphonic sibling. Unrecognized `_poly` files are not silently overwritten or deleted.
+polyphonic sibling. Unrecognized `_poly` files are not silently overwritten or deleted. Both files are
+staged before replacement, with a mono backup for rollback on failure. Two filesystem renames are not
+crash-atomic; do not publish the same node concurrently.
 
 ### Build settings and dependency compilation
 

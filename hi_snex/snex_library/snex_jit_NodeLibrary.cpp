@@ -37,6 +37,13 @@ using namespace scriptnode;
 
 struct LibraryNodeBase
 {
+	static void install(StructType* st, FunctionData f, void* pointer)
+	{
+		f.id = st->id.getChildId(f.id.getIdentifier());
+		st->addJitCompiledMemberFunction(f);
+		st->injectMemberFunctionPointer(f, pointer);
+	}
+
 	// Resolve the declared parameter index at compile time. The resulting call uses the same
 	// native binding as an explicit named setter, including its existing MIR label.
 	static void addIndexedSetter(StructType* st, const NativeNodeInfo* info)
@@ -160,10 +167,7 @@ private:
 		jassert(functionPtr != nullptr);
 		auto nc = useDefaultChannels ? numChannels : numChannelsToUse;
 
-		auto f = ScriptnodeCallbacks::getPrototype(&c, cb, nc);
-		f.id = st->id.getChildId(f.id.getIdentifier());
-		st->addJitCompiledMemberFunction(f);
-		st->injectMemberFunctionPointer(f, functionPtr);
+		install(st, ScriptnodeCallbacks::getPrototype(&c, cb, nc), functionPtr);
 
 	}
 
@@ -316,7 +320,7 @@ void LibraryNodeBase::registerPolyNodeTemplate(Compiler* compiler, const String&
 	jassert(monoGain != nullptr && polyGain != nullptr);
 }
 
-struct ProjectLibraryBuilder
+struct ProjectLibraryBuilder : LibraryNodeBase
 {
 	using Provider = std::shared_ptr<ProjectNodeProvider>;
 	using CB = ScriptnodeCallbacks;
@@ -353,19 +357,25 @@ struct ProjectLibraryBuilder
 			get(storage).processFrame(frame);
 		}
 
+		static void prepare(void* storage, PrepareSpecs* ps)
+		{
+			auto& node = get(storage);
+			if (!node.ownsSnexNode()) return node.prepare(*ps);
+			// An enclosing node may call frames from a block or pass a one-sample block. The
+			// registered overloads constrain dispatch; block size alone does not identify it.
+			auto& child = node.as<SnexCallableObjectNode>();
+			const auto block = child.getBlockChannels();
+			const auto frame = child.getFrameChannels();
+			const bool useBlock = block != 0 && StaticNodeProperties::isChannelMatch(ps->numChannels, block);
+			child.prepareForModes(*ps, useBlock || (block != 0 && frame == 0), !useBlock && frame != 0);
+		}
+
 		static void setValue(void* storage, int index, double value)
 		{
 			if (auto parameter = get(storage).getParameter(index))
 				parameter->callback(value);
 		}
 	};
-
-	static void install(StructType* st, FunctionData f, void* pointer)
-	{
-		f.id = st->id.getChildId(f.id.getIdentifier());
-		st->addJitCompiledMemberFunction(f);
-		st->injectMemberFunctionPointer(f, pointer);
-	}
 
 	static void addSetters(StructType* st, const StringArray& names)
 	{
@@ -414,7 +424,7 @@ struct ProjectLibraryBuilder
 		}
 	}
 
-	static void addCallbacks(StructType* st, Compiler& c, int channels)
+	static void addCallbacks(StructType* st, Compiler& c, int channels, ProjectNodeProvider::Channels modes)
 	{
 		for (auto symbol : { FunctionClass::Constructor, FunctionClass::Destructor })
 		{
@@ -428,7 +438,7 @@ struct ProjectLibraryBuilder
 		{
 			install(st, CB::getPrototype(&c, id, channels), pointer);
 		};
-		add(CB::PrepareFunction, (void*)+[](void* p, PrepareSpecs* ps) { Instance::get(p).prepare(*ps); });
+		add(CB::PrepareFunction, (void*)Instance::prepare);
 		add(CB::ResetFunction, (void*)+[](void* p) { Instance::get(p).reset(); });
 		add(CB::HandleEventFunction, (void*)+[](void* p, HiseEvent* e) { Instance::get(p).handleHiseEvent(*e); });
 		add(CB::SetExternalDataFunction, (void*)+[](void* p, const ExternalData* data, int index)
@@ -440,14 +450,23 @@ struct ProjectLibraryBuilder
 		{
 			Instance::get(p).connectToRuntimeTarget(connect != 0, *target);
 		});
-		install(st, CB::getPrototype(&c, CB::ProcessFunction, 1), (void*)Instance::process<1>);
-		install(st, CB::getPrototype(&c, CB::ProcessFunction, 2), (void*)Instance::process<2>);
-		install(st, CB::getPrototype(&c, CB::ProcessFrameFunction, 1), (void*)Instance::processFrame<1>);
-		install(st, CB::getPrototype(&c, CB::ProcessFrameFunction, 2), (void*)Instance::processFrame<2>);
-		install(st, CB::getPrototype(&c, CB::ProcessFunction, -1),
-		        (void*)+[](void* p, ProcessDataDyn& data) { Instance::get(p).process(data); });
-		install(st, CB::getPrototype(&c, CB::ProcessFrameFunction, -1), (void*)+[](void* p, dyn<float>& frame)
+		auto audio = [&](CB::ID id, int count, void* pointer)
 		{
+			const auto mask = id == CB::ProcessFunction ? modes.block : modes.frame;
+			const bool supported = count < 0 ? (mask & StaticNodeProperties::DynamicMask) != 0
+			                                 : StaticNodeProperties::isChannelMatch(count, mask);
+			if (mask != 0 && supported)
+				install(st, CB::getPrototype(&c, id, count), pointer);
+		};
+		audio(CB::ProcessFunction, 1, (void*)Instance::process<1>);
+		audio(CB::ProcessFunction, 2, (void*)Instance::process<2>);
+		audio(CB::ProcessFrameFunction, 1, (void*)Instance::processFrame<1>);
+		audio(CB::ProcessFrameFunction, 2, (void*)Instance::processFrame<2>);
+		audio(CB::ProcessFunction, -1, (void*)+[](void* p, ProcessDataDyn& data) { Instance::get(p).process(data); });
+		audio(CB::ProcessFrameFunction, -1, (void*)+[](void* p, dyn<float>& frame)
+		{
+			auto& node = Instance::get(p);
+			if (node.ownsSnexNode()) return node.as<SnexCallableObjectNode>().processFrame(frame);
 			switch (frame.size())
 			{
 				case 1: Instance::get(p).processFrame(OpaqueNode::MonoFrame::as(frame.begin())); break;
@@ -492,7 +511,7 @@ struct ProjectLibraryBuilder
 				}
 				return result;
 			};
-			addCallbacks(st, *compiler, channels);
+			addCallbacks(st, *compiler, channels, provider->channels(id));
 			addSetters(st, provider->parameters(id));
 			st->setSizeFromObjectSize(sizeof(Instance));
 			st->finaliseAlignment();
@@ -558,9 +577,7 @@ juce::Result RoutingNodeLibrary::registerTypes()
 	endpoint->setInternalProperty("UseMirLabels", true);
 	auto install = [endpoint](FunctionData f, void* pointer)
 	{
-		f.id = endpoint->id.getChildId(f.id.getIdentifier());
-		endpoint->addJitCompiledMemberFunction(f);
-		endpoint->injectMemberFunctionPointer(f, pointer);
+		LibraryNodeBase::install(endpoint, f, pointer);
 	};
 	for (auto symbol : { FunctionClass::Constructor, FunctionClass::Destructor })
 	{

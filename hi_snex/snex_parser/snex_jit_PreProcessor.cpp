@@ -390,8 +390,11 @@ StringArray Preprocessor::projectNodeIds()
 			token.skip();
 			if (!project || token.currentType != JitTokens::double_colon) continue;
 			token.skip();
-			if (token.currentType == JitTokens::identifier)
-				ids.addIfNotAlreadyThere(String(token.location.location, token.p));
+			if (token.currentType != JitTokens::identifier) continue;
+			const String id(token.location.location, token.p);
+			token.skip();
+			// Only voice-templated nodes are dependencies, not e.g. project::helper().
+			if (token.currentType == JitTokens::lessThan) ids.addIfNotAlreadyThere(id);
 		}
 	}
 	return ids;

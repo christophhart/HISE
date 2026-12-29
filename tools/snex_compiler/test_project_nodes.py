@@ -71,6 +71,35 @@ var Listeners = {onFinish: function(result) {
         self.publish(self.parent, '--poly')
         self.check_audio(self.networks / 'Parent_poly.snob', '--js:' + str(self.script), '--poly')
 
+    def test_block_only_with_one_sample_prepare(self):
+        self.child.write_text('''template <int NV> struct Child
+{
+    SNEX_NODE(Child);
+    void prepare(PrepareSpecs ps) {}
+    void reset() {}
+    void process(ProcessData<1>& pd) { for (auto& s : pd[0]) s = 0.125f; }
+};''')
+        self.parent.write_text(self.parent.read_text().replace('a.prepare(ps);', 'ps.blockSize = 1; a.prepare(ps);'))
+        self.check_audio(self.parent)
+        self.parent.write_text(self.parent.read_text().replace('a.process(pd);',
+                               'span<float, 1> frame = {0.0f}; a.processFrame(frame);'))
+        self.assertIn('processFrame', self.cli('compile', '--input:' + str(self.parent), fail=True))
+
+    def test_nested_frame_only_and_reset(self):
+        self.child.write_text('''template <int NV> struct Child
+{
+    SNEX_NODE(Child);
+    int resets = 0;
+    void prepare(PrepareSpecs ps) {}
+    void reset() { resets++; }
+    void processFrame(span<float, 1>& frame) { frame[0] = (float)resets * 0.125f; }
+};''')
+        self.parent.write_text(self.parent.read_text().replace('a.process(pd); b.process(pd);',
+            'span<float, 1> frame = {0.0f}; a.processFrame(frame); for (auto& s : pd[0]) s = frame[0];'))
+        self.check_audio(self.parent)
+        self.publish(self.parent)
+        self.check_audio(self.parent.with_suffix('.snob'))
+
     def test_parameter_forwarding(self):
         self.child.unlink()
         self.cli('create', '--output:{PROJECT_FOLDER}Child.snex', '--parameters:Volume:0')

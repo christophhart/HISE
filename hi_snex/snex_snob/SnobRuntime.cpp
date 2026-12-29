@@ -104,6 +104,11 @@ struct Runtime::Helpers
 	}
 };
 
+Result Runtime::checkMetadata(const Artifact::Metadata& metadata, int channelCapacity)
+{
+	return Helpers::checkHeader(metadata, channelCapacity);
+}
+
 Result Runtime::checkVoicePair(const Artifact::Metadata& mono, const Artifact::Metadata& poly)
 {
 	if (mono.nodeProperties.isPolyphonic || !poly.nodeProperties.isPolyphonic)

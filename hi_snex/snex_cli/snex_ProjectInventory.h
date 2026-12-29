@@ -9,6 +9,7 @@ struct ProjectInventory
 	{
 		juce::String id, error;
 		juce::File mono, poly;
+		juce::Array<juce::File> conflicts;
 		juce::var metadata, polyMetadata;
 		bool thirdParty = false;
 		juce::File select(bool voices) const;
@@ -26,6 +27,7 @@ struct ProjectInventory
 	int hits = 0, misses = 0;
 
 private:
+	std::map<juce::String, juce::StringArray> reverseEdges;
 	juce::File root, cache;
 	juce::var records;
 	bool discarded = false;

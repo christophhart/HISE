@@ -15,6 +15,13 @@ struct ProjectProvider final : public snex::ProjectNodeProvider,
 		return result;
 	}
 
+	Channels channels(const String& id) const override
+	{
+		using Mask = scriptnode::StaticNodeProperties::ChannelMask;
+		const auto& data = inventory->nodes.at(id).metadata;
+		return { (Mask)(int)data["blockChannelMask"], (Mask)(int)data["frameChannelMask"] };
+	}
+
 	StringArray parameters(const String& id) const override
 	{
 		StringArray result;
@@ -53,11 +60,8 @@ struct ProjectProvider final : public snex::ProjectNodeProvider,
 			// A refresh replaces the metadata object when the file stamp changes.
 			if (snapshot.metadata.getDynamicObject() != metadata.getDynamicObject())
 			{
-				FileInputStream stream(file);
-				if (!stream.openedOk())
-					return stream.getStatus();
 				MemoryBlock bytes;
-				if (auto r = snob::Artifact::readStream(stream, bytes); r.failed())
+				if (auto r = input::readArtifact(file, bytes); r.failed())
 					return r;
 				snapshot = { metadata, std::move(bytes) };
 			}

@@ -11,6 +11,12 @@ static bool isDefinitionName(const String& name)
 	       name.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_");
 }
 
+static bool validDefinition(const Identifier& name, const var& value, bool allowStrings)
+{
+	return isDefinitionName(name.toString()) && (value.isInt() || value.isInt64() ||
+	       (value.isDouble() && std::isfinite((double)value)) || (allowStrings && value.isString()));
+}
+
 static bool parseDefinitionNumber(const String& text, var& value)
 {
 	if (text.isEmpty() || !text.containsOnly("0123456789+-.eE"))
@@ -142,9 +148,7 @@ struct LaunchConfiguration
 		for (const auto& item : object->getProperties())
 		{
 			const auto& v = item.value;
-			if (!isDefinitionName(item.name.toString()) ||
-			    !(v.isInt() || v.isInt64() || (v.isDouble() && std::isfinite((double)v)) ||
-			      (key == Identifier("metadata") && v.isString())))
+			if (!validDefinition(item.name, v, key == Identifier("metadata")))
 				return Result::fail("Invalid " + key.toString() + " definition: " + item.name.toString());
 			if (!dest.hasProperty(item.name)) // Explicit CLI definitions take precedence.
 				dest.getDynamicObject()->setProperty(item.name, v);
@@ -329,6 +333,10 @@ int CommandLineRunner::launch()
 		return 0;
 	}
 
+#if !SNEX_CLI_EMBEDDED
+	// Discovery saw the effective definitions. Only caller overrides may outrank the target's config.
+	preprocessors = buildOverrides["Preprocessors"].clone();
+#endif
 	const auto name = getOption(Options::Config, "default");
 	if (hasOption(Options::WorkingDirectory))
 		launchOverrides.add("--cwd:" + getFile("").getFullPathName());

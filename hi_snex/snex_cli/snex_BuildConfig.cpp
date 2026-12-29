@@ -34,7 +34,9 @@ StringArray BuildSettings::passes(const String& level)
 
 String BuildSettings::key() const
 {
-	return JSON::toString(toJSON(), true, 17);
+	auto canonical = toJSON();
+	canonical.getDynamicObject()->setProperty("Optimizations", var(passes(optimizations)));
+	return JSON::toString(canonical, true, 17);
 }
 
 String BuildConfig::javascript()
@@ -151,8 +153,7 @@ BuildConfig BuildConfig::resolve(const String& script, const var& overrides, con
 				for (const auto& item : v.getDynamicObject()->getProperties())
 				{
 					const auto& n = item.value;
-					if (!isDefinitionName(item.name.toString()) || !(n.isInt() || n.isInt64() || n.isDouble())
-					    || !std::isfinite((double)n))
+					if (!validDefinition(item.name, n, false))
 						throw UriError::fail("Invalid BuildConfig.Preprocessors." + item.name.toString());
 					result.settings.definitions.getDynamicObject()->setProperty(item.name, n);
 				}

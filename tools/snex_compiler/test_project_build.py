@@ -92,6 +92,24 @@ class ProjectBuild(unittest.TestCase):
         self.parent.unlink()
         self.check_audio(target)
 
+    def test_launch_preserves_definition_origin(self):
+        self.script.write_text('''var BuildConfig = {Preprocessors:{A:1, B:2}};
+var CommandLineConfig = {default:{mode:"compile"}};''')
+        self.child.with_suffix('.js').write_text('var BuildConfig = {Preprocessors:{B:3}};')
+        self.cli('launch', '--input:' + str(self.parent))
+        node, = json.loads(self.cli('project', '--filter:Child', '--verbose', '--agent'))['nodes']
+        self.assertEqual(node['compileSettings']['preprocessors'], {'A': 1, 'B': 3})
+        self.assertFalse(node['outdated'])
+        self.cli('launch', '--input:' + str(self.parent), '-DB=5')
+        result = json.loads(self.cli('validate', '--input:{PROJECT_FOLDER}Child.snob', '--agent'))
+        self.assertEqual(result['preprocessors']['B'], 5)
+
+    def test_dependency_diagnostic(self):
+        self.child.with_suffix('.js').write_text('var BuildConfig = {WrapNode:true};')
+        error = self.cli('compile', '--input:' + str(self.parent), fail=True)
+        self.assertIn('Parent -> Child', error)
+        self.assertIn('Child.js', error)
+
     def test_diamond(self):
         for name, value in [('Left', 1), ('Right', 2)]:
             member = 'project::Child<NV> child;'
@@ -105,3 +123,7 @@ class ProjectBuild(unittest.TestCase):
         self.child.with_suffix('.js').write_text('var BuildConfig = {Preprocessors:{KEY:3}};')
         self.publish(self.parent)
         self.check_audio(self.parent.with_suffix('.snob'))
+        self.child.with_suffix('.js').unlink()
+        for name, passes in [('Left', 'O1'), ('Right', 'BinaryOpOptimisation,ConstantFolding,DeadCodeElimination')]:
+            (self.networks / (name + '.js')).write_text('var BuildConfig = {Optimizations:"%s"};' % passes)
+        self.publish(self.parent)

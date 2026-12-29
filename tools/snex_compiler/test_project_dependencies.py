@@ -52,6 +52,11 @@ class Dependencies(unittest.TestCase):
         self.assertIn('Root -> A -> B -> A', self.cli(*self.args, fail=True))
         self.cli('version')
 
+    def test_non_node_qualification(self):
+        (self.root / 'Raw.snex').write_text('#pragma snexclusive\nnamespace project { int helper() { return 12; } }\n'
+                                           'int test() { return project::helper(); }')
+        self.assertIn('Output: 12', self.cli('run', '--input:Raw.snex', '--function:test'))
+
     def test_preprocessing(self):
         self.source.write_text('// project::Comment\n#if ENABLE\nproject::Missing<1> child;\n#endif\n'
                                + self.source.read_text())

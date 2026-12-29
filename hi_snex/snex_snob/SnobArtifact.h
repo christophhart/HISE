@@ -150,6 +150,8 @@ struct Artifact
 	    This only captures the bytes; use read() to check whether they form a valid .snob file.
 	*/
 	static Result readStream(InputStream& stream, MemoryBlock& artifact);
+	/** Header identity for invalidating metadata caches. Not a substitute for validating the bytes. */
+	static String cacheIdentity(InputStream& stream);
 
 	/** Returns a SHA-256 checksum of the source's UTF-8 bytes as a hexadecimal string.
 	    Whitespace and line endings are significant. This can detect whether a saved program

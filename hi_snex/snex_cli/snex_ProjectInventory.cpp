@@ -12,6 +12,8 @@ static var stamp(const File& root, const File& file)
 	object->setProperty("path", file.getRelativePathFrom(root).replaceCharacter('\\', '/'));
 	object->setProperty("mtime", file.getLastModificationTime().toMilliseconds());
 	object->setProperty("size", file.getSize());
+	FileInputStream stream(file);
+	if (stream.openedOk()) object->setProperty("identity", snob::Artifact::cacheIdentity(stream));
 	return result;
 }
 
@@ -23,11 +25,13 @@ static var inspect(const File& mono, const File& poly)
 	auto read = [](const File& file, snob::Artifact::Metadata& metadata) -> String
 	{
 		MemoryBlock bytes;
-		if (!file.loadFileAsData(bytes)) return "Cannot read " + file.getFileName();
+		if (auto r = input::readArtifact(file, bytes); r.failed())
+			return file.getFileName() + ": " + r.getErrorMessage();
 		auto r = snob::Artifact::readMetadata(bytes, metadata);
 		if (r.failed()) return file.getFileName() + ": " + r.getErrorMessage();
-		if (metadata.abiVersion != 1 || metadata.numChannels == 0 || metadata.numChannels > NUM_MAX_CHANNELS)
-			return "Incompatible SNOB: " + file.getFileName();
+		if (metadata.numChannels > NUM_MAX_CHANNELS) return "Unsupported channel count: " + file.getFileName();
+		if (auto check = snob::Runtime::checkMetadata(metadata, (int)metadata.numChannels); check.failed())
+			return file.getFileName() + ": " + check.getErrorMessage();
 		return {};
 	};
 	String error = mono == File() ? "Orphan _poly variant" : read(mono, base);
@@ -52,9 +56,9 @@ static var inspect(const File& mono, const File& poly)
 	return result;
 }
 
-static String digest(const var& data)
+static String digest(const var& files, const var& data)
 {
-	return snob::Artifact::hashSource(JSON::toString(data, true));
+	return snob::Artifact::hashSource(JSON::toString(files, true) + JSON::toString(data, true));
 }
 }
 
@@ -75,11 +79,8 @@ StringArray ProjectInventory::Node::dependencies(bool voices) const
 
 StringArray ProjectInventory::dependents(const String& id) const
 {
-	StringArray result;
-	for (const auto& pair : nodes)
-		if (pair.second.dependencies(false).contains(id) || pair.second.dependencies(true).contains(id))
-			result.add(pair.first);
-	return result;
+	auto found = reverseEdges.find(id);
+	return found == reverseEdges.end() ? StringArray() : found->second;
 }
 
 StringArray ProjectInventory::resolve(const String& rootId, const StringArray& direct, bool voices) const
@@ -116,7 +117,7 @@ ProjectInventory::ProjectInventory(const File& projectRoot, bool clear) : root(p
 	if (!clear && cache.existsAsFile())
 	{
 		auto data = JSON::parse(cache);
-		if ((int)data["version"] == 1 && (int)data["format"] == snob::Artifact::FormatVersion && data["records"].isArray())
+		if ((int)data["version"] == 2 && (int)data["format"] == snob::Artifact::FormatVersion && data["records"].isArray())
 			records = data["records"];
 	}
 	refresh();
@@ -155,7 +156,7 @@ void ProjectInventory::refresh()
 			auto found = previous.find(JSON::toString(files, true));
 			var data;
 			if (found != previous.end() && found->second["metadata"].isObject() &&
-			    found->second["checksum"].toString() == inventory::digest(found->second["metadata"]))
+			    found->second["checksum"].toString() == inventory::digest(files, found->second["metadata"]))
 			{
 				++hits;
 				data = found->second["metadata"];
@@ -168,7 +169,7 @@ void ProjectInventory::refresh()
 				var record(new DynamicObject());
 				record.getDynamicObject()->setProperty("files", files);
 				record.getDynamicObject()->setProperty("metadata", data);
-				record.getDynamicObject()->setProperty("checksum", inventory::digest(data));
+				record.getDynamicObject()->setProperty("checksum", inventory::digest(files, data));
 				next.add(record);
 			}
 			if ((bool)data["raw"]) continue;
@@ -177,9 +178,20 @@ void ProjectInventory::refresh()
 			group.metadata = data["mono"];
 			group.polyMetadata = data["poly"];
 			auto added = nodes.emplace(group.id, group);
-			if (!added.second) added.first->second.error = "Duplicate project ID in Networks and ThirdParty";
+			if (!added.second)
+			{
+				auto& existing = added.first->second;
+				existing.error = "Duplicate project ID in Networks and ThirdParty";
+				for (auto file : { group.mono, group.poly })
+					if (file != File()) existing.conflicts.add(file);
+			}
 		}
 	}
+	reverseEdges.clear();
+	for (const auto& entry : nodes)
+		for (bool poly : { false, true })
+			for (const auto& id : entry.second.dependencies(poly))
+				reverseEdges[id].addIfNotAlreadyThere(entry.first);
 	records = var(next);
 }
 
@@ -201,7 +213,7 @@ Result ProjectInventory::save()
 	refresh();
 	hits = initialHits;
 	var data(new DynamicObject());
-	data.getDynamicObject()->setProperty("version", 1);
+	data.getDynamicObject()->setProperty("version", 2);
 	data.getDynamicObject()->setProperty("format", snob::Artifact::FormatVersion);
 	data.getDynamicObject()->setProperty("records", records);
 	auto text = JSON::toString(data, true);

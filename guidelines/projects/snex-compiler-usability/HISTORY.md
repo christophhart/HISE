@@ -364,6 +364,73 @@ Former M5 was transferred, not completed. `snex-scriptnode-metadata#C6` owns pro
 
 ## M4.9 - Architectural consolidation and duplication audit
 
+### Implementation reflection
+
+#### Discoveries
+
+- Three independent reviews found functional differences behind apparently equivalent code: nested opaque prepare reset twice, launch promoted inherited definitions to overrides, and metadata discovery bypassed bounded reads and runtime interface checks. Consolidated those paths and added regressions.
+
+#### Follow-ups
+
+- Publication now stages both variants and retains a backup for ordinary failures. Two renames are not a crash-atomic transaction. DLL-backed implementations, IDE behavior and XML polyphony remain outside Debug CLI verification.
+
+<!-- end implementation reflection -->
+
 The maintainer requested an independent final audit after the M4.5 investigation initially overlooked
-`TypeInfo::containsHeapStorage()` and the existing local ownership check in `BlockParser`. Compare the
-whole workstream with existing HISE mechanisms before closing it. The audit is pending.
+`TypeInfo::containsHeapStorage()` and the existing local ownership check in `BlockParser`.
+
+### Audit scope and evidence
+
+Compared `snex_fft` merge base `a2e4fc7a6` to M4.8 `c48b6d233`. Of 132 changed paths, 81 belong only to
+this workstream, 42 only to the interleaved prepare-exception-safety workstream, and 9 to both. The
+shared paths cover hardcoded hosts, error handling, native wrappers, opaque nodes, DspNetwork and SNEX
+complex tests. Reviewed those interactions, not a second acceptance audit of the separate safety project.
+Three read-only reviews covered callbacks/ownership, project builds and discovery/inspection. Cross-checked
+findings against implementation, CLI fixtures, published contracts and the branch file inventory.
+
+### Findings and disposition
+
+- High, fixed - `ProjectLibraryBuilder::addCallbacks` forwarded through `OpaqueNode::prepare`, which
+  resets after `SnexCallableObjectNode::prepareForModes` already reset. Block size was also treated as
+  proof of dispatch mode. Use the existing independent channel masks for overload registration and
+  prepare SNEX children once. Keep DLL preparation separate. Confirmed frame-only processing inside a
+  block, one-sample preparation of a block-only child and rejection of an unsupported frame call.
+- Medium, fixed - `FunctionCollection::initialise` intersected mask bits rather than capabilities.
+  Expand dynamic support before computing the legacy paired mask. Hardcoded hosts still request their
+  required modes explicitly. Standalone callback leniency does not replace deployment checks.
+- High, fixed - `CommandLineRunner::launch` promoted BuildConfig definitions into caller overrides.
+  Restore only explicit definitions after discovery. `BuildSettings::key` now compares expanded passes,
+  preventing false conflicts for O1 versus the same named passes. `ProjectBuild::dependency` attaches
+  the path and metadata URI to config errors. One owner emits the missing-config INFO.
+- Medium, fixed - `inspectBuildConfig` used defaults even for published child nodes. Use published parent
+  settings for inheritance, not guessed future CLI overrides. Reuse `input::metadataFile` for sibling and
+  project lookup and `validDefinition` for JS configuration validation. Keep the restricted literal reader:
+  the launch engine executes JS, which would violate inspection and require definitions before discovery.
+- High, fixed - `inventory::inspect` and preflight used unrestricted reads. Use `Artifact::readStream` via
+  `input::readArtifact`; share runtime header checks including parameter callbacks. Cache v2 checksums bind
+  metadata to file stamps and SNOB header identity, including dictionary and version compatibility. An
+  unchanged header cannot prove an unchanged payload; actual loading still validates the full artifact.
+- Medium, fixed - `ProjectInventory::refresh` discarded the second origin of duplicate IDs. Keep conflicts
+  filterable by either path. Index reverse edges once. Keep per-branch forward diagnostics for useful cycle
+  paths. `Preprocessor::projectNodeIds` now requires template syntax and preflight includes graph expansion.
+  This is a token scan, not a semantic availability guarantee. A resolved-only query cannot discover missing
+  types before registration or cover retained runtime branches. The `project` template namespace is reserved.
+- Medium, mitigated - `publishVariants` previously wrote backup bytes during failure recovery. Stage both
+  outputs before replacing and restore via same-directory rename. A failed rollback reports the retained
+  backup. No crash recovery or concurrent same-node publishing guarantee; disk-full injection not tested.
+- Low, consolidated - `LibraryNodeBase::install` now shares native callback registration across builtins,
+  routing and project types. Dynamic parameter setters and instance-bound placement remain distinct from
+  compile-time native maps. Keep `StructType::visitOpaqueMembers`, `scheduleRootLifetime` and native root
+  replay for ownership, failed construction and reverse teardown. No additional MIR registry or TLS.
+- Justified separation - M3's host context does not require `FileHandlerBase` or a controller. The backend
+  `BackendDllManager` snapshot reserves DLL names and uses SnobFiles, unlike CLI top-level pair discovery.
+  Reuse opaque instances and artifact APIs, not backend folder policy. C6 and L6 remain separate consumers.
+
+### Verification and limits
+
+- Debug build and all 106 focused CLI tests passed, including the M4.8 suites plus launch inheritance,
+  equivalent optimization spellings, config diagnostics, cache identity, oversized files, conflict filters,
+  non-node qualifications, nested modes and reset counts. Branch and working diff whitespace checks passed.
+- No HISE build, unit-test execution, exported plugin, native DLL adapter or hardware audio profiling.
+  The playground fixture change was inspected, not run. Parent-based inspection uses published settings;
+  future CLI flags and runtime-only branches can change actual requirements. No acceptance implied.

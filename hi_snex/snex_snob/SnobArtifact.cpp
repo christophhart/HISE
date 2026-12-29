@@ -482,6 +482,14 @@ struct Artifact::Helpers
 	};
 };
 
+String Artifact::cacheIdentity(InputStream& stream)
+{
+	Helpers::Header header;
+	if (header.read(stream).failed()) return {};
+	return String::toHexString(header.storedHash, sizeof(header.storedHash), 0) + ":" +
+	       String(LanguageVersion) + ":" + String(LibraryVersion) + ":" + String((int64)Helpers::dictionaryId());
+}
+
 Result Artifact::readStream(InputStream& stream, MemoryBlock& artifact)
 {
 	const auto length = stream.getTotalLength();

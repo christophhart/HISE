@@ -70,6 +70,21 @@ class Inventory(unittest.TestCase):
         self.assertEqual(self.stats(), dict(hits=1, misses=0))
         shutil.copy(self.mono, self.third / 'Foo.snob')
         self.assertIn('Duplicate', str(self.cli('version')['warnings']))
+        item, = self.cli('project', '--errors', '--filter:ThirdParty/*', '--status')['nodes']
+        self.assertIn('ThirdParty', item['conflictingPaths'][0])
+
+    def test_cache_identity_and_bounded_reads(self):
+        stamp = self.mono.stat().st_mtime_ns
+        data = bytearray(self.mono.read_bytes())
+        data[20] ^= 1
+        self.mono.write_bytes(data)
+        os.utime(self.mono, ns=(stamp, stamp))
+        report = self.cli('version')
+        self.assertEqual(report['project']['cache']['misses'], 1)
+        self.assertIn('checksum mismatch', str(report['warnings']))
+        with (self.third / 'Oversize.snob').open('wb') as stream:
+            stream.truncate(66 * 1024 * 1024)
+        self.assertIn('size limit', str(self.cli('version')['warnings']))
 
     def test_concurrency(self):
         self.cache.unlink()

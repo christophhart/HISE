@@ -94,6 +94,9 @@ public:
 	/** Checks that two published voice specializations expose the same node interface. */
 	static Result checkVoicePair(const Artifact::Metadata& mono, const Artifact::Metadata& poly);
 
+	/** Validate already decoded metadata without constructing a program. */
+	static Result checkMetadata(const Artifact::Metadata& metadata, int channelCapacity);
+
 	/** Checks a saved program without creating executable functions or running it.
 
 	    Verifies the container, payload encoding, channel capacity and callback metadata.

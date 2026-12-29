@@ -1468,10 +1468,9 @@ int CommandLineRunner::validateInternal(const File& f)
 {
 	MemoryBlock mb;
 
-	if (f.loadFileAsData(mb))
-		return validateArtifact(mb);
-
-	logError("Cannot read SNOB: " + f.getFullPathName());
+	auto read = input::readArtifact(f, mb);
+	if (read.wasOk()) return validateArtifact(mb);
+	logError("Cannot read SNOB: " + f.getFullPathName() + ": " + read.getErrorMessage());
 	return 1;
 }
 
@@ -1479,7 +1478,6 @@ void CommandLineRunner::publishVariants(const File& destination, const MemoryBlo
 {
 	const auto sibling = destination.getSiblingFile(destination.getFileNameWithoutExtension() + "_poly.snob");
 	const bool manageSibling = hasOption(Options::WrapNodeClass) || networkSource.isNotEmpty();
-	MemoryBlock previous;
 	const bool hadMono = destination.existsAsFile();
 	const bool changeSibling = poly != nullptr || (manageSibling && sibling.existsAsFile());
 	if (changeSibling && sibling.exists())
@@ -1487,24 +1485,37 @@ void CommandLineRunner::publishVariants(const File& destination, const MemoryBlo
 		// An older standalone project may have used the now reserved suffix for an unrelated node.
 		MemoryBlock existing;
 		snex::snob::Artifact::Metadata metadata;
-		if (!sibling.existsAsFile() || !sibling.loadFileAsData(existing) ||
+		if (!sibling.existsAsFile() || input::readArtifact(sibling, existing).failed() ||
 		    snex::snob::Artifact::readMetadata(existing, metadata).failed() || !metadata.nodeProperties.isPolyphonic)
 			throw UriError::fail("Cannot replace unrecognised _poly sibling: " + sibling.getFullPathName());
 	}
-	if (changeSibling && hadMono && !destination.loadFileAsData(previous))
-		throw UriError::fail("Cannot back up SNOB: " + destination.getFullPathName());
-
-	if (!destination.replaceWithData(mono.getData(), mono.getSize()))
-		throw UriError::fail("Cannot write output file: " + destination.getFullPathName());
-
-	if (changeSibling && !(poly ? sibling.replaceWithData(poly->getData(), poly->getSize()) : sibling.deleteFile()))
+	// Finish every potentially large write before replacing either variant. A same-directory
+	// backup allows rollback by rename even if the second replacement runs out of disk space.
+	auto temporary = [&] { return destination.getSiblingFile(".snex-" + Uuid().toString() + ".tmp"); };
+	TemporaryFile stagedMono(destination, temporary()), stagedPoly(sibling, temporary());
+	if (!stagedMono.getFile().replaceWithData(mono.getData(), mono.getSize()) ||
+	    (poly && !stagedPoly.getFile().replaceWithData(poly->getData(), poly->getSize())))
+		throw UriError::fail("Cannot stage SNOB: " + destination.getFullPathName());
+	const auto backup = temporary();
+	if (changeSibling && hadMono && !destination.copyFileTo(backup))
 	{
-		const bool restored = hadMono ? destination.replaceWithData(previous.getData(), previous.getSize())
-		                              : destination.deleteFile();
+		backup.deleteFile();
+		throw UriError::fail("Cannot back up SNOB: " + destination.getFullPathName());
+	}
+	if (!stagedMono.overwriteTargetFileWithTemporary())
+	{
+		backup.deleteFile();
+		throw UriError::fail("Cannot write output file: " + destination.getFullPathName());
+	}
+	if (changeSibling && !(poly ? stagedPoly.overwriteTargetFileWithTemporary() : sibling.deleteFile()))
+	{
+		const bool restored = hadMono ? backup.replaceFileIn(destination) : destination.deleteFile();
 		if (!restored)
-			logError("Cannot roll back SNOB: " + destination.getFullPathName());
+			logError("Cannot roll back SNOB: " + destination.getFullPathName() +
+			         (hadMono ? "; previous file: " + backup.getFullPathName() : String()));
 		throw UriError::fail("Cannot update polyphonic SNOB: " + sibling.getFullPathName());
 	}
+	if (changeSibling && hadMono) backup.deleteFile();
 
 	logMessage("Output file: " + destination.getFullPathName() + " - wrote " + String(mono.getSize()) + " bytes");
 	if (poly != nullptr)
@@ -1876,14 +1887,19 @@ void CommandLineRunner::resolveBuildConfig(const BuildSettings& parent, const St
 		explicitValues->setProperty("Preprocessors", preprocessors);
 	}
 	const auto source = getJavascriptSource();
-	buildConfig = BuildConfig::resolve(source.content.second, buildOverrides, parent);
+	try
+	{
+		buildConfig = BuildConfig::resolve(source.content.second, buildOverrides, parent);
+	}
+	catch (const UriError& error)
+	{
+		throw UriError::fail(source.uri + ": " + error.errorMessage);
+	}
 	// The SNOB exporter serializes an empty pass list as O0, unlike a JIT session. Make the
 	// resolved project default explicit so a direct publication stays fresh when used as a child.
 	const bool publishing = project.active() && selectedMode.action == Action::Compile;
 	if (dependency.isEmpty() && !buildConfig.declared && !publishing)
 		return;
-	if (!buildConfig.declared && dependency.isNotEmpty())
-		logMessage(dependency + ": no BuildConfig; inheriting parent settings");
 	const auto& settings = buildConfig.settings;
 	preprocessors = settings.definitions;
 	for (const auto& entry : metadataDefinitions.getDynamicObject()->getProperties())
