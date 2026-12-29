@@ -1,5 +1,7 @@
 # snex-javadoc
 
+Project status: Completed
+
 North Star: The work on the different metadata models surfaced the requirement of a Javadoc style comment parser and this project implements this in a reusable model that can also be used by HISE developers to provide the same inbuilt autocomplete facilities for client-written code.
 
 Turn Javadoc-style comments into shared inline help for user code and built-in SNEX and scriptnode APIs.

@@ -4,7 +4,7 @@
 
 ### Execution and ownership
 
-- J is agreed design, parked and not implemented. Resume only after `snex` completes review R, not merely D/E compilation. Recheck editor assumptions then. Execute J-A -> J-C -> J-B: prove the format without consumers, migrate builtins under comparison, then bind live comments. Stop for semantic conflicts or failed gates. Decisions 1-13 are contracts, not milestone numbers.
+- J was implemented and accepted in J-A -> J-C -> J-B order: prove the format without consumers, migrate builtins under comparison, then bind live comments. The `snex` review R gate was satisfied. Stop for semantic conflicts or failed gates. Decisions 1-13 are contracts, not milestone numbers.
 - `snex-api-catalogue` owns registration, OpenAPI and publishing. `snex-scriptnode-metadata` owns structural facts and C5 bulk website migration. H5 in `snex-interactive-graph` owns embedded editor behavior, not a second binder. No publishing dependency.
 - Leave HiseScript, its generator, XmlApi resources and editors untouched. No user-project OpenAPI, new presentation tools or Markdown file export. Never derive types, signatures, defaults, ranges, units, routing, callback behavior or capabilities from prose. No audio-thread work or static registration order dependencies.
 
@@ -39,7 +39,7 @@
 
 - The first meaningful content of a marked C++ block, on the opening or following line, names the public declaration: `@node core.gain`, `@class PolyData`, `@namespace Math`, `@field PrepareSpecs.sampleRate`, `@method Math.abs` or `@method Math.abs(float)`. The parser keeps identity opaque.
 - Resolve exact overload before shared method then fallback. Build lookup signatures from registered types at binding time. Normalize only insignificant whitespace, preserve type distinctions and diagnose ambiguity. Do not extend `Callable::parseSignature`: it expects a return type and limits argument vocabulary and count.
-- Bind at finalization independently of builder order, with no per-node registration. Explicit fluent scalars win silently; fill gaps from comments. Append collections stably, deduplicate tags and links. Keep typed builders, programmatic exceptions and fallback. Combine shared and node callback text without altering real overloads, generated facts or native availability. Any `withJavadoc()` convenience must use the same parser and merge path.
+- Bind at finalization with no per-node registration. Treat automatic Javadoc as the first builder call: apply shared method help, then exact overload overrides, then explicit fluent calls including `withJavadoc()` in invocation order. Scalars use last-write-wins; append collections stably and deduplicate tags and links. Keep typed builders, programmatic exceptions and fallback for remaining gaps. Combine shared and node callback text without altering real overloads, generated facts or native availability.
 
 ### Comparison and live binding (decisions 13 and 7)
 

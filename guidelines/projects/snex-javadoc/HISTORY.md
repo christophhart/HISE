@@ -408,3 +408,8 @@ Publish precise warnings through debounced diagnostics. Compare embedded and LSP
 - Compare nested and multiple matches, transformations, unresolved symbols, overloads, malformed comments and documented versus undocumented declarations.
 - Edits refresh without stale help, unrelated candidates, compilation failures or F5. F5 remains explicit DSP compilation.
 - Require live UI review.
+
+
+## _lifecycle - Project transitions
+
+- 2026-12-29: Active -> Completed
