@@ -90,19 +90,23 @@ namespace snex::docs::index::wrapped
 {
 inline auto create()
 {
-	return integer("index::wrapped")
-		.withDescription("Use a wrapped integer index for circular buffers. A position equal to the buffer "
-			"length reads the first element again. Use `index::wrapped<0>` for a variable-length buffer.")
-		.withExample(R"cpp(
-			float readCircular(block& buffer, int position)
-			{
-				if (buffer.size() == 0)
-					return 0.0f;
-
-				index::wrapped<0> i;
-				i = position;
-				return buffer[i];
-			})cpp");
+	/** @class index::wrapped
+	 *  Use a wrapped integer index for circular buffers. A position equal to the buffer length reads the first
+	 *  element again. Use `index::wrapped<0>` for a variable-length buffer.
+	 *  @example
+	 *  ```cpp
+	 *  float readCircular(block& buffer, int position)
+	 *  {
+	 *  	if (buffer.size() == 0)
+	 *  		return 0.0f;
+	 *
+	 *  	index::wrapped<0> i;
+	 *  	i = position;
+	 *  	return buffer[i];
+	 *  }
+	 *  ```
+	 */
+	return integer("index::wrapped");
 }
 } // namespace snex::docs::index::wrapped
 
@@ -110,9 +114,11 @@ namespace snex::docs::index::clamped
 {
 inline auto create()
 {
+	/** @class index::clamped
+	 *  Hold the nearest endpoint when a position falls outside the array. Use this for a one-shot envelope where
+	 *  reading past the end should repeat the last value rather than restart.
+	 */
 	return integer("index::clamped")
-		.withDescription("Hold the nearest endpoint when a position falls outside the array. Use this for a "
-			"one-shot envelope where reading past the end should repeat the last value rather than restart.")
 		.withHint("For `index::clamped<8>` the last valid position is 7. A bound of 0 uses the container size, "
 			"but does not make an empty container readable.");
 }
@@ -122,17 +128,21 @@ namespace snex::docs::index::looped
 {
 inline auto create()
 {
-	return loopFields(integer("index::looped", true))
-		.withDescription("Play an intro once, then wrap around a repeating section. Set the loop in element "
-			"units before reading. For example, `[2, 5)` produces positions 0, 1, 2, 3, 4, 2, 3 and so on.")
-		.withExample(R"cpp(
-			float readLoop(span<float, 8>& samples, int position)
-			{
-				index::looped<8> i;
-				i.setLoopRange(2, 5);
-				i = position;
-				return samples[i];
-			})cpp");
+	/** @class index::looped
+	 *  Play an intro once, then wrap around a repeating section. Set the loop in element units before reading. For
+	 *  example, `[2, 5)` produces positions 0, 1, 2, 3, 4, 2, 3 and so on.
+	 *  @example
+	 *  ```cpp
+	 *  float readLoop(span<float, 8>& samples, int position)
+	 *  {
+	 *  	index::looped<8> i;
+	 *  	i.setLoopRange(2, 5);
+	 *  	i = position;
+	 *  	return samples[i];
+	 *  }
+	 *  ```
+	 */
+	return loopFields(integer("index::looped", true));
 }
 } // namespace snex::docs::index::looped
 
@@ -140,11 +150,13 @@ namespace snex::docs::index::unsafe
 {
 inline auto create()
 {
-	return integer("index::unsafe", false, true)
-		.withDescription("Use an unchecked position only when the caller guarantees a valid element. "
-			"Neither assignment nor lookup wraps or clamps it.")
-		.withWarning("Out-of-range access can read or write invalid memory. With interpolation every neighbour "
-			"must be valid, even when its weight is zero.");
+	/** @class index::unsafe
+	 *  Use an unchecked position only when the caller guarantees a valid element. Neither assignment nor lookup
+	 *  wraps or clamps it.
+	 *  @warning Out-of-range access can read or write invalid memory. With interpolation every neighbour must be
+	 *  valid, even when its weight is zero.
+	 */
+	return integer("index::unsafe", false, true);
 }
 } // namespace snex::docs::index::unsafe
 
@@ -152,10 +164,12 @@ namespace snex::docs::index::normalised
 {
 inline auto create()
 {
-	return floating("index::normalised")
-		.withDescription("Express a position as a fraction of the full array length. The position is multiplied "
-			"by the length, not the last index. Wrap this type in `index::lerp` or `index::hermite` to blend samples.")
-		.withHint("At 1.0 a wrapped index returns to the first element while a clamped index holds the last one.");
+	/** @class index::normalised
+	 *  Express a position as a fraction of the full array length. The position is multiplied by the length, not the
+	 *  last index. Wrap this type in `index::lerp` or `index::hermite` to blend samples.
+	 *  @hint At 1.0 a wrapped index returns to the first element while a clamped index holds the last one.
+	 */
+	return floating("index::normalised");
 }
 } // namespace snex::docs::index::normalised
 
@@ -163,9 +177,11 @@ namespace snex::docs::index::unscaled
 {
 inline auto create()
 {
-	return floating("index::unscaled")
-		.withDescription("Store a fractional position in element units, for example a sample playhead. "
-			"At 2.25 a direct lookup reads element 2. With `index::lerp` it blends 25 percent toward element 3.");
+	/** @class index::unscaled
+	 *  Store a fractional position in element units, for example a sample playhead. At 2.25 a direct lookup reads
+	 *  element 2. With `index::lerp` it blends 25 percent toward element 3.
+	 */
+	return floating("index::unscaled");
 }
 } // namespace snex::docs::index::unscaled
 
@@ -173,27 +189,37 @@ namespace snex::docs::index::lerp
 {
 inline auto create()
 {
+	/** @class index::lerp
+	 *  Blend two adjacent elements linearly. The wrapped floating-point index supplies the position units and
+	 *  applies its bounds policy to both reads.
+	 *  @example
+	 *  ```cpp
+	 *  using Phase = index::normalised<float, index::wrapped<0>>;
+	 *
+	 *  float readCycle(block& table, float phase)
+	 *  {
+	 *  	if (table.size() == 0)
+	 *  		return 0.0f;
+	 *
+	 *  	index::lerp<Phase> i;
+	 *  	i = phase;
+	 *  	return table[i];
+	 *  }
+	 *  ```
+	 */
 	return interpolator("index::lerp")
-		.withDescription("Blend two adjacent elements linearly. The wrapped floating-point index supplies the "
-			"position units and applies its bounds policy to both reads.")
+		/** @method index::lerp.getInterpolated
+		 *  Blend two supplied values without reading the current position or a container.
+		 *  @returns `x0 + (x1 - x0) * alpha` in the index precision.
+		 *  @param x0: Left sample.
+		 *  @param x1: Right sample.
+		 *  @param alpha: Fraction from 0 at the left sample to 1 at the right sample.
+		 */
 		.withMethod(Method("getInterpolated")
-			.withDescription("Blend two supplied values without reading the current position or a container.")
-			.withReturnType("auto", "`x0 + (x1 - x0) * alpha` in the index precision.")
-			.withArgument("auto", "x0", "Left sample.")
-			.withArgument("auto", "x1", "Right sample.")
-			.withArgument("auto", "alpha", "Fraction from 0 at the left sample to 1 at the right sample."))
-		.withExample(R"cpp(
-			using Phase = index::normalised<float, index::wrapped<0>>;
-
-			float readCycle(block& table, float phase)
-			{
-				if (table.size() == 0)
-					return 0.0f;
-
-				index::lerp<Phase> i;
-				i = phase;
-				return table[i];
-			})cpp");
+			.withReturnType("auto", "")
+			.withArgument("auto", "x0", "")
+			.withArgument("auto", "x1", "")
+			.withArgument("auto", "alpha", ""));
 }
 } // namespace snex::docs::index::lerp
 
@@ -201,25 +227,37 @@ namespace snex::docs::index::hermite
 {
 inline auto create()
 {
+	/** @class index::hermite
+	 *  Use four neighbouring samples for cubic Hermite interpolation between the middle two. The outer samples
+	 *  determine the slopes. The result can overshoot the input range.
+	 *  @example
+	 *  ```cpp
+	 *  using Position = index::unscaled<double, index::clamped<8>>;
+	 *
+	 *  double readCurve(span<double, 8>& points, double position)
+	 *  {
+	 *  	index::hermite<Position> i;
+	 *  	i = position;
+	 *  	return points[i];
+	 *  }
+	 *  ```
+	 */
 	return interpolator("index::hermite")
-		.withDescription("Use four neighbouring samples for cubic Hermite interpolation between the middle "
-			"two. The outer samples determine the slopes. The result can overshoot the input range.")
+		/** @method index::hermite.getInterpolated
+		 *  Interpolate four supplied samples without reading the container.
+		 *  @returns Cubic result in the index precision.
+		 *  @param x0: Sample before the left endpoint.
+		 *  @param x1: Left endpoint.
+		 *  @param x2: Right endpoint.
+		 *  @param x3: Sample after the right endpoint.
+		 *  @param alpha: Fraction from 0 at `x1` to 1 at `x2`.
+		 */
 		.withMethod(Method("getInterpolated")
-			.withDescription("Interpolate four supplied samples without reading the container.")
-			.withReturnType("auto", "Cubic result in the index precision.")
-			.withArgument("auto", "x0", "Sample before the left endpoint.")
-			.withArgument("auto", "x1", "Left endpoint.")
-			.withArgument("auto", "x2", "Right endpoint.")
-			.withArgument("auto", "x3", "Sample after the right endpoint.")
-			.withArgument("auto", "alpha", "Fraction from 0 at `x1` to 1 at `x2`."))
-		.withExample(R"cpp(
-			using Position = index::unscaled<double, index::clamped<8>>;
-
-			double readCurve(span<double, 8>& points, double position)
-			{
-				index::hermite<Position> i;
-				i = position;
-				return points[i];
-			})cpp");
+			.withReturnType("auto", "")
+			.withArgument("auto", "x0", "")
+			.withArgument("auto", "x1", "")
+			.withArgument("auto", "x2", "")
+			.withArgument("auto", "x3", "")
+			.withArgument("auto", "alpha", ""));
 }
 } // namespace snex::docs::index::hermite

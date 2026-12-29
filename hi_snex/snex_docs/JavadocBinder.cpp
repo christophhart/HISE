@@ -1,4 +1,29 @@
 // Included by Helpers.cpp inside snex::docs. Bind only after all positional fields exist.
+
+// A wrapped paragraph in a builtin comment replaces adjacent C++ string literals. Keep
+// Markdown blocks, explicit breaks, details and code intact. Never reflow fluent text.
+static void foldBuiltinParagraph(String& text)
+{
+	if (!text.containsChar('\n') || text.contains("\n\n") || text.contains("  \n")
+	    || text.contains("\\\n") || text.contains("```")) return;
+
+	auto lines = juce::StringArray::fromLines(text);
+	for (const auto& line : lines)
+	{
+		if (String(" \t#>*-|+~").containsChar(line[0])) return;
+		auto digits = line.initialSectionContainingOnly("0123456789");
+		if (digits.isNotEmpty() && (line.startsWith(digits + ". ") || line.startsWith(digits + ") "))) return;
+	}
+	text = lines.joinIntoString(" ");
+}
+
+static void foldBuiltinHelp(hise::javadoc::Binding& help)
+{
+	foldBuiltinParagraph(help.description);
+	foldBuiltinParagraph(help.returns);
+	for (auto& m : help.members) foldBuiltinParagraph(m.description);
+	for (auto& note : help.notes) foldBuiltinParagraph(note.body);
+}
 template <typename D> juce::Result Declaration<D>::finish(Item& item, hise::javadoc::Binding help,
                                                          const hise::javadoc::Resource& source,
                                                          const Item& owner) const
@@ -86,6 +111,7 @@ juce::Result Class::bindMetadata(Item::Ptr& output, const hise::javadoc::Resourc
 	for (const auto& field : members)
 		if (auto* doc = source.find("field", name + "." + field.name))
 			help.setMember("member", field.name, doc->getDescription(), doc->getDetails());
+	foldBuiltinHelp(help);
 	if (auto r = finish(*item, help, source, *item); r.failed()) return r;
 
 	std::set<String> matched;
@@ -109,6 +135,7 @@ juce::Result Class::bindMetadata(Item::Ptr& output, const hise::javadoc::Resourc
 		Help methodHelp;
 		methodHelp.apply(source.find("method", id));
 		methodHelp.apply(exact);
+		foldBuiltinHelp(methodHelp);
 		if (auto r = method.finish(*target, methodHelp, source, *item); r.failed()) return r;
 	}
 	output = item;

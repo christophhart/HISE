@@ -69,48 +69,66 @@ namespace snex::docs::ModValue
 {
 inline auto getChangedValue()
 {
+	/** @method ModValue.getChangedValue
+	 *  Reads the pending modulation value and clears the change flag.
+	 *  @returns 1 if a change was pending, otherwise 0.
+	 *  @param value: Receives the stored value. Unchanged if no change was pending.
+	 *  @example
+	 *  ```cpp
+	 *  ModValue mod;
+	 *
+	 *  int handleModulation(double& value)
+	 *  {
+	 *  	return mod.getChangedValue(value);
+	 *  }
+	 *  ```
+	 */
 	return Method("getChangedValue")
-		.withDescription("Reads the pending modulation value and clears the change flag.")
-		.withReturnType("int", "1 if a change was pending, otherwise 0.")
-		.withArgument("double&", "value", "Receives the stored value. Unchanged if no change was pending.")
-		.withExample(R"cpp(
-			ModValue mod;
-
-			int handleModulation(double& value)
-			{
-				return mod.getChangedValue(value);
-			})cpp");
+		.withReturnType("int", "")
+		.withArgument("double&", "value", "");
 }
 
 inline auto getModValue()
 {
+	/** @method ModValue.getModValue
+	 *  Reads the modulation value without clearing the change flag.
+	 *  @returns The current modulation value.
+	 */
 	return Method("getModValue")
-		.withDescription("Reads the modulation value without clearing the change flag.")
-		.withReturnType("double", "The current modulation value.");
+		.withReturnType("double", "");
 }
 
 inline auto setModValue()
 {
+	/** @method ModValue.setModValue
+	 *  Sets the change flag even if the value stays the same.
+	 *  @param newValue: The modulation value to store.
+	 */
 	return Method("setModValue")
-		.withDescription("Sets the change flag even if the value stays the same.")
-		.withArgument("double", "newValue", "The modulation value to store.");
+		.withArgument("double", "newValue", "");
 }
 
 inline auto setModValueIfChanged()
 {
+	/** @method ModValue.setModValueIfChanged
+	 *  Updates the value and sets the change flag only if the stored float would change.
+	 *  @param newValue: The modulation value to compare and store.
+	 */
 	return Method("setModValueIfChanged")
-		.withDescription("Updates the value and sets the change flag only if the stored float would change.")
-		.withArgument("double", "newValue", "The modulation value to compare and store.");
+		.withArgument("double", "newValue", "");
 }
 
 inline auto create()
 {
+	/** @class ModValue
+	 *  Stores a modulation value between processing and `handleModulation()`. Use `setModValueIfChanged()` to avoid
+	 *  sending the same value twice, then consume the update with `getChangedValue()` in the callback.
+	 *  @member changed: Set when an update is pending. `getChangedValue()` clears this flag.
+	 *  @member modValue: Stored value. Use `setModValue()` to also set the change flag.
+	 */
 	return Class("ModValue")
-		.withDescription("Stores a modulation value between processing and `handleModulation()`. "
-			"Use `setModValueIfChanged()` to avoid sending the same value twice, then consume the update "
-			"with `getChangedValue()` in the callback.")
-		.withMember("int", "changed", "Set when an update is pending. `getChangedValue()` clears this flag.")
-		.withMember("float", "modValue", "Stored value. Use `setModValue()` to also set the change flag.")
+		.withMember("int", "changed", "")
+		.withMember("float", "modValue", "")
 		.withMethod(getChangedValue())
 		.withMethod(getModValue())
 		.withMethod(setModValue())
@@ -184,28 +202,32 @@ namespace snex::docs::sfloat
 {
 inline auto create()
 {
-	return Ramp::create("sfloat", "float")
-		.withDescription("Smooth a `float` parameter such as gain with a linear ramp. Set the duration in "
-			"`prepare()`, call `set()` when the target changes, then call `advance()` once per audio frame.")
-		.withExample(R"cpp(
-			sfloat gain;
-
-			void prepare(PrepareSpecs specs)
-			{
-				gain.prepare(specs.sampleRate, 20.0);
-				gain.set(1.0f);
-				gain.reset();
-			}
-
-			void setGain(float target)
-			{
-				gain.set(target);
-			}
-
-			void processFrame(span<float, 2>& frame)
-			{
-				frame *= gain.advance();
-			})cpp");
+	/** @class sfloat
+	 *  Smooth a `float` parameter such as gain with a linear ramp. Set the duration in `prepare()`, call `set()`
+	 *  when the target changes, then call `advance()` once per audio frame.
+	 *  @example
+	 *  ```cpp
+	 *  sfloat gain;
+	 *
+	 *  void prepare(PrepareSpecs specs)
+	 *  {
+	 *  	gain.prepare(specs.sampleRate, 20.0);
+	 *  	gain.set(1.0f);
+	 *  	gain.reset();
+	 *  }
+	 *
+	 *  void setGain(float target)
+	 *  {
+	 *  	gain.set(target);
+	 *  }
+	 *
+	 *  void processFrame(span<float, 2>& frame)
+	 *  {
+	 *  	frame *= gain.advance();
+	 *  }
+	 *  ```
+	 */
+	return Ramp::create("sfloat", "float");
 }
 } // namespace snex::docs::sfloat
 
@@ -213,10 +235,12 @@ namespace snex::docs::sdouble
 {
 inline auto create()
 {
-	return Ramp::create("sdouble", "double")
-		.withDescription("Use this double-precision linear ramp instead of `sfloat` when the target and "
-			"intermediate values need `double` precision. Call `prepare()` with the update rate and duration, "
-			"then `set()` a target and `advance()` once per update.");
+	/** @class sdouble
+	 *  Use this double-precision linear ramp instead of `sfloat` when the target and intermediate values need
+	 *  `double` precision. Call `prepare()` with the update rate and duration, then `set()` a target and
+	 *  `advance()` once per update.
+	 */
+	return Ramp::create("sdouble", "double");
 }
 } // namespace snex::docs::sdouble
 
@@ -224,320 +248,451 @@ namespace snex::docs::HiseEvent
 {
 inline auto getNoteNumber()
 {
+	/** @method HiseEvent.getNoteNumber
+	 *  Reads the note number before event transposition. Use `getFrequency()` for the pitch including transposition
+	 *  and tuning.
+	 *  @returns MIDI note number from 0 to 127. Middle C is 60.
+	 */
 	return Method("getNoteNumber")
-		.withDescription("Reads the note number before event transposition. Use `getFrequency()` for the "
-			"pitch including transposition and tuning.")
-		.withReturnType("int", "MIDI note number from 0 to 127. Middle C is 60.");
+		.withReturnType("int", "");
 }
 
 inline auto getVelocity()
 {
+	/** @method HiseEvent.getVelocity
+	 *  Reads the note velocity in MIDI units, not as a normalised gain.
+	 *  @returns Velocity from 0 to 127.
+	 */
 	return Method("getVelocity")
-		.withDescription("Reads the note velocity in MIDI units, not as a normalised gain.")
-		.withReturnType("int", "Velocity from 0 to 127.");
+		.withReturnType("int", "");
 }
 
 inline auto getChannel()
 {
+	/** @method HiseEvent.getChannel
+	 *  Reads the event's MIDI channel, not an audio channel index.
+	 *  @returns MIDI channel from 1 to 16 for a channel message.
+	 */
 	return Method("getChannel")
-		.withDescription("Reads the event's MIDI channel, not an audio channel index.")
-		.withReturnType("int", "MIDI channel from 1 to 16 for a channel message.");
+		.withReturnType("int", "");
 }
 
 inline auto setChannel()
 {
+	/** @method HiseEvent.setChannel
+	 *  Changes the MIDI channel of this event in place.
+	 *  @param channel: Destination MIDI channel from 1 to 16.
+	 */
 	return Method("setChannel")
-		.withDescription("Changes the MIDI channel of this event in place.")
-		.withArgument("int", "channel", "Destination MIDI channel from 1 to 16.");
+		.withArgument("int", "channel", "");
 }
 
 inline auto setVelocity()
 {
+	/** @method HiseEvent.setVelocity
+	 *  Changes the velocity without changing the event type. A zero value does not turn a note-on into a note-off.
+	 *  @param velocity: MIDI velocity from 0 to 127.
+	 */
 	return Method("setVelocity")
-		.withDescription("Changes the velocity without changing the event type. A zero value does not "
-			"turn a note-on into a note-off.")
-		.withArgument("int", "velocity", "MIDI velocity from 0 to 127.");
+		.withArgument("int", "velocity", "");
 }
 
 inline auto setNoteNumber()
 {
+	/** @method HiseEvent.setNoteNumber
+	 *  Replaces the stored note number. This changes only the event you pass in.
+	 *  @param noteNumber: New MIDI note number from 0 to 127.
+	 */
 	return Method("setNoteNumber")
-		.withDescription("Replaces the stored note number. This changes only the event you pass in.")
-		.withArgument("int", "noteNumber", "New MIDI note number from 0 to 127.");
+		.withArgument("int", "noteNumber", "");
 }
 
 inline auto getTimeStamp()
 {
+	/** @method HiseEvent.getTimeStamp
+	 *  Locates the event within the current block, not on the host timeline.
+	 *  @returns Sample offset from the block start. Zero means the first sample.
+	 */
 	return Method("getTimeStamp")
-		.withDescription("Locates the event within the current block, not on the host timeline.")
-		.withReturnType("int", "Sample offset from the block start. Zero means the first sample.");
+		.withReturnType("int", "");
 }
 
 inline auto getTimestamp()
 {
+	/** @method HiseEvent.getTimestamp
+	 *  HiseScript spelling of `getTimeStamp()`.
+	 *  @returns Sample offset from the block start.
+	 */
 	return Method("getTimestamp")
-		.withDescription("HiseScript spelling of `getTimeStamp()`.")
-		.withReturnType("int", "Sample offset from the block start.");
+		.withReturnType("int", "");
 }
 
 inline auto setTimestamp()
 {
+	/** @method HiseEvent.setTimestamp
+	 *  Replaces the event timestamp without reordering the event buffer.
+	 *  @param samples: Non-negative sample offset from the block start.
+	 */
 	return Method("setTimestamp")
-		.withDescription("Replaces the event timestamp without reordering the event buffer.")
-		.withArgument("int", "samples", "Non-negative sample offset from the block start.");
+		.withArgument("int", "samples", "");
 }
 
 inline auto delayEvent()
 {
+	/** @method HiseEvent.delayEvent
+	 *  Adds to the stored timestamp. This does not schedule another callback.
+	 *  @param samples: Relative delay in samples. Negative shifts stop at zero.
+	 */
 	return Method("delayEvent")
-		.withDescription("Adds to the stored timestamp. This does not schedule another callback.")
-		.withArgument("int", "samples", "Relative delay in samples. Negative shifts stop at zero.");
+		.withArgument("int", "samples", "");
 }
 
 inline auto getStartOffset()
 {
+	/** @method HiseEvent.getStartOffset
+	 *  Reads the playback start offset, independent of the event timestamp.
+	 *  @returns Start offset in samples.
+	 */
 	return Method("getStartOffset")
-		.withDescription("Reads the playback start offset, independent of the event timestamp.")
-		.withReturnType("int", "Start offset in samples.");
+		.withReturnType("int", "");
 }
 
 inline auto setStartOffset()
 {
+	/** @method HiseEvent.setStartOffset
+	 *  Sets the playback start offset without changing the timestamp.
+	 *  @param samples: Start offset from 0 to 65535 samples.
+	 */
 	return Method("setStartOffset")
-		.withDescription("Sets the playback start offset without changing the timestamp.")
-		.withArgument("int", "samples", "Start offset from 0 to 65535 samples.");
+		.withArgument("int", "samples", "");
 }
 
 inline auto isNoteOn()
 {
+	/** @method HiseEvent.isNoteOn
+	 *  Tests the event type, not the velocity. Check this before editing note-on data.
+	 *  @returns 1 for a note-on event, otherwise 0.
+	 *  @example
+	 *  ```cpp
+	 *  void handleHiseEvent(HiseEvent& e)
+	 *  {
+	 *  	if (e.isNoteOn())
+	 *  		e.setVelocity(100);
+	 *  }
+	 *  ```
+	 */
 	return Method("isNoteOn")
-		.withDescription("Tests the event type, not the velocity. Check this before editing note-on data.")
-		.withReturnType("int", "1 for a note-on event, otherwise 0.")
-		.withExample(R"cpp(
-			void handleHiseEvent(HiseEvent& e)
-			{
-				if (e.isNoteOn())
-					e.setVelocity(100);
-			})cpp");
+		.withReturnType("int", "");
 }
 
 inline auto isNoteOff()
 {
+	/** @method HiseEvent.isNoteOff
+	 *  Tests for an explicit note-off, not just the absence of a note-on.
+	 *  @returns 1 for a note-off event, otherwise 0.
+	 */
 	return Method("isNoteOff")
-		.withDescription("Tests for an explicit note-off, not just the absence of a note-on.")
-		.withReturnType("int", "1 for a note-off event, otherwise 0.");
+		.withReturnType("int", "");
 }
 
 inline auto setType()
 {
+	/** @method HiseEvent.setType
+	 *  Changes only the type. Invalid types leave the event unchanged.
+	 *  @param type: 0 Empty, 1 NoteOn, 2 NoteOff, 3 Controller, 4 PitchBend, 5 Aftertouch, 6 AllNotesOff, 7
+	 *  SongPosition, 8 MidiStart, 9 MidiStop, 10 VolumeFade, 11 PitchFade, 12 TimerEvent, 13 ProgramChange.
+	 */
 	return Method("setType")
-		.withDescription("Changes only the type. Invalid types leave the event unchanged.")
-		.withArgument("int", "type", "0 Empty, 1 NoteOn, 2 NoteOff, 3 Controller, 4 PitchBend, 5 Aftertouch, "
-			"6 AllNotesOff, 7 SongPosition, 8 MidiStart, 9 MidiStop, 10 VolumeFade, 11 PitchFade, "
-			"12 TimerEvent, 13 ProgramChange.");
+		.withArgument("int", "type", "");
 }
 
 inline auto ignoreEvent()
 {
+	/** @method HiseEvent.ignoreEvent
+	 *  Changes the ignored flag without clearing the event.
+	 *  @param ignore: Pass 1 to mark the event ignored or 0 to clear the flag.
+	 */
 	return Method("ignoreEvent")
-		.withDescription("Changes the ignored flag without clearing the event.")
-		.withArgument("int", "ignore", "Pass 1 to mark the event ignored or 0 to clear the flag.");
+		.withArgument("int", "ignore", "");
 }
 
 inline auto isArtificial()
 {
+	/** @method HiseEvent.isArtificial
+	 *  Checks the event's artificial flag.
+	 *  @returns 1 if marked artificial, otherwise 0.
+	 */
 	return Method("isArtificial")
-		.withDescription("Checks the event's artificial flag.")
-		.withReturnType("int", "1 if marked artificial, otherwise 0.");
+		.withReturnType("int", "");
 }
 
 inline auto isProgramChange()
 {
+	/** @method HiseEvent.isProgramChange
+	 *  Checks for a MIDI program change.
+	 *  @returns 1 for a program change, otherwise 0.
+	 */
 	return Method("isProgramChange")
-		.withDescription("Checks for a MIDI program change.")
-		.withReturnType("int", "1 for a program change, otherwise 0.");
+		.withReturnType("int", "");
 }
 
 inline auto getProgramChangeNumber()
 {
+	/** @method HiseEvent.getProgramChangeNumber
+	 *  Reads the program number without changing the active program.
+	 *  @returns Program from 0 to 127, or -1 for other event types.
+	 */
 	return Method("getProgramChangeNumber")
-		.withDescription("Reads the program number without changing the active program.")
-		.withReturnType("int", "Program from 0 to 127, or -1 for other event types.");
+		.withReturnType("int", "");
 }
 
 inline auto isController()
 {
+	/** @method HiseEvent.isController
+	 *  Includes pitch wheel and aftertouch messages, as in HiseScript.
+	 *  @returns 1 for a CC, pitch wheel or aftertouch event, otherwise 0.
+	 */
 	return Method("isController")
-		.withDescription("Includes pitch wheel and aftertouch messages, as in HiseScript.")
-		.withReturnType("int", "1 for a CC, pitch wheel or aftertouch event, otherwise 0.");
+		.withReturnType("int", "");
 }
 
 inline auto getControllerNumber()
 {
+	/** @method HiseEvent.getControllerNumber
+	 *  Identifies the controller after `isController()` returns 1.
+	 *  @returns CC from 0 to 127, 128 for pitch wheel or 129 for aftertouch.
+	 */
 	return Method("getControllerNumber")
-		.withDescription("Identifies the controller after `isController()` returns 1.")
-		.withReturnType("int", "CC from 0 to 127, 128 for pitch wheel or 129 for aftertouch.");
+		.withReturnType("int", "");
 }
 
 inline auto setControllerNumber()
 {
+	/** @method HiseEvent.setControllerNumber
+	 *  Ordinary CC numbers change only the number. Use `setType(3)` to select a CC event.
+	 *  @param number: CC from 0 to 127, or select pitch wheel (128) or aftertouch (129).
+	 */
 	return Method("setControllerNumber")
-		.withDescription("Ordinary CC numbers change only the number. Use `setType(3)` to select a CC event.")
-		.withArgument("int", "number", "CC from 0 to 127, or select pitch wheel (128) or aftertouch (129).");
+		.withArgument("int", "number", "");
 }
 
 inline auto getControllerValue()
 {
+	/** @method HiseEvent.getControllerValue
+	 *  Reads both MIDI data bytes for the pitch wheel.
+	 *  @returns 0 to 127 for CC and aftertouch, or 0 to 16383 for pitch wheel (centre 8192).
+	 */
 	return Method("getControllerValue")
-		.withDescription("Reads both MIDI data bytes for the pitch wheel.")
-		.withReturnType("int", "0 to 127 for CC and aftertouch, or 0 to 16383 for pitch wheel (centre 8192).");
+		.withReturnType("int", "");
 }
 
 inline auto setControllerValue()
 {
+	/** @method HiseEvent.setControllerValue
+	 *  Set the controller type first so pitch wheel values use both data bytes.
+	 *  @param value: 0 to 127 for CC and aftertouch, or 0 to 16383 for pitch wheel.
+	 */
 	return Method("setControllerValue")
-		.withDescription("Set the controller type first so pitch wheel values use both data bytes.")
-		.withArgument("int", "value", "0 to 127 for CC and aftertouch, or 0 to 16383 for pitch wheel.");
+		.withArgument("int", "value", "");
 }
 
 inline auto isMonophonicAfterTouch()
 {
+	/** @method HiseEvent.isMonophonicAfterTouch
+	 *  HISE stores channel and polyphonic pressure under the same aftertouch type.
+	 *  @returns 1 for aftertouch, otherwise 0.
+	 */
 	return Method("isMonophonicAfterTouch")
-		.withDescription("HISE stores channel and polyphonic pressure under the same aftertouch type.")
-		.withReturnType("int", "1 for aftertouch, otherwise 0.");
+		.withReturnType("int", "");
 }
 
 inline auto getMonophonicAftertouchPressure()
 {
+	/** @method HiseEvent.getMonophonicAftertouchPressure
+	 *  Reads the channel pressure value.
+	 *  @returns MIDI pressure from 0 to 127.
+	 */
 	return Method("getMonophonicAftertouchPressure")
-		.withDescription("Reads the channel pressure value.")
-		.withReturnType("int", "MIDI pressure from 0 to 127.");
+		.withReturnType("int", "");
 }
 
 inline auto setMonophonicAfterTouchPressure()
 {
+	/** @method HiseEvent.setMonophonicAfterTouchPressure
+	 *  Writes channel pressure without changing the event type.
+	 *  @param pressure: MIDI pressure from 0 to 127.
+	 */
 	return Method("setMonophonicAfterTouchPressure")
-		.withDescription("Writes channel pressure without changing the event type.")
-		.withArgument("int", "pressure", "MIDI pressure from 0 to 127.");
+		.withArgument("int", "pressure", "");
 }
 
 inline auto isPolyAftertouch()
 {
+	/** @method HiseEvent.isPolyAftertouch
+	 *  Tests the same aftertouch type as `isMonophonicAfterTouch()`.
+	 *  @returns 1 for aftertouch, otherwise 0.
+	 */
 	return Method("isPolyAftertouch")
-		.withDescription("Tests the same aftertouch type as `isMonophonicAfterTouch()`.")
-		.withReturnType("int", "1 for aftertouch, otherwise 0.");
+		.withReturnType("int", "");
 }
 
 inline auto getPolyAfterTouchNoteNumber()
 {
+	/** @method HiseEvent.getPolyAfterTouchNoteNumber
+	 *  Reads the key associated with polyphonic pressure.
+	 *  @returns MIDI note number from 0 to 127.
+	 */
 	return Method("getPolyAfterTouchNoteNumber")
-		.withDescription("Reads the key associated with polyphonic pressure.")
-		.withReturnType("int", "MIDI note number from 0 to 127.");
+		.withReturnType("int", "");
 }
 
 inline auto getPolyAfterTouchPressureValue()
 {
+	/** @method HiseEvent.getPolyAfterTouchPressureValue
+	 *  Reads the pressure on the key returned by `getPolyAfterTouchNoteNumber()`.
+	 *  @returns MIDI pressure from 0 to 127.
+	 */
 	return Method("getPolyAfterTouchPressureValue")
-		.withDescription("Reads the pressure on the key returned by `getPolyAfterTouchNoteNumber()`.")
-		.withReturnType("int", "MIDI pressure from 0 to 127.");
+		.withReturnType("int", "");
 }
 
 inline auto setPolyAfterTouchNoteNumberAndPressureValue()
 {
+	/** @method HiseEvent.setPolyAfterTouchNoteNumberAndPressureValue
+	 *  Writes both polyphonic pressure fields without changing the event type.
+	 *  @param noteNumber: MIDI note number from 0 to 127.
+	 *  @param pressure: MIDI pressure from 0 to 127.
+	 */
 	return Method("setPolyAfterTouchNoteNumberAndPressureValue")
-		.withDescription("Writes both polyphonic pressure fields without changing the event type.")
-		.withArgument("int", "noteNumber", "MIDI note number from 0 to 127.")
-		.withArgument("int", "pressure", "MIDI pressure from 0 to 127.");
+		.withArgument("int", "noteNumber", "")
+		.withArgument("int", "pressure", "");
 }
 
 inline auto getGain()
 {
+	/** @method HiseEvent.getGain
+	 *  Reads the event gain, independent of note velocity.
+	 *  @returns Gain in decibels.
+	 */
 	return Method("getGain")
-		.withDescription("Reads the event gain, independent of note velocity.")
-		.withReturnType("int", "Gain in decibels.");
+		.withReturnType("int", "");
 }
 
 inline auto setGain()
 {
+	/** @method HiseEvent.setGain
+	 *  Sets event gain without changing velocity.
+	 *  @param decibels: Gain in dB, clamped to -100 through 36.
+	 */
 	return Method("setGain")
-		.withDescription("Sets event gain without changing velocity.")
-		.withArgument("int", "decibels", "Gain in dB, clamped to -100 through 36.");
+		.withArgument("int", "decibels", "");
 }
 
 inline auto getTransposeAmount()
 {
+	/** @method HiseEvent.getTransposeAmount
+	 *  Reads the note transposition separately from the stored note number.
+	 *  @returns Signed transposition in semitones.
+	 */
 	return Method("getTransposeAmount")
-		.withDescription("Reads the note transposition separately from the stored note number.")
-		.withReturnType("int", "Signed transposition in semitones.");
+		.withReturnType("int", "");
 }
 
 inline auto setTransposeAmount()
 {
+	/** @method HiseEvent.setTransposeAmount
+	 *  Transposes the note without replacing the stored note number.
+	 *  @param semitones: Signed transposition in semitones.
+	 */
 	return Method("setTransposeAmount")
-		.withDescription("Transposes the note without replacing the stored note number.")
-		.withArgument("int", "semitones", "Signed transposition in semitones.");
+		.withArgument("int", "semitones", "");
 }
 
 inline auto getCoarseDetune()
 {
+	/** @method HiseEvent.getCoarseDetune
+	 *  Reads the coarse tuning component of the event pitch.
+	 *  @returns Signed offset in semitones.
+	 */
 	return Method("getCoarseDetune")
-		.withDescription("Reads the coarse tuning component of the event pitch.")
-		.withReturnType("int", "Signed offset in semitones.");
+		.withReturnType("int", "");
 }
 
 inline auto setCoarseDetune()
 {
+	/** @method HiseEvent.setCoarseDetune
+	 *  Sets coarse tuning independently of fine tuning.
+	 *  @param semitones: Signed offset in semitones.
+	 */
 	return Method("setCoarseDetune")
-		.withDescription("Sets coarse tuning independently of fine tuning.")
-		.withArgument("int", "semitones", "Signed offset in semitones.");
+		.withArgument("int", "semitones", "");
 }
 
 inline auto getFineDetune()
 {
+	/** @method HiseEvent.getFineDetune
+	 *  Reads the fine tuning component of the event pitch.
+	 *  @returns Signed offset in cents.
+	 */
 	return Method("getFineDetune")
-		.withDescription("Reads the fine tuning component of the event pitch.")
-		.withReturnType("int", "Signed offset in cents.");
+		.withReturnType("int", "");
 }
 
 inline auto setFineDetune()
 {
+	/** @method HiseEvent.setFineDetune
+	 *  Sets fine tuning independently of coarse tuning.
+	 *  @param cents: Signed offset in cents. 100 cents equals one semitone.
+	 */
 	return Method("setFineDetune")
-		.withDescription("Sets fine tuning independently of coarse tuning.")
-		.withArgument("int", "cents", "Signed offset in cents. 100 cents equals one semitone.");
+		.withArgument("int", "cents", "");
 }
 
 inline auto getFrequency()
 {
+	/** @method HiseEvent.getFrequency
+	 *  Converts the note to a frequency including the event's transposition and pitch factor.
+	 *  @returns Note frequency in Hz.
+	 */
 	return Method("getFrequency")
-		.withDescription("Converts the note to a frequency including the event's transposition and pitch factor.")
-		.withReturnType("double", "Note frequency in Hz.");
+		.withReturnType("double", "");
 }
 
 inline auto isEmpty()
 {
+	/** @method HiseEvent.isEmpty
+	 *  Checks whether this event is empty, for example after `clear()`.
+	 *  @returns 1 for an empty event, otherwise 0.
+	 */
 	return Method("isEmpty")
-		.withDescription("Checks whether this event is empty, for example after `clear()`.")
-		.withReturnType("int", "1 for an empty event, otherwise 0.");
+		.withReturnType("int", "");
 }
 
 inline auto getEventId()
 {
+	/** @method HiseEvent.getEventId
+	 *  Match a note-off to its note-on by ID when several notes of the same pitch overlap.
+	 *  @returns HISE event ID shared by the related note-on and note-off.
+	 */
 	return Method("getEventId")
-		.withDescription("Match a note-off to its note-on by ID when several notes of the same pitch overlap.")
-		.withReturnType("int", "HISE event ID shared by the related note-on and note-off.");
+		.withReturnType("int", "");
 }
 
 inline auto clear()
 {
-	return Method("clear")
-		.withDescription("Clears the event in place. `isEmpty()` then returns 1. This does not send a note-off.");
+	/** @method HiseEvent.clear
+	 *  Clears the event in place. `isEmpty()` then returns 1. This does not send a note-off.
+	 */
+	return Method("clear");
 }
 
 inline auto create()
 {
+	/** @class HiseEvent
+	 *  Inspect or edit a MIDI or internal HISE event in `handleHiseEvent(HiseEvent& e)`. Check the event type
+	 *  before reading note data. Changes through the reference affect the original event.
+	 */
 	return Class("HiseEvent")
-		.withDescription("Inspect or edit a MIDI or internal HISE event in `handleHiseEvent(HiseEvent& e)`. "
-			"Check the event type before reading note data. Changes through the reference affect the original event.")
 		.withMethod(getNoteNumber())
 		.withMethod(getVelocity())
 		.withMethod(getChannel())
@@ -588,67 +743,75 @@ namespace snex::docs::DataReadLock
 {
 inline auto isLocked()
 {
+	/** @method DataReadLock.isLocked
+	 *  Check this before reading the resource. If the lock failed, skip the read or use a fallback.
+	 *  @hint A successful lock does not guarantee that the buffer contains samples. Check its size too.
+	 *  @returns 1 if the lock is held, otherwise 0.
+	 *  @example
+	 *  ```cpp
+	 *  float readFirst(ExternalData& table)
+	 *  {
+	 *  	DataReadLock lock(table, 0);
+	 *  	if (lock.isLocked() && table.numSamples > 0)
+	 *  	{
+	 *  		block values;
+	 *  		table.referBlockTo(values, 0);
+	 *  		if (values.size() > 0)
+	 *  			return values[0];
+	 *  	}
+	 *  	return 0.0f;
+	 *  }
+	 *  ```
+	 */
 	return Method("isLocked")
-		.withDescription("Check this before reading the resource. If the lock failed, skip the read or use a "
-			"fallback.")
-		.withHint("A successful lock does not guarantee that the buffer contains samples. Check its size too.")
-		.withReturnType("int", "1 if the lock is held, otherwise 0.")
-		.withExample(R"cpp(
-			float readFirst(ExternalData& table)
-			{
-				DataReadLock lock(table, 0);
-				if (lock.isLocked() && table.numSamples > 0)
-				{
-					block values;
-					table.referBlockTo(values, 0);
-					if (values.size() > 0)
-						return values[0];
-				}
-				return 0.0f;
-			})cpp");
+		.withReturnType("int", "");
 }
 
 inline auto create()
 {
+	/** @class DataReadLock
+	 *  Use `DataReadLock` before reading `ExternalData` in `process()`. The second argument defaults to 0 (try
+	 *  once). Check `isLocked()` before accessing the resource.
+	 *  @warning Audio thread: Passing 1 waits for the lock. Never wait on the audio thread. Pass 0 and skip the
+	 *  read if the lock fails.
+	 *  @hint Finish using borrowed views before the lock goes out of scope.
+	 *  @example
+	 *  ```cpp
+	 *  ExternalData ed;
+	 *  int position = 0;
+	 *
+	 *  void setExternalData(const ExternalData& source, int index)
+	 *  {
+	 *  	if (index == 0)
+	 *  	{
+	 *  		ed = source;
+	 *  		position = 0;
+	 *  	}
+	 *  }
+	 *
+	 *  void process(ProcessDataDyn& data)
+	 *  {
+	 *  	DataReadLock sl(ed, 0);
+	 *  	if (!sl.isLocked() || data.getNumChannels() == 0)
+	 *  		return;
+	 *
+	 *  	// Mix a looping audio file into the first channel.
+	 *  	block samples;
+	 *  	ed.referBlockTo(samples, 0);
+	 *  	if (samples.size() == 0)
+	 *  		return;
+	 *
+	 *  	auto channel = data[0];
+	 *  	for (auto& sample : channel)
+	 *  	{
+	 *  		if (position >= samples.size())
+	 *  			position = 0;
+	 *  		sample += samples[position++];
+	 *  	}
+	 *  }
+	 *  ```
+	 */
 	return Class("DataReadLock")
-		.withDescription("Use `DataReadLock` before reading `ExternalData` in `process()`. The second argument "
-			"defaults to 0 (try once). Check `isLocked()` before accessing the resource.")
-		.withWarning(Warning("Audio thread").withDescription("Passing 1 waits for the lock. Never wait on the "
-			"audio thread. Pass 0 and skip the read if the lock fails."))
-		.withHint("Finish using borrowed views before the lock goes out of scope.")
-		.withExample(R"cpp(
-			ExternalData ed;
-			int position = 0;
-
-			void setExternalData(const ExternalData& source, int index)
-			{
-				if (index == 0)
-				{
-					ed = source;
-					position = 0;
-				}
-			}
-
-			void process(ProcessDataDyn& data)
-			{
-				DataReadLock sl(ed, 0);
-				if (!sl.isLocked() || data.getNumChannels() == 0)
-					return;
-
-				// Mix a looping audio file into the first channel.
-				block samples;
-				ed.referBlockTo(samples, 0);
-				if (samples.size() == 0)
-					return;
-
-				auto channel = data[0];
-				for (auto& sample : channel)
-				{
-					if (position >= samples.size())
-						position = 0;
-					sample += samples[position++];
-				}
-			})cpp")
 		.withMethod(isLocked());
 }
 } // namespace snex::docs::DataReadLock
@@ -753,11 +916,13 @@ inline auto common(const juce::String& name)
 
 inline auto create()
 {
+	/** @class ProcessData
+	 *  Use `ProcessData` in `process()` when the channel count is known at compile time. Edit channels in place
+	 *  with `data[0]`, `data[1]` and so on, or use `toFrameData()` to work across channels one frame at a time.
+	 *  @param NumChannels: Number of channels in the fixed layout, for example 2 for stereo.
+	 */
 	return common("ProcessData")
-		.withDescription("Use `ProcessData` in `process()` when the channel count is known at compile time. "
-			"Edit channels in place with `data[0]`, `data[1]` and so on, or use `toFrameData()` to work across "
-			"channels one frame at a time.")
-		.withIntTemplateParameter("NumChannels", "Number of channels in the fixed layout, for example 2 for stereo.")
+		.withIntTemplateParameter("NumChannels", "")
 		.withMethod(toFrameData());
 }
 } // namespace snex::docs::ProcessData
@@ -766,24 +931,28 @@ namespace snex::docs::ProcessDataDyn
 {
 inline auto create()
 {
-	return ProcessData::common("ProcessDataDyn")
-		.withDescription("Use `ProcessDataDyn` in `process()` to handle a channel count known only at runtime. "
-			"Loop over the channels or check `getNumChannels()` before taking a fixed view with `as<T>()`.")
-		.withExample(R"cpp(
-			void process(ProcessDataDyn& data)
-			{
-				if (data.getNumChannels() != 2)
-					return;
-
-				auto& stereo = data.as<ProcessData<2>>();
-				auto frame = stereo.toFrameData();
-				while (frame.next())
-				{
-					float mid = (frame[0] + frame[1]) * 0.5f;
-					frame[0] = mid;
-					frame[1] = mid;
-				}
-			})cpp");
+	/** @class ProcessDataDyn
+	 *  Use `ProcessDataDyn` in `process()` to handle a channel count known only at runtime. Loop over the channels
+	 *  or check `getNumChannels()` before taking a fixed view with `as<T>()`.
+	 *  @example
+	 *  ```cpp
+	 *  void process(ProcessDataDyn& data)
+	 *  {
+	 *  	if (data.getNumChannels() != 2)
+	 *  		return;
+	 *
+	 *  	auto& stereo = data.as<ProcessData<2>>();
+	 *  	auto frame = stereo.toFrameData();
+	 *  	while (frame.next())
+	 *  	{
+	 *  		float mid = (frame[0] + frame[1]) * 0.5f;
+	 *  		frame[0] = mid;
+	 *  		frame[1] = mid;
+	 *  	}
+	 *  }
+	 *  ```
+	 */
+	return ProcessData::common("ProcessDataDyn");
 }
 } // namespace snex::docs::ProcessDataDyn
 
@@ -791,57 +960,76 @@ namespace snex::docs::FrameProcessor
 {
 inline auto begin()
 {
+	/** @method FrameProcessor.begin
+	 *  Starts channel iteration within the current frame. Prefer a range loop over the frame.
+	 *  @returns Reference to the first channel's sample in the current frame.
+	 */
 	return Method("begin")
-		.withDescription("Starts channel iteration within the current frame. Prefer a range loop over the frame.")
-		.withReturnType("float&", "Reference to the first channel's sample in the current frame.");
+		.withReturnType("float&", "");
 }
 
 inline auto size()
 {
+	/** @method FrameProcessor.size
+	 *  Counts the samples in a single frame, not the frames in the block.
+	 *  @returns One sample per channel, so this equals `NumChannels`.
+	 */
 	return Method("size")
-		.withDescription("Counts the samples in a single frame, not the frames in the block.")
-		.withReturnType("int", "One sample per channel, so this equals `NumChannels`.");
+		.withReturnType("int", "");
 }
 
 inline auto next()
 {
+	/** @method FrameProcessor.next
+	 *  The first call makes the first frame available. Each later call writes back your edits before advancing.
+	 *  @warning Breaking out early can leave the current frame unwritten. Call `next()` until it returns 0.
+	 *  @returns Nonzero while a frame is available. The final call writes the last frame and returns 0.
+	 */
 	return Method("next")
-		.withDescription("The first call makes the first frame available. Each later call writes back your edits "
-			"before advancing.")
-		.withWarning("Breaking out early can leave the current frame unwritten. Call `next()` until it returns 0.")
-		.withReturnType("int", "Nonzero while a frame is available. The final call writes the last frame and returns 0.");
+		.withReturnType("int", "");
 }
 
 inline auto toSpan()
 {
+	/** @method FrameProcessor.toSpan
+	 *  Pass the current frame to a `processFrame()` function without copying its samples.
+	 *  @returns Writable frame storage reused by the next call to `next()`.
+	 *  @example
+	 *  ```cpp
+	 *  void processFrame(span<float, 2>& frame)
+	 *  {
+	 *  	frame *= 0.5f;
+	 *  }
+	 *
+	 *  void process(ProcessData<2>& data)
+	 *  {
+	 *  	auto frame = data.toFrameData();
+	 *  	while (frame.next())
+	 *  		processFrame(frame.toSpan());
+	 *  }
+	 *  ```
+	 */
 	return Method("toSpan")
-		.withDescription("Pass the current frame to a `processFrame()` function without copying its samples.")
-		.withReturnType("span<float, NumChannels>&", "Writable frame storage reused by the next call to `next()`.")
-		.withExample(R"cpp(
-			void processFrame(span<float, 2>& frame)
-			{
-				frame *= 0.5f;
-			}
-
-			void process(ProcessData<2>& data)
-			{
-				auto frame = data.toFrameData();
-				while (frame.next())
-					processFrame(frame.toSpan());
-			})cpp");
+		.withReturnType("span<float, NumChannels>&", "");
 }
 
 inline auto create()
 {
+	/** @class FrameProcessor
+	 *  Get a frame iterator from `ProcessData::toFrameData()` to process all channels at one sample position.
+	 *  Inside `while (frame.next())`, use `frame[channel]` to read or edit each sample.
+	 *  @param NumChannels: Inherited from the fixed channel count of the source block.
+	 *  @member channels: Internal channel storage. Access samples through `frame[channel]`.
+	 *  @member frameLimit: Number of frames in the source block. Use `next()` to detect the end.
+	 *  @member frameIndex: Internal iterator position. Advance with `next()` rather than editing it.
+	 *  @member frameData: Current frame storage. Use `toSpan()` to pass it by reference.
+	 */
 	return Class("FrameProcessor")
-		.withDescription("Get a frame iterator from `ProcessData::toFrameData()` to process all channels at one "
-			"sample position. Inside `while (frame.next())`, use `frame[channel]` to read or edit each sample.")
-		.withIntTemplateParameter("NumChannels", "Inherited from the fixed channel count of the source block.")
-		.withMember("const pointer", "channels", "Internal channel storage. Access samples through `frame[channel]`.")
-		.withMember("int", "frameLimit", "Number of frames in the source block. Use `next()` to detect the end.")
-		.withMember("int", "frameIndex", "Internal iterator position. Advance with `next()` rather than editing it.")
-		.withMember("span<float, NumChannels>", "frameData", "Current frame storage. "
-			"Use `toSpan()` to pass it by reference.")
+		.withIntTemplateParameter("NumChannels", "")
+		.withMember("const pointer", "channels", "")
+		.withMember("int", "frameLimit", "")
+		.withMember("int", "frameIndex", "")
+		.withMember("span<float, NumChannels>", "frameData", "")
 		.withMethod(begin())
 		.withMethod(size())
 		.withMethod(next())
@@ -853,23 +1041,30 @@ namespace snex::docs::OscProcessData
 {
 inline auto create()
 {
+	/** @class OscProcessData
+	 *  An oscillator receives a mono output buffer and its starting phase in `process()`. Generate one value per
+	 *  sample and advance the phase by `delta` each time.
+	 *  @member data: Writable mono output for this callback. Do not retain the buffer.
+	 *  @member uptime: Oscillator position in cycles at the start of the block. Multiply by 2 pi to convert cycles
+	 *  to radians for `Math.sin()`.
+	 *  @member delta: Cycles per sample, calculated from frequency, ratio and sample rate.
+	 *  @example
+	 *  ```cpp
+	 *  void process(OscProcessData& data)
+	 *  {
+	 *  	double phase = data.uptime;
+	 *  	for (auto& sample : data.data)
+	 *  	{
+	 *  		sample = (float)Math.sin(phase * 6.283185307179586);
+	 *  		phase += data.delta;
+	 *  	}
+	 *  }
+	 *  ```
+	 */
 	return Class("OscProcessData")
-		.withDescription("An oscillator receives a mono output buffer and its starting phase in `process()`. "
-			"Generate one value per sample and advance the phase by `delta` each time.")
-		.withMember("block", "data", "Writable mono output for this callback. Do not retain the buffer.")
-		.withMember("double", "uptime", "Oscillator position in cycles at the start of the block. "
-			"Multiply by 2 pi to convert cycles to radians for `Math.sin()`.")
-		.withMember("double", "delta", "Cycles per sample, calculated from frequency, ratio and sample rate.")
-		.withExample(R"cpp(
-			void process(OscProcessData& data)
-			{
-				double phase = data.uptime;
-				for (auto& sample : data.data)
-				{
-					sample = (float)Math.sin(phase * 6.283185307179586);
-					phase += data.delta;
-				}
-			})cpp");
+		.withMember("block", "data", "")
+		.withMember("double", "uptime", "")
+		.withMember("double", "delta", "");
 }
 } // namespace snex::docs::OscProcessData
 
@@ -897,40 +1092,68 @@ inline auto step(const char* name)
 
 inline auto create()
 {
+	/** @namespace ranges
+	 *  Use `ranges::` to convert between normalised control positions and parameter values. Supply the bounds first
+	 *  and the value last. The functions do not clamp their inputs.
+	 */
 	return Class("ranges")
-		.withDescription("Use `ranges::` to convert between normalised control positions and parameter values. "
-			"Supply the bounds first and the value last. The functions do not clamp their inputs.")
+		/** @method ranges.from0To1
+		 *  Map a normalised position linearly into a parameter range.
+		 *  @returns Parameter value. Positions outside `[0, 1]` extrapolate.
+		 *  @param value: Normalised position.
+		 */
 		.withMethod(bounds("from0To1")
-			.withDescription("Map a normalised position linearly into a parameter range.")
-			.withReturnType("double", "Parameter value. Positions outside `[0, 1]` extrapolate.")
-			.withArgument("double", "value", "Normalised position."))
+			.withReturnType("double", "")
+			.withArgument("double", "value", ""))
+		/** @method ranges.to0To1
+		 *  Convert a parameter value to its linear position between the two bounds.
+		 *  @returns Normalised position, outside `[0, 1]` for out-of-range values.
+		 *  @param value: Parameter value in the original units.
+		 */
 		.withMethod(bounds("to0To1")
-			.withDescription("Convert a parameter value to its linear position between the two bounds.")
-			.withReturnType("double", "Normalised position, outside `[0, 1]` for out-of-range values.")
-			.withArgument("double", "value", "Parameter value in the original units."))
+			.withReturnType("double", "")
+			.withArgument("double", "value", ""))
+		/** @method ranges.from0To1Skew
+		 *  Shape the normalised position before mapping it. A skew below 1 gives finer control near the start of
+		 *  the range.
+		 *  @returns Parameter value at position `value` raised to the power `1 / skew`.
+		 *  @param value: Normalised position in `[0, 1]`.
+		 *  @example
+		 *  ```cpp
+		 *  double cutoffHz(double position)
+		 *  {
+		 *  	// Halfway up the control gives a quarter of the frequency span.
+		 *  	return ranges::from0To1Skew(20.0, 20000.0, 0.5, position);
+		 *  }
+		 *  ```
+		 */
 		.withMethod(skew("from0To1Skew")
-			.withDescription("Shape the normalised position before mapping it. A skew below 1 gives finer "
-				"control near the start of the range.")
-			.withReturnType("double", "Parameter value at position `value` raised to the power `1 / skew`.")
-			.withArgument("double", "value", "Normalised position in `[0, 1]`.")
-			.withExample(R"cpp(
-				double cutoffHz(double position)
-				{
-					// Halfway up the control gives a quarter of the frequency span.
-					return ranges::from0To1Skew(20.0, 20000.0, 0.5, position);
-				})cpp"))
+			.withReturnType("double", "")
+			.withArgument("double", "value", ""))
+		/** @method ranges.to0To1Skew
+		 *  Recover the control position using the same skew as `from0To1Skew()`.
+		 *  @returns Linear position raised to the power `skew`.
+		 *  @param value: Parameter value between the two bounds.
+		 */
 		.withMethod(skew("to0To1Skew")
-			.withDescription("Recover the control position using the same skew as `from0To1Skew()`.")
-			.withReturnType("double", "Linear position raised to the power `skew`.")
-			.withArgument("double", "value", "Parameter value between the two bounds."))
+			.withReturnType("double", "")
+			.withArgument("double", "value", ""))
+		/** @method ranges.from0To1Step
+		 *  Map the position linearly, then snap the result to a step.
+		 *  @returns Stepped parameter value in the original units.
+		 *  @param value: Normalised control position.
+		 */
 		.withMethod(step("from0To1Step")
-			.withDescription("Map the position linearly, then snap the result to a step.")
-			.withReturnType("double", "Stepped parameter value in the original units.")
-			.withArgument("double", "value", "Normalised control position."))
+			.withReturnType("double", "")
+			.withArgument("double", "value", ""))
+		/** @method ranges.to0To1Step
+		 *  Snap the parameter value to a step before normalising it.
+		 *  @returns Linear position of the snapped value.
+		 *  @param value: Parameter value in the original units.
+		 */
 		.withMethod(step("to0To1Step")
-			.withDescription("Snap the parameter value to a step before normalising it.")
-			.withReturnType("double", "Linear position of the snapped value.")
-			.withArgument("double", "value", "Parameter value in the original units."));
+			.withReturnType("double", "")
+			.withArgument("double", "value", ""));
 }
 } // namespace snex::docs::ranges
 
@@ -938,13 +1161,19 @@ namespace snex::docs::ranges::Identity
 {
 inline auto create()
 {
+	/** @class ranges::Identity
+	 *  Use this range when a parameter already receives normalised values. It passes the input through without
+	 *  scaling or clamping.
+	 */
 	return Class("ranges::Identity")
-		.withDescription("Use this range when a parameter already receives normalised values. "
-			"It passes the input through without scaling or clamping.")
+		/** @method ranges::Identity.to0To1
+		 *  Pass the input through unchanged, even outside `[0, 1]`.
+		 *  @returns The original input.
+		 *  @param input: Position that needs no conversion.
+		 */
 		.withMethod(Method("to0To1")
-			.withDescription("Pass the input through unchanged, even outside `[0, 1]`.")
-			.withReturnType("static double", "The original input.")
-			.withArgument("double", "input", "Position that needs no conversion."));
+			.withReturnType("static double", "")
+			.withArgument("double", "input", ""));
 }
 } // namespace snex::docs::ranges::Identity
 
@@ -952,10 +1181,13 @@ namespace snex::docs::ChannelPtr
 {
 inline auto create()
 {
+	/** @class ChannelPtr
+	 *  Iterating over a processing block yields one handle per channel. Pass the handle to `data.toChannelData()`
+	 *  to access that channel's samples.
+	 *  @member ptr: Borrowed channel address. Do not retain it after processing the block.
+	 */
 	return Class("ChannelPtr")
-		.withDescription("Iterating over a processing block yields one handle per channel. "
-			"Pass the handle to `data.toChannelData()` to access that channel's samples.")
-		.withMember("const pointer", "ptr", "Borrowed channel address. Do not retain it after processing the block.");
+		.withMember("const pointer", "ptr", "");
 }
 } // namespace snex::docs::ChannelPtr
 
@@ -963,9 +1195,11 @@ namespace snex::docs::RuntimeTargetConnection
 {
 inline auto create()
 {
-	return Class("runtime_target::connection")
-		.withDescription("The host supplies this opaque connection by const reference to `connectToRuntimeTarget`. "
-			"Forward it to child nodes for both connection and disconnection. Do not retain the reference.");
+	/** @class runtime_target::connection
+	 *  The host supplies this opaque connection by const reference to `connectToRuntimeTarget`. Forward it to child
+	 *  nodes for both connection and disconnection. Do not retain the reference.
+	 */
+	return Class("runtime_target::connection");
 }
 } // namespace snex::docs::RuntimeTargetConnection
 
@@ -973,10 +1207,13 @@ namespace snex::docs::RuntimeTargetFixed
 {
 inline auto create()
 {
+	/** @class runtime_target::fixed
+	 *  Select a runtime resource by its compile-time hash. The host supplies the live resource when it connects the
+	 *  node.
+	 *  @param Hash: Hash of the resource to match.
+	 */
 	return Class("runtime_target::fixed")
-		.withDescription("Select a runtime resource by its compile-time hash. The host supplies the live "
-			"resource when it connects the node.")
-		.withIntTemplateParameter("Hash", "Hash of the resource to match.");
+		.withIntTemplateParameter("Hash", "");
 }
 } // namespace snex::docs::RuntimeTargetFixed
 
@@ -984,9 +1221,11 @@ namespace snex::docs::ExternalFunctionMap
 {
 inline auto create()
 {
-	return Class("ExternalFunctionMap")
-		.withDescription("The host supplies this opaque table of callbacks. Pass it by reference to "
-			"`ExternalFunction.init()` with the slot number agreed with the host.");
+	/** @class ExternalFunctionMap
+	 *  The host supplies this opaque table of callbacks. Pass it by reference to `ExternalFunction.init()` with the
+	 *  slot number agreed with the host.
+	 */
+	return Class("ExternalFunctionMap");
 }
 } // namespace snex::docs::ExternalFunctionMap
 
@@ -994,8 +1233,10 @@ namespace snex::docs::Globals
 {
 inline auto create()
 {
+	/** @namespace Globals
+	 *  These constants and type aliases are available without an include or a namespace prefix.
+	 */
 	return Class("Globals")
-		.withDescription("These constants and type aliases are available without an include or a namespace prefix.")
 		.withConstant("int", "NumChannels", "Channel count configured at compile time. Use it for fixed layouts "
 			"such as `ProcessData<NumChannels>`. For a dynamic block use `data.getNumChannels()` instead.")
 		.withAlias("dyn<float>", "block", "Borrow a contiguous buffer of float samples without copying. "

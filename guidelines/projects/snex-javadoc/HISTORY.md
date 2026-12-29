@@ -66,8 +66,32 @@ Under `hi_dsp_library/`, start at `node_docs/docs/Fx.cpp` and `node_docs/metadat
 
 ## J-C.5 - Reviewed SNEX prose rollout and compatibility gate
 
+### Implementation reflection
+
+#### Discoveries
+
+- The parser preserves physical line wraps, unlike adjacent C++ string literals. Fold plain discovered SNEX paragraphs only, leaving details, examples and explicit text intact. Byte comparison also caught trailing example blanks and a reordered index::clamped hint, now kept fluent.
+
+#### Follow-ups
+
+- Maintainer to exercise HISE_INCLUDE_SCRIPTNODE_METADATA, HISE_INCLUDE_SCRIPTNODE_DOCS and HISE_INCLUDE_SNEX_API_DOCS independently and verify no prose in stripped builds. Defaults and unity guards inspected only.
+
+<!-- end implementation reflection -->
+
 `tools/snex_compiler/test_stripped.py:31-68` checks command rejection and selected strings, not full stripping.
 
+
+- accepted: Maintainer signed off, confirming a successful build and unchanged SNEX autocomplete documentation. Independent flag combinations and stripped frontend/DLL builds were not separately confirmed.
+
+After maintainer review of both J-C.3 and J-C.4, migrate remaining reviewed SNEX prose beside implementation or registration. Preserve `snex_docs_NodeLibrary.cpp`, programmatic exceptions and fallback. Verify legacy readers before removing text.
+
+Coordinate authoring changes to [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) with `snex-api-catalogue`; do not replace current instructions before migration. Obtain maintainer verification of stripped configurations. This rollout is not C5.
+
+### Acceptance
+
+- Require clean regeneration, no unexplained differences or dropped help, and unchanged DSP, ABI and callables.
+- Exercise `HISE_INCLUDE_SCRIPTNODE_METADATA`, `HISE_INCLUDE_SCRIPTNODE_DOCS` and `HISE_INCLUDE_SNEX_API_DOCS` independently.
+- Verify no prose in stripped builds and preserve frontend/DLL defaults.
 
 ## J-A.1 - Generic ValidatedJSON projection
 

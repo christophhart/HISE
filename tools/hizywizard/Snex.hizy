@@ -1,6 +1,7 @@
 PROJECT_NAME = SNEX
 ROOT_DIR = ../..
-INPUT = hi_snex/snex_library hi_snex/snex_core hi_dsp_library/snex_basics
+INPUT = hi_snex/snex_library hi_snex/snex_core hi_dsp_library/snex_basics hi_snex/snex_docs
+EXCLUDE = hi_snex/snex_docs/generated
 FILE_PATTERNS = *.h *.hpp *.cpp
 RECURSIVE = YES
 DOCUMENT_TYPES = class namespace field method

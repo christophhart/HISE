@@ -22,9 +22,11 @@ namespace empty
 {
 inline auto create()
 {
+	/** @class parameter::empty
+	 *  Use as the first container argument when no controls need to be exposed. There is no valid parameter index,
+	 *  but you can still access processors with `get()`.
+	 */
 	return Class("parameter::empty").withInclude("parameter")
-		.withDescription("Use as the first container argument when no controls need to be exposed. "
-		                 "There is no valid parameter index, but you can still access processors with `get()`.")
 		.withMethod(call("Discards the update without changing any node.", "Ignored input value."));
 }
 }
@@ -75,19 +77,31 @@ namespace chain
 {
 inline auto create()
 {
+	/** @class parameter::chain
+	 *  Drive several targets from one control. Connect each slot separately and use `parameter::from0To1` for
+	 *  targets that need different output ranges.
+	 *  @param InputRange: Normalise the shared input with `static double to0To1(double input)`.
+	 *  @param Parameters: One or more connections accepting a normalised value.
+	 */
 	return Class("parameter::chain").withInclude("parameter")
-		.withDescription("Drive several targets from one control. Connect each slot separately and use "
-		                 "`parameter::from0To1` for targets that need different output ranges.")
-		.withTypeTemplateParameter("InputRange", "Normalise the shared input with `static double to0To1(double input)`.")
-		.withVariadicTypeTemplateParameter("Parameters", "One or more connections accepting a normalised value.")
+		.withTypeTemplateParameter("InputRange", "")
+		.withVariadicTypeTemplateParameter("Parameters", "")
+		/** @method parameter::chain.get
+		 *  Access an individual connection without updating the others.
+		 *  @param Index: Zero-based position in `Parameters`, excluding `InputRange`.
+		 *  @returns Borrowed reference to the connection type at that position.
+		 */
 		.withMethod(Method("get")
-			.withDescription("Access an individual connection without updating the others.")
-			.withIntTemplateParameter("Index", "Zero-based position in `Parameters`, excluding `InputRange`.")
-			.withReturnType("auto&", "Borrowed reference to the connection type at that position."))
+			.withIntTemplateParameter("Index", "")
+			.withReturnType("auto&", ""))
+		/** @method parameter::chain.connect
+		 *  Forwards the binding to one connection in the chain.
+		 *  @param Index: Zero-based connection position in `Parameters`.
+		 *  @param target: Live node matching the selected connection's target type.
+		 */
 		.withMethod(Method("connect")
-			.withDescription("Forwards the binding to one connection in the chain.")
-			.withIntTemplateParameter("Index", "Zero-based connection position in `Parameters`.")
-			.withArgument("auto&", "target", "Live node matching the selected connection's target type."))
+			.withIntTemplateParameter("Index", "")
+			.withArgument("auto&", "target", ""))
 		.withMethod(call("Normalises the input once and calls every connection in declaration order.",
 		                 "Control value in `InputRange` units."));
 }
@@ -97,18 +111,29 @@ namespace list
 {
 inline auto create()
 {
+	/** @class parameter::list
+	 *  Expose independently addressable controls on a container. Unlike `parameter::chain`, each update reaches
+	 *  only the selected entry. Bind targets through `get<Index>()`.
+	 *  @param Parameters: One or more parameter classes in control index order.
+	 */
 	return Class("parameter::list").withInclude("parameter")
-		.withDescription("Expose independently addressable controls on a container. Unlike `parameter::chain`, "
-		                 "each update reaches only the selected entry. Bind targets through `get<Index>()`.")
-		.withVariadicTypeTemplateParameter("Parameters", "One or more parameter classes in control index order.")
+		.withVariadicTypeTemplateParameter("Parameters", "")
+		/** @method parameter::list.get
+		 *  Select a connection to configure its target.
+		 *  @param Index: Zero-based position in `Parameters`.
+		 *  @returns Borrowed reference to the parameter object stored at that position.
+		 */
 		.withMethod(Method("get")
-			.withDescription("Select a connection to configure its target.")
-			.withIntTemplateParameter("Index", "Zero-based position in `Parameters`.")
-			.withReturnType("auto&", "Borrowed reference to the parameter object stored at that position."))
+			.withIntTemplateParameter("Index", "")
+			.withReturnType("auto&", ""))
+		/** @method parameter::list.call
+		 *  Calls one entry without changing the other controls.
+		 *  @param P: Zero-based list position, not the target's parameter index.
+		 *  @param value: Input in the selected connection's units, before conversion.
+		 */
 		.withMethod(Method("call")
-			.withDescription("Calls one entry without changing the other controls.")
-			.withIntTemplateParameter("P", "Zero-based list position, not the target's parameter index.")
-			.withArgument("double", "value", "Input in the selected connection's units, before conversion."));
+			.withIntTemplateParameter("P", "")
+			.withArgument("double", "value", ""));
 }
 }
 }
@@ -162,19 +187,22 @@ namespace chain
 {
 inline auto create()
 {
-	return processors(Class("container::chain")
-		.withDescription("Process audio in series, with each node receiving the previous node's output. "
-		                 "Bind controls in the constructor: parameter slots and processor positions are independent.")
-		.withExample(R"cpp(
-			#include <math>
-			#include <parameter>
-			#include <container>
-			template <int NV> struct Network: public container::chain<
-				parameter::plain<math::add<NV>, 0>, math::tanh<NV>, math::add<NV>>
-			{
-				Network() { getParameter<0>().connect<0>(get<1>()); }
-			};
-		)cpp"));
+	/** @class container::chain
+	 *  Process audio in series, with each node receiving the previous node's output. Bind controls in the
+	 *  constructor: parameter slots and processor positions are independent.
+	 *  @example
+	 *  ```cpp
+	 *  #include <math>
+	 *  #include <parameter>
+	 *  #include <container>
+	 *  template <int NV> struct Network: public container::chain<
+	 *  	parameter::plain<math::add<NV>, 0>, math::tanh<NV>, math::add<NV>>
+	 *  {
+	 *  	Network() { getParameter<0>().connect<0>(get<1>()); }
+	 *  };
+	 *  ```
+	 */
+	return processors(Class("container::chain"));
 }
 }
 
@@ -182,11 +210,13 @@ namespace split
 {
 inline auto create()
 {
-	return processors(Class("container::split")
-		.withDescription("Group processors behind the same controls and callbacks as `container::chain`. "
-		                 "Use `get<Index>()` to configure the children.")
-		.withWarning("SNEX currently forwards the same audio to each child in order. "
-		             "It does not copy the input and sum parallel branches."));
+	/** @class container::split
+	 *  Group processors behind the same controls and callbacks as `container::chain`. Use `get<Index>()` to
+	 *  configure the children.
+	 *  @warning SNEX currently forwards the same audio to each child in order. It does not copy the input and sum
+	 *  parallel branches.
+	 */
+	return processors(Class("container::split"));
 }
 }
 }

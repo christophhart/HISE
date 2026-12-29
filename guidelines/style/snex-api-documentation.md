@@ -11,23 +11,29 @@ Mirror `hi_snex/snex_library/snex_jit_<Library>.cpp` with
 `snex_docs_ExternalObjects.cpp`. Search for `namespace snex::docs::PolyData`
 in `hi_snex/snex_docs/snex_docs_ExternalComplexTypeLibrary.cpp` for the typed registration.
 The corresponding prose is beside `PolyData` in `hi_dsp_library/snex_basics/snex_Types.h`.
+Write static prose in a marked Javadoc block beside the implementation or its typed registration.
+For example, `snex_docs_ApiClasses.cpp` places shared `Math.gain2db` help and its float-only
+example beside one registration. `Snex.hizy` scans `hi_snex/snex_docs` but excludes `generated`.
 Use `""` for help supplied by the resource; keep argument types, names and defaults in the builder.
 Keep shared builder implementations and static `snex::docs::Helpers` methods in
 `hi_snex/snex_docs/Helpers.cpp`, with declarations in `Helpers.h`.
 
 - Use `namespace snex::docs::ClassName` and do not indent the namespace contents. Keep the
   class summary, example, template parameter help, members and methods together, in that order.
-- Use `inline auto` functions returning `Method("name").withDescription(...)` and a `create()`
+- Use `inline auto` functions returning `Method("name")` and a `create()`
   function returning `Class("Name")` with its template parameters, public members and methods.
   Arguments use `.withArgument(type, name, help)` and non-void results `.withReturnType(type, help)`.
-- Append literal defaults after the help text, e.g. `.withArgument("int", "count", "Elements written.", 1)`
-  or `.withIntTemplateParameter("CheckOnAssign", "Check bounds on assignment.", 0)`. Omit the last
+- Append literal defaults after the help slot, e.g. `.withArgument("int", "count", "", 1)`
+  or `.withIntTemplateParameter("CheckOnAssign", "", 0)`. Omit the last
   argument for a required value. Use numbers, not quoted digits. Do not repeat the literal in prose.
   Keep the compiler's default registration and argument name unchanged.
-- Use `R"cpp(...)cpp"` for syntax highlighting. Start multiline examples on the next line, one
-  tab deeper than `.withExample()` or `.withBadExample()`. The first nonblank line establishes
-  the indentation removed from every line. Use the same tabs or spaces throughout the example.
-  See `ModValue::getChangedValue()` for the layout.
+- Use fenced `@example` blocks for standalone examples. For nested examples in fluent admonitions,
+  use `R"cpp(...)cpp"` starting on the next line, one tab deeper than `.withExample()` or
+  `.withBadExample()`. The first nonblank line establishes the indentation removed from every line.
+- Keep shared or computed help fluent where extracting it would duplicate registration logic (ramp,
+  process, sample, index and wrapper families, backend hints and availability). Constants and aliases
+  use separate symbol groups, not `@member`. Keep ordered exceptions such as the `index::clamped`
+  hint after its shared hint. Native node projection stays in `snex_docs_NodeLibrary.cpp`.
 - Include each new documentation `.cpp` in `hi_snex.cpp` before `snex_docs/Helpers.cpp`,
   inside `HISE_INCLUDE_SNEX_API_DOCS`. Add the class to `docs::Helpers::createApiMetadata()`.
 - Bind the same definition with `SET_SNEX_DOCS(this, PolyData);` in a template builder or
@@ -53,7 +59,7 @@ Put the marker and exact public identity alone on the first meaningful line. Use
 Both sides of preprocessor branches are scanned, so define each kind and identity only once. The
 builtin configs treat parser warnings as errors. Run `--validate` before regenerating the resources.
 
-### Builtin pilot examples
+### Builtin examples
 
 - `PolyData` uses `@class` for template help and a fenced example. The exact method marker
   `@method PolyData.getVoiceIndexForData(const ElementType&)` uses the registered generic type,
@@ -65,7 +71,13 @@ builtin configs treat parser warnings as errors. Run `--validate` before regener
   and nested positive and negative examples.
 
 After editing a marked block, regenerate with `hizywizard tools/hizywizard/Snex.hizy` before rebuilding.
-Review the exported API and run `Lifecycle.test_builtin_javadoc_pilot` in `tools/snex_compiler/test_lsp.py`.
+Run the same command with `--check` to verify regeneration. Compare the exported API and run
+`Lifecycle.test_builtin_documentation_coverage` and `Lifecycle.test_openapi_matches_completion`
+in `tools/snex_compiler/test_lsp.py`.
+
+For discovered SNEX help, soft wraps in plain summaries, member summaries, return text and
+admonition bodies become spaces to preserve existing popup and export text. Use details for
+multiline Markdown and fenced examples for code. Explicit fluent text is not reflowed.
 
 ### Attachment and overrides
 
@@ -151,10 +163,14 @@ ID only when an include is required. `wrap::fft_analyser` needs `.withInclude("w
 ```cpp
 inline auto getParameter()
 {
+	/** @method MyList.getParameter
+	 *  Accesses a parameter by its position in the list.
+	 *  @param Index: Zero-based parameter index.
+	 *  @returns Reference to the selected parameter.
+	 */
 	return Method("getParameter")
-		.withDescription("Accesses a parameter by its position in the list.")
-		.withIntTemplateParameter("Index", "Zero-based parameter index.")
-		.withReturnType("auto&", "Reference to the selected parameter.");
+		.withIntTemplateParameter("Index", "")
+		.withReturnType("auto&", "");
 }
 ```
 

@@ -32,7 +32,8 @@ Turn Javadoc-style comments into shared inline help for user code and built-in S
   Status: accepted
   Requires: #J-C.2
   Interview: pending
-- [ ] J-C.5 - Reviewed SNEX prose rollout and compatibility gate
+- [x] J-C.5 - Reviewed SNEX prose rollout and compatibility gate
+  Status: accepted
   Requires: #J-C.3, #J-C.4
   Interview: pending
 - [ ] J-B.1 - Live graph declaration capture

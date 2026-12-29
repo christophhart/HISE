@@ -2,30 +2,39 @@ namespace snex::docs::span
 {
 inline auto size()
 {
+	/** @method span.size
+	 *  Use the fixed length as a loop bound, even when the elements are themselves arrays.
+	 *  @returns The template argument `NumElements`, not the size in bytes.
+	 */
 	return Method("size")
-		.withDescription("Use the fixed length as a loop bound, even when the elements are themselves arrays.")
-		.withReturnType("int", "The template argument `NumElements`, not the size in bytes.");
+		.withReturnType("int", "");
 }
 
 inline auto create()
 {
+	/** @class span
+	 *  A fixed array that stores its elements inline. Use it for small tables or per-channel state when the length
+	 *  is known at compile time. Pass it by reference to edit the original.
+	 *  @param DataType: Type of each element.
+	 *  @param NumElements: Fixed length.
+	 *  @example
+	 *  ```cpp
+	 *  span<float, 2> previous = { 0.0f };
+	 *
+	 *  void processFrame(span<float, 2>& frame)
+	 *  {
+	 *  	for (int ch = 0; ch < frame.size(); ch++)
+	 *  	{
+	 *  		float input = frame[ch];
+	 *  		frame[ch] = 0.5f * (input + previous[ch]);
+	 *  		previous[ch] = input;
+	 *  	}
+	 *  }
+	 *  ```
+	 */
 	return Class("span")
-		.withDescription("A fixed array that stores its elements inline. Use it for small tables or per-channel "
-			"state when the length is known at compile time. Pass it by reference to edit the original.")
-		.withTypeTemplateParameter("DataType", "Type of each element.")
-		.withIntTemplateParameter("NumElements", "Fixed length.")
-		.withExample(R"cpp(
-			span<float, 2> previous = { 0.0f };
-
-			void processFrame(span<float, 2>& frame)
-			{
-				for (int ch = 0; ch < frame.size(); ch++)
-				{
-					float input = frame[ch];
-					frame[ch] = 0.5f * (input + previous[ch]);
-					previous[ch] = input;
-				}
-			})cpp")
+		.withTypeTemplateParameter("DataType", "")
+		.withIntTemplateParameter("NumElements", "")
 		.withMethod(size());
 }
 } // namespace snex::docs::span
@@ -34,40 +43,54 @@ namespace snex::docs::dyn
 {
 inline auto referTo()
 {
+	/** @method dyn.referTo
+	 *  Point the view at a range of existing elements without copying. Keep the entire range inside the source and
+	 *  bind the view again after resizing the owner.
+	 *  @returns The redirected view, not a copy of the elements.
+	 *  @param other: A `span`, `dyn` or `heap` with matching elements.
+	 *  @param size: Number of elements to borrow. Use `-1` with offset 0 for the whole array.
+	 *  @param offset: Zero-based index of the first element.
+	 */
 	return Method("referTo")
-		.withDescription("Point the view at a range of existing elements without copying. Keep the entire range "
-			"inside the source and bind the view again after resizing the owner.")
-		.withReturnType("dyn<DataType>", "The redirected view, not a copy of the elements.")
-		.withArgument("const pointer", "other", "A `span`, `dyn` or `heap` with matching elements.")
-		.withArgument("int", "size", "Number of elements to borrow. Use `-1` with offset 0 for the whole array.")
-		.withArgument("int", "offset", "Zero-based index of the first element.", 0);
+		.withReturnType("dyn<DataType>", "")
+		.withArgument("const pointer", "other", "")
+		.withArgument("int", "size", "")
+		.withArgument("int", "offset", "", 0);
 }
 
 inline auto size()
 {
+	/** @method dyn.size
+	 *  Check the current view before indexing it. A slice can be shorter than its source.
+	 *  @returns Number of elements visible through this view.
+	 */
 	return Method("size")
-		.withDescription("Check the current view before indexing it. A slice can be shorter than its source.")
-		.withReturnType("int", "Number of elements visible through this view.");
+		.withReturnType("int", "");
 }
 
 inline auto create()
 {
+	/** @class dyn
+	 *  A borrowed view of contiguous elements. Use `referTo()` to select a slice. Writes change the source. `block`
+	 *  is an alias for `dyn<float>`.
+	 *  @warning Keep the source alive and do not resize it while using the view.
+	 *  @param DataType: Element type of the source.
+	 *  @example
+	 *  ```cpp
+	 *  void muteTail(block& samples, int start)
+	 *  {
+	 *  	if (start < 0 || start >= samples.size())
+	 *  		return;
+	 *
+	 *  	block tail;
+	 *  	tail.referTo(samples, samples.size() - start, start);
+	 *  	for (auto& sample : tail)
+	 *  		sample = 0.0f;
+	 *  }
+	 *  ```
+	 */
 	return Class("dyn")
-		.withDescription("A borrowed view of contiguous elements. Use `referTo()` to select a slice. "
-			"Writes change the source. `block` is an alias for `dyn<float>`.")
-		.withWarning("Keep the source alive and do not resize it while using the view.")
-		.withTypeTemplateParameter("DataType", "Element type of the source.")
-		.withExample(R"cpp(
-			void muteTail(block& samples, int start)
-			{
-				if (start < 0 || start >= samples.size())
-					return;
-
-				block tail;
-				tail.referTo(samples, samples.size() - start, start);
-				for (auto& sample : tail)
-					sample = 0.0f;
-			})cpp")
+		.withTypeTemplateParameter("DataType", "")
 		.withMethod(referTo())
 		.withMethod(size());
 }
@@ -82,46 +105,59 @@ inline auto size()
 
 inline auto isEmpty()
 {
+	/** @method heap.isEmpty
+	 *  Check whether the heap has any elements before reading the first one.
+	 *  @returns 1 if the length is zero, otherwise 0.
+	 */
 	return Method("isEmpty")
-		.withDescription("Check whether the heap has any elements before reading the first one.")
-		.withReturnType("int", "1 if the length is zero, otherwise 0.");
+		.withReturnType("int", "");
 }
 
 inline auto setSize()
 {
+	/** @method heap.setSize
+	 *  A changed size discards the old contents, invalidates borrowed views and zeroes the new storage. The same
+	 *  size preserves the contents.
+	 *  @warning Not realtime-safe: Never call this on the audio thread, even for the current size. Allocate in
+	 *  `prepare()`, not in `reset()`, `process()` or their helpers.
+	 *  @param count: Number of elements. Pass 0 to release the storage.
+	 */
 	return Method("setSize")
-		.withDescription("A changed size discards the old contents, invalidates borrowed views and zeroes "
-			"the new storage. The same size preserves the contents.")
-		.withWarning(Warning("Not realtime-safe").withDescription("Never call this on the audio thread, even "
-			"for the current size. Allocate in `prepare()`, not in `reset()`, `process()` or their helpers."))
-		.withArgument("int", "count", "Number of elements. Pass 0 to release the storage.");
+		.withArgument("int", "count", "");
 }
 
 inline auto makeCopyOf()
 {
+	/** @method heap.makeCopyOf
+	 *  Resizes the heap to match the source and copies all elements. A size change invalidates borrowed views.
+	 *  @warning Not realtime-safe: Never call this on the audio thread, even if the sizes match. Use `copyFrom()`
+	 *  in `reset()`, `process()` and their helpers instead.
+	 *  @param source: A `span`, `dyn` or `heap` with matching elements. An empty source releases the storage.
+	 */
 	return Method("makeCopyOf")
-		.withDescription("Resizes the heap to match the source and copies all elements. "
-			"A size change invalidates borrowed views.")
-		.withWarning(Warning("Not realtime-safe").withDescription("Never call this on the audio thread, even "
-			"if the sizes match. Use `copyFrom()` in `reset()`, `process()` and their helpers instead."))
-		.withArgument("const pointer", "source", "A `span`, `dyn` or `heap` with matching elements. "
-			"An empty source releases the storage.");
+		.withArgument("const pointer", "source", "");
 }
 
 inline auto copyFrom()
 {
+	/** @method heap.copyFrom
+	 *  Copy into preallocated storage on the audio thread without resizing. If the source is too large, nothing is
+	 *  copied. A shorter source leaves the remaining elements unchanged.
+	 *  @param source: A `span`, `dyn` or `heap` of the same element type.
+	 */
 	return Method("copyFrom")
-		.withDescription("Copy into preallocated storage on the audio thread without resizing. If the source "
-			"is too large, nothing is copied. A shorter source leaves the remaining elements unchanged.")
-		.withArgument("const pointer", "source", "A `span`, `dyn` or `heap` of the same element type.");
+		.withArgument("const pointer", "source", "");
 }
 
 inline auto copyTo()
 {
+	/** @method heap.copyTo
+	 *  Copy the entire heap without allocating. If the destination is too short, nothing is copied. To read only
+	 *  part of the heap, use `dyn::referTo()` instead.
+	 *  @param destination: Writable `span`, `dyn` or `heap` of the same element type.
+	 */
 	return Method("copyTo")
-		.withDescription("Copy the entire heap without allocating. If the destination is too short, nothing "
-			"is copied. To read only part of the heap, use `dyn::referTo()` instead.")
-		.withArgument("pointer", "destination", "Writable `span`, `dyn` or `heap` of the same element type.");
+		.withArgument("pointer", "destination", "");
 }
 
 inline auto create()

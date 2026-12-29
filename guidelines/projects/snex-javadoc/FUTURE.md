@@ -7,18 +7,6 @@
 - The original interactive handoff is missing. Reconcile H5 directly with the `snex-interactive-graph` editor owner; embedded editor behavior stays with H5. See [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
 - Coordinate future maintenance of [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) with `snex-api-catalogue` for authoring changes after migration.
 
-## J-C.5 - Reviewed SNEX prose rollout and compatibility gate
-
-After maintainer review of both J-C.3 and J-C.4, migrate remaining reviewed SNEX prose beside implementation or registration. Preserve `snex_docs_NodeLibrary.cpp`, programmatic exceptions and fallback. Verify legacy readers before removing text.
-
-Coordinate authoring changes to [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) with `snex-api-catalogue`; do not replace current instructions before migration. Obtain maintainer verification of stripped configurations. This rollout is not C5.
-
-### Acceptance
-
-- Require clean regeneration, no unexplained differences or dropped help, and unchanged DSP, ABI and callables.
-- Exercise `HISE_INCLUDE_SCRIPTNODE_METADATA`, `HISE_INCLUDE_SCRIPTNODE_DOCS` and `HISE_INCLUDE_SNEX_API_DOCS` independently.
-- Verify no prose in stripped builds and preserve frontend/DLL defaults.
-
 ## J-B.1 - Live graph declaration capture
 
 J-C.5 must pass before live binding starts. J-B.2 needs these captured declarations. J-B.3 can proceed independently of graph capture after J-C.5.

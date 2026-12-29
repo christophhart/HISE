@@ -88,12 +88,17 @@ namespace Init
 {
 inline auto create()
 {
+	/** @class wrap::init
+	 *  Apply custom settings when the node is constructed. Give the initialiser a constructor that accepts the
+	 *  child by reference so it can configure that instance.
+	 *  @param ObjectClass: Node to initialise before processing.
+	 *  @param InitialiserClass: Type constructed with an `ObjectClass&`.
+	 *  @member initialiser: Initialiser stored alongside the node.
+	 */
 	return node(Class("wrap::init")
-		.withDescription("Apply custom settings when the node is constructed. Give the initialiser a constructor "
-			"that accepts the child by reference so it can configure that instance.")
-		.withTypeTemplateParameter("ObjectClass", "Node to initialise before processing.")
-		.withTypeTemplateParameter("InitialiserClass", "Type constructed with an `ObjectClass&`.")
-		.withMember("InitialiserClass", "initialiser", "Initialiser stored alongside the node."), true);
+		.withTypeTemplateParameter("ObjectClass", "")
+		.withTypeTemplateParameter("InitialiserClass", "")
+		.withMember("InitialiserClass", "initialiser", ""), true);
 }
 }
 
@@ -101,17 +106,26 @@ namespace Data
 {
 inline auto create()
 {
+	/** @class wrap::data
+	 *  Route external resources through a handler rather than binding them directly on the node. Forward the host's
+	 *  `setExternalData()` callback to this wrapper.
+	 *  @param ObjectClass: Node whose resources the handler configures.
+	 *  @param DataHandler: Handler with `NumAudioFiles`, `NumTables` and `NumSliderPacks` and a `setExternalData`
+	 *  callback taking the node, descriptor and slot.
+	 *  @member initialiser: Handler that maps resource slots to the node.
+	 */
 	return node(Class("wrap::data")
-		.withDescription("Route external resources through a handler rather than binding them directly on the node. "
-			"Forward the host's `setExternalData()` callback to this wrapper.")
-		.withTypeTemplateParameter("ObjectClass", "Node whose resources the handler configures.")
-		.withTypeTemplateParameter("DataHandler", "Handler with `NumAudioFiles`, `NumTables` and `NumSliderPacks` "
-			"and a `setExternalData` callback taking the node, descriptor and slot.")
-		.withMember("DataHandler", "initialiser", "Handler that maps resource slots to the node."), true)
+		.withTypeTemplateParameter("ObjectClass", "")
+		.withTypeTemplateParameter("DataHandler", "")
+		.withMember("DataHandler", "initialiser", ""), true)
+		/** @method wrap::data.setExternalData
+		 *  Ask the handler to bind this resource to the exposed child.
+		 *  @param data: Host resource descriptor.
+		 *  @param index: Resource slot.
+		 */
 		.withMethod(Method("setExternalData")
-			.withDescription("Ask the handler to bind this resource to the exposed child.")
-			.withArgument("const ExternalData&", "data", "Host resource descriptor.")
-			.withArgument("int", "index", "Resource slot.", 0));
+			.withArgument("const ExternalData&", "data", "")
+			.withArgument("int", "index", "", 0));
 }
 }
 
@@ -119,10 +133,13 @@ namespace Event
 {
 inline auto create()
 {
+	/** @class wrap::event
+	 *  Deliver events at their sample offsets instead of once per block. Pass the original block to `process()` and
+	 *  let the wrapper dispatch its events.
+	 *  @param ObjectClass: Node with `process()` and `handleHiseEvent()` callbacks.
+	 */
 	return node(Class("wrap::event")
-		.withDescription("Deliver events at their sample offsets instead of once per block. Pass the original block "
-			"to `process()` and let the wrapper dispatch its events.")
-		.withTypeTemplateParameter("ObjectClass", "Node with `process()` and `handleHiseEvent()` callbacks."), false,
+		.withTypeTemplateParameter("ObjectClass", ""), false,
 		"Split the block at non-ignored events and call `handleHiseEvent()` between the audio slices.");
 }
 }
@@ -131,11 +148,15 @@ namespace Fix
 {
 inline auto create()
 {
+	/** @class wrap::fix
+	 *  Select a fixed channel count for a processor with several channel layouts. Supply blocks and frames matching
+	 *  the selected layout.
+	 *  @param NumChannels: Registered channel count matching any fixed layout on the child.
+	 *  @param ObjectClass: Node supporting the selected channel count.
+	 */
 	return node(Class("wrap::fix")
-		.withDescription("Select a fixed channel count for a processor with several channel layouts. "
-			"Supply blocks and frames matching the selected layout.")
-		.withIntTemplateParameter("NumChannels", "Registered channel count matching any fixed layout on the child.")
-		.withTypeTemplateParameter("ObjectClass", "Node supporting the selected channel count."), false);
+		.withIntTemplateParameter("NumChannels", "")
+		.withTypeTemplateParameter("ObjectClass", ""), false);
 }
 }
 
@@ -143,19 +164,24 @@ namespace FixBlock
 {
 inline auto create()
 {
+	/** @class wrap::fix_block
+	 *  Limit the size of blocks reaching a node. The wrapper adjusts the child's preparation settings but does not
+	 *  pad short blocks.
+	 *  @example
+	 *  ```cpp
+	 *  #include <wrap>
+	 *  #include <core>
+	 *  wrap::fix_block<64, core::gain<1>> gain;
+	 *
+	 *  void prepare(PrepareSpecs specs) { gain.prepare(specs); }
+	 *  void process(ProcessData<2>& data) { gain.process(data); }
+	 *  ```
+	 *  @param BlockSize: Positive maximum number of samples per child call.
+	 *  @param ObjectClass: Node that accepts blocks up to `BlockSize` samples.
+	 */
 	return node(Class("wrap::fix_block")
-		.withDescription("Limit the size of blocks reaching a node. The wrapper adjusts the child's preparation "
-			"settings but does not pad short blocks.")
-		.withExample(R"cpp(
-			#include <wrap>
-			#include <core>
-			wrap::fix_block<64, core::gain<1>> gain;
-
-			void prepare(PrepareSpecs specs) { gain.prepare(specs); }
-			void process(ProcessData<2>& data) { gain.process(data); }
-		)cpp")
-		.withIntTemplateParameter("BlockSize", "Positive maximum number of samples per child call.")
-		.withTypeTemplateParameter("ObjectClass", "Node that accepts blocks up to `BlockSize` samples."), false,
+		.withIntTemplateParameter("BlockSize", "")
+		.withTypeTemplateParameter("ObjectClass", ""), false,
 		"Split the block into chunks with their events. The last chunk may be shorter than `BlockSize`.")
 		.withMethod(forwardSource());
 }
@@ -165,11 +191,15 @@ namespace Frame
 {
 inline auto create()
 {
+	/** @class wrap::frame
+	 *  Run a frame processor on blocks without writing a block loop in the child. Implement `processFrame()` for
+	 *  the selected channel count.
+	 *  @param NumChannels: Frame width matching any fixed channel count on the child.
+	 *  @param ObjectClass: Node that processes one sample across channels.
+	 */
 	return node(Class("wrap::frame")
-		.withDescription("Run a frame processor on blocks without writing a block loop in the child. "
-			"Implement `processFrame()` for the selected channel count.")
-		.withIntTemplateParameter("NumChannels", "Frame width matching any fixed channel count on the child.")
-		.withTypeTemplateParameter("ObjectClass", "Node that processes one sample across channels."), false,
+		.withIntTemplateParameter("NumChannels", "")
+		.withTypeTemplateParameter("ObjectClass", ""), false,
 		"Visit each frame in order and pass its writable samples to the child's `processFrame()`.");
 }
 }
@@ -178,18 +208,29 @@ namespace Mod
 {
 inline auto create()
 {
+	/** @class wrap::mod
+	 *  Send modulation changes to a parameter after each processing call. Connect the target through
+	 *  `getParameter()` before processing.
+	 *  @param ParameterClass: SNEX parameter type that receives changes via `call()`.
+	 *  @param ObjectClass: Modulation source implementing `int handleModulation(double&)`.
+	 *  @member p: Parameter connection used for modulation updates.
+	 */
 	return node(Class("wrap::mod")
-		.withDescription("Send modulation changes to a parameter after each processing call. "
-			"Connect the target through `getParameter()` before processing.")
-		.withTypeTemplateParameter("ParameterClass", "SNEX parameter type that receives changes via `call()`.")
-		.withTypeTemplateParameter("ObjectClass", "Modulation source implementing `int handleModulation(double&)`.")
-		.withMember("ParameterClass", "p", "Parameter connection used for modulation updates."), true,
+		.withTypeTemplateParameter("ParameterClass", "")
+		.withTypeTemplateParameter("ObjectClass", "")
+		.withMember("ParameterClass", "p", ""), true,
 		"Process the block, then check for a modulation update.",
 		"Process one frame, then check for a modulation update.")
-		.withMethod(Method("checkModValue")
-			.withDescription("Poll `handleModulation()` and call the parameter only if it reports a change."))
-		.withMethod(Method("getParameter").withDescription("Access the modulation target for connection.")
-			.withReturnType("ParameterClass&", "Reference to the wrapper's parameter connection."));
+		/** @method wrap::mod.checkModValue
+		 *  Poll `handleModulation()` and call the parameter only if it reports a change.
+		 */
+		.withMethod(Method("checkModValue"))
+		/** @method wrap::mod.getParameter
+		 *  Access the modulation target for connection.
+		 *  @returns Reference to the wrapper's parameter connection.
+		 */
+		.withMethod(Method("getParameter")
+			.withReturnType("ParameterClass&", ""));
 }
 }
 
@@ -197,10 +238,13 @@ namespace Node
 {
 inline auto create()
 {
+	/** @class wrap::node
+	 *  Expose a processor as a node using its nested `metadata` declaration. Use the declared channel count when
+	 *  passing blocks or frames.
+	 *  @param ObjectClass: Processor with `NodeId` and `NumChannels` in `metadata`.
+	 */
 	return node(Class("wrap::node")
-		.withDescription("Expose a processor as a node using its nested `metadata` declaration. "
-			"Use the declared channel count when passing blocks or frames.")
-		.withTypeTemplateParameter("ObjectClass", "Processor with `NodeId` and `NumChannels` in `metadata`."), true)
+		.withTypeTemplateParameter("ObjectClass", ""), true)
 		.withMethod(externalData("Forward a host resource to the child's `setExternalData()` callback."));
 }
 }
@@ -209,17 +253,26 @@ namespace Midi
 {
 inline auto create()
 {
+	/** @class core::midi
+	 *  Turn incoming events into modulation without changing the audio. Include `<core>` for the namespace as well
+	 *  as `<wrap>` for the template. Forward events to `handleHiseEvent()` and poll `handleModulation()` for
+	 *  changes.
+	 *  @param ObjectClass: Converter with `prepare()` and `getMidiValue(e, value)` that writes a double and reports
+	 *  whether it supplied a value.
+	 *  @member v: Pending modulation value from the converter.
+	 */
 	return node(Class("core::midi")
-		.withDescription("Turn incoming events into modulation without changing the audio. "
-			"Include `<core>` for the namespace as well as `<wrap>` for the template. "
-			"Forward events to `handleHiseEvent()` and poll `handleModulation()` for changes.")
-		.withTypeTemplateParameter("ObjectClass", "Converter with `prepare()` and `getMidiValue(e, value)` "
-			"that writes a double and reports whether it supplied a value.")
-		.withMember("ModValue", "v", "Pending modulation value from the converter."), true,
+		.withTypeTemplateParameter("ObjectClass", "")
+		.withMember("ModValue", "v", ""), true,
 		"Leave the block unchanged; supply events separately.", "Leave the frame unchanged.", true)
-		.withMethod(Method("handleModulation").withDescription("Consume the pending modulation change, if any.")
-			.withReturnType("int", "Nonzero if a change was consumed.")
-			.withArgument("double&", "value", "Receives the new value only when a change is pending."));
+		/** @method core::midi.handleModulation
+		 *  Consume the pending modulation change, if any.
+		 *  @returns Nonzero if a change was consumed.
+		 *  @param value: Receives the new value only when a change is pending.
+		 */
+		.withMethod(Method("handleModulation")
+			.withReturnType("int", "")
+			.withArgument("double&", "value", ""));
 }
 }
 
@@ -280,25 +333,28 @@ namespace FFT
 {
 inline auto create()
 {
-	return fft(Class("wrap::fft")
-		.withDescription("Modify incoming audio in the frequency domain and reconstruct it in place. "
-			"Prepare the wrapper with host settings and edit the spectrum in the child's block callback.")
-		.withExample(R"cpp(
-			#include <wrap>
-			struct Spectrum
-			{
-				void process(ProcessDataDyn& spectrum) {}
-			};
-			using Effect = wrap::fft<Spectrum>;
-			Effect effect;
-
-			void prepare(PrepareSpecs specs)
-			{
-				effect.setFFTSize(Effect::FFTSize::S1024);
-				effect.prepare(specs);
-			}
-			void process(ProcessData<2>& audio) { effect.process(audio); }
-		)cpp"), "FFTState", "Transform the input, process each spectrum and replace the block with delayed audio.");
+	/** @class wrap::fft
+	 *  Modify incoming audio in the frequency domain and reconstruct it in place. Prepare the wrapper with host
+	 *  settings and edit the spectrum in the child's block callback.
+	 *  @example
+	 *  ```cpp
+	 *  #include <wrap>
+	 *  struct Spectrum
+	 *  {
+	 *  	void process(ProcessDataDyn& spectrum) {}
+	 *  };
+	 *  using Effect = wrap::fft<Spectrum>;
+	 *  Effect effect;
+	 *
+	 *  void prepare(PrepareSpecs specs)
+	 *  {
+	 *  	effect.setFFTSize(Effect::FFTSize::S1024);
+	 *  	effect.prepare(specs);
+	 *  }
+	 *  void process(ProcessData<2>& audio) { effect.process(audio); }
+	 *  ```
+	 */
+	return fft(Class("wrap::fft"), "FFTState", "Transform the input, process each spectrum and replace the block with delayed audio.");
 }
 }
 
@@ -306,9 +362,11 @@ namespace Analyser
 {
 inline auto create()
 {
-	return fft(Class("wrap::fft_analyser")
-		.withDescription("Inspect spectra without changing or delaying the input. "
-			"Prepare with host settings, then pass each block to `process()` to collect complete windows."),
+	/** @class wrap::fft_analyser
+	 *  Inspect spectra without changing or delaying the input. Prepare with host settings, then pass each block to
+	 *  `process()` to collect complete windows.
+	 */
+	return fft(Class("wrap::fft_analyser"),
 		"FFTAnalyserState", "Send complete spectra to the child and leave the host audio unchanged.")
 		.withMethod(forwardSource());
 }
@@ -318,9 +376,11 @@ namespace Synthesiser
 {
 inline auto create()
 {
-	return fft(Class("wrap::fft_synthesiser")
-		.withDescription("Generate audio from spectra rather than transforming the input. "
-			"Fill the cleared spectral planes in the child's `process()` callback."),
+	/** @class wrap::fft_synthesiser
+	 *  Generate audio from spectra rather than transforming the input. Fill the cleared spectral planes in the
+	 *  child's `process()` callback.
+	 */
+	return fft(Class("wrap::fft_synthesiser"),
 		"FFTSynthesiserState", "Replace the block with audio reconstructed from child-generated spectra.")
 		.withMethod(outputHop());
 }
@@ -330,9 +390,11 @@ namespace Player
 {
 inline auto create()
 {
-	auto owner = fft(Class("wrap::fft_player")
-		.withDescription("Play a RAM audio file or sample map through a spectral processor. "
-			"Bind slot zero via `setExternalData()` and forward note-ons to select map zones."),
+	/** @class wrap::fft_player
+	 *  Play a RAM audio file or sample map through a spectral processor. Bind slot zero via `setExternalData()` and
+	 *  forward note-ons to select map zones.
+	 */
+	auto owner = fft(Class("wrap::fft_player"),
 		"FFTPlayerState", "Replace the block with audio reconstructed from the selected sample's spectra.")
 		.withMethod(outputHop())
 		.withMethod(control("setPosition", "Seek in playback mode or move the next analysis centre in manual mode.",
@@ -345,16 +407,28 @@ inline auto create()
 		owner = std::move(owner).withMethod(control("setPositionMode", "Switch transport at the next block boundary.",
 			"`PositionMode::Playback` advances automatically; `PositionMode::Manual` reads the position each frame.", type));
 	return std::move(owner)
-		.withMethod(Method("getCurrentSample").withDescription("Inspect this voice's selection. Set `roundRobin` "
-			"before a note-on to choose a one-based sample group.")
-			.withReturnType("FFTCurrentSample&", "Borrowed selection. Check `isEmpty()` before reading it.")
-			.withWarning("Hold the provider's read lock while reading audio. A note-on, reset or source change "
-				"can replace the selection."))
-		.withMethod(Method("getPosition").withDescription("Read the playback cursor or requested manual centre.")
-			.withReturnType("double", "Normalised position including pending seeks, or zero without a sample."))
-		.withMethod(Method("setExternalData").withDescription("Bind the source or refresh it after storage changes.")
-			.withArgument("const ExternalData&", "data", "RAM audio file or sample map.")
-			.withArgument("int", "index", "Use slot zero for the playback source."))
+		/** @method wrap::fft_player.getCurrentSample
+		 *  Inspect this voice's selection. Set `roundRobin` before a note-on to choose a one-based sample group.
+		 *  @returns Borrowed selection. Check `isEmpty()` before reading it.
+		 *  @warning Hold the provider's read lock while reading audio. A note-on, reset or source change can
+		 *  replace the selection.
+		 */
+		.withMethod(Method("getCurrentSample")
+			.withReturnType("FFTCurrentSample&", ""))
+		/** @method wrap::fft_player.getPosition
+		 *  Read the playback cursor or requested manual centre.
+		 *  @returns Normalised position including pending seeks, or zero without a sample.
+		 */
+		.withMethod(Method("getPosition")
+			.withReturnType("double", ""))
+		/** @method wrap::fft_player.setExternalData
+		 *  Bind the source or refresh it after storage changes.
+		 *  @param data: RAM audio file or sample map.
+		 *  @param index: Use slot zero for the playback source.
+		 */
+		.withMethod(Method("setExternalData")
+			.withArgument("const ExternalData&", "data", "")
+			.withArgument("int", "index", ""))
 		.withMethod(event("Select the matching sample on a note-on and restart playback."));
 }
 }
@@ -363,10 +437,13 @@ namespace CurrentSample
 {
 inline auto create()
 {
+	/** @class FFTCurrentSample
+	 *  Read the `StereoSample` selected by `wrap::fft_player::getCurrentSample()`, including its own source rate.
+	 *  Check `isEmpty()` after sample changes.
+	 *  @member sampleRate: Selected zone's rate in Hz. Zero denotes host-rate data.
+	 */
 	return Class("FFTCurrentSample").withInclude("wrap")
-		.withDescription("Read the `StereoSample` selected by `wrap::fft_player::getCurrentSample()`, "
-			"including its own source rate. Check `isEmpty()` after sample changes.")
-		.withMember("double", "sampleRate", "Selected zone's rate in Hz. Zero denotes host-rate data.");
+		.withMember("double", "sampleRate", "");
 }
 }
 } // namespace snex::docs::wrappers

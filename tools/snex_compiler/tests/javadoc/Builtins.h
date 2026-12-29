@@ -8,8 +8,10 @@
  *  Exact field.
  */
 /** @method TestMath.add
- *  Shared addition.
- *  @param a: First operand.
+ *  Shared
+ *  addition.
+ *  @param a: First
+ *  operand.
  *  @param b: Second operand.
  *  @returns The sum.
  *  @hint Shared hint.
