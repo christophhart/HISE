@@ -171,6 +171,7 @@ private:
 	BuildConfig buildConfig;
 	var buildOverrides { new DynamicObject() };
 	void resolveBuildConfig(const BuildSettings& parent, const String& dependency);
+	void resolveProjectInputs();
 
 	void resetReport();
 	void logMessage(const String& message);

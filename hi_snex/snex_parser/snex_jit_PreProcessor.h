@@ -110,6 +110,8 @@ struct Preprocessor
 
 	Result prepareForSnob(const ExternalPreprocessorDefinition::List& definitions, PreparedSource& output);
 	static String stripComments(const String& source);
+	/** Direct project type references in prepared SNEX, excluding directives, comments and literals. */
+	StringArray projectNodeIds();
 	Result obfuscateVariables(const NamespaceHandler& symbols, String& output);
 	juce::String getOriginalCode() const { return code; }
 

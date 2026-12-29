@@ -100,6 +100,7 @@ Result Exporter::write(jit::Compiler& compiler, const jit::JitObject& object, co
 	                                         : preparedCode;
 	String cleaned;
 	jit::Preprocessor obfuscator(code);
+	metadata.projectDependencies = obfuscator.projectNodeIds();
 	if (auto r = obfuscator.obfuscateVariables(compiler.getNamespaceHandler(), cleaned); r.failed())
 		return r;
 	return Artifact::write(metadata, MemoryBlock(cleaned.toRawUTF8(), cleaned.getNumBytesAsUTF8()), artifact);

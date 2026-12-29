@@ -1862,6 +1862,35 @@ void CommandLineRunner::resolveBuildConfig(const BuildSettings& parent, const St
 	}
 }
 
+#if !SNEX_CLI_EMBEDDED
+void CommandLineRunner::resolveProjectInputs()
+{
+	const auto file = getFileFromOption(Options::InputFile);
+	const auto id = file.getFileNameWithoutExtension();
+	if (file.hasFileExtension("snob"))
+	{
+		MemoryBlock bytes;
+		snob::Artifact::Metadata metadata;
+		if (file.loadFileAsData(bytes) && snob::Artifact::readMetadata(bytes, metadata).wasOk())
+			project.inventory->resolve(id, metadata.projectDependencies, metadata.nodeProperties.isPolyphonic);
+		return;
+	}
+	const auto text = networkSource.isNotEmpty() ? networkSource : getUriContent(getInputUri()).second;
+	if (!text.contains("project")) return;
+	jit::GlobalScope scope;
+	scope.setPreprocessorDefinitions(preprocessors);
+	jit::Preprocessor source(text);
+	source.setCurrentFileName(getInputUri());
+	jit::Preprocessor::PreparedSource prepared;
+	if (auto r = source.prepareForSnob(scope.getPreprocessorDefinitions(), prepared); r.failed())
+		throw UriError::fail(r.getErrorMessage());
+	const auto direct = jit::Preprocessor(prepared.code).projectNodeIds();
+	project.inventory->resolve(id, direct, hasOption(Options::Polyphonic));
+	if (selectedMode.action == Action::Compile && hasOption(Options::Polyphonic))
+		project.inventory->resolve(id, direct, false);
+}
+#endif
+
 int CommandLineRunner::performAction()
 {
 	if (hasOption(Options::WorkingDirectory))
@@ -1906,6 +1935,10 @@ int CommandLineRunner::performAction()
 #endif
 		if (action == Action::Compile || action == Action::Validate || action == Action::Process)
 			prepareNetworkInput();
+#if !SNEX_CLI_EMBEDDED
+		if (project.inventory && (action == Action::Compile || action == Action::Process || action == Action::Run))
+			resolveProjectInputs();
+#endif
 
 		switch (action)
 		{

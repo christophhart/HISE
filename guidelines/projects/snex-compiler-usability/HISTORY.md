@@ -243,6 +243,23 @@ The shared M4 interview replaced exposure flags with top-level artifact discover
 
 ## M4.4 - Dependency metadata and resolution
 
+### Implementation reflection
+
+#### Discoveries
+
+- Use the SNEX token iterator after source preparation, not a string search for dependencies. Ignore comments and disabled compile-time branches, retain the references in deferred runtime branches. Resolve only the requested closure and follow the selected parent's actual variant.
+
+#### Follow-ups
+
+- Exercise reverse queries through project --dependencies in M4.7. Until M4.5 registers project types, graph tests use synthetic v10 dependency lists on real CLI artifacts.
+
+<!-- end implementation reflection -->
+
+#### Verification
+
+- Debug build and 17 focused tests passed. Checked direct ID decoding, missing and cyclic paths,
+  preprocessor exclusions, unrelated commands, inventory, configuration and project context.
+
 The shared M4 interview chose logical IDs rather than embedded child artifacts.
 
 ## M4.5 - Shared opaque factory and ProjectLibraryBuilder integration

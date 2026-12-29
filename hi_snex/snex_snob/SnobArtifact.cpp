@@ -427,6 +427,11 @@ struct Artifact::Helpers
 		uint8_t wrapped = 0;
 		if (!r.read(&wrapped, 1) || wrapped > 1 || !readList(r, m.projectDependencies)) return false;
 		m.wrappedTemplateNode = wrapped != 0;
+		seen.clear();
+		for (const auto& id : m.projectDependencies)
+			if (id.isEmpty() || id.endsWithIgnoreCase("_poly") || CharacterFunctions::isDigit(id[0]) ||
+			    !id.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") ||
+			    !seen.insert(id).second) return false;
 		if (!readList(r, m.parameterUnits) ||
 		    (!m.parameterUnits.isEmpty() && m.parameterUnits.size() != (int)m.parameters.size())) return false;
 		if (!r.readU16(count) || count > maxListEntries) return false;

@@ -64,6 +64,52 @@ File ProjectInventory::Node::select(bool voices) const
 	return voices && poly != File() ? poly : mono;
 }
 
+StringArray ProjectInventory::Node::dependencies(bool voices) const
+{
+	StringArray ids;
+	const auto& data = voices && poly != File() ? polyMetadata : metadata;
+	if (const auto* list = data["projectDependencies"].getArray())
+		for (const auto& item : *list) ids.add(item.toString());
+	return ids;
+}
+
+StringArray ProjectInventory::dependents(const String& id) const
+{
+	StringArray result;
+	for (const auto& pair : nodes)
+		if (pair.second.dependencies(false).contains(id) || pair.second.dependencies(true).contains(id))
+			result.add(pair.first);
+	return result;
+}
+
+StringArray ProjectInventory::resolve(const String& rootId, const StringArray& direct, bool voices) const
+{
+	StringArray path { rootId }, order;
+	std::set<File> visited;
+	std::function<void(const String&, bool)> visit = [&](const String& id, bool poly)
+	{
+		const bool cycle = path.contains(id);
+		path.add(id);
+		auto found = nodes.find(id);
+		if (cycle || found == nodes.end() || found->second.error.isNotEmpty())
+		{
+			String reason = cycle ? "Project dependency cycle" : "Missing project dependency";
+			if (!cycle && found != nodes.end()) reason = found->second.error;
+			throw UriError::fail(reason + ": " + path.joinIntoString(" -> "));
+		}
+		const auto& node = found->second;
+		const auto variant = node.select(poly);
+		if (visited.insert(variant).second)
+		{
+			for (const auto& child : node.dependencies(poly)) visit(child, variant == node.poly);
+			order.addIfNotAlreadyThere(id);
+		}
+		path.remove(path.size() - 1);
+	};
+	for (const auto& id : direct) visit(id, voices);
+	return order;
+}
+
 ProjectInventory::ProjectInventory(const File& projectRoot, bool clear) : root(projectRoot),
 	cache(root.getChildFile("DspNetworks/Tests/.snex-cache.json")), discarded(clear)
 {

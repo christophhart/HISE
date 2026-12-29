@@ -12,10 +12,14 @@ struct ProjectInventory
 		juce::var metadata, polyMetadata;
 		bool thirdParty = false;
 		juce::File select(bool voices) const;
+		juce::StringArray dependencies(bool voices) const;
 	};
 
 	explicit ProjectInventory(const juce::File& projectRoot, bool clear);
 	void refresh();
+	juce::StringArray dependents(const juce::String& id) const;
+	/** Postorder for one requested closure. Broken unrelated entries are never visited. */
+	juce::StringArray resolve(const juce::String& rootId, const juce::StringArray& direct, bool voices) const;
 	juce::Result save();
 	juce::var statistics() const;
 	std::map<juce::String, Node> nodes;

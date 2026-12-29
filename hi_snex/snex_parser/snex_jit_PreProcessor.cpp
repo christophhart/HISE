@@ -373,6 +373,30 @@ String Preprocessor::stripComments(const String& source)
 	return result << String(start, p);
 }
 
+StringArray Preprocessor::projectNodeIds()
+{
+	StringArray ids;
+	if (!code.contains("project")) return ids;
+	auto blocks = parseTextBlocks();
+	for (auto* block : blocks)
+	{
+		if (block->isPreprocessorDirective()) continue;
+		const auto text = block->toString();
+		ParserHelpers::TokenIterator token(text);
+		while (!token.isEOF())
+		{
+			const bool project = token.currentType == JitTokens::identifier &&
+			                     String(token.location.location, token.p) == "project";
+			token.skip();
+			if (!project || token.currentType != JitTokens::double_colon) continue;
+			token.skip();
+			if (token.currentType == JitTokens::identifier)
+				ids.addIfNotAlreadyThere(String(token.location.location, token.p));
+		}
+	}
+	return ids;
+}
+
 Result Preprocessor::obfuscateVariables(const NamespaceHandler& symbols, String& output)
 {
 	// Use one injective mapping for the entire translation unit. Identical spellings keep
