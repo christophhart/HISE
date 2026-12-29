@@ -451,6 +451,27 @@
       "to": "snex-scriptnode-metadata",
       "reason": "M4 needs C4.1 only for polyphonic XML generation, not handwritten SNEX publication or the rest of M4.",
       "description": "**snex-compiler-usability#M4 and snex-scriptnode-metadata#C4.1:** Keep the XML `--poly` guard until `ValueTreeBuilder` can distinguish voice template placement from actual polyphonic support for the relevant built-ins and the generated specializations are verified. C4.1 supplies qualified headless metadata; M4 derives `project.*` capability from compatible mono/poly SNOB pairs. Preserve fixed mono children and test voice isolation before enabling XML publication."
+    },
+    {
+      "type": "requires",
+      "from": "snex-scriptnode-metadata#C6",
+      "to": "snex-compiler-usability#M4.3",
+      "reason": "Project catalogue records consume the discovered logical node inventory.",
+      "description": "Use the host inventory for qualified `project.*` records, combining mono/poly variants without scanning directories or executing DSP."
+    },
+    {
+      "type": "requires",
+      "from": "snex-scriptnode-metadata#C6",
+      "to": "snex-compiler-usability#M4.4",
+      "reason": "Project records need direct dependency IDs and resolution diagnostics.",
+      "description": "Expose the shared dependency facts to language consumers without a separate editor graph."
+    },
+    {
+      "type": "requires",
+      "from": "snex-external-editor#L6",
+      "to": "snex-scriptnode-metadata#C6",
+      "reason": "Per-document language services need a project-scoped combined catalogue.",
+      "description": "Use shared records for graph and handwritten SNEX intelligence. `snex_GraphCompletion.cpp` currently creates a builtin catalogue; handwritten `project::` also needs the diagnostic type path."
     }
   ]
 }

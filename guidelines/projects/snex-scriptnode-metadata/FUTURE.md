@@ -74,6 +74,17 @@
 
 - Prove cold headless lookup without runtime node registration or UI help. Compare projected wrapper, control, scaling, voice, mode, switch count and resource decisions to native references, including unknown facts and qualified ID collisions. Check both tools and preserve byte-identical DLL goldens.
 
+## C6 - Project node catalogue and shared language metadata
+
+- Take over the metadata portion of former `snex-compiler-usability#M5`. Project the host-supplied M4.3 inventory and M4.4 dependency facts into the shared schema. Keep project records scoped to the selected context, not in the process-wide builtin cache.
+- Supply a combined builtin and project catalogue to existing consumers. Represent a mono/poly pair as one qualified `project.*` record with voice capabilities, channels, callbacks, parameters, external data, dependencies and available documentation. Preserve unknown facts rather than guessing.
+- Define how host-supplied DLL-only descriptions can participate without loading a DLL. Do not scan files, instantiate DSP or build a parallel editor index. `snex-external-editor#L6` owns context selection and refresh.
+
+### Acceptance
+
+- Verify graph completion and hover with the combined catalogue, including qualified name collisions, variant grouping, missing metadata and unchanged builtin-only results. Expose project type facts for handwritten SNEX analysis, not just graph suggestions.
+- Verify separate project snapshots with identical node IDs cannot contaminate one another. No dependency on C5 bulk migration or the CLI inspection command.
+
 ## C5 - Library-wide extraction, one-time migration and consumer coverage
 
 - Before bulk authoring, reconcile C1 end-to-end evidence and obtain the external J and graph handovers recorded in followUp. Replace remaining pilot exceptions with declarative contracts.

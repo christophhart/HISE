@@ -13,7 +13,20 @@ North Star: Using the snex_compiler should be as frictionless as possible. This 
 - [x] M3 - Optional project context and resource resolution
   Status: accepted
   Interview: review
-- [ ] M4 - Project node discovery and factory integration
+- [x] M4.1 - Project wrapping and dual SNOB publication
+  Status: accepted
   Interview: review
-- [ ] M5 - Project-aware language services
-  Interview: pending
+- [ ] M4.2 - BuildConfig and compilation settings resolution
+  Interview: review
+- [ ] M4.3 - Project discovery, node inventory and persistent cache
+  Interview: review
+- [ ] M4.4 - Dependency metadata and resolution
+  Interview: review
+- [ ] M4.5 - Shared opaque factory and ProjectLibraryBuilder integration
+  Interview: review
+- [ ] M4.6 - Automatic dependency compilation and freshness detection
+  Interview: review
+- [ ] M4.7 - Project CLI command and inspection filters
+  Interview: review
+- [ ] M4.8 - End-to-end verification and cross-project architecture publication
+  Interview: review

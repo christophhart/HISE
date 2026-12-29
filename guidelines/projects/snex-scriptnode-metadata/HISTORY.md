@@ -26,6 +26,10 @@ Roadmap M:A is an implemented pilot. The structural and configuration contract c
 
 `hi_dsp_library/dsl/dsl_Linker.cpp` and `dsl_NetworkReader.cpp` map fixed factor/exponent paths and dynamic `Oversampling` both ways.
 
+## C6 - Project node catalogue and shared language metadata
+
+Transferred from `snex-compiler-usability#M5`. `snex_GraphCompletion.cpp` currently creates a builtin catalogue. The intended extension is a project-scoped combined catalogue, not a second completion implementation. Document lifetime belongs to `snex-external-editor#L6`.
+
 ## C5 - Library-wide extraction, one-time migration and consumer coverage
 
 The initial `dsp_nodes` scan found 152 `SN_EMPTY_*` uses, 19 handwritten empties and five `handleModulation` false bodies; these are occurrences, not nodes.

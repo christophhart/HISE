@@ -148,11 +148,27 @@ snex_compiler compile --input:{PROJECT_FOLDER}test.snex
 snex_compiler compile --project:/path/to/project --input:{PROJECT_FOLDER}test.snex
 ```
 
-## M4 - Project node discovery and factory integration
+## M4.1 - Project wrapping and dual SNOB publication
 
-### M4.1 - Project wrapping and dual SNOB publication (signed off)
+### Implementation reflection
 
-- Maintainer accepted this internal checkpoint only. M4 remains active; next is M4.2 (JS BuildConfig).
+#### Dogfooding friction
+
+- The CLI skipped project wrapping and produced only one artifact when macOS reported the project under /private/var but the absolute input used the equivalent /var path. The folder check was corrected.
+
+#### Friction
+
+- Four existing CLI regressions created input.wav during rendering even though JS metadata read it during compilation. Moving fixture creation before the first read avoided changing compiler behavior.
+
+#### Discoveries
+
+- The XML generator already emits voice-templated SNEX. The headless generator forwards NV unconditionally to supported leaves, unlike the native generator that consults IsPolyphonic. Voice template placement alone does not establish polyphonic capability.
+
+<!-- end implementation reflection -->
+
+### Acceptance
+
+- Maintainer signed off M4.1 before promoting the eight M4 checkpoints to independent milestones.
 - Top-level project SNEX nodes use voice templates. `compile --poly` validates compatible mono and poly
   variants before publishing `<id>.snob` and `<id>_poly.snob`. Mono-only publication retires the poly sibling.
 - Debug compiler build and 33 focused CLI tests passed, including four rerun after fixing WAV fixture setup.
@@ -177,6 +193,34 @@ snex_compiler compile --project:/path/to/project --input:{PROJECT_FOLDER}test.sn
 
 Source: `guidelines/proposals/snex-compiler-hise-project-context.md`. The proposal builds on existing SNOB project integration conventions and the opaque project-node registration abstraction.
 
-## M5 - Project-aware language services
+## M4.2 - BuildConfig and compilation settings resolution
 
-Source: `guidelines/proposals/snex-compiler-hise-project-context.md`. Multiple projects may be open simultaneously in external editors, making implicit use of an unrelated last-opened HISE project a source of misleading diagnostics.
+The shared M4 interview established node-local publication preferences and inheritable build settings.
+
+## M4.3 - Project discovery, node inventory and persistent cache
+
+The shared M4 interview replaced exposure flags with top-level artifact discovery and paired variants.
+
+## M4.4 - Dependency metadata and resolution
+
+The shared M4 interview chose logical IDs rather than embedded child artifacts.
+
+## M4.5 - Shared opaque factory and ProjectLibraryBuilder integration
+
+The shared M4 interview chose the native factory's mono fallback model without standalone DLL loading.
+
+## M4.6 - Automatic dependency compilation and freshness detection
+
+The shared M4 interview applies the same build policy to missing and stale project-owned dependencies.
+
+## M4.7 - Project CLI command and inspection filters
+
+The shared M4 interview chose combinable compiler flags rather than positional project subcommands.
+
+## M4.8 - End-to-end verification and cross-project architecture publication
+
+The maintainer requested cross-project publication after implementation and verification.
+
+### Language services handoff
+
+Former M5 was transferred, not completed. `snex-scriptnode-metadata#C6` owns project catalogue records and `snex-external-editor#L6` owns per-document project selection, refresh and language-service integration. This project ends at M4.8 and supplies reusable infrastructure. See `guidelines/proposals/snex-compiler-hise-project-context.md` for the original proposal.

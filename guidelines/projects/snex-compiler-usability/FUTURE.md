@@ -2,59 +2,94 @@
 
 ### Initialization review
 
-- Confirm the proposed unified M1-M5 roadmap and independent delivery of M1-M2 versus M3-M5; the discussion recommends this structure but contains no subsequent approval.
-- M5 ownership is unresolved. Determine whether this project owns project-aware language-service consumption or only the shared context and metadata interfaces, with standalone LSP integration remaining in `snex-external-editor`.
 - Decide whether CLI callback leniency is the default or an explicit option, and how mismatched block/frame channel counts and incomplete SNOB callback pairs should be handled.
 - Resolve the location of strict deployment validation and compatibility of independent capability reporting with existing `FunctionCollection` consumers.
 - Set the automatic CLI project-discovery trigger and resource-specific wildcard mappings beyond the supplied SNEX source example.
-- Resolve enclosing-project detection, DLL-only node metadata, cache invalidation, stale-artifact diagnostics and embedded-editor context sharing.
 
 ### Outstanding notes
 
-- `snex-external-editor` is the related project for shared language services and standalone LSP integration. The discussion suggests leaving LSP consumption there if it already owns that integration.
+- Supply reusable project facts to `snex-scriptnode-metadata#C6` (catalogue) and `snex-external-editor#L6` (document context and language services). Their delivery is not a gate for M4.8.
 - `snex-snob-project-integration` supplies the related SNOB discovery, publication and dependency-resolution conventions.
 - SNEX R4 is the related debugger, editor, graph UI and LSP integration effort.
 - Automatic generation of missing callbacks was mentioned as an alternative to validation changes, but introduces additional semantics and may be unnecessary.
 
-## M4 - Project node discovery and factory integration
+## M4.2 - BuildConfig and compilation settings resolution
 
 ### Interview progress
-- Review: M4 shared core and CLI, not IDE migration. Require voice templates for project nodes; raw functions standalone only. Publish top-level Networks and ThirdParty SNOBs, no exposure flag. Reject independent duplicate IDs. Host DLL providers only. Polyphonic is a non-inherited publication preference. Normal mono build emits test.snob; --poly emits both test.snob and test_poly.snob for one project.test. Reserve _poly; remove obsolete poly sibling on successful mono-only publication. Mono uses mono; poly prefers poly with mono-only fallback. Future HISE frozen loader should reuse this context-based selection. Record direct IDs, resolve transitively before compilation, diagnose missing IDs and cycles. List errors; fail only dependent operations. Build required missing or stale project SNOBs in order, never third-party or during inspection. Newer source or changed settings invalidate. Preserve old artifact on failure but report error. Generate JS BuildConfig from defaults. Inheritable settings: explicit CLI > node config > parent > defaults per field and preprocessor key before JS execution. Log INFO on missing dependency config. Reject conflicting inherited settings per variant. Bare project reports name, root, version and inventory. Without context return nonzero; suggest nearest ancestor via --cwd only. No inspection DSP or content writes. Document combinable --public-interface (parameters, data, callbacks, channels, polyphony, modulation), --dependencies (forward, used by, host requirements, cycles and missing IDs), --compile-settings, --status (paths, freshness, compatibility, diagnostics, rebuild reasons, cache stats), --verbose. Select with --filter:<glob> on IDs or DspNetworks-relative paths (optional .snob), --outdated and --errors. Preserve unselected graph relations. Keep --agent and --cwd. Persist DspNetworks/Tests/.snex-cache.json. Successful invocations including project write changed cache only. --clear-cache discards before discovery then repopulates normally, no forced rebuilds. Version, invalidate, prune, recover, use relative paths and concurrency-safe atomic updates. Cache write failures warn.
+- Review: Generate JS BuildConfig from compiler defaults. Share resolution across direct and dependency builds. Exclude WrapNode and never inherit Polyphonic.
 <!-- end interview progress -->
 
+### Acceptance
 
-- Use `ProjectContext` to discover project-owned SNOBs in `DspNetworks/Networks` subject to `ExposeSnobToProject`, and third-party SNOBs in `DspNetworks/ThirdParty` automatically.
-- Supply both sources through the existing `project.*` namespace.
-- Resolve project dependencies by node ID using the established SNOB integration rules.
-- Supply resolved resources and a host-provided opaque node factory through existing compiler interfaces and `ProjectLibraryBuilder`.
-- Expose SNOB metadata for project-node inspection without requiring DSP execution.
-- Determine whether project metadata should be cached and invalidated through filesystem notifications.
+- Resolve each inheritable field and preprocessor key before normal JS execution: explicit CLI, node config, parent, defaults.
+- Verify node-local publication settings and INFO diagnostics for dependencies without a config.
+- Reject conflicting inherited settings for the same variant and suggest an explicit BuildConfig.
+
+## M4.3 - Project discovery, node inventory and persistent cache
+
+### Interview progress
+- Review: Automatically discover eligible top-level SNOBs under DspNetworks/Networks and DspNetworks/ThirdParty. No exposure flag, recursion, raw functions or source-only inventory entries. Cache discovery metadata, not DSP instances.
+<!-- end interview progress -->
 
 ### Acceptance
 
-- Project-owned SNOB discovery respects `ExposeSnobToProject`; third-party SNOB discovery is automatic.
-- Missing dependencies and circular references produce diagnostics.
-- Duplicate node IDs from independent sources are rejected.
-- Dependent SNOBs reference project nodes rather than embedding them.
-- `ProjectLibraryBuilder` remains unaware of HISE directory conventions, project configuration and publication policies.
+- Group compatible mono/poly pairs by logical ID, reject independent duplicates and diagnose broken entries individually. Settle orphan and corrupt variant handling.
+- Persist versioned relative records in `DspNetworks/Tests/.snex-cache.json`. Test timestamp/size invalidation, pruning, corruption recovery and concurrency-safe atomic updates.
+- Successful invocations including inspection write changed metadata only. Write failures warn. `--clear-cache` discards before discovery and repopulates normally without forcing compilation.
 
-- Sync progress: Interview concluded; implementation has not started. Orphaned poly artifacts, corrupt poly variant handling and mono/poly public-interface compatibility remain unconfirmed implementation details.
+## M4.4 - Dependency metadata and resolution
 
-- Sync progress: Maintainer requested publication of the project-node and polyphonic SNOB architecture to other projects once the work is done.
-
-## M5 - Project-aware language services
-
-- Define shared project-context and metadata interfaces for project-aware language intelligence.
-- Support completion of available `project.*` nodes, parameter and callback information from SNOB metadata, hover documentation, missing-dependency diagnostics and project-relative resource resolution.
-- Define reliable enclosing-project detection for edited documents.
-- Determine how native DLL-only nodes can expose interfaces without loading their DLLs into the language server.
-- Define diagnostics for missing or stale SNOB artifacts.
-- Determine whether the embedded HISE editor should share the `ProjectContext` implementation or supply an equivalent host-specific implementation.
-- Resolve the boundary with `snex-external-editor` before assigning standalone LSP consumption and integration work.
+### Interview progress
+- Review: Store direct logical project IDs in SNOB metadata without embedding child SNOBs. Resolve transitively before compilation.
+<!-- end interview progress -->
 
 ### Acceptance
 
-- Proposed standalone LSP project selection follows this precedence: explicit project configuration, then the enclosing HISE project of the edited document, then no project context.
-- The standalone LSP does not implicitly use the last project opened in HISE.
-- The embedded HISE editor and external LSP consume the same underlying language intelligence implementation.
-- Language analysis remains independent of DSP execution.
+- Verify metadata round trips and forward and reverse graph queries without DSP execution.
+- Diagnose missing IDs and cycles with dependency paths; unrelated operations remain usable.
+
+## M4.5 - Shared opaque factory and ProjectLibraryBuilder integration
+
+### Interview progress
+- Review: Make project nodes available whenever project context is active, regardless of path syntax. Hosts may supply DLL nodes; the standalone compiler does not load project DLLs.
+<!-- end interview progress -->
+
+### Acceptance
+
+- Supply resolved resources and a host-provided opaque factory for `project.*` through compiler interfaces. Keep HISE folders, configuration and publication policy outside `ProjectLibraryBuilder`.
+- Verify independent instances, mono selection and poly preference with mono-only fallback. No HISE IDE migration.
+
+## M4.6 - Automatic dependency compilation and freshness detection
+
+### Interview progress
+- Review: Build required missing and stale project-owned dependencies from source in dependency order. Never rebuild third-party nodes or compile during inspection.
+<!-- end interview progress -->
+
+### Acceptance
+
+- Test clean checkout, newer source, changed effective settings, shared dependencies and unchanged artifacts.
+- Refresh inventory after publication. Preserve previous artifacts on failure and report the error rather than executing stale code.
+
+## M4.7 - Project CLI command and inspection filters
+
+### Interview progress
+- Review: Bare project reports name, root, version and compact inventory. Use combinable flags, not positional subcommands. No DSP instantiation or project content writes.
+<!-- end interview progress -->
+
+### Acceptance
+
+- Without context, exit nonzero and suggest the nearest enclosing root via `--cwd` without activating it.
+- Document and test `--public-interface` (parameters, data, callbacks, channels, polyphony, modulation), `--dependencies` (both directions, host requirements, missing IDs, cycles), `--compile-settings`, `--status` (paths, freshness, diagnostics, compatibility, rebuild reasons, cache stats) and `--verbose`.
+- Combine `--filter:<glob>` on IDs or DspNetworks-relative paths with optional `.snob`, `--outdated` and `--errors`. Preserve relations to unselected nodes. Verify `--agent` and `--cwd`.
+
+## M4.8 - End-to-end verification and cross-project architecture publication
+
+### Interview progress
+- Review: Verify the shared project-node contract before publishing it to the other SNEX projects. HISE frozen loading should eventually use the same context-based selection.
+<!-- end interview progress -->
+
+### Acceptance
+
+- Verify discovery, build, loading, inspection and failure recovery together using the Debug CLI. Preserve standalone workflows.
+- Publish the verified identity, publication and host selection rules to the shared SNOB/runtime documentation and relevant SNEX projects. Distinguish future host work from verified CLI support.
+- Keep XML polyphony separate pending `snex-scriptnode-metadata#C4.1` and verification of generated voice specialization and isolation.

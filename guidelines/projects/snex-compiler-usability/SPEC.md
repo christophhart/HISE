@@ -12,7 +12,7 @@
 
 ## Proposed requirements (not approved)
 
-- Combine the two proposals into one usability project with separate callback and project-integration workstreams. Keep M1-M2 independent of M3-M5 so channel leniency can ship without waiting for project integration.
+- Combine the two proposals into one usability project with separate callback and project-integration workstreams. Keep M1-M2 independent of M3-M4.8 so channel leniency can ship without waiting for project integration.
 - The host determines the execution environment and its requirements. Separate capability discovery from deployment contract validation.
 - CLI execution should require only the callback corresponding to the requested processing mode. Preserve existing DSP semantics and backend equivalence.
 - Channel leniency is independent of SNEX runtime target integration.
@@ -44,6 +44,13 @@
 - M3: Keep {PROJECT_FOLDER} syntax stable while resolving by resource purpose. Explicit paths take precedence. Map SNEX and network XML to DspNetworks/Networks and JS audio resources to AudioFiles. Keep compiled SNOBs and expanded sources beside their source. Under DspNetworks/Tests use Metadata for create --js, renders for default renders, Replay for replay JSON, dumps for CSV and traces, and Binaries for native exports. Replace sibling-only JS discovery with explicit --js, then sibling, then project Metadata, then existing fallback.
 
 - M3: Announce the detected project once per invocation, expose its name and root through --agent, document wildcard resolution in help and preserve clean machine-readable output. Remain silent about project detection in standalone mode.
+
+- Scope transfer: This project ends at M4.8. The shared discovery and dependency interfaces feed `snex-scriptnode-metadata#C6` for project catalogue records and `snex-external-editor#L6` for project-aware language services. Editor integration is not a compiler acceptance requirement.
+
+### Shared M4 contract (M4.1 through M4.8)
+
+The M4 decisions below apply across the eight individually tracked milestones in `PLAN.md`. M4 is the
+workstream name, not a separate acceptance gate. See `HISTORY.md` and `FUTURE.md` for per-milestone scope.
 
 - M4: Make project.* nodes automatically available whenever project context is active, without requiring wildcard paths or explicit discovery requests. Provide CLI node inventory with optional metadata inspection.
 
