@@ -81,6 +81,7 @@ static int testJavadoc(const juce::File& fixture)
 	namespace md = scriptnode::metadata;
 	md::Node node;
 	node.factoryPath = "test.gain";
+	node.fallbackSummary = "Third-party description.";
 	node.modulationOutput = true;
 	node.outputNames.add("Gain");
 	node.callbacks.push_back({ md::Callback::Prepare });
@@ -148,6 +149,8 @@ static int testJavadoc(const juce::File& fixture)
 	      .getErrorMessage().contains("test.undocumented"));
 	node.factoryPath = "test.undocumented";
 	check("scriptnode/missing_help", catalogue.add(node, source).wasOk());
+	auto missing = catalogue.find(node.factoryPath);
+	check("scriptnode/legacy_fallback", missing && missing->documentation.summary == node.fallbackSummary);
 	check("scriptnode/resolved_link", catalogue.validateJavadocLinks(source).wasOk());
 	/** Setup: The three production scriptnode documentation pilots.
 	 *  Scenario: Round-trip through JSON text, then try retired catalogue versions.
@@ -380,6 +383,9 @@ static int testJavadoc(const juce::File& fixture)
 	// Host factories can have help without a separate DSP record. Check their native endpoint names,
 	// not the logical graph spelling (eg. Oversampling vs Factor).
 	const auto& nativeHelp = scriptnode::docs::javadoc::getResource();
+	const auto* reverbDoc = nativeHelp.find("node", "fx.reverb");
+	check("search/qualified_tags", reverbDoc && reverbDoc->getTags().contains("spatial")
+	      && !nativeHelp.find("node", "project.reverb") && !nativeHelp.find("node", "reverb"));
 	for (String path : { "core.snex_node", "core.snex_osc", "core.snex_shaper", "core.faust", "math.neural" })
 	{
 		auto doc = nativeHelp.find("node", path);

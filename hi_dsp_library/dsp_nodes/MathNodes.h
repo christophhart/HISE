@@ -975,8 +975,6 @@ public:
     
     SN_GET_SELF_AS_OBJECT(neural);
     
-    SN_DESCRIPTION("Runs a per-sample inference on the first channel of the signal using a neural network");
-    
     SN_EMPTY_INITIALISE;
     
     neural():
@@ -1243,8 +1241,6 @@ template <int NV, typename IndexType, HpfFrequency Unused=HpfFrequency::Dynamic>
 	SN_NODE_ID("neural");
     
     SN_GET_SELF_AS_OBJECT(neural);
-    
-    SN_DESCRIPTION("Runs a per-sample inference on the first channel of the signal using a neural network");
     
     neural():
       polyphonic_base(getStaticId(), false)

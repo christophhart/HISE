@@ -794,6 +794,7 @@ void JavascriptProcessor::SnippetDocument::replaceContentAsync(String s, bool sh
 		// Makes sure that this won't be accessed during replacement...
 		SpinLock::ScopedLockType sl(pendingLock);
 		pendingNewContent.swapWith(s);
+		hasPendingContent = true;
 	}
             
 	if(shouldBeAsync)
@@ -824,14 +825,21 @@ void JavascriptProcessor::SnippetDocument::Notifier::handleAsyncUpdate()
 				
 	{
 		SpinLock::ScopedLockType sl(parent.pendingLock);
-		parent.pendingNewContent.swapWith(text);
+		if (!parent.hasPendingContent) return;
+		// Keep the source visible to include discovery until the editor has applied it.
+		text = parent.pendingNewContent;
 	}
 
 	parent.setDisableUndo(true);
 	parent.replaceAllContent(text);
 	parent.setDisableUndo(false);
                 
-	parent.pendingNewContent = String();
+	SpinLock::ScopedLockType sl(parent.pendingLock);
+	if (parent.pendingNewContent == text)
+	{
+		parent.pendingNewContent = {};
+		parent.hasPendingContent = false;
+	}
 }
 
 ValueTree JavascriptProcessor::createApiTree()
@@ -1159,7 +1167,7 @@ std::pair<bool, String> JavascriptProcessor::getUriContent(const String& uri) co
 	if (l.getUriType() != UriLocation::UriType::ExternalFile)
 	{
 		if (auto snippet = getSnippet(Identifier(l.toLocationString(UriLocation::UriFormat::CallbackId))))
-			return { true, snippet->getAllContent() };
+			return { true, snippet->getCurrentContent() };
 
 		return { false, "Unknown callback: " + uri };
 	}
@@ -1618,7 +1626,7 @@ DiagnosticBase::ShadowParseData JavascriptProcessor::createFullShadowParseData()
 			UriLocation l;
 			l.processorId = getUriProcessorId();
 			l.uri = getSnippet(i)->getCallbackName().toString().removeCharacters("()") + "()";
-			sd.codeToParse.push_back({ getSnippet(i)->getAllContent(), l });
+			sd.codeToParse.push_back({ getSnippet(i)->getCurrentContent(), l });
 		}
 	}
 
@@ -1646,9 +1654,6 @@ void JavascriptProcessor::shadowParse(const DiagnosticBase::ShadowParseData& cd,
 
 	if (notificationType == sendNotificationSync)
 	{
-		PerformanceCounter pc("shadowParse", 1);
-		pc.start();
-
 		errorProvider.clearUriErrors(UriErrorLogger::SourceType::Diagnostics, sendNotificationAsync);
 
 		Array<UriError> diagnostics;
@@ -1676,7 +1681,6 @@ void JavascriptProcessor::shadowParse(const DiagnosticBase::ShadowParseData& cd,
 		if(callback)
 			callback(diagnostics);
 
-		pc.stop();
 		return;
 	}
 
@@ -2720,13 +2724,15 @@ void JavascriptProcessor::SnippetDocument::checkIfScriptActive()
 	if (trimmedEmptyText == trimmedText)	isActive = false;
 }
 
-String JavascriptProcessor::SnippetDocument::getSnippetAsFunction() const
+String JavascriptProcessor::SnippetDocument::getCurrentContent() const
 {
 	SpinLock::ScopedLockType sl(pendingLock);
+	return hasPendingContent ? pendingNewContent : getAllContent();
+}
 
-	if (isSnippetEmpty()) return emptyText;
-	else if (pendingNewContent.isNotEmpty()) return pendingNewContent;
-	else				  return getAllContent();
+String JavascriptProcessor::SnippetDocument::getSnippetAsFunction() const
+{
+	return isSnippetEmpty() ? emptyText : getCurrentContent();
 }
 
 

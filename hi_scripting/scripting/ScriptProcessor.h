@@ -402,6 +402,9 @@ public:
 		/** Checks if the document contains code. */
 		void checkIfScriptActive();
 
+		/** Current source including queued edits, before the compiler checks callback activity. */
+		String getCurrentContent() const;
+
 		/** Returns the function text. */
 		String getSnippetAsFunction() const;
 
@@ -413,7 +416,11 @@ public:
 
 		void replaceContentAsync(String s, bool shouldBeAsync=true);
 
-		bool isInitialised() const { return pendingNewContent.isEmpty(); }
+		bool isInitialised() const
+		{
+			SpinLock::ScopedLockType sl(pendingLock);
+			return !hasPendingContent;
+		}
 
 	private:
 
@@ -436,6 +443,7 @@ public:
 
         Notifier notifier;
 		String pendingNewContent;
+		bool hasPendingContent = false; // An empty replacement clears the callback.
 
 		Identifier callbackName;
 		

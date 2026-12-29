@@ -93,7 +93,7 @@ public:
 			else
 				currentTag = tag;
 
-			findParentComponentOfClass<KeyboardPopup>()->setSearchText(currentTag);
+			findParentComponentOfClass<KeyboardPopup>()->setSearchText(currentTag, false);
 
 			refreshTags();
 		}
@@ -318,11 +318,10 @@ public:
 		return tagList.getWidth() / 2 - viewport.getScrollBarThickness();
 	}
 
-	void setSearchText(const String& text)
+	void setSearchText(const String& text, bool includeTags = true)
 	{
 		nodeEditor.setText(text, dontSendNotification);
-		list.setSearchText(nodeEditor.getText());
-		list.rebuild(getWidthForListItems(), true);
+		list.setSearchText(nodeEditor.getText(), getWidthForListItems(), includeTags);
 		resized();
 	}
 
@@ -366,6 +365,15 @@ public:
 
 		struct Entry
 		{
+			Entry(Type type, const String& text, const String& name) :
+				t(type), insertString(text), displayName(name)
+			{
+#if USE_BACKEND && HISE_INCLUDE_SCRIPTNODE_METADATA && HISE_INCLUDE_SCRIPTNODE_DOCS
+				if (t == NewNode)
+					tags = docs::searchTags(insertString);
+#endif
+			}
+
 			bool operator==(const Entry& other) const
 			{
 				return displayName == other.displayName;
@@ -374,10 +382,14 @@ public:
 			Type t;
 			String insertString;
 			String displayName;
+#if USE_BACKEND && HISE_INCLUDE_SCRIPTNODE_METADATA && HISE_INCLUDE_SCRIPTNODE_DOCS
+			StringArray tags;
+#endif
 		};
 
 		Array<Entry> allIds;
 		String searchTerm;
+		bool searchByTag = false;
 
 		void rebuildItems()
 		{
@@ -389,31 +401,14 @@ public:
 			{
 				auto v = ValueTreeConverters::convertBase64ToValueTree(clipboardContent.fromFirstOccurrenceOf("ScriptNode", false, true), true);
 
-				Entry cItem;
-				cItem.t = Clipboard;
-				cItem.insertString = clipboardContent;
-				cItem.displayName = v[PropertyIds::ID].toString();
-
-				allIds.add(cItem);
+				allIds.add(Entry(Clipboard, clipboardContent, v[PropertyIds::ID].toString()));
 			}
 
 			for (auto existingNodeId : network->getListOfUnusedNodeIds())
-			{
-				Entry eItem;
-				eItem.t = ExistingNode;
-				eItem.insertString = existingNodeId;
-				eItem.displayName = existingNodeId;
-				allIds.add(eItem);
-			}
+				allIds.add(Entry(ExistingNode, existingNodeId, existingNodeId));
 
 			for (auto newNodePath : network->getListOfAllAvailableModuleIds())
-			{
-				Entry nItem;
-				nItem.t = NewNode;
-				nItem.insertString = newNodePath;
-				nItem.displayName = newNodePath;
-				allIds.add(nItem);
-			}
+				allIds.add(Entry(NewNode, newNodePath, newNodePath));
 
 			rebuild(getWidth(), true);
 		}
@@ -461,12 +456,12 @@ public:
 			return nextIndex * ItemHeight;
 		}
 
-		void setSearchText(const String& text)
+		void setSearchText(const String& text, int width, bool includeTags)
 		{
-			searchTerm = text.toLowerCase();
-			rebuild(maxWidth, true);
-
+			searchTerm = text;
+			searchByTag = includeTags && text.isNotEmpty();
 			selectedIndex = 0;
+			rebuild(width, true);
 			setSelected(items[selectedIndex], true);
 		}
 
@@ -515,37 +510,48 @@ public:
 
 		int maxWidth = 0;
 
+		template <typename Add> static void forEachMatch(const Array<Entry>& entries, const String& term,
+		                                               bool includeTags, Add append)
+		{
+			for (const auto& id : entries)
+				if (term.isEmpty() || id.displayName.containsIgnoreCase(term))
+					append(id);
+
+#if USE_BACKEND && HISE_INCLUDE_SCRIPTNODE_METADATA && HISE_INCLUDE_SCRIPTNODE_DOCS
+			// Preserve name matches first. Factory buttons filter names only.
+			if (!includeTags || term.isEmpty()) return;
+			for (const auto& id : entries)
+			{
+				if (id.tags.isEmpty() || id.displayName.containsIgnoreCase(term)) continue;
+				for (const auto& tag : id.tags)
+				{
+					if (!tag.containsIgnoreCase(term)) continue;
+					append(id);
+					break;
+				}
+			}
+#else
+			ignoreUnused(includeTags);
+#endif
+		}
+
 		void rebuild(int maxWidthToUse, bool force)
 		{
-            if(maxWidthToUse != maxWidth || force)
-            {
-                items.clear();
+			if (maxWidthToUse == maxWidth && !force) return;
+			items.clear();
+			maxWidth = maxWidthToUse;
+			auto f = GLOBAL_MONOSPACE_FONT();
 
-                int y = 0;
-                
-                maxWidth = maxWidthToUse;
+			forEachMatch(allIds, searchTerm, searchByTag, [&](const Entry& id)
+			{
+				auto newItem = new Item(id, selectedIndex == items.size());
+				items.add(newItem);
+				addAndMakeVisible(newItem);
+				maxWidth = jmax(f.getStringWidth(id.displayName) + 20, maxWidth);
+			});
 
-                auto f = GLOBAL_MONOSPACE_FONT();
-
-                for (auto id : allIds)
-                {
-                    if (searchTerm.isNotEmpty() && !id.displayName.contains(searchTerm))
-                        continue;
-
-                    if (searchTerm == id.displayName)
-                        selectedIndex = items.size();
-
-                    auto newItem = new Item(id, selectedIndex == items.size());
-                    items.add(newItem);
-                    addAndMakeVisible(newItem);
-
-                    maxWidth = jmax(f.getStringWidth(id.displayName) + 20, maxWidth);
-                    y += ItemHeight;
-                }
-
-                setSize(maxWidth, y);
-                resized();
-            }
+			setSize(maxWidth, items.size() * ItemHeight);
+			resized();
 		}
 
 		OwnedArray<Item> items;

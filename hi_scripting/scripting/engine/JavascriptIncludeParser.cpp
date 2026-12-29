@@ -560,9 +560,6 @@ private:
 
 std::pair<UriLocationTree::Ptr, UriLocationTree::Ptr> HiseJavascriptEngine::parseIncludeTree()
 {
-	PerformanceCounter pc("parseInclude", 1);
-	pc.start();
-
 	root->lastIncludeTree = nullptr;
 	root->lastScopeTree = nullptr;
 
@@ -618,7 +615,6 @@ std::pair<UriLocationTree::Ptr, UriLocationTree::Ptr> HiseJavascriptEngine::pars
 			root->lastScopeTree = rv.second;
 		}
 
-		pc.stop();
 		return rv;
 
 	}

@@ -70,10 +70,6 @@ void LoggerTest::testLogger()
 
 	MyTestQueuable x(root);
 
-	PerformanceCounter pc("start", 1);
-
-	pc.start();
-
 	for(int i = 0; i < 900; i++)
 	{
 		l.printRaw("24", 2);
@@ -105,7 +101,6 @@ void LoggerTest::testLogger()
 
 	root.setLogger(nullptr);
 
-	pc.stop();
 #endif
 }
 

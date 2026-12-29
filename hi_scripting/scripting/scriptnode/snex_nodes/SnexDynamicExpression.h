@@ -49,8 +49,6 @@ struct dynamic_expression
 
 	static Identifier getId() { RETURN_STATIC_IDENTIFIER("expr"); };
 
-    static String getDescription() { return "A JIT compiled math expression using SNEX."; }
-    
 	struct graph : public simple_visualiser
 	{
 		graph(PooledUIUpdater* u, dynamic_expression* e);;

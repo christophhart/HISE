@@ -36,10 +36,12 @@ Provide one reliable, qualified metadata catalogue for the entire scriptnode lib
   Status: accepted
   Requires: #C5.2
   Interview: pending
-- [ ] C5.4 - Migrate native help and verify API projection
+- [x] C5.4 - Migrate native help and verify API projection
+  Status: accepted
   Requires: #C5.3
   Interview: pending
-- [ ] C5 - Library-wide extraction, one-time migration and consumer coverage
+- [x] C5 - Library-wide extraction, one-time migration and consumer coverage
+  Status: accepted
   Requires: #C1, #C5.4
   Interview: pending
 - [ ] C6 - Project node catalogue and shared language metadata

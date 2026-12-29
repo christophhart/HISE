@@ -96,6 +96,14 @@ Transferred from `snex-compiler-usability#M5`. `snex_GraphCompletion.cpp` curren
 
 ## C5 - Library-wide extraction, one-time migration and consumer coverage
 
+### Implementation reflection
+
+#### Friction
+
+- HISE CI exposed a playground-only override in shared tests and a popup fixture compile error missed by standalone checks. REST include discovery and LSP fixture lifetime also needed fixes before the suite passed.
+
+<!-- end implementation reflection -->
+
 The initial `dsp_nodes` scan found 152 `SN_EMPTY_*` uses, 19 handwritten empties and five `handleModulation` false bodies; these are occurrences, not nodes.
 
 Migration baselines are for review, not quotas:
@@ -103,6 +111,26 @@ Migration baselines are for review, not quotas:
 - 11 base/preliminary poly differences (ten mono math operations and `core.snex_node`); 13 website vs preliminary.
 - 23 output differences: seven switches lack `ModulationTargets`; 16 clone/pack/dynamics cases have that child but no preliminary output. `dynamics.updown_comp.RMS` is declared and base 1, preliminary 0. Historical 32-name totals are not the registration coverage criterion.
 
+
+- accepted: Maintainer explicitly accepted C5 with frontend export and dedicated docs-off verification waived. Project description fallback was not separately verified in the UI.
+
+- Consolidated Debug rerun passed: [inventory](reference/C5.1.md) 195 paths / 196 variants, 149 direct records, 69 matching JIT/native registrations, 180 help entries. Hizywizard `--check` and Javadoc 835/835 passed.
+- [Extraction](reference/C5.2.md) and [consumer coverage](reference/C5.3.md): graph foundation 27/27, operator parity 252/252, native families and all 15 template recipes passed. Focused `test_lsp.py -k graph -k reverb -k openapi -k envelope -k oversampling -k javadoc` passed 27/27. These runs do not establish host build or DSP parity.
+
+- Maintainer confirmed the HISE CI build and full unit suite passed after the playground guard, popup fixture, queued include discovery and REST test lifetime fixes. Live `spatial` search finds `fx.reverb`.
+- Maintainer verified parameter tooltips and the project DLL. [Project node description fallback](reference/C5.4.md#backend-help-and-tag-search) has not been separately confirmed in the UI.
+- Waived for C5 by the maintainer, not passed: frontend plugin export (currently broken) and the dedicated docs-off build and name search.
+- Automate inventory comparisons for missing structural facts, registrations and documentation. Collect C5.1-C5.4 evidence and run the combined regression checks below.
+- After acceptance, audit remaining `ValueTreeBuilder` consumers before proposing legacy retirement. Preserve DLL output and the independent C4.1 scope. Project-scoped catalogue integration follows the native work and is not an acceptance requirement.
+- Keep model and migration tests in guarded unity `.cpp` includes. Use `tools/snex_compiler/README.md` Debug workflow for focused CLI/LSP regressions. Record maintainer-run HISE builds and unit tests, UI, export, frontend/DLL and docs-off checks.
+
+### Acceptance
+
+- Check mono fallback vs illegal poly (`math.abs` vs reverb), fixed stereo `fx.haas`, dynamic `math.table`, zero switch counts and both registration orders for `control.intensity`/`math.intensity` and `core.table`/`math.table`.
+- Reject required missing/empty handlers and advertised events with empty handlers. Check inherited `pimpl::no_processing::prepare` against the `control::input_toggle` override and both unscaled inputs; `dynamics.envelope_follower` has no event work.
+- Reject duplicate YAML keys, ambiguous matches and invalid escaped C++ strings. Confirm deterministic resource regeneration and compare resolved help without lost IDs.
+- Cover malformed records, prototype isolation, determinism with/without help, effective overrides, qualified IDs, dispatch, channel limits and snapshot diffs. Preserve docs-off independence; a separate docs-off build is not required for C5 acceptance.
+- Before merge require both registration paths, no unexplained differences, no missing required facts and no lost IDs. Verify per-family imports and processing and record the specified maintainer checks.
 
 ## C5.1 - Review the schema and inventory native factories
 
@@ -221,11 +249,16 @@ Revisit these source observations at wrap-up. See the [C5.3 family review](refer
 - Unlike the website prose, control.bang triggers on every high write rather than only rising edges, and control.midi_cc stores EnableMPE without using it.
 - Fixed-block containers can end with a shorter chunk. Clone Parallel mode adds results to the original input, whereas Copy mode replaces the input with the summed results.
 - The 15 template factories represent six network recipe families that expand into ordinary nodes and containers, without independent DSP implementations or handwritten SNEX types. Equivalent DSL recipes already have structural regression coverage.
+- Qualified help covers more paths than the structural catalogue. Host-only descriptions and physical container variants do not imply standalone SNEX bindings.
 
 #### Friction
 
 - LSP tests could mistake a diagnostics notification for a completion reply. Explicitly waiting for document diagnostics resolved the race.
 - The diagnostics race recurred in four hover tests during control migration. Synchronizing those checks restored all 24 focused LSP tests.
+
+#### Follow-ups
+
+- The maintainer verified spatial search. C5 retains tooltip, fallback and docs-off checks; see reference/C5.4.md.
 
 <!-- end implementation reflection -->
 
@@ -242,3 +275,25 @@ Revisit these source observations at wrap-up. See the [C5.3 family review](refer
 - archive: Migrated all 28 containers to native help, reconciled 12 parameter occurrences and two container properties, and removed 17 duplicate description overrides. Hizywizard checks, 670 Javadoc checks, 24 LSP/OpenAPI tests, 27 graph foundation tests and native family expansion passed. HISE editor verification remains outstanding.
 
 - archive: Added deprecation descriptions and tags for the three core.snex_* factories and concise descriptions for core.faust and math.neural. Native help now covers all 180 non-template factory paths. Generation, inventory and 675 Javadoc checks passed. No compiler bindings or DSP changes.
+
+- accepted: Maintainer requested closing C5.4 and moving to consolidated C5 verification with outstanding backend and docs-off checks retained.
+
+- Author `/** @node factory.id ... */` at the public definition: above the concrete class or its template declaration, or above each public `using` alias for a shared implementation. For macro-generated aliases put the comment immediately before each invocation (e.g. `DEFINE_OP_NODE(mul);` and `DEFINE_MONO_OP_NODE(abs);` in `dsp_nodes/MathNodes.h`). Use the explicit qualified tag, not macro expansion or the generic class name. Move the three existing help pilots out of dedicated prose files too.
+- Move reviewed `SN_DESCRIPTION` text into the source summary. Migrate dependent `getDescription()` readers, including the extraction fallback, before removing `SN_DESCRIPTION` from migrated builtins. Preserve project and third-party compatibility and docs-off builds. Keep website prose import one-time; regenerate downstream help from source. Update the C5.1 inventory help scan to cover the configured Hizywizard inputs, not just `node_docs/docs`.
+
+- For Phases 4/5, join `base/scriptnodeList.json`, `preliminary/<factory>.<id>.json` and `output/<factory>/<id>.md` under `tools/api generator/scriptnode_enrichment/` by exact path/member. Parse frontmatter and embedded YAML. Report added, removed and unmatched IDs against live registrations.
+- Draft ASCII `@node` comments per family from glossary short text, parameter tables, tags, links and reviewed mistakes. Use `glossary.parameters.<id>.desc` vs `parameter-table` groups for short vs extended text. Preserve exact endpoint kinds, convert reviewed mistakes to admonitions and consult `exploration/` for evidence. Review beside source, regenerate with Hizywizard and compare resolved help, preserving fluent exceptions.
+- Reconcile the migration baselines against current C++ IDs and YAML. Review polyphony discrepancies, event routing for `dynamics.envelope_follower`, placement for `routing.global_cable`, output discrepancies and `dynamics.updown_comp.RMS`.
+- Under `USE_BACKEND`, resolve path/member once for node creation and parameter hover, use short help without Markdown, retain project/missing fallback, index tags and validate related links. Verify the shared OpenAPI pilot. Further native projections belong to `snex-api-catalogue#3.8`; no separate website exporter. Keep the 15 templates as recipes.
+
+### Acceptance
+
+- Verify Hizywizard discovers class, template, alias and both math macro forms by path exactly once. Check regenerated pilot help, no duplicate builtin descriptions and no dependency on prose with docs disabled.
+- Verify resolved help in HISE, LSP and the API projection against the inventory. Check the migration and regeneration cases under C5; retain reviewed exceptions such as reverb Width.
+
+- Sync progress: Reconciled all three website sources against 195 live factory paths. Each covers 194 paths; only control.minmax2norm is missing.
+
+
+- Sync progress: Native help now covers 59 factory paths, including completed analyse, dynamics, filters, fx and jdsp families plus math.expr. Passed 59 binding checks, 22 LSP/OpenAPI tests and 27 graph foundation tests. Remaining families, search tags, website projection and final verification are outstanding.
+
+- Closeout: [C5.4 evidence](reference/C5.4.md) covers 180 non-template paths, classification reconciliation and maintainer-verified tag search. Remaining backend and docs-off checks carry into C5.

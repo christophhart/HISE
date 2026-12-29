@@ -2231,10 +2231,7 @@ void SnexBasicTests::testInlinedMathPerformance()
 	for (auto o : optimizations)
 		mem << " with " << o;
 
-	PerformanceCounter pc(mem);
-	pc.start();
 	f.call<float>(12.0f);
-	pc.stop();
 }
 
 #undef CREATE_TEST

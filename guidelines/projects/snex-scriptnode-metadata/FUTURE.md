@@ -20,43 +20,6 @@
 
 - Prove cold headless lookup without runtime node registration or UI help. Compare projected wrapper, control, scaling, voice, mode, switch count and resource decisions to native references, including unknown facts and qualified ID collisions. Check both tools and preserve byte-identical DLL goldens.
 
-## C5.4 - Migrate native help and verify API projection
-
-- Author `/** @node factory.id ... */` at the public definition: above the concrete class or its template declaration, or above each public `using` alias for a shared implementation. For macro-generated aliases put the comment immediately before each invocation (e.g. `DEFINE_OP_NODE(mul);` and `DEFINE_MONO_OP_NODE(abs);` in `dsp_nodes/MathNodes.h`). Use the explicit qualified tag, not macro expansion or the generic class name. Move the three existing help pilots out of dedicated prose files too.
-- Move reviewed `SN_DESCRIPTION` text into the source summary. Migrate dependent `getDescription()` readers, including the extraction fallback, before removing `SN_DESCRIPTION` from migrated builtins. Preserve project and third-party compatibility and docs-off builds. Keep website prose import one-time; regenerate downstream help from source. Update the C5.1 inventory help scan to cover the configured Hizywizard inputs, not just `node_docs/docs`.
-
-- For Phases 4/5, join `base/scriptnodeList.json`, `preliminary/<factory>.<id>.json` and `output/<factory>/<id>.md` under `tools/api generator/scriptnode_enrichment/` by exact path/member. Parse frontmatter and embedded YAML. Report added, removed and unmatched IDs against live registrations.
-- Draft ASCII `@node` comments per family from glossary short text, parameter tables, tags, links and reviewed mistakes. Use `glossary.parameters.<id>.desc` vs `parameter-table` groups for short vs extended text. Preserve exact endpoint kinds, convert reviewed mistakes to admonitions and consult `exploration/` for evidence. Review beside source, regenerate with Hizywizard and compare resolved help, preserving fluent exceptions.
-- Reconcile the migration baselines against current C++ IDs and YAML. Review polyphony discrepancies, event routing for `dynamics.envelope_follower`, placement for `routing.global_cable`, output discrepancies and `dynamics.updown_comp.RMS`.
-- Under `USE_BACKEND`, resolve path/member once for node creation and parameter hover, use short help without Markdown, retain project/missing fallback, index tags and validate related links. Export structured website fields from the same records.
-
-### Acceptance
-
-- Verify Hizywizard discovers class, template, alias and both math macro forms by path exactly once. Check regenerated pilot help, no duplicate builtin descriptions and no dependency on prose with docs disabled.
-- Verify resolved help in HISE, LSP and the API projection against the inventory. Check the migration and regeneration cases under C5; retain reviewed exceptions such as reverb Width.
-
-- Sync progress: Reconciled all three website sources against 195 live factory paths. Each covers 194 paths; only control.minmax2norm is missing.
-
-- Sync progress: archive - [History](HISTORY.md#c5.4---migrate-native-help-and-verify-api-projection)
-
-- Sync progress: Native help now covers 59 factory paths, including completed analyse, dynamics, filters, fx and jdsp families plus math.expr. Passed 59 binding checks, 22 LSP/OpenAPI tests and 27 graph foundation tests. Remaining families, search tags, website projection and final verification are outstanding.
-
-- Sync progress: Containers, templates, host-defined exceptions and remaining API projection work are outstanding.
-
-## C5 - Library-wide extraction, one-time migration and consumer coverage
-
-- Automate inventory comparisons for missing structural facts, registrations and documentation. Collect C5.1-C5.4 evidence and run the combined regression checks below.
-- After acceptance, audit remaining `ValueTreeBuilder` consumers before proposing legacy retirement. Preserve DLL output and the independent C4.1 scope. Project-scoped catalogue integration follows the native work and is not an acceptance requirement.
-- Keep model and migration tests in guarded unity `.cpp` includes. Use `tools/snex_compiler/README.md` Debug workflow for focused CLI/LSP regressions. Record maintainer-run HISE builds and unit tests, UI, export, frontend/DLL and docs-off checks.
-
-### Acceptance
-
-- Check mono fallback vs illegal poly (`math.abs` vs reverb), fixed stereo `fx.haas`, dynamic `math.table`, zero switch counts and both registration orders for `control.intensity`/`math.intensity` and `core.table`/`math.table`.
-- Reject required missing/empty handlers and advertised events with empty handlers. Check inherited `pimpl::no_processing::prepare` against the `control::input_toggle` override and both unscaled inputs; `dynamics.envelope_follower` has no event work.
-- Reject duplicate YAML keys, ambiguous matches and invalid escaped C++ strings. Confirm deterministic resource regeneration and compare resolved help without lost IDs.
-- Cover malformed records, prototype isolation, determinism with/without help, effective overrides, qualified IDs, dispatch, channel limits and snapshot diffs. Confirm docs-off builds acquire no new catalogue dependency.
-- Before merge require both registration paths, no unexplained differences, no missing required facts and no lost IDs. Verify per-family imports and processing and record the specified maintainer checks.
-
 ## C6 - Project node catalogue and shared language metadata
 
 - [CLI handoff](../../snex/runtime.md#cli-project-nodes): use `ProjectInventory::Node` metadata and `dependencies(voices)`, plus inventory `dependents` and `resolve`. Preserve errors and distinguish missing poly from invalid pairs. Do not scrape CLI reports.

@@ -14,6 +14,8 @@ const hise::javadoc::Resource& getResource();
 #if USE_BACKEND
 /** Short editor text only. An empty result leaves the host or project description intact. */
 String shortHelp(const String& factoryPath, const String& parameter = {});
+/** Cache per available factory, not per keystroke or preview instance. */
+StringArray searchTags(const String& factoryPath);
 #endif
 Result describeFx(metadata::Node& node);
 Result describeControl(metadata::Node& node);

@@ -3096,7 +3096,7 @@ private:
             }
         }
         
-        expect(found, "Should find the included file in global list");
+		expect(found, "Should find the included file in global list: " + response);
         
         tempFile.deleteFile();
     }
@@ -3127,16 +3127,23 @@ private:
         
         bool found = false;
         
-        for (int i = 0; i < json["files"].size(); i++)
-        {
-            if (json["files"][i].toString().contains("_test_included_module.js"))
-                found = true;
-        }
-        
-        expect(found, "Should find the included file");
-        
-        // Verify flat string format (not object)
-        expect(json["files"][0].isString(), "Files should be flat strings when moduleId is provided");
+		if (auto* files = json["files"].getArray())
+		{
+			for (const auto& file : *files)
+			{
+				expect(file.isString(), "Files should be flat strings when moduleId is provided");
+				if (file.toString().contains("_test_included_module.js"))
+					found = true;
+			}
+		}
+
+		expect(found, "Should find the included file: " + response);
+
+		// Removing the include must update watchers without waiting for the editor notification.
+		ctx->compile("Content.makeFrontInterface(600, 400);");
+		auto cleared = ctx->parseJson(ctx->httpGet("/api/get_included_files?moduleId=Interface"));
+		expect((bool)cleared["success"] && cleared["files"].isArray() && cleared["files"].size() == 0,
+		       "Removed include should no longer be watched");
         
         tempFile.deleteFile();
     }
@@ -3348,18 +3355,18 @@ private:
             return;
         }
 
-        auto request = new DynamicObject();
-        request->setProperty("uri", URL(file).toString(false));
+		DynamicObject::Ptr request = new DynamicObject();
+		request->setProperty("uri", URL(file).toString(false));
         request->setProperty("sessionId", "unit-test-lsp");
         request->setProperty("version", 1);
         request->setProperty("text", "inline function lspValue() { return 1; }\n");
         auto post = [&](const String& route)
         {
-            return ctx->parseJson(ctx->httpPost(route, JSON::toString(var(request), false)));
-        };
+			return ctx->parseJson(ctx->httpPost(route, JSON::toString(var(request.get()), false)));
+		};
 
-        auto opened = post("/api/lsp/document/open");
-        expect((bool)opened["success"], "Opening an included file must succeed");
+		auto opened = post("/api/lsp/document/open");
+		expect((bool)opened["success"], "Opening an included file must succeed: " + JSON::toString(opened));
         expectEquals(opened["documentKind"].toString(), String("included"));
         auto epoch = opened["epoch"];
         request->setProperty("epoch", epoch);
@@ -3389,13 +3396,19 @@ private:
         expect((bool)hover["success"], "Hover must respond");
         auto definition = post("/api/lsp/definition");
         expect((bool)definition["success"], "Definition must respond");
-        if (!definition["locations"].isVoid())
-        {
-            auto target = definition["locations"].isArray() ? definition["locations"][0] :
-                definition["locations"];
-            expectEquals(target["uri"].toString(), URL(file).toString(false),
-                "Definition locations must use file URIs");
-        }
+		const auto locations = definition["locations"];
+		auto checkLocation = [&](const var& target)
+		{
+			expectEquals(target["uri"].toString(), URL(file).toString(false),
+				"Definition locations must use file URIs");
+		};
+		if (auto* targets = locations.getArray())
+		{
+			for (const auto& target : *targets)
+				checkLocation(target);
+		}
+		else if (!locations.isVoid())
+			checkLocation(locations);
         auto context = new DynamicObject();
         context->setProperty("includeDeclaration", true);
         request->setProperty("context", var(context));
@@ -3457,20 +3470,23 @@ private:
                     "Legacy loading and LSP must produce identical callback text");
         }
 
-        auto request = new DynamicObject();
-        request->setProperty("uri", URL(jp->getMergedCallbackFile()).toString(false));
+		DynamicObject::Ptr request = new DynamicObject();
+		request->setProperty("uri", URL(jp->getMergedCallbackFile()).toString(false));
         request->setProperty("sessionId", "unit-test-merged-lsp");
         request->setProperty("version", 1);
         request->setProperty("text", merged);
         auto post = [&](const String& route)
         {
-            return ctx->parseJson(ctx->httpPost(route, JSON::toString(var(request), false)));
-        };
+			return ctx->parseJson(ctx->httpPost(route, JSON::toString(var(request.get()), false)));
+		};
 
-        auto opened = post("/api/lsp/document/open");
-        expect((bool)opened["success"], "Opening the XML-exported callback path must succeed");
-        expectEquals(opened["documentKind"].toString(), String("callbacks"));
-        auto before = jp->getMergedCallbackDocument().starts[1];
+		auto opened = post("/api/lsp/document/open");
+		expect((bool)opened["success"], "Opening the XML-exported callback path must succeed: " + JSON::toString(opened));
+		expectEquals(opened["documentKind"].toString(), String("callbacks"));
+		const auto& starts = jp->getMergedCallbackDocument().starts;
+		expect(starts.size() > 1, "Opening merged callbacks must populate callback offsets");
+		if (starts.size() <= 1) return;
+		const auto before = starts[1];
         request->setProperty("epoch", opened["epoch"]);
         request->setProperty("version", 2);
         request->setProperty("text", String("var lspRestTest = 1;\n") + merged);
@@ -3480,8 +3496,8 @@ private:
         {
             expect(jp->getSnippet(0)->getAllContent().startsWith("var lspRestTest"),
                 "The onInit snippet must receive the new text");
-            expectEquals(jp->getMergedCallbackDocument().starts[1], before + 21,
-                "Later callback whole-file offsets must move with onInit");
+			expect(starts.size() > 1 && starts[1] == before + 21,
+				"Later callback whole-file offsets must move with onInit");
         }
         request->setProperty("version", 3);
         request->setProperty("text", "var lspRestTest = 2;\n");

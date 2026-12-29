@@ -83,8 +83,10 @@ private:
 		{
 			SnexSession::Ptr session = new SnexSession(makeCreateData(), makeCodeProvider());
 
+#if SNEX_STANDALONE_PLAYGROUND
 			if (snex::jit::Compiler::testBackendOverride.first)
 				session->setUseInterpreter(snex::jit::Compiler::testBackendOverride.second);
+#endif
 
 			for (auto cb : callables)
 			{

@@ -3480,6 +3480,7 @@ void KeyboardPopup::PopupList::setSelected(Item* i, bool forceRebuild)
 		else
 		{
 			kp->currentPreview = nullptr;
+			kp->oneLiner = nullptr;
 			kp->screenshot = {};
 			kp->repaint();
 		}
@@ -3493,6 +3494,43 @@ void KeyboardPopup::PopupList::setSelected(Item* i, bool forceRebuild)
 		}
 	}
 }
+
+#if HI_RUN_UNIT_TESTS && USE_BACKEND && HISE_INCLUDE_SCRIPTNODE_METADATA && HISE_INCLUDE_SCRIPTNODE_DOCS
+struct NodePopupHelpTests : public juce::UnitTest
+{
+	NodePopupHelpTests() : UnitTest("Create Node help", "scriptnode") {}
+
+	void runTest() override
+	{
+		/** Setup: Factory entries, a lookalike project path and an unused node with a builtin name.
+		 *  Scenario: Search by tag, by path and with the factory buttons, without creating previews.
+		 *  Expected: Names come first, only builtin factories gain tags and each entry appears once.
+		 */
+		beginTest("Qualified tag search and short help");
+		using List = KeyboardPopup::PopupList;
+		Array<List::Entry> entries;
+		entries.add(List::Entry(List::NewNode, "fx.reverb", "fx.reverb"));
+		entries.add(List::Entry(List::NewNode, "project.reverb", "project.reverb"));
+		entries.add(List::Entry(List::ExistingNode, "unused", "fx.reverb"));
+		entries.add(List::Entry(List::ExistingNode, "SpatialBus", "SpatialBus"));
+		auto search = [&](const String& term, bool tags)
+		{
+			StringArray matches;
+			List::forEachMatch(entries, term, tags, [&](const List::Entry& e) { matches.add(e.insertString); });
+			return matches.joinIntoString(",");
+		};
+		expectEquals(search("SPAT", true), String("SpatialBus,fx.reverb"));
+		expectEquals(search("spat", false), String("SpatialBus"));
+		expectEquals(search("reverb", true), String("fx.reverb,project.reverb,unused"));
+		expectEquals(search("", true), String("fx.reverb,project.reverb,unused,SpatialBus"));
+		expect(docs::shortHelp("fx.reverb", "Size").contains("Room size"));
+		expect(docs::shortHelp("fx.reverb", "Width").isEmpty());
+		expect(docs::shortHelp("project.reverb").isEmpty());
+	}
+};
+
+static NodePopupHelpTests nodePopupHelpTests;
+#endif
 
 KeyboardPopup::ImagePreviewCreator::ImagePreviewCreator(KeyboardPopup& kp_, const String& path_):
 	kp(kp_),

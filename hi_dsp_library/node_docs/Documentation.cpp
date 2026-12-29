@@ -103,6 +103,14 @@ private:
 };
 
 #if USE_BACKEND
+StringArray searchTags(const String& factoryPath)
+{
+	if (auto* doc = javadoc::getResource().find("node", factoryPath))
+		return doc->getTags();
+
+	return {};
+}
+
 String shortHelp(const String& factoryPath, const String& parameter)
 {
 	if (auto* doc = javadoc::getResource().find("node", factoryPath))

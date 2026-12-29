@@ -892,7 +892,7 @@ template <int NV> struct NeuralNode: public NodeBase
     
     AttributedString getDescription() const override
     {
-        return AttributedString(obj.getWrappedObject().getDescription());
+		return AttributedString(getNodeDescription());
     }
 
     NodeComponent* createComponent() override
