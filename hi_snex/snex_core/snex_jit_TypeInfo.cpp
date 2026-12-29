@@ -151,34 +151,26 @@ snex::jit::TypeInfo TypeInfo::withModifiers(bool isConst_, bool isRef_, bool isS
 
 juce::String TypeInfo::toString(bool useAlias) const
 {
-	juce::String s;
+	std::string s;
+	appendTypeString(s, useAlias);
+	return juce::String::fromUTF8(s.data(), (int)s.size());
+}
 
+void TypeInfo::appendTypeString(std::string& dest, bool useAlias) const
+{
 	if (isStatic())
-		s << "static ";
+		dest += "static ";
 
 	if (isConst())
-		s << "const ";
+		dest += "const ";
 
 	if (isComplexType())
-	{
-		if (useAlias)
-			s << getRawComplexTypePtr()->toString();
-		else
-			s << getRawComplexTypePtr()->getActualTypeString();
-
-		if (isRef())
-			s << "&";
-	}
-
+		getRawComplexTypePtr()->appendTypeString(dest, useAlias);
 	else
-	{
-		s << Types::Helpers::getTypeName(type);
+		dest += Types::Helpers::getTypeName(type).toRawUTF8();
 
-		if (isRef())
-			s << "&";
-	}
-
-	return s;
+	if (isRef())
+		dest += '&';
 }
 
 juce::String TypeInfo::toStringWithoutAlias() const

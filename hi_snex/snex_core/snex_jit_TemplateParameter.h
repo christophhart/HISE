@@ -186,6 +186,7 @@ struct TemplateParameter
 	struct ListOps
 	{
 		static juce::String toString(const List& l, bool includeParameterNames = true);
+		static void appendTypeString(std::string& dest, const List& l, bool includeParameterNames);
 
 		static List filter(const List& l, const NamespacedIdentifier& id);
 

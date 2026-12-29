@@ -7,6 +7,7 @@
 #### Dogfooding friction
 
 - The XML importer rejected empty chains in the wide control. Using sibling gains instead preserved Gain16's node count but not its node-type mix, limiting isolation of depth effects.
+- The build script hardcoded Debug and CLAUDE.md reserved Release builds for the maintainer, interrupting the benchmark loop. A dedicated Release benchmark mode was added, but the session retained the previous permissions, limiting verification to dry runs.
 
 <!-- end implementation reflection -->
 
@@ -39,6 +40,8 @@ Windows x64, maintainer-built Release `snex_compiler`, O3, five fresh CLI proces
 - archive: Added tools/snex_compiler/benchmark_compile.py for the 14 baseline inputs plus Wide16 and documented measurements and ownership in tools/snex_compiler/compile_baseline.md. All 150 Release O3 CLI compilations passed on Apple M2 Pro.
 
 - archive: Added a playground compilation benchmark. All 48 Release compilations passed. First compile/recompile times excluding GUI overhead were 94.8/94.7 ms for DriveVolume and 101.6/100.9 ms for NestedRanges, or 163.6/162.3 ms and 201.7/202.4 ms respectively when wrapped.
+
+- archive: Updated CLAUDE.md and added incremental Release benchmark mode to buildandtest.py for networks, depth and baseline suites without replacing Debug or Zed installations. Dry runs passed; actual autonomous Release execution remains unverified.
 
 ## repeated-work - Remove repeated work
 
@@ -76,3 +79,33 @@ With DSP and automation held constant, frontend time grew from approximately 35 
 - archive: Fingerprints reduced Gain32 Release wall time from 3411 to 2607 ms and template instantiation self time from 1044 to 303 ms without changing attempt counts. All 160 benchmark compilations passed.
 
 - archive: Deferred external type identifier construction until FunctionClass::getMap() encounters native functions, resolving it once per map call without changing ownership. All 1272 Debug playground tests passed, including native function-map parity.
+
+
+## hotspot-pass - Investigate the next measured hotspot
+
+### Implementation reflection
+
+#### Discoveries
+
+- Recursive type formatting built intermediate juce::String values in TypeInfo, StructType and TemplateParameter::ListOps at each nesting level. Aliases can stop recursion, but otherwise the accumulated representation passes back through every level.
+- Instruments found StructType::toStringInternal on 406 of 1163 Routed8x8 main-thread samples, with allocation and free routines prominent. This identified a cross-phase optimization opportunity beyond AST serialization alone.
+- MemoryReference type formatting accounted for 77% of Routed8x8 and 81% of Rack8x8 AST samples during standalone SNOB loading. ObjectType and MemberType contributed almost equally. The MIR handler uses offsets and pointer flags, whereas the interpreter needs MemberType and the generic MIR adapter collects ObjectType for lookup. This consumer distinction motivated selective serialization instead of further string optimization.
+
+<!-- end implementation reflection -->
+
+- archive: Implemented shared std::string append buffers for recursive type formatting without caching. Release median CLI times fell from 1159 to 992 ms on Routed8x8, 761 to 680 ms on Rack8x8 and 2176 to 1893 ms on Gain32. All 1273 Debug playground tests and 620 benchmark compilations passed; all 31 corresponding SNOB outputs were byte-identical.
+
+- archive: Added a scoped compiler-local flag to omit MemoryReference ObjectType and MemberType during MIR-only AST serialization. Interpreter, paired compilation, public AST inspection and diagnostic dumps retain both properties. All 1274 Debug playground tests and 390 benchmark compilations passed, including public AST metadata regression coverage. All 31 final SNOB outputs and eight short network audio renders were byte-identical to their references.
+
+- archive: On identical SNOB artifacts, skipping MemberType alone and then both properties reduced Routed8x8 cold loading from 348 to 288 to 222 ms and Rack8x8 from 220 to 189 to 156 ms. AST serialization fell from 159 to 41 ms and 82 to 22 ms respectively.
+
+
+## verification - Verify cumulative developer-facing gains
+
+### Implementation reflection
+
+#### Discoveries
+
+- SNOB artifacts contain prepared source rather than a precompiled AST or MIR. Shared frontend optimizations therefore benefit loading as well as export: Routed8x8 frontend time inside SNOB loading fell from 3102 to 96 ms before the MIR-only serialization change.
+
+<!-- end implementation reflection -->

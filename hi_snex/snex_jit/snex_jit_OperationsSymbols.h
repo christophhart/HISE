@@ -424,8 +424,14 @@ struct Operations::MemoryReference : public Expression
 	ValueTree toValueTree() const override
 	{
 		auto v = Expression::toValueTree();
-		v.setProperty("ObjectType", getSubExpr(0)->getTypeInfo().toString(), nullptr);
-		v.setProperty("MemberType", type.toString(), nullptr);
+
+		// MIR addresses the child by offset and pointer kind. Avoid expanding nested template names.
+		if (currentCompiler == nullptr || !currentCompiler->serialisingMirOnly)
+		{
+			v.setProperty("ObjectType", getSubExpr(0)->getTypeInfo().toString(), nullptr);
+			v.setProperty("MemberType", type.toString(), nullptr);
+		}
+
 		v.setProperty("Offset", offsetInBytes, nullptr);
 		if (type.isNativePointer())
 			v.setProperty("IsPointerMember", true, nullptr);

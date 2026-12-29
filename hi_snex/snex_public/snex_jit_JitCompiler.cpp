@@ -296,7 +296,13 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 
 	if (cr.wasOk())
 	{
-		auto ast = getAST();
+		ValueTree ast;
+		{
+			// Paired compilation and public AST dumps still need the complete tree.
+			ScopedValueSetter<bool> mirOnly(compiler->serialisingMirOnly, true);
+			ast = getAST();
+		}
+
 		UriErrorLogger::SimpleProfiler mirProfiler("MIR compilation");
 		UriErrorLogger::SimpleProfiler layoutProfiler("data layouts");
 		auto layout = compiler->namespaceHandler.createDataLayouts();

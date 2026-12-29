@@ -67,6 +67,7 @@ public:
 
 	StringArray usedRuntimeSignatures;
 	bool checkRawCpp = false;
+	bool serialisingMirOnly = false;
 	std::function<Result(const FunctionData&)> validateExport;
 	bool lacksRootReceiver(BaseScope* scope) const;
 

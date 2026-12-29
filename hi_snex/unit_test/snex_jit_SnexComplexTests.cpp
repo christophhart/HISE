@@ -4602,6 +4602,77 @@ void SnexComplexTests::testMirBlockReturn()
 
 void SnexComplexTests::testGeneratedChannelWrappers()
 {
+	/** Setup: Inlined chain access uses a memory reference to the second node.
+	 *  Scenario: Request the public AST after MIR-only compilation.
+	 *  Expected: The receiver works and every memory reference retains both type properties.
+	 */
+	if (shouldRunTest("Memory reference AST metadata"))
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
+		Types::LibraryBuilderBase::List libraries;
+		libraries.add(new Types::MathNodeLibrary(compiler, 2));
+		libraries.add(new Types::ParameterLibraryBuilder(compiler, 2));
+		libraries.add(new Types::ContainerLibraryBuilder(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+		auto object = compiler.compileJitObject(R"(
+#include <math>
+#include <parameter>
+#include <container>
+container::chain<parameter::empty, math::add<1>, math::mul<1>> network;
+int test(int input)
+{
+	span<float, 2> frame = { 0.0f };
+	frame[0] = (float)input;
+	network.get<0>().setValue(3.0);
+	network.get<1>().setValue(2.0);
+	network.processFrame(frame);
+	return (int)frame[0];
+}
+)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (object)
+			expectEquals(object["test"].call<int>(12), 30);
+
+		bool foundReference = false;
+		auto checkMetadata = [&](auto& visit, const ValueTree& node) -> void
+		{
+			if (node.hasType("MemoryReference"))
+			{
+				foundReference = true;
+				expect(node.hasProperty("ObjectType") && node.hasProperty("MemberType"));
+			}
+
+			for (auto child : node)
+				visit(visit, child);
+		};
+		checkMetadata(checkMetadata, compiler.getAST());
+		expect(foundReference);
+	}
+
+	/** Setup: A templated struct containing an aliased span and an integer parameter.
+	 *  Scenario: Format a qualified reference before and after changing the nested alias.
+	 *  Expected: Suppressing the outer alias preserves nested aliases and exact punctuation.
+	 */
+	if (shouldRunTest("Recursive type formatting"))
+	{
+		ComplexType::Ptr span = new SpanType(Types::ID::Float, 8, 32);
+		NamespacedIdentifier id("Box");
+		TemplateParameter element{ TypeInfo(span) };
+		element.argumentId = id.getChildId(Identifier("T"));
+		TemplateParameter count(-2);
+		count.argumentId = id.getChildId(Identifier("N"));
+		ComplexType::Ptr box = new StructType(id, { element, count });
+		box->setAlias(NamespacedIdentifier("Outer"));
+		TypeInfo type(box, true, true);
+		expectEquals(type.toString(), String("const Outer&"));
+		expectEquals(type.toString(false), String("const Box<span<float, 8, 32>, -2>&"));
+		span->setAlias(NamespacedIdentifier("Inner"));
+		expectEquals(type.toString(false), String("const Box<Inner, -2>&"));
+		expectEquals(TemplateParameter::ListOps::toString({ element, count }), String("<Box::T=Inner, Box::N=-2>"));
+	}
+
 	/** Setup: Independent dependent types with the same template name and nested arguments.
 	 *  Scenario: Compare equivalent trees, different depths and a qualifier omitted from the fingerprint.
 	 *  Expected: Equivalent trees match; neither differing depth nor a fingerprint collision merges types.

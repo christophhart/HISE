@@ -1,4 +1,4 @@
-# snex_compiler Debug workflow
+# snex_compiler build and benchmark workflow
 
 From the repository root, build the existing Projucer project with:
 
@@ -9,7 +9,7 @@ python tools/snex_compiler/buildandtest.py --build-only
 Use `python3` on macOS. With no arguments or `--build`, the script also builds only.
 It performs an incremental Debug build, streams compiler diagnostics, and checks that
 there is an executable at the expected location. It does not regenerate projects,
-build HISE, or select a Release configuration.
+build HISE, or select Release unless `--benchmark` is supplied.
 
 - Windows: Visual Studio 2026 with C++ tools. The script locates MSBuild with `vswhere.exe`
   or on PATH and builds `Builds/VisualStudio2026/snex_compiler.sln` for Debug/x64.
@@ -28,6 +28,22 @@ When the SNEX dev extension is installed, successful Debug builds also refresh i
 `extensions/work/snex/bin/` copy under `%LOCALAPPDATA%/Zed` or `~/Library/Application Support/Zed`.
 Restart the language server to use the update. Zed no longer needs the compiler on PATH.
 CLI tests still use the original build output.
+
+## Release compilation benchmarks
+
+For SNEX performance work, agents may run the following from the repository root:
+
+```sh
+python3 tools/snex_compiler/buildandtest.py --benchmark networks
+python3 tools/snex_compiler/buildandtest.py --benchmark depth
+python3 tools/snex_compiler/buildandtest.py --benchmark baseline
+```
+
+Each invocation incrementally builds the existing Release compiler target and runs one suite
+using the explicit executable path (`Release` instead of `Debug` in the paths above). Run suites
+serially. The script skips Zed deployment and prints the temporary report directory. Add `--dry-run`
+to inspect both commands without building or benchmarking. See [measurements](compile_baseline.md).
+`--benchmark` cannot be combined with `--test` or `--build-only`. Debug remains the default.
 
 ## Optional HISE project context
 

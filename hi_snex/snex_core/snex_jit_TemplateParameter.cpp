@@ -138,76 +138,70 @@ bool TemplateParameter::ListOps::isValidTemplateAmount(const List& argList, int 
 
 juce::String TemplateParameter::ListOps::toString(const List& l, bool includeParameterNames)
 {
+	std::string s;
+	appendTypeString(s, l, includeParameterNames);
+	return juce::String::fromUTF8(s.data(), (int)s.size());
+}
+
+void TemplateParameter::ListOps::appendTypeString(std::string& dest, const List& l, bool includeParameterNames)
+{
 	if (l.isEmpty())
-		return {};
+		return;
 
-	juce::String s;
-
-	s << "<";
+	dest += '<';
 
 	for (int i = 0; i < l.size(); i++)
 	{
-		auto t = l[i];
+		const auto& t = l.getReference(i);
 
 		if (t.isTemplateArgument())
 		{
-			if (t.t == TypeTemplateArgument)
+			const bool isType = t.t == TypeTemplateArgument;
+			dest += isType ? "typename" : "int";
+
+			if (t.isVariadic())
+				dest += "...";
+
+			dest += ' ';
+			dest += t.argumentId.getIdentifier().toString().toRawUTF8();
+
+			if (isType && t.type.isValid())
 			{
-				s << "typename";
-
-				if (t.isVariadic())
-					s << "...";
-
-				s << " " << t.argumentId.getIdentifier();
-
-
-
-				if (t.type.isValid())
-					s << "=" << t.type.toString();
+				dest += '=';
+				t.type.appendTypeString(dest);
 			}
-			else
+			else if (!isType && t.constant != 0)
 			{
-				s << "int";
-
-				if (t.isVariadic())
-					s << "...";
-
-				s << " " << t.argumentId.getIdentifier();
-
-				if (t.constant != 0)
-					s << "=" << juce::String(t.constant);
+				dest += '=';
+				dest += std::to_string(t.constant);
 			}
-
-
 		}
 		else
 		{
-
-
 			if (t.isVariadic())
 			{
-				s << t.argumentId.toString() << "...";
+				dest += t.argumentId.toString().toRawUTF8();
+				dest += "...";
 				continue;
 			}
 
 			if (includeParameterNames && t.argumentId.isValid())
 			{
-				s << t.argumentId.toString() << "=";
+				dest += t.argumentId.toString().toRawUTF8();
+				dest += '=';
 			}
 
 			if (t.type.isValid())
-				s << t.type.toString();
+				t.type.appendTypeString(dest);
 			else
-				s << juce::String(t.constant);
+				dest += std::to_string(t.constant);
 		}
 
 		if (i != l.size() - 1)
-			s << ", ";
+			dest += ", ";
 	}
 
-	s << ">";
-
-	return s;
+	dest += '>';
 }
 
 TemplateParameter::List TemplateParameter::ListOps::filter(const List& l, const NamespacedIdentifier& id)

@@ -327,6 +327,15 @@ struct ComplexType : public ReferenceCountedObject,
 			return toStringInternal();
 	}
 
+	/** Nested arguments still select their own aliases when the outer alias is suppressed. */
+	void appendTypeString(std::string& dest, bool useAlias) const
+	{
+		if (useAlias && hasAlias())
+			dest += usingAlias.toString().toRawUTF8();
+		else
+			appendTypeStringInternal(dest);
+	}
+
 	bool hasAlias() const
 	{
 		return usingAlias.isValid();
@@ -366,6 +375,12 @@ struct ComplexType : public ReferenceCountedObject,
 	virtual Result callDestructor(InitData& d);
 
 protected:
+	/** Leaf types can keep their existing formatter. Recursive types share the caller's buffer. */
+	virtual void appendTypeStringInternal(std::string& dest) const
+	{
+		dest += toStringInternal().toRawUTF8();
+	}
+
 	Storage storage = Storage::Value;
 
 private:

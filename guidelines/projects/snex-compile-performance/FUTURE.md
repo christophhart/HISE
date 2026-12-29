@@ -65,6 +65,8 @@ Reject failed compiles and missing profiles. Group `profiles` by `errorMessage` 
 
 - Sync progress: CLI XML compilation performs eight registrations versus two for handwritten source. Separate compiler contexts handle wrapper inspection, compilation and SNOB loading. Template profiler entries count attempts; cache hits and actual constructions remain to be distinguished.
 
+- Sync progress: Autonomous Release benchmarking is now available through buildandtest.py. Instruments Time Profiler was used successfully for compiler profiling.
+
 ## depth-scaling - Address depth scaling
 
 - Measure unique specializations, type lookup, expanded syntax size, inline calls and MIR instruction counts by depth.
@@ -84,6 +86,8 @@ Proposed, pending ratification:
 - Sync progress: After lazy MIR label construction all 160 Release benchmark compilations passed. Cumulative original/current CLI wall times in ms: Gain16 1323/584, Gain32 8276/2176, Rack8x8 2537/761 and Routed8x8 8038/1160. Post-change Release playground timing and separate DSP parity verification remain outstanding.
 
 - Sync progress: Maintainer agreed not to pursue the FunctionClass ownership redesign for now.
+
+- Sync progress: Gain16 minus Gain0 frontend cost fell 76% against the original baseline. Unprofiled improvements were verified. Structural scaling counters, post-optimization playground timings and DSP, routing and source-location parity remain outstanding.
 
 ## hotspot-pass - Investigate the next measured hotspot
 
@@ -132,8 +136,16 @@ Proposed, pending baseline reproduction and ratification:
 
 - Sync progress: Apple M2 Pro Release O3 baseline: Empty versus WithAll median wall time was 18.7 versus 78.8 ms, with registration at 3.5 versus 50.1 ms. Residual overhead after repeated-work reductions remains unmeasured.
 
+- Sync progress: archive - [History](HISTORY.md#hotspot-pass---investigate-the-next-measured-hotspot)
+
+- Sync progress: Routed8x8 cold SNOB loading now spends 97 ms in frontend compilation, 56 ms in MIR compilation, 41 ms in AST serialization and approximately 20 ms in registration. Template instantiation remains a candidate for investigation; its avoidable cost is unverified.
+
 ## verification - Verify cumulative developer-facing gains
 
 - Compare the final Release baseline, depth and network suites to the original same-host measurements. Report regressions and separate unprofiled wall time from phase attribution.
 - Rerun paired playground first compile and repeat timings separately from CLI export and independent SNOB loading. Reuse verified results from earlier milestones where the build is unchanged.
 - Check the correctness gates in SPEC.md, including routing, node identity, source locations, DSP parity and independent reload. Record outstanding coverage and deferred candidates explicitly.
+
+- Sync progress: Cumulative Routed8x8 CLI compilation fell from 8038 to 743 ms and cold SNOB loading from 3705 to 222 ms. The latest CLI pass also reduced Routed64 from 915 to 702 ms, Rack8x8 from 680 to 553 ms, Flat64 from 610 to 514 ms and Gain32 from 1893 to 1809 ms.
+
+- Sync progress: Cold SNOB loading measures prepared-source JIT compilation, not full XML export or actual exported plugin startup. Exported plugin startup remains unmeasured.

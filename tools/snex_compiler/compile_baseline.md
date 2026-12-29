@@ -244,3 +244,104 @@ Frontend medians dropped from 1263.2 to 872.2 ms on Gain32 and 444.5 to 236.6 ms
 Separate macOS samples at 1 ms intervals found `StructType::getFunctionClass()` on 10/1894 and
 5/988 main-thread stacks respectively. These samples do not include destruction after the call.
 The Debug playground suite passed 1272 cases. No new Release playground timings were taken.
+
+## Release comparison: shared type formatting buffer
+
+Keep the change. Matched builds at b2277c122 (working tree before/after the formatter change),
+Apple M2 Pro, macOS 15.4 arm64, Release snex_compiler, `--optimizations:O3 --agent`, with
+`--wrap-node` for the network suite's handwritten inputs. Release executable SHA-256:
+
+- Before: `aba28e0ef19dfd4a71620a0f373ecc4a65e6a673175cd396dece4aef5222fa53`
+- After: `35149e4f0ebb7721400f7cc7eaa0a5401b2cd73065ebc2f5da3b5c496335ee7a`
+
+Five fresh unprofiled CLI processes per row per build, wall min/median/max in ms. Repeated
+Gain inputs are independent runs in the baseline and depth suites.
+
+| Suite / input | Before | After |
+|---|---:|---:|
+| Baseline / Empty | 17.3/17.4/17.5 | 17.3/17.5/17.7 |
+| WithAll | 66.8/66.9/67.0 | 66.7/66.9/67.1 |
+| WithBoth | 59.3/59.3/59.6 | 59.0/59.3/60.1 |
+| WithCore | 32.2/32.4/32.7 | 32.3/32.4/32.9 |
+| WithMath | 44.1/44.3/44.4 | 44.2/44.3/44.4 |
+| DriveVolume | 225.9/226.5/227.2 | 225.1/225.3/226.2 |
+| NestedRanges | 242.9/243.0/243.8 | 241.4/241.8/244.3 |
+| Wide16 | 288.6/288.7/289.9 | 284.1/285.0/292.7 |
+| Gain0 | 217.4/217.7/219.1 | 216.7/217.0/217.5 |
+| Gain1 | 224.1/224.3/224.5 | 223.1/223.3/224.4 |
+| Gain2 | 231.3/231.5/232.0 | 230.4/230.7/237.2 |
+| Gain4 | 250.4/250.6/252.1 | 248.2/248.9/252.5 |
+| Gain8 | 313.9/314.3/316.9 | 305.6/305.8/308.1 |
+| Gain12 | 420.2/420.8/426.5 | 399.3/401.2/405.2 |
+| Gain16 | 583.0/583.3/587.9 | 541.6/542.2/549.0 |
+| Depth / Gain0 | 218.0/219.1/221.7 | 217.0/217.4/220.9 |
+| Gain4 | 250.7/251.1/251.7 | 248.5/248.9/252.4 |
+| Gain8 | 313.5/314.3/316.8 | 305.9/306.1/306.9 |
+| Gain12 | 420.4/420.9/422.0 | 400.2/400.6/401.3 |
+| Gain16 | 582.8/583.5/584.2 | 542.2/542.5/543.5 |
+| Gain20 | 821.5/821.6/824.3 | 747.9/748.9/766.5 |
+| Gain24 | 1150.3/1152.3/1152.9 | 1027.7/1028.9/1032.2 |
+| Gain32 | 2169.2/2175.9/2178.7 | 1891.2/1893.2/1903.0 |
+| Networks / DirectBus | 355.5/355.8/365.2 | 341.6/342.1/343.9 |
+| FixBus | 381.9/383.3/386.3 | 365.4/367.8/369.7 |
+| Flat64 | 677.1/677.6/683.5 | 607.6/609.8/611.3 |
+| NestedBus | 364.9/365.1/366.1 | 347.8/349.4/353.3 |
+| NestedFixBus | 390.8/391.4/392.7 | 371.1/372.3/374.9 |
+| Rack8x8 | 760.5/760.9/763.5 | 679.8/680.3/682.0 |
+| Routed64 | 1086.0/1086.7/1094.1 | 912.8/915.2/916.9 |
+| Routed8x8 | 1157.8/1158.7/1161.4 | 990.4/991.8/993.9 |
+
+In separate Instruments Time Profiler runs on Routed8x8, StructType::toStringInternal appeared
+on 406/1163 main-thread samples before, with allocator routines prominent. After passing one
+UTF-8 buffer down through nested types and template lists, appendTypeString paths appeared on
+235/996 samples. These are inclusive stack observations, not allocation counts or an isolated
+measurement of operator<<. Filtering and identifier construction still occur.
+
+Separate `--time-report` runs (median summed selfTime by label, ms) show AST serialization
+falling from 414.2 to 248.7 on Routed8x8 and 207.6 to 129.2 on Rack8x8. Template instantiation
+now leads both at 319.8 and 257.7 respectively. On Gain32, layouts fell from 444.2 to 310.2,
+lookup from 323.0 to 272.5 and serialization from 177.4 to 99.1. Template instantiation still
+leads at 486.6. Empty rose 0.1 ms with overlapping ranges; no material control regression.
+
+All 310 measured compiles per build passed. Final SNOB files matched byte for byte for all
+31 suite rows. Debug playground passed 1273 cases including recursive formatting and mutable
+aliases. These are CLI timings, not Release playground timings or a full DSP parity check.
+
+## Release comparison: MIR-only MemoryReference serialization
+
+Keep both omissions. Same host, checkout, Release CLI and suite flags as above. Before is the
+shared-buffer build. SHA-256 after skipping MemberType only, then both MemberType and ObjectType:
+
+- `6f33a95f7deb9c27cb047badb0861b76c150166dc65218ccc5b38c99575cd1d8`
+- `2a5e03b09c3d0962b3e600503569f80bac01b163c853af82d541e23dac552f22`
+
+Instruments attributed 125/163 Routed8x8 and 67/83 Rack8x8 AST samples to the two type
+formatters in MemoryReference. MIR uses the child address, offset and pointer flag. Only the
+private MIR compilation tree omits these properties. Paired, interpreter and public trees stay full.
+
+Cold reload: five fresh `process --input:NAME.snob --js:probe.js --output:out.wav --agent --time-report`
+processes per build using the same O3 artifacts and the three-frame stereo signal in README.md.
+These are profiled scope min/median/max in ms, not plugin instantiation or CLI wall time.
+AST serialization is included in SNOB loading.
+
+| Scope | Full | Skip MemberType | Skip both |
+|---|---:|---:|---:|
+| Routed8x8 load | 346.7/347.6/348.0 | 287.2/287.9/288.7 | 221.6/222.1/223.6 |
+| Routed8x8 AST | 158.6/159.4/159.6 | 99.6/99.8/100.2 | 40.9/41.0/41.1 |
+| Rack8x8 load | 219.6/219.8/219.9 | 189.1/189.5/189.7 | 156.1/156.2/156.6 |
+| Rack8x8 AST | 82.4/82.4/82.5 | 52.2/52.3/52.4 | 21.7/21.8/21.9 |
+
+Unprofiled CLI compile wall min/median/max in ms, five processes per row:
+
+| Input | Full | Skip MemberType | Skip both |
+|---|---:|---:|---:|
+| Routed8x8 | 990.4/991.8/993.9 | 872.5/872.8/878.6 | 741.4/742.7/748.3 |
+| Rack8x8 | 679.8/680.3/682.0 | 619.3/619.9/622.1 | 553.0/553.2/554.9 |
+| Routed64 | 912.8/915.2/916.9 | 813.9/815.9/816.7 | 702.2/702.3/702.9 |
+| Gain32 | 1891.2/1893.2/1903.0 | not run | 1802.2/1809.3/1813.1 |
+
+All 80 intermediate network and 310 final suite compilations passed. Final SNOB bytes matched
+for all 31 rows. Both variants matched the original eight short network WAVs byte for byte.
+Debug playground passed 1274 cases, including public AST metadata after MIR-only compilation.
+No missing lowering descriptors observed. The largest control median increase was 0.2 ms (WithBoth).
+Frontend compilation now leads standalone Routed8x8 loading at 97.1 ms, then MIR at 56.3 ms.

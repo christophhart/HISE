@@ -29,3 +29,9 @@
 - depth-scaling: Prioritize depth scaling ahead of both registration optimizations, superseding the suggested milestone order. Complement the isolated gain-depth sweep with 5-8 realistic networks covering eight containers of eight nodes, registered wrappers, parameter connections and nested cable chains.
 
 - depth-scaling: Use the existing JUCE_DEBUG fallback for SNEX_ENABLE_DEBUG_TYPENAMES instead of unconditionally enabling debug type names in Release.
+
+- Project: Select successive optimization passes by measured hotspots, superseding the fixed sequence of registration and unused-library optimization milestones. Both remain candidates rather than mandatory stages.
+
+- Project: Allow autonomous Release builds of snex_compiler for benchmarking, superseding the requirement that the maintainer build the Release compiler.
+
+- Project: Treat cold SNOB loading as a primary performance metric alongside full CLI compilation and interactive recompilation, superseding the developer-only performance focus. Report loading separately to assess the compilation cost relevant to exported plugin startup.
