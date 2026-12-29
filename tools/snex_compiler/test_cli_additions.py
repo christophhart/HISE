@@ -77,8 +77,19 @@ class CliAdditions(unittest.TestCase):
                     for mask, invalid_size in zip(masks, (64, 1)):
                         if not (mask & 6):  # Neither stereo nor dynamic.
                             result = self.cli('process', '--input:' + path, '--backend:' + backend, '--js:Stereo.js',
-                                              '--block-size:' + str(invalid_size), *flags, fail=True)
-                            self.assertIn("channels don't match test signal", result)
+                                              '--block-size:' + str(invalid_size), '--output:blocked.wav',
+                                              *flags, fail=True)
+                            self.assertFalse((self.root / 'blocked.wav').exists())
+                            frame = invalid_size == 1
+                            mode = 'frame' if frame else 'block'
+                            self.assertIn(f'Missing required stereo {mode}-processing callback', result)
+                            self.assertIn('void processFrame(span<float, 2>& data)' if frame else
+                                          'void process(ProcessData<2>& data)', result)
+                            available = result.split('Available processing callbacks:')[1]
+                            if not any(masks):
+                                self.assertIn('none', available)
+                            if masks[0] == 2:
+                                self.assertIn('void process(ProcessData<2>& data)', available)
 
     def test_fixed_channels_constrain_dynamic_callback(self):
         self.write('Fixed.snex', '''template <int NV> struct Fixed
@@ -94,7 +105,37 @@ class CliAdditions(unittest.TestCase):
             path = 'Fixed.snob' if backend == 'snob' else 'Fixed.snex'
             flags = [] if backend == 'snob' else ['--wrap-node']
             result = self.cli('process', '--input:' + path, '--backend:' + backend, *flags, fail=True)
-            self.assertIn('conflicts with getFixChannelAmount(): 1', result)
+            self.assertIn('Channel mismatch: expected 1, got 2', result)
+
+    def test_fixed_channels_missing_callback_at_prepare(self):
+        self.write('Fixed.snex', '''template <int NV> struct Fixed {
+            static constexpr int getFixChannelAmount() { return 2; }
+            void prepare(PrepareSpecs ps) {} void reset() {}
+            void process(ProcessData<1>& d) {}
+        };''')
+        self.write('Fixed.js', 'var TestSignal = {sampleRate:48000, data:[Signal.silence(64), Signal.silence(64)]};')
+        self.cli('compile', '--input:Fixed.snex', '--wrap-node')
+        for backend in ('debug', 'jit', 'snob'):
+            path = 'Fixed.snob' if backend == 'snob' else 'Fixed.snex'
+            flags = [] if backend == 'snob' else ['--wrap-node']
+            result = self.cli('process', '--input:' + path, '--backend:' + backend, '--block-size:64',
+                              *flags, fail=True)
+            self.assertIn('void process(ProcessData<2>& data)', result)
+            self.assertIn('void process(ProcessData<1>& data)', result)
+
+    def test_reserved_callback_signatures(self):
+        for invalid in ('int processFrame(span<float, 2>& f) { return 1; }',
+                        'void processFrame(span<float, 2> f) {}', 'void process(int x) {}',
+                        'void processFrame(const span<float, 2>& f) {}', 'void handleHiseEvent(int e) {}'):
+            for wrapped in (True, False):
+                with self.subTest(callback=invalid, wrapped=wrapped):
+                    body = ('void prepare(PrepareSpecs ps) {} void reset() {} '
+                            'void process(ProcessData<2>& d) {} ' + invalid)
+                    self.write('Probe.snex', 'template <int NV> struct Probe {' + body + '};' if wrapped else body)
+                    flags = ['--wrap-node'] if wrapped else []
+                    result = self.cli('compile', '--input:Probe.snex', *flags, fail=True)
+                    self.assertIn('Invalid callback signature', result)
+                    self.assertIn('Expected:', result)
 
     def test_cable_without_audio_callbacks(self):
         self.write('Cable.snex', '''#include <math>

@@ -354,7 +354,7 @@ juce::Result RoutingNodeLibrary::registerTypes()
 	using Native = scriptnode::NativeRuntimeCable;
 	using CB = ScriptnodeCallbacks;
 	auto binding = new StructType(NamespacedIdentifier("CableBinding"));
-	binding->setReferenceOnly<Native::Call>();
+	binding->setBorrowedOpaque<Native::Call>();
 	c.registerExternalComplexType(binding);
 	auto endpoint = new StructType(NamespacedIdentifier("RuntimeCable"));
 	endpoint->setInternalProperty("UseMirLabels", true);

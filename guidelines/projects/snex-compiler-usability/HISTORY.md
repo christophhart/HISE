@@ -46,7 +46,51 @@ With the complete callback contract supplied, both consecutive 64-sample blocks 
 
 ## M2 - Callback diagnostics and deployment validation
 
+### Implementation reflection
+
+#### Discoveries
+
+- Block size 1 identifies a frame adapter but is also a valid host block size. Hardcoded block hosts request block processing explicitly; the envelope host also needs a frame at note-on.
+- The full playground suite caught local and global ProcessData construction in two fixtures missed by focused CLI coverage. Both now use host-supplied data or avoid unused audio storage.
+
+#### Dogfooding friction
+
+- During callback diagnostic testing, the Debug snex_compiler asserted when an error already included a line number. The CLI error-reporting path was fixed and the focused regressions rerun successfully.
+
+#### Friction
+
+- The borrowing audit subagent stalled and stopped without returning findings or writing the audit file. The audit was completed directly instead.
+
+<!-- end implementation reflection -->
+
 Source: `guidelines/proposals/snex-cli-leniency.md`. The original smoke-test diagnostic did not identify the missing callback, making a configuration failure appear to be a compilation or execution problem.
+
+- accepted: Maintainer signed off after all 1013 Debug SNEX playground cases and 27 focused CLI tests passed. Live HISE deployment not independently verified.
+
+- Replace generic channel configuration failures with diagnostics identifying the exact required callback signature and available processing callbacks.
+- Distinguish missing processing callbacks, incompatible channel counts, incorrect signatures, unsupported execution modes and incomplete deployment contracts where possible.
+- Validate required capabilities at prepare time. Reject malformed reserved callback signatures at compile time, even when unused.
+- Reuse the reference-only infrastructure for `ProcessData<N>` and `ProcessDataDyn`. Allow mutable and const references and member access without weakening opaque forwarding restrictions for `runtime_target::connection`.
+- Audit SNEX-exposed API methods across the codebase, including parameter and return types. Check whether borrowing is intrinsic to the type or specific to a method before recommending a type-wide restriction.
+
+### Acceptance
+
+- Document audit coverage, candidate methods and types, recommended policies, rationale and compatibility risks for existing callers. Separate recommendations from migrations.
+- Verify that by-value ProcessData parameters fail while reference-based helpers work and opaque connection restrictions remain intact.
+- A nested preparation mismatch reaches the host through exception-safe `PrepareSpecs` reporting without a try/catch fallback and prevents processing across Interpreter, MIR and reloaded SNOB.
+- A missing required stereo frame callback produces an actionable diagnostic identifying the expected signature and the available block callback, for example:
+
+```text
+Missing required stereo frame-processing callback:
+    void processFrame(span<float, 2>& data)
+
+Available processing callbacks:
+    void process(ProcessData<2>& data)
+```
+
+- Sync progress: Design interview concluded. Implementation remains blocked on exception-safe preparation reporting.
+
+- Sync progress: UndefinedMask can mean unknown legacy capabilities or known absence of audio callbacks. Review this distinction when implementing preparation-time validation.
 
 ## M3 - Optional project context and resource resolution
 

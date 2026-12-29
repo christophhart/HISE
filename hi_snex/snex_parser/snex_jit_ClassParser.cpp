@@ -371,8 +371,10 @@ BlockParser::StatementPtr ClassParser::parseFunction(const Symbol& s)
 			matchType(templateArguments);
 
 			auto s = parseNewSymbol(NamespaceHandler::Variable);
-			if (s.typeInfo.isReferenceOnly() && (!s.typeInfo.isConst() || !s.typeInfo.isRef()))
+			if (s.typeInfo.isBorrowedOpaque() && (!s.typeInfo.isConst() || !s.typeInfo.isRef()))
 				location.throwError("Reference-only parameters require a const reference");
+			if (s.typeInfo.isReferenceOnly() && !s.typeInfo.isRef())
+				location.throwError(s.typeInfo.toString() + " is reference-only. Pass it by reference");
 
 			fData.args.add(s);
 			auto argumentId = s.id.id;

@@ -154,6 +154,14 @@ void OpaqueNode::prepare(PrepareSpecs ps)
 	}
 }
 
+void OpaqueNode::prepareForBlockProcessing(PrepareSpecs ps, bool needsInitialFrame)
+{
+	if (ownsSnexNode())
+		static_cast<SnexCallableObjectNode*>(getObjectPtr())->prepareForModes(ps, true, needsInitialFrame);
+	else
+		prepare(ps);
+}
+
 void OpaqueNode::process(ProcessDataDyn& data)
 {
 	processFunc(getObjectPtr(), &data);

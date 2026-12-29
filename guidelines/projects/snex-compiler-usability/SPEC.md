@@ -31,7 +31,9 @@
 
 - M2: Context-dependent validation extends through deployment, superseding the requirement that every deployable node provide both process and processFrame. HardcodedFXModule requires only matching block processing. A frame-processing network context must report a scriptnode error if the required frame callback is unavailable. The error-reporting mechanism remains open.
 
-- M2: Callback mismatches must use exception-safe PrepareSpecs reporting without a try/catch fallback. This resolves the previously open error-reporting mechanism.
+- M2: Callback mismatches use `PrepareSpecs::reportError` and the shared outermost `PolyHandler::ScopedPrepareError` collector delivered by `snex-prepare-exception-safety` M2/M3. No catch fallback. Nested calls report and return; only the outer native host may throw after generated code returns. Detect new reports for dependent work, not earlier sibling errors. A failed instance suppresses reset and processing until successful preparation. Hosts must supply `voiceIndex` for diagnostics, even with polyphony disabled.
+
+- M2: Frame adapters request frames with `blockSize == 1`. Hardcoded block hosts explicitly request blocks even for a one-sample buffer. Envelope modulation also needs a mono frame at note-on. Known empty masks are unavailable, not legacy DLL wildcards. The requested mode and channel count are validated during preparation, not by intersecting masks at load time.
 
 - M2: Reject malformed reserved callback signatures at compile time regardless of usage, rather than deferring signature errors until the callback is required.
 

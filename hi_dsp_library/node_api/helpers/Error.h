@@ -96,11 +96,16 @@ struct Error: public ErrorC
         NoGlobalManager,
         NoGlobalCable,
         NoNeuralNetwork,
+        MissingBlockCallback,
+        MissingFrameCallback,
         numErrorCodes
     };
     
     bool isOk() const { return error == ErrorCode::OK; }
     
+	/** Format outside generated code. expected is the channel count, actual holds both callback masks. */
+	String getCallbackMessage() const;
+
     static void throwError(ErrorCode code, int expected_ = 0, int actual_ = 0);
 };
 

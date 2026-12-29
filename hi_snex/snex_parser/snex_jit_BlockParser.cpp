@@ -464,8 +464,11 @@ snex::jit::BlockParser::StatementPtr BlockParser::parseComplexTypeDefinition(boo
 
 	auto typePtr = getCurrentComplexType();
 
-	if (currentTypeInfo.isReferenceOnly())
+	if (currentTypeInfo.isBorrowedOpaque())
 		location.throwError("Reference-only types are only allowed as const reference parameters");
+
+	if (currentTypeInfo.isReferenceOnly() && !currentTypeInfo.isRef())
+		location.throwError("Cannot construct or copy a reference-only type");
 
 	if (mustBeDestructor)
 		currentTypeInfo = TypeInfo(Types::ID::Void);
@@ -509,6 +512,10 @@ snex::jit::BlockParser::StatementPtr BlockParser::parseComplexTypeDefinition(boo
 	}
 	else
 	{
+		if (currentTypeInfo.isReferenceOnly() && (dynamic_cast<ClassParser*>(this) != nullptr
+		    || currentType != JitTokens::assign_))
+			location.throwError("Reference-only locals require a reference initialiser");
+
 		while (matchIf(JitTokens::comma))
 			ids.add(rootId.getChildId(parseIdentifier()));
 
@@ -522,7 +529,11 @@ snex::jit::BlockParser::StatementPtr BlockParser::parseComplexTypeDefinition(boo
 		if (matchIf(JitTokens::assign_))
 		{
 			if (currentType == JitTokens::openBrace)
+			{
+				if (t.isReferenceOnly())
+					location.throwError("Cannot construct a reference-only type");
 				n->addInitValues(parseInitialiserList());
+			}
 			else
             {
                 auto expr = parseExpression();

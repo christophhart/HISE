@@ -109,8 +109,11 @@ struct TypeInfo
 	/** True if the underlying type owns opaque native storage, even through nested members. */
 	bool containsOpaqueStorage() const;
 
-	/** True for opaque native types that only permit direct const-reference forwarding. */
+	/** Both ordinary reference-only types and opaque borrows prohibit value copies. */
 	bool isReferenceOnly() const;
+	/** Opaque borrows additionally permit only direct const-reference forwarding. */
+	bool isBorrowedOpaque() const;
+	bool canBindReferenceOnly(const TypeInfo& source) const;
 
 	/** True for a heap or an aggregate owning one, not a borrowed view of the same element type. */
 	bool containsHeapStorage() const;

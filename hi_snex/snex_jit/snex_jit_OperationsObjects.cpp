@@ -153,6 +153,9 @@ void Operations::ComplexTypeDefinition::process(BaseCompiler* compiler, BaseScop
 			jassertfalse;
 		}
 
+		if (type.isReferenceOnly() && (!type.isRef() || type.isBorrowedOpaque() || !isStackDefinition(scope)))
+			location.throwError("Cannot store a reference-only type");
+
 		if (!type.isRef() && initValues != nullptr && type.containsHeapStorage())
 			location.throwError("Cannot use an explicit initialiser for owning heap storage. "
 			                    "Declare a persistent member and initialise its contents during setup");
@@ -166,6 +169,12 @@ void Operations::ComplexTypeDefinition::process(BaseCompiler* compiler, BaseScop
 
 		if (!isStackDefinition(scope) && scope->getRootClassScope() == scope)
 			scope->getRootData()->enlargeAllocatedSize(type);
+	}
+	COMPILER_PASS(BaseCompiler::TypeCheck)
+	{
+		if (type.isReferenceOnly() && (getSubExpr(0) == nullptr
+		    || !type.canBindReferenceOnly(getSubExpr(0)->getTypeInfo())))
+			location.throwError("Reference-only locals require a matching reference initialiser");
 	}
 	COMPILER_PASS(BaseCompiler::DataAllocation)
 	{

@@ -3292,6 +3292,8 @@ String ScriptnodeExceptionHandler::getErrorMessage(Error e)
 
 	switch (e.error)
 	{
+	case Error::MissingBlockCallback:
+	case Error::MissingFrameCallback: return e.getCallbackMessage();
 	case Error::ChannelMismatch: s << "Channel amount mismatch";  break;
 	case Error::BlockSizeMismatch: s << "Blocksize mismatch"; break;
 	case Error::IllegalFrameCall: s << "Can't be used in frame processing context"; return s;

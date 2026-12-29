@@ -117,7 +117,10 @@ int HardcodedMasterFX::getNumChildProcessors() const
 void HardcodedMasterFX::connectionChanged()
 {
 	MasterEffectProcessor::connectionChanged();
+	const int previous = numChannelsToRender;
 	channelCountMatches = checkHardcodedChannelCount();
+	if (previous != numChannelsToRender && opaqueNode != nullptr && opaqueNode->ownsSnexNode())
+		reprepareOpaqueNode();
 }
 
 bool HardcodedMasterFX::setEffect(const String& newEffect, bool cond)
@@ -535,7 +538,10 @@ void HardcodedPolyphonicFX::handleHiseEvent(const HiseEvent& m)
 
 void HardcodedPolyphonicFX::connectionChanged()
 {
+	const int previous = numChannelsToRender;
 	channelCountMatches = checkHardcodedChannelCount();
+	if (previous != numChannelsToRender && opaqueNode != nullptr && opaqueNode->ownsSnexNode())
+		reprepareOpaqueNode();
 }
 
 void HardcodedPolyphonicFX::renderVoice(int voiceIndex, AudioSampleBuffer& b, int startSample, int numSamples)
@@ -686,8 +692,8 @@ void HardcodedTimeVariantModulator::setInternalAttribute(int index, float newVal
 
 bool HardcodedTimeVariantModulator::checkHardcodedChannelCount()
 {
-    if (opaqueNode != nullptr)
-		return opaqueNode->isSupportingChannelCount(1);
+	if (opaqueNode != nullptr)
+		return opaqueNode->ownsSnexNode() || opaqueNode->isSupportingChannelCount(1);
     
     return false;
 }
@@ -707,7 +713,7 @@ Result HardcodedTimeVariantModulator::prepareOpaqueNode(scriptnode::OpaqueNode *
         ps.blockSize = asProcessor().getLargestBlockSize() / HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
         ps.sampleRate = asProcessor().getSampleRate() / (double)HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
         ps.voiceIndex = &polyHandler;
-		n->prepare(ps);
+		n->prepareForBlockProcessing(ps);
     }
 
 	return Result::ok();
@@ -776,7 +782,7 @@ float HardcodedEnvelopeModulator::getAttribute(int index) const
 bool HardcodedEnvelopeModulator::checkHardcodedChannelCount()
 {
 	if (opaqueNode != nullptr)
-		return opaqueNode->isSupportingChannelCount(1);
+		return opaqueNode->ownsSnexNode() || opaqueNode->isSupportingChannelCount(1);
 	    
 	return false;
 }
@@ -825,7 +831,7 @@ Result HardcodedEnvelopeModulator::prepareOpaqueNode(scriptnode::OpaqueNode* n)
 		ps.blockSize = asProcessor().getLargestBlockSize() / HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
 		ps.sampleRate = asProcessor().getSampleRate() / (double)HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
 		ps.voiceIndex = &polyHandler;
-		n->prepare(ps);
+		n->prepareForBlockProcessing(ps, true);
 	}
 
 	return Result::ok();

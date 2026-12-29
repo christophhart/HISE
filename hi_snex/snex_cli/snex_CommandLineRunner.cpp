@@ -497,7 +497,9 @@ void CommandLineRunner::logMessage(const String& message)
 
 void CommandLineRunner::logError(const String& error)
 {
-	auto e = UriError::fail(error);
+	// Compiler diagnostics may already carry a formatted location. Keep it intact in the CLI log.
+	UriError e;
+	e.errorMessage = error;
 	e.errorType = UriError::Error;
 	e.processorId = getUriProcessorId();
 	e.uri = "CLI argument parsing";
@@ -1193,55 +1195,12 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 			return 1;
 		}
 
-		const auto& wrapped = node.getWrappedObject();
-		const auto fixed = wrapped.getScriptnodeFunctions()->nodeProperties.getFixChannelAmount;
-		if (fixed != -1 && fixed != numChannels)
-		{
-			logError("Test signal channel count conflicts with getFixChannelAmount(): " + String(fixed));
-			return 1;
-		}
-
-		const auto channelMask = blockSize == 1 ? wrapped.getFrameChannels() : wrapped.getBlockChannels();
-		
-		auto hasMono = (channelMask & 1) != 0;
-		auto hasStereo = (channelMask & 2) != 0;
-		auto hasDynamic = (channelMask & 4) != 0;
-
 		if (blockSize == 1 && numChannels > 2)
 		{
 			logError("frame processing is just available for mono & stereo input");
 			return 1;
 		}
 
-		auto channelOk = false;
-
-		if (numChannels < 3)
-		{
-			channelOk = (numChannels & channelMask) != 0;
-			channelOk |= hasDynamic;
-		}
-		else
-			channelOk = hasDynamic;
-
-		if (!channelOk)
-		{
-			String defined;
-
-			if (channelMask & 1)
-				defined << "mono, ";
-			if (channelMask & 2)
-				defined << "stereo, ";
-			if (channelMask & 4)
-				defined << "dynamic, ";
-
-			defined = defined.upToLastOccurrenceOf(", ", false, false);
-
-			const String callback = blockSize == 1 ? "processFrame" : "process";
-			cb->logError(callback + " channels don't match test signal. Available: "
-			             + (defined.isEmpty() ? String("none") : defined));
-			return 1;
-		}
-		
 		// Install cleanup before registration: even a partial setup must release borrowed sources.
 		struct DisconnectTargets
 		{
@@ -1256,7 +1215,6 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 			~DisconnectTargets() { disconnect(); }
 		} targets { *cb, &node.getWrappedObject() };
 
-		try
 		{
 			SimpleProfiler sp("loading external data & prepare");
 			cb->connectRuntimeTargets(node.getWrappedObject(), true);
@@ -1285,16 +1243,23 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 					parameter.init();
 			}
 
+			PolyHandler::ScopedPrepareError host(ps.voiceIndex);
 			node.prepare(ps);
+			if (host.getErrors().getNumStored() != 0)
+			{
+				const auto& e = host.getErrors()[0];
+				using Error = scriptnode::Error;
+				if (e.error == Error::MissingBlockCallback || e.error == Error::MissingFrameCallback)
+					logError(e.getCallbackMessage());
+				else if (e.error == Error::ChannelMismatch)
+					logError("Channel mismatch: expected " + String(e.expected) + ", got " + String(e.actual));
+				else if (e.error == Error::NoGlobalCable)
+					logError("Missing global cable with hash " + String(e.expected));
+				else
+					logError("scriptnode error");
+				return 1;
+			}
 			jsEngine->notifyPrepared(ps, osFactor);
-		}
-		catch (const scriptnode::Error& e)
-		{
-			if (e.error == scriptnode::Error::NoGlobalCable)
-				logError("Missing global cable with hash " + String(e.expected));
-			else
-				logError("scriptnode error");
-			return 1;
 		}
 		
 		cb->setEventFunction([&](AudioCallbackSimulator::Event e)
@@ -1330,15 +1295,7 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 
 						while (fd.next())
 						{
-							auto& frame = fd.toSpan();
-
-							if (hasMono)
-								node.getWrappedObject().processFrame(frame);
-							else
-							{
-								dyn<float> dynamicFrame(frame.begin(), frame.size());
-								node.getWrappedObject().processFrame(dynamicFrame);
-							}
+							node.getWrappedObject().processFrame(fd.toSpan());
 						}
 					});
 				}
@@ -1350,15 +1307,7 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 
 						while (fd.next())
 						{
-							auto& frame = fd.toSpan();
-
-							if (hasStereo)
-								node.getWrappedObject().processFrame(frame);
-							else
-							{
-								dyn<float> dynamicFrame(frame.begin(), frame.size());
-								node.getWrappedObject().processFrame(dynamicFrame);
-							}
+							node.getWrappedObject().processFrame(fd.toSpan());
 						}
 					});
 				}

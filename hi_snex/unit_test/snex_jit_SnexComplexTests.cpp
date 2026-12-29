@@ -1502,6 +1502,11 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 
 		SnexSession::Ptr session = new SnexSession(cd, provider());
 		auto result = session->compileFromSource();
+		if (callback == "wrongSignature")
+		{
+			expect(result.failed() && result.getErrorMessage().contains("Invalid callback signature"));
+			continue;
+		}
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.wasOk())
 		{
@@ -4282,10 +4287,9 @@ void SnexComplexTests::testRealtimeBinding()
 			void process(ProcessDataDyn& data) { helper(); }
 		};
 		wrap::fft_analyser<Meter> analyser;
-		ProcessData<2> input;
 		PrepareSpecs specs;
 		void prepare(PrepareSpecs ps) { helper(); }
-		void setExternalData(const ExternalData& ed, int index) { analyser.process(input); }
+		void setExternalData(const ExternalData& ed, int index) { helper(); }
 		void reset() { RESET }
 		void process(ProcessData<2>& data) { PROCESS }
 		void processFrame(span<float, 2>& frame) { FRAME }
@@ -5107,6 +5111,76 @@ int test() { return first.read() + second.read() + holder.child.read(); }
 
 void SnexComplexTests::testSessionChannelSwitch()
 {
+	/** Setup: A stereo block-only node inside a frame adapter, then the same node in a block host.
+	 *  Scenario: Prepare through the adapter, try processing, then retry with a one-sample block.
+	 *  Expected: The host receives one frame mismatch, processing stays blocked until a successful retry.
+	 */
+	if (shouldRunTest("nested frame callback mismatch and block retry"))
+	{
+		auto cd = createSessionData("BlockOnly", "BlockOnly.snex");
+		cd.context = SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
+		String code = "template <int NV> struct BlockOnly { void reset() {} void prepare(PrepareSpecs ps) {} "
+		              "void process(ProcessData<2>& d) { d[0][0] = 0.5f; } };";
+		auto provider = [&]()
+		{
+			return std::make_unique<SnexSession::RawStringProvider>(code, cd.getUri(), Identifier("BlockOnly"));
+		};
+		auto verify = [&](SnexCallableObjectBase::Ptr object, String backend)
+		{
+			auto wrapper = std::make_unique<scriptnode::SnexCallableObjectNode>();
+			wrapper->setObject(object);
+			scriptnode::OpaqueNode node;
+			node.create(std::move(wrapper));
+			PolyHandler handler(false);
+			PrepareSpecs ps { 48000.0, 64, 2, &handler };
+			{
+				PolyHandler::ScopedPrepareError host(&handler);
+				scriptnode::wrap::static_functions::frame<2>::prepare(&node, [](void* n, PrepareSpecs* child)
+				{
+					static_cast<scriptnode::OpaqueNode*>(n)->prepare(*child);
+				}, ps);
+				const auto& errors = host.getErrors();
+				expectEquals(errors.getNumErrors(), 1, backend);
+				if (errors.getNumStored() == 0) return;
+				expect(errors[0].error == scriptnode::Error::MissingFrameCallback && errors[0].expected == 2
+				       && errors[0].actual == 2, backend);
+			}
+			float samples[2] = {};
+			float* channels[] = { samples, samples + 1 };
+			ProcessDataDyn data(channels, 1, 2);
+			node.process(data);
+			expectEquals(samples[0], 0.0f, backend);
+			PolyHandler::ScopedPrepareError retry(&handler);
+			node.prepareForBlockProcessing(ps.withBlockSize(1, false));
+			expect(!ps.hasError(), backend);
+			node.process(data);
+			expectEquals(samples[0], 0.5f, backend);
+		};
+		SnexSession::Ptr session = new SnexSession(cd, provider());
+		auto result = session->compileFromSource();
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.wasOk())
+		{
+			session->setUseInterpreter(true);
+			verify(session, "Interpreter");
+			session->setUseInterpreter(false);
+			verify(session, "MIR");
+		}
+#if HISE_INCLUDE_SNOB
+		cppgen::SnexCppConverter exporter(cd, provider());
+		auto [status, bytes] = exporter.createSnob();
+		expect(status.wasOk(), status.toMessageWithLocation());
+		if (status.wasOk())
+		{
+			SnexCallableObjectBase::Ptr loaded = new snex::snob::CallableObject(cd, bytes);
+			loaded->finaliseRuntimeCallables();
+			auto load = loaded->getLastCompileResult();
+			expect(load.wasOk(), load.getErrorMessage());
+			if (load.wasOk()) verify(loaded, "SNOB");
+		}
+#endif
+	}
+
 	if (!shouldRunTest("SnexSession switches backend and channel wrappers without recompiling"))
 		return;
 	Value source(String(R"(

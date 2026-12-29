@@ -444,13 +444,6 @@
       "from": "snex-scriptnode-metadata",
       "to": "snex-runtime-targets",
       "description": "Coordinate snex-scriptnode-metadata#C4.1 with snex-runtime-targets#M4 on minimal pre-R target classification. M4 must not wait for C4.1, which requires R."
-    },
-    {
-      "type": "requires",
-      "from": "snex-compiler-usability#M2",
-      "to": "proposal:snex-prepare-exception-safety.md",
-      "reason": "M2 must report callback mismatches through exception-safe preparation reporting, without a try/catch fallback.",
-      "description": "M2 is the first consumer of the new preparation failure contract. Report incompatible callback usage through `PrepareSpecs` without throwing through generated code or adding catch wrappers. Verify that a nested failure reaches the host and prevents processing across Interpreter, MIR and reloaded SNOB. M1 capability discovery and serialization can proceed independently."
     }
   ]
 }

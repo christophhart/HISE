@@ -299,6 +299,20 @@ bool TypeInfo::isReferenceOnly() const
 	return false;
 }
 
+bool TypeInfo::isBorrowedOpaque() const
+{
+	if (auto st = getTypedIfComplexType<StructType>())
+		return st->isBorrowedOpaque();
+
+	return false;
+}
+
+bool TypeInfo::canBindReferenceOnly(const TypeInfo& source) const
+{
+	return isRef() && isReferenceOnly() && source.isComplexType() && getComplexType() == source.getComplexType()
+	       && (isConst() || (!source.isConst() && !isBorrowedOpaque()));
+}
+
 bool TypeInfo::containsOpaqueStorage() const
 {
 	return isComplexType() && StructType::visitOpaqueMembers(*this, [](ComplexType&, size_t) { return true; });

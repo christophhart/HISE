@@ -251,26 +251,49 @@ private:
 public:
 	void prepare(PrepareSpecs ps)
 	{
+		prepareForModes(ps, ps.blockSize != 1, ps.blockSize == 1);
+	}
+
+	void prepareForModes(PrepareSpecs ps, bool needsBlock, bool needsFrame)
+	{
 		auto f = getScriptnodeCallback(CallbackSlot::prepare);
 		prepareFailed = false;
 
-		if (auto func = f.second)
+		PolyHandler::ScopedPrepareError scope(ps.voiceIndex);
+		ScopedErrorDetector detector(ps);
+		// Unlike legacy DLLs, an empty discovered mask means no callback for this mode.
+		auto supports = [&](StaticNodeProperties::ChannelMask mask)
 		{
-			PolyHandler::ScopedPrepareError scope(ps.voiceIndex);
-			ScopedErrorDetector detector(ps);
+			return mask != 0 && StaticNodeProperties::isChannelMatch(ps.numChannels, mask);
+		};
+		const bool missingBlock = needsBlock && !supports(getBlockChannels());
+		const int fixed = getScriptnodeFunctions()->nodeProperties.getFixChannelAmount;
+		if (fixed != -1 && ps.numChannels != fixed)
+		{
+			prepareFailed = true;
+			ps.reportError(Error::ChannelMismatch, fixed, ps.numChannels);
+		}
+		else if (missingBlock || (needsFrame && !supports(getFrameChannels())))
+		{
+			prepareFailed = true;
+			ps.reportError(missingBlock ? Error::MissingBlockCallback : Error::MissingFrameCallback,
+			               ps.numChannels, getBlockChannels() | (getFrameChannels() << 3));
+		}
+		else if (auto func = f.second)
+		{
 			if (auto obj = f.first)
 				prototypes::call1_obj<CallbackSlot::prepare, PrepareSpecs>(obj, func, ps);
 			else
 				prototypes::call1<CallbackSlot::prepare, PrepareSpecs>(func, ps);
+		}
 
-			if (!detector.isOk())
-			{
-				prepareFailed = true;
-				// Only the native host may throw, after returning from generated code.
-				if (scope.isOutermost())
-					throw scope.getErrors()[0];
-				return;
-			}
+		if (prepareFailed || !detector.isOk())
+		{
+			prepareFailed = true;
+			// Only the native host may throw, after returning from generated code.
+			if (scope.isOutermost() && scope.getErrors().getNumStored() != 0)
+				throw scope.getErrors()[0];
+			return;
 		}
 
 		reset();
@@ -347,6 +370,12 @@ public:
 			}
 		}
 
+		else if ((getBlockChannels() & data.getNumChannels()) == 0)
+		{
+			process(data.template as<ProcessDataDyn>());
+			return;
+		}
+
 		auto f = getScriptnodeCallback(CB);
 
 		if (auto func = f.second)
@@ -410,6 +439,13 @@ public:
 					return;
 				}
 			}
+		}
+
+		else if ((getFrameChannels() & data.size()) == 0)
+		{
+			dyn<float> dynamicFrame(data.begin(), data.size());
+			processFrame(dynamicFrame);
+			return;
 		}
 
 		auto f = getScriptnodeCallback(CB);

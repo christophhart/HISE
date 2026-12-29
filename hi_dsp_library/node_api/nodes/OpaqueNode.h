@@ -249,6 +249,8 @@ struct OpaqueNode
 
 	void initialise(ObjectWithValueTree* n);
 	void prepare(PrepareSpecs ps);
+	/** Block hosts can receive one-sample buffers. Envelopes also dispatch a frame at note-on. */
+	void prepareForBlockProcessing(PrepareSpecs ps, bool needsInitialFrame = false);
 	void process(ProcessDataDyn& data);
 	void processFrame(MonoFrame& d);
 	void processFrame(StereoFrame& d);

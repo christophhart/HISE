@@ -198,6 +198,10 @@ void Compiler::setContext(SnexCallableObjectBase::CreateData::Context context, b
 {
 	rawContext = context != SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
 	snexExclusive = rawContext && exclusive;
+	compiler->validateExport = [this](const FunctionData& method)
+	{
+		return ScriptnodeCallbacks::validateCallback(*this, method);
+	};
 }
 
 JitObject Compiler::compileJitObject(const juce::String& code)

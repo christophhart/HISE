@@ -171,6 +171,9 @@ void Operations::ReturnStatement::process(BaseCompiler* compiler, BaseScope* sco
 			if (!isVoid() && actualType == Types::ID::Void)
 				throwError("function must return a value");
 
+			if (getTypeInfo().isReferenceOnly() && !getTypeInfo().canBindReferenceOnly(actualType))
+				throwError("Reference-only returns require a matching reference");
+
 			if(!isVoid())
 				setTypeForChild(0, getTypeInfo());
 

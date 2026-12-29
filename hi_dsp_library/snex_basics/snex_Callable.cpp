@@ -777,13 +777,6 @@ void SnexCallableObjectBase::FunctionCollection::ProcessingChannels::add(Callbac
 	}
 }
 
-bool SnexCallableObjectBase::FunctionCollection::matchesFixedChannels() const
-{
-	const auto fixed = nodeProperties.getFixChannelAmount;
-	const auto available = ChannelMask(channels.block | channels.frame);
-	return fixed == -1 || scriptnode::StaticNodeProperties::isChannelMatch(fixed, available);
-}
-
 void SnexCallableObjectBase::FunctionCollection::initialise()
 {
 	if (nodeProperties.initialised)
@@ -816,9 +809,6 @@ Result SnexCallableObjectBase::FunctionCollection::getReport() const
 {
 	if (nodeProperties.ok)
 		return Result::ok();
-
-	if (!matchesFixedChannels())
-		return Result::fail("process callbacks doesn't match getFixChannelAmount() value");
 
 	String msg;
 

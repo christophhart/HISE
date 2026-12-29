@@ -31,6 +31,36 @@
  */
 
 
+juce::String scriptnode::Error::getCallbackMessage() const
+{
+	using namespace juce;
+	auto signature = [](bool frame, int channels) -> String
+	{
+		if (frame)
+			return channels == 0 ? String("void processFrame(dyn<float>& data)")
+			                     : "void processFrame(span<float, " + String(channels) + ">& data)";
+		return channels == 0 ? String("void process(ProcessDataDyn& data)")
+		                     : "void process(ProcessData<" + String(channels) + ">& data)";
+	};
+
+	const bool frame = error == MissingFrameCallback;
+	String message("Missing required ");
+	if (expected == 1) message << "mono";
+	else if (expected == 2) message << "stereo";
+	else message << expected << "-channel";
+	message << (frame ? " frame" : " block") << "-processing callback:\n    "
+	        << signature(frame, expected > 2 ? 0 : expected) << "\nAvailable processing callbacks:";
+	if (actual == 0) message << " none";
+	for (bool isFrame : { false, true })
+	{
+		const int mask = isFrame ? actual >> 3 : actual;
+		for (int bit : { 1, 2, 4 })
+			if ((mask & bit) != 0)
+				message << "\n    " << signature(isFrame, bit == 4 ? 0 : bit);
+	}
+	return message;
+}
+
 snex::Types::PolyHandler::ScopedPrepareError::ScopedPrepareError(PolyHandler* handler) noexcept : owner(handler)
 {
 	if (owner == nullptr)

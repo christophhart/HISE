@@ -676,16 +676,21 @@ struct StructType : public ComplexType,
 		setSizeFromObjectSize(sizeof(T));
 	}
 
+	/** Keep the declared member layout, but disallow value storage and copies. */
+	void setReferenceOnly() { referencePolicy = ReferencePolicy::ReferenceOnly; }
+
 	/** Register opaque native storage borrowed only for the duration of a call. */
-	template <typename T> void setReferenceOnly()
+	template <typename T> void setBorrowedOpaque()
 	{
 		jassert(memberData.isEmpty());
 		isExternalDefinition = true;
 		externalyDefinedSize = sizeof(T);
+		referencePolicy = ReferencePolicy::BorrowedOpaque;
 		borrowedAlignment = alignof(T);
 	}
 
-	bool isReferenceOnly() const { return borrowedAlignment != 0; }
+	bool isReferenceOnly() const { return referencePolicy != ReferencePolicy::Value; }
+	bool isBorrowedOpaque() const { return referencePolicy == ReferencePolicy::BorrowedOpaque; }
 
 	/** Native records and published analysis results must not retain borrowed pointers. */
 	enum class HeapLayout { Snex, Numeric };
@@ -758,6 +763,8 @@ private:
 	NamedValueSet internalProperties;
 	std::function<var(void*)> customDumpFunction;
 	size_t externalyDefinedSize = 0;
+	enum class ReferencePolicy { Value, ReferenceOnly, BorrowedOpaque };
+	ReferencePolicy referencePolicy = ReferencePolicy::Value;
 	size_t borrowedAlignment = 0;
 	TemplateParameter::List templateParameters;
 	Array<FunctionData> memberFunctions;

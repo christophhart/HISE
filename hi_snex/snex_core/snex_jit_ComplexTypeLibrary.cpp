@@ -1328,7 +1328,7 @@ void* StructType::getMemberPointer(Member* m, void* dataPointer)
 size_t StructType::getRequiredAlignment() const
 {
 	if (externalyDefinedSize != 0)
-		return isReferenceOnly() ? borrowedAlignment : 16;
+		return isBorrowedOpaque() ? borrowedAlignment : 16;
 
 	size_t alignment = 1;
 

@@ -676,7 +676,15 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createWrapper(const String& instanceTy
 			auto imports = SnexObjectDatabase::resolveLibraries(inspection, numChannels, c.sourceLibraries);
 			SnexObjectDatabase::registerObjects(inspection, numChannels, imports);
 			auto r = inspection.parsePreparedDeclarations(code);
-			if (r.failed()) throw UriError::fail(r.getErrorMessage());
+			if (r.failed())
+			{
+				auto text = r.getErrorMessage();
+				if (!text.startsWith("Line ")) throw UriError::fail(text);
+				auto error = UriError::fail(text.fromFirstOccurrenceOf(":", false, false).trim());
+				error.line = text.substring(5).getIntValue();
+				error.col = text.fromFirstOccurrenceOf("(", false, false).getIntValue();
+				throw error;
+			}
 			auto type = inspection.getComplexType(classId, { TemplateParameter(numVoices) });
 			auto receiver = dynamic_cast<StructType*>(type.get());
 			if (receiver == nullptr) throw UriError::fail("Cannot resolve wrapped node " + instanceTypeString);
@@ -700,6 +708,12 @@ CodeTransformer::Ptr ScriptnodeCallbacks::createWrapper(const String& instanceTy
 					continue;
 
 				if (id == OptionalOffset) continue;
+				auto name = getPrototype(&inspection, id, numChannels).id.getIdentifier();
+				for (const auto& method : getCallbackMethods(receiver, name))
+				{
+					auto result = validateCallback(inspection, method);
+					if (result.failed()) throw UriError::fail(result.getErrorMessage());
+				}
 				if (id == ProcessFrameFunction || id == ProcessFunction)
 				{
 					for (int channels : { 1, 2, -1 })
@@ -858,6 +872,46 @@ bool ScriptnodeCallbacks::isRuntimeTargetCallback(const FunctionData& f)
 	const auto& connection = f.args.getReference(1).typeInfo;
 	return flag.getType() == Types::ID::Integer && !flag.isRef() && connection.isConst() && connection.isRef()
 	    && connection.isComplexType() && connection.getComplexType()->getActualTypeString() == "runtime_target::connection";
+}
+
+Result ScriptnodeCallbacks::validateCallback(Compiler& compiler, const FunctionData& method)
+{
+	const auto id = getCallbackId(method.id);
+	if (id == OptionalOffset) return Result::ok();
+	const bool audio = id == ProcessFunction || id == ProcessFrameFunction;
+	StringArray expected;
+	for (int channels : { 2, 1, -1 })
+	{
+		auto prototype = getPrototype(&compiler, id, channels);
+		expected.add(prototype.getSignature({}, false));
+		if (method.returnType != prototype.returnType || method.args.size() != prototype.args.size())
+			continue;
+
+		bool matches = true;
+		for (int i = 0; i < method.args.size(); ++i)
+		{
+			auto argument = method.args[i].typeInfo;
+			const auto& required = prototype.args[i].typeInfo;
+			if (argument.isRef() != required.isRef() || (required.isRef() && argument.isConst() != required.isConst()))
+				matches = false;
+			if (audio && method.templateParameters.size() == 1)
+			{
+				if (argument.isTemplateType()) continue;
+				if (channels < 0) { matches = false; break; }
+				auto count = TemplateParameter(channels).withId(method.templateParameters[0].argumentId);
+				TemplateParameter::List arguments { count };
+				Operations::TemplateParameterResolver resolver(arguments);
+				if (resolver.processType(argument).failed()) matches = false;
+			}
+			if (argument != required) matches = false;
+		}
+		if (matches && (method.templateParameters.isEmpty() || (audio && method.templateParameters.size() == 1)))
+			return Result::ok();
+		if (!audio) break;
+	}
+	expected.removeDuplicates(false);
+	return Result::fail("Invalid callback signature: " + method.getSignature({}, false)
+	                    + ". Expected: " + expected.joinIntoString(" or "));
 }
 
 bool ScriptnodeCallbacks::hasRuntimeTargetCallback(StructType& receiver)

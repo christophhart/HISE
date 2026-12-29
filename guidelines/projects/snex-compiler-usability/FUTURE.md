@@ -16,33 +16,6 @@
 - SNEX R4 is the related debugger, editor, graph UI and LSP integration effort.
 - Automatic generation of missing callbacks was mentioned as an alternative to validation changes, but introduces additional semantics and may be unnecessary.
 
-## M2 - Callback diagnostics and deployment validation
-
-- Replace generic channel configuration failures with diagnostics identifying the exact required callback signature and available processing callbacks.
-- Distinguish missing processing callbacks, incompatible channel counts, incorrect signatures, unsupported execution modes and incomplete deployment contracts where possible.
-- Validate required capabilities at prepare time. Reject malformed reserved callback signatures at compile time, even when unused.
-- Reuse the reference-only infrastructure for `ProcessData<N>` and `ProcessDataDyn`. Allow mutable and const references and member access without weakening opaque forwarding restrictions for `runtime_target::connection`.
-- Audit SNEX-exposed API methods across the codebase, including parameter and return types. Check whether borrowing is intrinsic to the type or specific to a method before recommending a type-wide restriction.
-
-### Acceptance
-
-- Document audit coverage, candidate methods and types, recommended policies, rationale and compatibility risks for existing callers. Separate recommendations from migrations.
-- Verify that by-value ProcessData parameters fail while reference-based helpers work and opaque connection restrictions remain intact.
-- A nested preparation mismatch reaches the host through exception-safe `PrepareSpecs` reporting without a try/catch fallback and prevents processing across Interpreter, MIR and reloaded SNOB.
-- A missing required stereo frame callback produces an actionable diagnostic identifying the expected signature and the available block callback, for example:
-
-```text
-Missing required stereo frame-processing callback:
-    void processFrame(span<float, 2>& data)
-
-Available processing callbacks:
-    void process(ProcessData<2>& data)
-```
-
-- Sync progress: Design interview concluded. Implementation remains blocked on exception-safe preparation reporting.
-
-- Sync progress: UndefinedMask can mean unknown legacy capabilities or known absence of audio callbacks. Review this distinction when implementing preparation-time validation.
-
 ## M3 - Optional project context and resource resolution
 
 - Introduce an optional host-side `ProjectContext` for CLI and language-service frontends.

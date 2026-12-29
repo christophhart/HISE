@@ -345,13 +345,8 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 			if (nodeProperties.initialised)
 				return nodeProperties.ok;
 
-			auto defaultCallbacks = functions[(int)CallbackSlot::prepare].second != nullptr &&
-				functions[(int)CallbackSlot::reset].second != nullptr;
-
-			if (!defaultCallbacks)
-				return false;
-
-			return matchesFixedChannels();
+			return functions[(int)CallbackSlot::prepare].second != nullptr &&
+			       functions[(int)CallbackSlot::reset].second != nullptr;
 		}
 
 		static String getCallbackSignatureList(const std::vector<CallbackSlot>& cb);
@@ -388,7 +383,6 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		bool isEmpty() const;
 
 	private:
-		bool matchesFixedChannels() const;
 		ProcessingChannels channels;
 	};
 

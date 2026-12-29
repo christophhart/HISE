@@ -696,6 +696,8 @@ bool HardcodedSwappableEffect::setEffect(const String& factoryId, bool /*unused*
 			}
 		});
 
+		if (newNode->ownsSnexNode())
+			checkHardcodedChannelCount(); // Refresh the routing count before preparing the candidate.
 		auto ok = prepareForPlayback(newNode);
 		if (ok.failed() && newNode->ownsSnexNode())
 		{
@@ -1159,7 +1161,11 @@ bool HardcodedSwappableEffect::checkHardcodedChannelCount()
 	}
 
 	if (opaqueNode != nullptr)
+	{
+		// SNEX validates the requested mode during preparation, not via the legacy paired mask.
+		if (opaqueNode->ownsSnexNode()) return numChannelsToRender > 0;
 		return opaqueNode->isSupportingChannelCount(numChannelsToRender);
+	}
     
     return false;
 }
@@ -1268,6 +1274,9 @@ Result HardcodedSwappableEffect::prepareForPlayback(OpaqueNode* n)
 		polyHandler.reportError(e);
 	}
 
+	if (node.first.error == scriptnode::Error::MissingBlockCallback ||
+	    node.first.error == scriptnode::Error::MissingFrameCallback)
+		return Result::fail(node.first.getCallbackMessage());
 #if USE_BACKEND
 	return Result::fail(ScriptnodeExceptionHandler::getErrorMessage(node.first));
 #else
@@ -1315,7 +1324,8 @@ Result HardcodedSwappableEffect::prepareOpaqueNode(OpaqueNode* n)
 		ps.blockSize = modProperties.getBlockSize(asProcessor().getLargestBlockSize());
 		ps.sampleRate = asProcessor().getSampleRate();
 		ps.voiceIndex = &polyHandler;
-		n->prepare(ps); // OpaqueNode resets only after successful preparation.
+		if (!n->ownsSnexNode() || ps.numChannels > 0)
+			n->prepareForBlockProcessing(ps);
 	}
 
 	return Result::ok();
