@@ -10,8 +10,9 @@ L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the t
 
 ## Milestones
 
-- [ ] L0 - Review architecture and define the resolution contract
-  Interview: pending
+- [x] L0 - Review architecture and define the resolution contract
+  Status: accepted
+  Interview: [L0 resolution contract](reference/l0-resolution.md) - latest numeric, no mixed families, exact triples, relative includes.
 - [ ] L1 - Discover project libraries and resolve versions
   Requires: #L0
   Interview: pending

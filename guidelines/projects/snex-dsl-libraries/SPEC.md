@@ -1,5 +1,9 @@
 # Standing requirements - snex-dsl-libraries
 
+## L0 selector and layout decisions
+
+Bare imports select the highest numeric triple or the sole unsuffixed entry. Reject mixed numbered and unsuffixed entries for one ID in one scope. Pins require exact triples. Use relative quoted includes for private implementation trees, without special version directories. See the [resolution contract](reference/l0-resolution.md) for ownership, interfaces and fixtures. These decisions do not imply compiler support.
+
 ## Proposed requirements (not approved)
 
 ### Compilation boundaries
