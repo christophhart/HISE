@@ -6,8 +6,8 @@
 - The compiler remains project-agnostic. Project discovery and resource resolution belong to the host frontend.
 - `ProjectLibraryBuilder` consumes a host-provided opaque node factory rather than discovering files itself. DLL-backed and SNOB-backed nodes share the same abstraction.
 - Language analysis must remain independent of DSP execution.
-- The existing native and deployable scriptnode node contract requires both `process` and `processFrame`; standalone CLI changes must not weaken HISE deployment validation.
-- Existing SNOB project discovery conventions use `DspNetworks/Networks` subject to `ExposeSnobToProject` and automatic discovery in `DspNetworks/ThirdParty`. Both contribute to `project.*`.
+- Deployment validates the processing modes and channel counts required by the host during preparation; an unused callback is not universally required.
+- CLI project discovery automatically includes eligible top-level SNOBs from `DspNetworks/Networks` and `DspNetworks/ThirdParty` in `project.*` without an exposure flag. Backend exposure policy is separate.
 - Project dependencies are identified by node ID. Missing dependencies and circular references produce diagnostics, duplicate node IDs from independent sources are rejected, and project nodes are referenced rather than embedded into dependent SNOBs.
 
 ## Proposed requirements (not approved)
@@ -29,7 +29,7 @@
 
 - M1: Compilation and SNOB serialization permit zero, one or both audio callbacks. Preserve independent block, frame and cable capabilities in metadata. Missing audio callbacks do not establish cable compatibility; nodes may support both audio and cable usage. This supersedes mandatory callback pairs for SNOB artifacts.
 
-- M2: Context-dependent validation extends through deployment, superseding the requirement that every deployable node provide both process and processFrame. HardcodedFXModule requires only matching block processing. A frame-processing network context must report a scriptnode error if the required frame callback is unavailable. The error-reporting mechanism remains open.
+- M2: Context-dependent validation extends through deployment, superseding the requirement that every deployable node provide both process and processFrame. HardcodedFXModule requires only matching block processing. A frame-processing network context must report a scriptnode error if the required frame callback is unavailable. Use the shared preparation-error reporting mechanism specified below.
 
 - M2: Callback mismatches use `PrepareSpecs::reportError` and the shared outermost `PolyHandler::ScopedPrepareError` collector delivered by `snex-prepare-exception-safety` M2/M3. No catch fallback. Nested calls report and return; only the outer native host may throw after generated code returns. Detect new reports for dependent work, not earlier sibling errors. A failed instance suppresses reset and processing until successful preparation. Hosts must supply `voiceIndex` for diagnostics, even with polyphony disabled.
 
@@ -87,3 +87,9 @@ workstream name, not a separate acceptance gate. See `HISTORY.md` and `FUTURE.md
 - M4: Persist discovery metadata in DspNetworks/Tests/.snex-cache.json using project-relative paths, format versioning, timestamp and size invalidation, orphan pruning, corruption recovery and concurrency-safe atomic updates. Cache write failures warn rather than fail the operation. Expose cache statistics through project --status.
 
 - M4: Successful project-aware invocations, including project inspection, write the metadata cache only when changed. This supersedes restricting cache writes to content-changing commands. Use --clear-cache instead of --no-cache to discard metadata before discovery and repopulate normally without forcing SNOB rebuilds.
+
+- Project: Commit each milestone separately using the - project#milestone convention and include its implementation reflections in HISTORY.md.
+
+- Project: Stop for maintainer discussion before architectural rewrites outside agreed scope. Do not use static globals or static thread-local state as workarounds. Avoid adding fringe-use parameters to widely used functions.
+
+- M4.9: Generalize the existing heap ownership and lifetime infrastructure to ComplexType for both heaps and project nodes. Keep container-specific operations on DynType. This supersedes separate heap-specific ownership checks and inferring ownership from stateful constructors.
