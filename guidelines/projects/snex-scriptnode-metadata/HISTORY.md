@@ -144,3 +144,61 @@ Migration baselines are for review, not quotas:
 <!-- end implementation reflection -->
 
 - implemented: Structural extraction and legacy parity implementation complete. Graph foundation passed 26 cases, operator parity 252, LSP/API 18, and graph template round trips passed. Factory inventory unchanged. Maintainer sign-off pending; full per-family verification remains with C5.3.
+
+- accepted: Extract structural traits and verify legacy property parity
+
+- Replace remaining pilot exceptions with declarative contracts. Compare every relevant `CustomNodeProperties` lookup against qualified records, including `IsCloneCableNode`. Report collisions and undocumented discrepancies rather than copying bare IDs.
+- Apply the Phases 2/3 extraction audit starting at `hi_dsp_library/node_api/nodes/OpaqueNode.h::create<T>()`, `prototypes::check`, `nodes/Base.h` and `dsp_nodes/CableNodeBaseClasses.h`. Compare effective wrappers against `node_library/HiseNodeFactory.cpp`, `api/StaticNodeWrappers.h` and `NodeFactory::createNode` in `api/DspNetwork.cpp` under `hi_scripting/scripting/scriptnode/`. Reuse traits without creating OpaqueNode.
+- Audit `Factory::node<T>()` safe `createParameters` copying, `T::getStaticId()`, guarded `T::getDescription()` and reviewed path snapshots for unconstructible templates. Check registration `wrap::fix` and `wrap::data`, raw `routing.global_cable` vs compiled DSP, optional `hasTail` and `suspendedOnSilence`, and optional event routing by `polyphonic_base`. Distinguish shared mono, separate poly and `wrap::illegal_poly` beyond `T<1>::isPolyphonic()`; `math.abs` still uses SNEX voice templates.
+- Audit `pimpl::no_processing`, `parameter_node_base<T>`, `no_parameter`, `no_mod_normalisation` and `templated_mode` independently. Supply hidden constructor facts such as unscaled IDs and mode namespace explicitly. Check `control.xy` X/Y and dynamic `control.branch_cable`/`control.sliderbank` even at zero.
+- Audit `node_api/helpers/ParameterData.h` (`parameter::data`, `parameter::pod`, page and subgroup), `node_api/nodes/OpaqueNode.cpp`, `OpaqueNode::fillParameterList` and remapping in `create<T>()`. Copy POD ranges, skew, inversion, step, declared default, converter, names and groups. Stable-sort by `info.index`, retaining declared index and dense vector offset through reload. Check sparse, reordered and modulation-remapped calls, exact IDs, real setters and sanitized collisions.
+- Audit shared callback prototypes, `node_api/helpers/node_macros.h`, actual declaring classes, inherited implementations, hidden templates, wrappers, handwritten and out-of-line bodies. Include `initialise`, `prepare`, `reset`, `process`, `processFrame`, `handleHiseEvent`, `handleModulation`, `setExternalData`, `createParameters`, `createExternalModulationInfo` and setters. Check `SN_EMPTY_MOD` normalization effects. Annotate ambiguity and report unresolved cases separately.
+
+### Acceptance
+
+- Exercise collisions, voice policies, handler detection, scaling and dispatch using the regression cases under C5. Account for all legacy properties and show that extraction preserves qualified identity regardless of registration order.
+
+- Progress: [Extraction audit](reference/C5.2.md) records qualified facts, both ambiguous IDs, direct legacy comparisons, remapped dispatch, verification and remaining per-family checks. Dynamic project flags are not builtin facts.
+
+
+## C5.3 - Register native families for DSL and handwritten SNEX
+
+### Implementation reflection
+
+#### Discoveries
+
+- Importing any JDSP type constructed all delay types before prepare, reading stale JUCE ProcessSpec dimensions. Constructor sizing now uses setMaximumDelayInSamples. Cold graph extraction also needed tempo names before MainController startup; names are now immutable.
+- The headless tool lacks time_stretcher linkage, and timer_logic::ping cannot stand in for the backend custom parameter receiver. Reviewed declarations avoid constructing those host types. Template and container coverage is checked by emitted paths and recipes, not fabricated leaf records.
+
+#### Friction
+
+- The VS debugger locked the Debug compiler PDB. After release the incremental build reported success with an old executable. Timestamp and cdb stack checks identified the stale binary; a full Debug rebuild was needed before verifying the JDSP fix.
+- Work paused at a family batch checkpoint despite authorization for the whole milestone. The maintainer had to prompt continuation; subsequent batches proceeded without intermediate sign-off.
+
+#### Follow-ups
+
+- C5.4 should retain the declared jdsp.jcompressor.Treshold spelling and distinguish mono and poly JDSP delay limits. Core table does not write processed samples; no waveshaper execution claim was added.
+
+#### Dogfooding friction
+
+- snex_compiler failed the JDSP processing probe without console diagnostics. An isolated jchorus fixture and a maintainer-run Visual Studio debugger session were needed to identify the allocation failure during jdelay registration.
+
+<!-- end implementation reflection -->
+
+### Project completion review - native DSP findings
+
+Revisit these source observations at wrap-up. See the [C5.3 family review](reference/C5.3.md) for evidence and exclusions. Only JDSP constructor sizing and cold tempo-name lookup were fixed here.
+
+- Check `core.table` with a known non-identity table. The block loop ignores the input sample; the frame loop transforms a local value without writing it back. Verify the intended audio and modulation outputs separately from `math.table`.
+- Recheck C1's `fx.reverb::setWidth` writing damping instead of width. Keep Width prose withheld pending DSP review.
+- Check block/frame support: `fx.pitch_shift` and `filters.convolution` assert on frame calls; `envelope.silent_killer` has an empty frame body despite block-level voice reset logic. Distinguish intentional block-only support from defects before changing DSP.
+- Preserve the public `jdsp.jcompressor` ID `Treshold` for compatibility. JDSP delay limits are 1000 ms mono and 30 ms poly. Host fallback, SNEX template arguments and voice storage differ: `math.abs` accepts NV despite mono fallback; `core.fm` has internal polyphonic storage without an NV argument.
+- Keep constructor safety, callback behavior and runtime eligibility separate from structural coverage. Consider a separate DSP correctness audit coordinated with `snex-network-to-snob#D.library-parity` for setter behavior, block/frame parity and cold construction. This is a follow-up suggestion, not a new dependency.
+
+- accepted: Register native families for DSL and handwritten SNEX
+
+- Diff eligible registrations against `snex_jit_NodeLibrary.cpp` and `node_api/helpers/NativeNodeFunctionMap.cpp` by path, voices, channels and guards. Review Faust and `math.neural` exclusions, separately assessing containers, templates, host-dependent and third-party types. Add every missing eligible builtin to both paths and prove imports and processing per family.
+
+### Acceptance
+
+- Deliver reviewed family batches against the inventory. Verify DSL compilation and actual handwritten SNEX instantiation and processing for applicable entries. Document context-specific exclusions, not silent omissions.

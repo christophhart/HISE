@@ -20,31 +20,6 @@
 
 - Prove cold headless lookup without runtime node registration or UI help. Compare projected wrapper, control, scaling, voice, mode, switch count and resource decisions to native references, including unknown facts and qualified ID collisions. Check both tools and preserve byte-identical DLL goldens.
 
-## C5.2 - Extract structural traits and verify legacy property parity
-
-- Replace remaining pilot exceptions with declarative contracts. Compare every relevant `CustomNodeProperties` lookup against qualified records, including `IsCloneCableNode`. Report collisions and undocumented discrepancies rather than copying bare IDs.
-- Apply the Phases 2/3 extraction audit starting at `hi_dsp_library/node_api/nodes/OpaqueNode.h::create<T>()`, `prototypes::check`, `nodes/Base.h` and `dsp_nodes/CableNodeBaseClasses.h`. Compare effective wrappers against `node_library/HiseNodeFactory.cpp`, `api/StaticNodeWrappers.h` and `NodeFactory::createNode` in `api/DspNetwork.cpp` under `hi_scripting/scripting/scriptnode/`. Reuse traits without creating OpaqueNode.
-- Audit `Factory::node<T>()` safe `createParameters` copying, `T::getStaticId()`, guarded `T::getDescription()` and reviewed path snapshots for unconstructible templates. Check registration `wrap::fix` and `wrap::data`, raw `routing.global_cable` vs compiled DSP, optional `hasTail` and `suspendedOnSilence`, and optional event routing by `polyphonic_base`. Distinguish shared mono, separate poly and `wrap::illegal_poly` beyond `T<1>::isPolyphonic()`; `math.abs` still uses SNEX voice templates.
-- Audit `pimpl::no_processing`, `parameter_node_base<T>`, `no_parameter`, `no_mod_normalisation` and `templated_mode` independently. Supply hidden constructor facts such as unscaled IDs and mode namespace explicitly. Check `control.xy` X/Y and dynamic `control.branch_cable`/`control.sliderbank` even at zero.
-- Audit `node_api/helpers/ParameterData.h` (`parameter::data`, `parameter::pod`, page and subgroup), `node_api/nodes/OpaqueNode.cpp`, `OpaqueNode::fillParameterList` and remapping in `create<T>()`. Copy POD ranges, skew, inversion, step, declared default, converter, names and groups. Stable-sort by `info.index`, retaining declared index and dense vector offset through reload. Check sparse, reordered and modulation-remapped calls, exact IDs, real setters and sanitized collisions.
-- Audit shared callback prototypes, `node_api/helpers/node_macros.h`, actual declaring classes, inherited implementations, hidden templates, wrappers, handwritten and out-of-line bodies. Include `initialise`, `prepare`, `reset`, `process`, `processFrame`, `handleHiseEvent`, `handleModulation`, `setExternalData`, `createParameters`, `createExternalModulationInfo` and setters. Check `SN_EMPTY_MOD` normalization effects. Annotate ambiguity and report unresolved cases separately.
-
-### Acceptance
-
-- Exercise collisions, voice policies, handler detection, scaling and dispatch using the regression cases under C5. Account for all legacy properties and show that extraction preserves qualified identity regardless of registration order.
-
-- Progress: [Extraction audit](reference/C5.2.md) records qualified facts, both ambiguous IDs, direct legacy comparisons, remapped dispatch, verification and remaining per-family checks. Dynamic project flags are not builtin facts.
-
-- Sync progress: implemented - [History](HISTORY.md#c5.2---extract-structural-traits-and-verify-legacy-property-parity)
-
-## C5.3 - Register native families for DSL and handwritten SNEX
-
-- Diff eligible registrations against `snex_jit_NodeLibrary.cpp` and `node_api/helpers/NativeNodeFunctionMap.cpp` by path, voices, channels and guards. Review Faust and `math.neural` exclusions, separately assessing containers, templates, host-dependent and third-party types. Add every missing eligible builtin to both paths and prove imports and processing per family.
-
-### Acceptance
-
-- Deliver reviewed family batches against the inventory. Verify DSL compilation and actual handwritten SNEX instantiation and processing for applicable entries. Document context-specific exclusions, not silent omissions.
-
 ## C5.4 - Migrate native help and verify API projection
 
 - Author `/** @node factory.id ... */` at the public definition: above the concrete class or its template declaration, or above each public `using` alias for a shared implementation. For macro-generated aliases put the comment immediately before each invocation (e.g. `DEFINE_OP_NODE(mul);` and `DEFINE_MONO_OP_NODE(abs);` in `dsp_nodes/MathNodes.h`). Use the explicit qualified tag, not macro expansion or the generic class name. Move the three existing help pilots out of dedicated prose files too.

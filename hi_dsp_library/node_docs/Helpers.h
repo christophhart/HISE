@@ -380,6 +380,9 @@ struct Catalogue
 	static Result createBuiltin(Catalogue& output);
 	/** Register only this family for consumers that do not need the entire graph catalogue. */
 	Result addFx();
+	Result addMath();
+	Result addProcessors();
+	Result addSources();
 	Result addControl();
 	Result addEnvelope();
 	Result add(Node node);

@@ -138,11 +138,11 @@ def registrations():
 
 
 def catalogue_records():
-	# Only the construction idioms in createBuiltin and its three pilot helpers, not arbitrary C++.
+	# Only the construction idioms in createBuiltin and its family helpers, not arbitrary C++.
 	body = source(DOCS / 'Helpers.cpp').split('Result Catalogue::createBuiltin(')[1]
 	for family in re.findall(r'catalogue\.add(\w+)\(\)', body):
 		body += source(DOCS / 'metadata' / (family + '.cpp'))
-	aliases = dict(re.findall(r'using (\w+) = (\w+::\w+)', body))
+	aliases = dict(re.findall(r'using (\w+) = (?:wrap::(?:data<|fix<\d+,\s*))?(\w+::\w+)', body))
 	paths = set()
 	for family, t in re.findall(r'(?:Factory\{\s*"(\w+)"\s*\}|maths)\.(?:node|registeredNode)<'
 			r'(?:wrap::data<)?([\w:]+)', body):
@@ -150,11 +150,35 @@ def catalogue_records():
 		if ns != (family or 'math'):
 			raise ValueError(t)
 		paths.add(ns + '.' + name)
-	paths.update(re.findall(r'(?:networkNode\(|chain.factoryPath = )"([\w.]+)"', body))
+	paths.update(re.findall(r'(?:networkNode\(|Factory::declaration\(|chain.factoryPath = )"([\w.]+)"', body))
 	for ids, prefix in re.findall(r'for \(auto id : \{([^}]+)\}\)\s*\{?\s*(?:auto& n = )?networkNode\('
 			r'(?:String\("(\w+\.)"\) \+ )?id\)', body):
 		paths.update(prefix + name for name in re.findall(r'"([\w.]+)"', ids))
 	return paths
+
+
+def structural_route(path, records):
+	if path in records:
+		return 'record'
+	if path.startswith('template.'):
+		return 'recipe'
+	if path in ('core.faust', 'math.neural', 'core.snex_node', 'core.snex_osc', 'core.snex_shaper'):
+		return 'host source/model'
+	if path.startswith('container.'):
+		name = path.split('.')[1]
+		if re.fullmatch(r'oversample(?:(2|4|8|16)x)?', name):
+			return 'via wrap.oversample'
+		if re.fullmatch(r'fix(8|16|32|64|128|256)_block', name):
+			return 'via wrap.fix_block'
+		if name in ('frame1_block', 'frame2_block'):
+			return 'via wrap.frame'
+		if name in ('split', 'multi', 'modchain', 'offline', 'soft_bypass'):
+			return 'composition'
+		if name == 'clone':
+			return 'deferred clone'
+		if name in ('dynamic_blocksize', 'fix_blockx', 'framex_block', 'midichain', 'no_midi', 'repitch', 'sidechain'):
+			return 'network container'
+	raise ValueError('Unreviewed factory: ' + path)
 
 
 def report():
@@ -162,6 +186,11 @@ def report():
 	paths = {row[0] for row in rows}
 	jit, table = registrations()
 	records = catalogue_records()
+	if jit != table or not jit.keys() <= records:
+		raise ValueError('Review native bindings against the catalogue and JIT')
+	recipes = ROOT / 'tools/snex_compiler/graph_tests/templates'
+	if {'template.' + f.stem for f in recipes.glob('*.snex')} != {p for p in paths if p.startswith('template.')}:
+		raise ValueError('Review recipe coverage')
 	live = source(LIVE / 'api/DspNetwork.cpp')
 	families = set(re.findall(r'ownedFactories\.add\(new (\w+)::Factory\(this\)', live))
 	for name, factory in [('container', 'NodeContainerFactory'), ('template', 'TemplateNodeFactory')]:
@@ -179,7 +208,7 @@ def report():
 	writer = csv.writer(out, lineterminator='\n')
 	writer.writerow('factoryPath guard wrapper mono poly voice DSL JIT native help'.split())
 	for path, *fields in rows:
-		dsl = 'record' if path in records else 'via wrap.oversample' if path.startswith('container.oversample') else 'missing'
+		dsl = structural_route(path, records)
 		writer.writerow([path, *fields, dsl, jit.get(path, 'missing'), table.get(path, 'missing'),
 			'@node' if path in help_ids else 'missing'])
 	counts = defaultdict(list)

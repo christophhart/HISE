@@ -125,6 +125,9 @@ const hise::javadoc::Resource& getResource()
 #endif
 #include "node_docs/Helpers.cpp"
 #include "node_docs/metadata/Fx.cpp"
+#include "node_docs/metadata/Math.cpp"
+#include "node_docs/metadata/Processors.cpp"
+#include "node_docs/metadata/Sources.cpp"
 #include "node_docs/metadata/Control.cpp"
 #include "node_docs/metadata/Envelope.cpp"
 #include "node_docs/CatalogueJSON.cpp"

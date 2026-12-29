@@ -1330,6 +1330,65 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expect(node.validateModulationRemap(declared, dense).failed());
 		}
 
+		if (shouldRunTest("Published native family bindings"))
+		{
+			/** Setup: Cold builtin catalogue and mapped native functions.
+			 *  Scenario: Compare handwritten type spellings, channels and parameter dispatch.
+			 *  Expected: Both voice forms resolve independently of host fallback. Graph-only types stay unbound.
+			 */
+			namespace d = scriptnode::metadata;
+			using Map = scriptnode::NativeNodeFunctionMap;
+			d::Catalogue catalogue;
+			auto result = d::Catalogue::createBuiltin(catalogue);
+			expect(result.wasOk(), result.getErrorMessage());
+			int records = 0, imports = 0;
+			for (const auto& entry : catalogue.entries())
+			{
+				const auto& n = entry.second;
+				if (n.kind != d::Node::Wrapper)
+				{
+					++records;
+					expect(n.voicePolicy != d::Node::VoicePolicy::Unknown, entry.first);
+				}
+				if (n.kind != d::Node::Leaf || n.snexInclude.isEmpty()) continue;
+				++imports;
+				const auto type = n.configuration.snex.type;
+				expect(type == entry.first.replace(".", "::"), entry.first);
+				// Mono math aliases still require an explicit SNEX voice argument.
+				const bool plain = n.snexInclude == "math"
+					? type == "math::map" || type == "math::table" || type == "math::pack"
+					: n.voicePolicy != d::Node::VoicePolicy::Separate;
+				for (int voices : { 1, NUM_POLYPHONIC_VOICES })
+				{
+					const auto key = plain ? type : type + "<" + String(voices) + ">";
+					auto info = Map::getNodeInfo(key);
+					expect(info != nullptr, key);
+					if (!info) continue;
+					auto setters = n.validateNativeSetters(*info);
+					expect(setters.wasOk(), key + ": " + setters.getErrorMessage());
+					for (int channels : { 1, 2 })
+					{
+						const bool supported = (n.snexChannels & channels) != 0;
+						const auto suffix = String(channels) + "_";
+						expect((info->findFunction("process_vp_ProcessData_" + suffix) != nullptr) == supported, key);
+						expect((info->findFunction("processFrame_vp_span_float_" + suffix) != nullptr) == supported, key);
+					}
+					if (plain) break;
+				}
+			}
+			expectEquals(records, 149);
+			expectEquals(imports, 69);
+			for (auto id : { "control.ppq", "core.clock_ramp" })
+			{
+				auto source = catalogue.find(id);
+				auto tempo = source ? source->findParameter("Tempo") : nullptr;
+				expect(tempo && tempo->names[(int)tempo->info.defaultValue] == "1/4", id);
+			}
+			auto pitch = catalogue.find("fx.pitch_shift");
+			expect(pitch && pitch->snexInclude.isEmpty() && !pitch->hasCallback(d::Callback::ProcessFrame));
+			expect(!Map::getNodeInfo("fx::pitch_shift<1>"));
+		}
+
 		if (shouldRunTest("Qualified native registration traits"))
 		{
 			/** Setup: Two pairs of native registrations share bare IDs.
@@ -1344,8 +1403,7 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			using Empty = s::parameter::empty;
 			using Control = s::control::intensity<1, Empty>;
 			using PolyControl = s::control::intensity<NUM_POLYPHONIC_VOICES, Empty>;
-			using MonoHaas = s::wrap::fix<2, s::fx::haas<1>>;
-			using PolyHaas = s::wrap::fix<2, s::fx::haas<NUM_POLYPHONIC_VOICES>>;
+
 			String baseline;
 			for (bool reverse : { false, true })
 			{
@@ -1364,7 +1422,6 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 				table.modulationOutput = table.needsModulationWrapper = true;
 				expect(catalogue.add(table).wasOk());
 				if (!reverse) addMath();
-				expect(catalogue.add(d::Factory{ "fx" }.registeredNode<MonoHaas, PolyHaas>()).wasOk());
 				expect(catalogue.add(d::Factory{ "math" }.registeredNode<s::math::abs<1>>()).wasOk());
 				expect(catalogue.addFx().wasOk());
 				auto text = JSON::toString(catalogue.toJSON());
@@ -1383,7 +1440,8 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 				expect(coreTable && coreTable->needsModulationWrapper && mathTable && !mathTable->needsModulationWrapper);
 				expect(mathTable && mathTable->externalSlots.count("Tables") && mathTable->externalSlots.at("Tables") == 1);
 				auto haas = loaded.find("fx.haas");
-				expect(haas && haas->fixedChannels == 2 && haas->voicePolicy == V::Separate);
+				expect(haas && haas->fixedChannels == 2 && haas->voicePolicy == V::Separate
+				       && haas->snexChannels == d::Node::Stereo);
 				auto absolute = loaded.find("math.abs");
 				expect(absolute && absolute->voicePolicy == V::MonoFallback && !absolute->illegalPoly);
 				auto reverb = loaded.find("fx.reverb");

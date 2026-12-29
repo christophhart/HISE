@@ -28,11 +28,12 @@ Provide one reliable, qualified metadata catalogue for the entire scriptnode lib
   Status: accepted
   Requires: #C1
   Interview: pending
-- [ ] C5.2 - Extract structural traits and verify legacy property parity
-  Status: implemented
+- [x] C5.2 - Extract structural traits and verify legacy property parity
+  Status: accepted
   Requires: #C5.1
   Interview: pending
-- [ ] C5.3 - Register native families for DSL and handwritten SNEX
+- [x] C5.3 - Register native families for DSL and handwritten SNEX
+  Status: accepted
   Requires: #C5.2
   Interview: pending
 - [ ] C5.4 - Migrate native help and verify API projection

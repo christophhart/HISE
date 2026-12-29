@@ -326,8 +326,9 @@ template <typename DT, int NV> struct jdelay_base : public base::jwrapper<DT, NV
 	jdelay_base():
 	  polyphonic_base(getStaticId(), false)
 	{
+		// setMaxDelaySamples reuses the last ProcessSpec, which is not valid until prepare().
 		for (auto& obj : this->objects)
-			obj.setMaxDelaySamples(1024);
+			obj.setMaximumDelayInSamples(1024);
 	}
 
 	void prepare(PrepareSpecs ps) override

@@ -260,13 +260,33 @@ private:
 	TemplateParameter::List typeParameters;
 };
 
+template <typename T> struct LibraryVoiceTraits
+{
+	static constexpr int count = T::NumVoices;
+	static constexpr bool poly = T::isPolyphonic();
+};
+
+// The follower stores PolyData<AttackRelease, NV> but has no static voice accessors.
+template <int NV> struct LibraryVoiceTraits<dynamics::envelope_follower<NV>>
+{
+	static constexpr int count = NV;
+	static constexpr bool poly = NV > 1;
+};
+
+// selector uses PolyData for its channel index and a non-static isPolyphonic().
+template <int NV> struct LibraryVoiceTraits<routing::selector<NV>>
+{
+	static constexpr int count = NV;
+	static constexpr bool poly = NV > 1;
+};
+
 template <typename MonoType, typename PolyType, LibraryNodeBase::ChannelConfig CC>
 void LibraryNodeBase::registerPolyNodeTemplate(Compiler* compiler, const String& fullFactoryPath, int channels)
 {
-	static constexpr int NumPolyVoices = PolyType::NumVoices;
+	static constexpr int NumPolyVoices = LibraryVoiceTraits<PolyType>::count;
 
-	static constexpr bool MIM = MonoType::isPolyphonic() == false;
-	static constexpr bool PIP = PolyType::isPolyphonic() == true;
+	static constexpr bool MIM = !LibraryVoiceTraits<MonoType>::poly;
+	static constexpr bool PIP = LibraryVoiceTraits<PolyType>::poly;
 
 	static_assert(std::is_same<MonoType, PolyType>() || (MIM && PIP),
 		"MonoType & PolyType must be monophonic / polyphonic");
@@ -347,8 +367,47 @@ juce::Result MathNodeLibrary::registerTypes()
 	return Result::ok();
 }
 
+juce::Result FilterNodeLibrary::registerTypes()
+{
+	SN_REGISTER_POLY_LIBRARY_NODE(filters::allpass);
+	SN_REGISTER_POLY_LIBRARY_NODE(filters::biquad);
+	SN_REGISTER_POLY_LIBRARY_NODE(filters::ladder);
+	SN_REGISTER_POLY_LIBRARY_NODE(filters::linkwitzriley);
+	SN_REGISTER_POLY_LIBRARY_NODE(filters::moog);
+	SN_REGISTER_POLY_LIBRARY_NODE(filters::one_pole);
+	SN_REGISTER_POLY_LIBRARY_NODE(filters::ring_mod);
+	SN_REGISTER_POLY_LIBRARY_NODE(filters::svf);
+	SN_REGISTER_POLY_LIBRARY_NODE(filters::svf_eq);
+	return Result::ok();
+}
+
+juce::Result DynamicsNodeLibrary::registerTypes()
+{
+	SN_REGISTER_MONO_LIBRARY_NODE(dynamics::comp);
+	SN_REGISTER_POLY_LIBRARY_NODE(dynamics::envelope_follower);
+	SN_REGISTER_MONO_LIBRARY_NODE(dynamics::gate);
+	SN_REGISTER_MONO_LIBRARY_NODE(dynamics::limiter);
+	SN_REGISTER_MONO_LIBRARY_NODE(dynamics::updown_comp);
+	return Result::ok();
+}
+
+juce::Result JuceNodeLibrary::registerTypes()
+{
+	SN_REGISTER_MONO_LIBRARY_NODE(jdsp::jchorus);
+	SN_REGISTER_MONO_LIBRARY_NODE(jdsp::jcompressor);
+	SN_REGISTER_MONO_LIBRARY_NODE(jdsp::jlinkwitzriley);
+	SN_REGISTER_POLY_LIBRARY_NODE(jdsp::jdelay);
+	SN_REGISTER_POLY_LIBRARY_NODE(jdsp::jdelay_cubic);
+	SN_REGISTER_POLY_LIBRARY_NODE(jdsp::jdelay_thiran);
+	SN_REGISTER_POLY_NODE_CHANNEL(jdsp::jpanner, LibraryNodeBase::ChannelConfig::Stereo);
+	return Result::ok();
+}
+
 juce::Result RoutingNodeLibrary::registerTypes()
 {
+	SN_REGISTER_POLY_LIBRARY_NODE(routing::selector);
+	SN_REGISTER_MONO_NODE_CHANNEL(routing::ms_encode, LibraryNodeBase::ChannelConfig::Stereo);
+	SN_REGISTER_MONO_NODE_CHANNEL(routing::ms_decode, LibraryNodeBase::ChannelConfig::Stereo);
 	// Keep native object lifetime and import labels independent of both template arguments.
 	// The SNEX wrapper owns the authored parameter and supplies its fixed hash as an immediate.
 	using Native = scriptnode::NativeRuntimeCable;
@@ -487,7 +546,17 @@ juce::Result CoreNodeLibrary::registerTypes()
 	SN_REGISTER_POLY_LIBRARY_NODE(core::pitch_mod);
 	SN_REGISTER_POLY_NODE_CHANNEL(core::gain, LibraryNodeBase::ChannelConfig::All);
 	SN_REGISTER_POLY_NODE_CHANNEL(core::oscillator, LibraryNodeBase::ChannelConfig::Mono);
+	SN_REGISTER_POLY_NODE_CHANNEL(core::phasor, LibraryNodeBase::ChannelConfig::Mono);
+	SN_REGISTER_POLY_NODE_CHANNEL(core::phasor_fm, LibraryNodeBase::ChannelConfig::Mono);
+	SN_REGISTER_POLY_NODE_CHANNEL(core::smoother, LibraryNodeBase::ChannelConfig::Mono);
+	SN_REGISTER_MONO_LIBRARY_NODE(core::fix_delay);
+	SN_REGISTER_MONO_NODE_CHANNEL(core::fm, LibraryNodeBase::ChannelConfig::Mono);
+	SN_REGISTER_POLY_LIBRARY_NODE(core::ramp);
+	SN_REGISTER_POLY_NODE_CHANNEL(core::file_player, LibraryNodeBase::ChannelConfig::Stereo);
+	SN_REGISTER_MONO_NODE_CHANNEL(core::granulator, LibraryNodeBase::ChannelConfig::Stereo);
+	SN_REGISTER_MONO_NODE_CHANNEL(core::mono2stereo, LibraryNodeBase::ChannelConfig::Stereo);
 	SN_REGISTER_MONO_LIBRARY_NODE(core::peak);
+	SN_REGISTER_MONO_LIBRARY_NODE(core::peak_unscaled);
 
 	return Result::ok();
 }

@@ -2086,7 +2086,15 @@ void SafeChangeListener::handlePooledMessage(PooledUIUpdater::Broadcaster* b)
 	changeListenerCallback(dynamic_cast<SafeChangeBroadcaster*>(b));
 }
 
-TempoSyncer::TempoString TempoSyncer::tempoNames[numTempos];
+// Parameter extraction needs these names before a host has initialised the tempo factors.
+const TempoSyncer::TempoString TempoSyncer::tempoNames[numTempos] =
+{
+#if HISE_USE_EXTENDED_TEMPO_VALUES
+	"8/1", "6/1", "4/1", "3/1", "2/1",
+#endif
+	"1/1", "1/2D", "1/2", "1/2T", "1/4D", "1/4", "1/4T", "1/8D", "1/8", "1/8T",
+	"1/16D", "1/16", "1/16T", "1/32D", "1/32", "1/32T", "1/64D", "1/64", "1/64T"
+};
 
 float TempoSyncer::tempoFactors[numTempos];
 
@@ -2173,38 +2181,32 @@ hise::TempoSyncer::Tempo TempoSyncer::getTempoIndex(const String &t)
 
 void TempoSyncer::initTempoData()
 {
-	auto setTempo = [](Tempo t, const char* name, float value)
-	{
-		strcpy(tempoNames[t], name);
-		tempoFactors[t] = value;
-	};
-
 #if HISE_USE_EXTENDED_TEMPO_VALUES
-	setTempo(EightBar, "8/1", 4.0f * 8.0f);
-	setTempo(SixBar, "6/1", 4.0f * 6.0f);
-	setTempo(FourBar, "4/1", 4.0f * 4.0f);
-	setTempo(ThreeBar, "3/1", 4.0f * 3.0f);
-	setTempo(TwoBars, "2/1", 4.0f * 2.0f);
+	tempoFactors[EightBar] = 4.0f * 8.0f;
+	tempoFactors[SixBar] = 4.0f * 6.0f;
+	tempoFactors[FourBar] = 4.0f * 4.0f;
+	tempoFactors[ThreeBar] = 4.0f * 3.0f;
+	tempoFactors[TwoBars] = 4.0f * 2.0f;
 #endif
-	setTempo(Whole, "1/1", 4.0f);
-	setTempo(HalfDuet, "1/2D", 2.0f * 1.5f);
-	setTempo(Half, "1/2", 2.0f);
-	setTempo(HalfTriplet, "1/2T", 4.0f / 3.0f);
-	setTempo(QuarterDuet, "1/4D", 1.0f * 1.5f);
-	setTempo(Quarter, "1/4", 1.0f);
-	setTempo(QuarterTriplet, "1/4T", 2.0f / 3.0f);
-	setTempo(EighthDuet, "1/8D", 0.5f * 1.5f);
-	setTempo(Eighth, "1/8", 0.5f);
-	setTempo(EighthTriplet, "1/8T", 1.0f / 3.0f);
-	setTempo(SixteenthDuet, "1/16D", 0.25f * 1.5f);
-	setTempo(Sixteenth, "1/16", 0.25f);
-	setTempo(SixteenthTriplet, "1/16T", 0.5f / 3.0f);
-	setTempo(ThirtyTwoDuet, "1/32D", 0.125f * 1.5f);
-	setTempo(ThirtyTwo, "1/32", 0.125f);
-	setTempo(ThirtyTwoTriplet, "1/32T", 0.25f / 3.0f);
-	setTempo(SixtyForthDuet, "1/64D", 0.125f * 0.5f * 1.5f);
-	setTempo(SixtyForth, "1/64", 0.125f * 0.5f);
-	setTempo(SixtyForthTriplet, "1/64T", 0.125f / 3.0f);
+	tempoFactors[Whole] = 4.0f;
+	tempoFactors[HalfDuet] = 2.0f * 1.5f;
+	tempoFactors[Half] = 2.0f;
+	tempoFactors[HalfTriplet] = 4.0f / 3.0f;
+	tempoFactors[QuarterDuet] = 1.0f * 1.5f;
+	tempoFactors[Quarter] = 1.0f;
+	tempoFactors[QuarterTriplet] = 2.0f / 3.0f;
+	tempoFactors[EighthDuet] = 0.5f * 1.5f;
+	tempoFactors[Eighth] = 0.5f;
+	tempoFactors[EighthTriplet] = 1.0f / 3.0f;
+	tempoFactors[SixteenthDuet] = 0.25f * 1.5f;
+	tempoFactors[Sixteenth] = 0.25f;
+	tempoFactors[SixteenthTriplet] = 0.5f / 3.0f;
+	tempoFactors[ThirtyTwoDuet] = 0.125f * 1.5f;
+	tempoFactors[ThirtyTwo] = 0.125f;
+	tempoFactors[ThirtyTwoTriplet] = 0.25f / 3.0f;
+	tempoFactors[SixtyForthDuet] = 0.125f * 0.5f * 1.5f;
+	tempoFactors[SixtyForth] = 0.125f * 0.5f;
+	tempoFactors[SixtyForthTriplet] = 0.125f / 3.0f;
 }
 
 float TempoSyncer::getTempoFactor(Tempo t)

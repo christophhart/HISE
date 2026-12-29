@@ -95,6 +95,40 @@ argument, not the factory's own voice policy. `optionalSnex`, `routing`, `public
 `fixedParameters` describe distinct registration behavior. Existing v4 records without the object remain
 readable; regenerate them to acquire the facts. No registration is added by decoding a snapshot.
 
+### Native family coverage
+
+Use the [factory inventory](../projects/snex-scriptnode-metadata/reference/native-factories.csv) for
+per-path coverage. `record` means graph structure, not a license to generate or execute SNEX. Check
+both registration columns for handwritten types. For example `math.abs` uses host mono fallback but
+`math::abs<1>` still takes a voice argument. `math.table` and `math.pack` declare one Table and one
+SliderPack respectively; these declarations do not wire external data into generated programs.
+`math.expr` needs generated code. `math.neural` needs a runtime target, not a generic math operator.
+
+All six FX paths have graph records. `fx.haas` is stereo only; `fx.pitch_shift` has a reviewed
+`FreqRatio` snapshot because headless tools lack the time stretcher. Its frame callback asserts, so
+it is not a handwritten import. In `<core>`, `phasor<1>`, `phasor_fm<1>` and `smoother<1>` use
+`ProcessData<1>` or `span<float, 1>`. `core::peak_unscaled` takes no voice argument and its modulation
+output is raw. These are native library types, not new generator rules.
+
+`<filters>`, `<dynamics>` and `<jdsp>` provide handwritten imports for the registered processors.
+`filters.convolution` stays graph-only because its frame entry asserts. `jdsp::jpanner<1>`,
+`routing::ms_encode`, `routing::ms_decode` and `core::mono2stereo` require stereo. Importing a family
+can construct nodes other than the one named in the source. In particular, all three JDSP delay
+constructors must size their delay lines without reading a previous process specification.
+
+See the [family review](../projects/snex-scriptnode-metadata/reference/C5.3.md) for exclusions and
+channel restrictions. All 48 controls and seven envelopes have graph records. An extracted receiver,
+mode choice or switch count does not provide the destination or voice service a real node needs.
+For example `control.midi[Mode:Velocity]` selects a host mode, while `control.timer[Mode:Custom]`
+does not supply the custom source. `control.ppq` and `core.clock_ramp` resolve tempo names even before
+host initialisation. Tempo factors still use host startup. `core.table` and `math.table` share neither
+an execution contract nor a lookup key.
+
+Containers use the existing composition and wrapper projections. The 15 template factories expand
+recipes, not native leaf classes. Run `python -B tools/snex_compiler/graph_tests/check_native_families.py`
+with the Debug compiler on PATH for graph-to-XML checks, import compilation and block/frame examples.
+`check_templates.py` covers the recipes separately. Neither test establishes deployment support.
+
 ### Scaling and pilot constraints
 
 Input `unscaled`, output `normalizedOutput`, physical unit and display formatting are separate facts.

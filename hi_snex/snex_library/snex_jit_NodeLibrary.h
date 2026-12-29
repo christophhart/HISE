@@ -36,6 +36,27 @@ namespace snex {
 namespace Types {
 using namespace juce;
 
+struct FilterNodeLibrary : public LibraryBuilderBase
+{
+	using LibraryBuilderBase::LibraryBuilderBase;
+	Identifier getFactoryId() const override { RETURN_STATIC_IDENTIFIER("filters"); }
+	Result registerTypes() override;
+};
+
+struct DynamicsNodeLibrary : public LibraryBuilderBase
+{
+	using LibraryBuilderBase::LibraryBuilderBase;
+	Identifier getFactoryId() const override { RETURN_STATIC_IDENTIFIER("dynamics"); }
+	Result registerTypes() override;
+};
+
+struct JuceNodeLibrary : public LibraryBuilderBase
+{
+	using LibraryBuilderBase::LibraryBuilderBase;
+	Identifier getFactoryId() const override { RETURN_STATIC_IDENTIFIER("jdsp"); }
+	Result registerTypes() override;
+};
+
 struct RoutingNodeLibrary : public LibraryBuilderBase
 {
 	using LibraryBuilderBase::LibraryBuilderBase;

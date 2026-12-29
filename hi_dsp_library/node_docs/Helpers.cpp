@@ -300,7 +300,8 @@ void extraction::describeScaling(Node& n)
 		n.normalizedOutput = S::No;
 	else if (path == "control.minmax2norm" || path == "control.bipolar" || path == "control.pma"
 	         || path == "control.normaliser" || path == "control.random" || path == "control.cable_table"
-	         || path == "control.cable_pack" || path == "control.smoothed_parameter" || path == "control.intensity")
+	         || path == "control.cable_pack" || path == "control.smoothed_parameter" || path == "control.intensity"
+	         || path == "control.logic_op" || path == "control.compare")
 		n.normalizedOutput = S::Yes;
 	else
 		return;
@@ -701,8 +702,13 @@ static void describeUnits(Node& n)
 		if (path == "core.oscillator" && id == "Gain") p.unit = U::Gain;
 		if ((path == "core.oscillator" && id == "Freq Ratio") || (path == "core.file_player" && id == "FreqRatio"))
 			p.unit = U::Pitch;
-		if ((path == "filters.svf" || path == "filters.one_pole") && id == "Smoothing") p.unit = U::Seconds;
-		if (path == "jdsp.jlinkwitzriley" && id == "Frequency") p.unit = U::Hz;
+		if (path.startsWith("filters.") && id == "Smoothing") p.unit = U::Seconds;
+		if ((path == "jdsp.jlinkwitzriley" || path == "core.fm") && id == "Frequency") p.unit = U::Hz;
+		if (path == "jdsp.jpanner" && id == "Pan") p.unit = U::Pan;
+		if (path == "core.granulator" && id == "Pitch") p.unit = U::Pitch;
+		if ((path == "core.phasor" || path == "core.phasor_fm") && id == "Freq Ratio") p.unit = U::Pitch;
+		if ((path == "control.ppq" || path == "control.tempo_sync" || path == "core.clock_ramp") && id == "Tempo")
+			p.unit = U::Tempo;
 		if (id == "Value" && (path == "control.minmax" || path == "control.bipolar" || path == "control.xfader"
 		    || path == "control.cable_table" || path == "control.cable_pack" || path == "control.smoothed_parameter"))
 			p.unit = U::Norm;
@@ -737,19 +743,20 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	};
 
 	if (auto r = catalogue.addFx(); r.failed()) return r;
-	// Network-only pilot records: no claim of standalone SNEX bindings.
-	pilot.push_back(Factory{"core"}.node<core::fix_delay>());
+	if (auto r = catalogue.addMath(); r.failed()) return r;
+	if (auto r = catalogue.addProcessors(); r.failed()) return r;
+	leaf("core", Factory{"core"}.registeredNode<core::fix_delay>());
 	using FilePlayer = core::file_player<1>;
-	using Svf = filters::svf<1>;
-	using OnePole = filters::one_pole<1>;
 	using Audio = data::external::audiofile<0>;
-	using Filter = data::external::filter<0>;
-	pilot.push_back(Factory{"core"}.registeredNode<wrap::data<FilePlayer, Audio>,
-		wrap::data<core::file_player<NUM_POLYPHONIC_VOICES>, Audio>>());
-	pilot.push_back(Factory{"filters"}.registeredNode<wrap::data<Svf, Filter>,
-		wrap::data<filters::svf<NUM_POLYPHONIC_VOICES>, Filter>>());
-	pilot.push_back(Factory{"filters"}.registeredNode<wrap::data<OnePole, Filter>,
-		wrap::data<filters::one_pole<NUM_POLYPHONIC_VOICES>, Filter>>());
+	leaf("core", Factory{"core"}.registeredNode<wrap::data<FilePlayer, Audio>,
+		wrap::data<core::file_player<NUM_POLYPHONIC_VOICES>, Audio>>()).snexChannels = Node::Stereo;
+	for (auto n : { Factory{"core"}.registeredNode<core::mono2stereo>(),
+	                Factory{"routing"}.registeredNode<routing::ms_encode>(),
+	                Factory{"routing"}.registeredNode<routing::ms_decode>() })
+	{
+		const auto library = n.factoryPath.upToFirstOccurrenceOf(".", false, false);
+		pilot.push_back(NodeBuilder(std::move(n)).native(library, Node::Stereo).build());
+	}
 
 	auto networkNode = [&](const String& path) -> Node&
 	{
@@ -767,21 +774,40 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		info.ok = true;
 		return n.parameters.back();
 	};
-	// Template factory dependencies. These records describe editable networks, not SNEX bindings.
-	for (auto id : { "routing.ms_encode", "routing.ms_decode" }) networkNode(id);
-	pilot.push_back(Factory{"math"}.node<math::sig2mod<1>>());
-	pilot.push_back(Factory{"core"}.node<core::ramp<1>>());
-	pilot.push_back(Factory{"core"}.node<core::oscillator<1>>());
-	pilot.push_back(Factory{"jdsp"}.node<jdsp::jlinkwitzriley, false>());
-	pilot.back().externalSlots["Filters"] = 1;
-	for (auto n : { Factory{"control"}.node<control::bipolar<1, parameter::empty>>(),
-	                Factory{"control"}.node<control::pma<1, parameter::empty>>(),
-	                Factory{"control"}.node<control::pma_unscaled<1, parameter::empty>>(),
-	                Factory{"control"}.node<control::minmax<1, parameter::empty>>(),
-	                Factory{"control"}.node<control::minmax2norm<1, parameter::empty>>(),
-	                Factory{"control"}.node<control::normaliser<parameter::empty>>(),
-	                Factory{"control"}.node<control::unscaler<parameter::empty>>(),
-	                Factory{"control"}.node<control::random<parameter::empty>>() })
+	// FXNodes.h: the compiler does not link time_stretcher and pitch_shift::processFrame asserts.
+	auto& pitch = networkNode("fx.pitch_shift");
+	pitch.voicePolicy = Node::VoicePolicy::Separate;
+	pitch.processesEvents = Node::Support::No;
+	pitch.callbacks = { { Callback::Prepare }, { Callback::Reset }, { Callback::Process },
+	                    { Callback::HandleHiseEvent, Callback::Implementation::Empty } };
+	InvertableParameterRange ratio{ 0.25, 4.0 };
+	ratio.setSkewForCentre(1.0);
+	input(pitch, "FreqRatio", ratio, 1).unit = Unit::Pitch;
+
+	// StretchNode.h constructs a prewarm pool item even before prepare. Keep the tool headless.
+	auto& stretch = networkNode("core.stretch_player");
+	stretch.voicePolicy = Node::VoicePolicy::Separate;
+	stretch.externalSlots["AudioFiles"] = 1;
+	const StringArray offOn{ "Off", "On" };
+	input(stretch, "Gate", { 0, 1, 1 }, 1).names = offOn;
+	InvertableParameterRange timeRatio{ 0.5, 2.0 };
+	timeRatio.setSkewForCentre(1.0);
+	input(stretch, "TimeRatio", timeRatio, 1);
+	input(stretch, "Pitch", { -12, 12 }, 0).unit = Unit::St;
+	input(stretch, "Enable", { 0, 1, 1 }, 1).names = offOn;
+	input(stretch, "ClockSync", { 0, 1, 1 }, 0).names = offOn;
+	input(stretch, "Prewarm", { 0, 1, 1 }, 0).names = offOn;
+	if (auto r = catalogue.addSources(); r.failed()) return r;
+	using P = parameter::empty;
+	constexpr int voices = NUM_POLYPHONIC_VOICES;
+	for (auto n : { Factory{"control"}.registeredNode<control::bipolar<1, P>, control::bipolar<voices, P>>(),
+	                Factory{"control"}.registeredNode<control::pma<1, P>, control::pma<voices, P>>(),
+	                Factory{"control"}.registeredNode<control::pma_unscaled<1, P>, control::pma_unscaled<voices, P>>(),
+	                Factory{"control"}.registeredNode<control::minmax<1, P>, control::minmax<voices, P>>(),
+	                Factory{"control"}.registeredNode<control::minmax2norm<1, P>, control::minmax2norm<voices, P>>(),
+	                Factory{"control"}.registeredNode<control::normaliser<P>>(),
+	                Factory{"control"}.registeredNode<control::unscaler<P>>(),
+	                Factory{"control"}.registeredNode<control::random<P>>() })
 	{
 		NodeBuilder::offlineControl(n);
 		pilot.push_back(std::move(n));
@@ -789,25 +815,80 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	{
 		const auto modes = conversion_logic::dynamic::getConverterNames();
 		using Converter = control::converter<parameter::empty, conversion_logic::ms2freq>;
-		auto converter = Factory{"control"}.node<Converter>();
+		auto converter = Factory{"control"}.registeredNode<Converter>();
 		NodeBuilder::offlineControl(converter);
 		pilot.push_back(NodeBuilder(std::move(converter))
 			.modeProperty("Mode", modes, modes[0]).build());
 	}
 	if (auto r = catalogue.addEnvelope(); r.failed()) return r;
-	pilot.push_back(Factory{"envelope"}.node<envelope::voice_manager>());
+	pilot.push_back(Factory{"envelope"}.registeredNode<envelope::voice_manager>());
 	auto& branch = networkNode("container.branch");
 	branch.kind = Node::Container;
+	branch.voicePolicy = Node::VoicePolicy::MonoFallback;
 	input(branch, "Index", { 0, 10, 1 }, 0);
-	networkNode("routing.send");
-	input(networkNode("routing.receive"), "Feedback", { 0, 1 }, 0).info.textConverter =
+	networkNode("routing.send").voicePolicy = Node::VoicePolicy::Separate;
+	auto& matrix = networkNode("routing.matrix");
+	matrix.voicePolicy = Node::VoicePolicy::MonoFallback;
+	matrix.properties = { { "EmbeddedData" } };
+	for (auto id : { "global_send", "global_receive", "global_cable" })
+	{
+		auto& n = networkNode(String("routing.") + id);
+		n.voicePolicy = n.factoryPath == "routing.global_receive" ? Node::VoicePolicy::Separate
+		                                                        : Node::VoicePolicy::MonoFallback;
+		n.properties = { { "Connection" } };
+		n.modulationOutput = n.factoryPath == "routing.global_cable";
+		input(n, "Value", { 0, 1 }, 1).info.index = -1;
+	}
+	for (auto id : { "local_cable", "local_cable_unscaled" })
+	{
+		auto& n = networkNode(String("routing.") + id);
+		n.voicePolicy = Node::VoicePolicy::MonoFallback;
+		n.properties = { { "LocalId" } };
+		NodeBuilder::offlineControl(n);
+		const bool raw = n.factoryPath.endsWith("_unscaled");
+		n.normalizedOutput = raw ? Node::Support::No : Node::Support::Yes;
+		input(n, "Value", { 0, 1 }, 0).unscaled = raw;
+	}
+	auto& receive = networkNode("routing.receive");
+	receive.voicePolicy = Node::VoicePolicy::Separate;
+	input(receive, "Feedback", { 0, 1 }, 0).info.textConverter =
 		parameter::pod::NormalizedPercentage;
 	if (auto r = catalogue.addControl(); r.failed()) return r;
-	for (auto id : { "cable_expr", "cable_table", "cable_pack", "bang", "smoothed_parameter" })
+	// The dynamic timer's custom parameter receiver is supplied by the backend, not timer_logic::ping.
+	auto& timer = networkNode("control.timer");
+	timer.voicePolicy = Node::VoicePolicy::Separate;
+	timer.modulationOutput = timer.needsModulationWrapper = true;
+	timer.normalizedOutput = Node::Support::Yes;
+	input(timer, "Active", { 0, 1, 1 }, 1).names = offOn;
+	input(timer, "Interval", { 0, 2000, 0.1 }, 500).info.textConverter = parameter::pod::Time;
+	Node::Property timerMode{ "Mode", Node::Property::Choice, "Ping" };
+	timerMode.choices = StringArray{ "Ping", "Toggle", "Random", "Custom" };
+	timer.properties.push_back(timerMode);
+	// Clone listeners are owned by the live network. These are parameter ranges, not clone capacities.
+	for (auto id : { "clone_cable", "clone_forward", "clone_pack" })
 	{
 		auto& n = networkNode(String("control.") + id);
-		n.modulationOutput = true;
-		if (n.factoryPath != "control.smoothed_parameter") NodeBuilder::offlineControl(n);
+		n.voicePolicy = Node::VoicePolicy::MonoFallback;
+		NodeBuilder::offlineControl(n);
+		input(n, "NumClones", { 1, 16, 1 }, 1);
+		input(n, "Value", { 0, 1 }, n.factoryPath == "control.clone_pack" ? 1 : 0);
+		if (n.factoryPath == "control.clone_pack") n.externalSlots["SliderPacks"] = 1;
+		if (n.factoryPath == "control.clone_cable")
+		{
+			n.processesEvents = Node::Support::Unknown;
+			input(n, "Gamma", { 0, 1 }, 0);
+			Node::Property mode{ "Mode", Node::Property::Choice, "Spread" };
+			mode.choices = StringArray{ "Spread", "Scale", "Harmonics", "Random", "Triangle", "Fixed",
+			                            "Nyquist", "Ducker", "Toggle" };
+			n.properties.push_back(mode);
+		}
+		extraction::describeScaling(n);
+	}
+	for (auto id : { "cable_expr", "cable_table", "cable_pack", "bang" })
+	{
+		auto& n = networkNode(String("control.") + id);
+		n.voicePolicy = n.factoryPath == "control.bang" ? Node::VoicePolicy::Separate : Node::VoicePolicy::MonoFallback;
+		NodeBuilder::offlineControl(n);
 		input(n, "Value", { 0, 1 }, 0);
 		if (n.factoryPath == "control.cable_expr")
 			n.properties = { { "Code" }, { "Debug" } };
@@ -815,28 +896,36 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		if (n.factoryPath == "control.cable_pack") n.externalSlots["SliderPacks"] = 1;
 		if (n.factoryPath == "control.bang")
 			input(n, "Bang", { 0, 1, 1 }, 0);
-		if (n.factoryPath == "control.smoothed_parameter")
-		{
-			input(n, "SmoothingTime", { 0.1, 1000, 0.1 }, 100).info.textConverter = parameter::pod::Time;
-			input(n, "Enabled", { 0, 1, 1 }, 1).names = StringArray{ "Off", "On" };
-		}
 		extraction::describeScaling(n);
 	}
 	auto& expression = networkNode("math.expr");
+	expression.voicePolicy = Node::VoicePolicy::Separate;
 	expression.properties = { { "Code" }, { "Debug" } };
 	input(expression, "Value", { 0, 1 }, 1);
-	Factory maths{"math"};
-	pilot.push_back(maths.node<math::sub<1>>());
-	pilot.push_back(maths.node<math::div<1>>());
-	leaf("math", maths.node<math::add<1>>());
-	leaf("math", maths.node<math::mul<1>>());
-	leaf("math", maths.registeredNode<math::clear<1>>());
-	leaf("math", maths.node<math::tanh<1>>());
+	// These implementations only process channel zero, including the frame path.
+	using Osc = core::oscillator<NUM_POLYPHONIC_VOICES>;
+	using Phasor = core::phasor<NUM_POLYPHONIC_VOICES>;
+	using FM = core::phasor_fm<NUM_POLYPHONIC_VOICES>;
+	using Smoother = core::smoother<NUM_POLYPHONIC_VOICES>;
+	for (auto n : { Factory{"core"}.registeredNode<core::oscillator<1>, Osc>(),
+	                Factory{"core"}.registeredNode<core::phasor<1>, Phasor>(),
+	                Factory{"core"}.registeredNode<core::phasor_fm<1>, FM>(),
+	                Factory{"core"}.registeredNode<core::smoother<1>, Smoother>() })
+	{
+		n.processesEvents = Node::Support::Yes;
+		n.callbacks.push_back({ Callback::HandleHiseEvent, Callback::Implementation::Active });
+		pilot.push_back(NodeBuilder(std::move(n)).native("core", Node::Mono).build());
+	}
 	using PolyGain = core::gain<NUM_POLYPHONIC_VOICES>;
 	leaf("core", Factory{"core"}.registeredNode<core::gain<1>, PolyGain>()).snexChannels |= Node::Dynamic;
 	auto& peak = leaf("core", Factory{"core"}.registeredNode<core::peak>());
 	peak.modulationOutput = peak.needsModulationWrapper = true;
 	peak.normalizedOutput = Node::Support::Yes;
+	peak.externalSlots["DisplayBuffers"] = 1;
+	auto& rawPeak = leaf("core", Factory{"core"}.registeredNode<core::peak_unscaled>());
+	rawPeak.modulationOutput = rawPeak.needsModulationWrapper = true;
+	rawPeak.normalizedOutput = Node::Support::No;
+	rawPeak.externalSlots["DisplayBuffers"] = 1;
 
 	using PolyToggle = control::input_toggle<NUM_POLYPHONIC_VOICES, parameter::empty>;
 	auto toggle = Factory{"control"}.registeredNode<control::input_toggle<1, parameter::empty>, PolyToggle>();
@@ -886,6 +975,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	Node chain;
 	chain.factoryPath = "container.chain";
 	chain.kind = Node::Container;
+	chain.voicePolicy = Node::VoicePolicy::MonoFallback;
 	chain.configuration.cpp.type = chain.configuration.snex.type = "container::chain";
 	chain.parameterPrefix = "parameter::empty";
 	pilot.push_back(std::move(chain));

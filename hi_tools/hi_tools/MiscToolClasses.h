@@ -2262,7 +2262,7 @@ public:
 	/** Returns the index of the tempo with the name 't'. */
 	static Tempo getTempoIndex(const String &t);;
 
-	/** Fills the internal arrays. Call this on application start. */
+	/** Fills the tempo factors on application start. Names are available without initialisation. */
 	static void initTempoData();
 
 	static float getTempoFactor(Tempo t);;
@@ -2271,7 +2271,7 @@ private:
 
 	using TempoString = char[6];
 
-	static TempoString tempoNames[numTempos];
+	static const TempoString tempoNames[numTempos];
 	static float tempoFactors[numTempos];
 
 };
