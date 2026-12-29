@@ -2,6 +2,8 @@
 
 ## Established requirements
 
+- The [CLI project contract](../../snex/runtime.md#cli-project-nodes) documents v10 variant selection and the provider boundary. The `SnobFiles` rules below describe the existing backend, not a second CLI discovery location. Host migration and DLL integration remain separate work.
+
 - Maintain [guidelines/snex/snob-format.md](../../snex/snob-format.md) for wire and load rules and [guidelines/snex/runtime.md](../../snex/runtime.md) for backend and host delivery. Reference [guidelines/snex/callables.md](../../snex/callables.md) for receiver lifetime.
 - `MyFilter.snex` and authoring `MyFilter.xml` produce `DspNetworks/SnobFiles/MyFilter.snob`; the stem gives hardcoded ID `MyFilter` and scriptnode ID `project.MyFilter`. Preserve existing editors and `OpaqueNode` API. Source-free means no original files, not no embedded code.
 - `CreateData::parameters` is authoritative via `scriptnode::parameter::encoder` and `parameter::pod`, not duplicate XML data. Decode before `SnexCallableObjectNode::createParameters()`. Parameter metadata is immutable.

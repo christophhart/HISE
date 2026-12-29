@@ -104,6 +104,8 @@
 
 ## L6 - Project-aware document context and language services
 
+- [CLI handoff](../../snex/runtime.md#cli-project-nodes): keep the inventory scoped to its project. Inspect metadata via C6, not the build traversal or opaque factory. The CLI's ancestor suggestion is diagnostic only.
+
 - Take over the editor portion of former `snex-compiler-usability#M5`. Reuse the compiler's host-side project context and resource resolution and consume `snex-scriptnode-metadata#C6` records. Do not parse SNOBs in editor adapters.
 - Select context per document: explicit project configuration, then nearest enclosing HISE project, then standalone. Never use HISE's last-opened project or change CLI working-directory semantics. Decide how the embedded host supplies equivalent context.
 - Associate the correct catalogue and resource paths with each snapshot. Refresh on relevant project, artifact and document changes; invalidate stale completions and diagnostics without mutating unrelated sessions.

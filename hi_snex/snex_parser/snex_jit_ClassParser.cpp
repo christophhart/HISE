@@ -468,7 +468,8 @@ BlockParser::StatementPtr ClassParser::parseFunction(const Symbol& s)
 		dynamic_cast<Statement*>(func)->setCloseLocation(closeCharIndex);
 	compiler->namespaceHandler.setNamespacePosition(s.id, startPos, endPos, ca.getInfo());
 
-	func->codeLength = static_cast<int>(location.location - func->code);
+	// TokenIterator advances by characters, whereas UTF-8 pointer subtraction counts bytes.
+	func->codeLength = (int)CharacterFunctions::lengthUpTo(func->code, location.location);
 
 
 

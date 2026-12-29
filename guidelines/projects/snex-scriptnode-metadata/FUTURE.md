@@ -76,6 +76,8 @@
 
 ## C6 - Project node catalogue and shared language metadata
 
+- [CLI handoff](../../snex/runtime.md#cli-project-nodes): use `ProjectInventory::Node` metadata and `dependencies(voices)`, plus inventory `dependents` and `resolve`. Preserve errors and distinguish missing poly from invalid pairs. Do not scrape CLI reports.
+
 - Take over the metadata portion of former `snex-compiler-usability#M5`. Project the host-supplied M4.3 inventory and M4.4 dependency facts into the shared schema. Keep project records scoped to the selected context, not in the process-wide builtin cache.
 - Supply a combined builtin and project catalogue to existing consumers. Represent a mono/poly pair as one qualified `project.*` record with voice capabilities, channels, callbacks, parameters, external data, dependencies and available documentation. Preserve unknown facts rather than guessing.
 - Define how host-supplied DLL-only descriptions can participate without loading a DLL. Do not scan files, instantiate DSP or build a parallel editor index. `snex-external-editor#L6` owns context selection and refresh.

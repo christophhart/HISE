@@ -1,0 +1,148 @@
+"""Project-aware CLI paths. Build the Debug executable with buildandtest.py first."""
+
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+import wave
+
+from buildandtest import debug_build
+
+
+class ProjectContext(unittest.TestCase):
+    wildcard = '{PROJECT_FOLDER}Foo.snex'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.exe = debug_build()[1]
+        if not cls.exe.is_file():
+            raise RuntimeError('Run buildandtest.py --build-only first')
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix='SNEX tests ')
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.root = self.base / 'My Project'
+        self.root.mkdir()
+        (self.root / 'project_info.xml').touch()
+        self.source = self.root / 'DspNetworks/Networks/Foo.snex'
+        self.tests = self.root / 'DspNetworks/Tests'
+        self.metadata = self.tests / 'Metadata/Foo.js'
+
+    def cli(self, command, *args, cwd=None, fail=False):
+        # Keep the process working directory distinct from the effective --cwd.
+        cmd = [self.exe, command, f'--cwd:{cwd or self.root}', *args]
+        result = subprocess.run(cmd, cwd=self.base, text=True, capture_output=True,
+                                encoding='utf-8', errors='replace', timeout=30)
+        message = f'{cmd}\n{result.stdout}\n{result.stderr}'
+        self.assertEqual(result.returncode != 0, fail, message)
+        self.assertNotIn('Assertion failure', result.stderr, message)
+        return result.stdout + result.stderr if fail else result.stdout
+
+    @staticmethod
+    def signal(path, length):
+        path.write_text('var TestSignal = {sampleRate:44100, data:[Signal.silence(%d)]};' % length,
+                        encoding='ascii')
+
+    def create_node(self):
+        self.cli('create', '--output:' + self.wildcard, '--js')
+        self.assertTrue(self.source.is_file())
+        self.assertTrue(self.metadata.is_file())
+        self.assertFalse(self.source.with_suffix('.js').exists())
+        self.signal(self.metadata, 64)
+
+    def test_effective_cwd_and_agent(self):
+        self.create_node()
+        report = json.loads(self.cli('process', '--input:' + self.wildcard, '--agent'))
+        self.assertEqual(report['project']['name'], self.root.name)
+        self.assertEqual(Path(report['project']['root']), self.root)
+
+        child = self.root / 'child'
+        child.mkdir()
+        self.cli('create', '--output:Local.snex', '--js', cwd=child)
+        report = json.loads(self.cli('process', '--input:Local.snex', '--agent', cwd=child))
+        self.assertNotIn('project', report)
+        for cwd in (child, self.base):
+            with self.subTest(cwd=cwd):
+                for command, option in [('process', '--input:'), ('create', '--output:')]:
+                    error = self.cli(command, option + self.wildcard, cwd=cwd, fail=True)
+                    self.assertIn('project', error.lower())
+                self.assertFalse((cwd / self.wildcard).exists())
+
+    def test_metadata_lookup_and_priority(self):
+        self.create_node()
+        for path in (self.wildcard, self.source.relative_to(self.root), self.source):
+            with self.subTest(path=path):
+                self.assertIn('numSamples: 64', self.cli('process', f'--input:{path}'))
+
+        self.signal(self.source.with_suffix('.js'), 96)
+        self.signal(self.root / 'Override.js', 128)
+        args = ('process', '--input:' + self.wildcard)
+        self.assertIn('numSamples: 96', self.cli(*args))
+        self.assertIn('numSamples: 128', self.cli(*args, '--js:Override.js'))
+        self.cli(*args, '--js:missing.js', fail=True)
+
+    def test_audio_and_process_artifacts(self):
+        self.create_node()
+        audio = self.root / 'AudioFiles/tone.wav'
+        audio.parent.mkdir(exist_ok=True)
+        with wave.open(str(audio), 'wb') as stream:
+            stream.setparams((1, 2, 44100, 0, 'NONE', 'not compressed'))
+            stream.writeframes(bytes(192))
+        self.metadata.write_text('var TestSignal = {file:"{PROJECT_FOLDER}tone.wav"};', encoding='ascii')
+        self.cli('process', '--input:' + self.wildcard, '--block-size:32', '--output:default',
+                 '--export-metadata', '--trace:foo.csv')
+        renders = list((self.tests / 'renders').glob('*.wav'))
+        self.assertEqual(len(renders), 1)
+        self.assertGreater(renders[0].stat().st_size, 0)
+        replay = list((self.tests / 'Replay').glob('*.json'))
+        self.assertEqual(len(replay), 1)
+        self.assertEqual(json.loads(replay[0].read_text())['NumSamples'], 96)
+        trace = (self.tests / 'dumps/foo.csv').read_text()
+        self.assertIn('host,', trace)
+        self.assertFalse((self.root / 'foo.csv').exists())
+
+    def test_export_default_and_explicit_directory(self):
+        self.source.parent.mkdir(parents=True)
+        self.source.write_text('int test(int x) { return x + 1; }', encoding='ascii')
+        args = ('export', '--input:' + self.wildcard, '--name:RunFoo', '--agent',
+                f'--hise-path:{Path(__file__).resolve().parents[2]}')
+        for options, folder in [((), self.tests / 'Binaries/RunFoo'), (('--output:custom',), self.root / 'custom')]:
+            report = json.loads(self.cli(*args, *options))
+            self.assertEqual(report['project']['name'], self.root.name)
+            self.assertEqual(Path(report['projectFile']), folder / 'RunFoo.jucer')
+            self.assertTrue(Path(report['projectFile']).is_file())
+
+    def test_glob_and_explicit_paths(self):
+        self.create_node()
+        self.metadata.write_text('''var TestSignal = {sampleRate:44100, data:[Signal.silence(64)]};
+File.dumpCSV(TestSignal.data[0], "signal.csv");''', encoding='ascii')
+        text = self.cli('process', '--input:{PROJECT_FOLDER}*.snex', '--output:custom.wav', '--trace:./local.csv')
+        self.assertEqual(text.count('Using HISE project'), 1)
+        self.assertTrue((self.root / 'custom.wav').is_file())
+        self.assertTrue((self.root / 'local.csv').is_file())
+        self.assertTrue((self.tests / 'dumps/signal.csv').is_file())
+        self.cli('compile', '--input:' + self.wildcard)
+        self.assertTrue(self.source.with_suffix('.snob').is_file())
+        report = json.loads(self.cli('validate', '--input:{PROJECT_FOLDER}Foo.snob', '--agent'))
+        self.assertEqual(report['project']['name'], self.root.name)
+
+    def test_launch_compare_inherits_project(self):
+        self.create_node()
+        self.metadata.write_text('''var CommandLineConfig = {"default":{mode:"compare", backends:"jit,debug"}};
+var TestSignal = {sampleRate:44100, data:[Signal.silence(64)]};''', encoding='ascii')
+        js = '--input:{PROJECT_FOLDER}Foo.js'
+        self.assertEqual(list(json.loads(self.cli('launch', js, '--list-configs'))), ['default'])
+        self.assertEqual(self.cli('launch', js).count('Using HISE project'), 1)
+        report = json.loads(self.cli('launch', '--input:' + self.wildcard, '--output:default', '--agent'))
+        self.assertTrue(report['passed'])
+        self.assertEqual(len(report['backends']), 2)
+        for backend in report['backends']:
+            render = Path(backend['outputFile'])
+            self.assertEqual(render.parent, self.tests / 'renders')
+            self.assertTrue(render.is_file())
+
+
+if __name__ == '__main__':
+    unittest.main()

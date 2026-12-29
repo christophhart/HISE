@@ -337,6 +337,25 @@ The shared M4 interview chose combinable compiler flags rather than positional p
 
 ## M4.8 - End-to-end verification and cross-project architecture publication
 
+### Implementation reflection
+
+#### Friction
+
+- The wider suite reproduced the earlier macro assertion. Breaking on JUCE logAssertion in the focused Debug CLI showed ClassParser stored byte subtraction for a character-based TokenIterator. CharacterFunctions::lengthUpTo fixed it without touching JUCE.
+
+#### Discoveries
+
+- An end-to-end fixture now exercises clean publication, filtered metadata, failed refresh preserving bytes, corrected source reload and source-free execution. Include the previously untracked M2 and M3 regression files so the verified suite works from a clean checkout.
+
+<!-- end implementation reflection -->
+
+#### Verification
+
+- Debug build and all 100 CLI tests passed across test_cli_additions, test_process_data_refs,
+  test_build_config and the six test_project_* modules. No HISE IDE builds or unit tests were run.
+- Published the v10 wire layout and CLI lifetime contract in guidelines/snex, with links for the SNEX,
+  host integration, metadata and editor projects. XML polyphony and host migration remain separate.
+
 The maintainer requested cross-project publication after implementation and verification.
 
 ### Language services handoff
