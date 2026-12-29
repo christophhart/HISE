@@ -300,8 +300,17 @@ struct LaunchConfiguration
 
 int CommandLineRunner::launch()
 {
-	const auto entry = getInputUri();
+	auto entry = getInputUri();
 	const auto source = getJavascriptSource();
+#if !SNEX_CLI_EMBEDDED
+	// A project metadata entry may not live beside the source it describes.
+	if (project.active() && entry.endsWithIgnoreCase(".js") && !input::exists(input::sibling(entry, "snex"))
+	    && !input::exists(input::sibling(entry, "h")))
+	{
+		auto file = project.resolve(File(entry).getFileName(), ProjectContext::Resource::Network);
+		entry = file.getFullPathName();
+	}
+#endif
 	if (hasOption(Options::ListConfigs))
 		options.erase(Options::Agent); // Discovery always emits a single bare JSON object.
 	LaunchConfiguration config;
@@ -351,7 +360,7 @@ int CommandLineRunner::executeCommands(const Array<StringArray>& commands, const
 	{
 		if (commands.size() == 1 && scenarios.size() <= 1)
 			break;
-		CommandLineRunner check;
+		CommandLineRunner check(workingDirectory, &project);
 		if (check.parse(args) != 0)
 			return 1;
 		check.options.erase(Options::Agent);
@@ -386,7 +395,7 @@ int CommandLineRunner::executeCommands(const Array<StringArray>& commands, const
 	Array<var> reports;
 	for (const auto& args : commands)
 	{
-		CommandLineRunner child;
+		CommandLineRunner child(workingDirectory, &project);
 		child.launchSource = fromConfig ? source : launchSource;
 		child.scenarios = scenarios;
 		child.expandedInput = !fromConfig;

@@ -150,7 +150,7 @@ struct CommandLineRunner : public UriErrorLogger,
 
 	static OptionData getHelp(Options o, Action a=Action::Unknown);
 
-	CommandLineRunner();
+	explicit CommandLineRunner(const File& directory, const ProjectContext* inherited = nullptr);
 	InvocationResult finish(int code);
 
 	String getUriProcessorId() const override;
@@ -163,6 +163,10 @@ struct CommandLineRunner : public UriErrorLogger,
 	int perform();
 
 private:
+
+	File workingDirectory;
+	ProjectContext project;
+	bool nestedInvocation;
 
 	void resetReport();
 	void logMessage(const String& message);

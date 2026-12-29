@@ -10,8 +10,9 @@ North Star: Using the snex_compiler should be as frictionless as possible. This 
 - [x] M2 - Callback diagnostics and deployment validation
   Status: accepted
   Interview: pending
-- [ ] M3 - Optional project context and resource resolution
-  Interview: pending
+- [x] M3 - Optional project context and resource resolution
+  Status: accepted
+  Interview: review
 - [ ] M4 - Project node discovery and factory integration
   Interview: pending
 - [ ] M5 - Project-aware language services

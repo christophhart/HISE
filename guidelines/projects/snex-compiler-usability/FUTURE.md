@@ -16,31 +16,6 @@
 - SNEX R4 is the related debugger, editor, graph UI and LSP integration effort.
 - Automatic generation of missing callbacks was mentioned as an alternative to validation changes, but introduces additional semantics and may be unnecessary.
 
-## M3 - Optional project context and resource resolution
-
-- Introduce an optional host-side `ProjectContext` for CLI and language-service frontends.
-- Support explicit CLI project selection through `--project` for reproducible builds, automated testing and CI.
-- Evaluate automatic CLI project discovery using the `current` attribute of `projects.xml` in the HISE application data directory.
-- Implement resource-specific `{PROJECT_FOLDER}` resolution while retaining existing absolute and working-directory-relative path behavior.
-- Determine whether automatic discovery occurs only for project-specific requests or whenever a valid project is available.
-- Define the supported resource types and corresponding project directories.
-
-### Acceptance
-
-- Standalone compilation remains possible without a HISE installation or project.
-- Existing absolute paths and paths relative to the current working directory retain their behavior.
-- The following command resolves the SNEX input to `<current-project>/DspNetworks/Networks/test.snex`:
-
-```bash
-snex_compiler compile --input:{PROJECT_FOLDER}test.snex
-```
-
-- Explicit project selection overrides automatic discovery:
-
-```bash
-snex_compiler compile --project:/path/to/project --input:{PROJECT_FOLDER}test.snex
-```
-
 ## M4 - Project node discovery and factory integration
 
 - Use `ProjectContext` to discover project-owned SNOBs in `DspNetworks/Networks` subject to `ExposeSnobToProject`, and third-party SNOBs in `DspNetworks/ThirdParty` automatically.

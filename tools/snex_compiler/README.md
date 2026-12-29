@@ -29,6 +29,40 @@ When the SNEX dev extension is installed, successful Debug builds also refresh i
 Restart the language server to use the update. Zed no longer needs the compiler on PATH.
 CLI tests still use the original build output.
 
+## Optional HISE project context
+
+Run from a directory containing `project_info.xml`, or select it with `--cwd`. No parent directories,
+input paths or HISE settings are searched for a project. Without the marker, normal standalone defaults
+apply and `{PROJECT_FOLDER}` is unavailable. Filesystem hosts can call `snex::cli::perform(args, directory)`
+without changing the process working directory. Nested commands inherit the project.
+
+```sh
+snex_compiler create --output:'{PROJECT_FOLDER}Filter.snex' --js
+snex_compiler process --input:'{PROJECT_FOLDER}Filter.snex' --output:default --export-metadata
+snex_compiler compile --input:'{PROJECT_FOLDER}Filter.snex'
+```
+
+The token selects a resource folder, not the project root. Project defaults also apply to ordinary
+relative and absolute inputs. Explicit paths still work. Current mappings:
+
+| Resource | Location under the project |
+|---|---|
+| Network source, XML and compiled node wildcard | `DspNetworks/Networks` |
+| `create --js`, JS wildcard and metadata fallback | `DspNetworks/Tests/Metadata` |
+| JS audio input wildcard, e.g. `TestSignal.file = "{PROJECT_FOLDER}drums.wav"` | `AudioFiles` |
+| `--output:default` renders and WAV output wildcard | `DspNetworks/Tests/renders` |
+| `--export-metadata` JSON, named after the actual WAV | `DspNetworks/Tests/Replay` |
+| Bare CSV filenames in `--trace` and `File.dumpCSV` | `DspNetworks/Tests/dumps` |
+| `export` without `--output` | `DspNetworks/Tests/Binaries/<name>` |
+
+Explicit `--js` wins, then sibling JS, then the matching filename in `Tests/Metadata`. Unprefixed JS
+resources remain relative to the script. Use a directory component such as `./trace.csv` to override the
+CSV default. Compiled and expanded files still default to siblings of the source.
+
+`--agent` reports `project.name` (directory name) and `project.root`. For native export the generated
+`.jucer` path is `projectFile` in project mode and `project` in standalone mode. `launch --list-configs`
+still returns just the configurations. Run `python3 tools/snex_compiler/test_project_context.py` after a Debug build.
+
 ## Convert between graph DSL and network XML
 
 ```text

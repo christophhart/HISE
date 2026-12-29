@@ -61,6 +61,10 @@ With the complete callback contract supplied, both consecutive 64-sample blocks 
 
 - The borrowing audit subagent stalled and stopped without returning findings or writing the audit file. The audit was completed directly instead.
 
+#### Follow-ups
+
+- The accepted regression file test_process_data_refs.py remained untracked at the latest delivery checkpoint. Check its inclusion before committing.
+
 <!-- end implementation reflection -->
 
 Source: `guidelines/proposals/snex-cli-leniency.md`. The original smoke-test diagnostic did not identify the missing callback, making a configuration failure appear to be a compilation or execution problem.
@@ -94,7 +98,55 @@ Available processing callbacks:
 
 ## M3 - Optional project context and resource resolution
 
+### Implementation reflection
+
+#### Discoveries
+
+- Native export already used the agent project key for its .jucer path. Project mode uses projectFile for that path and project for context; standalone keeps the previous key.
+- Direct launch of a JS entry had a reverse sibling assumption. When no sibling source exists, project launch now checks Networks so Tests/Metadata entries can select their source.
+
+#### Follow-ups
+
+- Replay JSON placement verified. Confirm hise-cli hise render can consume Tests/Replay by filename in a live HISE workflow.
+- Automatic staging subsequently included the helper files, but test_project_context.py remained untracked. Check its inclusion before committing.
+
+#### Friction
+
+- Delivery auto-staging omitted the helper implementation and header plus test_project_context.py. The tested working tree contains them; verify inclusion before any commit.
+
+<!-- end implementation reflection -->
+
 Source: `guidelines/proposals/snex-compiler-hise-project-context.md`. The standalone compiler currently operates independently of HISE project structure. HISE already records its current working project in `projects.xml`.
+
+- accepted: Maintainer signed off M3 after review. Debug build and 26 CLI tests passed; live HISE replay consumption remains unverified.
+
+### Interview progress
+- Review: CWD project_info.xml enables all project machinery regardless of wildcard, relative or absolute input. No --project or projects.xml. Announce once, expose agent project name/root and document in help. Stable logical wildcard; JS audio maps to AudioFiles. Explicit paths win. Under DspNetworks/Tests use Metadata for create --js and fallback after explicit JS and sibling, Binaries for exports, Replay for replay JSON, dumps for CSV. Keep shared runner usable with host-supplied HISE project root. M4: automatic project nodes and inventory with optional metadata.
+<!-- end interview progress -->
+
+
+- Introduce an optional host-side `ProjectContext` for CLI and language-service frontends.
+- Support explicit CLI project selection through `--project` for reproducible builds, automated testing and CI.
+- Evaluate automatic CLI project discovery using the `current` attribute of `projects.xml` in the HISE application data directory.
+- Implement resource-specific `{PROJECT_FOLDER}` resolution while retaining existing absolute and working-directory-relative path behavior.
+- Determine whether automatic discovery occurs only for project-specific requests or whenever a valid project is available.
+- Define the supported resource types and corresponding project directories.
+
+### Acceptance
+
+- Standalone compilation remains possible without a HISE installation or project.
+- Existing absolute paths and paths relative to the current working directory retain their behavior.
+- The following command resolves the SNEX input to `<current-project>/DspNetworks/Networks/test.snex`:
+
+```bash
+snex_compiler compile --input:{PROJECT_FOLDER}test.snex
+```
+
+- Explicit project selection overrides automatic discovery:
+
+```bash
+snex_compiler compile --project:/path/to/project --input:{PROJECT_FOLDER}test.snex
+```
 
 ## M4 - Project node discovery and factory integration
 

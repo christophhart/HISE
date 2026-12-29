@@ -390,8 +390,9 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 	return { o, "--unimpl:{args}", "soon..." };
 }
 
-CommandLineRunner::CommandLineRunner():
-  polyHandler(false)
+CommandLineRunner::CommandLineRunner(const File& directory, const ProjectContext* inherited):
+	workingDirectory(directory), project(inherited ? *inherited : ProjectContext()),
+	nestedInvocation(inherited != nullptr), polyHandler(false)
 {
 	setEnableNotifications(false);
 	resetReport();
@@ -413,6 +414,16 @@ InvocationResult CommandLineRunner::finish(int code)
 {
 	auto& diagnostics = selectedMode.action == Action::Convert && hasOption(Options::Stdout)
 	                  ? errorOutput : consoleOutput;
+	if (project.active() && !nestedInvocation && !hasOption(Options::ListConfigs))
+	{
+		auto name = project.root.getFileName();
+		auto* info = new DynamicObject();
+		info->setProperty("name", name);
+		info->setProperty("root", project.root.getFullPathName());
+		output->setProperty("project", var(info));
+		if (!hasOption(Options::Agent))
+			diagnostics = "[INFO]    Using HISE project '" + name + "' from CWD\n" + diagnostics;
+	}
 	if (hasOption(Options::Agent))
 	{
 		diagnostics = JSON::toString(var(output.get()));
@@ -472,7 +483,10 @@ File CommandLineRunner::getFile(const String& path) const
 	if (File::isAbsolutePath(path))
 		return File(path);
 
-	auto f = File::getCurrentWorkingDirectory();
+	if (path.startsWith("{PROJECT_FOLDER}"))
+		return project.resolve(path, ProjectContext::Resource::Network);
+
+	auto f = workingDirectory;
 
 	auto wd = getOption(Options::WorkingDirectory, "");
 
@@ -710,6 +724,12 @@ int CommandLineRunner::printHelp()
 			"-------------------------------------------------------------------------------------------" << nl;
 		}
 
+#if !SNEX_CLI_EMBEDDED
+		msg << "HISE projects: project_info.xml in the working directory enables {PROJECT_FOLDER}.\n"
+		    << "  --input:{PROJECT_FOLDER}Filter.snex uses DspNetworks/Networks.\n"
+		    << "  JS audio inputs use AudioFiles. Test resources use DspNetworks/Tests.\n"
+		    << "  Explicit --js wins over sibling JS, then Tests/Metadata.\n";
+#endif
 		consoleOutput << msg;
 	}
 
@@ -1125,6 +1145,11 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 			logError("--trace requires a new CSV file path");
 			return 1;
 		}
+		if (trace != File() && project.active() && trace.isAChildOf(project.root))
+		{
+			if (auto r = trace.getParentDirectory().createDirectory(); r.failed())
+				throw UriError::fail(r.getErrorMessage());
+		}
 		cb->setEnableProfiling(hasOption(Options::Profile), trace);
 		cb->setPolyHandler(&polyHandler);
 
@@ -1415,6 +1440,16 @@ int CommandLineRunner::create()
 	}
 
 	auto jsFile = f.withFileExtension(".js");
+	if (project.active())
+	{
+		jsFile = project.resolve(jsFile.getFileName(), ProjectContext::Resource::Metadata);
+		if (getOption(Options::OutputFile).startsWith("{PROJECT_FOLDER}"))
+			if (auto r = f.getParentDirectory().createDirectory(); r.failed())
+				throw UriError::fail(r.getErrorMessage());
+		if (hasOption(Options::RuntimeJavascript))
+			if (auto r = jsFile.getParentDirectory().createDirectory(); r.failed())
+				throw UriError::fail(r.getErrorMessage());
+	}
 
 	if (jsFile.existsAsFile() && hasOption(Options::RuntimeJavascript))
 	{
@@ -1586,7 +1621,8 @@ int CommandLineRunner::create()
 					jsContent << mt.toHelpString(verbose) << "\n";
 			}
 
-			jsFile.replaceWithText(jsContent);
+			if (!jsFile.replaceWithText(jsContent))
+				throw UriError::fail("Cannot write " + jsFile.getFullPathName());
 			logMessage("Created JS metadata file " + jsFile.getFullPathName());
 		}
 
@@ -1608,7 +1644,9 @@ int CommandLineRunner::create()
 
 	String runCommand;
 	runCommand << "Process with command:\n";
-	runCommand << "snex_compiler process --input:" << f.getRelativePathFrom(cwd);
+	auto target = getOption(Options::OutputFile);
+	runCommand << "snex_compiler process --input:"
+	           << (target.startsWith("{PROJECT_FOLDER}") ? target : f.getRelativePathFrom(cwd));
 	
 	if (hasOption(Options::WrapNodeClass))
 		runCommand << " --wrap-node [--poly]";
@@ -1677,7 +1715,8 @@ File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wild
 	auto f = wildcard;
 
 	if(wildcard == "default")
-		f = "renders/{input}-{backend}-{sampleRate}Hz-{channels}ch-{blockSize}-{oversampling}x.wav";
+		f = String(project.active() ? "{PROJECT_FOLDER}" : "renders/")
+		    + "{input}-{backend}-{sampleRate}Hz-{channels}ch-{blockSize}-{oversampling}x.wav";
 
 	f = f.replace("{input}", input::instanceId(getInputUri()) + renderSuffix);
 	if (scenarioIndex >= 0)
@@ -1687,7 +1726,7 @@ File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wild
 	f = f.replace("{channels}", String(ps.numChannels));
 	f = f.replace("{blockSize}", String(ps.blockSize));
 	f = f.replace("{oversampling}", getOption(Options::Oversampling, "1"));
-	return getFile(f);
+	return f.startsWith("{PROJECT_FOLDER}") ? project.resolve(f, ProjectContext::Resource::Render) : getFile(f);
 }
 
 int CommandLineRunner::perform()
@@ -1880,7 +1919,7 @@ std::unique_ptr<MetadataProviderBase> CommandLineRunner::createMetadataProvider(
 		if (!isPowerOfTwo(factor))
 			throw UriError::fail("--oversample factor must be power of two");
 		auto engine = new StockJavascriptRuntimeCallable(uri, *this, source.resourceRoot, source.content.second,
-		                                                  getTestNamesFromEnum(), javascriptDefinitions(), factor);
+		                                                  getTestNamesFromEnum(), javascriptDefinitions(), factor, project.root);
 		engine->setIsPolyphonic(hasOption(Options::Polyphonic));
 
 		metadata.reset(engine);
@@ -1896,10 +1935,7 @@ std::unique_ptr<MetadataProviderBase> CommandLineRunner::createMetadataProvider(
 int CommandLineRunner::parse(const StringArray& cliArgs)
 {
 	if (cliArgs.isEmpty())
-	{
-		selectedMode = getHelp(Action::Help);
-		return 0;
-	}
+		return parse(StringArray { "help" });
 
 	std::vector<ModeData> allModes;
 
@@ -1990,6 +2026,17 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 			selectedMode.options[Options::InputFile] = ArgMode::Resolved;
 	}
 #endif
+#if !SNEX_CLI_EMBEDDED
+	const auto cwd = getFile("");
+	if (!nestedInvocation && cwd.getChildFile("project_info.xml").existsAsFile())
+		project = ProjectContext(cwd);
+
+	if (project.active() && selectedMode.action == Action::Export && !hasOption(Options::OutputFile))
+	{
+		options[Options::OutputFile] = "{PROJECT_FOLDER}" + getOption(Options::ProjectName, "SnexRunner");
+		selectedMode.options[Options::OutputFile] = ArgMode::Resolved;
+	}
+#endif
 	for (const auto& o : selectedMode.options)
 	{
 		if (o.second == ArgMode::Required)
@@ -2029,6 +2076,22 @@ File CommandLineRunner::getFileFromOption(Options o) const
 		return File();
 	}
 
+	using Resource = ProjectContext::Resource;
+	if (o == Options::Trace && project.active() && !filePath.containsAnyOf("/\\")
+	    && !filePath.startsWith("{PROJECT_FOLDER}"))
+		filePath = "{PROJECT_FOLDER}" + filePath;
+
+	if (filePath.startsWith("{PROJECT_FOLDER}"))
+	{
+		if (o == Options::Trace)
+			return project.resolve(filePath, Resource::Dump);
+		if (o == Options::RuntimeJavascript || (o == Options::InputFile && filePath.endsWithIgnoreCase(".js")))
+			return project.resolve(filePath, Resource::Metadata);
+		if (o == Options::OutputFile && selectedMode.action == Action::Export)
+			return project.resolve(filePath, Resource::Export);
+		if (o == Options::OutputFile && selectedMode.action == Action::Process)
+			return project.resolve(filePath, Resource::Render);
+	}
 	return getFile(filePath);
 }
 

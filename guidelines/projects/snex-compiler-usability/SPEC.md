@@ -38,3 +38,11 @@
 - M2: Reject malformed reserved callback signatures at compile time regardless of usage, rather than deferring signature errors until the callback is required.
 
 - M2: Generalise the existing ReferenceOnly infrastructure into distinct reference-only and borrowed-opaque policies. ProcessData<N> and ProcessDataDyn require references, permit mutable and const references and member access, and prohibit local value construction. Preserve const-only opaque forwarding for runtime_target::connection. This replaces a single uniform restriction policy.
+
+- M3: Activate CLI project mode only when the effective working directory contains project_info.xml, regardless of input path syntax. Otherwise retain standalone behavior. This supersedes explicit --project selection, projects.xml discovery and wildcard-triggered activation. Do not search parent directories. Accept a host-provided working directory and propagate it through nested commands without changing the global CWD.
+
+- M3: Keep {PROJECT_FOLDER} syntax stable while resolving by resource purpose. Explicit paths take precedence. Map SNEX and network XML to DspNetworks/Networks and JS audio resources to AudioFiles. Keep compiled SNOBs and expanded sources beside their source. Under DspNetworks/Tests use Metadata for create --js, renders for default renders, Replay for replay JSON, dumps for CSV and traces, and Binaries for native exports. Replace sibling-only JS discovery with explicit --js, then sibling, then project Metadata, then existing fallback.
+
+- M3: Announce the detected project once per invocation, expose its name and root through --agent, document wildcard resolution in help and preserve clean machine-readable output. Remain silent about project detection in standalone mode.
+
+- M4: Make project.* nodes automatically available whenever project context is active, without requiring wildcard paths or explicit discovery requests. Provide CLI node inventory with optional metadata inspection.

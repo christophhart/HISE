@@ -55,6 +55,10 @@ static StringArray inputs(const CommandLineRunner& runner, const String& input)
 			continue;
 		}
 		auto path = token.replaceCharacter('\\', '/');
+#if !SNEX_CLI_EMBEDDED
+		if (path.startsWith("{PROJECT_FOLDER}"))
+			path = runner.getFile(path).getFullPathName().replaceCharacter('\\', '/');
+#endif
 		StringArray matches;
 #if SNEX_CLI_EMBEDDED
 		ignoreUnused(runner);
@@ -112,6 +116,8 @@ static String resolveLaunchInput(const String& path, const String& javascriptUri
 #if SNEX_CLI_EMBEDDED
 	return path;
 #else
+	if (path.startsWith("{PROJECT_FOLDER}"))
+		return path;
 	return File(javascriptUri).getSiblingFile(path).getFullPathName();
 #endif
 }
@@ -209,7 +215,14 @@ CommandLineRunner::JavascriptSource CommandLineRunner::getJavascriptSource() con
 #if SNEX_CLI_EMBEDDED
 	auto root = getFile("");
 #else
-	auto root = File(uri).getParentDirectory();
+	const File sibling(uri);
+	if (project.active() && !sibling.existsAsFile())
+	{
+		auto file = project.resolve(sibling.getFileName(), ProjectContext::Resource::Metadata);
+		if (file.existsAsFile())
+			return { file.getFullPathName(), file.getParentDirectory(), input::readFile(file) };
+	}
+	auto root = sibling.getParentDirectory();
 #endif
 	return { uri, root, getUriContent(uri) };
 }

@@ -91,6 +91,8 @@ struct AudioCallbackSimulator : public ProcessorBase,
 	};
 
 	using Ptr = ReferenceCountedObjectPtr<AudioCallbackSimulator>;
+
+	juce::File projectRoot; // Empty for standalone runs.
 	
 	AudioCallbackSimulator(UriErrorLogger& logger_, const UriLocation& fileUri_,
 	                       const AudioSampleBuffer& testSignal_, double sampleRate_, int oversampling_);
@@ -253,9 +255,12 @@ struct StockJavascriptRuntimeCallable : public ProcessorBase,
 {
 	static constexpr int ApiVersion = 3;
 
+	juce::File projectRoot; // Needed before the constructor executes the script.
+
 	StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_,
 	                               const File& root, const String& code,
-	                               std::map<int, String> names, const var& definitions, int oversampling_ = 1);
+	                               std::map<int, String> names, const var& definitions, int oversampling_ = 1,
+	                               const juce::File& projectRoot_ = {});
 	~StockJavascriptRuntimeCallable() {
 		logTestReport();
 	}
