@@ -75,7 +75,9 @@ AudioProcessorEditor(fp)
     
 #endif
 
-    if(searchSamples && !fp->deactivatedBecauseOfMemoryLimitation)
+	const bool expansionLoaded = FullInstrumentExpansion::getCurrentFullExpansion(fp) != nullptr;
+
+    if(searchSamples && !expansionLoaded && !fp->deactivatedBecauseOfMemoryLimitation)
     {
 		auto samplesInstalled = FrontendHandler::checkSamplesCorrectlyInstalled();
 		auto samplesLoaded = GET_PROJECT_HANDLER(fp->getMainSynthChain()).areSamplesLoadedCorrectly();
