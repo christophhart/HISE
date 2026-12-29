@@ -63,6 +63,33 @@ CSV default. Compiled and expanded files still default to siblings of the source
 `.jucer` path is `projectFile` in project mode and `project` in standalone mode. `launch --list-configs`
 still returns just the configurations. Run `python3 tools/snex_compiler/test_project_context.py` after a Debug build.
 
+### Inspecting the project
+
+`snex_compiler project` reports the project name, root, version and one entry per logical node.
+It neither executes metadata scripts nor creates DSP or rebuilds files. Run it at the project root or
+pass `--cwd:/path/to/project`. Outside the root it can suggest a parent directory but never activates it.
+Combine the following flags, optionally with `--agent` for JSON (`project` and `nodes`).
+
+| Flag | Details |
+|---|---|
+| `--public-interface` | Parameters, external data, callbacks, channel support, polyphony and modulation |
+| `--dependencies` | Direct and reverse IDs, host requirements, missing dependencies and cycle diagnostics |
+| `--compile-settings` | Stored settings and effective settings for direct source compilation |
+| `--status` | Paths, compatibility, diagnostics, freshness, rebuild reasons and cache statistics |
+| `--verbose` | All four categories |
+| `--filter:<glob>` | Match an ID or DspNetworks-relative path with optional `.snob` extension |
+| `--outdated` | Only nodes needing a rebuild |
+| `--errors` | Only nodes with diagnostics |
+
+```sh
+snex_compiler project --filter:'Networks/F*' --dependencies --status
+snex_compiler project --filter:'ThirdParty/*' --public-interface --agent
+```
+
+Filters do not remove edges to unselected nodes. The only inspection write is the discovery cache,
+`DspNetworks/Tests/.snex-cache.json`. Project commands refresh changed records on success. Use
+`--clear-cache` to discard the cached metadata and discover again without forcing compilation.
+
 ### Publishing voice variants
 
 In project mode, `create`, `compile` and `process` treat SNEX files directly inside `DspNetworks/Networks`

@@ -58,6 +58,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		Lsp,
 		ExpandGraph,
 		Convert,
+		Project,
 		numActions
 	};
 
@@ -96,6 +97,13 @@ struct CommandLineRunner : public UriErrorLogger,
 		Parameters,
 		WorkingDirectory,
 		ClearCache,
+		PublicInterface,
+		Dependencies,
+		CompileSettings,
+		Status,
+		Filter,
+		Outdated,
+		Errors,
 		RuntimeJavascript,
 		ChannelCount,
 		Verbose,
@@ -188,6 +196,7 @@ private:
 
 	int performAction();
 	int printVersion();
+	int inspectProject();
 	int printHelp();
 	int compile();
 	int compileVariant(MemoryBlock& bytes, String& ast, String& mir);

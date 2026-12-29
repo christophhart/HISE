@@ -320,6 +320,19 @@ The shared M4 interview applies the same build policy to missing and stale proje
 
 ## M4.7 - Project CLI command and inspection filters
 
+### Implementation reflection
+
+#### Discoveries
+
+- Filter only at report emission. Resolve forward and reverse relations against the complete inventory so a filtered child still reports its parent. Inspection uses literal configuration and metadata only.
+
+<!-- end implementation reflection -->
+
+#### Verification
+
+- Debug build and 14 focused tests passed. Checked flag combinations and JSON, glob selection, retained
+  reverse edges, missing IDs, parent root suggestions and inspection without executing JS or rebuilding.
+
 The shared M4 interview chose combinable compiler flags rather than positional project subcommands.
 
 ## M4.8 - End-to-end verification and cross-project architecture publication

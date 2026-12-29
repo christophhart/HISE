@@ -16,6 +16,7 @@
 #include "snex_ProjectInventory.cpp"
 #include "snex_ProjectProvider.cpp"
 #include "snex_ProjectBuild.cpp"
+#include "snex_ProjectReport.cpp"
 #endif
 #include "snex_Scenarios.cpp"
 #include "snex_Compare.cpp"

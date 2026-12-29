@@ -52,6 +52,15 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
 		d.modeDescription = "Prints this help";
 		break;
+#if !SNEX_CLI_EMBEDDED
+	case Action::Project:
+		d.modeName = "project";
+		d.modeDescription = "Inspect project nodes without loading DSP or rebuilding artifacts";
+		for (auto option : { Options::PublicInterface, Options::Dependencies, Options::CompileSettings,
+		                     Options::Status, Options::Verbose, Options::Filter, Options::Outdated, Options::Errors })
+			d.options[option] = ArgMode::Optional;
+		break;
+#endif
 	case Action::Version:
 		d.modeName = "version";
 		d.modeDescription = "Returns the compiler version";
@@ -251,8 +260,23 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 	case Options::ListConfigs:
 		return OptionData(o, "--list-configs", "Print CommandLineConfig as JSON without running it")
 			.withDefinedMeansTrue();
+	case Options::PublicInterface:
+		return OptionData(o, "--public-interface", "Show parameters, data and callbacks").withDefinedMeansTrue();
+	case Options::Dependencies:
+		return OptionData(o, "--dependencies", "Show graph edges and host requirements").withDefinedMeansTrue();
+	case Options::CompileSettings:
+		return OptionData(o, "--compile-settings", "Show stored and resolved build settings").withDefinedMeansTrue();
+	case Options::Status:
+		return OptionData(o, "--status", "Show paths, freshness, diagnostics and cache stats").withDefinedMeansTrue();
+	case Options::Filter:
+		return { o, "--filter:{glob}", "Match node IDs or paths relative to DspNetworks" };
+	case Options::Outdated:
+		return OptionData(o, "--outdated", "Select nodes needing a rebuild").withDefinedMeansTrue();
+	case Options::Errors:
+		return OptionData(o, "--errors", "Select nodes with diagnostics").withDefinedMeansTrue();
 	case Options::Verbose:
-		return OptionData(o, "--verbose", "Include explanatory comments in generated SNEX and Javascript")
+		return OptionData(o, "--verbose", a == Action::Project ? "Show all project details"
+		                                                     : "Include explanatory comments in generated SNEX and Javascript")
 			.withDefinedMeansTrue();
 	case Options::Preprocessor:
 	case Options::Metadata:
@@ -424,8 +448,12 @@ InvocationResult CommandLineRunner::finish(int code)
 	if (project.active() && !nestedInvocation && !hasOption(Options::ListConfigs))
 	{
 		auto name = project.root.getFileName();
-		auto* info = new DynamicObject();
-		info->setProperty("name", name);
+		auto* info = output->getProperty("project").getDynamicObject();
+		if (info == nullptr)
+		{
+			info = new DynamicObject();
+			info->setProperty("name", name);
+		}
 		info->setProperty("root", project.root.getFullPathName());
 #if !SNEX_CLI_EMBEDDED
 		if (auto inventory = project.inventory)
@@ -440,12 +468,13 @@ InvocationResult CommandLineRunner::finish(int code)
 			if (code == 0)
 				if (auto r = inventory->save(); r.failed()) warn(r.getErrorMessage());
 			info->setProperty("cache", inventory->statistics());
-			for (const auto& pair : inventory->nodes)
-				if (pair.second.error.isNotEmpty()) warn("project." + pair.first + ": " + pair.second.error);
+			if (selectedMode.action != Action::Project)
+				for (const auto& pair : inventory->nodes)
+					if (pair.second.error.isNotEmpty()) warn("project." + pair.first + ": " + pair.second.error);
 		}
 #endif
 		output->setProperty("project", var(info));
-		if (!hasOption(Options::Agent))
+		if (!hasOption(Options::Agent) && selectedMode.action != Action::Project)
 			diagnostics = "[INFO]    Using HISE project '" + name + "' from CWD\n" + diagnostics;
 	}
 	if (hasOption(Options::Agent))
@@ -1946,6 +1975,8 @@ int CommandLineRunner::performAction()
 			return printVersion();
 			break;
 #if !SNEX_CLI_EMBEDDED
+		case Action::Project:
+			return inspectProject();
 		case Action::Export:
 			return exportProject();
 #endif
@@ -2116,7 +2147,9 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 				break; // Validate overrides against the selected target command later.
 
 			matched = true;
-			if (selectedMode.action == Action::Convert && target == selectedMode.options.end())
+			if (selectedMode.action == Action::Project && target == selectedMode.options.end())
+				logError("Unsupported project option: " + ca);
+			else if (selectedMode.action == Action::Convert && target == selectedMode.options.end())
 				logError("Unsupported convert option: " + ca);
 			else if (selectedMode.action == Action::Compare && target == selectedMode.options.end())
 				logError("Unsupported compare option: " + ca);
@@ -2140,6 +2173,8 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 				target->second = ArgMode::Resolved;
 			break;
 		}
+		if (!matched && selectedMode.action == Action::Project)
+			logError("Unknown project option: " + ca);
 		if (!matched && selectedMode.action == Action::Convert)
 			logError("Unknown convert option: " + ca);
 		if (!matched && selectedMode.action == Action::Compare)
