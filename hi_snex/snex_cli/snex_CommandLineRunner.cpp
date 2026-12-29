@@ -351,7 +351,9 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 			"--oversample:{1|2|4|8|16}", 
 			"adds an oversampling stage before processing the signal. The output is then downsampled again for comparability"};
 	case Options::Polyphonic:
-		return OptionData(o, "--poly", "Enables polyphonic processing.").withDefinedMeansTrue();
+		return OptionData(o, "--poly", a == Action::Compile
+			? "Publish both <id>.snob and <id>_poly.snob for a voice-templated node."
+			: "Enables polyphonic processing.").withDefinedMeansTrue();
 	case Options::WrappedInputs:
 		return { o, "--wrap-node:{patterns}", "Only wrap these input URIs or comma-separated patterns" };
 	case Options::WrapNodeClass:
@@ -900,9 +902,61 @@ int CommandLineRunner::compile()
 		return 1;
 	}
 
+	const bool publish = selectedMode.action == Action::Compile;
+	const auto destination = publish ? getFileWithFallbackFromInputFile(Options::OutputFile, ".snob") : File();
+	const bool paired = publish && hasOption(Options::Polyphonic);
+	if (paired || (publish && networkSource.isEmpty() && project.isNetworkFile(destination)))
+		options[Options::WrapNodeClass] = {};
+	if (publish && destination == inputFile)
+		throw UriError::fail("Cannot overwrite input: " + destination.getFullPathName());
+	if (publish && destination.getFileNameWithoutExtension().endsWithIgnoreCase("_poly"))
+		throw UriError::fail("Cannot publish a reserved _poly name: " + destination.getFullPathName());
+
 	logMessage("Compiling " + inputFile.getFullPathName());
 	options[Options::Backend] = "snob";
 
+	// Compile both specializations before touching either file. Keep the requested variant's
+	// diagnostics, dumps and agent metadata as the primary command result.
+	MemoryBlock mono, data;
+	if (paired)
+	{
+		String unusedAst, unusedMir;
+		options.erase(Options::Polyphonic);
+		const auto result = compileVariant(mono, unusedAst, unusedMir);
+		options[Options::Polyphonic] = {};
+		if (result != 0)
+			return result;
+	}
+
+	String astText, mirText;
+	if (auto result = compileVariant(data, astText, mirText))
+		return result;
+
+	SimpleProfiler validation("SNOB validation");
+	const auto result = validateArtifact(data, destination, paired ? &mono : nullptr);
+	validation.flush();
+	if (result != 0 || !publish)
+		return result;
+
+	if (hasOption(Options::Agent))
+	{
+		if (hasOption(Options::DumpAst))
+			output->setProperty("ast", astText);
+		if (hasOption(Options::DumpMir))
+			output->setProperty("mir", mirText);
+	}
+	else
+	{
+		if (hasOption(Options::DumpAst))
+			logMessage("AST:\n" + astText);
+		if (hasOption(Options::DumpMir))
+			logMessage("MIR:\n" + mirText);
+	}
+	return 0;
+}
+
+int CommandLineRunner::compileVariant(MemoryBlock& bytes, String& astText, String& mirText)
+{
 	auto c = createCompiler();
 
 	if (c == nullptr)
@@ -923,7 +977,6 @@ int CommandLineRunner::compile()
 	
 	logMessage("Loaded " + String(metadata->getCallables().size()) + " internal runtime callables");
 
-	String astText, mirText;
 	if (auto* object = dynamic_cast<snex::snob::CallableObject*>(c->selectedBackend.get()))
 		object->setDumpTargets(hasOption(Options::DumpAst) ? &astText : nullptr,
 		                       hasOption(Options::DumpMir) ? &mirText : nullptr);
@@ -936,37 +989,12 @@ int CommandLineRunner::compile()
 
 	if (auto snobObject = dynamic_cast<snex::snob::CallableObject*>(c->selectedBackend.get()))
 	{
-		auto data = snobObject->getSnobData();
+		bytes = snobObject->getSnobData();
 		snobObject->setDumpTargets(nullptr, nullptr);
-
-		SimpleProfiler validation("SNOB validation");
-		const auto destination = selectedMode.action == Action::Compile
-			? getFileWithFallbackFromInputFile(Options::OutputFile, ".snob") : File();
-		auto validationResult = validateArtifact(data, destination);
-		validation.flush();
-		if (validationResult != 0 || selectedMode.action == Action::Validate)
-			return validationResult;
-
-		if (hasOption(Options::Agent))
-		{
-			if (hasOption(Options::DumpAst))
-				output->setProperty("ast", astText);
-			if (hasOption(Options::DumpMir))
-				output->setProperty("mir", mirText);
-		}
-		else
-		{
-			if (hasOption(Options::DumpAst))
-				logMessage("AST:\n" + astText);
-			if (hasOption(Options::DumpMir))
-				logMessage("MIR:\n" + mirText);
-		}
-
-		return validationResult;
+		return errorCode;
 	}
 
-	return errorCode;
-	
+	throw UriError::fail("Missing SNOB compiler backend");
 }
 
 bool CommandLineRunner::dumpCpp(CommandLineSession& compiler)
@@ -1395,7 +1423,43 @@ int CommandLineRunner::validateInternal(const File& f)
 	return 1;
 }
 
-int CommandLineRunner::validateArtifact(const MemoryBlock& bytes, const File& destination)
+void CommandLineRunner::publishVariants(const File& destination, const MemoryBlock& mono, const MemoryBlock* poly)
+{
+	const auto sibling = destination.getSiblingFile(destination.getFileNameWithoutExtension() + "_poly.snob");
+	const bool manageSibling = hasOption(Options::WrapNodeClass) || networkSource.isNotEmpty();
+	MemoryBlock previous;
+	const bool hadMono = destination.existsAsFile();
+	const bool changeSibling = poly != nullptr || (manageSibling && sibling.existsAsFile());
+	if (changeSibling && sibling.exists())
+	{
+		// An older standalone project may have used the now reserved suffix for an unrelated node.
+		MemoryBlock existing;
+		snex::snob::Artifact::Metadata metadata;
+		if (!sibling.existsAsFile() || !sibling.loadFileAsData(existing) ||
+		    snex::snob::Artifact::readMetadata(existing, metadata).failed() || !metadata.nodeProperties.isPolyphonic)
+			throw UriError::fail("Cannot replace unrecognised _poly sibling: " + sibling.getFullPathName());
+	}
+	if (changeSibling && hadMono && !destination.loadFileAsData(previous))
+		throw UriError::fail("Cannot back up SNOB: " + destination.getFullPathName());
+
+	if (!destination.replaceWithData(mono.getData(), mono.getSize()))
+		throw UriError::fail("Cannot write output file: " + destination.getFullPathName());
+
+	if (changeSibling && !(poly ? sibling.replaceWithData(poly->getData(), poly->getSize()) : sibling.deleteFile()))
+	{
+		const bool restored = hadMono ? destination.replaceWithData(previous.getData(), previous.getSize())
+		                              : destination.deleteFile();
+		if (!restored)
+			logError("Cannot roll back SNOB: " + destination.getFullPathName());
+		throw UriError::fail("Cannot update polyphonic SNOB: " + sibling.getFullPathName());
+	}
+
+	logMessage("Output file: " + destination.getFullPathName() + " - wrote " + String(mono.getSize()) + " bytes");
+	if (poly != nullptr)
+		logMessage("Output file: " + sibling.getFullPathName() + " - wrote " + String(poly->getSize()) + " bytes");
+}
+
+int CommandLineRunner::validateArtifact(const MemoryBlock& bytes, const File& destination, const MemoryBlock* mono)
 {
 	snex::snob::Artifact::Metadata metadata;
 	auto result = snex::snob::Runtime::validate(bytes, getChannelCount(), &metadata);
@@ -1406,16 +1470,17 @@ int CommandLineRunner::validateArtifact(const MemoryBlock& bytes, const File& de
 	}
 
 	// Publish only validated bytes, before replacing the agent log with artifact metadata.
-	if (destination != File())
+	if (mono != nullptr)
 	{
-		if (!destination.replaceWithData(bytes.getData(), bytes.getSize()))
-		{
-			logError("Cannot write output file: " + destination.getFullPathName());
-			return 1;
-		}
-
-		logMessage("Output file: " + destination.getFullPathName() + " - wrote " + String(bytes.getSize()) + " bytes");
+		snex::snob::Artifact::Metadata monoMetadata;
+		if (auto check = snex::snob::Runtime::validate(*mono, getChannelCount(), &monoMetadata); check.failed())
+			throw UriError::fail(check.getErrorMessage());
+		if (auto check = snex::snob::Runtime::checkVoicePair(monoMetadata, metadata); check.failed())
+			throw UriError::fail(check.getErrorMessage());
+		publishVariants(destination, *mono, &bytes);
 	}
+	else if (destination != File())
+		publishVariants(destination, bytes, nullptr);
 
 	auto obj = metadata.toJSON();
 	if (hasOption(Options::Agent))
@@ -1774,6 +1839,12 @@ int CommandLineRunner::performAction()
 				commands.add(args);
 			}
 			return executeCommands(commands, {}, selectedMode.modeName);
+		}
+		if (project.active() && (action == Action::Create || action == Action::Compile || action == Action::Process))
+		{
+			const auto source = getFileFromOption(action == Action::Create ? Options::OutputFile : Options::InputFile);
+			if (source.hasFileExtension("snex;snexpanded") && project.isNetworkFile(source))
+				options[Options::WrapNodeClass] = {};
 		}
 		if (action == Action::Compile || action == Action::Validate || action == Action::Process)
 			prepareNetworkInput();

@@ -90,6 +90,9 @@ public:
 
 	static std::pair<Result, Artifact::Metadata> parseMetadata(const MemoryBlock& artifact, int channelCapacity);
 
+	/** Checks that two published voice specializations expose the same node interface. */
+	static Result checkVoicePair(const Artifact::Metadata& mono, const Artifact::Metadata& poly);
+
 	/** Checks a saved program without creating executable functions or running it.
 
 	    Verifies the container, payload encoding, channel capacity and callback metadata.

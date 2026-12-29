@@ -150,6 +150,31 @@ snex_compiler compile --project:/path/to/project --input:{PROJECT_FOLDER}test.sn
 
 ## M4 - Project node discovery and factory integration
 
+### M4.1 - Project wrapping and dual SNOB publication (signed off)
+
+- Maintainer accepted this internal checkpoint only. M4 remains active; next is M4.2 (JS BuildConfig).
+- Top-level project SNEX nodes use voice templates. `compile --poly` validates compatible mono and poly
+  variants before publishing `<id>.snob` and `<id>_poly.snob`. Mono-only publication retires the poly sibling.
+- Debug compiler build and 33 focused CLI tests passed, including four rerun after fixing WAV fixture setup.
+  `git diff --check` passed. Absolute inputs through macOS folder aliases now use the same project wrapping.
+- XML `--poly` stays guarded pending qualified headless voice metadata from `snex-scriptnode-metadata#C4.1`
+  and verification of generated voice specialization and isolation. This does not block M4.2.
+
+### Implementation reflection
+
+#### Discoveries
+
+- The current code still uses backend-only SnobFiles discovery. ProjectLibraryBuilder, ExposeSnobToProject and project dependency metadata appeared absent despite their description in the revised architecture, so the planned CLI consumer could not simply reuse the assumed infrastructure.
+- The existing validate command already validates individual SNOBs and returns Artifact::Metadata::toJSON(), making a separate per-node metadata command redundant.
+- SNOB stores transformed source with the voice specialization already fixed, unlike deferred RUNTIME_ definitions. Load-time specialization therefore cannot select a different voice count from the same artifact.
+- StaticLibraryHostFactory::initOpaqueNode already prefers a polyphonic factory when requested and available, otherwise using the mono factory. This provides an existing model for context-dependent SNOB selection.
+
+#### Dogfooding friction
+
+- The interview tool rejected the writable session when starting the M4 architecture interview. The discussion continued conversationally instead.
+
+<!-- end implementation reflection -->
+
 Source: `guidelines/proposals/snex-compiler-hise-project-context.md`. The proposal builds on existing SNOB project integration conventions and the opaque project-node registration abstraction.
 
 ## M5 - Project-aware language services

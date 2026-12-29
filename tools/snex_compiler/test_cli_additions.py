@@ -49,6 +49,7 @@ class CliAdditions(unittest.TestCase):
 
     def test_processing_capabilities(self):
         self.frames = 8
+        self.write_chain_input(2)
         self.write('Probe.js', 'var TestSignal = {file:"input.wav"};')
         stereo = 'void processFrame(span<float, 2>& f) { f[0] = 0.25f; f[1] = 0.5f; }'
         mono = 'void processFrame(span<float, 1>& f) { f[0] = 0.25f; }'
@@ -177,6 +178,7 @@ template <int NV> struct Meter
         self.write('Meter.js', 'var TestSignal = {file:"input.wav"};')
         self.frames = 128
         self.inputs = [(16384, 16384)] * 64 + [(8192, 8192)] * 64
+        self.write_chain_input(2)
         self.cli('compile', '--input:Meter.snex', '--wrap-node')
         for backend in ('debug', 'jit', 'snob'):
             path = 'Meter.snob' if backend == 'snob' else 'Meter.snex'
@@ -201,9 +203,52 @@ template <int NV> struct Network: public container::chain<parameter::empty, math
             for callback in ('process', 'processFrame'):
                 self.assertEqual([f['id'] for f in report['functions']].count(callback), 2)
         source.unlink()
-        loaded = json.loads(self.cli('validate', '--input:Network.snob', '--agent', '--poly'))
+        mono = json.loads(self.cli('validate', '--input:Network.snob', '--agent'))
+        self.assertFalse(mono['nodeProperties']['isPolyphonic'])
+        loaded = json.loads(self.cli('validate', '--input:Network_poly.snob', '--agent'))
         self.assertEqual(loaded['functions'], report['functions'])
         self.assertEqual(loaded['nodeProperties'], report['nodeProperties'])
+
+    def test_project_variant_publication(self):
+        self.write('project_info.xml', '<ProjectSettings/>')
+        self.cli('create', '--output:{PROJECT_FOLDER}Probe.snex')
+        source = self.root / 'DspNetworks/Networks/Probe.snex'
+        self.assertIn('template <int NV> struct Probe', source.read_text())
+        args = ['compile', '--input:' + str(source), '--agent']
+        self.cli(*args, '--poly')
+        mono, poly = source.with_suffix('.snob'), source.with_name('Probe_poly.snob')
+        for path, expected in ((mono, False), (poly, True)):
+            info = json.loads(self.cli('validate', '--input:' + str(path), '--agent'))
+            self.assertEqual(info['nodeProperties']['isPolyphonic'], expected)
+        original = (mono.read_bytes(), poly.read_bytes())
+        text = source.read_text()
+        source.write_text('void reset() {}', encoding='ascii')
+        self.cli(*args, '--poly', fail=True)
+        self.assertEqual((mono.read_bytes(), poly.read_bytes()), original)
+        source.write_text('''template <int NV> struct Probe {
+            void prepare(PrepareSpecs ps) {}
+            void reset() {}
+            static constexpr int getFixChannelAmount() { return NV; }
+        };''', encoding='ascii')
+        self.assertIn('SNOB specialization changed getFixChannelAmount', self.cli(*args, '--poly', fail=True))
+        self.assertEqual((mono.read_bytes(), poly.read_bytes()), original)
+        source.write_text(text, encoding='ascii')
+        self.cli(*args)
+        self.assertTrue(mono.is_file())
+        self.assertFalse(poly.exists())
+
+    def test_variant_output_collisions(self):
+        self.write('Probe.snex', 'template <int NV> struct Probe { void prepare(PrepareSpecs ps) {} void reset() {} };')
+        args = ['compile', '--input:Probe.snex']
+        self.assertIn('reserved _poly', self.cli(*args, '--output:Alt_poly.snob', fail=True))
+        sibling = self.write('Alt_poly.snob', 'unrelated')
+        self.cli(*args, '--output:Alt.snob', '--poly', fail=True)
+        self.assertEqual(sibling.read_text(), 'unrelated')
+        self.assertFalse((self.root / 'Alt.snob').exists())
+        sibling.unlink()
+        self.cli(*args, '--output:Alt.snob', '--poly')
+        self.assertTrue(sibling.is_file())
+        self.assertTrue((self.root / 'Alt.snob').is_file())
 
     def test_wrapped_inherited_parameters(self):
         fixture = Path(__file__).parent / 'graph_tests/handwritten/DriveVolume.snex'
@@ -245,11 +290,14 @@ var Listeners = {
     frames = 2049
     inputs = [(8192, -16384), (-4096, 1024), (0, 4096), (16384, -8192)]
 
-    def render_chain(self, path, channels, backend, block, *options):
+    def write_chain_input(self, channels):
         with wave.open(str(self.root / 'input.wav'), 'wb') as audio:
             audio.setparams((channels, 2, 48000, 0, 'NONE', ''))
             audio.writeframes(b''.join(struct.pack('<' + 'h' * channels, *self.inputs[i % len(self.inputs)][:channels])
                                        for i in range(self.frames)))
+
+    def render_chain(self, path, channels, backend, block, *options):
+        self.write_chain_input(channels)
         output = self.root / f'{backend}-{channels}-{block}.wav'
         output.unlink(missing_ok=True)
         self.cli('process', '--input:' + path, '--backend:' + backend, '--block-size:' + str(block),
@@ -299,6 +347,7 @@ var Listeners = {
         return (folder / (name + '.xml')).read_text(encoding='ascii')
 
     def check_xml_deployment(self, name, channels, ids, gains):
+        self.write_chain_input(channels)
         xml = ET.fromstring(self.network_xml(name))
         xml.set('CompileChannelAmount', str(channels))
         source = self.write(name + '.xml', ET.tostring(xml, encoding='unicode'))

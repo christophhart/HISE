@@ -43,6 +43,21 @@ File ProjectContext::resolve(const String& path, Resource type) const
 	return file;
 }
 
+bool ProjectContext::isNetworkFile(const File& file) const
+{
+	if (!active())
+		return false;
+
+	const auto folder = resolve({}, Resource::Network);
+	const auto parent = file.getParentDirectory();
+	if (parent == folder)
+		return true;
+
+	// The effective CWD may be canonical while an absolute input uses an alias (eg. /var on macOS).
+	const auto id = folder.getFileIdentifier();
+	return id != 0 && parent.getFileIdentifier() == id;
+}
+
 InvocationResult perform(const StringArray& args)
 {
 	return perform(args, File::getCurrentWorkingDirectory());

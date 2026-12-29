@@ -18,6 +18,11 @@
 
 ## M4 - Project node discovery and factory integration
 
+### Interview progress
+- Review: M4 shared core and CLI, not IDE migration. Require voice templates for project nodes; raw functions standalone only. Publish top-level Networks and ThirdParty SNOBs, no exposure flag. Reject independent duplicate IDs. Host DLL providers only. Polyphonic is a non-inherited publication preference. Normal mono build emits test.snob; --poly emits both test.snob and test_poly.snob for one project.test. Reserve _poly; remove obsolete poly sibling on successful mono-only publication. Mono uses mono; poly prefers poly with mono-only fallback. Future HISE frozen loader should reuse this context-based selection. Record direct IDs, resolve transitively before compilation, diagnose missing IDs and cycles. List errors; fail only dependent operations. Build required missing or stale project SNOBs in order, never third-party or during inspection. Newer source or changed settings invalidate. Preserve old artifact on failure but report error. Generate JS BuildConfig from defaults. Inheritable settings: explicit CLI > node config > parent > defaults per field and preprocessor key before JS execution. Log INFO on missing dependency config. Reject conflicting inherited settings per variant. Bare project reports name, root, version and inventory. Without context return nonzero; suggest nearest ancestor via --cwd only. No inspection DSP or content writes. Document combinable --public-interface (parameters, data, callbacks, channels, polyphony, modulation), --dependencies (forward, used by, host requirements, cycles and missing IDs), --compile-settings, --status (paths, freshness, compatibility, diagnostics, rebuild reasons, cache stats), --verbose. Select with --filter:<glob> on IDs or DspNetworks-relative paths (optional .snob), --outdated and --errors. Preserve unselected graph relations. Keep --agent and --cwd. Persist DspNetworks/Tests/.snex-cache.json. Successful invocations including project write changed cache only. --clear-cache discards before discovery then repopulates normally, no forced rebuilds. Version, invalidate, prune, recover, use relative paths and concurrency-safe atomic updates. Cache write failures warn.
+<!-- end interview progress -->
+
+
 - Use `ProjectContext` to discover project-owned SNOBs in `DspNetworks/Networks` subject to `ExposeSnobToProject`, and third-party SNOBs in `DspNetworks/ThirdParty` automatically.
 - Supply both sources through the existing `project.*` namespace.
 - Resolve project dependencies by node ID using the established SNOB integration rules.
@@ -32,6 +37,10 @@
 - Duplicate node IDs from independent sources are rejected.
 - Dependent SNOBs reference project nodes rather than embedding them.
 - `ProjectLibraryBuilder` remains unaware of HISE directory conventions, project configuration and publication policies.
+
+- Sync progress: Interview concluded; implementation has not started. Orphaned poly artifacts, corrupt poly variant handling and mono/poly public-interface compatibility remain unconfirmed implementation details.
+
+- Sync progress: Maintainer requested publication of the project-node and polyphonic SNOB architecture to other projects once the work is done.
 
 ## M5 - Project-aware language services
 

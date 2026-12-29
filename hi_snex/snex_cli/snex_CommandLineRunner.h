@@ -184,6 +184,8 @@ private:
 	int printVersion();
 	int printHelp();
 	int compile();
+	int compileVariant(MemoryBlock& bytes, String& ast, String& mir);
+	void publishVariants(const File& destination, const MemoryBlock& mono, const MemoryBlock* poly);
 	int exportProject();
 	int launch();
 	int executeCommands(const Array<StringArray>& commands, const JavascriptSource& source, const String& name);
@@ -215,7 +217,7 @@ private:
 	bool prepareGraphFile(const File& source, String& text, bool singleNetwork);
 #endif
 	int validateInternal(const File& f);
-	int validateArtifact(const MemoryBlock& bytes, const File& destination = {});
+	int validateArtifact(const MemoryBlock& bytes, const File& destination = {}, const MemoryBlock* mono = nullptr);
 	void prepareNetworkInput();
 	String networkSource, networkId;
 	int create();

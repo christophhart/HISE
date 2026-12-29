@@ -63,6 +63,25 @@ CSV default. Compiled and expanded files still default to siblings of the source
 `.jucer` path is `projectFile` in project mode and `project` in standalone mode. `launch --list-configs`
 still returns just the configurations. Run `python3 tools/snex_compiler/test_project_context.py` after a Debug build.
 
+### Publishing voice variants
+
+In project mode, `create`, `compile` and `process` treat SNEX files directly inside `DspNetworks/Networks`
+as voice-templated nodes (`template <int NV> struct Filter`). No `--wrap-node` is required there. Keep
+standalone root-function experiments outside this directory. `compile --poly` implies wrapping even outside
+project mode. It is not supported for network XML.
+
+```sh
+snex_compiler compile --input:'{PROJECT_FOLDER}Filter.snex' --poly
+snex_compiler validate --input:'{PROJECT_FOLDER}Filter.snob'
+snex_compiler validate --input:'{PROJECT_FOLDER}Filter_poly.snob'
+```
+
+`compile --poly` builds and checks both specializations before publishing either one. The normal destination
+is mono; its `_poly.snob` sibling is polyphonic. An explicit `--output` sets the mono destination. The
+`_poly` suffix is reserved. The compile report and optional dumps describe the requested polyphonic variant.
+`validate` reads the exact file named. Publishing a wrapped node without `--poly` retires its previous
+polyphonic sibling. Unrecognized `_poly` files are not silently overwritten or deleted.
+
 ## Convert between graph DSL and network XML
 
 ```text

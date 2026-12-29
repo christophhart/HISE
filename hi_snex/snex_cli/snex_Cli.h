@@ -10,6 +10,7 @@ struct ProjectContext
 	explicit ProjectContext(juce::File directory = {}) : root(directory) {}
 	bool active() const { return root != juce::File(); }
 	juce::File resolve(const juce::String& path, Resource type) const;
+	bool isNetworkFile(const juce::File& file) const;
 	juce::File root;
 };
 

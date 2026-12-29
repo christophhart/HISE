@@ -444,6 +444,13 @@
       "from": "snex-scriptnode-metadata",
       "to": "snex-runtime-targets",
       "description": "Coordinate snex-scriptnode-metadata#C4.1 with snex-runtime-targets#M4 on minimal pre-R target classification. M4 must not wait for C4.1, which requires R."
+    },
+    {
+      "type": "related",
+      "from": "snex-compiler-usability",
+      "to": "snex-scriptnode-metadata",
+      "reason": "M4 needs C4.1 only for polyphonic XML generation, not handwritten SNEX publication or the rest of M4.",
+      "description": "**snex-compiler-usability#M4 and snex-scriptnode-metadata#C4.1:** Keep the XML `--poly` guard until `ValueTreeBuilder` can distinguish voice template placement from actual polyphonic support for the relevant built-ins and the generated specializations are verified. C4.1 supplies qualified headless metadata; M4 derives `project.*` capability from compatible mono/poly SNOB pairs. Preserve fixed mono children and test voice isolation before enabling XML publication."
     }
   ]
 }

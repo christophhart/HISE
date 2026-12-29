@@ -14,6 +14,6 @@ North Star: Using the snex_compiler should be as frictionless as possible. This 
   Status: accepted
   Interview: review
 - [ ] M4 - Project node discovery and factory integration
-  Interview: pending
+  Interview: review
 - [ ] M5 - Project-aware language services
   Interview: pending

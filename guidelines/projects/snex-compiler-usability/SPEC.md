@@ -46,3 +46,37 @@
 - M3: Announce the detected project once per invocation, expose its name and root through --agent, document wildcard resolution in help and preserve clean machine-readable output. Remain silent about project detection in standalone mode.
 
 - M4: Make project.* nodes automatically available whenever project context is active, without requiring wildcard paths or explicit discovery requests. Provide CLI node inventory with optional metadata inspection.
+
+- M4: Automatically publish eligible SNOBs from Networks and ThirdParty without an exposure flag. This supersedes ExposeSnobToProject gating for project-owned SNOBs.
+
+- M4: Scan only the immediate contents of DspNetworks/Networks and DspNetworks/ThirdParty, not their subdirectories.
+
+- M4: M4 owns shared project-node infrastructure and CLI integration, not HISE IDE migration. Report broken inventory entries but fail only operations that depend on them.
+
+- M4: The standalone compiler must not load project DLLs. DLL-backed nodes may be supplied by the host through the shared factory.
+
+- M4: Require voice-templated classes and wrapping for reusable project nodes. Exclude WrapNode from BuildConfig. Preserve raw functions for standalone experiments only, outside project discovery and inclusion.
+
+- M4: Publish one logical project node per mono/poly pair. Normal compilation emits name.snob; --poly emits both name.snob and name_poly.snob. Mono consumers select mono; poly consumers prefer poly and accept mono-only dependencies without error. This replaces single-artifact specialization.
+
+- M4: Reserve the _poly suffix and remove obsolete poly siblings after successful mono-only publication. Polyphonic is a node-local publication preference, not an inherited build setting. Future HISE frozen loading should use the same context-based variant selection.
+
+- M4: Record direct project node IDs in SNOB metadata and resolve dependencies transitively before compilation. Automatically build required missing project SNOBs from source under the same policy as stale dependencies, without requiring initial explicit publication.
+
+- M4: Automatically rebuild required stale project dependencies in dependency order, never third-party artifacts or during inspection. Newer source or changed effective settings invalidate artifacts. Preserve the old artifact on failure but report the error rather than using stale code.
+
+- M4: Generate JS BuildConfig from compiler defaults and apply it to direct and dependency builds. Resolve inheritable settings per field and preprocessor key before normal JS execution: explicit CLI overrides node config, then parent config, then defaults. Log INFO when a dependency lacks configuration.
+
+- M4: Reject conflicting inherited build settings for a shared dependency variant and suggest an explicit BuildConfig rather than choosing by compilation order.
+
+- M4: Use snex_compiler project with combinable --options rather than positional subcommands. Bare project reports project name, root, version and compact node inventory. Inspection must not instantiate DSP, rebuild artifacts or modify project content.
+
+- M4: Document combinable --public-interface for parameters, external data, callbacks, channels, polyphony and modulation; --dependencies for both graph directions, host requirements, missing IDs and cycles; --compile-settings for build configuration; --status for paths, freshness, compatibility, diagnostics and rebuild reasons; and --verbose for all categories. These replace separate callback, path, requirement and reverse-lookup flags.
+
+- M4: Select inventory entries with --filter:<glob> matching node IDs or DspNetworks-relative paths with optional .snob extension, --outdated and --errors. Path globs replace separate origin flags. Retain --agent and --cwd.
+
+- M4: Without project context, project exits nonzero and may search ancestors only to suggest the nearest project root via --cwd. This diagnostic exception does not change working-directory-only project activation.
+
+- M4: Persist discovery metadata in DspNetworks/Tests/.snex-cache.json using project-relative paths, format versioning, timestamp and size invalidation, orphan pruning, corruption recovery and concurrency-safe atomic updates. Cache write failures warn rather than fail the operation. Expose cache statistics through project --status.
+
+- M4: Successful project-aware invocations, including project inspection, write the metadata cache only when changed. This supersedes restricting cache writes to content-changing commands. Use --clear-cache instead of --no-cache to discard metadata before discovery and repopulate normally without forcing SNOB rebuilds.
