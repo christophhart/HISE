@@ -82,6 +82,18 @@ declaration ranges. For `/** ... */`, the symbol keeps
 the shared parser report and exposes its summary as the description. Findings stay in that report,
 not graph errors. No source rescan, discovery marker or network generation is needed for analysis.
 
+### Public input help
+
+During analysis the linker exposes its scoped input lookup after placement and indexing, before
+binding mutates cable paths. This lets a partial `@stage.Vo` request use already placed interfaces.
+The model stores public spellings and help per receiver and copies help to inspected endpoints.
+An exact `@param`
+on the receiver or owning declaration takes precedence, followed by a documented parameter row.
+Absent explicit prose, follow only the first target of a direct `<=>` through public rows to factory
+member help. Repeated rows, unresolved inputs, conversions, raw adapters and ordinary `=>` stop
+that lookup. Do not search later fan-out branches for better prose. Help lookup never marks inputs
+automated or changes range, default or unit resolution. Cable hover retains its inspection details.
+
 ## Structural reconstruction and editor analysis
 
 `NetworkReader` projects supported physical trees to explicit instances. `Simplifier` may recover shorthand
@@ -98,6 +110,7 @@ for this direction. With `.snex` input the CLI instead preprocesses and resolves
 then serializes the compiled tree directly. This stops at NetworkWriter, before reverse conversion
 or deployment. The explicit graph name or anonymous input stem supplies the network ID.
 The reader checks snapshot structure, restores XML attribute types and omits editor bookmarks.
+Read decimal `NodeColour` through a 64-bit integer so all 32 ARGB bits survive emission as `0xAARRGGBB`.
 After simplification and emission the converter recompiles the body using the builtin
 catalogue before returning a named `#graph` block. Embedded payloads and missing factory metadata
 are conversion errors. UI, clipboard, file replacement and reporting

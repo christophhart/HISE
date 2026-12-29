@@ -6,41 +6,41 @@ Enable developers and agents to compose reusable scriptnode networks in a concis
 
 ## Milestones
 
-- [ ] M0 - Shared vocabulary-driven token cursor
-  Status: implemented
+- [x] M0 - Shared vocabulary-driven token cursor
+  Status: accepted
   Interview: pending
-- [ ] M1 - Graph embedding, preprocessing and source-preserving expansion
-  Status: implemented
+- [x] M1 - Graph embedding, preprocessing and source-preserving expansion
+  Status: accepted
   Interview: pending
-- [ ] B2 - Declarations, audio composition and identity-preserving expansion
-  Status: implemented
+- [x] B2 - Declarations, audio composition and identity-preserving expansion
+  Status: accepted
   Interview: pending
-- [ ] B3 - Scoped cables, public parameters and external data
-  Status: implemented
+- [x] B3 - Scoped cables, public parameters and external data
+  Status: accepted
   Interview: pending
-- [ ] B4 - Components, graph templates and nested parameter interfaces
-  Status: implemented
+- [x] B4 - Components, graph templates and nested parameter interfaces
+  Status: accepted
   Interview: pending
-- [ ] B5 - Incomplete-source completion and hover
-  Status: implemented
+- [x] B5 - Incomplete-source completion and hover
+  Status: accepted
   Interview: pending
-- [ ] B6.1 - Graph-local immediate constants
-  Status: implemented
+- [x] B6.1 - Graph-local immediate constants
+  Status: accepted
   Interview: pending
-- [ ] B6.2 - Parameterized range constants and shorthand
-  Status: implemented
+- [x] B6.2 - Parameterized range constants and shorthand
+  Status: accepted
   Interview: pending
-- [ ] B6.3 - Inline expressions and endpoint-driven operator scaling
-  Status: implemented
+- [x] B6.3 - Inline expressions and endpoint-driven operator scaling
+  Status: accepted
   Interview: pending
-- [ ] B6.4 - Range matching and connected oversampling specialization
-  Status: implemented
+- [x] B6.4 - Range matching and connected oversampling specialization
+  Status: accepted
   Interview: pending
 - [x] B6.5 - Raw cables, typed conversions, unit diagnostics and scaling proof
   Status: accepted
   Interview: pending
-- [ ] B6.6 - Template endpoint bindings and editor scaling intelligence
-  Status: implemented
+- [x] B6.6 - Template endpoint bindings and editor scaling intelligence
+  Status: accepted
   Interview: pending
 - [ ] C4.5 - Deferred clone authoring
   Requires: #B6.5

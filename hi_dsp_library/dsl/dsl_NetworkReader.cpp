@@ -127,6 +127,8 @@ private:
 			auto baseline = PropertyIds::Helpers::getDefaultValue(key);
 			if (baseline.isBool() || key == PropertyIds::Bypassed || key == PropertyIds::ShowParameters
 			    || key == PropertyIds::Locked || key == PropertyIds::IsVertical) value = (bool)value;
+			// Decimal ARGB can exceed INT_MAX. Parse before narrowing to the 32-bit colour bits.
+			else if (key == PropertyIds::NodeColour) value = (int64)value;
 			else if (baseline.isInt()) value = (int)value;
 			else if (tree.hasType(PropertyIds::Network) && value.isString())
 			{

@@ -8,23 +8,87 @@ Context only, not gates: [C source](../../../hi_snex/development_plans/migration
 
 ## A - Structural catalogue, configuration and network projection
 
+### Implementation reflection
+
+#### Discoveries
+
+- Decimal XML NodeColour values above INT_MAX saturated during conversion. Reading through int64 and emitting uint32 preserved all ARGB bits in Constants, GraphDemo and WetDry.
+
+<!-- end implementation reflection -->
+
 Roadmap M:A is an implemented pilot. The structural and configuration contract comes from Phases 1/1a. Paired `node_docs/{metadata,docs}/` definitions and `hi_snex/unit_test/snex_GraphFoundationTests.cpp` support the pilot and v2 rejection claims. Q1 evidence: tests 1110-1153,1308-1319; `CatalogueJSON.cpp:215-221`, `Helpers.cpp:265,500,649-657`. `tools/snex_compiler/test_cli_additions.py:120-137` rejects `network Old`; `dsl/dsl_Parser.cpp:196-198,276` distinguishes placement from assembly. `graph_tests/check_templates.py:177,209` and `test_lsp.py:395,435,448` check structure and tooling, not B6 live editor or audio parity.
+
+- accepted: Debug graph_foundation passed 21 cases and the full check_templates.py suite passed after the ARGB fix. Schema contract reconciled to v4.
+
+- Debug `graph_foundation` passed 21 cases. The full `tools/snex_compiler/graph_tests/check_templates.py` suite passed after preserving all 32 `NodeColour` bits in Constants, GraphDemo and WetDry.
+
+- Reconcile the remaining declaration, binding and projection checks against the pilot evidence. Verify C++ and SNEX independently; a declaration is not execution evidence. Rerun round trips after fixture fixes.
+- Verify target access, lifecycle, typed translations, voice/mode consistency, exactly one injected unary child and container parameter policy prefix. Check `math.add`, `math.clear`, `math.tanh` voice declarations, `core.peak` scaling/wrapping, `core.gain` declared indices/ranges, `control.input_toggle`, `wrap.fix` channel count and `wrap.frame_x` child-only access.
+- Check reversible network serialization against `TemplateNodeFactory::Builder::setProperty` vs `setNodeProperty`, including applicability in both directions. Check block size/index inversion as well as factor/exponent.
+- Retain the B3/B4 structural fixture checks for typed slots, ranges, scaled targets, offline eligibility and graph-only cases. Supply missing structural facts from fixtures to the graph owner.
+
+### Acceptance
+
+- A -> B proof: reload wrapped chains, resolve named and positional arguments, and trace detector to parameter without node-specific translator branches. Include `container.chain`, `core.peak`, `core.gain`, template emission and synthetic `test.colour` ordered BeforePrepare enum mapping. Reject unsupported emission rather than dropping keys.
+- Test differing or absent C++ and SNEX bindings, type defaults, explicit expansion vs omitted native defaults, binding order vs source key order, identity vs `Soft` -> `Mode::Soft`, and rejection of missing translations, inaccessible methods, interior gaps, conflicting indices and invalid layer payloads. Constructor and external-data timing are contracts, not pilot emission claims.
+- Check `math.expr[Code:"Math.abs(input) * 2.0"]`, escapes, alias-local presentation, default omission, unknown keys, invalid enums and unchanged DSP bindings. Preserve or flag `Frozen` for `compileToSnob`. Check static-only, dynamic-only and dual alternatives, including dynamic choices without cables.
+- Reload fixed/dynamic Table, SliderPack, AudioFile, FilterCoefficients and DisplayBuffer sizes. Check exact parameter IDs before unique whitespace-stripped forms, writing originals; link controls by exact `Value` or explicit ID. Retain ms_encode/decode, ramp, sig2mod, bipolar, pma, jlinkwitzriley, fixed blocks, modchain, branch and soft_bypass as graph checks, not SNEX eligibility claims.
+- Verify deterministic v4 reload with and without help, rejection of v1/v2/v3 and diagnostics identifying path, field and offending ID for duplicates, unknown annotations, bad callbacks, symbols, defaults and layouts.
 
 ## C1 - End-to-end fx.reverb metadata and SNEX pilot
 
 `fx.reverb` is the `Fx.cpp` pilot. In `hi_snex/`, `snex_docs/snex_docs_NodeLibrary.cpp` projects `snexInclude`, Class and Method; `snex_library/snex_jit_NodeLibrary.cpp` attaches metadata after registration via `StructType::setApiMetadata`. `reverb::setWidth` writes damping in `hi_dsp_library/dsp_nodes/FXNodes.cpp`, so Width prose is withheld. OpenAPI reverb needs both docs layers and structure (`hi_snex.cpp:128-138`). `test_stripped.py` checks a binary built without either docs layer; playground covers both overloads.
 
+- accepted: Focused Debug validation passed: playground regression_fx_reverb_process_overloads_h, stripped CLI (3 tests), graph foundation (21 cases), and 16 graph/reverb/OpenAPI LSP checks. Pilot only; not frontend/DLL verification.
+
+- Reconcile missing end-to-end evidence before bulk authoring, particularly execution with help disabled.
+- Compare graph/native hover, completion and all ten native overloads with OpenAPI using `tools/snex_compiler/test_lsp.py`.
+- Check wet-only mono/stereo `process`, Damping range/default, `test_stripped.py` and playground `regression/fx_reverb_process_overloads.h` for unchanged execution.
+
+### Acceptance
+
+- Distinct native signatures and exact ID/registered setter matching, not list positions. Preserve per-document imports, pointers and MIR labels; imported class tokens must not become session builtins.
+- Both playground overloads and the stripped configuration retain execution behavior. Width remains structural with generic fallback pending DSP review.
+
 ## C2 - control.xfader choices and switch-slot pilot
 
 `Control.cpp` is the `control.xfader` pilot. `ChoiceBindings.snex` checks `Type:LP` vs `Type:0` for verified zero-based unit steps.
+
+- accepted: Debug graph_foundation, graph choices LSP, ChoiceBindings and switch recipe round trips and graph diagnostics passed. No native binding claim.
+
+- Verify `faders::dynamic::getFaderModes()`, exact XML choices including `"Cosine Half"`, resolved `faders::switcher`, bounds and defaults.
+- Verify inferred slot count, ordering, empty groups and exact then unique compact aliases. No native binding is implied.
+
+### Acceptance
+
+- Check `control.xfader[Mode:Linear, NumParameters:2]` against inferred count; count immediate slots including `_`. Enforce editor 2..8 despite DSP index 8. Reject conflicts, ineligible targets and out-of-bounds slots.
+- Preserve numeric XML for verified choice bindings.
 
 ## C3 - envelope.ahdsr endpoint and placement pilot
 
 `Envelope.cpp` is the `envelope.ahdsr` pilot, with `EnvelopeEndpoints.snex` covering the endpoint distinction.
 
+- accepted: Debug graph_foundation and EnvelopeEndpoints structural round trip passed, including distinct Gate endpoints and placement checks.
+
+- Verify ordered CV/Gate outputs and distinct Gate input help. Reload lifecycle, polyphony, placement, audio, events and control facts.
+- Verify envelope base labels are shared with runtime registration while the catalogue owns a qualified copy, without reading the bare-ID registry.
+
+### Acceptance
+
+- Auto-place only confirmed outside-path controls processing neither audio nor events. Unknown is not false.
+- Preserve endpoint ordering and input/output distinctions through reload.
+
 ## C4 - wrap.oversample reversible network pilot
 
 `hi_dsp_library/dsl/dsl_Linker.cpp` and `dsl_NetworkReader.cpp` map fixed factor/exponent paths and dynamic `Oversampling` both ways.
+
+- accepted: Focused Oversampling fixture and structural round trip passed for fixed and dynamic projections. No DSP parity claim.
+
+- Verify fixed and dynamic round trips, `FilterType` and matched display labels in `Oversampling.snex`.
+
+### Acceptance
+
+- Preserve both projection directions and distinguish fixed factor/exponent from dynamic `Oversampling`. XML correspondence is not evidence of DSP equivalence.
 
 ## C5 - Library-wide extraction, one-time migration and consumer coverage
 

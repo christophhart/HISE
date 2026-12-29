@@ -10,41 +10,163 @@ Source references: [B](../../../hi_snex/development_plans/migration_payload/GRAP
 
 Implementation evidence covers `hi_tools/hi_dev/TokenIterator.h`, `hise::TokenIterator<Vocabulary>` and the SNEX `ParserHelpers::TokenIterator` adapter. The reported Debug check excluded CDB.
 
+- accepted: Shared vocabulary-driven token cursor
+
+- Verify ordinary numeric scanning and the separate `0..5` case, canonical token addresses, lookahead and longest match.
+- Check nested delimiter recovery, comment retention, lexer-error progress and parameter recovery through `skipToBoundary()`.
+- Establish the original CDB template assertion baseline.
+
+### Acceptance
+
+- `getOffset()` reports character offsets, not bytes. `#` remains in the preprocessor vocabulary and `..` in the DSL vocabulary.
+- `BracePolicy::Keep` retains an enclosing brace; `skipToStatementBoundary()` consumes a stray top-level `}`.
+- Leading comments map to `Comment` without leaking `lastComment` to the next declaration.
+
 ## M1 - Graph embedding, preprocessing and source-preserving expansion
 
 Implementation evidence covers SNEX graph preprocessing, source mapping and expansion. Graph generation can still stop at `SNEX generation not implemented`.
+
+- accepted: Graph embedding, preprocessing and source-preserving expansion
+
+- Check both `HI_QUALITY` branches of `tools/snex_compiler/graph_tests/GraphDemo.snex` and inspect `network` and `code` at `scriptnode::dsl::Compiler::compile`.
+- Verify active import resolution from the preprocessed diagnostic declaration tree, skipped lines, alias use/definition spans, lazy line/column derivation and retained generation origins.
+- Check `expand-graph` / `expand` output selection and failure protection.
+
+### Acceptance
+
+- Recognize standalone `#graph` / `#endgraph`, macros, includes and conditions. Ignore comments, strings and inactive blocks; reject nested markers and crossing conditions.
+- Numeric `-DHI_QUALITY=1` gives `@shape` wrapping tanh -> clear at 4x; 0 gives tanh alone. Preserve the surrounding reverb code, imports and origins.
+- Resolve active imports before or after a graph without private ID leakage or graph imports. `--wrap-node` selects the filename stem, not the last block.
+- `Compiler::Input::locationAt` maps replacements to invocations and later tokens to original columns. `hise::UriError` retains URI, processor, severity, character index and expansion frames. Reserve `sn_graph error:` for DSL errors.
+- Default to a sibling `.snexpanded` or honor `--output`; protect input and existing output on failure. No wrapping, compilation, optimization, name shortening or SNOB emission.
 
 ## B2 - Declarations, audio composition and identity-preserving expansion
 
 Implementation evidence includes declaration and contextual-property parsing in `dsl_Parser.cpp:196-198,276`. `tools/snex_compiler/test_cli_additions.py:120-137` covers rejection of `network Old`.
 
+- accepted: Declarations, audio composition and identity-preserving expansion
+
+- Verify declaration syntax, precedence, property cascades, scoped identity allocation and lossless grouping across expanded occurrences.
+- Check semicolon-terminated rows versus comma attributes, case-sensitive names, signed/hex literals and quoted free text versus symbols.
+
+### Acceptance
+
+- Support `const`, `using`, `define`, `template`, `import`, `export`, not `network`. Require one export per active block and use the filename stem or `#graph <Name>`. Distinguish declarations from `Graph:`, `Parameters:`, `Connections:` and `ExternalData:`.
+- `using Gain = core.gain;` creates fresh occurrences; `define @drive = Gain;` needs one audio placement, not one per cable. Reject cycles, duplicate IDs and unapplied wrappers. Reserve explicit IDs before allocating `gain`, `gain1`, etc. Select authored identities only; display `Name` before prototype before ID.
+- `->`, `+`, `|`, `?` mean chain, sum, channel partition and selection in decreasing precedence. In `A -> oversample<4>:B -> C` only B is wrapped. Nest wrappers right to left; flatten equal runs only across anonymous grouping. Preserve named groups, single children and `empty` chains.
+- Cascade defaults, inherited fields, explicit classes left to right, `@id` selectors, then inline fields. Reject duplicate direct keys. Concatenate imported collections in order and check combined conflicts.
+- Reject `[gain]` as an ID, root assignment, parenthesized named arguments, implicit type selectors and repeated slots such as `<4>[Factor:4]` at one level.
+- `define @dry = core.gain[@gain];` requires a chain owning `gain`; reuse an anonymous chain for an outer ID. `empty` remains a zero-child passthrough until `ValueTreeBuilder` supplies `core::empty`.
+- Aliases reserve no ID and cannot be endpoints. Preserve identity provenance, `Locked` and presentation fields; reject abstract pipelines as singular instances.
+
 ## B3 - Scoped cables, public parameters and external data
 
 Implementation evidence covers the source-owned edge model, scoped linking, parameter records and external-data mapping.
+
+- accepted: Scoped cables, public parameters and external data
+
+- Verify cable resolution, placement, routing and slot preservation using `ScopedFeedback.snex`, `Feedback.snex`, `WetDry.snex`, `ChoiceBindings.snex` and `EnvelopeEndpoints.snex`.
+- Check public parameter range and state behavior. Compare forwarding and disconnects with `ComplexDataBuilder`.
+- Check `ExternalSlots.snex` against `ExternalData::getDataTypeName(t, true)` and `getNumIdentifier(t)`.
+
+### Acceptance
+
+- Suffix cables bind before audio operators; `Connections` shares their source-owned edge model. Resolve lexical `@l.add` and `@r.add` independently before physical remapping. Collect forward targets per occurrence; anonymous local names must be unambiguous. No `@::` escape or generated-ID lookup.
+- `@A.out => @B.in` and `@B.out => @A.in` form feedback, not recursive ownership. Check cable type/context and allow one source per input. Omitted parameter means `Value` only. Sends address receiver nodes, not `.Value`, storing ordered semicolon-separated receive IDs in `Properties/Property ID="Connection"`.
+- `(@a, @b)` fans out; `(@a | _ | (@b, @c))` occupies three output slots. Preserve order and empty slots. Count immediate slots, not targets. Require parentheses for branches, not `[=>...]`. `@peak => @toggle.Value1 => @gain.Gain` continues from toggle's output. Bare stages instantiate anew in declaration order.
+- Require `canAutoPlace()` both ways. Only eligible no-processing stages enter `container.offline` in the owning serial scope. Check `OutsideSignalPath` independently of `IsControlNode`, including lifecycle constraints. Explicitly place smoothers and envelopes. Never add a parallel branch, relocate manually placed controls or inline an offline container if placement changes.
+- `@env.Gate` selects input as target and second output as source. Use `CustomNodeProperties::addModOutput` order, not input names or wire declaration order. Retain `SwitchTargets` / `Connections` or `ModulationTargets`. Check fixed and explicit counts, including disconnected slots; `control.xfader` allows 2..8.
+- Resolve exact names before aliases. Keep `Mode:CosineHalf` as XML string `Cosine Half`, `Type:LP` as numeric 0 for verified zero-based unit-stepped choices. Emit symbols only when unique.
+- `Range:-100 .. -12 .. 0` puts -12 at normalized 0.5, not the default. Check finite bounds, interior midpoint, positive steps and valid defaults. Unmatched public range defaults to 0..1, default to minimum, current `Value` to default. Preserve distinct state and absent defaults. Keep display formatting separate from parameter state. Arbitrary string choice ranges are unsupported even when explicitly supplied. Do not infer them from indexed catalogue choices.
+- Require explicit external-data counts and public indices; reject unknown types, bad indices, ownership and count conflicts. `Filters[0] => (@hp, @lp)` requires verified single slots when local indices are omitted. Store public `Index` at each local `ComplexData` slot; child position in `ComplexData/<plural>/<singular>` selects the consumer slot. Embedded and unbound data are not public slots. Reverse group scoped fan-out by type/public index.
 
 ## B4 - Components, graph templates and nested parameter interfaces
 
 The 28 containers were an inventory snapshot. The 15 `graph_tests/templates/` comparisons against `StaticNodeWrappers.cpp` cover mid_side, dry_wet, feedback_delay, bipolar_mod, freq_split2-5 and softbypass_switch2-8. See `graph_tests/check_templates.py:177,209`. `NodeContainer.cpp` registers factories; `NodeContainerTypes.h` distinguishes the three `ParallelNode` types.
 
+- accepted: Components, graph templates and nested parameter interfaces
+
+- Verify braced components, nested forwarding, caller-scoped prototype expansion and parameter field cascades using `ParameterRecords.snex` and `ComponentEndpoints.snex`.
+- Check template composition and structural comparisons without treating the inventory as blanket language or DSP coverage.
+
+### Acceptance
+
+- Braced components own nested interfaces, adding a chain for a leaf when necessary. `template Twice<T> = T -> T;` expands caller-scoped audio or cable prototypes, not text. Check arity, recursion, placement and nested forwarding. Accept nested calls and forward references; reject incompatible formal uses. No general scalar graph arguments, graph defaults, variadics or library imports.
+- Preserve `Band1[ID:"Band 1"]` and `Bypassed`. Normalize whitespace only when unique, as in `@life.KillVoice`; literal ID must normalize to the declaration. Never synthesize a `Bypassed` parameter.
+- Cascade individual fields before linking. `Interval:0` clears a target step; use descending bounds or `Inverted:true`, not both. Sort internally with an inversion flag and serialize inversion with swapped bounds. Two bounds request linear; omitted step preserves factory step. Merge `Gain:-6` as `Gain[Value:-6]` through classes and selectors.
+- Compare hierarchy, parameters, ordered edges and canonical structure, not random colours or sound. The bipolar recipe ends at `control.pma`; `TemplateComposition.snex` adds a target.
+- Distinguish split, multi and branch from serial MIDI, frame, fixed/dynamic block and oversampling wrappers. Clone replication is separate from both.
+
 ## B5 - Incomplete-source completion and hover
 
 Implementation evidence is reported for B5 without blanket language coverage.
+
+- accepted: Incomplete-source completion and hover
+
+- Verify incomplete-block cursor handling and generation-independent editor queries.
+
+### Acceptance
+
+- Retain the original cursor context for incomplete blocks. Completion and hover must not invoke generation.
 
 ## B6.1 - Graph-local immediate constants
 
 Implementation evidence is reported for the B6 scaling sequence. Starting points are `tools/snex_compiler/graph_tests/` and `hi_snex/unit_test/snex_GraphFoundationTests.cpp`.
 
+- accepted: Graph-local immediate constants
+
+- Verify `Constants.snex` and consistency with `dsl_Evaluator.cpp`, `dsl_Linker.cpp` and `dsl_OperatorScaling.cpp`.
+
+### Acceptance
+
+- Graph-local `const value` literals precede use. Use `using` for aliases, not text substitution. Reject value-to-value aliases in `const value`.
+- Only value and range allow `=` or braces. Capture balanced bodies and offsets. Substitute compatible literal positions or formula tokens only.
+
 ## B6.2 - Parameterized range constants and shorthand
 
 Implementation evidence is reported for range constants and shorthand.
+
+- accepted: Parameterized range constants and shorthand
+
+- Verify constant arguments, range merging and member projection before parameter resolution.
+
+### Acceptance
+
+- `const range Bipolar<X> = -X .. X;` takes literals or earlier immediate constants. Explicit interval wins. No compile-time arithmetic or typed delegation.
+- Project shorthand only onto nodes with `Value`; real members win. Keep scalar constant arguments distinct from graph formals.
 
 ## B6.3 - Inline expressions and endpoint-driven operator scaling
 
 Implementation evidence is reported for occurrence-specific expression lowering and operator scaling.
 
+- accepted: Inline expressions and endpoint-driven operator scaling
+
+- Verify `InlineExpressions.snex` against `dsl_Evaluator.cpp`, `dsl_Linker.cpp` and `dsl_OperatorScaling.cpp`.
+- Check lossless reverse shorthand and scaling inference across adjacent cable operators.
+
+### Acceptance
+
+- Lower operators per occurrence to audio math or cable PMA after linking endpoints. Reject zero division; use reciprocal multiplication for negative divisors because math.div silences them.
+- Classify anonymous braces as range (cable normalization, not audio), operator (`+=`, `-=`, `*=`, `/=`) or formula. Widen operand bounds minimally, preserve factory defaults and never fold computations. Default anonymous `{ += 0.2 }` to folded `+0.2` unless explicitly styled.
+- Infer one scaling context across adjacent cable operators from linked endpoints. Prefer unscaled where required; diagnose unknown or incompatible contexts.
+- Use `math.expr` or `control.cable_expr`, not a second math parser. Reverse shorthand only losslessly.
+
 ## B6.4 - Range matching and connected oversampling specialization
 
 Implementation evidence includes matching and connectivity-dependent specialization. Oversampling references are `dsl_Linker.cpp:109-133` and `dsl_NetworkReader.cpp:16-18,125`.
+
+- accepted: Range matching and connected oversampling specialization
+
+- Check `Matching.snex` across named and inline edges, declarations, fan-out and unscaled targets.
+- Verify `Oversampling.snex` after wiring, including reverse emission and native option matching.
+
+### Acceptance
+
+- `<=>` inherits right to left until `=>`; runtime flow stays forward. Inherit range, unit and clamped default, never current value. Trace cycles by path. Reject outgoing normaliser matches even with identical ranges, incompatible ranges or labels, and cycles.
+- Resolve fan-out default/unit disagreements explicitly. Explicit range fields must agree; `DefaultValue` and `Unit` can override. Share UI converter mode metadata; never infer from parameter names.
+- `Rate <=> control.converter[Mode:Freq2Ms] => @smoother.SmoothingTime` inherits 20..20000 Hz, midpoint 1000, step 0.1, default 20. Infer arrows in reverse only if fields survive; XML has no arrow provenance.
+- `oversample<4>` and `[Factor:4]` prefer `container.oversample4x`; a Factor cable or `Dynamic:true` selects `container.oversample`, not FilterType automation alone. Factor 1 is dynamic only.
+- Preserve literal factor versus physical `Oversampling` exponent 0..4 (default 1). `<=>` matches native step, default and option labels using the existing hi_zstd converter; `=>` retains source range. Reverse unconnected dynamic with `Dynamic:true`; omit when implied. Reject cables to static-only fields.
 
 ## B6.5 - Raw cables, typed conversions, unit diagnostics and scaling proof
 
@@ -93,6 +215,18 @@ Verify the sink first with a known nonzero constant above unity. The linear prob
 
 Implementation evidence includes local C++-derived Tree-sitter parses and capture queries. These do not verify external grammar publication, Zed revision pin, reinstall or live behavior.
 
+
+- accepted: Template endpoint bindings and editor scaling intelligence
+
+- Check `TemplateEndpoints.snex`, including mixed bare and selected uses, nested calls, forwarding and diagnostics.
+- Verify current editor bindings, arrow facts, warnings and navigation against `tools/snex_compiler/test_lsp.py:395,435,448` and `tools/snex_compiler/Source/snex_LspNavigation.cpp:8-15,38-65`.
+
+### Acceptance
+
+- `Target.FreqRatio` needs a node, not a selected member. Carry call sites and declaration IDs through forwarding. Check `UriError` frames on warnings and errors from templates, using, define and constants.
+- Recover incomplete input without stale results, speculative template inference or interval arithmetic.
+- Hover units, scaling, declared versus inherited ranges, provenance, adapters and fan-out. Complete native signatures and custom outputs including `$any`.
+- Navigate definitions and references including formals in-document; no rename.
 
 ## B.offline - B:X - Inspect a visual network as graph DSL
 

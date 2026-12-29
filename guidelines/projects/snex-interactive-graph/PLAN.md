@@ -6,51 +6,54 @@ Let developers visually tune and debug DSP graphs while keeping the authored scr
 
 ## Milestones
 
-- [ ] H0 - Self-contained interfaces
-  Status: implemented
+- [x] H0 - Self-contained interfaces
+  Status: accepted
   Interview: pending
-- [ ] H1 - Graph identity and declaration resolution
-  Status: implemented
+- [x] H1 - Graph identity and declaration resolution
+  Status: accepted
   Interview: pending
-- [ ] H2 - Interpreted graph loading
-  Status: implemented
+- [x] H2 - Interpreted graph loading
+  Status: accepted
   Interview: pending
 - [x] H4 - F5 recompilation and host lifecycle boundary
   Status: accepted
   Interview: pending
-- [ ] X0 - Synchronize transient literal edits with the authored document
-  Status: implemented
+- [x] X0 - Synchronize transient literal edits with the authored document
+  Status: accepted
   Interview: pending
-- [ ] X1 - Patch effective literals, formulas and safe serial permutations
-  Status: implemented
+- [x] X1 - Patch effective literals, formulas and safe serial permutations
+  Status: accepted
   Interview: pending
-- [ ] X2 - Resolve effective edit sites along graph expansions
-  Status: implemented
+- [x] X2 - Resolve effective edit sites along graph expansions
+  Status: accepted
   Interview: pending
-- [ ] H3 - Network-local wrapped imports and routed compilation
-  Status: implemented
+- [x] H3 - Network-local wrapped imports and routed compilation
+  Status: accepted
   Interview: pending
-- [ ] H3.1 - Independent interpreted debug sessions per placement
-  Status: implemented
+- [x] H3.1 - Independent interpreted debug sessions per placement
+  Status: accepted
   Interview: pending
-- [ ] H3.2 - Placement-aware network debugging and workspace navigation
-  Status: implemented
+- [x] H3.2 - Placement-aware network debugging and workspace navigation
+  Status: accepted
   Interview: pending
-- [ ] D2 - General interpreter breakpoint handling
-  Status: implemented
+- [x] D2 - General interpreter breakpoint handling
+  Status: accepted
   Interview: pending
-- [ ] D3 - General interpreter stepping and instruction movement
-  Status: implemented
+- [x] D3 - General interpreter stepping and instruction movement
+  Status: accepted
   Interview: pending
-- [ ] D4 - General interpreter live receiver inspection
-  Status: implemented
+- [x] D4 - General interpreter live receiver inspection
+  Status: accepted
   Interview: pending
-- [ ] H5.0 - Embedded editor live diagnostics
+- [x] H5.0 - Embedded editor live diagnostics
+  Status: accepted
   Interview: pending
-- [ ] H5.1 - Graph highlighting, ligatures and folding
+- [x] H5.1 - Graph highlighting, ligatures and folding
+  Status: accepted
   Interview: pending
-- [ ] H5.2 - Embedded editor diagnostic integration
+- [x] H5.2 - Embedded editor diagnostic integration
+  Status: accepted
   Interview: pending
-- [ ] H5.3 - Shared graph completion for LSP and embedded editing
-  Status: implemented
+- [x] H5.3 - Shared graph completion for LSP and embedded editing
+  Status: accepted
   Interview: pending

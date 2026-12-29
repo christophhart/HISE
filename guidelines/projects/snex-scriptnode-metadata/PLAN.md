@@ -6,20 +6,20 @@ Provide one reliable, qualified metadata catalogue for the entire scriptnode lib
 
 ## Milestones
 
-- [ ] A - Structural catalogue, configuration and network projection
-  Status: implemented
+- [x] A - Structural catalogue, configuration and network projection
+  Status: accepted
   Interview: pending
-- [ ] C1 - End-to-end fx.reverb metadata and SNEX pilot
-  Status: implemented
+- [x] C1 - End-to-end fx.reverb metadata and SNEX pilot
+  Status: accepted
   Interview: pending
-- [ ] C2 - control.xfader choices and switch-slot pilot
-  Status: implemented
+- [x] C2 - control.xfader choices and switch-slot pilot
+  Status: accepted
   Interview: pending
-- [ ] C3 - envelope.ahdsr endpoint and placement pilot
-  Status: implemented
+- [x] C3 - envelope.ahdsr endpoint and placement pilot
+  Status: accepted
   Interview: pending
-- [ ] C4 - wrap.oversample reversible network pilot
-  Status: implemented
+- [x] C4 - wrap.oversample reversible network pilot
+  Status: accepted
   Interview: pending
 - [ ] C4.1 - Supply qualified headless metadata to ValueTreeBuilder after R
   Requires: #A, #C2

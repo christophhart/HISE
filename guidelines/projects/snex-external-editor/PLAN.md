@@ -6,20 +6,20 @@ Bring HISE's SNEX language tools and debugging experience to external editors su
 
 ## Milestones
 
-- [ ] L1 - Shared headless language queries
-  Status: implemented
+- [x] L1 - Shared headless language queries
+  Status: accepted
   Interview: pending
-- [ ] L2 - Protocol framing and LSP lifecycle
-  Status: implemented
+- [x] L2 - Protocol framing and LSP lifecycle
+  Status: accepted
   Interview: pending
-- [ ] L3 - Versioned snapshots and recoverable and strict diagnostics
-  Status: implemented
+- [x] L3 - Versioned snapshots and recoverable and strict diagnostics
+  Status: accepted
   Interview: pending
-- [ ] L4 - Completion, insertion and shared documentation
-  Status: implemented
+- [x] L4 - Completion, insertion and shared documentation
+  Status: accepted
   Interview: pending
-- [ ] L5 - Hover, definitions, document symbols and graph queries
-  Status: implemented
+- [x] L5 - Hover, definitions, document symbols and graph queries
+  Status: accepted
   Interview: pending
 - [x] G1 - Maintainer acceptance of standalone LSP in live Zed
   Status: accepted
