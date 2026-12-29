@@ -869,6 +869,9 @@ struct NeuralComp : public ScriptnodeExtraComponent<NodeBase>
     }
 };
 
+/** @node math.neural
+ *  Processes audio with the neural network model selected in HISE.
+ */
 template <int NV> struct NeuralNode: public NodeBase
 {
     SN_NODE_ID("neural");
@@ -1473,6 +1476,9 @@ namespace core
 template <typename T> using dp = wrap::data<T, data::dynamic::displaybuffer>;
 
 
+/** @node core.faust
+ *  Runs custom Faust DSP code when Faust JIT support is enabled in HISE.
+ */
 #if !HISE_INCLUDE_FAUST_JIT
 struct faust : public mothernode
 {

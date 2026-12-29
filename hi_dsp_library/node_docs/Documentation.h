@@ -6,6 +6,11 @@ using namespace juce;
 
 /** Optional authoring layer. Neither node construction nor DSL validation requires help text. */
 #if HISE_INCLUDE_SCRIPTNODE_DOCS
+namespace javadoc
+{
+/** Qualified help also covers host factories that project to compositions rather than DSP records. */
+const hise::javadoc::Resource& getResource();
+}
 #if USE_BACKEND
 /** Short editor text only. An empty result leaves the host or project description intact. */
 String shortHelp(const String& factoryPath, const String& parameter = {});

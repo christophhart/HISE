@@ -343,7 +343,7 @@ static int testJavadoc(const juce::File& fixture)
 	{
 		const auto& path = entry.first;
 		const auto& node = entry.second;
-		if (node.kind != md::Node::Leaf) continue;
+		if (node.kind != md::Node::Leaf && node.kind != md::Node::Container) continue;
 		const auto& help = node.documentation;
 		check(("summary/" + path).toRawUTF8(), help.summary.isNotEmpty() && !help.tags.isEmpty());
 		for (const auto& p : node.parameters)
@@ -353,6 +353,46 @@ static int testJavadoc(const juce::File& fixture)
 			check(("parameter/" + path + "." + id).toRawUTF8(), help.get(Help::ParameterHelp, id).isNotEmpty());
 		}
 	}
+	// Host factories can have help without a separate DSP record. Check their native endpoint names,
+	// not the logical graph spelling (eg. Oversampling vs Factor).
+	const auto& nativeHelp = scriptnode::docs::javadoc::getResource();
+	for (String path : { "core.snex_node", "core.snex_osc", "core.snex_shaper", "core.faust", "math.neural" })
+	{
+		auto doc = nativeHelp.find("node", path);
+		const bool deprecated = path.startsWith("core.snex_");
+		check(path.toRawUTF8(), doc && doc->getDescription().isNotEmpty() && !loaded.find(path)
+		      && doc->getDescription().startsWith("Deprecated:") == deprecated
+		      && doc->getTags().contains("deprecated") == deprecated);
+	}
+	auto container = [&](String id, StringArray endpoints = {})
+	{
+		const auto path = "container." + id;
+		auto doc = nativeHelp.find("node", path);
+		check(path.toRawUTF8(), doc && doc->getDescription().isNotEmpty() && !doc->getTags().isEmpty());
+		if (!doc) return;
+		StringArray actual;
+		for (const auto& member : doc->getMembers())
+			if (member.kind != "callback" && member.description.isNotEmpty())
+				actual.add(member.kind + ":" + member.id);
+		check((path + "/members").toRawUTF8(), actual == endpoints);
+		for (auto link : doc->getSeeAlso())
+			check((path + "/" + link).toRawUTF8(), nativeHelp.find("node", link) != nullptr);
+	};
+	for (auto id : { "chain", "split", "multi", "sidechain", "modchain", "midichain", "no_midi", "offline",
+	                 "frame1_block", "frame2_block", "framex_block" })
+		container(id);
+	for (int size = 8; size <= 256; size *= 2) container("fix" + String(size) + "_block");
+	for (int factor = 2; factor <= 16; factor *= 2)
+		container("oversample" + String(factor) + "x", { "param:FilterType" });
+	container("oversample", { "param:Oversampling", "param:FilterType" });
+	container("branch", { "param:Index" });
+	container("clone", { "param:NumClones", "param:SplitSignal" });
+	container("repitch", { "param:RepitchFactor", "param:Interpolation" });
+	container("dynamic_blocksize", { "param:BlockSize" });
+	container("fix_blockx", { "property:BlockSize" });
+	container("soft_bypass", { "property:SmoothingTime" });
+	check("container/callbacks", hasHelp("container.branch", Help::CallbackHelp, "handleHiseEvent", "selected")
+	      && hasHelp("container.chain", Help::CallbackHelp, "process", "same audio buffer"));
 	check("control/triggers", hasHelp("control.bang", Help::ParameterHelp, "Bang", "Each write above 0.5")
 	      && hasHelp("control.midi_cc", Help::ParameterHelp, "EnableMPE", "does not use")
 	      && hasHelp("control.delay_cable", Help::CallbackHelp, "processFrame", "one sample"));

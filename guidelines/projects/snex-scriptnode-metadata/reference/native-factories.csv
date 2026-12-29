@@ -3,34 +3,34 @@ analyse.fft,always,InterpretedNode,"wrap::data<fft,data::dynamic::displaybuffer>
 analyse.goniometer,always,InterpretedNode,"wrap::data<goniometer,data::dynamic::displaybuffer>",,fallback,record,missing,missing,@node
 analyse.oscilloscope,always,InterpretedNode,"wrap::data<oscilloscope,data::dynamic::displaybuffer>",,fallback,record,missing,missing,@node
 analyse.specs,always,raw,SpecNode,SpecNode,same,record,missing,missing,@node
-container.branch,always,raw,BranchNode,,fallback,record,missing,missing,missing
-container.chain,always,raw,ChainNode,,fallback,record,missing,missing,missing
-container.clone,always,raw,CloneNode,,fallback,deferred clone,missing,missing,missing
-container.dynamic_blocksize,always,raw,DynamicBlockSizeNode,,fallback,network container,missing,missing,missing
-container.fix128_block,always,raw,FixedBlockNode<128>,,fallback,via wrap.fix_block,missing,missing,missing
-container.fix16_block,always,raw,FixedBlockNode<16>,,fallback,via wrap.fix_block,missing,missing,missing
-container.fix256_block,always,raw,FixedBlockNode<256>,,fallback,via wrap.fix_block,missing,missing,missing
-container.fix32_block,always,raw,FixedBlockNode<32>,,fallback,via wrap.fix_block,missing,missing,missing
-container.fix64_block,always,raw,FixedBlockNode<64>,,fallback,via wrap.fix_block,missing,missing,missing
-container.fix8_block,always,raw,FixedBlockNode<8>,,fallback,via wrap.fix_block,missing,missing,missing
-container.fix_blockx,always,raw,FixedBlockXNode,,fallback,network container,missing,missing,missing
-container.frame1_block,always,raw,SingleSampleBlock<1>,,fallback,via wrap.frame,missing,missing,missing
-container.frame2_block,always,raw,SingleSampleBlock<2>,,fallback,via wrap.frame,missing,missing,missing
-container.framex_block,always,raw,SingleSampleBlockX,,fallback,network container,missing,missing,missing
-container.midichain,always,raw,MidiChainNode,,fallback,network container,missing,missing,missing
-container.modchain,always,raw,ModulationChainNode,,fallback,composition,missing,missing,missing
-container.multi,always,raw,MultiChannelNode,,fallback,composition,missing,missing,missing
-container.no_midi,always,raw,NoMidiChainNode,,fallback,network container,missing,missing,missing
-container.offline,always,raw,OfflineChainNode,,fallback,composition,missing,missing,missing
-container.oversample,always,raw,OversampleNode<-1>,,fallback,via wrap.oversample,missing,missing,missing
-container.oversample16x,always,raw,OversampleNode<16>,,fallback,via wrap.oversample,missing,missing,missing
-container.oversample2x,always,raw,OversampleNode<2>,,fallback,via wrap.oversample,missing,missing,missing
-container.oversample4x,always,raw,OversampleNode<4>,,fallback,via wrap.oversample,missing,missing,missing
-container.oversample8x,always,raw,OversampleNode<8>,,fallback,via wrap.oversample,missing,missing,missing
-container.repitch,always,raw,RepitchNode,,fallback,network container,missing,missing,missing
-container.sidechain,always,raw,SidechainNode,,fallback,network container,missing,missing,missing
-container.soft_bypass,always,raw,SoftBypassNode,,fallback,composition,missing,missing,missing
-container.split,always,raw,SplitNode,,fallback,composition,missing,missing,missing
+container.branch,always,raw,BranchNode,,fallback,record,missing,missing,@node
+container.chain,always,raw,ChainNode,,fallback,record,missing,missing,@node
+container.clone,always,raw,CloneNode,,fallback,deferred clone,missing,missing,@node
+container.dynamic_blocksize,always,raw,DynamicBlockSizeNode,,fallback,network container,missing,missing,@node
+container.fix128_block,always,raw,FixedBlockNode<128>,,fallback,via wrap.fix_block,missing,missing,@node
+container.fix16_block,always,raw,FixedBlockNode<16>,,fallback,via wrap.fix_block,missing,missing,@node
+container.fix256_block,always,raw,FixedBlockNode<256>,,fallback,via wrap.fix_block,missing,missing,@node
+container.fix32_block,always,raw,FixedBlockNode<32>,,fallback,via wrap.fix_block,missing,missing,@node
+container.fix64_block,always,raw,FixedBlockNode<64>,,fallback,via wrap.fix_block,missing,missing,@node
+container.fix8_block,always,raw,FixedBlockNode<8>,,fallback,via wrap.fix_block,missing,missing,@node
+container.fix_blockx,always,raw,FixedBlockXNode,,fallback,network container,missing,missing,@node
+container.frame1_block,always,raw,SingleSampleBlock<1>,,fallback,via wrap.frame,missing,missing,@node
+container.frame2_block,always,raw,SingleSampleBlock<2>,,fallback,via wrap.frame,missing,missing,@node
+container.framex_block,always,raw,SingleSampleBlockX,,fallback,network container,missing,missing,@node
+container.midichain,always,raw,MidiChainNode,,fallback,network container,missing,missing,@node
+container.modchain,always,raw,ModulationChainNode,,fallback,composition,missing,missing,@node
+container.multi,always,raw,MultiChannelNode,,fallback,composition,missing,missing,@node
+container.no_midi,always,raw,NoMidiChainNode,,fallback,network container,missing,missing,@node
+container.offline,always,raw,OfflineChainNode,,fallback,composition,missing,missing,@node
+container.oversample,always,raw,OversampleNode<-1>,,fallback,via wrap.oversample,missing,missing,@node
+container.oversample16x,always,raw,OversampleNode<16>,,fallback,via wrap.oversample,missing,missing,@node
+container.oversample2x,always,raw,OversampleNode<2>,,fallback,via wrap.oversample,missing,missing,@node
+container.oversample4x,always,raw,OversampleNode<4>,,fallback,via wrap.oversample,missing,missing,@node
+container.oversample8x,always,raw,OversampleNode<8>,,fallback,via wrap.oversample,missing,missing,@node
+container.repitch,always,raw,RepitchNode,,fallback,network container,missing,missing,@node
+container.sidechain,always,raw,SidechainNode,,fallback,network container,missing,missing,@node
+container.soft_bypass,always,raw,SoftBypassNode,,fallback,composition,missing,missing,@node
+container.split,always,raw,SplitNode,,fallback,composition,missing,missing,@node
 control.bang,always,InterpretedCableNode,"control::bang<1,parameter::dynamic_base_holder>","control::bang<NUM_POLYPHONIC_VOICES,parameter::dynamic_base_holder>",pair,record,missing,missing,@node
 control.bipolar,always,InterpretedCableNode,"control::bipolar<1,parameter::dynamic_base_holder>","control::bipolar<NUM_POLYPHONIC_VOICES,parameter::dynamic_base_holder>",pair,record,missing,missing,@node
 control.blend,always,InterpretedCableNode,"control::blend<1,parameter::dynamic_base_holder>","control::blend<NUM_POLYPHONIC_VOICES,parameter::dynamic_base_holder>",pair,record,missing,missing,@node
@@ -81,8 +81,8 @@ control.xfader,always,InterpretedCableNode,faders::NodeType,,fallback,record,mis
 control.xy,always,InterpretedCableNode,control::xy_editor::NodeType,,fallback,record,missing,missing,@node
 core.clock_ramp,always,InterpretedModNode,"dp<clock_ramp<1,true>>","dp<clock_ramp<NUM_POLYPHONIC_VOICES,true>>",pair,record,missing,missing,@node
 core.extra_mod,always,InterpretedModNode,"dp<extra_mod<1,ei,ec>>","dp<extra_mod<NUM_POLYPHONIC_VOICES,ei,ec>>",pair,record,POLY/StereoMono,POLY/StereoMono,@node
-core.faust,!HISE_INCLUDE_FAUST_JIT,InterpretedNode,faust,,fallback,host source/model,missing,missing,missing
-core.faust,HISE_INCLUDE_FAUST_JIT,raw,faust::faust_jit_node<1>,faust::faust_jit_node<NUM_POLYPHONIC_VOICES>,pair,host source/model,missing,missing,missing
+core.faust,!HISE_INCLUDE_FAUST_JIT,InterpretedNode,faust,,fallback,host source/model,missing,missing,@node
+core.faust,HISE_INCLUDE_FAUST_JIT,raw,faust::faust_jit_node<1>,faust::faust_jit_node<NUM_POLYPHONIC_VOICES>,pair,host source/model,missing,missing,@node
 core.file_player,always,InterpretedNode,mono_file_player,poly_file_player,pair,record,POLY/Stereo,POLY/Stereo,@node
 core.fix_delay,always,InterpretedNode,fix_delay,,fallback,record,MONO/StereoMono,MONO/StereoMono,@node
 core.fm,always,InterpretedNode,fm,,fallback,record,MONO/Mono,MONO/Mono,@node
@@ -100,9 +100,9 @@ core.pitch_mod,always,InterpretedModNode,"dp<pitch_mod<1,pci,pc>>","dp<pitch_mod
 core.ramp,always,InterpretedModNode,"dp<ramp<1,true>>","dp<ramp<NUM_POLYPHONIC_VOICES,true>>",pair,record,POLY/StereoMono,POLY/StereoMono,@node
 core.recorder,always,InterpretedNode,"wrap::data<core::recorder,data::dynamic::audiofile>",,fallback,record,missing,missing,@node
 core.smoother,always,InterpretedNode,smoother<1>,smoother<NUM_POLYPHONIC_VOICES>,pair,record,POLY/Mono,POLY/Mono,@node
-core.snex_node,HISE_INCLUDE_SNEX,InterpretedModNode,core::snex_node,,fallback,host source/model,missing,missing,missing
-core.snex_osc,HISE_INCLUDE_SNEX,InterpretedNode,"snex_osc<1,SnexOscillator>","snex_osc<NUM_POLYPHONIC_VOICES,SnexOscillator>",pair,host source/model,missing,missing,missing
-core.snex_shaper,HISE_INCLUDE_SNEX,InterpretedNode,waveshapers::dynamic::NodeType,,fallback,host source/model,missing,missing,missing
+core.snex_node,HISE_INCLUDE_SNEX,InterpretedModNode,core::snex_node,,fallback,host source/model,missing,missing,@node
+core.snex_osc,HISE_INCLUDE_SNEX,InterpretedNode,"snex_osc<1,SnexOscillator>","snex_osc<NUM_POLYPHONIC_VOICES,SnexOscillator>",pair,host source/model,missing,missing,@node
+core.snex_shaper,HISE_INCLUDE_SNEX,InterpretedNode,waveshapers::dynamic::NodeType,,fallback,host source/model,missing,missing,@node
 core.stretch_player,always,InterpretedNode,mono_stretch_player,poly_stretch_player,pair,record,missing,missing,@node
 core.table,always,InterpretedModNode,"wrap::data<core::table,data::dynamic::table>",,fallback,record,missing,missing,@node
 dynamics.comp,always,InterpretedModNode,dp<comp>,dp<wrap::illegal_poly<comp>>,illegal,record,MONO/StereoMono,MONO/StereoMono,@node
@@ -154,7 +154,7 @@ math.map,always,InterpretedNode,map,,fallback,record,MONO/StereoMono,MONO/Stereo
 math.mod2sig,always,InterpretedNode,mod2sig<1>,,fallback,record,POLY/StereoMono,POLY/StereoMono,@node
 math.mod_inv,always,InterpretedNode,mod_inv<1>,,fallback,record,POLY/StereoMono,POLY/StereoMono,@node
 math.mul,always,InterpretedNode,mul<1>,mul<NUM_POLYPHONIC_VOICES>,pair,record,POLY/StereoMono,POLY/StereoMono,@node
-math.neural,always,raw,NeuralNode<1>,NeuralNode<NUM_POLYPHONIC_VOICES>,pair,host source/model,missing,missing,missing
+math.neural,always,raw,NeuralNode<1>,NeuralNode<NUM_POLYPHONIC_VOICES>,pair,host source/model,missing,missing,@node
 math.pack,always,InterpretedNode,"wrap::data<pack,data::dynamic::sliderpack>",,fallback,record,MONO/StereoMono,MONO/StereoMono,@node
 math.pi,always,InterpretedNode,pi<1>,,fallback,record,POLY/StereoMono,POLY/StereoMono,@node
 math.pow,always,InterpretedNode,pow<1>,pow<NUM_POLYPHONIC_VOICES>,pair,record,POLY/StereoMono,POLY/StereoMono,@node

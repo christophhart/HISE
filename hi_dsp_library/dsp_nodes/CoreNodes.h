@@ -623,11 +623,14 @@ public:
     }
     @endcode
  */
+/** @node core.snex_shaper
+ *  Deprecated: Shapes audio with a custom SNEX transfer function.
+ *  @tags deprecated, snex
+ */
 template <class ShaperType> struct snex_shaper
 {
 	SN_NODE_ID("snex_shaper");
 	SN_GET_SELF_AS_OBJECT(snex_shaper);
-	SN_DESCRIPTION("A custom waveshaper using SNEX");
 
 	SN_EMPTY_HANDLE_EVENT;
 	
@@ -2490,6 +2493,10 @@ template <typename T> struct snex_osc_base: public mothernode
 	T oscType;
 };
 
+/** @node core.snex_osc
+ *  Deprecated: Generates audio with a custom SNEX oscillator.
+ *  @tags deprecated, snex
+ */
 template <int NV, typename T> struct snex_osc : public snex_osc_base<T>,
 												public polyphonic_base
 {
@@ -2519,7 +2526,6 @@ template <int NV, typename T> struct snex_osc : public snex_osc_base<T>,
 
 	SN_POLY_NODE_ID("snex_osc");
 	SN_GET_SELF_AS_OBJECT(snex_osc);
-	SN_DESCRIPTION("A custom oscillator node using SNEX");
 
 	snex_osc() :
 		polyphonic_base(getStaticId(), true)

@@ -41,17 +41,14 @@ using namespace snex;
 namespace core
 {
 
-/** A general purpose node with all callbacks.
-    @ingroup snex_nodes
- 
-    This node is the most comprehensive one and offers the complete set of callbacks.
-    Depending on your use case, it might be easier to use one of the more specialised callbacks.
-*/
+/** @node core.snex_node
+ *  Deprecated: Runs custom SNEX code with the full set of node callbacks.
+ *  @tags deprecated, snex
+ */
 struct snex_node : public SnexSource
 {
 	SN_NODE_ID("snex_node");
 	SN_GET_SELF_AS_OBJECT(snex_node);
-	SN_DESCRIPTION("A generic SNEX node with the complete callback set");
 
 	static constexpr bool isPolyphonic() { return false; }
 	static constexpr bool isProcessingHiseEvent() { return true; };

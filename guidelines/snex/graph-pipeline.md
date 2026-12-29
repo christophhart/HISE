@@ -140,8 +140,16 @@ does not supply the custom source. `control.ppq` and `core.clock_ramp` resolve t
 host initialisation. Tempo factors still use host startup. `core.table` and `math.table` share neither
 an execution contract nor a lookup key.
 
-Containers use the existing composition and wrapper projections. The 15 template factories expand
-recipes, not native leaf classes. Run `python -B tools/snex_compiler/graph_tests/check_native_families.py`
+Containers use the existing composition and wrapper projections. Look up host help by the exact
+`container.*` factory path, including fixed variants. A help entry does not imply a graph node or a
+handwritten SNEX type. For example, `container.oversample` exposes `Oversampling` (an exponent), while
+`oversample<4>` specifies a multiplier. `container.fix_blockx.BlockSize` is a property, not the indexed
+parameter on `container.dynamic_blocksize`.
+
+Host help is not a compiler binding. `core.snex_node`, `core.snex_osc` and `core.snex_shaper` are
+deprecated. `core.faust` and `math.neural` describe host-provided processing, not SNEX targets.
+
+The 15 template factories expand recipes, not native leaf classes. Run `python -B tools/snex_compiler/graph_tests/check_native_families.py`
 with the Debug compiler on PATH for graph-to-XML checks, import compilation and block/frame examples.
 `check_templates.py` covers the recipes separately. Neither test establishes deployment support.
 

@@ -25,3 +25,7 @@
 - C5.4: Place qualified @node Javadoc above the public class, template, using alias or alias-generating macro invocation. This supersedes separate pilot prose files and SN_DESCRIPTION on migrated builtins; migrate dependent readers before removal.
 
 - C5.4: Review exploration reports alongside final website prose and follow meaningful delegated callbacks into their implementations. This supersedes relying on final prose or delegation alone to establish callback behavior.
+
+- C7: The shared catalogue must define logical wrapper identity, DSL spellings, specialization arguments and supported reversible factory mappings. This supersedes hardcoded wrapper conventions in the normalizer, network helpers and linker.
+
+- C5.4: Mark core.snex_node, core.snex_osc and core.snex_shaper deprecated in help. Limit core.faust and math.neural to concise descriptions without SNEX compilation support. This replaces general help migration expectations for these five host-defined paths.

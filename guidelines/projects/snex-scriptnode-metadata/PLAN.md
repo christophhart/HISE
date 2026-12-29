@@ -45,3 +45,6 @@ Provide one reliable, qualified metadata catalogue for the entire scriptnode lib
 - [ ] C6 - Project node catalogue and shared language metadata
   Requires: #A
   Interview: pending
+- [ ] C7 - Resolve logical wrappers through the shared catalogue
+  Requires: #C4
+  Interview: pending

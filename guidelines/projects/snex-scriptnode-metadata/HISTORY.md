@@ -217,9 +217,28 @@ Revisit these source observations at wrap-up. See the [C5.3 family review](refer
 - math.clip clamps samples in block mode but multiplies by the clamped sample in frame mode. The discrepancy was documented without changing DSP.
 - The enrichment guide requests reset behavior, but the fx.reverb exploration stopped at r.reset() and the final website prose omitted reset entirely. Following the JUCE delegation exposed the actual delay-buffer behavior.
 - dynamics.gate and dynamics.limiter ignore Ratio despite enrichment claims, and filters.allpass retains internal filter history on reset. Help records the observed implementation behavior without DSP changes.
+- envelope.silent_killer ignores Threshold and core.recorder State labels are reversed relative to implementation. Both discrepancies were documented without DSP changes.
+- Unlike the website prose, control.bang triggers on every high write rather than only rising edges, and control.midi_cc stores EnableMPE without using it.
+- Fixed-block containers can end with a shorter chunk. Clone Parallel mode adds results to the original input, whereas Copy mode replaces the input with the summed results.
+- The 15 template factories represent six network recipe families that expand into ordinary nodes and containers, without independent DSP implementations or handwritten SNEX types. Equivalent DSL recipes already have structural regression coverage.
+
+#### Friction
+
+- LSP tests could mistake a diagnostics notification for a completion reply. Explicitly waiting for document diagnostics resolved the race.
+- The diagnostics race recurred in four hover tests during control migration. Synchronizing those checks restored all 24 focused LSP tests.
 
 <!-- end implementation reflection -->
 
 - archive: Migrated the three help pilots and 24 math nodes to native Javadoc. Added qualified help lookup for node creation and parameter tooltips. Hizywizard regeneration passed.
 
 - archive: Removed the empty fx.reverb handleHiseEvent description and documented reset clearing the comb and allpass delay buffers. Regenerated and verified help.
+
+- archive: Migrated all 42 direct core, envelope and routing records to native Javadoc. Passed 212 Javadoc checks, 23 LSP/OpenAPI tests and 27 graph foundation tests. HISE backend remains unverified.
+
+- archive: Migrated all 48 control nodes, completing native Javadoc for 147 direct DSP leaves with 364 parameter descriptions. Reverb Width remains withheld. Passed 575 Javadoc checks, 24 LSP/OpenAPI tests, 27 graph foundation tests and native family CLI probes.
+
+- archive: Corrected control.delay_cable catalogue classification because its countdown requires processed samples. CLI verified explicit Graph placement succeeds and inline placement is rejected.
+
+- archive: Migrated all 28 containers to native help, reconciled 12 parameter occurrences and two container properties, and removed 17 duplicate description overrides. Hizywizard checks, 670 Javadoc checks, 24 LSP/OpenAPI tests, 27 graph foundation tests and native family expansion passed. HISE editor verification remains outstanding.
+
+- archive: Added deprecation descriptions and tags for the three core.snex_* factories and concise descriptions for core.faust and math.neural. Native help now covers all 180 non-template factory paths. Generation, inventory and 675 Javadoc checks passed. No compiler bindings or DSP changes.

@@ -41,6 +41,8 @@
 
 - Sync progress: Native help now covers 59 factory paths, including completed analyse, dynamics, filters, fx and jdsp families plus math.expr. Passed 59 binding checks, 22 LSP/OpenAPI tests and 27 graph foundation tests. Remaining families, search tags, website projection and final verification are outstanding.
 
+- Sync progress: Containers, templates, host-defined exceptions and remaining API projection work are outstanding.
+
 ## C5 - Library-wide extraction, one-time migration and consumer coverage
 
 - Automate inventory comparisons for missing structural facts, registrations and documentation. Collect C5.1-C5.4 evidence and run the combined regression checks below.
@@ -67,3 +69,14 @@
 
 - Verify graph completion and hover with the combined catalogue, including qualified name collisions, variant grouping, missing metadata and unchanged builtin-only results. Expose project type facts for handwritten SNEX analysis, not just graph suggestions.
 - Verify separate project snapshots with identical node IDs cannot contaminate one another. No dependency on C5 bulk migration or the CLI inspection command.
+
+## C7 - Resolve logical wrappers through the shared catalogue
+
+- Extend C4's reversible oversampling pilot to all logical wrappers. Make the catalogue authoritative for qualified identity, accepted DSL spellings, specialization argument names and valid values, and forward/reverse physical factory mappings where supported.
+- Cover `wrap.frame` and `wrap.fix_block` alongside `wrap.oversample`, `wrap.fix` and `wrap.frame_x`. Distinguish graph syntax, network factories and target-only bindings. Do not infer support from a `wrap.` prefix or add new syntax just because a record exists.
+- Replace wrapper ID lists and naming conventions in `dsl_Normalizer.cpp`, `NetworkHelpers.cpp` and `dsl_Linker.cpp` with shared lookups usable by other consumers without running the normalizer. Keep this independent of C5.4 help migration, C4.1 generator integration and C6 project discovery.
+
+### Acceptance
+
+- Verify a non-normalizer consumer can resolve the same wrapper IDs, arguments and supported projections from the catalogue alone, with help disabled. Reject ambiguous mappings, unknown wrappers and unsupported specializations.
+- Round-trip supported frame widths, fixed block sizes and fixed/dynamic oversampling through graph and network projections. Preserve existing DSL spellings, XML factory paths, factor/exponent conversions and diagnostics. Update `guidelines/snex/graph-pipeline.md` and applicable examples.

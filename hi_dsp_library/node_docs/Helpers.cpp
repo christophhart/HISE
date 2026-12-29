@@ -829,6 +829,8 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	pilot.push_back(Factory{"envelope"}.registeredNode<envelope::voice_manager>());
 	auto& branch = networkNode("container.branch");
 	branch.kind = Node::Container;
+	branch.callbacks = { { Callback::Process, Callback::Implementation::Active },
+	                     { Callback::HandleHiseEvent, Callback::Implementation::Active } };
 	branch.voicePolicy = Node::VoicePolicy::MonoFallback;
 	input(branch, "Index", { 0, 10, 1 }, 0);
 	auto& send = networkNode("routing.send");
@@ -1002,6 +1004,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	Node chain;
 	chain.factoryPath = "container.chain";
 	chain.kind = Node::Container;
+	chain.callbacks = { { Callback::Process, Callback::Implementation::Active } };
 	chain.voicePolicy = Node::VoicePolicy::MonoFallback;
 	chain.configuration.cpp.type = chain.configuration.snex.type = "container::chain";
 	chain.parameterPrefix = "parameter::empty";

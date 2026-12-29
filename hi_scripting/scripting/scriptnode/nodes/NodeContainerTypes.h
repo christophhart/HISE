@@ -37,6 +37,13 @@ namespace scriptnode
 using namespace juce;
 using namespace hise;
 
+/** @node container.chain
+ *  Runs children in order, feeding each child's output into the next.
+ *  @callback process: Children share the same audio buffer. Bypassing the chain passes the input through unchanged.
+ *  @tags container, serial, group
+ *  @see container.split
+ *  @see container.soft_bypass
+ */
 class ChainNode : public SerialNode
 {
 	using InternalWrapper = bypass::simple<SerialNode::DynamicSerialProcessor>;
@@ -57,8 +64,6 @@ public:
 	void handleHiseEvent(HiseEvent& e) final override;
 	void reset() final override { wrapper.reset(); }
 
-	String getNodeDescription() const override { return "A container for serial processing of nodes"; }
-
 private:
 
 	InternalWrapper wrapper;
@@ -68,6 +73,13 @@ private:
 
 
 
+/** @node container.modchain
+ *  Runs modulation sources on a separate mono signal without changing the audio.
+ *  @callback prepare: In block mode, reduces the sample rate and block size by the HISE event raster.
+ *  @callback process: Clears the control buffer before running the children so each block starts from silence.
+ *  @tags container, modulation, control rate
+ *  @see container.offline
+ */
 class ModulationChainNode : public SerialNode
 {
 public:
@@ -88,7 +100,6 @@ public:
 	int getBlockSizeForChildNodes() const override;
 	double getSampleRateForChildNodes() const override;
 
-	String getNodeDescription() const override { return "a serial chain optimized for modulation sources"; }
 
 private:
 
@@ -97,6 +108,13 @@ private:
 	wrap::fix<1, wrap::control_rate<SerialNode::DynamicSerialProcessor>> obj;
 };
 
+/** @node container.midichain
+ *  Delivers MIDI events to a serial chain at their sample positions.
+ *  @callback process: Splits the block at each non-ignored event, dispatches it, then resumes audio processing.
+ *  @warning Use block processing at the original sample rate.
+ *  @tags container, midi, events
+ *  @see container.no_midi
+ */
 class MidiChainNode : public SerialNode
 {
 public:
@@ -115,13 +133,18 @@ public:
 		return Colour(MIDI_PROCESSOR_COLOUR);
 	}
     
-	String getNodeDescription() const override { return "Sends MIDI events to child nodes"; }
 
 private:
 
 	wrap::event<SerialNode::DynamicSerialProcessor> obj;
 };
 
+/** @node container.no_midi
+ *  Runs a serial audio chain without forwarding MIDI event callbacks to its children.
+ *  @callback process: Passes the original block to the chain without splitting it at event positions.
+ *  @tags container, midi, events
+ *  @see container.midichain
+ */
 class NoMidiChainNode : public SerialNode
 {
 public:
@@ -136,7 +159,6 @@ public:
 	void handleHiseEvent(HiseEvent& e) final override;
 	void reset() final override;
 
-	String getNodeDescription() const override { return "Prevents child nodes from processing MIDI events"; }
 
 private:
 
@@ -144,6 +166,12 @@ private:
 };
 
 
+/** @node container.soft_bypass
+ *  Crossfades between the dry input and the processed chain when bypass changes.
+ *  @property SmoothingTime: Duration of the bypass fade in milliseconds. Defaults to 20 ms.
+ *  @tags container, bypass, smoothing, crossfade
+ *  @see container.chain
+ */
 class SoftBypassNode : public SerialNode
 {
 public:
@@ -160,7 +188,6 @@ public:
 
 	void setBypassed(bool shouldBeBypassed) override;
 
-	String getNodeDescription() const override { return "Allows soft bypassing without clicks"; }
 
 	void updateSmoothingTime(Identifier id, var newValue);
 
@@ -173,6 +200,12 @@ private:
 	WrapperType obj;
 };
 
+/** @node container.offline
+ *  Groups controls that only need parameter changes, outside the audio and MIDI processing path.
+ *  @callback prepare: Prepares the children with the network settings even though they receive no audio blocks.
+ *  @tags container, offline, control
+ *  @see container.modchain
+ */
 class OfflineChainNode : public SerialNode
 {
 public:
@@ -217,6 +250,15 @@ template <typename T> struct clone
 	- rename everything from dupli to clone
 	- remove all old unisono stuff
 */
+/** @node container.clone
+ *  Runs multiple copies of the same chain in series or sums their outputs.
+ *  @param NumClones: Number of active copies, starting with the first. This does not create new copies.
+ *  @param SplitSignal: Serial chains the copies. Parallel feeds them silence. Copy feeds each the original input.
+ *  @callback process: Parallel adds the results to the input. Copy replaces the input with their sum.
+ *  @tags container, clone, parallel, serial
+ *  @see container.split
+ *  @see control.clone_cable
+ */
 class CloneNode : public SerialNode
 {
 public:
@@ -238,7 +280,6 @@ public:
 
 	SCRIPTNODE_FACTORY(CloneNode, "clone");
 
-	String getNodeDescription() const override { return "An array of equal nodes with dynamic resizing"; }
 
 	virtual bool hasFixedParameters() const { return true; }
 
@@ -442,6 +483,43 @@ private:
 
 
 
+/** @node container.oversample2x
+ *  Runs the child chain at twice the input sample rate.
+ *  @param FilterType: Selects Polyphase or FIR filtering for upsampling and downsampling.
+ *  @callback process: Upsamples each block, runs the chain, then filters it back to the original rate.
+ *  @tags container, oversampling, aliasing
+ *  @see container.oversample
+ */
+/** @node container.oversample4x
+ *  Runs the child chain at four times the input sample rate.
+ *  @param FilterType: Selects Polyphase or FIR filtering for upsampling and downsampling.
+ *  @callback process: Upsamples each block, runs the chain, then filters it back to the original rate.
+ *  @tags container, oversampling, aliasing
+ *  @see container.oversample
+ */
+/** @node container.oversample8x
+ *  Runs the child chain at eight times the input sample rate.
+ *  @param FilterType: Selects Polyphase or FIR filtering for upsampling and downsampling.
+ *  @callback process: Upsamples each block, runs the chain, then filters it back to the original rate.
+ *  @tags container, oversampling, aliasing
+ *  @see container.oversample
+ */
+/** @node container.oversample16x
+ *  Runs the child chain at sixteen times the input sample rate.
+ *  @param FilterType: Selects Polyphase or FIR filtering for upsampling and downsampling.
+ *  @callback process: Upsamples each block, runs the chain, then filters it back to the original rate.
+ *  @tags container, oversampling, aliasing
+ *  @see container.oversample
+ */
+/** @node container.oversample
+ *  Runs the child chain at a selectable multiple of the input sample rate to reduce aliasing.
+ *  @param Oversampling: Selects the rate by index: 0 disables oversampling, 1 to 4 select 2x, 4x, 8x and 16x.
+ *  @param FilterType: Selects Polyphase or FIR filtering for upsampling and downsampling.
+ *  @callback process: Upsamples each block, runs the chain, then filters it back to the original rate.
+ *  @tags container, oversampling, aliasing
+ *  @see container.oversample2x
+ *  @see container.repitch
+ */
 template <int OversampleFactor> class OversampleNode : public SerialNode
 {
 public:
@@ -572,7 +650,6 @@ public:
 
 	void setBypassed(bool shouldBeBypassed) override;
 
-	String getNodeDescription() const override { return "Processes the child nodes with a higher samplerate"; }
 
 	void prepare(PrepareSpecs ps) override;
 	void reset() final override;
@@ -583,6 +660,14 @@ public:
 	wrap::oversample<OversampleFactor, SerialNode::DynamicSerialProcessor> obj;
 };
 
+/** @node container.repitch
+ *  Resamples mono or stereo audio around a chain to change the pitch heard by its children.
+ *  @param RepitchFactor: Higher values raise the input pitch for the children and reduce their sample count.
+ *  @param Interpolation: Selects Cubic, Linear or None for both resampling passes.
+ *  @callback process: Divides the block length by the factor, rounds to whole samples, then restores the input length.
+ *  @tags container, pitch, resampling
+ *  @see container.oversample
+ */
 class RepitchNode : public SerialNode
 {
 public:
@@ -591,7 +676,6 @@ public:
     
     SCRIPTNODE_FACTORY(RepitchNode, "repitch");
 
-    String getNodeDescription() const override { return "Resamples the audio signal and processes its child nodes with a different sample rate"; }
 
     RepitchNode(DspNetwork* network, ValueTree d);
 
@@ -649,6 +733,42 @@ public:
     wrap::repitch<DynamicSerialProcessor, wrap::interpolators::dynamic> obj;
 };
 
+/** @node container.fix8_block
+ *  Runs the child chain in chunks of up to 8 samples for frequent block updates.
+ *  @callback process: Processes a shorter final chunk without padding it or waiting for the next block.
+ *  @tags container, block size, modulation
+ *  @see container.fix_blockx
+ */
+/** @node container.fix16_block
+ *  Runs the child chain in chunks of up to 16 samples for more frequent block updates.
+ *  @callback process: Processes a shorter final chunk without padding it or waiting for the next block.
+ *  @tags container, block size, modulation
+ *  @see container.fix_blockx
+ */
+/** @node container.fix32_block
+ *  Runs the child chain in chunks of up to 32 samples for more frequent block updates.
+ *  @callback process: Processes a shorter final chunk without padding it or waiting for the next block.
+ *  @tags container, block size, modulation
+ *  @see container.fix_blockx
+ */
+/** @node container.fix64_block
+ *  Runs the child chain in chunks of up to 64 samples.
+ *  @callback process: Processes a shorter final chunk without padding it or waiting for the next block.
+ *  @tags container, block size, modulation
+ *  @see container.fix_blockx
+ */
+/** @node container.fix128_block
+ *  Runs the child chain in chunks of up to 128 samples.
+ *  @callback process: Processes a shorter final chunk without padding it or waiting for the next block.
+ *  @tags container, block size, modulation
+ *  @see container.fix_blockx
+ */
+/** @node container.fix256_block
+ *  Runs the child chain in chunks of up to 256 samples.
+ *  @callback process: Processes a shorter final chunk without padding it or waiting for the next block.
+ *  @tags container, block size, modulation
+ *  @see container.fix_blockx
+ */
 template <int B> class FixedBlockNode : public SerialNode
 {
 public:
@@ -657,7 +777,6 @@ public:
 
 	SCRIPTNODE_FACTORY(FixedBlockNode<B>, "fix" + String(FixedBlockSize) + "_block");
 
-	String getNodeDescription() const override { return "Split the audio signal into fixed length chunks of " + String(B) + " samples."; }
 
 	FixedBlockNode(DspNetwork* network, ValueTree d);
 
@@ -683,6 +802,13 @@ public:
 };
 
 
+/** @node container.fix_blockx
+ *  Splits incoming audio into chunks with a maximum size set by a property.
+ *  @property BlockSize: Selects a power of two from 8 to 512 samples. Defaults to 64.
+ *  @callback process: Runs the chain once per chunk, including any shorter remainder.
+ *  @tags container, block size, modulation
+ *  @see container.dynamic_blocksize
+ */
 class FixedBlockXNode : public SerialNode
 {
 public:
@@ -748,7 +874,6 @@ public:
 
 	SCRIPTNODE_FACTORY(FixedBlockXNode, "fix_blockx");
 
-	String getNodeDescription() const override { return "Split the audio signal into adjustable fixed length chunks"; }
 
 	FixedBlockXNode(DspNetwork* network, ValueTree d);
 
@@ -772,13 +897,20 @@ public:
 	wrap::fix_blockx<DynamicSerialProcessor, DynamicBlockProperty> obj;
 };
 
+/** @node container.dynamic_blocksize
+ *  Switches the child chain between frame processing and adjustable block processing.
+ *  @param BlockSize: Index 0 selects individual frames. Indices 1 to 7 select 8, 16, 32, 64, 128, 256 or 512 samples.
+ *  @callback process: Uses the frame callback at size 1. Larger sizes split the block without padding the last chunk.
+ *  @tags container, block size, frame
+ *  @see container.fix_blockx
+ *  @see container.framex_block
+ */
 class DynamicBlockSizeNode : public SerialNode
 {
 public:
     
     SCRIPTNODE_FACTORY(DynamicBlockSizeNode, "dynamic_blocksize");
 
-    String getNodeDescription() const override { return "A container that processes its childnode with a dynamic buffer size"; }
 
     DynamicBlockSizeNode(DspNetwork* network, ValueTree d);
 
@@ -821,6 +953,14 @@ private:
 	wrap::dynamic_blocksize<DynamicSerialProcessor> obj;
 };
 
+/** @node container.split
+ *  Sends the same input to every child and sums their outputs.
+ *  @callback process: Preserves the original input for each path. The sum is not divided by the number of paths.
+ *  @warning Two identical dry paths double the signal level.
+ *  @tags container, parallel, mix
+ *  @see container.multi
+ *  @see container.branch
+ */
 class SplitNode : public ParallelNode
 {
 public:
@@ -829,7 +969,6 @@ public:
 
 	SCRIPTNODE_FACTORY(SplitNode, "split");
 
-	String getNodeDescription() const override { return "Processes each node independently and sums up the output."; }
 
 	void prepare(PrepareSpecs ps) override;
 	void reset() final override;
@@ -965,6 +1104,13 @@ public:
 };
 
 
+/** @node container.multi
+ *  Assigns each child a separate group of consecutive audio channels.
+ *  @callback process: Each child modifies only its own channels in place. The outputs are not summed.
+ *  @tags container, channels, routing
+ *  @see container.split
+ *  @see container.sidechain
+ */
 class MultiChannelNode : public ParallelNode
 {
 public:
@@ -973,7 +1119,6 @@ public:
 
 	SCRIPTNODE_FACTORY(MultiChannelNode, "multi");
 
-	String getNodeDescription() const override { return "Process every channel with a different child node"; }
 
 	void prepare(PrepareSpecs ps) final override;
 	void reset() final override;
@@ -987,6 +1132,14 @@ public:
 	Range<int> channelRanges[NUM_MAX_CHANNELS];
 };
 
+/** @node container.branch
+ *  Routes audio and events to one child at a time.
+ *  @param Index: Selects the child by position, starting at zero. Fractional values round to the nearest index.
+ *  @callback process: Only the selected child advances. Switching paths does not crossfade their outputs.
+ *  @callback handleHiseEvent: Sends each event to the child selected when the event arrives.
+ *  @tags container, branch, switch, routing
+ *  @see container.split
+ */
 class BranchNode : public ParallelNode
 {
 public:
@@ -997,7 +1150,6 @@ public:
 
 	void updateIndexLimit(ValueTree, bool wasAdded);
 
-	String getNodeDescription() const override { return "Processes a single child based on the branch index"; }
 
 	enum Parameters
     {
@@ -1029,6 +1181,13 @@ public:
 	int currentIndex = 0;
 };
 
+/** @node container.framex_block
+ *  Runs the chain one sample at a time using the surrounding network's channel count.
+ *  @callback process: Groups simultaneous channel samples into a frame and runs all children before the next frame.
+ *  @tags container, frame, sample
+ *  @see container.frame1_block
+ *  @see container.frame2_block
+ */
 class SingleSampleBlockX : public SerialNode
 {
 public:
@@ -1037,7 +1196,6 @@ public:
 
 	SCRIPTNODE_FACTORY(SingleSampleBlockX, "framex_block");
 
-	String getNodeDescription() const override { return "Enables per sample processing for the child nodes."; }
 
 	void setBypassed(bool shouldBeBypassed) override;
 
@@ -1052,6 +1210,13 @@ public:
 	AudioSampleBuffer leftoverBuffer;
 };
 
+/** @node container.sidechain
+ *  Adds a second bank of silent channels for sidechain routing inside the chain.
+ *  @callback prepare: Doubles the channel count seen by the children.
+ *  @callback process: Clears the extra channels before each block. Only the original channels leave the container.
+ *  @tags container, sidechain, channels, routing
+ *  @see container.multi
+ */
 class SidechainNode : public SerialNode
 {
 public:
@@ -1060,7 +1225,6 @@ public:
 
     SCRIPTNODE_FACTORY(SidechainNode, "sidechain");
 
-    String getNodeDescription() const override { return "Creates a empty audio by duplicating the channel amount for sidechain routing."; }
 
     void prepare(PrepareSpecs ps) final override;
     void reset() final override;
@@ -1073,6 +1237,18 @@ public:
     wrap::sidechain<SerialNode::DynamicSerialProcessor> obj;
 };
 
+/** @node container.frame1_block
+ *  Runs a mono chain one sample at a time.
+ *  @callback process: Runs all children on the current sample before advancing to the next one.
+ *  @tags container, frame, mono
+ *  @see container.framex_block
+ */
+/** @node container.frame2_block
+ *  Runs a stereo chain one sample pair at a time.
+ *  @callback process: Passes left and right together to every child before advancing to the next pair.
+ *  @tags container, frame, stereo
+ *  @see container.framex_block
+ */
 template <int NumChannels> class SingleSampleBlock : public SerialNode
 {
 public:
@@ -1080,7 +1256,6 @@ public:
 	using FixProcessType = snex::Types::ProcessData<NumChannels>;
 	using FixFrameType = snex::Types::span<float, NumChannels>;
 
-	String getNodeDescription() const override { return "Per sample processing for " + String(NumChannels) + " audio channels"; }
 
 	SingleSampleBlock(DspNetwork* n, ValueTree d) :
 		SerialNode(n, d)
