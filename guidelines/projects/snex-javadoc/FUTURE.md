@@ -7,16 +7,6 @@
 - The original interactive handoff is missing. Reconcile H5 directly with the `snex-interactive-graph` editor owner; embedded editor behavior stays with H5. See [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
 - Coordinate future maintenance of [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) with `snex-api-catalogue` for authoring changes after migration.
 
-## J-B.1 - Live graph declaration capture
-
-J-C.5 must pass before live binding starts. J-B.2 needs these captured declarations. J-B.3 can proceed independently of graph capture after J-C.5.
-
-Implement the graph declaration-capture portion of decision 7 in `hi_dsp_library/dsl/` (`dsl_Parser.cpp`, `GraphAST.cpp`, `dsl_Model.cpp`). Use parser-supplied identity rather than extraction directives or a text rescan. Refer to [guidelines/snex/graph-pipeline.md](../../snex/graph-pipeline.md) for live binding.
-
-### Acceptance
-
-- Preserve plain descriptions, node Comment, offsets, graph isolation, aliases, template scope and recovery.
-
 ## J-B.2 - Live public-parameter help inheritance
 
 Bind explicit parameter help and recursive inheritance through the first direct matched target on the linked public interface. Guard cycles and unresolved links. Keep factory help, exclusive candidates and edit spans.

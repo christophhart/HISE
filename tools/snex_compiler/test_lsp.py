@@ -363,21 +363,30 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
 
     def test_graph_completion_comments(self):
         self.start_documents()
-        prefix = '#graph <Main>\n// Fold this node\n.myclass { Folded: true; };\n'
+        prefix = '#graph <Main>\n/** Fold this node */\n.myclass { Folded: true; };\n'
         classes = self.complete_at(prefix + '.|\n#endgraph', '.')
         self.assertEqual([item['label'] for item in classes], ['.myclass'])
         self.assertEqual(classes[0]['documentation'], 'Fold this node')
-        prefix += ('// this is my doc\nusing something = core.gain;\n'
+        prefix += ('/** this is my doc */\nusing something = core.gain;\n'
                    '/** One instance.\n * Keep its state.\n */\ndefine @funky = something;\n'
-                   '// Double the input\nconst operator Twice { *= 2 };\n'
-                   '// A pair\ntemplate Pair<T> = T -> T;\nusing Silent = math.clear;\n')
+                   '/** Input trim.\n * @param Gain: In dB.\n */ using Trim = core.gain;\n'
+                   '/* @unknown literal */ using Plain = core.gain;\n'
+                   '/** Stale. */\n// using disabled = core.gain;\nusing nope = core.gain;\n'
+                   '/** Double the input */\nconst operator Twice { *= 2 };\n'
+                   '/** A pair */\ntemplate Pair<T> = T -> T;\nusing Silent = math.clear;\n')
         for fragment, label, expected in [('som', 'something', 'this is my doc'),
                                           ('@fu', '@funky', 'One instance.\nKeep its state.'),
                                           ('Twi', 'Twice', 'Double the input'), ('Pai', 'Pair', 'A pair'),
+                                          ('Tri', 'Trim', 'Input trim.'), ('Pla', 'Plain', ''),
+                                          ('nop', 'nope', ''),
                                           ('Sil', 'Silent', '')]:
             items = self.complete_at(prefix + 'export ' + fragment + '|;\n#endgraph')
             item = next(i for i in items if i['label'] == label)
             self.assertEqual(item.get('documentation', ''), expected, label)
+        blocks = (prefix + 'export Silent;\n#endgraph\n#graph <Other>\n'
+                  '/** Local trim */\nusing Trim = math.clear;\nexport Tri|;\n#endgraph')
+        trims = [i for i in self.complete_at(blocks) if i['label'] == 'Trim']
+        self.assertEqual([i['documentation'] for i in trims], ['Local trim'])
         for item in self.complete_at(prefix + 'const |\n#endgraph'):
             self.assertIn('const ' + item['label'] + ' ', item['documentation'])
             if item['label'] == 'expr':

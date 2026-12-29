@@ -78,7 +78,21 @@ private:
 		if (braces) skip();
 	}
 
-	void parseConstant(const String& comment)
+	using Comment = GraphAST::Comment;
+
+	Comment leadingComment() const
+	{
+		if (leadingCommentStart.getAddress() == nullptr) return {};
+		const auto distance = CharacterFunctions::lengthUpTo(leadingCommentStart, location.location);
+		return { lastComment, getOffset() - (int)distance };
+	}
+
+	void document(int at, const Comment& comment)
+	{
+		if (comment.raw.isNotEmpty()) ast.declarationComments.emplace(at, comment);
+	}
+
+	void parseConstant(const Comment& comment)
 	{
 		Constant body;
 		body.declaredAt = getOffset();
@@ -94,7 +108,7 @@ private:
 		const auto at = getOffset();
 		const auto name = identifier();
 		ast.definitions.push_back({ name, at });
-		if (comment.isNotEmpty()) ast.declarationComments.emplace(at, comment);
+		document(at, comment);
 		body.trace.emplace_back(name, at);
 		if (ast.constants.count(name) || ast.declarations.count(name) || name == "true" || name == "false")
 			location.throwError("Invalid or duplicate constant: " + name);
@@ -103,6 +117,7 @@ private:
 			if (body.kind == Constant::Value) location.throwError("const value cannot take arguments");
 			do
 			{
+				document(getOffset(), leadingComment());
 				ast.definitions.back().formals[currentValue.toString()] = getOffset();
 				if (!body.formals.addIfNotAlreadyThere(identifier())) location.throwError("Duplicate scalar argument");
 			} while (matchIf(T::comma));
@@ -168,8 +183,7 @@ private:
 	{
 		const int start = getOffset();
 		const auto keyword = currentType;
-		const auto comment = lastComment;
-		lastComment.clear();
+		const auto comment = leadingComment();
 
 		if (interfaceOnly && currentType == T::export_)
 		{
@@ -191,6 +205,7 @@ private:
 			const auto name = identifier();
 			if (!ast.imports.emplace(name, at).second)
 				throw TokenLocation::Error{ at, "Duplicate import " + name };
+			document(at, comment);
 		}
 		else if (matchIf(T::const_)) parseConstant(comment);
 		else if (matchIf(T::using_) || matchIf(T::define_) || matchIf(T::template_))
@@ -200,7 +215,7 @@ private:
 			const auto at = getOffset();
 			const auto name = identifier();
 			ast.definitions.push_back({ name, at });
-			if (comment.isNotEmpty()) ast.declarationComments.emplace(at, comment);
+			document(at, comment);
 			if (ast.declarations.count(name) || ast.constants.count(name)) location.throwError("Duplicate declaration: " + name);
 			auto& declaration = ast.declarations[name];
 			declaration.isInstance = instance;
@@ -210,6 +225,7 @@ private:
 				match(T::lessThan);
 				do
 				{
+					document(getOffset(), leadingComment());
 					ast.definitions.back().formals[currentValue.toString()] = getOffset();
 					if (!declaration.formals.addIfNotAlreadyThere(identifier()))
 						location.throwError("Duplicate template parameter");
@@ -245,7 +261,7 @@ private:
 				parseProperties(declaration.properties, false, &declaration.expression);
 				if (declaration.expression.path.isEmpty()) location.throwError("Missing Graph property");
 			}
-			attachComment(declaration.expression, comment);
+			attachComment(declaration.expression, comment.raw);
 		}
 		else if (matchIf(T::dot) || matchIf(T::at))
 		{
@@ -253,7 +269,7 @@ private:
 			const auto name = identifier();
 			// A lone dot has no identifier yet. Never publish the previous token's value.
 			ast.names.push_back({ name, keyword == T::dot ? "class" : "@", {}, at });
-			if (comment.isNotEmpty() && keyword == T::dot) ast.declarationComments.emplace(at, comment);
+			if (keyword == T::dot) document(at, comment);
 			auto& blocks = keyword == T::dot ? ast.classes : ast.selectors;
 			if (blocks.count(name)) location.throwError("Duplicate property block: " + name);
 			parseProperties(blocks[name], false);
@@ -275,14 +291,13 @@ private:
 		else
 			location.throwError("Expected const, using, define, template, import, export, .class or @id");
 
-		lastComment.clear();
 		match(T::semicolon);
 	}
 
 	static void attachComment(Expression& node, const String& comment)
 	{
 		if (comment.isEmpty() || GraphAST::find(node.properties, "Comment")) return;
-		const auto text = comment.substring(2);
+		const auto text = comment.substring(3);
 		node.properties.push_back({ "Comment", text.trim(), node.offset });
 	}
 
@@ -296,7 +311,7 @@ private:
 	}
 
 	int parseProperties(Properties& list, bool bracket, Expression* graph = nullptr,
-	                     bool parameter = false, String factory = {})
+	                     bool parameter = false, String factory = {}, const Comment& termComment = {})
 	{
 		match(bracket ? T::openBracket : T::openBrace);
 		const auto end = bracket ? T::closeBracket : T::closeBrace;
@@ -333,11 +348,15 @@ private:
 				item.kind = Property::Import;
 				item.key = "." + identifier();
 			}
-			else if (bracket && !parameter && matchIf(T::at))
+			else if (bracket && !parameter && currentType == T::at)
 			{
-				ast.names.push_back({ currentValue.toString(), "node", factory, getOffset() });
+				const auto local = leadingComment();
+				skip();
+				const auto at = getOffset();
 				item.key = "ID";
 				item.value = identifier();
+				ast.names.push_back({ item.value.toString(), "node", factory, at });
+				document(at, local.raw.isNotEmpty() ? local : termComment);
 			}
 			else
 			{
@@ -530,8 +549,10 @@ private:
 			}
 			else
 			{
-				ast.names.push_back({ currentValue.toString(), "parameter", {}, getOffset() });
+				const auto comment = leadingComment();
 				row.name = identifier();
+				ast.names.push_back({ row.name, "parameter", {}, row.offset });
+				document(row.offset, comment);
 				if (currentType == T::openBracket) parseProperties(row.properties, true, nullptr, true);
 				if (const auto* id = GraphAST::find(row.properties, "ID"))
 				{
@@ -659,13 +680,13 @@ private:
 		Expression term;
 		term.offset = getOffset();
 		const int start = term.offset;
-		const auto comment = lastComment;
-		lastComment.clear();
+		const auto comment = leadingComment();
 		if (matchIf(T::openParen))
 		{
 			term = parseExpression();
 			match(T::closeParen);
-			const int close = currentType == T::openBracket ? parseProperties(term.properties, true) : -1;
+			const int close = currentType == T::openBracket
+				? parseProperties(term.properties, true, nullptr, false, {}, comment) : -1;
 			captureInvocation(term.invocation, start, close);
 		}
 		else
@@ -692,13 +713,13 @@ private:
 				}
 			}
 			const int close = currentType == T::openBracket
-				? parseProperties(term.properties, true, nullptr, false, term.path) : -1;
+				? parseProperties(term.properties, true, nullptr, false, term.path, comment) : -1;
 			captureInvocation(term.invocation, start, close);
 			if (matchIf(T::colon)) term.children.push_back(parseTerm());
 		}
 		parseArrow(term.outputs);
 		term.invocation.range.setEnd(start + program.substring(start, getOffset()).trimEnd().length());
-		attachComment(term, comment);
+		attachComment(term, comment.raw);
 		return term;
 	}
 };

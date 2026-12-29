@@ -45,7 +45,24 @@ Keep shared builder implementations and static `snex::docs::Helpers` methods in
 
 [Hizywizard](../../tools/hizywizard/README.md) extracts explicitly marked C++ blocks into separate
 SNEX and scriptnode resources. Builtin metadata builders look up those resources at finalization.
-Existing fluent definitions remain authoritative. This does not bind comments on user-written code.
+Existing fluent definitions remain authoritative. Builtin discovery does not scan user-written code.
+
+In a live `#graph`, put an unmarked `/** ... */` immediately before the declaration. The graph parser
+supplies the name. Completion uses the summary, not the tag lines. For example:
+
+```cpp
+#graph <Trim>
+/** Adjusts the input level.
+ *  @param Gain: Input gain in decibels.
+ */
+using InputTrim = core.gain;
+export InputTrim;
+#endgraph
+```
+
+The shared SNEX and graph tokenizer keeps `//` and `/* ... */` private. Commenting out a line
+will not supply help or a node `Comment` for the next declaration. Structured tags are captured
+on the graph symbol; this does not yet supply inherited parameter help.
 
 ```cpp
 /** @method Math.abs(float)
@@ -141,7 +158,7 @@ like this one can be parsed directly but is ignored by builtin discovery:
 
 - The first paragraph is short help (`@brief`); later paragraphs are details. `@description`
   and `@details` both introduce details. Preserve Markdown. Start each tag on its own logical
-  line. Indentation does not change scope. Plain `//` and `/* ... */` comments are literal prose.
+  line. Indentation does not change scope. When passed directly to the shared parser, `//` and `/* ... */` are literal prose.
 - Use `@param` for arguments, template parameters and public parameters, `@member` for fields,
   `@property` for non-automatable properties, `@output` for modulation outputs and `@callback`
   for callback help. Put a colon after the entire exact ID, e.g. `@param Freq Ratio: text`.

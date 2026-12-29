@@ -404,22 +404,21 @@ public:
 
 	void skipWhitespaceAndComments()
 	{
+		leadingCommentStart = nullptr;
 		for (;;)
 		{
 			p = p.findEndOfWhitespace();
 
 			if (*p == '/')
 			{
-				lastComment = "";
-
+				// Only Javadoc is public. An intervening ordinary comment cancels pending help.
+				lastComment.clear();
+				leadingCommentStart = nullptr;
 				const juce_wchar c2 = p[1];
 
 				if (c2 == '/')
 				{
-					auto start = p;
 					p = CharacterFunctions::find(p, (juce_wchar) '\n');
-					lastComment = String(start, p);
-
 					continue;
 				}
 
@@ -430,7 +429,11 @@ public:
 					p = CharacterFunctions::find(p + 2, CharPointer_ASCII("*/"));
 					if (p.isEmpty()) location.throwError("Unterminated '/*' comment");
 
-					lastComment = String(start, p);
+					if (p != start + 2 && start[2] == '*')
+					{
+						leadingCommentStart = start;
+						lastComment = String(start, p);
+					}
 
 					p += 2; continue;
 				}
@@ -538,6 +541,8 @@ public:
 		return true;
 	}
 
+	// Unlike lastComment, only valid for the token immediately following the comment.
+	Pointer leadingCommentStart { nullptr };
 	String lastComment;
 
 	bool parseDecimalLiteral()

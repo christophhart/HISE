@@ -88,7 +88,8 @@ keys fail; collection rows concatenate and are checked together.
 - Use catalogue names. `Gain:-6` means `Gain[Value:-6]`. Choices accept exact strings (`Mode:"Cosine Half"`),
   unambiguous symbols (`Mode:CosineHalf`) and verified indices (`Type:LP` or `Type:0`). Quote free text.
 - Node fields include `Name`, `Comment`, `NodeColour`, `ShowParameters`, `Folded`, `IsVertical`, `Bypassed`
-  and `Locked` (hide children). A leading comment can supply `Comment`. `AllowCompilation` is a network setting.
+  and `Locked` (hide children). Only a leading `/** ... */` can supply an automatic `Comment`.
+  An explicit `Comment` wins. `//` and `/* ... */` stay private. `AllowCompilation` is a network setting.
 - `Parameters:{ Level[Range:-18 .. 0, DefaultValue:-6] => @gain.Gain; };` declares a public control.
   Wiring is optional. `Band1[ID:"Band 1"]` preserves spaces; the whitespace-free spelling must match.
 - `Frequency[Range:120 .. 1000 .. 12000, Interval:0.5, Value:440]` customizes an existing input.

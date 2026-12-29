@@ -67,6 +67,21 @@ Registration pilots, not full factory coverage:
 - `wrap.oversample`: link before choosing fixed or dynamic factory. Reverse factor/exponent mappings and
   preserve `FilterType` and the dynamic `Oversampling` parameter.
 
+## Live declaration comments
+
+The shared SNEX and graph tokenizer retains only `/** ... */` for automatic documentation.
+A later `//` or `/* ... */` clears pending help, so commented-out code cannot document the next
+node. The graph parser pairs a leading documentation comment with
+an identifier offset in the block-local AST, including imports, constants, aliases, prototypes,
+instances, template formals, property classes, named terms and parameter rows. A comment directly
+before a bracketed `@id` takes precedence over the term's comment for symbol help. Uses do not
+rebind declarations. Node `Comment` properties keep their existing precedence and representation.
+
+`ModelBuilder` maps comment ranges and structured annotations through `Input::locationAt` just like
+declaration ranges. For `/** ... */`, the symbol keeps
+the shared parser report and exposes its summary as the description. Findings stay in that report,
+not graph errors. No source rescan, discovery marker or network generation is needed for analysis.
+
 ## Structural reconstruction and editor analysis
 
 `NetworkReader` projects supported physical trees to explicit instances. `Simplifier` may recover shorthand

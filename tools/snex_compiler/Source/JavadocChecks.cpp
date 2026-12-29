@@ -159,6 +159,65 @@ static int testJavadoc(const juce::File& fixture)
 		std::cerr << r.getErrorMessage() << std::endl;
 		return 1;
 	}
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	/** Setup: Graph-local declarations with a discontinuity in the original document map.
+	 *  Scenario: Inspect aliases, a template use, inline nodes and a malformed documentation tag.
+	 *  Expected: Exact original spans, independent prose and non-blocking findings.
+	 */
+	using Graph = scriptnode::dsl::Compiler;
+	Graph::Input graph;
+	graph.graphId = "Docs";
+	graph.source = "// @param literal\r\nconst value Level = 1;\r\n"
+		"/** Alias. */ using Copy = Level;\n"
+		"/** Pair.\n * @param T: Element.\n * @unknown text\n */ template Pair</** Type. */ T> = T -> T;\n"
+		"export /** Stage. */ core.gain[@stage] -> math.clear[@other];";
+	const auto original = [&](int i) { return 73 + i + (i >= graph.source.indexOf("@param T") ? 18 : 0); };
+	for (int i = 0; i <= graph.source.length(); ++i) graph.originalIndices.add(original(i));
+	const auto analysis = Graph::analyse(graph, pilots);
+	auto symbol = [&](const String& token) { return analysis.model.symbolAt(original(graph.source.indexOf(token))); };
+	auto level = symbol("Level");
+	auto alias = symbol("Copy");
+	check("graph/plain_alias", level && level->description.isEmpty() && level->comment.isEmpty() && !level->documentation
+	      && alias && alias->description == "Alias." && alias != level
+	      && analysis.model.symbolAt(original(graph.source.lastIndexOf("Level"))) == level);
+	auto pair = symbol("Pair<");
+	auto formal = symbol("T ->");
+	check("graph/template", formal && formal->description == "Type." && formal->formalScope.contains(
+	      original(graph.source.indexOf("T ->"))) && pair && pair->description == "Pair.");
+	auto report = pair ? pair->documentation : nullptr;
+	check("graph/mapped_report", analysis.errors.isEmpty() && report && !report->annotations.isEmpty()
+	      && report->annotations[0].nameSpan.start.charIndex == original(graph.source.indexOf("T: Element"))
+	      && report->findings.size() == 1
+	      && report->findings[0].span.start.charIndex == original(graph.source.indexOf("@unknown"))
+	      && pair->comment.getStart() == original(graph.source.indexOf("/** Pair"))
+	      && pair->comment.getEnd() == original(graph.source.indexOf(" template Pair")));
+	check("graph/inline", symbol("stage]") && symbol("stage]")->description == "Stage."
+	      && symbol("other]") && symbol("other]")->comment.isEmpty());
+
+	/** Setup: Separate blocks with repeated names, a broken declaration and a parameter interface.
+	 *  Scenario: Recover, then compile a node with an explicit Comment override.
+	 *  Expected: No stale prose, no cross-block binding and unchanged network comments.
+	 */
+	graph.originalIndices.clear();
+	graph.source = "export { /** Level. */ Level; /* @unknown */ Next; };";
+	const auto parameters = Graph::parameters(graph);
+	auto first = parameters.model.symbolAt(graph.source.indexOf("Level;"));
+	auto next = parameters.model.symbolAt(graph.source.indexOf("Next;"));
+	check("graph/interface", parameters.errors.isEmpty() && first && first->description == "Level."
+	      && next && next->description.isEmpty() && next->comment.isEmpty() && !next->documentation);
+	graph.source = "template Bad<T> = /** Lost. */ ; using Pair = core.gain; export Pair;";
+	const auto recovered = Graph::analyse(graph, pilots);
+	auto clean = recovered.model.symbolAt(graph.source.lastIndexOf("Pair"));
+	check("graph/recovery", !recovered.errors.isEmpty() && clean && clean->comment.isEmpty()
+	      && clean->declaration.getStart() == graph.source.indexOf("Pair"));
+	graph.source = "export /** Keep me */ core.gain -> /** Help. */ math.clear[Comment:\"Explicit\"]"
+		" -> /** Stale. */ // core.gain ->\nmath.clear -> /* private */ core.gain;";
+	const auto network = Graph::compile(graph, pilots);
+	auto children = network.network.getChild(0).getChildWithName("Nodes");
+	check("graph/network_comments", network.errors.isEmpty() && children.getChild(0)["Comment"].toString() == "Keep me"
+	      && children.getChild(1)["Comment"].toString() == "Explicit" && children.getNumChildren() == 4
+	      && children.getChild(2)["Comment"].toString().isEmpty() && children.getChild(3)["Comment"].toString().isEmpty());
+#endif
 	const auto snapshot = JSON::toString(pilots.toJSON());
 	check("pilot/v4_round_trip", (int)pilots.toJSON()["schemaVersion"] == 4
 	      && loaded.load(JSON::parse(snapshot)).wasOk()

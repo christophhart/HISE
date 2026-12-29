@@ -292,3 +292,32 @@ Bind at finalization in `hi_snex/snex_docs/Helpers.{h,cpp}` and `hi_dsp_library/
 - Resolve exact overloads before shared methods and fallback; preserve type distinctions and diagnose ambiguity.
 - Explicit fluent scalars win silently; comments fill gaps. Append collections stably and deduplicate tags and links.
 - Preserve `withVectorMath`, exceptional nested help, typed builders, real overloads, generated facts and native availability when combining shared and node callback text.
+
+
+## J-B.1 - Live graph declaration capture
+
+### Implementation reflection
+
+#### Discoveries
+
+- TokenIterator retains lastComment across tokens and omits the closing block delimiter. A token-local start pointer preserves existing readers while allowing graph capture to reject stale prose and map annotations through Input::locationAt.
+
+#### Deviations
+
+- Maintainer refinement supersedes plain-comment attachment for live graph and SNEX code. Direct shared parser calls still accept plain prose. Filtering in the common tokenizer prevents commented-out code from becoming public help.
+
+<!-- end implementation reflection -->
+
+- implemented: Implemented parser-based graph declaration capture with original source offsets, graph isolation and non-blocking findings. Updated authoring guidance and regression fixtures. HISE build and manual UI verification remain outstanding.
+
+- archive: Implemented global documentation filtering in TokenIterator.h. Ordinary comments clear pending documentation. Debug build succeeded; 43/43 binding checks and 13/13 focused LSP tests passed.
+
+- accepted: Live graph declaration capture
+
+J-C.5 must pass before live binding starts. J-B.2 needs these captured declarations. J-B.3 can proceed independently of graph capture after J-C.5.
+
+Implement the graph declaration-capture portion of decision 7 in `hi_dsp_library/dsl/` (`dsl_Parser.cpp`, `GraphAST.cpp`, `dsl_Model.cpp`). Use parser-supplied identity rather than extraction directives or a text rescan. Refer to [guidelines/snex/graph-pipeline.md](../../snex/graph-pipeline.md) for live binding.
+
+### Acceptance
+
+- Preserve plain descriptions, node Comment, offsets, graph isolation, aliases, template scope and recovery.

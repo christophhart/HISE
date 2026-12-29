@@ -14,7 +14,12 @@ struct GraphAST
 		std::map<String, int> formals;
 	};
 	std::vector<Definition> definitions;
-	std::map<int, String> declarationComments;
+	struct Comment
+	{
+		String raw;
+		int offset = 0;
+	};
+	std::map<int, Comment> declarationComments;
 	struct Name
 	{
 		String name, kind, factory;

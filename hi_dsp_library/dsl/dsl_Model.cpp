@@ -24,17 +24,16 @@ struct ModelBuilder
 		return nullptr;
 	}
 
-	static String commentText(const String& raw)
+	void document(Model::Symbol& symbol, const GraphAST::Comment& comment) const
 	{
 		// TokenIterator retains the opening delimiter but not the closing one.
-		if (!raw.startsWith("/**")) return raw.substring(2).trim();
-		auto lines = StringArray::fromLines(raw.substring(3));
-		for (auto& line : lines)
-		{
-			line = line.trimStart();
-			if (line.startsWithChar('*')) line = line.substring(1).trimStart();
-		}
-		return lines.joinIntoString("\n").trim();
+		const auto& raw = comment.raw;
+		symbol.comment = span(comment.offset, comment.offset + raw.length() + 2);
+
+		using Parser = hise::JavadocParser;
+		auto report = Parser::parse(raw + "*/", [&](int i) { return input.locationAt(comment.offset + i); });
+		symbol.description = report.data[hise::javadoc::Keys::description].toString();
+		symbol.documentation = std::make_shared<const Parser::Report>(std::move(report));
 	}
 
 	void collect()
@@ -50,7 +49,7 @@ struct ModelBuilder
 			s.kind = kind;
 			s.declaration = span(at, at + name.length());
 			if (auto it = ast.declarationComments.find(at); it != ast.declarationComments.end())
-				s.description = commentText(it->second);
+				document(s, it->second);
 			return s;
 		};
 		for (const auto& entry : ast.imports)

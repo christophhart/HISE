@@ -42,7 +42,8 @@ struct Compiler
 		struct Symbol
 		{
 			String name, kind, factory, description;
-			Range<int> declaration;
+			Range<int> declaration, comment;
+			std::shared_ptr<const hise::JavadocParser::Report> documentation;
 			Range<int> formalScope;
 			bool definedInstance = false;
 			std::vector<Range<int>> uses;
