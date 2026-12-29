@@ -79,7 +79,15 @@ arity or per-voice state. `fixedChannels` is a positive constraint when known. `
 `suspendedOnSilence` and `cloneCable` are tri-state. Callback `implementation` distinguishes unknown,
 known empty and reviewed active. An inherited `no_processing::prepare` is empty; a different declaring
 class alone cannot prove work. Keep named no-ops callable where required by the API, but do not use
-known empty callbacks to justify event or audio processing. `control.xy` has fixed X/Y labels;
+known empty callbacks to justify event or audio processing.
+
+For builtin leaves `processesEvents` describes effective HISE event handling in a supported mode or
+voice variant, not a requirement for a MIDI parent. For example `core.file_player` handles note-on in
+MIDI mode and `routing.global_receive` uses the timestamp for polyphonic read offsets. A tempo listener
+or a prewarm pool does not imply an event handler. `control.clone_cable` remains unknown until its logic
+is selected. Do not infer this flag from the historical website classification.
+
+`control.xy` has fixed X/Y labels;
 `control.branch_cable` and `control.sliderbank` retain a dynamic output count even at zero. These
 extraction rules do not by themselves publish new builtins.
 

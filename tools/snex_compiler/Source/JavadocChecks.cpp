@@ -339,11 +339,18 @@ static int testJavadoc(const juce::File& fixture)
 		auto node = loaded.find(path);
 		return node && node->documentation.get(kind, id).contains(phrase);
 	};
+	using Support = md::Node::Support;
 	for (const auto& entry : loaded.entries())
 	{
 		const auto& path = entry.first;
 		const auto& node = entry.second;
 		if (node.kind != md::Node::Leaf && node.kind != md::Node::Container) continue;
+		if (node.kind == md::Node::Leaf)
+		{
+			// Clone logic is selected at runtime. All other builtin handlers have been reviewed.
+			check(("events/" + path).toRawUTF8(),
+			      (node.processesEvents == Support::Unknown) == (path == "control.clone_cable"));
+		}
 		const auto& help = node.documentation;
 		check(("summary/" + path).toRawUTF8(), help.summary.isNotEmpty() && !help.tags.isEmpty());
 		for (const auto& p : node.parameters)
@@ -353,6 +360,23 @@ static int testJavadoc(const juce::File& fixture)
 			check(("parameter/" + path + "." + id).toRawUTF8(), help.get(Help::ParameterHelp, id).isNotEmpty());
 		}
 	}
+	const auto* receiver = loaded.find("routing.global_receive");
+	const auto* player = loaded.find("core.file_player");
+	const auto* stretch = loaded.find("core.stretch_player");
+	check("events/players", player && player->processesEvents == Support::Yes
+	      && stretch && stretch->processesEvents == Support::No && stretch->findParameter("Prewarm"));
+	check("events/global_receive", receiver && receiver->voicePolicy == md::Node::VoicePolicy::Separate
+	      && receiver->processesEvents == Support::Yes
+	      && hasHelp(receiver->factoryPath, Help::CallbackHelp, "handleHiseEvent", "read offset"));
+	for (auto path : { "control.clone_cable", "control.clone_forward", "control.clone_pack", "dynamics.comp",
+	                   "dynamics.envelope_follower", "dynamics.gate", "dynamics.limiter", "dynamics.updown_comp" })
+	{
+		auto node = loaded.find(path);
+		check((String("output/") + path).toRawUTF8(), node && node->modulationOutput);
+	}
+	const auto* compressor = loaded.find("dynamics.updown_comp");
+	const auto* rms = compressor ? compressor->findParameter("RMS") : nullptr;
+	check("dynamics/rms_switch", rms && rms->names == StringArray{ "Off", "On" } && rms->info.defaultValue == 1);
 	// Host factories can have help without a separate DSP record. Check their native endpoint names,
 	// not the logical graph spelling (eg. Oversampling vs Factor).
 	const auto& nativeHelp = scriptnode::docs::javadoc::getResource();

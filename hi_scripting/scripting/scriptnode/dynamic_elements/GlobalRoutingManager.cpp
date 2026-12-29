@@ -1579,6 +1579,7 @@ scriptnode::ParameterDataList GlobalSendNode::createInternalParameterList()
  *  Adds audio from a named global signal to the existing input.
  *  @param Value: Linear gain applied to the received signal before mixing.
  *  @property Connection: Global signal ID matching the sender.
+ *  @callback handleHiseEvent: In polyphonic mode, note-on sets the voice's read offset from the event timestamp.
  *  @tags routing, global, audio
  *  @see routing.global_send
  *  @hint Set Value to zero to mute the return without changing the local audio.

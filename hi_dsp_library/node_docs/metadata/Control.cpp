@@ -95,7 +95,9 @@ Result Catalogue::addControl()
 			n.callbacks.push_back({ Callback::HandleHiseEvent, Callback::Implementation::Active });
 			mode.choices = StringArray{ "Gate", "Velocity", "NoteNumber", "Frequency", "Random" };
 		}
-		else if (n.native.modeNamespace == "smoothers")
+		else
+			NodeBuilder::emptyEventHandler(n); // Tempo listeners and smoothers do not consume MIDI events.
+		if (n.native.modeNamespace == "smoothers")
 		{
 			n.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
 			mode.defaultValue = "Linear Ramp";

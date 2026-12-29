@@ -24,6 +24,8 @@ Result Catalogue::addSources()
 			n.processesEvents = S::Yes;
 			n.callbacks.push_back({ Callback::HandleHiseEvent, Callback::Implementation::Active });
 		}
+		else
+			NodeBuilder::emptyEventHandler(n); // ramp and table
 		if (n.factoryPath == "core.table") n.externalSlots["Tables"] = 1;
 		else n.externalSlots["DisplayBuffers"] = 1;
 		if (n.native.ringBuffer || n.factoryPath == "core.table" || n.factoryPath == "core.matrix_mod")
@@ -62,6 +64,8 @@ Result Catalogue::addSources()
 			n.processesEvents = S::Yes;
 			n.callbacks.push_back({ Callback::HandleHiseEvent, Callback::Implementation::Active });
 		}
+		else
+			NodeBuilder::emptyEventHandler(n); // recorder, public_mod and selector
 		if (n.factoryPath == "routing.event_data_reader")
 		{
 			n.modulationOutput = n.needsModulationWrapper = true;
@@ -85,6 +89,7 @@ Result Catalogue::addSources()
 	}
 	auto specs = Factory::declaration("analyse.specs");
 	specs.voicePolicy = V::Shared;
+	NodeBuilder::emptyEventHandler(specs);
 	return add(std::move(specs));
 }
 }
