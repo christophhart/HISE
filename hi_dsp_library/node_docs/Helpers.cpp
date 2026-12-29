@@ -745,11 +745,15 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	if (auto r = catalogue.addFx(); r.failed()) return r;
 	if (auto r = catalogue.addMath(); r.failed()) return r;
 	if (auto r = catalogue.addProcessors(); r.failed()) return r;
-	leaf("core", Factory{"core"}.registeredNode<core::fix_delay>());
+	auto& delay = leaf("core", Factory{"core"}.registeredNode<core::fix_delay>());
+	delay.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
 	using FilePlayer = core::file_player<1>;
 	using Audio = data::external::audiofile<0>;
-	leaf("core", Factory{"core"}.registeredNode<wrap::data<FilePlayer, Audio>,
-		wrap::data<core::file_player<NUM_POLYPHONIC_VOICES>, Audio>>()).snexChannels = Node::Stereo;
+	auto& player = leaf("core", Factory{"core"}.registeredNode<wrap::data<FilePlayer, Audio>,
+		wrap::data<core::file_player<NUM_POLYPHONIC_VOICES>, Audio>>());
+	player.snexChannels = Node::Stereo;
+	player.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
+	player.callbacks.push_back({ Callback::HandleHiseEvent, Callback::Implementation::Active });
 	for (auto n : { Factory{"core"}.registeredNode<core::mono2stereo>(),
 	                Factory{"routing"}.registeredNode<routing::ms_encode>(),
 	                Factory{"routing"}.registeredNode<routing::ms_decode>() })
@@ -788,6 +792,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	auto& stretch = networkNode("core.stretch_player");
 	stretch.voicePolicy = Node::VoicePolicy::Separate;
 	stretch.externalSlots["AudioFiles"] = 1;
+	stretch.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
 	const StringArray offOn{ "Off", "On" };
 	input(stretch, "Gate", { 0, 1, 1 }, 1).names = offOn;
 	InvertableParameterRange timeRatio{ 0.5, 2.0 };
@@ -826,7 +831,9 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	branch.kind = Node::Container;
 	branch.voicePolicy = Node::VoicePolicy::MonoFallback;
 	input(branch, "Index", { 0, 10, 1 }, 0);
-	networkNode("routing.send").voicePolicy = Node::VoicePolicy::Separate;
+	auto& send = networkNode("routing.send");
+	send.voicePolicy = Node::VoicePolicy::Separate;
+	send.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
 	auto& matrix = networkNode("routing.matrix");
 	matrix.voicePolicy = Node::VoicePolicy::MonoFallback;
 	matrix.properties = { { "EmbeddedData" } };
@@ -851,6 +858,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	}
 	auto& receive = networkNode("routing.receive");
 	receive.voicePolicy = Node::VoicePolicy::Separate;
+	receive.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
 	input(receive, "Feedback", { 0, 1 }, 0).info.textConverter =
 		parameter::pod::NormalizedPercentage;
 	if (auto r = catalogue.addControl(); r.failed()) return r;
@@ -914,18 +922,27 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	{
 		n.processesEvents = Node::Support::Yes;
 		n.callbacks.push_back({ Callback::HandleHiseEvent, Callback::Implementation::Active });
+		n.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
 		pilot.push_back(NodeBuilder(std::move(n)).native("core", Node::Mono).build());
 	}
 	using PolyGain = core::gain<NUM_POLYPHONIC_VOICES>;
-	leaf("core", Factory{"core"}.registeredNode<core::gain<1>, PolyGain>()).snexChannels |= Node::Dynamic;
+	auto& gain = leaf("core", Factory{"core"}.registeredNode<core::gain<1>, PolyGain>());
+	gain.snexChannels |= Node::Dynamic;
+	gain.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
 	auto& peak = leaf("core", Factory{"core"}.registeredNode<core::peak>());
 	peak.modulationOutput = peak.needsModulationWrapper = true;
 	peak.normalizedOutput = Node::Support::Yes;
 	peak.externalSlots["DisplayBuffers"] = 1;
+	const std::initializer_list<Callback> peakCallbacks = {
+		{ Callback::Reset, Callback::Implementation::Active },
+		{ Callback::HandleModulation, Callback::Implementation::Active }
+	};
+	peak.callbacks = peakCallbacks;
 	auto& rawPeak = leaf("core", Factory{"core"}.registeredNode<core::peak_unscaled>());
 	rawPeak.modulationOutput = rawPeak.needsModulationWrapper = true;
 	rawPeak.normalizedOutput = Node::Support::No;
 	rawPeak.externalSlots["DisplayBuffers"] = 1;
+	rawPeak.callbacks = peakCallbacks;
 
 	using PolyToggle = control::input_toggle<NUM_POLYPHONIC_VOICES, parameter::empty>;
 	auto toggle = Factory{"control"}.registeredNode<control::input_toggle<1, parameter::empty>, PolyToggle>();

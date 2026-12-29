@@ -41,11 +41,17 @@ using namespace snex::Types;
 namespace core
 {
 
+/** @node core.table
+ *  Attaches an external lookup table but currently leaves the input audio unchanged.
+ *  @callback reset: Returns the stored modulation value to zero.
+ *  @tags core, table, lookup
+ *  @see math.table
+ *  @warning The lookup result is not written to audio or modulation. Use math.table for sample lookup.
+ */
 struct table: public scriptnode::data::base
 {
 	SN_NODE_ID("table");
 	SN_GET_SELF_AS_OBJECT(table);
-	SN_DESCRIPTION("a (symmetrical) lookup table based waveshaper");
 
 	SN_EMPTY_HANDLE_EVENT;
 	SN_EMPTY_SET_PARAMETER;
@@ -245,24 +251,48 @@ public:
 	PolyHandler* handler = nullptr;
 };
 
+/** @node core.peak
+ *  Measures the largest absolute input sample across channels for normalized modulation.
+ *  @callback reset: Clears the last measured peak.
+ *  @callback handleModulation: Returns the magnitude from the last block or frame, not a running maximum.
+ *  @tags core, peak, modulation
+ *  @see core.peak_unscaled
+ *  @see dynamics.envelope_follower
+ *  @hint Use an envelope follower if you need attack and release smoothing.
+ */
 struct peak: public peak_base<false>
 {
 	SN_NODE_ID("peak");
 
 	SN_GET_SELF_AS_OBJECT(peak);
 
-	SN_DESCRIPTION("create a modulation signal from the (absolute) input magnitude");
 };
 
+/** @node core.peak_unscaled
+ *  Reports the sample with the largest magnitude as a signed, unscaled modulation value.
+ *  @callback reset: Clears the last measured peak.
+ *  @callback handleModulation: Returns the signed peak of the last block or frame.
+ *  @tags core, peak, unscaled
+ *  @see core.peak
+ *  @hint Use core.peak if negative samples should produce positive modulation.
+ */
 struct peak_unscaled: public peak_base<true>
 {
 	SN_NODE_ID("peak_unscaled");
 
 	SN_GET_SELF_AS_OBJECT(peak_unscaled);
 
-	SN_DESCRIPTION("create a raw modulation signal from the input");
 };
 
+/** @node core.recorder
+ *  Records incoming audio into an external audio file slot.
+ *  @param State: Values above 0.5 start recording. Lower values select idle.
+ *  @param RecordingLength: Length of the capture buffer in milliseconds.
+ *  @callback reset: Rewinds the write position to the start of the recording buffer.
+ *  @tags core, recording, audio file
+ *  @see core.file_player
+ *  @warning The displayed On and Off labels are reversed relative to the numeric recording state.
+ */
 class recorder: public data::base
 {
 public:
@@ -290,7 +320,6 @@ public:
 
 	SN_NODE_ID("recorder");
 	SN_GET_SELF_AS_OBJECT(recorder);
-	SN_DESCRIPTION("Record the signal input into a audio file slot");
 
 	static constexpr bool isPolyphonic() { return false; }
 
@@ -504,13 +533,17 @@ private:
 	AudioSampleBuffer recordingBuffer;
 };
 
+/** @node core.mono2stereo
+ *  Copies the left channel to the right, replacing the right channel with the same mono signal.
+ *  @tags core, mono, stereo
+ *  @see routing.matrix
+ */
 class mono2stereo : public HiseDspBase
 {
 public:
 
 	SN_NODE_ID("mono2stereo");
 	SN_GET_SELF_AS_OBJECT(mono2stereo);
-	SN_DESCRIPTION("converts a mono signal to a stereo signal (`L->L+R`)");
 
 	SN_EMPTY_PREPARE;
 	SN_EMPTY_CREATE_PARAM;
@@ -659,6 +692,19 @@ template <class ShaperType> struct snex_shaper
 	SN_EMPTY_CREATE_PARAM;
 };
 
+/** @node core.ramp
+ *  Adds a repeating ramp to the input channels and sends its position as modulation.
+ *  @param PeriodTime: Time in milliseconds for a full rise from zero to one.
+ *  @param LoopStart: Position to return to after reaching the top of the ramp.
+ *
+ *  A higher loop start shortens subsequent cycles without changing the slope.
+ *  @param Gate: Enables the ramp. Changing the gate restarts its position.
+ *  @callback reset: Rewinds the ramp phase for each voice.
+ *  @tags core, ramp, modulation
+ *  @see core.clock_ramp
+ *  @see core.phasor
+ *  @warning The ramp adds to the input. Clear the input first if you need only the ramp.
+ */
 template <int NV, bool UseRingBuffer=false> class ramp : public data::display_buffer_base<UseRingBuffer>,
 														 public polyphonic_base
 {
@@ -676,7 +722,6 @@ public:
 
 	SN_POLY_NODE_ID("ramp");
 	SN_GET_SELF_AS_OBJECT(ramp);
-	SN_DESCRIPTION("Creates a ramp signal that can be used as modulation source");
 
 	ramp():
 	  polyphonic_base(getStaticId(), false)
@@ -859,6 +904,18 @@ private:
 	PolyData<State, NumVoices> state;
 };
 
+/** @node core.clock_ramp
+ *  Generates ramp modulation synchronized to the transport clock.
+ *  @param Tempo: Musical division used for the ramp period.
+ *  @param Multiplier: Scales the duration of the selected division.
+ *  @param AddToSignal: Add the ramp to channel zero as well as sending modulation.
+ *  @param UpdateMode: Choose continuous phase progression or synchronization to the clock position.
+ *  @param Inactive: Hold the current value or output zero or one when the transport is inactive.
+ *  @callback reset: Clears the value held by the Current inactive mode.
+ *  @callback handleHiseEvent: In polyphonic mode a note-on starts a ramp relative to the note's clock position.
+ *  @tags core, tempo, sync, ramp
+ *  @see core.ramp
+ */
 template <int NV, bool UseRingBuffer> class clock_ramp : public polyphonic_base,
 														 public data::display_buffer_base<UseRingBuffer>,
 														 public hise::TempoListener
@@ -887,7 +944,6 @@ public:
 
 	SN_POLY_NODE_ID("clock_ramp");
 	SN_GET_SELF_AS_OBJECT(clock_ramp);
-	SN_DESCRIPTION("Creates a ramp signal that is synced to the HISE clock");
 
 	static constexpr bool isNormalisedModulation() { return true; };
 
@@ -1371,6 +1427,18 @@ public:
 	double multiplier = 1.0;
 };
 
+/** @node core.phasor
+ *  Writes a repeating zero-to-one phase ramp to the first channel.
+ *  @param Gate: Enables the ramp and restarts it when switched on.
+ *  @param Frequency: Base ramp frequency in Hz.
+ *  @param Freq Ratio: Integer multiplier applied to the base frequency.
+ *  @param Phase: Phase offset in cycles.
+ *  @callback reset: Restarts the ramp at the configured phase offset.
+ *  @callback handleHiseEvent: Note-on sets the base frequency without changing Gate.
+ *  @tags core, oscillator, phase
+ *  @see core.phasor_fm
+ *  @see math.table
+ */
 template <int NV> class phasor: public phasor_base<NV, false>
 {
 public:
@@ -1381,9 +1449,20 @@ public:
 
 	SN_POLY_NODE_ID("phasor");
 	SN_GET_SELF_AS_OBJECT(phasor);
-	SN_DESCRIPTION("A oscillator that creates a naive ramp from 0...1");
 };
 
+/** @node core.phasor_fm
+ *  Uses the first input channel to modulate the rate of a phase ramp written back to that channel.
+ *  @param Gate: Enables the ramp and restarts it when switched on.
+ *  @param Frequency: Base ramp frequency in Hz.
+ *  @param Freq Ratio: Integer multiplier applied to the base frequency.
+ *  @param Phase: Phase offset in cycles.
+ *  @callback reset: Clears accumulated phase modulation and restarts at the configured offset.
+ *  @callback handleHiseEvent: Note-on sets the base frequency without changing Gate.
+ *  @tags core, oscillator, fm, phase
+ *  @see core.phasor
+ *  @see core.fm
+ */
 template <int NV> class phasor_fm: public phasor_base<NV, true>
 {
 public:
@@ -1394,9 +1473,23 @@ public:
 
 	SN_POLY_NODE_ID("phasor_fm");
 	SN_GET_SELF_AS_OBJECT(phasor_fm);
-	SN_DESCRIPTION("A ramp oscillator with FM modulation from the input signal");
 };
 
+/** @node core.oscillator
+ *  Adds an oscillator with a selectable waveform to the first channel.
+ *  @param Mode: Waveform to generate.
+ *  @param Frequency: Base oscillator frequency in Hz.
+ *  @param Freq Ratio: Integer multiplier applied to the base frequency.
+ *  @param Gate: Enables the oscillator and restarts it when switched on.
+ *  @param Phase: Waveform offset in cycles.
+ *  @param Gain: Linear amplitude of the generated signal.
+ *  @callback reset: Restarts the oscillator at the configured phase offset.
+ *  @callback handleHiseEvent: Note-on sets the frequency. Note-off does not close the gate.
+ *  @tags core, oscillator, synthesis
+ *  @see core.fm
+ *  @see core.mono2stereo
+ *  @hint Follow with mono2stereo to copy the generated signal to both stereo channels.
+ */
 template <int NV> class oscillator: public OscillatorDisplayProvider,
 								    public polyphonic_base
 {
@@ -1417,7 +1510,6 @@ public:
 
 	SN_POLY_NODE_ID("oscillator");
 	SN_GET_SELF_AS_OBJECT(oscillator);
-	SN_DESCRIPTION("A tone generator with multiple waveforms");
 
 	SN_EMPTY_INITIALISE;
 
@@ -1644,6 +1736,18 @@ public:
 template class oscillator<1>;
 template class oscillator<NUM_POLYPHONIC_VOICES>;
 
+/** @node core.file_player
+ *  Plays an external audio file at a fixed rate, from input positions or at MIDI-controlled pitch.
+ *  @param PlaybackMode: Static advances playback, Signal in reads positions and MIDI tracks note pitch.
+ *  @param Gate: Starts playback from the beginning when enabled and stops advancement when disabled.
+ *  @param RootFrequency: Reference frequency in Hz for MIDI pitch tracking.
+ *  @param FreqRatio: Playback speed multiplier. Increasing the speed also raises the pitch.
+ *  @callback reset: Rewinds playback in Static and Signal in modes. MIDI mode retains its playback position.
+ *  @callback handleHiseEvent: In MIDI mode a note-on selects the sample and sets its playback rate.
+ *  @tags core, sample, playback
+ *  @see core.stretch_player
+ *  @see core.recorder
+ */
 template <int NV> struct file_player : public data::base,
                                        public polyphonic_base
 {
@@ -1680,7 +1784,6 @@ template <int NV> struct file_player : public data::base,
 
     SN_EMPTY_INITIALISE;
     SN_EMPTY_MOD;
-    SN_DESCRIPTION("A simple file player with multiple playback modes");
 
     file_player(): polyphonic_base(getStaticId()) {};
     
@@ -2010,6 +2113,18 @@ private:
 
 };
 
+/** @node core.fm
+ *  Uses the input signal to modulate a sine carrier on the first channel.
+ *  @param Frequency: Base carrier frequency in Hz.
+ *  @param FreqMultiplier: Integer multiplier for the carrier frequency.
+ *  @param Modulator: Depth of modulation from the input signal.
+ *  @param Gate: Enables the carrier oscillator.
+ *  @callback reset: Restarts the carrier phase at zero.
+ *  @callback handleHiseEvent: Note-on sets the carrier frequency to the played pitch.
+ *  @tags core, oscillator, fm
+ *  @see core.oscillator
+ *  @see core.phasor_fm
+ */
 class fm : public HiseDspBase
 {
 public:
@@ -2033,7 +2148,6 @@ public:
 
 	SN_NODE_ID("fm");
 	SN_GET_SELF_AS_OBJECT(fm);
-	SN_DESCRIPTION("A FM oscillator that uses the signal input as FM source");
 
 	constexpr bool isProcessingHiseEvent() const { return true; }
 
@@ -2083,6 +2197,16 @@ private:
 
 };
 
+/** @node core.gain
+ *  Adjusts the audio level in decibels with smoothed gain changes.
+ *  @param Gain: Target level in dB. Zero leaves the signal at unity gain.
+ *  @param Smoothing: Time in milliseconds for gain changes.
+ *  @param ResetValue: Initial level in dB before smoothing toward the target after reset.
+ *  @callback reset: Jumps to ResetValue and then ramps to the current Gain setting.
+ *  @tags core, volume, gain, smoothing
+ *  @see math.mul
+ *  @hint Use math.mul for an unsmoothed linear multiplier rather than a decibel control.
+ */
 template <int V> class gain : public HiseDspBase,
 								   public polyphonic_base
 {
@@ -2107,7 +2231,6 @@ public:
 
 	SN_POLY_NODE_ID("gain");
 	SN_GET_SELF_AS_OBJECT(gain);
-	SN_DESCRIPTION("A gain module with decibel range and parameter smoothing");
 
 	gain():
 	  polyphonic_base(getStaticId(), false)
@@ -2225,6 +2348,15 @@ public:
 
 };
 
+/** @node core.smoother
+ *  Smooths changes on the first input channel with a one-pole lowpass filter.
+ *  @param SmoothingTime: Response time in milliseconds. Larger values follow changes more slowly.
+ *  @param DefaultValue: Starting level for smoothing after reset.
+ *  @callback reset: Returns each smoother to DefaultValue immediately.
+ *  @callback handleHiseEvent: Restarts smoothing from DefaultValue on note-on.
+ *  @tags core, smoothing, lowpass
+ *  @see filters.one_pole
+ */
 template <int NV> class smoother: public mothernode,
                                   public polyphonic_base
 {
@@ -2247,7 +2379,6 @@ public:
 
 	SN_POLY_NODE_ID("smoother");
 	SN_GET_SELF_AS_OBJECT(smoother);
-	SN_DESCRIPTION("Smoothes the input signal using a low pass filter");
 
 	smoother():
       polyphonic_base(getStaticId(), false)
@@ -2486,13 +2617,26 @@ template <int NV, typename T> struct snex_osc : public snex_osc_base<T>,
 };
 
 
+/** @node core.granulator
+ *  Generates overlapping grains from an external audio file.
+ *  @param Position: Normalized source position for new grains.
+ *  @param Pitch: Playback rate per grain. Two raises pitch by one octave.
+ *  @param GrainSize: Duration of each grain in milliseconds.
+ *  @param Density: Higher values shorten the interval between grains and increase overlap.
+ *  @param Spread: Random variation in stereo position and grain start location.
+ *  @param Detune: Random pitch variation per grain, up to one octave in either direction.
+ *  @callback reset: Clears active note events and restarts the voice counter.
+ *  @callback handleHiseEvent: Tracks active notes for sample selection when starting grains.
+ *  @tags core, granular, synthesis
+ *  @see core.file_player
+ *  @hint Modulate Position to scan through the file. It does not advance automatically.
+ */
 struct granulator: public data::base
 {
     static const int NumGrains = 128;
     static const int NumAudioFiles = 1;
 
     SNEX_NODE(granulator);
-    SN_DESCRIPTION("A granular synthesiser");
 
     granulator() = default;
     

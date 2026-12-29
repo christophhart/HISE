@@ -348,11 +348,16 @@ struct public_mod_target
 	ModValue modValue;
 };
 
+/** @node routing.public_mod
+ *  Exposes a modulation output on the enclosing network or compiled node.
+ *  @param Value: Control value to publish to the parent network.
+ *  @tags routing, modulation, output
+ *  @see routing.local_cable
+ */
 struct public_mod
 {
 	SN_NODE_ID("public_mod");
 	SN_GET_SELF_AS_OBJECT(public_mod);
-	SN_DESCRIPTION("Creates a modulation signal slot in the compiled node / nested network");
 
 	SN_EMPTY_INITIALISE;
 	SN_EMPTY_PROCESS;
@@ -420,13 +425,21 @@ template <typename CheckClass> hise::AdditionalEventStorage* prepareEventStorage
 	return syncer->additionalEventStorage;
 }
 
+/** @node routing.event_data_reader
+ *  Reads a modulation value associated with the current note's event ID.
+ *  @param SlotIndex: Storage slot to read for this event. Match the writer's slot.
+ *  @param Static: Capture the value at note-on instead of tracking subsequent changes.
+ *  @callback handleHiseEvent: Selects the incoming note's event ID and takes the optional snapshot.
+ *  @tags routing, midi, event data
+ *  @see routing.event_data_writer
+ *  @hint In Static mode, write the value before the reader receives the note-on.
+ */
 template <int NV, typename CheckClass=NoCheck> struct event_data_reader:
 	public mothernode,
 	public polyphonic_base
 {
 	SN_NODE_ID("event_data_reader");
 	SN_GET_SELF_AS_OBJECT(event_data_reader);
-	SN_DESCRIPTION("reads data that was written to the event ID storage of the global routing manager");
 
 	static constexpr bool isPolyphonic() { return NV > 1; };
 
@@ -527,13 +540,20 @@ template <int NV, typename CheckClass=NoCheck> struct event_data_reader:
 
 
 
-template <int NV, typename CheckClass=NoCheck> struct event_data_writer: 
+/** @node routing.event_data_writer
+ *  Stores a value under a note's event ID for other nodes to read.
+ *  @param SlotIndex: Storage slot to update for the current event.
+ *  @param Value: Data to store for the note. Changes also update the selected event after note-on.
+ *  @callback handleHiseEvent: Associates the current value with the new event ID on note-on.
+ *  @tags routing, midi, event data
+ *  @see routing.event_data_reader
+ */
+template <int NV, typename CheckClass=NoCheck> struct event_data_writer:
 	public mothernode,
 	public polyphonic_base
 {
 	SN_NODE_ID("event_data_writer");
 	SN_GET_SELF_AS_OBJECT(event_data_writer);
-	SN_DESCRIPTION("writes data to the event ID storage of the global routing manager");
 
 	event_data_writer():
 	  polyphonic_base(getStaticId(), true)
@@ -638,6 +658,16 @@ struct send_base: public base
 	~send_base() override {}
 };
 
+/** @node routing.receive
+ *  Adds audio from a connected send to the existing signal.
+ *  @param Feedback: Linear gain applied only to the received audio.
+ *
+ *  Zero leaves the input unchanged. One adds the full signal without reducing the original level.
+ *  @callback reset: Clears the source cable's buffered audio, including any feedback history.
+ *  @tags routing, feedback, mix
+ *  @see routing.send
+ *  @warning In a feedback loop, account for the gain of the entire return path to avoid runaway levels.
+ */
 template <int NV, typename CableType> struct receive: public receive_base
 {
 	static constexpr int NumVoices = NV;
@@ -645,7 +675,6 @@ template <int NV, typename CableType> struct receive: public receive_base
 	SN_POLY_NODE_ID("receive");
 
 	SN_GET_SELF_AS_OBJECT(receive);
-	SN_DESCRIPTION("A signal target for a send node with adjustable feedback");
 
 	enum class Parameters
 	{
@@ -791,6 +820,13 @@ template <int NV, typename CableType> struct receive: public receive_base
 	pass in one of the cable types from the `cable` namespace, then connect the nodes
 	like parameters or modulation targets
 */
+/** @node routing.send
+ *  Copies audio to a cable for one or more receivers without changing the local signal.
+ *  @callback reset: Clears the cable buffer so receivers cannot replay previously sent samples.
+ *  @tags routing, feedback, send
+ *  @see routing.receive
+ *  @see routing.global_send
+ */
 template <int NV, typename CableType> struct send: public send_base
 {
 	static constexpr int NumVoices = NV;
@@ -798,7 +834,6 @@ template <int NV, typename CableType> struct send: public send_base
 	SN_POLY_NODE_ID("send");
 
 	SN_GET_SELF_AS_OBJECT(send);
-	SN_DESCRIPTION("Send the signal to one or more targets");
 
 	send() :
 		send_base(getStaticId())
@@ -848,11 +883,16 @@ template <int NV, typename CableType> struct send: public send_base
 	CableType cable;
 };
 
+/** @node routing.ms_encode
+ *  Converts stereo to mid and side using half the sum and half the difference of left and right.
+ *  @tags routing, stereo, mid side
+ *  @see routing.ms_decode
+ *  @hint Process the two channels separately and decode them before stereo playback.
+ */
 struct ms_encode: public HiseDspBase
 {
 	SN_NODE_ID("ms_encode");
 	SN_GET_SELF_AS_OBJECT(ms_encode);
-	SN_DESCRIPTION("A MS encoder (`L-R -> M-S`)");
 
 	SN_EMPTY_RESET;
 	SN_EMPTY_PREPARE;
@@ -882,11 +922,15 @@ struct ms_encode: public HiseDspBase
 	}
 };
 
+/** @node routing.ms_decode
+ *  Restores stereo by adding side to mid for the left channel and subtracting it for the right.
+ *  @tags routing, stereo, mid side
+ *  @see routing.ms_encode
+ */
 struct ms_decode: public HiseDspBase
 {
 	SN_NODE_ID("ms_decode");
 	SN_GET_SELF_AS_OBJECT(ms_decode);
-	SN_DESCRIPTION("A MS decoder (`M-S -> L-R`)");
 
 	SN_EMPTY_RESET;
 	SN_EMPTY_PREPARE;
@@ -930,6 +974,15 @@ struct selector_base: public mothernode
 	JUCE_DECLARE_WEAK_REFERENCEABLE(selector_base);
 };
 
+/** @node routing.selector
+ *  Copies a group of channels between a selected position and the start of the buffer.
+ *  @param ChannelIndex: Zero-based position of the first selected channel.
+ *  @param NumChannels: Number of adjacent channels to copy.
+ *  @param SelectOutput: Copy to the selected position when enabled or from it when disabled.
+ *  @param ClearOtherChannels: Silence channels outside the destination group after copying.
+ *  @tags routing, multichannel, selector
+ *  @see routing.matrix
+ */
 template <int NV> struct selector: public selector_base,
 								   public polyphonic_base
 {
@@ -958,7 +1011,6 @@ template <int NV> struct selector: public selector_base,
 
     SN_NODE_ID("selector");
     SN_GET_SELF_AS_OBJECT(selector);
-    SN_DESCRIPTION("A dynamic router of the first channel (pair)");
 
     SN_EMPTY_RESET;
     SN_EMPTY_INITIALISE;
@@ -1159,6 +1211,15 @@ struct matrix_helpers
 	}
 };
 
+/** @node routing.global_cable
+ *  Shares a normalized control value across networks through a named global cable.
+ *  @param Value: Value to send to other targets on the cable.
+ *  @property Connection: Global cable ID shared by the senders and receivers.
+ *  @tags routing, global, modulation
+ *  @see routing.local_cable
+ *  @see routing.global_send
+ *  @hint Use global_send and global_receive for audio. A global cable carries control values.
+ */
 template <typename IndexType, typename ParameterClass> struct global_cable:
 public mothernode,
 public control::pimpl::no_processing,
@@ -1236,12 +1297,17 @@ public runtime_target::indexable_target<IndexType, runtime_target::RuntimeTarget
     bool recursion = false;
 };
 
+/** @node routing.matrix
+ *  Routes input channels to output channels using a configurable routing matrix.
+ *  @property EmbeddedData: Saved channel connections from the routing editor.
+ *  @tags routing, matrix, multichannel
+ *  @see routing.selector
+ */
 template <class MatrixType> struct matrix
 {
 	SN_NODE_ID("matrix");
 
 	SN_GET_SELF_AS_OBJECT(matrix);
-	SN_DESCRIPTION("A dynamic routing matrix for any arbitrary channel routing");
 
 	SN_EMPTY_RESET;
 	SN_EMPTY_SET_PARAMETER;

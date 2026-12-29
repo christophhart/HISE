@@ -339,6 +339,26 @@ static int testJavadoc(const juce::File& fixture)
 		auto node = loaded.find(path);
 		return node && node->documentation.get(kind, id).contains(phrase);
 	};
+	for (const auto& entry : loaded.entries())
+	{
+		const auto& path = entry.first;
+		if (!path.startsWith("core.") && !path.startsWith("routing.") && !path.startsWith("envelope."))
+			continue;
+
+		const auto& node = entry.second;
+		const auto& help = node.documentation;
+		check(("summary/" + path).toRawUTF8(), help.summary.isNotEmpty() && !help.tags.isEmpty());
+		for (const auto& p : node.parameters)
+		{
+			const auto id = p.info.getId();
+			check(("parameter/" + path + "." + id).toRawUTF8(), help.get(Help::ParameterHelp, id).isNotEmpty());
+		}
+	}
+	check("sources/reset", hasHelp("core.gain", Help::CallbackHelp, "reset", "ResetValue")
+	      && hasHelp("routing.receive", Help::CallbackHelp, "reset", "source cable"));
+	check("sources/endpoint_kinds", hasHelp("envelope.simple_ar", Help::ParameterHelp, "Gate", "manually")
+	      && hasHelp("envelope.simple_ar", Help::OutputHelp, "Gate", "release")
+	      && hasHelp("routing.global_cable", Help::PropertyHelp, "Connection", "cable ID"));
 	check("processors/reset", hasHelp("filters.convolution", Help::CallbackHelp, "reset", "predelay")
 	      && hasHelp("filters.ring_mod", Help::CallbackHelp, "reset", "phase zero")
 	      && hasHelp("jdsp.jdelay_thiran", Help::CallbackHelp, "reset", "allpass")

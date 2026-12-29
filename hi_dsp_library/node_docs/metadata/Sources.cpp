@@ -17,6 +17,7 @@ Result Catalogue::addSources()
 	                Factory{"core"}.registeredNode<core::table>() })
 	{
 		n.modulationOutput = n.needsModulationWrapper = true;
+		n.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
 		n.callbacks.push_back({ Callback::HandleModulation, Callback::Implementation::Active });
 		if (n.native.fixedTarget != Node::Native::Target::Undefined || n.factoryPath == "core.clock_ramp")
 		{
@@ -42,8 +43,16 @@ Result Catalogue::addSources()
 	                Factory{"routing"}.registeredNode<routing::event_data_writer<1>, Writer>(),
 	                Factory{"routing"}.registeredNode<routing::selector<1>, routing::selector<voices>>() })
 	{
-		if (n.factoryPath == "core.granulator" || n.factoryPath == "core.recorder") n.externalSlots["AudioFiles"] = 1;
-		if (n.factoryPath == "core.fm") n = NodeBuilder(std::move(n)).native("core", Node::Mono).build();
+		if (n.factoryPath == "core.granulator" || n.factoryPath == "core.recorder")
+		{
+			n.externalSlots["AudioFiles"] = 1;
+			n.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
+		}
+		if (n.factoryPath == "core.fm")
+		{
+			n.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
+			n = NodeBuilder(std::move(n)).native("core", Node::Mono).build();
+		}
 		if (n.factoryPath == "core.granulator") n = NodeBuilder(std::move(n)).native("core", Node::Stereo).build();
 		if (n.factoryPath == "routing.selector")
 			n = NodeBuilder(std::move(n)).native("routing", Node::Mono | Node::Stereo).build();

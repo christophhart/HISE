@@ -1575,6 +1575,14 @@ scriptnode::ParameterDataList GlobalSendNode::createInternalParameterList()
 	return d;
 }
 
+/** @node routing.global_receive
+ *  Adds audio from a named global signal to the existing input.
+ *  @param Value: Linear gain applied to the received signal before mixing.
+ *  @property Connection: Global signal ID matching the sender.
+ *  @tags routing, global, audio
+ *  @see routing.global_send
+ *  @hint Set Value to zero to mute the return without changing the local audio.
+ */
 template <int NV> struct GlobalReceiveNode : public GlobalRoutingNodeBase
 {
 	static constexpr int NumVoices = NV;
@@ -1640,7 +1648,6 @@ template <int NV> struct GlobalReceiveNode : public GlobalRoutingNodeBase
 			o = 0;
 	}
 
-	String getNodeDescription() const override { return "Send the signal anywhere in HISE!"; }
 
 	static void setValue(void* obj, double nv)
 	{

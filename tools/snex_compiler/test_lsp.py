@@ -586,6 +586,17 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         self.assertIn('comb and allpass delay buffers', help_at(6, 8))
         self.stop_documents()
 
+    def test_graph_source_and_routing_help(self):
+        self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
+        uri = 'untitled:source-help'
+        line = 'core.gain[ResetValue:-12] -> envelope.simple_ar[Gate:1] -> routing.receive[Feedback:0.2]'
+        self.server.send(open_document(uri, 1, '#graph\n' + line + '\n#endgraph'))
+        for name, phrase in [('ResetValue', 'Initial level in dB'), ('Gate', 'manually'),
+                             ('Feedback', 'only to the received audio')]:
+            hover = self.navigation('hover', uri, 1, line.index(name) + 1)
+            self.assertIn(phrase, hover['contents']['value'])
+        self.stop_documents()
+
     def test_graph_native_alias_help(self):
         self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
         uri = 'untitled:math-help'
@@ -652,6 +663,8 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         lines = ['// #graph', '#graph', 'control.xfader[]', 'control.xfader[', '    Mode:RMS, Value:',
                  '    // control.xfader', '    Comment:"control.xfader"', 'fx.reverb[Damping:0.5]', '#endgraph']
         self.server.send(open_document(uri, 1, '\r\n'.join(lines)))
+        # The incomplete graph publishes diagnostics independently of the hover and completion replies.
+        self.diagnostics(uri, 1)
         hover = self.navigation('hover', uri, 2, 10)
         self.assertEqual(hover['range'], dict(start=dict(line=2, character=8), end=dict(line=2, character=14)))
         text = hover['contents']['value']

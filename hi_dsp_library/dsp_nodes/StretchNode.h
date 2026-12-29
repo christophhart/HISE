@@ -376,6 +376,19 @@ private:
 - add tempo_sync mode: keep start / stop separate from transport but adapt to tempo change
 
 */
+/** @node core.stretch_player
+ *  Plays a stereo audio file with independent speed and pitch controls.
+ *  @param Gate: Starts playback from the beginning when switched on.
+ *  @param TimeRatio: Playback speed multiplier. Values above one play faster.
+ *  @param Pitch: Pitch shift in semitones while stretching is enabled.
+ *  @param Enable: Use time stretching when enabled or play the file directly when disabled.
+ *  @param ClockSync: Derive the speed from the clock and source tempos instead of TimeRatio.
+ *  @param Prewarm: Prepare stretch engines in the background for faster playback starts.
+ *  @callback reset: Rewinds the playback position and clears fractional sample carry.
+ *  @tags core, time stretch, pitch, playback
+ *  @see core.file_player
+ *  @hint Use Gate to stop playback. Disabling the stretcher does not stop the player.
+ */
 template <int NV> struct stretch_player: public data::base,
                                          public polyphonic_base,
                                          public prewarm_pool,
@@ -545,7 +558,6 @@ template <int NV> struct stretch_player: public data::base,
     
     SN_NODE_ID("stretch_player");
     SN_GET_SELF_AS_OBJECT(stretch_player);
-    SN_DESCRIPTION("A buffer player with timestretching");
     
     stretch_player():
       polyphonic_base(getStaticId()),

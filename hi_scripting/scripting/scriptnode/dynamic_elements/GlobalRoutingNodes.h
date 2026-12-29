@@ -82,6 +82,14 @@ struct GlobalRoutingNodeBase: public NodeBase,
 	JUCE_DECLARE_WEAK_REFERENCEABLE(GlobalRoutingNodeBase);
 };
 
+/** @node routing.global_send
+ *  Copies audio to a named global signal for receivers in other networks.
+ *  @param Value: Linear gain applied to the copy, not to the local audio.
+ *  @property Connection: Global signal ID to publish.
+ *  @tags routing, global, audio
+ *  @see routing.global_receive
+ *  @see routing.send
+ */
 struct GlobalSendNode : public GlobalRoutingNodeBase
 {
 	GlobalSendNode(DspNetwork* n, ValueTree d);;
@@ -101,7 +109,6 @@ struct GlobalSendNode : public GlobalRoutingNodeBase
 
 	void reset() override;
 
-	String getNodeDescription() const override { return "Send the signal anywhere in HISE!"; }
 
 	static void setValue(void* obj, double v);
 

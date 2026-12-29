@@ -39,6 +39,15 @@ using namespace hise;
 namespace core 
 {
 
+/** @node core.fix_delay
+ *  Delays audio by whole samples and crossfades between delay times.
+ *  @param DelayTime: Delay in milliseconds, converted to a whole number of samples.
+ *  @param FadeTime: Number of samples to crossfade when the delay time changes.
+ *  @callback reset: Clears the buffered audio on every channel.
+ *  @tags core, delay, crossfade
+ *  @see jdsp.jdelay
+ *  @hint Use an interpolating delay for continuous fractional delay modulation.
+ */
 struct fix_delay : public HiseDspBase
 {
 	enum class Parameters
@@ -56,7 +65,6 @@ struct fix_delay : public HiseDspBase
 
 	SN_NODE_ID("fix_delay");
 	SN_GET_SELF_AS_OBJECT(fix_delay);
-	SN_DESCRIPTION("a non-interpolating delay line");
 
 	fix_delay() {};
 

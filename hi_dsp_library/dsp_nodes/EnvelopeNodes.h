@@ -474,6 +474,20 @@ private:
 
 
 
+/** @node envelope.simple_ar
+ *  Applies an attack and release envelope that holds at full level while the gate is open.
+ *  @param Attack: Time in milliseconds to reach full level.
+ *  @param Release: Time in milliseconds to fade out after the gate closes.
+ *  @param AttackCurve: Curvature of the rise to full level.
+ *  @param Gate: Opens or releases the envelope manually.
+ *  @output CV: Current envelope level.
+ *  @output Gate: Activity signal that stays high through the release stage.
+ *  @callback reset: Clears the held notes and envelope level and switches the gate output off.
+ *  @callback handleHiseEvent: Note-on opens the gate and note-off releases it.
+ *  @tags envelope, attack, release
+ *  @see envelope.ahdsr
+ *  @hint Use the Gate output rather than the note-off event to end a voice after its release.
+ */
 template <int NV, typename ParameterType> struct simple_ar: public pimpl::envelope_base<ParameterType>,
 															     public pimpl::simple_ar_base
 {
@@ -500,7 +514,6 @@ template <int NV, typename ParameterType> struct simple_ar: public pimpl::envelo
 
 	SN_NODE_ID("simple_ar");
 	SN_GET_SELF_AS_OBJECT(simple_ar);
-	SN_DESCRIPTION("A simple attack / release envelope");
 
 	simple_ar(): pimpl::envelope_base<ParameterType>(getStaticId()) {}
 
@@ -994,6 +1007,28 @@ template <int NV, typename ParameterType> struct ahdsr : public pimpl::envelope_
 };
 
 
+/** @node envelope.flex_ahdsr
+ *  Applies a note-driven envelope with independent attack, decay and release curves.
+ *  @param Attack: Time in milliseconds to rise to the attack level.
+ *  @param AttackLevel: Level reached at the end of the attack.
+ *  @param Hold: Time in milliseconds to stay at the attack level.
+ *  @param Decay: Time in milliseconds to reach the sustain level after the hold.
+ *  @param Sustain: Level reached at the end of the decay.
+ *  @param Release: Time in milliseconds to return to silence.
+ *  @param AttackCurve: Shape of the rise to the attack level.
+ *  @param DecayCurve: Shape of the transition to the sustain level.
+ *  @param ReleaseCurve: Shape of the fade to silence.
+ *  @param Mode: Selects one-shot, sustained or looping playback.
+ *
+ *  Trigger proceeds straight through sustain. Note holds until release. Loop repeats while the gate is open.
+ *  @output CV: Current envelope level.
+ *  @output Gate: Envelope activity including the release tail.
+ *  @callback reset: Clears held notes and segment history and switches the gate output off.
+ *  @callback handleHiseEvent: Starts the envelope on note-on and updates its gate on note-off.
+ *  @tags envelope, ahdsr, loop
+ *  @see envelope.ahdsr
+ *  @hint Use envelope.ahdsr if you need a manual Gate input.
+ */
 template <int NV, typename ParameterClass, typename DragHandler=flex_ahdsr_base::DragHandlerBase> struct flex_ahdsr: public mothernode,
 															  public flex_ahdsr_base,
 															  public data::base,
@@ -1007,7 +1042,6 @@ template <int NV, typename ParameterClass, typename DragHandler=flex_ahdsr_base:
 	
 	SN_POLY_NODE_ID("flex_ahdsr");
 	SN_GET_SELF_AS_OBJECT(flex_ahdsr);
-	SN_DESCRIPTION("A more advanced AHDSR with draggable curves & more playback modes");
 
 	static constexpr bool hasTail() { return true; };
 	static constexpr bool isProcessingHiseEvent() { return true; }
@@ -1769,6 +1803,16 @@ struct voice_manager_base : public mothernode
 	PolyHandler* p = nullptr;
 };
 
+/** @node envelope.silent_killer
+ *  Ends a released voice when its audio block is silent.
+ *  @param Active: Enables automatic voice termination on silent blocks.
+ *  @param Threshold: Stored in dB but currently unused by the block silence test.
+ *  @callback handleHiseEvent: Protects held notes from termination until note-off.
+ *  @callback process: Requests a voice reset if detection is active, the note is released and the block is silent.
+ *  @tags envelope, polyphony, silence
+ *  @see envelope.voice_manager
+ *  @warning Place after the effect tails you want to preserve. Frame processing does not check for silence.
+ */
 template <int NV> struct silent_killer: public voice_manager_base,
                                         public polyphonic_base
 {
@@ -1782,7 +1826,6 @@ template <int NV> struct silent_killer: public voice_manager_base,
 
 	SN_POLY_NODE_ID("silent_killer");
 	SN_GET_SELF_AS_OBJECT(silent_killer);
-	SN_DESCRIPTION("Send a voice reset message as soon when silence is detected");
 
 	SN_EMPTY_INITIALISE;
 	SN_EMPTY_MOD;
@@ -1986,7 +2029,16 @@ public:
 
 };
 
-template <int NV, typename IndexClass=runtime_target::indexers::fix_hash<1>> struct global_mod_gate : 
+/** @node envelope.global_mod_gate
+ *  Tracks whether a global modulator is still playing for the current voice.
+ *  @param Index: Selects the global modulation source to monitor.
+ *  @callback handleHiseEvent: Associates the voice with the modulation event and raises the gate on note-on.
+ *  @callback handleModulation: Reports a falling gate when the source finishes playing.
+ *  @tags envelope, global modulation, gate
+ *  @see core.global_mod
+ *  @see envelope.voice_manager
+ */
+template <int NV, typename IndexClass=runtime_target::indexers::fix_hash<1>> struct global_mod_gate :
 	public mod_voice_checker_base<NV, IndexClass, runtime_target::RuntimeTarget::GlobalModulator>
 {
     using Base = mod_voice_checker_base<NV, IndexClass, runtime_target::RuntimeTarget::GlobalModulator>;
@@ -1994,7 +2046,6 @@ template <int NV, typename IndexClass=runtime_target::indexers::fix_hash<1>> str
     static constexpr int NumVoices = NV;
     
 	SN_POLY_NODE_ID("global_mod_gate");
-	SN_DESCRIPTION("Sends a On-Off modulation signal while the global modulator is active.")
 	SN_GET_SELF_AS_OBJECT(global_mod_gate);
 
 	global_mod_gate() :
@@ -2007,13 +2058,21 @@ template <int NV, typename IndexClass=runtime_target::indexers::fix_hash<1>> str
 	}
 };
 
+/** @node envelope.extra_mod_gate
+ *  Tracks whether an extra modulation chain on the parent module is still playing for this voice.
+ *  @param Index: Selects the extra modulation chain to monitor.
+ *  @callback handleHiseEvent: Opens the gate on note-on and tracks the matching modulation event.
+ *  @callback handleModulation: Reports a falling gate when the chain finishes playing.
+ *  @tags envelope, modulation, gate
+ *  @see core.extra_mod
+ *  @see envelope.voice_manager
+ */
 template <int NV, typename IndexClass=modulation::config::ExtraIndexer> struct extra_mod_gate :
 	public mod_voice_checker_base<NV, IndexClass, runtime_target::RuntimeTarget::ExternalModulatorChain>
 {
     static constexpr int NumVoices = NV;
     
 	SN_POLY_NODE_ID("extra_mod_gate");
-	SN_DESCRIPTION("Sends a On-Off modulation signal while the extra modulator is active.");
 	SN_GET_SELF_AS_OBJECT(extra_mod_gate);
 
     using Base = mod_voice_checker_base<NV, IndexClass, runtime_target::RuntimeTarget::ExternalModulatorChain>;
@@ -2028,11 +2087,18 @@ template <int NV, typename IndexClass=modulation::config::ExtraIndexer> struct e
 	}
 };
 
+/** @node envelope.voice_manager
+ *  Ends a voice when its connected activity signal drops below 0.5.
+ *  @param Kill Voice: Values below 0.5 request a voice reset. Higher values keep the voice alive.
+ *  @tags envelope, gate, polyphony
+ *  @see envelope.silent_killer
+ *  @see envelope.ahdsr
+ *  @hint Connect an envelope's Gate output, not its level. The level can be low while the note is still active.
+ */
 struct voice_manager: public voice_manager_base
 {
 	SN_NODE_ID("voice_manager");
 	SN_GET_SELF_AS_OBJECT(voice_manager);
-	SN_DESCRIPTION("Sends a voice reset message when `Value < 0.5`");
 
 	voice_manager()
 	{

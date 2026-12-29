@@ -15,6 +15,7 @@ Result Catalogue::addEnvelope()
 		n.outsideSignalPath = Support::No;
 		n.modulationOutput = true;
 		n.callbacks.push_back({ Callback::HandleHiseEvent, Callback::Implementation::Active });
+		n.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
 		n.callbacks.push_back({ Callback::Process, Callback::Implementation::Active });
 		n.callbacks.push_back({ Callback::ProcessFrame });
 		n.outputNames = Envelope::modulationOutputNames();
@@ -31,7 +32,10 @@ Result Catalogue::addEnvelope()
 		n.processesEvents = Support::Yes;
 		n.callbacks.push_back({ Callback::HandleHiseEvent, Callback::Implementation::Active });
 		if (n.factoryPath == "envelope.silent_killer")
+		{
+			n.callbacks.push_back({ Callback::Process, Callback::Implementation::Active });
 			n.callbacks.push_back({ Callback::ProcessFrame, Callback::Implementation::Empty });
+		}
 		else
 		{
 			n.modulationOutput = n.needsModulationWrapper = true;

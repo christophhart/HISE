@@ -558,7 +558,21 @@ public:
 };
 
 
-template <int NV, class IndexClass, class ConfigClass> class global_mod: 
+/** @node core.global_mod
+ *  Receives a modulation signal from the global modulator container.
+ *  @param Index: Slot of the global modulation source.
+ *  @param Value: Base value to modulate.
+ *  @param Mode: Combine the source with the base value using gain, unipolar or bipolar modulation.
+ *  @param Intensity: Depth and direction of the modulation.
+ *  @param ProcessSignal: Also write the modulation result to the first audio channel.
+ *  @callback handleHiseEvent: On note-on, selects the modulation data for the incoming voice.
+ *  @callback reset: Restarts the modulation read position and resets the base value and intensity ramps.
+ *  @tags core, modulation, global
+ *  @see core.matrix_mod
+ *  @see envelope.global_mod_gate
+ *  @hint Leave ProcessSignal disabled to use the modulation output without overwriting channel zero.
+ */
+template <int NV, class IndexClass, class ConfigClass> class global_mod:
 	public indexable_mod_base<NV, IndexClass, ConfigClass, runtime_target::RuntimeTarget::GlobalModulator>
 {
 public:
@@ -632,7 +646,17 @@ public:
 #define EIndex modulation::config::ExtraIndexer
 #define EConfig modulation::config::extra_config
 
-template <int NV, class IndexClass=EIndex, class ConfigClass=EConfig> class extra_mod: 
+/** @node core.extra_mod
+ *  Receives modulation from an extra modulation chain on the parent module.
+ *  @param Index: Selects the extra modulation chain.
+ *  @param ProcessSignal: Also write the modulation signal to the first audio channel.
+ *  @callback handleHiseEvent: Selects the chain's modulation data for each new note.
+ *  @callback reset: Restarts the modulation read position for each voice.
+ *  @tags core, modulation, chain
+ *  @see envelope.extra_mod_gate
+ *  @see core.global_mod
+ */
+template <int NV, class IndexClass=EIndex, class ConfigClass=EConfig> class extra_mod:
 	public indexable_mod_base<NV, IndexClass, ConfigClass, runtime_target::RuntimeTarget::ExternalModulatorChain>
 {
 public:
@@ -685,6 +709,15 @@ public:
 #define PIndex modulation::config::PitchIndexer
 #define PConfig modulation::config::pitch_config
 
+/** @node core.pitch_mod
+ *  Reads pitch modulation from the parent sound generator as a pitch ratio.
+ *  @param ProcessSignal: Also write the pitch ratio to the first audio channel.
+ *  @callback handleHiseEvent: Selects the pitch modulation data for the incoming note.
+ *  @callback reset: Restarts the pitch modulation read position.
+ *  @tags core, pitch, modulation
+ *  @see core.extra_mod
+ *  @hint A ratio of one means unchanged pitch, not one semitone.
+ */
 template <int NV, class Indexer=PIndex, class ConfigClass=PConfig> struct pitch_mod:
 	public modulation::mod_base<NV, modulation::config::PitchIndexer, runtime_target::RuntimeTarget::ExternalModulatorChain, ConfigClass>
 {
@@ -693,7 +726,6 @@ template <int NV, class Indexer=PIndex, class ConfigClass=PConfig> struct pitch_
 	static constexpr int NumVoices = NV;
 
 	SN_POLY_NODE_ID("pitch_mod");
-	SN_DESCRIPTION("Picks up the pitch modulation signal from the parent sound generator");
 	SN_GET_SELF_AS_OBJECT(pitch_mod);
 	
 	pitch_mod():
@@ -743,6 +775,20 @@ template <int NV, class Indexer=PIndex, class ConfigClass=PConfig> struct pitch_
 #define MIndex runtime_target::indexers::fix_hash<1>
 
 
+/** @node core.matrix_mod
+ *  Applies a global modulation source with a second source controlling its depth.
+ *  @param SourceIndex: Global modulation slot for the main signal.
+ *  @param Inverted: Reverse the main modulation signal before applying it.
+ *  @param Intensity: Base modulation depth before auxiliary modulation.
+ *  @param Mode: Selects scaling, unipolar addition or bipolar addition.
+ *  @param ZeroPosition: Selects the left edge or centre as the modulation reference.
+ *  @param AuxIndex: Global modulation slot that controls the depth of the main source.
+ *  @param AuxIntensity: Amount of auxiliary modulation applied to the depth.
+ *  @callback handleHiseEvent: Associates both sources with the incoming note.
+ *  @callback reset: Restarts both the main and auxiliary modulation readers.
+ *  @tags core, modulation, matrix
+ *  @see core.global_mod
+ */
 template <int NV> struct matrix_mod:
 	public data::display_buffer_base<true>,
 	public polyphonic_base,
@@ -752,7 +798,6 @@ template <int NV> struct matrix_mod:
 
 	SN_POLY_NODE_ID("matrix_mod");
 	SN_GET_SELF_AS_OBJECT(matrix_mod);
-	SN_DESCRIPTION("A modulator that connects to global modulators with the feature set of the modulation matrix")
 
 	static constexpr bool isNormalisedModulation() { return true; }
 	static constexpr bool isProcessingHiseEvent() { return true; }

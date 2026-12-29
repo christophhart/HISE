@@ -115,6 +115,12 @@ it is not a handwritten import. In `<core>`, `phasor<1>`, `phasor_fm<1>` and `sm
 `ProcessData<1>` or `span<float, 1>`. `core::peak_unscaled` takes no voice argument and its modulation
 output is raw. These are native library types, not new generator rules.
 
+Use the exact member ID and kind when resolving help. For example `core.oscillator` exposes `Freq Ratio`
+while `core.file_player` exposes `FreqRatio`. `envelope.simple_ar` has both a `Gate` parameter and a
+`Gate` output. `routing.global_cable.Connection` is a property, not a modulation input. The public
+`core.stretch_player.Prewarm` input is present even though older website snapshots omit it. Host routing
+help is scanned from `hi_scripting/scripting/scriptnode/dynamic_elements` without constructing a network.
+
 `<filters>`, `<dynamics>` and `<jdsp>` provide handwritten imports for the registered processors.
 `filters.convolution` stays graph-only because its frame entry asserts. `jdsp::jpanner<1>`,
 `routing::ms_encode`, `routing::ms_decode` and `core::mono2stereo` require stereo. Importing a family

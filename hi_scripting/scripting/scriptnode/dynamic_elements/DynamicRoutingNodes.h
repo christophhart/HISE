@@ -695,6 +695,14 @@ private:
 	JUCE_DECLARE_WEAK_REFERENCEABLE(local_cable_base);
 };
 
+/** @node routing.local_cable
+ *  Shares a normalized control value between nodes in the same network.
+ *  @param Value: Normalized value sent to the connected targets.
+ *  @property LocalId: Name shared by all instances of this cable in the network.
+ *  @tags routing, local, modulation
+ *  @see routing.local_cable_unscaled
+ *  @see routing.global_cable
+ */
 struct local_cable: public local_cable_base
 {
 	SN_NODE_ID("local_cable");
@@ -707,6 +715,14 @@ struct local_cable: public local_cable_base
 	{};;
 };
 
+/** @node routing.local_cable_unscaled
+ *  Shares a raw control value within one network without normalizing it to the target range.
+ *  @param Value: Value to forward in the target's own units.
+ *  @property LocalId: Name shared by the cable endpoints in this network.
+ *  @tags routing, local, unscaled
+ *  @see routing.local_cable
+ *  @hint Use matching units on the source and destination, for example frequency in Hz.
+ */
 struct local_cable_unscaled: public local_cable_base,
 						     public control::pimpl::no_mod_normalisation
 {
