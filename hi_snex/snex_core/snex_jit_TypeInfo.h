@@ -85,6 +85,9 @@ struct TypeInfo
 	Types::ID getRegisterType(bool allowSmallObjectOptimisation) const noexcept;
 	Types::ID getType() const noexcept;
 
+	/** Common arithmetic type, or Dynamic when either operand is not a native number. */
+	static Types::ID commonNumericType(Types::ID left, Types::ID right) noexcept;
+
 	template <class CType> CType* getTypedComplexType() const
 	{
 		static_assert(std::is_base_of<ComplexType, CType>(), "Not a base class");

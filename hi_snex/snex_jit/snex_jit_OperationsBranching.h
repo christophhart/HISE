@@ -279,7 +279,19 @@ public:
 		return new TernaryOp(l, c1, c2, c3);
 	}
 
-	TypeInfo getTypeInfo() const override {	return type; }
+	TypeInfo getTypeInfo() const override
+	{
+		// Local auto deduction can precede the TypeCheck pass.
+		if (type.isInvalid() && getNumChildStatements() == 3)
+		{
+			auto t = getSubExpr(1)->getTypeInfo();
+			auto common = TypeInfo::commonNumericType(t.getType(), getSubExpr(2)->getType());
+			if (common != Types::Dynamic)
+				return TypeInfo(common);
+		}
+
+		return type;
+	}
 
 	ValueTree toValueTree() const override
 	{

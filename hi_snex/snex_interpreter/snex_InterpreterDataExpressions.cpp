@@ -171,10 +171,10 @@ struct Assignment : public Statement,
 		}
 		else
 		{
-			// Resolve the target before the RHS and keep its address across RHS side effects.
+			// C++17 sequences the RHS before evaluating the compound assignment target.
+			auto right = value->getResult(s);
 			auto address = target->getLValue(s);
 			auto left = updateFunctions.first(address);
-			auto right = value->getResult(s);
 			updateFunctions.second(address, f(left, right));
 		}
 

@@ -262,6 +262,8 @@ public:
 
 	ExprPtr createBinaryNode(ExprPtr l, ExprPtr r, std::pair<ParserHelpers::CodeLocation, TokenType> op);
 	virtual ExprPtr parseExpression();
+	static bool deducesBool(ExprPtr expr);
+	static ExprPtr contextualBool(ExprPtr expr);
 	ExprPtr parseTernaryOperator();
 	ExprPtr parseLogicalOr();
 	ExprPtr parseLogicalAnd();

@@ -196,11 +196,28 @@ bool ConstExprEvaluator::processStatementInternal(BaseCompiler* compiler, BaseSc
 
 			if (is->getCondition()->isConstExpr())
 			{
-				int v = cond->getConstExprValue().toInt();
+				const bool takeTrue = cond->getConstExprValue().toDouble() != 0.0;
+
+				// Preserve the conditional expression's type even when the other arm is dead.
+				if (auto ternary = as<TernaryOp>(statement))
+				{
+					auto selected = ternary->getSubExpr(takeTrue ? 1 : 2);
+					auto type = ternary->getType();
+					if (type == Types::Dynamic)
+						return false;
+					if (type != selected->getType())
+					{
+						if (TypeInfo::commonNumericType(type, selected->getType()) == Types::Dynamic)
+							return false;
+						selected = new Cast(selected->location, selected, type);
+					}
+					replaceExpression(statement, selected);
+					return true;
+				}
 
 				statement->logOptimisationMessage("Remove dead branch");
 
-				if (v == 1)
+				if (takeTrue)
 					replaceExpression(statement, is->getTrueBranch());
 				else
 				{
@@ -414,6 +431,24 @@ snex::jit::ConstExprEvaluator::ExprPtr ConstExprEvaluator::evalBinaryOp(ExprPtr 
 		VariableStorage result;
 		VariableStorage leftValue = left->getConstExprValue();
 		VariableStorage rightValue = right->getConstExprValue();
+
+		// Pre-symbol folding runs before implicit casts are inserted by TypeCheck.
+		auto common = TypeInfo::commonNumericType(leftValue.getType(), rightValue.getType());
+		if (op == JitTokens::modulo)
+		{
+			if (common != Types::Integer)
+				left->throwError("Remainder requires integer operands");
+			if (rightValue.toInt() == 0 ||
+				(leftValue.toInt() == std::numeric_limits<int>::min() && rightValue.toInt() == -1))
+				return nullptr;
+		}
+		if (common != Types::Dynamic)
+		{
+			if (leftValue.getType() != common)
+				leftValue = VariableStorage(common, leftValue.toDouble());
+			if (rightValue.getType() != common)
+				rightValue = VariableStorage(common, rightValue.toDouble());
+		}
 
 #define REPLACE_WITH_CONST_OP(x) if (op == JitTokens::x) result = VOps::x(leftValue, rightValue);
 
@@ -1024,14 +1059,18 @@ bool BinaryOpOptimizer::simplifyOp(ExprPtr l, ExprPtr r, const char* op, BaseCom
 	{
 		if (r->isConstExpr() && r->getType() != Types::ID::Integer)
 		{
-			parent->logOptimisationMessage("Replace division");
-
+			// A rounded reciprocal changes the result. Only multiply by exact powers of two
+			// whose reciprocals are representable in the operand type.
 			auto value = r->getConstExprValue();
-
-			if (value.toDouble() == 0.0)
-				r->throwError("Division by zero");
+			int exponent = 0;
+			if (std::frexp(std::abs(value.toDouble()), &exponent) != 0.5)
+				return false;
 
 			auto invValue = VariableStorage(value.getType(), 1.0 / value.toDouble());
+			if (!std::isfinite(invValue.toDouble()) || invValue.toDouble() == 0.0)
+				return false;
+
+			parent->logOptimisationMessage("Replace division");
 
 			replaceExpression(r, new Immediate(r->location, invValue));
 			replaceOp(parent, JitTokens::times);

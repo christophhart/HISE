@@ -1028,7 +1028,9 @@ static void target_make_prolog_epilog (gen_ctx_t gen_ctx, bitmap_t used_hard_reg
       else
         saved_fregs_num++;
     }
-  if (leaf_p && !alloca_p && saved_iregs_num == 0 && saved_fregs_num == 0 && !func->vararg_p
+  /* A leaf can still use x30 as a temporary. Preserve its incoming return address in that case. */
+  if (leaf_p && !bitmap_bit_p (used_hard_regs, LINK_HARD_REG)
+      && !alloca_p && saved_iregs_num == 0 && saved_fregs_num == 0 && !func->vararg_p
       && stack_slots_num == 0 && !block_arg_func_p && small_aggregate_save_area == 0)
     return;
   sp_reg_op = _MIR_new_var_op (ctx, SP_HARD_REG);

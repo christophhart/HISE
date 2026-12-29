@@ -825,15 +825,6 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 			return;
 			
 
-		// The initial type check failed, now we try to "upcast" the numeric arguments
-
-		convertNumericTypes(parameterTypes);
-
-		if (resolveWithParameters(parameterTypes))
-		{
-			logWarning("Implicit cast of arguments");
-			return;
-		}
 		
 
 		String s;
@@ -1141,44 +1132,74 @@ void Operations::FunctionCall::addDefaultParameterExpressions(const FunctionData
 
 bool Operations::FunctionCall::resolveWithParameters(Array<TypeInfo> parameterTypes)
 {
+	// Rank each argument independently. Do not mutate the AST until a candidate wins.
+	struct Candidate
+	{
+		FunctionData* function;
+		Array<int> ranks;
+
+		bool betterThan(const Candidate& other) const
+		{
+			bool better = false;
+			for (int i = 0; i < ranks.size(); ++i)
+			{
+				if (ranks[i] > other.ranks[i])
+					return false;
+				better |= ranks[i] < other.ranks[i];
+			}
+			return better;
+		}
+	};
+
+	Array<Candidate> candidates;
 	for (auto& f : possibleMatches)
 	{
-		if (f.matchesArgumentTypesWithDefault(parameterTypes))
-		{
-			recordRealtimeDependency(f);
-			addDefaultParameterExpressions(f);
-			inlineAndSetType(currentCompiler, f);
-			return true;
-		}
-	}
-
-	return false;
-}
-
-void Operations::FunctionCall::convertNumericTypes(Array<TypeInfo>& types)
-{
-	Types::ID bestType = Types::ID::Integer;
-
-	for (auto& t : types)
-	{
-		if (t.getType() == Types::ID::Double)
-			bestType = Types::ID::Double;
-
-		if (t.getType() == Types::ID::Float && bestType != Types::ID::Double)
-			bestType = Types::ID::Float;
-	}
-
-	for (int i = 0; i < types.size(); i++)
-	{
-		if (types[i].isComplexType())
+		if (parameterTypes.size() > f.args.size())
 			continue;
 
-		getArgument(i)->replaceInParent(new Cast(location, getArgument(i)->clone(location), bestType));
+		Candidate candidate { &f, {} };
+		auto converted = parameterTypes;
+		for (int i = 0; i < parameterTypes.size(); ++i)
+		{
+			auto from = parameterTypes[i].getType();
+			auto to = f.args.getReference(i).typeInfo;
+			int rank = 0;
+			if (from != to.getType() && !to.isRef() &&
+				TypeInfo::commonNumericType(from, to.getType()) != Types::Dynamic)
+			{
+				rank = from == Types::Float && to.getType() == Types::Double ? 1 : 2;
+				converted.set(i, to);
+			}
+			candidate.ranks.add(rank);
+		}
 
-		SyntaxTreeInlineData::processUpToCurrentPass(this, getArgument(i));
-
-		types.set(i, TypeInfo(bestType, types[i].isConst(), types[i].isRef()));
+		if (f.matchesArgumentTypesWithDefault(converted))
+			candidates.add(candidate);
 	}
+
+	for (const auto& candidate : candidates)
+	{
+		bool best = true;
+		for (const auto& other : candidates)
+			if (&candidate != &other && !candidate.betterThan(other))
+				best = false;
+		if (!best)
+			continue;
+
+		auto& f = *candidate.function;
+		recordRealtimeDependency(f);
+		const int offset = getObjectExpression() != nullptr ? 1 : 0;
+		for (int i = 0; i < candidate.ranks.size(); ++i)
+			if (candidate.ranks[i] != 0)
+				setTypeForChild(i + offset, f.args.getReference(i).typeInfo);
+		addDefaultParameterExpressions(f);
+		inlineAndSetType(currentCompiler, f);
+		return true;
+	}
+
+	if (!candidates.isEmpty())
+		throwError("Ambiguous call to " + function.id.toString());
+	return false;
 }
 
 void FunctionData::setDefaultParameter(const Identifier& argId, const VariableStorage& immediateValue)
