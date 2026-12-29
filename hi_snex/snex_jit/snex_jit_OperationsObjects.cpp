@@ -156,8 +156,8 @@ void Operations::ComplexTypeDefinition::process(BaseCompiler* compiler, BaseScop
 		if (type.isReferenceOnly() && (!type.isRef() || type.isBorrowedOpaque() || !isStackDefinition(scope)))
 			location.throwError("Cannot store a reference-only type");
 
-		if (!type.isRef() && initValues != nullptr && type.containsHeapStorage())
-			location.throwError("Cannot use an explicit initialiser for owning heap storage. "
+		if (!type.isRef() && initValues != nullptr && type.requiresPersistentStorage())
+			location.throwError("Cannot use an explicit initialiser for owning storage. "
 			                    "Declare a persistent member and initialise its contents during setup");
 
 		if (!type.isRef() && getSubExpr(0) != nullptr && type.containsOpaqueStorage())

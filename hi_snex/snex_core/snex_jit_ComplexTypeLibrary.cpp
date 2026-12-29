@@ -351,8 +351,10 @@ size_t SpanType::getElementSize() const
 }
 
 DynType::DynType(const TypeInfo& elementType_, Storage storage_) :
-	elementType(elementType_), storage(storage_)
+	elementType(elementType_)
 {
+	jassert(storage_ == Storage::Borrowed || storage_ == Storage::Owned);
+	storage = storage_;
 	ComplexType::finaliseAlignment();
 }
 
@@ -870,12 +872,12 @@ bool StructType::visitOpaqueMembers(const TypeInfo& type, const OpaqueVisitor& v
 bool StructType::visitLifetime(const TypeInfo& type, const OpaqueVisitor& visit, const BodyVisitor& body,
                               size_t offset)
 {
-	if (auto dyn = type.getTypedIfComplexType<DynType>())
-		return dyn->ownsStorage() && visit(*dyn, offset);
+	if (auto leaf = type.getTypedIfComplexType<ComplexType>())
+		if (leaf->ownsStorage()) return visit(*leaf, offset);
 
 	if (auto st = type.getTypedIfComplexType<StructType>())
 	{
-		if (st->persistentConstructor || st->externalyDefinedSize != 0)
+		if (st->externalyDefinedSize != 0)
 			return visit(*st, offset);
 
 		// Layout flattens base members. Visit each base once, not its flattened copies as well.

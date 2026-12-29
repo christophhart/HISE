@@ -2794,6 +2794,7 @@ void SnexComplexTests::testHeapOwnership()
 			{
 				auto owner = new (p) Storage();
 				owner->trySetSize(4, 4, 4);
+				return Result::ok();
 			};
 			first.destruct = [](void* p)
 			{
@@ -2808,7 +2809,15 @@ void SnexComplexTests::testHeapOwnership()
 			auto marker = object.getVariablePtr<int>("backing");
 			expect(marker != nullptr && *marker == 12345);
 			if (failed.failed())
+			{
+				auto rejected = first;
+				rejected.offset = sizeof(Storage);
+				rejected.construct = [](void*) { return Result::fail("Placement rejected"); };
+				auto rollback = collection->initialiseNativeRoots({ first, rejected });
+				expect(rollback.failed() && rollback.getErrorMessage().contains("Placement rejected"));
+				expect(marker != nullptr && *marker == 12345);
 				expect(collection->initialiseNativeRoots({ first }).wasOk());
+			}
 		}
 	}
 

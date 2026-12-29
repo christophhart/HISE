@@ -115,10 +115,7 @@ struct TypeInfo
 	bool isBorrowedOpaque() const;
 	bool canBindReferenceOnly(const TypeInfo& source) const;
 
-	/** True for a heap or an aggregate owning one, not a borrowed view of the same element type. */
-	bool containsHeapStorage() const;
-
-	/** Owning heaps and native leaves with persistent constructors cannot live on the stack. */
+	/** True for a resource owner or an aggregate containing one, not a borrowed view. */
 	bool requiresPersistentStorage() const;
 
 	TypeInfo asConst();

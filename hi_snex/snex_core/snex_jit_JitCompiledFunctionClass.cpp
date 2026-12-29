@@ -107,16 +107,10 @@ Result FunctionCollectionBase::initialiseNativeRoots(const Array<NativeRoot>& ro
 				throw String("Invalid storage for native root " + root.id.toString());
 
 			auto address = static_cast<uint8*>(storage.address) + root.offset;
-			if (root.persistentConstructor || root.construct != nullptr)
+			if (root.construct)
 			{
-				if (root.persistentConstructor)
-				{
-					auto result = root.persistentConstructor(address);
-					if (result.failed())
-						throw result.getErrorMessage();
-				}
-				else
-					root.construct(address);
+				if (auto result = root.construct(address); result.failed())
+					throw result.getErrorMessage();
 
 				liveRoots.add({ address, reinterpret_cast<void*>(root.destruct), nullptr });
 				continue;

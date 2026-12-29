@@ -168,6 +168,28 @@ struct ComplexType : public ReferenceCountedObject,
 
 	virtual ~ComplexType() { numInstances--; };
 
+	/** Policy of this leaf, not of its members. Borrowed descriptors may be copied; this is
+	    independent of reference-only argument restrictions. Owned resources require root lifetime. */
+	enum class Storage { Value, Borrowed, Owned };
+	bool ownsStorage() const noexcept { return storage == Storage::Owned; }
+
+	using Placement = std::function<Result(void*)>;
+
+	/** Bind a host-backed owner during type registration. Failure must leave no live object. */
+	void bindOwnedStorage(Placement create)
+	{
+		storage = Storage::Owned;
+		placement = std::move(create);
+	}
+
+	/** Adapt ordinary native hooks once, when scheduling, not during instance replay. */
+	Placement getPlacement(void (*native)(void*)) const
+	{
+		if (placement) return placement;
+		if (!native) return {};
+		return [native](void* address) { native(address); return Result::ok(); };
+	}
+
 	static void* getPointerWithOffset(void* data, size_t byteOffset)
 	{
 		return reinterpret_cast<void*>((uint8*)data + byteOffset);
@@ -342,7 +364,11 @@ struct ComplexType : public ReferenceCountedObject,
 
 	virtual Result callDestructor(InitData& d);
 
+protected:
+	Storage storage = Storage::Value;
+
 private:
+	Placement placement;
 
 	virtual bool matchesPlainName(const NamespacedIdentifier& id) const
 	{

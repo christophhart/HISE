@@ -325,7 +325,9 @@ struct ProjectLibraryBuilder : LibraryNodeBase
 	using Provider = std::shared_ptr<ProjectNodeProvider>;
 	using CB = ScriptnodeCallbacks;
 
-	struct Instance
+	// External StructType storage uses 16-byte alignment. Include tail padding in the native
+	// size so range iteration uses the same stride as SpanType placement and indexing.
+	struct alignas(16) Instance
 	{
 		Provider provider;
 		OpaqueNode node;
@@ -334,13 +336,6 @@ struct ProjectLibraryBuilder : LibraryNodeBase
 		{
 			if (provider)
 				provider->destroy(node);
-		}
-
-		static void construct(void* storage)
-		{
-			// Local ownership is rejected. Persistent storage always uses persistentConstructor.
-			jassertfalse;
-			new (storage) Instance();
 		}
 
 		static OpaqueNode& get(void* storage) { return static_cast<Instance*>(storage)->node; }
@@ -431,8 +426,10 @@ struct ProjectLibraryBuilder : LibraryNodeBase
 			FunctionData f;
 			f.id = st->id.getChildId(FunctionClass::getSpecialSymbol(st->id, symbol));
 			f.returnType = TypeInfo(Types::ID::Void);
-			install(st, f, symbol == FunctionClass::Constructor ? (void*)Instance::construct
-			                                                  : (void*)prototypes::static_wrappers<Instance>::destruct);
+			if (symbol == FunctionClass::Constructor)
+				st->addJitCompiledMemberFunction(f); // Placement is bound to the type, not a callable native method.
+			else
+				install(st, f, (void*)prototypes::static_wrappers<Instance>::destruct);
 		}
 		auto add = [&](CB::ID id, void* pointer)
 		{
@@ -498,7 +495,7 @@ struct ProjectLibraryBuilder : LibraryNodeBase
 			st->setInternalProperty(WrapIds::GetSelfAsObject, true);
 			st->setInternalProperty(WrapIds::NumChannels, channels);
 			st->setInternalProperty(WrapIds::IsObjectWrapper, 0);
-			st->persistentConstructor = [provider, id, poly = voices != 1](void* storage)
+			st->bindOwnedStorage([provider, id, poly = voices != 1](void* storage)
 			{
 				// Arm provider teardown only after successful creation. Roll back even if create throws.
 				auto destroy = [](Instance* p) { p->~Instance(); };
@@ -510,7 +507,7 @@ struct ProjectLibraryBuilder : LibraryNodeBase
 					instance.release();
 				}
 				return result;
-			};
+			});
 			addCallbacks(st, *compiler, channels, provider->channels(id));
 			addSetters(st, provider->parameters(id));
 			st->setSizeFromObjectSize(sizeof(Instance));

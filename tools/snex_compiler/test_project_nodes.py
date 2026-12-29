@@ -116,6 +116,23 @@ var Listeners = {onFinish: function(result) {
         self.publish(self.parent)
         self.check_audio(self.parent.with_suffix('.snob'))
 
+    def test_shared_ownership_rules(self):
+        self.publish(self.child)
+        file = self.root / 'Storage.snex'
+        args = ('run', '--input:Storage.snex', '--function:test', '--optimizations:O0')
+        for owner in ('heap<int>', 'project::Child<1>'):
+            with self.subTest(owner=owner):
+                file.write_text(owner + ' x = {}; int test() { return 12; }')
+                self.cli(*args, fail=True)  # A malformed initializer must not leak the declaration.
+                file.write_text(owner + ' x = { 1 }; int test() { return 12; }')
+                self.assertIn('initialiser', self.cli(*args, fail=True))
+                file.write_text('span<' + owner + ', 17> bank; int test() { for (auto v: bank) {} return 12; }')
+                self.assertIn('by value', self.cli(*args, fail=True))
+        file.write_text('span<project::Child<1>, 17> bank; int test() { '
+                        'for (auto& v: bank) { v.reset(); } return 12; }')
+        for backend in ('jit', 'debug'):
+            self.assertIn('Output: 12', self.cli(*args, '--backend:' + backend))
+
     def test_no_stack_ownership(self):
         self.publish(self.child)
         for declaration in ('project::Child<1> local;', 'Container local;'):

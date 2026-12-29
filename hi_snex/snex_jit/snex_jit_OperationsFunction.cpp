@@ -587,11 +587,9 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 				ownedFc = fc.get();
 
 				// Native placement hooks are for root construction and teardown, never user calls.
-				if (auto dyn = getObjectExpression()->getTypeInfo().getTypedIfComplexType<DynType>())
-				{
-					if (dyn->ownsStorage() && (fc->isConstructor(function.id) || fc->isDestructor(function.id)))
-						location.throwError("Heap lifetime is managed automatically");
-				}
+				if (getObjectExpression()->getTypeInfo().getComplexType()->ownsStorage() &&
+				    (fc->isConstructor(function.id) || fc->isDestructor(function.id)))
+					location.throwError("Owner lifetime is managed automatically");
 
 				if (function.id.isExplicit())
 				{

@@ -318,23 +318,11 @@ bool TypeInfo::containsOpaqueStorage() const
 	return isComplexType() && StructType::visitOpaqueMembers(*this, [](ComplexType&, size_t) { return true; });
 }
 
-bool TypeInfo::containsHeapStorage() const
-{
-	return isComplexType() && StructType::visitOpaqueMembers(*this, [](ComplexType& leaf, size_t)
-	{
-		return dynamic_cast<DynType*>(&leaf) != nullptr;
-	});
-}
-
 bool TypeInfo::requiresPersistentStorage() const
 {
 	return isComplexType() && StructType::visitOpaqueMembers(*this, [](ComplexType& leaf, size_t)
 	{
-		if (auto st = dynamic_cast<StructType*>(&leaf))
-			return st->persistentConstructor != nullptr;
-
-		// The visitor only emits owning DynType leaves, never borrowed views.
-		return dynamic_cast<DynType*>(&leaf) != nullptr;
+		return leaf.ownsStorage();
 	});
 }
 

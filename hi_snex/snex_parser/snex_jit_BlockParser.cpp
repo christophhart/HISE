@@ -519,7 +519,8 @@ snex::jit::BlockParser::StatementPtr BlockParser::parseComplexTypeDefinition(boo
 		while (matchIf(JitTokens::comma))
 			ids.add(rootId.getChildId(parseIdentifier()));
 
-		auto n = new ComplexTypeDefinition(location, ids, currentTypeInfo);
+		// Keep the declaration owned if parsing its initialiser throws before it enters the tree.
+		ReferenceCountedObjectPtr<ComplexTypeDefinition> n = new ComplexTypeDefinition(location, ids, currentTypeInfo);
 
 		CommentAttacher ca(*this);
 
@@ -550,7 +551,7 @@ snex::jit::BlockParser::StatementPtr BlockParser::parseComplexTypeDefinition(boo
             }
 		}
 
-		return addConstructorToComplexTypeDef(n, ids);
+		return addConstructorToComplexTypeDef(n.get(), ids);
 	}
 }
 
@@ -563,9 +564,8 @@ snex::jit::BlockParser::StatementPtr BlockParser::addConstructorToComplexTypeDef
 	// ClassParser handles persistent members separately. Reject locals before inserting cleanup calls.
 	if (!currentTypeInfo.isRef() && currentTypeInfo.requiresPersistentStorage())
 	{
-		auto owner = currentTypeInfo.containsHeapStorage() ? "owning heaps" : "native owners";
-		location.throwError("Cannot declare local " + currentTypeInfo.toString() + ": " + owner +
-		                    " must be persistent class members to avoid realtime deallocation "
+		location.throwError("Cannot declare local " + currentTypeInfo.toString() +
+		                    ": owners must be persistent class members to avoid realtime deallocation "
 		                    "at scope exit. Use a reference or a borrowed view instead");
 	}
 

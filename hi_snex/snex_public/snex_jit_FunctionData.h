@@ -579,11 +579,10 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 		Identifier id;
 		size_t offset = 0;
 		size_t size = 0;
-		void (*construct)(void*) = nullptr;
+		std::function<Result(void*)> construct;
 		void (*destruct)(void*) = nullptr;
 		String receiver;
 		NamespacedIdentifier constructorId, destructorId;
-		std::function<juce::Result(void*)> persistentConstructor;
 	};
 
 	/** Optional initial storage for sequential, offline instances of one linked program.

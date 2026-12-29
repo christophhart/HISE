@@ -369,10 +369,16 @@ Former M5 was transferred, not completed. `snex-scriptnode-metadata#C6` owns pro
 #### Discoveries
 
 - Three independent reviews found functional differences behind apparently equivalent code: nested opaque prepare reset twice, launch promoted inherited definitions to overrides, and metadata discovery bypassed bounded reads and runtime interface checks. Consolidated those paths and added regressions.
+- The original audit stopped at a shared visitor but still inferred ownership from constructor binding. ComplexType now owns the policy; one recursive query covers both owners in local, aggregate, iteration and compact layout rules. Root replay uses one fallible placement hook.
+- Malformed owner initializers could leak a partially parsed declaration. Hold a reference until tree attachment. Added failed-placement rollback coverage and shared heap/project tests.
 
 #### Follow-ups
 
 - Publication now stages both variants and retains a backup for ordinary failures. Two renames are not a crash-atomic transaction. DLL-backed implementations, IDE behavior and XML polyphony remain outside Debug CLI verification.
+
+#### Friction
+
+- Full playground exposed the earlier audit's incorrect expansion of the legacy channel mask. Reinstated exact paired callback bits, leaving mode-aware checks at deployment. A 17-element project span also exposed a 1320-byte native size versus 1328-byte aligned stride on macOS arm64; align the wrapper to the existing external type contract.
 
 <!-- end implementation reflection -->
 
@@ -395,9 +401,9 @@ findings against implementation, CLI fixtures, published contracts and the branc
   proof of dispatch mode. Use the existing independent channel masks for overload registration and
   prepare SNEX children once. Keep DLL preparation separate. Confirmed frame-only processing inside a
   block, one-sample preparation of a block-only child and rejection of an unsupported frame call.
-- Medium, fixed - `FunctionCollection::initialise` intersected mask bits rather than capabilities.
-  Expand dynamic support before computing the legacy paired mask. Hardcoded hosts still request their
-  required modes explicitly. Standalone callback leniency does not replace deployment checks.
+- Correction after full playground verification - `FunctionCollection::initialise` must report exact
+  paired callback bits for export. Reverted the initial audit's dynamic expansion. Hosts use the separate
+  processing masks to check deployment support, including dynamic fallback.
 - High, fixed - `CommandLineRunner::launch` promoted BuildConfig definitions into caller overrides.
   Restore only explicit definitions after discovery. `BuildSettings::key` now compares expanded passes,
   preventing false conflicts for O1 versus the same named passes. `ProjectBuild::dependency` attaches
@@ -432,5 +438,18 @@ findings against implementation, CLI fixtures, published contracts and the branc
   equivalent optimization spellings, config diagnostics, cache identity, oversized files, conflict filters,
   non-node qualifications, nested modes and reset counts. Branch and working diff whitespace checks passed.
 - No HISE build, unit-test execution, exported plugin, native DLL adapter or hardware audio profiling.
-  The playground fixture change was inspected, not run. Parent-based inspection uses published settings;
+  The initial audit did not run the playground; see the refinement below. Inspection uses published settings;
   future CLI flags and runtime-only branches can change actual requirements. No acceptance implied.
+
+### Ownership refinement and verification
+
+- Moved `Storage` and `ownsStorage()` from `DynType` to `ComplexType`. `Value` is the default,
+  `Borrowed` describes a rebindable descriptor, and `Owned` requires persistent lifetime. This is separate
+  from reference-only parameter policy. Heap element layout, indexing and transfer rules stay on containers.
+- Replaced `containsHeapStorage()` and constructor-based inference with one recursive owner query.
+  Native placement registration also lives on the base type. Ordinary C++ hooks are adapted at scheduling;
+  host-bound hooks use the same result and rollback path. Removed the placeholder project constructor.
+- Added CLI checks for both owners, malformed declarations, by-value iteration and compact span traversal
+  by reference in JIT and debug. Added failed-placement rollback and retry to the existing native root test.
+- Debug verification after refinement: all 1013 SNEX playground cases and 107 CLI tests passed. No
+  existing channel mask expectations were changed. `git diff --check` passed.
