@@ -90,5 +90,8 @@ M0-M21 are complete.
   Status: accepted
   Interview: review
 
+- [x] M23 - Local and remote implementation notifications
+  Status: accepted
+
 Milestone order and dependencies guide planning, not tool access. A checked
 box records maintainer acceptance, not merely implementation.

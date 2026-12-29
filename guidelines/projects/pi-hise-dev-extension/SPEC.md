@@ -235,3 +235,13 @@ reject stale repairs. Cleanup does not advance the general sync cursor.
 - M20: Supersede the saved-evidence-only prompt when /complete detects discussion since the last successful /sync. Offer inclusion in both retrospective research and writing (recommended), saved evidence only, or cancellation. Use discussion to steer investigation and emphasis, distinguish maintainer observations from agent interpretations and verify factual claims independently. Do not implicitly sync or treat discussion as formal decisions. Preserve existing behavior without recent discussion.
 
 - Project: Keep PLAN.md milestone IDs and FUTURE.md sections consistent when splitting milestones. Have /cleanup identify missing and orphaned sections. Supersede generic acceptance rejection with diagnostics explicitly identifying missing FUTURE.md sections.
+
+- M23: Keep notifications inside pi-hise-dev-extension rather than a separate extension. Support local Windows and remote macOS sessions in Zed terminals.
+
+- M23: Notify once per completed run for either explicit implementation delivery regardless of duration or a sufficiently long run with successful source modifications. Supersede delivery-only notifications.
+
+- M23: Clicking a Windows notification must focus the existing matching Zed window rather than open another workspace.
+
+- M23: Use the terminal bell and Zed's blue dot to identify the originating terminal instead of automatically switching terminal tabs.
+
+- M23: Use just notify to start the Windows receiver and independent reverse SSH tunnels, automatically reconnect unavailable Macs and stop tunnels on Ctrl+C. Supersede Zed-managed forwarding without requiring Zed settings changes or separate tunnel terminals.

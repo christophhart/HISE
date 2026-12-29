@@ -88,7 +88,7 @@ handles all Macs. No npm install is needed. Use Node 22.18+ or 24.3+ on Windows.
 1. From the repository root in a Windows PowerShell terminal, run:
 
    ```powershell
-   node tools/pi_hise_dev_extension/notify.mjs
+   just notify
    ```
 
    Leave this terminal running. Ctrl+C stops it. First start creates a private
@@ -105,21 +105,31 @@ handles all Macs. No npm install is needed. Use Node 22.18+ or 24.3+ on Windows.
    Never paste the key into chat or commit it. The Mac requires private file
    permissions. Remove its key to disable forwarding. To revoke all copies,
    stop the receiver, remove the Windows key, restart and redistribute it.
-3. Append these two arguments to the matching `ssh_connections` entry in
-   Zed's Windows settings. Keep any existing SSH arguments:
+3. On Windows create `$HOME\.pi\hise-notify.json` mapping Zed nicknames to
+   SSH destinations. Replace these examples with your own hosts:
 
    ```json
-   "args": ["-R", "127.0.0.1:41874:127.0.0.1:41874"]
+   {
+     "MINI": "username@mac-mini",
+     "AIR": { "target": "username@macbook-air", "machine": "macbook-air-2" }
+   }
    ```
 
-   Reconnect the remote workspace. Use reverse forwarding, not Zed's normal
-   `port_forwards`. Do not expose the port to the LAN. Only one connection
-   per Mac can own this port; other terminals on that Mac share its tunnel.
+   Use `machine` when the Mac's hostname (before `.local`) differs from the
+   SSH destination. The `target` still determines where SSH connects.
+   First verify that Windows OpenSSH recognizes each host key and can log in
+   without prompting. Restart `just notify` after changing this file. Without
+   a host map it runs the receiver only. No Zed configuration is required.
+   Remove any previous forwarding of port 41874 from Zed or other tunnels.
+   Each Mac gets a separate loopback reverse forward, shared by its terminals.
+   Failed connections retry independently after 5 to 60 seconds. Ctrl+C stops
+   the receiver and its SSH processes. Do not expose the port to the LAN.
 4. In remote Pi, `/reload` then `/notify test`. Check the Windows terminal for
    receipt and the desktop for the toast. The blue dot works independently.
-   To focus `MINI - HISE modules` the Mac hostname (before `.local`) and
-   working folder must match that title. If the SSH alias differs, launch Pi
-   with `HISE_NOTIFY_HOST=MINI pi-bolt`. No unique match means no focus button.
+   To focus `MINI - HISE modules`, the receiver maps the Mac's short hostname
+   to `MINI` using the host map. If the SSH destination is an unrelated alias,
+   launch remote Pi with `HISE_NOTIFY_HOST=MINI pi-bolt`. The working folder
+   must also match. No unique match means no focus button.
 
 The extension sends only the notification fields, working folder basename,
 host and timestamp. Messages are encrypted and authenticated; the receiver

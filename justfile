@@ -32,7 +32,7 @@ precompiled-binaries:
 precompiled-binaries:
     bash tools/auto_build/01_BuildHISE.sh && bash tools/auto_build/02_BuildInstaller.sh
 
-# Start the Windows receiver for remote Pi notifications (Ctrl+C to stop)
+# Start the Windows notification receiver and configured SSH tunnels (Ctrl+C to stop)
 [windows]
 notify:
     node tools/pi_hise_dev_extension/notify.mjs

@@ -1005,3 +1005,36 @@ storage and roadmap logic without requiring HISE or an active Pi session.
 - Follow [HISE UI conventions](../../style/cpp-ui.md) first. Use Material dark
   mode principles only where the guide is silent. Translate the HISE palette,
   compact typography, spacing, icon controls and progress bars to web components.
+
+
+## M23 - Local and remote implementation notifications
+
+### Implementation reflection
+
+#### Discoveries
+
+- A terminal bell from Pi marks the originating Zed tab even over SSH. A workspace URL opened another window; the live Windows toast callback focuses an existing one instead.
+
+#### Dogfooding friction
+
+- Zed remote setup stalled on password prompts. Independent SSH tunnels avoid coupling notifications to workspace startup. AIR's reported hostname differed from its SSH destination, requiring an explicit nickname mapping for focus.
+- AIR showed the terminal dot but no Windows toast despite working SSH authentication. Notification pairing was a separate prerequisite; copying the notification key restored toast delivery.
+
+#### Dead ends
+
+- Windows UI Automation exposed no child controls in the running Zed window, and Zed's CLI provided no terminal-tab selection. Project-specific tab names therefore could not support automatic tab switching.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer confirmed local and remote implementation notifications work on MINI and AIR and requested feature sign-off.
+
+- Notify once at settlement for a successful delivery or, without delivery, a normally completed
+  run of at least 60 seconds with a successful source edit or write. Keep the terminal bell
+  independent of Windows toast availability. Provide `/notify test` with a five-second delay.
+- Show a native Windows toast with project, machine and implementation details. Focus an existing
+  matching Zed window on click without opening another workspace. Use the blue dot for tab identity.
+- Start the Windows receiver and independent loopback SSH reverse tunnels with `just notify`.
+  Retry offline Macs independently and stop the tunnels on Ctrl+C. Keep machine mappings and
+  pairing keys outside the repository. Do not require changes to Zed's SSH settings.
+- Verified: maintainer confirmed local notifications, remote terminal bells and Windows toast
+  delivery and focus for both Macs after hostname mapping. Simulated retry and shutdown checks passed.
