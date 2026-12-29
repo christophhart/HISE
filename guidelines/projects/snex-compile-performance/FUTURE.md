@@ -140,6 +140,8 @@ Proposed, pending baseline reproduction and ratification:
 
 - Sync progress: Routed8x8 cold SNOB loading now spends 97 ms in frontend compilation, 56 ms in MIR compilation, 41 ms in AST serialization and approximately 20 ms in registration. Template instantiation remains a candidate for investigation; its avoidable cost is unverified.
 
+- Sync progress: Gain32 still performs 885078 distinct candidate comparisons during SNOB frontend compilation. Complex type lookup and registration remain candidates; avoidable cost is unverified.
+
 ## verification - Verify cumulative developer-facing gains
 
 - Compare the final Release baseline, depth and network suites to the original same-host measurements. Report regressions and separate unprofiled wall time from phase attribution.
@@ -149,3 +151,5 @@ Proposed, pending baseline reproduction and ratification:
 - Sync progress: Cumulative Routed8x8 CLI compilation fell from 8038 to 743 ms and cold SNOB loading from 3705 to 222 ms. The latest CLI pass also reduced Routed64 from 915 to 702 ms, Rack8x8 from 680 to 553 ms, Flat64 from 610 to 514 ms and Gain32 from 1893 to 1809 ms.
 
 - Sync progress: Cold SNOB loading measures prepared-source JIT compilation, not full XML export or actual exported plugin startup. Exported plugin startup remains unmeasured.
+
+- Sync progress: Cumulative Release CLI speedups reached 16.2x on Routed8x8, 7.4x on Rack8x8 and 5.5x on Gain32. Routed8x8 cold SNOB loading improved 20.4x. Updated playground compilation and recompilation timings remain outstanding.

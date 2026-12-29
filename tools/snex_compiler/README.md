@@ -304,6 +304,17 @@ and exclusive `selfTime` in milliseconds, and `percentage` of total command time
 uninstrumented work. Do not sum inclusive times across levels. Argument parsing and report formatting
 are outside the timed command. Debug timings are for checking coverage, not performance comparisons.
 
+Optional `counters` in each `--agent` profile row accumulate work directly on that path (absent means
+zero). `instantiate template class` calls count requests, not unique types. `aliasRequests` and
+`dependentTypes` distinguish aliases and deferred types from concrete `template class factory` calls.
+`templateClassChecks` and `factoryLookupChecks` count definitions visited during the two searches.
+Registration records `newType`, `samePointer`, `equivalentType` (different object, equal type) and
+`distinctTypeChecks` (candidate comparisons excluding pointer identity). `replacedFactoryResults`
+counts concrete results replaced by an equivalent type at the final registration. Factories may also
+register types internally. `channelTypeReuse` counts early returns of finalized `ProcessData` and
+`FrameProcessor` types. Filter by `callstack` to separate SNOB loading from export. For comparisons
+with older reports, include the new factory self time alongside instantiation self time.
+
 ## Compare backends and batch inputs
 
 ```sh

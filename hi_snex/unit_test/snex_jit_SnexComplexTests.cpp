@@ -4602,6 +4602,42 @@ void SnexComplexTests::testMirBlockReturn()
 
 void SnexComplexTests::testGeneratedChannelWrappers()
 {
+	/** Setup: Register mono and stereo channel types in one compiler.
+	 *  Scenario: Invoke each native factory directly, before the handler's final deduplication.
+	 *  Expected: Exact requests reuse their registered type, and zero channels still fail validation.
+	 */
+	if (shouldRunTest("Channel specialisation reuse"))
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+		auto& handler = compiler.getNamespaceHandler();
+
+		for (auto name : { "ProcessData", "FrameProcessor" })
+		{
+			TemplateInstance id(NamespacedIdentifier(name), {});
+			auto factory = handler.getTemplateObject(id, 1);
+			expect(bool(factory.makeClassType));
+			if (!factory.makeClassType)
+				continue;
+
+			auto mono = compiler.getComplexType(id.id, { TemplateParameter(1) });
+			auto stereo = compiler.getComplexType(id.id, { TemplateParameter(2) });
+			expect(mono != nullptr && stereo != nullptr && mono != stereo);
+
+			auto result = Result::ok();
+			TemplateObject::ConstructData data(id);
+			data.handler = &handler;
+			data.r = &result;
+			data.tp.add(TemplateParameter(2));
+			expect(factory.makeClassType(data) == stereo && result.wasOk());
+			data.tp.set(0, TemplateParameter(1));
+			expect(factory.makeClassType(data) == mono && result.wasOk());
+			data.tp.set(0, TemplateParameter(0));
+			expect(factory.makeClassType(data) == nullptr && result.failed());
+		}
+	}
+
 	/** Setup: Inlined chain access uses a memory reference to the second node.
 	 *  Scenario: Request the public AST after MIR-only compilation.
 	 *  Expected: The receiver works and every memory reference retains both type properties.

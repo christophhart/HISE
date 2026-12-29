@@ -345,3 +345,78 @@ for all 31 rows. Both variants matched the original eight short network WAVs byt
 Debug playground passed 1274 cases, including public AST metadata after MIR-only compilation.
 No missing lowering descriptors observed. The largest control median increase was 0.2 ms (WithBoth).
 Frontend compilation now leads standalone Routed8x8 loading at 97.1 ms, then MIR at 56.3 ms.
+
+## Release comparison: template definition copies and work counters
+
+Keep the change. At 518409c96 on the same host and suite flags, compare the preceding MIR-only
+build against Release SHA-256 `75f58c06f85b21fd8d73fdb48f560d5a0910508cff644a3de114ad3a0624bdc8`.
+Scan by reference, retaining a local copy of the matched concrete callback across recursive
+registration. The dependent type already copies its matched definition. No specialization cache.
+
+| Input | Previous wall median | New wall min/median/max (ms) |
+|---|---:|---:|
+| Routed8x8 | 742.7 | 702.0/703.7/704.5 |
+| Routed64 | 702.3 | 670.3/671.2/675.2 |
+| Rack8x8 | 553.2 | 528.8/529.5/530.1 |
+| Flat64 | 514.0 | 495.9/496.0/499.7 |
+| Gain32 | 1809.3 | 1664.7/1672.3/1678.4 |
+| Gain16 (depth) | 525.3 | 480.1/481.0/487.7 |
+| Empty | 17.4 | 17.5/17.5/18.4 |
+
+Five unprofiled CLI processes per row. Separate standalone profiled reloads using the same inputs
+and probe above: Routed8x8 222.1 -> 216.2 ms, Rack8x8 156.2 -> 153.3 ms (medians). The new counters
+and nested factory timer add profiling overhead; use unprofiled wall times for overall comparisons.
+
+SNOB loading / frontend compilation in the suite profiles, grouped by the instantiation path:
+
+| Input | Requests | Deferred | Aliases | Factories | Replaced factory results | Factory self ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Routed8x8 | 1063 | 599 | 1 | 463 | 462 | 24.8 |
+| Rack8x8 | 679 | 311 | 1 | 367 | 366 | 19.0 |
+| Gain32 | 1508 | 1228 | 1 | 279 | 278 | 24.1 |
+
+Routed8x8 visited 29983 definitions in each search. Final registrations performed 137139 distinct
+candidate checks: 919 equivalent results, one same-pointer hit and 142 insertions. Internal factory
+registrations are separate. Replacement alone does not establish that construction is skippable:
+check merged defaults, initialization, validation and registration side effects before early reuse.
+Instruments also sampled documentation binding inside the compiler tool's instantiation path;
+do not assume the same cost in a headless plugin.
+
+All 310 measured compiles passed with unchanged instantiation request counts and byte-identical
+final SNOB files for all 31 suite rows. Eight short WAV probes matched. Debug playground passed
+1274 cases. No post-change Release playground or exported plugin measurements.
+
+## Release comparison: early channel type reuse
+
+Keep the two built-in fast paths. A temporary per-factory probe attributed 230 of the 463 concrete
+Routed8x8 reload frontend calls to ProcessData and 230 to FrameProcessor. Neither uses the general
+TemplateClassBuilder. After validating the channel argument, reuse only finalized external types
+with matching parameters in the same namespace handler. This avoids rebuilding members, binding
+docs and registering supporting types and methods again. No new cache or cross-compiler sharing.
+
+Same checkout, host and flags as above. Before is the definition-copy optimization with counters.
+After Release SHA-256 `732e5143cbc0923f6d07fbe55a9f4efa0ce443ba94eb9e54dbaf1d67e0e4bfa5`.
+Five unprofiled CLI processes per row, ms:
+
+| Input | Previous wall median | New wall min/median/max |
+|---|---:|---:|
+| Routed8x8 | 703.7 | 495.3/495.7/496.1 |
+| Routed64 | 671.2 | 456.3/456.5/461.9 |
+| Rack8x8 | 529.5 | 344.0/344.5/347.1 |
+| Flat64 | 496.0 | 305.9/306.1/308.9 |
+| Gain32 | 1672.3 | 1498.6/1500.5/1512.2 |
+| Gain16 (depth) | 481.0 | 344.5/345.0/345.6 |
+| DriveVolume | 217.3 | 106.4/106.5/106.6 |
+| NestedRanges | 231.4 | 118.7/119.3/120.2 |
+| WithAll | 65.6 | 39.6/39.8/39.9 |
+| Empty | 17.5 | 17.4/17.4/17.6 |
+
+Standalone profiled SNOB loading with the same probe (five processes, min/median/max ms):
+Routed8x8 215.6/216.2/219.0 -> 181.5/181.8/182.1; Rack8x8 152.8/153.3/153.7 -> 123.6/123.7/123.8.
+Routed8x8 reload frontend in suite profiles: 230 early hits avoided the nested FrameProcessor
+requests, leaving 233 concrete calls, two replaced results and 5.6 ms factory self time (was 24.8).
+The number of new registrations remained 142. Gain32 still has 885078 distinct candidate checks.
+
+All 310 measured compiles passed, all 31 final SNOB outputs and eight short WAV probes matched
+byte for byte. Debug playground passed 1275 cases including direct factory identity and rejection
+of zero channels. These are CLI measurements, not exported plugin startup times.

@@ -754,6 +754,30 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 	pType->finaliseExternalDefinition();
 }
 
+// ProcessData and FrameProcessor depend only on channel count within this handler. Their first
+// construction also registers the supporting types and ProcessData::as method in that handler.
+static ComplexType::Ptr findChannelSpecialisation(NamespaceHandler& handler, const NamespacedIdentifier& id,
+                                                const TemplateParameter::List& parameters)
+{
+	const auto& channels = parameters.getReference(0);
+	if (!channels.constantDefined || channels.isVariadic())
+		return nullptr;
+
+	// The general lookup accepts unresolved arguments. Require the exact completed native type here.
+	auto existing = handler.getExistingTemplateInstantiation(id, parameters);
+	if (auto st = dynamic_cast<StructType*>(existing.get()))
+	{
+		if (st->isFinalised() && st->isExternalTemplate() &&
+		    TemplateParameter::ListOps::match(st->getTemplateInstanceParameters(), parameters))
+		{
+			hise::UriErrorLogger::SimpleProfiler::count("channelTypeReuse");
+			return existing;
+		}
+	}
+
+	return nullptr;
+}
+
 void InbuiltTypeLibraryBuilder::createProcessData()
 {
 	{
@@ -787,6 +811,9 @@ void InbuiltTypeLibraryBuilder::createProcessData()
 		l.getReference(0).argumentId = pId.getChildId("NumChannels");
 
 		jassert(l.getReference(0).argumentId.isValid());
+
+		if (auto existing = findChannelSpecialisation(*c.handler, pId, l))
+			return existing;
 
 		auto pType = new StructType(pId, l);
 		auto numChannels = c.tp[0].constant;
@@ -826,6 +853,9 @@ void InbuiltTypeLibraryBuilder::createFrameProcessor()
 		l.getReference(0).argumentId = fId.getChildId("NumChannels");
 
 		jassert(l.getReference(0).argumentId.isValid());
+
+		if (auto existing = findChannelSpecialisation(*c.handler, fId, l))
+			return existing;
 
 		auto fType = new StructType(fId, l);
 

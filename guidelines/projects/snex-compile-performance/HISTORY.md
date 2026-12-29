@@ -90,6 +90,9 @@ With DSP and automation held constant, frontend time grew from approximately 35 
 - Recursive type formatting built intermediate juce::String values in TypeInfo, StructType and TemplateParameter::ListOps at each nesting level. Aliases can stop recursion, but otherwise the accumulated representation passes back through every level.
 - Instruments found StructType::toStringInternal on 406 of 1163 Routed8x8 main-thread samples, with allocation and free routines prominent. This identified a cross-phase optimization opportunity beyond AST serialization alone.
 - MemoryReference type formatting accounted for 77% of Routed8x8 and 81% of Rack8x8 AST samples during standalone SNOB loading. ObjectType and MemberType contributed almost equally. The MIR handler uses offsets and pointer flags, whereas the interpreter needs MemberType and the generic MIR adapter collects ObjectType for lookup. This consumer distinction motivated selective serialization instead of further string optimization.
+- A registration hit does not necessarily mean a concrete type was constructed and discarded. Deferred types accounted for 599 of 1063 Routed8x8 requests, and factories can register their own results before returning. Separating deferred construction, same-pointer hits and replaced concrete results made the reuse opportunity measurable.
+- Per-factory profiling redirected early reuse away from TemplateClassBuilder. ProcessData and FrameProcessor accounted for 230 concrete calls each out of 463 during Routed8x8 SNOB loading, and neither uses that builder. Targeting these built-ins avoided relying on unverified assumptions about general factory callback side effects.
+- Routed8x8 frontend compilation visited 29983 candidates during template existence checks and another 29983 during subsequent factory lookup. Final registration performed 137139 distinct type comparisons, indicating separate sources of repeated lookup work.
 
 <!-- end implementation reflection -->
 
@@ -99,6 +102,12 @@ With DSP and automation held constant, frontend time grew from approximately 35 
 
 - archive: On identical SNOB artifacts, skipping MemberType alone and then both properties reduced Routed8x8 cold loading from 348 to 288 to 222 ms and Rack8x8 from 220 to 189 to 156 ms. AST serialization fell from 159 to 41 ms and 82 to 22 ms respectively.
 
+
+- archive: Changed template lookup to iterate by reference, retaining a local copy of the matched callback for recursive registration safety. Extended --time-report with instantiation, construction and registration counters. Routed8x8 CLI compilation fell from 743 to 704 ms and cold SNOB loading from 222 to 216 ms. All 1274 Debug playground tests and 310 benchmark compilations passed; 31 SNOB outputs and eight audio probes were byte-identical. Instantiation request counts were unchanged.
+
+- archive: Added early specialization reuse after argument validation for ProcessData and FrameProcessor using the existing namespace registry, without a new cache. Routed8x8 registration fell from 156 to 54 ms and discarded concrete factory results from 462 to 2. All 1275 Debug playground tests and 310 benchmark compilations passed; 31 SNOB outputs and eight audio probes were byte-identical. Regression coverage verifies direct factory reuse, channel specialization identity and invalid channel rejection.
+
+- archive: Early factory reuse reduced Release CLI times in ms: Routed8x8 704/496, Routed64 671/457, Rack8x8 530/345, Flat64 496/306, Gain32 1672/1501, Gain16 481/345, DriveVolume 217/107, NestedRanges 231/119 and WithAll 66/40. Cold SNOB loading fell from 216 to 182 ms on Routed8x8 and 153 to 124 ms on Rack8x8.
 
 ## verification - Verify cumulative developer-facing gains
 
