@@ -195,6 +195,9 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 
 	d.options[Options::Agent] = ArgMode::Optional;
 	d.options[Options::WorkingDirectory] = ArgMode::Optional;
+#if !SNEX_CLI_EMBEDDED
+	d.options[Options::ClearCache] = ArgMode::Optional;
+#endif
 
 	return d;
 }
@@ -383,6 +386,8 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 			.withDefinedMeansTrue();
 	case Options::Parameters:
 		return { o, "--parameters:{id1:value1,id1:value2}", "a comma-separated list of parameters. Will be used for the metadata generation & callback definition." };
+	case Options::ClearCache:
+		return OptionData(o, "--clear-cache", "Discard cached project metadata before discovery").withDefinedMeansTrue();
 	case Options::WorkingDirectory:
 		return { o, "--cwd:{path}", "Changes the working directory. Absolute paths are consumed as is, relative paths are constructed from the current CWD." };
 	case Options::Agent:
@@ -422,6 +427,23 @@ InvocationResult CommandLineRunner::finish(int code)
 		auto* info = new DynamicObject();
 		info->setProperty("name", name);
 		info->setProperty("root", project.root.getFullPathName());
+#if !SNEX_CLI_EMBEDDED
+		if (auto inventory = project.inventory)
+		{
+			auto warn = [&](const String& message)
+			{
+				if (!output->getProperty("warnings").isArray()) output->setProperty("warnings", Array<var>());
+				auto warning = UriError::info(message);
+				warning.errorType = UriError::Warning;
+				logUriError(SourceType::Diagnostics, warning);
+			};
+			if (code == 0)
+				if (auto r = inventory->save(); r.failed()) warn(r.getErrorMessage());
+			info->setProperty("cache", inventory->statistics());
+			for (const auto& pair : inventory->nodes)
+				if (pair.second.error.isNotEmpty()) warn("project." + pair.first + ": " + pair.second.error);
+		}
+#endif
 		output->setProperty("project", var(info));
 		if (!hasOption(Options::Agent))
 			diagnostics = "[INFO]    Using HISE project '" + name + "' from CWD\n" + diagnostics;
@@ -2137,6 +2159,8 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 	const auto cwd = getFile("");
 	if (!nestedInvocation && cwd.getChildFile("project_info.xml").existsAsFile())
 		project = ProjectContext(cwd);
+	if (project.active() && !nestedInvocation)
+		project.inventory = std::make_shared<ProjectInventory>(cwd, hasOption(Options::ClearCache));
 
 	if (project.active() && selectedMode.action == Action::Export && !hasOption(Options::OutputFile))
 	{

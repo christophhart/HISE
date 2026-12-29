@@ -119,6 +119,7 @@ public:
 	void setContext(SnexCallableObjectBase::CreateData::Context context, bool exclusive = false);
 	bool isSnexExclusive() const { return snexExclusive; }
 	StringArray getUsedRuntimeSignatures() const;
+	bool wrapsTemplateNode() const { return wrappedTemplateNode; }
 	bool checksRawCpp() const { return rawContext && !snexExclusive; }
 
 	std::pair<JitObject, JitObject> compileJitAndInterpreter(const juce::String& code, int channels = 2);
@@ -191,7 +192,7 @@ private:
 	UriLocationBuilder::Ptr locationBuilder;
 	hise::UriLocation uriBaseLocation;
 	bool useInterpreter = SNEX_INTERPRETER_BACKEND != 0;
-	bool rawContext = false, snexExclusive = false;
+	bool rawContext = false, snexExclusive = false, wrappedTemplateNode = false;
 	ClassCompiler* compiler = nullptr;
 	GlobalScope& memory;
 

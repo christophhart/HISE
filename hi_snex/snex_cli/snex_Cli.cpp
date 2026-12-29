@@ -3,12 +3,18 @@
 #include "snex_TestSignalGenerator.h"
 #include "snex_CommandLineHelpers.h"
 #include "snex_BuildConfig.h"
+#if !SNEX_CLI_EMBEDDED
+#include "snex_ProjectInventory.h"
+#endif
 #include "snex_CommandLineRunner.h"
 #include "snex_TestSignalGenerator.cpp"
 #include "snex_CommandLineHelpers.cpp"
 #include "snex_Input.cpp"
 #include "snex_LaunchConfiguration.cpp"
 #include "snex_BuildConfig.cpp"
+#if !SNEX_CLI_EMBEDDED
+#include "snex_ProjectInventory.cpp"
+#endif
 #include "snex_Scenarios.cpp"
 #include "snex_Compare.cpp"
 #include "snex_CommandLineRunner.cpp"

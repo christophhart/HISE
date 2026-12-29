@@ -12,6 +12,7 @@ struct ProjectContext
 	juce::File resolve(const juce::String& path, Resource type) const;
 	bool isNetworkFile(const juce::File& file) const;
 	juce::File root;
+	std::shared_ptr<struct ProjectInventory> inventory;
 };
 
 /** One invocation owns its report. Only the executable writes to the console. */

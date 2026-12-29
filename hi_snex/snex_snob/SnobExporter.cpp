@@ -49,6 +49,7 @@ Result Exporter::write(jit::Compiler& compiler, const jit::JitObject& object, co
 	Artifact::Metadata metadata;
 	if (auto r = Runtime::describeSource(object, metadata, nullptr); r.failed())
 		return r;
+	metadata.wrappedTemplateNode = compiler.wrapsTemplateNode();
 	metadata.sourceHash = Artifact::hashSource(source);
 	metadata.optimizations = optimizations;
 	metadata.includedLibraries = includedLibraries;

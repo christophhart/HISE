@@ -221,6 +221,24 @@ The shared M4 interview established node-local publication preferences and inher
 
 ## M4.3 - Project discovery, node inventory and persistent cache
 
+### Implementation reflection
+
+#### Discoveries
+
+- Raw functions and wrapped nodes can expose the same callback surface. SNOB v10 stores explicit wrapped-template provenance and reserves the direct dependency list for M4.4. V9 artifacts require regeneration, including externally supplied ones.
+- Group variants before cache lookup. A changed sibling invalidates pair compatibility. Reject orphan and corrupt poly variants; mono fallback only applies to an absent sibling. Reconcile under an interprocess lock and atomically replace changed cache data.
+
+#### Friction
+
+- The delivery checkpoint stages tracked files but not newly created sources or tests. Explicitly include these in each authorized milestone commit to keep the checkout buildable.
+
+<!-- end implementation reflection -->
+
+#### Verification
+
+- Debug build and 18 focused tests passed. Coverage includes cache hits, timestamp and size invalidation,
+  clearing, pruning, corruption recovery, concurrent writers, write failures, duplicates and invalid pairs.
+
 The shared M4 interview replaced exposure flags with top-level artifact discovery and paired variants.
 
 ## M4.4 - Dependency metadata and resolution

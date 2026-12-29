@@ -337,7 +337,10 @@ struct Artifact::Helpers
 				return Result::fail("Invalid callback metadata");
 		}
 
-		// Format 9 always writes both counts, including for parameterless programs.
+		out.writeBool(m.wrappedTemplateNode);
+		if (!writeList(out, m.projectDependencies)) return Result::fail("Invalid project dependencies");
+
+		// Always write both counts, including for parameterless programs.
 		if ((!m.parameterUnits.isEmpty() && m.parameterUnits.size() != (int)m.parameters.size()) ||
 		    !writeList(out, m.parameterUnits)) return Result::fail("Invalid SNOB parameter units");
 		if (m.parameterEnums.size() > maxListEntries) return Result::fail("Too many parameter scopes");
@@ -421,6 +424,9 @@ struct Artifact::Helpers
 			m.callbacks.push_back(std::move(callback));
 		}
 
+		uint8_t wrapped = 0;
+		if (!r.read(&wrapped, 1) || wrapped > 1 || !readList(r, m.projectDependencies)) return false;
+		m.wrappedTemplateNode = wrapped != 0;
 		if (!readList(r, m.parameterUnits) ||
 		    (!m.parameterUnits.isEmpty() && m.parameterUnits.size() != (int)m.parameters.size())) return false;
 		if (!r.readU16(count) || count > maxListEntries) return false;
@@ -677,6 +683,8 @@ var Artifact::Metadata::toJSON() const
 	obj->setProperty("numChannels", numChannels);
 	obj->setProperty("abiVersion", abiVersion);
 	obj->setProperty("formatVersion", formatVersion);
+	obj->setProperty("wrappedTemplateNode", wrappedTemplateNode);
+	obj->setProperty("projectDependencies", var(projectDependencies));
 	obj->setProperty("languageVersion", LanguageVersion);
 	obj->setProperty("libraryVersion", LibraryVersion);
 	obj->setProperty("dictionaryId", (int64)Helpers::dictionaryId());

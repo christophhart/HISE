@@ -49,7 +49,7 @@ struct Artifact
 {
 	// Bump this when the SNOB header or metadata layout changes. Native calling
 	// convention changes require a separate abiVersion bump.
-	static constexpr uint16_t FormatVersion = 9;
+	static constexpr uint16_t FormatVersion = 10;
 	static constexpr uint32_t LanguageVersion = 1;
 	static constexpr uint32_t LibraryVersion = 1;
 
@@ -91,6 +91,8 @@ struct Artifact
 		StringArray optimizations;
 		StringArray includedLibraries;
 		StringArray runtimePreprocessors;
+		bool wrappedTemplateNode = false;
+		StringArray projectDependencies;
 		std::vector<ExportedFunction> functions;
 		std::vector<CallbackRequirement> callbacks;
 		/** File-format version read from the file header. */
