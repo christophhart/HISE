@@ -565,6 +565,7 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
         uri = 'untitled:reverb'
         self.server.send(open_document(uri, 1, '#graph\nfx.reverb[Damping:0.5, Width:0.5]\n#endgraph'))
+        self.diagnostics(uri, 1)
         def help_at(row, col):
             return self.navigation('hover', uri, row, col)['contents']['value']
         summary = help_at(1, 4).split('\n\n')[1]
@@ -575,6 +576,7 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         source = ('#include <fx>\nfx::reverb r;\nvoid test(ProcessData<2>& data)\n{\n'
                   '    r.setDamping(0.5);\n    r.process(data);\n    r.reset();\n}')
         self.server.send(change(uri, 2, source))
+        self.diagnostics(uri, 2)
         self.assertIn(summary, help_at(1, 6))
         setter = help_at(4, 9)
         for part in (damping, 'Range: `0 .. 1`', 'Default: `0.5`'):
@@ -586,11 +588,26 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         self.assertIn('comb and allpass delay buffers', help_at(6, 8))
         self.stop_documents()
 
+    def test_graph_control_help(self):
+        self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
+        uri = 'untitled:control-help'
+        line = ('control.minmax2norm[Value:0.2] -> control.delay_cable[Value:0.3] -> '
+                'control.midi[Mode:Gate] -> control.pack8_writer[Value8:0.1]')
+        self.server.send(open_document(uri, 1, '#graph\nexport { Graph:' + line + '; };\n#endgraph'))
+        self.diagnostics(uri, 1)
+        for name, phrase in [('Value:0.2', 'clipped'), ('Value:0.3', 'restarts the wait'),
+                             ('Mode', 'note number'), ('Value8', 'eighth slider')]:
+            column = len('export { Graph:') + line.index(name) + 1
+            hover = self.navigation('hover', uri, 1, column)
+            self.assertIn(phrase, hover['contents']['value'])
+        self.stop_documents()
+
     def test_graph_source_and_routing_help(self):
         self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
         uri = 'untitled:source-help'
         line = 'core.gain[ResetValue:-12] -> envelope.simple_ar[Gate:1] -> routing.receive[Feedback:0.2]'
         self.server.send(open_document(uri, 1, '#graph\n' + line + '\n#endgraph'))
+        self.diagnostics(uri, 1)
         for name, phrase in [('ResetValue', 'Initial level in dB'), ('Gate', 'manually'),
                              ('Feedback', 'only to the received audio')]:
             hover = self.navigation('hover', uri, 1, line.index(name) + 1)
@@ -602,6 +619,7 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         uri = 'untitled:math-help'
         source = '#graph\nmath.mul[Value:0.5] -> math.abs[Value:0] -> math.table\n#endgraph'
         self.server.send(open_document(uri, 1, source))
+        self.diagnostics(uri, 1)
         line = source.splitlines()[1]
         for name, summary in [('mul', 'Multiplies each sample'), ('abs', 'full-wave rectification'),
                               ('table', 'linear interpolation')]:
@@ -644,6 +662,7 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
         uri = 'untitled:envelope'
         self.server.send(open_document(uri, 1, '#graph\nenvelope.ahdsr[Gate:1]\n#endgraph'))
+        self.diagnostics(uri, 1)
         node = self.navigation('hover', uri, 1, 10)['contents']['value']
         for part in ('Polyphonic', 'Processes audio', 'Handles HISE events', 'Modulation outputs',
                      '`CV`', '`Gate`', 'release tail'):

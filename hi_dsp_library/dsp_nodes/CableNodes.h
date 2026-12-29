@@ -42,6 +42,14 @@ using namespace hise;
 
 namespace control
 {
+	/** @node control.cable_pack
+	 *  Looks up a control value in a slider pack using discrete steps.
+	 *  @param Value: Normalized position selecting a slider from the first to the last.
+	 *  @callback setExternalData: Reapplies the last position when a nonempty pack is attached.
+	 *  @tags control, lookup, steps, sliderpack
+	 *  @see control.cable_table
+	 *  @hint Use cable_table for a continuously interpolated curve.
+	 */
 	template <typename ParameterClass> struct cable_pack : public data::base,
 														   public pimpl::parameter_node_base<ParameterClass>,
 														   public pimpl::no_processing
@@ -50,7 +58,6 @@ namespace control
 		SN_GET_SELF_AS_OBJECT(cable_pack);
 		SN_ADD_SET_VALUE(cable_pack);
 		SN_PARAMETER_NOSIGNAL_CONSTRUCTOR(cable_pack, ParameterClass);
-		SN_DESCRIPTION("Uses a slider pack to modify a modulation signal");
 
 		void setExternalData(const ExternalData& d, int index) override
 		{
@@ -90,6 +97,15 @@ namespace control
 		double lastValue = 0.0;
 	};
 
+	/** @node control.sliderbank
+	 *  Multiplies a common input by each slider and sends the products to separate targets.
+	 *  @param Value: Common multiplier. One sends the slider values unchanged.
+	 *  @property NumParameters: Number of output slots, one per connected slider.
+	 *  @tags control, sliderpack, distribution
+	 *  @see control.clone_pack
+	 *  @see control.xfader
+	 *  @hint Connect targets in slider order. Each output uses the slider at the same index.
+	 */
 	template <typename ParameterClass> struct sliderbank : public data::base,
 														   public pimpl::parameter_node_base<ParameterClass>,
 														   public pimpl::no_processing,
@@ -99,7 +115,6 @@ namespace control
 		SN_GET_SELF_AS_OBJECT(sliderbank);
 		SN_ADD_SET_VALUE(sliderbank);
 		SN_PARAMETER_NOSIGNAL_CONSTRUCTOR(sliderbank, ParameterClass);
-		SN_DESCRIPTION("Scale a value with a slider pack and send it to multiple targets");
 
 		void initialise(ObjectWithValueTree* n)
 		{
@@ -202,7 +217,15 @@ namespace control
 
 	
 
-	template <typename ParameterClass, typename AnalyserType> 
+	/** @node control.file_analyser
+	 *  Measures a property of an attached audio file and sends the result as an unscaled value.
+	 *  @property Mode: Selects peak magnitude, detected pitch in Hz or duration in milliseconds.
+	 *  @callback setExternalData: Analyses a nonempty file and forwards the result only if it is nonzero.
+	 *  @tags control, analysis, audio file
+	 *  @see core.file_player
+	 *  @warning A silent file in Peak mode does not send zero to clear the previous result.
+	 */
+	template <typename ParameterClass, typename AnalyserType>
 	struct file_analyser: public scriptnode::data::base,
 						  public pimpl::no_processing,
 						  public pimpl::templated_mode,
@@ -219,7 +242,6 @@ namespace control
 			no_mod_normalisation(getStaticId(), {})
 		{};
 
-		SN_DESCRIPTION("Extracts file information (pitch, length, etc) and sends it as modulation signal on file load");
 
 		SN_EMPTY_CREATE_PARAM;
 
@@ -264,6 +286,15 @@ namespace control
 		JUCE_DECLARE_WEAK_REFERENCEABLE(input_toggle_base);
 	};
 
+	/** @node control.input_toggle
+	 *  Switches between two stored raw values without interpolating between them.
+	 *  @param Input: Selects Value1 below 0.5 and Value2 otherwise.
+	 *  @param Value1: First value. Updates pass through only when this input is selected.
+	 *  @param Value2: Second value. Updates pass through only when this input is selected.
+	 *  @tags control, switch, selector
+	 *  @see control.blend
+	 *  @see control.branch_cable
+	 */
 	template <int NV, typename ParameterClass> struct input_toggle : public input_toggle_base,
 																	 public pimpl::parameter_node_base<ParameterClass>,
 																     public pimpl::no_mod_normalisation,
@@ -282,7 +313,6 @@ namespace control
 		    polyphonic_base(getStaticId(), false)
 		{};
 
-		SN_DESCRIPTION("Switch between two input values as modulation signal");
 
 		enum class Parameters
 		{
@@ -463,6 +493,17 @@ namespace control
 	};
 
 
+	/** @node control.tempo_sync
+	 *  Converts a musical division into a duration in milliseconds at the current tempo.
+	 *  @param Tempo: Musical division used for the base duration.
+	 *  @param Multiplier: Number of divisions in the synchronized duration.
+	 *  @param Enabled: Use the tempo-derived duration when enabled or UnsyncedTime when disabled.
+	 *  @param UnsyncedTime: Fixed duration in milliseconds used when synchronization is off.
+	 *  @tags control, tempo, sync, milliseconds
+	 *  @see control.timer
+	 *  @see core.fix_delay
+	 *  @hint This sends a duration, not a periodic trigger. Feed it into a timer to generate ticks.
+	 */
 	template <int NV> class tempo_sync : public tempo_sync_base,
 										 public polyphonic_base,
 										 public pimpl::no_mod_normalisation
@@ -497,7 +538,6 @@ namespace control
 		SN_POLY_NODE_ID("tempo_sync");
 
 		SN_GET_SELF_AS_OBJECT(tempo_sync);
-		SN_DESCRIPTION("Sends the tempo duration as modulation signal");
 
 		SN_EMPTY_INITIALISE;
 		SN_EMPTY_RESET;
@@ -648,6 +688,13 @@ namespace control
 		T value = false;
 	};
 
+	/** @node control.transport
+	 *  Reports one when the transport starts playing and zero when it stops.
+	 *  @callback handleModulation: Sends the transport state only when it differs from the last reported state.
+	 *  @tags control, transport, clock
+	 *  @see control.ppq
+	 *  @see core.clock_ramp
+	 */
 	template <int NV> class transport : public transport_base<bool, NV>,
 									    public polyphonic_base
 	{
@@ -661,7 +708,6 @@ namespace control
         static constexpr int NumVoices = NV;
         
 		SN_GET_SELF_AS_OBJECT(transport);
-		SN_DESCRIPTION("Sends a modulation signal when the transport state changes");
 		SN_POLY_NODE_ID("transport");
 		
 		void onTransportChange(bool isPlaying, double /*ppqPosition*/) override
@@ -670,6 +716,14 @@ namespace control
 		}
 	};
 
+	/** @node control.ppq
+	 *  Reports the normalized position within a musical loop on transport start or resynchronization.
+	 *  @param Tempo: Musical division used to calculate the loop length.
+	 *  @param Multiplier: Number of divisions in the loop.
+	 *  @tags control, transport, ppq, sync
+	 *  @see core.clock_ramp
+	 *  @hint Use clock_ramp for continuous phase. This node samples the clock at transport events.
+	 */
 	template <int NV> class ppq : public transport_base<double, NV>,
 								  public polyphonic_base
 	{
@@ -685,7 +739,6 @@ namespace control
 		}
 
 		SN_GET_SELF_AS_OBJECT(ppq);
-		SN_DESCRIPTION("Sends a modulation signal with the playback position in quarters when the clock starts.");
 		SN_POLY_NODE_ID("ppq");
 
 		void onTransportChange(bool isPlaying, double ppqPosition) override
@@ -764,7 +817,6 @@ namespace control
 
         SN_GET_SELF_AS_OBJECT(pack_writer);
         
-        SN_DESCRIPTION("Writes the values from the parameter sliders into a slider pack");
         
         void setExternalData(const ExternalData& ed, int index) override
         {
@@ -805,16 +857,106 @@ namespace control
         SN_FORWARD_PARAMETER_TO_MEMBER(pack_writer<NumValues>);
     };
 
-    using pack2_writer = pack_writer<2>;
-    using pack3_writer = pack_writer<3>;
-    using pack4_writer = pack_writer<4>;
-    using pack5_writer = pack_writer<5>;
-    using pack6_writer = pack_writer<6>;
-    using pack7_writer = pack_writer<7>;
-    using pack8_writer = pack_writer<8>;
+	/** @node control.pack2_writer
+	 *  Writes two normalized parameter values into a shared slider pack.
+	 *  @param Value1: Value for the first slider.
+	 *  @param Value2: Value for the second slider.
+	 *  @callback setExternalData: Resizes the attached pack to two sliders.
+	 *  @tags control, sliderpack, writer
+	 *  @see control.cable_pack
+	 */
+	using pack2_writer = pack_writer<2>;
+
+	/** @node control.pack3_writer
+	 *  Writes three normalized parameter values into a shared slider pack.
+	 *  @param Value1: Value for the first slider.
+	 *  @param Value2: Value for the second slider.
+	 *  @param Value3: Value for the third slider.
+	 *  @callback setExternalData: Resizes the attached pack to three sliders.
+	 *  @tags control, sliderpack, writer
+	 *  @see control.cable_pack
+	 */
+	using pack3_writer = pack_writer<3>;
+
+	/** @node control.pack4_writer
+	 *  Writes four normalized parameter values into a shared slider pack.
+	 *  @param Value1: Value for the first slider.
+	 *  @param Value2: Value for the second slider.
+	 *  @param Value3: Value for the third slider.
+	 *  @param Value4: Value for the fourth slider.
+	 *  @callback setExternalData: Resizes the attached pack to four sliders.
+	 *  @tags control, sliderpack, writer
+	 *  @see control.cable_pack
+	 */
+	using pack4_writer = pack_writer<4>;
+
+	/** @node control.pack5_writer
+	 *  Writes five normalized parameter values into a shared slider pack.
+	 *  @param Value1: Value for the first slider.
+	 *  @param Value2: Value for the second slider.
+	 *  @param Value3: Value for the third slider.
+	 *  @param Value4: Value for the fourth slider.
+	 *  @param Value5: Value for the fifth slider.
+	 *  @callback setExternalData: Resizes the attached pack to five sliders.
+	 *  @tags control, sliderpack, writer
+	 *  @see control.cable_pack
+	 */
+	using pack5_writer = pack_writer<5>;
+
+	/** @node control.pack6_writer
+	 *  Writes six normalized parameter values into a shared slider pack.
+	 *  @param Value1: Value for the first slider.
+	 *  @param Value2: Value for the second slider.
+	 *  @param Value3: Value for the third slider.
+	 *  @param Value4: Value for the fourth slider.
+	 *  @param Value5: Value for the fifth slider.
+	 *  @param Value6: Value for the sixth slider.
+	 *  @callback setExternalData: Resizes the attached pack to six sliders.
+	 *  @tags control, sliderpack, writer
+	 *  @see control.cable_pack
+	 */
+	using pack6_writer = pack_writer<6>;
+
+	/** @node control.pack7_writer
+	 *  Writes seven normalized parameter values into a shared slider pack.
+	 *  @param Value1: Value for the first slider.
+	 *  @param Value2: Value for the second slider.
+	 *  @param Value3: Value for the third slider.
+	 *  @param Value4: Value for the fourth slider.
+	 *  @param Value5: Value for the fifth slider.
+	 *  @param Value6: Value for the sixth slider.
+	 *  @param Value7: Value for the seventh slider.
+	 *  @callback setExternalData: Resizes the attached pack to seven sliders.
+	 *  @tags control, sliderpack, writer
+	 *  @see control.cable_pack
+	 */
+	using pack7_writer = pack_writer<7>;
+
+	/** @node control.pack8_writer
+	 *  Writes eight normalized parameter values into a shared slider pack.
+	 *  @param Value1: Value for the first slider.
+	 *  @param Value2: Value for the second slider.
+	 *  @param Value3: Value for the third slider.
+	 *  @param Value4: Value for the fourth slider.
+	 *  @param Value5: Value for the fifth slider.
+	 *  @param Value6: Value for the sixth slider.
+	 *  @param Value7: Value for the seventh slider.
+	 *  @param Value8: Value for the eighth slider.
+	 *  @callback setExternalData: Resizes the attached pack to eight sliders.
+	 *  @tags control, sliderpack, writer
+	 *  @see control.cable_pack
+	 */
+	using pack8_writer = pack_writer<8>;
 
 
-    struct pack_resizer: public data::base,
+	/** @node control.pack_resizer
+	 *  Changes the number of sliders in the attached slider pack.
+	 *  @param NumSliders: Requested size, rounded and limited to between 1 and 128 sliders.
+	 *  @tags control, sliderpack, resize
+	 *  @see control.sliderbank
+	 *  @warning A request for zero still leaves one slider. Resizing affects every user of the same pack.
+	 */
+	struct pack_resizer: public data::base,
                          public pimpl::no_parameter,
                          public pimpl::no_processing
                          
@@ -822,7 +964,6 @@ namespace control
         SN_NODE_ID("pack_resizer");
         SN_GET_SELF_AS_OBJECT(pack_resizer);
         
-        SN_DESCRIPTION("Dynamically resizes a slider pack");
         
 		pack_resizer():
 		  no_processing(getStaticId())
@@ -855,6 +996,13 @@ namespace control
     };
 
 
+	/** @node control.resetter
+	 *  Retriggers a gate by sending zero immediately followed by one.
+	 *  @param Value: Any write triggers the pair of messages, regardless of the incoming number.
+	 *  @tags control, trigger, reset, gate
+	 *  @see control.bang
+	 *  @warning The output ends high. This is not a pulse that returns to zero.
+	 */
 	template <typename ParameterClass> struct resetter : public mothernode,
 														 public pimpl::no_processing,
 														 public pimpl::parameter_node_base<ParameterClass>
@@ -862,7 +1010,6 @@ namespace control
 		SN_NODE_ID("resetter");
 		SN_GET_SELF_AS_OBJECT(resetter);
 		SN_PARAMETER_NOSIGNAL_CONSTRUCTOR(resetter, ParameterClass);
-		SN_DESCRIPTION("Sends an inverted impulse (0,1) to reset gate-like parameters");
 
 		template <int P> void setParameter(double v)
 		{
@@ -948,7 +1095,16 @@ namespace control
 		}
 	};
 
-	template <typename ParameterClass> struct midi_cc : 
+	/** @node control.midi_cc
+	 *  Forwards a selected MIDI controller or special event as a normalized value.
+	 *  @param CCNumber: Selects a controller, pitch bend, aftertouch or note velocity event.
+	 *  @param EnableMPE: Stored setting. The current event handler does not use it to filter channels.
+	 *  @param DefaultValue: Setting this parameter immediately sends the value to the connected target.
+	 *  @callback handleHiseEvent: Filters events by type and controller number before scaling the selected data.
+	 *  @tags control, midi, cc, pitch bend
+	 *  @see control.midi
+	 */
+	template <typename ParameterClass> struct midi_cc :
 		public mothernode,
 		public pimpl::no_processing,
 		public pimpl::parameter_node_base<ParameterClass>
@@ -971,7 +1127,6 @@ namespace control
 		SN_NODE_ID("midi_cc");
 		SN_GET_SELF_AS_OBJECT(midi_cc);
 		SN_PARAMETER_NOSIGNAL_CONSTRUCTOR(midi_cc, ParameterClass);
-		SN_DESCRIPTION("sends a MIDI cc value");
 
 		void createParameters(ParameterDataList& data)
 		{
@@ -1063,6 +1218,15 @@ namespace control
 		JUCE_DECLARE_WEAK_REFERENCEABLE(midi_cc);
 	};
 
+	/** @node control.cable_expr
+	 *  Evaluates a SNEX expression on a control value and forwards the unscaled result.
+	 *  @param Value: Raw input passed to the expression.
+	 *  @property Code: Expression to evaluate on each input update.
+	 *  @property Debug: Enables logging of calculated values for inspection.
+	 *  @tags control, expression, snex
+	 *  @see math.expr
+	 *  @hint Use math.expr to evaluate an expression on every audio sample instead.
+	 */
 	template <typename ExpressionClass, typename ParameterClass> struct cable_expr : public mothernode,
 																					 public pimpl::parameter_node_base<ParameterClass>,
 																					 public pimpl::no_mod_normalisation,
@@ -1072,7 +1236,6 @@ namespace control
 
 		SN_NODE_ID("cable_expr");
 		SN_GET_SELF_AS_OBJECT(cable_expr);
-		SN_DESCRIPTION("evaluates an expression for the control value");
 
 		SN_ADD_SET_VALUE(cable_expr);
 		
@@ -1096,13 +1259,20 @@ namespace control
 		double lastValue = 0.0;
 	};
 
+	/** @node control.voice_bang
+	 *  Sends a stored control value to each newly started voice.
+	 *  @param Value: Value to send on the next note-on. Updating it alone does not trigger the output.
+	 *  @callback prepare: Rejects a monophonic context because the target requires an active voice.
+	 *  @callback handleHiseEvent: Sends the stored value on note-on, not on note-off.
+	 *  @tags control, trigger, polyphony, midi
+	 *  @see control.bang
+	 */
 	template <typename ParameterClass> struct voice_bang : public mothernode,
 														   public pimpl::parameter_node_base<ParameterClass>,
 														   public pimpl::no_processing
 	{
 		SN_NODE_ID("voice_bang");
 		SN_GET_SELF_AS_OBJECT(voice_bang);
-		SN_DESCRIPTION("sends out the current value when a voice is started (note-on is received)");
 
 		SN_ADD_SET_VALUE(voice_bang);
 
@@ -1139,6 +1309,14 @@ namespace control
 
 	
 
+	/** @node control.normaliser
+	 *  Treats the incoming number as a normalized value so the target can apply its own range.
+	 *  @param Value: Number to forward unchanged, normally between zero and one.
+	 *  @tags control, scaling, normalized
+	 *  @see control.unscaler
+	 *  @see control.minmax2norm
+	 *  @warning This does not divide by a maximum. Use minmax2norm to map a physical range to zero through one.
+	 */
 	template <typename ParameterClass> struct normaliser : public mothernode,
 														   public pimpl::parameter_node_base<ParameterClass>,
 														   public pimpl::no_processing
@@ -1147,7 +1325,6 @@ namespace control
 
 		SN_NODE_ID("normaliser");
 		SN_GET_SELF_AS_OBJECT(normaliser);
-		SN_DESCRIPTION("normalises the input value");
 
 		SN_ADD_SET_VALUE(normaliser);
 
@@ -1163,6 +1340,13 @@ namespace control
 		}
 	};
 
+	/** @node control.unscaler
+	 *  Forwards a raw number without mapping it through the target parameter range.
+	 *  @param Value: Number in the target's units, such as a frequency in Hz.
+	 *  @tags control, scaling, raw
+	 *  @see control.normaliser
+	 *  @see control.converter
+	 */
 	template <typename ParameterClass> struct unscaler : public mothernode,
 														   public pimpl::parameter_node_base<ParameterClass>,
 														   public pimpl::no_processing,
@@ -1170,7 +1354,6 @@ namespace control
 	{
 		SN_NODE_ID("unscaler");
 		SN_GET_SELF_AS_OBJECT(unscaler);
-		SN_DESCRIPTION("forwards the raw parameter value");
 
 		SN_ADD_SET_VALUE(unscaler);
 
@@ -1189,13 +1372,19 @@ namespace control
 		}
 	};
 
+	/** @node control.locked_mod
+	 *  Exposes a normalized modulation output on the immediately enclosing locked container.
+	 *  @param Value: Normalized value sent to targets connected to the container output.
+	 *  @tags control, container, modulation
+	 *  @see control.locked_mod_unscaled
+	 *  @see routing.public_mod
+	 */
 	template <typename ParameterClass> struct locked_mod: public mothernode,
 					   public pimpl::parameter_node_base<ParameterClass>,
 					   public pimpl::no_processing
 	{
 		SN_NODE_ID("locked_mod");
 		SN_GET_SELF_AS_OBJECT(locked_mod);
-		SN_DESCRIPTION("Adds a scaled modulation dragger to its immediate locked node container parent");
 		SN_ADD_SET_VALUE(locked_mod);
 
 		locked_mod() :
@@ -1210,6 +1399,12 @@ namespace control
 		}
 	};
 
+	/** @node control.locked_mod_unscaled
+	 *  Exposes a raw modulation output on the immediately enclosing locked container.
+	 *  @param Value: Number to pass through in the destination's units without range scaling.
+	 *  @tags control, container, unscaled
+	 *  @see control.locked_mod
+	 */
 	template <typename ParameterClass> struct locked_mod_unscaled: public mothernode,
 					   public pimpl::parameter_node_base<ParameterClass>,
 					   public pimpl::no_processing,
@@ -1217,7 +1412,6 @@ namespace control
 	{
 		SN_NODE_ID("locked_mod_unscaled");
 		SN_GET_SELF_AS_OBJECT(locked_mod_unscaled);
-		SN_DESCRIPTION("Adds a unscaled modulation dragger to its immediate locked node container parent");
 		SN_ADD_SET_VALUE(locked_mod_unscaled);
 
 		locked_mod_unscaled() :
@@ -1235,7 +1429,15 @@ namespace control
 		}
 	};
 
-    template <typename ParameterClass, typename ConverterClass>
+	/** @node control.converter
+	 *  Converts a control value between units and forwards the result without further scaling.
+	 *  @param Value: Number in the input units of the selected conversion.
+	 *  @property Mode: Selects both the input and output units, for example milliseconds to samples.
+	 *  @tags control, conversion, units
+	 *  @see control.minmax
+	 *  @hint Use Ms2Samples between a millisecond control and a delay measured in samples.
+	 */
+	template <typename ParameterClass, typename ConverterClass>
         struct converter : public mothernode,
 						   public pimpl::templated_mode,
 						   public pimpl::no_mod_normalisation,
@@ -1244,7 +1446,6 @@ namespace control
     {
         SN_NODE_ID("converter");
         SN_GET_SELF_AS_OBJECT(converter);
-        SN_DESCRIPTION("converts a control value");
 
         SN_DEFAULT_INIT(ConverterClass);
         
@@ -1288,13 +1489,19 @@ namespace control
 		std::pair<bool, double> lastInput = { false, 0.0 };
     };
 
+	/** @node control.random
+	 *  Generates a new random value between zero and one on each input update.
+	 *  @param Value: Triggers a draw. The number itself does not affect the distribution.
+	 *  @tags control, random, trigger
+	 *  @see control.timer
+	 *  @see control.voice_bang
+	 */
 	template <typename ParameterClass> struct random : public mothernode,
                            public pimpl::parameter_node_base<ParameterClass>,
                            public pimpl::no_processing
     {
         SN_NODE_ID("random");
         SN_GET_SELF_AS_OBJECT(random);
-        SN_DESCRIPTION("creates a random value");
 
         SN_ADD_SET_VALUE(random);
 
@@ -1312,13 +1519,20 @@ namespace control
 		Random r;
     };
 
+	/** @node control.cable_table
+	 *  Shapes a control value with a linearly interpolated lookup table.
+	 *  @param Value: Normalized position along the table's horizontal axis.
+	 *  @callback setExternalData: Evaluates the newly attached table at the last stored position.
+	 *  @tags control, lookup, curve, table
+	 *  @see control.cable_pack
+	 *  @see math.table
+	 */
 	template <typename ParameterClass> struct cable_table : public scriptnode::data::base,
 															public pimpl::parameter_node_base<ParameterClass>,
 															public pimpl::no_processing
 	{
 		SN_NODE_ID("cable_table");
 		SN_GET_SELF_AS_OBJECT(cable_table);
-		SN_DESCRIPTION("Modify a modulation signal using a lookup table");
 
 		SN_ADD_SET_VALUE(cable_table);
 		SN_PARAMETER_NOSIGNAL_CONSTRUCTOR(cable_table, ParameterClass);
@@ -1353,6 +1567,15 @@ namespace control
 		double lastValue = 0.0;
 	};
 
+	/** @node control.clone_pack
+	 *  Sends each clone the corresponding slider value times a common multiplier.
+	 *  @param NumClones: Number of clones to address, limited by the available sliders.
+	 *  @param Value: Common multiplier. One sends each slider value unchanged.
+	 *  @callback setExternalData: Applies the current multiplier to the new pack and listens for slider edits.
+	 *  @tags control, clones, sliderpack
+	 *  @see control.clone_cable
+	 *  @see control.sliderbank
+	 */
 	template <typename ParameterType> struct clone_pack: public data::base,
 														 public control::pimpl::no_processing,
                                                          public wrap::clone_manager::Listener,
@@ -1375,7 +1598,6 @@ namespace control
 		};
 		SN_PARAMETER_MEMBER_FUNCTION;
 
-		SN_DESCRIPTION("control cloned parameters with a slider pack");
 		
         clone_pack() : 
 			pimpl::no_processing(getStaticId()),
@@ -1473,7 +1695,17 @@ namespace control
 	};
 		
 
-	template <typename ParameterType, typename LogicType> 
+	/** @node control.clone_cable
+	 *  Calculates a separate control value for each clone using its position in the group.
+	 *  @param NumClones: Number of clones used to calculate the distribution.
+	 *  @param Value: Main input to the selected distribution algorithm.
+	 *  @param Gamma: Secondary shaping control whose effect depends on the selected mode.
+	 *  @property Mode: Algorithm for distributing values across clone indices.
+	 *  @tags control, clones, distribution
+	 *  @see control.clone_forward
+	 *  @see control.clone_pack
+	 */
+	template <typename ParameterType, typename LogicType>
 		struct clone_cable : public control::pimpl::no_processing,
 							 public pimpl::parameter_node_base<ParameterType>,
 							 public mothernode,
@@ -1482,7 +1714,6 @@ namespace control
 	{
 		SN_GET_SELF_AS_OBJECT(clone_cable);
 		SN_NODE_ID("clone_cable");
-		SN_DESCRIPTION("Send different values to cloned nodes");
 
 		clone_cable():
             control::pimpl::parameter_node_base<ParameterType>(getStaticId()),
@@ -1603,7 +1834,15 @@ namespace control
 		JUCE_DECLARE_WEAK_REFERENCEABLE(clone_cable);
 	};
 
-	template <typename ParameterType> 
+	/** @node control.clone_forward
+	 *  Sends the same unscaled control value to every addressed clone.
+	 *  @param NumClones: Number of clone targets to update.
+	 *  @param Value: Raw number to forward in the target's units.
+	 *  @tags control, clones, unscaled
+	 *  @see control.clone_cable
+	 *  @see control.clone_pack
+	 */
+	template <typename ParameterType>
 		struct clone_forward : public control::pimpl::no_processing,
 							   public pimpl::parameter_node_base<ParameterType>,
 							   public mothernode,
@@ -1611,7 +1850,6 @@ namespace control
 	{
 		SN_GET_SELF_AS_OBJECT(clone_forward);
 		SN_NODE_ID("clone_forward");
-		SN_DESCRIPTION("forwards the unscaled input parameter to all clones");
 
 		static constexpr bool isNormalisedModulation() { return false; }
 		static constexpr bool isProcessingHiseEvent()  { return false; }
@@ -1718,13 +1956,22 @@ namespace control
 		JUCE_DECLARE_WEAK_REFERENCEABLE(branch_base);
 	};
 
-	template <int NV, typename ParameterClass> 
+	/** @node control.branch_cable
+	 *  Routes one control value to a single selected output slot.
+	 *  @param Index: Zero-based output index. Changing it sends the stored value to the new destination.
+	 *  @param Value: Value sent only to the selected output.
+	 *  @property NumParameters: Number of output slots that Index can address.
+	 *  @tags control, switch, routing
+	 *  @see control.xfader
+	 *  @see control.input_toggle
+	 *  @warning Switching outputs does not reset the previous target. An invalid index sends nothing.
+	 */
+	template <int NV, typename ParameterClass>
 	struct branch_cable : public branch_base<ParameterClass>,
 					public polyphonic_base
 	{
 		SN_NODE_ID("branch_cable");
 		SN_GET_SELF_AS_OBJECT(branch_cable);
-		SN_DESCRIPTION("Send the incoming value to a single output");
 
 		branch_cable():
 		  branch_base<ParameterClass>(getStaticId()),
@@ -1885,7 +2132,6 @@ namespace control
 		struct intensity
 		{
 			SN_NODE_ID("intensity");
-			SN_DESCRIPTION("applies the HISE modulation intensity to the value");
 
 			static constexpr bool isNormalisedModulation() { return true; }
             static constexpr bool needsProcessing() { return false; }
@@ -1938,7 +2184,6 @@ namespace control
 		struct bang: public pimpl::no_mod_normalisation
 		{
 			SN_NODE_ID("bang");
-			SN_DESCRIPTION("send the value when the bang input changes");
 
 			bang() :
 				no_mod_normalisation(getStaticId(), { "Value" })
@@ -1991,7 +2236,6 @@ namespace control
 		struct bipolar
 		{
 			SN_NODE_ID("bipolar");
-			SN_DESCRIPTION("Creates a bipolar mod signal from a 0...1 range");
 
 			static constexpr bool isNormalisedModulation() { return true; }
             static constexpr bool needsProcessing() { return false; }
@@ -2061,7 +2305,6 @@ namespace control
 		struct blend
 		{
 			SN_NODE_ID("blend");
-			SN_DESCRIPTION("Blends the two input values based on the Alpha parameter.");
 
 			static constexpr bool isNormalisedModulation() { return false; }
             static constexpr bool needsProcessing() { return false; }
@@ -2136,7 +2379,6 @@ namespace control
 			};
 
 			SN_NODE_ID("logic_op");
-			SN_DESCRIPTION("Combines the (binary) input signals using a logic operator");
 
 			static constexpr bool isNormalisedModulation() { return true; }
             static constexpr bool needsProcessing() { return false; }
@@ -2239,7 +2481,6 @@ namespace control
 			};
 
 			SN_NODE_ID("compare");
-			SN_DESCRIPTION("compares the input signals and outputs either 1.0 or 0.0");
 
 			static constexpr bool isNormalisedModulation() { return true; }
             static constexpr bool needsProcessing() { return false; }
@@ -2330,7 +2571,6 @@ namespace control
 		struct change: public pimpl::no_mod_normalisation
 		{
 			SN_NODE_ID("change");
-			SN_DESCRIPTION("Filters out repetitions of the same value");
 
 			change() :
 				no_mod_normalisation(getStaticId(), { "Value" })
@@ -2373,7 +2613,6 @@ namespace control
         struct delay_cable: public pimpl::no_mod_normalisation
         {
             SN_NODE_ID("delay_cable");
-            SN_DESCRIPTION("Delays the message by a given amount");
 
             delay_cable() :
                 no_mod_normalisation(getStaticId(), { "Value" })
@@ -2549,7 +2788,6 @@ namespace control
 		struct minmax : public range_parameters, public pimpl::no_mod_normalisation
 		{
 			SN_NODE_ID("minmax");
-			SN_DESCRIPTION("Scales the input value to a modifiable range");
 
 			minmax() : no_mod_normalisation(getStaticId(), {}) {}
 		};
@@ -2557,7 +2795,6 @@ namespace control
 		struct minmax2norm : public range_parameters
 		{
 			SN_NODE_ID("minmax2norm");
-			SN_DESCRIPTION("Normalises a raw value using automatable bounds");
 			static constexpr bool isNormalisedModulation() { return true; }
 
 			template <typename NodeType> static void createParameters(ParameterDataList& data, NodeType& n)
@@ -2652,7 +2889,6 @@ namespace control
 							 public pimpl::no_mod_normalisation
 		{
 			SN_NODE_ID("pma_unscaled");
-			SN_DESCRIPTION("multiplies and adds an offset to an unscaled modulation signal");
 
 			static constexpr bool isNormalisedModulation() { return false; }
             static constexpr bool needsProcessing() { return false; }
@@ -2671,7 +2907,6 @@ namespace control
 		struct pma: public pma_base
 		{
 			SN_NODE_ID("pma");
-			SN_DESCRIPTION("Scales and offsets a modulation signal");
 
 			static constexpr bool isNormalisedModulation() { return true; }
             static constexpr bool needsProcessing() { return false; }
@@ -2697,7 +2932,6 @@ namespace control
 
 		SN_POLY_NODE_ID(DataType::getStaticId());
 		SN_GET_SELF_AS_OBJECT(multi_parameter);
-		SN_DESCRIPTION(DataType::getDescription());
 		
 		multi_parameter() :
 			polyphonic_base(getStaticId(), false),
@@ -2790,25 +3024,152 @@ namespace control
 		PolyData<DataType, NumVoices> data;
 	};
 
+	/** @node control.pma
+	 *  Multiplies a control value by a factor, adds an offset and clips the result to zero through one.
+	 *  @param Value: Normalized signal to scale.
+	 *  @param Multiply: Factor applied before adding the offset.
+	 *  @param Add: Offset applied after multiplication and before clipping.
+	 *  @tags control, multiply, offset, scaling
+	 *  @see control.pma_unscaled
+	 */
 	template <int NV, typename ParameterType> using pma = multi_parameter<NV, ParameterType, multilogic::pma>;
+
+	/** @node control.pma_unscaled
+	 *  Multiplies a raw control value by a factor and adds an offset without clipping the result.
+	 *  @param Value: Signal in the target's units.
+	 *  @param Multiply: Factor applied to the input.
+	 *  @param Add: Offset in the same units as Value, added after multiplication.
+	 *  @tags control, multiply, offset, unscaled
+	 *  @see control.pma
+	 */
 	template <int NV, typename ParameterType> using pma_unscaled = multi_parameter<NV, ParameterType, multilogic::pma_unscaled>;
+
+	/** @node control.bipolar
+	 *  Shapes modulation symmetrically around a fixed midpoint of 0.5.
+	 *  @param Value: Normalized input with a neutral point at 0.5.
+	 *  @param Scale: Multiplier for the distance from the midpoint after shaping.
+	 *  @param Gamma: Exponent applied to the magnitude of the deviation. One gives a linear response.
+	 *  @tags control, bipolar, curve
+	 *  @see control.intensity
+	 *  @hint The output remains centred on 0.5, not zero.
+	 */
 	template <int NV, typename ParameterType> using bipolar = multi_parameter<NV, ParameterType, multilogic::bipolar>;
+
+	/** @node control.minmax
+	 *  Maps a normalized input into a configurable output range.
+	 *  @param Value: Position between the two bounds, from zero to one.
+	 *  @param Minimum: Output at zero in normal polarity.
+	 *  @param Maximum: Output at one in normal polarity.
+	 *  @param Skew: Curvature of the range mapping. One gives a linear response.
+	 *  @param Step: Spacing between allowed output values. Zero disables snapping.
+	 *  @param Polarity: Reverse the direction of the mapping when inverted.
+	 *  @tags control, range, scaling
+	 *  @see control.minmax2norm
+	 */
 	template <int NV, typename ParameterType> using minmax = multi_parameter<NV, ParameterType, multilogic::minmax>;
+
+	/** @node control.minmax2norm
+	 *  Converts a raw input to a normalized position within adjustable bounds.
+	 *  @param Value: Input in the same units as the bounds. Out-of-range values are clipped.
+	 *  @param Minimum: Input mapped to zero in normal polarity.
+	 *  @param Maximum: Input mapped to one in normal polarity.
+	 *  @param Skew: Curvature of the range mapping. One gives a linear response.
+	 *  @param Step: Spacing of the input range in its original units.
+	 *  @param Polarity: Reverse the output direction. Reversing the bounds also flips the direction.
+	 *  @tags control, range, normalization
+	 *  @see control.minmax
+	 *  @hint Equal bounds act as a threshold. In normal polarity, values at or above the bound produce one.
+	 */
 	template <int NV, typename ParameterType> using minmax2norm = multi_parameter<NV, ParameterType, multilogic::minmax2norm>;
+
+	/** @node control.logic_op
+	 *  Combines two binary control signals and sends zero or one.
+	 *  @param Left: First input. Values above 0.5 count as true.
+	 *  @param Right: Second input. Values above 0.5 count as true.
+	 *  @param Operator: AND requires both inputs, OR either input and XOR exactly one input.
+	 *  @callback reset: Marks both inputs undefined. Input changes wait for both sides to be set again.
+	 *  @tags control, logic, gate
+	 *  @see control.compare
+	 */
 	template <int NV, typename ParameterType> using logic_op = multi_parameter<NV, ParameterType, multilogic::logic_op>;
-    template <int NV, typename ParameterType> using compare = multi_parameter<NV, ParameterType, multilogic::compare>;
+
+	/** @node control.compare
+	 *  Compares two inputs or selects the smaller or larger value.
+	 *  @param Left: First operand of the comparison.
+	 *  @param Right: Second operand of the comparison.
+	 *  @param Comparator: Comparison to perform. MIN and MAX return an operand rather than a binary result.
+	 *  @tags control, comparison, logic
+	 *  @see control.logic_op
+	 *  @warning EQ and NEQ compare exact values. A small rounding difference can change the result.
+	 */
+	template <int NV, typename ParameterType> using compare = multi_parameter<NV, ParameterType, multilogic::compare>;
+
+	/** @node control.intensity
+	 *  Adjusts the depth of gain modulation by blending the input with unity.
+	 *  @param Value: Modulation signal to apply at full intensity.
+	 *  @param Intensity: Zero outputs one, full intensity outputs Value and intermediate settings blend linearly.
+	 *  @tags control, gain, intensity
+	 *  @see control.bipolar
+	 *  @see math.intensity
+	 */
 	template <int NV, typename ParameterType> using intensity = multi_parameter<NV, ParameterType, multilogic::intensity>;
+
+	/** @node control.bang
+	 *  Sends a stored raw value on demand.
+	 *  @param Value: Number to store without immediately forwarding it.
+	 *  @param Bang: Each write above 0.5 sends the stored value, even without a preceding low value.
+	 *  @tags control, trigger, sample and hold
+	 *  @see control.voice_bang
+	 *  @see control.resetter
+	 */
 	template <int NV, typename ParameterType> using bang = multi_parameter<NV, ParameterType, multilogic::bang>;
-    template <int NV, typename ParameterType> using delay_cable = multi_parameter<NV, ParameterType, multilogic::delay_cable>;
+
+	/** @node control.delay_cable
+	 *  Waits for a sample interval before sending the most recent control value.
+	 *  @param Value: Raw value to send. A new write replaces the pending value and restarts the wait.
+	 *  @param DelayTimeSamples: Number of processed samples to wait before forwarding the value.
+	 *  @callback process: Advances by the block length and sends at the block boundary when the wait expires.
+	 *  @callback processFrame: Advances the countdown by one sample.
+	 *  @tags control, delay, trigger
+	 *  @see control.change
+	 *  @hint Place this node in the signal path so its countdown advances.
+	 *  @warning This is not a queue. Frequent updates can postpone the output indefinitely.
+	 */
+	template <int NV, typename ParameterType> using delay_cable = multi_parameter<NV, ParameterType, multilogic::delay_cable>;
+
+	/** @node control.change
+	 *  Suppresses repeated control values and forwards changes without rescaling.
+	 *  @param Value: Number to compare with the previous input, initially zero.
+	 *  @tags control, change, filter
+	 *  @see control.bang
+	 */
 	template <int NV, typename ParameterType> using change = multi_parameter<NV, ParameterType, multilogic::change>;
+
+	/** @node control.blend
+	 *  Interpolates linearly between two control values.
+	 *  @param Alpha: Blend position from Value1 at zero to Value2 at one.
+	 *  @param Value1: First endpoint of the interpolation.
+	 *  @param Value2: Second endpoint of the interpolation.
+	 *  @tags control, blend, interpolation
+	 *  @see control.input_toggle
+	 *  @see control.xfader
+	 */
 	template <int NV, typename ParameterType> using blend = multi_parameter<NV, ParameterType, multilogic::blend>;
 
+	/** @node control.xy
+	 *  Sends two independent control values to separate targets.
+	 *  @param X: Horizontal position sent to the first output.
+	 *  @param Y: Vertical position sent to the second output.
+	 *  @output X: Horizontal control signal.
+	 *  @output Y: Vertical control signal.
+	 *  @tags control, xy, pad
+	 *  @see control.sliderbank
+	 */
 	template <typename ParameterClass> struct xy :
 		public pimpl::parameter_node_base<ParameterClass>,
 		public pimpl::no_processing
 	{
 		SN_NODE_ID("xy");
-		SN_DESCRIPTION("A XY-Controller for two parameters");
 		SN_GET_SELF_AS_OBJECT(xy);
 		
 		xy() : 
@@ -2912,7 +3273,6 @@ namespace control
 		static Identifier getStaticId() { return IsScaled ? "smoothed_parameter" : "smoothed_parameter_unscaled"; };
 
 		SN_GET_SELF_AS_OBJECT(smoothed_parameter_pimpl);
-		SN_DESCRIPTION("Smoothes an incoming modulation signal");
 
 		DEFINE_PARAMETERS
 		{
@@ -3011,7 +3371,29 @@ namespace control
 		ModValue modValue;
 	};
 
+	/** @node control.smoothed_parameter
+	 *  Smooths transitions between normalized modulation values.
+	 *  @param Value: Normalized target value.
+	 *  @param SmoothingTime: Transition time in milliseconds for the selected smoothing algorithm.
+	 *  @param Enabled: When disabled, send the target without smoothing.
+	 *  @property Mode: Selects a linear ramp, lowpass smoothing or no smoothing.
+	 *  @callback reset: Resets the smoother and forces a modulation update at voice start.
+	 *  @tags control, smoothing, ramp
+	 *  @see control.smoothed_parameter_unscaled
+	 *  @see core.smoother
+	 */
 	template <int NV, typename SmootherClass> using smoothed_parameter = smoothed_parameter_pimpl<NV, SmootherClass, true>;
+
+	/** @node control.smoothed_parameter_unscaled
+	 *  Smooths control changes while keeping the result in the target's own units.
+	 *  @param Value: Raw target value, without range conversion.
+	 *  @param SmoothingTime: Transition time in milliseconds for the selected smoothing algorithm.
+	 *  @param Enabled: When disabled, send the target without smoothing.
+	 *  @property Mode: Selects a linear ramp, lowpass smoothing or no smoothing.
+	 *  @callback reset: Resets the smoother and forces a modulation update at voice start.
+	 *  @tags control, smoothing, unscaled
+	 *  @see control.smoothed_parameter
+	 */
 	template <int NV, typename SmootherClass> using smoothed_parameter_unscaled = smoothed_parameter_pimpl<NV, SmootherClass, false>;
 } // namespace control
 

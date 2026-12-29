@@ -342,18 +342,26 @@ static int testJavadoc(const juce::File& fixture)
 	for (const auto& entry : loaded.entries())
 	{
 		const auto& path = entry.first;
-		if (!path.startsWith("core.") && !path.startsWith("routing.") && !path.startsWith("envelope."))
-			continue;
-
 		const auto& node = entry.second;
+		if (node.kind != md::Node::Leaf) continue;
 		const auto& help = node.documentation;
 		check(("summary/" + path).toRawUTF8(), help.summary.isNotEmpty() && !help.tags.isEmpty());
 		for (const auto& p : node.parameters)
 		{
 			const auto id = p.info.getId();
+			if (path == "fx.reverb" && id == "Width") continue; // Withheld and checked by pilot/width.
 			check(("parameter/" + path + "." + id).toRawUTF8(), help.get(Help::ParameterHelp, id).isNotEmpty());
 		}
 	}
+	check("control/triggers", hasHelp("control.bang", Help::ParameterHelp, "Bang", "Each write above 0.5")
+	      && hasHelp("control.midi_cc", Help::ParameterHelp, "EnableMPE", "does not use")
+	      && hasHelp("control.delay_cable", Help::CallbackHelp, "processFrame", "one sample"));
+	check("control/outputs", hasHelp("control.xy", Help::ParameterHelp, "X", "first output")
+	      && hasHelp("control.xy", Help::OutputHelp, "X", "Horizontal control")
+	      && hasHelp("control.branch_cable", Help::PropertyHelp, "NumParameters", "slots"));
+	check("control/aliases", hasHelp("control.pack8_writer", Help::CallbackHelp, "setExternalData", "eight")
+	      && hasHelp("control.minmax2norm", Help::ParameterHelp, "Value", "clipped")
+	      && hasHelp("control.smoothed_parameter_unscaled", Help::CallbackHelp, "reset", "voice start"));
 	check("sources/reset", hasHelp("core.gain", Help::CallbackHelp, "reset", "ResetValue")
 	      && hasHelp("routing.receive", Help::CallbackHelp, "reset", "source cable"));
 	check("sources/endpoint_kinds", hasHelp("envelope.simple_ar", Help::ParameterHelp, "Gate", "manually")

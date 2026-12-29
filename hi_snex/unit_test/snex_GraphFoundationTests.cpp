@@ -1574,6 +1574,9 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 				&& bound.setters[0].value.toString() == "Mode::Soft" && bound.setters[1].method == "setAmount");
 			expect(record->configuration.snex.bind(named, "core::gain<NV>", bound).failed());
 			expect(record->configuration.resolve(JSON::parse("[0.25,\"Bad\",2]"), positional).failed());
+			auto delay = loaded.find("control.delay_cable");
+			expect(delay && !delay->canAutoPlace() && delay->hasCallback(d::Callback::Process)
+			       && delay->hasCallback(d::Callback::ProcessFrame));
 			auto xfader = loaded.find("control.xfader");
 			expect(xfader && xfader->findParameter("Value") && xfader->propertyValues("Mode").contains("RMS"));
 			if (xfader)

@@ -113,7 +113,10 @@ All arrows carry values left to right. Only one source may drive an input.
 
 - `=>` keeps the source range. `@level` as an input means `@level.Value`. A pipeline continues from the
   receiving node's output. Bare stages instantiate fresh controls; only auto-placeable stages can run
-  inline offline. Place processing stages such as smoothers explicitly in `Graph`.
+  inline offline. Place processing stages such as smoothers and `control.delay_cable` explicitly in `Graph`.
+  For example, `core.peak => @delay.Value -> control.delay_cable[@delay, DelayTimeSamples:128] => @level.Value -> math.mul[@level]`
+  lets the countdown advance with the audio. Each new value restarts the wait, so updates arriving faster
+  than the delay can prevent output. The delay stores one pending value, not a queue.
 - `<=>` matches the immediate input's range, step, labels, default and unit, never current `Value`.
   Matching propagates right to left through consecutive matches, stopping at `=>`. Explicit ranges must
   agree. Matched targets must agree on ranges and labels. Resolve differing fan-out defaults or units with

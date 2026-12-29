@@ -121,6 +121,11 @@ while `core.file_player` exposes `FreqRatio`. `envelope.simple_ar` has both a `G
 `core.stretch_player.Prewarm` input is present even though older website snapshots omit it. Host routing
 help is scanned from `hi_scripting/scripting/scriptnode/dynamic_elements` without constructing a network.
 
+`control.delay_cable` inherits the legacy outside-path flag, but its countdown advances in `process` and
+`processFrame`. It requires audio processing time even though it does not change the audio samples.
+Do not auto-place it offline. `control.xy` has separate X and Y parameters and named outputs, whereas
+`control.branch_cable` and `control.sliderbank` use `NumParameters` for dynamic output slots.
+
 `<filters>`, `<dynamics>` and `<jdsp>` provide handwritten imports for the registered processors.
 `filters.convolution` stays graph-only because its frame entry asserts. `jdsp::jpanner<1>`,
 `routing::ms_encode`, `routing::ms_decode` and `core::mono2stereo` require stereo. Importing a family

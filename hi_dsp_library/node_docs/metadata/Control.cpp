@@ -35,10 +35,23 @@ Result Catalogue::addControl()
 			n.processesEvents = Node::Support::Yes;
 			n.callbacks.push_back({ Callback::HandleHiseEvent, Callback::Implementation::Active });
 		}
+		if (n.factoryPath == "control.voice_bang")
+			for (auto& c : n.callbacks)
+				if (c.id == Callback::Prepare) c.implementation = Callback::Implementation::Active;
+		if (n.factoryPath == "control.logic_op")
+			n.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
+		if (n.factoryPath == "control.delay_cable")
+		{
+			// Despite no_processing's legacy outside-path flag, the countdown needs rendered samples.
+			n.processesAudio = Node::Support::Yes;
+			n.callbacks.push_back({ Callback::Process, Callback::Implementation::Active });
+			n.callbacks.push_back({ Callback::ProcessFrame, Callback::Implementation::Active });
+		}
 		if (n.factoryPath == "control.sliderbank") n.externalSlots["SliderPacks"] = 1;
 		if (n.factoryPath == "control.file_analyser")
 		{
 			n.externalSlots["AudioFiles"] = 1;
+			n.callbacks.push_back({ Callback::SetExternalData, Callback::Implementation::Active });
 			Node::Property mode{ "Mode", Node::Property::Choice, "Peak" };
 			mode.choices = StringArray{ "Peak", "Pitch", "Length" };
 			n.properties.push_back(mode);
@@ -57,6 +70,8 @@ Result Catalogue::addControl()
 		NodeBuilder::offlineControl(n);
 		n.modulationOutput = false;
 		n.externalSlots["SliderPacks"] = 1;
+		if (n.factoryPath != "control.pack_resizer")
+			n.callbacks.push_back({ Callback::SetExternalData, Callback::Implementation::Active });
 		if (auto r = add(std::move(n)); r.failed()) return r;
 	}
 	using Smooth = control::smoothed_parameter<voices, smoothers::linear_ramp<voices>>;
@@ -71,15 +86,18 @@ Result Catalogue::addControl()
 	                Factory{"control"}.registeredNode<RawMono, Raw>() })
 	{
 		n.modulationOutput = n.needsModulationWrapper = true;
+		n.callbacks.push_back({ Callback::HandleModulation, Callback::Implementation::Active });
 		Node::Property mode{ "Mode", Node::Property::Choice, "Gate" };
 		if (n.factoryPath == "control.midi")
 		{
 			n.processesEvents = n.normalizedOutput = Node::Support::Yes;
+			n.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
 			n.callbacks.push_back({ Callback::HandleHiseEvent, Callback::Implementation::Active });
 			mode.choices = StringArray{ "Gate", "Velocity", "NoteNumber", "Frequency", "Random" };
 		}
 		else if (n.native.modeNamespace == "smoothers")
 		{
+			n.callbacks.push_back({ Callback::Reset, Callback::Implementation::Active });
 			mode.defaultValue = "Linear Ramp";
 			mode.choices = StringArray{ "NoSmoothing", "Linear Ramp", "Low Pass" };
 		}

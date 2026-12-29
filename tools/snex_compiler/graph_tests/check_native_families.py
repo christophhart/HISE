@@ -37,6 +37,19 @@ def check_graphs_and_imports(root):
         xml = ET.fromstring(convert('snex_compiler', path))
         actual = [n.get('FactoryPath') for n in xml.iter('Node') if n.get('FactoryPath', '').startswith(family + '.')]
         assert Counter(actual) == Counter(ids), (family, actual)
+    # The cable countdown requires rendered samples even though the legacy wrapper is no_processing.
+    path = root / 'Delayed.snex'
+    path.write_text('#graph\nexport { Graph:core.peak => @delay.Value -> '
+                    'control.delay_cable[@delay, DelayTimeSamples:128] => @level.Value -> math.mul[@level]; };\n'
+                    '#endgraph\n', encoding='ascii')
+    xml = ET.fromstring(convert('snex_compiler', path))
+    assert xml.find('./Node/Nodes/Node[@FactoryPath="control.delay_cable"]') is not None
+    path.write_text('#graph\nexport { Graph:core.peak => control.delay_cable => @level.Value -> '
+                    'math.mul[@level]; };\n#endgraph\n', encoding='ascii')
+    result = subprocess.run(['snex_compiler', 'convert', f'--input:{path}', '--stdout'],
+                            capture_output=True, encoding='utf-8', timeout=30)
+    assert result.returncode and 'Not an inline control node: control.delay_cable' in result.stderr, result
+
     terms = ['(math.abs + math.tanh)', '(math.abs | math.tanh)', '(math.abs ? math.tanh)',
              'modchain:core.peak', 'offline:control.xfader', 'soft_bypass:math.tanh',
              'oversample[Factor:4, Dynamic:true]:math.tanh']

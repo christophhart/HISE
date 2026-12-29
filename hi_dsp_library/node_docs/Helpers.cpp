@@ -867,6 +867,9 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	timer.voicePolicy = Node::VoicePolicy::Separate;
 	timer.modulationOutput = timer.needsModulationWrapper = true;
 	timer.normalizedOutput = Node::Support::Yes;
+	timer.callbacks = { { Callback::Reset, Callback::Implementation::Active },
+	                    { Callback::Process, Callback::Implementation::Active },
+	                    { Callback::ProcessFrame, Callback::Implementation::Active } };
 	input(timer, "Active", { 0, 1, 1 }, 1).names = offOn;
 	input(timer, "Interval", { 0, 2000, 0.1 }, 500).info.textConverter = parameter::pod::Time;
 	Node::Property timerMode{ "Mode", Node::Property::Choice, "Ping" };
@@ -880,7 +883,11 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		NodeBuilder::offlineControl(n);
 		input(n, "NumClones", { 1, 16, 1 }, 1);
 		input(n, "Value", { 0, 1 }, n.factoryPath == "control.clone_pack" ? 1 : 0);
-		if (n.factoryPath == "control.clone_pack") n.externalSlots["SliderPacks"] = 1;
+		if (n.factoryPath == "control.clone_pack")
+		{
+			n.externalSlots["SliderPacks"] = 1;
+			n.callbacks.push_back({ Callback::SetExternalData, Callback::Implementation::Active });
+		}
 		if (n.factoryPath == "control.clone_cable")
 		{
 			n.processesEvents = Node::Support::Unknown;
@@ -900,8 +907,11 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		input(n, "Value", { 0, 1 }, 0);
 		if (n.factoryPath == "control.cable_expr")
 			n.properties = { { "Code" }, { "Debug" } };
-		if (n.factoryPath == "control.cable_table") n.externalSlots["Tables"] = 1;
-		if (n.factoryPath == "control.cable_pack") n.externalSlots["SliderPacks"] = 1;
+		if (n.factoryPath == "control.cable_table" || n.factoryPath == "control.cable_pack")
+		{
+			n.externalSlots[n.factoryPath == "control.cable_table" ? "Tables" : "SliderPacks"] = 1;
+			n.callbacks.push_back({ Callback::SetExternalData, Callback::Implementation::Active });
+		}
 		if (n.factoryPath == "control.bang")
 			input(n, "Bang", { 0, 1, 1 }, 0);
 		extraction::describeScaling(n);

@@ -70,13 +70,23 @@ namespace control
 
 	Take a look at the default classes defined in the
 */
+/** @node control.midi
+ *  Converts incoming note events into a normalized modulation signal.
+ *  @property Mode: Selects gate, velocity, note number, frequency or a random value per note.
+ *
+ *  NoteNumber divides the transposed note number by 127. Frequency divides the pitch in Hz by 20000.
+ *  @callback handleHiseEvent: Gate follows note-on and note-off. The other modes sample on note-on only.
+ *  @callback reset: Clears the stored value and any pending change without sending a zero.
+ *  @tags control, midi, note, velocity
+ *  @see control.midi_cc
+ *  @see control.voice_bang
+ */
 template <typename MidiType> class midi: public control::pimpl::templated_mode
 {
 public:
 
 	SN_NODE_ID("midi");
 	SN_GET_SELF_AS_OBJECT(midi);
-	SN_DESCRIPTION("Create a modulation signal from MIDI input");
 
 	midi() :
 		templated_mode(getStaticId(), "midi_logic")
@@ -178,6 +188,17 @@ template <typename TimerType> struct timer_base: public mothernode
 	double sr = 44100.0;
 };
 
+/** @node control.timer
+ *  Sends modulation at regular intervals while active.
+ *  @param Active: Start or stop the countdown. Switching state also sets the current output value.
+ *  @param Interval: Time in milliseconds between timer ticks.
+ *  @property Mode: Send a pulse, alternate values, generate random values or use custom timer logic.
+ *  @callback reset: Restarts the countdown and publishes an initial value from the selected mode.
+ *  @callback process: Checks the countdown once per block and emits at most one tick per block.
+ *  @tags control, timer, clock, trigger
+ *  @see control.tempo_sync
+ *  @hint Connect tempo_sync to Interval to set the tick duration from the current tempo.
+ */
 template <int NV, typename TimerType> class timer : public timer_base<TimerType>,
 													public polyphonic_base,
 													public control::pimpl::templated_mode
@@ -212,7 +233,6 @@ public:
 
 	SN_POLY_NODE_ID("timer");
 	SN_GET_SELF_AS_OBJECT(timer);
-	SN_DESCRIPTION("Create a periodic modulation signal if active");
 
 	timer():
 		polyphonic_base(getStaticId(), false),
