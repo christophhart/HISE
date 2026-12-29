@@ -54,6 +54,8 @@
 
 - R: Provide Export as SNOB alongside Compile to DSL in the existing popup, independently of freezing and project visibility.
 
+- R: Follow the [verified CLI project contract](../../snex/runtime.md#cli-project-nodes) for future frozen loading. The existing backend snapshot has not migrated. Resolve logical IDs, never stored indices or filenames with a voice suffix.
+
 - R: ProjectLibraryBuilder consumes a host-provided opaque node factory for DLL and SNOB nodes, not a SNOB-specific collection. Keep HISE processor knowledge, folder discovery and publication policy outside the builder.
 
 - R: Declare referenced project.* dependencies in SNOB metadata for pre-compilation missing-node diagnostics and plugin export collection rather than embedding dependencies in parent artifacts.

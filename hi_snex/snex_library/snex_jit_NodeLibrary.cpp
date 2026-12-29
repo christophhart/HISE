@@ -37,6 +37,13 @@ using namespace scriptnode;
 
 struct LibraryNodeBase
 {
+	static void install(StructType* st, FunctionData f, void* pointer)
+	{
+		f.id = st->id.getChildId(f.id.getIdentifier());
+		st->addJitCompiledMemberFunction(f);
+		st->injectMemberFunctionPointer(f, pointer);
+	}
+
 	// Resolve the declared parameter index at compile time. The resulting call uses the same
 	// native binding as an explicit named setter, including its existing MIR label.
 	static void addIndexedSetter(StructType* st, const NativeNodeInfo* info)
@@ -160,10 +167,7 @@ private:
 		jassert(functionPtr != nullptr);
 		auto nc = useDefaultChannels ? numChannels : numChannelsToUse;
 
-		auto f = ScriptnodeCallbacks::getPrototype(&c, cb, nc);
-		f.id = st->id.getChildId(f.id.getIdentifier());
-		st->addJitCompiledMemberFunction(f);
-		st->injectMemberFunctionPointer(f, functionPtr);
+		install(st, ScriptnodeCallbacks::getPrototype(&c, cb, nc), functionPtr);
 
 	}
 
@@ -336,6 +340,216 @@ void LibraryNodeBase::registerPolyNodeTemplate(Compiler* compiler, const String&
 	jassert(monoGain != nullptr && polyGain != nullptr);
 }
 
+struct ProjectLibraryBuilder : LibraryNodeBase
+{
+	using Provider = std::shared_ptr<ProjectNodeProvider>;
+	using CB = ScriptnodeCallbacks;
+
+	// External StructType storage uses 16-byte alignment. Include tail padding in the native
+	// size so range iteration uses the same stride as SpanType placement and indexing.
+	struct alignas(16) Instance
+	{
+		Provider provider;
+		OpaqueNode node;
+
+		~Instance()
+		{
+			if (provider)
+				provider->destroy(node);
+		}
+
+		static OpaqueNode& get(void* storage) { return static_cast<Instance*>(storage)->node; }
+
+		template <int N> static void process(void* storage, ProcessData<N>& data)
+		{
+			ProcessDataDyn view(data.getRawDataPointers(), data.getNumSamples(), N);
+			view.copyNonAudioDataFrom(data);
+			get(storage).process(view);
+		}
+
+		template <int N> static void processFrame(void* storage, span<float, N>& frame)
+		{
+			get(storage).processFrame(frame);
+		}
+
+		static void prepare(void* storage, PrepareSpecs* ps)
+		{
+			auto& node = get(storage);
+			if (!node.ownsSnexNode()) return node.prepare(*ps);
+			// An enclosing node may call frames from a block or pass a one-sample block. The
+			// registered overloads constrain dispatch; block size alone does not identify it.
+			auto& child = node.as<SnexCallableObjectNode>();
+			const auto block = child.getBlockChannels();
+			const auto frame = child.getFrameChannels();
+			const bool useBlock = block != 0 && StaticNodeProperties::isChannelMatch(ps->numChannels, block);
+			child.prepareForModes(*ps, useBlock || (block != 0 && frame == 0), !useBlock && frame != 0);
+		}
+
+		static void setValue(void* storage, int index, double value)
+		{
+			if (auto parameter = get(storage).getParameter(index))
+				parameter->callback(value);
+		}
+	};
+
+	static void addSetters(StructType* st, const StringArray& names)
+	{
+		if (names.isEmpty()) return;
+
+		// Lower both setter spellings to one native entry point, with no limit on parameter count.
+		FunctionData native;
+		native.id = NamespacedIdentifier("__projectSetValue");
+		native.returnType = TypeInfo(Types::ID::Void);
+		native.addArgs("index", TypeInfo(Types::ID::Integer));
+		native.addArgs("value", TypeInfo(Types::ID::Double));
+		install(st, native, (void*)Instance::setValue);
+		auto target = st->id.getChildId(native.id.getIdentifier());
+		StringArray added;
+		for (int i = -1; i < names.size(); ++i)
+		{
+			if (i >= 0 && names[i].isEmpty()) continue;
+			auto name = i < 0 ? String("setParameter") : "set" + Types::Helpers::getValidCppVariableName(names[i]);
+			if (added.contains(name)) continue;
+			added.add(name);
+			FunctionData f;
+			f.id = st->id.getChildId(name);
+			f.returnType = TypeInfo(Types::ID::Void);
+			f.addArgs("value", TypeInfo(Types::ID::Double));
+			if (i < 0) f.templateParameters.add(TemplateParameter(f.id.getChildId("P"), 0, false));
+			f.inliner = Inliner::createHighLevelInliner(f.id, [target, i, count = names.size()](InlineData* b)
+			{
+				auto d = b->toSyntaxTreeData();
+				int index = i;
+				if (index < 0)
+				{
+					if (d->templateParameters.size() != 1 || !d->templateParameters[0].constantDefined)
+						return Result::fail("Expected a constant parameter index");
+					index = d->templateParameters[0].constant;
+					if (!isPositiveAndBelow(index, count))
+						return Result::fail("Invalid parameter index " + String(index));
+				}
+				auto call = new Operations::FunctionCall(d->location, nullptr, { target, TypeInfo(Types::ID::Void) }, {});
+				call->setObjectExpression(d->object);
+				call->addArgument(new Operations::Immediate(d->location, VariableStorage(index)));
+				call->addArgument(d->args[0]);
+				d->target = call;
+				return Result::ok();
+			});
+			st->addJitCompiledMemberFunction(f);
+		}
+	}
+
+	static void addCallbacks(StructType* st, Compiler& c, int channels, ProjectNodeProvider::Channels modes)
+	{
+		for (auto symbol : { FunctionClass::Constructor, FunctionClass::Destructor })
+		{
+			FunctionData f;
+			f.id = st->id.getChildId(FunctionClass::getSpecialSymbol(st->id, symbol));
+			f.returnType = TypeInfo(Types::ID::Void);
+			if (symbol == FunctionClass::Constructor)
+				st->addJitCompiledMemberFunction(f); // Placement is bound to the type, not a callable native method.
+			else
+				install(st, f, (void*)prototypes::static_wrappers<Instance>::destruct);
+		}
+		auto add = [&](CB::ID id, void* pointer)
+		{
+			install(st, CB::getPrototype(&c, id, channels), pointer);
+		};
+		add(CB::PrepareFunction, (void*)Instance::prepare);
+		add(CB::ResetFunction, (void*)+[](void* p) { Instance::get(p).reset(); });
+		add(CB::HandleEventFunction, (void*)+[](void* p, HiseEvent* e) { Instance::get(p).handleHiseEvent(*e); });
+		add(CB::SetExternalDataFunction, (void*)+[](void* p, const ExternalData* data, int index)
+		{
+			Instance::get(p).setExternalData(*data, index);
+		});
+		add(CB::HandleModulation, (void*)+[](void* p, double* v) { return (int)Instance::get(p).handleModulation(*v); });
+		add(CB::ConnectToRuntimeTarget, (void*)+[](void* p, int connect, const runtime_target::connection* target)
+		{
+			Instance::get(p).connectToRuntimeTarget(connect != 0, *target);
+		});
+		auto audio = [&](CB::ID id, int count, void* pointer)
+		{
+			const auto mask = id == CB::ProcessFunction ? modes.block : modes.frame;
+			const bool supported = count < 0 ? (mask & StaticNodeProperties::DynamicMask) != 0
+			                                 : StaticNodeProperties::isChannelMatch(count, mask);
+			if (mask != 0 && supported)
+				install(st, CB::getPrototype(&c, id, count), pointer);
+		};
+		audio(CB::ProcessFunction, 1, (void*)Instance::process<1>);
+		audio(CB::ProcessFunction, 2, (void*)Instance::process<2>);
+		audio(CB::ProcessFrameFunction, 1, (void*)Instance::processFrame<1>);
+		audio(CB::ProcessFrameFunction, 2, (void*)Instance::processFrame<2>);
+		audio(CB::ProcessFunction, -1, (void*)+[](void* p, ProcessDataDyn& data) { Instance::get(p).process(data); });
+		audio(CB::ProcessFrameFunction, -1, (void*)+[](void* p, dyn<float>& frame)
+		{
+			auto& node = Instance::get(p);
+			if (node.ownsSnexNode()) return node.as<SnexCallableObjectNode>().processFrame(frame);
+			switch (frame.size())
+			{
+				case 1: Instance::get(p).processFrame(OpaqueNode::MonoFrame::as(frame.begin())); break;
+				case 2: Instance::get(p).processFrame(OpaqueNode::StereoFrame::as(frame.begin())); break;
+				default: jassertfalse; break;
+			}
+		});
+	}
+
+	static void registerNode(Compiler* compiler, int channels, const Provider& provider, const String& id)
+	{
+		auto path = NamespacedIdentifier("project").getChildId(id);
+		TemplateObject nodeTemplate({ path, {} });
+		nodeTemplate.argList.add(TemplateParameter(path.getChildId("NV"), 0, false));
+		nodeTemplate.makeClassType = [compiler, channels, provider, id, path](const TemplateObject::ConstructData& d)
+			-> ComplexType::Ptr
+		{
+			if (!d.expectTemplateParameterAmount(1) || !d.expectIsNumber(0)) return nullptr;
+			const int voices = d.tp[0].constant;
+			if (voices != 1 && voices != NUM_POLYPHONIC_VOICES)
+			{
+				*d.r = Result::fail("Unsupported " + path.toString() + " voice count: " + String(voices));
+				return nullptr;
+			}
+			TemplateParameter::List parameters(d.tp);
+			parameters.getReference(0).argumentId = path.getChildId("NV");
+			auto st = new StructType(path, parameters);
+			st->setInternalProperty(WrapIds::IsNode, 1);
+			st->setInternalProperty(WrapIds::GetSelfAsObject, true);
+			st->setInternalProperty(WrapIds::NumChannels, channels);
+			st->setInternalProperty(WrapIds::IsObjectWrapper, 0);
+			st->bindOwnedStorage([provider, id, poly = voices != 1](void* storage)
+			{
+				// Arm provider teardown only after successful creation. Roll back even if create throws.
+				auto destroy = [](Instance* p) { p->~Instance(); };
+				std::unique_ptr<Instance, decltype(destroy)> instance(new (storage) Instance(), destroy);
+				auto result = provider->create(id, poly, instance->node);
+				if (result.wasOk())
+				{
+					instance->provider = provider;
+					instance.release();
+				}
+				return result;
+			});
+			addCallbacks(st, *compiler, channels, provider->channels(id));
+			addSetters(st, provider->parameters(id));
+			st->setSizeFromObjectSize(sizeof(Instance));
+			st->finaliseAlignment();
+			st->setCompiler(*compiler);
+			st->finaliseExternalDefinition();
+			return st;
+		};
+		compiler->addTemplateClass(nodeTemplate);
+		// Materialise both variants before the MIR external function map is captured.
+		for (int voices : { 1, NUM_POLYPHONIC_VOICES })
+			compiler->getComplexType(path, { TemplateParameter(voices) }, true);
+	}
+};
+
+void registerProjectNodes(jit::Compiler& c, int numChannels, const std::shared_ptr<ProjectNodeProvider>& provider)
+{
+	if (provider)
+		for (const auto& id : provider->ids())
+			ProjectLibraryBuilder::registerNode(&c, numChannels, provider, id);
+}
+
 juce::Result MathNodeLibrary::registerTypes()
 {
 	SN_REGISTER_POLY_LIBRARY_NODE(math::mul);
@@ -413,15 +627,13 @@ juce::Result RoutingNodeLibrary::registerTypes()
 	using Native = scriptnode::NativeRuntimeCable;
 	using CB = ScriptnodeCallbacks;
 	auto binding = new StructType(NamespacedIdentifier("CableBinding"));
-	binding->setReferenceOnly<Native::Call>();
+	binding->setBorrowedOpaque<Native::Call>();
 	c.registerExternalComplexType(binding);
 	auto endpoint = new StructType(NamespacedIdentifier("RuntimeCable"));
 	endpoint->setInternalProperty("UseMirLabels", true);
 	auto install = [endpoint](FunctionData f, void* pointer)
 	{
-		f.id = endpoint->id.getChildId(f.id.getIdentifier());
-		endpoint->addJitCompiledMemberFunction(f);
-		endpoint->injectMemberFunctionPointer(f, pointer);
+		LibraryNodeBase::install(endpoint, f, pointer);
 	};
 	for (auto symbol : { FunctionClass::Constructor, FunctionClass::Destructor })
 	{

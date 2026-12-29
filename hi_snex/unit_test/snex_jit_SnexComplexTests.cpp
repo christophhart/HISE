@@ -1036,6 +1036,171 @@ void SnexComplexTests::testReferenceOnlyConnection()
  */
 void SnexComplexTests::testRuntimeTargetDispatch()
 {
+	/** Setup: Mono and poly handlers with nested preparation scopes.
+	 *  Scenario: Report nested failures, overflow the collector and retry.
+	 *  Expected: Ordered diagnostics, uncapped detection and clean retries.
+	 */
+	if (shouldRunTest("scoped-prepare-errors"))
+	{
+		using Error = scriptnode::Error;
+		using Scope = PolyHandler::ScopedPrepareError;
+		PrepareSpecs ps { 48000.0, 64, 2 };
+		{
+			Scope empty(nullptr);
+			ps.reportError(Error::ChannelMismatch, 2, 1);
+			expect(!ps.hasError() && empty.getErrors().getNumErrors() == 0);
+		}
+
+		for (bool enabled : { false, true })
+		{
+			PolyHandler handler(enabled);
+			ps.voiceIndex = &handler;
+			expect(!ps.hasError());
+#if !JUCE_DEBUG
+			ps.reportError(Error::IllegalBlockSize, 64, 0);
+			expect(!ps.hasError());
+#endif
+			{
+				Scope parent(&handler);
+				const auto& errors = parent.getErrors();
+				expect(parent.isOutermost() && !ps.hasError());
+#if JUCE_DEBUG
+				bool sameAllowed = true, independentAllowed = false;
+				std::thread other([&]()
+				{
+					PolyHandler independent(enabled);
+					sameAllowed = handler.canPrepareOnCurrentThread();
+					independentAllowed = independent.canPrepareOnCurrentThread();
+				});
+				other.join();
+				expect(!sameAllowed && independentAllowed && handler.canPrepareOnCurrentThread());
+#endif
+				{
+					Scope child(&handler);
+					expect(!child.isOutermost() && &child.getErrors() == &errors);
+					ps.reportError(Error::ChannelMismatch, 2, 1);
+					ps.reportError(Error::IllegalBlockSize, 64, 0);
+				}
+				expectEquals(errors.getNumErrors(), 2);
+				expect(errors[0].error == Error::ChannelMismatch && errors[0].expected == 2 && errors[0].actual == 1);
+				expect(errors[1].error == Error::IllegalBlockSize);
+				for (int i = 2; i < 20; ++i)
+				{
+					scriptnode::ScopedErrorDetector detector(ps);
+					expect(detector.isOk() && ps.hasError());
+					ps.reportError(Error::ChannelMismatch, i, 1);
+					expect(!detector.isOk());
+				}
+				expectEquals(errors.getNumErrors(), 20);
+				expectEquals(errors.getNumStored(), 16);
+				expectEquals(errors[15].expected, 15);
+			}
+			expect(!ps.hasError());
+			Scope retry(&handler);
+			expect(!ps.hasError() && retry.getErrors().getNumStored() == 0);
+		}
+	}
+
+	/** Setup: A visible container with an opaque third-party child using the DLL prepare boundary.
+	 *  Scenario: Throw a typed and an unknown exception, then report a parent error and retry.
+	 *  Expected: No exception escapes, each visible node retains its first error, and retry starts clean.
+	 */
+	if (shouldRunTest("native-prepare-diagnostics"))
+	{
+		using Error = scriptnode::Error;
+		using Scope = PolyHandler::ScopedPrepareError;
+		struct ThirdParty
+		{
+			void prepare(PrepareSpecs ps)
+			{
+				if (ps.numChannels != 2)
+					Error::throwError(Error::ChannelMismatch, 2, ps.numChannels);
+				if (ps.blockSize == 0)
+					throw 42;
+			}
+		} child;
+		using Boundary = scriptnode::prototypes::static_wrappers<ThirdParty>;
+
+		for (bool enabled : { false, true })
+		{
+			PolyHandler handler(enabled);
+			PrepareSpecs ps { 48000.0, 64, 1, &handler };
+			{
+				Scope root(&handler);
+				Scope::ScopedNode parent(root);
+				{
+					Scope nested(&handler);
+					Scope::ScopedNode visible(nested);
+					Boundary::prepareForDll(&child, &ps);
+					ps.numChannels = 2;
+					ps.blockSize = 0;
+					Boundary::prepareForDll(&child, &ps);
+					expect(visible.first.error == Error::ChannelMismatch);
+					expect(visible.first.expected == 2 && visible.first.actual == 1);
+				}
+				expect(parent.first.isOk() && ps.hasError());
+				expectEquals(root.getErrors().getNumErrors(), 2);
+				expect(root.getErrors()[1].error == Error::InitialisationError);
+				ps.reportError(Error::IllegalBlockSize, 64, 0);
+				expect(parent.first.error == Error::IllegalBlockSize);
+			}
+			Scope retry(&handler);
+			Scope::ScopedNode visible(retry);
+			ps.blockSize = 64;
+			Boundary::prepareForDll(&child, &ps);
+			expect(visible.first.isOk() && !ps.hasError());
+		}
+	}
+
+	/** Setup: Native modulation, event and voice nodes using the SNEX preparation context.
+	 *  Scenario: Prepare incompatible siblings, then retry with a valid rate and polyphony.
+	 *  Expected: Independent failures preserve their diagnostics and do not poison a retry.
+	 */
+	if (shouldRunTest("native-prepare-validation"))
+	{
+		using Error = scriptnode::Error;
+		PolyHandler mono(false), poly(true);
+		PrepareSpecs ps { 48000.0, 64, 2, &mono };
+		scriptnode::NativeNodeFunctionMap::GlobalMod<1> mod;
+		scriptnode::modulation::SignalSource source {};
+		source.sampleRate_cr = 1000.0;
+		mod.onValue(source);
+		scriptnode::routing::event_data_reader<1> reader;
+		scriptnode::control::voice_bang<scriptnode::parameter::empty> voice;
+		{
+			PolyHandler::ScopedPrepareError scope(&mono);
+			mod.prepare(ps);
+			reader.prepare(ps);
+			voice.prepare(ps);
+			const auto& errors = scope.getErrors();
+			expectEquals(errors.getNumErrors(), 3);
+			if (errors.getNumStored() == 3)
+			{
+				expect(errors[0].error == Error::SampleRateMismatch && errors[0].actual == 48000);
+				expect(errors[0].expected == 1000 * HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR);
+				expect(errors[1].error == Error::NoGlobalManager);
+				expect(errors[2].error == Error::IllegalMonophony);
+			}
+		}
+		ps.voiceIndex = &poly;
+		ps.sampleRate = source.sampleRate_cr * HISE_CONTROL_RATE_DOWNSAMPLING_FACTOR;
+		scriptnode::wrap::oversample<2, scriptnode::math::mul<1>> oversampled;
+		{
+			PolyHandler::ScopedPrepareError retry(&poly);
+			mod.prepare(ps);
+			voice.prepare(ps);
+			expect(!ps.hasError());
+			oversampled.prepare(ps);
+			expectEquals(retry.getErrors().getNumErrors(), 1);
+			if (ps.hasError())
+				expect(retry.getErrors()[0].error == Error::IllegalPolyphony);
+		}
+		ps.voiceIndex = &mono;
+		PolyHandler::ScopedPrepareError valid(&mono);
+		oversampled.prepare(ps);
+		expect(!ps.hasError());
+	}
+
 	if (!shouldRunTest("runtime-target-dispatch"))
 		return;
 
@@ -1101,7 +1266,7 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 				core::pitch_mod<NV> pitchMod;
 				wrap::node<routing::global_cable<SN_RUNTIME_TARGET(789), parameter::empty>> child;
 				void reset() {}
-				void prepare(PrepareSpecs ps) { left.get<1>().prepare(ps); }
+				void prepare(PrepareSpecs ps) { left.get<1>().prepare(ps); right.get<1>().prepare(ps); }
 				void handleHiseEvent(HiseEvent& e) {}
 				template <int C> void process(ProcessData<C>& d) {}
 				void processFrame(span<float, 2>& d)
@@ -1257,8 +1422,22 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 				node.prepare({ 48000.0, 64, 2 });
 				PolyHandler mono(false);
 				PrepareSpecs monoSpecs { 48000.0, 64, 2, &mono };
-				scriptnode::Error outer;
-				PolyHandler::ScopedPrepareError outerScope(&mono, outer);
+				/** Setup: Two missing mandatory siblings inside one generated callback.
+				 *  Scenario: Prepare nested, retry at the host, then reconnect and prepare successfully.
+				 *  Expected: Both failures reach the collector, only the host throws, and processing recovers.
+				 */
+				{
+					PolyHandler::ScopedPrepareError outerScope(&mono);
+					node.prepare(monoSpecs);
+					const auto& errors = outerScope.getErrors();
+					expectEquals(errors.getNumErrors(), 2, backend + " independent siblings");
+					for (int i = 0; i < errors.getNumStored(); ++i)
+						expect(errors[i].error == scriptnode::Error::NoGlobalCable && errors[i].expected == 123456
+						       && errors[i].actual == 0, backend + " nested cable diagnostic");
+				}
+				span<float, 2> blocked = { 7.0f, 9.0f };
+				node.processFrame(blocked);
+				expect(blocked[0] == 7.0f && blocked[1] == 9.0f, backend + " nested failure blocks processing");
 				bool mandatory = false;
 				try
 				{
@@ -1269,11 +1448,18 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 					mandatory = e.error == scriptnode::Error::NoGlobalCable && e.expected == 123456;
 				}
 				expect(mandatory, backend + " mandatory fixed connection");
-				expect(outer.isOk(), backend + " nested prepare isolation");
-				monoSpecs.reportError(scriptnode::Error::ChannelMismatch, 2, 1);
-				monoSpecs.reportError(scriptnode::Error::IllegalBlockSize, 64, 0);
-				expect(outer.error == scriptnode::Error::ChannelMismatch && outer.expected == 2 && outer.actual == 1,
-				       backend + " restored outer destination retains first error");
+				node.processFrame(blocked);
+				expect(blocked[0] == 7.0f && blocked[1] == 9.0f, backend + " host failure blocks processing");
+				source.hash = 123456;
+				node.connectToRuntimeTarget(true, c);
+				{
+					PolyHandler::ScopedPrepareError retry(&mono);
+					node.prepare(monoSpecs);
+					expect(!monoSpecs.hasError(), backend + " clean retry");
+				}
+				node.processFrame(blocked);
+				expect(blocked[0] != 7.0f && blocked[1] != 9.0f, backend + " successful retry");
+				node.connectToRuntimeTarget(false, c);
 			}
 
 			struct ModSource : source_base
@@ -1316,6 +1502,11 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 
 		SnexSession::Ptr session = new SnexSession(cd, provider());
 		auto result = session->compileFromSource();
+		if (callback == "wrongSignature")
+		{
+			expect(result.failed() && result.getErrorMessage().contains("Invalid callback signature"));
+			continue;
+		}
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.wasOk())
 		{
@@ -2603,6 +2794,7 @@ void SnexComplexTests::testHeapOwnership()
 			{
 				auto owner = new (p) Storage();
 				owner->trySetSize(4, 4, 4);
+				return Result::ok();
 			};
 			first.destruct = [](void* p)
 			{
@@ -2617,7 +2809,15 @@ void SnexComplexTests::testHeapOwnership()
 			auto marker = object.getVariablePtr<int>("backing");
 			expect(marker != nullptr && *marker == 12345);
 			if (failed.failed())
+			{
+				auto rejected = first;
+				rejected.offset = sizeof(Storage);
+				rejected.construct = [](void*) { return Result::fail("Placement rejected"); };
+				auto rollback = collection->initialiseNativeRoots({ first, rejected });
+				expect(rollback.failed() && rollback.getErrorMessage().contains("Placement rejected"));
+				expect(marker != nullptr && *marker == 12345);
 				expect(collection->initialiseNativeRoots({ first }).wasOk());
+			}
 		}
 	}
 
@@ -4096,10 +4296,9 @@ void SnexComplexTests::testRealtimeBinding()
 			void process(ProcessDataDyn& data) { helper(); }
 		};
 		wrap::fft_analyser<Meter> analyser;
-		ProcessData<2> input;
 		PrepareSpecs specs;
 		void prepare(PrepareSpecs ps) { helper(); }
-		void setExternalData(const ExternalData& ed, int index) { analyser.process(input); }
+		void setExternalData(const ExternalData& ed, int index) { helper(); }
 		void reset() { RESET }
 		void process(ProcessData<2>& data) { PROCESS }
 		void processFrame(span<float, 2>& frame) { FRAME }
@@ -4713,23 +4912,15 @@ int test() { return first.read() + second.read() + holder.child.read(); }
 		FC jitCallbacks, interpreterCallbacks;
 		auto jitResult = objects.second.initialiseScriptnodeFunctions(jitCallbacks);
 		auto interpreterResult = objects.first.initialiseScriptnodeFunctions(interpreterCallbacks);
-		if (test.mask != 0)
-		{
-			expect(jitResult.wasOk(), jitResult.getErrorMessage());
-			expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
-		}
-		else
-		{
-			expect(jitResult.failed());
-			expect(interpreterResult.failed());
-		}
+		expect(jitResult.wasOk(), jitResult.getErrorMessage());
+		expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
 		expectEquals(jitCallbacks.getChannelConfig(), test.mask, "MIR channel mask");
 		expectEquals(interpreterCallbacks.getChannelConfig(), test.mask, "interpreter channel mask");
 	}
 
 	/** Setup: Each process signature paired with every processFrame signature.
 	*  Scenario: Compile the full fixed/dynamic/template channel-mask cross product.
-	*  Expected: JIT and interpreter expose exactly the intersection of the two masks.
+	*  Expected: Both backends preserve each mask and expose their intersection to legacy callers.
 	*/
 	struct ChannelFamily
 	{
@@ -4783,15 +4974,12 @@ int test() { return first.read() + second.read() + holder.child.read(); }
 			auto jitResult = objects.second.initialiseScriptnodeFunctions(jitCallbacks);
 			auto interpreterResult = objects.first.initialiseScriptnodeFunctions(interpreterCallbacks);
 			const int expectedMask = processFamily.mask & frameFamily.mask;
-			if (expectedMask != 0)
+			expect(jitResult.wasOk(), jitResult.getErrorMessage());
+			expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
+			for (auto channels : { jitCallbacks.getProcessingChannels(), interpreterCallbacks.getProcessingChannels() })
 			{
-				expect(jitResult.wasOk(), jitResult.getErrorMessage());
-				expect(interpreterResult.wasOk(), interpreterResult.getErrorMessage());
-			}
-			else if (processFamily.mask != 0 || frameFamily.mask != 0)
-			{
-				expect(jitResult.failed(), "MIR rejects unmatched callbacks");
-				expect(interpreterResult.failed(), "interpreter rejects unmatched callbacks");
+				expectEquals((int)channels.block, processFamily.mask, "block channels");
+				expectEquals((int)channels.frame, frameFamily.mask, "frame channels");
 			}
 			expectEquals((int)jitCallbacks.getChannelConfig(), expectedMask, "MIR channel mask");
 			expectEquals((int)interpreterCallbacks.getChannelConfig(), expectedMask, "interpreter channel mask");
@@ -4932,6 +5120,76 @@ int test() { return first.read() + second.read() + holder.child.read(); }
 
 void SnexComplexTests::testSessionChannelSwitch()
 {
+	/** Setup: A stereo block-only node inside a frame adapter, then the same node in a block host.
+	 *  Scenario: Prepare through the adapter, try processing, then retry with a one-sample block.
+	 *  Expected: The host receives one frame mismatch, processing stays blocked until a successful retry.
+	 */
+	if (shouldRunTest("nested frame callback mismatch and block retry"))
+	{
+		auto cd = createSessionData("BlockOnly", "BlockOnly.snex");
+		cd.context = SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
+		String code = "template <int NV> struct BlockOnly { void reset() {} void prepare(PrepareSpecs ps) {} "
+		              "void process(ProcessData<2>& d) { d[0][0] = 0.5f; } };";
+		auto provider = [&]()
+		{
+			return std::make_unique<SnexSession::RawStringProvider>(code, cd.getUri(), Identifier("BlockOnly"));
+		};
+		auto verify = [&](SnexCallableObjectBase::Ptr object, String backend)
+		{
+			auto wrapper = std::make_unique<scriptnode::SnexCallableObjectNode>();
+			wrapper->setObject(object);
+			scriptnode::OpaqueNode node;
+			node.create(std::move(wrapper));
+			PolyHandler handler(false);
+			PrepareSpecs ps { 48000.0, 64, 2, &handler };
+			{
+				PolyHandler::ScopedPrepareError host(&handler);
+				scriptnode::wrap::static_functions::frame<2>::prepare(&node, [](void* n, PrepareSpecs* child)
+				{
+					static_cast<scriptnode::OpaqueNode*>(n)->prepare(*child);
+				}, ps);
+				const auto& errors = host.getErrors();
+				expectEquals(errors.getNumErrors(), 1, backend);
+				if (errors.getNumStored() == 0) return;
+				expect(errors[0].error == scriptnode::Error::MissingFrameCallback && errors[0].expected == 2
+				       && errors[0].actual == 2, backend);
+			}
+			float samples[2] = {};
+			float* channels[] = { samples, samples + 1 };
+			ProcessDataDyn data(channels, 1, 2);
+			node.process(data);
+			expectEquals(samples[0], 0.0f, backend);
+			PolyHandler::ScopedPrepareError retry(&handler);
+			node.prepareForBlockProcessing(ps.withBlockSize(1, false));
+			expect(!ps.hasError(), backend);
+			node.process(data);
+			expectEquals(samples[0], 0.5f, backend);
+		};
+		SnexSession::Ptr session = new SnexSession(cd, provider());
+		auto result = session->compileFromSource();
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.wasOk())
+		{
+			session->setUseInterpreter(true);
+			verify(session, "Interpreter");
+			session->setUseInterpreter(false);
+			verify(session, "MIR");
+		}
+#if HISE_INCLUDE_SNOB
+		cppgen::SnexCppConverter exporter(cd, provider());
+		auto [status, bytes] = exporter.createSnob();
+		expect(status.wasOk(), status.toMessageWithLocation());
+		if (status.wasOk())
+		{
+			SnexCallableObjectBase::Ptr loaded = new snex::snob::CallableObject(cd, bytes);
+			loaded->finaliseRuntimeCallables();
+			auto load = loaded->getLastCompileResult();
+			expect(load.wasOk(), load.getErrorMessage());
+			if (load.wasOk()) verify(loaded, "SNOB");
+		}
+#endif
+	}
+
 	if (!shouldRunTest("SnexSession switches backend and channel wrappers without recompiling"))
 		return;
 	Value source(String(R"(

@@ -1,3 +1,8 @@
+> Original proposal - read-only historical reference.
+> The actual implementation is subject to change. Consult PLAN.md and SPEC.md for current requirements.
+> Do not update this snapshot during implementation. Compare it with HISTORY.md at completion.
+> Original location for resolving relative links: guidelines/proposals/snex-cli-leniency.md
+
 # SNEX CLI Channel Leniency
 
 Allow `snex_compiler` to run offline DSP experiments with only the processing callbacks they actually require, reducing boilerplate and making callback configuration errors easier to diagnose.

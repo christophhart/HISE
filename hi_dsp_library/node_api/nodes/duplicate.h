@@ -360,8 +360,10 @@ template <typename DataType, CloneProcessType ProcessType>
         
         for (auto& obj : AllIterator(cloneData))
         {
-            obj.prepare(ps);
-            obj.reset();
+			ScopedErrorDetector detector(ps);
+			obj.prepare(ps);
+			if (detector.isOk())
+				obj.reset();
         }
 	}
 

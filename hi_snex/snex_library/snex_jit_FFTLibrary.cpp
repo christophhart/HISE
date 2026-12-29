@@ -117,6 +117,7 @@ template <class State> static ComplexType::Ptr registerSession(Compiler& c, cons
 	bind(session, "next", ID::Integer, (void*)Hooks::next,
 	     TypeInfo(data, false, true));
 	bind(session, "reset", ID::Integer, (void*)Hooks::reset);
+	bind(session, "childPrepared", ID::Integer, (void*)Hooks::childPrepared);
 	bind(session, "spectrum", TypeInfo(data, false, true), (void*)Hooks::spectrum);
 	session->setInternalProperty("UseMirLabels", true);
 	session->setSizeFromObjectSize(sizeof(Session));
@@ -244,7 +245,7 @@ static void addChildPrepare(StructType* st, cppgen::Base& code, bool reset)
 	if (hasCallback(st, "prepare"))
 		code << "this->obj.prepare(this->engine.specs());";
 	if (reset && hasCallback(st, "reset"))
-		code << "this->obj.reset();";
+		code << "if (access.childPrepared()) this->obj.reset();";
 }
 
 // The compiler collects native imports from every registered complex type. Keep <wrap> free of
@@ -327,7 +328,7 @@ template <Mode M> static void registerWrapper(Compiler& c, int numChannels, cons
 				if (setter)
 				{
 					if (structural)
-						code << sessionDeclaration<M>() << "this->engine.start(access, 1);";
+						code << sessionDeclaration<M>() << "this->engine.start(access, 2);";
 					code << "this->engine." << name << (type == ID::Integer ? "((double)value);" : "(value);");
 					if (structural && (hasCallback(st, "prepare") || hasCallback(st, "reset")))
 					{
@@ -414,7 +415,12 @@ template <Mode M> static void registerWrapper(Compiler& c, int numChannels, cons
 				{
 					args.add("specs");
 					code << "this->engine.prepare(specs);";
-					addChildPrepare(st, code, false);
+					if (hasCallback(st, "prepare"))
+					{
+						code << "if (this->engine.changed()) {";
+						addChildPrepare(st, code, false);
+						code << "}";
+					}
 				}
 				else if (id == ScriptnodeCallbacks::ResetFunction)
 					resetIfRequested("access.reset()");

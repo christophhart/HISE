@@ -105,7 +105,7 @@
     @endcode
 */
 
-namespace scriptnode { struct Error; }
+namespace scriptnode { struct Error; struct PrepareErrors; }
 
 namespace snex {
 using namespace juce;
@@ -805,27 +805,19 @@ struct PolyHandler
 		return vr.get();
 	}
 
-	/** Collect the first native error during a synchronous prepare, including for mono networks. */
-	struct ScopedPrepareError
-	{
-		ScopedPrepareError(PolyHandler* handler, scriptnode::Error& destination) noexcept :
-			owner(handler), previous(handler != nullptr ? handler->prepareError : nullptr)
-		{
-			if (owner != nullptr) owner->prepareError = &destination;
-		}
-
-		~ScopedPrepareError()
-		{
-			if (owner != nullptr) owner->prepareError = previous;
-		}
-
-	private:
-		PolyHandler* owner;
-		scriptnode::Error* previous;
-		JUCE_DECLARE_NON_COPYABLE(ScopedPrepareError)
-	};
+	/** The outermost synchronous scope owns the collector. Serialize preparation per handler. */
+	struct ScopedPrepareError;
 
 	void reportError(const scriptnode::Error& error) noexcept;
+	int getNumPrepareErrors() const noexcept;
+
+#if JUCE_DEBUG
+	bool canPrepareOnCurrentThread() const noexcept
+	{
+		auto writer = prepareThread.load();
+		return writer == nullptr || writer == Thread::getCurrentThreadId();
+	}
+#endif
 
 	void setTempoSyncer(DllBoundaryTempoSyncer* newTempoSyncer) { tempoSyncer = newTempoSyncer; }
 
@@ -838,7 +830,10 @@ private:
 	int enabled;									   // 12 byte offset
 	WeakReference<VoiceResetter> vr = nullptr;		   // 16 byte offset
 	DllBoundaryTempoSyncer* tempoSyncer = nullptr;
-	scriptnode::Error* prepareError = nullptr;
+	scriptnode::PrepareErrors* prepareErrors = nullptr;
+#if JUCE_DEBUG
+	std::atomic<void*> prepareThread { nullptr };
+#endif
 };
 
 
@@ -1031,6 +1026,9 @@ struct PrepareSpecs
 
 	/** Report a native prepare failure if the caller supplied a voice context. */
 	void reportError(int type, int expected, int actual) const noexcept;
+
+	/** True if the active preparation scope has recorded a failure. */
+	bool hasError() const noexcept { return voiceIndex != nullptr && voiceIndex->getNumPrepareErrors() != 0; }
 };
 
 

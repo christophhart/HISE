@@ -174,6 +174,10 @@ void Operations::Assignment::process(BaseCompiler* compiler, BaseScope* scope)
 		List l;
 		l.add(getSubExpr(0));
 
+		if ((!isFirstAssignment || !targetType.isRef())
+		    && (targetType.isReferenceOnly() || assignedType.isReferenceOnly()))
+			location.throwError("Cannot copy-assign a reference-only type");
+
 		if ((!isFirstAssignment || !targetType.isRef()) && assignedType.containsOpaqueStorage()
 		    && (targetType.isDynamic() || (targetType.isComplexType()
 		        && targetType.getComplexType() == assignedType.getComplexType())))

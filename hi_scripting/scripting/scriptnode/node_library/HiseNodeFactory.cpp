@@ -621,15 +621,7 @@ struct SpecNode: public NodeBase
 	{
 		lastSpecs = ps;
 
-		try
-		{
-			ScriptnodeExceptionHandler::validateMidiProcessingContext(this);
-			processMidi = true;
-		}
-		catch (scriptnode::Error& )
-		{
-			processMidi = false;
-		}
+		processMidi = ScriptnodeExceptionHandler::isInMidiProcessingContext(this);
 	}
 
 	NodeComponent* createComponent() override
@@ -1493,9 +1485,9 @@ struct faust : public mothernode
     
     template <int P> void setParameter(double){};
     
-	void prepare(PrepareSpecs )
+	void prepare(PrepareSpecs ps)
 	{
-		Error::throwError(Error::IllegalFaustNode);
+		ps.reportError(Error::IllegalFaustNode, 0, 0);
 	}
 };
 #endif
@@ -1549,8 +1541,7 @@ Factory::Factory(DspNetwork* network) :
 	{
 		void prepare(PrepareSpecs ps) override
 		{
-			if(parentNode != nullptr)
-				ScriptnodeExceptionHandler::validateMidiProcessingContext(parentNode);
+			ScriptnodeExceptionHandler::validateMidiProcessingContext(parentNode, ps);
 		}
 
         void checkIndexRecursive(ValueTree v, Identifier id)

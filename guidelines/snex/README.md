@@ -18,7 +18,7 @@ current code, not a feature roadmap or a record of acceptance. No project manage
 
 - [Compilation and instance lifetime](runtime.md) - session ownership, execution contexts, native export,
   reset semantics and project node discovery.
-- [SNOB v9 format](snob-format.md) - binary layout, validation levels, specialization and compatibility.
+- [SNOB v10 format](snob-format.md) - binary layout, validation levels, specialization and compatibility.
 - [HiseScript callable boundary](callables.md) - binding order, buffer lifetime and consumer constraints.
 - [Threading system](../development/threading-system.md) - host suspension and realtime rules.
 

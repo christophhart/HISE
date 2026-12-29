@@ -455,8 +455,8 @@ var AudioCallbackSimulator::createReplayMetadata() const
 Result AudioCallbackSimulator::writeOutputSignal(const File& outputFile, bool jsonOutput,
                                                 double oversampleFactor, bool exportMetadata)
 {
-	if (!outputFile.getParentDirectory().isDirectory())
-		 outputFile.getParentDirectory().createDirectory();
+	if (auto ok = outputFile.getParentDirectory().createDirectory(); ok.failed())
+		return ok;
 
 	auto realFile = outputFile.getNonexistentSibling();
 
@@ -466,7 +466,11 @@ Result AudioCallbackSimulator::writeOutputSignal(const File& outputFile, bool js
 		if (!realFile.hasFileExtension("wav"))
 			return Result::fail("--export-metadata requires a WAV output");
 
-		const auto sidecar = realFile.withFileExtension("json");
+		auto sidecar = realFile.withFileExtension("json");
+		if (projectRoot != File())
+			sidecar = ProjectContext(projectRoot).resolve(sidecar.getFileName(), ProjectContext::Resource::Replay);
+		if (auto ok = sidecar.getParentDirectory().createDirectory(); ok.failed())
+			return ok;
 		if (sidecar.exists())
 			return Result::fail("Metadata destination already exists: " + sidecar.getFullPathName());
 
@@ -908,6 +912,14 @@ static Result readSignalChannels(const ValidatedJSON& signal, AudioSampleBuffer&
 	return Result::ok();
 }
 
+static File resolveMetadataAudio(const File& projectRoot, const File& root, const String& path)
+{
+	if (path.startsWith("{PROJECT_FOLDER}"))
+		return ProjectContext(projectRoot).resolve(path, ProjectContext::Resource::Audio);
+
+	return root.getChildFile(path);
+}
+
 Result AudioCallbackSimulator::addExternalData(const NamedValueSet& properties, const File& root)
 {
 	auto list = createExternalDataScheme();
@@ -955,9 +967,9 @@ Result AudioCallbackSimulator::addExternalData(const NamedValueSet& properties, 
 		{
 			if (file.isNotEmpty())
 			{
-				auto path = root.getChildFile(file);
+				auto path = resolveMetadataAudio(projectRoot, root, file);
 				af->setProvider(new CommandLineDataProvider(root));
-				if (!path.existsAsFile() || !af->fromBase64String(file) || af->isEmpty())
+				if (!path.existsAsFile() || !af->fromBase64String(path.getFullPathName()) || af->isEmpty())
 					return Result::fail(prefix + "Cannot load " + path.getFullPathName());
 			}
 			else
@@ -1023,8 +1035,10 @@ static const char exportedCallables[] =
 
 StockJavascriptRuntimeCallable::StockJavascriptRuntimeCallable(const UriLocation& fileUri_, UriErrorLogger& logger_,
                                                              const File& root, const String& code,
-                                                             std::map<int, String> names, const var& definitions, int oversampling_) :
+                                                             std::map<int, String> names, const var& definitions,
+                                                             int oversampling_, const File& projectRoot_) :
 	ProcessorBase(logger_, fileUri_),
+	projectRoot(projectRoot_),
 	resourceRoot(root),
 	oversampling(oversampling_),
 	lastResult(Result::ok()),
@@ -1078,6 +1092,7 @@ AudioCallbackSimulator::Ptr StockJavascriptRuntimeCallable::createAudioCallbackS
 	if (testSignal.getNumSamples() > 0)
 	{
 		currentSimulator = new AudioCallbackSimulator(logger, fileUri, testSignal, sampleRate, oversampling);
+		currentSimulator->projectRoot = projectRoot;
 		const auto& properties = engine.getRootObjectProperties();
 		auto result = currentSimulator->setEvents(eventList, properties["RuntimeTargets"]);
 		if (result.wasOk())
@@ -1436,7 +1451,23 @@ var StockJavascriptRuntimeCallable::writeSignal(const Args& args, bool csv)
 		logTestFail(csv ? "File.dumpCSV" : "File.dumpBuffer", "Expected a live buffer and path");
 		return {};
 	}
-	auto file = resourceRoot.getChildFile(args.arguments[1].toString());
+	auto path = args.arguments[1].toString();
+	if (csv && projectRoot != File() && !path.startsWith("{PROJECT_FOLDER}")
+	    && !File::isAbsolutePath(path) && !path.containsAnyOf("/\\"))
+		path = "{PROJECT_FOLDER}" + path;
+
+	const auto mapped = path.startsWith("{PROJECT_FOLDER}");
+	const auto type = csv ? ProjectContext::Resource::Dump : ProjectContext::Resource::Render;
+	const auto file = mapped ? ProjectContext(projectRoot).resolve(path, type) : resourceRoot.getChildFile(path);
+
+	if (mapped)
+	{
+		if (auto ok = file.getParentDirectory().createDirectory(); ok.failed())
+		{
+			logTestFail(csv ? "File.dumpCSV" : "File.dumpBuffer", ok.getErrorMessage());
+			return {};
+		}
+	}
 	if (csv)
 	{
 		String row;
@@ -1562,7 +1593,7 @@ Array<ValidatedJSON> StockJavascriptRuntimeCallable::registerJavascriptApi(Stock
 		auto path = args.arguments[0].toString();
 		if (path.isEmpty())
 			throw String("File.loadAudioFile requires a filename");
-		return self.loadAudioFile(self.resourceRoot.getChildFile(path));
+		return self.loadAudioFile(resolveMetadataAudio(self.projectRoot, self.resourceRoot, path));
 	}));
 	for (bool csv : { false, true })
 	{
@@ -1803,7 +1834,7 @@ void StockJavascriptRuntimeCallable::parseTestSignal(const ValidatedJSON& testSi
 
 	if (filePath.isNotEmpty())
 	{
-		auto f = resourceRoot.getChildFile(filePath);
+		auto f = resolveMetadataAudio(projectRoot, resourceRoot, filePath);
 
 		try
 		{

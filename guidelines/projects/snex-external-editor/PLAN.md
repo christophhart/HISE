@@ -24,6 +24,9 @@ Bring HISE's SNEX language tools and debugging experience to external editors su
 - [x] G1 - Maintainer acceptance of standalone LSP in live Zed
   Status: accepted
   Interview: pending
+- [ ] L6 - Project-aware document context and language services
+  Requires: #G1
+  Interview: pending
 - [ ] D1 - Standalone DAP adapter and interpreter launch
   Requires: #G1
   Interview: pending

@@ -171,6 +171,7 @@ class GlobalScope : public FunctionClass,
 public:
 
 	GlobalScope();
+	std::shared_ptr<ProjectNodeProvider> projectNodes;
 
 	struct ObjectDeleteListener
 	{

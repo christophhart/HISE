@@ -57,6 +57,8 @@ struct JuceNodeLibrary : public LibraryBuilderBase
 	Result registerTypes() override;
 };
 
+void registerProjectNodes(jit::Compiler& c, int numChannels, const std::shared_ptr<ProjectNodeProvider>& provider);
+
 struct RoutingNodeLibrary : public LibraryBuilderBase
 {
 	using LibraryBuilderBase::LibraryBuilderBase;

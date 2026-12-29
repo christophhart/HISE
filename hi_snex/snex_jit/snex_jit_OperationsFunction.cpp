@@ -46,17 +46,24 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 		bool hasBorrowedParameter = false;
 		for (const auto& arg : data.args)
 		{
-			if (arg.typeInfo.isReferenceOnly())
+			if (arg.typeInfo.isBorrowedOpaque())
 			{
 				hasBorrowedParameter = true;
 				if (!arg.typeInfo.isConst() || !arg.typeInfo.isRef())
 					location.throwError("Reference-only parameters require a const reference");
 			}
 
+			if (arg.typeInfo.isReferenceOnly() && !arg.typeInfo.isRef())
+				location.throwError(arg.typeInfo.toString() + " is reference-only. Pass it by reference");
+
 			if (!arg.typeInfo.isRef() && arg.typeInfo.containsOpaqueStorage())
 				location.throwError("Cannot pass " + arg.typeInfo.toString()
 				                    + " by value: contains native storage. Use a reference instead");
 		}
+
+		// Check each exported overload before references are lowered to pointer arguments.
+		if (compiler->validateExport && scope->getRootClassScope() == scope && data.id.isInGlobalNamespace())
+			location.test(compiler->validateExport(data));
 
 		data.description = comment;
 
@@ -215,7 +222,7 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 		}
 
 		// Check after return type deduction so auto and explicit returns follow the same policy.
-		if (data.returnType.isReferenceOnly())
+		if (data.returnType.isBorrowedOpaque() || (data.returnType.isReferenceOnly() && !data.returnType.isRef()))
 			location.throwError("Cannot return a reference-only type");
 
 		if (!data.returnType.isRef() && data.returnType.containsOpaqueStorage())
@@ -236,7 +243,7 @@ void Operations::Function::process(BaseCompiler* compiler, BaseScope* scope)
 			{
 				if (auto ref = as<VariableReference>(s))
 				{
-					if (!ref->getTypeInfo().isReferenceOnly())
+					if (!ref->getTypeInfo().isBorrowedOpaque())
 						return false;
 
 					if (auto call = dynamic_cast<FunctionCall*>(ref->parent.get()))
@@ -580,11 +587,9 @@ void Operations::FunctionCall::process(BaseCompiler* compiler, BaseScope* scope)
 				ownedFc = fc.get();
 
 				// Native placement hooks are for root construction and teardown, never user calls.
-				if (auto dyn = getObjectExpression()->getTypeInfo().getTypedIfComplexType<DynType>())
-				{
-					if (dyn->ownsStorage() && (fc->isConstructor(function.id) || fc->isDestructor(function.id)))
-						location.throwError("Heap lifetime is managed automatically");
-				}
+				if (getObjectExpression()->getTypeInfo().getComplexType()->ownsStorage() &&
+				    (fc->isConstructor(function.id) || fc->isDestructor(function.id)))
+					location.throwError("Owner lifetime is managed automatically");
 
 				if (function.id.isExplicit())
 				{
@@ -1000,9 +1005,8 @@ void Operations::FunctionCall::checkBorrowedArguments(const FunctionData& f)
 		if (!actual.isReferenceOnly() && !formal.isReferenceOnly())
 			continue;
 
-		if (!formal.isConst() || !formal.isRef() || !actual.isReferenceOnly() || !formal.isReferenceOnly()
-		    || formal.getComplexType() != actual.getComplexType())
-			throwError("Reference-only arguments require a matching const reference parameter");
+		if (!formal.canBindReferenceOnly(actual))
+			throwError("Reference-only arguments require a matching reference parameter");
 	}
 }
 

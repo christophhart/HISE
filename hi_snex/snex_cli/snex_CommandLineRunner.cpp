@@ -52,6 +52,15 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		d.options[Options::RuntimeJavascript] = ArgMode::Optional;
 		d.modeDescription = "Prints this help";
 		break;
+#if !SNEX_CLI_EMBEDDED
+	case Action::Project:
+		d.modeName = "project";
+		d.modeDescription = "Inspect project nodes without loading DSP or rebuilding artifacts";
+		for (auto option : { Options::PublicInterface, Options::Dependencies, Options::CompileSettings,
+		                     Options::Status, Options::Verbose, Options::Filter, Options::Outdated, Options::Errors })
+			d.options[option] = ArgMode::Optional;
+		break;
+#endif
 	case Action::Version:
 		d.modeName = "version";
 		d.modeDescription = "Returns the compiler version";
@@ -195,6 +204,9 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 
 	d.options[Options::Agent] = ArgMode::Optional;
 	d.options[Options::WorkingDirectory] = ArgMode::Optional;
+#if !SNEX_CLI_EMBEDDED
+	d.options[Options::ClearCache] = ArgMode::Optional;
+#endif
 
 	return d;
 }
@@ -248,8 +260,23 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 	case Options::ListConfigs:
 		return OptionData(o, "--list-configs", "Print CommandLineConfig as JSON without running it")
 			.withDefinedMeansTrue();
+	case Options::PublicInterface:
+		return OptionData(o, "--public-interface", "Show parameters, data and callbacks").withDefinedMeansTrue();
+	case Options::Dependencies:
+		return OptionData(o, "--dependencies", "Show graph edges and host requirements").withDefinedMeansTrue();
+	case Options::CompileSettings:
+		return OptionData(o, "--compile-settings", "Show stored and resolved build settings").withDefinedMeansTrue();
+	case Options::Status:
+		return OptionData(o, "--status", "Show paths, freshness, diagnostics and cache stats").withDefinedMeansTrue();
+	case Options::Filter:
+		return { o, "--filter:{glob}", "Match node IDs or paths relative to DspNetworks" };
+	case Options::Outdated:
+		return OptionData(o, "--outdated", "Select nodes needing a rebuild").withDefinedMeansTrue();
+	case Options::Errors:
+		return OptionData(o, "--errors", "Select nodes with diagnostics").withDefinedMeansTrue();
 	case Options::Verbose:
-		return OptionData(o, "--verbose", "Include explanatory comments in generated SNEX and Javascript")
+		return OptionData(o, "--verbose", a == Action::Project ? "Show all project details"
+		                                                     : "Include explanatory comments in generated SNEX and Javascript")
 			.withDefinedMeansTrue();
 	case Options::Preprocessor:
 	case Options::Metadata:
@@ -351,7 +378,9 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 			"--oversample:{1|2|4|8|16}", 
 			"adds an oversampling stage before processing the signal. The output is then downsampled again for comparability"};
 	case Options::Polyphonic:
-		return OptionData(o, "--poly", "Enables polyphonic processing.").withDefinedMeansTrue();
+		return OptionData(o, "--poly", a == Action::Compile
+			? "Publish both <id>.snob and <id>_poly.snob for a voice-templated node."
+			: "Enables polyphonic processing.").withDefinedMeansTrue();
 	case Options::WrappedInputs:
 		return { o, "--wrap-node:{patterns}", "Only wrap these input URIs or comma-separated patterns" };
 	case Options::WrapNodeClass:
@@ -381,6 +410,8 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 			.withDefinedMeansTrue();
 	case Options::Parameters:
 		return { o, "--parameters:{id1:value1,id1:value2}", "a comma-separated list of parameters. Will be used for the metadata generation & callback definition." };
+	case Options::ClearCache:
+		return OptionData(o, "--clear-cache", "Discard cached project metadata before discovery").withDefinedMeansTrue();
 	case Options::WorkingDirectory:
 		return { o, "--cwd:{path}", "Changes the working directory. Absolute paths are consumed as is, relative paths are constructed from the current CWD." };
 	case Options::Agent:
@@ -390,8 +421,9 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 	return { o, "--unimpl:{args}", "soon..." };
 }
 
-CommandLineRunner::CommandLineRunner():
-  polyHandler(false)
+CommandLineRunner::CommandLineRunner(const File& directory, const ProjectContext* inherited):
+	workingDirectory(directory), project(inherited ? *inherited : ProjectContext()),
+	nestedInvocation(inherited != nullptr), polyHandler(false)
 {
 	setEnableNotifications(false);
 	resetReport();
@@ -413,6 +445,38 @@ InvocationResult CommandLineRunner::finish(int code)
 {
 	auto& diagnostics = selectedMode.action == Action::Convert && hasOption(Options::Stdout)
 	                  ? errorOutput : consoleOutput;
+	if (project.active() && !nestedInvocation && !hasOption(Options::ListConfigs))
+	{
+		auto name = project.root.getFileName();
+		auto* info = output->getProperty("project").getDynamicObject();
+		if (info == nullptr)
+		{
+			info = new DynamicObject();
+			info->setProperty("name", name);
+		}
+		info->setProperty("root", project.root.getFullPathName());
+#if !SNEX_CLI_EMBEDDED
+		if (auto inventory = project.inventory)
+		{
+			auto warn = [&](const String& message)
+			{
+				if (!output->getProperty("warnings").isArray()) output->setProperty("warnings", Array<var>());
+				auto warning = UriError::info(message);
+				warning.errorType = UriError::Warning;
+				logUriError(SourceType::Diagnostics, warning);
+			};
+			if (code == 0)
+				if (auto r = inventory->save(); r.failed()) warn(r.getErrorMessage());
+			info->setProperty("cache", inventory->statistics());
+			if (selectedMode.action != Action::Project)
+				for (const auto& pair : inventory->nodes)
+					if (pair.second.error.isNotEmpty()) warn("project." + pair.first + ": " + pair.second.error);
+		}
+#endif
+		output->setProperty("project", var(info));
+		if (!hasOption(Options::Agent) && selectedMode.action != Action::Project)
+			diagnostics = "[INFO]    Using HISE project '" + name + "' from CWD\n" + diagnostics;
+	}
 	if (hasOption(Options::Agent))
 	{
 		diagnostics = JSON::toString(var(output.get()));
@@ -472,7 +536,10 @@ File CommandLineRunner::getFile(const String& path) const
 	if (File::isAbsolutePath(path))
 		return File(path);
 
-	auto f = File::getCurrentWorkingDirectory();
+	if (path.startsWith("{PROJECT_FOLDER}"))
+		return project.resolve(path, ProjectContext::Resource::Network);
+
+	auto f = workingDirectory;
 
 	auto wd = getOption(Options::WorkingDirectory, "");
 
@@ -497,7 +564,9 @@ void CommandLineRunner::logMessage(const String& message)
 
 void CommandLineRunner::logError(const String& error)
 {
-	auto e = UriError::fail(error);
+	// Compiler diagnostics may already carry a formatted location. Keep it intact in the CLI log.
+	UriError e;
+	e.errorMessage = error;
 	e.errorType = UriError::Error;
 	e.processorId = getUriProcessorId();
 	e.uri = "CLI argument parsing";
@@ -569,6 +638,7 @@ int CommandLineRunner::printHelp()
 			msg << api.toHelpString() << nl;
 
 		msg << "// User-provided Javascript configuration and optional listeners" << nl;
+		msg << BuildConfig::javascript() << nl;
 
 		for (auto m : StockJavascriptRuntimeCallable::registerMetadataScheme())
 		{
@@ -708,6 +778,12 @@ int CommandLineRunner::printHelp()
 			"-------------------------------------------------------------------------------------------" << nl;
 		}
 
+#if !SNEX_CLI_EMBEDDED
+		msg << "HISE projects: project_info.xml in the working directory enables {PROJECT_FOLDER}.\n"
+		    << "  --input:{PROJECT_FOLDER}Filter.snex uses DspNetworks/Networks.\n"
+		    << "  JS audio inputs use AudioFiles. Test resources use DspNetworks/Tests.\n"
+		    << "  Explicit --js wins over sibling JS, then Tests/Metadata.\n";
+#endif
 		consoleOutput << msg;
 	}
 
@@ -878,9 +954,61 @@ int CommandLineRunner::compile()
 		return 1;
 	}
 
+	const bool publish = selectedMode.action == Action::Compile;
+	const auto destination = publish ? getFileWithFallbackFromInputFile(Options::OutputFile, ".snob") : File();
+	const bool paired = publish && hasOption(Options::Polyphonic);
+	if (paired || (publish && networkSource.isEmpty() && project.isNetworkFile(destination)))
+		options[Options::WrapNodeClass] = {};
+	if (publish && destination == inputFile)
+		throw UriError::fail("Cannot overwrite input: " + destination.getFullPathName());
+	if (publish && destination.getFileNameWithoutExtension().endsWithIgnoreCase("_poly"))
+		throw UriError::fail("Cannot publish a reserved _poly name: " + destination.getFullPathName());
+
 	logMessage("Compiling " + inputFile.getFullPathName());
 	options[Options::Backend] = "snob";
 
+	// Compile both specializations before touching either file. Keep the requested variant's
+	// diagnostics, dumps and agent metadata as the primary command result.
+	MemoryBlock mono, data;
+	if (paired)
+	{
+		String unusedAst, unusedMir;
+		options.erase(Options::Polyphonic);
+		const auto result = compileVariant(mono, unusedAst, unusedMir);
+		options[Options::Polyphonic] = {};
+		if (result != 0)
+			return result;
+	}
+
+	String astText, mirText;
+	if (auto result = compileVariant(data, astText, mirText))
+		return result;
+
+	SimpleProfiler validation("SNOB validation");
+	const auto result = validateArtifact(data, destination, paired ? &mono : nullptr);
+	validation.flush();
+	if (result != 0 || !publish)
+		return result;
+
+	if (hasOption(Options::Agent))
+	{
+		if (hasOption(Options::DumpAst))
+			output->setProperty("ast", astText);
+		if (hasOption(Options::DumpMir))
+			output->setProperty("mir", mirText);
+	}
+	else
+	{
+		if (hasOption(Options::DumpAst))
+			logMessage("AST:\n" + astText);
+		if (hasOption(Options::DumpMir))
+			logMessage("MIR:\n" + mirText);
+	}
+	return 0;
+}
+
+int CommandLineRunner::compileVariant(MemoryBlock& bytes, String& astText, String& mirText)
+{
 	auto c = createCompiler();
 
 	if (c == nullptr)
@@ -901,7 +1029,6 @@ int CommandLineRunner::compile()
 	
 	logMessage("Loaded " + String(metadata->getCallables().size()) + " internal runtime callables");
 
-	String astText, mirText;
 	if (auto* object = dynamic_cast<snex::snob::CallableObject*>(c->selectedBackend.get()))
 		object->setDumpTargets(hasOption(Options::DumpAst) ? &astText : nullptr,
 		                       hasOption(Options::DumpMir) ? &mirText : nullptr);
@@ -914,37 +1041,12 @@ int CommandLineRunner::compile()
 
 	if (auto snobObject = dynamic_cast<snex::snob::CallableObject*>(c->selectedBackend.get()))
 	{
-		auto data = snobObject->getSnobData();
+		bytes = snobObject->getSnobData();
 		snobObject->setDumpTargets(nullptr, nullptr);
-
-		SimpleProfiler validation("SNOB validation");
-		const auto destination = selectedMode.action == Action::Compile
-			? getFileWithFallbackFromInputFile(Options::OutputFile, ".snob") : File();
-		auto validationResult = validateArtifact(data, destination);
-		validation.flush();
-		if (validationResult != 0 || selectedMode.action == Action::Validate)
-			return validationResult;
-
-		if (hasOption(Options::Agent))
-		{
-			if (hasOption(Options::DumpAst))
-				output->setProperty("ast", astText);
-			if (hasOption(Options::DumpMir))
-				output->setProperty("mir", mirText);
-		}
-		else
-		{
-			if (hasOption(Options::DumpAst))
-				logMessage("AST:\n" + astText);
-			if (hasOption(Options::DumpMir))
-				logMessage("MIR:\n" + mirText);
-		}
-
-		return validationResult;
+		return errorCode;
 	}
 
-	return errorCode;
-	
+	throw UriError::fail("Missing SNOB compiler backend");
 }
 
 bool CommandLineRunner::dumpCpp(CommandLineSession& compiler)
@@ -1123,6 +1225,11 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 			logError("--trace requires a new CSV file path");
 			return 1;
 		}
+		if (trace != File() && project.active() && trace.isAChildOf(project.root))
+		{
+			if (auto r = trace.getParentDirectory().createDirectory(); r.failed())
+				throw UriError::fail(r.getErrorMessage());
+		}
 		cb->setEnableProfiling(hasOption(Options::Profile), trace);
 		cb->setPolyHandler(&polyHandler);
 
@@ -1193,45 +1300,12 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 			return 1;
 		}
 
-		auto channelMask = node.getWrappedObject().getChannelConfigMask();
-		
-		auto hasMono = (channelMask & 1) != 0;
-		auto hasStereo = (channelMask & 2) != 0;
-		auto hasDynamic = (channelMask & 4) != 0;
-
 		if (blockSize == 1 && numChannels > 2)
 		{
 			logError("frame processing is just available for mono & stereo input");
 			return 1;
 		}
 
-		auto channelOk = false;
-
-		if (numChannels < 3)
-		{
-			channelOk = (numChannels & channelMask) != 0;
-			channelOk |= hasDynamic;
-		}
-		else
-			channelOk = hasDynamic;
-
-		if (!channelOk)
-		{
-			String defined;
-
-			if (channelMask & 1)
-				defined << "mono, ";
-			if (channelMask & 2)
-				defined << "stereo, ";
-			if (channelMask & 4)
-				defined << "dynamic, ";
-
-			defined = defined.upToLastOccurrenceOf(", ", false, false);
-
-			cb->logError("processing callback channels don't match test signal. Available: " + defined);
-			return 1;
-		}
-		
 		// Install cleanup before registration: even a partial setup must release borrowed sources.
 		struct DisconnectTargets
 		{
@@ -1246,7 +1320,6 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 			~DisconnectTargets() { disconnect(); }
 		} targets { *cb, &node.getWrappedObject() };
 
-		try
 		{
 			SimpleProfiler sp("loading external data & prepare");
 			cb->connectRuntimeTargets(node.getWrappedObject(), true);
@@ -1275,16 +1348,23 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 					parameter.init();
 			}
 
+			PolyHandler::ScopedPrepareError host(ps.voiceIndex);
 			node.prepare(ps);
+			if (host.getErrors().getNumStored() != 0)
+			{
+				const auto& e = host.getErrors()[0];
+				using Error = scriptnode::Error;
+				if (e.error == Error::MissingBlockCallback || e.error == Error::MissingFrameCallback)
+					logError(e.getCallbackMessage());
+				else if (e.error == Error::ChannelMismatch)
+					logError("Channel mismatch: expected " + String(e.expected) + ", got " + String(e.actual));
+				else if (e.error == Error::NoGlobalCable)
+					logError("Missing global cable with hash " + String(e.expected));
+				else
+					logError("scriptnode error");
+				return 1;
+			}
 			jsEngine->notifyPrepared(ps, osFactor);
-		}
-		catch (const scriptnode::Error& e)
-		{
-			if (e.error == scriptnode::Error::NoGlobalCable)
-				logError("Missing global cable with hash " + String(e.expected));
-			else
-				logError("scriptnode error");
-			return 1;
 		}
 		
 		cb->setEventFunction([&](AudioCallbackSimulator::Event e)
@@ -1320,15 +1400,7 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 
 						while (fd.next())
 						{
-							auto& frame = fd.toSpan();
-
-							if (hasMono)
-								node.getWrappedObject().processFrame(frame);
-							else
-							{
-								dyn<float> dynamicFrame(frame.begin(), frame.size());
-								node.getWrappedObject().processFrame(dynamicFrame);
-							}
+							node.getWrappedObject().processFrame(fd.toSpan());
 						}
 					});
 				}
@@ -1340,15 +1412,7 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 
 						while (fd.next())
 						{
-							auto& frame = fd.toSpan();
-
-							if (hasStereo)
-								node.getWrappedObject().processFrame(frame);
-							else
-							{
-								dyn<float> dynamicFrame(frame.begin(), frame.size());
-								node.getWrappedObject().processFrame(dynamicFrame);
-							}
+							node.getWrappedObject().processFrame(fd.toSpan());
 						}
 					});
 				}
@@ -1404,14 +1468,61 @@ int CommandLineRunner::validateInternal(const File& f)
 {
 	MemoryBlock mb;
 
-	if (f.loadFileAsData(mb))
-		return validateArtifact(mb);
-
-	logError("Cannot read SNOB: " + f.getFullPathName());
+	auto read = input::readArtifact(f, mb);
+	if (read.wasOk()) return validateArtifact(mb);
+	logError("Cannot read SNOB: " + f.getFullPathName() + ": " + read.getErrorMessage());
 	return 1;
 }
 
-int CommandLineRunner::validateArtifact(const MemoryBlock& bytes, const File& destination)
+void CommandLineRunner::publishVariants(const File& destination, const MemoryBlock& mono, const MemoryBlock* poly)
+{
+	const auto sibling = destination.getSiblingFile(destination.getFileNameWithoutExtension() + "_poly.snob");
+	const bool manageSibling = hasOption(Options::WrapNodeClass) || networkSource.isNotEmpty();
+	const bool hadMono = destination.existsAsFile();
+	const bool changeSibling = poly != nullptr || (manageSibling && sibling.existsAsFile());
+	if (changeSibling && sibling.exists())
+	{
+		// An older standalone project may have used the now reserved suffix for an unrelated node.
+		MemoryBlock existing;
+		snex::snob::Artifact::Metadata metadata;
+		if (!sibling.existsAsFile() || input::readArtifact(sibling, existing).failed() ||
+		    snex::snob::Artifact::readMetadata(existing, metadata).failed() || !metadata.nodeProperties.isPolyphonic)
+			throw UriError::fail("Cannot replace unrecognised _poly sibling: " + sibling.getFullPathName());
+	}
+	// Finish every potentially large write before replacing either variant. A same-directory
+	// backup allows rollback by rename even if the second replacement runs out of disk space.
+	auto temporary = [&] { return destination.getSiblingFile(".snex-" + Uuid().toString() + ".tmp"); };
+	TemporaryFile stagedMono(destination, temporary()), stagedPoly(sibling, temporary());
+	if (!stagedMono.getFile().replaceWithData(mono.getData(), mono.getSize()) ||
+	    (poly && !stagedPoly.getFile().replaceWithData(poly->getData(), poly->getSize())))
+		throw UriError::fail("Cannot stage SNOB: " + destination.getFullPathName());
+	const auto backup = temporary();
+	if (changeSibling && hadMono && !destination.copyFileTo(backup))
+	{
+		backup.deleteFile();
+		throw UriError::fail("Cannot back up SNOB: " + destination.getFullPathName());
+	}
+	if (!stagedMono.overwriteTargetFileWithTemporary())
+	{
+		backup.deleteFile();
+		throw UriError::fail("Cannot write output file: " + destination.getFullPathName());
+	}
+	if (changeSibling && !(poly ? stagedPoly.overwriteTargetFileWithTemporary() : sibling.deleteFile()))
+	{
+		const bool restored = hadMono ? backup.replaceFileIn(destination) : destination.deleteFile();
+		if (!restored)
+			logError("Cannot roll back SNOB: " + destination.getFullPathName() +
+			         (hadMono ? "; previous file: " + backup.getFullPathName() : String()));
+		throw UriError::fail("Cannot update polyphonic SNOB: " + sibling.getFullPathName());
+	}
+	if (changeSibling && hadMono) backup.deleteFile();
+
+	logMessage("Output file: " + destination.getFullPathName() + " - wrote " + String(mono.getSize()) + " bytes");
+	if (poly != nullptr)
+		logMessage("Output file: " + sibling.getFullPathName() + " - wrote " + String(poly->getSize()) + " bytes");
+}
+
+int CommandLineRunner::validateArtifact(const MemoryBlock& bytes, const File& destination, const MemoryBlock* mono)
 {
 	snex::snob::Artifact::Metadata metadata;
 	auto result = snex::snob::Runtime::validate(bytes, getChannelCount(), &metadata);
@@ -1422,16 +1533,17 @@ int CommandLineRunner::validateArtifact(const MemoryBlock& bytes, const File& de
 	}
 
 	// Publish only validated bytes, before replacing the agent log with artifact metadata.
-	if (destination != File())
+	if (mono != nullptr)
 	{
-		if (!destination.replaceWithData(bytes.getData(), bytes.getSize()))
-		{
-			logError("Cannot write output file: " + destination.getFullPathName());
-			return 1;
-		}
-
-		logMessage("Output file: " + destination.getFullPathName() + " - wrote " + String(bytes.getSize()) + " bytes");
+		snex::snob::Artifact::Metadata monoMetadata;
+		if (auto check = snex::snob::Runtime::validate(*mono, getChannelCount(), &monoMetadata); check.failed())
+			throw UriError::fail(check.getErrorMessage());
+		if (auto check = snex::snob::Runtime::checkVoicePair(monoMetadata, metadata); check.failed())
+			throw UriError::fail(check.getErrorMessage());
+		publishVariants(destination, *mono, &bytes);
 	}
+	else if (destination != File())
+		publishVariants(destination, bytes, nullptr);
 
 	auto obj = metadata.toJSON();
 	if (hasOption(Options::Agent))
@@ -1456,6 +1568,16 @@ int CommandLineRunner::create()
 	}
 
 	auto jsFile = f.withFileExtension(".js");
+	if (project.active())
+	{
+		jsFile = project.resolve(jsFile.getFileName(), ProjectContext::Resource::Metadata);
+		if (getOption(Options::OutputFile).startsWith("{PROJECT_FOLDER}"))
+			if (auto r = f.getParentDirectory().createDirectory(); r.failed())
+				throw UriError::fail(r.getErrorMessage());
+		if (hasOption(Options::RuntimeJavascript))
+			if (auto r = jsFile.getParentDirectory().createDirectory(); r.failed())
+				throw UriError::fail(r.getErrorMessage());
+	}
 
 	if (jsFile.existsAsFile() && hasOption(Options::RuntimeJavascript))
 	{
@@ -1611,7 +1733,7 @@ int CommandLineRunner::create()
 
 		if (createJs)
 		{
-			String jsContent;
+			String jsContent = BuildConfig::javascript();
 
 			const auto id = parameters.empty() ? String() : parameters.front().getId();
 			const auto scheme = StockJavascriptRuntimeCallable::registerMetadataScheme(channelMask == CM::MonoMask, id);
@@ -1627,7 +1749,8 @@ int CommandLineRunner::create()
 					jsContent << mt.toHelpString(verbose) << "\n";
 			}
 
-			jsFile.replaceWithText(jsContent);
+			if (!jsFile.replaceWithText(jsContent))
+				throw UriError::fail("Cannot write " + jsFile.getFullPathName());
 			logMessage("Created JS metadata file " + jsFile.getFullPathName());
 		}
 
@@ -1649,7 +1772,9 @@ int CommandLineRunner::create()
 
 	String runCommand;
 	runCommand << "Process with command:\n";
-	runCommand << "snex_compiler process --input:" << f.getRelativePathFrom(cwd);
+	auto target = getOption(Options::OutputFile);
+	runCommand << "snex_compiler process --input:"
+	           << (target.startsWith("{PROJECT_FOLDER}") ? target : f.getRelativePathFrom(cwd));
 	
 	if (hasOption(Options::WrapNodeClass))
 		runCommand << " --wrap-node [--poly]";
@@ -1697,6 +1822,10 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 	cd.optimizations = getOptimizations();
 	cd.preprocessors = preprocessors;
 	cd.rootDirectory = getFile("");
+#if !SNEX_CLI_EMBEDDED
+	if (project.inventory && !project.inventory->nodes.empty())
+		cd.projectNodes = std::make_shared<ProjectProvider>(project.inventory);
+#endif
 	// Compile and process must select the same voice specialization before wrapping.
 	polyHandler.setEnabled(hasOption(Options::Polyphonic));
 	cd.polyHandler = &polyHandler;
@@ -1718,7 +1847,8 @@ File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wild
 	auto f = wildcard;
 
 	if(wildcard == "default")
-		f = "renders/{input}-{backend}-{sampleRate}Hz-{channels}ch-{blockSize}-{oversampling}x.wav";
+		f = String(project.active() ? "{PROJECT_FOLDER}" : "renders/")
+		    + "{input}-{backend}-{sampleRate}Hz-{channels}ch-{blockSize}-{oversampling}x.wav";
 
 	f = f.replace("{input}", input::instanceId(getInputUri()) + renderSuffix);
 	if (scenarioIndex >= 0)
@@ -1728,7 +1858,7 @@ File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wild
 	f = f.replace("{channels}", String(ps.numChannels));
 	f = f.replace("{blockSize}", String(ps.blockSize));
 	f = f.replace("{oversampling}", getOption(Options::Oversampling, "1"));
-	return getFile(f);
+	return f.startsWith("{PROJECT_FOLDER}") ? project.resolve(f, ProjectContext::Resource::Render) : getFile(f);
 }
 
 int CommandLineRunner::perform()
@@ -1744,6 +1874,42 @@ int CommandLineRunner::perform()
 	output->setProperty("profiles", Array<var>());
 	report.publish(*this);
 	return result;
+}
+
+void CommandLineRunner::resolveBuildConfig(const BuildSettings& parent, const String& dependency)
+{
+	if (dependency.isEmpty())
+	{
+		auto* explicitValues = buildOverrides.getDynamicObject();
+		if (hasOption(Options::ChannelCount)) explicitValues->setProperty("NumChannels", getChannelCount());
+		if (hasOption(Options::Optimizations))
+			explicitValues->setProperty("Optimizations", getOption(Options::Optimizations));
+		explicitValues->setProperty("Preprocessors", preprocessors);
+	}
+	const auto source = getJavascriptSource();
+	try
+	{
+		buildConfig = BuildConfig::resolve(source.content.second, buildOverrides, parent);
+	}
+	catch (const UriError& error)
+	{
+		throw UriError::fail(source.uri + ": " + error.errorMessage);
+	}
+	// The SNOB exporter serializes an empty pass list as O0, unlike a JIT session. Make the
+	// resolved project default explicit so a direct publication stays fresh when used as a child.
+	const bool publishing = project.active() && selectedMode.action == Action::Compile;
+	if (dependency.isEmpty() && !buildConfig.declared && !publishing)
+		return;
+	const auto& settings = buildConfig.settings;
+	preprocessors = settings.definitions;
+	for (const auto& entry : metadataDefinitions.getDynamicObject()->getProperties())
+		if (preprocessors.hasProperty(entry.name))
+			throw UriError::fail("Conflicting metadata definition: " + entry.name.toString());
+	if (buildConfig.declared || dependency.isNotEmpty() || hasOption(Options::ChannelCount))
+		options[Options::ChannelCount] = String(settings.channels);
+	options[Options::Optimizations] = settings.optimizations;
+	if (buildConfig.polyphonic && selectedMode.action == Action::Compile)
+		options[Options::Polyphonic] = {};
 }
 
 int CommandLineRunner::performAction()
@@ -1777,8 +1943,26 @@ int CommandLineRunner::performAction()
 			}
 			return executeCommands(commands, {}, selectedMode.modeName);
 		}
+		if (project.active() && (action == Action::Create || action == Action::Compile || action == Action::Process))
+		{
+			const auto source = getFileFromOption(action == Action::Create ? Options::OutputFile : Options::InputFile);
+			if (source.hasFileExtension("snex;snexpanded") && project.isNetworkFile(source))
+				options[Options::WrapNodeClass] = {};
+		}
+#if !SNEX_CLI_EMBEDDED
+		if (action == Action::Compile || action == Action::Validate || action == Action::Process ||
+		    action == Action::Run || action == Action::Launch)
+			resolveBuildConfig({}, {});
+#endif
 		if (action == Action::Compile || action == Action::Validate || action == Action::Process)
 			prepareNetworkInput();
+#if !SNEX_CLI_EMBEDDED
+		if (project.inventory && (action == Action::Compile || action == Action::Process || action == Action::Run))
+		{
+			buildConfig.settings.channels = getChannelCount();
+			resolveProjectInputs();
+		}
+#endif
 
 		switch (action)
 		{
@@ -1807,6 +1991,8 @@ int CommandLineRunner::performAction()
 			return printVersion();
 			break;
 #if !SNEX_CLI_EMBEDDED
+		case Action::Project:
+			return inspectProject();
 		case Action::Export:
 			return exportProject();
 #endif
@@ -1921,7 +2107,7 @@ std::unique_ptr<MetadataProviderBase> CommandLineRunner::createMetadataProvider(
 		if (!isPowerOfTwo(factor))
 			throw UriError::fail("--oversample factor must be power of two");
 		auto engine = new StockJavascriptRuntimeCallable(uri, *this, source.resourceRoot, source.content.second,
-		                                                  getTestNamesFromEnum(), javascriptDefinitions(), factor);
+		                                                  getTestNamesFromEnum(), javascriptDefinitions(), factor, project.root);
 		engine->setIsPolyphonic(hasOption(Options::Polyphonic));
 
 		metadata.reset(engine);
@@ -1937,10 +2123,7 @@ std::unique_ptr<MetadataProviderBase> CommandLineRunner::createMetadataProvider(
 int CommandLineRunner::parse(const StringArray& cliArgs)
 {
 	if (cliArgs.isEmpty())
-	{
-		selectedMode = getHelp(Action::Help);
-		return 0;
-	}
+		return parse(StringArray { "help" });
 
 	std::vector<ModeData> allModes;
 
@@ -1980,7 +2163,9 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 				break; // Validate overrides against the selected target command later.
 
 			matched = true;
-			if (selectedMode.action == Action::Convert && target == selectedMode.options.end())
+			if (selectedMode.action == Action::Project && target == selectedMode.options.end())
+				logError("Unsupported project option: " + ca);
+			else if (selectedMode.action == Action::Convert && target == selectedMode.options.end())
 				logError("Unsupported convert option: " + ca);
 			else if (selectedMode.action == Action::Compare && target == selectedMode.options.end())
 				logError("Unsupported compare option: " + ca);
@@ -2004,6 +2189,8 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 				target->second = ArgMode::Resolved;
 			break;
 		}
+		if (!matched && selectedMode.action == Action::Project)
+			logError("Unknown project option: " + ca);
 		if (!matched && selectedMode.action == Action::Convert)
 			logError("Unknown convert option: " + ca);
 		if (!matched && selectedMode.action == Action::Compare)
@@ -2029,6 +2216,19 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 		const bool hasScript = selectedMode.action == Action::Launch && hasOption(Options::RuntimeJavascript);
 		if (hasOption(Options::InputFile) || hasScript)
 			selectedMode.options[Options::InputFile] = ArgMode::Resolved;
+	}
+#endif
+#if !SNEX_CLI_EMBEDDED
+	const auto cwd = getFile("");
+	if (!nestedInvocation && cwd.getChildFile("project_info.xml").existsAsFile())
+		project = ProjectContext(cwd);
+	if (project.active() && !nestedInvocation)
+		project.inventory = std::make_shared<ProjectInventory>(cwd, hasOption(Options::ClearCache));
+
+	if (project.active() && selectedMode.action == Action::Export && !hasOption(Options::OutputFile))
+	{
+		options[Options::OutputFile] = "{PROJECT_FOLDER}" + getOption(Options::ProjectName, "SnexRunner");
+		selectedMode.options[Options::OutputFile] = ArgMode::Resolved;
 	}
 #endif
 	for (const auto& o : selectedMode.options)
@@ -2070,6 +2270,22 @@ File CommandLineRunner::getFileFromOption(Options o) const
 		return File();
 	}
 
+	using Resource = ProjectContext::Resource;
+	if (o == Options::Trace && project.active() && !filePath.containsAnyOf("/\\")
+	    && !filePath.startsWith("{PROJECT_FOLDER}"))
+		filePath = "{PROJECT_FOLDER}" + filePath;
+
+	if (filePath.startsWith("{PROJECT_FOLDER}"))
+	{
+		if (o == Options::Trace)
+			return project.resolve(filePath, Resource::Dump);
+		if (o == Options::RuntimeJavascript || (o == Options::InputFile && filePath.endsWithIgnoreCase(".js")))
+			return project.resolve(filePath, Resource::Metadata);
+		if (o == Options::OutputFile && selectedMode.action == Action::Export)
+			return project.resolve(filePath, Resource::Export);
+		if (o == Options::OutputFile && selectedMode.action == Action::Process)
+			return project.resolve(filePath, Resource::Render);
+	}
 	return getFile(filePath);
 }
 
@@ -2155,26 +2371,8 @@ std::map<int, String> CommandLineRunner::getTestNamesFromEnum() const
 
 StringArray CommandLineRunner::getOptimizations() const
 {
-	auto s = getOption(Options::Optimizations, "");
-
-	StringArray sa;
-
-	if (s.isEmpty())
-		return {};
-
-	if (s.trim() == "O0")
-		return {};
-
-	if (s.trim() == "O1")
-		sa = OptimizationIds::Helpers::getDefaultIds();
-	else if (s.trim() == "O2" || s.trim() == "O3")
-		sa = OptimizationIds::Helpers::getAllIds();
-	else
-	{
-		sa = StringArray::fromTokens(s.unquoted(), ",", "");
-		sa.removeDuplicates(false);
-		sa.removeEmptyStrings();
-	}
+	auto sa = BuildSettings::passes(getOption(Options::Optimizations));
+	if (sa.isEmpty()) return {};
 
 	if (isDebugBackend() && sa.contains(OptimizationIds::NoDebugCalls))
 	{

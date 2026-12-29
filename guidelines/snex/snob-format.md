@@ -1,8 +1,8 @@
-# SNOB binary format (v9)
+# SNOB binary format (v10)
 
 Developer-internal. A `.snob` stores metadata and prepared SNEX source, not a lowered AST, MIR module or
 native image. The consumer compiles against local native types. The source payload dates from v8, but the
-[current reader](../../hi_snex/snex_snob/SnobArtifact.cpp) accepts only v9. Rebuild older artifacts from
+[current reader](../../hi_snex/snex_snob/SnobArtifact.cpp) accepts only v10. Rebuild older artifacts from
 source. Both trailing metadata counts are mandatory, even without parameters.
 
 ## Container
@@ -12,7 +12,7 @@ Fixed-width integers are little-endian. Lengths are bytes. The header is 52 byte
 | Offset | Type | Field |
 | ---: | --- | --- |
 | 0 | byte[4] | ASCII `SNOB` |
-| 4 | u16 | Format version = 9 |
+| 4 | u16 | Format version = 10 |
 | 6 | u16 | Reserved = 0 |
 | 8 | u32 | Metadata size M, at most 1 MiB |
 | 12 | u32 | Compressed size C, 1 byte to 64 MiB |
@@ -55,15 +55,20 @@ The reader requires exact metadata consumption.
    including whitespace and line endings. Not recomputed from the prepared payload.
 7. `list<string> optimizations`, then `list<string> includedLibraries`.
 8. `list<(string id, string abiSignature)> functions`. MIR names and register signatures are local only.
-   In v9 the optional `connectToRuntimeTarget` callback uses `void(int,runtime_target::connection*)`.
+   Since v9 the optional `connectToRuntimeTarget` callback uses `void(int,runtime_target::connection*)`.
    The [loader](../../hi_snex/snex_snob/SnobCallableObject.cpp) handles internal per-placement
    `snexCableBindN` (`void(CableBinding*)`) and `snexCableValueN` (`void(double)`) records before public
    parameter setters. The delivery function shares the setter signature, not its parameter index or role.
    Each instance resolves its own functions and binds its cables again. No live host connection, binding or
    function address is serialized. These are existing v9 records, not additional fields.
 9. `list<(u8 isDebugCall, string id, string signature)> callbacks`. Flag is 0 or 1; ID is `Class::method`.
-10. `list<string> parameterUnits`: empty or one per parameter in index order.
-11. `list<(string owner, list<string> names)> parameterEnums`: unique scopes, including helper types.
+10. `u8 wrappedTemplateNode`: 0 or 1. This records the export context, not an exposure switch.
+    Raw functions are not reusable project nodes even when their callbacks match a node interface.
+11. `list<string> projectDependencies`: direct project type IDs, unique ASCII identifiers without
+    `project::` or `_poly`. No child bytes, factory indices or native addresses are embedded. Includes
+    references retained in deferred runtime branches. Resolve variants through the [host](runtime.md#cli-project-nodes).
+12. `list<string> parameterUnits`: empty or one per parameter in index order.
+13. `list<(string owner, list<string> names)> parameterEnums`: unique scopes, including helper types.
     Empty owner denotes global scope; other owners are valid identifiers. Each list is nonempty with
     unique valid identifiers excluding `NumParameters`.
 

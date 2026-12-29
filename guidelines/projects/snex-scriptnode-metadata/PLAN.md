@@ -42,3 +42,6 @@ Provide one reliable, qualified metadata catalogue for the entire scriptnode lib
 - [ ] C5 - Library-wide extraction, one-time migration and consumer coverage
   Requires: #C1, #C5.4
   Interview: pending
+- [ ] C6 - Project node catalogue and shared language metadata
+  Requires: #A
+  Interview: pending

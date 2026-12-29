@@ -80,7 +80,7 @@ struct SpanType : public ArrayTypeBase
 		{
 			d.setProperty("NumElements", numElements, nullptr);
 			// Compact spans omit individual items. Retain one layout for repeated native placement.
-			if (getElementType().containsHeapStorage())
+			if (getElementType().requiresPersistentStorage())
 			{
 				d.setProperty("ElementSize", (int)getElementSize(), nullptr);
 				d.addChild(getElementType().getComplexType()->createDataLayout(), -1, nullptr);
@@ -220,14 +220,8 @@ struct DynType : public ArrayTypeBase
 		}
 	}
 
-	/** Both representations use dynamic indexing, but only a borrowed descriptor may be rebound. */
-	enum class Storage { Borrowed, Owned };
-
 	/** Create the concrete type for dyn<T> or heap<T>. */
 	DynType(const TypeInfo& elementType_, Storage storage_ = Storage::Borrowed);
-
-	/** Return whether this descriptor owns its allocation rather than referring to another container. */
-	bool ownsStorage() const noexcept { return storage == Storage::Owned; }
 
 	bool hasDefaultConstructor() override
 	{
@@ -323,7 +317,6 @@ private:
 	/** Return the language template name, independent of user-defined aliases. */
 	const char* getContainerName() const noexcept { return ownsStorage() ? "heap" : "dyn"; }
 
-	const Storage storage;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DynType);
 };
@@ -676,16 +669,21 @@ struct StructType : public ComplexType,
 		setSizeFromObjectSize(sizeof(T));
 	}
 
+	/** Keep the declared member layout, but disallow value storage and copies. */
+	void setReferenceOnly() { referencePolicy = ReferencePolicy::ReferenceOnly; }
+
 	/** Register opaque native storage borrowed only for the duration of a call. */
-	template <typename T> void setReferenceOnly()
+	template <typename T> void setBorrowedOpaque()
 	{
 		jassert(memberData.isEmpty());
 		isExternalDefinition = true;
 		externalyDefinedSize = sizeof(T);
+		referencePolicy = ReferencePolicy::BorrowedOpaque;
 		borrowedAlignment = alignof(T);
 	}
 
-	bool isReferenceOnly() const { return borrowedAlignment != 0; }
+	bool isReferenceOnly() const { return referencePolicy != ReferencePolicy::Value; }
+	bool isBorrowedOpaque() const { return referencePolicy == ReferencePolicy::BorrowedOpaque; }
 
 	/** Native records and published analysis results must not retain borrowed pointers. */
 	enum class HeapLayout { Snex, Numeric };
@@ -758,6 +756,8 @@ private:
 	NamedValueSet internalProperties;
 	std::function<var(void*)> customDumpFunction;
 	size_t externalyDefinedSize = 0;
+	enum class ReferencePolicy { Value, ReferenceOnly, BorrowedOpaque };
+	ReferencePolicy referencePolicy = ReferencePolicy::Value;
 	size_t borrowedAlignment = 0;
 	TemplateParameter::List templateParameters;
 	Array<FunctionData> memberFunctions;

@@ -59,7 +59,10 @@ void convolution::setExternalData(const snex::ExternalData& d, int index)
 void convolution::prepare(PrepareSpecs specs)
 {
 	if (specs.blockSize == 1)
-		Error::throwError(Error::IllegalFrameCall);
+	{
+		specs.reportError(Error::IllegalFrameCall, 0, 0);
+		return;
+	}
 
 	prepareBase(specs.sampleRate, specs.blockSize);
 }

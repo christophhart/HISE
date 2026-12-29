@@ -106,6 +106,7 @@ int CommandLineRunner::compare()
 	// Keep the runner (logger, poly handler and definitions) alive as long as its compiled session.
 	struct Backend
 	{
+		Backend(const File& directory, const ProjectContext& context) : runner(directory, &context) {}
 		CommandLineRunner runner;
 		ScenarioBindings bindings;
 		Capture result;
@@ -121,7 +122,7 @@ int CommandLineRunner::compare()
 			throw UriError::fail("Unavailable comparison backend: " + name);
 		if (names.indexOf(name) != i)
 			throw UriError::fail("Duplicate comparison backend: " + name);
-		auto& program = *programs.emplace_back(std::make_unique<Backend>());
+		auto& program = *programs.emplace_back(std::make_unique<Backend>(workingDirectory, project));
 		auto& child = program.runner;
 		child.selectedMode = getHelp(function ? Action::Run : Action::Process);
 		child.options = options;

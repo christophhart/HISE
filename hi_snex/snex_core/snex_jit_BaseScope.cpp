@@ -365,15 +365,21 @@ static Result scheduleRootLifetime(Array<FunctionCollectionBase::NativeRoot>& ro
 		FunctionClass::Ptr fc = st.getFunctionClass();
 		auto ctor = fc->getSpecialFunction(FunctionClass::Constructor);
 		auto dtor = fc->getSpecialFunction(FunctionClass::Destructor);
-		if (!ctor.args.isEmpty() || ctor.function == nullptr || dtor.function == nullptr)
+		using Hook = void (*)(void*);
+		auto placement = st.getPlacement(reinterpret_cast<Hook>(ctor.function));
+		if (!ctor.args.isEmpty() || !placement || dtor.function == nullptr)
 		{
 			result = Result::fail("Missing native default constructor or destructor for " + st.toString());
 			return true;
 		}
 
-		using Hook = void (*)(void*);
-		roots.add({ id, offset, st.getRequiredByteSize(), reinterpret_cast<Hook>(ctor.function),
-		            reinterpret_cast<Hook>(dtor.function), {}, {}, {} });
+		FunctionCollectionBase::NativeRoot step;
+		step.id = id;
+		step.offset = offset;
+		step.size = st.getRequiredByteSize();
+		step.construct = std::move(placement);
+		step.destruct = reinterpret_cast<Hook>(dtor.function);
+		roots.add(std::move(step));
 		return false;
 	}, [&](StructType& st, size_t offset)
 	{

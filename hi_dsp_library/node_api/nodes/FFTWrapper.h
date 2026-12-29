@@ -122,6 +122,8 @@ private:
 	The default is a 2048-point Hann window with 75% overlap, normalised amplitudes
 	and the effect wrapper uses Inplace processing. After prepare(), structural
 	changes synchronously rebuild the transform and prepare the child again.
+	Invalid size, window and format indices retain the previous value. Each explicit
+	prepare reports them until a valid index is supplied for that setting.
 	Only change size, window, overlap or format from a non-audio control thread.
 	These are not modulation targets. Each playing voice needs its own instance.
 
@@ -243,8 +245,19 @@ protected:
 	juce::AudioBuffer<float> input; // Host history or the player's converted source window.
 
 private:
-	template <class Value> void changeSetting(Value& setting, Value value);
-	bool prepareWindows(int n, int hop, bool scale);
+	enum SettingBit { SizeBit = 1, FormatBit = 2, WindowBit = 4 };
+	int invalidSettings = 0;
+	bool pendingChange = false;
+	template <class Value> void changeSetting(Value& setting, Value value, int bit = 0, bool valid = true);
+
+	struct Windows
+	{
+		juce::HeapBlock<float> analysis, synthesis, weightTable;
+		float minimumWeight = 0.0f;
+		int maxOutputHop = 0;
+	};
+
+	bool prepareWindows(Windows& windows, int n, int hop, bool scale);
 	PrepareSpecs originalSpecs;
 	std::atomic<int> latency { 0 };
 	int order = firstOrder + (int)defaultSize;

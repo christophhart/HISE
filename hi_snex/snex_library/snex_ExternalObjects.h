@@ -129,6 +129,7 @@ struct ScriptnodeCallbacks
 	static int getParameterCallbackIndex(const String& p);
 
 	static ID getCallbackId(const NamespacedIdentifier& p);
+	static Result validateCallback(Compiler& compiler, const jit::FunctionData& method);
 	static bool isRuntimeTargetCallback(const jit::FunctionData& f);
 	static bool hasRuntimeTargetCallback(jit::StructType& receiver);
 

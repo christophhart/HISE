@@ -29,6 +29,131 @@ When the SNEX dev extension is installed, successful Debug builds also refresh i
 Restart the language server to use the update. Zed no longer needs the compiler on PATH.
 CLI tests still use the original build output.
 
+## Optional HISE project context
+
+Run from a directory containing `project_info.xml`, or select it with `--cwd`. No parent directories,
+input paths or HISE settings are searched for a project. Without the marker, normal standalone defaults
+apply and `{PROJECT_FOLDER}` is unavailable. Filesystem hosts can call `snex::cli::perform(args, directory)`
+without changing the process working directory. Nested commands inherit the project.
+
+```sh
+snex_compiler create --output:'{PROJECT_FOLDER}Filter.snex' --js
+snex_compiler process --input:'{PROJECT_FOLDER}Filter.snex' --output:default --export-metadata
+snex_compiler compile --input:'{PROJECT_FOLDER}Filter.snex'
+```
+
+The token selects a resource folder, not the project root. Project defaults also apply to ordinary
+relative and absolute inputs. Explicit paths still work. Current mappings:
+
+| Resource | Location under the project |
+|---|---|
+| Network source, XML and compiled node wildcard | `DspNetworks/Networks` |
+| `create --js`, JS wildcard and metadata fallback | `DspNetworks/Tests/Metadata` |
+| JS audio input wildcard, e.g. `TestSignal.file = "{PROJECT_FOLDER}drums.wav"` | `AudioFiles` |
+| `--output:default` renders and WAV output wildcard | `DspNetworks/Tests/renders` |
+| `--export-metadata` JSON, named after the actual WAV | `DspNetworks/Tests/Replay` |
+| Bare CSV filenames in `--trace` and `File.dumpCSV` | `DspNetworks/Tests/dumps` |
+| `export` without `--output` | `DspNetworks/Tests/Binaries/<name>` |
+
+Explicit `--js` wins, then sibling JS, then the matching filename in `Tests/Metadata`. Unprefixed JS
+resources remain relative to the script. Use a directory component such as `./trace.csv` to override the
+CSV default. Compiled and expanded files still default to siblings of the source.
+
+`--agent` reports `project.name` (directory name) and `project.root`. For native export the generated
+`.jucer` path is `projectFile` in project mode and `project` in standalone mode. `launch --list-configs`
+still returns just the configurations. Run `python3 tools/snex_compiler/test_project_context.py` after a Debug build.
+
+### Inspecting the project
+
+`snex_compiler project` reports the project name, root, version and one entry per logical node.
+It neither executes metadata scripts nor creates DSP or rebuilds files. Run it at the project root or
+pass `--cwd:/path/to/project`. Outside the root it can suggest a parent directory but never activates it.
+Combine the following flags, optionally with `--agent` for JSON (`project` and `nodes`).
+
+| Flag | Details |
+|---|---|
+| `--public-interface` | Parameters, external data, callbacks, channel support, polyphony and modulation |
+| `--dependencies` | Direct and reverse IDs, host requirements, missing dependencies and cycle diagnostics |
+| `--compile-settings` | Stored and resolved settings, using published parents for inherited values |
+| `--status` | Paths, compatibility, diagnostics, freshness, rebuild reasons and cache statistics |
+| `--verbose` | All four categories |
+| `--filter:<glob>` | Match an ID or DspNetworks-relative path case-insensitively, with optional `.snob` extension |
+| `--outdated` | Only nodes needing a rebuild |
+| `--errors` | Only nodes with diagnostics |
+
+```sh
+snex_compiler project --filter:'Networks/F*' --dependencies --status
+snex_compiler project --filter:'ThirdParty/*' --public-interface --agent
+```
+
+Filters do not remove edges to unselected nodes. The only inspection write is the discovery cache,
+`DspNetworks/Tests/.snex-cache.json`. Project commands refresh changed records on success. Use
+`--clear-cache` to discard the cached metadata and discover again without forcing compilation.
+
+### Publishing voice variants
+
+In project mode, `create`, `compile` and `process` treat SNEX files directly inside `DspNetworks/Networks`
+as voice-templated nodes (`template <int NV> struct Filter`). No `--wrap-node` is required there. Keep
+standalone root-function experiments outside this directory. `compile --poly` implies wrapping even outside
+project mode. It is not supported for network XML.
+
+```sh
+snex_compiler compile --input:'{PROJECT_FOLDER}Filter.snex' --poly
+snex_compiler validate --input:'{PROJECT_FOLDER}Filter.snob'
+snex_compiler validate --input:'{PROJECT_FOLDER}Filter_poly.snob'
+```
+
+`compile --poly` builds and checks both specializations before publishing either one. The normal destination
+is mono; its `_poly.snob` sibling is polyphonic. An explicit `--output` sets the mono destination. The
+`_poly` suffix is reserved. The compile report and optional dumps describe the requested polyphonic variant.
+`validate` reads the exact file named. Publishing a wrapped node without `--poly` retires its previous
+polyphonic sibling. Unrecognized `_poly` files are not silently overwritten or deleted. Both files are
+staged before replacement, with a mono backup for rollback on failure. Two filesystem renames are not
+crash-atomic; do not publish the same node concurrently.
+
+### Build settings and dependency compilation
+
+`create --js` generates a top-level literal. Keep the declaration independent of Javascript expressions:
+
+```js
+var BuildConfig = {
+    NumChannels: 2,
+    Optimizations: "O2",
+    Preprocessors: {},
+    Polyphonic: false
+};
+```
+
+Explicit `--channels`, `--optimizations` and numeric `-D` values override the node's settings. Omitted
+fields and individual definition keys inherit from the parent, then compiler defaults. Definitions are
+available to normal metadata code as `Preprocessors.NAME`. `-M` remains metadata-only. `Polyphonic`
+controls this node's publication, not that of its dependencies. Wrapping is not a BuildConfig option.
+
+When a required project node is missing or stale, the compiler resolves its children first and builds
+from project source. No initial manual publication is necessary. A failed rebuild stops the operation;
+the previous artifact stays on disk but is not used as a fallback. Resolve conflicting inherited settings
+on a shared dependency by declaring them in that dependency's BuildConfig. ThirdParty is read-only.
+
+### Using a project node
+
+With project context active, `project::Filter<NV>` selects the wrapped `Filter.snob` from the top level
+of `DspNetworks/Networks` or `DspNetworks/ThirdParty`. No include or wildcard is required. A polyphonic
+consumer prefers a compatible `Filter_poly.snob` and accepts a mono-only node. A broken or orphaned
+polyphonic variant is an error, not a request for mono fallback. Rebuild older artifacts in format 10.
+
+Declare owners as persistent node members. Each instance has its own DSP state. Forward references to
+helpers rather than constructing a node inside a callback. For example, inside a voice-templated parent:
+
+```cpp
+project::Filter<NV> filter;
+void prepare(PrepareSpecs ps) { filter.prepare(ps); }
+void reset() { filter.reset(); }
+void process(ProcessData<2>& data) { filter.process(data); }
+```
+
+The host supplies opaque instances. The standalone compiler does not load project DLLs. A parent SNOB
+contains direct logical dependency IDs, not the child artifacts. Keep those artifacts available when loading it.
+
 ## Convert between graph DSL and network XML
 
 ```text
@@ -411,6 +536,17 @@ and `parameterUnits` for the main node in declaration order. `parameterEnums` ma
 including helpers, to its ordered identifiers. The array index is the enum value and the array length
 is `NumParameters`. Unwrapped parameters use `global` (a colliding struct is shown as `::global`).
 Programs without parameter enums report `{}`. Processing the artifact no longer requires the source.
+
+### Processing callbacks
+
+`process --block-size:1` uses `processFrame`; larger blocks use `process`. A node may implement
+one, both or neither audio callback. The selected callback must support the test signal's channel
+count. An exact mono or stereo overload takes precedence over a dynamic overload. Frame processing
+supports mono and stereo signals only. The CLI does not synthesize missing callbacks.
+
+`compile --agent` and `validate --agent` report `blockChannelMask` and `frameChannelMask` from
+the SNOB's typed exports. Each mask combines mono (1), stereo (2) and dynamic (4); zero means no
+callback for that mode. Cable bindings remain separate exports, not inferred from these masks.
 
 Ordinary definitions are fixed at export. Numeric `RUNTIME_` definitions can be overridden on load:
 

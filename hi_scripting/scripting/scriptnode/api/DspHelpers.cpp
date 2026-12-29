@@ -69,20 +69,24 @@ void DspHelpers::increaseBuffer(snex::Types::heap<float>& b, const PrepareSpecs&
 		b.setSize(numElements);
 }
 
-void DspHelpers::setErrorIfFrameProcessing(const PrepareSpecs& ps)
+bool DspHelpers::setErrorIfFrameProcessing(const PrepareSpecs& ps)
 {
-	if (ps.blockSize == 1)
-		Error::throwError(Error::IllegalFrameCall);
+	if (ps.blockSize != 1)
+		return false;
+
+	ps.reportError(Error::IllegalFrameCall, 0, 0);
+	return true;
 }
 
-void DspHelpers::setErrorIfNotOriginalSamplerate(const PrepareSpecs& ps, NodeBase* n)
+bool DspHelpers::setErrorIfNotOriginalSamplerate(const PrepareSpecs& ps, NodeBase* n)
 {
 	auto original = n->getRootNetwork()->getOriginalSampleRate();
 
-	if (ps.sampleRate != original)
-	{
-		Error::throwError(Error::SampleRateMismatch, (int)original, (int)ps.sampleRate);
-	}
+	if (ps.sampleRate == original)
+		return false;
+
+	ps.reportError(Error::SampleRateMismatch, (int)original, (int)ps.sampleRate);
+	return true;
 }
 
 
@@ -126,12 +130,6 @@ void DspHelpers::validate(PrepareSpecs sp, PrepareSpecs rp)
 		Error::throwError(Error::SampleRateMismatch, sp.sampleRate, rp.sampleRate);
 	if (sp.blockSize != rp.blockSize)
 		Error::throwError(Error::BlockSizeMismatch, sp.blockSize, rp.blockSize);
-}
-
-void DspHelpers::throwIfFrame(PrepareSpecs ps)
-{
-	if (ps.blockSize == 1)
-		Error::throwError(Error::IllegalFrameCall);
 }
 
 }

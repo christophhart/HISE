@@ -69,13 +69,16 @@ struct Runtime::Helpers
 		return Result::ok();
 	}
 
-	static Result checkInterface(const Metadata& expected, const Metadata& actual)
+	static Result checkInterface(const Metadata& expected, const Metadata& actual, bool voicePair = false)
 	{
 		const auto& a = expected.nodeProperties;
 		const auto& b = actual.nodeProperties;
 #define CHECK_PROPERTY(field) if (a.field != b.field) return Result::fail("SNOB specialization changed " #field);
 		CHECK_PROPERTY(isModNode)
-		CHECK_PROPERTY(isPolyphonic)
+		if (!voicePair)
+		{
+			CHECK_PROPERTY(isPolyphonic)
+		}
 		CHECK_PROPERTY(hasTail)
 		CHECK_PROPERTY(isSuspendedOnSilence)
 		CHECK_PROPERTY(getFixChannelAmount)
@@ -100,6 +103,26 @@ struct Runtime::Helpers
 		return Result::ok();
 	}
 };
+
+Result Runtime::checkMetadata(const Artifact::Metadata& metadata, int channelCapacity)
+{
+	return Helpers::checkHeader(metadata, channelCapacity);
+}
+
+Result Runtime::checkVoicePair(const Artifact::Metadata& mono, const Artifact::Metadata& poly)
+{
+	if (mono.nodeProperties.isPolyphonic || !poly.nodeProperties.isPolyphonic)
+		return Result::fail("Expected mono and polyphonic SNOB variants");
+	if (mono.numChannels != poly.numChannels)
+		return Result::fail("SNOB variants have different channel counts");
+	if (mono.parameterUnits != poly.parameterUnits || mono.parameterEnums != poly.parameterEnums ||
+	    mono.parameters.size() != poly.parameters.size() ||
+	    (!mono.parameters.empty() && scriptnode::parameter::encoder(mono.parameters).writeItems() !=
+	                                  scriptnode::parameter::encoder(poly.parameters).writeItems()))
+		return Result::fail("SNOB variants have different parameter definitions");
+
+	return Helpers::checkInterface(mono, poly, true);
+}
 
 Runtime::Runtime() = default;
 Runtime::~Runtime() = default;
@@ -199,6 +222,7 @@ Result Runtime::load(const MemoryBlock& artifact, int channelCapacity,
 			next->scope.addOptimization(id);
 		if (!enableDebugCalls)
 			next->scope.addOptimization(jit::OptimizationIds::NoDebugCalls);
+		next->scope.projectNodes = projectNodes;
 		next->classes = next->scope.addRuntimeCallables(next->callbacks);
 		jit::Compiler compiler(next->scope);
 		compiler.setUseInterpreter(false);

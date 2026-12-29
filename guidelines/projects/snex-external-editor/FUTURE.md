@@ -36,6 +36,20 @@
 - Verify ordinary syntax highlighting with the executable missing. Restore the private copy and verify recovery.
 - Obtain explicit maintainer acceptance. Graph debugger checks, catalogue publication and protocol passes cannot supply it.
 
+## L6 - Project-aware document context and language services
+
+- [CLI handoff](../../snex/runtime.md#cli-project-nodes): keep the inventory scoped to its project. Inspect metadata via C6, not the build traversal or opaque factory. The CLI's ancestor suggestion is diagnostic only.
+
+- Take over the editor portion of former `snex-compiler-usability#M5`. Reuse the compiler's host-side project context and resource resolution and consume `snex-scriptnode-metadata#C6` records. Do not parse SNOBs in editor adapters.
+- Select context per document: explicit project configuration, then nearest enclosing HISE project, then standalone. Never use HISE's last-opened project or change CLI working-directory semantics. Decide how the embedded host supplies equivalent context.
+- Associate the correct catalogue and resource paths with each snapshot. Refresh on relevant project, artifact and document changes; invalidate stale completions and diagnostics without mutating unrelated sessions.
+
+### Acceptance
+
+- Verify simultaneous projects with overlapping IDs, project switches, standalone documents, project-relative resources and artifact changes without restarting the server.
+- Exercise graph `project.*` and handwritten `project::` completion, parameter and callback information and hover through shared language intelligence. Check the diagnostic token/type path separately from graph catalogue enumeration.
+- Report missing dependencies and stale artifacts and clear resolved diagnostics. Verify embedded and external consumers share the same semantics without DSP execution, automatic builds or native DLL loading.
+
 ## D1 - Standalone DAP adapter and interpreter launch
 
 - Audit `hi_snex/snex_interpreter/snex_Engine.{h,cpp}`, `hi_snex/snex_public/snex_Session.cpp`, `hi_snex/snex_components/snex_SnexSessionEditor.cpp` and `hi_tools/hi_dev/UriLocation.{h,cpp}` before adding instrumentation.

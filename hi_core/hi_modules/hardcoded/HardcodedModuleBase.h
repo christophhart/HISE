@@ -538,7 +538,7 @@ protected:
 
 	bool canProcessNode() const
 	{
-		return opaqueNode != nullptr && channelCountMatches && (!opaqueNode->ownsSnexNode() || snobPrepared);
+		return opaqueNode != nullptr && channelCountMatches && nodePrepared;
 	}
 
 	template <typename T> T* getOrCreate(ReferenceCountedArray<T>& list, int index)
@@ -579,7 +579,7 @@ protected:
 	ScopedPointer<scriptnode::OpaqueNode> opaqueNode;
 	ScopedPointer<scriptnode::dll::FactoryBase> factory;
 
-	bool snobPrepared = false;
+	bool nodePrepared = false;
 	bool snobFailed = false;
 	bool channelCountMatches = false;
 	int channelIndexes[NUM_MAX_CHANNELS];

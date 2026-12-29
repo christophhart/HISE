@@ -8,7 +8,7 @@ syntax use the [compiler guide](../../tools/snex_compiler/README.md).
 | Input | What executes | What to keep distinct |
 | --- | --- | --- |
 | Source in a dual-backend session | MIR JIT or interpreter | Two execution engines, one set of roots |
-| SNOB v9 | Locally compiled prepared source | Shared artifact bytes, separate runtime objects |
+| SNOB v10 | Locally compiled prepared source | Shared artifact bytes, separate runtime objects |
 | Native C++ export | Generated factory and compiled adapter | Adapter owns instance state |
 | Graph authoring | A linked network, optionally interpreted | Not proof of generated whole-network DSP |
 
@@ -58,7 +58,7 @@ exception unwinding through arbitrary MIR calls. See the
   restrictions on namespace definitions and implicit access to non-static root members from nested types or
   static functions. `#pragma snexclusive` opts a raw source out of those compatibility checks, not ordinary
   language diagnostics. The [native exporter](../../hi_snex/snex_cpp_builder/snex_jit_SnexSessionExporter.cpp)
-  rejects marked sources. Do not assume v9 reload restores the original creation context or opt-out.
+  rejects marked sources. The v10 wrapping flag does not restore the full creation context or opt-out.
 - Wrapped nodes keep processor state in `template <int NV> struct NodeName`. Voice specialization (`NV`)
   is independent of audio channel count. Match the resolved signature, not just the callback name. Block
   processing can use `ProcessData<1>`, `ProcessData<2>` or `ProcessDataDyn`; frame processing can use
@@ -218,6 +218,28 @@ shared compiler or dispatch code. See the [compiler guide](../../tools/snex_comp
   and shape differences. Record maximum and RMS error and first mismatch, not just peaks. Keep difference
   renders distinct across scenarios. Execution timings exclude compilation. Different debug-call counts are
   allowed; failed assertions are not. Native runner verification is separate from stand-in CLI tests.
+
+## CLI project nodes
+
+The [Debug compiler](../../tools/snex_compiler/README.md#inspecting-the-project) activates project context
+only at a working directory containing `project_info.xml`. [ProjectInventory](../../hi_snex/snex_cli/snex_ProjectInventory.h)
+groups immediate wrapped artifacts in `DspNetworks/Networks` and `DspNetworks/ThirdParty`. `Filter.snob`
+identifies `project.Filter` (`project::Filter<NV>` in SNEX). `Filter_poly.snob` is an optional compatible
+variant, never a separate node. Mono uses mono. Poly prefers poly and accepts mono only when the sibling
+is absent. Duplicate origins, corrupt variants and orphaned siblings are diagnostics, not fallback rules.
+
+[ProjectBuild](../../hi_snex/snex_cli/snex_ProjectBuild.cpp) plans the requested closure before publishing.
+Missing or stale project-owned children build before consumers. ThirdParty is immutable. A failed rebuild
+stops the operation rather than running old code. Inspection uses metadata only, does not execute JS or
+instantiate DSP, and can update the versioned discovery cache. Source-only files are not inventory entries.
+
+`CreateData::projectNodes` supplies a host `ProjectNodeProvider` to registration, export and nested load.
+`ProjectLibraryBuilder` knows no filesystem policy. The native lifetime schedule retains the placement
+callback. Each persistent placement owns an independent opaque instance; destruction goes back to the
+originating provider. Local ownership is rejected. Share artifact bytes, not mutable programs or voices.
+The CLI does not load DLLs. DLL adapters and migration of the backend snapshot below, frozen loading and
+editor integration are future host work. XML `--poly` stays guarded pending qualified child metadata and
+voice-isolation tests. The standalone handwritten path does not depend on XML support.
 
 ## Backend project nodes
 

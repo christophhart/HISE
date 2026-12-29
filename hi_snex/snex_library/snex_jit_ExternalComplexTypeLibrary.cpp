@@ -554,6 +554,7 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 
 	auto pId = pType->id;
 
+	pType->setReferenceOnly();
 	pType->addMember("data", TypeInfo(Types::ID::Pointer, true));
 	pType->addMember("events", TypeInfo(Types::ID::Pointer, true));
 	pType->addMember("numSamples", TypeInfo(Types::ID::Integer));
@@ -737,7 +738,8 @@ static void createProcessDataMembers(NamespaceHandler* handler, StructType* pTyp
 		as.inliner = Inliner::createHighLevelInliner(as.id, [safeTarget](InlineData* b)
 		{
 			auto data = b->toSyntaxTreeData();
-			data->target = new Operations::MemoryReference(data->location, data->object, TypeInfo(safeTarget.get(), false, true), 0);
+			auto view = TypeInfo(safeTarget.get(), data->object->getTypeInfo().isConst(), true);
+			data->target = new Operations::MemoryReference(data->location, data->object, view, 0);
 			return Result::ok();
 		});
 		pType->addTemplateSpecialisation(as);
@@ -1077,7 +1079,7 @@ juce::Result InbuiltTypeLibraryBuilder::registerTypes()
 	REGISTER_ORIGINAL_CPP_CLASS(c, SampleDataJIT, StereoSample);
 
 	auto connection = new StructType(NamespacedIdentifier::fromString("runtime_target::connection"));
-	connection->setReferenceOnly<hise::runtime_target::connection>();
+	connection->setBorrowedOpaque<hise::runtime_target::connection>();
 	SET_SNEX_DOCS(connection, RuntimeTargetConnection);
 	c.registerExternalComplexType(connection);
 

@@ -171,6 +171,9 @@ void Operations::ReturnStatement::process(BaseCompiler* compiler, BaseScope* sco
 			if (!isVoid() && actualType == Types::ID::Void)
 				throwError("function must return a value");
 
+			if (getTypeInfo().isReferenceOnly() && !getTypeInfo().canBindReferenceOnly(actualType))
+				throwError("Reference-only returns require a matching reference");
+
 			if(!isVoid())
 				setTypeForChild(0, getTypeInfo());
 
@@ -400,8 +403,8 @@ void Operations::Loop::process(BaseCompiler* compiler, BaseScope* scope)
 		}
 
 
-		if (!iterator.isReference() && iterator.typeInfo.containsHeapStorage())
-			location.throwError("Cannot iterate over owning heap storage by value. Use auto& instead");
+		if (!iterator.isReference() && iterator.typeInfo.requiresPersistentStorage())
+			location.throwError("Cannot iterate over owning storage by value. Use auto& instead");
 
 		compiler->namespaceHandler.setTypeInfo(iterator.id, NamespaceHandler::Variable, iterator.typeInfo);
 

@@ -197,7 +197,8 @@ StaticNodeProperties::StaticNodeProperties()
 
 bool StaticNodeProperties::isSupportingChannelCount(int numRequestedChannels) const
 {
-	if (!ok)
+	// Undefined is a wildcard for legacy DLLs, not for a discovered empty callback intersection.
+	if (!ok || (initialised && channelMaskFromDefinedCallbacks == UndefinedMask))
 		return false;
 
 	auto cm = channelMaskFromDefinedCallbacks;

@@ -464,8 +464,11 @@ snex::jit::BlockParser::StatementPtr BlockParser::parseComplexTypeDefinition(boo
 
 	auto typePtr = getCurrentComplexType();
 
-	if (currentTypeInfo.isReferenceOnly())
+	if (currentTypeInfo.isBorrowedOpaque())
 		location.throwError("Reference-only types are only allowed as const reference parameters");
+
+	if (currentTypeInfo.isReferenceOnly() && !currentTypeInfo.isRef())
+		location.throwError("Cannot construct or copy a reference-only type");
 
 	if (mustBeDestructor)
 		currentTypeInfo = TypeInfo(Types::ID::Void);
@@ -509,10 +512,15 @@ snex::jit::BlockParser::StatementPtr BlockParser::parseComplexTypeDefinition(boo
 	}
 	else
 	{
+		if (currentTypeInfo.isReferenceOnly() && (dynamic_cast<ClassParser*>(this) != nullptr
+		    || currentType != JitTokens::assign_))
+			location.throwError("Reference-only locals require a reference initialiser");
+
 		while (matchIf(JitTokens::comma))
 			ids.add(rootId.getChildId(parseIdentifier()));
 
-		auto n = new ComplexTypeDefinition(location, ids, currentTypeInfo);
+		// Keep the declaration owned if parsing its initialiser throws before it enters the tree.
+		ReferenceCountedObjectPtr<ComplexTypeDefinition> n = new ComplexTypeDefinition(location, ids, currentTypeInfo);
 
 		CommentAttacher ca(*this);
 
@@ -522,7 +530,11 @@ snex::jit::BlockParser::StatementPtr BlockParser::parseComplexTypeDefinition(boo
 		if (matchIf(JitTokens::assign_))
 		{
 			if (currentType == JitTokens::openBrace)
+			{
+				if (t.isReferenceOnly())
+					location.throwError("Cannot construct a reference-only type");
 				n->addInitValues(parseInitialiserList());
+			}
 			else
             {
                 auto expr = parseExpression();
@@ -539,7 +551,7 @@ snex::jit::BlockParser::StatementPtr BlockParser::parseComplexTypeDefinition(boo
             }
 		}
 
-		return addConstructorToComplexTypeDef(n, ids);
+		return addConstructorToComplexTypeDef(n.get(), ids);
 	}
 }
 
@@ -550,10 +562,12 @@ snex::jit::BlockParser::StatementPtr BlockParser::addConstructorToComplexTypeDef
     currentTypeInfo = def->getTypeInfo();
 
 	// ClassParser handles persistent members separately. Reject locals before inserting cleanup calls.
-	if (!currentTypeInfo.isRef() && currentTypeInfo.containsHeapStorage())
+	if (!currentTypeInfo.isRef() && currentTypeInfo.requiresPersistentStorage())
+	{
 		location.throwError("Cannot declare local " + currentTypeInfo.toString() +
-		                    ": owning heaps must be persistent class members to avoid realtime deallocation "
+		                    ": owners must be persistent class members to avoid realtime deallocation "
 		                    "at scope exit. Use a reference or a borrowed view instead");
+	}
 
 	if (!currentTypeInfo.isRef() && currentTypeInfo.isComplexType() && currentTypeInfo.getComplexType()->hasConstructor())
 	{

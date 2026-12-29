@@ -1484,18 +1484,6 @@ void DspNetworkCompileExporter::createMainCppFile(Context& ctx, bool isDllMainFi
 		}
 
 		{
-			b << "DLL_EXPORT ErrorC getError()";
-			StatementBlock bk(b);
-			b << "return f.getError();";
-		}
-
-		{
-			b << "DLL_EXPORT void clearError()";
-			StatementBlock bk(b);
-			b << "f.clearError();";
-		}
-
-		{
 			b << "DLL_EXPORT int getNumNeuralModels()";
 			StatementBlock bk(b);
 			b << "#if HISE_INCLUDE_RT_NEURAL";

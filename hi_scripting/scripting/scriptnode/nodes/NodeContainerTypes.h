@@ -287,7 +287,7 @@ public:
             using WrappedObjectType = NodeBase;
             
             void reset() { if(get() != nullptr) get()->reset(); }
-            void prepare(PrepareSpecs ps) { if (get() != nullptr) get()->prepare(ps); }
+            void prepare(PrepareSpecs ps) { if (get() != nullptr) get()->prepareWithDiagnostics(ps); }
 			template <typename PT> void process(PT& d)
 			{
 #if USE_BACKEND
@@ -482,19 +482,30 @@ public:
 		if (!hasFixedParameters())
 			return;
 
-		obj.setOversamplingFactor(newFactor);
-
-		// We need to call this dynamically because the DynamicSerialProcessor::prepare does nothing
-		if(lastSpecs)
-			prepareNodes(lastSpecs);
+		updateOversampling([&]() { obj.setOversamplingFactor(newFactor); });
     }
 
 	void setFilterType(double filterType)
     {
-	    obj.setFilterType((int)filterType);
+		updateOversampling([&]() { obj.setFilterType((int)filterType); });
+	}
 
-		if(lastSpecs)
-			prepareNodes(lastSpecs);
+	template <typename Setter> void updateOversampling(Setter setter)
+	{
+		if (!lastSpecs)
+		{
+			setter();
+			return;
+		}
+
+		getRootNetwork()->getExceptionHandler().runPreparation(this, lastSpecs, [&]()
+		{
+			ScopedErrorDetector detector(lastSpecs);
+			setter();
+			// DynamicSerialProcessor::prepare does not visit the interpreted children.
+			if (detector.isOk())
+				prepareNodes(lastSpecs);
+		});
     }
     
     bool hasFixedParameters() const final override { return true; }
@@ -699,8 +710,8 @@ public:
                 
                 if(originalSpecs)
                 {
-                    parent->prepare(originalSpecs);
-                    parent->getRootNetwork()->runPostInitFunctions();
+					if (parent->prepareWithDiagnostics(originalSpecs))
+						parent->getRootNetwork()->runPostInitFunctions();
                 }
 			}
 			else
@@ -1158,8 +1169,8 @@ public:
 		ps.numChannels = getCurrentChannelAmount();
 		ps.voiceIndex = lastVoiceIndex;
 
-		prepare(ps);
-		getRootNetwork()->runPostInitFunctions();
+		if (prepareWithDiagnostics(ps))
+			getRootNetwork()->runPostInitFunctions();
 	}
 
 	int getBlockSizeForChildNodes() const override

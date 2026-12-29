@@ -289,9 +289,97 @@ struct WrapperTests : public UnitTest
 
 	
 
+	struct FFTPrepareProbe
+	{
+		SN_GET_SELF_AS_OBJECT(FFTPrepareProbe);
+
+		void prepare(PrepareSpecs ps)
+		{
+			++prepares;
+			if (reject)
+				ps.reportError(scriptnode::Error::InitialisationError, 0, ps.blockSize);
+		}
+
+		void reset() { ++resets; }
+		void process(ProcessDataDyn& data) { bins = data.getNumSamples(); }
+
+		bool reject = false;
+		int prepares = 0, resets = 0, bins = 0;
+	};
+
+	/** Setup: A mono FFT with a child that can reject spectral dimensions.
+	 *  Scenario: Retry invalid settings, correct them independently and change the live plan.
+	 *  Expected: Explicit prepare reports every pending error. Only accepted plans replace the live FFT.
+	 */
+	void testFFTPreparation()
+	{
+		beginTest("FFT settings survive invalid writes and clear independently");
+		using FFT = wrap::fft<FFTPrepareProbe>;
+		PolyHandler handler(false);
+		PrepareSpecs ps { 48000.0, 64, 1, &handler };
+		FFT node;
+		auto checkPrepare = [&](int count, int code)
+		{
+			PolyHandler::ScopedPrepareError scope(&handler);
+			node.prepare(ps);
+			const auto& errors = scope.getErrors();
+			expectEquals(errors.getNumErrors(), count);
+			for (int i = 0; i < errors.getNumStored(); ++i)
+				expect(errors[i].error == code);
+		};
+
+		node.setFFTSize(FFT::FFTSize::S64);
+		node.setFFTSize(-1.0);
+		node.setFFTSize(10.0);
+		node.setDataFormat(0.5);
+		node.setWindowType(std::numeric_limits<double>::quiet_NaN());
+		expectEquals(node.getFFTSize(), 64);
+		checkPrepare(3, scriptnode::Error::IllegalBlockSize);
+		checkPrepare(3, scriptnode::Error::IllegalBlockSize);
+		node.setFFTSize(FFT::FFTSize::S64);
+		checkPrepare(2, scriptnode::Error::IllegalBlockSize);
+		node.setDataFormat(FFT::DataFormat::NormalisedMagPhase);
+		checkPrepare(1, scriptnode::Error::IllegalBlockSize);
+		node.setWindowType((int)FFT::WindowType::Hann);
+		expectEquals(node.obj.prepares, 0);
+		ps.numChannels = 0;
+		checkPrepare(1, scriptnode::Error::ChannelMismatch);
+		ps.numChannels = 1;
+		node.setOverlap(0.0);
+		checkPrepare(1, scriptnode::Error::IllegalBlockSize);
+		expectEquals(node.obj.prepares, 0);
+		node.setOverlap(0.75);
+		checkPrepare(0, 0);
+		expectEquals(node.obj.prepares, 1);
+
+		beginTest("FFT runtime edits keep the previous plan until the child accepts a replacement");
+		node.setWindowType(-1.0);
+		node.setFFTSize(FFT::FFTSize::S128);
+		checkPrepare(1, scriptnode::Error::IllegalBlockSize);
+		expectEquals(node.obj.prepares, 1);
+		node.setOverlap(0.0);
+		node.setWindowType((int)FFT::WindowType::Hann);
+		expectEquals(node.getLatency(), 64);
+		expectEquals(node.obj.prepares, 1);
+		node.obj.reject = true;
+		node.setOverlap(0.75);
+		expectEquals(node.obj.prepares, 2);
+		expectEquals(node.obj.resets, 0);
+		checkPrepare(1, scriptnode::Error::InitialisationError);
+		expectEquals(node.getLatency(), 64);
+		float samples[64] = {};
+		float* ptr = samples;
+		ProcessData<1> data(&ptr, 64);
+		node.process(data);
+		expectEquals(node.obj.bins, 33);
+		node.obj.reject = false;
+		checkPrepare(0, 0);
+		expectEquals(node.getLatency(), 128);
+	}
+
 	void runTest() override
 	{
-		
+		testFFTPreparation();
 		testOpaqueNodes();
 
 		//testBypassWrappers();

@@ -67,6 +67,7 @@ public:
 
 	StringArray usedRuntimeSignatures;
 	bool checkRawCpp = false;
+	std::function<Result(const FunctionData&)> validateExport;
 	bool lacksRootReceiver(BaseScope* scope) const;
 
 	static String cppError(const String& reason)

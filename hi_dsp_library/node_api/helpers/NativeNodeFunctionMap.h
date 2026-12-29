@@ -88,19 +88,6 @@ struct NativeNodeInfo
 */
 struct NativeNodeFunctionMap
 {
-	// Report native failures without unwinding through generated MIR frames.
-	template <typename T> static void prepareTarget(T& target, PrepareSpecs ps)
-	{
-		try
-		{
-			target.prepare(ps);
-		}
-		catch (const Error& e)
-		{
-			ps.reportError(e.error, e.expected, e.actual);
-		}
-	}
-
 	// Like extra_mod and pitch_mod, the SNEX global modulator has one fixed provider.
 	template <int NV> using GlobalMod = core::global_mod<NV, runtime_target::indexers::fix_hash<1>,
 	                                                    modulation::config::dynamic>;
@@ -258,19 +245,55 @@ struct SnexCallableObjectNode : public mothernode,
 		return definedCallbacks;
 	}
 
+private:
+	bool prepareFailed = false;
+
+public:
 	void prepare(PrepareSpecs ps)
 	{
-		auto f = getScriptnodeCallback(CallbackSlot::prepare);
+		prepareForModes(ps, ps.blockSize != 1, ps.blockSize == 1);
+	}
 
-		if (auto func = f.second)
+	void prepareForModes(PrepareSpecs ps, bool needsBlock, bool needsFrame)
+	{
+		auto f = getScriptnodeCallback(CallbackSlot::prepare);
+		prepareFailed = false;
+
+		PolyHandler::ScopedPrepareError scope(ps.voiceIndex);
+		ScopedErrorDetector detector(ps);
+		// Unlike legacy DLLs, an empty discovered mask means no callback for this mode.
+		auto supports = [&](StaticNodeProperties::ChannelMask mask)
 		{
-			Error error;
-			PolyHandler::ScopedPrepareError scope(ps.voiceIndex, error);
+			return mask != 0 && StaticNodeProperties::isChannelMatch(ps.numChannels, mask);
+		};
+		const bool missingBlock = needsBlock && !supports(getBlockChannels());
+		const int fixed = getScriptnodeFunctions()->nodeProperties.getFixChannelAmount;
+		if (fixed != -1 && ps.numChannels != fixed)
+		{
+			prepareFailed = true;
+			ps.reportError(Error::ChannelMismatch, fixed, ps.numChannels);
+		}
+		else if (missingBlock || (needsFrame && !supports(getFrameChannels())))
+		{
+			prepareFailed = true;
+			ps.reportError(missingBlock ? Error::MissingBlockCallback : Error::MissingFrameCallback,
+			               ps.numChannels, getBlockChannels() | (getFrameChannels() << 3));
+		}
+		else if (auto func = f.second)
+		{
 			if (auto obj = f.first)
 				prototypes::call1_obj<CallbackSlot::prepare, PrepareSpecs>(obj, func, ps);
 			else
 				prototypes::call1<CallbackSlot::prepare, PrepareSpecs>(func, ps);
-			if (!error.isOk()) throw error;
+		}
+
+		if (prepareFailed || !detector.isOk())
+		{
+			prepareFailed = true;
+			// Only the native host may throw, after returning from generated code.
+			if (scope.isOutermost() && scope.getErrors().getNumStored() != 0)
+				throw scope.getErrors()[0];
+			return;
 		}
 
 		reset();
@@ -306,6 +329,9 @@ struct SnexCallableObjectNode : public mothernode,
 
 	void reset()
 	{
+		if (prepareFailed)
+			return;
+
 		auto f = getScriptnodeCallback(CallbackSlot::reset);
 
 		if (auto func = f.second)
@@ -319,13 +345,16 @@ struct SnexCallableObjectNode : public mothernode,
 
 	template <typename PD> void process(PD& data)
 	{
+		if (prepareFailed)
+			return;
+
 		static constexpr CallbackSlot CB = prototypes::getFromProcessData<PD>();
 
 		if constexpr (CB == CallbackSlot::processDyn)
 		{
 			const auto nc = data.getNumChannels();
 
-			if (nc < 3 && (getChannelConfigMask() & nc) != 0)
+			if (nc < 3 && (getBlockChannels() & nc) != 0)
 			{
 				if (nc == 1)
 				{
@@ -339,6 +368,12 @@ struct SnexCallableObjectNode : public mothernode,
 					return;
 				}
 			}
+		}
+
+		else if ((getBlockChannels() & data.getNumChannels()) == 0)
+		{
+			process(data.template as<ProcessDataDyn>());
+			return;
 		}
 
 		auto f = getScriptnodeCallback(CB);
@@ -381,13 +416,16 @@ struct SnexCallableObjectNode : public mothernode,
 
 	template <typename FD> void processFrame(FD& data)
 	{
+		if (prepareFailed)
+			return;
+
 		static constexpr CallbackSlot CB = prototypes::getFromProcessData<FD>();
 
 		if constexpr (CB == CallbackSlot::processFrameDyn)
 		{
 			const auto nc = data.size();
 
-			if (nc < 3 && (getChannelConfigMask() & nc) != 0)
+			if (nc < 3 && (getFrameChannels() & nc) != 0)
 			{
 				if (nc == 1)
 				{
@@ -401,6 +439,13 @@ struct SnexCallableObjectNode : public mothernode,
 					return;
 				}
 			}
+		}
+
+		else if ((getFrameChannels() & data.size()) == 0)
+		{
+			dyn<float> dynamicFrame(data.begin(), data.size());
+			processFrame(dynamicFrame);
+			return;
 		}
 
 		auto f = getScriptnodeCallback(CB);

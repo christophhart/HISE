@@ -58,6 +58,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		Lsp,
 		ExpandGraph,
 		Convert,
+		Project,
 		numActions
 	};
 
@@ -95,6 +96,14 @@ struct CommandLineRunner : public UriErrorLogger,
 		DumpCpp,
 		Parameters,
 		WorkingDirectory,
+		ClearCache,
+		PublicInterface,
+		Dependencies,
+		CompileSettings,
+		Status,
+		Filter,
+		Outdated,
+		Errors,
 		RuntimeJavascript,
 		ChannelCount,
 		Verbose,
@@ -150,7 +159,7 @@ struct CommandLineRunner : public UriErrorLogger,
 
 	static OptionData getHelp(Options o, Action a=Action::Unknown);
 
-	CommandLineRunner();
+	explicit CommandLineRunner(const File& directory, const ProjectContext* inherited = nullptr);
 	InvocationResult finish(int code);
 
 	String getUriProcessorId() const override;
@@ -163,6 +172,15 @@ struct CommandLineRunner : public UriErrorLogger,
 	int perform();
 
 private:
+
+	File workingDirectory;
+	ProjectContext project;
+	bool nestedInvocation;
+	BuildConfig buildConfig;
+	var buildOverrides { new DynamicObject() };
+	void resolveBuildConfig(const BuildSettings& parent, const String& dependency);
+	struct ProjectBuild;
+	void resolveProjectInputs();
 
 	void resetReport();
 	void logMessage(const String& message);
@@ -178,8 +196,11 @@ private:
 
 	int performAction();
 	int printVersion();
+	int inspectProject();
 	int printHelp();
 	int compile();
+	int compileVariant(MemoryBlock& bytes, String& ast, String& mir);
+	void publishVariants(const File& destination, const MemoryBlock& mono, const MemoryBlock* poly);
 	int exportProject();
 	int launch();
 	int executeCommands(const Array<StringArray>& commands, const JavascriptSource& source, const String& name);
@@ -211,7 +232,7 @@ private:
 	bool prepareGraphFile(const File& source, String& text, bool singleNetwork);
 #endif
 	int validateInternal(const File& f);
-	int validateArtifact(const MemoryBlock& bytes, const File& destination = {});
+	int validateArtifact(const MemoryBlock& bytes, const File& destination = {}, const MemoryBlock* mono = nullptr);
 	void prepareNetworkInput();
 	String networkSource, networkId;
 	int create();

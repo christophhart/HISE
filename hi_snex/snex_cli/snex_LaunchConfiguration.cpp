@@ -11,6 +11,12 @@ static bool isDefinitionName(const String& name)
 	       name.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_");
 }
 
+static bool validDefinition(const Identifier& name, const var& value, bool allowStrings)
+{
+	return isDefinitionName(name.toString()) && (value.isInt() || value.isInt64() ||
+	       (value.isDouble() && std::isfinite((double)value)) || (allowStrings && value.isString()));
+}
+
 static bool parseDefinitionNumber(const String& text, var& value)
 {
 	if (text.isEmpty() || !text.containsOnly("0123456789+-.eE"))
@@ -142,9 +148,7 @@ struct LaunchConfiguration
 		for (const auto& item : object->getProperties())
 		{
 			const auto& v = item.value;
-			if (!isDefinitionName(item.name.toString()) ||
-			    !(v.isInt() || v.isInt64() || (v.isDouble() && std::isfinite((double)v)) ||
-			      (key == Identifier("metadata") && v.isString())))
+			if (!validDefinition(item.name, v, key == Identifier("metadata")))
 				return Result::fail("Invalid " + key.toString() + " definition: " + item.name.toString());
 			if (!dest.hasProperty(item.name)) // Explicit CLI definitions take precedence.
 				dest.getDynamicObject()->setProperty(item.name, v);
@@ -300,8 +304,17 @@ struct LaunchConfiguration
 
 int CommandLineRunner::launch()
 {
-	const auto entry = getInputUri();
+	auto entry = getInputUri();
 	const auto source = getJavascriptSource();
+#if !SNEX_CLI_EMBEDDED
+	// A project metadata entry may not live beside the source it describes.
+	if (project.active() && entry.endsWithIgnoreCase(".js") && !input::exists(input::sibling(entry, "snex"))
+	    && !input::exists(input::sibling(entry, "h")))
+	{
+		auto file = project.resolve(File(entry).getFileName(), ProjectContext::Resource::Network);
+		entry = file.getFullPathName();
+	}
+#endif
 	if (hasOption(Options::ListConfigs))
 		options.erase(Options::Agent); // Discovery always emits a single bare JSON object.
 	LaunchConfiguration config;
@@ -320,6 +333,10 @@ int CommandLineRunner::launch()
 		return 0;
 	}
 
+#if !SNEX_CLI_EMBEDDED
+	// Discovery saw the effective definitions. Only caller overrides may outrank the target's config.
+	preprocessors = buildOverrides["Preprocessors"].clone();
+#endif
 	const auto name = getOption(Options::Config, "default");
 	if (hasOption(Options::WorkingDirectory))
 		launchOverrides.add("--cwd:" + getFile("").getFullPathName());
@@ -351,7 +368,7 @@ int CommandLineRunner::executeCommands(const Array<StringArray>& commands, const
 	{
 		if (commands.size() == 1 && scenarios.size() <= 1)
 			break;
-		CommandLineRunner check;
+		CommandLineRunner check(workingDirectory, &project);
 		if (check.parse(args) != 0)
 			return 1;
 		check.options.erase(Options::Agent);
@@ -386,7 +403,7 @@ int CommandLineRunner::executeCommands(const Array<StringArray>& commands, const
 	Array<var> reports;
 	for (const auto& args : commands)
 	{
-		CommandLineRunner child;
+		CommandLineRunner child(workingDirectory, &project);
 		child.launchSource = fromConfig ? source : launchSource;
 		child.scenarios = scenarios;
 		child.expandedInput = !fromConfig;

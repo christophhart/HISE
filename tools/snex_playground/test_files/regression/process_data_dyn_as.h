@@ -2,9 +2,9 @@
 BEGIN_TEST_DATA
   f: test
   ret: int
-  args: int
-  input: 2
-  output: 2
+  args: ProcessData<2>
+  input: "zero2.wav"
+  output: "zero2.wav"
   error: ""
   filename: "regression/process_data_dyn_as"
 END_TEST_DATA
@@ -14,10 +14,13 @@ END_TEST_DATA
  *  Scenario: Cast it to a fixed two-channel reference.
  *  Expected: The reference exposes the fixed channel count without copying the object.
  */
-int test(int channels)
+int checkChannels(ProcessDataDyn& data)
 {
-	ProcessDataDyn data;
-	data.numChannels = channels;
 	auto& fixed = data.as<ProcessData<2>>();
 	return fixed.getNumChannels();
+}
+
+int test(ProcessData<2>& input)
+{
+	return checkChannels(input.as<ProcessDataDyn>()) - 2;
 }

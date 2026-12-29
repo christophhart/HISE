@@ -249,6 +249,8 @@ struct OpaqueNode
 
 	void initialise(ObjectWithValueTree* n);
 	void prepare(PrepareSpecs ps);
+	/** Block hosts can receive one-sample buffers. Envelopes also dispatch a frame at note-on. */
+	void prepareForBlockProcessing(PrepareSpecs ps, bool needsInitialFrame = false);
 	void process(ProcessDataDyn& data);
 	void processFrame(MonoFrame& d);
 	void processFrame(StereoFrame& d);
@@ -372,8 +374,6 @@ namespace dll
 
 		virtual int getHash(int index) const = 0;
 
-		virtual Error getError() const = 0;
-		virtual void clearError() const = 0;
 
 		virtual bool isThirdPartyNode(int index) const = 0;
 
@@ -449,9 +449,6 @@ namespace dll
 			items.add(i);
 		}
 
-		Error getError() const override;
-
-		void clearError() const override;
 	};
 
 	/** A reference counted object around a dynamic library and functions
@@ -460,7 +457,7 @@ namespace dll
 	{
 		// This is just used to check whether the dll is deprecated and needs to be recompiled...
 		// (It will be bumped whenever a breaking change into the DLL API is introduced)...
-		static constexpr int DllUpdateCounter = 13;
+		static constexpr int DllUpdateCounter = 14;
 
 		using Ptr = ReferenceCountedObjectPtr<ProjectDll>;
 
@@ -473,8 +470,6 @@ namespace dll
 			InitOpaqueNode,
 			DeInitOpaqueNode,
 			GetNumDataObjects,
-			GetError,
-			ClearError,
 			IsThirdPartyNode,
 			GetDLLVersionCounter,
 			GetNumNeuralModels,
@@ -500,8 +495,6 @@ namespace dll
 		typedef void(*InitOpaqueNode)(scriptnode::OpaqueNode*, int, bool);
 		typedef void(*DeInitOpaqueNode)(scriptnode::OpaqueNode*);
 		typedef int(*GetNumDataObjects)(int, int);
-		typedef Error(*GetError)();
-		typedef void(*ClearError)();
 		typedef bool(*IsThirdPartyNode)(int);
 		typedef int(*GetDllVersionCounter)();
 		typedef int(*GetNumNeuralModels)();
@@ -530,9 +523,6 @@ namespace dll
 
 		void deInitOpaqueNode(OpaqueNode* n);
 
-		void clearError() const;
-
-		Error getError() const;
 
 		ProjectDll(const File& f);
 
@@ -635,9 +625,6 @@ namespace dll
 
 		bool isThirdPartyNode(int index) const override;
 
-		void clearError() const override;
-
-		Error getError() const override;
 		
 		void deinitOpaqueNode(scriptnode::OpaqueNode* n) override;
 

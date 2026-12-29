@@ -49,7 +49,7 @@ struct Artifact
 {
 	// Bump this when the SNOB header or metadata layout changes. Native calling
 	// convention changes require a separate abiVersion bump.
-	static constexpr uint16_t FormatVersion = 9;
+	static constexpr uint16_t FormatVersion = 10;
 	static constexpr uint32_t LanguageVersion = 1;
 	static constexpr uint32_t LibraryVersion = 1;
 
@@ -62,6 +62,8 @@ struct Artifact
 	*/
 	struct ExportedFunction
 	{
+		Types::SnexCallableObjectBase::FunctionCollection::CallbackSlot processingSlot() const;
+
 		String id;
 		String mirSignature;
 		String abiSignature;
@@ -81,11 +83,16 @@ struct Artifact
 
 	struct Metadata
 	{
+		/** Derived from typed exports without loading or running the program. */
+		Types::SnexCallableObjectBase::FunctionCollection::ProcessingChannels getProcessingChannels() const;
+
 		var preprocessors { new DynamicObject() };
 		String sourceHash;
 		StringArray optimizations;
 		StringArray includedLibraries;
 		StringArray runtimePreprocessors;
+		bool wrappedTemplateNode = false;
+		StringArray projectDependencies;
 		std::vector<ExportedFunction> functions;
 		std::vector<CallbackRequirement> callbacks;
 		/** File-format version read from the file header. */
@@ -143,6 +150,8 @@ struct Artifact
 	    This only captures the bytes; use read() to check whether they form a valid .snob file.
 	*/
 	static Result readStream(InputStream& stream, MemoryBlock& artifact);
+	/** Header identity for invalidating metadata caches. Not a substitute for validating the bytes. */
+	static String cacheIdentity(InputStream& stream);
 
 	/** Returns a SHA-256 checksum of the source's UTF-8 bytes as a hexadecimal string.
 	    Whitespace and line endings are significant. This can detect whether a saved program

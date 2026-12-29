@@ -11,17 +11,21 @@ namespace faust {
 
 struct FaustVersionChecker
 {
-	static void checkFaustVersion()
+	static Error getVersionError() noexcept
 	{
 		static constexpr int faustVersion = FAUSTMAJORVERSION * 1000000 + FAUSTMINORVERSION * 1000 + FAUSTPATCHVERSION;
 
 		// 2.74.6 is required from now on...
 		static constexpr int minFaustVersion = 2 * 1000000 + 74 * 1000 + 6;
 
-		if(faustVersion < minFaustVersion)
+		Error error;
+		if (faustVersion < minFaustVersion)
 		{
-			scriptnode::Error::throwError(Error::OldFaustVersion, minFaustVersion, faustVersion);
+			error.error = Error::OldFaustVersion;
+			error.expected = minFaustVersion;
+			error.actual = faustVersion;
 		}
+		return error;
 	}
 };
 
@@ -94,8 +98,15 @@ template <int NV, class ParameterClass> struct faust_base_wrapper
 		for(auto f: faustDsp)
 			f->buildUserInterface(&ui);
 
-		init();
-		
+		if (sampleRate > 0)
+		{
+			// JIT compilation has no PrepareSpecs. Its native caller catches setup diagnostics.
+			auto error = getChannelError();
+			if (!error.isOk())
+				throw error;
+			init();
+		}
+
 		return true;
 	}
 
@@ -118,21 +129,27 @@ template <int NV, class ParameterClass> struct faust_base_wrapper
 			resizeBuffer();
 		}
 
-		FaustVersionChecker::checkFaustVersion();
+		auto error = FaustVersionChecker::getVersionError();
+		if (error.isOk())
+			error = getChannelError();
 
-		// recompile if sample rate changed
-		int newSampleRate = (int)specs.sampleRate;
-		if (newSampleRate != sampleRate) {
+		if (!error.isOk())
+		{
+			specs.reportError(error.error, error.expected, error.actual);
+			return;
+		}
+
+		const int newSampleRate = (int)specs.sampleRate;
+		if (newSampleRate != sampleRate)
+		{
 			sampleRate = newSampleRate;
-			// init samplerate
 			init();
 		}
-		else
-			throwErrorIfChannelMismatch();
 	}
 
-	void throwErrorIfChannelMismatch()
+	Error getChannelError()
 	{
+		Error error;
 		if (auto first = faustDsp.getFirst())
 		{
 			auto numInputs = first->getNumInputs();
@@ -149,17 +166,18 @@ template <int NV, class ParameterClass> struct faust_base_wrapper
 				// Reset the sample rate so that it will be initialised the next prepare() call
 				sampleRate = 0;
 
-				scriptnode::Error::throwError(Error::IllegalFaustChannelCount, numHiseChannels, encodedChannelCount);
+				error.error = Error::IllegalFaustChannelCount;
+				error.expected = numHiseChannels;
+				error.actual = encodedChannelCount;
 			}
 		}
+		return error;
 	}
 
-	void init() 
+	void init()
 	{
 		if (initialisedOk() && sampleRate > 0)
 		{
-			throwErrorIfChannelMismatch();
-            
             ScopedZoneSetter szs(this->ui);
             
 			for(auto f: this->faustDsp)

@@ -199,6 +199,7 @@ void CallableObject::finaliseRuntimeCallables()
 	}
 #endif
 
+	instance.setProjectNodes(cd.projectNodes);
 	instance.setRuntimeDefinitions(cd.preprocessors);
 	instance.setEnableDebugCalls(!cd.optimizations.contains(jit::OptimizationIds::NoDebugCalls));
 	{
@@ -253,18 +254,8 @@ Result CallableObject::initialiseScriptnodeFunctions()
 				return FC::CallbackSlot::reset;
 			if (f.id == "prepare" && f.abiSignature == "void(PrepareSpecs*)")
 				return FC::CallbackSlot::prepare;
-			if (f.id == "process" && f.abiSignature == "void(ProcessData<1>*)")
-				return FC::CallbackSlot::process1;
-			if (f.id == "process" && f.abiSignature == "void(ProcessData<2>*)")
-				return FC::CallbackSlot::process2;
-			if (f.id == "process" && f.abiSignature == "void(ProcessDataDyn*)")
-				return FC::CallbackSlot::processDyn;
-			if (f.id == "processFrame" && f.abiSignature == "void(span<float, 1>*)")
-				return FC::CallbackSlot::processFrame1;
-			if (f.id == "processFrame" && f.abiSignature == "void(span<float, 2>*)")
-				return FC::CallbackSlot::processFrame2;
-			if (f.id == "processFrame" && f.abiSignature == "void(dyn<float>*)")
-				return FC::CallbackSlot::processFrameDyn;
+			if (auto slot = f.processingSlot(); slot != FC::CallbackSlot::unknown)
+				return slot;
 			if (f.id == "handleHiseEvent" && f.abiSignature == "void(HiseEvent*)")
 				return FC::CallbackSlot::handleHiseEvent;
 			if (f.id == "handleModulation" && f.abiSignature == "int(double*)")

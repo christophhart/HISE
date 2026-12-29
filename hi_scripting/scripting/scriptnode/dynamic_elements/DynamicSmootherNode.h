@@ -70,15 +70,11 @@ namespace control
 			{
 				NodeBase* n = nc->node.get();
 				
-				try
-				{
-					ScriptnodeExceptionHandler::validateMidiProcessingContext(n);
-					n->getRootNetwork()->getExceptionHandler().removeError(n);
-				}
-				catch (Error& e)
-				{
-					n->getRootNetwork()->getExceptionHandler().addError(n, e);
-				}
+				auto& handler = n->getRootNetwork()->getExceptionHandler();
+				if (ScriptnodeExceptionHandler::isInMidiProcessingContext(n))
+					handler.removeError(n, Error::NoMatchingParent);
+				else
+					handler.addCustomError(n, Error::NoMatchingParent, {});
 
 				contextChecked = true;
 			}

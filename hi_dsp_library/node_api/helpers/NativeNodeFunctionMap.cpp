@@ -63,13 +63,7 @@ struct NativeNodeFunctionMap::Helpers
 			jassert(result.second || result.first->second == pointer);
 		};
 
-		if constexpr (prototypes::check::connectToRuntimeTarget<T>::value)
-			add("prepare_vp_PrepareSpecs", (void*)+[](void* p, PrepareSpecs* ps)
-			{
-				prepareTarget(*static_cast<T*>(p), *ps);
-			});
-		else
-			add("prepare_vp_PrepareSpecs", (void*)static_wrappers<T>::prepare);
+		add("prepare_vp_PrepareSpecs", (void*)static_wrappers<T>::prepare);
 		add("handleHiseEvent_vp_HiseEvent", (void*)static_wrappers<T>::handleHiseEvent);
 		add("reset_v", (void*)static_wrappers<T>::reset);
 

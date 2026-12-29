@@ -68,6 +68,7 @@ public:
 	*/
 	void setEnableDebugCalls(bool shouldEnable) { enableDebugCalls = shouldEnable; }
 	void setRuntimeDefinitions(const var& values) { runtimeDefinitions = values; }
+	void setProjectNodes(std::shared_ptr<ProjectNodeProvider> provider) { projectNodes = std::move(provider); }
 	void setDumpTargets(String* ast, String* mir) { astDump = ast; mirDump = mir; }
 	static Result describeSource(const jit::JitObject& object, Artifact::Metadata& metadata,
 	                             std::map<String, void*>* addresses);
@@ -89,6 +90,12 @@ public:
 	            const SnexCallableObjectBase::RuntimeCallableList& runtimeCallables);
 
 	static std::pair<Result, Artifact::Metadata> parseMetadata(const MemoryBlock& artifact, int channelCapacity);
+
+	/** Checks that two published voice specializations expose the same node interface. */
+	static Result checkVoicePair(const Artifact::Metadata& mono, const Artifact::Metadata& poly);
+
+	/** Validate already decoded metadata without constructing a program. */
+	static Result checkMetadata(const Artifact::Metadata& metadata, int channelCapacity);
 
 	/** Checks a saved program without creating executable functions or running it.
 
@@ -131,6 +138,7 @@ private:
 	std::unique_ptr<State> state;
 	bool enableDebugCalls = true;
 	var runtimeDefinitions;
+	std::shared_ptr<ProjectNodeProvider> projectNodes;
 	jit::FunctionCollectionBase::InitialState* initialState = nullptr;
 	String* astDump = nullptr;
 	String* mirDump = nullptr;

@@ -196,8 +196,13 @@ StringArray Compiler::getUsedRuntimeSignatures() const
 
 void Compiler::setContext(SnexCallableObjectBase::CreateData::Context context, bool exclusive)
 {
-	rawContext = context != SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
+	wrappedTemplateNode = context == SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
+	rawContext = !wrappedTemplateNode;
 	snexExclusive = rawContext && exclusive;
+	compiler->validateExport = [this](const FunctionData& method)
+	{
+		return ScriptnodeCallbacks::validateCallback(*this, method);
+	};
 }
 
 JitObject Compiler::compileJitObject(const juce::String& code)

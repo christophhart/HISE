@@ -203,12 +203,19 @@ snex::jit::BlockParser::StatementPtr CodeParser::parseVariableDefinition()
 			bool isConst = s.isConst();
 			bool isRef = s.isReference();
 
-			s.typeInfo = expr->getTypeInfo().withModifiers(isConst, isRef);
+			auto source = expr->getTypeInfo();
+			if (isRef && source.isReferenceOnly() && source.isConst())
+				isConst = true;
+
+			s.typeInfo = source.withModifiers(isConst, isRef);
 		}
 	}
 
-	if (s.typeInfo.isReferenceOnly())
+	if (s.typeInfo.isBorrowedOpaque())
 		varLocation.throwError("Cannot store or alias a reference-only parameter");
+
+	if (s.typeInfo.isReferenceOnly() && !s.typeInfo.isRef())
+		varLocation.throwError("Cannot copy a reference-only type. Use auto& instead");
 
 	if (compiler->namespaceHandler.getSymbolType(s.id) != NamespaceHandler::Unknown)
 		location.throwError("Duplicate symbol " + s.toString());

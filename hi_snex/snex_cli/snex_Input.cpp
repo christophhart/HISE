@@ -55,6 +55,10 @@ static StringArray inputs(const CommandLineRunner& runner, const String& input)
 			continue;
 		}
 		auto path = token.replaceCharacter('\\', '/');
+#if !SNEX_CLI_EMBEDDED
+		if (path.startsWith("{PROJECT_FOLDER}"))
+			path = runner.getFile(path).getFullPathName().replaceCharacter('\\', '/');
+#endif
 		StringArray matches;
 #if SNEX_CLI_EMBEDDED
 		ignoreUnused(runner);
@@ -112,8 +116,30 @@ static String resolveLaunchInput(const String& path, const String& javascriptUri
 #if SNEX_CLI_EMBEDDED
 	return path;
 #else
+	if (path.startsWith("{PROJECT_FOLDER}"))
+		return path;
 	return File(javascriptUri).getSiblingFile(path).getFullPathName();
 #endif
+}
+
+#if !SNEX_CLI_EMBEDDED
+static File metadataFile(const ProjectContext& project, const File& source)
+{
+	auto sibling = source.withFileExtension("js");
+	if (project.active() && !sibling.existsAsFile())
+	{
+		auto file = project.resolve(sibling.getFileName(), ProjectContext::Resource::Metadata);
+		if (file.existsAsFile()) return file;
+	}
+	return sibling;
+}
+#endif
+
+static Result readArtifact(const File& file, MemoryBlock& bytes)
+{
+	FileInputStream stream(file);
+	if (!stream.openedOk()) return stream.getStatus();
+	return snob::Artifact::readStream(stream, bytes);
 }
 
 static std::pair<bool, String> readFile(const File& file)
@@ -205,12 +231,12 @@ CommandLineRunner::JavascriptSource CommandLineRunner::getJavascriptSource() con
 		return { file.getFullPathName(), file.getParentDirectory(), input::readFile(file) };
 	}
 
-	const auto uri = input::sibling(getInputUri(), "js");
 #if SNEX_CLI_EMBEDDED
-	auto root = getFile("");
+	const auto uri = input::sibling(getInputUri(), "js");
+	return { uri, getFile(""), getUriContent(uri) };
 #else
-	auto root = File(uri).getParentDirectory();
+	const auto file = input::metadataFile(project, File(getInputUri()));
+	return { file.getFullPathName(), file.getParentDirectory(), input::readFile(file) };
 #endif
-	return { uri, root, getUriContent(uri) };
 }
 }

@@ -337,7 +337,10 @@ struct Artifact::Helpers
 				return Result::fail("Invalid callback metadata");
 		}
 
-		// Format 9 always writes both counts, including for parameterless programs.
+		out.writeBool(m.wrappedTemplateNode);
+		if (!writeList(out, m.projectDependencies)) return Result::fail("Invalid project dependencies");
+
+		// Always write both counts, including for parameterless programs.
 		if ((!m.parameterUnits.isEmpty() && m.parameterUnits.size() != (int)m.parameters.size()) ||
 		    !writeList(out, m.parameterUnits)) return Result::fail("Invalid SNOB parameter units");
 		if (m.parameterEnums.size() > maxListEntries) return Result::fail("Too many parameter scopes");
@@ -421,6 +424,14 @@ struct Artifact::Helpers
 			m.callbacks.push_back(std::move(callback));
 		}
 
+		uint8_t wrapped = 0;
+		if (!r.read(&wrapped, 1) || wrapped > 1 || !readList(r, m.projectDependencies)) return false;
+		m.wrappedTemplateNode = wrapped != 0;
+		seen.clear();
+		for (const auto& id : m.projectDependencies)
+			if (id.isEmpty() || id.endsWithIgnoreCase("_poly") || CharacterFunctions::isDigit(id[0]) ||
+			    !id.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") ||
+			    !seen.insert(id).second) return false;
 		if (!readList(r, m.parameterUnits) ||
 		    (!m.parameterUnits.isEmpty() && m.parameterUnits.size() != (int)m.parameters.size())) return false;
 		if (!r.readU16(count) || count > maxListEntries) return false;
@@ -470,6 +481,14 @@ struct Artifact::Helpers
 		}
 	};
 };
+
+String Artifact::cacheIdentity(InputStream& stream)
+{
+	Helpers::Header header;
+	if (header.read(stream).failed()) return {};
+	return String::toHexString(header.storedHash, sizeof(header.storedHash), 0) + ":" +
+	       String(LanguageVersion) + ":" + String(LibraryVersion) + ":" + String((int64)Helpers::dictionaryId());
+}
 
 Result Artifact::readStream(InputStream& stream, MemoryBlock& artifact)
 {
@@ -626,6 +645,34 @@ bool Artifact::matchesPreprocessor(const MemoryBlock& input, const Identifier& i
 	return matchesPreprocessor(stream, id, value);
 }
 
+auto Artifact::ExportedFunction::processingSlot() const
+	-> Types::SnexCallableObjectBase::FunctionCollection::CallbackSlot
+{
+	using Slot = Types::SnexCallableObjectBase::FunctionCollection::CallbackSlot;
+	if (id == "process")
+	{
+		if (abiSignature == "void(ProcessData<1>*)") return Slot::process1;
+		if (abiSignature == "void(ProcessData<2>*)") return Slot::process2;
+		if (abiSignature == "void(ProcessDataDyn*)") return Slot::processDyn;
+	}
+	else if (id == "processFrame")
+	{
+		if (abiSignature == "void(span<float, 1>*)") return Slot::processFrame1;
+		if (abiSignature == "void(span<float, 2>*)") return Slot::processFrame2;
+		if (abiSignature == "void(dyn<float>*)") return Slot::processFrameDyn;
+	}
+	return Slot::unknown;
+}
+
+auto Artifact::Metadata::getProcessingChannels() const
+	-> Types::SnexCallableObjectBase::FunctionCollection::ProcessingChannels
+{
+	Types::SnexCallableObjectBase::FunctionCollection::ProcessingChannels channels;
+	for (const auto& f : functions)
+		channels.add(f.processingSlot());
+	return channels;
+}
+
 var Artifact::Metadata::toJSON() const
 {
 	auto auto2var = [](const auto& x) -> var
@@ -649,6 +696,8 @@ var Artifact::Metadata::toJSON() const
 	obj->setProperty("numChannels", numChannels);
 	obj->setProperty("abiVersion", abiVersion);
 	obj->setProperty("formatVersion", formatVersion);
+	obj->setProperty("wrappedTemplateNode", wrappedTemplateNode);
+	obj->setProperty("projectDependencies", var(projectDependencies));
 	obj->setProperty("languageVersion", LanguageVersion);
 	obj->setProperty("libraryVersion", LibraryVersion);
 	obj->setProperty("dictionaryId", (int64)Helpers::dictionaryId());
@@ -658,6 +707,9 @@ var Artifact::Metadata::toJSON() const
 
 	obj->setProperty("callbacks", auto2var(callbacks));
 
+	const auto channels = getProcessingChannels();
+	obj->setProperty("blockChannelMask", (int)channels.block);
+	obj->setProperty("frameChannelMask", (int)channels.frame);
 	obj->setProperty("functions", auto2var(functions));
 	obj->setProperty("nodeProperties", nodeProperties.toJSON());
 	Array<var> parameterIds;

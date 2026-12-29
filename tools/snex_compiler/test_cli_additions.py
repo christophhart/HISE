@@ -47,6 +47,146 @@ class CliAdditions(unittest.TestCase):
         path.write_text(data, encoding="ascii")
         return path
 
+    def test_processing_capabilities(self):
+        self.frames = 8
+        self.write_chain_input(2)
+        self.write('Probe.js', 'var TestSignal = {file:"input.wav"};')
+        stereo = 'void processFrame(span<float, 2>& f) { f[0] = 0.25f; f[1] = 0.5f; }'
+        mono = 'void processFrame(span<float, 1>& f) { f[0] = 0.25f; }'
+        block = 'void process(ProcessData<2>& d) { d[0][0] = 0.5f; }'
+        dynamic = 'void process(ProcessDataDyn& d) { d[0][0] = 0.5f; }'
+        dynamic_frame = 'void processFrame(dyn<float>& f) { f[0] = 0.25f; }'
+        self.write('Stereo.js', 'var TestSignal = {sampleRate:48000, data:[Signal.silence(64), Signal.silence(64)]};')
+        cases = [(stereo, (0, 2), 2, 1), (block, (2, 0), 2, 64), (block + mono, (2, 1), 1, 1),
+                 (dynamic + mono, (4, 1), 2, 64), (dynamic_frame, (0, 4), 2, 1), ('', (0, 0), 2, 64)]
+        for body, masks, channels, size in cases:
+            with self.subTest(masks=masks):
+                self.write('Probe.snex', 'template <int NV> struct Probe { void prepare(PrepareSpecs ps) {} '
+                           'void reset() {} ' + body + ' };')
+                for command, path, flags in [('compile', 'Probe.snex', ['--wrap-node']),
+                                             ('validate', 'Probe.snob', [])]:
+                    report = json.loads(self.cli(command, '--input:' + path, '--agent', *flags))
+                    self.assertEqual((report['blockChannelMask'], report['frameChannelMask']), masks)
+                for backend in ('debug', 'jit', 'snob'):
+                    path = 'Probe.snob' if backend == 'snob' else 'Probe.snex'
+                    flags = [] if backend == 'snob' else ['--wrap-node']
+                    if any(masks):
+                        samples = self.render_chain(path, channels, backend, size, *flags)
+                        self.assertAlmostEqual(samples[0], 0.5 if size == 64 else 0.25, delta=0.00001)
+                        if masks == (0, 2):
+                            self.assertAlmostEqual(samples[1], 0.5, delta=0.00001)
+                    for mask, invalid_size in zip(masks, (64, 1)):
+                        if not (mask & 6):  # Neither stereo nor dynamic.
+                            result = self.cli('process', '--input:' + path, '--backend:' + backend, '--js:Stereo.js',
+                                              '--block-size:' + str(invalid_size), '--output:blocked.wav',
+                                              *flags, fail=True)
+                            self.assertFalse((self.root / 'blocked.wav').exists())
+                            frame = invalid_size == 1
+                            mode = 'frame' if frame else 'block'
+                            self.assertIn(f'Missing required stereo {mode}-processing callback', result)
+                            self.assertIn('void processFrame(span<float, 2>& data)' if frame else
+                                          'void process(ProcessData<2>& data)', result)
+                            available = result.split('Available processing callbacks:')[1]
+                            if not any(masks):
+                                self.assertIn('none', available)
+                            if masks[0] == 2:
+                                self.assertIn('void process(ProcessData<2>& data)', available)
+
+    def test_fixed_channels_constrain_dynamic_callback(self):
+        self.write('Fixed.snex', '''template <int NV> struct Fixed
+{
+    static constexpr int getFixChannelAmount() { return 1; }
+    void prepare(PrepareSpecs ps) {}
+    void reset() {}
+    void process(ProcessDataDyn& d) {}
+};''')
+        self.write('Fixed.js', 'var TestSignal = {sampleRate:48000, data:[Signal.silence(64), Signal.silence(64)]};')
+        self.cli('compile', '--input:Fixed.snex', '--wrap-node')
+        for backend in ('debug', 'jit', 'snob'):
+            path = 'Fixed.snob' if backend == 'snob' else 'Fixed.snex'
+            flags = [] if backend == 'snob' else ['--wrap-node']
+            result = self.cli('process', '--input:' + path, '--backend:' + backend, *flags, fail=True)
+            self.assertIn('Channel mismatch: expected 1, got 2', result)
+
+    def test_fixed_channels_missing_callback_at_prepare(self):
+        self.write('Fixed.snex', '''template <int NV> struct Fixed {
+            static constexpr int getFixChannelAmount() { return 2; }
+            void prepare(PrepareSpecs ps) {} void reset() {}
+            void process(ProcessData<1>& d) {}
+        };''')
+        self.write('Fixed.js', 'var TestSignal = {sampleRate:48000, data:[Signal.silence(64), Signal.silence(64)]};')
+        self.cli('compile', '--input:Fixed.snex', '--wrap-node')
+        for backend in ('debug', 'jit', 'snob'):
+            path = 'Fixed.snob' if backend == 'snob' else 'Fixed.snex'
+            flags = [] if backend == 'snob' else ['--wrap-node']
+            result = self.cli('process', '--input:' + path, '--backend:' + backend, '--block-size:64',
+                              *flags, fail=True)
+            self.assertIn('void process(ProcessData<2>& data)', result)
+            self.assertIn('void process(ProcessData<1>& data)', result)
+
+    def test_reserved_callback_signatures(self):
+        for invalid in ('int processFrame(span<float, 2>& f) { return 1; }',
+                        'void processFrame(span<float, 2> f) {}', 'void process(int x) {}',
+                        'void processFrame(const span<float, 2>& f) {}', 'void handleHiseEvent(int e) {}'):
+            for wrapped in (True, False):
+                with self.subTest(callback=invalid, wrapped=wrapped):
+                    body = ('void prepare(PrepareSpecs ps) {} void reset() {} '
+                            'void process(ProcessData<2>& d) {} ' + invalid)
+                    self.write('Probe.snex', 'template <int NV> struct Probe {' + body + '};' if wrapped else body)
+                    flags = ['--wrap-node'] if wrapped else []
+                    result = self.cli('compile', '--input:Probe.snex', *flags, fail=True)
+                    self.assertIn('Invalid callback signature', result)
+                    self.assertIn('Expected:', result)
+
+    def test_cable_without_audio_callbacks(self):
+        self.write('Cable.snex', '''#include <math>
+#include <parameter>
+#include <routing>
+template <int NV> struct Cable
+{
+    math::mul<1> target;
+    routing::global_cable<SN_RUNTIME_TARGET(65), parameter::plain<math::mul<1>, 0>> cable;
+    Cable() { cable.getParameter().connect<0>(target); }
+    void connectToRuntimeTarget(bool add, const runtime_target::connection& c)
+    {
+        cable.connectToRuntimeTarget(add, c);
+    }
+    void prepare(PrepareSpecs ps) { cable.prepare(ps); }
+    void reset() {}
+};''')
+        report = json.loads(self.cli('compile', '--input:Cable.snex', '--wrap-node', '--agent'))
+        loaded = json.loads(self.cli('validate', '--input:Cable.snob', '--agent'))
+        self.assertEqual(loaded['functions'], report['functions'])
+        self.assertEqual((loaded['blockChannelMask'], loaded['frameChannelMask']), (0, 0))
+        self.assertTrue({'snexCableBind0', 'snexCableValue0', 'connectToRuntimeTarget'}.issubset(
+            f['id'] for f in loaded['functions']))
+
+    def test_block_only_modulation(self):
+        self.write('Meter.snex', '''#include <math>
+#include <parameter>
+#include <core>
+#include <wrap>
+template <int NV> struct Meter
+{
+    wrap::mod<parameter::plain<math::mul<1>, 0>, core::peak> meter;
+    math::mul<1> mul;
+    Meter() { meter.getParameter().connect<0>(mul); }
+    void prepare(PrepareSpecs ps) { meter.prepare(ps); mul.prepare(ps); }
+    void reset() { meter.reset(); mul.reset(); }
+    void process(ProcessData<2>& d) { meter.process(d); mul.process(d); }
+};''')
+        self.write('Meter.js', 'var TestSignal = {file:"input.wav"};')
+        self.frames = 128
+        self.inputs = [(16384, 16384)] * 64 + [(8192, 8192)] * 64
+        self.write_chain_input(2)
+        self.cli('compile', '--input:Meter.snex', '--wrap-node')
+        for backend in ('debug', 'jit', 'snob'):
+            path = 'Meter.snob' if backend == 'snob' else 'Meter.snex'
+            flags = [] if backend == 'snob' else ['--wrap-node']
+            samples = self.render_chain(path, 2, backend, 64, *flags)
+            for i, sample in enumerate(samples):
+                self.assertAlmostEqual(sample, 0.25 if i < 128 else 0.0625, delta=0.00001)
+
     def test_wrapped_inherited_chain(self):
         source = self.write('Network.snex', '''#include <math>
 #include <parameter>
@@ -63,9 +203,52 @@ template <int NV> struct Network: public container::chain<parameter::empty, math
             for callback in ('process', 'processFrame'):
                 self.assertEqual([f['id'] for f in report['functions']].count(callback), 2)
         source.unlink()
-        loaded = json.loads(self.cli('validate', '--input:Network.snob', '--agent', '--poly'))
+        mono = json.loads(self.cli('validate', '--input:Network.snob', '--agent'))
+        self.assertFalse(mono['nodeProperties']['isPolyphonic'])
+        loaded = json.loads(self.cli('validate', '--input:Network_poly.snob', '--agent'))
         self.assertEqual(loaded['functions'], report['functions'])
         self.assertEqual(loaded['nodeProperties'], report['nodeProperties'])
+
+    def test_project_variant_publication(self):
+        self.write('project_info.xml', '<ProjectSettings/>')
+        self.cli('create', '--output:{PROJECT_FOLDER}Probe.snex')
+        source = self.root / 'DspNetworks/Networks/Probe.snex'
+        self.assertIn('template <int NV> struct Probe', source.read_text())
+        args = ['compile', '--input:' + str(source), '--agent']
+        self.cli(*args, '--poly')
+        mono, poly = source.with_suffix('.snob'), source.with_name('Probe_poly.snob')
+        for path, expected in ((mono, False), (poly, True)):
+            info = json.loads(self.cli('validate', '--input:' + str(path), '--agent'))
+            self.assertEqual(info['nodeProperties']['isPolyphonic'], expected)
+        original = (mono.read_bytes(), poly.read_bytes())
+        text = source.read_text()
+        source.write_text('void reset() {}', encoding='ascii')
+        self.cli(*args, '--poly', fail=True)
+        self.assertEqual((mono.read_bytes(), poly.read_bytes()), original)
+        source.write_text('''template <int NV> struct Probe {
+            void prepare(PrepareSpecs ps) {}
+            void reset() {}
+            static constexpr int getFixChannelAmount() { return NV; }
+        };''', encoding='ascii')
+        self.assertIn('SNOB specialization changed getFixChannelAmount', self.cli(*args, '--poly', fail=True))
+        self.assertEqual((mono.read_bytes(), poly.read_bytes()), original)
+        source.write_text(text, encoding='ascii')
+        self.cli(*args)
+        self.assertTrue(mono.is_file())
+        self.assertFalse(poly.exists())
+
+    def test_variant_output_collisions(self):
+        self.write('Probe.snex', 'template <int NV> struct Probe { void prepare(PrepareSpecs ps) {} void reset() {} };')
+        args = ['compile', '--input:Probe.snex']
+        self.assertIn('reserved _poly', self.cli(*args, '--output:Alt_poly.snob', fail=True))
+        sibling = self.write('Alt_poly.snob', 'unrelated')
+        self.cli(*args, '--output:Alt.snob', '--poly', fail=True)
+        self.assertEqual(sibling.read_text(), 'unrelated')
+        self.assertFalse((self.root / 'Alt.snob').exists())
+        sibling.unlink()
+        self.cli(*args, '--output:Alt.snob', '--poly')
+        self.assertTrue(sibling.is_file())
+        self.assertTrue((self.root / 'Alt.snob').is_file())
 
     def test_wrapped_inherited_parameters(self):
         fixture = Path(__file__).parent / 'graph_tests/handwritten/DriveVolume.snex'
@@ -107,11 +290,14 @@ var Listeners = {
     frames = 2049
     inputs = [(8192, -16384), (-4096, 1024), (0, 4096), (16384, -8192)]
 
-    def render_chain(self, path, channels, backend, block, *options):
+    def write_chain_input(self, channels):
         with wave.open(str(self.root / 'input.wav'), 'wb') as audio:
             audio.setparams((channels, 2, 48000, 0, 'NONE', ''))
-            audio.writeframes(b''.join(struct.pack('<' + 'h' * channels, *self.inputs[i % 4][:channels])
+            audio.writeframes(b''.join(struct.pack('<' + 'h' * channels, *self.inputs[i % len(self.inputs)][:channels])
                                        for i in range(self.frames)))
+
+    def render_chain(self, path, channels, backend, block, *options):
+        self.write_chain_input(channels)
         output = self.root / f'{backend}-{channels}-{block}.wav'
         output.unlink(missing_ok=True)
         self.cli('process', '--input:' + path, '--backend:' + backend, '--block-size:' + str(block),
@@ -161,6 +347,7 @@ var Listeners = {
         return (folder / (name + '.xml')).read_text(encoding='ascii')
 
     def check_xml_deployment(self, name, channels, ids, gains):
+        self.write_chain_input(channels)
         xml = ET.fromstring(self.network_xml(name))
         xml.set('CompileChannelAmount', str(channels))
         source = self.write(name + '.xml', ET.tostring(xml, encoding='unicode'))
@@ -1008,7 +1195,7 @@ var Listeners = {onFinish: function(result) {
         source.unlink()
         args = ['--input:MainNode.snob', '--channels:1']
         info = json.loads(self.cli('validate', *args, '--agent'))
-        self.assertEqual(info['formatVersion'], 9)
+        self.assertEqual(info['formatVersion'], 10)
         self.assertEqual(info['parameterIds'], ['Volume'])
         self.assertEqual(info['parameterEnums'], {'Trim': ['Bypass', 'InputGain'], 'MainNode': ['Volume']})
         self.assertIn('1 tests passed', self.cli('process', *args))
@@ -1154,7 +1341,7 @@ void nothing(int x) {}
         target = "--input:Dispatch.snob"
         info = json.loads(self.cli("validate", target, "--agent"))
         self.assertEqual(info["hash"], digest)
-        self.assertEqual(info["formatVersion"], 9)
+        self.assertEqual(info["formatVersion"], 10)
         self.assertIn("channel capacity mismatch", self.cli("validate", target, "--channels:1", fail=True))
         self.assertIn("Output: 12", self.cli("run", target, "--function:test"))
         self.assertIn("Output: 9", self.cli("run", target, "--function:main", "--args:-3"))
@@ -1361,7 +1548,7 @@ Preprocessors.VALUE = 99;''')
                 self.assertIn(f"Output: {expected}", out)
         self.cli("compile", "--input:Calc.snex", "-DENABLED", *definitions)
         info = json.loads(self.cli("validate", "--input:Calc.snob", "--agent"))
-        self.assertEqual(info["formatVersion"], 9)
+        self.assertEqual(info["formatVersion"], 10)
         self.assertEqual(info["parameterIds"], [])
         self.assertEqual(info['parameterEnums'], {})
         self.assertEqual(info["abiVersion"], 1)

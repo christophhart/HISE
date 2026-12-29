@@ -97,10 +97,12 @@ class ScriptnodeExceptionHandler
 	{
 		bool operator==(const Item& other) const;
 
-		String toString(const String& customErrorMessage) const;
+		String toString() const;
 
 		WeakReference<NodeBase> node;
 		Error error;
+		String customErrorMessage;
+		bool preparation = false;
 		
 	};
 
@@ -108,13 +110,36 @@ public:
 
 	static bool isInMidiProcessingContext(NodeBase* b);
 
-	static void validateMidiProcessingContext(NodeBase* b);
+	static void validateMidiProcessingContext(NodeBase* b, const PrepareSpecs& ps);
 
 	bool isOk() const noexcept;
 
 	void addCustomError(NodeBase* n, Error::ErrorCode c, const String& errorMessage);
 
-	void addError(NodeBase* n, Error e, const String& errorMessage = {});
+	void addError(NodeBase* n, Error e, const String& errorMessage = {}, bool preparation = false);
+
+	/** Some parameter setters synchronously reprepare their wrapped node. Include the setter itself. */
+	template <typename Function> bool runPreparation(NodeBase* n, PrepareSpecs specs, Function&& prepare)
+	{
+		PolyHandler::ScopedPrepareError scope(specs.voiceIndex);
+		PolyHandler::ScopedPrepareError::ScopedNode node(scope);
+		ScopedErrorDetector detector(specs);
+		try
+		{
+			prepare();
+		}
+		catch (const Error& e)
+		{
+			// Legacy native validators can still throw until migrated to PrepareSpecs.
+			if (specs.voiceIndex != nullptr)
+				specs.reportError(e.error, e.expected, e.actual);
+			else
+				node.first = e;
+		}
+
+		updatePrepareError(n, node.first);
+		return node.first.isOk() && detector.isOk();
+	}
 
 	void removeError(NodeBase* n, Error::ErrorCode errorToRemove=Error::numErrorCodes);
 	bool canBeAutofixed(NodeBase* node, Error error);
@@ -137,9 +162,12 @@ private:
 	// Some processors call the root directly after checking isOk(). A cleared diagnostic
 	// must not make a retired or partially initialised network runnable again.
 	bool networkStopped = false;
+	bool needsRootPrepare = false;
 	bool hasFailedProjectNode() const;
 
-	String customErrorMessage;
+	void updatePrepareError(NodeBase* n, Error error);
+	void refreshNodeDiagnostic(NodeBase* n) const;
+	bool canRetryPreparation() const;
 	Array<Item> items;
 };
 
