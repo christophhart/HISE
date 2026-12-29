@@ -132,17 +132,9 @@ private:
 			errors.push_back({ e.offset, "Use @" + e.path + " for an existing instance" });
 		resolveImport(e.path, e.offset);
 		validateArguments(e.path, e.arguments, e.offset);
-		if (!formals.contains(e.path) && !ast.declarations.count(e.path) && e.path != "chain"
-		    && e.path != "container.chain"
-		    && e.path != "frame" && e.path != "offline" && e.path != "empty"
-		    && e.path != "fix_block" && e.path != "modchain" && e.path != "soft_bypass"
-		    && e.path != "container.multi" && e.path != "container.split")
-		{
-			const auto path = e.path.containsChar('.') ? e.path : "wrap." + e.path;
-			if (catalogue.find(path) == nullptr) errors.push_back({ e.offset, "Unknown node or reference: " + e.path });
-			else if (path.startsWith("wrap.") && !catalogue.find(path)->oversampling.enabled())
-				errors.push_back({ e.offset, "No network binding for " + path });
-		}
+		if (!formals.contains(e.path) && !ast.declarations.count(e.path))
+			if (auto check = NetworkHelpers::checkFactory(e.path, catalogue); check.failed())
+				errors.push_back({ e.offset, check.getErrorMessage() });
 		for (auto& child : e.children) validateExpression(child);
 	}
 

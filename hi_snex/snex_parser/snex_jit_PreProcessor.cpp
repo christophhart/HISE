@@ -224,7 +224,8 @@ void Preprocessor::TextBlock::parseBlockStart()
 #undef MATCH_TOKEN
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 		for (auto marker : { PreprocessorTokens::graph_, PreprocessorTokens::endGraph_,
-		                     PreprocessorTokens::parameters_, PreprocessorTokens::endParameters_ })
+		                     PreprocessorTokens::parameters_, PreprocessorTokens::endParameters_,
+		                     PreprocessorTokens::lib_, PreprocessorTokens::endLib_ })
 		{
 			if (!parseIfToken(marker)) continue;
 			auto prefix = originalLocation;
@@ -236,7 +237,7 @@ void Preprocessor::TextBlock::parseBlockStart()
 			}
 			if (String(prefix, originalLocation).trim().isNotEmpty() ||
 				(marker != PreprocessorTokens::parameters_ && marker != PreprocessorTokens::graph_ &&
-			     Preprocessor::stripComments(toString()).trim() != marker))
+			     marker != PreprocessorTokens::lib_ && Preprocessor::stripComments(toString()).trim() != marker))
 				throwError("Expected standalone " + String(marker));
 			blockType = marker;
 		}
@@ -510,6 +511,10 @@ Result Preprocessor::prepareForSnob(const ExternalPreprocessorDefinition::List& 
 		if (!mayDefer)
 		{
 			prepared.code = stripComments(process());
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+			for (const auto& block : blocksFound)
+				if (block.library) return Result::fail("Resolve #lib blocks before SNOB export");
+#endif
 			for (const auto& lib : getIncludedLibraries())
 				prepared.libraries.addIfNotAlreadyThere(lib.second.toString());
 			output = std::move(prepared);
@@ -557,6 +562,8 @@ Result Preprocessor::prepareForSnob(const ExternalPreprocessorDefinition::List& 
 				continue;
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
+			if (b.is(lib_) || b.is(endLib_))
+				b.throwError("Resolve #lib blocks before SNOB export");
 			if (b.is(graph_) || b.is(endGraph_))
 				b.throwError("Expand graph blocks before exporting with deferred RUNTIME_ definitions");
 #endif
@@ -713,8 +720,9 @@ String Preprocessor::process()
 	graphRanges.clear();
 	dslBlockLines.clear();
 	Array<TextBlock*> directives;
-	TextBlock* graphStart = nullptr;
-	int graphDepth = 0;
+	TextBlock* blockStart = nullptr;
+	int blockDepth = 0;
+	Token expectedEnd = nullptr;
 	SourceBlock input;
 #endif
 
@@ -727,13 +735,16 @@ String Preprocessor::process()
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 		// Check structural boundaries even in skipped branches, but never compile inactive bodies.
-		if (b.is(PreprocessorTokens::graph_) || b.is(PreprocessorTokens::parameters_))
+		using namespace PreprocessorTokens;
+		if (b.is(graph_) || b.is(parameters_) || b.is(lib_))
 		{
-			if (graphStart) b.throwError("Nested #graph or #parameters");
-			graphStart = &b;
-			graphDepth = conditions.size();
+			if (blockStart) b.throwError("Nested #graph, #parameters or #lib");
+			blockStart = &b;
+			blockDepth = conditions.size();
 			input = {};
-			input.parameters = b.is(PreprocessorTokens::parameters_);
+			input.parameters = b.is(parameters_);
+			input.library = b.is(lib_);
+			expectedEnd = input.library ? endLib_ : input.parameters ? endParameters_ : endGraph_;
 			input.header = b.getCharNumber();
 			auto name = stripComments(b.toString()).trim();
 			if (name.isNotEmpty())
@@ -748,17 +759,20 @@ String Preprocessor::process()
 			b.replaceWithEmptyLines();
 			continue;
 		}
-		if (b.is(PreprocessorTokens::endGraph_) || b.is(PreprocessorTokens::endParameters_))
+		if (b.is(endGraph_) || b.is(endParameters_) || b.is(endLib_))
 		{
-			if (!graphStart || input.parameters != b.is(PreprocessorTokens::endParameters_))
-				b.throwError(b.is(PreprocessorTokens::endGraph_) ? "Unexpected #endgraph" : "Unexpected #endparameters");
-			if (conditions.size() != graphDepth) b.throwError("Missing #endif before block end");
+			if (!blockStart || !b.is(expectedEnd))
+			{
+				auto marker = b.is(endLib_) ? endLib_ : b.is(endGraph_) ? endGraph_ : endParameters_;
+				b.throwError("Unexpected " + String(marker));
+			}
+			if (conditions.size() != blockDepth) b.throwError("Missing #endif before block end");
 			if (conditionMode)
-				dslBlockLines.add({ graphStart->getLineRange().getStart(), b.getLineRange().getStart() + 1 });
+				dslBlockLines.add({ blockStart->getLineRange().getStart(), b.getLineRange().getStart() + 1 });
 			// Also mask inactive graphs: SNOB preparation can defer runtime branches.
-			if (!input.parameters)
-				graphRanges.emplace_back(input.header, b.getCharNumber() + String(PreprocessorTokens::endGraph_).length());
-			graphStart = nullptr;
+			if (b.is(endGraph_))
+				graphRanges.emplace_back(input.header, b.getCharNumber() + String(endGraph_).length());
+			blockStart = nullptr;
 			if (!conditionMode && !conditions.contains(false))
 			{
 				input.originalIndices.add(b.getCharNumber());
@@ -767,9 +781,8 @@ String Preprocessor::process()
 			b.replaceWithEmptyLines();
 			continue;
 		}
-		if (graphStart && conditions.size() == graphDepth &&
-			(isConditionToken(b) || b.is(PreprocessorTokens::endif_)))
-			b.throwError("Conditional crosses #graph boundary");
+		if (blockStart && conditions.size() == blockDepth && (isConditionToken(b) || b.is(endif_)))
+			b.throwError("Conditional crosses block boundary before " + String(expectedEnd));
 #endif
 		if (conditions.contains(false))
 		{
@@ -817,7 +830,7 @@ String Preprocessor::process()
 			}
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-			if (graphStart && !conditionMode && !b.isPreprocessorDirective())
+			if (blockStart && !conditionMode && !b.isPreprocessorDirective())
 				b.trackGraphSource();
 #endif
 			auto done = evaluate(b);
@@ -869,7 +882,7 @@ String Preprocessor::process()
 			else if(!b.isPreprocessorDirective())
 			{
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-				if (graphStart)
+				if (blockStart)
 				{
 					if (!conditionMode)
 					{
@@ -898,7 +911,7 @@ String Preprocessor::process()
 	}
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	if (graphStart) graphStart->throwError(input.parameters ? "Missing #endparameters" : "Missing #endgraph");
+	if (blockStart) blockStart->throwError("Missing " + String(expectedEnd));
 #endif
 	if (!conditionMode && !conditions.isEmpty()) 
 	{
@@ -1217,6 +1230,13 @@ Preprocessor::TextBlockList Preprocessor::parseTextBlocks()
 
 						start++;
 					}
+
+					// The comment scanner already reached the directive's terminating newline.
+					if (isPreprocessor && start != end)
+					{
+						++start;
+						break;
+					}
 				}
 			}
             else if (*start == '\"' || *start == '\'')
@@ -1466,6 +1486,14 @@ String Preprocessor::processWithResult(ExternalPreprocessorDefinition::List& def
 	try
 	{
 		auto c = process();
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		for (const auto& block : blocksFound)
+		{
+			if (!block.library) continue;
+			r = Result::fail(String(block.header) + ":Unresolved #lib block");
+			return {};
+		}
+#endif
 		addNewDefinitions(definitions);
 		return c;
 	}

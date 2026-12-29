@@ -25,6 +25,7 @@ struct GraphAST
 		String name, kind, factory;
 		int offset;
 		int placement = -1; // Bracketed @id property start, distinct from the name token.
+		int end = -1; // Authored end for qualified names, including whitespace between tokens.
 	};
 	std::vector<Name> names;
 

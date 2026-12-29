@@ -2,15 +2,6 @@
 
 See [SPEC.md](SPEC.md) for proposed semantics and the [original proposal](../../proposals/snex-dsl-libraries.md) for motivation. L4 retains the original `library-proof` scope and pending interview. No implementation or acceptance is implied.
 
-## L2 - Parse library blocks and bind imports, namespaces and exports
-
-- Extend existing block handling for implicit and explicit IDs. Bind qualified paths, selective imports, aliases, local shadowing, namespaces and explicit or wildcard exports against in-memory declarations. Preserve definition and use ranges.
-
-### Acceptance
-
-- Bind imports against indexed declarations without compiling DSP. Verify that unused templates remain uninstantiated even when all public names are visible.
-- Show equivalent qualified and unqualified lookup, alias isolation and non-transitive imports. Fail missing imports at the import site and ambiguous uses at the use site regardless of order. Preserve existing same-source node and factory syntax.
-
 ## L3 - Resolve cross-version friendship and incremental composition
 
 - Connect L1 and L2. Resolve `import :1.5.0 as previous;` against the enclosing logical library. Preserve defining scopes, permit same-library private access and limit wildcard forwarding to public names.

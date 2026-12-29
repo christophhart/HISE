@@ -44,7 +44,8 @@ Paths below are repository-relative. These are inspection findings, not new runt
 
 The host chooses a project and captures source text off the audio thread. A shared SNEX-side source
 resolver owns L1 discovery, selection and dependency facts. L2 consumes an in-memory view; L3 connects
-them. No DSP, native catalogue, MIR reuse, factory load or SNOB is required to resolve names.
+them. Discovery needs no catalogue. L2 binding accepts the caller's structural metadata catalogue
+for native names, without DSP compilation, MIR reuse, factory loading or SNOBs.
 
 | Adapter | Existing boundary and intended input |
 | --- | --- |

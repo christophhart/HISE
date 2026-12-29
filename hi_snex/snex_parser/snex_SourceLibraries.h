@@ -57,6 +57,17 @@ public:
 		String path, id, version, error;
 	};
 
+	/** Active declaration blocks keyed by explicit ID or the selected entry's version-free ID. */
+	struct Document
+	{
+		std::map<String, scriptnode::dsl::Compiler::Input> blocks;
+		Array<hise::UriError> errors;
+	};
+
+	/** Extract a selected library's blocks without building a compiler or following imports.
+	    Invalid or missing entry blocks leave the document empty. */
+	Document readBlocks(const Target& target, const ExternalPreprocessorDefinition::List& definitions = {}) const;
+
 	/** Collect all lookups for one consumer, including requests made by its dependencies. */
 	struct Dependencies
 	{

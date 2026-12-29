@@ -86,6 +86,51 @@ struct NetworkHelpers
 		    || path == "container.offline" || path.startsWith("wrap.");
 	}
 
+	// Structural wrappers are DSL syntax, not standalone catalogue records.
+	static String structuralWrapper(const String& name)
+	{
+		if (name.containsChar('.'))
+			return {};
+
+		if (name == "frame" || name == "fix_block")
+			return "wrap." + name;
+
+		const auto path = "container." + name;
+		return serial(path) ? path : String();
+	}
+
+	static String wrapperPath(const String& name, const metadata::Catalogue& catalogue)
+	{
+		if (auto path = structuralWrapper(name); path.isNotEmpty())
+			return path;
+
+		const auto path = name.containsChar('.') ? name : "wrap." + name;
+
+		if (path.startsWith("wrap."))
+			if (auto record = catalogue.find(path); record && record->oversampling.enabled())
+				return path;
+
+		return {};
+	}
+
+	/** Resolve an authored factory after local, formal and imported names have been considered. */
+	static Result checkFactory(const String& name, const metadata::Catalogue& catalogue)
+	{
+		if (name == "empty" || name == "container.chain" || name == "container.multi" || name == "container.split"
+		    || wrapperPath(name, catalogue).isNotEmpty())
+			return Result::ok();
+
+		const auto path = name.containsChar('.') ? name : "wrap." + name;
+
+		if (!catalogue.find(path))
+			return Result::fail("Unknown node or reference: " + name);
+
+		if (path.startsWith("wrap."))
+			return Result::fail("No network binding for " + path);
+
+		return Result::ok();
+	}
+
 	static String factoryPath(const GraphAST::Expression& node)
 	{
 		if (node.path == "wrap.fix_block")

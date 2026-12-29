@@ -190,9 +190,49 @@ Indices are zero-based. The public index is mandatory; omit the local index only
 kind. Fan-out and scoped targets work; each local slot has one owner.
 See [ExternalSlots](../../tools/snex_compiler/graph_tests/ExternalSlots.snex).
 
+## Source libraries (declaration binding only)
+
+The [declaration binder](graph-pipeline.md#source-library-binding) can check blocks against supplied
+interfaces and a node catalogue in memory. The example uses the builtin catalogue for `math.tanh`.
+It is not yet a runnable graph or a CLI import. In `analog.snexlib`:
+
+```snex
+#lib <filters>
+using Drive = math.tanh;
+export Drive;
+#endlib
+
+#lib
+import filters as impl;
+export impl as shaping;
+export impl::Drive as Saturator;
+#endlib
+```
+
+The unnamed block takes the file ID, `analog`. With `import analog;`, `Saturator`, `analog::Saturator`
+and `analog::shaping::Drive` name the same declaration. `import analog as a;` exposes only `a`;
+`import analog::Saturator as Sat;` exposes only `Sat`. A local declaration wins over an imported name.
+Ambiguity between distinct imports is diagnosed at the use, not resolved by import order.
+
+Imports are not re-exported automatically. `export *;` publishes local declarations only.
+`export impl::*;` forwards public members, with explicit exports taking precedence. A bare same-source
+wrapped node import still takes priority over a supplied library of the same name.
+
+### Qualification and reserved names
+
+Use `core.gain` for factories and `analog::Saturator` for library declarations in examples. Both
+`.` and `::` qualify either kind: `core::gain` means `core.gain`, and `analog.Saturator` means
+`analog::Saturator`. The same rule applies to selective imports and exports. Instance and template
+member selection remains dot-only: `@output.Gain` and `Target.FreqRatio`.
+
+A library cannot occupy a registered factory root such as `core`, `fx` or `filters`. If an existing
+package is named `core`, use `import core as vendorCore;` and `vendorCore::gain`. Both `core.gain`
+and `core::gain` still refer to the native factory. `project` is reserved for project nodes and
+`hise` for future builtin source libraries.
+
 ## Limits and proposals
 
 - Current limits: catalogue-backed factories and properties only. No cross-file or graph imports, recursive
   expansion, scalar graph formals, computed constants or arbitrary string choice ranges. Interpreted loading
   and editor write-back are experimental, not language guarantees.
-- Proposals only: namespaces, clone banks and clone distribution. `clone.snex` is a scratchpad, not syntax.
+- Proposals only: inline namespace declarations, clone banks and clone distribution. `clone.snex` is a scratchpad, not syntax.

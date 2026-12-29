@@ -18,9 +18,10 @@ L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the t
   Requires: #L0
   Interview: Exact case, reject case clashes, localize malformed family errors, skip and diagnose symlinks.
   Refinement: [Consumer checklist](reference/l0-resolution.md#consumer-checklist) - CLI ProjectContext, current HISE root, injectable memory sources. Revisit at L3-L7.
-- [ ] L2 - Parse library blocks and bind imports, namespaces and exports
+- [x] L2 - Parse library blocks and bind imports, namespaces and exports
+  Status: accepted
   Requires: #L0
-  Interview: pending
+  Interview: [L2 binding decisions](SPEC.md#l2-binding-decisions) - exported block aliases, selective local names, local node precedence, identity deduplication.
 - [ ] L3 - Resolve cross-version friendship and incremental composition
   Requires: #L1, #L2
   Interview: pending

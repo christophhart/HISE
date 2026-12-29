@@ -49,3 +49,29 @@
 
 - Run discovery and version resolution with no DSP compiler available.
 - Test equivalent file and directory layouts, private helpers, duplicate identities, missing pins, unversioned files and L0 selector decisions. Verify relocation and same-version overwrite without executing DSP or publishing helpers.
+
+
+## L2 - Parse library blocks and bind imports, namespaces and exports
+
+### Implementation reflection
+
+#### Discoveries
+
+- Trailing // comments on directive lines could consume the following line. The extraction fixture exposed this and now covers the scanner fix.
+- Structural shorthand such as frame is DSL syntax, while oversample requires catalogue wrapper metadata. Name binding can consult metadata without compiling DSP.
+- The builtin catalogue already owns fx and filters. The old example collided with both, so it now imports filters as impl and exports the namespace as shaping.
+
+#### Follow-ups
+
+- Binding deduplicates by shared declaration object. L3 should reuse one bound interface per resolved block within a snapshot, including when a pin and a bare import select the same release.
+
+<!-- end implementation reflection -->
+
+- accepted: Parse library blocks and bind imports, namespaces and exports
+
+- Extend existing block handling for implicit and explicit IDs. Bind qualified paths, selective imports, aliases, local shadowing, namespaces and explicit or wildcard exports against in-memory declarations. Preserve definition and use ranges.
+
+### Acceptance
+
+- Bind imports against indexed declarations without compiling DSP. Verify that unused templates remain uninstantiated even when all public names are visible.
+- Show equivalent qualified and unqualified lookup, alias isolation and non-transitive imports. Fail missing imports at the import site and ambiguous uses at the use site regardless of order. Preserve existing same-source node and factory syntax.

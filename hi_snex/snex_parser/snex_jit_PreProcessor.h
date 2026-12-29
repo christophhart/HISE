@@ -52,6 +52,8 @@ DECLARE_HNODE_JIT_TOKEN(endif_, "#endif")
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 DECLARE_HNODE_JIT_TOKEN(parameters_, "#parameters")
 DECLARE_HNODE_JIT_TOKEN(endParameters_, "#endparameters")
+DECLARE_HNODE_JIT_TOKEN(lib_, "#lib")
+DECLARE_HNODE_JIT_TOKEN(endLib_, "#endlib")
 DECLARE_HNODE_JIT_TOKEN(graph_, "#graph")
 DECLARE_HNODE_JIT_TOKEN(endGraph_, "#endgraph")
 #endif 
@@ -84,6 +86,7 @@ struct Preprocessor
 	{
 		String name, source;
 		bool parameters = false;
+		bool library = false;
 		int header = 0;
 		Array<int> originalIndices;
 	};

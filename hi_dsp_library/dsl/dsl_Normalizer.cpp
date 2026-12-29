@@ -454,15 +454,11 @@ private:
 			for (const auto& child : e.children) node.children.push_back(instantiate(child, scope, nullptr, false, trace));
 		}
 		else if (e.path == "empty" && !operand && e.children.empty()) node.path = "container.chain";
-		else if (e.path == "oversample" || e.path == "wrap.oversample" || e.path == "chain"
-		         || e.path == "frame" || e.path == "offline" || e.path == "fix_block"
-		         || e.path == "modchain" || e.path == "soft_bypass")
+		else if (auto wrapper = NetworkHelpers::wrapperPath(e.path, catalogue); wrapper.isNotEmpty())
 		{
 			if (operand && !e.children.empty()) throw TokenLocation::Error{ e.offset, "Wrapper already applied" };
 			if (!operand && e.children.empty()) throw TokenLocation::Error{ e.offset, "Missing wrapper child" };
-			if (e.path == "frame" || e.path == "fix_block") node.path = "wrap." + e.path;
-			else if (e.path.endsWith("oversample")) node.path = "wrap.oversample";
-			else node.path = "container." + e.path;
+			node.path = wrapper;
 			append(node, operand ? std::move(*operand) : instantiate(e.children.front(), scope, nullptr, false, trace));
 		}
 		else if (operand || !e.children.empty())

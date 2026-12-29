@@ -17,9 +17,45 @@ struct Compiler
 		const Definitions* available = nullptr; // Borrowed for this call only.
 		hise::UriLocation origin;
 		Array<int> originalIndices;
+		Range<int> blockDeclaration; // Original ID token, or the #lib marker for an implicit entry.
 
 		hise::UriLocation locationAt(int offset) const;
 	};
+
+	/** A library interface contains references to original symbols, never copies renamed by importers.
+	    Keep one index per project snapshot. A release's document URI includes its version. */
+	struct LibrarySymbol : public ReferenceCountedObject
+	{
+		using Ptr = ReferenceCountedObjectPtr<LibrarySymbol>;
+		using Scope = std::map<String, Ptr>;
+
+		String name, block;
+		hise::UriLocation location;
+		Range<int> declaration;
+		bool isNamespace = false;
+		Scope members;
+	};
+
+	struct Bindings
+	{
+		struct Use
+		{
+			String spelling;
+			Range<int> range;
+			LibrarySymbol::Ptr target;
+		};
+
+		LibrarySymbol::Ptr publicInterface;
+		LibrarySymbol::Scope locals;
+		std::vector<Use> uses;
+		Array<hise::UriError> errors;
+	};
+
+	/** Bind an active library or consumer block against already indexed interfaces keyed by import
+	    spelling (including an optional exact pin). Use ranges belong to input's original document.
+	    Resolve factories against the caller's catalogue without specialization or network generation. */
+	static Bindings bind(const Input& input, const LibrarySymbol::Scope& available,
+	                     const metadata::Catalogue& catalogue, bool library);
 
 	/** A proposal describes the operation, never an edit to a possibly shared declaration. */
 	struct Finding

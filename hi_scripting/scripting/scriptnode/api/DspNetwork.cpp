@@ -2314,7 +2314,7 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 
 			for (const auto& block : pp.blocksFound)
 			{
-				if (block.parameters)
+				if (block.parameters || block.library)
 					continue;
 
 				auto graphId = block.name.isEmpty() ? f.getFileNameWithoutExtension() : block.name;

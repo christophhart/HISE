@@ -23,6 +23,32 @@ Neither the tree nor reconstructed graph text is executable SNEX. Keep authoring
   tree and source mappings after `NetworkWriter`. Only `convert()` reads a tree back into DSL. Source analysis
   rejects executable expansion of active graphs until SNEX generation is connected.
 
+## Source library binding
+
+The non-executing path is separate from `analyse()` and `compile()`. Call
+[`SourceLibraries::readBlocks`](../../hi_snex/snex_parser/snex_SourceLibraries.cpp) on a selected
+entry. It preprocesses active blocks and indexes their original character maps by explicit or
+filename-derived ID. Duplicate blocks and missing entries fail the document. Ordinary executable
+paths reject unresolved `#lib` blocks instead of compiling the stripped source.
+
+Pass each block to [`Compiler::bind`](../../hi_dsp_library/dsl/dsl_LibraryBinder.cpp) with a map of
+already bound public interfaces and the caller's `const metadata::Catalogue&`. Use `library=true`
+for a declaration block and `false` for a graph.
+The caller supplies each requested spelling (including any pin) and reuses one interface per resolved
+block in the snapshot. Aliases and wildcard forwarding retain the same symbol pointers. Keep the
+returned bindings for each block: use ranges belong to the referencing input, while the target carries
+its defining document, block and declaration range. Ranges are half-open JUCE character offsets.
+Invalid bindings do not publish an interface.
+
+Binding shares factory lookup and wrapper eligibility with validation. Factory roots come from
+`Catalogue::entries()`, not a second registry. Resolve `.` and `::` by root and store factory paths
+with dots. Reserve factory roots when importing namespaces, not when discovering files, so an alias
+can recover a pre-existing package. Factories must exist in the catalogue unless they are DSL syntax. Bare names prefer declarations and imports before
+wrapper shorthand. For example, `oversample` needs `wrap.oversample` metadata, while `frame` is
+structural. An empty catalogue works for declaration-only fixtures without native references.
+Binding does not traverse dependencies, validate properties, expand templates or generate DSP.
+See [memory fixtures](../../hi_snex/unit_test/snex_LibraryBlockTests.cpp) for staged binding and errors.
+
 ## Structural catalogue
 
 `HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR` includes structure. Keep optional

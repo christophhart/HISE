@@ -5,6 +5,7 @@
 #include "dsl_Evaluator.cpp"
 #include "dsl_Conversions.cpp"
 #include "dsl_Parser.cpp"
+#include "dsl_LibraryBinder.cpp"
 #include "dsl_Cursor.cpp"
 #include "dsl_Validator.cpp"
 #include "dsl_OperatorScaling.cpp"

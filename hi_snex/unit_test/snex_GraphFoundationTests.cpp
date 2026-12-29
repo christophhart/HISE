@@ -44,6 +44,12 @@ struct GraphFoundationTests : public FilterableUnitTest
 
 	void runTest() override
 	{
+		if (shouldRunTest("Library name binding"))
+			testLibraryBinding(*this);
+
+		if (shouldRunTest("Library block extraction"))
+			testLibraryBlocks(*this);
+
 		if (shouldRunTest("Source library provider"))
 		{
 			/** Setup: Two diagnostic requests with the same library ID and no project on disk.

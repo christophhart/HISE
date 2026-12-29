@@ -335,6 +335,76 @@ const String* SourceLibraries::read(const Target& target) const
 	return target.path.isEmpty() || it == files.end() || rejected.count(target.path) ? nullptr : &it->second;
 }
 
+SourceLibraries::Document SourceLibraries::readBlocks(const Target& target,
+                                                     const ExternalPreprocessorDefinition::List& definitions) const
+{
+	Document doc;
+	auto fail = [&](int offset, const String& message)
+	{
+		auto error = hise::UriError::fail(message);
+		error.uri = target.path;
+		error.charIndex = offset;
+		doc.errors.add(error);
+	};
+
+	const auto* text = read(target);
+
+	if (!text || target.id.isEmpty())
+	{
+		fail(0, target.error.isNotEmpty() ? target.error : "Expected a selected library entry");
+		return doc;
+	}
+
+	try
+	{
+		Preprocessor pp(*text);
+		pp.setCurrentFileName(target.path);
+		pp.addDefinitionsFromScope(definitions);
+		pp.process();
+
+		for (const auto& block : pp.blocksFound)
+		{
+			if (!block.library)
+			{
+				if (!block.parameters)
+					fail(block.header, "Unexpected #graph in a source library");
+
+				continue;
+			}
+
+			const auto id = block.name.isEmpty() ? target.id : block.name;
+			auto inserted = doc.blocks.try_emplace(id);
+
+			if (!inserted.second)
+			{
+				fail(block.header, "Duplicate #lib block: " + id);
+				continue;
+			}
+
+			auto& input = inserted.first->second;
+			input.source = block.source;
+			input.graphId = id;
+			input.originalIndices = block.originalIndices;
+			input.origin.uri = target.path;
+			input.origin.charIndex = block.header;
+			const int at = block.name.isEmpty() ? block.header : text->indexOf(block.header + 4, id);
+			input.blockDeclaration = Range<int>::withStartAndLength(at, block.name.isEmpty() ? 4 : id.length());
+		}
+
+		if (!doc.blocks.count(target.id))
+			fail(0, "Missing #lib entry: " + target.id);
+	}
+	catch (ParserHelpers::Error& e)
+	{
+		fail((int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location), e.errorMessage);
+	}
+
+	if (!doc.errors.isEmpty())
+		doc.blocks.clear();
+
+	return doc;
+}
+
 bool SourceLibraries::isStale(const Dependencies& deps, const SourceLibraries& replacement) const
 {
 	if (project != replacement.project)

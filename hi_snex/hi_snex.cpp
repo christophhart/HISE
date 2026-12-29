@@ -209,6 +209,7 @@ const hise::javadoc::Resource& getResource()
 
 #include "unit_test/snex_jit_DiagnosticsParserTest.cpp"
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
+#include "unit_test/snex_LibraryBlockTests.cpp"
 #include "unit_test/snex_GraphFoundationTests.cpp"
 #endif
 #endif

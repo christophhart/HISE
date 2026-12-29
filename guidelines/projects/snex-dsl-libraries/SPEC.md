@@ -14,6 +14,26 @@ Use `hise::` for future builtin source library imports, for example `import hise
 Avoid `std::` to distinguish these libraries from the C++ standard library. This is a naming
 decision only; L1 does not implement builtin imports or ship library content.
 
+## L2 binding decisions
+
+[Declaration binding](../../snex/graph-pipeline.md#source-library-binding) is available against supplied
+in-memory interfaces. The examples below do not imply automatic lookup or executable expansion.
+
+- Build nested namespaces by exporting imported blocks or aliases. No inline `namespace` syntax in L2.
+  In `dsp.snexlib`, `import filters as impl; export impl as shaping;` exposes `dsp::shaping`.
+- Allow `.` and `::` interchangeably for graph DSL qualification, not instance or formal member
+  access. Prefer `.` for factories and `::` for libraries in documentation and generated suggestions.
+- Reserve catalogue factory roots, `project` and `hise` as visible namespaces. An existing package
+  colliding with a factory root can be imported under a different alias, e.g. `import core as vendorCore;`.
+  The alias must not itself be reserved. The builtin `hise` domain is not a project package.
+- `import modulation::Bipolar;` binds only `Bipolar`. It does not create a partial `modulation`
+  namespace. Import the library separately to use the original qualified path.
+- For a bare `import Trimmer;`, a same-source wrapped SNEX node wins over a project library of
+  the same name. Installing a library must not change an existing node import.
+- Deduplicate same-name candidates from imports and wildcard exports by original declaration
+  identity, including defining scope and version. Retain each path's visibility and source ranges.
+  Different declarations or versions remain distinct candidates; import order never breaks ties.
+
 ## Proposed requirements (not approved)
 
 ### Compilation boundaries
@@ -23,7 +43,7 @@ decision only; L1 does not implement builtin imports or ship library content.
 
 ### Source-level library model
 - Libraries supply declarations rather than running processors or compiled modules. Consumers compile the definitions they use into their own programs. Imports must not instantiate DSP, publish nodes in the scriptnode factory, register libraries as project processors or require a separate runtime SNOB.
-- Extend the existing templates, components and same-source node imports described in the [graph DSL reference](../../snex/graph-dsl.md). The syntax below is proposed, not current compiler support.
+- Extend the existing templates, components and same-source node imports described in the [graph DSL reference](../../snex/graph-dsl.md). The examples below describe the target language, not necessarily executable compiler support.
 
 ```snex
 // DspNetworks/Libraries/modulation.snexlib
@@ -62,7 +82,7 @@ export Saturator;
 ```
 
 ### Imports and binding
-- Use `::` for namespace paths and preserve `.` for existing DSL factory paths. These forms are alternatives:
+- The following alternatives use the canonical library spelling:
 
 ```snex
 import modulation;                         // Bipolar or modulation::Bipolar
@@ -82,9 +102,9 @@ import modulation:1.5.0 as legacy;         // Pin a version and isolate its name
 
 ```snex
 export Filter;                    // One declaration
-export filters;                   // Preserve a namespace boundary
-export filters::*;                // Forward the namespace's public members
-export filters::Ladder as Lead;    // Publish under a different name
+export shaping;                   // Preserve a namespace boundary
+export shaping::*;                // Forward the namespace's public members
+export shaping::Ladder as Lead;    // Publish under a different name
 export *;                         // Publish local declarations
 ```
 
@@ -123,3 +143,10 @@ export Both;
 ### Compiler and editor integration
 - Reuse the [graph pipeline](../../snex/graph-pipeline.md) for declaration binding, template expansion and source mapping. Apply the same resolution and visibility rules in HISE, the standalone compiler and language services.
 - Reuse Javadoc for public help. Native catalogue completion must not depend on this proposal.
+
+
+## Refinements - Contract updates
+
+- L1: Use JUCE ReferenceCountedObject ownership for SourceLibraries, its provider and ProjectContext. Initialize the shared snapshot lazily via getOrCreate() on the owning authoring thread. This replaces std::shared_ptr ownership and std::call_once initialization.
+
+- L2: Compiler::bind() must use the caller-supplied metadata catalogue and shared factory resolution rules instead of a hardcoded builtin list. Declaration binding must not compile or instantiate DSP.
