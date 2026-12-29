@@ -750,6 +750,78 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         self.assertIn("getNoteNumber()", [m["textEdit"]["newText"] for m in methods])
         self.stop_documents()
 
+    def test_live_snex_documentation(self):
+        self.start_documents()
+        code = ('/** Custom stage.\n * @member amount: Linear multiplier.\n * @member gain: Old.\n */\n'
+                'class Stage { public:\n float amount = 1.0f;\n /** Direct. */ float gain = 1.0f;\n'
+                ' /** Scale a sample.\n  * @param input: Unscaled sample.\n  * @returns The scaled sample.\n'
+                '  * @warning Careful.\n  * @example `s.scale(1.0f);`\n  */\n'
+                ' float scale(float input) { return input * amount; }\n};\n')
+        items = self.complete_at(code + 'void f() { Sta|; }')
+        self.assertIn('Custom stage.', next(i for i in items if i['label'] == 'Stage')['documentation'])
+        items = self.complete_at(code + 'void f() { Stage s; s.|; }', '.')
+        docs = {i['label']: i.get('documentation', '') for i in items}
+        self.assertIn('Linear multiplier.', docs['amount'])
+        self.assertIn('Direct.', docs['gain'])
+        self.assertNotIn('Old.', docs['gain'])
+        fragments = ('Scale a sample.', 'Unscaled sample.', 'The scaled sample.', 'Careful.', 's.scale(1.0f);')
+        for fragment in fragments:
+            self.assertIn(fragment, docs['scale'])
+        items = self.complete_at(code.replace('return input', 'return inp|ut'))
+        self.assertIn('Unscaled sample.', next(i for i in items if i['label'] == 'input')['documentation'])
+        uri = 'untitled:live-snex'
+        call = 'float f(float x) { Stage s; return s.scale(x); }'
+        self.server.send(open_document(uri, 1, code + call))
+        hover = self.navigation('hover', uri, code.count('\n'), call.index('scale') + 1)
+        for fragment in fragments:
+            self.assertIn(fragment, hover['contents']['value'])
+        self.stop_documents()
+
+    def test_live_snex_overloads(self):
+        self.start_documents()
+        code = ('/** Integer only. */ int alter(int x) { return x; }\n'
+                '/** Floating only.\n * @unknown text\n * @param missing: Wrong.\n * @param x: Signal.\n */\n'
+                'float alter(float x) { return x; }\n'
+                '/** Stale. */\n// int disabled;\nint alternate() { return 1; }\n'
+                '/** Box type.\n * @param N: Count.\n */ template <int N> struct Box { int value = 2; };\n')
+        items = self.complete_at(code + 'void f() { alt|; }')
+        overloads = [i['documentation'] for i in items if i['label'] == 'alter']
+        self.assertEqual(len(overloads), 2)
+        integer = next(d for d in overloads if 'Integer only.' in d)
+        floating = next(d for d in overloads if 'Floating only.' in d)
+        self.assertNotIn('Signal.', integer)
+        self.assertIn('Signal.', floating)
+        self.assertNotIn('Wrong.', floating)
+        self.assertNotIn('Stale.', next(i for i in items if i['label'] == 'alternate')['documentation'])
+        items = self.complete_at(code + 'void f() { Bo|; }')
+        self.assertIn('Count.', next(i for i in items if i['label'] == 'Box')['documentation'])
+        self.stop_documents()
+
+    def test_live_snex_graph_isolation(self):
+        self.start_documents()
+        uri = 'untitled:mixed-help'
+        lines = ['/** Ordinary help. */', 'int stage(int x) { return x; }',
+                 '#graph <Test>', '/** Graph help. */ using stage = core.gain;', 'export stage;', '#endgraph',
+                 'int f() { return stage(1); }']
+        self.server.send(open_document(uri, 1, '\n'.join(lines)))
+
+        def query(line):
+            column = lines[line].index('stage') + 4
+            self.server.send(completion(uri, line, column))
+            item, = [i for i in self.reply(10) if i['label'] == 'stage']
+            return item['documentation']
+
+        self.assertIn('Ordinary help.', query(6))
+        self.assertEqual(query(4), 'Graph help.')
+        lines[0] = '/** Edited help. */'
+        self.server.send(change(uri, 2, '\n'.join(lines)))
+        self.assertIn('Edited help.', query(6))
+        lines[0] = '// Private help.'
+        self.server.send(change(uri, 3, '\n'.join(lines)))
+        self.assertNotIn('help.', query(6))
+        self.assertEqual(query(4), 'Graph help.')
+        self.stop_documents()
+
     def test_completion_providers_and_comments(self):
         self.start_documents()
         for marked, label in (("flo|", "float"), ("HiseEv|", "HiseEvent"), ("spa|", "span"),

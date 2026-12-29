@@ -44,7 +44,8 @@ Turn Javadoc-style comments into shared inline help for user code and built-in S
   Status: accepted
   Requires: #J-B.1
   Interview: pending
-- [ ] J-B.3 - Live SNEX symbol binding and provider integration
+- [x] J-B.3 - Live SNEX symbol binding and provider integration
+  Status: accepted
   Requires: #J-C.5
   Interview: pending
 - [ ] J-B.4 - Debounced diagnostics and live UI acceptance

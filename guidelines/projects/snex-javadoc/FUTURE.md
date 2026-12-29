@@ -7,14 +7,6 @@
 - The original interactive handoff is missing. Reconcile H5 directly with the `snex-interactive-graph` editor owner; embedded editor behavior stays with H5. See [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
 - Coordinate future maintenance of [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) with `snex-api-catalogue` for authoring changes after migration.
 
-## J-B.3 - Live SNEX symbol binding and provider integration
-
-Bind SNEX classes, fields, methods and functions through symbol metadata and existing reports. Reuse `hi_snex/snex_components/snex_GraphCompletion.cpp`, `snex_DebugTools.cpp` and ordinary providers. Integrate with thin MCL and LSP consumers.
-
-### Acceptance
-
-- Preserve graph guards and ordinary SNEX fallback without introducing a new timer or server.
-
 ## J-B.4 - Debounced diagnostics and live UI acceptance
 
 Requires both graph help inheritance (J-B.2) and SNEX provider integration (J-B.3).

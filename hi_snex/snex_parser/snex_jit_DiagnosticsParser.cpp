@@ -230,7 +230,8 @@ struct Diagnostics::Helpers
 				alreadyPresent |= symbol.name == child->id.toString();
 			if (visited.size() == 1 || namesInThisScope.contains(child->id.toString()) || !alreadyPresent)
 				symbols.add({ child, getTypeInfoFromLocationTree(*child), child->id.toString(),
-					isFunction ? getSignatureFromNode(*child) : String(), isFunction });
+					isFunction ? getSignatureFromNode(*child) : String(), isFunction,
+					child->data->getProperty("documentation").toString() });
 			namesInThisScope.addIfNotAlreadyThere(child->id.toString());
 		}
 
@@ -386,11 +387,12 @@ class Diagnostics::Parser : private ParserHelpers::TokenIterator
 {
 public:
 
-	Parser(Compiler& compiler_, const String& originalCode_, const String& preprocessedCode_) :
+	Parser(Compiler& compiler_, Report& report_, const String& preprocessedCode_) :
 		ParserHelpers::TokenIterator(preprocessedCode_),
+		report(report_),
 		compiler(compiler_),
 		handler(compiler.getNamespaceHandlerReference()),
-		locations(originalCode_, preprocessedCode_),
+		locations(report_.source.code, preprocessedCode_),
 		scopeRoot(new hise::UriLocationTree(nullptr)),
 		endCharIndex(preprocessedCode_.length())
 	{
@@ -406,6 +408,16 @@ public:
 		{
 			try
 			{
+#if HISE_INCLUDE_SNEX_API_DOCS
+				// Capture before consuming a template header, qualifiers or the type itself.
+				commentOffset = -1;
+				if (leadingCommentStart.getAddress() != nullptr)
+				{
+					const auto distance = CharacterFunctions::lengthUpTo(leadingCommentStart, location.location);
+					commentOffset = getOffset() - (int)distance;
+					commentText = lastComment;
+				}
+#endif
 				TemplateParameter::List tp;
 
 				if (currentType == JitTokens::template_)
@@ -454,12 +466,84 @@ public:
 		}
 
 		scopeRoot->closeLocation = end;
+#if HISE_INCLUDE_SNEX_API_DOCS
+		if (!report.documentation.empty()) bindDocumentation();
+#endif
 		return scopeRoot;
 	}
 
 	Array<UriError> getErrors() const { return parserErrors; }
 
 private:
+	Report& report;
+
+	void document(UriLocationTree* node)
+	{
+#if HISE_INCLUDE_SNEX_API_DOCS
+		if (commentOffset < 0) return;
+		auto original = [&](int i) { return locations.createLocation(commentOffset + i); };
+		report.documentation.push_back({ node, hise::JavadocParser::parse(commentText + "*/", original) });
+#endif
+	}
+
+#if HISE_INCLUDE_SNEX_API_DOCS
+	String commentText;
+	int commentOffset = -1;
+
+	static UriLocationTree* findDocumentedMember(UriLocationTree& node,
+	                                             const hise::javadoc::Documentation::Member& member)
+	{
+		UriLocationTree* target = nullptr;
+		for (auto child : node)
+		{
+			if (child->id.toString() != member.id) continue;
+			const bool field = node.category == Identifier("struct") && child->category == Identifier("variable");
+			const bool param = child->category == Identifier("template-parameter")
+				|| child->category == Identifier("parameter");
+			if (!(field && member.kind == "member") && !(param && member.kind == "param")) continue;
+			if (target) return nullptr; // Ambiguous identity: never bind by declaration order.
+			target = child;
+		}
+		return target;
+	}
+
+	void bindDocumentation()
+	{
+		using namespace hise::javadoc;
+		auto schema = createSchema();
+		// Bind after parsing the children. A field's own comment takes priority over @member.
+		for (auto it = report.documentation.rbegin(); it != report.documentation.rend(); ++it)
+		{
+			auto& node = *it->declaration;
+			ValueTree tree;
+			if (schema.writeValueTree(tree, it->comment.data).failed()) continue;
+			Documentation doc(tree);
+			auto text = Binding::paragraphs(doc.getDescription(), doc.getDetails());
+			for (const auto& member : doc.getMembers())
+			{
+				auto* target = findDocumentedMember(node, member);
+				if (!target) continue;
+				const auto prose = Binding::paragraphs(member.description, member.details);
+				if (!target->data->hasProperty("documentation")) target->data->setProperty("documentation", prose);
+				if (member.kind == "param") text << "\n- `" << member.id << "`: " << prose;
+			}
+			if (node.category == Identifier("function") && doc.getReturns().isNotEmpty())
+				text << "\n- `returns`: " << doc.getReturns();
+			for (const auto& note : doc.getAdmonitions())
+			{
+				text << (note.kind == "hint" ? "\n\n> **Hint" : "\n\n> **Warning");
+				if (note.title.isNotEmpty()) text << ": " << note.title;
+				text << "**: " << note.body.replace("\n", "\n> ");
+			}
+			for (const auto& example : doc.getExamples())
+				text << "\n\n```" << example.language << "\n" << example.code << "\n```";
+			const auto links = doc.getSeeAlso(), tags = doc.getTags();
+			if (!links.isEmpty()) text << "\n\nSee also: " << links.joinIntoString(", ");
+			if (!tags.isEmpty()) text << "\n\nTags: " << tags.joinIntoString(", ");
+			if (text.isNotEmpty()) node.data->setProperty("documentation", text.trim());
+		}
+	}
+#endif
 
 	Array<UriError> parserErrors;
 
@@ -739,6 +823,7 @@ private:
 			currentScope->data->setProperty("visibility", (int)visibility);
 		currentScope->category = category;
 		currentScope->id = name;
+		if (category == Identifier("struct")) document(currentScope.get());
 		if (!publicBases.isEmpty())
 			currentScope->data->setProperty("publicBases", publicBases.joinIntoString("|"));
 		if (category == Identifier("struct"))
@@ -856,6 +941,7 @@ private:
 			functionScope->setTokenLocation(tokenLocation);
 			functionScope->id = id;
 			functionScope->category = "function";
+			document(functionScope);
 
 			for (auto t : tp)
 				createTemplateNode(functionScope, t);
@@ -903,6 +989,7 @@ private:
 		declaration->setTokenLocation(tokenLocation);
 		declaration->id = id;
 		declaration->category = "variable";
+		document(declaration);
 		Helpers::setTypeInfo(*declaration, type, false);
 		declaration->data->setProperty("isStatic", isStatic);
 		if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
@@ -1189,10 +1276,18 @@ class Diagnostics::FunctionCallParser : public ParserHelpers::TokenIterator
 {
 public:
 
-	FunctionCallParser(Report::Ptr report_, UriLocationTree::Ptr functionRoot_, const String& functionBody):
-	  ParserHelpers::TokenIterator(functionBody),
-	  functionRoot(functionRoot_),
-	  report(report_)
+	static String functionSource(const String& source, const UriLocationTree& item)
+	{
+		// Lexical scope extends to the next preprocessed token, possibly past an entire #graph.
+		// Fall back to the scope extent when no closing brace was recorded.
+		const int end = (int)item.data->getProperty("declarationEnd");
+		return source.substring(item.charIndex, end > 0 ? end : item.closeLocation.charIndex);
+	}
+
+	FunctionCallParser(Report::Ptr report_, const UriLocationTree& item):
+	  ParserHelpers::TokenIterator(functionSource(report_->source.code, item)),
+	  report(report_),
+	  functionRoot(const_cast<UriLocationTree*>(&item))
 	{}
 
 	Report::Ptr report;
@@ -1381,7 +1476,7 @@ Diagnostics::Report::Ptr Diagnostics::inspect(const Source& s, const String& pro
 		}
 	}
 #endif
-	Parser parser(compiler, s.code, processed);
+	Parser parser(compiler, *report, processed);
 	report->rootScope = parser.parseDefinitions();
 	resolveAutoTypes(report->rootScope, s.code);
 	report->typeList = compiler.getNamespaceHandler().getComplexTypeList();
@@ -1543,18 +1638,9 @@ void Diagnostics::performDiagnostics(Report::Ptr r, const Array<CheckFunction>& 
 
 	r->rootScope->forEachChildWithCategory(Identifier("function"), [&](const UriLocationTree& item)
 	{
-		auto startPos = jlimit(0, r->source.code.length(), item.charIndex);
-		auto endPos = jlimit(0, r->source.code.length(), item.closeLocation.charIndex);
-		auto start = r->source.code.begin() + startPos;
-		auto end = r->source.code.begin() + endPos;
-
-		
-		String functionDef(start, end);
-		UriLocationTree::Ptr ptr(const_cast<UriLocationTree*>(&item));
-		FunctionCallParser p(r, ptr, functionDef);
-
 		try
 		{
+			FunctionCallParser p(r, item);
 			auto functionCalls = p.parseFunctionCalls();
 
 			for (auto ci : functionCalls)
@@ -1600,18 +1686,9 @@ void Diagnostics::annotateFunctionCalls(Report::Ptr r)
 
 	r->rootScope->forEachChildWithCategory(Identifier("function"), [&](const UriLocationTree& item)
 	{
-		auto startPos = jlimit(0, r->source.code.length(), item.charIndex);
-		auto endPos = jlimit(0, r->source.code.length(), item.closeLocation.charIndex);
-		auto start = r->source.code.begin() + startPos;
-		auto end = r->source.code.begin() + endPos;
-
-
-		String functionDef(start, end);
-		UriLocationTree::Ptr ptr(const_cast<UriLocationTree*>(&item));
-		FunctionCallParser p(r, ptr, functionDef);
-
 		try
 		{
+			FunctionCallParser p(r, item);
 			auto functionCalls = p.parseFunctionCalls();
 
 			for (auto ci : functionCalls)

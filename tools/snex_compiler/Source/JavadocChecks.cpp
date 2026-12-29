@@ -245,6 +245,53 @@ static int testJavadoc(const juce::File& fixture)
 	check("graph/cycle", stageHelp("define @loop { Graph: math.clear; Parameters:{ Value <=> @loop.Value; }; }; "
 	      "define @stage { Graph: @loop -> math.clear; Parameters:{ Volume <=> @loop.Value; }; };", false, {}));
 #endif
+#if HISE_INCLUDE_SNEX_PREPROCESSOR
+	/** Setup: A documented function after inactive source with a recoverable tag error.
+	 *  Scenario: Inspect its declaration and comment in the same diagnostics snapshot.
+	 *  Expected: Exact original spans, no inactive entries and no blocking documentation errors.
+	 */
+	const String live = "#if 0\r\n/** Hidden. */ int hidden;\r\n#endif\r\n"
+		"/** Public.\r\n * @param sample: Signal.\r\n * @unknown text\r\n */\r\n"
+		"float adjust(float sample) { return sample; }";
+	auto liveReport = jit::Diagnostics::createReport({ live, {} });
+	check("live/declaration", liveReport->errors.isEmpty() && liveReport->documentation.size() == 1
+	      && liveReport->documentation.front().declaration->id.toString() == "adjust");
+	if (liveReport->documentation.size() == 1)
+	{
+		const auto& comment = liveReport->documentation.front().comment;
+		check("live/original_spans", !comment.annotations.isEmpty() && comment.findings.size() == 1
+		      && comment.annotations[0].nameSpan.start.charIndex == live.indexOf("sample:")
+		      && comment.findings[0].span.start.charIndex == live.indexOf("@unknown"));
+	}
+#endif
+#if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	/** Setup: A function immediately followed by a graph and no further SNEX tokens.
+	 *  Scenario: Annotate and check the call in main using the original mixed source.
+	 *  Expected: Both scans stop at the brace and retain the real call and its location.
+	 */
+	using Diagnostics = jit::Diagnostics;
+	const String mixed = "int main()\n{\n return Math.abs(1);\n}\n\n#graph\n"
+		"/** blablabla\n @param Value A custom value.\n*/\ndefine @noise = math.add;\n"
+		"export { Graph: @noise; Parameters: { Dudel <=> @noise.Value; }; };\n#endgraph\n";
+	Diagnostics::Source mixedSource { mixed, {} };
+	mixedSource.baseLocation.uri = "Mixed.snex";
+	auto mixedReport = Diagnostics::createReport(mixedSource);
+	Diagnostics::annotateFunctionCalls(mixedReport);
+	int checkedCalls = 0, annotatedCalls = 0;
+	Array<Diagnostics::CheckFunction> checks;
+	checks.add([&](Diagnostics::CallItem::Ptr call, hise::UriLocationTree::Ptr)
+	{
+		if (call->callSite.charIndex == mixed.indexOf("Math.abs")) ++checkedCalls;
+		return hise::UriError::ok();
+	});
+	Diagnostics::performDiagnostics(mixedReport, checks);
+	if (mixedReport->rootScope != nullptr)
+		for (auto function : *mixedReport->rootScope)
+			for (auto item : *function)
+				if (item->category == Identifier("call") && item->charIndex == mixed.indexOf("Math.abs"))
+					++annotatedCalls;
+	check("live/graph_after_function", mixedReport->graphs.size() == 1 && checkedCalls == 1 && annotatedCalls == 1);
+#endif
 	const auto snapshot = JSON::toString(pilots.toJSON());
 	check("pilot/v4_round_trip", (int)pilots.toJSON()["schemaVersion"] == 4
 	      && loaded.load(JSON::parse(snapshot)).wasOk()

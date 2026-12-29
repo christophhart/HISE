@@ -553,6 +553,9 @@ With the graph preprocessor enabled, the same command checks live declaration ca
 source ranges, recovery, network comments and public parameter help inheritance using in-memory
 graph and parameter blocks. Run `python -B tools/snex_compiler/test_lsp.py -k parameter_help`
 for the corresponding completion and hover checks.
+With the SNEX preprocessor enabled, `--test-javadoc` also checks live declaration identity and
+original tag spans. Run `python -B tools/snex_compiler/test_lsp.py -k live_snex` for user-written
+classes, fields, methods, overloaded functions and mixed graph/SNEX edits.
 
 For export parity, run `snex_compiler --export-api` to different files before and after the change
 and compare their bytes separately. Synthetic test prose must never appear in either export.

@@ -361,3 +361,23 @@ export @stage;
 - Test completion and hover on user-defined receivers. Explicit `@param Volume:` wins; removing it for `Volume <=> @gain.Gain` shows Gain help at `@stage.Vo`.
 - Stop inheritance at transformations, ordinary `=>` and raw links. A frequency input must not inherit transformed time help.
 - Preserve range/default/unit matching.
+
+
+## J-B.3 - Live SNEX symbol binding and provider integration
+
+### Implementation reflection
+
+#### Discoveries
+
+- DiagnosticCompletionToken already renders Symbol::documentation for both editors. Populating that field during scope lookup avoided provider or server changes. Binding children before enclosing types keeps direct field comments ahead of @member defaults.
+- The lexical closeLocation can extend past a following graph to the next visible SNEX token. Function call analysis must use the recorded closing brace in original source, not that lexical range.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer confirmed the mixed-source diagnostics fix works. Publishing Javadoc warnings remains in J-B.4.
+
+Bind SNEX classes, fields, methods and functions through symbol metadata and existing reports. Reuse `hi_snex/snex_components/snex_GraphCompletion.cpp`, `snex_DebugTools.cpp` and ordinary providers. Integrate with thin MCL and LSP consumers.
+
+### Acceptance
+
+- Preserve graph guards and ordinary SNEX fallback without introducing a new timer or server.

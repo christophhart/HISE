@@ -71,6 +71,14 @@ struct Diagnostics
 #if HISE_INCLUDE_SNEX_API_DOCS
 		// Copy only presentation data. Template factories capture the temporary compiler.
 		Array<std::pair<String, String>> importedTemplates;
+
+		/** Declaration identity and original spans for live help and subsequent diagnostics. */
+		struct DocumentedDeclaration
+		{
+			UriLocationTree::Ptr declaration;
+			hise::JavadocParser::Report comment;
+		};
+		std::vector<DocumentedDeclaration> documentation;
 #endif
 		Array<UriError> errors;
 

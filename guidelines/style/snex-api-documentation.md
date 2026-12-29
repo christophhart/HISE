@@ -47,6 +47,39 @@ Keep shared builder implementations and static `snex::docs::Helpers` methods in
 SNEX and scriptnode resources. Builtin metadata builders look up those resources at finalization.
 Existing fluent definitions remain authoritative. Builtin discovery does not scan user-written code.
 
+### Live SNEX declarations
+
+With `HISE_INCLUDE_SNEX_API_DOCS` enabled, put `/** ... */` directly before the class, struct,
+field, method or free function. No builtin marker or resource generation is needed.
+
+```cpp
+/** Scales one sample.
+ *  @member amount: Linear multiplier.
+ */
+struct Stage
+{
+    float amount = 1.0f;
+
+    /** Applies the current multiplier.
+     *  @param input: Unscaled sample.
+     *  @returns The scaled sample.
+     */
+    float scale(float input) { return input * amount; }
+};
+
+float processSample(float x)
+{
+    Stage stage;
+    return stage.scale(x);
+}
+```
+
+Complete `stage.` to inspect the field and method, or hover over `scale` at the call site.
+A field's own comment overrides `@member` on the enclosing type. `@param` matches argument and
+template parameter names exactly. Document each overload separately, before `template` if present.
+
+### Live graph declarations
+
 In a live `#graph`, put an unmarked `/** ... */` immediately before the declaration. The graph parser
 supplies the name. Completion uses the summary, not the tag lines. For example:
 
@@ -75,6 +108,8 @@ Complete `@stage.Vo` or hover over `Volume` to see the explicit `@param` text. U
 parameter ID, including any spaces. Remove `@param Volume:` to inherit the help for `core.gain.Gain`.
 Only the first directly matched `<=>` target supplies help, recursively through public inputs.
 Ordinary `=>`, raw `|=>` and transformed cables do not forward documentation.
+
+### Builtin discovery markers
 
 ```cpp
 /** @method Math.abs(float)
