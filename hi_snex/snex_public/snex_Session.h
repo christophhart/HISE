@@ -118,6 +118,11 @@ public:
 	CodeProvider& getCodeProvider() const { return *source; }
 	int getNumChannels() const noexcept { return cd.numChannels; }
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	/** Get a fresh source context for this analysis, independent of the session's script directory. */
+	virtual jit::SourceLibraries::Provider::Ptr getSourceLibraries() { return nullptr; }
+#endif
+
 	void addBackendSelectionListener(BackendSelectionListener* l)
 	{
 		backendListeners.addIfNotAlreadyThere(l);

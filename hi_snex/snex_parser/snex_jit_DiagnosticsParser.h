@@ -46,6 +46,9 @@ struct Diagnostics
 		UriLocation baseLocation;
 		int numChannels = 2;
 		bool singleNetwork = false;
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		SourceLibraries::Provider::Ptr sourceLibraries;
+#endif
 	};
 
 	struct Report: public ReferenceCountedObject

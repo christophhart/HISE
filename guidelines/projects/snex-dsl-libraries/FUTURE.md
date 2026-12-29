@@ -2,15 +2,6 @@
 
 See [SPEC.md](SPEC.md) for proposed semantics and the [original proposal](../../proposals/snex-dsl-libraries.md) for motivation. L4 retains the original `library-proof` scope and pending interview. No implementation or acceptance is implied.
 
-## L1 - Discover project libraries and resolve versions
-
-- Index project-local entry files, directory-private siblings and relative includes. Derive IDs and numeric versions from filenames. Track resolved dependencies and invalidate affected consumers on source changes.
-
-### Acceptance
-
-- Run discovery and version resolution with no DSP compiler available.
-- Test equivalent file and directory layouts, private helpers, duplicate identities, missing pins, unversioned files and L0 selector decisions. Verify relocation and same-version overwrite without executing DSP or publishing helpers.
-
 ## L2 - Parse library blocks and bind imports, namespaces and exports
 
 - Extend existing block handling for implicit and explicit IDs. Bind qualified paths, selective imports, aliases, local shadowing, namespaces and explicit or wildcard exports against in-memory declarations. Preserve definition and use ranges.

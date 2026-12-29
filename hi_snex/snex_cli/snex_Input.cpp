@@ -235,7 +235,7 @@ CommandLineRunner::JavascriptSource CommandLineRunner::getJavascriptSource() con
 	const auto uri = input::sibling(getInputUri(), "js");
 	return { uri, getFile(""), getUriContent(uri) };
 #else
-	const auto file = input::metadataFile(project, File(getInputUri()));
+	const auto file = input::metadataFile(*project, File(getInputUri()));
 	return { file.getFullPathName(), file.getParentDirectory(), input::readFile(file) };
 #endif
 }

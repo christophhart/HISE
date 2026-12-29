@@ -44,6 +44,129 @@ struct GraphFoundationTests : public FilterableUnitTest
 
 	void runTest() override
 	{
+		if (shouldRunTest("Source library provider"))
+		{
+			/** Setup: Two diagnostic requests with the same library ID and no project on disk.
+			 *  Scenario: Copy a request, then replace the original provider with another project's files.
+			 *  Expected: Copies share one snapshot, other projects and standalone requests are isolated.
+			 */
+			Diagnostics::Source source;
+			expect(source.sourceLibraries == nullptr);
+			source.sourceLibraries = new SourceLibraries::Provider("P", { { "tone.snexlib", "first" } });
+			auto nested = source;
+			auto first = source.sourceLibraries->getOrCreate();
+			source.sourceLibraries = new SourceLibraries::Provider("Q", { { "tone.snexlib", "second" } });
+			auto second = source.sourceLibraries->getOrCreate();
+			expect(first != nullptr && second != nullptr && first != second);
+			expect(nested.sourceLibraries->getOrCreate() == first);
+			nested.sourceLibraries = nullptr;
+			source.sourceLibraries = nullptr;
+
+			// The retained snapshots must outlive both provider states.
+			if (first && second)
+			{
+				expectEquals(first->getReferenceCount(), 1);
+				expectEquals(second->getReferenceCount(), 1);
+				SourceLibraries::Dependencies deps;
+				auto target = first->select(deps, {}, "tone");
+				expect(first->read(target) && *first->read(target) == "first");
+				expect(second->read(target) && *second->read(target) == "second");
+				expect(first->isStale(deps, *second));
+			}
+		}
+
+		if (shouldRunTest("Source library discovery"))
+		{
+			/** Setup: Two versions, a private sibling, nested includes and invalid unrelated packages.
+			 *  Scenario: Resolve opaque source text and replay lookups against edited snapshots.
+			 *  Expected: Exact scope and tuple selection, isolated failures and transitive invalidation.
+			 */
+			using View = SourceLibraries;
+			View::Files files {
+				{ "analog/analog.snexlib", "entry" }, { "analog/filters.1.0.0.snexlib", "private" },
+				{ "analog/v1/N1.snex", "wrapped" }, { "analog/N2.snex", "helper" },
+				{ "mod.1.9.9.snexlib", "old" }, { "mod.1.10.0.snexlib", "new" },
+				{ "delay.1.5.snexlib", "bad" }, { "delay.1.0.0.snexlib", "valid" },
+				{ "A.snexlib", "" }, { "a.snexlib", "" }, { "mix.snexlib", "" },
+				{ "mix.0.0.0.snexlib", "" }, { "dup.1.0.0.snexlib", "" }, { "dup/dup.01.0.0.snexlib", "" }
+			};
+			View view("P", files);
+			View::Dependencies deps, bare, pinned, missing, other;
+			auto entry = view.select(deps, {}, "analog");
+			expectEquals(entry.path, String("analog/analog.snexlib"));
+			expect(entry.version.isEmpty());
+			expect(view.select(other, {}, "Analog").error.isNotEmpty());
+			expect(view.select(other, {}, "filters").error.isNotEmpty());
+			expectEquals(view.select(deps, entry.path, "filters").version, String("1.0.0"));
+			auto node = view.include(deps, entry.path, "./v1/N1.snex");
+			auto helper = view.include(deps, node.path, "../N2.snex");
+			expect(view.read(helper) != nullptr && *view.read(helper) == "helper");
+			expect(view.include(other, entry.path, "../../N2.snex").error.isNotEmpty());
+			expect(view.include(other, entry.path, "n2.snex").error.isNotEmpty());
+			expectEquals(view.select(bare, {}, "mod").version, String("1.10.0"));
+			expectEquals(view.select(pinned, {}, "mod", "1.9.9").version, String("1.9.9"));
+			expect(view.select(other, {}, "mod", "1.9").error.contains("1.5.0"));
+			expect(view.select(other, {}, "mod", "1.9.9.").error.isNotEmpty());
+			expect(view.select(missing, {}, "mod", "2.0.0").error.isNotEmpty());
+			expect(view.select(other, {}, "delay").error.contains("filename"));
+			expect(view.select(other, {}, "mix", "0.0.0").error.contains("Mixed"));
+			expect(view.select(other, {}, "dup").error.contains("Duplicate"));
+			expect(view.select(other, {}, "a").error.contains("Case collision"));
+			expect(view.select(other, {}, "A").error.contains("Case collision"));
+			expect(!view.isStale(deps, View("P", files)));
+			expect(view.isStale(deps, View("Q", files)));
+			files["mod.2.0.0.snexlib"] = "added";
+			View added("P", files);
+			expect(view.isStale(bare, added) && view.isStale(missing, added));
+			expect(!view.isStale(pinned, added) && !view.isStale(deps, added));
+			files["analog/N2.snex"] = "edited";
+			files["mod.1.9.9.snexlib"] = "NEW";
+			View edited("P", files);
+			expect(view.isStale(deps, edited) && view.isStale(pinned, edited));
+			files["filters.2.0.0.snexlib"] = "public";
+			View shadow("P", files);
+			expect(shadow.select(other, entry.path, "filters", "2.0.0").error.isNotEmpty());
+
+			/** Setup: A temporary project with a single-file entry and a private implementation.
+			 *  Scenario: Relocate it, switch to directory layout and replace source in place.
+			 *  Expected: Stable import identity, no linked entries and fresh source text.
+			 */
+			TemporaryFile temp;
+			const auto root = temp.getFile();
+			const auto lib = root.getChildFile("P/DspNetworks/Libraries");
+			const auto moved = root.getChildFile("Q");
+			expect(lib.createDirectory().wasOk());
+			auto file = lib.getChildFile("analog.snexlib");
+			expect(file.replaceWithText("entry"));
+			View::Provider::Ptr provider = new View::Provider(moved);
+			auto inherited = provider;
+			expect(root.getChildFile("P").copyDirectoryTo(moved));
+			const auto& disk = *inherited->getOrCreate();
+			expect(provider->getOrCreate() == &disk);
+			View::Dependencies saved;
+			auto single = disk.select(saved, {}, "analog");
+			expectEquals(single.id, entry.id);
+			expectEquals(single.path, String("analog.snexlib"));
+			expect(disk.read(single) != nullptr && *disk.read(single) == "entry");
+			expect(moved.getChildFile("DspNetworks/Libraries/analog.snexlib").replaceWithText("other"));
+			expect(disk.isStale(saved, View(moved)));
+			expect(lib.getChildFile("analog").createDirectory().wasOk());
+			expect(file.moveFileTo(lib.getChildFile(entry.path)));
+#if JUCE_MAC || JUCE_LINUX
+			expect(lib.createSymbolicLink(lib.getChildFile("loop"), false));
+			auto link = lib.getChildFile("analog.1.0.0.snexlib");
+			expect(lib.getChildFile(entry.path).createSymbolicLink(link, false));
+#endif
+			View folder(root.getChildFile("P"));
+			expectEquals(folder.select(other, {}, "analog").path, entry.path);
+#if JUCE_MAC || JUCE_LINUX
+			expect(folder.getIssues().joinIntoString(" ").contains("Skipped symbolic link"));
+			expect(lib.getChildFile("loop").deleteFile());
+			expect(link.deleteFile());
+#endif
+			expect(root.deleteRecursively());
+		}
+
 #if !HISE_NO_GUI_TOOLS
 		if (shouldRunTest("Embedded graph completion"))
 		{

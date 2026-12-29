@@ -125,6 +125,72 @@ origin and source text. Never calculate a foreign line/column from the consumer 
 by a bare offset. Convert to UTF-16 only at the LSP boundary. L6 uses the same frames for Javadoc,
 navigation, diagnostics and placement-specific stepping; graph edits must not rewrite shared definitions.
 
+## Consumer checklist
+
+Keep this list current when connecting new consumers. A provider on `Diagnostics::Source` supplies
+context, not import binding. Do not equate passing the context with executing library code.
+
+| Consumer and entry point | L1 state | Remaining verification |
+| --- | --- | --- |
+| `snex_compiler` project and nested runners | Nested runners share one `ProjectContext::Ptr`, including its `ProjectInventory::Ptr` and lazy source provider. `project --verbose --agent` reports public IDs and issues separately from nodes. | L3: verify real imports in nested and standalone invocations. |
+| CLI graph conversion, compile/process and test discovery | `CommandLineRunner::prepareGraphFile`, `makeCreateData` diagnostic scan and `getTestNamesFromEnum` pass the provider. | L3-L5: bind imports and propagate definitions through code generation. |
+| CLI builds and export | Child runners inherit context. `ProjectBuild::sourceInputs` still scans processor dependencies independently. | L5-L7: check freshness, `exportProject`, raw sessions and `SnexCppConverter` code generation. Generated runners must not rediscover project files. |
+| HISE network selection and F5 | `DspNetwork::Holder::getOrCreate` passes the backend session provider to graph diagnostics. | L3-L5: carry the same bindings into the separate `C::compile` call, `compileGraphImports` and `createGraphSnob`. Verify in HISE. |
+| HISE graph and script editors | `BackendSnexObject::getSourceLibraries` queries the current file handler on each analysis, including reused sessions. `SnexSessionEditor` passes it on load and delayed edits. | L5-L6: check `SnexSession::compile`, script objects, overlays, switches, completion and placement debug sessions. No Scripts or Networks folder inference. |
+| External language server | Not connected. `LspDocument` owns analysis and strict diagnostics. | L6 with snex-external-editor: select context per document, overlay edits, invalidate both paths together. |
+| Unit tests and standalone | Inject memory files via `Diagnostics::Source`; standalone requests have a null provider. | Use memory fixtures for binding and composition. Reserve temporary directories for disk traversal, links, relocation and CLI root selection. |
+
+Copies of `Diagnostics::Source` share a `SourceLibraries::Provider::Ptr`. Call `getOrCreate()` on
+its owning authoring thread only. It captures disk contents on first access, not construction.
+Pass the initialized snapshot to parallel readers rather than racing the first lookup.
+Keep the returned `SourceLibraries::Ptr` (JUCE reference-counted) alive while using borrowed source
+text, even after releasing the provider. Create a new provider to refresh. Memory providers use the same resolver without any filesystem access:
+
+```cpp
+using namespace snex::jit;
+Diagnostics::Source request;
+request.sourceLibraries = new SourceLibraries::Provider("fixture", {
+    { "analog/analog.snexlib", "entry" },
+    { "analog/filters.snexlib", "private" }
+});
+SourceLibraries::Ptr snapshot = request.sourceLibraries->getOrCreate();
+SourceLibraries::Dependencies deps;
+auto analog = snapshot->select(deps, {}, "analog");
+auto filters = snapshot->select(deps, analog.path, "filters");
+```
+
+## L1 resolver example
+
+[SourceLibraries](../../../../hi_snex/snex_parser/snex_SourceLibraries.h) captures `.snexlib` and `.snex`
+files below an explicit project root. For memory fixtures supply a project key and paths relative to
+`DspNetworks/Libraries`. Use exact case and slash separators. Versions compare decimal components
+numerically: `01.0.0` and `1.0.0` denote the same release. `getIssues()` includes unrelated discovery
+errors. Check `Target::error` before proceeding. No processor or compiler is needed.
+
+```cpp
+using View = snex::jit::SourceLibraries;
+View saved(projectRoot);
+View::Dependencies deps; // One per consumer, shared across the full traversal.
+auto entry = saved.select(deps, {}, "analog");
+if (entry.error.isEmpty())
+{
+    auto filters = saved.select(deps, entry.path, "filters");
+    // saved.read(filters) returns null on failure; otherwise text owned by saved.
+}
+View updated(projectRoot);
+bool refresh = saved.isStale(deps, updated);
+```
+
+Pass an exact triple as the fourth argument to `select`. For the nlib fixture call
+`saved.include(deps, entry.path, "N1.snex")` with the selected nlib entry. The resolver records
+successes and misses; the caller must visit each transitive dependency. Replay against the new
+snapshot checks lookup outcomes and source text, not timestamps. This is not a file watcher.
+Block binding, automatic traversal and editor refresh are later milestones. To run the resolver fixture:
+
+```text
+python3 tools/snex_playground/buildandtest.py --test:graph_foundation --solo:source-library-discovery
+```
+
 ## Shared fixture and expected observations (not executed)
 
 Use the same relative map for memory tests and a saved project `P`:

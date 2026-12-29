@@ -136,6 +136,15 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 			jp->addFileWatcher(provider.file->getFile());
 		}
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
+		snex::jit::SourceLibraries::Provider::Ptr getSourceLibraries() override
+		{
+			// Sessions can outlive a project switch. Resolve the host root for each analysis.
+			const auto root = getMainController()->getCurrentFileHandler().getRootFolder();
+			return root == File() ? nullptr : new snex::jit::SourceLibraries::Provider(root);
+		}
+#endif
+
 		void onUriBreakpointEvent(const UriBreakpoint& knownBreakpoint, const UriError& breakpointEvent)
 		{
 			SnexSession::onUriBreakpointEvent(knownBreakpoint, breakpointEvent);

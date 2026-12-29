@@ -13,9 +13,11 @@ L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the t
 - [x] L0 - Review architecture and define the resolution contract
   Status: accepted
   Interview: [L0 resolution contract](reference/l0-resolution.md) - latest numeric, no mixed families, exact triples, relative includes.
-- [ ] L1 - Discover project libraries and resolve versions
+- [x] L1 - Discover project libraries and resolve versions
+  Status: accepted
   Requires: #L0
-  Interview: pending
+  Interview: Exact case, reject case clashes, localize malformed family errors, skip and diagnose symlinks.
+  Refinement: [Consumer checklist](reference/l0-resolution.md#consumer-checklist) - CLI ProjectContext, current HISE root, injectable memory sources. Revisit at L3-L7.
 - [ ] L2 - Parse library blocks and bind imports, namespaces and exports
   Requires: #L0
   Interview: pending

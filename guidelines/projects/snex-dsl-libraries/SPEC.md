@@ -4,6 +4,16 @@
 
 Bare imports select the highest numeric triple or the sole unsuffixed entry. Reject mixed numbered and unsuffixed entries for one ID in one scope. Pins require exact triples. Use relative quoted includes for private implementation trees, without special version directories. See the [resolution contract](reference/l0-resolution.md) for ownership, interfaces and fixtures. These decisions do not imply compiler support.
 
+## L1 discovery decisions
+
+Match IDs and quoted paths exactly on all platforms. Reject case-only collisions. Report malformed filenames during discovery and reject the affected family without disabling unrelated packages. Diagnose and skip symbolic links rather than following them. See the [resolver example](reference/l0-resolution.md#l1-resolver-example).
+
+## Builtin source library namespace
+
+Use `hise::` for future builtin source library imports, for example `import hise::modulation;`.
+Avoid `std::` to distinguish these libraries from the C++ standard library. This is a naming
+decision only; L1 does not implement builtin imports or ship library content.
+
 ## Proposed requirements (not approved)
 
 ### Compilation boundaries

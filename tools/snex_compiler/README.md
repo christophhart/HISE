@@ -86,6 +86,11 @@ snex_compiler project --filter:'Networks/F*' --dependencies --status
 snex_compiler project --filter:'ThirdParty/*' --public-interface --agent
 ```
 
+`snex_compiler project --verbose --agent` also reports `project.sourceLibraries` (valid public IDs)
+and `project.sourceLibraryIssues` (discovery errors) for the selected project's `DspNetworks/Libraries`.
+This lists source files by library ID without parsing bodies, publishing nodes or checking imports.
+Private siblings are not public IDs. Node filters do not restrict this project-wide summary.
+
 Filters do not remove edges to unselected nodes. The only inspection write is the discovery cache,
 `DspNetworks/Tests/.snex-cache.json`. Project commands refresh changed records on success. Use
 `--clear-cache` to discard the cached metadata and discover again without forcing compilation.

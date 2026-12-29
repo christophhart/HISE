@@ -2301,7 +2301,9 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 			pp.setIncludableLibraryNamespaces(snex::Types::SnexObjectDatabase::getAvailableLibraryList());
 
 			String processed;
-			auto analysis = snex::jit::Diagnostics::prepare({ code, baseLocation, cd.numChannels }, pp, processed);
+			snex::jit::Diagnostics::Source graphDocument { code, baseLocation, cd.numChannels };
+			graphDocument.sourceLibraries = session->getSourceLibraries();
+			auto analysis = snex::jit::Diagnostics::prepare(graphDocument, pp, processed);
 			bool failed = !analysis->rootScope;
 			for (const auto& issue : analysis->blockIssues)
 			{

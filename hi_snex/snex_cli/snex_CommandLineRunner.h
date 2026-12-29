@@ -159,7 +159,7 @@ struct CommandLineRunner : public UriErrorLogger,
 
 	static OptionData getHelp(Options o, Action a=Action::Unknown);
 
-	explicit CommandLineRunner(const File& directory, const ProjectContext* inherited = nullptr);
+	explicit CommandLineRunner(const File& directory, ProjectContext::Ptr inherited = nullptr);
 	InvocationResult finish(int code);
 
 	String getUriProcessorId() const override;
@@ -174,7 +174,7 @@ struct CommandLineRunner : public UriErrorLogger,
 private:
 
 	File workingDirectory;
-	ProjectContext project;
+	ProjectContext::Ptr project;
 	bool nestedInvocation;
 	BuildConfig buildConfig;
 	var buildOverrides { new DynamicObject() };

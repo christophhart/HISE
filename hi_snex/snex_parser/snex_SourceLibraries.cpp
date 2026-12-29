@@ -1,0 +1,362 @@
+/*  ===========================================================================
+*   This file is part of HISE. Copyright 2026 Christoph Hart
+*   HISE is free software: you can redistribute it and/or modify it under the
+*   terms of the GNU General Public License as published by the Free Software
+*   Foundation, either version 3 of the License, or (at your option) any later version.
+*   HISE is distributed without any warranty, including the implied warranty of
+*   merchantability or fitness for a particular purpose. See https://www.gnu.org/licenses/.
+*   Commercial licences for using HISE in a closed source project are available
+*   on request at https://www.hartinstruments.net/hise/.
+*   HISE is based on JUCE, which must also be licensed for commercial applications.
+*   ===========================================================================
+*/
+namespace snex
+{
+namespace jit
+{
+SourceLibraries::Provider::Provider(const File& projectRoot) : root(projectRoot)
+{
+}
+
+SourceLibraries::Provider::Provider(const String& key, Files sources) :
+	snapshot(new SourceLibraries(key, std::move(sources)))
+{
+}
+
+SourceLibraries::Ptr SourceLibraries::Provider::getOrCreate()
+{
+	if (snapshot == nullptr && root != File())
+		snapshot = new SourceLibraries(root);
+
+	return snapshot;
+}
+
+StringArray SourceLibraries::getPublicIds() const
+{
+	StringArray ids;
+
+	for (const auto& family : families)
+		if (!family.first.containsChar('/') && family.second.error.isEmpty())
+			ids.add(family.first);
+
+	return ids;
+}
+
+struct SourceLibraries::Helpers
+{
+	static String directory(const String& path)
+	{
+		return path.substring(0, path.lastIndexOfChar('/') + 1);
+	}
+
+	static bool isId(const String& id)
+	{
+		if (id.isEmpty() || CharacterFunctions::isDigit(id[0]))
+			return false;
+
+		for (auto c : id)
+			if (c != '_' && !CharacterFunctions::isLetterOrDigit(c))
+				return false;
+
+		return true;
+	}
+
+	// Compare decimal strings without truncating large components or treating 01 and 1 as distinct.
+	static String version(const String& text)
+	{
+		auto parts = StringArray::fromTokens(text, ".", "");
+
+		if (parts.size() != 3 || text.endsWithChar('.'))
+			return {};
+
+		for (auto& part : parts)
+		{
+			if (part.isEmpty() || !part.containsOnly("0123456789"))
+				return {};
+
+			part = part.trimCharactersAtStart("0");
+
+			if (part.isEmpty())
+				part = "0";
+		}
+
+		return parts.joinIntoString(".");
+	}
+
+	static bool newer(const String& a, const String& b)
+	{
+		auto lhs = StringArray::fromTokens(a, ".", "");
+		auto rhs = StringArray::fromTokens(b, ".", "");
+
+		for (int i = 0; i < 3; ++i)
+		{
+			if (lhs[i].length() != rhs[i].length())
+				return lhs[i].length() > rhs[i].length();
+
+			if (lhs[i] != rhs[i])
+				return lhs[i] > rhs[i];
+		}
+
+		return false;
+	}
+
+	static String normalize(const String& base, const String& path)
+	{
+		if (path.isEmpty() || path.startsWithChar('/') || path.containsAnyOf(":\\") || path.endsWithChar('/'))
+			return {};
+
+		StringArray parts;
+
+		for (const auto& part : StringArray::fromTokens(base + path, "/", ""))
+		{
+			if (part == "..")
+			{
+				if (parts.isEmpty())
+					return {};
+
+				parts.remove(parts.size() - 1);
+			}
+			else if (part != "." && part.isNotEmpty())
+				parts.add(part);
+		}
+
+		return parts.joinIntoString("/");
+	}
+
+	static void scan(SourceLibraries& view, const File& dir, const String& prefix)
+	{
+		for (const auto& file : dir.findChildFiles(File::findFilesAndDirectories, false))
+		{
+			const auto path = prefix + file.getFileName();
+
+			if (file.isSymbolicLink())
+				view.issues.add("Skipped symbolic link: " + path);
+			else if (file.isDirectory())
+				scan(view, file, path + "/");
+			else if (file.hasFileExtension("snex;snexlib"))
+			{
+				MemoryBlock data;
+
+				if (file.loadFileAsData(data))
+					view.files[path] = data.isEmpty() ? String() : String::createStringFromData(data.getData(),
+						(int)data.getSize());
+				else
+					view.rejected[path] = "Cannot read source: " + path;
+			}
+		}
+	}
+};
+
+SourceLibraries::SourceLibraries(const File& root) : project(root.getFullPathName())
+{
+	if (root == File())
+		return;
+
+	auto dir = root;
+
+	for (auto component : { "DspNetworks", "Libraries" })
+	{
+		dir = dir.getChildFile(component);
+
+		if (dir.isSymbolicLink())
+		{
+			issues.add("Skipped symbolic link: " + dir.getFullPathName());
+			return;
+		}
+	}
+
+	if (dir.isDirectory())
+		Helpers::scan(*this, dir, {});
+
+	index();
+}
+
+SourceLibraries::SourceLibraries(const String& key, Files sources) : project(key), files(std::move(sources))
+{
+	index();
+}
+
+void SourceLibraries::index()
+{
+	StringArray paths;
+	std::map<String, String> spellings;
+
+	auto checkCase = [&](const String& name)
+	{
+		const auto& first = spellings.emplace(name.toLowerCase(), name).first->second;
+
+		if (first != name)
+			rejected[first] = rejected[name] = "Case collision: " + first + " and " + name;
+	};
+
+	for (const auto& item : rejected)
+		if (item.first.endsWithIgnoreCase(".snexlib"))
+			paths.add(item.first);
+
+	for (const auto& item : files)
+	{
+		const auto& path = item.first;
+
+		if (Helpers::normalize({}, path) != path || path.isEmpty())
+		{
+			rejected[path] = "Invalid source path: " + path;
+			continue;
+		}
+
+		paths.add(path);
+		checkCase(path);
+
+		for (int i = path.indexOfChar('/'); i >= 0; i = path.indexOfChar(i + 1, '/'))
+			checkCase(path.substring(0, i));
+	}
+
+	for (const auto& item : rejected)
+		issues.addIfNotAlreadyThere(item.second);
+
+	std::map<String, String> familyCase;
+
+	for (const auto& path : paths)
+	{
+		for (int i = path.indexOfChar('/'); i >= 0; i = path.indexOfChar(i + 1, '/'))
+		{
+			auto bad = rejected.find(path.substring(0, i));
+
+			if (bad != rejected.end())
+				rejected[path] = bad->second;
+		}
+
+		if (!path.endsWithIgnoreCase(".snexlib"))
+			continue;
+
+		const auto dir = Helpers::directory(path);
+		const auto stem = path.substring(dir.length()).dropLastCharacters(8);
+		const auto id = stem.upToFirstOccurrenceOf(".", false, false);
+		const auto pin = Helpers::version(stem.fromFirstOccurrenceOf(".", false, false));
+		const auto key = dir == id + "/" ? id : dir + id;
+		auto& family = families[key];
+		const auto& first = familyCase.emplace(key.toLowerCase(), key).first->second;
+
+		if (first != key)
+			families[first].error = family.error = "Case collision: " + first + " and " + key;
+		else if (rejected.count(path))
+			family.error = rejected.at(path);
+		else if (!Helpers::isId(id) || !path.endsWith(".snexlib") || (stem != id && pin.isEmpty()))
+			family.error = "Invalid library filename: " + path + "; expected id[.1.2.3].snexlib";
+		else if (family.releases.count(pin))
+			family.error = "Duplicate release: " + family.releases.at(pin) + " and " + path;
+		else if (!family.releases.empty() && family.latest.isEmpty() != pin.isEmpty())
+			family.error = "Mixed releases: " + family.releases.begin()->second + " and " + path;
+		else
+		{
+			family.releases.emplace(pin, path);
+
+			if (family.latest.isEmpty() || Helpers::newer(pin, family.latest))
+				family.latest = pin;
+		}
+
+		if (family.error.isNotEmpty())
+			issues.addIfNotAlreadyThere(family.error);
+	}
+}
+
+SourceLibraries::Target SourceLibraries::resolve(const Dependencies::Edge& edge) const
+{
+	const auto dir = Helpers::directory(edge.from);
+	const auto& id = edge.name;
+	auto fail = [&](String error) { return Target { {}, id, {}, error }; };
+
+	if (edge.from.isNotEmpty() && (!files.count(edge.from) || rejected.count(edge.from)))
+		return fail("Unknown library document: " + edge.from);
+
+	if (edge.quoted)
+	{
+		const auto path = Helpers::normalize(dir, id);
+
+		if (edge.from.isEmpty() || path.isEmpty())
+			return fail("Invalid relative include: " + id);
+
+		if (rejected.count(path))
+			return fail(rejected.at(path));
+
+		if (!files.count(path))
+			return fail("Missing include: " + path);
+
+		return { path, {}, {}, {} };
+	}
+
+	if (!Helpers::isId(id))
+		return fail("Invalid library ID: " + id);
+
+	const auto pin = Helpers::version(edge.pin);
+
+	if (edge.pin.isNotEmpty() && pin.isEmpty())
+		return fail("Expected an exact version, e.g. " + id + ":1.5.0");
+
+	auto it = families.find(dir + id);
+
+	if (it == families.end())
+		it = families.find(id);
+
+	if (it == families.end())
+		return fail("Unknown library: " + id);
+
+	const auto& family = it->second;
+
+	if (family.error.isNotEmpty())
+		return fail(family.error);
+
+	const auto& version = pin.isEmpty() ? family.latest : pin;
+	auto release = family.releases.find(version);
+
+	if (release == family.releases.end())
+		return fail("Missing release: " + id + ":" + version);
+
+	return { release->second, id, version, {} };
+}
+
+SourceLibraries::Target SourceLibraries::select(Dependencies& deps, const String& from, const String& id,
+                                                const String& pin) const
+{
+	deps.edges.push_back({ from, id, pin, false, {} });
+	auto& edge = deps.edges.back();
+	return edge.target = resolve(edge);
+}
+
+SourceLibraries::Target SourceLibraries::include(Dependencies& deps, const String& from, const String& path) const
+{
+	deps.edges.push_back({ from, path, {}, true, {} });
+	auto& edge = deps.edges.back();
+	return edge.target = resolve(edge);
+}
+
+const String* SourceLibraries::read(const Target& target) const
+{
+	auto it = files.find(target.path);
+	return target.path.isEmpty() || it == files.end() || rejected.count(target.path) ? nullptr : &it->second;
+}
+
+bool SourceLibraries::isStale(const Dependencies& deps, const SourceLibraries& replacement) const
+{
+	if (project != replacement.project)
+		return true;
+
+	for (const auto& edge : deps.edges)
+	{
+		const auto next = replacement.resolve(edge);
+
+		if (next.path != edge.target.path || next.error != edge.target.error)
+			return true;
+
+		if (const auto* before = read(edge.target))
+		{
+			const auto* after = replacement.read(next);
+
+			if (after == nullptr || *before != *after)
+				return true;
+		}
+	}
+
+	return false;
+}
+}
+}

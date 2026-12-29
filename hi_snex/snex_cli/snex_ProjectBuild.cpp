@@ -81,7 +81,7 @@ StringArray rebuildReasons(const ProjectInventory::Node& node, const File& sourc
     conflict, and publication refreshes the inventory, invalidating all its node references. */
 struct CommandLineRunner::ProjectBuild
 {
-	explicit ProjectBuild(CommandLineRunner& runner) : root(runner), inventory(*runner.project.inventory) {}
+	explicit ProjectBuild(CommandLineRunner& runner) : root(runner), inventory(*runner.project->inventory) {}
 
 	CommandLineRunner& root;
 	ProjectInventory& inventory;
@@ -128,7 +128,7 @@ struct CommandLineRunner::ProjectBuild
 		ProjectInventory::Node missing;
 		const auto& node = found == inventory.nodes.end() ? missing : found->second;
 		if (node.error.isNotEmpty()) throw UriError::fail(node.error + ": " + path.joinIntoString(" -> "));
-		const auto source = node.thirdParty ? File() : projectSource(root.project, id);
+		const auto source = node.thirdParty ? File() : projectSource(*root.project, id);
 		if (source == File())
 		{
 			if (found == inventory.nodes.end())
@@ -141,7 +141,7 @@ struct CommandLineRunner::ProjectBuild
 			return;
 		}
 
-		auto child = std::make_unique<CommandLineRunner>(root.getFile(""), &root.project);
+		auto child = std::make_unique<CommandLineRunner>(root.getFile(""), root.project);
 		if (child->parse({ "compile", "--input:" + source.getFullPathName() }) != 0)
 			fail(*child, id);
 		child->buildOverrides = root.buildOverrides;

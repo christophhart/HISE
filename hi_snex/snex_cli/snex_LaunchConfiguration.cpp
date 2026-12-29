@@ -308,10 +308,10 @@ int CommandLineRunner::launch()
 	const auto source = getJavascriptSource();
 #if !SNEX_CLI_EMBEDDED
 	// A project metadata entry may not live beside the source it describes.
-	if (project.active() && entry.endsWithIgnoreCase(".js") && !input::exists(input::sibling(entry, "snex"))
+	if (project->active() && entry.endsWithIgnoreCase(".js") && !input::exists(input::sibling(entry, "snex"))
 	    && !input::exists(input::sibling(entry, "h")))
 	{
-		auto file = project.resolve(File(entry).getFileName(), ProjectContext::Resource::Network);
+		auto file = project->resolve(File(entry).getFileName(), ProjectContext::Resource::Network);
 		entry = file.getFullPathName();
 	}
 #endif
@@ -368,7 +368,7 @@ int CommandLineRunner::executeCommands(const Array<StringArray>& commands, const
 	{
 		if (commands.size() == 1 && scenarios.size() <= 1)
 			break;
-		CommandLineRunner check(workingDirectory, &project);
+		CommandLineRunner check(workingDirectory, project);
 		if (check.parse(args) != 0)
 			return 1;
 		check.options.erase(Options::Agent);
@@ -403,7 +403,7 @@ int CommandLineRunner::executeCommands(const Array<StringArray>& commands, const
 	Array<var> reports;
 	for (const auto& args : commands)
 	{
-		CommandLineRunner child(workingDirectory, &project);
+		CommandLineRunner child(workingDirectory, project);
 		child.launchSource = fromConfig ? source : launchSource;
 		child.scenarios = scenarios;
 		child.expandedInput = !fromConfig;

@@ -1,0 +1,118 @@
+/*  ===========================================================================
+*   This file is part of HISE. Copyright 2026 Christoph Hart
+*   HISE is free software: you can redistribute it and/or modify it under the
+*   terms of the GNU General Public License as published by the Free Software
+*   Foundation, either version 3 of the License, or (at your option) any later version.
+*   HISE is distributed without any warranty, including the implied warranty of
+*   merchantability or fitness for a particular purpose. See https://www.gnu.org/licenses/.
+*   Commercial licences for using HISE in a closed source project are available
+*   on request at https://www.hartinstruments.net/hise/.
+*   HISE is based on JUCE, which must also be licensed for commercial applications.
+*   ===========================================================================
+*/
+#pragma once
+
+namespace snex
+{
+namespace jit
+{
+using namespace juce;
+
+/** An immutable project view for authoring threads. Paths are relative to DspNetworks/Libraries.
+    No source bodies are parsed. The caller supplies same-file bindings before asking for a file. */
+class SourceLibraries : public ReferenceCountedObject
+{
+public:
+	using Ptr = ReferenceCountedObjectPtr<SourceLibraries>;
+	using Files = std::map<String, String>;
+
+	/** One authoring request owns a lazy capture. Standalone documents use a null Provider::Ptr. */
+	class Provider : public ReferenceCountedObject
+	{
+	public:
+		using Ptr = ReferenceCountedObjectPtr<Provider>;
+
+		/** Defer disk access until the first request. An empty root remains standalone. */
+		explicit Provider(const File& projectRoot);
+
+		/** Use only the supplied library-relative files, without probing disk. */
+		Provider(const String& projectKey, Files sources);
+
+		/** Call on the owning authoring thread only. Share the returned snapshot, not lazy
+		    initialization, with parallel readers. An empty disk root returns null. */
+		SourceLibraries::Ptr getOrCreate();
+
+	private:
+		File root;
+		SourceLibraries::Ptr snapshot;
+
+		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Provider)
+	};
+
+	/** List valid public library IDs, excluding private siblings and implementation files. */
+	StringArray getPublicIds() const;
+
+	struct Target
+	{
+		String path, id, version, error;
+	};
+
+	/** Collect all lookups for one consumer, including requests made by its dependencies. */
+	struct Dependencies
+	{
+		struct Edge
+		{
+			String from, name, pin;
+			bool quoted;
+			Target target;
+		};
+
+		std::vector<Edge> edges;
+	};
+
+	/** Capture saved sources from an explicit project root. Never searches parent directories. */
+	explicit SourceLibraries(const File& projectRoot);
+
+	/** Index a complete set of library-relative sources, for example an editor snapshot. */
+	SourceLibraries(const String& projectKey, Files sources);
+
+	/** Select a private sibling before a project entry. Pass empty from for a root consumer.
+	    Empty pin selects the latest release. Failures are recorded too, so adding a file can repair them. */
+	Target select(Dependencies& deps, const String& from, const String& id, const String& pin = {}) const;
+
+	/** Resolve a quoted source path relative to a library document, without leaving the library tree. */
+	Target include(Dependencies& deps, const String& from, const String& path) const;
+
+	/** Return the selected document text, or null on failure. Valid for this snapshot's lifetime. */
+	const String* read(const Target& target) const;
+
+	/** Replay this snapshot's lookups against a replacement and compare the selected source contents. */
+	bool isStale(const Dependencies& deps, const SourceLibraries& replacement) const;
+
+	/** Return discovery problems, including families not requested by this consumer. */
+	const StringArray& getIssues() const { return issues; }
+
+private:
+	struct Helpers;
+	struct Family
+	{
+		std::map<String, String> releases;
+		String latest, error;
+	};
+
+	/** Build family records after capturing all paths and reading source text. */
+	void index();
+
+	/** Resolve one recorded edge without touching the filesystem or modifying its owner. */
+	Target resolve(const Dependencies::Edge& edge) const;
+
+	String project;
+	Files files;
+	StringArray issues;
+	std::map<String, Family> families;
+	std::map<String, String> rejected;
+
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SourceLibraries)
+};
+}
+}

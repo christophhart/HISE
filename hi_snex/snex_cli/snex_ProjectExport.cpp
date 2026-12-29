@@ -217,7 +217,7 @@ int CommandLineRunner::exportProject()
 	const auto script = folder.getChildFile(settings.scriptName);
 	output->setProperty("inputs", inputs);
 	// In project mode the shared report reserves "project" for the active HISE project.
-	output->setProperty(project.active() ? "projectFile" : "project",
+	output->setProperty(project->active() ? "projectFile" : "project",
 	                    folder.getChildFile(settings.name + ".jucer").getFullPathName());
 	output->setProperty("buildScript", script.getFullPathName());
 	output->setProperty("buildConfig", settings.config);

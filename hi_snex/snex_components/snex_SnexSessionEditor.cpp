@@ -114,8 +114,11 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 		{
 			auto base = editor.editor.getTextDocument().getBaseLocation();
 
-			auto report = Diagnostics::createReport({ document.getAllContent(),
-				base, session->getNumChannels() });
+			Diagnostics::Source input { document.getAllContent(), base, session->getNumChannels() };
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+			input.sourceLibraries = session->getSourceLibraries();
+#endif
+			auto report = Diagnostics::createReport(input);
 
 			manager->setReport(report);
 
@@ -263,8 +266,13 @@ void SnexSessionEditor::setSourceFile(const File& file)
 	// Loading a file does not go through the editor's keystroke debounce.
 	if (auto* manager = dynamic_cast<snex::debug::SnexLanguageManager*>(
 		editor.editor.getLanguageManager()))
-		manager->setReport(snex::Diagnostics::createReport({ document.getAllContent(),
-			location, session->getNumChannels() }));
+	{
+		snex::Diagnostics::Source input { document.getAllContent(), location, session->getNumChannels() };
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		input.sourceLibraries = session->getSourceLibraries();
+#endif
+		manager->setReport(snex::Diagnostics::createReport(input));
+	}
 
 	editor.setCurrentBreakline(UriError::ok());
 	fileButton.setTooltip(file.existsAsFile() ? file.getFileName() : "Load test file");
