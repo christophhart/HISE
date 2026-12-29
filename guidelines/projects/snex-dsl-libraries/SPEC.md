@@ -2,6 +2,11 @@
 
 ## Proposed requirements (not approved)
 
+### Compilation boundaries
+
+- Discovery, version selection and import binding must not compile DSP. Parsing and indexing declarations for diagnostics, documentation and completion must not eagerly instantiate unused types or templates.
+- Preserve the defining library's resolved identity and version through aliases, re-exports and friend imports. Make them available to specialization lookup, not just the visible import spelling. A cache is not required. If used, invalidate affected entries on source or dependency changes even when the version is unchanged.
+
 ### Source-level library model
 - Libraries supply declarations rather than running processors or compiled modules. Consumers compile the definitions they use into their own programs. Imports must not instantiate DSP, publish nodes in the scriptnode factory, register libraries as project processors or require a separate runtime SNOB.
 - Extend the existing templates, components and same-source node imports described in the [graph DSL reference](../../snex/graph-dsl.md). The syntax below is proposed, not current compiler support.

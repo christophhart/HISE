@@ -4,6 +4,10 @@ North Star: Enable HISE developers to build and share reusable libraries of DSP 
 
 Enable HISE developers to reuse project-local graph DSL declarations, parameterized components and handwritten SNEX nodes across processors without publishing every helper as a `project.*` node, changing consumers during refactoring or losing access to earlier implementations.
 
+## Parallel work
+
+L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the two branches and reconcile changes to compiler context ownership, registration and specialization lookup for L4-L5. Record any outstanding assumptions in the L4 review. No hard cross-project prerequisite.
+
 ## Milestones
 
 - [ ] L0 - Review architecture and define the resolution contract

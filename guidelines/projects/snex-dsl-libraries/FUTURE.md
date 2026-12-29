@@ -20,6 +20,7 @@ See [SPEC.md](SPEC.md) for proposed semantics and the [original proposal](../../
 
 ### Acceptance
 
+- Run discovery and version resolution with no DSP compiler available.
 - Test equivalent file and directory layouts, private helpers, duplicate identities, missing pins, unversioned files and L0 selector decisions. Verify relocation and same-version overwrite without executing DSP or publishing helpers.
 
 ## L2 - Parse library blocks and bind imports, namespaces and exports
@@ -28,6 +29,7 @@ See [SPEC.md](SPEC.md) for proposed semantics and the [original proposal](../../
 
 ### Acceptance
 
+- Bind imports against indexed declarations without compiling DSP. Verify that unused templates remain uninstantiated even when all public names are visible.
 - Show equivalent qualified and unqualified lookup, alias isolation and non-transitive imports. Fail missing imports at the import site and ambiguous uses at the use site regardless of order. Preserve existing same-source node and factory syntax.
 
 ## L3 - Resolve cross-version friendship and incremental composition
@@ -36,10 +38,12 @@ See [SPEC.md](SPEC.md) for proposed semantics and the [original proposal](../../
 
 ### Acceptance
 
+- Check that aliases and forwarded names retain the defining library identity and resolved version, including private templates reached through friendship.
 - Test explicit replacement over wildcard exports, conflicting forwards, side-by-side versions and unchanged lexical bindings. Reject friend access by unrelated or downstream consumers. Report real dependency cycles with files and versions, not legitimate earlier-version imports.
 
 ## L4 - Expand cross-file DSL templates and prove library compatibility
 
+- Before implementation, compare L0-L3 with `snex-compile-performance` work on repeated registration, unused libraries and depth scaling. Record which context owns declarations, when specializations are created and how L4 and L5 will use the same lookup rules. Reconcile available changes without waiting for the entire project.
 - Expand imported declarations through the graph pipeline. Bind template arguments at the call site and preserve definition provenance and independent placement identities.
 
 - Start with the single-file `analog.snexlib` example, then move its public block to `analog/analog.snexlib` and its private `<filters>` block to `analog/filters.snexlib`. Allow the helper to omit its explicit block ID after the move.
@@ -48,6 +52,7 @@ See [SPEC.md](SPEC.md) for proposed semantics and the [original proposal](../../
 
 ### Acceptance
 
+- Compare an imported template against the same local template. Add unused exports and check instantiation counts, not just wall time. Verify distinct results for two versions with identical template names and arguments, then replace one version in place and verify fresh results.
 - Moving `analog` from a file to a directory requires no consumer source changes and preserves generated graph behavior. `import analog;` exposes `Saturator`, not `Drive`.
 - Version `1.5.0` defines private `myNodeT<T> = core.gain -> T`, exports `myNode = myNodeT<math.add>` and exports `meter = math.abs`. Version `1.5.1` imports `:1.5.0 as previous`, defines `myNode = previous::myNodeT<math.clear>`, forwards `previous::*` and explicitly exports `myNode`.
 - Compile the following consumer with only the intended stage changing from `math.add` to `math.clear`; `meter` remains forwarded.
