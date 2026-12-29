@@ -393,6 +393,46 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
                 self.assertIn('Sat<2>', item['documentation'])
         self.stop_documents()
 
+    def test_graph_public_parameter_help(self):
+        self.start_documents()
+        for explicit in (True, False):
+            doc = ' * @param Volume: Adjusts the output level in decibels.' if explicit else ''
+            lines = ['#graph <Trim>', '/** A gain stage.', doc, ' */', 'define @stage {',
+                     ' Graph: core.gain[@gain]; Parameters: { Volume <=> @gain.Gain; };', '};',
+                     'export { Graph: @stage; Parameters: { Input <=> @stage.Volume; }; };', '#endgraph']
+            source = '\n'.join(lines)
+            expected = 'Adjusts the output level in decibels.' if explicit else 'core.gain.Gain'
+            start = lines[7].index('Volume')
+            for marked in ('|', 'Vo|', 'Vo|lume'):
+                item, = self.complete_at(source.replace('@stage.Volume', '@stage.' + marked))
+                self.assertEqual(item['label'], 'Volume')
+                self.assertIn(expected, item['documentation'])
+                self.assertEqual(item['textEdit'], dict(newText='Volume', range=dict(
+                    start=dict(line=7, character=start), end=dict(line=7, character=start + len(marked) - 1))))
+            uri = 'untitled:stage' + str(explicit)
+            self.server.send(open_document(uri, 1, source))
+            text = self.navigation('hover', uri, 7, start + 1)['contents']['value']
+            for fragment in (expected, 'Inherited from @stage.Volume: default 0', '$db', '-100 .. 0'):
+                self.assertIn(fragment, text)
+            if explicit:
+                self.assertNotIn('core.gain.Gain', text)
+            target = self.navigation('definition', uri, 7, start + 1)
+            self.assertEqual(target['range']['start'], dict(line=5, character=lines[5].index('Volume')))
+            self.server.send(close_document(uri))
+            self.diagnostics(uri, 1)
+        self.stop_documents()
+
+    def test_graph_nested_parameter_help(self):
+        self.start_documents()
+        prefix = ('#graph <Test>\nusing Inner { Graph:core.gain[@g]; Parameters:{ Level <=> @g.Gain; }; };\n'
+                  'using Outer { Graph:chain:Inner[@i]; Parameters:{ Volume <=> @i.Level; }; };\n'
+                  'export { Graph:Outer[@stage]; Parameters:{ Input <=> @stage.Vo|; }; };\n#endgraph')
+        item, = self.complete_at(prefix)
+        self.assertIn('core.gain.Gain', item['documentation'])
+        item, = self.complete_at(prefix.replace('using Inner', '/** @param Level: Inner help. */ using Inner'))
+        self.assertEqual(item['documentation'], 'Inner help.')
+        self.stop_documents()
+
     def test_graph_declaration_completion(self):
         self.start_documents()
         prefix = ('#graph <Main>\n.myClass { Folded:true; };\nusing MyGain = core.gain;\n'

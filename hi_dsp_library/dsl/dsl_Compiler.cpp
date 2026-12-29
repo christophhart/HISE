@@ -85,6 +85,7 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	Compiler::Output output;
 	Parser parser(input.source);
 	parser.graphId = output.model.graphId = input.graphId;
+	parser.recoverMembers = analyse;
 	if (input.available)
 		for (const auto& entry : *input.available) output.model.availableImports.add(entry.first);
 	const std::map<int, GraphAST::Trace>* origins = nullptr;
@@ -143,7 +144,7 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	if (failed(validator)) return output;
 
 	Normalizer normalizer(parser.ast, catalogue);
-	normalizer.recoverCables = analyse;
+	normalizer.analysis = analyse ? &builder : nullptr;
 	auto instance = normalizer.normalize();
 	origins = &normalizer.origins;
 	if (failed(normalizer) && !normalizer.linked) return output;

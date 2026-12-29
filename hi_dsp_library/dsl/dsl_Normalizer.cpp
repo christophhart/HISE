@@ -41,7 +41,8 @@ struct Normalizer : public PassBase
 	using Trace = GraphAST::Trace;
 	std::map<int, Trace> origins;
 	Trace activeTrace;
-	bool recoverCables = false, linked = false;
+	ModelBuilder* analysis = nullptr;
+	bool linked = false;
 	std::vector<TokenLocation::Error> recovered;
 
 	GraphAST normalize()
@@ -89,7 +90,7 @@ struct Normalizer : public PassBase
 			allocate(root);
 			if (errors.empty())
 			{
-				Linker(catalogue, scopes, activeTrace).link(result);
+				Linker(catalogue, scopes, activeTrace).link(result, analysis);
 				linked = true;
 			}
 		}
@@ -622,7 +623,7 @@ private:
 			catch (const TokenLocation::Error& e)
 			{
 				// Only inspect unaffected rows. No invented signal may cross the broken cable.
-				if (!recoverCables || row.kind != Row::Parameter || !calls.isEmpty()) throw;
+				if (!analysis || row.kind != Row::Parameter || !calls.isEmpty()) throw;
 				bucket.resize(checkpoint);
 				row.outputs.clear();
 				origins[e.charIndex] = activeTrace;

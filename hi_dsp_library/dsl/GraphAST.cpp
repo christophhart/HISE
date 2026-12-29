@@ -24,6 +24,7 @@ struct GraphAST
 	{
 		String name, kind, factory;
 		int offset;
+		int placement = -1; // Bracketed @id property start, distinct from the name token.
 	};
 	std::vector<Name> names;
 

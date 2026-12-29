@@ -217,6 +217,33 @@ static int testJavadoc(const juce::File& fixture)
 	check("graph/network_comments", network.errors.isEmpty() && children.getChild(0)["Comment"].toString() == "Keep me"
 	      && children.getChild(1)["Comment"].toString() == "Explicit" && children.getNumChildren() == 4
 	      && children.getChild(2)["Comment"].toString().isEmpty() && children.getChild(3)["Comment"].toString().isEmpty());
+
+	/** Setup: A directly exported public stage and a mix of matched and transformed inputs.
+	 *  Scenario: Inspect the linked interface with explicit, absent and unresolved help.
+	 *  Expected: Exact canonical IDs win, only direct matches inherit, and bad links stay errors.
+	 */
+	auto stageHelp = [&](const String& body, bool valid, const String& expected)
+	{
+		graph.source = body + " export @stage;";
+		const auto result = Graph::analyse(graph, pilots);
+		auto* stage = result.model.symbolAt(graph.source.lastIndexOf("stage"));
+		if (result.errors.isEmpty() != valid || !stage || stage->publicParameters.size() != 1) return false;
+		const auto& help = stage->publicParameters.front().description;
+		return expected.isEmpty() ? help.isEmpty() : help.contains(expected);
+	};
+	const String gainStage = "define @stage { Graph: core.gain[@gain]; Parameters: { Volume ";
+	check("graph/direct_export", stageHelp(gainStage + "<=> @gain.Gain; }; };", true, "core.gain.Gain"));
+	check("graph/exact_id", stageHelp("/** @param Volume: Wrong.\n * @param Vol ume: Exact. */ " + gainStage
+	      + "[ID:\"Vol ume\"] <=> @gain.Gain; }; };", true, "Exact."));
+	check("graph/ordinary", stageHelp(gainStage + "=> @gain.Gain; }; };", true, {}));
+	check("graph/raw", stageHelp(gainStage + "|=> @gain.Gain; }; };", true, {}));
+	check("graph/transformed", stageHelp("define @stage { Graph: core.fix_delay[@d]; "
+	      "Parameters: { Rate[$hz] <=> { $hz -> $ms } => @d.DelayTime; }; };", true, {}));
+	check("graph/first_match", stageHelp("define @stage { Graph: core.gain[@a] -> core.gain[@b]; "
+	      "Parameters: { Volume <=> (@a.Gain, @b.ResetValue); }; };", true, "core.gain.Gain"));
+	check("graph/unresolved", stageHelp(gainStage + "<=> @missing.Gain; }; };", false, {}));
+	check("graph/cycle", stageHelp("define @loop { Graph: math.clear; Parameters:{ Value <=> @loop.Value; }; }; "
+	      "define @stage { Graph: @loop -> math.clear; Parameters:{ Volume <=> @loop.Value; }; };", false, {}));
 #endif
 	const auto snapshot = JSON::toString(pilots.toJSON());
 	check("pilot/v4_round_trip", (int)pilots.toJSON()["schemaVersion"] == 4

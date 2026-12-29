@@ -550,7 +550,9 @@ A separate production round trip checks `fx.reverb`, `control.xfader` and `envel
 registered facts and generated help. Regenerate that resource with `hizywizard tools/hizywizard/Scriptnode.hizy`
 before rebuilding when changing the pilot comments.
 With the graph preprocessor enabled, the same command checks live declaration capture, original
-source ranges, recovery and network comments using in-memory graph and parameter blocks.
+source ranges, recovery, network comments and public parameter help inheritance using in-memory
+graph and parameter blocks. Run `python -B tools/snex_compiler/test_lsp.py -k parameter_help`
+for the corresponding completion and hover checks.
 
 For export parity, run `snex_compiler --export-api` to different files before and after the change
 and compare their bytes separately. Synthetic test prose must never appear in either export.

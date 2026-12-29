@@ -142,6 +142,12 @@ mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Repo
 		if (!model) return matches;
 		const auto* target = model->symbolAt(cursor.word.getStart() - cursor.owner.length() - 1);
 		if (!target || target->kind != "node") return matches;
+		if (!target->publicParameters.empty())
+		{
+			for (const auto& parameter : target->publicParameters)
+				add(parameter.spelling, Kind::Field, parameter.description);
+			return matches;
+		}
 		if (auto* node = findNode(target->factory))
 			for (const auto& p : node->parameters)
 			{

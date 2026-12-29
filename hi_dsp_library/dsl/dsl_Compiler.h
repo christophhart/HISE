@@ -39,6 +39,10 @@ struct Compiler
 		String graphId;
 		Definitions imports;
 		StringArray availableImports, instantiated;
+		struct PublicParameter
+		{
+			String spelling, description;
+		};
 		struct Symbol
 		{
 			String name, kind, factory, description;
@@ -46,13 +50,14 @@ struct Compiler
 			std::shared_ptr<const hise::JavadocParser::Report> documentation;
 			Range<int> formalScope;
 			bool definedInstance = false;
+			std::vector<PublicParameter> publicParameters;
 			std::vector<Range<int>> uses;
 			metadata::Unit unit = metadata::Unit::None;
 		};
 		struct Cable
 		{
 			Range<int> arrow, endpoint, conversion;
-			String source, target, origin, mode, warning, sourceRange, targetRange;
+			String source, target, origin, mode, warning, sourceRange, targetRange, parameterHelp;
 			metadata::Unit input, expected, output;
 			bool normalised, unscaled, raw, matching;
 			double defaultValue;

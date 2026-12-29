@@ -275,6 +275,12 @@ struct CableTypeResolver
 		if (c.raw && !c.arrow.isEmpty()) c.arrow = builder.span(s.arrow, s.arrow + 3);
 		c.source = authored->macro ? authored->macro->name : "@" + authored->source->id;
 		c.target = "@" + node.id + "." + s.parameter;
+		if (auto* receiver = builder.declaration(node.offset))
+		{
+			const auto spelling = NetworkHelpers::spelling(s.parameter);
+			for (const auto& member : receiver->publicParameters)
+				if (member.spelling == spelling) c.parameterHelp = member.description;
+		}
 		std::set<const Row*> seen;
 		c.origin = provenance(*authored, seen);
 		auto bounds = [](const Row& row)

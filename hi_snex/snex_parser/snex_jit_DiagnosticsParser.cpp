@@ -1535,6 +1535,10 @@ void Diagnostics::performDiagnostics(Report::Ptr r, Checks::Ptr singleCheck)
 
 void Diagnostics::performDiagnostics(Report::Ptr r, const Array<CheckFunction>& checks)
 {
+	// prepare() can return an error-only report when preprocessing or inspection fails.
+	if (r->rootScope == nullptr)
+		return;
+
 	Array<UriError> errors;
 
 	r->rootScope->forEachChildWithCategory(Identifier("function"), [&](const UriLocationTree& item)
@@ -1591,7 +1595,7 @@ void Diagnostics::checkRealtimeSafety(Report::Ptr report, const SnexCallableObje
 
 void Diagnostics::annotateFunctionCalls(Report::Ptr r)
 {
-	if (r->status == Report::Status::FunctionCallsAnnotated)
+	if (r->rootScope == nullptr || r->status == Report::Status::FunctionCallsAnnotated)
 		return;
 
 	r->rootScope->forEachChildWithCategory(Identifier("function"), [&](const UriLocationTree& item)

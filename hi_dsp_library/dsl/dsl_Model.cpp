@@ -36,6 +36,98 @@ struct ModelBuilder
 		symbol.documentation = std::make_shared<const Parser::Report>(std::move(report));
 	}
 
+	// Keep local offsets while collecting: macro expansion can map distinct declarations to one span.
+	std::map<int, size_t> declarations;
+
+	Model::Symbol* declaration(int at)
+	{
+		auto it = declarations.find(at);
+		return it == declarations.end() ? nullptr : &model.symbols[it->second];
+	}
+
+	static String parameterText(const Model::Symbol* symbol, const String& id)
+	{
+		if (!symbol || !symbol->documentation) return {};
+		using Keys = hise::javadoc::Keys;
+		const auto members = symbol->documentation->data[Keys::members];
+		if (auto* list = members.getArray())
+			for (const auto& member : *list)
+				if (member[Keys::kind].toString() == "param" && member[Keys::id].toString() == id)
+				{
+					auto text = member[Keys::description].toString();
+					const auto details = member[Keys::details].toString();
+					if (details.isNotEmpty()) text << "\n\n" << details;
+					return text.trim();
+				}
+		return {};
+	}
+
+	String explicitHelp(const Model::Symbol* receiver, const GraphAST::Row& row)
+	{
+		auto text = parameterText(receiver, row.name);
+		// Expansion frames can also contain unrelated enclosing components with the same input name.
+		if (text.isEmpty())
+			if (auto* definition = owner(row.offset)) text = parameterText(declaration(definition->offset), row.name);
+		if (text.isEmpty())
+			if (auto* symbol = declaration(row.offset)) text = symbol->description;
+		return text;
+	}
+
+	template <class Lookup>
+	void interfaces(const GraphAST& linked, const metadata::Catalogue& catalogue, Lookup lookup)
+	{
+		using Row = GraphAST::Row;
+		using Node = GraphAST::Expression;
+		auto help = [&](const Model::Symbol* receiver, const Row* row) -> String
+		{
+			std::set<const Row*> seen;
+			while (row && seen.insert(row).second)
+			{
+				auto text = explicitHelp(receiver, *row);
+				if (text.isNotEmpty()) return text;
+				if (row->outputs.size() != 1 || row->outputs.front().empty()) break;
+				const auto& first = row->outputs.front().front();
+				if (!first.matchInput || !first.reference || !first.next.empty() || !first.assertions.empty()) break;
+				String id;
+				const auto* target = lookup(first, id);
+				if (!target || target->internalKey.isNotEmpty()) break;
+				row = target->parameter(id);
+				if (!row) break;
+				receiver = declaration(target->offset);
+				if (auto* factory = catalogue.find(target->path); factory && factory->findParameter(id))
+				{
+					text = parameterText(receiver, id);
+					return text.isNotEmpty() ? text : docs::markdown(*factory, id);
+				}
+			}
+			return {};
+		};
+		auto publish = [&](Model::Symbol* receiver, const std::vector<Row>& rows)
+		{
+			if (!receiver || receiver->kind != "node") return;
+			receiver->publicParameters.clear();
+			for (const auto& row : rows)
+				if (row.kind == Row::Parameter)
+				{
+					const auto name = NetworkHelpers::spelling(row.name);
+					receiver->publicParameters.push_back({ name, help(receiver, &row) });
+				}
+		};
+		auto visit = [&](auto& self, const Node& node) -> void
+		{
+			if (node.explicitId && !node.rows.empty()) publish(declaration(node.offset), node.rows);
+			for (const auto& child : node.children) self(self, child);
+		};
+		visit(visit, linked.graph);
+		// A directly exported structured instance moves its public rows to the graph root.
+		for (const auto& row : linked.rows)
+			if (!row.trace.empty())
+			{
+				publish(declaration(row.trace.front().second), linked.rows);
+				break;
+			}
+	}
+
 	void collect()
 	{
 		model.block = { input.locationAt(0).charIndex, input.locationAt(input.source.length()).charIndex };
@@ -43,6 +135,7 @@ struct ModelBuilder
 		std::map<Key, size_t> bindings;
 		auto add = [&](int scope, String name, String kind, int at, String prefix = {}) -> Model::Symbol&
 		{
+			declarations[at] = model.symbols.size();
 			bindings[{ scope, prefix + name }] = model.symbols.size();
 			auto& s = model.symbols.emplace_back();
 			s.name = name;
@@ -70,7 +163,7 @@ struct ModelBuilder
 			}
 			else if (auto decl = ast.declarations.find(d.name); decl != ast.declarations.end())
 			{
-				s.factory = decl->second.expression.path;
+				if (!decl->second.structured) s.factory = decl->second.expression.path;
 				if (decl->second.isInstance)
 				{
 					s.kind = "node";
@@ -85,7 +178,10 @@ struct ModelBuilder
 		{
 			const auto* d = owner(n.offset);
 			if (n.kind == "node" || n.kind == "parameter" || n.kind == "class")
+			{
+				if (n.placement >= 0) declarations[n.placement] = model.symbols.size();
 				add(d ? d->offset : -1, n.name, n.kind, n.offset, n.kind == "class" ? "." : "@").factory = n.factory;
+			}
 		}
 		for (const auto& n : ast.names)
 		{
@@ -97,9 +193,15 @@ struct ModelBuilder
 			if (found == bindings.end()) found = bindings.find({ -1, key });
 			if (member && found != bindings.end())
 			{
-				const auto& factory = model.symbols[found->second].factory;
-				auto proto = ast.declarations.find(factory);
-				if (proto == ast.declarations.end()) continue;
+				const auto& receiver = model.symbols[found->second];
+				auto proto = ast.declarations.find(receiver.definedInstance ? receiver.name : receiver.factory);
+				std::set<int> seen;
+				while (proto != ast.declarations.end() && !proto->second.structured)
+				{
+					if (!seen.insert(proto->second.offset).second) break;
+					proto = ast.declarations.find(proto->second.expression.path);
+				}
+				if (proto == ast.declarations.end() || !proto->second.structured) continue;
 				found = bindings.find({ proto->second.offset, "@" + n.name });
 			}
 			if (found != bindings.end())

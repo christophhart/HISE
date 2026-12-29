@@ -321,3 +321,43 @@ Implement the graph declaration-capture portion of decision 7 in `hi_dsp_library
 ### Acceptance
 
 - Preserve plain descriptions, node Comment, offsets, graph isolation, aliases, template scope and recovery.
+
+
+## J-B.2 - Live public-parameter help inheritance
+
+### Implementation reflection
+
+#### Discoveries
+
+- Projected parameter help after placement and indexing but before cable mutation, using the linker's scoped input lookup. This keeps @stage.Vo completion available even though the partially typed target cannot bind. Gain currently provides generated factory range/default help, not authored prose.
+- Diagnostics::prepare can return an error-only report without a root scope. Guarding function-level consumers rather than the editor callback preserves the original diagnostics.
+
+#### Friction
+
+- An outer prototype with Graph: Inner[@i]; alone can lose its outer public input when placed. The graph compiler rejects @stage.Volume in that shape. Graph: chain:Inner[@i]; preserves both interfaces for nested help verification. Placement behavior remains with snex-graph-dsl.
+
+<!-- end implementation reflection -->
+
+- accepted: Live public-parameter help inheritance
+
+Bind explicit parameter help and recursive inheritance through the first direct matched target on the linked public interface. Guard cycles and unresolved links. Keep factory help, exclusive candidates and edit spans.
+
+Use `@` for a `define` placement; a `using` prototype remains reusable. Exercise this declaration:
+
+```cpp
+/** A gain stage.
+ *  @param Volume: Adjusts the output level in decibels.
+ */
+define @stage
+{
+    Graph: core.gain[@gain];
+    Parameters: { Volume <=> @gain.Gain; };
+};
+export @stage;
+```
+
+### Acceptance
+
+- Test completion and hover on user-defined receivers. Explicit `@param Volume:` wins; removing it for `Volume <=> @gain.Gain` shows Gain help at `@stage.Vo`.
+- Stop inheritance at transformations, ordinary `=>` and raw links. A frequency input must not inherit transformed time help.
+- Preserve range/default/unit matching.

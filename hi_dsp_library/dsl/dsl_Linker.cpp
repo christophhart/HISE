@@ -17,7 +17,7 @@ struct Linker
 
 	GraphAST::Trace& activeTrace;
 
-	void link(GraphAST& ast)
+	void link(GraphAST& ast, ModelBuilder* analysis)
 	{
 		bypass.unscaled = true;
 		Data::forEachType([&](auto type)
@@ -30,6 +30,14 @@ struct Linker
 			}
 		});
 		index(ast.graph);
+		// Resolve help against placed nodes before a partially typed cable can abort binding.
+		if (analysis)
+			analysis->interfaces(ast, catalogue, [&](const Stage& stage, String& parameter) -> const Node*
+			{
+				String name;
+				try { return &lookupInput(stage, name, parameter); }
+				catch (const TokenLocation::Error&) { return nullptr; } // bindInput owns diagnostics.
+			});
 		for (auto& source : pending) connect(*source.first, std::move(source.second));
 		// Bind every declaration before following matching edges, including cross-scope connections.
 		bindChildren(ast.graph, ast);
@@ -304,24 +312,31 @@ private:
 			for (auto& stage : outputs[i]) source.outputs[i].push_back(std::move(stage));
 	}
 
-	Row& bindInput(Stage& stage)
+	Node& lookupInput(const Stage& stage, String& name, String& parameter) const
 	{
-		activeTrace = stage.trace;
 		if (stage.requiredNode.isNotEmpty() && findSymbol(stage.scope, stage.requiredNode) == symbols.end())
 			fail(stage.offset, "Member access requires a node reference: @" + stage.requiredNode);
-		auto name = stage.path;
-		stage.parameter = "Value";
+		name = stage.path;
+		parameter = "Value";
 		if (stage.requiredNode.isNotEmpty() || (name.containsChar('.') && findSymbol(stage.scope, name) == symbols.end()))
 		{
-			stage.parameter = name.fromLastOccurrenceOf(".", false, false);
+			parameter = name.fromLastOccurrenceOf(".", false, false);
 			name = name.upToLastOccurrenceOf(".", false, false);
 		}
 		auto& target = resolve(stage.scope, name, stage.offset);
-		if (!target.parameter(stage.parameter))
+		if (!target.parameter(parameter))
 			for (const auto& row : target.rows)
-				if (row.kind == Row::Parameter && NetworkHelpers::spelling(row.name) == stage.parameter)
-					stage.parameter = row.name;
-		stage.parameter = parameterId(catalogue.find(target.path), stage.parameter, stage.offset);
+				if (row.kind == Row::Parameter && NetworkHelpers::spelling(row.name) == parameter)
+					parameter = row.name;
+		parameter = parameterId(catalogue.find(target.path), parameter, stage.offset);
+		return target;
+	}
+
+	Row& bindInput(Stage& stage)
+	{
+		activeTrace = stage.trace;
+		String name;
+		auto& target = lookupInput(stage, name, stage.parameter);
 		auto* param = target.parameter(stage.parameter);
 		if (!param && stage.parameter == "Bypassed")
 		{

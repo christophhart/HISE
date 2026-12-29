@@ -53,16 +53,28 @@ supplies the name. Completion uses the summary, not the tag lines. For example:
 ```cpp
 #graph <Trim>
 /** Adjusts the input level.
- *  @param Gain: Input gain in decibels.
+ *  @param Volume: Input gain in decibels.
  */
-using InputTrim = core.gain;
-export InputTrim;
+define @stage
+{
+    Graph: core.gain[@gain];
+    Parameters: { Volume <=> @gain.Gain; };
+};
+export
+{
+    Graph: @stage;
+    Parameters: { Input <=> @stage.Volume; };
+};
 #endgraph
 ```
 
 The shared SNEX and graph tokenizer keeps `//` and `/* ... */` private. Commenting out a line
-will not supply help or a node `Comment` for the next declaration. Structured tags are captured
-on the graph symbol; this does not yet supply inherited parameter help.
+will not supply help or a node `Comment` for the next declaration.
+
+Complete `@stage.Vo` or hover over `Volume` to see the explicit `@param` text. Use the exact
+parameter ID, including any spaces. Remove `@param Volume:` to inherit the help for `core.gain.Gain`.
+Only the first directly matched `<=>` target supplies help, recursively through public inputs.
+Ordinary `=>`, raw `|=>` and transformed cables do not forward documentation.
 
 ```cpp
 /** @method Math.abs(float)

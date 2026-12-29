@@ -66,7 +66,7 @@ LspDocument::Json LspDocument::navigate(int line, int index, CompletionSession& 
 		using Unit = scriptnode::metadata::Unit;
 		auto unit = [](Unit u) { return u == Unit::None ? juce::String("unknown") : "$" + unitName(u); };
 		juce::Range<int> range;
-		juce::String info;
+		juce::String info, parameterHelp;
 		for (const auto& c : model.cables)
 		{
 			if (c.conversion.contains(index))
@@ -76,6 +76,7 @@ LspDocument::Json LspDocument::navigate(int line, int index, CompletionSession& 
 				break;
 			}
 			if (!c.arrow.contains(index) && !c.endpoint.contains(index)) continue;
+			if (c.endpoint.contains(index)) parameterHelp = c.parameterHelp;
 			if (info.isEmpty())
 			{
 				range = c.arrow.contains(index) ? c.arrow : c.endpoint;
@@ -94,6 +95,7 @@ LspDocument::Json LspDocument::navigate(int line, int index, CompletionSession& 
 		if (info.isNotEmpty())
 		{
 			if (markdown) info = "```text\n" + info + "\n```";
+			if (parameterHelp.isNotEmpty()) info = parameterHelp + "\n\n" + info;
 			return { { "contents", { { "kind", markdown ? "markdown" : "plaintext" }, { "value", info.toStdString() } } },
 			         { "range", lspRange(range) } };
 		}

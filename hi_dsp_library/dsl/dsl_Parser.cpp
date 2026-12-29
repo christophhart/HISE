@@ -40,7 +40,7 @@ struct Parser : public TokenIterator<GraphToken>, public PassBase
 	}
 
 	GraphAST ast;
-	bool interfaceOnly = false;
+	bool interfaceOnly = false, recoverMembers = false;
 	String graphId;
 
 private:
@@ -355,7 +355,7 @@ private:
 				const auto at = getOffset();
 				item.key = "ID";
 				item.value = identifier();
-				ast.names.push_back({ item.value.toString(), "node", factory, at });
+				ast.names.push_back({ item.value.toString(), "node", factory, at, item.offset });
 				document(at, local.raw.isNotEmpty() ? local : termComment);
 			}
 			else
@@ -420,6 +420,8 @@ private:
 		auto result = identifier();
 		while (matchIf(T::dot))
 		{
+			// Keep the receiver at @node.; for analysis. The linker will reject the empty input.
+			if (recoverMembers && reference && currentType == T::semicolon) return result + ".";
 			if (reference) ast.names.push_back({ currentValue.toString(), "member", result, getOffset() });
 			result << "." << identifier();
 		}

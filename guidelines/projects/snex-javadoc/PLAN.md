@@ -40,7 +40,8 @@ Turn Javadoc-style comments into shared inline help for user code and built-in S
   Status: accepted
   Requires: #J-C.5
   Interview: pending
-- [ ] J-B.2 - Live public-parameter help inheritance
+- [x] J-B.2 - Live public-parameter help inheritance
+  Status: accepted
   Requires: #J-B.1
   Interview: pending
 - [ ] J-B.3 - Live SNEX symbol binding and provider integration

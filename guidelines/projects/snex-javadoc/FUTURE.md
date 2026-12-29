@@ -7,30 +7,6 @@
 - The original interactive handoff is missing. Reconcile H5 directly with the `snex-interactive-graph` editor owner; embedded editor behavior stays with H5. See [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
 - Coordinate future maintenance of [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) with `snex-api-catalogue` for authoring changes after migration.
 
-## J-B.2 - Live public-parameter help inheritance
-
-Bind explicit parameter help and recursive inheritance through the first direct matched target on the linked public interface. Guard cycles and unresolved links. Keep factory help, exclusive candidates and edit spans.
-
-Use `@` for a `define` placement; a `using` prototype remains reusable. Exercise this declaration:
-
-```cpp
-/** A gain stage.
- *  @param Volume: Adjusts the output level in decibels.
- */
-define @stage
-{
-    Graph: core.gain[@gain];
-    Parameters: { Volume <=> @gain.Gain; };
-};
-export @stage;
-```
-
-### Acceptance
-
-- Test completion and hover on user-defined receivers. Explicit `@param Volume:` wins; removing it for `Volume <=> @gain.Gain` shows Gain help at `@stage.Vo`.
-- Stop inheritance at transformations, ordinary `=>` and raw links. A frequency input must not inherit transformed time help.
-- Preserve range/default/unit matching.
-
 ## J-B.3 - Live SNEX symbol binding and provider integration
 
 Bind SNEX classes, fields, methods and functions through symbol metadata and existing reports. Reuse `hi_snex/snex_components/snex_GraphCompletion.cpp`, `snex_DebugTools.cpp` and ordinary providers. Integrate with thin MCL and LSP consumers.
