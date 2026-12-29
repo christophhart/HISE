@@ -167,6 +167,9 @@ private:
 	File workingDirectory;
 	ProjectContext project;
 	bool nestedInvocation;
+	BuildConfig buildConfig;
+	var buildOverrides { new DynamicObject() };
+	void resolveBuildConfig(const BuildSettings& parent, const String& dependency);
 
 	void resetReport();
 	void logMessage(const String& message);

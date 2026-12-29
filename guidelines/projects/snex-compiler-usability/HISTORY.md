@@ -195,6 +195,28 @@ Source: `guidelines/proposals/snex-compiler-hise-project-context.md`. The propos
 
 ## M4.2 - BuildConfig and compilation settings resolution
 
+### Implementation reflection
+
+#### Discoveries
+
+- SnexSession treats an empty pass list as all optimizations, not O0. Generated defaults therefore use O2, NumChannels 2, empty Preprocessors and node-local Polyphonic false. Only a literal var BuildConfig is read before normal JS so discovery never runs callbacks.
+
+#### Friction
+
+- The wider CLI run passed 70/71. test_preprocessor_replacements returns 21 but triggers three JUCE UTF-8 assertions, reproduced with Run excluded from BuildConfig resolution.
+
+#### Follow-ups
+
+- Exercise inherited settings, INFO and conflicting shared variant requests through the actual dependency traversal in M4.6.
+
+<!-- end implementation reflection -->
+
+#### Verification
+
+- Debug build and 11 focused tests passed (BuildConfig, project context and launch scenarios).
+- Resolution overlays explicit CLI values on the node literal, parent and defaults. Definition keys merge
+  independently. BuildRequests compares sorted effective settings by variant before reuse.
+
 The shared M4 interview established node-local publication preferences and inheritable build settings.
 
 ## M4.3 - Project discovery, node inventory and persistent cache

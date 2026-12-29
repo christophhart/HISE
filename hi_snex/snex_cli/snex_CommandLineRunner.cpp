@@ -587,6 +587,7 @@ int CommandLineRunner::printHelp()
 			msg << api.toHelpString() << nl;
 
 		msg << "// User-provided Javascript configuration and optional listeners" << nl;
+		msg << BuildConfig::javascript() << nl;
 
 		for (auto m : StockJavascriptRuntimeCallable::registerMetadataScheme())
 		{
@@ -1670,7 +1671,7 @@ int CommandLineRunner::create()
 
 		if (createJs)
 		{
-			String jsContent;
+			String jsContent = BuildConfig::javascript();
 
 			const auto id = parameters.empty() ? String() : parameters.front().getId();
 			const auto scheme = StockJavascriptRuntimeCallable::registerMetadataScheme(channelMask == CM::MonoMask, id);
@@ -1809,6 +1810,36 @@ int CommandLineRunner::perform()
 	return result;
 }
 
+void CommandLineRunner::resolveBuildConfig(const BuildSettings& parent, const String& dependency)
+{
+	if (dependency.isEmpty())
+	{
+		auto* explicitValues = buildOverrides.getDynamicObject();
+		if (hasOption(Options::ChannelCount)) explicitValues->setProperty("NumChannels", getChannelCount());
+		if (hasOption(Options::Optimizations))
+			explicitValues->setProperty("Optimizations", getOption(Options::Optimizations));
+		explicitValues->setProperty("Preprocessors", preprocessors);
+	}
+	const auto source = getJavascriptSource();
+	buildConfig = BuildConfig::resolve(source.content.second, buildOverrides, parent);
+	if (dependency.isEmpty() && !buildConfig.declared)
+		return;
+	if (!buildConfig.declared && dependency.isNotEmpty())
+		logMessage(dependency + ": no BuildConfig; inheriting parent settings");
+	const auto& settings = buildConfig.settings;
+	preprocessors = settings.definitions;
+	for (const auto& entry : metadataDefinitions.getDynamicObject()->getProperties())
+		if (preprocessors.hasProperty(entry.name))
+			throw UriError::fail("Conflicting metadata definition: " + entry.name.toString());
+	if (buildConfig.declared || dependency.isNotEmpty())
+	{
+		options[Options::ChannelCount] = String(settings.channels);
+		options[Options::Optimizations] = settings.optimizations;
+		if (buildConfig.polyphonic && selectedMode.action == Action::Compile)
+			options[Options::Polyphonic] = {};
+	}
+}
+
 int CommandLineRunner::performAction()
 {
 	if (hasOption(Options::WorkingDirectory))
@@ -1846,6 +1877,11 @@ int CommandLineRunner::performAction()
 			if (source.hasFileExtension("snex;snexpanded") && project.isNetworkFile(source))
 				options[Options::WrapNodeClass] = {};
 		}
+#if !SNEX_CLI_EMBEDDED
+		if (action == Action::Compile || action == Action::Validate || action == Action::Process ||
+		    action == Action::Run || action == Action::Launch)
+			resolveBuildConfig({}, {});
+#endif
 		if (action == Action::Compile || action == Action::Validate || action == Action::Process)
 			prepareNetworkInput();
 
