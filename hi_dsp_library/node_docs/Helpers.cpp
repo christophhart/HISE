@@ -227,6 +227,139 @@ bool Documentation::empty() const
 	    && members.empty() && tags.isEmpty() && notes.isEmpty() && examples.isEmpty();
 }
 
+Node Factory::declaration(const String& path)
+{
+	Node n;
+	n.factoryPath = path;
+	auto& facts = n.native;
+	using Target = Node::Native::Target;
+	using S = Node::Support;
+
+	// Public factory constructors select these policies even when the headless leaf differs.
+	if (path == "core.global_mod" || path == "core.matrix_mod" || path == "envelope.global_mod_gate")
+		facts.fixedTarget = Target::GlobalModulator;
+	else if (path == "core.pitch_mod" || path == "core.extra_mod" || path == "envelope.extra_mod_gate")
+		facts.fixedTarget = Target::ExternalModulatorChain;
+	else if (path == "math.neural")
+		facts.fixedTarget = Target::NeuralNetwork;
+	else if (path == "routing.global_cable")
+	{
+		facts.fixedTarget = Target::GlobalCable;
+		// GlobalCableNode does not inherit the compiled global_cable's no_processing base.
+		n.controlNode = S::Yes;
+	}
+	facts.needsModConfig = path == "core.global_mod" || path == "core.extra_mod";
+	facts.ringBuffer = path == "core.ramp" || path == "core.clock_ramp";
+	facts.routing = path == "routing.send" || path == "routing.receive";
+	facts.publicMod = path == "routing.public_mod";
+	facts.fixedParameters = path == "container.clone" || path == "container.branch" || path == "container.repitch"
+		|| path == "container.dynamic_blocksize" || path == "container.oversample" || path == "container.oversample2x"
+		|| path == "container.oversample4x" || path == "container.oversample8x" || path == "container.oversample16x";
+	if (path == "control.clone_cable" || path == "control.clone_forward" || path == "control.clone_pack")
+		n.cloneCable = S::Yes;
+	facts.optionalSnex = path == "control.timer";
+	if (facts.publicMod || path == "envelope.voice_manager" || path == "control.tempo_sync"
+	    || path == "control.ppq" || path == "control.transport")
+		n.outsideSignalPath = S::Yes;
+	if (path == "analyse.specs" || path == "routing.global_receive" || path == "routing.global_send")
+		n.compilation = S::No;
+
+	// SN_EMPTY_MOD declares a callable stub and false normalization, not an unscaled output.
+	if (path == "core.recorder" || path == "core.file_player" || path == "core.smoother"
+	    || path == "core.stretch_player" || path == "filters.convolution" || path == "envelope.voice_manager"
+	    || path == "envelope.silent_killer" || path == "envelope.flex_ahdsr" || path == "analyse.fft"
+	    || path == "analyse.oscilloscope" || path == "analyse.goniometer")
+		n.callbacks.push_back({ Callback::HandleModulation, Callback::Implementation::Empty });
+
+	// templated_mode writes the namespace in GUI builds only. Do not query that shared registry.
+	if (path == "control.xfader") facts.modeNamespace = "faders";
+	else if (path == "control.converter") facts.modeNamespace = "conversion_logic";
+	else if (path == "control.file_analyser") facts.modeNamespace = "file_analysers";
+	else if (path == "control.clone_cable") facts.modeNamespace = "duplilogic";
+	else if (path == "control.midi") facts.modeNamespace = "midi_logic";
+	else if (path == "control.timer") facts.modeNamespace = "timer_logic";
+	else if (path == "control.smoothed_parameter" || path == "control.smoothed_parameter_unscaled")
+		facts.modeNamespace = "smoothers";
+	facts.voiceTemplateArgument = facts.modeNamespace == "smoothers" || path == "control.midi"
+		|| path == "control.timer" || path == "core.snex_osc" || path == "core.snex_shaper";
+	return n;
+}
+
+void extraction::describeScaling(Node& n)
+{
+	// Keep source policy independent from explicit raw inputs. In particular minmax2norm has both
+	// a raw Value and a normalized output, and minmax has no unscaled inputs at all.
+	const auto& path = n.factoryPath;
+	using S = Node::Support;
+	const bool rawValue = path == "control.bang" || path == "control.change" || path == "control.delay_cable"
+		|| path == "control.cable_expr" || path == "control.converter" || path == "control.unscaler"
+		|| path == "control.locked_mod_unscaled" || path == "control.clone_forward"
+		|| path == "control.smoothed_parameter_unscaled" || path == "control.pma_unscaled";
+	if (rawValue || path == "control.input_toggle" || path == "control.minmax" || path == "control.file_analyser"
+	    || path == "control.tempo_sync" || path == "control.blend" || path == "core.peak_unscaled")
+		n.normalizedOutput = S::No;
+	else if (path == "control.minmax2norm" || path == "control.bipolar" || path == "control.pma"
+	         || path == "control.normaliser" || path == "control.random" || path == "control.cable_table"
+	         || path == "control.cable_pack" || path == "control.smoothed_parameter" || path == "control.intensity")
+		n.normalizedOutput = S::Yes;
+	else
+		return;
+	for (auto& p : n.parameters)
+	{
+		const auto id = p.info.getId();
+		p.unscaled = ((rawValue || path == "control.minmax2norm") && id == "Value")
+			|| (path == "control.pma_unscaled" && id == "Add")
+			|| (path == "control.input_toggle" && (id == "Value1" || id == "Value2"));
+	}
+}
+
+Result Node::validateModulationRemap(const modulation::ParameterProperties& declared,
+                                     const modulation::ParameterProperties& dense) const
+{
+	const int count = declared.getNumUsed(INT_MAX);
+	if (dense.getNumUsed(INT_MAX) != count)
+		return Result::fail(factoryPath + ": modulation slot count changed");
+	for (int i = 0; i < count; ++i)
+	{
+		const auto slot = (int8)i;
+		const auto from = declared.getParameterIndex(slot);
+		const auto to = dense.getParameterIndex(slot);
+		if (from < 0 || !isPositiveAndBelow((int)to, (int)parameters.size())
+		    || parameters[(size_t)to].info.index != from || dense.getModulationChainIndex(to) != slot
+		    || declared.getParameterMode(from) != dense.getParameterMode(to)
+		    || declared.isConnected(slot) != dense.isConnected(slot))
+			return Result::fail(factoryPath + ": invalid modulation mapping for slot " + String(i));
+	}
+	return Result::ok();
+}
+
+Result Node::validateNativeSetters(const NativeNodeInfo& info) const
+{
+	if (info.parameters.size() != parameters.size())
+		return Result::fail(factoryPath + ": native parameter count mismatch");
+	StringArray labels;
+	for (const auto& p : parameters)
+	{
+		const auto id = p.info.getId();
+		if (id.isEmpty()) return Result::fail(factoryPath + ": missing parameter ID");
+		const auto name = snex::Types::Helpers::getValidCppVariableName(id);
+		const auto label = "set" + name.removeCharacters("& ") + "_vd";
+		if (!labels.addIfNotAlreadyThere(label))
+			return Result::fail(factoryPath + ": ambiguous native setter " + label);
+	}
+	for (const auto& binding : info.parameters)
+	{
+		// A sanitized alias is not proof of the original ID. Require an exact, unique match.
+		const auto* p = findParameter(binding.name);
+		const auto label = "set" + binding.name.removeCharacters("& ") + "_vd";
+		if (!p || !labels.contains(label) || !binding.function || info.findFunction(label) != binding.function
+		    || binding.index < 0 || p->info.index != binding.index)
+			return Result::fail(factoryPath + ": unverified native setter " + binding.name);
+		labels.removeString(label);
+	}
+	return Result::ok();
+}
+
 const Parameter* Node::findParameter(const String& id) const
 {
 	for (const auto& item : parameters)
@@ -336,14 +469,29 @@ Result Catalogue::addValidated(Node node)
 	const auto path = node.factoryPath;
 	if (path.isEmpty() || find(path))
 		return Result::fail("Invalid or duplicate node path: " + path);
+	using Target = Node::Native::Target;
+	const auto target = node.native.fixedTarget;
+	if (!isPositiveAndBelow((int)target, (int)Target::numRuntimeTargets)
+	    || (node.native.needsModConfig && target != Target::GlobalModulator && target != Target::ExternalModulatorChain))
+		return Result::fail(path + ": invalid runtime target configuration");
 	if (auto r = node.configuration.validate(node.kind == Node::Wrapper); r.failed())
 		return Result::fail(path + ": " + r.getErrorMessage());
+	using V = Node::VoicePolicy;
+	if (!isPositiveAndBelow((int)node.voicePolicy, (int)V::Illegal + 1) || node.fixedChannels < 0
+	    || (node.voicePolicy != V::Unknown && (node.voicePolicy == V::Illegal) != node.illegalPoly))
+		return Result::fail(path + ": inconsistent native registration");
 	StringArray ids;
+	int previousIndex = -1;
 	for (const auto& p : node.parameters)
 	{
 		auto id = p.info.getId();
 		if (id.isEmpty() || ids.contains(id))
 			return Result::fail(path + ".parameters: invalid or duplicate ID " + id);
+		// A manually bound parameter (e.g. voice_manager) may have no declared index.
+		// Preserve -1, never substitute its position or infer a numeric setter from it.
+		if (p.info.index < previousIndex || (p.info.index >= 0 && p.info.index == previousIndex))
+			return Result::fail(path + ".parameters: invalid or unordered declared index for " + id);
+		previousIndex = p.info.index;
 		ids.add(id);
 	}
 	StringArray group;
@@ -378,13 +526,23 @@ Result Catalogue::addValidated(Node node)
 	{
 		if (!isPositiveAndBelow((int)c.id, (int)Callback::Count) || callbacks.contains(c.id))
 			return Result::fail(path + ".callbacks: invalid ID " + String((int)c.id));
+		if (!isPositiveAndBelow((int)c.implementation, (int)Callback::Implementation::Active + 1))
+			return Result::fail(path + ": invalid callback implementation");
 		callbacks.add(c.id);
 	}
-	if (node.processesAudio == Node::Support::Yes && !node.hasCallback(Callback::Process)
-	    && !node.hasCallback(Callback::ProcessFrame))
-		return Result::fail(path + ": missing audio processing callback");
-	if (node.processesEvents == Node::Support::Yes && !node.hasCallback(Callback::HandleHiseEvent))
-		return Result::fail(path + ": missing event callback");
+	auto usable = [&](Callback::Id id)
+	{
+		for (const auto& c : node.callbacks)
+			if (c.id == id) return c.implementation != Callback::Implementation::Empty;
+		return false;
+	};
+	if (node.processesAudio == Node::Support::Yes && !usable(Callback::Process) && !usable(Callback::ProcessFrame))
+		return Result::fail(path + ": missing or empty audio processing callback");
+	if (node.processesEvents == Node::Support::Yes && !usable(Callback::HandleHiseEvent))
+		return Result::fail(path + ": missing or empty event callback");
+	if (node.needsModulationWrapper && node.hasCallback(Callback::HandleModulation)
+	    && !usable(Callback::HandleModulation))
+		return Result::fail(path + ": empty modulation handler cannot supply a modulation wrapper");
 	const auto& os = node.oversampling;
 	if (os.enabled() || os.xmlParameter.isNotEmpty() || !os.fixedFactories.isEmpty())
 	{
@@ -407,6 +565,10 @@ Result Catalogue::addValidated(Node node)
 		const bool hasChoices = !p.choices.isEmpty();
 		if (p.resolve(value).failed() || value != p.defaultValue || (p.kind == Node::Property::Choice) != hasChoices)
 			return Result::fail(path + ": invalid property definition " + p.id);
+		if (p.id == "Mode" && node.native.modeNamespace.isNotEmpty())
+			for (const auto& type : p.cppTypes)
+				if (type.upToLastOccurrenceOf("::", false, false) != node.native.modeNamespace)
+					return Result::fail(path + ": inconsistent mode namespace for " + type);
 		if (!p.cppTypes.isEmpty() && p.cppTypes.size() != p.choices.size())
 			return Result::fail(path + ": incomplete template mapping for " + p.id);
 		for (const auto* list : { &p.choices, &p.cppTypes })
@@ -464,8 +626,6 @@ struct NodeBuilder
 {
 	explicit NodeBuilder(Node value) : node(std::move(value)) {}
 
-	NodeBuilder& illegalPoly() { node.illegalPoly = true; return *this; }
-
 	NodeBuilder& native(const String& library, int channels)
 	{
 		auto& c = node.configuration;
@@ -497,7 +657,7 @@ struct NodeBuilder
 		return *this;
 	}
 
-	NodeBuilder& modeProperty(const String& id, const StringArray& choices, const String& initial, const String& ns)
+	NodeBuilder& modeProperty(const String& id, const StringArray& choices, const String& initial)
 	{
 		Node::Property p{ id, Node::Property::Choice, initial };
 		p.choices = choices;
@@ -506,7 +666,7 @@ struct NodeBuilder
 		{
 			auto type = name.toLowerCase().replaceCharacter(' ', '_');
 			if (type == "switch") type = "switcher";
-			p.cppTypes.add(ns + "::" + type);
+			p.cppTypes.add(node.native.modeNamespace + "::" + type);
 		}
 		node.properties.push_back(std::move(p));
 		return *this;
@@ -579,17 +739,21 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	if (auto r = catalogue.addFx(); r.failed()) return r;
 	// Network-only pilot records: no claim of standalone SNEX bindings.
 	pilot.push_back(Factory{"core"}.node<core::fix_delay>());
-	pilot.push_back(Factory{"core"}.node<core::file_player<1>>());
-	pilot.back().externalSlots["AudioFiles"] = 1;
-	pilot.push_back(Factory{"filters"}.node<filters::svf<1>>());
-	pilot.back().externalSlots["Filters"] = 1;
-	pilot.push_back(Factory{"filters"}.node<filters::one_pole<1>>());
-	pilot.back().externalSlots["Filters"] = 1;
+	using FilePlayer = core::file_player<1>;
+	using Svf = filters::svf<1>;
+	using OnePole = filters::one_pole<1>;
+	using Audio = data::external::audiofile<0>;
+	using Filter = data::external::filter<0>;
+	pilot.push_back(Factory{"core"}.registeredNode<wrap::data<FilePlayer, Audio>,
+		wrap::data<core::file_player<NUM_POLYPHONIC_VOICES>, Audio>>());
+	pilot.push_back(Factory{"filters"}.registeredNode<wrap::data<Svf, Filter>,
+		wrap::data<filters::svf<NUM_POLYPHONIC_VOICES>, Filter>>());
+	pilot.push_back(Factory{"filters"}.registeredNode<wrap::data<OnePole, Filter>,
+		wrap::data<filters::one_pole<NUM_POLYPHONIC_VOICES>, Filter>>());
 
 	auto networkNode = [&](const String& path) -> Node&
 	{
-		pilot.emplace_back();
-		pilot.back().factoryPath = path;
+		pilot.push_back(Factory::declaration(path));
 		return pilot.back();
 	};
 	auto input = [](Node& n, const String& id, InvertableParameterRange range, float initial) -> Parameter&
@@ -620,11 +784,6 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	                Factory{"control"}.node<control::random<parameter::empty>>() })
 	{
 		NodeBuilder::offlineControl(n);
-		const bool raw = n.factoryPath == "control.pma_unscaled" || n.factoryPath == "control.unscaler";
-		n.normalizedOutput = raw || n.factoryPath == "control.minmax" ? Node::Support::No : Node::Support::Yes;
-		if (n.factoryPath == "control.minmax2norm") n.parameters.front().unscaled = true;
-		if (raw)
-			for (auto& p : n.parameters) p.unscaled = p.info.getId() != "Multiply";
 		pilot.push_back(std::move(n));
 	}
 	{
@@ -632,10 +791,8 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		using Converter = control::converter<parameter::empty, conversion_logic::ms2freq>;
 		auto converter = Factory{"control"}.node<Converter>();
 		NodeBuilder::offlineControl(converter);
-		converter.normalizedOutput = Node::Support::No;
-		converter.parameters.front().unscaled = true;
 		pilot.push_back(NodeBuilder(std::move(converter))
-			.modeProperty("Mode", modes, modes[0], "conversion_logic").build());
+			.modeProperty("Mode", modes, modes[0]).build());
 	}
 	if (auto r = catalogue.addEnvelope(); r.failed()) return r;
 	pilot.push_back(Factory{"envelope"}.node<envelope::voice_manager>());
@@ -652,26 +809,18 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		n.modulationOutput = true;
 		if (n.factoryPath != "control.smoothed_parameter") NodeBuilder::offlineControl(n);
 		input(n, "Value", { 0, 1 }, 0);
-		n.normalizedOutput = Node::Support::Yes;
 		if (n.factoryPath == "control.cable_expr")
-		{
 			n.properties = { { "Code" }, { "Debug" } };
-			n.parameters.front().unscaled = true;
-			n.normalizedOutput = Node::Support::No;
-		}
 		if (n.factoryPath == "control.cable_table") n.externalSlots["Tables"] = 1;
 		if (n.factoryPath == "control.cable_pack") n.externalSlots["SliderPacks"] = 1;
 		if (n.factoryPath == "control.bang")
-		{
-			n.parameters.front().unscaled = true;
-			n.normalizedOutput = Node::Support::No;
 			input(n, "Bang", { 0, 1, 1 }, 0);
-		}
 		if (n.factoryPath == "control.smoothed_parameter")
 		{
 			input(n, "SmoothingTime", { 0.1, 1000, 0.1 }, 100).info.textConverter = parameter::pod::Time;
 			input(n, "Enabled", { 0, 1, 1 }, 1).names = StringArray{ "Off", "On" };
 		}
+		extraction::describeScaling(n);
 	}
 	auto& expression = networkNode("math.expr");
 	expression.properties = { { "Code" }, { "Debug" } };
@@ -681,18 +830,17 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	pilot.push_back(maths.node<math::div<1>>());
 	leaf("math", maths.node<math::add<1>>());
 	leaf("math", maths.node<math::mul<1>>());
-	leaf("math", maths.node<math::clear<1>>());
+	leaf("math", maths.registeredNode<math::clear<1>>());
 	leaf("math", maths.node<math::tanh<1>>());
-	leaf("core", Factory{"core"}.node<core::gain<1>>()).snexChannels |= Node::Dynamic;
-	auto& peak = leaf("core", Factory{"core"}.node<core::peak>());
+	using PolyGain = core::gain<NUM_POLYPHONIC_VOICES>;
+	leaf("core", Factory{"core"}.registeredNode<core::gain<1>, PolyGain>()).snexChannels |= Node::Dynamic;
+	auto& peak = leaf("core", Factory{"core"}.registeredNode<core::peak>());
 	peak.modulationOutput = peak.needsModulationWrapper = true;
 	peak.normalizedOutput = Node::Support::Yes;
 
-	auto toggle = Factory{"control"}.node<control::input_toggle<1, parameter::empty>>();
+	using PolyToggle = control::input_toggle<NUM_POLYPHONIC_VOICES, parameter::empty>;
+	auto toggle = Factory{"control"}.registeredNode<control::input_toggle<1, parameter::empty>, PolyToggle>();
 	NodeBuilder::offlineControl(toggle);
-	toggle.normalizedOutput = Node::Support::No;
-	for (auto& p : toggle.parameters)
-		p.unscaled = p.info.getId() == "Value1" || p.info.getId() == "Value2";
 	// No standalone target binding: this control node also requires a parameter class.
 	pilot.push_back(std::move(toggle));
 

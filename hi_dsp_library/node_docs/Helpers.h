@@ -100,6 +100,9 @@ struct Callback
 {
 	enum Id { Prepare, Reset, Process, ProcessFrame, HandleHiseEvent, HandleModulation, SetExternalData, Count };
 	Id id;
+	// Presence alone cannot distinguish a real handler from an SN_EMPTY_* stub.
+	enum class Implementation { Unknown, Empty, Active };
+	Implementation implementation = Implementation::Unknown;
 	String name() const;
 };
 
@@ -174,6 +177,21 @@ struct Node
 	bool needsModulationWrapper = false;
 	bool illegalPoly = false;
 	enum class Support { Unknown, No, Yes };
+	// Factory selection is independent of SNEX template arguments and actual per-voice state.
+	enum class VoicePolicy { Unknown, MonoFallback, Shared, Separate, Illegal };
+	VoicePolicy voicePolicy = VoicePolicy::Unknown;
+	int fixedChannels = 0; // Zero means no verified fixed-channel constraint.
+	Support hasTail = Support::Unknown, suspendedOnSilence = Support::Unknown;
+	Support cloneCable = Support::Unknown;
+	// Generator facts, not permission to instantiate a node or bind a host resource.
+	struct Native
+	{
+		using Target = hise::runtime_target::RuntimeTarget;
+		Target fixedTarget = Target::Undefined;
+		String modeNamespace;
+		bool needsModConfig = false, voiceTemplateArgument = false, optionalSnex = false;
+		bool routing = false, publicMod = false, ringBuffer = false, fixedParameters = false;
+	} native;
 	Support controlNode = Support::Unknown, polyphonic = Support::Unknown;
 	Support compilation = Support::Unknown; // Yes = required, No = forbidden, Unknown = unconstrained.
 	bool needsMidiParent = false;
@@ -198,24 +216,150 @@ struct Node
 	String snexInclude;
 	String parameterPrefix;
 
+	/** Check a concrete native binding without retaining its callbacks or relying on vector order. */
+	Result validateNativeSetters(const NativeNodeInfo& info) const;
+	/** Compare declared modulation slots to the actual post-sort map, without performing any swaps. */
+	Result validateModulationRemap(const modulation::ParameterProperties& declared,
+	                               const modulation::ParameterProperties& dense) const;
 	const Parameter* findParameter(const String& id) const;
 	const Property* findProperty(const String& id) const;
 	StringArray propertyIds() const;
 	StringArray propertyValues(const String& id) const;
 };
 
+/** Inspect only the wrapper layers that preserve the public parameter declaration. */
+namespace extraction
+{
+	template <class T> struct Registration
+	{
+		using Leaf = T;
+		static constexpr int channels = 0;
+		static constexpr bool illegal = false;
+		static void addSlots(Node&) {}
+	};
+
+	// Only a plain external binding proves one local slot. Its public index is irrelevant here.
+	template <class T, int Index, snex::ExternalData::DataType Type>
+	struct Registration<wrap::data<T, data::pimpl::plain<Index, Type>>> : Registration<T>
+	{
+		static void addSlots(Node& n)
+		{
+			Registration<T>::addSlots(n);
+			n.externalSlots[snex::ExternalData::getDataTypeName(Type, true)] = 1;
+		}
+	};
+
+	template <int C, class T> struct Registration<wrap::fix<C, T>> : Registration<T>
+	{
+		static_assert(C > 0);
+		static constexpr int channels = C;
+	};
+
+	template <class T> struct Registration<wrap::illegal_poly<T>> : Registration<T>
+	{
+		static constexpr bool illegal = true;
+	};
+
+	template <class P> std::true_type parameterBase(const control::pimpl::parameter_node_base<P>*);
+	std::false_type parameterBase(...);
+
+	/** Resolve constructor-only input IDs after the parameter list exists, including for snapshots. */
+	void describeScaling(Node& n);
+
+	// These constructor facts have no public getter. Match the exact family, never its bare ID.
+	template <class T> void describe(Node&, const T*) {}
+
+	template <int NV, class P> void describe(Node& n, const control::input_toggle<NV, P>*)
+	{
+		for (auto& c : n.callbacks)
+			if (c.id == Callback::Prepare) c.implementation = Callback::Implementation::Active;
+	}
+
+	template <class P> void describe(Node& n, const control::xy<P>*)
+	{
+		n.modulationOutput = true;
+		n.outputNames = StringArray{ "X", "Y" };
+	}
+
+	inline void dynamicOutputs(Node& n)
+	{
+		// The dynamic list editor permits zero slots. A disconnected list is still a switch.
+		n.modulationOutput = true;
+		n.outputCountProperty = "NumParameters";
+		n.properties.push_back({ n.outputCountProperty, Node::Property::Integer, 0, 0, 8 });
+	}
+
+	template <int NV, class P> void describe(Node& n, const control::branch_cable<NV, P>*) { dynamicOutputs(n); }
+	template <class P> void describe(Node& n, const control::sliderbank<P>*) { dynamicOutputs(n); }
+
+	template <class P, class L> void describe(Node& n, const control::clone_cable<P, L>*)
+	{
+		// The legacy constructor always flags events; the handler actually depends on its logic.
+		constexpr bool events = control::clone_cable<P, L>::isProcessingHiseEvent();
+		n.processesEvents = events ? Node::Support::Yes : Node::Support::No;
+		n.callbacks.push_back({ Callback::HandleHiseEvent, events ? Callback::Implementation::Active
+		                                                         : Callback::Implementation::Empty });
+	}
+
+	template <int NV> void describe(Node& n, const dynamics::envelope_follower<NV>*)
+	{
+		n.processesEvents = Node::Support::No;
+		n.callbacks.push_back({ Callback::HandleHiseEvent, Callback::Implementation::Empty });
+	}
+}
+
 struct Factory
 {
 	String name;
 
+	/** Seed a reviewed native declaration, including host-only types that cannot be constructed here. */
+	static Node declaration(const String& factoryPath);
+
+	/** Pass the factory pair explicitly. Only the reviewed mono leaf is constructed. */
+	template <class Mono, class Poly = void> Node registeredNode() const
+	{
+		using M = extraction::Registration<Mono>;
+		using P = extraction::Registration<Poly>;
+		using V = Node::VoicePolicy;
+		static_assert(!M::illegal);
+		static_assert(std::is_void_v<Poly> || P::illegal || M::channels == P::channels);
+		auto n = node<typename M::Leaf>();
+		M::addSlots(n);
+		n.fixedChannels = M::channels;
+		n.illegalPoly = P::illegal;
+		n.voicePolicy = P::illegal ? V::Illegal : std::is_void_v<Poly> ? V::MonoFallback
+		              : std::is_same_v<Mono, Poly> ? V::Shared : V::Separate;
+		return n;
+	}
+
 	template <class T, bool hasDescription = true> Node node() const
 	{
-		Node n;
-		n.factoryPath = name + "." + T::getStaticId().toString();
+		auto n = declaration(name + "." + T::getStaticId().toString());
 #if HISE_INCLUDE_SCRIPTNODE_DOCS
-		if constexpr (hasDescription) n.fallbackSummary = T::getDescription();
+		if constexpr (hasDescription && prototypes::check::getDescription<T>::value)
+			n.fallbackSummary = T::getDescription();
 #endif
 		T instance;
+		using S = Node::Support;
+		if constexpr (prototypes::check::hasTail<T>::value)
+			n.hasTail = instance.hasTail() ? S::Yes : S::No;
+		if constexpr (prototypes::check::isSuspendedOnSilence<T>::value)
+			n.suspendedOnSilence = instance.isSuspendedOnSilence() ? S::Yes : S::No;
+		if constexpr (decltype(extraction::parameterBase(&instance))::value)
+			n.controlNode = S::Yes;
+		using Offline = control::pimpl::no_processing;
+		if constexpr (std::is_base_of_v<Offline, T>)
+		{
+			n.outsideSignalPath = S::Yes;
+			if constexpr (prototypes::check::prepare<T>::value)
+			{
+				// An override is not proof of useful work. Only the inherited stub is known empty.
+				if constexpr (std::is_same_v<decltype(&T::prepare), decltype(&Offline::prepare)>)
+					n.callbacks.push_back({ Callback::Prepare, Callback::Implementation::Empty });
+				else
+					n.callbacks.push_back({ Callback::Prepare });
+			}
+		}
 		ParameterDataList list;
 		instance.createParameters(list);
 		for (const auto& p : list)
@@ -224,6 +368,8 @@ struct Factory
 		{
 			return a.info.index < b.info.index;
 		});
+		extraction::describe(n, &instance);
+		extraction::describeScaling(n);
 		return n;
 	}
 };

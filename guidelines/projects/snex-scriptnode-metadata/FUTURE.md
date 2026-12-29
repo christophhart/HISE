@@ -33,6 +33,10 @@
 
 - Exercise collisions, voice policies, handler detection, scaling and dispatch using the regression cases under C5. Account for all legacy properties and show that extraction preserves qualified identity regardless of registration order.
 
+- Progress: [Extraction audit](reference/C5.2.md) records qualified facts, both ambiguous IDs, direct legacy comparisons, remapped dispatch, verification and remaining per-family checks. Dynamic project flags are not builtin facts.
+
+- Sync progress: implemented - [History](HISTORY.md#c5.2---extract-structural-traits-and-verify-legacy-property-parity)
+
 ## C5.3 - Register native families for DSL and handwritten SNEX
 
 - Diff eligible registrations against `snex_jit_NodeLibrary.cpp` and `node_api/helpers/NativeNodeFunctionMap.cpp` by path, voices, channels and guards. Review Faust and `math.neural` exclusions, separately assessing containers, templates, host-dependent and third-party types. Add every missing eligible builtin to both paths and prove imports and processing per family.

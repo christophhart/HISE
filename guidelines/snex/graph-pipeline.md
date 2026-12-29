@@ -33,7 +33,13 @@ Removing prose must not change signatures, placement, conversion or validation. 
   constructs a temporary safe type, calls `createParameters`, copies parameter PODs and choice names, then
   stable-sorts by `info.index`. Dense position is the resulting vector offset; `info.index` remains the
   declared index. Preserve both across reload. Do not assume either is the native setter or enum binding:
-  check sparse, reordered and modulation-remapped dispatch before exposing numeric calls.
+  check sparse, reordered and modulation-remapped dispatch before exposing numeric calls. An undeclared
+  index stays `-1` (for example `envelope.voice_manager` / `Kill Voice`). Reject repeated nonnegative
+  indices and decreasing order. `Node::validateNativeSetters` checks a supplied native map entry by
+  exact ID, declared index and registered setter pointer, not list order. It rejects sanitized label
+  collisions. Separately, `Node::validateModulationRemap` compares the original and post-sort
+  `modulation::ParameterProperties` by slot, declared ID index, dense offset, mode and connection state.
+  Supply the real before/after maps. It neither performs swaps nor changes dispatch.
 - [Registration](../../hi_dsp_library/node_docs/Helpers.cpp) supplies effective wrapper, voice, channel,
   processing, output and configuration facts. Key by qualified public `factoryPath`, not bare ID or C++ type.
   Keep declared defaults separate from current values, input IDs from ordered output labels, and local external
@@ -45,6 +51,49 @@ Removing prose must not change signatures, placement, conversion or validation. 
   Require a native unit enum per parameter (`none` if unitless), output rule, applicable mode
   signatures and ordered shared-unit groups. Keep compatibility policy in the DSL. Unknown support is not
   false: auto-place only confirmed outside-path controls with neither audio nor event processing.
+
+### Extracting native registrations
+
+Use `Factory::node<T>()` for a reviewed safe leaf when the factory policy is unknown. Use
+`registeredNode<Mono, Poly>()` when the effective factory types are known. For example:
+
+```cpp
+using namespace scriptnode;
+auto reverb = metadata::Factory{ "fx" }.registeredNode<fx::reverb, wrap::illegal_poly<fx::reverb>>();
+using Table = wrap::data<math::table, data::external::table<7>>;
+auto lut = metadata::Factory{ "math" }.registeredNode<Table>();
+```
+
+The second example has one local Table slot, not eight. The extractor reads `wrap::fix` and plain
+external `wrap::data` declarations and constructs only their leaf. Do not substitute arbitrary dynamic
+host wrappers, instantiate unsafe types, or infer a binding from a leaf's static ID alone.
+
+Optional v4 fields default to unknown/zero when absent. `voicePolicy` distinguishes mono fallback,
+same-type registration, distinct types and explicit illegal poly. It does not declare SNEX template
+arity or per-voice state. `fixedChannels` is a positive constraint when known. `hasTail`,
+`suspendedOnSilence` and `cloneCable` are tri-state. Callback `implementation` distinguishes unknown,
+known empty and reviewed active. An inherited `no_processing::prepare` is empty; a different declaring
+class alone cannot prove work. Keep named no-ops callable where required by the API, but do not use
+known empty callbacks to justify event or audio processing. `control.xy` has fixed X/Y labels;
+`control.branch_cable` and `control.sliderbank` retain a dynamic output count even at zero. These
+extraction rules do not by themselves publish new builtins.
+
+### Native factory facts
+
+Use `Factory::declaration("routing.global_cable")` to start a reviewed host-only snapshot without
+constructing the host. This returns a partial `Node`, not a catalogue lookup or proof of availability.
+For example its `native.fixedTarget` is `hise::runtime_target::RuntimeTarget::GlobalCable`, but the raw
+factory does not prove the compiled type's outside-path behavior. Do not auto-place it from that type.
+Complete parameter snapshots before applying `extraction::describeScaling`. Typed `Factory::node<T>`
+already performs both steps. Never consult the shared constructor registry during extraction or reload.
+
+Optional v4 `native` data stores positive generator requirements, not an eligibility mask. Missing facts
+must not authorize execution. `fixedTarget` identifies the host resource, not a hash or connection.
+`needsModConfig` is separate: global and extra modulation require it, pitch modulation does not.
+`modeNamespace` qualifies the C++ choices for `Mode`. `voiceTemplateArgument` describes an inner template
+argument, not the factory's own voice policy. `optionalSnex`, `routing`, `publicMod`, `ringBuffer` and
+`fixedParameters` describe distinct registration behavior. Existing v4 records without the object remain
+readable; regenerate them to acquire the facts. No registration is added by decoding a snapshot.
 
 ### Scaling and pilot constraints
 

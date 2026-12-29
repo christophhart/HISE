@@ -144,7 +144,8 @@ def catalogue_records():
 		body += source(DOCS / 'metadata' / (family + '.cpp'))
 	aliases = dict(re.findall(r'using (\w+) = (\w+::\w+)', body))
 	paths = set()
-	for family, t in re.findall(r'(?:Factory\{\s*"(\w+)"\s*\}|maths)\.node<([\w:]+)', body):
+	for family, t in re.findall(r'(?:Factory\{\s*"(\w+)"\s*\}|maths)\.(?:node|registeredNode)<'
+			r'(?:wrap::data<)?([\w:]+)', body):
 		ns, name = aliases.get(t, t).split('::')
 		if ns != (family or 'math'):
 			raise ValueError(t)

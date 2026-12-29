@@ -23,6 +23,14 @@ static V makeSchema()
 	field(root, "schemaVersion", "int");
 	auto n = list(root, "nodes");
 	field(n, "factoryPath", "String");
+	auto native = field(n, "native", "JSON", true);
+	field(native, "fixedTarget", "int");
+	field(native, "modeNamespace", "String");
+	field(native, "fixedParameters", "int");
+	for (auto id : { "needsModConfig", "voiceTemplateArgument", "optionalSnex", "routing", "publicMod", "ringBuffer" })
+		field(native, id, "int");
+	for (auto id : { "voicePolicy", "fixedChannels", "hasTail", "suspendedOnSilence", "cloneCable" })
+		field(n, id, "int", true);
 	auto properties = list(n, "properties");
 	field(properties, "id", "String");
 	field(n, "outputCountProperty", "String", true);
@@ -80,6 +88,7 @@ static V makeSchema()
 	field(p, "names", "Array[String]", true);
 	auto cb = list(n, "callbacks");
 	field(cb, "id", "int");
+	field(cb, "implementation", "int", true);
 	auto a = list(n, "configuration");
 	field(a, "id", "String");
 	field(a, "kind", "int");
@@ -112,6 +121,18 @@ static var object(std::initializer_list<std::pair<Identifier, var>> fields)
 		if (!f.second.isVoid())
 			result.getDynamicObject()->setProperty(f.first, f.second);
 	return result;
+}
+
+static var encode(const Node::Native& n)
+{
+	if (n.fixedTarget == Node::Native::Target::Undefined && n.modeNamespace.isEmpty() && !n.needsModConfig
+	    && !n.voiceTemplateArgument && !n.optionalSnex && !n.routing && !n.publicMod
+	    && !n.ringBuffer && !n.fixedParameters)
+		return {};
+	return object({ { "fixedTarget", (int)n.fixedTarget }, { "modeNamespace", n.modeNamespace },
+		{ "needsModConfig", n.needsModConfig }, { "voiceTemplateArgument", n.voiceTemplateArgument },
+		{ "optionalSnex", n.optionalSnex }, { "routing", n.routing }, { "publicMod", n.publicMod },
+		{ "ringBuffer", n.ringBuffer }, { "fixedParameters", n.fixedParameters } });
 }
 
 static var encode(const Documentation& help)
@@ -202,13 +223,13 @@ var Catalogue::toJSON() const
 				{ "names", var(p.names) }, { "unscaled", p.unscaled }, { "unit", unitName(p.unit) } }));
 		}
 		for (const auto& c : n.callbacks)
-			callbacks.add(object({ { "id", (int)c.id } }));
+			callbacks.add(object({ { "id", (int)c.id }, { "implementation", (int)c.implementation } }));
 		for (const auto& a : n.configuration.arguments)
 			config.add(object({ { "id", a.id.toString() }, { "kind", (int)a.kind }, { "symbols", var(a.symbols) },
 				{ "optional", a.optional }, { "defaultValue", a.defaultValue },
 				{ "help", a.help.isEmpty() ? var() : var(a.help) } }));
 		records.add(object({ { "factoryPath", n.factoryPath }, { "kind", (int)n.kind },
-			{ "documentation", encode(n.documentation) }, { "properties", properties },
+			{ "native", encode(n.native) }, { "documentation", encode(n.documentation) }, { "properties", properties },
 			{ "outputCountProperty", n.outputCountProperty }, { "normalizedOutput", (int)n.normalizedOutput },
 			{ "outputUnit", unitName(n.outputUnit) }, { "forwardUnit", n.forwardUnit },
 			{ "compilation", n.compilation == Node::Support::Yes ? "required" :
@@ -218,6 +239,8 @@ var Catalogue::toJSON() const
 			{ "dynamicFactory", n.oversampling.dynamicFactory }, { "xmlFactorParameter", n.oversampling.xmlParameter },
 			{ "fixedFactories", var(n.oversampling.fixedFactories) },
 			{ "controlNode", (int)n.controlNode }, { "polyphonic", (int)n.polyphonic },
+			{ "voicePolicy", (int)n.voicePolicy }, { "fixedChannels", n.fixedChannels }, { "cloneCable", (int)n.cloneCable },
+			{ "hasTail", (int)n.hasTail }, { "suspendedOnSilence", (int)n.suspendedOnSilence },
 			{ "parameters", params }, { "callbacks", callbacks },
 			{ "configuration", config }, { "cpp", encode(n.configuration.cpp) }, { "snex", encode(n.configuration.snex) },
 			{ "parameterPrefix", n.parameterPrefix }, { "modulationOutput", n.modulationOutput },
@@ -245,6 +268,19 @@ Result Catalogue::load(const var& data)
 		const auto record = records[nodeIndex++];
 		Node n;
 		n.factoryPath = item["factoryPath"].toString();
+		const auto& native = item["native"];
+		if (native.isObject())
+		{
+			n.native.fixedTarget = (Node::Native::Target)(int)native["fixedTarget"];
+			n.native.modeNamespace = native["modeNamespace"].toString();
+			n.native.needsModConfig = native["needsModConfig"];
+			n.native.voiceTemplateArgument = native["voiceTemplateArgument"];
+			n.native.optionalSnex = native["optionalSnex"];
+			n.native.routing = native["routing"];
+			n.native.publicMod = native["publicMod"];
+			n.native.ringBuffer = native["ringBuffer"];
+			n.native.fixedParameters = native["fixedParameters"];
+		}
 		n.outputUnit = (Unit)(int)record["outputUnit"];
 		n.forwardUnit = item["forwardUnit"];
 		n.needsMidiParent = item["needsMidiParent"];
@@ -268,7 +304,8 @@ Result Catalogue::load(const var& data)
 		n.oversampling.xmlParameter = item["xmlFactorParameter"].toString();
 		if (auto paths = item["fixedFactories"].getArray())
 			for (const auto& path : *paths) n.oversampling.fixedFactories.add(path.toString());
-		for (auto id : { "controlNode", "polyphonic", "processesAudio", "processesEvents", "outsideSignalPath" })
+		for (auto id : { "controlNode", "polyphonic", "processesAudio", "processesEvents", "outsideSignalPath",
+		                 "hasTail", "suspendedOnSilence", "cloneCable" })
 			if (!isPositiveAndBelow((int)item[id], (int)Node::Support::Yes + 1))
 				return Result::fail(n.factoryPath + ": invalid " + id);
 		if (!isPositiveAndBelow((int)item["normalizedOutput"], (int)Node::Support::Yes + 1))
@@ -276,6 +313,11 @@ Result Catalogue::load(const var& data)
 		n.normalizedOutput = (Node::Support)(int)item["normalizedOutput"];
 		n.controlNode = (Node::Support)(int)item["controlNode"];
 		n.polyphonic = (Node::Support)(int)item["polyphonic"];
+		n.voicePolicy = (Node::VoicePolicy)(int)item["voicePolicy"];
+		n.fixedChannels = (int)item["fixedChannels"];
+		n.hasTail = (Node::Support)(int)item["hasTail"];
+		n.cloneCable = (Node::Support)(int)item["cloneCable"];
+		n.suspendedOnSilence = (Node::Support)(int)item["suspendedOnSilence"];
 		if (auto properties = item["properties"].getArray())
 			for (const auto& p : *properties)
 			{
@@ -357,7 +399,7 @@ Result Catalogue::load(const var& data)
 			}
 		if (auto callbacks = item["callbacks"].getArray())
 			for (auto& c : *callbacks)
-				n.callbacks.push_back({ (Callback::Id)(int)c["id"] });
+				n.callbacks.push_back({ (Callback::Id)(int)c["id"], (Callback::Implementation)(int)c["implementation"] });
 		if (auto config = item["configuration"].getArray())
 			for (auto& a : *config)
 			{

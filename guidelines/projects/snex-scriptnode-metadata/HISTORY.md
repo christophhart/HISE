@@ -122,3 +122,25 @@ Migration baselines are for review, not quotas:
 ### Acceptance
 
 - Reconcile factory totals by family with a reproducible inventory. Document missing fields, extraction sources, exceptions and a shared record example for the API projection before bulk edits.
+
+
+## C5.2 - Extract structural traits and verify legacy property parity
+
+### Implementation reflection
+
+#### Discoveries
+
+- Legacy property export can overwrite the output normalization flag with an array of unscaled input IDs, making the export unreliable as a parity reference.
+- Seven control paths were compared directly to individual legacy queries. The raw global cable, conditional clone events and SN_EMPTY_MOD require separate treatment. Eight fixed target paths were identified; no direct native dynamic target flag writer was found.
+
+#### Friction
+
+- The first Debug playground build exposed unrelated unqualified Operations::as and nested lambda capture errors. Minimal parser and test fixes restored compilation; operator parity passed.
+
+#### Follow-ups
+
+- C5.3 should verify ambiguous or host-dependent callbacks per family. Preserve -1 for manually bound Kill Voice and withhold numeric access without dispatch evidence.
+
+<!-- end implementation reflection -->
+
+- implemented: Structural extraction and legacy parity implementation complete. Graph foundation passed 26 cases, operator parity 252, LSP/API 18, and graph template round trips passed. Factory inventory unchanged. Maintainer sign-off pending; full per-family verification remains with C5.3.

@@ -899,7 +899,7 @@ bool BlockParser::deducesBool(ExprPtr expr)
 
 BlockParser::ExprPtr BlockParser::contextualBool(ExprPtr expr)
 {
-	if (auto literal = as<Operations::Immediate>(expr))
+	if (auto literal = Operations::as<Operations::Immediate>(expr))
 		return new BooleanLiteral(expr->location, int(literal->v.toDouble() != 0.0));
 	if (deducesBool(expr))
 		return expr;

@@ -18,3 +18,8 @@
 - Current value is not declared default. Neither declared index nor dense offset alone proves numeric dispatch. Offer named help without `Parameters` enum until numeric dispatch is proven. Preserve canonical callback argument IDs, type refs, return type, template parameters and general help; resolve links in consumers and use actual SNEX overloads. Separate required lifecycle from unknown/implemented/no-op. Express prepare-before-process explicitly, not via JSON optional/default fields. Macro markers must preserve signatures; inherited flags and missing macros prove nothing. No mechanical no-op substitutions.
 - The migration is one-time, not a recurring importer. No prose regex, guessed facts, website ordering, preliminary flags/ranges/modes/defaults, dataset build/runtime dependency or export-to-import feedback. Tutorials and media stay website-side; exclude graphs, CPU estimates and `llmRef`. Separate graph, compiled network and standalone eligibility.
 - Do not gate handwritten or generated network execution on C5. Keep existing C++ exporter readers unchanged. No DSP, callback dispatch, parameter index, XML, preset, SNOB or DLL ABI changes for documentation. Keep legacy database, default trees, REST undo, overlays, dynamic registrations and project overrides. HISE builds and unit tests remain maintainer-run.
+
+
+## Refinements - Contract updates
+
+- C5.4: Place qualified @node Javadoc above the public class, template, using alias or alias-generating macro invocation. This supersedes separate pilot prose files and SN_DESCRIPTION on migrated builtins; migrate dependent readers before removal.

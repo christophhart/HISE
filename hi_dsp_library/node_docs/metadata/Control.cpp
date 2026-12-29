@@ -6,7 +6,7 @@ Result Catalogue::addControl()
 	using Fader = control::xfader<Outputs, faders::linear>;
 	auto node = NodeBuilder(Factory{ "control" }.node<Fader>())
 		.switchOutputs("NumParameters", 2, faders::dynamic::NumMaxFaders, 2)
-		.modeProperty("Mode", faders::dynamic::getFaderModes(), "Linear", "faders")
+		.modeProperty("Mode", faders::dynamic::getFaderModes(), "Linear")
 		.build();
 	static_assert(std::is_base_of_v<control::pimpl::no_processing, Fader>);
 	NodeBuilder::offlineControl(node);

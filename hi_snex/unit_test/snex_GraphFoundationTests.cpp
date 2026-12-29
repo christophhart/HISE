@@ -11,6 +11,35 @@ struct CursorTestTokens : public hise::BaseToken
 
 struct GraphFoundationTests : public FilterableUnitTest
 {
+	template <class Index, hise::runtime_target::RuntimeTarget Kind, class Message>
+	static constexpr auto targetKind(const hise::runtime_target::indexable_target<Index, Kind, Message>*)
+	{
+		return Kind;
+	}
+
+	struct SparseProbe
+	{
+		static Identifier getStaticId() { return "sparse_probe"; }
+		int lastIndex = -1;
+		double lastValue = 0.0;
+
+		template <int P> static void setParameterStatic(void* object, double value)
+		{
+			auto& probe = *static_cast<SparseProbe*>(object);
+			probe.lastIndex = P;
+			probe.lastValue = value;
+		}
+
+		void createParameters(scriptnode::ParameterDataList& list)
+		{
+			scriptnode::parameter::data high("High"), low("Low");
+			high.setParameterCallbackWithIndex<SparseProbe, 8>(this);
+			low.setParameterCallbackWithIndex<SparseProbe, 3>(this);
+			list.add(high);
+			list.add(low);
+		}
+	};
+
 	GraphFoundationTests() : FilterableUnitTest("graph_foundation", "snex_integration") {}
 
 	void runTest() override
@@ -1152,6 +1181,290 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expect(match.findings.empty());
 		}
 
+#if !HISE_NO_GUI_TOOLS
+		if (shouldRunTest("Native constructor property parity"))
+		{
+			/** Setup: Keep the legacy shared resource alive while safe pilot constructors register.
+			 *  Scenario: Compare unambiguous properties against independently extracted qualified records.
+			 *  Expected: Exact mode names, placement, raw inputs and output scaling agree independently.
+			 */
+			namespace d = scriptnode::metadata;
+			namespace ids = scriptnode::PropertyIds;
+			using Legacy = snex::cppgen::CustomNodeProperties;
+			Legacy lifetime;
+			d::Catalogue catalogue;
+			auto r = d::Catalogue::createBuiltin(catalogue);
+			expect(r.wasOk(), r.getErrorMessage());
+			if (r.failed()) return;
+			for (String path : { "control.input_toggle", "control.pma_unscaled", "control.minmax",
+			                     "control.minmax2norm", "control.converter", "control.xfader", "control.unscaler" })
+			{
+				const auto* n = catalogue.find(path);
+				if (!n) { expect(false, path); continue; }
+				ValueTree tree(ids::Node), params(ids::Parameters);
+				tree.setProperty(ids::FactoryPath, path, nullptr);
+				tree.addChild(params, -1, nullptr);
+				auto check = [&](const Identifier& id, bool expected)
+				{
+					expect(Legacy::nodeHasProperty(tree, id) == expected, path + ": " + id.toString());
+				};
+				check(ids::IsControlNode, n->controlNode == d::Node::Support::Yes);
+				check(ids::OutsideSignalPath, n->outsideSignalPath == d::Node::Support::Yes);
+				check(ids::UseUnnormalisedModulation, n->normalizedOutput == d::Node::Support::No);
+				check(ids::HasModeTemplateArgument, n->native.modeNamespace.isNotEmpty());
+				expect(Legacy::getModeNamespace(tree) == n->native.modeNamespace, path);
+				for (const auto& p : n->parameters)
+				{
+					ValueTree input(ids::Parameter);
+					input.setProperty(ids::ID, p.info.getId(), nullptr);
+					params.addChild(input, -1, nullptr);
+					expect(Legacy::isUnscaledParameter(input) == p.unscaled, path + "." + p.info.getId());
+				}
+			}
+			auto envelope = catalogue.find("envelope.ahdsr");
+			expect(envelope && Legacy::getModOutputs(Identifier("ahdsr")) == envelope->outputNames);
+			expect(envelope && Legacy::nodeHasProperty(String("ahdsr"), ids::IsProcessingHiseEvent)
+			       && envelope->processesEvents == d::Node::Support::Yes);
+			expect(envelope && Legacy::nodeHasProperty(String("ahdsr"), ids::IsPolyphonic)
+			       && envelope->polyphonic == d::Node::Support::Yes);
+			auto ramp = catalogue.find("core.ramp");
+			expect(ramp && Legacy::nodeHasProperty(String("ramp"), ids::UseRingBuffer) && ramp->native.ringBuffer);
+		}
+#endif
+
+		if (shouldRunTest("Native target and mode declarations"))
+		{
+			/** Setup: Factory declarations without constructing host nodes or consulting the legacy registry.
+			 *  Scenario: Reload fixed targets and mode metadata, then try inconsistent declarations.
+			 *  Expected: Exact factory identity, target kind, config injection and mode namespace survive.
+			 */
+			namespace d = scriptnode::metadata;
+			using Target = d::Node::Native::Target;
+			struct Case { const char* path; Target target; bool config; };
+			namespace s = scriptnode;
+			using Global = s::NativeNodeFunctionMap::GlobalMod<1>;
+			using Index = hise::runtime_target::indexers::fix_hash<1>;
+			using Cable = s::routing::global_cable<Index, s::parameter::empty>;
+			const Case cases[] = {
+				{ "core.global_mod", targetKind(static_cast<Global*>(nullptr)), true },
+				{ "core.matrix_mod", targetKind(static_cast<s::core::matrix_mod<1>*>(nullptr)), false },
+				{ "core.pitch_mod", targetKind(static_cast<s::core::pitch_mod<1>*>(nullptr)), false },
+				{ "core.extra_mod", targetKind(static_cast<s::core::extra_mod<1>*>(nullptr)), true },
+				{ "envelope.global_mod_gate", targetKind(static_cast<s::envelope::global_mod_gate<1>*>(nullptr)), false },
+				{ "envelope.extra_mod_gate", targetKind(static_cast<s::envelope::extra_mod_gate<1>*>(nullptr)), false },
+				{ "math.neural", Target::NeuralNetwork, false },
+				{ "routing.global_cable", targetKind(static_cast<Cable*>(nullptr)), false },
+				{ "test.global_cable", Target::Undefined, false }
+			};
+			d::Catalogue catalogue, copy;
+			for (const auto& c : cases)
+				expect(catalogue.add(d::Factory::declaration(c.path)).wasOk(), c.path);
+			expect(catalogue.addControl().wasOk());
+			auto r = copy.load(JSON::parse(JSON::toString(catalogue.toJSON())));
+			expect(r.wasOk(), r.getErrorMessage());
+			if (r.failed()) return;
+			for (const auto& c : cases)
+			{
+				auto n = copy.find(c.path);
+				expect(n && n->native.fixedTarget == c.target && n->native.needsModConfig == c.config, c.path);
+			}
+			auto broken = catalogue.toJSON();
+			for (auto& item : *broken["nodes"].getArray())
+				if (item["factoryPath"].toString() == "core.global_mod")
+					item["native"].getDynamicObject()->setProperty("fixedTarget", (int)Target::numRuntimeTargets);
+			expect(copy.load(broken).failed());
+			auto cable = copy.find("routing.global_cable");
+			expect(cable && cable->controlNode == d::Node::Support::Yes && !cable->canAutoPlace());
+			for (auto path : { "control.clone_cable", "control.clone_pack", "control.clone_forward" })
+				expect(d::Factory::declaration(path).cloneCable == d::Node::Support::Yes, path);
+			expect(d::Factory::declaration("container.clone").cloneCable == d::Node::Support::Unknown);
+			expect(d::Factory::declaration("container.clone").native.fixedParameters);
+			expect(d::Factory::declaration("routing.public_mod").native.publicMod);
+			expect(d::Factory::declaration("routing.global_send").compilation == d::Node::Support::No);
+			auto timer = d::Factory::declaration("control.timer");
+			expect(timer.native.modeNamespace == "timer_logic" && timer.native.optionalSnex
+			       && timer.native.voiceTemplateArgument);
+			auto fader = copy.find("control.xfader");
+			expect(fader && fader->native.modeNamespace == "faders" && !fader->native.voiceTemplateArgument);
+			if (!fader) return;
+			auto bad = *fader;
+			bad.native.modeNamespace = "smoothers";
+			expect(d::Catalogue().add(bad).failed());
+			bad = *fader;
+			bad.native.needsModConfig = true;
+			expect(d::Catalogue().add(bad).failed());
+		}
+
+		if (shouldRunTest("Sparse modulation dispatch"))
+		{
+			/** Setup: Two active slots, declared indices 8 and 3, opposite to dense order.
+			 *  Scenario: Apply native modulation swaps and call the matching original callbacks.
+			 *  Expected: Each slot reaches its declared setter; missing or crossed remaps fail.
+			 */
+			namespace d = scriptnode::metadata;
+			namespace m = scriptnode::modulation;
+			auto node = d::Factory{ "test" }.node<SparseProbe>();
+			m::ParameterProperties declared, dense;
+			m::ConnectionInfo::List slots{ { 8, m::ParameterMode::ScaleOnly }, { 3, m::ParameterMode::AddOnly } };
+			slots[0].connectionMode = m::ConnectionMode::Parameter;
+			declared.fromConnectionList(slots);
+			dense.fromConnectionList(slots);
+			expect(declared.getNumUsed(2) == 2);
+			expect(node.validateModulationRemap(declared, dense).failed());
+			dense.swapParameterIndexes(8, 1);
+			dense.swapParameterIndexes(3, 0);
+			expect(node.validateModulationRemap(declared, dense).wasOk());
+			SparseProbe probe;
+			scriptnode::ParameterDataList original;
+			probe.createParameters(original);
+			for (int8 slot = 0; slot < 2; ++slot)
+			{
+				const auto position = dense.getParameterIndex(slot);
+				if (!isPositiveAndBelow((int)position, (int)node.parameters.size())) { expect(false); return; }
+				const auto& p = node.parameters[(size_t)position];
+				for (const auto& entry : original)
+					if (entry.info.getId() == p.info.getId()) entry.callback(0.25 + slot);
+				expect(probe.lastIndex == declared.getParameterIndex(slot) && probe.lastValue == 0.25 + slot);
+			}
+			dense.swapParameterIndexes(0, 1);
+			expect(node.validateModulationRemap(declared, dense).failed());
+		}
+
+		if (shouldRunTest("Qualified native registration traits"))
+		{
+			/** Setup: Two pairs of native registrations share bare IDs.
+			 *  Scenario: Extract and reload them in both orders, with fixed and mono-only registrations.
+			 *  Expected: Qualified facts survive independently, without a legacy property query.
+			 */
+			namespace d = scriptnode::metadata;
+			namespace s = scriptnode;
+			using V = d::Node::VoicePolicy;
+			using S = d::Node::Support;
+			using I = d::Callback::Implementation;
+			using Empty = s::parameter::empty;
+			using Control = s::control::intensity<1, Empty>;
+			using PolyControl = s::control::intensity<NUM_POLYPHONIC_VOICES, Empty>;
+			using MonoHaas = s::wrap::fix<2, s::fx::haas<1>>;
+			using PolyHaas = s::wrap::fix<2, s::fx::haas<NUM_POLYPHONIC_VOICES>>;
+			String baseline;
+			for (bool reverse : { false, true })
+			{
+				d::Catalogue catalogue;
+				auto addMath = [&]()
+				{
+					d::Factory maths{ "math" };
+					using Poly = s::math::intensity<NUM_POLYPHONIC_VOICES>;
+					expect(catalogue.add(maths.registeredNode<s::math::intensity<1>, Poly>()).wasOk());
+					using Table = s::wrap::data<s::math::table, s::data::external::table<7>>;
+					expect(catalogue.add(maths.registeredNode<Table>()).wasOk());
+				};
+				if (reverse) addMath();
+				expect(catalogue.add(d::Factory{ "control" }.registeredNode<Control, PolyControl>()).wasOk());
+				auto table = d::Factory{ "core" }.registeredNode<s::core::table>();
+				table.modulationOutput = table.needsModulationWrapper = true;
+				expect(catalogue.add(table).wasOk());
+				if (!reverse) addMath();
+				expect(catalogue.add(d::Factory{ "fx" }.registeredNode<MonoHaas, PolyHaas>()).wasOk());
+				expect(catalogue.add(d::Factory{ "math" }.registeredNode<s::math::abs<1>>()).wasOk());
+				expect(catalogue.addFx().wasOk());
+				auto text = JSON::toString(catalogue.toJSON());
+				if (reverse) expect(text == baseline);
+				else baseline = text;
+				d::Catalogue loaded;
+				auto r = loaded.load(JSON::parse(text));
+				expect(r.wasOk(), r.getErrorMessage());
+				if (r.failed()) return;
+				auto control = loaded.find("control.intensity");
+				auto math = loaded.find("math.intensity");
+				expect(control && control->controlNode == S::Yes && control->outsideSignalPath == S::Yes);
+				expect(math && math->controlNode == S::Unknown && math->outsideSignalPath == S::Unknown);
+				auto coreTable = loaded.find("core.table");
+				auto mathTable = loaded.find("math.table");
+				expect(coreTable && coreTable->needsModulationWrapper && mathTable && !mathTable->needsModulationWrapper);
+				expect(mathTable && mathTable->externalSlots.count("Tables") && mathTable->externalSlots.at("Tables") == 1);
+				auto haas = loaded.find("fx.haas");
+				expect(haas && haas->fixedChannels == 2 && haas->voicePolicy == V::Separate);
+				auto absolute = loaded.find("math.abs");
+				expect(absolute && absolute->voicePolicy == V::MonoFallback && !absolute->illegalPoly);
+				auto reverb = loaded.find("fx.reverb");
+				expect(reverb && reverb->voicePolicy == V::Illegal && reverb->illegalPoly);
+				if (!reverb) return;
+				auto invalid = *reverb;
+				invalid.processesEvents = S::Yes;
+				expect(d::Catalogue().add(invalid).failed());
+				invalid = *reverb;
+				invalid.voicePolicy = V::Shared;
+				expect(d::Catalogue().add(invalid).failed());
+			}
+
+			/** Setup: An inherited empty prepare, an override and sparse native indices.
+			 *  Scenario: Compare the effective declaring classes and reload a sparse declaration.
+			 *  Expected: Never classify the override as inherited or renumber the declared indices.
+			 */
+			using XY = s::control::xy<s::parameter::list<Empty, Empty>>;
+			d::Factory controls{ "control" };
+			auto xy = controls.node<XY>();
+			auto toggle = controls.node<s::control::input_toggle<1, Empty>>();
+			expect(xy.callbacks.size() == 1 && xy.callbacks.front().implementation == I::Empty);
+			expect(toggle.callbacks.size() == 1 && toggle.callbacks.front().implementation == I::Active);
+			expect(xy.outputNames == StringArray{ "X", "Y" });
+			// sliderbank's virtual initialise expects the host list hook even for zero slots.
+			struct List : s::parameter::empty_list
+			{
+				void initialise(s::ObjectWithValueTree*) { jassertfalse; }
+				void callWithRuntimeIndex(int, double) { jassertfalse; }
+			};
+			auto branch = controls.node<s::control::branch_cable<1, List>>();
+			auto bank = controls.node<s::control::sliderbank<List>>();
+			for (const auto* n : { &branch, &bank })
+			{
+				auto count = n->findProperty("NumParameters");
+				expect(n->hasSwitchOutputs() && count && count->minimum == 0 && (int)count->defaultValue == 0);
+				expect(d::Catalogue().add(*n).wasOk());
+			}
+			expect(xy.parameters.size() == 2);
+			if (xy.parameters.size() != 2) return;
+			xy.factoryPath = "test.sparse";
+			xy.parameters[0].info.index = 3;
+			xy.parameters[1].info.index = 8;
+			d::Catalogue sparse, copy;
+			expect(sparse.add(xy).wasOk());
+			expect(copy.load(JSON::parse(JSON::toString(sparse.toJSON()))).wasOk());
+			auto saved = copy.find("test.sparse");
+			expect(saved && saved->parameters.size() == 2 && saved->parameters[0].info.index == 3
+			       && saved->parameters[1].info.index == 8);
+			xy.parameters[1].info.index = 3;
+			expect(d::Catalogue().add(xy).failed());
+
+			/** Setup: The native map carries named setters and their declared indices.
+			 *  Scenario: Reorder bindings, then mismatch the index, pointer or sanitized label.
+			 *  Expected: Order is irrelevant; unverifiable dispatch fails without touching the map.
+			 */
+			auto native = s::NativeNodeFunctionMap::getNodeInfo("fx::reverb");
+			auto node = d::Factory{ "fx" }.node<s::fx::reverb>();
+			expect(native && native->parameters.size() >= 2);
+			if (!native || native->parameters.size() < 2) return;
+			auto bindings = *native;
+			std::reverse(bindings.parameters.begin(), bindings.parameters.end());
+			expect(node.validateNativeSetters(bindings).wasOk());
+			bindings.parameters.front().index = -1;
+			expect(node.validateNativeSetters(bindings).failed());
+			bindings = *native;
+			bindings.parameters.front().function = nullptr;
+			expect(node.validateNativeSetters(bindings).failed());
+			node.parameters[0].info = {};
+			node.parameters[1].info = {};
+			node.parameters[0].info.setId("A B");
+			node.parameters[1].info.setId("AB");
+			expect(node.validateNativeSetters(*native).getErrorMessage().contains("ambiguous native setter"));
+			auto follower = d::Factory{ "dynamics" }.node<s::dynamics::envelope_follower<1>>();
+			expect(follower.processesEvents == S::No && follower.hasCallback(d::Callback::HandleHiseEvent));
+			follower.processesEvents = S::Yes;
+			expect(d::Catalogue().add(follower).failed());
+			auto compressor = d::Factory{ "dynamics" }.node<s::dynamics::updown_comp>();
+			expect(compressor.hasTail == S::No && compressor.suspendedOnSilence == S::Unknown);
+		}
+
 		if (shouldRunTest("Structural catalogue pilot"))
 		{
 			/** Setup: Builtins plus a fixture with mixed template and setter configuration.
@@ -1295,7 +1608,27 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expect(named == positional);
 			expect(wrapper && wrapper->configuration.cpp.bind(named, "math::mul<NV>", bound).wasOk());
 			expect(bound.setters.empty() && (int)bound.templateArguments[0] == 4);
+			auto ramp = loaded.find("core.ramp");
+			auto send = loaded.find("routing.send");
+			auto branch = loaded.find("container.branch");
+			auto converter = loaded.find("control.converter");
+			expect(ramp && ramp->native.ringBuffer && send && send->native.routing);
+			expect(branch && branch->native.fixedParameters);
+			expect(converter && converter->native.modeNamespace == "conversion_logic");
+			auto manager = loaded.find("envelope.voice_manager");
+			expect(manager && manager->hasCallback(d::Callback::HandleModulation) && !manager->modulationOutput
+			       && manager->normalizedOutput == d::Node::Support::Unknown);
+			if (manager)
+			{
+				auto invalid = *manager;
+				invalid.needsModulationWrapper = true;
+				expect(d::Catalogue().add(invalid).failed());
+			}
+			expect(manager && manager->findParameter("Kill Voice")
+			       && manager->findParameter("Kill Voice")->info.index == -1);
 			auto toggle = loaded.find("control.input_toggle");
+			expect(toggle && toggle->callbacks.size() == 1
+			       && toggle->callbacks[0].implementation == d::Callback::Implementation::Active);
 			expect(toggle && toggle->parameters.size() == 3 && toggle->parameters[1].unscaled
 				&& toggle->parameters[2].unscaled && !toggle->parameters[0].unscaled);
 			if (mul)
@@ -1355,7 +1688,6 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expect(loaded.find("core.fix_delay")->findParameter("FadeTime")->unit == d::Unit::Samples);
 			expect(loaded.find("filters.svf")->findParameter("Frequency")->unit == d::Unit::Hz);
 			expect(loaded.find("control.pma_unscaled")->unitGroup.joinIntoString(",") == "Value,Add");
-			auto converter = loaded.find("control.converter");
 			expect(converter->conversions.size() == 14 && converter->conversion(d::Unit::MidiNorm, d::Unit::Hz));
 			for (int version : { 2, 3 })
 			{

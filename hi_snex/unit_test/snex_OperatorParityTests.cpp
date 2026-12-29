@@ -39,7 +39,7 @@ struct OperatorParityTests : public FilterableUnitTest
 					source << "double value(double x) { return " << expression << "; }\n"
 					       << "double witness(double x) { auto a = " << expression
 					       << "; a = 16777217.75; return a; }";
-					compile(source, [&](Result result, auto& object)
+					compile(source, [this, expected](Result result, auto& object)
 					{
 						expect(result.wasOk(), result.getErrorMessage());
 						if (result.failed())
@@ -116,7 +116,7 @@ struct OperatorParityTests : public FilterableUnitTest
 				{
 					if (!shouldRunTest(body + " " + mode))
 						return;
-					compile("double test(int x) { " + body + " }", [&](Result result, auto& object)
+					compile("double test(int x) { " + body + " }", [this, expected](Result result, auto& object)
 					{
 						expect(result.wasOk(), result.getErrorMessage());
 						if (result.wasOk())
