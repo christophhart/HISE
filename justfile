@@ -32,6 +32,11 @@ precompiled-binaries:
 precompiled-binaries:
     bash tools/auto_build/01_BuildHISE.sh && bash tools/auto_build/02_BuildInstaller.sh
 
+# Start the Windows receiver for remote Pi notifications (Ctrl+C to stop)
+[windows]
+notify:
+    node tools/pi_hise_dev_extension/notify.mjs
+
 # Dump live REST API OpenAPI spec from running HISE backend (port 1900) into guidelines/api/openapi.json
 dump-openapi:
     curl -s http://127.0.0.1:1900/ | python -m json.tool > guidelines/api/openapi.json

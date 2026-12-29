@@ -173,7 +173,9 @@ export function registerTracking(pi: ExtensionAPI, root: string, project: () => 
 				const docs = deliverReflections(pi, root, owner, targets, args.reflections ?? []);
 				stage.finish(ctx, owner, slice, title, docs, true);
 				for (const id of ids) pi.appendEntry("hise-delivered", { dir: owner.dir, id });
-				return reply(`${label}: delivery checkpoint. Not accepted.`);
+				const result = reply(`${label}: delivery checkpoint. Not accepted.`);
+				return { ...result, details: { ...result.details, project: owner.name,
+					label: ids.join(", #"), summary: args.note?.trim() || targets[0].title } };
 			}
 			const entry = ctx.sessionManager.getBranch().reverse().find(e => e.type === "message" && e.message.role === "user");
 			if (!entry || entry.type !== "message" || entry.message.role !== "user") throw new Error("Missing request.");

@@ -13,6 +13,7 @@ import { loadRoadmap, roadmapSummary } from "./src/roadmap";
 import { registerMaintenance } from "./src/maintenance";
 import { registerRecall } from "./src/recall";
 import { registerListen } from "./src/listen";
+import { registerNotifications } from "./src/notifications";
 import { registerInterviews } from "./src/interview";
 import { registerTracking } from "./src/tracking";
 import { complete } from "./src/complete";
@@ -213,6 +214,7 @@ export default function hiseProjects(pi: ExtensionAPI) {
 	pi.on("session_tree", (_, ctx) => restore(ctx));
 	registerRecall(pi);
 	registerListen(pi);
+	registerNotifications(pi, () => active?.name);
 	let interviewing = () => false;
 	let maintaining = () => false;
 	const syncing = registerSync(pi, root, () => active, () => !!pending || maintaining() || interviewing(), status);

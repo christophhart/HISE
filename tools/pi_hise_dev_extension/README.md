@@ -50,6 +50,83 @@ plan externally and check refresh. Launch `/dashboard` while the standalone
 server is running and confirm reuse. Check that viewing an unused project does
 not initialize its private state or change any managed files.
 
+## Implementation notifications
+
+After `/reload`, run `/notify test` and switch terminal tabs within five seconds.
+Pi writes a bell directly to the originating terminal. Zed marks the tab with a
+blue dot until keyboard input. This also works over SSH when the terminal forwards
+BEL. No automatic tab switching or desktop notification relay is required.
+
+On Windows a banner should also appear under Windows PowerShell, whose registered identity the
+extension uses. It requests the Windows mail chime. Click the banner or the
+**Focus Zed** button to focus the existing Zed window. The helper
+looks for the parent Zed process and matches the working folder against window
+titles. It does not open a folder, launch Zed or select a terminal tab. Ambiguous
+windows are skipped. A hidden PowerShell process listens for a click for up to
+two minutes; older notifications cannot focus the window. Windows may flash the
+taskbar instead of granting focus. If a banner is missing, check the Windows
+notification and banner settings for PowerShell and Do not disturb.
+
+At final settlement, a successful `project_action deliver` produces one toast
+regardless of duration. It shows the project, milestone IDs, computer and the
+explicit delivery note or first milestone title. Multiple deliveries in one run
+use the last checkpoint. A delivery takes precedence over the fallback below.
+
+Without a delivery, a normally completed terminal run lasting at least 60 seconds
+also notifies if `edit` or `write` succeeded on a recognized source file. This
+includes untracked work outside a project. It shows the project or working folder,
+first source filename and count of additional files. Shell edits, documentation
+alone, errors and cancelled runs do not trigger this fallback. Notifications are
+advisory, not evidence of testing or acceptance. Content can appear on the lock
+screen. Remote forwarding is opt-in. Nothing starts at login.
+
+### Remote macOS to Windows notifications
+
+Use the updated extension on each Mac. One manually started Windows receiver
+handles all Macs. No npm install is needed. Use Node 22.18+ or 24.3+ on Windows.
+
+1. From the repository root in a Windows PowerShell terminal, run:
+
+   ```powershell
+   node tools/pi_hise_dev_extension/notify.mjs
+   ```
+
+   Leave this terminal running. Ctrl+C stops it. First start creates a private
+   binary key in `$HOME\.pi\hise-notify.key`, not in the repository.
+2. Once per trusted Mac, copy that file to `~/.pi/hise-notify.key` on the Mac.
+   For example, from a second Windows PowerShell terminal (replace MINI with
+   the SSH destination for your account):
+
+   ```powershell
+   ssh MINI 'umask 077; mkdir -p ~/.pi; touch ~/.pi/hise-notify.key; chmod 600 ~/.pi/hise-notify.key'
+   scp "$HOME\.pi\hise-notify.key" MINI:.pi/hise-notify.key
+   ```
+
+   Never paste the key into chat or commit it. The Mac requires private file
+   permissions. Remove its key to disable forwarding. To revoke all copies,
+   stop the receiver, remove the Windows key, restart and redistribute it.
+3. Append these two arguments to the matching `ssh_connections` entry in
+   Zed's Windows settings. Keep any existing SSH arguments:
+
+   ```json
+   "args": ["-R", "127.0.0.1:41874:127.0.0.1:41874"]
+   ```
+
+   Reconnect the remote workspace. Use reverse forwarding, not Zed's normal
+   `port_forwards`. Do not expose the port to the LAN. Only one connection
+   per Mac can own this port; other terminals on that Mac share its tunnel.
+4. In remote Pi, `/reload` then `/notify test`. Check the Windows terminal for
+   receipt and the desktop for the toast. The blue dot works independently.
+   To focus `MINI - HISE modules` the Mac hostname (before `.local`) and
+   working folder must match that title. If the SSH alias differs, launch Pi
+   with `HISE_NOTIFY_HOST=MINI pi-bolt`. No unique match means no focus button.
+
+The extension sends only the notification fields, working folder basename,
+host and timestamp. Messages are encrypted and authenticated; the receiver
+accepts up to 12 notices per two minutes. Keep clocks within one minute.
+If the tunnel or receiver is offline, normal runs silently keep the bell and
+skip the toast. `/notify test` reports relay errors. No backlog is replayed.
+
 ## Listening to WAV files
 
 `listen` is a model tool, available without a project. It sends the selected
