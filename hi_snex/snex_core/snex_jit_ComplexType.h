@@ -289,7 +289,8 @@ struct ComplexType : public ReferenceCountedObject,
 
 	bool operator ==(const ComplexType& other) const
 	{
-		return matchesOtherType(other);
+		// Shared template arguments need no recursive structural comparison.
+		return this == &other || matchesOtherType(other);
 	}
 
 	virtual bool isValidCastSource(Types::ID nativeSourceType, ComplexType::Ptr complexSourceType) const;

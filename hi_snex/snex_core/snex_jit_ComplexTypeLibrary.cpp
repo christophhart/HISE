@@ -655,7 +655,7 @@ snex::jit::FunctionClass* StructType::getFunctionClass()
 	auto mf = new FunctionClass(id);
 
 	if (!templateParameters.isEmpty() || (bool)getInternalProperty("UseMirLabels", false))
-		mf->setExternalObjectType(NamespacedIdentifier::fromString(toString()));
+		mf->setExternalObjectType(this);
 
 	for (auto b : baseClasses)
 	{

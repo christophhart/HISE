@@ -801,7 +801,8 @@ struct TemplatedComplexType : public ComplexType,
 {
 	TemplatedComplexType(const TemplateObject& c_, const TemplateObject::ConstructData& d_) :
 		c(c_),
-		d(d_)
+		d(d_),
+		fingerprint(createFingerprint())
 	{
 
 	}
@@ -843,7 +844,14 @@ struct TemplatedComplexType : public ComplexType,
 	bool matchesOtherType(const ComplexType& other) const override
 	{
 		auto rhs = dynamic_cast<const TemplatedComplexType*>(&other);
-		if (rhs == nullptr || !(c.id == rhs->c.id) || d.tp.size() != rhs->d.tp.size())
+		if (rhs == nullptr)
+			return false;
+
+		// A match (or an unavailable fingerprint) still requires full structural equality.
+		if (fingerprint != rhs->fingerprint && fingerprint != 0 && rhs->fingerprint != 0)
+			return false;
+
+		if (!(c.id == rhs->c.id) || d.tp.size() != rhs->d.tp.size())
 			return false;
 
 		for (int i = 0; i < d.tp.size(); ++i)
@@ -870,8 +878,12 @@ struct TemplatedComplexType : public ComplexType,
 
 private:
 
+	/** Summarise immutable argument structure once, using zero for unsupported comparisons. */
+	uint32 createFingerprint() const;
+
 	TemplateObject c;
 	TemplateObject::ConstructData d;
+	const uint32 fingerprint;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TemplatedComplexType);
 	JUCE_DECLARE_WEAK_REFERENCEABLE(TemplatedComplexType);

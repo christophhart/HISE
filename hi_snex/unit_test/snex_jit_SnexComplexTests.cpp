@@ -1829,6 +1829,100 @@ void SnexComplexTests::testValueTreeCodeBuilder()
 			scope.registerCodeTransformer(t);
 	};
 
+	/** Setup: Generate network snapshots and use the playground's default or wrapped node context.
+	 *  Scenario: Compile twice per session, separately with and without profiling.
+	 *  Expected: Both paired compiles succeed. Exclude XML generation, UI, queueing and test playback.
+	 */
+	if (isSoloTest() && shouldRunTest("session-compile-profile"))
+	{
+		using Builder = cppgen::ValueTreeBuilder;
+		using CreateData = SnexCallableObjectBase::CreateData;
+		auto folder = JitFileTestCase::getTestFileDirectory().getSiblingFile("network_fixtures");
+
+		// Keep scopes with identical source locations separate instead of merging diagnostics.
+		struct SessionProfileLogger : public SnexSession::SnexErrorLogger
+		{
+			using SnexSession::SnexErrorLogger::SnexErrorLogger;
+
+			void logUriError(UriError::SourceType, const UriError& e, NotificationType) override
+			{
+				rows.push_back(e);
+			}
+
+			std::vector<UriError> rows;
+		};
+
+		for (String id : { "DriveVolume", "NestedRanges" })
+		{
+			auto xml = XmlDocument::parse(folder.getChildFile(id + ".xml"));
+			expect(xml != nullptr);
+			if (xml == nullptr)
+				return;
+
+			auto network = ValueTree::fromXml(*xml);
+			Builder builder(network.getChild(0), Builder::Format::JitCompiledInstance);
+			auto generated = builder.createJitCode();
+			expect(generated.r.wasOk(), generated.r.getErrorMessage());
+			if (generated.r.failed())
+				return;
+
+			for (bool wrapped : { false, true })
+			{
+				GlobalScope scope;
+				auto cd = wrapped ? getNetworkData(scope, generated, network) : CreateData();
+				cd.url.first = id;
+				cd.url.second.processorId = "SnexPlayground";
+				cd.url.second.uri = id + ".snex";
+				// Raw playground files need explicit opt-in for the generated namespace declarations.
+				const auto snapshot = wrapped ? generated.code : "#pragma snexclusive\n" + generated.code;
+				Value code(snapshot);
+
+				for (int round = 0; round < 6; ++round)
+				{
+					auto provider = std::make_unique<SnexSession::ValueCodeProvider>(
+						code, cd.url.second.uri, Identifier(id));
+					SnexSession::Ptr session = new SnexSession(cd, std::move(provider));
+
+					for (int pass = 0; pass < 2; ++pass)
+					{
+						String label = id + (wrapped ? ",wrapped," : ",playground,") + String(round);
+						label << (pass == 0 ? ",first" : ",repeat");
+						std::unique_ptr<UriErrorLogger::ProfileReport> report;
+						if (round == 5)
+							report = std::make_unique<UriErrorLogger::ProfileReport>();
+
+						const auto start = Time::getMillisecondCounterHiRes();
+						auto result = session->compile(snapshot);
+						const auto elapsed = Time::getMillisecondCounterHiRes() - start;
+						expect(result.wasOk(), result.getErrorMessage());
+						if (result.failed())
+							return;
+
+						if (report == nullptr)
+						{
+							std::printf("SNEX PROFILE: %s,wall,%.3f\n", label.toRawUTF8(), elapsed);
+							continue;
+						}
+
+						SessionProfileLogger logger(*session);
+						report->publish(logger);
+						expect(!logger.rows.empty(), "Missing session profile");
+						for (const auto& e : logger.rows)
+						{
+							if (e.errorMessage == "type registration" || e.errorMessage == "frontend compilation" ||
+							    e.errorMessage == "MIR compilation" || e.errorMessage == "interpreter creation")
+							{
+								auto json = JSON::toString(e.toJSON(), true);
+								std::printf("SNEX PROFILE: %s,%s\n", label.toRawUTF8(), json.toRawUTF8());
+							}
+						}
+					}
+				}
+			}
+		}
+		return;
+	}
+
 	// Temporary M4 inspection dumps. Keep the actual compiler input beside each DLL fixture.
 	auto dumpNetwork = [this](const File& folder, const String& name, const String& code)
 	{
@@ -4508,6 +4602,34 @@ void SnexComplexTests::testMirBlockReturn()
 
 void SnexComplexTests::testGeneratedChannelWrappers()
 {
+	/** Setup: Independent dependent types with the same template name and nested arguments.
+	 *  Scenario: Compare equivalent trees, different depths and a qualifier omitted from the fingerprint.
+	 *  Expected: Equivalent trees match; neither differing depth nor a fingerprint collision merges types.
+	 */
+	if (shouldRunTest("Dependent template equality"))
+	{
+		auto make = [](const TemplateParameter& argument) -> ComplexType::Ptr
+		{
+			TemplateInstance id(NamespacedIdentifier("Chain"), {});
+			TemplateObject::ConstructData data(id);
+			data.handler = nullptr;
+			data.r = nullptr;
+			data.tp.add(argument);
+			return new TemplatedComplexType(TemplateObject(id), data);
+		};
+
+		auto first = make(TemplateParameter(2));
+		auto second = make(TemplateParameter(2));
+		auto outer = make(TemplateParameter(TypeInfo(first, false, false)));
+		auto equivalent = make(TemplateParameter(TypeInfo(second, false, false)));
+		auto qualified = make(TemplateParameter(TypeInfo(second, true, false)));
+		auto deeper = make(TemplateParameter(TypeInfo(outer, false, false)));
+		expect(*outer == *equivalent);
+		expect(!(*outer == *qualified));
+		expect(!(*outer == *deeper));
+		expect(!(*deeper == *outer));
+	}
+
 	/** Setup: A dependent gain alias and a concrete alias for the same target.
 	 *  Scenario: Pass the specialized object to a function accepting the concrete type.
 	 *  Expected: Both backends accept the reference without a conversion or wrapper.

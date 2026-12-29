@@ -22,3 +22,10 @@
 
 - Preserve XML eligibility diagnostics, DLL goldens, constructor defaults, automation sweeps, independent instances, native pointer parity and reloaded SNOB behavior.
 - Run the playground suite and compare interpreter and JIT results at O0 and O3.
+
+
+## Refinements - Contract updates
+
+- depth-scaling: Prioritize depth scaling ahead of both registration optimizations, superseding the suggested milestone order. Complement the isolated gain-depth sweep with 5-8 realistic networks covering eight containers of eight nodes, registered wrappers, parameter connections and nested cable chains.
+
+- depth-scaling: Use the existing JUCE_DEBUG fallback for SNEX_ENABLE_DEBUG_TYPENAMES instead of unconditionally enabling debug type names in Release.

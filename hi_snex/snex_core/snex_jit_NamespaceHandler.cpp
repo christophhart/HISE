@@ -175,7 +175,7 @@ snex::jit::ComplexType::Ptr NamespaceHandler::registerComplexTypeOrReturnExistin
 	int insertAt = -1;
 	for (auto c : complexTypes)
 	{
-		if (c->matchesOtherType(*ptr))
+		if (*c == *ptr)
 			return c;
 
 		if (record != nullptr && insertAt < 0 && c->hasAlias() && c->getAlias() == record->id)
