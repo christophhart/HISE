@@ -2,7 +2,7 @@
 
 ### Outstanding notes
 
-- External C5 bulk-authoring handovers: `snex-javadoc` through J-B after `snex` review R, and `snex-graph-dsl` through deferred C4.5 including the agreed interactive handover. J-C proves prose attachment on C1-C3, not bulk import. The DSL owner handles B6 scaling comparisons, clone capacity vs active count, forwarding and broadcast legality. All editor polish is not a prerequisite. See [roadmap](../../../hi_snex/development_plans/migration/drafts/snex.md) and [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
+- C5 uses the accepted `snex-javadoc` J-B handover. Clone authoring is independent: `snex-graph-dsl#C4.5` owns the interactive handover and any later clone-specific extension requests. J-C proves prose attachment on C1-C3, not bulk import. The DSL owner handles B6 scaling comparisons, clone capacity vs active count, forwarding and broadcast legality. All editor polish is not a prerequisite. See [roadmap](../../../hi_snex/development_plans/migration/drafts/snex.md) and [ownership](../../../hi_snex/development_plans/migration/ARCHITECTURE.md).
 - Future document relationships: maintain [guidelines/snex/graph-pipeline.md](../../snex/graph-pipeline.md) for metadata; reference [guidelines/snex/graph-dsl.md](../../snex/graph-dsl.md) for consumer syntax.
 - Spectral domains and `setFFTInfo` forwarding are future context, not pilot requirements. Width prose awaits separate DSP review.
 - C4.1 owns scoped headless `ValueTreeBuilder` integration outside C5. General DLL exporter migration and opt-in third-party DLL records still require separate approval. `hi_dsp_library/node_api/helpers/node_ids.h` (`CustomNodeProperties`, `NodeDatabase`) and `hi_snex/snex_cpp_builder/snex_jit_ValueTreeBuilder.{h,cpp}` are compatibility references. `getIdFromValueTree` drops the factory; never seed qualified facts from it. Compare serialized content, not byte counts, and generated C++ for routing, modes, voice layout and unscaled inputs.
@@ -20,19 +20,51 @@
 
 - Prove cold headless lookup without runtime node registration or UI help. Compare projected wrapper, control, scaling, voice, mode, switch count and resource decisions to native references, including unknown facts and qualified ID collisions. Check both tools and preserve byte-identical DLL goldens.
 
-## C5 - Library-wide extraction, one-time migration and consumer coverage
+## C5.1 - Review the schema and inventory native factories
 
-- Before bulk authoring, reconcile C1 end-to-end evidence and obtain the external J and graph handovers recorded in followUp. Replace remaining pilot exceptions with declarative contracts.
+- Reconcile C1 end-to-end evidence and the accepted Javadoc handover. Review the four pilots with `snex-api-catalogue#3.8` as a consumer. Keep optional help separate from structural facts.
+- Build the inventory from native factories, not existing catalogue entries. Track qualified path, effective wrapper, guards, voice support, DSL, both SNEX registration paths and help coverage. Distinguish missing, unknown and explicitly unsupported with reasons. Include clone-related facts without designing clone syntax.
+
+### Acceptance
+
+- Reconcile factory totals by family with a reproducible inventory. Document missing fields, extraction sources, exceptions and a shared record example for the API projection before bulk edits.
+
+## C5.2 - Extract structural traits and verify legacy property parity
+
+- Replace remaining pilot exceptions with declarative contracts. Compare every relevant `CustomNodeProperties` lookup against qualified records, including `IsCloneCableNode`. Report collisions and undocumented discrepancies rather than copying bare IDs.
 - Apply the Phases 2/3 extraction audit starting at `hi_dsp_library/node_api/nodes/OpaqueNode.h::create<T>()`, `prototypes::check`, `nodes/Base.h` and `dsp_nodes/CableNodeBaseClasses.h`. Compare effective wrappers against `node_library/HiseNodeFactory.cpp`, `api/StaticNodeWrappers.h` and `NodeFactory::createNode` in `api/DspNetwork.cpp` under `hi_scripting/scripting/scriptnode/`. Reuse traits without creating OpaqueNode.
 - Audit `Factory::node<T>()` safe `createParameters` copying, `T::getStaticId()`, guarded `T::getDescription()` and reviewed path snapshots for unconstructible templates. Check registration `wrap::fix` and `wrap::data`, raw `routing.global_cable` vs compiled DSP, optional `hasTail` and `suspendedOnSilence`, and optional event routing by `polyphonic_base`. Distinguish shared mono, separate poly and `wrap::illegal_poly` beyond `T<1>::isPolyphonic()`; `math.abs` still uses SNEX voice templates.
 - Audit `pimpl::no_processing`, `parameter_node_base<T>`, `no_parameter`, `no_mod_normalisation` and `templated_mode` independently. Supply hidden constructor facts such as unscaled IDs and mode namespace explicitly. Check `control.xy` X/Y and dynamic `control.branch_cable`/`control.sliderbank` even at zero.
 - Audit `node_api/helpers/ParameterData.h` (`parameter::data`, `parameter::pod`, page and subgroup), `node_api/nodes/OpaqueNode.cpp`, `OpaqueNode::fillParameterList` and remapping in `create<T>()`. Copy POD ranges, skew, inversion, step, declared default, converter, names and groups. Stable-sort by `info.index`, retaining declared index and dense vector offset through reload. Check sparse, reordered and modulation-remapped calls, exact IDs, real setters and sanitized collisions.
 - Audit shared callback prototypes, `node_api/helpers/node_macros.h`, actual declaring classes, inherited implementations, hidden templates, wrappers, handwritten and out-of-line bodies. Include `initialise`, `prepare`, `reset`, `process`, `processFrame`, `handleHiseEvent`, `handleModulation`, `setExternalData`, `createParameters`, `createExternalModulationInfo` and setters. Check `SN_EMPTY_MOD` normalization effects. Annotate ambiguity and report unresolved cases separately.
+
+### Acceptance
+
+- Exercise collisions, voice policies, handler detection, scaling and dispatch using the regression cases under C5. Account for all legacy properties and show that extraction preserves qualified identity regardless of registration order.
+
+## C5.3 - Register native families for DSL and handwritten SNEX
+
+- Diff eligible registrations against `snex_jit_NodeLibrary.cpp` and `node_api/helpers/NativeNodeFunctionMap.cpp` by path, voices, channels and guards. Review Faust and `math.neural` exclusions, separately assessing containers, templates, host-dependent and third-party types. Add every missing eligible builtin to both paths and prove imports and processing per family.
+
+### Acceptance
+
+- Deliver reviewed family batches against the inventory. Verify DSL compilation and actual handwritten SNEX instantiation and processing for applicable entries. Document context-specific exclusions, not silent omissions.
+
+## C5.4 - Migrate native help and verify API projection
+
 - For Phases 4/5, join `base/scriptnodeList.json`, `preliminary/<factory>.<id>.json` and `output/<factory>/<id>.md` under `tools/api generator/scriptnode_enrichment/` by exact path/member. Parse frontmatter and embedded YAML. Report added, removed and unmatched IDs against live registrations.
 - Draft ASCII `@node` comments per family from glossary short text, parameter tables, tags, links and reviewed mistakes. Use `glossary.parameters.<id>.desc` vs `parameter-table` groups for short vs extended text. Preserve exact endpoint kinds, convert reviewed mistakes to admonitions and consult `exploration/` for evidence. Review beside source, regenerate with Hizywizard and compare resolved help, preserving fluent exceptions.
 - Reconcile the migration baselines against current C++ IDs and YAML. Review polyphony discrepancies, event routing for `dynamics.envelope_follower`, placement for `routing.global_cable`, output discrepancies and `dynamics.updown_comp.RMS`.
-- Diff eligible registrations against `snex_jit_NodeLibrary.cpp` and `node_api/helpers/NativeNodeFunctionMap.cpp` by path, voices, channels and guards. Review Faust and `math.neural` exclusions, separately assessing containers, templates, host-dependent and third-party types. Add every missing eligible builtin to both paths and prove imports and processing per family.
 - Under `USE_BACKEND`, resolve path/member once for node creation and parameter hover, use short help without Markdown, retain project/missing fallback, index tags and validate related links. Export structured website fields from the same records.
+
+### Acceptance
+
+- Verify resolved help in HISE, LSP and the API projection against the inventory. Check the migration and regeneration cases under C5; retain reviewed exceptions such as reverb Width.
+
+## C5 - Library-wide extraction, one-time migration and consumer coverage
+
+- Automate inventory comparisons for missing structural facts, registrations and documentation. Collect C5.1-C5.4 evidence and run the combined regression checks below.
+- After acceptance, audit remaining `ValueTreeBuilder` consumers before proposing legacy retirement. Preserve DLL output and the independent C4.1 scope. Project-scoped catalogue integration follows the native work and is not an acceptance requirement.
 - Keep model and migration tests in guarded unity `.cpp` includes. Use `tools/snex_compiler/README.md` Debug workflow for focused CLI/LSP regressions. Record maintainer-run HISE builds and unit tests, UI, export, frontend/DLL and docs-off checks.
 
 ### Acceptance

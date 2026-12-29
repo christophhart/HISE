@@ -26,12 +26,6 @@
       "description": "Bulk migration needs accepted live help binding."
     },
     {
-      "type": "requires",
-      "from": "snex-scriptnode-metadata#C5",
-      "to": "snex-graph-dsl#C4.5",
-      "description": "Resolve clone semantics before library-wide metadata migration."
-    },
-    {
       "type": "related",
       "from": "snex-network-to-snob",
       "to": "snex-graph-dsl",

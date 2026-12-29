@@ -14,7 +14,7 @@ stay with the owning projects. The goal is to test real networks in HISE without
 2. Settle the authoring scheme against the existing `snex-scriptnode-metadata` pilots. Use
    `snex-api-catalogue#3.8` to check that the same native records can supply API documentation before bulk work.
 3. Inventory the native library, register and document nodes in batches, and adapt the scheme for real exceptions.
-   Account for C5's existing prerequisites: C1 acceptance, live documentation (J-B.4) and clone authoring (C4.5).
+   C1 and J-B.4 are accepted. Start C5.1 now; C4.5 handles clone-specific extensions independently.
 4. Check coverage against the inventory, not just registered entries. For each applicable node verify DSL use
    and handwritten SNEX compilation and execution, plus help in HISE, LSP and the exported API. Automate missing
    registration and documentation checks. Record exclusions by context and reason. API presence alone is not proof.

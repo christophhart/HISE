@@ -24,6 +24,18 @@ Provide one reliable, qualified metadata catalogue for the entire scriptnode lib
 - [ ] C4.1 - Supply qualified headless metadata to ValueTreeBuilder after R
   Requires: #A, #C2
   Interview: pending
-- [ ] C5 - Library-wide extraction, one-time migration and consumer coverage
+- [ ] C5.1 - Review the schema and inventory native factories
   Requires: #C1
+  Interview: pending
+- [ ] C5.2 - Extract structural traits and verify legacy property parity
+  Requires: #C5.1
+  Interview: pending
+- [ ] C5.3 - Register native families for DSL and handwritten SNEX
+  Requires: #C5.2
+  Interview: pending
+- [ ] C5.4 - Migrate native help and verify API projection
+  Requires: #C5.3
+  Interview: pending
+- [ ] C5 - Library-wide extraction, one-time migration and consumer coverage
+  Requires: #C1, #C5.4
   Interview: pending

@@ -10,7 +10,7 @@
 ### Outstanding notes
 
 - H1 owns same-source wrapped imports and promotion; H5 owns embedded parity. H owns transient source edits. The `snex-interactive-graph` interactive pass informs the C4.5 evidence agreement, not a requirement for all H5 polish. See [architecture](../../../hi_snex/development_plans/migration/ARCHITECTURE.md) and [inventory](../../../hi_snex/development_plans/migration/INVENTORY.md).
-- Report missing native facts to `snex-scriptnode-metadata` (A/C1-C4 pilots). C4.5 precedes metadata C5; optional B:X is not a C5 or E gate. See [B](../../../hi_snex/development_plans/migration_payload/GRAPH_DSL_PLAN.md) and [M](../../../hi_snex/development_plans/migration_payload/SNEX_META_PLAN.md).
+- Report missing native facts to `snex-scriptnode-metadata` (A/C1-C4 pilots). C4.5 does not gate metadata C5. Coordinate narrowly scoped clone-specific schema extensions with the metadata owner when needed; optional B:X is not a C5 or E gate. See [B](../../../hi_snex/development_plans/migration_payload/GRAPH_DSL_PLAN.md) and [M](../../../hi_snex/development_plans/migration_payload/SNEX_META_PLAN.md).
 - Q6 external grammar publication, Zed revision pin, reinstall and live behavior remain outside the local Tree-sitter evidence.
 - Once generation permits, compare reviewed expansions and reload without original source as ordinary CLI/exporter/SNOB factory input.
 - `graph_tests/clone.snex` is scratch, not acceptance evidence.
