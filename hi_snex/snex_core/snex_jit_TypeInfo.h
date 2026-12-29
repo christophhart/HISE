@@ -118,6 +118,9 @@ struct TypeInfo
 	/** True for a heap or an aggregate owning one, not a borrowed view of the same element type. */
 	bool containsHeapStorage() const;
 
+	/** Owning heaps and native leaves with persistent constructors cannot live on the stack. */
+	bool requiresPersistentStorage() const;
+
 	TypeInfo asConst();
 	TypeInfo asNonConst();
 

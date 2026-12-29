@@ -53,6 +53,8 @@ void SnexObjectDatabase::registerObjects(Compiler& c, int numChannels, const Lib
 	for (auto l : libraries)
 		l->registerTypes();
 
+	if (auto provider = c.getGlobalScope().projectNodes)
+		registerProjectNodes(c, numChannels, provider);
 
 	c.snexLibraryChannelCount = numChannels;
 }

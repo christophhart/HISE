@@ -583,6 +583,7 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 		void (*destruct)(void*) = nullptr;
 		String receiver;
 		NamespacedIdentifier constructorId, destructorId;
+		std::function<juce::Result(void*)> persistentConstructor;
 	};
 
 	/** Optional initial storage for sequential, offline instances of one linked program.

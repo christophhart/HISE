@@ -217,6 +217,7 @@ Result Runtime::load(const MemoryBlock& artifact, int channelCapacity,
 			next->scope.addOptimization(id);
 		if (!enableDebugCalls)
 			next->scope.addOptimization(jit::OptimizationIds::NoDebugCalls);
+		next->scope.projectNodes = projectNodes;
 		next->classes = next->scope.addRuntimeCallables(next->callbacks);
 		jit::Compiler compiler(next->scope);
 		compiler.setUseInterpreter(false);

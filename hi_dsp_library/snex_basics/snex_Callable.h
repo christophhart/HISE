@@ -32,8 +32,20 @@
 
 #pragma once
 
+namespace scriptnode { struct OpaqueNode; }
+
 namespace snex {
 using namespace Types;
+
+/** Host-owned project catalogue. Each successful create has a matching destroy on the same provider. */
+struct ProjectNodeProvider
+{
+	virtual ~ProjectNodeProvider() = default;
+	virtual juce::StringArray ids() const = 0;
+	virtual juce::StringArray parameters(const juce::String& id) const = 0;
+	virtual juce::Result create(const juce::String& id, bool poly, scriptnode::OpaqueNode& node) = 0;
+	virtual void destroy(scriptnode::OpaqueNode& node) = 0;
+};
 
 /** A generic wrapper around a callable object.
 
@@ -419,6 +431,7 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		Holder* owner = nullptr;
 		File rootDirectory;
+		std::shared_ptr<ProjectNodeProvider> projectNodes;
 		UriLocation::WithExpression url;
 
 		int numChannels = 2;

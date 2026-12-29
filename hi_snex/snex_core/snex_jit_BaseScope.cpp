@@ -372,8 +372,15 @@ static Result scheduleRootLifetime(Array<FunctionCollectionBase::NativeRoot>& ro
 		}
 
 		using Hook = void (*)(void*);
-		roots.add({ id, offset, st.getRequiredByteSize(), reinterpret_cast<Hook>(ctor.function),
-		            reinterpret_cast<Hook>(dtor.function), {}, {}, {} });
+		FunctionCollectionBase::NativeRoot step;
+		step.id = id;
+		step.offset = offset;
+		step.size = st.getRequiredByteSize();
+		step.construct = reinterpret_cast<Hook>(ctor.function);
+		step.destruct = reinterpret_cast<Hook>(dtor.function);
+		if (auto native = dynamic_cast<StructType*>(&st))
+			step.persistentConstructor = native->persistentConstructor;
+		roots.add(std::move(step));
 		return false;
 	}, [&](StructType& st, size_t offset)
 	{

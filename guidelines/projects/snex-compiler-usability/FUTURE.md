@@ -93,3 +93,18 @@
 - Verify discovery, build, loading, inspection and failure recovery together using the Debug CLI. Preserve standalone workflows.
 - Publish the verified identity, publication and host selection rules to the shared SNOB/runtime documentation and relevant SNEX projects. Distinguish future host work from verified CLI support.
 - Keep XML polyphony separate pending `snex-scriptnode-metadata#C4.1` and verification of generated voice specialization and isolation.
+
+## M4.9 - Architectural consolidation and duplication audit
+
+### Interview progress
+- Review: Close the workstream with an independent cross-module audit of the full M1 through M4.8 branch diff. Review existing HISE facilities outside the changed files, not just the new code and its tests.
+<!-- end interview progress -->
+
+### Acceptance
+
+- Identify the branch base and account for every project change, including tests and new files. Trace each new abstraction back to its callers and compare it with existing implementations and their constraints.
+- Review M1 through M4.1 callback discovery and validation, TypeInfo policies, project context, resource paths, wrapping and variant publication. Check that CLI leniency does not weaken deployment validation.
+- Review M4.2 through M4.4 JS parsing, defaults, preprocessor handling, discovery, cache, artifact compatibility and dependency extraction against existing parsers, metadata readers and source analysis.
+- Review M4.5 through M4.8 native registration, factory ownership, lifetime scheduling, build ordering, freshness, CLI filtering and diagnostics. Trace nested ownership, failure cleanup, session isolation and audio-thread safety across compiler and runtime paths.
+- Flag redundant state, unnecessary signature changes, duplicated logic and avoidable abstractions. For each finding record severity, file and symbol evidence, the existing alternative, trade-offs and disposition in HISTORY.md. Explain justified separation and record coverage even where no issue is found.
+- Consolidate safe in-scope duplicates, rerun affected Debug CLI regressions and reconcile published documentation. Stop for discussion before out-of-scope rewrites. Record unresolved risks and verification gaps explicitly. Deliver the audit and resulting changes in a separate M4.9 commit.

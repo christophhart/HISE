@@ -1782,6 +1782,10 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 	cd.optimizations = getOptimizations();
 	cd.preprocessors = preprocessors;
 	cd.rootDirectory = getFile("");
+#if !SNEX_CLI_EMBEDDED
+	if (project.inventory && !project.inventory->nodes.empty())
+		cd.projectNodes = std::make_shared<ProjectProvider>(project.inventory);
+#endif
 	// Compile and process must select the same voice specialization before wrapping.
 	polyHandler.setEnabled(hasOption(Options::Polyphonic));
 	cd.polyHandler = &polyHandler;

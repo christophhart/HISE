@@ -30,3 +30,5 @@ North Star: Using the snex_compiler should be as frictionless as possible. This 
   Interview: review
 - [ ] M4.8 - End-to-end verification and cross-project architecture publication
   Interview: review
+- [ ] M4.9 - Architectural consolidation and duplication audit
+  Interview: review

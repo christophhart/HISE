@@ -153,6 +153,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	addListener(&logger, false);
 
 	GlobalScope gs;
+	gs.projectNodes = cd.projectNodes;
 	gs.setPreprocessorDefinitions(cd.preprocessors);
 
 	auto transformers = ScriptnodeCallbacks::createCodeTransformers(cd);

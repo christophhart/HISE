@@ -875,7 +875,7 @@ bool StructType::visitLifetime(const TypeInfo& type, const OpaqueVisitor& visit,
 
 	if (auto st = type.getTypedIfComplexType<StructType>())
 	{
-		if (st->externalyDefinedSize != 0)
+		if (st->persistentConstructor || st->externalyDefinedSize != 0)
 			return visit(*st, offset);
 
 		// Layout flattens base members. Visit each base once, not its flattened copies as well.

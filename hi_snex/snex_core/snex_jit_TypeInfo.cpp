@@ -326,6 +326,18 @@ bool TypeInfo::containsHeapStorage() const
 	});
 }
 
+bool TypeInfo::requiresPersistentStorage() const
+{
+	return isComplexType() && StructType::visitOpaqueMembers(*this, [](ComplexType& leaf, size_t)
+	{
+		if (auto st = dynamic_cast<StructType*>(&leaf))
+			return st->persistentConstructor != nullptr;
+
+		// The visitor only emits owning DynType leaves, never borrowed views.
+		return dynamic_cast<DynType*>(&leaf) != nullptr;
+	});
+}
+
 int TypeInfo::getRequiredByteSizeNonZero() const
 {
 	auto s = getRequiredByteSize();

@@ -199,6 +199,7 @@ void CallableObject::finaliseRuntimeCallables()
 	}
 #endif
 
+	instance.setProjectNodes(cd.projectNodes);
 	instance.setRuntimeDefinitions(cd.preprocessors);
 	instance.setEnableDebugCalls(!cd.optimizations.contains(jit::OptimizationIds::NoDebugCalls));
 	{

@@ -45,11 +45,11 @@
 
 - M3: Announce the detected project once per invocation, expose its name and root through --agent, document wildcard resolution in help and preserve clean machine-readable output. Remain silent about project detection in standalone mode.
 
-- Scope transfer: This project ends at M4.8. The shared discovery and dependency interfaces feed `snex-scriptnode-metadata#C6` for project catalogue records and `snex-external-editor#L6` for project-aware language services. Editor integration is not a compiler acceptance requirement.
+- Scope transfer: M4.8 publishes the verified architecture. M4.9 closes the project with an independent architectural and duplication audit. The shared discovery and dependency interfaces feed `snex-scriptnode-metadata#C6` for project catalogue records and `snex-external-editor#L6` for project-aware language services. Editor integration is not a compiler acceptance requirement.
 
 ### Shared M4 contract (M4.1 through M4.8)
 
-The M4 decisions below apply across the eight individually tracked milestones in `PLAN.md`. M4 is the
+The M4 decisions below govern implementation through M4.8 and serve as the review baseline for M4.9. M4 is the
 workstream name, not a separate acceptance gate. See `HISTORY.md` and `FUTURE.md` for per-milestone scope.
 
 - M4: Make project.* nodes automatically available whenever project context is active, without requiring wildcard paths or explicit discovery requests. Provide CLI node inventory with optional metadata inspection.

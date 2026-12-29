@@ -68,6 +68,7 @@ public:
 	*/
 	void setEnableDebugCalls(bool shouldEnable) { enableDebugCalls = shouldEnable; }
 	void setRuntimeDefinitions(const var& values) { runtimeDefinitions = values; }
+	void setProjectNodes(std::shared_ptr<ProjectNodeProvider> provider) { projectNodes = std::move(provider); }
 	void setDumpTargets(String* ast, String* mir) { astDump = ast; mirDump = mir; }
 	static Result describeSource(const jit::JitObject& object, Artifact::Metadata& metadata,
 	                             std::map<String, void*>* addresses);
@@ -134,6 +135,7 @@ private:
 	std::unique_ptr<State> state;
 	bool enableDebugCalls = true;
 	var runtimeDefinitions;
+	std::shared_ptr<ProjectNodeProvider> projectNodes;
 	jit::FunctionCollectionBase::InitialState* initialState = nullptr;
 	String* astDump = nullptr;
 	String* mirDump = nullptr;

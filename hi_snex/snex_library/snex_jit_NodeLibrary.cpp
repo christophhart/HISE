@@ -316,6 +316,204 @@ void LibraryNodeBase::registerPolyNodeTemplate(Compiler* compiler, const String&
 	jassert(monoGain != nullptr && polyGain != nullptr);
 }
 
+struct ProjectLibraryBuilder
+{
+	using Provider = std::shared_ptr<ProjectNodeProvider>;
+	using CB = ScriptnodeCallbacks;
+
+	struct Instance
+	{
+		Provider provider;
+		OpaqueNode node;
+
+		~Instance()
+		{
+			if (provider)
+				provider->destroy(node);
+		}
+
+		static void construct(void* storage)
+		{
+			// Local ownership is rejected. Persistent storage always uses persistentConstructor.
+			jassertfalse;
+			new (storage) Instance();
+		}
+
+		static OpaqueNode& get(void* storage) { return static_cast<Instance*>(storage)->node; }
+
+		template <int N> static void process(void* storage, ProcessData<N>& data)
+		{
+			ProcessDataDyn view(data.getRawDataPointers(), data.getNumSamples(), N);
+			view.copyNonAudioDataFrom(data);
+			get(storage).process(view);
+		}
+
+		template <int N> static void processFrame(void* storage, span<float, N>& frame)
+		{
+			get(storage).processFrame(frame);
+		}
+
+		static void setValue(void* storage, int index, double value)
+		{
+			if (auto parameter = get(storage).getParameter(index))
+				parameter->callback(value);
+		}
+	};
+
+	static void install(StructType* st, FunctionData f, void* pointer)
+	{
+		f.id = st->id.getChildId(f.id.getIdentifier());
+		st->addJitCompiledMemberFunction(f);
+		st->injectMemberFunctionPointer(f, pointer);
+	}
+
+	static void addSetters(StructType* st, const StringArray& names)
+	{
+		if (names.isEmpty()) return;
+
+		// Lower both setter spellings to one native entry point, with no limit on parameter count.
+		FunctionData native;
+		native.id = NamespacedIdentifier("__projectSetValue");
+		native.returnType = TypeInfo(Types::ID::Void);
+		native.addArgs("index", TypeInfo(Types::ID::Integer));
+		native.addArgs("value", TypeInfo(Types::ID::Double));
+		install(st, native, (void*)Instance::setValue);
+		auto target = st->id.getChildId(native.id.getIdentifier());
+		StringArray added;
+		for (int i = -1; i < names.size(); ++i)
+		{
+			if (i >= 0 && names[i].isEmpty()) continue;
+			auto name = i < 0 ? String("setParameter") : "set" + Types::Helpers::getValidCppVariableName(names[i]);
+			if (added.contains(name)) continue;
+			added.add(name);
+			FunctionData f;
+			f.id = st->id.getChildId(name);
+			f.returnType = TypeInfo(Types::ID::Void);
+			f.addArgs("value", TypeInfo(Types::ID::Double));
+			if (i < 0) f.templateParameters.add(TemplateParameter(f.id.getChildId("P"), 0, false));
+			f.inliner = Inliner::createHighLevelInliner(f.id, [target, i, count = names.size()](InlineData* b)
+			{
+				auto d = b->toSyntaxTreeData();
+				int index = i;
+				if (index < 0)
+				{
+					if (d->templateParameters.size() != 1 || !d->templateParameters[0].constantDefined)
+						return Result::fail("Expected a constant parameter index");
+					index = d->templateParameters[0].constant;
+					if (!isPositiveAndBelow(index, count))
+						return Result::fail("Invalid parameter index " + String(index));
+				}
+				auto call = new Operations::FunctionCall(d->location, nullptr, { target, TypeInfo(Types::ID::Void) }, {});
+				call->setObjectExpression(d->object);
+				call->addArgument(new Operations::Immediate(d->location, VariableStorage(index)));
+				call->addArgument(d->args[0]);
+				d->target = call;
+				return Result::ok();
+			});
+			st->addJitCompiledMemberFunction(f);
+		}
+	}
+
+	static void addCallbacks(StructType* st, Compiler& c, int channels)
+	{
+		for (auto symbol : { FunctionClass::Constructor, FunctionClass::Destructor })
+		{
+			FunctionData f;
+			f.id = st->id.getChildId(FunctionClass::getSpecialSymbol(st->id, symbol));
+			f.returnType = TypeInfo(Types::ID::Void);
+			install(st, f, symbol == FunctionClass::Constructor ? (void*)Instance::construct
+			                                                  : (void*)prototypes::static_wrappers<Instance>::destruct);
+		}
+		auto add = [&](CB::ID id, void* pointer)
+		{
+			install(st, CB::getPrototype(&c, id, channels), pointer);
+		};
+		add(CB::PrepareFunction, (void*)+[](void* p, PrepareSpecs* ps) { Instance::get(p).prepare(*ps); });
+		add(CB::ResetFunction, (void*)+[](void* p) { Instance::get(p).reset(); });
+		add(CB::HandleEventFunction, (void*)+[](void* p, HiseEvent* e) { Instance::get(p).handleHiseEvent(*e); });
+		add(CB::SetExternalDataFunction, (void*)+[](void* p, const ExternalData* data, int index)
+		{
+			Instance::get(p).setExternalData(*data, index);
+		});
+		add(CB::HandleModulation, (void*)+[](void* p, double* v) { return (int)Instance::get(p).handleModulation(*v); });
+		add(CB::ConnectToRuntimeTarget, (void*)+[](void* p, int connect, const runtime_target::connection* target)
+		{
+			Instance::get(p).connectToRuntimeTarget(connect != 0, *target);
+		});
+		install(st, CB::getPrototype(&c, CB::ProcessFunction, 1), (void*)Instance::process<1>);
+		install(st, CB::getPrototype(&c, CB::ProcessFunction, 2), (void*)Instance::process<2>);
+		install(st, CB::getPrototype(&c, CB::ProcessFrameFunction, 1), (void*)Instance::processFrame<1>);
+		install(st, CB::getPrototype(&c, CB::ProcessFrameFunction, 2), (void*)Instance::processFrame<2>);
+		install(st, CB::getPrototype(&c, CB::ProcessFunction, -1),
+		        (void*)+[](void* p, ProcessDataDyn& data) { Instance::get(p).process(data); });
+		install(st, CB::getPrototype(&c, CB::ProcessFrameFunction, -1), (void*)+[](void* p, dyn<float>& frame)
+		{
+			switch (frame.size())
+			{
+				case 1: Instance::get(p).processFrame(OpaqueNode::MonoFrame::as(frame.begin())); break;
+				case 2: Instance::get(p).processFrame(OpaqueNode::StereoFrame::as(frame.begin())); break;
+				default: jassertfalse; break;
+			}
+		});
+	}
+
+	static void registerNode(Compiler* compiler, int channels, const Provider& provider, const String& id)
+	{
+		auto path = NamespacedIdentifier("project").getChildId(id);
+		TemplateObject nodeTemplate({ path, {} });
+		nodeTemplate.argList.add(TemplateParameter(path.getChildId("NV"), 0, false));
+		nodeTemplate.makeClassType = [compiler, channels, provider, id, path](const TemplateObject::ConstructData& d)
+			-> ComplexType::Ptr
+		{
+			if (!d.expectTemplateParameterAmount(1) || !d.expectIsNumber(0)) return nullptr;
+			const int voices = d.tp[0].constant;
+			if (voices != 1 && voices != NUM_POLYPHONIC_VOICES)
+			{
+				*d.r = Result::fail("Unsupported " + path.toString() + " voice count: " + String(voices));
+				return nullptr;
+			}
+			TemplateParameter::List parameters(d.tp);
+			parameters.getReference(0).argumentId = path.getChildId("NV");
+			auto st = new StructType(path, parameters);
+			st->setInternalProperty(WrapIds::IsNode, 1);
+			st->setInternalProperty(WrapIds::GetSelfAsObject, true);
+			st->setInternalProperty(WrapIds::NumChannels, channels);
+			st->setInternalProperty(WrapIds::IsObjectWrapper, 0);
+			st->persistentConstructor = [provider, id, poly = voices != 1](void* storage)
+			{
+				// Arm provider teardown only after successful creation. Roll back even if create throws.
+				auto destroy = [](Instance* p) { p->~Instance(); };
+				std::unique_ptr<Instance, decltype(destroy)> instance(new (storage) Instance(), destroy);
+				auto result = provider->create(id, poly, instance->node);
+				if (result.wasOk())
+				{
+					instance->provider = provider;
+					instance.release();
+				}
+				return result;
+			};
+			addCallbacks(st, *compiler, channels);
+			addSetters(st, provider->parameters(id));
+			st->setSizeFromObjectSize(sizeof(Instance));
+			st->finaliseAlignment();
+			st->setCompiler(*compiler);
+			st->finaliseExternalDefinition();
+			return st;
+		};
+		compiler->addTemplateClass(nodeTemplate);
+		// Materialise both variants before the MIR external function map is captured.
+		for (int voices : { 1, NUM_POLYPHONIC_VOICES })
+			compiler->getComplexType(path, { TemplateParameter(voices) }, true);
+	}
+};
+
+void registerProjectNodes(jit::Compiler& c, int numChannels, const std::shared_ptr<ProjectNodeProvider>& provider)
+{
+	if (provider)
+		for (const auto& id : provider->ids())
+			ProjectLibraryBuilder::registerNode(&c, numChannels, provider, id);
+}
+
 juce::Result MathNodeLibrary::registerTypes()
 {
 	SN_REGISTER_POLY_LIBRARY_NODE(math::mul);

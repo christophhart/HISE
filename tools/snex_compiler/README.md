@@ -82,6 +82,26 @@ is mono; its `_poly.snob` sibling is polyphonic. An explicit `--output` sets the
 `validate` reads the exact file named. Publishing a wrapped node without `--poly` retires its previous
 polyphonic sibling. Unrecognized `_poly` files are not silently overwritten or deleted.
 
+### Using a project node
+
+With project context active, `project::Filter<NV>` selects the wrapped `Filter.snob` from the top level
+of `DspNetworks/Networks` or `DspNetworks/ThirdParty`. No include or wildcard is required. A polyphonic
+consumer prefers a compatible `Filter_poly.snob` and accepts a mono-only node. A broken or orphaned
+polyphonic variant is an error, not a request for mono fallback. Rebuild older artifacts in format 10.
+
+Declare owners as persistent node members. Each instance has its own DSP state. Forward references to
+helpers rather than constructing a node inside a callback. For example, inside a voice-templated parent:
+
+```cpp
+project::Filter<NV> filter;
+void prepare(PrepareSpecs ps) { filter.prepare(ps); }
+void reset() { filter.reset(); }
+void process(ProcessData<2>& data) { filter.process(data); }
+```
+
+The host supplies opaque instances. The standalone compiler does not load project DLLs. A parent SNOB
+contains direct logical dependency IDs, not the child artifacts. Keep those artifacts available when loading it.
+
 ## Convert between graph DSL and network XML
 
 ```text

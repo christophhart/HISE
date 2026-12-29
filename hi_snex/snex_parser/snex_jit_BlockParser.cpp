@@ -561,10 +561,13 @@ snex::jit::BlockParser::StatementPtr BlockParser::addConstructorToComplexTypeDef
     currentTypeInfo = def->getTypeInfo();
 
 	// ClassParser handles persistent members separately. Reject locals before inserting cleanup calls.
-	if (!currentTypeInfo.isRef() && currentTypeInfo.containsHeapStorage())
-		location.throwError("Cannot declare local " + currentTypeInfo.toString() +
-		                    ": owning heaps must be persistent class members to avoid realtime deallocation "
+	if (!currentTypeInfo.isRef() && currentTypeInfo.requiresPersistentStorage())
+	{
+		auto owner = currentTypeInfo.containsHeapStorage() ? "owning heaps" : "native owners";
+		location.throwError("Cannot declare local " + currentTypeInfo.toString() + ": " + owner +
+		                    " must be persistent class members to avoid realtime deallocation "
 		                    "at scope exit. Use a reference or a borrowed view instead");
+	}
 
 	if (!currentTypeInfo.isRef() && currentTypeInfo.isComplexType() && currentTypeInfo.getComplexType()->hasConstructor())
 	{

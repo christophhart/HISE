@@ -264,7 +264,41 @@ The shared M4 interview chose logical IDs rather than embedded child artifacts.
 
 ## M4.5 - Shared opaque factory and ProjectLibraryBuilder integration
 
+### Implementation reflection
+
+#### Discoveries
+
+- The host provider can be retained by a placement callback on StructType and copied into the existing native root schedule. Instance destruction uses the originating provider. No MIR ABI change or process-wide factory lookup is required.
+
+#### Friction
+
+- Initially overlooked the heap-local restriction in BlockParser. The generalized TypeInfo visitor now covers persistent project ownership, including nested members, without making project types const-only opaque borrows.
+
+#### Follow-ups
+
+- OpaqueNode has native frame dispatch for mono/stereo only. Dynamic frames beyond two channels are not supported. Host-supplied DLL implementations remain outside standalone testing.
+
+<!-- end implementation reflection -->
+
 The shared M4 interview chose the native factory's mono fallback model without standalone DLL loading.
+
+#### Verification
+
+- Debug build and 26 focused CLI tests passed, including independent child state, mono fallback,
+  poly selection, named and indexed parameters, debug and JIT processing, artifact reload and
+  direct and nested local ownership rejection. M4.9 was added for a final independent reuse audit.
+
+### Implementation investigation
+
+- Persistent native members are scheduled by `scheduleRootLifetime` and replayed by
+  `FunctionCollectionBase::initialiseNativeRoots`. The current hook accepts a storage address only.
+  A schedule-owned binding could supply an instance-specific factory without global state.
+- Stack locals, including enclosing structs and chains, use ordinary constructor calls in `BlockParser`.
+  MIR member calls do not forward a bound external object. Creating a SNOB instance there could compile
+  or allocate in a processing callback. Supporting arbitrary locals safely needs a different lifetime
+  and provisioning model. Reuse the TypeInfo ownership visitor to restrict project nodes to persistent
+  storage, with references in helpers. The native lifetime schedule retains the stateful constructor;
+  ordinary native nodes and MIR retain their existing calling convention.
 
 ## M4.6 - Automatic dependency compilation and freshness detection
 
@@ -280,4 +314,10 @@ The maintainer requested cross-project publication after implementation and veri
 
 ### Language services handoff
 
-Former M5 was transferred, not completed. `snex-scriptnode-metadata#C6` owns project catalogue records and `snex-external-editor#L6` owns per-document project selection, refresh and language-service integration. This project ends at M4.8 and supplies reusable infrastructure. See `guidelines/proposals/snex-compiler-hise-project-context.md` for the original proposal.
+Former M5 was transferred, not completed. `snex-scriptnode-metadata#C6` owns project catalogue records and `snex-external-editor#L6` owns per-document project selection, refresh and language-service integration. This project supplies reusable infrastructure. See `guidelines/proposals/snex-compiler-hise-project-context.md` for the original proposal.
+
+## M4.9 - Architectural consolidation and duplication audit
+
+The maintainer requested an independent final audit after the M4.5 investigation initially overlooked
+`TypeInfo::containsHeapStorage()` and the existing local ownership check in `BlockParser`. Compare the
+whole workstream with existing HISE mechanisms before closing it. The audit is pending.
