@@ -61,20 +61,6 @@ struct DynamicHelpers
         RETURN_STATIC_IDENTIFIER("limiter");
     }
     
-    static String getDescription(const chunkware_simple::SimpleGate*)
-    {
-        return "A gate effect with the ducking amount as modulation signal";
-    }
-    
-    static String getDescription(const chunkware_simple::SimpleComp*)
-    {
-        return "A compressor with the ducking amount as modulation signal";
-    }
-    
-    static String getDescription(const chunkware_simple::SimpleLimit*)
-    {
-        return "A limiter with the ducking amount as modulation signal";
-    }
 };
     
 template <class DynamicProcessorType> class dynamics_wrapper : public HiseDspBase,
@@ -113,12 +99,6 @@ public:
     {
         DynamicProcessorType* t = nullptr;
         return DynamicHelpers::getId(t);
-    }
-
-	static String getDescription()
-    {
-        DynamicProcessorType* t = nullptr;
-        return DynamicHelpers::getDescription(t);
     }
 
 	static constexpr bool isNormalisedModulation() { return true; };
@@ -292,11 +272,64 @@ template class dynamics_wrapper<chunkware_simple::SimpleGate>;
 template class dynamics_wrapper<chunkware_simple::SimpleComp>;
 template class dynamics_wrapper<chunkware_simple::SimpleLimit>;
 
+/** @node dynamics.gate
+ *  Attenuates audio when the detector level falls below the threshold.
+ *  @param Threshhold: Level in dB at which the gate opens.
+ *  @param Attack: Opening time in milliseconds.
+ *  @param Release: Closing time in milliseconds.
+ *  @param Ratio: Unused by the gate. Changing this value does not adjust attenuation.
+ *  @param Sidechain: Selects normal input or a split layout with internal or external detection.
+ *
+ *  In a split layout, Original detects the main signal and Sidechain detects the second half of the channels.
+ *  @callback reset: Clears the detector envelope so the gate starts closed.
+ *  @tags dynamics, gate, noise
+ *  @see dynamics.comp
+ */
 using gate = dynamics_wrapper<chunkware_simple::SimpleGate>;
+
+/** @node dynamics.comp
+ *  Reduces peaks above the threshold and provides gain reduction as modulation.
+ *  @param Threshhold: Level in dB above which compression begins.
+ *  @param Attack: Time in milliseconds for gain reduction to increase.
+ *  @param Release: Time in milliseconds for gain to recover.
+ *  @param Ratio: Compression ratio above threshold. One leaves the level unchanged.
+ *  @param Sidechain: Selects normal input or a split layout with internal or external detection.
+ *
+ *  In a split layout, Original detects the main signal and Sidechain detects the second half of the channels.
+ *  @callback reset: Clears the envelope so compression from a previous peak does not carry over.
+ *  @tags dynamics, compressor, sidechain
+ *  @see jdsp.jcompressor
+ *  @see dynamics.limiter
+ */
 using comp = dynamics_wrapper<chunkware_simple::SimpleComp>;
+
+/** @node dynamics.limiter
+ *  Limits peaks using a delayed audio path to anticipate transients.
+ *  @param Threshhold: Peak threshold in dB.
+ *  @param Attack: Attack time in milliseconds. This also sets the lookahead length.
+ *  @param Release: Time in milliseconds for gain to recover after a peak.
+ *  @param Ratio: Unused by the limiter. Use a compressor for an adjustable ratio.
+ *  @param Sidechain: Selects normal input or a split layout with internal or external detection.
+ *
+ *  In a split layout, Original detects the main signal and Sidechain detects the second half of the channels.
+ *  @callback reset: Clears the lookahead buffers and restarts peak tracking at the threshold.
+ *  @tags dynamics, limiter, peak
+ *  @see dynamics.comp
+ */
 using limiter = dynamics_wrapper<chunkware_simple::SimpleLimit>;
 
     
+/** @node dynamics.envelope_follower
+ *  Tracks the highest absolute sample across channels and sends the smoothed level as modulation.
+ *  @param Attack: Response time in milliseconds for rising levels.
+ *  @param Release: Response time in milliseconds for falling levels.
+ *  @param ProcessSignal: Replace the audio on every channel with the envelope when enabled.
+ *  @callback reset: Clears the stored envelope level for each voice.
+ *  @callback handleModulation: Reports the last calculated envelope level when it changes.
+ *  @tags dynamics, envelope, modulation
+ *  @see envelope.ahdsr
+ *  @hint Leave ProcessSignal off to measure the level without replacing the audio.
+ */
 template <int NV> class envelope_follower: public data::display_buffer_base<true>,
                          public polyphonic_base
 {
@@ -436,6 +469,23 @@ public:
 	bool processSignal = false;
 };
 
+/** @node dynamics.updown_comp
+ *  Adjusts quiet and loud signals independently while leaving the middle range unchanged.
+ *  @param LowThreshold: Level in dB below which the lower ratio applies.
+ *  @param LowRatio: Values above one lift quiet signals. Values below one attenuate them.
+ *  @param HighThreshold: Level in dB above which the upper ratio applies.
+ *  @param HighRatio: Values above one compress peaks. Values below one expand them.
+ *  @param Knee: Width of the transition into compression around each threshold.
+ *  @param Attack: Response time in milliseconds for rising levels.
+ *  @param Release: Response time in milliseconds for falling levels.
+ *  @param RMS: Average squared peaks over a 30 ms window before envelope detection.
+ *
+ *  Switch off to feed instantaneous peaks into the envelope follower instead.
+ *  @callback reset: Clears the RMS history and envelope and resets parameter smoothing.
+ *  @tags dynamics, compressor, upwards, rms
+ *  @see dynamics.comp
+ *  @warning Keep LowThreshold below HighThreshold to leave room for both knees.
+ */
 class updown_comp: public data::display_buffer_base<true>
 {
 public:
@@ -495,7 +545,6 @@ public:
 	// Metadata Definitions ------------------------------------------------------
 
 	SN_NODE_ID("updown_comp");
-	SN_DESCRIPTION("A compressor with adjustable knee, RMS detection and upwards compression");
 
 	SN_GET_SELF_AS_OBJECT(updown_comp);
 	SN_FORWARD_PARAMETER_TO_MEMBER(updown_comp);

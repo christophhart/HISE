@@ -682,9 +682,10 @@ directory or accepts an explicit binary path as its next argument. It requires a
 SNEX API docs, scriptnode metadata and scriptnode docs enabled. The tests inject a resource locally
 into the real builders, not the production catalogues. They cover overload inheritance, explicit
 call order, diagnostics, callback projection, structural facts and scriptnode JSON reload.
-A separate production round trip checks `fx.reverb`, `control.xfader` and `envelope.ahdsr` against
-registered facts and generated help. Regenerate that resource with `hizywizard tools/hizywizard/Scriptnode.hizy`
-before rebuilding when changing the pilot comments.
+A separate production round trip checks the original three pilots, processor reset behavior and
+exact parameter IDs such as `jdsp.jcompressor.Treshold` against registered facts and generated help.
+Regenerate with `hizywizard tools/hizywizard/Scriptnode.hizy` before rebuilding after any `@node` edit.
+Run `python -B tools/snex_compiler/test_lsp.py -k reverb -k openapi` to check reset help in both projections.
 With the graph preprocessor enabled, the same command checks live declaration capture, original
 source ranges, recovery, network comments and public parameter help inheritance using in-memory
 graph and parameter blocks. Run `python -B tools/snex_compiler/test_lsp.py -k parameter_help`

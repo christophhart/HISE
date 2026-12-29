@@ -102,11 +102,22 @@ private:
 	Help help;
 };
 
-void describe(metadata::Node& node)
+#if USE_BACKEND
+String shortHelp(const String& factoryPath, const String& parameter)
 {
-	auto& help = node.documentation;
-	if (node.factoryPath == "jdsp.jlinkwitzriley") help.summary = "Linkwitz-Riley crossover filter.";
+	if (auto* doc = javadoc::getResource().find("node", factoryPath))
+	{
+		if (parameter.isEmpty())
+			return doc->getDescription();
+
+		hise::javadoc::Documentation::Member member;
+		if (doc->findMember("param", parameter, member))
+			return member.description;
+	}
+
+	return {};
 }
+#endif
 
 static String rangeText(const metadata::Parameter& p)
 {

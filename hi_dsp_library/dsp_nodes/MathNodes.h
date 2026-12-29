@@ -54,7 +54,6 @@ namespace Operations
 #define SET_ID(x) static Identifier getId() { RETURN_STATIC_IDENTIFIER(#x); }
 #define SET_DEFAULT(x) float getDefaultValue() const { return x; }
 
-#define SET_DESCRIPTION(x) static String getDescription() { return x; };
 
 #define OP_BLOCK(data, value) template <typename PD> static void op(PD& data, float value)
 #define OP_SINGLE(data, value) template <typename FD> static void opSingle(FD& data, float value)
@@ -63,7 +62,6 @@ namespace Operations
 	struct mul
 	{
 		SET_ID(mul);
-        SET_DESCRIPTION("Multiplies the signal with a scalar value");
 
 		OP_BLOCK(data, value)
 		{
@@ -85,7 +83,6 @@ namespace Operations
 	struct add
 	{
 		SET_ID(add); SET_DEFAULT(0.0f);
-        SET_DESCRIPTION("Adds a scalar value to the signal");
 
 		OP_BLOCK(data, value)
 		{
@@ -107,7 +104,6 @@ namespace Operations
     struct fill1
     {
         SET_ID(fill1); SET_DEFAULT(0.0f);
-        SET_DESCRIPTION("Fills the signal with a constant 1.0");
 
         OP_BLOCK(data, value)
         {
@@ -129,7 +125,6 @@ namespace Operations
 	struct clear
 	{
 		SET_ID(clear); SET_DEFAULT(0.0f);
-        SET_DESCRIPTION("Clears the signal (sets it to zero).");
         
 		OP_BLOCK(data, value)
 		{
@@ -150,7 +145,6 @@ namespace Operations
 
     struct intensity
     {
-        SET_DESCRIPTION("Applies the HISE intensity formula to the input signal");
         
         SET_ID(intensity); SET_DEFAULT(0.0f);
 
@@ -179,7 +173,6 @@ namespace Operations
 
     struct mod_inv
     {
-        SET_DESCRIPTION("Inverts a modulation signal from 0-1 to 1-0");
         SET_ID(mod_inv); SET_DEFAULT(0.0f);
 
         OP_BLOCK(data, value)
@@ -202,7 +195,6 @@ namespace Operations
     struct inv
     {
         SET_ID(inv); SET_DEFAULT(0.0f);
-        SET_DESCRIPTION("Inverts the phase of a signal");
 
         OP_BLOCK(data, value)
         {
@@ -224,7 +216,6 @@ namespace Operations
 
 	struct sub
 	{
-        SET_DESCRIPTION("Subtracts a scalar value from the signal");
 		SET_ID(sub); SET_DEFAULT(0.0f);
 
 		OP_BLOCK(data, value)
@@ -246,7 +237,6 @@ namespace Operations
 
 	struct div
 	{
-        SET_DESCRIPTION("Divides the signal by scalar value != 0.0");
 		SET_ID(div); SET_DEFAULT(1.0f);
 
 		OP_BLOCK(data, value)
@@ -272,7 +262,6 @@ namespace Operations
 
     struct fmod
 	{
-        SET_DESCRIPTION("Calculates the floating point modulo from the signal.");
 		SET_ID(fmod); SET_DEFAULT(1.0f);
 
 		OP_BLOCK(data, value)
@@ -301,7 +290,6 @@ namespace Operations
 
 	struct tanh
 	{
-        SET_DESCRIPTION("Applies the tanh function on the signal.");
 		SET_ID(tanh); SET_DEFAULT(1.0f);
 
 		OP_BLOCK2SINGLE(data, value);
@@ -315,7 +303,6 @@ namespace Operations
 
 	struct pi
 	{
-        SET_DESCRIPTION("Multiplies the signal with PI (3.13)");
 		SET_ID(pi); SET_DEFAULT(2.0f);
 
 		OP_BLOCK(data, value)
@@ -336,7 +323,6 @@ namespace Operations
 
 	struct sin
 	{
-        SET_DESCRIPTION("Applies the sin function on the signal.");
 		SET_ID(sin); SET_DEFAULT(2.0f);
 
 		OP_BLOCK2SINGLE(data, unused);
@@ -350,7 +336,6 @@ namespace Operations
 
 	struct sig2mod
 	{
-        SET_DESCRIPTION("Converts a -1...1 signal to a 0...1 signal.");
 		SET_ID(sig2mod); SET_DEFAULT(0.0f);
 
 		OP_BLOCK2SINGLE(data, unused);
@@ -364,7 +349,6 @@ namespace Operations
 
     struct mod2sig
     {
-        SET_DESCRIPTION("Converts a 0...1 signal to a -1...1 signal.");
         SET_ID(mod2sig); SET_DEFAULT(0.0f);
 
         OP_BLOCK2SINGLE(data, unused);
@@ -379,7 +363,6 @@ namespace Operations
     struct rect
     {
         SET_ID(rect); SET_DEFAULT(0.0f);
-        SET_DESCRIPTION("Rectifies a normalised signal to 0 or 1");
 
         OP_BLOCK2SINGLE(data, unused);
 
@@ -392,7 +375,6 @@ namespace Operations
 
 	struct clip
 	{
-        SET_DESCRIPTION("Truncates the signal range (on both ends) using the Value as limit");
 		SET_ID(clip); SET_DEFAULT(1.0f);
 
 		OP_BLOCK(data, value)
@@ -413,7 +395,6 @@ namespace Operations
 
 	struct square
 	{
-        SET_DESCRIPTION("Multiplies the signal with itself.");
 		SET_ID(square); SET_DEFAULT(1.0f);
 
 		OP_BLOCK(data, value)
@@ -434,7 +415,6 @@ namespace Operations
 
 	struct sqrt
 	{
-        SET_DESCRIPTION("Applies the sqrt function on the signal.");
 		SET_ID(sqrt); SET_DEFAULT(1.0f);
 
 		OP_BLOCK2SINGLE(data, unused);
@@ -448,7 +428,6 @@ namespace Operations
 
 	struct pow
 	{
-        SET_DESCRIPTION("Calculates the pow function of the signal with the Value as exponent.");
 		SET_ID(pow); SET_DEFAULT(1.0f);
 
 		OP_BLOCK2SINGLE(data, unused);
@@ -462,7 +441,6 @@ namespace Operations
 
 	struct abs
 	{
-        SET_DESCRIPTION("Calculates the absolute signal (folds negative values).");
 		SET_ID(abs); SET_DEFAULT(0.0f);
 
 		OP_BLOCK(data, unused)
@@ -513,8 +491,6 @@ template <int DataSize> struct complex_data_lut: public scriptnode::data::base
 {
     SN_NODE_ID(DataSize ? "table" : "pack");
     SN_GET_SELF_AS_OBJECT(complex_data_lut);
-    SN_DESCRIPTION(DataSize ? "Processes the signal with the table as LUT function" :
-                              "Processes the signal with the slider pack as LUT function");
 
     SN_EMPTY_HANDLE_EVENT;
     SN_EMPTY_SET_PARAMETER;
@@ -593,9 +569,30 @@ template <int DataSize> struct complex_data_lut: public scriptnode::data::base
     JUCE_DECLARE_WEAK_REFERENCEABLE(complex_data_lut);
 };
 
+/** @node math.table
+ *  Looks up each input sample in an external table with linear interpolation.
+ *  @tags math, lookup, waveshaping
+ *  @see math.pack
+ *  @hint Convert bipolar audio to the table's zero-to-one input range before lookup.
+ */
 using table = complex_data_lut<SAMPLE_LOOKUP_TABLE_SIZE>;
+
+/** @node math.pack
+ *  Uses each sample as a normalized position in a slider pack and interpolates between sliders.
+ *  @tags math, lookup, sliderpack
+ *  @see math.table
+ */
 using pack = complex_data_lut<0>;
 
+/** @node math.map
+ *  Clips samples to an ascending input range and maps them linearly to an output range.
+ *  @param InputStart: Input value corresponding to the start of the output range.
+ *  @param InputEnd: Upper limit of the input range.
+ *  @param OutputStart: Output value at the lower input limit.
+ *  @param OutputEnd: Output value at the upper input limit.
+ *  @tags math, scaling, range
+ *  @hint To invert the mapping, reverse the output limits rather than the input limits.
+ */
 struct map: public mothernode
 {
     enum class Parameters
@@ -609,7 +606,6 @@ struct map: public mothernode
     SNEX_NODE(map);
     static constexpr bool isPolyphonic() { return false; }
     
-    SN_DESCRIPTION("A math operator that maps a signal from one range to another");
     SN_EMPTY_HANDLE_EVENT;
     SN_EMPTY_PREPARE;
     SN_EMPTY_RESET;
@@ -711,7 +707,6 @@ public:
 
 	SN_POLY_NODE_ID(OpType::getId());
 	SN_GET_SELF_AS_OBJECT(OpNode);
-	SN_DESCRIPTION(OpType::getDescription());
 	SN_EMPTY_HANDLE_EVENT;
 	
 	OpNode()
@@ -761,26 +756,177 @@ public:
 
 #define DEFINE_OP_NODE(monoName) template <int NV> using monoName = OpNode<Operations::monoName, NV>;
 
+/** @node math.mul
+ *  Multiplies each sample by a scalar.
+ *  @param Value: Linear gain factor.
+ *
+ *  Zero silences the signal and one leaves its amplitude unchanged.
+ *  @tags math, gain, multiply
+ *  @see math.div
+ */
 DEFINE_OP_NODE(mul);
+
+/** @node math.add
+ *  Adds a constant offset to every sample.
+ *  @param Value: Offset to add to the input.
+ *  @tags math, offset
+ *  @see math.sub
+ */
 DEFINE_OP_NODE(add);
+
+/** @node math.fill1
+ *  Replaces every sample with one.
+ *  @param Value: Unused. The output is always one.
+ *  @tags math, constant
+ *  @see math.clear
+ */
 DEFINE_MONO_OP_NODE(fill1);
+
+/** @node math.sub
+ *  Subtracts a constant offset from every sample.
+ *  @param Value: Amount to subtract from the input.
+ *  @tags math, offset
+ *  @see math.add
+ */
 DEFINE_OP_NODE(sub);
+
+/** @node math.div
+ *  Divides each sample by a positive scalar.
+ *  @param Value: Divisor. Zero or negative values silence the signal.
+ *  @tags math, divide
+ *  @see math.mul
+ */
 DEFINE_OP_NODE(div);
+
+/** @node math.tanh
+ *  Soft-clips the input with the hyperbolic tangent function.
+ *  @param Value: Linear gain applied before saturation.
+ *  @tags math, saturation, waveshaping
+ *  @see math.clip
+ */
 DEFINE_OP_NODE(tanh);
+
+/** @node math.fmod
+ *  Computes the floating-point remainder of each sample divided by a scalar.
+ *  @param Value: Divisor. Zero leaves the input unchanged.
+ *  @tags math, modulo, remainder
+ *  @see math.div
+ */
 DEFINE_OP_NODE(fmod);
+
+/** @node math.clip
+ *  Limits samples symmetrically in block processing.
+ *  @param Value: Positive limit. The lower limit is its negative.
+ *  @tags math, clipping
+ *  @see math.tanh
+ *  @warning Frame processing multiplies the original sample by the clamped value instead.
+ */
 DEFINE_OP_NODE(clip);
+
+/** @node math.sin
+ *  Computes the sine of each input sample in radians.
+ *  @param Value: Unused. Scale the input to change the phase range.
+ *  @tags math, trigonometry
+ *  @see math.pi
+ */
 DEFINE_MONO_OP_NODE(sin);
+
+/** @node math.pi
+ *  Multiplies each sample by pi and a scale factor.
+ *  @param Value: Multiplier for pi. Two maps a unit ramp to one full cycle in radians.
+ *  @tags math, phase
+ *  @see math.sin
+ */
 DEFINE_MONO_OP_NODE(pi);
+
+/** @node math.rect
+ *  Outputs one for samples at or above 0.5 and zero otherwise.
+ *  @param Value: Unused. The threshold is fixed at 0.5.
+ *  @tags math, threshold, gate
+ *  @see math.abs
+ */
 DEFINE_MONO_OP_NODE(rect);
+
+/** @node math.sig2mod
+ *  Converts a bipolar signal from -1 to 1 into a modulation signal from zero to one.
+ *  @param Value: Unused. The conversion is fixed.
+ *  @tags math, modulation, unipolar
+ *  @see math.mod2sig
+ */
 DEFINE_MONO_OP_NODE(sig2mod);
+
+/** @node math.mod2sig
+ *  Converts modulation from zero to one into a bipolar signal from -1 to 1.
+ *  @param Value: Unused. The conversion is fixed.
+ *  @tags math, modulation, bipolar
+ *  @see math.sig2mod
+ */
 DEFINE_MONO_OP_NODE(mod2sig);
+
+/** @node math.mod_inv
+ *  Subtracts each sample from one to invert a normalized modulation signal.
+ *  @param Value: Unused. The inversion is fixed.
+ *  @tags math, modulation, invert
+ *  @see math.inv
+ */
 DEFINE_MONO_OP_NODE(mod_inv);
+
+/** @node math.inv
+ *  Reverses signal polarity by negating every sample.
+ *  @param Value: Unused. The multiplier is fixed at -1.
+ *  @tags math, polarity, invert
+ *  @see math.mod_inv
+ */
 DEFINE_MONO_OP_NODE(inv);
+
+/** @node math.abs
+ *  Takes the absolute value of each sample for full-wave rectification.
+ *  @param Value: Unused. Negative samples always become positive.
+ *  @tags math, rectification
+ *  @see math.rect
+ */
 DEFINE_MONO_OP_NODE(abs);
+
+/** @node math.clear
+ *  Replaces every sample with zero.
+ *  @param Value: Unused. The output is always zero.
+ *  @tags math, silence
+ *  @see math.fill1
+ */
 DEFINE_MONO_OP_NODE(clear);
+
+/** @node math.square
+ *  Multiplies each sample by itself.
+ *  @param Value: Unused. The exponent is fixed at two.
+ *  @tags math, power
+ *  @see math.pow
+ */
 DEFINE_OP_NODE(square);
+
+/** @node math.intensity
+ *  Blends a constant one with the input to control modulation depth.
+ *  @param Value: Blend from constant one at zero to the original input at one.
+ *  @tags math, modulation, intensity
+ *  @see math.mul
+ */
 DEFINE_OP_NODE(intensity);
+
+/** @node math.sqrt
+ *  Takes the square root of each sample.
+ *  @param Value: Unused. The exponent is fixed at one half.
+ *  @tags math, power
+ *  @see math.square
+ *  @warning Negative samples are outside the real square root domain.
+ */
 DEFINE_OP_NODE(sqrt);
+
+/** @node math.pow
+ *  Raises each sample to a configurable power.
+ *  @param Value: Exponent applied to the input sample.
+ *  @tags math, power
+ *  @see math.square
+ *  @warning A fractional exponent can produce invalid results for negative inputs.
+ */
 DEFINE_OP_NODE(pow);
 
 template <typename ExpressionClass> struct expression_base
@@ -802,6 +948,14 @@ template <typename ExpressionClass> struct expression_base
 	}
 };
 
+/** @node math.expr
+ *  Evaluates a SNEX expression for every sample on each channel.
+ *  @param Value: Second argument passed to the expression alongside the input sample.
+ *  @property Code: Expression whose result replaces the current sample.
+ *  @property Debug: Enables logging of calculated values for inspection.
+ *  @tags math, expression, snex
+ *  @see control.cable_expr
+ */
 template <int NV, class ExpressionClass> using expr = OpNode<expression_base<ExpressionClass>, NV>;
 
 

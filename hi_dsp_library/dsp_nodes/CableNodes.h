@@ -1814,6 +1814,18 @@ namespace control
 		PolyData<Data, NV> state;
 	};
 
+	/** @node control.xfader
+	 *  Distributes fade coefficients across multiple outputs based on a single crossfade position
+	 *  and a selectable fade curve.
+	 *  @param Value: Crossfade position.
+	 *
+	 *  Move from zero to one to travel from the first output to the last in a sequential fade.
+	 *  @property NumParameters: Number of output slots.
+	 *  @property Mode: Fade curve
+	 *  @tags control, crossfade, modulation
+	 *  @warning Harmonics mode can produce values above 1.0 for higher output indices.
+	 *  @hint Connect the outputs to gain controls. The node distributes coefficients, not audio.
+	 */
 	template <typename ParameterClass, typename FaderClass> struct xfader: public pimpl::parameter_node_base<ParameterClass>,
 																		   public control::pimpl::templated_mode,
 																		   public pimpl::no_processing
@@ -1821,7 +1833,6 @@ namespace control
 		SN_NODE_ID("xfader");
 		SN_GET_SELF_AS_OBJECT(xfader);
 		SN_TEMPLATED_MODE_PARAMETER_NOSIGNAL_CONSTRUCTOR(xfader, ParameterClass, "faders");
-		SN_DESCRIPTION("Apply a crossfade to multiple outputs");
 
 		SN_ADD_SET_VALUE(xfader);
 

@@ -1,6 +1,6 @@
 PROJECT_NAME = Scriptnode
 ROOT_DIR = ../..
-INPUT = hi_dsp_library/dsp_nodes hi_dsp_library/node_api hi_dsp_library/node_docs/docs
+INPUT = hi_dsp_library/dsp_nodes hi_dsp_library/node_api hi_dsp_library/node_docs/docs hi_scripting/scripting/scriptnode/node_library
 FILE_PATTERNS = *.h *.hpp *.cpp
 RECURSIVE = YES
 EXCLUDE = hi_dsp_library/dsp_nodes/experimental

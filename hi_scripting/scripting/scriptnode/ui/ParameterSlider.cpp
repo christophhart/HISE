@@ -970,7 +970,16 @@ ParameterSlider::ParameterSlider(NodeBase* node_, int index_) :
 	setName(pTree[PropertyIds::ID].toString());
     setLearnable(node->getRootNetwork()->getRootNode() == node);
 
-    setTooltip(node->getId() + "." + getName());
+#if USE_BACKEND && HISE_INCLUDE_SCRIPTNODE_METADATA && HISE_INCLUDE_SCRIPTNODE_DOCS
+	if (parameterToControl != nullptr)
+	{
+		const auto path = node->getValueTree()[PropertyIds::FactoryPath].toString();
+		parameterHelp = docs::shortHelp(path, parameterToControl->getId());
+	}
+	setTooltip(node->getId() + "." + getName() + (parameterHelp.isEmpty() ? String() : "\n" + parameterHelp));
+#else
+	setTooltip(node->getId() + "." + getName());
+#endif
     
 	connectionListener.setTypesToWatch({ PropertyIds::Connections, PropertyIds::ModulationTargets, PropertyIds::Nodes });
 	connectionListener.setCallback(pTree.getRoot(), valuetree::AsyncMode::Asynchronously,
@@ -1101,6 +1110,10 @@ void ParameterSlider::checkEnabledState()
 		}
 	}
 
+#if USE_BACKEND && HISE_INCLUDE_SCRIPTNODE_METADATA && HISE_INCLUDE_SCRIPTNODE_DOCS
+	if (parameterHelp.isNotEmpty())
+		tt << "\n" << parameterHelp;
+#endif
 	setTooltip(tt);
 
 	if (modulationActive || externalModulationIndex != -1)

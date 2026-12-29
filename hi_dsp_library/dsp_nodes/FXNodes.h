@@ -41,6 +41,15 @@ using namespace snex::Types;
 namespace fx
 {
 
+/** @node fx.sampleandhold
+ *  Reduces the effective sample rate by repeating captured samples on each channel.
+ *  @param Counter: Number of samples to hold after each capture.
+ *
+ *  The counter is rounded to a whole number. A setting of one repeats each sample once.
+ *  @callback reset: Clears the held values and captures a fresh sample on the next frame.
+ *  @tags fx, sample rate, lo-fi
+ *  @see fx.bitcrush
+ */
 template <int V> class sampleandhold : public polyphonic_base
 {
 public:
@@ -61,7 +70,6 @@ public:
 
 	SN_POLY_NODE_ID("sampleandhold");
 	SN_GET_SELF_AS_OBJECT(sampleandhold);
-	SN_DESCRIPTION("A sample and hold effect node");
 
 	SN_EMPTY_HANDLE_EVENT;
 
@@ -174,6 +182,15 @@ template <typename T> static void getBitcrushedValue(T& data, float bitDepth, bo
 	
 }
 
+/** @node fx.bitcrush
+ *  Quantizes sample amplitudes to simulate a lower bit depth.
+ *  @param BitDepth: Resolution in bits. Lower values produce coarser steps.
+ *  @param Mode: Selects the rounding rule for all voices.
+ *
+ *  Bipolar rounds both polarities toward zero. DC can introduce a small offset.
+ *  @tags fx, distortion, quantization, lo-fi
+ *  @see fx.sampleandhold
+ */
 template <int V> class bitcrush : public polyphonic_base
 {
 public:
@@ -195,7 +212,6 @@ public:
 
 	SN_POLY_NODE_ID("bitcrush");
 	SN_GET_SELF_AS_OBJECT(bitcrush);
-	SN_DESCRIPTION("A bitcrusher effect node");
 
 	SN_EMPTY_HANDLE_EVENT;
 
@@ -235,6 +251,14 @@ private:
     bool bipolar = false;
 };
 
+/** @node fx.phase_delay
+ *  Shifts the phase of the signal with a first-order allpass filter.
+ *  @param Frequency: Frequency in Hz used to calculate the allpass coefficient.
+ *  @callback reset: Clears the previous allpass sample on each channel.
+ *  @tags fx, phase, allpass
+ *  @see filters.allpass
+ *  @hint Mix with the original signal to hear cancellation from the phase shift.
+ */
 template <int NV> class phase_delay : public polyphonic_base
 {
 public:
@@ -256,7 +280,6 @@ public:
 
 	SN_POLY_NODE_ID("phase_delay");
 	SN_GET_SELF_AS_OBJECT(phase_delay);
-	SN_DESCRIPTION("A phase delay for comb filtering");
 	SN_EMPTY_HANDLE_EVENT;
 
 	phase_delay();
@@ -296,6 +319,24 @@ public:
 	double sr = 44100.0;
 };
 
+// Width stays undocumented: setWidth currently writes damping.
+/** @node fx.reverb
+ *  Applies the JUCE reverb without mixing in the dry signal.
+ *
+ *  Parallel comb filters and series allpass filters produce a diffuse reverb tail.
+ *  @param Damping: High-frequency absorption in the reverb tail.
+ *
+ *  Higher values make high frequencies decay faster than low frequencies.
+ *  @param Size: Room size controlling the length of the reverb tail.
+ *
+ *  Larger values increase feedback in the comb filters. Size is not a decay time in seconds.
+ *  @callback reset: Clears the comb and allpass delay buffers, cutting off the reverb tail immediately.
+ *  @callback process: Applies reverb in place without mixing in the dry signal.
+ *  @callback processFrame: Applies reverb to one frame without mixing in the dry signal.
+ *  @tags fx, reverb, spatial
+ *  @see filters.convolution
+ *  @hint Use a parallel dry path to blend the original signal with the reverb.
+ */
 class reverb : public HiseDspBase
 {
 public:
@@ -318,7 +359,6 @@ public:
 
 	SN_NODE_ID("reverb");
 	SN_GET_SELF_AS_OBJECT(reverb);
-	SN_DESCRIPTION("The default JUCE reverb implementation");
 
 	bool isPolyphonic() const { return false; }
 
@@ -415,6 +455,13 @@ struct VoiceData
 	time_stretcher stretcher;
 };
 
+/** @node fx.pitch_shift
+ *  Shifts pitch by resampling and stretching the result to the original block length.
+ *  @param FreqRatio: Pitch multiplier. One preserves pitch, two raises it by an octave.
+ *  @callback reset: Restarts the stretcher and clears the resampling position and sample history.
+ *  @tags fx, pitch, resampling
+ *  @warning Use block processing. Single-frame processing is not supported.
+ */
 template <int NV> class pitch_shift: public HiseDspBase,
 									 public polyphonic_base
 {
@@ -439,7 +486,6 @@ public:
 
 	SN_POLY_NODE_ID("pitch_shift");
 	SN_GET_SELF_AS_OBJECT(pitch_shift);
-	SN_DESCRIPTION("A pitch shifting node using the signalsmith timestretcher");
 	SN_EMPTY_HANDLE_EVENT;
 
 	void createParameters(ParameterDataList& data) override
@@ -520,6 +566,16 @@ public:
 };
 
 
+/** @node fx.haas
+ *  Positions a stereo signal by delaying one channel by up to 20 milliseconds.
+ *  @param Position: Negative values delay the right channel and positive values delay the left.
+ *
+ *  Zero removes the delay from both channels. The magnitude sets the delay time.
+ *  @callback reset: Clears both delay lines so previously buffered samples cannot play back.
+ *  @tags fx, stereo, delay, panning
+ *  @see jdsp.jpanner
+ *  @warning Check the mono mix for cancellation between the delayed and undelayed channels.
+ */
 template <int V> class haas : public HiseDspBase,
 							  public polyphonic_base
 {
@@ -547,7 +603,6 @@ public:
 
 	SN_POLY_NODE_ID("haas");
 	SN_GET_SELF_AS_OBJECT(haas);
-	SN_DESCRIPTION("A Haas effect (simulate stereo position using delay)");
 	SN_EMPTY_HANDLE_EVENT;
 
 	void createParameters(ParameterDataList& data) override;

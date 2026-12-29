@@ -23,3 +23,5 @@
 ## Refinements - Contract updates
 
 - C5.4: Place qualified @node Javadoc above the public class, template, using alias or alias-generating macro invocation. This supersedes separate pilot prose files and SN_DESCRIPTION on migrated builtins; migrate dependent readers before removal.
+
+- C5.4: Review exploration reports alongside final website prose and follow meaningful delegated callbacks into their implementations. This supersedes relying on final prose or delegation alone to establish callback behavior.

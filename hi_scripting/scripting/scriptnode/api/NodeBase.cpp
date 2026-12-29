@@ -898,7 +898,13 @@ void NodeBase::handleHiseEvent(HiseEvent& e)
 }
 
 String NodeBase::getNodeDescription() const
-{ return {}; }
+{
+#if USE_BACKEND && HISE_INCLUDE_SCRIPTNODE_METADATA && HISE_INCLUDE_SCRIPTNODE_DOCS
+	return docs::shortHelp(getValueTree()[PropertyIds::FactoryPath].toString());
+#else
+	return {};
+#endif
+}
 
 ParameterDataList NodeBase::createInternalParameterList()
 { return {}; }

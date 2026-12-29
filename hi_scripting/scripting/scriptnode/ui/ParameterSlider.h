@@ -286,6 +286,9 @@ struct ParameterSlider : public Slider,
 	
 
 	WeakReference<NodeBase::Parameter> parameterToControl;
+#if USE_BACKEND && HISE_INCLUDE_SCRIPTNODE_METADATA && HISE_INCLUDE_SCRIPTNODE_DOCS
+	String parameterHelp;
+#endif
 	ValueToTextConverter vtc;
 	ValueTree pTree;
 	ParameterKnobLookAndFeel laf;

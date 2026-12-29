@@ -29,6 +29,11 @@ Neither the tree nor reconstructed graph text is executable SNEX. Keep authoring
 `HISE_INCLUDE_SCRIPTNODE_DOCS` help independent of SNEX API docs and the legacy scriptnode database.
 Removing prose must not change signatures, placement, conversion or validation. Do not infer structure from help.
 
+- Author qualified `@node` help at the public declaration or alias invocation. Regenerate with
+  [Scriptnode.hizy](../../tools/hizywizard/Scriptnode.hizy); do not load website files at runtime.
+  The backend looks up the factory path at interpreted node creation and the parameter ID at slider
+  construction. Missing help preserves the legacy description or tooltip. Detailed prose, notes and
+  links belong in the catalogue, not the short tooltip. See [authoring](../style/snex-api-documentation.md).
 - Build explicitly on the authoring thread. [Factory::node<T>](../../hi_dsp_library/node_docs/Helpers.h)
   constructs a temporary safe type, calls `createParameters`, copies parameter PODs and choice names, then
   stable-sorts by `info.index`. Dense position is the resulting vector offset; `info.index` remains the

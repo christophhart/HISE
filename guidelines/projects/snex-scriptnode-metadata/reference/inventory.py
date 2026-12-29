@@ -198,8 +198,21 @@ def report():
 			families.add(name)
 	if families != {path.split('.')[0] for path in paths}:
 		raise ValueError('Review DspNetwork factory ownership')
-	help_ids = {name for file in (DOCS / 'docs').glob('*.cpp') for name in
-		re.findall(r'/\*\*\s*@node\s+([\w.]+)', file.read_text(encoding='utf-8'))}
+	config = ROOT / 'tools/hizywizard/Scriptnode.hizy'
+	settings = dict(line.split(' = ', 1) for line in config.read_text().splitlines() if ' = ' in line)
+	root = (config.parent / settings['ROOT_DIR']).resolve()
+	excluded = [root / path for path in settings['EXCLUDE'].split()]
+	help_locations = {}
+	for folder in settings['INPUT'].split():
+		for pattern in settings['FILE_PATTERNS'].split():
+			for file in (root / folder).rglob(pattern):
+				if any(path in file.parents for path in excluded):
+					continue
+				for name in re.findall(r'/\*\*\s*@node\s+([\w.]+)', file.read_text(encoding='utf-8')):
+					if name in help_locations:
+						raise ValueError(f'Duplicate @node {name}: {help_locations[name]} and {file}')
+					help_locations[name] = file
+	help_ids = set(help_locations)
 	if (records | jit.keys() | table.keys() | help_ids) - paths:
 		raise ValueError((records | jit.keys() | table.keys() | help_ids) - paths)
 	if Counter(row[0] for row in rows) != Counter(paths) + Counter({'core.faust': 1}):

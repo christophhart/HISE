@@ -35,6 +35,12 @@
 - Verify Hizywizard discovers class, template, alias and both math macro forms by path exactly once. Check regenerated pilot help, no duplicate builtin descriptions and no dependency on prose with docs disabled.
 - Verify resolved help in HISE, LSP and the API projection against the inventory. Check the migration and regeneration cases under C5; retain reviewed exceptions such as reverb Width.
 
+- Sync progress: Reconciled all three website sources against 195 live factory paths. Each covers 194 paths; only control.minmax2norm is missing.
+
+- Sync progress: archive - [History](HISTORY.md#c5.4---migrate-native-help-and-verify-api-projection)
+
+- Sync progress: Native help now covers 59 factory paths, including completed analyse, dynamics, filters, fx and jdsp families plus math.expr. Passed 59 binding checks, 22 LSP/OpenAPI tests and 27 graph foundation tests. Remaining families, search tags, website projection and final verification are outstanding.
+
 ## C5 - Library-wide extraction, one-time migration and consumer coverage
 
 - Automate inventory comparisons for missing structural facts, registrations and documentation. Collect C5.1-C5.4 evidence and run the combined regression checks below.

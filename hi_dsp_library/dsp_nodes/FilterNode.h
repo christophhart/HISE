@@ -71,7 +71,6 @@ public:
 	{};
 
 	SN_GET_SELF_AS_OBJECT(FilterNodeBase);
-	SN_DESCRIPTION("A filter node");
 
 	SN_EMPTY_HANDLE_EVENT;
 	SN_EMPTY_INITIALISE;
@@ -159,14 +158,134 @@ extern template class FilterNodeBase<className, NUM_POLYPHONIC_VOICES>; \
 using polyName = FilterNodeBase<hise::MultiChannelFilter<className>, NUM_POLYPHONIC_VOICES>; 
 #endif
 
+/** @node filters.svf
+ *  Filters audio with a state variable filter and selectable responses.
+ *  @param Frequency: Cutoff or centre frequency in Hz, depending on the mode.
+ *  @param Q: Resonance around the selected frequency.
+ *  @param Gain: Unused by this filter. Use svf_eq for boost or cut.
+ *  @param Mode: Selects the filter response, including bandpass and notch.
+ *  @param Smoothing: Time in seconds for continuous controls to reach their targets.
+ *  @param Enabled: Turn off to pass the input through unchanged.
+ *  @callback reset: Clears the integrator history and applies the current control targets immediately.
+ *  @tags filters, state variable, resonance
+ *  @see filters.svf_eq
+ */
 DEFINE_FILTER_NODE_TEMPLATE2(svf, StateVariableFilterSubType);
+
+/** @node filters.biquad
+ *  Applies a second-order filter with selectable cutoff, shelf and peak responses.
+ *  @param Frequency: Cutoff or centre frequency in Hz.
+ *  @param Q: Resonance or bandwidth control for modes that use it.
+ *  @param Gain: Boost or cut in dB for shelf and peak modes.
+ *  @param Mode: Selects the biquad response. Switching modes clears the filter history.
+ *  @param Smoothing: Time in seconds for continuous controls to reach their targets.
+ *  @param Enabled: Turn off to pass the input through unchanged.
+ *  @callback reset: Clears the previous samples on every channel and ends parameter ramps.
+ *  @tags filters, biquad, eq
+ *  @see filters.svf_eq
+ *  @warning Changing Mode during playback can produce a click even with smoothing enabled.
+ */
 DEFINE_FILTER_NODE_TEMPLATE2(biquad, StaticBiquadSubType);
+
+/** @node filters.one_pole
+ *  Rolls off high or low frequencies with a gentle first-order slope.
+ *  @param Frequency: Cutoff frequency in Hz.
+ *  @param Q: Unused. This filter has no resonance control.
+ *  @param Gain: Unused. Neither mode provides gain adjustment.
+ *  @param Mode: Selects lowpass or highpass filtering.
+ *  @param Smoothing: Cutoff smoothing time in seconds.
+ *  @param Enabled: Turn off to pass the input through unchanged.
+ *  @callback reset: Clears the stored sample for each channel and applies the target cutoff.
+ *  @tags filters, lowpass, highpass
+ *  @see filters.biquad
+ */
 DEFINE_FILTER_NODE_TEMPLATE2(one_pole, SimpleOnePoleSubType);
+
+/** @node filters.ring_mod
+ *  Multiplies the input by a sine oscillator to create sum and difference frequencies.
+ *  @param Frequency: Oscillator frequency in Hz.
+ *  @param Q: Blend from the original signal at minimum to full ring modulation at maximum.
+ *  @param Gain: Unused by the ring modulator.
+ *  @param Mode: Unused. The oscillator waveform is fixed.
+ *  @param Smoothing: Time in seconds for frequency and mix changes.
+ *  @param Enabled: Turn off to pass the input through unchanged.
+ *  @callback reset: Restarts the modulation oscillator at phase zero.
+ *  @tags filters, ring modulation, oscillator
+ *  @hint Increase Q if changing Frequency has no audible effect.
+ */
 DEFINE_FILTER_NODE_TEMPLATE2(ring_mod, RingmodFilterSubType);
+
+/** @node filters.allpass
+ *  Shifts phase through a cascade of allpass stages with feedback.
+ *  @param Frequency: Frequency in Hz that controls the phase shift.
+ *  @param Q: Feedback amount for the allpass cascade.
+ *  @param Gain: Unused by the allpass cascade.
+ *  @param Mode: Unused. The cascade has a fixed response type.
+ *  @param Smoothing: Time in seconds for frequency and feedback changes.
+ *  @param Enabled: Turn off to pass the input through unchanged.
+ *  @callback reset: Ends parameter ramps without clearing the internal allpass history.
+ *  @tags filters, phase, phaser
+ *  @see fx.phase_delay
+ *  @hint Mix with a dry path to turn phase differences into audible notches.
+ */
 DEFINE_FILTER_NODE_TEMPLATE2(allpass, PhaseAllpassSubType);
+
+/** @node filters.ladder
+ *  Attenuates high frequencies with a resonant four-pole ladder lowpass filter.
+ *  @param Frequency: Lowpass cutoff in Hz.
+ *  @param Q: Resonance around the cutoff.
+ *  @param Gain: Unused by the ladder filter.
+ *  @param Mode: Unused. The response is always lowpass.
+ *  @param Smoothing: Time in seconds for cutoff and resonance changes.
+ *  @param Enabled: Turn off to pass the input through unchanged.
+ *  @callback reset: Clears the four filter stages and ends parameter ramps.
+ *  @tags filters, ladder, lowpass
+ *  @see filters.moog
+ */
 DEFINE_FILTER_NODE_TEMPLATE2(ladder, LadderSubType);
+
+/** @node filters.moog
+ *  Applies a resonant lowpass response modelled on a transistor ladder filter.
+ *  @param Frequency: Lowpass cutoff in Hz.
+ *  @param Q: Resonance around the cutoff.
+ *  @param Gain: Unused by this filter.
+ *  @param Mode: Unused. The response is always lowpass.
+ *  @param Smoothing: Time in seconds for cutoff and resonance changes.
+ *  @param Enabled: Turn off to pass the input through unchanged.
+ *  @callback reset: Clears the filter history for each channel and ends parameter ramps.
+ *  @tags filters, ladder, resonance
+ *  @see filters.ladder
+ */
 DEFINE_FILTER_NODE_TEMPLATE2(moog, MoogFilterSubType);
+
+/** @node filters.svf_eq
+ *  Shapes the spectrum with a state variable equalizer offering shelf, peak and cutoff modes.
+ *  @param Frequency: Cutoff or centre frequency in Hz.
+ *  @param Q: Resonance or bandwidth of the selected response.
+ *  @param Gain: Boost or cut in dB for shelf and peak modes.
+ *  @param Mode: Selects the equalizer response.
+ *  @param Smoothing: Time in seconds for continuous controls to reach their targets.
+ *  @param Enabled: Turn off to pass the input through unchanged.
+ *  @callback reset: Clears the integrator states and ends parameter ramps.
+ *  @tags filters, state variable, eq
+ *  @see filters.svf
+ *  @see filters.biquad
+ */
 DEFINE_FILTER_NODE_TEMPLATE2(svf_eq, StateVariableEqSubType);
+
+/** @node filters.linkwitzriley
+ *  Splits frequencies with a fourth-order Linkwitz-Riley crossover response.
+ *  @param Frequency: Crossover frequency in Hz.
+ *  @param Q: Unused. The crossover has a fixed resonance.
+ *  @param Gain: Unused. Adjust band levels after the crossover.
+ *  @param Mode: Selects the crossover response.
+ *  @param Smoothing: Crossover frequency smoothing time in seconds.
+ *  @param Enabled: Turn off to pass the input through unchanged.
+ *  @callback reset: Clears both highpass and lowpass histories and applies the target frequency.
+ *  @tags filters, crossover, multiband
+ *  @see jdsp.jlinkwitzriley
+ *  @hint Use matched crossover frequencies on parallel lowpass and highpass paths.
+ */
 DEFINE_FILTER_NODE_TEMPLATE2(linkwitzriley, LinkwitzRiley);
 
 #undef DEFINE_FILTER_NODE_TEMPLATE2

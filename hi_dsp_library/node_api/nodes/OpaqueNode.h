@@ -285,6 +285,13 @@ struct OpaqueNode
 
 	void fillParameterList(ParameterDataList& d);
 	String getDescription() const { return description; }
+#if USE_BACKEND
+	void setDescriptionIfPresent(const String& text)
+	{
+		if (text.isNotEmpty())
+			description = text;
+	}
+#endif
 	bool hasTail() const { return properties.hasTail; }
 	bool isSuspendedOnSilence() const { return properties.isSuspendedOnSilence; }
 

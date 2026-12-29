@@ -982,7 +982,6 @@ Result Catalogue::createBuiltin(Catalogue& output)
 
 	for (auto& n : pilot)
 	{
-		docs::describe(n);
 		if (auto r = catalogue.add(std::move(n)); r.failed())
 			return r;
 	}

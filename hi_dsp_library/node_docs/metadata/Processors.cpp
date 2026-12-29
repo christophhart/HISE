@@ -49,6 +49,8 @@ Result Catalogue::addProcessors()
 	}
 	// The convolution frame entry asserts. It is not a paired block/frame SNEX import.
 	using Audio = data::external::audiofile<0>;
-	return add(Factory{"filters"}.registeredNode<wrap::data<filters::convolution, Audio>>());
+	auto convolution = Factory{"filters"}.registeredNode<wrap::data<filters::convolution, Audio>>();
+	return add(NodeBuilder(std::move(convolution))
+		.callbacks({ Callback::Prepare, Callback::Reset, Callback::Process, Callback::SetExternalData }).build());
 }
 }

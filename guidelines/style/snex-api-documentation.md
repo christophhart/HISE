@@ -187,9 +187,16 @@ it, not its position. Keep specialized fluent hints such as `withVectorMath` and
 The scriptnode catalogue validates parameter, property, output and callback IDs separately, then
 checks generated links after all families register. See the [Debug binding checks](../../tools/snex_compiler/README.md#builtin-javadoc-binding-checks).
 
-For scriptnode examples, see the [pilot blocks](../../hi_dsp_library/node_docs/docs/). Regenerate with
+Place `@node` immediately above the public class, template declaration or alias. For macro-generated
+aliases, document each invocation, not the macro definition. See [fx.reverb](../../hi_dsp_library/dsp_nodes/FXNodes.h),
+[envelope.ahdsr](../../hi_dsp_library/dsp_nodes/EnvelopeNodes.h) and the [math aliases](../../hi_dsp_library/dsp_nodes/MathNodes.h).
+Keep the first paragraph of each node and parameter plain text for editor tooltips. Regenerate with
 `hizywizard tools/hizywizard/Scriptnode.hizy`. Use `@callback process:` once for the registered overloads.
 Keep `@param Gate:` distinct from `@output Gate:` and leave choice lists and defaults to registration.
+Document observable callback effects, not empty handlers or delegation. Follow calls into the processor:
+`fx.reverb` cuts off its tail on reset, whereas `filters.ring_mod` restarts its oscillator. Check exploration
+notes against the implementation; the website need not mention callbacks. Keep the public parameter ID
+when a shared wrapper exposes an unused input, and explain the limitation explicitly.
 The pilot keeps related paths outside the registered catalogue fluent rather than adding unresolved `@see` links.
 
 Scriptnode catalogue v4 keeps node details, returns, tags, related paths, ordered admonitions (kind, title,

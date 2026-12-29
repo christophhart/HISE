@@ -148,6 +148,17 @@ template <bool NormalisedModulation=true> struct jmod: public data::display_buff
 }
 
 
+/** @node jdsp.jcompressor
+ *  Compresses peaks above a threshold and reports gain reduction as modulation.
+ *  @param Treshold: Level in dB above which compression begins.
+ *  @param Ratio: Input level change in dB required for a 1 dB output change above threshold.
+ *  @param Attack: Time in milliseconds for the detector to follow rising levels.
+ *  @param Release: Time in milliseconds for the detector to follow falling levels.
+ *  @callback reset: Clears the detector envelope so previous peaks no longer affect compression.
+ *  @callback handleModulation: Reports zero for unity gain and one for complete attenuation.
+ *  @tags jdsp, dynamics, compressor
+ *  @see dynamics.comp
+ */
 struct jcompressor : public jdsp::base::jwrapper<juce::dsp::Compressor<float>, 1>,
 					 public jdsp::base::jmod<true>
 {
@@ -188,6 +199,15 @@ struct jcompressor : public jdsp::base::jwrapper<juce::dsp::Compressor<float>, 1
 	void createParameters(ParameterDataList& d) override;
 };
 
+/** @node jdsp.jlinkwitzriley
+ *  Filters a signal with a fourth-order Linkwitz-Riley crossover.
+ *  @param Frequency: Crossover frequency in Hz.
+ *  @param Type: Selects lowpass, highpass or allpass output.
+ *  @callback reset: Clears the four filter states on each channel.
+ *  @tags jdsp, filter, crossover
+ *  @see filters.linkwitzriley
+ *  @hint Use matched lowpass and highpass frequencies on parallel paths to split the signal into bands.
+ */
 struct jlinkwitzriley : public base::jwrapper<juce::dsp::LinkwitzRileyFilter<float>, 1>,
 						public data::filter_base
 {
@@ -256,6 +276,14 @@ struct jlinkwitzriley : public base::jwrapper<juce::dsp::LinkwitzRileyFilter<flo
 	void createParameters(ParameterDataList& d) override;
 };
 
+/** @node jdsp.jpanner
+ *  Positions a stereo signal by adjusting the left and right channel gains.
+ *  @param Pan: Stereo position from -1 at the left to 1 at the right.
+ *  @param Rule: Panning law that determines the channel gains across the stereo field.
+ *  @callback reset: Ends any ongoing pan ramp and sets both gains to their targets.
+ *  @tags jdsp, stereo, panning
+ *  @see fx.haas
+ */
 template <int NV> struct jpanner : public base::jwrapper<juce::dsp::Panner<float>, NV>,
 							       public polyphonic_base
 {
@@ -315,13 +343,6 @@ template <typename DT, int NV> struct jdelay_base : public base::jwrapper<DT, NV
 
 	static constexpr bool isPolyphonic() { return NV > 1; }
 
-	static juce::String getDescription()
-	{
-		if constexpr (std::is_same<DT, LinearDelay>()) return "A linear interpolating delay line with low computational cost and a low-pass filtering effect.";
-		else if constexpr (std::is_same<DT, ThiranDelay>()) return "A delay line using the thiran interpolation. Good performance, flat amplitude response but not suitable for fast modulation";
-		else if constexpr (std::is_same<DT, CubicDelay>())  return "A delay line using a 3rd order Lagrange interpolator. Flat amplitude response, modulatable but the highest CPU usage";
-		else return "";
-	};
 
 	jdelay_base():
 	  polyphonic_base(getStaticId(), false)
@@ -407,10 +428,53 @@ template <typename DT, int NV> struct jdelay_base : public base::jwrapper<DT, NV
     double currentSize = -1.0;
 };
 
+/** @node jdsp.jdelay
+ *  Delays audio with linear interpolation between adjacent samples.
+ *
+ *  Fractional delays can attenuate high frequencies. Integer sample delays avoid this loss.
+ *  @param Limit: Maximum delay in milliseconds. Changing it resizes and clears the delay line.
+ *  @param DelayTime: Delay in milliseconds, bounded by the current limit.
+ *  @callback reset: Clears buffered audio and returns both read and write positions to the start.
+ *  @tags jdsp, delay, linear
+ *  @see jdsp.jdelay_cubic
+ *  @see jdsp.jdelay_thiran
+ *  @warning Set Limit before playback. Modulate DelayTime instead to avoid reallocating the buffer.
+ */
 template <int NV> using jdelay = jdelay_base<LinearDelay, NV>;
+
+/** @node jdsp.jdelay_thiran
+ *  Delays audio with a Thiran allpass interpolator to preserve magnitude at fractional delays.
+ *  @param Limit: Maximum delay in milliseconds. Changing it resizes and clears the delay line.
+ *  @param DelayTime: Delay in milliseconds, bounded by the current limit.
+ *  @callback reset: Clears the delay buffer and the allpass interpolation history.
+ *  @tags jdsp, delay, allpass
+ *  @see jdsp.jdelay_cubic
+ *  @warning Use cubic interpolation for rapid delay modulation. Thiran interpolation retains state.
+ */
 template <int NV> using jdelay_thiran = jdelay_base<ThiranDelay, NV>;
+
+/** @node jdsp.jdelay_cubic
+ *  Delays audio with third-order Lagrange interpolation for modulated fractional delays.
+ *  @param Limit: Maximum delay in milliseconds. Changing it resizes and clears the delay line.
+ *  @param DelayTime: Delay in milliseconds, bounded by the current limit.
+ *  @callback reset: Clears buffered audio and restarts the read and write positions.
+ *  @tags jdsp, delay, cubic
+ *  @see jdsp.jdelay
+ *  @warning Modulate DelayTime rather than Limit to avoid reallocating the buffer during playback.
+ */
 template <int NV> using jdelay_cubic = jdelay_base<CubicDelay, NV>;
 
+/** @node jdsp.jchorus
+ *  Blends a modulated delay with the original signal to create a chorus effect.
+ *  @param CentreDelay: Delay in milliseconds around which the oscillator sweeps.
+ *  @param Depth: Amount of delay modulation.
+ *  @param Feedback: Amount and polarity of delayed signal fed back into the delay line.
+ *  @param Rate: Modulation oscillator frequency in Hz.
+ *  @param Mix: Blend from dry at zero to fully delayed at one.
+ *  @callback reset: Clears the delay and feedback history and restarts the modulation oscillator.
+ *  @tags jdsp, chorus, modulation, delay
+ *  @see jdsp.jdelay
+ */
 struct jchorus: public base::jwrapper<juce::dsp::Chorus<float>, 1>
 {
 	SNEX_NODE(jchorus);

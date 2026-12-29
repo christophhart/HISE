@@ -40,6 +40,19 @@ using namespace juce;
 namespace filters
 {
 
+/** @node filters.convolution
+ *  Convolves audio with an impulse response loaded from an external audio file.
+ *  @param Gate: Enables or disables convolution processing.
+ *  @param Predelay: Delay in milliseconds before the convolved signal arrives.
+ *  @param Damping: Level in dB toward the end of the impulse response.
+ *  @param HiCut: Cutoff frequency in Hz for high-frequency attenuation.
+ *  @param Multithread: Allows background processing of the convolution tail.
+ *  @callback setExternalData: Loads the impulse response from the attached audio file.
+ *  @callback reset: Clears the predelay and convolution history, cutting off the current tail.
+ *  @tags filters, convolution, impulse response, reverb
+ *  @see fx.reverb
+ *  @warning Use a block size greater than one. Single-frame processing is not supported.
+ */
 struct convolution : public data::base,
 	public ConvolutionEffectBase
 {
@@ -65,7 +78,6 @@ struct convolution : public data::base,
 
 	SN_NODE_ID("convolution");
 	SN_GET_SELF_AS_OBJECT(convolution);
-	SN_DESCRIPTION("A convolution reverb node");
 
 	SN_EMPTY_HANDLE_EVENT;
 	SN_EMPTY_INITIALISE;

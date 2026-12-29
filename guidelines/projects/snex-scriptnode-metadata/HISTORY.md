@@ -206,3 +206,20 @@ Revisit these source observations at wrap-up. See the [C5.3 family review](refer
 ### Acceptance
 
 - Deliver reviewed family batches against the inventory. Verify DSL compilation and actual handwritten SNEX instantiation and processing for applicable entries. Document context-specific exclusions, not silent omissions.
+
+
+## C5.4 - Migrate native help and verify API projection
+
+### Implementation reflection
+
+#### Discoveries
+
+- math.clip clamps samples in block mode but multiplies by the clamped sample in frame mode. The discrepancy was documented without changing DSP.
+- The enrichment guide requests reset behavior, but the fx.reverb exploration stopped at r.reset() and the final website prose omitted reset entirely. Following the JUCE delegation exposed the actual delay-buffer behavior.
+- dynamics.gate and dynamics.limiter ignore Ratio despite enrichment claims, and filters.allpass retains internal filter history on reset. Help records the observed implementation behavior without DSP changes.
+
+<!-- end implementation reflection -->
+
+- archive: Migrated the three help pilots and 24 math nodes to native Javadoc. Added qualified help lookup for node creation and parameter tooltips. Hizywizard regeneration passed.
+
+- archive: Removed the empty fx.reverb handleHiseEvent description and documented reset clearing the comb and allpass delay buffers. Regenerated and verified help.

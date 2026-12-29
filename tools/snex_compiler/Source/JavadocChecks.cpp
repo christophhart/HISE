@@ -328,9 +328,25 @@ static int testJavadoc(const juce::File& fixture)
 	check("pilot/choices", scriptnode::docs::markdown(*fader, "Mode").contains(
 	      "Fade curve: Switch, Linear, Overlap, Squared, RMS, Cosine, Cosine Half, Harmonics, Threshold. "
 	      "Default: `Linear`."));
-	check("pilot/warning", fader->documentation.notes.size() == 1
+	check("pilot/warning", fader->documentation.notes.size() == 2
 	      && fader->documentation.notes[0].kind == "warning"
+	      && fader->documentation.notes[1].kind == "hint"
 	      && scriptnode::docs::markdown(*fader).contains("Harmonics mode can produce values above 1.0"));
+	check("pilot/reset", text(*projected, "reset").contains("comb and allpass delay buffers")
+	      && reverb->documentation.get(Help::CallbackHelp, "handleHiseEvent").isEmpty());
+	auto hasHelp = [&](const String& path, Help::Kind kind, const String& id, const String& phrase)
+	{
+		auto node = loaded.find(path);
+		return node && node->documentation.get(kind, id).contains(phrase);
+	};
+	check("processors/reset", hasHelp("filters.convolution", Help::CallbackHelp, "reset", "predelay")
+	      && hasHelp("filters.ring_mod", Help::CallbackHelp, "reset", "phase zero")
+	      && hasHelp("jdsp.jdelay_thiran", Help::CallbackHelp, "reset", "allpass")
+	      && hasHelp("dynamics.limiter", Help::CallbackHelp, "reset", "lookahead"));
+	check("processors/public_ids", hasHelp("jdsp.jcompressor", Help::ParameterHelp, "Treshold", "dB")
+	      && hasHelp("dynamics.comp", Help::ParameterHelp, "Threshhold", "dB")
+	      && hasHelp("dynamics.gate", Help::ParameterHelp, "Ratio", "Unused")
+	      && hasHelp("dynamics.updown_comp", Help::ParameterHelp, "RMS", "30 ms"));
 	const auto& env = envelope->documentation;
 	check("pilot/gate", env.get(Help::ParameterHelp, "Gate")
 	      == "Opens or releases the envelope. Note events can also drive this input."

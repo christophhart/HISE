@@ -69,6 +69,7 @@ Result Catalogue::addSources()
 		n.processesEvents = n.factoryPath == "analyse.oscilloscope" ? S::Yes : S::No;
 		using I = Callback::Implementation;
 		n.callbacks.push_back({ Callback::HandleHiseEvent, n.processesEvents == S::Yes ? I::Active : I::Empty });
+		n.callbacks.push_back({ Callback::Reset, I::Active });
 		n.callbacks.push_back({ Callback::Process, I::Active });
 		n.callbacks.push_back({ Callback::ProcessFrame, I::Empty });
 		if (auto r = add(std::move(n)); r.failed()) return r;

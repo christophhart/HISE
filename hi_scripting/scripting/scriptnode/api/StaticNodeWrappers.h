@@ -262,6 +262,10 @@ public:
 	template <typename T, bool AddDataOffsetToUIPtr, bool UseNodeBaseAsUI=false> void init()
 	{
 		obj.getWrappedObject().template create<T>();
+#if USE_BACKEND && HISE_INCLUDE_SCRIPTNODE_METADATA && HISE_INCLUDE_SCRIPTNODE_DOCS
+		const auto path = asWrapperNode()->getValueTree()[PropertyIds::FactoryPath].toString();
+		obj.getWrappedObject().setDescriptionIfPresent(docs::shortHelp(path));
+#endif
 
 		if constexpr (AddDataOffsetToUIPtr && std::is_base_of<data::pimpl::provider_base, typename T::ObjectType>())
 		{

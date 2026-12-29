@@ -573,7 +573,7 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         self.assertIn('absorption', damping)
         self.assertNotIn('Stereo width', help_at(1, 24))
         source = ('#include <fx>\nfx::reverb r;\nvoid test(ProcessData<2>& data)\n{\n'
-                  '    r.setDamping(0.5);\n    r.process(data);\n}')
+                  '    r.setDamping(0.5);\n    r.process(data);\n    r.reset();\n}')
         self.server.send(change(uri, 2, source))
         self.assertIn(summary, help_at(1, 6))
         setter = help_at(4, 9)
@@ -583,6 +583,21 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         for channels in (1, 2):
             self.assertIn(f'process(ProcessData<{channels}>& data)', process)
         self.assertIn('without mixing in the dry signal', process)
+        self.assertIn('comb and allpass delay buffers', help_at(6, 8))
+        self.stop_documents()
+
+    def test_graph_native_alias_help(self):
+        self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
+        uri = 'untitled:math-help'
+        source = '#graph\nmath.mul[Value:0.5] -> math.abs[Value:0] -> math.table\n#endgraph'
+        self.server.send(open_document(uri, 1, source))
+        line = source.splitlines()[1]
+        for name, summary in [('mul', 'Multiplies each sample'), ('abs', 'full-wave rectification'),
+                              ('table', 'linear interpolation')]:
+            hover = self.navigation('hover', uri, 1, line.index(name))
+            self.assertIn(summary, hover['contents']['value'])
+        for col, text in [(line.index('Value'), 'Linear gain factor'), (line.rindex('Value'), 'Unused')]:
+            self.assertIn(text, self.navigation('hover', uri, 1, col)['contents']['value'])
         self.stop_documents()
 
     def test_graph_choices(self):
@@ -1208,6 +1223,7 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
             self.assertIn(op['description'], actual)
         self.assertIn('template <int P> void setParameter(double value)', [op['x-snex-signature'] for op in operations])
         self.assertIn('absorption', paths['/fx::reverb/setDamping']['post']['description'])
+        self.assertIn('comb and allpass delay buffers', paths['/fx::reverb/reset']['post']['description'])
         self.assertNotIn('Stereo width', paths['/fx::reverb/setWidth']['post']['description'])
         self.assertEqual(set(schemas["PrepareSpecs"]["properties"]), {"blockSize", "numChannels", "sampleRate"})
         self.assertIn("frame *= gain.advance();", schemas["sfloat"]["x-snex-example"])

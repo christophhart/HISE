@@ -82,7 +82,6 @@ struct Helpers
 
 		SN_NODE_ID("fft");
 
-		static String getDescription() { return "A FFT analyser"; };
 
 		static constexpr int NumChannels = 1;
 		
@@ -358,7 +357,6 @@ struct Helpers
 
 		SN_NODE_ID("oscilloscope");
 
-		static String getDescription() { return "an oscilloscope with optional MIDI input sync"; };
 
 		void initialiseRingBuffer(SimpleRingBuffer* b) override
 		{
@@ -409,7 +407,6 @@ struct Helpers
 
 		int getClassIndex() const override { return PropertyIndex; }
 
-		static String getDescription() { return "A goniometer (stereo correlation display)."; };
 
 		SN_NODE_ID("goniometer");
 
@@ -449,7 +446,6 @@ public:
 		
 	}
 
-	SN_DESCRIPTION(T::getDescription());
 
 	virtual ~analyse_base() {};
 
@@ -496,12 +492,35 @@ public:
 };
 
 template class analyse_base<Helpers::FFT>;
+/** @node analyse.fft
+ *  Displays the frequency spectrum of the first audio channel without changing the signal.
+ *  @callback reset: Clears the samples accumulated in the display buffer.
+ *  @tags analyse, fft, spectrum
+ *  @see analyse.oscilloscope
+ *  @warning The display receives audio blocks, not individual frames.
+ */
 using fft = analyse_base<Helpers::FFT>;
 
 template class analyse_base<Helpers::Oscilloscope>;
+/** @node analyse.oscilloscope
+ *  Displays the stereo waveform over time without changing the signal.
+ *  @callback handleHiseEvent: Sets the display length to one cycle at the incoming note-on frequency.
+ *  @callback reset: Clears the waveform history in the display buffer.
+ *  @tags analyse, waveform, oscilloscope, midi
+ *  @see analyse.fft
+ *  @see analyse.goniometer
+ *  @hint Route note events to the analyser to synchronize the display with the played pitch.
+ */
 using oscilloscope = analyse_base<Helpers::Oscilloscope>;
 
 template class analyse_base<Helpers::GonioMeter>;
+/** @node analyse.goniometer
+ *  Plots the left and right channels against each other to show stereo correlation.
+ *  @callback reset: Clears the stereo samples accumulated in the display buffer.
+ *  @tags analyse, stereo, correlation
+ *  @see analyse.oscilloscope
+ *  @warning The display receives audio blocks, not individual frames.
+ */
 using goniometer = analyse_base<Helpers::GonioMeter>;
 
 

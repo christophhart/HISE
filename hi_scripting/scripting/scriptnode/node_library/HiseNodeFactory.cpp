@@ -492,6 +492,11 @@ using gonio_display = data::ui::pimpl::editorT<data::dynamic::displaybuffer,
 	ui::simple_gon_display,
 	false>;
 
+/** @node analyse.specs
+ *  Displays the sample rate, block size, channel count, MIDI context and polyphony at this point in the network.
+ *  @tags analyse, debugging, processing
+ *  @hint Place inside a container to check how it changes the processing settings seen by its children.
+ */
 struct SpecNode: public NodeBase
 {
 	SN_NODE_ID("specs");

@@ -671,6 +671,25 @@ template <int NV, typename ParameterType> struct simple_ar: public pimpl::envelo
 	PolyData<State, NumVoices> states;
 };
 
+/** @node envelope.ahdsr
+ *  Multiplies the audio signal by an attack, hold, decay, sustain and release envelope.
+ *  @param Attack: Time to reach the attack level in milliseconds.
+ *  @param AttackLevel: Peak level reached at the end of the attack.
+ *  @param Hold: Time to stay at the attack level in milliseconds.
+ *  @param Decay: Time to fall from the attack level to the sustain level in milliseconds.
+ *  @param Sustain: Level held while the gate remains open after decay.
+ *  @param Release: Time to fade out after the gate closes in milliseconds.
+ *  @param AttackCurve: Curvature of the attack segment.
+ *  @param Retrigger: Controls how a new trigger affects an active envelope.
+ *  @param Gate: Opens or releases the envelope. Note events can also drive this input.
+ *  @output CV: Envelope level sent after processing a block or frame.
+ *  @output Gate: Reports envelope activity, including the release tail. Connect to `@life.KillVoice`.
+ *  @callback prepare: Updates envelope timing for the sample rate.
+ *  @callback reset: Returns the envelope to idle. In mono mode also clears both outputs.
+ *  @tags envelope, modulation, ahdsr
+ *  @see envelope.simple_ar
+ *  @warning Place the envelope in the audio graph, not in an offline control chain.
+ */
 template <int NV, typename ParameterType> struct ahdsr : public pimpl::envelope_base<ParameterType>,
 														 public pimpl::ahdsr_base
 {
@@ -695,7 +714,6 @@ template <int NV, typename ParameterType> struct ahdsr : public pimpl::envelope_
 
 	SN_POLY_NODE_ID("ahdsr");
 	SN_GET_SELF_AS_OBJECT(ahdsr);
-	SN_DESCRIPTION("The AHDSR envelope from HISE");
 
 	static constexpr bool isProcessingHiseEvent() { return true; }
 
