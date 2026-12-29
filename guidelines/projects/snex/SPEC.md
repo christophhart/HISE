@@ -113,3 +113,5 @@
 - R: Frozen graph compilation preserves local custom node definitions and replaces the #graph block with generated SNEX referencing those types directly. Only external project nodes use opaque factory references by ID.
 
 - R: R covers prototype cleanup, experimental guard retirement and regression verification. Full implementation of the R1-R6 design belongs to subsequent milestones and is not required for R acceptance.
+
+- Project: A logical network may have separate compiled voice specializations: network.snob for mono and network_poly.snob for poly. All consumers select the artifact matching the requested voice context. This supersedes the one-network-to-one-SNOB assumption while retaining standalone execution for each specialization.

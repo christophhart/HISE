@@ -466,6 +466,45 @@
       "to": "snex-scriptnode-metadata#C6",
       "reason": "Per-document language services need a project-scoped combined catalogue.",
       "description": "Use shared records for graph and handwritten SNEX intelligence. `snex_GraphCompletion.cpp` currently creates a builtin catalogue; handwritten `project::` also needs the diagnostic type path."
+    },
+    {
+      "type": "delegates",
+      "from": "snex#Libraries",
+      "to": "snex-dsl-libraries#L7",
+      "reason": "Track the end-to-end library proof under its implementation owner."
+    },
+    {
+      "type": "references",
+      "from": "snex-dsl-libraries",
+      "to": "guidelines/snex/graph-dsl.md",
+      "reason": "Extend existing graph declarations and imports."
+    },
+    {
+      "type": "references",
+      "from": "snex-dsl-libraries",
+      "to": "guidelines/snex/graph-pipeline.md",
+      "reason": "Preserve source maps and graph expansion boundaries."
+    },
+    {
+      "type": "related",
+      "from": "snex-dsl-libraries",
+      "to": "snex-graph-dsl",
+      "description": "L4 extends B4 component and template semantics across source files.",
+      "reason": "Reuse existing component and template semantics across files."
+    },
+    {
+      "type": "related",
+      "from": "snex-dsl-libraries",
+      "to": "snex-interactive-graph",
+      "description": "L6 uses H5.3 shared graph completion and placement-aware debugging.",
+      "reason": "Coordinate editor integration without blocking compiler work."
+    },
+    {
+      "type": "related",
+      "from": "snex-dsl-libraries",
+      "to": "snex-external-editor",
+      "description": "Coordinate L6 library symbol navigation and project-scoped language services.",
+      "reason": "Keep external editor presentation with its owner."
     }
   ]
 }

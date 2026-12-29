@@ -596,6 +596,16 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         self.assertEqual([i['label'] for i in types], ['LP', 'HP', 'AP'])
         self.stop_documents()
 
+    def test_graph_native_family_choices(self):
+        self.start_documents()
+        for path, labels in [('control.midi', ['Gate', 'Velocity', 'NoteNumber', 'Frequency', 'Random']),
+                             ('control.file_analyser', ['Peak', 'Pitch', 'Length']),
+                             ('control.timer', ['Ping', 'Toggle', 'Random', 'Custom']),
+                             ('control.smoothed_parameter_unscaled', ['NoSmoothing', 'LinearRamp', 'LowPass'])]:
+            items = self.complete_at('#graph\n' + path + '[Mode:|]')
+            self.assertEqual([i['label'] for i in items], labels, path)
+        self.stop_documents()
+
     def test_oversampling_choices(self):
         self.start_documents()
         for field, labels in [('Factor', ['2', '4', '8', '16']), ('Dynamic', ['true']),

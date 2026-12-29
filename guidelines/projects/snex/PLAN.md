@@ -72,3 +72,5 @@ stay with the owning projects. The goal is to test real networks in HISE without
   Proxy: true
 - [ ] API - Cover optional data policies
   Proxy: true
+- [ ] Libraries - Verify project-local DSL and SNEX library reuse
+  Proxy: true

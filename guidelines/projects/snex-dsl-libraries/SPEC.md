@@ -1,0 +1,106 @@
+# Standing requirements - snex-dsl-libraries
+
+## Proposed requirements (not approved)
+
+### Source-level library model
+- Libraries supply declarations rather than running processors or compiled modules. Consumers compile the definitions they use into their own programs. Imports must not instantiate DSP, publish nodes in the scriptnode factory, register libraries as project processors or require a separate runtime SNOB.
+- Extend the existing templates, components and same-source node imports described in the [graph DSL reference](../../snex/graph-dsl.md). The syntax below is proposed, not current compiler support.
+
+```snex
+// DspNetworks/Libraries/modulation.snexlib
+#lib
+using Invert = { 1.0 - input };
+using Bipolar = { input * 2.0 - 1.0 };
+export Invert;
+export Bipolar;
+#endlib
+```
+
+```snex
+// Inside a consuming #graph block
+import modulation;
+using A = Invert;
+using B = modulation::Invert; // Same declaration as A.
+```
+
+### Discovery and encapsulation
+- Resolve only within the current project's `DspNetworks/Libraries/`; no global search path. A standalone file and a directory with a matching public entry file are alternative layouts for the same import.
+- Declarations are private to their `#lib` unless exported or accessible through version friendship. An implicit `#lib` derives its ID from the filename without extension or version. `#lib <id>` explicitly names a block, as with `#graph` and `#parameters`. The matching block is the file entry point; other blocks support same-file imports.
+- A sibling such as `analog/filters.snexlib` exposes its entry block within `analog/`, not as a project-wide `filters` import. `analog/analog.snexlib` exposes `analog` to the project. Do not recursively publish implementation files. Resolve quoted implementation includes relative to the including file.
+
+```snex
+// Single-file analog.snexlib
+#lib <filters>
+using Drive = math.tanh;
+export Drive;
+#endlib
+
+#lib
+import filters as impl;
+using Saturator = core.gain -> impl::Drive;
+export Saturator;
+#endlib
+```
+
+### Imports and binding
+- Use `::` for namespace paths and preserve `.` for existing DSL factory paths. These forms are alternatives:
+
+```snex
+import modulation;                         // Bipolar or modulation::Bipolar
+import modulation as mod;                  // mod::Bipolar only
+import modulation::Bipolar;                // Select one declaration
+import modulation::Bipolar as Bi;          // Bi only
+import dsp::converters as cv;              // Select and alias a namespace
+import modulation:1.5.0 as legacy;         // Pin a version and isolate its names
+```
+
+- Plain imports expose accessible declarations unqualified and via their original qualification without flattening nested namespaces. No `import lib::*` is needed. `as` binds only the chosen local name without changing declaration identity or access rights.
+- Prefer local declarations over imported names. Diagnose ambiguous unqualified references at the use site, suggest qualified alternatives and never resolve ambiguity by import order. Fail missing imports at the import site.
+- Bind references inside declarations in their defining scope. Replacing `A` locally must not rewrite an imported `B` that uses `A`. Bind template arguments in the caller.
+
+### Exports
+- Imports alone do not re-export dependencies. Explicit exports override wildcard re-exports of the same name. Report unresolved collisions rather than selecting the last export.
+
+```snex
+export Filter;                    // One declaration
+export filters;                   // Preserve a namespace boundary
+export filters::*;                // Forward the namespace's public members
+export filters::Ladder as Lead;    // Publish under a different name
+export *;                         // Publish local declarations
+```
+
+### Filesystem versioning and dependency identity
+- Versioning is optional and belongs to the filesystem, not block syntax. Use `<id>[.<major>.<minor>.<patch>].snexlib`; no inline `#version`. Strip the numeric suffix before matching the enclosing directory and deriving the implicit block ID, including for standalone files.
+- Reject duplicate identities in the same scope, including a standalone file and directory providing the same ID and version. `import mylib:1.5.0;` requires that exact installed version; missing versions are errors, never grounds for fallback. Unversioned libraries require neither a suffix nor a version declaration.
+- Different versions of the same logical library are friends. Explicitly importing another version grants access to its private declarations. `import :1.5.0;` selects that version of the enclosing library. Friendship follows resolved identity, not spelling, alias or a matching filename in another scope. It does not extend to downstream consumers.
+- Wildcard forwarding exposes only the earlier public interface, even with friend access. Incremental releases use ordinary composition, not inheritance or implicit patching of earlier declarations.
+- Track dependencies by resolved identity including version. Importing an earlier version is not a self-cycle. Reject actual cycles and report the chain of files and versions.
+
+### Compatibility and distribution
+- Vendors may maintain independent historical implementations, incrementally import earlier versions or share private helpers. Refactoring a released implementation to extract private helpers is allowed. Vendors are responsible for preserving external behavior, sound, parameters and preset compatibility.
+- A pin selects installed source, not an immutable snapshot. The compiler does not enforce historical consistency. Both compiler and editor must invalidate affected consumers when sources change, even if the version string is unchanged.
+- Keep paths relocatable and package required sources together. The HISE Asset Manager transfers or updates files, overwriting them on update; it need not interpret DSL versions, negotiate dependencies or compare release hashes.
+
+### Handwritten SNEX and graph composition
+- Support wrapped SNEX nodes and compositions built from them. Private implementation files may contain `SNEX_NODE` types and their `#parameters` declarations.
+
+```snex
+// nlib/nlib.snexlib
+#include "N1.snex"
+#include "N2.snex"
+
+#lib
+import N1;
+import N2;
+using Both = N1 -> N2;
+export N1;
+export Both;
+#endlib
+```
+
+- A graph should be able to use `nlib::Both` without exposing `N2` as a standalone public node. Handwritten SNEX should be able to use `#include <nlib>` and refer to an exported node as a type. Materializing concrete graph compositions as reusable SNEX types is not a prerequisite for DSL reuse.
+- Encapsulation governs name lookup, not optimizer visibility. Preserve original files and source locations for diagnostics, navigation, breakpoints and stepping into library implementations. Keep instance state independent across placements. Do not assume a special MIR inliner or runtime dispatch boundary is required.
+
+### Compiler and editor integration
+- Reuse the [graph pipeline](../../snex/graph-pipeline.md) for declaration binding, template expansion and source mapping. Apply the same resolution and visibility rules in HISE, the standalone compiler and language services.
+- Reuse Javadoc for public help. Native catalogue completion must not depend on this proposal.
