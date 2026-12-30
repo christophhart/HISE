@@ -1387,7 +1387,56 @@ struct ToolkitPopup : public Component,
 
         addAndMakeVisible(clockController);
         
-		setSize(650, 83 + 72 + 10);
+		if (HISE_GET_PREPROCESSOR(mc, HISE_USE_CUSTOM_CHANNEL_LAYOUTS))
+		{
+			addAndMakeVisible(channelSimulator);
+			channelSimulator.setName("Channel Simulator");
+			channelSimulator.setTooltip("Simulate a host layout without changing the audio device outputs.");
+			const auto result = ChannelConfiguration::getProjectLayouts(mc, layouts);
+			if (result.failed())
+			{
+				channelSimulator.setEnabled(false);
+				channelSimulator.setTextWhenNothingSelected(result.getErrorMessage());
+				channelSimulator.setTooltip(result.getErrorMessage());
+			}
+			else
+			{
+				for (int i = 0; i < layouts.size(); ++i)
+					channelSimulator.addItem(layouts.getReference(i).description(), i + 1);
+				refreshSimulator();
+				channelSimulator.onChange = [this]()
+				{
+					auto* controller = getMainController();
+					const int index = channelSimulator.getSelectedItemIndex();
+					if (isPositiveAndBelow(index, layouts.size()))
+						controller->channelConfiguration.select(controller, index);
+					refreshSimulator();
+				};
+			}
+		}
+
+		setSize(650, 83 + 72 + 10 + (channelSimulator.isVisible() ? simulatorHeight : 0));
+	}
+
+	void refreshSimulator()
+	{
+		if (layouts.isEmpty())
+			return;
+
+		int index = getMainController()->channelConfiguration.getPreviewIndex();
+		if (!isPositiveAndBelow(index, layouts.size()))
+			index = 0;
+		if (index == displayedLayout)
+			return;
+
+		displayedLayout = index;
+		channelSimulator.setSelectedItemIndex(index, dontSendNotification);
+		const auto& output = layouts.getReference(index).output;
+		StringArray labels;
+		for (int i = 0; i < output.speakers.size(); ++i)
+			labels.add(output.channelName(i));
+		speakerLabels = labels.joinIntoString("  ");
+		repaint();
 	}
 
 	void buttonClicked(Button* b) override
@@ -1427,6 +1476,15 @@ struct ToolkitPopup : public Component,
 		
 		g.drawText(getStatistics(), statBounds.toFloat(), Justification::centredRight);
 
+		if (channelSimulator.isVisible())
+		{
+			auto row = channelSimulator.getBounds().withLeft(10).withRight(getWidth() - 10);
+			g.drawText("Channel Simulator", row.removeFromLeft(132), Justification::centredLeft);
+			row.setLeft(channelSimulator.getRight() + 8);
+			g.setFont(GLOBAL_FONT());
+			g.drawFittedText(speakerLabels, row, Justification::centredLeft, 2);
+		}
+
 		g.setColour(Colours::white.withAlpha(0.2f));
 		g.fillPath(midiPath);
 
@@ -1447,6 +1505,12 @@ struct ToolkitPopup : public Component,
 		resizer.setBounds(b.removeFromRight(10));
         
         clockController.setBounds(b.removeFromTop(83));
+		if (channelSimulator.isVisible())
+		{
+			auto row = b.removeFromTop(simulatorHeight).reduced(0, 4);
+			row.removeFromLeft(132);
+			channelSimulator.setBounds(layouts.isEmpty() ? row : row.removeFromLeft(140));
+		}
         
         b.removeFromTop(10);
         
@@ -1470,6 +1534,7 @@ struct ToolkitPopup : public Component,
 
 	void timerCallback() override
 	{
+		refreshSimulator();
 		if (getMainController()->checkAndResetMidiInputFlag())
 			midiAlpha = 1.0f;
 		else
@@ -1510,6 +1575,12 @@ struct ToolkitPopup : public Component,
 		stats << String(cpuUsage) << "%, RAM: " << String(ramUsage, 1) << "MB , Voices: " << String(voiceAmount);
 		return stats;
 	}
+
+	static constexpr int simulatorHeight = 38;
+	ComboBox channelSimulator;
+	Array<ChannelConfiguration::Pair> layouts;
+	String speakerLabels;
+	int displayedLayout = -1;
 
 	Path midiPath;
 	float midiAlpha = 0.0f;

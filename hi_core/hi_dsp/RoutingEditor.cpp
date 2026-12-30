@@ -106,6 +106,11 @@ void RouterComponent::timerCallback()
 	if (data.get() == nullptr)
 		return;
 
+#if USE_BACKEND
+	if (previewIndex >= 0)
+		refreshPreviewLabels();
+#endif
+
 	for (int i = 0; i < sourceChannels.size(); i++)
 	{
 		sourceChannels[i]->setGainValue(data->getGainValue(i, true) * 2.0f, peakHold);
@@ -306,6 +311,22 @@ MainController* RouterComponent::getPreviewController() const
 	}
 	return nullptr;
 }
+
+void RouterComponent::refreshPreviewLabels()
+{
+	auto* mc = getPreviewController();
+	const int index = mc != nullptr ? mc->channelConfiguration.getPreviewIndex() : -1;
+	if (index == previewIndex)
+		return;
+
+	previewIndex = index;
+	const auto output = mc != nullptr ? mc->channelConfiguration.current(mc).output : ChannelConfiguration::Layout();
+	for (int i = 0; i < destinationChannels.size(); ++i)
+	{
+		destinationChannels[i]->speakerName = output.channelName(i);
+		destinationChannels[i]->repaint();
+	}
+}
 #endif
 
 void RouterComponent::rebuildConnectors()
@@ -328,12 +349,8 @@ void RouterComponent::rebuildConnectors()
 	}
 
 #if USE_BACKEND
-	if (auto* mc = getPreviewController())
-	{
-		const auto output = mc->channelConfiguration.current(mc).output;
-		for (int i = 0; i < destinationChannels.size(); ++i)
-			destinationChannels[i]->speakerName = output.channelName(i);
-	}
+	previewIndex = -1;
+	refreshPreviewLabels();
 #endif
 	refreshConnectedState();
 }
@@ -444,9 +461,7 @@ void RouterComponent::mouseDown(const MouseEvent &e)
 			if (auto* mc = getPreviewController())
 			{
 				mc->channelConfiguration.select(mc, result - previewBase);
-				rebuildConnectors();
-				resized();
-				repaint();
+				refreshPreviewLabels();
 			}
 			return;
 		}

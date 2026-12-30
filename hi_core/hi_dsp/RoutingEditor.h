@@ -103,6 +103,8 @@ private:
 
 #if USE_BACKEND
 	MainController* getPreviewController() const;
+	void refreshPreviewLabels();
+	int previewIndex = -1;
 #endif
 	bool peakHold = false;
 

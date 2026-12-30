@@ -650,9 +650,9 @@ WeakCallbackHolder::WeakCallbackHolder(const WeakCallbackHolder& copy) :
 	thisObject(copy.thisObject),
 	refCountedThisObject(copy.refCountedThisObject),
 	capturedLocals(copy.capturedLocals),
+	cid(copy.cid),
 	trackIndex(copy.trackIndex),
-	pCall(copy.pCall),
-	pTrigger(copy.pTrigger)
+	profileIds(copy.profileIds)
 {
 	args.addArray(copy.args);
 }
@@ -668,9 +668,9 @@ WeakCallbackHolder::WeakCallbackHolder(WeakCallbackHolder&& other):
 	refCountedThisObject(other.refCountedThisObject),
 	thisObject(other.thisObject),
 	capturedLocals(other.capturedLocals),
+	cid(other.cid),
 	trackIndex(other.trackIndex),
-	pCall(other.pCall),
-	pTrigger(other.pTrigger)
+	profileIds(std::move(other.profileIds))
 {
 	args.swapWith(other.args);
 }
@@ -693,8 +693,8 @@ hise::WeakCallbackHolder& WeakCallbackHolder::operator=(WeakCallbackHolder&& oth
 	capturedLocals = other.capturedLocals;
 	args.swapWith(other.args);
 	trackIndex = other.trackIndex;
-	pCall = other.pCall;
-	pTrigger = other.pTrigger;
+	cid = other.cid;
+	profileIds = std::move(other.profileIds);
 	
 	return *this;
 }
@@ -723,32 +723,38 @@ void WeakCallbackHolder::addAsSource(DebugableObjectBase* sourceObject, const St
 	{
 		cid = callbackId;
 
-		if(lookupVariableNameLater)
+		profileIds = std::make_shared<ProfileIds>();
+		if (lookupVariableNameLater)
 		{
-			engineToUse->debugInfoListeners.push_back({ sourceObject, BIND_MEMBER_FUNCTION_1(WeakCallbackHolder::addProfileSources)});
+			// The debug source (e.g. a broadcaster) can outlive a removed or replaced listener.
+			std::weak_ptr<ProfileIds> ids = profileIds;
+			WeakReference<ProfileCollection> profile = &getScriptProcessor()->callbackProfile;
+			auto resolve = [ids, profile, callbackId](DebugInformationBase::Ptr info)
+			{
+				auto target = ids.lock();
+				if (target == nullptr || profile == nullptr || info == nullptr)
+					return;
+
+				const auto name = info->getTextForName() + "." + callbackId;
+				target->trigger = profile->add(name + ".trigger()");
+				target->call = profile->add(name + ".call()");
+			};
+			engineToUse->debugInfoListeners.push_back({ sourceObject, resolve });
 		}
 		else
 		{
-			auto thisId = sourceObject->getInstanceName() + "." + callbackId;
-
-			pTrigger = getScriptProcessor()->callbackProfile.add(thisId + ".trigger()");
-			pCall = getScriptProcessor()->callbackProfile.add(thisId + ".call()");
+			const auto name = sourceObject->getInstanceName() + "." + callbackId;
+			profileIds->trigger = getScriptProcessor()->callbackProfile.add(name + ".trigger()");
+			profileIds->call = getScriptProcessor()->callbackProfile.add(name + ".call()");
 		}
 		
 		weakCallback->addAsSource(sourceObject, callbackId);
 	}
 }
 
-void WeakCallbackHolder::addProfileSources(DebugInformationBase::Ptr p)
-{
-	auto x = p->getTextForName() + "." + cid.toString();
-
-	pTrigger = getScriptProcessor()->callbackProfile.add(x + ".trigger()");
-	pCall = getScriptProcessor()->callbackProfile.add(x + ".call()");
-}
-
 void WeakCallbackHolder::clear()
 {
+	profileIds.reset();
 	engineToUse = nullptr;
 	weakCallback = nullptr;
 	thisObject = nullptr;
@@ -826,6 +832,7 @@ void WeakCallbackHolder::call(const var::NativeFunctionArgs& args)
 
 			TRACE_EVENT("dispatch", DYNAMIC_STRING_BUILDER(b), perfetto::Flow::ProcessScoped(trackIndex));
 
+			const auto pTrigger = profileIds != nullptr ? profileIds->trigger.load() : -1;
 			auto sp = getScriptProcessor()->callbackProfile.profile(pTrigger);
 			getScriptProcessor()->callbackProfile.openTrack(pTrigger);
 
@@ -853,6 +860,8 @@ Result WeakCallbackHolder::callSync(var* arguments, int numArgs, var* returnValu
 Result WeakCallbackHolder::callSync(const var::NativeFunctionArgs& a, var* returnValue /*= nullptr*/)
 {
 	TRACE_EVENT("dispatch", "callback", perfetto::TerminatingFlow::ProcessScoped(trackIndex));
+	const auto pCall = profileIds != nullptr ? profileIds->call.load() : -1;
+	const auto pTrigger = profileIds != nullptr ? profileIds->trigger.load() : -1;
 	auto sp = getScriptProcessor()->callbackProfile.profile(pCall);
 	getScriptProcessor()->callbackProfile.closeTrack(pTrigger);
 

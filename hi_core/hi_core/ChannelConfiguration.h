@@ -28,6 +28,7 @@ struct ChannelConfiguration final
 	static int findPair(const Array<Pair>& pairs, const AudioChannelSet* input, const AudioChannelSet& output);
 #if USE_BACKEND
 	static Result getProjectLayouts(MainController* mc, Array<Pair>& pairs);
+	int getPreviewIndex() const noexcept { return selected.load(); }
 #else
 	static const char* getExportedLayouts(); // Generated alongside createPluginFilter().
 	static const Array<Pair>& getPluginLayouts();

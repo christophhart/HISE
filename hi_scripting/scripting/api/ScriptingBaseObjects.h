@@ -525,8 +525,6 @@ struct WeakCallbackHolder : private ScriptingObject
 
 	void addAsSource(DebugableObjectBase* sourceObject, const String& callbackId, bool lookupVariableNameLater=true);
 
-	void addProfileSources(DebugInformationBase::Ptr p);
-
 	void clear();
 
 	operator bool() const
@@ -586,8 +584,14 @@ private:
 	var refCountedThisObject;
 
 	WeakReference<HiseJavascriptEngine> engineToUse;
-	ProfileCollection::ID pTrigger = -1;
-	ProfileCollection::ID pCall = -1;
+	// Deferred debug lookup must not depend on the lifetime or address of a callback holder.
+	struct ProfileIds
+	{
+		std::atomic<ProfileCollection::ID> trigger { -1 };
+		std::atomic<ProfileCollection::ID> call { -1 };
+	};
+
+	std::shared_ptr<ProfileIds> profileIds;
 };
 
 class AssignableDotObject

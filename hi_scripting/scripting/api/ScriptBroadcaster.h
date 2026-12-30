@@ -274,7 +274,7 @@ private:
 
 	struct DelayedFunction : public Timer
 	{
-		DelayedFunction(ScriptBroadcaster* b, var f, const Array<var>& args_, int milliSeconds, const var& thisObj);
+		DelayedFunction(ScriptBroadcaster* b, const WeakCallbackHolder& callback, const Array<var>& args_, int ms);
 
 		~DelayedFunction();
 
@@ -395,7 +395,7 @@ private:
 		Identifier getItemId() const override;
 
 		int ms;
-		var f;
+		WeakCallbackHolder callback;
 
 		ScopedPointer<DelayedFunction> delayedFunction;
 		WeakReference<ScriptBroadcaster> parent;

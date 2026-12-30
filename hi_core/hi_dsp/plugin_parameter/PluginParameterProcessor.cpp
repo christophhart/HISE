@@ -588,14 +588,14 @@ AudioProcessor::BusesProperties PluginParameterAudioProcessor::getHiseBusPropert
 #if FRONTEND_IS_PLUGIN
 	buses = buses.withInput("Input", layout.input.speakers);
 #else
-	// Pro Tools hides instruments without an input. This is not a logical DSP input.
+	// Prefer a matching AAX track stem. The instrument still has no logical DSP input.
 #if HISE_JUCE8
 	const bool isAax = wrapperType == wrapperType_AAX;
 #else
 	const bool isAax = getWrapperTypeBeingCreated() == wrapperType_AAX;
 #endif
 	if (isAax || FORCE_INPUT_CHANNELS)
-		buses = buses.withInput("Input", AudioChannelSet::stereo());
+		buses = buses.withInput("Input", isAax ? layout.output.speakers : AudioChannelSet::stereo());
 #endif
 	return buses.withOutput("Output", layout.output.speakers);
 }
@@ -608,8 +608,14 @@ bool PluginParameterAudioProcessor::isBusesLayoutSupported(const BusesLayout& la
 #if FRONTEND_IS_PLUGIN
 	const auto* input = &layouts.inputBuses.getReference(0);
 #else
-	if (!layouts.inputBuses.isEmpty() && layouts.inputBuses.getReference(0) != AudioChannelSet::stereo())
-		return false;
+	if (!layouts.inputBuses.isEmpty())
+	{
+		// Keep the stereo-to-surround IDs for existing sessions alongside native AAX stems.
+		const auto& stem = layouts.inputBuses.getReference(0);
+		const bool nativeAax = wrapperType == wrapperType_AAX && stem == layouts.outputBuses.getReference(0);
+		if (!nativeAax && stem != AudioChannelSet::stereo())
+			return false;
+	}
 	const AudioChannelSet* input = nullptr;
 #endif
 	const auto& pairs = ChannelConfiguration::getPluginLayouts();

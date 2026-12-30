@@ -902,17 +902,23 @@ Result ScriptBroadcaster::ScriptTarget::callSync(const Array<var>& args)
 ScriptBroadcaster::DelayedItem::DelayedItem(ScriptBroadcaster* bc, const var& obj_, const var& f_, int milliseconds, const var& metadata_) :
 	TargetBase(obj_, f_, metadata_),
 	ms(milliseconds),
-	f(f_),
+	callback(bc->getScriptProcessor(), bc, f_, 0),
 	parent(bc)
 {
 	metadata.attachCommentFromCallableObject(f_);
+	// Register once per listener, not each time its debounce timer is replaced.
+	callback.setHighPriority();
+	callback.incRefCount();
+	if (obj_.isObject() && obj_.getObject() != bc)
+		callback.setThisObjectRefCounted(obj_);
+	callback.addAsSource(bc, "delayedFunction");
 }
 
 Result ScriptBroadcaster::DelayedItem::callSync(const Array<var>& args)
 {
 	CONTINUE_BROADCASTER_TRACK("");
 
-	delayedFunction = new DelayedFunction(parent, f, parent->lastValues, ms, obj);
+	delayedFunction = new DelayedFunction(parent, callback, parent->lastValues, ms);
 	delayedFunction->trackIndex = pendingTrack;
 	return Result::ok();
 }
@@ -3775,21 +3781,13 @@ void ScriptBroadcaster::sendMessageInternal(var args, bool isSync)
 	}
 }
 
-ScriptBroadcaster::DelayedFunction::DelayedFunction(ScriptBroadcaster* b, var f, const Array<var>& args_,
-	int milliSeconds, const var& thisObj):
-	c(b->getScriptProcessor(), b, f, 0),
-	bc(b),
-	args(args_)
+ScriptBroadcaster::DelayedFunction::DelayedFunction(ScriptBroadcaster* b, const WeakCallbackHolder& callback,
+	const Array<var>& args_, int ms):
+	args(args_),
+	c(callback),
+	bc(b)
 {
-	c.setHighPriority();
-	c.incRefCount();
-
-	if (thisObj.isObject() && thisObj.getObject() != b)
-		c.setThisObjectRefCounted(thisObj);
-
-	c.addAsSource(b, "delayedFunction");
-	
-	startTimer(milliSeconds);
+	startTimer(ms);
 }
 
 ScriptBroadcaster::DelayedFunction::~DelayedFunction()
@@ -4513,7 +4511,13 @@ void ScriptBroadcaster::callWithDelay(int delayInMilliseconds, var argArray, var
 	ScopedPointer<DelayedFunction> newFunction;
 
 	if (HiseJavascriptEngine::isJavascriptFunction(function) && argArray.isArray())
-		newFunction = new DelayedFunction(this, function, *argArray.getArray(), delayInMilliseconds, var());
+	{
+		WeakCallbackHolder callback(getScriptProcessor(), this, function, 0);
+		callback.setHighPriority();
+		callback.incRefCount();
+		callback.addAsSource(this, "delayedFunction");
+		newFunction = new DelayedFunction(this, callback, *argArray.getArray(), delayInMilliseconds);
+	}
 	else if (!argArray.isArray())
 		reportScriptError("argArray must be an array");
 	
