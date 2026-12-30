@@ -162,9 +162,32 @@ public:
 
 	void processBlock (AudioSampleBuffer& buffer, MidiBuffer& midiMessages);
 
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+	bool mutePendingLayout(AudioSampleBuffer& buffer, MidiBuffer& midiMessages);
+#endif
+
 	virtual void processBlockBypassed (AudioSampleBuffer& buffer, MidiBuffer& midiMessages)
 	{
-#if !FRONTEND_IS_PLUGIN
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+		if (mutePendingLayout(buffer, midiMessages))
+			return;
+
+		const int outputs = jmin(getTotalNumOutputChannels(), buffer.getNumChannels());
+#if FRONTEND_IS_PLUGIN
+		const int dryChannels = jmin(getTotalNumInputChannels(), outputs);
+		if (dryChannels > 0 && buffer.getNumSamples() > 0)
+		{
+			AudioSampleBuffer dry(buffer.getArrayOfWritePointers(), dryChannels, buffer.getNumSamples());
+			handleLatencyWhenBypassed(dry, midiMessages);
+		}
+#else
+		const int dryChannels = 0;
+		midiMessages.clear();
+		allNotesOff();
+#endif
+		for (int c = dryChannels; c < outputs; ++c)
+			buffer.clear(c, 0, buffer.getNumSamples());
+#elif !FRONTEND_IS_PLUGIN
 		buffer.clear();
 		midiMessages.clear();
 		allNotesOff();

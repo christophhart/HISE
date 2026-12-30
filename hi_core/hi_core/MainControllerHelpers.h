@@ -851,6 +851,11 @@ public:
 
 private:
 
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+	void processInternalBlock(AudioSampleBuffer& buffer, MidiBuffer& midiMessages);
+	MidiBuffer chunkMidiBuffer;
+#endif
+
 	bool illegalBufferSize = false;
 
 	class Pimpl;

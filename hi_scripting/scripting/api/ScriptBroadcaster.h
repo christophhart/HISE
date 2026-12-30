@@ -208,6 +208,9 @@ struct ScriptBroadcaster :  public ConstScriptingObject,
 	/** Attaches this broadcaster to changes of the audio processing specs (samplerate / buffer size). */
 	void attachToProcessingSpecs(var optionalMetadata);
 
+	/** Sends (input, output) objects with Layout and Channels on attachment and committed bus changes. */
+	void attachToChannelConfiguration(var optionalMetadata);
+
 	/** Attaches this broadcaster to receive realtime / nonrealtime render change events. */
 	void attachToNonRealtimeChange(var optionalMetadata);
 
@@ -745,6 +748,24 @@ private:
 
 		JUCE_DECLARE_WEAK_REFERENCEABLE(NonRealtimeSource);
 	};
+
+#if USE_BACKEND || HISE_USE_CUSTOM_CHANNEL_LAYOUTS
+	struct ChannelConfigurationSource : public ListenerBase
+	{
+		ChannelConfigurationSource(ScriptBroadcaster* b, const var& metadata);
+		~ChannelConfigurationSource() override;
+		Identifier getItemId() const override { RETURN_STATIC_IDENTIFIER("ChannelConfiguration"); }
+		int getNumInitialCalls() const override { return 1; }
+		Array<var> getInitialArgs(int) const override { return args; }
+		Array<var> createChildArray() const override { return args; }
+		Result callItem(TargetBase* n) override;
+		static void changed(ChannelConfigurationSource& source, int index);
+
+		WeakReference<ScriptBroadcaster> parent;
+		Array<var> args;
+		JUCE_DECLARE_WEAK_REFERENCEABLE(ChannelConfigurationSource);
+	};
+#endif
 
 	struct ProcessingSpecSource : public ListenerBase
 	{

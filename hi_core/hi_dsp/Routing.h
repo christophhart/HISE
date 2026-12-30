@@ -155,6 +155,9 @@ public:
 		void refreshSourceUseStates();
 
 		friend class RoutableProcessor;
+#if USE_BACKEND
+		friend class RouterComponent;
+#endif
 		mutable SimpleReadWriteLock lock;
 
 		WeakReference<Processor> targetProcessor;

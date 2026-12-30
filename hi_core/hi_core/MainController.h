@@ -1756,6 +1756,10 @@ public:
 
 	ApplicationCommandManager *getCommandManager() { return mainCommandManager; };
 
+#if USE_BACKEND || HISE_USE_CUSTOM_CHANNEL_LAYOUTS
+	ChannelConfiguration channelConfiguration;
+#endif
+
 	LambdaBroadcaster<double, int>& getSpecBroadcaster() { return specBroadcaster; }
 	LambdaBroadcaster<bool>& getNonRealtimeBroadcaster() { return realtimeBroadcaster; }
 

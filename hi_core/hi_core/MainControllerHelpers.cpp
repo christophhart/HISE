@@ -1143,7 +1143,11 @@ DelayedRenderer::DelayedRenderer(MainController* mc_) :
 	pimpl(new Pimpl()),
 	mc(mc_)
 {
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+	memset(leftOverChannels, 0, sizeof(leftOverChannels));
+#else
 	memset(leftOverChannels, 0, sizeof(float)*HISE_NUM_PLUGIN_CHANNELS * HISE_EVENT_RASTER);
+#endif
 }
 
 DelayedRenderer::~DelayedRenderer()
@@ -1372,6 +1376,18 @@ void DelayedRenderer::processWrapped(AudioSampleBuffer& buffer, MidiBuffer& midi
 	// So FL Studio seems to violate the convention of not exceeding the buffer size set
 	// in the prepareToPlay() callback
 	auto maxBlockSize = jmin(mc->getMaximumBlockSize(), mc->getOriginalBufferSize());
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+	auto* processor = mc->getAsAudioProcessor();
+	const int outputs = jmin(processor->getTotalNumOutputChannels(), buffer.getNumChannels());
+	maxBlockSize = jmin(maxBlockSize, processBuffer.getNumSamples());
+	if (maxBlockSize <= 0 || buffer.getNumChannels() > HISE_NUM_PLUGIN_CHANNELS)
+	{
+		for (int c = 0; c < outputs; ++c)
+			buffer.clear(c, 0, buffer.getNumSamples());
+		midiMessages.clear();
+		return;
+	}
+#endif
 	
 	if (buffer.getNumSamples() > maxBlockSize)
 	{
@@ -1381,7 +1397,13 @@ void DelayedRenderer::processWrapped(AudioSampleBuffer& buffer, MidiBuffer& midi
 		int numChannels = buffer.getNumChannels();
 		int numToDo = buffer.getNumSamples();
 
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+		float* ptrs[HISE_NUM_PLUGIN_CHANNELS];
+		auto& chunkMidi = chunkMidiBuffer;
+#else
 		auto ptrs = (float**)alloca(numChannels * sizeof(float*) * numChannels);
+		auto& chunkMidi = delayedMidiBuffer;
+#endif
 		
 		memcpy(ptrs, buffer.getArrayOfWritePointers(), sizeof(float*) * numChannels);
 
@@ -1397,8 +1419,8 @@ void DelayedRenderer::processWrapped(AudioSampleBuffer& buffer, MidiBuffer& midi
 			
             auto thisOffset = start;
             
-			delayedMidiBuffer.clear();
-			delayedMidiBuffer.addEvents(midiMessages, thisOffset, numThisTime, -thisOffset);
+			chunkMidi.clear();
+			chunkMidi.addEvents(midiMessages, thisOffset, numThisTime, -thisOffset);
 			
 #if HISE_MIDIFX_PLUGIN
             midiMessages.clear(thisOffset, numThisTime);
@@ -1411,10 +1433,10 @@ void DelayedRenderer::processWrapped(AudioSampleBuffer& buffer, MidiBuffer& midi
 			for (int i = 0; i < numChannels; i++)
 				ptrs[i] += numThisTime;
 
-			processWrapped(chunk, delayedMidiBuffer);
+			processWrapped(chunk, chunkMidi);
             
 #if HISE_MIDIFX_PLUGIN
-            midiMessages.addEvents(delayedMidiBuffer, 0, numThisTime, thisOffset);
+            midiMessages.addEvents(chunkMidi, 0, numThisTime, thisOffset);
 #endif
 		}
         
@@ -1422,7 +1444,26 @@ void DelayedRenderer::processWrapped(AudioSampleBuffer& buffer, MidiBuffer& midi
 
 		return;
 	}
-	else if (buffer.getNumSamples() % HISE_EVENT_RASTER != 0 || numLeftOvers != 0)
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+	// JUCE supplies max(inputs, outputs) channels. Input-only channels may be read-only,
+	// and output-only channels may contain garbage. Stage before any suspension or raster handling.
+	const int samples = buffer.getNumSamples();
+	AudioSampleBuffer block(processBuffer.getArrayOfWritePointers(), HISE_NUM_PLUGIN_CHANNELS, samples);
+	block.clear();
+#if FRONTEND_IS_PLUGIN || FORCE_INPUT_CHANNELS
+	const int inputs = jmin(processor->getTotalNumInputChannels(), buffer.getNumChannels());
+	for (int c = 0; c < inputs; ++c)
+		block.copyFrom(c, 0, buffer, c, 0, samples);
+#endif
+	processInternalBlock(block, midiMessages);
+	for (int c = 0; c < outputs; ++c)
+		buffer.copyFrom(c, 0, block, c, 0, samples);
+}
+
+void DelayedRenderer::processInternalBlock(AudioSampleBuffer& buffer, MidiBuffer& midiMessages)
+{
+#endif
+	if (buffer.getNumSamples() % HISE_EVENT_RASTER != 0 || numLeftOvers != 0)
 	{
 #if FRONTEND_IS_PLUGIN
 		jassertfalse;
@@ -1481,6 +1522,17 @@ void DelayedRenderer::processWrapped(AudioSampleBuffer& buffer, MidiBuffer& midi
 		int paddedBufferSize = (numSamplesToCalculate + thisLeftOver);
 		int numToCopy = jmin(paddedBufferSize, buffer.getNumSamples());
 
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+		jassert(paddedBufferSize <= b1.getNumSamples());
+		float* ptrs[HISE_NUM_PLUGIN_CHANNELS];
+		for (int i = 0; i < buffer.getNumChannels(); ++i)
+		{
+			leftOverChannels[i] = leftOverData + i * HISE_EVENT_RASTER;
+			ptrs[i] = b1.getWritePointer(i);
+			FloatVectorOperations::clear(ptrs[i], paddedBufferSize);
+			FloatVectorOperations::copy(ptrs[i], buffer.getReadPointer(i), numToCopy);
+		}
+#else
 		auto data = (float*)alloca(sizeof(float) * buffer.getNumChannels() * paddedBufferSize);
 
         FloatVectorOperations::clear(data, buffer.getNumChannels() * paddedBufferSize);
@@ -1499,6 +1551,7 @@ void DelayedRenderer::processWrapped(AudioSampleBuffer& buffer, MidiBuffer& midi
 				FloatVectorOperations::clear(ptrs[i] + numToCopy, thisLeftOver);
 		}
 
+#endif
 		if (paddedBufferSize > 0)
 		{
 			auto lastTimestamp = (int)midiMessages.getLastEventTime();
@@ -1590,6 +1643,18 @@ void DelayedRenderer::prepareToPlayWrapped(double sampleRate, int samplesPerBloc
     if(samplesPerBlock % HISE_EVENT_RASTER != 0)
         samplesPerBlock += HISE_EVENT_RASTER - (samplesPerBlock % HISE_EVENT_RASTER);
 
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+	const int capacity = jmax(0, jmin(samplesPerBlock, mc->getMaximumBlockSize()));
+	processBuffer.setSize(HISE_NUM_PLUGIN_CHANNELS, capacity);
+#if !FRONTEND_IS_PLUGIN
+	b1.setSize(HISE_NUM_PLUGIN_CHANNELS, capacity + HISE_EVENT_RASTER);
+#endif
+	chunkMidiBuffer.ensureSize(16384);
+	delayedMidiBuffer.ensureSize(16384);
+	numLeftOvers = 0;
+	shortBuffer.clear();
+	lastBlockSizeForShortBuffer = 0;
+#endif
 	mc->prepareToPlay(sampleRate, jmin(samplesPerBlock, mc->getMaximumBlockSize()));
 }
 

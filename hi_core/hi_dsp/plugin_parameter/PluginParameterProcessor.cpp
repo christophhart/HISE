@@ -580,6 +580,55 @@ PluginParameterAudioProcessor::PluginParameterAudioProcessor(const String& name_
 	pluginParameterSortFunction = HisePluginParameterBase::defaultSort;
 }
 
+#if USE_FRONTEND && HISE_USE_CUSTOM_CHANNEL_LAYOUTS
+AudioProcessor::BusesProperties PluginParameterAudioProcessor::getHiseBusProperties() const
+{
+	const auto& layout = ChannelConfiguration::getPluginLayouts().getReference(0);
+	BusesProperties buses;
+#if FRONTEND_IS_PLUGIN
+	buses = buses.withInput("Input", layout.input.speakers);
+#else
+	// Pro Tools hides instruments without an input. This is not a logical DSP input.
+#if HISE_JUCE8
+	const bool isAax = wrapperType == wrapperType_AAX;
+#else
+	const bool isAax = getWrapperTypeBeingCreated() == wrapperType_AAX;
+#endif
+	if (isAax || FORCE_INPUT_CHANNELS)
+		buses = buses.withInput("Input", AudioChannelSet::stereo());
+#endif
+	return buses.withOutput("Output", layout.output.speakers);
+}
+
+bool PluginParameterAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
+{
+	if (layouts.outputBuses.size() != 1 || layouts.inputBuses.size() != getBusCount(true))
+		return false;
+
+#if FRONTEND_IS_PLUGIN
+	const auto* input = &layouts.inputBuses.getReference(0);
+#else
+	if (!layouts.inputBuses.isEmpty() && layouts.inputBuses.getReference(0) != AudioChannelSet::stereo())
+		return false;
+	const AudioChannelSet* input = nullptr;
+#endif
+	const auto& pairs = ChannelConfiguration::getPluginLayouts();
+	return ChannelConfiguration::findPair(pairs, input, layouts.outputBuses.getReference(0)) >= 0;
+}
+
+void PluginParameterAudioProcessor::processorLayoutsChanged()
+{
+	// Never notify on isBusesLayoutSupported(): hosts probe many layouts before committing one.
+	if (auto* mc = dynamic_cast<MainController*>(this))
+	{
+		const auto& pairs = ChannelConfiguration::getPluginLayouts();
+		const auto* input = FRONTEND_IS_PLUGIN ? &getBus(true, 0)->getCurrentLayout() : nullptr;
+		const int index = ChannelConfiguration::findPair(pairs, input, getBus(false, 0)->getCurrentLayout());
+		if (index >= 0)
+			mc->channelConfiguration.select(mc, index);
+	}
+}
+#else
 AudioProcessor::BusesProperties PluginParameterAudioProcessor::getHiseBusProperties() const
 {
 #if HISE_MIDIFX_PLUGIN
@@ -680,6 +729,7 @@ bool PluginParameterAudioProcessor::isBusesLayoutSupported(const BusesLayout& la
 #endif
 #endif
 }
+#endif
 
 PluginParameterAudioProcessor::~PluginParameterAudioProcessor()
 {
@@ -689,6 +739,27 @@ PluginParameterAudioProcessor::~PluginParameterAudioProcessor()
 const String PluginParameterAudioProcessor::getName() const
 {return name;}
 
+#if USE_FRONTEND && HISE_USE_CUSTOM_CHANNEL_LAYOUTS
+const String PluginParameterAudioProcessor::getInputChannelName(int channelIndex) const
+{
+	return ChannelConfiguration::Layout { {}, getChannelLayoutOfBus(true, 0) }.channelName(channelIndex);
+}
+
+const String PluginParameterAudioProcessor::getOutputChannelName(int channelIndex) const
+{
+	return ChannelConfiguration::Layout { {}, getChannelLayoutOfBus(false, 0) }.channelName(channelIndex);
+}
+
+bool PluginParameterAudioProcessor::isInputChannelStereoPair(int) const
+{
+	return getChannelLayoutOfBus(true, 0) == AudioChannelSet::stereo();
+}
+
+bool PluginParameterAudioProcessor::isOutputChannelStereoPair(int) const
+{
+	return getChannelLayoutOfBus(false, 0) == AudioChannelSet::stereo();
+}
+#else
 const String PluginParameterAudioProcessor::getInputChannelName(int channelIndex) const
 {return channelIndex == 1 ? "Right" : "Left";}
 
@@ -700,6 +771,7 @@ bool PluginParameterAudioProcessor::isInputChannelStereoPair(int i) const
 
 bool PluginParameterAudioProcessor::isOutputChannelStereoPair(int i) const
 {return true;}
+#endif
 
 int PluginParameterAudioProcessor::getNumPrograms()
 {return 1;}
@@ -723,7 +795,11 @@ void PluginParameterAudioProcessor::handleLatencyInPrepareToPlay(double samplera
 		lastLatencySamples = getLatencySamples();
 		updateHostDisplay();
 
+#if USE_FRONTEND && HISE_USE_CUSTOM_CHANNEL_LAYOUTS
+		const int numChannels = HISE_NUM_PLUGIN_CHANNELS;
+#else
 		int numChannels = AudioProcessor::getBusesLayout().getMainOutputChannels();
+#endif
 
 		bypassedLatencyDelays.clear();
 

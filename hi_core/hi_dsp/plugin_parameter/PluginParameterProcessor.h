@@ -81,6 +81,10 @@ public:
 
 	BusesProperties getHiseBusProperties() const;
 
+#if USE_FRONTEND && HISE_USE_CUSTOM_CHANNEL_LAYOUTS
+	void processorLayoutsChanged() override;
+#endif
+
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
     virtual ~PluginParameterAudioProcessor();;

@@ -107,6 +107,9 @@ bool MainController::LockFreeDispatcher::callOnMessageThreadAfterSuspension(Disp
 
 void MainController::LockFreeDispatcher::timerCallback()
 {
+#if USE_BACKEND || HISE_USE_CUSTOM_CHANNEL_LAYOUTS
+	mc->channelConfiguration.flushDeferred(mc);
+#endif
 	if (isIdle())
 	{
 		ScopedValueSetter<bool> dvs(inDispatchLoop, true);

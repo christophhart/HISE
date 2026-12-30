@@ -1429,7 +1429,12 @@ void MainController::processBlockCommon(AudioSampleBuffer &buffer, MidiBuffer &m
 	
 #if FRONTEND_IS_PLUGIN
 
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+	// Unlike instruments, the FX chain renders in place without applying the master matrix.
+	const bool isUsingMultiChannel = true;
+#else
     const bool isUsingMultiChannel = multiChannelBuffer.getNumChannels() > 2;
+#endif
     
     if(isUsingMultiChannel)
     {
@@ -1464,11 +1469,20 @@ void MainController::processBlockCommon(AudioSampleBuffer &buffer, MidiBuffer &m
 
 		auto& matrix = getMainSynthChain()->getMatrix();
 
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+		const int sources = jmin(matrix.getNumSourceChannels(), thisMultiChannelBuffer.getNumChannels());
+		for (int i = 0; i < sources; ++i)
+#else
 		for (int i = 0; i < numChannelsToCopy; i++)
+#endif
 		{
 			auto c = matrix.getConnectionForSourceChannel(i);
 
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+			if (isPositiveAndBelow(c, buffer.getNumChannels()))
+#else
 			if(c != -1)
+#endif
 				FloatVectorOperations::add(buffer.getWritePointer(c), thisMultiChannelBuffer.getReadPointer(i), numSamplesThisBlock);
 		}
 			
@@ -1632,7 +1646,12 @@ void MainController::processBlockCommon(AudioSampleBuffer &buffer, MidiBuffer &m
 
 	synthChain->renderNextBlockWithModulators(thisMultiChannelBuffer, masterEventBuffer);
 
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+	// ModulatorSynthChain has already mixed the sources into their destination channels.
+	const bool isUsingMultiChannel = true;
+#else
 	const bool isUsingMultiChannel = buffer.getNumChannels() != 2;
+#endif
 
 	if (!isUsingMultiChannel)
 	{
@@ -1651,7 +1670,12 @@ void MainController::processBlockCommon(AudioSampleBuffer &buffer, MidiBuffer &m
 	{
 		auto& matrix = getMainSynthChain()->getMatrix();
 
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+		int maxNumChannelAmount = jmin(matrix.getNumDestinationChannels(), buffer.getNumChannels(),
+		                               thisMultiChannelBuffer.getNumChannels());
+#else
         int maxNumChannelAmount = jmin(matrix.getNumSourceChannels(), buffer.getNumChannels(), thisMultiChannelBuffer.getNumChannels());
+#endif
      
 		if (getOversampleFactor() != 1)
 		{
@@ -1832,7 +1856,9 @@ void MainController::prepareToPlay(double sampleRate_, int samplesPerBlock)
 	updateMultiChannelBuffer(getMainSynthChain()->getMatrix().getNumSourceChannels());
 	
 
-#if IS_STANDALONE_APP || IS_STANDALONE_FRONTEND
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+	getMainSynthChain()->getMatrix().setNumDestinationChannels(HISE_NUM_PLUGIN_CHANNELS);
+#elif IS_STANDALONE_APP || IS_STANDALONE_FRONTEND
 	getMainSynthChain()->getMatrix().setNumDestinationChannels(HISE_NUM_STANDALONE_OUTPUTS);
 #else
     
@@ -2488,7 +2514,9 @@ void MainController::updateMultiChannelBuffer(int numNewChannels)
     if(processingBufferSize.get() == -1)
         return;
     
-#if IS_STANDALONE_APP || IS_STANDALONE_FRONTEND
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+	numNewChannels = HISE_NUM_PLUGIN_CHANNELS;
+#elif IS_STANDALONE_APP || IS_STANDALONE_FRONTEND
     numNewChannels = jmax(HISE_NUM_STANDALONE_OUTPUTS, numNewChannels);
 #endif
     

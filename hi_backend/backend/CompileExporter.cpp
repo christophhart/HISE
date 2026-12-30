@@ -1011,6 +1011,37 @@ String checkSampleReferences(ModulatorSynthChain* chainToExport)
 
 bool CompileExporter::checkSanity(TargetTypes type, BuildOption option)
 {
+	const auto layouts = dataObject.getSetting(HiseSettings::Project::SupportedChannelLayouts).toString().trim();
+	const auto defs = dataObject.getExtraDefinitionsAsObject();
+	const auto enabled = defs["HISE_USE_CUSTOM_CHANNEL_LAYOUTS"].toString() == "1";
+	if (enabled || layouts.isNotEmpty())
+	{
+		auto reject = [this](const String& message)
+		{
+			printErrorMessage("Invalid channel configuration", message);
+			return false;
+		};
+
+		if (!enabled)
+			return reject("Set HISE_USE_CUSTOM_CHANNEL_LAYOUTS=1 in Extra Definitions or clear SupportedChannelLayouts.");
+		if (type != TargetTypes::InstrumentPlugin && type != TargetTypes::EffectPlugin)
+			return reject("Custom layouts require an instrument or FX plugin export.");
+		if (IS_SETTING_TRUE(HiseSettings::Project::ForceStereoOutput) ||
+			IS_SETTING_TRUE(HiseSettings::Project::SupportMonoFX) || defs.hasProperty("HISE_SIDECHAIN_CHANNEL_LAYOUT"))
+			return reject("Disable ForceStereoOutput, SupportMonoFX and the legacy sidechain layout.");
+
+		const int width = chainToExport->getMatrix().getNumSourceChannels();
+		if (defs.hasProperty("HISE_NUM_PLUGIN_CHANNELS") && (int)defs["HISE_NUM_PLUGIN_CHANNELS"] != width)
+			return reject("HISE_NUM_PLUGIN_CHANNELS must match the master routing matrix width.");
+		if (defs.hasProperty("NUM_MAX_CHANNELS") && (int)defs["NUM_MAX_CHANNELS"] < width)
+			return reject("NUM_MAX_CHANNELS is smaller than the master routing matrix.");
+
+		Array<ChannelConfiguration::Pair> pairs;
+		auto status = ChannelConfiguration::parse(layouts, type == TargetTypes::EffectPlugin, width, pairs);
+		if (status.failed())
+			return reject(status.getErrorMessage());
+	}
+
 	// Check if a frontend script is in the main synth chain
 
     const bool frontWasFound = chainToExport->hasDefinedFrontInterface();
@@ -1532,6 +1563,14 @@ CompileExporter::ErrorCodes CompileExporter::createPluginDataHeaderFile(const St
 	HeaderHelpers::addAdditionalSourceCodeHeaderLines(this,pluginDataHeaderFile);
 	HeaderHelpers::addStaticDspFactoryRegistration(pluginDataHeaderFile, this);
 	HeaderHelpers::addCopyProtectionHeaderLines(publicKey, pluginDataHeaderFile);
+
+	const auto layouts = dataObject.getSetting(HiseSettings::Project::SupportedChannelLayouts).toString();
+	if (layouts.isNotEmpty())
+	{
+		pluginDataHeaderFile << "#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS\n"
+			<< "const char* hise::ChannelConfiguration::getExportedLayouts() { return "
+			<< JSON::toString(var(layouts), true) << "; }\n#endif\n";
+	}
 
 	pluginDataHeaderFile << "AudioProcessor* JUCE_CALLTYPE createPluginFilter() { CREATE_PLUGIN(nullptr, nullptr); }\n";
 	pluginDataHeaderFile << "\n";

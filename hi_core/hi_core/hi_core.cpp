@@ -62,6 +62,10 @@
 #include "LockHelpers.cpp"
 #include "LockfreeDispatcher.cpp"
 #include "MainController.cpp"
+#include "ChannelConfiguration.cpp"
+#if HI_RUN_UNIT_TESTS && USE_BACKEND
+#include "ChannelConfigurationTests.cpp"
+#endif
 #include "MainControllerSubClasses.cpp"
 #include "SampleManager.cpp"
 #include "UserPresetHandler.cpp"

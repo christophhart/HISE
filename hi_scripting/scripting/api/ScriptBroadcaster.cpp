@@ -3205,6 +3205,7 @@ struct ScriptBroadcaster::Wrapper
 	API_VOID_METHOD_WRAPPER_3(ScriptBroadcaster, attachToEqEvents);
 	API_VOID_METHOD_WRAPPER_4(ScriptBroadcaster, attachToOtherBroadcaster);
 	API_VOID_METHOD_WRAPPER_1(ScriptBroadcaster, attachToProcessingSpecs);
+	API_VOID_METHOD_WRAPPER_1(ScriptBroadcaster, attachToChannelConfiguration);
 	API_VOID_METHOD_WRAPPER_1(ScriptBroadcaster, attachToInterfaceSize);
 	API_VOID_METHOD_WRAPPER_3(ScriptBroadcaster, attachToSampleMap);
 	API_VOID_METHOD_WRAPPER_3(ScriptBroadcaster, callWithDelay);
@@ -3254,6 +3255,7 @@ ScriptBroadcaster::ScriptBroadcaster(ProcessorWithScriptingContent* p, const var
 	ADD_API_METHOD_5(attachToContextMenu);
 	ADD_API_METHOD_4(attachToOtherBroadcaster);
 	ADD_API_METHOD_1(attachToProcessingSpecs);
+	ADD_API_METHOD_1(attachToChannelConfiguration);
 	ADD_API_METHOD_3(attachToSampleMap);
 	ADD_API_METHOD_3(callWithDelay);
 	ADD_API_METHOD_1(setReplaceThisReference);
@@ -4219,6 +4221,72 @@ void ScriptBroadcaster::attachToNonRealtimeChange(var optionalMetadata)
 	attachedListeners.add(new NonRealtimeSource(this, optionalMetadata));
 	setRealtimeMode(true);
 	checkMetadataAndCallWithInitValues(attachedListeners.getLast());
+}
+
+#if USE_BACKEND || HISE_USE_CUSTOM_CHANNEL_LAYOUTS
+ScriptBroadcaster::ChannelConfigurationSource::ChannelConfigurationSource(ScriptBroadcaster* b, const var& metadata):
+	ListenerBase(metadata), parent(b)
+{
+	auto* mc = b->getScriptProcessor()->getMainController_();
+	auto& state = mc->channelConfiguration;
+	state.changes.addListener(*this, changed, false);
+	state.watch();
+	args = state.current(mc).arguments();
+}
+
+ScriptBroadcaster::ChannelConfigurationSource::~ChannelConfigurationSource()
+{
+	if (parent != nullptr)
+		parent->getScriptProcessor()->getMainController_()->channelConfiguration.changes.removeListener(*this);
+}
+
+Result ScriptBroadcaster::ChannelConfigurationSource::callItem(TargetBase* n)
+{
+	return n->callSyncWithProfile(*parent, args);
+}
+
+void ScriptBroadcaster::ChannelConfigurationSource::changed(ChannelConfigurationSource& source, int index)
+{
+	if (source.parent != nullptr)
+	{
+		auto* mc = source.parent->getScriptProcessor()->getMainController_();
+		source.args = mc->channelConfiguration.current(mc, index).arguments();
+		// Run listeners before the suspension ticket is released, not in another queued task.
+		source.parent->sendSyncMessage(var(source.args));
+	}
+}
+#endif
+
+void ScriptBroadcaster::attachToChannelConfiguration(var optionalMetadata)
+{
+	throwIfAlreadyConnected();
+	auto* mc = getScriptProcessor()->getMainController_();
+	if (!HISE_GET_PREPROCESSOR(mc, HISE_USE_CUSTOM_CHANNEL_LAYOUTS))
+	{
+		reportScriptError("attachToChannelConfiguration() requires HISE_USE_CUSTOM_CHANNEL_LAYOUTS=1 in Extra Definitions.");
+		return;
+	}
+#if USE_BACKEND || HISE_USE_CUSTOM_CHANNEL_LAYOUTS
+	if (defaultValues.size() != 2)
+	{
+		reportScriptError("Channel configuration requires two broadcaster arguments (input, output).");
+		return;
+	}
+#if USE_BACKEND
+	Array<ChannelConfiguration::Pair> pairs;
+	auto result = ChannelConfiguration::getProjectLayouts(mc, pairs);
+	if (result.failed())
+	{
+		reportScriptError(result.getErrorMessage());
+		return;
+	}
+#endif
+	attachedListeners.add(new ChannelConfigurationSource(this, optionalMetadata));
+	checkMetadataAndCallWithInitValues(attachedListeners.getLast());
+	enableQueue = false;
+#else
+	ignoreUnused(mc, optionalMetadata);
+#endif
 }
 
 void ScriptBroadcaster::attachToProcessingSpecs(var optionalMetadata)

@@ -2958,6 +2958,10 @@ void JavascriptThreadPool::run()
 			PerfettoHelpers::setCurrentThreadName("Scripting Thread");
 			
 			TRACE_SCRIPTING("script thread execution");
+#if HISE_HEADLESS && USE_FRONTEND && HISE_USE_CUSTOM_CHANNEL_LAYOUTS
+			// Headless builds have no message-thread dispatcher timer.
+			getMainController()->channelConfiguration.flushDeferred(getMainController());
+#endif
 
 			Array<WeakReference<JavascriptProcessor>> compiledProcessors;
 			compiledProcessors.ensureStorageAllocated(16);

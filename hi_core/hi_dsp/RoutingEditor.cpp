@@ -69,6 +69,10 @@ void RouterComponent::ChannelConnector::paintOverChildren(Graphics& g)
 
 	String c1, c2;
 	c1 << "Ch. " << String(index+1) << "\n";
+#if USE_BACKEND
+	if (speakerName.isNotEmpty())
+		c1 = speakerName;
+#endif
 	c2 << String(Decibels::gainToDecibels(gainValue), 1) + " dB";
 
 	g.setColour(used ? Colours::white.withAlpha(0.7f): Colours::white.withAlpha(0.2f));
@@ -288,6 +292,22 @@ void RouterComponent::changeListenerCallback(SafeChangeBroadcaster* )
 	repaint();
 }
 
+#if USE_BACKEND
+MainController* RouterComponent::getPreviewController() const
+{
+	if (data == nullptr)
+		return nullptr;
+
+	if (auto* chain = dynamic_cast<ModulatorSynthChain*>(data->owningProcessor))
+	{
+		auto* mc = chain->getMainController();
+		if (chain == mc->getMainSynthChain() && HISE_GET_PREPROCESSOR(mc, HISE_USE_CUSTOM_CHANNEL_LAYOUTS))
+			return mc;
+	}
+	return nullptr;
+}
+#endif
+
 void RouterComponent::rebuildConnectors()
 {
 	sourceChannels.clear();
@@ -307,6 +327,14 @@ void RouterComponent::rebuildConnectors()
 		destinationChannels.getLast()->addMouseListener(this, false);
 	}
 
+#if USE_BACKEND
+	if (auto* mc = getPreviewController())
+	{
+		const auto output = mc->channelConfiguration.current(mc).output;
+		for (int i = 0; i < destinationChannels.size(); ++i)
+			destinationChannels[i]->speakerName = output.channelName(i);
+	}
+#endif
 	refreshConnectedState();
 }
 
@@ -361,6 +389,24 @@ void RouterComponent::mouseDown(const MouseEvent &e)
 		};
 
 		m.setLookAndFeel(&laf);
+#if USE_BACKEND
+		constexpr int previewBase = 210000;
+		Array<ChannelConfiguration::Pair> pairs;
+		if (auto* mc = getPreviewController())
+		{
+			PopupMenu preview;
+			auto status = ChannelConfiguration::getProjectLayouts(mc, pairs);
+			const auto current = mc->channelConfiguration.current(mc).description();
+			if (status.failed())
+				preview.addItem(previewBase, status.getErrorMessage(), false);
+			for (int i = 0; i < pairs.size(); ++i)
+			{
+				const auto name = pairs.getReference(i).description();
+				preview.addItem(previewBase + i, name, true, name == current);
+			}
+			m.addSubMenu("Preview Channel Configuration", preview);
+		}
+#endif
 
 		if (data->resizingIsAllowed())
 		{
@@ -392,6 +438,19 @@ void RouterComponent::mouseDown(const MouseEvent &e)
 
 		if (result == 0) return;
 
+#if USE_BACKEND
+		if (isPositiveAndBelow(result - previewBase, pairs.size()))
+		{
+			if (auto* mc = getPreviewController())
+			{
+				mc->channelConfiguration.select(mc, result - previewBase);
+				rebuildConnectors();
+				resized();
+				repaint();
+			}
+			return;
+		}
+#endif
 		if (result <= NUM_MAX_CHANNELS)
 		{
 			data->setNumSourceChannels(result);

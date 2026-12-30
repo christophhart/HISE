@@ -208,6 +208,10 @@ If set to 1, then the FX plugin will also process child sound generators (eg. gl
 #endif
 
 
+#ifndef HISE_USE_CUSTOM_CHANNEL_LAYOUTS
+#define HISE_USE_CUSTOM_CHANNEL_LAYOUTS 0
+#endif
+
 #ifndef HISE_NUM_PLUGIN_CHANNELS
 #define HISE_NUM_PLUGIN_CHANNELS 2
 #endif

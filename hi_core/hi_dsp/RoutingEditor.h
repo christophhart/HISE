@@ -63,6 +63,9 @@ public:
 		bool isDifferent(const ChannelConnector *otherConnector) const;
 
 		void setGainValue(float gainValue, bool peakHold);
+#if USE_BACKEND
+		String speakerName;
+#endif
 
 	private:
 
@@ -98,6 +101,9 @@ public:
 
 private:
 
+#if USE_BACKEND
+	MainController* getPreviewController() const;
+#endif
 	bool peakHold = false;
 
 	void setToPreset(int preset);

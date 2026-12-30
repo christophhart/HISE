@@ -93,6 +93,7 @@ DECLARE_ID(EncryptionKey);
 DECLARE_ID(LinkExpansionsToProject);
 DECLARE_ID(ReadOnlyFactoryPresets);
 DECLARE_ID(ForceStereoOutput);
+DECLARE_ID(SupportedChannelLayouts);
 DECLARE_ID(AdminPermissions);
 DECLARE_ID(EmbedUserPresets);
 DECLARE_ID(OverwriteOldUserPresets);

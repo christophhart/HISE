@@ -296,6 +296,15 @@ PreprocessorDataBase::PreprocessorDataBase()
 		.withCrossReference(LinkType::Scriptnode, "container.frame1_block", "frame container whose channel dispatch is bounded by this value")
 		.withCrossReference(LinkType::Scriptnode, "container.framex_block", "multichannel frame container whose maximum width is set by this value");
 
+	data["HISE_USE_CUSTOM_CHANNEL_LAYOUTS"] = Entry()
+		.withCategory(Category::PolyphonyAndChannels)
+		.withBrief("Negotiate named main bus layouts instead of exposing stereo pairs.")
+		.withDescriptionLine("Set SupportedChannelLayouts to a comma-separated list, default first.")
+		.withDescriptionLine("FX can specify input->output pairs. The master matrix must fit the widest bus.")
+		.withDescriptionLine("Use Broadcaster.attachToChannelConfiguration() to follow host changes.")
+		.withDefault(0)
+		.withValue(HISE_USE_CUSTOM_CHANNEL_LAYOUTS);
+
 	data["HISE_NUM_PLUGIN_CHANNELS"] = Entry()
 		.withCategory(Category::PolyphonyAndChannels)
 		.withBrief("Number of output channels advertised by an exported instrument plugin.")

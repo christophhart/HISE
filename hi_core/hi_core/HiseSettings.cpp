@@ -99,6 +99,7 @@ Array<juce::Identifier> HiseSettings::Project::getAllIds()
 	ids.add(EncryptionKey);
 	ids.add(LinkExpansionsToProject);
 	ids.add(ReadOnlyFactoryPresets);
+	ids.add(SupportedChannelLayouts);
     ids.add(ForceStereoOutput);
 	ids.add(AdminPermissions);
 	ids.add(EmbedUserPresets);
@@ -496,6 +497,11 @@ Array<juce::Identifier> HiseSettings::SnexWorkbench::getAllIds()
 		P(HiseSettings::Project::UseRawFrontend);
 		D("If enabled, the project will not use the preset structure and scripted user interface and lets you use HISE as C++ framework.");
 		D("You will have to implement a custom C++ class in the `AdditionalSourceCode` subfolder.");
+		P_();
+
+		P(HiseSettings::Project::SupportedChannelLayouts);
+		D("Comma-separated layouts, default first (eg. 2.0,5.1,7.1.4,9.1.6). FX can also specify input->output pairs.");
+		D(" Requires HISE_USE_CUSTOM_CHANNEL_LAYOUTS=1 in Extra Definitions. Leave empty for legacy stereo pairs.");
 		P_();
 
         P(HiseSettings::Project::ForceStereoOutput);
@@ -1305,6 +1311,7 @@ var HiseSettings::Data::getDefaultSetting(const Identifier& id) const
     else if (id == Project::EnableMidiOut)          return "No";
 	else if (id == Project::EnableSoundGeneratorsFX) return "No";
 	else if (id == Project::ReadOnlyFactoryPresets) return "No";
+	else if (id == Project::SupportedChannelLayouts) return "";
     else if (id == Project::ForceStereoOutput)      return "No";
 		else if (id == Project::AdminPermissions) return "No";
 	else if (id == Project::VST3Support)			return "Yes";

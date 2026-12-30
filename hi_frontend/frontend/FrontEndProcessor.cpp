@@ -91,20 +91,49 @@ FrontendProcessor* FrontendFactory::createPlugin(AudioDeviceManager* deviceManag
 }
 
 
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+bool FrontendProcessor::mutePendingLayout(AudioSampleBuffer& buffer, MidiBuffer& midiMessages)
+{
+	if (!channelConfiguration.isPending())
+		return false;
+
+	// VoiceKill needs actual render callbacks until the dying voices finish, even in bypass.
+	midiMessages.clear();
+	getDelayedRenderer().processWrapped(buffer, midiMessages);
+	midiMessages.clear();
+	const int outputs = jmin(getTotalNumOutputChannels(), buffer.getNumChannels());
+	for (int c = 0; c < outputs; ++c)
+		buffer.clear(c, 0, buffer.getNumSamples());
+	return true;
+}
+#endif
+
 void FrontendProcessor::processBlock (AudioSampleBuffer& buffer, MidiBuffer& midiMessages)
 {
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+	if (mutePendingLayout(buffer, midiMessages))
+		return;
+#endif
 #if USE_COPY_PROTECTION
 	if (!keyFileCorrectlyLoaded || (((unlockCounter++ & 1023) == 0) && !unlocker.isUnlocked()))
     {
 		getKillStateHandler().initFromProcessCallback();
 
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+		const int outputs = jmin(getTotalNumOutputChannels(), buffer.getNumChannels());
+		for (int c = 0; c < outputs; ++c)
+			buffer.clear(c, 0, buffer.getNumSamples());
+#else
         buffer.clear();
+#endif
         midiMessages.clear();
         return;
     }
 #endif
 
-#if FRONTEND_IS_PLUGIN && HI_SUPPORT_MONO_CHANNEL_LAYOUT
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+	getDelayedRenderer().processWrapped(buffer, midiMessages);
+#elif FRONTEND_IS_PLUGIN && HI_SUPPORT_MONO_CHANNEL_LAYOUT
 	
 	if (buffer.getNumChannels() == 1)
 	{
@@ -505,6 +534,11 @@ void FrontendProcessor::prepareToPlay(double newSampleRate, int samplesPerBlock)
     getDelayedRenderer().prepareToPlayWrapped(newSampleRate, samplesPerBlock);
 
 #if FRONTEND_IS_PLUGIN
+#if HISE_USE_CUSTOM_CHANNEL_LAYOUTS && USE_FRONTEND
+	// The legacy helper only rebuilds dry delays when nonzero latency changes.
+	if (getLatencySamples() == 0)
+		lastLatencySamples = 0;
+#endif
 	handleLatencyInPrepareToPlay(newSampleRate);
 	
 #if HI_SUPPORT_MONO_CHANNEL_LAYOUT
