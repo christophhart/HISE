@@ -38,11 +38,12 @@ using namespace juce;
 namespace jit
 {
 
-ContainerNodeBuilder::ContainerNodeBuilder(Compiler& c, const Identifier& id, int numChannels_) :
-	TemplateClassBuilder(c, NamespacedIdentifier("container").getChildId(id)),
-	numChannels(numChannels_)
+ContainerNodeBuilder::ContainerNodeBuilder(Compiler& c, int numChannels) :
+	TemplateClassBuilder(c, NamespacedIdentifier("container").getChildId("chain"))
 {
-	
+	setDescription("Processes all nodes serially\n#### Template Parameters:\n"
+	               "- **ParameterClass**: a class template (parameter::xxx) that defines the parameter connections\n"
+	               "- **ProcessorTypes**: a dynamic list of nodes that are processed.\n");
 
 	addTypeTemplateParameter("ParameterClass");
 	addVariadicTypeTemplateParameter("ProcessorTypes");
@@ -88,87 +89,31 @@ ContainerNodeBuilder::ContainerNodeBuilder(Compiler& c, const Identifier& id, in
 	
 	addFunction(ParameterBuilder::Helpers::getParameterFunction);
 	addFunction(ParameterBuilder::Helpers::setParameterFunction);
-	addFunction(Helpers::constructorFunction);
+	addFunction(constructorFunction);
 
-	addPostFunctionBuilderInitFunction(TemplateClassBuilder::Helpers::redirectProcessCallbacksToFixChannel);
-	
-	for (int i = 1; i < numChannels + 1; i++)
+	using Callback = Types::ScriptnodeCallbacks;
+	auto addCallback = [this, &c](Callback::ID id, int channels)
 	{
-		auto prototypes = Types::ScriptnodeCallbacks::getAllPrototypes(&c, i);
-
-		for (auto& c : prototypes)
-			callbacks.add(c);
-	}
-
-	for (auto& cf : callbacks)
-		cf.inliner = Inliner::createHighLevelInliner(cf.id, Helpers::defaultForwardInliner);
-}
-
-void ContainerNodeBuilder::addHighLevelInliner(const Identifier& functionId, const Inliner::Func& inliner)
-{
-	jassert(isScriptnodeCallback(functionId));
-
-	for (auto& cf : callbacks)
-	{
-		if (cf.id.id == functionId)
-		{
-			cf.inliner = Inliner::createHighLevelInliner(id.getChildId(functionId), inliner);
-			break;
-		}
-	}
-}
-
-void ContainerNodeBuilder::deactivateCallback(const Identifier& id)
-{
-	addHighLevelInliner(id, [](InlineData* b)
-		{
-			auto d = b->toSyntaxTreeData();
-			d->target = new Operations::Noop(d->location);
-			return Result::ok();
-		});
-}
-
-void ContainerNodeBuilder::flush()
-{
-	description << "\n#### Template Parameters:\n";
-	description << "- **ParameterClass**: a class template (parameter::xxx) that defines the parameter connections\n";
-	description << "- **ProcessorTypes**: a dynamic list of nodes that are processed.\n";
-
-	/** TODO
-
-		- fix get<0>() offset
-		- make setParameter() && connect work.
-		- add integer template parameter to connect
-	*/
+		auto f = Callback::getPrototype(&c, id, channels);
+		f.inliner = Inliner::createHighLevelInliner(f.id, defaultForwardInliner);
+		addFunction([f](StructType*) { return f; });
+	};
 
 	jassert(numChannels != -1);
+	addCallback(Callback::PrepareFunction, numChannels);
+	addCallback(Callback::ResetFunction, numChannels);
+	addCallback(Callback::HandleEventFunction, numChannels);
 
-
-	
-	for (auto cf : callbacks)
+	for (int channels = 1; channels <= numChannels; ++channels)
 	{
-		addFunction([cf](StructType* st)
-		{
-			return cf;
-		});
+		addCallback(Callback::ProcessFunction, channels);
+		addCallback(Callback::ProcessFrameFunction, channels);
 	}
 
-
-	TemplateClassBuilder::flush();
+	addPostFunctionBuilderInitFunction(TemplateClassBuilder::Helpers::redirectProcessCallbacksToFixChannel);
 }
 
-bool ContainerNodeBuilder::isScriptnodeCallback(const Identifier& id) const
-{
-	for (auto f : callbacks)
-	{
-		if (f.id.id == id)
-			return true;
-	}
-
-	return false;
-}
-
-snex::jit::FunctionData ContainerNodeBuilder::Helpers::constructorFunction(StructType* st)
+FunctionData ContainerNodeBuilder::constructorFunction(StructType* st)
 {
 	if (st->hasConstructor())
 	{
@@ -185,11 +130,11 @@ snex::jit::FunctionData ContainerNodeBuilder::Helpers::constructorFunction(Struc
 	}
 }
 
-juce::Result ContainerNodeBuilder::Helpers::defaultForwardInliner(InlineData* b)
+juce::Result ContainerNodeBuilder::defaultForwardInliner(InlineData* b)
 {
 	auto d = b->toSyntaxTreeData();
 	auto st = TemplateClassBuilder::Helpers::getStructTypeFromInlineData(b);
-	auto id = getFunctionIdFromInlineData(b);
+	auto id = Operations::as<Operations::FunctionCall>(d->expression)->function.id.id;
 
 	constexpr int ParameterOffset = 1;
 
@@ -197,28 +142,14 @@ juce::Result ContainerNodeBuilder::Helpers::defaultForwardInliner(InlineData* b)
 	return Result::ok();
 }
 
-juce::Identifier ContainerNodeBuilder::Helpers::getFunctionIdFromInlineData(InlineData* b)
-{
-	auto d = b->toSyntaxTreeData();
-	return Operations::as<Operations::FunctionCall>(d->expression)->function.id.id;
-}
-
-
 }
 
 namespace Types {
 Result ContainerLibraryBuilder::registerTypes()
 {
-	ContainerNodeBuilder chain(c, "chain", numChannels);
-	chain.setDescription("Processes all nodes serially");
-
+	ContainerNodeBuilder chain(c, numChannels);
 	SET_SNEX_DOCS(&chain, container::chain);
 	chain.flush();
-
-	ContainerNodeBuilder split(c, "split", numChannels);
-	split.setDescription("Copies the signal, processes all nodes parallel and sums up the processed signal at the end");
-	SET_SNEX_DOCS(&split, container::split);
-	split.flush();
 
 	return Result::ok();
 }

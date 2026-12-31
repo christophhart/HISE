@@ -39,48 +39,22 @@ using namespace juce;
 
 namespace jit
 {
-WrapBuilder::WrapBuilder(Compiler& c, const Identifier& id, int numChannels_, OpaqueType opaqueType_, bool addParameterClass) :
-	TemplateClassBuilder(c, getWrapId(id)),
-	WrappedObjectOffset(addParameterClass ? 1 : 0),
-	numChannels(numChannels_),
-	opaqueType(opaqueType_)
+WrapBuilder::WrapBuilder(Compiler& c, const scriptnode::metadata::WrapperDescriptor& descriptor, int channels) :
+	TemplateClassBuilder(c, NamespacedIdentifier::fromString(descriptor.type)), numChannels(channels)
 {
-	if (addParameterClass)
-		addTypeTemplateParameter("ParameterClass");
-
-	init(c, numChannels);
-}
-
-WrapBuilder::WrapBuilder(Compiler& c, const Identifier& id, const Identifier& constantArg, int numChannels_, OpaqueType opaqueType_) :
-	TemplateClassBuilder(c, getWrapId(id)),
-	WrappedObjectOffset(1),
-	numChannels(numChannels_),
-	opaqueType(opaqueType_)
-{
-	addIntTemplateParameter(constantArg);
-	init(c, numChannels);
-}
-
-
-snex::NamespacedIdentifier WrapBuilder::getWrapId(const Identifier& id)
-{
-	if (id.toString().contains("::"))
-		return NamespacedIdentifier::fromString(id.toString());
-	else
-		return NamespacedIdentifier("wrap").getChildId(id);
-}
-
-void WrapBuilder::init(Compiler& c, int numChannels)
-{
-	addTypeTemplateParameter("ObjectClass");
-
-	int objIndex = WrappedObjectOffset;
-
-	auto opaqueType_ = opaqueType;
+	using Descriptor = scriptnode::metadata::WrapperDescriptor;
+	const int objIndex = descriptor.childIndex();
+	const bool self = descriptor.access == Descriptor::Access::Self;
+	jassert(descriptor.registeredInSnex && objIndex >= 0);
+	for (const auto& slot : descriptor.slots)
+	{
+		if (slot.kind == Descriptor::Kind::End) break;
+		if (slot.kind == Descriptor::Kind::Integer) addIntTemplateParameter(slot.name);
+		else addTypeTemplateParameter(slot.name);
+	}
 
 	auto compiler = &c;
-
-	setInitialiseStructFunction([compiler, numChannels, objIndex, opaqueType_](const TemplateObject::ConstructData& cd, StructType* st)
+	setInitialiseStructFunction([compiler, channels, objIndex, self](const TemplateObject::ConstructData&, StructType* st)
 	{
 		auto pType = TemplateClassBuilder::Helpers::getSubTypeFromTemplate(st, objIndex);
 		st->addMember("obj", TypeInfo(pType, false, false), "Node instance managed by this wrapper.");
@@ -89,23 +63,23 @@ void WrapBuilder::init(Compiler& c, int numChannels)
 
 		st->setInternalProperty(WrapIds::IsNode, true);
 
-		if (opaqueType_ != FullOpaque)
-		{
-			st->setInternalProperty(WrapIds::IsObjectWrapper, true);
+		st->setInternalProperty(WrapIds::IsObjectWrapper, true);
+		if (self) st->setInternalProperty(WrapIds::GetSelfAsObject, true);
 
-			if (opaqueType_ == GetSelfAsObject)
-				st->setInternalProperty(WrapIds::GetSelfAsObject, true);
-		}
-
-		for (int i = 1; i < numChannels + 1; i++)
+		for (int i = 1; i <= channels; ++i)
 		{
 			auto prototypes = Types::ScriptnodeCallbacks::getAllPrototypes(compiler, i);
 
 			for (auto p : prototypes)
-				st->addWrappedMemberMethod("obj", p);
+			{
+				using Callbacks = Types::ScriptnodeCallbacks;
+				const auto cb = Callbacks::getCallbackId(p.id);
+				if (i == 1 || cb == Callbacks::ProcessFunction || cb == Callbacks::ProcessFrameFunction)
+					st->addWrappedMemberMethod("obj", p);
+			}
 		}
 
-		if (opaqueType_ == GetSelfAsObject)
+		if (self)
 		{
 			auto sp = st->getTemplateInstanceId();
 			sp.id = sp.id.getChildId("setParameter");
@@ -174,18 +148,19 @@ void WrapBuilder::init(Compiler& c, int numChannels)
 	addFunction(createGetObjectFunction);
 	addFunction(createGetWrappedObjectFunction);
 
-#if 0
-	addInitFunction([objIndex](const TemplateObject::ConstructData& cd, StructType* st)
-	{
-		auto obj = dynamic_cast<StructType*>(TemplateClassBuilder::Helpers::getSubTypeFromTemplate(st, objIndex).get());
-		Helpers::checkPropertyExists(obj, WrapIds::IsNode, *cd.r);
-	});
-#endif
-
 	addInitFunction(Helpers::setNumChannelsFromObjectType);
+	const int slot = descriptor.indexOf(Descriptor::Kind::Integer);
+	if (slot >= 0 && descriptor.slots[slot].constraint == Descriptor::Constraint::ChannelWidth)
+	{
+		addInitFunction([slot](const TemplateObject::ConstructData& cd, StructType* st)
+		{
+			Helpers::setNumChannelsFromTemplateParameter(cd, st, slot);
+		});
+		addInitFunction(TemplateClassBuilder::Helpers::redirectProcessCallbacksToFixChannel);
+	}
 
 	// Only create a parameter forwarder for self-aware wrappers
-	if (opaqueType == GetSelfAsObject)
+	if (self)
 		addFunction(createSetFunction);
 
 	addFunction(Helpers::constructorFunction);
@@ -206,11 +181,10 @@ snex::jit::FunctionData WrapBuilder::createSetFunction(StructType* st)
 	sf.inliner = Inliner::createHighLevelInliner(sf.id, [st](InlineData* b)
 	{
 		auto d = b->toSyntaxTreeData();
-		auto pType = TemplateClassBuilder::Helpers::getSubTypeFromTemplate(st, 0);
-
-		Symbol sToUse(dynamic_cast<StructType*>(pType.get())->id.getChildId("setParameter"), TypeInfo(Types::ID::Void));
-
-		TemplateInstance tId(sToUse.id, {});
+		InnerData child(st, GetObj);
+		if (!child.resolve() || !child.st) return child.getResult();
+		Symbol sToUse(child.st->id.getChildId("setParameter"), TypeInfo(Types::ID::Void));
+		TemplateInstance tId(sToUse.id, child.st->getTemplateInstanceParameters());
 		auto r = Result::ok();
 
 		d->object->currentCompiler->namespaceHandler.createTemplateFunction(tId, d->templateParameters, r);
@@ -218,9 +192,8 @@ snex::jit::FunctionData WrapBuilder::createSetFunction(StructType* st)
 		if (!r.wasOk())
 			return r;
 
-		FunctionClass::Ptr fc = pType->getFunctionClass();
 		auto exprCall = new Operations::FunctionCall(d->location, nullptr, sToUse, d->templateParameters);
-		auto obj = new Operations::MemoryReference(d->location, d->object, TypeInfo(pType, false, true), 0);
+		auto obj = new Operations::MemoryReference(d->location, d->object, child.getRefType(), child.offset);
 
 		exprCall->setObjectExpression(obj);
 
@@ -315,25 +288,6 @@ snex::jit::FunctionData WrapBuilder::createGetWrappedObjectFunction(StructType* 
 	return getObjectFunction;
 }
 
-snex::jit::FunctionData WrapBuilder::createGetSelfAsObjectFunction(StructType* st)
-{
-	auto inner = st;
-
-	TypeInfo pType(inner, false, true);
-	FunctionData getObjectFunction;
-	getObjectFunction.id = st->id.getChildId("getObject");
-	getObjectFunction.returnType = pType;
-	getObjectFunction.document("Accesses the inner object.", { { "$returnType", "Reference to the node" } });
-	getObjectFunction.inliner = Inliner::createHighLevelInliner(getObjectFunction.id, [pType](InlineData* b)
-		{
-			auto d = b->toSyntaxTreeData();
-			d->target = new Operations::MemoryReference(d->location, d->object, pType, 0);
-			return Result::ok();
-		});
-
-	return getObjectFunction;
-}
-
 void WrapBuilder::setInlinerForCallback(Types::ScriptnodeCallbacks::ID cb, CallbackList requiredFunctions, Inliner::InlineType t, const Inliner::Func& inliner)
 {
 	auto fToReplace = Types::ScriptnodeCallbacks::getPrototype(&c, cb, numChannels);
@@ -406,41 +360,6 @@ void WrapBuilder::setInlinerForCallback(Types::ScriptnodeCallbacks::ID cb, Callb
 }
 
 
-void WrapBuilder::setEmptyCallback(Types::ScriptnodeCallbacks::ID cb)
-{
-	setInlinerForCallback(cb, {}, Inliner::HighLevel, WrapLibraryBuilder::Callbacks::empty::noop);
-
-	auto numChannels_ = numChannels;
-
-	addPostFunctionBuilderInitFunction([cb, numChannels_](const TemplateObject::ConstructData& cd, StructType* st)
-	{
-		auto f = ScriptnodeCallbacks::getPrototype(st->getCompiler(), cb, numChannels_);
-
-		using namespace scriptnode;
-
-		switch (cb)
-		{
-		case ScriptnodeCallbacks::ProcessFunction: 
-			f.function = (void*)prototypes::noop::process<ProcessData<1>>; 
-			break;
-		case ScriptnodeCallbacks::ProcessFrameFunction: 
-			f.function = (void*)prototypes::noop::processFrame<span<float, 1>>; 
-			break;
-		case ScriptnodeCallbacks::ResetFunction:
-			f.function = (void*)prototypes::noop::reset;
-			break;
-		case ScriptnodeCallbacks::HandleEventFunction:
-			f.function = (void*)prototypes::noop::handleHiseEvent;
-			break;
-		case ScriptnodeCallbacks::PrepareFunction:
-			f.function = (void*)prototypes::noop::prepare;
-			break;
-		}
-
-		st->injectMemberFunctionPointer(f, f.function);
-	});
-}
-
 juce::Result WrapBuilder::Helpers::constructorInliner(InlineData* b)
 {
 	using namespace Operations;
@@ -491,7 +410,7 @@ juce::Result WrapBuilder::Helpers::addObjReference(SyntaxTreeInlineParser& p)
 		return Result::ok();
 	}
 
-	return Result::fail("not working");
+	return Result::fail("Expected a wrapper object for modulation forwarding");
 }
 
 bool WrapBuilder::Helpers::checkPropertyExists(StructType* st, const Identifier& id, Result& r)
@@ -533,9 +452,10 @@ bool WrapBuilder::Helpers::getInnerType(InnerData& d)
 	return true;
 }
 
-void WrapBuilder::Helpers::setNumChannelsFromTemplateParameter(const TemplateObject::ConstructData& cd, StructType* st)
+void WrapBuilder::Helpers::setNumChannelsFromTemplateParameter(const TemplateObject::ConstructData& cd,
+                                                              StructType* st, int slot)
 {
-	auto numChannelsToUse = cd.tp[0].constant;
+	auto numChannelsToUse = cd.tp[slot].constant;
 
 	if (st->hasInternalProperty(WrapIds::NumChannels))
 	{
@@ -636,24 +556,9 @@ snex::jit::FunctionData WrapLibraryBuilder::createInitConstructor(StructType* st
 
 void WrapLibraryBuilder::createDefaultInitialiser(const TemplateObject::ConstructData& cd, StructType* st)
 {
-	auto ic = TemplateClassBuilder::Helpers::getSubTypeFromTemplate(st, 1);
-
-#if 0
-	
-	auto objType = TemplateClassBuilder::Helpers::getSubTypeFromTemplate(st, 0);
-	auto ic_st = dynamic_cast<StructType*>(ic.get());
-	FunctionClass::Ptr fc = ic_st->getFunctionClass();
-	TypeInfo expected(objType, false, true);
-	auto con = fc->getConstructor({ expected });
-
-	if (!con.id.isValid())
-	{
-		String s;
-		s << "constructor of initialiser class " << ic->toString() << " doesn't match ";
-		s << expected.toString();
-		*cd.r = Result::fail(s);
-	}
-#endif
+	using namespace scriptnode::metadata;
+	constexpr int slot = wrapper_signatures::init.indexOf(WrapperDescriptor::Kind::Type);
+	auto ic = TemplateClassBuilder::Helpers::getSubTypeFromTemplate(st, slot);
 
 	st->addMember("initialiser", TypeInfo(ic, false, false), "Initialises the wrapped node.");
 	InitialiserList::Ptr di = new InitialiserList();
@@ -663,11 +568,11 @@ void WrapLibraryBuilder::createDefaultInitialiser(const TemplateObject::Construc
 
 Result WrapLibraryBuilder::registerTypes()
 {
+	namespace signatures = scriptnode::metadata::wrapper_signatures;
 	jit::fft_binding::registerFFT(c, numChannels);
 
 	{
-		WrapBuilder init(c, "init", numChannels, WrapBuilder::GetSelfAsObject);
-		init.addTypeTemplateParameter("InitialiserClass");
+		WrapBuilder init(c, signatures::init, numChannels);
 
 		init.addInitFunction(createDefaultInitialiser);
 		init.addFunction(createInitConstructor);
@@ -675,15 +580,17 @@ Result WrapLibraryBuilder::registerTypes()
 		SET_SNEX_DOCS(&init, wrappers::Init);
 		init.flush();
 
-		WrapBuilder data(c, "data", numChannels, WrapBuilder::GetSelfAsObject);
-		data.addTypeTemplateParameter("DataHandler");
-		//data.addInitFunction(createDefaultInitialiser);
+		WrapBuilder data(c, signatures::data, numChannels);
 
 		data.addInitFunction([](const TemplateObject::ConstructData& cd, StructType* st)
 		{
-			auto dataHandlerClass = dynamic_cast<StructType*>(TemplateClassBuilder::Helpers::getSubTypeFromTemplate(st, 1).get());
-
-			
+			constexpr int slot = signatures::data.indexOf(signatures::Kind::Type);
+			auto dataHandlerClass = cd.tp[slot].type.getTypedIfComplexType<StructType>();
+			if (!dataHandlerClass)
+			{
+				*cd.r = Result::fail("Expected a data handler class");
+				return;
+			}
 
 			st->addMember("initialiser", TypeInfo(dataHandlerClass), "Binds external data to the wrapped node.");
 
@@ -700,8 +607,6 @@ Result WrapLibraryBuilder::registerTypes()
 			if (!WrapBuilder::Helpers::checkPropertyExists(dataHandlerClass, "NumSliderPacks", *cd.r))
 				return;
 		});
-
-		//data.addFunction(createInitConstructor);
 
 		auto ed = c.getComplexType(NamespacedIdentifier("ExternalData"));
 
@@ -763,22 +668,18 @@ Result WrapLibraryBuilder::registerTypes()
 
 	}
 
-	WrapBuilder event(c, "event", numChannels, WrapBuilder::ForwardToObj);
+	WrapBuilder event(c, signatures::event, numChannels);
 	event.mapToExternalTemplateFunction(ScriptnodeCallbacks::ProcessFunction, { ScriptnodeCallbacks::HandleEventFunction });
 	SET_SNEX_DOCS(&event, wrappers::Event);
 	event.flush();
 
-	WrapBuilder os(c, "fix", "NumChannels", numChannels, WrapBuilder::ForwardToObj);
+	WrapBuilder fix(c, signatures::fix, numChannels);
+	fix.setInlinerForCallback(ScriptnodeCallbacks::ProcessFunction, {}, Inliner::HighLevel, Callbacks::fix::process);
+	fix.setInlinerForCallback(ScriptnodeCallbacks::ProcessFrameFunction, {}, Inliner::HighLevel, Callbacks::fix::processFrame);
+	SET_SNEX_DOCS(&fix, wrappers::Fix);
+	fix.flush();
 
-	os.addInitFunction(WrapBuilder::Helpers::setNumChannelsFromTemplateParameter);
-	os.addInitFunction(TemplateClassBuilder::Helpers::redirectProcessCallbacksToFixChannel);
-	os.setInlinerForCallback(ScriptnodeCallbacks::ProcessFunction, {}, Inliner::HighLevel, Callbacks::fix::process);
-	os.setInlinerForCallback(ScriptnodeCallbacks::ProcessFrameFunction, {}, Inliner::HighLevel, Callbacks::fix::processFrame);
-	
-	SET_SNEX_DOCS(&os, wrappers::Fix);
-	os.flush();
-
-	WrapBuilder fb(c, "fix_block", "BlockSize", numChannels, WrapBuilder::ForwardToObj);
+	WrapBuilder fb(c, signatures::fixBlock, numChannels);
 	jit::fft_binding::addSourceForwarding(c, fb);
 	fb.mapToExternalTemplateFunction(ScriptnodeCallbacks::PrepareFunction, {});
 	fb.mapToExternalTemplateFunction(ScriptnodeCallbacks::ProcessFunction, {});
@@ -786,10 +687,7 @@ Result WrapLibraryBuilder::registerTypes()
 	fb.flush();
 
 
-	WrapBuilder frame(c, "frame", "NumChannels", numChannels, WrapBuilder::ForwardToObj);
-
-	frame.addInitFunction(WrapBuilder::Helpers::setNumChannelsFromTemplateParameter);
-	frame.addInitFunction(TemplateClassBuilder::Helpers::redirectProcessCallbacksToFixChannel);
+	WrapBuilder frame(c, signatures::frame, numChannels);
 
 	frame.setInlinerForCallback(ScriptnodeCallbacks::ProcessFunction, {}, Inliner::HighLevel, Callbacks::frame::process);
 	frame.mapToExternalTemplateFunction(ScriptnodeCallbacks::PrepareFunction, {});
@@ -799,16 +697,17 @@ Result WrapLibraryBuilder::registerTypes()
 
 	
 
-	WrapBuilder mod(c, "mod", numChannels, WrapBuilder::GetSelfAsObject, true);
+	WrapBuilder mod(c, signatures::mod, numChannels);
 	mod.addInitFunction([](const TemplateObject::ConstructData& cd, StructType* st)
 	{
-		if (!ParameterBuilder::Helpers::isParameterClass(cd.tp[0].type))
+		constexpr int slot = signatures::mod.indexOf(signatures::Kind::Type);
+		if (!ParameterBuilder::Helpers::isParameterClass(cd.tp[slot].type))
 		{
 			*cd.r = Result::fail("Expected parameter class as first template parameter");
 			return;
 		}
 
-		st->addMember("p", cd.tp[0].type, "Parameter that receives modulation updates.");
+		st->addMember("p", cd.tp[slot].type, "Parameter that receives modulation updates.");
 	});
 
 	mod.addFunction(Callbacks::mod::checkModValue);
@@ -821,7 +720,7 @@ Result WrapLibraryBuilder::registerTypes()
 	mod.flush();
 
 
-	WrapBuilder nWrapper(c, "node", 2, WrapBuilder::OpaqueType::GetSelfAsObject);
+	WrapBuilder nWrapper(c, signatures::node, numChannels);
 
 	nWrapper.addInitFunction([](const TemplateObject::ConstructData& d, StructType* st)
 	{
@@ -876,40 +775,7 @@ Result WrapLibraryBuilder::registerTypes()
 	SET_SNEX_DOCS(&nWrapper, wrappers::Node);
 	nWrapper.flush();
 
-	registerCoreTemplates();
-
 	return Result::ok();
-}
-
-
-void WrapLibraryBuilder::registerCoreTemplates()
-{
-	WrapBuilder coreMidi(c, "core::midi", numChannels, WrapBuilder::FullOpaque);
-
-	coreMidi.addInitFunction([](const TemplateObject::ConstructData& cd, StructType* st)
-		{
-			auto mv = cd.handler->getComplexType(NamespacedIdentifier("ModValue"));
-			st->addMember("v", TypeInfo(mv), "Pending modulation value derived from MIDI events.");
-		});
-
-	coreMidi.addFunction([](StructType* st)
-		{
-			auto c_ = st->getCompiler();
-			auto f = ScriptnodeCallbacks::getPrototype(c_, ScriptnodeCallbacks::HandleModulation, 2);
-			f.id = st->id.getChildId(f.id.getIdentifier());
-			f.inliner = Inliner::createHighLevelInliner({}, Callbacks::core_midi::handleModulation);
-			return f;
-		});
-
-	coreMidi.setEmptyCallback(ScriptnodeCallbacks::ProcessFunction);
-	coreMidi.setEmptyCallback(ScriptnodeCallbacks::ProcessFrameFunction);
-	coreMidi.setEmptyCallback(ScriptnodeCallbacks::ResetFunction);
-	coreMidi.setInlinerForCallback(ScriptnodeCallbacks::PrepareFunction, {}, Inliner::HighLevel, Callbacks::core_midi::prepare);
-	coreMidi.setInlinerForCallback(ScriptnodeCallbacks::HandleEventFunction, {}, Inliner::HighLevel, Callbacks::core_midi::handleHiseEvent);
-
-	SET_SNEX_DOCS(&coreMidi, wrappers::Midi);
-	coreMidi.flush();
-
 }
 
 juce::Result WrapLibraryBuilder::Callbacks::fix::process(InlineData* b)
@@ -930,9 +796,10 @@ juce::Result WrapLibraryBuilder::Callbacks::fix::createFunctionCall(InlineData* 
 {
 	auto d = b->toSyntaxTreeData();
 
+	if (!f.id.isValid()) return Result::fail("Missing wrapped processing callback");
 	f.templateParameters = createTemplateInstance(d->object, f);
 	auto st = d->object->getTypeInfo().getTypedComplexType<StructType>();
-	auto wrappedType = TemplateClassBuilder::Helpers::getSubTypeFromTemplate(st, 1);
+	auto wrappedType = st->getMemberComplexType("obj");
 
 	auto newCall = new Operations::FunctionCall(d->location, nullptr, Symbol(f.id, f.returnType), f.templateParameters);
 
@@ -950,8 +817,7 @@ snex::jit::FunctionData WrapLibraryBuilder::Callbacks::fix::getFunction(InlineDa
 	auto d = b->toSyntaxTreeData();
 
 	auto st = d->object->getTypeInfo().getTypedComplexType<StructType>();
-	auto numChannels = st->getInternalProperty("NumChannels", 0);
-	auto wrappedType = TemplateClassBuilder::Helpers::getSubTypeFromTemplate(st, 1);
+	auto wrappedType = st->getMemberComplexType("obj");
 
 	FunctionClass::Ptr fc = wrappedType->getFunctionClass();
 
@@ -959,7 +825,7 @@ snex::jit::FunctionData WrapLibraryBuilder::Callbacks::fix::getFunction(InlineDa
 
 	fc->addMatchingFunctions(matches, fc->getClassName().getChildId(id));
 
-	return matches[0];
+	return matches.isEmpty() ? FunctionData() : matches[0];
 }
 
 juce::Result WrapLibraryBuilder::Callbacks::frame::process(InlineData* b)
@@ -1008,7 +874,7 @@ snex::jit::FunctionData WrapLibraryBuilder::Callbacks::mod::checkModValue(Struct
 		c << "    this->getParameter().call(mv);";
 
 		SyntaxTreeInlineParser p(b, {}, c);
-		WrapBuilder::Helpers::addObjReference(p);
+		if (auto r = WrapBuilder::Helpers::addObjReference(p); r.failed()) return r;
 		return p.flush();
 	});
 
@@ -1051,43 +917,6 @@ juce::Result WrapLibraryBuilder::Callbacks::mod::processFrame(InlineData* b)
 	c << "this->checkModValue();";
 	
 	return SyntaxTreeInlineParser(b, { "data" }, c).flush();
-}
-
-juce::Result WrapLibraryBuilder::Callbacks::empty::noop(InlineData* b)
-{
-	auto d = b->toSyntaxTreeData();
-
-	d->target = new Operations::Noop(d->location);
-
-	return Result::ok();
-}
-
-juce::Result WrapLibraryBuilder::Callbacks::core_midi::prepare(InlineData* b)
-{
-	cppgen::Base c;
-	c << "this->obj.prepare(ps);";
-
-	return SyntaxTreeInlineParser(b, { "ps" }, c).flush();
-}
-
-juce::Result WrapLibraryBuilder::Callbacks::core_midi::handleHiseEvent(InlineData* b)
-{
-	cppgen::Base c;
-
-
-	c << "double thisModValue = 0.0;";
-	c << "auto thisChanged = this->obj.getMidiValue(e, thisModValue);";
-	c << "if (thisChanged)";
-	c << "   this->v.setModValueIfChanged(thisModValue);";
-
-	return SyntaxTreeInlineParser(b, { "e" }, c).flush();
-}
-
-juce::Result WrapLibraryBuilder::Callbacks::core_midi::handleModulation(InlineData* b)
-{
-	cppgen::Base c;
-	c << "return this->v.getChangedValue(value);";
-	return SyntaxTreeInlineParser(b, { "value" }, c).flush();
 }
 
 }

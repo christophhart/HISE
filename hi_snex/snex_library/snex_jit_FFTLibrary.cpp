@@ -277,7 +277,7 @@ template <Mode M> static ComplexType::Ptr getOrRegisterState(Compiler& c, const 
 
 template <Mode M> static void registerWrapper(Compiler& c, int numChannels, const char* name, const char* stateName)
 {
-	auto wrapper = WrapBuilder::getWrapId(name);
+	auto wrapper = NamespacedIdentifier("wrap").getChildId(name);
 	TemplateClassBuilder fft(c, wrapper);
 	fft.addTypeTemplateParameter("ObjectClass");
 	fft.setInitialiseStructFunction([&c, stateName](const TemplateObject::ConstructData& cd, StructType* st)

@@ -138,11 +138,26 @@ inline auto create()
 }
 }
 
-namespace snex::docs::container
+namespace snex::docs::container::chain
 {
-inline auto processors(Class owner)
+inline auto create()
 {
-	auto result = owner.withInclude("container")
+	/** @class container::chain
+	 *  Process audio in series, with each node receiving the previous node's output. Bind controls in the
+	 *  constructor: parameter slots and processor positions are independent.
+	 *  @example
+	 *  ```cpp
+	 *  #include <math>
+	 *  #include <parameter>
+	 *  #include <container>
+	 *  template <int NV> struct Network: public container::chain<
+	 *  	parameter::plain<math::add<NV>, 0>, math::tanh<NV>, math::add<NV>>
+	 *  {
+	 *  	Network() { getParameter<0>().connect<0>(get<1>()); }
+	 *  };
+	 *  ```
+	 */
+	auto result = Class("container::chain").withInclude("container")
 		.withTypeTemplateParameter("ParameterClass", "Include `<parameter>` and choose `parameter::empty`, "
 		                           "a single connection or `parameter::list` for independent controls.")
 		.withVariadicTypeTemplateParameter("ProcessorTypes", "One or more native or `SNEX_NODE` processors in order. "
@@ -182,43 +197,6 @@ inline auto processors(Class owner)
 	}
 	return result;
 }
-
-namespace chain
-{
-inline auto create()
-{
-	/** @class container::chain
-	 *  Process audio in series, with each node receiving the previous node's output. Bind controls in the
-	 *  constructor: parameter slots and processor positions are independent.
-	 *  @example
-	 *  ```cpp
-	 *  #include <math>
-	 *  #include <parameter>
-	 *  #include <container>
-	 *  template <int NV> struct Network: public container::chain<
-	 *  	parameter::plain<math::add<NV>, 0>, math::tanh<NV>, math::add<NV>>
-	 *  {
-	 *  	Network() { getParameter<0>().connect<0>(get<1>()); }
-	 *  };
-	 *  ```
-	 */
-	return processors(Class("container::chain"));
-}
-}
-
-namespace split
-{
-inline auto create()
-{
-	/** @class container::split
-	 *  Group processors behind the same controls and callbacks as `container::chain`. Use `get<Index>()` to
-	 *  configure the children.
-	 *  @warning SNEX currently forwards the same audio to each child in order. It does not copy the input and sum
-	 *  parallel branches.
-	 */
-	return processors(Class("container::split"));
-}
-}
 }
 
 namespace snex::docs
@@ -233,6 +211,5 @@ void addParameterContainerDocs(Item& root)
 	root.children.add(parameter::chain::create().toMetadata());
 	root.children.add(parameter::list::create().toMetadata());
 	root.children.add(container::chain::create().toMetadata());
-	root.children.add(container::split::create().toMetadata());
 }
 }

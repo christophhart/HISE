@@ -24,10 +24,12 @@ struct WrapperDescriptor
 	Slot slots[3];
 	const char* nativeAlias = nullptr;
 
-	constexpr int childIndex() const
+	constexpr int childIndex() const { return indexOf(Kind::Child); }
+
+	constexpr int indexOf(Kind kind) const
 	{
 		for (int i = 0; i < 3; ++i)
-			if (slots[i].kind == Kind::Child) return i;
+			if (slots[i].kind == kind) return i;
 		return -1;
 	}
 };
@@ -40,32 +42,44 @@ using Constraint = WrapperDescriptor::Constraint;
 inline constexpr WrapperDescriptor::Slot child{ Kind::Child, "ObjectClass" };
 inline constexpr WrapperDescriptor::Slot channels{ Kind::Integer, "NumChannels", Constraint::ChannelWidth };
 
+// Named signatures let executable registrations refer to their contracts without a catalogue lookup.
+inline constexpr WrapperDescriptor fix{ "wrap::fix", Access::Forward, true, { channels, child } };
+inline constexpr WrapperDescriptor frame{ "wrap::frame", Access::Forward, true, { channels, child },
+	"wrap::fix<NumChannels, wrap::frame_x<ObjectClass>>" };
+inline constexpr WrapperDescriptor fixBlock{ "wrap::fix_block", Access::Forward, true,
+	{ { Kind::Integer, "BlockSize", Constraint::PositiveBlockSize }, child } };
+inline constexpr WrapperDescriptor event{ "wrap::event", Access::Forward, true, { child } };
+inline constexpr WrapperDescriptor mod{ "wrap::mod", Access::Self, true,
+	{ { Kind::Type, "ParameterClass", Constraint::ParameterClass }, child } };
+inline constexpr WrapperDescriptor init{ "wrap::init", Access::Self, true,
+	{ child, { Kind::Type, "InitialiserClass" } } };
+inline constexpr WrapperDescriptor data{ "wrap::data", Access::Self, true,
+	{ { Kind::Child, "ObjectClass", Constraint::DataReceiver },
+	  { Kind::Type, "DataHandler", Constraint::DataHandler, "wrap::default_data<ObjectClass>" } } };
+inline constexpr WrapperDescriptor node{ "wrap::node", Access::Self, true, { child } };
+
 inline constexpr WrapperDescriptor all[] =
 {
-	{ "wrap::fix", Access::Forward, true, { channels, child } },
+	fix,
 	{ "wrap::frame_x", Access::Forward, false, { child } },
-	{ "wrap::frame", Access::Forward, true, { channels, child }, "wrap::fix<NumChannels, wrap::frame_x<ObjectClass>>" },
+	frame,
 	{ "wrap::fix_blockx", Access::Forward, false, { child, { Kind::Type, "FixBlockClass" } } },
-	{ "wrap::fix_block", Access::Forward, true, { { Kind::Integer, "BlockSize", Constraint::PositiveBlockSize }, child } },
+	fixBlock,
 	{ "wrap::dynamic_blocksize", Access::Self, false, { child } },
 	{ "wrap::oversample", Access::Self, false,
 		{ { Kind::Integer, "Factor" }, child,
 		  { Kind::Type, "InitFunctionClass", Constraint::None, "scriptnode_initialisers::oversample" } } },
 	{ "wrap::repitch", Access::Self, false, { child, { Kind::Type, "InterpolatorType" } } },
-	{ "wrap::event", Access::Forward, true, { child } },
+	event,
 	{ "wrap::no_midi", Access::Forward, false, { child } },
 	{ "wrap::control_rate", Access::Forward, false, { child } },
 	{ "wrap::sidechain", Access::Forward, false, { child } },
 	{ "wrap::offline", Access::Forward, false, { child } },
-	{ "wrap::mod", Access::Self, true, { { Kind::Type, "ParameterClass", Constraint::ParameterClass }, child } },
-	{ "wrap::init", Access::Self, true, { child, { Kind::Type, "InitialiserClass" } } },
-	{ "wrap::data", Access::Self, true,
-		{ { Kind::Child, "ObjectClass", Constraint::DataReceiver },
-		  { Kind::Type, "DataHandler", Constraint::DataHandler, "wrap::default_data<ObjectClass>" } } },
+	mod, init, data,
 	{ "wrap::no_data", Access::Self, false, { child } },
 	{ "wrap::no_process", Access::Forward, false, { child } },
 	{ "wrap::skip", Access::Forward, false, { child } },
-	{ "wrap::node", Access::Self, true, { child } },
+	node,
 	{ "wrap::illegal_poly", Access::Self, false, { child } },
 	{ "bypass::smoothed", Access::Self, false, { { Kind::Integer, "SmoothingTime" }, child } }
 };

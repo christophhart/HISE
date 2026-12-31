@@ -1134,8 +1134,8 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
                      for resource in ('table', 'sliderpack', 'audiofile', 'filter', 'displaybuffer')},
             'parameter': {'parameter::' + name for name in
                           ('empty', 'plain', 'expression', 'from0To1', 'to0To1', 'chain', 'list')},
-            'container': {'container::chain', 'container::split'},
-            'wrap': {'FFTCurrentSample', 'core::midi', 'wrap::data', 'wrap::event', 'wrap::fix',
+            'container': {'container::chain'},
+            'wrap': {'FFTCurrentSample', 'wrap::data', 'wrap::event', 'wrap::fix',
                      'wrap::fix_block', 'wrap::frame', 'wrap::mod', 'wrap::node', 'wrap::fft', 'wrap::fft_player',
                      'wrap::fft_analyser', 'wrap::fft_synthesiser'},
             'sample_analysis': {'AnalysisReader', 'AnalysisWriter', 'AnalysisPass', 'sample_analysis::Reader',
@@ -1182,6 +1182,14 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
             params = schemas[owner]['x-snex-template-parameters']
             self.assertEqual([p['name'] for p in params], names)
             self.assertEqual([p['name'] for p in params if p.get('variadic')], names[-1:])
+        for wrapper, names in {
+            'data': ['ObjectClass', 'DataHandler'], 'event': ['ObjectClass'],
+            'fix': ['NumChannels', 'ObjectClass'], 'fix_block': ['BlockSize', 'ObjectClass'],
+            'frame': ['NumChannels', 'ObjectClass'], 'mod': ['ParameterClass', 'ObjectClass'],
+            'node': ['ObjectClass'],
+        }.items():
+            params = schemas['wrap.' + wrapper]['x-snex-template-parameters']
+            self.assertEqual([p['name'] for p in params], names, wrapper)
         for method, name in [('get', 'Index'), ('getParameter', 'Index'), ('setParameter', 'P')]:
             param, = paths['/container::chain/' + method]['post']['x-snex-template-parameters']
             self.assertEqual((param['name'], param['type']), (name, 'int'))
@@ -1195,7 +1203,6 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
             ('#include <parameter>\n#include <math>', 'parameter::plain<math::add<1>, 0>', 'call'),
             ('#include <container>\n#include <math>\n#include <parameter>',
              'container::chain<parameter::empty, math::add<1>>', 'reset'),
-            ('#include <wrap>\n#include <core>\nstruct Meter {};', 'core::midi<Meter>', 'reset'),
             ('#include <wrap>\nstruct Meter {};', 'wrap::fix<2, Meter>', 'reset'),
         ]
         for fft in ('fft', 'fft_analyser', 'fft_synthesiser', 'fft_player'):
@@ -1267,6 +1274,8 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
                     "ExternalFunction", "ExternalFunctionMap", "ChannelPtr", "ranges.Identity",
                     "runtime_target.connection", "runtime_target.fixed"}
         index_types = {'wrapped', 'clamped', 'unsafe', 'looped', 'normalised', 'unscaled', 'lerp', 'hermite'}
+        self.assertNotIn('container.split', schemas)
+        self.assertNotIn('core.midi', schemas)
         self.assertNotIn('wrap.init', schemas)
         self.assertIn('wrap.mod', schemas)
         self.assertFalse(any(path.startswith('/wrap::init/') for path in paths))

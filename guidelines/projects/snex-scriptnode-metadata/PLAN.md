@@ -55,7 +55,8 @@ Provide one reliable, qualified metadata catalogue for the entire scriptnode lib
   Status: accepted
   Requires: #C7.1
   Interview: pending
-- [ ] C7.3 - Simplify SNEX wrapper and container registration
+- [x] C7.3 - Simplify SNEX wrapper and container registration
+  Status: accepted
   Requires: #C7.1
   Interview: pending
 - [ ] C7.4 - Resolve DSL wrappers through the shared catalogue

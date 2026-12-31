@@ -33,15 +33,6 @@
 - Verify graph completion and hover with the combined catalogue, including qualified name collisions, variant grouping, missing metadata and unchanged builtin-only results. Expose project type facts for handwritten SNEX analysis, not just graph suggestions.
 - Verify separate project snapshots with identical node IDs cannot contaminate one another. No dependency on C5 bulk migration or the CLI inspection command.
 
-## C7.3 - Simplify SNEX wrapper and container registration
-
-- Consume shared descriptors for signatures and documentation, not executable inliners. Retire legacy SNEX `core::midi` and its special handling, preserving native `control.midi`. Review serial-only `split`, child indexing, channel handling and duplicate forwarding before changing them. Do not silently advertise serial forwarding as parallel DSP.
-- Cross-check `hi_snex/snex_library/snex_jit_WrapperTypeLibrary.cpp` and `hi_snex/snex_docs/snex_docs_Wrappers.cpp`. Direct SNEX registrations in this inventory: `init`, `data`, `event`, `fix`, `fix_block`, `frame`, `mod`, `node`. Reuse existing registration facts; documentation is not proof of binding. Do not infer support from a `wrap.` prefix or add DSL syntax, runtime registrations or a parallel registry.
-
-### Acceptance
-
-- Verify actual registrations and help agree on the eight direct signatures. Update compiler docs, examples and tests for intentional SNEX breaks. Do not infer execution proof from registration.
-
 ## C7.4 - Resolve DSL wrappers through the shared catalogue
 
 - Preserve MIDI routing and suppression diagnostics in `dsl_CableTypes.cpp`. Check validation, cursor and completion alongside normalization.

@@ -744,8 +744,10 @@ For overloaded functions, use `x-snex-signature` to display the declaration rath
 
 The preview also exports optional data policies, parameter connections, containers, wrappers, FFT controls
 and sample analysis. Check `x-snex-include` rather than inferring the library from the type name.
-For example, `wrap::fft_analyser` comes from `<wrap>`, not `<sample_analysis>`. `core::midi` needs
-both `<wrap>` for registration and `<core>` for the namespace. Data policies appear in completion even
+For example, `wrap::fft_analyser` comes from `<wrap>`, not `<sample_analysis>`. Handwritten SNEX
+supports serial `container::chain`, not `container::split`. The old split prototype processed serially.
+The prototype `core::midi` registration was also removed. Native scriptnode `container.split` and
+`control.midi` are unaffected. Data policies appear in completion even
 before `<data>` is included, but strict compilation requires it. Other optional templates follow the
 current document's imports. The catalogue shows mono and stereo fixed callbacks; actual overloads depend
 on the compiler channel count. Segmented analysis methods require `Segmented` set to 1.

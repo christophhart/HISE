@@ -362,3 +362,27 @@ Revisit these source observations at wrap-up. See the [C5.3 family review](refer
 ### Acceptance
 
 - Check forward and reverse lookup without the normalizer. Preserve source factory identity, canonical fixed-size authoring and dynamic alternatives. Reject ambiguity and unsupported specializations. Keep generated dynamic factor 0 distinct from runtime exponent 0 and live sentinel -1.
+
+
+## C7.3 - Simplify SNEX wrapper and container registration
+
+### Implementation reflection
+
+#### Friction
+
+- Local documentation regeneration initially lacked a macOS Hizywizard project and executable. The maintainer generated and built Debug; tools/hizywizard/Builds/MacOSX/build/Debug/hizywizard then regenerated the resource and passed --check.
+
+<!-- end implementation reflection -->
+
+- archive: Shared descriptors now drive registration and help for all eight SNEX wrappers. Removed legacy core::midi and serial-only container::split registrations, simplified callback registration and child resolution, and preserved native scriptnode behavior.
+
+- archive: Documentation regenerated and verified locally. Passed 875 Javadoc checks, 196 SNEX complex tests, 29 graph foundation tests and 3 LSP/OpenAPI tests. Maintainer sign-off pending.
+
+- accepted: Maintainer signed off on SNEX wrapper and container registration cleanup and regenerated documentation.
+
+- Consume shared descriptors for signatures and documentation, not executable inliners. Retire legacy SNEX `core::midi` and its special handling, preserving native `control.midi`. Review serial-only `split`, child indexing, channel handling and duplicate forwarding before changing them. Do not silently advertise serial forwarding as parallel DSP.
+- Cross-check `hi_snex/snex_library/snex_jit_WrapperTypeLibrary.cpp` and `hi_snex/snex_docs/snex_docs_Wrappers.cpp`. Direct SNEX registrations in this inventory: `init`, `data`, `event`, `fix`, `fix_block`, `frame`, `mod`, `node`. Reuse existing registration facts; documentation is not proof of binding. Do not infer support from a `wrap.` prefix or add DSL syntax, runtime registrations or a parallel registry.
+
+### Acceptance
+
+- Verify actual registrations and help agree on the eight direct signatures. Update compiler docs, examples and tests for intentional SNEX breaks. Do not infer execution proof from registration.

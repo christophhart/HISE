@@ -38,27 +38,11 @@ namespace jit
 {
 struct ContainerNodeBuilder : public TemplateClassBuilder
 {
-	ContainerNodeBuilder(Compiler& c, const Identifier& id, int numChannels_);
-
-	void addHighLevelInliner(const Identifier& functionId, const Inliner::Func& inliner);
-	void deactivateCallback(const Identifier& id);
-
-	void flush() override;
-
-	struct Helpers
-	{
-		static FunctionData constructorFunction(StructType* st);
-		static Result defaultForwardInliner(InlineData* b);
-		static Identifier getFunctionIdFromInlineData(InlineData* b);
-	};
+	ContainerNodeBuilder(Compiler& c, int numChannels);
 
 private:
-
-	
-	bool isScriptnodeCallback(const Identifier& id) const;
-
-	Array<FunctionData> callbacks;
-	int numChannels;
+	static FunctionData constructorFunction(StructType* st);
+	static Result defaultForwardInliner(InlineData* b);
 };
 }
 

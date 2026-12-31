@@ -34,6 +34,8 @@
 
 
 
+#include "../../hi_dsp_library/node_api/nodes/WrapperDescriptors.h"
+
 namespace snex {
 
 using namespace juce;
@@ -60,8 +62,7 @@ DECLARE_ID(NodeId);
 
 struct WrapBuilder : public TemplateClassBuilder
 {
-	/** The OpaqueType needs to be passed into the constructor of a wrap builder
-		and determines how the wrapper can be accessed using getObject() / getWrappedObject()
+	/** Lookup modes for existing traversal consumers. Registration access comes from the descriptor.
 
 		- GetSelfAsObject: if a wrapper node needs to be accessible from the outside, use
 							this mode. getObject() will then return a reference to the wrap
@@ -72,26 +73,18 @@ struct WrapBuilder : public TemplateClassBuilder
 							callbacks and doesn't need to be accessible, use this OpaqueType and it
 							will return the wrapped object for both calls to getObject() and getWrappedObject()
 		- GetObj:		   returns just the top-most object that is wrapped
-		- FullOpaque:	   both getObject and getWrappedObject will return the wrapped node (so the inner
-		                   object is inaccessible from the outside.
 	*/
 	enum OpaqueType
 	{
 		GetSelfAsObject,
 		ForwardToObj,
 		GetObj,
-		FullOpaque,
 		numOpaqueTypes
 	};
 
 	using CallbackList = Array<Types::ScriptnodeCallbacks::ID>;
 
-	WrapBuilder(Compiler& c, const Identifier& id, int numChannels, OpaqueType opaqueType_, bool addParameterClass=false);
-
-	/** Use this constructor for all wrappers that have an int as first argument before the object. */
-	WrapBuilder(Compiler& c, const Identifier& id, const Identifier& constantArg, int numChannels, OpaqueType opaqueType_);
-
-	static NamespacedIdentifier getWrapId(const Identifier& id);
+	WrapBuilder(Compiler& c, const scriptnode::metadata::WrapperDescriptor& descriptor, int numChannels);
 
 	~WrapBuilder()
 	{
@@ -101,7 +94,6 @@ struct WrapBuilder : public TemplateClassBuilder
 	/** Mark a callback for native MIR lowering and retain the child callbacks it may invoke. */
 	void mapToExternalTemplateFunction(Types::ScriptnodeCallbacks::ID cb, CallbackList requiredFunctions);
 
-	void init(Compiler& c, int numChannels);
 
 	/** Call this with function pointers to a function that you want to use instead.
 
@@ -181,8 +173,8 @@ struct WrapBuilder : public TemplateClassBuilder
 
 		static bool getInnerType(InnerData& d);
 
-		/** Sets the NumChannels property from the first template parameter. */
-		static void setNumChannelsFromTemplateParameter(const TemplateObject::ConstructData& cd, StructType* st);
+		static void setNumChannelsFromTemplateParameter(const TemplateObject::ConstructData& cd, StructType* st,
+		                                               int slot);
 
 		/** Sets the NumChannels property if the immediate child type has it defined. */
 		static void setNumChannelsFromObjectType(const TemplateObject::ConstructData& cd, StructType* st);
@@ -197,19 +189,11 @@ struct WrapBuilder : public TemplateClassBuilder
 
 	static FunctionData createGetWrappedObjectFunction(StructType* st);
 
-	static FunctionData createGetSelfAsObjectFunction(StructType* st);
 
 	void setInlinerForCallback(Types::ScriptnodeCallbacks::ID cb, CallbackList requiredFunctions, Inliner::InlineType t, const Inliner::Func& inliner);
 
-	void setEmptyCallback(Types::ScriptnodeCallbacks::ID cb);
-
 private:
-
-	const int WrappedObjectOffset;
-
 	const int numChannels;
-
-	OpaqueType opaqueType;
 };
 }
 
@@ -229,11 +213,6 @@ struct WrapLibraryBuilder : public LibraryBuilderBase
 	/** Contains replacement functions for the callbacks. */
 	struct Callbacks
 	{
-		struct empty
-		{
-			static Result noop(InlineData* b);
-		};
-
 		struct frame
 		{
 			static Result process(InlineData* b);
@@ -247,13 +226,6 @@ struct WrapLibraryBuilder : public LibraryBuilderBase
 
 			static Result process(InlineData* b);
 			static Result processFrame(InlineData* b);
-		};
-
-		struct core_midi
-		{
-			static Result prepare(InlineData* b);
-			static Result handleHiseEvent(InlineData* b);
-			static Result handleModulation(InlineData* b);
 		};
 
 		struct fix
@@ -272,7 +244,7 @@ struct WrapLibraryBuilder : public LibraryBuilderBase
 			{
 				auto st = object->getTypeInfo().getTypedComplexType<StructType>();
 				auto numChannels = (int)st->getInternalProperty("NumChannels", 0);
-				auto wrappedType = TemplateClassBuilder::Helpers::getSubTypeFromTemplate(st, 1);
+				auto wrappedType = st->getMemberComplexType("obj");
 				auto& nh = object->currentCompiler->namespaceHandler;
 
 				auto classTemplateParameters = dynamic_cast<StructType*>(wrappedType.get())->getTemplateInstanceParameters();
@@ -320,7 +292,6 @@ struct WrapLibraryBuilder : public LibraryBuilderBase
 
 	Result registerTypes() override;
 
-	void registerCoreTemplates();
 };
 
 

@@ -1,3 +1,5 @@
+#include "../../hi_dsp_library/node_api/nodes/WrapperDescriptors.h"
+
 namespace snex::docs::wrappers
 {
 using juce::String;
@@ -10,12 +12,11 @@ inline auto exposedObject(bool self)
 			: "Reference to the first node or wrapper that exposes itself along the chain.");
 }
 
-inline auto wrappedObject(bool opaque = false)
+inline auto wrappedObject()
 {
 	return Method("getWrappedObject")
 		.withDescription("Look through nested wrappers to reach the underlying processor.")
-		.withReturnType("auto&", opaque ? "Reference to this opaque MIDI wrapper, not its event converter."
-			: "Reference to the innermost processor, stopping at an opaque wrapper.");
+		.withReturnType("auto&", "Reference to the innermost processor, stopping at an opaque wrapper.");
 }
 
 inline auto prepare(const String& description)
@@ -64,19 +65,29 @@ inline auto blocks(Class owner, const String& description, const String& frame =
 	return owner;
 }
 
-inline auto node(Class owner, bool self, const String& process = "Process the block with the wrapped node.",
-                 const String& frame = "Process one frame with the wrapped node.", bool midi = false)
+namespace signatures = scriptnode::metadata::wrapper_signatures;
+
+inline auto node(const scriptnode::metadata::WrapperDescriptor& descriptor,
+                 const String& process = "Process the block with the wrapped node.",
+                 const String& frame = "Process one frame with the wrapped node.")
 {
+	using Kind = signatures::Kind;
+	Class owner(descriptor.type);
+	const bool self = descriptor.access == signatures::Access::Self;
+	for (const auto& slot : descriptor.slots)
+	{
+		if (slot.kind == Kind::End) break;
+		owner = slot.kind == Kind::Integer ? owner.withIntTemplateParameter(slot.name, "")
+			: owner.withTypeTemplateParameter(slot.name, "");
+	}
 	owner = owner.withInclude("wrap")
 		.withMember("ObjectClass", "obj", "The immediate child owned by this wrapper.")
 		.withMethod(exposedObject(self))
-		.withMethod(wrappedObject(midi))
+		.withMethod(wrappedObject())
 		.withMethod(prepare("Configure the child before processing starts."))
-		.withMethod(Method("reset").withDescription(midi ? "Leave the pending MIDI value unchanged."
-			: "Clear the wrapped node's processing state."))
-		.withMethod(event(midi ? "Ask `getMidiValue()` for an update and store it if the value changed."
-			: "Forward an individual event to the wrapped node."));
-	if (self && !midi)
+		.withMethod(Method("reset").withDescription("Clear the wrapped node's processing state."))
+		.withMethod(event("Forward an individual event to the wrapped node."));
+	if (self)
 		owner = std::move(owner).withMethod(Method("setParameter")
 			.withDescription("Forward a parameter update to the wrapped node.")
 			.withIntTemplateParameter("P", "Compile-time parameter index on the child.")
@@ -96,10 +107,7 @@ inline auto create()
 	 *  @param InitialiserClass: Type constructed with an `ObjectClass&`.
 	 *  @member initialiser: Initialiser stored alongside the node.
 	 */
-	return node(Class("wrap::init")
-		.withTypeTemplateParameter("ObjectClass", "")
-		.withTypeTemplateParameter("InitialiserClass", "")
-		.withMember("InitialiserClass", "initialiser", ""), true);
+	return node(signatures::init).withMember("InitialiserClass", "initialiser", "");
 }
 }
 
@@ -115,10 +123,7 @@ inline auto create()
 	 *  callback taking the node, descriptor and slot.
 	 *  @member initialiser: Handler that maps resource slots to the node.
 	 */
-	return node(Class("wrap::data")
-		.withTypeTemplateParameter("ObjectClass", "")
-		.withTypeTemplateParameter("DataHandler", "")
-		.withMember("DataHandler", "initialiser", ""), true)
+	return node(signatures::data).withMember("DataHandler", "initialiser", "")
 		/** @method wrap::data.setExternalData
 		 *  Ask the handler to bind this resource to the exposed child.
 		 *  @param data: Host resource descriptor.
@@ -139,8 +144,7 @@ inline auto create()
 	 *  let the wrapper dispatch its events.
 	 *  @param ObjectClass: Node with `process()` and `handleHiseEvent()` callbacks.
 	 */
-	return node(Class("wrap::event")
-		.withTypeTemplateParameter("ObjectClass", ""), false,
+	return node(signatures::event,
 		"Split the block at non-ignored events and call `handleHiseEvent()` between the audio slices.");
 }
 }
@@ -155,9 +159,7 @@ inline auto create()
 	 *  @param NumChannels: Registered channel count matching any fixed layout on the child.
 	 *  @param ObjectClass: Node supporting the selected channel count.
 	 */
-	return node(Class("wrap::fix")
-		.withIntTemplateParameter("NumChannels", "")
-		.withTypeTemplateParameter("ObjectClass", ""), false);
+	return node(signatures::fix);
 }
 }
 
@@ -180,9 +182,7 @@ inline auto create()
 	 *  @param BlockSize: Positive maximum number of samples per child call.
 	 *  @param ObjectClass: Node that accepts blocks up to `BlockSize` samples.
 	 */
-	return node(Class("wrap::fix_block")
-		.withIntTemplateParameter("BlockSize", "")
-		.withTypeTemplateParameter("ObjectClass", ""), false,
+	return node(signatures::fixBlock,
 		"Split the block into chunks with their events. The last chunk may be shorter than `BlockSize`.")
 		.withMethod(forwardSource());
 }
@@ -198,9 +198,7 @@ inline auto create()
 	 *  @param NumChannels: Frame width matching any fixed channel count on the child.
 	 *  @param ObjectClass: Node that processes one sample across channels.
 	 */
-	return node(Class("wrap::frame")
-		.withIntTemplateParameter("NumChannels", "")
-		.withTypeTemplateParameter("ObjectClass", ""), false,
+	return node(signatures::frame,
 		"Visit each frame in order and pass its writable samples to the child's `processFrame()`.");
 }
 }
@@ -216,12 +214,10 @@ inline auto create()
 	 *  @param ObjectClass: Modulation source implementing `int handleModulation(double&)`.
 	 *  @member p: Parameter connection used for modulation updates.
 	 */
-	return node(Class("wrap::mod")
-		.withTypeTemplateParameter("ParameterClass", "")
-		.withTypeTemplateParameter("ObjectClass", "")
-		.withMember("ParameterClass", "p", ""), true,
+	return node(signatures::mod,
 		"Process the block, then check for a modulation update.",
 		"Process one frame, then check for a modulation update.")
+		.withMember("ParameterClass", "p", "")
 		/** @method wrap::mod.checkModValue
 		 *  Poll `handleModulation()` and call the parameter only if it reports a change.
 		 */
@@ -244,36 +240,8 @@ inline auto create()
 	 *  passing blocks or frames.
 	 *  @param ObjectClass: Processor with `NodeId` and `NumChannels` in `metadata`.
 	 */
-	return node(Class("wrap::node")
-		.withTypeTemplateParameter("ObjectClass", ""), true)
+	return node(signatures::node)
 		.withMethod(externalData("Forward a host resource to the child's `setExternalData()` callback."));
-}
-}
-
-namespace Midi
-{
-inline auto create()
-{
-	/** @class core::midi
-	 *  Turn incoming events into modulation without changing the audio. Include `<core>` for the namespace as well
-	 *  as `<wrap>` for the template. Forward events to `handleHiseEvent()` and poll `handleModulation()` for
-	 *  changes.
-	 *  @param ObjectClass: Converter with `prepare()` and `getMidiValue(e, value)` that writes a double and reports
-	 *  whether it supplied a value.
-	 *  @member v: Pending modulation value from the converter.
-	 */
-	return node(Class("core::midi")
-		.withTypeTemplateParameter("ObjectClass", "")
-		.withMember("ModValue", "v", ""), true,
-		"Leave the block unchanged; supply events separately.", "Leave the frame unchanged.", true)
-		/** @method core::midi.handleModulation
-		 *  Consume the pending modulation change, if any.
-		 *  @returns Nonzero if a change was consumed.
-		 *  @param value: Receives the new value only when a change is pending.
-		 */
-		.withMethod(Method("handleModulation")
-			.withReturnType("int", "")
-			.withArgument("double&", "value", ""));
 }
 }
 
@@ -466,6 +434,5 @@ void addWrapperDocs(hise::ValidatedJSON::MetadataItem& root)
 	root.children.add(wrappers::Frame::create().toMetadata());
 	root.children.add(wrappers::Mod::create().toMetadata());
 	root.children.add(wrappers::Node::create().toMetadata());
-	root.children.add(wrappers::Midi::create().toMetadata());
 }
 } // namespace snex::docs

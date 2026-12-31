@@ -69,6 +69,10 @@ Look up `catalogue.find("wrap.mod")` and inspect `configuration.cpp` or `configu
 parameter class occupies slot 0, the injected child occupies slot 1, and neither index describes a
 physical member offset. `wrap.event` takes only its child. A nonempty SNEX binding records registration,
 not execution proof. A wrapper record does not grant a DSL spelling or identify a physical factory.
+The eight direct SNEX registrations and their help consume the same named descriptors for template
+slots and access. `wrap::init` remains internal. The SNEX container library registers only serial
+`container::chain`; native `container.split` remains a valid parallel composition. Neither the old serial
+SNEX split prototype nor `core::midi` is a supported SNEX binding.
 
 `Node::wrapperDescriptor()` matches a builtin C++ binding to its compiled signature, including native
 alias composition, slot constraints and defaults, without reading help. JSON stores the projected
