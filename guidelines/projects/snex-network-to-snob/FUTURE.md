@@ -59,6 +59,7 @@
 ## M4.1 - Generate modulation connections and external table forwarding after R
 
 - Deferred coverage, not an entry criterion for R. Start with the [research and proposed regressions](reference/m4-1-research.md). After `snex#R` and `snex-scriptnode-metadata#C4.1`, recheck changed facts and resolve fixture and signature choices in the interview. Do not repeat the entire survey.
+- Coordinate with [snex-dsl-libraries L5.2](../snex-dsl-libraries/SPEC.md#l52-dsl-cable-test-decisions) before editing the shared JIT generator. Reuse its offline control, probe and linear xfader work where present; check landed coverage rather than assuming it is complete. [Metadata C4.1](../snex-scriptnode-metadata/FUTURE.md#c41---supply-qualified-headless-metadata-to-valuetreebuilder-after-r) owns replacing L5.2's temporary factory checks and legacy property lookups. Do not fork another eligibility list. L5.2 does not wait on this cleanup and its JIT tests do not replace M4.1 deployment proof.
 - Retain M4 exporter safeguards. Cover single-output modulation, independently ranged fan-out, nested connections and multiple outputs with empty slots retaining their indices. Exercise linear xfader with multiple targets on one output. Prefer native template order if confirmed; reproduce compiler defects before fixes, never work around them.
 - Expose one external Table to `math.table` as a waveshaper LUT. Preserve host ownership. Leave other data modes out of scope.
 

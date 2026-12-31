@@ -54,6 +54,61 @@ class ProjectContext(unittest.TestCase):
         self.assertFalse(self.source.with_suffix('.js').exists())
         self.signal(self.metadata, 64)
 
+    def test_cable_sweeps(self):
+        file = self.root / 'Cables.snex'
+        file.write_text('''#graph <Cables>
+const sweep normal {0.0, 0.5, 1.0};
+const sweep inv {1.0, 0.5, 0.0};
+using Inverter = { 1.0 - input };
+test normal => Inverter => inv? => { $gain -> $db } => {0.0, -6.02, -100.0} ~0.01?;
+test normal => control.xfader[Mode:Linear] => (inv? | normal?);
+test normal => control.xfader[Mode:Linear] => (_ | normal?);
+test normal => ({ *= 0.5 } => {0.0, 0.25, 0.5}?, Inverter => /** Observe. */ ?);
+test {1, 10, 100, 1000}[sampleRate:96000] => { $ms -> $samples } => {96, 960, 9600, 96000}?;
+test 500 <=> { 30 .. 18000 $hz -> $ms } => 2?;
+test 0 => 0.001?;
+test 0 => 0.125 ~0.125?;
+test normal => { $norm -> 0 .. 10 $db } => {0, 5, 10}?;
+test {0, 5, 10} => { 0 .. 10 $db -> $norm } => normal?;
+#endgraph
+''', encoding='ascii')
+        output = self.cli('test-cables', f'--input:{file}')
+        self.assertIn('Cable tests passed: 10/10; assertions: 31/31', output)
+        self.assertIn('Observe. = {1.0, 0.5, 0.0}', output)
+        file.write_text('''#graph <Cables>
+/** Check gain. */
+test {0.0, 1.0} => {1.0 - input} => /** Inverted. */ {1.0, 0.2}?;
+test 0.5 => 0.5?;
+#endgraph
+''', encoding='ascii')
+        output = self.cli('test-cables', f'--input:{file}', fail=True)
+        for part in ('Check gain.', 'Inverted.', 'sweep[1]', 'actual 0.0', 'Line 3(', 'passed: 1/2'):
+            self.assertIn(part, output)
+
+    def test_cable_library_import(self):
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(parents=True)
+        (libs / 'wire.1.0.0.snexlib').write_text(
+            '#lib\nusing Inv = { 1.0 - input }; test 0.5 => Inv => 0.1?;\n#endlib\n', encoding='ascii')
+        root = libs / 'wire.2.0.0.snexlib'
+        root.write_text('#lib\nimport :1.0.0 as prev; test 0.2 => prev::Inv => 0.8?;\n#endlib\n', encoding='ascii')
+        output = self.cli('test-cables', f'--input:{root}')
+        self.assertIn('Cable tests passed: 1/1', output)
+
+    def test_cable_audio_target(self):
+        # The root must not inject NV into the similarly named Wire_impl::CableStage template.
+        source = self.root / 'Wire.snex'
+        network = source.with_suffix('.xml')
+        source.write_text('''#graph <Wire>
+export { Graph:math.mul[@m] -> math.mul[@n];
+         Parameters:{ Mix => { *= 0.5 } => control.xfader[Mode:Linear] => (@m | @n); }; };
+#endgraph
+''', encoding='ascii')
+        self.cli('convert', f'--input:{source}', f'--output:{network}')
+        source.with_suffix('.js').write_text('var TestSignal = {sampleRate:44100, '
+                                             'data:[Signal.silence(64),Signal.silence(64)]};', encoding='ascii')
+        self.cli('process', f'--input:{network}', '--backend:jit')
+
     def test_effective_cwd_and_agent(self):
         self.create_node()
         report = json.loads(self.cli('process', '--input:' + self.wildcard, '--agent'))

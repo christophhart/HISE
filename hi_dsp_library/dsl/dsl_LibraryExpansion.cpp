@@ -58,7 +58,13 @@ struct LibraryExpansion
 
 		Block root { consumer, 0, {} };
 		properties(graph.properties, root);
-		expression(graph.graph, root);
+		if (graph.graph.path.isNotEmpty()) expression(graph.graph, root);
+		if (input.compileCableTests)
+			for (auto& test : graph.tests)
+			{
+				properties(test.input.properties, root);
+				outputs(test.input.outputs, root);
+			}
 
 		for (auto& item : graph.declarations)
 			declaration(item.second, root);
@@ -208,7 +214,12 @@ struct LibraryExpansion
 		for (auto& slot : list)
 			for (auto& stage : slot)
 			{
-				term(stage, block, stage.reference);
+				if (stage.probe && block.base)
+				{
+					stage.probe = std::make_shared<GraphAST::Probe>(*stage.probe);
+					stage.probe->offset += block.base;
+				}
+				term(stage, block, stage.reference || stage.probe != nullptr);
 
 				if (stage.arrow >= 0)
 					stage.arrow += block.base;

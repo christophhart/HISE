@@ -39,9 +39,16 @@ L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the t
   Status: accepted
   Requires: #L5
   Interview: [L5.1 native namespace decisions](SPEC.md#l51-native-namespace-decisions) - multiple explicit namespaces, native identity, transitive includes, mixed libraries.
-- [ ] L6 - Preserve source locations for diagnostics, navigation and debugging
+- [x] L5.2 - Test scalar DSL cable chains
+  Status: accepted
   Requires: #L5.1
-  Interview: pending
+  Interview: [L5.2 DSL cable test decisions](SPEC.md#l52-dsl-cable-test-decisions) - graph and library assertions, tolerance and shared reporting.
+- [ ] L5.3 - Compile standalone libraries and run SNEX test suites
+  Requires: #L5.2
+  Interview: [L5.3 SNEX suite decisions](SPEC.md#l53-snex-suite-decisions) - private libtest suites, indexed assertions and isolation.
+- [ ] L6 - Preserve source locations for diagnostics, navigation and debugging
+  Requires: #L5.3
+  Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - consumer and author services, source locations, F5 and test hover.
 - [ ] L7 - Verify end-to-end reuse and publish library examples
   Requires: #L6
   Interview: pending

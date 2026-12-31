@@ -23,6 +23,8 @@ struct Compiler
 		String version;
 		std::map<int, const Input*> origins; // Borrowed library offset segments during expansion only.
 
+		bool enableCableProbes = false;
+		bool compileCableTests = false; // Explicit authoring request, never inherited by imports.
 		hise::UriLocation locationAt(int offset) const;
 	};
 
@@ -210,8 +212,28 @@ struct Compiler
 #endif
 	};
 
+	struct CableProbe
+	{
+		String nodeId, label;
+		hise::UriLocation location;
+		std::vector<double> expected;
+		double tolerance = 0.001;
+	};
+
+	struct CableTest
+	{
+		String description;
+		hise::UriLocation location;
+		double sampleRate = 48000.0;
+		std::vector<double> inputs;
+		std::vector<CableProbe> probes;
+		ValueTree network;
+	};
+
 	struct Output
 	{
+		std::vector<CableTest> cableTests;
+		std::vector<CableProbe> probes;
 		ValueTree network;
 		SourceMap sourceMap;
 		metadata::Node node;

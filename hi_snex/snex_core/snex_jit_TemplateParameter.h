@@ -258,7 +258,8 @@ struct TemplateInstance
 
 	bool isParentOf(const TemplateInstance& other) const
 	{
-		return id.isParentOf(other.id) && TemplateParameter::ListOps::isSubset(other.tp, tp);
+		// Only nested declarations inherit arguments: Foo is not the owner of Foo_impl::Stage.
+		return other.id.toString().startsWith(id.toString() + "::") && TemplateParameter::ListOps::isSubset(other.tp, tp);
 	}
 
 	TemplateInstance getChildIdWithSameTemplateParameters(const Identifier& childId)

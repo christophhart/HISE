@@ -217,3 +217,53 @@ using NewChain = current::myNode;
 - Verify raw inclusion without `#pragma snexclusive`, including C++ header placement, macro expansion, nested namespaces, rejection of shared state and unchanged restrictions on user namespaces.
 - Native parity gate: inventory current native SNEX types and document eligibility or a concrete exclusion for each. Recreate every source-expressible type in a test-only namespace library, including `sfloat`, `sdouble` and `ModValue`. Run included and native implementations against identical operation sequences and compare observable results and state transitions, not only final values. See [parity criteria](SPEC.md#native-parity-gate).
 - Prove a pinned wrapped node uses its own local namespace with a newer release installed. Preserve existing wrapped exports and graph-only visibility. Do not forward native namespaces via DSL imports.
+
+
+## L6 - Preserve source locations for diagnostics, navigation and debugging
+
+### Implementation reflection
+
+#### Dogfooding friction
+
+- The /sync command failed while recording L6 interview decisions. The supplied changes were recovered manually in SPEC.md, FUTURE.md and PLAN.md. Documentation checks passed, but the sync failure remains unresolved.
+
+<!-- end implementation reflection -->
+
+
+## L5.2 - Test scalar DSL cable chains
+
+### Implementation reflection
+
+#### Friction
+
+- The production JIT profile rejected offline controls. L5.2 added shared generator support; M4.1 retains standalone deployment and external table forwarding.
+
+#### Discoveries
+
+- Template ownership treated Foo as parent of Foo_impl::Stage and duplicated NV. Checking the namespace separator fixed generated control chains targeting audio nodes.
+
+#### Follow-ups
+
+- Metadata C4.1 explicitly owns replacing temporary JIT factory and scaling checks with qualified binding facts. The M4.1 plan references this cleanup; neither blocks L5.2.
+
+#### Dogfooding friction
+
+- The original README example command pointed at a file that existed only as an inline snippet. Added tools/snex_compiler/fixtures/Cables.snex and verified the repository-root command with the maintainer.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off after passing all four HISE checks (node discovery, live unscaled display, passive observation and reload, DLL export stripping) and running the included Cables.snex fixture: 2/2 tests, 6/6 assertions.
+
+- Implement [DSL cable tests](SPEC.md#l52-dsl-cable-test-decisions) here for both `#graph` and `#lib`. Reuse B6.5 conversion semantics. Provide explicit compiler/CLI execution and source-located results without a graph simulator.
+
+- Extend the shared production SNEX network generator here for offline parameter-driven control chains, including probe endpoints, routing and linear xfader. Coordinate the overlap with `snex-network-to-snob#M4.1`; external table forwarding and general deployment proof stay there. Do not substitute a test-only evaluator.
+
+### Acceptance
+
+- Check named and inline scalar cable tests, default and explicit tolerance boundaries, diagnostic locations and test documentation precedence for failures. Compare arithmetic, formulas, ranges and conversions with production cable behavior.
+- Verify distinct Javadoc labels on fan-out assertions and bare observations, expression fallback and shared test descriptions without passing strings into the JIT.
+- Verify real JIT parameter injection, matching and scaling, sample rate overrides, one preparation per sweep, fan-out and independent mid-chain assertions. Exclude preparation callbacks and detect missing deliveries.
+- Verify late unscaled `analyse.cable_probe` taps preserve scaled and raw cable behavior, including arithmetic inference. Check source-located `[INFO]` observations and no assertion count changes. Require identical production network output with and without `?` in the source.
+- Check that the same probe observes by default and asserts by index with default tolerance `0.001`. Update every expected value before each injection. Only `Value` is visible in HISE and DSL completion.
+- Check direct placement of `analyse.cable_probe` in the HISE node browser, live numeric display and debug JIT support. Verify production exports remove explicit probes and their connections without losing sibling targets or rejecting compilation.
+- Reject audio chains. Verify discovery, consumer imports and exports do not run tests or add runtime test nodes. Update DSL and pipeline documentation and examples.

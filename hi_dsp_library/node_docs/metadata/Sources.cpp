@@ -73,6 +73,18 @@ Result Catalogue::addSources()
 		n.callbacks.push_back({ Callback::ProcessFrame, I::Empty });
 		if (auto r = add(std::move(n)); r.failed()) return r;
 	}
+	using Probe = analyse::cable_probe;
+	auto probe = Factory{"analyse"}.registeredNode<Probe, Probe>();
+	probe.parameters.front().unscaled = true;
+	probe.processesAudio = probe.processesEvents = S::No;
+	probe.controlNode = S::No;
+	probe.callbacks.push_back({ Callback::Process, Callback::Implementation::Empty });
+	probe.callbacks.push_back({ Callback::ProcessFrame, Callback::Implementation::Empty });
+	probe.callbacks.push_back({ Callback::HandleHiseEvent, Callback::Implementation::Empty });
+	probe.callbacks.push_back({ Callback::HandleModulation, Callback::Implementation::Empty });
+	probe = NodeBuilder(std::move(probe)).native("analyse", Node::Mono | Node::Stereo).build();
+	if (auto r = add(std::move(probe)); r.failed()) return r;
+
 	auto specs = Factory::declaration("analyse.specs");
 	specs.voicePolicy = V::Shared;
 	return add(std::move(specs));

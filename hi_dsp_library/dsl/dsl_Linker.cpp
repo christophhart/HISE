@@ -17,7 +17,32 @@ struct Linker
 
 	GraphAST::Trace& activeTrace;
 
-	void link(GraphAST& ast, ModelBuilder* analysis)
+	struct Tap
+	{
+		std::vector<Stage>* slot;
+		Stage stage;
+	};
+
+	// Slot addresses remain stable after binding. Keep taps out of scaling and unit inference.
+	static void detach(Outputs& outputs, std::vector<Tap>& taps)
+	{
+		for (auto& slot : outputs)
+			for (auto it = slot.begin(); it != slot.end();)
+			{
+				if (!it->probe) { ++it; continue; }
+				taps.push_back({ &slot, std::move(*it) });
+				it = slot.erase(it);
+			}
+	}
+
+	static void detach(Node& node, std::vector<Tap>& taps)
+	{
+		detach(node.outputs, taps);
+		for (auto& row : node.rows) detach(row.outputs, taps);
+		for (auto& child : node.children) detach(child, taps);
+	}
+
+	void link(GraphAST& ast, ModelBuilder* analysis, std::vector<Tap>& taps)
 	{
 		bypass.unscaled = true;
 		Data::forEachType([&](auto type)
@@ -58,6 +83,8 @@ struct Linker
 				target.offset = input.offset;
 			}
 		}
+		detach(ast.graph, taps);
+		for (auto& row : ast.rows) detach(row.outputs, taps);
 		if (hasArithmetic) OperatorScaling(catalogue).resolve(ast);
 		specialize(ast.graph);
 	}
@@ -289,6 +316,7 @@ private:
 		for (auto& slot : outputs)
 			for (auto& stage : slot)
 			{
+				if (stage.probe) continue;
 				if (stage.matchInput)
 				{
 					if (source.path == "control.normaliser")
@@ -367,6 +395,7 @@ private:
 				fail(row.offset, "A public parameter has one output");
 			for (auto& stage : row.outputs.front())
 			{
+				if (stage.probe) continue;
 				auto& target = bindInput(stage);
 				if (stage.matchInput) addMatch(row, target, stage.offset);
 			}

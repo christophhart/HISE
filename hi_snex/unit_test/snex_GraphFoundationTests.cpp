@@ -44,6 +44,82 @@ struct GraphFoundationTests : public FilterableUnitTest
 
 	void runTest() override
 	{
+		if (shouldRunTest("Cable probes"))
+		{
+			/** Setup: Named sweeps and a source-mapped, disposable cable network.
+			 *  Scenario: Compile probes in test and production contexts, then try invalid sweeps.
+			 *  Expected: Independent probe records, no production changes and located errors.
+			 */
+			using Graph = scriptnode::dsl::Compiler;
+			scriptnode::metadata::Catalogue catalogue;
+			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+			Graph::Input input;
+			input.graphId = "ProbeGraph";
+			input.compileCableTests = true;
+			input.source = "const sweep normal {0.0, 0.5, 1.0};\n"
+			               "using Inverter = { 1.0 - input };\n"
+			               "/** Check gain. */\n"
+			               "test normal[sampleRate:44100] => Inverter => ? => {1.0, 0.5, 0.0} ~0.01?;";
+			auto result = Graph::compile(input, catalogue);
+			for (const auto& issue : result.errors) expect(false, issue.errorMessage);
+			expectEquals((int)result.cableTests.size(), 1);
+			if (!result.cableTests.empty())
+			{
+				const auto& test = result.cableTests.front();
+				expectEquals(test.sampleRate, 44100.0);
+				expectEquals(test.description, String("Check gain."));
+				expectEquals((int)test.probes.size(), 2);
+				if (test.probes.size() == 2)
+				{
+					expect(test.probes.front().expected.empty());
+					expectEquals((int)test.probes.back().expected.size(), 3);
+					expectEquals(test.probes.back().tolerance, 0.01);
+					expectEquals(test.probes.back().location.charIndex, input.source.lastIndexOfChar('?'));
+				}
+				expect(test.network.toXmlString().contains("analyse.cable_probe"));
+			}
+			input.source = "const sweep normal {0.0, 0.5, 1.0};\n"
+			               "const sweep inv {1.0, 0.5, 0.0};\n"
+			               "/** Linear crossfade. */\nusing Fade = control.xfader[Mode:Linear];\n"
+			               "test normal => Fade => (/** Dry. */ inv? | /** Wet. */ normal?);\n"
+			               "test 0.5 => { 1.0 - input } => 0.5? => { $gain -> $db } => -6.02 ~0.01?;\n"
+			               "test 500 <=> { 30 .. 18000 $hz -> $ms } => 2?;";
+			auto binding = Graph::bind(input, {}, catalogue, true);
+			auto library = Graph::expand(input, catalogue, std::move(binding), {}, false);
+			for (const auto& issue : library.errors) expect(false, issue.errorMessage);
+			expectEquals((int)library.cableTests.size(), 3);
+			if (library.cableTests.size() == 3)
+			{
+				const auto& fade = library.cableTests.front();
+				expectEquals(fade.description, String("Linear crossfade."));
+				expectEquals((int)fade.probes.size(), 2);
+				if (fade.probes.size() == 2)
+				{
+					expectEquals(fade.probes[0].label, String("Dry."));
+					expectEquals(fade.probes[1].label, String("Wet."));
+					expectEquals(fade.probes[1].tolerance, 0.001);
+				}
+				expectEquals((int)library.cableTests[1].probes.size(), 2);
+				expect(library.cableTests[1].network.toXmlString().contains("control.converter"));
+			}
+			for (auto source : { "test {} => ?;", "test {1, 2} => {1}?;", "test 1 => 1 ~-1?;" })
+			{
+				input.source = source;
+				expect(!Graph::compile(input, catalogue).errors.isEmpty());
+			}
+			input.compileCableTests = false;
+			input.source = "export { Graph:math.mul[@m]; Parameters:{ Mix => { *= 0.5 } => ? => @m; }; };";
+			auto stripped = Graph::compile(input, catalogue);
+			input.enableCableProbes = true;
+			auto debug = Graph::compile(input, catalogue);
+			for (const auto& issue : debug.errors) expect(false, issue.errorMessage);
+			expectEquals((int)debug.probes.size(), 1);
+			input.enableCableProbes = false;
+			input.source = input.source.replace("? => ", "");
+			auto plain = Graph::compile(input, catalogue);
+			expect(plain.network.isValid() && plain.network.isEquivalentTo(stripped.network));
+		}
+
 		if (shouldRunTest("Library expansion"))
 			testLibraryExpansion(*this);
 
@@ -1579,8 +1655,8 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 					if (plain) break;
 				}
 			}
-			expectEquals(records, 149);
-			expectEquals(imports, 69);
+			expectEquals(records, 150);
+			expectEquals(imports, 70);
 			for (auto id : { "control.ppq", "core.clock_ramp" })
 			{
 				auto source = catalogue.find(id);

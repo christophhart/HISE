@@ -43,6 +43,7 @@ public:
 		SourceLibraries::Ptr getOrCreate();
 
 	private:
+		friend class SourceLibraries;
 		File root;
 		SourceLibraries::Ptr snapshot;
 
@@ -120,6 +121,11 @@ public:
 	static scriptnode::dsl::Compiler::Output processGraph(const Provider::Ptr& provider,
 		const scriptnode::dsl::Compiler::Input& input, const scriptnode::metadata::Catalogue& catalogue,
 		bool analyse, const Preprocessor* preprocessor = nullptr);
+
+	/** Bind an explicitly authored library test root, retaining sibling and release context. */
+	static scriptnode::dsl::Compiler::Output compileLibraryTests(const Provider::Ptr& provider,
+		const scriptnode::dsl::Compiler::Input& input, const Document& document,
+		const scriptnode::metadata::Catalogue& catalogue, const Preprocessor& preprocessor);
 
 	/** Resolve active project angle includes into a self-contained handwritten compiler input. */
 	static hise::UriError prepareHandwritten(const Provider::Ptr& provider, String& code,

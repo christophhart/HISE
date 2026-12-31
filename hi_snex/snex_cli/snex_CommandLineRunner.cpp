@@ -103,6 +103,12 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		break;
 #endif
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
+	case Action::TestCables:
+		d.modeName = "test-cables";
+		d.modeDescription = "Run cable tests in the active #graph and #lib blocks of a source file";
+		d.options[Options::InputFile] = ArgMode::Required;
+		d.options[Options::Preprocessor] = ArgMode::Optional;
+		break;
 	case Action::ExpandGraph:
 		d.modeName = "expand-graph";
 		d.modeDescription = "Preprocess graph source to a sibling .snexpanded file without compiling";
@@ -497,6 +503,7 @@ InvocationResult CommandLineRunner::finish(int code)
 			}
 		};
 
+		const bool showSource = selectedMode.action == Action::ExpandGraph || selectedMode.action == Action::TestCables;
 		for (const auto& m : messages)
 		{
 			if (m.errorType == UriError::Profile)
@@ -510,12 +517,12 @@ InvocationResult CommandLineRunner::finish(int code)
 			else
 			{
 				msg << getPrefix(m.errorType);
-				if (selectedMode.action == Action::ExpandGraph && m.hasResolvedLineAndColNumbers())
+				if (showSource && m.hasResolvedLineAndColNumbers())
 					msg << m.uri << ": Line " << m.line << "(" << m.col << "): " << m.errorMessage << "\n";
 				else
 					msg << m.toMessageWithLocation() << "\n";
 
-				if (selectedMode.action == Action::ExpandGraph)
+				if (showSource)
 					for (auto i = m.callstack.rbegin(); i != m.callstack.rend(); ++i)
 						msg << "    in " << i->first << " at line " << i->second.line << "(" << i->second.col << ")\n";
 
@@ -865,6 +872,134 @@ int CommandLineRunner::convertNetwork()
 #endif
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
+int CommandLineRunner::testCables()
+{
+	using Graph = scriptnode::dsl::Compiler;
+	const auto file = getFileFromOption(Options::InputFile);
+	FileInputStream stream(file);
+	if (!stream.openedOk())
+		throw UriError::fail(stream.getStatus().getErrorMessage());
+
+	const auto text = stream.readEntireStreamAsString();
+	UriLocation base;
+	base.processorId = getUriProcessorId();
+	base.uri = file.getFullPathName();
+	auto locate = [&](UriLocation& location)
+	{
+		if (location.uri.isEmpty()) location.uri = base.uri;
+		if (location.uri != base.uri || location.charIndex < 0) return;
+		const auto prefix = text.substring(0, location.charIndex);
+		location.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
+		location.col = prefix.length() - prefix.lastIndexOfChar('\n');
+	};
+	auto report = [&](UriError issue)
+	{
+		locate(issue);
+		for (auto& frame : issue.callstack) locate(frame.second);
+		logUriError(SourceType::Compilation, issue);
+	};
+
+	jit::GlobalScope scope;
+	scope.setPreprocessorDefinitions(preprocessors, false);
+	jit::Preprocessor pp(text);
+	pp.setCurrentFileName(base.uri);
+	pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
+	auto definitions = scope.getPreprocessorDefinitions();
+	auto processed = pp.processWithResult(definitions, true);
+	if (pp.getResult().failed())
+	{
+		auto message = pp.getResult().getErrorMessage();
+		auto issue = UriError::fail(message.fromFirstOccurrenceOf(":", false, false));
+		issue.fillLocation(base);
+		issue.charIndex = message.getIntValue();
+		report(issue);
+		return 1;
+	}
+
+	// Inspect only handwritten node interfaces. Normal graph analysis expects a network
+	// export and rejects #lib blocks; test compilation needs the original blocks instead.
+	auto blocks = std::move(pp.blocksFound);
+	pp.blocksFound.clear();
+	for (const auto& block : blocks)
+		if (block.parameters) pp.blocksFound.push_back(block);
+	jit::Diagnostics::Source source { text, base, getChannelCount(), false, project->sourceLibraries };
+	auto analysis = jit::Diagnostics::inspect(source, processed, pp);
+	for (const auto& issue : analysis->blockIssues) report(issue);
+
+	scriptnode::metadata::Catalogue catalogue;
+	if (auto r = scriptnode::metadata::Catalogue::createBuiltin(catalogue); r.failed())
+		throw UriError::fail(r.getErrorMessage());
+
+	jit::SourceLibraries::Document libraries;
+	auto makeInput = [&](const jit::Preprocessor::SourceBlock& block)
+	{
+		Graph::Input input;
+		input.source = block.source;
+		input.originalIndices = block.originalIndices;
+		input.origin = base;
+		input.origin.charIndex = block.header;
+		input.graphId = block.name.isEmpty() ? file.getFileNameWithoutExtension() : block.name;
+		if (block.library && block.name.isEmpty())
+			input.graphId = input.graphId.upToFirstOccurrenceOf(".", false, false);
+		input.available = &analysis->embeddedNodes;
+		return input;
+	};
+	for (const auto& block : blocks)
+	{
+		if (!block.library) continue;
+		auto input = makeInput(block);
+		if (!libraries.blocks.emplace(input.graphId, input).second)
+		{
+			auto issue = UriError::fail("Duplicate #lib block: " + input.graphId);
+			issue.fillLocation(input.origin);
+			report(issue);
+		}
+	}
+
+	AssertionResults assertions;
+	auto record = [&](const String& name, const String& failure, const UriLocation& location)
+	{
+		assertions.record(*this, name, failure, location);
+	};
+	int total = 0, passed = 0;
+	for (const auto& block : blocks)
+	{
+		if (block.parameters) continue;
+		auto input = makeInput(block);
+		input.compileCableTests = true;
+		Graph::Output result;
+		if (!block.library)
+			result = jit::SourceLibraries::processGraph(project->sourceLibraries, input, catalogue, false, &pp);
+		else
+			result = jit::SourceLibraries::compileLibraryTests(project->sourceLibraries, input, libraries, catalogue, pp);
+		for (const auto& issue : result.errors) report(issue);
+		for (const auto& issue : result.warnings) report(issue);
+		for (auto& test : result.cableTests)
+		{
+			locate(test.location);
+			for (auto& probe : test.probes) locate(probe.location);
+			++total;
+			try
+			{
+				if (jit::runCableTest(test, *this, record)) ++passed;
+			}
+			catch (UriError& e)
+			{
+				if (e.uri.isEmpty()) e.fillLocation(test.location);
+				report(e);
+			}
+		}
+	}
+	if (total == 0)
+	{
+		if (!errorCode) logError("No active cable tests in " + base.uri);
+		return 1;
+	}
+	logMessage("Cable tests passed: " + String(passed) + "/" + String(total) + "; assertions: "
+	           + String(assertions.total - assertions.failed) + "/" + String(assertions.total));
+	return passed == total ? errorCode : 1;
+}
+
 int CommandLineRunner::expandGraph()
 {
 	const auto source = getFileFromOption(Options::InputFile);
@@ -2031,6 +2166,8 @@ int CommandLineRunner::performAction()
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
 		case Action::ExpandGraph:
 			return expandGraph();
+		case Action::TestCables:
+			return testCables();
 #endif
 		case Action::Compile:
 			return compile();

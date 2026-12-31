@@ -122,6 +122,57 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 		failed(parser);
 	}
 
+	if (input.compileCableTests && !analyse && output.errors.isEmpty())
+	{
+		for (const auto& test : parser.ast.tests)
+		{
+			auto request = input;
+			request.compileCableTests = false;
+			request.enableCableProbes = true;
+			request.graphId = "CableTest" + String((int)output.cableTests.size());
+			auto graph = parser.ast;
+			graph.tests.clear();
+			graph.id = request.graphId;
+			graph.offset = test.offset;
+			graph.directExport = false;
+			graph.graph = {};
+			graph.graph.path = "empty";
+			graph.cableTestRoot = true;
+			graph.selectors.clear();
+			for (auto it = graph.declarations.begin(); it != graph.declarations.end();)
+			{
+				if (it->second.isInstance) it = graph.declarations.erase(it);
+				else ++it;
+			}
+			using Property = GraphAST::Property;
+			graph.properties = { Property{ "AllowCompilation", true, test.offset },
+			                     Property{ "Parameters", {}, test.offset, Property::Collection } };
+			graph.properties.back().collection = std::make_shared<std::vector<GraphAST::Row>>();
+			graph.properties.back().collection->push_back(test.input);
+			auto compiled = processGraph(request, base, false, &graph);
+			output.errors.addArray(compiled.errors);
+			output.warnings.addArray(compiled.warnings);
+			if (!compiled.errors.isEmpty()) continue;
+			if (compiled.probes.empty())
+			{
+				auto error = UriError::fail("Cable test requires an observation or assertion");
+				error.fillLocation(input.locationAt(test.offset));
+				output.errors.add(error);
+				continue;
+			}
+			auto& result = output.cableTests.emplace_back();
+			result.location = input.locationAt(test.offset);
+			result.sampleRate = test.sampleRate;
+			result.inputs = test.values;
+			result.description = test.description.isNotEmpty() ? test.description
+				: input.source.substring(test.offset, test.end);
+			result.probes = std::move(compiled.probes);
+			result.network = compiled.network;
+			result.network.removeProperty("AllowCompilation", nullptr);
+		}
+		return output;
+	}
+
 	ModelBuilder builder{ input, output.model, parser.ast };
 	// Never publish imported factories to sibling graphs or the shared builtin catalogue.
 	std::unique_ptr<metadata::Catalogue> local;
@@ -190,6 +241,17 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 		return output;
 	}
 
+	if (input.enableCableProbes)
+	{
+		try { normalizer.attachProbes(instance, input, output); }
+		catch (const TokenLocation::Error& e)
+		{
+			auto error = UriError::fail(e.errorMessage);
+			error.fillLocation(input.locationAt(e.charIndex));
+			output.errors.add(error);
+			return output;
+		}
+	}
 	NetworkWriter writer(catalogue);
 	writer.input = &input;
 	writer.sourceMap = &output.sourceMap;

@@ -159,6 +159,30 @@ void process(ProcessData<2>& data) { filter.process(data); }
 The host supplies opaque instances. The standalone compiler does not load project DLLs. A parent SNOB
 contains direct logical dependency IDs, not the child artifacts. Keep those artifacts available when loading it.
 
+## Test scalar cable chains
+
+Run the [included example](fixtures/Cables.snex) from the repository root:
+
+```sh
+snex_compiler test-cables --input:tools/snex_compiler/fixtures/Cables.snex
+```
+
+You can also pass your own `.snexlib` file. No audio export or JavaScript metadata is needed:
+
+```cpp
+#graph <Cables>
+const sweep normal {0.0, 0.5, 1.0};
+using Inverter = { 1.0 - input };
+/** Check both the linear and decibel values. */
+test normal => Inverter => {1.0, 0.5, 0.0}? => { $gain -> $db } => {0.0, -6.02, -100.0} ~0.01?;
+test normal => Inverter => ?;
+#endgraph
+```
+
+The JIT compiles one network per active test. Bare `?` prints the observed sweep, without increasing the
+assertion count. Failures report the measurement location and return a nonzero exit code, as does a file
+with no active tests. Use `-DNAME=1` for conditional tests. See [cable tests](../../guidelines/snex/graph-dsl.md#cable-tests-and-observations).
+
 ## Convert between graph DSL and network XML
 
 ```text

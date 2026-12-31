@@ -893,6 +893,40 @@ struct SourceLibraries::Traversal
 	std::map<String, String> owners;
 };
 
+scriptnode::dsl::Compiler::Output SourceLibraries::compileLibraryTests(const Provider::Ptr& provider,
+	const scriptnode::dsl::Compiler::Input& input, const Document& document,
+	const scriptnode::metadata::Catalogue& catalogue, const Preprocessor& preprocessor)
+{
+	using Graph = scriptnode::dsl::Compiler;
+	auto sources = provider ? provider->getOrCreate() : Ptr();
+	if (!sources) sources = new SourceLibraries(File());
+	const File file(input.origin.uri);
+	Target root;
+	root.path = file.getFileName();
+	root.id = file.getFileNameWithoutExtension().upToFirstOccurrenceOf(".", false, false);
+	if (provider && provider->root != File())
+	{
+		const auto folder = provider->root.getChildFile("DspNetworks/Libraries");
+		if (file.isAChildOf(folder))
+		{
+			root.path = file.getRelativePathFrom(folder).replaceCharacter('\\', '/');
+			for (const auto& family : sources->families)
+				for (const auto& release : family.second.releases)
+					if (release.second == root.path)
+					{
+						root.family = family.first;
+						root.version = release.first;
+					}
+		}
+	}
+	const auto definitions = preprocessor.getScopeDefinitions();
+	Traversal traversal { *sources, catalogue, definitions };
+	traversal.documents.emplace(root.path, document);
+	traversal.active.emplace_back(root.path, input.graphId);
+	auto binding = traversal.visit(root, input);
+	return Graph::expand(input, catalogue, std::move(binding), std::move(traversal.result.blocks), false);
+}
+
 SourceLibraries::Composition SourceLibraries::bind(const scriptnode::dsl::Compiler::Input& input,
                                                   const scriptnode::metadata::Catalogue& catalogue,
                                                   const ExternalPreprocessorDefinition::List& definitions) const

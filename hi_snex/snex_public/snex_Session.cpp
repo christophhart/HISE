@@ -2,6 +2,183 @@
 namespace snex
 {
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
+namespace jit
+{
+static scriptnode::analyse::cable_probe* findCableProbe(Compiler& compiler, JitObject& object,
+                                                        ValueTree root, const String& nodeId)
+{
+	using Probe = scriptnode::analyse::cable_probe;
+	Array<int> path;
+	if (!cppgen::ValueTreeIterator::getNodePath(path, root, nodeId))
+		return nullptr;
+
+	// Follow the same variadic members and wrapper offsets as the SNEX get<I>() inliner.
+	// Never infer native addresses from construction order or from the C++ container ABI.
+	auto instance = compiler.getNamespaceHandler().getVariableType(NamespacedIdentifier("instance"));
+	auto type = instance.getTypedIfComplexType<StructType>();
+	size_t offset = 0;
+	for (auto index : path)
+	{
+		auto member = TemplateClassBuilder::VariadicHelpers::getVariadicMemberIdFromIndex(index);
+		if (type == nullptr || !type->hasMember(member))
+			return nullptr;
+
+		WrapBuilder::InnerData child(type->getMemberComplexType(member).get(), WrapBuilder::GetSelfAsObject);
+		if (child.st == nullptr || !child.resolve())
+			return nullptr;
+
+		offset += type->getMemberOffset(member) + child.offset;
+		type = child.st;
+	}
+
+	auto storage = object.getFunctionCollection()->getRootStorage("instance");
+	if (type == nullptr || type->id.toString() != "analyse::cable_probe" || type->getRequiredByteSize() != sizeof(Probe)
+		|| storage.address == nullptr || offset + sizeof(Probe) > storage.size)
+		return nullptr;
+
+	return reinterpret_cast<Probe*>(static_cast<char*>(storage.address) + offset);
+}
+
+bool runCableTest(const scriptnode::dsl::Compiler::CableTest& test, hise::UriErrorLogger& logger,
+                  const CableAssertion& record)
+{
+	using namespace hise;
+	using Builder = cppgen::ValueTreeBuilder;
+	using CreateData = SnexCallableObjectBase::CreateData;
+	using Probe = scriptnode::analyse::cable_probe;
+	auto fail = [&](const UriLocation& location, const String& message)
+	{
+		auto error = UriError::fail("Cable test " + test.description + ": " + message);
+		error.fillLocation(location);
+		logger.logUriError(UriError::Runtime, error, sendNotificationSync);
+		return false;
+	};
+
+	auto root = test.network.getChild(0);
+	if (test.inputs.empty() || test.probes.empty() || root.getChildWithName("Parameters").getNumChildren() != 1)
+		return fail(test.location, "Expected one input parameter, a non-empty sweep and at least one probe");
+
+	Builder builder(root, Builder::Format::JitCompiledInstance);
+	auto generated = builder.createJitCode();
+	if (generated.r.failed())
+		return fail(test.location, generated.r.getErrorMessage());
+
+	GlobalScope scope;
+	auto id = test.network["ID"].toString();
+	auto cd = CreateData().withInstanceId(id).withContext(CreateData::Context::WrappedTemplateNode);
+	cd.numChannels = generated.channels;
+	cd.parameters.emplace_back(root.getChildWithName("Parameters").getChild(0));
+	auto transformers = Types::ScriptnodeCallbacks::createCodeTransformers(cd);
+	for (auto transformer : transformers)
+		scope.registerCodeTransformer(transformer);
+
+	Compiler compiler(scope);
+	compiler.setUseInterpreter(false);
+	auto object = compiler.compileJitObject(generated.code);
+	if (auto result = compiler.getCompileResult(); result.failed())
+		return fail(test.location, result.getErrorMessage());
+	if (!object)
+		return fail(test.location, "Missing JIT object");
+
+	SnexCallableObjectBase::FunctionCollection callbacks;
+	if (auto result = object.initialiseScriptnodeFunctions(callbacks); result.failed())
+		return fail(test.location, result.getErrorMessage());
+	auto setter = object["setParameter0"];
+	auto prepare = object["prepare"];
+	auto reset = object["reset"];
+	if (!setter.isValid() || !prepare.isValid() || !reset.isValid())
+		return fail(test.location, "Missing generated parameter, prepare or reset callback");
+
+	Types::PrepareSpecs specs;
+	specs.sampleRate = test.sampleRate;
+	specs.blockSize = 64;
+	specs.numChannels = generated.channels;
+	specs.voiceIndex = scope.getPolyHandler();
+	{
+		Types::PolyHandler::ScopedPrepareError errors(specs.voiceIndex);
+		prepare.callVoid(&specs);
+		if (specs.hasError())
+			return fail(test.location, "Network preparation failed");
+	}
+	reset.callVoid();
+
+	struct Binding
+	{
+		Probe* probe = nullptr;
+		uint64 sequence = 0;
+		StringArray observations;
+	};
+	std::vector<Binding> bindings(test.probes.size());
+	for (size_t i = 0; i < bindings.size(); ++i)
+	{
+		const auto& source = test.probes[i];
+		if (!source.expected.empty() && source.expected.size() != test.inputs.size())
+			return fail(source.location, source.label + ": sweep length mismatch");
+		auto probe = findCableProbe(compiler, object, root, source.nodeId);
+		if (probe == nullptr)
+			return fail(source.location, "Cannot bind " + source.nodeId + " (" + source.label + ")");
+		probe->setParameter<1>(source.tolerance);
+		probe->setParameter<2>(source.expected.empty() ? -1 : (int)i);
+		bindings[i].probe = probe;
+		bindings[i].sequence = probe->getLastReport().sequence;
+	}
+
+	bool passed = true;
+	for (size_t row = 0; row < test.inputs.size(); ++row)
+	{
+		for (size_t i = 0; i < bindings.size(); ++i)
+			if (!test.probes[i].expected.empty())
+				bindings[i].probe->setParameter<3>(test.probes[i].expected[row]);
+
+		setter.callVoid(test.inputs[row]);
+		for (size_t i = 0; i < bindings.size(); ++i)
+		{
+			auto& binding = bindings[i];
+			const auto& source = test.probes[i];
+			const auto report = binding.probe->getLastReport();
+			const bool delivered = report.sequence != binding.sequence;
+			binding.sequence = report.sequence;
+			const bool observing = source.expected.empty();
+			if (observing)
+				binding.observations.add(delivered ? var(report.value).toString() : "<not delivered>");
+			if (observing && delivered) continue;
+			const auto description = test.description + ": " + source.label;
+			if (delivered && report.testIndex == (int)i && std::abs(report.value - report.expected) <= report.tolerance)
+			{
+				record(description, {}, source.location);
+				continue;
+			}
+
+			String message;
+			message << "branch " << (int)i << ", sweep[" << (int)row << "] input "
+				<< test.inputs[row] << ", expected ";
+			if (observing)
+				message << "delivery";
+			else
+				message << source.expected[row] << " ~" << source.tolerance;
+			message << ", actual " << (delivered ? var(report.value).toString() : "<not delivered>");
+			if (observing) fail(source.location, source.label + ": " + message);
+			else record(description, message, source.location);
+			passed = false;
+		}
+	}
+
+	for (size_t i = 0; i < bindings.size(); ++i)
+	{
+		const auto& values = bindings[i].observations;
+		if (values.isEmpty()) continue;
+		const auto& source = test.probes[i];
+		auto text = values.size() == 1 ? values[0] : "{" + values.joinIntoString(", ") + "}";
+		auto info = UriError::info(test.description + ": " + source.label + " = " + text);
+		info.fillLocation(source.location);
+		logger.logUriError(UriError::Log, info, sendNotificationSync);
+	}
+	return passed;
+}
+} // namespace jit
+#endif
+
 std::pair<bool, String> SnexSession::FileCodeProvider::getContent(const String& uri) const
 {
 	if (uri == getUri() && file.existsAsFile())

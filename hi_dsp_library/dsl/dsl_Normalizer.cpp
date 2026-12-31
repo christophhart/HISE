@@ -46,6 +46,48 @@ struct Normalizer : public PassBase
 	int templateExpansions = 0;
 	std::vector<TokenLocation::Error> recovered;
 
+	std::vector<Linker::Tap> taps;
+
+	void attachProbes(GraphAST& result, const Compiler::Input& input, Compiler::Output& output)
+	{
+		if (taps.empty()) return;
+		const auto* record = catalogue.find("analyse.cable_probe");
+		const auto* value = record ? record->findParameter("Value") : nullptr;
+		if (!value || !value->unscaled)
+			throw TokenLocation::Error{ taps.front().stage.offset, "Expected unscaled analyse.cable_probe.Value" };
+
+		Expression offline;
+		offline.path = "container.offline";
+		for (auto& tap : taps)
+		{
+			auto& stage = tap.stage;
+			const auto& probe = *stage.probe;
+			auto& node = offline.children.emplace_back();
+			node.path = "analyse.cable_probe";
+			node.offset = probe.offset;
+			node.id = ids.allocate("cable_probe");
+			node.automated.add("Value");
+			auto& row = node.parameters.emplace_back();
+			NetworkHelpers::factoryInput(node, value->info, row);
+			row.unscaled = true;
+			stage.path = node.id;
+			stage.parameter = "Value";
+			output.probes.push_back({ node.id, probe.label, input.locationAt(probe.offset),
+			                          probe.expected, probe.tolerance });
+			tap.slot->push_back(std::move(stage));
+		}
+		auto& children = result.graph.children;
+		if (!children.empty() && children.front().path == offline.path)
+		{
+			for (auto& node : offline.children) children.front().children.push_back(std::move(node));
+		}
+		else
+		{
+			offline.id = ids.allocate("offline");
+			children.insert(children.begin(), std::move(offline));
+		}
+	}
+
 	GraphAST normalize()
 	{
 		GraphAST result;
@@ -67,7 +109,8 @@ struct Normalizer : public PassBase
 				result.rows = std::move(exported.rows);
 				result.directExport = false;
 			}
-			append(root, std::move(exported));
+			if (!ast.cableTestRoot)
+				append(root, std::move(exported));
 			Nodes offline;
 			for (const auto& entry : ast.declarations)
 			{
@@ -91,7 +134,7 @@ struct Normalizer : public PassBase
 			allocate(root);
 			if (errors.empty())
 			{
-				Linker(catalogue, scopes, activeTrace).link(result, analysis);
+				Linker(catalogue, scopes, activeTrace).link(result, analysis, taps);
 				linked = true;
 			}
 		}
@@ -556,6 +599,21 @@ private:
 			for (size_t i = 0; i < slot.size(); ++i)
 			{
 				auto& stage = slot[i];
+				if (stage.probe)
+				{
+					// A measurement is a sibling of the continuation, never its source.
+					if (stage.next.size() > 1 || (stage.matchInput && stage.next.empty()))
+						throw TokenLocation::Error{ stage.offset, "Expected a single continuing cable for probe" };
+					stage.reference = true;
+					if (!stage.next.empty())
+					{
+						auto targets = std::move(stage.next.front());
+						stage.next.clear();
+						for (auto& target : targets) target.matchInput |= stage.matchInput;
+						slot.insert(slot.begin() + i + 1, targets.begin(), targets.end());
+					}
+					continue;
+				}
 				if (stage.reference)
 				{
 					expand(stage.next, offline);

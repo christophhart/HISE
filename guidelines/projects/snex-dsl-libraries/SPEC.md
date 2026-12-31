@@ -145,6 +145,134 @@ template <int NV> struct myNode
 - Load test-only implementations through `#include` and `export namespace` alongside the real native types. Do not call through to the native counterpart in the replica. Compare identical deterministic traces of public operations, including return values, reference outputs and observable state after each transition. Use exact comparisons for discrete results and documented precision-specific tolerances where needed for floating point.
 - Cover at least `sfloat`, `sdouble` and `ModValue`, including ramp retargeting, reset, completion, repeated values and consumption of the change flag. Record any gaps separately from library linking failures. Production replacement, ABI and performance evaluation are separate follow-up work.
 
+## L6 authoring and testing decisions
+
+These are interview decisions, not implemented syntax or acceptance evidence.
+
+### Language services and source locations
+
+- Support consumers, `.snexlib` authors and private implementation files. Share resolved symbols, source ranges,
+  documentation and invalidation across embedded and external services. Cover graph declarations, wrapped SNEX
+  types and native namespaces and members. Coordinate graph completion and debugging with `snex-interactive-graph`
+  H5.3. External editor presentation belongs to `snex-external-editor`.
+- Discover libraries in DSL imports and SNEX angle includes. Offer pins only in DSL imports. Show the selected
+  release and use Javadoc preceding `#lib` for release help. Otherwise suggest only visible symbols; no auto-imports.
+- Navigate through aliases and forwarding to the original declaration in the resolved release. Hover shows the
+  forwarding path and release, preferring public export Javadoc over the original declaration's documentation.
+- For private files follow the navigation context. On direct open infer a unique owner or ask which library and
+  release to use when ambiguous.
+- Point intrinsic errors at the original library source. For placement-specific failures point first to the
+  consumer argument or placement and link the failing library expression. Preserve locations through includes,
+  expansion and generation. Interpreter breakpoints stop on any placement by default, identify the active
+  placement and allow filtering to one placement.
+- Refresh dependent diagnostics, completion and help on library F5 or external save, including same-version and
+  transitive changes. Do not track unsaved buffers across documents. External saves do not execute tests.
+  Automatic replacement of running consumer DSP is not part of this decision.
+
+- Wire F5 and hover to the [DSL test results](#l52-dsl-cable-test-decisions) and [SNEX suites](#l53-snex-suite-decisions).
+
+## L5.3 SNEX suite decisions
+
+The standalone compiler owns execution and validation. L6 supplies the F5 trigger.
+
+F5 compiles and validates the library independently of any consumer and runs explicitly declared tests in order.
+Without tests it only validates. Discovery and consumer imports do not run tests. Test-only code stays out of
+consumers and exports.
+
+```cpp
+enum unit_tests { defaultValue = 0, assignment };
+
+namespace mystuff
+{
+    struct SuperClass { int value = 42; };
+}
+
+namespace libtest
+{
+    /** Checks default initialisation and assignment with one shared object. */
+    void testMyClass()
+    {
+        mystuff::SuperClass obj;
+        Console.expect(obj.value == 42, unit_tests::defaultValue);
+        obj.value = 100;
+        Console.expect(obj.value == 100, unit_tests::assignment);
+    }
+}
+
+#lib
+export namespace mystuff;
+test testMyClass;
+#endlib
+```
+
+- Reserve `libtest` as a namespace only during library compilation, not a global SNEX keyword. Reject
+  `export namespace libtest;` and production dependencies on `libtest`. Tests may use private implementations.
+- `test name;` selects the parameterless `void` suite `libtest::name()`. Do not automatically run helpers.
+  Retain `unit_tests` and indexed `Console.expect()` so one setup can serve multiple independently named assertions.
+  Use Javadoc on each `unit_tests` member as its assertion description, falling back to the member name.
+  Preserve the member identity and suite description separately.
+
+## L5.2 DSL cable test decisions
+
+Test named and inline scalar cable expressions with `=>`, not audio chains with `->`. Use production transform
+semantics for arithmetic, formulas, ranges and conversions. Leave full DSP graph testing to `snex_compiler`.
+Implement both `#graph` and `#lib` here, building on `snex-graph-dsl` B6.5. Run tests on explicit authoring
+compilation, not discovery or consumer imports. L5.3 extends the same reporting contract to SNEX suites.
+
+```cpp
+/** Inverts a normalised input and converts it to decibels. */
+using Inverter = { 1.0 - input } => { $gain -> $db };
+
+test 0.75 => Inverter => -12.0 ~0.1?;
+/** Full input must produce silence. */
+test 1.0 => Inverter => -100.0?;
+test 0.2 => { += 0.3 } => { *= 2 } => 1.0?;
+
+const sweep normal { 0.0, 0.5, 1.0 };
+const sweep inv { 1.0, 0.5, 0.0 };
+test normal => { 1.0 - input } => inv? => { $gain -> $db } => ?;
+test normal => control.xfader[Mode:Linear] => (inv? | normal?);
+test {0.0, 0.5, 1.0}[sampleRate:48000] => { *= 0.5 } => {0.0, 0.25, 0.5}?;
+```
+
+- Compile a disposable one-parameter network through the production graph-to-SNEX JIT, not an interpreter,
+  a separate math evaluator or a full HISE network. Exercise the normal parameter setter, without audio processing.
+  Preserve `Parameters:` semantics for input properties, `=>`, `<=>` and raw routing. Separate environment
+  properties from parameter metadata: `sampleRate` defaults to 48000 Hz per statement, independent of the host.
+- Prepare once per statement. Inject each input in order. A scalar is a one-element sweep. Use non-empty brace
+  lists or immutable `const sweep` names on either side. Allow earlier numeric constants. Require equal lengths
+  at each asserted endpoint. Support auto-placeable cable stages, `|` for output slots, `,` for fan-out and `_`
+  for skipped slots. Expected sweeps are per output, not per input row.
+- `<expected> [~<tolerance>]?` asserts at intermediate or terminal positions in tests only. Use inclusive absolute
+  tolerance per probe, default `0.001`. Arm probes after preparation. Check delivery per injection and report
+  independent failures with source location, branch, sweep index, input, expected and actual; continue the sweep.
+  Reuse indexed `Console.expect()` reporting. No test nodes or test execution in production exports.
+- Always parse bare `?`, including in non-test cables. After routing, matching, scaling and unit inference,
+  attach `analyse.cable_probe` as a passive unscaled target on the source output. Observe the emitted value
+  before destination mapping. Never change the original connection. Retain the `?` location and placement identity.
+- Register `analyse.cable_probe` as a directly placeable, JIT-compilable node shared by mono and poly networks.
+  Use this same node for observations and assertions, with no modulation output or audio processing. Only
+  `setParameter<0>` (`Value`, unscaled) is public and triggers reporting. Hide the three harness-only setters
+  from the HISE UI, public parameter list and DSL completion: `<1>` Tolerance (default `0.001`), `<2>` TestIndex
+  (`-1` observes, non-negative indices select `unit_tests` assertions), `<3>` Expected (default `0.0`).
+  Default to observation. Before each input injection set Expected on all assertion probes. Follow `analyse.specs` for
+  the backend-only live numeric display, not its raw `NodeBase` or `UncompileableNode` compilation guard.
+  Strip explicitly placed probes and their incoming connections from production exports without rejecting the
+  network or removing other destinations on the same cable.
+- Gate probe insertion on a compiler option, not `JUCE_DEBUG`. Enable it for live debugging, CLI debugging and
+  explicit DSL tests. Skip insertion entirely for non-debug compilation and production SNOB and C++ exports.
+- Use `UriErrorLogger` with `UriError::SourceType::Log` (alias of `Debug`) and `UriError::Info`. L5.2 headless
+  observations produce `[INFO]` with one scalar or brace-form sweep per probe. L6 routes live values to an
+  `InplaceDebugValue` at the definition. Publish only the latest value through preallocated lock-free storage
+  from audio callbacks; format and log off the audio thread. Strip authoring probes from production exports.
+- For both forms use the same documentation for hover and failures: explicit Javadoc on `test` first, then the
+  referenced SNEX method or DSL `using` declaration, then the test name or original cable expression. Do not
+  arbitrarily inherit from multiple named transforms. Keep SNEX assertion names and source locations in failures.
+- Associate each numeric assertion index with host-side metadata for the resolved test description and a separate
+  assertion label. Prefer Javadoc immediately preceding the individual probe, otherwise use its source expression.
+  Apply the same labeling to bare `?` observations by source identity, not the shared `-1` mode sentinel.
+  Keep descriptions out of the JIT program and probe parameters.
+
 ## Proposed requirements (not approved)
 
 ### Compilation boundaries

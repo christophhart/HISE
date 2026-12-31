@@ -215,6 +215,14 @@ Result ContainerLibraryBuilder::registerTypes()
 	SET_SNEX_DOCS(&chain, container::chain);
 	chain.flush();
 
+	// Offline controls participate in preparation and reset but never process the audio stream.
+	ContainerNodeBuilder offline(c, "offline", numChannels);
+	offline.setDescription("Holds parameter-driven controls outside the audio path");
+	for (auto id : { ScriptnodeCallbacks::ProcessFunction, ScriptnodeCallbacks::ProcessFrameFunction,
+	                 ScriptnodeCallbacks::HandleEventFunction })
+		offline.deactivateCallback(ScriptnodeCallbacks::getPrototype(&c, id, numChannels).id.id);
+	offline.flush();
+
 	ContainerNodeBuilder split(c, "split", numChannels);
 	split.setDescription("Copies the signal, processes all nodes parallel and sums up the processed signal at the end");
 	SET_SNEX_DOCS(&split, container::split);

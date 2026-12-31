@@ -100,6 +100,37 @@ keys fail; collection rows concatenate and are checked together.
 - Unmatched graph controls default to `0 .. 1`, `DefaultValue` to the minimum and current `Value` to the
   default. See [ParameterRecords](../../tools/snex_compiler/graph_tests/ParameterRecords.snex).
 
+## Cable tests and observations
+
+Use `snex_compiler test-cables --input:MyNetwork.snex` or pass a `.snexlib` file. Each active `test` in
+`#graph` or `#lib` runs in a disposable JIT network, not an interpreter. The runner prepares once per
+statement and injects each input in order. Only the requested file's tests run, not those of imported
+libraries. Normal graph conversion does not execute tests. `?` in an ordinary cable marks an observation
+point; the compiler adds a passive unscaled `analyse.cable_probe` target after scaling and unit inference
+only when `enableCableProbes` is set. Production conversion omits these taps.
+
+```cpp
+const sweep normal { 0.0, 0.5, 1.0 };
+const sweep inv { 1.0, 0.5, 0.0 };
+using Inverter = { 1.0 - input };
+
+test normal => Inverter => inv?;
+test normal => control.xfader[Mode:Linear] => (inv? | normal?);
+test 0.5 => Inverter => ? => { $gain -> $db } => -6.02 ~0.01?;
+test {0.0, 0.5, 1.0}[sampleRate:48000] => { *= 0.5 } => {0.0, 0.25, 0.5}?;
+```
+
+Inputs use the same cable operators and parameter properties as `Parameters:`. `sampleRate` is a test
+setting in Hz (default 48000), not a parameter field. Non-empty input and expected sweeps must match in
+length. Each asserted output has its own expected values and absolute tolerance (default `0.001`). Only
+`test` permits an expected value before `?`. Bare `?` prints an `[INFO]` value or sweep without adding
+an assertion. Javadoc may label the test or an individual measurement. Missing delivery and failures
+report the `?` location, branch, input and sweep index. A failure does not stop the rest of the sweep.
+
+This targets parameter-driven scalar cables, not arbitrary audio nodes. The current JIT profile covers
+formulas, arithmetic, converters, minmax scaling, normaliser/unscaler and linear xfader (2 to 8 outputs).
+Unsupported node types or modes are errors, not a fallback to simulated results.
+
 ## Cables
 
 ```cpp

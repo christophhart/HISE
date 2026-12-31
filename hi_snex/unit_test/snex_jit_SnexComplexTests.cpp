@@ -2173,6 +2173,40 @@ void SnexComplexTests::testValueTreeCodeBuilder()
 		}
 	}
 
+	/** Setup: A nested visual probe shares parameter, modulation and switch outputs.
+	 *  Scenario: Strip authoring probes from a private export tree.
+	 *  Expected: Keep real targets and the empty first switch slot, and leave the source untouched.
+	 */
+	if (shouldRunTest("Network export cable probes"))
+	{
+		auto source = ValueTree::fromXml(R"xml(<Network><Node><Nodes>
+			<Node ID="source"><Parameters><Parameter><Connections>
+				<Connection NodeId="probe"/><Connection NodeId="keep"/>
+			</Connections></Parameter></Parameters><ModulationTargets>
+				<ModulationTarget NodeId="keep"/><ModulationTarget NodeId="probe"/>
+			</ModulationTargets><SwitchTargets>
+				<SwitchTarget><Connections><Connection NodeId="probe"/></Connections></SwitchTarget>
+				<SwitchTarget><Connections><Connection NodeId="keep"/></Connections></SwitchTarget>
+			</SwitchTargets></Node>
+			<Node><Nodes><Node ID="probe" FactoryPath="analyse.cable_probe"/><Node ID="keep"/></Nodes></Node>
+		</Nodes></Node></Network>)xml");
+		auto network = source.createCopy();
+		cppgen::ValueTreeBuilder::stripCableProbes(network);
+		auto nodes = network.getChild(0).getChildWithName("Nodes");
+		auto sender = nodes.getChild(0);
+		auto slots = sender.getChildWithName("SwitchTargets");
+		expectEquals(slots.getNumChildren(), 2);
+		expectEquals(slots.getChild(0).getChildWithName("Connections").getNumChildren(), 0);
+		for (auto list : { sender.getChildWithName("Parameters").getChild(0).getChildWithName("Connections"),
+			               sender.getChildWithName("ModulationTargets"), slots.getChild(1).getChildWithName("Connections") })
+		{
+			expectEquals(list.getNumChildren(), 1);
+			expectEquals(list.getChild(0)["NodeId"].toString(), String("keep"));
+		}
+		expectEquals(nodes.getChild(1).getChildWithName("Nodes").getNumChildren(), 1);
+		expect(source.toXmlString().contains("analyse.cable_probe"));
+	}
+
 	/** Setup: Mutate a supported network after one successful build.
 	 *  Scenario: Repeat generation, then break a target and introduce unsupported node features.
 	 *  Expected: Deterministic output, then actionable errors and no partial source or interface.

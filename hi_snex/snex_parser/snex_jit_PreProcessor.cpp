@@ -1567,7 +1567,7 @@ juce::SparseSet<int> Preprocessor::getDeactivatedLines()
 	return deactivatedLines;
 }
 
-String Preprocessor::processWithResult(ExternalPreprocessorDefinition::List& definitions)
+String Preprocessor::processWithResult(ExternalPreprocessorDefinition::List& definitions, bool allowLibraryBlocks)
 {
 	for (int i = 0; i < definitions.size(); i++)
 	{
@@ -1586,7 +1586,7 @@ String Preprocessor::processWithResult(ExternalPreprocessorDefinition::List& def
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 		for (const auto& block : blocksFound)
 		{
-			if (!block.library) continue;
+			if (!block.library || allowLibraryBlocks) continue;
 			r = Result::fail(String(block.header) + ":Unresolved #lib block");
 			return {};
 		}

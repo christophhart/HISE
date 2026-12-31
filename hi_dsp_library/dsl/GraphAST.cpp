@@ -82,6 +82,14 @@ struct GraphAST
 	struct Stage;
 	using Outputs = std::vector<std::vector<Stage>>;
 
+	struct Probe
+	{
+		std::vector<double> expected; // Empty for observations.
+		double tolerance = 0.001;
+		int offset = 0; // Question mark, distinct from Stage::offset for assertions.
+		String label;
+	};
+
 	// The outer list preserves output slots, the inner list preserves ordered fan-out.
 	struct Stage
 	{
@@ -99,6 +107,7 @@ struct GraphAST
 		Outputs next;
 		std::vector<Expression> arguments;
 		std::shared_ptr<Transform> transform;
+		std::shared_ptr<Probe> probe;
 	};
 
 	struct Row
@@ -122,6 +131,18 @@ struct GraphAST
 		InvertableParameterRange range;
 		double defaultValue = 0, value = 0;
 	};
+
+	struct Test
+	{
+		Row input;
+		std::vector<double> values;
+		double sampleRate = 48000.0;
+		int offset = 0, end = 0;
+		String description;
+	};
+	std::vector<Test> tests;
+	bool cableTestRoot = false;
+	std::map<String, std::vector<double>> sweeps;
 
 	struct Expression
 	{

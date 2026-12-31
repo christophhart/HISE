@@ -492,6 +492,48 @@ using gonio_display = data::ui::pimpl::editorT<data::dynamic::displaybuffer,
 	ui::simple_gon_display,
 	false>;
 
+#if USE_BACKEND
+struct CableProbeDisplay : public ScriptnodeExtraComponent<cable_probe>
+{
+	CableProbeDisplay(cable_probe* probe, PooledUIUpdater* updater) :
+		ScriptnodeExtraComponent<cable_probe>(probe, updater), value(probe->getLatestValue())
+	{
+		setSize(140, 32);
+		start();
+	}
+
+	static Component* createExtraComponent(void* obj, PooledUIUpdater* updater)
+	{
+		if (auto probe = dynamic_cast<cable_probe*>(static_cast<mothernode*>(obj)))
+			return new CableProbeDisplay(probe, updater);
+		return nullptr;
+	}
+
+	void timerCallback() override
+	{
+		if (auto probe = getObject())
+		{
+			const auto next = probe->getLatestValue();
+			if (next == value) return;
+			value = next;
+			repaint();
+		}
+	}
+
+	void paint(Graphics& g) override
+	{
+		auto bounds = getLocalBounds().reduced(4);
+		ScriptnodeComboBoxLookAndFeel::drawScriptnodeDarkBackground(g, bounds.toFloat(), false);
+		g.setFont(GLOBAL_MONOSPACE_FONT());
+		g.setColour(Colours::white.withAlpha(0.9f));
+		g.drawFittedText(String(value, 8), bounds.reduced(4, 0), Justification::centred, 1);
+	}
+
+	double value;
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CableProbeDisplay)
+};
+#endif
+
 struct SpecNode: public NodeBase
 {
 	SN_NODE_ID("specs");
@@ -649,6 +691,12 @@ Factory::Factory(DspNetwork* network) :
 	registerNode<wrap::data<oscilloscope, data::dynamic::displaybuffer>, osc_display>();
 	registerNode<wrap::data<goniometer, data::dynamic::displaybuffer>, gonio_display>();
 
+	// One non-voice-templated target for both mono and poly networks.
+#if USE_BACKEND
+	registerNode<cable_probe, CableProbeDisplay>();
+#else
+	registerNode<cable_probe>();
+#endif
 	registerPolyNodeRaw<SpecNode, SpecNode>();
 
 }

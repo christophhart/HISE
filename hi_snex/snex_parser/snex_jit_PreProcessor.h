@@ -124,7 +124,7 @@ struct Preprocessor
 	Result obfuscateVariables(const NamespaceHandler& symbols, String& output);
 	juce::String getOriginalCode() const { return code; }
 
-	String processWithResult(ExternalPreprocessorDefinition::List& definitions);
+	String processWithResult(ExternalPreprocessorDefinition::List& definitions, bool allowLibraryBlocks = false);
 
 	SparseSet<int> getDeactivatedLines();
 

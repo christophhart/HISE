@@ -524,6 +524,7 @@ void DspNetworkCompileExporter::runStatic(Context& ctx)
 		if (auto xml = XmlDocument::parse(e))
 		{
 			auto p = ValueTree::fromXml(*xml);
+			ValueTreeBuilder::stripCableProbes(p);
 			auto v = p.getChild(0);
 
 			auto id = v[scriptnode::PropertyIds::ID].toString();
@@ -737,6 +738,7 @@ void DspNetworkCompileExporter::runStatic(Context& ctx)
 		if (auto xml = XmlDocument::parse(u))
 		{
 			auto v = ValueTree::fromXml(*xml);
+			ValueTreeBuilder::stripCableProbes(v);
 
 			zstd::ZDefaultCompressor comp;
 			MemoryBlock mb;

@@ -23,6 +23,21 @@ Neither the tree nor reconstructed graph text is executable SNEX. Keep authoring
   tree and source mappings after `NetworkWriter`. Only `convert()` reads a tree back into DSL. Source analysis
   rejects executable expansion of active graphs until SNEX generation is connected.
 
+### Cable test lowering
+
+`Compiler::Input::compileCableTests` selects disposable single-parameter test trees instead of the exported
+network. `Output::cableTests` retains the input sweep, sample rate, locations and probe expectations per tree.
+The linker detaches measurement targets before scaling; the normalizer attaches them after cable type resolution
+when requested. `enableCableProbes` enables observations independently on ordinary compilation. Neither flag
+executes the trees. `test-cables` passes each tree to `jit::runCableTest`, which uses the production
+`ValueTreeBuilder` JIT path. Offline controls use native conversion, range, arithmetic and linear fader logic
+and SNEX-compiled expressions. The harness resolves each native probe by node ID and compiled member offsets,
+arms after prepare/reset and updates expectations before injecting the network parameter. Delivery counters
+detect missing callbacks. See [cable syntax](graph-dsl.md#cable-tests-and-observations).
+
+The temporary JIT factory and scaling checks are tracked in `snex-scriptnode-metadata#C4.1`. These JIT
+bindings are not a standalone SNOB deployment guarantee (`snex-network-to-snob#M4.1`).
+
 ## Source library binding
 
 Call [`SourceLibraries::bind`](../../hi_snex/snex_parser/snex_SourceLibraries.cpp) with a consumer

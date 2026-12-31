@@ -8,6 +8,16 @@
 namespace snex
 {
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
+namespace jit
+{
+/** Compile one disposable cable network and report all observations and failures synchronously. */
+using CableAssertion = std::function<void(const String&, const String&, const hise::UriLocation&)>;
+bool runCableTest(const scriptnode::dsl::Compiler::CableTest& test, hise::UriErrorLogger& logger,
+                  const CableAssertion& record);
+}
+#endif
+
 /** A stable source and compilation context. Scheduling and test execution live outside this class. */
 class SnexSession : public SnexCallableObjectBase,
 					public hise::UriBreakpoint::Owner
