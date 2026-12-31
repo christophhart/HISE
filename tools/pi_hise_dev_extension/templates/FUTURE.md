@@ -1,3 +1,0 @@
-# Outstanding work - {{project}}
-
-{{sections}}

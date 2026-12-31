@@ -3,9 +3,6 @@
 *.d
 !/.gitignore
 
-# Optional HISE project dashboard
-/tools/pi_hise_dev_extension/dashboard/node_modules/
-/tools/pi_hise_dev_extension/dashboard/dist/
 !/.travis.yml
 !/.vscode/*
 !/.github/

@@ -35,7 +35,7 @@ precompiled-binaries:
 # Start the Windows notification receiver and configured SSH tunnels (Ctrl+C to stop)
 [windows]
 notify:
-    node tools/pi_hise_dev_extension/notify.mjs
+    node "{{env_var_or_default('PI_HISE_DEV_DIR', '../projekte/pi-hise-dev-extension')}}/notify.mjs"
 
 # Dump live REST API OpenAPI spec from running HISE backend (port 1900) into guidelines/api/openapi.json
 dump-openapi:
