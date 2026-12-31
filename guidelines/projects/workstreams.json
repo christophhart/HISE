@@ -1,0 +1,12 @@
+{
+  "snex-exporter-refinements": {
+    "base": "snex_fft",
+    "executor": "DESKTOP-5TUNT9H",
+    "milestones": [
+      "snex-scriptnode-metadata#C4.1",
+      "snex-scriptnode-metadata#C6",
+      "snex-node-capabilities#M1",
+      "snex-node-capabilities#M2"
+    ]
+  }
+}
