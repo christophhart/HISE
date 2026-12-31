@@ -35,11 +35,15 @@
 
 ## C7 - Resolve logical wrappers through the shared catalogue
 
-- Extend C4's reversible oversampling pilot to all logical wrappers. Make the catalogue authoritative for qualified identity, accepted DSL spellings, specialization argument names and valid values, and forward/reverse physical factory mappings where supported.
-- Cover `wrap.frame` and `wrap.fix_block` alongside `wrap.oversample`, `wrap.fix` and `wrap.frame_x`. Distinguish graph syntax, network factories and target-only bindings. Do not infer support from a `wrap.` prefix or add new syntax just because a record exists.
+- Extend C4's pilot to the active wrapper templates and aliases in `hi_dsp_library/node_api/nodes/processors.h`. Exclude all clone container work. Classify implementation helpers separately: no public wrapper records for static functions, base classes, default handlers, forwarding traits or disabled definitions.
+- Processing: `fix`, `frame_x`, `frame`, `fix_blockx`, `fix_block`, `dynamic_blocksize`, `oversample`, `repitch`, `event`, `no_midi`, `control_rate`, `sidechain`, `offline`. Preserve alias composition (`frame<C,T>` is `fix<C,frame_x<T>>`) and distinguish implementation bases from factory mappings. Check `container.midichain` -> `wrap::event`, `container.no_midi` -> `wrap::no_midi` and `container.modchain` -> `wrap::control_rate` against the exporter. Preserve MIDI routing and suppression diagnostics in `dsl_CableTypes.cpp`.
+- Functional: `mod`, `init`, `data`, `no_data`, `no_process`, `skip`. Infrastructure: `node`, `illegal_poly`. Describe target-only wrappers without inventing factories. For `wrap::mod<ParameterClass,T>` record the parameter class at 0 and wrapped node at 1; distinguish direct parameter binding from wrapping without implementing exporter selection here.
+- Cross-check `hi_snex/snex_library/snex_jit_WrapperTypeLibrary.cpp` and `hi_snex/snex_docs/snex_docs_Wrappers.cpp`. Direct SNEX registrations in this inventory: `init`, `data`, `event`, `fix`, `fix_block`, `frame`, `mod`, `node`. Reuse existing registration facts; documentation is not proof of binding. Do not infer support from a `wrap.` prefix or add DSL syntax, runtime registrations or a parallel registry.
 - Replace wrapper ID lists and naming conventions in `dsl_Normalizer.cpp`, `NetworkHelpers.cpp` and `dsl_Linker.cpp` with shared lookups usable by other consumers without running the normalizer. Keep this independent of C5.4 help migration, C4.1 generator integration and C6 project discovery.
 
 ### Acceptance
 
-- Verify a non-normalizer consumer can resolve the same wrapper IDs, arguments and supported projections from the catalogue alone, with help disabled. Reject ambiguous mappings, unknown wrappers and unsupported specializations.
+- Verify a non-normalizer consumer can resolve the same wrapper IDs, ordered arguments, wrapped object positions and supported projections from the catalogue alone, with help disabled. Check target availability against registrations, including `mod` argument order and `event` without numeric specialization. Reject ambiguous mappings, unknown wrappers and unsupported specializations. Verify target-only records do not become graph syntax or physical factories.
 - Round-trip supported frame widths, fixed block sizes and fixed/dynamic oversampling through graph and network projections. Preserve existing DSL spellings, XML factory paths, factor/exponent conversions and diagnostics. Update `guidelines/snex/graph-pipeline.md` and applicable examples.
+
+- Sync progress: Added C7 first in the snex-exporter-refinements workstream, ahead of C4.1 and C6, without introducing new dependencies. Implementation has not started.

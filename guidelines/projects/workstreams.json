@@ -3,6 +3,7 @@
     "base": "snex_fft",
     "executor": "DESKTOP-5TUNT9H",
     "milestones": [
+      "snex-scriptnode-metadata#C7",
       "snex-scriptnode-metadata#C4.1",
       "snex-scriptnode-metadata#C6",
       "snex-node-capabilities#M1",

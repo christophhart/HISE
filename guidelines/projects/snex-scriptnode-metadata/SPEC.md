@@ -26,6 +26,6 @@
 
 - C5.4: Review exploration reports alongside final website prose and follow meaningful delegated callbacks into their implementations. This supersedes relying on final prose or delegation alone to establish callback behavior.
 
-- C7: The shared catalogue must define logical wrapper identity, DSL spellings, specialization arguments and supported reversible factory mappings. This supersedes hardcoded wrapper conventions in the normalizer, network helpers and linker.
+- C7: Classify active wrappers in `hi_dsp_library/node_api/nodes/processors.h`, excluding clone containers and their aliases entirely. Use the shared catalogue for qualified wrapper identity, ordered template argument names, kinds, defaults and constraints, wrapped object position, and explicit vs implicit use. Record DSL spellings, reversible network factory mappings and C++/SNEX bindings independently where supported. A target-only wrapper needs no factory or DSL syntax. Replace hardcoded wrapper conventions in the normalizer, network helpers and linker. Keep exporter selection in C4.1 and recursive capability propagation in `snex-node-capabilities#M2`.
 
 - C5.4: Mark core.snex_node, core.snex_osc and core.snex_shaper deprecated in help. Limit core.faust and math.neural to concise descriptions without SNEX compilation support. This replaces general help migration expectations for these five host-defined paths.
