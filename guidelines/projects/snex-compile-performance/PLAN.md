@@ -6,11 +6,15 @@ Use representative Release benchmarks to choose one cold-compilation hotspot at 
 
 ## Milestones
 
-- [ ] baseline-ownership - Baseline and ownership
+- [x] baseline-ownership - Baseline and ownership
+  Status: accepted
   Interview: pending
-- [ ] depth-scaling - Address depth scaling
+- [x] depth-scaling - Address depth scaling
+  Status: accepted
   Interview: pending
-- [ ] hotspot-pass - Investigate the next measured hotspot
+- [x] hotspot-pass - Investigate the next measured hotspot
+  Status: accepted
   Interview: pending
-- [ ] verification - Verify cumulative developer-facing gains
+- [x] verification - Verify cumulative developer-facing gains
+  Status: accepted
   Interview: pending

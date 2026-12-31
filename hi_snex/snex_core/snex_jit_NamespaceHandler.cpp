@@ -207,7 +207,8 @@ snex::jit::ComplexType::Ptr NamespaceHandler::getComplexType(NamespacedIdentifie
 
 	hise::UriErrorLogger::SimpleProfiler lookup("complex type lookup");
 	// Keep the original first-match order for explicit types shadowing aliases.
-	const bool plain = !id.toString().containsChar('<');
+	const auto name = id.toString();
+	const bool plain = !name.containsChar('<') && !name.startsWith("template ");
 	for (auto c : complexTypes)
 	{
 		if (plain ? c->matchesPlainId(id) : c->matchesId(id))

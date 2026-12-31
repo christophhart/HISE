@@ -866,6 +866,9 @@ struct TemplatedComplexType : public ComplexType,
 		return true;
 	}
 
+	// Plain names lack the "template " prefix. matchesPlainId already checked the alias.
+	bool matchesPlainName(const NamespacedIdentifier&) const override { return false; }
+
 	juce::String toStringInternal() const override
 	{
 		return "template " + c.id.toString();

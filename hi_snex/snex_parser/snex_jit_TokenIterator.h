@@ -136,18 +136,8 @@ struct ParserHelpers
 		int calculateLineNumber() const
 		{
 			hise::UriErrorLogger::SimpleProfiler scan("source line scan");
-			auto start = program;
-			auto end = location;
-
-			int line = 1;
-
-			while(start != end)
-			{
-				if (*start++ == '\n')
-					line++;
-			}
-
-			return line;
+			// LF is a single code unit and cannot occur inside another UTF character.
+			return 1 + static_cast<int>(std::count(program.getAddress(), location.getAddress(), '\n'));
 		}
 
 		int calculateColNumber() const

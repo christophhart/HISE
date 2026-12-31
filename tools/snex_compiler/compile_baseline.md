@@ -420,3 +420,31 @@ The number of new registrations remained 142. Gain32 still has 885078 distinct c
 All 310 measured compiles passed, all 31 final SNOB outputs and eight short WAV probes matched
 byte for byte. Debug playground passed 1275 cases including direct factory identity and rejection
 of zero channels. These are CLI measurements, not exported plugin startup times.
+
+## Final local passes: line scans and plain type names
+
+Time Profiler on standalone reload showed 36 samples in line scans out of 182 under Routed8x8
+compilation, and 53 in matchesPlainName on Gain32. Count LF code units with std::count instead
+of decoding each character. For dependent types, skip formatting the "template " display name
+for plain queries. Explicit display names still take the full lookup path, and aliases are
+checked first in the same registration order. Neither change adds state or an index.
+
+Release medians in ms on the same machine. Standalone loading uses the three-frame probe above,
+five fresh processes per executable and input, alternating executable order. CLI wall times use
+five plain runs; the first column is the previous pass and only networks ran between changes.
+
+| Measurement | Before | LF count | Both |
+|---|---:|---:|---:|
+| Routed8x8 CLI | 496 | 436 | 390 |
+| Rack8x8 CLI | 345 | 314 | 298 |
+| Gain32 CLI | 1501 | - | 1278 |
+| Gain16 CLI (depth) | 345 | - | 307 |
+| Routed8x8 SNOB loading | 181.7 | 152.8 | 135.6 |
+| Rack8x8 SNOB loading | 123.8 | 108.9 | 102.2 |
+| Gain32 SNOB loading | 590.7 | 583.0 | 529.2 |
+
+Final networks, depth and baseline runs passed (155 plain and 155 profiled). All 31 final
+SNOB files matched the preceding suite outputs byte for byte. WAVs matched across all three
+executables for the eight networks and Gain32. Debug playground passed 1275 cases.
+Stop here for this round. Deep networks still incur recursive data layout work and linear
+lookups. Reprofile before considering any architectural changes in a future round.
