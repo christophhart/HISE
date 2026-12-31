@@ -35,12 +35,12 @@ struct NetworkWriter : public PassBase
 
 	void bindChain(ValueTree nodes, const GraphAST::Expression& parent)
 	{
-		if (parent.children.size() < 2 || !NetworkHelpers::serial(parent.path)) return;
+		if (parent.children.size() < 2 || !catalogue.isSerial(parent.path)) return;
 		Compiler::SourceMap::Chain chain;
 		chain.nodes = nodes;
 		// Inline modulation can add a synthetic offline prefix. It must remain in place.
 		const auto& first = parent.children.front();
-		const int prefix = first.path == "container.offline" && first.invocation.range.isEmpty() ? 1 : 0;
+		const int prefix = catalogue.isOffline(first.path) && first.invocation.range.isEmpty() ? 1 : 0;
 		if (prefix && parent.children.size() < 3) return;
 		if (prefix) chain.offlinePrefix = nodes.getChild(0);
 		for (int i = prefix; i < (int)parent.children.size(); ++i)
@@ -248,7 +248,7 @@ private:
 	ValueTree createNode(const GraphAST::Expression& e)
 	{
 		ValueTree node(PropertyIds::Node);
-		const auto factory = NetworkHelpers::factoryPath(e);
+		const auto& factory = e.xmlFactory.isEmpty() ? e.path : e.xmlFactory;
 		nodesById[e.id] = node;
 		jassert(factory.isNotEmpty());
 		node.setProperty(PropertyIds::ID, e.id, nullptr);
@@ -258,7 +258,7 @@ private:
 		for (const auto& p : e.properties)
 		{
 			using Target = NetworkHelpers::PropertyTarget;
-			const auto target = NetworkHelpers::propertyTarget(e.path, record, p.key);
+			const auto target = NetworkHelpers::propertyTarget(catalogue, record, p.key);
 			jassert(target != Target::Unsupported);
 			if (target == Target::Nested || target == Target::Attribute)
 				writeProperty(node, p, target == Target::Nested, e.trace);
@@ -310,7 +310,7 @@ private:
 				ValueTree item(PropertyIds::Parameter);
 				const auto& os = record->oversampling;
 				const bool factor = os.enabled() && info.getId() == "Factor";
-				if (factor && factory != os.dynamicFactory) continue;
+				if (factor && !catalogue.isDynamicOversampling(factory)) continue;
 				item.setProperty(PropertyIds::ID, factor ? os.xmlParameter : info.getId(), nullptr);
 				item.setProperty(PropertyIds::DefaultValue, resolved.defaultValue, nullptr);
 				if (e.automated.contains(info.getId())) item.setProperty(PropertyIds::Automated, true, nullptr);

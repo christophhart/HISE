@@ -47,11 +47,18 @@ Audio operators, tightest first:
   `empty` is a zero-child passthrough chain, not silence.
 
 `wrapper:term` binds before audio operators and nests right to left. Use `HQ:(A -> B)` to wrap both.
-Short forms: `chain`, `modchain`, `offline`, `soft_bypass`, `frame<2>` (`Channels`: 1 or 2),
+- `chain`, `modchain`, `offline`, `soft_bypass[SmoothingTime:15]`, `sidechain`, `repitch` and
+  `dynamic_blocksize` use the corresponding physical container.
+- `midi:core.gain` uses `container.midichain`. `no_midi` suppresses MIDI throughout its subtree;
+  nesting `midi` inside it cannot restore delivery.
+- `framex_block` uses the surrounding channel count. `fix_blockx[BlockSize:128]` uses a property
+  (powers of two from 8 through 512). Both retain their physical identity on XML import.
+- Dedicated fixed forms: `frame<2>` (`Channels`: 1 or 2),
 `fix_block<32>` (`BlockSize`: 8, 16, 32, 64, 128 or 256) and `oversample<4>` (`Factor`: 2, 4, 8 or 16).
 `oversample[Factor:4, Dynamic:true]:math.tanh` forces dynamic operation. Wiring `@os.Factor` also selects
 it; wiring `FilterType` alone does not. Factor 1 requires dynamic mode. The runtime control uses exponents
-0..4, not literal factors. See [Oversampling](../../tools/snex_compiler/graph_tests/Oversampling.snex).
+0..4, not literal factors. See [Oversampling](../../tools/snex_compiler/graph_tests/Oversampling.snex)
+and [all ordinary container mappings](../../tools/snex_compiler/graph_tests/GraphWrappers.snex).
 
 - `using` names a reusable expression, wrapper or pipeline. Each use creates fresh nodes, not a shared endpoint.
 - `define @id` creates one instance. Place a processing instance exactly once as `@id` in the audio graph.

@@ -124,6 +124,7 @@ const hise::javadoc::Resource& getResource()
 #include "node_docs/Documentation.cpp"
 #endif
 #include "node_docs/ContainerComposition.cpp"
+#include "node_docs/GraphQueries.cpp"
 #include "node_docs/Helpers.cpp"
 #include "node_docs/metadata/Fx.cpp"
 #include "node_docs/metadata/Math.cpp"

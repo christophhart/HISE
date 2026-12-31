@@ -668,10 +668,10 @@ Result WrapLibraryBuilder::registerTypes()
 
 	}
 
-	WrapBuilder event(c, signatures::event, numChannels);
-	event.mapToExternalTemplateFunction(ScriptnodeCallbacks::ProcessFunction, { ScriptnodeCallbacks::HandleEventFunction });
-	SET_SNEX_DOCS(&event, wrappers::Event);
-	event.flush();
+	WrapBuilder midi(c, signatures::midi, numChannels);
+	midi.mapToExternalTemplateFunction(ScriptnodeCallbacks::ProcessFunction, { ScriptnodeCallbacks::HandleEventFunction });
+	SET_SNEX_DOCS(&midi, wrappers::Midi);
+	midi.flush();
 
 	WrapBuilder fix(c, signatures::fix, numChannels);
 	fix.setInlinerForCallback(ScriptnodeCallbacks::ProcessFunction, {}, Inliner::HighLevel, Callbacks::fix::process);

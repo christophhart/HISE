@@ -157,7 +157,7 @@ template <int BlockSize> struct fix_block
 		else
 		{
 			// We need to forward the HiseEvents to the chunks as there might
-			// be a event node sitting in there...
+			// be a MIDI wrapper sitting in there...
 			static constexpr bool IncludeHiseEvents = true;
 
 			ChunkableProcessData<ProcessDataType, IncludeHiseEvents> cpd(data);
@@ -174,8 +174,8 @@ template <int BlockSize> struct fix_block
 
 
 
-/** Continue... */
-struct event
+/** Split the block at MIDI event timestamps. */
+struct midi
 {
 	template <typename ProcessDataType> static void process(void* obj, prototypes::process<ProcessDataType> pf, prototypes::handleHiseEvent ef, ProcessDataType& d)
 	{
@@ -505,11 +505,11 @@ public:
     heap<float> sideChainBuffer;
 };
 
-template <class T> class event
+template <class T> class midi
 {
 public:
 
-	SN_OPAQUE_WRAPPER(event, T);
+	SN_OPAQUE_WRAPPER(midi, T);
 
 	constexpr OPTIONAL_BOOL_CLASS_FUNCTION(isPolyphonic);
 
@@ -527,7 +527,7 @@ public:
 	{
         auto p = prototypes::static_wrappers<T>::template process<ProcessDataType>;
 		auto e = prototypes::static_wrappers<T>::handleHiseEvent;
-		static_functions::event::process<ProcessDataType>(this, p, e, data);
+		static_functions::midi::process<ProcessDataType>(this, p, e, data);
 	}
 
 	void createParameters(ParameterDataList& d)
@@ -547,7 +547,8 @@ public:
 private:
 };
 
-
+// Compatibility for previously exported C++ networks.
+template <class T> using event = midi<T>;
 
 template <class T> class no_data
 {

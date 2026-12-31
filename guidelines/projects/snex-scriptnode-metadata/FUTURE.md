@@ -32,17 +32,3 @@
 
 - Verify graph completion and hover with the combined catalogue, including qualified name collisions, variant grouping, missing metadata and unchanged builtin-only results. Expose project type facts for handwritten SNEX analysis, not just graph suggestions.
 - Verify separate project snapshots with identical node IDs cannot contaminate one another. No dependency on C5 bulk migration or the CLI inspection command.
-
-## C7.4 - Resolve DSL wrappers through the shared catalogue
-
-- Preserve MIDI routing and suppression diagnostics in `dsl_CableTypes.cpp`. Check validation, cursor and completion alongside normalization.
-- Replace wrapper ID lists and naming conventions in `dsl_Normalizer.cpp`, `NetworkHelpers.cpp` and `dsl_Linker.cpp` with shared lookups usable by other consumers without running the normalizer. Keep this independent of C5.4 help migration, C4.1 generator integration and C6 project discovery.
-
-### Acceptance
-
-- Verify a non-normalizer consumer can resolve the same wrapper IDs, ordered arguments, wrapped object positions and supported projections from the catalogue alone, with help disabled. Check target availability against registrations, including `mod` argument order and `event` without numeric specialization. Reject ambiguous mappings, unknown wrappers and unsupported specializations. Verify target-only records do not become graph syntax or physical factories.
-- Round-trip supported frame widths, fixed block sizes and fixed/dynamic oversampling through graph and network projections. Preserve existing DSL spellings, XML factory paths, factor/exponent conversions and diagnostics. Update `guidelines/snex/graph-pipeline.md` and applicable examples.
-
-- C7 follows the completed `snex-javadoc-internal` milestones. Keep structural lookup independent of documentation visibility. Registration alone does not establish execution support: `wrap::init` is registered and internal, but failed the initializer probe on both backends (see [M2](../snex-network-to-snob/FUTURE.md#m2---d-verify-effective-wrapped-callbacks-and-properties)). This is not a C7 blocker.
-
-- Interview context for C7.1-C7.4: the original review was read-only. SNEX prototypes are not compatibility references. Keep dedicated clone handling outside this work and preserve existing DSL syntax.

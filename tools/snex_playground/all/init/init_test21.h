@@ -27,13 +27,13 @@ struct e
 
 struct i
 {
-	i(wrap::event<e>& o)
+	i(wrap::midi<e>& o)
 	{
 		o.getObject().v = 18;
 	}
 };
 
-wrap::init<wrap::event<e>, i> obj;
+wrap::init<wrap::midi<e>, i> obj;
 
 int main(int input)
 {

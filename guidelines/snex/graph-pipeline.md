@@ -67,7 +67,8 @@ Removing prose must not change signatures, placement, conversion or validation. 
 processing, functional and infrastructure signatures from `processors.h` plus `bypass::smoothed`.
 Look up `catalogue.find("wrap.mod")` and inspect `configuration.cpp` or `configuration.snex`. The
 parameter class occupies slot 0, the injected child occupies slot 1, and neither index describes a
-physical member offset. `wrap.event` takes only its child. A nonempty SNEX binding records registration,
+physical member offset. `wrap.midi` takes only its child; `wrap::event` is a C++ compatibility alias,
+not a second SNEX registration. A nonempty SNEX binding records registration,
 not execution proof. A wrapper record does not grant a DSL spelling or identify a physical factory.
 The eight direct SNEX registrations and their help consume the same named descriptors for template
 slots and access. `wrap::init` remains internal. The SNEX container library registers only serial
@@ -90,12 +91,32 @@ has dedicated handling. Missing composition is not serial. These facts do not ch
 root or polyphonic behavior and do not add DSL syntax.
 
 For example, `container.fix_blockx` with `BlockSize=64` resolves to serial `wrap.fix_block` with
-`BlockSize=64`. `containerFactory(result, path)` preserves the imported path. Clearing `result.factoryPath`
+`BlockSize=64`. `resolveContainerFactory(result, path)` preserves the imported path. Clearing `result.factoryPath`
 selects `container.fix64_block` for new authoring. A property size of 512 has no canonical fixed factory.
 Ambiguous matches and unsupported specializations fail. Dynamic `container.oversample` selects template
-factor 0; its `Oversampling` parameter still stores the exponent, not the template argument. The graph
-pilot's factory list is derived from these physical declarations. Reloading a snapshot without composition
-cannot supply these mappings; regenerate it from builtins.
+factor 0; its `Oversampling` parameter still stores the exponent, not the template argument. The v4
+factory lists remain for compatibility, but graph conversion selects by composition, not array index.
+Regenerate snapshots without composition from builtins.
+
+### Graph queries
+
+[GraphQueries.cpp](../../hi_dsp_library/node_docs/GraphQueries.cpp) answers graph questions without
+constructing DSP nodes or consulting help. Use `Catalogue::getGraphWrappers()` for discovery and
+`findGraphWrapper(name)` to look up a spelling. `getGraphName` returns the preferred spelling.
+Use `getGraphArgumentName` and `getGraphArgumentValues` for positional arguments and choices.
+For example, `frame<2>` assigns `Channels`, while the shared composition uses `NumChannels`.
+`resolveGraphFactory` selects the dedicated factory; `getGraphProjection` recovers the logical
+record and constant on import. Property and context factories keep their own short names so an XML
+round trip cannot silently convert them to a dedicated fixed factory. Target-only wrappers have no
+network mapping and are not offered. Operators and `empty` remain language constructs.
+
+During traversal, pass `MidiContext` by value to each child. Start enabled unless the network explicitly
+selects mono. Call `entering(record)` before testing `active()`. `midi` supplies a MIDI context and
+`no_midi` suppresses it throughout its subtree, even inside another `midi`. A missing context permits a
+wrap suggestion; explicit suppression does not. The caller owns traversal and diagnostics.
+
+[GraphWrappers.snex](../../tools/snex_compiler/graph_tests/GraphWrappers.snex) covers all 27 ordinary
+factories in `graph_tests/check_templates.py`. This verifies structural conversion, not DSP execution.
 
 ### Extracting native registrations
 

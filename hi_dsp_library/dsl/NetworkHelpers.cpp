@@ -63,10 +63,6 @@ struct NetworkHelpers
 		return result;
 	}
 
-	static bool isNodeProperty(const String& path, const String& key)
-	{
-		return key == "IsVertical" || (path == "container.soft_bypass" && key == "SmoothingTime");
-	}
 
 	static String spelling(const String& id) { return id.removeCharacters(" \t\r\n"); }
 
@@ -80,62 +76,16 @@ struct NetworkHelpers
 #endif
 	}
 
-	static bool serial(const String& path)
-	{
-		return path == "container.chain" || path == "container.modchain" || path == "container.soft_bypass"
-		    || path == "container.offline" || path.startsWith("wrap.");
-	}
-
-	static String factoryPath(const GraphAST::Expression& node)
-	{
-		if (node.path == "wrap.fix_block")
-		{
-			if (auto p = GraphAST::find(node.properties, "BlockSize"))
-				for (int size : { 8, 16, 32, 64, 128, 256 })
-					if ((p->value.isInt() || p->value.isInt64()) && (int64)p->value == size)
-						return "container.fix" + String(size) + "_block";
-			return {};
-		}
-		if (node.path == "wrap.frame")
-		{
-			if (auto p = GraphAST::find(node.properties, "Channels"))
-				if ((p->value.isInt() || p->value.isInt64()) && ((int64)p->value == 1 || (int64)p->value == 2))
-					return "container.frame" + p->value.toString() + "_block";
-			return {};
-		}
-		return node.xmlFactory.isEmpty() ? node.path : node.xmlFactory;
-	}
-
-	static bool readFactory(GraphAST::Expression& node, const String& path)
-	{
-		node.path = path;
-		if (!path.startsWith("container.")) return path.containsChar('.');
-		if (serial(path) || path == "container.multi" || path == "container.split" || path == "container.branch")
-			return true;
-		for (int size : { 8, 16, 32, 64, 128, 256 })
-		{
-			if (path != "container.fix" + String(size) + "_block") continue;
-			node.path = "wrap.fix_block";
-			node.properties.push_back({ "BlockSize", size });
-			return true;
-		}
-		if (path == "container.frame1_block" || path == "container.frame2_block")
-		{
-			node.path = "wrap.frame";
-			node.properties.push_back({ "Channels", path == "container.frame1_block" ? 1 : 2 });
-			return true;
-		}
-		return false;
-	}
 
 	enum class PropertyTarget { Consumed, Nested, Attribute, Unsupported };
 
-	static PropertyTarget propertyTarget(const String& path, const metadata::Node* record, const String& key)
+	static PropertyTarget propertyTarget(const metadata::Catalogue& catalogue, const metadata::Node* record,
+	                                     const String& key)
 	{
 		if ((key == "Dynamic" && record && record->oversampling.enabled()) ||
-		    (key == "Channels" && path == "wrap.frame") || (key == "BlockSize" && path == "wrap.fix_block") ||
+		    (record && key == catalogue.getGraphArgumentName(*record)) ||
 		    (record && record->findParameter(key))) return PropertyTarget::Consumed;
-		if ((record && record->findProperty(key)) || isNodeProperty(path, key)) return PropertyTarget::Nested;
+		if ((record && record->findProperty(key)) || key == "IsVertical") return PropertyTarget::Nested;
 		return isPresentation(key) ? PropertyTarget::Attribute : PropertyTarget::Unsupported;
 	}
 

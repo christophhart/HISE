@@ -386,3 +386,43 @@ Revisit these source observations at wrap-up. See the [C5.3 family review](refer
 ### Acceptance
 
 - Verify actual registrations and help agree on the eight direct signatures. Update compiler docs, examples and tests for intentional SNEX breaks. Do not infer execution proof from registration.
+
+
+## C7.4 - Resolve DSL wrappers through the shared catalogue
+
+### Implementation reflection
+
+#### Discoveries
+
+- XML returned integer container properties as strings. Restoring canonical integers from the record fixed SmoothingTime and BlockSize round trips. Dynamic oversampling must also retain its mode when the XML parameter row is absent.
+
+#### Friction
+
+- The known fx::reverb::handleHiseEvent missing description assertion blocked the template runner. Added a documentation fallback for the verified empty native callback, then reran the suite successfully.
+
+#### Deviations
+
+- Retained v4 oversampling factory lists for wire compatibility. Graph factory selection and reverse lookup now use physical composition rather than list order.
+
+#### Dogfooding friction
+
+- Delivery and refinement checkpoints staged only part of the changes. GraphQueries.cpp and GraphWrappers.snex remained untracked, so the index alone did not reproduce the verified working tree.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off catalogue-driven DSL wrapper resolution, all 27 ordinary container mappings and the shared query naming refinement.
+
+- Pending naming cleanup: make `wrap::midi` canonical in C++ and SNEX, with `template <class T> using event = midi<T>;` for C++ compatibility only. Map `container.midichain` to `wrap.midi` in the catalogue. Preserve the physical factory ID, XML, DSL syntax and DSP behavior. Other wrapper renames were suggestions, not decisions.
+- Preserve existing grammar and spellings, not the pilot whitelist. Derive DSL coverage from all ordinary physical compositions representable in that grammar. Group specializations by logical wrapper. Keep target-only wrappers out and leave clone to `snex-graph-dsl#C4.5`.
+- Preserve MIDI routing and suppression diagnostics in `dsl_CableTypes.cpp`. Check validation, cursor and completion alongside normalization.
+- Replace wrapper ID lists and naming conventions in `dsl_Normalizer.cpp`, `NetworkHelpers.cpp` and `dsl_Linker.cpp` with shared lookups usable by other consumers without running the normalizer. Keep this independent of C5.4 help migration, C4.1 generator integration and C6 project discovery.
+
+### Acceptance
+
+- Account for every ordinary physical mapping with graph/XML coverage or a specific technical reason for exclusion. Check discovery against actual authoring support, including MIDI and suppression.
+- Verify a non-normalizer consumer can resolve the same wrapper IDs, ordered arguments, wrapped object positions and supported projections from the catalogue alone, with help disabled. Check target availability against registrations, including `mod` argument order and the MIDI wrapper (`event` before the rename, `midi` afterwards) without numeric specialization. Reject ambiguous mappings, unknown wrappers and unsupported specializations. Verify target-only records do not become graph syntax or physical factories.
+- Round-trip supported frame widths, fixed block sizes and fixed/dynamic oversampling through graph and network projections. Preserve existing DSL spellings, XML factory paths, factor/exponent conversions and diagnostics. Update `guidelines/snex/graph-pipeline.md` and applicable examples.
+
+- C7 follows the completed `snex-javadoc-internal` milestones. Keep structural lookup independent of documentation visibility. Registration alone does not establish execution support: `wrap::init` is registered and internal, but failed the initializer probe on both backends (see [M2](../snex-network-to-snob/FUTURE.md#m2---d-verify-effective-wrapped-callbacks-and-properties)). This is not a C7 blocker.
+
+- Interview context for C7.1-C7.4: the original review was read-only. SNEX prototypes are not compatibility references. Keep dedicated clone handling outside this work and preserve existing DSL syntax.

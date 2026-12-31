@@ -132,20 +132,9 @@ private:
 			errors.push_back({ e.offset, "Use @" + e.path + " for an existing instance" });
 		resolveImport(e.path, e.offset);
 		validateArguments(e.path, e.arguments, e.offset);
-		if (!formals.contains(e.path) && !ast.declarations.count(e.path) && e.path != "chain"
-		    && e.path != "container.chain"
-		    && e.path != "frame" && e.path != "offline" && e.path != "empty"
-		    && e.path != "fix_block" && e.path != "modchain" && e.path != "soft_bypass"
-		    && e.path != "container.multi" && e.path != "container.split")
-		{
-			const auto path = e.path.containsChar('.') ? e.path : "wrap." + e.path;
-			const auto* record = catalogue.find(path);
-			// Physical composition does not introduce new qualified graph expressions.
-			if (!record || (record->kind == metadata::Node::Container && record->composition.wrapper.isNotEmpty()))
-				errors.push_back({ e.offset, "Unknown node or reference: " + e.path });
-			else if (record->kind == metadata::Node::Wrapper && !record->oversampling.enabled())
-				errors.push_back({ e.offset, "No network binding for " + path });
-		}
+		if (!formals.contains(e.path) && !ast.declarations.count(e.path) && e.path != "empty")
+			if (auto r = catalogue.validateGraphName(e.path); r.failed())
+				errors.push_back({ e.offset, r.getErrorMessage() });
 		for (auto& child : e.children) validateExpression(child);
 	}
 

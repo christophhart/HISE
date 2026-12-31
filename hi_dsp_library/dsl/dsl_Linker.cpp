@@ -121,9 +121,11 @@ private:
 		const bool automated = node.automated.contains("Factor");
 		if (flag && !flag->value.isBool()) fail(flag->offset, "Dynamic expects a boolean");
 		if (flag && !(bool)flag->value && automated) fail(flag->offset, "Automated Factor requires dynamic oversampling");
-		if (automated || (flag && (bool)flag->value)) node.xmlFactory = os.dynamicFactory;
-		else if (factor->value == 0) fail(factor->offset, "Factor 1 requires dynamic oversampling");
-		else node.xmlFactory = os.fixedFactories[(int)factor->value - 1];
+		const bool dynamic = automated || (flag && (bool)flag->value);
+		if (!dynamic && factor->value == 0) fail(factor->offset, "Factor 1 requires dynamic oversampling");
+		const int argument = dynamic ? 0 : os.multiplier(factor->value);
+		if (auto r = catalogue.resolveGraphFactory(*record, argument, node.xmlFactory); r.failed())
+			fail(node.offset, r.getErrorMessage());
 	}
 
 	void resolveParameters(Node& node) const
@@ -143,7 +145,8 @@ private:
 					continue;
 				}
 				if (auto property = record->findProperty(p.key))
-					if (auto r = property->resolve(p.value); r.failed()) fail(p.offset, r.getErrorMessage());
+					if (auto r = catalogue.resolveGraphProperty(*record, *property, p.value); r.failed())
+						fail(p.offset, r.getErrorMessage());
 				if (auto parameter = record->findParameter(p.key); parameter && parameter->hasIndexedChoices())
 				{
 					auto resolveLabel = [&](GraphAST::Property& field)
@@ -159,14 +162,17 @@ private:
 			}
 			if (!p.fields.empty() && (!record || !record->findParameter(p.key)))
 				fail(p.offset, "Unknown parameter " + node.path + "." + p.key);
-			if (NetworkHelpers::propertyTarget(node.path, record, p.key) == NetworkHelpers::PropertyTarget::Unsupported)
+			if (NetworkHelpers::propertyTarget(catalogue, record, p.key) == NetworkHelpers::PropertyTarget::Unsupported)
 				fail(p.offset, "Unsupported property " + p.key + " on " + node.path);
 		}
-		if (node.path == "wrap.fix_block" && NetworkHelpers::factoryPath(node).isEmpty())
-			fail(node.offset, "Expected fixed BlockSize 8, 16, 32, 64, 128 or 256");
-		if (node.path == "wrap.frame" && NetworkHelpers::factoryPath(node).isEmpty())
-			fail(node.offset, "Expected frame<1> or frame<2>");
 		if (!record) return;
+		if (record->kind == metadata::Node::Wrapper && !record->oversampling.enabled())
+		{
+			const auto key = catalogue.getGraphArgumentName(*record);
+			const auto* p = GraphAST::find(node.properties, key);
+			if (auto r = catalogue.resolveGraphFactory(*record, p ? p->value : var(), node.xmlFactory); r.failed())
+				fail(node.offset, r.getErrorMessage());
+		}
 		if (!record->conversions.empty())
 		{
 			const auto* mode = GraphAST::find(node.properties, "Mode");

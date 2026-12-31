@@ -63,7 +63,7 @@ private:
 			if (row.unit != target->unit && (!allowOverrides || row.unit.isEmpty())) return false;
 			const auto& r = target->range.rng;
 			if (!allowOverrides && jlimit(r.start, r.end, target->defaultValue) != row.defaultValue) return false;
-			if (stage.parameter == "Factor" && it->second->xmlFactory.isNotEmpty())
+			if (stage.parameter == "Factor" && catalogue.isDynamicOversampling(it->second->xmlFactory))
 			{
 				if (row.displayLabels.isEmpty()) return false;
 			}
@@ -206,7 +206,7 @@ private:
 	void inlineControls(GraphAST& ast) const
 	{
 		const auto& children = ast.graph.children;
-		if (children.size() < 2 || children.front().path != "container.offline") return;
+		if (children.size() < 2 || !catalogue.isOffline(children.front().path)) return;
 		const auto& group = children.front();
 		if (group.explicitId || !group.properties.empty()) return;
 		const auto& nodes = group.children;
@@ -361,15 +361,16 @@ private:
 		{
 			if (record && record->oversampling.enabled() && row.name == "Factor")
 			{
-				const bool automated = node.automated.contains(row.name);
-				if (row.value < 0 || row.value > record->oversampling.fixedFactories.size() || row.value != (int)row.value)
+				const auto factor = record->oversampling.multiplier(row.value);
+				if (factor == 0)
 					errors.push_back({ 0, "Invalid oversampling exponent" });
-				else if (row.hasValue) list.push_back({ "Factor", 1 << (int)row.value });
-				if (!automated) list.push_back({ "Dynamic", true });
+				else if (row.hasValue) list.push_back({ "Factor", factor });
 			}
 			else if (auto p = record ? record->findParameter(row.name) : nullptr) simplifyTarget(node, row, *p);
 			else errors.push_back({ 0, "Unknown parameter " + node.path + "." + row.name });
 		}
+		if (catalogue.isDynamicOversampling(node.xmlFactory) && !node.automated.contains("Factor"))
+			list.push_back({ "Dynamic", true });
 		if (!node.explicitId && node.path.startsWith("math."))
 		{
 			auto text = compact(node);
@@ -384,13 +385,12 @@ private:
 	}
 
 	// Keep distinct, addressable compositions readable without guessing prototype reuse.
-	static void extractInstances(GraphAST& ast, GraphAST::Expression& node)
+	void extractInstances(GraphAST& ast, GraphAST::Expression& node) const
 	{
 		for (auto& child : node.children) extractInstances(ast, child);
 		if (node.children.empty() || !node.explicitId) return;
 		const auto id = node.id;
-		if (NetworkHelpers::serial("container." + id) || id == "oversample" || id == "frame"
-		    || id == "fix_block" || id == "empty") return;
+		if (id == "empty" || catalogue.findGraphWrapper(id)) return;
 
 		node.explicitId = false;
 		ast.declarations.emplace(id, GraphAST::Declaration{ true, 0, std::move(node) });

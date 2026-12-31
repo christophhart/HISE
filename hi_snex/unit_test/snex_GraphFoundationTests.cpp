@@ -1115,6 +1115,99 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 		}
 #endif
 
+		if (shouldRunTest("Graph wrapper discovery and factories"))
+		{
+			/** Setup: Builtin structural records without loading documentation.
+			 *  Scenario: Discover short forms, then compile wrappers around a single leaf.
+			 *  Expected: Only graph forms are offered and each emits the physical factory, not a target ID.
+			 */
+			namespace d = scriptnode::metadata;
+			using Graph = scriptnode::dsl::Compiler;
+			d::Catalogue catalogue;
+			auto result = d::Catalogue::createBuiltin(catalogue);
+			expect(result.wasOk(), result.getErrorMessage());
+			if (result.failed()) return;
+			const auto names = catalogue.getGraphWrappers();
+			expect(names.contains("chain") && !names.contains("empty"));
+			for (const auto& name : names)
+				expect(!name.containsChar('.') && catalogue.findGraphWrapper(name) != nullptr, name);
+			for (String name : { "init", "data", "mod", "no_data", "no_process", "skip", "node", "illegal_poly" })
+			{
+				expect(!names.contains(name) && !catalogue.findGraphWrapper(name), name);
+				expect(!catalogue.findGraphWrapper("wrap." + name), name);
+			}
+			auto checkFamily = [&](String name, String key, String values)
+			{
+				auto* record = catalogue.findGraphWrapper(name);
+				expect(names.contains(name) && record && record == catalogue.find("wrap." + name), name);
+				if (!record) return;
+				expectEquals(catalogue.getGraphArgumentName(*record), key);
+				expectEquals(catalogue.getGraphArgumentValues(*record, key).joinIntoString(","), values);
+			};
+			checkFamily("frame", "Channels", "1,2");
+			checkFamily("fix_block", "BlockSize", "8,16,32,64,128,256");
+			checkFamily("oversample", "Factor", "2,4,8,16");
+			Graph::Input input;
+			input.graphId = "Wrappers";
+			for (String name : { "midi", "no_midi", "sidechain", "repitch", "dynamic_blocksize" })
+			{
+				auto* record = catalogue.findGraphWrapper(name);
+				expect(names.contains(name) && record && catalogue.getGraphArgumentName(*record).isEmpty(), name);
+				input.source = "export { Graph:" + name + ":math.tanh; };";
+				auto output = Graph::compile(input, catalogue);
+				expect(output.errors.isEmpty(), output.errors.isEmpty() ? name : output.errors[0].errorMessage);
+				auto wrapper = output.network.getChild(0).getChildWithName("Nodes").getChild(0);
+				const String factory = name == "midi" ? "container.midichain" : "container." + name;
+				expect(record && record == catalogue.find(factory), name);
+				expectEquals(wrapper["FactoryPath"].toString(), factory);
+				auto leaf = wrapper.getChildWithName("Nodes").getChild(0);
+				expectEquals(leaf["FactoryPath"].toString(), String("math.tanh"));
+			}
+			for (String invalid : { "midi<2>", "unknown_wrapper", "wrap.init", "frame<3>", "fix_block<7>",
+			                        "fix_blockx[BlockSize:9]", "oversample<3>" })
+			{
+				input.source = "export { Graph:" + invalid + ":math.tanh; };";
+				expect(!Graph::analyse(input, catalogue).errors.isEmpty(), invalid);
+			}
+		}
+
+		if (shouldRunTest("Graph MIDI wrapper diagnostics"))
+		{
+			/** Setup: A leaf requiring MIDI, independent of compilation settings.
+			 *  Scenario: Analyse mono routing and nested MIDI inside suppression in both voice modes.
+			 *  Expected: Only missing routing is repairable; an inner midi cannot undo no_midi.
+			 */
+			namespace d = scriptnode::metadata;
+			using Graph = scriptnode::dsl::Compiler;
+			using F = Graph::Finding;
+			d::Catalogue catalogue;
+			expect(d::Catalogue::createBuiltin(catalogue).wasOk());
+			d::Node leaf;
+			leaf.factoryPath = "test.midi";
+			leaf.needsMidiParent = true;
+			expect(catalogue.add(leaf).wasOk());
+			auto findings = [&](String prefix, bool poly)
+			{
+				Graph::Input input;
+				input.graphId = "Routing";
+				input.source = String("export { AllowPolyphonic:") + (poly ? "true" : "false")
+				             + "; Graph:" + prefix + "test.midi; };";
+				auto output = Graph::analyse(input, catalogue);
+				expect(output.errors.isEmpty(), output.errors.isEmpty() ? input.source : output.errors[0].errorMessage);
+				return output.findings;
+			};
+			auto mono = findings("", false);
+			expect(mono.size() == 1 && mono.front().code == F::MissingMidiParent && mono.front().action == F::WrapMidiChain);
+			expect(findings("midi:", false).empty());
+			expect(findings("", true).empty());
+			for (bool poly : { false, true })
+			{
+				auto blocked = findings("no_midi:midi:", poly);
+				expect(blocked.size() == 1 && blocked.front().code == F::MissingMidiParent
+				       && blocked.front().action == F::NoAction && blocked.front().suggestion.isEmpty());
+			}
+		}
+
 		if (shouldRunTest("Cable findings"))
 		{
 			/** Setup: A catalogue with an additional MIDI-only, non-compilable node.
@@ -1549,40 +1642,40 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 				if (entry.second.composition.base == d::ContainerComposition::None) continue;
 				++count;
 				expect(loaded.resolveContainer(entry.first, properties, context, s).wasOk(), entry.first);
-				expect(loaded.containerFactory(s, factory).wasOk() && factory == entry.first, entry.first);
+				expect(loaded.resolveContainerFactory(s, factory).wasOk() && factory == entry.first, entry.first);
 			}
 			expectEquals(count, 27);
-			for (auto pair : { std::pair{ "midichain", "wrap.event" }, { "no_midi", "wrap.no_midi" },
+			for (auto pair : { std::pair{ "midichain", "wrap.midi" }, { "no_midi", "wrap.no_midi" },
 			                   { "modchain", "wrap.control_rate" }, { "soft_bypass", "bypass.smoothed" } })
 				expect(loaded.resolveContainer(String("container.") + pair.first, properties, context, s).wasOk()
 				       && s.wrapper == pair.second);
 			expect(loaded.resolveContainer("container.soft_bypass", {}, {}, s).wasOk());
 			expect((int)s.arguments["SmoothingTime"] == 20);
 			s.factoryPath.clear();
-			expect(loaded.containerFactory(s, factory).wasOk() && factory == "container.soft_bypass");
+			expect(loaded.resolveContainerFactory(s, factory).wasOk() && factory == "container.soft_bypass");
 			expect(loaded.resolveContainer("container.clone", {}, {}, s).failed());
 			expect(loaded.resolveContainer("container.framex_block", {}, {}, s).failed());
 			expect(loaded.resolveContainer("container.framex_block", {}, context, s).wasOk());
 			s.factoryPath.clear();
-			expect(loaded.containerFactory(s, factory).wasOk() && factory == "container.frame2_block");
+			expect(loaded.resolveContainerFactory(s, factory).wasOk() && factory == "container.frame2_block");
 			expect(loaded.resolveContainer("container.fix_blockx", properties, {}, s).wasOk());
 			s.factoryPath.clear();
-			expect(loaded.containerFactory(s, factory).wasOk() && factory == "container.fix64_block");
+			expect(loaded.resolveContainerFactory(s, factory).wasOk() && factory == "container.fix64_block");
 			s.arguments.set("BlockSize", 512);
-			expect(loaded.containerFactory(s, factory).failed());
+			expect(loaded.resolveContainerFactory(s, factory).failed());
 			properties.set("BlockSize", 1024);
 			expect(loaded.resolveContainer("container.fix_blockx", properties, {}, s).failed());
 			expect(loaded.resolveContainer("container.oversample", {}, {}, s).wasOk());
 			expect(s.arguments.contains("Factor") && (int)s.arguments["Factor"] == 0);
 			s.factoryPath.clear();
 			s.arguments.set("Factor", 1);
-			expect(loaded.containerFactory(s, factory).failed());
+			expect(loaded.resolveContainerFactory(s, factory).failed());
 			s.arguments.set("Factor", 4);
-			expect(loaded.containerFactory(s, factory).wasOk() && factory == "container.oversample4x");
+			expect(loaded.resolveContainerFactory(s, factory).wasOk() && factory == "container.oversample4x");
 			auto duplicate = *loaded.find("container.oversample4x");
 			duplicate.factoryPath = "container.duplicate";
 			expect(loaded.add(duplicate).wasOk());
-			expect(loaded.containerFactory(s, factory).failed());
+			expect(loaded.resolveContainerFactory(s, factory).failed());
 		}
 
 		if (shouldRunTest("Wrapper catalogue signatures"))
@@ -1599,7 +1692,7 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			result = loaded.load(JSON::parse(JSON::toString(catalogue.toJSON())));
 			expect(result.wasOk(), result.getErrorMessage());
 			if (result.failed()) return;
-			StringArray direct{ "wrap.init", "wrap.data", "wrap.event", "wrap.fix", "wrap.fix_block", "wrap.frame",
+			StringArray direct{ "wrap.init", "wrap.data", "wrap.midi", "wrap.fix", "wrap.fix_block", "wrap.frame",
 				"wrap.mod", "wrap.node" };
 			int count = 0;
 			for (const auto& entry : loaded.entries())
@@ -1614,7 +1707,8 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			}
 			expectEquals(count, 22);
 			auto mod = loaded.find("wrap.mod");
-			auto event = loaded.find("wrap.event");
+			auto midi = loaded.find("wrap.midi");
+			expect(loaded.find("wrap.event") == nullptr);
 			auto data = loaded.find("wrap.data");
 			auto bypass = loaded.find("bypass.smoothed");
 			expect(mod && mod->configuration.snex.childIndex == 1 && mod->configuration.arguments.size() == 1
@@ -1624,7 +1718,8 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 				&& mod->wrapperDescriptor()->slots[0].constraint == Descriptor::Constraint::ParameterClass);
 			auto frame = loaded.find("wrap.frame");
 			expect(frame && frame->wrapperDescriptor() && frame->wrapperDescriptor()->nativeAlias != nullptr);
-			expect(event && event->configuration.arguments.empty() && event->configuration.snex.childIndex == 0);
+			expect(midi && midi->configuration.arguments.empty() && midi->configuration.snex.childIndex == 0
+				&& midi->configuration.cpp.type == "wrap::midi" && midi->configuration.snex.type == "wrap::midi");
 			expect(bypass && bypass->configuration.cpp.access == d::TargetBinding::GetSelf);
 			d::BoundConfiguration bound;
 			NamedValueSet values;

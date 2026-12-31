@@ -273,18 +273,20 @@ struct WrapperTests : public UnitTest
 			b.addEvent(e);
 		});
 
-		beginTest("Testing wrap::event");
+		beginTest("Testing wrap::midi");
+		using Node = helper_nodes::event2dc;
+		static_assert(std::is_same_v<wrap::event<Node>, wrap::midi<Node>>);
 
-		testEventWrapper<wrap::event<wrap::frame<2, helper_nodes::event2dc>>>
-			(t, "Testing wrap::event in frame<2>");
+		testEventWrapper<wrap::midi<wrap::frame<2, Node>>>
+			(t, "Testing wrap::midi in frame<2>");
 
-		testEventWrapper<wrap::event<helper_nodes::event2dc>>
-			(t, "Testing wrap::event");
+		testEventWrapper<wrap::midi<Node>>
+			(t, "Testing wrap::midi");
 
-		testEventWrapper<wrap::fix_block<32, wrap::event<helper_nodes::event2dc>>>
-			(t, "Testing wrap::event in fix_block<32>");
+		testEventWrapper<wrap::fix_block<32, wrap::midi<Node>>>
+			(t, "Testing wrap::midi in fix_block<32>");
 
-		//testEventWrapper<wrap::init<wrap::event<helper_nodes::event2dc>, helper_nodes::event_initialiser<32>>>(t, "Testing init");
+		//testEventWrapper<wrap::init<wrap::midi<Node>, helper_nodes::event_initialiser<32>>>(t, "Testing init");
 	}
 
 	

@@ -47,4 +47,4 @@ struct dc_add
 	}
 };
 
-using processor = wrap::event<dc_add>;
+using processor = wrap::midi<dc_add>;

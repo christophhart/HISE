@@ -136,7 +136,7 @@ public:
 
 private:
 
-	wrap::event<SerialNode::DynamicSerialProcessor> obj;
+	wrap::midi<SerialNode::DynamicSerialProcessor> obj;
 };
 
 /** @node container.no_midi

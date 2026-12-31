@@ -153,7 +153,7 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(capabilities["positionEncoding"], "utf-16")
         for capability in ('hoverProvider', 'definitionProvider', 'documentSymbolProvider'):
             self.assertIs(capabilities[capability], True)
-        self.assertEqual(capabilities["completionProvider"]["triggerCharacters"], [".", ":", "$", ">", "@"])
+        self.assertEqual(capabilities["completionProvider"]["triggerCharacters"], [".", ":", "$", ">", "@", "<"])
         self.assertEqual(capabilities["textDocumentSync"], {"openClose": True, "change": 1,
                                                              "save": {"includeText": False}})
         self.assertEqual(result["serverInfo"]["name"], "snex_compiler")
@@ -650,6 +650,25 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
             self.assertEqual([i['label'] for i in items], labels, path)
         self.stop_documents()
 
+    def test_graph_wrapper_completion(self):
+        self.start_documents()
+        entries = {item['label']: item for item in self.complete_at('#graph\nexport |')}
+        for name in ('chain', 'empty', 'midi', 'no_midi', 'sidechain', 'repitch', 'dynamic_blocksize'):
+            self.assertIn(name, entries[name]['documentation'])
+        for name in ('event', 'init', 'fix', 'mod', 'midichain'):
+            self.assertNotIn(name, entries)
+        qualified = {item['label'] for item in self.complete_at('#graph\nexport wrap.|')}
+        self.assertIn('oversample', qualified)
+        self.assertTrue(qualified.isdisjoint({'init', 'fix', 'mod'}))
+        for fragment, labels in [('frame<|', ['1', '2']), ('frame[Channels:|', ['1', '2']),
+                                 ('fix_block<|', ['8', '16', '32', '64', '128', '256']),
+                                 ('wrap.oversample<|', ['2', '4', '8', '16']),
+                                 ('oversample<4>[Dynamic:|', ['true']),
+                                 ('repitch[Interpolation:|', ['Cubic', 'Linear', 'None'])]:
+            items = self.complete_at('#graph\nexport ' + fragment)
+            self.assertEqual([item['label'] for item in items], labels, fragment)
+        self.stop_documents()
+
     def test_oversampling_choices(self):
         self.start_documents()
         for field, labels in [('Factor', ['2', '4', '8', '16']), ('Dynamic', ['true']),
@@ -1135,7 +1154,7 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
             'parameter': {'parameter::' + name for name in
                           ('empty', 'plain', 'expression', 'from0To1', 'to0To1', 'chain', 'list')},
             'container': {'container::chain'},
-            'wrap': {'FFTCurrentSample', 'wrap::data', 'wrap::event', 'wrap::fix',
+            'wrap': {'FFTCurrentSample', 'wrap::data', 'wrap::midi', 'wrap::fix',
                      'wrap::fix_block', 'wrap::frame', 'wrap::mod', 'wrap::node', 'wrap::fft', 'wrap::fft_player',
                      'wrap::fft_analyser', 'wrap::fft_synthesiser'},
             'sample_analysis': {'AnalysisReader', 'AnalysisWriter', 'AnalysisPass', 'sample_analysis::Reader',
@@ -1183,7 +1202,7 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
             self.assertEqual([p['name'] for p in params], names)
             self.assertEqual([p['name'] for p in params if p.get('variadic')], names[-1:])
         for wrapper, names in {
-            'data': ['ObjectClass', 'DataHandler'], 'event': ['ObjectClass'],
+            'data': ['ObjectClass', 'DataHandler'], 'midi': ['ObjectClass'],
             'fix': ['NumChannels', 'ObjectClass'], 'fix_block': ['BlockSize', 'ObjectClass'],
             'frame': ['NumChannels', 'ObjectClass'], 'mod': ['ParameterClass', 'ObjectClass'],
             'node': ['ObjectClass'],
@@ -1276,6 +1295,7 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         index_types = {'wrapped', 'clamped', 'unsafe', 'looped', 'normalised', 'unscaled', 'lerp', 'hermite'}
         self.assertNotIn('container.split', schemas)
         self.assertNotIn('core.midi', schemas)
+        self.assertNotIn('wrap.event', schemas)
         self.assertNotIn('wrap.init', schemas)
         self.assertIn('wrap.mod', schemas)
         self.assertFalse(any(path.startswith('/wrap::init/') for path in paths))

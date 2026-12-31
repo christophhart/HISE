@@ -48,7 +48,7 @@ inline constexpr WrapperDescriptor frame{ "wrap::frame", Access::Forward, true, 
 	"wrap::fix<NumChannels, wrap::frame_x<ObjectClass>>" };
 inline constexpr WrapperDescriptor fixBlock{ "wrap::fix_block", Access::Forward, true,
 	{ { Kind::Integer, "BlockSize", Constraint::PositiveBlockSize }, child } };
-inline constexpr WrapperDescriptor event{ "wrap::event", Access::Forward, true, { child } };
+inline constexpr WrapperDescriptor midi{ "wrap::midi", Access::Forward, true, { child } };
 inline constexpr WrapperDescriptor mod{ "wrap::mod", Access::Self, true,
 	{ { Kind::Type, "ParameterClass", Constraint::ParameterClass }, child } };
 inline constexpr WrapperDescriptor init{ "wrap::init", Access::Self, true,
@@ -70,7 +70,7 @@ inline constexpr WrapperDescriptor all[] =
 		{ { Kind::Integer, "Factor" }, child,
 		  { Kind::Type, "InitFunctionClass", Constraint::None, "scriptnode_initialisers::oversample" } } },
 	{ "wrap::repitch", Access::Self, false, { child, { Kind::Type, "InterpolatorType" } } },
-	event,
+	midi,
 	{ "wrap::no_midi", Access::Forward, false, { child } },
 	{ "wrap::control_rate", Access::Forward, false, { child } },
 	{ "wrap::sidechain", Access::Forward, false, { child } },

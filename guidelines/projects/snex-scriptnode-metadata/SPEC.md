@@ -1,5 +1,13 @@
 # Standing requirements - snex-scriptnode-metadata
 
+## Shared metadata query interface
+
+The catalogue stores facts that consumers can use without constructing DSP nodes. Its public queries should answer consumer questions without requiring callers to inspect how those facts are encoded. Apply this across the DSL (C7.4), `ValueTreeBuilder` (C4.1), project nodes (C6) and future consumers.
+
+- Name shared queries by intent: `get...` retrieves information, `find...` looks up a possibly absent record, `is...` and `has...` test conditions or availability, `resolve...` computes a mapping that can fail, and `validate...` checks correctness.
+- Use direct facts when they already answer the question. When interpretation is needed, expose a named, documented, headless query in `scriptnode::metadata`. Keep factory and wrapper comparisons inside that implementation. Add queries for concrete needs and extend the schema only for missing facts.
+- Example: "Am I in a MIDI context?" The caller supplies inherited context and the current record. The shared helper interprets the composition and preserves explicit suppression through nested MIDI wrappers. Callers must be able to distinguish suppression from missing context. The DSL owns traversal, diagnostics and suggested fixes, not the wrapper rules.
+
 ## Established requirements
 
 - Keep `scriptnode::metadata` in `hi_dsp_library/node_docs/`, the adapter in `hi_snex/snex_docs/` and backend extraction in `hi_scripting`. No reverse dependency, live DspNetwork, MainController, project, audio engine, website or SNEX docs dependency. Construct explicitly off the audio thread, not by static initialization order. Use guarded unity includes.

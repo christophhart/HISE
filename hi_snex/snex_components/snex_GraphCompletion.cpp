@@ -23,7 +23,7 @@ mcl::CompletionContext GraphCompletion::parse(const String& code, const String& 
 	context.replacementRange = cursor.word - start;
 	input = line.substring(context.replacementRange.getStart(), exact ? context.replacementRange.getEnd() : index - start);
 	context.input = input;
-	context.triggerCompletion = (index > start && String(".[:$>@").containsChar(line[index - start - 1])) ||
+	context.triggerCompletion = (index > start && String(".[:$>@<").containsChar(line[index - start - 1])) ||
 	                            (cursor.kind == Graph::Cursor::ConstantType && input.isEmpty());
 	return context;
 }
@@ -135,7 +135,10 @@ mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Repo
 		if (model)
 			for (const auto& entry : model->imports)
 				if (entry.first == name || entry.second.factoryPath == name) return &entry.second;
-		return catalogue->find(name);
+		if (!cursor.parameters)
+			if (auto node = catalogue->findGraphWrapper(name)) return node;
+		auto node = catalogue->find(name);
+		return node && node->kind != scriptnode::metadata::Node::Wrapper ? node : nullptr;
 	};
 	if (cursor.kind == Cursor::Member)
 	{
@@ -184,9 +187,20 @@ mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Repo
 					add(s.name, Kind::Value, s.description);
 		return matches;
 	}
+	auto addGraphValues = [&](const scriptnode::metadata::Node& node, const String& key)
+	{
+		const auto values = catalogue->getGraphArgumentValues(node, key);
+		if (values.isEmpty()) return false;
+		const auto help = scriptnode::docs::markdown(node, key);
+		for (const auto& value : values) add(value, Kind::Value, help);
+		return true;
+	};
 	if (cursor.kind == Cursor::Expression || cursor.kind == Cursor::Factory)
 	{
 		if (cursor.parameters) return matches;
+		if (cursor.kind == Cursor::Expression && cursor.owner.isNotEmpty())
+			if (auto node = catalogue->findGraphWrapper(cursor.owner))
+				if (addGraphValues(*node, catalogue->getGraphArgumentName(*node))) return matches;
 		if (cursor.kind == Cursor::Expression && model)
 			for (const auto& entry : model->imports)
 				add(entry.first, Kind::Class, scriptnode::docs::markdown(entry.second));
@@ -194,8 +208,14 @@ mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Repo
 		for (const auto& entry : catalogue->entries())
 		{
 			const auto& node = entry.second;
-			if (node.kind != scriptnode::metadata::Node::Leaf) continue;
 			const auto family = entry.first.upToFirstOccurrenceOf(".", false, false);
+			if (node.kind != scriptnode::metadata::Node::Leaf)
+			{
+				if (cursor.kind == Cursor::Factory && family == cursor.owner
+				    && node.kind == scriptnode::metadata::Node::Wrapper && catalogue->findGraphWrapper(entry.first))
+					keyword(entry.first.fromFirstOccurrenceOf(".", false, false));
+				continue;
+			}
 			if (cursor.kind == Cursor::Expression && family != last)
 			{
 				add(family, Kind::Namespace);
@@ -206,8 +226,10 @@ mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Repo
 					scriptnode::docs::markdown(node));
 		}
 		if (cursor.kind == Cursor::Expression)
-			for (auto name : { "chain", "empty", "frame", "fix_block", "modchain", "offline", "oversample", "soft_bypass" })
-				keyword(name);
+		{
+			keyword("empty");
+			for (const auto& name : catalogue->getGraphWrappers()) keyword(name);
+		}
 	}
 	else if (cursor.kind == Cursor::Property || (cursor.kind == Cursor::Field && findNode(cursor.owner)))
 	{
@@ -218,7 +240,11 @@ mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Repo
 				const auto id = p.info.getId();
 				add(id.removeCharacters(" \t\r\n"), Kind::Field, scriptnode::docs::markdown(*node, id));
 			}
-			if (node->oversampling.enabled()) add("Dynamic", Kind::Property, scriptnode::docs::markdown(*node, "Dynamic"));
+			const auto argument = catalogue->getGraphArgumentName(*node);
+			if (argument.isNotEmpty() && !node->findParameter(argument) && !node->findProperty(argument))
+				add(argument, Kind::Property, scriptnode::docs::markdown(*node, argument));
+			if (!catalogue->getGraphArgumentValues(*node, "Dynamic").isEmpty() && !node->findProperty("Dynamic"))
+				add("Dynamic", Kind::Property, scriptnode::docs::markdown(*node, "Dynamic"));
 			for (const auto& id : node->propertyIds()) add(id, Kind::Property, scriptnode::docs::markdown(*node, id));
 		}
 		for (auto id : { "Name", "Comment", "Folded", "Locked", "NodeColour", "ShowParameters", "Bypassed" }) add(id, Kind::Property);
@@ -234,16 +260,7 @@ mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Repo
 	}
 	else if (auto node = findNode(cursor.owner))
 	{
-		if (node->oversampling.enabled() && (cursor.key == "Factor" || cursor.key == "Dynamic"))
-		{
-			auto help = scriptnode::docs::markdown(*node, cursor.key);
-			if (cursor.key == "Factor")
-				for (int i = 1; i <= node->oversampling.fixedFactories.size(); ++i)
-					add(juce::String(1 << i), Kind::Value, help);
-			else
-				add("true", Kind::Value, help);
-			return matches;
-		}
+		if (addGraphValues(*node, cursor.key)) return matches;
 		auto names = node->propertyValues(cursor.key);
 		for (const auto& p : node->parameters)
 			if (p.info.getId().removeCharacters(" \t\r\n") == cursor.key && p.hasIndexedChoices()) names = p.names;

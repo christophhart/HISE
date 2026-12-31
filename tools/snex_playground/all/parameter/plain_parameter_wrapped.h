@@ -22,7 +22,7 @@ struct Test
 	double value = 12.0;
 };
 
-using WrappedTest = wrap::event<Test>;
+using WrappedTest = wrap::midi<Test>;
 
 using ParameterType = parameter::plain<Test, 0>;
 using WrappedParameterType = parameter::plain<WrappedTest, 0>;

@@ -146,9 +146,9 @@ private:
 			apply(ast.classes.at(p.key.substring(1)), dest, path, false, rows);
 			active.remove(active.size() - 1);
 		}
-		const String argument = path == "wrap.fix_block" ? "BlockSize" : path == "wrap.frame" ? "Channels" : "Factor";
-		bool factorAssigned = false;
 		const auto* record = catalogue.find(path);
+		const auto argument = record ? catalogue.getGraphArgumentName(*record) : String();
+		bool argumentAssigned = false;
 		const auto* value = GraphAST::find(source, "Value");
 		for (auto p : source)
 		{
@@ -161,13 +161,13 @@ private:
 			}
 			if (p.kind == Property::Positional)
 			{
-				if (path != "wrap.oversample" && path != "wrap.frame" && path != "wrap.fix_block")
+				if (argument.isEmpty())
 					throw TokenLocation::Error{ p.offset, "Unexpected positional argument" };
 				p.key = argument;
 				p.kind = Property::Literal;
 			}
-			if (p.key == argument && factorAssigned) throw TokenLocation::Error{ p.offset, "Duplicate " + argument };
-			factorAssigned |= p.key == argument;
+			if (p.key == argument && argumentAssigned) throw TokenLocation::Error{ p.offset, "Duplicate " + argument };
+			argumentAssigned |= p.key == argument;
 			if (!p.fields.empty() && path.isEmpty())
 				throw TokenLocation::Error{ p.offset, "Parameter records require a node" };
 			if (record && !record->findParameter(p.key) && !record->findProperty(p.key)
@@ -246,7 +246,7 @@ private:
 					continue;
 				}
 				const auto& arg = binding->argument;
-				if (!stage.properties.empty() || !arg.children.empty() || arg.isContainer())
+				if (!stage.properties.empty() || !arg.children.empty() || catalogue.isContainer(arg.path))
 					throw TokenLocation::Error{ stage.offset, "Expected cable argument for " + stage.path };
 				Outputs replacement;
 				if (arg.cableArgument) replacement = arg.outputs;
@@ -305,7 +305,7 @@ private:
 			auto& row = rows[i];
 			if (!exported && row.kind == Row::External)
 				throw TokenLocation::Error{ row.offset, "ExternalData requires a public export" };
-			if (!exported && !node.isContainer() && !node.path.startsWith("wrap."))
+			if (!exported && !catalogue.isContainer(node.path) && !catalogue.isSerial(node.path))
 				throw TokenLocation::Error{ row.offset, "Collections require a container" };
 			row.scope = scope;
 			row.trace = trace;
@@ -423,7 +423,7 @@ private:
 			}
 			if (d.structured)
 			{
-				if (!node.isContainer() && !node.path.startsWith("wrap."))
+				if (!catalogue.isContainer(node.path) && !catalogue.isSerial(node.path))
 				{
 					Expression chain;
 					chain.path = "container.chain";
@@ -447,22 +447,18 @@ private:
 				}
 			}
 		}
-		else if (e.isContainer())
+		else if (catalogue.isContainer(e.path))
 		{
 			if (operand || e.children.empty()) throw TokenLocation::Error{ e.offset, "Invalid container operand" };
 			node.serialExpression = e.serialExpression;
 			for (const auto& child : e.children) node.children.push_back(instantiate(child, scope, nullptr, false, trace));
 		}
 		else if (e.path == "empty" && !operand && e.children.empty()) node.path = "container.chain";
-		else if (e.path == "oversample" || e.path == "wrap.oversample" || e.path == "chain"
-		         || e.path == "frame" || e.path == "offline" || e.path == "fix_block"
-		         || e.path == "modchain" || e.path == "soft_bypass")
+		else if (auto wrapper = catalogue.findGraphWrapper(e.path))
 		{
 			if (operand && !e.children.empty()) throw TokenLocation::Error{ e.offset, "Wrapper already applied" };
 			if (!operand && e.children.empty()) throw TokenLocation::Error{ e.offset, "Missing wrapper child" };
-			if (e.path == "frame" || e.path == "fix_block") node.path = "wrap." + e.path;
-			else if (e.path.endsWith("oversample")) node.path = "wrap.oversample";
-			else node.path = "container." + e.path;
+			node.path = wrapper->factoryPath;
 			append(node, operand ? std::move(*operand) : instantiate(e.children.front(), scope, nullptr, false, trace));
 		}
 		else if (operand || !e.children.empty())
@@ -635,20 +631,22 @@ private:
 	void place(Expression& node, Nodes& inherited, bool root = false)
 	{
 		Nodes local;
-		const bool serial = !root && NetworkHelpers::serial(node.path) && node.path != "container.offline";
+		const bool serial = !root && catalogue.isSerial(node.path) && !catalogue.isOffline(node.path);
 		auto& bucket = serial ? local : inherited;
 		expandRows(node.rows, bucket);
 		expand(node.outputs, bucket);
 		for (auto& child : node.children)
 		{
-			if (node.path == "container.offline" && !canInline(child))
+			if (catalogue.isOffline(node.path) && !canInline(child))
 				throw TokenLocation::Error{ child.offset, "Not an offline control: " + child.path };
 			place(child, bucket);
 		}
 		if ((serial || root) && !bucket.empty())
 		{
 			Expression container;
-			container.path = "container.offline";
+			auto offline = catalogue.findGraphWrapper("offline");
+			if (!offline) throw TokenLocation::Error{ node.offset, "Missing offline container" };
+			container.path = offline->factoryPath;
 			container.children = std::move(bucket);
 			node.children.insert(node.children.begin(), std::move(container));
 		}

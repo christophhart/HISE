@@ -40,23 +40,22 @@ struct CableTypeResolver
 				if (stage.parameter.isNotEmpty()) edges.push_back({ node, row, &stage });
 	}
 
-	void index(const Node& node, bool midi, bool blocked, bool mono, bool compile)
+	void index(const Node& node, metadata::MidiContext midi, bool compile)
 	{
 		nodes[node.id] = &node;
 		collect(node.outputs, &node, nullptr);
 		for (const auto& row : node.rows)
 			if (row.kind == Row::Parameter) collect(row.outputs, &node, &row);
-		midi |= node.path == "container.midichain";
-		blocked |= node.path == "container.no_midi";
 		if (const auto* record = catalogue.find(node.path))
 		{
-			if (record->needsMidiParent && (blocked || (!midi && mono)))
+			midi = midi.entering(*record);
+			if (record->needsMidiParent && !midi.active())
 			{
 				Finding f{ Finding::MissingMidiParent, Finding::WrapMidiChain, node.offset };
 				f.target = node.id;
 				f.trace = node.trace;
 				f.message = node.path + " needs a MIDI processing context.";
-				if (!blocked) f.suggestion = "Wrap the node in container.midichain.";
+				if (!midi.suppressed) f.suggestion = "Wrap the node in a MIDI context, e.g. midi:(...).";
 				else f.action = Finding::NoAction;
 				findings.push_back(f);
 			}
@@ -77,7 +76,7 @@ struct CableTypeResolver
 				findings.push_back(f);
 			}
 		}
-		for (const auto& child : node.children) index(child, midi, blocked, mono, compile);
+		for (const auto& child : node.children) index(child, midi, compile);
 	}
 
 	const Row* target(const Stage& s) const { return nodes.at(s.path)->parameter(s.parameter); }
@@ -300,7 +299,7 @@ struct CableTypeResolver
 	{
 		const auto* compilation = GraphAST::find(ast.properties, "AllowCompilation");
 		const auto* poly = GraphAST::find(ast.properties, "AllowPolyphonic");
-		index(ast.graph, false, false, poly && !(bool)poly->value, compilation && (bool)compilation->value);
+		index(ast.graph, { !poly || (bool)poly->value }, compilation && (bool)compilation->value);
 		for (const auto& row : ast.rows)
 			if (row.kind == Row::Parameter) collect(row.outputs, &ast.graph, &row);
 		for (const auto& e : edges) if (auto* p = target(*e.stage)) incoming.emplace(p, e);

@@ -135,16 +135,16 @@ inline auto create()
 }
 }
 
-namespace Event
+namespace Midi
 {
 inline auto create()
 {
-	/** @class wrap::event
+	/** @class wrap::midi
 	 *  Deliver events at their sample offsets instead of once per block. Pass the original block to `process()` and
 	 *  let the wrapper dispatch its events.
 	 *  @param ObjectClass: Node with `process()` and `handleHiseEvent()` callbacks.
 	 */
-	return node(signatures::event,
+	return node(signatures::midi,
 		"Split the block at non-ignored events and call `handleHiseEvent()` between the audio slices.");
 }
 }
@@ -428,7 +428,7 @@ void addWrapperDocs(hise::ValidatedJSON::MetadataItem& root)
 	root.children.add(wrappers::Player::create().toMetadata());
 	root.children.add(wrappers::Init::create().toMetadata());
 	root.children.add(wrappers::Data::create().toMetadata());
-	root.children.add(wrappers::Event::create().toMetadata());
+	root.children.add(wrappers::Midi::create().toMetadata());
 	root.children.add(wrappers::Fix::create().toMetadata());
 	root.children.add(wrappers::FixBlock::create().toMetadata());
 	root.children.add(wrappers::Frame::create().toMetadata());

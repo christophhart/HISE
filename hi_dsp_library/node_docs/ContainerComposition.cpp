@@ -24,7 +24,7 @@ static void append(std::vector<Node>& nodes, AddInput input)
 	nodes.back().composition.base = C::Split;
 	add("multi");
 	nodes.back().composition.base = C::Multi;
-	add("midichain", "wrap.event");
+	add("midichain", "wrap.midi");
 	add("modchain", "wrap.control_rate");
 	add("no_midi", "wrap.no_midi");
 	add("offline", "wrap.offline");
@@ -143,7 +143,7 @@ Result Catalogue::resolveContainer(const String& factory, const NamedValueSet& p
 	return Result::ok();
 }
 
-Result Catalogue::containerFactory(const ContainerSpecialization& input, String& output) const
+Result Catalogue::resolveContainerFactory(const ContainerSpecialization& input, String& output) const
 {
 	using C = ContainerComposition;
 	// Where a family has dedicated fixed factories, only these are canonical for new authoring.

@@ -13,7 +13,8 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 	String domain;
 	auto advance = [&]() { ++p; ++offset; };
 	auto word = [](juce_wchar c) { return CharacterFunctions::isLetterOrDigit(c) || c == '_'; };
-	String last, previous, third;
+	String last, previous, third, argumentOwner;
+	auto spelling = [&]() { return previous == "." ? third + "." + last : last; };
 	std::vector<String> brackets;
 	bool active = false;
 	result.word = { index, index };
@@ -46,7 +47,7 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 					active = directive == "#graph" || result.parameters;
 					result.braceDepth = 0;
 					brackets.clear();
-					last = previous = third = {};
+					last = previous = third = argumentOwner = {};
 				}
 			}
 			while (!p.isEmpty() && *p != '\n') advance();
@@ -101,12 +102,10 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 			}
 			if (c == '{') ++result.braceDepth;
 			if (c == '}' && result.braceDepth > 0) --result.braceDepth;
-			if (c == '[')
-			{
-				String owner = previous == "." ? third + "." + last : last;
-				if (last == "oversample") owner = "wrap.oversample";
-				brackets.push_back(owner);
-			}
+			// Preserve the spelling for both name<value> and name<value>[...].
+			// Only the completion provider knows whether this is a graph wrapper.
+			if (c == '<') argumentOwner = spelling();
+			if (c == '[') brackets.push_back(last == ">" ? argumentOwner : spelling());
 			if (c == ']' && !brackets.empty()) brackets.pop_back();
 			advance();
 		}
@@ -149,6 +148,7 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 	else
 	{
 		result.kind = Cursor::Expression;
+		if (last == "<") result.owner = argumentOwner;
 		result.importing = last == "import";
 		result.statementStart = last.isEmpty() || last == ";" || last == "{";
 	}

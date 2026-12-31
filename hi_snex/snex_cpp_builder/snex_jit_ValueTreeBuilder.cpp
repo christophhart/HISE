@@ -1156,7 +1156,9 @@ Node::Ptr ValueTreeBuilder::parseContainer(Node::Ptr u)
 		}
 		if (useSpecialWrapper && realPath.startsWith("midi"))
 		{
-			u = wrapNode(u, NamespacedIdentifier::fromString("wrap::event"));
+			// Keep the existing spelling in generated DLL source via the C++ compatibility alias.
+			auto type = outputFormat == Format::JitCompiledInstance ? "wrap::midi" : "wrap::event";
+			u = wrapNode(u, NamespacedIdentifier::fromString(type));
 		}
 		if (realPath.startsWith("offline"))
 		{

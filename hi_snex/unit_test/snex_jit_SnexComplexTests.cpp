@@ -6334,7 +6334,7 @@ void SnexComplexTests::testSelectedLibraryNativeImports()
 	Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
 
 	compiler.compileJitObject("#include <core>\n#include <data>\n#include <container>\n#include <wrap>\n"
-		"wrap::event<core::gain<1>> m; wrap::fix_block<64, core::gain<1>> b; "
+		"wrap::midi<core::gain<1>> m; wrap::fix_block<64, core::gain<1>> b; "
 		"int test(int input) { m.reset(); b.reset(); return input; }");
 	expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
 

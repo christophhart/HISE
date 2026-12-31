@@ -1,0 +1,16 @@
+#graph
+export
+{
+    AllowPolyphonic:false;
+    Graph:midi:core.gain -> no_midi:core.gain -> sidechain:math.tanh ->
+          repitch:math.tanh -> dynamic_blocksize:math.tanh -> modchain:core.peak ->
+          soft_bypass[SmoothingTime:15]:math.tanh -> framex_block:math.tanh ->
+          fix_blockx[BlockSize:128]:math.tanh -> frame<1>:math.tanh -> frame<2>:math.tanh ->
+          fix_block<8>:math.tanh -> fix_block<16>:math.tanh -> fix_block<32>:math.tanh ->
+          fix_block<64>:math.tanh -> fix_block<128>:math.tanh -> fix_block<256>:math.tanh ->
+          oversample[Factor:1, Dynamic:true]:math.tanh -> oversample<2>:math.tanh ->
+          oversample<4>:math.tanh -> oversample<8>:math.tanh -> oversample<16>:math.tanh ->
+          offline:control.xfader -> (math.tanh + math.tanh) -> (math.tanh | math.tanh) ->
+          (math.tanh ? math.tanh);
+};
+#endgraph

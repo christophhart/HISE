@@ -1037,7 +1037,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		if (n.factoryPath != "wrap.oversample") continue;
 		n.polyphonic = Node::Support::No;
 		auto& os = n.oversampling;
-		// Compatibility projection for the existing graph readers until C7.4.
+		// Retain the v4 wire fields for compatibility. Graph factory selection uses composition, not array order.
 		for (const auto& physical : pilot)
 		{
 			const auto& mapping = physical.composition;

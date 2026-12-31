@@ -6,6 +6,9 @@ namespace dsl
 /** Canonical structural DSL, not generated SNEX. Never invent reusable prototypes. */
 struct Emitter : public PassBase
 {
+	explicit Emitter(const metadata::Catalogue& records) : catalogue(records) {}
+	const metadata::Catalogue& catalogue;
+
 	String emitCode(const GraphAST& ast)
 	{
 		String code;
@@ -183,10 +186,10 @@ private:
 		const auto props = brackets(fields);
 		if (e.instanceReference) return "@" + e.path + props;
 		if (e.path == "container.chain" && e.children.empty()) return "empty" + props;
-		if (NetworkHelpers::serial(e.path))
-			return e.stem() + props + ":(" + join(e, " -> ") + ")";
+		if (auto wrapper = catalogue.findGraphWrapper(e.path))
+			return catalogue.getGraphName(*wrapper) + props + ":(" + join(e, " -> ") + ")";
 		if (e.path == "container.branch") return "(" + join(e, " ? ") + ")" + props;
-		if (e.isContainer())
+		if (catalogue.isContainer(e.path))
 			return "(" + join(e, e.path == "container.multi" ? " | " : " + ") + ")" + props;
 		auto text = e.transform ? "{ " + e.transform->body.content + " }" + props : e.path + props;
 		if (!e.outputs.empty()) text << arrow(e.outputs) << cable(e.outputs);

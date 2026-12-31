@@ -163,7 +163,6 @@ struct GraphAST
 		}
 
 		String stem() const { return path.fromLastOccurrenceOf(".", false, false); }
-		bool isContainer() const { return path.startsWith("container."); }
 	};
 
 	struct Scope

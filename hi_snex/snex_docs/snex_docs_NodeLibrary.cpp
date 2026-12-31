@@ -41,6 +41,9 @@ Class project(const Node& node, const scriptnode::NativeNodeInfo& native)
 			add(method.withDescription(hise::javadoc::Binding::paragraphs("Clears the node's processing state.", text)));
 			break;
 		case Callback::HandleHiseEvent:
+			// Empty native callbacks still have a callable SNEX declaration.
+			if (text.isEmpty() && callback.implementation == Callback::Implementation::Empty)
+				method = method.withDescription("Ignores incoming events.");
 			add(method.withArgument("HiseEvent&", "e", "Incoming event"));
 			break;
 		default: jassertfalse; break;

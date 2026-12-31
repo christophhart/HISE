@@ -178,6 +178,12 @@ struct Node
 		String dynamicFactory, xmlParameter;
 		StringArray fixedFactories; // Index = native exponent - 1. Unity is dynamic only.
 		bool enabled() const { return dynamicFactory.isNotEmpty(); }
+		/** Zero means invalid; exponent zero represents runtime unity. */
+		int multiplier(double value) const
+		{
+			return value >= 0 && value <= fixedFactories.size() && value < 31 && value == (int)value
+				? 1 << (int)value : 0;
+		}
 		int exponent(int64 factor) const
 		{
 			for (int i = 0; i <= fixedFactories.size() && i < 31; ++i)
@@ -399,6 +405,14 @@ struct Factory
 };
 
 /** Built explicitly on the authoring thread. Additional node publications belong to the caller's copy. */
+/** Pass by value to children. Explicit suppression wins even in a polyphonic network. */
+struct MidiContext
+{
+	bool enabled = false, suppressed = false;
+	bool active() const { return enabled && !suppressed; }
+	MidiContext entering(const Node& record) const;
+};
+
 struct Catalogue
 {
 	static Result createBuiltin(Catalogue& output);
@@ -418,7 +432,28 @@ struct Catalogue
 	const Node* find(const String& path) const;
 	Result resolveContainer(const String& factory, const NamedValueSet& properties, const NamedValueSet& context,
 	                        ContainerSpecialization& output) const;
-	Result containerFactory(const ContainerSpecialization& input, String& output) const;
+	Result resolveContainerFactory(const ContainerSpecialization& input, String& output) const;
+	/** Authorable short names, grouped by specialization family. Never infer availability from SNEX. */
+	StringArray getGraphWrappers() const;
+	/** Resolve an authorable name, not merely a registered target. */
+	const Node* findGraphWrapper(const String& spelling) const;
+	Result validateGraphName(const String& spelling) const;
+	/** Resolve property choices and check the physical composition's additional constraints. */
+	Result resolveGraphProperty(const Node& record, const Node::Property& property, var& value) const;
+	/** Preferred spelling for emission, and positional key and choices for authoring. */
+	String getGraphName(const Node& record) const;
+	String getGraphArgumentName(const Node& record) const;
+	StringArray getGraphArgumentValues(const Node& record, const String& key) const;
+	/** True only when children form a serial signal path (including wrapped chains). */
+	bool isSerial(const String& path) const;
+	bool isContainer(const String& path) const;
+	bool isOffline(const String& path) const;
+	/** Physical dynamic mode is independent of whether the XML stores a current parameter value. */
+	bool isDynamicOversampling(const String& factory) const;
+	/** Translate a logical integer specialization to its dedicated physical factory and back.
+	    Dynamic oversampling uses template factor zero, not the current runtime multiplier. */
+	Result resolveGraphFactory(const Node& record, const var& argument, String& factory) const;
+	const Node* getGraphProjection(const Node& physical, var& argument) const;
 	const auto& entries() const { return nodes; }
 	var toJSON() const;
 	Result load(const var& data);

@@ -47,6 +47,13 @@ String graphKeyword(const String& name)
 		{ "chain", "Groups processors into a serial container. `chain:(core.gain -> math.tanh)`" },
 		{ "frame", "Processes the enclosed nodes one sample frame at a time. `frame<2>:(A -> B)`" },
 		{ "fix_block", "Processes the enclosed nodes with a fixed block size. `fix_block<32>:(A -> B)`" },
+		{ "framex_block", "Processes one frame at a time using the surrounding channel count." },
+		{ "fix_blockx", "Sets the processing block size with the `BlockSize` property." },
+		{ "midi", "Delivers MIDI events to the enclosed processors. `midi:core.gain`" },
+		{ "no_midi", "Suppresses MIDI events for the enclosed processors. `no_midi:core.gain`" },
+		{ "sidechain", "Provides extra channels for sidechain processing. `sidechain:core.gain`" },
+		{ "repitch", "Resamples the enclosed signal path. `repitch:math.tanh`" },
+		{ "dynamic_blocksize", "Changes the processing block size at runtime. `dynamic_blocksize:math.tanh`" },
 		{ "modchain", "Groups processors into a modulation chain. `modchain:(core.ramp -> core.peak)`" },
 		{ "offline", "Holds control nodes outside the audio processing path. `offline:control.xfader`" },
 		{ "oversample", "Runs the enclosed processors at a higher sample rate. `oversample<4>:math.tanh`"
@@ -163,11 +170,15 @@ String markdown(const metadata::Node& node, const String& member)
 		text << "." << member << "\n\n";
 		if (node.oversampling.enabled() && member == "Dynamic")
 			return text + "Keep dynamic oversampling without a cable. A connection to Factor implies `Dynamic:true`.";
-		if (node.oversampling.enabled() && member == "Factor")
-			return text + "Physical multiplier (2, 4, 8 or 16; default 2). Dynamic mode also accepts 1. "
-				"Matched controls use exponents 0 .. 4: " + node.findParameter(member)->names.joinIntoString(", ");
+		if (node.kind == metadata::Node::Wrapper && member == "Channels")
+			return text + "Channel count for frame processing.";
+		if (node.kind == metadata::Node::Wrapper && member == "BlockSize" && !node.findParameter(member))
+			return text + "Number of samples per processing block.";
 		if (auto p = node.findParameter(member))
 		{
+			if (node.oversampling.enabled() && member == "Factor")
+				return text + "Physical multiplier (default 2). Dynamic mode also accepts 1. "
+					"Matched controls use exponents " + rangeText(*p) + ": " + p->names.joinIntoString(", ");
 			auto description = help.get(Help::ParameterHelp, member);
 			if (description.isNotEmpty()) text << description << "\n\n";
 			text << parameterDetails(*p);

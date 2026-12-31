@@ -279,6 +279,26 @@ def main():
                     xf, dry_gain = children(dry, 'control.xfader', 'core.gain')
                     _, wet_gain = children(wet, 'container.chain', 'core.gain')
                     switches(xf, [(dry_gain, 'Gain'), (wet_gain, 'Gain')])
+        # The root chain and its children cover every ordinary physical composition, including
+        # both property/context forms whose factory identity must survive a fixed-value import.
+        xml = convert('snex_compiler', Path(__file__).with_name('GraphWrappers.snex'))
+        expected = {'chain', 'midichain', 'no_midi', 'sidechain', 'repitch', 'dynamic_blocksize', 'modchain',
+                    'soft_bypass', 'framex_block', 'fix_blockx', 'frame1_block', 'frame2_block', 'oversample',
+                    'offline', 'split', 'multi', 'branch'}
+        expected.update(f'fix{size}_block' for size in (8, 16, 32, 64, 128, 256))
+        expected.update(f'oversample{factor}x' for factor in (2, 4, 8, 16))
+        factories = {n.get('FactoryPath') for n in ET.fromstring(xml).iter('Node')}
+        assert {f for f in factories if f.startswith('container.')} == {'container.' + s for s in expected}
+        roundtrip('snex_compiler', xml)
+
+        # A stripped dynamic factory still means dynamic, even without the runtime exponent row.
+        stripped = ET.fromstring(xml)
+        params = stripped.find('.//Node[@FactoryPath="container.oversample"]/Parameters')
+        params.remove(params.find('Parameter[@ID="Oversampling"]'))
+        snapshot = Path(work) / 'Stripped.xml'
+        ET.ElementTree(stripped).write(snapshot, encoding='utf-8')
+        assert 'Dynamic:true' in convert('snex_compiler', snapshot)
+
         invalid = Path(work) / 'Invalid.snex'
         def reject(source, error):
             invalid.write_text('#graph\n' + source + '\n#endgraph\n', encoding='ascii')

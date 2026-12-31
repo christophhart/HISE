@@ -1947,13 +1947,13 @@ struct e
 
 struct i
 {
-	i(wrap::event<e>& o)
+	i(wrap::midi<e>& o)
 	{
 		o.getWrappedObject().v = 18;
 	}
 };
 
-wrap::init<wrap::event<e>, i> obj;
+wrap::init<wrap::midi<e>, i> obj;
 
 int main(int input)
 {
@@ -1988,7 +1988,7 @@ struct e
 
 struct i
 {
-	i(wrap::event<e>& o)
+	i(wrap::midi<e>& o)
 	{
 		o.getObject().v = 18;
 	}
@@ -1996,7 +1996,7 @@ struct i
 
 
 
-container::chain<parameter::empty, wrap::fix<1, wrap::init<wrap::event<e>, i>>> obj3;
+container::chain<parameter::empty, wrap::fix<1, wrap::init<wrap::midi<e>, i>>> obj3;
 
 int main(int input)
 {
@@ -3339,7 +3339,7 @@ struct Test
 	double value = 12.0;
 };
 
-using WrappedTest = wrap::event<Test>;
+using WrappedTest = wrap::midi<Test>;
 
 using ParameterType = parameter::plain<Test, 0>;
 using WrappedParameterType = parameter::plain<WrappedTest, 0>;
@@ -6621,7 +6621,7 @@ struct X
     int z = 12;
 };
 
-wrap::event<X> m;
+wrap::midi<X> m;
 
 int main(int input)
 {
@@ -6649,7 +6649,7 @@ struct X
     int x = 12;
 };
 
-wrap::event<X> m;
+wrap::midi<X> m;
 
 int main(int input)
 {
@@ -6993,7 +6993,7 @@ struct Initialiser
 
 using C1Type = container::chain<parameter::empty, wrap::fix<1, MyClass>>;
 
-using C2Type = container::chain<parameter::empty, wrap::fix<1, wrap::event<MyClass>>>;
+using C2Type = container::chain<parameter::empty, wrap::fix<1, wrap::midi<MyClass>>>;
 
 using Wrapped = wrap::fix<2, wrap::init<MyClass, Initialiser>>;
 
@@ -7006,7 +7006,7 @@ Wrapped w;
 
 C3Type c3;
 
-using C4Type = container::chain<parameter::empty, wrap::fix<2, wrap::event<Wrapped>>>;
+using C4Type = container::chain<parameter::empty, wrap::fix<2, wrap::midi<Wrapped>>>;
 
 C4Type c4;
 

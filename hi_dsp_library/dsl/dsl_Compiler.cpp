@@ -204,7 +204,7 @@ Result Compiler::convert(const ValueTree& network, String& source)
 	Simplifier simplifier(catalogue, true);
 	simplifier.simplify(ast);
 	if (!simplifier.wasOk()) return failure(simplifier);
-	Emitter emitter;
+	Emitter emitter(catalogue);
 	input.source = emitter.emitCode(ast);
 	if (!emitter.wasOk()) return failure(emitter);
 	auto output = compile(input, catalogue);

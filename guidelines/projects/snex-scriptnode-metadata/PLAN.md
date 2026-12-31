@@ -59,6 +59,7 @@ Provide one reliable, qualified metadata catalogue for the entire scriptnode lib
   Status: accepted
   Requires: #C7.1
   Interview: pending
-- [ ] C7.4 - Resolve DSL wrappers through the shared catalogue
+- [x] C7.4 - Resolve DSL wrappers through the shared catalogue
+  Status: accepted
   Requires: #C7.2, #C7.3
   Interview: pending
