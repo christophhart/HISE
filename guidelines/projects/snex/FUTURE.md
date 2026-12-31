@@ -17,3 +17,22 @@
 - `snex-workbench-retirement` owns retirement of dedicated code editing and debugging UX and consumer checks before removal. `snex-hisescript-interop` owns callable bindings, buffer lifetime and consumer safety checks, with no dependency on a legacy session rewrite.
 - `snex-api-catalogue` owns registration coverage, validation, OpenAPI and publishing. Strict mode and optional coverage are separate. Coordinate snapshots with J-C.
 - This project maintains [guidelines/snex/README.md](../../snex/README.md) for the domain index and authoritative destinations, leaving technical details with their maintainers. It references [guidelines/snex/runtime.md](../../snex/runtime.md) for execution boundaries, [guidelines/snex/snob-format.md](../../snex/snob-format.md) for release compatibility and [guidelines/snex/graph-pipeline.md](../../snex/graph-pipeline.md) for graph compilation and handovers.
+
+## Correctness - Establish native-reference compiler system tests
+
+Owned directly by `snex` on `snex_fft`, independent of the DSL libraries and exporter workstreams. Use the [compiler correctness proposal](../../proposals/snex-compiler-correctness.md) as the design reference. Keep the existing compiler fixes and six regression fixtures separate from the new system suite.
+
+### Implementation checkpoints
+
+1. Review existing playground parity tests and reuse their compilation, execution and reporting helpers where practical.
+2. Add a C++ playground runner with single-source fixtures under `tools/snex_playground/system_tests/` and family-local `Tests.cpp` registration. Keep Python limited to the existing build launcher.
+3. Cover coexisting template specializations, qualified root construction and shared storage, and repeated range loops with inlining and loop optimization enabled together.
+4. Extend coverage to function dispatch and stateful DSP, preserving state across calls and isolating instances between runs.
+5. Provide smoke, standard and exhaustive coverage tiers, focused selection and reproducible failure reports. Document authoring and execution in `tools/snex_playground/system_tests/README.md`.
+
+### Acceptance
+
+- Compare the same fixture against native C++ using SNEX types, the interpreter, MIR at O0 and O3, selected optimization combinations and reloaded SNOB. Check independent expected results for all three motivating defects, even when backends agree.
+- Demonstrate deterministic family, fixture and permutation selection. Report the failing input, configuration and expected versus actual behavior so a failure can be reduced to a standalone regression fixture. Keep extended runs opt-in.
+
+- Sync progress: archive - [History](HISTORY.md#correctness---establish-native-reference-compiler-system-tests)

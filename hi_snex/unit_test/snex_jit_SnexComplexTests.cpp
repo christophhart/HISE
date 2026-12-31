@@ -5606,6 +5606,19 @@ struct Processor
 };
 Processor instance;
 int counter = 7;
+namespace Outer
+{
+	namespace Inner
+	{
+		int counter = 3;
+		Processor instance;
+	}
+}
+int advanceNested(int amount)
+{
+	Outer::Inner::counter += amount;
+	return Outer::Inner::instance.advance(amount) + Outer::Inner::counter;
+}
 int advance(int amount)
 {
 	counter += amount;
@@ -5625,6 +5638,12 @@ int read() { return instance.value + counter; }
 	expectEquals(mir["advance"].call<int>(2), 16);
 	expectEquals(interpreter["read"].call<int>(), 16);
 	expectEquals(interpreter["advance"].call<int>(3), 22);
+	expectEquals(mir["read"].call<int>(), 22);
+
+	// Nested namespace blocks borrow the qualified roots, not the same-named globals.
+	expectEquals(interpreter["advanceNested"].call<int>(1), 10);
+	expectEquals(mir["advanceNested"].call<int>(2), 14);
+	expectEquals(interpreter["advanceNested"].call<int>(0), 14);
 	expectEquals(mir["read"].call<int>(), 22);
 
 	// An interpreter-only engine has no borrowable MIR symbols.

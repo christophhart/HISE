@@ -505,6 +505,12 @@
       "to": "snex-external-editor",
       "description": "Coordinate L6 library symbol navigation and project-scoped language services.",
       "reason": "Keep external editor presentation with its owner."
+    },
+    {
+      "type": "requires",
+      "from": "snex-scriptnode-metadata#C4.1",
+      "to": "snex-dsl-libraries#L7",
+      "description": "Finish L7, merge DSL libraries into `snex_fft`, verify with MIR, then merge `snex_fft` into `snex-exporter-refinements` before C4.1. Migrate the L5.2 `ValueTreeBuilder` control and scaling checks against that integrated baseline and replay the cable fixtures. C7 can proceed independently."
     }
   ]
 }

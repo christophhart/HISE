@@ -1197,8 +1197,9 @@ Result DefinitionBase::allocateChildStatements(Statement* thisAsStatement, Scope
 		if(!ok.wasOk())
 			thisAsStatement->throwRuntimeError(ok.getErrorMessage());
 
-		if (def->statementScope != nullptr)
-			def->statementScope->finalise();
+		// Namespace storage follows the root's ownership choice, including borrowed MIR data.
+		if (def->statementScope != nullptr && def->statementScope->scopeType != Scope::ScopeType::Namespace)
+			return def->statementScope->finalise();
 
 		return ok;
 	}

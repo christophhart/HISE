@@ -849,8 +849,12 @@ size_t Engine::getMainObjectSize() const
 
 jit::FunctionCollectionBase::RootStorage Engine::getNativeRootStorage(const Identifier& id) const
 {
-	if (auto entry = rootScope->find(id))
-		return { getVariablePtr(id), entry->size, entry->symbol.typeInfo.toStringWithoutAlias() };
+	const auto symbol = NamespacedIdentifier::fromString(id.toString());
+	if (auto* owner = rootScope->getChildScope(symbol.getParent()))
+		if (auto* entry = owner->find(symbol.getIdentifier()))
+			if (auto data = owner->resolveDataPointer(symbol))
+				return { data.getDataPointer(), entry->size, entry->symbol.typeInfo.toStringWithoutAlias() };
+
 	return {};
 }
 

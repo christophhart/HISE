@@ -421,10 +421,16 @@ struct InstructionParsers
 
 					auto name = rm.getOperandForChild(1, RegisterType::Pointer);
 
-                    rm.registerCurrentTextOperand(name, t, RegisterType::Pointer);
-                    l.localDef << "i64:" << name;
+					rm.registerCurrentTextOperand(name, t, RegisterType::Pointer);
 
-                    
+					// Unrolled iterators become reference assignments. Declare the local only
+					// once per function, but rebind it on every inline expansion.
+					if (!state.functionManager.hasLocalVar(name))
+					{
+						l.localDef << "i64:" << name;
+						state.functionManager.addLocalVarDefinition(name);
+					}
+
 					l.instruction = "mov";
 
 					l.addSelfAsPointerOperand();

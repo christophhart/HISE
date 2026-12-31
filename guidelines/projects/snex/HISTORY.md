@@ -73,3 +73,23 @@ Historical criteria, not a request to reopen R:
 - Document residual risks. Any remaining switch dependency requires a specific blocker and explicit agreement before hardening.
 
 - Sync progress: R7 reviewed 120 experimental conditional groups across 36 files, including seven explicit alternative branches. Removed blanket teardown from both script compilation and graph selection.
+
+
+## Correctness - Establish native-reference compiler system tests
+
+### Implementation reflection
+
+#### Discoveries
+
+- The specialization defect produced 3737 instead of 3753 across every tested backend. The incorrect constants were already present in the AST, showing why backend agreement alone cannot establish correctness.
+- The three defects escaped 1285 passing playground cases because they involved interacting features: coexisting specializations, repeated optimized expansion and namespaced construction. Higher-level DSP and library scenarios exposed combinations that isolated feature tests missed.
+- Native SNEX span initialization can differ from std::array initialization: a single supplied value fills the span rather than zero-initializing its remaining elements. Standard library substitutes can therefore introduce false reference expectations.
+
+#### Dogfooding friction
+
+- The snex_compiler CLI aborted with a Visual Studio assertion on a valid repeated range loop at O3. Running the isolated playground fixture under CDB exposed a repeated MIR register declaration and narrowed the failure to Inlining combined with LoopOptimisation; inlining alone passed.
+- The CLI interpreter returned incorrect namespace values while ordinary namespaced variables passed in the playground. Focused playground constructor fixtures instead reported invalid native root storage, providing a more precise diagnostic than the CLI results.
+
+<!-- end implementation reflection -->
+
+- archive: Fixed template specialization lookup, repeated unrolled MIR reference declarations and qualified interpreter root storage. All six regression fixtures passed 48/48 playground, CLI and reloaded SNOB checks. Three shared-storage and three MIR forwarding tests passed. Full playground suite not run. System test infrastructure remains separate.

@@ -123,11 +123,14 @@ are relative to their receiver. Constructors bind internal links only after stor
 [MirFunctionCollection::getRootStorage](../../hi_snex/snex_mir/snex_MirObject.cpp), debugger inspection,
 native initialization and generated functions use the same bytes within one instance.
 [Interpreter Scope](../../hi_snex/snex_interpreter/snex_InterpreterScope.cpp) checks address, type name,
-size and alignment for each root before resolution. A bad mapping fails compilation. Borrowing is not the
-`isExternal` flag on a reference variable. The interpreter-only path still owns aligned storage.
+size and alignment for each root before resolution. Namespace blocks use the same ownership model as
+that root scope. Borrowing and constructor lookup use the fully qualified name, so `Outer::Inner::counter`
+and `counter` remain distinct. A bad mapping fails compilation. Borrowing is not the `isExternal` flag
+on a reference variable. The interpreter-only path still owns aligned storage.
 
 In `hi_snex/unit_test/snex_jit_SnexComplexTests.cpp`, `testSharedRootStorage` checks address identity and
-mutations across engines (16, then 22), rejects borrowing from an interpreter-only engine and keeps the old
+mutations across engines (16, then 22), checks nested namespace writes in both directions (10, then 14),
+rejects borrowing from an interpreter-only engine and keeps the old
 interpreter alive across compiler reset and recompilation (24, counter 13). `testZeroRootStorage` guards
 zero initialization. These are lifetime checks, not a guarantee of persistence across a new compile.
 

@@ -186,9 +186,13 @@ BaseScope* BaseScope::getScopeForSymbol(const NamespacedIdentifier& s)
 			return this;
 	}
 
-	auto bs = getRootClassScope()->findScopeWithId(s.getParent());
+	// Specializations share a lexical name. Prefer the enclosing specialization over
+	// the first sibling with that name in the root's depth-first search.
+	auto owner = s.getParent();
+	if (auto* enclosing = getParentWithPath(owner))
+		return enclosing;
 
-	return bs;
+	return getRootClassScope()->findScopeWithId(owner);
 }
 
 

@@ -48,6 +48,8 @@ stay with the owning projects. The goal is to test real networks in HISE without
   Proxy: true
 - [ ] MIR.reuse - Reuse eligible live programs
   Proxy: true
+- [ ] Correctness - Establish native-reference compiler system tests
+  Interview: [Compiler correctness proposal](../../proposals/snex-compiler-correctness.md) - shared C++/SNEX fixtures, family-local registration and independent expectations.
 - [ ] B.host - Verify backend host and target acceptance
   Proxy: true
 - [ ] B.replace - Replace processors safely
