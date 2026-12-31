@@ -1492,7 +1492,11 @@ void TextEditor::updateAutocomplete(bool forceShow /*= false*/)
 			show = !result.tokens.isEmpty();
 		else if (!show)
 			for (auto token : result.tokens)
-				if (token->matches(data.input, data.tokenBefore, data.lineNumber)) { show = true; break; }
+				if (!token->inspectionOnly && token->matches(data.input, data.tokenBefore, data.lineNumber))
+				{
+					show = true;
+					break;
+				}
 	}
 	else if (!show && data.input.isNotEmpty() && tokenCollection != nullptr)
 		show = tokenCollection->hasEntries(data.input, data.tokenBefore, data.lineNumber);

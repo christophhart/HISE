@@ -231,7 +231,8 @@ struct Diagnostics::Helpers
 			if (visited.size() == 1 || namesInThisScope.contains(child->id.toString()) || !alreadyPresent)
 				symbols.add({ child, getTypeInfoFromLocationTree(*child), child->id.toString(),
 					isFunction ? getSignatureFromNode(*child) : String(), isFunction,
-					child->data->getProperty("documentation").toString() });
+					child->data->getProperty("documentation").toString(),
+					child->data->getProperty(hise::javadoc::Keys::apiVisibility).toString() == "internal" });
 			namesInThisScope.addIfNotAlreadyThere(child->id.toString());
 		}
 
@@ -267,8 +268,14 @@ struct Diagnostics::Helpers
 				auto id = st->getMemberName(i);
 				if (id.toString().startsWithIgnoreCase(prefix) &&
 					st->getMemberVisibility(id) == NamespaceHandler::Visibility::Public)
-					symbols.add({ nullptr, st->getMemberTypeInfo(id), id.toString(), {}, false,
-					              st->getMemberDescription(i) });
+				{
+					Symbol field { nullptr, st->getMemberTypeInfo(id), id.toString(), {}, false,
+					               st->getMemberDescription(i) };
+#if HISE_INCLUDE_SNEX_API_DOCS
+					field.internalApi = st->internalApi || st->internalApiFields.contains(id);
+#endif
+					symbols.add(field);
+				}
 			}
 		}
 
@@ -292,7 +299,8 @@ struct Diagnostics::Helpers
 				for (const auto& p : method.argList) params.add(p.argumentId.getIdentifier().toString());
 				names.add(name);
 				symbols.add({ nullptr, {}, name + "<" + params.joinIntoString(", ") + ">",
-					docs::Helpers::methodSignature(*method.apiMetadata), true, method.description });
+					docs::Helpers::methodSignature(*method.apiMetadata), true, method.description,
+					st->internalApi || method.apiMetadata->isInternal() });
 			}
 		}
 #endif
@@ -313,13 +321,15 @@ struct Diagnostics::Helpers
 			for (const auto& f : matches)
 			{
 				auto signature = f.getSignature({}, false);
+				bool internal = false;
 #if HISE_INCLUDE_SNEX_API_DOCS
+				internal = (st && st->internalApi) || (f.documentation && f.documentation->isInternal());
 				// A template declaration has no concrete argument yet. Do not display its placeholder as <0>.
 				if (!f.templateParameters.isEmpty() && f.documentation != nullptr &&
 				    docs::Helpers::find(*f.documentation, "$templateParameters"))
 					signature = docs::Helpers::methodSignature(*f.documentation);
 #endif
-				symbols.add({ nullptr, f.returnType, name, signature, true, f.getDocumentation(true) });
+				symbols.add({ nullptr, f.returnType, name, signature, true, f.getDocumentation(true), internal });
 			}
 		}
 	}
@@ -1568,7 +1578,7 @@ Diagnostics::Report::Ptr Diagnostics::inspect(const Source& s, const String& pro
 			auto lib = docs::Helpers::find(*t.apiMetadata, "$include");
 			if (lib == nullptr || lib->defaultValue.toString() == "data") continue;
 			auto label = t.id.toString() + TemplateParameter::ListOps::toString(t.argList, true);
-			report->importedTemplates.add(std::make_pair(label, t.description));
+			report->importedTemplates.add({ label, t.description, t.apiMetadata->isInternal() });
 		}
 	}
 #endif

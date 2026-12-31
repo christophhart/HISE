@@ -70,7 +70,8 @@ struct Diagnostics
 		StringArray importedLibraries;
 #if HISE_INCLUDE_SNEX_API_DOCS
 		// Copy only presentation data. Template factories capture the temporary compiler.
-		Array<std::pair<String, String>> importedTemplates;
+		struct ImportedTemplate { String label, description; bool internal; };
+		Array<ImportedTemplate> importedTemplates;
 
 		/** Declaration identity and original spans for live help and subsequent diagnostics. */
 		struct DocumentedDeclaration
@@ -105,6 +106,7 @@ struct Diagnostics
 		juce::String detail;
 		bool isFunction = false;
 		juce::String documentation;
+		bool internalApi = false;
 
 		NamespacedIdentifier toId() const;
 		NamespacedIdentifier toClassMethodId() const;

@@ -130,14 +130,14 @@ TokenCollection::QueryResult TokenCollection::query(const UriLocation& location,
 }
 
 TokenCollection::List TokenCollection::filter(const List& candidates, const String& input,
-                                             const String& receiver, int lineNumber)
+                                             const String& receiver, int lineNumber, bool inspecting)
 {
 	List matches;
 	for (auto t : candidates)
 	{
 		if (matches.size() > 8192)
 			break;
-		if (t->matches(input, receiver, lineNumber))
+		if ((inspecting || !t->inspectionOnly) && t->matches(input, receiver, lineNumber))
 			matches.add(t);
 	}
 	if (input.isNotEmpty())
@@ -730,7 +730,7 @@ bool ThreadedTokenCollection::hasEntries(const String& input, const String& prev
 			if (dirty || isThreadRunning())
 				return false;
 
-			if (t->matches(input, previousToken, lineNumber))
+			if (!t->inspectionOnly && t->matches(input, previousToken, lineNumber))
 				return true;
 		}
 	}

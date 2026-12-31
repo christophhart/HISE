@@ -49,3 +49,27 @@ The external `snex-javadoc` project was reported completed, with all 12 mileston
 - Test annotated and unannotated records with documentation enabled and disabled. Verify explicit `wrap::init` usage still resolves and compiles without changing overload resolution, type identity or generated code.
 
 - Sync progress: Architecture investigation complete. Built-in Javadoc binding supports overload matching by signature, and the diagnostics parser attaches Javadoc to user-authored declarations. No code changes reported; implementation and verification remain outstanding.
+
+
+## M2 - Filter autocomplete, public documentation and OpenAPI exports
+
+### Implementation reflection
+
+#### Discoveries
+
+- The SNEX OpenAPI adapter already emits opaque inline x-snex-type schemas. Filtering a fresh catalogue before export preserved exact symbolic names and avoided dangling references without a new schema path.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer confirmed all embedded HISE editor smoke checks passed, including visibility changes after recompilation.
+
+- Use M1 visibility for public discovery and export. Preserve hover on explicit references and full structural lookup.
+
+### Open questions
+
+- Resolve how public signatures referencing internal types appear in documentation and OpenAPI exports.
+- Decide whether developer tooling should offer an explicit option to include internal APIs in autocomplete and generated documentation.
+
+### Acceptance
+
+- Add regression tests showing `wrap::init` is absent from public suggestions, reference documentation and OpenAPI but remains inspectable on explicit use. Verify public controls such as `wrap::mod` remain discoverable and exported, and check for dangling references.

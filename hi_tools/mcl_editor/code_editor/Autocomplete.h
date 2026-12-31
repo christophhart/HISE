@@ -122,6 +122,8 @@ public:
 
 		String label;
 		String markdownDescription;
+		/** Keep the token available to explicit inspection, but omit it from suggestions. */
+		bool inspectionOnly = false;
 		String tokenContent;
 	
 		UriLocation location;
@@ -146,7 +148,8 @@ public:
 	using List = ReferenceCountedArray<Token>;
 	using TokenPtr = ReferenceCountedObjectPtr<Token>;
 
-	static List filter(const List& candidates, const String& input, const String& receiver, int lineNumber);
+	static List filter(const List& candidates, const String& input, const String& receiver, int lineNumber,
+	                   bool inspecting = false);
 
 	struct QueryResult
 	{

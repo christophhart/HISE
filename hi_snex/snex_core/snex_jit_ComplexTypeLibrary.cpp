@@ -1078,6 +1078,8 @@ void StructType::setApiMetadata(FunctionData::DocItem::Ptr metadata)
 {
 	jassert(metadata->id == id.getIdentifier() || metadata->id.toString() == id.toString());
 	apiDescription = docs::Helpers::classHelp(*metadata);
+	internalApi = metadata->isInternal();
+	internalApiFields.clear();
 	isImportedApiType = docs::Helpers::find(*metadata, "$include") != nullptr &&
 	                    docs::Helpers::find(*metadata, "$templateParameters") == nullptr;
 	ApiDeclarationChecks checks;
@@ -1098,6 +1100,7 @@ void StructType::setApiMetadata(FunctionData::DocItem::Ptr metadata)
 				{
 					jassert(FunctionData::matchesApiType(item->typeString, m->typeInfo, *item, *metadata));
 					m->comment = item->description;
+					if (item->isInternal() && !internalApi) internalApiFields.add(item->id);
 				}
 			}
 			continue;

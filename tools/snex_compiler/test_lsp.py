@@ -973,6 +973,37 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         self.assertEqual({i["detail"] for i in items}, {"add(int a)", "add(float x)"})
         self.stop_documents()
 
+    def test_javadoc_internal_discovery(self):
+        self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
+        prefix = '#include <wrap>\n'
+        labels = {item['label'] for item in self.complete_at(prefix + 'wrap::|')}
+        self.assertIn('mod', labels)
+        self.assertNotIn('init', labels)
+        uri = 'untitled:internal-wrapper'
+        self.server.send(open_document(uri, 1, prefix + 'wrap::init'))
+        self.assertIn('Apply custom settings', self.navigation('hover', uri, 1, 7)['contents']['value'])
+
+        library = ('/** Hidden helper.\n * @internal\n */ struct Helper { /** Stored value. */ int value = 0; };\n'
+                   'struct Public { /** @internal */ int secret = 0; int visible = 0;\n'
+                   '/** @internal */ int apply(int x) { return x; }\n'
+                   'float apply(float x) { return x; } };\nHelper helper; Public obj;\n')
+        types = {item['label'] for item in self.complete_at(library + '|')}
+        self.assertNotIn('Helper', types)
+        self.assertIn('Public', types)
+        self.assertNotIn('value', [item['label'] for item in self.complete_at(library + 'helper.|')])
+        members = self.complete_at(library + 'obj.|')
+        self.assertNotIn('secret', [item['label'] for item in members])
+        self.assertIn('visible', [item['label'] for item in members])
+        apply, = [item for item in members if item['label'] == 'apply']
+        self.assertIn('float', apply['detail'])
+        uri = 'untitled:internal-library'
+        call = 'int read() { return helper.value; }'
+        self.server.send(open_document(uri, 1, library + call))
+        row, col = library.count('\n'), call.index('value')
+        self.assertIn('Stored value.', self.navigation('hover', uri, row, col)['contents']['value'])
+        self.assertIsNotNone(self.navigation('definition', uri, row, col))
+        self.stop_documents()
+
     def test_builtin_javadoc_pilot(self):
         self.start_documents({'textDocument': {'hover': {'contentFormat': ['markdown']}}})
         uri = 'untitled:builtin-javadoc'
@@ -1104,7 +1135,7 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
             'parameter': {'parameter::' + name for name in
                           ('empty', 'plain', 'expression', 'from0To1', 'to0To1', 'chain', 'list')},
             'container': {'container::chain', 'container::split'},
-            'wrap': {'FFTCurrentSample', 'core::midi', 'wrap::init', 'wrap::data', 'wrap::event', 'wrap::fix',
+            'wrap': {'FFTCurrentSample', 'core::midi', 'wrap::data', 'wrap::event', 'wrap::fix',
                      'wrap::fix_block', 'wrap::frame', 'wrap::mod', 'wrap::node', 'wrap::fft', 'wrap::fft_player',
                      'wrap::fft_analyser', 'wrap::fft_synthesiser'},
             'sample_analysis': {'AnalysisReader', 'AnalysisWriter', 'AnalysisPass', 'sample_analysis::Reader',
@@ -1236,6 +1267,9 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
                     "ExternalFunction", "ExternalFunctionMap", "ChannelPtr", "ranges.Identity",
                     "runtime_target.connection", "runtime_target.fixed"}
         index_types = {'wrapped', 'clamped', 'unsafe', 'looped', 'normalised', 'unscaled', 'lerp', 'hermite'}
+        self.assertNotIn('wrap.init', schemas)
+        self.assertIn('wrap.mod', schemas)
+        self.assertFalse(any(path.startswith('/wrap::init/') for path in paths))
         optional = self.check_optional_catalogue(schemas, paths, classes)
         self.assertEqual(set(schemas), expected | {'index.' + name for name in index_types} | {'fx.reverb'} | optional)
         reverb = schemas['fx.reverb']

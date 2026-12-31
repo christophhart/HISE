@@ -76,7 +76,7 @@ mcl::TokenCollection::List LspDocument::matchesAt(int line, int index, Completio
 	const auto& receiver = context.previousExpression;
 	const auto candidates = completionTokens->getTokens(cursor, receiver);
 	const auto prefix = text.substring(context.replacementRange.getStart(), lookup);
-	return mcl::TokenCollection::filter(candidates, prefix, receiver, line);
+	return mcl::TokenCollection::filter(candidates, prefix, receiver, line, exact);
 }
 
 LspDocument::Json LspDocument::complete(int line, int index, CompletionSession& session, bool colonTrigger)

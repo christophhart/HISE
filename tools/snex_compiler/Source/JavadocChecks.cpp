@@ -66,6 +66,25 @@ static int testJavadoc(const juce::File& fixture)
 	auto* constants = Helpers::find(*hidden, "$constants");
 	check("visibility/inherited", constants && Helpers::find(*constants, "Size")
 	      && Helpers::find(*constants, "Size")->isInternal() && hidden->children.getLast()->isInternal());
+	/** Setup: A public method returning an internal type and a partially hidden overload set.
+	 *  Scenario: Project a fresh reference tree and serialize it through the production adapter.
+	 *  Expected: Exact symbolic spelling survives, with no hidden records or dangling links.
+	 */
+	auto reference = hise::ValidatedJSON::create({ { Item::Key::id, "Test" }, { Item::Key::type, "JSON" } });
+	reference->children.add(hidden);
+	reference->children.add(item);
+	reference->children.add(Class("Factory").withMethod(Method("get").withReturnType("const Hidden&", "Value."))
+		.withConstant("int", "Secret", "", 42, ApiVisibility::Internal).toMetadata());
+	Helpers::retainPublicApi(*reference);
+	check("visibility/reference", !Helpers::find(*reference, "Hidden") && !Helpers::find(*item, "value")
+	      && Helpers::find(*item, "add") == other.get());
+	auto document = docs::OpenAPI().createDocument(hise::ValidatedJSON(reference), "Test", "1");
+	auto response = document["paths"]["/Factory/get"]["post"]["responses"]["200"];
+	auto schema = response["content"]["application/json"]["schema"];
+	auto serialized = JSON::toString(document);
+	check("visibility/opaque", schema["x-snex-type"].toString() == "const Hidden&" && schema["type"].isVoid()
+	      && !serialized.contains("$ref") && !serialized.contains("Secret")
+	      && document["components"]["schemas"]["Hidden"].isVoid() && !document["paths"]["/TestMath/add"].isVoid());
 	auto ordered = Method("add").withArgument("float", "a", "Earlier.")
 		.withJavadoc("/** @param a: Inline.\n * @param b: Inline.\n */")
 		.withArgument("float", "b", "Later.").withReturnType("float", "");

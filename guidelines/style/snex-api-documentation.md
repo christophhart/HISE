@@ -70,6 +70,10 @@ or the final visibility argument of `withMember` and `withConstant`. This metada
 used with SNEX docs enabled. It does not change language access, compilation or overload
 resolution. Use `private:` for access restrictions, not `@internal`.
 
+Autocomplete omits internal entries even on explicitly typed receivers. Hover and direct
+lookup still work. Public documentation and OpenAPI omit the entries, but signatures
+that use an internal type retain its exact spelling without a link to a hidden entry.
+
 ### Live SNEX declarations
 
 With `HISE_INCLUDE_SNEX_API_DOCS` enabled, put `/** ... */` directly before the class, struct,

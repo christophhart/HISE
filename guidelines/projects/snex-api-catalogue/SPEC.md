@@ -13,6 +13,12 @@
 - Keep generic JUCE `var` construction in `hi_tools/hi_tools/ValidatedOpenAPI.h`, SNEX adaptation in `hi_snex/snex_docs/OpenAPI.h` for CLI and diagnostics tests only, and serialization via `juce::JSON` in the CLI. Keep nlohmann in the LSP adapter. Preserve normal JSON evaluation and handle SNEX directives through adapter hooks. Keep `MetadataItem::admonitions` out of schema children, validation and native matching.
 - Maintain [guidelines/style/snex-api-documentation.md](../../style/snex-api-documentation.md) jointly with J for authoring and review. Use [guidelines/development/snex-heap.md](../../development/snex-heap.md) for safety.
 
+### Public discovery and inspection
+
+- `Helpers::createApiMetadata()` retains all registrations for inspection and validation. `Helpers::createApi()` builds the filtered public reference used by OpenAPI. Apply `retainPublicApi()` only to a fresh publication tree, never live metadata.
+- Exclude `@internal` declarations and inherited internal members from public reference entries and autocomplete, even after typing a receiver. Keep explicitly referenced declarations available for hover and lookup. Language access checks are independent; there is no developer-mode switch.
+- Preserve exact symbolic type names in public signatures. Use the inline `x-snex-type` schema without a link or `$ref` to an internal type. Filtering precedes overload counting. `wrap::init` is the internal pilot and `wrap::mod` the public control.
+
 ### A:3 coverage acceptance criteria
 
 - For the A:3 coverage review, automate checks per group for public members, parameter descriptions, constraints and defaults. Review every root for usage context and examples against the authoring guide even when checks pass. Repeat `python tools/snex_playground/buildandtest.py --test:snex_complex_tests`. Include maintainer review of expanded completions in Zed and shared popups in the embedded editor.

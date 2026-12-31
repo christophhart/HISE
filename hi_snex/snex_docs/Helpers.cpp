@@ -407,8 +407,22 @@ Item::Ptr Helpers::createApiMetadata()
 	return root;
 }
 
+void Helpers::retainPublicApi(Item& root)
+{
+	for (int i = root.children.size(); --i >= 0;)
+	{
+		auto child = root.children[i];
+		if (child->isInternal())
+			root.children.remove(i);
+		else
+			retainPublicApi(*child);
+	}
+}
+
 hise::ValidatedJSON Helpers::createApi()
 {
-	return hise::ValidatedJSON(createApiMetadata());
+	auto root = createApiMetadata();
+	retainPublicApi(*root);
+	return hise::ValidatedJSON(root);
 }
 } // namespace snex::docs

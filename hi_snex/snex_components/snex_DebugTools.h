@@ -180,10 +180,16 @@ struct TemplateProvider : public SnexTokenProvider
 	struct TemplateToken : public TokenCollection::Token
 	{
 		TemplateToken(const TemplateObject& s):
-			TemplateToken(getTokenString(s), s.description) {}
-
-		TemplateToken(const String& label, const String& help) : Token(label)
+			TemplateToken(getTokenString(s), s.description)
 		{
+#if HISE_INCLUDE_SNEX_API_DOCS
+			inspectionOnly = s.apiMetadata && s.apiMetadata->isInternal();
+#endif
+		}
+
+		TemplateToken(const String& label, const String& help, bool internal = false) : Token(label)
+		{
+			inspectionOnly = internal;
 			priority = 120;
 
 			kind = CompletionItemKind::Class;
@@ -228,8 +234,9 @@ struct ExternalTypeProvider : public SnexTokenProvider
 {
 	struct ExternalTypeToken : public TokenCollection::Token
 	{
-		ExternalTypeToken(const String& name, const String& description) : Token(name)
+		ExternalTypeToken(const String& name, const String& description, bool internal = false) : Token(name)
 		{
+			inspectionOnly = internal;
 			priority = 120;
 			kind = CompletionItemKind::Struct;
 			c = FourColourScheme::getColour(FourColourScheme::Classes);

@@ -45,11 +45,23 @@ String formatCompletionMarkdown(const String& signature, const String& documenta
 	return result;
 }
 
+bool isInternalType(const StructType& type)
+{
+#if HISE_INCLUDE_SNEX_API_DOCS
+	return type.internalApi;
+#else
+	ignoreUnused(type);
+	return false;
+#endif
+}
+
 struct BuiltinSymbol : public mcl::TokenCollection::Token
 {
-	BuiltinSymbol(const String& name, const String& prefix, CompletionItemKind symbolKind, const String& help) :
+	BuiltinSymbol(const String& name, const String& prefix, CompletionItemKind symbolKind, const String& help,
+	              bool internal = false) :
 		Token(name), receiver(prefix)
 	{
+		inspectionOnly = internal;
 		kind = symbolKind;
 		markdownDescription = help;
 		c = debug::FourColourScheme::getColour(debug::FourColourScheme::Classes);
@@ -81,7 +93,8 @@ struct BuiltinSymbol : public mcl::TokenCollection::Token
 					if (!field->defaultValue.isVoid()) signature << " = " << field->defaultValue.toString();
 				}
 				auto kind = alias ? CompletionItemKind::TypeDefinition : CompletionItemKind::Constant;
-				tokens.add(new BuiltinSymbol(name, prefix, kind, formatCompletionMarkdown(signature, field->description)));
+				tokens.add(new BuiltinSymbol(name, prefix, kind,
+					formatCompletionMarkdown(signature, field->description), field->isInternal()));
 			}
 		}
 	}
@@ -92,9 +105,13 @@ struct BuiltinSymbol : public mcl::TokenCollection::Token
 
 struct QualifiedFunction : public mcl::TokenCollection::Token
 {
-	QualifiedFunction(const jit::FunctionData& f, const String& prefix) :
+	QualifiedFunction(const jit::FunctionData& f, const String& prefix, bool internalOwner = false) :
 		Token(f.getSignature({}, false).replace("Math::", "Math.")), receiver(prefix)
 	{
+		inspectionOnly = internalOwner;
+#if HISE_INCLUDE_SNEX_API_DOCS
+		inspectionOnly |= f.documentation && f.documentation->isInternal();
+#endif
 		kind = CompletionItemKind::Function;
 		markdownDescription = formatCompletionMarkdown(tokenContent, f.getDocumentation(true));
 		c = debug::FourColourScheme::getColour(debug::FourColourScheme::Method);
@@ -192,12 +209,12 @@ void debug::ExternalTypeProvider::addTokens(mcl::TokenCollection::List& tokens)
 			if (!names.contains(name))
 			{
 				names.add(name);
-				tokens.add(new ExternalTypeToken(name, st->apiDescription));
+				tokens.add(new ExternalTypeToken(name, st->apiDescription, isInternalType(*st)));
 				if (name.contains("::"))
 				{
 					tokens.add(new BuiltinSymbol(name.fromLastOccurrenceOf("::", false, false),
 						name.upToLastOccurrenceOf("::", true, false), ExternalTypeToken::CompletionItemKind::Struct,
-						st->apiDescription));
+						st->apiDescription, isInternalType(*st)));
 					// Nested built-in types such as ranges::Identity also expose static calls without an instance.
 					FunctionClass::Ptr functions = st->getFunctionClass();
 					if (functions == nullptr) continue;
@@ -209,7 +226,8 @@ void debug::ExternalTypeProvider::addTokens(mcl::TokenCollection::List& tokens)
 						Array<FunctionData> matches;
 						functions->addMatchingFunctions(matches, id);
 						for (const auto& f : matches)
-							if (f.returnType.isStatic()) tokens.add(new QualifiedFunction(f, name + "::"));
+							if (f.returnType.isStatic())
+								tokens.add(new QualifiedFunction(f, name + "::", isInternalType(*st)));
 					}
 				}
 			}
@@ -393,6 +411,7 @@ struct DiagnosticCompletionToken : public mcl::TokenCollection::Token
 		Token(symbol.name),
 		codeToInsert(symbol.name)
 	{
+		inspectionOnly = symbol.internalApi;
 		priority = 90;
 		if (symbol.isFunction)
 		{
@@ -483,7 +502,7 @@ void debug::addCompletionProviders(mcl::TokenCollection& collection, std::functi
 		mcl::TokenCollection::List imported;
 #if HISE_INCLUDE_SNEX_API_DOCS
 		for (const auto& t : snapshot->importedTemplates)
-			imported.add(new TemplateProvider::TemplateToken(t.first, t.second));
+			imported.add(new TemplateProvider::TemplateToken(t.label, t.description, t.internal));
 		if (snapshot->importedLibraries.contains("sample_analysis"))
 			BuiltinSymbol::addSymbols(imported, docs::sample_analysis::create(), "sample_analysis::");
 #endif
@@ -495,14 +514,15 @@ void debug::addCompletionProviders(mcl::TokenCollection& collection, std::functi
 			{
 #if HISE_INCLUDE_SNEX_API_DOCS
 				if (!st->isImportedApiType) continue;
-				imported.add(new ExternalTypeProvider::ExternalTypeToken(st->id.toString(), st->apiDescription));
+				imported.add(new ExternalTypeProvider::ExternalTypeToken(st->id.toString(), st->apiDescription,
+					st->internalApi));
 				if (!st->id.getParent().isValid()) continue;
 #else
 				continue;
 #endif
 			}
 			imported.add(new BuiltinSymbol(st->id.getIdentifier().toString(), st->id.getParent().toString() + "::",
-				BuiltinSymbol::CompletionItemKind::Struct, st->apiDescription));
+				BuiltinSymbol::CompletionItemKind::Struct, st->apiDescription, isInternalType(*st)));
 		}
 		if (!imported.isEmpty()) collection.addTokenProvider(new CachedBuiltinProvider(imported));
 	}

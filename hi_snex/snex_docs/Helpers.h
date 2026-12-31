@@ -20,6 +20,8 @@ struct Helpers
 {
 	/** Collect the documented API without creating a compiler or instantiating any template. */
 	static Item::Ptr createApiMetadata();
+	/** Project a freshly built catalogue for publication, never the live inspection tree. */
+	static void retainPublicApi(Item& root);
 	static hise::ValidatedJSON createApi();
 	static void appendField(Item& parent, const Field& field);
 	static const Item* find(const Item& parent, const juce::Identifier& id);
