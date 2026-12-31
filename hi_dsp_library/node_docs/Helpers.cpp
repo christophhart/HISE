@@ -18,6 +18,14 @@ static String argumentType(const ConfigurationArgument& a)
 	return type;
 }
 
+const WrapperDescriptor* Node::wrapperDescriptor() const
+{
+	if (kind == Wrapper)
+		for (const auto& descriptor : wrapper_signatures::all)
+			if (configuration.cpp.type == descriptor.type) return &descriptor;
+	return nullptr;
+}
+
 Result ConfigurationSignature::resolve(const var& input, NamedValueSet& values) const
 {
 	var object = input;
@@ -68,7 +76,11 @@ Result TargetBinding::bind(const NamedValueSet& values, const String& childType,
 
 	for (const auto& binding : arguments)
 	{
-		if (!values.contains(binding.id)) continue;
+		if (!values.contains(binding.id))
+		{
+			if (binding.requiredOnTarget) return Result::fail(type + ": missing " + binding.id.toString());
+			continue;
+		}
 		var value = values[binding.id];
 		if (binding.translations.size() != 0 && value.isString())
 		{
@@ -991,28 +1003,36 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	// No standalone target binding: this control node also requires a parameter class.
 	pilot.push_back(std::move(toggle));
 
-	auto wrapper = [&](const String& name, const String& key, bool snexBinding)
+	for (const auto& descriptor : wrapper_signatures::all)
 	{
-		Node n;
-		n.factoryPath = "wrap." + name;
+		using Kind = WrapperDescriptor::Kind;
+		auto& n = pilot.emplace_back();
 		n.kind = Node::Wrapper;
 		auto& c = n.configuration;
-		c.cpp.type = "wrap::" + name;
-		c.cpp.childIndex = key.isEmpty() ? 0 : 1;
-		c.cpp.access = name == "oversample" ? TargetBinding::GetSelf : TargetBinding::ForwardToChild;
-		if (key.isNotEmpty())
+		c.cpp.type = descriptor.type;
+		n.factoryPath = c.cpp.type.replace("::", ".");
+		c.cpp.childIndex = descriptor.childIndex();
+		c.cpp.access = descriptor.access == WrapperDescriptor::Access::Self
+			? TargetBinding::GetSelf : TargetBinding::ForwardToChild;
+		int index = 0;
+		for (const auto& slot : descriptor.slots)
 		{
-			c.arguments.push_back({ Identifier(key) });
-			c.cpp.arguments.push_back({ Identifier(key), ConfigurationLayer::TemplateParameter, 0 });
+			if (slot.kind == Kind::End) break;
+			const int position = index++;
+			if (slot.kind == Kind::Child) continue;
+			// Preserve the original public pilot key independently of SNEX's template spelling.
+			Identifier key(n.factoryPath == "wrap.fix" ? "channelCount" : slot.name);
+			auto kind = slot.kind == Kind::Integer ? ConfigurationArgument::Integer : ConfigurationArgument::Type;
+			c.arguments.push_back({ key, kind, {}, slot.nativeDefault != nullptr });
+			c.cpp.arguments.push_back({ key, ConfigurationLayer::TemplateParameter, position });
 		}
-		if (snexBinding)
+		if (descriptor.registeredInSnex)
+		{
 			c.snex = c.cpp;
-		pilot.push_back(std::move(n));
-	};
-	wrapper("fix", "channelCount", true);
-	wrapper("oversample", "Factor", false);
-	{
-		auto& n = pilot.back();
+			for (auto& binding : c.snex.arguments)
+				binding.requiredOnTarget = descriptor.slots[binding.index].nativeDefault != nullptr;
+		}
+		if (n.factoryPath != "wrap.oversample") continue;
 		n.polyphonic = Node::Support::No;
 		auto& os = n.oversampling;
 		os.dynamicFactory = "container.oversample";
@@ -1029,7 +1049,6 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		}
 		input(n, "FilterType", { 0, 1, 1 }, 0).names = StringArray{ "Polyphase", "FIR" };
 	}
-	wrapper("frame_x", {}, false);
 	Node chain;
 	chain.factoryPath = "container.chain";
 	chain.kind = Node::Container;

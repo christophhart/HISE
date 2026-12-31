@@ -5,7 +5,10 @@
     "milestones": [
       "snex-javadoc-internal#M1",
       "snex-javadoc-internal#M2",
-      "snex-scriptnode-metadata#C7",
+      "snex-scriptnode-metadata#C7.1",
+      "snex-scriptnode-metadata#C7.2",
+      "snex-scriptnode-metadata#C7.3",
+      "snex-scriptnode-metadata#C7.4",
       "snex-scriptnode-metadata#C4.1",
       "snex-scriptnode-metadata#C6",
       "snex-node-capabilities#M1",

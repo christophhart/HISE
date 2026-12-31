@@ -139,8 +139,9 @@ private:
 		    && e.path != "container.multi" && e.path != "container.split")
 		{
 			const auto path = e.path.containsChar('.') ? e.path : "wrap." + e.path;
-			if (catalogue.find(path) == nullptr) errors.push_back({ e.offset, "Unknown node or reference: " + e.path });
-			else if (path.startsWith("wrap.") && !catalogue.find(path)->oversampling.enabled())
+			const auto* record = catalogue.find(path);
+			if (!record) errors.push_back({ e.offset, "Unknown node or reference: " + e.path });
+			else if (record->kind == metadata::Node::Wrapper && !record->oversampling.enabled())
 				errors.push_back({ e.offset, "No network binding for " + path });
 		}
 		for (auto& child : e.children) validateExpression(child);

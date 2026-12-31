@@ -637,51 +637,6 @@ private:
 /** Just a shortcut to the frame_x type. */
 template <int C, typename T> using frame = fix<C, frame_x<T>>;
 
-#if 0
-template <int NumChannels, class T> class frame
-{
-public:
-
-	SN_GET_SELF_OBJECT(obj);
-	SN_GET_WRAPPED_OBJECT(obj);
-
-	using FixProcessType = snex::Types::ProcessData<NumChannels>;
-	using FrameType = snex::Types::span<float, NumChannels>;
-
-	void initialise(NodeBase* n)
-	{
-		obj.initialise(n);
-	}
-
-	void prepare(PrepareSpecs ps)
-	{
-		ps.numChannels = NumChannels;
-		obj.prepare(ps);
-	}
-
-	void handleHiseEvent(HiseEvent& e)
-	{
-		obj.handleHiseEvent(e);
-	}
-
-	forcedinline void reset() noexcept { obj.reset(); }
-
-	template <typename ProcessDataType> void process(ProcessDataType& data)
-	{
-		snex::Types::ProcessDataHelpers<NumChannels>::processFix(&obj, data);
-	}
-
-	template <typename FrameDataType> void processFrame(FrameDataType& data) noexcept
-	{
-		this->obj.processFrame(data);
-	}
-
-private:
-
-	T obj;
-};
-#endif
-
 
 
 struct oversample_base
@@ -1174,42 +1129,6 @@ private:
 
 	T obj;
 };
-
-#if 0
-template <int BlockSize, class T> class fix_block
-{
-public:
-
-	SN_OPAQUE_WRAPPER(fix_block, T);
-
-	fix_block() {};
-
-	void prepare(PrepareSpecs ps)
-	{
-		static_functions::fix_block<BlockSize>::prepare(this, prototypes::static_wrappers<T>::prepare, ps);
-	}
-
-	template <typename ProcessDataType> void process(ProcessDataType& data)
-	{
-        static_functions::fix_block<BlockSize>::process(this, prototypes::static_wrappers<T>::template process<ProcessDataType>, data);
-	}
-
-	template <typename FrameDataType> void processFrame(FrameDataType& t)
-	{
-		// should never happen...
-		jassertfalse;
-	}
-
-	SN_DEFAULT_INIT(T);
-	SN_DEFAULT_RESET(T);
-	SN_DEFAULT_MOD(T);
-	SN_DEFAULT_HANDLE_EVENT(T);
-
-private:
-
-	T obj;
-};
-#endif
 
 template <class T> struct no_process
 {

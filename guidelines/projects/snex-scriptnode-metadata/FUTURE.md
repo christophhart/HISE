@@ -33,12 +33,26 @@
 - Verify graph completion and hover with the combined catalogue, including qualified name collisions, variant grouping, missing metadata and unchanged builtin-only results. Expose project type facts for handwritten SNEX analysis, not just graph suggestions.
 - Verify separate project snapshots with identical node IDs cannot contaminate one another. No dependency on C5 bulk migration or the CLI inspection command.
 
-## C7 - Resolve logical wrappers through the shared catalogue
+## C7.2 - Ordinary container composition and reversible mappings
 
-- Extend C4's pilot to the active wrapper templates and aliases in `hi_dsp_library/node_api/nodes/processors.h`. Exclude all clone container work. Classify implementation helpers separately: no public wrapper records for static functions, base classes, default handlers, forwarding traits or disabled definitions.
-- Processing: `fix`, `frame_x`, `frame`, `fix_blockx`, `fix_block`, `dynamic_blocksize`, `oversample`, `repitch`, `event`, `no_midi`, `control_rate`, `sidechain`, `offline`. Preserve alias composition (`frame<C,T>` is `fix<C,frame_x<T>>`) and distinguish implementation bases from factory mappings. Check `container.midichain` -> `wrap::event`, `container.no_midi` -> `wrap::no_midi` and `container.modchain` -> `wrap::control_rate` against the exporter. Preserve MIDI routing and suppression diagnostics in `dsl_CableTypes.cpp`.
-- Functional: `mod`, `init`, `data`, `no_data`, `no_process`, `skip`. Infrastructure: `node`, `illegal_poly`. Describe target-only wrappers without inventing factories. For `wrap::mod<ParameterClass,T>` record the parameter class at 0 and wrapped node at 1; distinguish direct parameter binding from wrapping without implementing exporter selection here.
+- Describe 27 ordinary factories by composition and optional logical wrapper with constant, property or context arguments. Map MIDI, control rate and suppression as reviewed in C7.1. No conditional rules, clone or fallback to serial for missing composition. Keep live implementation internals private. Leave selection to C4.1 and recursive capabilities to `snex-node-capabilities#M2`.
+
+### Acceptance
+
+- Check forward and reverse lookup without the normalizer. Preserve source factory identity, canonical fixed-size authoring and dynamic alternatives. Reject ambiguity and unsupported specializations. Keep generated dynamic factor 0 distinct from runtime exponent 0 and live sentinel -1.
+
+## C7.3 - Simplify SNEX wrapper and container registration
+
+- Consume shared descriptors for signatures and documentation, not executable inliners. Retire legacy SNEX `core::midi` and its special handling, preserving native `control.midi`. Review serial-only `split`, child indexing, channel handling and duplicate forwarding before changing them. Do not silently advertise serial forwarding as parallel DSP.
 - Cross-check `hi_snex/snex_library/snex_jit_WrapperTypeLibrary.cpp` and `hi_snex/snex_docs/snex_docs_Wrappers.cpp`. Direct SNEX registrations in this inventory: `init`, `data`, `event`, `fix`, `fix_block`, `frame`, `mod`, `node`. Reuse existing registration facts; documentation is not proof of binding. Do not infer support from a `wrap.` prefix or add DSL syntax, runtime registrations or a parallel registry.
+
+### Acceptance
+
+- Verify actual registrations and help agree on the eight direct signatures. Update compiler docs, examples and tests for intentional SNEX breaks. Do not infer execution proof from registration.
+
+## C7.4 - Resolve DSL wrappers through the shared catalogue
+
+- Preserve MIDI routing and suppression diagnostics in `dsl_CableTypes.cpp`. Check validation, cursor and completion alongside normalization.
 - Replace wrapper ID lists and naming conventions in `dsl_Normalizer.cpp`, `NetworkHelpers.cpp` and `dsl_Linker.cpp` with shared lookups usable by other consumers without running the normalizer. Keep this independent of C5.4 help migration, C4.1 generator integration and C6 project discovery.
 
 ### Acceptance
@@ -47,3 +61,5 @@
 - Round-trip supported frame widths, fixed block sizes and fixed/dynamic oversampling through graph and network projections. Preserve existing DSL spellings, XML factory paths, factor/exponent conversions and diagnostics. Update `guidelines/snex/graph-pipeline.md` and applicable examples.
 
 - C7 follows the completed `snex-javadoc-internal` milestones. Keep structural lookup independent of documentation visibility. Registration alone does not establish execution support: `wrap::init` is registered and internal, but failed the initializer probe on both backends (see [M2](../snex-network-to-snob/FUTURE.md#m2---d-verify-effective-wrapped-callbacks-and-properties)). This is not a C7 blocker.
+
+- Interview context for C7.1-C7.4: the original review was read-only. SNEX prototypes are not compatibility references. Keep dedicated clone handling outside this work and preserve existing DSL syntax.

@@ -297,3 +297,43 @@ Revisit these source observations at wrap-up. See the [C5.3 family review](refer
 - Sync progress: Native help now covers 59 factory paths, including completed analyse, dynamics, filters, fx and jdsp families plus math.expr. Passed 59 binding checks, 22 LSP/OpenAPI tests and 27 graph foundation tests. Remaining families, search tags, website projection and final verification are outstanding.
 
 - Closeout: [C5.4 evidence](reference/C5.4.md) covers 180 non-template paths, classification reconciliation and maintainer-verified tag search. Remaining backend and docs-off checks carry into C5.
+
+
+## C7 - Resolve logical wrappers through the shared catalogue
+
+### Implementation reflection
+
+#### Discoveries
+
+- Container specialization inputs can come from factory constants, properties, compilation context or injected types. Runtime parameters are distinct from template arguments. Different physical factories can produce the same specialization, so the generated type alone cannot recover the original network representation.
+- SNEX container::split uses the same serial member forwarding as container::chain, without signal duplication or accumulation. Source inspection found no equivalent native C++ defect. No execution probe was run.
+- WrapBuilder has two parameter forwarding paths. One resolves the wrapped object through InnerData while createSetFunction assumes template argument zero. For wrap::mod the child is at index 1, so incorrect forwarding is suspected but execution remains unverified.
+- Native fix_blockx property validation accepts powers of two beyond the processing switch. A manually supplied value of 1024 passes validation but skips child processing. Normal UI choices are unaffected. Factory sizes, editable choices and processing support differ.
+- WrapBuilder::InnerData is used outside wrapper registration by parameter, compiled-node, template, complex-type and FFT code. Object exposure and traversal share an enum despite serving different purposes. FFT wrappers use separate registration machinery.
+- SNEX wrapper and container registration repeat channel-independent callback signatures for each channel count. Only process and processFrame depend on width. wrap::node hardcodes stereo; whether this limits execution remains unverified.
+
+<!-- end implementation reflection -->
+
+
+## C7.1 - Shared wrapper descriptors and native cleanup
+
+### Implementation reflection
+
+#### Discoveries
+
+- wrap::data allows an omitted native handler but SNEX requires an explicit one. The round-trip test caught an initially missing strict schema field; requiredOnTarget now survives reload.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off on shared wrapper descriptors and native cleanup. All 28 graph foundation tests passed.
+
+- C7 design review covered native containers, SNEX registration and consumers. Preserve scriptnode compatibility and DLL ABI. Keep the public C++ signatures unless a change pays for itself. No clone work, runtime registration changes or exporter selection here.
+- Include `bypass::smoothed` from `Bypass.h` alongside the 21 below. Share lightweight signatures between catalogue construction and later SNEX registration without depending on help or constructing the full catalogue in the compiler. Remove disabled duplicate definitions only.
+
+- Extend C4's pilot to the active wrapper templates and aliases in `hi_dsp_library/node_api/nodes/processors.h`. Exclude all clone container work. Classify implementation helpers separately: no public wrapper records for static functions, base classes, default handlers, forwarding traits or disabled definitions.
+- Processing: `fix`, `frame_x`, `frame`, `fix_blockx`, `fix_block`, `dynamic_blocksize`, `oversample`, `repitch`, `event`, `no_midi`, `control_rate`, `sidechain`, `offline`. Preserve alias composition (`frame<C,T>` is `fix<C,frame_x<T>>`) and distinguish implementation bases from factory mappings. Check `container.midichain` -> `wrap::event`, `container.no_midi` -> `wrap::no_midi` and `container.modchain` -> `wrap::control_rate` against the exporter. Preserve MIDI routing and suppression diagnostics in `dsl_CableTypes.cpp`.
+- Functional: `mod`, `init`, `data`, `no_data`, `no_process`, `skip`. Infrastructure: `node`, `illegal_poly`. Describe target-only wrappers without inventing factories. For `wrap::mod<ParameterClass,T>` record the parameter class at 0 and wrapped node at 1; distinguish direct parameter binding from wrapping without implementing exporter selection here.
+
+### Acceptance
+
+- Verify all 22 structural signatures, argument order, child slots, constraints, defaults and target availability without help. Preserve native oversampling conventions and existing DLL output. Keep new target-only records out of DSL discovery. Update `guidelines/snex/graph-pipeline.md`.

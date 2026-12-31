@@ -61,6 +61,21 @@ Removing prose must not change signatures, placement, conversion or validation. 
   signatures and ordered shared-unit groups. Keep compatibility policy in the DSL. Unknown support is not
   false: auto-place only confirmed outside-path controls with neither audio nor event processing.
 
+### Wrapper signatures
+
+[WrapperDescriptors.h](../../hi_dsp_library/node_api/nodes/WrapperDescriptors.h) supplies the 21 non-clone
+processing, functional and infrastructure signatures from `processors.h` plus `bypass::smoothed`.
+Look up `catalogue.find("wrap.mod")` and inspect `configuration.cpp` or `configuration.snex`. The
+parameter class occupies slot 0, the injected child occupies slot 1, and neither index describes a
+physical member offset. `wrap.event` takes only its child. A nonempty SNEX binding records registration,
+not execution proof. A wrapper record does not grant a DSL spelling or identify a physical factory.
+
+`Node::wrapperDescriptor()` matches a builtin C++ binding to its compiled signature, including native
+alias composition, slot constraints and defaults, without reading help. JSON stores the projected
+configuration, not a second copy of the C++ descriptors. Omit a native default rather than substituting
+its text: `wrap::data<T>` uses the C++ default, while the SNEX binding requires `DataHandler` via
+`requiredOnTarget`. Keep `wrap::oversample<0, T>` (dynamic) distinct from runtime exponent 0 (unity).
+
 ### Extracting native registrations
 
 Use `Factory::node<T>()` for a reviewed safe leaf when the factory policy is unknown. Use

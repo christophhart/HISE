@@ -107,6 +107,7 @@ static V makeSchema()
 		field(b, "layer", "int");
 		field(b, "index", "int");
 		field(b, "setter", "String");
+		field(b, "requiredOnTarget", "int", true);
 		auto m = list(b, "translations");
 		field(m, "symbol", "String");
 		field(m, "value", "int|double|String");
@@ -158,8 +159,10 @@ static var encode(const TargetBinding& t)
 		Array<var> translations;
 		for (auto& m : b.translations)
 			translations.add(object({ { "symbol", m.name.toString() }, { "value", m.value } }));
-		bindings.add(object({ { "id", b.id.toString() }, { "layer", (int)b.layer }, { "index", b.index },
-			{ "setter", b.setter }, { "translations", translations } }));
+		auto binding = object({ { "id", b.id.toString() }, { "layer", (int)b.layer }, { "index", b.index },
+			{ "setter", b.setter }, { "translations", translations } });
+		if (b.requiredOnTarget) binding.getDynamicObject()->setProperty("requiredOnTarget", true);
+		bindings.add(binding);
 	}
 	return object({ { "type", t.type }, { "childIndex", t.childIndex },
 		{ "access", (int)t.access }, { "arguments", bindings } });
@@ -183,6 +186,7 @@ static Result decode(const var& data, TargetBinding& t)
 			b.layer = (ConfigurationLayer)layer;
 			b.index = item["index"];
 			b.setter = item["setter"].toString();
+			b.requiredOnTarget = (bool)item["requiredOnTarget"];
 			if (auto mappings = item["translations"].getArray())
 				for (const auto& m : *mappings)
 				{

@@ -1523,6 +1523,58 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expect(compressor.hasTail == S::No && compressor.suspendedOnSilence == S::Unknown);
 		}
 
+		if (shouldRunTest("Wrapper catalogue signatures"))
+		{
+			/** Setup: Builtin structural catalogue, without consulting help or runtime registrations.
+			 *  Scenario: Reload JSON and inspect template order, access and target defaults.
+			 *  Expected: All 22 wrappers survive; only the eight direct bindings advertise SNEX.
+			 */
+			namespace d = scriptnode::metadata;
+			d::Catalogue catalogue, loaded;
+			auto result = d::Catalogue::createBuiltin(catalogue);
+			expect(result.wasOk(), result.getErrorMessage());
+			if (result.failed()) return;
+			result = loaded.load(JSON::parse(JSON::toString(catalogue.toJSON())));
+			expect(result.wasOk(), result.getErrorMessage());
+			if (result.failed()) return;
+			StringArray direct{ "wrap.init", "wrap.data", "wrap.event", "wrap.fix", "wrap.fix_block", "wrap.frame",
+				"wrap.mod", "wrap.node" };
+			int count = 0;
+			for (const auto& entry : loaded.entries())
+			{
+				const auto& node = entry.second;
+				if (node.kind != d::Node::Wrapper) continue;
+				++count;
+				const auto* descriptor = node.wrapperDescriptor();
+				const auto& c = node.configuration;
+				expect(descriptor && descriptor->childIndex() == c.cpp.childIndex, node.factoryPath);
+				expect(c.snex.type.isNotEmpty() == direct.contains(node.factoryPath), node.factoryPath);
+			}
+			expectEquals(count, 22);
+			auto mod = loaded.find("wrap.mod");
+			auto event = loaded.find("wrap.event");
+			auto data = loaded.find("wrap.data");
+			auto bypass = loaded.find("bypass.smoothed");
+			expect(mod && mod->configuration.snex.childIndex == 1 && mod->configuration.arguments.size() == 1
+				&& mod->configuration.arguments.front().id == Identifier("ParameterClass"));
+			using Descriptor = d::WrapperDescriptor;
+			expect(mod && mod->wrapperDescriptor()
+				&& mod->wrapperDescriptor()->slots[0].constraint == Descriptor::Constraint::ParameterClass);
+			auto frame = loaded.find("wrap.frame");
+			expect(frame && frame->wrapperDescriptor() && frame->wrapperDescriptor()->nativeAlias != nullptr);
+			expect(event && event->configuration.arguments.empty() && event->configuration.snex.childIndex == 0);
+			expect(bypass && bypass->configuration.cpp.access == d::TargetBinding::GetSelf);
+			d::BoundConfiguration bound;
+			NamedValueSet values;
+			expect(data && data->configuration.resolve(JSON::parse("[]"), values).wasOk());
+			expect(data && data->configuration.cpp.bind(values, "T", bound).wasOk());
+			expect(data && data->configuration.snex.bind(values, "T", bound).failed());
+			values.set("DataHandler", "Handler");
+			expect(data && data->configuration.snex.bind(values, "T", bound).wasOk());
+			expect(bound.templateArguments.size() == 2 && bound.templateArguments[0].toString() == "T"
+				&& bound.templateArguments[1].toString() == "Handler");
+		}
+
 		if (shouldRunTest("Structural catalogue pilot"))
 		{
 			/** Setup: Builtins plus a fixture with mixed template and setter configuration.

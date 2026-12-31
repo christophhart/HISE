@@ -1,4 +1,5 @@
 #pragma once
+#include "../node_api/nodes/WrapperDescriptors.h"
 #if HISE_INCLUDE_SCRIPTNODE_DOCS
 #include "../../hi_tools/hi_tools/JavadocBinding.h"
 #endif
@@ -28,6 +29,7 @@ struct ArgumentBinding
 	int index = -1;
 	String setter;
 	NamedValueSet translations;
+	bool requiredOnTarget = false; // A native default may be absent on another target.
 };
 
 /** Ordered specialization values for the emitter. The caller supplies the child type, never the author. */
@@ -130,6 +132,8 @@ struct Node
 	enum Kind { Leaf, Wrapper, Container };
 	String factoryPath;
 	Kind kind = Leaf;
+	/** Builtin template details, including native defaults not expanded by configuration.resolve(). */
+	const WrapperDescriptor* wrapperDescriptor() const;
 	Documentation documentation;
 #if HISE_INCLUDE_SCRIPTNODE_DOCS
 	String fallbackSummary;

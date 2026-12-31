@@ -31,3 +31,15 @@
 - C5.4: Mark core.snex_node, core.snex_osc and core.snex_shaper deprecated in help. Limit core.faust and math.neural to concise descriptions without SNEX compilation support. This replaces general help migration expectations for these five host-defined paths.
 
 - C7: Keep structural wrapper metadata independent of documentation visibility. Distinguish registered bindings from execution-verified bindings; registration and compilation alone do not establish execution support. This supersedes treating registration as proof of working execution.
+
+- Project: Apply three compatibility tiers: preserve full scriptnode backwards compatibility, allow C++ source API changes including wrapper renames and optional compatibility aliases, and permit breaking SNEX node changes. This supersedes treating historical SNEX registrations and signatures as compatibility constraints; existing DLL ABI safeguards remain.
+
+- C7: Describe ordinary physical containers by their base composition and optional logical wrapper reference, rather than storing factory translations solely on wrapper records. Keep wrapper identity independent of physical factories.
+
+- C7: Cover 22 wrapper descriptors including bypass::smoothed and 27 ordinary container mappings. Describe public structure and target bindings, not live implementation internals. Keep clone outside declarative composition and retain dedicated consumer handling rather than conditional metadata rules. Missing composition does not imply a serial chain. This extends the processors.h inventory and preserves the clone exclusion.
+
+- C7: Keep dedicated fixed-size factories as canonical DSL authoring mappings rather than consolidating authoring around editable block-size and frame factories.
+
+- C7: Retire the legacy core::midi SNEX registration rather than accommodating this non-wrapper in WrapBuilder. Preserve the native control.midi node and its catalogue metadata.
+
+- C7: Preserve the existing oversampling template signature and conventions rather than unifying sentinels: interpreted dynamic factor -1, generated C++ dynamic factor 0, C++ unity factor 1 and runtime unity exponent 0.

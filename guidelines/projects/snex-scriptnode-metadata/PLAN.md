@@ -47,6 +47,16 @@ Provide one reliable, qualified metadata catalogue for the entire scriptnode lib
 - [ ] C6 - Project node catalogue and shared language metadata
   Requires: #A
   Interview: pending
-- [ ] C7 - Resolve logical wrappers through the shared catalogue
+- [x] C7.1 - Shared wrapper descriptors and native cleanup
+  Status: accepted
   Requires: #C4
+  Interview: pending
+- [ ] C7.2 - Ordinary container composition and reversible mappings
+  Requires: #C7.1
+  Interview: pending
+- [ ] C7.3 - Simplify SNEX wrapper and container registration
+  Requires: #C7.1
+  Interview: pending
+- [ ] C7.4 - Resolve DSL wrappers through the shared catalogue
+  Requires: #C7.2, #C7.3
   Interview: pending
