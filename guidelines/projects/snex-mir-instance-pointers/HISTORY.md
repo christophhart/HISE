@@ -38,9 +38,14 @@
 #### Discoveries
 
 - MIR includes complex return blocks in nargs before the hidden root. The non-inlined test caught incorrect prefix indexing. Runtime-target tests now require distinct non-null receivers on all backends.
+- Windows M0 already differed from Mac DriveVolume at 24 of 4098 samples by one LSB each. Retained exact platform hashes for M5 without changing fixtures or tolerances.
 
 #### Follow-ups
 
 - Windows x64 gate remains open. Use the M0 archive for source-free replay; check public float process(float) in the raw compiler since CLI node callbacks reserve process.
+
+#### Friction
+
+- Windows CDB exceeded 15 minutes; documented --no-cdb completed the full suite.
 
 <!-- end implementation reflection -->
