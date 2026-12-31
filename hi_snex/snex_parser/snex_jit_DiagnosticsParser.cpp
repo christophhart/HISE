@@ -444,16 +444,7 @@ public:
 		{
 			try
 			{
-#if HISE_INCLUDE_SNEX_API_DOCS
-				// Capture before consuming a template header, qualifiers or the type itself.
-				commentOffset = -1;
-				if (leadingCommentStart.getAddress() != nullptr)
-				{
-					const auto distance = CharacterFunctions::lengthUpTo(leadingCommentStart, location.location);
-					commentOffset = getOffset() - (int)distance;
-					commentText = lastComment;
-				}
-#endif
+				captureDocumentation();
 				TemplateParameter::List tp;
 
 				if (currentType == JitTokens::template_)
@@ -512,6 +503,19 @@ public:
 
 private:
 	Report& report;
+
+	void captureDocumentation()
+	{
+#if HISE_INCLUDE_SNEX_API_DOCS
+		commentOffset = -1;
+		if (leadingCommentStart.getAddress() != nullptr)
+		{
+			const auto distance = CharacterFunctions::lengthUpTo(leadingCommentStart, location.location);
+			commentOffset = getOffset() - (int)distance;
+			commentText = lastComment;
+		}
+#endif
+	}
 
 	void document(UriLocationTree* node)
 	{
@@ -744,6 +748,7 @@ private:
 
 			while (currentType != JitTokens::closeBrace && !isEOF())
 			{
+				captureDocumentation();
 				const auto valueLocation = getLocation();
 				Identifier valueId;
 
@@ -761,8 +766,11 @@ private:
 
 				if (matchIf(JitTokens::assign_))
 				{
-					if(matchIf(JitTokens::literal))
+					if (currentType == JitTokens::literal)
+					{
 						value = (int)currentValue;
+						skip();
+					}
 				}
 
 				auto enumValue = new hise::UriLocationTree(currentScope);
@@ -772,6 +780,7 @@ private:
 				enumValue->fillLocation(valueLocation);
 				enumValue->category = "constant";
 				enumValue->data->setProperty("value", value);
+				document(enumValue);
 
 				if (!matchIf(JitTokens::comma))
 					break;

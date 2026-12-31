@@ -59,7 +59,7 @@ struct GraphFoundationTests : public FilterableUnitTest
 			input.source = "const sweep normal {0.0, 0.5, 1.0};\n"
 			               "using Inverter = { 1.0 - input };\n"
 			               "/** Check gain. */\n"
-			               "test normal[sampleRate:44100] => Inverter => ? => {1.0, 0.5, 0.0} ~0.01?;";
+			               "run normal[sampleRate:44100] => Inverter => ? => {1.0, 0.5, 0.0} ~0.01?;";
 			auto result = Graph::compile(input, catalogue);
 			for (const auto& issue : result.errors) expect(false, issue.errorMessage);
 			expectEquals((int)result.cableTests.size(), 1);
@@ -81,9 +81,9 @@ struct GraphFoundationTests : public FilterableUnitTest
 			input.source = "const sweep normal {0.0, 0.5, 1.0};\n"
 			               "const sweep inv {1.0, 0.5, 0.0};\n"
 			               "/** Linear crossfade. */\nusing Fade = control.xfader[Mode:Linear];\n"
-			               "test normal => Fade => (/** Dry. */ inv? | /** Wet. */ normal?);\n"
-			               "test 0.5 => { 1.0 - input } => 0.5? => { $gain -> $db } => -6.02 ~0.01?;\n"
-			               "test 500 <=> { 30 .. 18000 $hz -> $ms } => 2?;";
+			               "run normal => Fade => (/** Dry. */ inv? | /** Wet. */ normal?);\n"
+			               "run 0.5 => { 1.0 - input } => 0.5? => { $gain -> $db } => -6.02 ~0.01?;\n"
+			               "run 500 <=> { 30 .. 18000 $hz -> $ms } => 2?;";
 			auto binding = Graph::bind(input, {}, catalogue, true);
 			auto library = Graph::expand(input, catalogue, std::move(binding), {}, false);
 			for (const auto& issue : library.errors) expect(false, issue.errorMessage);
@@ -102,7 +102,7 @@ struct GraphFoundationTests : public FilterableUnitTest
 				expectEquals((int)library.cableTests[1].probes.size(), 2);
 				expect(library.cableTests[1].network.toXmlString().contains("control.converter"));
 			}
-			for (auto source : { "test {} => ?;", "test {1, 2} => {1}?;", "test 1 => 1 ~-1?;" })
+			for (auto source : { "run {} => ?;", "run {1, 2} => {1}?;", "run 1 => 1 ~-1?;" })
 			{
 				input.source = source;
 				expect(!Graph::compile(input, catalogue).errors.isEmpty());

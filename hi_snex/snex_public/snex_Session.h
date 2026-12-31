@@ -13,6 +13,25 @@ namespace jit
 {
 /** Compile one disposable cable network and report all observations and failures synchronously. */
 using CableAssertion = std::function<void(const String&, const String&, const hise::UriLocation&)>;
+/** A standalone library's production source, including private handwritten node interfaces for DSL binding. */
+struct LibraryTestSource
+{
+	/** Resolve production includes before binding the original DSL blocks. */
+	bool prepare(const Diagnostics::Source& source, const ExternalPreprocessorDefinition::List& definitions,
+	             hise::UriErrorLogger& logger, bool suites = false);
+
+	/** Validate production, then execute the ordered plan in one fresh library instance. */
+	bool runLibraryTests(const std::vector<scriptnode::dsl::Compiler::CableTest>& runs,
+	                     hise::UriErrorLogger& logger, const CableAssertion& record, int& passed) const;
+
+	Diagnostics::Report::Ptr analysis;
+	Diagnostics::Source original;
+	ExternalPreprocessorDefinition::List scopeDefinitions;
+	String processed;
+	StringArray linked;
+	UriLocationBuilder::Ptr locations;
+	bool hasTests = false;
+};
 bool runCableTest(const scriptnode::dsl::Compiler::CableTest& test, hise::UriErrorLogger& logger,
                   const CableAssertion& record);
 }

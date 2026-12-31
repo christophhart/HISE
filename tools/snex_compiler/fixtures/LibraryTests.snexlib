@@ -1,0 +1,47 @@
+namespace mystuff
+{
+    struct Counter
+    {
+        int value = 42;
+        #test
+        int inspect() { return value; }
+        #endtest
+    };
+}
+
+#test
+enum unit_tests
+{
+    /** A new counter starts at 42. */
+    defaultValue = 0,
+    assignment,
+    /** The setup method ran exactly once. */
+    runCount
+};
+
+int testRun = 0;
+
+/** Check construction and assignment on a single instance. */
+void testCounter()
+{
+    mystuff::Counter obj;
+    Console.expect(obj.inspect() == 42, unit_tests::defaultValue);
+    obj.value = 100;
+    Console.expect(obj.inspect() == 100, unit_tests::assignment);
+    testRun++;
+}
+
+void verifyCount()
+{
+    Console.expect(testRun == 1, unit_tests::runCount);
+}
+#endtest
+
+#lib
+export namespace mystuff;
+using Inverter = { 1.0 - input };
+run testCounter();
+run 0.0 => Inverter => 1.0?;
+/** Check shared state after the cable run. */
+run verifyCount();
+#endlib

@@ -23,6 +23,21 @@ Neither the tree nor reconstructed graph text is executable SNEX. Keep authoring
   tree and source mappings after `NetworkWriter`. Only `convert()` reads a tree back into DSL. Source analysis
   rejects executable expansion of active graphs until SNEX generation is connected.
 
+### Standalone library runs
+
+The library preprocessor masks `#test` through `#endtest` before resolving includes or collecting namespaces.
+`test-library` binds the active `#lib` blocks in order and validates production SNEX without the test API.
+Only the requested library's second pass enables `compileLibrarySuites`. The conditional stack includes
+active test code in its original scope. There is no namespace wrapper. The linker masks test regions in
+imported source before composition, including inside native namespaces. `UriLocationBuilder` maps composed
+lines back to quoted source files.
+
+`Output::cableTests` is an ordered plan. A nonempty `suiteName` selects a handwritten method rather than a
+network. `jit::LibraryTestSource::prepare` resolves private nodes before binding the DSL, and `runLibraryTests`
+validates all selected root function signatures before execution. Without active test sections, production
+functions can run directly. With test sections, the interpreter retains one instance across calls, records
+`Console.expect` locations at runtime and looks up descriptions in host metadata. Cable statements still get independent JIT networks. `test-cables` ignores method calls.
+
 ### Cable test lowering
 
 `Compiler::Input::compileCableTests` selects disposable single-parameter test trees instead of the exported

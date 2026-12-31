@@ -180,37 +180,46 @@ Without tests it only validates. Discovery and consumer imports do not run tests
 consumers and exports.
 
 ```cpp
-enum unit_tests { defaultValue = 0, assignment };
-
 namespace mystuff
 {
     struct SuperClass { int value = 42; };
 }
 
-namespace libtest
+#test
+enum unit_tests { defaultValue = 0, assignment };
+
+/** Checks default initialisation and assignment with one shared object. */
+void testMyClass()
 {
-    /** Checks default initialisation and assignment with one shared object. */
-    void testMyClass()
-    {
-        mystuff::SuperClass obj;
-        Console.expect(obj.value == 42, unit_tests::defaultValue);
-        obj.value = 100;
-        Console.expect(obj.value == 100, unit_tests::assignment);
-    }
+    mystuff::SuperClass obj;
+    Console.expect(obj.value == 42, unit_tests::defaultValue);
+    obj.value = 100;
+    Console.expect(obj.value == 100, unit_tests::assignment);
 }
+#endtest
 
 #lib
 export namespace mystuff;
-test testMyClass;
+run testMyClass();
+run 0.0 => { 1.0 - input } => 1.0?;
 #endlib
 ```
 
-- Reserve `libtest` as a namespace only during library compilation, not a global SNEX keyword. Reject
-  `export namespace libtest;` and production dependencies on `libtest`. Tests may use private implementations.
-- `test name;` selects the parameterless `void` suite `libtest::name()`. Do not automatically run helpers.
+- `run` replaces the L5.2 `test` statement in both `#graph` and `#lib`, without a compatibility alias.
+  Cable runs work in both contexts. Handwritten suite calls are limited to `#lib` in L5.3.
+- `#test` / `#endtest` is a compiler-controlled conditional, not a scope. Only the library under test enables
+  it, equivalent to `#if 1` there and `#if 0` during discovery, imports, exports and production validation.
+  Preserve ordinary name resolution, including within structs. Do not inject or reserve a namespace.
+  Exclude test-only dependencies from consumers. Semantic errors in tests must not break imports.
+- `run name();` invokes a root `void name()` function, whether production or test-only. It does not require
+  a `#test` block. Tests may use private implementations. Do not automatically run helpers.
+  Use directive Javadoc, then method Javadoc, then a generated suite description as host-side metadata.
   Retain `unit_tests` and indexed `Console.expect()` so one setup can serve multiple independently named assertions.
   Use Javadoc on each `unit_tests` member as its assertion description, falling back to the member name.
   Preserve the member identity and suite description separately.
+- Use one fresh SNEX instance per standalone library run. Declared suites share mutable state in declaration
+  order, like methods on one `juce::UnitTest` instance. Interleaved cable tests do not reset that state.
+  A final suite may check an author-maintained call count with an indexed `Console.expect()`.
 
 ## L5.2 DSL cable test decisions
 
@@ -223,16 +232,17 @@ compilation, not discovery or consumer imports. L5.3 extends the same reporting 
 /** Inverts a normalised input and converts it to decibels. */
 using Inverter = { 1.0 - input } => { $gain -> $db };
 
-test 0.75 => Inverter => -12.0 ~0.1?;
+// Migrated to the L5.3 run keyword.
+run 0.75 => Inverter => -12.0 ~0.1?;
 /** Full input must produce silence. */
-test 1.0 => Inverter => -100.0?;
-test 0.2 => { += 0.3 } => { *= 2 } => 1.0?;
+run 1.0 => Inverter => -100.0?;
+run 0.2 => { += 0.3 } => { *= 2 } => 1.0?;
 
 const sweep normal { 0.0, 0.5, 1.0 };
 const sweep inv { 1.0, 0.5, 0.0 };
-test normal => { 1.0 - input } => inv? => { $gain -> $db } => ?;
-test normal => control.xfader[Mode:Linear] => (inv? | normal?);
-test {0.0, 0.5, 1.0}[sampleRate:48000] => { *= 0.5 } => {0.0, 0.25, 0.5}?;
+run normal => { 1.0 - input } => inv? => { $gain -> $db } => ?;
+run normal => control.xfader[Mode:Linear] => (inv? | normal?);
+run {0.0, 0.5, 1.0}[sampleRate:48000] => { *= 0.5 } => {0.0, 0.25, 0.5}?;
 ```
 
 - Compile a disposable one-parameter network through the production graph-to-SNEX JIT, not an interpreter,
@@ -265,7 +275,7 @@ test {0.0, 0.5, 1.0}[sampleRate:48000] => { *= 0.5 } => {0.0, 0.25, 0.5}?;
   observations produce `[INFO]` with one scalar or brace-form sweep per probe. L6 routes live values to an
   `InplaceDebugValue` at the definition. Publish only the latest value through preallocated lock-free storage
   from audio callbacks; format and log off the audio thread. Strip authoring probes from production exports.
-- For both forms use the same documentation for hover and failures: explicit Javadoc on `test` first, then the
+- For both forms use the same documentation for hover and failures: explicit Javadoc on `run` first, then the
   referenced SNEX method or DSL `using` declaration, then the test name or original cable expression. Do not
   arbitrarily inherit from multiple named transforms. Keep SNEX assertion names and source locations in failures.
 - Associate each numeric assertion index with host-side metadata for the resolved test description and a separate

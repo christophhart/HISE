@@ -62,6 +62,7 @@ struct LibraryExpansion
 		if (input.compileCableTests)
 			for (auto& test : graph.tests)
 			{
+				if (test.suiteName.isNotEmpty()) continue;
 				properties(test.input.properties, root);
 				outputs(test.input.outputs, root);
 			}

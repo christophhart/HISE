@@ -37,7 +37,7 @@ struct Parser : public TokenIterator<GraphToken>, public PassBase
 				errors.push_back({ symbol.second, "Declare constant before use: " + symbol.first });
 		for (auto& test : ast.tests)
 		{
-			if (test.description.isNotEmpty()) continue;
+			if (test.suiteName.isNotEmpty() || test.description.isNotEmpty()) continue;
 			StringArray names;
 			auto collect = [&](auto& self, const Outputs& outputs) -> void
 			{
@@ -326,7 +326,7 @@ private:
 		}
 		if (interfaceOnly && currentType != T::const_ && currentType != T::using_)
 			location.throwError("Expected const, using or export in #parameters");
-		if (currentType == T::identifier && currentValue.toString() == "test")
+		if (currentType == T::identifier && currentValue.toString() == "run")
 		{
 			parseTest(comment);
 			return;
@@ -440,7 +440,7 @@ private:
 			}
 		}
 		else
-			location.throwError("Expected const, using, define, template, import, export, test, .class or @id");
+			location.throwError("Expected const, using, define, template, import, export, run, .class or @id");
 
 		match(T::semicolon);
 	}
@@ -668,6 +668,22 @@ private:
 		document(test.offset, comment);
 		test.description = description(comment);
 		skip();
+		if (currentType == T::identifier)
+		{
+			auto look = static_cast<const TokenIterator<T>&>(*this);
+			look.skip();
+			if (look.currentType == T::openParen)
+			{
+				if (!library) location.throwError("SNEX suite calls are only allowed in #lib");
+				test.suiteName = identifier();
+				match(T::openParen);
+				if (!matchIf(T::closeParen)) location.throwError("SNEX suite calls take no arguments");
+				test.end = getOffset() + 1;
+				match(T::semicolon);
+				ast.tests.push_back(std::move(test));
+				return;
+			}
+		}
 		auto& input = test.input;
 		input.name = "Input";
 		input.offset = getOffset();

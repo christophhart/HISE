@@ -100,9 +100,49 @@ keys fail; collection rows concatenate and are checked together.
 - Unmatched graph controls default to `0 .. 1`, `DefaultValue` to the minimum and current `Value` to the
   default. See [ParameterRecords](../../tools/snex_compiler/graph_tests/ParameterRecords.snex).
 
+## Standalone library tests
+
+Use `snex_compiler test-library --input:MyLibrary.snexlib` to validate a library without a consumer.
+A library without runs only needs to compile. In `#lib`, interleave parameterless `void` calls with cable
+checks. Use `run` in both `#lib` and `#graph` for cables; the previous `test` statement is no longer accepted.
+Only `#lib` accepts method calls.
+
+```cpp
+int count = 0;
+void setup() { count++; }
+
+#test
+enum unit_tests
+{
+    /** Setup ran exactly once. */
+    setupCount
+};
+/** Check the state shared by the declared methods. */
+void verify() { Console.expect(count == 1, unit_tests::setupCount); }
+#endtest
+
+#lib
+run setup();
+run 0.0 => { 1.0 - input } => 1.0?;
+run verify();
+#endlib
+```
+
+`run` selects what to execute: any root `void name()` function, including production functions such as
+`setup` above. Calls share one fresh instance per invocation, in declaration order, even across cable runs.
+
+`#test` selects what to compile. It behaves like `#if 1` during the library's test pass and `#if 0` during
+production validation and imports. It introduces no scope. Put test-only helpers, includes and `unit_tests`
+inside it. You can also use it inside a struct to expose an inspection method only during testing.
+Tests can use private code. Imported libraries never have their tests enabled.
+
+Use a separate enum index for each assertion. Failure reports use Javadoc on `run`, then on the method,
+then the method name. An enum member's Javadoc supplements its name. See the
+[complete example](../../tools/snex_compiler/fixtures/LibraryTests.snexlib).
+
 ## Cable tests and observations
 
-Use `snex_compiler test-cables --input:MyNetwork.snex` or pass a `.snexlib` file. Each active `test` in
+Use `snex_compiler test-cables --input:MyNetwork.snex` or pass a `.snexlib` file. Each active cable `run` in
 `#graph` or `#lib` runs in a disposable JIT network, not an interpreter. The runner prepares once per
 statement and injects each input in order. Only the requested file's tests run, not those of imported
 libraries. Normal graph conversion does not execute tests. `?` in an ordinary cable marks an observation
@@ -114,16 +154,16 @@ const sweep normal { 0.0, 0.5, 1.0 };
 const sweep inv { 1.0, 0.5, 0.0 };
 using Inverter = { 1.0 - input };
 
-test normal => Inverter => inv?;
-test normal => control.xfader[Mode:Linear] => (inv? | normal?);
-test 0.5 => Inverter => ? => { $gain -> $db } => -6.02 ~0.01?;
-test {0.0, 0.5, 1.0}[sampleRate:48000] => { *= 0.5 } => {0.0, 0.25, 0.5}?;
+run normal => Inverter => inv?;
+run normal => control.xfader[Mode:Linear] => (inv? | normal?);
+run 0.5 => Inverter => ? => { $gain -> $db } => -6.02 ~0.01?;
+run {0.0, 0.5, 1.0}[sampleRate:48000] => { *= 0.5 } => {0.0, 0.25, 0.5}?;
 ```
 
 Inputs use the same cable operators and parameter properties as `Parameters:`. `sampleRate` is a test
 setting in Hz (default 48000), not a parameter field. Non-empty input and expected sweeps must match in
 length. Each asserted output has its own expected values and absolute tolerance (default `0.001`). Only
-`test` permits an expected value before `?`. Bare `?` prints an `[INFO]` value or sweep without adding
+`run` permits an expected value before `?`. Bare `?` prints an `[INFO]` value or sweep without adding
 an assertion. Javadoc may label the test or an individual measurement. Missing delivery and failures
 report the `?` location, branch, input and sweep index. A failure does not stop the rest of the sweep.
 

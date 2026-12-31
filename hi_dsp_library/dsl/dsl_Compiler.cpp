@@ -126,6 +126,15 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	{
 		for (const auto& test : parser.ast.tests)
 		{
+			if (test.suiteName.isNotEmpty())
+			{
+				auto& result = output.cableTests.emplace_back();
+				result.suiteName = test.suiteName;
+				result.description = test.description;
+				result.location = input.locationAt(test.offset);
+				continue;
+			}
+
 			auto request = input;
 			request.compileCableTests = false;
 			request.enableCableProbes = true;

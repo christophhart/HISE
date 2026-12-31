@@ -103,6 +103,12 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		break;
 #endif
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
+	case Action::TestLibrary:
+		d.modeName = "test-library";
+		d.modeDescription = "Validate a standalone .snexlib and execute its declared runs in order";
+		d.options[Options::InputFile] = ArgMode::Required;
+		d.options[Options::Preprocessor] = ArgMode::Optional;
+		break;
 	case Action::TestCables:
 		d.modeName = "test-cables";
 		d.modeDescription = "Run cable tests in the active #graph and #lib blocks of a source file";
@@ -503,7 +509,8 @@ InvocationResult CommandLineRunner::finish(int code)
 			}
 		};
 
-		const bool showSource = selectedMode.action == Action::ExpandGraph || selectedMode.action == Action::TestCables;
+		const bool showSource = selectedMode.action == Action::ExpandGraph || selectedMode.action == Action::TestCables
+		                     || selectedMode.action == Action::TestLibrary;
 		for (const auto& m : messages)
 		{
 			if (m.errorType == UriError::Profile)
@@ -872,7 +879,7 @@ int CommandLineRunner::convertNetwork()
 #endif
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
-int CommandLineRunner::testCables()
+int CommandLineRunner::runSourceTests(bool standalone)
 {
 	using Graph = scriptnode::dsl::Compiler;
 	const auto file = getFileFromOption(Options::InputFile);
@@ -901,7 +908,14 @@ int CommandLineRunner::testCables()
 
 	jit::GlobalScope scope;
 	scope.setPreprocessorDefinitions(preprocessors, false);
+	if (standalone && !file.hasFileExtension("snexlib"))
+		throw UriError::fail("Expected a .snexlib file");
 	jit::Preprocessor pp(text);
+	if (standalone)
+	{
+		// The library compiler resolves includes separately for production and test code.
+		pp.libraryInclude = [](int, const String&, bool) { return true; };
+	}
 	pp.setCurrentFileName(base.uri);
 	pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
 	auto definitions = scope.getPreprocessorDefinitions();
@@ -923,8 +937,11 @@ int CommandLineRunner::testCables()
 	for (const auto& block : blocks)
 		if (block.parameters) pp.blocksFound.push_back(block);
 	jit::Diagnostics::Source source { text, base, getChannelCount(), false, project->sourceLibraries };
-	auto analysis = jit::Diagnostics::inspect(source, processed, pp);
-	for (const auto& issue : analysis->blockIssues) report(issue);
+	jit::LibraryTestSource library;
+	if (standalone && !library.prepare(source, scope.getPreprocessorDefinitions(), *this)) return 1;
+	auto analysis = standalone ? library.analysis : jit::Diagnostics::inspect(source, processed, pp);
+	if (!standalone)
+		for (const auto& issue : analysis->blockIssues) report(issue);
 
 	scriptnode::metadata::Catalogue catalogue;
 	if (auto r = scriptnode::metadata::Catalogue::createBuiltin(catalogue); r.failed())
@@ -961,10 +978,13 @@ int CommandLineRunner::testCables()
 	{
 		assertions.record(*this, name, failure, location);
 	};
-	int total = 0, passed = 0;
+	std::vector<Graph::CableTest> runs;
+	if (standalone && !libraries.blocks.count(file.getFileNameWithoutExtension().upToFirstOccurrenceOf(".", false, false)))
+		throw UriError::fail("Missing library entry #lib block");
 	for (const auto& block : blocks)
 	{
 		if (block.parameters) continue;
+		if (standalone && !block.library) throw UriError::fail("Expected #lib, not #graph");
 		auto input = makeInput(block);
 		input.compileCableTests = true;
 		Graph::Output result;
@@ -978,24 +998,36 @@ int CommandLineRunner::testCables()
 		{
 			locate(test.location);
 			for (auto& probe : test.probes) locate(probe.location);
-			++total;
-			try
-			{
-				if (jit::runCableTest(test, *this, record)) ++passed;
-			}
-			catch (UriError& e)
-			{
-				if (e.uri.isEmpty()) e.fillLocation(test.location);
-				report(e);
-			}
+			if (standalone || test.suiteName.isEmpty()) runs.push_back(std::move(test));
 		}
 	}
-	if (total == 0)
+	if (errorCode) return errorCode;
+	int passed = 0;
+	const int total = (int)runs.size();
+	if (standalone)
+	{
+		if (!library.runLibraryTests(runs, *this, record, passed))
+			return 1;
+	}
+	else for (const auto& test : runs)
+	{
+		try
+		{
+			if (jit::runCableTest(test, *this, record)) ++passed;
+		}
+		catch (UriError& e)
+		{
+			if (e.uri.isEmpty()) e.fillLocation(test.location);
+			report(e);
+		}
+	}
+	if (!standalone && total == 0)
 	{
 		if (!errorCode) logError("No active cable tests in " + base.uri);
 		return 1;
 	}
-	logMessage("Cable tests passed: " + String(passed) + "/" + String(total) + "; assertions: "
+	logMessage(String(standalone ? "Library tests passed: " : "Cable tests passed: ")
+	           + String(passed) + "/" + String(total) + "; assertions: "
 	           + String(assertions.total - assertions.failed) + "/" + String(assertions.total));
 	return passed == total ? errorCode : 1;
 }
@@ -2167,7 +2199,8 @@ int CommandLineRunner::performAction()
 		case Action::ExpandGraph:
 			return expandGraph();
 		case Action::TestCables:
-			return testCables();
+		case Action::TestLibrary:
+			return runSourceTests(selectedMode.action == Action::TestLibrary);
 #endif
 		case Action::Compile:
 			return compile();

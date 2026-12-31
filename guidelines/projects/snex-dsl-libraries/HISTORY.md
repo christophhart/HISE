@@ -267,3 +267,36 @@ using NewChain = current::myNode;
 - Check that the same probe observes by default and asserts by index with default tolerance `0.001`. Update every expected value before each injection. Only `Value` is visible in HISE and DSL completion.
 - Check direct placement of `analyse.cable_probe` in the HISE node browser, live numeric display and debug JIT support. Verify production exports remove explicit probes and their connections without losing sibling targets or rejecting compilation.
 - Reject audio chains. Verify discovery, consumer imports and exports do not run tests or add runtime test nodes. Update DSL and pipeline documentation and examples.
+
+
+## L5.3 - Compile standalone libraries and run SNEX test suites
+
+### Implementation reflection
+
+#### Discoveries
+
+- SNEX namespace bodies bypassed the ordinary enum parser. Reusing its enum handling allows unit_tests inside the implicit libtest namespace.
+- The linker copies original exported namespace bodies, so test sections inside structs must be masked before composition to avoid reactivating dependency tests in the importing library's authoring pass.
+- Using the existing conditional preprocessor stack instead of an implicit test namespace eliminated wrapper offset mapping, reserved-name checks and namespace-specific metadata lookup. Quoted includes still require source mapping.
+
+#### Friction
+
+- Binding the raw library before preparing its quoted includes hid wrapped nodes from standalone DSL imports. Preparing production interfaces first fixed this; the regression now exercises a private wrapped node from a suite.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off standalone library validation and mixed runs after reviewing the conditional #test simplification and FunctionData execution. Final Debug verification: 371 automated tests and fixture 3/3 runs, 4/4 assertions.
+
+- Implement [standalone SNEX suites](SPEC.md#l53-snex-suite-decisions) using the L5.2 test directive and reporting infrastructure. Keep F5 editor wiring in L6.
+
+### Acceptance
+
+- Migrate cable statements from `test` to `run` in `#graph` and `#lib`, including fixtures, regressions and docs.
+  Reject the old spelling. Check `run name();` in `#lib` selects root `void()` functions with or without `#test`.
+- Check conditional members inside structs, ordinary namespace names and exclusion of imported test sections.
+- Compile a library with no consumer, with and without tests. Check independent indexed assertions sharing setup,
+  private access, production isolation and no execution on save or import. Verify that semantic errors and missing
+  includes inside `#test` fail standalone testing but do not break consumers.
+- Verify a counter shared across suites survives an intervening cable test and starts fresh on the next run.
+- Check `unit_tests` member Javadoc and name fallback alongside suite descriptions for multiple assertions in one method.
+- Verify mixed cable and SNEX test order, failure documentation, original assertion locations and exclusion from exports. Cover CLI execution and examples.

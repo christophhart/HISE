@@ -159,6 +159,22 @@ void process(ProcessData<2>& data) { filter.process(data); }
 The host supplies opaque instances. The standalone compiler does not load project DLLs. A parent SNOB
 contains direct logical dependency IDs, not the child artifacts. Keep those artifacts available when loading it.
 
+## Validate and test a standalone library
+
+```sh
+snex_compiler test-library --input:tools/snex_compiler/fixtures/LibraryTests.snexlib
+```
+
+The [example](fixtures/LibraryTests.snexlib) reports `Library tests passed: 3/3; assertions: 4/4`.
+No consumer, audio export or JavaScript metadata is needed. With no runs, validation alone succeeds.
+A compile error or failed assertion returns a nonzero exit code. Use `-DNAME=1` for conditional compilation.
+
+Write `run name();` in `#lib` to invoke a root `void name()` function, including production functions.
+`#test` / `#endtest` conditionally includes code without adding a scope. Calls share state and execute
+in declaration order alongside cable runs. Imported tests are excluded. The old cable statement keyword
+`test` has been replaced by `run` in both `#lib` and `#graph`. See
+[standalone library tests](../../guidelines/snex/graph-dsl.md#standalone-library-tests).
+
 ## Test scalar cable chains
 
 Run the [included example](fixtures/Cables.snex) from the repository root:
@@ -174,14 +190,14 @@ You can also pass your own `.snexlib` file. No audio export or JavaScript metada
 const sweep normal {0.0, 0.5, 1.0};
 using Inverter = { 1.0 - input };
 /** Check both the linear and decibel values. */
-test normal => Inverter => {1.0, 0.5, 0.0}? => { $gain -> $db } => {0.0, -6.02, -100.0} ~0.01?;
-test normal => Inverter => ?;
+run normal => Inverter => {1.0, 0.5, 0.0}? => { $gain -> $db } => {0.0, -6.02, -100.0} ~0.01?;
+run normal => Inverter => ?;
 #endgraph
 ```
 
-The JIT compiles one network per active test. Bare `?` prints the observed sweep, without increasing the
+The JIT compiles one network per active cable `run` statement. Bare `?` prints the observed sweep, without increasing the
 assertion count. Failures report the measurement location and return a nonzero exit code, as does a file
-with no active tests. Use `-DNAME=1` for conditional tests. See [cable tests](../../guidelines/snex/graph-dsl.md#cable-tests-and-observations).
+with no active cable runs. This command ignores handwritten suites. Use `-DNAME=1` for conditional tests. See [cable tests](../../guidelines/snex/graph-dsl.md#cable-tests-and-observations).
 
 ## Convert between graph DSL and network XML
 

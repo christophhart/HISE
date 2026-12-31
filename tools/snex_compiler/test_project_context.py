@@ -60,16 +60,16 @@ class ProjectContext(unittest.TestCase):
 const sweep normal {0.0, 0.5, 1.0};
 const sweep inv {1.0, 0.5, 0.0};
 using Inverter = { 1.0 - input };
-test normal => Inverter => inv? => { $gain -> $db } => {0.0, -6.02, -100.0} ~0.01?;
-test normal => control.xfader[Mode:Linear] => (inv? | normal?);
-test normal => control.xfader[Mode:Linear] => (_ | normal?);
-test normal => ({ *= 0.5 } => {0.0, 0.25, 0.5}?, Inverter => /** Observe. */ ?);
-test {1, 10, 100, 1000}[sampleRate:96000] => { $ms -> $samples } => {96, 960, 9600, 96000}?;
-test 500 <=> { 30 .. 18000 $hz -> $ms } => 2?;
-test 0 => 0.001?;
-test 0 => 0.125 ~0.125?;
-test normal => { $norm -> 0 .. 10 $db } => {0, 5, 10}?;
-test {0, 5, 10} => { 0 .. 10 $db -> $norm } => normal?;
+run normal => Inverter => inv? => { $gain -> $db } => {0.0, -6.02, -100.0} ~0.01?;
+run normal => control.xfader[Mode:Linear] => (inv? | normal?);
+run normal => control.xfader[Mode:Linear] => (_ | normal?);
+run normal => ({ *= 0.5 } => {0.0, 0.25, 0.5}?, Inverter => /** Observe. */ ?);
+run {1, 10, 100, 1000}[sampleRate:96000] => { $ms -> $samples } => {96, 960, 9600, 96000}?;
+run 500 <=> { 30 .. 18000 $hz -> $ms } => 2?;
+run 0 => 0.001?;
+run 0 => 0.125 ~0.125?;
+run normal => { $norm -> 0 .. 10 $db } => {0, 5, 10}?;
+run {0, 5, 10} => { 0 .. 10 $db -> $norm } => normal?;
 #endgraph
 ''', encoding='ascii')
         output = self.cli('test-cables', f'--input:{file}')
@@ -77,21 +77,143 @@ test {0, 5, 10} => { 0 .. 10 $db -> $norm } => normal?;
         self.assertIn('Observe. = {1.0, 0.5, 0.0}', output)
         file.write_text('''#graph <Cables>
 /** Check gain. */
-test {0.0, 1.0} => {1.0 - input} => /** Inverted. */ {1.0, 0.2}?;
-test 0.5 => 0.5?;
+run {0.0, 1.0} => {1.0 - input} => /** Inverted. */ {1.0, 0.2}?;
+run 0.5 => 0.5?;
 #endgraph
 ''', encoding='ascii')
         output = self.cli('test-cables', f'--input:{file}', fail=True)
         for part in ('Check gain.', 'Inverted.', 'sweep[1]', 'actual 0.0', 'Line 3(', 'passed: 1/2'):
             self.assertIn(part, output)
 
+    def test_reject_legacy_cable_keyword(self):
+        for name, start, end in (('Cables.snex', '#graph <Cables>', '#endgraph'),
+                                 ('wire.1.0.0.snexlib', '#lib', '#endlib')):
+            with self.subTest(name=name):
+                file = self.root / name
+                # A valid run prevents an ignored legacy statement from failing for lack of tests.
+                file.write_text(f'{start}\nrun 0 => 0?;\ntest 1 => 1?;\n{end}\n', encoding='ascii')
+                output = self.cli('test-cables', f'--input:{file}', fail=True)
+                self.assertIn('Line 3(', output)
+
+    def test_library_runs(self):
+        file = self.root / 'LibraryTests.snexlib'
+        fixture = (Path(__file__).parent / 'fixtures' / file.name).read_text()
+        args = ('test-library', f'--input:{file}')
+        file.write_text(fixture)
+        for _ in range(2):
+            self.assertIn('Library tests passed: 3/3; assertions: 4/4', self.cli(*args))
+        self.assertIn('Cable tests passed: 1/1', self.cli('test-cables', args[1]))
+        file.write_text(fixture.replace('== 42', '== 43').replace('== 100', '== 101')
+                        .replace('== 1,', '== 2,').replace('=> 1.0?;', '=> 0.0?;'))
+        output = self.cli(*args, fail=True)
+        for part in ('Check construction and assignment', 'unit_tests::defaultValue: A new counter starts at 42.',
+                     'unit_tests::assignment', 'Check shared state after the cable run.', 'unit_tests::runCount',
+                     'passed: 0/3; assertions: 0/4'):
+            self.assertIn(part, output)
+        self.assertLess(output.index('unit_tests::assignment'), output.index('sweep[0]'))
+        self.assertLess(output.index('sweep[0]'), output.index('unit_tests::runCount'))
+        for number, line in enumerate(fixture.splitlines(), 1):
+            if 'Console.expect(' in line:
+                self.assertIn(f'Line {number}(', output)
+
+    def test_library_validation(self):
+        file = self.root / 'Standalone.snexlib'
+        args = ('test-library', f'--input:{file}')
+        source = 'namespace internal { struct Private { int n = 123; }; }\n#lib\n#endlib\n'
+        file.write_text(source)
+        self.assertIn('passed: 0/0', self.cli(*args))
+        file.write_text(source.replace('123', 'missingValue'))
+        self.assertIn('missingValue', self.cli(*args, fail=True))
+        body = '''#test
+        enum unit_tests { value = 7 };
+        void helper() { Console.expect(0, unit_tests::value); }
+        void check() { internal::Private v; Console.expect(v.n == 123, unit_tests::value); }
+        #endtest
+'''
+        good = source.replace('#lib\n', body + '#lib\nrun check();\n')
+        file.write_text(good)
+        self.assertIn('passed: 1/1; assertions: 1/1', self.cli(*args))
+        for before, after, error in [('check();', 'missing();', 'Expected void missing()'),
+                                     ('check();', 'check(1);', 'take no arguments'),
+                                     ('void check()', 'void check(int n)', 'Expected void check()'),
+                                     ('void check()', 'int check()', 'return'),
+                                     ('123;', 'unit_tests::value;', "value can't be resolved"),
+                                     ('run check();', 'run helper();', 'helper() / unit_tests::value'),
+                                     ('run check();', 'export namespace missing;', 'Missing namespace block')]:
+            with self.subTest(after=after):
+                file.write_text(good.replace(before, after))
+                self.assertIn(error, self.cli(*args, fail=True))
+
+    def test_conditional_library_code(self):
+        file = self.root / 'Conditions.snexlib'
+        args = ('test-library', f'--input:{file}')
+        production = '''namespace libtest
+{
+    struct Counter
+    {
+        int n = 0;
+        #test
+        int inspect() { return n; }
+        #endtest
+    };
+}
+libtest::Counter counter;
+void increment() { counter.n++; }
+'''
+        runs = '#lib\nexport namespace libtest;\nrun increment();\n#endlib\n'
+        file.write_text('void increment() {}\n#lib\nrun increment();\n#endlib\n')
+        self.assertIn('passed: 1/1; assertions: 0/0', self.cli(*args))
+        tests = '''#if 0
+#test
+#include "inactive.snex"
+#endtest
+#endif
+#test
+enum unit_tests { state };
+#if ENABLE_CHECK
+void verify() { Console.expect(counter.inspect() == 1, unit_tests::state); }
+#endif
+#endtest
+'''
+        file.write_text(production + tests + runs.replace('#endlib', 'run verify();\n#endlib'))
+        self.assertIn('passed: 2/2; assertions: 1/1', self.cli(*args, '-DENABLE_CHECK=1'))
+        self.assertIn('Expected void verify()', self.cli(*args, '-DENABLE_CHECK=0', fail=True))
+        file.write_text(production.replace('counter.n++;', 'counter.inspect();') + runs)
+        self.assertIn('inspect', self.cli(*args, fail=True))
+
+    def test_library_include_locations(self):
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(parents=True)
+        (libs / 'base.snexlib').write_text('namespace util { struct Value { int n = 7;\n'
+                                           '#test\nvoid hidden() { unresolved(); }\n#endtest\n}; }\n'
+                                           '#test\n#include "notImported.snex"\n#endtest\n'
+                                           '#lib\nexport namespace util; run notImported();\n#endlib\n')
+        file = libs / 'suite.snexlib'
+        file.write_text('''#include <base>
+#test
+enum unit_tests { first, second };
+#include "included.snex"
+void last() { Console.expect(0, unit_tests::second); }
+#endtest
+#lib
+run included();
+run last();
+#endlib
+''')
+        (libs / 'included.snex').write_text('void included()\n{\n    util::Value v;\n'
+                                            '    Console.expect(v.n == 9, unit_tests::first);\n}\n')
+        output = self.cli('test-library', f'--input:{file}', fail=True)
+        self.assertIn('included.snex: Line 4(', output)
+        self.assertIn('suite.snexlib: Line 5(', output)
+        self.assertIn('assertions: 0/2', output)
+
     def test_cable_library_import(self):
         libs = self.root / 'DspNetworks/Libraries'
         libs.mkdir(parents=True)
         (libs / 'wire.1.0.0.snexlib').write_text(
-            '#lib\nusing Inv = { 1.0 - input }; test 0.5 => Inv => 0.1?;\n#endlib\n', encoding='ascii')
+            '#lib\nusing Inv = { 1.0 - input }; run 0.5 => Inv => 0.1?;\n#endlib\n', encoding='ascii')
         root = libs / 'wire.2.0.0.snexlib'
-        root.write_text('#lib\nimport :1.0.0 as prev; test 0.2 => prev::Inv => 0.8?;\n#endlib\n', encoding='ascii')
+        root.write_text('#lib\nimport :1.0.0 as prev; run 0.2 => prev::Inv => 0.8?;\n#endlib\n', encoding='ascii')
         output = self.cli('test-cables', f'--input:{root}')
         self.assertIn('Cable tests passed: 1/1', output)
 
@@ -321,6 +443,13 @@ namespace storage
 export namespace storage;
 #endlib
 '''
+        # Discovery, imports and both C++ exports must ignore the entire authoring block.
+        tests = '#test\n#include "missing.snex"\nvoid brokenSuite() { missingCall(); }\n#endtest\n'
+        library = library.replace('#lib\n', tests + '#lib\nrun brokenSuite();\n')
+        entry.write_text(library)
+        self.assertIn('missing.snex', self.cli('test-library', f'--input:{entry}', '-DINITIAL=123', fail=True))
+        entry.write_text(library.replace('#include "missing.snex"\n', ''))
+        self.assertIn('missingCall', self.cli('test-library', f'--input:{entry}', '-DINITIAL=123', fail=True))
         entry.write_text(library)
         source = self.root / 'Test.snex'
         raw = '#include <containers>\nstorage::Counter<int> counter;\nint test() { return counter.next(); }\n'
@@ -338,6 +467,8 @@ export namespace storage;
             self.assertNotIn('namespace storage', after)
             self.assertIn('storage::Counter<int> counter;', after)
             self.assertNotIn('#include <containers>', header)
+            for private in ('libtest', 'brokenSuite', 'missing.snex', 'missingCall'):
+                self.assertNotIn(private, header)
 
         check_header(self.cli(*args, '--dump-cpp'))
         hise = Path(__file__).resolve().parents[2]
@@ -384,6 +515,16 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 '''
         for name in ['N1', 'N2']:
             (libs / (name + '.snex')).write_text(node.replace('NodeId', name))
+        entry = libs / 'nlib.snexlib'
+        self.assertIn('passed: 0/0', self.cli('test-library', f'--input:{entry}'))
+        entry.write_text(entry.read_text().replace('#lib\n', '''#test
+enum unit_tests { privateNode };
+void checkTick() { N2<1> n; Console.expect(n.tick() == 1, unit_tests::privateNode); }
+#endtest
+#lib
+run checkTick();
+'''))
+        self.assertIn('passed: 1/1; assertions: 1/1', self.cli('test-library', f'--input:{entry}'))
         self.source.write_text('#graph\nimport nlib; export nlib::Both -> nlib::N1[Level:0.5];\n#endgraph\n')
         self.cli('convert', '--input:' + self.wildcard, '--output:wrapped.xml')
         network = ET.parse(self.root / 'wrapped.xml').getroot()

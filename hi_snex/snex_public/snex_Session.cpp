@@ -5,6 +5,186 @@ namespace snex
 #if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
 namespace jit
 {
+bool LibraryTestSource::prepare(const Diagnostics::Source& source,
+                                const ExternalPreprocessorDefinition::List& definitions,
+                                hise::UriErrorLogger& logger, bool suites)
+{
+	using namespace hise;
+	original = source;
+	scopeDefinitions = definitions;
+	const auto& origin = source.baseLocation;
+	String code = source.code;
+	linked.clear();
+	SourceLibraries::SourceLines lines;
+	auto issue = SourceLibraries::prepareHandwritten(source.sourceLibraries, code, origin, definitions,
+	                                                  &linked, suites, &lines);
+	if (issue.failed())
+	{
+		if (issue.line < 1 && (issue.uri == origin.uri || issue.uri == File(origin.uri).getFileName()))
+		{
+			UriLocationBuilder root(source.code, source.code);
+			root.baseLocation = origin;
+			issue.fillLocation(root.createLocation(jmax(0, issue.charIndex)));
+		}
+		logger.logUriError(UriError::Compilation, issue, sendNotificationSync);
+		return false;
+	}
+
+	Preprocessor pp(code);
+	pp.compileLibrarySuites = suites;
+	pp.setCurrentFileName(origin.uri);
+	pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
+	auto defs = definitions;
+	processed = pp.processWithResult(defs, true);
+	locations = new UriLocationBuilder(code, pp.getResult().failed() ? code : processed);
+	locations->baseLocation = origin;
+	locations->sourceLines = std::move(lines);
+	if (pp.getResult().failed())
+	{
+		auto message = pp.getResult().getErrorMessage();
+		auto error = UriError::fail(message.fromFirstOccurrenceOf(":", false, false));
+		error.fillLocation(locations->createLocation(message.getIntValue()));
+		logger.logUriError(UriError::Compilation, error, sendNotificationSync);
+		return false;
+	}
+
+	hasTests = pp.hasActiveTestBlock;
+	pp.blocksFound.erase(std::remove_if(pp.blocksFound.begin(), pp.blocksFound.end(),
+		[](const auto& b) { return !b.parameters; }), pp.blocksFound.end());
+	auto input = source;
+	input.code = code;
+	analysis = Diagnostics::inspect(input, processed, pp);
+	for (const auto& error : analysis->blockIssues)
+		logger.logUriError(UriError::Compilation, error, sendNotificationSync);
+	return std::none_of(analysis->blockIssues.begin(), analysis->blockIssues.end(),
+	                    [](const UriError& e) { return e.errorType == UriError::Error; });
+}
+
+bool LibraryTestSource::runLibraryTests(const std::vector<scriptnode::dsl::Compiler::CableTest>& runs,
+                                        hise::UriErrorLogger& logger, const CableAssertion& record, int& passed) const
+{
+	using namespace hise;
+	using Callable = SnexCallableObjectBase::RuntimeCallable;
+	const auto& origin = original.baseLocation;
+	auto fail = [&](const UriLocation& location, const String& message)
+	{
+		auto error = UriError::fail(message);
+		error.fillLocation(location);
+		logger.logUriError(UriError::Compilation, error, sendNotificationSync);
+		return false;
+	};
+
+	passed = 0;
+	// Never register the test API or include test dependencies in the production check.
+	for (bool suites : { false, true })
+	{
+		LibraryTestSource authoring;
+		if (suites && !authoring.prepare(original, scopeDefinitions, logger, true)) return false;
+		const auto& program = suites ? authoring : *this;
+		std::map<int, String> assertions;
+		std::map<String, String> descriptions;
+		if (suites && program.analysis->rootScope)
+		{
+			for (auto member : *program.analysis->rootScope)
+			{
+				if (member->category == Identifier("function"))
+					descriptions[member->id.toString()] = member->data->getProperty("documentation").toString();
+				if (member->category != Identifier("enum") || member->id != Identifier("unit_tests")) continue;
+				for (auto item : *member)
+				{
+					auto label = "unit_tests::" + item->id.toString();
+					auto doc = item->data->getProperty("documentation").toString();
+					if (doc.isNotEmpty()) label << ": " << doc;
+					assertions[(int)item->data->getProperty("value")] = label;
+				}
+			}
+		}
+
+		String suite;
+		bool success = true;
+		UriLocation location = origin;
+		GlobalScope scope;
+		scope.setUriClasses(&logger, nullptr, origin);
+		SnexCallableObjectBase::RuntimeCallableList callbacks;
+#if SNEX_INTERPRETER_BACKEND
+		interpreter::Engine* engine = nullptr;
+		if (suites)
+		{
+			auto check = [&](const var::NativeFunctionArgs& args) -> var
+			{
+				auto index = (int)args.arguments[1];
+				auto it = assertions.find(index);
+				String message;
+				if (it == assertions.end()) message = "No unit_tests enum member for index " + String(index);
+				else if (!(bool)args.arguments[0]) message = "condition is false";
+				if (message.isNotEmpty()) success = false;
+				auto label = it == assertions.end() ? String(index) : it->second;
+				record(suite + " / " + label, message, engine ? engine->getDebugLocation() : location);
+				return {};
+			};
+			callbacks.push_back(Callable::createClassDotMethod("void Console.expect(int, int)", check));
+			callbacks.back().isDebugCall = true;
+		}
+#else
+		if (suites) return fail(origin, "Library suites require the SNEX interpreter");
+#endif
+		auto classes = scope.addRuntimeCallables(callbacks);
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(suites);
+		compiler.setUriErrorLogger(&logger, origin);
+		compiler.setLinkedNamespaces(program.linked);
+		using Database = Types::SnexObjectDatabase;
+		auto libraries = Database::resolveLibraries(compiler, original.numChannels, program.analysis->importedLibraries);
+		Database::registerObjects(compiler, original.numChannels, libraries);
+		compiler.getNamespaceHandler().parameterEnums = program.analysis->parameterEnums;
+		auto object = compiler.compilePreprocessedCode(program.processed, program.locations);
+		if (auto result = compiler.getCompileResult(); result.failed())
+		{
+			// ClassCompiler has already sent located parser errors to the logger.
+			if (result.getErrorMessage().startsWith("Line ")) return false;
+			return fail(origin, "Library compilation failed: " + result.getErrorMessage());
+		}
+		if (!suites && hasTests) continue;
+#if SNEX_INTERPRETER_BACKEND
+		engine = dynamic_cast<interpreter::Engine*>(object.getFunctionCollection());
+#endif
+		std::map<String, FunctionData> methods;
+		for (const auto& run : runs)
+		{
+			if (run.suiteName.isEmpty()) continue;
+			const NamespacedIdentifier id { Identifier(run.suiteName) };
+			auto method = object[id];
+			if (!method.isValid() || !method.args.isEmpty() || method.returnType.getType() != Types::ID::Void)
+				return fail(run.location, "Expected void " + id.toString() + "()");
+			methods.emplace(run.suiteName, method);
+		}
+		for (const auto& run : runs)
+		{
+			location = run.location;
+			try
+			{
+				if (run.suiteName.isEmpty())
+				{
+					if (runCableTest(run, logger, record)) ++passed;
+					continue;
+				}
+				suite = run.description.isNotEmpty() ? run.description : descriptions[run.suiteName];
+				if (suite.isEmpty()) suite = run.suiteName + "()";
+				success = true;
+				methods.at(run.suiteName).callVoid();
+				if (success) ++passed;
+			}
+			catch (UriError& e)
+			{
+				if (e.uri.isEmpty()) e.fillLocation(location);
+				logger.logUriError(UriError::Runtime, e, sendNotificationSync);
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
 static scriptnode::analyse::cable_probe* findCableProbe(Compiler& compiler, JitObject& object,
                                                         ValueTree root, const String& nodeId)
 {

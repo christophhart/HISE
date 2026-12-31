@@ -25,6 +25,7 @@ class SourceLibraries : public ReferenceCountedObject
 public:
 	using Ptr = ReferenceCountedObjectPtr<SourceLibraries>;
 	using Files = std::map<String, String>;
+	using SourceLines = std::vector<hise::UriLocation>;
 
 	/** One authoring request owns a lazy capture. Standalone documents use a null Provider::Ptr. */
 	class Provider : public ReferenceCountedObject
@@ -70,6 +71,7 @@ public:
 		};
 
 		std::vector<NativeBlock> namespaces;
+		String productionSource; // Same offsets as the original, with #test sections masked.
 		std::map<int, String> dependencies;
 		StringArray includes, implementationDependencies;
 		scriptnode::dsl::Compiler::Definitions nodes;
@@ -127,10 +129,10 @@ public:
 		const scriptnode::dsl::Compiler::Input& input, const Document& document,
 		const scriptnode::metadata::Catalogue& catalogue, const Preprocessor& preprocessor);
 
-	/** Resolve active project angle includes into a self-contained handwritten compiler input. */
+	/** Resolve active project includes. Enable suites only for the standalone library under test. */
 	static hise::UriError prepareHandwritten(const Provider::Ptr& provider, String& code,
 		const hise::UriLocation& origin, const ExternalPreprocessorDefinition::List& definitions,
-		StringArray* linkedNamespaces = nullptr);
+		StringArray* linkedNamespaces = nullptr, bool compileLibrarySuites = false, SourceLines* lines = nullptr);
 
 	/** Capture saved sources from an explicit project root. Never searches parent directories. */
 	explicit SourceLibraries(const File& projectRoot);
@@ -157,6 +159,8 @@ public:
 private:
 	struct Helpers;
 	struct Traversal;
+	Target libraryRoot(const String& uri) const;
+	bool hasFamily(const String& from, const String& id) const;
 	struct Family
 	{
 		std::map<String, String> releases;

@@ -58,6 +58,7 @@ struct CommandLineRunner : public UriErrorLogger,
 		Lsp,
 		ExpandGraph,
 		TestCables,
+		TestLibrary,
 		Convert,
 		Project,
 		numActions
@@ -230,7 +231,7 @@ private:
 #endif
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
 	int expandGraph();
-	int testCables();
+	int runSourceTests(bool standalone);
 	bool prepareGraphFile(const File& source, String& text, bool singleNetwork);
 #endif
 	int validateInternal(const File& f);

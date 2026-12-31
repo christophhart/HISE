@@ -52,6 +52,8 @@ DECLARE_HNODE_JIT_TOKEN(endif_, "#endif")
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 DECLARE_HNODE_JIT_TOKEN(parameters_, "#parameters")
 DECLARE_HNODE_JIT_TOKEN(endParameters_, "#endparameters")
+DECLARE_HNODE_JIT_TOKEN(test_, "#test")
+DECLARE_HNODE_JIT_TOKEN(endTest_, "#endtest")
 DECLARE_HNODE_JIT_TOKEN(lib_, "#lib")
 DECLARE_HNODE_JIT_TOKEN(endLib_, "#endlib")
 DECLARE_HNODE_JIT_TOKEN(graph_, "#graph")
@@ -91,6 +93,11 @@ struct Preprocessor
 		Array<int> originalIndices;
 	};
 	std::vector<SourceBlock> blocksFound;
+	/** Enable only on the library under test, never on imported sources. */
+	bool compileLibrarySuites = false;
+	bool hasActiveTestBlock = false;
+	/** Mask test sections before copying source into another library's compilation. */
+	String sourceWithoutTests() const;
 	/** Inspect active SNEX outside DSL blocks before macro substitution, at original offsets. */
 	std::function<void(int, const String&)> librarySource;
 	/** Handle active project includes before builtin namespace validation. */
@@ -162,7 +169,7 @@ struct Preprocessor
 
 private:
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	std::vector<Range<int>> graphRanges;
+	std::vector<Range<int>> graphRanges, testRanges;
 #endif
 
 	SnexCallableObjectBase::RuntimeCallableList availableRuntimeMethods;
@@ -271,7 +278,7 @@ private:
 	
 	using TextBlockList = OwnedArray<TextBlock>;
 
-	static juce::String toString(const TextBlockList& blocks);
+	juce::String toString(const TextBlockList& blocks) const;
 
 	TextBlockList parseTextBlocks();
 

@@ -222,6 +222,7 @@ struct Compiler
 
 	struct CableTest
 	{
+		String suiteName; // Empty for cable runs, otherwise the root SNEX function name.
 		String description;
 		hise::UriLocation location;
 		double sampleRate = 48000.0;

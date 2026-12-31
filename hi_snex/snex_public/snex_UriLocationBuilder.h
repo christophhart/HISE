@@ -20,6 +20,7 @@ struct UriLocationBuilder : public juce::ReferenceCountedObject
 	juce::CodeDocument codeDoc;
 	juce::CodeDocument preprocessedDoc;
 	bool resolvePreprocessedCode = false;
+	std::vector<hise::UriLocation> sourceLines; // Before include expansion, indexed by composed line.
 	hise::UriLocation baseLocation;
 };
 

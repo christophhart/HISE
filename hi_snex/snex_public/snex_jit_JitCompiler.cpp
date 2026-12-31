@@ -220,12 +220,12 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 	return compileSource(code, false);
 }
 
-JitObject Compiler::compilePreprocessedCode(const juce::String& code)
+JitObject Compiler::compilePreprocessedCode(const juce::String& code, UriLocationBuilder::Ptr locations)
 {
-	return compileSource(code, true);
+	return compileSource(code, true, locations);
 }
 
-JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreprocessed)
+JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreprocessed, UriLocationBuilder::Ptr locations)
 {
 	compileCount++;
 	lastCode = code;
@@ -268,7 +268,8 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 	
 	{
 		UriErrorLogger::SimpleProfiler sp("location mapping");
-		locationBuilder = new UriLocationBuilder(lastCode, preprocessedCode);
+		locationBuilder = locations;
+		if (locationBuilder == nullptr) locationBuilder = new UriLocationBuilder(lastCode, preprocessedCode);
 		locationBuilder->baseLocation = uriBaseLocation;
 		compiler->setUriLocationBuilder(locationBuilder);
 	}

@@ -114,7 +114,7 @@ public:
 	JitObject compileJitObject(const juce::String& code);
 
 	/** Compile already transformed source after registering its resolved libraries. */
-	JitObject compilePreprocessedCode(const juce::String& code);
+	JitObject compilePreprocessedCode(const juce::String& code, UriLocationBuilder::Ptr locations = {});
 	const juce::String& getPreprocessedCode() const { return preprocessedCode; }
 	void setContext(SnexCallableObjectBase::CreateData::Context context, bool exclusive = false);
 	bool isSnexExclusive() const { return snexExclusive; }
@@ -177,7 +177,7 @@ public:
 
 private:
 
-	JitObject compileSource(const juce::String& code, bool alreadyPreprocessed);
+	JitObject compileSource(const juce::String& code, bool alreadyPreprocessed, UriLocationBuilder::Ptr locations = {});
 
 	friend struct snex::Types::SnexObjectDatabase;
 

@@ -138,7 +138,7 @@ struct GraphAST
 		std::vector<double> values;
 		double sampleRate = 48000.0;
 		int offset = 0, end = 0;
-		String description;
+		String description, suiteName;
 	};
 	std::vector<Test> tests;
 	bool cableTestRoot = false;
