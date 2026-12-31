@@ -303,7 +303,7 @@ SourceLibraries::Target SourceLibraries::resolve(const Dependencies::Edge& edge)
 	const auto& family = it->second;
 
 	if (family.error.isNotEmpty())
-		return fail(family.error);
+		return { {}, id, {}, family.error, it->first };
 
 	const auto& version = pin.isEmpty() ? family.latest : pin;
 	auto release = family.releases.find(version);
@@ -311,7 +311,7 @@ SourceLibraries::Target SourceLibraries::resolve(const Dependencies::Edge& edge)
 	if (release == family.releases.end())
 		return fail("Missing release: " + id + ":" + version);
 
-	return { release->second, id, version, {} };
+	return { release->second, id, version, {}, it->first };
 }
 
 SourceLibraries::Target SourceLibraries::select(Dependencies& deps, const String& from, const String& id,
@@ -384,6 +384,7 @@ SourceLibraries::Document SourceLibraries::readBlocks(const Target& target,
 			auto& input = inserted.first->second;
 			input.source = block.source;
 			input.graphId = id;
+			input.version = target.version;
 			input.originalIndices = block.originalIndices;
 			input.origin.uri = target.path;
 			input.origin.charIndex = block.header;
@@ -403,6 +404,180 @@ SourceLibraries::Document SourceLibraries::readBlocks(const Target& target,
 		doc.blocks.clear();
 
 	return doc;
+}
+
+void SourceLibraries::locate(hise::UriLocation& location) const
+{
+	auto it = files.find(location.uri);
+
+	if (it != files.end())
+	{
+		const auto prefix = it->second.substring(0, location.charIndex);
+		location.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
+		location.col = prefix.length() - prefix.lastIndexOfChar('\n');
+	}
+}
+
+struct SourceLibraries::Traversal
+{
+	using Graph = Composition::Graph;
+	using Key = Composition::Key;
+
+	Graph::Bindings visit(const Target& from, const Graph::Input& input)
+	{
+		auto resolve = [&](const Graph::Import& request, Array<hise::UriError>& errors) -> Graph::Interface
+		{
+			auto fail = [&](const String& message) -> Graph::Interface
+			{
+				auto error = hise::UriError::fail("sn_graph error: " + message);
+				error.fillLocation(request.location);
+				errors.add(error);
+				return {};
+			};
+
+			if (request.relative && from.version.isEmpty())
+				return fail("Relative import requires a versioned library");
+
+			const auto& block = request.name;
+			Target target = from;
+			const bool sameFile = from.path.isNotEmpty() && documents.at(from.path).blocks.count(block);
+
+			// An entry importing its own family can select another release. A helper's bare
+			// import of the entry still refers to its own file, even in an older release.
+			const bool familyImport = block == from.id && (input.graphId == block || request.pin.isNotEmpty());
+
+			if (request.relative || !sameFile || familyImport)
+			{
+				target = sources.select(result.dependencies, from.path, request.relative ? from.id : block, request.pin);
+
+				if (target.error.isNotEmpty())
+					return fail(target.error);
+			}
+			else if (request.pin.isNotEmpty() && request.pin != from.version)
+				return fail("Missing same-file release: " + block + ":" + request.pin);
+
+			auto inserted = documents.try_emplace(target.path);
+			auto& document = inserted.first->second;
+
+			if (inserted.second)
+				document = sources.readBlocks(target, definitions);
+
+			auto propagate = [&](const Array<hise::UriError>& issues) -> Graph::Interface
+			{
+				auto location = request.location;
+				sources.locate(location);
+
+				for (auto error : issues)
+				{
+					if (error.uri == target.path)
+						sources.locate(error);
+
+					error.callstack.emplace_back(block, location);
+					errors.add(error);
+				}
+
+				return {};
+			};
+
+			if (!document.errors.isEmpty())
+				return propagate(document.errors);
+
+			if (!document.blocks.count(block))
+				return fail("Missing #lib block " + block + " in " + target.path);
+
+			const Key key { target.path, block };
+			result.imports.push_back({ request, key });
+			auto cycle = std::find(active.begin(), active.end(), key);
+
+			if (cycle != active.end())
+			{
+				String chain;
+
+				for (; cycle != active.end(); ++cycle)
+					chain << cycle->first << "#" << cycle->second << " -> ";
+
+				return fail("Library import cycle: " + chain + target.path + "#" + block);
+			}
+
+			auto entry = result.blocks.try_emplace(key);
+			auto& bound = entry.first->second;
+
+			if (entry.second)
+			{
+				active.push_back(key);
+				bound = visit(target, document.blocks.at(block));
+				active.pop_back();
+			}
+
+			if (!bound.publicInterface)
+			{
+				// Report the full cause once, not once per path through a diamond.
+				if (!entry.second)
+					return fail("Invalid library block: " + target.path + "#" + block);
+
+				return propagate(bound.errors);
+			}
+
+			const bool friends = request.pin.isNotEmpty() && from.family == target.family
+			                  && input.graphId == block && from.version != target.version;
+			return { bound.publicInterface, friends ? &bound.locals : nullptr };
+		};
+
+		return Graph::bindImports(input, resolve, catalogue, from.path.isNotEmpty());
+	}
+
+	const SourceLibraries& sources;
+	const scriptnode::metadata::Catalogue& catalogue;
+	const ExternalPreprocessorDefinition::List& definitions;
+	Composition result;
+	std::map<String, Document> documents;
+	std::vector<Key> active;
+};
+
+SourceLibraries::Composition SourceLibraries::bind(const scriptnode::dsl::Compiler::Input& input,
+                                                  const scriptnode::metadata::Catalogue& catalogue,
+                                                  const ExternalPreprocessorDefinition::List& definitions) const
+{
+	Traversal traversal { *this, catalogue, definitions };
+	traversal.result.consumer = traversal.visit({}, input);
+	return std::move(traversal.result);
+}
+
+scriptnode::dsl::Compiler::Output SourceLibraries::processGraph(const Provider::Ptr& provider,
+	const scriptnode::dsl::Compiler::Input& input, const scriptnode::metadata::Catalogue& catalogue,
+	bool analyse, const Preprocessor* preprocessor)
+{
+	using Graph = scriptnode::dsl::Compiler;
+	auto local = [&]() { return analyse ? Graph::analyse(input, catalogue) : Graph::compile(input, catalogue); };
+
+	if (!provider || !input.source.contains("import"))
+		return local();
+
+	auto snapshot = provider->getOrCreate();
+
+	if (!snapshot)
+		return local();
+
+	auto binding = preprocessor ? snapshot->bind(input, catalogue, preprocessor->getScopeDefinitions())
+	                            : snapshot->bind(input, catalogue);
+
+	if (binding.dependencies.edges.empty())
+		return local();
+
+	auto result = Graph::expand(input, catalogue, std::move(binding.consumer), std::move(binding.blocks), analyse);
+
+	for (auto* issues : { &result.errors, &result.warnings })
+	{
+		for (auto& issue : *issues)
+		{
+			snapshot->locate(issue);
+
+			for (auto& frame : issue.callstack)
+				snapshot->locate(frame.second);
+		}
+	}
+
+	return result;
 }
 
 bool SourceLibraries::isStale(const Dependencies& deps, const SourceLibraries& replacement) const

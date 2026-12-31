@@ -1,41 +1,6 @@
 # Outstanding work - snex-dsl-libraries
 
-See [SPEC.md](SPEC.md) for proposed semantics and the [original proposal](../../proposals/snex-dsl-libraries.md) for motivation. L4 retains the original `library-proof` scope and pending interview. No implementation or acceptance is implied.
-
-## L3 - Resolve cross-version friendship and incremental composition
-
-- Connect L1 and L2. Resolve `import :1.5.0 as previous;` against the enclosing logical library. Preserve defining scopes, permit same-library private access and limit wildcard forwarding to public names.
-
-### Acceptance
-
-- Check that aliases and forwarded names retain the defining library identity and resolved version, including private templates reached through friendship.
-- Test explicit replacement over wildcard exports, conflicting forwards, side-by-side versions and unchanged lexical bindings. Reject friend access by unrelated or downstream consumers. Report real dependency cycles with files and versions, not legitimate earlier-version imports.
-
-## L4 - Expand cross-file DSL templates and prove library compatibility
-
-- Before implementation, compare L0-L3 with `snex-compile-performance` work on repeated registration, unused libraries and depth scaling. Record which context owns declarations, when specializations are created and how L4 and L5 will use the same lookup rules. Reconcile available changes without waiting for the entire project.
-- Expand imported declarations through the graph pipeline. Bind template arguments at the call site and preserve definition provenance and independent placement identities.
-
-- Start with the single-file `analog.snexlib` example, then move its public block to `analog/analog.snexlib` and its private `<filters>` block to `analog/filters.snexlib`. Allow the helper to omit its explicit block ID after the move.
-- Compile `mylib` versions `1.5.0` and `1.5.1` side by side using version-qualified imports and aliases. Exercise private template reuse between versions, wildcard forwarding and explicit replacement of an exported declaration.
-- Repeat the proof after transferring the library to a second project. Establish the naming, visibility and compatibility model before introducing SNEX type generation.
-
-### Acceptance
-
-- Compare an imported template against the same local template. Add unused exports and check instantiation counts, not just wall time. Verify distinct results for two versions with identical template names and arguments, then replace one version in place and verify fresh results.
-- Moving `analog` from a file to a directory requires no consumer source changes and preserves generated graph behavior. `import analog;` exposes `Saturator`, not `Drive`.
-- Version `1.5.0` defines private `myNodeT<T> = core.gain -> T`, exports `myNode = myNodeT<math.add>` and exports `meter = math.abs`. Version `1.5.1` imports `:1.5.0 as previous`, defines `myNode = previous::myNodeT<math.clear>`, forwards `previous::*` and explicitly exports `myNode`.
-- Compile the following consumer with only the intended stage changing from `math.add` to `math.clear`; `meter` remains forwarded.
-
-```snex
-import mylib:1.5.0 as old;
-import mylib:1.5.1 as current;
-using OldChain = old::myNode;
-using NewChain = current::myNode;
-```
-
-- Reject external access to `old::myNodeT` despite the newer implementation's friend access.
-- Obtain the same results after transferring the library to a second project.
+See [SPEC.md](SPEC.md) for proposed semantics and the [original proposal](../../proposals/snex-dsl-libraries.md) for motivation. L4 retains the original `library-proof` scope. See the [interview and compiler review](SPEC.md#l4-expansion-decisions). No implementation or acceptance is implied.
 
 ## L5 - Compose wrapped SNEX nodes across library boundaries
 

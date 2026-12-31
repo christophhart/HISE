@@ -44,6 +44,12 @@ struct GraphFoundationTests : public FilterableUnitTest
 
 	void runTest() override
 	{
+		if (shouldRunTest("Library expansion"))
+			testLibraryExpansion(*this);
+
+		if (shouldRunTest("Library composition"))
+			testLibraryComposition(*this);
+
 		if (shouldRunTest("Library name binding"))
 			testLibraryBinding(*this);
 

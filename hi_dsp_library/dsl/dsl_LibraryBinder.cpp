@@ -14,6 +14,11 @@ namespace scriptnode
 {
 namespace dsl
 {
+Compiler::Bindings::Bindings() = default;
+Compiler::Bindings::~Bindings() = default;
+Compiler::Bindings::Bindings(Bindings&&) noexcept = default;
+Compiler::Bindings& Compiler::Bindings::operator=(Bindings&&) noexcept = default;
+
 // Only bind names here. The defining block owns body references; never substitute caller names
 // into imported declarations or walk a template's expansion to discover its public interface.
 struct LibraryBinder
@@ -36,6 +41,7 @@ struct LibraryBinder
 			paths.addIfNotAlreadyThere(spelling);
 		}
 
+		const Scope* privateLocals = nullptr;
 		Ptr first;
 		StringArray paths;
 		bool ambiguous = false;
@@ -59,6 +65,7 @@ struct LibraryBinder
 		Ptr item = new Symbol();
 		item->name = name;
 		item->block = input.graphId;
+		item->version = input.version;
 		item->location = input.locationAt(at);
 		item->declaration = range(at, end);
 		return item;
@@ -77,10 +84,16 @@ struct LibraryBinder
 			use(directive.alias, directive.aliasOffset, directive.aliasOffset + directive.alias.length(), target);
 	}
 
-	Ptr members(Ptr current, const StringArray& parts, int offset)
+	Ptr members(Ptr current, const StringArray& parts, int offset, const Scope* privateLocals = nullptr)
 	{
 		for (int i = 1; i < parts.size(); ++i)
 		{
+			if (i == 1 && privateLocals && privateLocals->count(parts[i]))
+			{
+				current = privateLocals->at(parts[i]);
+				continue;
+			}
+
 			const auto found = current->members.find(parts[i]);
 
 			if (!current->isNamespace || found == current->members.end())
@@ -115,7 +128,7 @@ struct LibraryBinder
 	void bindImport(const Directive& d)
 	{
 		const auto name = d.parts[0];
-		const auto key = d.pin.isEmpty() ? name : name + ":" + d.pin;
+		const Scope* privateLocals = nullptr;
 		const auto local = d.alias.isEmpty() ? d.parts[d.parts.size() - 1] : d.alias;
 		Ptr target;
 
@@ -136,15 +149,14 @@ struct LibraryBinder
 			if ((d.alias.isEmpty() || d.parts.size() != 1 || name == "hise") && reserved(name, d.offset))
 				return;
 
-			auto entry = available.find(key);
+			Compiler::Import request { name, d.pin, d.relative, input.locationAt(d.offset), range(d.offset, d.end) };
+			auto entry = resolve(request, result.errors);
 
-			if (entry == available.end() || !entry->second)
-			{
-				fail(d.offset, "Unknown import " + key);
+			if (!entry.target)
 				return;
-			}
 
-			target = members(entry->second, d.parts, d.offset);
+			privateLocals = entry.privateLocals;
+			target = members(entry.target, d.parts, d.offset, privateLocals);
 		}
 
 		if (!target)
@@ -157,7 +169,17 @@ struct LibraryBinder
 			return;
 
 		record(d, target);
-		imports[local].add(target, d.parts.joinIntoString("::"));
+		auto& slot = imports[local];
+		slot.add(target, d.parts.joinIntoString("::"));
+
+		if (privateLocals && d.parts.size() == 1)
+		{
+			slot.privateLocals = privateLocals;
+
+			if (d.alias.isEmpty())
+				for (const auto& member : *privateLocals)
+					imports[member.first].add(member.second, name + "::" + member.first);
+		}
 
 		if (d.parts.size() == 1 && d.alias.isEmpty() && target->isNamespace)
 			for (const auto& member : target->members)
@@ -188,7 +210,7 @@ struct LibraryBinder
 		if (found != imports.end())
 		{
 			if (auto target = unique(found->second, name, offset))
-				return members(target, parts, offset);
+				return members(target, parts, offset, found->second.privateLocals);
 		}
 		else if (required || parts.size() > 1)
 			fail(offset, "Unknown declaration " + parts.joinIntoString("::"));
@@ -251,7 +273,10 @@ struct LibraryBinder
 			if (target->isNamespace && n.kind == "path")
 				fail(n.offset, "Expected a declaration, not namespace " + n.name);
 			else
+			{
 				use(n.name, n.offset, end, target);
+				result.references.emplace(n.offset, target);
+			}
 		}
 	}
 
@@ -329,6 +354,9 @@ struct LibraryBinder
 		for (const auto& item : parser.imports)
 			bindImport(item);
 
+		if (!result.errors.isEmpty())
+			return;
+
 		for (const auto& name : ast.names)
 			reference(name, ast);
 
@@ -336,7 +364,7 @@ struct LibraryBinder
 	}
 
 	const Compiler::Input& input;
-	const Scope& available;
+	const Compiler::Resolver& resolve;
 	const metadata::Catalogue& catalogue;
 	Compiler::Bindings& result;
 	Scope wrapped;
@@ -346,6 +374,30 @@ struct LibraryBinder
 
 Compiler::Bindings Compiler::bind(const Input& input, const LibrarySymbol::Scope& available,
                                   const metadata::Catalogue& catalogue, bool library)
+{
+	auto resolve = [&](const Import& request, Array<hise::UriError>& errors) -> Interface
+	{
+		auto key = request.name;
+
+		if (request.pin.isNotEmpty())
+			key << ":" << request.pin;
+
+		auto entry = available.find(key);
+
+		if (!request.relative && entry != available.end() && entry->second)
+			return { entry->second };
+
+		auto error = hise::UriError::fail("sn_graph error: Unknown import " + key);
+		error.fillLocation(request.location);
+		errors.add(error);
+		return {};
+	};
+
+	return bindImports(input, resolve, catalogue, library);
+}
+
+Compiler::Bindings Compiler::bindImports(const Input& input, const Resolver& resolve,
+                                         const metadata::Catalogue& catalogue, bool library)
 {
 	Bindings result;
 
@@ -360,8 +412,20 @@ Compiler::Bindings Compiler::bind(const Input& input, const LibrarySymbol::Scope
 
 		if (result.errors.isEmpty())
 		{
-			LibraryBinder binder { input, available, catalogue, result };
+			LibraryBinder binder { input, resolve, catalogue, result };
 			binder.bind(parser);
+
+			if (library)
+			{
+				result.definition = input;
+				result.definition.available = nullptr;
+			}
+
+			for (const auto& d : parser.imports)
+				if (d.pin.isEmpty() && d.alias.isEmpty() && d.parts.size() == 1 && binder.wrapped.count(d.parts[0]))
+					parser.ast.imports.emplace(d.parts[0], d.offset);
+
+			result.syntax = std::make_unique<GraphAST>(std::move(parser.ast));
 		}
 	}
 	catch (const TokenLocation::Error& e)

@@ -52,7 +52,7 @@ struct GraphAST
 	{
 		enum Kind { Value, Range, Operator, Formula, Convert, Anonymous };
 		Kind kind = Anonymous;
-		String content;
+		String content, scopePrefix;
 		int offset = 0;
 		StringArray formals;
 		var literal;
@@ -182,6 +182,7 @@ struct GraphAST
 		Properties properties;
 		bool structured = false;
 		StringArray formals;
+		String originalName; // Imported declarations have an internal lookup key.
 	};
 
 	using PropertyBlocks = std::map<String, Properties>;

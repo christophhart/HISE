@@ -81,6 +81,173 @@ static void testLibraryBlocks(FilterableUnitTest& test)
 	}
 }
 
+static void testLibraryExpansion(FilterableUnitTest& test)
+{
+	/** Setup: Two versions share a private template. The caller shadows both the argument and a helper.
+	 *  Scenario: Compare a local template with imports and add unused exports, including an invalid property.
+	 *  Expected: Equivalent networks, lexical argument binding and no additional template expansions.
+	 */
+	using Graph = scriptnode::dsl::Compiler;
+	scriptnode::metadata::Catalogue catalogue;
+	test.expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+	SourceLibraries::Files files;
+	auto compile = [&](const String& code, bool valid = true)
+	{
+		Graph::Input input;
+		input.graphId = "Main";
+		input.origin.uri = "Main.snex";
+		input.source = code;
+		SourceLibraries::Provider::Ptr provider = new SourceLibraries::Provider("Project", files);
+		auto output = SourceLibraries::processGraph(provider, input, catalogue, false);
+
+		if (valid)
+		{
+			for (const auto& error : output.errors)
+				test.expect(false, error.uri + ": " + error.errorMessage);
+
+			test.expect(output.network.isValid(), code);
+		}
+		else
+			test.expect(!output.errors.isEmpty() && !output.network.isValid(), code);
+
+		return output;
+	};
+
+	const String body = "using Helper = core.gain; template Pair<T> = Helper -> T;";
+	const String call = "using Target = math.add; export Pair<Target> -> Pair<math.clear>;";
+	auto local = compile(body + call);
+	files["tone.snexlib"] = "#lib\n" + body + "using Target = math.abs; export Pair;\n#endlib\n";
+	const String consumer = "import tone; using Helper = math.clear; " + call;
+	auto imported = compile(consumer);
+	test.expect(local.network.isEquivalentTo(imported.network));
+	test.expect(local.templateExpansions == 2 && imported.templateExpansions == 2);
+	files["tone.snexlib"] = "#lib\n" + body + "export Pair;\n"
+		"template Bad<T> = core.gain[Typo:1] -> T; export Bad; template Loop<T> = Loop<T>; export Loop;\n#endlib\n";
+	auto unused = compile(consumer);
+	test.expect(unused.templateExpansions == 2 && unused.network.isEquivalentTo(local.network));
+	auto bad = compile("import tone; export Bad<math.clear>;", false);
+	test.expect(!bad.errors.isEmpty() && bad.errors[0].uri == "tone.snexlib" && bad.errors[0].line == 3);
+	compile("import tone; export Loop<math.clear>;", false);
+	files["bad.snexlib"] = "#lib\ndefine @one = math.clear;\n#endlib\n";
+	compile("import bad; export empty;", false);
+
+	/** Setup: A component has a parameter connected to its local gain node.
+	 *  Scenario: Place the component twice and compare the complete XML with the local definition.
+	 *  Expected: Distinct node IDs, identical parameter connections and no edits into the library.
+	 */
+	const String component = "using Voice { Graph:core.gain[@level, Gain:-3]; "
+		"Parameters:{ Volume <=> @level.Gain; }; };";
+	const String placements = "define @left = Voice; define @right = Voice; export @left -> @right;";
+	files["voices.snexlib"] = "#lib\n" + component + " export Voice;\n#endlib\n";
+	auto repeated = compile("import voices; " + placements);
+	auto inlineVoice = compile(component + placements);
+	test.expect(repeated.network.isEquivalentTo(inlineVoice.network));
+	test.expect(repeated.sourceMap.bindings.empty());
+	test.expect(!inlineVoice.sourceMap.bindings.empty());
+
+	/** Setup: Two releases with identical template spellings, one explicit replacement and one forward.
+	 *  Scenario: Compile side by side, then overwrite the newer template in place.
+	 *  Expected: Distinct bodies, preserved private scope and fresh results for the same pin.
+	 */
+	files["mylib.1.5.0.snexlib"] = "#lib\ntemplate myNodeT<T> = core.gain -> T; using myNode = myNodeT<math.add>;"
+		" using meter = math.abs; export myNode; export meter; template Twin<T> = math.add -> T; export Twin;\n#endlib\n";
+	files["mylib.1.5.1.snexlib"] = "#lib\nimport :1.5.0 as previous; using myNode = previous::myNodeT<math.clear>;"
+		" export previous::*; export myNode; template Twin<T> = math.clear -> T; export Twin;\n#endlib\n";
+	const String pins = "import mylib:1.5.0 as old; import mylib:1.5.1 as current; ";
+	auto stages = compile(pins + "export old::myNode -> current::myNode -> current::meter;");
+	test.expect(stages.templateExpansions == 2);
+	compile(pins + "export old::myNodeT<math.clear>;", false);
+	const String twins = pins + "export old::Twin<math.abs> -> current::Twin<math.abs>;";
+	auto before = compile(twins);
+	auto& text = files["mylib.1.5.1.snexlib"];
+	text = text.replace("math.clear -> T", "math.add -> T");
+	auto after = compile(twins);
+	test.expect(!before.network.isEquivalentTo(after.network));
+}
+
+static void testLibraryComposition(FilterableUnitTest& test)
+{
+	/** Setup: Two versions share private declarations and a private block. A sibling and a
+	 *  direct pin reach the same earlier release.
+	 *  Scenario: Replace Stage, forward the old namespace and explicitly publish a private template.
+	 *  Expected: Repeated paths share objects. Earlier references and private access stay lexical.
+	 */
+	using Graph = scriptnode::dsl::Compiler;
+	scriptnode::metadata::Catalogue catalogue;
+	test.expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+	SourceLibraries::Files files {
+		{ "tone.1.0.0.snexlib", "#lib <detail>\nusing Secret = math.clear;\n#endlib\n"
+			"#lib\ntemplate Helper<T> = T; using Stage = math.clear; using Chain = Stage;"
+			" export Stage; export Chain;\n#endlib\n" },
+		{ "tone/tone.1.1.0.snexlib", "#lib <detail>\nimport :1.0.0 as prev; export prev::Secret as Gain;\n#endlib\n"
+			"#lib\nimport :1.0.0 as prev; import detail; import sibling; export sibling::*;"
+			" export prev::*; export prev as legacy; export prev::Helper as Drive;"
+			" using Stage = Gain; export Stage;\n#endlib\n" },
+		{ "tone/sibling.snexlib", "#lib\nimport tone:1.0.0 as old; export old::Chain;\n#endlib\n" }
+	};
+	Graph::Input input;
+	input.graphId = "Main";
+	input.source = "import tone; import tone:1.0.0 as old; export Stage -> old::Stage -> Chain;";
+	SourceLibraries snapshot("P", files);
+	auto result = snapshot.bind(input, catalogue);
+
+	for (const auto& error : result.consumer.errors)
+		test.expect(false, error.errorMessage);
+
+	if (!result.consumer.publicInterface)
+		return;
+
+	test.expect(result.blocks.size() == 5);
+	const auto& old = result.blocks.at({ "tone.1.0.0.snexlib", "tone" });
+	const auto& latest = result.blocks.at({ "tone/tone.1.1.0.snexlib", "tone" });
+	const auto& members = latest.publicInterface->members;
+	test.expect(members.at("legacy") == old.publicInterface && !members.count("Helper"));
+	test.expect(members.at("Drive") == old.locals.at("Helper") && members.at("Drive")->version == "1.0.0");
+	test.expect(members.at("Chain") == old.locals.at("Chain") && members.at("Stage") != old.locals.at("Stage"));
+	const auto body = files.at("tone.1.0.0.snexlib").indexOf("Stage; export");
+	test.expect(std::any_of(old.uses.begin(), old.uses.end(), [&](const Graph::Bindings::Use& use)
+	{
+		return use.range.getStart() == body && use.target == old.locals.at("Stage");
+	}));
+	test.expect(!snapshot.isStale(result.dependencies, SourceLibraries("P", files)));
+	files["tone/sibling.snexlib"] << "// replacement\n";
+	test.expect(snapshot.isStale(result.dependencies, SourceLibraries("P", files)));
+
+	/** Setup: Modify only the requesting source or one transitive dependency.
+	 *  Scenario: Attempt downstream access, remove a matching block and form a genuine version cycle.
+	 *  Expected: No friend leakage or fallback. Report the ordered cycle at its closing edge.
+	 */
+	auto reject = [&](const String& code, const String& reason)
+	{
+		input.source = code;
+		auto bad = SourceLibraries("P", files).bind(input, catalogue);
+		const auto& errors = bad.consumer.errors;
+		test.expect(!errors.isEmpty() && errors[0].errorMessage.contains(reason),
+		            errors.isEmpty() ? code : errors[0].errorMessage);
+	};
+	reject("import tone; export tone::legacy::Helper;", "No public member");
+	reject("import :1.0.0 as old; export empty;", "versioned library");
+	files["tone/sibling.snexlib"] = "#lib\nimport tone:1.0.0 as old; export old::Helper;\n#endlib\n";
+	reject("import tone; export empty;", "No public member");
+	files.erase("tone/sibling.snexlib");
+	files["tone.1.0.0.snexlib"] = "#lib\n#endlib\n";
+	reject("import tone; export empty;", "Missing #lib block detail");
+	files["tone.1.0.0.snexlib"] = "#lib\nimport :1.1.0 as next;\n#endlib\n";
+	reject("import tone; export empty;", "tone/tone.1.1.0.snexlib#tone -> tone.1.0.0.snexlib#tone -> tone/");
+	files["tone/tone.1.1.0.snexlib"] = "#lib\nusing Secret = math.clear;\n#endlib\n";
+	files["tone.1.0.0.snexlib"] = "#lib\nimport tone as latest; export latest::Secret;\n#endlib\n";
+	reject("import tone:1.0.0; export empty;", "No public member");
+	files["tone.1.0.0.snexlib"] = "#lib\nimport tone:1.1.0::Secret as Gain; export Gain;\n#endlib\n";
+	input.source = "import tone:1.0.0; export Gain;";
+	auto named = SourceLibraries("P", files).bind(input, catalogue);
+	test.expect(named.consumer.publicInterface != nullptr);
+	test.expect(named.imports.size() == 2 && named.imports[1].request.range.getStart() == 12);
+
+	files["other.snexlib"] = "#lib\nusing Gain = math.tanh; export Gain;\n#endlib\n";
+	files["both.snexlib"] = "#lib\nimport tone:1.0.0; import other; export tone::*; export other::*;\n#endlib\n";
+	reject("import both; export empty;", "Ambiguous Gain");
+}
+
 static void testLibraryBinding(FilterableUnitTest& test)
 {
 	/** Setup: Two active blocks in a versioned memory source, including a private declaration and

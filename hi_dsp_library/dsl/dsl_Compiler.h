@@ -6,6 +6,8 @@ namespace scriptnode
 {
 namespace dsl
 {
+struct GraphAST;
+
 /** One invocation per active graph block. The caller owns the per-translation-unit catalogue. */
 struct Compiler
 {
@@ -18,6 +20,8 @@ struct Compiler
 		hise::UriLocation origin;
 		Array<int> originalIndices;
 		Range<int> blockDeclaration; // Original ID token, or the #lib marker for an implicit entry.
+		String version;
+		std::map<int, const Input*> origins; // Borrowed library offset segments during expansion only.
 
 		hise::UriLocation locationAt(int offset) const;
 	};
@@ -29,7 +33,7 @@ struct Compiler
 		using Ptr = ReferenceCountedObjectPtr<LibrarySymbol>;
 		using Scope = std::map<String, Ptr>;
 
-		String name, block;
+		String name, block, version;
 		hise::UriLocation location;
 		Range<int> declaration;
 		bool isNamespace = false;
@@ -38,6 +42,11 @@ struct Compiler
 
 	struct Bindings
 	{
+		Bindings();
+		~Bindings();
+		Bindings(Bindings&&) noexcept;
+		Bindings& operator=(Bindings&&) noexcept;
+
 		struct Use
 		{
 			String spelling;
@@ -45,6 +54,10 @@ struct Compiler
 			LibrarySymbol::Ptr target;
 		};
 
+		// References are indexed by parser offset, before mapping macros to original ranges.
+		Input definition;
+		std::unique_ptr<GraphAST> syntax;
+		std::map<int, LibrarySymbol::Ptr> references;
 		LibrarySymbol::Ptr publicInterface;
 		LibrarySymbol::Scope locals;
 		std::vector<Use> uses;
@@ -56,6 +69,27 @@ struct Compiler
 	    Resolve factories against the caller's catalogue without specialization or network generation. */
 	static Bindings bind(const Input& input, const LibrarySymbol::Scope& available,
 	                     const metadata::Catalogue& catalogue, bool library);
+
+	/** Resolve one direct import. Borrowed private locals are visible only on this edge. */
+	struct Import
+	{
+		String name, pin;
+		bool relative;
+		hise::UriLocation location;
+		Range<int> range;
+	};
+
+	struct Interface
+	{
+		LibrarySymbol::Ptr target;
+		const LibrarySymbol::Scope* privateLocals = nullptr;
+	};
+
+	using Resolver = std::function<Interface(const Import&, Array<hise::UriError>&)>;
+
+	/** Bind against dynamically resolved import edges, stopping before expansion. */
+	static Bindings bindImports(const Input& input, const Resolver& resolve,
+	                            const metadata::Catalogue& catalogue, bool library);
 
 	/** A proposal describes the operation, never an edit to a possibly shared declaration. */
 	struct Finding
@@ -181,7 +215,14 @@ struct Compiler
 		Array<hise::UriError> errors, warnings;
 		std::vector<Finding> findings;
 		Model model;
+		int templateExpansions = 0;
 	};
+
+	using Blocks = std::map<std::pair<String, String>, Bindings>;
+
+	/** Consume bound syntax once, retaining the original locations of imported declarations. */
+	static Output expand(Input input, const metadata::Catalogue& catalogue, Bindings consumer,
+	                     Blocks blocks, bool analyse);
 
 	/** Resolve a block of type declarations without instantiating or writing a DSP network. */
 	static Output parameters(const Input& input);

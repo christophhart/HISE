@@ -54,7 +54,7 @@ public:
 
 	struct Target
 	{
-		String path, id, version, error;
+		String path, id, version, error, family;
 	};
 
 	/** Active declaration blocks keyed by explicit ID or the selected entry's version-free ID. */
@@ -81,6 +81,33 @@ public:
 		std::vector<Edge> edges;
 	};
 
+	/** Bindings and source selections for one consumer and all reachable blocks. */
+	struct Composition
+	{
+		using Graph = scriptnode::dsl::Compiler;
+		using Key = std::pair<String, String>; // Snapshot-relative document and block ID.
+
+		struct Edge
+		{
+			Graph::Import request;
+			Key target;
+		};
+
+		Graph::Bindings consumer;
+		std::map<Key, Graph::Bindings> blocks;
+		std::vector<Edge> imports;
+		Dependencies dependencies;
+	};
+
+	/** Bind reachable declarations without expanding templates or generating DSP. */
+	Composition bind(const scriptnode::dsl::Compiler::Input& input, const scriptnode::metadata::Catalogue& catalogue,
+	                 const ExternalPreprocessorDefinition::List& definitions = {}) const;
+
+	/** Compile or analyse a graph with the current project, preserving standalone node imports. */
+	static scriptnode::dsl::Compiler::Output processGraph(const Provider::Ptr& provider,
+		const scriptnode::dsl::Compiler::Input& input, const scriptnode::metadata::Catalogue& catalogue,
+		bool analyse, const Preprocessor* preprocessor = nullptr);
+
 	/** Capture saved sources from an explicit project root. Never searches parent directories. */
 	explicit SourceLibraries(const File& projectRoot);
 
@@ -105,11 +132,15 @@ public:
 
 private:
 	struct Helpers;
+	struct Traversal;
 	struct Family
 	{
 		std::map<String, String> releases;
 		String latest, error;
 	};
+
+	/** Fill line and column only for locations owned by this snapshot. */
+	void locate(hise::UriLocation& location) const;
 
 	/** Build family records after capturing all paths and reading source text. */
 	void index();

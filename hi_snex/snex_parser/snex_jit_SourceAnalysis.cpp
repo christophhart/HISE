@@ -310,8 +310,9 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 				break;
 			}
 		}
-		auto result = (expand || source.singleNetwork) ? Graph::compile(input, *catalogue)
-		                                               : Graph::analyse(input, *catalogue);
+		auto result = SourceLibraries::processGraph(source.sourceLibraries, input, *catalogue,
+		                                            !expand && !source.singleNetwork, &pp);
+
 		if (source.singleNetwork)
 			network = result.network;
 		else if (expand && result.errors.isEmpty())
@@ -324,6 +325,9 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 	if (!expand) source_analysis::checkGraphDocumentation(*this, catalogue.get());
 	for (auto& e : blockIssues)
 	{
+		if (e.uri != source.baseLocation.uri && e.uri.isNotEmpty())
+			continue;
+
 		const auto prefix = source.code.substring(0, e.charIndex);
 		e.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
 		e.col = prefix.length() - prefix.lastIndexOfChar('\n');

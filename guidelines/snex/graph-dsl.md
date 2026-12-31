@@ -190,11 +190,11 @@ Indices are zero-based. The public index is mandatory; omit the local index only
 kind. Fan-out and scoped targets work; each local slot has one owner.
 See [ExternalSlots](../../tools/snex_compiler/graph_tests/ExternalSlots.snex).
 
-## Source libraries (declaration binding only)
+## Source libraries
 
-The [declaration binder](graph-pipeline.md#source-library-binding) can check blocks against supplied
-interfaces and a node catalogue in memory. The example uses the builtin catalogue for `math.tanh`.
-It is not yet a runnable graph or a CLI import. In `analog.snexlib`:
+Project graphs can use expressions, components and templates from `DspNetworks/Libraries/`.
+The [graph compiler](graph-pipeline.md#source-library-binding) expands them into the consumer's
+network. No separate processor or SNOB is needed. In `analog.snexlib`:
 
 ```snex
 #lib <filters>
@@ -214,9 +214,62 @@ and `analog::shaping::Drive` name the same declaration. `import analog as a;` ex
 `import analog::Saturator as Sat;` exposes only `Sat`. A local declaration wins over an imported name.
 Ambiguity between distinct imports is diagnosed at the use, not resolved by import order.
 
+For example, save this as `Main.snex` and run `snex_compiler convert --input:Main.snex --stdout`
+from the project root (with `project_info.xml`):
+
+```snex
+#graph <Main>
+import analog;
+template Pair<T> = T -> T;
+export Pair<Saturator>;
+#endgraph
+```
+
+Both placements get fresh nodes. To split the library, move the entry to `analog/analog.snexlib`
+and the helper to `analog/filters.snexlib`. The helper can now use an unnamed `#lib`. Leave the
+consumer unchanged. For a private helper, omit `export impl as shaping;` from the entry.
+
+Keep top-level `define @id` instances in the consumer. IDs inside reusable components are local
+per placement. Template arguments bind in the caller, while the body uses the defining library's
+names. Syntax and name errors in imported blocks are reported even for unused declarations.
+Unused templates are not instantiated; their node properties are checked on use.
+
 Imports are not re-exported automatically. `export *;` publishes local declarations only.
 `export impl::*;` forwards public members, with explicit exports taking precedence. A bare same-source
 wrapped node import still takes priority over a supplied library of the same name.
+
+### Composing releases
+
+`import tone;` selects the highest numeric release or the sole unversioned entry. A pin such as
+`import tone:1.0.0 as old;` requires that exact release. Do not mix numbered and unnumbered entries.
+For example, `tone.1.0.0.snexlib` can keep a helper private:
+
+```snex
+#lib
+using Helper = math.tanh;
+using Stage = Helper;
+using Chain = Stage;
+export Stage;
+export Chain;
+#endlib
+```
+
+In `tone.1.1.0.snexlib`, reuse the public interface and replace one declaration:
+
+```snex
+#lib
+import :1.0.0 as previous;
+export previous::*;
+export previous::Helper as Drive;
+using Stage = core.gain;
+export Stage;
+#endlib
+```
+
+`Chain` still refers to the earlier `Stage`. Only an exact pin to another release of the same
+family and block grants private access. Inside `#lib <detail>`, `:1.0.0` must find `detail` in
+that release. A named export can publish `Drive`, but neither `previous::*` nor exporting the
+namespace grants consumers access to `Helper`. Circular imports are errors.
 
 ### Qualification and reserved names
 
@@ -232,7 +285,7 @@ and `core::gain` still refer to the native factory. `project` is reserved for pr
 
 ## Limits and proposals
 
-- Current limits: catalogue-backed factories and properties only. No cross-file or graph imports, recursive
+- Current limits: catalogue-backed factories and properties only. No cross-file handwritten SNEX nodes, graph-to-graph imports, recursive
   expansion, scalar graph formals, computed constants or arbitrary string choice ranges. Interpreted loading
   and editor write-back are experimental, not language guarantees.
 - Proposals only: inline namespace declarations, clone banks and clone distribution. `clone.snex` is a scratchpad, not syntax.

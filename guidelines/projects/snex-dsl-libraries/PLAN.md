@@ -22,12 +22,15 @@ L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the t
   Status: accepted
   Requires: #L0
   Interview: [L2 binding decisions](SPEC.md#l2-binding-decisions) - exported block aliases, selective local names, local node precedence, identity deduplication.
-- [ ] L3 - Resolve cross-version friendship and incremental composition
+- [x] L3 - Resolve cross-version friendship and incremental composition
+  Status: accepted
   Requires: #L1, #L2
-  Interview: pending
-- [ ] L4 - Expand cross-file DSL templates and prove library compatibility
+  Interview: [L3 friendship decisions](SPEC.md#l3-friendship-decisions) - exact pins, matching blocks, deliberate named exports.
+- [x] L4 - Expand cross-file DSL templates and prove library compatibility
+  Status: accepted
   Requires: #L3
-  Interview: pending
+  Interview: [L4 expansion decisions](SPEC.md#l4-expansion-decisions) - consumer-owned instances, on-use property checks, graph and XML proof.
+  Review: [Compiler ownership](SPEC.md#compiler-ownership-review) - per-compilation bindings, on-demand specialization.
 - [ ] L5 - Compose wrapped SNEX nodes across library boundaries
   Requires: #L4
   Interview: pending

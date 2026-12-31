@@ -2,10 +2,12 @@
 
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
 import wave
+import xml.etree.ElementTree as ET
 
 from buildandtest import debug_build
 
@@ -127,6 +129,68 @@ File.dumpCSV(TestSignal.data[0], "signal.csv");''', encoding='ascii')
         self.assertTrue(self.source.with_suffix('.snob').is_file())
         report = json.loads(self.cli('validate', '--input:{PROJECT_FOLDER}Foo.snob', '--agent'))
         self.assertEqual(report['project']['name'], self.root.name)
+
+    def test_graph_library_binding(self):
+        self.create_node()
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(exist_ok=True)
+        self.source.write_text('#graph\nimport tone; export tone::Gain;\n#endgraph\n', encoding='ascii')
+        (libs / 'tone.1.1.0.snexlib').write_text(
+            '#lib\nimport :1.0.0 as prev; export prev::Helper as Gain;\n#endlib\n', encoding='ascii')
+        for command, path in [('compile', self.wildcard), ('process', '{PROJECT_FOLDER}*.snex')]:
+            error = self.cli(command, '--input:' + path, fail=True)
+            self.assertIn('Missing release: tone:1.0.0', error)
+        standalone = self.cli('compile', '--input:' + str(self.source), cwd=self.base, fail=True)
+        self.assertNotIn('Missing release', standalone)
+        (libs / 'tone.1.0.0.snexlib').write_text('#lib\nusing Helper = math.clear;\n#endlib\n', encoding='ascii')
+        error = self.cli('compile', '--input:' + self.wildcard, fail=True)
+        self.assertIn('SNEX generation not implemented', error)
+        self.assertFalse(self.source.with_suffix('.snob').exists())
+
+    def test_library_network_transfer(self):
+        self.create_node()
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(exist_ok=True)
+        analog = libs / 'analog.snexlib'
+        helper = '#if HI_QUALITY\nusing Drive = math.tanh;\n#else\nusing Drive = math.abs;\n#endif\nexport Drive;'
+        entry = '#lib\nimport filters as impl; using Saturator = core.gain -> impl::Drive; export Saturator;\n#endlib\n'
+        analog.write_text('#lib <filters>\n' + helper + '\n#endlib\n' + entry, encoding='ascii')
+        (libs / 'mylib.1.5.0.snexlib').write_text(
+            '#lib\ntemplate myNodeT<T> = core.gain -> T; using myNode = myNodeT<math.add>; '
+            'using meter = math.abs; export myNode; export meter;\n#endlib\n', encoding='ascii')
+        (libs / 'mylib.1.5.1.snexlib').write_text(
+            '#lib\nimport :1.5.0 as previous; using myNode = previous::myNodeT<math.clear>; '
+            'export previous::*; export myNode;\n#endlib\n', encoding='ascii')
+        self.source.write_text('#graph\nimport analog; import mylib:1.5.0 as old; import mylib:1.5.1 as current; '
+                               'using OldChain = old::myNode; using NewChain = current::myNode; '
+                               'export Saturator -> OldChain -> NewChain -> current::meter;\n#endgraph\n',
+                               encoding='ascii')
+
+        def convert(root):
+            target = root / 'network.xml'
+            self.cli('convert', '--input:' + self.wildcard, '--output:' + str(target), '--force',
+                     '-DHI_QUALITY=1', cwd=root)
+            network = ET.parse(target).getroot()
+            paths = [n.get('FactoryPath') for n in network.iter('Node') if not n.findall('Nodes/Node')]
+            self.assertEqual(paths, ['core.gain', 'math.tanh', 'core.gain', 'math.add',
+                                     'core.gain', 'math.clear', 'math.abs'])
+            return ET.tostring(network)
+
+        expected = convert(self.root)
+        analog.unlink()
+        package = libs / 'analog'
+        package.mkdir()
+        (package / analog.name).write_text(entry, encoding='ascii')
+        (package / 'filters.snexlib').write_text('#lib\n' + helper + '\n#endlib\n', encoding='ascii')
+        self.assertEqual(convert(self.root), expected)
+        second = self.base / 'Second'
+        second.mkdir()
+        (second / 'project_info.xml').touch()
+        shutil.copytree(self.root / 'DspNetworks', second / 'DspNetworks')
+        self.assertEqual(convert(second), expected)
+        self.source.write_text('#graph\nimport analog; export analog::Drive;\n#endgraph\n', encoding='ascii')
+        error = self.cli('convert', '--input:' + self.wildcard, '--stdout', '-DHI_QUALITY=1', fail=True)
+        self.assertIn('No public member', error)
 
     def test_launch_compare_inherits_project(self):
         self.create_node()

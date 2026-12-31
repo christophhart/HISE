@@ -141,6 +141,9 @@ struct Preprocessor
 
 	void addDefinitionsFromScope(const ExternalPreprocessorDefinition::List& a);
 
+	/** Return inherited definitions without leaking document-local macros to imported libraries. */
+	ExternalPreprocessorDefinition::List getScopeDefinitions() const;
+
 	Result getResult() const { return r; }
 
 	void setCurrentFileName(String newFileName) { currentFileName = newFileName; }
@@ -167,7 +170,7 @@ private:
 
 	Result r;
 	
-	void addNewDefinitions(ExternalPreprocessorDefinition::List& a);
+	void addNewDefinitions(ExternalPreprocessorDefinition::List& a, bool external = false) const;
 
 	bool conditionMode = false;
 

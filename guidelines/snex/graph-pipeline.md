@@ -25,13 +25,30 @@ Neither the tree nor reconstructed graph text is executable SNEX. Keep authoring
 
 ## Source library binding
 
-The non-executing path is separate from `analyse()` and `compile()`. Call
-[`SourceLibraries::readBlocks`](../../hi_snex/snex_parser/snex_SourceLibraries.cpp) on a selected
-entry. It preprocesses active blocks and indexes their original character maps by explicit or
-filename-derived ID. Duplicate blocks and missing entries fail the document. Ordinary executable
-paths reject unresolved `#lib` blocks instead of compiling the stripped source.
+Call [`SourceLibraries::bind`](../../hi_snex/snex_parser/snex_SourceLibraries.cpp) with a consumer
+input, catalogue and optional preprocessor definitions. Each call builds a fresh composition for
+that snapshot. `readBlocks` extracts active blocks once per reached document. Duplicate blocks and
+missing entries fail the document. Resolve same-file blocks before private siblings and project
+entries. A relative pin selects the matching block in the enclosing file family. Record import ranges
+and retain one binding per document and block. Only revisiting an active block is a cycle.
 
-Pass each block to [`Compiler::bind`](../../hi_dsp_library/dsl/dsl_LibraryBinder.cpp) with a map of
+`Compiler::bindImports` requests interfaces during binding. A pinned friend edge can also borrow the
+defining block's locals. Never merge those into the shared public namespace. Symbols retain the
+original block, version, URI and range, including through explicit exports. Use `isStale` with the
+composition's dependencies and a replacement snapshot to check file changes, even for pinned releases.
+Rebind when the catalogue or preprocessing inputs change.
+
+For graph compilation and analysis use `SourceLibraries::processGraph`. Standalone graphs and
+same-source wrapped imports keep the local path. For library imports `Compiler::expand` consumes
+the bound syntax. [LibraryExpansion](../../hi_dsp_library/dsl/dsl_LibraryExpansion.cpp) links each
+referenced prototype once by original symbol identity. It assigns disjoint offset ranges per block
+so `Input::locationAt` can recover the original document and recursion checks distinguish identical
+offsets in different files. Do not expose library literals or invocation sites as consumer edits.
+The normalizer still binds arguments in the caller and creates fresh placements. The output's
+`templateExpansions` counts actual template body expansions, not imported symbols or elapsed time.
+The result is a network tree for `convert`, not generated SNEX code.
+
+For isolated callers, pass each block to [`Compiler::bind`](../../hi_dsp_library/dsl/dsl_LibraryBinder.cpp) with a map of
 already bound public interfaces and the caller's `const metadata::Catalogue&`. Use `library=true`
 for a declaration block and `false` for a graph.
 The caller supplies each requested spelling (including any pin) and reuses one interface per resolved
@@ -46,7 +63,7 @@ with dots. Reserve factory roots when importing namespaces, not when discovering
 can recover a pre-existing package. Factories must exist in the catalogue unless they are DSL syntax. Bare names prefer declarations and imports before
 wrapper shorthand. For example, `oversample` needs `wrap.oversample` metadata, while `frame` is
 structural. An empty catalogue works for declaration-only fixtures without native references.
-Binding does not traverse dependencies, validate properties, expand templates or generate DSP.
+Binding does not validate properties, expand templates or generate DSP.
 See [memory fixtures](../../hi_snex/unit_test/snex_LibraryBlockTests.cpp) for staged binding and errors.
 
 ## Structural catalogue

@@ -121,8 +121,8 @@ snapshot is sufficient initially. Discard stale asynchronous results; leave unre
 
 Map both ends of each half-open JUCE character range through the owning block's original index map.
 Keep separate import, declaration, use, argument and expansion frames with document identity and
-placement ID where applicable. `Compiler::Input::locationAt` and `resolveBlocks` currently assume one
-origin and source text. Never calculate a foreign line/column from the consumer or key cross-file traces
+placement ID where applicable. `Compiler::Input::locationAt` maps disjoint expansion offsets to
+their original block inputs. Never calculate a foreign line/column from the consumer or key cross-file traces
 by a bare offset. Convert to UTF-16 only at the LSP boundary. L6 uses the same frames for Javadoc,
 navigation, diagnostics and placement-specific stepping; graph edits must not rewrite shared definitions.
 
@@ -131,12 +131,12 @@ navigation, diagnostics and placement-specific stepping; graph edits must not re
 Keep this list current when connecting new consumers. A provider on `Diagnostics::Source` supplies
 context, not import binding. Do not equate passing the context with executing library code.
 
-| Consumer and entry point | L1 state | Remaining verification |
+| Consumer and entry point | Current state | Remaining verification |
 | --- | --- | --- |
-| `snex_compiler` project and nested runners | Nested runners share one `ProjectContext::Ptr`, including its `ProjectInventory::Ptr` and lazy source provider. `project --verbose --agent` reports public IDs and issues separately from nodes. | L3: verify real imports in nested and standalone invocations. |
-| CLI graph conversion, compile/process and test discovery | `CommandLineRunner::prepareGraphFile`, `makeCreateData` diagnostic scan and `getTestNamesFromEnum` pass the provider. | L3-L5: bind imports and propagate definitions through code generation. |
+| `snex_compiler` project and nested runners | Nested runners share one `ProjectContext::Ptr`, including its `ProjectInventory::Ptr` and lazy source provider. `project --verbose --agent` reports public IDs and issues separately from nodes. | Direct and nested import diagnostics and standalone isolation covered by `test_project_context.py`. |
+| CLI graph conversion, compile/process and test discovery | `CommandLineRunner::prepareGraphFile`, `makeCreateData` diagnostic scan and `getTestNamesFromEnum` pass the provider. | L4: `convert` expands graph libraries with inherited definitions. L5: propagate definitions through SNEX code generation. |
 | CLI builds and export | Child runners inherit context. `ProjectBuild::sourceInputs` still scans processor dependencies independently. | L5-L7: check freshness, `exportProject`, raw sessions and `SnexCppConverter` code generation. Generated runners must not rediscover project files. |
-| HISE network selection and F5 | `DspNetwork::Holder::getOrCreate` passes the backend session provider to graph diagnostics. | L3-L5: carry the same bindings into the separate `C::compile` call, `compileGraphImports` and `createGraphSnob`. Verify in HISE. |
+| HISE network selection and F5 | `DspNetwork::Holder::getOrCreate` shares the provider and preprocessing scope between diagnostics and `SourceLibraries::processGraph`. | Verify in HISE. L5: carry bindings into `compileGraphImports` and `createGraphSnob`. |
 | HISE graph and script editors | `BackendSnexObject::getSourceLibraries` queries the current file handler on each analysis, including reused sessions. `SnexSessionEditor` passes it on load and delayed edits. | L5-L6: check `SnexSession::compile`, script objects, overlays, switches, completion and placement debug sessions. No Scripts or Networks folder inference. |
 | External language server | Not connected. `LspDocument` owns analysis and strict diagnostics. | L6 with snex-external-editor: select context per document, overlay edits, invalidate both paths together. |
 | Unit tests and standalone | Inject memory files via `Diagnostics::Source`; standalone requests have a null provider. | Use memory fixtures for binding and composition. Reserve temporary directories for disk traversal, links, relocation and CLI root selection. |

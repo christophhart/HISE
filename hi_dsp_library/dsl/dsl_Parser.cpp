@@ -45,7 +45,7 @@ struct Parser : public TokenIterator<GraphToken>, public PassBase
 		StringArray parts;
 		String alias, pin;
 		int offset = 0, end = 0, aliasOffset = -1;
-		bool wildcard = false;
+		bool wildcard = false, relative = false;
 	};
 
 	std::vector<Directive> imports, exports;
@@ -85,7 +85,8 @@ private:
 		}
 
 		result.end = getOffset() + currentValue.toString().length();
-		result.parts.add(identifier());
+		result.relative = !exporting && currentType == T::colon;
+		result.parts.add(result.relative ? graphId : identifier());
 
 		if (!exporting && currentType == T::colon)
 		{
@@ -307,6 +308,9 @@ private:
 		else if (matchIf(T::using_) || matchIf(T::define_) || matchIf(T::template_))
 		{
 			const bool instance = keyword == T::define_;
+			if (instance && library)
+				location.throwError("Define instances in the consuming graph, not in a library");
+
 			if (instance) match(T::at);
 			const auto at = getOffset();
 			const auto name = identifier();

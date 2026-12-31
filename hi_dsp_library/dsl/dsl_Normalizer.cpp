@@ -43,6 +43,7 @@ struct Normalizer : public PassBase
 	Trace activeTrace;
 	ModelBuilder* analysis = nullptr;
 	bool linked = false;
+	int templateExpansions = 0;
 	std::vector<TokenLocation::Error> recovered;
 
 	GraphAST normalize()
@@ -390,8 +391,9 @@ private:
 		else if (declaration != ast.declarations.end())
 		{
 			const auto& d = declaration->second;
+			const auto& name = d.originalName.isEmpty() ? e.path : d.originalName;
 			// Detect recursive expansion at the same authored call, not Twice<Twice<T>>.
-			if (calls.contains(e.offset)) throw TokenLocation::Error{ e.offset, "Cyclic reference: " + e.path };
+			if (calls.contains(e.offset)) throw TokenLocation::Error{ e.offset, "Cyclic reference: " + name };
 			if (d.isInstance && !placed.addIfNotAlreadyThere(e.path))
 				throw TokenLocation::Error{ e.offset, "Duplicate placement of @" + e.path };
 			if (!e.children.empty() && (operand != nullptr || d.isInstance))
@@ -405,13 +407,15 @@ private:
 			}
 			calls.add(e.offset);
 			const int inner = d.isInstance ? 0 : (int)scopes.size();
-			if (!d.isInstance) scopes.push_back({ scope, {}, e.path });
+			if (!d.isInstance) scopes.push_back({ scope, {}, name });
 			if ((int)e.arguments.size() != d.formals.size())
-				throw TokenLocation::Error{ e.offset, "Wrong template arity for " + e.path };
+				throw TokenLocation::Error{ e.offset, "Wrong template arity for " + name };
+			if (!d.formals.isEmpty())
+				++templateExpansions;
 			for (int i = 0; i < d.formals.size(); ++i)
 				bindings.emplace(std::make_pair(inner, d.formals[i]), Binding{ e.arguments[i], scope });
 			auto nested = trace;
-			nested.emplace_back(e.path, d.offset);
+			nested.emplace_back(name, d.offset);
 			node = instantiate(d.expression, inner, operand, cable, nested, d.structured ? nullptr : exported);
 			// The outermost structured declaration owns the public interface, not an extra nested chain.
 			if (exported && d.structured)
@@ -439,7 +443,7 @@ private:
 			else
 			{
 				node.innerScope = inner;
-				node.prototypeName = e.path;
+				node.prototypeName = name;
 				for (auto& p : node.properties)
 				{
 					p.inlineOverride = false;

@@ -2337,7 +2337,8 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 						return nullptr;
 					}
 
-					auto output = C::compile(input, cat);
+					auto output = snex::jit::SourceLibraries::processGraph(graphDocument.sourceLibraries, input, cat,
+					                                                      false, &pp);
 					for (const auto& error : output.errors) report(error);
 					if (!output.errors.isEmpty()) return nullptr;
 

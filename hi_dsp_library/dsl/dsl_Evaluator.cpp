@@ -23,7 +23,7 @@ struct Evaluator : TokenIterator<GraphToken>
 	{
 		const int index = expression.body.formals.indexOf(name);
 		if (index >= 0) return expression.arguments.isEmpty() ? var() : expression.arguments[index];
-		auto it = ast.constants.find(name);
+		auto it = ast.constants.find(expression.body.scopePrefix + name);
 		if (it == ast.constants.end()) return {};
 		if (it->second.declaredAt >= expression.body.offset) fail("Declare constant before use: " + name);
 		if (it->second.kind != Constant::Value) fail("Expected a literal constant: " + name);

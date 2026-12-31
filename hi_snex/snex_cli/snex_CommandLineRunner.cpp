@@ -908,10 +908,14 @@ bool CommandLineRunner::prepareGraphFile(const File& source, String& text, bool 
 	StringArray seen;
 	auto report = [&](UriError issue)
 	{
-		String key = String(issue.charIndex) + ":" + issue.errorMessage;
+		String key = issue.uri + ":" + String(issue.charIndex) + ":" + issue.errorMessage;
 		for (auto& frame : issue.callstack)
 		{
-			key << ":" << frame.second.charIndex;
+			key << ":" << frame.second.uri << ":" << frame.second.charIndex;
+
+			if (frame.second.uri.isNotEmpty() && frame.second.uri != base.uri)
+				continue;
+
 			const auto prefix = graphSource.substring(0, frame.second.charIndex);
 			frame.second.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
 			frame.second.col = prefix.length() - prefix.lastIndexOfChar('\n');
@@ -1805,7 +1809,9 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 		pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
 		String processed;
 		jit::Diagnostics::Source input { text, cd.url.second, getChannelCount(), false, project->sourceLibraries };
-		auto analysis = jit::Diagnostics::prepare(input, pp, processed);
+		// Report the graph generation boundary here, before a standalone JIT pass loses project imports.
+		const bool executable = selectedMode.action == Action::Compile || selectedMode.action == Action::Process;
+		auto analysis = jit::Diagnostics::prepare(input, pp, processed, executable && text.contains("#graph"));
 		for (const auto& issue : analysis->blockIssues)
 		{
 			if (issue.errorType == UriError::Error) throw issue;

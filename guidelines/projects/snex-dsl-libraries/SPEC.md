@@ -16,8 +16,8 @@ decision only; L1 does not implement builtin imports or ship library content.
 
 ## L2 binding decisions
 
-[Declaration binding](../../snex/graph-pipeline.md#source-library-binding) is available against supplied
-in-memory interfaces. The examples below do not imply automatic lookup or executable expansion.
+[Declaration binding](../../snex/graph-pipeline.md#source-library-binding) accepts supplied interfaces
+or follows imports through a project snapshot. L4 consumes bound syntax to build network trees.
 
 - Build nested namespaces by exporting imported blocks or aliases. No inline `namespace` syntax in L2.
   In `dsp.snexlib`, `import filters as impl; export impl as shaping;` exposes `dsp::shaping`.
@@ -33,6 +33,26 @@ in-memory interfaces. The examples below do not imply automatic lookup or execut
 - Deduplicate same-name candidates from imports and wildcard exports by original declaration
   identity, including defining scope and version. Retain each path's visibility and source ranges.
   Different declarations or versions remain distinct candidates; import order never breaks ties.
+
+## L4 expansion decisions
+
+- Keep top-level `define @id` instances in consuming graphs, not `#lib` blocks. Reusable library
+  expressions and components may contain local IDs. Each placement owns independent nodes and endpoints.
+- Check syntax, imports and names throughout reachable blocks. Check node properties and placement
+  only when a body is used. An unused template with a bad property must not fail the consumer.
+- Prove compatibility through playground graph compilation and CLI `convert`. Compare network XML
+  structure, parameters, connections and placement identities, not rendered audio or SNOB generation.
+
+### Compiler ownership review
+
+The available `origin/snex-compile-performance` at `f4c24b47c` contains plans only. No registration,
+unused-library or depth-scaling implementation needs merging. Keep the catalogue caller-owned. One
+consumer compilation owns the L3 composition and parsed definitions, indexed once per resolved block.
+L4 and L5 look up original declarations by defining document, version and block, not alias spelling.
+Bind arguments in the caller and bodies in their defining scope. Specialize only on reachable uses;
+do not register native nodes per import, flatten nested graphs or share mutable state across compilers.
+Measure actual expansion counts separately from declaration binding and fresh placements. L5 retains
+responsibility for handwritten SNEX type generation.
 
 ## Proposed requirements (not approved)
 
@@ -108,10 +128,21 @@ export shaping::Ladder as Lead;    // Publish under a different name
 export *;                         // Publish local declarations
 ```
 
+### L3 friendship decisions
+
+- Require an exact pin for private access. Both `import :1.5.0 as previous;` and
+  `import mylib:1.5.0 as previous;` qualify when they resolve to another version of the same
+  logical block in the same family. Bare imports grant public access only.
+- Inside `#lib <detail>`, a relative pin selects `detail` in the requested release of the
+  enclosing file family. Diagnose a missing block rather than falling back to the entry block.
+- Allow `export previous::Helper as Drive;` even when `Helper` is private. Consumers get the
+  explicitly published name, not friendship. Wildcards and exported namespace aliases expose
+  only the earlier public interface.
+
 ### Filesystem versioning and dependency identity
 - Versioning is optional and belongs to the filesystem, not block syntax. Use `<id>[.<major>.<minor>.<patch>].snexlib`; no inline `#version`. Strip the numeric suffix before matching the enclosing directory and deriving the implicit block ID, including for standalone files.
 - Reject duplicate identities in the same scope, including a standalone file and directory providing the same ID and version. `import mylib:1.5.0;` requires that exact installed version; missing versions are errors, never grounds for fallback. Unversioned libraries require neither a suffix nor a version declaration.
-- Different versions of the same logical library are friends. Explicitly importing another version grants access to its private declarations. `import :1.5.0;` selects that version of the enclosing library. Friendship follows resolved identity, not spelling, alias or a matching filename in another scope. It does not extend to downstream consumers.
+- Different versions of the same logical library are friends. Explicitly pinning another version grants access to its private declarations. `import :1.5.0;` selects that version of the enclosing library. Friendship follows resolved identity, not spelling, alias or a matching filename in another scope. It does not extend to downstream consumers.
 - Wildcard forwarding exposes only the earlier public interface, even with friend access. Incremental releases use ordinary composition, not inheritance or implicit patching of earlier declarations.
 - Track dependencies by resolved identity including version. Importing an earlier version is not a self-cycle. Reject actual cycles and report the chain of files and versions.
 

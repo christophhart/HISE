@@ -270,6 +270,11 @@ DSL through `convert` again and compares parsed network trees, not source text o
 away before serialization. `Imports.snex` is checked only in the forward direction because XML does not
 carry embedded SNEX declarations. The clone draft is not yet a supported fixture.
 
+Run `convert` in a HISE project to expand [DSL library imports](../../guidelines/snex/graph-dsl.md#source-libraries)
+from `DspNetworks/Libraries/` into network XML. For example, `snex_compiler convert --input:Main.snex --stdout`
+uses the project at the current working directory. A `--cwd` project also works. The XML contains fresh node
+placements, not the import statements or reusable templates. Handwritten SNEX library nodes are not supported.
+
 Use `convert` to inspect the network XML or explicitly convert XML back to structural DSL. Normal graph
 compilation returns a network tree and source mappings, not executable SNEX. For active graphs, `expand`
 reports `sn_graph error: SNEX generation not implemented` without writing a file. For ordinary SNEX or inactive

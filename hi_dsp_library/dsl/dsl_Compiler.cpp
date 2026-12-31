@@ -5,6 +5,14 @@ namespace dsl
 
 hise::UriLocation Compiler::Input::locationAt(int offset) const
 {
+	auto segment = origins.upper_bound(offset);
+
+	if (segment != origins.begin())
+	{
+		--segment;
+		return segment->second->locationAt(offset - segment->first);
+	}
+
 	auto result = origin;
 	result.line = result.col = -1;
 	result.charIndex = originalIndices.isEmpty() ? jmax(0, origin.charIndex) + offset
@@ -80,7 +88,8 @@ Compiler::Output Compiler::parameters(const Input& input)
 	return output;
 }
 
-static Compiler::Output processGraph(const Compiler::Input& input, const metadata::Catalogue& base, bool analyse)
+static Compiler::Output processGraph(const Compiler::Input& input, const metadata::Catalogue& base, bool analyse,
+                                     GraphAST* bound = nullptr)
 {
 	Compiler::Output output;
 	Parser parser(input.source);
@@ -105,9 +114,15 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 		return !pass.wasOk();
 	};
 
-	parser.parse();
+	if (bound)
+		parser.ast = std::move(*bound);
+	else
+	{
+		parser.parse();
+		failed(parser);
+	}
+
 	ModelBuilder builder{ input, output.model, parser.ast };
-	failed(parser);
 	// Never publish imported factories to sibling graphs or the shared builtin catalogue.
 	std::unique_ptr<metadata::Catalogue> local;
 	for (const auto& entry : parser.ast.imports)
@@ -146,6 +161,7 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	Normalizer normalizer(parser.ast, catalogue);
 	normalizer.analysis = analyse ? &builder : nullptr;
 	auto instance = normalizer.normalize();
+	output.templateExpansions = normalizer.templateExpansions;
 	origins = &normalizer.origins;
 	if (failed(normalizer) && !normalizer.linked) return output;
 
@@ -181,6 +197,26 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	if (failed(writer)) return output;
 	output.network = network;
 	return output;
+}
+
+Compiler::Output Compiler::expand(Input input, const metadata::Catalogue& catalogue, Bindings consumer,
+                                  Blocks blocks, bool analyse)
+{
+	if (!consumer.errors.isEmpty() || !consumer.syntax)
+	{
+		Output output;
+		output.errors = consumer.errors;
+
+		if (output.errors.isEmpty())
+			output.errors.add(UriError::fail("Missing bound graph"));
+
+		return output;
+	}
+
+	auto graph = std::move(consumer.syntax);
+	LibraryExpansion expansion { input, *graph, catalogue };
+	expansion.link(consumer, blocks);
+	return processGraph(input, catalogue, analyse, graph.get());
 }
 
 Result Compiler::convert(const ValueTree& network, String& source)

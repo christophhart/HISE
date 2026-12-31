@@ -1319,11 +1319,18 @@ Preprocessor::TextBlockList Preprocessor::parseTextBlocks()
 	return blocks;
 }
 
-void Preprocessor::addNewDefinitions(ExternalPreprocessorDefinition::List& a)
+ExternalPreprocessorDefinition::List Preprocessor::getScopeDefinitions() const
+{
+	ExternalPreprocessorDefinition::List result;
+	addNewDefinitions(result, true);
+	return result;
+}
+
+void Preprocessor::addNewDefinitions(ExternalPreprocessorDefinition::List& a, bool external) const
 {
 	for (auto e : entries)
 	{
-		if (e->externalDef)
+		if (e->externalDef != external)
 			continue;
 
 		auto t = (dynamic_cast<Macro*>(e) != nullptr) ? ExternalPreprocessorDefinition::Type::Macro :
