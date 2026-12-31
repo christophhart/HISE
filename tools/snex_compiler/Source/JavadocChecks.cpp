@@ -55,6 +55,17 @@ static int testJavadoc(const juce::File& fixture)
 	auto other = item->children.getLast();
 	check("snex/shared_method", other->description.startsWith("Shared addition.")
 	      && text(*other, "a") == "First operand.");
+	check("visibility/exact", !item->isInternal() && exact->isInternal() && !other->isInternal()
+	      && Helpers::find(*item, "value") && Helpers::find(*item, "value")->isInternal());
+	auto api = Helpers::createApiMetadata();
+	auto* init = Helpers::find(*api, "wrap::init");
+	check("visibility/pilot", init && init->isInternal() && Helpers::find(*init, "initialiser")
+	      && Helpers::find(*init, "initialiser")->isInternal() && init->description.isNotEmpty());
+	auto hidden = Class("Hidden").withVisibility(ApiVisibility::Internal)
+		.withConstant("int", "Size", "", 4).withMethod(Method("Hidden")).toMetadata();
+	auto* constants = Helpers::find(*hidden, "$constants");
+	check("visibility/inherited", constants && Helpers::find(*constants, "Size")
+	      && Helpers::find(*constants, "Size")->isInternal() && hidden->children.getLast()->isInternal());
 	auto ordered = Method("add").withArgument("float", "a", "Earlier.")
 		.withJavadoc("/** @param a: Inline.\n * @param b: Inline.\n */")
 		.withArgument("float", "b", "Later.").withReturnType("float", "");
@@ -253,6 +264,32 @@ static int testJavadoc(const juce::File& fixture)
 	 *  Scenario: Inspect its declaration and comment in the same diagnostics snapshot.
 	 *  Expected: Exact original spans, no inactive entries and no blocking documentation errors.
 	 */
+	/** Setup: A public type with a hidden constructor and one hidden overload, and an internal type.
+	 *  Scenario: Inspect live declaration metadata including unannotated children.
+	 *  Expected: Visibility does not leak to siblings or depend on language access.
+	 */
+	const String library = "struct Visible { /** @internal */ Visible() {}\n"
+		"/** @internal */ int run(int x) { return x; }\n"
+		"float run(float x) { return x; } private: int local = 0; };\n"
+		"/** @internal */ struct Hidden { int value = 0; struct Nested { int field = 1; }; };\n"
+		"enum Options { /** @internal */ First, Second };\n";
+	auto visibilityReport = jit::Diagnostics::createReport({ library, {} });
+	StringArray internalNames, publicNames;
+	auto collectVisibility = [&](auto& visit, const hise::UriLocationTree& node) -> void
+	{
+		for (auto child : node)
+		{
+			auto& names = child->data->getProperty("apiVisibility").toString() == "internal"
+				? internalNames : publicNames;
+			names.add(child->id.toString());
+			if (child->category == Identifier("struct") || child->category == Identifier("enum"))
+				visit(visit, *child);
+		}
+	};
+	if (visibilityReport->rootScope) collectVisibility(collectVisibility, *visibilityReport->rootScope);
+	check("visibility/live", visibilityReport->errors.isEmpty() && visibilityReport->documentationWarnings.isEmpty()
+	      && internalNames.joinIntoString(",") == "Visible,run,Hidden,value,Nested,field,First"
+	      && publicNames.joinIntoString(",") == "Visible,run,local,Options,Second");
 	const String live = "#if 0\r\n/** Hidden. */ int hidden;\r\n#endif\r\n"
 		"/** Public.\r\n * @param sample: Signal.\r\n * @unknown text\r\n */\r\n"
 		"float adjust(float sample) { return sample; }";

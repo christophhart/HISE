@@ -14,6 +14,7 @@ struct Keys
 	static constexpr auto kind = "kind";
 	static constexpr auto id = "id";
 	static constexpr auto returns = "returns";
+	static constexpr auto apiVisibility = "apiVisibility";
 	static constexpr auto admonitions = "admonitions";
 	static constexpr auto admonition = "Admonition";
 	static constexpr auto title = "title";
@@ -41,6 +42,7 @@ public:
 	String getDescription() const { return tree[Keys::description].toString(); }
 	String getDetails() const { return tree[Keys::details].toString(); }
 	String getReturns() const { return tree[Keys::returns].toString(); }
+	bool isInternal() const { return tree[Keys::apiVisibility].toString() == "internal"; }
 	StringArray getTags() const;
 	StringArray getSeeAlso() const;
 	Array<Member> getMembers() const;

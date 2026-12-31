@@ -191,6 +191,11 @@ struct ValidatedJSON
 
 		String description;
 		String example, badExample, backend, availability;
+
+		/** Discovery metadata only. Never used for validation or language access control. */
+		enum class ApiVisibility { Public, Internal };
+		ApiVisibility apiVisibility = ApiVisibility::Public;
+		bool isInternal() const { return apiVisibility == ApiVisibility::Internal; }
 		std::vector<DataType> allowedTypes;
 		String typeString;
 		std::vector<DataType> allowedElementTypes;

@@ -196,18 +196,20 @@ Class Class::withInclude(const String& library) const
 	return copy;
 }
 
-Class Class::withMember(const String& type, const String& id, const String& help, const String& availability) const
+Class Class::withMember(const String& type, const String& id, const String& help,
+                        const String& availability, ApiVisibility visibility) const
 {
 	auto copy = *this;
-	copy.members.push_back({ type, id, help, {}, availability.trim() });
+	copy.members.push_back({ type, id, help, {}, availability.trim(), visibility });
 	copy.explicitHelp.setMember("member", id, help);
 	return copy;
 }
 
-Class Class::withConstant(const String& type, const String& id, const String& help, juce::var value) const
+Class Class::withConstant(const String& type, const String& id, const String& help,
+                          juce::var value, ApiVisibility visibility) const
 {
 	auto copy = *this;
-	copy.constants.push_back({ type, id, help, value });
+	copy.constants.push_back({ type, id, help, value, {}, visibility });
 	return copy;
 }
 
@@ -243,8 +245,9 @@ Item::Ptr Class::buildMetadata(DocumentationContext context) const
 		if (symbols.empty()) return;
 		auto* group = item->addProperty({ { Key::id, directive }, { Key::type, "JSON" } });
 		for (const auto& symbol : symbols)
-			group->addProperty({ { Key::id, symbol.name }, { Key::type, symbol.type },
-				{ Key::description, symbol.description }, { Key::defaultValue, symbol.defaultValue } });
+			if (auto* entry = group->addProperty({ { Key::id, symbol.name }, { Key::type, symbol.type },
+				{ Key::description, symbol.description }, { Key::defaultValue, symbol.defaultValue } }))
+				entry->apiVisibility = symbol.visibility;
 	};
 	addSymbols("$constants", constants);
 	addSymbols("$aliases", aliases);
@@ -263,9 +266,10 @@ void Helpers::appendField(Item& parent, const Field& field)
 	const bool conditional = field.availability.isNotEmpty();
 	if (conditional) text << " " << field.availability;
 	// Primitive fields cannot contain directive children. Keep availability out of the evaluation tree.
-	parent.addProperty({ { Key::id, field.name }, { Key::type, field.type }, { Key::description, text },
+	if (auto* entry = parent.addProperty({ { Key::id, field.name }, { Key::type, field.type }, { Key::description, text },
 		{ Key::optional, conditional || !field.defaultValue.isVoid() }, { Key::defaultValue, field.defaultValue },
-		{ Key::availability, field.availability } });
+		{ Key::availability, field.availability } }))
+		entry->apiVisibility = field.visibility;
 }
 
 const Item* Helpers::find(const Item& parent, const juce::Identifier& id)

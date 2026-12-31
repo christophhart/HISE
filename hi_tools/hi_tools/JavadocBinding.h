@@ -7,6 +7,7 @@ namespace hise::javadoc
 struct Binding
 {
 	String description, details, returns;
+	bool internal = false;
 	StringArray tags, links;
 	Array<Documentation::Member> members;
 	Array<Documentation::Admonition> notes;
@@ -51,6 +52,7 @@ struct Binding
 		if (next.description.isNotEmpty()) description = next.description;
 		if (next.details.isNotEmpty()) details = next.details;
 		if (next.returns.isNotEmpty()) returns = next.returns;
+		internal |= next.internal;
 		for (const auto& m : next.members) setMember(m.kind, m.id, m.description, m.details);
 		for (auto tag : next.tags) tags.addIfNotAlreadyThere(tag);
 		for (auto link : next.links) links.addIfNotAlreadyThere(link);
@@ -65,6 +67,7 @@ struct Binding
 		next.description = doc->getDescription();
 		next.details = doc->getDetails();
 		next.returns = doc->getReturns();
+		next.internal = doc->isInternal();
 		next.members = doc->getMembers();
 		next.notes = doc->getAdmonitions();
 		next.examples = doc->getExamples();

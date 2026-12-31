@@ -47,6 +47,29 @@ Keep shared builder implementations and static `snex::docs::Helpers` methods in
 SNEX and scriptnode resources. Builtin metadata builders look up those resources at finalization.
 Existing fluent definitions remain authoritative. Builtin discovery does not scan user-written code.
 
+### SNEX API visibility
+
+Put `@internal` on its own line inside a declaration's `/** ... */` block. For builtins,
+keep `@class`, `@method` or `@field` first. Use an exact method signature for a single
+constructor or method overload, and `@field Type.Name` for a field or constant. In live
+SNEX, place the comment directly before the declaration:
+
+```cpp
+struct Filter
+{
+    /** @internal */
+    float scratch = 0.0f;
+
+    float process(float x) { return x; }
+};
+```
+
+Declarations default to public discovery. An internal type makes all its members internal;
+there is no `@public` override. Fluent registrations can use `.withVisibility(ApiVisibility::Internal)`
+or the final visibility argument of `withMember` and `withConstant`. This metadata is only
+used with SNEX docs enabled. It does not change language access, compilation or overload
+resolution. Use `private:` for access restrictions, not `@internal`.
+
 ### Live SNEX declarations
 
 With `HISE_INCLUDE_SNEX_API_DOCS` enabled, put `/** ... */` directly before the class, struct,

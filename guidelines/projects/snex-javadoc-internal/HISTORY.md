@@ -28,5 +28,24 @@ The external `snex-javadoc` project was reported completed, with all 12 mileston
 #### Discoveries
 
 - Disabling SNEX API documentation removes the entire built-in catalogue and makes SET_SNEX_DOCS a no-op, rather than merely stripping descriptions. The proposed separate visibility resource was dropped because documentation-disabled builds were not expected to have discovery consumers.
+- Live diagnostics expected a return type before a function name. Added constructor recognition with a distinct constructor category and tested it alongside overloads, nested types and enum constants.
 
 <!-- end implementation reflection -->
+
+- accepted: Maintainer approved M1 after review.
+
+- Add public-by-default visibility to shared API metadata. Use `wrap::init` as the pilot. Keep visibility independent of compilation and graph authoring support.
+- Update the SNEX Javadoc annotation reference, including documentation-disabled behavior and consumer semantics.
+
+### Open questions
+- Determine whether `@internal` applies to individual methods, constructors, overloads and constants as well as types.
+- Determine whether members inherit the visibility of their enclosing type.
+- Determine how APIs registered programmatically without Javadoc source annotations supply visibility.
+- Decide whether a binary public/internal flag is sufficient or additional visibility levels are needed.
+- Other wrapper classifications remain subject to individual API review.
+
+### Acceptance
+
+- Test annotated and unannotated records with documentation enabled and disabled. Verify explicit `wrap::init` usage still resolves and compiles without changing overload resolution, type identity or generated code.
+
+- Sync progress: Architecture investigation complete. Built-in Javadoc binding supports overload matching by signature, and the diagnostics parser attaches Javadoc to user-authored declarations. No code changes reported; implementation and verification remain outstanding.

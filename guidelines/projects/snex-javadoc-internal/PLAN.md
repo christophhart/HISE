@@ -6,7 +6,8 @@ Introduce a general-purpose SNEX Javadoc `@internal` annotation that preserves l
 
 ## Milestones
 
-- [ ] M1 - Add structural API visibility and the Javadoc `@internal` annotation
+- [x] M1 - Add structural API visibility and the Javadoc `@internal` annotation
+  Status: accepted
   Interview: pending
 - [ ] M2 - Filter autocomplete, public documentation and OpenAPI exports
   Interview: pending

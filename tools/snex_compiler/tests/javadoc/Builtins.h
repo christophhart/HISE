@@ -5,6 +5,7 @@
  *  @member value: Shared field.
  */
 /** @field TestMath.value
+ *  @internal
  *  Exact field.
  */
 /** @method TestMath.add
@@ -18,6 +19,7 @@
  *  @see TestMath.value
  */
 /** @method TestMath.add(float, float)
+ *  @internal
  *  Float addition.
  *  @param a: Float operand.
  *  @warning Float warning.

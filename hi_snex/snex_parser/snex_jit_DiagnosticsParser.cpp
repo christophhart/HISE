@@ -444,16 +444,7 @@ public:
 		{
 			try
 			{
-#if HISE_INCLUDE_SNEX_API_DOCS
-				// Capture before consuming a template header, qualifiers or the type itself.
-				commentOffset = -1;
-				if (leadingCommentStart.getAddress() != nullptr)
-				{
-					const auto distance = CharacterFunctions::lengthUpTo(leadingCommentStart, location.location);
-					commentOffset = getOffset() - (int)distance;
-					commentText = lastComment;
-				}
-#endif
+				captureDocumentation();
 				TemplateParameter::List tp;
 
 				if (currentType == JitTokens::template_)
@@ -513,12 +504,33 @@ public:
 private:
 	Report& report;
 
+	void captureDocumentation()
+	{
+#if HISE_INCLUDE_SNEX_API_DOCS
+		// Capture before consuming a template header, qualifiers or the type itself.
+		commentOffset = -1;
+		if (leadingCommentStart.getAddress() != nullptr)
+		{
+			const auto distance = CharacterFunctions::lengthUpTo(leadingCommentStart, location.location);
+			commentOffset = getOffset() - (int)distance;
+			commentText = lastComment;
+		}
+#endif
+	}
+
 	void document(UriLocationTree* node)
 	{
 #if HISE_INCLUDE_SNEX_API_DOCS
+		// Parents are visited first, including types whose members have no comments.
+		const auto key = hise::javadoc::Keys::apiVisibility;
+		if (auto parent = node->getParent())
+			if (parent->data->getProperty(key).toString() == "internal")
+				node->data->setProperty(key, "internal");
 		if (commentOffset < 0) return;
 		auto original = [&](int i) { return locations.createLocation(commentOffset + i); };
 		report.documentation.push_back({ node, hise::JavadocParser::parse(commentText + "*/", original) });
+		if (report.documentation.back().comment.data[key].toString() == "internal")
+			node->data->setProperty(key, "internal");
 #endif
 	}
 
@@ -739,11 +751,13 @@ private:
 			currentScope->setTokenLocation(nameLocation);
 			currentScope->category = "enum";
 			currentScope->id = enumId;
+			document(currentScope.get());
 
 			int value = 0;
 
 			while (currentType != JitTokens::closeBrace && !isEOF())
 			{
+				captureDocumentation();
 				const auto valueLocation = getLocation();
 				Identifier valueId;
 
@@ -771,6 +785,7 @@ private:
 				enumValue->id = valueId;
 				enumValue->fillLocation(valueLocation);
 				enumValue->category = "constant";
+				document(enumValue);
 				enumValue->data->setProperty("value", value);
 
 				if (!matchIf(JitTokens::comma))
@@ -816,6 +831,7 @@ private:
 		alias->category = "alias";
 		alias->data->setProperty("declarationEnd", getLocation().charIndex);
 		alias->id = id;
+		document(alias);
 		Helpers::setTypeInfo(*alias, type, false);
 		if (currentScope->category == Identifier("struct") && !visibilityStack.isEmpty())
 			alias->data->setProperty("visibility", (int)visibilityStack.getLast());
@@ -991,8 +1007,16 @@ private:
 		const auto start = getLocation();
 		const bool isStatic = currentType == JitTokens::static_;
 		const bool isAuto = currentType == JitTokens::auto_;
-		TypeInfo type;
-		if (!tryParseType(type))
+		bool constructor = false;
+		if (currentScope->category == Identifier("struct") && currentType == JitTokens::identifier
+		    && currentValue.toString() == currentScope->id.toString())
+		{
+			auto look = static_cast<const ParserHelpers::TokenIterator&>(*this);
+			look.skip();
+			constructor = look.currentType == JitTokens::openParen;
+		}
+		TypeInfo type(Types::ID::Void);
+		if (!constructor && !tryParseType(type))
 		{
 			skip();
 			return;
@@ -1012,7 +1036,7 @@ private:
 			functionScope->fillLocation(start);
 			functionScope->setTokenLocation(tokenLocation);
 			functionScope->id = id;
-			functionScope->category = "function";
+			functionScope->category = constructor ? "constructor" : "function";
 			document(functionScope);
 
 			for (auto t : tp)

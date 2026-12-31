@@ -32,6 +32,7 @@ template <typename D> juce::Result Declaration<D>::finish(Item& item, hise::java
 	using Help = hise::javadoc::Binding;
 	if (parseResult.failed()) return parseResult;
 	help.merge(explicitHelp);
+	if (help.internal || owner.isInternal()) item.apiVisibility = ApiVisibility::Internal;
 	constexpr bool isClass = std::is_same_v<D, Class>;
 	auto path = owner.id.toString() + (&owner == &item ? String() : "." + name);
 	for (auto link : help.links)
@@ -108,9 +109,24 @@ juce::Result Class::bindMetadata(Item::Ptr& output, const hise::javadoc::Resourc
 	auto* scope = source.find("namespace", name);
 	if (type && scope) return Result::fail("Ambiguous class/namespace " + name);
 	help.apply(type ? type : scope);
-	for (const auto& field : members)
-		if (auto* doc = source.find("field", name + "." + field.name))
-			help.setMember("member", field.name, doc->getDescription(), doc->getDetails());
+	for (auto child : item->children)
+	{
+		if (child->id.toString() == "$constants")
+		{
+			for (auto constant : child->children)
+				if (auto* doc = source.find("field", name + "." + constant->id.toString()))
+					if (doc->isInternal()) constant->apiVisibility = ApiVisibility::Internal;
+		}
+		else if (!child->id.toString().startsWithChar('$') && !child->matchesType(Item::DataType::Function))
+		{
+			auto id = child->id.toString();
+			if (auto* doc = source.find("field", name + "." + id))
+			{
+				help.setMember("member", id, doc->getDescription(), doc->getDetails());
+				if (doc->isInternal()) child->apiVisibility = ApiVisibility::Internal;
+			}
+		}
+	}
 	foldBuiltinHelp(help);
 	if (auto r = finish(*item, help, source, *item); r.failed()) return r;
 
@@ -137,6 +153,15 @@ juce::Result Class::bindMetadata(Item::Ptr& output, const hise::javadoc::Resourc
 		methodHelp.apply(exact);
 		foldBuiltinHelp(methodHelp);
 		if (auto r = method.finish(*target, methodHelp, source, *item); r.failed()) return r;
+	}
+	if (item->isInternal())
+	{
+		for (auto child : item->children)
+		{
+			child->apiVisibility = ApiVisibility::Internal;
+			if (child->id.toString() == "$constants" || child->id.toString() == "$aliases")
+				for (auto symbol : child->children) symbol->apiVisibility = ApiVisibility::Internal;
+		}
 	}
 	output = item;
 	return Result::ok();

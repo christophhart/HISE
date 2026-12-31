@@ -89,6 +89,7 @@ namespace Init
 inline auto create()
 {
 	/** @class wrap::init
+	 *  @internal
 	 *  Apply custom settings when the node is constructed. Give the initialiser a constructor that accepts the
 	 *  child by reference so it can configure that instance.
 	 *  @param ObjectClass: Node to initialise before processing.

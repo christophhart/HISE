@@ -4,6 +4,7 @@
 namespace snex::docs
 {
 using Item = hise::ValidatedJSON::MetadataItem;
+using ApiVisibility = Item::ApiVisibility;
 enum class DocumentationContext { Catalogue, Autocomplete };
 
 /** A value definition. Materialise a fresh tree for each consumer, never a global registry. */
@@ -12,6 +13,7 @@ struct Field
 	juce::String type, name, description;
 	juce::var defaultValue; // Zero is a valid default.
 	juce::String availability; // Conditional members are optional but have no default.
+	ApiVisibility visibility = ApiVisibility::Public;
 };
 
 struct Helpers
@@ -78,6 +80,12 @@ using Hint = AdmonitionBuilder<Item::DataType::Hint>;
 /** Shared fluent operations preserve the concrete builder type and declaration order. */
 template <typename Derived> struct Declaration
 {
+	Derived withVisibility(ApiVisibility visibility) const
+	{
+		auto copy = static_cast<const Derived&>(*this);
+		copy.explicitHelp.internal |= visibility == ApiVisibility::Internal;
+		return copy;
+	}
 	Derived withJavadoc(const juce::String& comment) const;
 	Derived withDescription(const juce::String& text) const;
 	Derived withExample(const juce::String& code) const;
@@ -153,9 +161,9 @@ struct Class : Declaration<Class>
 	                          DocumentationContext context = DocumentationContext::Catalogue) const;
 	Class withInclude(const juce::String& library) const;
 	Class withMember(const juce::String& type, const juce::String& id, const juce::String& help,
-	                 const juce::String& availability = {}) const;
+	                 const juce::String& availability = {}, ApiVisibility visibility = ApiVisibility::Public) const;
 	Class withConstant(const juce::String& type, const juce::String& id, const juce::String& help,
-	                   juce::var value = {}) const;
+	                   juce::var value = {}, ApiVisibility visibility = ApiVisibility::Public) const;
 	Class withAlias(const juce::String& type, const juce::String& id, const juce::String& help) const;
 	Class withMethod(const Method& method) const &;
 	Class withMethod(const Method& method) &&;

@@ -19,6 +19,7 @@ ValidatedJSON createSchema()
 	field(schema, Keys::description, "String");
 	field(schema, Keys::details, "String");
 	field(schema, Keys::returns, "String");
+	field(schema, Keys::apiVisibility, "enum:public,internal");
 	field(schema, Keys::see, "Array[String]");
 	field(schema, Keys::tags, "Array[String]");
 	auto member = records(Keys::members, Keys::member);
@@ -401,7 +402,15 @@ struct CommentReader
 		else
 		{
 			scope = root.get();
-			if (tag == "example")
+			if (tag == "internal")
+			{
+				if (root->hasProperty(Keys::apiVisibility))
+					warn(a.tagSpan, "Duplicate @internal");
+				root->setProperty(Keys::apiVisibility, "internal");
+				if (rest.text.isNotEmpty())
+					warn(a.tagSpan, "@internal takes no arguments");
+			}
+			else if (tag == "example")
 				example(a, rest.text.trimEnd());
 			else if (tag == Keys::see)
 			{
