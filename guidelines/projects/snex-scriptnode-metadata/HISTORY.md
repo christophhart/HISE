@@ -407,6 +407,7 @@ Revisit these source observations at wrap-up. See the [C5.3 family review](refer
 #### Dogfooding friction
 
 - Delivery and refinement checkpoints staged only part of the changes. GraphQueries.cpp and GraphWrappers.snex remained untracked, so the index alone did not reproduce the verified working tree.
+- The SNEX compiler expand command stopped at SNEX generation not implemented for the new wrapper example. Using convert instead verified DSL and XML conversion but not executable SNEX export.
 
 <!-- end implementation reflection -->
 

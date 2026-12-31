@@ -51,3 +51,7 @@ The catalogue stores facts that consumers can use without constructing DSP nodes
 - C7: Retire the legacy core::midi SNEX registration rather than accommodating this non-wrapper in WrapBuilder. Preserve the native control.midi node and its catalogue metadata.
 
 - C7: Preserve the existing oversampling template signature and conventions rather than unifying sentinels: interpreted dynamic factor -1, generated C++ dynamic factor 0, C++ unity factor 1 and runtime unity exponent 0.
+
+- C7.4: Use wrap::midi as the canonical C++ and SNEX name, superseding wrap::event. Retain wrap::event only as a C++ compatibility alias. Map container.midichain to wrap.midi without changing physical factory identity, XML, DSL syntax or DSP behavior.
+
+- C7.4: Derive DSL wrapper coverage from all ordinary physical compositions representable in the existing grammar, superseding the pilot whitelist. Group physical specializations by logical wrapper, exclude target-only wrappers and require a technical justification for other exclusions.
