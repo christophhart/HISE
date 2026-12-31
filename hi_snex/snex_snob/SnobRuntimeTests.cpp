@@ -80,20 +80,46 @@ public:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto function = reinterpret_cast<int (*)(int)>(runtime.findFunction("test"));
+		auto function = runtime.findFunction("test");
 
 		expect(function != nullptr);
 		if (function != nullptr)
-			expectEquals(function(12), 25);
+			expectEquals(function.call<int>(12), 25);
 
 		Runtime secondRuntime;
 		result = secondRuntime.load(artifact, 2);
 		expect(result.wasOk(), result.getErrorMessage());
-		auto secondFunction = reinterpret_cast<int (*)(int)>(secondRuntime.findFunction("test"));
+		auto secondFunction = secondRuntime.findFunction("test");
 
 		expect(secondFunction != nullptr);
 		if (secondFunction != nullptr)
-			expectEquals(secondFunction(9), 19);
+			expectEquals(secondFunction.call<int>(9), 19);
+		}
+
+		/** Setup: Compile a free function without registering scriptnode's reserved callback names.
+		 *  Scenario: Inspect its bound JIT entry and public SNOB descriptor.
+		 *  Expected: The receiver is separate from the single visible float argument.
+		 */
+		if (shouldRunTest("Hidden instance preserves scalar signature"))
+		{
+			jit::GlobalScope scope;
+			jit::Compiler compiler(scope);
+			compiler.setUseInterpreter(false);
+			auto object = compiler.compileJitObject("float process(float x) { return x * 2.0f; }");
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (compiler.getCompileResult().failed())
+				return;
+
+			auto entry = object["process"];
+			expect(entry.object != nullptr && entry.function != nullptr);
+			expectEquals(entry.args.size(), 1);
+			if (entry.object && entry.function && entry.args.size() == 1)
+				expect(entry.call<float>(1.5f) == 3.0f);
+
+			Artifact::Metadata metadata;
+			auto result = Runtime::describeSource(object, metadata, nullptr);
+			expect(result.wasOk(), result.getErrorMessage());
+			expect(metadata.functions.size() == 1 && metadata.functions.front().abiSignature == "float(float)");
 		}
 
 		/** Setup: Export scalar state plus a JIT-owned native peak object.
@@ -128,12 +154,14 @@ public:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto secondOwnedFunction = reinterpret_cast<int (*)(int)>(secondOwnedRuntime.findFunction("test"));
+		auto secondOwnedFunction = secondOwnedRuntime.findFunction("test");
 
 		expect(secondOwnedFunction != nullptr);
 		if (secondOwnedFunction == nullptr)
 			return;
-		expectEquals(secondOwnedFunction(7), 7);
+		expect(secondOwnedRuntime.findFunction("test", "int(int)") == secondOwnedFunction);
+		expect(secondOwnedRuntime.findFunction("test", "float(float)") == nullptr);
+		expectEquals(secondOwnedFunction.call<int>(7), 7);
 
 		for (int iteration = 0; iteration < 3; ++iteration)
 		{
@@ -141,20 +169,21 @@ public:
 			expect(result.wasOk(), result.getErrorMessage());
 			if (result.failed())
 				return;
-			auto firstOwnedFunction = reinterpret_cast<int (*)(int)>(firstOwnedRuntime.findFunction("test"));
+			auto firstOwnedFunction = firstOwnedRuntime.findFunction("test");
 
 			expect(firstOwnedFunction != nullptr);
 			if (firstOwnedFunction == nullptr)
 				return;
-			expectEquals(firstOwnedFunction(3), 3);
-			expectEquals(firstOwnedFunction(2), 5);
+			expect(firstOwnedFunction.object != secondOwnedFunction.object);
+			expectEquals(firstOwnedFunction.call<int>(3), 3);
+			expectEquals(firstOwnedFunction.call<int>(2), 5);
 			MemoryBlock damagedArtifact(ownedArtifact);
 
 			static_cast<uint8*>(damagedArtifact.getData())[damagedArtifact.getSize() - 1] ^= 1;
 			expect(firstOwnedRuntime.load(damagedArtifact, 2).failed());
-			expect(firstOwnedRuntime.findFunction("test") == reinterpret_cast<void*>(firstOwnedFunction));
-			expectEquals(firstOwnedFunction(1), 6);
-			expectEquals(secondOwnedFunction(1), 8 + iteration);
+			expect(firstOwnedRuntime.findFunction("test") == firstOwnedFunction);
+			expectEquals(firstOwnedFunction.call<int>(1), 6);
+			expectEquals(secondOwnedFunction.call<int>(1), 8 + iteration);
 		}
 		}
 
@@ -216,8 +245,8 @@ public:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto function = reinterpret_cast<int (*)(int)>(runtime.findFunction("test"));
-		auto secondFunction = reinterpret_cast<int (*)(int)>(secondRuntime.findFunction("test"));
+		auto function = runtime.findFunction("test");
+		auto secondFunction = secondRuntime.findFunction("test");
 		expect(function != nullptr && secondFunction != nullptr);
 		if (function == nullptr || secondFunction == nullptr)
 			return;
@@ -270,9 +299,9 @@ public:
 		header.abiVersion += 1;
 		expect(Artifact::write(header, payload, damagedArtifact).wasOk());
 		expect(secondRuntime.load(damagedArtifact, 2).failed());
-		expectEquals(secondFunction(9), 19);
+		expectEquals(secondFunction.call<int>(9), 19);
 		expect(runtime.load(artifact, 1).failed());
-		expect(runtime.findFunction("test") == reinterpret_cast<void*>(function));
+		expect(runtime.findFunction("test") == function);
 		}
 
 		/** Setup: Compile a scalar function with a final branch label.
@@ -306,11 +335,11 @@ public:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto branchFunction = reinterpret_cast<float (*)(int)>(runtime.findFunction("test"));
+		auto branchFunction = runtime.findFunction("test");
 
 		expect(branchFunction != nullptr);
 		if (branchFunction != nullptr)
-			expectEquals(branchFunction(0), 2.0f);
+			expectEquals(branchFunction.call<float>(0), 2.0f);
 		}
 
 		/** Setup: Compile a float function with a constant added during MIR generation.
@@ -344,11 +373,11 @@ public:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto mathFunction = reinterpret_cast<float (*)(float)>(runtime.findFunction("test"));
+		auto mathFunction = runtime.findFunction("test");
 
 		expect(mathFunction != nullptr);
 		if (mathFunction != nullptr)
-			expectEquals(mathFunction(-2.0f), 5.0f);
+			expectEquals(mathFunction.call<float>(-2.0f), 5.0f);
 		}
 
 		if (shouldRunTest("Native node import and specialization"))
@@ -392,11 +421,11 @@ public:
 			       "Unknown native libraries must be rejected");
 		}
 
-		auto nodeFunction = reinterpret_cast<float (*)(float)>(runtime.findFunction("test"));
+		auto nodeFunction = runtime.findFunction("test");
 
 		expect(nodeFunction != nullptr);
 		if (nodeFunction != nullptr)
-			expectEquals(nodeFunction(5.0f), 5.0f);
+			expectEquals(nodeFunction.call<float>(5.0f), 5.0f);
 		MemoryBlock baseline;
 		if (makeArtifact(baseline))
 		{
@@ -405,8 +434,8 @@ public:
 			expect(loaded.wasOk(), loaded.getErrorMessage());
 			if (loaded.wasOk())
 			{
-				if (auto secondFunction = reinterpret_cast<int (*)(int)>(secondRuntime.findFunction("test")))
-					expectEquals(secondFunction(9), 19);
+				if (auto secondFunction = secondRuntime.findFunction("test"))
+					expectEquals(secondFunction.call<int>(9), 19);
 				else
 					expect(false, "Baseline function missing");
 			}
@@ -477,11 +506,11 @@ public:
 		expect(packedResult.wasOk(), packedResult.getErrorMessage());
 		if (packedResult.failed())
 			return;
-		auto packedFunction = reinterpret_cast<int (*)(int)>(packedRuntime.findFunction("test"));
+		auto packedFunction = packedRuntime.findFunction("test");
 
 		expect(packedFunction != nullptr);
 		if (packedFunction != nullptr)
-			expectEquals(packedFunction(12), 42);
+			expectEquals(packedFunction.call<int>(12), 42);
 		}
 
 		/** Setup: Compile raw MIR text and a source program with a bound native Host callback.

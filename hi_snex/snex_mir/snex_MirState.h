@@ -299,7 +299,11 @@ struct FunctionManager
 {
 	const LoweringInput* input = nullptr;
 	RootFunctionIndex roots;
-	void addPrototype(State* state, const NamespacedIdentifier& objectType, const LoweringFunction& f, bool addObjectPointer, int returnBlockSize=-1);
+	enum class Origin { Native, Generated };
+	void addPrototype(State* state, const NamespacedIdentifier& objectType, const LoweringFunction& f,
+	                  Origin origin, bool addObjectPointer, int returnBlockSize = -1);
+
+	bool needsInstance(const String& prototype) const { return generatedPrototypes.count(prototype) != 0; }
 
 	bool hasPrototype(const NamespacedIdentifier& objectType, const LoweringFunction& sig) const;
 
@@ -309,7 +313,7 @@ struct FunctionManager
 	{
 		for (const auto& f : specialOverloads)
 		{
-			if (f.fullSignature == fullSignature)
+			if (f.fullSignature == fullSignature && f.objectType == objectType)
 				return f.mangledId;
 		}
 
@@ -317,7 +321,8 @@ struct FunctionManager
 		return roots.getFunctionLabel(objectType, sig);
 	}
 
-	String registerComplexTypeOverload(State* state, const NamespacedIdentifier& objectType, const String& fullSignature, bool addObjectPtr);
+	String registerComplexTypeOverload(State* state, const NamespacedIdentifier& objectType,
+	                                   const String& fullSignature, bool addObjectPtr, int returnBlockSize);
 
     void addLocalVarDefinition(const String& lv)
     {
@@ -352,6 +357,7 @@ private:
 
 	Array<ComplexTypeOverload> specialOverloads;
 
+	std::set<String> generatedPrototypes;
 	std::map<String, int> prototypeIndices;
 	int nextPrototype = 0;
 };
@@ -533,6 +539,9 @@ struct MirCodeGenerator
 		s1.addRawOperand(TypeConverters::Function2MirTextLabel(objectType, fd));
 
 		s1.addSelfOperand<ReturnType>();
+
+		if (state.functionManager.needsInstance(prototype))
+			s1.addRawOperand("_instance_");
 
 		for (const auto& a : args)
 			s1.operands.add(a);

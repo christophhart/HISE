@@ -1337,7 +1337,11 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 			auto slot = wrapper->getScriptnodeCallback(Slot::connectToRuntimeTarget);
 			expect((slot.second != nullptr) == enabled, backend + " callback discovery: " + callback);
 			if (enabled)
-				expect((slot.first != nullptr) == (backend == "Interpreter"), backend + " receiver ABI");
+			{
+				auto sibling = second.getScriptnodeCallback(Slot::connectToRuntimeTarget);
+				expect(slot.first != nullptr && sibling.first != nullptr && slot.first != sibling.first,
+				       backend + " distinct instance receivers");
+			}
 			scriptnode::OpaqueNode node;
 			node.create(std::move(wrapper));
 			Source source;
@@ -3622,14 +3626,14 @@ void SnexComplexTests::testAnalysisProcessor()
 		if (result.failed())
 			return;
 
-		auto run = reinterpret_cast<int (*)(ExternalData*)>(runtime.findFunction("run"));
+		auto run = runtime.findFunction("run");
 		SimpleReadWriteLock::ScopedWriteLock lock(source.getDataLock());
 		ed.clearAllAnalysisData();
-		expect(run != nullptr && run(&ed) == 47342 && run(&ed) == 47342);
-		auto read = reinterpret_cast<int (*)(MonoSample*)>(runtime.findFunction("mono"));
+		expect(run && run.call<int>(&ed) == 47342 && run.call<int>(&ed) == 47342);
+		auto read = runtime.findFunction("mono");
 		MonoSample sample;
 		HiseEvent event(HiseEvent::Type::NoteOn, 60, 127);
-		expect(ed.getMonoSample(sample, event) && read != nullptr && read(&sample) == 10);
+		expect(ed.getMonoSample(sample, event) && read && read.call<int>(&sample) == 10);
 	}
 #endif
 }
@@ -3861,12 +3865,11 @@ void SnexComplexTests::testLiteralPrecision()
 			return;
 		for (const auto& test : checks)
 		{
-			auto ptr = runtime.findFunction(test.name);
-			expect(ptr != nullptr, test.name);
-			if (ptr == nullptr)
+			auto fn = runtime.findFunction(test.name);
+			expect(fn != nullptr, test.name);
+			if (!fn)
 				continue;
-			const double actual = test.single ? reinterpret_cast<float (*)()>(ptr)()
-			                                  : reinterpret_cast<double (*)()>(ptr)();
+			const double actual = test.single ? fn.call<float>() : fn.call<double>();
 			expect(actual == test.expected, "SNOB " + test.name);
 		}
 #endif
@@ -4175,8 +4178,8 @@ void SnexComplexTests::testHeapSnob()
 		if (!interpret)
 		{
 			// Check native layout locally. A heap reference is not a public SNOB return ABI.
-			auto last = reinterpret_cast<Types::HeapStorage* (*)()>(object["last"].function);
-			expect(last && last() && last()->unused == (int)Types::ID::Block && !last()->data.get());
+			auto* last = object["last"].call<Types::HeapStorage*>();
+			expect(last && last->unused == (int)Types::ID::Block && !last->data.get());
 		}
 		int i = 0;
 		for (auto n : sizes)
@@ -4197,37 +4200,37 @@ void SnexComplexTests::testHeapSnob()
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto check = reinterpret_cast<int (*)()>(runtime.findFunction("check"));
-		auto run = reinterpret_cast<int (*)(int)>(runtime.findFunction("run"));
+		auto check = runtime.findFunction("check");
+		auto run = runtime.findFunction("run");
 		expect(check != nullptr && run != nullptr);
 		if (check == nullptr || run == nullptr)
 			return;
-		expectEquals(check(), 23);
+		expectEquals(check.call<int>(), 23);
 		expect(runtime.findFunction("last") == nullptr);
 		for (int pass = 0; pass < 16; ++pass)
 		{
 			int i = 0;
 			for (auto n : sizes)
-				expectEquals(run(n), expected[i++]);
+				expectEquals(run.call<int>(n), expected[i++]);
 		}
 	}
 
-	/** Setup: Keep the final live object and its exported function pointer.
+	/** Setup: Keep the final live object and its exported binding.
 	 *  Scenario: Load an independent instance, then reject a replacement with an incompatible interface.
 	 *  Expected: Preserve the original object and its heap contents.
 	 */
 	snex::snob::Artifact::Metadata metadata;
 	MemoryBlock payload, bad;
 	expect(snex::snob::Artifact::read(bytes, metadata, payload).wasOk());
-	auto previous = reinterpret_cast<int (*)()>(runtime.findFunction("check"));
+	auto previous = runtime.findFunction("check");
 	snex::snob::Runtime independent;
 	auto result = independent.load(bytes, 1);
 	expect(result.wasOk(), result.getErrorMessage());
-	if (auto run = reinterpret_cast<int (*)(int)>(independent.findFunction("run")))
-		expectEquals(run(13), expected[2]);
+	if (auto run = independent.findFunction("run"))
+		expectEquals(run.call<int>(13), expected[2]);
 	else
 		expect(false);
-	expectEquals(previous(), 23 + 5 * 19);
+	expectEquals(previous.call<int>(), 23 + 5 * 19);
 
 	for (auto& f : metadata.functions)
 		if (f.id == "run")
@@ -4237,7 +4240,7 @@ void SnexComplexTests::testHeapSnob()
 	expect(result.getErrorMessage().contains("changed SNOB function: run"), result.getErrorMessage());
 	if (result.wasOk())
 		return;
-	expectEquals(previous(), 23 + 5 * 19);
+	expectEquals(previous.call<int>(), 23 + 5 * 19);
 
 	/** Setup: A root with no heap imports, followed by mixed FFT and heap storage.
 	 *  Scenario: Inspect the owner descriptor before any resize, then replace with a mixed object.
@@ -4281,12 +4284,12 @@ void SnexComplexTests::testHeapSnob()
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto inspect = reinterpret_cast<int (*)()>(independent.findFunction("inspect"));
-		expect(inspect != nullptr && inspect() == 0);
+		auto inspect = independent.findFunction("inspect");
+		expect(inspect && inspect.call<int>() == 0);
 		if (mixed)
 		{
-			auto test = reinterpret_cast<int (*)()>(independent.findFunction("test"));
-			expect(test != nullptr && test() == 137);
+			auto test = independent.findFunction("test");
+			expect(test && test.call<int>() == 137);
 		}
 	}
 #endif

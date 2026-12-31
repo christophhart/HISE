@@ -220,7 +220,7 @@ double JitExpression::getValueUnchecked(double input) const
 {
 	jassert(getFloatType() == Types::ID::Double);
 
-	return f.callUnchecked<double>(input);
+	return f.callUncheckedWithObject<double>(input);
 }
 
 
@@ -228,14 +228,14 @@ float JitExpression::getFloatValueWithInputUnchecked(float input, float value) c
 {
 	jassert(getFloatType() == Types::ID::Float);
 
-	auto v = f.callUnchecked<float>(input, value);
+	auto v = f.callUncheckedWithObject<float>(input, value);
 	FloatSanitizers::sanitizeFloatNumber(v);
 	return v;
 }
 
 void JitExpression::processUnchecked(dyn<float>& data, float value) const
 {
-	pf.callVoidUnchecked<void*, float>(&data, value);
+	pf.callVoidUncheckedWithObject<void*, float>(&data, value);
 	FloatSanitizers::sanitizeArray(data.begin(), data.size());
 }
 

@@ -103,7 +103,7 @@ struct InstructionParsers
 				if (state.functionManager.hasPrototype(std::get<0>(c), f))
 					continue;
 
-				state.functionManager.addPrototype(&state, std::get<0>(c), f, true);
+				state.functionManager.addPrototype(&state, std::get<0>(c), f, FunctionManager::Origin::Native, true);
 				auto label = TypeConverters::Function2MirTextLabel(std::get<0>(c), f);
 				state.emitSingleInstruction("import " + label);
 			}
@@ -111,7 +111,7 @@ struct InstructionParsers
 			{
 				auto f = state.input.getFunction(std::get<1>(c));
 				const bool hasObject = state.input.getExternalObject(std::get<1>(c)) != nullptr;
-				state.functionManager.addPrototype(&state, {}, f, hasObject);
+				state.functionManager.addPrototype(&state, {}, f, FunctionManager::Origin::Native, hasObject);
 				auto label = TypeConverters::Function2MirTextLabel(std::get<0>(c), f);
 				state.emitSingleInstruction("import " + label);
 			}
@@ -145,11 +145,13 @@ struct InstructionParsers
         
 		if (state.functionManager.hasPrototype(classType, f))
 		{
-			line.label = state.functionManager.registerComplexTypeOverload(&state, classType, fullSig, addObjectPtr);
+			line.label = state.functionManager.registerComplexTypeOverload(&state, classType, fullSig,
+			                                                                addObjectPtr, returnBlockSize);
 		}
 		else
 		{
-			state.functionManager.addPrototype(&state, classType, f, addObjectPtr, returnBlockSize);
+			state.functionManager.addPrototype(&state, classType, f, FunctionManager::Origin::Generated,
+			                                   addObjectPtr, returnBlockSize);
 			line.label = state.functionManager.roots.getFunctionLabel(classType, f);
 		}
 		
@@ -162,6 +164,7 @@ struct InstructionParsers
 		if (op.isNotEmpty())
 			line.operands.add(op);
 
+		line.operands.add("i64:_instance_");
 		if (addObjectPtr)
 		{
 			line.operands.add("i64:_this_");
@@ -1369,6 +1372,10 @@ struct InstructionParsers
 						l.operands.add(TypeConverters::StringOperand2ReturnBlock(thisOp, returnBlockSize));
 				}
 			}
+
+			// The return operand precedes both hidden pointers; neither is a source argument.
+			if (state.functionManager.needsInstance(protoType))
+				l.operands.add("_instance_");
 
 			int argOffset = 0;
 

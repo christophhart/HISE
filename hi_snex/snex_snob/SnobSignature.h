@@ -57,22 +57,25 @@ struct SignatureHelpers
 		}
 	}
 
-	/** Returns a function's register types, eg. "i64(i64,d)".
+	/** Checks the physical instance prefix and returns only the public register types, eg. "i64(i64,d)".
 	    Argument names are not included. Returns an empty string for variable-argument
 	    functions, multiple results or types that getMirTypeName() cannot represent.
 	*/
-	static String getMirSignature(MIR_func_t function)
+	static String getRootMirSignature(MIR_func_t function)
 	{
-		if (function->nres > 1 || function->vararg_p)
+		if (function->nres > 1 || function->vararg_p || function->nargs == 0)
+			return {};
+		const auto& instance = function->vars->varr[0];
+		if (instance.type != MIR_T_I64 || String(instance.name) != "_instance_")
 			return {};
 		String signature = function->nres == 0 ? "void" : getMirTypeName(function->res_types[0]);
 		if (signature.isEmpty())
 			return {};
 		signature << "(";
 
-		for (uint32_t i = 0; i < function->nargs; ++i)
+		for (uint32_t i = 1; i < function->nargs; ++i)
 		{
-			if (i != 0)
+			if (i != 1)
 				signature << ",";
 			auto type = getMirTypeName(function->vars->varr[i].type);
 			if (type.isEmpty())

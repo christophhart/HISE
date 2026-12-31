@@ -40,7 +40,7 @@ using namespace hise;
 struct Runtime::State
 {
 	Artifact::Metadata metadata;
-	std::map<String, void*> functions;
+	std::map<String, BoundFunction> functions;
 	SnexCallableObjectBase::RuntimeCallableList callbacks;
 	jit::GlobalScope scope;
 	ReferenceCountedArray<jit::FunctionClass> classes;
@@ -256,7 +256,7 @@ Result Runtime::load(const MemoryBlock& artifact, int channelCapacity,
 	}
 }
 
-void* Runtime::findFunction(const String& name) const
+Runtime::BoundFunction Runtime::findFunction(const String& name) const
 {
 	if (state != nullptr)
 	{
@@ -265,7 +265,7 @@ void* Runtime::findFunction(const String& name) const
 			if (function.id == name)
 			{
 				if (match != nullptr)
-					return nullptr; // An overloaded entry needs an explicit signature API.
+					return {}; // An overloaded entry needs an explicit signature API.
 				match = &function;
 			}
 
@@ -277,20 +277,20 @@ void* Runtime::findFunction(const String& name) const
 		}
 	}
 
-	return nullptr;
+	return {};
 }
 
-void* Runtime::findFunction(const String& name, const String& abiSignature) const
+Runtime::BoundFunction Runtime::findFunction(const String& name, const String& abiSignature) const
 {
 	if (state == nullptr || abiSignature.isEmpty())
-		return nullptr;
+		return {};
 
 	const Artifact::ExportedFunction* match = nullptr;
 	for (const auto& function : state->metadata.functions)
 		if (function.id == name && function.abiSignature == abiSignature)
 		{
 			if (match != nullptr)
-				return nullptr;
+				return {};
 			match = &function;
 		}
 
@@ -301,7 +301,7 @@ void* Runtime::findFunction(const String& name, const String& abiSignature) cons
 			return it->second;
 	}
 
-	return nullptr;
+	return {};
 }
 
 const Artifact::Metadata* Runtime::getMetadata() const
@@ -334,49 +334,40 @@ Expression::Expression(const MemoryBlock& snobData, const UriLocation& baseLocat
 		return;
 	}
 
-	functionPtr = rt.findFunction("get");
-
-	if (auto mt = rt.getMetadata())
+	getFunction = rt.findFunction("get", "double(double)");
+	if (getFunction)
 	{
-		if (!mt->functions.empty())
-		{
-			auto fd = rt.getMetadata()->functions.front();
-			auto sig = Callable::parseSignature(fd.abiSignature);
-			valueType = sig.returnType;
+		valueType = Types::ID::Double;
+		return;
+	}
 
-			if (valueType == Types::ID::Float)
-			{
-				processFunctionPtr = rt.findFunction("process");
-
-				if (processFunctionPtr == nullptr)
-				{
-					functionPtr = nullptr;
-					valueType = Types::ID::Void;
-				}
-			}
-		}
+	getFunction = rt.findFunction("get", "float(float,float)");
+	processFunction = rt.findFunction("process", "void(dyn<float>*,float)");
+	if (getFunction && processFunction)
+		valueType = Types::ID::Float;
+	else
+	{
+		getFunction = {};
+		processFunction = {};
 	}
 }
 
 double Expression::getValueUnchecked(double input) const
 {
-	auto typed = reinterpret_cast<double(*)(double)>(functionPtr);
-	return typed(input);
+	return getFunction.call<double>(input);
 }
 
 float Expression::getFloatValueWithInputUnchecked(float input, float value) const
 {
-	auto typed = reinterpret_cast<float(*)(float, float)>(functionPtr);
-	return typed(input, value);
+	return getFunction.call<float>(input, value);
 }
 
 void Expression::processUnchecked(dyn<float>& data, float value) const
 {
-	auto typed = reinterpret_cast<void(*)(void*, float)>(processFunctionPtr);
-	typed(&data, value);
+	processFunction.call<void>(static_cast<void*>(&data), value);
 }
 
-bool Expression::isValid() const { return functionPtr != nullptr; }
+bool Expression::isValid() const { return getFunction != nullptr; }
 
 #if !HISE_HEADLESS_SNEX_COMPILER
 std::pair<Result, MemoryBlock> Expression::exportSnob(const String& expression, Types::ID valueType)

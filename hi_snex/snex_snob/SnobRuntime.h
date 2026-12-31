@@ -55,6 +55,31 @@ using namespace hise;
 class Runtime
 {
 public:
+	/** Borrows a generated entry point and its hidden instance argument. */
+	struct BoundFunction
+	{
+		void* object = nullptr;
+		void* function = nullptr;
+
+		explicit operator bool() const noexcept { return object != nullptr && function != nullptr; }
+		bool operator==(const BoundFunction& other) const noexcept
+		{
+			return object == other.object && function == other.function;
+		}
+		bool operator!=(const BoundFunction& other) const noexcept { return !(*this == other); }
+		bool operator==(std::nullptr_t) const noexcept { return !*this; }
+		bool operator!=(std::nullptr_t) const noexcept { return static_cast<bool>(*this); }
+		friend bool operator==(std::nullptr_t, BoundFunction f) noexcept { return f == nullptr; }
+		friend bool operator!=(std::nullptr_t, BoundFunction f) noexcept { return f != nullptr; }
+
+		/** R and Args must match the published abiSignature, without the hidden instance. */
+		template <typename R, typename... Args> R call(Args... args) const
+		{
+			jassert(*this);
+			return reinterpret_cast<R(*)(void*, Args...)>(function)(object, args...);
+		}
+	};
+
 	/** Creates an empty instance. No functions are available until load() succeeds. */
 	Runtime();
 	/** Destroys the program's native objects and releases its generated code and data.
@@ -71,7 +96,7 @@ public:
 	void setProjectNodes(std::shared_ptr<ProjectNodeProvider> provider) { projectNodes = std::move(provider); }
 	void setDumpTargets(String* ast, String* mir) { astDump = ast; mirDump = mir; }
 	static Result describeSource(const jit::JitObject& object, Artifact::Metadata& metadata,
-	                             std::map<String, void*>* addresses);
+	                             std::map<String, BoundFunction>* bindings);
 
 	/** Recompile the embedded source against local types and verify its public interface.
 	    The channel capacity must match the exported configuration. A successful load replaces
@@ -109,19 +134,12 @@ public:
 	static Result validate(const MemoryBlock& artifact, int channelCapacity,
 	                       Artifact::Metadata* output = nullptr);
 
-	/** Returns the address of a function with the given exported name, such as "test".
-
-	    Returns nullptr if no program is loaded, the name is absent, or multiple overloads
-	    have that name. Check the matching metadata function's abiSignature before casting
-	    this address. An empty abiSignature means no safe native call shape is published.
-	    The address remains valid until the next successful load() or this instance's destruction.
+	/** Returns an empty binding for absent or ambiguous names. Check the exported
+	    abiSignature before calling. Bindings expire on successful load() or destruction.
 	*/
-	void* findFunction(const String& name) const;
-	/** Returns an overload only if its source name and native invocation ABI both match.
-	    Returns nullptr for missing or ambiguous matches. The pointer has the same lifetime
-	    as one returned by findFunction(name).
-	*/
-	void* findFunction(const String& name, const String& abiSignature) const;
+	BoundFunction findFunction(const String& name) const;
+	/** Like findFunction(name), but resolves an overload by its nonempty public ABI. */
+	BoundFunction findFunction(const String& name, const String& abiSignature) const;
 
 	/** Returns information about the currently loaded program, or nullptr if none is loaded.
 
@@ -167,8 +185,8 @@ private:
 
 	Runtime rt;
 	Types::ID valueType = Types::ID::Void;
-	void* functionPtr = nullptr;
-	void* processFunctionPtr = nullptr;
+	Runtime::BoundFunction getFunction;
+	Runtime::BoundFunction processFunction;
 };
 
 } // namespace snob

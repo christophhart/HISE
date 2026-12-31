@@ -78,6 +78,7 @@ struct MirCompiler
 	jit::GlobalScope& memory;
 
 	MirFunctionCollection* getFunctionClass();
+	jit::FunctionCollectionBase* compileModule(const String& code, bool generated);
 
     Array<ValueTree> dataLayout;
     String assembly;

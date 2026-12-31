@@ -92,7 +92,10 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 		auto label = body.toMirLabel(NamespacedIdentifier::fromString(receiver));
 		FunctionData result;
 		if (auto it = lifecycleFunctions.find(label); it != lifecycleFunctions.end())
+		{
 			result.function = it->second;
+			result.object = this;
+		}
 		return result;
 	}
 
@@ -495,7 +498,7 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
 	{
 		auto code = b.getMirText();
 		lowering.flush();
-		auto ok = compileMirCode(code);
+		auto ok = compileModule(code, true);
         
 		for (const auto& entry : b.getRootFunctionIndex().getRootFunctions())
 			getFunctionClass()->rootFunctions.emplace(entry);
@@ -530,6 +533,11 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 		return compileMirCode(v);
 	}
 
+	return compileModule(code, false);
+}
+
+snex::jit::FunctionCollectionBase* MirCompiler::compileModule(const String& code, bool generated)
+{
 	if (currentFunctionClass == nullptr)
 		currentFunctionClass = new MirFunctionCollection();
 
@@ -571,8 +579,8 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 			MIR_link(ctx, MIR_set_gen_interface, ScopedMirImportResolver::resolve);
 			linking.flush();
             
-            for(auto& m: getFunctionClass()->modules)
-            {
+			// Earlier modules already have bindings and may have a different calling convention.
+			{
                 for (auto f = DLIST_HEAD(MIR_item_t, m->items); f != NULL; f = DLIST_NEXT(MIR_item_t, f))
                 {
                     if(f->item_type == MIR_data_item)
@@ -614,7 +622,23 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 						else
 							fd.returnType = Types::ID::Void;
 
-						for (uint32 i = 0; i < x->nargs; i++)
+						uint32 firstArgument = 0;
+						if (generated)
+						{
+							// MIR counts a return block as a leading physical parameter.
+							if (x->nargs != 0 && x->vars->varr[0].type == MIR_T_RBLK)
+								++firstArgument;
+
+							if (firstArgument >= x->nargs || x->vars->varr[firstArgument].type != MIR_T_I64 ||
+							    String(x->vars->varr[firstArgument].name) != "_instance_")
+								throw String("Missing MIR instance prefix: ") + x->name;
+
+							// Until storage moves, the owning collection is the stable instance token.
+							fd.object = getFunctionClass();
+							++firstArgument;
+						}
+
+						for (uint32 i = firstArgument; i < x->nargs; i++)
 						{
 							auto v = x->vars->varr[i];
 							fd.addArgs(v.name, TypeInfo(MirHelpers::getTypeFromMirEnum(v.type)));
@@ -630,8 +654,9 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 
 						//fd.numBytes = main_func->u.func. u.func->num_bytes;
 
-						// Preserve the full signature for void bodies taking only a receiver.
-						if (x->nres == 0 && x->nargs == 1 && String(x->vars->varr[0].name) == "_this_")
+						// Construction and teardown take the root followed by the adjusted receiver.
+						if (generated && x->nres == 0 && x->nargs == 2 && x->vars->varr[1].type == MIR_T_I64 &&
+						    String(x->vars->varr[1].name) == "_this_")
 							getFunctionClass()->lifecycleFunctions.emplace(String(x->name), fd.function);
 						getFunctionClass()->functionMap.emplace(s, fd);
 					}

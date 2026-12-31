@@ -261,7 +261,8 @@ FunctionManager::ComplexTypeOverload::ComplexTypeOverload(const NamespacedIdenti
 
 
 
-void FunctionManager::addPrototype(State* state, const NamespacedIdentifier& objectType, const LoweringFunction& f, bool addObjectPointer, int returnBlockSize)
+void FunctionManager::addPrototype(State* state, const NamespacedIdentifier& objectType, const LoweringFunction& f,
+                                   Origin origin, bool addObjectPointer, int returnBlockSize)
 {
 	const auto label = roots.getFunctionLabel(objectType, f);
 	const int index = nextPrototype++;
@@ -279,6 +280,12 @@ void FunctionManager::addPrototype(State* state, const NamespacedIdentifier& obj
 	if (op.isNotEmpty())
 		l.operands.add(op);
 	
+
+	if (origin == Origin::Generated)
+	{
+		generatedPrototypes.insert(l.label);
+		l.operands.add("i64:_instance_");
+	}
 
 	if (addObjectPointer)
 	{
@@ -314,7 +321,8 @@ String FunctionManager::getPrototype(const NamespacedIdentifier& objectType, con
 	throw String("prototype not found");
 }
 
-String FunctionManager::registerComplexTypeOverload(State* state, const NamespacedIdentifier& objectType, const String& fullSignature, bool addObjectPtr)
+String FunctionManager::registerComplexTypeOverload(State* state, const NamespacedIdentifier& objectType,
+                                                   const String& fullSignature, bool addObjectPtr, int returnBlockSize)
 {
 	ComplexTypeOverload t(objectType, fullSignature, input->getFunction(fullSignature));
 
@@ -324,7 +332,7 @@ String FunctionManager::registerComplexTypeOverload(State* state, const Namespac
 
 	f.id = NamespacedIdentifier(t.mangledId);
 
-	addPrototype(state, objectType, f, addObjectPtr);
+	addPrototype(state, objectType, f, Origin::Generated, addObjectPtr, returnBlockSize);
 
 	specialOverloads.add(t);
 	return t.mangledId;

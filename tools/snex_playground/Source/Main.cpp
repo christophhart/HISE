@@ -256,7 +256,8 @@ public:
         for (const auto& function : header.functions)
             if (function.id == name) signature = function.abiSignature;
         auto callable = snex::Callable::parseSignature(signature);
-        if (!callable || runtime.findFunction(name) == nullptr)
+        auto bound = runtime.findFunction(name);
+        if (!callable || !bound)
         {
             setApplicationReturnValue(1);
             throwErrorAndQuit("Unsupported SNOB entry signature: " + signature);
@@ -266,7 +267,8 @@ public:
         snex::jit::FunctionData function;
         function.id = snex::NamespacedIdentifier(name);
         function.returnType = snex::jit::TypeInfo(callable.returnType);
-        function.function = runtime.findFunction(name);
+        function.object = bound.object;
+        function.function = bound.function;
         for (int i = 0; i < callable.getNumArgs(); ++i)
             function.addArgs("arg" + String(i), snex::jit::TypeInfo(callable.args[i]));
 

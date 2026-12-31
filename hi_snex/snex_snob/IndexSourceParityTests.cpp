@@ -128,10 +128,13 @@ private:
 		void* buffer = dynamicBuffer ? static_cast<void*>(&view) : static_cast<void*>(storage.begin());
 		const int bound = Index::LogicType::getUpperLimit();
 		const int limit = bound == 0 ? capacity : bound;
-		for (auto function : {object["sample"].function, runtime.findFunction("sample")})
+		auto jitSample = object["sample"];
+		auto boundSample = runtime.findFunction("sample");
+		for (bool useRuntime : {false, true})
 		{
-			expect(function != nullptr);
-			if (!function)
+			const bool available = useRuntime ? boundSample != nullptr : jitSample.function != nullptr;
+			expect(available);
+			if (!available)
 				continue;
 			int mismatches = 0;
 			auto compare = [&](Input input)
@@ -141,21 +144,23 @@ private:
 				auto expected = native.getFrom(view);
 				if constexpr (Width == 0)
 				{
-					using Function = Scalar (*)(void*, void*);
-					auto actual = reinterpret_cast<Function>(function)(buffer, &input);
+					auto actual = useRuntime ? boundSample.call<Scalar>(buffer, &input)
+					                         : jitSample.call<Scalar>(buffer, &input);
 					if (std::memcmp(&actual, &expected, sizeof(Scalar)) != 0)
 						++mismatches;
 				}
 				else
 				{
-					using Function = void (*)(void*, void*, void*);
 					struct Output
 					{
 						uint64 before = 0x12345678;
 						Element frame;
 						uint64 after = 0x87654321;
 					} output;
-					reinterpret_cast<Function>(function)(&output.frame, buffer, &input);
+					if (useRuntime)
+						boundSample.call<void>(&output.frame, buffer, &input);
+					else
+						jitSample.callVoid(&output.frame, buffer, &input);
 					if (output.before != 0x12345678 || output.after != 0x87654321 ||
 					    std::memcmp(output.frame.begin(), expected.begin(), Width * sizeof(Scalar)) != 0)
 						++mismatches;
@@ -172,7 +177,7 @@ private:
 					compare(std::nextafter(Input(edge), Input(1000)));
 				}
 			}
-			expectEquals(mismatches, 0, function == object["sample"].function ? "JIT" : "SNOB");
+			expectEquals(mismatches, 0, useRuntime ? "SNOB" : "JIT");
 		}
 	}
 };

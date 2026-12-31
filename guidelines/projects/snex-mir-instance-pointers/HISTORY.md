@@ -29,3 +29,18 @@
 - S9:7-20 reports 960 playground and 41 CLI cases, including source-free multi-node parameter dispatch, not shared execution. Its Windows x64 O3 v8 StretchPlayer Release median was 278.39 ms across seven fresh processes after one warmup, before compiler cleanup. Neither v8 exchange nor portable MIR retirement establishes v9 parity.
 - Q7: `snex_cli/snex_Scenarios.cpp` rebinds callbacks and manages adapter lifetimes. `snex_core/snex_jit_JitCompiledFunctionClass.cpp:63-71` restores bytes at fixed addresses with roots inactive, then reconstructs them. `tools/snex_compiler/test_cli_additions.py` checks fresh globals. This exceeds DSP reset but does not prove concurrency.
 - The reported Windows smoke and 18 sweep renders are separate from `testHardcodedCallableReset` in `unit_test/snex_jit_SnexComplexTests.cpp:90-169`, which covers binding reset and nested dispatch. Record focused results on the implementation baseline rather than inferring shared isolation from this test.
+
+
+## M1 - Forward a hidden root pointer without sharing
+
+### Implementation reflection
+
+#### Discoveries
+
+- MIR includes complex return blocks in nargs before the hidden root. The non-inlined test caught incorrect prefix indexing. Runtime-target tests now require distinct non-null receivers on all backends.
+
+#### Follow-ups
+
+- Windows x64 gate remains open. Use the M0 archive for source-free replay; check public float process(float) in the raw compiler since CLI node callbacks reserve process.
+
+<!-- end implementation reflection -->

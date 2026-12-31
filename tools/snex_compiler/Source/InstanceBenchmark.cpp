@@ -75,11 +75,11 @@ int run(const String& path)
 	using Frame = Types::span<float, 2>;
 	using Block = Types::ProcessData<2>;
 	using Specs = Types::PrepareSpecs;
-	auto prepare = (void(*)(Specs*))rt.findFunction("prepare", "void(PrepareSpecs*)");
-	auto reset = (void(*)())rt.findFunction("reset", "void()");
-	auto setData = (void(*)(ExternalData*, int))rt.findFunction("setExternalData", "void(ExternalData*,int)");
-	auto process = (void(*)(Block*))rt.findFunction("process", "void(ProcessData<2>*)");
-	auto frame = (void(*)(Frame*))rt.findFunction("processFrame", "void(span<float, 2>*)");
+	auto prepare = rt.findFunction("prepare", "void(PrepareSpecs*)");
+	auto reset = rt.findFunction("reset", "void()");
+	auto setData = rt.findFunction("setExternalData", "void(ExternalData*,int)");
+	auto process = rt.findFunction("process", "void(ProcessData<2>*)");
+	auto frame = rt.findFunction("processFrame", "void(span<float, 2>*)");
 	if (!prepare || !reset || !setData || !process || !frame)
 	{
 		std::cerr << "Missing InstanceEcho callback" << std::endl;
@@ -90,8 +90,8 @@ int run(const String& path)
 	Specs specs { 48000.0, size, 2 };
 	Frame wet = { 0.25f, 0.125f };
 	ExternalData levels(wet, ExternalData::DataType::SliderPack);
-	prepare(&specs);
-	setData(&levels, 0);
+	prepare.call<void>(&specs);
+	setData.call<void>(&levels, 0);
 	float left[size], right[size];
 	float* channels[] = { left, right };
 	Block block(channels, size);
@@ -99,7 +99,7 @@ int run(const String& path)
 	double times[2];
 	for (int mode = 0; mode < 2; ++mode)
 	{
-		reset();
+		reset.call<void>();
 		for (int i = -128; i < iterations; ++i)
 		{
 			if (i == 0)
@@ -108,7 +108,7 @@ int run(const String& path)
 			{
 				std::fill_n(left, size, 0.5f);
 				std::fill_n(right, size, -0.5f);
-				process(&block);
+				process.call<void>(&block);
 			}
 			else
 			{
@@ -116,7 +116,7 @@ int run(const String& path)
 				{
 					sample[0] = 0.5f;
 					sample[1] = -0.5f;
-					frame(&sample);
+					frame.call<void>(&sample);
 				}
 			}
 		}

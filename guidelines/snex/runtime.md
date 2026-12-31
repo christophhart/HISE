@@ -34,6 +34,28 @@ live node is a `SnexSession` or that it has a corresponding artifact.
    replacing live state, wake paused execution and use the host's suspension path. Do not retain function
    pointers into a replaced collection. A diagnostics snapshot is not the executing debugger's state.
 
+### Calling a generated entry point
+
+Typed MIR functions receive a hidden `_instance_` before any member `_this_` and source arguments.
+The current token is the owning MIR collection. It does not relocate globals or allow code sharing yet.
+Generated callers forward it unchanged, including when a base adjustment changes `_this_`. Return blocks
+are result operands, not source arguments. Native imports, untyped MIR and the interpreter retain their
+existing conventions. Neither SNOB v10 metadata nor the public argument list includes the token.
+
+Keep the code and receiver together. JIT `FunctionData` binds the token as `object`. Both overloads of
+[Runtime::findFunction](../../hi_snex/snex_snob/SnobRuntime.h) return a borrowed `BoundFunction`:
+
+```cpp
+if (auto entry = runtime.findFunction("test", "int(int)"))
+{
+	const int result = entry.call<int>(12);
+	// Use result while the runtime is live.
+}
+```
+
+The caller must match the public signature. A successful reload or runtime destruction invalidates
+previous bindings. Do not retain the code address alone, including for parameter and cable delivery.
+
 ### Root ownership and failure cases
 
 [MirFunctionCollection::getRootStorage](../../hi_snex/snex_mir/snex_MirObject.cpp) exposes separate linked

@@ -38,7 +38,7 @@ using namespace juce;
 using namespace hise;
 
 Result Runtime::describeSource(const jit::JitObject& object, Artifact::Metadata& metadata,
-                                          std::map<String, void*>* addresses)
+                               std::map<String, BoundFunction>* bindings)
 {
 	const auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection());
 	if (collection == nullptr || !collection->hasTypedProvenance)
@@ -75,11 +75,18 @@ Result Runtime::describeSource(const jit::JitObject& object, Artifact::Metadata&
 			for (const auto& arg : function.args)
 				args.add(Signatures::getLoweringRegisterType(arg.typeInfo));
 			registers << "(" << args.joinIntoString(",") << ")";
-			if (registers != Signatures::getMirSignature(item->u.func) || item->u.func->machine_code == nullptr)
+			if (registers != Signatures::getRootMirSignature(item->u.func) || item->u.func->machine_code == nullptr)
 				return Result::fail("Unexpected SNOB root ABI: " + name);
+
+			// Use the same overload-specific key as MirFunctionCollection::getFunction().
+			auto entry = collection->functionMap.find(name.upToLastOccurrenceOf("_", false, false));
+			if (entry == collection->functionMap.end() || entry->second.object == nullptr ||
+			    entry->second.function != item->u.func->machine_code)
+				return Result::fail("Missing SNOB root binding: " + name);
+
 			metadata.functions.push_back({ id, registers, abi, name });
-			if (addresses != nullptr)
-				addresses->emplace(name, item->u.func->machine_code);
+			if (bindings != nullptr)
+				bindings->emplace(name, BoundFunction{ entry->second.object, entry->second.function });
 		}
 	}
 	return Result::ok();

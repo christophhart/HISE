@@ -812,11 +812,10 @@ void SnexFFTTest::testSnexFFTExamples()
 		if (!obj)
 			return;
 
-		void (*render)(Types::ProcessDataDyn*) = nullptr;
-		float (*readLevel)() = nullptr;
 		Types::PrepareSpecs specs { 48000.0, 257, 1 };
 #if HISE_INCLUDE_SNOB
 		snex::snob::Runtime runtime;
+		snex::snob::Runtime::BoundFunction render, readLevel;
 		// SNOB export requires audited MIR even when the comparison backend is the interpreter.
 		{
 			jit::GlobalScope exportScope;
@@ -836,27 +835,26 @@ void SnexFFTTest::testSnexFFTExamples()
 			expect(result.wasOk(), result.getErrorMessage());
 			if (result.failed())
 				return;
-			auto prepare = reinterpret_cast<void (*)(Types::PrepareSpecs*)>(runtime.findFunction("prepare"));
-			render = reinterpret_cast<decltype(render)>(runtime.findFunction("process"));
+			auto prepare = runtime.findFunction("prepare");
+			render = runtime.findFunction("process");
 			expect(prepare && render);
 			if (!prepare || !render)
 				return;
-			prepare(&specs);
+			prepare.call<void>(&specs);
 			if (name == "BinMeter")
 			{
-				readLevel = reinterpret_cast<decltype(readLevel)>(runtime.findFunction("getLevel"));
+				readLevel = runtime.findFunction("getLevel");
 				expect(readLevel != nullptr);
 			}
 			if (name == "LoopPlayer")
 			{
-				using Load = void (*)(const ExternalData*, int);
-				auto load = reinterpret_cast<Load>(runtime.findFunction("setExternalData"));
-				auto seek = reinterpret_cast<void (*)(double)>(runtime.findFunction("seek"));
+				auto load = runtime.findFunction("setExternalData");
+				auto seek = runtime.findFunction("seek");
 				expect(load && seek);
 				if (!load || !seek)
 					return;
-				load(&data, 0);
-				seek(0.75);
+				load.call<void, const ExternalData*, int>(&data, 0);
+				seek.call<void>(0.75);
 			}
 		}
 #endif
@@ -880,13 +878,12 @@ void SnexFFTTest::testSnexFFTExamples()
 			float* ptr = audio.data();
 			for (int i = 0; i < n; ++i)
 				audio[i] = name == "SpectralGain" ? samples[(offset + i) % 512] : 0.375f * tone(offset + i);
+#if HISE_INCLUDE_SNOB
 			auto loaded = audio;
-			if (render)
-			{
-				float* loadedPtr = loaded.data();
-				Types::ProcessDataDyn loadedBlock(&loadedPtr, n, 1);
-				render(&loadedBlock);
-			}
+			float* loadedPtr = loaded.data();
+			Types::ProcessDataDyn loadedBlock(&loadedPtr, n, 1);
+			render.call<void>(&loadedBlock);
+#endif
 			auto native = audio;
 			float* nativePtr = native.data();
 			Types::ProcessDataDyn nativeBlock(&nativePtr, n, 1);
@@ -902,8 +899,9 @@ void SnexFFTTest::testSnexFFTExamples()
 				if (name == "LoopPlayer") expected = samples[(384 + t) % 512];
 				expectWithinAbsoluteError(audio[i], expected, 1.0e-5f);
 				expectWithinAbsoluteError(native[i], expected, 1.0e-5f);
-				if (render)
-					expectWithinAbsoluteError(loaded[i], expected, 1.0e-5f);
+#if HISE_INCLUDE_SNOB
+				expectWithinAbsoluteError(loaded[i], expected, 1.0e-5f);
+#endif
 			}
 			offset += n;
 			if constexpr (std::is_same_v<Example, fft_examples::Meter>)
@@ -911,8 +909,10 @@ void SnexFFTTest::testSnexFFTExamples()
 				const float expected = offset < 256 ? 0.0f : 0.375f;
 				expectWithinAbsoluteError(obj["getLevel"].call<float>(), expected, 1.0e-5f);
 				expectWithinAbsoluteError(example.getLevel(), expected, 1.0e-5f);
+#if HISE_INCLUDE_SNOB
 				if (readLevel)
-					expectWithinAbsoluteError(readLevel(), expected, 1.0e-5f);
+					expectWithinAbsoluteError(readLevel.call<float>(), expected, 1.0e-5f);
+#endif
 			}
 		}
 	};
@@ -973,17 +973,17 @@ void SnexFFTTest::testSnobFFTLifetime()
 	expect(result.wasOk(), result.getErrorMessage());
 	if (result.failed())
 		return;
-	auto init = reinterpret_cast<void (*)(Types::PrepareSpecs*)>(runtime.findFunction("init"));
-	auto check = reinterpret_cast<int (*)()>(runtime.findFunction("check"));
+	auto init = runtime.findFunction("init");
+	auto check = runtime.findFunction("check");
 	expect(init && check);
 	if (!init || !check)
 		return;
-	const int initial = check();
+	const int initial = check.call<int>();
 	Types::PrepareSpecs specs { 48000.0, 64, 1 };
-	init(&specs);
+	init.call<void>(&specs);
 	constexpr int prepared = 9 + 7 + 7 + 64 + 2 * 128;
 	expect(initial != prepared);
-	expectEquals(check(), prepared);
+	expectEquals(check.call<int>(), prepared);
 
 	snex::snob::Artifact::Metadata metadata;
 	juce::MemoryBlock payload, bad;
@@ -997,11 +997,11 @@ void SnexFFTTest::testSnobFFTLifetime()
 	expect(result.getErrorMessage().contains("changed SNOB function: check"), result.getErrorMessage());
 	if (result.wasOk())
 		return;
-	expectEquals(check(), prepared);
+	expectEquals(check.call<int>(), prepared);
 	result = runtime.load(bytes, 1);
 	expect(result.wasOk(), result.getErrorMessage());
-	if (auto fresh = reinterpret_cast<int (*)()>(runtime.findFunction("check")))
-		expectEquals(fresh(), initial);
+	if (auto fresh = runtime.findFunction("check"))
+		expectEquals(fresh.call<int>(), initial);
 	else
 		expect(false);
 #endif
